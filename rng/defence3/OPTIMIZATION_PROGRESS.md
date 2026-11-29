@@ -12689,3 +12689,121 @@ breadth-first search over all 120,736 areas (all reached, maxd 10), 8-10 ms each
   per event; now the batch takes the box once (none: no audio, off, zoomed out) and compares inline. Headed Edge,
   chaos-300k-32k: 170 plays in 28 s (174 before), none synthesized on a frame. unit-animations, sim-event-pack,
   combat-effects pass.
+
+### 2026-11-29 - occupancy (4-px cells) for moving crowds: the march workload, swap filters, wider fields, exact boxed retries, sleeping blocked movers (tests/test-runs/occ8-20261129/)
+User: optimize the occupancy further for moving units (not mostly standing ones; cheap standstill cuts too), parallel +
+SIMD foreground, major refactors fine.
+
+- **Workload: march.js** (tickbench EVALALL, DATA=tests/200000-1000.json SOLO, 400k units, dk 4): every 200 base ticks
+  each team's non-workers ordered in 10 groups (by id) to 10 points in their own half of the map (the map cut across
+  the axis the teams' centres differ on: no fights), the groups rotating one point a period, so groups walk across each
+  other's paths and converge. 30-70 % of the units move each step. Tools in the run folder: ab.sh (alternating rounds,
+  8 helpers, KTIME, jobtrace.js: every k89 job timed through par.ctrace), st.sh (single-threaded, KTIME, end hash),
+  crowd.sh (crowd-traffic scenarios x step sizes x binaries), smoke.sh (the round's 13 tests), incl.cjs.
+- **Where the time goes (start).** Single-threaded a step: k89 515 ms, MOVE (k8) 42, the step 730. With 8 helpers the
+  k89 wall is 78 ms of a 121 ms step; its jobs' summed time 650 ms on 9 threads: it is parallel (work / threads ~
+  wall); the cost is per-mover work. Per step ~350k units visited, 286k resolved (a wanted move), 144k of them end
+  fully blocked; ~1.9 us a resolve. Profile: the first pass (resolve_slot) 55 %, the second (traffic_yield: short
+  walkers' retry, their swap with walkers the other way, standing units' pushes) 35 %, gather / order / epilogue 10 %.
+  traffic_swap 23 % inclusive (searches: 6.6k swaps a step of 103k searches past the hop gate; chunks hold 2.5 units
+  on average, a search is nine chunk lookups), preview 28 %, shoulders 12 %; the bitmap geometry as a whole (fields,
+  sweeps, fits, paint, holds) ~30 %. 85 % of the field-path previews have the cell straight ahead taken, 35 % all
+  eight neighbour anchors. Earlier lane-SIMD gates (2026-11-17: four movers in lock-step 1.0x, bit planes 0.31x) and
+  these shares say the same: the cost is branchy per-unit decisions, not row tests.
+- **The walker swap's chunk filter by heading (kept; mv.rs swap_summary, opposed_octants, octant).** A walker's partner
+  must walk the other way (h . u < -0.3 |h|). A chunk's summary (u64 now) also holds its flow walkers' heading octants
+  by (own & 3) * 8 + octant; the mover's acceptable octants (the closed arcs holding a direction with d . u < -0.3: a
+  superset) are tested before the chunk's entries are read. Exact (hash identical).
+- **The chunk's candidates' route ends as a box (kept; swap_summary's second word).** A partner whose route ends within
+  3 tiles of the mover's is its own crowd (never a partner): a chunk whose candidates' ends all lie in that box (no
+  candidate without one) is passed over. Exact. Both filters: k89 job work 652 -> 627 ms a step (8 helpers).
+- **The second pass's walker swap on the stuck movers' every other step (kept).** As the first pass's side-steps and swap
+  search since 2026-11-27 (blocked two steps or more, steps of at most 8 base ticks): the count is odd there (this
+  step's first pass added one). Job work 563 -> 547.
+- **Fields of widths 5-8 in 16 / 32-bit lanes (kept; occ.rs field8w / field16w).** 20-32 px units took field_any (64-bit
+  rows, loops); now the 8 x 8 field in two i16x8 vectors (8 + W rows of 8 + W bits) and the 16 x 16 one in six i32x4
+  vectors, spread across and down by doubling (rows16_up / rows32_up shuffles). Exact. Single-threaded k89 452 -> 437.
+- **A boxed retry's in-cell sweep directly (kept; occ.rs open_nbrs, preview_incell, incell; mv.rs cross_bits,
+  traffic_yield_g).** A sweep's points are at most a cell apart, so an attempt leaves its anchor cell through a
+  neighbour anchor on its signs' side ((sx, 0), (0, sy), (sx, sy)). A short walker's second-pass retry whose such
+  neighbours are all taken (fits_step, at most three) ends at its last sweep point inside its cell, held, exactly as
+  the field's sweep: done without the field, the wall walk or checked_traffic_q (when its target is in its tile).
+  Exact (hash identical to the full retry). First tried as no retry at all: -7 % job work, but crowd-traffic at dk 1
+  lost 1-2.4 % progress (at dk 1 a step is under a cell: in-cell creep is most of the motion).
+- **Sleeping blocked movers (kept; occ.rs ring_sig, unit.occSig column (argument word 44), mv.rs checked_traffic_q).** A
+  mover fully blocked at its last step's resolve (the stuck count >= 1) stores a 24-bit hash of its ring (the cells
+  one cell around its footprint: the rows above and below, the columns left and right), that step's tick (7 bits) and
+  a valid bit. While both match it waits: no steer, sweep or side-steps; its pressure deposit, push and swap search as
+  a blocked mover's. The ring's first change wakes it (the neighbour anchors' legality is a function of the ring).
+  Lost: in-cell creep when its wanted heading turned. 79k of 104k repeat-blocked resolves a step sleep.
+  Single-threaded k89 434 -> 410 (with the side-step gate below). First kept in the mover row's unused R_TGT word:
+  mover-table-order (rows permuted each movement) and multiplayer-chaos-determinism failed (row state is each peer's
+  own history); a slot column moves with its slot. Determinism: the stuck count is reset on every peer at a flush tick
+  (resync, patch), and a sleeper needs a count >= 1, i.e. a blocked resolve on every peer since, which wrote the column.
+- **Not kept: the side-steps' crossing gate** (no shoulders when every neighbour anchor the three turned steps could
+  cross into is taken). -7 % with the retry gate, but multiplayer-chaos-determinism (random map) failed: after the
+  victim's second forced divergence its repairs did not hold (571, 595, 623, ...; floor / tower / structure-target
+  diffs). Bisected: v2 passes, + the gate fails; the gate with the stuck-count rule off passes; the tree without the
+  gate passes all six maps. Patches flush the stuck counts on every peer at T, so the cause is not found: the gate
+  leaves many more movers fully blocked (stk counts grow, the every-other-step rule applies far more often), which
+  makes some repair-time state difference matter. **Open**: find what the victim keeps after a patch (with DIVTRACE=1
+  the run passes: timing-dependent).
+  Checked later: every peer resets its stuck counts at each repair tick (305, 581, 607, ...); no peer ever has a unit
+  without a footprint (a repair's rebuild activates none); reading every unit field DIVTRACE reads on every peer each
+  tick (tests/test-runs/occ8-20261129/mcd-read.cjs READF=) still fails: not a getter side effect. DIVTRACE only shifts
+  timing (when the repairs land). Tools: mcd-probe.cjs (rebuild / stuck-reset logs), mcd-read.cjs.
+- Tried, not kept: a job-local vacate-stamp gate for the retry (no gain: some vacate lands in nearly every ring's
+  regions); the in-cell step for every preview (exact, +2 %: three fits_step cost more than the field they save); a
+  negative cache of the swap search (exact, 0.6k hits a step; its "-3.8 %" was run noise: single runs vary +-3 %).
+- Upper bound (timing only, behaviour wrong): half of the movers blocked the step before skipping their whole resolve:
+  k89 437 -> 340.
+- **Result (single-threaded, march, dk 4):** k89 515 -> 437 ms a step (-15 %), the step 730 -> 652. The 13 smoke tests
+  pass (occupancy-grid / -shapes / -chunk-failure, mover-table(-order), traffic-pressure, separation-rally,
+  worker-approach-occupancy, shared-spatial-determinism, multiplayer-chaos-determinism (6 maps),
+  chaos-scenario-determinism, deltatick-multiplayer, multiplayer-cross-engine).
+  Crowd-traffic (crowd.sh, plug / counter / wall / open at dk 1, 4, 20) against the base: progress within +-1 % in all
+  12 (dk 1: +0.2 / +0.2 / +0.4 / +0.3 %), speed caps and wall audits ok.
+- **The swap search's 3 x 3 chunks from the job's chunk cache in one go (kept; occ.rs chunks3)** where all nine lie in
+  the block, its ring and the cache (else chunk_near_ix one by one); the crowd test with the mover's tile worked out once
+  (one division a candidate, was four); a standing unit's push looked up before its step's columns (the same early
+  return). Exact (hash identical), within noise.
+- **8 helpers, march, 2 alternating rounds (ab.sh, base vs now):** step mean 123.3 -> 106.0 ms (-14 %), p95 135 -> 121.5,
+  max 293 -> 258; k89 wall 80.7 -> 63.6 ms (-21 %), its jobs' summed time 674 -> 519 ms a step.
+- **8-team 1M battle (mixed-1m-8teams, single-threaded, dk 6, 160 base ticks):** k89 282 -> 241 ms a step (-15 %), step
+  mean 893 -> 859 (the sleeping blocked movers: most of that battle's walkers stand blocked).
+- Upper bound left in the sleepers (timing only: a sleeper returns at once, no deposits, push or swap search): k89
+  432 -> 401 ms a step (-7 %): their bookkeeping is not the remaining cost.
+- **Rendered (headed Edge, scene_tps_probe on tests/200000-1000.json, march-page.js every 10 s: the local player's
+  200k non-workers in 10 groups to points in its half; the other team stands; rab.sh / rsum.cjs, 2 alternating rounds
+  of 90 s):** steps mean 56.6 / 55.9 -> 53.7 / 52.9 ms, p95 76 / 73 -> 67 / 69, p99 91 / 84 -> 78 / 82, max 115 / 101 ->
+  104 / 96, ms a game tick 31.4 / 31.0 -> 29.8 / 29.8 (dk ~1.8); k89 wall 33.5 / 33.2 -> 31.6 / 31.1 ms a step (half the
+  units marching and short steps: a smaller share than in Node, dk 4, both teams).
+- Tried, not kept: the chunks' candidate lists (swap_summary keeps each chunk's class-passing entries in order; the
+  search scans those): exact, no gain (429.5 vs 427.7). Timing-only bound: no swaps at all k89 428 -> 311 (the swap
+  system ~27 % with its consequences); its cost is per call (prelude, hop gate, nine summaries, candidate checks).
+- **Leaders first by each mover's own direction (kept; mv.rs occ_gather).** A job ordered its movers by their cells
+  projected on the block's summed heading: where groups cross, some were behind their followers. Now a mover's key is
+  its cell projected on its own step's direction (of eight, from its wanted step; counted from the far end), a unit with
+  no step (pushed) keeps the block's; then by id as before. Cost unchanged (431.6 vs ~430 ms); crowd-traffic at dk 4:
+  counter progress +0.9 %, plug +1.1 %; traffic-pressure passes (counter moving 96.7 %); the 13 smoke tests pass.
+- Tried, not kept: the sleep signature over the ring's sides a step may cross into only (the side behind an axis step
+  left out, the sides in the signature): 435.6 vs 435.9, no gain (rear changes are not what wakes the sleepers).
+- Order steps in the march (rendered): +25-30 ms over their neighbours (runQueuedOrders 12-17 ms, the block kernel 134
+  ~12, processActions 6-8, the first stage +8 (pickup), kernel 115 3-5; the next step waits on the acquisition lane
+  10-16). In Node most of the order step is the harness (march.js walking 400k unit objects) and the profiler.
+  march.js now reads columns and encodes each group's ids once: a Node order step +20 ms over its neighbours, the first
+  stage's pickup 6 -> 20 ms (the ordered units' new looks). Tried, not kept: the pickup's per-row atomic counts summed
+  locally (one add a run): exact, no change (order steps' k8 20.9 / 18.3 vs 19.7 / 20.4). The gather's push tables read
+  once a job: exact, no change.
+- Tests after the round (tree = these changes): the 13 smoke tests and 41 more (slot-zero / -relayout / -locality,
+  spawn-births-columns, unit-spawn-columns, starting-spawn-limits, spawn-rally, movement-sleep, hold-move-order,
+  mixed-rally-move, order-fast / -many, scene-orders, selection-index-moves, move-structs-kernel, flow-looks-commit,
+  separation-entry / -integration / -jitter / -kernel-replay / -presentation, shared-spatial-order, deltatick-fairness /
+  -per-unit, event-route-determinism, worker-search-deltatick, restore-different-histories, pending-damage-restore,
+  tower-simd-determinism, multiplayer-patch / -snapshot / -desync-recovery / -late-carry-restore / -stuck-recovery /
+  -border-combat / -extremes / -scenarios / -action-fuzz, combat-reach, structure-targeting, combat-effects) pass.
+- **A footprint move inside one coarse cell written without counting (kept; occ.rs move_footprint).** Both footprints in
+  the map and in one 32 x 32-cell coarse cell (a word's columns): the kept count cannot change, so the clear and the
+  mark skip the popcounts and tally. Exact (hash identical; occupancyAudit after a march: countsBad 0, bits and
+  registrations as expected). Single-threaded k89 445.8 -> 429.6 (that base run slow; ~1.5-3 %). Tried after it: the
+  two writes as one pass over both rows' union: no gain (431.2 vs 428.5).

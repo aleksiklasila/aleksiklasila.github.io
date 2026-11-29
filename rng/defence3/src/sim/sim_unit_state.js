@@ -329,6 +329,9 @@ const SIM_MOVE_COLUMNS = [['mvOn', Uint8Array, 1], ['mvOut', Uint8Array, 1], ['m
     // The step left unused at its steer's target point (a look's end, not its destination) at several base ticks a
     // step, in 255ths of a full step: added to its next flow step (mv.rs move_flow), as unit.atkL carries an attack.
     ['mvCar', Uint8Array, 1], ['mvReach', Uint8Array, 1], ['mvBase', Int32Array, 1], ['mvWlen', Uint8Array, 1],
+    // The occupancy's ring signature of a mover fully blocked at its last step's resolve (mv.rs checked_traffic_q: bit
+    // 31 set, the tick's low 7 bits << 24, the ring's 24-bit hash; 0: none): while it holds, the mover waits.
+    ['occSig', Int32Array, 1],
     ['mvPlen', Int32Array, 1], ['mvScan', Int32Array, 1], ['mvPath', Int32Array, 1],
     // Parked idle workers (mvOn 2): the tick their Unit.update next does anything.
     ['mvWake', Int32Array, 1],

@@ -109,6 +109,8 @@ const W_AT: usize = 35;
 const W_WKS: usize = 36;
 /// unit.mvCar: the step a flow walker left at its steer's target point (255ths of a full step), move_flow.
 const W_CAR: usize = 37;
+/// unit.occSig: a mover's ring signature (checked_traffic_q's sleeping movers; 0 none).
+const W_OSIG: usize = 44;
 /// unit.wtcL: a worker's base ticks of the step left when its transfer cooldown ran out (k.rs k_status), or set here: what
 /// its arriving step left, off its next cooldown.
 const W_WTL: usize = 38;
@@ -444,6 +446,7 @@ struct Mv {
     vy: *mut F32,
     spent: *mut u8,
     car: *mut u8,
+    osig: *mut i32,
     wtl: *mut u8,
     wall: *const u8,
     area: *mut i32,
@@ -773,6 +776,7 @@ impl Mv {
             vy: p!(W_VY),
             spent: p!(W_SPENT),
             car: p!(W_CAR),
+            osig: p!(W_OSIG),
             wtl: p!(W_WTL),
             wall: p!(W_WALL),
             area: p!(W_AREA),
@@ -1998,12 +2002,14 @@ unsafe fn checked_position(m:&Mv,s:usize,x:f64,y:f64)->(f64,f64) {
     checked_traffic_position(m,s,x,y,true)
 }
 #[inline(never)]
-unsafe fn checked_traffic_position(m:&Mv,s:usize,x:f64,y:f64,intent:bool)->(f64,f64) {
+unsafe fn checked_traffic_position(m:&Mv,s:usize,x:f64,y:f64,intent:bool)->(f64,f64) {checked_traffic_position_b(m,s,x,y,intent,false)}
+/// boxed: every neighbour anchor the move could cross into taken (the caller tested: occ.rs open_nbrs): its in-cell sweep.
+unsafe fn checked_traffic_position_b(m:&Mv,s:usize,x:f64,y:f64,intent:bool,boxed:bool)->(f64,f64) {
     let nx=floor(x*8.0+0.5) as i32;let ny=floor(y*8.0+0.5) as i32;
     // (Where it stands: the grid's (unit.x holds the wanted position in the
     // occupancy's second stage).)
     let (ox,oy)=if (*m.occ).active(s){(*m.occ).pos(s)}else{(*(m.x.add(s) as *const i32),*(m.y.add(s) as *const i32))};
-    checked_traffic_q(m,s,ox,oy,nx,ny,intent,(rd(m.fl,s) as i32)|((rd(m.npr,s).min(15) as i32)<<FW_NP))
+    checked_traffic_q_b(m,s,ox,oy,nx,ny,intent,(rd(m.fl,s) as i32)|((rd(m.npr,s).min(15) as i32)<<FW_NP),boxed)
 }
 /// The pressure's steering of a step (odx, ody), length len (eighths), from (ox, oy): the steered target, None where the
 /// pressure leaves it as it is. The pressure only steers: its part across the step, never back against it (a crowd
@@ -2067,9 +2073,19 @@ unsafe fn shoulders(m:&Mv,s:usize,ox:i32,oy:i32,dx:f64,dy:f64,want:f64,ax:f64,ay
     }
     (tx,ty)
 }
+/// The neighbour anchors (occ.rs open_nbrs' bits) a sweep along (dx, dy) may first cross into: (sx, 0), (0, sy) and
+/// (sx, sy) for the step's signs (a sweep's points are at most a cell apart; its two slides are the axis steps).
+#[inline(always)]
+fn cross_bits(dx:f64,dy:f64)->u32{
+    let sx=if dx>1e-9{1}else if dx< -1e-9{-1}else{0};let sy=if dy>1e-9{1}else if dy< -1e-9{-1}else{0};
+    let b=|ex:i32,ey:i32|1u32<<((ey+1)*3+ex+1);
+    (if sx!=0{b(sx,0)}else{0})|(if sy!=0{b(0,sy)}else{0})|(if sx!=0&&sy!=0{b(sx,sy)}else{0})
+}
 /// The same in eighths: from (ox, oy) where it stands, to (nx, ny). fw: its flags and navigation profile (FW_*).
 #[inline(never)]
-unsafe fn checked_traffic_q(m:&Mv,s:usize,ox:i32,oy:i32,nx:i32,ny:i32,intent:bool,fw:i32)->(f64,f64) {
+unsafe fn checked_traffic_q(m:&Mv,s:usize,ox:i32,oy:i32,nx:i32,ny:i32,intent:bool,fw:i32)->(f64,f64) {checked_traffic_q_b(m,s,ox,oy,nx,ny,intent,fw,false)}
+#[inline(always)]
+unsafe fn checked_traffic_q_b(m:&Mv,s:usize,ox:i32,oy:i32,nx:i32,ny:i32,intent:bool,fw:i32,boxed:bool)->(f64,f64) {
     let (mut nx,mut ny)=(nx,ny);
     if nx==ox&&ny==oy{return (ox as f64*0.125,oy as f64*0.125);}
     let original_nx=nx;let original_ny=ny;
@@ -2088,18 +2104,26 @@ unsafe fn checked_traffic_q(m:&Mv,s:usize,ox:i32,oy:i32,nx:i32,ny:i32,intent:boo
     // try cost counterflow 2 % of its movers, traffic-pressure.test.cjs.)
     let stk=if intent {(*m.occ).stuck(s)}else{0};
     let quiet=m.dk<=8&&stk>=2&&stk&1==0;
-    if intent && m.traffic_mode>=2 && original_len>0.0{
+    // (Fully blocked at its last step's resolve (the count), its ring as then (its row's signature: the ring's hash
+    // and that step's tick): every neighbour anchor its step could cross into still taken. It waits: no steer, sweep or
+    // side-steps; its pressure, push and swap search as a blocked mover's. The ring's first change wakes it.)
+    let tag=((m.t as u32)&0x7F)<<24;let ptag=(((m.t-m.dk) as u32)&0x7F)<<24;
+    let sigp=if intent&&m.traffic_mode>=2&&!m.osig.is_null(){m.osig.add(s)}else{core::ptr::null_mut()};
+    let mut ring=u32::MAX;
+    let asleep=!sigp.is_null()&&stk>=1&&{let sg=*sigp as u32;sg>>31==1&&(sg&0x7F00_0000)==ptag&&{ring=(*m.occ).ring_sig(s);ring!=u32::MAX&&(sg&0x00FF_FFFF)==ring}};
+    if asleep{dbgc!(m,142);}
+    if !asleep && intent && m.traffic_mode>=2 && original_len>0.0{
         if let Some((ax,ay))=steer_pressure(m,ox,oy,layer,original_dx,original_dy,original_len){nx=ax;ny=ay;}
     }
     // Validate the quantized segment too: rounding a point just short of a
     // wall can otherwise put its center exactly onto the blocked tile.
-    let mut open=clear(nx,ny);
-    if !open&&(nx!=original_nx||ny!=original_ny)&&clear(original_nx,original_ny){nx=original_nx;ny=original_ny;open=true;}
-    let (mut tx,mut ty)=if open{(*m.occ).preview(s,nx,ny)}else{(ox,oy)};
+    let mut open=!asleep&&clear(nx,ny);
+    if !asleep&&!open&&(nx!=original_nx||ny!=original_ny)&&clear(original_nx,original_ny){nx=original_nx;ny=original_ny;open=true;}
+    let (mut tx,mut ty)=if !open{(ox,oy)}else if boxed{(*m.occ).preview_incell(s,nx,ny)}else{(*m.occ).preview(s,nx,ny)};
     let dx=(nx-ox) as f64;let dy=(ny-oy) as f64;let want=dx*dx+dy*dy;
     let ax=(tx-ox) as f64;let ay=(ty-oy) as f64;
     // (Not for a yield's move (intent false): a secondary move; its shoulders were ~9% of the job.)
-    if intent && !quiet && m.traffic_mode&1!=0 && want>0.0 && ax*ax+ay*ay<want*0.64 {
+    if intent && !asleep && !quiet && m.traffic_mode&1!=0 && want>0.0 && ax*ax+ay*ay<want*0.64 {
         (tx,ty)=shoulders(m,s,ox,oy,dx,dy,want,ax,ay,tx,ty,wl);
     }
     let (mut tx,mut ty)=(*m.occ).commit_preview(s,tx,ty,nx,ny);
@@ -2139,6 +2163,11 @@ unsafe fn checked_traffic_q(m:&Mv,s:usize,ox:i32,oy:i32,nx:i32,ny:i32,intent:boo
         if blocked>0.3{super::traffic::push_deposit(m.traffic,tx,ty,original_dx,original_dy,original_len,blocked,(*m.occ).radius_q(s),rd(m.own,s),0);}
     }
     if intent {(*m.occ).set_stuck(s,if tx==ox&&ty==oy {stk+1}else{0});}
+    if !sigp.is_null()&&tx==ox&&ty==oy{
+        if ring==u32::MAX{ring=(*m.occ).ring_sig(s);}
+        if ring!=u32::MAX{*sigp=(0x8000_0000|tag|ring) as i32;}
+    }
+    #[cfg(feature="dbgc")]{if intent{if stk>=1{dbgc!(m,138);if tx==ox&&ty==oy{dbgc!(m,139);}}if stk>=4{dbgc!(m,140);if tx==ox&&ty==oy{dbgc!(m,141);}}}}
     // (Diverted (the pressure, a shoulder, a swap, the footprints): its steady window ends; its steering stands,
     // the flow's heading from its tile is the same: re-steering every blocked unit every tick was ~350k steers a tick at 1M.)
     if tx!=nx || ty!=ny {let st=rd(m.steady, (s) * SR);if st>0{wr(m.steady, (s) * SR,-st);}}
@@ -3007,18 +3036,32 @@ unsafe fn occ_gather(m:&Mv,rows:&super::mvt::Rows,job:usize,need:*const u32,td:b
             let e=src.add(ne*4);
             *e=*base.add(R_ID*SLAB+r);
             // (Its cell in the block (chunk x0, y0 = cell (x0, y0) << (csh - cs)).)
-            *e.add(1)=(((rx.max(0)>>cs)-(x0<<(csh-cs))).max(0).min(255))|((((ry.max(0)>>cs)-(y0<<(csh-cs))).max(0).min(255))<<8);
+            // (And its step's direction of eight (bits 16-17: sign x + 1, 18-19: sign y + 1, 20: one), for its key.)
+            let (ddx,ddy)=((sx-rx) as i64,(sy-ry) as i64);
+            let dir=if ddx==0&&ddy==0{0}else{
+                let (adx,ady)=(ddx.abs(),ddy.abs());
+                let gx=if 5*adx<2*ady{0}else{ddx.signum() as i32};let gy=if 5*ady<2*adx{0}else{ddy.signum() as i32};
+                ((gx+1)<<16)|((gy+1)<<18)|(1<<20)};
+            *e.add(1)=(((rx.max(0)>>cs)-(x0<<(csh-cs))).max(0).min(255))|((((ry.max(0)>>cs)-(y0<<(csh-cs))).max(0).min(255))<<8)|dir;
             *e.add(2)=slot as i32;
             *e.add(3)=((sl as usize*SLAB+r) as i32)|((pushed as i32)<<31);
             ne+=1;
         }
         i+=cnt;sl=*rows.snext.add(sl as usize);
     }
-    // (Leaders first: each unit's cell projected on the block's heading (the summed wanted steps), counted from the
-    // far end; then by id (the radix passes).)
+    // (Leaders first: a mover's cell projected on its own step's direction (of eight), counted from the far end, so each
+    // group is leaders first where groups cross; a unit with no step (pushed) on the block's heading (the summed wanted
+    // steps); then by id (the radix passes).)
     let (ax,ay)=(hx.abs(),hy.abs());let wx=if ax+ay==0{128}else{((ax*256)/(ax+ay)) as i32};let wy=256-wx;
     for k in 0..ne{let p=src.add(k*4+1);let (cx,cy)=(*p&255,(*p>>8)&255);
-        let (fx,fy)=(if hx>0{255-cx}else{cx},if hy>0{255-cy}else{cy});*p=(fx*wx+fy*wy).min(65535);}
+        if (*p>>20)&1!=0{
+            let (gx,gy)=(((*p>>16)&3)-1,((*p>>18)&3)-1);
+            let px=if gx>0{cx}else if gx<0{255-cx}else{0};let py=if gy>0{cy}else if gy<0{255-cy}else{0};
+            let proj=if gx!=0&&gy!=0{(px+py)>>1}else{px+py};
+            *p=(255-proj)<<8;
+        }else{
+            let (fx,fy)=(if hx>0{255-cx}else{cx},if hy>0{255-cy}else{cy});*p=(fx*wx+fy*wy).min(65535);
+        }}
     ne
 }
 /// The gathered entries ordered by (tile key, id): LSD radix, 8 bits a pass, the passes whose digit is the same for
@@ -3106,8 +3149,8 @@ unsafe fn move_job(a: u32, s0: i32, end: i32, chunk: i32, spatial:bool) {
         let job=by*bw+bx;let base=*ptr(32).add(job as usize) as usize;
         p.chunk=job as usize;p.s0=base;
         let mut grid=super::occ::MoveGrid::load(a,bx,by,job,true);grid.reset();
-        let mut lcbuf=[0i32;2*18*18];let mut lsum=core::mem::MaybeUninit::<[u32;18*18]>::uninit();
-        grid.cache_chunks(lcbuf.as_mut_ptr(),lsum.as_mut_ptr() as *mut u32,18*18,block);
+        let mut lcbuf=[0i32;2*18*18];let mut lsum=core::mem::MaybeUninit::<[u64;2*18*18]>::uninit();
+        grid.cache_chunks(lcbuf.as_mut_ptr(),lsum.as_mut_ptr() as *mut u64,18*18,block);
         m.occ=&grid;
         let mut swbuf=[0i32;SWAP_CAP];let mut swn=0i32;m.swl=swbuf.as_mut_ptr();m.swn=&mut swn;
         // The units the second pass looks at (in the order the first met
@@ -3710,19 +3753,26 @@ unsafe fn traffic_swap(m:&Mv,s:usize,ox:i32,oy:i32,ux:f64,uy:f64,wl:*const u8,wa
     let cmask=if BRAIN{i32x4_splat(255<<FW_CM)}else{i32x4_splat(0)};
     // (The chunk's summary: whether any unit of this owner and class is in it at all (made at its first look in the
     // job, swap_summary); without, its entries are not loaded.)
-    let obit=1u32<<((own&15).min(14)+if walkers{16}else{0});
+    // (A walker's partner walks the other way (its heading h: h . u < -0.3 |h|): the octants of heading such a partner
+    // may have, by the chunk summary's walker bits (own & 3) * 8 + octant (swap_summary).)
+    // (Its crowd: a partner whose route ends within 3 tiles of its own is none (the candidates' test below); a chunk
+    // whose candidates' route ends all lie there (the summary's box of them) has none.)
+    let crowd=mine>=0&&!(rd(m.wk,s)!=0&&!m.iswk.is_null()&&rd(m.iswk,s)!=0);let (cmx,cmy)=if crowd{(irem(mine,m.w),idiv(mine,m.w))}else{(0,0)};
+    let obit=if walkers{(opposed_octants(ux,uy) as u64)<<(32+(own&3)*8)}else{1u64<<(own&15).min(14)};
     dbgc!(m,42);
     #[cfg(feature="dbgc")] let mut any_pass=false;
-    for pass in 0..9{
-        let (a,e,ci)=g.chunk_near_ix(qx+(pass%3-1)*cq,qy+(pass/3-1)*cq);
+    let cs=g.chunks3(qx,qy);
+    for pass in 0..9usize{
+        let (a,e,ci)=*cs.get_unchecked(pass);
         if e<=a{continue;}
         dbgc!(m,43);
-        if ci>=0{let mut sm=g.csum(ci);if sm==u32::MAX{dbgc!(m,44);dbgc!(m,45,(e-a) as u32);sm=swap_summary(m,g,a,e);g.set_csum(ci,sm);}if sm&obit==0{continue;}}
+        if ci>=0{let (mut sm,mut bb)=g.csum(ci);if sm==u64::MAX{dbgc!(m,44);dbgc!(m,45,(e-a) as u32);dbgc!(m,143);dbgc!(m,144,(e-a) as u32);(sm,bb)=swap_summary(m,g,a,e);g.set_csum(ci,(sm,bb));}if sm&obit==0{continue;}
+            if crowd&&bb>>63==0&&(bb&4095) as i32>=cmx-3&&((bb>>12)&4095) as i32<=cmx+3&&((bb>>24)&4095) as i32>=cmy-3&&((bb>>36)&4095) as i32<=cmy+3{continue;}}
         dbgc!(m,46);
         #[cfg(feature="dbgc")] {any_pass=true;}
         let mut i=a;
         while i<e{
-            let n=(e-i).min(4) as usize;let mut slots=[-1i32;4];
+            let n=(e-i).min(4) as usize;let mut slots=[-1i32;4];dbgc!(m,137,n as u32);
             for lane in 0..n {*slots.get_unchecked_mut(lane)=g.slot(i+lane as i32);}
             i+=n as i32;
             let (near,fw)=g.swap_candidates4(&slots,ox,oy,rq);
@@ -3752,7 +3802,7 @@ unsafe fn traffic_swap(m:&Mv,s:usize,ox:i32,oy:i32,ux:f64,uy:f64,wl:*const u8,wa
             // (A worker on its way passes any standing unit not at its work: its task is at its tile, it is no
             // crowd's member arriving at its edge. Builders sent to a site beside a parked group stood at the
             // group's edge for good.)
-            if mine>=0&&re>=0&&!(rd(m.wk,s)!=0&&!m.iswk.is_null()&&rd(m.iswk,s)!=0)&&(irem(mine,m.w)-irem(re,m.w)).abs()<=3&&(idiv(mine,m.w)-idiv(re,m.w)).abs()<=3{continue;}
+            if crowd&&re>=0&&{let ry=idiv(re,m.w);(re-ry*m.w-cmx).abs()<=3&&(ry-cmy).abs()<=3}{continue;}
             let score=along+lat*0.6+if rb!=rq{4096.0}else{0.0};
             dbgc!(m,70);
             let mut j=3;while j>0&&cand[j-1].0>score{j-=1;}
@@ -3801,18 +3851,52 @@ unsafe fn traffic_swap(m:&Mv,s:usize,ox:i32,oy:i32,ux:f64,uy:f64,wl:*const u8,wa
 }
 /// A chunk's swap candidates by owner and class: bit min(own & 15, 14) for a standing unit (on 0 or 2), bit 16 + that
 /// for a flow walker (on 1, flags 64), brain-mode units none: the class filter traffic_swap's broad phase applies,
-/// from the first-stage words (stage 1's snapshot: unchanged during the job). Never u32::MAX (bits 15, 31 unused).
+/// from the first-stage words (stage 1's snapshot: unchanged during the job). Never u64::MAX (bits 15-31 unused). With
+/// it the box of those candidates' route ends (tiles: x0, x1, y0, y1 in 12 bits each from bit 0; bit 63: one has none,
+/// or one past 4095).
 #[cfg_attr(not(feature = "prof"), inline(always))]
 #[cfg_attr(feature = "prof", inline(never))]
-unsafe fn swap_summary(m:&Mv,g:&super::occ::MoveGrid,a:i32,e:i32)->u32{
-    let mut sm=0u32;
+unsafe fn swap_summary(m:&Mv,g:&super::occ::MoveGrid,a:i32,e:i32)->(u64,u64){
+    let mut sm=0u64;
+    let (mut x0,mut x1,mut y0,mut y1,mut none)=(4095i32,0i32,4095i32,0i32,false);
     for i in a..e{
         let b=g.slot(i);if b<0{continue;}let b=b as usize;
         let (fw,own)=(g.fw(b),rd(m.own,b));if own<0||(BRAIN&&fw_cm(fw)!=0){continue;}
         let on=fw_on(fw);let ob=(own&15).min(14);
-        if on==0||on==2{sm|=1<<ob;}else if on==1&&fw_fl(fw)&64!=0{sm|=1<<(16+ob);}
+        let cand=if on==0||on==2{sm|=1<<ob;true}else if on==1&&fw_fl(fw)&64!=0{
+            // (Its heading's octant: a walker's partners need one against theirs; none for no heading.)
+            let (hx,hy)=(rd(m.cvx,b*SR),rd(m.cvy,b*SR));
+            if hx*hx+hy*hy>0.0{sm|=1u64<<(32+(own&3)*8+octant(hx,hy) as i32);true}else{false}
+        }else{false};
+        if cand{
+            let re=rd(m.rte,b);
+            if re<0{none=true;}else{let y=idiv(re,m.w);let x=re-y*m.w;if x>4095||y>4095{none=true;}else{x0=x0.min(x);x1=x1.max(x);y0=y0.min(y);y1=y1.max(y);}}
+        }
     }
-    sm
+    (sm,(x0 as u64)|((x1 as u64)<<12)|((y0 as u64)<<24)|((y1 as u64)<<36)|((none as u64)<<63))
+}
+/// The octant of a direction (x, y) (not zero): k for angles in [45 k, 45 (k + 1)] degrees, a boundary direction in
+/// either of its two octants (opposed_octants takes the arcs closed).
+#[inline(always)]
+fn octant(x:f64,y:f64)->u32{
+    if y>=0.0{if x>0.0{if y<=x{0}else{1}}else if y>-x{2}else{3}}
+    else if x<0.0{if -y<=-x{4}else{5}}else if -y>x{6}else{7}
+}
+/// The octants (bits) holding a direction d (unit) with d . u < -0.3 for a unit heading u: the closed arc holding -u,
+/// or one with such an end (the least of d . u over an arc is -1 inside it with -u, else at an end). A superset.
+#[inline(always)]
+fn opposed_octants(ux:f64,uy:f64)->u32{
+    const H:f64=0.7071067811865476;
+    let mut acc=1u32<<octant(-ux,-uy);
+    let (mut ex,mut ey)=(1.0f64,0.0f64);
+    let mut prev=ux;
+    for k in 0..8u32{
+        let (nx,ny)=((ex-ey)*H,(ex+ey)*H);
+        let next=nx*ux+ny*uy;
+        if prev.min(next)< -0.3+1e-9{acc|=1<<k;}
+        ex=nx;ey=ny;prev=next;
+    }
+    acc
 }
 /// A flow walker gets the second pass's retry when it got at most this share of its step along its heading.
 const RETRY_SHORT: f64 = 0.75;
@@ -3847,6 +3931,8 @@ unsafe fn traffic_yield(m:&Mv,s:usize){
     if walker&&(on!=1||rd(m.fl,s)&64==0||(BRAIN&&rd(m.cmode,s)!=0)){return;}
     dbgc!(m,76);
     let xq=*(m.x.add(s) as *const i32);let yq=*(m.y.add(s) as *const i32);
+    // (A standing unit with no push to answer: nothing more (the same return as below, before its step's columns).)
+    let push=if walker{(0.0,0.0,0)}else{let p=super::traffic::push_response(m.traffic,xq,yq,rd(m.own,s));if sqrt(p.0*p.0+p.1*p.1)<0.15{return;}p};
     let x0=rd(m.x0,s);let y0=rd(m.y0,s);let x=xq as f64*0.125;let y=yq as f64*0.125;
     let dx=x-x0;let dy=y-y0;let spent=sqrt(dx*dx+dy*dy);
     let mut spd=mv_stat(m,s,0,m.spd);if st_frz(m, s)>0{spd*=0.5;}if st_snd(m, s)>0{spd*=0.5;}
@@ -3879,7 +3965,7 @@ unsafe fn traffic_yield(m:&Mv,s:usize){
         let s=(lat/spd.max(0.25)).max(-1.2).min(1.2);let il=1.0/sqrt(1.0+s*s);
         fx=(ux-s*uy)*il;fy=(uy+s*ux)*il;hop=-1;step=remaining;
     }else{
-        let (vx,vy,h)=super::traffic::push_response(m.traffic,xq,yq,own);
+        let (vx,vy,h)=push;
         let force=sqrt(vx*vx+vy*vy);if force<0.15{return;}
         dbgc!(m,79);
         fx=vx/force;fy=vy/force;hop=h;step=remaining*(force*0.6).min(0.75);
@@ -3888,10 +3974,31 @@ unsafe fn traffic_yield(m:&Mv,s:usize){
     let np=rd(m.npr,s) as usize;let wl=if np<NAV_PROFILES&&!m.nav.get_unchecked(np).walls.is_null(){m.nav.get_unchecked(np).walls}else{m.wall};
     if !seg_clear(m,wl,x,y,nx,ny){return;}
     dbgc!(m,80);
-    let (mut tx,mut ty)=checked_traffic_position(m,s,nx,ny,false);
+    // (A walker's retry crosses into a neighbour anchor first, along its way's signs: with all of those taken it could
+    // only move inside its cell: not tried.)
+    let boxed=walker&&(*m.occ).open_nbrs(s,cross_bits(fx,fy))==0;
+    if boxed{dbgc!(m,133);}
+    // (Boxed, its target in its tile (open without a wall test): checked_traffic_position's answer and writes directly,
+    // the in-cell sweep.)
+    let (mut tx,mut ty)=if boxed&&{let g=&*m.occ;g.active(s)}&&m.tsh>=0&&{
+        let (ox,oy)=(*m.occ).pos(s);let (nqx,nqy)=(floor(nx*8.0+0.5) as i32,floor(ny*8.0+0.5) as i32);
+        (nqx>>m.tsh)==(ox>>m.tsh)&&(nqy>>m.tsh)==(oy>>m.tsh)
+    }{
+        let g=&*m.occ;let (ox,oy)=g.pos(s);let (nqx,nqy)=(floor(nx*8.0+0.5) as i32,floor(ny*8.0+0.5) as i32);
+        if nqx==ox&&nqy==oy{(ox as f64*0.125,oy as f64*0.125)}else{
+            let (px,py)=g.preview_incell(s,nqx,nqy);
+            let (px,py)=g.commit_preview(s,px,py,nqx,nqy);
+            if px!=nqx||py!=nqy{let st=rd(m.steady,s*SR);if st>0{wr(m.steady,s*SR,-st);}
+                let iv=0.125/m.dkf;wr(m.vx,s,(px-ox) as f64*iv);wr(m.vy,s,(py-oy) as f64*iv);}
+            (px as f64*0.125,py as f64*0.125)
+        }
+    }else{checked_traffic_position_b(m,s,nx,ny,false,boxed)};
     // (Still blocked on its way (a slide to the side is no way on): one
     // walking the other way may pass it.)
-    if walker&&(tx-x)*hux+(ty-y)*huy<step*0.25{
+    // (Blocked two steps or more in a row before this one (the count's odd values now: this step's first pass added one),
+    // in steps of at most 8 base ticks: on every other step, as its side-steps and its first pass's swap search.)
+    let stk=(*m.occ).stuck(s);let quiet=m.dk<=8&&stk>=3&&stk&1==1;
+    if walker&&!quiet&&(tx-x)*hux+(ty-y)*huy<step*0.25{
         dbgc!(m,74);
         if let Some((sx,sy))=traffic_swap(m,s,(tx*8.0) as i32,(ty*8.0) as i32,fx,fy,wl,true){tx=sx as f64*0.125;ty=sy as f64*0.125;}
     }

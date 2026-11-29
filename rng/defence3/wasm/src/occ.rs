@@ -426,6 +426,16 @@ fn horizontal_end(g:&Grid,ox:i32,oy:i32,nx:i32,ny:i32,allowed:i32,target:i32)->(
 /// 64-bit read-modify-write a row, the coarse counts kept). (A union-row delta write measured slower.)
 #[inline(always)]
 unsafe fn move_footprint(g:&Grid,ox:i32,oy:i32,tx:i32,ty:i32,w:i32,layer:i32){
+    // (Both footprints inside the map and inside one coarse cell (32 x 32 cells, a word's columns): its kept count does not
+    // change; the rows written without counting.)
+    let (oax,oay,tax,tay)=(anchor(g,ox,w),anchor(g,oy,w),anchor(g,tx,w),anchor(g,ty,w));
+    let inside=|ax:i32,ay:i32|ax>=0&&ay>=0&&ax+w<=g.w&&ay+w<=g.h;
+    if inside(oax,oay)&&inside(tax,tay)&&oax>>5==(oax+w-1)>>5&&tax>>5==oax>>5&&(tax+w-1)>>5==oax>>5
+        &&oay>>5==(oay+w-1)>>5&&tay>>5==oay>>5&&(tay+w-1)>>5==oay>>5{
+        let w0=oax>>5;let mo=((1u64<<w)-1)<<(oax&31);let mt=((1u64<<w)-1)<<(tax&31);
+        rows64(g,layer,oay,oay+w-1,w0,false,|_|(mo,0));rows64(g,layer,tay,tay+w-1,w0,false,|_|(0,mt));
+        return;
+    }
     clear_or_mark(g,ox,oy,w,layer,false);clear_or_mark(g,tx,ty,w,layer,true);
 }
 
@@ -501,6 +511,64 @@ unsafe fn field16<const W:i32>(g:&Grid,oax:i32,oay:i32,layer:i32)->Field{
     v128_store(fl.rows.as_mut_ptr().add(8) as *mut v128,u16x8_narrow_i32x4(down(d2,d3),down(d3,d4)));
     fl
 }
+/// Rows j + s of the two vectors (a: rows 0-7, b: 8-15) as rows j of one (s 1..=4; 16-bit lanes).
+#[inline(always)]
+unsafe fn rows16_up(a:v128,b:v128,s:i32)->v128{
+    match s{1=>i16x8_shuffle::<1,2,3,4,5,6,7,8>(a,b),2=>i16x8_shuffle::<2,3,4,5,6,7,8,9>(a,b),
+        3=>i16x8_shuffle::<3,4,5,6,7,8,9,10>(a,b),_=>i16x8_shuffle::<4,5,6,7,8,9,10,11>(a,b)}
+}
+/// Rows j + s of two vectors of four rows each as rows j of one (s 1..=3; 32-bit lanes).
+#[inline(always)]
+unsafe fn rows32_up(a:v128,b:v128,s:i32)->v128{
+    match s{1=>i32x4_shuffle::<1,2,3,4>(a,b),2=>i32x4_shuffle::<2,3,4,5>(a,b),_=>i32x4_shuffle::<3,4,5,6>(a,b)}
+}
+/// The 8 x 8 field (K 3) of widths 5-8 (W 4..=7): 8 + W patch rows of 8 + W bits, i16x8 lanes; the spreads across and
+/// down by doubling (bit / row j: any of j..=j+W): what field_any makes, without its 64-bit rows.
+#[cfg_attr(not(feature="prof"),inline(always))]
+#[cfg_attr(feature="prof",inline(never))]
+unsafe fn field8w<const W:i32>(g:&Grid,oax:i32,oay:i32,layer:i32)->Field{
+    let c0=oax-3;let y0=oay-3;
+    let st=g.stride as usize;let base=g.bits.add((layer*g.plane+y0*g.stride+(c0>>5)) as usize);let sh=(c0&31) as u32;
+    let o=!(((1u16<<(W+1))-1)<<3);
+    // (Row r of the patch, its own footprint's columns cleared on rows 3..=3+W; rows past 8 + W none.)
+    let rd=|r:i32|->u16{if r>=8+W{return 0;}let v=((base.add(r as usize*st) as *const u64).read_unaligned()>>sh) as u16;if r>=3&&r<=3+W{v&o}else{v}};
+    let mut lo=u16x8(rd(0),rd(1),rd(2),rd(3),rd(4),rd(5),rd(6),rd(7));
+    let mut hi=u16x8(rd(8),rd(9),rd(10),rd(11),rd(12),rd(13),rd(14),rd(15));
+    let n=W+1;
+    let spread=|v:v128|->v128{let a=v128_or(v,u16x8_shr(v,1));let a=v128_or(a,u16x8_shr(a,2));v128_or(a,u16x8_shr(a,(n-4) as u32))};
+    lo=spread(lo);hi=spread(hi);
+    let z=u16x8_splat(0);
+    for s in [1i32,2,n-4]{lo=v128_or(lo,rows16_up(lo,hi,s));hi=v128_or(hi,rows16_up(hi,z,s));}
+    let mut fl=Field{rows:[0;16],k:3};
+    v128_store(fl.rows.as_mut_ptr() as *mut v128,v128_and(lo,i16x8_splat(0xFF)));
+    fl
+}
+/// The 16 x 16 field (K 7) of widths 5-8 (W 4..=7): 16 + W patch rows of 16 + W bits, i32x4 lanes (six vectors of four
+/// rows), spread as field8w.
+#[cfg_attr(not(feature="prof"),inline(always))]
+#[cfg_attr(feature="prof",inline(never))]
+unsafe fn field16w<const W:i32>(g:&Grid,oax:i32,oay:i32,layer:i32)->Field{
+    let c0=oax-7;let y0=oay-7;
+    let st=g.stride as usize;let base=g.bits.add((layer*g.plane+y0*g.stride+(c0>>5)) as usize);let sh=(c0&31) as u32;
+    let o=!(((1u32<<(W+1))-1)<<7);
+    let rd=|r:i32|->u32{if r>=16+W{return 0;}let v=((base.add(r as usize*st) as *const u64).read_unaligned()>>sh) as u32;if r>=7&&r<=7+W{v&o}else{v}};
+    let n=W+1;
+    let spread=|v:v128|->v128{let a=v128_or(v,u32x4_shr(v,1));let a=v128_or(a,u32x4_shr(a,2));v128_or(a,u32x4_shr(a,(n-4) as u32))};
+    let mut v=[u32x4_splat(0);7];
+    for q in 0..6usize{let r=(q*4) as i32;*v.get_unchecked_mut(q)=spread(u32x4(rd(r),rd(r+1),rd(r+2),rd(r+3)));}
+    // Down: rows j..=j+W by doubling (1, 2, then n - 4: a whole vector for 4), in place, ascending.
+    for s in [1i32,2,n-4]{
+        for q in 0..6usize{
+            let a=*v.get_unchecked(q);let b=*v.get_unchecked(q+1);
+            *v.get_unchecked_mut(q)=v128_or(a,if s==4{b}else{rows32_up(a,b,s)});
+        }
+    }
+    let m=u32x4_splat(0xFFFF);
+    let mut fl=Field{rows:[0;16],k:7};
+    v128_store(fl.rows.as_mut_ptr() as *mut v128,u16x8_narrow_i32x4(v128_and(*v.get_unchecked(0),m),v128_and(*v.get_unchecked(1),m)));
+    v128_store(fl.rows.as_mut_ptr().add(8) as *mut v128,u16x8_narrow_i32x4(v128_and(*v.get_unchecked(2),m),v128_and(*v.get_unchecked(3),m)));
+    fl
+}
 /// The field of a mover of any width w (1..=OCC_WMAX; field8 / field16 are the 1-4 ones in 16-bit lanes): the patch's
 /// 2K + 2 + W rows as 64 bits each (columns from the field's first, its own footprint's rows and columns cleared),
 /// two rows a vector: spread across by W (bit i: any of i..=i+W, doubling shifts), then down (row j: any of rows
@@ -547,14 +615,31 @@ unsafe fn field_any(g:&Grid,oax:i32,oay:i32,w:i32,layer:i32,wide:bool)->Field{
 #[cfg_attr(feature="prof",inline(never))]
 unsafe fn field(g:&Grid,oax:i32,oay:i32,w:i32,layer:i32,wide:bool)->Field{
     occdiag!(g,53);
-    if wide{occdiag!(g,126);match w{1=>field16::<0>(g,oax,oay,layer),2=>field16::<1>(g,oax,oay,layer),3=>field16::<2>(g,oax,oay,layer),4=>field16::<3>(g,oax,oay,layer),_=>field_any(g,oax,oay,w,layer,true)}}
-    else{match w{1=>field8::<0>(g,oax,oay,layer),2=>field8::<1>(g,oax,oay,layer),3=>field8::<2>(g,oax,oay,layer),4=>field8::<3>(g,oax,oay,layer),_=>field_any(g,oax,oay,w,layer,false)}}
+    if wide{occdiag!(g,126);match w{1=>field16::<0>(g,oax,oay,layer),2=>field16::<1>(g,oax,oay,layer),3=>field16::<2>(g,oax,oay,layer),4=>field16::<3>(g,oax,oay,layer),
+        5=>field16w::<4>(g,oax,oay,layer),6=>field16w::<5>(g,oax,oay,layer),7=>field16w::<6>(g,oax,oay,layer),8=>field16w::<7>(g,oax,oay,layer),_=>field_any(g,oax,oay,w,layer,true)}}
+    else{match w{1=>field8::<0>(g,oax,oay,layer),2=>field8::<1>(g,oax,oay,layer),3=>field8::<2>(g,oax,oay,layer),4=>field8::<3>(g,oax,oay,layer),
+        5=>field8w::<4>(g,oax,oay,layer),6=>field8w::<5>(g,oax,oay,layer),7=>field8w::<6>(g,oax,oay,layer),8=>field8w::<7>(g,oax,oay,layer),_=>field_any(g,oax,oay,w,layer,false)}}
 }
 impl Field{
     #[inline(always)]
     fn bit(&self,dx:i32,dy:i32)->bool{
         let k=self.k;unsafe{(*self.rows.get_unchecked(((dy+k)&15) as usize)>>((dx+k)&15))&1!=0}
     }
+}
+/// A sweep from (ox, oy) toward (nx, ny) (shifted positions) up to its last point inside the start's cell (motion_s's
+/// points): where a sweep stops when the cell its first point outside enters is taken.
+#[inline(always)]
+fn incell(ox:i32,oy:i32,nx:i32,ny:i32)->(i32,i32){
+    let (ocx,ocy)=(ox>>OCC_SH,oy>>OCC_SH);
+    if nx>>OCC_SH==ocx&&ny>>OCC_SH==ocy{return (nx,ny);}
+    let dx=nx-ox;let dy=ny-oy;let steps=pdiv(dx.abs().max(dy.abs())+OCC_CELL-1,OCC_CELL).max(1);
+    let mut last=(ox,oy);
+    for i in 1..=steps{
+        let tx=ox+idiv(dx*i,steps);let ty=oy+idiv(dy*i,steps);
+        if tx>>OCC_SH!=ocx||ty>>OCC_SH!=ocy{break;}
+        last=(tx,ty);
+    }
+    last
 }
 /// motion_s for a width 1-4 mover from its field f (built at its anchor), on shifted positions: the same positions.
 /// Steps whose anchors leave the field's offsets take motion_s itself.
@@ -641,7 +726,7 @@ pub(super) struct MoveGrid {
     // (Inside the map: the rows of the cache filled so far, a bit a row: a look at 3 x 3 chunks fills its 3 rows.)
     lrows:core::cell::Cell<u32>,
     // (A summary a cached chunk for the swap's look (mv.rs swap_summary): u32::MAX until made; set unmade by fill_row.)
-    lsum:*mut u32,
+    lsum:*mut u64,
     // The legal-centre field of the mover last resolved (slot, x, y; slot -1: none) and its bits: every bitmap write
     // of this job (commit_preview, swap) drops it.
     fk:core::cell::Cell<(i32,i32,i32)>, fv:core::cell::Cell<Field>,
@@ -672,7 +757,7 @@ impl MoveGrid {
     }
     /// The chunk records of this block and one chunk around it into buf (room for 2 words a cell, `cells` cells): the tick-start
     /// index does not change during the job, so a lookup reads the buffer (a few lines) instead of three tables at the chunk.
-    pub(super) unsafe fn cache_chunks(&mut self,buf:*mut i32,sum:*mut u32,cells:usize,block:i32){
+    pub(super) unsafe fn cache_chunks(&mut self,buf:*mut i32,sum:*mut u64,cells:usize,block:i32){
         self.lcb=buf;self.lsum=sum;self.lcc=cells;self.lcbk=block;self.lcm.set(false);
     }
     #[inline(never)]
@@ -689,7 +774,7 @@ impl MoveGrid {
             return;
         }
         self.lrows.set(u32::MAX);
-        if !self.lsum.is_null(){for i in 0..(n*n) as usize{*self.lsum.add(i)=u32::MAX;}}
+        if !self.lsum.is_null(){for i in 0..(n*n) as usize{*self.lsum.add(2*i)=u64::MAX;}}
         for j in 0..n{for i in 0..n{
             let cx=cx0+i;let cy=cy0+j;let (mut a,mut c)=(0,0);
             if cx>=0&&cy>=0&&cx<self.cw&&cy<self.ch{
@@ -707,7 +792,7 @@ impl MoveGrid {
         let (buf,n,cx0,cy0)=(self.lc.get() as *mut i32,self.lcn.get(),self.lcx.get(),self.lcy.get());
         let ep=i32x4_splat(self.epoch);
         let k=((cy0+j)*self.cw+cx0) as usize;let o=(j*n*2) as usize;
-        if !self.lsum.is_null(){for i in 0..n as usize{*self.lsum.add((j*n) as usize+i)=u32::MAX;}}
+        if !self.lsum.is_null(){for i in 0..n as usize{*self.lsum.add(2*((j*n) as usize+i))=u64::MAX;}}
         let mut i=0usize;
         while i+4<=n as usize{
             let m=i32x4_eq(v128_load(self.ix_stamp.add(k+i) as *const v128),ep);
@@ -737,6 +822,40 @@ impl MoveGrid {
             while x<x1{if *row.add(x as usize)!=0{open=false;break 'scan;}x+=1;}}}
         if n<4{let mut c=c;*c.get_unchecked_mut(n)=(key,open);self.wr.set(c);self.wrn.set(n+1);}
         if open{Some((x0,y0,x1,y1))}else{None}
+    }
+    /// Which of slot s's neighbour anchors (offsets ex, ey in -1..=1: bit (ey + 1) * 3 + ex + 1; the middle never) its
+    /// footprint may move to now: one cell's step tested where it enters (fits_step), only the offsets in want (the
+    /// same bits). An inactive footprint or one outside the map: all of want (no gate).
+    #[cfg_attr(not(feature="prof"),inline(always))]
+    #[cfg_attr(feature="prof",inline(never))]
+    pub(super) unsafe fn open_nbrs(&self,s:usize,want:u32)->u32{
+        let p=self.rec.add(s*4);let meta=*p.add(2);if (meta>>16)&255==0{return want;}
+        let w=meta&255;let layer=(meta>>8)&255;let g=&self.g;
+        let (ax,ay)=(anchor(g,*p,w),anchor(g,*p.add(1),w));
+        if ax<1||ay<1||ax+w+1>g.w||ay+w+1>g.h{return want;}
+        let mut open=0u32;let mut m=want&!16;
+        while m!=0{let b=m.trailing_zeros() as i32;m&=m-1;
+            if fits_step(g,ax,ay,b%3-1,b/3-1,w,layer){open|=1<<b;}}
+        open
+    }
+    /// Slot s's ring signature: the cells one cell around its footprint (the rows above and below it, the columns left
+    /// and right) hashed to 24 bits; u32::MAX: no footprint, or its ring past the map.
+    #[cfg_attr(not(feature="prof"),inline(always))]
+    #[cfg_attr(feature="prof",inline(never))]
+    pub(super) unsafe fn ring_sig(&self,s:usize)->u32{
+        let p=self.rec.add(s*4);let meta=*p.add(2);if (meta>>16)&255==0{return u32::MAX;}
+        let w=meta&255;let layer=(meta>>8)&255;let g=&self.g;
+        let (ax,ay)=(anchor(g,*p,w),anchor(g,*p.add(1),w));
+        if ax<1||ay<1||ax+w+1>g.w||ay+w+1>g.h{return u32::MAX;}
+        let c0=ax-1;let st=g.stride as usize;
+        let base=g.bits.add((layer*g.plane+(ay-1)*g.stride+(c0>>5)) as usize);let sh=(c0&31) as u32;
+        let full=(1u64<<(w+2))-1;let ends=1u64|(1u64<<(w+1));let last=(w+1) as usize;
+        let mut h=0xcbf2_9ce4_8422_2325u64;
+        for j in 0..=last{
+            let v=((base.add(j*st) as *const u64).read_unaligned()>>sh)&(if j==0||j==last{full}else{ends});
+            h=(h^v^((j as u64)<<40)).wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        ((h^(h>>29)) as u32)&0x00FF_FFFF
     }
     /// The occupancy cell's shift in eighths.
     pub(super) fn cell_shift(&self)->u32{OCC_SH}
@@ -783,10 +902,40 @@ impl MoveGrid {
         let k=(cy*self.cw+cx) as usize;if *self.ix_stamp.add(k)!=self.epoch{return (0,0,-1);}
         let a=*self.ix_start.add(k);(a,a+*self.ix_count.add(k),-1)
     }
+    /// chunk_near_ix of the 3 x 3 chunks around the chunk of (qx, qy) (Q8; row by row): from the job's chunk cache in one go
+    /// when all nine lie in the block and its ring and in the cache, else one by one.
+    #[cfg_attr(feature="prof",inline(never))]
+    pub(super) unsafe fn chunks3(&self,qx:i32,qy:i32)->[(i32,i32,i32);9]{
+        let mut out=[(0i32,0i32,-1i32);9];
+        let e=self.chq;let sh=e.trailing_zeros();
+        if !self.ix_slot.is_null()&&qx>=e&&qy>=e{
+            let (cx,cy)=(qx>>sh,qy>>sh);
+            let (b0x,b1x,b0y,b1y)=((self.bx*self.blockq)>>sh,((self.bx+1)*self.blockq)>>sh,(self.by*self.blockq)>>sh,((self.by+1)*self.blockq)>>sh);
+            if cx-1>=b0x-1&&cx+1<=b1x&&cy-1>=b0y-1&&cy+1<=b1y&&cx+1<self.cw&&cy+1<self.ch{
+                if !self.lcm.get(){self.fill_chunks();}
+                let lc=self.lc.get();
+                if !lc.is_null(){
+                    let n=self.lcn.get();let (i0,j0)=(cx-1-self.lcx.get(),cy-1-self.lcy.get());
+                    if i0>=0&&j0>=0&&i0+2<n&&j0+2<n{
+                        for dj in 0..3i32{
+                            let j=j0+dj;if (self.lrows.get()>>j)&1==0{self.fill_row(j);}
+                            for di in 0..3i32{
+                                let ix=j*n+i0+di;let o=(ix*2) as usize;let a=*lc.add(o);
+                                *out.get_unchecked_mut((dj*3+di) as usize)=(a,a+*lc.add(o+1),if self.lsum.is_null(){-1}else{ix});
+                            }
+                        }
+                        return out;
+                    }
+                }
+            }
+        }
+        for p in 0..9i32{*out.get_unchecked_mut(p as usize)=self.chunk_near_ix(qx+(p%3-1)*e,qy+(p/3-1)*e);}
+        out
+    }
     #[inline(always)]
-    pub(super) unsafe fn csum(&self,ix:i32)->u32{*self.lsum.add(ix as usize)}
+    pub(super) unsafe fn csum(&self,ix:i32)->(u64,u64){let p=self.lsum.add(2*ix as usize);(*p,*p.add(1))}
     #[inline(always)]
-    pub(super) unsafe fn set_csum(&self,ix:i32,v:u32){*self.lsum.add(ix as usize)=v;}
+    pub(super) unsafe fn set_csum(&self,ix:i32,v:(u64,u64)){let p=self.lsum.add(2*ix as usize);*p=v.0;*p.add(1)=v.1;}
     /// Slot s's first-stage word (record word 3, mv.rs FW_*).
     #[inline(always)]
     pub(super) unsafe fn fw(&self,s:usize)->i32{*self.rec.add(s*4+3)}
@@ -902,6 +1051,11 @@ impl MoveGrid {
             // (Steps up to 3 cells (shoulders as long, any heading): the 8 x 8 field; longer: 16 x 16.)
             let c3=3*OCC_CELL;
             let f=self.field_of(s,ox,oy,sox>>sh,soy>>sh,w,layer,dx*dx+dy*dy>c3*c3);let f=&f;
+            #[cfg(feature="dbgc")]{occdiag!(g,130);let k=f.k;let m3=7u16<<(k-1);
+                let (r0,r1,r2)=(f.bit(-1,-1),f.bit(0,-1),f.bit(1,-1));let (r3,r5)=(f.bit(-1,0),f.bit(1,0));let (r6,r7,r8)=(f.bit(-1,1),f.bit(0,1),f.bit(1,1));
+                let _=m3;
+                if r0&&r1&&r2&&r3&&r5&&r6&&r7&&r8{occdiag!(g,131);}
+                if f.bit(dx.signum(),dy.signum()){occdiag!(g,132);}}
             r=held(motion_f(g,f,sox,soy,snx,sny,w,layer));
             if r==(sox,soy) && diag {
                 occdiag!(g,43);
@@ -916,6 +1070,27 @@ impl MoveGrid {
             r=held(motion_s(g,sox,soy,snx,soy,w,layer));
             if r==(sox,soy) {occdiag!(g,44);r=held(motion_s(g,sox,soy,sox,sny,w,layer));}
         }else if r==(sox,soy) {occdiag!(g,48);}
+        (r.0+o,r.1+o)
+    }
+    /// preview when every neighbour anchor the step (and its slides) could first cross into is taken (the caller knows:
+    /// open_nbrs): each attempt ends at its last point inside its cell, held (preview's answer then, without its field).
+    #[cfg_attr(feature="prof",inline(never))]
+    pub(super) unsafe fn preview_incell(&self,s:usize,nx:i32,ny:i32)->(i32,i32){
+        let p=self.rec.add(s*4);let meta=*p.add(2);
+        if (meta>>16)&255==0{return self.preview(s,nx,ny);}
+        let ox=*p;let oy=*p.add(1);
+        if nx==ox&&ny==oy{return (nx,ny);}
+        let w=meta&255;let layer=(meta>>8)&255;
+        let limit=(self.blockq/2-(((w+1)*OCC_CELL)>>1)-1024).max(0);
+        if !(nx>=self.bx*self.blockq-limit&&nx<(self.bx+1)*self.blockq+limit
+            &&ny>=self.by*self.blockq-limit&&ny<(self.by+1)*self.blockq+limit){return (ox,oy);}
+        let g=&self.g;let sh=OCC_SH;
+        let o=foff(g,w);let (sox,soy,snx,sny)=(ox-o,oy-o,nx-o,ny-o);
+        if !(((sox>>sh) as u32)<g.w as u32&&((soy>>sh) as u32)<g.h as u32){return self.preview(s,nx,ny);}
+        let held=|r:(i32,i32)|->(i32,i32){if r.0==sox&&r.1==soy{r}else{hold_mid(g,sox,soy,r.0,r.1,w,layer)}};
+        let diag=nx!=ox&&ny!=oy;
+        let mut r=held(incell(sox,soy,snx,sny));
+        if r==(sox,soy)&&diag{r=held(incell(sox,soy,snx,soy));if r==(sox,soy){r=held(incell(sox,soy,sox,sny));}}
         (r.0+o,r.1+o)
     }
     /// Slot s's legal-anchor field at (ox, oy) (its anchor (ax, ay); width 1-4; wide: 16 x 16): the cached one while no
