@@ -1,11 +1,11 @@
 'use strict';
 // The full validation set, serially: wasm build, every tests/**/*.test.cjs in
-// SIM_WORKER=0 and 1, soaks/extremes/helper determinism, UI + multiplayer GUI
+// worker mode (SIM_WORKER=1; --page-mode: SIM_WORKER=0 too), soaks/extremes/helper determinism, UI + multiplayer GUI
 // fuzzers, perf fuzz (large scene + multiplayer), every benchmark, chaos
 // profiles, browser/Edge probes and all balance scenarios. (run-all.cjs is the
 // quick parallel pass over the .test.cjs files only.)
 //
-//   node tests/run-full.cjs [--functional] [--only=regex] [--skip=regex] [--list] [--headed]
+//   node tests/run-full.cjs [--functional] [--page-mode] [--only=regex] [--skip=regex] [--list] [--headed]
 //                           [--resume=<run dir>] [--rerun=regex] [--fuzz-minutes=60] [--mp-fuzz-minutes=30]
 //
 // Output: tests/test-runs/full/<stamp>/ — status.json (live), summary.md,
@@ -14,7 +14,7 @@
 // Stop: create an empty file STOP in the run dir (kills the current job tree).
 // --resume=<dir>: reuse that run dir and skip the jobs that PASSed there
 // (--rerun=regex: those jobs run again even so).
-// --functional: only the jobs that can fail on a bug (tests in both modes,
+// --functional: only the jobs that can fail on a bug (tests,
 // soaks/extremes, UI/GUI fuzzers, behaviour-checking browser tests); no benchmarks,
 // profiles, tickbench, balance, perf fuzz or timing/latency/FPS probes.
 // --only/--skip match job names (see --list). Failures never stop the run.
@@ -59,20 +59,24 @@ const chaosBig = ['--units=1000000', '--structures=250000', '--warmup=20', '--he
 add('wasm-build', 'wasm/build.cjs', ['--wasm32'], {}, 1800);
 // First timing: the large mixed chaos workload, alone.
 add('chaos-million', 'tests/chaos-spikes.bench.cjs', [...chaosBig, '--ticks=240', '--kernels', '--system-metrics', '--memory-stats', '--out=' + artifact('chaos-million.json')], {}, 7200);
-for (const mode of ['0', '1']) for (const file of files.filter(f => f.endsWith('.test.cjs')).sort())
-    add('regression-' + mode + '-' + relative(file).replace(/^tests\//, '').replace(/[/.]/g, '-').replace(/-test-cjs$/, ''), relative(file), [], { SIM_WORKER: mode }, mode === '1' ? 3600 : 1800);
-for (const mode of ['0', '1']) {
-    add('chaos-helpers-' + mode, 'tests/multiplayer-chaos-determinism.test.cjs', [], { SIM_WORKER: mode, CHAOS_HOST_HELPERS: '4' }, 5400);
-    add('soak-300-' + mode, 'tests/multiplayer-soak.test.cjs', ['300'], { SIM_WORKER: mode }, 7200);
-    add('extremes-gc-' + mode, 'tests/multiplayer-extremes.test.cjs', [], { SIM_WORKER: mode, EXT_GC: '3' }, 5400);
-    add('extremes-dk4-' + mode, 'tests/multiplayer-extremes.test.cjs', [], { SIM_WORKER: mode, EXT_DK: '4' }, 5400);
+// Worker mode (SIM_WORKER=1, as every real browser plays). --page-mode adds the
+// page-simulation pass (SIM_WORKER=0, jobs named *-page) as well; off by default.
+// (Tests that check page mode themselves still do in either pass.)
+for (const [mode, tag] of flag('page-mode') ? [['1', ''], ['0', '-page']] : [['1', '']]) {
+    for (const file of files.filter(f => f.endsWith('.test.cjs')).sort())
+        add('regression' + tag + '-' + relative(file).replace(/^tests\//, '').replace(/[/.]/g, '-').replace(/-test-cjs$/, ''), relative(file), [], { SIM_WORKER: mode }, mode === '1' ? 3600 : 1800);
+    add('chaos-helpers' + tag, 'tests/multiplayer-chaos-determinism.test.cjs', [], { SIM_WORKER: mode, CHAOS_HOST_HELPERS: '4' }, 5400);
+    add('soak-300' + tag, 'tests/multiplayer-soak.test.cjs', ['300'], { SIM_WORKER: mode }, 7200);
+    add('extremes-gc' + tag, 'tests/multiplayer-extremes.test.cjs', [], { SIM_WORKER: mode, EXT_GC: '3' }, 5400);
+    add('extremes-dk4' + tag, 'tests/multiplayer-extremes.test.cjs', [], { SIM_WORKER: mode, EXT_DK: '4' }, 5400);
 }
 for (const name of ['crowd-scenarios', 'entity-storage-census', 'multiplayer-checkerboard-chaos']) add(name, 'tests/' + name + '.cjs', [], {}, 7200);
 add('ui-fuzz', 'tests/ui-fuzz.cjs', [], { HEADED: '0', OUT: artifact('ui-fuzz.json') });
 add('browser-mp-gui-fuzz', 'tests/browser-mp-gui-fuzz.cjs');
 add('browser-mp-join-stall', 'tests/browser-mp-join-stall.cjs');
 // (Every control in a 2-tab Edge match, each checked for what it should do: research arrows, sliders, bottom bar...)
-add('browser-mp-actions', 'tests/browser-mp-actions.cjs', [], {}, 3600);
+// (~200 checks of 2 tabs at the match's real 20 TPS: 47 min passed on 2026-11-24, one hour was not enough on 11-26 and 11-28.)
+add('browser-mp-actions', 'tests/browser-mp-actions.cjs', [], {}, 7200);
 add('perf-fuzz-large', 'tests/perf-fuzz.cjs', ['scenes/chaos-1m-250k.gz', '--minutes=' + fuzzMinutes, '--headless', '--seed=20261103', '--out=' + artifact('perf-fuzz-large')], {}, fuzzMinutes * 60 + 3600);
 add('perf-fuzz-multiplayer', 'tests/perf-fuzz.cjs', ['50000-200.json', '--mp=2', '--minutes=' + mpFuzzMinutes, '--headless', '--seed=20261104', '--out=' + artifact('perf-fuzz-multiplayer')], {}, mpFuzzMinutes * 60 + 3600);
 for (const file of files.filter(f => /(?:\.bench|-bench)\.cjs$/.test(f)).sort()) {

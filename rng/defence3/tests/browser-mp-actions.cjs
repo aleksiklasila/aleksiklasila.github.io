@@ -430,7 +430,17 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
                 await page.waitForTimeout(1500);
                 const r = await both(([gx, gy]) => { const e = getTileEntityRef(gx, gy); return e ? [e.rallyX, e.rallyY] : null; }, [b.gx, b.gy]);
                 const near = v => v && Math.abs(v[0] - spot.x) <= 40 && Math.abs(v[1] - spot.y) <= 40;
-                if (!near(r[0]) || !near(r[1])) fail('rally', page.__name, 'rally not at the click', { spot, host: r[0], guest: r[1] });
+                if (!near(r[0]) || !near(r[1])) {
+                    // (What the page's view holds: its slot, flags and rally cells, the presentation's slot of the tile; and 3 s later.)
+                    const view = () => both(([gx, gy]) => { const e = getTileEntityRef(gx, gy), p = typeof _simPresentation !== 'undefined' ? _simPresentation : null, t = gy * GRID_W + gx;
+                        return { tick: currentTick, s: e ? e._s : null, cls: e ? e.constructor.name : null, flags: e && e._s >= 0 ? _pageTables.s.flags[e._s] : null,
+                            rx: e && e._s >= 0 ? _pageTables.s.rallyX[e._s] : null, ry: e && e._s >= 0 ? _pageTables.s.rallyY[e._s] : null,
+                            pslot: p && p.tileSlot ? p.tileSlot[t] : null, covers: typeof _pendingRallyCovers !== 'undefined' ? _pendingRallyCovers.length : null }; }, [b.gx, b.gy]);
+                    const now = await view();
+                    await page.waitForTimeout(3000);
+                    const later = await both(([gx, gy]) => { const e = getTileEntityRef(gx, gy); return e ? [e.rallyX, e.rallyY] : null; }, [b.gx, b.gy]);
+                    fail('rally', page.__name, 'rally not at the click', { spot, b, host: r[0], guest: r[1], now, later, laterView: await view() });
+                }
                 else pass('rally', page.__name, { rally: r[0] });
             }
         }
@@ -464,8 +474,14 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
                 const e1 = await distTo(far);
                 await page.mouse.move(sf.x, sf.y);
                 await page.keyboard.press('x');
-                await page.waitForTimeout(2500);
-                const e2 = await distTo(far);
+                // (Released, they go: 20 px closer on both pages within 8 s. Crowded units late in the match make ~8 px/s:
+                // a single look at 2.5 s failed them though they had taken the order.)
+                let e2 = null;
+                for (const t0 = Date.now(); Date.now() - t0 < 8000;) {
+                    await page.waitForTimeout(500);
+                    e2 = await distTo(far);
+                    if (e2[0] < e1[0] - 20 && e2[1] < e1[1] - 20) break;
+                }
                 if (Math.abs(e1[0] - e0[0]) > 8 || Math.abs(e1[1] - e0[1]) > 8) fail('move while held', page.__name, 'held units moved', { e0, e1 });
                 else if (!(e2[0] < e1[0] - 20 && e2[1] < e1[1] - 20)) fail('move while held', page.__name, 'released units did not take the waiting order', { e0, e1, e2 });
                 else pass('move while held', page.__name, { e0, e1, e2 });

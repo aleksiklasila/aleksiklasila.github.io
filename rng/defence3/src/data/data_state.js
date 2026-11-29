@@ -1039,7 +1039,11 @@ function _sColFree(a) { if (typeof simHeapFree === 'function' && typeof _simHeap
 // is up and they are not in it.)
 function _sColsInHeap(T) {
     if (typeof _simHeapAlloc === 'undefined' || _simHeapAlloc === null || typeof _simHeapPtrOf === 'undefined' || _simHeapPtrOf === null) return true;
-    for (const f of T.fields) if (!f.shared && f.kind !== 'r') return _simHeapPtrOf(T[f.col]) >= 0;
+    let first = true;
+    for (const f of T.fields) {
+        if (f.shared) { const c = T[f.col]; if (c && c.data && !(_simHeapPtrOf(c.data) >= 0)) return false; }
+        else if (first && f.kind !== 'r') { if (!(_simHeapPtrOf(T[f.col]) >= 0)) return false; first = false; }
+    }
     return true;
 }
 // The encoded heap addresses of a table's columns (cols: a constant list of names) for the kernels' class tables, kept
@@ -1072,7 +1076,9 @@ function _sTableGrow(T, cap) {
     for (const f of T.fields) {
         const was = T[f.col];
         let a;
-        if (f.shared) { a=_simRefGrow(was,cap,undefined,true); }
+        // (A shared column made before the heap (a page that made its heap after its worker failed) moved into it:
+        // reserve keeps its data where it is, and the kernels read it there (k_struct_place's type column).)
+        if (f.shared) { a = _simRefGrow(was, cap, undefined, true); if (a && a.data && typeof simHeapHas === 'function' && !simHeapHas(a.data)) a._rehome(); }
         else if (f.kind === 'r') { a = []; if (was) for (let i = 0; i < T.n; i++) a.push(was[i]); }
         else {
             // (Rows past T.n take their defaults when they are first taken (_sLazyFill): a column filled whole here wrote

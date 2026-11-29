@@ -15,7 +15,10 @@ function random(n) { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; retur
 {
     const sp = read('src/sim/sim_parallel.js');
     const sctx = vm.createContext({});
-    vm.runInContext(sp.slice(sp.indexOf('function _simAcqStructure('), sp.indexOf('\n// The commit (at a fixed tick')), sctx);
+    // (The function alone: up to its closing brace at column 0.)
+    const acqStart = sp.indexOf('function _simAcqStructure(');
+    const acqEnd = /\r?\n\}\r?\n/.exec(sp.slice(acqStart));
+    vm.runInContext(sp.slice(acqStart, acqStart + acqEnd.index + acqEnd[0].length), sctx);
     const W = 16, H = 16, tile = 32, SCLS = new Int8Array(W * H), SOWN = new Int8Array(W * H).fill(-1), AG = new Int32Array(W * H), COVF = new Int32Array(1).fill(1);
     const put = (gx, gy, cls, own) => { SCLS[gy * W + gx] = cls; SOWN[gy * W + gx] = own; };
     const pick = r => sctx._simAcqStructure(SCLS, SOWN, null, AG, COVF, 0, 0, 2 * tile + 16, 2 * tile + 16, r, tile, W, H, 16, 1, 1, 2, 4);
