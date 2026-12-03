@@ -1612,13 +1612,22 @@ function tileEntityChangesSince(c) {
     return tiles;
 }
 const _TE_NO_CHANGES = Object.freeze([]);
+// An entry's tile (gy * GRID_W + gx). A structure whose row expired while
+// it was still in a list reads no tile: its kept tile (_sKeepTile), the one
+// it was listed at. (Its gx/gy read undefined: the search went NaN, never
+// found it, and the list kept gone structures for good: 1356 of 28203 cell
+// items after 400 ticks at dk 4, on a running peer only.)
+function _tileKeyOf(e) {
+    const gx = e.gx;
+    return typeof gx === 'number' ? e.gy * GRID_W + gx : e._hgy * GRID_W + e._hgx;
+}
 // Index of the first entry at tile `t` or after in a list of entities in
 // tile order (gy * GRID_W + gx).
 function _tileOrderedIndexOf(list, t) {
     let lo = 0, hi = list.length;
     while (lo < hi) {
-        const mid = (lo + hi) >> 1, e = list[mid];
-        if (e.gy * GRID_W + e.gx < t) lo = mid + 1; else hi = mid;
+        const mid = (lo + hi) >> 1;
+        if (_tileKeyOf(list[mid]) < t) lo = mid + 1; else hi = mid;
     }
     return lo;
 }
@@ -1626,7 +1635,7 @@ function _tileOrderedIndexOf(list, t) {
 // (null: removed).
 function _tileOrderedReplace(list, t, e) {
     let i = _tileOrderedIndexOf(list, t);
-    const has = i < list.length && list[i].gy * GRID_W + list[i].gx === t;
+    const has = i < list.length && _tileKeyOf(list[i]) === t;
     if (!has && !e) return list;
     const out = list.slice();
     if (has && e) out[i] = e;
@@ -1651,7 +1660,7 @@ function _tileOrderedReplaceMany(list, tiles, itemAt, replaceSame = false) {
     let length = list.length;
     for (let k = 0; k < tiles.length; k++) {
         const t = tiles[k], i = _tileOrderedIndexOf(list, t), e = itemAt(t);
-        const has = i < list.length && list[i].gy * GRID_W + list[i].gx === t;
+        const has = i < list.length && _tileKeyOf(list[i]) === t;
         if (!has && !e) continue;
         if (!replaceSame && has && e === list[i]) continue;
         edits.push(i, e, has);

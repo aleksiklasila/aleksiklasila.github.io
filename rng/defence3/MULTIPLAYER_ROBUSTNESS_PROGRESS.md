@@ -968,3 +968,104 @@ affected jobs again: 16/16) found, all from the 8x8 occupancy commit (2ecab58d) 
 - Tests: spawn spacing below the 16 px footprints (unit-collection-blocks, slot-relayout), the old sprite size
   (medium-models x2), and separation-integration's occupancy-off pile at 1 TPS bounded by steps (that path relaxes
   once a step; the game's occupancy never stacks).
+
+### 2026-12-02, loop 4: a restore at scale changed the game again (rules revision 64)
+
+Check (as 2026-11-19): `tests/chaos-spikes.bench.cjs --units=131072 --worker-min=8000 --structures=60000 --ticks=100
+--warmup=0 --helpers=4` with `--restore-at=30` vs `--flush-at=30`, `--hash`, ROWX = the lockstep hash's parts summed
+order-free per part (the merge kernel's region pairs come in any order: an order-dependent combine showed false
+differences). Driver: `tests/test-runs/mp-loop-20261202/rvf.sh <label> [args]` (env UNITS, TICKS, AT, HELP, MODES); runs, dump hooks and diff tools in
+`tests/test-runs/mp-loop-20261202/` (`udump.js` every unit's fields + the tile table by rows, `odump.js` the units
+near a point with their occupancy records, `udiff.cjs <label>`).
+
+On the 11-30 code the restored peer differed from tick 44 (13 ticks after the restore): a full resync, join or reload
+at this size left the restored peer diverging (repairs that never hold). Three slot-layout dependences, each found by
+dumping both runs at the first differing tick:
+1. **Lazy fallbacks refused after a relayout move.** A unit keeping its brain target gets no unit answer at the scan
+   (acq.out -3 - its slot); the commit makes its fallback lazily when the target fell (k.rs brain_pick_lazy,
+   acq_sample.rs lazy_fallback), reading the run's snapshot columns at the unit's slot. The online relayout moves
+   units while a run is in flight; the replay at the commit (nfs.rs k_acq_replay) moved the results but not the
+   snapshot columns (acq.x, y, own, flags, ctid, rk) nor the mark, and brain_pick_lazy refused the fallback for a
+   moved unit. The relayout runs on a fragmented layout, not on a restored dense one: other targets (7 units at tick
+   44). Now the replay moves those columns and points the mark at the new slot. `slot-relayout.test.cjs`: an in-flight
+   run's results and snapshot columns follow the moved units (2193 of 3118 wrong on the old kernel).
+2. **A birth took its slot's last unit's blocked-steps count.** The occupancy record's top byte (mv.rs
+   checked_traffic_q's stuck count: `quiet` steps skip side-steps and swap searches) survived occ_release, and every
+   birth path kept it (occ.rs occ_mark, birth.rs twice). Which slot a unit is born into differs between peers. A
+   flying unit born after the restore had count 2 on the running peer, 0 on the restored one: another step at tick 50
+   (and, next to it, a walker swap only one peer made). Now a birth's record starts at 0.
+   `spawn-births-columns.test.cjs`: free slots' counts poisoned, every birth and constructor unit starts at 0 (38
+   failures on the old code).
+3. (Found reading traffic_swap, not seen to fire:) swap candidates of equal score kept the first listed, and a chunk
+   lists units in slot order. Ties now by id.
+
+After 1-3: restore and flush **identical over 100 ticks** (exact `c20b28ff` both, every tick's parts equal). With
+the relayout off the old code differed from tick 39 (2 alone). Restore time at 108k units: 4.2 s (encode + decode +
+flush, outside the timing): a resync still freezes the restoring peer that long.
+
+More cases on the same check, all after 1-3: the front layout (`--front`, 90 ticks) and a partial patch over a 40 %
+middle band (`patch-js.txt`, RJSFILE) equal every tick, exact hashes equal. At dk 4 every tick's lockstep parts were
+equal but the final exact hash differed (`d39bf4c6` restored, `dfa6947a` running):
+
+4. **Gone structures stayed in the tile-ordered cell-item lists for good.** `getCellItemsRowMajor`, the snapshot's
+   floor items (`_snapFloorItemsView`, which also feeds the presentation's structure slots) and the per-type lists
+   (`_cellItemsOfType`, farms for collectors) are kept from the tile journal: a changed tile is found by a binary
+   search on each entry's `gy * GRID_W + gx`. A structure whose row expired (STRUCT_ROW_KEEP_TICKS after it left)
+   reads no tile (gx/gy undefined): when a list was first read again after that, the search went NaN, never found it,
+   and the entry stayed (and put later inserts out of order). At dk 4 after 400 ticks: 1356 of 28203 entries gone
+   Barracks/CollectorSpawners on the running peer; a restored peer builds the lists fresh. The exact hash read the
+   difference (224 "structures"); a host's join or patch could also list gone floor items. Consumers check
+   `cellItemGet(cell) === item`, so no sim effect was seen, but the lists differ by peer history.
+   Fix (data_state.js `_tileKeyOf`): an entry without a tile is searched at its kept tile (`_hgx/_hgy`, set by
+   `_sKeepTile` before the row is freed). `tests/cell-items-gone-rows.test.cjs`: houses removed, read only after their
+   rows expired: all three lists drop them, a new house on such a tile replaces the old entry, tile order holds (on
+   the old code: 20 of 20 stale in every list, order broken).
+   After 4: dk 4 restore and flush identical (exact `d39bf4c6` both, all 100 steps).
+   (A host's join/resync snapshot listed the gone ones as floor rows too (42 rows for 22 houses in the test's
+   world); the decoder dropped them: payload only, the joiner's state was right.)
+
+More of the same check after 1-4 (all identical, exact hashes equal):
+- 7 helpers restored vs 0 helpers running, 300 ticks (`hx`: `a8422d3d`): the rows of structures removed before the
+  restore expire after it (STRUCT_ROW_KEEP_TICKS 200).
+- `--rally-mix --research=max --dk=2`, 200 steps (`rr`: `d07523b6`).
+- Saved scenes, `tests/test-runs/mp-loop-20261202/srvf.sh <label> <scene>` (tickbench SOLO on the scene, the step
+  size fixed, helpers made first; restore or flush at step AT, N steps' parts and the exact hash; DUMPF=udump.js +
+  `sudiff.cjs` for the units): attack-200k-8teams, 100 steps (`62af77b6`).
+
+Harness pitfall found on the way: tickbench made a scene's helpers after the load and ~1.5 s of play, mid-match at a
+time-dependent tick; the same scene reached tick 41 in 3-4 different states run to run (0 helpers, or helpers from
+the start: the same state every run, and the same as each other). It read as a restore divergence (450 units moved
+otherwise in the first step). The game makes its helpers at the worker's load (sim_worker.js), before any match, and
+jobs queue for them: no mid-match attach there. tickbench's HELPERS_FIRST=1 now works with SCENE.
+
+Also: the resync's `combatBrainReset` (unit.js) now clears the brain's targets (cmT -1, cmTId 0) with its modes.
+Movement drops an instruction (cmMode 0) and leaves its target's id; a restored unit has none. No reader takes it
+while the mode is 0 (the next commit writes both), so no behaviour change: a flushed peer's columns equal a restored
+peer's (the unit dumps' diffs were 67k cmTId lines of noise).
+
+### 2026-12-03: saved scenes after loop 4, the laser report flag
+
+`srvf.sh` (AT 30, 100 steps, 4 helpers, HELPERS_FIRST) on more saved scenes after 1-4: chaos-300k-32k, workers-600k,
+lines-construct (`lc`) identical. lines-mixed differed from the first step after the restore (part 1, players: player
+1's shrine, +142308 on the restored peer; `pdump.js` + `spdiff.cjs`, label `lp`), structs-400k from the third (part 1).
+(`d8`/`d8b`: the mid-match helper attach of the harness pitfall above; their flush runs differed from each other.)
+
+5. **A unit the relayout moved kept its laser report flag and never reported again.** A beam's hit sets the unit's
+   `lzEv` (one report a unit a tick) and lists its slot; the flags were cleared at the next tick's start by the last
+   tick's list of slots (tfx.rs, P[18] = `_laserMap.lastReports`). The online relayout moves units between ticks: the
+   old slot was cleared, the moved unit kept its flag and every beam's damage on it went into lzAcc unreported (no
+   shrine income for its owner, no retaliation look) for as long as it lived. A restored peer starts with every flag
+   clear: it reported, the running peer did not. Now k_laser_report (laser.rs) clears each report's flag the same
+   tick; nothing about it is left between ticks (P[18] and `lastReports` gone). Rules revision unchanged (an
+   unmoved unit reports as before). `tests/laser-report-flag.test.cjs`: lasers in a grid, units on the beams, every
+   tick's end has no flag set (old code: 86 of 86 reports left their flag).
+   After 5: lines-mixed (`3a171955`) and structs-400k (`1ba14ec6`) restore and flush identical over 100 steps.
+   So are the other line scenes, 100 steps each: lines-lasers `3c933c82`, lines-towers `19a119f4`,
+   lines-fragile-structs `dadd584`, lines-fragile-units `f8a51755`, lines-barracks `8697096d`, lines-maxres
+   `ab447d38`, lines-floor `23c55302`.
+   Not checked yet: these scenes at dk 4, and the 1M / 4M scenes (chaos-1m-250k, 4M-*).
+
+Tests: laser-report-flag, shrine, laser-links, laser-links-incremental, laser-activation, pending-damage-restore,
+slot-relayout, spawn-births-columns, cell-items-gone-rows: PASS. `run-regressions.cjs 4`: 618/620, the two misses
+page-mode multiplayer-stuck-recovery and multiplayer-stale-loading at the runner's 900 s page-mode limit (they take
+~1100-1465 s and ~600-680 s; the full runner's earlier runs too); each alone: PASS (79/79 parts).

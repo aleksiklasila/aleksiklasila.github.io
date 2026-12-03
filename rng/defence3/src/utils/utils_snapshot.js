@@ -207,7 +207,11 @@ const SNAP_FORMAT = 8;
 // levels it needs first, to the back with the ones after it (one stat id moved alone moved its last level);
 // a unit pushed off a new wall jumps (occupancyTeleport), not two swept moves that left one of a crowd on it;
 // a unit on its way to the closest tile it can reach looks again at its recheck under a newer build (pp.rs ptVer -build).
-const SIM_RULES_REVISION = 63;
+// 64: slot-layout independence (a restored peer's dense slots vs a running one's): an acquisition run's snapshot
+// columns and lazy-fallback marks follow units the relayout moved (nfs.rs k_acq_replay); a birth's occupancy record
+// starts with no blocked steps (occ.rs occ_mark, birth.rs), not its slot's last unit's; swap candidates of equal
+// score by id (mv.rs traffic_swap).
+const SIM_RULES_REVISION = 64;
 // (A unit's role memory fields, unit.js UNIT_ROLE_FIELDS: prototype accessors, unset by undefined.)
 let _SNAP_ROLE_FIELDS = null;
 const SNAP_TILDE = 126;

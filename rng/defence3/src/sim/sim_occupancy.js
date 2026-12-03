@@ -113,6 +113,10 @@ function occupancyStuckReset() {
     const O = _occ; if (!O || !O.rec) return;
     const R = O.rec, n = Math.min(R.length >> 2, O.cap | 0);
     for (let s = 0; s < n; s++) R[s * 4 + 2] &= 0x00FFFFFF;
+    // (And the sleeping movers' ring signatures (unit.occSig, mv.rs checked_traffic_q): a restored peer's start at 0. Kept
+    // here, a stale one read again only through a 7-bit tick alias and a 24-bit ring hash: not certain never.)
+    const C = typeof _simUnitState !== 'undefined' && _simUnitState ? _simUnitState.columns : null;
+    if (C && C.occSig) C.occSig.fill(0);
 }
 function occupancyPrepareMovement() {
     const O=occupancyEnsure(),C=O.config,bw=C[5],bh=C[6];

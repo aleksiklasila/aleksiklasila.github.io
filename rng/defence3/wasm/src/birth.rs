@@ -486,7 +486,7 @@ pub unsafe extern "C" fn k_birth_fill(a: u32, chunk: i32) {
         *r.add(6) = px as f64; *r.add(7) = py as f64; *r.add(8) = g(ur, tq) as f64; *r.add(9) = g(ucr, tq) as f64; *r.add(10) = 1.0; *r.add(11) = hd as f64;
         s(hslot, hd as usize, sl);
         let rp = rec.add(su * 4);
-        *rp = px; *rp.add(1) = py; *rp.add(2) = (g(rec, tq * 4 + 2) & 0xffff) | (1 << 16) | (*rp.add(2) & (255 << 24));
+        *rp = px; *rp.add(1) = py; *rp.add(2) = (g(rec, tq * 4 + 2) & 0xffff) | (1 << 16);
         for c in 0..ncp {
             let e = g(cp, c) as usize;
             let base = waddr(g(ztab, 3 * e) as u32) as *mut u8;
@@ -842,7 +842,7 @@ pub unsafe extern "C" fn k_rz_cfill(a: u32, chunk: i32) {
         s(hnd, su, hd); s(hslot, hd as usize, sl);
         let rp = rec.add(su * 4);
         let (px, py) = (g(pos, 2 * ti), g(pos, 2 * ti + 1));
-        *rp = px; *rp.add(1) = py; *rp.add(2) = (g(tmeta, ti) & 0xffff) | (1 << 16) | (*rp.add(2) & (255 << 24));
+        *rp = px; *rp.add(1) = py; *rp.add(2) = (g(tmeta, ti) & 0xffff) | (1 << 16);
         for (i, v) in [px, py, px, py, px, py].iter().enumerate() { let col = k.p::<i32>(22 + i); if !col.is_null() { s(col, su, *v); } }
         // (An event the movement left on the slot while it was reserved, not live (k_unit_events clears only live ones' events): none.)
         let ev = k.p::<u8>(28); if !ev.is_null() { s(ev, su, 0); }

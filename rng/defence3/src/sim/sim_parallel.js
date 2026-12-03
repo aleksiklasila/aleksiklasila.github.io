@@ -1996,7 +1996,9 @@ const _simMetaUnitsW = _simWK(['pm.id', 'pm.flags', 'pm.orderTick', 'pm.maxEnerg
     '?pm.wtid', 'pm.tab', 'pm.list', 'pm.cnt', '?unit.pvAt']);
 SIM_KERNELS[SIM_KERNEL_META_UNITS] = function (R, P, chunk) { _simRust(_simMetaUnitsW, P, chunk, 'k_meta_units', 'META_UNITS'); };
 const SIM_KERNEL_ACQ_REPLAY = 145;
-const _simAcqReplayW = _simWK(['acq.mlog', 'acq.out', 'acq.tid', 'acq.id', 'acq.rng', 'acq.sout', 'acq.bm', 'acq.bt', 'acq.btid', 'rl.fwd', 'rl.fst', 'acq.bf']);
+const _simAcqReplayW = _simWK(['acq.mlog', 'acq.out', 'acq.tid', 'acq.id', 'acq.rng', 'acq.sout', 'acq.bm', 'acq.bt', 'acq.btid', 'rl.fwd', 'rl.fst', 'acq.bf',
+    // (The snapshot's columns the commit's lazy fallback reads at the unit's slot: nfs.rs k_acq_replay.)
+    '?acq.x', '?acq.y', '?acq.own', '?acq.flags', '?acq.ctid', '?acq.rk']);
 SIM_KERNELS[SIM_KERNEL_ACQ_REPLAY] = function (R, P, chunk) { _simRust(_simAcqReplayW, P, chunk, 'k_acq_replay', 'ACQ_REPLAY'); };
 // The worker AI's parallel pass (worker.js waiRun; wasm/src/wai.rs k_wai_decide):
 // a chunk of the events decided against the pass's start, its effects into

@@ -34,6 +34,38 @@ const result=inst.eval(`(() => {
     // Steps (the lanes idle in this world), as many as it takes.
     SIM_RELAYOUT_PERIOD = 4; SIM_RELAYOUT_EVERY = 1;
     let steps = 0, moved = 0;
+    // An acquisition run in flight while steps move units (unit.js acqTierNoteMoves / _acqApplyMoves): its results and
+    // its snapshot's columns follow each unit to its new slot, and a lazy fallback's mark (acq.out -3 - slot) names the
+    // new slot (the commit's lazy fallback reads them there: left behind, a moved unit got no fallback where a peer
+    // without the move made one, a desync after every resync).
+    {
+        const n = S.owners.length, A = {};
+        for (const [nm, T] of [['acq.out', Int32Array], ['acq.tid', Int32Array], ['acq.id', Int32Array], ['acq.rng', Float32Array], ['acq.sout', Int32Array], ['acq.bm', Uint8Array],
+            ['acq.bt', Int32Array], ['acq.btid', Int32Array], ['acq.bf', Uint8Array], ['acq.x', Float32Array], ['acq.y', Float32Array], ['acq.own', Int8Array], ['acq.flags', Uint8Array],
+            ['acq.ctid', Int32Array], ['acq.rk', Uint8Array]]) A[nm] = _acqArray(nm, T, n);
+        const want = id => [id % 2 ? -1 : -9, id, id * 0.5, id + 0.25, id % 3, (id * 7) & 255, id * 3, id & 255, (id * 5) & 255];
+        const cols = ['acq.out', 'acq.id', 'acq.x', 'acq.y', 'acq.own', 'acq.flags', 'acq.ctid', 'acq.rk', 'acq.bf'];
+        for (let s = 0; s < n; s++) {
+            const u = S.owners.at(s);
+            if (!u || u.dead) { A['acq.out'][s] = -2; A['acq.id'][s] = -1; A['acq.bm'][s] = 255; continue; }
+            const w = want(u.id); w[0] = u.id % 2 ? -1 : -3 - s;
+            cols.forEach((nm, j) => { A[nm][s] = w[j]; });
+            A['acq.bm'][s] = 255;
+        }
+        _acqStage = 1; _acqN = n;
+        let m = 0;
+        for (let i = 0; i < 8 && acqTierMoveRoom(); i++) { const k = simUnitStateRelayoutStep(); if (!k) break; m += k; steps++; }
+        moved += m;
+        _acqApplyMoves(); _acqStage = 0;
+        let badAcq = 0;
+        for (let s = 0; s < S.owners.length; s++) {
+            const u = S.owners.at(s);
+            if (!u || u.dead) continue;
+            const w = want(u.id); w[0] = u.id % 2 ? -1 : -3 - s;
+            if (cols.some((nm, j) => A[nm][s] !== (nm === 'acq.x' || nm === 'acq.y' ? Math.fround(w[j]) : w[j]))) badAcq++;
+        }
+        out.acqMoved = m; out.badAcq = badAcq;
+    }
     for (; steps < 400; steps++) { const n = simUnitStateRelayoutStep(); if (!n) break; moved += n; }
     out.steps = steps; out.moved = moved; out.stats = simUnitRelayoutStats();
     out.slots1 = _simUnitState.owners.length; out.slabs1 = slabsInUse();
@@ -61,6 +93,8 @@ const r=JSON.parse(JSON.stringify(result));
 for(const k of ['audit0','audit1','audit2'])assert.equal(r[k].ok,true,k+' '+JSON.stringify(r[k]));
 assert.ok(r.moved>0,'the steps moved units: '+JSON.stringify(r.stats));
 for(const k of ['bad','badCol','badTarget','badId','badRow'])assert.equal(r[k],0,k+' '+JSON.stringify(r));
+assert.ok(r.acqMoved>0,'steps moved units while an acquisition run was in flight');
+assert.equal(r.badAcq,0,'an in-flight acquisition run\'s results and snapshot columns follow the moved units: '+JSON.stringify({acqMoved:r.acqMoved,badAcq:r.badAcq}));
 // Denser: the slabs in use come down to near what the living units need, and the end comes free.
 const need=Math.ceil(r.live/64);
 assert.ok(r.slabs1<r.slabs0,'fewer slabs in use: '+r.slabs0+' -> '+r.slabs1);

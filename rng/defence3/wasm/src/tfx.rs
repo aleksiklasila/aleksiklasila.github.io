@@ -50,8 +50,8 @@ unsafe fn st_take(hdr: *mut i32, free: *mut i32, stix: *mut i32, q: usize) -> us
 ///    per P[12] ticks by id or as it dies. A tower, barrack or spawner there
 ///    (st.stab 1, 3..9) of another owner takes the damage (SCtx::hit).
 ///    Each beam's first laser lit when its beam hit.
-/// Out: tfx.out [0] reports, [1] lit; the last tick's reports' lzEv cleared
-/// first (P[18] of them). Arrays 0..13: lz.ba, lz.bb, lz.bown, lz.bdmg,
+/// Out: tfx.out [0] reports, [1] lit (laser.rs k_laser_report clears the
+/// reports' lzEv the same tick). Arrays 0..13: lz.ba, lz.bb, lz.bown, lz.bdmg,
 /// lz.hit, lz.border, lz.hdr, tower laserState, st.own, tfx.traps,
 /// mv.trapK, mv.trapL, mv.trapT, mv.trapTG; SCtx's; from 144: ix.stamp,
 /// ix.start, ix.count, sep.eslot, unit.dead, unit.owner, unit.energy,
@@ -60,7 +60,7 @@ unsafe fn st_take(hdr: *mut i32, free: *mut i32, stix: *mut i32, q: usize) -> us
 /// unit.stPo, unit.stPd, unit.stFr, unit.stId, unit.stWe, unit.stSa,
 /// tfx.out. P: [4] W, [10] simDk, [11] tick, [12] report period, [13] index
 /// epoch, [14] traps, [15] / [16] the strength table's owners / levels, [17]
-/// unit types, [18] last reports.
+/// unit types.
 #[no_mangle]
 pub unsafe extern "C" fn k_tile_effects(a: u32, _chunk: i32) {
     let k = K::new(waddr(a) as *const i32);
@@ -76,7 +76,6 @@ pub unsafe extern "C" fn k_tile_effects(a: u32, _chunk: i32) {
         k.p::<u16>(U0 + 22), k.p::<f32>(U0 + 23), k.p::<u16>(U0 + 24), k.p::<u16>(U0 + 25), k.p::<i32>(U0 + 26));
     let (w, dk, tick, per, epoch) = (k.i(4).max(1) as usize, k.i(10).max(1), k.i(11), k.i(12).max(1), k.i(13));
     let (ntr, trpl, trlv, ntypes) = (k.i(14).max(0) as usize, k.i(15), k.i(16), k.i(17));
-    for i in 0..k.i(18).max(0) as usize { s(ev, g(list, i) as usize, 0); }
     // The units the index lists on tile t (this epoch's).
     let occupants = |t: usize| -> (usize, usize) {
         if g(stamp, t) != epoch { return (0, 0); }

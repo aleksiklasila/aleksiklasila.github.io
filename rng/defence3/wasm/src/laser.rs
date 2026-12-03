@@ -282,20 +282,25 @@ pub unsafe extern "C" fn k_laser_dmg(a: u32, _chunk: i32) {
 /// hits kernel's lists: per job of P[1] slots from its first, lz.count[job]
 /// of them): the energy each lost into its owner's shrine sum (fixed point
 /// P[2], rounded: integers, any order); the first P[3] as looks (lz.look
-/// [slot, beam, damage * 1024]); every report's sum cleared. Arrays:
-/// lz.list, lz.count, unit.lzAcc, unit.lzBeam, unit.owner, unit.energy,
-/// lz.shrine (f64 per owner), lz.look, lz.lcnt2. P: [0] jobs, [1] per job,
+/// [slot, beam, damage * 1024]); every report's sum and its flag (lzEv: one
+/// report a unit a tick) cleared, so none is left between ticks (cleared the
+/// next tick by these slots, a unit the relayout moved in between kept it and
+/// never reported again). Arrays: lz.list, lz.count, unit.lzAcc,
+/// unit.lzBeam, unit.owner, unit.energy, lz.shrine (f64 per owner), lz.look,
+/// lz.lcnt2, unit.lzEv. P: [0] jobs, [1] per job,
 /// [2] scale, [3] looks, [4] owners.
 #[no_mangle]
 pub unsafe extern "C" fn k_laser_report(a: u32, _chunk: i32) {
     let k = K::new(waddr(a) as *const i32);
     let (list, cnt, acc, lb, own, en, shrine, look, lcnt) = (k.p::<i32>(0), k.p::<i32>(1), k.p::<f32>(2), k.p::<i32>(3), k.p::<i8>(4), k.p::<f32>(5),
         k.p::<f64>(6), k.p::<i32>(7), k.p::<i32>(8));
+    let ev = k.p::<u8>(9);
     let (jobs, per, scale, looks, nown) = (k.i(0).max(0) as usize, k.i(1).max(0) as usize, k.f(2), k.i(3).max(0) as usize, k.i(4));
     let mut nl = 0usize;
     for j in 0..jobs {
         for q in j * per..j * per + g(cnt, j).max(0) as usize {
             let sl = g(list, q) as usize;
+            s(ev, sl, 0);
             let d = g(acc, sl) as f64;
             if !(d > 0.0) { s(acc, sl, 0.0); continue; }
             let o = g(own, sl) as i32;

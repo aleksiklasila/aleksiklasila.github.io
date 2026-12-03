@@ -3805,7 +3805,10 @@ unsafe fn traffic_swap(m:&Mv,s:usize,ox:i32,oy:i32,ux:f64,uy:f64,wl:*const u8,wa
             if crowd&&re>=0&&{let ry=idiv(re,m.w);(re-ry*m.w-cmx).abs()<=3&&(ry-cmy).abs()<=3}{continue;}
             let score=along+lat*0.6+if rb!=rq{4096.0}else{0.0};
             dbgc!(m,70);
-            let mut j=3;while j>0&&cand[j-1].0>score{j-=1;}
+            // (Equal scores by id: the chunk lists units in slot order, which differs between peers (a restored one's
+            // dense layout, the online relayout on one peer).)
+            let bid=rd(m.id,b);
+            let mut j=3;while j>0&&(cand[j-1].0>score||(cand[j-1].0==score&&rd(m.id,cand[j-1].1)>bid)){j-=1;}
             if j<3{let mut q=2;while q>j{cand[q]=cand[q-1];q-=1;}cand[j]=(score,b);}
             }
         }

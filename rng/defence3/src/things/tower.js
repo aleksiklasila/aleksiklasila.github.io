@@ -14,7 +14,7 @@ const LASER_REPORT_TICKS = 4;
 // and only they are worked out again from their laser lists. Each tick the
 // beams' damage from the static stat tables (k_laser_dmg); what they do to
 // the tiles between their lasers is the tile effects' pass (tileEffectsTick).
-const _laserMap = { N: 0, scap: 0, bcap: 0, hdr: null, rd: null, cd: null, walk: null, list: null, lastReports: 0, shrine: null };
+const _laserMap = { N: 0, scap: 0, bcap: 0, hdr: null, rd: null, cd: null, walk: null, list: null, shrine: null };
 const LASER_LOOKS = 64;
 function _laserArr(name, Type, n) {
     let a = _simParReg[name];
@@ -99,12 +99,12 @@ function laserBeamsTick() {
     if (M) M.hit.fill(0, 0, M.hdr[1]);
     if (nTraps && typeof _simTrapUnitsBound === 'function') simUnitStReserve(_simTrapUnitsBound());
     const C = S.columns, ns = S.owners.length, Tt = _laserTowerTable();
-    if (!M.list || M.list.length < ns || !simHeapHas(M.list)) { M.list = simSharedArray(Int32Array, simReserveCap(Math.max(1, ns))); M.lastReports = 0; }
+    if (!M.list || M.list.length < ns || !simHeapHas(M.list)) { M.list = simSharedArray(Int32Array, simReserveCap(Math.max(1, ns))); }
     if (!M.out || !simHeapHas(M.out)) M.out = simSharedArray(Int32Array, 4);
     const T = S.st, P = _laserStructP;
     P.fill(0);
     P[4] = GRID_W; P[10] = simDk; P[11] = gameTime; P[12] = LASER_REPORT_TICKS; P[13] = _sxEpoch; P[14] = nTraps;
-    P[15] = traps ? traps.players : 0; P[16] = traps ? traps.levels : 0; P[17] = traps ? traps.types : 0; P[18] = M.lastReports;
+    P[15] = traps ? traps.players : 0; P[16] = traps ? traps.levels : 0; P[17] = traps ? traps.types : 0;
     const X = _sxPar, A = traps || {};
     // Many beams: their tiles with something there listed on the helpers first (tfx.rs k_beam_scan), in the order's
     // chunks; the tile effects then visit only those, in order (the same hits). (Every tile of ~900k beams on this
@@ -124,7 +124,6 @@ function laserBeamsTick() {
     if (!K) return;
     if (T) simUnitStSettle();
     const nrep = M.out[0];
-    M.lastReports = nrep;
     if (nrep > 0) {
         // The reports: shrine income by the kernel; the first looks here.
         const NO = Math.max(16, players.length);
@@ -132,7 +131,7 @@ function laserBeamsTick() {
         M.shrine.fill(0); M.rcnt[0] = nrep;
         const R = _laserReportP;
         R[0] = 1; R[1] = M.list.length; R[2] = RESOURCE_FIXED_POINT_SCALE; R[3] = LASER_LOOKS; R[4] = NO;
-        simRustDirect('k_laser_report', [M.list, M.rcnt, C.lzAcc, C.lzBeam, C.owner, C.energy, M.shrine, M.look, M.lcnt], R);
+        simRustDirect('k_laser_report', [M.list, M.rcnt, C.lzAcc, C.lzBeam, C.owner, C.energy, M.shrine, M.look, M.lcnt, C.lzEv], R);
         _shrineAdd(M.shrine, NO);
         for (let k = 0, nl = M.lcnt[0]; k < nl; k++) {
             const u = S.owners.at(M.look[3 * k]), d = M.look[3 * k + 2] / 1024, own = M.bown[M.look[3 * k + 1]];

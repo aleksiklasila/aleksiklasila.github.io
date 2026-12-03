@@ -338,13 +338,15 @@ pub unsafe extern "C" fn occ_find_cmp(bits:u32,mask:u32,w:i32,h:i32,stride:i32,c
     let g=mkgrid(b,m,w,h,stride,cell,planes,core::ptr::null_mut(),true);
     *o.add(1)=pk(find_rings(&g,x,y,fw.max(1).min(OCC_WMAX),layer.max(0).min(planes-1),search));
 }
-/// The footprint marked at (x, y) and slot s's record written (occ_spawn's end).
+/// The footprint marked at (x, y) and slot s's record written (occ_spawn's end). Its blocked-steps count (the top
+/// byte) starts at zero, as the births' records (birth.rs): kept, a unit took the count its slot's last unit left
+/// (occ_release keeps it), and which slot a unit gets differs between peers (a restored one's dense layout).
 pub(crate) unsafe fn occ_mark(bits:*mut u32,mask:*const i8,rec:*mut i32,w:i32,h:i32,stride:i32,cell:i32,planes:i32,s:usize,x:i32,y:i32,fw:i32,layer:i32) {
     let g=mkgrid(bits,mask,w,h,stride,cell,planes,core::ptr::null_mut(),true);
     let layer=layer.max(0).min(planes-1);let fw=fw.max(1).min(OCC_WMAX);
     clear_or_mark(&g,x,y,fw,layer,true);
     let p=rec.add(s*4);
-    *p=x;*p.add(1)=y;*p.add(2)=(fw&255)|((layer&255)<<8)|(1<<16)|(*p.add(2)&(255<<24));
+    *p=x;*p.add(1)=y;*p.add(2)=(fw&255)|((layer&255)<<8)|(1<<16);
 }
 #[no_mangle]
 pub unsafe extern "C" fn occ_spawn(bits:u32,mask:u32,rec:u32,

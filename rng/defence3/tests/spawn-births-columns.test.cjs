@@ -54,14 +54,22 @@ const CONTROLS = { ...H.SMALL_MATCH_CONTROLS, 'cfg-mapsize': '64' };
             b._qPaid = b._qReq;
             players[0].popCount = 0;
             const n0 = nextUnitId, uc0 = unitCount();
+            // (Every free slot's occupancy record left with a blocked-steps count (its top byte), as a unit that died
+            // blocked leaves it: a birth starts at zero, whichever slot it takes; a restored peer's slots differ.)
+            const poison = () => { const R = _occ && _occ.rec; if (R) for (let s = 0; s < R.length >> 2; s++) if (((R[s * 4 + 2] >> 16) & 255) === 0) R[s * 4 + 2] = (R[s * 4 + 2] & 0xFFFFFF) | (7 << 24); };
+            const stuck = s => _occ && _occ.rec ? _occ.rec[s * 4 + 2] >>> 24 : 0;
+            poison();
             processGlobalSpawnerQueue();
             if (nextUnitId !== n0 + 1) { diffs.push(key + ': ' + (nextUnitId - n0) + ' births'); continue; }
             const u = getUnitById(n0);
             if (!u || u.dead) { diffs.push(key + ': its unit not found by id'); continue; }
             if (unitCount() !== uc0 + 1) diffs.push(key + ': unit count ' + uc0 + ' -> ' + unitCount());
+            if (stuck(u._si)) diffs.push(key + ': the birth took the blocked-steps count of its slot ' + stuck(u._si));
+            poison();
             const level = u.unitLevel;
             const a = new Unit(u.unitType, 0, (gx + 30) % (GRID_W - 4) * TILE + 16, 50 * TILE + 16, level, configureWorkerUnitFromType);
             a.energy = a.maxEnergy;
+            if (stuck(a._si)) diffs.push(key + ': the constructor took the blocked-steps count of its slot ' + stuck(a._si));
             const A = snap(a._si), B = snap(u._si);
             if (!u.workerType && (C.wkIx[a._si] !== 0 || C.wkIx[u._si] !== 0)) diffs.push(key + ': wkIx ' + C.wkIx[a._si] + ' / ' + C.wkIx[u._si] + ' isWk ' + C.isWk[a._si] + ' / ' + C.isWk[u._si]);
             for (const k of Object.keys(A)) if (A[k] !== B[k]) diffs.push(key + ' (' + u.unitType + ' L' + level + ') ' + k + ': ' + A[k] + ' (constructor) vs ' + B[k] + ' (birth)');

@@ -3796,9 +3796,14 @@ function acqTierIndexWait() {
     if (_acqStage === 1) simParallelBackgroundWaitStage(ACQ_LANE, 0);
 }
 // (A resync: every peer's combat instructions dropped on the same tick.)
+// (Their targets too, as a restored unit's (cmT -1, cmTId 0): movement drops
+// an instruction (cmMode 0) and leaves its target's id, on a running peer
+// only. No reader takes it while the mode is 0 (the next instruction's commit
+// writes both; acq_sample.rs lazy_fallback's skip reads it only for a kept
+// target), but a flushed peer's columns now equal a restored peer's.)
 function combatBrainReset() {
     const S = _simUnitState;
-    if (S) { S.columns.cmMode.fill(0); mvtInvalidate(); }
+    if (S) { const C = S.columns; C.cmMode.fill(0); C.cmT.fill(-1); C.cmTId.fill(0); mvtInvalidate(); }
 }
 // The units' slots moved (sim_unit_state.js simUnitStateCompact: map old
 // slot -> new, -1 gone; runs [to, from, count]): a posted run's results,
