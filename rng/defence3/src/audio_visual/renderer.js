@@ -4324,7 +4324,7 @@ function _makeColumnLodCatalog() {
         style.bakeHeight = preserve || vision <= 0 ? 1 : Math.max(.18, vision * (typeof AREA_UNIT_TILE_EQUIVALENT === 'number' ? AREA_UNIT_TILE_EQUIVALENT : 5) / 5);
         style.maxHeightRatio=preserve||vision<=0?1:Math.max(1,(Number(stats?.maxVisionRange)||vision)/vision);
         if(code>=0) {
-            lookup[at] = styles.length * 81 + 1;lookup[at+1]=style.snake?-1:preserve;
+            lookup[at] = styles.length * 97 + 1;lookup[at+1]=style.snake?-1:preserve;
             lookup[at+2] = style.bakeHeight * (style.mounted ? -1 : 1);
             lookup[at+3] = style.isFlying ? (style.isWorker?.36:.30) : 0;
             shape(row, code, style, style.preserveModelHeight || style.isFlying || style.mounted);
@@ -4375,7 +4375,7 @@ function _makeColumnLodCatalog() {
     for (const [row,type,color] of [[4,'gold','#f0c83a'],[5,'astar','#d8d8e8']]) {
         for(const active of [true,false]) {
             const code=active?0:1;
-            lookup[(row*width+code)*4]=styles.length*81+1;
+            lookup[(row*width+code)*4]=styles.length*97+1;
             lookup[(row*width+code)*4+2]=1;
             styles.push({modelKey:type+'_mine_'+(active?'active':'empty'),type,color,neutral:true,scaleX:.9/.94,scaleY:.35/.94,
                 draw(g){g.drawImage(type==='astar'?_getAstarMineTileSprite(active):_getGoldMineTileSprite(active),0,0,64,64);}});
@@ -4383,7 +4383,7 @@ function _makeColumnLodCatalog() {
         }
     }
     if(_columnLodStyleCatalog?.key!==styleKey)_columnLodStyleCatalog={key:styleKey,styles};
-    return _columnLodCatalog = {key,width,styles:_columnLodStyleCatalog.styles,lookup,stride:81};
+    return _columnLodCatalog = {key,width,styles:_columnLodStyleCatalog.styles,lookup,stride:97};
 }
 // Shared sprites for every unit/structure outside the selected detail masks.
 function _detailColumns(unitDetail, structDetail) {

@@ -62,7 +62,7 @@ for(const [type,height,preserve] of [['house',.82,true],['farm',.72,true],['lava
     assert.equal(s.bakeHeight,1);
 }
 assert.equal(buildings.styles.find(s=>s.type==='builder_spawner').statusTextureCanvas.type,'builder_spawner');
-assert.equal(buildings.stride,81,'static models use the same direction/elevation layout as animated units');
+assert.equal(buildings.stride,97,'static models use the same direction/elevation layout as animated units');
 const fire=buildings.styles.find(s=>s.type==='fire');
 assert.equal(fire.scaleY,1.05/.94);
 c.BASE_UNIT_STATS.snake={color:'#0f0',visionRange:1};strings.push('snake');

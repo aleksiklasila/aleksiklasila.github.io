@@ -4,7 +4,7 @@
     // (SIM_SF_RESEARCH_TASK). A unit's is 65536 (SIM_UF_GHOST).
     const STRUCT_GHOST_FLAG = 4194304;
     const COLUMN_BAKE_WORKER_URL = typeof document !== 'undefined' && document.currentScript?.src
-        ? new URL('renderer3d-lod-worker.js?v=20261204-br',document.currentScript.src).href : null;
+        ? new URL('renderer3d-lod-worker.js?v=20261204-tw2',document.currentScript.src).href : null;
     // (Bake workers at once: each has its own offscreen WebGL context.)
     const COLUMN_BAKE_WORKERS = Math.max(1, Math.min(6, ((typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4) >> 1));
     // (noWait: its status not asked now, which waits for the compile: the program's link reports it.)
@@ -7999,6 +7999,7 @@
                     flat out float vAnimated;
                     flat out float vPaletteLayer;
                     flat out vec4 vViewWeights;
+                    flat out vec4 vViewScale;
                     flat out vec4 vViewBasis;
                     out float vLod, vDotScale, vLight;
                     out float vModelBlend;
@@ -8097,8 +8098,10 @@
                         float mode=uStructure==0?aResource:0.;
                         bool hasMotion=uStructure!=0||style.a>0.||vMotion.y>.01||mode==7.;
                         vAnimated=uFlat<.5&&pixels/uPixelRatio>3.&&canonical.w>=2.&&hasMotion&&(mode==0.||mode==7.)?1.:0.;
-                        float elevation=capturePitch<.35?(capturePitch-.08)/.27:capturePitch<.65?1.+(capturePitch-.35)/.30:capturePitch<1.05?2.+(capturePitch-.65)/.40:3.+(capturePitch-1.05)/.52079633;
-                        float lastElevation=4.;
+                        // (Six baked elevations, Defence3Renderer3D.columnView: a 60 to 90 degree
+                        // gap between the top two showed a tall tower as a pillar or a dot.)
+                        float elevation=capturePitch<.35?(capturePitch-.08)/.27:capturePitch<.65?1.+(capturePitch-.35)/.30:capturePitch<.95?2.+(capturePitch-.65)/.30:capturePitch<1.22?3.+(capturePitch-.95)/.27:4.+(capturePitch-1.22)/.26;
+                        float lastElevation=5.;
                         elevation=clamp(elevation,0.,lastElevation);
                         float lower=floor(elevation);
                         vPitchBlend=uFlat>.5?0.:fract(elevation);
@@ -8119,7 +8122,7 @@
                             else {first=vec3(0,0,1);second=vec3(0,1,1);vViewWeights=vec4(1.-f.z,f.z-f.y,f.y-f.x,f.x);}
                         }
                         vec4 layers=mod(direction+vec4(0.,first.x,second.x,1.),16.)+min(vec4(lastElevation),lower+vec4(0.,first.y,second.y,1.))*16.;
-                        layers+=vAnimated>.5?canonical.w-2.+(mode==7.?640.:0.)+mod(floor(cycle)+vec4(0.,first.z,second.z,1.),8.)*80.:vec4(base+1.);
+                        layers+=vAnimated>.5?canonical.w-2.+(mode==7.?768.:0.)+mod(floor(cycle)+vec4(0.,first.z,second.z,1.),8.)*96.:vec4(base+1.);
                         if(uFlat>.5)layers=vec4(base);
                         float grid=vAnimated>.5?uAnimGrid:uAtlasGrid;
                         // One view where blending four cannot show (the fragment
@@ -8127,27 +8130,48 @@
                         // (set below), a sprite of a few pixels its heaviest view.
                         // Three or four texture fetches fewer a unit.
                         bool oneView = uFlat > .5 || (vAnimated < .5 && pixels < uOneViewPx);
+                        // (Each view's capture elevation band, 0-4.)
+                        vec4 bands=min(vec4(lastElevation),lower+vec4(0.,first.y,second.y,1.));
                         if (oneView && uFlat < .5) {
-                            float l = layers.x, w = vViewWeights.x;
-                            if (vViewWeights.y > w) { l = layers.y; w = vViewWeights.y; }
-                            if (vViewWeights.z > w) { l = layers.z; w = vViewWeights.z; }
-                            if (vViewWeights.w > w) l = layers.w;
-                            layers = vec4(l); vViewWeights = vec4(1.,0.,0.,0.);
+                            float l = layers.x, w = vViewWeights.x, b = bands.x;
+                            if (vViewWeights.y > w) { l = layers.y; w = vViewWeights.y; b = bands.y; }
+                            if (vViewWeights.z > w) { l = layers.z; w = vViewWeights.z; b = bands.z; }
+                            if (vViewWeights.w > w) { l = layers.w; b = bands.w; }
+                            layers = vec4(l); vViewWeights = vec4(1.,0.,0.,0.); bands = vec4(b);
                         }
                         vec4 meta=uFlat>.5?canonical:vAnimated>.5?texelFetch(uAnimMeta,ivec2(mod(layers.x,grid),floor(layers.x/grid)),0):texelFetch(uMeta,ivec2(mod(layers.x,grid),floor(layers.x/grid)),0);
                         if(uFlat>.5)meta.w=canonicalTile;
                         vec4 nextMeta=oneView?meta:vAnimated>.5?texelFetch(uAnimMeta,ivec2(mod(layers.y,grid),floor(layers.y/grid)),0):texelFetch(uMeta,ivec2(mod(layers.y,grid),floor(layers.y/grid)),0);
                         vec4 metaC=oneView?meta:vAnimated>.5?texelFetch(uAnimMeta,ivec2(mod(layers.z,grid),floor(layers.z/grid)),0):texelFetch(uMeta,ivec2(mod(layers.z,grid),floor(layers.z/grid)),0);
                         vec4 metaD=oneView?meta:vAnimated>.5?texelFetch(uAnimMeta,ivec2(mod(layers.w,grid),floor(layers.w/grid)),0):texelFetch(uMeta,ivec2(mod(layers.w,grid),floor(layers.w/grid)),0);
+                        bool canonicalOnly=uFlat>.5;
                         if(min(min(meta.w,nextMeta.w),min(metaC.w,metaD.w))<.5) {
-                            layers=vec4(base);vAnimated=0.;meta=canonical;meta.w=canonicalTile;nextMeta=meta;metaC=meta;metaD=meta;
+                            layers=vec4(base);vAnimated=0.;meta=canonical;meta.w=canonicalTile;nextMeta=meta;metaC=meta;metaD=meta;canonicalOnly=true;
                         }
                         if(uFlat>.5){meta=canonical;meta.w=canonicalTile;nextMeta=meta;metaC=meta;metaD=meta;}
                         vLayer=layers.x;
                         vViewA=meta;vViewB=nextMeta;vViewC=metaC;vViewD=metaD;
-                        vec2 center=meta.yz*vViewWeights.x+nextMeta.yz*vViewWeights.y+metaC.yz*vViewWeights.z+metaD.yz*vViewWeights.w;
-                        vec2 bounds=max(max(abs(meta.yz-center)+meta.x*.5,abs(nextMeta.yz-center)+nextMeta.x*.5),
-                            max(abs(metaC.yz-center)+metaC.x*.5,abs(metaD.yz-center)+metaD.x*.5));
+                        // Each view as tall as the model is at this elevation: a
+                        // view baked at its band's elevation shows the model as
+                        // tall as there (a tall tower's 60 degree view a pillar,
+                        // its top-down one a roof). Blended unscaled, the views'
+                        // silhouettes did not line up and the picture jumped
+                        // between them (a pillar to a dot past 75 degrees). The
+                        // model as a box of its baked proportions: height
+                        // h cos(e) + width sin(e) on the screen at elevation e.
+                        vec4 viewScale=vec4(1.);
+                        if(!canonicalOnly) {
+                            vec2 shape=texelFetch(uStyles,ivec2(clamp(code,0,int(uStyleWidth)-1),row+8),0).rg;
+                            float baked=shape.x*(style.g>.5?abs(style.b):1.)/max(shape.y,.001);
+                            vec4 bandPitch=vec4(.08)+.27*clamp(bands,0.,1.)+.30*clamp(bands-1.,0.,1.)+.30*clamp(bands-2.,0.,1.)+.27*clamp(bands-3.,0.,1.)+.26*clamp(bands-4.,0.,1.);
+                            float shown=baked*cos(capturePitch)+sin(capturePitch);
+                            viewScale=clamp(shown/max(baked*cos(bandPitch)+sin(bandPitch),vec4(.001)),vec4(.05),vec4(20.));
+                        }
+                        vViewScale=viewScale;
+                        vec2 cA=meta.yz*vec2(1.,viewScale.x),cB=nextMeta.yz*vec2(1.,viewScale.y),cC=metaC.yz*vec2(1.,viewScale.z),cD=metaD.yz*vec2(1.,viewScale.w);
+                        vec2 center=cA*vViewWeights.x+cB*vViewWeights.y+cC*vViewWeights.z+cD*vViewWeights.w;
+                        vec2 bounds=max(max(abs(cA-center)+meta.x*.5*vec2(1.,viewScale.x),abs(cB-center)+nextMeta.x*.5*vec2(1.,viewScale.y)),
+                            max(abs(cC-center)+metaC.x*.5*vec2(1.,viewScale.z),abs(cD-center)+metaD.x*.5*vec2(1.,viewScale.w)));
                         meta.xyz=vec3(2.*max(bounds.x,bounds.y),center);
                         // Interpolate actual views in a common ground-anchored
                         // frame, rather than snapping and rotating one picture.
@@ -8263,6 +8287,7 @@
                     flat in float vAnimated;
                     flat in float vPaletteLayer;
                     flat in vec4 vViewWeights;
+                    flat in vec4 vViewScale;
                     flat in vec4 vViewBasis;
                     flat in float vTeam;
                     in float vLod, vDotScale, vLight;
@@ -8322,7 +8347,9 @@
                         float lo=floor(mip),hi=min(maxMip,lo+1.);
                         return mix(sampleViewMip(origin,cellSize,pixels,coord,lo),sampleViewMip(origin,cellSize,pixels,coord,hi),fract(mip));
                     }
-                    vec4 sampleBakedView(vec4 view,vec2 point,vec2 dx,vec2 dy) {
+                    vec4 sampleBakedView(vec4 view,vec2 point,vec2 dx,vec2 dy,float viewScale) {
+                        // (Its view scaled to the model's height here: vViewScale.)
+                        vec2 unscale=vec2(1.,1./viewScale);point*=unscale;dx*=unscale;dy*=unscale;
                         vec2 coord=(point-view.yz)*vec2(1.,-1.)/max(view.x,.001)+.5;
                         float scale=vFrameMeta.x/max(view.x,.001);
                         return sampleView(view.w,coord,dx*scale*vec2(1.,-1.),dy*scale*vec2(1.,-1.));
@@ -8399,16 +8426,16 @@
                                 // Diagnostic: keep projection, mip selection and
                                 // framing identical, but display one contributing
                                 // capture instead of averaging unaligned details.
-                                vec4 view=vViewA;float weight=vViewWeights.x;
-                                if(vViewWeights.y>weight){view=vViewB;weight=vViewWeights.y;}
-                                if(vViewWeights.z>weight){view=vViewC;weight=vViewWeights.z;}
-                                if(vViewWeights.w>weight)view=vViewD;
-                                texel=sampleBakedView(view,viewPoint,dx,dy);
+                                vec4 view=vViewA;float weight=vViewWeights.x,k=vViewScale.x;
+                                if(vViewWeights.y>weight){view=vViewB;weight=vViewWeights.y;k=vViewScale.y;}
+                                if(vViewWeights.z>weight){view=vViewC;weight=vViewWeights.z;k=vViewScale.z;}
+                                if(vViewWeights.w>weight){view=vViewD;k=vViewScale.w;}
+                                texel=sampleBakedView(view,viewPoint,dx,dy,k);
                             } else {
-                                vec4 a=sampleBakedView(vViewA,viewPoint,dx,dy);
-                                vec4 b=sampleBakedView(vViewB,viewPoint,dx,dy);
-                                vec4 c=sampleBakedView(vViewC,viewPoint,dx,dy);
-                                vec4 d=sampleBakedView(vViewD,viewPoint,dx,dy);
+                                vec4 a=sampleBakedView(vViewA,viewPoint,dx,dy,vViewScale.x);
+                                vec4 b=sampleBakedView(vViewB,viewPoint,dx,dy,vViewScale.y);
+                                vec4 c=sampleBakedView(vViewC,viewPoint,dx,dy,vViewScale.z);
+                                vec4 d=sampleBakedView(vViewD,viewPoint,dx,dy,vViewScale.w);
                                 texel=a*vViewWeights.x+b*vViewWeights.y+c*vViewWeights.z+d*vViewWeights.w;
                                 // A small sprite covers what any of its views covers:
                                 // averaged, two silhouettes that do not line up covered
@@ -9781,6 +9808,6 @@
         }
         return out;
     };
-    Defence3Renderer3D.columnView = (_stride,direction) => [(direction%16)*Math.PI/8,[.08,.35,.65,1.05,Math.PI/2][Math.floor(direction/16)]];
+    Defence3Renderer3D.columnView = (_stride,direction) => [(direction%16)*Math.PI/8,[.08,.35,.65,.95,1.22,1.48][Math.floor(direction/16)]];
     window.Defence3Renderer3D = Defence3Renderer3D;
 })();

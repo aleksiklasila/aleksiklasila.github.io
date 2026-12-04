@@ -12,7 +12,7 @@ const gl=new Proxy({}, {get(_,name) {
     };
 }});
 const ctx={clearRect(){},strokeRect(){},drawImage(){},scale(){}};
-const catalog={width:2,stride:81,lookup:new Float32Array(64),styles:['gold','astar'].map(type=>({
+const catalog={width:2,stride:97,lookup:new Float32Array(64),styles:['gold','astar'].map(type=>({
     modelKey:type+'_mine_active',color:'#aaa',neutral:true,scaleX:1,scaleY:1,draw(){jobs.push(type);}
 }))};
 const c=vm.createContext({window:{},console,performance:{now:()=>clock+=2},
@@ -28,11 +28,11 @@ R.prepareColumnAtlas();assert.equal(A.next,1,'render-time atlas reads never adva
 // (Each flat panel is drawn twice: with its owner markings and without, for its coarse mips.)
 R.advanceColumnAtlas(A);assert.deepEqual(jobs,['gold','gold','gold','astar','astar','astar'],'flat and native model panels precede directional bakes');
 for(const panel of A.sources) {assert.equal(panel.width,96);assert.equal(panel._ownerMask,undefined,'panels contain final colors without ownership masks');}
-for(let i=2;i<162;i++) {assert.equal(R.prepareColumnAtlas(),A);R.advanceColumnAtlas(A);assert.equal(A.next,i+1);}
+for(let i=2;i<194;i++) {assert.equal(R.prepareColumnAtlas(),A);R.advanceColumnAtlas(A);assert.equal(A.next,i+1);}
 assert.equal(A.prepare,null);assert.equal(A.sources,null);
-assert.equal(jobs.length,166);
-assert.deepEqual([...new Set(jobs.slice(6).map(j=>Number(j[2].toFixed(2))))],[.08,.35,.65,1.05,1.57],'low, tilted, middle and high camera angles are cached');
-R.prepareColumnAtlas();assert.equal(jobs.length,166,'zoom/camera reuse never rebakes the catalog');
+assert.equal(jobs.length,198);
+assert.deepEqual([...new Set(jobs.slice(6).map(j=>Number(j[2].toFixed(2))))],[.08,.35,.65,.95,1.22,1.48],'low, tilted, middle and high camera angles are cached');
+R.prepareColumnAtlas();assert.equal(jobs.length,198,'zoom/camera reuse never rebakes the catalog');
 for(const upload of uploads)if(upload.args.includes('FLOAT')) {
     assert.equal(upload.state.UNPACK_FLIP_Y_WEBGL,false,'lookup rows are never flipped');
     assert.equal(upload.state.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false,'numeric style data must never be premultiplied');
@@ -47,7 +47,7 @@ const B=R2.prepareColumnAtlas();R2.advanceColumnAtlas(B);
 const levels=Array.from({length:6},(_,level)=>({size:32>>level,color:new Uint8Array((32>>level)**2*4)}));
 for(const level of levels){level.color.set([100,50,25,128]);}
 // (A bake worker's result for the first type's views, group 0 of layer 0; an empty pool: no new requests.)
-B.workers=[];B.baked.set(0,Array(80).fill({meta:[1,0,0,1],levels}));
+B.workers=[];B.baked.set(0,Array(96).fill({meta:[1,0,0,1],levels}));
 const beforeUpload=uploads.length;R2.advanceColumnAtlas(B);
 const bakedUploads=uploads.slice(beforeUpload).filter(u=>u.name==='texSubImage3D'&&u.args.includes('UNSIGNED_BYTE'));
 assert.equal(bakedUploads.length,6,'only final color uploads each of six prepared mips (a row of views one upload a level)');
@@ -94,8 +94,8 @@ const R3=Object.create(D.prototype);R3.gl=gl;
 R3.bakeColumnModel=(g,data,style)=>{captures.push([style.modelKey,style.ownerColor]);return [1,0,0,1];};
 const ownedAtlas=R3.prepareColumnAtlas();
 while(ownedAtlas.prepare)R3.advanceColumnAtlas(ownedAtlas,100);
-for(const color of ownedAtlas.palette.colors)assert.equal(captures.filter(([type,c])=>type==='gold_mine_active'&&c===color).length,80);
-assert.equal(captures.filter(([type])=>type==='astar_mine_active').length,80);
+for(const color of ownedAtlas.palette.colors)assert.equal(captures.filter(([type,c])=>type==='gold_mine_active'&&c===color).length,96);
+assert.equal(captures.filter(([type])=>type==='astar_mine_active').length,96);
 assert.deepEqual([...new Set(rims)],['#c8ced8','#ff0000','#0000ff']);
 assert.equal(R3.prepareColumnAtlas(),ownedAtlas,'completed palette is stable across render reads');
 // Changing one team color must reuse the other two completed layers.
@@ -103,7 +103,7 @@ c.get3DRenderOwnerColor=i=>i<0?'#c8ced8':i===0?'#f00':'#0f0';
 const count=captures.length,newAtlas=R3.prepareColumnAtlas();
 while(newAtlas.prepare)R3.advanceColumnAtlas(newAtlas,100);
 assert.equal(newAtlas.reusedLayers.size,2);
-assert.equal(captures.length-count,80);
+assert.equal(captures.length-count,96);
 assert.ok(captures.slice(count).every(([,color])=>color==='#00ff00'));
 
 // All owner panels are prepared even when no instance has used that type.
@@ -122,7 +122,7 @@ R3.disposeFrameColumns();
 assert.equal(R3.columnAtlas,newAtlas);
 assert.equal(newAtlas.complete,true);
 assert.equal(R3.getColumnAtlas(),newAtlas);
-assert.equal(captures.length,count+80);
+assert.equal(captures.length,count+96);
 
 // Rendering can remap later type codes, but cannot start a bake, even if
 // configuration changes or the renderer has not been prepared yet.
