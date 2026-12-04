@@ -150,9 +150,10 @@ pub unsafe extern "C" fn k_ub_count(a: u32, _chunk: i32) {
 /// ct [3] (P[1] columns), the first pass's scratch [4] and the path arena [5]. The stats-behind bit
 /// (things_utils.js _unitStatsBehind): unit.esVer -3 not behind, other negatives behind, else behind when
 /// not its tables' version (the version table [10] at owner [7] * P[6] + its stats type, the unit type
-/// [8] (unit.upT) -> stats type map [9] (P[7] long); P[8] the version table's length).
+/// [8] (unit.upT) -> stats type map [9] (P[7] long); P[8] the version table's length). P[11] > 0: units a job
+/// (chunk), the header and the paths by job 0; else all of them in one.
 #[no_mangle]
-pub unsafe extern "C" fn k_ub_gather(a: u32, _chunk: i32) {
+pub unsafe extern "C" fn k_ub_gather(a: u32, chunk: i32) {
     let k = K::new(waddr(a) as *const i32);
     let (sl, wkix, stix, t, sc, arena, blk) = (k.p::<i32>(0), k.p::<i32>(1), k.p::<i32>(2), k.p::<i32>(3), k.p::<i32>(4), k.p::<i32>(5), k.p::<u8>(6));
     let (own, upt, tymap, sver) = (k.p::<i8>(7), k.p::<i16>(8), k.p::<i8>(9), k.p::<i32>(10));
@@ -161,17 +162,22 @@ pub unsafe extern "C" fn k_ub_gather(a: u32, _chunk: i32) {
     let (vtypes, ntymap, nsver) = (k.i(6), k.i(7), k.i(8));
     let mut off = [0usize; UB_MAX_COLS];
     let ly = layout(t, ncol, n, nwk, nst, np, nodes, &mut off);
-    for w in 0..UB_HDR { wi(blk, w * 4, 0); }
-    wi(blk, 0, UB_VERSION); wi(blk, 4, n as i32); wi(blk, 8, ncol as i32); wi(blk, 12, nwk as i32); wi(blk, 16, nst as i32);
-    wi(blk, 20, np as i32); wi(blk, 24, nodes as i32); wi(blk, 28, ly.end as i32);
+    let per = if k.i(11) > 0 { k.i(11) } else { (n as i32).max(1) };
+    let (i0, i1) = super::k::job_range(chunk, per, n as i32);
+    let first = chunk <= 0;
+    if first {
+        for w in 0..UB_HDR { wi(blk, w * 4, 0); }
+        wi(blk, 0, UB_VERSION); wi(blk, 4, n as i32); wi(blk, 8, ncol as i32); wi(blk, 12, nwk as i32); wi(blk, 16, nst as i32);
+        wi(blk, 20, np as i32); wi(blk, 24, nodes as i32); wi(blk, 28, ly.end as i32);
+    }
     let (uw, us, pref, pt) = (sc, sc.add(n), sc.add(2 * n), sc.add(3 * n));
-    for i in 0..n { wi(blk, ly.uw + 4 * i, g(uw, i)); wi(blk, ly.us + 4 * i, g(us, i)); wi(blk, ly.pref + 4 * i, g(pref, i)); }
+    for i in i0..i1 { wi(blk, ly.uw + 4 * i, g(uw, i)); wi(blk, ly.us + 4 * i, g(us, i)); wi(blk, ly.pref + 4 * i, g(pref, i)); }
     for j in 0..ncol {
         let base = waddr(ct(t, j, 0) as u32) as *const u8;
         let (bytes, mode, per, word, fl) = (ct(t, j, 1) as usize, ct(t, j, 2), ct(t, j, 3).max(1) as usize, ct(t, j, 4).max(0) as usize, ct(t, j, 5));
         let bb = bbytes(t, j);
         let dst0 = blk.add(*off.get_unchecked(j));
-        for i in 0..n {
+        for i in i0..i1 {
             let q = g(sl, i) as usize;
             // (Its place among the column's values, and the element it is.)
             let (at, el) = match mode {
@@ -199,6 +205,14 @@ pub unsafe extern "C" fn k_ub_gather(a: u32, _chunk: i32) {
             }
         }
     }
+    // (A column's padding after its last value: zero, as one job wrote it whole.)
+    if first {
+        for j in 0..ncol {
+            let e = *off.get_unchecked(j) + ccount(t, j, n, nwk, nst) * bbytes(t, j);
+            let next = pad4(e);
+            for b in e..next { *blk.add(b) = 0; }
+        }
+    } else { return; }
     for kk in 0..np {
         let r = pt.add(kk * 4);
         wi(blk, ly.ptab + 12 * kk, *r.add(1)); wi(blk, ly.ptab + 12 * kk + 4, *r.add(2)); wi(blk, ly.ptab + 12 * kk + 8, *r.add(3));
@@ -270,6 +284,7 @@ pub unsafe extern "C" fn k_ub_births(a: u32, _chunk: i32) {
         let ky = ((y / span) as i32).min(kh - 1);
         (ky * kw + kx) as usize
     };
+    let mut nb = 0usize;
     // (A whole restore: the slots planned by block, a counting sort; the keys of the slots kept for the homes.)
     if !patch {
         let cnt = keys.add(n);
@@ -278,8 +293,42 @@ pub unsafe extern "C" fn k_ub_births(a: u32, _chunk: i32) {
         for kk in 0..nk { s(cnt, kk + 1, g(cnt, kk + 1) + g(cnt, kk)); }
         for i in 0..n { let kk = g(keys, i) as usize; let q = g(cnt, kk); s(cnt, kk, q + 1); s(bs, i, q); }
     }
-    let mut nb = 0usize;
-    for i in 0..n {
+    // (A whole restore with no free worker or status record (after simUnitStateReleaseAll), P[23] units a job:
+    // only what goes by order here (the slots' bits by word, each job's first worker and status record, the id
+    // hash in block order); the per-unit writes by k_ub_births_par, bases [35] (2 words a job).)
+    let per = k.i(23);
+    if !patch && per > 0 && wfn == 0 && g(sthdr, 0) == 0 {
+        let per = per as usize;
+        let full = n >> 5;
+        for wd in 0..full { *used.add(wd) = !0u32; *ever.add(wd) = !0u32; }
+        if n & 31 != 0 { let m = (1u32 << (n & 31)) - 1; *used.add(full) |= m; *ever.add(full) |= m; }
+        let bases = k.p::<i32>(35);
+        let (mut wn, mut sn) = (0i32, 0i32);
+        let mut c = 0usize;
+        let mut i = 0usize;
+        while i < n {
+            s(bases, 2 * c, wused + wn); s(bases, 2 * c + 1, g(sthdr, 1) + sn);
+            let e = (i + per).min(n);
+            for j in i..e {
+                if ri(blk, ly.uw + 4 * j) >= 0 { wn += 1; }
+                if ri(blk, ly.us + 4 * j) >= 0 { sn += 1; }
+            }
+            i = e; c += 1;
+        }
+        if wused + wn > wcap { s(out, 6, wused + wn - wcap.max(wused)); }
+        if g(sthdr, 1) + sn > stcap { s(out, 7, g(sthdr, 1) + sn - stcap.max(g(sthdr, 1))); }
+        wused += wn; s(sthdr, 1, g(sthdr, 1) + sn);
+        let take = (hfn as usize).min(n) as i32;
+        hnx += n as i32 - take; hfn -= take;
+        for i in 0..n {
+            let (id, q) = (idi(i), g(bs, i));
+            let mut hq = (id as u32).wrapping_mul(2654435761u32) & mask;
+            while g(idt, hq as usize) != -1 { hq = (hq + 1) & mask; }
+            s(idt, hq as usize, q);
+        }
+        nb = n; s(out, 10, 1);
+    }
+    for i in 0..if nb > 0 { 0 } else { n } {
         let id = idi(i);
         let mut q: i32 = -1;
         if patch {
@@ -371,6 +420,49 @@ pub unsafe extern "C" fn k_ub_births(a: u32, _chunk: i32) {
         s(out, 8, slabs as i32);
     }
     s(out, 0, nb as i32); s(out, 1, hfn); s(out, 2, hnx); s(out, 3, wfn); s(out, 4, wused); s(out, 9, nnew as i32);
+}
+
+/// Decode, a whole restore's units' per-unit writes (k_ub_births' fast path; chunks of P[1] units): unit i of
+/// the block [0] (column table [1]) in slot bs[i] [2]: its handle (the free stack hfree [3] from P[2] down, then
+/// P[3] on; hslot [4], unit.hnd [5]), live [6], tmOn [7], sepKey [8] (P[4]), its worker record (the job's
+/// first from bases [16]; unit.wkIx [9]; columns at the defaults: wtab [10], wkind [11], wdefs [12], P[5]
+/// columns, P[6] room) and status record (bases [16] + 1; unit.stIx [13], P[7] room), the id table's row
+/// (ids [14], slots [15] at P[8] + i; the id column P[9]). P[0] units.
+#[no_mangle]
+pub unsafe extern "C" fn k_ub_births_par(a: u32, chunk: i32) {
+    let k = K::new(waddr(a) as *const i32);
+    let (blk, t, bs, hfree, hslot, hnd) = (k.p::<u8>(0), k.p::<i32>(1), k.p::<i32>(2), k.p::<i32>(3), k.p::<i32>(4), k.p::<i32>(5));
+    let (live, tmon, sepkey, wkix, wtab, wkind, wdefs) = (k.p::<u8>(6), k.p::<u8>(7), k.p::<u32>(8), k.p::<i32>(9), k.p::<i32>(10), k.p::<i32>(11), k.p::<f64>(12));
+    let (stix, uids, uslots, bases) = (k.p::<i32>(13), k.p::<i32>(14), k.p::<i32>(15), k.p::<i32>(16));
+    let (n, per) = (k.i(0).max(0), k.i(1).max(1));
+    let (hfn, hnx, absent, nwc, wcap, stcap, u0, cid) = (k.i(2).max(0) as usize, k.i(3), k.i(4) as u32, k.i(5).max(0) as usize, k.i(6), k.i(7), k.i(8).max(0) as usize, k.i(9) as usize);
+    let ncol = (ri(blk, 8).max(0) as usize).min(UB_MAX_COLS);
+    let (nwk, nst, np, nodes) = (ri(blk, 12).max(0) as usize, ri(blk, 16).max(0) as usize, ri(blk, 20).max(0) as usize, ri(blk, 24).max(0) as usize);
+    let mut off = [0usize; UB_MAX_COLS];
+    let ly = layout(t, ncol, n as usize, nwk, nst, np, nodes, &mut off);
+    let (j0, j1) = super::k::job_range(chunk, per, n);
+    let c = chunk.max(0) as usize;
+    let (mut w, mut r) = (g(bases, 2 * c), g(bases, 2 * c + 1));
+    for i in j0..j1 {
+        let q = g(bs, i);
+        let qu = q as usize;
+        let hd = if i < hfn { g(hfree, hfn - 1 - i) } else { hnx + (i - hfn) as i32 };
+        s(hslot, hd as usize, q); s(hnd, qu, hd);
+        s(live, qu, 1); s(tmon, qu, 1);
+        if !sepkey.is_null() { s(sepkey, qu, absent); }
+        if ri(blk, ly.uw + 4 * i) >= 0 {
+            if w < wcap {
+                for j in 0..nwc { super::nfs::spawn_put(wtab, wkind, j, w as usize, g(wdefs, j)); }
+                s(wkix, qu, w);
+            }
+            w += 1;
+        }
+        if ri(blk, ly.us + 4 * i) >= 0 {
+            if r < stcap { s(stix, qu, r); }
+            r += 1;
+        }
+        s(uids, u0 + i, ri(blk, *off.get_unchecked(cid) + 4 * i)); s(uslots, u0 + i, q);
+    }
 }
 
 /// Decode, the columns (chunks of P[1] units): unit i's values from the block [0] (column table [1], P[2]
@@ -547,16 +639,37 @@ fn b64v(c: u8) -> i32 {
     r
 }
 
-/// Base64 (standard, padded) of P[0] bytes [0] into [1] (4 * ceil(P[0] / 3) bytes).
+/// Base64 (standard, padded) of P[0] bytes [0] into [1] (4 * ceil(P[0] / 3) bytes). P[1] > 0: bytes a job (a
+/// multiple of 3; chunk), else all in one.
 #[no_mangle]
-pub unsafe extern "C" fn k_b64_enc(a: u32, _chunk: i32) {
+pub unsafe extern "C" fn k_b64_enc(a: u32, chunk: i32) {
     let k = K::new(waddr(a) as *const i32);
-    let (src, dst) = (k.p::<u8>(0), k.p::<u8>(1));
-    let n = k.i(0).max(0) as usize;
+    let (src0, dst0) = (k.p::<u8>(0), k.p::<u8>(1));
+    let nall = k.i(0).max(0);
+    let per = if k.i(1) > 0 { k.i(1) / 3 * 3 } else { nall.max(1) };
+    let (b0, b1) = super::k::job_range(chunk, per.max(3), nall);
+    let (src, dst, n) = (src0.add(b0), dst0.add(b0 / 3 * 4), b1 - b0);
     // (The digits as a table on the stack: no static data; the arithmetic per digit cost 4x.)
     let mut tab = [0u8; 64];
     for d in 0..64u32 { *tab.get_unchecked_mut(d as usize) = b64c(core::hint::black_box(d)); }
     let (mut i, mut o) = (0usize, 0usize);
+    // (simd128, 12 bytes to 16 digits a step (Mula's method: the four 6-bit groups of each three bytes by
+    // shuffle, masks and shifts; digits by a 16-entry offset table indexed by the group's range). Its 16-byte
+    // load stays inside this job's bytes.)
+    {
+        let shuf = i8x16(1, 0, 2, 1, 4, 3, 5, 4, 7, 6, 8, 7, 10, 9, 11, 10);
+        let lut = i8x16(71, -4, -4, -4, -4, -4, -4, -4, -4, -4, -4, -19, -16, 65, 0, 0);
+        let (m0, m1, m2, m3) = (u32x4_splat(0x0000fc00), u32x4_splat(0x0fc00000), u32x4_splat(0x000003f0), u32x4_splat(0x003f0000));
+        let (c51, c26, c13) = (u8x16_splat(51), i8x16_splat(26), u8x16_splat(13));
+        while i + 16 <= n {
+            let x = i8x16_swizzle(v128_load(src.add(i) as *const v128), shuf);
+            let idx = v128_or(v128_or(u32x4_shr(v128_and(x, m0), 10), u32x4_shr(v128_and(x, m1), 6)),
+                v128_or(u32x4_shl(v128_and(x, m2), 4), u32x4_shl(v128_and(x, m3), 8)));
+            let r = v128_or(u8x16_sub_sat(idx, c51), v128_and(i8x16_gt(c26, idx), c13));
+            v128_store(dst.add(o) as *mut v128, i8x16_add(i8x16_swizzle(lut, r), idx));
+            i += 12; o += 16;
+        }
+    }
     while i + 3 <= n {
         let v = ((g(src, i) as u32) << 16) | ((g(src, i + 1) as u32) << 8) | g(src, i + 2) as u32;
         let w = (*tab.get_unchecked((v >> 18) as usize) as u32) | ((*tab.get_unchecked(((v >> 12) & 63) as usize) as u32) << 8)
@@ -573,22 +686,51 @@ pub unsafe extern "C" fn k_b64_enc(a: u32, _chunk: i32) {
 }
 
 /// Base64 text [0] (P[0] bytes, a multiple of 4) to bytes [1]; out [2]: [0] the bytes, -1 a character not
-/// of the alphabet.
+/// of the alphabet. P[1] > 0: characters a job (a multiple of 4; chunk): a job that finds a character not of
+/// the alphabet sets out [1] to 1 (the caller clears it), the last job writes out [0].
 #[no_mangle]
-pub unsafe extern "C" fn k_b64_dec(a: u32, _chunk: i32) {
+pub unsafe extern "C" fn k_b64_dec(a: u32, chunk: i32) {
     let k = K::new(waddr(a) as *const i32);
-    let (src, dst, out) = (k.p::<u8>(0), k.p::<u8>(1), k.p::<i32>(2));
-    let n = k.i(0).max(0) as usize;
+    let (src0, dst0, out) = (k.p::<u8>(0), k.p::<u8>(1), k.p::<i32>(2));
+    let nall = k.i(0).max(0);
+    let jobs = k.i(1) > 0;
+    let per = if jobs { k.i(1) / 4 * 4 } else { nall.max(1) };
+    let (c0, c1) = super::k::job_range(chunk, per.max(4), nall);
+    if nall % 4 != 0 { s(out, 0, -1); if jobs { s(out, 1, 1); } return; }
+    let (src, dst, n) = (src0.add(c0), dst0.add(c0 / 4 * 3), c1 - c0);
+    let last = c1 == nall as usize;
+    let fail = |out: *mut i32| { s(out, 0, -1); if jobs { s(out, 1, 1); } };
     // (The values as a table on the stack, -1 not a digit: no static data.)
     let mut tab = [0i8; 256];
     for c in 0..256usize { *tab.get_unchecked_mut(c) = b64v(core::hint::black_box(c as u8)) as i8; }
     let val = |c: u8| -> i32 { *tab.get_unchecked(c as usize) as i32 };
-    if n % 4 != 0 { s(out, 0, -1); return; }
     let (mut i, mut o) = (0usize, 0usize);
-    // (Every quad but the last: four digits, three bytes.)
-    while i + 4 < n {
+    // (Every quad but the text's last: four digits, three bytes.)
+    let full = if last { n.max(4) - 4 } else { n };
+    // (simd128, 16 digits to 12 bytes a step (Lemire and Mula: digits checked and mapped by nibble tables;
+    // '=' and anything not of the alphabet fails, as the table's -1). Its 16-byte store stays inside this
+    // job's bytes.)
+    {
+        let lut_lo = i8x16(0x15, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x13, 0x1a, 0x1b, 0x1b, 0x1b, 0x1a);
+        let lut_hi = i8x16(0x10, 0x10, 0x01, 0x02, 0x04, 0x08, 0x04, 0x08, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10);
+        let lut_roll = i8x16(0, 16, 19, 4, -65, -65, -71, -71, 0, 0, 0, 0, 0, 0, 0, 0);
+        let pack = i8x16(2, 1, 0, 6, 5, 4, 10, 9, 8, 14, 13, 12, -1, -1, -1, -1);
+        let (nib, slash, m6) = (u8x16_splat(0x0f), u8x16_splat(b'/'), u32x4_splat(0x3f));
+        let oend = full / 4 * 3;
+        while i + 16 <= full && o + 16 <= oend {
+            let v = v128_load(src.add(i) as *const v128);
+            let hi = v128_and(u8x16_shr(v, 4), nib);
+            if v128_any_true(v128_and(i8x16_swizzle(lut_lo, v128_and(v, nib)), i8x16_swizzle(lut_hi, hi))) { fail(out); return; }
+            let x = i8x16_add(v, i8x16_swizzle(lut_roll, i8x16_add(i8x16_eq(v, slash), hi)));
+            let w = v128_or(v128_or(u32x4_shl(v128_and(x, m6), 18), u32x4_shl(v128_and(u32x4_shr(x, 8), m6), 12)),
+                v128_or(u32x4_shl(v128_and(u32x4_shr(x, 16), m6), 6), u32x4_shr(x, 24)));
+            v128_store(dst.add(o) as *mut v128, i8x16_swizzle(w, pack));
+            i += 16; o += 12;
+        }
+    }
+    while i < full {
         let (a0, a1, a2, a3) = (val(g(src, i)), val(g(src, i + 1)), val(g(src, i + 2)), val(g(src, i + 3)));
-        if (a0 | a1 | a2 | a3) < 0 { s(out, 0, -1); return; }
+        if (a0 | a1 | a2 | a3) < 0 { fail(out); return; }
         let v = ((a0 as u32) << 18) | ((a1 as u32) << 12) | ((a2 as u32) << 6) | a3 as u32;
         s(dst, o, (v >> 16) as u8); s(dst, o + 1, (v >> 8) as u8); s(dst, o + 2, v as u8);
         i += 4; o += 3;
@@ -598,14 +740,14 @@ pub unsafe extern "C" fn k_b64_dec(a: u32, _chunk: i32) {
         let (a0, a1) = (val(g(src, i)), val(g(src, i + 1)));
         let a2 = if c2 == b'=' { 0 } else { val(c2) };
         let a3 = if c3 == b'=' { 0 } else { val(c3) };
-        if (a0 | a1 | a2 | a3) < 0 || (c2 == b'=' && c3 != b'=') || ((c2 == b'=' || c3 == b'=') && i + 4 != n) { s(out, 0, -1); return; }
+        if (a0 | a1 | a2 | a3) < 0 || (c2 == b'=' && c3 != b'=') || ((c2 == b'=' || c3 == b'=') && i + 4 != n) { fail(out); return; }
         let v = ((a0 as u32) << 18) | ((a1 as u32) << 12) | ((a2 as u32) << 6) | a3 as u32;
         s(dst, o, (v >> 16) as u8); o += 1;
         if c2 != b'=' { s(dst, o, (v >> 8) as u8); o += 1; }
         if c3 != b'=' { s(dst, o, v as u8); o += 1; }
         i += 4;
     }
-    s(out, 0, o as i32);
+    if last { s(out, 0, (c0 / 4 * 3 + o) as i32); }
 }
 
 /// The units to send (one job): the id table's rows (ids [0], slots [1]; P[0] rows; holes -2 and units

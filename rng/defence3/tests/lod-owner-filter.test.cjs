@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const source=fs.readFileSync(path.join(__dirname,'../src/audio_visual/renderer3d-lod-worker.js'),'utf8');
 const Snapshots=vm.runInNewContext(source.slice(source.indexOf('class GpuSnapshots'),source.indexOf('\nlet gpu;'))+'\nGpuSnapshots;');
 const bake=Object.create(Snapshots.prototype);
-bake.sizes=[2];bake.sampleScales=[1];bake.renderSizes=[2];bake.sheetWidth=4;
+bake.sizes=[2];bake.sheetWidth=4;
 // A dark material beside a final blue owner-colored edge, including coverage.
 // Filtering must preserve the actual rendered pixels, with no tint reconstruction.
 bake.pixels=new Uint8Array(32);
@@ -19,10 +19,10 @@ assert.equal(level.mask,undefined,'no ownership mask exists');
 // Static models use the same square projection as every animation frame.
 bake.data={positions:new Float32Array([-.5,0,-.5,.5,0,-.5,-.5,.1,.5,.5,.1,.5]),details:new Float32Array(16),normals:new Float32Array(12)};
 bake.sx=bake.sy=1;
-const rectangle=bake.projection(0,.04);
-assert.equal(rectangle.meta.length,4,'one shared projection format');
+const bounds=bake.bounds(0,.04),vp=bake.projection(bounds);
+assert.ok(bounds.size>0&&Number.isFinite(bounds.cx)&&Number.isFinite(bounds.cy),'one shared projection format: size and centre');
 for(let i=0;i<bake.data.positions.length;i+=3) {
-    const p=bake.data.positions,m=rectangle.vp;
+    const p=bake.data.positions,m=vp;
     const x=m[0]*p[i]+m[4]*p[i+1]+m[8]*p[i+2]+m[12];
     const y=m[1]*p[i]+m[5]*p[i+1]+m[9]*p[i+2]+m[13];
     assert.ok(Math.abs(x)<1&&Math.abs(y)<1,'capture retains the complete model');

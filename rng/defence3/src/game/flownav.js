@@ -473,28 +473,21 @@ function navWallTable(profile) {
 // 'mv.cwall.<profile>' (the movement kernel's walls for its units). A pure
 // function of the grid and its tile entities: the same on every peer.
 const _navClassWall = new Array(NAV_PROFILES).fill(null);
-let _navClassGrid = null;
-function _navClassPass(profile, x, y) {
-    // (Any player's structure; never a mine, it belongs to no player: tch.rs k_tile_changes, the same rule.)
-    const e = typeof getTileEntityRef === 'function' ? getTileEntityRef(x, y) : null;
-    if (!e) return false;
-    // (Also a mine's record on a page that holds plain column views, not the class.)
-    if ((typeof GoldMine !== 'undefined' && e instanceof GoldMine) || e._isGoldMine || (Number.isFinite(e.gold) && Number.isFinite(e.maxGold))) return false;
-    if ((typeof AstarMine !== 'undefined' && e instanceof AstarMine) || e._isAstarMine || (Number.isFinite(e.astar) && Number.isFinite(e.maxAstar))) return false;
-    return true;
-}
+let _navClassGrid = null, _navClassP = null;
 function _navClassWalls(profile) {
     const ground = simMoveWallGrid();
     if (_navClassGrid !== grid) { _navClassWall.fill(null); _navClassGrid = grid; }
     let w = _navClassWall[profile];
     // (One made before the wasm heap was up (a plain array): made again in it, where the kernels read it.)
     if (w && w.length === ground.length && (typeof simHeapHas !== 'function' || simHeapHas(w))) return w;
+    // (By the tile table's codes: wasm/src/tch.rs k_class_walls, the rule k_tile_changes keeps.)
+    // (A new array, the collector's (simHeapArrayAuto): a build may hold the old one as the walls it was made from.)
     w = simHeapArrayAuto(Uint8Array, ground.length);
-    w.set(ground);
-    const W = GRID_W, H = GRID_H;
-    const open = (gx, gy) => { if (gx >= 0 && gy >= 0 && gx < W && gy < H) { const t = gy * W + gx; if (w[t] && _navClassPass(profile, gx, gy)) w[t] = 0; } };
-    for (const e of _activeTileEntities) if (e) open(e.gx, e.gy);
-    for (const list of [goldMines, astarMines]) for (const m of list || []) if (m) open(m.gx, m.gy);
+    // (No tile table yet, before a match's structures: no structure.)
+    if (_ST.code && !simHeapHas(_ST.code)) structTablesRehome();
+    const P = _navClassP || (_navClassP = new Int32Array(4));
+    P[0] = ground.length; P[1] = 0x66; P[2] = 0x77; P[3] = _ST.code ? _ST.code.length : 0;
+    simRustDirect('k_class_walls', [ground, _ST.code, w], P);
     _navClassWall[profile] = w;
     if (typeof simParallelBind === 'function') simParallelBind('mv.cwall.' + profile, w);
     return w;
@@ -1049,8 +1042,21 @@ function navSnapshotState() {
     return { built: g.built, seq: g.seq, profiles, last: _navLastJobProfile, inst: _navSlots.lastInstall, capped: _navSlots.capped.slice(),
         job: J ? { chain: 1, profile: J.profile, start: J.start, step: J.step, si: J.si, calls: J.calls, nextAt: J.nextAt, gap: J.gap, walls: diff(J.b.wall, navWallTable(J.profile)) } : null };
 }
-// After a restore (the live walls restored): the same builds again.
+// After a restore (the live walls restored): the same builds again. A build
+// is made from its walls alone (its costs, parts, fields and atlas follow
+// from them), so a profile whose installed build has the restored walls
+// keeps it (a resync's guest, usually): building every profile again was
+// ~74 ms of a 200k-unit restore. (Only builds in a reserved slot: one of
+// its own arena was let go by navReset's sweep.)
+function _navKept(kept, p, wall) {
+    const b = kept[p];
+    if (!b || !b.slot || b.W !== GRID_W || b.H !== GRID_H || !b.wall || b.wall.length !== wall.length || !!b.cost !== (p !== NAV_PROFILE_AIR)) return null;
+    let different = typeof simParallelDiffCount === 'function' ? simParallelDiffCount(b.wall, wall) : null;
+    if (different === null) { different = 0; for (let i = 0; !different && i < wall.length; i++) if (b.wall[i] !== wall[i]) different = 1; }
+    return different ? null : b;
+}
 function navRestoreState(st) {
+    const kept = _nav.slice();
     navReset();
     if (!st || !Array.isArray(st.built)) return;
     const walls = (live, d) => { const w = new Uint8Array(live.length); w.set(live); if (Array.isArray(d)) for (let i = 0; i + 1 < d.length; i += 2) if (d[i] >= 0 && d[i] < w.length) w[d[i]] = d[i + 1] ? 1 : 0; return w; };
@@ -1059,12 +1065,12 @@ function navRestoreState(st) {
         const p = e.p | 0;
         if (p === NAV_PROFILE_AIR || p < 0 || p >= NAV_PROFILES) continue;
         const wall = walls(navWallTable(p), e.built);
-        navPublish(_navShareBuild(p, wall) || navBuild(p, wall, true, GRID_W, GRID_H));
+        navPublish(_navKept(kept, p, wall) || _navShareBuild(p, wall) || navBuild(p, wall, true, GRID_W, GRID_H));
         if (e.seq > 0) _nav[p].seq = _navSeq[p] = e.seq | 0;
     }
     // (The air one too, as the match's first tick made it: flyers' routes
     // need it now.)
-    navEnsure(NAV_PROFILE_AIR);
+    { const air = _navKept(kept, NAV_PROFILE_AIR, navWallTable(NAV_PROFILE_AIR)); if (air) navPublish(air); else navEnsure(NAV_PROFILE_AIR); }
     _navLastJobProfile = Number.isFinite(st.last) ? st.last | 0 : -1;
     _navSlots.lastInstall = Number.isFinite(st.inst) ? st.inst : -1e9;
     if (Array.isArray(st.capped)) for (let p = 0; p < NAV_PROFILES; p++) _navSlots.capped[p] = Number.isFinite(st.capped[p]) ? st.capped[p] : -1;

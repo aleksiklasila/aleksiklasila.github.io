@@ -371,6 +371,8 @@ function wsTake(u, kind) {
 function _wsWait(u) {
     u.workerState = 'IDLE'; u.commandState = CMD_IDLE;
 }
+const _wsResetT = {};
+let _wsKeepCols = null;
 function workerSearchTierReset() {
     if (typeof simParallelBackgroundWait === 'function') simParallelBackgroundWait(WS_LANE);
     _wsPosted = null; _wsCur = null; _wsCommitTick = -1; _wsStepTick = -1; _wsInCommit = false;
@@ -378,6 +380,20 @@ function workerSearchTierReset() {
     _wsw = null; _wswDirtyN = 0; _wswResvRoom()[0] = 0; _wswHeldN = 0;
     // (And the failed searches' counts, not in snapshots: a restoring peer starts from none, so every peer does.)
     if (typeof _simUnitState !== 'undefined' && _simUnitState) { _simUnitState.columns.wsKind.fill(0); _simUnitState.columns.wsFail.fill(0); }
+    // (So are the worker records' columns a snapshot leaves out (utils_snapblock.js SNAP_UB_WK_COLS: the search
+    // registrations ws*, the parked idle search wkType..wkSched, the spawner cache wbSpawner): a restored peer's are a
+    // new record's (_simWkInit), every peer's are made so. (Kept, 15k registrations of the chaos-300k scene differed
+    // between a restored and a running peer: re-made at their next search, but state the hash does not see.)
+    // (By the helpers, k_slot_zero over a fill table of those columns (sim_unit_state.js _simFillRun); JavaScript only
+    // where this thread has no kernels.)
+    if (typeof _simUnitState !== 'undefined' && _simUnitState && typeof SNAP_UB_WK_COLS !== 'undefined') {
+        const S = _simUnitState, C = S.columns, keep = _wsKeepCols || (_wsKeepCols = new Set(SNAP_UB_WK_COLS)), cols = [];
+        let n = -1;
+        for (const [k] of SIM_UNIT_WK_SIDE) if (!keep.has(k) && C[k]) { cols.push([C[k], 0, 1, k in SIM_WK_DEFAULTS ? SIM_WK_DEFAULTS[k] : 0]); n = n < 0 ? C[k].length : Math.min(n, C[k].length); }
+        const T = cols.length && typeof _simWasmX !== 'undefined' && _simWasmX ? _simFillTable(_wsResetT, 'wkr.tab', 'wkr.defs', cols) : null;
+        if (T) { if (cols.some(c => c[0].length !== n)) throw new Error('worker record columns of different lengths'); _simFillRun(SIM_KERNEL_WK_RESET, T, n); }
+        else for (const [a, , , v] of cols) a.fill(v);
+    }
 }
 // The units' slots moved (sim_unit_state.js simUnitStateCompact: map old
 // slot -> new, -1 gone): a posted search's requests name their workers by
@@ -569,9 +585,16 @@ function workSiteFlagsOf(e) {
 const _wswResvP = new Float64Array(4);
 function _wswBuild() {
     const n = GRID_W * GRID_H, bw = Math.ceil(GRID_W / 8), bh = Math.ceil(GRID_H / 8);
+    // (The old grid's arrays given back (after the jobs in flight: simHeapFree), new ones made: a restore made the grid
+    // again and let the old go nowhere. Not reused in place: lanes may still read the old grid.)
+    const old = _wsw, take = (k, Type, len) => {
+        const a = old ? old[k] : null;
+        if (a && simHeapHas(a)) simHeapFree(a);
+        return simSharedArray(Type, len);
+    };
     const W = _wsw = { w: GRID_W, h: GRID_H, n, bw, bh, set: _activeTileEntities, areaFor: areaIdGrid, resvFor: workerReservedTiles,
-        flags: simSharedArray(Uint8Array, n), own: simSharedArray(Int8Array, n), area: simSharedArray(Int32Array, n), resv: simSharedArray(Uint8Array, n),
-        cnt: simSharedArray(Int32Array, bw * bh * 8), oc: simSharedArray(Int32Array, WSW_MAXOWN * 8), cursor: { epoch: -1, pos: 0 } };
+        flags: take('flags', Uint8Array, n), own: take('own', Int8Array, n), area: take('area', Int32Array, n), resv: take('resv', Uint8Array, n),
+        cnt: take('cnt', Int32Array, bw * bh * 8), oc: take('oc', Int32Array, WSW_MAXOWN * 8), cursor: { epoch: -1, pos: 0 } };
     W.own.fill(-1); W.area.fill(-1);
     for (const k of ['flags', 'own', 'area', 'resv', 'cnt']) simParallelBind('wsw.' + k, W[k]);
     tileEntityChangesSince(W.cursor);
@@ -881,7 +904,10 @@ function _wsPost() {
     // (P[6]: how many times over a search that keeps finding nothing waits;
     // 8x the retry (160 ticks), 32x from WS_BACKOFF_MANY units: ~630k idle
     // workers at 2M searched ~4k a tick for nothing.)
-    P[0] = n; P[1] = CH; P[2] = gameTime; P[3] = win; P[4] = WS_RETRY; P[5] = 1; P[6] = n >= WS_BACKOFF_MANY ? 5 : 3;
+    // (By the units, not the slots (n: the slots' high-water mark, a peer's layout): a peer restored at 420k units had
+    // 420k slots, the running peer the 1M it started with, and their idle workers searched at other ticks.)
+    const units = typeof unitCount === 'function' ? unitCount() : n;
+    P[0] = n; P[1] = CH; P[2] = gameTime; P[3] = win; P[4] = WS_RETRY; P[5] = 1; P[6] = units >= WS_BACKOFF_MANY ? 5 : 3;
     // Count before allocating payloads. Both phases observe the same state:
     // no simulation writes occur between these synchronous jobs.
     simParallelRun(SIM_KERNEL_WS_SELECT, chunks);
@@ -1536,10 +1562,12 @@ function _hasOwnedTileEntityAt(owner, nx, ny) {
     return ref.owner === owner;
 }
 
-// (Every player's builders pass every structure: flownav.js _navClassPass, the builders' walk class.)
+// (Every player's builders pass every structure, never a mine: the builders' walk class, by the tile table's
+// code as wasm/src/tch.rs k_class_walls and k_tile_changes.)
 function _canBuilderPassTile(owner, nx, ny) {
-    if (nx < 0 || nx >= GRID_W || ny < 0 || ny >= GRID_H) return false;
-    return _navClassPass(NAV_PROFILE_BUILD, nx, ny);
+    if (nx < 0 || nx >= GRID_W || ny < 0 || ny >= GRID_H || !_ST.code) return false;
+    const c = _ST.code[ny * GRID_W + nx];
+    return c !== 0 && c !== 0x66 && c !== 0x77;
 }
 
 const _builderCanWalkByOwner = new Map();
@@ -2862,7 +2890,10 @@ function _hcAvailable() { return typeof SIM_KERNEL_HEAL_CAND === 'number' && typ
 function healerCandidatesTierReset() {
     if (typeof simParallelBackgroundWait === 'function') simParallelBackgroundWait(HC_LANE);
     _hcPosted = null;
-    if (typeof simUnitMaxE === 'function') for (const u of units) if (u && u._us) simUnitMaxE(u);
+    // (unit.maxE as each unit's maxEnergy (simUnitMaxE), the column copied whole: free slots' values are read by no
+    // one (the scan's copy takes unit.live). Through the units every unit got an object at each resync: ~0.46 s at 200k.)
+    const S = typeof _simUnitState !== 'undefined' ? _simUnitState : null;
+    if (S && S.columns.maxE && S.columns.jMaxE) { const c = S.columns, n = Math.min(S.owners.length, c.maxE.length, c.jMaxE.length); c.maxE.set(c.jMaxE.subarray(0, n)); }
 }
 function _hcArr(name, Type, n) {
     let a = _simParReg[name];
@@ -4210,16 +4241,7 @@ function _waiMineGone(t, cfg) {
         cellType[(grid[mine.gy][mine.gx]) - 1] = TYPE_FLOOR;
         simMoveTileTypeChanged(mine.gx, mine.gy);
         _bumpPathTopologyVersion();
-        // (Out of its list by its place there (mine._mli, every mine indexed at once when unknown), the last one moved into it: no search and shift
-        // of the whole list per mine emptied (~1.4 ms a second of this thread in a battle). The lists' order decides
-        // nothing; every peer moves the same ones, a restore copies the order.)
-        const mineArray = _getResourceCollectorMineArray(cfg);
-        if (mineArray) {
-            let i = mine._mli;
-            // (Places not known (a list made again: a load, a restore): every mine's at once.)
-            if (!(i >= 0 && i < mineArray.length && mineArray[i] === mine)) { for (let j = 0; j < mineArray.length; j++) if (mineArray[j]) mineArray[j]._mli = j; i = mine._mli; if (!(mineArray[i] === mine)) i = -1; }
-            if (i >= 0) { const last = mineArray.pop(); if (last !== mine) { mineArray[i] = last; last._mli = i; } mine._mli = -1; }
-        }
+        // (Out of its list with its tile: the mine lists are views of the structure table, data_state.js structListView.)
         clearTileEntity(mine.gx, mine.gy, mine);
         _markCombinedBgTileDirty(mine.gx, mine.gy, 0, true);
     }

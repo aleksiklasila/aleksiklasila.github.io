@@ -18,7 +18,7 @@ R.advanceColumnAtlas=A=>{now+=150;if(++A.next===A.jobs){A.complete=true;A.prepar
     assert.deepEqual(progress,[.25,.5,.75,1,1],'the joining match sees intermediate progress and completion');
     assert.equal(A.progressListeners.size,0,'completed callers release their listeners');
 
-    const stalled={next:0,jobs:4,prepare(){},worker:{terminate(){stalled.terminated=true;}}};
+    const stalled={next:0,jobs:4,prepare(){},stopWorkers(){stalled.terminated=true;}};
     R.advanceColumnAtlas=()=>{now+=31000;};
     await assert.rejects(R.preloadColumnAtlas(stalled),/stopped responding/);
     assert.equal(stalled.failed,true);assert.equal(stalled.terminated,true);assert.equal(stalled.prepare,null);

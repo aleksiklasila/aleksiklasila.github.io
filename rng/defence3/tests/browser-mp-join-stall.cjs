@@ -26,13 +26,14 @@ const server = http.createServer((req, res) => {
 (async () => {
     await new Promise(r => server.listen(0, '127.0.0.1', r));
     const base = `http://127.0.0.1:${server.address().port}`;
-    const browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] });
+    const browser = await chromium.launch({ channel: 'msedge', headless: !process.env.HEADED, args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] });
     const context = await browser.newContext({ viewport: { width: 1000, height: 680 } });
     await context.addInitScript({ path: path.join(__dirname, 'browser-fake-peer.js') });
     const errors = [];
     const open = async (name, url) => {
         const page = await context.newPage();
         page.on('pageerror', e => errors.push(name + ': ' + e.message.slice(0, 300)));
+        if (process.env.CONSOLE) page.on('console', m => { const t = m.text(); if (/error|fail|desync|start/i.test(t)) console.log(name + ' console: ' + t.slice(0, 300)); });
         page.on('dialog', d => d.dismiss().catch(() => { }));
         await page.goto(url);
         page.__name = name;
@@ -68,7 +69,15 @@ const server = http.createServer((req, res) => {
     for (const [i, p] of [host, g1].entries()) await p.evaluate(i => { const me = lobbyPlayers.find(p => p.peerId === myPeerId); if (!me) return; me.color = TEAM_PRESET_COLORS[i]; if (isHost) broadcastLobbyState(true); else connections[0].send({ type: 'LOBBY_UPDATE_SELF', name: me.name, color: me.color }); }, i);
     await host.waitForTimeout(1500);
     await host.evaluate(() => startHostedGame());
-    for (const p of [host, g1]) await p.waitForFunction(() => gameStarted && !matchStartWaitingForReady && currentTick > 30, {}, { timeout: 300000 });
+    // (A start that does not come: each page's state and the errors so far, then the failure.)
+    const state = p => p.evaluate(() => ({ started: typeof gameStarted !== 'undefined' && gameStarted, waiting: typeof matchStartWaitingForReady !== 'undefined' && matchStartWaitingForReady,
+        tick: typeof currentTick !== 'undefined' ? currentTick : null, lobby: typeof lobbyPlayers !== 'undefined' ? lobbyPlayers.length : null, conns: typeof connections !== 'undefined' ? connections.length : null,
+        overlay: (document.querySelector('#matchLoadOverlay, .match-load-overlay') || {}).textContent || null })).catch(e => String(e));
+    for (const p of [host, g1]) await p.waitForFunction(() => gameStarted && !matchStartWaitingForReady && currentTick > 30, {}, { timeout: Number(opt('start-ms')) || 300000 }).catch(async e => {
+        console.log('start timed out', JSON.stringify({ host: await state(host), guest1: await state(g1) }));
+        for (const x of errors.slice(0, 12)) console.log('ERROR', x);
+        throw e;
+    });
     const units = await host.evaluate(() => typeof _simClient !== 'undefined' && _simClient && _simClient.unitCount ? _simClient.unitCount : units.length);
     console.log('match running', fixture, 'units (page view)', units);
     for (const p of [host, g1]) await watch(p);

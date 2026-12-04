@@ -228,7 +228,7 @@ function simClientStartMatch(startText = null, decodePage = null) {
         return false;
     }
     if (typeof _simClientStartedThisMatch !== 'undefined') _simClientStartedThisMatch = true;
-    let text = startText || JSON.stringify(buildHostAuthoritativeStateSnapshot({ includeConfig: false, includeStaticMapState: true, includeGridTypes: true }));
+    let text = startText || snapJson(buildHostAuthoritativeStateSnapshot({ includeConfig: false, includeStaticMapState: true, includeGridTypes: true }));
     let controls = {};
     for (let el of document.querySelectorAll('input[id], select[id]')) controls[el.id] = el.type === 'checkbox' ? { checked: el.checked } : { value: el.value };
     c.epoch++;
@@ -256,7 +256,7 @@ function simClientStartMatch(startText = null, decodePage = null) {
     else {
         let pageTick = currentTick;
         snapFlushHistoryCaches();
-        let pageState = JSON.parse(text).state;
+        let pageState = snapParse(text).state;
         simClientStripUnits(pageState);
         snapDecodeState(pageState);
         currentTick = pageTick;
@@ -377,7 +377,7 @@ function _simClientStartFailed(reason) {
     if (!text) return;
     const pageTick = currentTick;
     snapFlushHistoryCaches();
-    snapDecodeState(JSON.parse(text).state);
+    snapDecodeState(snapParse(text).state);
     currentTick = pageTick;
     recomputePlayerPopCaps();
     clearGameplayVisibilityCache();
@@ -1614,10 +1614,10 @@ function simClientQuiescent() {
     return !c || !c.active || c.inFlight === 0;
 }
 
-// Host: a resync patch of the simulation as it is before the next tick
-// dispatched (requests and ticks are handled in order). Resolves to its text.
-function simClientEncodePatch(buckets) {
-    return simClientRequest('encodePatch', { buckets });
+// Host: a resync patch of the simulation as it is before the next tick dispatched (requests and ticks are handled
+// in order), as its payload ({ json } or { z }, bytes: the text's length), made and gzipped by the worker.
+function simClientEncodePatchPayload(buckets) {
+    return simClientRequest('encodePatchPayload', { buckets });
 }
 
 // Host: a whole-state snapshot's JSON text, with the simulation state taken
@@ -1639,19 +1639,36 @@ function simClientSnapshotText(snapshot) {
 // Host: a join's snapshot as the payload to send ({ z } gzipped, or { json }), the page's part (built
 // withoutState) and the worker's state put together and gzipped in the worker (sim_worker.js
 // _simJoinPayload): no text of the whole match on the page.
-function simClientJoinPayload(snapshot) {
-    return simClientRequest('encodeJoinPayload', { head: snapshot }).then(r => ({ payload: r.z ? { z: r.z } : { json: r.json }, bytes: r.bytes, gameTime: r.gameTime }));
+// (opts.areas: the worker adds the areas, as buildHostAuthoritativeStateSnapshot's includeStaticMapState makes them.)
+function simClientJoinPayload(snapshot, opts = null) {
+    return simClientRequest('encodeJoinPayload', { head: snapshot, areas: !!(opts && opts.areas) }).then(r => ({ payload: r.z ? { z: r.z } : { json: r.json }, bytes: r.bytes, gameTime: r.gameTime }));
 }
 
 // Guest: a resync patch, for the worker to apply before the next tick.
 // (Posted at once, in order with the ticks: the worker applies it before the
 // next one. The promise: whether its decoder took it.)
-function simClientAfterPatchApplied(text, full) {
+// (patch: its text, or { key } of one the worker inflated, simClientInflate.)
+function simClientAfterPatchApplied(patch, full) {
     if (!simClientActive()) return Promise.resolve(false);
     let c = _simClient, id = c.nextRequestId++;
     return new Promise((resolve, reject) => {
         c.replies.set(id, { resolve, reject, epoch: c.epoch });
-        c.worker.postMessage({ type: 'request', id, op: 'applyPatch', args: { text, full: !!full } });
+        c.worker.postMessage({ type: 'request', id, op: 'applyPatch', args: typeof patch === 'string' ? { text: patch, full: !!full } : { key: patch.key, full: !!full } });
+    });
+}
+// Guest: a gzipped patch's bytes handed to the worker (moved, not copied), which makes its text there on its gzip
+// worker, outside the tick stream; resolves { key, chars } (applied by key: simClientAfterPatchApplied). The page's
+// main thread gunzipped it, decoded its text (tens of MB at a big match) and cloned that over: frames held.
+let _simInflateSeq = 0;
+// (z: bytes, or gzipped pieces in order.)
+function simClientInflate(z) {
+    if (!simClientActive()) return Promise.reject(new Error('no simulation worker'));
+    let c = _simClient, id = c.nextRequestId++, key = ++_simInflateSeq;
+    let list = (Array.isArray(z) ? z : [z]).map(x => x instanceof Uint8Array ? x : new Uint8Array(x)), transfer = [];
+    for (let b of list) if (b.byteOffset === 0 && b.byteLength === b.buffer.byteLength && !(typeof SharedArrayBuffer !== 'undefined' && b.buffer instanceof SharedArrayBuffer) && transfer.indexOf(b.buffer) < 0) transfer.push(b.buffer);
+    return new Promise((resolve, reject) => {
+        c.replies.set(id, { resolve, reject, epoch: c.epoch });
+        c.worker.postMessage({ type: 'inflate', id, key, z: Array.isArray(z) ? list : list[0] }, transfer);
     });
 }
 

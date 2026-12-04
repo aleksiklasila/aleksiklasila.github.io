@@ -30,6 +30,16 @@ const SOURCE = files.map(readSource).join('\n;\n');
 // The simulation worker's scripts (?simworker=1): the game's own, compiled
 // once, run in a separate context per worker.
 const vm = require('node:vm');
+// TextEncoder.encodeInto and TextDecoder.decode as browsers have them: a view of shared memory (the wasm heap) refused.
+// (Node takes one: the snapshot decode's encodeInto straight into the heap passed every test and failed every browser
+// match start, 2026-12-04.)
+const _isSharedView = v => v && typeof SharedArrayBuffer === 'function' && v.buffer instanceof SharedArrayBuffer;
+class BrowserTextEncoder extends TextEncoder {
+    encodeInto(s, dst) { if (_isSharedView(dst)) throw new TypeError("Failed to execute 'encodeInto' on 'TextEncoder': The provided Uint8Array value must not be shared."); return super.encodeInto(s, dst); }
+}
+class BrowserTextDecoder extends TextDecoder {
+    decode(v, o) { if (_isSharedView(v)) throw new TypeError("Failed to execute 'decode' on 'TextDecoder': The provided ArrayBufferView value must not be shared."); return super.decode(v, o); }
+}
 let _simWorkerScripts = null;
 function simWorkerScripts() {
     if (!_simWorkerScripts) {
@@ -594,7 +604,7 @@ function createInstance(world, name, options = {}) {
                 console: { log() { }, info() { }, debug() { }, warn() { }, error: (...a) => inst.errors.push(new Error('[sim worker] ' + a.map(x => (x && x.stack) || String(x)).join(' '))) },
                 MessageChannel: class { constructor() { this.port1 = { onmessage: null, unref() { } }; this.port2 = { postMessage() { }, unref() { } }; } },
                 performance: { now: () => sched.now }, setTimeout: () => 0, clearTimeout() { }, setInterval: () => 0, clearInterval() { },
-                Date: HarnessDate, Math: options.foreignMath ? makeForeignMath() : Math, structuredClone, URLSearchParams, URL, TextEncoder, TextDecoder,
+                Date: HarnessDate, Math: options.foreignMath ? makeForeignMath() : Math, structuredClone, URLSearchParams, URL, TextEncoder: BrowserTextEncoder, TextDecoder: BrowserTextDecoder, Blob, Response, CompressionStream, DecompressionStream,
                 location: { search: (process.env.WASM64 === '1' ? '?wasm64=1' : '') + (process.env.MVT ? (process.env.WASM64 === '1' ? '&' : '?') + 'mvt=' + (Number(process.env.MVT) | 0) : ''), href: 'http://localhost/rng/defence3/src/sim/sim_worker.js' }, navigator: { userAgent: 'harness-worker' },
                 crypto: window.crypto,
                 // (A worker's global scope is an event target: UI scripts

@@ -456,11 +456,18 @@ function effStatsAppliedSync() {
     for (let s = 0; s < n; s++) c._lastAppliedEffectiveLevel[s] = c.effectiveLevel[s];
     // (A restored unit's flag (_statsBehind: -2 behind, -3 current) as a
     // version: behind stays behind, as on the peer it came from.)
+    // (From the columns, as _unitStatsVerOf reads a unit: its owner, its type (upT, by name to the spatial index).
+    // Through the slots' objects every unit got one made at each resync: ~0.4 s at 200k units.)
+    const names = typeof _simUnitTypeNames !== 'undefined' ? _simUnitTypeNames : [], tix = new Int32Array(names.length);
+    for (let t = 0; t < names.length; t++) { const i = spatialUnitTypeToIndex[names[t]]; tix[t] = i >= 0 && i < UNIT_STATS_VER_TYPES ? i : -1; }
+    const hnd = c.hnd, hslot = c.hslot, own = c.owner, upT = c.upT, es = c.esVer, V = _unitStatsVer;
     for (let s = 0; s < n; s++) {
-        const v = c.esVer[s];
+        const v = es[s];
         if (v !== -2 && v !== -3) continue;
-        const u = S.owners.at(s);
-        c.esVer[s] = v === -3 && u ? _unitStatsVerOf(u) : -2;
+        const h = hnd[s];
+        if (v !== -3 || !(h > 0) || !(hslot[h] >= 0)) { es[s] = -2; continue; }
+        const o = Math.floor(Number(own[s])), t = upT[s], ti = t >= 0 && t < tix.length ? tix[t] : -1;
+        es[s] = !(o >= 0) || ti < 0 || o * UNIT_STATS_VER_TYPES + ti >= V.length ? 0 : V[o * UNIT_STATS_VER_TYPES + ti];
     }
 }
 // (esVer -1: a new unit, its stats not applied yet; -2: behind, from a

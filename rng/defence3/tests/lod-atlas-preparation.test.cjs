@@ -46,15 +46,16 @@ const R2=Object.create(c.window.Defence3Renderer3D.prototype);R2.gl=gl;
 const B=R2.prepareColumnAtlas();R2.advanceColumnAtlas(B);
 const levels=Array.from({length:6},(_,level)=>({size:32>>level,color:new Uint8Array((32>>level)**2*4)}));
 for(const level of levels){level.color.set([100,50,25,128]);}
-B.worker={};B.prepared={images:Array(80).fill({meta:[1,0,0,1],levels})};
+// (A bake worker's result for the first type's views, group 0 of layer 0; an empty pool: no new requests.)
+B.workers=[];B.baked.set(0,Array(80).fill({meta:[1,0,0,1],levels}));
 const beforeUpload=uploads.length;R2.advanceColumnAtlas(B);
 const bakedUploads=uploads.slice(beforeUpload).filter(u=>u.name==='texSubImage3D'&&u.args.includes('UNSIGNED_BYTE'));
-assert.equal(bakedUploads.length,6,'only final color uploads each of six prepared mips');
+assert.equal(bakedUploads.length,6,'only final color uploads each of six prepared mips (a row of views one upload a level)');
 for(const upload of bakedUploads) {
     assert.equal(upload.state.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false,'premultiplied worker pixels must not be multiplied by coverage again');
     assert.equal(upload.state.UNPACK_FLIP_Y_WEBGL,false);
 }
-assert.deepEqual([...bakedUploads[0].args.at(-1).slice(0,4)],[100,50,25,128]);
+assert.deepEqual([...bakedUploads[0].args.find(a=>ArrayBuffer.isView(a)).slice(0,4)],[100,50,25,128]);
 const sizes=[128,32,64,32,128,64,32],packed=c.window.Defence3Renderer3D.packColumnSnapshots(sizes);
 for(let i=0;i<sizes.length;i++) {
     const a=packed.rects[i];assert.equal(a.size,sizes[i]);assert.ok(a.x+a.size<=packed.pixels&&a.y+a.size<=packed.pixels);

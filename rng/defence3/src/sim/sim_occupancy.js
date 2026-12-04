@@ -37,8 +37,14 @@ function occupancyEnsure() {
     { const F = _occ; if (F !== null && F.fast === _simParRegVer && F.fastCap === _simUnitState.cap && F.epoch === spatialEpoch && F.w === GRID_W * SIM_OCCUPANCY_SUBCELLS && F.h === GRID_H * SIM_OCCUPANCY_SUBCELLS && F.planes === SIM_OCCUPANCY_PLANES) return F; }
     const w=GRID_W*SIM_OCCUPANCY_SUBCELLS,h=GRID_H*SIM_OCCUPANCY_SUBCELLS,stride=Math.ceil(w/32)+1,planes=SIM_OCCUPANCY_PLANES;
     if(!_occ || _occ.w!==w || _occ.h!==h || _occ.planes!==planes || _occ.epoch!==spatialEpoch) {
-        if(_occ)for(const a of Object.values(_occ))if(ArrayBuffer.isView(a))simHeapFree(a);
+        // (A new spatial epoch on the same grid (every restore): the arrays kept, zeroed, as new ones would be. No
+        // heap taken in play: 11 MB a restore at 512 x 512.)
+        const old=_occ,same=!!old&&old.w===w&&old.h===h&&old.planes===planes;
+        if(old&&!same)for(const a of Object.values(old))if(ArrayBuffer.isView(a))simHeapFree(a);
+        const take=(name,Type,n)=>{const a=same?old[name]:null;if(a&&a.length===n&&a instanceof Type&&simHeapHas(a)){a.fill(0);return a;}if(a&&simHeapHas(a))simHeapFree(a);return simHeapArray(Type,n);};
         _occ={w,h,stride,planes,epoch:spatialEpoch,cell:Math.round(TILE*8/SIM_OCCUPANCY_SUBCELLS),cap:0,spawns:0,rejected:0,relocated:0,expectedBits:0,registered:0};
+        if(same&&old.rec&&simHeapHas(old.rec)){_occ.rec=old.rec;_occ.rec.fill(0);_occ.cap=old.cap;}
+        if(same&&old.rebuildOut&&simHeapHas(old.rebuildOut))_occ.rebuildOut=old.rebuildOut;
         if(_occ.cell<1 || (_occ.cell&(_occ.cell-1)))throw Error('Occupancy cell size must be a power of two');
         if(_simWasmX.occ_layout()!==SIM_OCCUPANCY_LAYOUT)throw Error('Occupancy bitmap layout differs from the wasm module (stale binary)');
         // (A coarse traffic cell is one bitmap word wide: 4 tiles of SUBCELLS cells.)
@@ -46,19 +52,21 @@ function occupancyEnsure() {
         // (A block at least two bitmap words wide: footprint writes are 64-bit read-modify-writes past a block's edge, and the
         // blocks on either side of one block run in the same phase: with a one-word block both write its word at once.)
         if(SIM_OCCUPANCY_BLOCK_TILES*SIM_OCCUPANCY_SUBCELLS<64)throw Error('Occupancy blocks must be at least 64 cells wide');
-        _occ.bits=simHeapArray(Uint32Array,stride*(h+2*SIM_OCCUPANCY_MARGIN_ROWS)*planes+Math.ceil(w/32)*Math.ceil(h/32)*planes);_occ.bits.fill(0);
+        _occ.bits=take('bits',Uint32Array,stride*(h+2*SIM_OCCUPANCY_MARGIN_ROWS)*planes+Math.ceil(w/32)*Math.ceil(h/32)*planes);_occ.bits.fill(0);
         _occupancyMargins(_occ);
         const block=Math.max(16,SIM_OCCUPANCY_BLOCK_TILES),bw=Math.ceil(CHUNKS_W/block),bh=Math.ceil(CHUNKS_H/block);
-        _occ.config=simHeapArray(Int32Array,16);
+        _occ.config=take('config',Int32Array,16);
         _occ.config.set([w,h,stride,_occ.cell,planes,bw,bh,block,0,CHUNKS_W,CHUNKS_H,_sxEpoch,GRID_W,GRID_H,TILE*8,CHUNK_SIZE]);
-        _occ.stats=simHeapArray(Int32Array,(bw*bh+1)*16);
-        _occ.offsets=simHeapArray(Int32Array,bw*bh+1);
-        _occ.xswap=simHeapArray(Int32Array,bw*bh*SIM_OCCUPANCY_XSWAP_STRIDE);_occ.xswap.fill(0);
+        _occ.stats=take('stats',Int32Array,(bw*bh+1)*16);
+        _occ.offsets=take('offsets',Int32Array,bw*bh+1);
+        _occ.xswap=take('xswap',Int32Array,bw*bh*SIM_OCCUPANCY_XSWAP_STRIDE);_occ.xswap.fill(0);
         for(const name of ['config','stats','offsets','xswap'])simParallelBind('occ.'+name,_occ[name]);
         // (occ.mask: the old disk table's place in the kernels' arguments, unused by them.)
-        _occ.mask=simHeapArray(Int8Array,64);_occ.mask.fill(-1);
+        _occ.mask=take('mask',Int8Array,64);_occ.mask.fill(-1);
         // (Cells a footprint of width w takes.)
         _occ.sizes=new Array(49).fill(0);for(let w=1;w<=48;w++)_occ.sizes[w]=w*w;
+        // (The old arrays not taken over: given back.)
+        if(same){const kept=new Set(Object.values(_occ));for(const a of Object.values(old))if(ArrayBuffer.isView(a)&&!kept.has(a)&&simHeapHas(a))simHeapFree(a);}
     }
     const O=_occ,n=_simUnitState.cap;
     if(O.cap<n){
@@ -105,7 +113,15 @@ function occupancyRebuild() {
     O.bits.fill(0);_occupancyMargins(O);O.rec.fill(0);
     O.registered=0;O.expectedBits=0;
     if(typeof mvtInvalidate==='function')mvtInvalidate();
-    for(const u of units)if(u&&!u.dead&&u._us)occupancySpawn(u);
+    // (Every live slot in slot order, occ.rs k_occ_rebuild: was a spawn call a unit (its object made), ~150 ms at 200k units.)
+    const S=_simUnitState;if(!S||typeof _simWasmX==='undefined'||!_simWasmX)return;
+    const C=S.columns,n=Math.min(S.owners.length,O.cap);
+    _spbSpatialTables();
+    const out=O.rebuildOut&&simHeapHas(O.rebuildOut)?O.rebuildOut:(O.rebuildOut=simHeapArray(Int32Array,64));
+    simRustDirect('k_occ_rebuild',[O.bits,O.mask,O.rec,C.x,C.y,C.prevX,C.prevY,C.x0,C.y0,C.r,C.collisionR,C.hnd,C.hslot,C.dead,C.upT,_spbTy,_spbLayer,out],
+        [n,O.w,O.h,O.stride,O.cell,O.planes,_spbTyN,_spbLayerN,TILE/SIM_OCCUPANCY_SUBCELLS]);
+    O.registered=out[0];O.spawns+=out[0];O.rejected+=out[1];O.relocated+=out[2];
+    let eb=0;for(let w=1;w<=48;w++)eb+=out[8+w]*O.sizes[w];O.expectedBits=eb;
 }
 // (At a resync, on every peer: the movers' blocked-steps counts (the footprint records' top byte, mv.rs
 // checked_traffic_q) zeroed; a restored peer's records are made again without them.)

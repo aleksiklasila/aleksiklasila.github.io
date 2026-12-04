@@ -368,7 +368,11 @@ function resyncGuestHandlePatch(data) {
     // decodes makes it obsolete; installed into the reset state it was
     // applied to the wrong match.)
     let g0 = resyncGuest, session = matchStartSessionId, host = String(wsHostId || '');
-    netDecodeSnapshotPayload(data.payload).then(text => {
+    // (With the simulation worker a gzipped patch goes to it as bytes: made text there (simClientInflate), applied
+    // by its key. Its size counted first: its bytes move.)
+    let bytes = netSnapshotPayloadBytes(data.payload);
+    let viaWorker = !!(data.payload && data.payload.z && typeof simClientInflate === 'function' && typeof simClientActive === 'function' && simClientActive() && typeof DecompressionStream === 'function');
+    (viaWorker ? simClientInflate(data.payload.z) : netDecodeSnapshotPayload(data.payload)).then(text => {
         if (!text) throw new Error('empty patch');
         let g = resyncGuest;
         if (g !== g0 || matchStartSessionId !== session || String(wsHostId || '') !== host || g.idHost !== host || !gameStarted || isHost || id < g.maxId) return;
@@ -386,7 +390,8 @@ function resyncGuestHandlePatch(data) {
         g.T = T;
         g.patchId = id;
         g.full = !!data.full;
-        g.patch = { id, tick: T, text, bytes: netSnapshotPayloadBytes(data.payload) };
+        if (typeof text !== 'string') netCounters.patchesInflated = (netCounters.patchesInflated | 0) + 1;
+        g.patch = { id, tick: T, text: typeof text === 'string' ? text : null, key: typeof text === 'string' ? 0 : text.key, bytes };
     }).catch(err => {
         logLockstepWarning('Could not decode a patch', { error: String(err && err.message || err) });
         if (resyncGuest === g0) resyncGuest.outstanding = false;
@@ -423,7 +428,7 @@ function resyncGuestBeforeTick(tick, now) {
     // kept and tried again at every pump, the page's ticks held for good,
     // and the wait for a missing patch never applied, one being there.)
     let id = g.patchId;
-    try { applyResyncPatch(g.patch.text, g.full); }
+    try { applyResyncPatch(g.patch.text !== null ? g.patch.text : { key: g.patch.key }, g.full); }
     catch (err) { _resyncGuestPatchFailed(tick, id, err); }
     return true;
 }
@@ -443,6 +448,7 @@ function _resyncGuestPatchFailed(tick, id, err) {
 }
 
 // Guest: restore the carried state (the patch was taken just before `T`).
+// (text: the patch's text, or { key } of one the simulation worker holds.)
 function applyResyncPatch(text, full) {
     let g = resyncGuest;
     let t0 = performance.now();
@@ -452,7 +458,7 @@ function applyResyncPatch(text, full) {
         // (Counted and acknowledged once the worker says it took it: a patch
         // its decoder refuses (another format or rules) was counted as
         // applied, and the host told so.)
-        let bytes = g.patch ? g.patch.bytes : text.length, tick = currentTick, id = g.patchId;
+        let bytes = g.patch ? g.patch.bytes : typeof text === 'string' ? text.length : 0, tick = currentTick, id = g.patchId;
         _resyncGuestPatchSettle(tick);
         simClientAfterPatchApplied(text, full).then(ok => {
             if (resyncGuest !== g) return;
@@ -472,7 +478,9 @@ function applyResyncPatch(text, full) {
         });
         return;
     }
-    let S = JSON.parse(text);
+    // (One the worker held, with the worker gone meanwhile: failed, the match asked for.)
+    if (typeof text !== 'string') throw new Error('the patch is in a simulation worker no longer running');
+    let S = snapParse(text);
     let uiState = _captureSnapshotApplyUiState();
     // Where each unit was drawn, so ones the patch moves slide there.
     let before = new Map();
@@ -747,9 +755,17 @@ function resyncHostBeforeTick(tick) {
             }
         };
         // With the simulation worker, the worker encodes it (the page's copy
-        // does not hold every field exactly); the request goes before tick T.
-        if (typeof simClientActive === 'function' && simClientActive()) simClientEncodePatch(buckets).then(send, () => { });
-        else send(JSON.stringify(snapEncodeState(buckets ? { buckets } : null)));
+        // does not hold every field exactly) and gzips it (no text of it here, no gzip on this thread); the request
+        // goes before tick T. A peer without gzip: the text, decoded here for it alone.
+        if (typeof simClientActive === 'function' && simClientActive()) simClientEncodePatchPayload(buckets).then(async r => {
+            netCounters.snapshotBuildMs = performance.now() - t0;
+            netCounters.lastSnapshotAt = performance.now();
+            let payload = r && r.z ? { z: r.z } : { json: r ? r.json : '' };
+            netCounters.snapshotBytes = netSnapshotPayloadBytes(payload);
+            if (payload.z && !(netPeerCapsByPeer[pid] && netPeerCapsByPeer[pid].gzip)) payload = { json: await netDecodeSnapshotPayload(payload) };
+            try { conn.send({ ...msg, payload }); } catch { }
+        }, () => { });
+        else send(snapJson(snapEncodeState(buckets ? { buckets } : null)));
     }
     for (let t of resyncHostFlushTicks) if (t < tick - 600) resyncHostFlushTicks.delete(t);
     return did;
@@ -839,7 +855,9 @@ function _resyncHostSendJoin(conn, pending) {
     // (Its build throwing too: the join counted as on its way for good otherwise.)
     let snapshot, message;
     try {
-        snapshot = buildHostAuthoritativeStateSnapshot({ includeConfig: true, includeStaticMapState: true, includeGridTypes: true, withoutState: inWorker });
+        // (With the worker, the areas are its own, written there (sim_worker.js _simAreasJson): built here as objects
+        // a tile each and cloned over, they held the host page ~80 ms at a 100k-unit join, its ticks with it.)
+        snapshot = buildHostAuthoritativeStateSnapshot({ includeConfig: true, includeStaticMapState: !inWorker, includeGridTypes: true, withoutState: inWorker });
         message = { type: pending.join === 'spectating' ? 'START_SPECTATE' : 'START_GAME', ...buildHostMatchSyncPayload(), joinTick: pending.T, g: pending.g };
     } catch (err) { console.error('[NET] Join snapshot failed', err); fail(err); return; }
     // (text: the snapshot's text; ready: its payload made already (the worker's, gzipped there), no text on this page.)
@@ -868,8 +886,8 @@ function _resyncHostSendJoin(conn, pending) {
             if (result) { try { conn.send(result); } catch { } }
         }).catch(fail);
     };
-    if (inWorker) simClientJoinPayload(snapshot).then(r => send(null, r), fail).catch(fail);
-    else { try { send(JSON.stringify(snapshot)); } catch (err) { fail(err); throw err; } }
+    if (inWorker) simClientJoinPayload(snapshot, { areas: true }).then(r => send(null, r), fail).catch(fail);
+    else { try { send(snapJson(snapshot)); } catch (err) { fail(err); throw err; } }
 }
 
 // Host, after the end: the final state, for a guest whose end differed from

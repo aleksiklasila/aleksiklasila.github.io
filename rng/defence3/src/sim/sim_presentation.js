@@ -523,14 +523,16 @@ function simPresentationReturn(buf) {
 function* simPresentationProjectiles() {
     const p=_simPresentation, n=projHighWater();
     let F=p.projectiles;
-    if(!F || F.cap<n) {
+    // (In the wasm heap: the fill kernel writes it, no copy on this thread; a grown one's old block retired late.)
+    if(!F || F.cap<n || !simHeapHas(F.heap)) {
         const cap=Math.max(64,Math.ceil(n*1.25/64)*64);
-        F=p.projectiles=simTableViews(SIM_PROJ_SPEC,new SharedArrayBuffer(cap*SIM_PROJ_SPEC.slotBytes),cap);
+        if(F && F.heap && simHeapHas(F.heap)) _simStructTableRetire(F);
+        F=p.projectiles=_simProjTableNew(cap);
     }
     yield;
     const j=simProjFill(F,n);
     simPresentationBind();
-    p.worker.postMessage({type:'projectiles',table:{buf:F.buf,cap:F.cap,n,count:j,mver:_simProjPres.version},revision:++p.revision});
+    p.worker.postMessage({type:'projectiles',table:{buf:F.buf,off:F.off,bytes:F.bytes,cap:F.cap,n,count:j,mver:_simProjPres.version},revision:++p.revision});
 }
 
 // (A value changed: the slot's next mark, unit.pvAt, so frames by changes

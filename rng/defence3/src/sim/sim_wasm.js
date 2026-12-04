@@ -41,18 +41,40 @@ function simHeapLazyRange(a, fromBytes) {
     if (!(p >= 0)) return;
     _simHeapLazy.set(p, [p + Math.max(0, fromBytes | 0), p + a.byteLength]);
 }
+// (Pages are touched once: a later call (a restore's reservation) touches the pages past the last call's end and
+// the pages it skipped then that are no longer in a lazy range. A whole pass over a 2 GiB heap was 63 ms of cache
+// misses per restore at 200k units.)
+const _simHeapPf = { mem: null, end: 0, skipped: [] };
 function simHeapPrefault() {
     const H = _simHeap;
     if (!H || !H.memory) return 0;
-    const u = new Uint8Array(H.memory.buffer), end = Math.min(u.length, H.hw || H.top || u.length);
+    const u = new Uint8Array(H.memory.buffer), end = Math.min(u.length, H.hw || H.top || u.length), F = _simHeapPf;
+    if (F.mem !== H.memory) { F.mem = H.memory; F.end = 0; F.skipped = []; }
     // (Whole pages inside a lazy range skipped.)
     const L = [..._simHeapLazy.values()].filter(([a, b]) => b - a >= 8192).sort((x, y) => x[0] - y[0]);
-    let n = 0, k = 0;
-    for (let p = 0; p < end; p += 4096) {
-        while (k < L.length && L[k][1] <= p) k++;
-        if (k < L.length && L[k][0] <= p && p + 4096 <= L[k][1]) continue;
-        u[p] = u[p]; n++;
-    }
+    let n = 0;
+    const skipped = [];
+    const run = (a, b) => {
+        let k = 0;
+        while (k < L.length && L[k][1] <= a) k++;
+        let s0 = -1;
+        for (let p = a; p < b; p += 4096) {
+            while (k < L.length && L[k][1] <= p) k++;
+            if (k < L.length && L[k][0] <= p && p + 4096 <= L[k][1]) { if (s0 < 0) s0 = p; continue; }
+            if (s0 >= 0) { skipped.push([s0, p]); s0 = -1; }
+            u[p] = u[p]; n++;
+        }
+        if (s0 >= 0) skipped.push([s0, b]);
+    };
+    for (const [a, b] of F.skipped) if (a < end) run(a, Math.min(b, end));
+    const from = Math.ceil(Math.min(F.end, end) / 4096) * 4096;
+    run(from, end);
+    F.end = Math.max(F.end, end);
+    // (Neighbouring skipped pages joined.)
+    skipped.sort((x, y) => x[0] - y[0]);
+    const J = [];
+    for (const r of skipped) { const l = J[J.length - 1]; if (l && l[1] >= r[0]) l[1] = Math.max(l[1], r[1]); else J.push(r); }
+    F.skipped = J;
     return n;
 }
 function simHeapPlayMark(sites = false) { const P = _simHeapPlay; P.on = true; P.n = 0; P.bytes = 0; P.grown = 0; P.sites = sites ? new Map() : null; }

@@ -44,7 +44,7 @@
 // entities no longer in their list.
 // ============================================================
 
-const SNAP_FORMAT = 8;
+const SNAP_FORMAT = 9;
 // The simulation's numeric rules (storage precision, rounding points): peers
 // of different revisions cannot stay in lockstep, so joins, match starts and
 // snapshots carry it and a mismatch is refused before any simulation. A
@@ -211,7 +211,9 @@ const SNAP_FORMAT = 8;
 // columns and lazy-fallback marks follow units the relayout moved (nfs.rs k_acq_replay); a birth's occupancy record
 // starts with no blocked steps (occ.rs occ_mark, birth.rs), not its slot's last unit's; swap candidates of equal
 // score by id (mv.rs traffic_swap).
-const SIM_RULES_REVISION = 64;
+// 65: the idle workers' search backoff cap by the units (unitCount), not the slots' high-water mark (worker.js
+// _wsPost: a restored peer at 420k units had 420k slots, the running one the 1M it started with).
+const SIM_RULES_REVISION = 66;
 // (A unit's role memory fields, unit.js UNIT_ROLE_FIELDS: prototype accessors, unset by undefined.)
 let _SNAP_ROLE_FIELDS = null;
 const SNAP_TILDE = 126;
@@ -567,6 +569,17 @@ const SNAP_HDEEP_SLICE_MIN = 32;
 function _snapHDeep(h, x, depth, slice = -1) {
     if (x === null || typeof x !== 'object') return typeof x === 'number' ? _snapHNum(h, x) : _snapHV(h, x);
     if (depth <= 0 || x instanceof Unit) return _snapHV(h, x);
+    // (Typed arrays (the research queues' heap arrays, ~5k numbers a player) by index: walked as an object's
+    // keys (index strings) they were ~4 ms a tick at 8 players.)
+    if (ArrayBuffer.isView(x) && !(x instanceof DataView)) {
+        const n = x.length;
+        h = Math.imul(h ^ n, 16777619);
+        for (let i = slice >= 0 && n > SNAP_HDEEP_SLICE_MIN ? slice : 0, st = slice >= 0 && n > SNAP_HDEEP_SLICE_MIN ? SNAP_HASH_SLICES : 1; i < n; i += st) {
+            const v = x[i];
+            h = typeof v === 'number' ? _snapHNum(h, v) : _snapHV(h, v);
+        }
+        return h;
+    }
     if (Array.isArray(x)) {
         h = Math.imul(h ^ x.length, 16777619);
         if (slice >= 0 && x.length > SNAP_HDEEP_SLICE_MIN) { for (let i = slice; i < x.length; i += SNAP_HASH_SLICES) h = _snapHDeep(h, x[i], depth - 1); return h; }
@@ -673,6 +686,24 @@ function _snapHashOrder(list, slice = -1, round = -1, rounds = SNAP_HASH_GRID_RO
     return h >>> 0;
 }
 
+// The structure lists' orders (_snapHashOrder's, the lists in SNAP_ORDER_LISTS
+// but 'u'): from the tables by one kernel (data_state.js structOrderHashes);
+// a thread without kernels (a page's world) reads the lists.
+const _SNAP_STO_LISTS = ['t', 'b', 's', 'g', 'a'], _snapStoStarts = new Float64Array(5), _snapStoSteps = new Float64Array(5);
+function _snapStructOrders(slice, round, push) {
+    for (let k = 0; k < 5; k++) {
+        const rounds = k < 3 ? SNAP_HASH_ORDER_ROUNDS : SNAP_HASH_GRID_ROUNDS;
+        _snapStoSteps[k] = slice < 0 ? 1 : SNAP_HASH_SLICES * rounds;
+        _snapStoStarts[k] = slice < 0 ? 0 : slice + SNAP_HASH_SLICES * (round % rounds);
+    }
+    const out = typeof structOrderHashes === 'function' ? structOrderHashes(_snapStoStarts, _snapStoSteps) : null;
+    for (let k = 0; k < 5; k++) {
+        const list = _SNAP_STO_LISTS[k];
+        if (!SNAP_ORDER_LISTS.includes(list)) continue;
+        push(SNAP_PART_ORDER * SNAP_CODE_SHIFT + SNAP_LIST_CODE[list], out ? out[k] >>> 0 : _snapHashOrder(list, slice, round, k < 3 ? SNAP_HASH_ORDER_ROUNDS : SNAP_HASH_GRID_ROUNDS));
+    }
+}
+
 let _snapStaticSliceCache = null;
 // A tick hash's regions: ry * 1024 + rx below this many in the typed sums
 // (the rest in a Map).
@@ -693,7 +724,10 @@ const SNAP_HASH_CELL_ROUNDS = 4;
 // (buildings, floor items, mines) of its regions, as tile -> [entity, hasher
 // kind, seed, region]: kept from the tile entity journal (only changed
 // tiles are looked at again); made anew when the tile index was rebuilt.
-// Region sums do not depend on the order.
+// Region sums do not depend on the order. An entry names its tile (its
+// object is looked up when its round hashes it: made from the tile table, a
+// restore's rebuild made every structure's row object at once, ~110 ms at
+// 10k towers, 2026-12-04).
 function _snapStaticSlices() {
     let c = _snapStaticSliceCache;
     const changes = c && c.w === GRID_W && c.h === GRID_H ? tileEntityChangesSince(c.cursor) : null;
@@ -701,15 +735,17 @@ function _snapStaticSlices() {
         c = _snapStaticSliceCache = { w: GRID_W, h: GRID_H, cursor: { epoch: -1, pos: 0 }, slices: Array.from({ length: SNAP_HASH_SLICES * SNAP_HASH_GRID_ROUNDS }, () => new Map()),
             lists: new Array(SNAP_HASH_SLICES * SNAP_HASH_GRID_ROUNDS).fill(null) };
         tileEntityChangesSince(c.cursor);
-        for (const e of _activeTileEntities) if (e && getTileEntityRef(e.gx, e.gy) === e) _snapStaticPut(c, e.gy * GRID_W + e.gx, e);
+        const n = _activeTileEntities.tileList(), Tl = _activeTileEntities._tiles;
+        for (let i = 0; i < n; i++) _snapStaticPut(c, Tl[i]);
+        for (const e of _activeTileEntities._loose) if (e && getTileEntityRef(e.gx, e.gy) === e) _snapStaticPut(c, e.gy * GRID_W + e.gx, e);
         return c.slices;
     }
     for (const t of changes) {
         const gx = t % GRID_W, gy = (t - gx) / GRID_W, rt = SNAP_REGION_TILES;
         _snapStaticSliceOf(gx, gy, c).delete(t);
         c.lists[_snapStaticBucket(Math.floor(gy / rt) * 1024 + Math.floor(gx / rt))] = null;
-        const e = getTileEntityRef(gx, gy);
-        if (e) _snapStaticPut(c, t, e);
+        if (_ST.n === GRID_W * GRID_H && _ST.ctab && _ST.ctab[t] !== 0) _snapStaticPut(c, t);
+        else { const e = getTileEntityRef(gx, gy); if (e) _snapStaticPut(c, t, e); }
     }
     return c.slices;
 }
@@ -763,17 +799,20 @@ function _snapStaticSliceOf(gx, gy, c) {
     return c.slices[_snapStaticBucket(r)];
 }
 // The tile entity at tile t, by its kind: towers, barracks, spawners and
-// other floor items hashed as buildings, mines as mines.
-function _snapStaticPut(c, t, e) {
-    const gx = t % GRID_W, gy = (t - gx) / GRID_W, tt = getTileEntityType(gx, gy);
+// other floor items hashed as buildings, mines as mines. A tabled one (no e)
+// by its table code (its class's: structTableAccessors).
+function _snapStaticPut(c, t, e = null) {
+    const gx = t % GRID_W, gy = (t - gx) / GRID_W;
     let kind = 'b', code = 0x55;
+    if (e === null) { code = _ST.code[t]; if (code >= 0x66) kind = 'm'; }
+    else { const tt = getTileEntityType(gx, gy);
     if (tt === TILE_ENTITY_GOLDMINE) { kind = 'm'; code = 0x66; }
     else if (tt === TILE_ENTITY_ASTARMINE) { kind = 'm'; code = 0x77; }
     else if (e instanceof Tower) code = 0x22;
     else if (e instanceof Barrack) code = 0x33;
-    else if (isSpawnerEntity(e)) code = 0x44;
+    else if (isSpawnerEntity(e)) code = 0x44; }
     const rt = SNAP_REGION_TILES, r = Math.floor(gy / rt) * 1024 + Math.floor(gx / rt);
-    c.slices[_snapStaticBucket(r)].set(t, [e, kind, (Math.imul(gx, 4099) + gy) ^ code, r]);
+    c.slices[_snapStaticBucket(r)].set(t, [t, kind, (Math.imul(gx, 4099) + gy) ^ code, r]);
     c.lists[_snapStaticBucket(r)] = null;
 }
 
@@ -920,7 +959,9 @@ function _snapTickHashStatic(t, slice, allSlices, regions, push) {
     const listOf = k => lists[k] || (lists[k] = Array.from(slices[k].values()));
     let hashStatic = (entries) => {
         for (const en of entries) {
-            let h = _snapHashers[en[1]](en[0], en[2], _snapF64, _snapI32, _snapHV, _snapHPath);
+            const t = en[0], gx = t % GRID_W, e = getTileEntityRef(gx, (t - gx) / GRID_W);
+            if (!e) continue;
+            let h = _snapHashers[en[1]](e, en[2], _snapF64, _snapI32, _snapHV, _snapHPath);
             h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0;
             let r = en[3];
             _snapRegionAdd(regions, r, h);
@@ -1039,7 +1080,7 @@ function snapTickHash(tick, allSlices = false) {
         // (The towers', barracks' and spawners' order in SNAP_HASH_ORDER_ROUNDS
         // rotations (their updates go in that order); mines' and drops' in
         // the grid's.)
-        for (let list of SNAP_ORDER_LISTS) if (list !== 'u') push(SNAP_PART_ORDER * SNAP_CODE_SHIFT + SNAP_LIST_CODE[list], _snapHashOrder(list, allSlices ? -1 : slice, Math.floor(t / SNAP_HASH_SLICES) % SNAP_HASH_GRID_ROUNDS, list === 't' || list === 'b' || list === 's' ? SNAP_HASH_ORDER_ROUNDS : SNAP_HASH_GRID_ROUNDS));
+        _snapStructOrders(allSlices ? -1 : slice, Math.floor(t / SNAP_HASH_SLICES) % SNAP_HASH_GRID_ROUNDS, push);
     }
     // Entities of this slice's regions, summed per region (order-free).
     const regions = _snapRegionsBegin();
@@ -1737,12 +1778,16 @@ function snapEncodeState(options = null) {
         let floor = null;
         let listOf = list => list === 'f' ? (floor || (floor = _snapFloorItems())) : _snapListEntities(list);
         if (!only) {
+            // (The structures: a block of their table columns, utils_snapblock.js snapStructsEncode, where this
+            // thread has the kernels; rows on a page without them, and for one (structRows: the worker's page copy).)
+            const structRows = !!(options && options.structRows) || !snapStructsBlockOn();
             for (let list of SNAP_LISTS) {
                 // (The units: a block of their columns, utils_snapblock.js.)
-                if (list === 'u') continue;
+                if (list === 'u' || (!structRows && SB_LISTS.has(list))) continue;
                 let arr = listOf(list);
                 for (let i = 0; i < arr.length; i++) if (arr[i]) _snapEncodeRow(list, arr[i], i, rows[list], mru[list]);
             }
+            if (!structRows) out.sb = snapStructsEncode();
             let res = [];
             if (!noUnits) {
                 const sel = snapUnitsSelect(null, null);
@@ -1964,6 +2009,7 @@ function _snapDLookup(x) {
         if (list === 'p' || list === 'P') { let arr = ctx.finals ? ctx.finals[list] : null; return (arr && arr[+key]) || null; }
         return _snapFindExisting(list, key, null) || null;
     }
+    if (ctx.sbTiles && SB_LISTS.has(list)) return snapStructAtKey(list, key);
     let index = ctx.lazyIndex[list];
     if (index === undefined) {
         let arr = ctx.finals ? ctx.finals[list] : null;
@@ -2124,6 +2170,28 @@ function _snapEnsureStatMaps() {
 
 // Tile index, written directly: the live helpers also release worker
 // reservations and mark adjacency dirty, which the snapshot restores itself.
+// The cells' types and owners of a state (grid, owners).
+function _snapDecodeGridOwners(S) {
+    if (Array.isArray(S.grid)) {
+        let idx = 0;
+        for (let j = 0; j < S.grid.length; j += 2) {
+            let t = _snapD(S.grid[j]), n = S.grid[j + 1];
+            for (let k = 0; k < n; k++, idx++) {
+                let row = grid[Math.floor(idx / GRID_W)];
+                if (row) cellType[(row[idx % GRID_W]) - 1] = t;
+            }
+        }
+        if (typeof simMoveWallsDirty === 'function') simMoveWallsDirty();
+    }
+    if (Array.isArray(S.owners)) {
+        for (let gy = 0; gy < GRID_H; gy++) { let row = grid[gy]; if (row) for (let gx = 0; gx < GRID_W; gx++) cellOwner[(row[gx]) - 1] = -1; }
+        for (let j = 0; j < S.owners.length; j += 2) {
+            let idx = S.owners[j];
+            let row = grid[Math.floor(idx / GRID_W)];
+            if (row) cellOwner[(row[idx % GRID_W]) - 1] = _snapD(S.owners[j + 1]);
+        }
+    }
+}
 function _snapSetTile(gx, gy, type, ref) {
     if (!(gx >= 0 && gx < GRID_W && gy >= 0 && gy < GRID_H)) return;
     let prev = getTileEntityRef(gx, gy);
@@ -2211,6 +2279,15 @@ function snapDecodeState(S, options = null) {
     let ctx = _snapDec;
     let changed = collect ? [] : null;
     try {
+        // A whole state's structures as a block (utils_snapblock.js): the tables made from it first (the cells'
+        // types and owners before: a floor item without an owner takes its cell's), so every reference to a
+        // structure resolves by its tile. A page without kernels: no structures (they come with its frames).
+        const sbWhole = !partial && S.sb !== undefined, sbOn = sbWhole && snapStructsBlockOn();
+        if (sbWhole) {
+            _snapDecodeGridOwners(S);
+            if (sbOn) snapStructsDecode(S.sb); else structTablesWholeReset(() => 0);
+            ctx.sbTiles = sbOn;
+        }
         let shapes = (S.shapes || []).map(k => _snapGetShape(k));
         let tpls = S.tpls || [];
         let typeOfTpl = tpls.map(t => {
@@ -2257,6 +2334,7 @@ function snapDecodeState(S, options = null) {
                 prev.u = null; shells.u = []; finals.u = null; removed.u = [];
                 continue;
             }
+            if (sbWhole && SB_LISTS.has(list)) { prev[list] = []; shells[list] = []; finals[list] = []; removed[list] = []; continue; }
             let rows = S.lists[list] || [];
             let whole = !partial || (list === 'P' && S.players) || (list === 'p' && S.projectiles);
             let orderEnc = partial && S.order && !(ubOff && list === 'u') ? S.order[list] : null;
@@ -2439,14 +2517,13 @@ function snapDecodeState(S, options = null) {
         // (The research queues' views over their restored numbers.)
         if (typeof ensurePlayerResearchQueueState === 'function') for (let i = 0; i < players.length; i++) if (players[i]) ensurePlayerResearchQueueState(i);
         _snapEnsureStatMaps();
+        if (sbOn) snapStructsDecodeOverrides(S.sb);
         for (let list of SNAP_LISTS) if (list !== 'P') fill(list);
 
         // 3. Lists and globals.
         if (!ub) unitsReplaced(finals.u);
         // (The structure lists are the table's views: the restored ones tabled.)
         structListsReplaced();
-        if (finals.g !== goldMines) { let a = finals.g.slice(); goldMines.length = 0; for (let m of a) goldMines.push(m); }
-        if (finals.a !== astarMines) { let a = finals.a.slice(); astarMines.length = 0; for (let m of a) astarMines.push(m); }
         projSnapshotLoad(finals.p);
 
         let g = S.g || {};
@@ -2483,17 +2560,7 @@ function snapDecodeState(S, options = null) {
         }
 
         // 4. Grid cells, tiles and indexes.
-        if (Array.isArray(S.grid)) {
-            let idx = 0;
-            for (let j = 0; j < S.grid.length; j += 2) {
-                let t = _snapD(S.grid[j]), n = S.grid[j + 1];
-                for (let k = 0; k < n; k++, idx++) {
-                    let row = grid[Math.floor(idx / GRID_W)];
-                    if (row) cellType[(row[idx % GRID_W]) - 1] = t;
-                }
-            }
-            if (typeof simMoveWallsDirty === 'function') simMoveWallsDirty();
-        }
+        if (!sbWhole) _snapDecodeGridOwners(S);
         if (Array.isArray(S.cells)) {
             for (let j = 0; j + 2 < S.cells.length; j += 3) {
                 let idx = S.cells[j];
@@ -2509,23 +2576,15 @@ function snapDecodeState(S, options = null) {
             if (typeof tileEntityIndexesReset === 'function') tileEntityIndexesReset();
             if (typeof simMoveStructsReset === 'function') simMoveStructsReset();
         }
-        if (Array.isArray(S.owners)) {
-            for (let gy = 0; gy < GRID_H; gy++) { let row = grid[gy]; if (row) for (let gx = 0; gx < GRID_W; gx++) cellOwner[(row[gx]) - 1] = -1; }
-            for (let j = 0; j < S.owners.length; j += 2) {
-                let idx = S.owners[j];
-                let row = grid[Math.floor(idx / GRID_W)];
-                if (row) cellOwner[(row[idx % GRID_W]) - 1] = _snapD(S.owners[j + 1]);
-            }
-        }
         const tileLists = ['t', 'b', 's', 'f', 'g', 'a'];
-        if (!partial) {
+        if (!partial && !sbWhole) {
             initTileEntityLookup();
             for (let list of tileLists) {
                 for (let e of finals[list]) {
                     _snapSetTile(e.gx, e.gy, _snapTileTypeOf(list, e), e);
                 }
             }
-        } else {
+        } else if (partial) {
             for (let list of tileLists) {
                 for (let e of removed[list]) {
                     if (getTileEntityRef(e.gx, e.gy) === e) _snapSetTile(e.gx, e.gy, TILE_ENTITY_NONE, null);
@@ -2609,7 +2668,7 @@ function snapDecodeState(S, options = null) {
         resetNewUnitsForStats();
         // Movement caches (flows, armed units, the unit index, walls) start
         // over from the restored world, as on every peer's flush.
-        if (typeof simMoveDisarmAll === 'function') { simMoveDisarmAll(); simMoveResetLookCaches(); } if (typeof simMoveRefreshAllStats === 'function') simMoveRefreshAllStats(); if (typeof effStatsAppliedSync === 'function') effStatsAppliedSync(); if (typeof deterministicSortCachesReset === 'function') deterministicSortCachesReset(); if (typeof shrineResetPending === 'function') shrineResetPending();
+        if (typeof simMoveDisarmAll === 'function') simMoveDisarmAll(); if (typeof simMoveRefreshAllStats === 'function') simMoveRefreshAllStats(); if (typeof effStatsAppliedSync === 'function') effStatsAppliedSync(); if (typeof deterministicSortCachesReset === 'function') deterministicSortCachesReset(); if (typeof shrineResetPending === 'function') shrineResetPending();
         if (typeof spatialIndexInvalidate === 'function') spatialIndexInvalidate();
         if (typeof simMoveWallsDirty === 'function') simMoveWallsDirty();
         // The navigation as the snapshot's peer has it (the same walls). Not
@@ -2703,7 +2762,7 @@ function snapFlushHistoryCaches() {
     // peer's units start that way).
     // (The effective stats' kernel fields stay: a restoring peer decodes
     // them, sim_unit_state.js SIM_UNIT_KCOL_FIELDS.)
-    if (typeof simMoveDisarmAll === 'function') { simMoveDisarmAll(); simMoveResetLookCaches(); } if (typeof simMoveRefreshAllStats === 'function') simMoveRefreshAllStats(); if (typeof effStatsAppliedSync === 'function') effStatsAppliedSync(); if (typeof deterministicSortCachesReset === 'function') deterministicSortCachesReset(); if (typeof shrineResetPending === 'function') shrineResetPending();
+    if (typeof simMoveDisarmAll === 'function') simMoveDisarmAll(); if (typeof simMoveRefreshAllStats === 'function') simMoveRefreshAllStats(); if (typeof effStatsAppliedSync === 'function') effStatsAppliedSync(); if (typeof deterministicSortCachesReset === 'function') deterministicSortCachesReset(); if (typeof shrineResetPending === 'function') shrineResetPending();
     // Gameplay visibility is reused between ticks (see VISIBILITY_TICK_INTERVAL).
     if (typeof clearGameplayVisibilityCache === 'function') clearGameplayVisibilityCache();
     // (Damage not reported yet is state, kept: unit.js _dotPending.)

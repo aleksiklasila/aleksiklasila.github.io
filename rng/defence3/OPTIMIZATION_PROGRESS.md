@@ -12807,3 +12807,391 @@ SIMD foreground, major refactors fine.
   mark skip the popcounts and tally. Exact (hash identical; occupancyAudit after a march: countsBad 0, bits and
   registrations as expected). Single-threaded k89 445.8 -> 429.6 (that base run slow; ~1.5-3 %). Tried after it: the
   two writes as one pass over both rows' union: no gain (431.2 vs 428.5).
+
+### 2026-12-04 - resync restore costs: no lazy unit objects in the flush, the occupancy rebuild and target slots as kernels, the unit block in parallel; the presentation's projectile table in the heap (tests/test-runs/loop-20261204/)
+
+Restore = snapEncodeState (host) -> JSON -> snapDecodeState -> snapFlushHistoryCaches (every peer at a resync).
+rtime.sh times each phase at steps 20 and 30 of a scene (tickbench SOLO, 4 helpers); chaos-300k-32k (~205k units,
+32k structures):
+
+- **Before:** encode 976 / 670 ms, decode 2164 / 1980, flush 77 / 77.
+- **Flush: no unit objects.** effStatsAppliedSync walked the units list (every unit's lazy object, _simUnitObject) to reset
+  esVer: now read from columns (hnd/hslot/owner/upT, the type index table once). That moved the object creation to the
+  next readers, fixed in turn: simUnitTargetsDecoded's final loop is uix.rs k_tu_slots (keeps tuS where that slot
+  still holds the target id, else a binary search of the id index; objects only for the slots still pending), and
+  healerCandidatesTierReset is one maxE.set(jMaxE). occupancyRebuild's per-unit JS loop is occ.rs k_occ_rebuild
+  (footprint, layer, occ_find + occ_mark, relocation written to the columns). Flush 77 -> 37 ms.
+- **The unit block in parallel.** snap_units.rs k_ub_gather (columns into the block), k_b64_enc / k_b64_dec and
+  k_ub_scatter take chunks (4096 units, 196608 bytes a job) through k_block (selectors 15-18) on the helpers; job 0
+  writes the header and the paths. Serial times were 165 / 125 (encode) and 155 / 189 ms (decode). Now encode 983 / 689
+  -> ~720, decode 1640 / 1368 -> ~1418 (4 helpers); JSON.stringify of the ~90 MB text 240 ms, parse 131.
+- **Projectile presentation table in the wasm heap** (_simProjTableNew): k_proj_fill writes it directly, no column
+  copy on the sim thread; the presentation worker copies its block (off/bytes) as before.
+- Exact: restore == flush for 100 rows on chaos-300k-32k (e7e957ca) and lines-mixed dk 4 (3a40853, as on 12-02); a page
+  beside a worker restores without kernels (k_tu_slots guarded on _simWasmX), solo-/work-snapshot pass.
+- chaos-1m-250k (~420k units): encode 1.2-1.7 s, decode 2.4-3.0 s, flush 66-79 ms.
+- **Left:** encode's structure rows are JS (_snapEncodeRow / _snapShapeOf via structTableKeys, ~0.35 s for 32k
+  structures), decode's structure rows ~0.5 s; serial k_ub_births 99 ms, k_tile_changes 49, k_unit_stats_apply 27,
+  k_occ_rebuild 19, k_ub_res 18, k_spawn_spatial 16; the host's JSON 240 ms.
+
+### 2026-12-04 (later) - loop: where chaos-1m's step goes, three levers measured and dropped (tests/test-runs/loop-20261204/occ/)
+
+Tools: `phmean.cjs out.txt [from]` (mean timed phases of a simtrace run), `phvar.cjs out.txt [from]` (each phase's
+share of the steps' variance, cov(phase, total) / var(total), and its excess on the slowest 10 %), `orderprobe2.cjs`
+(serial-20261116/orderprobe.cjs + PROFAT=k: profile the k-th step after the order). Inside the harness VM
+performance.now is the virtual clock: time with `__scratch.now` (orderprobe) or `__scratch.realNow` (tickbench).
+
+- Rendered chaos-1m-250k (h2, dk 3, 8 helpers): step mean 91.7, p95 109, p99 118. simMoveRun 58.7 ms (kp:89
+  occupancy 39.3, kp:8 first stage 10.1). **Variance is movement:** simMoveRun explains 58 % of the steps' variance
+  (kp:89 30 %, kp:8 15 %); periodic jobs little (the effective levels' area histogram, kp:100, every 17 steps: +6 ms
+  on those, 1.8 % of the variance; the relayout 3 %).
+- **traffic_swap's 3 x 3 chunks pruned** to those ahead of the mover (with a drift margin) and within reach (the
+  chunk summary's largest candidate radius): state hash unchanged (no candidate was ever lost) and k89 23.4 -> 23.3
+  ms (Node chaos-1m, 8 helpers): the swap search's time is not the chunk scan. Reverted.
+- **Relayout volume.** SIM_RELAYOUT_PERIOD 32 / 64 / 128: no change (the planner moves the drifted slabs' units, ~5.5k
+  pairs every other tick, not its budget). Drift threshold (a slab drifted when under 1/2, 1/4, 1/8 of its units
+  stand in its block): pairs 3.59M / 2.28M / 1.83M over 1200 ticks, k_slot_move 1.1 / 0.8 / 0.7 ms, but k89 23.3 /
+  23.8 / 24.3 ms: step mean 55.4 / 55.4 / 55.6. The threshold is at the balance; reverted. (Rendered, the slot move
+  is ~4.2 ms a step: 64 chunks, ~5 us a pair, memory-bound beside the renderer.)
+- **"order.stopHold drops TPS" (MP perf fuzz) is not the order.** checker-200k, hold on player 0's army: the
+  every-4th-step navTick spikes (+9..18 ms) come the same with an empty order. They are the nav builds' collect
+  (navBuildCollect waiting for the build chain on its background lane, 3.5-13.7 ms) after battle wall changes;
+  partly the bench's back-to-back ticks (no idle time between ticks for the lane).
+- **Restore == flush at dk 4 on nine scenes** (srvf-all.sh: chaos-300k-32k, mixed-1m-8teams, workers-600k,
+  structs-400k, lines-mixed, attack-200k-8teams, massdeath-800k, chaos-front-400k-l16, lines-towers; 60 rows each).
+  base-2000 no longer loads (maps are at most 1024 x 1024).
+- Restore profile, chaos-300k-32k (Node, 4 helpers): encode 825 ms (structure rows 428: _snapShapeOf 276 of it, the
+  per-row key lists through ~50 accessors; unit block 258), JSON 271 (91 MB), parse 134, decode 1534 (unit block
+  303, structure shells 204, _snapSetTile 171, setters / derived reconcile ~190, nav restore 113, release 88).
+  Next: the structures as a snapshot block (wasm), as the units'.
+
+### 2026-12-04 (later) - structures as a snapshot block (wasm/src/sb.rs)
+
+A whole snapshot's structures were rows: a key list per structure through ~50 accessors (_snapShapeOf), templates,
+diffs; on the receiver a shell per structure (a new row), setters with their side effects (_sDerivedReconcile), a
+tile install each (_snapSetTile: structTableSet, _stWrite, stationaryBrainChanged, the walk classes' flush). Now:
+- **Encode** (utils_snapblock.js snapStructsEncode): k_sb_count / k_sb_gather walk the per-tile table in tile order
+  and copy each standing structure's carried columns (its class table's fields but _stT, SNAP_SKIP_KEYS and JS
+  values; a mine's amount from st.val) into one block, by class and column; base64 by the units' kernel. Beside it:
+  the shared columns' pools, and the derived values' overrides ([tile, name, value]; none in the scenes).
+- **Decode** (snapStructsDecode): structTablesWholeReset starts every class table over in place (rows 0.. again; the
+  replaced world's objects read as gone; before, every whole restore took new rows and kept the old ones until the
+  next match: tables grew with repeated resyncs), then k_sb_scatter writes the rows, every tile's entry, the owners'
+  / cell items' / labs' counts, the mines' list and region sums, the tower due entries and the stationary
+  descriptors (type by a pool-id table, base / effective level, preferred target) as structTableSet / _stWrite /
+  stationaryBrainChanged would. The cells' types and owners are decoded first (a floor item without an owner takes its
+  cell's); references to structures resolve by their tile (snapStructAtKey). The walk classes and movement structure
+  codes are made whole (simMoveStructsReset, simMoveWallsDirty).
+- **Mines are table views** like towers / barracks / spawners (structListView kinds 3, 4: tile order on every peer),
+  not JS arrays in generation / depletion order; the dead generators (generateGoldMines / generateAstarMines) went.
+- Scene loads set queueEnabled / autoResearchEnabled only on classes that have them (towers and others got them as
+  JS own fields, outside the columns, hashed).
+- **Exception (wasm impossible):** the page beside a simulation worker has no kernels (its main thread compiles no
+  module synchronously): it encodes rows, and the worker's copy for it is rows (structRows); a block given to it
+  leaves it no structures (they come with its frames).
+- SNAP_FORMAT 9, rules 66.
+
+Restore (encode / JSON / parse / decode, Node, 4 helpers, steps 20 and 30 after the scene):
+- chaos-300k-32k: encode 975 -> 382 ms (second restore 670 -> 196), decode 1640 -> 930 (1368 -> 821).
+- structs-400k: encode 1145 -> 513 (900 -> 271), decode 2100 -> 1246 (1946 -> 1115).
+Restore == flush at dk 4 on the nine scenes (srvf-all.sh, 60 rows each, all equal). Snapshot / structure / MP
+join / resync tests pass. Left in a restore: the unit block (~300 ms each way), JSON (220-320 ms for 95-130 MB, most
+of it the blocks' base64 text) and parse (100-150), the nav restore (~110), the match reserve.
+
+## 2026-12-04 (later) - block texts spliced into snapshot JSON (snapJson / snapParse)
+
+The units' and structures' base64 blocks are most of a big snapshot's text (88 of 95 MB at 200k units on
+chaos-300k-32k). Through `JSON.stringify` they cost ~120 ms of escape scanning, through `JSON.parse` ~100 ms more,
+on the host's simulation thread (join payloads, resync patches, encodeStateText) and on every receiver.
+
+`utils_snapblock.js` `snapJson(obj)`: the blocks (`state.ub.b`, `state.sb.b`, or a match snapshot's `.state`)
+are swapped for short placeholders, the small rest stringified, and each block spliced back in by position as
+the JSON string `"#SnapBlk:<length>:<base64>"`. The output is still valid JSON. `snapParse(text)` cuts each block out by
+its length (no scan of it) and parses the rest. A plain `JSON.parse` still reads such a text: the decoders take
+the base64 after the prefix (`snapBlockText`). Switched the snapshot sites in sim_worker.js, sim_client.js,
+utils_networking.js, utils_resync.js and main.js.
+
+chaos-300k-32k restore (rtime.sh, step 20 / step 30): stringify 238 / 219 -> 11 / 10 ms, parse 109 / 97 ->
+26 / 27 ms (the rest is flattening the concatenated text). Encode and decode unchanged (384 / 193, 980 / 848 ms).
+Tests: multiplayer-snapshot, solo-snapshot, snapshot-pooled-structure, multiplayer-late-carry-restore,
+multiplayer-live-join-worker, multiplayer-resync-messages, multiplayer-join-retry, multiplayer-promoted-joiner,
+multiplayer-patch, multiplayer-desync-recovery, restore-different-histories, work-snapshot: all pass.
+
+Pitfall: the keys' order (`sb` before `ub` in the state), not the walk's, sets the blocks' order in the text.
+
+## 2026-12-04 (later) - restore decode: class walls kernel, block bytes straight in, no heap taken per restore
+
+Profile of a whole restore's decode (chaos-300k-32k, 208k units, step 49) after the structure block:
+- **Class walls**: `navRestoreState > navWallTable > _navClassWalls` took 184 ms. It called
+  `getTileEntityRef` for every tile entity, which made a lazy structure object for each one (`structRowObj` 120 ms).
+  Now `wasm/src/tch.rs k_class_walls` makes the walls from the tile table's codes, by the rule
+  `k_tile_changes` keeps (structure code set and not a mine). `worker.js _canBuilderPassTile` reads the code too
+  (`_navClassPass` is gone). Checked equal to the old rule on every tile (chaos-300k-32k, structs-400k).
+- **Block bytes**: `TextEncoder.encode` plus a copy into the heap took ~120 ms. `encodeInto` now writes straight
+  into the heap scratch (`_snapBlkIn`).
+- **Prefault**: `simHeapPrefault` (in `simMatchReserve`, every restore) touched every page of the ~2.2 GB heap,
+  63 ms of cache misses. It now touches only pages past the last call's end, plus pages it skipped as lazy that no
+  longer are.
+- **Heap taken per restore**: 53 MB on every restore, and the high-water grew ~60 MB a restore (leaks). Now:
+  - occupancy and traffic keep their arrays on a new spatial epoch with the same grid (zeroed);
+  - the id hash empties in place (`UnitIdIndex.reset`);
+  - the path arena empties in place (`simPathReset`);
+  - `initSpatialHash` reuses its three count tables (it never freed the old ones);
+  - `TileEntitySet` hands its tile list scratch to the new set;
+  - the visibility-cover units arrays and the work-site grid (`_wswBuild`) now give the old arrays back before
+    making new ones (they leaked).
+
+  Left per restore: ~5 MB of free-then-make churn (free queue, slab books, upkeep bins).
+
+Pitfall: zeroing the visibility-cover and work-site arrays in place changed the simulation (srvf final hash
+8f1c524a -> 9e6fe76f, rows differ from the first step). Lanes still read those arrays after the restore. They
+now get fresh arrays and the old ones are freed after the jobs in flight, which matches the old behaviour (hash
+8f1c524a again). Found by a per-file bisect of the srvf flush hash. The class-walls arrays stay collector-owned
+(`simHeapArrayAuto`): a navigation build may hold the old one as the walls it was made from.
+
+| restore (step 20 / step 30) | before | after |
+|---|---|---|
+| chaos-300k-32k decode | 980 / 848 ms | 680 / 534 ms |
+| structs-400k decode | 1246 / 1115 ms | 979 / 870 ms |
+| structs-400k stringify / parse | 322 / 144 ms | 23 / 38 ms |
+
+Restore == flush (dk 4, 60 rows) on chaos-300k-32k, structs-400k, workers-600k, lines-mixed and
+attack-200k-8teams, with hashes unchanged from before. These tests pass: multiplayer-snapshot, solo-snapshot,
+snapshot-pooled-structure, multiplayer-late-carry-restore, multiplayer-live-join-worker,
+multiplayer-resync-messages, multiplayer-join-retry, multiplayer-promoted-joiner, multiplayer-patch,
+multiplayer-desync-recovery, restore-different-histories, work-snapshot, structure-row-expiry-snapshot,
+pending-damage-restore, shared-stat-rebuild-snapshot, mine-region-sums.
+
+## 2026-12-04 (later) - snapshot scratch not filled twice
+
+`utils_snapblock.js _ubArr` zero-filled every new scratch array, but the heap already hands out zeroed memory
+(`_simHeapAllocImpl`: fresh pages above the high-water mark are never written, and reused memory is zeroed on the
+helpers). At a match's first encode that was a serial pass over ~190 MB of new pages. chaos-300k-32k first
+restore encode 405 -> 328 ms (later encodes ~180 ms, unchanged). Remaining first-encode cost: memory growth and
+page faults for the scratch.
+
+## 2026-12-04 (later) - wall block sums as a kernel; the look cache cleared once, by the helpers
+
+- `unit.js _simMoveWallBlk9All` (every 8 x 8 block's 3 x 3 key and 11 x 11 sum) and the block version bump in
+  `_simMoveWalls` were JS loops over every block. Now one kernel, `wasm/src/tch.rs k_wall_blk_all`: the bump, then
+  separable sliding box sums with wrapping i32 (exact in any order). Equal to the JS on mixed-1m-8teams (125 x 125
+  blocks: 0 of 15625 differ, both sums). These run only when the walls are made whole (restores, scene loads); in
+  play `k_tile_changes` keeps the sums.
+- `simMoveLookCacheClear` ran twice per wall rebuild (in `_simMoveWalls` and in `_simMoveWallBlk9All`). Now it runs once,
+  and its `fill(0)` goes through `simParallelFillHeap`.
+- chaos-300k-32k restore decode 680 / 534 -> 649 / 501 ms; navRestoreState 99 -> 81 ms (its rest: the nav builds,
+  66 ms of parallel kernels). srvf flush hash unchanged (8f1c524a). multiplayer-snapshot, solo-snapshot,
+  restore-different-histories, multiplayer-patch, occupancy-grid pass.
+
+## 2026-12-04 (later) - fresh slot ranges by the helpers (k_slot_zero over a range)
+
+`sim_unit_state.js _simSlotFreshRange` (a growth's new slots, a compaction's, a whole release at a restore) wrote
+every column's default from JS. Columns with more than one element a slot, and the steering floor, were written per
+slot. A whole release also ran serial `fill(0)`s over ~190 columns, ~45 ms at 200k units. Now it is one parallel
+run of `nfs.rs k_slot_zero` with no list (slots P[4] + j). The table (`_simSlotFreshTable`) is the zero table plus
+the steering floor's entry. The kernel writes zero and the defaults, the separation's key and layer, and the
+mover-table marks. New: P[6] = the marks' length + 1, so a growth's new slots past the bound `mvt.dirty` are not
+written; the JS stores were silently dropped there. A page beside a worker (no heap) keeps the per-column fills.
+
+chaos-300k-32k restore decode 649 / 501 -> 630 / 476 ms. Restore == flush on chaos-300k-32k, workers-600k and
+attack-200k-8teams, hashes unchanged. These tests pass: slot-zero, slot-relayout, slot-locality, heap-grow-ahead,
+frame-order-slots, medium-models-slots, multiplayer-snapshot, solo-snapshot, restore-different-histories,
+multiplayer-live-join-worker, multiplayer-desync-recovery, work-snapshot.
+
+## 2026-12-04 (later) - a whole restore's unit births on the helpers (k_ub_births_par)
+
+`snap_units.rs k_ub_births` was 69 ms of serial time in a whole restore at 200k units (named profile). It wrote
+each unit's slot bits, handle, live/tmOn/sepKey, worker and status record and id-table row one unit at a time.
+In a whole restore after `simUnitStateReleaseAll` there are no free worker or status records, so the records go
+by prefix. The serial part now keeps only what depends on order: the counting sort by slab key, the slot bits a
+word at a time, each job's first worker and status record (a scan of the block's per-unit words), and the id
+hash inserts in block order, so the table layout is unchanged. A new block kernel (`k_ub_births_par`,
+SIM_BLOCK_UB_BIRTHS = 19, 4096 units a job) does the per-unit writes. A handle comes from the free stack's top
+down, then from hnext on, as the serial loop took them. A patch and any other state still take the serial loop
+of the same kernel.
+
+chaos-300k-32k restore decode 630 / 476 -> 564 / 435 ms (first / second restore). Restore == flush on chaos-300k-32k,
+structs-400k, workers-600k, lines-mixed and attack-200k-8teams, hashes unchanged. These tests pass:
+multiplayer-snapshot, solo-snapshot, multiplayer-live-join-worker, restore-different-histories, work-snapshot,
+slot-locality, multiplayer-patch.
+
+## 2026-12-04 (later) - a resync's flush: disarm and worker-record reset by the helpers
+
+`snapFlushHistoryCaches` runs on every peer at a resync, and on the host after it sends a join. It cost 63 ms in
+Edge at 100k units, in the tick right after the join's payload, so that tick ran 160-185 ms. The cost was JavaScript
+fills over full-capacity columns and strided loops: `simMoveDisarmAll` 16 ms, `simMoveResetLookCaches` 10 ms,
+and `workerSearchTierReset`'s worker-record columns 12 ms.
+
+- **Disarm as one parallel run of `nfs.rs k_slot_zero`** over a fill table (`sim_unit_state.js _simFillTable` /
+  `_simFillRun`, SIM_KERNEL_DISARM = 195). The table covers `mvOn`, the arm columns, the steering words but the
+  floor tile, and `mvNav`'s first word. It is kept while the columns are the same. `k_slot_zero`'s separation
+  key and layer are optional now.
+- `simMoveResetLookCaches` is gone: both its callers ran it right after `simMoveDisarmAll`, which writes the same
+  words.
+- **The worker records' reset** (the columns a snapshot leaves out, at their defaults) runs as the same kernel over
+  the records (SIM_KERNEL_WK_RESET = 196).
+- JavaScript stays only where the thread has no kernels.
+
+Edge (headed, 50000-200, join-phases.cjs PROF=1): the flush went 63 -> 28 ms, and that run's join had no tick over
+100 ms and no gap over 100 ms. Node chaos-300k-32k: flush 46 -> 44 ms (Node's fills are fast). Restore == flush on
+chaos-300k-32k, structs-400k, workers-600k, lines-mixed and attack-200k-8teams, hashes unchanged (the NaN defaults
+are the same bits). These tests pass: multiplayer-desync-recovery, multiplayer-patch, multiplayer-live-join-worker,
+restore-different-histories, work-snapshot, slot-zero.
+
+## 2026-12-04 (later) - the per-tick desync hash: structure orders by a kernel, typed arrays by index
+
+`snapTickHash` runs on the sim thread every tick. At mixed-1m-8teams (8 helpers, Node) it cost 20.3 ms a tick:
+
+- **The structure lists' order: 10.8 ms.** `_snapHashOrder` read `towers` / `barracks` / `collectorSpawners`
+  through their proxies. A structure built or lost moves the lists' versions, and at this scale that happens
+  almost every tick, so each read refilled the lists (`_stlFill`, a row object for each of ~55k tile entities)
+  on 119 of 120 ticks. The worker reads the lists nowhere else.
+- **The players: 5.9 ms**, 4.3 ms of it the research queues (`p._rq`). Its heap typed arrays, ~5k numbers a
+  player, were walked as an object's keys (index strings).
+
+Changes:
+
+- **`tch.rs k_struct_order_hash`** (data_state.js `structOrderHashes`, utils_snapshot.js `_snapStructOrders`)
+  hashes all five structure lists' orders in one call. It reads the occupied-tile list, `ctab`, `rrow`, each
+  class table's `_stT` and the `gx` / `gy` columns. It counts each list's length, then hashes `gx` / `gy` at the
+  slice's positions. The hash values are the old ones: 0 mismatches against `_snapHashOrder` over 200 ticks on
+  mixed-1m-8teams and on chaos-300k-32k. A thread without kernels (a page's own world) still reads the lists
+  (exception: no wasm there).
+- **`_snapHDeep` hashes typed arrays by index**, a slice's tenth of them when long. The hash values of typed
+  arrays change; every peer runs the same code.
+
+snapTickHash 20.3 -> 7.7 ms a tick (orders 10.8 -> 2.4, players 5.9 -> 1.2). Tick mean in the same 30 s run
+92.5 -> 86.5 ms. Left in the hash: `_snapTickHashStatic` 2.0 ms (JavaScript sweeps over the structure table and
+the static slices' entity hashers), the orders kernel 2.4 ms (including the occupied-tile list's rebuild when the
+tiles changed), projHash 0.9 ms, research levels / multipliers objects ~1.1 ms.
+
+These tests pass: hash-queued-commands, lockstep-hash-stream, multiplayer-desync-recovery, multiplayer-patch,
+multiplayer-snapshot, multiplayer-cross-engine, restore-different-histories, snapshot-pooled-structure,
+structure-row-expiry-snapshot, multiplayer-live-join-worker, multiplayer-late-carry-restore.
+
+## 2026-12-04 (later) - the heap's last prefault at the end of a start / restore's preparation
+
+A restore's profile at chaos-300k-32k showed `simMatchReserve` -> `simHeapPrefault` taking 55 ms of the first
+mid-match restore's decode. It touched 200k pages: the heap's high-water had moved from 1.64 to 2.46 GB since the
+load's prefault. Marking in-play allocations (`simHeapPlayMark(true)` from step 2) showed nothing allocated in play.
+So these pages were allocated in the load after its prefault (`simMatchPrepare`'s caches and prewarms, the scene's
+arrays), and play wrote them first.
+
+- `simMatchPrepare` now ends with `simHeapPrefault()`. It is incremental: only the pages made since its last call.
+
+The first restore's prefault went 55 -> 28 ms. Its rest is the first use of the snapshot coder's scratch:
+`snapUnitsEncode`'s block, text and work arrays (~178 MB at 208k units, ~855 B a unit, sized by the units then).
+That is also why a host's first encode takes ~270 ms and later ones ~150 ms. Reserving that scratch at the budget
+would cost ~0.9 GB at 1M units. Sending the blocks as binary instead of base64 text would remove the text array
+(~475 B a unit) and the base64 pass: left as a next step. These tests pass: solo-snapshot,
+multiplayer-live-join-worker, restore-different-histories.
+
+## 2026-12-04 (later) - load: the model-view bake on a pool of bake workers
+
+Loading chaos-300k-32k in Edge took 44.9 s to its third tick. The page and sim worker sat idle for the first ~30 s,
+waiting for `prepareRendererLodAssets`, the model-view (column atlas) bake. The menu's bake (3 colours,
+110919 views) took 32 s; a match start that adds a colour rebakes that colour (~10.8 s). It was 1375 requests to one
+bake worker, one at a time. Each request (one type's 80 views, one colour, one pose) took ~23 ms: ~5 ms of JS
+bounds (the model's vertices projected again at every mip level), ~4.5 ms readPixels (drawing twice as much only
+added ~1.3 ms: mostly a fixed read-back cost), ~6 ms unpack and the page's round trip.
+
+- `renderer3d.js` `prepareColumnAtlas`: a pool of bake workers (`COLUMN_BAKE_WORKERS`, half the threads, at most
+  6). The groups of the current colour are sent ahead to every idle worker; results are kept by group until the
+  in-order `A.prepare` steps reach them.
+- The worker computes a view's bounds once, not once per mip level. Its unpack is a flipped row copy (every
+  sample scale was 1).
+- The page queues baked views and uploads them at the end of each step. A run of neighbouring views in an atlas row
+  is one `texSubImage3D` per level. It was one per view and level: ~220k calls per colour, the page's main cost of
+  the bake once the workers were parallel.
+- Tried: several poses in one request (one sheet, one read back). It was no faster after the changes above, and it
+  changed the animation atlas's pixels slightly, so it was dropped.
+
+The atlas is identical to the old code's (an FNV hash of every layer and level of both atlases, Edge). Measured
+with tests/test-runs/loop-20261204/bakeprobe.cjs:
+
+| | before | after |
+|---|---|---|
+| menu bake (3 colours) | 32.2 s | 14.0 s |
+| rebake of one more colour (8 teams) | 10.8 s | 4.2 s |
+| chaos-300k-32k load to tick 3 (loadprobe) | 44.9 s | 26.3 s |
+
+Scaling stops at ~3 workers: the GPU process serializes the read backs. A colour moves ~50 Mpx (200 MB RGBA) to
+the page and uploads it (~1.25 s). What is left of the load: the sim worker's `_simStart` (~11 s: `applySoloScene`
+6.9 s of per-unit JS, `_simEncodeWorld` 1.7 s, hash 0.7 s) and the page's first frame's shader compile (one ~4.8 s
+long task, `getShaderParameter` 3.3 s).
+
+## 2026-12-04 (later) - the structure-list order hash in one pass
+
+At mixed-1m-8teams (51592 occupied tiles) `k_struct_order_hash` took 2.04 ms a tick. It made two passes over the
+tile list: one to count each list's length, which its hash starts with, and one to hash the sampled entries. It now
+makes one pass. That pass keeps the sampled entries (kind, x, y) in order in a heap scratch (3 ints per tile of the
+list, made with the list), then hashes them after each list's length. Same hash: 200 ticks compared with
+`_snapHashOrder`'s lists, no difference. Kernel 2.04 -> 1.25 ms; the tick hash 7.61 -> 7.04 ms a tick.
+
+What is left of the tick hash at 1M units:
+- `_snapTickHashStatic` 2.2 ms. Of this, the buildings of the slice's round take 1.27 ms: 84 a tick at ~15 µs each,
+  41 fields read through structure row objects' getters. A kernel over the structure columns is the next step.
+  The core sweep takes 0.65 ms and reservations 0.14 ms.
+- The players' deep hash 1.2 ms.
+- projHash 0.87 ms.
+
+## 2026-12-04 (later) - no row objects for every structure at a restore
+
+A restore at chaos-300k-32k (208k units, ~10k towers) made a row object (`structRowObj`) for every structure in
+its first tick: ~110 ms of the restore tick's profile. Two callers walked all structures as objects:
+- `_rebuildCloudTileCache` (pathfinding.js) walked the towers list to find the cloud towers. It now walks the
+  tile table: a tile with code 0x22 whose stationary type (`brain & 0xffff`) is a cloud type. Only those
+  towers' objects are made (10 at this scene). Same sets, checked across two restores.
+- `_snapStaticSlices` (the static part of the tick hash) kept tile -> [entity, kind, seed, region] for every
+  building and mine. Its entries now name the tile. The kind and seed come from the table's code. The object is
+  looked up when its slice's round hashes it, which is 1/40 of them a hash.
+
+The tick hashes are identical to the old code's: 503 recorded hashes, three all-slice hashes and a full restore
+(tests/test-runs/loop-20261204/hcmp.sh). Restore-tick profile: `structRowObj` 110 -> 1 ms.
+
+## 2026-12-04 (later) - base64 of the snapshot blocks in simd128
+
+A join or resync encodes the snapshot on the host's sim thread; every peer waits for it. At chaos-300k-32k (~200k
+units) the steady encode was ~150-165 ms. By kernel (tests/test-runs/loop-20261204/encsplit.sh):
+- unit gather 38-47 ms (parallel)
+- base64 23-25 ms (parallel)
+- structure gather 17-22 ms (one thread)
+- the rest is JS: ~90 MB of text copied out of shared memory, grid types 12 ms, globals 9 ms
+
+`k_b64_enc` and `k_b64_dec` (snap_units.rs) now run a simd128 loop: 12 bytes to 16 digits a step (Mula's
+shuffle and offset table), and 16 digits to 12 bytes (Lemire and Mula's nibble tables, which also refuse
+characters not of the alphabet). The scalar loop does the tails. Each loop's 16-byte load or store stays inside its
+job's range.
+
+Checked against Node's base64 (tests/test-runs/loop-20261204/b64check.js): 75 lengths x job sizes, round trips
+equal, and 1260 bad characters placed in SIMD steps and tails all refused.
+
+| at ~200k units | before | after |
+|---|---|---|
+| base64 encode (host) | 23-25 ms | 12 ms |
+| base64 decode (guest, decsplit.sh) | 27 ms | 14-16 ms |
+
+What is left of the guest's decode (~440 ms): unit scatter 29-48 ms (parallel), `k_sb_scatter` 20-30 ms (one
+thread), `k_unit_stats_apply` 19-27 ms, `k_occ_rebuild` 18-25 ms, births 13-21 ms, `k_spawn_spatial`
+11-13 ms. The nav builds are 74 ms (navRestoreState builds every profile and the air one again). The rest is JS.
+
+Then the structure block (sb.rs): `k_sb_gather` and `k_sb_scatter` copied each column value with a run-time
+length, so every value was a memcpy call (32k structures x ~40 columns). Values of 1, 2, 4 and 8 bytes are now
+a typed load and store. Gather 17-22 -> 8-9 ms, scatter 20-23 -> 9-12 ms. The steady host encode is now
+123-139 ms (was 134-156 ms). Tick hashes across a restore are unchanged (hcmp.sh, 503 records).
+
+## 2026-12-04 (later) - a restore keeps nav builds whose walls did not change
+
+`navRestoreState` dropped every installed nav build and built each profile again, the air one too. That was
+~82 ms of a 200k-unit restore (chaos-300k-32k, decsplit.sh profile). A build follows from its walls alone: costs,
+parts, fields and atlas are all computed from them. So a profile whose installed build was made from the same walls
+as the restored ones now keeps it, through the same `navPublish`. That is the usual case for a resync's guest; a
+profile whose walls differ is built again as before. Only builds in a reserved slot are kept. A build with an arena
+of its own (tests, setup) is let go by `navReset`'s sweep.
+
+`navRestoreState`: 82 -> ~10 ms, no builds, three restores at chaos-300k-32k. The tick hashes across a restore are
+unchanged (hcmp.sh, 503 records).
+
+Tried and dropped the same day: leaving the encode's block text in the heap scratch for the gzip workers to copy
+(no sim-thread copies). In Edge at 100k units (join-20261204/patch-probe.cjs) the host's encode was 43 vs 48 ms and
+`_simGzip`'s synchronous part 11 ms either way, so it was within noise.

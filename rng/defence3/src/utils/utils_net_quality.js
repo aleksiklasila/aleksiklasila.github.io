@@ -959,10 +959,11 @@ async function netEncodeSnapshotText(text) {
 async function netDecodeSnapshotPayload(payload) {
     if (!payload || typeof payload !== 'object') return null;
     if (typeof payload.json === 'string') return payload.json;
+    // (z: the gzipped bytes, or gzipped pieces of the text in order: a simulation worker's, sim_worker.js _simGzip.)
     if (payload.z && typeof DecompressionStream === 'function') {
-        let bytes = payload.z instanceof Uint8Array ? payload.z : new Uint8Array(payload.z);
-        let stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-        return await new Response(stream).text();
+        const one = z => new Response(new Blob([z instanceof Uint8Array ? z : new Uint8Array(z)]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+        if (Array.isArray(payload.z)) return (await Promise.all(payload.z.map(one))).join('');
+        return await one(payload.z);
     }
     return null;
 }
@@ -990,6 +991,7 @@ function netSnapshotPayloadForPeer(peerId, payload, text) {
 function netSnapshotPayloadBytes(payload) {
     if (!payload) return 0;
     if (typeof payload.json === 'string') return payload.json.length;
+    if (Array.isArray(payload.z)) return payload.z.reduce((s, z) => s + (z.byteLength || z.length || 0), 0);
     if (payload.z) return payload.z.byteLength || payload.z.length || 0;
     return 0;
 }

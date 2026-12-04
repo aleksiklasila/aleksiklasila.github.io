@@ -718,8 +718,9 @@ function draw() {
         }
     }
     if(projectiles && projectileRevision!==sentProjectileRevision) {
-        const b=acquire(projectiles.buf.byteLength,'projectiles');
-        if(b) {copyTableRows(SIM_PROJ_SPEC,projectiles.buf,0,b,projectiles.cap,Math.max(projectiles.n|0,projectiles.count|0));world.projectiles={...projectiles,buf:b};sentProjectileRevision=projectileRevision;}
+        // (Its block only: the table is in the wasm heap's memory.)
+        const bytes=projectiles.bytes||projectiles.buf.byteLength, b=acquire(bytes,'projectiles');
+        if(b) {copyTableRows(SIM_PROJ_SPEC,projectiles.buf,projectiles.off||0,b,projectiles.cap,Math.max(projectiles.n|0,projectiles.count|0));world.projectiles={...projectiles,buf:b,off:0,bytes};sentProjectileRevision=projectileRevision;}
     }
     const tt=performance.now();
     if(cells) {const d=cellChanges();if (d) world.state={cells:d};cells=null;}

@@ -192,15 +192,16 @@ function simProjPresReset() { const S = _simProjPres; S.lastN = -1; S.version++;
 // The shots in flight into table F (n slots): returns how many.
 function simProjFill(F, n) {
     const S = _simProjPres, P = _pjEnsure();
-    if (!S.H || S.H.cap < P.cap || !simHeapHas(S.H.order)) {
+    if (!F.heap && (!S.H || S.H.cap < P.cap || !simHeapHas(S.H.order))) {
         const cap = P.cap, H = { cap };
         for (const k of SIM_PROJ_SPEC.f32) H[k] = simSharedArray(Float32Array, cap);
         for (const k of SIM_PROJ_SPEC.i32) H[k] = simSharedArray(Int32Array, cap);
         H.order = simSharedArray(Int32Array, cap);
         for (const k of SIM_PROJ_SPEC.i16) H[k] = simSharedArray(Int16Array, cap);
         for (const k of SIM_PROJ_SPEC.u8) H[k] = simSharedArray(Uint8Array, cap);
-        S.H = H; S.last = simSharedArray(Int32Array, cap); S.out = simSharedArray(Int32Array, 4); S.lastN = -1;
+        S.H = H;
     }
+    if (!S.last || S.last.length < P.cap || !simHeapHas(S.last)) { S.last = simSharedArray(Int32Array, P.cap); S.out = simSharedArray(Int32Array, 4); S.lastN = -1; }
     if (!_projTypeNames) _projTypeId('');
     if (S.codesFor !== _projTypeNames || !S.codes || !simHeapHas(S.codes)) {
         const names = _projTypeNames || [];
@@ -208,16 +209,27 @@ function simProjFill(F, n) {
         for (let t = 0; t < names.length; t++) S.codes[t] = _simFrameCode(names[t]);
         S.codesFor = _projTypeNames;
     }
-    const H = S.H, A = P.a, Q = S.P, m = Math.min(n, H.cap, F.cap);
+    // (A table in the wasm heap (the presentation's, _simProjTableNew) is written by the kernel itself.)
+    const direct = !!F.heap, H = direct ? F : S.H, A = P.a, Q = S.P, m = Math.min(n, H.cap, F.cap);
     Q[0] = m; Q[1] = S.codes.length; Q[2] = Math.max(0, S.lastN);
     simRustDirect('k_proj_fill', [P.hdr, P.live, A.x, A.y, A.px, A.py, A.vx, A.vy, A.sx, A.sy, A.aim, A.id, A.tt, A.own, A.life, S.codes,
         H.x, H.y, H.px, H.py, H.vx, H.vy, H.sx, H.sy, H.aim, H.serial, H.order, H.type, H.owner, H.life, H.alive, S.last, S.out], Q);
     const j = S.out[0];
     if (S.out[1] || S.lastN < 0) { S.lastN = j; S.version++; }
     // (The table's columns into the frame's: the first m slots, the order's first j.)
-    for (const k of [...SIM_PROJ_SPEC.f32, ...SIM_PROJ_SPEC.i32, ...SIM_PROJ_SPEC.i16, ...SIM_PROJ_SPEC.u8]) F[k].set(H[k].subarray(0, m));
-    F.order.set(H.order.subarray(0, j));
+    if (!direct) {
+        for (const k of [...SIM_PROJ_SPEC.f32, ...SIM_PROJ_SPEC.i32, ...SIM_PROJ_SPEC.i16, ...SIM_PROJ_SPEC.u8]) F[k].set(H[k].subarray(0, m));
+        F.order.set(H.order.subarray(0, j));
+    }
     return j;
+}
+// A projectile table as one block of the wasm heap, its columns known to the kernels (k_proj_fill writes them).
+function _simProjTableNew(cap) {
+    const heap = simHeapArray(Uint8Array, cap * SIM_PROJ_SPEC.slotBytes);
+    const F = simTableViews(SIM_PROJ_SPEC, heap.buffer, cap, heap.byteOffset);
+    for (const k of [...SIM_PROJ_SPEC.f32, ...SIM_PROJ_SPEC.i32, 'order', ...SIM_PROJ_SPEC.i16, ...SIM_PROJ_SPEC.u8]) if (_simHeapViewReg !== null) _simHeapViewReg(heap, F[k], F[k].byteOffset - heap.byteOffset);
+    F.heap = heap;
+    return F;
 }
 function simFrameEncodeProjectiles() {
     const n = projHighWater(), cap = Math.max(64, n);
@@ -837,9 +849,7 @@ function pageApplyStructures(table, c) {
         c.structMver = table.mver;
         c.structGrid = grid;
         _pageTables.s = F;
-        structListsSetView([lists[0], lists[1], lists[2]]);
-        goldMines.length = 0; for (let m of lists[4]) goldMines.push(m);
-        astarMines.length = 0; for (let m of lists[5]) astarMines.push(m);
+        structListsSetView([lists[0], lists[1], lists[2], lists[4], lists[5]]);
         // The tile index and the cells' items.
         initTileEntityLookup();
         for (let kind = 0; kind <= 5; kind++) {

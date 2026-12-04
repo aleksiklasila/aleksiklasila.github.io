@@ -1339,6 +1339,12 @@ pub unsafe extern "C" fn k_block(a: u32, chunk: i32) {
         13 => super::tfx::k_beam_scan(b, chunk),
         // (The towers' decisions, a chunk of the due towers a job (the area queries with this thread's context): tower.rs.)
         14 => super::tower::k_tower_decide(b, waddr(a) as *const i32, chunk),
+        // (A snapshot's unit block: gather, scatter and base64 by chunks, snap_units.rs.)
+        15 => super::snap_units::k_ub_gather(b, chunk),
+        16 => super::snap_units::k_ub_scatter(b, chunk),
+        17 => super::snap_units::k_b64_enc(b, chunk),
+        18 => super::snap_units::k_b64_dec(b, chunk),
+        19 => super::snap_units::k_ub_births_par(b, chunk),
         _ => {}
     }
 }

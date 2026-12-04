@@ -1069,3 +1069,152 @@ Tests: laser-report-flag, shrine, laser-links, laser-links-incremental, laser-ac
 slot-relayout, spawn-births-columns, cell-items-gone-rows: PASS. `run-regressions.cjs 4`: 618/620, the two misses
 page-mode multiplayer-stuck-recovery and multiplayer-stale-loading at the runner's 900 s page-mode limit (they take
 ~1100-1465 s and ~600-680 s; the full runner's earlier runs too); each alone: PASS (79/79 parts).
+
+### 2026-12-04: the 1M scene restored at dk 4 (rules revision 65)
+
+`srvf.sh` on chaos-1m-250k (~420k units at the restore): dk 1 identical over 100 steps (`dea4fb5e`); dk 4 differed
+from step 44 (part 0). Two flush runs agree with each other (no harness effect). Tools in tests/test-runs/loop-20261204/:
+`srvf2.sh` (srvf.sh with XROW, an expression added to every compared row), `wtrace.js` (chosen units' worker columns
+and records by step), `wsreq.js` (their requests and results in the posted search), `wsids.js` (a post's request ids),
+`wkside.js` (every worker record's columns by id), `colaudit.js` (every per-slot column hashed in id order),
+`stfields.js` (every structure table column by tile).
+
+6. **The idle workers' search backoff cap followed the slots' high-water mark.** At step 44 two healers took one
+   queue the other way round: identical on both peers until then, but on the running peer the lower id had no request
+   in that post. From step 37 the restored peer posted two more healers' requests. k_ws_select's backoff doubling cap
+   (P[6]: 3, or 5 from WS_BACKOFF_MANY = 1M units) came from `S.owners.length`, the slots ever used: the running peer
+   started at 1M units and kept 1M slots, the restored one had 420k. Now by `unitCount()`. Rules revision 65.
+   After it: 100 steps identical at dk 4 (`f61e3611` both).
+7. Also (no outcome change seen): the worker records' columns a snapshot leaves out (search registrations ws*, the
+   parked idle search wkType..wkSched, wbSpawner; utils_snapblock.js SNAP_UB_WK_COLS has the rest) are set to a new
+   record's at the flush on every peer, as a restored peer's are: 15k registrations at chaos-300k differed. The rest of
+   the per-slot audit (colaudit.js): only layout (handles, path arena links) and stamps compared against each peer's
+   own counter (esTaken, spEpoch, idStp), cache ticks (cwTick); structure tables equal but a mine's stale backing
+   `_mv` (the tile table's value is read) and the lasers' derived inputs (_lzLv / _lzUc, made again).
+8. The 4M scenes (4M-realistic, -morton, -shuffle) no longer load: 1.15M units a team, past the wasm32 budget's
+   524288 a team (applySoloScene refuses them). Not checked; the 1M scenes are the largest that run.
+
+### 2026-12-04: every browser match start failed in the worker (encodeInto into shared memory)
+
+`tests/browser-mp-join-stall.cjs` (Edge) timed out waiting for the match. The host's console showed "[sim worker]
+could not start the match (Failed to execute 'encodeInto' on 'TextEncoder': The provided Uint8Array value must not
+be shared.)". The cause was this morning's restore change (commit ec977e1f). `utils_snapblock.js _snapBlkIn` wrote a
+block's base64 text straight into the wasm heap's scratch with `encodeInto`. Browsers refuse a view of shared
+memory there; Node takes one, so every Node test passed. The start text is restored on the host itself, so the
+worker failed on every start and the match fell back to the page, then did not start.
+
+- Fix: the text goes through an unshared 1 MiB buffer a piece at a time (`encodeInto`, then `set` into the heap).
+  Restore decode at chaos-300k-32k is unchanged (573 / 426 ms).
+- The Node harness now behaves as browsers do (`tests/net-harness.cjs` BrowserTextEncoder / BrowserTextDecoder in
+  the worker sandbox: `encodeInto` / `decode` of a shared view throw). With it,
+  multiplayer-live-join-worker fails on the old code ("match never started") and passes on the fix.
+- `browser-mp-join-stall.cjs`: HEADED=1 runs headed, CONSOLE=1 prints the pages' error lines, and a start that times
+  out prints each page's state and errors (`--start-ms=`).
+
+After the fix (headed Edge, 50000-200, 100k units): the match starts, a spectator joins and the guest reloads, 0
+desyncs, 0 patches, 0 page errors. Still open as before: the host's whole encode in the tick stream (tick gap
+736 ms for host and guest at the spectator's join). The reload's ~5.8 s gap is the wait for a silent player (by
+design).
+
+### 2026-12-04 (later): a live join's cost on the host, 736 -> 245 ms tick gap
+
+Tool: `tests/test-runs/join-20261204/join-phases.cjs` (headed Edge, 50000-200, ~100k units). It instruments the
+host's sim worker (snapEncodeState, snapJson, Blob, the gzip's wall time, `_simTick`) and records the gaps
+between its ticks around a spectator's join. A host page profile came from
+`tests/test-runs/mp-controls-20261122/join-profile.cjs` (HEADED=1 now works there too).
+
+What held the ticks, in Edge:
+- In the worker, `new Blob([text])` took **361 ms**: the UTF-8 bytes of the ~50 MB join text. The encode was 87 ms.
+- **The gzip ran on the sim thread.** CompressionStream works on the thread that reads it: a 385 ms tick gap.
+- On the host page, the join's head built every area's cells as {x, y} objects (32 ms) and `postMessage` cloned
+  them to the worker (50 ms).
+
+Changes:
+- **Blocks stay bytes** (`utils_snapblock.js _snapBlkLazy`). The units' and structures' block text is kept as its
+  unshared bytes, and `b` is decoded to a string only when read. `snapJsonParts` gives the snapshot's text as Blob
+  parts: small strings and the blocks' bytes. Its text equals snapJson's (checked at chaos-300k-32k, 96 MB).
+- **The gzip runs on a worker of the sim worker's own** (`sim_worker.js _simGzip`, a blob script made at the first
+  join). The block bytes are moved there and the gzipped bytes come back. Where there are no workers (the Node
+  harness), it gzips in place.
+- **The worker writes the areas** (`_simAreasJson`, `simClientJoinPayload(snapshot, { areas: true })`). Each
+  area's text is kept from one join to the next (re-made only for an area whose `active` or `multiplierLevel`
+  changed), and made at a host's match start. The page's head leaves them out.
+- **Area cells travel as tile numbers**, with no neighbours (the receiver makes the neighbours and bounds from the
+  tiles). This applies to every host: 9.9 -> 5.3 MB of text at a 1M-tile map. `data_state.js
+  rebuildAreaDistanceCachesFromAreas` takes a number or the old {x, y} per cell.
+- The Node harness's worker sandbox now has Blob, Response, CompressionStream and DecompressionStream, so joins in
+  the tests gzip as in a browser.
+
+Measured (headed Edge, ~100k units):
+- Join payload on the sim thread: 489 ms, plus ~385 ms of gzip -> 74 ms.
+- Host page: no long task during the join.
+- `join-profile`: host / guest tick gap 283 / 400 -> 245 / 234 ms. The morning's run (`browser-mp-join-stall`) had
+  736 / 724 ms.
+- Still left: one 119 ms tick right after the payload. Two later gaps of 138 and 207 ms come while the spectator
+  loads. Three peers, each with its helpers, share one 16-thread machine here, so part of those gaps is the test
+  setup.
+
+These tests pass: multiplayer-live-join-worker, multiplayer-snapshot, multiplayer-patch, multiplayer-join-retry,
+multiplayer-promoted-joiner, solo-snapshot.
+- Then the host's flush after the join (63 -> 28 ms in Edge; OPTIMIZATION_PROGRESS.md 2026-12-04, disarm by the
+  helpers). With it, the probe's join run had no tick over 100 ms and no gap over 100 ms on the host's sim worker.
+- Resync patches the same way: the worker makes each patch's payload (`encodePatchPayload`: snapJsonParts, gzipped on
+  the gzip worker at 48 KB and up, smaller ones as JSON). Before, its text went to the page, which made the UTF-8
+  bytes and gzipped them on its main thread, the host's frames and tick pumping held meanwhile. A guest without gzip
+  gets the text decoded on the host for it alone. The text-only `encodePatch` op is gone. These tests pass:
+  multiplayer-desync-recovery, multiplayer-snapshot (no-gzip guest: JSON patches), multiplayer-resync-messages,
+  multiplayer-patch.
+
+### 2026-12-04 (later): a guest's gzipped patch made text in its sim worker, not on its page
+
+On a guest that runs its match in the sim worker, a resync patch still came through the page's main thread.
+`netDecodeSnapshotPayload` gunzipped it there with DecompressionStream, which runs on the thread that reads it.
+The page then decoded the text and `postMessage` cloned it to the worker.
+
+- The page now moves the gzipped bytes to the worker (`sim_client.js simClientInflate`: a transfer, a message
+  outside the tick stream). The worker gunzips them on its gzip worker (`sim_worker.js _simInflate`: the gzip
+  worker now also takes `{ unz }`) and keeps the text by key, at most 4 kept. The page waits for the reply,
+  then sends `applyPatch` with the key.
+- A patch held by a worker that is gone meanwhile fails as a malformed one does, and the match is asked for again.
+- Page mode and peers without DecompressionStream keep the page path. New counter: `netCounters.patchesInflated`.
+- `multiplayer-snapshot` runs its gzip-transport case in both modes. The worker case sets the threshold in the
+  worker too: the worker-mode host reads its own `NET_SNAPSHOT_COMPRESS_MIN_BYTES`. It asserts that the patches
+  were inflated by the worker.
+
+Edge, headed, 50000-200 (100k units), a full patch of 1.0 MB gzipped (`tests/test-runs/join-20261204/patch-probe.cjs`;
+OLD=1 hides `simClientInflate`, the old path in the same build):
+- Old path: a 61 ms long task on the guest page, worst frame 69 ms.
+- New path: no long task, worst frame 11 ms.
+
+Still left: the guest's sim worker stalls ~1.1 s for a full patch at 100k. That is the host's encode, the transfer
+and the restore. These tests pass:
+- page mode: multiplayer-snapshot, multiplayer-resync-messages, multiplayer-desync-recovery, multiplayer-patch;
+- SIM_WORKER=1: multiplayer-desync-recovery, multiplayer-resync-messages, multiplayer-patch.
+
+### 2026-12-04 (later): payloads gzipped in parallel pieces, gzip workers made at the start
+
+The guest's ~1.1 s pause for a full patch at 100k units (Edge, `patch-probe.cjs`, worker clocks on one timeline):
+- ~60 ms until the host reaches the tick;
+- encode 53 ms;
+- **gzip 486 ms** on the host's one gzip worker;
+- transport 38 ms;
+- gunzip 131 ms;
+- decode 296 ms;
+- flush 20 ms.
+
+- `sim_worker.js _simGzip` cuts the payload's parts into up to `SIM_GZIP_WORKERS` pieces (hardware threads / 4,
+  at most 4; pieces of at least `SIM_GZIP_PIECE_MIN` = 2 MB). Strings and byte arrays are cut between characters
+  (never inside a UTF-16 surrogate pair or a UTF-8 sequence). Each piece is gzipped on its own gzip worker. The
+  payload is then `{ z: [pieces] }`; a single piece stays `{ z: bytes }`.
+- The pieces are gunzipped at once: on the guest worker's pool (`_simGunzip`), or on the page
+  (`netDecodeSnapshotPayload`), and their texts are joined in order. `netSnapshotPayloadBytes` sums them. PeerJS's
+  binary serialization carries the list.
+- In a multiplayer match the gzip workers are made at the start (`_simStart`), not by the first join or patch,
+  whose pause their startup lengthened.
+- `multiplayer-snapshot` (worker case) sets 1 KB pieces and 3 workers on the host and asserts that the patches
+  came in pieces.
+
+Edge 100k full patch: host gzip 486 -> 311 ms (pool made at first use) -> 200 ms (prewarmed). Guest gunzip ~130 ->
+~100 ms. The guest's decode (~300-340 ms) is now the largest part of its pause. A browser join (`browser-mp-join-stall`,
+spectator and reload) is in sync with no errors. These tests pass: multiplayer-snapshot, multiplayer-live-join-worker,
+multiplayer-resync-messages (page and worker), multiplayer-join-retry, multiplayer-promoted-joiner.

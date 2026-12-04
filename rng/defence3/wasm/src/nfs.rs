@@ -248,7 +248,7 @@ pub unsafe extern "C" fn k_spawn_write(a: u32, chunk: i32) {
 /// one (every unit column zero, sepKey absent, sepLayer zero), so taking a
 /// slot needs no clearing. Arrays: [0] slz.list (slots), [1] slz.tab (per
 /// column: encoded address, bytes an element, elements a slot), [2]
-/// unit.sepKey, [3] unit.sepLayer. P: [0] slots, [1] per job, [2] columns,
+/// unit.sepKey, [3] unit.sepLayer (both optional). P: [0] slots, [1] per job, [2] columns,
 /// [3] SIM_SEP_ABSENT.
 #[no_mangle]
 pub unsafe extern "C" fn k_slot_zero(a: u32, chunk: i32) {
@@ -297,15 +297,18 @@ pub unsafe extern "C" fn k_slot_zero(a: u32, chunk: i32) {
             _ => {}
         }
     }
-    // (The mover table's mark, mvt.rs: the slot's columns are another unit's or none's now.)
+    // (The mover table's mark, mvt.rs: the slot's columns are another unit's or none's now. P[6]: its length + 1 when
+    // the caller knows it (a range past it: a growth's new slots, unmarked), 0 every slot marked.)
     let dirty = k.p::<u8>(5);
+    let dlen = if k.i(6) > 0 { (k.i(6) - 1) as usize } else { usize::MAX };
     for j in j0..j1 {
         let q = if list.is_null() { from + j as i32 } else { g(list, j) };
         if q < 0 { continue; }
         let q = q as usize;
-        s(sk, q, absent);
-        s(sly, q, 0);
-        if !dirty.is_null() { s(dirty, q, 1); }
+        // (Optional: a fill table's run (sim_unit_state.js _simFillRun: the disarm, the worker records) writes only its columns.)
+        if !sk.is_null() { s(sk, q, absent); }
+        if !sly.is_null() { s(sly, q, 0); }
+        if !dirty.is_null() && q < dlen { s(dirty, q, 1); }
     }
 }
 

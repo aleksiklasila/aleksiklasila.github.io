@@ -112,16 +112,12 @@ function generateAreas() {
 function generateResourceMinesMixed() {
     let spawnTiles = arguments.length > 0 && arguments[0] ? arguments[0] : [];
 
-    for (let m of goldMines) {
+    // (The mine lists are views of the structure table in tile order, data_state.js structListView: copies, as
+    // clearing a tile changes them.)
+    for (let m of [...goldMines, ...astarMines]) {
         if (!m) continue;
         clearTileEntity(Math.floor(Number(m.gx)), Math.floor(Number(m.gy)), m);
     }
-    for (let m of astarMines) {
-        if (!m) continue;
-        clearTileEntity(Math.floor(Number(m.gx)), Math.floor(Number(m.gy)), m);
-    }
-    goldMines = [];
-    astarMines = [];
 
     let totalGold = Math.max(0, Math.floor(GOLD_MINE_COUNT || 0));
     let totalAstar = Math.max(0, Math.floor(ASTAR_MINE_COUNT || 0));
@@ -259,12 +255,10 @@ function generateResourceMinesMixed() {
         if (t.astar) {
             let astar = ASTAR_MINE_MIN + Math.floor(rng() * astarRange);
             let mine = Object.assign(new AstarMine(), { gx: t.gx, gy: t.gy, astar, maxAstar: astar, x: t.gx * TILE + 16, y: t.gy * TILE + 16 });
-            astarMines.push(mine);
             setTileEntity(t.gx, t.gy, TILE_ENTITY_ASTARMINE, mine);
         } else {
             let gold = GOLD_MINE_MIN + Math.floor(rng() * goldRange);
             let mine = Object.assign(new GoldMine(), { gx: t.gx, gy: t.gy, gold, maxGold: gold, x: t.gx * TILE + 16, y: t.gy * TILE + 16 });
-            goldMines.push(mine);
             setTileEntity(t.gx, t.gy, TILE_ENTITY_GOLDMINE, mine);
         }
         cellType[(grid[t.gy][t.gx]) - 1] = TYPE_WALL;
@@ -376,260 +370,6 @@ function mapMineLayout() {
         arenaRing: Math.max(2, Math.min(ring, Math.floor(mapMin * 0.3))), armHalf: Math.max(1, Math.min(arm, Math.floor(mapMin * 0.2))),
         islandR: Math.max(3, Math.min(most, mapMin * 0.36, Math.ceil(Math.sqrt(total / Math.PI))))
     };
-}
-
-function generateGoldMines() {
-    let spawnTiles = arguments.length > 0 && arguments[0] ? arguments[0] : [];
-    for (let m of goldMines) {
-        if (!m) continue;
-        clearTileEntity(Math.floor(Number(m.gx)), Math.floor(Number(m.gy)), m);
-    }
-    goldMines = [];
-    let totalMines = Math.max(0, Math.floor(GOLD_MINE_COUNT || 0));
-    let margin = 1;
-    let spawnSafeRadius = 3;
-    let placed = new Set();
-    let goldRange = Math.max(0, GOLD_MINE_MAX - GOLD_MINE_MIN);
-    let shapeMask = null;
-
-    let nearAnySpawn = (gx, gy) => {
-        if (!spawnTiles || spawnTiles.length === 0) return false;
-        return spawnTiles.some(s => detHypot(gx - s.gx, gy - s.gy) <= spawnSafeRadius);
-    };
-
-    let isAllowedByShape = (gx, gy) => {
-        if (!shapeMask) return true;
-        return !!shapeMask(gx, gy);
-    };
-
-    let addMine = (gx, gy) => {
-        if (gx < margin || gx >= GRID_W - margin || gy < margin || gy >= GRID_H - margin) return false;
-        if (placed.has(`${gx},${gy}`)) return false;
-        if (!grid[gy] || !grid[gy][gx] || cellType[(grid[gy][gx]) - 1] !== TYPE_FLOOR) return false;
-        if (!isAllowedByShape(gx, gy)) return false;
-        if (MAP_TYPE !== 'arena' && nearAnySpawn(gx, gy)) return false;
-        placed.add(`${gx},${gy}`);
-        let gold = GOLD_MINE_MIN + Math.floor(rng() * goldRange);
-        let mine = Object.assign(new GoldMine(), { gx, gy, gold, maxGold: gold, x: gx * TILE + 16, y: gy * TILE + 16 });
-        goldMines.push(mine);
-        setTileEntity(gx, gy, TILE_ENTITY_GOLDMINE, mine);
-        cellType[(grid[gy][gx]) - 1] = TYPE_WALL;
-        if (typeof simMoveTileTypeChanged === 'function') simMoveTileTypeChanged(gx, gy);
-        return true;
-    };
-
-    let addMinesFromCandidates = (candidates, shuffle = true) => {
-        if (shuffle) {
-            for (let i = candidates.length - 1; i > 0; i--) {
-                let j = Math.floor(rng() * (i + 1));
-                [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
-            }
-        }
-        for (let c of candidates) {
-            if (goldMines.length >= totalMines) break;
-            addMine(c.gx, c.gy);
-        }
-    };
-
-    let buildArenaEdgeSpiralCandidates = (ringWidth) => {
-        let candidates = [];
-        let seen = new Set();
-        let add = (gx, gy) => {
-            if (gx < margin || gx >= GRID_W - margin || gy < margin || gy >= GRID_H - margin) return;
-            let k = `${gx},${gy}`;
-            if (seen.has(k)) return;
-            seen.add(k);
-            candidates.push({ gx, gy });
-        };
-
-        for (let layer = 0; layer <= ringWidth; layer++) {
-            let left = margin + layer;
-            let right = GRID_W - 1 - margin - layer;
-            let top = margin + layer;
-            let bottom = GRID_H - 1 - margin - layer;
-            if (left > right || top > bottom) break;
-
-            for (let gx = left; gx <= right; gx++) add(gx, top);
-            for (let gy = top + 1; gy <= bottom; gy++) add(right, gy);
-            if (bottom > top) {
-                for (let gx = right - 1; gx >= left; gx--) add(gx, bottom);
-            }
-            if (right > left) {
-                for (let gy = bottom - 1; gy > top; gy--) add(left, gy);
-            }
-        }
-
-        return candidates;
-    };
-
-    let generateRandomMines = () => {
-        let remaining = totalMines - goldMines.length;
-        let veinSeeds = [];
-        while (remaining > 0) {
-            let veinSize = Math.min(remaining, 3 + Math.floor(rng() * 4));
-            veinSeeds.push(veinSize);
-            remaining -= veinSize;
-        }
-
-        for (let veinSize of veinSeeds) {
-            let seedGx = -1, seedGy = -1;
-            for (let att = 0; att < 100; att++) {
-                let gx = margin + Math.floor(rng() * Math.max(1, GRID_W - margin * 2));
-                let gy = margin + Math.floor(rng() * Math.max(1, GRID_H - margin * 2));
-                if (!placed.has(`${gx},${gy}`) && !nearAnySpawn(gx, gy) && isAllowedByShape(gx, gy) && cellType[(grid[gy][gx]) - 1] === TYPE_FLOOR) {
-                    seedGx = gx; seedGy = gy;
-                    break;
-                }
-            }
-            if (seedGx < 0) continue;
-
-            let frontier = [{ x: seedGx, y: seedGy }];
-            let placedCount = 0;
-            while (placedCount < veinSize && frontier.length > 0) {
-                let idx = Math.floor(rng() * frontier.length);
-                let tile = frontier[idx];
-                frontier.splice(idx, 1);
-                if (addMine(tile.x, tile.y)) {
-                    placedCount++;
-                    for (let [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
-                        let nx = tile.x + dx, ny = tile.y + dy;
-                        if (nx >= margin && nx < GRID_W - margin && ny >= margin && ny < GRID_H - margin) {
-                            frontier.push({ x: nx, y: ny });
-                        }
-                    }
-                }
-            }
-        }
-    };
-
-    let mapMin = Math.min(GRID_W, GRID_H);
-    let centerX = (GRID_W - 1) / 2;
-    let centerY = (GRID_H - 1) / 2;
-
-    if (MAP_TYPE === 'arena') {
-        let ringWidth = Math.max(2, Math.floor(mapMin * 0.16));
-        shapeMask = (gx, gy) => {
-            let edgeDist = Math.min(gx, gy, GRID_W - 1 - gx, GRID_H - 1 - gy);
-            return edgeDist <= ringWidth;
-        };
-        let candidates = buildArenaEdgeSpiralCandidates(ringWidth);
-        totalMines = Math.max(totalMines, candidates.length);
-        addMinesFromCandidates(candidates, false);
-    } else if (MAP_TYPE === 'island') {
-        let islandRadius = Math.max(4, Math.floor(mapMin * 0.19));
-        shapeMask = (gx, gy) => detHypot(gx - centerX, gy - centerY) <= islandRadius;
-        let candidates = [];
-        for (let gy = margin; gy < GRID_H - margin; gy++) {
-            for (let gx = margin; gx < GRID_W - margin; gx++) {
-                let d = detHypot(gx - centerX, gy - centerY);
-                if (d <= islandRadius) candidates.push({ gx, gy, d });
-            }
-        }
-        candidates.sort((a, b) => a.d - b.d);
-        addMinesFromCandidates(candidates, false);
-    } else if (MAP_TYPE === 'islands') {
-        let anchors = (spawnTiles && spawnTiles.length > 0) ? spawnTiles : pickEdgePlayerSpawns(2);
-        let centerPull = 0.3;
-        let islandRadius = Math.max(4, Math.floor(mapMin * Math.max(0.08, 0.2 - anchors.length * 0.015)));
-        let islandCenters = anchors.map(s => ({
-            cx: s.gx + (centerX - s.gx) * centerPull,
-            cy: s.gy + (centerY - s.gy) * centerPull
-        }));
-
-        shapeMask = (gx, gy) => islandCenters.some(c => detHypot(gx - c.cx, gy - c.cy) <= islandRadius);
-
-        let candidates = [];
-        for (let gy = margin; gy < GRID_H - margin; gy++) {
-            for (let gx = margin; gx < GRID_W - margin; gx++) {
-                let best = Infinity;
-                for (let c of islandCenters) {
-                    let d = detHypot(gx - c.cx, gy - c.cy);
-                    if (d < best) best = d;
-                }
-                if (best <= islandRadius) candidates.push({ gx, gy, d: best });
-            }
-        }
-        candidates.sort((a, b) => a.d - b.d);
-        addMinesFromCandidates(candidates, false);
-    } else if (MAP_TYPE === 'solar_system') {
-        shapeMask = (gx, gy) => {
-            let d = detHypot(gx - centerX, gy - centerY);
-            let maxDist = detHypot(centerX - margin, centerY - margin);
-            let norm = Math.min(1, d / Math.max(1, maxDist));
-            return norm <= 0.98;
-        };
-        let candidates = [];
-        let maxDist = detHypot(centerX - margin, centerY - margin);
-        for (let gy = margin; gy < GRID_H - margin; gy++) {
-            for (let gx = margin; gx < GRID_W - margin; gx++) {
-                let d = detHypot(gx - centerX, gy - centerY);
-                let norm = Math.min(1, d / Math.max(1, maxDist));
-                let p = detPow(Math.max(0, 1 - norm), 6.5);
-                if (norm <= 0.12 || rng() < p) candidates.push({ gx, gy });
-            }
-        }
-        addMinesFromCandidates(candidates);
-    } else if (MAP_TYPE === 'crossroads') {
-        let armHalf = Math.max(2, Math.floor(mapMin * 0.08));
-        shapeMask = (gx, gy) => Math.abs(gx - centerX) <= armHalf || Math.abs(gy - centerY) <= armHalf;
-        let candidates = [];
-        for (let gy = margin; gy < GRID_H - margin; gy++) {
-            for (let gx = margin; gx < GRID_W - margin; gx++) {
-                let onVertical = Math.abs(gx - centerX) <= armHalf;
-                let onHorizontal = Math.abs(gy - centerY) <= armHalf;
-                if (onVertical || onHorizontal) candidates.push({ gx, gy });
-            }
-        }
-        addMinesFromCandidates(candidates);
-    } else {
-        generateRandomMines();
-    }
-
-    if (MAP_TYPE !== 'arena' && goldMines.length < totalMines) {
-        generateRandomMines();
-    }
-}
-
-function generateAstarMines() {
-    let spawnTiles = arguments.length > 0 && arguments[0] ? arguments[0] : [];
-    for (let m of astarMines) {
-        if (!m) continue;
-        clearTileEntity(Math.floor(Number(m.gx)), Math.floor(Number(m.gy)), m);
-    }
-    astarMines = [];
-    let totalMines = Math.max(0, Math.floor(ASTAR_MINE_COUNT || 0));
-    let margin = 1;
-    let spawnSafeRadius = 3;
-    let placed = new Set();
-    let astarRange = Math.max(0, ASTAR_MINE_MAX - ASTAR_MINE_MIN);
-
-    let nearAnySpawn = (gx, gy) => {
-        if (!spawnTiles || spawnTiles.length === 0) return false;
-        return spawnTiles.some(s => detHypot(gx - s.gx, gy - s.gy) <= spawnSafeRadius);
-    };
-
-    let addMine = (gx, gy) => {
-        if (gx < margin || gx >= GRID_W - margin || gy < margin || gy >= GRID_H - margin) return false;
-        if (placed.has(`${gx},${gy}`)) return false;
-        if (!grid[gy] || !grid[gy][gx] || cellType[(grid[gy][gx]) - 1] !== TYPE_FLOOR) return false;
-        if (MAP_TYPE !== 'arena' && nearAnySpawn(gx, gy)) return false;
-        if (getGoldMineAt(gx, gy) || getAstarMineAt(gx, gy)) return false;
-        placed.add(`${gx},${gy}`);
-        let astar = ASTAR_MINE_MIN + Math.floor(rng() * astarRange);
-        let mine = Object.assign(new AstarMine(), { gx, gy, astar, maxAstar: astar, x: gx * TILE + 16, y: gy * TILE + 16 });
-        astarMines.push(mine);
-        setTileEntity(gx, gy, TILE_ENTITY_ASTARMINE, mine);
-        cellType[(grid[gy][gx]) - 1] = TYPE_WALL;
-        if (typeof simMoveTileTypeChanged === 'function') simMoveTileTypeChanged(gx, gy);
-        return true;
-    };
-
-    let attempts = Math.max(totalMines * 20, 200);
-    for (let i = 0; i < attempts && astarMines.length < totalMines; i++) {
-        let gx = margin + Math.floor(rng() * Math.max(1, GRID_W - margin * 2));
-        let gy = margin + Math.floor(rng() * Math.max(1, GRID_H - margin * 2));
-        addMine(gx, gy);
-    }
 }
 
 function pickRandomPlayerSpawns(teamCount = 2) {

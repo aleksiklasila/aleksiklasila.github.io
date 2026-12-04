@@ -6242,17 +6242,23 @@ function _visCoverUnitsAlloc() {
     const C = _visCover, A = C.areaCount, np = C.players, NA = Math.max(1, np * A);
     if (C.uGen === C.gen && C.useed && C.useed.length === NA) return;
     _visCoverUnitsDrop();
-    const I32 = n => simSharedArray(Int32Array, Math.max(1, n));
-    C.useed = I32(NA); C.ulist = I32(NA); C.ucnt = I32(np);
-    C.urem = simSharedArray(Int8Array, NA).fill(-1);
-    C.ubufA = I32(NA); C.ubufB = I32(NA); C.ubufC = I32(NA); C.ucur = I32(NA);
-    C.ust = simSharedArray(Uint8Array, NA); C.uprev = I32(NA); C.uprevn = I32(np);
-    C.uplus = I32(NA); C.uminus = I32(NA); C.udiff = I32(2 * np);
-    C.uaok = simSharedArray(Uint8Array, Math.max(1, A));
+    // (The old generation's arrays given back (after the jobs in flight: simHeapFree), new ones made: each restore made
+    // them again and let the old go nowhere. Not reused in place: zeroing them changed what lanes still reading them saw.)
+    const take = (old, Type, n) => {
+        if (old && typeof simHeapHas === 'function' && simHeapHas(old)) simHeapFree(old);
+        return simSharedArray(Type, Math.max(1, n));
+    };
+    const I32 = (old, n) => take(old, Int32Array, n);
+    C.useed = I32(C.useed, NA); C.ulist = I32(C.ulist, NA); C.ucnt = I32(C.ucnt, np);
+    C.urem = take(C.urem, Int8Array, NA).fill(-1);
+    C.ubufA = I32(C.ubufA, NA); C.ubufB = I32(C.ubufB, NA); C.ubufC = I32(C.ubufC, NA); C.ucur = I32(C.ucur, NA);
+    C.ust = take(C.ust, Uint8Array, NA); C.uprev = I32(C.uprev, NA); C.uprevn = I32(C.uprevn, np);
+    C.uplus = I32(C.uplus, NA); C.uminus = I32(C.uminus, NA); C.udiff = I32(C.udiff, 2 * np);
+    C.uaok = take(C.uaok, Uint8Array, A);
     // (The buildings' steps per player and area, two halves: one made a
     // quarter of the map a tick while the chain reads the other; nothing of
     // it done for this generation yet.)
-    C.sst = I32(2 * NA); C.sw = 0; C.sq = 0;
+    C.sst = I32(C.sst, 2 * NA); C.sw = 0; C.sq = 0;
     for (const [name, arr] of [['vis.sst', C.sst], ['vis.useed', C.useed], ['vis.ulist', C.ulist], ['vis.ucnt', C.ucnt], ['vis.urem', C.urem],
         ['vis.ubufA', C.ubufA], ['vis.ubufB', C.ubufB], ['vis.ubufC', C.ubufC], ['vis.ucur', C.ucur], ['vis.ust', C.ust],
         ['vis.uprev', C.uprev], ['vis.uprevn', C.uprevn], ['vis.uplus', C.uplus], ['vis.uminus', C.uminus], ['vis.udiff', C.udiff], ['vt.aok', C.uaok]]) simParallelBind(name, arr);

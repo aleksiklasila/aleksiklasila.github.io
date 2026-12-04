@@ -824,7 +824,7 @@ function _startHostResyncPause(reason = '', includeConfig = false, options = {})
         // The host restores from the exact text the peers receive, so everyone
         // starts from identical state, including anything the snapshot rounds.
         let applyStart = performance.now();
-        applyAuthoritativeStateSnapshot(JSON.parse(text));
+        applyAuthoritativeStateSnapshot(snapParse(text));
         pause();
         netCounters.snapshotApplyMs = performance.now() - applyStart;
         netCounters.hardResyncs++;
@@ -848,7 +848,7 @@ function _startHostResyncPause(reason = '', includeConfig = false, options = {})
     // With the simulation worker, the simulation state is the worker's (once
     // the ticks already dispatched ran).
     if (inWorker) simClientSnapshotText(snapshot).then(restore, () => { });
-    else restore(JSON.stringify(snapshot));
+    else restore(snapJson(snapshot));
 }
 
 function _markHostResyncAck(peerId, sessionId) {
@@ -1576,7 +1576,9 @@ function buildHostAuthoritativeStateSnapshot(options = null) {
         lockstepCarry: Object.fromEntries(Object.entries(lockstepHostCarryByPeer || {}).filter(([, a]) => Array.isArray(a) && a.length).map(([p, a]) => [p, a.map(x => cloneSnapshotValue(x))]))
     };
     if (includeConfig) snapshot.editableConfig = serializeEditableRuntimeConfigForTransport();
-    if (includeStaticMapState) snapshot.areas = areas.map(a => ({ ...a, cells: Array.from(a.cells, t => ({ x: t % GRID_W, y: Math.floor(t / GRID_W) })), neighborAreaIds: Array.from(a.neighborAreaIds || []) }));
+    // (Cells as tile numbers (y * GRID_W + x); no neighbours or bounds needed: the receiver makes them from the tiles,
+    // data_state.js rebuildAreaDistanceCachesFromAreas. As {x, y} objects a tile each they were ~2.5x the text.)
+    if (includeStaticMapState) snapshot.areas = areas.map(a => ({ ...a, cells: Array.from(a.cells), neighborAreaIds: undefined }));
     return snapshot;
 }
 
@@ -2062,7 +2064,7 @@ async function applyIncomingMatchSyncPayload(data, role = 'playing', taken = nul
     let guestWorker = !!snapshotText && !liveJoin && !midMatchJoin && typeof simClientWillTakeMatch === 'function' && simClientWillTakeMatch();
     if (snapshotText) {
         const guestDecode = () => {
-            let parsed = JSON.parse(snapshotText);
+            let parsed = snapParse(snapshotText);
             if (guestWorker) simClientStripUnits(parsed.state);
             return applyAuthoritativeStateSnapshot(parsed);
         };
@@ -3535,7 +3537,7 @@ function _guestReceiveSnapshot(conn, data) {
         if (!current()) return;
         if (!text) throw new Error('empty snapshot');
         let t0 = performance.now();
-        if (!applyAuthoritativeStateSnapshot(JSON.parse(text))) { refused('format', true); return; }
+        if (!applyAuthoritativeStateSnapshot(snapParse(text))) { refused('format', true); return; }
         netCounters.snapshotApplyMs = performance.now() - t0;
         const ckTick = currentTick;
         // (With the simulation worker: once it restored the same.)
@@ -3828,8 +3830,6 @@ function resetWorldState() {
     particles = [];
     if (typeof clearCombatFx === 'function') clearCombatFx();
     collectors = [];
-    goldMines = [];
-    astarMines = [];
     if (typeof _sTablesReset === 'function') _sTablesReset();
     initTileEntityLookup();
     areas = [];
@@ -4342,12 +4342,12 @@ function startHostedGame(opts = null) {
             // (The page's own match: no worker, or one that could not make it.)
             const pageStart = remake => {
                 if (remake) { startGame(); restoreTracking(); }
-                let text = JSON.stringify(buildHostAuthoritativeStateSnapshot({
+                let text = snapJson(buildHostAuthoritativeStateSnapshot({
                     includeConfig: false,
                     includeStaticMapState: true,
                     includeGridTypes: true
                 }));
-                applyAuthoritativeStateSnapshot(JSON.parse(text));
+                applyAuthoritativeStateSnapshot(snapParse(text));
                 return text;
             };
             let startSessionId = matchStartSessionId;

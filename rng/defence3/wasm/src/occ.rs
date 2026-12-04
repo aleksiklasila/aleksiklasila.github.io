@@ -1187,3 +1187,51 @@ pub(super) unsafe fn occ_release_atomic(bits:u32,mask:u32,rec:u32,w:i32,h:i32,st
     }
     *p.add(2)=meta&!(255<<16);
 }
+
+/// Every live unit's footprint marked again (a restore's rebuild, sim_occupancy.js occupancyRebuild), slots in order:
+/// the bitmap and records cleared by the caller. A unit's footprint from its radius (collisionR, else r, else 1:
+/// occupancyFootprintCells), its plane from its type (upT -> spatial type -> layer, the births' tables); a place taken
+/// is searched as occ_spawn does, the unit moved there (x, y, prevX, prevY, x0, y0).
+/// Arrays: 0 bits, 1 mask, 2 rec, 3 x, 4 y, 5 prevX, 6 prevY, 7 x0, 8 y0, 9 r (f32), 10 collisionR (f32), 11 hnd,
+/// 12 hslot, 13 dead (u8), 14 upT (i16), 15 upT -> spatial type (i8), 16 spatial type -> layer (u8), 17 out (i32:
+/// registered, rejected, relocated, then from word 8 the count of each footprint width 0..48).
+/// P: 0 slots, 1 w, 2 h, 3 stride, 4 cell, 5 planes, 6 upT table length, 7 layer table length, 8 TILE / subcells.
+#[no_mangle]
+pub unsafe extern "C" fn k_occ_rebuild(a: u32, _chunk: i32) {
+    let k = super::k::K::new(waddr(a) as *const i32);
+    let (bits, mask, rec) = (k.p::<u32>(0), k.p::<i8>(1) as *const i8, k.p::<i32>(2));
+    let (x, y, px, py, x0, y0) = (k.p::<i32>(3), k.p::<i32>(4), k.p::<i32>(5), k.p::<i32>(6), k.p::<i32>(7), k.p::<i32>(8));
+    let (rr, cr, hnd, hslot, dead) = (k.p::<f32>(9), k.p::<f32>(10), k.p::<i32>(11), k.p::<i32>(12), k.p::<u8>(13));
+    let (upt, sty, lay, out) = (k.p::<i16>(14), k.p::<i8>(15), k.p::<u8>(16), k.p::<i32>(17));
+    let n = k.i(0).max(0) as usize;
+    let (w, h, stride, cell, planes) = (k.i(1), k.i(2), k.i(3), k.i(4), k.i(5));
+    let (nty, nlay, sub) = (k.i(6).max(0), k.i(7).max(0), k.f(8));
+    for i in 0..57 { *out.add(i) = 0; }
+    for s in 0..n {
+        let hd = *hnd.add(s);
+        if hd <= 0 || *hslot.add(hd as usize) < 0 || *dead.add(s) == 1 { continue; }
+        let c = *cr.add(s) as f64;
+        let rad = if c != 0.0 && c == c { c } else { let r = *rr.add(s) as f64; if r != 0.0 && r == r { r } else { 1.0 } };
+        let fw = (js_round(2.0 * rad / sub) as i32).min(32).max(2);
+        let mut layer = 0;
+        if planes != 1 {
+            let t = *upt.add(s) as i32;
+            let st = if t >= 0 && t < nty { *sty.add(t as usize) as i32 } else { -1 };
+            let l = if st >= 0 && st < nlay { *lay.add(st as usize) as i32 } else { 0 };
+            layer = l.min(planes - 1);
+        }
+        let (ux, uy) = (*x.add(s), *y.add(s));
+        match occ_find(bits, mask, w, h, stride, cell, planes, ux, uy, fw, layer, 32) {
+            Some((tx, ty)) => {
+                occ_mark(bits, mask, rec, w, h, stride, cell, planes, s, tx, ty, fw, layer);
+                if tx != ux || ty != uy {
+                    *out.add(2) += 1;
+                    *x.add(s) = tx; *y.add(s) = ty; *px.add(s) = tx; *py.add(s) = ty; *x0.add(s) = tx; *y0.add(s) = ty;
+                }
+                *out.add(0) += 1;
+                *out.add(8 + fw as usize) += 1;
+            }
+            None => { *out.add(1) += 1; }
+        }
+    }
+}

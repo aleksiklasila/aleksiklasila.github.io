@@ -553,9 +553,24 @@ function cloudTowerOwned(owner, type) {
 // A restore: the cloud tables made again from the towers as restored (the set held
 // the objects of before, the live towers missing: a placement check differed).
 function cloudTowersReset() { _cloudTileCacheList = null; _cloudTileCacheVer = -1; _cloudSet.clear(); }
+// (From the tile table: a tower's tile (code 0x22) whose type is a cloud's (brain's low word - 1, as
+// findNearestWalkable reads it), the row's object made for those only. A walk of the towers list made every
+// tower's row object: ~87 ms at 10k towers after a restore, 2026-12-04.)
 function _rebuildCloudTileCache() {
     _cloudSet.clear();
-    for (let t of towers) if (t.baseStats && t.baseStats.isCloud) _cloudSet.add(t);
+    const T = _ST;
+    if (T.ctab && T.n === GRID_W * GRID_H) {
+        const cloud = findNearestWalkableClouds(), nty = _stationaryTypes.length;
+        const n = _activeTileEntities.tileList(), Tl = _activeTileEntities._tiles, C = T.ctab, R = T.rrow, code = T.code, brain = T.brain;
+        for (let i = 0; i < n; i++) {
+            const t = Tl[i];
+            if (code[t] !== 0x22) continue;
+            const ty = (brain[t] & 0xffff) - 1;
+            if (!(ty >= 0 && ty < nty && cloud[ty])) continue;
+            const c = C[t], Tb = _STL_KIND[c] === 0 ? (_stTabByCt[c] || _stTabOfCt(c)) : null, o = Tb && R[t] >= 0 ? structRowObj(Tb, R[t]) : null;
+            if (o && o._stT === t && o.baseStats && o.baseStats.isCloud) _cloudSet.add(o);
+        }
+    }
     _cloudTablesMake();
 }
 function _cloudTablesMake() {

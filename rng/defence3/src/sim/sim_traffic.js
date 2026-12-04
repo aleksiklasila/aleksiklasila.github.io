@@ -22,14 +22,18 @@ function trafficEnsure(O){
     // (A traffic cell is one count cell of the occupancy: 32 x 32 of its cells, 32 / SIM_OCCUPANCY_SUBCELLS tiles a side.)
     const tpc=32/SIM_OCCUPANCY_SUBCELLS,w=Math.ceil(GRID_W/tpc),h=Math.ceil(GRID_H/tpc),n=w*h*O.planes;
     if(!_traffic||_traffic.epoch!==spatialEpoch||_traffic.n!==n){
-        if(_traffic){if(_traffic.pending)simParallelBackgroundWait(SIM_LANE_TRAFFIC);for(const a of Object.values(_traffic))if(ArrayBuffer.isView(a))simHeapFree(a);}
-        const T=_traffic={epoch:spatialEpoch,n,w,h,pending:0,config:simHeapArray(Int32Array,48)};
-        for(const key of ['workX','workY','workLoss','snapX','snapY','snapLoss'])T[key]=simHeapArray(Int32Array,n);
-        for(const key of ['density','capacity','source','p0','p1','x','y','nextX','nextY'])T[key]=simHeapArray(Float32Array,n);
-        T.mask=simHeapArray(Uint8Array,n);T.nextMask=simHeapArray(Uint8Array,n);
-        for(const key of ['pushA','pushB']){T[key]=simHeapArray(Int32Array,GRID_W*GRID_H*SIM_TRAFFIC_PUSH_WORDS);T[key].fill(0);}
+        // (A new spatial epoch on the same grid (every restore): the arrays kept, zeroed, as new ones would be.)
+        const old=_traffic,same=!!old&&old.n===n&&old.w===w&&old.h===h&&old.gw===GRID_W&&old.gh===GRID_H;
+        if(old){if(old.pending)simParallelBackgroundWait(SIM_LANE_TRAFFIC);if(!same)for(const a of Object.values(old))if(ArrayBuffer.isView(a))simHeapFree(a);}
+        const take=(key,Type,len)=>{const a=same?old[key]:null;if(a&&a.length===len&&a instanceof Type&&simHeapHas(a)){a.fill(0);return a;}if(a&&simHeapHas(a))simHeapFree(a);return simHeapArray(Type,len);};
+        const T=_traffic={epoch:spatialEpoch,n,w,h,gw:GRID_W,gh:GRID_H,pending:0,config:take('config',Int32Array,48)};
+        for(const key of ['workX','workY','workLoss','snapX','snapY','snapLoss'])T[key]=take(key,Int32Array,n);
+        for(const key of ['density','capacity','source','p0','p1','x','y','nextX','nextY'])T[key]=take(key,Float32Array,n);
+        T.mask=take('mask',Uint8Array,n);T.nextMask=take('nextMask',Uint8Array,n);
+        for(const key of ['pushA','pushB']){T[key]=take(key,Int32Array,GRID_W*GRID_H*SIM_TRAFFIC_PUSH_WORDS);T[key].fill(0);}
         // (A bit a tile a step: pushed this step (the deposits set it), last step (push_at reads it).)
-        for(const key of ['pushBitsA','pushBitsB'])T[key]=simHeapArray(Uint32Array,(GRID_W*GRID_H+31)>>5);
+        for(const key of ['pushBitsA','pushBitsB'])T[key]=take(key,Uint32Array,(GRID_W*GRID_H+31)>>5);
+        if(same){const kept=new Set(Object.values(T));for(const a of Object.values(old))if(ArrayBuffer.isView(a)&&!kept.has(a)&&simHeapHas(a))simHeapFree(a);}
         const C=T.config,ptr=a=>_simWEnc(_simHeapPtrOf(a));
         C.fill(0);
         C.set([SIM_TRAFFIC_MODE,w,h,Math.round(Math.log2(TILE*8*tpc)),O.planes,0,O.stride,O.h,GRID_W,GRID_H,32,0,0,0,0,0]);

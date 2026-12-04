@@ -1046,10 +1046,67 @@ function _simSlotZeroTable(S) {
     simParallelBind('slz.tab', Z.tab); simParallelBind('slz.defs', Z.defs); simParallelBind('unit.sepKey', S.sepKey); simParallelBind('unit.sepLayer', S.sepLayer);
     return Z;
 }
-// Slots [from, to) made fresh (a growth's new range: zero there): the
-// defaults, one native fill a column.
+// The zero table with the steering record's floor tile (a second default in that strided column: -1) as its last
+// entry, for whole ranges (_simSlotFreshRange); made again with the zero table.
+const _slzf = { src: null, tab: null, defs: null, n: 0 };
+function _simSlotFreshTable(S) {
+    const Z = _simSlotZeroTable(S);
+    if (!Z) return null;
+    const F = _slzf, st = S.columns.mvSteer;
+    if (F.src !== Z.tab || F.st !== st || !simHeapHas(F.tab) || !simHeapHas(F.defs)) {
+        if (F.tab && simHeapHas(F.tab)) { simHeapFree(F.tab); simHeapFree(F.defs); }
+        const m = Z.n + 1, tab = simHeapArray(Int32Array, m * 3), defs = simHeapArray(Float64Array, m * 2);
+        tab.set(Z.tab.subarray(0, Z.n * 3)); defs.set(Z.defs.subarray(0, Z.n * 2));
+        tab[3 * Z.n] = _simWEnc(_simHeapPtrOf(st) + SIM_ST_FLOOR * st.BYTES_PER_ELEMENT); tab[3 * Z.n + 1] = st.BYTES_PER_ELEMENT; tab[3 * Z.n + 2] = -SIM_STEER_W;
+        defs[2 * Z.n] = 1; defs[2 * Z.n + 1] = -1;
+        Object.assign(F, { src: Z.tab, st, tab, defs, n: m });
+    }
+    simParallelBind('slzf.tab', F.tab); simParallelBind('slzf.defs', F.defs);
+    return F;
+}
+// A fill table for k_slot_zero (T: kept between calls), bound as tabName / defsName: per entry [array, element offset,
+// elements a slot (negative: that stride, one element written), default] (the default by _simSlotDefWord: undefined
+// zero). Made again only when an entry changed (another array: a growth, a compaction). null when an array is not in
+// the heap.
+function _simFillTable(T, tabName, defsName, cols) {
+    const same = T.tab && simHeapHas(T.tab) && T.cols && T.cols.length === cols.length
+        && cols.every((c, i) => { const o = T.cols[i]; return c[0] === o[0] && c[1] === o[1] && c[2] === o[2] && Object.is(c[3], o[3]); });
+    if (!same) {
+        if (cols.some(c => !c[0] || !simHeapHas(c[0]))) return null;
+        if (T.tab && simHeapHas(T.tab)) { simHeapFree(T.tab); simHeapFree(T.defs); }
+        T.tab = simHeapArray(Int32Array, Math.max(3, cols.length * 3)); T.defs = simHeapArray(Float64Array, Math.max(2, cols.length * 2));
+        cols.forEach(([a, off, per, v], i) => {
+            T.tab[3 * i] = _simWEnc(_simHeapPtrOf(a) + off * a.BYTES_PER_ELEMENT); T.tab[3 * i + 1] = a.BYTES_PER_ELEMENT; T.tab[3 * i + 2] = per;
+            const w = _simSlotDefWord(a, v); T.defs[2 * i] = w[0]; T.defs[2 * i + 1] = w[1];
+        });
+        T.cols = cols;
+    }
+    simParallelBind(tabName, T.tab); simParallelBind(defsName, T.defs);
+    return T;
+}
+// A fill table's entries written for slots (records) [0, n) by the helpers.
+function _simFillRun(kernel, T, n) {
+    if (!(n > 0)) return;
+    const P = _simParams, saved = P.slice(0, 8), per = Math.max(4096, Math.ceil(n / 64));
+    P.fill(0, 0, 8); P[0] = n; P[1] = per; P[2] = T.cols.length;
+    simParallelRun(kernel, Math.ceil(n / per));
+    P.set(saved, 0);
+}
+// Slots [from, to) made fresh (a growth's new range, a whole release): every column zero and its default, the
+// separation's key absent and layer zero (nfs.rs k_slot_zero by the helpers). Where the columns are not in a wasm
+// heap (a page beside its simulation worker: no kernels), the defaults one native fill a column.
 function _simSlotFreshRange(S, from, to) {
     if (!(to > from)) return;
+    const F = typeof _simWasmX !== 'undefined' && _simWasmX ? _simSlotFreshTable(S) : null;
+    if (F) {
+        const P = _simParams, saved = P.slice(0, 8), n = to - from, per = Math.max(4096, Math.ceil(n / 64));
+        // (P[6]: the mover table's marks' length + 1: a growth's new slots past it are not marked.)
+        const md = typeof _simParReg !== 'undefined' ? _simParReg['mvt.dirty'] : undefined;
+        P.fill(0, 0, 8); P[0] = n; P[1] = per; P[2] = F.n; P[3] = SIM_SEP_ABSENT; P[4] = from; P[6] = md ? md.length + 1 : 1;
+        simParallelRun(SIM_KERNEL_SLOT_FRESH, Math.ceil(n / per));
+        P.set(saved, 0);
+        return;
+    }
     const D = simSlotDefaults(), C = S.columns;
     for (const k in D) { const per = C[k].length / Math.max(1, S.cap); if (per === 1) C[k].fill(D[k], from, to); else for (let s = from; s < to; s++) C[k][s * per] = D[k]; }
     // (The steering record's floor tile: none, as the destination word above.)
@@ -1990,11 +2047,13 @@ function simUnitStateReleaseAll() {
     // unit spawned there kept the last one's targetPos.)
     { const sl = S.sl, w = n0 >> 5; sl.ever.fill(0xFFFFFFFF, 0, w); if (n0 & 31) sl.ever[w] |= (1 << (n0 & 31)) - 1; }
     simUnitFreeQueueReserve(S);
-    // (Every column zeroed over the slots used, then the defaults that are not
-    // zero: _simSlotFreshRange writes only those, as a new array is zero.)
+    // (Every column fresh over the slots used: zero and the defaults, the separation's key and layer (by the helpers:
+    // _simSlotFreshRange); serial fills and per-slot default writes were ~45 ms at 200k units.)
     const used = Math.min(S.cap, n0), C = S.columns;
-    for (const k of SIM_UNIT_COLUMNS) C[k].fill(0, 0, used);
-    for (const [k, , per] of SIM_MOVE_COLUMNS) C[k].fill(0, 0, used * per);
+    if (!(typeof _simWasmX !== 'undefined' && _simWasmX && _simSlotFreshTable(S))) {
+        for (const k of SIM_UNIT_COLUMNS) C[k].fill(0, 0, used);
+        for (const [k, , per] of SIM_MOVE_COLUMNS) C[k].fill(0, 0, used * per);
+    }
     _simSlotFreshRange(S, 0, used);
     // (Their object and JavaScript fields at the defaults too: the batch births (spr.rs k_spawn_write) take slots
     // without the `ever` mark's reset (_simUnitSlotStart's), and write a worker's workerType only: a soldier born in
@@ -2590,7 +2649,14 @@ function simUnitPathWindow(c, s) {
 // objects), kept while the block is that path (its gen): what JS reads.
 const SIM_PATH = { a: null, top: 0, free: null, views: new Map(), of: new WeakMap() };
 const SIM_PATH_EMPTY = Object.freeze([]);
-function simPathReset() { const P = SIM_PATH; if (P.a) simHeapFree(P.a); if (P.free) simHeapFree(P.free); P.a = null; P.free = null; P.top = 0; P.views.clear(); P.of = new WeakMap(); }
+// (Emptied: an arena in the heap kept, its used part zeroed as a new one's (no heap taken in play: a restore made it
+// again and doubled it back up, 6 MB at 200k units).)
+function simPathReset() {
+    const P = SIM_PATH;
+    if (P.a && P.free && simHeapHas(P.a) && simHeapHas(P.free)) { P.a.fill(0, 0, Math.min(P.top, P.a.length)); P.free.fill(-1); }
+    else { if (P.a && simHeapHas(P.a)) simHeapFree(P.a); if (P.free && simHeapHas(P.free)) simHeapFree(P.free); P.a = null; P.free = null; }
+    P.top = 0; P.views.clear(); P.of = new WeakMap();
+}
 function simPathArena(need = 0) {
     const P = SIM_PATH;
     if (!P.a) { P.a = simHeapArray(Int32Array, 1 << 16); P.free = simHeapArray(Int32Array, 32); P.free.fill(-1); P.top = 0; }

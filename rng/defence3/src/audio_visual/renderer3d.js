@@ -4,7 +4,9 @@
     // (SIM_SF_RESEARCH_TASK). A unit's is 65536 (SIM_UF_GHOST).
     const STRUCT_GHOST_FLAG = 4194304;
     const COLUMN_BAKE_WORKER_URL = typeof document !== 'undefined' && document.currentScript?.src
-        ? new URL('renderer3d-lod-worker.js?v=20261124-occ',document.currentScript.src).href : null;
+        ? new URL('renderer3d-lod-worker.js?v=20261204-poses',document.currentScript.src).href : null;
+    // (Bake workers at once: each has its own offscreen WebGL context.)
+    const COLUMN_BAKE_WORKERS = Math.max(1, Math.min(6, ((typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4) >> 1));
     // (noWait: its status not asked now, which waits for the compile: the program's link reports it.)
     function createShader(gl, type, source, noWait = false) {
         let shader = gl.createShader(type);
@@ -7086,19 +7088,33 @@
             const gl=this.gl,stride=catalog.stride,views=stride-1,animationViews=views;
             const grid=Math.ceil(Math.sqrt(catalog.styles.length*stride+1)),old=this.columnAtlas;
             const reuse=old?.complete && old.catalog.styles===catalog.styles;
-            old?.worker?.terminate();
+            old?.stopWorkers?.();
             // (Replaced, not failed: a preload of it ends quietly, the new one
             // is prepared by whoever needs it. The menu's own preload, its
             // settings changed meanwhile, logged it as an error.)
             if(old){old.prepare=null;if(!old.complete)old.superseded=true;}
             const A=this.columnAtlas={catalog,palette,grid,panels:reuse?old.panels:[],ownerPanels:reuse?new Map(old.ownerPanels):new Map(),sources:[],
                 metaData:new Float32Array(grid*grid*4),next:0,revision:(old?.revision||0)+1,reusedLayers:new Set()};
+            // A pool of bake workers, each a type's views (one colour, one pose) at a time, the requests of a
+            // layer sent ahead to every idle one (A.baked: results by group, A.baking: groups in flight). One
+            // worker, a request at a time, took ~32 s for the menu's three colours (1375 requests, Edge 2026-12-04).
+            A.workers=null;A.baked=new Map();A.baking=new Set();
+            A.stopWorkers=()=>{for(const W of A.workers||[])W.terminate();A.workers=null;A.baked.clear();A.baking.clear();};
             if(COLUMN_BAKE_WORKER_URL && typeof Worker==='function' && typeof createImageBitmap==='function') {
+                const pool=A.workers=[],fail=()=>{if(A.workers===pool){A.stopWorkers();A.workerFailed=true;}};
+                const count=typeof window!=='undefined'&&window.__columnBakeWorkers>0?window.__columnBakeWorkers:COLUMN_BAKE_WORKERS;
                 try {
-                    A.worker=new Worker(COLUMN_BAKE_WORKER_URL);
-                    A.worker.onmessage=event=>{A.prepared=event.data;A.gpuBaked=event.data.gpuBaked;};
-                    A.worker.onerror=()=>{A.worker.terminate();A.worker=null;A.workerBusy=false;A.workerFailed=true;};
-                } catch (_) {A.worker=null;}
+                    for(let w=0;w<count;w++) {
+                        const W=new Worker(COLUMN_BAKE_WORKER_URL);
+                        W.onmessage=event=>{
+                            if(A.workers!==pool)return;
+                            W.busy=false;A.gpuBaked=event.data.gpuBaked;
+                            A.baking.delete(W.job);A.baked.set(W.job,event.data.images);
+                        };
+                        W.onerror=fail;
+                        pool.push(W);
+                    }
+                } catch (_) {fail();}
             }
             A.cell=32;A.levels=6;A.animationBatches=[];A.animationBases=[];
             for(let i=0;i<catalog.styles.length;i++) {
@@ -7166,6 +7182,7 @@
                 const rect=target.rects[index];meta=Array.from(meta);
                 if(target===A&&index%stride===1)meta[1]=rect.code;else meta[3]=rect.code;
                 target.metaData.set(meta,index*4);
+                if(bakedLevels){A.uploads.push({target,layer,rect,levels:bakedLevels});return;}
                 gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
                 gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,!bakedLevels);
                 gl.bindTexture(gl.TEXTURE_2D_ARRAY,target.color);
@@ -7183,6 +7200,59 @@
                     }
                 }
             };
+            // Group `group` of layer `layer` (key) sent to an idle bake worker (one that has the type already,
+            // first: no panel sent again); false when none is idle. A group never used (a neutral type's other
+            // colours) is skipped. (Several poses in one request, one read back, baked no faster: 2026-12-04.)
+            const bake=(key,layer,group)=>{
+                const n=catalog.styles.length,batch=group<n?null:A.animationBatches[group-n],i=batch?batch.style:group;
+                const original=catalog.styles[i];
+                if(original.neutral&&layer>0)return true;
+                const pool=A.workers,styleKey=layer+':'+i;
+                const W=pool.find(W=>!W.busy&&W.styleKey===styleKey)||pool.find(W=>!W.busy);
+                if(!W)return false;
+                const target=batch?A.animation:A,index=batch?(group-n)*animationViews:i*stride+2;
+                const request={index:i,layer,stride,cell:target.rects[index].size,levels:target.levels,animation:batch,
+                    focalPixels:(this.sceneTargetSize?.height||960)/(2*Math.tan(.37))};
+                W.busy=true;W.job=key;A.baking.add(key);
+                if(W.styleKey===styleKey){W.postMessage(request);return true;}
+                W.styleKey=styleKey;
+                const style={...original,ownerColor:palette.colors[layer]};
+                Promise.all([createImageBitmap(A.sources[i]),style.statusTextureCanvas?createImageBitmap(style.statusTextureCanvas):null]).then(([panel,status])=>{
+                    if(A.workers!==pool){panel.close();status?.close();return;}
+                    const fields=['modelKey','type','color','ownerColor','scaleX','scaleY','bakeHeight','unit','isFlying','isWorker','weaponType'];
+                    W.postMessage({...request,style:Object.fromEntries(fields.map(key=>[key,style[key]])),panel,status},[panel,...(status?[status]:[])]);
+                }).catch(()=>{if(A.workers===pool){A.stopWorkers();A.workerFailed=true;}});
+                return true;
+            };
+            // Baked views (their mips) uploaded at the end of a step: the views next to each other in a row of
+            // the atlas (a type's views and poses are packed in order) one texSubImage3D a level. (One a view and
+            // level was ~220k calls a colour, the page's main cost of the bake: 2026-12-04.)
+            A.uploads=[];
+            let runBuffer=new Uint8Array(0);
+            A.flushUploads=()=>{
+                const list=A.uploads;
+                if(!list.length)return;
+                A.uploads=[];
+                list.sort((a,b)=>a.target===b.target?a.layer-b.layer||a.rect.y-b.rect.y||a.rect.x-b.rect.x:a.target===A?-1:1);
+                gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
+                for(let a=0;a<list.length;) {
+                    const first=list[a],{target,layer}=first,{x,y,size}=first.rect;
+                    let b=a+1;
+                    while(b<list.length&&list[b].target===target&&list[b].layer===layer&&list[b].rect.y===y&&list[b].rect.size===size&&list[b].rect.x===x+(b-a)*size)b++;
+                    gl.bindTexture(gl.TEXTURE_2D_ARRAY,target.color);
+                    for(let level=0;level<target.levels;level++) {
+                        const s=size>>level,w=s*(b-a);
+                        if(!s)break;
+                        if(runBuffer.length<w*s*4)runBuffer=new Uint8Array(w*s*4);
+                        for(let k=a;k<b;k++) {
+                            const color=list[k].levels[level].color,ox=(k-a)*s*4;
+                            for(let row=0;row<s;row++)runBuffer.set(color.subarray(row*s*4,(row+1)*s*4),row*w*4+ox);
+                        }
+                        gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,level,x>>level,y>>level,layer,w,s,1,gl.RGBA,gl.UNSIGNED_BYTE,runBuffer,0);
+                    }
+                    a=b;
+                }
+            };
             A.prepare=(job)=>{
                 const layer=Math.floor(job/A.jobsPerLayer);job%=A.jobsPerLayer;
                 if(A.reusedLayers.has(layer))return;
@@ -7195,30 +7265,21 @@
                 const ownerColor=palette.colors[layer],style={...original,ownerColor};
                 const target=batch?A.animation:A,index=batch?animationJob:i*stride+2+direction;
                 if(direction>=0) {
-                    if(A.worker) {
-                        if(!A.prepared) {
-                            if(!A.workerBusy) {
-                                A.workerBusy=true;
-                                const request={index:i,layer,stride,cell:target.rects[index].size,levels:target.levels,animation:batch,
-                                    focalPixels:(this.sceneTargetSize?.height||960)/(2*Math.tan(.37))};
-                                const workerKey=layer+':'+i;
-                                if(A.workerStyle===workerKey){A.worker.postMessage(request);return false;}
-                                const source=A.sources[i],worker=A.worker;
-                                Promise.all([createImageBitmap(source),style.statusTextureCanvas?createImageBitmap(style.statusTextureCanvas):null]).then(([panel,status])=>{
-                                    if(A.worker!==worker){panel.close();status?.close();return;}
-                                    const fields=['modelKey','type','color','ownerColor','scaleX','scaleY','bakeHeight','unit','isFlying','isWorker','weaponType'];
-                                    A.workerStyle=workerKey;
-                                    worker.postMessage({...request,style:Object.fromEntries(fields.map(key=>[key,style[key]])),panel,status},[panel,...(status?[status]:[])]);
-                                }).catch(()=>{A.worker?.terminate();A.worker=null;A.workerBusy=false;A.workerFailed=true;});
-                            }
-                            return false;
-                        }
-                        const baked=A.prepared.images[direction];
+                    if(A.workers) {
+                        // (Group: a type's views, or an animation batch's; the layer's panels, the workers'
+                        // sources, are all made before its first group.)
+                        const groups=n+A.animationBatches.length,group=batch?n+Math.floor(animationJob/animationViews):i;
+                        const key=layer*groups+group;
+                        if(direction===0||!A.baked.has(key))
+                            for(let k=key;k<(layer+1)*groups;k++)if(!A.baked.has(k)&&!A.baking.has(k)&&!bake(k,layer,k-layer*groups))break;
+                        const images=A.baked.get(key);
+                        if(!images)return false;
+                        const baked=images[direction];
                         if(baked) {
                             if(!baked.levels)g.putImageData(new ImageData(baked.color,64,64),0,0);
                             upload(index,baked.meta,baked.levels,target,layer);
                         }
-                        if(direction===views-1){A.prepared=null;A.workerBusy=false;}
+                        if(direction===views-1)A.baked.delete(key);
                         return;
                     }
                     if(A.modelStyle!==i){A.model=Defence3Renderer3D.columnBakeData(style);A.modelStyle=i;}
@@ -7282,7 +7343,7 @@
                         if(A.prepare)await new Promise(resolve=>setTimeout(resolve,0));
                     }
                 })().catch(error=>{
-                    A.failed=true;A.prepare=null;A.worker?.terminate();A.worker=null;
+                    A.failed=true;A.prepare=null;A.stopWorkers?.();
                     throw error;
                 });
                 await A.loading;
@@ -7304,6 +7365,7 @@
             const jobs=A.jobs||A.catalog.styles.length*(A.catalog.stride||9);
             const before=A.next;
             do { if(A.prepare(A.next)===false)break;A.next++; } while(A.next<jobs && performance.now()-start<budget);
+            A.flushUploads?.();
             if(A.next===before)return;
             gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
             gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
@@ -7313,7 +7375,7 @@
             }
             gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
             if(Math.min(A.next,A.catalog.styles.length)!==panelsBefore) A.revision++;
-            if(A.next>=jobs) {A.complete=true;A.prepare=null;A.model=null;A.sources=null;A.worker?.terminate();A.worker=null;}
+            if(A.next>=jobs) {A.complete=true;A.prepare=null;A.model=null;A.sources=null;A.stopWorkers?.();}
         }
 
         // Bake the actual model's colored surfaces, equipment and panels once

@@ -255,6 +255,81 @@ pub unsafe extern "C" fn k_tile_occupied(a: u32, _chunk: i32) {
     s(cnt, 0, m as i32);
 }
 
+/// The tick hash's structure-list orders (utils_snapshot.js _snapHashOrder
+/// for 't', 'b', 's', 'g', 'a'): the lists are the tiles of the occupied-tile
+/// list (tiles [0], P[0] of them, in tile order) whose class (st.ctab [1])
+/// has a list kind (P[12 + class], 0-4; < 0 none) and whose row (st.rrow [2])
+/// is anchored there (the class table's _stT [4 + 3 (class - 1)] equal to
+/// the tile, the row below the table's n P[24 + class]). Per kind into out
+/// [3]: [k] the FNV hash of the list's length then of gx, gy (the table's
+/// Int16 columns [5 + 3 (class - 1)], [6 + ...], -32768 as 0) at the
+/// positions start P[2 + k] (< 0 none), step P[7 + k]; [5 + k] the length.
+/// No list objects. Classes 1..=11. One pass over the tiles: the sampled
+/// entries (kind, x, y) kept in order in scr [37] (P[36] entries at most),
+/// hashed after it, behind their list's length. (Two passes, one counting,
+/// were ~2 ms a tick at 51k tiles, 1M units: 2026-12-04.)
+#[no_mangle]
+pub unsafe extern "C" fn k_struct_order_hash(a: u32, _chunk: i32) {
+    let k = K::new(waddr(a) as *const i32);
+    let (tiles, ctab, rrow, out) = (k.p::<i32>(0) as *const i32, k.p::<u8>(1) as *const u8, k.p::<i32>(2) as *const i32, k.p::<i32>(3));
+    let n = k.i(0).max(0) as usize;
+    const NC: usize = 12;
+    let mut kind = [0i32; NC];
+    let mut tn = [0i32; NC];
+    for c in 0..NC { kind[c] = -1; }
+    let mut stt = [core::ptr::null::<i32>(); NC];
+    let mut gx = [core::ptr::null::<i16>(); NC];
+    let mut gy = [core::ptr::null::<i16>(); NC];
+    for c in 1..NC {
+        stt[c] = k.p::<i32>(4 + 3 * (c - 1)) as *const i32;
+        gx[c] = k.p::<i16>(5 + 3 * (c - 1)) as *const i16;
+        gy[c] = k.p::<i16>(6 + 3 * (c - 1)) as *const i16;
+        if !stt[c].is_null() { let v = k.i(12 + c); kind[c] = if v >= 0 && v < 5 { v } else { -1 }; tn[c] = k.i(24 + c); }
+    }
+    // A tile's list kind (-1: none) and its row.
+    let member = |t: i32| -> (i32, usize, usize) {
+        let c = g(ctab, t as usize) as usize;
+        if c == 0 || c >= NC || kind[c] < 0 { return (-1, 0, 0); }
+        let r = g(rrow, t as usize);
+        if r < 0 || r >= tn[c] || g(stt[c], r as usize) != t { return (-1, 0, 0); }
+        ((kind[c] as usize).min(4) as i32, c, r as usize)
+    };
+    let (scr, cap) = (k.p::<i32>(37), k.i(36).max(0) as usize);
+    let mut next = [0i64; 5];
+    let mut step = [0i64; 5];
+    for kd in 0..5 {
+        let st = k.i(2 + kd);
+        step[kd] = (k.i(7 + kd).max(1)) as i64;
+        next[kd] = if st >= 0 { st as i64 } else { i64::MAX };
+    }
+    let mut pos = [0i64; 5];
+    let mut m = 0usize;
+    for i in 0..n {
+        let t = g(tiles, i);
+        let (kd, c, r) = member(t);
+        if kd < 0 { continue; }
+        let kd = (kd as usize).min(4);
+        if pos[kd] == next[kd] {
+            if m < cap {
+                let x = g(gx[c], r); let y = g(gy[c], r);
+                s(scr, 3 * m, kd as i32);
+                s(scr, 3 * m + 1, if x == -32768 { 0 } else { x as i32 });
+                s(scr, 3 * m + 2, if y == -32768 { 0 } else { y as i32 });
+                m += 1;
+            }
+            next[kd] += step[kd];
+        }
+        pos[kd] += 1;
+    }
+    let mut h = [0i32; 5];
+    for kd in 0..5 { h[kd] = (2166136261u32 as i32 ^ pos[kd] as i32).wrapping_mul(16777619); }
+    for e in 0..m {
+        let kd = (g(scr, 3 * e) as usize).min(4);
+        h[kd] = ((h[kd] ^ g(scr, 3 * e + 1)).wrapping_mul(16777619) ^ g(scr, 3 * e + 2)).wrapping_mul(16777619);
+    }
+    for kd in 0..5 { s(out, kd, h[kd]); s(out, 5 + kd, pos[kd] as i32); }
+}
+
 /// unit.js findNearestWalkable: the tile (P[0], P[1]) if the unit may stand
 /// there, else the nearest ring around it holding such tiles and in it the
 /// one nearest (P[2], P[3]) (NaN: the ring's first; ties: smaller y, then
@@ -570,3 +645,67 @@ pub unsafe extern "C" fn k_ixd_relayout(a: u32, chunk: i32) {
 }
 #[inline(always)]
 unsafe fn s_<T>(p: *mut T, i: usize, v: T) { *p.add(i) = v; }
+
+/// A walk class's walls made whole (flownav.js _navClassWalls): the ground's,
+/// open where a structure stands (st.code not 0), never at a mine (the rule
+/// k_tile_changes keeps per tile). Arrays: [0] ground walls, [1] structure
+/// codes, [2] out. P: [0] tiles, [1]/[2] the gold and A* mines' codes, [3]
+/// the codes' length (past it: no structure).
+#[no_mangle]
+pub unsafe extern "C" fn k_class_walls(a: u32, _chunk: i32) {
+    let k = K::new(waddr(a) as *const i32);
+    let (ground, code, out) = (k.p::<u8>(0), k.p::<u8>(1), k.p::<u8>(2));
+    let n = k.i(0).max(0) as usize;
+    let (mg, ma) = (k.i(1) as u8, k.i(2) as u8);
+    let nc = k.i(3).max(0) as usize;
+    for t in 0..n {
+        let c = if t < nc { g(code, t) } else { 0 };
+        let pass = c != 0 && c != mg && c != ma;
+        s(out, t, if g(ground, t) != 0 && !pass { 1 } else { 0 });
+    }
+}
+
+/// Every block's wall version moved on, and its sums made whole (unit.js
+/// _simMoveWalls / _simMoveWallBlk9All): mv.wallBlk[b] += 1, mv.wallBlk9 the
+/// 3 x 3 blocks' sum around each (sim_parallel.js simWallKey), mv.wallBlk81
+/// the 11 x 11 (wrapping sums: the same in any order). Arrays: [0] blocks,
+/// [1] ?3 x 3 out, [2] ?11 x 11 out. P: [0] blocks wide, [1] high, [2] 1:
+/// the versions moved on first.
+#[no_mangle]
+pub unsafe extern "C" fn k_wall_blk_all(a: u32, _chunk: i32) {
+    let k = K::new(waddr(a) as *const i32);
+    let (b, b9, b81) = (k.p::<i32>(0), k.p::<i32>(1), k.p::<i32>(2));
+    let (w, h) = (k.i(0).max(0) as usize, k.i(1).max(0) as usize);
+    if k.i(2) == 1 {
+        for i in 0..w * h { s(b, i, g(b, i).wrapping_add(1)); }
+    }
+    if w == 0 || h == 0 { return; }
+    // (Maps are at most 1024 tiles a side: 128 blocks. Past the column buffer: a trap, never a silent skip.)
+    if h > 4096 { core::arch::wasm32::unreachable(); }
+    // (Separable box sums: rows into out, then each column through a stack copy.)
+    let boxsum = |out: *mut i32, r: usize| {
+        for y in 0..h {
+            let row = y * w;
+            let mut v = 0i32;
+            for x in 0..(r + 1).min(w) { v = v.wrapping_add(g(b, row + x)); }
+            for x in 0..w {
+                s(out, row + x, v);
+                if x + r + 1 < w { v = v.wrapping_add(g(b, row + x + r + 1)); }
+                if x >= r { v = v.wrapping_sub(g(b, row + x - r)); }
+            }
+        }
+        let mut col = [0i32; 4096];
+        for x in 0..w {
+            for y in 0..h { *col.get_unchecked_mut(y) = g(out, y * w + x); }
+            let mut v = 0i32;
+            for y in 0..(r + 1).min(h) { v = v.wrapping_add(*col.get_unchecked(y)); }
+            for y in 0..h {
+                s(out, y * w + x, v);
+                if y + r + 1 < h { v = v.wrapping_add(*col.get_unchecked(y + r + 1)); }
+                if y >= r { v = v.wrapping_sub(*col.get_unchecked(y - r)); }
+            }
+        }
+    };
+    if !b9.is_null() { boxsum(b9, 1); }
+    if !b81.is_null() { boxsum(b81, 5); }
+}

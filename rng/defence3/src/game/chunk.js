@@ -1,5 +1,12 @@
 "use strict";
 
+// (A count table: the old one zeroed when it is the size asked for, else given back and made anew. Every restore made
+// all three again and let the old ones go nowhere: 4.6 MB of heap a restore at 512 x 512.)
+function _spatialTable(old, n) {
+    if (old && old.length === n && simHeapHas(old)) { old.fill(0); return old; }
+    if (old && old.length && simHeapHas(old)) simHeapFree(old);
+    return simHeapArray(Int32Array, n);
+}
 function initSpatialHash() {
     spatialEpoch++;
     if (typeof simUnitClearSepKeys === 'function') simUnitClearSepKeys();
@@ -28,16 +35,16 @@ function initSpatialHash() {
     spatialUnitsComplexStridePerPlayer = 1;
     spatialUnitsComplexStridePerChunk = spatialUnitsComplexPlayerCount;
     // (In the wasm heap: the Rust count kernel, sp_counts.)
-    spatialUnitsComplex = simHeapArray(Int32Array, (CHUNKS_W * CHUNKS_H) * spatialUnitsComplexStridePerChunk);
+    spatialUnitsComplex = _spatialTable(spatialUnitsComplex, (CHUNKS_W * CHUNKS_H) * spatialUnitsComplexStridePerChunk);
     simParallelBind('spatial.cplx', spatialUnitsComplex);
     spatialTypeBlocksW = Math.ceil(CHUNKS_W / SPATIAL_TYPE_BLOCK);
     spatialTypeBlocksH = Math.ceil(CHUNKS_H / SPATIAL_TYPE_BLOCK);
     spatialTypeStridePerBlock = spatialUnitsComplexPlayerCount * spatialUnitsComplexUnitTypeCount;
-    spatialTypeCounts = simHeapArray(Int32Array, spatialTypeBlocksW * spatialTypeBlocksH * spatialTypeStridePerBlock);
+    spatialTypeCounts = _spatialTable(spatialTypeCounts, spatialTypeBlocksW * spatialTypeBlocksH * spatialTypeStridePerBlock);
     simParallelBind('spatial.types', spatialTypeCounts);
     spatialBlockCols = Math.ceil(CHUNKS_W / SPATIAL_BLOCK_SIZE);
     spatialBlockRows = Math.ceil(CHUNKS_H / SPATIAL_BLOCK_SIZE);
-    spatialBlockCounts = simHeapArray(Int32Array, spatialBlockCols * spatialBlockRows * spatialUnitsComplexPlayerCount);
+    spatialBlockCounts = _spatialTable(spatialBlockCounts, spatialBlockCols * spatialBlockRows * spatialUnitsComplexPlayerCount);
     simParallelBind('ix.complex', spatialUnitsComplex); simParallelBind('ix.bcount', spatialBlockCounts);
 }
 

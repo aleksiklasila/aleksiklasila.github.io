@@ -320,7 +320,6 @@ function applySoloScene(scene) {
     structTablesReserve();
     for (const t of S.uTypes) if (!Object.hasOwn(BASE_UNIT_STATS, t)) throw new Error('Unknown scene unit type: ' + t);
     for (const t of S.bTypes) if (!Object.hasOwn(BASE_CARD_TYPES, t)) throw new Error('Unknown scene building type: ' + t);
-    goldMines.length = 0; astarMines.length = 0;
     initTileEntityLookup();
     const terrainRuns = _mapArray(Int32Array, GRID_W * 4);
     for (let y = 0, at = 0; y < S.terrainEnd.length; y++) {
@@ -356,8 +355,8 @@ function applySoloScene(scene) {
     for (let i = 0; i < nM; i++) {
         const o = i * SCENE_MINE_W, energy = M[o] === 0, gx = M[o + 1], gy = M[o + 2], amount = M[o + 3], max = M[o + 4];
         const m = Object.assign(energy ? new GoldMine() : new AstarMine(), { gx, gy, x: gx*TILE+16, y: gy*TILE+16 });
-        if (energy) { m.gold = amount; m.maxGold = max; goldMines.push(m); }
-        else { m.astar = amount; m.maxAstar = max; astarMines.push(m); }
+        if (energy) { m.gold = amount; m.maxGold = max; }
+        else { m.astar = amount; m.maxAstar = max; }
         setTileEntity(gx, gy, energy ? TILE_ENTITY_GOLDMINE : TILE_ENTITY_ASTARMINE, m);
     }
     for (let i = 0, w = 0; i < nB; i++) {
@@ -373,8 +372,9 @@ function applySoloScene(scene) {
         if (w < S.bWork.length && S.bWork[w] === i) {
             const work = S.bWork[w + 1]; w += 2;
             e.markedForSalvage=!!work.markedForSalvage;
-            e.queueEnabled=work.queueEnabled!==false;
-            e.autoResearchEnabled=work.autoResearchEnabled!==false;
+            // (Only where the class has them: on others they were JavaScript fields of the object, outside the columns.)
+            if(e._stTimer) e.queueEnabled=work.queueEnabled!==false;
+            if(e.type==='research') e.autoResearchEnabled=work.autoResearchEnabled!==false;
             if(work.spawnQueue?.length) {
                 if(!Array.isArray(e.spawnQueue)) throw new Error('This scene building cannot queue units: '+type);
                 e.spawnQueue=work.spawnQueue.map(q=>{

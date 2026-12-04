@@ -3557,6 +3557,15 @@ class UnitIdIndex {
         this.used -= _uidOut[0]; this.size -= _uidOut[0];
     }
     dispose() { if (this.t && typeof simHeapHas === 'function' && simHeapHas(this.t)) simHeapFree(this.t); this.t = null; this.used = 0; }
+    // (Emptied for a whole restore's n units: its table kept when it is the size _make would take (no heap taken in play).)
+    reset(n) {
+        const S = typeof _simUnitState !== 'undefined' ? _simUnitState : null;
+        this.loose.clear(); this.size = 0; this.stale = false;
+        let cap = 1024;
+        while (cap < 2 * Math.max(S ? S.cap : 0, n + 1)) cap *= 2;
+        if (this.t !== null && this.inHeap && typeof simHeapHas === 'function' && simHeapHas(this.t) && this.t.length === cap) { this.t.fill(-1); this.used = 0; this.mask = cap - 1; this.S = S; return; }
+        this.dispose(); this.S = S; this._make(n);
+    }
     // (Made again for the current slots: room for twice them.)
     _make(extra = 0) {
         const S = typeof _simUnitState !== 'undefined' ? _simUnitState : null, old = this.t, oldS = this.S;
@@ -4542,6 +4551,10 @@ function simMatchPrepare() {
     // (The worker brains' sites and distance fields of the loaded world: worker.js workerBrainsPrewarm.)
     if (typeof workerBrainsPrewarm === 'function') workerBrainsPrewarm();
     simMatchPrewarm();
+    // (The pages of the heap made since simMatchReserve's prefault (the world's caches above, a scene's or restore's
+    // arrays: ~590 MB at chaos-300k-32k) written now too, not at their first use in play: the first restore's
+    // reservation found them unwritten (55 ms of its decode). Incremental: pages already written are not touched.)
+    if (typeof simHeapPrefault === 'function') simHeapPrefault();
 }
 // The arrays and bindings the tiers' first posts made in the match's first ticks (15-80 ms each in a 1M match), made
 // now: the towers' acquisition snapshot, the worker search's requests, adjacency's layout tables, the hits'.
@@ -8526,8 +8539,8 @@ function runOneTick() {
     // same snapshot, restored on the page too (as a multiplayer host does).
     if (typeof simShadowEnabled !== 'undefined' && simShadowEnabled && _simShadowMatchTick !== currentTick && !_simShadowStartedThisMatch) {
         _simShadowStartedThisMatch = true;
-        let text = JSON.stringify(buildHostAuthoritativeStateSnapshot({ includeConfig: false, includeStaticMapState: true, includeGridTypes: true }));
-        applyAuthoritativeStateSnapshot(JSON.parse(text));
+        let text = snapJson(buildHostAuthoritativeStateSnapshot({ includeConfig: false, includeStaticMapState: true, includeGridTypes: true }));
+        applyAuthoritativeStateSnapshot(snapParse(text));
         simShadowStartMatch(text);
     }
     // Simulation worker (?simworker=1): it starts from the page's state at

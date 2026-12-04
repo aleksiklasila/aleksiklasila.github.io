@@ -406,18 +406,17 @@ function simUnitTargetsDecoded() {
     // slots (the state hash reads a target by its slot).
     const S = _simUnitState;
     if (!S) return;
-    const c = S.columns, owners = S.owners;
-    for (const u of units) {
-        if (!u || u._us !== c) continue;
-        const s = u._si, id = c.tuId[s];
-        if (id === 0) continue;
-        const q = c.tuS[s];
-        if (q >= 0 && owners.at(q) && (owners.at(q).id | 0) === id) continue;
-        const t = getUnitById(id);
-        c.tuS[s] = t && t._us === c && t._si >= 0 ? t._si : -1;
-        if (c.tuS[s] < 0) _tuPending.push(u);
-    }
+    // (In id order over the id index, uix.rs k_tu_slots: a walk over the units' objects made every unit's at each
+    // restore, ~0.45 s at 200k units. Objects only for the units left without a target slot.)
+    // (A page beside a simulation worker: no kernels, no units of its own in the columns (its units are the frames' views).)
+    if (typeof _simWasmX === 'undefined' || _simWasmX === null) return;
+    const c = S.columns, n = Math.min(S.owners.length, c.tuS.length);
+    if (!_tuSlotsOut || _tuSlotsOut.length < n + 1 || !simHeapHas(_tuSlotsOut)) { if (_tuSlotsOut && simHeapHas(_tuSlotsOut)) simHeapFree(_tuSlotsOut); _tuSlotsOut = simHeapArray(Int32Array, simReserveCap(n + 1)); }
+    if (!_tuSlotsN || !simHeapHas(_tuSlotsN)) _tuSlotsN = simHeapArray(Int32Array, 4);
+    simRustDirect('k_tu_slots', [_uix.ids, _uix.slots, c.id, c.hnd, c.hslot, c.tuId, c.tuS, _tuSlotsOut, _tuSlotsN], [_uix.n, n, c.hslot.length]);
+    for (let i = 0, m = _tuSlotsN[0]; i < m; i++) { const u = S.owners.at(_tuSlotsOut[i]); if (u) _tuPending.push(u); }
 }
+let _tuSlotsOut = null, _tuSlotsN = null;
 function simUnitTargetsResolve() {
     if (!_tuPending.length) return;
     const list = _tuPending;
@@ -2288,11 +2287,24 @@ function simMoveRefreshAllStats() {
 const SIM_MOVE_ARM_COLUMNS = ['mvFlags', 'mvReach', 'mvBase', 'mvWlen', 'mvPlen', 'mvScan', 'mvWake', 'mvFlow', 'mvFGen', 'mvDest', 'mvReady', 'mvNP',
     'mvHT', 'mvHTId', 'mvTgX', 'mvTgY', 'mvTgTol',
     'mvWk', 'mvSpent', 'mvCar', 'mvOut', 'spMvOld', 'spMvNew', 'mvNav'];
+// (By the helpers (k_slot_zero over a fill table: these columns zero, the steering words but the floor tile, the path
+// window's first word -1): ~40 ms of serial fills and strided loops at a 100k-unit resync's flush in Edge. The table
+// kept while the columns are the same. JavaScript only where this thread has no kernels.)
+const _simDisarmT = {};
+function _simDisarmCols(S) {
+    const c = S.columns, cap = S.cap, cols = [[c.mvOn, 0, c.mvOn.length / cap, undefined]];
+    for (const k of SIM_MOVE_ARM_COLUMNS) if (c[k]) cols.push([c[k], 0, c[k].length / cap, undefined]);
+    for (let w = 0; w < SIM_STEER_W; w++) if (w !== SIM_ST_FLOOR) cols.push([c.mvSteer, w, -SIM_STEER_W, w === SIM_ST_CD ? -1 : 0]);
+    if (c.mvNav) cols.push([c.mvNav, 0, -SIM_NAV_STRIDE, -1]);
+    return cols;
+}
 function simMoveDisarmAll() {
     if (typeof flowLooksDrop === 'function') flowLooksDrop();
     const S = _simUnitState;
     if (!S) return;
     const c = S.columns;
+    const T = typeof _simWasmX !== 'undefined' && _simWasmX && S.cap > 0 ? _simFillTable(_simDisarmT, 'dsa.tab', 'dsa.defs', _simDisarmCols(S)) : null;
+    if (T) { mvtInvalidate(); _simFillRun(SIM_KERNEL_DISARM, T, S.cap); return; }
     c.mvOn.fill(0); mvtInvalidate();
     for (const k of SIM_MOVE_ARM_COLUMNS) if (c[k]) c[k].fill(0);
     // (The steering records: all but the floor tile, which is not an arming's; no destination.)
@@ -2300,13 +2312,6 @@ function simMoveDisarmAll() {
     for (let i = 0; i < R.length; i += SIM_STEER_W) { R[i] = -1; R[i + 1] = 0; R[i + 2] = 0; R[i + 3] = 0; R[i + 4] = 0; R[i + 6] = 0; R[i + 7] = 0; }
     // (Pending chunk moves are counted at the unit pass's end: none now.)
     const NV = c.mvNav; if (NV) for (let i = 0; i < NV.length; i += SIM_NAV_STRIDE) NV[i] = -1;
-}
-// The flow look-aheads, at a resync on every peer: a new build or wall
-// change leaves them standing until the unit's refresh tick, so their
-// contents count (a restoring peer starts without them).
-function simMoveResetLookCaches() {
-    const S = _simUnitState;
-    if (S) { const NV = S.columns.mvNav; for (let i = 0; i < NV.length; i += SIM_NAV_STRIDE) NV[i] = -1; const R = S.columns.mvSteer; for (let i = 0; i < R.length; i += SIM_STEER_W) R[i] = -1; }
 }
 
 // A level/stat change rechecks the navigation reach and armed path.
@@ -2894,16 +2899,15 @@ function simMoveTileTypeChanged(gx, gy, hold = false) {
 let _simMoveWallBlk9 = null;
 // (And over 11x11 blocks: the shared looks' key, mv.rs W_WBLK81; kept with the 3x3 sums by k_tile_changes.)
 let _simMoveWallBlk81 = null;
-function _simMoveWallBlk9All() {
+// (bump: every block's version moved on first, in the same kernel.)
+const _simWallBlkP = new Float64Array(4);
+function _simMoveWallBlk9All(bump = false) {
     const W = _simMoveWallBlkW, H = (GRID_H + 7) >> 3, B = _simMoveWallBlk;
     if (!_simMoveWallBlk9 || _simMoveWallBlk9.length !== B.length) { _simMoveWallBlk9 = simHeapArrayAuto(Int32Array, B.length); simParallelBind('mv.wallBlk9', _simMoveWallBlk9); }
-    for (let by = 0; by < H; by++) for (let bx = 0; bx < W; bx++) _simMoveWallBlk9[by * W + bx] = simWallKey(B, W, H, bx * 8, by * 8, 0);
     if (!_simMoveWallBlk81 || _simMoveWallBlk81.length !== B.length) { _simMoveWallBlk81 = simHeapArrayAuto(Int32Array, B.length); simParallelBind('mv.wallBlk81', _simMoveWallBlk81); }
-    for (let by = 0; by < H; by++) for (let bx = 0; bx < W; bx++) {
-        let v = 0;
-        for (let y = Math.max(0, by - 5); y <= Math.min(H - 1, by + 5); y++) for (let x = Math.max(0, bx - 5); x <= Math.min(W - 1, bx + 5); x++) v = (v + B[y * W + x]) | 0;
-        _simMoveWallBlk81[by * W + bx] = v;
-    }
+    // (The 3 x 3 and 11 x 11 sums: tch.rs k_wall_blk_all.)
+    const P = _simWallBlkP; P[0] = W; P[1] = H; P[2] = bump ? 1 : 0;
+    simRustDirect('k_wall_blk_all', [B, _simMoveWallBlk9, _simMoveWallBlk81], P);
     // (The shared looks keyed by these sums from now: none kept from before, keyed otherwise.)
     if (typeof simMoveLookCacheClear === 'function') simMoveLookCacheClear();
 }
@@ -2921,15 +2925,14 @@ function _simMoveWalls() {
     _simWallsP[0] = GRID_W * GRID_H; _simWallsP[1] = TYPE_WALL;
     _simWallsEpoch = (_simWallsEpoch + 1) | 0;
     simRustDirect('k_walls_from_types', [cellType, _simMoveWall], _simWallsP);
+    // (The look cache cleared once, by _simMoveWallBlk9All below.)
     _simMoveWallGrid = grid; _simMoveWallDirty = false; _simMoveWallVer = (_simMoveWallVer + 1) | 0;
-    simMoveLookCacheClear();
     // (Every block's version moves on: the look-aheads cached anywhere are
     // made again.)
     _simMoveWallBlkW = (GRID_W + 7) >> 3;
     const nb = _simMoveWallBlkW * ((GRID_H + 7) >> 3);
     if (!_simMoveWallBlk || _simMoveWallBlk.length !== nb) { _simMoveWallBlk = simSharedArray(Int32Array, nb); simParallelBind('mv.wallBlk', _simMoveWallBlk); }
-    for (let i = 0; i < nb; i++) _simMoveWallBlk[i]++;
-    _simMoveWallBlk9All();
+    _simMoveWallBlk9All(true);
     if (typeof _navWallDiffReset === 'function') _navWallDiffReset();
     if (typeof navClassReset === 'function') navClassReset();
 }
@@ -3681,7 +3684,8 @@ let _simMoveRem = null, _simMoveChFix = null, _simMoveChUse = null;
 // reset or a wall rebuild: emptied then (peer-local, results unchanged).
 const SIM_MOVE_LOOKC_ENTRIES = 1 << 18;
 let _simMoveLookC = null;
-function simMoveLookCacheClear() { if (typeof tickStartChainSettle === 'function') tickStartChainSettle(); flowLooksSettle(); if (_simMoveLookC) _simMoveLookC.fill(0); }
+// (Cleared by the helpers too when in the heap: simParallelFillHeap.)
+function simMoveLookCacheClear() { if (typeof tickStartChainSettle === 'function') tickStartChainSettle(); flowLooksSettle(); if (_simMoveLookC) simParallelFillHeap(_simMoveLookC, 0, _simMoveLookC.length, 0); }
 // (The step kernel before the movement kernel: see SIM_KERNEL_MOVE_STEP.)
 let SIM_MOVE_STEP_KERNEL = true;
 // Slots per job of the movement kernels: small jobs, so the helpers share

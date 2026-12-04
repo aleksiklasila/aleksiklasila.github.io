@@ -43,16 +43,19 @@ const C = require('./multiplayer-chaos-determinism.test.cjs');
     }
 
     // Real gzip transport: a forced divergence is patched through it, first
-    // with a delta, then with a full patch; nobody pauses.
-    {
-        const w = new H.World({ network: { latencyMs: 60, jitterMs: 10 }, controls: H.SMALL_MATCH_CONTROLS, compressSnapshots: true });
+    // with a delta, then with a full patch; nobody pauses. On the page and with the simulation worker (which makes
+    // the patches' text itself: simClientInflate).
+    for (const simWorker of [false, true]) {
+        const w = new H.World({ network: { latencyMs: 60, jitterMs: 10 }, controls: H.SMALL_MATCH_CONTROLS, compressSnapshots: true, simWorker });
         const m = await H.startHostedMatch(w, { guests: 1 });
         const pair = [m.host, m.guests[0]];
         // Force compression even for this small match.
-        for (const i of pair) i.eval('NET_SNAPSHOT_COMPRESS_MIN_BYTES = 0');
+        for (const i of pair) { i.eval('NET_SNAPSHOT_COMPRESS_MIN_BYTES = 0'); i.evalSim('NET_SNAPSHOT_COMPRESS_MIN_BYTES = 0'); }
+        // (The worker gzips in pieces (sim_worker.js _simGzip): small ones here, so the patches come as several.)
+        if (simWorker) m.host.evalSim('SIM_GZIP_PIECE_MIN = 1024; SIM_GZIP_WORKERS = 3');
         const g = m.guests[0];
         g.scratch.kinds = [];
-        g.eval(`(() => { const orig = _handleConnectionMessage; _handleConnectionMessage = (c, d) => { if (d && d.type === 'RESYNC_PATCH') __scratch.kinds.push((d.full ? 'full:' : 'delta:') + (d.payload.z ? 'z' : 'json')); return orig(c, d); }; })()`);
+        g.eval(`(() => { const orig = _handleConnectionMessage; _handleConnectionMessage = (c, d) => { if (d && d.type === 'RESYNC_PATCH') __scratch.kinds.push((d.full ? 'full:' : 'delta:') + (d.payload.z ? 'z' : 'json')); if (d && d.type === 'RESYNC_PATCH' && Array.isArray(d.payload.z)) __scratch.pieces = Math.max(__scratch.pieces | 0, d.payload.z.length); return orig(c, d); }; })()`);
         await H.playFor(w, pair, 4000, { seed: 2 });
         const snapshots0 = g.snapshotsApplied;
         // Corrupt the authoritative column: the public position setter can
@@ -65,6 +68,10 @@ const C = require('./multiplayer-chaos-determinism.test.cjs');
         ok = await w.runUntil(() => g.fullPatchesApplied >= 1, 15000, 20);
         assert.ok(ok, 'full patch arrived over the compressed transport');
         assert.deepEqual(g.scratch.kinds.slice(0, 2), ['delta:z', 'full:z']);
+        // (With the simulation worker the patches are made text there: none gunzipped on the page.)
+        assert.equal(!!g.eval(`typeof simClientActive === 'function' && simClientActive()`), simWorker, 'mode');
+        if (simWorker) assert.ok((g.scratch.pieces | 0) >= 2, 'patches gzipped in pieces: ' + g.scratch.pieces);
+        if (simWorker) assert.ok(g.eval('netCounters.patchesInflated | 0') >= 2, 'patches inflated by the worker: ' + g.eval('netCounters.patchesInflated | 0'));
         const bytes = g.eval('netCounters.snapshotBytes');
         const json = m.host.evalSim('JSON.stringify(snapEncodeState()).length');
         assert.ok(bytes > 0 && bytes < json / 3, `compressed ${bytes} of ${json}`);
@@ -74,7 +81,7 @@ const C = require('./multiplayer-chaos-determinism.test.cjs');
         await H.playFor(w, pair, 4000, { seed: 3 });
         await w.run(2000);
         H.checkHealthy(w, pair, { minCompared: 10, fromTick: from, label: 'gzip' });
-        rows.push(`gzip transport: delta then full patch (${Math.round(json / 1024)} KB -> ${Math.round(bytes / 1024)} KB), no pause`);
+        rows.push(`gzip transport${simWorker ? ' (worker)' : ''}: delta then full patch (${Math.round(json / 1024)} KB -> ${Math.round(bytes / 1024)} KB), no pause`);
     }
 
     // A guest on a browser without DecompressionStream is sent plain JSON,

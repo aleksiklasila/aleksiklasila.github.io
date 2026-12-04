@@ -17,8 +17,6 @@ let matchFullVisibility = false;
 
 let grid = []; // 2D array [y][x] = {type, item, owner, areaId}
 let areas = [];
-let goldMines = []; // {gx, gy, gold, maxGold}
-let astarMines = []; // {gx, gy, astar, maxAstar}
 let areaNeighborIds = []; // [areaId] -> [neighborAreaId]
 let areaIdGrid = []; // 2D lookup [y][x] -> areaId
 let gridCellsByArea = []; // [areaId] -> [{x,y}]
@@ -175,14 +173,14 @@ function rebuildAreaDistanceCachesFromAreas() {
     const off = _mapArray(Int32Array, count + 1), tiles = _mapArray(Int32Array, Math.max(1, total));
     const exists = _mapArray(Uint8Array, count), bounds = _mapArray(Int32Array, count * 4);
     let at = 0;
-    // Import is a serialization boundary: legacy scene/network records have
+    // Import is a serialization boundary: network records have tile numbers, legacy scene/network records
     // {x,y} cells. They are decoded once, never retained by the live world.
     for (let id = 0; id < count; id++) {
         off[id] = at;
         const a = _areaById[id]; if (!a) continue;
         exists[id] = 1;
         if (ArrayBuffer.isView(a.cells)) { tiles.set(a.cells, at); at += a.cells.length; }
-        else for (const c of a.cells) tiles[at++] = c.y * GRID_W + c.x;
+        else for (const c of a.cells) tiles[at++] = typeof c === 'number' ? c : c.y * GRID_W + c.x;
         a.cells = tiles.subarray(off[id], at);
     }
     off[count] = at;
@@ -567,21 +565,28 @@ function _stMineTerm(t) {
 function _stMineRegions() {
     const T = _ST, nr = T.rcnt ? T.rcnt.length : 0;
     // (The sums and the mines' tiles in the heap: the worker kernel's takes keep them, wai.rs mine_apply.)
-    if (!T.mineSum || T.mineSum.length !== nr) { T.mineSum = _stHeapI32(nr); T.mineRc = new Int32Array(nr); T.mineRegAt = new Int32Array(nr); T.mineRegN = 0; }
+    // (Moved into the heap, kept, when made before it: a whole restore's kernel writes them, sb.rs k_sb_scatter.)
+    const hp = a => !!a && (typeof simHeapHas !== 'function' || typeof _simWasmX === 'undefined' || _simWasmX === null || simHeapHas(a));
+    if (!T.mineSum || T.mineSum.length !== nr) { T.mineSum = _stHeapI32(nr); T.mineRc = _stHeapI32(nr); T.mineRegAt = _stHeapI32(nr); T.mineRegN = 0; }
+    else for (const k of ['mineSum', 'mineRc', 'mineRegAt']) if (!hp(T[k])) { const a = _stHeapI32(nr); a.set(T[k]); T[k] = a; }
+    if (T.mineRegArr.length < nr || !hp(T.mineRegArr)) { const a = _stHeapI32(Math.max(nr, 64)); a.set(T.mineRegArr.subarray(0, T.mineRegN)); T.mineRegArr = a; }
 }
 function _stMineAdd(t) {
     const T = _ST;
     if (!T.mineAt || T.mineAt.length !== T.n) T.mineAt = _stHeapI32(T.n);
     if (T.mineAt[t]) return;
-    if (T.mineN === T.mineArr.length) { const a = new Int32Array(T.mineArr.length * 2); a.set(T.mineArr); T.mineArr = a; }
+    if (T.mineN === T.mineArr.length) _stMineRoom(T.mineArr.length * 2);
     T.mineArr[T.mineN] = t; T.mineAt[t] = ++T.mineN;
     _stMineRegions();
     const r = _stRegion(t);
-    if (T.mineRc[r]++ === 0) {
-        if (T.mineRegN === T.mineRegArr.length) { const a = new Int32Array(T.mineRegArr.length * 2); a.set(T.mineRegArr); T.mineRegArr = a; }
-        T.mineRegArr[T.mineRegN] = r; T.mineRegAt[r] = ++T.mineRegN;
-    }
+    if (T.mineRc[r]++ === 0) { T.mineRegArr[T.mineRegN] = r; T.mineRegAt[r] = ++T.mineRegN; }
     T.mineSum[r] = (T.mineSum[r] + _stMineTerm(t)) | 0;
+}
+// (The mines' tile list room for n, in the heap: a whole restore's kernel writes it, sb.rs k_sb_scatter.)
+function _stMineRoom(n) {
+    const T = _ST;
+    if (T.mineArr.length >= n && (typeof simHeapHas !== 'function' || simHeapHas(T.mineArr) || typeof _simWasmX === 'undefined' || _simWasmX === null)) return;
+    const a = _stHeapI32(Math.max(64, n, T.mineArr.length)); a.set(T.mineArr.subarray(0, T.mineN)); T.mineArr = a;
 }
 function _stMineDel(t) {
     const T = _ST, i = T.mineAt ? T.mineAt[t] - 1 : -1;
@@ -650,8 +655,10 @@ function structMemoryLimitPerPlayer() {
 }
 function _stOwnerWord(v) { return (v | 0) === v ? v : ST_OWNER_NONE; }
 // (Made at the first entity joining: the page's lookup holds views only.)
-function structTableReset() {
-    for (const e of _activeTileEntities) if (e && e._stT >= 0) e._stT = -1;
+// (tabledGone: the tabled structures' objects already read as gone (structTablesWholeReset): not made and visited.)
+function structTableReset(tabledGone = false) {
+    if (tabledGone) { for (const e of _activeTileEntities._loose) if (e && e._stT >= 0) e._stT = -1; }
+    else for (const e of _activeTileEntities) if (e && e._stT >= 0) e._stT = -1;
     const T = _ST;
     T.mineN = 0; if (T.mineAt) T.mineAt.fill(0);
     T.mineRegN = 0; if (T.mineSum) { T.mineSum.fill(0); T.mineRc.fill(0); T.mineRegAt.fill(0); }
@@ -797,22 +804,22 @@ function structTableRefresh(e) {
 // them). The page of a simulation worker holds its own lists of views
 // (structListsSetView). Kind of a class code (ctab): 0 towers, 1 barracks,
 // 2 spawners, -1 none.
-const _STL_KIND = [-1, 0, -1, 1, 2, 2, 2, 2, 2, 2, -1, -1];
-const _stl = { arr: [[], [], []], counts: new Int32Array(3), ver: [-1, -1, -1], view: null };
-function _stlVer(k) { return k === 0 ? towersVersion : k === 1 ? barracksVersion : collectorSpawnersVersion; }
-function _stlBump(k) { if (k === 0) towersVersion++; else if (k === 1) barracksVersion++; else if (k === 2) collectorSpawnersVersion++; }
+// (3 the gold mines, 4 the A* mines: their lists' order is the tiles' too, not the order they were made or emptied in.)
+const _STL_KIND = [-1, 0, -1, 1, 2, 2, 2, 2, 2, 2, 3, 4];
+const _stl = { arr: [[], [], [], [], []], counts: new Int32Array(5), ver: [-1, -1, -1, -1, -1], mver: [0, 0], view: null };
+function _stlBump(k) { if (k === 0) towersVersion++; else if (k === 1) barracksVersion++; else if (k === 2) collectorSpawnersVersion++; else if (k === 3 || k === 4) _stl.mver[k - 3]++; }
 function structListView(k) {
     const L = _stl;
     if (L.view !== null) return L.view[k];
-    if (L.ver[0] !== towersVersion || L.ver[1] !== barracksVersion || L.ver[2] !== collectorSpawnersVersion) _stlFill();
+    if (L.ver[0] !== towersVersion || L.ver[1] !== barracksVersion || L.ver[2] !== collectorSpawnersVersion || L.ver[3] !== L.mver[0] || L.ver[4] !== L.mver[1]) _stlFill();
     return L.arr[k];
 }
 function _stlFill() {
     const L = _stl, T = _ST, A = L.arr, counts = L.counts;
     structRowStats.listFills = (structRowStats.listFills | 0) + 1;
     counts.fill(0);
-    L.ver[0] = towersVersion; L.ver[1] = barracksVersion; L.ver[2] = collectorSpawnersVersion;
-    if (T.n !== GRID_W * GRID_H || !T.ctab) { A[0].length = 0; A[1].length = 0; A[2].length = 0; return; }
+    L.ver[0] = towersVersion; L.ver[1] = barracksVersion; L.ver[2] = collectorSpawnersVersion; L.ver[3] = L.mver[0]; L.ver[4] = L.mver[1];
+    if (T.n !== GRID_W * GRID_H || !T.ctab) { for (const a of A) a.length = 0; return; }
     const n = _activeTileEntities.tileList(), Tl = _activeTileEntities._tiles, C = T.ctab, R = T.rrow;
     for (let i = 0; i < n; i++) {
         const t = Tl[i], c = C[t], k = _STL_KIND[c];
@@ -822,14 +829,45 @@ function _stlFill() {
         // made V8 discard it and grow three new stores on every refill.
         if (o && o._stT === t) A[k][counts[k]++] = o;
     }
-    A[0].length = counts[0]; A[1].length = counts[1]; A[2].length = counts[2];
+    for (let k = 0; k < 5; k++) A[k].length = counts[k];
+}
+// The tick hash's orders of the five lists (utils_snapshot.js
+// _snapStructOrders) from the tables, without filling them (a refill made
+// every structure's row object: ~10 ms a tick at 55k structures, the lists
+// changing most ticks): tch.rs k_struct_order_hash. starts/steps per kind;
+// out [hash x5, length x5]; false where this thread has no kernels (a page's
+// world: the caller reads the lists).
+const _stoA = [], _stoP = new Float64Array(40);
+let _stoOut = null, _stoScr = null;
+function structOrderHashes(starts, steps) {
+    if (typeof _simWasmX === 'undefined' || _simWasmX === null || _ST.n !== GRID_W * GRID_H || !_ST.ctab || !simHeapHas(_ST.ctab) || !simHeapHas(_ST.rrow)) return null;
+    const n = _activeTileEntities.tileList(), Tl = _activeTileEntities._tiles;
+    if (!Tl || !simHeapHas(Tl)) return null;
+    if (!_stoOut || !simHeapHas(_stoOut)) _stoOut = simSharedArray(Int32Array, 16);
+    // (The sampled entries, kind, x, y: as many as the list's tiles at most; made with it.)
+    if (!_stoScr || _stoScr.length < 3 * Tl.length + 15 || !simHeapHas(_stoScr)) { if (_stoScr && simHeapHas(_stoScr)) simHeapFree(_stoScr); _stoScr = simHeapArray(Int32Array, 3 * Tl.length + 15); }
+    structRallyClasses();
+    const A = _stoA, P = _stoP;
+    A.length = 0; A.push(Tl, _ST.ctab, _ST.rrow, _stoOut);
+    P.fill(0); P[0] = n;
+    for (let k = 0; k < 5; k++) { P[2 + k] = starts[k]; P[7 + k] = steps[k]; }
+    for (let c = 1; c < 12; c++) {
+        const Tb = c < _STL_KIND.length && _STL_KIND[c] >= 0 ? (_stTabByCt[c] || _stTabOfCt(c)) : null;
+        if (Tb && Tb.cap > 0 && !_sColsInHeap(Tb)) _sTableGrow(Tb, Tb.cap);
+        const ok = Tb && Tb.c__stT && simHeapHas(Tb.c__stT) && simHeapHas(Tb.c_gx) && simHeapHas(Tb.c_gy);
+        A.push(ok ? Tb.c__stT : null, ok ? Tb.c_gx : null, ok ? Tb.c_gy : null);
+        P[12 + c] = ok ? _STL_KIND[c] : -1; P[24 + c] = ok ? Tb.n : 0;
+    }
+    A.push(_stoScr); P[36] = Math.floor(_stoScr.length / 3);
+    simRustDirect('k_struct_order_hash', A, P);
+    return _stoOut;
 }
 // The lists replaced (a reset, a restore): the tables hold the members; the
 // versions tell the lists' caches (the cloud and laser lists too). On the
 // page of a simulation worker: its lists emptied (its views come again).
 function structListsReplaced() {
     const L = _stl;
-    for (let k = 0; k < 3; k++) { if (L.view !== null) L.view[k] = []; else L.arr[k] = []; _stlBump(k); }
+    for (let k = 0; k < 5; k++) { if (L.view !== null) L.view[k] = []; else L.arr[k] = []; _stlBump(k); }
     cloudTowersVersion++; laserTowersVersion++;
 }
 // towers, barracks, collectorSpawners: each the same object for the match's
@@ -852,7 +890,8 @@ function structLiveRows(k0, k1) {
     for (let c = 1; c < _STL_KIND.length; c++) { const k = _STL_KIND[c]; if (k < k0 || k > k1) continue; const Tb = _stTabByCt[c] || _stTabOfCt(c); if (Tb) n += Tb.n - Tb.nfree - Tb.qn; }
     return n;
 }
-function structListsSetView(lists) { _stl.view = lists ? [lists[0] || [], lists[1] || [], lists[2] || []] : null; if (!lists) { _stl.arr = [[], [], []]; _stlBump(0); _stlBump(1); _stlBump(2); } }
+// (lists: the page's views of towers, barracks, spawners, gold mines, A* mines.)
+function structListsSetView(lists) { _stl.view = lists ? [lists[0] || [], lists[1] || [], lists[2] || [], lists[3] || [], lists[4] || []] : null; if (!lists) { _stl.arr = [[], [], [], [], []]; for (let k = 0; k < 5; k++) _stlBump(k); } }
 // ---- structure rows (ENTITY_TABLES_PLAN.md T1) ----
 // A structure's fields are columns of its class's table, the object only its
 // row (_sr): ~0.4 KB a structure instead of ~1.5 KB of object, properties
@@ -1476,6 +1515,35 @@ function _sTablesReset() {
         T._lz = 0;
     }
 }
+// A whole restore's structures (utils_snapblock.js snapStructsDecode; a page without kernels: none, its world's come
+// with the frames): every class table starts over in place, rows from 0 again (the replaced world's rows were kept
+// until the next match, each restore taking more), the objects of the rows it held read as gone (the world they stood
+// in is replaced: the restored structures' objects are new, made when read). rowsOf(T): the rows the block brings,
+// their defaults written here (the kernel writes the columns it carries). Then the per-tile table and the tile lookup
+// emptied, as initTileEntityLookup.
+function structTablesWholeReset(rowsOf) {
+    for (const T of _sTables.values()) {
+        const was = T.n, m = rowsOf(T);
+        if (m > T.cap) { _sTableGrow(T, Math.ceil(m * 1.125 / 1024) * 1024); structRowStats.grown++; }
+        const top = Math.max(was, m);
+        for (let r = 0; r < was && r < T.rowObj.length; r++) { const o = T.rowObj[r]; if (o) { _sSetGone(o); T.rowObj[r] = null; } }
+        T.nfree = 0; T.qh = -1; T.qt = -1; T.qn = 0; T.ret.fill(0, 0, top); T.rt.fill(0, 0, top);
+        T.mTok.fill(0, 0, top * 3); T.mEnt.fill(undefined, 0, Math.min(T.mEnt.length, top * 3));
+        for (const name of T.derived) { const map = T.unique[name]; if (map instanceof Map) map.clear(); }
+        for (const f of T.fields) {
+            const a = T[f.col];
+            if (f.shared) a.data.fill(0, 0, top);
+            else if (f.kind === 'r') a.fill(undefined, 0, Math.min(a.length, top));
+            else { const nk = _S_NUM_KINDS[f.kind]; a.fill(nk ? nk[1] : 0, 0, top); }
+        }
+        if (T.mxOvN) T.mxOvN[0] = 0;
+        T._lz = Math.max(T._lz, top);
+        T.n = m;
+        if (m > T.jsN) _sJsRoom(T, m);
+    }
+    initTileEntityLookup(true);
+    structListsReplaced();
+}
 // The snapshot's keys of a tabled structure: its fields that hold a value
 // (as its own keys were before).
 function _sTableKeys(e) {
@@ -1556,12 +1624,16 @@ function structTableKeys(e, keys) {
     return out;
 }
 
-function initTileEntityLookup() {
-    structTableReset();
+function initTileEntityLookup(tabledGone = false) {
+    structTableReset(tabledGone);
     // (The grids hold only structures outside the tables (the page's views):
     // made at the first such one.)
     tileEntityType = null; tileEntityRef = null;
+    // (A new set (holders tell it by identity), the old one's tile list scratch handed over: made again it was heap
+    // let go nowhere at every restore.)
+    const oldSet = _activeTileEntities;
     _activeTileEntities = new TileEntitySet();
+    if (oldSet) { _activeTileEntities._tiles = oldSet._tiles; _activeTileEntities._cnt = oldSet._cnt; }
     _tileEntityVersion++;
     tileEntityIndexesReset();
     requestAdjacencyRecalc();
@@ -2002,7 +2074,7 @@ let rng = null; // shared PRNG
 let gameSeed = 0;
 
 // (The structure lists: views of the table, structListView.)
-const towers = _stlProxy(0), barracks = _stlProxy(1), collectorSpawners = _stlProxy(2);
+const towers = _stlProxy(0), barracks = _stlProxy(1), collectorSpawners = _stlProxy(2), goldMines = _stlProxy(3), astarMines = _stlProxy(4);
 // Bumped whenever a tower joins or leaves towers.
 let towersVersion = 0;
 function towersChanged() { towersVersion++; }

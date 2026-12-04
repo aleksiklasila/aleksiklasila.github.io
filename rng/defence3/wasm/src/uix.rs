@@ -515,3 +515,34 @@ pub unsafe extern "C" fn k_rows_fill(a: u32, chunk: i32) {
         }
     }
 }
+
+/// k_tu_slots: every unit's target slot (unit.tuS) made current from its target's id (unit.tuId) after a restore or a
+/// patch (unit.js simUnitTargetsDecoded), units in id order (the id index's rows): a target slot whose unit is live
+/// with the id stays; else the id's slot by the index (-1: none, a hole, a unit without columns), those listed (their
+/// target is resolved later). Arrays: [0] index ids, [1] index slots, [2] unit.id, [3] unit.hnd, [4] unit.hslot (by
+/// handle), [5] unit.tuId, [6] unit.tuS, [7] out: the slots left without a target slot, [8] out: their count.
+/// P: [0] index rows, [1] slots (columns' length), [2] handles.
+#[no_mangle]
+pub unsafe extern "C" fn k_tu_slots(a: u32, _chunk: i32) {
+    let k = K::new(waddr(a) as *const i32);
+    let (xid, xsl, cid, hnd, hslot, tid, ts, out, on) = (k.p::<i32>(0), k.p::<i32>(1), k.p::<i32>(2), k.p::<i32>(3), k.p::<i32>(4),
+        k.p::<i32>(5), k.p::<i32>(6), k.p::<i32>(7), k.p::<i32>(8));
+    let (nx, ns, nh) = (k.i(0).max(0) as usize, k.i(1).max(0), k.i(2).max(0));
+    let live = |q: i32| -> bool { if q < 0 || q >= ns { return false; } let h = g(hnd, q as usize); h > 0 && h < nh && g(hslot, h as usize) >= 0 };
+    let mut m = 0usize;
+    for r in 0..nx {
+        let sl = g(xsl, r);
+        if sl < 0 || sl >= ns { continue; }
+        let su = sl as usize;
+        let id = g(tid, su);
+        if id == 0 { continue; }
+        let q = g(ts, su);
+        if live(q) && g(cid, q as usize) == id { continue; }
+        let (mut lo, mut hi) = (0usize, nx);
+        while lo < hi { let mm = (lo + hi) >> 1; if g(xid, mm) < id { lo = mm + 1; } else { hi = mm; } }
+        let t = if lo < nx && g(xid, lo) == id { let t = g(xsl, lo); if live(t) { t } else { -1 } } else { -1 };
+        s(ts, su, t);
+        if t < 0 { s(out, m, sl); m += 1; }
+    }
+    s(on, 0, m as i32);
+}

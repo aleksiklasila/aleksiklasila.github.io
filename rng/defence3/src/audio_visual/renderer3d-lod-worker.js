@@ -72,43 +72,46 @@ class GpuSnapshots {
         }
         gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
     }
-    projection(yaw,pitch,pixels=32,focalPixels=1238) {
-        const gl=this.gl,c=Math.cos(yaw),s=Math.sin(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch),P=this.data.positions;
+    // A view's screen bounds (the same at every mip size: each smaller mip is
+    // the same frame seen from further away).
+    bounds(yaw,pitch) {
+        const c=Math.cos(yaw),s=Math.sin(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch),P=this.data.positions;
+        const D=this.data.details,N=this.data.normals,lift=.02*(1-Math.min(1,this.sy));
         let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity,maxDepth=1;
         for(let i=0;i<P.length;i+=3) {
             const x=P[i]*this.sx,z=P[i+2]*this.sx;
             let y=P[i+1]*this.sy;
-            if(this.data.details[i/3*4]===4&&this.data.normals[i+1]>.5)y+=.02*(1-Math.min(1,this.sy));
-            const px=c*x-s*z,py=cp*y-sp*(s*x+c*z);
-            minX=Math.min(minX,px);maxX=Math.max(maxX,px);minY=Math.min(minY,py);maxY=Math.max(maxY,py);
-            maxDepth=Math.max(maxDepth,Math.abs(sp*y+cp*(s*x+c*z))+1);
+            if(D[i/3*4]===4&&N[i+1]>.5)y+=lift;
+            const px=c*x-s*z,py=cp*y-sp*(s*x+c*z),depth=Math.abs(sp*y+cp*(s*x+c*z))+1;
+            if(px<minX)minX=px;if(px>maxX)maxX=px;if(py<minY)minY=py;if(py>maxY)maxY=py;if(depth>maxDepth)maxDepth=depth;
         }
-        const size=Math.max(maxX-minX,maxY-minY)*1.12,cx=(minX+maxX)/2,cy=(minY+maxY)/2,k=2/size;
+        return {c,s,sp,cp,size:Math.max(maxX-minX,maxY-minY)*1.12,cx:(minX+maxX)/2,cy:(minY+maxY)/2,maxDepth};
+    }
+    projection(b,pixels=32,focalPixels=1238) {
+        const {c,s,sp,cp,size,cx,cy,maxDepth}=b,k=2/size;
         // Place the camera at the distance that projects this frame to the
         // target mip's pixel size. Each smaller mip is a new, more distant view.
         const inverseDistance=pixels/(focalPixels*size),dx=cp*s,dy=sp,dz=cp*c;
-        const vp=new Float32Array([k*(c+cx*dx*inverseDistance),k*(-sp*s+cy*dx*inverseDistance),-dx/maxDepth,-dx*inverseDistance,
+        return new Float32Array([k*(c+cx*dx*inverseDistance),k*(-sp*s+cy*dx*inverseDistance),-dx/maxDepth,-dx*inverseDistance,
             k*cx*dy*inverseDistance,k*(cp+cy*dy*inverseDistance),-dy/maxDepth,-dy*inverseDistance,
             k*(-s+cx*dz*inverseDistance),k*(-sp*c+cy*dz*inverseDistance),-dz/maxDepth,-dz*inverseDistance, -k*cx,-k*cy,0,1]);
-        return {vp,meta:[size,cx,cy,1]};
     }
+    // A pose's views (animation: null for the still model): their { levels, meta }.
     bakeBatch(stride,animation,style,cell=32,levels=6,focalPixels=1238) {
         const gl=this.gl,count=stride-1;
-        this.sizes=Array.from({length:levels},(_,level)=>cell>>level);
         // Rasterize each mip at its actual pixel size, as the live model is.
         // Rendering tiny mips at 32px and box-reducing them added a second
         // coverage filter on top of MSAA, then atlas filtering averaged those
         // already softened details again. Native-size captures also give panel
         // mip selection and face borders the live shader's pixel derivatives.
-        this.sampleScales=this.sizes.map(()=>1);
-        this.renderSizes=this.sizes.slice();
-        this.sheetStride=this.renderSizes.reduce((sum,size)=>sum+size,0);
+        this.sizes=Array.from({length:levels},(_,level)=>cell>>level);
+        this.sheetStride=this.sizes.reduce((sum,size)=>sum+size,0);
         // Every model uses the unit capture path, including a fresh model
         // render for each mip. Static models simply omit additional poses.
-        this.sheetRow=Math.max(...this.renderSizes);
-        this.sheetWidth=this.sheetStride*16;this.sheetHeight=this.sheetRow*Math.ceil(count/16);
-        if(this.sheetCell!==cell||this.sheetViews!==count) {
-            this.sheetCell=cell;this.sheetViews=count;
+        this.sheetRow=cell;
+        this.sheetWidth=this.sheetStride*16;this.sheetHeight=cell*Math.ceil(count/16);
+        if(this.sheetW!==this.sheetWidth||this.sheetH!==this.sheetHeight) {
+            this.sheetW=this.sheetWidth;this.sheetH=this.sheetHeight;
             gl.bindRenderbuffer(gl.RENDERBUFFER,this.color);gl.renderbufferStorageMultisample(gl.RENDERBUFFER,this.samples,gl.RGBA8,this.sheetWidth,this.sheetHeight);
             gl.bindRenderbuffer(gl.RENDERBUFFER,this.depth);gl.renderbufferStorageMultisample(gl.RENDERBUFFER,this.samples,gl.DEPTH_COMPONENT24,this.sheetWidth,this.sheetHeight);
             gl.deleteTexture(this.output);this.output=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,this.output);
@@ -116,53 +119,46 @@ class GpuSnapshots {
             gl.bindFramebuffer(gl.FRAMEBUFFER,this.resolve);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,this.output,0);
             this.pixels=new Uint8Array(this.sheetWidth*this.sheetHeight*4);
         }
-        const phase=animation?.phase||0,mode=animation?.mode||0,move=animation&&style.unit?1:0,time=animation?.time||0;
-        gl.vertexAttrib1f(10,phase);gl.vertexAttrib1f(9,move);gl.vertexAttrib1f(12,-2);
-        gl.uniform1f(this.u.animationMode,mode);gl.uniform1f(this.u.rig,Defence3Renderer3D.columnRig(style));gl.uniform1f(this.u.time,time);
-        const original=this.data;
-        if(animation)this.data={...original,positions:Defence3Renderer3D.columnPose(style,original,phase,mode,move,time)};
-        const views=Array.from({length:count},(_,i)=>this.sizes.map(size=>this.projection(...Defence3Renderer3D.columnView(stride,i),size,focalPixels)));
-        this.data=original;
         // Match the live context's equal-depth draw precedence for overlapping
         // model surfaces; a fresh WebGL context otherwise defaults to LESS.
         gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);
-        {
-            gl.bindFramebuffer(gl.FRAMEBUFFER,this.ms);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-            gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,this.texture);
-            for(let i=0;i<count;i++) {
-                let left=(i%16)*this.sheetStride,top=Math.floor(i/16)*this.sheetRow;
-                for(let level=0;level<this.sizes.length;level++) {
-                    const size=this.renderSizes[level];
-                    gl.uniformMatrix4fv(this.u.viewProjection,false,views[i][level].vp);
-                    gl.uniform1f(this.u.inkScale,this.sampleScales[level]);
-                    gl.viewport(left,top,size,size);gl.drawElements(gl.TRIANGLES,this.count,gl.UNSIGNED_INT,0);left+=size;
-                }
+        gl.bindFramebuffer(gl.FRAMEBUFFER,this.ms);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+        gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,this.texture);
+        gl.uniform1f(this.u.inkScale,1);
+        const phase=animation?.phase||0,mode=animation?.mode||0,move=animation&&style.unit?1:0,time=animation?.time||0;
+        gl.vertexAttrib1f(10,phase);gl.vertexAttrib1f(9,move);gl.vertexAttrib1f(12,-2);
+        gl.uniform1f(this.u.animationMode,mode);gl.uniform1f(this.u.rig,Defence3Renderer3D.columnRig(style));gl.uniform1f(this.u.time,time);
+        const original=this.data,meta=[];
+        if(animation)this.data={...original,positions:Defence3Renderer3D.columnPose(style,original,phase,mode,move,time)};
+        for(let i=0;i<count;i++) {
+            const b=this.bounds(...Defence3Renderer3D.columnView(stride,i));
+            meta.push([b.size,b.cx,b.cy,1]);
+            let left=(i%16)*this.sheetStride;const top=Math.floor(i/16)*this.sheetRow;
+            for(const size of this.sizes) {
+                gl.uniformMatrix4fv(this.u.viewProjection,false,this.projection(b,size,focalPixels));
+                gl.viewport(left,top,size,size);gl.drawElements(gl.TRIANGLES,this.count,gl.UNSIGNED_INT,0);left+=size;
             }
-            gl.bindFramebuffer(gl.READ_FRAMEBUFFER,this.ms);gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,this.resolve);
-            gl.blitFramebuffer(0,0,this.sheetWidth,this.sheetHeight,0,0,this.sheetWidth,this.sheetHeight,gl.COLOR_BUFFER_BIT,gl.NEAREST);
-            gl.bindFramebuffer(gl.FRAMEBUFFER,this.resolve);gl.readPixels(0,0,this.sheetWidth,this.sheetHeight,gl.RGBA,gl.UNSIGNED_BYTE,this.pixels);
         }
+        this.data=original;
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER,this.ms);gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,this.resolve);
+        gl.blitFramebuffer(0,0,this.sheetWidth,this.sheetHeight,0,0,this.sheetWidth,this.sheetHeight,gl.COLOR_BUFFER_BIT,gl.NEAREST);
+        gl.bindFramebuffer(gl.FRAMEBUFFER,this.resolve);gl.readPixels(0,0,this.sheetWidth,this.sheetHeight,gl.RGBA,gl.UNSIGNED_BYTE,this.pixels);
         if(!this.pixels.some((v,i)=>i%4===3&&v>0))throw Error('Empty GPU snapshot sheet');
         const error=gl.getError();if(error)throw Error('GPU snapshot error '+error);
-        return views.map((view,i)=>this.unpack(view[0].meta,(i%16)*this.sheetStride,Math.floor(i/16)*this.sheetRow));
+        return meta.map((m,i)=>this.unpack(m,(i%16)*this.sheetStride,Math.floor(i/16)*this.sheetRow));
     }
     // Match the live RGBA8 framebuffer. MSAA has already weighted RGB by
-    // coverage; average those bytes directly, without another alpha or gamma pass.
+    // coverage; its bytes are taken as they are, rows flipped.
     unpack(meta,offsetX,offsetY) {
-        const levels=[],pixels=this.pixels;
+        const levels=[],pixels=this.pixels,width=this.sheetWidth;
         let left=0;
-        for(let level=0;level<this.sizes.length;level++) {
-            const size=this.sizes[level],scale=this.sampleScales[level],renderSize=this.renderSizes[level],n=scale*scale;
+        for(const size of this.sizes) {
             const color=new Uint8ClampedArray(size*size*4);
-            for(let y=0;y<size;y++)for(let x=0;x<size;x++) {
-                const dst=(y*size+x)*4,sums=[0,0,0,0];
-                for(let sy=0;sy<scale;sy++)for(let sx=0;sx<scale;sx++) {
-                    const src=((offsetY+renderSize-1-y*scale-sy)*this.sheetWidth+offsetX+x*scale+sx+left)*4;
-                    for(let k=0;k<4;k++)sums[k]+=pixels[src+k];
-                }
-                for(let k=0;k<4;k++)color[dst+k]=Math.round(sums[k]/n);
+            for(let y=0;y<size;y++) {
+                const src=((offsetY+size-1-y)*width+offsetX+left)*4;
+                color.set(pixels.subarray(src,src+size*4),y*size*4);
             }
-            levels.push({color,size});left+=renderSize;
+            levels.push({color,size});left+=size;
         }
         return {levels,meta};
     }
@@ -178,16 +174,15 @@ self.onmessage=({data:job})=>{
         cached={panel,style,data};
         if(data&&gpu)gpu.prepare(data,style,panel);
     }
-    const {panel,style,data}=cached,images=[],transfer=[];
-    let sheet;
-    if(data&&gpu)sheet=gpu.bakeBatch(job.stride,job.animation,style,job.cell,job.levels,job.focalPixels);
+    const {panel,style,data}=cached,images=[],transfer=[],animation=job.animation;
+    const sheet=data&&gpu?gpu.bakeBatch(job.stride,animation,style,job.cell,job.levels,job.focalPixels):null;
     for(let direction=0;direction<job.stride-1;direction++) {
         if(!data){images.push(null);continue;}
-        const [yaw,pitch]=Defence3Renderer3D.columnView(job.stride,direction);
         let baked;
-        if(gpu)baked=sheet[direction];
+        if(sheet)baked=sheet[direction];
         else {
-            const posed=job.animation?{...data,positions:Defence3Renderer3D.columnPose(style,data,job.animation.phase,job.animation.mode,style.unit?1:0,job.animation.time)}:data;
+            const [yaw,pitch]=Defence3Renderer3D.columnView(job.stride,direction);
+            const posed=animation?{...data,positions:Defence3Renderer3D.columnPose(style,data,animation.phase,animation.mode,style.unit?1:0,animation.time)}:data;
             const meta=renderer.bakeColumnModel(g,posed,style,yaw,panel,pitch);
             baked={color:g.getImageData(0,0,64,64).data,meta};
         }

@@ -340,6 +340,9 @@ self.onmessage = (ev) => {
             if (Array.isArray(msg.r) && msg.r.length === 4 && typeof simLookView !== 'undefined') for (let i = 0; i < 4; i++) simLookView[i] = msg.r[i] | 0;
             // (Where the page hears (world pixels; x0 > x1: nothing positional), null: everything.)
             if (Array.isArray(msg.a) && msg.a.length === 4) { for (let i = 0; i < 4; i++) _simListen[i] = +msg.a[i]; } else { _simListen[0] = -Infinity; _simListen[1] = -Infinity; _simListen[2] = Infinity; _simListen[3] = Infinity; }
+        } else if (msg.type === 'inflate') {
+            // (Not in the tick stream: a guest's gzipped patch made text on the gzip worker while ticks run.)
+            _simInflate(msg);
         } else if (msg.type === 'request') {
             // A whole-state restore: the ticks queued before it belong to the
             // old epoch (dropped; requests before it still run, in order).
@@ -629,12 +632,12 @@ function _simStart(msg) {
         // restore it, so the match starts identical everywhere (fields a
         // restore rebuilds would otherwise differ on the host).
         const t5 = performance.now();
-        startText = JSON.stringify(buildHostAuthoritativeStateSnapshot({ includeConfig: false, includeStaticMapState: true, includeGridTypes: true }));
+        startText = snapJson(buildHostAuthoritativeStateSnapshot({ includeConfig: false, includeStaticMapState: true, includeGridTypes: true }));
         T.encodeStart = performance.now() - t5;
     }
     if (!create || startText) {
         const t1 = performance.now();
-        const snap = JSON.parse(create ? startText : msg.snapshotText);
+        const snap = snapParse(create ? startText : msg.snapshotText);
         T.parse = performance.now() - t1;
         const t2 = performance.now();
         applyAuthoritativeStateSnapshot(snap);
@@ -645,10 +648,12 @@ function _simStart(msg) {
         // with the map's areas and grid types, as the page restored a start.
         const t6 = performance.now();
         const head = buildHostAuthoritativeStateSnapshot({ includeConfig: false, includeStaticMapState: true, includeGridTypes: true, withoutState: true });
-        const pageText = JSON.stringify(head).slice(0, -1) + ',"state":' + JSON.stringify(snapEncodeState({ noUnits: true })) + '}';
+        const pageText = JSON.stringify(head).slice(0, -1) + ',"state":' + JSON.stringify(snapEncodeState({ noUnits: true, structRows: true })) + '}';
         T.encodePage = performance.now() - t6;
         _simPost({ type: 'startState', epoch: _simEpoch, pageText, startText, units: units.length });
     }
+    // (A host: its areas' text for the joins made now, not at the first join: _simAreasJson.)
+    if (create && msg.startText && typeof _simAreasJson === 'function' && Array.isArray(areas)) { const t7 = performance.now(); _simAreasJson(); T.areasText = performance.now() - t7; }
     // The map's first navigation builds, which its first tick makes
     // (navTick) from this same state: made before the match is reported
     // started, not in a first tick of ~1 s right after the start.
@@ -658,6 +663,9 @@ function _simStart(msg) {
     // (The slot relayout's tables (sized by the slot capacity) and the slots' zero table: made now, not in the
     // match's first relayout step (~19 ms there, rendered checker-300k).)
     if (typeof simUnitStateRelayoutPrewarm === 'function') simUnitStateRelayoutPrewarm();
+    // (A multiplayer match: the gzip workers made now (a host gzips joins and patches, a guest gunzips patches), not
+    // at the first one, whose stall their start lengthened.)
+    if (typeof isMultiplayer !== 'undefined' && isMultiplayer) for (let i = 0; i < SIM_GZIP_WORKERS; i++) _simGzipWorker(i);
     _simStartTimings = T;
     _simEvReset();
     _simLocalDefeat = '';
@@ -982,7 +990,7 @@ function _simRequest(msg) {
     }
     // (A request that answers later (a promise): its reply then, its bytes handed over, not copied.)
     if (result && typeof result.then === 'function') {
-        result.then(r => { if (msg.id) _simPost({ type: 'reply', id: msg.id, result: r }, r && r.z && r.z.buffer ? [r.z.buffer] : []); },
+        result.then(r => { if (msg.id) _simPost({ type: 'reply', id: msg.id, result: r }, r && r.z ? (Array.isArray(r.z) ? r.z : [r.z]).map(x => x.buffer) : []); },
             err => { if (msg.id) _simPost({ type: 'reply', id: msg.id, error: String(err && err.message || err) }); _simError('request ' + msg.op, err); });
         return;
     }
@@ -995,16 +1003,156 @@ function _simRequest(msg) {
 // twice at 100k units, every player's frames and ticks held meanwhile.) The
 // state is taken now; the gzip runs on while the ticks go on. Without
 // CompressionStream, the text.
-function _simJoinPayload(head) {
+// The areas' JSON text as utils_networking.js buildHostAuthoritativeStateSnapshot's includeStaticMapState makes
+// them (each area, its cells as tile numbers, no neighbours). Each area's text kept from one join to the next (by its
+// cells, the same size, and its two values that change in play: active, multiplierLevel): a map's areas keep their
+// tiles. Made once at a host's match start (sim_worker.js 'create'); a join then pays for the areas that changed.
+// (31704 areas of a 1M-tile map: 0.33 s as {x, y} objects, 0.18 s made now, ~10 ms kept.)
+let _simAreaText = [];
+const _SIM_AREA_CELLS_MARK = '\u0000cells';
+function _simAreasJson() {
+    const n = areas.length, out = new Array(n);
+    if (_simAreaText.length !== n) _simAreaText = new Array(n).fill(null);
+    for (let i = 0; i < n; i++) {
+        const a = areas[i], cells = a && a.cells;
+        if (!cells || typeof cells !== 'object') { out[i] = JSON.stringify(a ? { ...a, neighborAreaIds: undefined } : a); continue; }
+        const len = cells.length !== undefined ? cells.length : cells.size, held = _simAreaText[i];
+        if (held !== null && held.a === a && held.cells === cells && held.n === len && held.on === a.active && held.lv === a.multiplierLevel) { out[i] = held.t; continue; }
+        const ct = held !== null && held.cells === cells && held.n === len ? held.ct : '[' + (ArrayBuffer.isView(cells) ? Array.prototype.join.call(cells, ',') : Array.from(cells).join(',')) + ']';
+        const t = JSON.stringify({ ...a, cells: _SIM_AREA_CELLS_MARK, neighborAreaIds: undefined }).replace(JSON.stringify(_SIM_AREA_CELLS_MARK), ct);
+        _simAreaText[i] = { a, cells, n: len, on: a.active, lv: a.multiplierLevel, ct, t };
+        out[i] = t;
+    }
+    return '[' + out.join(',') + ']';
+}
+function _simJoinPayload(head, withAreas = false) {
     const snapshot = head && typeof head === 'object' ? head : {};
     snapshot.gameTime = gameTime;
     delete snapshot.state;
-    const state = JSON.stringify(snapEncodeState()), h = JSON.stringify(snapshot);
-    const text = h.slice(0, -1) + (h.length > 2 ? ',' : '') + '"state":' + state + '}';
-    const out = { gameTime, bytes: text.length };
-    if (typeof CompressionStream !== 'function' || typeof Blob !== 'function' || typeof Response !== 'function') return { ...out, json: text };
-    return new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()
-        .then(buf => ({ ...out, z: new Uint8Array(buf) }), () => ({ ...out, json: text }));
+    // (The state's blocks go to the gzip as their bytes (snapJsonParts): no text of them made here.)
+    if (withAreas) delete snapshot.areas;
+    const enc = snapEncodeState(), h = JSON.stringify(snapshot), pre = h.slice(0, -1) + (h.length > 2 ? ',' : '') + (withAreas ? '"areas":' + _simAreasJson() + ',' : '') + '"state":';
+    const text = () => pre + snapJson(enc) + '}';
+    if (typeof CompressionStream !== 'function' || typeof Blob !== 'function' || typeof Response !== 'function') { const t = text(); return { gameTime, bytes: t.length, json: t }; }
+    const J = snapJsonParts(enc), out = { gameTime, bytes: pre.length + J.bytes + 1 };
+    return _simGzip([pre, ...J.parts, '}']).then(r => r.z ? { ...out, z: r.z } : { ...out, json: r.json });
+}
+// (A payload is gzipped as pieces of about this many bytes or more, each on its own gzip worker, at most
+// SIM_GZIP_WORKERS at once: { z: [pieces] } then (a single piece stays { z: bytes }); netDecodeSnapshotPayload and
+// _simInflate gunzip them the same way. One gzip worker took ~490 ms for a 100k-unit full patch in Edge.)
+let SIM_GZIP_PIECE_MIN = 2 << 20;
+let SIM_GZIP_WORKERS = Math.max(1, Math.min(4, Math.floor(((typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4) / 4)));
+const _simGzipWs = [];
+let _simGzipSeq = 0;
+const _simGzipWait = new Map();
+function _simGzipRun(parts) {
+    return new Response(new Blob(parts).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer().then(buf => ({ z: new Uint8Array(buf) }), err => {
+        let t = '';
+        const d = new TextDecoder();
+        for (const p of parts) t += typeof p === 'string' ? p : d.decode(p);
+        return { json: t, error: String(err && err.message || err) };
+    });
+}
+// A gzipped payload's text ({ text } or { error }).
+function _simGunzipRun(z) {
+    return new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('gzip'))).text().then(text => ({ text }), err => ({ error: String(err && err.message || err) }));
+}
+// Gzip worker i (made at its first use; a blob script, no file to serve): { parts } gzipped, or { unz } gunzipped.
+// null without workers (the Node harness): the work runs here then.
+function _simGzipWorker(i) {
+    if (typeof Worker !== 'function' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return null;
+    if (!_simGzipWs[i]) {
+        const src = 'self.onmessage = e => { const run = ' + _simGzipRun.toString() + ', unrun = ' + _simGunzipRun.toString() + ';'
+            + ' if (e.data.unz) unrun(e.data.unz).then(r => self.postMessage({ id: e.data.id, ...r }));'
+            + ' else run(e.data.parts).then(r => self.postMessage({ id: e.data.id, ...r }, r.z ? [r.z.buffer] : [])); };';
+        const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+        let W;
+        try { W = new Worker(url); } catch (err) { URL.revokeObjectURL(url); return null; }
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+        W._ids = new Set();
+        W.onmessage = e => { W._ids.delete(e.data.id); const p = _simGzipWait.get(e.data.id); if (p) { _simGzipWait.delete(e.data.id); p(e.data); } };
+        W.onerror = e => { e.preventDefault && e.preventDefault(); if (_simGzipWs[i] === W) _simGzipWs[i] = null; try { W.terminate(); } catch { } for (const id of W._ids) { const p = _simGzipWait.get(id); _simGzipWait.delete(id); if (p) p(null); } W._ids.clear(); };
+        _simGzipWs[i] = W;
+    }
+    return _simGzipWs[i];
+}
+// One job on gzip worker i: its result, null when the worker failed. The byte arrays are moved there (a part
+// that is a view of a larger buffer is copied first).
+function _simGzipJob(i, msg, arrays) {
+    const W = _simGzipWorker(i);
+    if (!W) return msg.unz ? _simGunzipRun(msg.unz) : _simGzipRun(msg.parts);
+    const id = msg.id = ++_simGzipSeq, transfer = [];
+    for (const p of arrays) if (p.buffer && transfer.indexOf(p.buffer) < 0) transfer.push(p.buffer);
+    W._ids.add(id);
+    return new Promise(resolve => { _simGzipWait.set(id, resolve); W.postMessage(msg, transfer); });
+}
+const _simOwnBytes = p => p.byteOffset === 0 && p.byteLength === p.buffer.byteLength && !(typeof SharedArrayBuffer !== 'undefined' && p.buffer instanceof SharedArrayBuffer) ? p : p.slice();
+// Text parts (strings, unshared byte arrays of UTF-8 text) gzipped on the gzip workers: { z } (bytes, or pieces in
+// order) or, when a gzip failed, the joined text { json }. Strings and byte arrays are cut between characters.
+// (CompressionStream runs on the thread that reads it: on this one, a 100k-unit join's gzip held the ticks
+// ~385 ms in Edge, 2026-12-04.)
+function _simGzip(parts) {
+    let total = 0;
+    for (const p of parts) total += typeof p === 'string' ? p.length : p.byteLength;
+    const n = Math.max(1, Math.min(SIM_GZIP_WORKERS, Math.floor(total / SIM_GZIP_PIECE_MIN)));
+    const per = Math.ceil(total / n), groups = [[]];
+    let size = 0;
+    for (let p of parts) {
+        if (typeof p === 'string') {
+            // (Cut between characters: never inside a surrogate pair.)
+            while (groups.length < n && size + p.length > per) {
+                let cut = Math.max(0, per - size);
+                if (cut > 0 && cut < p.length) { const c = p.charCodeAt(cut - 1); if (c >= 0xd800 && c <= 0xdbff) cut--; }
+                if (cut > 0) groups[groups.length - 1].push(p.slice(0, cut));
+                p = p.slice(cut);
+                groups.push([]); size = 0;
+            }
+            groups[groups.length - 1].push(p); size += p.length;
+        } else {
+            while (groups.length < n && size + p.byteLength > per) {
+                let cut = Math.max(0, per - size);
+                while (cut > 0 && cut < p.byteLength && (p[cut] & 0xc0) === 0x80) cut--;
+                if (cut > 0) groups[groups.length - 1].push(p.subarray(0, cut));
+                p = p.subarray(cut);
+                groups.push([]); size = 0;
+            }
+            groups[groups.length - 1].push(p); size += p.byteLength;
+        }
+        if (groups.length < n && size >= per) { groups.push([]); size = 0; }
+    }
+    if (groups[groups.length - 1].length === 0) groups.pop();
+    const jobs = groups.map((g, i) => {
+        const own = g.map(p => typeof p === 'string' ? p : _simOwnBytes(p));
+        return _simGzipJob(i, { parts: own }, own.filter(p => typeof p !== 'string'));
+    });
+    return Promise.all(jobs).then(rs => {
+        if (rs.some(r => !r)) throw new Error('the gzip worker failed');
+        if (rs.every(r => r.z)) return { z: rs.length === 1 ? rs[0].z : rs.map(r => r.z) };
+        // (A gzip that failed: its text came back; the others' made text again.)
+        return Promise.all(rs.map((r, i) => r.z ? _simGunzipRun(r.z).then(x => x.text) : r.json)).then(t => ({ json: t.join('') }));
+    });
+}
+// A payload's gzipped bytes (one array, or pieces in order) as text, the pieces on the gzip workers at once:
+// { text } or { error }.
+function _simGunzip(z) {
+    const pieces = Array.isArray(z) ? z : [z];
+    return Promise.all(pieces.map((p, i) => { const b = _simOwnBytes(p instanceof Uint8Array ? p : new Uint8Array(p)); return _simGzipJob(i % SIM_GZIP_WORKERS, { unz: b }, [b]); })).then(rs => {
+        if (rs.some(r => !r)) return { error: 'the gzip worker failed' };
+        const bad = rs.find(r => r.text === undefined);
+        return bad ? { error: bad.error || 'gunzip failed' } : { text: rs.length === 1 ? rs[0].text : rs.map(r => r.text).join('') };
+    });
+}
+// A guest's gzipped patches as text, by the page's key (taken by applyPatch; at most a few kept: one superseded
+// before it applied is dropped when newer ones come). The page's main thread neither gunzips a patch nor holds its
+// text, nor clones it over.
+const _simInflated = new Map();
+function _simInflate(msg) {
+    const reply = r => _simPost({ type: 'reply', id: msg.id, result: r.text !== undefined ? { key: msg.key, chars: r.text.length } : null, error: r.text === undefined ? (r.error || 'gunzip failed') : undefined });
+    if (typeof DecompressionStream !== 'function' || typeof Blob !== 'function' || typeof Response !== 'function') { reply({ error: 'no DecompressionStream' }); return; }
+    _simGunzip(msg.z).then(r => {
+        if (r && r.text !== undefined) { _simInflated.set(msg.key, r.text); while (_simInflated.size > 4) _simInflated.delete(_simInflated.keys().next().value); }
+        reply(r || { error: 'the gzip worker failed' });
+    });
 }
 function _simRequestRun(msg) {
     let result = null;
@@ -1014,19 +1162,26 @@ function _simRequestRun(msg) {
         case 'soloSnapshot':
             result = buildSoloGameSnapshotParts(msg.args);
             break;
-        // Host: a resync patch of the state before the next tick.
-        case 'encodePatch':
-            result = JSON.stringify(snapEncodeState(msg.args && msg.args.buckets ? { buckets: msg.args.buckets } : null));
+        // Host: a resync patch as the payload to send ({ json } below the gzip's minimum, { z } gzipped on the gzip
+        // worker otherwise; bytes: its text's length): no text of it on the page, no gzip on either thread
+        // (_simJoinPayload's reasons).
+        case 'encodePatchPayload': {
+            const enc = snapEncodeState(msg.args && msg.args.buckets ? { buckets: msg.args.buckets } : null);
+            const min = typeof NET_SNAPSHOT_COMPRESS_MIN_BYTES === 'number' ? NET_SNAPSHOT_COMPRESS_MIN_BYTES : 48 * 1024;
+            const J = snapJsonParts(enc);
+            if (J.bytes < min || typeof CompressionStream !== 'function' || typeof Blob !== 'function' || typeof Response !== 'function') { const t = snapJson(enc); result = { json: t, bytes: t.length }; break; }
+            result = _simGzip(J.parts).then(r => r.z ? { z: r.z, bytes: J.bytes } : { json: r.json, bytes: J.bytes });
             break;
+        }
         // The whole state (joins, reloads, rematch...) as JSON text, for the
         // page to wrap (it cloned the state over as objects and stringified
         // it on its main thread).
         case 'encodeStateText':
-            result = { text: JSON.stringify(snapEncodeState()), gameTime };
+            result = { text: snapJson(snapEncodeState()), gameTime };
             break;
         // A join's snapshot, gzipped here (_simJoinPayload).
         case 'encodeJoinPayload':
-            result = _simJoinPayload(msg.args && msg.args.head);
+            result = _simJoinPayload(msg.args && msg.args.head, !!(msg.args && msg.args.areas));
             break;
         // Guest: a resync patch before the next tick. (The page sees its
         // effects in the next frame and records.)
@@ -1037,7 +1192,11 @@ function _simRequestRun(msg) {
             // it (another format or rules): nothing changed then. One that
             // throws answers with its error: _simRequest.)
             try {
-                result = !!snapDecodeState(JSON.parse(msg.args.text), { collectChanges: !msg.args.full });
+                // (A gzipped one by its key: _simInflate.)
+                let text = msg.args.text;
+                if (typeof text !== 'string') { text = _simInflated.get(msg.args.key); _simInflated.delete(msg.args.key); }
+                if (typeof text !== 'string') throw new Error('the patch was not inflated');
+                result = !!snapDecodeState(snapParse(text), { collectChanges: !msg.args.full });
                 if (result) reviewLocalDefeat();
                 visibilityCacheTick = -1;
                 updateVisibility(localPlayerId);
@@ -1047,7 +1206,7 @@ function _simRequestRun(msg) {
         // A whole-state restore; results before it belong to the old epoch.
         case 'applySnapshot': {
             simPresentationStop();
-            let snap = msg.args.snapshot || JSON.parse(msg.args.text);
+            let snap = msg.args.snapshot || snapParse(msg.args.text);
             if (msg.args.globals) for (let [name, value] of Object.entries(msg.args.globals)) self.eval(name + ' = ' + JSON.stringify(value));
             if (!applyAuthoritativeStateSnapshot(snap)) throw new Error('the snapshot was refused (another format or rules)');
             _simEpoch = msg.args.epoch;

@@ -1975,6 +1975,18 @@ SIM_KERNELS[SIM_KERNEL_UNIT_RETIRE] = function (R, P, chunk) { _simRust(_simReti
 const SIM_KERNEL_SLOT_ZERO = 128;
 const _simSlotZeroW = _simWK(['slz.list', 'slz.tab', 'unit.sepKey', 'unit.sepLayer', 'slz.defs', '?mvt.dirty']);
 SIM_KERNELS[SIM_KERNEL_SLOT_ZERO] = function (R, P, chunk) { _simRust(_simSlotZeroW, P, chunk, 'k_slot_zero', 'SLOT_ZERO'); };
+// A range of slots made fresh (sim_unit_state.js _simSlotFreshRange: a growth's new slots, a whole release): the same
+// kernel with no list (slots P[4] + j) and the zero table with the steering floor's entry (slzf.*). (slzf.none: never bound.)
+const SIM_KERNEL_SLOT_FRESH = 194;
+const _simSlotFreshW = _simWK(['?slzf.none', 'slzf.tab', 'unit.sepKey', 'unit.sepLayer', 'slzf.defs', '?mvt.dirty']);
+SIM_KERNELS[SIM_KERNEL_SLOT_FRESH] = function (R, P, chunk) { _simRust(_simSlotFreshW, P, chunk, 'k_slot_zero', 'SLOT_FRESH'); };
+// Fill tables over slots or records (sim_unit_state.js _simFillRun: k_slot_zero with its own table, no separation
+// columns, no marks): the disarm at a resync (simMoveDisarmAll) and the worker records' reset (workerSearchTierReset).
+const SIM_KERNEL_DISARM = 195, SIM_KERNEL_WK_RESET = 196;
+const _simDisarmW = _simWK(['?slzf.none', 'dsa.tab', '?dsa.none', '?dsa.none', 'dsa.defs', '?dsa.none']);
+SIM_KERNELS[SIM_KERNEL_DISARM] = function (R, P, chunk) { _simRust(_simDisarmW, P, chunk, 'k_slot_zero', 'DISARM'); };
+const _simWkResetW = _simWK(['?slzf.none', 'wkr.tab', '?wkr.none', '?wkr.none', 'wkr.defs', '?wkr.none']);
+SIM_KERNELS[SIM_KERNEL_WK_RESET] = function (R, P, chunk) { _simRust(_simWkResetW, P, chunk, 'k_slot_zero', 'WK_RESET'); };
 // The online relayout (sim_unit_state.js simUnitStateRelayoutStep; wasm/src/
 // nfs.rs): units' columns moved to other slots, the references to the moved
 // slots following them, and the slabs' scores that choose what moves.
@@ -2010,7 +2022,8 @@ SIM_KERNELS[SIM_KERNEL_WAI_DECIDE] = function (R, P, chunk) { _simRust(_simWaiDe
 // kernel): its arrays and params in one heap block (wasm K's layout:
 // addresses from word 512, params as doubles from byte 4096) that every
 // helper's kernel reads, so it needs no registered names; jobs chunks.
-const SIM_KERNEL_BLOCK = 134, SIM_BLOCK_WSW_SET = 1, SIM_BLOCK_REG_IDENT = 2, SIM_BLOCK_REG_OWNER = 3, SIM_BLOCK_MVT_SCAN = 4, SIM_BLOCK_MVT_APPLY = 5, SIM_BLOCK_ROWS_FILL = 6, SIM_BLOCK_IXD_RELAYOUT = 8, SIM_BLOCK_ORDER_WORKERS = 9, SIM_BLOCK_UNIT_CMD = 10, SIM_BLOCK_RETIRE_REL = 11, SIM_BLOCK_META_STRUCTS = 12, SIM_BLOCK_BEAM_SCAN = 13, SIM_BLOCK_TOWER_DECIDE = 14;
+const SIM_KERNEL_BLOCK = 134, SIM_BLOCK_WSW_SET = 1, SIM_BLOCK_REG_IDENT = 2, SIM_BLOCK_REG_OWNER = 3, SIM_BLOCK_MVT_SCAN = 4, SIM_BLOCK_MVT_APPLY = 5, SIM_BLOCK_ROWS_FILL = 6, SIM_BLOCK_IXD_RELAYOUT = 8, SIM_BLOCK_ORDER_WORKERS = 9, SIM_BLOCK_UNIT_CMD = 10, SIM_BLOCK_RETIRE_REL = 11, SIM_BLOCK_META_STRUCTS = 12, SIM_BLOCK_BEAM_SCAN = 13, SIM_BLOCK_TOWER_DECIDE = 14,
+    SIM_BLOCK_UB_GATHER = 15, SIM_BLOCK_UB_SCATTER = 16, SIM_BLOCK_B64_ENC = 17, SIM_BLOCK_B64_DEC = 18, SIM_BLOCK_UB_BIRTHS = 19;
 const _simBlockW = _simWK(['blk.args']);
 SIM_KERNELS[SIM_KERNEL_BLOCK] = function (R, P, chunk) { _simRust(_simBlockW, P, chunk, 'k_block', 'BLOCK'); };
 let _simBlk = null, _simBlkF = null;
