@@ -13195,3 +13195,25 @@ unchanged (hcmp.sh, 503 records).
 Tried and dropped the same day: leaving the encode's block text in the heap scratch for the gzip workers to copy
 (no sim-thread copies). In Edge at 100k units (join-20261204/patch-probe.cjs) the host's encode was 43 vs 48 ms and
 `_simGzip`'s synchronous part 11 ms either way, so it was within noise.
+
+### 2026-12-04: functional run fixes; rallies to points out of reach
+
+Full functional run (`run-full.cjs --functional`): five failures, all fixed.
+- **LOD bake tests (four).** They still used the bake's old API from before the bake-worker pool. They now use the
+  pool's API.
+- **`sim-worker-failure`.** `TileEntitySet.tileList()` had made its list outside the heap: on the page before it
+  had a heap, or on a worker that failed. Kernels then refused it (`k_wsw_set: missing heap arrays`). A list outside
+  the heap is now made again in the heap.
+
+**Rally births** (manual testing, the user's scene `defence3-scene-2026-12-04T16-17-21-392Z`): barracks rallied
+into a mine field gave their units no order, so they stood by the barrack.
+- The cause: `k_spawn_births` dropped the order when the approach (six rings) found no open tile near the point.
+- A player's click to the same point gets a pending target and heads for the closest tile it can reach.
+- Now the birth keeps the point's tile itself as its navigation node, the same order a click makes. A node out of
+  reach is every order's case: the move kernel's no-way event, then `k_pp_due` mode 3, give the unit its pending
+  target and the closest reachable tile.
+- In the scene, those births now end at the mine field's edge (tiles 99-101, 9-11), where a clicked group ends.
+- New test `rally-crowded-unreachable`: 99 barracks in four spawn rounds, a third each rallied into a 400-unit held
+  crowd, into the middle of a solid structure block, and into a closed ring. It checks that every newborn has an
+  order, that the births get as close as they can, and that they end like a group clicked to the same points. With
+  the old births code, 33 of 99 newborns had no order.

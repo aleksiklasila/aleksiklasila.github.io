@@ -43,12 +43,15 @@ class TileEntitySet {
     tileList() {
         const N = GRID_W * GRID_H;
         if (_ST.n !== N || !_ST.ctab) return 0;
-        if (this._tver === _tileEntityVersion && this._tiles) return this._cnt[0];
+        // (A list made before this thread had its heap (the page's, a worker that failed) is made again in the heap:
+        // kernels take it (worker.js _wswRun).)
+        const outside = !!this._tiles && typeof _simWasmX !== 'undefined' && _simWasmX !== null && typeof simHeapHas === 'function' && !simHeapHas(this._tiles);
+        if (!outside && this._tver === _tileEntityVersion && this._tiles) return this._cnt[0];
         // (Room: every tabled row at most, no more than the tiles.)
         let rows = 0;
         for (const T of _sTables.values()) rows += T.cap;
         const room = Math.min(N, Math.max(1024, rows)), mk = (n) => typeof simSharedArray === 'function' ? simSharedArray(Int32Array, n) : new Int32Array(n);
-        if (!this._tiles || this._tiles.length < room) { this._tiles = mk(room); this._cnt = mk(4); }
+        if (!this._tiles || this._tiles.length < room || outside) { this._tiles = mk(room); this._cnt = mk(4); }
         // (The page's world, no kernels on its thread: a plain pass.)
         if (typeof _simWasmX !== 'undefined' && _simWasmX !== null && simHeapHas(_ST.ctab) && simHeapHas(this._tiles) && simHeapHas(this._cnt)) { _teP[0] = N; _teP[1] = this._tiles.length; simRustDirect('k_tile_occupied', [_ST.ctab, this._tiles, this._cnt], _teP); }
         else { const C = _ST.ctab, Tl = this._tiles, cap = Tl.length; let m = 0; for (let t = 0; t < N && m < cap; t++) if (C[t] !== 0) Tl[m++] = t; this._cnt[0] = m; }

@@ -600,12 +600,14 @@ pub unsafe extern "C" fn k_spawn_births(a: u32, _chunk: i32) {
                 if !evl.is_null() { s(evl, nev, sl * 8 + 6); nev += 1; }
             } else if rgx >= 0 && rgy >= 0 && rgx < gw && rgy < gh {
                 let prof = if *u.add(UT_FLY) != 0.0 { 1 } else { 0 };
-                let to = approach_open(if prof == 1 { airw } else { wall }, gw, gh, rgy * gw + rgx);
-                if to >= 0 {
-                    put(C_NVPK, su, ((prof * 16777216 + to) * 2) as f64);
-                    put(C_PIDX, su, if to == ey * gw + ex { 1.0 } else { 0.0 });
-                    put(C_CMD, su, cmd_am as f64);
-                }
+                // (No open tile near the point: the point itself. A node it cannot reach is every order's case: the move
+                // kernel's no-way event gives it its pending target and the closest tile it can reach, pp.rs k_pp_due mode 3.)
+                let rt = rgy * gw + rgx;
+                let to = approach_open(if prof == 1 { airw } else { wall }, gw, gh, rt);
+                let to = if to >= 0 { to } else { rt };
+                put(C_NVPK, su, ((prof * 16777216 + to) * 2) as f64);
+                put(C_PIDX, su, if to == ey * gw + ex { 1.0 } else { 0.0 });
+                put(C_CMD, su, cmd_am as f64);
             }
         }
         s(list, nb, sl);
