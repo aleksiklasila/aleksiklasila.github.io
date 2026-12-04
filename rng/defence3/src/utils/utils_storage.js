@@ -32,6 +32,7 @@ function createUiSettingsSnapshot() {
     if (typeof fpsTargetByDisplay === 'object' && fpsTargetByDisplay) ui.fpsTargetByDisplay = { ...fpsTargetByDisplay };
     if (typeof cameraSlideEnabled === 'boolean') ui.cameraSlideEnabled = cameraSlideEnabled;
     if (typeof cameraPanSpeedMultiplier === 'number') ui.cameraPanSpeedMultiplier = cameraPanSpeedMultiplier;
+    if (typeof displayBrightness === 'number') ui.displayBrightness = displayBrightness;
     if (typeof renderMaxHeight === 'number') ui.renderMaxHeight = renderMaxHeight;
     if (typeof pixelSnapCamera === 'boolean') ui.pixelSnapCamera = pixelSnapCamera;
     return ui;
@@ -101,6 +102,7 @@ function loadUiSettingsFromStorage() {
                     graphicsOptions = normalizeGraphicsOptions(s.graphicsOptions);
                 }
                 if (typeof s.cameraSlideEnabled === 'boolean') cameraSlideEnabled = s.cameraSlideEnabled;
+                if (Number.isFinite(s.displayBrightness) && typeof displayBrightness === 'number') displayBrightness = Math.max(-1, Math.min(1, Math.round(s.displayBrightness * 20) / 20));
                 if (Number.isFinite(s.cameraPanSpeedMultiplier)) cameraPanSpeedMultiplier = Math.max(0.1, Math.min(1, Math.round(s.cameraPanSpeedMultiplier * 10) / 10));
                 if (s.renderMaxHeight !== undefined && typeof normalizeRenderMaxHeight === 'function') renderMaxHeight = normalizeRenderMaxHeight(s.renderMaxHeight);
                 if (typeof s.pixelSnapCamera === 'boolean' && typeof pixelSnapCamera === 'boolean') pixelSnapCamera = s.pixelSnapCamera;

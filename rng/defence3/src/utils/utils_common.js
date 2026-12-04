@@ -276,7 +276,8 @@ function formatBigNumber(n, d = 1, suffixStart = undefined) {
     if (typeof n === 'string') return n;
     if (!Number.isFinite(n)) return '' + n;
 
-    let decimals = Math.max(1, Math.floor(Number.isFinite(d) ? d : 1));
+    // (d = 0: a whole number below the suffix threshold, "12"; with a suffix at least one decimal, "1.5K".)
+    let decimals = Math.max(0, Math.floor(Number.isFinite(d) ? d : 1));
     let sign = n < 0 ? '-' : '';
     let abs = Math.abs(n);
     let suffixThresholdRaw = (suffixStart === undefined)
@@ -285,6 +286,7 @@ function formatBigNumber(n, d = 1, suffixStart = undefined) {
     let suffixThreshold = Number(suffixThresholdRaw);
     if (!Number.isFinite(suffixThreshold) || suffixThreshold <= 0) suffixThreshold = 1000000;
     if (abs < suffixThreshold) return sign + abs.toFixed(decimals);
+    decimals = Math.max(1, decimals);
 
     const suffixes = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx', 'Sp', 'Oc', 'No', 'Dc'];
     let tier = Math.floor(Math.log10(abs) / 3);

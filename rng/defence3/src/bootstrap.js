@@ -3,6 +3,7 @@
 window.addEventListener('load', () => {
     loadUiSettingsFromStorage();
     initCameraSpeedControl();
+    initBrightnessControl();
     Jukebox.init();
     if (!ensureRenderContextsInitialized()) return;
     invalidateStaticLayerCache();

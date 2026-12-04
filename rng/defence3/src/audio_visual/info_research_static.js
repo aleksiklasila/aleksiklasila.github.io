@@ -184,7 +184,7 @@ function infoResearchStaticWrite(lab, labs) {
     // The toggle and the queue.
     const open = isResearchQueuePanelOpen(owner, scope);
     _ipsAttr(_ipr.toggle, 'data-owner', owner); _ipsAttr(_ipr.toggle, 'data-scope', scope);
-    _ipsText(_ipr.qs, `${open ? '▾' : '▸'} ${_ivFrac(getResearchQueueTotalLength(lab), getResearchQueueCapacityForPlayer(owner))}`);
+    _ipsText(_ipr.qs, `${open ? '▾' : '▸'} ${_ivFrac(getResearchQueueTotalLength(lab), getResearchQueueCapacityForPlayer(owner), 0)}`);
     _ipsShow(_ipr.qbox, open);
     if (open) {
         const task = getPlayerResearchTask(owner), queue = getPlayerResearchQueue(owner), n = (task ? 1 : 0) + queue.length;

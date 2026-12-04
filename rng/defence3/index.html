@@ -9,7 +9,7 @@
          GitHub Pages cannot send itself): SharedArrayBuffer for the simulation
          workers. The first visit reloads once. Must be the first script. -->
     <script src="./coi-serviceworker.min.js"></script>
-    <link rel="stylesheet" href="./style/style.css?v=20261204-ui">
+    <link rel="stylesheet" href="./style/style.css?v=20261204-br">
     <link rel="stylesheet" href="./style/bottom_bar.css?v=20261123-d">
     <link rel="stylesheet" href="./style/scrollbars.css?v=20261025-st1">
 </head>
@@ -307,6 +307,10 @@
             <span id="camera-speed-control" class="count-control" title="WASD / arrow-key camera speed" data-label-side="after" style="--position:33.3333%">
                 <input id="camera-speed" class="count-slider" type="range" min="0.1" max="1" step="0.1" value="0.4" aria-label="Camera movement speed" aria-valuetext="0.4×">
                 <span class="count-min">0.1×</span><output for="camera-speed">0.4× 📷</output><span class="count-max">1.0×</span>
+            </span>
+            <span id="brightness-control" class="count-control" title="Brightness (2D and 3D)" data-label-side="before" style="--position:50%">
+                <input id="brightness" class="count-slider" type="range" min="-1" max="1" step="0.05" value="0" aria-label="Brightness" aria-valuetext="100%">
+                <span class="count-min">50%</span><output for="brightness">100% ☀</output><span class="count-max">200%</span>
             </span>
         </div>
         <span class="hud-time" id="hud-time">0:00</span>
@@ -899,7 +903,7 @@
     <script src="./src/sim/sim_occupancy.js?v=20261204-ui"></script>
     <script src="./src/sim/sim_traffic.js?v=20261025-st1"></script>
     <script src="./src/sim/sim_unit_state.js?v=20261204-ui"></script>
-    <script src="./src/utils/utils_common.js?v=20261204-ui"></script>
+    <script src="./src/utils/utils_common.js?v=20261204-br"></script>
     <script src="./src/utils/assign_nearest.js?v=20261024-cells"></script>
     <script src="./src/utils/id_codec.js?v=20261116-enc"></script>
     <script src="./src/utils/utils_file_io.js?v=20261025-st1"></script>
@@ -911,7 +915,7 @@
     <script src="./src/utils/utils_resync.js?v=20261120-ck1"></script>
     <script src="./src/utils/utils_checkpoint.js?v=20261120-ck1"></script>
     <script src="./src/utils/utils_host_migration.js?v=20261025-st1"></script>
-    <script src="./src/utils/utils_storage.js?v=20261025-st1"></script>
+    <script src="./src/utils/utils_storage.js?v=20261204-br"></script>
 
     <script src="./src/data/data_static.js?v=20261204-ui"></script>
     <script src="./src/data/data_dynamic.js?v=20261204-ui"></script>
@@ -920,21 +924,21 @@
     <script src="./src/audio_visual/visibility_history.js?v=20261025-st1"></script>
     <script src="./src/audio_visual/range_overlay.js?v=20261204-ui"></script>
     <script src="./src/audio_visual/selection_overlay.js?v=20261204-ui"></script>
-    <script src="./src/audio_visual/postprocess3d.js?v=20261025-st1"></script>
-    <script src="./src/audio_visual/renderer3d.js?v=20261125-fx"></script>
+    <script src="./src/audio_visual/postprocess3d.js?v=20261204-br"></script>
+    <script src="./src/audio_visual/renderer3d.js?v=20261204-br"></script>
     <script src="./src/audio_visual/renderer2d.js?v=20261204-ui"></script>
     <script src="./src/audio_visual/side_visualizations.js?v=20261025-st1"></script>
     <script src="./src/audio_visual/effects3d.js?v=20261123-c"></script>
-    <script src="./src/audio_visual/renderer.js?v=20261204-ui"></script>
+    <script src="./src/audio_visual/renderer.js?v=20261204-br"></script>
     <script src="./src/audio_visual/audio.js?v=20261204-ui"></script>
     <script src="./src/audio_visual/jukebox.js?v=20261025-st1"></script>
     <script src="./src/audio_visual/page_guards.js?v=20261025-st1"></script>
     <script src="./src/audio_visual/hover_text.js?v=20261025-st1"></script>
     <script src="./src/audio_visual/count_bars.js?v=20261204-ui"></script>
-    <script src="./src/audio_visual/hud.js?v=20261204-ui"></script>
+    <script src="./src/audio_visual/hud.js?v=20261204-br"></script>
     <script src="./src/audio_visual/info_pack_fields.js?v=20261204-ui"></script>
-    <script src="./src/audio_visual/info_panel_static.js?v=20261204-ui"></script>
-    <script src="./src/audio_visual/info_research_static.js?v=20261123-d"></script>
+    <script src="./src/audio_visual/info_panel_static.js?v=20261204-br"></script>
+    <script src="./src/audio_visual/info_research_static.js?v=20261204-br"></script>
     <script src="./src/audio_visual/bottom_bar.js?v=20261204-ui"></script>
 
     <script src="./src/game/chunk.js?v=20261204-ui"></script>
@@ -951,7 +955,7 @@
     <script src="./src/things/things_utils.js?v=20261204-ui"></script>
     <script src="./src/things/tower.js?v=20261204-ui"></script>
 
-    <script src="./src/main.js?v=20261204-ui"></script>
+    <script src="./src/main.js?v=20261204-br"></script>
     <script src="./src/utils/utils_solo_snapshot.js?v=20261125-dead"></script>
 
     <script src="./src/sim/sim_frame.js?v=20261125-dt"></script>
@@ -962,7 +966,7 @@
     <script src="./src/sim/sim_rebase.js?v=20261025-st1"></script>
     <script src="./src/sim/sim_client.js?v=20261204-ui"></script>
 
-    <script src="./src/bootstrap.js?v=20261025-st1"></script>
+    <script src="./src/bootstrap.js?v=20261204-br"></script>
     <script src="./src/debug/load_metrics.js?v=20261025-st1"></script>
 </body>
 

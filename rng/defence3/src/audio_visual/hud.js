@@ -2687,7 +2687,7 @@ function formatInfoCurrency(n, d = 0) {
 
 // (A break allowed after the slash: two long numbers wrap in their column
 // instead of running into the next one.)
-function formatInfoFraction(a, b, d = 0) {
+function formatInfoFraction(a, b, d = 1) {
     return `${formatBigNumber(a, d)}/<wbr>${formatBigNumber(b, d)}`;
 }
 
@@ -5364,7 +5364,7 @@ function renderResearchThreeColumnLayout(owner, scope, targetArg, queueHtml, que
     html += renderResearchThingStatsPanel(owner, scope, targetArg, selection.selectedThing, { popupLayout: true, selectedThings: selection.selectedThings });
     html += `</div>`;
     html += `<div class="research-popup-pane research-popup-queue-pane">`;
-    html += `<div class="research-popup-pane-title">Queue <span style="color:#9cf">${formatInfoFraction(queueCount, queueCap)}</span></div>`;
+    html += `<div class="research-popup-pane-title">Queue <span style="color:#9cf">${formatInfoFraction(queueCount, queueCap, 0)}</span></div>`;
     html += `<div class="research-popup-queue-scroll">${queueHtml}</div>`;
     html += `</div>`;
     html += `</div>`;
@@ -5434,7 +5434,7 @@ function renderResearchInfo(e) {
             );
         } else {
             html += `<div class="info-row info-research-queue-toggle" data-owner="${e.owner}" data-scope="${queueScope}" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center">`;
-            html += `<span>Queue</span><span>${queueOpen ? '\u25BE' : '\u25B8'} ${formatInfoFraction(queueLen, queueCap)}</span>`;
+            html += `<span>Queue</span><span>${queueOpen ? '\u25BE' : '\u25B8'} ${formatInfoFraction(queueLen, queueCap, 0)}</span>`;
             html += `</div>`;
             if (queueOpen) {
                 html += `<div style="margin-top:4px;border-top:1px solid #333;padding-top:4px">`;
@@ -5539,7 +5539,7 @@ function renderResearchGroupInfo(group) {
             );
         } else {
             html += `<div class="info-row info-research-queue-toggle" data-owner="${e.owner}" data-scope="${queueScope}" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center">`;
-            html += `<span>Queue</span><span>${queueOpen ? '\u25BE' : '\u25B8'} ${formatInfoFraction(totalQueue, queueCap)}</span>`;
+            html += `<span>Queue</span><span>${queueOpen ? '\u25BE' : '\u25B8'} ${formatInfoFraction(totalQueue, queueCap, 0)}</span>`;
             html += `</div>`;
 
             if (queueOpen) {

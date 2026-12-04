@@ -4,7 +4,7 @@
     // (SIM_SF_RESEARCH_TASK). A unit's is 65536 (SIM_UF_GHOST).
     const STRUCT_GHOST_FLAG = 4194304;
     const COLUMN_BAKE_WORKER_URL = typeof document !== 'undefined' && document.currentScript?.src
-        ? new URL('renderer3d-lod-worker.js?v=20261204-poses',document.currentScript.src).href : null;
+        ? new URL('renderer3d-lod-worker.js?v=20261204-br',document.currentScript.src).href : null;
     // (Bake workers at once: each has its own offscreen WebGL context.)
     const COLUMN_BAKE_WORKERS = Math.max(1, Math.min(6, ((typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4) >> 1));
     // (noWait: its status not asked now, which waits for the compile: the program's link reports it.)
@@ -3160,13 +3160,18 @@
                 in vec2 vUv;
                 uniform sampler2D uTexture;
                 uniform bool uPackDepth;
+                uniform float uExposure;
                 out vec4 outColor;
                 void main() {
                     vec4 sampleColor = texture(uTexture, vUv);
                     if (uPackDepth) {
                         vec4 depth = fract(min(sampleColor.r, .99999994) * vec4(16777216.0,65536.0,256.0,1.0));
                         outColor = depth - depth.xxyz * vec4(0.0,1.0/256.0,1.0/256.0,1.0/256.0);
-                    } else outColor = sampleColor;
+                    } else {
+                        // (The player's brightness where the post pass does not run: postprocess3d.js EXPOSURE.)
+                        vec3 c = clamp(sampleColor.rgb, 0.0, 1.0);
+                        outColor = vec4(c * uExposure / (1.0 + (uExposure - 1.0) * c), sampleColor.a);
+                    }
                 }
             `);
 
@@ -3210,7 +3215,8 @@
             };
             this.presentUniforms = {
                 packDepth: gl.getUniformLocation(this.presentProgram, 'uPackDepth'),
-                texture: gl.getUniformLocation(this.presentProgram, 'uTexture')
+                texture: gl.getUniformLocation(this.presentProgram, 'uTexture'),
+                exposure: gl.getUniformLocation(this.presentProgram, 'uExposure')
             };
 
             let cubeData = createCubeData();
@@ -3611,12 +3617,12 @@
                     float diffuse = max(dot(normalize(vNormal), normalize(vec3(-.42,.86,.31))),0.0);
                     float shade = glowing ? 1.0 : mix(.72, 1.0, celShade(diffuse));
                     vec3 shaded = base * shade;
+                    // (A face full in the light shows its colour as the 2D view does:
+                    // the same brightness at any distance or angle, close models,
+                    // middle models and the baked far views alike.)
                     if (!glowing) {
-                        shaded *= mix(.86, 1.0, uIsUnit);
                         shaded = mix(shaded, vec3(.025,.035,.055), faceInkScaled(vUv, mix(.55, .75, uIsUnit), uInkScale) * .65);
                     }
-                    // Painted panels retain their colors without looking emissive.
-                    if (vSurface == 4 || vSurface == 15) shaded *= .94;
                     float light = vLight < 0.0 ? -vLight - 1.0 : vLight;
                     float memoryShade = vLight < 0.0 ? mix(.55, 1.0, smoothstep(.14, .74, light)) : 1.0;
                     float fog = (1.0 - pow(1.0-clamp(light,0.0,1.0),1.3)*.42) * memoryShade;
@@ -3981,6 +3987,14 @@
             gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
         }
 
+        // The player's brightness (the top bar's slider, main.js
+        // displayBrightness: a power of two, 0 the middle): the post pass's
+        // and the plain blit's, 2D and 3D alike.
+        viewExposure() {
+            const b = typeof displayBrightness === 'number' && Number.isFinite(displayBrightness) ? displayBrightness : 0;
+            return Math.pow(2, Math.max(-1, Math.min(1, b)));
+        }
+
         presentSceneToCanvas(flat = false) {
             let gl = this.gl;
             let post = this.postProcess, options = this.graphicsOptions;
@@ -3992,7 +4006,7 @@
                     near: this.projectionNear || .1, far: this.projectionFar || 220, flat, quadVao: this.presentVao,
                     pixelsPerWorld: this.lodPixelsPerWorld, pixelRatio: this.pixelRatio,
                     projectionScale: (this.lodProjectionScale || 0) * this.pixelRatio,
-                    shadow: flat ? null : this.shadowFrame
+                    shadow: flat ? null : this.shadowFrame, exposure: this.viewExposure()
                 }) !== false) return;
             gl.bindFramebuffer(gl.FRAMEBUFFER, null);
             gl.viewport(0, 0, this.sceneTargetSize.width, this.sceneTargetSize.height);
@@ -4003,6 +4017,7 @@
             gl.bindTexture(gl.TEXTURE_2D, this.sceneColorTexture);
             gl.uniform1i(this.presentUniforms.texture, 0);
             gl.uniform1i(this.presentUniforms.packDepth, 0);
+            gl.uniform1f(this.presentUniforms.exposure, this.viewExposure());
             gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
             gl.bindVertexArray(null);
             gl.bindTexture(gl.TEXTURE_2D, null);
@@ -7071,7 +7086,7 @@
                 const gl=this.gl,A=this.columnAtlas;A.catalog=catalog;
                 A._cmStyles=null;A._cmSlotStyles=null;
                 gl.bindTexture(gl.TEXTURE_2D,A.lookup);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
-                gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,catalog.width,8,0,gl.RGBA,gl.FLOAT,catalog.lookup);
+                gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,catalog.width,catalog.lookup.length/(4*catalog.width),0,gl.RGBA,gl.FLOAT,catalog.lookup);
             }
             return this.columnAtlas;
         }
@@ -7308,7 +7323,7 @@
                 if(layer===0)A.panels[i]=panel;
                 if(style.drawOwnerRim)A.ownerPanels.set(i+'|'+hexToRgb(ownerColor).join(','),panel);
             };
-            for(const [target,name,width,height,data] of [[A,'meta',grid,grid,A.metaData],[A,'lookup',catalog.width,8,catalog.lookup],[A.animation,'meta',ag,ag,A.animation.metaData]]) {
+            for(const [target,name,width,height,data] of [[A,'meta',grid,grid,A.metaData],[A,'lookup',catalog.width,catalog.lookup.length/(4*catalog.width),catalog.lookup],[A.animation,'meta',ag,ag,A.animation.metaData]]) {
                 gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
                 target[name]=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,target[name]);
                 gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,width,height,0,gl.RGBA,gl.FLOAT,data);
@@ -8838,6 +8853,159 @@
                 }
             }
         }
+        // The drop shadows of the structures drawn as middle models or
+        // sprites (the close ones, renderer.js's detail split, have their
+        // own: drawShadows). Without them every structure's shadow went at
+        // once when a view from above zoomed out past the close models'
+        // size, and the view looked flat. The shape the close ones' shadows
+        // have: with the shadow map (Detailed / High), the footprint swept
+        // away from the light by the model's height at half the light; Simple,
+        // their drop shadow (computeShadow). A point a structure; the shape
+        // found exactly per pixel (the ground plane's projection inverted),
+        // at its ground depth.
+        drawColumnShadows(C, atlas) {
+            const gl = this.gl, F = C.structures, S = this.columnStores[0];
+            if (!F || !F.n || !atlas || !atlas.lookup) return;
+            if (this.columnShadowProgram === undefined) {
+                this.columnShadowProgram = createProgram(gl, `#version 300 es
+                    precision highp float;
+                    precision highp int;
+                    layout(location=0) in float aX;
+                    layout(location=1) in float aZ;
+                    layout(location=5) in float aEnergy;
+                    layout(location=7) in float aFlags;
+                    layout(location=8) in float aAlive;
+                    layout(location=9) in float aKind;
+                    layout(location=10) in float aDetail;
+                    layout(location=12) in float aType;
+                    layout(location=13) in float aUnitType;
+                    layout(location=15) in float aResource;
+                    uniform mat4 uViewProjection;
+                    uniform float uTile, uLightNorm, uStyleWidth, uPointMax;
+                    uniform int uFull;
+                    uniform sampler2D uVisibility, uStyles;
+                    uniform vec2 uViewport;
+                    uniform vec3 uLight;
+                    flat out mat3 vInv;
+                    flat out vec3 vZ, vW;
+                    uniform float uSweep;
+                    flat out vec4 vShape;
+                    flat out float vHalf, vAlpha, vSoft;
+                    void main() {
+                        gl_Position = vec4(2., 2., 2., 1.); gl_PointSize = 1.; vAlpha = 0.;
+                        int flags = int(aFlags);
+                        // (Not drawn, a remembered one, or a close one: none here.)
+                        if (aAlive <= 0. || aKind == 6. || (aKind < 4. && aEnergy <= 0.) || aDetail > 254.5 || (flags & 4194304) != 0) return;
+                        vec2 p = vec2(aX, aZ) / uTile;
+                        float light = uFull != 0 ? 1. : texelFetch(uVisibility, ivec2(p), 0).r / uLightNorm;
+                        if (light <= 0.) return;
+                        light = min(light, 1.);
+                        int row = clamp(int(aKind), 0, 6);
+                        int code = int(aKind == 4. || aKind == 5. ? (aResource > 0. ? 0. : 1.) : aKind == 1. ? aUnitType : aType);
+                        vec2 shape = texelFetch(uStyles, ivec2(clamp(code, 0, int(uStyleWidth) - 1), row + 8), 0).rg;
+                        if (shape.x <= .01 || shape.y <= .01) return;
+                        // A square of half side hs at the base offset o, swept along d (world tiles from the base).
+                        float hs, alpha; vec2 o, d;
+                        if (uSweep > .5) {
+                            // (Detailed / High: as the shadow map casts it, the model's height along the light, half the light.)
+                            hs = .5 * shape.y; o = vec2(0.); d = -uLight.xz * sqrt(max(0., 1. - uLight.y * uLight.y)) / max(.2, uLight.y) * shape.x; alpha = .5;
+                        } else {
+                            // (Simple: the close ones' drop shadow, computeShadow.)
+                            float len = clamp(1. + (1. - light) * .9, .6, 2.4), height = max(.04, shape.x * .58);
+                            float stretch = min(2.2, (1.02 + height * .16) * len);
+                            hs = .5 * shape.y * stretch; o = -uLight.xz * height * len / max(.2, uLight.y) * .4; d = vec2(0.);
+                            alpha = clamp(.05 + .24 * light - height * .03, .04, .28);
+                        }
+                        vec4 K0 = uViewProjection * vec4(p.x, .004, p.y, 1.);
+                        vec4 KU = uViewProjection * vec4(p.x + 1., .004, p.y, 1.) - K0;
+                        vec4 KV = uViewProjection * vec4(p.x, .004, p.y + 1., 1.) - K0;
+                        vec2 lo = vec2(1e9), hi = vec2(-1e9);
+                        for (int i = 0; i < 8; i++) {
+                            vec2 g = o + ((i & 4) != 0 ? d : vec2(0.)) + vec2((i & 1) != 0 ? hs : -hs, (i & 2) != 0 ? hs : -hs);
+                            vec4 k = K0 + g.x * KU + g.y * KV;
+                            if (k.w <= .0001) return;
+                            vec2 n = k.xy / k.w;
+                            lo = min(lo, n); hi = max(hi, n);
+                        }
+                        if (hi.x < -1. || lo.x > 1. || hi.y < -1. || lo.y > 1.) return;
+                        vec2 px = (hi - lo) * .5 * uViewport;
+                        float size = max(px.x, px.y) + 2.;
+                        if (size > uPointMax) return;
+                        gl_Position = vec4((lo + hi) * .5, 0., 1.);
+                        gl_PointSize = size;
+                        vInv = inverse(mat3(KU.xyw, KV.xyw, K0.xyw));
+                        vZ = vec3(KU.z, KV.z, K0.z); vW = vec3(KU.w, KV.w, K0.w);
+                        vShape = vec4(o, d); vHalf = hs; vAlpha = alpha;
+                        // (About a pixel of soft edge: a tile's pixels here.)
+                        vSoft = 1. / max(.5, length(KU.xy / K0.w * .5 * uViewport));
+                    }`, `#version 300 es
+                    precision highp float;
+                    flat in mat3 vInv;
+                    flat in vec3 vZ, vW;
+                    flat in vec4 vShape;
+                    flat in float vHalf, vAlpha, vSoft;
+                    uniform vec2 uViewport;
+                    layout(location=0) out vec4 color;
+                    void main() {
+                        vec3 q = vInv * vec3(gl_FragCoord.xy / uViewport * 2. - 1., 1.);
+                        if (abs(q.z) < 1e-9) discard;
+                        vec2 g = q.xy / q.z - vShape.xy;
+                        // (How far inside the swept, slightly rounded square: its best place along the sweep.)
+                        float m = -1e9;
+                        for (int i = 0; i <= 8; i++) {
+                            vec2 a = abs(g - vShape.zw * (float(i) / 8.));
+                            a *= a;
+                            m = max(m, vHalf - sqrt(sqrt(a.x * a.x + a.y * a.y)));
+                        }
+                        if (m < -vSoft) discard;
+                        vec2 ab = g + vShape.xy;
+                        float z = vZ.z + ab.x * vZ.x + ab.y * vZ.y, w = vW.z + ab.x * vW.x + ab.y * vW.y;
+                        gl_FragDepth = clamp(z / w * .5 + .5, 0., 1.);
+                        color = vec4(0., 0., 0., vAlpha * smoothstep(-vSoft, vSoft, m));
+                    }`);
+                const P = this.columnShadowProgram;
+                this.columnShadowUniforms = P ? Object.fromEntries(['ViewProjection', 'Tile', 'LightNorm', 'StyleWidth', 'PointMax', 'Full', 'Visibility', 'Styles', 'Viewport', 'Light', 'Sweep']
+                    .map(n => [n, gl.getUniformLocation(P, 'u' + n)])) : null;
+            }
+            const P = this.columnShadowProgram, U = this.columnShadowUniforms;
+            if (!P) return;
+            this._columnStoreUpload(0, F);
+            // (Attribute 10 here: the close models' mask, the detail split's;
+            // the sprites' pass after this binds its own again.)
+            const close = C.detailMaskS;
+            if (close) {
+                if (!S.closeBuf) S.closeBuf = gl.createBuffer();
+                gl.bindBuffer(gl.ARRAY_BUFFER, S.closeBuf);
+                if (S.closeVersion !== C.detailMaskVersionS || S.closeRef !== close || S.closeN !== F.n) {
+                    gl.bufferData(gl.ARRAY_BUFFER, close.subarray(0, F.n), gl.DYNAMIC_DRAW);
+                    S.closeVersion = C.detailMaskVersionS; S.closeRef = close; S.closeN = F.n;
+                }
+                gl.enableVertexAttribArray(10); gl.vertexAttribPointer(10, 1, gl.UNSIGNED_BYTE, false, 0, 0);
+            } else { gl.disableVertexAttribArray(10); gl.vertexAttrib1f(10, 0); }
+            gl.useProgram(P);
+            gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, atlas.lookup); gl.uniform1i(U.Styles, 4);
+            gl.uniform1i(U.Visibility, 0);
+            gl.uniformMatrix4fv(U.ViewProjection, false, this.tmpViewProjection);
+            gl.uniform1f(U.Tile, C.tile); gl.uniform1f(U.LightNorm, Math.max(.001, C.lightNorm));
+            gl.uniform1f(U.StyleWidth, atlas.catalog.width);
+            gl.uniform1f(U.PointMax, this.columnPointMax || Math.min(256, gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)?.[1] || 256));
+            gl.uniform1i(U.Full, C.fullVisibility ? 1 : 0);
+            gl.uniform2f(U.Viewport, this.sceneTargetSize.width, this.sceneTargetSize.height);
+            // (The close ones' light: renderer.js DEFAULT_SHADOW_DIR_X/Y on the
+            // ground, SHADOW_LIGHT_DIRECTION's height.)
+            const dl = Math.hypot(-.42, .31);
+            gl.uniform3f(U.Light, -.42 / dl, SHADOW_LIGHT_DIRECTION[1], .31 / dl);
+            const mapped = this.graphicsOptions && (this.graphicsOptions.shadows === 'detailed' || this.graphicsOptions.shadows === 'high');
+            gl.uniform1f(U.Sweep, mapped ? 1 : 0);
+            gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.NONE]);
+            gl.enable(gl.DEPTH_TEST); gl.depthMask(false);
+            gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+            gl.drawArrays(gl.POINTS, 0, F.n);
+            gl.disable(gl.BLEND); gl.depthMask(true);
+            // (The sprites' own mask again, as their pass left it last.)
+            if (S.maskBuf && S.maskRef) { gl.bindBuffer(gl.ARRAY_BUFFER, S.maskBuf); gl.enableVertexAttribArray(10); gl.vertexAttribPointer(10, 1, gl.UNSIGNED_BYTE, false, 0, 0); }
+            gl.activeTexture(gl.TEXTURE0);
+        }
         drawFrameColumns(C, snapshot) {
             const gl = this.gl;
             const atlas = this.getColumnAtlas();
@@ -8870,6 +9038,7 @@
             const models = this.drawColumnModels(C,snapshot,atlas);
             gl.activeTexture(gl.TEXTURE0);
             gl.bindTexture(gl.TEXTURE_2D, this.columnVisibilityTexture);
+            if (!snapshot.flat2d && C.structures && (!this.graphicsOptions || this.graphicsOptions.shadows !== 'off')) this.drawColumnShadows(C, atlas);
             gl.useProgram(this.columnProgram);
             if (atlas) {
                 for (const [unit,name,uniform] of [[1,'color','Sprites'],[3,'meta','Meta'],[4,'lookup','Styles']]) {

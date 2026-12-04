@@ -6070,6 +6070,37 @@ function initCameraSpeedControl() {
         saveUiSettingsToStorage();
     });
 }
+// The top bar's brightness: a power of two of the picture's gain (-1..1, 0 the
+// middle: the picture as drawn, 50% to 200%), 2D and 3D alike (renderer3d.js
+// viewExposure: the final pass's gain, white stays white).
+let displayBrightness = 0;
+
+function initBrightnessControl() {
+    const input = document.getElementById('brightness');
+    if (!input) return;
+    const control = input.parentElement;
+    const output = control.querySelector('output');
+    const sync = () => {
+        input.value = String(displayBrightness);
+        const text = Math.round(Math.pow(2, displayBrightness) * 100) + '%';
+        output.textContent = text + ' ☀';
+        input.setAttribute('aria-valuetext', text);
+        const position = (displayBrightness + 1) / 2 * 100;
+        control.style.setProperty('--position', position + '%');
+        control.dataset.labelSide = position < 40 ? 'after' : 'before';
+        control.dataset.edge = displayBrightness <= -1 ? 'min' : displayBrightness >= 1 ? 'max' : '';
+    };
+    sync();
+    input.addEventListener('input', () => {
+        const value = Number(input.value);
+        if (!Number.isFinite(value)) return;
+        displayBrightness = Math.max(-1, Math.min(1, Math.round(value * 20) / 20));
+        sync();
+        saveUiSettingsToStorage();
+    });
+    // (Double click: back to the middle.)
+    input.addEventListener('dblclick', () => { displayBrightness = 0; sync(); saveUiSettingsToStorage(); });
+}
 // Start promptly from rest, but ease velocity through direction changes.
 // Both rendered frames and the compositor slide integrate this same curve.
 // Releasing every key keeps the shorter glide to a stop.

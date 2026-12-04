@@ -4300,7 +4300,15 @@ function _makeColumnLodCatalog() {
     if (_columnLodCatalog?.key === key) return _columnLodCatalog;
     const styleKey=JSON.stringify(types.map(([,type])=>[type,BASE_UNIT_STATS[type],BASE_CARD_TYPES[type]]));
     const width = 2 ** Math.ceil(Math.log2(Math.max(2,...types.map(([code])=>code+1)))), styles = [];
-    const lookup = new Float32Array(width * 8 * 4);
+    // (Rows 0-7: a row's styles, as below. Rows 8-15: the same row's model as
+    // drawn, [height, footprint width] in tiles: the far structures' drop
+    // shadows, renderer3d.js drawColumnShadows.)
+    const lookup = new Float32Array(width * 16 * 4);
+    const shape = (row, code, style, preserve) => {
+        const at = ((row + 8) * width + code) * 4;
+        lookup[at] = .94 * style.scaleY * (preserve ? 1 : style.bakeHeight || 1);
+        lookup[at + 1] = .94 * style.scaleX;
+    };
     function add(row, code, style) {
         if (!style.unit) style.drawOwnerRim = (g, color) => {
             // Same tile capture and padding as get3DExact2DTexture (96px).
@@ -4319,6 +4327,7 @@ function _makeColumnLodCatalog() {
             lookup[at] = styles.length * 81 + 1;lookup[at+1]=style.snake?-1:preserve;
             lookup[at+2] = style.bakeHeight * (style.mounted ? -1 : 1);
             lookup[at+3] = style.isFlying ? (style.isWorker?.36:.30) : 0;
+            shape(row, code, style, style.preserveModelHeight || style.isFlying || style.mounted);
         }
         styles.push(style);
     }
@@ -4370,6 +4379,7 @@ function _makeColumnLodCatalog() {
             lookup[(row*width+code)*4+2]=1;
             styles.push({modelKey:type+'_mine_'+(active?'active':'empty'),type,color,neutral:true,scaleX:.9/.94,scaleY:.35/.94,
                 draw(g){g.drawImage(type==='astar'?_getAstarMineTileSprite(active):_getGoldMineTileSprite(active),0,0,64,64);}});
+            shape(row, code, styles[styles.length - 1], true);
         }
     }
     if(_columnLodStyleCatalog?.key!==styleKey)_columnLodStyleCatalog={key:styleKey,styles};

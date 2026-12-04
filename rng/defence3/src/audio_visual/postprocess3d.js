@@ -153,6 +153,7 @@
         uniform float uShadowTexel;
         uniform float uShadowWorldTexel;
         uniform vec3 uLightDir;
+        uniform float uExposure;
         ${DEPTH_GLSL}
         out vec4 outColor;
         float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
@@ -271,7 +272,15 @@
                 float l = luma(c);
                 c = mix(vec3(l), c, 1.04) * vec3(1.02, 1.0, 0.97);
                 vec2 v = vUv - 0.5;
-                c *= 1.0 - 0.32 * smoothstep(0.18, 0.62, dot(v, v));
+                c *= 1.0 - 0.2 * smoothstep(0.18, 0.62, dot(v, v));
+            }
+        #endif
+        #ifdef EXPOSURE
+            {
+                // The player's brightness: every tone lifted (or lowered) by the
+                // gain uExposure, white stays white.
+                c = clamp(c, 0.0, 1.0);
+                c = c * uExposure / (1.0 + (uExposure - 1.0) * c);
             }
         #endif
             outColor = vec4(c, 1.0);
@@ -322,13 +331,16 @@
                 bloom: !!options.bloom,
                 grade: !!options.grade,
                 // Shadow-mapped modes: the tap count (0 = none).
-                shadowmap: !flat && (options.shadows === 'detailed' || options.shadows === 'high') ? (options.shadows === 'high' ? 16 : 9) : 0
+                shadowmap: !flat && (options.shadows === 'detailed' || options.shadows === 'high') ? (options.shadows === 'high' ? 16 : 9) : 0,
+                // The player's brightness (frame.exposure, the top bar's slider).
+                exposure: true
             };
         }
 
         isActive(options, flat) {
             let f = this.features(options, flat);
-            for (let k in f) if (f[k]) return true;
+            // (The brightness alone needs no pass: the plain blit has it too.)
+            for (let k in f) if (f[k] && k !== 'exposure') return true;
             return false;
         }
 
@@ -496,6 +508,7 @@
                 gl.uniform2f(u.uNearFar, frame.near, frame.far);
             }
             if (u.uOutlineScale) gl.uniform1f(u.uOutlineScale, Math.max(1, Math.round(frame.pixelRatio || 1)));
+            if (u.uExposure) gl.uniform1f(u.uExposure, frame.exposure || 1);
             if (u.uSharpen) gl.uniform1f(u.uSharpen, GRAPHICS_SHARPEN_AMOUNT[String(options.sharpen)] || GRAPHICS_SHARPEN_AMOUNT.true);
             if (u.uShadowMap && frame.shadow) {
                 gl.activeTexture(gl.TEXTURE4);

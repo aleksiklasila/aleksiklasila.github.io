@@ -437,7 +437,7 @@ function _ipsShow(el, on) { on = !!on; if (el._h !== !on) { el.hidden = !on; el.
 function _ipsAttr(el, k, v) { v = String(v); const c = el._a || (el._a = {}); if (c[k] !== v) { el.setAttribute(k, v); c[k] = v; } }
 function _ipsCss(el, css) { if (el._css !== css) { el.style.cssText = css; el._css = css; } }
 function _ipsColor(el, c) { if (el._c !== c) { el.style.color = c; el._c = c; } }
-const _ivFrac = (a, b, d = 0) => formatBigNumber(a, d) + '/​' + formatBigNumber(b, d);
+const _ivFrac = (a, b, d = 1) => formatBigNumber(a, d) + '/​' + formatBigNumber(b, d);
 function _ipsRow(S, id, show, base, eff) {
     const R = S.rows[id];
     if (!R) return;
@@ -467,7 +467,14 @@ function infoPanelStaticRender(panel) {
     _infoPackSync();
     _ipsApply(panel);
 }
+// (Its page-side numbers in one format whoever calls: updateInfoPanel's pass set the suffix threshold to 1000, the
+// packer's message left the default (1M, as the packer's own texts), and 1460 flickered "1.5K" / "1460".)
 function _ipsApply(panel) {
+    const prev = activeFormatBigNumberSuffixStart;
+    activeFormatBigNumberSuffixStart = null;
+    try { _ipsApplyNow(panel); } finally { activeFormatBigNumberSuffixStart = prev; }
+}
+function _ipsApplyNow(panel) {
     const R = _ipk.rows, cat = _ips.cat;
     const totalSel = selectedEntities.length + selectedUnits.length;
     if (totalSel === 0) {
