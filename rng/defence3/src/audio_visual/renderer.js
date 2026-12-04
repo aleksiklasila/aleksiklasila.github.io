@@ -27,13 +27,6 @@ const DRAW_Z_STRUCTURES = 400;
 const DRAW_Z_UNITS = 300;
 const DRAW_Z_PARTICLES = 200;
 const DRAW_Z_OVERLAY = 100;
-const renderer3dLayerConfigs = [
-    { z: DRAW_Z_BACKGROUND, key: 'background', slices: 1, thickness: 0.02, opacity: 1 },
-    { z: DRAW_Z_STRUCTURES, key: 'structures', slices: 14, thickness: 0.05, opacity: 1 },
-    { z: DRAW_Z_UNITS, key: 'units', slices: 10, thickness: 0.032, opacity: 1 },
-    { z: DRAW_Z_PARTICLES, key: 'particles', slices: 6, thickness: 0.016, opacity: 0.95 },
-    { z: DRAW_Z_OVERLAY, key: 'overlay', slices: 4, thickness: 0.012, opacity: 0.9 }
-];
 let renderer3dLayerCanvases = new Map();
 let renderer3dLayerContexts = new Map();
 let renderer3dLayerStats = new Map();
@@ -53,7 +46,6 @@ function clearGameplayVisibilityCache() {
     resetVisibilityCoverage();
 }
 const visibilityGridPoolByPlayer = new Map();
-const VISIBILITY_LIGHT_CELL_SIZE = 4;
 const VISIBILITY_LIGHT_NORMALIZATION_RANGE = 6;
 const VISIBILITY_LIGHT_MAX_CHANGE_PER_SECOND = VISIBILITY_LIGHT_NORMALIZATION_RANGE;
 const VISIBILITY_FADE_MAX_CHANGE_PER_SECOND = VISIBILITY_LIGHT_NORMALIZATION_RANGE * 0.5;
@@ -831,55 +823,6 @@ function get3DExact2DMineTexture(kind, amount) {
     });
 }
 
-function get3DUnitSideVisualizationVariant(unit) {
-    let unitType = String((unit && unit.unitType) || 'norm');
-    switch (unitType) {
-        case 'collector': return 'collector';
-        case 'astar_collector': return 'astar_collector';
-        case 'builder_unit': return 'builder_unit';
-        case 'healer_unit': return 'healer_unit';
-        case 'researcher_unit': return 'researcher_unit';
-        case 'salvager_unit': return 'salvager_unit';
-        case 'king': return 'king';
-        case 'snake': return 'snake';
-        case 'flying':
-        case 'scout': return 'tower_watch';
-        case 'tank':
-        case 'boss': return 'barrack';
-        case 'fire_resistant': return 'tower_fire';
-        case 'water_resistant': return 'tower_water';
-        case 'ice_resistant': return 'tower_ice';
-        case 'poison_resistant': return 'tower_poison';
-        case 'laser_resistant': return 'tower_laser';
-        default: return 'unit_default';
-    }
-}
-
-function get3DTowerSideVisualizationVariant(tower) {
-    switch (String((tower && tower.type) || '')) {
-        case 'watch_tower': return 'tower_watch';
-        case 'laser': return 'tower_laser';
-        case 'sniper': return 'tower_sniper';
-        case 'fire': return 'tower_fire';
-        case 'water': return 'tower_water';
-        case 'poison': return 'tower_poison';
-        case 'ice': return 'tower_ice';
-        case 'sand_gun': return 'tower_sand';
-        case 'elements': return 'tower_elements';
-        default: return 'tower_default';
-    }
-}
-
-function get3DSpawnerSideVisualizationVariant(spawner) {
-    switch (String((spawner && spawner.type) || '')) {
-        case 'astar_spawner': return 'spawner_astar';
-        case 'salvager': return 'spawner_salvager';
-        case 'builder_spawner': return 'builder_unit';
-        case 'healer_spawner': return 'spawner_healer';
-        case 'research': return 'spawner_research';
-        default: return 'spawner_energy';
-    }
-}
 
 // Rear landmarks reach about .86 world units, matching the portal lintel.
 // Workshop meshes use a 1.39-high landmark at this scale; decks stay low.
@@ -889,20 +832,6 @@ function get3DStructureModelHeight(type) {
     return 0.62;
 }
 
-function get3DFloorItemSideVisualizationVariant(item) {
-    switch (String((item && item.type) || '')) {
-        case 'farm': return 'farm';
-        case 'astar_farm': return 'astar_farm';
-        case 'mine': return 'floor_mine';
-        case 'lava': return 'lava';
-        case 'water_puddle': return 'water_puddle';
-        case 'poison_puddle': return 'poison_puddle';
-        case 'ice_patch': return 'ice_patch';
-        case 'sand': return 'tower_sand';
-        case 'house': return 'house';
-        default: return 'unit_default';
-    }
-}
 
 function draw3DSpriteIntoTopTexture(g, sprite, inset = 8) {
     if (!g || !sprite) return;
@@ -4619,7 +4548,6 @@ const STRUCT_DETAIL_BUDGET = 600;
 function _detailWeights(scores, picked, budget) {
     return new Map(picked.map(i => [i,255]));
 }
-let _structDetailMode = false;
 let _structDetailPx = new Float32Array(0);
 let _structDetailPrevious = null, _structDetailVersion = 0;
 let _structDetailCache = null;
@@ -5333,7 +5261,6 @@ function _minimapStaticTilesDrain() {
 // The minimap only needs a few updates a second. Redraw it immediately when
 // the camera moves (so the viewport box tracks panning), otherwise at ~10 Hz.
 let _minimapLastDrawMs = -Infinity;
-let _minimapLastCameraKey = '';
 let _minimapContentCanvas = null;
 let _minimapContentGrid = null;
 let _minimapContentMode = '';
@@ -5938,7 +5865,6 @@ function _visibilityPoolGrid(pool, k, pid) {
 let _visibilityJobs = null;
 // The area layout as the visibility kernel reads it (rebuilt when it changes).
 let _visibilityKernelAreaKey = null;
-const _visAreaP = new Float64Array(4);
 function _visibilityKernelAreas() {
     let key = _visibilityKernelAreaKey;
     if (key && key.grid === areaIdGrid && key.cells === gridCellsByArea && key.nb === areaNeighborIds && key.byId === _areaById
@@ -6158,14 +6084,6 @@ function _visCoverEnsure() {
 }
 
 
-// Which of the 3x3 zones of its tile a coordinate pair is in: the zone and
-// the tile decide which tiles the +-0.3 tile window covers.
-function visWindowZone(wx, wy) {
-    let fx = wx / TILE, fy = wy / TILE, rx = fx - Math.floor(fx), ry = fy - Math.floor(fy);
-    return (rx < .3 ? 0 : rx < .7 ? 1 : 2) * 3 + (ry < .3 ? 0 : ry < .7 ? 1 : 2);
-}
-
-
 // Sources change the cover only through its runs (the units' and the
 // buildings' sight from the columns and the structure table: kernels):
 // these hooks of the JavaScript that registered them are no-ops now.
@@ -6173,7 +6091,6 @@ function visCoverHoldBegin() {}
 function visCoverHoldEnd() {}
 function visCoverHoldReset() {}
 function visCoverOnBuildingChanged() {}
-function visCoverSlotWindow() { return true; }
 
 // Per tick: the cover's run (units and buildings, kernels; at once after a
 // reset, every peer resets on the same tick: clearGameplayVisibilityCache).
@@ -6364,9 +6281,6 @@ function _visCoverUnitsCommit() {
 const _visCommitP = new Float64Array(4);
 let _visVT = null;
 function _visCoverVT(np) { if (!_visVT || _visVT.length < np || !simHeapHas(_visVT)) _visVT = simSharedArray(Int32Array, Math.max(16, np)); return _visVT; }
-// Each area's tiles (y * GRID_W + x) as offsets and a list in the heap, made
-// again when the areas are (gridCellsByArea replaced or resized).
-const _visAreaCsr = { for: null, n: -1, off: null, tiles: null };
 function _visAreaTiles() {
     return _mapAreas;
 }
@@ -7226,10 +7140,6 @@ function _presentGuardApply() {
     if (document.body) document.body.classList.toggle('present-paced', on);
     if (on && _cameraSlideActive) _stopCameraSlide();
 }
-// The display's own rate, when the guard found it (0: not known).
-function presentGuardRate() {
-    return _presentGuard.rate;
-}
 
 // ?render=0 (measurement): no frame drawn, the simulation's heartbeat and ticks as on a left-out frame.
 const _renderOff = typeof location !== 'undefined' && /[?&]render=0(?:&|$)/.test(location.search);
@@ -7576,9 +7486,6 @@ function updateDefaultToggleButtons() {
 // (Groups are always by type: the old "Collapse Same Type" toggle is gone.)
 function updateIgnoreLevelButton() {}
 
-function formatPurchaseMultiplier(value) {
-    return value >= 1024 ? `${Math.floor(value / 1024)}k` : String(value);
-}
 
 function updatePurchaseMultiplierBars() {
     const bar = document.getElementById('build-multiplier-bar');
@@ -7595,15 +7502,6 @@ function updatePurchaseMultiplierBars() {
     bar.innerHTML = countBarHtml(level, 1, maxLevel, { type: 'build' }, 'Build level and stack count', 'L');
 }
 
-function queueResizeForEachActiveUnitSubgroup(mode) {
-    if (typeof UNIT_RESIZE_ENABLED !== 'undefined' && !UNIT_RESIZE_ENABLED) return;
-    let activeUnits = getActiveUnits();
-    if (!activeUnits || activeUnits.length === 0) return;
-    // (One command for the selection: the simulation splits it by subgroup,
-    // main.js resizeUnitGroup bySub.)
-    queueAction({ action: 'resizeUnitGroup', unitIds: activeUnits.map(u => u.id), mode, bySub: true, byLevel: !ignoreLevelSubgroups });
-    setTimeout(updateInfoPanel, 50);
-}
 
 function getNextLevelUpgradeInfo(item) {
     let stacks = Math.max(1, item.stacks || 1);
@@ -7794,10 +7692,6 @@ function structStatusTick() {
     // (Towers, barracks, spawners: in tile order too; few a tick.)
     if (out.dead) out.dead.sort((a, b) => (a.gy * GRID_W + a.gx) - (b.gy * GRID_W + b.gx));
     return out;
-}
-// (Whether a structure has something running: tests and the interface.)
-function thingStatusPending(e) {
-    return e.burning > 0 || e.poisoned > 0 || e.frozen > 0 || e.wet > 0 || e.sandy > 0 || e.watched > 0 || (e.energy !== undefined && e.energy <= 0);
 }
 function tickStatusEffects(target) {
     if (!target) return false;
@@ -8291,66 +8185,6 @@ function ensureRenderer3DLayerCanvas(z) {
     return { canvas: layerCanvas, ctx: layerCtx };
 }
 
-function beginRenderer3DLayerCapture() {
-    for (let config of renderer3dLayerConfigs) {
-        let layer = ensureRenderer3DLayerCanvas(config.z);
-        layer.ctx.setTransform(1, 0, 0, 1, 0, 0);
-        layer.ctx.clearRect(0, 0, layer.canvas.width, layer.canvas.height);
-        layer.ctx.globalAlpha = 1;
-        layer.ctx.globalCompositeOperation = 'source-over';
-        layer.ctx.filter = 'none';
-        layer.ctx.imageSmoothingEnabled = false;
-        renderer3dLayerStats.set(config.z, { commandCount: 0 });
-    }
-}
-
-function build3DLayerFrameData() {
-    let layers = [];
-    if (bgCanvas) {
-        layers.push({
-            key: 'background',
-            canvas: bgCanvas,
-            slices: 1,
-            thickness: 0.02,
-            opacity: 1
-        });
-    } else {
-        let fallbackBackground = renderer3dLayerCanvases.get(DRAW_Z_BACKGROUND);
-        if (fallbackBackground) {
-            layers.push({
-                key: 'background',
-                canvas: fallbackBackground,
-                slices: 1,
-                thickness: 0.02,
-                opacity: 1
-            });
-        }
-    }
-
-    for (let config of renderer3dLayerConfigs) {
-        if (config.z === DRAW_Z_BACKGROUND && bgCanvas) continue;
-        let stats = renderer3dLayerStats.get(config.z);
-        let canvasForLayer = renderer3dLayerCanvases.get(config.z);
-        if (!canvasForLayer || !stats || stats.commandCount <= 0) continue;
-        layers.push({
-            key: config.key,
-            canvas: canvasForLayer,
-            slices: config.slices,
-            thickness: config.thickness,
-            opacity: config.opacity
-        });
-    }
-
-    if (layers.length <= 0) return null;
-    return {
-        layers,
-        viewportWidth: viewW,
-        viewportHeight: viewH,
-        camera: {
-            zoom: camera.zoom
-        }
-    };
-}
 
 function drawLevelTextCache(ctx, target, x, y) {
     if (!target || !target.textCanvas || !target._textCanvasScale) return;

@@ -1078,10 +1078,6 @@ function _getResourceCollectorConfigForSpawnerType(spawnerType) {
     return resourceKey ? getResourceTypeConfig(resourceKey) : null;
 }
 
-function _getGatherTargetNearForCollectorWorkerType(workerType, worldX, worldY, owner, radius = 22) {
-    let cfg = getResourceCollectorConfigByWorkerType(workerType);
-    return cfg ? _getResourceCollectorGatherTargetNear(worldX, worldY, owner, cfg, radius) : null;
-}
 
 function _getGatherTargetAtForCollectorWorkerType(workerType, gx, gy, owner, preferredType = null) {
     let cfg = getResourceCollectorConfigByWorkerType(workerType);
@@ -3454,28 +3450,11 @@ function initInput() {
     }
 }
 
-// Shared group path searches (one reverse search per destination) are
-// limited per player per tick; groups over the limit wait as pending paths
-// and are routed on the next ticks by the deferred resolver, in order. A
-// many-point rally of a big army is then spread over a few ticks instead of
-// one very long tick.
-const GROUP_PATH_SEARCHES_PER_PLAYER_TICK = 2;
 // A unit waits at most this many ticks for its group's shared search, then
 // searches on its own (u._awaitGroupPath holds the tick it waits until).
 const GROUP_PATH_WAIT_TICKS = 20;
 let _groupPathSearchTick = -1;
-let _groupPathSearchesByPlayer = new Map();
 
-// Commands are processed before gameTick advances gameTime; the resolver runs
-// after (inTick): both count against the same tick.
-function _takeGroupPathSearch(playerId, inTick = false) {
-    let tick = inTick ? gameTime - 1 : gameTime;
-    if (_groupPathSearchTick !== tick) { _groupPathSearchTick = tick; _groupPathSearchesByPlayer.clear(); }
-    let used = _groupPathSearchesByPlayer.get(playerId) || 0;
-    if (used >= GROUP_PATH_SEARCHES_PER_PLAYER_TICK) return false;
-    _groupPathSearchesByPlayer.set(playerId, used + 1);
-    return true;
-}
 
 // Whether a unit on tile (gx, gy) can walk into path region `region`: its
 // tile is in it, or (standing on a blocked tile, which it may leave) a
@@ -4422,14 +4401,6 @@ function _orderSeqNext() {
     if (_orderSeq >= 0x7ffffff0) { const c = _orderCols(); if (c) c.ordSq.fill(0); _orderSeq = 0; }
     return ++_orderSeq;
 }
-// An action's ids, each once in the order given (a set given with it: its
-// order): _actionCleanIds' (slot stamps).
-function _actionDistinctIds(a) {
-    if (a._idsDistinct && a._idsDistinct === a.unitIds) return a.unitIds;
-    const d = Object.getOwnPropertyDescriptor(a, 'unitIdSet');
-    if (d && !d.get && d.value) return Array.from(d.value);
-    return _actionCleanIds(a.unitIds || []);
-}
 // A command's units off their queued move orders by the kernel (wasm/src/ord.rs
 // k_order_drop): its prepared ids (else its ids), the entries' counts back.
 function _orderDropKernel(a, playerId) {
@@ -4702,8 +4673,6 @@ function _idsDecode(s, max, write = true, sort = false) {
     simRustDirect('k_ids_decode', [Q.bytes, Q.ids, Q.cnt, Q.keysOut], D);
     return Q.cnt[4];
 }
-// (An action's id count where the simulation runs: by the kernel.)
-function _actionIdsCountSim(s) { return typeof _simWasmX !== 'undefined' && _simWasmX !== null ? _idsDecode(s, ACTION_MAX_UNIT_IDS, false) : actionIdsCount(s); }
 function _queueGroupMoveOrder(a, playerId, cmd) {
     const due = currentTick + ORDER_DRAIN_STEPS - 1;
     if (typeof a._uidz === 'string') {
@@ -4891,13 +4860,6 @@ function orderQueueRemapSlots(map) {
     if (!_oq) return;
     const R = _oq.ring;
     for (const e of _orderQueue) for (let i = e.ro + e.next, end = e.ro + e.rn; i < end; i++) { const s = R[i]; R[i] = s >= 0 && s < map.length ? map[s] : -1; }
-}
-// (Units moved by the online relayout, sim_unit_state.js
-// simUnitStateRelayoutStep: fwd per old slot its new one, -1 not moved.)
-function orderQueueRemapFwd(fwd) {
-    if (!_oq || !_orderQueue.length) return;
-    const R = _oq.ring;
-    for (const e of _orderQueue) for (let i = e.ro + e.next, end = e.ro + e.rn; i < end; i++) { const s = R[i]; if (s >= 0 && s < fwd.length && fwd[s] >= 0) R[i] = fwd[s]; }
 }
 function resetOrderQueue() {
     _ordPick.rows = 0; _ordPick.list.length = 0; if (_ordPick.hdr) _ordPick.hdr[0] = 0;
@@ -8209,9 +8171,6 @@ function computeLockstepStateDigest(tick) {
     return digest;
 }
 
-function computeLockstepStateHash(tick) {
-    return computeLockstepStateHashFast(tick);
-}
 
 // Exact-lockstep debug mode: freeze the match at the first inconsistency so
 // it can be inspected, instead of recovering.
@@ -8265,10 +8224,6 @@ function requestHardLockstepResync(tick, reason = 'tick timeout', now = performa
     return true;
 }
 
-function maybeRequestHardLockstepResync(now, tick, reason = 'tick timeout') {
-    if (isHost || !isMultiplayer || !gameStarted || matchStartWaitingForReady || lockstepResyncPauseActive) return;
-    requestHardLockstepResync(tick, reason, now);
-}
 
 // Guest: validate and commit the bundles the host sent.
 function processDeferredGuestLockstepWindow(now, tick) {

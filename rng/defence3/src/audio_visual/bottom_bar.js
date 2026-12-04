@@ -82,9 +82,6 @@ function _bbThingCategory(kind, key) {
     return 'other';
 }
 
-function _bbThingColor(kind, key) {
-    return BB_CATEGORY[_bbThingCategory(kind, key)].color;
-}
 
 function _bbTaskStatId(t) {
     return `${t.kind}:${t.key}:${t.statKey}`;

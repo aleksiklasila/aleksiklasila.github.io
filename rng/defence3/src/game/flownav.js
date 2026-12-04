@@ -26,7 +26,6 @@
 // new build (on every peer at the same tick), so it may be computed ahead,
 // off the simulation thread.
 
-const NAV_UNREACHED = 0xFFFF;
 const NAV_PROFILE_GROUND = 0, NAV_PROFILE_AIR = 1;
 // The builders' walk class (navProfileOf): builders and salvagers of every
 // player walk over every player's structure (_navClassWalls: their work is
@@ -164,8 +163,6 @@ function navReserve() {
     if (typeof simHeapLazyRange === 'function') for (const L of S.slots) for (const e of L) simHeapLazyRange(e.a, 0);
     S.W = W; S.H = H; S.cur = prev;
 }
-// The slots' bytes in all (the memory budget: data_static.js).
-function navReserveBytes() { let n = 0; if (_navSlots.slots) for (const L of _navSlots.slots) for (const e of L) n += e.a.length; return n; }
 // The slot a new build of the profile takes (null: none, heap arrays).
 function _navSlotTake(profile) {
     const S = _navSlots;
@@ -382,7 +379,6 @@ function navBuildFinish(b) {
     return nav;
 }
 
-const _navNoCost = new Uint8Array(0);
 // The next tile from t toward dest on profile p's atlas (-1 none): the
 // movement kernel's (atlas.rs nav_atlas_step).
 function navAtlasStep(nav, t, dest) {
@@ -403,7 +399,6 @@ function _navAtlasPtrs(nav) {
     }
     return c;
 }
-
 
 
 function _navClusterOf(t, W, C, cw) { const x = t % W, y = (t - x) / W; return ((y / C) | 0) * cw + ((x / C) | 0); }
@@ -434,7 +429,6 @@ class _NavHeap {
         return top;
     }
 }
-const _NavQueue = _NavHeap;
 
 // ---- The installed builds (per profile) ----
 let _nav = new Array(NAV_PROFILES).fill(null);
@@ -455,7 +449,6 @@ function navFieldsFlush() {
 }
 // After a restore: the substitutes the waiting units asked for, again.
 function navFieldsRestore() { navSubstitutesRestore(); }
-let _navQ = null;
 
 function navWallTable(profile) {
     if (profile === NAV_PROFILE_AIR) return _airWallTable();

@@ -354,11 +354,6 @@ function replaceObjectContents(target, source) {
     for (let k of Object.keys(source)) target[k] = cloneJsValue(source[k]);
 }
 
-function replaceArrayContents(target, source) {
-    if (!Array.isArray(target) || !Array.isArray(source)) return;
-    target.length = 0;
-    for (let item of source) target.push(cloneJsValue(item));
-}
 
 function stringifyJsLike(value, depth = 0) {
     const pad = '  '.repeat(depth);

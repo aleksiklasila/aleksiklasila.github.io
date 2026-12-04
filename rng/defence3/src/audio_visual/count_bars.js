@@ -11,7 +11,85 @@ let countCtrlHeld = false;
 let countHoverInput = null;
 
 function countBarBusy(root) {
-    return !!(activeCountBar && activeCountBar.isConnected && root && root.contains(activeCountBar));
+    const held = el => !!(el && el.isConnected && root && root.contains(el));
+    return held(activeCountBar) || held(rangeEdit && rangeEdit.input);
+}
+
+// Right click on any slider (menus, panels, settings): a number field over it, "min / value / max". Typing
+// changes nothing; Enter or a click elsewhere sets the value (clamped, on the slider's steps, never under a
+// research bar's completed level), Esc leaves it as it was. The slider then fires its own input and change.
+let rangeEdit = null;
+
+function rangeEditClose(commit) {
+    const ed = rangeEdit;
+    if (!ed) return;
+    rangeEdit = null;
+    const { input, box, el, field } = ed;
+    el.remove();
+    box.classList.remove('range-editing');
+    if (!commit || !input.isConnected) return;
+    const text = field.value.trim();
+    let v = Number(text);
+    if (!text || !Number.isFinite(v)) return;
+    const min = Number(input.min), max = Number(input.max), step = Number(input.step) || 1;
+    const decimals = (String(input.step).split('.')[1] || '').length;
+    v = Math.max(Number(input.dataset.floor) || min, Math.min(max, v));
+    v = Number((min + Math.round((v - min) / step) * step).toFixed(decimals));
+    if (v > max) v -= step;
+    if (String(v) === input.value) return;
+    input.value = String(v);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function rangeEditOpen(input) {
+    rangeEditClose(true);
+    hideCountTooltip();
+    // (A count bar's whole control: its own min and max labels; any other slider: itself.)
+    const box = input.closest('.count-control') || input;
+    const label = (cls, v) => { const s = box !== input && box.querySelector(cls); return s ? s.textContent : String(v); };
+    const el = document.createElement('span');
+    el.className = 'range-edit';
+    el.innerHTML = '<span class="range-edit-min"></span><span class="range-edit-sep">/</span><input type="text" inputmode="decimal" autocomplete="off" spellcheck="false"><span class="range-edit-sep">/</span><span class="range-edit-max"></span>';
+    el.children[0].textContent = label('.count-min', input.min);
+    el.children[4].textContent = label('.count-max', input.max);
+    const field = el.children[2];
+    field.value = input.value;
+    field.setAttribute('aria-label', (input.getAttribute('aria-label') || input.dataset.label || 'Value') + ' (' + input.min + ' to ' + input.max + ')');
+    // (Over the slider, in its own positioned parent: scrolls with it, also inside dialogs.)
+    box.insertAdjacentElement('afterend', el);
+    el.style.left = box.offsetLeft + 'px';
+    el.style.top = box.offsetTop + 'px';
+    el.style.minWidth = box.offsetWidth + 'px';
+    el.style.height = Math.max(18, box.offsetHeight) + 'px';
+    box.classList.add('range-editing');
+    const negative = Number(input.min) < 0, fraction = !Number.isInteger(Number(input.step) || 1);
+    field.addEventListener('input', () => {
+        let t = field.value.replace(fraction ? /[^0-9.\-]/g : /[^0-9\-]/g, '');
+        t = (negative && t.startsWith('-') ? '-' : '') + t.replace(/-/g, '');
+        const dot = t.indexOf('.');
+        if (dot >= 0) t = t.slice(0, dot + 1) + t.slice(dot + 1).replace(/\./g, '');
+        if (t !== field.value) field.value = t;
+    });
+    field.addEventListener('keydown', ev => {
+        ev.stopPropagation();
+        if (ev.key === 'Enter') { ev.preventDefault(); rangeEditClose(true); }
+        else if (ev.key === 'Escape' || ev.key === '§') { ev.preventDefault(); rangeEditClose(false); }
+    });
+    field.addEventListener('blur', () => { if (rangeEdit && rangeEdit.field === field) rangeEditClose(true); });
+    rangeEdit = { input, box, el, field };
+    field.focus();
+    field.select();
+}
+
+if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('contextmenu', ev => {
+        const input = ev.target instanceof Element && ev.target.closest('input[type="range"]');
+        if (!input) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (!input.disabled) rangeEditOpen(input);
+    }, true);
 }
 
 function countBarLabel(value, prefix) {
@@ -37,7 +115,7 @@ function countBarHtml(value, min, max, spec, label, prefix = '', disabled = fals
 function countControlTooltipHtml(spec, value, label, prefix, baseline) {
     const cell = (className, text) => `<span class="${className}">${_escapeHtml(text)}</span>`;
     if (spec.type === 'research' || spec.type === 'preset-research') {
-        const stats = spec.stats || [{ ...parseStartingThingId(spec.thingId), statKey: spec.statKey }];
+        const stats = spec.stats;
         let html = '<div class="count-tooltip-things">';
         for (const stat of stats) {
             html += '<div class="count-tooltip-thing">';
@@ -46,7 +124,8 @@ function countControlTooltipHtml(spec, value, label, prefix, baseline) {
                 const entry = getResearchStatEntry(stat.kind, stat.key, stat.statKey);
                 html += `<div class="count-tooltip-heading">${_escapeHtml((thing ? thing.label : stat.key) + ' · ' + (entry ? entry.label : stat.statKey))}</div>`;
             }
-            const current = spec.type === 'research' ? getPlayerResearchLevel(spec.owner, stat.kind, stat.key, stat.statKey) : baseline;
+            const current = spec.type === 'research' ? getPlayerResearchLevel(spec.owner, stat.kind, stat.key, stat.statKey)
+                : getStartingResearchLevel(getStartingThingId(stat.kind, stat.key), stat.statKey);
             const target = Math.max(current, value);
             // Presets may decrease research. In-game research cannot undo
             // completed levels; the middle column belongs to this exact task.
@@ -285,8 +364,8 @@ function commitCountBar(input) {
         }
     } else if (spec.type === 'preset-research' || spec.type === 'preset-spawn') {
         if (isMultiplayer && !isHost) return;
-        if (spec.type === 'preset-research') setStartingResearchLevel(spec.thingId, spec.statKey, value);
-        else setStartingSpawnCount(spec.thingId, spec.level, value);
+        if (spec.type === 'preset-research') for (const s of spec.stats) setStartingResearchLevel(getStartingThingId(s.kind, s.key), s.statKey, value);
+        else setStartingSpawnCounts(spec.thingIds, spec.level, value);
         renderStartingResourcesPopupContent();
     }
     if (typeof requestInfoPanelRefresh === 'function') requestInfoPanelRefresh(0);
@@ -313,6 +392,7 @@ function bindCountBarEvents() {
         else if (isSlider(ev.target)) showCountTooltip(ev.target, ev);
     });
     document.addEventListener('pointerdown', ev => {
+        if (ev.button !== 0) return;
         if (isSlider(ev.target)) {
             if (countSliderValueAtPoint(ev.target, ev.clientX, false) < Number(ev.target.dataset.floor)) {
                 ev.preventDefault();
@@ -386,7 +466,7 @@ function bindCountBarEvents() {
 function syncCountSliderValues(root) {
     if (!root || !root.querySelectorAll) return;
     root.querySelectorAll('.count-slider[data-count-spec]').forEach(input => {
-        if (input !== activeCountBar) {
+        if (input !== activeCountBar && !(rangeEdit && rangeEdit.input === input)) {
             const ahead = input._ahead && localOrderShownAhead(input._ahead.at, input._ahead.tick, RESEARCH_AHEAD_MS) ? input._ahead.target : null;
             input.value = ahead === null ? input.getAttribute('value') : String(ahead);
             positionCountSliderLabel(input);

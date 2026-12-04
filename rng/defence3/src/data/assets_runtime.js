@@ -316,15 +316,6 @@ function _markAssetPackDirty() {
     if (typeof requestBuildMenuRefresh === 'function') requestBuildMenuRefresh();
 }
 
-function loadAssetPackFromStorage() {
-    try {
-        let raw = localStorage.getItem(ASSET_PACK_STORAGE_KEY);
-        if (!raw) return createEmptyAssetPack();
-        return normalizeAssetPack(JSON.parse(raw));
-    } catch {
-        return createEmptyAssetPack();
-    }
-}
 
 function setCurrentAssetPack(rawPack, opts = {}) {
     currentAssetPack = normalizeAssetPack(rawPack);
@@ -342,26 +333,6 @@ function updateAssetPackLobbyUi() {
     if (editorNameInput && document.activeElement !== editorNameInput) editorNameInput.value = packName;
 }
 
-function initAssetSystem() {
-    currentAssetPack = loadAssetPackFromStorage();
-    updateAssetPackLobbyUi();
-    let saveBtn = document.getElementById('btn-assets-save');
-    let loadBtn = document.getElementById('btn-assets-load');
-    let fileInput = document.getElementById('input-import-assets');
-    if (saveBtn && !saveBtn.dataset.assetPackBound) {
-        saveBtn.dataset.assetPackBound = '1';
-        bindInstantPress(saveBtn, () => downloadCurrentAssetPack());
-    }
-    if (loadBtn && fileInput && !loadBtn.dataset.assetPackBound) {
-        loadBtn.dataset.assetPackBound = '1';
-        bindInstantPress(loadBtn, () => fileInput.click());
-        fileInput.addEventListener('change', (ev) => {
-            let file = ev.target && ev.target.files ? ev.target.files[0] : null;
-            if (file) importAssetPackFromFile(file);
-            fileInput.value = '';
-        });
-    }
-}
 
 function downloadCurrentAssetPack() {
     let blob = new Blob([JSON.stringify(getAssetPackSnapshot(), null, 2)], { type: 'application/json' });
@@ -425,12 +396,6 @@ function clearThingAssetOverride(key) {
     }
 }
 
-function renameCurrentAssetPack(nextName) {
-    let pack = currentAssetPack || createEmptyAssetPack();
-    pack.name = String(nextName || ASSET_EDITOR_DEFAULT_PACK_NAME).trim() || ASSET_EDITOR_DEFAULT_PACK_NAME;
-    currentAssetPack = pack;
-    _markAssetPackDirty();
-}
 
 function ensureThingAssetAnimation(asset, animationName) {
     if (!asset || typeof asset !== 'object') return null;
@@ -445,46 +410,6 @@ function ensureThingAssetAnimation(asset, animationName) {
     return asset.animations[animationName];
 }
 
-function resetThingAnimationFrameToModel(asset, animationName, frameIndex) {
-    let animation = ensureThingAssetAnimation(asset, animationName);
-    if (!animation) return;
-    let idx = Math.max(0, Math.min(ASSET_EDITOR_FRAME_COUNT - 1, Math.floor(frameIndex || 0)));
-    animation.frames[idx] = { parts: normalizeAssetPartArray(asset.model && asset.model.parts) };
-}
-
-function _getAssetAnimationNameForEntity(entity) {
-    if (!entity) return 'idle';
-    let key = getThingAssetKeyForEntity(entity);
-    let available = getThingAssetAnimationKeys(key);
-    let preferred = 'idle';
-    if (BASE_UNIT_STATS && BASE_UNIT_STATS[key]) {
-        if (entity.attackFlash > 0 || entity.commandState === CMD_ATTACKING || entity.commandState === CMD_ATTACK_MOVING) preferred = 'attack';
-        else if (entity.workerState && entity.workerState !== 'IDLE' && entity.workerState !== 'MANUAL_MOVE') preferred = 'work';
-        else if (entity.commandState === CMD_MOVING || entity.vx || entity.vy) preferred = 'move';
-    } else if (entity.type === 'research') {
-        if (entity.isResearching) preferred = 'work';
-        else if (spawnQueueCount(entity) > 0) preferred = 'spawn';
-    } else if (entity.type === 'barrack' || entity.type === 'spawner' || entity.type === 'astar_spawner' || entity.type === 'salvager' || entity.type === 'builder_spawner' || entity.type === 'healer_spawner') {
-        if (spawnQueueCount(entity) > 0) preferred = 'spawn';
-    } else if (entity.type && BASE_CARD_TYPES && BASE_CARD_TYPES[entity.type] && BASE_CARD_TYPES[entity.type].target === 'wall') {
-        if (entity.laserState === 1 || entity.cd > 0) preferred = 'attack';
-    }
-    return available.includes(preferred) ? preferred : available[0];
-}
-
-function getThingAssetKeyForEntity(entity) {
-    if (!entity) return '';
-    if (entity.unitType) return entity.unitType;
-    if (entity.type === 'barrack' && entity.unitType) return `barrack_${entity.unitType}`;
-    if (entity.type) return entity.type;
-    return '';
-}
-
-function _getAnimationFrameIndex(animation) {
-    let fps = Math.max(1, Number(animation && animation.fps) || ASSET_EDITOR_FPS);
-    let baseTime = Number.isFinite(gameTime) ? gameTime / Math.max(1, TICK_RATE || 20) : performance.now() / 1000;
-    return Math.floor(baseTime * fps) % ASSET_EDITOR_FRAME_COUNT;
-}
 
 function _assetColorToRgb(color) {
     let value = resolveAssetPartColor(color, '#c8ced8');
@@ -530,77 +455,6 @@ function _projectAssetPoint(originX, originY, scale, x, y, z) {
     };
 }
 
-function _drawAssetBoxPart(ctx, part, originX, originY, scale) {
-    let x0 = part.x - part.w / 2;
-    let x1 = part.x + part.w / 2;
-    let y0 = part.y - part.d / 2;
-    let y1 = part.y + part.d / 2;
-    let z0 = part.z;
-    let z1 = part.z + part.h;
-
-    let p000 = _projectAssetPoint(originX, originY, scale, x0, y0, z0);
-    let p100 = _projectAssetPoint(originX, originY, scale, x1, y0, z0);
-    let p110 = _projectAssetPoint(originX, originY, scale, x1, y1, z0);
-    let p010 = _projectAssetPoint(originX, originY, scale, x0, y1, z0);
-    let p001 = _projectAssetPoint(originX, originY, scale, x0, y0, z1);
-    let p101 = _projectAssetPoint(originX, originY, scale, x1, y0, z1);
-    let p111 = _projectAssetPoint(originX, originY, scale, x1, y1, z1);
-    let p011 = _projectAssetPoint(originX, originY, scale, x0, y1, z1);
-
-    ctx.beginPath();
-    ctx.moveTo(p001.x, p001.y);
-    ctx.lineTo(p101.x, p101.y);
-    ctx.lineTo(p111.x, p111.y);
-    ctx.lineTo(p011.x, p011.y);
-    ctx.closePath();
-    ctx.fillStyle = _shadeAssetColor(part.color, 1.16);
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.moveTo(p100.x, p100.y);
-    ctx.lineTo(p110.x, p110.y);
-    ctx.lineTo(p111.x, p111.y);
-    ctx.lineTo(p101.x, p101.y);
-    ctx.closePath();
-    ctx.fillStyle = _shadeAssetColor(part.color, 0.9);
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.moveTo(p010.x, p010.y);
-    ctx.lineTo(p110.x, p110.y);
-    ctx.lineTo(p111.x, p111.y);
-    ctx.lineTo(p011.x, p011.y);
-    ctx.closePath();
-    ctx.fillStyle = _shadeAssetColor(part.color, 0.72);
-    ctx.fill();
-
-    ctx.strokeStyle = _shadeAssetColor(part.color, 0.45);
-    ctx.lineWidth = Math.max(1, scale * 0.8);
-    ctx.stroke();
-}
-
-function _drawAssetCylinderPart(ctx, part, originX, originY, scale) {
-    let base = _projectAssetPoint(originX, originY, scale, part.x, part.y, part.z);
-    let top = _projectAssetPoint(originX, originY, scale, part.x, part.y, part.z + part.h);
-    let rx = Math.max(2, part.w * 0.24 * scale);
-    let ry = Math.max(1.2, part.d * 0.12 * scale);
-
-    ctx.beginPath();
-    ctx.ellipse(base.x, base.y, rx, ry, 0, 0, Math.PI);
-    ctx.lineTo(top.x - rx, top.y);
-    ctx.ellipse(top.x, top.y, rx, ry, 0, Math.PI, 0, true);
-    ctx.closePath();
-    ctx.fillStyle = _shadeAssetColor(part.color, 0.82);
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.ellipse(top.x, top.y, rx, ry, 0, 0, Math.PI * 2);
-    ctx.fillStyle = _shadeAssetColor(part.color, 1.12);
-    ctx.fill();
-    ctx.strokeStyle = _shadeAssetColor(part.color, 0.45);
-    ctx.lineWidth = Math.max(1, scale * 0.8);
-    ctx.stroke();
-}
 
 function getThing3DPreviewProfile(key, options = {}) {
     let owner = Number.isFinite(options.owner) ? options.owner : 0;
@@ -673,55 +527,6 @@ function getThing3DPreviewProfile(key, options = {}) {
     return { renderShape: 'box', topTextureCanvas: null, tint: '#c8ced8' };
 }
 
-function buildThingAsset3DObjects(entityOrKey, baseObject = {}, options = {}) {
-    let key = typeof entityOrKey === 'string' ? entityOrKey : getThingAssetKeyForEntity(entityOrKey);
-    if (!key || !getThingAssetOverride(key)) return null;
-    let asset = getThingAsset(key);
-    let animationName = options.animation || (typeof entityOrKey === 'string' ? 'idle' : _getAssetAnimationNameForEntity(entityOrKey));
-    let animation = asset.animations[animationName] || asset.animations.idle;
-    let frameIndex = Number.isFinite(options.frameIndex) ? Math.floor(options.frameIndex) : _getAnimationFrameIndex(animation);
-    frameIndex = Math.max(0, Math.min(ASSET_EDITOR_FRAME_COUNT - 1, frameIndex));
-    let frame = animation && Array.isArray(animation.frames) ? animation.frames[frameIndex] : null;
-    let parts = frame && Array.isArray(frame.parts) ? frame.parts : (asset.model && Array.isArray(asset.model.parts) ? asset.model.parts : []);
-    if (!Array.isArray(parts) || parts.length <= 0) return null;
-
-    let originX = Number(baseObject.x) || 0;
-    let originY = Number(baseObject.y) || 0;
-    let originZ = Number(baseObject.z) || 0;
-    let rotationY = Number(baseObject.rotationY) || 0;
-    let cos = Math.cos(rotationY);
-    let sin = Math.sin(rotationY);
-    let verticalScale = Math.max(0.05, Number(options.verticalScale) || 1);
-    let alpha = Math.max(0.05, Math.min(1, Number(baseObject.alpha) || 1));
-    let tint = baseObject.tint || '#c8ced8';
-    let profile = getThing3DPreviewProfile(key, { owner: Number.isFinite(options.owner) ? options.owner : 0 });
-    let basePartId = options.basePartId || 'base';
-    let localRadius = getThingAssetHorizontalRadius(parts) / TILE;
-    let targetRadius = Math.max(0.05, Number(baseObject.scaleX) || Number(baseObject.scaleZ) || 0.5);
-    let horizontalScale = Math.max(0.05, targetRadius / Math.max(0.05, localRadius));
-
-    return normalizeAssetPartArray(parts).map((part, index) => {
-        let localX = (Number(part.x) || 0) / TILE;
-        let localZ = (Number(part.y) || 0) / TILE;
-        let localY = (Number(part.z) || 0) / TILE;
-        let resolvedColor = resolveAssetPartColor(part.color, tint);
-        return {
-            modelKey: 'cube',
-            x: originX + ((localX * horizontalScale) * cos) - ((localZ * horizontalScale) * sin),
-            y: originY + (localY * horizontalScale * verticalScale),
-            z: originZ + ((localX * horizontalScale) * sin) + ((localZ * horizontalScale) * cos),
-            scaleX: Math.max(0.05, ((Number(part.w) || 0) / TILE) * horizontalScale),
-            scaleY: Math.max(0.05, ((Number(part.h) || 0) / TILE) * horizontalScale * verticalScale),
-            scaleZ: Math.max(0.05, ((Number(part.d) || 0) / TILE) * horizontalScale),
-            rotationY,
-            tint: resolvedColor,
-            alpha,
-            renderShape: part.shape === 'cylinder' ? 'cylinder' : 'box',
-            topTextureKey: (index === 0 || part.id === basePartId || part.locked) && baseObject.topTextureKey ? `${baseObject.topTextureKey}:asset` : '',
-            topTextureCanvas: (index === 0 || part.id === basePartId || part.locked) ? (baseObject.topTextureCanvas || profile.topTextureCanvas || null) : null
-        };
-    });
-}
 
 function _drawTextureIntoPolygonBounds(ctx, textureCanvas, points) {
     if (!ctx || !textureCanvas || !Array.isArray(points) || points.length <= 0) return;
@@ -843,37 +648,6 @@ function drawThingAssetEditorPreview(ctx, key, parts, options = {}) {
     return true;
 }
 
-function _drawAssetParts(ctx, parts, originX, originY, scale) {
-    let drawParts = normalizeAssetPartArray(parts).slice();
-    drawParts.sort((a, b) => (a.x + a.y + a.z) - (b.x + b.y + b.z));
-    for (let part of drawParts) {
-        if (part.shape === 'cylinder') _drawAssetCylinderPart(ctx, part, originX, originY, scale);
-        else _drawAssetBoxPart(ctx, part, originX, originY, scale);
-    }
-}
-
-function drawThingAsset2D(ctx, entityOrKey, options = {}) {
-    if (!ctx || !entityOrKey) return false;
-    let key = typeof entityOrKey === 'string' ? entityOrKey : getThingAssetKeyForEntity(entityOrKey);
-    if (!key) return false;
-    let asset = getThingAsset(key);
-    let animationName = options.animation || (typeof entityOrKey === 'string' ? 'idle' : _getAssetAnimationNameForEntity(entityOrKey));
-    let animation = asset.animations[animationName] || asset.animations.idle;
-    let frameIndex = Number.isFinite(options.frameIndex) ? Math.floor(options.frameIndex) : _getAnimationFrameIndex(animation);
-    frameIndex = Math.max(0, Math.min(ASSET_EDITOR_FRAME_COUNT - 1, frameIndex));
-    let frame = animation && animation.frames ? animation.frames[frameIndex] : null;
-    let parts = frame && Array.isArray(frame.parts) ? frame.parts : asset.model.parts;
-    if (!Array.isArray(parts) || parts.length <= 0) return false;
-
-    let originX = Number.isFinite(options.originX) ? options.originX : (entityOrKey.x || 0);
-    let originY = Number.isFinite(options.originY) ? options.originY : ((entityOrKey.y || 0) + 10);
-    let scale = Math.max(0.04, Number.isFinite(options.scale) ? options.scale : 0.34);
-    ctx.save();
-    if (options.alpha !== undefined) ctx.globalAlpha *= Math.max(0, Math.min(1, options.alpha));
-    _drawAssetParts(ctx, parts, originX, originY, scale);
-    ctx.restore();
-    return true;
-}
 
 function getThingAssetThumbnailDataUrl(key, size) {
     let cacheKey = `${assetPackRevision}|${key}|${size}`;

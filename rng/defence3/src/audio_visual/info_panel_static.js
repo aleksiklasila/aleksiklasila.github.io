@@ -10,7 +10,7 @@
 // else. The research block and the player status: info_research_static.js.
 
 // ---- the packer ----
-const INFO_PACK_URL = './src/audio_visual/info_pack_worker.js?v=20261101-f';
+const INFO_PACK_URL = './src/audio_visual/info_pack_worker.js?v=20261204-ui';
 // state: 0 off, 1 asked, 2 ready, -1 none (no simulation worker: the in-page
 // simulation draws the old panel, see infoPanelStaticActive).
 // (selSeq: the seq of the last selection that was another one; a compaction (its gone members out: the same selection)
@@ -130,8 +130,7 @@ function _infoPackSync() {
 const IPS_SPAWNER_UNIT = { spawner: 'collector', astar_spawner: 'astar_collector', builder_spawner: 'builder_unit', healer_spawner: 'healer_unit', salvager: 'salvager_unit', research: 'researcher_unit' };
 const IPS_FX = { fire: ['burnDps', 'burnDuration'], poison: ['poisonDps', 'poisonDuration'], ice: ['freezeDps', 'freezeDuration'], water: ['wetDuration'], sand_gun: ['sandDuration'], watch_tower: ['watchDuration'],
     lava: ['burnDps', 'burnDuration'], poison_puddle: ['poisonDps', 'poisonDuration'], ice_patch: ['freezeDps', 'freezeDuration'] };
-const IPS_FX_LABEL = { burnDps: 'Burn DPS', burnDuration: 'Burn Duration', poisonDps: 'Poison DPS', poisonDuration: 'Poison Duration', freezeDps: 'Freeze DPS', freezeDuration: 'Freeze Duration',
-    wetDuration: 'Wet Duration', sandDuration: 'Slow Duration', watchDuration: 'Watch Duration' };
+// (Their rows' labels: statLabel, the canonical names.)
 function _ipsCatalogue() {
     // (Towers: what is made a Tower (things_utils.js placeBuilding: a 'wall' card), as the
     // page groups a selection (hud.js getEntityGroupKey). The shop's towers tab left the
@@ -174,56 +173,66 @@ function _ipsCatalogue() {
 }
 
 // ---- rows: fixed per group (labels and matrix buttons made once) ----
-// A row: { id, l (label), m (matrix options), two (base and effective columns), unit (a rate) }.
+// A row: { id, l (label), m (matrix options), two (base and effective columns), unit (a rate) }. Labels are the stats'
+// one name in every view (data_static.js RESEARCH_STAT_LABELS, 'Unit ...' the building's unit's); a row has the
+// matrix button (M) when its stat is one research raises (data_dynamic.js statOfLabel), or its value is made of such
+// stats (DPS, a level's energy).
 function _ipsRowsOf(g) {
-    const R = [], mx = (title, kind, key, statKey) => ({ title, kind, key, statKey });
-    const add = (id, l, two = false, m = null, unit = false) => R.push({ id, l, two, m, unit });
+    const R = [];
+    const ctx = g.kind === 'unit' ? { kind: 'unit', key: g.type, unitType: g.type }
+        : { kind: 'building', key: g.kind === 'barrack' ? g.key : g.type, unitType: g.kind === 'barrack' ? g.utype : (g.workerType || '') };
+    const add = (id, l, two = false, m = null, unit = false) => {
+        if (!m && g.kind !== 'mine') { const st = statOfLabel(l, ctx); if (st) m = { title: `${st.key} / ${l}`, kind: st.kind, key: st.key, statKey: st.statKey }; }
+        R.push({ id, l, two, m, unit });
+    };
+    const dps = (kind, key) => ({ title: `${key} / DPS`, getValue: statDpsMatrixValue(kind, key) });
     add('count', 'Count');
     add('status', 'Status');
     if (g.kind === 'mine') { add('amount', g.gold ? 'Energy' : '★'); add('remaining', 'Remaining'); return R; }
     if (g.kind === 'unit') {
         const t = g.type;
         add('uenergy', 'Energy'); add('ulevel', 'Level', true); add('ustacks', 'Stacks', true);
-        add('uupkeep', 'UpKeep', false, mx(`${t} / UpKeep`, 'unit', t, 'upKeep'), true);
-        add('urange', 'Range', true, mx(`${t} / Range`, 'unit', t, 'attackRange')); add('uvis', 'Visibility', true, mx(`${t} / Visibility`, 'unit', t, 'visionRange'));
-        if (t === 'scout') add('uwatch', 'Watch Duration', true, mx(`${t} / Watch Duration`, 'unit', t, 'watchDuration'));
-        add('uwork', 'Work Speed', true, mx(`${t} / Work Speed`, 'unit', t, 'builderDps')); add('usalv', 'Salvage Yield', true);
-        add('utcd', 'Transfer CD', true, mx(`${t} / Transfer CD`, 'unit', t, 'transferCooldown'));
-        add('uatk', 'Attack', true, mx(`${t} / Attack`, 'unit', t, 'atk'));
-        add('udps', 'DPS', true, { title: `${t} / DPS`, getValue: (thingLevel, researchLevel) => {
-            const atk = getUnitStatFromMap(t, thingLevel, 'atk', researchLevel), cd = getUnitStatFromMap(t, thingLevel, 'atkCd', researchLevel);
-            return !Number.isFinite(atk) || !Number.isFinite(cd) || cd <= 0 ? '0' : formatBigNumber(atk / cd * TICK_RATE, 1);
-        } });
-        add('uspd', 'Speed', true, mx(`${t} / Speed`, 'unit', t, 'speed')); add('umixed', 'Levels (Eff)');
+        add('uupkeep', 'UpKeep', false, null, true);
+        add('urange', 'Range', true); add('uvis', 'Visibility', true);
+        if (t === 'scout') add('uwatch', 'Watch Duration', true);
+        add('uwork', 'Work Speed', true); add('usalv', 'Salvage Yield', true);
+        add('utcd', 'Transfer Cooldown', true);
+        add('uatk', 'Damage', true);
+        add('udps', 'DPS', true, dps('unit', t));
+        add('uspd', 'Speed', true); add('umixed', 'Levels (Eff)');
         if (g.immune) add('immune', 'Immune');
         return R;
     }
-    const t = g.type, mk = g.kind === 'barrack' ? 'barrack' : t;
+    const t = g.type, mk = ctx.key;
     add('energy', 'Energy', true);
     add('level', 'Level', true, { title: `${mk} / Level`, getValue: (thingLevel, researchLevel) => { const v = _ipsRepView(g.i); return v ? getInfoPanelLevelMatrixEnergyText(v, thingLevel, researchLevel) : ''; } });
-    add('maxlevel', 'Max Level', false, mx(`${mk} / Max Level`, 'building', mk, 'maxLevel'));
-    add('stacks', 'Stacks', true, { title: 'Stacks', getValue: (thingLevel) => `x${getRequiredStacksForLevel(Math.max(1, Math.floor(Number(thingLevel) || 1)))}` });
+    add('maxlevel', 'Max Level');
+    add('stacks', 'Stacks', true);
     if (g.kind !== 'tower') add('vis', 'Visibility', true);
-    add('upkeep', 'UpKeep', true, mx(`${mk} / UpKeep`, 'building', mk, 'upKeep'), true);
+    add('upkeep', 'UpKeep', true, null, true);
     if (g.kind === 'barrack') {
-        const u = g.utype;
-        add('uen', 'Unit Energy'); add('uup', 'Unit UpKeep', false, mx(`${u} / UpKeep`, 'unit', u, 'upKeep'), true);
-        add('uatk1', 'Unit Atk'); add('urng1', 'Unit Range'); add('uspd1', 'Unit Spd'); add('rally', 'Rally');
+        add('uen', 'Unit Energy'); add('uup', 'Unit UpKeep', false, null, true);
+        add('uatk1', 'Unit Damage'); add('urng1', 'Unit Range'); add('uspd1', 'Unit Speed'); add('rally', 'Rally');
     } else if (g.kind === 'tower') {
-        add('damage', 'Damage', true);
-        if (t !== 'laser') { add('range', 'Range', true, mx(`${t} / Range`, 'building', t, 'attackRange')); add('vis', 'Visibility', true); add('cooldown', 'Cooldown', true); add('dps', 'DPS', true); }
-        else { add('ldps', 'DPS'); add('vis', 'Visibility', true); }
-        if (g.fx) for (const f of g.fx) add('fx_' + f, IPS_FX_LABEL[f]);
+        // (Only the stats it has: the clouds have no damage, reach or cooldown.)
+        const has = s => !!(THING_STATS[t] && THING_STATS[t].stats[s]);
+        if (has('damage')) add('damage', 'Damage', true);
+        if (t === 'laser') add('ldps', 'DPS', false, dps('building', t));
+        else {
+            if (has('attackRange')) add('range', 'Range', true);
+            if (has('cd')) { add('cooldown', 'Cooldown', true); add('dps', 'DPS', true, dps('building', t)); }
+        }
+        add('vis', 'Visibility', true);
+        if (g.fx) for (const f of g.fx) add('fx_' + f, statLabel(f));
         add('value', 'Value'); add('rally', 'Rally');
     } else if (g.kind === 'spawner' || g.kind === 'research') {
-        add('wup', 'Worker UpKeep', true, mx(`${g.workerType} / UpKeep`, 'unit', g.workerType, 'upKeep'), true);
+        add('wup', 'Unit UpKeep', true, null, true);
         if (g.kind === 'spawner') { add('owner', 'Owner'); add('value', 'Value'); } else add('rally', 'Rally');
     } else {
-        if (t === 'mine') add('fdmg', 'Explode Dmg', true);
-        else if (g.fx) { add('fdps', IPS_FX_LABEL[g.fx[0]], true); if (g.fx[1]) add('fdur', IPS_FX_LABEL[g.fx[1]], true); }
+        if (g.fx && t !== 'mine') { add('fdps', statLabel(g.fx[0]), true); if (g.fx[1]) add('fdur', statLabel(g.fx[1]), true); }
         else add('fdmg', 'Damage', true);
         if ({ sand: 1, ice_patch: 1, water_puddle: 1 }[t]) add('effect', 'Effect');
-        if (t === 'farm' || t === 'astar_farm') add('mult', 'Multiplier', true, mx(`${t} / Multiplier`, 'building', t, 'multiplier'));
+        if (t === 'farm' || t === 'astar_farm') add('mult', 'Multiplier', true);
         if (t === 'house') add('pop', 'Pop Cap', true);
         add('value', 'Value');
     }
@@ -428,7 +437,6 @@ function _ipsShow(el, on) { on = !!on; if (el._h !== !on) { el.hidden = !on; el.
 function _ipsAttr(el, k, v) { v = String(v); const c = el._a || (el._a = {}); if (c[k] !== v) { el.setAttribute(k, v); c[k] = v; } }
 function _ipsCss(el, css) { if (el._css !== css) { el.style.cssText = css; el._css = css; } }
 function _ipsColor(el, c) { if (el._c !== c) { el.style.color = c; el._c = c; } }
-const _ivB = (v, d = 0) => formatBigNumber(v, d);
 const _ivFrac = (a, b, d = 0) => formatBigNumber(a, d) + '/​' + formatBigNumber(b, d);
 function _ipsRow(S, id, show, base, eff) {
     const R = S.rows[id];

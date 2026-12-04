@@ -3,12 +3,6 @@
 // ============================================================
 // BARRACK CLASS
 // ============================================================
-function getBaseSpawnCooldownSeconds(unitType, buildingKey = null) {
-    let cfg = BARRACK_SPAWN_CONFIG[unitType] || BARRACK_SPAWN_CONFIG.norm;
-    if (Number.isFinite(cfg.baseTime) && cfg.baseTime > 0) return cfg.baseTime;
-    return 1;
-}
-
 function getBarrackSpawnCooldown(unitType, level, owner = null, buildingKey = null) {
     let baseCd = getUnitStatFromMap(unitType, level, 'trainingTime', 0);
     if (!(baseCd > 0)) baseCd = getUnitStatFromMap('norm', level, 'trainingTime', 0);
@@ -628,15 +622,6 @@ if (typeof structTableAccessors === 'function') structTableAccessors(Barrack, 0x
 // ============================================================
 // COLLECTOR / SALVAGER (barrack-like spawners + worker units)
 // ============================================================
-// A barrack or spawner whose update would change nothing: nothing queued,
-// its timer at rest, no status running, alive; not a research building
-// (its update moves research on). (Its spawn cooldown is worked
-// out again by its next update, once something is queued.)
-function spawnerQuiet(b) {
-    return b.type !== 'research' && hasSpawnQueue(b) && spawnQueueCount(b) === 0 && !(b.spawnTimer > 0) && b._spawnReadyOrder === undefined
-        && b.energy > 0 && !thingStatusPending(b);
-}
-
 // Production is a tier below the tick: a barrack or spawner brings its
 // queue's front up to date (timer from the energy paid, its ready order
 // once paid; a research building also its player's research task: a
@@ -647,9 +632,6 @@ const SPAWNER_UPDATE_TICKS = 4;
 // Per player, the tick its research task was last moved on (by a research
 // building's update; idempotent within a tick, so this only saves calls).
 const _researchAdvancedTick = [];
-function spawnerDue(b) {
-    return simStepCrosses(b.gx + b.gy * 7, SPAWNER_UPDATE_TICKS);
-}
 
 class CollectorSpawner {
     // (No constructor: a structure is its row, placed by the placement kernel (plc.rs k_struct_place), its object

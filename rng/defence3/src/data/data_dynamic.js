@@ -407,8 +407,7 @@ function normalizeStartingResourcesConfig(rawCfg) {
             if (!parsed) continue;
             let thing = getResearchThing(parsed.kind, parsed.key);
             if (!thing) continue;
-            // (Never placed: research levels only.)
-            if (parsed.kind === 'building' && (BASE_CARD_TYPES[parsed.key] || {}).notBuildable) continue;
+            if (!startingThingSpawnable(id)) continue;
             let countMap = raw.spawnCounts[id];
             if (typeof countMap === 'object' && countMap !== null) {
                 for (let levelText in countMap) {
@@ -431,18 +430,30 @@ function resetStartingResourcesConfig() {
 }
 
 function ensureStartingResourcesSelectedThing() {
-    if (!ensureResearchThingsReady()) {
-        startingResourcesSelectedThingId = '';
-        return;
-    }
-    let parsed = parseStartingThingId(startingResourcesSelectedThingId);
-    if (parsed && getResearchThing(parsed.kind, parsed.key)) return;
-    let first = RESEARCH_THINGS[0];
-    if (!first) {
-        startingResourcesSelectedThingId = '';
-        return;
-    }
-    startingResourcesSelectedThingId = getStartingThingId(first.kind, first.key);
+    if (!ensureResearchThingsReady()) { startingResourcesSelectedThingIds = []; return; }
+    startingResourcesSelectedThingIds = startingResourcesSelectedThingIds.filter(id => RESEARCH_THINGS_BY_ID[id]);
+    const first = RESEARCH_THINGS[0];
+    if (!startingResourcesSelectedThingIds.length && first) startingResourcesSelectedThingIds = [getStartingThingId(first.kind, first.key)];
+}
+
+// A click on a thing: it alone; shift/ctrl/meta adds or removes it (one stays), as in game.
+function selectStartingResourcesThing(thingId, ev = null) {
+    if (!RESEARCH_THINGS_BY_ID[thingId]) return;
+    const cur = startingResourcesSelectedThingIds;
+    if (!(ev && (ev.shiftKey || ev.ctrlKey || ev.metaKey))) startingResourcesSelectedThingIds = [thingId];
+    else if (!cur.includes(thingId)) startingResourcesSelectedThingIds = [...cur, thingId];
+    else if (cur.length > 1) startingResourcesSelectedThingIds = cur.filter(id => id !== thingId);
+}
+
+function getStartingResearchLevel(thingId, statKey) {
+    const map = startingResourcesConfig.researchLevels[thingId];
+    return map ? Math.max(0, Math.min(MAX_RESEARCH_LEVEL, Math.floor(Number(map[statKey]) || 0))) : 0;
+}
+
+// Whether a thing is ever placed (the shrine is not: research levels only).
+function startingThingSpawnable(thingId) {
+    const p = parseStartingThingId(thingId);
+    return !!p && !(p.kind === 'building' && (BASE_CARD_TYPES[p.key] || {}).notBuildable);
 }
 
 function setStartingResearchLevel(thingId, statKey, value) {
@@ -516,17 +527,21 @@ function getStartingSpawnMaxForRow(thingId, level) {
     return Math.max(0, maxPop - Math.max(0, total - current));
 }
 
-function adjustStartingResearchLevelDelta(thingId, statKey, delta) {
-    let parsed = parseStartingThingId(thingId);
-    if (!parsed) return;
-    if (!getResearchStatEntry(parsed.kind, parsed.key, statKey)) return;
-    let cur = 0;
-    if (startingResourcesConfig.researchLevels[thingId] && Number.isFinite(startingResourcesConfig.researchLevels[thingId][statKey])) {
-        cur = Math.floor(startingResourcesConfig.researchLevels[thingId][statKey]);
-    }
-    let next = Math.max(0, Math.min(MAX_RESEARCH_LEVEL, cur + Math.floor(Number(delta) || 0)));
-    setStartingResearchLevel(thingId, statKey, next);
+// The most each of these things can start with at a level: units share the population limit (what the others
+// leave, split evenly between the selected unit types); buildings have none.
+function getStartingSpawnMaxForThings(thingIds, level) {
+    const units = thingIds.filter(id => { const p = parseStartingThingId(id); return p && p.kind === 'unit'; });
+    if (!units.length) return Infinity;
+    const mine = units.reduce((n, id) => n + getStartingSpawnCount(id, level), 0);
+    const room = getStartingResourcesMaxPopulation() - Math.max(0, getStartingResourcesTotalSpawnCount() - mine);
+    return Math.max(0, Math.floor(room / units.length));
 }
+
+function setStartingSpawnCounts(thingIds, level, value) {
+    const max = getStartingSpawnMaxForThings(thingIds, level);
+    for (const id of thingIds) setStartingSpawnCount(id, level, Math.min(max, value));
+}
+
 
 function adjustStartingSpawnCountDelta(thingId, level, delta) {
     let lvl = Math.max(1, Math.min(MAX_THING_LEVEL, Math.floor(Number(level) || 1)));
@@ -699,7 +714,6 @@ function createEditableRuntimeConfigSnapshot() {
         tables: {
             THING_STATS: cloneJsValue(THING_STATS),
             BUILD_CATEGORIES: cloneJsValue(BUILD_CATEGORIES),
-            RESEARCH_STAT_LABELS: cloneJsValue(RESEARCH_STAT_LABELS),
         }
     };
 }
@@ -861,7 +875,7 @@ function applyEditableRuntimeConfigObject(rawConfig, options = null) {
     }
     else importLegacyThingTables(tables,prog);
     if (tables.BUILD_CATEGORIES) replaceObjectContents(BUILD_CATEGORIES, tables.BUILD_CATEGORIES);
-    if (tables.RESEARCH_STAT_LABELS) { replaceObjectContents(RESEARCH_STAT_LABELS, tables.RESEARCH_STAT_LABELS); delete RESEARCH_STAT_LABELS.workerSearchDistance; }
+    // (Older configs carried RESEARCH_STAT_LABELS: not applied, the stat names are the page's own.)
     rebuildThingDefinitionViews();
     normalizeBaseCardDefinitions();
     PRECOMPUTED_STATS_READY = false;
@@ -1351,7 +1365,6 @@ function eliminateTeamAssets(pid) {
 }
 
 
-
 function normalizeTowerTargetSpec(spec) {
     if (!spec || typeof spec !== 'object' || typeof spec.type !== 'string') return null;
     if (spec.type === 'unit' && Number.isFinite(spec.id)) {
@@ -1363,19 +1376,6 @@ function normalizeTowerTargetSpec(spec) {
     return null;
 }
 
-function getTowerTargetSpecFromEntity(target) {
-    if (!target) return null;
-    if (target instanceof Unit) return { type: 'unit', id: target.id };
-    if (target instanceof Tower) return { type: 'tower', gx: target.gx, gy: target.gy };
-    if (target instanceof Barrack) return { type: 'barrack', gx: target.gx, gy: target.gy };
-    if ((target instanceof CollectorSpawner) || (target instanceof AstarSpawner) || (target instanceof SalvagerSpawner) || (target instanceof BuilderSpawner) || (target instanceof HealerSpawner) || (target instanceof ResearchSpawner)) {
-        return { type: 'spawner', gx: target.gx, gy: target.gy };
-    }
-    if (Number.isFinite(target.gx) && Number.isFinite(target.gy)) {
-        return { type: 'item', gx: target.gx, gy: target.gy };
-    }
-    return null;
-}
 
 function resolveTowerPreferredTarget(tower) {
     if (!tower) return null;
@@ -1466,39 +1466,6 @@ function getTowerPreferredTargetDisplay(tower) {
     return `${label} (${spec.gx},${spec.gy})`;
 }
 
-function countTeamUnits(pid) {
-    let owner = Math.floor(Number(pid));
-    if (owner >= 0 && owner < spatialUnitsComplexPlayerCount && spatialUnitsComplexStridePerChunk > 0 && spatialUnitsComplexStridePerPlayer > 0 && spatialUnitsComplex.length > 0) {
-        let n = 0;
-        let chunkCount = CHUNKS_W * CHUNKS_H;
-        for (let chunkKey = 0; chunkKey < chunkCount; chunkKey++) {
-            let playerBase = (chunkKey * spatialUnitsComplexStridePerChunk) + (owner * spatialUnitsComplexStridePerPlayer);
-            n += spatialUnitsComplex[playerBase] || 0;
-        }
-        return n;
-    }
-    let fallback = 0;
-    for (let u of units) if (u.owner === pid && !u.dead) fallback++;
-    return fallback;
-}
-
-function countTeamStructures(pid) {
-    let n = 0;
-    // Count all non-unit owned things from grid ownership once.
-    // Towers/barracks/spawners are also grid items, so this avoids double-counting.
-    for (let y = 0; y < GRID_H; y++) {
-        for (let x = 0; x < GRID_W; x++) {
-            let cell = grid[y][x];
-            if (!cell) continue;
-            let item = cellItemGet(cell);
-            if (!item) continue;
-            if (cellOwner[(cell) - 1] !== pid) continue;
-            if (!(Number(item.energy) > 0)) continue;
-            n++;
-        }
-    }
-    return n;
-}
 
 // Counts for the game stats graph (never read by the simulation): each tick
 // a TICK_RATE-th of the units and structures (by position), so a second's
@@ -1586,71 +1553,6 @@ function sampleGameStats() {
     if (gameStatsHistory.length > 3600) gameStatsHistory.shift();
 }
 
-function renderGameGraph(metric = graphMetric) {
-    let metricDefs = {
-        units: { title: 'Units', yTitle: 'UNITS' },
-        workers: { title: 'Workers', yTitle: 'WORKERS' },
-        combat: { title: 'Combat Units', yTitle: 'COMBAT UNITS' },
-        idleWorkers: { title: 'Idle Workers', yTitle: 'IDLE WORKERS' },
-        structures: { title: 'Structures', yTitle: 'STRUCTURES' },
-        pop: { title: 'Population', yTitle: 'POPULATION' },
-        energy: { title: 'Energy', yTitle: 'ENERGY' },
-        astar: { title: '★', yTitle: '★' },
-        shrine: { title: '\uD83D\uDC80 Shrine (damage taken)', yTitle: '\uD83D\uDC80' }
-    };
-    metric = metricDefs[metric] ? metric : 'units';
-    graphMetric = metric;
-    let metricDef = metricDefs[metric];
-    let plotEl = document.getElementById('go-graph-plot');
-    if (!plotEl || typeof Plotly === 'undefined') return;
-    let samples = gameStatsHistory;
-    if (!samples || samples.length === 0) {
-        Plotly.react(plotEl, [], {
-            paper_bgcolor: '#0d0d0d',
-            plot_bgcolor: '#0d0d0d',
-            xaxis: { visible: false },
-            yaxis: { visible: false },
-            annotations: [{ text: 'No graph data recorded.', x: 0.5, y: 0.5, showarrow: false, font: { color: '#999', size: 14 } }],
-            margin: { l: 24, r: 24, t: 20, b: 20 }
-        }, { displayModeBar: false, responsive: true });
-        return;
-    }
-
-    let teams = (activeTeamIds && activeTeamIds.length > 0) ? activeTeamIds : [0, 1];
-
-    let traces = teams.map(pid => ({
-        x: samples.map(s => (s.tick || 0) / TICK_RATE),
-        y: samples.map(s => (s[metric] && s[metric][pid]) || 0),
-        mode: 'lines',
-        name: `P${pid + 1}`,
-        line: { color: getTeamDisplayColor(pid), width: 2 }
-    }));
-
-    let maxSeconds = (samples[samples.length - 1].tick || 0) / TICK_RATE;
-    Plotly.react(plotEl, traces, {
-        paper_bgcolor: '#0d0d0d',
-        plot_bgcolor: '#0d0d0d',
-        font: { color: '#cfd8dc', family: 'monospace', size: 11 },
-        margin: { l: 48, r: 12, t: 26, b: 36 },
-        legend: { orientation: 'h', x: 0, y: 1.15 },
-        xaxis: {
-            title: 'Time (s)',
-            range: [0, Math.max(10, maxSeconds)],
-            gridcolor: '#2a2a2a',
-            zerolinecolor: '#333'
-        },
-        yaxis: {
-            title: metricDef.yTitle,
-            rangemode: 'normal',
-            gridcolor: '#2a2a2a',
-            zerolinecolor: '#333'
-        },
-        title: { text: metricDef.title, font: { size: 12, color: '#cfd8dc' } }
-    }, {
-        displayModeBar: false,
-        responsive: true
-    });
-}
 
 let activeHelpTab = 'keybinds';
 
@@ -1674,238 +1576,8 @@ function hasOwnedActiveResearchLab(owner) {
     return Number.isInteger(o) && o >= 0 && o < 64 && typeof structLabBuilt !== 'undefined' && structLabBuilt[o] > 0;
 }
 
-function setResearchQueueDragGuard(active, rerenderPopup = false) {
-    let wasActive = researchQueueDragInProgress;
-    researchQueueDragInProgress = !!active;
-    if (wasActive && !researchQueueDragInProgress && rerenderPopup) {
-        let researchPopup = document.getElementById('research-popup');
-        if (researchPopup && !researchPopup.classList.contains('hidden')) {
-            renderResearchPopupContent();
-        }
-    }
-}
-
-function ensureResearchQueueDragReleaseHooks() {
-    if (researchQueueDragReleaseHooksBound) return;
-    researchQueueDragReleaseHooksBound = true;
-    window.addEventListener('mouseup', () => setResearchQueueDragGuard(false, true), true);
-    window.addEventListener('dragend', () => setResearchQueueDragGuard(false, true), true);
-    window.addEventListener('blur', () => setResearchQueueDragGuard(false, false), true);
-}
-
-function renderResearchPopupContent() {
-    let holder = document.getElementById('research-popup-content');
-    if (!holder) return;
-    let popupSnapshot = null;
-    if (activePopupControlGroupKey) {
-        normalizePopupControlGroup(activePopupControlGroupKey);
-        popupSnapshot = getPopupControlGroupSnapshot(activePopupControlGroupKey);
-        if (!popupSnapshot) activePopupControlGroupKey = '';
-    }
-
-    let unitsSnapshot = popupSnapshot
-        ? (popupSnapshot.units || []).filter(u => u && !u.dead)
-        : selectedUnits.filter(u => u && !u.dead);
-    let entitiesSnapshot = popupSnapshot
-        ? (popupSnapshot.entities || []).filter(e => e && !(e.energy !== undefined && e.energy <= 0))
-        : selectedEntities.filter(e => e && !(e.energy !== undefined && e.energy <= 0));
-    let subgroupSnapshot = popupSnapshot
-        ? { ...(popupSnapshot.activeSubGroups || {}) }
-        : { ...activeSubGroups };
-
-    let infoPanel = holder.querySelector('#research-popup-info-panel');
-    if (!infoPanel) {
-        holder.innerHTML = `
-        <div id="queue-multiplier-bar-popup" class="mult-toggle-bar" style="padding:3px 4px;border-bottom:1px solid #2a2a2a;background:#101010;"></div>
-        <div id="research-popup-info-panel"></div>
-    `;
-        infoPanel = holder.querySelector('#research-popup-info-panel');
-        updatePurchaseMultiplierBars();
-    }
-
-    let prevUnits = selectedUnits;
-    let prevEntities = selectedEntities;
-
-    selectedUnits = unitsSnapshot;
-    selectedEntities = entitiesSnapshot;
-    updateInfoPanel(infoPanel, {
-        skipGlobalSync: true,
-        subgroupState: subgroupSnapshot,
-        onRefresh: () => {
-            if (!researchQueueDragInProgress) renderResearchPopupContent();
-        },
-        onSubgroupStateChange: (nextState) => {
-            subgroupSnapshot = { ...(nextState || {}) };
-            if (popupSnapshot) popupSnapshot.activeSubGroups = { ...subgroupSnapshot };
-        }
-    });
-
-    selectedUnits = prevUnits;
-    selectedEntities = prevEntities;
-    updateIgnoreLevelButton();
-}
-
-function setResearchPopupOpen(open) {
-    let popup = document.getElementById('research-popup');
-    if (!popup) return false;
-    let wasOpen = !popup.classList.contains('hidden');
-    if (open) renderResearchPopupContent();
-    popup.classList.toggle('hidden', !open);
-    if (!open) {
-        activePopupControlGroupKey = '';
-        setResearchQueueDragGuard(false, false);
-    }
-    return wasOpen !== open;
-}
 
 // (The stats map popup: hud.js.)
-
-function buildResearchStatMatrixGrid(kind, key, statKey) {
-    let grid = [];
-    let header = [''];
-    for (let rl = 0; rl <= MAX_RESEARCH_LEVEL; rl++) header.push(`R${rl}`);
-    grid.push(header);
-
-    let levels = researchMatrixThingLevels(kind, key);
-    for (let tl = 1; tl <= levels; tl++) {
-        let row = [levels > 1 ? `L${tl}` : 'Value'];
-        for (let rl = 0; rl <= MAX_RESEARCH_LEVEL; rl++) {
-            let v = getResearchStatValueAtLevel(kind, key, statKey, rl, tl);
-            row.push(formatResearchStatValue(statKey, v));
-        }
-        grid.push(row);
-    }
-
-    return grid;
-}
-
-function formatShopStatMatrixCellValue(value, statKey = '') {
-    if (Number.isFinite(value)) {
-        if (statKey) return formatResearchStatValue(statKey, value);
-        return formatBigNumber(value, 2);
-    }
-    if (value === null || value === undefined) return '-';
-    return String(value);
-}
-
-function buildStatMatrixGridFromDescriptor(d) {
-    if (!d) return null;
-
-    let grid = [];
-    let header = [''];
-    for (let rl = 0; rl <= MAX_RESEARCH_LEVEL; rl++) header.push(`R${rl}`);
-    grid.push(header);
-
-    let levels = researchMatrixThingLevels(d.kind, d.key);
-    for (let tl = 1; tl <= levels; tl++) {
-        let row = [levels > 1 ? `L${tl}` : 'Value'];
-        for (let rl = 0; rl <= MAX_RESEARCH_LEVEL; rl++) {
-            let raw = null;
-            if (typeof d.getValue === 'function') {
-                raw = d.getValue(tl, rl);
-            } else if (d.kind && d.key && d.statKey) {
-                let hasResearchEntry = !!getResearchStatEntry(d.kind, d.key, d.statKey);
-                let useRl = hasResearchEntry ? rl : 0;
-                raw = d.kind === 'unit'
-                    ? getUnitStatFromMap(d.key, tl, d.statKey, useRl)
-                    : getBuildingStatFromMap(d.key, tl, d.statKey, useRl);
-            } else {
-                raw = d.fixedValue;
-            }
-            row.push(formatShopStatMatrixCellValue(raw, d.statKey || ''));
-        }
-        grid.push(row);
-    }
-
-    return grid;
-}
-
-function buildShopStatMatrixGrid(matrixId) {
-    let d = shopStatMatrixDescriptorById[matrixId];
-    return buildStatMatrixGridFromDescriptor(d);
-}
-
-function buildInfoPanelStatMatrixGrid(matrixId) {
-    let d = infoPanelStatMatrixDescriptorById[matrixId];
-    return buildStatMatrixGridFromDescriptor(d);
-}
-
-function _escapeHtml(text) {
-    return String(text === undefined || text === null ? '' : text)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
-}
-
-function renderMatrixGridToPopup(grid, emptyText = 'No matrix data.') {
-    let container = document.getElementById('research-matrix-json');
-    if (!container) return;
-    if (!Array.isArray(grid) || grid.length === 0 || !Array.isArray(grid[0]) || grid[0].length === 0) {
-        container.innerHTML = `<div class="matrix-empty">${_escapeHtml(emptyText)}</div>`;
-        return;
-    }
-
-    let html = '<table class="matrix-table"><thead><tr>';
-    let head = grid[0];
-    for (let i = 0; i < head.length; i++) {
-        if (i === 0) html += `<th class="matrix-row-head">${_escapeHtml(head[i])}</th>`;
-        else html += `<th>${_escapeHtml(head[i])}</th>`;
-    }
-    html += '</tr></thead><tbody>';
-
-    for (let r = 1; r < grid.length; r++) {
-        let row = grid[r] || [];
-        html += '<tr>';
-        for (let c = 0; c < row.length; c++) {
-            if (c === 0) html += `<th class="matrix-row-head">${_escapeHtml(row[c])}</th>`;
-            else html += `<td>${_escapeHtml(row[c])}</td>`;
-        }
-        html += '</tr>';
-    }
-    html += '</tbody></table>';
-    container.innerHTML = html;
-    container.scrollTop = 0;
-    container.scrollLeft = 0;
-}
-
-function refreshResearchStatMatrixPopupText() {
-    let ta = document.getElementById('research-matrix-json');
-    let title = document.getElementById('research-matrix-title');
-    if (!ta) return;
-    let p = researchStatMatrixPopupPayload;
-    if (!p) {
-        renderMatrixGridToPopup(null, '{"error":"No stat selected"}');
-        if (title) title.textContent = 'Research Stat Matrix';
-        return;
-    }
-    try {
-        if (Number.isFinite(Number(p.shopMatrixId))) {
-            let d = shopStatMatrixDescriptorById[p.shopMatrixId];
-            if (title) title.textContent = d && d.title ? `Research Stat Matrix: ${d.title}` : 'Research Stat Matrix';
-            renderMatrixGridToPopup(buildShopStatMatrixGrid(Number(p.shopMatrixId)), 'No stat descriptor found.');
-        } else if (Number.isFinite(Number(p.infoPanelMatrixId))) {
-            let d = infoPanelStatMatrixDescriptorById[p.infoPanelMatrixId];
-            if (title) title.textContent = d && d.title ? `Research Stat Matrix: ${d.title}` : 'Research Stat Matrix';
-            renderMatrixGridToPopup(buildInfoPanelStatMatrixGrid(Number(p.infoPanelMatrixId)), 'No stat descriptor found.');
-        } else {
-            if (title) title.textContent = `Research Stat Matrix: ${p.kind}:${p.key}:${p.statKey}`;
-            renderMatrixGridToPopup(buildResearchStatMatrixGrid(p.kind, p.key, p.statKey));
-        }
-    } catch {
-        renderMatrixGridToPopup(null, 'Unable to build matrix');
-    }
-}
-
-function setResearchStatMatrixPopupOpen(open) {
-    let popup = document.getElementById('research-matrix-popup');
-    if (!popup) return false;
-    let wasOpen = !popup.classList.contains('hidden');
-    popup.classList.toggle('hidden', !open);
-    if (open) refreshResearchStatMatrixPopupText();
-    return wasOpen !== open;
-}
 
 
 function cloneStartingResourcesConfig() {
@@ -1916,230 +1588,8 @@ function cloneStartingResourcesConfig() {
 }
 
 
-
-
-
-
-
-
-
-
-
-
-
-function renderStartingResourcesThingRowsForPanel() {
-    ensureStartingResourcesSelectedThing();
-    let selectedThing = RESEARCH_THINGS_BY_ID[startingResourcesSelectedThingId];
-    if (!selectedThing) return '<div style="font-size:11px;color:#777">No thing selected.</div>';
-
-    let owner = localPlayerId;
-    let thingId = getStartingThingId(selectedThing.kind, selectedThing.key);
-    let html = '';
-
-    html += `<div class="info-row" style="display:flex;flex-wrap:wrap;gap:4px;align-items:flex-start">`;
-    for (let thing of RESEARCH_THINGS) {
-        let id = `${thing.kind}:${thing.key}`;
-        let isSelected = id === thingId;
-        let borderRadius = thing.kind === 'unit' ? '50%' : '4px';
-        html += `<button class="info-research-thing-btn info-startres-thing-btn" data-thing-id="${id}" title="${thing.label}" style="width:32px;height:32px;padding:0;border:2px solid ${isSelected ? '#8cf' : '#333'};border-radius:${borderRadius};background:${isSelected ? '#1a2730' : '#111'};cursor:pointer;display:flex;align-items:center;justify-content:center">`;
-        html += `<img src="${getItemThumbnail(thing.key, 24)}" width="24" height="24" style="display:block;${thing.kind === 'unit' ? 'border-radius:50%;' : ''}">`;
-        html += `</button>`;
-    }
-    html += `</div>`;
-
-    html += `<div style="margin-top:4px;border:1px solid #2f2f2f;border-radius:4px;padding:4px;background:#121212">`;
-    html += `<div style="font-size:10px;color:#ddd;margin-bottom:3px">${selectedThing.label}</div>`;
-
-    for (let stat of (selectedThing.stats || [])) {
-        let curLevel = 0;
-        if (startingResourcesConfig.researchLevels[thingId] && Number.isFinite(startingResourcesConfig.researchLevels[thingId][stat.statKey])) {
-            curLevel = Math.max(0, Math.min(MAX_RESEARCH_LEVEL, Math.floor(Number(startingResourcesConfig.researchLevels[thingId][stat.statKey]) || 0)));
-        }
-        let nextLevel = Math.min(MAX_RESEARCH_LEVEL, curLevel + 1);
-
-        let selectedThingLevel = getResearchPreviewThingLevel();
-        let currentValue = getResearchStatValueAtLevel(selectedThing.kind, selectedThing.key, stat.statKey, curLevel, selectedThingLevel);
-        let projectedValue = getResearchStatValueAtLevel(selectedThing.kind, selectedThing.key, stat.statKey, nextLevel, selectedThingLevel);
-        if (!Number.isFinite(projectedValue)) projectedValue = currentValue;
-
-        html += `<div class="compact-research-row"><span class="compact-research-name">${stat.label}</span>`;
-        html += countBarHtml(curLevel, 0, MAX_RESEARCH_LEVEL, { type: 'preset-research', thingId, statKey: stat.statKey }, stat.label + ' starting research', 'R', isMultiplayer && !isHost);
-        html += `</div>`;
-    }
-
-    html += `<div style="margin-top:4px;padding-top:4px;border-top:1px solid #2c2c2c">`;
-    html += `<div style="font-size:10px;color:#8cf;margin-bottom:3px">Starting Spawn Counts (Per Level)</div>`;
-    for (let lvl = 1; lvl <= MAX_THING_LEVEL; lvl++) {
-        let cur = getStartingSpawnCount(thingId, lvl);
-        let maxRow = getStartingSpawnMaxForRow(thingId, lvl);
-        html += `<div class="info-row" style="align-items:center;gap:8px;margin:1px 0;">`;
-        html += `<span style="color:#bbb;flex:0 0 48px">L${lvl}</span>`;
-        html += `<div style="display:flex;align-items:center;justify-content:flex-end;gap:4px;flex:1 1 0">`;
-        html += countBarHtml(cur, 0, maxRow, { type: 'preset-spawn', thingId, level: lvl }, selectedThing.label + ' L' + lvl + ' starting count', '', isMultiplayer && !isHost);
-        html += `</div>`;
-        html += `</div>`;
-    }
-    html += `</div>`;
-
-    html += `</div>`;
-    return html;
-}
-
-function renderStartingResourcesPopupContent() {
-    let holder = document.getElementById('starting-resources-content');
-    if (!holder || countBarBusy(holder)) return;
-    holder.innerHTML = `
-        <div id="starting-resources-panel" style="display:block">${renderStartingResourcesThingRowsForPanel()}</div>
-        <div class="info-row" style="justify-content:flex-end;gap:8px;margin-top:6px;border-top:1px solid #2b2b2b;padding-top:6px;">
-            <button id="btn-startres-reset-selected" type="button" style="font-size:11px;padding:3px 8px;">Reset Selected Thing</button>
-            <button id="btn-startres-reset-all" type="button" style="font-size:11px;padding:3px 8px;">Reset All</button>
-        </div>
-    `;
-
-
-    let resetSelected = document.getElementById('btn-startres-reset-selected');
-    if (resetSelected) {
-        bindInstantPress(resetSelected, () => {
-            let selectedThingId = startingResourcesSelectedThingId;
-            if (!selectedThingId) return;
-            delete startingResourcesConfig.researchLevels[selectedThingId];
-            delete startingResourcesConfig.spawnCounts[selectedThingId];
-            renderStartingResourcesPopupContent();
-        });
-    }
-
-    let resetAll = document.getElementById('btn-startres-reset-all');
-    if (resetAll) {
-        bindInstantPress(resetAll, () => {
-            if (!confirm('Reset all starting resources and research presets?')) return;
-            resetStartingResourcesConfig();
-            renderStartingResourcesPopupContent();
-        });
-    }
-
-    holder.querySelectorAll('.info-startres-thing-btn').forEach(btn => {
-        bindInstantPress(btn, () => {
-            let thingId = String(btn.dataset.thingId || '');
-            if (!thingId) return;
-            startingResourcesSelectedThingId = thingId;
-            renderStartingResourcesPopupContent();
-        });
-    });
-
-    holder.querySelectorAll('.info-startres-level-preview-btn').forEach(btn => {
-        bindInstantPress(btn, () => {
-            let kind = btn.dataset.kind;
-            let key = btn.dataset.key;
-            let statKey = btn.dataset.statKey;
-            let fromLevel = Number.parseInt(btn.dataset.fromLevel, 10);
-            let toLevel = Number.parseInt(btn.dataset.toLevel, 10);
-            openResearchThingLevelDropdown(btn, { kind, key, statKey, fromLevel, toLevel });
-        });
-    });
-}
-
-function setStartingResourcesPopupOpen(open) {
-    let popup = document.getElementById('starting-resources-popup');
-    if (!popup) return false;
-    let wasOpen = !popup.classList.contains('hidden');
-    popup.classList.toggle('hidden', !open);
-    if (open) renderStartingResourcesPopupContent();
-    return wasOpen !== open;
-}
-
 let defaultEditableRuntimeConfigSnapshot = null;
 
-function cloneJsValue(value) {
-    if (Array.isArray(value)) return value.map(v => cloneJsValue(v));
-    if (typeof value === 'function') return value;
-    if (value && typeof value === 'object') {
-        let out = {};
-        for (let k in value) out[k] = cloneJsValue(value[k]);
-        return out;
-    }
-    return value;
-}
-
-function replaceObjectContents(target, source) {
-    if (!target || typeof target !== 'object') return;
-    if (!source || typeof source !== 'object' || Array.isArray(source)) return;
-    for (let k of Object.keys(target)) delete target[k];
-    for (let k of Object.keys(source)) target[k] = cloneJsValue(source[k]);
-}
-
-function replaceArrayContents(target, source) {
-    if (!Array.isArray(target) || !Array.isArray(source)) return;
-    target.length = 0;
-    for (let item of source) target.push(cloneJsValue(item));
-}
-
-function stringifyJsLike(value, depth = 0) {
-    const pad = '  '.repeat(depth);
-    const nextPad = '  '.repeat(depth + 1);
-
-    if (typeof value === 'function') return value.toString();
-    if (value === null) return 'null';
-    if (Number.isNaN(value)) return 'NaN';
-    if (value === Infinity) return 'Infinity';
-    if (value === -Infinity) return '-Infinity';
-
-    let t = typeof value;
-    if (t === 'number' || t === 'boolean' || t === 'bigint') return String(value);
-    if (t === 'string') return JSON.stringify(value);
-    if (t === 'undefined') return 'undefined';
-
-    if (Array.isArray(value)) {
-        if (value.length <= 0) return '[]';
-        let parts = value.map(v => `${nextPad}${stringifyJsLike(v, depth + 1)}`);
-        return `[\n${parts.join(',\n')}\n${pad}]`;
-    }
-
-    if (value && t === 'object') {
-        let keys = Object.keys(value);
-        if (keys.length <= 0) return '{}';
-        let parts = keys.map(k => `${nextPad}${JSON.stringify(k)}: ${stringifyJsLike(value[k], depth + 1)}`);
-        return `{\n${parts.join(',\n')}\n${pad}}`;
-    }
-
-    return 'null';
-}
-
-
-function encodeFunctionsForTransport(value) {
-    if (typeof value === 'number' && !Number.isFinite(value)) {
-        if (Number.isNaN(value)) return { __specialNumber__: 'NaN' };
-        if (value === Infinity) return { __specialNumber__: 'Infinity' };
-        if (value === -Infinity) return { __specialNumber__: '-Infinity' };
-    }
-    if (typeof value === 'function') return { __fn__: value.toString() };
-    if (Array.isArray(value)) return value.map(v => encodeFunctionsForTransport(v));
-    if (value && typeof value === 'object') {
-        let out = {};
-        for (let k in value) out[k] = encodeFunctionsForTransport(value[k]);
-        return out;
-    }
-    return value;
-}
-
-function decodeFunctionsFromTransport(value) {
-    if (Array.isArray(value)) return value.map(v => decodeFunctionsFromTransport(v));
-    if (value && typeof value === 'object') {
-        if (Object.keys(value).length === 1 && typeof value.__specialNumber__ === 'string') {
-            if (value.__specialNumber__ === 'NaN') return NaN;
-            if (value.__specialNumber__ === 'Infinity') return Infinity;
-            if (value.__specialNumber__ === '-Infinity') return -Infinity;
-        }
-        if (Object.keys(value).length === 1 && typeof value.__fn__ === 'string') {
-            let fn = (new Function('"use strict"; return (' + value.__fn__ + ');'))();
-            if (typeof fn !== 'function') throw new Error('Invalid function in transported config.');
-            return fn;
-        }
-        let out = {};
-        for (let k in value) out[k] = decodeFunctionsFromTransport(value[k]);
-        return out;
-    }
-    return value;
-}
 
 function mulberry32(seed) {
     let s = seed | 0;
@@ -2161,11 +1611,6 @@ function clampThingLevel(level) {
 function clampResearchLevel(level) {
     return Math.max(0, Math.min(MAX_RESEARCH_LEVEL, Math.floor(Number(level) || 0)));
 }
-
-function getUnitResearchStatKeys(unitType) {
-    return Object.entries(THING_STATS[unitType]?.stats || {}).filter(([,s])=>s.researchable).map(([key])=>key);
-}
-
 
 
 // Rows of a stat matrix: the thing's levels; one for a thing without levels
@@ -2841,11 +2286,35 @@ function makeResearchLevelId(kind, key, statKey) {
     return `${kind}:${key}:${statKey}`;
 }
 
-function getBaseBuildingmaxEnergyForResearch(buildingKey) {
-    if (!buildingKey) return 1;
-    let def = BASE_CARD_TYPES[buildingKey] || {};
-    if (Number.isFinite(def.energy)) return def.energy;
-    return 1;
+
+// A thing's stat that research raises (THING_STATS researchable): the rows that show one have the matrix button (M),
+// every view alike. ('barrack': the Barrack's own key.)
+function statResearchable(kind, key, statKey) {
+    if (key === 'barrack') key = 'barrack_norm';
+    const t = THING_STATS[key], s = t && t.kind === kind && t.stats ? t.stats[statKey] : null;
+    return !!(s && s.researchable);
+}
+// A row's stat by its label (RESEARCH_STAT_LABELS; 'Unit ...': the thing's unit's), in the thing ctx ({kind, key,
+// unitType}): { kind, key, statKey } when that stat is researchable, else null. (A label two stats share, 'Energy',
+// 'Damage', 'Cooldown', 'Work Speed', 'Spawn Time': the one the thing has.)
+let _statByLabel = null;
+function statOfLabel(label, ctx) {
+    if (!ctx || !ctx.kind || !ctx.key) return null;
+    if (!_statByLabel) {
+        _statByLabel = new Map();
+        for (const [k, l] of Object.entries(RESEARCH_STAT_LABELS)) { const n = String(l).toLowerCase(); if (!_statByLabel.has(n)) _statByLabel.set(n, []); _statByLabel.get(n).push(k); }
+    }
+    let plain = String(label === undefined || label === null ? '' : label).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+    let kind = ctx.kind, key = ctx.key;
+    if (plain.startsWith('unit ') && !_statByLabel.has(plain)) {
+        plain = plain.slice(5);
+        kind = 'unit'; key = ctx.unitType || '';
+    }
+    if (key === 'barrack') key = 'barrack_norm';
+    const cands = _statByLabel.get(plain), t = THING_STATS[key];
+    if (!cands || !t || t.kind !== kind) return null;
+    for (const statKey of cands) if (statResearchable(kind, key, statKey)) return { kind, key, statKey };
+    return null;
 }
 
 function getResearchStatEntriesForThing(kind, key) {
@@ -2937,21 +2406,6 @@ function getPlayerResearchLevel(playerId, kind, key, statKey) {
     return clampResearchLevel(levels[id] || 0);
 }
 
-function getResearchMultiplier(playerId, kind, key, statKey) {
-    if (!statKey) return 1;
-    let mults = ensurePlayerResearchMultipliers(playerId);
-    let id = makeResearchLevelId(kind, key, statKey);
-    if (!Number.isFinite(mults[id])) {
-        mults[id] = detPow(getResearchBonusExpForStat(kind, statKey, key), getPlayerResearchLevel(playerId, kind, key, statKey));
-    }
-    return Math.max(1, mults[id]);
-}
-
-function applyResearchMultiplierToValue(baseValue, mult, statKey) {
-    if (!Number.isFinite(baseValue)) return baseValue;
-    if (RESEARCH_DECREASE_STATS[statKey]) return baseValue / Math.max(1e-6, mult);
-    return baseValue * mult;
-}
 
 function formatResearchStatValue(statKey, value) {
     if (!Number.isFinite(value)) return '-';
@@ -3001,33 +2455,6 @@ function getResearchCurrentStatValue(playerId, kind, key, statKey) {
     return NaN;
 }
 
-function getEffectiveCardTypeForPlayer(playerId, key) {
-    let base = BASE_CARD_TYPES[key];
-    if (!base) return null;
-    let out = { ...base };
-    for (let stat of getResearchStatEntriesForThing('building', key)) {
-        let val = getResearchCurrentStatValue(playerId, 'building', key, stat.statKey);
-        if (!Number.isFinite(val)) continue;
-        if (stat.statKey === 'maxEnergy') {
-            out.energy = val;
-            if (Number.isFinite(base.towerEnergy)) out.towerEnergy = val;
-        } else {
-            out[stat.statKey] = val;
-        }
-    }
-    return out;
-}
-
-function getEffectiveUnitStatsForPlayer(playerId, key) {
-    let base = BASE_UNIT_STATS[key];
-    if (!base) return null;
-    let out = { ...base };
-    for (let stat of getResearchStatEntriesForThing('unit', key)) {
-        let val = getResearchCurrentStatValue(playerId, 'unit', key, stat.statKey);
-        if (Number.isFinite(val)) out[stat.statKey] = val;
-    }
-    return out;
-}
 
 function getResearchStatCostWeight(kind, key, statKey, currentLevel) {
     let stat = getResearchStatEntry(kind, key, statKey);
@@ -3447,10 +2874,6 @@ function researchQueueSpend(playerId, pts) {
     return pts;
 }
 
-function getResearchQueueDepthForStat(researchBuilding, kind, key, statKey) {
-    if (!researchBuilding || !Number.isFinite(researchBuilding.owner)) return 0;
-    return getResearchQueuedDepthForPlayer(researchBuilding.owner, kind, key, statKey);
-}
 
 function getResearchQueuedDepthForPlayer(playerId, kind, key, statKey) {
     const p = ensurePlayerResearchQueueState(playerId);
@@ -3528,15 +2951,6 @@ function _researchPublish(owner, task) {
     if (task.kind === 'building' && task.statKey === 'maxLevel') recalculateAdjacency();
 }
 
-// The active task completed (its work done): the next one active.
-function completeActiveResearchTaskForPlayer(owner, completedTask) {
-    if (!Number.isFinite(owner)) return;
-    const R = ensurePlayerResearchQueueState(owner)._rq;
-    if (!R || R.n === 0) return;
-    _researchStats();
-    _rqCompleteHead(owner, R);
-    tryAdvancePlayerResearchTask(owner);
-}
 
 function getResearchQueueTotalLength(researchBuilding) {
     if (!researchBuilding || !Number.isFinite(researchBuilding.owner)) return 0;

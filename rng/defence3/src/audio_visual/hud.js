@@ -579,35 +579,6 @@ function _prettyBuildingTypeLabel(buildingType) {
     return getBuildingDisplayName(key);
 }
 
-function _buildInfoPanelThingLabelHtml(label, thumbSpec = null, labelWidth = 103) {
-    let safeLabel = _escapeHtml(String(label || ''));
-    if (!thumbSpec || !thumbSpec.thumbKey) {
-        return `<span style="display:inline-flex;align-items:center;gap:4px;flex:0 0 ${labelWidth}px;min-width:${labelWidth}px;max-width:${labelWidth}px">`
-            + `<span style="display:inline-flex;align-items:center;justify-content:center;flex:0 0 40px;min-width:40px;max-width:40px;color:#bbb">${safeLabel}</span>`
-            + `</span>`;
-    }
-    let isUnit = !!thumbSpec.isUnit;
-    let borderRadius = isUnit ? '50%' : '4px';
-    let thumbKey = String(thumbSpec.thumbKey || '');
-    return `<span style="display:inline-flex;align-items:center;gap:4px;flex:0 0 ${labelWidth}px;min-width:${labelWidth}px;max-width:${labelWidth}px">`
-        + `<span style="display:inline-flex;align-items:center;justify-content:center;flex:0 0 40px;min-width:40px;max-width:40px">`
-        + `<span style="width:22px;height:22px;padding:0;border:1px solid #333;border-radius:${borderRadius};background:#111;display:flex;align-items:center;justify-content:center;flex:0 0 auto"><img src="${getItemThumbnail(thumbKey, 18)}" width="18" height="18" style="display:block;${isUnit ? 'border-radius:50%;' : 'border-radius:3px;'}"></span>`
-        + `</span>`
-        + `<span class="info-label" style="color:#bbb;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${safeLabel}</span>`
-        + `</span>`;
-}
-
-function _buildInfoPanelThingVisualOnlyHtml(thumbSpec = null, width = 40) {
-    if (!thumbSpec || !thumbSpec.thumbKey) {
-        return `<span style="display:inline-flex;align-items:center;justify-content:center;flex:0 0 ${width}px;min-width:${width}px;max-width:${width}px"></span>`;
-    }
-    let isUnit = !!thumbSpec.isUnit;
-    let borderRadius = isUnit ? '50%' : '4px';
-    let thumbKey = String(thumbSpec.thumbKey || '');
-    return `<span style="display:inline-flex;align-items:center;justify-content:center;flex:0 0 ${width}px;min-width:${width}px;max-width:${width}px">`
-        + `<span style="width:22px;height:22px;padding:0;border:1px solid #333;border-radius:${borderRadius};background:#111;display:flex;align-items:center;justify-content:center;flex:0 0 auto"><img src="${getItemThumbnail(thumbKey, 18)}" width="18" height="18" style="display:block;${isUnit ? 'border-radius:50%;' : 'border-radius:3px;'}"></span>`
-        + `</span>`;
-}
 
 function _buildInfoPanelThingSelectButtonHtml(domain, filterKey, label, thumbSpec = null, title = '') {
     let safeDomain = _escapeHtml(String(domain || 'units'));
@@ -718,48 +689,6 @@ function buildInfoPanelAstarBudgetHtml(owner) {
     return html;
 }
 
-function buildInfoPanelUpKeepHtml(owner) {
-    if (!Number.isFinite(owner) || owner < 0 || owner >= players.length) return '';
-
-    let breakdown = (typeof getPlayerUpKeepBreakdown === 'function')
-        ? getPlayerUpKeepBreakdown(owner)
-        : { total: 0, units: 0, buildings: 0, turrets: 0, unitTypes: {}, buildingTypes: {} };
-    let fmt = (v) => formatBigNumber(Math.max(0, Number(v) || 0), 2);
-    let totalRow = (value) => `<div class="info-row" style="margin:0;gap:8px;align-items:center">`
-        + _buildInfoPanelThingSelectableLabelHtml('upkeep-total', 'total', 'Total', null, 40, 'Select all upkeep things')
-        + `<span class="info-value" style="color:${getDeltaRateColor(-value, 'energy', owner)}">-${fmt(value)}⚡/ s</span>`
-        + `</div>`;
-    let typedRow = (value, thumbSpec, domain, filterKey) => `<div class="info-row" style="margin:0;gap:8px;align-items:center">`
-        + _buildInfoPanelThingSelectableVisualHtml(domain, filterKey, thumbSpec, 40, `Select all ${_infoPanelFilterName(domain, filterKey)}`)
-        + `<span class="info-value" style="color:${getDeltaRateColor(-value, 'energy', owner)}">-${fmt(value)}⚡/ s</span>`
-        + `</div>`;
-
-    let html = _buildCollapsibleInfoSectionTitle('upKeep', 'UpKeep');
-    if (!_isInfoSectionCollapsed('upKeep')) {
-        html += totalRow(breakdown.total);
-
-        let unitTypes = breakdown.unitTypes || {};
-        let unitKeys = Object.keys(unitTypes).filter(k => (Number(unitTypes[k]) || 0) > 0).sort(_compareInfoPanelUnitTypes);
-        for (let unitType of unitKeys) {
-            html += typedRow(unitTypes[unitType], { thumbKey: unitType, isUnit: true }, 'upkeep-units', unitType);
-        }
-        if (unitKeys.length > 0) {
-            html += `<div style="border-bottom:1px solid #333;margin:4px 0"></div>`;
-        }
-
-        let buildingTypes = breakdown.buildingTypes || {};
-        let buildingKeys = Object.keys(buildingTypes).filter(k => (Number(buildingTypes[k]) || 0) > 0).sort((a, b) => _prettyBuildingTypeLabel(a).localeCompare(_prettyBuildingTypeLabel(b)));
-        for (let buildingType of buildingKeys) {
-            html += typedRow(buildingTypes[buildingType], { thumbKey: buildingType, isUnit: false }, 'upkeep-buildings', buildingType);
-        }
-
-        if (unitKeys.length <= 0 && buildingKeys.length <= 0) {
-            html += `<div class="info-row" style="margin:0;gap:8px;align-items:center">` + _buildInfoPanelThingLabelHtml('None', null) + `<span class="info-value" style="color:#999">0.00⚡/ s</span></div>`;
-        }
-    }
-    html += `<div style="border-bottom:1px solid #333;margin:4px 0"></div>`;
-    return html;
-}
 
 function _isInfoPanelUnitIdleLike(u) {
     if (!u || u.dead) return false;
@@ -1668,10 +1597,6 @@ function noteResearchOrder(kind, key, statKey, count, tick = -1) {
     if (typeof bottomBarRefreshNow === 'function') bottomBarRefreshNow();
 }
 
-function _infoQueueFraction(btn) {
-    const row = btn && btn.closest ? btn.closest('.info-queue-row') : null;
-    return row ? row.querySelector('.info-base > span') : null;
-}
 
 function bindInstantPress(el, handler, opts = null) {
     if (!el || typeof handler !== 'function') return;
@@ -1830,8 +1755,13 @@ function renderBuildItemDetailedStats(key) {
     let html = '<div class="build-stats-panel">';
     let thingName = def.name || key;
 
+    // (The matrix button (M) on a row whose stat research raises, or a value made of such stats; the rest a gap.)
     let addRow = (label, value, opts = null) => {
         let o = opts || {};
+        if (!statMatrixShown(o)) {
+            html += `<div class="build-stat-row"><span class="build-stat-matrix-gap"></span><span class="build-stat-label">${label}</span><span class="build-stat-value">${value}</span></div>`;
+            return;
+        }
         let id = nextShopStatMatrixDescriptorId++;
         shopStatMatrixDescriptorById[id] = {
             title: `${thingName} / ${label}`,
@@ -1856,23 +1786,8 @@ function renderBuildItemDetailedStats(key) {
         return `⚡${formatBigNumber(Math.max(0, Math.round(work)))}`;
     };
 
-    let getUnitDpsForMatrix = (unitType, thingLevel, researchLevel) => {
-        let tl = Math.max(1, clampThingLevel(thingLevel));
-        let rl = Math.max(0, clampResearchLevel(researchLevel));
-        let atk = getUnitStatFromMap(unitType, tl, 'atk', rl);
-        let cd = getUnitStatFromMap(unitType, tl, 'atkCd', rl);
-        if (!Number.isFinite(atk) || !Number.isFinite(cd) || cd <= 0) return '0';
-        return formatBigNumber(atk / cd, 1);
-    };
-
-    let getBuildingDpsForMatrix = (buildingKey, thingLevel, researchLevel) => {
-        let tl = Math.max(1, clampThingLevel(thingLevel));
-        let rl = Math.max(0, clampResearchLevel(researchLevel));
-        let dmg = getBuildingStatFromMap(buildingKey, tl, 'damage', rl);
-        let cd = getBuildingStatFromMap(buildingKey, tl, 'cd', rl);
-        if (!Number.isFinite(dmg) || !Number.isFinite(cd) || cd <= 0) return '0';
-        return formatBigNumber(dmg / cd, 1);
-    };
+    let getUnitDpsForMatrix = (unitType, thingLevel, researchLevel) => statDpsMatrixValue('unit', unitType)(thingLevel, researchLevel);
+    let getBuildingDpsForMatrix = (buildingKey, thingLevel, researchLevel) => statDpsMatrixValue('building', buildingKey)(thingLevel, researchLevel);
 
     let getUnitPreview = (unitType, lvl) => {
         let safeLvl = Math.max(1, clampThingLevel(lvl));
@@ -1906,9 +1821,7 @@ function renderBuildItemDetailedStats(key) {
         };
     };
 
-    addRow('Stacks', `x${stacks}`, {
-        getValue: (thingLevel) => `x${getRequiredStacksForLevel(thingLevel)}`
-    });
+    addRow('Stacks', `x${stacks}`);
     addRow('Level', `L${level}`, {
         getValue: (thingLevel, researchLevel) => getLevelMatrixCostWorkText(thingLevel, researchLevel)
     });
@@ -1927,19 +1840,19 @@ function renderBuildItemDetailedStats(key) {
         if (Number.isFinite(buildingVisibility)) addRow('Visibility', formatAreaDistanceStat(buildingVisibility), { kind: 'building', key, statKey: 'visionRange' });
         addRow('Unit Energy', fmt(up.energy), { kind: 'unit', key: unitType, statKey: 'energy' });
         addRow('Unit UpKeep', formatInfoRate(up.upKeep), { kind: 'unit', key: unitType, statKey: 'upKeep' });
-        if (unitType === 'builder_unit') addRow('Work Speed', `${fmt(up.builderDps, 1)}\u26A1`, { kind: 'unit', key: unitType, statKey: 'builderDps' });
-        else if (unitType === 'healer_unit') addRow('Work Speed', `${fmt(up.healerDps, 1)}\u26A1`, { kind: 'unit', key: unitType, statKey: 'healerDps' });
-        else if (unitType === 'collector') addRow('Work Speed', `${fmt(up.gatherPerTrip, 1)}\u26A1`, { kind: 'unit', key: unitType, statKey: 'gatherPerTrip' });
-        else if (unitType === 'salvager_unit') addRow('Salvage Yield', `10% x L${level}`);
+        if (unitType === 'builder_unit') addRow('Unit Work Speed', `${fmt(up.builderDps, 1)}\u26A1`, { kind: 'unit', key: unitType, statKey: 'builderDps' });
+        else if (unitType === 'healer_unit') addRow('Unit Work Speed', `${fmt(up.healerDps, 1)}\u26A1`, { kind: 'unit', key: unitType, statKey: 'healerDps' });
+        else if (unitType === 'collector') addRow('Unit Work Speed', `${fmt(up.gatherPerTrip, 1)}\u26A1`, { kind: 'unit', key: unitType, statKey: 'gatherPerTrip' });
+        else if (unitType === 'salvager_unit') addRow('Unit Salvage Yield', `10% x L${level}`);
         else {
-            addRow('Unit Attack', fmt(up.atk), { kind: 'unit', key: unitType, statKey: 'atk' });
+            addRow('Unit Damage', fmt(up.atk), { kind: 'unit', key: unitType, statKey: 'atk' });
             let dps = up.cd > 0 ? formatBigNumber(up.atk / up.cd, 1) : '0';
             addRow('Unit DPS', dps, {
                 getValue: (thingLevel, researchLevel) => getUnitDpsForMatrix(unitType, thingLevel, researchLevel)
             });
         }
         if (unitType === 'collector' || unitType === 'salvager_unit' || unitType === 'builder_unit' || unitType === 'healer_unit' || unitType === 'researcher_unit') {
-            addRow('Transfer CD', `${up.transferCooldown.toFixed(2)}s`, { kind: 'unit', key: unitType, statKey: 'transferCooldown' });
+            addRow('Unit Transfer Cooldown', `${up.transferCooldown.toFixed(2)}s`, { kind: 'unit', key: unitType, statKey: 'transferCooldown' });
         }
         addRow('Unit Range', formatAreaDistanceStat(up.range), { kind: 'unit', key: unitType, statKey: 'attackRange' });
         addRow('Unit Visibility', formatAreaDistanceStat(up.vision), { kind: 'unit', key: unitType, statKey: 'visionRange' });
@@ -1960,22 +1873,22 @@ function renderBuildItemDetailedStats(key) {
         let up = getUnitPreview(workerType, level);
         addRow('Energy', `${fmt(stats.maxEnergy)}/${fmt(stats.maxEnergy)}`, { kind: 'building', key, statKey: 'maxEnergy' });
         if (Number.isFinite(buildingUpKeep)) addRow('UpKeep', formatInfoRate(buildingUpKeep), { kind: 'building', key, statKey: 'upKeep' });
-        addRow(key === 'research' ? 'Researcher Energy' : 'Worker Energy', fmt(up.energy), { kind: 'unit', key: workerType, statKey: 'energy' });
-        addRow('Worker UpKeep', formatInfoRate(up.upKeep), { kind: 'unit', key: workerType, statKey: 'upKeep' });
-        if (workerType === 'builder_unit') addRow('Work Speed', `${fmt(up.builderDps, 1)}\u26A1`, { kind: 'unit', key: workerType, statKey: 'builderDps' });
-        else if (workerType === 'healer_unit') addRow('Work Speed', `${fmt(up.healerDps, 1)}\u26A1`, { kind: 'unit', key: workerType, statKey: 'healerDps' });
-        else if (workerType === 'researcher_unit') addRow('Work Speed', `${fmt(up.researcherDps, 1)}\u26A1`, { kind: 'unit', key: workerType, statKey: 'researcherDps' });
-        else if (workerType === 'collector') addRow('Work Speed', `${fmt(up.gatherPerTrip, 1)}\u26A1`, { kind: 'unit', key: workerType, statKey: 'gatherPerTrip' });
-        else if (workerType === 'astar_collector') addRow('Work Speed', `${fmt(up.gatherPerTrip, 1)}\u26A1`, { kind: 'unit', key: workerType, statKey: 'gatherPerTrip' });
-        else addRow('Salvage Yield', `10% x L${level}`);
-        addRow('Transfer CD', `${up.transferCooldown.toFixed(2)}s`, { kind: 'unit', key: workerType, statKey: 'transferCooldown' });
+        addRow('Unit Energy', fmt(up.energy), { kind: 'unit', key: workerType, statKey: 'energy' });
+        addRow('Unit UpKeep', formatInfoRate(up.upKeep), { kind: 'unit', key: workerType, statKey: 'upKeep' });
+        if (workerType === 'builder_unit') addRow('Unit Work Speed', `${fmt(up.builderDps, 1)}\u26A1`, { kind: 'unit', key: workerType, statKey: 'builderDps' });
+        else if (workerType === 'healer_unit') addRow('Unit Work Speed', `${fmt(up.healerDps, 1)}\u26A1`, { kind: 'unit', key: workerType, statKey: 'healerDps' });
+        else if (workerType === 'researcher_unit') addRow('Unit Work Speed', `${fmt(up.researcherDps, 1)}\u26A1`, { kind: 'unit', key: workerType, statKey: 'researcherDps' });
+        else if (workerType === 'collector') addRow('Unit Work Speed', `${fmt(up.gatherPerTrip, 1)}\u26A1`, { kind: 'unit', key: workerType, statKey: 'gatherPerTrip' });
+        else if (workerType === 'astar_collector') addRow('Unit Work Speed', `${fmt(up.gatherPerTrip, 1)}\u26A1`, { kind: 'unit', key: workerType, statKey: 'gatherPerTrip' });
+        else addRow('Unit Salvage Yield', `10% x L${level}`);
+        addRow('Unit Transfer Cooldown', `${up.transferCooldown.toFixed(2)}s`, { kind: 'unit', key: workerType, statKey: 'transferCooldown' });
         let buildingVisibility = getBuildingStatForOwner(localPlayerId, key, level, 'visionRange');
         if (!Number.isFinite(buildingVisibility)) buildingVisibility = Number((BASE_CARD_TYPES[key] || {}).visionRange);
         if (Number.isFinite(buildingVisibility)) addRow('Visibility', formatAreaDistanceStat(buildingVisibility), { kind: 'building', key, statKey: 'visionRange' });
-        addRow(key === 'research' ? 'Researcher Visibility' : 'Worker Visibility', formatAreaDistanceStat(up.vision), { kind: 'unit', key: workerType, statKey: 'visionRange' });
-        addRow('Speed', up.speed.toFixed(1), { kind: 'unit', key: workerType, statKey: 'speed' });
-        addRow(key === 'research' ? 'Researcher ★ / Tile' : 'Worker ★ / Tile', fmt(up.astarCost, 1), { kind: 'unit', key: workerType, statKey: 'astarCost' });
-        addRow(key === 'research' ? 'Researcher Range' : 'Worker Range', formatAreaDistanceStat(up.range), { kind: 'unit', key: workerType, statKey: 'attackRange' });
+        addRow('Unit Visibility', formatAreaDistanceStat(up.vision), { kind: 'unit', key: workerType, statKey: 'visionRange' });
+        addRow('Unit Speed', up.speed.toFixed(1), { kind: 'unit', key: workerType, statKey: 'speed' });
+        addRow('Unit ★ / Tile', fmt(up.astarCost, 1), { kind: 'unit', key: workerType, statKey: 'astarCost' });
+        addRow('Unit Range', formatAreaDistanceStat(up.range), { kind: 'unit', key: workerType, statKey: 'attackRange' });
         if (key === 'research') {
             let efficiency = getBuildingStatForOwner(localPlayerId, key, level, 'efficiency');
             if (Number.isFinite(efficiency)) addRow('Efficiency', efficiency.toFixed(2), { kind: 'building', key, statKey: 'efficiency' });
@@ -1992,7 +1905,7 @@ function renderBuildItemDetailedStats(key) {
         if (!Number.isFinite(vision)) vision = def.visionRange;
         if (energy > 0) addRow('Energy', `${fmt(energy)}/${fmt(energy)}`, { kind: 'building', key, statKey: 'maxEnergy' });
         if (Number.isFinite(upKeep)) addRow('UpKeep', formatInfoRate(upKeep), { kind: 'building', key, statKey: 'upKeep' });
-        if (dmg !== null) addRow('Attack', fmt(dmg, 1), { kind: 'building', key, statKey: 'damage' });
+        if (dmg !== null) addRow('Damage', fmt(dmg, 1), { kind: 'building', key, statKey: 'damage' });
         if (cd) {
             addRow('Cooldown', `${cd.toFixed(2)}s`, { kind: 'building', key, statKey: 'cd' });
             let dps = dmg !== null && cd > 0 ? formatBigNumber(dmg / cd, 1) : '0';
@@ -2782,19 +2695,6 @@ function formatInfoRowValue(value) {
     return (typeof value === 'number' && Number.isFinite(value)) ? formatBigNumber(value) : value;
 }
 
-function formatStatLabelWithResearchLevel(playerId, kind, key, statKey, label, showPlaceholder = true) {
-    let lvlText = '';
-    let lvlColor = '#666';
-    if (kind && key && statKey && getResearchStatEntry(kind, key, statKey)) {
-        let statLvl = getPlayerResearchLevel(playerId, kind, key, statKey);
-        lvlText = `L${statLvl}`;
-        lvlColor = '#9cf';
-    }
-    let badge = showPlaceholder
-        ? `<span style="display:inline-block;min-width:26px;color:${lvlColor};font-size:10px">${lvlText}</span>`
-        : (lvlText ? `<span style="color:${lvlColor};font-size:10px">${lvlText}</span> ` : '');
-    return `${badge}${label}`;
-}
 
 // The production queue's estimated remaining energy and count control.
 function infoQueueRow(cost, barHtml) {
@@ -2841,8 +2741,15 @@ function registerInfoPanelStatMatrixDescriptor(label, opts = {}) {
     return id;
 }
 
+// A row's matrix (M): a stat research raises, or a value made of such stats (getValue: DPS, a level's energy).
+function statMatrixShown(opts) {
+    if (!opts) return false;
+    if (typeof opts.getValue === 'function') return true;
+    return !!(opts.statKey && statResearchable(opts.kind, opts.key, opts.statKey));
+}
+
 function withInfoPanelStatMatrixButton(label, opts = null) {
-    if (!opts) return label;
+    if (!statMatrixShown(opts)) return label;
     let id = registerInfoPanelStatMatrixDescriptor(label, opts);
     return `<span class="info-label-wrap"><button type="button" class="info-label-btn info-stat-matrix-btn" data-matrix-id="${id}" title="Open level/research matrix">M</button><span>${label}</span></span>`;
 }
@@ -2867,13 +2774,6 @@ function getInfoPanelWorkerUnitTypeForSpawnerType(type) {
     return '';
 }
 
-function getInfoPanelWorkSpeedStatKey(unitType) {
-    if (unitType === 'builder_unit') return 'builderDps';
-    if (unitType === 'healer_unit') return 'healerDps';
-    if (unitType === 'researcher_unit') return 'researcherDps';
-    if (unitType === 'collector' || unitType === 'astar_collector') return 'gatherPerTrip';
-    return '';
-}
 
 function getInfoPanelMatrixContextForEntity(e) {
     if (!e) return null;
@@ -2894,112 +2794,37 @@ function getInfoPanelMatrixContextForUnit(u) {
     return { kind: 'unit', key: u.unitType || 'norm', unitType: u.unitType || 'norm' };
 }
 
+// A DPS row's matrix (every view): damage over cooldown (seconds) at each level and research level; the laser's
+// damage is per 60 ticks.
+function statDpsMatrixValue(kind, key) {
+    return (thingLevel, researchLevel) => {
+        let tl = Math.max(1, clampThingLevel(thingLevel));
+        let rl = Math.max(0, clampResearchLevel(researchLevel));
+        if (kind === 'unit') {
+            let atk = getUnitStatFromMap(key, tl, 'atk', rl);
+            let cd = getUnitStatFromMap(key, tl, 'atkCd', rl);
+            return !Number.isFinite(atk) || !Number.isFinite(cd) || cd <= 0 ? '0' : formatBigNumber(atk / cd, 1);
+        }
+        let dmg = getBuildingStatFromMap(key, tl, 'damage', rl);
+        if (key === 'laser') return Number.isFinite(dmg) ? formatBigNumber(dmg / 60 * TICK_RATE, 1) : '0';
+        let cd = getBuildingStatFromMap(key, tl, 'cd', rl);
+        return !Number.isFinite(dmg) || !Number.isFinite(cd) || cd <= 0 ? '0' : formatBigNumber(dmg / cd, 1);
+    };
+}
+
+// A row's matrix by its label (statOfLabel: the canonical names, RESEARCH_STAT_LABELS) in the panel's thing.
 function deriveInfoPanelMatrixOptsFromLabel(label) {
     let ctx = activeInfoPanelStatMatrixContext;
     if (!ctx || !ctx.kind || !ctx.key) return null;
-
-    let text = String(label === undefined || label === null ? '' : label);
-    let plain = text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+    let plain = String(label === undefined || label === null ? '' : label).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
     if (!plain) return null;
-
-    let kind = ctx.kind;
-    let key = ctx.key;
-    let unitType = ctx.unitType || (kind === 'unit' ? key : '');
-    let statKey = '';
-    let customGetValue = null;
-
-    if (plain.startsWith('unit energy')) {
-        kind = 'unit'; key = unitType || key; statKey = 'energy';
-    } else if (plain.endsWith('upKeep')) {
-        if (plain.startsWith('unit ') || plain.startsWith('worker ') || plain.startsWith('researcher ') || plain.startsWith('collector ') || plain.startsWith('builder ') || plain.startsWith('healer ') || plain.startsWith('salvager ')) {
-            kind = 'unit';
-            key = unitType || key;
-        }
-        statKey = 'upKeep';
-    } else if (plain.startsWith('unit atk') || plain === 'attack') {
-        if (plain.startsWith('unit atk') || kind === 'unit') {
-            kind = 'unit'; key = unitType || key; statKey = 'atk';
-        } else {
-            statKey = 'damage';
-        }
-    } else if (plain.startsWith('unit range')) {
-        kind = 'unit'; key = unitType || key; statKey = 'attackRange';
-    } else if (plain.startsWith('unit spd') || plain === 'speed') {
-        kind = 'unit'; key = unitType || key; statKey = 'speed';
-    } else if (plain === 'energy') {
-        statKey = kind === 'unit' ? 'energy' : 'maxEnergy';
-    } else if (plain === 'range') {
-        statKey = 'attackRange';
-    } else if (plain === 'visibility') {
-        statKey = 'visionRange';
-    } else if (plain === 'damage') {
-        statKey = 'damage';
-    } else if (plain === 'cooldown') {
-        statKey = kind === 'unit' ? 'atkCd' : 'cd';
-    } else if (plain === 'dps') {
-        customGetValue = (thingLevel, researchLevel) => {
-            let tl = Math.max(1, clampThingLevel(thingLevel));
-            let rl = Math.max(0, clampResearchLevel(researchLevel));
-            if (kind === 'unit') {
-                let atk = getUnitStatFromMap(key, tl, 'atk', rl);
-                let cd = getUnitStatFromMap(key, tl, 'atkCd', rl);
-                if (!Number.isFinite(atk) || !Number.isFinite(cd) || cd <= 0) return '0';
-                return formatBigNumber(atk / cd * TICK_RATE, 1);
-            }
-            if (key === 'laser') {
-                let dmg = getBuildingStatFromMap(key, tl, 'damage', rl);
-                if (!Number.isFinite(dmg)) return '0';
-                return formatBigNumber(dmg / 60 * TICK_RATE, 1);
-            }
-            let dmg = getBuildingStatFromMap(key, tl, 'damage', rl);
-            let cd = getBuildingStatFromMap(key, tl, 'cd', rl);
-            if (!Number.isFinite(dmg) || !Number.isFinite(cd) || cd <= 0) return '0';
-            return formatBigNumber(dmg / cd, 1);
-        };
-    } else if (plain === 'work speed' || plain === 'heal speed' || plain === 'research speed' || plain === 'gather speed' || plain === 'a* gather') {
-        kind = 'unit';
-        key = unitType || key;
-        statKey = getInfoPanelWorkSpeedStatKey(key);
-    } else if (plain === 'transfer cd') {
-        kind = 'unit'; key = unitType || key; statKey = 'transferCooldown';
-    } else if (plain === 'burn dps') {
-        statKey = 'burnDps';
-    } else if (plain === 'burn duration') {
-        statKey = 'burnDuration';
-    } else if (plain === 'poison dps') {
-        statKey = 'poisonDps';
-    } else if (plain === 'poison duration') {
-        statKey = 'poisonDuration';
-    } else if (plain === 'freeze dps') {
-        statKey = 'freezeDps';
-    } else if (plain === 'freeze duration') {
-        statKey = 'freezeDuration';
-    } else if (plain === 'wet duration') {
-        statKey = 'wetDuration';
-    } else if (plain === 'slow duration') {
-        statKey = 'sandDuration';
-    } else if (plain === 'watch duration') {
-        statKey = 'watchDuration';
-    } else if (plain === 'multiplier') {
-        statKey = 'multiplier';
-    } else if (plain === 'pop cap') {
-        statKey = 'popCap';
-    } else {
-        return null;
+    let unitType = ctx.unitType || (ctx.kind === 'unit' ? ctx.key : '');
+    if (plain === 'DPS' || plain === 'Unit DPS') {
+        let unit = ctx.kind === 'unit' || plain === 'Unit DPS', key = unit ? unitType : ctx.key;
+        return key ? { title: `${key} / DPS`, getValue: statDpsMatrixValue(unit ? 'unit' : 'building', key) } : null;
     }
-
-    if (customGetValue) {
-        return {
-            title: `${key} / ${plain}`,
-            getValue: customGetValue
-        };
-    }
-    return {
-        title: `${key} / ${plain}`,
-        kind,
-        key,
-        statKey
-    };
+    let s = statOfLabel(plain, { kind: ctx.kind, key: ctx.key, unitType });
+    return s ? { title: `${s.key} / ${plain}`, kind: s.kind, key: s.key, statKey: s.statKey } : null;
 }
 
 function getInfoPanelLevelMatrixEnergyText(obj, thingLevel, researchLevel) {
@@ -3980,12 +3805,6 @@ function getEntityLevelToken(e) {
     return null;
 }
 
-function getEntityEnergyDisplayMax(e) {
-    if (!e) return 1;
-    let effectiveMax = Math.max(1, Math.floor(getEntityEffectiveEnergyMax(e) || 1));
-    let potentialMax = Math.max(effectiveMax, Math.floor((typeof getEntityPotentialEnergyMax === 'function' ? getEntityPotentialEnergyMax(e) : effectiveMax) || effectiveMax));
-    return potentialMax;
-}
 
 function getThingEnergyDisplayValues(e) {
     if (!e) return { currentEnergy: 0, upgradeTriggerMax: 1, effectiveMax: 1 };
@@ -4044,11 +3863,6 @@ function getEntityStatusText(e, includeResearch = false) {
     return '\u2713 Ready';
 }
 
-function getStackProgressText(stackedStacks, manualStacks) {
-    let stacked = Math.max(1, Math.floor(Number(stackedStacks) || 1));
-    let manual = Math.max(stacked, Math.floor(Number(manualStacks) || stacked));
-    return `${formatBigNumber(stacked)}/${formatBigNumber(manual)}`;
-}
 
 function formatStacksValueText(stacks, allowZero = false) {
     let minValue = allowZero ? 0 : 1;
@@ -4109,9 +3923,9 @@ function renderBarrackInfo(e) {
     if (Number.isFinite(baseUnitUpKeep)) {
         html += infoRow(withInfoPanelStatMatrixButton('Unit UpKeep', { title: `${e.unitType} / UpKeep`, kind: 'unit', key: e.unitType, statKey: 'upKeep' }), formatInfoRate(baseUnitUpKeep));
     }
-    html += infoRow('Unit Atk', Number.isFinite(uAtk) ? Math.floor(uAtk) : '?');
+    html += infoRow('Unit Damage', Number.isFinite(uAtk) ? Math.floor(uAtk) : '?');
     html += infoRow('Unit Range', formatAreaDistanceStat(Number(uRange) || 0));
-    html += infoRow('Unit Spd', Number.isFinite(uSpeed) ? uSpeed.toFixed(2) : '?');
+    html += infoRow('Unit Speed', Number.isFinite(uSpeed) ? uSpeed.toFixed(2) : '?');
     if (e.owner === localPlayerId) {
         html += infoRow('Rally', Number.isFinite(e.rallyX) && Number.isFinite(e.rallyY) ? `(${Math.floor(e.rallyX / TILE)},${Math.floor(e.rallyY / TILE)})` : 'None');
     }
@@ -4181,9 +3995,9 @@ function renderBarrackGroupInfo(group) {
     html += infoRow(withInfoPanelStatMatrixButton('UpKeep', { title: `${e.type} / UpKeep`, kind: 'building', key: e.type, statKey: 'upKeep' }), formatInfoRate(totalBaseUpKeep), formatInfoRate(totalEffUpKeep));
     html += infoRow('Unit Energy', Number.isFinite(uEnergy) ? Math.floor(uEnergy) : '?');
     html += infoRow(withInfoPanelStatMatrixButton('Unit UpKeep', { title: `${e.unitType} / UpKeep`, kind: 'unit', key: e.unitType, statKey: 'upKeep' }), formatInfoRate(totalBaseUnitUpKeep));
-    html += infoRow('Unit Atk', Number.isFinite(uAtk) ? Math.floor(uAtk) : '?');
+    html += infoRow('Unit Damage', Number.isFinite(uAtk) ? Math.floor(uAtk) : '?');
     html += infoRow('Unit Range', formatAreaDistanceStat(Number(uRange) || 0));
-    html += infoRow('Unit Spd', Number.isFinite(uSpeed) ? uSpeed.toFixed(2) : '?');
+    html += infoRow('Unit Speed', Number.isFinite(uSpeed) ? uSpeed.toFixed(2) : '?');
     if (e.owner === localPlayerId) {
         html += infoRow('Rally', Number.isFinite(e.rallyX) && Number.isFinite(e.rallyY) ? `(${Math.floor(e.rallyX / TILE)},${Math.floor(e.rallyY / TILE)})` : 'None');
     }
@@ -4217,6 +4031,24 @@ function renderBarrackGroupInfo(group) {
     return html;
 }
 
+// A tower's combat rows (one tower or a group's first): only the stats it has (the clouds have no damage, reach or
+// cooldown); the laser's damage is per beam second.
+function towerCombatRowsHtml(e, s, bs, baseVis, effVis) {
+    const has = st => !!(THING_STATS[e.type] && THING_STATS[e.type].stats[st]);
+    const b = bs || s;
+    let html = '';
+    if (has('damage')) html += infoRow('Damage', formatBigNumber(b.damage, 1), formatBigNumber(s.damage, 1));
+    if (e.type === 'laser') html += infoRow('DPS', `${(s.damage / 60 * TICK_RATE).toFixed(1)}/s`);
+    else {
+        if (has('attackRange')) html += infoRow(withInfoPanelStatMatrixButton('Range', { title: `${e.type} / Range`, kind: 'building', key: e.type, statKey: 'attackRange' }), formatAreaDistanceStat(getStatAttackRangeArea(b)), formatAreaDistanceStat(getStatAttackRangeArea(s)));
+        if (has('cd')) {
+            html += infoRow('Cooldown', `${(b.cd || 0).toFixed(2)}s`, `${(s.cd || 0).toFixed(2)}s`);
+            html += infoRow('DPS', b.cd > 0 ? (b.damage / b.cd).toFixed(1) : '0', s.cd > 0 ? (s.damage / s.cd).toFixed(1) : '0');
+        }
+    }
+    return html + infoRow('Visibility', formatRangeStatTiles(baseVis), formatRangeStatTiles(effVis));
+}
+
 function renderTowerInfo(e) {
     let html = '';
     // (Base column: its stats at its own level; effective: at its effective level. The card
@@ -4226,8 +4058,6 @@ function renderTowerInfo(e) {
     let baseLevel = stackCountToLevel(e.stacks || 1);
     let effLevel = getThingEffectiveLevel(e, baseLevel);
     let upg = getNextLevelUpgradeInfo(e);
-    let dps = s.cd > 0 ? (s.damage / s.cd).toFixed(1) : '0';
-    let baseDps = bs && bs.cd > 0 ? (bs.damage / bs.cd).toFixed(1) : '0';
     let baseVis = Number(getEntityBaseVisibilityRangeTiles(e));
     let effVis = Number(getEntityEffectiveVisibilityRangeTiles(e));
     let baseUpKeep = getBuildingStatForOwner(e.owner, e.type, baseLevel, 'upKeep');
@@ -4244,16 +4074,9 @@ function renderTowerInfo(e) {
     if (Number.isFinite(baseUpKeep)) {
         html += infoRow(withInfoPanelStatMatrixButton('UpKeep', { title: `${e.type} / UpKeep`, kind: 'building', key: e.type, statKey: 'upKeep' }), formatInfoRate(baseUpKeep), Number.isFinite(effUpKeep) ? formatInfoRate(effUpKeep) : formatInfoRate(baseUpKeep));
     }
-    html += infoRow('Damage', bs ? formatBigNumber(bs.damage, 1) : formatBigNumber(s.damage, 1), formatBigNumber(s.damage, 1));
-    if (e.type !== 'laser') {
-        html += infoRow(withInfoPanelStatMatrixButton('Range', { title: `${e.type} / Range`, kind: 'building', key: e.type, statKey: 'attackRange' }), formatAreaDistanceStat(getStatAttackRangeArea(bs || s)), formatAreaDistanceStat(getStatAttackRangeArea(s)));
-        html += infoRow('Visibility', formatRangeStatTiles(baseVis), formatRangeStatTiles(effVis));
-        html += infoRow('Cooldown', bs ? `${(bs.cd || 0).toFixed(2)}s` : `${(s.cd || 0).toFixed(2)}s`, `${(s.cd || 0).toFixed(2)}s`);
-        html += infoRow('DPS', baseDps, dps);
-    } else {
-        html += infoRow('DPS', `${(s.damage / 60 * TICK_RATE).toFixed(1)}/s`);
+    html += towerCombatRowsHtml(e, s, bs, baseVis, effVis);
+    if (e.type === 'laser') {
         html += infoRow('Connections', e.connectedLasers.length);
-        html += infoRow('Visibility', formatRangeStatTiles(baseVis), formatRangeStatTiles(effVis));
     }
     if (e.type === 'fire') {
         let burnDps = getBuildingStatForOwner(e.owner, e.type, effLevel, 'burnDps');
@@ -4309,8 +4132,6 @@ function renderTowerGroupInfo(group) {
     let bs = e.preComputedBase || e.currentStats || e.baseStats;
     let baseLevel = stackCountToLevel(e.stacks || 1);
     let effLevel = getThingEffectiveLevel(e, baseLevel);
-    let dps = s.cd > 0 ? (s.damage / s.cd).toFixed(1) : '0';
-    let baseDps = bs && bs.cd > 0 ? (bs.damage / bs.cd).toFixed(1) : '0';
     let baseVis = Number(getEntityBaseVisibilityRangeTiles(e));
     let effVis = Number(getEntityEffectiveVisibilityRangeTiles(e));
     let totalBaseUpKeep = 0;
@@ -4330,16 +4151,7 @@ function renderTowerGroupInfo(group) {
     html += infoRow(withInfoPanelStatMatrixButton('Max Level', { title: `${e.type} / Max Level`, kind: 'building', key: e.type, statKey: 'maxLevel' }), `L${getThingResearchedMaxLevel(e)}`);
     html += infoRowStacks(e.stacks, e.level, e.effectiveStacks, e.effectiveLevel, getThingManualStacks(e));
     html += infoRow(withInfoPanelStatMatrixButton('UpKeep', { title: `${e.type} / UpKeep`, kind: 'building', key: e.type, statKey: 'upKeep' }), formatInfoRate(totalBaseUpKeep), formatInfoRate(totalEffUpKeep));
-    html += infoRow('Damage', bs ? formatBigNumber(bs.damage, 1) : formatBigNumber(s.damage, 1), formatBigNumber(s.damage, 1));
-    if (e.type !== 'laser') {
-        html += infoRow(withInfoPanelStatMatrixButton('Range', { title: `${e.type} / Range`, kind: 'building', key: e.type, statKey: 'attackRange' }), formatAreaDistanceStat(getStatAttackRangeArea(bs || s)), formatAreaDistanceStat(getStatAttackRangeArea(s)));
-        html += infoRow('Visibility', formatRangeStatTiles(baseVis), formatRangeStatTiles(effVis));
-        html += infoRow('Cooldown', bs ? `${(bs.cd || 0).toFixed(2)}s` : `${(s.cd || 0).toFixed(2)}s`, `${(s.cd || 0).toFixed(2)}s`);
-        html += infoRow('DPS', baseDps, dps);
-    } else {
-        html += infoRow('DPS', `${(s.damage / 60 * TICK_RATE).toFixed(1)}/s`);
-        html += infoRow('Visibility', formatRangeStatTiles(baseVis), formatRangeStatTiles(effVis));
-    }
+    html += towerCombatRowsHtml(e, s, bs, baseVis, effVis);
     if (e.type === 'fire') {
         let burnDps = getBuildingStatForOwner(e.owner, e.type, effLevel, 'burnDps');
         let burnDuration = getBuildingStatForOwner(e.owner, e.type, effLevel, 'burnDuration');
@@ -4420,12 +4232,12 @@ function renderSpawnerInfo(e) {
         html += infoRow(withInfoPanelStatMatrixButton('UpKeep', { title: `${e.type} / UpKeep`, kind: 'building', key: e.type, statKey: 'upKeep' }), formatInfoRate(baseUpKeep), Number.isFinite(effUpKeep) ? formatInfoRate(effUpKeep) : formatInfoRate(baseUpKeep));
     }
     if (Number.isFinite(baseWorkerUpKeep)) {
-        html += infoRow(withInfoPanelStatMatrixButton('Worker UpKeep', { title: `${workerUnitType} / UpKeep`, kind: 'unit', key: workerUnitType, statKey: 'upKeep' }), formatInfoRate(baseWorkerUpKeep), formatInfoRate(Number.isFinite(effWorkerUpKeep) ? effWorkerUpKeep : baseWorkerUpKeep));
+        html += infoRow(withInfoPanelStatMatrixButton('Unit UpKeep', { title: `${workerUnitType} / UpKeep`, kind: 'unit', key: workerUnitType, statKey: 'upKeep' }), formatInfoRate(baseWorkerUpKeep), formatInfoRate(Number.isFinite(effWorkerUpKeep) ? effWorkerUpKeep : baseWorkerUpKeep));
     }
     let baseWorkerSearchDistance = getUnitStatForOwner(e.owner, workerUnitType, sLevel, 'attackRange');
     let effWorkerSearchDistance = getUnitStatForOwner(e.owner, workerUnitType, effLevel, 'attackRange');
     if (Number.isFinite(baseWorkerSearchDistance)) {
-        html += infoRow(withInfoPanelStatMatrixButton('Worker Range', { title: `${e.type} / Worker Range`, kind: 'unit', key: workerUnitType, statKey: 'attackRange' }), formatAreaDistanceStat(baseWorkerSearchDistance), Number.isFinite(effWorkerSearchDistance) ? formatAreaDistanceStat(effWorkerSearchDistance) : formatAreaDistanceStat(baseWorkerSearchDistance));
+        html += infoRow(withInfoPanelStatMatrixButton('Unit Range', { title: `${e.type} / Unit Range`, kind: 'unit', key: workerUnitType, statKey: 'attackRange' }), formatAreaDistanceStat(baseWorkerSearchDistance), Number.isFinite(effWorkerSearchDistance) ? formatAreaDistanceStat(effWorkerSearchDistance) : formatAreaDistanceStat(baseWorkerSearchDistance));
     }
     // html += infoRow('Upgrade', `${upg.goldCost}g, ENERGY ${upg.energyNow}->${upg.energyNext}`);
     html += infoRow('Owner', e.owner === localPlayerId ? 'You' : 'Enemy');
@@ -4480,7 +4292,7 @@ function renderFloorItemInfo(e) {
     }
     if (effStats.damage > 0) {
         let baseDmg = baseStats.damage, effDmg = effStats.damage;
-        if (e.type === 'mine') html += infoRow('Explode Dmg', Math.floor(baseDmg), baseDmg !== effDmg ? Math.floor(effDmg) : undefined);
+        if (e.type === 'mine') html += infoRow('Damage', Math.floor(baseDmg), baseDmg !== effDmg ? Math.floor(effDmg) : undefined);
         else if (e.type === 'lava') {
             let baseBurnDps = getBuildingStatForOwner(e.owner, e.type, baseLevel, 'burnDps');
             let effBurnDps = getBuildingStatForOwner(e.owner, e.type, effLevel, 'burnDps');
@@ -4610,35 +4422,35 @@ function renderUnitInfo(u) {
         let baseTransferCd = getUnitStatForOwner(u.owner, u.unitType, lvl, 'transferCooldown');
         let effTransferCd = getUnitStatForOwner(u.owner, u.unitType, effLvl, 'transferCooldown');
         html += infoRow(withInfoPanelStatMatrixButton('Work Speed', { title: `${u.unitType} / Work Speed`, kind: 'unit', key: u.unitType, statKey: 'builderDps' }), `${formatBigNumber(baseBuild, 1)}\u26A1`, `${formatBigNumber(effBuild, 1)}\u26A1`);
-        if (Number.isFinite(baseTransferCd)) html += infoRow(withInfoPanelStatMatrixButton('Transfer CD', { title: `${u.unitType} / Transfer CD`, kind: 'unit', key: u.unitType, statKey: 'transferCooldown' }), `${baseTransferCd.toFixed(2)}s`, Number.isFinite(effTransferCd) ? `${effTransferCd.toFixed(2)}s` : `${baseTransferCd.toFixed(2)}s`);
+        if (Number.isFinite(baseTransferCd)) html += infoRow(withInfoPanelStatMatrixButton('Transfer Cooldown', { title: `${u.unitType} / Transfer Cooldown`, kind: 'unit', key: u.unitType, statKey: 'transferCooldown' }), `${baseTransferCd.toFixed(2)}s`, Number.isFinite(effTransferCd) ? `${effTransferCd.toFixed(2)}s` : `${baseTransferCd.toFixed(2)}s`);
     } else if (u.workerType === 'healer') {
         let baseHeal = Number(baseStats.healerDps) || getUnitStatForOwner(u.owner, u.unitType, lvl, 'healerDps') || 0;
         let effHeal = Number(effStats.healerDps) || getUnitStatForOwner(u.owner, u.unitType, effLvl, 'healerDps') || 0;
         let baseTransferCd = getUnitStatForOwner(u.owner, u.unitType, lvl, 'transferCooldown');
         let effTransferCd = getUnitStatForOwner(u.owner, u.unitType, effLvl, 'transferCooldown');
         html += infoRow(withInfoPanelStatMatrixButton('Work Speed', { title: `${u.unitType} / Work Speed`, kind: 'unit', key: u.unitType, statKey: 'healerDps' }), `${formatBigNumber(baseHeal, 1)}\u26A1`, `${formatBigNumber(effHeal, 1)}\u26A1`);
-        if (Number.isFinite(baseTransferCd)) html += infoRow(withInfoPanelStatMatrixButton('Transfer CD', { title: `${u.unitType} / Transfer CD`, kind: 'unit', key: u.unitType, statKey: 'transferCooldown' }), `${baseTransferCd.toFixed(2)}s`, Number.isFinite(effTransferCd) ? `${effTransferCd.toFixed(2)}s` : `${baseTransferCd.toFixed(2)}s`);
+        if (Number.isFinite(baseTransferCd)) html += infoRow(withInfoPanelStatMatrixButton('Transfer Cooldown', { title: `${u.unitType} / Transfer Cooldown`, kind: 'unit', key: u.unitType, statKey: 'transferCooldown' }), `${baseTransferCd.toFixed(2)}s`, Number.isFinite(effTransferCd) ? `${effTransferCd.toFixed(2)}s` : `${baseTransferCd.toFixed(2)}s`);
     } else if (u.workerType === 'researcher') {
         let baseResearch = Number(baseStats.researcherDps) || getUnitStatForOwner(u.owner, u.unitType, lvl, 'researcherDps') || 0;
         let effResearch = Number(effStats.researcherDps) || getUnitStatForOwner(u.owner, u.unitType, effLvl, 'researcherDps') || 0;
         let baseTransferCd = getUnitStatForOwner(u.owner, u.unitType, lvl, 'transferCooldown');
         let effTransferCd = getUnitStatForOwner(u.owner, u.unitType, effLvl, 'transferCooldown');
         html += infoRow(withInfoPanelStatMatrixButton('Work Speed', { title: `${u.unitType} / Work Speed`, kind: 'unit', key: u.unitType, statKey: 'researcherDps' }), `${formatBigNumber(baseResearch, 1)}\u26A1`, `${formatBigNumber(effResearch, 1)}\u26A1`);
-        if (Number.isFinite(baseTransferCd)) html += infoRow(withInfoPanelStatMatrixButton('Transfer CD', { title: `${u.unitType} / Transfer CD`, kind: 'unit', key: u.unitType, statKey: 'transferCooldown' }), `${baseTransferCd.toFixed(2)}s`, Number.isFinite(effTransferCd) ? `${effTransferCd.toFixed(2)}s` : `${baseTransferCd.toFixed(2)}s`);
+        if (Number.isFinite(baseTransferCd)) html += infoRow(withInfoPanelStatMatrixButton('Transfer Cooldown', { title: `${u.unitType} / Transfer Cooldown`, kind: 'unit', key: u.unitType, statKey: 'transferCooldown' }), `${baseTransferCd.toFixed(2)}s`, Number.isFinite(effTransferCd) ? `${effTransferCd.toFixed(2)}s` : `${baseTransferCd.toFixed(2)}s`);
     } else if (u.workerType === 'collector' || u.workerType === 'astar_collector') {
         let baseGather = Number(baseStats.gatherPerTrip) || getUnitStatForOwner(u.owner, u.unitType, lvl, 'gatherPerTrip') || 0;
         let effGather = Number(effStats.gatherPerTrip) || getUnitStatForOwner(u.owner, u.unitType, effLvl, 'gatherPerTrip') || 0;
         let baseTransferCd = getUnitStatForOwner(u.owner, u.unitType, lvl, 'transferCooldown');
         let effTransferCd = getUnitStatForOwner(u.owner, u.unitType, effLvl, 'transferCooldown');
         html += infoRow(withInfoPanelStatMatrixButton('Work Speed', { title: `${u.unitType} / Work Speed`, kind: 'unit', key: u.unitType, statKey: 'gatherPerTrip' }), `${formatBigNumber(baseGather, 1)}\u26A1`, `${formatBigNumber(effGather, 1)}\u26A1`);
-        if (Number.isFinite(baseTransferCd)) html += infoRow(withInfoPanelStatMatrixButton('Transfer CD', { title: `${u.unitType} / Transfer CD`, kind: 'unit', key: u.unitType, statKey: 'transferCooldown' }), `${baseTransferCd.toFixed(2)}s`, Number.isFinite(effTransferCd) ? `${effTransferCd.toFixed(2)}s` : `${baseTransferCd.toFixed(2)}s`);
+        if (Number.isFinite(baseTransferCd)) html += infoRow(withInfoPanelStatMatrixButton('Transfer Cooldown', { title: `${u.unitType} / Transfer Cooldown`, kind: 'unit', key: u.unitType, statKey: 'transferCooldown' }), `${baseTransferCd.toFixed(2)}s`, Number.isFinite(effTransferCd) ? `${effTransferCd.toFixed(2)}s` : `${baseTransferCd.toFixed(2)}s`);
     } else if (u.workerType === 'salvager') {
         let baseTransferCd = getUnitStatForOwner(u.owner, u.unitType, lvl, 'transferCooldown');
         let effTransferCd = getUnitStatForOwner(u.owner, u.unitType, effLvl, 'transferCooldown');
         html += infoRow('Salvage Yield', `10% x L${lvl}`, `10% x L${effLvl}`);
-        if (Number.isFinite(baseTransferCd)) html += infoRow(withInfoPanelStatMatrixButton('Transfer CD', { title: `${u.unitType} / Transfer CD`, kind: 'unit', key: u.unitType, statKey: 'transferCooldown' }), `${baseTransferCd.toFixed(2)}s`, Number.isFinite(effTransferCd) ? `${effTransferCd.toFixed(2)}s` : `${baseTransferCd.toFixed(2)}s`);
+        if (Number.isFinite(baseTransferCd)) html += infoRow(withInfoPanelStatMatrixButton('Transfer Cooldown', { title: `${u.unitType} / Transfer Cooldown`, kind: 'unit', key: u.unitType, statKey: 'transferCooldown' }), `${baseTransferCd.toFixed(2)}s`, Number.isFinite(effTransferCd) ? `${effTransferCd.toFixed(2)}s` : `${baseTransferCd.toFixed(2)}s`);
     } else {
-        html += infoRow(withInfoPanelStatMatrixButton('Attack', { title: `${u.unitType} / Attack`, kind: 'unit', key: u.unitType, statKey: 'atk' }), baseAtk, effAtk);
+        html += infoRow(withInfoPanelStatMatrixButton('Damage', { title: `${u.unitType} / Damage`, kind: 'unit', key: u.unitType, statKey: 'atk' }), baseAtk, effAtk);
         html += infoRow(withInfoPanelStatMatrixButton('DPS', {
             title: `${u.unitType} / DPS`,
             getValue: (thingLevel, researchLevel) => {
@@ -4815,21 +4627,21 @@ function renderUnitGroupInfo(group, big = null) {
     }
     if (u0.workerType === 'builder') {
         html += infoRow(withInfoPanelStatMatrixButton('Work Speed', { title: `${u0.unitType} / Work Speed`, kind: 'unit', key: u0.unitType, statKey: 'builderDps' }), `${formatBigNumber(totalBuildSpeed, 1)}\u26A1`, `${formatBigNumber(totalEffBuildSpeed, 1)}\u26A1`);
-        html += infoRow(withInfoPanelStatMatrixButton('Transfer CD', { title: `${u0.unitType} / Transfer CD`, kind: 'unit', key: u0.unitType, statKey: 'transferCooldown' }), `${(totalTransferCd / Math.max(1, groupCount)).toFixed(2)}s avg`, `${(totalEffTransferCd / Math.max(1, groupCount)).toFixed(2)}s avg`);
+        html += infoRow(withInfoPanelStatMatrixButton('Transfer Cooldown', { title: `${u0.unitType} / Transfer Cooldown`, kind: 'unit', key: u0.unitType, statKey: 'transferCooldown' }), `${(totalTransferCd / Math.max(1, groupCount)).toFixed(2)}s avg`, `${(totalEffTransferCd / Math.max(1, groupCount)).toFixed(2)}s avg`);
     } else if (u0.workerType === 'healer') {
         html += infoRow(withInfoPanelStatMatrixButton('Work Speed', { title: `${u0.unitType} / Work Speed`, kind: 'unit', key: u0.unitType, statKey: 'healerDps' }), `${formatBigNumber(totalHealSpeed, 1)}\u26A1`, `${formatBigNumber(totalEffHealSpeed, 1)}\u26A1`);
-        html += infoRow(withInfoPanelStatMatrixButton('Transfer CD', { title: `${u0.unitType} / Transfer CD`, kind: 'unit', key: u0.unitType, statKey: 'transferCooldown' }), `${(totalTransferCd / Math.max(1, groupCount)).toFixed(2)}s avg`, `${(totalEffTransferCd / Math.max(1, groupCount)).toFixed(2)}s avg`);
+        html += infoRow(withInfoPanelStatMatrixButton('Transfer Cooldown', { title: `${u0.unitType} / Transfer Cooldown`, kind: 'unit', key: u0.unitType, statKey: 'transferCooldown' }), `${(totalTransferCd / Math.max(1, groupCount)).toFixed(2)}s avg`, `${(totalEffTransferCd / Math.max(1, groupCount)).toFixed(2)}s avg`);
     } else if (u0.workerType === 'researcher') {
         html += infoRow(withInfoPanelStatMatrixButton('Work Speed', { title: `${u0.unitType} / Work Speed`, kind: 'unit', key: u0.unitType, statKey: 'researcherDps' }), `${formatBigNumber(totalBuildSpeed, 1)}\u26A1`, `${formatBigNumber(totalEffBuildSpeed, 1)}\u26A1`);
-        html += infoRow(withInfoPanelStatMatrixButton('Transfer CD', { title: `${u0.unitType} / Transfer CD`, kind: 'unit', key: u0.unitType, statKey: 'transferCooldown' }), `${(totalTransferCd / Math.max(1, groupCount)).toFixed(2)}s avg`, `${(totalEffTransferCd / Math.max(1, groupCount)).toFixed(2)}s avg`);
+        html += infoRow(withInfoPanelStatMatrixButton('Transfer Cooldown', { title: `${u0.unitType} / Transfer Cooldown`, kind: 'unit', key: u0.unitType, statKey: 'transferCooldown' }), `${(totalTransferCd / Math.max(1, groupCount)).toFixed(2)}s avg`, `${(totalEffTransferCd / Math.max(1, groupCount)).toFixed(2)}s avg`);
     } else if (u0.workerType === 'collector' || u0.workerType === 'astar_collector') {
         html += infoRow(withInfoPanelStatMatrixButton('Work Speed', { title: `${u0.unitType} / Work Speed`, kind: 'unit', key: u0.unitType, statKey: 'gatherPerTrip' }), `${formatBigNumber(totalCollectorPerTrip, 1)}\u26A1`, `${formatBigNumber(totalEffCollectorPerTrip, 1)}\u26A1`);
-        html += infoRow(withInfoPanelStatMatrixButton('Transfer CD', { title: `${u0.unitType} / Transfer CD`, kind: 'unit', key: u0.unitType, statKey: 'transferCooldown' }), `${(totalTransferCd / Math.max(1, groupCount)).toFixed(2)}s avg`, `${(totalEffTransferCd / Math.max(1, groupCount)).toFixed(2)}s avg`);
+        html += infoRow(withInfoPanelStatMatrixButton('Transfer Cooldown', { title: `${u0.unitType} / Transfer Cooldown`, kind: 'unit', key: u0.unitType, statKey: 'transferCooldown' }), `${(totalTransferCd / Math.max(1, groupCount)).toFixed(2)}s avg`, `${(totalEffTransferCd / Math.max(1, groupCount)).toFixed(2)}s avg`);
     } else if (u0.workerType === 'salvager') {
         html += infoRow('Salvage Yield', `10% x SumL${totalSalvagerLevel}`, `10% x SumL${totalEffSalvagerLevel}`);
-        html += infoRow(withInfoPanelStatMatrixButton('Transfer CD', { title: `${u0.unitType} / Transfer CD`, kind: 'unit', key: u0.unitType, statKey: 'transferCooldown' }), `${(totalTransferCd / Math.max(1, groupCount)).toFixed(2)}s avg`, `${(totalEffTransferCd / Math.max(1, groupCount)).toFixed(2)}s avg`);
+        html += infoRow(withInfoPanelStatMatrixButton('Transfer Cooldown', { title: `${u0.unitType} / Transfer Cooldown`, kind: 'unit', key: u0.unitType, statKey: 'transferCooldown' }), `${(totalTransferCd / Math.max(1, groupCount)).toFixed(2)}s avg`, `${(totalEffTransferCd / Math.max(1, groupCount)).toFixed(2)}s avg`);
     } else {
-        html += infoRow(withInfoPanelStatMatrixButton('Attack', { title: `${u0.unitType} / Attack`, kind: 'unit', key: u0.unitType, statKey: 'atk' }), formatBigNumber(totalBaseAttack, 1), formatBigNumber(totalEffAttack, 1));
+        html += infoRow(withInfoPanelStatMatrixButton('Damage', { title: `${u0.unitType} / Damage`, kind: 'unit', key: u0.unitType, statKey: 'atk' }), formatBigNumber(totalBaseAttack, 1), formatBigNumber(totalEffAttack, 1));
         html += infoRow(withInfoPanelStatMatrixButton('DPS', {
             title: `${u0.unitType} / DPS`,
             getValue: (thingLevel, researchLevel) => {
@@ -4970,7 +4782,7 @@ function renderSpawnerGroupInfo(group) {
     let avgEffVis = infoGroupLen(group) > 0 ? totalEffVis / infoGroupLen(group) : 0;
     html += infoRow('Visibility', `${formatRangeStatTiles(avgBaseVis)} avg`, `${formatRangeStatTiles(avgEffVis)} avg`);
     html += infoRow(withInfoPanelStatMatrixButton('UpKeep', { title: `${e.type} / UpKeep`, kind: 'building', key: e.type, statKey: 'upKeep' }), formatInfoRate(totalBaseUpKeep), formatInfoRate(totalEffUpKeep));
-    html += infoRow(withInfoPanelStatMatrixButton('Worker UpKeep', { title: `${workerUnitType} / UpKeep`, kind: 'unit', key: workerUnitType, statKey: 'upKeep' }), formatInfoRate(totalBaseWorkerUpKeep), formatInfoRate(totalEffWorkerUpKeep));
+    html += infoRow(withInfoPanelStatMatrixButton('Unit UpKeep', { title: `${workerUnitType} / UpKeep`, kind: 'unit', key: workerUnitType, statKey: 'upKeep' }), formatInfoRate(totalBaseWorkerUpKeep), formatInfoRate(totalEffWorkerUpKeep));
     html += infoRow('Owner', e.owner === localPlayerId ? 'You' : 'Enemy');
     html += infoRow('Value', `⚡${formatBigNumber((BASE_CARD_TYPES[e.type] || {}).price || '?')}`);
     if (e.owner === localPlayerId) {
@@ -5355,19 +5167,6 @@ function renderQueuedResearchTasksForGroup(group) {
     return html;
 }
 
-function getResearchQueueDepthForStatInGroup(group, kind, key, statKey) {
-    if (!Array.isArray(group) || group.length <= 0) return 0;
-    return getResearchQueuedDepthForPlayer(group[0].owner, kind, key, statKey);
-}
-
-function getResearchSpentEnergyForAppliedLevels(kind, key, statKey, appliedLevel) {
-    let level = Math.max(0, Math.min(MAX_RESEARCH_LEVEL, Math.floor(Number(appliedLevel) || 0)));
-    let total = 0;
-    for (let i = 0; i < level; i++) {
-        total += Math.max(0, Number(getResearchCost(kind, key, statKey, i)) || 0);
-    }
-    return total;
-}
 
 function getResearchQueuedEnergyForStat(kind, key, statKey, startLevel, queuedDepth) {
     let level = Math.max(0, Math.min(MAX_RESEARCH_LEVEL, Math.floor(Number(startLevel) || 0)));
@@ -5447,24 +5246,6 @@ function getResearchMultiStatGroupKey(stat) {
     return statKey;
 }
 
-function _formatResearchQueuedLevelLabel(level) {
-    return `R${Math.max(0, Math.floor(Number(level) || 0))}`;
-}
-
-function _formatResearchQueuedLevelLabelForMany(levels) {
-    let normalized = [];
-    for (let value of (levels || [])) {
-        let level = Math.max(0, Math.floor(Number(value) || 0));
-        normalized.push(level);
-    }
-    if (normalized.length <= 0) return 'R0';
-    return normalized.every(v => v === normalized[0]) ? _formatResearchQueuedLevelLabel(normalized[0]) : 'RMIX';
-}
-
-function _buildResearchStatSlotHtml(text, widthCh, color = '#9cf', extraStyle = '') {
-    let width = Math.max(1, Number(widthCh) || 1);
-    return `<span style="color:${color};flex:0 0 ${width}ch;min-width:${width}ch;max-width:${width}ch;text-align:left;display:inline-block;font-variant-numeric:tabular-nums;font-family:Consolas,'Courier New',monospace;overflow:hidden;white-space:nowrap;${extraStyle}">${text}</span>`;
-}
 
 function _buildResearchMultiStatEntries(selectedThings) {
     let entries = [];
@@ -5545,7 +5326,7 @@ function renderResearchThingSelectorButtons(owner, scope, selectedThingId, opts 
     for (let thing of RESEARCH_THINGS) {
         let thingId = `${thing.kind}:${thing.key}`;
         let isSelected = selectedThingIds.includes(thingId);
-        let classes ='info-research-thing-btn info-thing-btn' + (popupLayout ? ' info-thing-btn-wide' : '') + (thing.kind === 'unit' ? ' info-thing-btn-unit' : '') + (isSelected ? ' info-thing-btn-selected' : '');
+        let classes = (opts.btnClass || 'info-research-thing-btn') + ' info-thing-btn' + (popupLayout ? ' info-thing-btn-wide' : '') + (thing.kind === 'unit' ? ' info-thing-btn-unit' : '') + (isSelected ? ' info-thing-btn-selected' : '');
         html += `<button class="${classes}" data-owner="${owner}" data-scope="${scope}" data-thing-id="${thingId}" title="${thing.label}">`;
         html += `<img src="${getItemThumbnail(thing.key, 24)}" width="24" height="24">`;
         html += `</button>`;
@@ -5617,12 +5398,12 @@ function renderResearchInfo(e) {
         html += infoRow(withInfoPanelStatMatrixButton('UpKeep', { title: `${e.type} / UpKeep`, kind: 'building', key: e.type, statKey: 'upKeep' }), formatInfoRate(baseUpKeep), Number.isFinite(effUpKeep) ? formatInfoRate(effUpKeep) : formatInfoRate(baseUpKeep));
     }
     if (Number.isFinite(baseResearcherUpKeep)) {
-        html += infoRow(withInfoPanelStatMatrixButton('Worker UpKeep', { title: `researcher_unit / UpKeep`, kind: 'unit', key: 'researcher_unit', statKey: 'upKeep' }), formatInfoRate(baseResearcherUpKeep), Number.isFinite(effResearcherUpKeep) ? formatInfoRate(effResearcherUpKeep) : formatInfoRate(baseResearcherUpKeep));
+        html += infoRow(withInfoPanelStatMatrixButton('Unit UpKeep', { title: `researcher_unit / UpKeep`, kind: 'unit', key: 'researcher_unit', statKey: 'upKeep' }), formatInfoRate(baseResearcherUpKeep), Number.isFinite(effResearcherUpKeep) ? formatInfoRate(effResearcherUpKeep) : formatInfoRate(baseResearcherUpKeep));
     }
     let baseWorkerSearchDistance = getUnitStatForOwner(e.owner, 'researcher_unit', e.level || 1, 'attackRange');
     let effWorkerSearchDistance = getUnitStatForOwner(e.owner, 'researcher_unit', getThingEffectiveLevel(e), 'attackRange');
     if (Number.isFinite(baseWorkerSearchDistance)) {
-        html += infoRow(withInfoPanelStatMatrixButton('Researcher Range', { title: `research / Researcher Range`, kind: 'unit', key: 'researcher_unit', statKey: 'attackRange' }), formatAreaDistanceStat(baseWorkerSearchDistance), Number.isFinite(effWorkerSearchDistance) ? formatAreaDistanceStat(effWorkerSearchDistance) : formatAreaDistanceStat(baseWorkerSearchDistance));
+        html += infoRow(withInfoPanelStatMatrixButton('Unit Range', { title: `research / Unit Range`, kind: 'unit', key: 'researcher_unit', statKey: 'attackRange' }), formatAreaDistanceStat(baseWorkerSearchDistance), Number.isFinite(effWorkerSearchDistance) ? formatAreaDistanceStat(effWorkerSearchDistance) : formatAreaDistanceStat(baseWorkerSearchDistance));
     }
     if (e.owner === localPlayerId) {
         html += infoRow('Rally', Number.isFinite(e.rallyX) && Number.isFinite(e.rallyY) ? `(${Math.floor(e.rallyX / TILE)},${Math.floor(e.rallyY / TILE)})` : 'None');
@@ -5715,7 +5496,7 @@ function renderResearchGroupInfo(group) {
     let avgEffVis = infoGroupLen(group) > 0 ? totalEffVis / infoGroupLen(group) : 0;
     html += infoRow('Visibility', `${formatRangeStatTiles(avgBaseVis)} avg`, `${formatRangeStatTiles(avgEffVis)} avg`);
     html += infoRow(withInfoPanelStatMatrixButton('UpKeep', { title: `${e.type} / UpKeep`, kind: 'building', key: e.type, statKey: 'upKeep' }), formatInfoRate(totalBaseUpKeep), formatInfoRate(totalEffUpKeep));
-    html += infoRow(withInfoPanelStatMatrixButton('Worker UpKeep', { title: `researcher_unit / UpKeep`, kind: 'unit', key: 'researcher_unit', statKey: 'upKeep' }), formatInfoRate(totalBaseResearcherUpKeep), formatInfoRate(totalEffResearcherUpKeep));
+    html += infoRow(withInfoPanelStatMatrixButton('Unit UpKeep', { title: `researcher_unit / UpKeep`, kind: 'unit', key: 'researcher_unit', statKey: 'upKeep' }), formatInfoRate(totalBaseResearcherUpKeep), formatInfoRate(totalEffResearcherUpKeep));
     if (e.owner === localPlayerId) {
         let rallyTokens = new Set(group.map(r => (Number.isFinite(r.rallyX) && Number.isFinite(r.rallyY))
             ? `${Math.floor(r.rallyX / TILE)},${Math.floor(r.rallyY / TILE)}`
@@ -5911,7 +5692,7 @@ function renderFloorItemGroupInfo(group) {
     html += infoRow(withInfoPanelStatMatrixButton('UpKeep', { title: `${e.type} / UpKeep`, kind: 'building', key: e.type, statKey: 'upKeep' }), formatInfoRate(totalBaseUpKeep), formatInfoRate(totalEffUpKeep));
     if (effStats.damage > 0) {
         let baseDmg = baseStats.damage, effDmg = effStats.damage;
-        if (e.type === 'mine') html += infoRow('Explode Dmg', Math.floor(baseDmg), baseDmg !== effDmg ? Math.floor(effDmg) : undefined);
+        if (e.type === 'mine') html += infoRow('Damage', Math.floor(baseDmg), baseDmg !== effDmg ? Math.floor(effDmg) : undefined);
         else if (e.type === 'lava') {
             let baseBurnDps = getBuildingStatForOwner(e.owner, e.type, baseLevel, 'burnDps');
             let effBurnDps = getBuildingStatForOwner(e.owner, e.type, effLevel, 'burnDps');
@@ -6189,12 +5970,6 @@ function infoCoordText(text) {
     return text.startsWith('@c:') ? (_infoCoordByToken.get(text) || '') : text;
 }
 
-function parseInfoCoordList(coordStr) {
-    return (coordStr || '').split(';').map(c => {
-        let [x, y] = c.split(',');
-        return { gx: parseInt(x), gy: parseInt(y) };
-    }).filter(c => Number.isFinite(c.gx) && Number.isFinite(c.gy));
-}
 
 // A selection's building flag: one command, its buildings' tile keys (main.js setToggleMany).
 function queueToggleMany(toggle, coords, enabled) {
@@ -6213,46 +5988,6 @@ function _getGroupSpawnQueueOptions(coords, isWorker) {
     }).filter(Boolean);
 }
 
-// A group's queue changes as one command (main.js spawnCounts): the producers'
-// tile keys, sorted, and each one's change.
-function queueSpawnCounts(options, isWorker) {
-    const ch = options.filter(o => o.d).map(o => [o.gy * GRID_W + o.gx, o.d]).sort((x, y) => x[0] - y[0]);
-    if (ch.length) queueAction({ action: 'spawnCounts', worker: !!isWorker, tkz: actionIdsEncode(ch.map(x => x[0])), counts: ch.map(x => x[1]) });
-}
-// Queues count spawns across producers, each to the shortest queue.
-function queueGroupSpawns(coords, isWorker, count) {
-    let options = _getGroupSpawnQueueOptions(coords, isWorker);
-    let cap = isWorker ? 10 : 20;
-    let n = Math.max(1, Math.floor(count || 1));
-    for (const o of options) o.d = 0;
-    for (let i = 0; i < n; i++) {
-        let best = null;
-        for (let o of options) {
-            if (o.len >= cap) continue;
-            if (!best || o.len < best.len) best = o;
-        }
-        if (!best) break;
-        best.len++; best.d++;
-    }
-    queueSpawnCounts(options, isWorker);
-}
-
-// Removes count spawns across producers, each from the longest queue.
-function dequeueGroupSpawns(coords, isWorker, count) {
-    let options = _getGroupSpawnQueueOptions(coords, isWorker);
-    let n = Math.max(1, Math.floor(count || 1));
-    for (const o of options) o.d = 0;
-    for (let i = 0; i < n; i++) {
-        let best = null;
-        for (let o of options) {
-            if (o.len <= 0) continue;
-            if (!best || o.len > best.len) best = o;
-        }
-        if (!best) break;
-        best.len--; best.d--;
-    }
-    queueSpawnCounts(options, isWorker);
-}
 
 function updateInfoPanel(panelOverride = null, opts = {}) {
     let panel = panelOverride || document.getElementById('info-panel');
@@ -7026,7 +6761,7 @@ function buildResearchStatMatrixGrid(kind, key, statKey) {
     for (let rl = 0; rl <= MAX_RESEARCH_LEVEL; rl++) header.push(`R${rl}`);
     grid.push(header);
 
-    let levels = researchMatrixThingLevels(kind, key);
+    let levels = statKey === 'maxLevel' ? 1 : researchMatrixThingLevels(kind, key);
     for (let tl = 1; tl <= levels; tl++) {
         let row = [levels > 1 ? `L${tl}` : 'Value'];
         for (let rl = 0; rl <= MAX_RESEARCH_LEVEL; rl++) {
@@ -7044,7 +6779,7 @@ function formatShopStatMatrixCellValue(value, statKey = '') {
         if (statKey) return formatResearchStatValue(statKey, value);
         return formatBigNumber(value, 2);
     }
-    if (value === null || value === undefined) return '-';
+    if (value === null || value === undefined || typeof value === 'number' || value === '' || /NaN|undefined|Infinity/.test(String(value))) return '-';
     return String(value);
 }
 
@@ -7056,7 +6791,8 @@ function buildStatMatrixGridFromDescriptor(d) {
     for (let rl = 0; rl <= MAX_RESEARCH_LEVEL; rl++) header.push(`R${rl}`);
     grid.push(header);
 
-    let levels = researchMatrixThingLevels(d.kind, d.key);
+    // (A stat the thing's level does not change, Max Level: one row.)
+    let levels = d.statKey === 'maxLevel' ? 1 : researchMatrixThingLevels(d.kind, d.key);
     for (let tl = 1; tl <= levels; tl++) {
         let row = [levels > 1 ? `L${tl}` : 'Value'];
         for (let rl = 0; rl <= MAX_RESEARCH_LEVEL; rl++) {
@@ -7064,11 +6800,8 @@ function buildStatMatrixGridFromDescriptor(d) {
             if (typeof d.getValue === 'function') {
                 raw = d.getValue(tl, rl);
             } else if (d.kind && d.key && d.statKey) {
-                let hasResearchEntry = !!getResearchStatEntry(d.kind, d.key, d.statKey);
-                let useRl = hasResearchEntry ? rl : 0;
-                raw = d.kind === 'unit'
-                    ? getUnitStatFromMap(d.key, tl, d.statKey, useRl)
-                    : getBuildingStatFromMap(d.key, tl, d.statKey, useRl);
+                let useRl = statResearchable(d.kind, d.key, d.statKey) ? rl : 0;
+                raw = getResearchStatValueAtLevel(d.kind, d.key, d.statKey, useRl, tl);
             } else {
                 raw = d.fixedValue;
             }
@@ -7176,13 +6909,6 @@ function setResearchQueueDragGuard(active, rerenderPopup = false) {
     }
 }
 
-function ensureResearchQueueDragReleaseHooks() {
-    if (researchQueueDragReleaseHooksBound) return;
-    researchQueueDragReleaseHooksBound = true;
-    window.addEventListener('mouseup', () => setResearchQueueDragGuard(false, true), true);
-    window.addEventListener('dragend', () => setResearchQueueDragGuard(false, true), true);
-    window.addEventListener('blur', () => setResearchQueueDragGuard(false, false), true);
-}
 
 let researchPopupInfoRenderActive = false;
 
@@ -7243,64 +6969,56 @@ function renderResearchPopupContent() {
 }
 
 
+// The main menu's Starting Resources: the in-game research panel's layout and grouping (one thing: a row a stat
+// with its M; more: a bar a stat group, extra thumbs where they differ), on the preset levels; and the starting
+// spawn counts a level, set for every selected thing that is placed.
 function renderStartingResourcesThingRowsForPanel() {
     ensureStartingResourcesSelectedThing();
-    let selectedThing = RESEARCH_THINGS_BY_ID[startingResourcesSelectedThingId];
-    if (!selectedThing) return '<div style="font-size:11px;color:#777">No thing selected.</div>';
-
-    let owner = localPlayerId;
-    let thingId = getStartingThingId(selectedThing.kind, selectedThing.key);
-    let html = '';
-
-    html += `<div class="info-row" style="display:flex;flex-wrap:wrap;gap:4px;align-items:flex-start">`;
-    for (let thing of RESEARCH_THINGS) {
-        let id = `${thing.kind}:${thing.key}`;
-        let isSelected = id === thingId;
-        let borderRadius = thing.kind === 'unit' ? '50%' : '4px';
-        html += `<button class="info-research-thing-btn info-startres-thing-btn" data-thing-id="${id}" title="${thing.label}" style="width:32px;height:32px;padding:0;border:2px solid ${isSelected ? '#8cf' : '#333'};border-radius:${borderRadius};background:${isSelected ? '#1a2730' : '#111'};cursor:pointer;display:flex;align-items:center;justify-content:center">`;
-        html += `<img src="${getItemThumbnail(thing.key, 24)}" width="24" height="24" style="display:block;${thing.kind === 'unit' ? 'border-radius:50%;' : ''}">`;
-        html += `</button>`;
-    }
-    html += `</div>`;
+    const ids = startingResourcesSelectedThingIds;
+    const things = ids.map(id => RESEARCH_THINGS_BY_ID[id]).filter(Boolean);
+    if (!things.length) return '<div style="font-size:11px;color:#777">No thing selected.</div>';
+    const locked = isMultiplayer && !isHost;
+    let html = renderResearchThingSelectorButtons(localPlayerId, 'startres', ids[0], { selectedThingIds: ids, btnClass: 'info-startres-thing-btn' });
 
     html += `<div style="margin-top:4px;border:1px solid #2f2f2f;border-radius:4px;padding:4px;background:#121212">`;
-    html += `<div style="font-size:10px;color:#ddd;margin-bottom:3px">${selectedThing.label}</div>`;
-
-    for (let stat of (selectedThing.stats || [])) {
-        let curLevel = 0;
-        if (startingResourcesConfig.researchLevels[thingId] && Number.isFinite(startingResourcesConfig.researchLevels[thingId][stat.statKey])) {
-            curLevel = Math.max(0, Math.min(MAX_RESEARCH_LEVEL, Math.floor(Number(startingResourcesConfig.researchLevels[thingId][stat.statKey]) || 0)));
+    html += `<div style="font-size:10px;color:#ddd;margin-bottom:3px">${getResearchThingSelectionTitle({ selectedThings: things })}</div>`;
+    const presetBar = (stats, label) => {
+        const levels = stats.map(s => getStartingResearchLevel(getStartingThingId(s.kind, s.key), s.statKey));
+        const value = Math.min(...levels), others = [...new Set(levels)].filter(v => v !== value);
+        return countBarHtml(value, 0, MAX_RESEARCH_LEVEL, { type: 'preset-research', stats }, label + ' starting research', 'R', locked, others);
+    };
+    if (things.length === 1) {
+        const thing = things[0];
+        for (const stat of thing.stats || []) {
+            const level = getStartingResearchLevel(ids[0], stat.statKey);
+            html += `<div class="compact-research-row"><span class="compact-research-name">${stat.label}</span>`;
+            html += `<button type="button" class="info-research-stat-matrix-btn" data-kind="${thing.kind}" data-key="${thing.key}" data-stat-key="${stat.statKey}" data-from-level="${level}" data-to-level="${level}" style="padding:0 3px;height:16px;line-height:14px;font-size:10px">M</button>`;
+            html += presetBar([{ kind: thing.kind, key: thing.key, statKey: stat.statKey }], stat.label) + '</div>';
         }
-        let nextLevel = Math.min(MAX_RESEARCH_LEVEL, curLevel + 1);
-
-        let selectedThingLevel = getResearchPreviewThingLevel();
-        let currentValue = getResearchStatValueAtLevel(selectedThing.kind, selectedThing.key, stat.statKey, curLevel, selectedThingLevel);
-        let projectedValue = getResearchStatValueAtLevel(selectedThing.kind, selectedThing.key, stat.statKey, nextLevel, selectedThingLevel);
-        if (!Number.isFinite(projectedValue)) projectedValue = currentValue;
-
-        html += `<div class="compact-research-row"><span class="compact-research-name">${stat.label}</span>`;
-        html += countBarHtml(curLevel, 0, MAX_RESEARCH_LEVEL, { type: 'preset-research', thingId, statKey: stat.statKey }, stat.label + ' starting research', 'R', isMultiplayer && !isHost);
-        html += `</div>`;
+    } else {
+        for (const entry of _buildResearchMultiStatEntries(things)) {
+            const stats = entry.items.map(item => ({ kind: item.thing.kind, key: item.thing.key, statKey: item.stat.statKey }));
+            html += `<div class="compact-research-row"><span class="compact-research-name">${entry.label}</span>${presetBar(stats, entry.label)}</div>`;
+        }
     }
 
-    // (Things never placed, the shrine: research levels only.)
-    let spawnable = !(selectedThing.kind === 'building' && (BASE_CARD_TYPES[selectedThing.key] || {}).notBuildable);
-    if (spawnable) html += `<div style="margin-top:4px;padding-top:4px;border-top:1px solid #2c2c2c">`;
-    if (spawnable) html += `<div style="font-size:10px;color:#8cf;margin-bottom:3px">Starting Spawn Counts (Per Level)</div>`;
-    for (let lvl = 1; spawnable && lvl <= MAX_THING_LEVEL; lvl++) {
-        let cur = getStartingSpawnCount(thingId, lvl);
-        let maxRow = getStartingSpawnMaxForRow(thingId, lvl);
-        html += `<div class="info-row" style="align-items:center;gap:8px;margin:1px 0;">`;
-        html += `<span style="color:#bbb;flex:0 0 48px">L${lvl}</span>`;
-        html += `<div style="display:flex;align-items:center;justify-content:flex-end;gap:4px;flex:1 1 0">`;
-        html += countBarHtml(cur, 0, maxRow, { type: 'preset-spawn', thingId, level: lvl }, selectedThing.label + ' L' + lvl + ' starting count', '', isMultiplayer && !isHost);
-        html += `</div>`;
+    const placed = ids.filter(startingThingSpawnable);
+    if (placed.length) {
+        html += `<div style="margin-top:4px;padding-top:4px;border-top:1px solid #2c2c2c">`;
+        html += `<div style="font-size:10px;color:#8cf;margin-bottom:3px">Starting Spawn Counts (Per Level${placed.length > 1 ? ', Each Selected' : ''})</div>`;
+        const name = things.length === 1 ? things[0].label : things.length + ' selected';
+        for (let lvl = 1; lvl <= MAX_THING_LEVEL; lvl++) {
+            const counts = placed.map(id => getStartingSpawnCount(id, lvl));
+            const value = Math.min(...counts), others = [...new Set(counts)].filter(v => v !== value);
+            html += `<div class="info-row" style="align-items:center;gap:8px;margin:1px 0;">`;
+            html += `<span style="color:#bbb;flex:0 0 48px">L${lvl}</span>`;
+            html += `<div style="display:flex;align-items:center;justify-content:flex-end;gap:4px;flex:1 1 0">`;
+            html += countBarHtml(value, 0, getStartingSpawnMaxForThings(placed, lvl), { type: 'preset-spawn', thingIds: placed, level: lvl }, name + ' L' + lvl + ' starting count', '', locked, others);
+            html += `</div></div>`;
+        }
         html += `</div>`;
     }
-    if (spawnable) html += `</div>`;
-
-    html += `</div>`;
-    return html;
+    return html + `</div>`;
 }
 
 function renderStartingResourcesPopupContent() {
@@ -7309,19 +7027,19 @@ function renderStartingResourcesPopupContent() {
     holder.innerHTML = `
         <div id="starting-resources-panel" style="display:block">${renderStartingResourcesThingRowsForPanel()}</div>
         <div class="info-row" style="justify-content:flex-end;gap:8px;margin-top:6px;border-top:1px solid #2b2b2b;padding-top:6px;">
-            <button id="btn-startres-reset-selected" type="button" style="font-size:11px;padding:3px 8px;">Reset Selected Thing</button>
+            <button id="btn-startres-reset-selected" type="button" style="font-size:11px;padding:3px 8px;">Reset Selected</button>
             <button id="btn-startres-reset-all" type="button" style="font-size:11px;padding:3px 8px;">Reset All</button>
         </div>
     `;
 
-
     let resetSelected = document.getElementById('btn-startres-reset-selected');
     if (resetSelected) {
         bindInstantPress(resetSelected, () => {
-            let selectedThingId = startingResourcesSelectedThingId;
-            if (!selectedThingId) return;
-            delete startingResourcesConfig.researchLevels[selectedThingId];
-            delete startingResourcesConfig.spawnCounts[selectedThingId];
+            for (const id of startingResourcesSelectedThingIds) {
+                const thing = RESEARCH_THINGS_BY_ID[id];
+                for (const stat of (thing && thing.stats) || []) setStartingResearchLevel(id, stat.statKey, 0);
+                delete startingResourcesConfig.spawnCounts[id];
+            }
             renderStartingResourcesPopupContent();
         });
     }
@@ -7336,23 +7054,15 @@ function renderStartingResourcesPopupContent() {
     }
 
     holder.querySelectorAll('.info-startres-thing-btn').forEach(btn => {
-        bindInstantPress(btn, () => {
-            let thingId = String(btn.dataset.thingId || '');
-            if (!thingId) return;
-            startingResourcesSelectedThingId = thingId;
+        bindInstantPress(btn, ev => {
+            selectStartingResourcesThing(String(btn.dataset.thingId || ''), ev);
             renderStartingResourcesPopupContent();
         });
     });
 
-    holder.querySelectorAll('.info-startres-level-preview-btn').forEach(btn => {
-        bindInstantPress(btn, () => {
-            let kind = btn.dataset.kind;
-            let key = btn.dataset.key;
-            let statKey = btn.dataset.statKey;
-            let fromLevel = Number.parseInt(btn.dataset.fromLevel, 10);
-            let toLevel = Number.parseInt(btn.dataset.toLevel, 10);
-            openResearchThingLevelDropdown(btn, { kind, key, statKey, fromLevel, toLevel });
-        });
+    holder.querySelectorAll('.info-research-stat-matrix-btn').forEach(btn => {
+        bindInstantPress(btn, () => openResearchStatMatrixPopup(btn.dataset.kind, btn.dataset.key, btn.dataset.statKey,
+            Number.parseInt(btn.dataset.fromLevel, 10), Number.parseInt(btn.dataset.toLevel, 10)));
     });
 }
 

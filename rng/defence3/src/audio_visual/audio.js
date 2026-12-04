@@ -7,7 +7,6 @@ let masterGain = null;
 let audioEnabled = true;
 let _laserAudioNodes = null; // {osc, gain} for sustained laser buzz
 let _laserAudioActive = false;
-let _kingHurtTimer = 0;
 let _damageAlertTimer = 0;
 let _kingDamageAlertTimer = 0;
 let _bgMusicNodes = null;
@@ -302,15 +301,6 @@ function drawMinimapAlerts(ctx, scale) {
     ctx.globalAlpha = alpha0;
 }
 
-function isControlGroupSelected(num) {
-    let grp = getControlGroupSnapshot(num);
-    return doesCurrentSelectionMatchSnapshot(grp);
-}
-
-function isPopupControlGroupSelected(key) {
-    let grp = getPopupControlGroupSnapshot(key);
-    return doesCurrentSelectionMatchSnapshot(grp);
-}
 
 let _cgBarCache = { units: null, unitsLen: -1, entities: null, entitiesLen: -1, groupsKey: '', at: -Infinity, buttons: [] };
 function updateControlGroupBar() {

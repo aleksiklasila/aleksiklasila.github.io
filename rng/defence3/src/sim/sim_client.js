@@ -69,7 +69,7 @@ function _simClientScriptUrls() {
         .filter(src => /\/src\//.test(src) && !/bootstrap\.js|sim_shadow\.js|sim_worker\.js|sim_client\.js/.test(src));
 }
 
-const SIM_CLIENT_WORKER_URL = './src/sim/sim_worker.js?v=20261125-dt';
+const SIM_CLIENT_WORKER_URL = './src/sim/sim_worker.js?v=20261204-ui';
 
 function _simClientCreate() {
     let c = {
@@ -171,11 +171,17 @@ function simClientWorkerLoading() {
     const c = _simClient;
     return !!(c && !c.loaded && !c.failed);
 }
-// Resolves once the worker loaded or failed to.
-function simClientWhenLoaded() {
+// Resolves once the worker loaded or failed to (or after ms): with whether it loaded.
+function simClientWhenLoaded(ms = Infinity) {
+    const ok = () => { const c = _simClient; return !!(c && c.loaded && !c.failed); };
+    if (!simClientWorkerLoading()) return Promise.resolve(ok());
     const c = _simClient;
-    if (!simClientWorkerLoading()) return Promise.resolve();
-    return new Promise(resolve => (c.loadWaiters || (c.loadWaiters = [])).push(resolve));
+    return new Promise(resolve => {
+        let done = false;
+        const fin = () => { if (!done) { done = true; resolve(ok()); } };
+        (c.loadWaiters || (c.loadWaiters = [])).push(fin);
+        if (ms < Infinity) setTimeout(fin, ms);
+    });
 }
 function _simClientLoadSettled(c) {
     const w = c.loadWaiters; c.loadWaiters = null;
@@ -489,18 +495,6 @@ function _simClientRestoreSettle(c, ok) {
 }
 // A match (re)starts (startGame): the page ticks again.
 function simClientLostClear() { _simClientLost = null; }
-// Resolves once the worker loaded (or failed), or after ms.
-function simClientWhenLoaded(ms) {
-    return new Promise(resolve => {
-        const t0 = performance.now();
-        const check = () => {
-            const c = _simClient;
-            if (!c || c.loaded || c.failed || performance.now() - t0 >= ms) { resolve(!!(c && c.loaded && !c.failed)); return; }
-            setTimeout(check, 50);
-        };
-        check();
-    });
-}
 
 // Page globals the simulation reads.
 function _simClientGlobals() {

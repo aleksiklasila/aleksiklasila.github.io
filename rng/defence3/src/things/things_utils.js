@@ -508,7 +508,7 @@ function _unitStatsVerOf(u) {
     if (!(o >= 0) || !(ti >= 0 && ti < UNIT_STATS_VER_TYPES) || o * UNIT_STATS_VER_TYPES + ti >= _unitStatsVer.length) return 0;
     return _unitStatsVer[o * UNIT_STATS_VER_TYPES + ti];
 }
-let _effRowObj = [], _effRowN = 0, _effRowCap = 0, _effRowLk = null, _effRowLkDims = '';
+let _effRowN = 0, _effRowCap = 0, _effRowLk = null, _effRowLkDims = '';
 const _EFF_ROW_COLS = [['rowVer', Int32Array], ['rSpd', Float32Array], ['rCost', Float32Array], ['rRD', Int32Array], ['rRA', Int32Array], ['rRK', Uint8Array],
     ['rLzW', Uint8Array], ['rCb', Float32Array], ['rCd', Float32Array], ['rDmg', Float32Array], ['rVis', Float32Array], ['rChs', Float32Array],
     // (The visibility cover's steps of a unit with the row, as _visCoverSyncUnit
@@ -1465,10 +1465,6 @@ function getEntityVisibilityRangeArea(e) {
     return null;
 }
 
-function getEntityVisibilityRangeTiles(e) {
-    let area = getEntityVisibilityRangeArea(e);
-    return Number.isFinite(area) ? areaStepsVisionTiles(areaSteps(area)) : null;
-}
 
 function getEntityStatsCalcType(e) {
     if (!e) return '';
@@ -1565,33 +1561,6 @@ function getEntityEffectiveEnergyMax(e) {
     return Math.max(1, getEntityBaseEnergyMax(e));
 }
 
-function getEntityPotentialEnergyMax(e) {
-    if (!e) return 0;
-    if (e.preComputedPotential && Number.isFinite(e.preComputedPotential.maxEnergy)) {
-        return Math.max(1, Math.floor(e.preComputedPotential.maxEnergy));
-    }
-    let statsType = getEntityStatsCalcType(e);
-    let baseLevel = getThingBaseLevel(e, stackCountToLevel((e.stacks || 1)));
-    let potentialLevel = getThingPotentialLevel(e, getThingEffectiveLevel(e, baseLevel));
-    if (statsType) {
-        let s = calculateItemStats(statsType, potentialLevel, e.owner);
-        if (s && Number.isFinite(s.maxEnergy)) return Math.max(1, Math.floor(s.maxEnergy));
-    }
-    return Math.max(1, getEntityEffectiveEnergyMax(e));
-}
-
-function getUnitRenderActionRangeArea(u) {
-    if (!u) return 0;
-    if (u.workerType === 'collector' || u.workerType === 'astar_collector' || u.workerType === 'salvager' || u.workerType === 'builder' || u.workerType === 'healer' || u.workerType === 'researcher') {
-        return (24 / TILE) / AREA_UNIT_TILE_EQUIVALENT;
-    }
-    return Math.max(0, Number(u.preComputed && u.preComputed.attackRangeArea) || 0);
-}
-
-function getUnitRenderActionRangePx(u) {
-    let area = getUnitRenderActionRangeArea(u);
-    return area > 0 ? (Number(area) * AREA_UNIT_TILE_EQUIVALENT * TILE) : 0;
-}
 
 function getAreaRangeCellsAtWorld(wx, wy, rangeArea) {
     let sources = getSourceAreaIdsAtWorld(wx, wy);
@@ -1756,11 +1725,6 @@ function shouldShowUnitLevels(entity = null) {
     return _isDrawnLargeEnough(entity, 0.7);
 }
 
-function getLevelVisibilityButtonText() {
-    if (levelVisibilityMode === LEVEL_VISIBILITY_ALL) return 'Levels: Everything';
-    if (levelVisibilityMode === LEVEL_VISIBILITY_BUILDINGS) return 'Levels: Buildings';
-    return 'Levels: Off';
-}
 
 function updateLevelVisibilityButton() {
     let btn = document.getElementById('btn-level-visibility');
@@ -1774,14 +1738,6 @@ function cycleLevelVisibilityMode() {
     saveUiSettingsToStorage();
 }
 
-function getRenderRangeButtonText() {
-    if (renderRangeMode === RENDER_RANGE_TURRETS) return 'Render range: Turrets';
-    if (renderRangeMode === RENDER_RANGE_TURRETS_AND_UNITS) return 'Render range: Turrets + Units';
-    if (renderRangeMode === RENDER_RANGE_ALL) return 'Render range: All things';
-    if (renderRangeMode === RENDER_RANGE_UNITS) return 'Render range: Units';
-    if (renderRangeMode === RENDER_RANGE_BUILDINGS) return 'Render range: Buildings';
-    return 'Render range: None';
-}
 
 function updateRenderRangeButton() {
     let btn = document.getElementById('btn-render-range');
@@ -1789,11 +1745,6 @@ function updateRenderRangeButton() {
     btn.value = String(renderRangeMode);
 }
 
-function cycleRenderRangeMode() {
-    renderRangeMode = (renderRangeMode + 1) % 6;
-    updateRenderRangeButton();
-    saveUiSettingsToStorage();
-}
 
 function getBuildPlacementModeButtonText() {
     return `Build place: ${buildPlacementMode + 1}`;

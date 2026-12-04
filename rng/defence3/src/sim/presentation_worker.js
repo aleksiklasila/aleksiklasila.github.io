@@ -522,7 +522,6 @@ function waitHelpers(nh) {
     for (let r=0;r<nh;r++) if (helperResults[r]<0) {stopHelpers('a job failed');return false;}
     return true;
 }
-const rangeAt=new Int32Array(10);
 function runRanges(F,Pf) {
     // (Paced, a frame has some ticks' time: fewer threads at once beside a
     // simulation short of them. Millions of slots: every helper whatever the pace.)

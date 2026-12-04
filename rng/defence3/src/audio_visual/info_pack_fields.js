@@ -33,8 +33,3 @@ const IPF_NAMES = [
 const IPF = {};
 IPF_NAMES.forEach((k, i) => { IPF[k] = i; });
 const IPF_N = IPF_NAMES.length;
-// Building / unit stat columns the packer reads from the stat tables (data_dynamic.js _flatThingStatEntry), by name.
-const IPF_BUILDING_STATS = ['maxEnergy', 'upKeep', 'visionRangeArea', 'damage', 'cd', 'attackRangeArea', 'popCap', 'multiplier',
-    'burnDps', 'burnDuration', 'poisonDps', 'poisonDuration', 'freezeDps', 'freezeDuration', 'wetDuration', 'sandDuration', 'watchDuration'];
-const IPF_UNIT_STATS = ['maxEnergy', 'attackDamage', 'attackCooldown', 'speed', 'attackRangeArea', 'visionRange', 'upKeep', 'watchDuration',
-    'gatherPerTrip', 'builderDps', 'healerDps', 'researcherDps', 'transferCooldownSec'];

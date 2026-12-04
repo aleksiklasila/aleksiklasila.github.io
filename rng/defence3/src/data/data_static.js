@@ -90,7 +90,7 @@ const MEMORY_UNITS_PER_TILE = 8;
 // (The units a population reserves slots for: the teams', at most the map's.)
 function memoryBudgetUnits(pop, teams, tiles) { return Math.min(Math.max(0, Math.floor(pop) || 0) * Math.max(1, Math.floor(teams) || 1), Math.max(1, Math.floor(tiles) || 1) * MEMORY_UNITS_PER_TILE); }
 // The menu's population limits: 2^3 to 2^20 per player (those that fit).
-const POP_LIMIT_POW_MIN = 3, POP_LIMIT_POW_MAX = 20;
+const POP_LIMIT_POW_MAX = 20;
 // (The largest power of two at most n, 0 for n < 1.)
 function _pow2Floor(n) { if (!(n >= 1)) return 0; let p = 1; while (p * 2 <= n) p *= 2; return p; }
 // Structures per player the budget holds beside `pop` units per player
@@ -100,19 +100,6 @@ function memoryBudgetBuildings(pop, teams, tiles) {
     const free = MEMORY_BUDGET_BYTES - MEMORY_BASE_BYTES - memoryBudgetMapBytes(teams, tiles) - memoryBudgetUnits(pop, teams, tiles) * MEMORY_UNIT_BYTES;
     if (free <= 0) return 0;
     return _pow2Floor(Math.min(Math.floor(free / 2 / (teams * MEMORY_STRUCT_BYTES)), Math.floor(tiles / teams)));
-}
-// The menu's choices for a map and team count: [{ pop, buildings }], the
-// populations that leave at least 64 structures a player, up to the first
-// the map's units-per-tile cap reaches (a larger one reserves no more).
-function popLimitOptions(teams, tiles) {
-    const out = [];
-    const minimumBuildings = Math.min(64, _pow2Floor(tiles / Math.max(1, teams)));
-    for (let k = POP_LIMIT_POW_MIN; k <= POP_LIMIT_POW_MAX; k++) {
-        const pop = 2 ** k, buildings = memoryBudgetBuildings(pop, teams, tiles);
-        if (buildings >= minimumBuildings) out.push({ pop, buildings });
-        if (pop * Math.max(1, teams) >= tiles * MEMORY_UNITS_PER_TILE) break;
-    }
-    return out;
 }
 // The population the budget holds at most (the menu's choice, halved until
 // it leaves 64 structures a player on this map with these teams): applied at
@@ -255,10 +242,9 @@ function secondsToTicks(seconds) {
     return Math.max(1, Math.round(sec * TICK_RATE));
 }
 
-const C_BG = '#111', C_WALL = '#3a3a3a', C_FLOOR = '#161616';
+const C_WALL = '#3a3a3a', C_FLOOR = '#161616';
 
 const PLAYER_COLORS = ['#4488ff', '#ff4444'];
-const PLAYER_COLORS_DIM = ['rgba(68,136,255,0.3)', 'rgba(255,68,68,0.3)'];
 
 const AREA_UNIT_TILE_EQUIVALENT = 5;
 // Area distances are whole steps (small ints): 0 its own area, 1 its own and the areas next to it, and so on. The data's
@@ -314,10 +300,6 @@ const RESOURCE_TYPE_BY_COLLECTOR_BUILDING = Object.freeze(RESOURCE_TYPE_LIST.red
     out[cfg.collectorBuildingKey] = cfg;
     return out;
 }, {}));
-const RESOURCE_TYPE_BY_FARM = Object.freeze(RESOURCE_TYPE_LIST.reduce((out, cfg) => {
-    out[cfg.farmKey] = cfg;
-    return out;
-}, {}));
 
 function getResourceTypeConfig(resourceKey) {
     return RESOURCE_TYPES[resourceKey] || null;
@@ -331,24 +313,6 @@ function getResourceTypeByCollectorBuilding(buildingKey) {
     return RESOURCE_TYPE_BY_COLLECTOR_BUILDING[buildingKey] || null;
 }
 
-function getResourceTypeByFarmKey(farmKey) {
-    return RESOURCE_TYPE_BY_FARM[farmKey] || null;
-}
-
-function getCollectorUnitTypeForResource(resourceKey) {
-    let cfg = getResourceTypeConfig(resourceKey);
-    return cfg ? cfg.collectorUnitKey : null;
-}
-
-function getCollectorBuildingKeyForResource(resourceKey) {
-    let cfg = getResourceTypeConfig(resourceKey);
-    return cfg ? cfg.collectorBuildingKey : null;
-}
-
-function getCollectorFarmKeyForResource(resourceKey) {
-    let cfg = getResourceTypeConfig(resourceKey);
-    return cfg ? cfg.farmKey : null;
-}
 
 // One authored definition per thing. Units first, then buildings.
 // Stat: base; level {factor^(level-1), linear, add, power, round, min/max};
@@ -378,11 +342,11 @@ const THING_STATS = {
             trainingTime: {base: 40, level: {factor: 0.9, min: 0.05}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
     },
-    fast: { kind: "unit", color: "#eee", vis: "circle", attackStyle: "melee", name: "Fast", description: "Fast mounted raider. Low Energy but high speed.", strength: "Fast worker raider with high close-range damage", weakness: "Low health and melee reach",
+    fast: { kind: "unit", color: "#eee", vis: "circle", attackStyle: "melee", name: "Fast", description: "Fast mounted raider. Low Energy but high speed.", strength: "Fast raider: quick, light hits", weakness: "Low health and melee reach",
         stats: {
             energy: {base: 20, level: {factor: 1.22, round: "floor", min: 1}, researchable: true, research: {factor: 2, direction: "increase"}, softCap: null, min: 1, round: "floor"},
-            atk: {base: 4, level: {factor: 1.16, round: "round", min: 1}, researchable: true, research: {factor: 2, direction: "increase"}, softCap: null, min: 0},
-            atkCd: {base: 1, level: {factor: 0.985, min: 0.4}, researchable: true, research: {factor: 2, direction: "decrease"}, softCap: 0.025, min: 0.01},
+            atk: {base: 3, level: {factor: 1.16, round: "round", min: 1}, researchable: true, research: {factor: 2, direction: "increase"}, softCap: null, min: 0},
+            atkCd: {base: 0.7, level: {factor: 0.985, min: 0.4}, researchable: true, research: {factor: 2, direction: "decrease"}, softCap: 0.025, min: 0.01},
             speed: {base: 4.8, level: {factor: 1.03, max: 8.64}, researchable: true, research: {factor: 2, direction: "increase"}, softCap: 8.48, min: 0.1},
             visionRange: {base: 0.6, level: {factor: 1.04, max: 3}, researchable: true, research: {factor: 1.08, direction: "increase"}, softCap: 2.4},
             attackRange: {base: 1, level: {factor: 1.04, max: 3.4}, researchable: true, research: {factor: 1.08, direction: "increase"}, softCap: 1, min: 0},
@@ -399,10 +363,10 @@ const THING_STATS = {
             trainingTime: {base: 20, level: {factor: 0.9, min: 0.05}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
     },
-    tank: { kind: "unit", color: "#555", vis: "circle", attackStyle: "melee", name: "Tank", description: "Heavy infantry. High Energy and damage, slow.", strength: "Durable frontline anchor", weakness: "Slow, short reach and low damage for its cost",
+    tank: { kind: "unit", color: "#555", vis: "circle", attackStyle: "melee", name: "Tank", description: "Heavy infantry. High Energy, slow, light hits.", strength: "Durable frontline anchor", weakness: "Slow, short reach and low damage for its cost",
         stats: {
             energy: {base: 200, level: {factor: 1.25, round: "floor", min: 1}, researchable: true, research: {factor: 2, direction: "increase"}, softCap: null, min: 1, round: "floor"},
-            atk: {base: 8, level: {factor: 1.15, round: "round", min: 1}, researchable: true, research: {factor: 2, direction: "increase"}, softCap: null, min: 0},
+            atk: {base: 6, level: {factor: 1.15, round: "round", min: 1}, researchable: true, research: {factor: 2, direction: "increase"}, softCap: null, min: 0},
             atkCd: {base: 2.25, level: {factor: 0.985, min: 0.6}, researchable: true, research: {factor: 2, direction: "decrease"}, softCap: 0.025, min: 0.01},
             speed: {base: 1.4, level: {factor: 1.02, max: 3.2}, researchable: true, research: {factor: 2, direction: "increase"}, softCap: 4.199999999999999, min: 0.1},
             visionRange: {base: 0.6, level: {factor: 1.04, max: 2.6}, researchable: true, research: {factor: 1.08, direction: "increase"}, softCap: 2.4},
@@ -777,23 +741,23 @@ const THING_STATS = {
             r: {base: 16, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
     },
-    pistol: { kind: "building", name: "Pistol", icon: "⚡", color: "#964B00", target: "wall", description: "Basic single-shot tower. Reliable damage, decent range.", strength: "Cheap dependable direct fire", weakness: "Short reach and low health",
+    pistol: { kind: "building", name: "Pistol", icon: "⚡", color: "#964B00", target: "wall", description: "Basic single-shot tower. Steady damage at a moderate pace.", strength: "Cheap dependable direct fire", weakness: "Short reach and low health",
         stats: {
-            maxEnergy: {base: 30, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            maxEnergy: {base: 40, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             damage: {base: 8, level: {factor: 1.4}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            cd: {base: 2, level: {linear: -0.1, min: 0.25}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: 0.6309297535714574},
-            visionRange: {base: 0.6, level: {linear: 0.2}, researchable: true, research: {factor: 1.06, direction: "increase"}, softCap: 1.7999999999999998},
+            cd: {base: 1.6, level: {linear: -0.1, min: 0.25}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: 0.6309297535714574},
+            visionRange: {base: 1.2, level: {linear: 0.2}, researchable: true, research: {factor: 1.06, direction: "increase"}, softCap: 2.4},
             attackRange: {base: 1, level: {linear: 0.06}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: 3},
             upKeep: {base: 1, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
             maxLevel: {base: 1, level: {}, researchable: true, research: {factor: 1, direction: "increase"}, softCap: null},
             price: {base: 35, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
     },
-    smg: { kind: "building", name: "SMG", icon: "⚡", color: "#aaf", target: "wall", description: "Rapid-fire tower. Low damage per hit but high fire rate.", strength: "Higher direct-fire throughput at close range", weakness: "Shorter reach and less health than Pistol",
+    smg: { kind: "building", name: "SMG", icon: "⚡", color: "#aaf", target: "wall", description: "Rapid-fire tower. Low damage per hit but high fire rate.", strength: "Fast fire: many small hits, little overkill", weakness: "Low damage per hit, short reach and little health",
         stats: {
             maxEnergy: {base: 25, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            damage: {base: 6, level: {factor: 1.4}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            cd: {base: 1.25, level: {linear: -0.1, min: 0.25}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: 0.20311401357501227},
+            damage: {base: 3, level: {factor: 1.4}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            cd: {base: 0.6, level: {linear: -0.02, min: 0.2}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: 0.1},
             visionRange: {base: 0.6, level: {linear: 0.2}, researchable: true, research: {factor: 1.06, direction: "increase"}, softCap: 1.7999999999999998},
             attackRange: {base: 1, level: {linear: 0.06}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: 2.5},
             upKeep: {base: 0.8, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
@@ -804,8 +768,8 @@ const THING_STATS = {
     water: { kind: "building", name: "Water", icon: "💧", color: "#4af", target: "wall", description: "Soaks enemies, making them vulnerable to freeze DPS.", strength: "Wet enables freeze combinations", weakness: "Modest direct damage and short reach",
         stats: {
             maxEnergy: {base: 95, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            damage: {base: 10, level: {factor: 1.4}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            cd: {base: 1.75, level: {linear: -0.1, min: 0.25}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: 0.5093842420185073},
+            damage: {base: 6, level: {factor: 1.4}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            cd: {base: 1.25, level: {linear: -0.1, min: 0.25}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: 0.5093842420185073},
             visionRange: {base: 0.6, level: {linear: 0.2}, researchable: true, research: {factor: 1.06, direction: "increase"}, softCap: 1.7999999999999998},
             attackRange: {base: 1, level: {linear: 0.06}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: 3.5},
             wetDuration: {base: 7, level: {add: 1}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
@@ -814,13 +778,13 @@ const THING_STATS = {
             price: {base: 74, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
     },
-    poison: { kind: "building", name: "Poison", icon: "🧪", color: "#2d2", target: "wall", description: "Applies stacking poison DoT. Low base damage.", strength: "Strong sustained poison damage", weakness: "Low direct damage; poison-resistant units counter it",
+    poison: { kind: "building", name: "Poison", icon: "🧪", color: "#2d2", target: "wall", description: "Applies stacking poison DoT. Low base damage.", strength: "Strong sustained poison damage", weakness: "Low direct damage and slow fire; poison-resistant units counter it",
         stats: {
             maxEnergy: {base: 200, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            damage: {base: 3, level: {factor: 1.4}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            damage: {base: 2, level: {factor: 1.4}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             cd: {base: 2.5, level: {}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: 0.8340437671464697},
-            visionRange: {base: 0.6, level: {linear: 0.2}, researchable: true, research: {factor: 1.06, direction: "increase"}, softCap: 1.7999999999999998},
-            attackRange: {base: 1, level: {linear: 0.06}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: 4},
+            visionRange: {base: 2.2, level: {linear: 0.2}, researchable: true, research: {factor: 1.06, direction: "increase"}, softCap: 4},
+            attackRange: {base: 2, level: {linear: 0.06}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: 5},
             poisonDps: {base: 12, level: {factor: 1.4, min: 0.1}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             poisonDuration: {base: 5, level: {add: 2.5}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             upKeep: {base: 1.6, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
@@ -831,10 +795,10 @@ const THING_STATS = {
     fire: { kind: "building", name: "Fire", icon: "🔥", color: "#f50", target: "wall", description: "Splash damage and burn DoT. Strong vs groups.", strength: "Splash and burn punish packed groups", weakness: "Long cooldown, short reach and fire-resistant counters",
         stats: {
             maxEnergy: {base: 350, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            damage: {base: 45, level: {factor: 1.4}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            blastDamage: {base: 10, level: {factor: 1.4}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            damage: {base: 35, level: {factor: 1.4}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            blastDamage: {base: 15, level: {factor: 1.4}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             blastRadius: {base: 0.06, level: {}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            cd: {base: 5.5, level: {}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: 1.5517285850726805},
+            cd: {base: 4.5, level: {}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: 1.5517285850726805},
             visionRange: {base: 0.6, level: {linear: 0.2}, researchable: true, research: {factor: 1.06, direction: "increase"}, softCap: 1.7999999999999998},
             attackRange: {base: 1, level: {linear: 0.06}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: 3},
             burnDps: {base: 2.25, level: {factor: 1.4, min: 0.1}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
@@ -849,38 +813,38 @@ const THING_STATS = {
             maxEnergy: {base: 180, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             damage: {base: 5, level: {factor: 1.4}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             cd: {base: 7.5, level: {factor: 0.9, offset: 0}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: 1.7381404928570852},
-            visionRange: {base: 0.8, level: {linear: 0.2}, researchable: true, research: {factor: 1.06, direction: "increase"}, softCap: 2.4000000000000004},
-            attackRange: {base: 1, level: {linear: 0.06}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: 4},
+            visionRange: {base: 2.2, level: {linear: 0.2}, researchable: true, research: {factor: 1.06, direction: "increase"}, softCap: 4},
+            attackRange: {base: 2, level: {linear: 0.06}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: 5},
             sandDuration: {base: 9, level: {}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             upKeep: {base: 1.2, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
             maxLevel: {base: 1, level: {}, researchable: true, research: {factor: 1, direction: "increase"}, softCap: null},
             price: {base: 60, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
     },
-    ice: { kind: "building", name: "Ice", icon: "❄️", color: "#afe", target: "wall", description: "Freezes enemies. Combo with water for freeze DPS.", strength: "High damage and freeze control", weakness: "Expensive; ice-resistant units counter it",
+    ice: { kind: "building", name: "Ice", icon: "❄️", color: "#afe", target: "wall", description: "Freezes enemies. Combo with water for freeze DPS.", strength: "Freeze control with solid damage", weakness: "Short reach and slow fire; ice-resistant units counter it",
         stats: {
             maxEnergy: {base: 400, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            damage: {base: 65, level: {factor: 1.4}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            cd: {base: 2, level: {}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: 0.6309297535714574},
+            damage: {base: 18, level: {factor: 1.4}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            cd: {base: 2.5, level: {}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: 0.6309297535714574},
             visionRange: {base: 0.6, level: {linear: 0.2}, researchable: true, research: {factor: 1.06, direction: "increase"}, softCap: 1.7999999999999998},
             attackRange: {base: 1, level: {linear: 0.06}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: 4.5},
             freezeDps: {base: 6.6, level: {factor: 1.4, min: 0.1}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             freezeDuration: {base: 3.5, level: {add: 0.5}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             upKeep: {base: 2.4, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
             maxLevel: {base: 1, level: {}, researchable: true, research: {factor: 1, direction: "increase"}, softCap: null},
-            price: {base: 700, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
+            price: {base: 450, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
     },
-    sniper: { kind: "building", name: "Sniper", icon: "🎯", color: "#888", target: "wall", description: "Long-range precision tower with very high single-shot damage.", strength: "Very long reach and heavy single-target hits", weakness: "Very long cooldown, high price and fragile for its cost",
+    sniper: { kind: "building", name: "Sniper", icon: "🎯", color: "#888", target: "wall", description: "Long-range precision tower with very high single-shot damage.", strength: "Very long reach and heavy single-target hits", weakness: "Very slow fire, one target at a time (overkill on small units) and fragile",
         stats: {
-            maxEnergy: {base: 600, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            damage: {base: 170, level: {factor: 1.4}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            cd: {base: 12, level: {}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: 2.2618595071429146},
-            visionRange: {base: 1.6, level: {linear: 0.2}, researchable: true, research: {factor: 1.06, direction: "increase"}, softCap: 4.800000000000001},
-            attackRange: {base: 1.6, level: {linear: 0.06}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: 8},
+            maxEnergy: {base: 300, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            damage: {base: 220, level: {factor: 1.4}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            cd: {base: 9, level: {}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: 2.5},
+            visionRange: {base: 3.4, level: {linear: 0.2}, researchable: true, research: {factor: 1.06, direction: "increase"}, softCap: 8},
+            attackRange: {base: 3, level: {linear: 0.06}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: 8},
             upKeep: {base: 2.8, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
             maxLevel: {base: 1, level: {}, researchable: true, research: {factor: 1, direction: "increase"}, softCap: null},
-            price: {base: 1500, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
+            price: {base: 900, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
     },
     elements: { kind: "building", name: "Elements", icon: "🌈", color: "#fff", target: "wall", description: "Applies all status effects. Jack of all trades.", strength: "Flexible mixed status support", weakness: "Very low direct damage and modest health",
@@ -1350,7 +1314,6 @@ const RESOURCE_COLLECTOR_BUILDING_KEYS = Object.freeze(RESOURCE_TYPE_LIST.map(cf
 const RESOURCE_COLLECTOR_UNIT_KEYS = Object.freeze(RESOURCE_TYPE_LIST.map(cfg => cfg.collectorUnitKey));
 
 
-
 // Compatibility views are generated from THING_STATS; never edit them for balance.
 // The units' built-in radii: their occupancy footprints (data_dynamic.js migrateThingStatsSizes: older configs carry others).
 const THING_UNIT_RADII = Object.fromEntries(Object.entries(THING_STATS).filter(([, t]) => t.kind === 'unit').map(([k, t]) => [k, Number(t.stats.r.base)]));
@@ -1422,20 +1385,23 @@ let MAX_THING_LEVEL = 20;
 const THING_LEVEL_CAP = 63;
 let MAX_RESEARCH_LEVEL = 10;
 
-// Semantic direction index for generic resource penalties; derived from the definitions.
-const RESEARCH_DECREASE_STATS = Object.fromEntries(Object.values(THING_STATS).flatMap(t=>Object.entries(t.stats).filter(([,s])=>s.research?.direction === 'decrease').map(([key])=>[key,true])));
+// Every stat's one player-facing name, in every view (the info panels, the build card, the research popup, the
+// matrices): the same concept the same word, a building's and a unit's alike (damage, cooldown, visibility, range).
+// A spawner's or barrack's rows about its unit: 'Unit ' + the name (statLabel). Presentation, not configuration (a
+// config's tables do not carry it).
 const RESEARCH_STAT_LABELS = {
     maxLevel: 'Max Level',
-    maxEnergy: 'Max Energy',
+    maxEnergy: 'Energy',
     popCap: 'Pop Cap',
     damage: 'Damage',
     blastDamage: 'Blast Damage',
     blastRadius: 'Blast Radius',
     cd: 'Cooldown',
-    spawnCd: 'Spawn CD',
-    visionRange: 'Vision',
+    spawnCd: 'Spawn Time',
+    trainingTime: 'Spawn Time',
+    visionRange: 'Visibility',
     multiplier: 'Multiplier',
-    drainRate: '\uD83D\uDC80 Drain / s',
+    drainRate: 'Drain',
     burnDps: 'Burn DPS',
     burnDuration: 'Burn Duration',
     poisonDps: 'Poison DPS',
@@ -1448,18 +1414,22 @@ const RESEARCH_STAT_LABELS = {
     efficiency: 'Efficiency',
     energy: 'Energy',
     speed: 'Speed',
-    atk: 'Attack',
+    atk: 'Damage',
     attackRange: 'Range',
-    atkCd: 'Atk Cooldown',
+    atkCd: 'Cooldown',
     astarCost: '★ / Tile',
-    transferCooldown: 'Cooldown',
+    transferCooldown: 'Transfer Cooldown',
     gatherPerTrip: 'Work Speed',
     builderDps: 'Work Speed',
     healerDps: 'Work Speed',
     researcherDps: 'Work Speed',
-    upKeep: '⚡/ s',
-    unitPrice: 'Unit Energy'
+    upKeep: 'UpKeep',
+    unitPrice: 'Unit Cost'
 };
+function statLabel(statKey, ofUnit = false) {
+    const l = RESEARCH_STAT_LABELS[statKey] || statKey;
+    return ofUnit ? 'Unit ' + l : l;
+}
 
 const PRECOMPUTED_UNIT_STAT_KEYS = ['trainingTime', 'energy', 'atk', 'atkCd', 'speed', 'visionRange', 'attackRange', 'watchDuration', 'gatherPerTrip', 'builderDps', 'healerDps', 'researcherDps', 'transferCooldown', 'astarCost', 'upKeep'];
 const PRECOMPUTED_BUILDING_STAT_KEYS = ['maxEnergy', 'popCap', 'damage', 'blastDamage', 'blastRadius', 'cd', 'spawnCd', 'unitPrice', 'visionRange', 'attackRange', 'multiplier', 'burnDps', 'burnDuration', 'poisonDps', 'poisonDuration', 'freezeDps', 'freezeDuration', 'wetDuration', 'sandDuration', 'watchDuration', 'efficiency', 'upKeep', 'drainRate'];
@@ -1488,7 +1458,6 @@ let spatialUnitsComplexUnitTypeCount = 0;
 let spatialUnitsComplexPlayerCount = 0;
 let spatialUnitsComplexStridePerPlayer = 0;
 let spatialUnitsComplexStridePerChunk = 0;
-const CLOSEST_ENEMY_CHUNK_CACHE_MAX = 12000;
 let closestEnemyChunkQueryCache = new Map();
 
 // ============================================================
@@ -1501,15 +1470,7 @@ const MAX_PATHS_PER_TICK_HARD = 64;
 let pendingPathResolveCursor = 0;
 let pathTopologyVersion = 1;
 const PATH_CACHE_TTL_TICKS = 24;
-const PATH_CACHE_MAX_ENTRIES = 3000;
-const PATH_CACHE_TRIM_CHUNK = 96;
 const PARTIAL_PATH_CACHE_TTL_TICKS = 36;
-const PARTIAL_PATH_CACHE_MAX_ENTRIES = 2000;
-const ASTAR_MAX_ITERS_BASE = 2048;
-const ASTAR_MAX_ITERS_HARD = 18000;
-const ASTAR_NODE_BUDGET_PER_PATH = 360;
-const ASTAR_NODE_BUDGET_MIN_PER_TICK = 2400;
-const ASTAR_NODE_BUDGET_MAX_PER_TICK = 22000;
 let astarNodeBudgetPerTick = 9000; // fallback for non-player-owned path requests
 let astarNodeBudgetRemaining = 9000; // fallback for non-player-owned path requests
 let pathfindBudgetByPlayer = new Int32Array(0);
@@ -1522,8 +1483,6 @@ const PATH_SOURCE_UNSPECIFIED = 'unspecified';
 let _activePathfindSource = PATH_SOURCE_UNSPECIFIED;
 let _activePathfindUnitId = null;
 let _activePathfindUnitType = '';
-let _activePathfindOwner = -1;
-let _lastPathfindAbortedByBudget = false;
 let _pathfindPerfTick = null;
 let _pathfindPerfHistory = [];
 const PATHFIND_PERF_HISTORY_MAX = 480;

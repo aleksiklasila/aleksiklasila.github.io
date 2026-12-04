@@ -48,18 +48,6 @@ function _requestWorkerPath(u, startGx, startGy, targetGx, targetGy, canWalk = n
 }
 
 
-// Worker AI logic - runs inside Unit.update() for collector/salvager/builder/healer types
-// Helpers of updateWorkerAI (module functions: no closures per worker per tick).
-function _workerSpawnerRoute(u, type) {
-    return _findBestSpawnerRoute(u, type);
-}
-function _workerRunHealerRetargetIfDue(u, canRunHeavyAi, myGx, myGy) {
-    // (Registered: the tier hands it its work.)
-    if (_wsRegistered(u)) return false;
-    if (!shouldRunWorkerIdleRetarget(u, canRunHeavyAi)) return false;
-    _healerFindTarget(u, myGx, myGy);
-    return true;
-}
 function _workerIsNearManualMoveTarget(u) {
     if (!(u && u.targetPos && Number.isFinite(u.targetPos.x) && Number.isFinite(u.targetPos.y))) return false;
     let tol = Math.max(8, Math.min(TILE, Math.floor((Number(u.preComputed && u.preComputed.speed) || 1) * 2)));
@@ -208,30 +196,6 @@ function _setResourceCollectorPinnedTarget(u, target, targetType, resourceCfg = 
     }
 }
 
-function _getResourceCollectorPinnedTarget(u, resourceCfg = null) {
-    let cfg = resourceCfg || _getResourceCollectorConfigForUnit(u);
-    let mem = _getResourceCollectorMemory(u);
-    if (!mem.pinnedTarget && cfg) {
-        if (cfg.stockpileKey === 'energy' && u._collectorPinnedTarget) {
-            mem.pinnedTarget = u._collectorPinnedTarget;
-            mem.pinnedTargetType = u._collectorPinnedTargetType || null;
-        } else if (cfg.stockpileKey === 'astar' && u._astarPinnedTarget) {
-            mem.pinnedTarget = u._astarPinnedTarget;
-            mem.pinnedTargetType = u._astarPinnedTargetType || null;
-        }
-    }
-    return { target: mem.pinnedTarget || null, targetType: mem.pinnedTargetType || null };
-}
-
-function _resourceCollectorGetGatherPerTrip(u, owner) {
-    let gatherPerTrip = Number(u && u.preComputed && u.preComputed.gatherPerTrip);
-    if (!Number.isFinite(gatherPerTrip) || gatherPerTrip <= 0) {
-        let effLvl = getUnitEffectiveLevel(u, getUnitBaseLevel(u));
-        gatherPerTrip = Number(u && u.preComputed && u.preComputed.gatherPerTrip);
-    }
-    if (!Number.isFinite(gatherPerTrip) || gatherPerTrip <= 0) gatherPerTrip = 1;
-    return gatherPerTrip;
-}
 
 function _depositResourceCollectorPayload(u, owner, resourceCfg) {
     let amount = Math.max(0, Number(u.carryingValue) || 0);
@@ -270,43 +234,6 @@ function _resourceCollectorAssignTarget(u, target, targetType, resourceCfg) {
     }
 }
 
-// Mines never move. Bucket each mine array by 8x8 tiles; rebuild when the
-// array is replaced or a depleted mine is spliced out (length change).
-const _mineSpatialIndexes = new WeakMap();
-const MINE_INDEX_BUCKET_TILES = 8;
-
-function _getMineIndicesNear(mineArray, wx, wy, radiusPx) {
-    let index = _mineSpatialIndexes.get(mineArray);
-    if (!index || index.length !== mineArray.length || index.gridW !== GRID_W || index.gridH !== GRID_H) {
-        let cols = Math.ceil(GRID_W / MINE_INDEX_BUCKET_TILES) + 1;
-        index = { length: mineArray.length, gridW: GRID_W, gridH: GRID_H, cols, buckets: new Map(), loose: [] };
-        for (let i = 0; i < mineArray.length; i++) {
-            let mine = mineArray[i];
-            let x = Number(mine && mine.x), y = Number(mine && mine.y);
-            // Anything without a finite position is always visited, as before.
-            if (!Number.isFinite(x) || !Number.isFinite(y)) { index.loose.push(i); continue; }
-            let bx = Math.floor(x / (TILE * MINE_INDEX_BUCKET_TILES)), by = Math.floor(y / (TILE * MINE_INDEX_BUCKET_TILES));
-            if (bx < 0 || by < 0 || bx >= cols) { index.loose.push(i); continue; }
-            let key = by * cols + bx;
-            let bucket = index.buckets.get(key);
-            if (!bucket) index.buckets.set(key, bucket = []);
-            bucket.push(i);
-        }
-        _mineSpatialIndexes.set(mineArray, index);
-    }
-    let span = TILE * MINE_INDEX_BUCKET_TILES;
-    let minBx = Math.floor((wx - radiusPx) / span), maxBx = Math.floor((wx + radiusPx) / span);
-    let minBy = Math.floor((wy - radiusPx) / span), maxBy = Math.floor((wy + radiusPx) / span);
-    let out = index.loose.slice();
-    for (let by = minBy; by <= maxBy; by++) {
-        for (let bx = minBx; bx <= maxBx; bx++) {
-            if (bx < 0 || bx >= index.cols) continue;
-            let bucket = index.buckets.get(by * index.cols + bx);
-            if (bucket) for (let i = 0; i < bucket.length; i++) out.push(bucket[i]);
-        }
-    }
-    return out.sort((a, b) => a - b);
-}
 
 // ---- The worker search tier ----
 // Workers' searches are not the tick's, and idle workers do not wake for
@@ -331,7 +258,7 @@ const WS_TICKS = 4, WS_POST_PHASE = 3, WS_K = 6, WS_RETRY = 20, WS_SEL_CHUNK = 4
 const WS_NF_COLS = 64;
 const WS_BACKOFF_MANY = 1000000;
 const WS_LANE = typeof SIM_LANE_T1 === 'number' ? SIM_LANE_T1 : 4;
-const WS_COLLECT = 1, WS_GRID = 3;
+const WS_GRID = 3;
 // Registry kinds (unit.wsKind): a collector, a builder or salvager (the
 // grid), a healer (the grid's queues and damaged units), a researcher (the
 // grid, by its owner's research).
@@ -642,13 +569,6 @@ function _wswStep(step, sweepOn = true, stride = WSW_SWEEP) {
     }
     _wswRun(W, L2, m, 1);
 }
-// Whether owner has sites of a kind (as of the grid's last step; without
-// the grid: yes).
-function _wswOwnerHas(owner, bit) {
-    const W = _wsw;
-    if (!W || !(owner >= 0 && owner < WSW_MAXOWN)) return true;
-    return W.oc[owner * 8 + (31 - Math.clz32(bit & -bit))] > 0;
-}
 // The tier's pick for u among the owner's grid sites offering `need`
 // within r of the origin (an object; u itself: where it stands) and its area
 // steps: the first of the kernel's best (by distance; with `jitter`, as
@@ -838,11 +758,6 @@ let _wsgOverSaid = false;
 function _wsgCheck() {
     if (_wsgOverSaid) return;
     for (const G of _wsGroupById) if (G && G.arrays.gst[2]) { _wsgOverSaid = true; console.error('worker search: collectors\' group ' + G.id + ' past its room (' + _wsgS.caps + ' sites, ' + _wsgS.capp + ' spawners)'); }
-}
-// A group's site i: its object (null: gone since the post) and its type name.
-function _wsSiteTarget(g, i) {
-    const t = g.tile[i], gx = t % GRID_W, gy = (t - gx) / GRID_W;
-    return g.st[i] === 1 ? getTileEntityRef(gx, gy) : (grid[gy] && grid[gy][gx] && cellItemGet(grid[gy][gx])) || null;
 }
 function _wsArr(name, Type, n) {
     let a = _simParReg[name];
@@ -1050,116 +965,6 @@ function _wsCommit() {
 }
 const _wsFailP = new Float64Array(4);
 
-function _resourceCollectorFindTarget(u, myGx, myGy, resourceCfg) {
-    let pinned = _getResourceCollectorPinnedTarget(u, resourceCfg);
-    if (_isResourceCollectorTargetValid(pinned.target, pinned.targetType, u.owner, resourceCfg)
-        && _canAssignWorkerTargetExclusive(u, pinned.target, pinned.targetType)) {
-        _resourceCollectorAssignTarget(u, pinned.target, pinned.targetType, resourceCfg);
-        return;
-    }
-    _setResourceCollectorPinnedTarget(u, null, null, resourceCfg);
-    // The search tier's sites (WS_COLLECT): the valid ones, the pick among
-    // them; none yet: a request, and wait.
-    if (_wsAvailable() && u._us) {
-        const cands = wsTake(u, WS_COLLECT);
-        if (!cands) {
-            // (Its origin: where it stands for its first 5 s idle, then its
-            // last gather site: _getResourceCollectorSearchOrigin, by tick.)
-            const mem = _getResourceCollectorMemory(u), gs = _resourceCollectorGatherSite(u, resourceCfg);
-            const anchor = _isResourceCollectorSpawnerValidForUnit(u, mem.nextSpawner, resourceCfg) ? mem.nextSpawner
-                : _isResourceCollectorSpawnerValidForUnit(u, mem.lastDropoffSpawner, resourceCfg) ? mem.lastDropoffSpawner : null;
-            if (!u._lastIdleStateTime) u._lastIdleStateTime = gameTime;
-            wsRegister(u, WSR_COLLECT, { cfg: RESOURCE_TYPE_LIST.findIndex(c => c.collectorUnitKey === resourceCfg.collectorUnitKey), ou: u._lastIdleStateTime + secondsToTicks(5),
-                ox: gs ? gs.x : NaN, oy: gs ? gs.y : NaN, need: _wsResvBit(u) << 16, my: _wsMyTile(u),
-                r: _getWorkerAutoSearchDistancePx(u), areaSteps:areaSearchEnabled()?_getWorkerAutoSearchDistanceArea(u):undefined,
-                ax: anchor ? anchor.x : NaN, ay: anchor ? anchor.y : NaN });
-            _wsWait(u);
-            return;
-        }
-        const conflictCache = {}, candidates = [];
-        for (const c of cands) {
-            if (!_isResourceCollectorTargetValid(c.target, c.targetType, u.owner, resourceCfg)) continue;
-            if (!_canAssignWorkerTargetExclusive(u, c.target, c.targetType, conflictCache)) continue;
-            candidates.push({ target: c.target, targetType: c.targetType, dist: c.dist, worldDist: detHypot(c.target.x - u.x, c.target.y - u.y) });
-        }
-        const picked = _pickDistributedWorkerCandidate(u, candidates);
-        if (picked && picked.target) { _resourceCollectorAssignTarget(u, picked.target, picked.targetType !== undefined ? picked.targetType : null, resourceCfg); return; }
-        u.workerState = 'IDLE';
-        u.commandState = CMD_IDLE;
-        return;
-    }
-
-    let origin = _getResourceCollectorSearchOrigin(u, resourceCfg);
-    let maxSearchPx = _getWorkerAutoSearchDistancePx(u);
-    let maxSearchPxSq = maxSearchPx * maxSearchPx;
-    const areaOnly=areaSearchEnabled(),maxSearchArea=_getWorkerAutoSearchDistanceArea(u);
-    let mem = _getResourceCollectorMemory(u);
-    let anchorSpawner = null;
-    if (_isResourceCollectorSpawnerValidForUnit(u, mem.nextSpawner, resourceCfg)) {
-        anchorSpawner = mem.nextSpawner;
-    } else if (_isResourceCollectorSpawnerValidForUnit(u, mem.lastDropoffSpawner, resourceCfg)) {
-        anchorSpawner = mem.lastDropoffSpawner;
-    } else {
-        anchorSpawner = _findClosestSpawner(u, resourceCfg.collectorBuildingKey);
-    }
-
-    let candidates = [];
-    // One occupancy lookup per (synchronous) search instead of a unit scan
-    // per candidate; nothing is assigned until the search completes.
-    let conflictCache = {};
-    let considerCandidate = (candidate, candidateType) => {
-        if (!candidate) return;
-        let dx = Number(candidate.x) - origin.x;
-        let dy = Number(candidate.y) - origin.y;
-        let originDistSq = dx * dx + dy * dy;
-        if (!Number.isFinite(originDistSq)) return;
-        if(areaOnly){if(!_isTargetWithinWorkerSearchLimits(u,origin.x,origin.y,candidate,maxSearchArea))return;}
-        else if(originDistSq > maxSearchPxSq)return;
-        if (!_canAssignWorkerTargetExclusive(u, candidate, candidateType, conflictCache)) return;
-
-        let originDist = Math.sqrt(originDistSq);
-        let spawnerDist = anchorSpawner
-            ? detHypot(candidate.x - anchorSpawner.x, candidate.y - anchorSpawner.y)
-            : detHypot(candidate.x - u.x, candidate.y - u.y);
-        candidates.push({
-            target: candidate,
-            targetType: candidateType,
-            dist: spawnerDist + originDist * 0.22,
-            worldDist: detHypot(candidate.x - u.x, candidate.y - u.y)
-        });
-    };
-
-    // Drops and farms: only those in buckets overlapping the search box.
-    const searchBox=_workerSearchTileBox(u,origin.x,origin.y,maxSearchPx,0);
-    let minGx=Math.max(0,searchBox[0]),minGy=Math.max(0,searchBox[1]),maxGx=Math.min(GRID_W-1,searchBox[2]),maxGy=Math.min(GRID_H-1,searchBox[3]);
-
-    let mineArray = _getResourceCollectorMineArray(resourceCfg) || [];
-    // Only mines inside the search box can pass considerCandidate; visit
-    // those via a static bucket index, still in mine array order.
-    const mineReach=areaOnly?Math.max(origin.x-minGx*TILE,(maxGx+1)*TILE-origin.x,origin.y-minGy*TILE,(maxGy+1)*TILE-origin.y):maxSearchPx;
-    for (let index of _getMineIndicesNear(mineArray, origin.x, origin.y, mineReach)) {
-        let mine = mineArray[index];
-        if (!mine) continue;
-        if (!(Number.isFinite(mine[resourceCfg.mineStatKey]) && mine[resourceCfg.mineStatKey] > 0)) continue;
-        considerCandidate(mine, resourceCfg.mineTileType, 0);
-    }
-
-    // Farms are floor items, not collector spawners (the pick breaks ties by
-    // target, so the visiting order does not matter).
-    _forEachStructureInTileBox(_cellItemsOfType(resourceCfg.farmKey), minGx, minGy, maxGx, maxGy, (farm) => {
-        if (farm.gx < minGx || farm.gx > maxGx || farm.gy < minGy || farm.gy > maxGy) return;
-        if (!_isResourceCollectorTargetValid(farm, resourceCfg.farmKey, u.owner, resourceCfg)) return;
-        considerCandidate(farm, resourceCfg.farmKey, 0);
-    });
-
-    let picked = _pickDistributedWorkerCandidate(u, candidates);
-    if (picked && picked.target) {
-        _resourceCollectorAssignTarget(u, picked.target, picked.targetType !== undefined ? picked.targetType : null, resourceCfg);
-        return;
-    }
-    u.workerState = 'IDLE';
-    u.commandState = CMD_IDLE;
-}
 
 function _getResourceCollectorConfigForUnit(u) {
     return getResourceCollectorConfigByWorkerType(u && u.workerType);
@@ -1204,23 +1009,7 @@ function _rememberResourceCollectorGatherSite(u, target = null, targetType = nul
     }
 }
 
-function _isResourceCollectorSpawnerValidForUnit(u, spawner, resourceCfg = null) {
-    let cfg = resourceCfg || _getResourceCollectorConfigForUnit(u);
-    if (!u || !spawner || !cfg) return false;
-    return spawner.type === cfg.collectorBuildingKey
-        && spawner.owner === u.owner
-        && spawner.energy > 0
-        && !spawner.underConstruction;
-}
 
-// A collector's last gather site (its search origin once idle 5 s), or null.
-function _resourceCollectorGatherSite(u, cfg) {
-    const mem = _getResourceCollectorMemory(u);
-    if (Number.isFinite(mem.lastGatherX) && Number.isFinite(mem.lastGatherY)) return { x: mem.lastGatherX, y: mem.lastGatherY };
-    if (cfg && cfg.stockpileKey === 'energy' && Number.isFinite(u._collectorLastGatherX) && Number.isFinite(u._collectorLastGatherY)) return { x: u._collectorLastGatherX, y: u._collectorLastGatherY };
-    if (cfg && cfg.stockpileKey === 'astar' && Number.isFinite(u._astarLastGatherX) && Number.isFinite(u._astarLastGatherY)) return { x: u._astarLastGatherX, y: u._astarLastGatherY };
-    return null;
-}
 function _getResourceCollectorSearchOrigin(u, resourceCfg = null) {
     let cfg = resourceCfg || _getResourceCollectorConfigForUnit(u);
     // (The worker itself: its search follows where it stands.)
@@ -1297,270 +1086,23 @@ function _getResourceCollectorGatherTargetNear(worldX, worldY, owner, resourceCf
     return best;
 }
 
-function _isCollectorTargetValid(target, targetType, owner) {
-    return _isResourceCollectorTargetValid(target, targetType, owner, getResourceTypeConfig('energy'));
-}
-
-function _collectorRememberGatherSite(u, target = null, targetType = null) {
-    _rememberResourceCollectorGatherSite(u, target, targetType, getResourceTypeConfig('energy'));
-}
-
-function _isCollectorSpawnerValidForUnit(u, spawner) {
-    return _isResourceCollectorSpawnerValidForUnit(u, spawner, getResourceTypeConfig('energy'));
-}
-
-function _collectorGetSearchOrigin(u) {
-    return _getResourceCollectorSearchOrigin(u, getResourceTypeConfig('energy'));
-}
-
-function _getCollectorGatherTargetAt(gx, gy, owner, preferredType = null) {
-    return _getResourceCollectorGatherTargetAt(gx, gy, owner, getResourceTypeConfig('energy'), preferredType);
-}
-
-function _getCollectorGatherTargetNear(worldX, worldY, owner, radius = 22) {
-    return _getResourceCollectorGatherTargetNear(worldX, worldY, owner, getResourceTypeConfig('energy'), radius);
-}
-
-function _isAstarCollectorTargetValid(target, targetType, owner) {
-    return _isResourceCollectorTargetValid(target, targetType, owner, getResourceTypeConfig('astar'));
-}
-
-function _getAstarCollectorGatherTargetAt(gx, gy, owner, preferredType = null) {
-    return _getResourceCollectorGatherTargetAt(gx, gy, owner, getResourceTypeConfig('astar'), preferredType);
-}
-
-function _getAstarCollectorGatherTargetNear(worldX, worldY, owner, radius = 22) {
-    return _getResourceCollectorGatherTargetNear(worldX, worldY, owner, getResourceTypeConfig('astar'), radius);
-}
-
-// Collector: find nearest gold mine/farm, preferring area around last gather source.
-function _collectorFindTarget(u, myGx, myGy) {
-    if (_isCollectorTargetValid(u._collectorPinnedTarget, u._collectorPinnedTargetType, u.owner)
-        && _canAssignWorkerTargetExclusive(u, u._collectorPinnedTarget, u._collectorPinnedTargetType)) {
-        _collectorAssignTarget(u, u._collectorPinnedTarget, u._collectorPinnedTargetType, myGx, myGy);
-        return;
-    }
-    u._collectorPinnedTarget = null;
-    u._collectorPinnedTargetType = null;
-
-    let origin = _collectorGetSearchOrigin(u);
-    let maxSearchArea = _getWorkerAutoSearchDistanceArea(u);
-    let anchorSpawner = null;
-    if (_isCollectorSpawnerValidForUnit(u, u._collectorNextSpawner)) {
-        anchorSpawner = u._collectorNextSpawner;
-    } else if (_isCollectorSpawnerValidForUnit(u, u._collectorLastDropoffSpawner)) {
-        anchorSpawner = u._collectorLastDropoffSpawner;
-    } else {
-        anchorSpawner = _findClosestSpawner(u, 'spawner');
-    }
-
-    let candidates = [];
-    let conflictCache = {};
-
-    forEachGridCellInAreaRange(origin.x, origin.y, maxSearchArea, (tileRef, cell) => {
-        if (!cell) return false;
-
-        let x = tileRef % GRID_W;
-        let y = Math.floor(tileRef / GRID_W);
-        let worldX = x * TILE + TILE * 0.5;
-        let worldY = y * TILE + TILE * 0.5;
-        let dx = worldX - origin.x;
-        let dy = worldY - origin.y;
-        let originDistSq = dx * dx + dy * dy;
-
-        let mine = getGoldMineAt(x, y);
-        let item = cellItemGet(cell);
-
-        let candidate = null;
-        let candidateType = null;
-
-        if (mine && mine.gold > 0) {
-            candidate = mine;
-            candidateType = 'mine';
-        } else if (item && item.type === 'farm' && item.owner === u.owner && !item.underConstruction && item.energy > 0) {
-            candidate = item;
-            candidateType = 'farm';
-        }
-
-        if (!candidate) return false;
-        if (!_isTargetWithinWorkerSearchLimits(u, origin.x, origin.y, candidate, maxSearchArea)) return false;
-        if (!_canAssignWorkerTargetExclusive(u, candidate, candidateType, conflictCache)) return false;
-
-        let originDist = Math.sqrt(originDistSq);
-        let spawnerDist = anchorSpawner
-            ? detHypot(candidate.x - anchorSpawner.x, candidate.y - anchorSpawner.y)
-            : detHypot(candidate.x - u.x, candidate.y - u.y);
-
-        candidates.push({
-            target: candidate,
-            targetType: candidateType,
-            dist: spawnerDist + originDist * 0.22,
-            worldDist: detHypot(candidate.x - u.x, candidate.y - u.y)
-        });
-        return false;
-    });
-
-    let picked = _pickDistributedWorkerCandidate(u, candidates);
-    if (picked && picked.target) {
-        _collectorAssignTarget(
-            u,
-            picked.target,
-            picked.targetType !== undefined ? picked.targetType : null,
-            myGx,
-            myGy
-        );
-        return;
-    }
-
-    if (anchorSpawner) {
-        // Do not set next spawner if no work was found.
-        // u._collectorNextSpawner = anchorSpawner;
-    }
-    u.workerState = 'IDLE'; u.commandState = CMD_IDLE;
-}
-
-function _collectorCanWalk(nx, ny) {
-    return _resourceCollectorCanWalk(nx, ny);
-}
 
 let _activeBuilderWorkCacheTick = -1;
 let _activeBuilderWorkTargetsByOwner = new Map();
 let _activeBuilderPathTiles = new Set();
 
-function _isAnyConstructionPathTarget(item) {
-    return !!(item && (item.underConstruction || item.isUpgrading || item.isStacking || item.isResearching));
-}
-
-function _builderWorkTileKey(gx, gy) {
-    return gy * GRID_W + gx;
-}
-
-function _trackActiveBuilderWorkTarget(item) {
-    if (!item || !Number.isFinite(item.owner)) return;
-    if (!_isBuilderWorkTarget(item, item.owner)) return;
-    let ownerList = _activeBuilderWorkTargetsByOwner.get(item.owner);
-    if (!ownerList) {
-        ownerList = [];
-        _activeBuilderWorkTargetsByOwner.set(item.owner, ownerList);
-    }
-    ownerList.push(item);
-}
-
-function _trackActiveBuilderPathTile(item) {
-    if (!item || !Number.isFinite(item.gx) || !Number.isFinite(item.gy)) return;
-    _activeBuilderPathTiles.add(_builderWorkTileKey(item.gx, item.gy));
-}
-
-function _rebuildActiveBuilderWorkCache() {
-    _activeBuilderWorkTargetsByOwner = new Map();
-    _activeBuilderPathTiles = new Set();
-    let seen = new Set();
-
-    let consider = (item) => {
-        if (!item || seen.has(item)) return;
-        seen.add(item);
-        if (_isAnyConstructionPathTarget(item)) _trackActiveBuilderPathTile(item);
-        _trackActiveBuilderWorkTarget(item);
-    };
-
-    for (let t of towers) consider(t);
-    for (let b of barracks) consider(b);
-    for (let s of collectorSpawners) consider(s);
-    if (typeof _activeTileEntities !== 'undefined') {
-        for (const item of _activeTileEntities) {
-            const cell = grid[item.gy] && grid[item.gy][item.gx];
-            if (cell && cellItemGet(cell) === item) consider(item);
-        }
-    } else for (let y = 0; y < GRID_H; y++) {
-        let row = grid[y];
-        for (let x = 0; x < GRID_W; x++) {
-            let cell = row[x];
-            if (cell && cellItemGet(cell)) consider(cellItemGet(cell));
-        }
-    }
-
-    // Canonicalize per-owner target order so later scans are independent of source array order.
-    for (let [owner, ownerList] of _activeBuilderWorkTargetsByOwner.entries()) {
-        if (!Array.isArray(ownerList) || ownerList.length <= 1) continue;
-        ownerList.sort((a, b) => {
-            let ay = Math.floor(Number(a && a.gy) || Math.floor((Number(a && a.y) || 0) / TILE));
-            let by = Math.floor(Number(b && b.gy) || Math.floor((Number(b && b.y) || 0) / TILE));
-            if (ay !== by) return ay - by;
-            let ax = Math.floor(Number(a && a.gx) || Math.floor((Number(a && a.x) || 0) / TILE));
-            let bx = Math.floor(Number(b && b.gx) || Math.floor((Number(b && b.x) || 0) / TILE));
-            if (ax !== bx) return ax - bx;
-            let ai = Math.floor(Number(a && a.id) || -1);
-            let bi = Math.floor(Number(b && b.id) || -1);
-            return ai - bi;
-        });
-    }
-
-    _activeBuilderWorkCacheTick = gameTime;
-    _activeBuilderWorkCacheVersion = _tileEntityVersion;
-}
 
 // Candidates only (every search re-checks each one live): rebuilt when the
 // tile index changes (placements show up at once) and otherwise every
 // BUILDER_WORK_CACHE_TICKS, not on every tick.
 const BUILDER_WORK_CACHE_TICKS = 10;
-let _activeBuilderWorkCacheVersion = -1;
-function _ensureActiveBuilderWorkCacheCurrent() {
-    if (!Number.isFinite(_activeBuilderWorkCacheTick) || _activeBuilderWorkCacheVersion !== _tileEntityVersion || _activeBuilderWorkCacheTick > gameTime
-        || gameTime - _activeBuilderWorkCacheTick >= BUILDER_WORK_CACHE_TICKS) _rebuildActiveBuilderWorkCache();
-}
 
-function _hasUnderConstructionOrUpgradingAt(nx, ny) {
-    if (nx < 0 || nx >= GRID_W || ny < 0 || ny >= GRID_H) return false;
-    return _isAnyConstructionPathTarget(getTileEntityRef(nx, ny));
-}
 
-// Every owned structure (tile entities with an owner) by owner and bucket of
-// STRUCTURE_BUCKET_TILES tiles, each bucket in tile order: kept up to date
-// from the tile entity journal, so the same on every peer. Builder searches
-// check the ones around them live (_isBuilderWorkTarget).
-const _ownedStructIndex = { cursor: { epoch: -1, pos: 0 }, set: null, w: 0, h: 0, cols: 0, rows: 0, byOwner: new Map(), at: new Map() };
 function _ownedStructureAtTile(t) {
     const gx = t % GRID_W, gy = (t - gx) / GRID_W, e = getTileEntityRef(gx, gy);
     return e && e.gx === gx && e.gy === gy && Number.isFinite(e.owner) ? e : null;
 }
-function _ownedStructureBuckets(owner) {
-    const X = _ownedStructIndex, B = STRUCTURE_BUCKET_TILES;
-    const same = X.set === _activeTileEntities && X.w === GRID_W && X.h === GRID_H;
-    const changes = same ? tileEntityChangesSince(X.cursor) : null;
-    const bucketsOf = o => {
-        let b = X.byOwner.get(o);
-        if (!b) X.byOwner.set(o, b = new Array(X.cols * X.rows));
-        return b;
-    };
-    const put = (t, e) => {
-        const gx = t % GRID_W, gy = (t - gx) / GRID_W, k = Math.floor(gy / B) * X.cols + Math.floor(gx / B);
-        const old = X.at.get(t);
-        if (old !== undefined && (!e || old !== e.owner)) {
-            const b = bucketsOf(old);
-            b[k] = _tileOrderedReplace(b[k] || [], t, null);
-        }
-        if (e) { const b = bucketsOf(e.owner); b[k] = _tileOrderedReplace(b[k] || [], t, e); X.at.set(t, e.owner); }
-        else X.at.delete(t);
-    };
-    if (changes === null) {
-        if (!same) tileEntityChangesSince(X.cursor);
-        X.set = _activeTileEntities; X.w = GRID_W; X.h = GRID_H;
-        X.cols = Math.ceil(GRID_W / B); X.rows = Math.ceil(GRID_H / B);
-        X.byOwner = new Map(); X.at = new Map();
-        const tiles = [];
-        for (const e of _activeTileEntities) if (e && e.gx >= 0 && e.gy >= 0 && e.gx < GRID_W && e.gy < GRID_H) tiles.push(e.gy * GRID_W + e.gx);
-        tiles.sort((a, b) => a - b);
-        for (let i = 0; i < tiles.length; i++) if (i === 0 || tiles[i] !== tiles[i - 1]) { const e = _ownedStructureAtTile(tiles[i]); if (e) put(tiles[i], e); }
-    } else for (let i = 0; i < changes.length; i++) put(changes[i], _ownedStructureAtTile(changes[i]));
-    return X.byOwner.get(owner) || null;
-}
 
-function _hasOwnedTileEntityAt(owner, nx, ny) {
-    if (!Number.isFinite(owner) || nx < 0 || nx >= GRID_W || ny < 0 || ny >= GRID_H) return false;
-    let ref = getTileEntityRef(nx, ny);
-    if (!ref || !Number.isFinite(ref.owner)) return false;
-    return ref.owner === owner;
-}
 
 // (Every player's builders pass every structure, never a mine: the builders' walk class, by the tile table's
 // code as wasm/src/tch.rs k_class_walls and k_tile_changes.)
@@ -1595,30 +1137,6 @@ function _isWorkerWithinTileInteractionRange(u, target, maxTileDelta = 1) {
     return false;
 }
 
-function getBuilderTripGoldCost(u) {
-    let dps = Number(u && u.preComputed && u.preComputed.builderDps);
-    if (!Number.isFinite(dps) || dps <= 0) dps = 5;
-    return Math.max(1, Math.round(dps));
-}
-
-function _getBuilderProgressRequiredEnergy(target) {
-    if (!target) return 1;
-    if (target.underConstruction) {
-        let upgradeEnergy = Number(getUpgrademaxEnergy(target, 1));
-        let visibleMax = Number(target.maxEnergy);
-        if (Number.isFinite(visibleMax) && visibleMax > 0) {
-            upgradeEnergy = Number.isFinite(upgradeEnergy) && upgradeEnergy > 0
-                ? Math.min(upgradeEnergy, visibleMax)
-                : visibleMax;
-        }
-        return Math.max(1, Math.floor(Number.isFinite(upgradeEnergy) && upgradeEnergy > 0 ? upgradeEnergy : 1));
-    }
-    if (target.isUpgrading) {
-        let nextLevel = Math.max(1, getThingBaseLevel(target) + 1);
-        return Math.max(1, Math.floor(getUpgrademaxEnergy(target, nextLevel) || target.upgrademaxEnergy || target.maxEnergy || 1));
-    }
-    return Math.max(1, Math.floor(Number(target.maxEnergy) || 1));
-}
 
 function isResourceCollectorWorkerType(workerType) {
     return !!getResourceTypeByCollectorUnit(workerType);
@@ -1648,41 +1166,6 @@ function _getResourceCollectorMemory(u) {
     return u ? new _CollectorMemView(u) : null;
 }
 
-function _setResourceCollectorNextSpawner(u, spawner) {
-    let mem = _getResourceCollectorMemory(u);
-    if (mem) mem.nextSpawner = spawner || null;
-    let cfg = getResourceCollectorConfigByWorkerType(u && u.workerType);
-    if (!cfg) return;
-    if (cfg.stockpileKey === 'energy') u._collectorNextSpawner = spawner || null;
-    else if (cfg.stockpileKey === 'astar') u._astarNextSpawner = spawner || null;
-}
-
-function _setResourceCollectorLastDropoffSpawner(u, spawner) {
-    let mem = _getResourceCollectorMemory(u);
-    if (mem) mem.lastDropoffSpawner = spawner || null;
-    let cfg = getResourceCollectorConfigByWorkerType(u && u.workerType);
-    if (!cfg) return;
-    if (cfg.stockpileKey === 'energy') u._collectorLastDropoffSpawner = spawner || null;
-}
-
-function _getResourceCollectorPreferredSpawner(u, type) {
-    if (!u || !type) return null;
-    let mem = _getResourceCollectorMemory(u);
-    let candidates = [
-        mem && mem.nextSpawner,
-        mem && mem.lastDropoffSpawner,
-        u._collectorNextSpawner,
-        u._astarNextSpawner,
-        u._collectorLastDropoffSpawner
-    ];
-    for (let s of candidates) {
-        if (!s) continue;
-        if (s.type === type && s.owner === u.owner && s.energy > 0 && !s.underConstruction) {
-            return s;
-        }
-    }
-    return null;
-}
 
 function _clearResourceCollectorTaskMemory(u) {
     let mem = _getResourceCollectorMemory(u);
@@ -1734,27 +1217,6 @@ function getWorkerUnitTypeFromWorkerType(workerType) {
     return null;
 }
 
-function getWorkerTransferCooldownSeconds(workerType, unit = null) {
-    let unitType = (unit && unit.unitType) ? unit.unitType : getWorkerUnitTypeFromWorkerType(workerType);
-    let owner = (unit && Number.isFinite(unit.owner)) ? unit.owner : localPlayerId;
-    let lvl = unit ? getUnitEffectiveLevel(unit) : 1;
-    let sec = (unit && unit.preComputed) ? Number(unit.preComputed.transferCooldownSec) : NaN;
-    if (!Number.isFinite(sec) || sec <= 0) sec = Number((BASE_UNIT_STATS[unitType] || {}).transferCooldown);
-    if (!Number.isFinite(sec) || sec <= 0) sec = 0.01;
-    return Math.max(0.01, sec);
-}
-
-function getBuilderTransferCooldownTicks(unit = null) {
-    return secondsToTicks(getWorkerTransferCooldownSeconds('builder', unit));
-}
-
-function getWorkerTypeTransferCooldownTicks(workerType, unit = null) {
-    if (workerType === 'builder') return getBuilderTransferCooldownTicks(unit);
-    if (isResourceCollectorWorkerType(workerType) || workerType === 'salvager' || workerType === 'healer' || workerType === 'researcher') {
-        return secondsToTicks(getWorkerTransferCooldownSeconds(workerType, unit));
-    }
-    return secondsToTicks(getWorkerTransferCooldownSeconds(workerType, unit));
-}
 
 function getWorkerIdleRetargetTicks() {
     return Math.max(30, Math.floor(TICK_RATE * 3));
@@ -1907,11 +1369,6 @@ function shouldRunWorkerIdleRetarget(u, canRunHeavyAi) {
     return false;
 }
 
-function _getWorkerVisionRangePx(u) {
-    let visTiles = Number(u && u.preComputed && u.preComputed.visionRange);
-    if (!Number.isFinite(visTiles) || visTiles <= 0) visTiles = 4;
-    return Math.max(TILE, visTiles * TILE);
-}
 
 function _getWorkerAutoSearchDistancePx(u) {
     if (!u) return TILE * 10;
@@ -1953,16 +1410,6 @@ function _isTargetWithinWorkerSearchLimits(u, originX, originY, target, maxSearc
     return _isTargetWithinWorkerSearchArea(originX, originY, target, maxSearchArea);
 }
 
-function _getResearcherAutoSearchDistancePx(u) {
-    // Researchers often need to cross a larger base area to find active labs.
-    return Math.max(_getWorkerAutoSearchDistancePx(u), TILE * 32);
-}
-
-function _getTargetPriorityLevel(target) {
-    if (!target) return 1;
-    if (target.workerType) return getUnitEffectiveLevel(target, getUnitBaseLevel(target));
-    return Math.max(1, Math.floor(getThingBaseLevel(target) || 1));
-}
 
 // Per-target worker load counters (updated on target set/clear).
 // (Unit ids, 0 none: a heap table, tile * load types + the type's index, made
@@ -2173,12 +1620,6 @@ function _canAssignWorkerTargetExclusive(u, target, targetType = null, conflictC
     return reservedUnit.owner !== u.owner || reservedUnit.workerType !== u.workerType;
 }
 
-function _workerOwnsReservedTarget(u, target = null) {
-    if (!u || !u.workerType) return false;
-    let reservedTarget = target || u.workerTarget;
-    if (!reservedTarget) return false;
-    return _getReservedWorkerForTarget(reservedTarget, u.workerType) === u;
-}
 
 function _workerHasPendingAutoRouteToTarget(u, target = null) {
     if (!u || !u.pathIsFallbackAstar || !u._pendingPathTarget) return false;
@@ -2255,37 +1696,6 @@ function getPathCanWalkForUnit(unit) {
     return null;
 }
 
-function _collectorAssignTarget(u, target, targetType, myGx, myGy) {
-    _resourceCollectorAssignTarget(u, target, targetType, getResourceTypeConfig('energy'));
-}
-
-function _collectorAssignMine(u, mine, myGx, myGy) {
-    _collectorAssignTarget(u, mine, 'mine', myGx, myGy);
-}
-
-function _astarCollectorCanWalk(nx, ny) {
-    return _resourceCollectorCanWalk(nx, ny);
-}
-
-function _astarCollectorRememberGatherSite(u, target = null) {
-    _rememberResourceCollectorGatherSite(u, target, target && target.type ? target.type : null, getResourceTypeConfig('astar'));
-}
-
-function _astarCollectorGetSearchOrigin(u) {
-    return _getResourceCollectorSearchOrigin(u, getResourceTypeConfig('astar'));
-}
-
-function _astarCollectorAssignTarget(u, target, targetType) {
-    _resourceCollectorAssignTarget(u, target, targetType, getResourceTypeConfig('astar'));
-}
-
-function _astarCollectorAssignMine(u, mine) {
-    _astarCollectorAssignTarget(u, mine, 'astar_mine');
-}
-
-function _astarCollectorFindTarget(u) {
-    _resourceCollectorFindTarget(u, Math.floor(u.x / TILE), Math.floor(u.y / TILE), getResourceTypeConfig('astar'));
-}
 
 // Salvager: find nearest marked building
 // Whether the owner has anything marked for salvage (towers, barracks,
@@ -2297,96 +1707,9 @@ function _astarCollectorFindTarget(u) {
 let _salvageMarksCache = { tile: -1, ver: -1, owners: new Set(), lists: new Map() };
 let _salvageMarksVersion = 0;
 function salvageMarksChanged() { _salvageMarksVersion++; }
-function _salvageMarksCurrent() {
-    let c = _salvageMarksCache;
-    if (c.ver !== _salvageMarksVersion || c.tile !== _tileEntityVersion) {
-        c.tile = _tileEntityVersion; c.ver = _salvageMarksVersion;
-        c.owners = new Set(); c.lists = new Map();
-        let list = (e, k, owner = e.owner) => {
-            if (!e || !e.markedForSalvage) return;
-            c.owners.add(owner);
-            let l = c.lists.get(owner);
-            if (!l) c.lists.set(owner, l = [[], [], [], []]);
-            l[k].push(e);
-        };
-        for (let t of towers) list(t, 0);
-        for (let b of barracks) list(b, 1);
-        for (let s of collectorSpawners) list(s, 2);
-        // Marked cell items other than barracks and spawners (towers too),
-        // by their cell's owner.
-        const spawners = _collectorSpawnerSet();
-        const cellItem = (item, cell) => { if (cell && cellItemGet(cell) === item && !(item instanceof Barrack) && !spawners.has(item)) list(item, 3, cellOwner[(cell) - 1]); };
-        if (typeof _activeTileEntities !== 'undefined') { for (const item of _activeTileEntities) if (item && item.markedForSalvage) cellItem(item, grid[item.gy] && grid[item.gy][item.gx]); }
-        else for (let y = 0; y < GRID_H; y++) for (let x = 0; x < GRID_W; x++) { let cell = grid[y][x]; if (cell && cellItemGet(cell) && cellItemGet(cell).markedForSalvage) cellItem(cellItemGet(cell), cell); }
-    }
-    return c;
-}
 // The members of collectorSpawners (a set, made again when it changes).
 let _collectorSpawnerSetCache = { list: null, ver: -1, set: new Set() };
-function _collectorSpawnerSet() {
-    const c = _collectorSpawnerSetCache, ver = typeof collectorSpawnersVersion === 'number' ? collectorSpawnersVersion : -2;
-    if (c.list !== collectorSpawners || c.ver !== ver || ver === -2) { c.list = collectorSpawners; c.ver = ver; c.set = new Set(collectorSpawners); }
-    return c.set;
-}
-function _ownerHasSalvageMarks(owner) {
-    return _salvageMarksCurrent().owners.has(owner);
-}
-const _NO_SALVAGE_LISTS = [[], [], [], []];
 
-function _salvagerFindTarget(u, myGx, myGy) {
-    let owner = u.owner;
-    let tier = _wsAvailable() && !!u._us;
-    if (!tier && !_ownerHasSalvageMarks(owner)) { u.workerState = 'IDLE'; u.commandState = CMD_IDLE; return; }
-    let maxSearch = _getWorkerAutoSearchDistancePx(u);
-    let maxSearchArea = _getWorkerAutoSearchDistanceArea(u);
-    let bestDist = 99999, bestItem = null;
-    // (The search tier's pick when it runs: the nearest marked one.)
-    if (tier) {
-        bestItem = _wsGridPick(u, WSW_SALVAGE, u, maxSearch, false, e => e.markedForSalvage && getTileEntityRef(e.gx, e.gy) === e, null);
-        if (bestItem === WS_WAITING) { _wsWait(u); return; }
-    } else {
-    let conflictCache = {};
-    // The owner's marked towers, then barracks, then spawners, in their
-    // arrays' order (as a scan of the arrays would meet them).
-    // (Those in the search box only, by their buckets.)
-    let marked = _salvageMarksCurrent().lists.get(owner) || _NO_SALVAGE_LISTS;
-    const box=_workerSearchTileBox(u,u.x,u.y,maxSearch);
-    for (let k = 0; k < 3; k++) _forEachStructureInTileBox(marked[k], box[0],box[1],box[2],box[3], (e) => {
-        if (e.owner !== owner || !e.markedForSalvage || getTileEntityRef(e.gx, e.gy) !== e) return;
-        // (Cheap tests first: only a nearer one needs the exclusivity check.)
-        let d = detHypot(e.x - u.x, e.y - u.y);
-        if ((!areaSearchEnabled()&&d > maxSearch) || !(d < bestDist)) return;
-        if (!_isTargetWithinWorkerSearchLimits(u, u.x, u.y, e, maxSearchArea)) return;
-        if (!_canAssignWorkerTargetExclusive(u, e, null, conflictCache)) return;
-        bestDist = d; bestItem = e;
-    });
-    // Marked cell items in the search box (in the owner's cells).
-    _forEachStructureInTileBox(marked[3], box[0],box[1],box[2],box[3], (item) => {
-        const cell = grid[item.gy] && grid[item.gy][item.gx];
-        if (!cell || cellItemGet(cell) !== item || cellOwner[(cell) - 1] !== owner || !item.markedForSalvage) return;
-        let d = detHypot(item.x - u.x, item.y - u.y);
-        if ((!areaSearchEnabled()&&d > maxSearch) || !(d < bestDist)) return;
-        if (!_isTargetWithinWorkerSearchLimits(u, u.x, u.y, item, maxSearchArea)) return;
-        if (!_canAssignWorkerTargetExclusive(u, item, null, conflictCache)) return;
-        bestDist = d; bestItem = item;
-    });
-    }
-    if (bestItem) {
-        if (!_setWorkerTarget(u, bestItem, null)) {
-            u.workerState = 'IDLE';
-            u.commandState = CMD_IDLE;
-            return;
-        }
-        let canWalk = (nx, ny) => nx === bestItem.gx && ny === bestItem.gy;
-        let startGx = Math.floor(u.x / TILE), startGy = Math.floor(u.y / TILE);
-        u.path = _requestWorkerPath(u, startGx, startGy, bestItem.gx, bestItem.gy, canWalk, null, true);
-        if (u.path) { u.workerState = 'MOVING_TO'; u.pathIndex = 0; u.commandState = CMD_MOVING; }
-        else if (_workerHasPendingAutoRouteToTarget(u, bestItem)) { u.workerState = 'MOVING_TO'; }
-        else { _clearWorkerAutoRoute(u); _clearWorkerTarget(u); u.workerState = 'IDLE'; u.commandState = CMD_IDLE; }
-    } else {
-        u.workerState = 'IDLE'; u.commandState = CMD_IDLE;
-    }
-}
 
 function _isBuilderRepairTarget(target) {
     if (!target) return false;
@@ -2485,37 +1808,6 @@ function _getBuilderWorkTargetNear(worldX, worldY, owner, radius = 22, allowDisa
     return best;
 }
 
-// Builder: find nearest building under construction
-function _builderFindTarget(u, myGx, myGy) {
-    let target = null;
-
-    if (_isBuilderWorkTarget(u.workerTarget, u.owner)) {
-        if (_canAssignWorkerTargetExclusive(u, u.workerTarget, null)) target = u.workerTarget;
-    }
-    if (!target && Number.isFinite(u._builderLastWorkGx) && Number.isFinite(u._builderLastWorkGy)) {
-        let cand = _getBuilderWorkTargetAt(u._builderLastWorkGx, u._builderLastWorkGy, u.owner);
-        if (cand && _canAssignWorkerTargetExclusive(u, cand, null)) target = cand;
-    }
-    if (!target && Number.isFinite(u._builderLastWorkX) && Number.isFinite(u._builderLastWorkY)) {
-        let cand = _getBuilderWorkTargetNear(u._builderLastWorkX, u._builderLastWorkY, u.owner, Math.max(22, TILE * 1.5));
-        if (cand && _canAssignWorkerTargetExclusive(u, cand, null)) target = cand;
-    }
-    if (!target) {
-        let origin = _builderGetSearchOrigin(u);
-        // (The search tier's pick when it runs: a request, and wait.)
-        if (_wsAvailable() && u._us) {
-            const owner = u.owner;
-            target = _wsGridPick(u, WSW_BUILD, origin, _getWorkerAutoSearchDistancePx(u), true, e => _isBuilderWorkTarget(e, owner), null);
-            if (target === WS_WAITING) { _wsWait(u); return; }
-        } else target = _findNearestUnderConstruction(u, origin.x, origin.y);
-    }
-
-    if (target) {
-        _builderAssignTarget(u, target, myGx, myGy);
-    } else {
-        u.workerState = 'IDLE'; u.commandState = CMD_IDLE;
-    }
-}
 
 function _builderAssignTarget(u, target, myGx, myGy) {
     if (!target || target.markedForSalvage) {
@@ -2608,10 +1900,6 @@ function _findBestSpawnerRoute(u, type) {
     return path ? { spawner, path } : null;
 }
 
-// (Nearest by distance, row, column: the bucketed search.)
-function _findClosestBuilderSpawner(u) { return _findClosestSpawner(u, 'builder_spawner'); }
-
-function _findClosestHealerSpawner(u) { return _findClosestSpawner(u, 'healer_spawner'); }
 
 function _isHealerTargetUnit(target, owner) {
     if (!target || target.dead) return false;
@@ -2803,54 +2091,6 @@ function _isResearcherTargetBuilding(target, owner, readOnly = false) {
     return _researchNeedsPoints(owner, task);
 }
 
-// The search tier's pick of a research building for u (or WS_WAITING): the
-// tier looks by its owner's research (a task needing points: a usable
-// building; no task: one with auto research on too; the take starts the
-// queue's next task).
-function _wsResearchPick(u) {
-    const owner = u.owner;
-    return _wsGridPick(u, WSW_RESEARCH, u, _getResearcherAutoSearchDistancePx(u), true, e => _isResearcherTargetBuilding(e, owner), 'research', WSR_RESEARCH);
-}
-// An idle researcher's search: a research building to work at, or wait.
-function _researcherSearch(u) {
-    let target = _wsAvailable() && u._us ? _wsResearchPick(u) : _findNearestResearchBuildingNeedingWork(u);
-    if (target === WS_WAITING) { _wsWait(u); return; }
-    if (target) {
-        if (!_setWorkerTarget(u, target, 'research')) {
-            u.workerState = 'IDLE';
-            u.commandState = CMD_IDLE;
-            return;
-        }
-        u.workerState = 'MOVING_TO_RESEARCH';
-        let startGx = Math.floor(u.x / TILE), startGy = Math.floor(u.y / TILE);
-        u.path = _requestWorkerPath(u, startGx, startGy, target.gx, target.gy, null, null);
-        u.pathIndex = 0;
-        u.commandState = CMD_MOVING;
-    } else {
-        u.commandState = CMD_IDLE;
-    }
-}
-
-function _findNearestResearchBuildingNeedingWork(u) {
-    let candidates = [];
-    let maxSearch = _getResearcherAutoSearchDistancePx(u);
-    let maxSearchArea = _getWorkerAutoSearchDistanceArea(u);
-    // Only buildings in the search box can be within the search distance.
-    const box=_workerSearchTileBox(u,u.x,u.y,maxSearch);
-    let owner = u.owner;
-    _forEachWorkInTileBox(_getWorkerSpawnersByType('research'), box[0],box[1],box[2],box[3], 'research:' + owner, (s) => _isResearcherTargetBuilding(s, owner), (s) => {
-        let d = detHypot(s.x - u.x, s.y - u.y);
-        if (!areaSearchEnabled()&&d > maxSearch) return;
-        if (!_isResearcherTargetBuilding(s, owner)) return;
-        if (!_isTargetWithinWorkerSearchLimits(u, u.x, u.y, s, maxSearchArea)) return;
-        candidates.push({
-            target: s,
-            targetType: 'research',
-            dist: d,
-        });
-    });
-    return _pickDistributedWorkerTarget(u, candidates);
-}
 
 const HEALER_CANDIDATE_CACHE_TICKS = 10;
 let _healerDamagedCandidatesTick = -1;
@@ -3268,35 +2508,6 @@ function _forEachWorkInTileBox(list, x0, y0, x1, y1, key, pred, fn) {
     }
 }
 
-function _findNearestUnderConstruction(u, originX = u.x, originY = u.y) {
-    let owner = Number.isFinite(u.owner) ? u.owner : localPlayerId;
-    let buckets = _ownedStructureBuckets(owner);
-    if (!buckets) return null;
-    let candidates = [];
-    let maxSearch = _getWorkerAutoSearchDistancePx(u);
-    let maxSearchArea = _getWorkerAutoSearchDistanceArea(u);
-    // The owner's structures in buckets around the search box, checked live
-    // (the pick breaks ties by target, so the visiting order does not matter).
-    const box=_workerSearchTileBox(u,originX,originY,maxSearch,2);
-    let B = STRUCTURE_BUCKET_TILES, X = _ownedStructIndex;
-    let bx0 = Math.max(0, Math.floor(box[0] / B)), bx1 = Math.min(X.cols - 1, Math.floor(box[2] / B));
-    let by0 = Math.max(0, Math.floor(box[1] / B)), by1 = Math.min(X.rows - 1, Math.floor(box[3] / B));
-    for (let by = by0; by <= by1; by++) for (let bx = bx0; bx <= bx1; bx++) {
-        let list = buckets[by * X.cols + bx];
-        if (!list) continue;
-        let work = _bucketWorkList(list, by * X.cols + bx, 'build', (b) => _isBuilderWorkTarget(b, owner));
-        for (let i = 0; i < work.length; i++) {
-            let b = work[i];
-            if (!areaSearchEnabled()&&(Math.abs(b.x - originX) > maxSearch || Math.abs(b.y - originY) > maxSearch)) continue;
-            if (!_isBuilderWorkTarget(b, owner)) continue;
-            if (!_isTargetWithinWorkerSearchLimits(u, originX, originY, b, maxSearchArea)) continue;
-            let d = detHypot(b.x - originX, b.y - originY);
-            if (!areaSearchEnabled()&&d > maxSearch) continue;
-            candidates.push({ target: b, dist: d });
-        }
-    }
-    return _pickDistributedWorkerTarget(u, candidates);
-}
 
 // Spawners of one type in buckets of STRUCTURE_BUCKET_TILES tiles (the
 // list only changes with the tile index): nearest and box queries visit the
@@ -3516,27 +2727,6 @@ function _findClosestSpawner(u, type) {
     return _spawnerNearest(type, u && u.owner, u && u.x, u && u.y);
 }
 
-function _workerReturnPath(u) {
-    if (!u) return;
-    let resourceCollector = getResourceCollectorConfigByWorkerType(u.workerType);
-    let needsReturnPayload = (!!resourceCollector || u.workerType === 'salvager');
-    if (needsReturnPayload && !(Number(u.carryingValue) > 0)) {
-        _clearWorkerAutoRoute(u);
-        return;
-    }
-    let type = resourceCollector
-        ? resourceCollector.collectorBuildingKey
-        : (u.workerType === 'salvager' ? 'salvager' : null);
-    let route = _findBestSpawnerRoute(u, type);
-    if (route) {
-        if (resourceCollector && route.spawner) _setResourceCollectorNextSpawner(u, route.spawner);
-        u.path = route.path || [];
-        u.pathIndex = 0; u.commandState = CMD_MOVING;
-    } else {
-        u.path = []; u.pathIndex = 0; u.commandState = CMD_IDLE;
-    }
-}
-
 
 // Orders that mean the same given to their units in parts: one with more
 // units than an action may carry (ACTION_MAX_UNIT_IDS, main.js; the rest
@@ -3681,16 +2871,6 @@ function _queueLocalAction(action) {
     return tick;
 }
 
-// A worker's role memory of its task (unit.js UNIT_ROLE_FIELDS) let go: the
-// part of clearWorkerTaskMemoryForFreeRetarget an order kernel leaves pending.
-function clearWorkerRoleMemory(u) {
-    if (isResourceCollectorWorkerType(u.workerType)) _clearResourceCollectorTaskMemory(u);
-    else if (u.workerType === 'builder') { u._builderLastWorkX = null; u._builderLastWorkY = null; u._builderLastWorkGx = null; u._builderLastWorkGy = null; u._builderSpawnerTarget = null; }
-    else if (u.workerType === 'healer') {
-        u._healerPinnedQueueTarget = null; _clearHealerQueueCommit(u);
-        u._healerLastWorkX = null; u._healerLastWorkY = null; u._healerLastWorkGx = null; u._healerLastWorkGy = null; u._healerSpawnerTarget = null; u._healerQueueTripCost = 0;
-    } else if (u.workerType === 'researcher') { u._researchSpawnerTarget = null; u._researcherTripWork = 0; u._researcherTripCost = 0; u._researcherMaterialReadyTick = 0; }
-}
 function clearWorkerTaskMemoryForFreeRetarget(u) {
     if (!u || !u.workerState) return;
     if (isResourceCollectorWorkerType(u.workerType)) {

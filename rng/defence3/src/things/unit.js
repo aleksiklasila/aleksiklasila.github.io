@@ -86,15 +86,6 @@ let _unitPassOn = false;
 // kernel does not move (no output: its way's end, a wake, idle): its AI.
 const UNIT_EV_FLOOR = 1, UNIT_EV_NOWAY = 2, UNIT_EV_WAITED = 3, UNIT_EV_SPATIAL = 4, UNIT_EV_CHECK = 5;
 const UNIT_EVENTS_PER_JOB = 8192, UNIT_DEAD_PER_JOB = 4096;
-// (Worker events: all of them every tick, the worker kernel's pass, no cap.)
-// The events' order: a hash of the tick and the id (21 bits), then the id:
-// the same on every peer (slots are each peer's own).
-function _unitEvOrderKey(t, id) {
-    let h = Math.imul((t | 0) ^ 0x2545f491, 0x9e3779b1) ^ Math.imul((id | 0) + 0x632be5ab, 0x85ebca6b);
-    h = Math.imul(h ^ (h >>> 15), 0xc2b2ae35);
-    h ^= h >>> 13;
-    return (h >>> 11) * 2147483648 + ((id | 0) & 0x7fffffff);
-}
 let _unitEvList = null, _unitEvCnt = null;
 const _unitEvSort = { cap: 0, ent: null };
 function _unitEventSortReserve(n) {
@@ -1319,12 +1310,6 @@ function simHitLooksReplay(buf, unit) {
         if (kind !== 1 && dmg > 0 && hears(tx, ty)) playSound('melee_hit', tx, ty, tn);
     }
 }
-function _isHitBuildingStanding(tb) {
-    if (!(tb.energy > 0)) return false;
-    if (getTileEntityRef(tb.gx, tb.gy) === tb) return true;
-    const row = grid[tb.gy], cell = row && row[tb.gx];
-    return !!cell && cellItemGet(cell) === tb;
-}
 // The tick's hits. On units, on the helpers and in no order: SIM_KERNEL_HITS
 // takes the movement kernel's
 // per-chunk attack lists in place (_simMoveHitA...), each hit into its
@@ -1350,12 +1335,6 @@ function _hitStyleCode(a) {
 function _unitWatchTicks(u) {
     const pc = u.preComputed;
     return _hitStyleCode(u) === 5 && pc ? secondsToTicks(Number(pc.watchDuration) || 0) : 0;
-}
-// A scout's watch as the kernels' key: the longest, then the highest id, the
-// team (wasm/src/k.rs k_hits).
-function _hitWatchKey(a) {
-    const w = _unitWatchTicks(a);
-    return w > 0 ? (Math.min(w, 2047) << 20) | ((a.id & 0xFFFF) << 4) | ((a.owner + 1) & 15) : 0;
 }
 function _hitArrays(n, total) {
     const K = _hitK;
@@ -3293,7 +3272,6 @@ let _simMoveSpendTypes = null, _simMovePost = null, _simMovePostC = null, _simSc
 let _simMoveHitA = null, _simMoveHitT = null, _simMoveHitC = null, _simMoveHitSC = null, _simMoveHitChunks = 0;
 // (The occupancy jobs' second-pass lists: mv.rs move_job.)
 let _simMoveWork = null;
-let SIM_KERNEL_FIRE = true;
 // The movement kernel's scalar params [0..39] (simMoveRun's; the flow looks'
 // kernels off the turns, flowLooksPost, give it the same): n slots, per a job.
 function _simMoveScalarParams(P, n, per, players) {
@@ -4191,9 +4169,6 @@ function _acqCommitFlush() {
     if (D.brain) { P[0] = D.n; P[1] = 8192; _acqLazyParams(P, D.lazy); simParallelRun(SIM_KERNEL_COMBAT_COMMIT, Math.ceil(D.n / 8192)); }
 }
 
-// How far a unit may have moved within a tick since the unit index was
-// built (a unit's step plus a push), for the collision pass's culling.
-const UNIT_SEPARATION_INDEX_MARGIN = TILE * 0.5;
 // Large worlds (slots) run the separation as a chain on the helpers (lane
 // 0, see SIM_KERNEL_SEP_PACK: pack with the chunk aggregates, mark, pairs twice; Rust twins in wasm/src/lib.rs): started at the tick's start from the
 // tick-start copy of the units (SIM_KERNEL_STATUS: x0/y0, sepD0/R0/L0) and

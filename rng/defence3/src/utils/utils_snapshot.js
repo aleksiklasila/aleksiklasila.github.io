@@ -903,11 +903,6 @@ function _snapForReservations(slice, fn, round = -1) {
     }
 }
 
-// An entry as [slot, unit]: a unit still in the list by reference, one that
-// has left it (dead) by its id.
-function _snapEncodeReservation(out, slot, u) {
-    out.push(slot, _snapRootRef(u) === null ? (Number(u.id) || 0) : _snapE(u));
-}
 
 // Restores the table from [slot, unit, ...]. A partial restore first drops
 // what it replaces: entries on the carried regions' tiles and the entry of

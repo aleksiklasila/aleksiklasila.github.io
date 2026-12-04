@@ -50,14 +50,10 @@ const SIM_UNIT_NARROW_COLUMNS = { owner: Int8Array, commandState: Uint8Array, at
 // eighth, halves up: _quantizeUnitWorldCoord). Range: +-2^28 px.
 const SIM_POS_SCALE = 8, SIM_POS_INV = 0.125;
 const SIM_UNIT_POS_COLUMNS = new Set(['x', 'y', 'prevX', 'prevY']);
-function simPosQ(v) { return Math.round(v * SIM_POS_SCALE); }
 function _simUnitColumnType(k) { return SIM_UNIT_NARROW_COLUMNS[k] || (k === 'pathIndex' || SIM_UNIT_INT_COLUMNS.has(k) || SIM_UNIT_POS_COLUMNS.has(k) ? Int32Array : Float32Array); }
 // Read and written through prototype accessors: the columns are the state
 // (the movement kernel moves units without touching their objects).
 const SIM_UNIT_ACCESSOR_COLUMNS = ['id', 'owner', 'x', 'y', 'prevX', 'prevY', 'vx', 'vy', 'energy', 'pathIndex', 'commandState', 'attackTimer', 'attackFlash', ...SIM_UNIT_STATUS_COLUMNS, ...SIM_UNIT_LEVEL_COLUMNS];
-// Radii: plain fields on the unit, copied into the columns by
-// simUnitMirror (the spatial index calls it; they rarely change).
-const SIM_UNIT_MIRROR_COLUMNS = ['r', 'collisionR'];
 // Accessor keys that are not columns (see simUnitStateKeys): the path is a
 // plain reference behind a setter that disarms the movement kernel.
 // The state hash's object fields (not numbers of their own column): per-slot
@@ -2622,22 +2618,6 @@ function _simPathFreeStack(old, cap) {
     if (old) { const n = Math.min(old[0], cap); fs.set(old.subarray(0, n + 1)); fs[0] = n; simHeapFree(old); }
     simParallelBind('unit.mvFree', fs);
     return fs;
-}
-// Explicit paths alone own a window. Flow movers keep only a -1 handle.
-function simUnitPathWindow(c, s) {
-    const S = _simUnitState;
-    if (!S || S.columns !== c) throw new Error('path window belongs to retired state');
-    const P = S.pathPool;
-    let h = c.mvPath[s];
-    if (h < 0) { const F = P.fs; h = F[0] > 0 ? F[F[0]--] : P.next++; c.mvPath[s] = h; }
-    if (h >= P.cap) {
-        const cap = Math.max(64, Math.ceil((h + 1) * 1.125 / 64) * 64), old = c.mvNodes;
-        c.mvNodes = simHeapArray(Int32Array, cap * SIM_MOVE_WINDOW);
-        c.mvNodes.set(old); P.cap = cap; P.held.array = c.mvNodes;
-        P.fs = _simPathFreeStack(P.fs, cap);
-        simParallelBind('unit.mvNodes', c.mvNodes); simHeapFree(old); _simUnitColumnsHeld(S);
-    }
-    return h * SIM_MOVE_WINDOW;
 }
 // ---- Unit paths: a store in the heap ----
 // Blocks of an arena (Int32): [n | class << 24, refs, gen, then 3 words a

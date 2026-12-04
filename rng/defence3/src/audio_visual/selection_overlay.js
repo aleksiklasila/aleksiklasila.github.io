@@ -305,25 +305,3 @@ function drawRallySegments2D(ctx, segments, color, dashed) {
     _setDrawImageTrackedTransform(ctx, m.a, m.b, m.c, m.d, m.e, m.f);
 }
 
-function drawBuildingRallies2D(ctx, segments, markers) {
-    let groups = new Map(), destinations = new Map();
-    for (let pos of markers) destinations.set(pos[0] + '|' + pos[1] + '|' + pos[2], pos);
-    if (showRallyLinesForBuildings()) {
-        for (let segment of segments) {
-            let color = segment[4] || '#9aa', group = groups.get(color);
-            if (!group) groups.set(color, group = []);
-            group.push(segment);
-        }
-        for (let pos of destinations.values()) {
-            let color = pos[2] || '#9aa';
-            if (groups.has(color)) groups.get(color).push([pos[0], pos[1], pos[0], pos[1] - 12]);
-        }
-        for (let [color, group] of groups) drawRallySegments2D(ctx, group, color, rallyLineType === OVERLAY_LINE_DOTTED);
-    }
-    let showLines = showRallyLinesForBuildings();
-    for (let pos of destinations.values()) {
-        let sprite = _getOverlayMarkerSprite(showLines ? 'rally_arrow' : 'plus', pos[2] || '#9aa');
-        ctx.drawImage(sprite.canvas, Math.round(pos[0] - sprite.offsetX),
-            Math.round(pos[1] - (showLines ? 8 : 0) - sprite.offsetY), sprite.drawW, sprite.drawH);
-    }
-}

@@ -36,5 +36,5 @@ const result=i.eval(`(()=>{
  if(BASE_UNIT_STATS.norm.atk!==9||THING_STATS.norm.stats.attackRange.softCap!==2||BARRACK_SPAWN_CONFIG.norm.baseTime!==90)throw Error('Legacy import lost base values');
  return {things:Object.keys(THING_STATS).length,fastDamage:THING_STATS.fast.stats.atk.base,smgDamage:THING_STATS.smg.stats.damage.base,poisonDps:THING_STATS.poison.stats.poisonDps.base};
 })()`);
-assert.equal(result.fastDamage,4);assert.equal(result.smgDamage,6);assert.equal(result.poisonDps,12);assert.deepEqual(i.errors,[]);
+assert.equal(result.fastDamage,3);assert.equal(result.smgDamage,3);assert.equal(result.poisonDps,12);assert.deepEqual(i.errors,[]);
 console.log('PASS: one editable table, per-stat scaling/research/limits, role definitions, linked producer costs, config transport and legacy import',result);

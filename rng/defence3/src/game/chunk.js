@@ -706,20 +706,6 @@ function _spatialAreaGridFlat() {
 }
 
 function areaSearchEnabled() { return typeof SIM_ACQ_AREA_TARGETS!=='undefined'&&SIM_ACQ_AREA_TARGETS; }
-function forEachGridCellInAreaRange(wx, wy, rangeAreaUnits, visitor) {
-    if (typeof visitor !== 'function') return false;
-    let sources = getSourceAreaIdsAtWorld(wx, wy);
-    if (sources.length === 0) return false;
-    let sourceAreaId = sources[0];
-    let maxDistance = Math.max(0, Math.floor(Number(rangeAreaUnits) || 0));
-    let cells = getGridCellsWithinDistanceOfSources(sources, maxDistance);
-    if (!cells || cells.length <= 0) return false;
-    for (let i = 0; i < cells.length; i++) {
-        const tile = cells[i];
-        if (visitor(tile, tile + 1, sourceAreaId) === true) return true;
-    }
-    return false;
-}
 function getUnitsInRange(wx, wy, rangePx) {
     let result = [];
     let r = rangePx + TILE;

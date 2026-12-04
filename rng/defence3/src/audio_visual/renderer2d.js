@@ -1389,23 +1389,6 @@ function drawCombinedBackground(ctx, minGx, minGy, maxGx, maxGy) {
         sw * source.width / WORLD_W, sh * source.height / WORLD_H, sx, sy, sw, sh);
 }
 
-function drawVisibilityMask(ctx, minGx, minGy, maxGx, maxGy) {
-    const visibilityGrid = getRenderVisibilityGrid();
-    if (fullVisibility || visibilityGrid.length === 0) return;
-    let invNorm = 1 / Math.max(0.0001, Number(VISIBILITY_LIGHT_NORMALIZATION_RANGE) || 6);
-    let tileSize = TILE;
-    for (let y = minGy; y <= maxGy; y++) {
-        let row = visibilityGrid[y];
-        for (let x = minGx; x <= maxGx; x++) {
-            let raw = row ? (row[x] || 0) : 0;
-            let lightLevel = Math.max(0, Math.min(1, raw * invNorm));
-            let fogAlpha = Math.pow(1 - lightLevel, _visibilityFogGamma);
-            if (fogAlpha <= _visibilityFogMinAlpha) continue;
-            ctx.fillStyle = `rgba(10,10,10,${fogAlpha.toFixed(4)})`;
-            ctx.fillRect(x * tileSize, y * tileSize, tileSize, tileSize);
-        }
-    }
-}
 
 function drawLightingOverlayWorld(ctx, minGx, minGy, maxGx, maxGy) {
     if (!ctx || fullVisibility) return;
@@ -1508,63 +1491,6 @@ function rebuildAreaOutlinePathCache() {
     _areaOutlinePathCache = paths;
 }
 
-// Draw grid tiles directly to main ctx for visible area only (batched)
-function drawGridDirect(ctx, minGx, minGy, maxGx, maxGy) {
-    // Draw all floor tiles first, then wall tiles, to minimize state changes
-    ctx.fillStyle = C_FLOOR;
-    for (let y = minGy; y <= maxGy; y++) {
-        for (let x = minGx; x <= maxGx; x++) {
-            if (renderCellValue(grid[y][x], 'type') !== TYPE_WALL && (fullVisibility || (visibilityGrid[y] && visibilityGrid[y][x] > 0))) ctx.fillRect(x * TILE, y * TILE, TILE, TILE);
-        }
-    }
-    // Wall shadow
-    ctx.fillStyle = '#222';
-    for (let y = minGy; y <= maxGy; y++) {
-        for (let x = minGx; x <= maxGx; x++) {
-            if (renderCellValue(grid[y][x], 'type') === TYPE_WALL && (fullVisibility || (visibilityGrid[y] && visibilityGrid[y][x] > 0))) ctx.fillRect(x * TILE, y * TILE + 4, TILE, TILE - 4);
-        }
-    }
-    // Wall face
-    ctx.fillStyle = C_WALL;
-    for (let y = minGy; y <= maxGy; y++) {
-        for (let x = minGx; x <= maxGx; x++) {
-            if (renderCellValue(grid[y][x], 'type') === TYPE_WALL && (fullVisibility || (visibilityGrid[y] && visibilityGrid[y][x] > 0))) ctx.fillRect(x * TILE, y * TILE, TILE, TILE - 4);
-        }
-    }
-    // Wall border (batched)
-    ctx.strokeStyle = '#444'; ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let y = minGy; y <= maxGy; y++) {
-        for (let x = minGx; x <= maxGx; x++) {
-            if (renderCellValue(grid[y][x], 'type') === TYPE_WALL && (fullVisibility || (visibilityGrid[y] && visibilityGrid[y][x] > 0))) {
-                let px = x * TILE, py = y * TILE;
-                ctx.rect(px, py, TILE, TILE - 4);
-            }
-        }
-    }
-    ctx.stroke();
-}
-
-// Draw area outlines directly to main ctx for visible area only (batched by color)
-function drawAreaOutlinesDirect(ctx, minGx, minGy, maxGx, maxGy) {
-    if (dirtyAreas || !_areaColorCache) rebuildAreaColorCache();
-    if (!_areaOutlinePathCache) rebuildAreaOutlinePathCache();
-    if (!_areaColorCache || !_areaOutlinePathCache) return;
-
-    ctx.lineWidth = 2;
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(minGx * TILE, minGy * TILE, (maxGx - minGx + 1) * TILE, (maxGy - minGy + 1) * TILE);
-    ctx.clip();
-    for (let area of areas) {
-        if (!_areaIntersectsTileRect(area, minGx, minGy, maxGx, maxGy)) continue;
-        let path = _areaOutlinePathCache[area.id];
-        if (!path) continue;
-        ctx.strokeStyle = _areaColorCache[area.id];
-        ctx.stroke(path);
-    }
-    ctx.restore();
-}
 
 function draw() {
     // (Remembered structures in columns, Team + history: as lists and cells.)

@@ -1568,6 +1568,11 @@
             cursor: pointer;
         }
 
+        #build-selected-desc .build-stat-matrix-gap {
+            flex: 0 0 auto;
+            width: 12px;
+        }
+
         #build-selected-desc .build-stat-matrix-btn:hover {
             background: #1a2732;
             border-color: #4f7696;
@@ -1799,6 +1804,13 @@ input.count-slider::-webkit-slider-thumb { appearance:none; -webkit-appearance:n
 input.count-slider::-moz-range-thumb { width:4px; height:18px; background:#43bd78; border:0; border-radius:1px; }
 input.count-slider:focus-visible { outline:1px solid #8fcfff; outline-offset:0; }
 input.count-slider:disabled { opacity:.4; cursor:default; }
+/* Right click on a slider: its number field, "min / value / max", in the slider's colours (count_bars.js rangeEditOpen). */
+.range-editing { visibility:hidden; }
+.range-edit { position:absolute; z-index:20; display:inline-flex; align-items:center; gap:3px; box-sizing:border-box; padding:0 3px; border:1px solid #43bd78; border-radius:1px; background:#0e171d; font:11px/16px Consolas,monospace; white-space:nowrap; }
+.range-edit-min { color:#46bd78; }
+.range-edit-max { color:#ef7373; }
+.range-edit-sep { color:#5d6d78; }
+.range-edit > input { flex:1 1 auto; width:7ch; min-width:4ch; height:14px; margin:0; padding:0 2px; border:0; outline:none; border-radius:0; background:#16232b; color:#f0df78; font:inherit; text-align:center; }
 .info-queue-row { display:flex; align-items:center; gap:4px; margin:0; padding:0; }
 .count-cost { color:#fd0; flex:0 0 auto; }
 #build-multiplier-bar { display:flex; margin:0; padding:0; border:0; }

@@ -9,10 +9,6 @@ let _matchStartCountdownRemaining = 0;
 // ============================================================
 // MULTIPLAYER (PeerJS)
 // ============================================================
-function _escapeHtml(v) {
-    return String(v ?? '').replace(/[&<>'"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\'': '&#39;', '"': '&quot;' }[c]));
-}
-
 function normalizeLobbyColor(color) {
     let c = String(color || '').toLowerCase();
     if (!TEAM_PRESET_COLORS.includes(c)) return TEAM_PRESET_COLORS[0];
@@ -1224,24 +1220,6 @@ function cloneSnapshotValue(value, ancestors = new Set()) {
     return out;
 }
 
-function snapshotEntity(obj, omitKeys = []) {
-    if (!obj || typeof obj !== 'object') return null;
-    let omit = new Set(omitKeys);
-    let out = {};
-    for (let k of simUnitStateKeys(obj)) {
-        if (omit.has(k)) continue;
-        let val = obj[k];
-        
-        // If the property is another entity, convert it to a ref to avoid circularity.
-        let ref = makeSnapshotEntityRef(val);
-        if (ref) {
-            out[k] = ref;
-        } else {
-            out[k] = val;
-        }
-    }
-    return cloneSnapshotValue(out);
-}
 
 function makeSnapshotEntityRef(target) {
     if (!target || typeof target !== 'object') return null;
@@ -1506,22 +1484,6 @@ function buildRuntimeConfigHashForSnapshot() {
     return hashStringLockstep(stableSerializeForLockstep(cfg));
 }
 
-// Derived stat tables are rebuilt from level and research on restore, so
-// snapshots leave them out (they were most of a snapshot's size).
-const SNAPSHOT_DERIVED_STAT_KEYS = ['preComputed', 'preComputedEffective', 'preComputedBase', 'basePreComputed', 'preComputedPotential', 'currentStats', 'baseStats'];
-const SNAPSHOT_BUILDING_OMIT_KEYS = ['textCtx', 'textCanvas', '_textCanvasScale', ...SNAPSHOT_DERIVED_STAT_KEYS];
-
-// Drop entries restore treats as absent anyway (null, undefined, false, -1
-// for indices), so mostly-empty runtime records stay small.
-function compactSnapshotRecord(obj) {
-    let out = {};
-    for (let k of Object.keys(obj)) {
-        let v = obj[k];
-        if (v === null || v === undefined || v === false) continue;
-        out[k] = v;
-    }
-    return out;
-}
 
 function _serializeTickPacketForSnapshot(packet) {
     if (!packet || typeof packet !== 'object') return null;

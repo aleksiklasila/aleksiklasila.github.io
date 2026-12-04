@@ -220,8 +220,3 @@ function projForEach(fn) {
     return n;
 }
 
-// A structure's kind among those shots hit (tower.js): 0 tower, 1 barrack,
-// 2 spawner, -1 none of these.
-function _projBuildingKind(b) {
-    return b instanceof Tower ? 0 : b instanceof Barrack ? 1 : isSpawnerEntity(b) ? 2 : -1;
-}

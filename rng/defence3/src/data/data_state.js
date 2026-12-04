@@ -160,11 +160,6 @@ function resetAreaDistanceCaches() {
     gridCellsByArea = [];
 }
 
-function _ensureArrayBucketsLength(list, length, factory) {
-    if (!Array.isArray(list)) list = [];
-    while (list.length < length) list.push(factory());
-    return list;
-}
 
 function rebuildAreaDistanceCachesFromAreas() {
     _areaById = [];
@@ -325,10 +320,6 @@ let _singleSourceAreaIds = [];
 let _sourceAreaPairs = new Map();
 const _sourceAreaScratch = new Int32Array(4);
 const _sourceAreaListIds = new Map([[_EMPTY_SOURCE_AREAS, 0]]);
-function _sourceAreaListIdOf(list) {
-    const id = _sourceAreaListIds.get(list);
-    return id === undefined ? 0 : id;
-}
 function _newSourceAreaList(list) {
     const id = _sourceAreaListById.length;
     _sourceAreaListById.push(list); _sourceAreaListIds.set(list, id);
@@ -342,12 +333,6 @@ function getSourceAreaIdsAtWorld(wx, wy) {
 // so the ids are kept per tile and zone (filled on first use, for the
 // current area grid).
 let _sourceAreaZoneIds = null, _sourceAreaZoneGrid = null, _sourceAreaZoneAdm = null;
-// The table of ids by tile and zone, current for the area grid (made empty
-// when it changed); null before the first use.
-function sourceAreaZoneTable() {
-    getSourceAreaListIdAtWorld(TILE * 0.5, TILE * 0.5);
-    return _sourceAreaZoneIds;
-}
 function getSourceAreaListIdAtWorld(wx, wy) {
     const x = Number(wx) / TILE, y = Number(wy) / TILE;
     if (!Number.isFinite(x) || !Number.isFinite(y)) return 0;
@@ -884,14 +869,6 @@ function _stlProxy(k) {
         getOwnPropertyDescriptor(_, key) { const d = Reflect.getOwnPropertyDescriptor(structListView(k), key); if (d && key !== 'length') d.configurable = true; return d; },
         deleteProperty(_, key) { return delete structListView(k)[key]; }
     });
-}
-// The live structures of list kinds k0..k1 (their tables' rows held, not
-// retired): the lists' sizes without filling them.
-function structLiveRows(k0, k1) {
-    structRallyClasses();
-    let n = 0;
-    for (let c = 1; c < _STL_KIND.length; c++) { const k = _STL_KIND[c]; if (k < k0 || k > k1) continue; const Tb = _stTabByCt[c] || _stTabOfCt(c); if (Tb) n += Tb.n - Tb.nfree - Tb.qn; }
-    return n;
 }
 // (lists: the page's views of towers, barracks, spawners, gold mines, A* mines.)
 function structListsSetView(lists) { _stl.view = lists ? [lists[0] || [], lists[1] || [], lists[2] || [], lists[3] || [], lists[4] || []] : null; if (!lists) { _stl.arr = [[], [], [], [], []]; for (let k = 0; k < 5; k++) _stlBump(k); } }
@@ -1459,11 +1436,6 @@ function structRowAttach(o) {
 // legal run of towers exhaust its share and resize tables during play.
 // Retired rows get 1/8 extra room and remain readable until expiry.
 const STRUCT_RESERVE_CLASSES = ['Tower', 'FloorItem', 'Barrack', 'CollectorSpawner', 'AstarSpawner', 'SalvagerSpawner', 'BuilderSpawner', 'HealerSpawner', 'ResearchSpawner', 'GoldMine', 'AstarMine'];
-function _sRowBytes(T) {
-    let n = 12 + 24 + 21;
-    for (const f of T.fields) { const nk = _S_NUM_KINDS[f.kind]; n += nk ? nk[0].BYTES_PER_ELEMENT : f.kind === 'b' ? 1 : 8; }
-    return n;
-}
 // From the settings and constants, not from the tables as they are.
 function _structReserveRows(T, name) {
     const tiles = typeof GRID_W === 'number' && typeof GRID_H === 'number' ? GRID_W * GRID_H : 0, teams = _structTeams();
@@ -1989,14 +1961,6 @@ function getTileEntityRef(gx, gy) {
 // _stAllCls), kept once made (tables are never dropped).
 const _stTabByCt = [];
 function _stTabOfCt(c) { structRallyClasses(); const Tb = _sTables.get(_stAllCls[c - 1]); if (Tb) _stTabByCt[c] = Tb; return Tb || null; }
-// The structure at tile t of the table (no bounds or grid fallback: the
-// kernels' tile lists).
-function structAtTile(t) {
-    const T = _ST, c = T.ctab ? T.ctab[t] : 0;
-    if (c === 0) return null;
-    const Tb = _stTabByCt[c] || _stTabOfCt(c), r = T.rrow[t], o = Tb && r >= 0 ? structRowObj(Tb, r) : null;
-    return o && o._stT === t ? o : null;
-}
 function _teGrids() {
     if (tileEntityRef && tileEntityRef.length === GRID_H) return;
     tileEntityType = Array.from({ length: GRID_H }, () => Array(GRID_W).fill(TILE_ENTITY_NONE));
@@ -2080,7 +2044,6 @@ let gameSeed = 0;
 const towers = _stlProxy(0), barracks = _stlProxy(1), collectorSpawners = _stlProxy(2), goldMines = _stlProxy(3), astarMines = _stlProxy(4);
 // Bumped whenever a tower joins or leaves towers.
 let towersVersion = 0;
-function towersChanged() { towersVersion++; }
 // Bumped when a cloud tower joins or leaves towers (pathfinding.js keeps
 // its cloud tables by it: other towers falling in a battle leave them).
 let cloudTowersVersion = 0;
@@ -2179,7 +2142,6 @@ let controlGroups = {};
 let popupControlGroups = {};
 let activePopupControlGroupKey = '';
 let researchQueueDragInProgress = false;
-let researchQueueDragReleaseHooksBound = false;
 const POPUP_CONTROL_GROUP_KEYS = ['r', 't', 'y', 'u', 'i', 'o', 'p'];
 let controlGroupAlertState = {}; // key: 1..9 => {damageUntil, kingUntil}
 let mapAlerts = []; // {x,y,start,dur,kind}
@@ -2201,7 +2163,8 @@ let researchThingLevelDropdown = null;
 let researchThingLevelDropdownOutsideHandler = null;
 let researchStatMatrixPopupPayload = null;
 let startingResourcesConfig = makeDefaultStartingResourcesConfig();
-let startingResourcesSelectedThingId = '';
+// (The main menu's Starting Resources things selected: shift/ctrl/meta click adds, as in game.)
+let startingResourcesSelectedThingIds = [];
 let shopStatMatrixDescriptorById = {};
 let nextShopStatMatrixDescriptorId = 1;
 let infoPanelStatMatrixDescriptorById = {};
@@ -2232,7 +2195,6 @@ let attackMoveMode = false;
 
 const LEVEL_VISIBILITY_ALL = 0;
 const LEVEL_VISIBILITY_BUILDINGS = 1;
-const LEVEL_VISIBILITY_NONE = 2;
 // Default keeps existing behavior (building labels only)
 let levelVisibilityMode = LEVEL_VISIBILITY_BUILDINGS;
 
@@ -2262,11 +2224,6 @@ let selectionOutlineType = OVERLAY_LINE_SOLID;
 let selectionOutlineSeeThrough = false;
 let selectionOutlineScope = OVERLAY_SCOPE_BUILDINGS_UNITS;
 
-function applyOverlayLineType(ctx, lineType) {
-    if (!ctx || !ctx.setLineDash) return;
-    if (lineType === OVERLAY_LINE_DOTTED) ctx.setLineDash([4, 3]);
-    else ctx.setLineDash([]);
-}
 
 function showRallyLinesForBuildings() {
     return rallyLineScope === OVERLAY_SCOPE_BUILDINGS || rallyLineScope === OVERLAY_SCOPE_BUILDINGS_UNITS;
@@ -2336,54 +2293,11 @@ const GRAPHICS_DEFAULT_PRESET = 'high';
 let graphicsOptions = normalizeGraphicsOptions(GRAPHICS_PRESETS[GRAPHICS_DEFAULT_PRESET]);
 
 const OVERLAY_SPRITE_CACHE_MAX_SIDE = 2048;
-const OVERLAY_SPRITE_CACHE_MAX_AREA = 2200000;
 const _unitSelectionRingSpriteCache = new Map();
 const _overlayRectOutlineSpriteCache = new Map();
 const _overlayLineSpriteCache = new Map();
 const _overlayMarkerSpriteCache = new Map();
 
-function _getCachedOverlaySprite(cacheEntry, key, minX, minY, maxX, maxY, drawFn) {
-    if (!cacheEntry || typeof drawFn !== 'function') return null;
-    if (!Number.isFinite(minX) || !Number.isFinite(minY) || !Number.isFinite(maxX) || !Number.isFinite(maxY)) return null;
-
-    let pad = 4;
-    let sx = Math.floor(minX - pad);
-    let sy = Math.floor(minY - pad);
-    let ex = Math.ceil(maxX + pad);
-    let ey = Math.ceil(maxY + pad);
-    let w = Math.max(1, ex - sx + 1);
-    let h = Math.max(1, ey - sy + 1);
-
-    if (w > OVERLAY_SPRITE_CACHE_MAX_SIDE || h > OVERLAY_SPRITE_CACHE_MAX_SIDE || (w * h) > OVERLAY_SPRITE_CACHE_MAX_AREA) {
-        cacheEntry.key = '';
-        cacheEntry.sprite = null;
-        return null;
-    }
-
-    if (cacheEntry.key === key && cacheEntry.sprite) return cacheEntry.sprite;
-
-    let canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    let c = canvas.getContext('2d');
-    c.imageSmoothingEnabled = false;
-    c.translate(-sx, -sy);
-    drawFn(c);
-
-    let sprite = { canvas, x: sx, y: sy };
-    cacheEntry.key = key;
-    cacheEntry.sprite = sprite;
-    return sprite;
-}
-
-function _overlayBoundsVisible(minX, minY, maxX, maxY, viewMinX, viewMinY, viewMaxX, viewMaxY, pad = 0) {
-    let p = Math.max(0, Number(pad) || 0);
-    if ((maxX + p) < viewMinX) return false;
-    if ((maxY + p) < viewMinY) return false;
-    if ((minX - p) > viewMaxX) return false;
-    if ((minY - p) > viewMaxY) return false;
-    return true;
-}
 
 function _getUnitSelectionRingSprite(radius, lineType, strokeColor) {
     let r = Math.max(2, Math.round(Number(radius) || 0));
@@ -2500,24 +2414,6 @@ function _getOverlayLineSprite(lineType, strokeColor, lineWidth = 1) {
     return cached;
 }
 
-function _drawOverlayLineSprite(ctx, x1, y1, x2, y2, lineType, strokeColor, lineWidth = 1) {
-    let dx = x2 - x1;
-    let dy = y2 - y1;
-    let len = detHypot(dx, dy);
-    if (len < 1) return;
-    let sprite = _getOverlayLineSprite(lineType, strokeColor, lineWidth);
-    let cx = (x1 + x2) * 0.5;
-    let cy = (y1 + y2) * 0.5;
-    let ang = Math.atan2(dy, dx);
-    let sx = len / sprite.baseLen;
-    ctx.save();
-    ctx.imageSmoothingEnabled = false;
-    ctx.translate(Math.round(cx), Math.round(cy));
-    ctx.rotate(ang);
-    ctx.scale(sx, 1);
-    ctx.drawImage(sprite.canvas, -sprite.halfW, -sprite.halfH, sprite.drawW, sprite.drawH);
-    ctx.restore();
-}
 
 function _getOverlayMarkerSprite(kind, color) {
     let k = String(kind || 'plus');
@@ -2570,7 +2466,6 @@ let lockstepLocalPacketByTick = {}; // {tick: packet}
 let lockstepHostPacketsByTick = {}; // host only: {tick: {peerId: packet}}
 let lockstepBundleByTick = {}; // {tick: {tick, packets, combinedChecksum}}
 let lockstepPendingBundleByTick = {}; // guest only: {tick: raw bundle pending validation}
-let lockstepPendingBundleAckByTick = {}; // guest only: {tick: combinedChecksum pending ack send}
 let lockstepPendingCommitByTick = {}; // guest only: {tick: combinedChecksum pending apply}
 let lockstepCommittedByTick = {}; // {tick: true}
 let lockstepBundleAckByTick = {}; // host only: {tick: {peerId: true}}
@@ -2596,8 +2491,6 @@ let lockstepResyncPauseActive = false;
 let lockstepResyncSessionId = '';
 let lockstepResyncPendingAckByPeer = {};
 let lockstepResyncSnapshotCache = null;
-let lockstepResyncFreezeActive = false;
-let lockstepResyncFreezeTick = -1;
 let lockstepResyncResumeTick = -1;
 let lockstepStrictDebugMode = false;
 let lockstepFatalStopActive = false;
@@ -2624,8 +2517,6 @@ let matchStartSessionId = '';
 let matchStartWaitingForReady = false;
 let matchStartExpectedReadyPeerIds = [];
 let matchStartReadyByPeerId = {};
-let matchStartTeamByPeerId = {};
-let matchStartTeamByUid = {};
 let matchRoleByPeerId = {};
 let matchRoleByUid = {};
 let peerUidByPeerId = {};

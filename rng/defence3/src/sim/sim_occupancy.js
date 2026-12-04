@@ -17,9 +17,6 @@ const SIM_OCCUPANCY_MARGIN_ROWS = 16;
 // every bitmap write (occ.rs tally); the traffic's capture reads them. occ.rs occ_layout: margins | counts << 8.
 // (3 << 8: the counts and square footprints anchored at their middle.)
 const SIM_OCCUPANCY_LAYOUT = SIM_OCCUPANCY_MARGIN_ROWS | (3 << 8) | ((256 / SIM_OCCUPANCY_SUBCELLS) << 16);
-// Per movement job: idle units it swapped with across its block's edge
-// (mv.rs traffic_swap; their index entries are moved after the phases).
-const SIM_OCCUPANCY_XSWAP = 32;
 const SIM_OCCUPANCY_XSWAP_STRIDE = 48; // 33 words rounded to cache lines.
 let _occ = null;
 // The footprint of a slot is one 16-byte record in occ.rec (Int32 x4: x, y, meta = width (cells) | layer << 8 | active << 16; the fourth word the movement's first stage's results for its second, mv.rs FW_*):

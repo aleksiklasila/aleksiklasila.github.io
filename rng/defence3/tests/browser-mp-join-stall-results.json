@@ -8,14 +8,14 @@
     "host": {
      "maxLong": 0,
      "longSum": 0,
-     "tickGap": 70,
-     "ticks": 84
+     "tickGap": 85,
+     "ticks": 85
     },
     "guest1": {
      "maxLong": 0,
      "longSum": 0,
-     "tickGap": 63,
-     "ticks": 85
+     "tickGap": 105,
+     "ticks": 86
     }
    }
   },
@@ -23,16 +23,16 @@
    "label": "spectator joins",
    "per": {
     "host": {
-     "maxLong": 61,
-     "longSum": 61,
-     "tickGap": 1305,
-     "ticks": 918
+     "maxLong": 0,
+     "longSum": 0,
+     "tickGap": 421,
+     "ticks": 1111
     },
     "guest1": {
      "maxLong": 0,
      "longSum": 0,
-     "tickGap": 1024,
-     "ticks": 914
+     "tickGap": 234,
+     "ticks": 1111
     }
    }
   },
@@ -40,17 +40,17 @@
    "label": "guest reloads",
    "per": {
     "host": {
-     "maxLong": 90,
-     "longSum": 146,
-     "tickGap": 6775,
-     "ticks": 995
+     "maxLong": 0,
+     "longSum": 0,
+     "tickGap": 8235,
+     "ticks": 813
     }
    }
   }
  ],
  "health": [
   {
-   "tick": 2079,
+   "tick": 2088,
    "started": true,
    "desyncs": 0,
    "hard": 0,
@@ -59,7 +59,7 @@
    "mp": true
   },
   {
-   "tick": 1114,
+   "tick": 1311,
    "started": true,
    "desyncs": 0,
    "hard": 0,
@@ -68,7 +68,7 @@
    "mp": true
   },
   {
-   "tick": 2080,
+   "tick": 2087,
    "started": true,
    "desyncs": 0,
    "hard": 0,

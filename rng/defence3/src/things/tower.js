@@ -172,10 +172,6 @@ function laserPartnersOf(t) {
 // object), the same way on every peer. (The units' unreported sums are
 // state, kept: unit.js _laserPending.)
 function laserBeamsReset() { laserMapDirty(); }
-function _isProducerStructure(e) {
-    return e instanceof Barrack || e instanceof CollectorSpawner || e instanceof AstarSpawner || e instanceof SalvagerSpawner
-        || e instanceof BuilderSpawner || e instanceof HealerSpawner || e instanceof ResearchSpawner;
-}
 
 // ============================================================
 // TOWER CLASS
@@ -197,7 +193,6 @@ function _towerAcqArray(name,Type,n){
     simParallelBind('tac.'+name,a);if(old)simHeapFree(old);return a;
 }
 const _stationaryStats={version:-1,types:0,players:0,levels:0,arrays:{},sources:[],maxRange:0};
-let SIM_STATIONARY_BRAINS=true;
 function _stationaryArray(S,name,Type,n){
     const old=S.arrays[name];if(old&&old.length>=n)return old;
     const a=S.arrays[name]=simSharedArray(Type,simReserveCap(Math.max(1,n),256));

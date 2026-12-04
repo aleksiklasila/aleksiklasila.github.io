@@ -335,18 +335,6 @@ function _simHeapGrowAhead() {
     B.fill(0); B[0] = target;
     simParallelBackground(SIM_KERNEL_HEAP_GROW, 1, SIM_LANE_GROW);
 }
-// Allocations of about `bytes` to come under `key` (a navigation window's
-// pools): the memory grown ahead for them as well, on a helper, until
-// simHeapExpectDone(key) (made, or not needed any more). (Counted down by
-// any big allocation, the expectation was spent by others' before the
-// window opened.)
-function simHeapExpect(key, bytes) {
-    const H = _simHeap;
-    if (!H || !H.memory) return;
-    (H.expects || (H.expects = new Map())).set(key, Math.max(0, Number(bytes) || 0));
-    _simHeapGrowAhead();
-}
-function simHeapExpectDone(key) { const H = _simHeap; if (H && H.expects) H.expects.delete(key); }
 // Whether `bytes` more fit the heap (its free blocks, the room past its top,
 // the memory grown now as needed); true without a heap (plain arrays then).
 // For big optional allocations (a population's reservation): an array the

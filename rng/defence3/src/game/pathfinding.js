@@ -21,14 +21,12 @@ function _resetPathBudgetTrackingPerTick() {
 }
 
 
-
 function _getPlayerAstarBudgetRemaining(owner) {
     playerResourceBatchFlush();
     let pid = _normalizeOwnerId(owner);
     if (pid < 0 || !players[pid]) return 0;
     return Number(players[pid].astar) || 0;
 }
-
 
 
 // Movement spends A* on every tile step of every unit. Apply those spends
@@ -122,10 +120,6 @@ function _makeFallbackPathForUnit(u, sx, sy, ex, ey, cmd = CMD_MOVING, src = 'fa
 // A waiting unit's look again (looks wait for its retry tick): every
 // NAV_GOAL_RECHECK_TICKS ticks at its own phase (by id).
 const NAV_GOAL_RECHECK_TICKS = 256;
-function _navGoalRecheckTick(u) {
-    const P = NAV_GOAL_RECHECK_TICKS, ph = (((gameTime + (u.id | 0)) % P) + P) % P;
-    return gameTime + P - ph;
-}
 // A unit with a pending target (_pendingPathTarget pt: { gx, gy, cmd, src },
 // and the navigation's state of it: sub, the tick of the helpers' answer;
 // at, the closest tile it heads for; ver, the build it waits under), O(1):
@@ -287,7 +281,6 @@ function _recordAstarUsage(owner, usedNodes, unit = null, sourceTag = null, unit
 let _astarUsageIndex = new WeakMap(), _astarUsageIndexTick = -1;
 
 
-
 function _newPathfindPerfTick() {
     return {
         tick: gameTime,
@@ -434,8 +427,6 @@ function getPathfindingPerfSnapshot() {
 }
 
 
-
-
 window.getPathfindingPerfSnapshot = getPathfindingPerfSnapshot;
 
 // Where combat units may stand changes with the path topology and when a
@@ -466,42 +457,6 @@ function _bumpPathTopologyVersion() {
     if (sharedPathCache.size > 0) sharedPathCache.clear();
     if (sharedPartialPathCache.size > 0) sharedPartialPathCache.clear();
 }
-
-function _isPathCacheExpired(entry, ttlTicks) {
-    if (!entry) return true;
-    if (entry.version !== pathTopologyVersion) return true;
-    return (gameTime - entry.tick) > ttlTicks;
-}
-
-
-
-
-
-
-
-
-function _trimPathCacheIfNeeded(cacheMap, maxEntries) {
-    if (cacheMap.size <= maxEntries) return;
-    if (cacheMap.size <= (maxEntries + PATH_CACHE_TRIM_CHUNK)) return;
-    let removeCount = Math.max(PATH_CACHE_TRIM_CHUNK, cacheMap.size - maxEntries);
-    for (let k of cacheMap.keys()) {
-        cacheMap.delete(k);
-        removeCount--;
-        if (removeCount <= 0) break;
-    }
-}
-
-function _resolveMovementProfile(ignoreWalls, canWalk, cacheProfileHint = null) {
-    if (cacheProfileHint) return cacheProfileHint;
-    if (ignoreWalls) return 'ignore_walls';
-    if (!canWalk) return 'ground';
-    if (canWalk === _collectorCanWalk) return 'collector';
-    if (canWalk && canWalk._pathProfileKey) return canWalk._pathProfileKey;
-    return null;
-}
-
-
-
 
 
 // Cloud tower tile cache G�� keyed by (gy*GRID_W+gx), invalidated by pathTopologyVersion
@@ -541,14 +496,6 @@ function cloudPairAdjacencyDirty(t) {
         // would mark tiles the others do not; the dirty set is hashed.)
         if (d && d.pairId === def.pairId && Number.isFinite(c.gx) && Number.isFinite(c.gy) && getTileEntityRef(c.gx, c.gy) === c) requestAdjacencyRecalc(c.gx, c.gy, 1);
     }
-}
-// Whether owner has a live cloud tower of this type (the cloud set, not a
-// walk of every tower).
-function cloudTowerOwned(owner, type) {
-    if (!_cloudTablesCurrent()) _rebuildCloudTileCache();
-    // (Each by the tile table: a tower gone without its leave counted on one peer only.)
-    for (const t of _cloudSet) if (t._stT >= 0 && !t.dead && getTileEntityRef(t.gx, t.gy) === t && t.owner === owner && t.type === type && t.energy > 0) return true;
-    return false;
 }
 // A restore: the cloud tables made again from the towers as restored (the set held
 // the objects of before, the live towers missing: a placement check differed).
@@ -623,16 +570,9 @@ function _getCloudTowerFast(gx, gy, owner) {
 }
 
 
-
-
-
-
-
-
 function getCloudTowerAt(gx, gy, owner = null) {
     return _getCloudTowerFast(gx, gy, owner);
 }
-
 
 
 function canUnitOccupyTile(unit, gx, gy) {
@@ -670,8 +610,6 @@ function isWalkableTileFor(unit, gx, gy) {
 }
 
 
-
-
 let _airWall = null, _cloudSig = 0, _cloudSigVer = -1, _cloudSigTables = null;
 function _airWallTable() {
     // (One made before the wasm heap was up (a plain array): made again in it, where the kernels read it.)
@@ -681,9 +619,6 @@ function _airWallTable() {
     }
     return _airWall;
 }
-
-
-
 
 
 // The live route for a destination (created on first use).
@@ -762,8 +697,5 @@ function unitDisplayPath(u) {
     }
     return p;
 }
-
-
-
 
 

@@ -265,58 +265,6 @@ SIM_KERNELS[SIM_KERNEL_MOVE_OCCUPANCY] = function(R,P,c){
     }finally{Atomics.store(D,j,e);Atomics.notify(D,j);}
 };
 
-// One tick of an armed mover (see simMoveTryArm in unit.js): Unit.update
-// for a unit marching along its path with nothing to react to, straight on
-// the columns. It keeps a window of the path's nodes (mvNodes, path
-// indices mvBase..), follows it like followPath and _followPathStep (the
-// node scan when its tile or node changed, corridor and lane targets, the
-// arrival step), checks the floor of a tile it enters and, for shooters and
-// attack-movers, whether anything hostile may be in reach (per-block
-// counts). Anything else leaves the whole tick to Unit.update: the kernel
-// works on locals and writes nothing then (mvOn 0, mvOut 0). Written:
-// position, speed, path index, node steps taken (mvSpent, charged by the
-// main thread) and mvOut: 1 moved, 3 moved into another tile, 4 into a
-// wall tile (x, y not yet quantized; the main thread pushes it out).
-// Flow navigation (see flownav.js): the next tile from t toward dest on its
-// profile's routing atlas, -1 none.
-// The flow look-ahead of a unit (unit state columns LC, its record
-// LC.mvNav[s * SIM_NAV_STRIDE ..]: the cache key T tile, D destination, V
-// navigation build, W nearby walls, G
-// the route's kind (3: on the atlas, the only one), then N1, N2, Far << 1 | Open; slot s) at tile tl
-// = (gx, gy) toward dk, for the movement kernel and Unit._followNavNode
-// alike: the next tile n1 (a wall the navigation predates in the way: the
-// open side neighbour toward where the flow leads past it), the one after
-// (n2), and on open ground up to 6 tiles ahead (Far; Open 1). Cached per
-// tile; a new build or a nearby wall change makes it again when the unit
-// next steers. 1: in LC; 0: no way there; -1: walled in on every side; -2:
-// a step that is not to a neighbouring tile (a bad build).
-// Flow movement steers (the look-ahead, the side offset, the crowd) when it
-// has no steer that holds: a steer (the record unit.mvSteer, mv.rs SR and
-// STEER_TICKS) holds until the unit comes within a step of its target point
-// (the look's far tile and side offset), enters that tile, leaves the
-// look's 8x8 wall block or finds its walls changed, or its look is
-// answered; within 64 tiles of the destination also by time (8 base ticks,
-// 4 within 8 tiles: the arrival in a crowd, by the distance made good
-// since the last timed steer). Between steers it heads for the target
-// point from wherever it is, sliding along a wall it runs into (then it
-// steers next step).
-// Tile n's column and row, n a step from tile t (column tx, row ty): a
-// side neighbour's from the difference, anything else (a portal's pair)
-// divided out.
-function _simStepX(n, t, tx, W) {
-    const d = n - t;
-    if (d === W || d === -W) return tx;
-    if (d === 1 && tx + 1 < W) return tx + 1;
-    if (d === -1 && tx > 0) return tx - 1;
-    return n % W;
-}
-function _simStepY(n, t, tx, ty, W) {
-    const d = n - t;
-    if (d === W) return ty + 1;
-    if (d === -W) return ty - 1;
-    if ((d === 1 && tx + 1 < W) || (d === -1 && tx > 0)) return ty;
-    return (n - n % W) / W;
-}
 // The look-ahead's wall key at tile (gx, gy): the wall change counts of the
 // 3x3 blocks of 8 tiles around it (WBLK; its walls within 8 tiles), else
 // the global wall version.
@@ -350,12 +298,6 @@ function _simWallStepOut(partL, W, t, tx, ty) {
         return n;
     }
     return -1;
-}
-// _simOpenBlock at column x, row y.
-function _simOpenBlockXY(WALL, x, y, W, H) {
-    if (x < 1 || y < 1 || x >= W - 1 || y >= H - 1) return false;
-    for (let yy = y - 1; yy <= y + 1; yy++) { const r = yy * W; if (WALL[r + x - 1] | WALL[r + x] | WALL[r + x + 1]) return false; }
-    return true;
 }
 
 function _simAreaNear(OFF, NB, a, b, k) {
@@ -428,14 +370,7 @@ SIM_KERNELS[SIM_KERNEL_MOVE_STEP] = function (R, P, chunk) {
     if (_simMoveWasm(R, P)) { _simWasmX.mv_step(_simWasmArgsW, s0, end); return; }
     _simNoWasm('MOVE_STEP');
 };
-// The arrays of every navigation profile's build under a name (flownav.js
-// binds them as nav.<profile>.<name>), and their walls: the ground's, the
-// air's, a walk class's (mv.cwall.<profile>, see _navClassWalls).
-// (Kept until a binding changes in this thread, or another registry is
-// passed: each kernel job built them from ~80 string keys, ~5 ms a tick of
-// the movement kernels' time at 200k.)
-const _simNavArraysCache = new Map();
-let _simNavArraysR = null, _simNavArraysBinds = -1;
+let _simNavArraysBinds = -1;
 
 // The movement kernel in passes over the chunk, each a function of its own
 // (compiled on its own: a section first taken, e.g. the flow section at a
@@ -718,7 +653,7 @@ const _simSpatialOrder = { cap: 0 };
 // ends in. The keys must be bound (spatial.keys.<keySlot>) by the caller.
 // (The digit's bits and the entries a partition: 8 / 4096; 11 / 16384 (two passes for a 20-bit key) measured slower, the
 // wider histograms and their single-job prefix: tests/test-runs/census-20261106/ab.)
-const SIM_ORDER_BITS = 8, SIM_ORDER_PART = 4096;
+const SIM_ORDER_PART = 4096;
 // (keySlot: the name the keys are bound under, so that callers sorting
 // different key arrays each keep theirs bound.)
 function simSpatialStableOrder(keys, count, maxKey, keySlot = 0) {
@@ -747,7 +682,6 @@ function simSpatialStableOrder(keys, count, maxKey, keySlot = 0) {
     }
     return flip ? S.b : S.a;
 }
-
 
 
 // Frame ownership: only the simulation writes a buffer until this job joins.
@@ -2152,7 +2086,6 @@ SIM_KERNELS[SIM_KERNEL_DEAD_MARK] = function (R, P, chunk) { _simRust(_simDeadMa
 const _simVisSpreadW = _simWK(['vis.useed', 'vis.ulist', 'vis.ucnt', 'vt.aok', 'vt.aoff', 'vt.anb', 'vis.urem', 'vis.ubufB', 'vis.ucur', 'vis.ubufA', 'vis.ubufC', 'vis.ust',
     'vis.uprev', 'vis.uprevn', 'vis.uplus', 'vis.uminus', 'vis.udiff']);
 SIM_KERNELS[SIM_KERNEL_VIS_SPREAD] = function (R, P, chunk) { _simRust(_simVisSpreadW, P, chunk, 'k_vis_spread', 'VIS_SPREAD'); };
-
 
 
 // The state hash's units (utils_snapshot.js snapTickHash): one slice of the

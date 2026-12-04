@@ -669,11 +669,6 @@ function setAssetEditorFrame(nextFrame) {
     renderAssetEditor();
 }
 
-function shiftAssetEditorLayer(delta) {
-    assetEditorState.activeLayer = clampAssetEditorValue(assetEditorState.activeLayer + delta, 0, ASSET_EDITOR_VOXEL_HEIGHT - 1);
-    renderAssetEditorLayerControls();
-    renderAssetEditorVoxelCanvas();
-}
 
 function selectAssetEditorKey(key) {
     assetEditorState.selectedKey = key;
@@ -683,50 +678,6 @@ function selectAssetEditorKey(key) {
     renderAssetEditor();
 }
 
-function bindAssetEditorVoxelCanvas(canvas) {
-    let applyAtEvent = (ev, mode) => {
-        let hit = getAssetEditorVoxelHit(canvas, ev.clientX, ev.clientY);
-        if (!hit) return;
-        updateAssetEditorFrameData((data) => {
-            let key = makeAssetEditorVoxelKey(hit.vx, hit.vy, assetEditorState.activeLayer);
-            if (mode === 'erase') data.voxels.delete(key);
-            else data.voxels.set(key, assetEditorState.selectedColor);
-        });
-        renderAssetEditorPreview();
-        renderAssetEditorVoxelCanvas();
-    };
-
-    canvas.addEventListener('contextmenu', (ev) => ev.preventDefault());
-    canvas.addEventListener('pointerdown', (ev) => {
-        ev.preventDefault();
-        canvas.setPointerCapture(ev.pointerId);
-        assetEditorState.dragPaint = { pointerId: ev.pointerId, mode: ev.button === 2 ? 'erase' : assetEditorState.selectedTool };
-        applyAtEvent(ev, assetEditorState.dragPaint.mode);
-    });
-    canvas.addEventListener('pointermove', (ev) => {
-        if (!assetEditorState.dragPaint || assetEditorState.dragPaint.pointerId !== ev.pointerId) return;
-        applyAtEvent(ev, assetEditorState.dragPaint.mode);
-    });
-    let release = (ev) => {
-        if (!assetEditorState.dragPaint || assetEditorState.dragPaint.pointerId !== ev.pointerId) return;
-        assetEditorState.dragPaint = null;
-        try { canvas.releasePointerCapture(ev.pointerId); } catch { }
-    };
-    canvas.addEventListener('pointerup', release);
-    canvas.addEventListener('pointercancel', release);
-}
-
-function getAssetEditorVoxelHit(canvas, clientX, clientY) {
-    if (!assetEditorState.voxelCanvasMetrics) return null;
-    let rect = canvas.getBoundingClientRect();
-    let metrics = assetEditorState.voxelCanvasMetrics;
-    let x = clientX - rect.left;
-    let y = clientY - rect.top;
-    if (x < metrics.originX || y < metrics.originY || x > metrics.originX + metrics.size || y > metrics.originY + metrics.size) return null;
-    let vx = clampAssetEditorValue((x - metrics.originX) / metrics.cellSize, 0, ASSET_EDITOR_VOXEL_WIDTH - 1);
-    let vyFromTop = clampAssetEditorValue((y - metrics.originY) / metrics.cellSize, 0, ASSET_EDITOR_VOXEL_DEPTH - 1);
-    return { vx, vy: (ASSET_EDITOR_VOXEL_DEPTH - 1) - vyFromTop };
-}
 
 function ensureAssetEditorPreviewRenderer() {
     if (assetEditorState.previewRenderer || assetEditorState.previewRendererFailed) return assetEditorState.previewRenderer;
@@ -954,12 +905,6 @@ function renderAssetEditorVoxelTools() {
     if (eraseBtn) eraseBtn.className = assetEditorState.selectedTool === 'erase' ? 'active' : '';
 }
 
-function renderAssetEditorLayerControls() {
-    let range = document.getElementById('asset-editor-layer-range');
-    let label = document.getElementById('asset-editor-layer-label');
-    if (range) range.value = String(assetEditorState.activeLayer);
-    if (label) label.textContent = `Layer ${assetEditorState.activeLayer} / ${ASSET_EDITOR_VOXEL_HEIGHT - 1}`;
-}
 
 function renderAssetEditorBaseControls() {
     let shapeRow = document.getElementById('asset-editor-base-shape-row');
@@ -1231,15 +1176,6 @@ function clearAssetEditorCurrentFrame() {
     renderAssetEditorPreview();
 }
 
-function clearAssetEditorActiveLayer() {
-    updateAssetEditorFrameData((data) => {
-        for (let vx = 0; vx < ASSET_EDITOR_VOXEL_WIDTH; vx++) {
-            for (let vy = 0; vy < ASSET_EDITOR_VOXEL_DEPTH; vy++) data.voxels.delete(makeAssetEditorVoxelKey(vx, vy, assetEditorState.activeLayer));
-        }
-    });
-    renderAssetEditorVoxelCanvas();
-    renderAssetEditorPreview();
-}
 
 function openAssetEditor(startKey) {
     let overlay = document.getElementById('asset-editor-overlay');

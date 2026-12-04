@@ -138,7 +138,7 @@ function simPresentationStart() {
     simPresentationStop();
     if (!SIM_PAR_SHARED || typeof Worker !== 'function') return false;
     const base = self.SIM_WORKER_BASE || location.href;
-    const worker = new Worker(new URL('presentation_worker.js?v=20261124-a' + (self.SIM_NO_PRESENT ? '&present=0' : '') + (self.SIM_PRES_HELPERS >= 0 ? '&ph=' + self.SIM_PRES_HELPERS : ''), base).href);
+    const worker = new Worker(new URL('presentation_worker.js?v=20261204-ui' + (self.SIM_NO_PRESENT ? '&present=0' : '') + (self.SIM_PRES_HELPERS >= 0 ? '&ph=' + self.SIM_PRES_HELPERS : ''), base).href);
     const p = _simPresentation = { worker, epoch:_simEpoch, generation:++_simPresentationGeneration,
         timer:0, job:null, meta:null, projectileJob:null, projectileAt:0,
         structures:null, cells:null, columns:null, sourceBuffer:null, strings:0, revision:0 };
@@ -247,15 +247,6 @@ function _simPresentAngles(p, F) {
     }
     if (!p.angleRev) p.angleRev = new Int32Array(new SharedArrayBuffer(4));
     return p.angles;
-}
-// A tower turned (tower.js, as it aims).
-function simPresentTowerAngle(t) {
-    const p = _simPresentation, A = p ? p.angles : null;
-    if (!A) return;
-    const s = _simStructSlots.slotOfLive(t);
-    if (!(s >= 0 && s < A.length)) return;
-    const v = Math.fround(Number(t.angle) || 0);
-    if (A[s] !== v) { A[s] = v; p.angleDirty = true; }
 }
 // The turrets that turned this step (tower.js towersTick: k_tower_fire's
 // tiles and angles), by the tile's slot.
@@ -396,13 +387,6 @@ function _simStructLog(p) {
     if (p.slog && !simHeapHas(p.slog.ring)) p.slog = null;
     if (!p.slog) { p.slog = { ring: simHeapArray(Int32Array, SIM_STRUCT_LOG), cur: simHeapArray(Int32Array, 4).fill(0) }; p.slog.cur[2] = ++_simStructLogN; }
     return p.slog;
-}
-function _simStructLogPut(p, L, n) {
-    const W = _simStructLog(p);
-    if (!W || !(n > 0)) return;
-    const R = W.ring, m = SIM_STRUCT_LOG - 1, i0 = W.cur[0];
-    for (let i = 0; i < n; i++) R[(i0 + i) & m] = L[i];
-    Atomics.store(W.cur, 0, (i0 + n) | 0);
 }
 function _simStructLogAll(p) { const W = _simStructLog(p); if (W) Atomics.add(W.cur, 1, 1); }
 // The tick's structure changes (the tile journal's entries since the last publish, the marked tiles): their slots and

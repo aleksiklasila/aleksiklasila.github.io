@@ -1,7 +1,6 @@
 // Presentation-only range union shared by the Canvas and instanced WebGL paths.
 let rangeBoundaryCache = { grid: null, areas: null, signature: '', lines: [], path: null };
 const RANGE_AREA_HOLD_MS = 1000;
-let rangeAreaEdges = new WeakMap();
 let rangeClippedCache = { lines: null, key: '', result: [] };
 const rangeCanvasPaths = new WeakMap();
 const areaCoveragePaths = new WeakMap();

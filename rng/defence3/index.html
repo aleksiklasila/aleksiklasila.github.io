@@ -9,7 +9,7 @@
          GitHub Pages cannot send itself): SharedArrayBuffer for the simulation
          workers. The first visit reloads once. Must be the first script. -->
     <script src="./coi-serviceworker.min.js"></script>
-    <link rel="stylesheet" href="./style/style.css?v=20261123-c">
+    <link rel="stylesheet" href="./style/style.css?v=20261204-ui">
     <link rel="stylesheet" href="./style/bottom_bar.css?v=20261123-d">
     <link rel="stylesheet" href="./style/scrollbars.css?v=20261025-st1">
 </head>
@@ -399,7 +399,6 @@
                 <button id="btn-research-matrix-close"
                     style="background:#252525; border:1px solid #555; color:#ddd; cursor:pointer; font-size:12px; padding:4px 8px; border-radius:4px;">Close</button>
             </div>
-            <div class="help-mode">Preview helper only: research levels are shared and not tied to thing level.</div>
             <div id="research-matrix-json" role="region" aria-label="Research matrix table"></div>
         </div>
     </div>
@@ -559,6 +558,18 @@
                         <tr>
                             <td><span class="kbd">Ctrl</span> or <span class="kbd">Shift</span> + hover</td>
                             <td>Show hover text (tooltips), including slider details such as per-level research stats</td>
+                        </tr>
+                        <tr>
+                            <td><span class="kbd">Left Click</span> / Drag on a slider</td>
+                            <td>Set the slider's value</td>
+                        </tr>
+                        <tr>
+                            <td><span class="kbd">Right Click</span> on a slider</td>
+                            <td>Type a number instead (shown as min / value / max): <span class="kbd">Enter</span> or a click elsewhere sets it (kept within min and max), <span class="kbd">Esc</span> cancels</td>
+                        </tr>
+                        <tr>
+                            <td><span class="kbd">Shift</span> / <span class="kbd">Ctrl</span> / <span class="kbd">Cmd</span> + <span class="kbd">Left Click</span> on a research thing</td>
+                            <td>Add or remove it from the research selection (in game and in the main menu's Starting Resources): shared stats get one slider</td>
                         </tr>
                         <tr>
                             <td>
@@ -881,75 +892,75 @@
 
     <script src="./plotly-2.35.2.min.js"></script>
     
-    <script src="./src/sim/sim_parallel.js?v=20261108-st6"></script>
+    <script src="./src/sim/sim_parallel.js?v=20261204-ui"></script>
     <script src="./src/sim/sim_wasm_bin.js?v=20261124-occ"></script>
     <script src="./src/sim/sim_wasm64_bin.js?v=20261102-c"></script>
-    <script src="./src/sim/sim_wasm.js?v=20261025-st1"></script>
-    <script src="./src/sim/sim_occupancy.js?v=20261124-occ"></script>
+    <script src="./src/sim/sim_wasm.js?v=20261204-ui"></script>
+    <script src="./src/sim/sim_occupancy.js?v=20261204-ui"></script>
     <script src="./src/sim/sim_traffic.js?v=20261025-st1"></script>
-    <script src="./src/sim/sim_unit_state.js?v=20261125-rl"></script>
-    <script src="./src/utils/utils_common.js?v=20261025-st1"></script>
+    <script src="./src/sim/sim_unit_state.js?v=20261204-ui"></script>
+    <script src="./src/utils/utils_common.js?v=20261204-ui"></script>
     <script src="./src/utils/assign_nearest.js?v=20261024-cells"></script>
     <script src="./src/utils/id_codec.js?v=20261116-enc"></script>
     <script src="./src/utils/utils_file_io.js?v=20261025-st1"></script>
     <script src="./src/audio_visual/menu_actions.js?v=20261025-st1"></script>
     <script src="./src/utils/utils_net_quality.js?v=20261025-st1"></script>
-    <script src="./src/utils/utils_networking.js?v=20261102-e"></script>
-    <script src="./src/utils/utils_snapshot.js?v=20261119-ub1"></script>
+    <script src="./src/utils/utils_networking.js?v=20261204-ui"></script>
+    <script src="./src/utils/utils_snapshot.js?v=20261204-ui"></script>
     <script src="./src/utils/utils_snapblock.js?v=20261119-ub1"></script>
     <script src="./src/utils/utils_resync.js?v=20261120-ck1"></script>
     <script src="./src/utils/utils_checkpoint.js?v=20261120-ck1"></script>
     <script src="./src/utils/utils_host_migration.js?v=20261025-st1"></script>
     <script src="./src/utils/utils_storage.js?v=20261025-st1"></script>
 
-    <script src="./src/data/data_static.js?v=20261124-occ"></script>
-    <script src="./src/data/data_dynamic.js?v=20261124-occ"></script>
-    <script src="./src/data/data_state.js?v=20261105-rl"></script>
+    <script src="./src/data/data_static.js?v=20261204-ui"></script>
+    <script src="./src/data/data_dynamic.js?v=20261204-ui"></script>
+    <script src="./src/data/data_state.js?v=20261204-ui"></script>
 
     <script src="./src/audio_visual/visibility_history.js?v=20261025-st1"></script>
-    <script src="./src/audio_visual/range_overlay.js?v=20261025-st1"></script>
-    <script src="./src/audio_visual/selection_overlay.js?v=20261025-st1"></script>
+    <script src="./src/audio_visual/range_overlay.js?v=20261204-ui"></script>
+    <script src="./src/audio_visual/selection_overlay.js?v=20261204-ui"></script>
     <script src="./src/audio_visual/postprocess3d.js?v=20261025-st1"></script>
     <script src="./src/audio_visual/renderer3d.js?v=20261125-fx"></script>
-    <script src="./src/audio_visual/renderer2d.js?v=20261124-a"></script>
+    <script src="./src/audio_visual/renderer2d.js?v=20261204-ui"></script>
     <script src="./src/audio_visual/side_visualizations.js?v=20261025-st1"></script>
     <script src="./src/audio_visual/effects3d.js?v=20261123-c"></script>
-    <script src="./src/audio_visual/renderer.js?v=20261125-gl"></script>
-    <script src="./src/audio_visual/audio.js?v=20261123-d"></script>
+    <script src="./src/audio_visual/renderer.js?v=20261204-ui"></script>
+    <script src="./src/audio_visual/audio.js?v=20261204-ui"></script>
     <script src="./src/audio_visual/jukebox.js?v=20261025-st1"></script>
     <script src="./src/audio_visual/page_guards.js?v=20261025-st1"></script>
     <script src="./src/audio_visual/hover_text.js?v=20261025-st1"></script>
-    <script src="./src/audio_visual/count_bars.js?v=20261025-st1"></script>
-    <script src="./src/audio_visual/hud.js?v=20261123-h"></script>
-    <script src="./src/audio_visual/info_pack_fields.js?v=20261101-b"></script>
-    <script src="./src/audio_visual/info_panel_static.js?v=20261123-g"></script>
+    <script src="./src/audio_visual/count_bars.js?v=20261204-ui"></script>
+    <script src="./src/audio_visual/hud.js?v=20261204-ui"></script>
+    <script src="./src/audio_visual/info_pack_fields.js?v=20261204-ui"></script>
+    <script src="./src/audio_visual/info_panel_static.js?v=20261204-ui"></script>
     <script src="./src/audio_visual/info_research_static.js?v=20261123-d"></script>
-    <script src="./src/audio_visual/bottom_bar.js?v=20261123-h"></script>
+    <script src="./src/audio_visual/bottom_bar.js?v=20261204-ui"></script>
 
-    <script src="./src/game/chunk.js?v=20261105-rl2"></script>
+    <script src="./src/game/chunk.js?v=20261204-ui"></script>
     <script src="./src/game/map.js?v=20261025-st1"></script>
-    <script src="./src/game/pathfinding.js?v=20261125-dp"></script>
-    <script src="./src/game/flownav.js?v=20261125-path"></script>
+    <script src="./src/game/pathfinding.js?v=20261204-ui"></script>
+    <script src="./src/game/flownav.js?v=20261204-ui"></script>
     <script src="./src/game/player.js?v=20261025-st1"></script>
 
-    <script src="./src/things/barrack.js?v=20261124-occ"></script>
-    <script src="./src/things/unit.js?v=20261125-gl"></script>
-    <script src="./src/things/worker.js?v=20261105-rl2"></script>
+    <script src="./src/things/barrack.js?v=20261204-ui"></script>
+    <script src="./src/things/unit.js?v=20261204-ui"></script>
+    <script src="./src/things/worker.js?v=20261204-ui"></script>
     <script src="./src/things/particle.js?v=20261123-a"></script>
-    <script src="./src/things/projectile.js?v=20261025-st1"></script>
-    <script src="./src/things/things_utils.js?v=20261105-rl2"></script>
-    <script src="./src/things/tower.js?v=20261105-rl2"></script>
+    <script src="./src/things/projectile.js?v=20261204-ui"></script>
+    <script src="./src/things/things_utils.js?v=20261204-ui"></script>
+    <script src="./src/things/tower.js?v=20261204-ui"></script>
 
-    <script src="./src/main.js?v=20261124-occ"></script>
+    <script src="./src/main.js?v=20261204-ui"></script>
     <script src="./src/utils/utils_solo_snapshot.js?v=20261125-dead"></script>
 
     <script src="./src/sim/sim_frame.js?v=20261125-dt"></script>
     <script src="./src/sim/sim_frame_world.js?v=20261124-a"></script>
-    <script src="./src/sim/sim_presentation.js?v=20261124-a"></script>
-    <script src="./src/sim/sim_shadow.js?v=20261025-st1"></script>
+    <script src="./src/sim/sim_presentation.js?v=20261204-ui"></script>
+    <script src="./src/sim/sim_shadow.js?v=20261204-ui"></script>
     <script src="./src/sim/sim_rebase_bin.js?v=20261025-st1"></script>
     <script src="./src/sim/sim_rebase.js?v=20261025-st1"></script>
-    <script src="./src/sim/sim_client.js?v=20261125-dt"></script>
+    <script src="./src/sim/sim_client.js?v=20261204-ui"></script>
 
     <script src="./src/bootstrap.js?v=20261025-st1"></script>
     <script src="./src/debug/load_metrics.js?v=20261025-st1"></script>
