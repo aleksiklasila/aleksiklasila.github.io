@@ -93,6 +93,12 @@
                 occ += smoothstep(0.004, 0.05, closer) * range;
             }
             float ao = 1.0 - occ / float(${taps});
+            // Faded out where a tile is small on the screen (full from ~24
+            // pixels a tile, none from ~8): its fixed world radius there
+            // covers whole buildings, which went darker as the view zoomed
+            // out (by up to half), and darker than the far pictures that
+            // take over from them (flat depth: never occluded).
+            ao = mix(1.0, ao, smoothstep(8.0, 24.0, uProjScale / z0));
             outAo = vec4(ao, ao, ao, 1.0);
         }`;
 

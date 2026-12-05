@@ -24,11 +24,57 @@
     // A unit's claim depth (drawUnitClaims): by its slot (the vertex), the
     // later slot nearer, as the sprites' own draw order puts it on top; steps
     // of 2^-23, exact in a 24-bit depth buffer (8M slots).
+    // (CSS pixels of a structure's footprint from which it is a middle model:
+    // STRUCT_MID_GLSL; Defence3Renderer3D.midModelPx overrides.)
+    const STRUCT_MID_PX = 6;
     const CLAIM_HASH_GLSL = `float claimDepth(int slot) {
                         return 1. - float(slot + 1) / 8388608.;
                     }
                     ivec2 claimCell(vec4 clip, ivec2 cells) {
                         return ivec2(floor((clip.xy / clip.w * .5 + .5) * vec2(cells)));
+                    }`;
+    // A structure drawn as its middle model rather than its sprite: as big
+    // on the screen as uSelMidPx (its tile's footprint, CSS pixels) or more,
+    // each structure's own threshold spread over +/-20% by its tile and kind
+    // (a whole field does not change at once), on the screen (the detail
+    // split's margins). Evaluated per frame in both vertex shaders, the
+    // models' and the sprites': every structure is exactly one of the two,
+    // at once as the camera moves (the page's selection was held to the
+    // next tick: things crossed the line late and popped), and nothing is
+    // done per structure on the page. uSelVP is the camera's (the shadow
+    // map draws the same models with its own).
+    // (Structures' middle models are drawn by chunks of this many tiles square.)
+    const STRUCT_CHUNK = 32;
+    const STRUCT_MID_GLSL = `uniform mat4 uSelVP;
+                    uniform vec4 uSelView;
+                    uniform float uSelMidPx;
+                    uniform vec2 uSelCss;
+                    float structMidFraction(int gx, int gy, int kind) {
+                        uint h = (uint(gx) * 0x1f123bb5u) ^ (uint(gy) * 0x5f356495u) ^ (uint(kind + 1) * 0x6c8e9cf5u);
+                        h = (h ^ (h >> 16)) * 0x7feb352du;
+                        h = (h ^ (h >> 15)) * 0x846ca68bu;
+                        return float((h ^ (h >> 16)) >> 8) / 16777216.;
+                    }
+                    // (One expression, no abs(): ANGLE's D3D11 compiler failed on
+                    // this with early returns and abs ("Abs modifier not allowed")
+                    // and its unoptimized retry drew no sprites at all.)
+                    // (heightRatio: the model's height over its footprint, as baked
+                    // (the catalog's shape rows): its size on the screen is the
+                    // larger of its footprint and its height there, so a tall tower,
+                    // whose picture blended from captures is the least like it, is
+                    // a model for longer.)
+                    bool structMid(vec2 p, int kind, float edgeHeight, float heightRatio) {
+                        vec4 c = uSelVP * vec4(p.x, .02, p.y, 1.);
+                        vec4 top = uSelVP * vec4(p.x, .02 + .94 * heightRatio, p.y, 1.);
+                        float w = max(c.w, 1e-6);
+                        vec3 n = c.xyz / w;
+                        float scale = uSelView.x / w, margin = scale * 2. / uSelView.w;
+                        vec2 a = max(n.xy, -n.xy);
+                        vec2 rise = (top.xy / max(top.w, 1e-6) - n.xy) * uSelCss * .5;
+                        float extent = max(.94 * scale, length(rise));
+                        float need = uSelMidPx / (.8 + .4 * structMidFraction(int(floor(p.x)), int(floor(p.y)), kind));
+                        return uSelMidPx > 0. && c.w > 0. && top.w > 0. && n.z >= -1. && n.z <= 1. && a.x <= uSelView.y + margin
+                            && a.y <= uSelView.z + margin * max(1., edgeHeight) && extent >= need;
                     }`;
     // (feedback: the vertex outputs a transform feedback writes, interleaved.)
     // (deferLink: the link not waited for: linkProgramChecked once COMPLETION_STATUS_KHR says it is done.)
@@ -3737,6 +3783,103 @@
             return this.figureSlotProgram = program;
         }
 
+        // The figure program for the structures' middle models (drawColumnModels,
+        // _cmStructGpu): a group's instances are the slots of a style's
+        // structures; each instance's record made here from the columns, and
+        // the instance culled unless STRUCT_MID_GLSL picks it (and it is alive,
+        // seen, not a close model). null where it cannot be made.
+        ensureFigureStructProgram() {
+            if (this.figureStructProgram !== undefined) return this.figureStructProgram;
+            this.figureStructProgram = null;
+            const gl = this.gl, src = this.figureSources;
+            if (!src) return null;
+            const attrs = `
+                layout(location=3) in vec4 m0;
+                layout(location=4) in vec4 m1;
+                layout(location=5) in vec4 m2;
+                layout(location=6) in vec4 m3;
+                layout(location=7) in vec3 color;
+                layout(location=8) in float alpha;
+                layout(location=9) in float moveAmount;
+                layout(location=10) in float phaseIn;
+                layout(location=11) in vec3 trim;
+                layout(location=12) in float light;
+                layout(location=13) in vec4 detail;
+                layout(location=14) in float atlasLayer;
+                layout(location=15) in float statusLayer;`;
+            const slot = `
+                layout(location=3) in float aSlot;
+                layout(location=13) in vec4 detail;
+                uniform highp sampler2D uSX, uSY, uSAngle, uSEnergy, uSAmount, uSVis;
+                uniform highp isampler2D uSOwner, uSFlags, uSKind;
+                uniform highp usampler2D uSAlive, uSMask, uSOcc;
+                uniform int uSW, uSFull, uSGroup;
+                uniform float uSTile, uSLightNorm, uSStatus, uSEdgeHeight, uSHeightRatio;
+                uniform vec2 uSScale;
+                uniform vec3 uSTint;
+                uniform vec3 uSColors[9];
+                uniform float uSLayers[9];
+                ${STRUCT_MID_GLSL}
+                vec4 m0, m1, m2, m3;
+                vec3 color, trim;
+                float alpha, moveAmount, phaseIn, light, atlasLayer, statusLayer;
+                bool sCulled;
+                // uSGroup: 1 turns (a tower's angle), 2 sinks when a unit is
+                // on it, 4 / 8 only while its amount is above / at zero (a
+                // mine's two codes: its slot is in both groups).
+                void fetchStructSlot() {
+                    int s = int(aSlot + .5);
+                    ivec2 t = ivec2(s % uSW, s / uSW);
+                    sCulled = true;
+                    float x = texelFetch(uSX, t, 0).r / uSTile, z = texelFetch(uSY, t, 0).r / uSTile;
+                    int kind = texelFetch(uSKind, t, 0).r;
+                    if (texelFetch(uSAlive, t, 0).r == 0u || kind == 6) return;
+                    if (kind < 4 && texelFetch(uSEnergy, t, 0).r <= 0.) return;
+                    if (texelFetch(uSMask, t, 0).r == 255u) return;
+                    if ((uSGroup & 12) != 0 && ((uSGroup & 4) != 0) != (texelFetch(uSAmount, t, 0).r > 0.)) return;
+                    int flags = texelFetch(uSFlags, t, 0).r;
+                    bool remembered = (flags & 4194304) != 0;
+                    float vis = uSFull != 0 ? 1. : texelFetch(uSVis, ivec2(floor(vec2(x, z))), 0).r;
+                    if (!remembered && !(vis > 0.)) return;
+                    if (!structMid(vec2(x, z), kind, uSEdgeHeight, uSHeightRatio)) return;
+                    sCulled = false;
+                    float sx = uSScale.x, sy = uSScale.y;
+                    if ((uSGroup & 2) != 0 && texelFetch(uSOcc, t, 0).r != 0u) sy = min(sy, max(.05, min(.14, sy * .25)));
+                    float facing = (uSGroup & 1) != 0 ? 1.5707963267948966 - texelFetch(uSAngle, t, 0).r : 0.;
+                    float c = cos(facing), sn = sin(facing);
+                    m0 = vec4(c * sx, 0., -sn * sx, 0.);
+                    m1 = vec4(0., sy, 0., 0.);
+                    m2 = vec4(sn * sx, 0., c * sx, 0.);
+                    m3 = vec4(x, 0., z, 1.);
+                    int oi = clamp(texelFetch(uSOwner, t, 0).r + 1, 0, 8);
+                    color = uSColors[oi];
+                    alpha = 1.; moveAmount = 0.; phaseIn = 0.;
+                    trim = uSTint;
+                    float lit = remembered ? .14 : min(1., vis / uSLightNorm);
+                    light = remembered ? -1. - lit : lit;
+                    atlasLayer = uSLayers[oi];
+                    statusLayer = uSStatus;
+                }`;
+            if (src.vs.indexOf(attrs) < 0 || src.vs.indexOf('void main() {') < 0) return null;
+            const vs = src.vs.replace(attrs, slot).replace('void main() {', 'void main() {\n                    fetchStructSlot();\n                    if (sCulled) { gl_Position = vec4(2., 2., 2., 1.); return; }');
+            let program;
+            try { program = createProgram(gl, vs, src.fs); } catch (err) { console.warn('[renderer3d] structure middle models on the GPU unavailable:', err && err.message || err); return null; }
+            if (!program) return null;
+            const U = this.figureUniformLocations(program);
+            for (const n of ['SX', 'SY', 'SAngle', 'SEnergy', 'SAmount', 'SVis', 'SOwner', 'SFlags', 'SKind', 'SAlive', 'SMask', 'SOcc', 'SW', 'SFull', 'SGroup',
+                'STile', 'SLightNorm', 'SStatus', 'SEdgeHeight', 'SHeightRatio', 'SScale', 'STint', 'SColors', 'SLayers', 'SelVP', 'SelView', 'SelMidPx', 'SelCss']) U[n] = gl.getUniformLocation(program, 'u' + n);
+            this.figureStructUniforms = U;
+            return this.figureStructProgram = program;
+        }
+        // The selection's uniforms (STRUCT_MID_GLSL), the program in use.
+        _structMidUniforms(U) {
+            const gl = this.gl;
+            gl.uniformMatrix4fv(U.SelVP, false, this.selectViewProjection || this.tmpViewProjection);
+            gl.uniform4f(U.SelView, this.lodProjectionScale || 0, viewW / Math.max(1, this.cssWidth), viewH / Math.max(1, this.cssHeight), Math.max(1, this.cssHeight));
+            gl.uniform1f(U.SelMidPx, this.structGpuOn ? (Defence3Renderer3D.midModelPx ?? STRUCT_MID_PX) : 0);
+            gl.uniform2f(U.SelCss, Math.max(1, this.cssWidth), Math.max(1, this.cssHeight));
+        }
+
         getFigureMesh(key) {
             let mesh = this.figureMeshes.get(key);
             if (mesh) return mesh;
@@ -4147,6 +4290,7 @@
             lookAt(this.tmpView, eye, target, [0, 1, 0]);
             multiplyMatrices(this.tmpViewProjection, this.tmpProjection, this.tmpView);
             invertMatrix4(this.tmpInverseViewProjection, this.tmpViewProjection);
+            (this.selectViewProjection || (this.selectViewProjection = new Float32Array(16))).set(this.tmpViewProjection);
         }
 
         getGroundViewportBounds(snapshot, paddingTiles = 0) {
@@ -6498,14 +6642,15 @@
             let objects = [draw.sample];
             // (A middle-model group of unit slots: its records made on the GPU
             // from the frame's columns, ensureFigureSlotProgram.)
-            const slotGroup = kind && draw.slotGroup ? draw.slotGroup : null;
-            let uniforms = slotGroup ? this.figureSlotUniforms : kind ? this.figureUniforms : this.texturedCubeUniforms;
+            const slotGroup = kind && draw.slotGroup ? draw.slotGroup : null, structGroup = kind && draw.structGroup ? draw.structGroup : null;
+            let uniforms = structGroup ? this.figureStructUniforms : slotGroup ? this.figureSlotUniforms : kind ? this.figureUniforms : this.texturedCubeUniforms;
             // Resolve model fades through MSAA coverage instead of crawling
             // screen-space noise. The full sprite remains underneath the model.
             // The depth-only shadow target is single-sampled.
             const coverageFade = false;
-            gl.useProgram(slotGroup ? this.figureSlotProgram : kind ? this.figureProgram : this.texturedCubeProgram);
+            gl.useProgram(structGroup ? this.figureStructProgram : slotGroup ? this.figureSlotProgram : kind ? this.figureProgram : this.texturedCubeProgram);
             if (slotGroup) this._cmSlotUniforms(slotGroup, uniforms);
+            if (structGroup) this._cmStructUniforms(structGroup, uniforms);
             if (kind) {
                 gl.uniform1f(uniforms.coverageFade, coverageFade ? 1 : 0);
                 gl.uniform1f(uniforms.isFlying, kind.startsWith('bird') ? 1 : 0);
@@ -6523,7 +6668,7 @@
                 gl.uniform4fv(uniforms.walkSurfaceBounds, this.walkSurfaceBounds || [0, 0, 1, 1]);
             }
             gl.bindVertexArray(mesh.vao);
-            if (slotGroup) {
+            if (slotGroup || structGroup) {
                 // (Location 3 is the instance's slot here, m0 for records:
                 // their next draw points every attribute again.)
                 gl.bindBuffer(gl.ARRAY_BUFFER, draw.buffer);
@@ -6553,7 +6698,14 @@
                 gl.activeTexture(gl.TEXTURE0);
             }
             if (coverageFade) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
-            gl.drawElementsInstanced(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_INT, 0, draw.count);
+            if (structGroup && draw.ranges) {
+                // (Runs of the group's slots: first, count pairs.)
+                gl.bindBuffer(gl.ARRAY_BUFFER, draw.buffer);
+                for (let i = 0; i < draw.rangeCount; i++) {
+                    gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 4, draw.ranges[2 * i] * 4);
+                    gl.drawElementsInstanced(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_INT, 0, draw.ranges[2 * i + 1]);
+                }
+            } else gl.drawElementsInstanced(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_INT, 0, draw.count);
             if (coverageFade) gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
         }
 
@@ -7528,6 +7680,11 @@
                 S.slotMode=slotMode;S.units=null;
             }
             const structVer=C.structures?C.structures.ver:undefined;
+            // (Structures' middle models selected on the GPU: _cmStructGpu.
+            // Defence3Renderer3D.gpuStructModels = false: the records made here.)
+            const structGpu=Defence3Renderer3D.gpuStructModels!==false&&!!C.structures&&!!this.ensureFigureStructProgram();
+            if(S.structGpu!==structGpu){S.structGpu=structGpu;S.key=null;}
+            this.structGpuOn=structGpu;
             if (S.units!==C.units || S.structures!==C.structures || S.structVer!==structVer || S.key!==key
                 || S.unitMask!==C.detailMaskVersion || S.structMask!==C.detailMaskVersionS || S.catalog!==A.catalog || S.atlasRevision!==A.revision) {
                 S.structVer=structVer;
@@ -7554,6 +7711,7 @@
                 for(let kind=0;kind<2;kind++) {
                     const F=kind?C.units:C.structures, detail=kind?C.detailMask:C.detailMaskS;
                     if(!F) {S.masks[kind]=null;if(kind){_cmUnitsReset(S);if(S.sgroups)for(const G of S.sgroups)G.n=0;}continue;}
+                    if(!kind&&structGpu)continue;
                     const previous=S.masks[kind];
                     const mask=S.spareMasks[kind]?.length===F.cap?S.spareMasks[kind]:new Uint8Array(F.cap);
                     mask.fill(0);if(detail)mask.set(detail);S.spareMasks[kind]=previous;
@@ -7584,7 +7742,7 @@
                         seed=Math.imul(seed^(seed>>>16),0x7feb352d);
                         seed=Math.imul(seed^(seed>>>15),0x846ca68b);
                         const fraction=((seed^(seed>>>16))>>>0)/4294967296;
-                        const minPixels=12/(.8+.4*fraction);
+                        const minPixels=(Defence3Renderer3D.midModelPx??12)/(.8+.4*fraction);
                         scores[i]=_detailScore(x,z,size,false,false,minPixels,edgeHeight);
                     }
                     // Each object's stable size threshold determines membership,
@@ -7658,6 +7816,8 @@
                 const buffer=G.storage.upload(gl);
                 this.drawTexturedInstanceRange({first:0,count:G.storage.count,sample:G.sample,kind:G.kind,mesh:G.mesh,statusAtlas:atlas,buffer},null,null,atlas);
             }
+            if(structGpu)this._cmStructGpu(S,C,A,atlas,true);
+            else {S.masks[0]=S.masks[0]===S.structMaskArr?null:S.masks[0];S.sgs=null;}
             if(S.slotMode&&S.sgroups&&S.sgroups.some(G=>G.n>0)) {
                 // (The columns only these models read, uploaded now that some are drawn (_columnStoreUploadDeferred),
                 // then the columns into the slot textures.)
@@ -7931,6 +8091,247 @@
             cache.set(key,v);
             return v;
         }
+        // Structures' middle models on the GPU (ensureFigureStructProgram): the
+        // slots of each style's structures (made again only when structures
+        // come or go: their membership version), the columns copied on the GPU
+        // into textures (PIXEL_UNPACK from the sprites' column buffer), the
+        // mask (255 a close model; 1 / 2 may be a middle model while its amount
+        // is above / at zero) and the occupied towers; then a draw per style.
+        // The sprites' pass reads the same mask (models.masks[0]) and test.
+        // update: at the frame's draw (the shadow map's draw only draws).
+        _cmStructGpu(S,C,A,atlas,update) {
+            const gl=this.gl;
+            if(update) {
+                const F=C.structures;
+                const client=typeof _simClient==='undefined'?null:_simClient;
+                const revision=F.history?F.rev:client?client.structMver:F;
+                let L=S.sgs;
+                if(!L||L.revision!==revision||L.client!==client||L.cap!==F.cap||L.n!==F.n||L.catalog!==A.catalog||L.colors!==C.colors.join('|')) {
+                    // (Slots of each style, counted then placed: two passes, typed arrays.)
+                    const old=L;
+                    L=S.sgs={revision,client,cap:F.cap,n:F.n,catalog:A.catalog,colors:C.colors.join('|'),groups:old&&old.catalog===A.catalog?old.groups:new Map(),eligible:old&&old.cap===F.cap?old.eligible:new Uint8Array(F.cap),
+                        occAt:new Map(),closeVer:-1,maskVer:(old?.maskVer||0)+1,occKey:null};
+                    for(const G of L.groups.values()){G.n=0;G.owners=0;}
+                    const E=L.eligible;E.fill(0);
+                    const counts=new Map(),entry=(row,code)=>{const st=this._cmStyle(A,row,code);if(!st)return null;const key=st.index;let G=L.groups.get(key);
+                        if(!G) {
+                            const style=st.style,preserve=style.preserveModelHeight||style.isFlying||style.mounted||st.figure==='portal';
+                            G={structGroup:true,styleIndex:st.index,style,figure:st.figure,kind:st.figure+':lod2',mesh:this.getFigureMesh(st.figure+':lod2'),slots:new Float32Array(64),n:0,owners:0,
+                                sample:{modelKey:style.modelKey,isFlying:style.isFlying,animationMode:0},buffer:null,bufferSize:0,dirty:true,layers:new Float32Array(9).fill(-2),
+                                sx:.94*style.scaleX,sy:.94*style.scaleY*(preserve?1:style.bakeHeight||1),edge:Math.max(1,2*_cmBaseHeight(A,row,code)),heightRatio:this._cmHeightRatio(A,row,code),
+                                flags:(row===0&&st.figure!=='portal'?1:0)|((row===0&&st.figure!=='portal')||(row===3&&!st.figure.startsWith('farm'))?2:0)|(row===4||row===5?(code===0?4:8):0)};
+                            L.groups.set(key,G);
+                        }
+                        return G;};
+                    const add=(G,s)=>{if(G.n>=G.slots.length){const a=new Float32Array(G.slots.length*2);a.set(G.slots);G.slots=a;}G.slots[G.n++]=s;G.dirty=true;G.owners|=1<<Math.max(0,Math.min(8,F.owner[s]+1));};
+                    for(let s=0;s<F.n;s++) {
+                        const kind=F.kind[s];
+                        if(kind===6||!(kind>=0&&kind<=5))continue;
+                        if(kind===4||kind===5) {
+                            const a=entry(kind,0),b=entry(kind,1);
+                            if(a){add(a,s);E[s]|=1;}
+                            if(b){add(b,s);E[s]|=2;}
+                        } else {
+                            const G=entry(kind,kind===1?F.utype[s]:F.type[s]);
+                            if(!G)continue;
+                            add(G,s);E[s]=1;
+                            if(G.flags&2)L.occAt.set(F.gy[s]*GRID_W+F.gx[s],s);
+                        }
+                    }
+                    for(const [k,G] of L.groups)if(!G.n){if(G.buffer)gl.deleteBuffer(G.buffer);L.groups.delete(k);}
+                    this._cmStructChunks(L,F);
+                }
+                // The mask: a close model (the detail split's), else eligible.
+                const close=C.detailMaskS,closeVer=close?C.detailMaskVersionS:-1;
+                const T=this._cmStructTextures(F,L);
+                if(!T){S.structGpu=false;this.structGpuOn=false;return;}
+                if(L.closeVer!==closeVer||L.closeRef!==close||L.maskBuilt!==L.maskVer) {
+                    const M=T.mask;M.fill(0);M.set(L.eligible.subarray(0,F.n));
+                    if(close)for(let s=0,n=Math.min(F.n,close.length);s<n;s++)if(close[s]===255)M[s]=255;
+                    L.closeVer=closeVer;L.closeRef=close;L.maskBuilt=L.maskVer;
+                    gl.bindTexture(gl.TEXTURE_2D,T.tex.mask);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+                    gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,T.w,T.rows,gl.RED_INTEGER,gl.UNSIGNED_BYTE,M);gl.pixelStorei(gl.UNPACK_ALIGNMENT,4);
+                    S.structMaskVer=(S.structMaskVer||0)+1;
+                }
+                S.masks[0]=S.structMaskArr=T.mask;
+                // Occupied towers (a unit on the tile: renderer3dStaticFrame.occupied,
+                // a stamp table): the ones that can sink, once a tick.
+                const occ=typeof renderer3dStaticFrame!=='undefined'?renderer3dStaticFrame.occupied:null;
+                const tick=typeof gameTime!=='undefined'?gameTime:0;
+                if(L.occAt.size&&L.occTick!==tick) {
+                    L.occTick=tick;
+                    let key=0,count=0;
+                    if(occ&&occ.has)for(const [k,s2] of L.occAt)if(occ.has(k)){key=(Math.imul(key^s2,0x9e3779b1)+count)|0;count++;}
+                    const occKey=key+'|'+count;
+                    if(occKey!==L.occKey) {
+                        L.occKey=occKey;const O=T.occ;O.fill(0);
+                        if(occ&&occ.has)for(const [k,s2] of L.occAt)if(occ.has(k))O[s2]=1;
+                        gl.bindTexture(gl.TEXTURE_2D,T.tex.occ);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+                        gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,T.w,T.rows,gl.RED_INTEGER,gl.UNSIGNED_BYTE,O);gl.pixelStorei(gl.UNPACK_ALIGNMENT,4);
+                    }
+                }
+                const P=S.structFrame||(S.structFrame={colors:new Float32Array(27)});
+                P.tile=C.tile;P.lightNorm=Math.max(.001,C.lightNorm);P.full=!!C.fullVisibility;
+                for(let i=0;i<9;i++)P.colors.set(hexToRgb(C.colors[i]),i*3);
+                // Each group's panel layer per owner (pinned every frame, as the records' were).
+                for(const G of L.groups.values()) {
+                    for(let o=0;o<9;o++)if(G.owners&(1<<o))G.layers[o]=atlas.layerFor(this.columnModelPanel(A,G.styleIndex,C.colors[o]));
+                    G.status=G.style.statusTextureCanvas?atlas.layerFor(G.style.statusTextureCanvas):-1;
+                }
+            }
+            const L=S.sgs;
+            if(!L||!S.structGpu)return;
+            this._cmStructVisible(L);
+            this._cmStructBound=false;
+            for(const G of L.groups.values()) {
+                if(!G.n)continue;
+                // (Its chunks on the screen that may hold a model: runs.)
+                let R=G.ranges||(G.ranges=new Int32Array(64)),m=0,open=-1;
+                const ext=.94*Math.max(1,G.heightRatio||1)*1.6;
+                for(let r=0;r<G.nruns;r++) {
+                    const c=G.runs[3*r];
+                    if(!(L.vis[c]&&L.reach[c]*ext>=L.need)){open=-1;continue;}
+                    const first=G.runs[3*r+1],count=G.runs[3*r+2];
+                    if(open>=0&&R[2*open]+R[2*open+1]===first){R[2*open+1]+=count;continue;}
+                    if(2*m+2>R.length){const a=new Int32Array(R.length*2);a.set(R);R=G.ranges=a;}
+                    R[2*m]=first;R[2*m+1]=count;open=m++;
+                }
+                if(!m)continue;
+                if(!G.buffer)G.buffer=gl.createBuffer();
+                if(G.dirty) {
+                    gl.bindBuffer(gl.ARRAY_BUFFER,G.buffer);
+                    if(G.bufferSize<G.slots.length){gl.bufferData(gl.ARRAY_BUFFER,G.slots.byteLength,gl.DYNAMIC_DRAW);G.bufferSize=G.slots.length;}
+                    gl.bufferSubData(gl.ARRAY_BUFFER,0,G.slots,0,G.n);
+                    G.dirty=false;
+                }
+                this.drawTexturedInstanceRange({first:0,count:G.n,sample:G.sample,kind:G.kind,mesh:G.mesh,statusAtlas:atlas,buffer:G.buffer,structGroup:G,ranges:G.ranges,rangeCount:m},null,null,atlas);
+            }
+            // (Its integer textures off their units again: another program's
+            // float sampler on a unit holding one is INVALID_OPERATION at its
+            // draw, even unused: the sprites' claim samplers are on 13 and 14.)
+            for(let u=4;u<=15;u++){gl.activeTexture(gl.TEXTURE0+u);gl.bindTexture(gl.TEXTURE_2D,null);}
+            gl.activeTexture(gl.TEXTURE0);
+            this._cmStructBound=false;
+        }
+        // Each group's slots in the order of their chunks (STRUCT_CHUNK tiles
+        // square), as runs [chunk, first, count]; the chunks' corners. When
+        // structures come or go (the groups are made again).
+        _cmStructChunks(L,F) {
+            const CS=STRUCT_CHUNK,CW=Math.ceil((typeof GRID_W!=='undefined'?GRID_W:4096)/CS);
+            const index=new Map(),keys=[];
+            const of=new Int32Array(F.n);
+            for(let s=0;s<F.n;s++){const k=((F.gy[s]/CS)|0)*CW+((F.gx[s]/CS)|0);let i=index.get(k);if(i===undefined){i=keys.length;index.set(k,i);keys.push(k);}of[s]=i;}
+            const n=keys.length;
+            L.chunkX=new Float32Array(n);L.chunkZ=new Float32Array(n);
+            for(let i=0;i<n;i++){L.chunkX[i]=(keys[i]%CW)*CS;L.chunkZ[i]=Math.floor(keys[i]/CW)*CS;}
+            L.vis=new Uint8Array(n);L.reach=new Float32Array(n);L.visKey=null;
+            const count=new Int32Array(n+1);
+            for(const G of L.groups.values()) {
+                count.fill(0);
+                for(let j=0;j<G.n;j++)count[of[G.slots[j]]+1]++;
+                let used=0;for(let i=0;i<n;i++){if(count[i+1])used++;count[i+1]+=count[i];}
+                const sorted=new Float32Array(G.slots.length),at=count.slice(0,n);
+                for(let j=0;j<G.n;j++){const sl=G.slots[j];sorted[at[of[sl]]++]=sl;}
+                G.slots=sorted;G.dirty=true;
+                const runs=new Int32Array(3*used);let r=0;
+                for(let i=0;i<n;i++){const c=count[i+1]-count[i];if(c){runs[3*r]=i;runs[3*r+1]=count[i];runs[3*r+2]=c;r++;}}
+                G.runs=runs;G.nruns=r;
+            }
+        }
+        // The chunks on the screen (their box, with room for shadows and
+        // tall structures, inside the selection's frustum) and how many CSS
+        // pixels a world unit is at their nearest; the least extent
+        // STRUCT_MID_GLSL picks a model at. Once per view.
+        _cmStructVisible(L) {
+            const M=this.selectViewProjection||this.tmpViewProjection;
+            const midPx=this.structGpuOn?(Defence3Renderer3D.midModelPx??STRUCT_MID_PX):0;
+            let key=L.visKey;
+            if(key&&key[16]===midPx&&key[17]===this.lodProjectionScale){let same=true;for(let i=0;i<16;i++)if(key[i]!==M[i]){same=false;break;}if(same)return;}
+            key=L.visKey=new Float64Array(18);key.set(M);key[16]=midPx;key[17]=this.lodProjectionScale;
+            L.need=midPx>0?midPx/1.2:Infinity;
+            const CS=STRUCT_CHUNK,pad=8,top=8,P=this.lodProjectionScale||0;
+            for(let i=0;i<L.vis.length;i++) {
+                const x0=L.chunkX[i]-pad,z0=L.chunkZ[i]-pad,x1=x0+CS+2*pad,z1=z0+CS+2*pad;
+                let left=true,right=true,low=true,high=true,behind=true,minW=Infinity;
+                for(let c=0;c<8;c++) {
+                    const x=c&1?x1:x0,y=c&2?top:0,z=c&4?z1:z0;
+                    const cx=M[0]*x+M[4]*y+M[8]*z+M[12],cy=M[1]*x+M[5]*y+M[9]*z+M[13],cw=M[3]*x+M[7]*y+M[11]*z+M[15];
+                    left=left&&cx<-cw;right=right&&cx>cw;low=low&&cy<-cw;high=high&&cy>cw;behind=behind&&cw<=0;
+                    if(cw<minW)minW=cw;
+                }
+                L.vis[i]=left||right||low||high||behind?0:1;
+                L.reach[i]=minW<=.01?Infinity:P/minW;
+            }
+        }
+        // A type's baked height over its footprint (the sprites' shader's
+        // bakedHW: the catalog's shape row, row + 8).
+        _cmHeightRatio(A,row,code) {
+            const cat=A.catalog,L=cat.lookup,W=cat.width;
+            if(!(code>=0&&code<W)||L.length<((row+8)*W+code+1)*4)return 1;
+            const g=L[(row*W+code)*4+1],b=L[(row*W+code)*4+2],sx=L[((row+8)*W+code)*4],sy=L[((row+8)*W+code)*4+1];
+            return sx*(g>.5?Math.abs(b):1)/Math.max(sy,.001);
+        }
+        // The structure columns the struct program reads, as textures (a
+        // column a texture, w slots a row), copied from the sprites' column
+        // buffer on the GPU when it changes; the mask and occupied bytes.
+        _cmStructTextures(F,L) {
+            const gl=this.gl,CS=this.columnStores[0];
+            this._columnStoreUpload(0,F);
+            gl.bindVertexArray(null);
+            if(!CS.offsets)return null;
+            const T=this.cmStructTex||(this.cmStructTex={cap:0,tex:{}});
+            const cols=[['x',gl.R32F,gl.RED,gl.FLOAT],['y',gl.R32F,gl.RED,gl.FLOAT],['angle',gl.R32F,gl.RED,gl.FLOAT],['energy',gl.R32F,gl.RED,gl.FLOAT],['amount',gl.R32F,gl.RED,gl.FLOAT],
+                ['owner',gl.R16I,gl.RED_INTEGER,gl.SHORT],['flags',gl.R32I,gl.RED_INTEGER,gl.INT],['kind',gl.R16I,gl.RED_INTEGER,gl.SHORT],['alive',gl.R8UI,gl.RED_INTEGER,gl.UNSIGNED_BYTE]];
+            for(const [name] of cols)if(CS.offsets.get(name)===undefined)return null;
+            if(F.owner.BYTES_PER_ELEMENT!==2||F.kind.BYTES_PER_ELEMENT!==2||F.flags.BYTES_PER_ELEMENT!==4||F.alive.BYTES_PER_ELEMENT!==1)return null;
+            if(T.cap!==F.cap) {
+                const max=gl.getParameter(gl.MAX_TEXTURE_SIZE);
+                let w=256;while(w<max&&Math.ceil(F.cap/w)>max)w*=2;
+                const rows=Math.max(1,Math.ceil(F.cap/w));
+                if(rows>max)return null;
+                T.cap=F.cap;T.w=w;T.rows=rows;T.frame=null;T.mask=new Uint8Array(w*rows);T.occ=new Uint8Array(w*rows);
+                for(const [name,format,fmt,type] of cols.concat([['mask',gl.R8UI,gl.RED_INTEGER,gl.UNSIGNED_BYTE],['occ',gl.R8UI,gl.RED_INTEGER,gl.UNSIGNED_BYTE]])) {
+                    const tex=T.tex[name]||(T.tex[name]=gl.createTexture());
+                    gl.bindTexture(gl.TEXTURE_2D,tex);
+                    gl.texImage2D(gl.TEXTURE_2D,0,format,w,rows,0,fmt,type,null);
+                    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+                    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+                }
+                L.maskVer++;L.occKey=null;
+            }
+            if(T.frame!==CS.frame||T.fver!==CS.fver||T.n!==F.n) {
+                const rowsN=Math.max(1,Math.ceil(F.n/T.w));
+                gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER,CS.buffer);
+                gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+                for(const [name,,fmt,type] of cols) {
+                    gl.bindTexture(gl.TEXTURE_2D,T.tex[name]);
+                    gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,T.w,rowsN,fmt,type,CS.offsets.get(name));
+                }
+                gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER,null);gl.pixelStorei(gl.UNPACK_ALIGNMENT,4);
+                T.frame=CS.frame;T.fver=CS.fver;T.n=F.n;
+            }
+            return T;
+        }
+        // A struct group's uniforms and the column textures (its program in use).
+        _cmStructUniforms(G,U) {
+            const gl=this.gl,T=this.cmStructTex,P=this.columnModels.structFrame;
+            const bind=[['SX','x',gl.TEXTURE4],['SY','y',gl.TEXTURE5],['SAngle','angle',gl.TEXTURE6],['SEnergy','energy',gl.TEXTURE7],['SAmount','amount',gl.TEXTURE8],
+                ['SOwner','owner',gl.TEXTURE9],['SFlags','flags',gl.TEXTURE10],['SKind','kind',gl.TEXTURE11],['SAlive','alive',gl.TEXTURE12],['SMask','mask',gl.TEXTURE13],['SOcc','occ',gl.TEXTURE14]];
+            // (Once a pass: the groups' draws between leave units 4-15 alone; _cmStructGpu clears it.)
+            if(!this._cmStructBound) {
+                for(const [u,name,unit] of bind){gl.activeTexture(unit);gl.bindTexture(gl.TEXTURE_2D,T.tex[name]);gl.uniform1i(U[u],unit-gl.TEXTURE0);}
+                gl.activeTexture(gl.TEXTURE15);gl.bindTexture(gl.TEXTURE_2D,this.columnVisibilityTexture||null);gl.uniform1i(U.SVis,15);
+                gl.activeTexture(gl.TEXTURE0);
+                this._cmStructBound=true;
+            }
+            gl.uniform1i(U.SW,T.w);gl.uniform1i(U.SFull,P.full?1:0);gl.uniform1i(U.SGroup,G.flags);
+            gl.uniform1f(U.STile,P.tile);gl.uniform1f(U.SLightNorm,P.lightNorm);gl.uniform1f(U.SStatus,G.status??-1);gl.uniform1f(U.SEdgeHeight,G.edge);gl.uniform1f(U.SHeightRatio,G.heightRatio);
+            gl.uniform2f(U.SScale,G.sx,G.sy);
+            const tint=G.style._mediumTint||(G.style._mediumTint=hexToRgb(G.style.color||'#aaa'));
+            gl.uniform3f(U.STint,tint[0],tint[1],tint[2]);
+            gl.uniform3fv(U.SColors,P.colors);gl.uniform1fv(U.SLayers,G.layers);
+            this._structMidUniforms(U);
+        }
         // The middle-distance models of buildings under construction, blended
         // over what is behind them (no depth written: a see-through thing
         // hides nothing). After the solid things of the frame.
@@ -7985,8 +8386,9 @@
                     uniform vec3 uEye;
                     uniform highp sampler2D uClaim, uClaimSum;
                     uniform int uClaimSumOn;
-                    uniform float uClaimMaxPx, uOneViewPx, uClaimCellPx, uGlobalViewPx, uFarGrow;
+                    uniform float uClaimMaxPx, uOneViewPx, uClaimCellPx, uGlobalViewPx, uFarGrow, uViewRemap;
                     ${CLAIM_HASH_GLSL}
+                    ${STRUCT_MID_GLSL}
                     out vec4 vColor;
                     flat out float vTeam;
                     out float vCoverage;
@@ -8000,6 +8402,14 @@
                     flat out float vPaletteLayer;
                     flat out vec4 vViewWeights;
                     flat out vec4 vViewScale;
+                    flat out vec4 vViewYaw;
+                    flat out float vViewSinE;
+                    flat out float vViewGround;
+                    // (The box the views are remapped by: its height and width in
+                    // the pictures' units, the shown elevation's cosine; 0 height:
+                    // scaled uniformly. Each view's band elevation.)
+                    flat out vec3 vViewBox;
+                    flat out vec4 vViewBand;
                     flat out vec4 vViewBasis;
                     out float vLod, vDotScale, vLight;
                     out float vModelBlend;
@@ -8055,7 +8465,7 @@
                         // the same rule; a hair of overlap, never a gap.)
                         if (uDetail > 0. && uStructure == 0 && pixels > uDetail * 1.0001) { gl_Position=vec4(2.,2.,2.,1.); gl_PointSize=1.; vColor=vec4(0.); return; }
                         // (Picked for detail by the split: renderer.js _unitDetailSplit.)
-                        vModelBlend = uDetailMask > .5 ? aDetail / 255. : 0.;
+                        vModelBlend = uDetailMask > .5 && aDetail > 254.5 ? 1. : 0.;
                         if (uDetailMask > .5 && (aDetail > 254.5 || (uStructure != 0 && aKind == 6.))) { gl_Position=vec4(2.,2.,2.,1.); gl_PointSize=1.; vColor=vec4(0.); return; }
                         // (Structures and floor items over the split's threshold
                         // are the detailed pass's.)
@@ -8063,6 +8473,16 @@
                         int row = uStructure == 0 ? 7 : clamp(int(aKind),0,6);
                         int code = int(uStructure == 0 ? aKind : aKind == 4. || aKind == 5. ? (aResource > 0. ? 0. : 1.) : aKind == 1. ? aUnitType : aType);
                         vec4 style = texelFetch(uStyles,ivec2(clamp(code,0,int(uStyleWidth)-1),row),0);
+                        // (A structure its middle model draws: _cmStructGpu's mask
+                        // says it may be one, STRUCT_MID_GLSL whether it is.)
+                        // (The type's baked height over its footprint: the catalog's shape row.)
+                        vec2 shapeHW=texelFetch(uStyles,ivec2(clamp(code,0,int(uStyleWidth)-1),row+8),0).rg;
+                        float bakedHW=shapeHW.x*(style.g>.5?abs(style.b):1.)/max(shapeHW.y,.001);
+                        if (uStructure != 0 && uDetailMask > .5 && aDetail > .5 && aDetail < 254.5) {
+                            int m = int(aDetail + .5);
+                            bool eligible = (aKind == 4. || aKind == 5.) ? (m & (aResource > 0. ? 1 : 2)) != 0 : (m & 1) != 0;
+                            if (eligible && structMid(current, int(aKind), max(1., 2. * (style.b > 0. ? style.b : style.b < 0. ? -style.b : 1.)), bakedHW)) { gl_Position=vec4(2.,2.,2.,1.); gl_PointSize=1.; vColor=vec4(0.); return; }
+                        }
                         float base = style.r;
                         // (Its type's base-sight height, as baked: never taller with a level.)
                         float modelHeight=style.g>.5?1.:abs(style.b);
@@ -8130,14 +8550,16 @@
                         // (set below), a sprite of a few pixels its heaviest view.
                         // Three or four texture fetches fewer a unit.
                         bool oneView = uFlat > .5 || (vAnimated < .5 && pixels < uOneViewPx);
+                        // (Each view's capture direction, 0 or 1 past floor(azimuth).)
+                        vec4 yawOffset=vec4(0.,first.x,second.x,1.);
                         // (Each view's capture elevation band, 0-4.)
                         vec4 bands=min(vec4(lastElevation),lower+vec4(0.,first.y,second.y,1.));
                         if (oneView && uFlat < .5) {
-                            float l = layers.x, w = vViewWeights.x, b = bands.x;
-                            if (vViewWeights.y > w) { l = layers.y; w = vViewWeights.y; b = bands.y; }
-                            if (vViewWeights.z > w) { l = layers.z; w = vViewWeights.z; b = bands.z; }
-                            if (vViewWeights.w > w) { l = layers.w; b = bands.w; }
-                            layers = vec4(l); vViewWeights = vec4(1.,0.,0.,0.); bands = vec4(b);
+                            float l = layers.x, w = vViewWeights.x, b = bands.x, o = yawOffset.x;
+                            if (vViewWeights.y > w) { l = layers.y; w = vViewWeights.y; b = bands.y; o = yawOffset.y; }
+                            if (vViewWeights.z > w) { l = layers.z; w = vViewWeights.z; b = bands.z; o = yawOffset.z; }
+                            if (vViewWeights.w > w) { l = layers.w; b = bands.w; o = yawOffset.w; }
+                            layers = vec4(l); vViewWeights = vec4(1.,0.,0.,0.); bands = vec4(b); yawOffset = vec4(o);
                         }
                         vec4 meta=uFlat>.5?canonical:vAnimated>.5?texelFetch(uAnimMeta,ivec2(mod(layers.x,grid),floor(layers.x/grid)),0):texelFetch(uMeta,ivec2(mod(layers.x,grid),floor(layers.x/grid)),0);
                         if(uFlat>.5)meta.w=canonicalTile;
@@ -8160,18 +8582,42 @@
                         // model as a box of its baked proportions: height
                         // h cos(e) + width sin(e) on the screen at elevation e.
                         vec4 viewScale=vec4(1.);
+                        vViewGround=0.;vViewBox=vec3(0.);vViewBand=vec4(0.);
                         if(!canonicalOnly) {
-                            vec2 shape=texelFetch(uStyles,ivec2(clamp(code,0,int(uStyleWidth)-1),row+8),0).rg;
-                            float baked=shape.x*(style.g>.5?abs(style.b):1.)/max(shape.y,.001);
+                            float baked=bakedHW;
                             vec4 bandPitch=vec4(.08)+.27*clamp(bands,0.,1.)+.30*clamp(bands-1.,0.,1.)+.30*clamp(bands-2.,0.,1.)+.27*clamp(bands-3.,0.,1.)+.26*clamp(bands-4.,0.,1.);
                             float shown=baked*cos(capturePitch)+sin(capturePitch);
+                            // (The ground's share of the picture's height: the baked box
+                            // w sin(e) of h cos(e) + w sin(e); a pillar's parts stay put.)
+                            vViewGround=sin(capturePitch)/max(shown,.001);
                             viewScale=clamp(shown/max(baked*cos(bandPitch)+sin(bandPitch),vec4(.001)),vec4(.05),vec4(20.));
+                            // (Structures: the catalog's width row is .94 of the
+                            // style's scaleX, the pictures' unit footprint.)
+                            if(uStructure!=0&&uViewRemap!=0.){float wp=shapeHW.y/.94;vViewBox=vec3(baked*wp,wp,cos(capturePitch));vViewBand=bandPitch;}
                         }
                         vViewScale=viewScale;
+                        // Each view turned to the model's own direction: a view is
+                        // captured at a whole sixteenth of a turn, the model seen
+                        // between two. From above a turn of the model is a turn of
+                        // its picture; blended unturned, two views 22.5 degrees apart
+                        // showed a tall tower's roof twice (sampleBakedView).
+                        // (The view's capture direction past the model's: turned back by it. The
+                        // other sign doubled the error: from above, rows of houses each
+                        // turned their own way, four views blended into round blobs.)
+                        vViewYaw=canonicalOnly||uFlat>.5?vec4(0.):(yawOffset-vYawBlend)*.39269908;
+                        vViewSinE=sin(capturePitch);
                         vec2 cA=meta.yz*vec2(1.,viewScale.x),cB=nextMeta.yz*vec2(1.,viewScale.y),cC=metaC.yz*vec2(1.,viewScale.z),cD=metaD.yz*vec2(1.,viewScale.w);
                         vec2 center=cA*vViewWeights.x+cB*vViewWeights.y+cC*vViewWeights.z+cD*vViewWeights.w;
                         vec2 bounds=max(max(abs(cA-center)+meta.x*.5*vec2(1.,viewScale.x),abs(cB-center)+nextMeta.x*.5*vec2(1.,viewScale.y)),
                             max(abs(cC-center)+metaC.x*.5*vec2(1.,viewScale.z),abs(cD-center)+metaD.x*.5*vec2(1.,viewScale.w)));
+                        // (Turned about the ground anchor, a view's picture reaches
+                        // no farther from it than its farthest corner.)
+                        if(any(notEqual(vViewYaw,vec4(0.)))) {
+                            vec4 reach=vec4(length(cA)+length(meta.x*.5*vec2(1.,viewScale.x)),length(cB)+length(nextMeta.x*.5*vec2(1.,viewScale.y)),
+                                length(cC)+length(metaC.x*.5*vec2(1.,viewScale.z)),length(cD)+length(metaD.x*.5*vec2(1.,viewScale.w)));
+                            reach*=step(vec4(.0001),vViewWeights);
+                            bounds=min(max(bounds,vec2(max(max(reach.x,reach.y),max(reach.z,reach.w))+length(center))),bounds*1.6);
+                        }
                         meta.xyz=vec3(2.*max(bounds.x,bounds.y),center);
                         // Interpolate actual views in a common ground-anchored
                         // frame, rather than snapping and rotating one picture.
@@ -8288,6 +8734,11 @@
                     flat in float vPaletteLayer;
                     flat in vec4 vViewWeights;
                     flat in vec4 vViewScale;
+                    flat in vec4 vViewYaw;
+                    flat in float vViewSinE;
+                    flat in float vViewGround;
+                    flat in vec3 vViewBox;
+                    flat in vec4 vViewBand;
                     flat in vec4 vViewBasis;
                     flat in float vTeam;
                     in float vLod, vDotScale, vLight;
@@ -8347,9 +8798,44 @@
                         float lo=floor(mip),hi=min(maxMip,lo+1.);
                         return mix(sampleViewMip(origin,cellSize,pixels,coord,lo),sampleViewMip(origin,cellSize,pixels,coord,hi),fract(mip));
                     }
-                    vec4 sampleBakedView(vec4 view,vec2 point,vec2 dx,vec2 dy,float viewScale) {
-                        // (Its view scaled to the model's height here: vViewScale.)
-                        vec2 unscale=vec2(1.,1./viewScale);point*=unscale;dx*=unscale;dy*=unscale;
+                    uniform float uViewTurn;
+                    vec4 sampleBakedView(vec4 view,vec2 point,vec2 dx,vec2 dy,float viewScale,float yawDelta,float band) {
+                        if (vViewBox.x > 0.) {
+                            // Its view as the model is shown here, as a box of the
+                            // baked proportions (height H, width W; the ground anchor
+                            // at 0): the front face's foot at -W/2 sin(e), the roof's
+                            // front edge H cos(e) above it, the roof W sin(e) deep.
+                            // Each part to its own in the view's picture: the face by
+                            // the cosines; the ground (about the anchor) and the roof
+                            // (about its centre, H cos(e) up) as the planes they are,
+                            // turned by the model's yaw past the view, by the sines.
+                            // Scaled as a whole and turned about the anchor, a tall
+                            // tower's roof from two views did not line up: from high
+                            // above its picture was a smear of roof and body (a yellow
+                            // blob, far out next to its model).
+                            float se=max(vViewSinE,.05),ce=max(vViewBox.z,.02),sb=sin(band),cb=cos(band),hw=.5*vViewBox.y;
+                            float a0=-hw*se,a1=vViewBox.x*ce+a0,b0=-hw*sb,cr=cb/ce;
+                            float t=uViewTurn!=0.?yawDelta*uViewTurn:0.,c=cos(t),sn=sin(t);
+                            // (A plane's point (x, v deep): y = y0 - v sin(e); turned by t.)
+                            mat2 J=mat2(c,-sb*sn,sn/se,sb*c/se);
+                            float y=point.y;
+                            if (y<a0) {point=J*point;dx=J*dx;dy=J*dy;}
+                            else if (y<a1) {point.y=b0+(y-a0)*cr;dx.y*=cr;dy.y*=cr;}
+                            else {point=J*(point-vec2(0.,vViewBox.x*ce))+vec2(0.,vViewBox.x*cb);dx=J*dx;dy=J*dy;}
+                        } else {
+                            // (Its view scaled to the model's height here: vViewScale.)
+                            vec2 unscale=vec2(1.,1./viewScale);point*=unscale;dx*=unscale;dy*=unscale;
+                        }
+                        if (vViewBox.x <= 0. && yawDelta != 0. && uViewTurn != 0.) {
+                            // The view's picture turned by the model's yaw past it, a
+                            // part at depth b = k v / sin(e) across the ground, k the
+                            // ground's share of the picture (vViewGround: from above
+                            // all of it; a pillar's parts stay put). F: the view's
+                            // point to the shown one.
+                            float c=cos(yawDelta*uViewTurn),s=sin(yawDelta*uViewTurn),e=max(vViewSinE,.05),k=vViewGround;
+                            mat2 M=inverse(mat2(c,s*e,-s*k/e,1.+(c-1.)*k));
+                            point=M*point;dx=M*dx;dy=M*dy;
+                        }
                         vec2 coord=(point-view.yz)*vec2(1.,-1.)/max(view.x,.001)+.5;
                         float scale=vFrameMeta.x/max(view.x,.001);
                         return sampleView(view.w,coord,dx*scale*vec2(1.,-1.),dy*scale*vec2(1.,-1.));
@@ -8426,16 +8912,16 @@
                                 // Diagnostic: keep projection, mip selection and
                                 // framing identical, but display one contributing
                                 // capture instead of averaging unaligned details.
-                                vec4 view=vViewA;float weight=vViewWeights.x,k=vViewScale.x;
-                                if(vViewWeights.y>weight){view=vViewB;weight=vViewWeights.y;k=vViewScale.y;}
-                                if(vViewWeights.z>weight){view=vViewC;weight=vViewWeights.z;k=vViewScale.z;}
-                                if(vViewWeights.w>weight){view=vViewD;k=vViewScale.w;}
-                                texel=sampleBakedView(view,viewPoint,dx,dy,k);
+                                vec4 view=vViewA;float weight=vViewWeights.x,k=vViewScale.x,yd=vViewYaw.x,bd=vViewBand.x;
+                                if(vViewWeights.y>weight){view=vViewB;weight=vViewWeights.y;k=vViewScale.y;yd=vViewYaw.y;bd=vViewBand.y;}
+                                if(vViewWeights.z>weight){view=vViewC;weight=vViewWeights.z;k=vViewScale.z;yd=vViewYaw.z;bd=vViewBand.z;}
+                                if(vViewWeights.w>weight){view=vViewD;k=vViewScale.w;yd=vViewYaw.w;bd=vViewBand.w;}
+                                texel=sampleBakedView(view,viewPoint,dx,dy,k,yd,bd);
                             } else {
-                                vec4 a=sampleBakedView(vViewA,viewPoint,dx,dy,vViewScale.x);
-                                vec4 b=sampleBakedView(vViewB,viewPoint,dx,dy,vViewScale.y);
-                                vec4 c=sampleBakedView(vViewC,viewPoint,dx,dy,vViewScale.z);
-                                vec4 d=sampleBakedView(vViewD,viewPoint,dx,dy,vViewScale.w);
+                                vec4 a=sampleBakedView(vViewA,viewPoint,dx,dy,vViewScale.x,vViewYaw.x,vViewBand.x);
+                                vec4 b=sampleBakedView(vViewB,viewPoint,dx,dy,vViewScale.y,vViewYaw.y,vViewBand.y);
+                                vec4 c=sampleBakedView(vViewC,viewPoint,dx,dy,vViewScale.z,vViewYaw.z,vViewBand.z);
+                                vec4 d=sampleBakedView(vViewD,viewPoint,dx,dy,vViewScale.w,vViewYaw.w,vViewBand.w);
                                 texel=a*vViewWeights.x+b*vViewWeights.y+c*vViewWeights.z+d*vViewWeights.w;
                                 // A small sprite covers what any of its views covers:
                                 // averaged, two silhouettes that do not line up covered
@@ -8496,7 +8982,7 @@
                         }
                     }`);
                 this.columnUniforms = {};
-                for (const n of ['AtlasPixels','AnimPixels','AnimGrid','AnimSprites','AnimMeta','ViewProjection','InverseViewProjection','Alpha','Tile','Scale','PixelRatio','Flat','LightNorm','Structure','Full','Player','Colors','OwnerLayers','Visibility','Detail','DetailS','DetailMask','Styles','Meta','Sprites','AtlasGrid','StyleWidth','Yaw','Pitch','Time','HeightScale','PointMax','Viewport','Eye','CoverageFade','BlendBakedViews','BakedSampling','TeamOnly','Debug','Claim','ClaimMaxPx','OneViewPx','ClaimCellPx','GlobalViewPx','ClaimSum','ClaimSumOn','FarGrow']) this.columnUniforms[n] = gl.getUniformLocation(this.columnProgram,'u'+n);
+                for (const n of ['AtlasPixels','AnimPixels','AnimGrid','AnimSprites','AnimMeta','ViewProjection','InverseViewProjection','Alpha','Tile','Scale','PixelRatio','Flat','LightNorm','Structure','Full','Player','Colors','OwnerLayers','Visibility','Detail','DetailS','DetailMask','Styles','Meta','Sprites','AtlasGrid','StyleWidth','Yaw','Pitch','Time','HeightScale','PointMax','Viewport','Eye','CoverageFade','BlendBakedViews','BakedSampling','TeamOnly','Debug','Claim','ClaimMaxPx','OneViewPx','ClaimCellPx','GlobalViewPx','ClaimSum','ClaimSumOn','FarGrow','ViewTurn','ViewRemap','SelVP','SelView','SelMidPx','SelCss']) this.columnUniforms[n] = gl.getUniformLocation(this.columnProgram,'u'+n);
                 this.columnStores = [{},{}];
                 this.columnVisibilityTexture = createTexture(gl);
             }
@@ -8890,7 +9376,7 @@
         // their drop shadow (computeShadow). A point a structure; the shape
         // found exactly per pixel (the ground plane's projection inverted),
         // at its ground depth.
-        drawColumnShadows(C, atlas) {
+        drawColumnShadows(C, atlas, models) {
             const gl = this.gl, F = C.structures, S = this.columnStores[0];
             if (!F || !F.n || !atlas || !atlas.lookup) return;
             if (this.columnShadowProgram === undefined) {
@@ -8916,6 +9402,10 @@
                     flat out mat3 vInv;
                     flat out vec3 vZ, vW;
                     uniform float uSweep;
+                    // (1: the middle models are in the shadow map, so they cast no
+                    // shadow here: attribute 10 is then _cmStructGpu's mask.)
+                    uniform float uMapMid;
+                    ${STRUCT_MID_GLSL}
                     flat out vec4 vShape;
                     flat out float vHalf, vAlpha, vSoft;
                     void main() {
@@ -8931,6 +9421,13 @@
                         int code = int(aKind == 4. || aKind == 5. ? (aResource > 0. ? 0. : 1.) : aKind == 1. ? aUnitType : aType);
                         vec2 shape = texelFetch(uStyles, ivec2(clamp(code, 0, int(uStyleWidth) - 1), row + 8), 0).rg;
                         if (shape.x <= .01 || shape.y <= .01) return;
+                        if (uMapMid > .5 && aDetail > .5) {
+                            vec4 style = texelFetch(uStyles, ivec2(clamp(code, 0, int(uStyleWidth) - 1), row), 0);
+                            float b = style.b > 0. ? style.b : style.b < 0. ? -style.b : 0.;
+                            int m = int(aDetail + .5);
+                            bool eligible = (aKind == 4. || aKind == 5.) ? (m & (aResource > 0. ? 1 : 2)) != 0 : (m & 1) != 0;
+                            if (eligible && structMid(p, int(aKind), max(1., 2. * (b > 0. ? b : 1.)), shape.x * (style.g > .5 ? b : 1.) / max(shape.y, .001))) return;
+                        }
                         // A square of half side hs at the base offset o, swept along d (world tiles from the base).
                         float hs, alpha; vec2 o, d;
                         if (uSweep > .5) {
@@ -8941,7 +9438,9 @@
                             float len = clamp(1. + (1. - light) * .9, .6, 2.4), height = max(.04, shape.x * .58);
                             float stretch = min(2.2, (1.02 + height * .16) * len);
                             hs = .5 * shape.y * stretch; o = -uLight.xz * height * len / max(.2, uLight.y) * .4; d = vec2(0.);
-                            alpha = clamp(.05 + .24 * light - height * .03, .04, .28);
+                            // (Darker than one drop shadow: a close model casts one a part,
+                            // and where they overlap it was ~1.7 times as dark on average.)
+                            alpha = 1.7 * clamp(.05 + .24 * light - height * .03, .04, .28);
                         }
                         vec4 K0 = uViewProjection * vec4(p.x, .004, p.y, 1.);
                         vec4 KU = uViewProjection * vec4(p.x + 1., .004, p.y, 1.) - K0;
@@ -8987,11 +9486,17 @@
                         if (m < -vSoft) discard;
                         vec2 ab = g + vShape.xy;
                         float z = vZ.z + ab.x * vZ.x + ab.y * vZ.y, w = vW.z + ab.x * vW.x + ab.y * vW.y;
-                        gl_FragDepth = clamp(z / w * .5 + .5, 0., 1.);
+                        // (One depth for the whole pixel: with multisampling, the
+                        // ground's own samples spread about it by up to half its
+                        // slope, so about half of them failed and the shadow came
+                        // out half as dark as the shadow map's. Pulled in by its
+                        // slope, like a polygon offset.)
+                        float depth = z / w * .5 + .5;
+                        gl_FragDepth = clamp(depth - 1.5 * fwidth(depth) - 1e-6, 0., 1.);
                         color = vec4(0., 0., 0., vAlpha * smoothstep(-vSoft, vSoft, m));
                     }`);
                 const P = this.columnShadowProgram;
-                this.columnShadowUniforms = P ? Object.fromEntries(['ViewProjection', 'Tile', 'LightNorm', 'StyleWidth', 'PointMax', 'Full', 'Visibility', 'Styles', 'Viewport', 'Light', 'Sweep']
+                this.columnShadowUniforms = P ? Object.fromEntries(['ViewProjection', 'Tile', 'LightNorm', 'StyleWidth', 'PointMax', 'Full', 'Visibility', 'Styles', 'Viewport', 'Light', 'Sweep', 'MapMid', 'SelVP', 'SelView', 'SelMidPx', 'SelCss']
                     .map(n => [n, gl.getUniformLocation(P, 'u' + n)])) : null;
             }
             const P = this.columnShadowProgram, U = this.columnShadowUniforms;
@@ -8999,8 +9504,20 @@
             this._columnStoreUpload(0, F);
             // (Attribute 10 here: the close models' mask, the detail split's;
             // the sprites' pass after this binds its own again.)
-            const close = C.detailMaskS;
-            if (close) {
+            const mapped = this.graphicsOptions && (this.graphicsOptions.shadows === 'detailed' || this.graphicsOptions.shadows === 'high');
+            const mapMid = mapped && !!models?.structGpu && !!models.masks?.[0];
+            if (mapMid) {
+                // (As the sprites' pass uploads it, under the same version.)
+                const mask = models.masks[0], version = 's' + models.structMaskVer;
+                if (!S.maskBuf) S.maskBuf = gl.createBuffer();
+                gl.bindBuffer(gl.ARRAY_BUFFER, S.maskBuf);
+                if (S.maskVersion !== version || S.maskRef !== mask) {
+                    gl.bufferData(gl.ARRAY_BUFFER, mask.subarray(0, F.n), gl.DYNAMIC_DRAW);
+                    S.maskVersion = version; S.maskRef = mask;
+                }
+                gl.enableVertexAttribArray(10); gl.vertexAttribPointer(10, 1, gl.UNSIGNED_BYTE, false, 0, 0);
+            } else if (C.detailMaskS) {
+                const close = C.detailMaskS;
                 if (!S.closeBuf) S.closeBuf = gl.createBuffer();
                 gl.bindBuffer(gl.ARRAY_BUFFER, S.closeBuf);
                 if (S.closeVersion !== C.detailMaskVersionS || S.closeRef !== close || S.closeN !== F.n) {
@@ -9022,8 +9539,9 @@
             // ground, SHADOW_LIGHT_DIRECTION's height.)
             const dl = Math.hypot(-.42, .31);
             gl.uniform3f(U.Light, -.42 / dl, SHADOW_LIGHT_DIRECTION[1], .31 / dl);
-            const mapped = this.graphicsOptions && (this.graphicsOptions.shadows === 'detailed' || this.graphicsOptions.shadows === 'high');
             gl.uniform1f(U.Sweep, mapped ? 1 : 0);
+            gl.uniform1f(U.MapMid, mapMid ? 1 : 0);
+            this._structMidUniforms(U);
             gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.NONE]);
             gl.enable(gl.DEPTH_TEST); gl.depthMask(false);
             gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -9065,7 +9583,7 @@
             const models = this.drawColumnModels(C,snapshot,atlas);
             gl.activeTexture(gl.TEXTURE0);
             gl.bindTexture(gl.TEXTURE_2D, this.columnVisibilityTexture);
-            if (!snapshot.flat2d && C.structures && (!this.graphicsOptions || this.graphicsOptions.shadows !== 'off')) this.drawColumnShadows(C, atlas);
+            if (!snapshot.flat2d && C.structures && (!this.graphicsOptions || this.graphicsOptions.shadows !== 'off')) this.drawColumnShadows(C, atlas, models);
             gl.useProgram(this.columnProgram);
             if (atlas) {
                 for (const [unit,name,uniform] of [[1,'color','Sprites'],[3,'meta','Meta'],[4,'lookup','Styles']]) {
@@ -9096,6 +9614,9 @@
             gl.uniform1i(U.Claim,13);gl.uniform1f(U.ClaimMaxPx,0);gl.uniform1i(U.ClaimSum,14);gl.uniform1i(U.ClaimSumOn,0);
             gl.uniform1f(U.GlobalViewPx,Defence3Renderer3D.globalViewPx||0);
             gl.uniform1f(U.FarGrow,Defence3Renderer3D.farGrow||0);
+            gl.uniform1f(U.ViewTurn,Defence3Renderer3D.viewTurn??1);
+            gl.uniform1f(U.ViewRemap,Defence3Renderer3D.viewRemap??1);
+            this._structMidUniforms(U);
             gl.uniform1i(U.BlendBakedViews,Defence3Renderer3D.blendBakedViews!==false?1:0);
             gl.uniform1i(U.BakedSampling,Defence3Renderer3D.bakedSampling==='base-nearest'?2:Defence3Renderer3D.bakedSampling==='base-linear'?1:0);
             gl.uniform1f(U.CoverageFade,this.sceneSamples ? 1 : 0);
@@ -9124,7 +9645,7 @@
                 // Exact membership for both units and structures. Equal-sized
                 // models cannot be represented by a strict pixel threshold.
                 const mask = models ? models.masks[kind] : structure ? C.detailMaskS : C.detailMask;
-                const maskVersion = models ? models.version : structure ? C.detailMaskVersionS : C.detailMaskVersion;
+                const maskVersion = models ? (structure && models.structGpu ? 's' + models.structMaskVer : models.version) : structure ? C.detailMaskVersionS : C.detailMaskVersion;
                 gl.uniform1f(U.DetailMask, mask ? 1 : 0);
                 if (mask) {
                     if (!S.maskBuf) S.maskBuf=gl.createBuffer();
@@ -9679,7 +10200,7 @@
                 // The middle LOD is still geometry. Omitting these existing
                 // instance batches made whole rows suddenly lose their shadows
                 // when they left the close-object budget.
-                if(this.columnLayers&&this.columnModels?.count) {
+                if(this.columnLayers&&(this.columnModels?.count||this.columnModels?.structGpu)) {
                     const alpha=this.layerAlpha,fly=this.layerFlyTime;
                     this.layerAlpha=this.columnModels.alpha;this.layerFlyTime=this.animationTime;
                     try {
@@ -9688,6 +10209,7 @@
                             this.drawTexturedInstanceRange({first:0,count:G.storage.count,sample:G.sample,kind:G.kind,mesh:G.mesh,statusAtlas:atlas,buffer},null,null,atlas);
                         }
                         if(this.columnModels.slotMode)this._cmDrawSlotGroups(this.columnModels,atlas);
+                        if(this.columnModels.structGpu&&this.columnModels.structFrame)this._cmStructGpu(this.columnModels,null,null,this.getFlatAtlas(),false);
                     } finally {this.layerAlpha=alpha;this.layerFlyTime=fly;}
                 }
                 for (let group of cubeGroups.values()) this.drawCubeInstances(group);
