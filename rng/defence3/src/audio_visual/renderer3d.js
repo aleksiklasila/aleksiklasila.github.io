@@ -8674,7 +8674,11 @@
                             // wider transparent margins, a panel's border inset and a
                             // unit's frame padding, and fell apart into dots far out.)
                             float share = uFlat > .5 ? (uStructure != 0 ? 1.6 : 1.) : (uStructure != 0 ? 1. : 0.);
-                            float grow = 1. + uFarGrow * share * (1. - smoothstep(3., uFlat > .5 ? 20. : 14., px0));
+                            // (2D structures stay their tile's size down to ~8 pixels and
+                            // grow only below that: grown from 20 pixels down they overlapped
+                            // their neighbours at middle zooms, hard to build and select.)
+                            float growEnd = uFlat > .5 ? (uStructure != 0 ? 8. : 20.) : 14.;
+                            float grow = 1. + uFarGrow * share * (1. - smoothstep(3., growEnd, px0));
                             vSpriteExtent = min(vSpriteExtent * grow, vec2(uPointMax - 2.));
                         }
                         vSpriteSize = max(vSpriteExtent.x,vSpriteExtent.y);
