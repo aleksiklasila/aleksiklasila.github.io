@@ -71,7 +71,21 @@ fn hi16(v:i32)->i32{v>>16}
 pub(super) unsafe fn push_deposit(c:*const i32,ox:i32,oy:i32,dx:f64,dy:f64,len:f64,blocked:f64,rq:i32,own:i32,hop:i32){
     if c.is_null()||*c.add(34)==0||own<0||len<=0.0{return;}
     let ux=dx/len;let uy=dy/len;let reach=(rq+32) as f64;
-    let px=ox+js_round(ux*reach) as i32;let py=oy+js_round(uy*reach) as i32;
+    push_point(c,ox+js_round(ux*reach) as i32,oy+js_round(uy*reach) as i32,ux,uy,blocked,own,hop);
+}
+/// A mover blocked for good (several steps): its push also at its footprint's front corners (half-size rq, ahead by
+/// half of it), where a unit diagonally ahead stands. Two parked units' corners either side of its heading, a gap
+/// narrower than it between them, held it for good: the push one point ahead landed in neither's tiles.
+pub(super) unsafe fn push_corners(c:*const i32,ox:i32,oy:i32,dx:f64,dy:f64,len:f64,blocked:f64,rq:i32,own:i32){
+    if c.is_null()||*c.add(34)==0||own<0||len<=0.0{return;}
+    let ux=dx/len;let uy=dy/len;let (f,r)=(rq as f64*0.5,rq as f64);
+    for sd in [1.0,-1.0]{
+        push_point(c,ox+js_round(ux*f-uy*r*sd) as i32,oy+js_round(uy*f+ux*r*sd) as i32,ux,uy,blocked,own,0);
+    }
+}
+/// A push along (ux, uy) (unit length) at the point (px, py) (Q8): its tile's record.
+#[inline(always)]
+unsafe fn push_point(c:*const i32,px:i32,py:i32,ux:f64,uy:f64,blocked:f64,own:i32,hop:i32){
     let sh=*c.add(39);let w=*c.add(37);let h=*c.add(38);
     if px<0||py<0{return;}
     let tx=px>>sh;let ty=py>>sh;if tx>=w||ty>=h{return;}
@@ -99,42 +113,57 @@ pub(super) unsafe fn push_at(c:*const i32,tx:i32,ty:i32)->bool{
     if *c.add(41)!=0{let t=(ty* *c.add(37)+tx) as usize;return *ptr::<u32>(c,41).add(t>>5)&(1u32<<(t&31))!=0;}
     *ptr::<i32>(c,35).add((ty* *c.add(37)+tx) as usize*PUSH_WORDS)==*c.add(36)-1
 }
-/// A standing unit's response to last step's pushes at its tile, as a
-/// velocity share (0..~1.3 of its speed): parting from friendly pushes,
-/// giving way to a hostile push its own side does not answer.
-/// Also the friendly push's hop (-1: none, or a hostile push in it too).
-pub(super) unsafe fn push_response(c:*const i32,x:i32,y:i32,own:i32)->(f64,f64,i32){
-    if c.is_null()||*c.add(35)==0||own<0||x<0||y<0{return (0.0,0.0,-1);}
+/// Whether any tile a footprint of half-size rq at (x, y) (Q8) touches has last step's push record (any side).
+pub(super) unsafe fn push_near(c:*const i32,x:i32,y:i32,rq:i32)->bool{
+    if c.is_null()||*c.add(35)==0{return false;}
+    let sh=*c.add(39);
+    let (tx0,ty0,tx1,ty1)=((x-rq).max(0)>>sh,(y-rq).max(0)>>sh,(x+rq).max(0)>>sh,(y+rq).max(0)>>sh);
+    for ty in ty0..=ty1{for tx in tx0..=tx1{if push_at(c,tx,ty){return true;}}}
+    false
+}
+/// A standing unit's response to last step's pushes at the tiles its footprint (half-size rq, Q8) touches, as a
+/// velocity share (0..~1.3 of its speed a tile): parting from friendly pushes, giving way to a hostile push its own side
+/// does not answer. (Its own tile's only: a parked unit just across a tile's edge from where a blocked mover's push
+/// landed, its footprint in that mover's way, never gave way: a crowd stood behind two parked healers for good.)
+/// Also the friendly push's hop (-1: none, or a hostile push in it too) and, with friendly pushes only, their heading
+/// (unit length; else 0, 0): the caller's other side.
+pub(super) unsafe fn push_response(c:*const i32,x:i32,y:i32,own:i32,rq:i32)->(f64,f64,i32,f64,f64){
+    if c.is_null()||*c.add(35)==0||own<0||x<0||y<0{return (0.0,0.0,-1,0.0,0.0);}
     let sh=*c.add(39);let w=*c.add(37);let h=*c.add(38);
-    let tx=x>>sh;let ty=y>>sh;if tx>=w||ty>=h{return (0.0,0.0,-1);}
-    let r=ptr::<i32>(c,35).add((ty*w+tx) as usize*PUSH_WORDS);
-    if *r!=*c.add(36)-1{return (0.0,0.0,-1);}
-    let team=(own&0x7f)+1;
-    let (mut fx,mut fy,mut fl,mut fnn,mut ex,mut ey,mut hop)=(0.0,0.0,0.0,0,0.0,0.0,-1);
-    for slot in [1usize,3]{
-        let d=*r.add(slot);let m=*r.add(slot+1);let t=(m>>16)&255;if t==0{continue;}
-        if t==team{fx=lo16(d) as f64;fy=hi16(d) as f64;fl=lo16(m) as f64;fnn=(m>>24)&63;hop=3-((m>>30)&3);}
-        else{ex+=lo16(d) as f64;ey+=hi16(d) as f64;}
-    }
-    let mut vx=0.0;let mut vy=0.0;
-    let fm=sqrt(fx*fx+fy*fy);
-    if fm>0.0&&fnn>0{
-        let ux=fx/fm;let uy=fy/fm;let s=(fm/32.0).min(1.0);
-        let half=1<<(sh-1);
-        let mine=(ux*(y-((ty<<sh)+half)) as f64-uy*(x-((tx<<sh)+half)) as f64)*0.125;
-        let side=if mine>=fl/fnn as f64{1.0}else{-1.0};
-        // (Mostly sideways, off the pusher's line; a little ahead.)
-        vx+=(-uy*side*0.85+ux*0.4)*s;vy+=(ux*side*0.85+uy*0.4)*s;
-    }
-    let em=sqrt(ex*ex+ey*ey);
-    if em>0.0{
-        let ux=ex/em;let uy=ey/em;
-        // (Its own side's push against the hostile one holds the line.)
-        let hold=(-(fx*ux+fy*uy)).max(0.0);
-        let net=((em-hold)/32.0).min(1.0);
-        if net>0.0{vx+=ux*net*0.6;vy+=uy*net*0.6;}
-    }
-    (vx,vy,if fm>0.0&&em==0.0{hop}else{-1})
+    let team=(own&0x7f)+1;let half=1<<(sh-1);
+    let (mut vx,mut vy,mut hop,mut ux_s,mut uy_s,mut hostile)=(0.0,0.0,i32::MAX,0.0,0.0,false);
+    let (tx0,ty0,tx1,ty1)=((x-rq).max(0)>>sh,(y-rq).max(0)>>sh,((x+rq)>>sh).min(w-1),((y+rq)>>sh).min(h-1));
+    for ty in ty0..=ty1{for tx in tx0..=tx1{
+        let r=ptr::<i32>(c,35).add((ty*w+tx) as usize*PUSH_WORDS);
+        if *r!=*c.add(36)-1{continue;}
+        let (mut fx,mut fy,mut fl,mut fnn,mut ex,mut ey)=(0.0,0.0,0.0,0,0.0,0.0);
+        for slot in [1usize,3]{
+            let d=*r.add(slot);let m=*r.add(slot+1);let t=(m>>16)&255;if t==0{continue;}
+            if t==team{fx=lo16(d) as f64;fy=hi16(d) as f64;fl=lo16(m) as f64;fnn=(m>>24)&63;hop=hop.min(3-((m>>30)&3));}
+            else{ex+=lo16(d) as f64;ey+=hi16(d) as f64;}
+        }
+        let fm=sqrt(fx*fx+fy*fy);
+        if fm>0.0&&fnn>0{
+            let ux=fx/fm;let uy=fy/fm;let s=(fm/32.0).min(1.0);
+            // (Its side of the pushers' line: both offsets from this tile's middle.)
+            let mine=(ux*(y-((ty<<sh)+half)) as f64-uy*(x-((tx<<sh)+half)) as f64)*0.125;
+            let side=if mine>=fl/fnn as f64{1.0}else{-1.0};
+            // (Mostly sideways, off the pusher's line; a little ahead.)
+            vx+=(-uy*side*0.85+ux*0.4)*s;vy+=(ux*side*0.85+uy*0.4)*s;
+            ux_s+=ux;uy_s+=uy;
+        }
+        let em=sqrt(ex*ex+ey*ey);
+        if em>0.0{
+            hostile=true;
+            let ux=ex/em;let uy=ey/em;
+            // (Its own side's push against the hostile one holds the line.)
+            let hold=(-(fx*ux+fy*uy)).max(0.0);
+            let net=((em-hold)/32.0).min(1.0);
+            if net>0.0{vx+=ux*net*0.6;vy+=uy*net*0.6;}
+        }
+    }}
+    let ul=sqrt(ux_s*ux_s+uy_s*uy_s);
+    if ul>1e-9&&!hostile&&hop!=i32::MAX{(vx,vy,hop,ux_s/ul,uy_s/ul)}else{(vx,vy,-1,0.0,0.0)}
 }
 #[no_mangle]
 pub unsafe extern "C" fn traffic_capture(a:u32,chunk:i32){

@@ -1574,11 +1574,11 @@ fn same_end(a: i32, b: i32, gw: i32) -> bool {
 /// SIM_KERNEL_COMBAT_SCAN (the crowd flags, unit.js combatScanRun): for
 /// moving or attack-moving units near a group's destination or waiting
 /// (mvNavLD not -1), whether an idle or waiting (mvNavLD <= -2) unit of its
-/// owner stands in its chunk or one beside it (unit.cwNear) and how many
-/// units are listed in those chunks (unit.cwDense, at most 65535), stamped
-/// with the tick (unit.cwTick). Arrays: unit.mvOut, unit.commandState,
+/// owner stands in its chunk or one beside it (unit.cwNear), stamped with
+/// the tick (unit.cwTick). (No count of the units there: the movement
+/// kernel's crowd arrival is by being held up, mv.rs boxed_near.) Arrays: unit.mvOut, unit.commandState,
 /// unit.dead, unit.x, unit.y, unit.owner, unit.sepKey, sep.rs, sep.rc,
-/// sep.rstamp, sep.eslot, unit.cwNear, unit.cwTick, unit.cwDense,
+/// sep.rstamp, sep.eslot, unit.cwNear, unit.cwTick,
 /// unit.mvNavLD, unit.rtEnd (an idle or waiting unit counts only with its
 /// route's end by this one's: its own destination's crowd). P: [0] slots, [1] per job, [2] tick, [3] chunks wide,
 /// [4] high, [5] tile, [6] epoch, [8] CMD_IDLE, [9] CMD_ATTACK_MOVING,
@@ -1589,10 +1589,10 @@ pub unsafe extern "C" fn k_combat_scan(a: u32, chunk: i32) {
     let k = K::new(a);
     let (out, cmd, dead, xs, ys, own, sep) = (k.p::<u8>(0), k.p::<u8>(1), k.p::<u8>(2), k.p::<i32>(3), k.p::<i32>(4), k.p::<i8>(5), k.p::<u32>(6));
     let (rs, rc, rst, es) = (k.p::<i32>(7), k.p::<i32>(8), k.p::<i32>(9), k.p::<i32>(10));
-    let (cwn, cwt, cwd, nld) = (k.p::<u8>(11), k.p::<i32>(12), k.p::<u16>(13), k.p::<f32>(14));
+    let (cwn, cwt, nld) = (k.p::<u8>(11), k.p::<i32>(12), k.p::<f32>(13));
     // (Route ends: a crowd of its own destination's, within CROWD_END_TILES
     // of its end; P[15] the grid's width.)
-    let (rte, gw) = (k.p::<i32>(15), k.i(15).max(1));
+    let (rte, gw) = (k.p::<i32>(14), k.i(15).max(1));
     let (t, cw, ch, ep) = (k.i(2), k.i(3), k.i(4), k.i(6));
     let (cmd_idle, cmd_am, cmd_move) = (k.i(8) as u8, k.i(9) as u8, k.i(17) as u8);
     let absent = k.f(13) as u32;
@@ -1628,7 +1628,6 @@ pub unsafe extern "C" fn k_combat_scan(a: u32, chunk: i32) {
         let gx = floorf(g(xs, q) as f32 * icws) as i32;
         let gy = floorf(g(ys, q) as f32 * icws) as i32;
         let mut near = 0u8;
-        let mut dense = 0i32;
         for ty in (gy - 1)..=(gy + 1) {
             if ty < 0 || ty >= ch {
                 continue;
@@ -1641,11 +1640,10 @@ pub unsafe extern "C" fn k_combat_scan(a: u32, chunk: i32) {
                 if g(rst, kk) != ep {
                     continue;
                 }
-                let n = g(rc, kk);
-                dense += n;
                 if near == 2 {
-                    continue;
+                    break;
                 }
+                let n = g(rc, kk);
                 let e0 = g(rs, kk);
                 for e in e0..e0 + n {
                     let u = g(es, e as usize);
@@ -1668,7 +1666,6 @@ pub unsafe extern "C" fn k_combat_scan(a: u32, chunk: i32) {
         }
         s(cwn, q, near);
         s(cwt, q, t);
-        s(cwd, q, dense.min(65535) as u16);
     }
 }
 

@@ -165,7 +165,6 @@ const W_HOT: usize = 93;
 const W_NLD: usize = 100;
 const W_CWN: usize = 101;
 const W_CWT: usize = 102;
-const W_CWD: usize = 103;
 const W_WBLK9: usize = 104;
 /// Per 8x8 block, its 11x11 blocks' wall change counts summed (+-5 blocks: at least 40 tiles) (unit.js
 /// _simMoveWallBlk81): what a shared look (flow_look_calc: up to 32 steps
@@ -340,8 +339,18 @@ fn tgt_xy(m: &Mv, v: i32) -> (f64, f64) {
     let sh = tgt_shift(m);
     (((v & 0xffff) << sh) as f64, (((v >> 16) & 0xffff) << sh) as f64)
 }
-/// A full crowd's units in 3x3 tiles (unit.js NAV_CROWD_FULL).
-const SIM_CROWD_FULL: u16 = 18;
+/// Base ticks a mover stands blocked in a row, within 3 tiles of its point, before it counts as arrived.
+const STEER_BOXED_TICKS: i32 = 40;
+/// Base ticks a mover stands held up beside an arrived unit of its group's destination crowd before it has arrived
+/// (its crowd's edge, anywhere: boxed_near).
+const CROWD_HELD_TICKS: i32 = 16;
+/// A held-up mover's signature (unit.occSig, checked_traffic_q): bit 31 set, the step's tick (low 7 bits) << 24, its
+/// steps in a row short of a quarter of its step along its heading (at most 63) << 18, and in the low 18 bits its ring's
+/// and heading's hash when fully blocked (else one its wake test does not take: it slid, its ring is not looked at).
+const SIG_RING: u32 = 0x1_FFFF;
+/// unit.occSig's bit 17: in this held streak an own flow walker heading the other way stood in its way (traffic_swap's
+/// walker search; kept while the streak goes on): a head-on press, where its side gives way in turns (gives_way).
+const SIG_HEADON: u32 = 1 << 17;
 /// sim_parallel.js SIM_REROUTE_TICKS.
 const SIM_REROUTE_TICKS: i32 = 32;
 
@@ -508,7 +517,6 @@ struct Mv {
     nld: *mut F32,
     cwn: *const u8,
     cwt: *const i32,
-    cwd: *const u16,
     wblk9: *const i32,
     wblk81: *const i32,
     base: *const i32,
@@ -838,7 +846,6 @@ impl Mv {
             nld: p!(W_NLD),
             cwn: p!(W_CWN),
             cwt: p!(W_CWT),
-            cwd: p!(W_CWD),
             wblk9: p!(W_WBLK9),
             wblk81: p!(W_WBLK81),
             base: p!(W_BASE),
@@ -2034,10 +2041,11 @@ unsafe fn steer_pressure(m:&Mv,ox:i32,oy:i32,layer:i32,odx:f64,ody:f64,len:f64)-
 /// A blocked flow may use the free shoulder: the step (dx, dy) (want: its length squared) turned an eighth to
 /// either side or a quarter to its right-hand side (the hand side first when traffic[13]), each through the walls (wl) and the footprints
 /// (its field) from (ox, oy); the best by progress along the step and distance, if better than where the step got
-/// (ax, ay off (ox, oy), reaching (tx, ty)). At most one accepted move, at the requested speed.
+/// (ax, ay off (ox, oy), reaching (tx, ty)). At most one accepted move, at the requested speed. Also whether every
+/// turned step was looked at (whole: the barred quarter too, see below).
 #[cfg_attr(not(feature="prof"),inline(always))]
 #[cfg_attr(feature="prof",inline(never))]
-unsafe fn shoulders(m:&Mv,s:usize,ox:i32,oy:i32,dx:f64,dy:f64,want:f64,ax:f64,ay:f64,tx:i32,ty:i32,wl:*const u8)->(i32,i32){
+unsafe fn shoulders(m:&Mv,s:usize,ox:i32,oy:i32,dx:f64,dy:f64,want:f64,ax:f64,ay:f64,tx:i32,ty:i32,wl:*const u8,stk:u32)->(i32,i32,bool){
     let (mut tx,mut ty)=(tx,ty);
     let len=sqrt(want);dbgc!(m,94);
     let il=1.0/len;
@@ -2052,13 +2060,25 @@ unsafe fn shoulders(m:&Mv,s:usize,ox:i32,oy:i32,dx:f64,dy:f64,want:f64,ax:f64,ay
     let e0=f64x2_mul(f64x2_add(v,w),f64x2_splat(H));let e1=f64x2_mul(f64x2_sub(v,w),f64x2_splat(H));
     let o=f64x2(ox as f64,oy as f64);let half=f64x2_splat(0.5);
     let tgt=|e:v128|{let p=f64x2_floor(f64x2_add(f64x2_add(o,e),half));(f64x2_extract_lane::<0>(p) as i32,f64x2_extract_lane::<1>(p) as i32)};
-    let cands=[tgt(e0),tgt(w),tgt(e1)];
+    // (A quarter to the other side too, but never back across: its last side-step's side (occ side) bars the
+    // quarter to the opposite one until it gets on by its own step again, so a unit blocked ahead with only that side
+    // open (a parked row beside its way) gets round, and a step one way is never undone the next tick.)
+    // (The barred quarter is looked at too once nothing else moved it and it has stood blocked two steps or more (a
+    // step there resets the count: no two-tick cycle): with it barred, two heading into each other at a block's edge
+    // (no swap across) with open ground on the barred side stood, then slept, nose to nose for good.)
+    let side=(*m.occ).side(s);let mut pick=-1i32;
+    let bar=if side>0{3usize}else if side<0{1}else{4};
+    let cands=[tgt(e0),tgt(w),tgt(e1),tgt(f64x2_neg(w))];
     let tsh=m.tsh;
-    for k in 0..3 {
+    let whole=bar==4||stk>=2;
+    for i in 0..5usize {
+        let k=if i<4{i}else{bar};
+        if (i<4&&k==bar)||(i==4&&(bar==4||pick>=0||!whole)){continue;}
         let (ax,ay)=*cands.get_unchecked(k);
         if (tsh>=0&&(ax>>tsh)==(ox>>tsh)&&(ay>>tsh)==(oy>>tsh))
             ||seg_clear(m,wl,ox as f64*0.125,oy as f64*0.125,ax as f64*0.125,ay as f64*0.125) {
-            let (px,py)=(*m.occ).preview(s,ax,ay);dbgc!(m,95);
+            let (px,py)=(*m.occ).preview_w(s,ax,ay,|x,y|(tsh>=0&&(x>>tsh)==(ox>>tsh)&&(y>>tsh)==(oy>>tsh))
+                ||seg_clear(m,wl,ox as f64*0.125,oy as f64*0.125,x as f64*0.125,y as f64*0.125));dbgc!(m,95);
             let vx=(px-ox) as f64;let vy=(py-oy) as f64;
             let distance=sqrt(vx*vx+vy*vy);
             // (Never back along its step: a turned step the footprints slid backward (a quarter to the right, its
@@ -2066,12 +2086,13 @@ unsafe fn shoulders(m:&Mv,s:usize,ox:i32,oy:i32,dx:f64,dy:f64,want:f64,ax:f64,ay
             // side's bonus, and the next tick's step went forward again: a two-tick cycle in a parked crowd.)
             if vx*dx+vy*dy<0.0{continue;}
             let score=(vx*dx+vy*dy)*il*0.7+distance*0.3+if handed&&k<2{distance*0.4}else{0.0};
-            if score>best+0.0625 {best=score;tx=px;ty=py;dbgc!(m,96);}
+            if score>best+0.0625 {best=score;tx=px;ty=py;pick=k as i32;dbgc!(m,96);}
             if handed&&k<2&&distance>=len*0.65{break;}
             if best>len*0.78 {break;}
         }
     }
-    (tx,ty)
+    if pick>=0{(*m.occ).set_side(s,if pick<=1{1}else{-1});}
+    (tx,ty,whole)
 }
 /// The neighbour anchors (occ.rs open_nbrs' bits) a sweep along (dx, dy) may first cross into: (sx, 0), (0, sy) and
 /// (sx, sy) for the step's signs (a sweep's points are at most a cell apart; its two slides are the axis steps).
@@ -2088,6 +2109,15 @@ unsafe fn checked_traffic_q(m:&Mv,s:usize,ox:i32,oy:i32,nx:i32,ny:i32,intent:boo
 unsafe fn checked_traffic_q_b(m:&Mv,s:usize,ox:i32,oy:i32,nx:i32,ny:i32,intent:bool,fw:i32,boxed:bool)->(f64,f64) {
     let (mut nx,mut ny)=(nx,ny);
     if nx==ox&&ny==oy{return (ox as f64*0.125,oy as f64*0.125);}
+    // (Its side's turn to give way (gives_way_at, by its last step's signature): it stands, held on (its count on), and
+    // answers pushes (traffic_yield). Stepping on, it filled each place the other side's pushes opened.)
+    if intent&&m.traffic_mode>=2&&fw_fl(fw)&64!=0&&rd(m.on,s)==1&&!(BRAIN&&rd(m.cmode,s)!=0)&&gives_way_at(m,s,m.t-m.dk){
+        let sigp=m.osig.add(s);let pv=*sigp as u32;let n=(((pv>>18)&63)+1).min(63);
+        *sigp=((pv&!(0x7F00_0000|(63<<18)))|(((m.t as u32)&0x7F)<<24)|(n<<18)) as i32;
+        let (tx,ty)=clear_lane(m,s,ox,oy,nx,ny,fw);
+        let iv=0.125/m.dkf;wr(m.vx,s,(tx-ox) as f64*iv);wr(m.vy,s,(ty-oy) as f64*iv);
+        return (tx as f64*0.125,ty as f64*0.125);
+    }
     let original_nx=nx;let original_ny=ny;
     let np=((fw>>FW_NP)&15) as usize;
     let wl=if np<NAV_PROFILES&&!m.nav.get_unchecked(np).walls.is_null(){m.nav.get_unchecked(np).walls}else if fw_fl(fw)&32!=0{m.airw}else{m.wall};
@@ -2109,8 +2139,10 @@ unsafe fn checked_traffic_q_b(m:&Mv,s:usize,ox:i32,oy:i32,nx:i32,ny:i32,intent:b
     // side-steps; its pressure, push and swap search as a blocked mover's. The ring's first change wakes it.)
     let tag=((m.t as u32)&0x7F)<<24;let ptag=(((m.t-m.dk) as u32)&0x7F)<<24;
     let sigp=if intent&&m.traffic_mode>=2&&!m.osig.is_null(){m.osig.add(s)}else{core::ptr::null_mut()};
+    // (The signature holds its heading's octant too: a new heading (a re-aim, the next look) wakes it.)
+    let dirh=(octant(original_dx,original_dy)+1).wrapping_mul(0x9E_3779)&0x00FF_FFFF;
     let mut ring=u32::MAX;
-    let asleep=!sigp.is_null()&&stk>=1&&{let sg=*sigp as u32;sg>>31==1&&(sg&0x7F00_0000)==ptag&&{ring=(*m.occ).ring_sig(s);ring!=u32::MAX&&(sg&0x00FF_FFFF)==ring}};
+    let asleep=!sigp.is_null()&&stk>=1&&{let sg=*sigp as u32;sg>>31==1&&(sg&0x7F00_0000)==ptag&&{ring=(*m.occ).ring_sig(s);ring!=u32::MAX&&(sg&SIG_RING)==(ring^dirh)&SIG_RING}};
     if asleep{dbgc!(m,142);}
     if !asleep && intent && m.traffic_mode>=2 && original_len>0.0{
         if let Some((ax,ay))=steer_pressure(m,ox,oy,layer,original_dx,original_dy,original_len){nx=ax;ny=ay;}
@@ -2119,21 +2151,26 @@ unsafe fn checked_traffic_q_b(m:&Mv,s:usize,ox:i32,oy:i32,nx:i32,ny:i32,intent:b
     // wall can otherwise put its center exactly onto the blocked tile.
     let mut open=!asleep&&clear(nx,ny);
     if !asleep&&!open&&(nx!=original_nx||ny!=original_ny)&&clear(original_nx,original_ny){nx=original_nx;ny=original_ny;open=true;}
-    let (mut tx,mut ty)=if !open{(ox,oy)}else if boxed{(*m.occ).preview_incell(s,nx,ny)}else{(*m.occ).preview(s,nx,ny)};
+    // (The sweep's axis slides through the walls too (preview_w).)
+    let (mut tx,mut ty)=if !open{(ox,oy)}else if boxed{(*m.occ).preview_incell(s,nx,ny,|x,y|clear(x,y))}else{(*m.occ).preview_w(s,nx,ny,|x,y|clear(x,y))};
     let dx=(nx-ox) as f64;let dy=(ny-oy) as f64;let want=dx*dx+dy*dy;
     let ax=(tx-ox) as f64;let ay=(ty-oy) as f64;
     // (Not for a yield's move (intent false): a secondary move; its shoulders were ~9% of the job.)
+    let mut shouldered=false;let mut whole=true;
     if intent && !asleep && !quiet && m.traffic_mode&1!=0 && want>0.0 && ax*ax+ay*ay<want*0.64 {
-        (tx,ty)=shoulders(m,s,ox,oy,dx,dy,want,ax,ay,tx,ty,wl);
+        let (sx,sy,wh)=shoulders(m,s,ox,oy,dx,dy,want,ax,ay,tx,ty,wl,stk);shouldered=sx!=tx||sy!=ty;tx=sx;ty=sy;whole=wh;
     }
     let (mut tx,mut ty)=(*m.occ).commit_preview(s,tx,ty,nx,ny);
     #[cfg(feature="dbgc")]{if tx==ox&&ty==oy{dbgc!(m,97);}}
+    let mut held=false;
     if intent && m.traffic_mode>=2 && original_len>0.0{
         let il=1.0/original_len;
         let mut progress=((tx-ox) as f64*original_dx+(ty-oy) as f64*original_dy)*il;
+        // (Got on by its own step: its side-step's side is free again (shoulders).)
+        if !shouldered&&progress>=original_len*0.5{(*m.occ).set_side(s,0);}
         dbgc!(m,64);
-        if !quiet&&progress<original_len*(if m.dk>1{RETRY_SHORT}else{0.25})&&traffic_deferred(m){dbgc!(m,65);
-            if let Some((sx,sy))=traffic_swap(m,s,tx,ty,original_dx*il,original_dy*il,wl,false){
+        if progress<original_len*(if m.dk>1{RETRY_SHORT}else{0.25})&&traffic_deferred(m){dbgc!(m,65);
+            if let Some((sx,sy))=traffic_swap(m,s,tx,ty,original_dx*il,original_dy*il,wl,false,quiet){
                 tx=sx;ty=sy;progress=original_len;
                 // (Several base ticks a step: the step goes on from the partner's place along its heading, as the next
                 // base ticks would; an idle friend in the way again is swapped with again (within the step's reach
@@ -2144,28 +2181,51 @@ unsafe fn checked_traffic_q_b(m:&Mv,s:usize,ox:i32,oy:i32,nx:i32,ny:i32,intent:b
                     if !(rem>=8.0){break;}
                     let (ex,ey)=(tx+js_round(original_dx*il*rem) as i32,ty+js_round(original_dy*il*rem) as i32);
                     if !seg_clear(m,wl,tx as f64*0.125,ty as f64*0.125,ex as f64*0.125,ey as f64*0.125){break;}
-                    let (px,py)=(*m.occ).preview(s,ex,ey);
+                    let (px,py)=(*m.occ).preview_w(s,ex,ey,|x,y|seg_clear(m,wl,tx as f64*0.125,ty as f64*0.125,x as f64*0.125,y as f64*0.125));
                     let (px,py)=(*m.occ).commit_preview(s,px,py,ex,ey);
                     let got=((px-tx) as f64*original_dx+(py-ty) as f64*original_dy)*il;
                     tx=px;ty=py;
                     if got>=rem*0.25{break;}
-                    match traffic_swap(m,s,tx,ty,original_dx*il,original_dy*il,wl,false){Some((a,b))=>{tx=a;ty=b;}None=>break}
+                    match traffic_swap(m,s,tx,ty,original_dx*il,original_dy*il,wl,false,quiet){Some((a,b))=>{tx=a;ty=b;}None=>break}
                     k+=1;
                 }
             }
         }
+        held=progress<original_len*0.25;
         // (The tick-start position: the footprint's before this step, ox / oy, as unit.x0 / y0.)
         #[cfg(feature="dbgc")]{if *(m.x0.add(s) as *const i32)!=ox||*(m.y0.add(s) as *const i32)!=oy{dbgc!(m,99);}}
         let (x0,y0)=(ox,oy);
         super::traffic::deposit(m.traffic,x0,y0,layer,mass,original_dx,original_dy,(original_len-progress).max(0.0),m.dkf);
         // Blocked: a push for whoever stands in the way (read next step).
         let blocked=1.0-progress.max(0.0)*il;
-        if blocked>0.3{super::traffic::push_deposit(m.traffic,tx,ty,original_dx,original_dy,original_len,blocked,(*m.occ).radius_q(s),rd(m.own,s),0);}
+        if blocked>0.3{
+            super::traffic::push_deposit(m.traffic,tx,ty,original_dx,original_dy,original_len,blocked,(*m.occ).radius_q(s),rd(m.own,s),0);
+            if stk>=2&&tx==ox&&ty==oy{super::traffic::push_corners(m.traffic,tx,ty,original_dx,original_dy,original_len,blocked,(*m.occ).radius_q(s),rd(m.own,s));}
+        }
     }
     if intent {(*m.occ).set_stuck(s,if tx==ox&&ty==oy {stk+1}else{0});}
-    if !sigp.is_null()&&tx==ox&&ty==oy{
-        if ring==u32::MAX{ring=(*m.occ).ring_sig(s);}
-        if ring!=u32::MAX{*sigp=(0x8000_0000|tag|ring) as i32;}
+    // (Held up: its count of such steps on. Asleep only after a whole try, fully blocked: a quiet step skipped the
+    // side-steps, a barred quarter (shoulders) one of them. A mover sliding a pixel to and fro beside a blocker counted none (it moved): one boxed in so beside
+    // its point never arrived.)
+    if !sigp.is_null()&&(held||(tx==ox&&ty==oy)){
+        let pv=*sigp as u32;
+        let n=if pv>>31==1&&(pv&0x7F00_0000)==ptag{(((pv>>18)&63)+1).min(63)}else{1};
+        let mut rs=(!dirh)&SIG_RING;
+        if tx==ox&&ty==oy&&(asleep||(!quiet&&whole)){
+            if ring==u32::MAX{ring=(*m.occ).ring_sig(s);}
+            if ring!=u32::MAX{rs=(ring^dirh)&SIG_RING;}
+        }
+        *sigp=(0x8000_0000|tag|(n<<18)|rs|if n>1{pv&SIG_HEADON}else{0}) as i32;
+        // (Held up long behind an own walker heading its way that is pressed head-on (its signature's SIG_HEADON): in the
+        // same press, a row further back (headon_ahead: every 4th held step, a neighbour scan), on its side's turn to give way. Pressing on, the rows behind
+        // the front pushed it on as hard as the other side pushed it back (one side's pushes, one player's units).)
+        if fw_fl(fw)&64!=0&&(*sigp as u32)&SIG_HEADON==0&&n&3==0&&(n as i32)*m.dk>=YIELD_HELD_TICKS&&turn_off(m,s)
+            &&headon_ahead(m,s,ox,oy,original_dx/original_len,original_dy/original_len){*sigp=((*sigp as u32)|SIG_HEADON) as i32;}
+    }else if !sigp.is_null()&&*sigp<0{
+        // (Got on: its held streak is over, its signature with it. Its tick tag is 7 bits: left as it was, a signature
+        // 128 base ticks old read as last step's again. Two walkers held at their crowd's edge, pressed head-on (SIG_HEADON),
+        // walked on 256 ticks unheld, then gave way on their old signature, backing off 17 tiles, every other turn for good.)
+        *sigp=0;
     }
     #[cfg(feature="dbgc")]{if intent{if stk>=1{dbgc!(m,138);if tx==ox&&ty==oy{dbgc!(m,139);}}if stk>=4{dbgc!(m,140);if tx==ox&&ty==oy{dbgc!(m,141);}}}}
     // (Diverted (the pressure, a shoulder, a swap, the footprints): its steady window ends; its steering stands,
@@ -2402,6 +2462,25 @@ unsafe fn step4(m: &Mv, p: &StepP, s: usize, mvd: &mut i32, valid: i32) -> i32 {
     let sp2 = f32x4_add(f32x4_mul(cvx0, cvx0), f32x4_mul(cvy0, cvy0));
     let step2 = f32x4_mul(sp2, f32x4_mul(dkf4, dkf4));
     ok = v128_and(ok, v128_and(i32x4_ne(tg, i32x4_splat(TGT_NONE)), f32x4_gt(d2, step2)));
+    // (A diverted lane boxed in near its point on its phase tick: step_slot's (move_flow's arrival, boxed_near). Held
+    // here step after step, one boxed in beside its point never arrived.)
+    let dv = i32x4_bitmask(v128_and(ok, i32x4_lt(steady, zero))) as i32;
+    if dv != 0 && !m.osig.is_null() {
+        let mut drop = 0i32;
+        for l in 0..4usize {
+            let q = s + l;
+            if dv & (1 << l) == 0 || irem_f(t.wrapping_add(rd(m.id, q)), STEER_NEAR_TICKS) >= m.dk || *m.osig.add(q) >= 0 {
+                continue;
+            }
+            let dk = rd(m.dest, q);
+            if boxed_near(m, q, rd(m.x, q), rd(m.y, q), irem_f(dk, m.w), idiv(dk - irem_f(dk, m.w), m.w), t) {
+                drop |= 1 << l;
+            }
+        }
+        if drop != 0 {
+            ok = v128_andnot(ok, i32x4_ne(v128_and(i32x4_splat(drop), i32x4(1, 2, 4, 8)), zero));
+        }
+    }
     let aim = v128_and(ok, i32x4_lt(steady, zero));
     let (mut cvx, mut cvy) = (cvx0, cvy0);
     if v128_any_true(aim) {
@@ -2818,6 +2897,10 @@ unsafe fn step_flow(
     if irem_f(tw, STEER_NEAR_TICKS) < m.dk && wk_near(m, s, gx, gy, f, 1) {
         return;
     }
+    // (Boxed in near its destination on its phase tick: move_flow's arrival, boxed_near.)
+    if irem_f(tw, STEER_NEAR_TICKS) < m.dk && boxed_near(m, s, x, y, irem_f(dk, w), idiv(dk - irem_f(dk, w), w), t) {
+        return;
+    }
     if rd(m.floor, (s) * SR) != tl || irem_f(tw, tr) < m.dk {
         let code = rd(m.sc, tl as usize) as i32;
         if code != -1 && code != owner && floor_hit(m, s, tl) {
@@ -3020,8 +3103,8 @@ unsafe fn occ_gather(m:&Mv,rows:&super::mvt::Rows,job:usize,need:*const u32,td:b
         for r in 0..cnt {
             let slot=*base.add(R_SLOT*SLAB+r) as usize;
             let (rx,ry)=(*base.add(R_X*SLAB+r),*base.add(R_Y*SLAB+r));
-            let (cx,cy)=(rx.max(0)>>csh,ry.max(0)>>csh);
-            let pushed=td&&super::traffic::push_at(m.traffic,cx,cy);
+            // (A push at any tile its footprint touches (its size from the row, as occ.rs radius_q): traffic_yield.)
+            let pushed=td&&super::traffic::push_near(m.traffic,rx,ry,((((*base.add(R_STAT*SLAB+r)>>16)&63)+1)*super::occ::OCC_CELL)>>1);
             let needed=need.is_null()||pushed||(*need.add(slot>>5)>>(slot&31))&1!=0;
             // (A unit without a footprint (no room where it was made): nothing writes a record for it; its row's
             // position is its step's, here. A footprint's row is exact: its columns read only when it is gathered.)
@@ -3722,7 +3805,7 @@ const SWAP_CAP:usize=1024;
 // the job's second pass only, when every unit of the job has had its step
 // (each exchange then within both units' steps), this job's own; else
 // standing partners (idle or parked), in the step itself.
-unsafe fn traffic_swap(m:&Mv,s:usize,ox:i32,oy:i32,ux:f64,uy:f64,wl:*const u8,walkers:bool)->Option<(i32,i32)>{
+unsafe fn traffic_swap(m:&Mv,s:usize,ox:i32,oy:i32,ux:f64,uy:f64,wl:*const u8,walkers:bool,quiet:bool)->Option<(i32,i32)>{
     let g=&*m.occ;
     if m.rte.is_null()||m.swn.is_null()||*m.swn>=SWAP_CAP as i32||!g.active(s){return None;}
     let own=rd(m.own,s);if own<0{return None;}
@@ -3730,14 +3813,17 @@ unsafe fn traffic_swap(m:&Mv,s:usize,ox:i32,oy:i32,ux:f64,uy:f64,wl:*const u8,wa
     // (At its speed: within its step from where it stood at the step's
     // start when that reaches a neighbour (long steps); else a hop of a
     // contact spacing once every k steps, its speed on average; the looks
-    // only on those steps.)
+    // only on those steps. The hop alone rations a slow mover's looks; a
+    // quiet step (the caller's every other blocked step) only a long
+    // stepper's: both gates together locked out every mover whose hop
+    // fell on its quiet parity (k even), blocked for good in a crowd.)
     let mut spd=mv_stat(m,s,0,m.spd);if st_frz(m, s)>0{spd*=0.5;}if st_snd(m, s)>0{spd*=0.5;}
     let step=spd*m.dkf*8.0;if !(step>0.0){return None;}
     dbgc!(m,66);
     let spacing=(2*rq+16) as f64;
     let k=((floor(spacing/step) as i64)+1).max(1).min(64);
     let hop=step<spacing&&rem64_f(tsum(m.t,rd(m.id,s)),k*m.dk as i64)<m.dk as i64;
-    if step<spacing&&!hop{return None;}
+    if if step<spacing{!hop}else{quiet}{return None;}
     dbgc!(m,67);
     let (sx0,sy0)=(*(m.x0.add(s) as *const i32),*(m.y0.add(s) as *const i32));
     // Candidates in the 3x3 chunks around a point half a contact ahead:
@@ -3750,14 +3836,16 @@ unsafe fn traffic_swap(m:&Mv,s:usize,ox:i32,oy:i32,ux:f64,uy:f64,wl:*const u8,wa
     // standing (on 0 or 2), or for walkers a flow walker (on 1, flags 64); no brain mode. Most entries near a
     // blocked mover fail here.)
     let (cls,want,cmm)=if walkers{(i32x4_splat((7<<FW_ON)|64),i32x4_splat((1<<FW_ON)|64),i32x4_splat(0))}else{(i32x4_splat(5<<FW_ON),i32x4_splat(0),i32x4_splat(0))};
-    let cmask=if BRAIN{i32x4_splat(255<<FW_CM)}else{i32x4_splat(0)};
+    let cmask=if BRAIN{i32x4_splat((CM_NOSWAP as i32)<<FW_CM)}else{i32x4_splat(0)};
     // (The chunk's summary: whether any unit of this owner and class is in it at all (made at its first look in the
     // job, swap_summary); without, its entries are not loaded.)
     // (A walker's partner walks the other way (its heading h: h . u < -0.3 |h|): the octants of heading such a partner
     // may have, by the chunk summary's walker bits (own & 3) * 8 + octant (swap_summary).)
     // (Its crowd: a partner whose route ends within 3 tiles of its own is none (the candidates' test below); a chunk
-    // whose candidates' route ends all lie there (the summary's box of them) has none.)
-    let crowd=mine>=0&&!(rd(m.wk,s)!=0&&!m.iswk.is_null()&&rd(m.iswk,s)!=0);let (cmx,cmy)=if crowd{(irem(mine,m.w),idiv(mine,m.w))}else{(0,0)};
+    // whose candidates' route ends all lie there (the summary's box of them) has none. A standing partner only: two
+    // walkers of one crowd walking against each other are on a detour (an atlas portal behind them), no arrived crowd;
+    // they stood nose to nose for good.)
+    let crowd=!walkers&&mine>=0&&!(rd(m.wk,s)!=0&&!m.iswk.is_null()&&rd(m.iswk,s)!=0);let (cmx,cmy)=if crowd{(irem(mine,m.w),idiv(mine,m.w))}else{(0,0)};
     let obit=if walkers{(opposed_octants(ux,uy) as u64)<<(32+(own&3)*8)}else{1u64<<(own&15).min(14)};
     dbgc!(m,42);
     #[cfg(feature="dbgc")] let mut any_pass=false;
@@ -3794,8 +3882,13 @@ unsafe fn traffic_swap(m:&Mv,s:usize,ox:i32,oy:i32,ux:f64,uy:f64,wl:*const u8,wa
             // pocket otherwise pushed against each other for good.)
             // (An idle worker (worker state 1) is not at its work: it gives way as any
             // standing unit; builders idle beside the site left the last one unreachable.)
-            if rd(m.dead,b)!=0||rd(m.own,b)!=own||(rd(m.wk,b)!=0&&!walkers&&(*m.wks.add(b)&31)!=1)||(BRAIN&&rd(m.cmode,b)!=0){continue;}
+            if rd(m.dead,b)!=0||rd(m.own,b)!=own||(rd(m.wk,b)!=0&&!walkers&&(*m.wks.add(b)&31)!=1)||(BRAIN&&rd(m.cmode,b)&CM_NOSWAP!=0){continue;}
             if walkers{
+                // (Held up this step (its signature this tick's) in contact with a flow walker whose way (way) is against
+                // its own: pressed head-on (SIG_HEADON).)
+                if ob==1&&rd(m.fl,b)&64!=0&&!m.osig.is_null(){let p=m.osig.add(s);let v=*p as u32;
+                    if v>>31==1&&(v>>24)&0x7F==(m.t as u32)&0x7F&&v&SIG_HEADON==0&&{let (ax,ay)=way(m,s);let (bx,by)=way(m,b);
+                        ax*bx+ay*by< -0.3*sqrt((ax*ax+ay*ay)*(bx*bx+by*by))}{*p=(v|SIG_HEADON) as i32;}}
                 if !(ob==1&&rd(m.fl,b)&64!=0&&{let (hx,hy)=(rd(m.cvx, (b) * SR),rd(m.cvy, (b) * SR));hx*ux+hy*uy< -0.3*sqrt(hx*hx+hy*hy)}){continue;}
             }else if ob!=0&&ob!=2{continue;}
             let re=rd(m.rte,b);
@@ -3833,12 +3926,17 @@ unsafe fn traffic_swap(m:&Mv,s:usize,ox:i32,oy:i32,ux:f64,uy:f64,wl:*const u8,wa
         }
         let (x0,y0,x1,y1)=(ox as f64*0.125,oy as f64*0.125,bx as f64*0.125,by as f64*0.125);
         if !seg_clear(m,wl,x0,y0,x1,y1)||!seg_clear(m,walls(b),x1,y1,x0,y0){continue;}
-        // (A neighbouring block's unit: listed for the index after the phases.)
+        // (A neighbouring block's unit: listed for the index after the phases. A walker too: its block runs in another
+        // phase (before: it moved this tick and is moved on, as a second pass's partner is; after: it stands where the
+        // swap put it, its record there). Without, two streams meeting on a block's edge stood there for good.)
         let (ix,iy)=(irem(rd(m.spt,b),m.w),idiv(rd(m.spt,b),m.w));
         let tq=(m.tile*8.0) as i32;let home=g.owns(ix*tq+1,iy*tq+1);
-        if !home&&(walker||!g.xswap_room()){continue;}
+        if !home&&!g.xswap_room(){continue;}
         dbgc!(m,71);
-        let (nx,ny)=match g.swap(s,b,-ux,-uy){Some(p)=>p,None=>continue};
+        // (New places off the line just tested (a larger one's shifted along it): their own wall tests, a's from where it
+        // stood, b's from its place.)
+        let (wa,wb)=(wl,walls(b));
+        let ((mx,my),(nx,ny))=match g.swap(s,b,-ux,-uy,|mover,x,y|if mover{(x==bx&&y==by)||seg_clear(m,wa,x0,y0,x as f64*0.125,y as f64*0.125)}else{(x==ox&&y==oy)||seg_clear(m,wb,x1,y1,x as f64*0.125,y as f64*0.125)}){Some(p)=>p,None=>{continue}};
         dbgc!(m,72);
         let (x0,y0)=(nx as f64*0.125,ny as f64*0.125);
         // The other: where the mover stood (its tile's change is listed in
@@ -3848,7 +3946,7 @@ unsafe fn traffic_swap(m:&Mv,s:usize,ox:i32,oy:i32,ux:f64,uy:f64,wl:*const u8,wa
         wr(m.steady, (b) * SR,0);
         if walker{wr(m.vx,b,(x0-rd(m.x0,b))/m.dkf);wr(m.vy,b,(y0-rd(m.y0,b))/m.dkf);}
         if home{*m.swl.add(*m.swn as usize)=b as i32;*m.swn+=1;}else{g.xswap_push(b);}
-        return Some((bx,by));
+        return Some((mx,my));
     }
     None
 }
@@ -3864,7 +3962,7 @@ unsafe fn swap_summary(m:&Mv,g:&super::occ::MoveGrid,a:i32,e:i32)->(u64,u64){
     let (mut x0,mut x1,mut y0,mut y1,mut none)=(4095i32,0i32,4095i32,0i32,false);
     for i in a..e{
         let b=g.slot(i);if b<0{continue;}let b=b as usize;
-        let (fw,own)=(g.fw(b),rd(m.own,b));if own<0||(BRAIN&&fw_cm(fw)!=0){continue;}
+        let (fw,own)=(g.fw(b),rd(m.own,b));if own<0||(BRAIN&&fw_cm(fw)&CM_NOSWAP!=0){continue;}
         let on=fw_on(fw);let ob=(own&15).min(14);
         let cand=if on==0||on==2{sm|=1<<ob;true}else if on==1&&fw_fl(fw)&64!=0{
             // (Its heading's octant: a walker's partners need one against theirs; none for no heading.)
@@ -3914,6 +4012,115 @@ fn keep_right(lx:f64,ly:f64,along:f64,ux:f64,uy:f64)->(f64,f64){
     let k=sqrt(lx*lx+ly*ly).max(-along*0.5);
     (-uy*k,ux*k)
 }
+/// A flow walker held up this many base ticks in a row (its signature's count, mv.rs checked_traffic_q) gives way on its
+/// side's turn (gives_way).
+const YIELD_HELD_TICKS: i32 = 48;
+/// Whether flow walker s gives way this step: held up YIELD_HELD_TICKS or more (its signature written this step), and
+/// its heading's side has the turn: the heading's larger axis and its sign, against windows of 2^8 ticks. Two crowds
+/// pressed into each other (head-on in a one-tile gap, mixed sizes: no swap fits, every place behind either taken)
+/// stood there for good; now on its turn one side answers the other's pushes as standing units do (traffic_yield),
+/// and those pushes open a way through it as through an idle crowd. Its own steps go on as before.
+#[inline(always)]
+unsafe fn gives_way(m:&Mv,s:usize)->bool{gives_way_at(m,s,m.t)}
+/// gives_way by its signature of the step at base tick t (the last step's in its resolve: this step's is not written yet).
+#[inline(always)]
+unsafe fn gives_way_at(m:&Mv,s:usize,t:i32)->bool{
+    if m.osig.is_null(){return false;}
+    let sg=*m.osig.add(s) as u32;
+    if sg>>31!=1||sg&SIG_HEADON==0||(sg>>24)&0x7F!=(t as u32)&0x7F||(((sg>>18)&63) as i32)*m.dk<YIELD_HELD_TICKS{return false;}
+    turn_off(m,s)
+}
+/// Slot s's way: from where it stood at the step's start to its destination tile's middle (unit.mvDest); none, its
+/// heading. (Its heading alone: by a gap's mouth a group's units step sideways to their point there, and counted
+/// neither as pressed head-on nor on their group's turn.)
+#[inline(always)]
+unsafe fn way(m:&Mv,s:usize)->(f64,f64){
+    let d=rd(m.dest,s);
+    if d<0{return (rd(m.cvx,s*SR),rd(m.cvy,s*SR));}
+    let dx=irem(d,m.w);let dy=idiv(d,m.w);
+    ((dx as f64+0.5)*m.tile-rd(m.x0,s),(dy as f64+0.5)*m.tile-rd(m.y0,s))
+}
+/// Half the lane a side giving way clears for the other (px either side of the line through its steer point along its
+/// way): its walkers within it step out of it (clear_lane).
+const YIELD_LANE_PX:f64=40.0;
+/// A walker giving way (gives_way_at) within YIELD_LANE_PX of the line through its steer point along its way: its step
+/// (from (ox, oy) toward (nx, ny), eighths) sideways out of that lane, away from the line (by its id's parity on it);
+/// failing that (a quarter of it or less: walls, its own side beside it), back along its way. Else it stands. Standing,
+/// the front of a packed press in a gap's mouth only answered pushes (traffic_yield): its crowd behind it, also
+/// packed, had no room for them, and both crowds stood there for good. Returns where it stands.
+#[inline(never)]
+unsafe fn clear_lane(m:&Mv,s:usize,ox:i32,oy:i32,nx:i32,ny:i32,fw:i32)->(i32,i32){
+    let tg=rd(m.cn,s*SR);if tg==TGT_NONE{return (ox,oy);}
+    let (wx,wy)=way(m,s);let wn=sqrt(wx*wx+wy*wy);
+    let (sx,sy)=((nx-ox) as f64,(ny-oy) as f64);let sl=sqrt(sx*sx+sy*sy);
+    if !(wn>0.0)||!(sl>0.0){return (ox,oy);}
+    let (ux,uy)=(wx/wn,wy/wn);let (px,py)=(-uy,ux);
+    let (qx,qy)=tgt_xy(m,tg);
+    let d=(ox as f64*0.125-qx)*px+(oy as f64*0.125-qy)*py;
+    if d.abs()>=YIELD_LANE_PX{return (ox,oy);}
+    let side=if d>0.5{1.0}else if d< -0.5{-1.0}else if rd(m.id,s)&1==0{1.0}else{-1.0};
+    let np=((fw>>FW_NP)&15) as usize;
+    let wl=if np<NAV_PROFILES&&!m.nav.get_unchecked(np).walls.is_null(){m.nav.get_unchecked(np).walls}else if fw_fl(fw)&32!=0{m.airw}else{m.wall};
+    let clear=|ax:i32,ay:i32|{
+        (m.tsh>=0&&(ax>>m.tsh)==(ox>>m.tsh)&&(ay>>m.tsh)==(oy>>m.tsh))
+            ||seg_clear(m,wl,ox as f64*0.125,oy as f64*0.125,ax as f64*0.125,ay as f64*0.125)
+    };
+    let g=&*m.occ;
+    for (vx,vy) in [(px*side,py*side),(-ux,-uy)]{
+        let (ex,ey)=(ox+js_round(vx*sl) as i32,oy+js_round(vy*sl) as i32);
+        if !clear(ex,ey){continue;}
+        let (ax,ay)=g.preview_w(s,ex,ey,|x,y|clear(x,y));
+        let got=((ax-ox) as f64*vx+(ay-oy) as f64*vy)/sl;
+        if got>0.25{return g.commit_preview(s,ax,ay,ex,ey);}
+    }
+    (ox,oy)
+}
+/// The give-way turns' length: 2^YIELD_TURN_SHIFT base ticks a side.
+const YIELD_TURN_SHIFT:i32=8;
+/// Whether flow walker s's side gives way this step (gives_way's turn alone): by its way's (way) larger axis and sign.
+#[inline(always)]
+unsafe fn turn_off(m:&Mv,s:usize)->bool{
+    let (hx,hy)=way(m,s);
+    let key=if hx.abs()>=hy.abs(){hx>0.0}else{hy>0.0};
+    ((m.t>>YIELD_TURN_SHIFT)&1==1)==key
+}
+/// Whether an own flow walker whose way (way) goes with s's stands in contact ahead of it (along (ux, uy), unit length) at (ox, oy),
+/// pressed head-on (its signature this step's or the last's, SIG_HEADON): traffic_swap's candidates (this job's chunk
+/// index), any class.
+#[inline(never)]
+unsafe fn headon_ahead(m:&Mv,s:usize,ox:i32,oy:i32,ux:f64,uy:f64)->bool{
+    let g=&*m.occ;if !g.active(s)||m.osig.is_null(){return false;}
+    let own=rd(m.own,s);let rq=g.radius_q(s);let reach=(rq+16) as f64;let (wx,wy)=way(m,s);
+    let (qx,qy)=(ox+js_round(ux*reach) as i32,oy+js_round(uy*reach) as i32);
+    let cs=g.chunks3(qx,qy);
+    let (t0,t1)=((m.t as u32)&0x7F,((m.t-m.dk) as u32)&0x7F);
+    for pass in 0..9usize{
+        let (a,e,_)=*cs.get_unchecked(pass);if e<=a{continue;}
+        let mut i=a;
+        while i<e{
+            let n=(e-i).min(4) as usize;let mut slots=[-1i32;4];
+            for lane in 0..n{*slots.get_unchecked_mut(lane)=g.slot(i+lane as i32);}
+            i+=n as i32;
+            let (near,fw)=g.swap_candidates4(&slots,ox,oy,rq);
+            let fwa:[i32;4]=core::mem::transmute(fw);
+            let mut mask=near&((1<<n)-1);
+            while mask!=0{
+                let lane=mask.trailing_zeros() as usize;mask&=mask-1;
+                let b=*slots.get_unchecked(lane);if b<0||b as usize==s{continue;}let b=b as usize;
+                let f=*fwa.get_unchecked(lane);if fw_on(f)!=1||fw_fl(f)&64==0{continue;}
+                let sg=*m.osig.add(b) as u32;if sg>>31!=1||sg&SIG_HEADON==0{continue;}
+                let tg=(sg>>24)&0x7F;if tg!=t0&&tg!=t1{continue;}
+                if rd(m.own,b)!=own||rd(m.dead,b)!=0{continue;}
+                let (bx,by)=g.pos(b);let vx=(bx-ox) as f64;let vy=(by-oy) as f64;
+                let along=vx*ux+vy*uy;let lat=(vx*uy-vy*ux).abs();let rr=(rq+g.radius_q(b)) as f64;
+                if along<=lat*0.3||along*along+lat*lat>(rr+96.0)*(rr+96.0){continue;}
+                let (hx,hy)=way(m,b);if hx*wx+hy*wy<0.3*sqrt((hx*hx+hy*hy)*(wx*wx+wy*wy)){continue;}
+                return true;
+            }
+        }
+    }
+    false
+}
 #[inline(always)]
 unsafe fn traffic_deferred(m:&Mv)->bool{m.traffic_mode>=2&&!m.occ.is_null()&&*m.traffic.add(12)==2}
 
@@ -3929,13 +4136,15 @@ unsafe fn traffic_yield(m:&Mv,s:usize){
     if BRAIN&&rd(m.cmode,s)&8!=0{return;}
     dbgc!(m,75);
     let on=rd(m.on,s);
-    let walker=on==1||on==4||on==6||on==7||(BRAIN&&rd(m.cmode,s)&3==2);
+    let mut walker=on==1||on==4||on==6||on==7||(BRAIN&&rd(m.cmode,s)&3==2);
+    // (A flow walker held up long on its side's turn to give way: answers pushes as a standing unit does, below.)
+    if walker&&on==1&&rd(m.fl,s)&64!=0&&!(BRAIN&&rd(m.cmode,s)!=0)&&gives_way(m,s){dbgc!(m,82);walker=false;}
     // (A walker other than a flow unit has no cached heading: nothing more.)
     if walker&&(on!=1||rd(m.fl,s)&64==0||(BRAIN&&rd(m.cmode,s)!=0)){return;}
     dbgc!(m,76);
     let xq=*(m.x.add(s) as *const i32);let yq=*(m.y.add(s) as *const i32);
     // (A standing unit with no push to answer: nothing more (the same return as below, before its step's columns).)
-    let push=if walker{(0.0,0.0,0)}else{let p=super::traffic::push_response(m.traffic,xq,yq,rd(m.own,s));if sqrt(p.0*p.0+p.1*p.1)<0.15{return;}p};
+    let push=if walker{(0.0,0.0,0,0.0,0.0)}else{let p=super::traffic::push_response(m.traffic,xq,yq,rd(m.own,s),(*m.occ).radius_q(s));if sqrt(p.0*p.0+p.1*p.1)<0.15{return;}p};
     let x0=rd(m.x0,s);let y0=rd(m.y0,s);let x=xq as f64*0.125;let y=yq as f64*0.125;
     let dx=x-x0;let dy=y-y0;let spent=sqrt(dx*dx+dy*dy);
     let mut spd=mv_stat(m,s,0,m.spd);if st_frz(m, s)>0{spd*=0.5;}if st_snd(m, s)>0{spd*=0.5;}
@@ -3946,7 +4155,11 @@ unsafe fn traffic_yield(m:&Mv,s:usize){
     if walker{let tg=rd(m.cn,(s)*SR);if tg!=TGT_NONE{let (qx,qy)=tgt_xy(m,tg);let (ex,ey)=(qx-x,qy-y);remaining=remaining.min(sqrt(ex*ex+ey*ey));if remaining<0.25{return;}}}
     dbgc!(m,77);
     let own=rd(m.own,s);
-    let (fx,fy,hop,step);
+    let (mut fx,mut fy,hop,step);
+    // (A standing unit's other side: its push's sideways part mirrored about the pushers' heading (a friendly push
+    // only), tried when the first side is walled or taken. Builders parked against a house were pushed into its wall
+    // every step and never moved: the crowd behind them stood for good.)
+    let mut other=(0.0,0.0);
     // (A walker's heading, unit length.)
     let (mut hux,mut huy)=(0.0,0.0);
     if walker{
@@ -3968,14 +4181,19 @@ unsafe fn traffic_yield(m:&Mv,s:usize){
         let s=(lat/spd.max(0.25)).max(-1.2).min(1.2);let il=1.0/sqrt(1.0+s*s);
         fx=(ux-s*uy)*il;fy=(uy+s*ux)*il;hop=-1;step=remaining;
     }else{
-        let (vx,vy,h)=push;
+        let (vx,vy,h,pux,puy)=push;
         let force=sqrt(vx*vx+vy*vy);if force<0.15{return;}
         dbgc!(m,79);
         fx=vx/force;fy=vy/force;hop=h;step=remaining*(force*0.6).min(0.75);
+        if pux!=0.0||puy!=0.0{let a=2.0*(fx*pux+fy*puy);other=(a*pux-fx,a*puy-fy);}
     }
-    let nx=x+fx*step;let ny=y+fy*step;
     let np=rd(m.npr,s) as usize;let wl=if np<NAV_PROFILES&&!m.nav.get_unchecked(np).walls.is_null(){m.nav.get_unchecked(np).walls}else{m.wall};
-    if !seg_clear(m,wl,x,y,nx,ny){return;}
+    let (mut nx,mut ny)=(x+fx*step,y+fy*step);
+    if !seg_clear(m,wl,x,y,nx,ny){
+        if other.0==0.0&&other.1==0.0{return;}
+        (fx,fy)=other;other=(0.0,0.0);nx=x+fx*step;ny=y+fy*step;
+        if !seg_clear(m,wl,x,y,nx,ny){return;}
+    }
     dbgc!(m,80);
     // (A walker's retry crosses into a neighbour anchor first, along its way's signs: with all of those taken it could
     // only move inside its cell: not tried.)
@@ -3989,21 +4207,26 @@ unsafe fn traffic_yield(m:&Mv,s:usize){
     }{
         let g=&*m.occ;let (ox,oy)=g.pos(s);let (nqx,nqy)=(floor(nx*8.0+0.5) as i32,floor(ny*8.0+0.5) as i32);
         if nqx==ox&&nqy==oy{(ox as f64*0.125,oy as f64*0.125)}else{
-            let (px,py)=g.preview_incell(s,nqx,nqy);
+            // (Its target in its tile: so are its slides.)
+            let (px,py)=g.preview_incell(s,nqx,nqy,|_,_|true);
             let (px,py)=g.commit_preview(s,px,py,nqx,nqy);
             if px!=nqx||py!=nqy{let st=rd(m.steady,s*SR);if st>0{wr(m.steady,s*SR,-st);}
                 let iv=0.125/m.dkf;wr(m.vx,s,(px-ox) as f64*iv);wr(m.vy,s,(py-oy) as f64*iv);}
             (px as f64*0.125,py as f64*0.125)
         }
     }else{checked_traffic_position_b(m,s,nx,ny,false,boxed)};
+    if !walker&&tx==x&&ty==y&&(other.0!=0.0||other.1!=0.0){
+        let (ax,ay)=(x+other.0*step,y+other.1*step);
+        if seg_clear(m,wl,x,y,ax,ay){let (px,py)=checked_traffic_position_b(m,s,ax,ay,false,false);if px!=x||py!=y{tx=px;ty=py;(fx,fy)=other;}}
+    }
     // (Still blocked on its way (a slide to the side is no way on): one
     // walking the other way may pass it.)
     // (Blocked two steps or more in a row before this one (the count's odd values now: this step's first pass added one),
     // in steps of at most 8 base ticks: on every other step, as its side-steps and its first pass's swap search.)
     let stk=(*m.occ).stuck(s);let quiet=m.dk<=8&&stk>=3&&stk&1==1;
-    if walker&&!quiet&&(tx-x)*hux+(ty-y)*huy<step*0.25{
+    if walker&&(tx-x)*hux+(ty-y)*huy<step*0.25{
         dbgc!(m,74);
-        if let Some((sx,sy))=traffic_swap(m,s,(tx*8.0) as i32,(ty*8.0) as i32,fx,fy,wl,true){tx=sx as f64*0.125;ty=sy as f64*0.125;}
+        if let Some((sx,sy))=traffic_swap(m,s,(tx*8.0) as i32,(ty*8.0) as i32,fx,fy,wl,true,quiet){tx=sx as f64*0.125;ty=sy as f64*0.125;}
     }
     // Pressed by friends but boxed in itself: pass a weaker push on (a
     // corridor opens through a packed crowd; it fades within a few units).
@@ -4678,6 +4901,10 @@ const CMD_HOLD_OLD: i32 = 4;
 /// cmMode of an attack-mover whose target fell while it stood fighting: it
 /// stands until the brain's next instruction (move_combat).
 const CM_WAIT: u8 = 64;
+/// The combat brain's instructions (cmMode bits) whose unit is no swap partner (traffic_swap): moving toward its target
+/// (2), handed back (8), a structure's (16), ended (32), 128. Standing to fire (1, 4, CM_WAIT) gives way as any standing
+/// unit: an ordered unit stood behind its own army fighting in place for good.
+const CM_NOSWAP: u8 = 2 | 8 | 16 | 32 | 128;
 
 /// The unit stands where it is this tick.
 #[inline(always)]
@@ -4828,7 +5055,8 @@ unsafe fn arrive(m: &Mv, s: usize) -> i32 {
     }
     let (w, itile) = (m.w, m.itile);
     let tl = floor(rd(m.y, s) * itile) as i32 * w + floor(rd(m.x, s) * itile) as i32;
-    if cmd == CMD_AM && rd(m.amgx, s) >= 0 && rd(m.holdf, s) == 0 {
+    // (Not when it already went alone (flags 128): stopped short at its crowd's edge or boxed in, it walked again, for good.)
+    if cmd == CMD_AM && rd(m.amgx, s) >= 0 && rd(m.holdf, s) == 0 && (rd(m.fl, s) & 128) == 0 {
         let am = rd(m.amgy, s) as i32 * w + rd(m.amgx, s) as i32;
         let rt = rd(m.rte, s);
         if tl != am && !(rt >= 0 && tl == rt) && issue_flow(m, s, am, CMD_AM, false) {
@@ -6181,6 +6409,15 @@ unsafe fn move_flow(m: &Mv, p: &MoveP, s: usize) {
             back!();
         }
     }
+    // (Boxed in for good close to its point, whoever stands there (another group parked on it, a corridor), a unit
+    // sent alone too: arrived, on its phase tick (as the stall check above). Those behind a group's first stop at it
+    // (the crowd rules below); a stream of single orders to one point (a barracks' rally) each when boxed in near it.
+    // (Before its held steer: a blocked mover's steer stands (checked_traffic_q), held step after step; checked
+    // only once it steered again, one boxed in beside its point never arrived.))
+    if irem_f(tw, STEER_NEAR_TICKS) < m.dk && boxed_near(m, s, x, y, dx0, dy0, t) {
+        wc(m.wk, s, 5);
+        back!();
+    }
     if held_step(m, s, x, y, gx, gy, tl, dk, f, wl, p.q, p.iq) {
         return;
     }
@@ -6197,8 +6434,10 @@ unsafe fn move_flow(m: &Mv, p: &MoveP, s: usize) {
     }
     // (A steer inside its timed window: this one is not the window's end (its
     // look was answered, another block's walls, its far tile): the window and
-    // the progress sample stay the last timed steer's.)
-    let timed = rd(m.cd, (s) * SR) == dk && t < rd(m.ct, (s) * SR);
+    // the progress sample stay the last timed steer's. A steer made out of its destination's reach has none (its end
+    // i32::MAX): carried in, a group's unit sent from further than STEER_CROWD_TILES kept that steer's endless window
+    // and no distance (mvNavLD -1) all the way: never one of its crowd (k_combat_scan), it pressed on to its point.)
+    let timed = rd(m.cd, (s) * SR) == dk && t < rd(m.ct, (s) * SR) && rd(m.ct, (s) * SR) != i32::MAX;
     let timed_end = rd(m.ct, (s) * SR);
     wr(m.cd, (s) * SR, -1);
     if !m.steady.is_null() { wr(m.steady, (s) * SR, 0); }
@@ -6209,51 +6448,25 @@ unsafe fn move_flow(m: &Mv, p: &MoveP, s: usize) {
     if nv.fields.is_null() || nv.meta.is_null() || nv.partl.is_null() || nv.partb.is_null() {
         back!();
     }
-    let nld = rd(m.nld, s);
-    if nld == (-2 - dk) as f64 {
-        let look = (tw & 15) < m.dk;
-        if !look || ((tw & 63) >= m.dk && !(rd(m.cwt, s) == t && rd(m.cwd, s) < 9)) {
-            stand!();
-        }
-        wr(m.nld, s, -1.0);
-    }
     let mut nav_ld = -1.0;
     let crowd = (f & 128) == 0 && (dx0 - gx).abs() <= STEER_CROWD_TILES && (dy0 - gy).abs() <= STEER_CROWD_TILES;
     let near_dest = (dx0 - gx).abs() <= 8 && (dy0 - gy).abs() <= 8;
-    if crowd {
+    // (A group's unit near its destination: its distance kept (unit.mvNavLD, not -1: the crowd scan's mark). Its
+    // arrival in its crowd is boxed_near's (held up beside an arrived one of it), checked before its held step: it
+    // presses on to its point until it can get no closer, as a fluid fills a basin, the crowd pushed aside (push records)
+    // and filling out round its point. It arrived at the crowd's edge before (within 8 tiles, at a crowd as full as a
+    // 3x3 tiles' count said; further out it waited, and woke to try again): a crowd grew back along its way (a column
+    // 7 tiles wide, 13 deep at 160 units: 5.8 tiles from its point on average, 3.5 now), 24-px units never saw it full
+    // (one stood at its crowd's edge for good, 9 tiles out), and 600 units through a gap never all settled.)
+    // (A unit sent alone (flags 128, not a worker: its task is at its tile) is marked too, its steers as they were
+    // (by its look): held up beside an arrived one of its point's crowd it has arrived as a group's unit does. A
+    // spawner's stream to its rally point (an order a unit) pressed at the crowd's edge for good once the crowd was
+    // wider than boxed_near's 3 tiles: 45 of 200 at dk 1, held up there to the end.)
+    let lone = (f & 128) != 0 && (m.iswk.is_null() || rd(m.iswk, s) == 0) && (dx0 - gx).abs() <= STEER_CROWD_TILES && (dy0 - gy).abs() <= STEER_CROWD_TILES;
+    if crowd || lone {
         let ex = dx0 as f64 * tile + 16.0 - x;
         let ey = dy0 as f64 * tile + 16.0 - y;
-        let now = sqrt(ex * ex + ey * ey);
-        let last = rd(m.nld, s);
-        let mut es = mv_stat(m, s, 0, m.spd);
-        if st_frz(m, s) > 0 {
-            es *= 0.5;
-        }
-        if st_snd(m, s) > 0 {
-            es *= 0.5;
-        }
-        let near = (dx0 - gx).abs() <= 8 && (dy0 - gy).abs() <= 8;
-        // At a full destination crowd's edge: arrived before pressing into
-        // it (unit.js _unitCrowdFull).
-        if near && rd(m.cwt, s) == t && rd(m.cwn, s) != 0 && rd(m.cwd, s) >= SIM_CROWD_FULL {
-            wc(m.wk, s, 5);
-            back!();
-        }
-        // (The progress expected since the last timed steer: a part of the
-        // near window's way, at least a step's.)
-        if !timed && last >= 0.0 && last - now < es * 0.3 * STEER_NEAR_TICKS.max(m.dk) as f64 {
-            // (Held at a full crowd's edge: arrived, however far its middle
-            // is: a big crowd is wider than `near`.)
-            if (near || (rd(m.cwd, s) >= SIM_CROWD_FULL && rd(m.cwn, s) == 2)) && rd(m.cwt, s) == t && rd(m.cwn, s) != 0 {
-                wc(m.wk, s, 5);
-                back!();
-            }
-            if rd(m.cwt, s) == t && rd(m.cwn, s) != 0 {
-                wr(m.nld, s, (-2 - dk) as f64);
-                stand!();
-            }
-        }
-        nav_ld = if timed { last } else { now };
+        nav_ld = if timed { rd(m.nld, s) } else { sqrt(ex * ex + ey * ey) };
     }
     // The look-ahead (simFlowLook).
     let v = Nav {
@@ -6476,6 +6689,33 @@ unsafe fn steady_until(m: &Mv, s: usize, t: i32, end: i32, f: u8, tr: i32, acq_t
         u = u.min(next(STEER_NEAR_TICKS));
     }
     u
+}
+/// A flow walker (not a worker: its task is at its tile) held up STEER_BOXED_TICKS base ticks in a row (its occupancy
+/// signature, SIG_RING: blocked, or sliding to and fro beside a blocker) within 3 tiles of its destination tile (dx, dy)
+/// or beside an arrived unit of its destination's crowd, at tick t.
+#[inline(always)]
+unsafe fn boxed_near(m: &Mv, s: usize, x: f64, y: f64, dx: i32, dy: i32, t: i32) -> bool {
+    let n = held_for(m, s, t);
+    // (Anywhere beside an arrived unit of its destination's crowd (k_combat_scan, a group's): at its crowd's edge,
+    // CROWD_HELD_TICKS. A step along the crowd's side (shoulders, a turned step) is not held: it slides round toward
+    // its point first.)
+    if n >= CROWD_HELD_TICKS && rd(m.cwt, s) == t && rd(m.cwn, s) == 2 {
+        return true;
+    }
+    if n < STEER_BOXED_TICKS {
+        return false;
+    }
+    let (ex, ey) = (dx as f64 * m.tile + m.tile * 0.5 - x, dy as f64 * m.tile + m.tile * 0.5 - y);
+    ex * ex + ey * ey <= m.tile * m.tile * 9.0
+}
+/// A flow walker's (not a worker's) base ticks held up in a row by its last step (tick t's); 0 none.
+#[inline(always)]
+unsafe fn held_for(m: &Mv, s: usize, t: i32) -> i32 {
+    if m.osig.is_null() || (!m.iswk.is_null() && rd(m.iswk, s) != 0) {
+        return 0;
+    }
+    let sg = *m.osig.add(s) as u32;
+    if sg >> 31 == 1 && (sg >> 24) & 0x7F == ((t - m.dk) as u32) & 0x7F { ((sg >> 18) & 63) as i32 * m.dk } else { 0 }
 }
 /// A worker on its way (a flow walker with no crowd: flags 128) in a tile within r tiles of its destination's
 /// (move_flow's stall check beside it, wnear; the steady windows and held steps leave it there on its phase ticks).

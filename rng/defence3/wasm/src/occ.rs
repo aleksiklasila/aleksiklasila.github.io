@@ -969,46 +969,61 @@ impl MoveGrid {
     pub(super) fn owns(&self,x:i32,y:i32)->bool{
         x>=self.bx*self.blockq&&x<(self.bx+1)*self.blockq&&y>=self.by*self.blockq&&y<(self.by+1)*self.blockq
     }
-    /// a and b trade places, if both footprints fit there (same plane);
-    /// else the grid is left as it was. A larger b may settle a cell or two
-    /// further along (dx, dy) (b's way, unit length), or beside that.
-    /// Returns b's new position.
+    /// a and b trade places, if both footprints fit there (same plane) and ok(mover?, x, y) passes each new place (the
+    /// caller's wall test); else the grid is left as it was. Of two sizes the pair keeps the line it held along (dx, dy)
+    /// (b's way, unit length): the larger one's new place is moved by half the widths' difference toward the smaller's
+    /// old one, so a large mover passes a row of small parked units one at a time (each in turn behind it), where the
+    /// partner's own place overlaps the next one. Then the old places as they were, and for a larger b places further
+    /// along its way or beside. Returns a's and b's new positions.
     #[cfg_attr(feature="prof",inline(never))]
-    pub(super) unsafe fn swap(&self,a:usize,b:usize,dx:f64,dy:f64)->Option<(i32,i32)>{
+    pub(super) unsafe fn swap(&self,a:usize,b:usize,dx:f64,dy:f64,ok:impl Fn(bool,i32,i32)->bool)->Option<((i32,i32),(i32,i32))>{
         let (pa,pb)=(self.rec.add(a*4),self.rec.add(b*4));let (ma,mb)=(*pa.add(2),*pb.add(2));
         if (ma>>16)&255==0||(mb>>16)&255==0||(ma>>8)&255!=(mb>>8)&255{return None;}
         let l=(ma>>8)&255;let ra=ma&255;let rb=mb&255;
         let (ax,ay)=(*pa,*pa.add(1));let (bx,by)=(*pb,*pb.add(1));
         self.field_drop();
         clear_or_mark(&self.g,ax,ay,ra,l,false);clear_or_mark(&self.g,bx,by,rb,l,false);
-        if free(&self.g,bx,by,ra,l,0,0,0,-1){
-            clear_or_mark(&self.g,bx,by,ra,l,true);
-            let c=OCC_CELL as f64;let (px,py)=(-dy,dx);
+        let c=OCC_CELL as f64;let (px,py)=(-dy,dx);
+        // (Half the widths' difference in cells, along b's way: back toward a's place for a larger a, on past b's for a larger b.)
+        let h=(ra-rb) as f64*0.5;let (hx,hy)=(js_round(dx*h*c) as i32,js_round(dy*h*c) as i32);
+        // (A larger mover: also places about the partner's, on along its own way (-dx, -dy) and to its sides, up to 2
+        // cells. With the partner's place alone (and half the widths' difference back) a 24-px unit in a packed crowd of
+        // 16-px ones never fitted: it slept in the crowd's middle for good, its order 20 tiles out.)
+        let mtries:[(f64,f64);10]=[(0.0,0.0),(0.0,0.0),(-1.0,0.0),(0.0,1.0),(0.0,-1.0),(-1.0,1.0),(-1.0,-1.0),(-2.0,0.0),(0.0,2.0),(0.0,-2.0)];
+        for mt in 0..(if ra>rb{10}else if ra!=rb{2}else{1}){
+            let (mx,my)=if mt==0{(bx+hx,by+hy)}else if mt==1{(bx,by)}else{let (f,g)=*mtries.as_ptr().add(mt);(bx+js_round((dx*f+px*g)*c) as i32,by+js_round((dy*f+py*g)*c) as i32)};
+            if !free(&self.g,mx,my,ra,l,0,0,0,-1)||!ok(true,mx,my){continue;}
+            clear_or_mark(&self.g,mx,my,ra,l,true);
             // (A larger partner: places near where the mover stood, back along the mover's way and to its sides, up to 4
             // cells back and 2 aside. With 10 (up to 3 back, 1 aside) a builder in a parked group of bigger fighters
             // failed 56% of its swaps, all of them for the partner's place.)
             let tries:[(f64,f64);23]=[(0.0,0.0),(1.0,0.0),(1.0,1.0),(1.0,-1.0),(2.0,0.0),(0.0,1.0),(0.0,-1.0),(2.0,1.0),(2.0,-1.0),(3.0,0.0),
                 (0.0,2.0),(0.0,-2.0),(1.0,2.0),(1.0,-2.0),(2.0,2.0),(2.0,-2.0),(3.0,1.0),(3.0,-1.0),(3.0,2.0),(3.0,-2.0),(4.0,0.0),(4.0,1.0),(4.0,-1.0)];
-            for k in 0..(if rb>ra{23}else{1}){
-                let (f,g)=*tries.as_ptr().add(k);
-                let tx=ax+js_round((dx*f+px*g)*c) as i32;let ty=ay+js_round((dy*f+py*g)*c) as i32;
-                if free(&self.g,tx,ty,rb,l,0,0,0,-1){
+            for k in 0..(if ra!=rb{1}else{0})+(if rb>ra{23}else{1}){
+                let (tx,ty)=if ra!=rb&&k==0{(ax+hx,ay+hy)}else{let (f,g)=*tries.as_ptr().add(k-(if ra!=rb{1}else{0}));(ax+js_round((dx*f+px*g)*c) as i32,ay+js_round((dy*f+py*g)*c) as i32)};
+                if free(&self.g,tx,ty,rb,l,0,0,0,-1)&&ok(false,tx,ty){
                     clear_or_mark(&self.g,tx,ty,rb,l,true);
-                    *pa=bx;*pa.add(1)=by;*pb=tx;*pb.add(1)=ty;
-                    self.row_moved(a,bx,by);self.row_moved(b,tx,ty);
-                    *self.stats.add(6)+=2;return Some((tx,ty));
+                    *pa=mx;*pa.add(1)=my;*pb=tx;*pb.add(1)=ty;
+                    self.row_moved(a,mx,my);self.row_moved(b,tx,ty);
+                    *self.stats.add(6)+=2;return Some(((mx,my),(tx,ty)));
                 }
             }
-            clear_or_mark(&self.g,bx,by,ra,l,false);
+            clear_or_mark(&self.g,mx,my,ra,l,false);
         }
         clear_or_mark(&self.g,ax,ay,ra,l,true);clear_or_mark(&self.g,bx,by,rb,l,true);
         None
     }
     /// Steps slot s's moves ended blocked in a row (the record's top byte, mv.rs checked_traffic_q).
     #[inline(always)]
-    pub(super) unsafe fn stuck(&self,s:usize)->u32{(*self.rec.add(s*4+2) as u32)>>24}
+    pub(super) unsafe fn stuck(&self,s:usize)->u32{((*self.rec.add(s*4+2) as u32)>>24)&63}
     #[inline(always)]
-    pub(super) unsafe fn set_stuck(&self,s:usize,v:u32){let p=self.rec.add(s*4+2);*p=(*p&0x00FF_FFFF)|((v.min(255)<<24) as i32);}
+    pub(super) unsafe fn set_stuck(&self,s:usize,v:u32){let p=self.rec.add(s*4+2);*p=((*p as u32&0xC0FF_FFFF)|(v.min(63)<<24)) as i32;}
+    /// The side of slot s's last side-step (mv.rs shoulders) while it has not got on since: 1 its step's right-hand
+    /// side, -1 the other, 0 none (the record's top two bits; cleared with the stuck count).
+    #[inline(always)]
+    pub(super) unsafe fn side(&self,s:usize)->i32{let v=(*self.rec.add(s*4+2) as u32)>>30;if v&2==0{0}else if v&1==0{1}else{-1}}
+    #[inline(always)]
+    pub(super) unsafe fn set_side(&self,s:usize,v:i32){let p=self.rec.add(s*4+2);*p=((*p as u32&0x3FFF_FFFF)|(if v==0{0}else if v>0{2u32<<30}else{3u32<<30})) as i32;}
     pub(super) unsafe fn layer_mass(&self,s:usize)->(i32,i32){
         // (Its footprint's cells.)
         let m=*self.rec.add(s*4+2);let w=m&255;((m>>8)&255,(w*w).max(1))
@@ -1017,7 +1032,13 @@ impl MoveGrid {
     /// two axis slides. Each attempt's end held at its cell's middle toward a taken neighbour (hold_mid): a held
     /// attempt that gets nowhere is a blocked one (the slides, the caller's shoulders).
     #[inline(never)]
-    pub(super) unsafe fn preview(&self,s:usize,nx:i32,ny:i32)->(i32,i32) {
+    pub(super) unsafe fn preview(&self,s:usize,nx:i32,ny:i32)->(i32,i32) {self.preview_w(s,nx,ny,|_,_|true)}
+    /// preview with the caller's wall test for its axis slides: ok(x, y), where a slide ends (eighths, from where the
+    /// footprint stands); a slide failing it is a blocked one. The sweep's own end lies on the step the caller tested.
+    /// (Untested, a diagonal step blocked by a footprint at a one-tile gap's corner slid along its other axis into the
+    /// wall tile beside the gap: its centre a pixel or two in, where it stood for good.)
+    #[inline(never)]
+    pub(super) unsafe fn preview_w(&self,s:usize,nx:i32,ny:i32,ok:impl Fn(i32,i32)->bool)->(i32,i32) {
         let p=self.rec.add(s*4);let meta=*p.add(2);
         if (meta>>16)&255==0 {return (nx,ny);}
         let ox=*p;let oy=*p.add(1);
@@ -1058,28 +1079,31 @@ impl MoveGrid {
                 let _=m3;
                 if r0&&r1&&r2&&r3&&r5&&r6&&r7&&r8{occdiag!(g,131);}
                 if f.bit(dx.signum(),dy.signum()){occdiag!(g,132);}}
+            let slid=|r:(i32,i32)|if r!=(sox,soy)&&!ok(r.0+o,r.1+o){(sox,soy)}else{r};
             r=held(motion_f(g,f,sox,soy,snx,sny,w,layer));
             if r==(sox,soy) && diag {
                 occdiag!(g,43);
-                r=held(motion_f(g,f,sox,soy,snx,soy,w,layer));
-                if r==(sox,soy) {occdiag!(g,44);r=held(motion_f(g,f,sox,soy,sox,sny,w,layer));}
+                r=slid(held(motion_f(g,f,sox,soy,snx,soy,w,layer)));
+                if r==(sox,soy) {occdiag!(g,44);r=slid(held(motion_f(g,f,sox,soy,sox,sny,w,layer)));}
             }else if r==(sox,soy) {occdiag!(g,48);}
             return (r.0+o,r.1+o);
         }
+        let slid=|r:(i32,i32)|if r!=(sox,soy)&&!ok(r.0+o,r.1+o){(sox,soy)}else{r};
         r=held(motion_s(g,sox,soy,snx,sny,w,layer));
         if r==(sox,soy) && diag {
             occdiag!(g,43);
-            r=held(motion_s(g,sox,soy,snx,soy,w,layer));
-            if r==(sox,soy) {occdiag!(g,44);r=held(motion_s(g,sox,soy,sox,sny,w,layer));}
+            r=slid(held(motion_s(g,sox,soy,snx,soy,w,layer)));
+            if r==(sox,soy) {occdiag!(g,44);r=slid(held(motion_s(g,sox,soy,sox,sny,w,layer)));}
         }else if r==(sox,soy) {occdiag!(g,48);}
         (r.0+o,r.1+o)
     }
     /// preview when every neighbour anchor the step (and its slides) could first cross into is taken (the caller knows:
     /// open_nbrs): each attempt ends at its last point inside its cell, held (preview's answer then, without its field).
+    /// ok: the caller's wall test for its axis slides, as preview_w's.
     #[cfg_attr(feature="prof",inline(never))]
-    pub(super) unsafe fn preview_incell(&self,s:usize,nx:i32,ny:i32)->(i32,i32){
+    pub(super) unsafe fn preview_incell(&self,s:usize,nx:i32,ny:i32,ok:impl Fn(i32,i32)->bool)->(i32,i32){
         let p=self.rec.add(s*4);let meta=*p.add(2);
-        if (meta>>16)&255==0{return self.preview(s,nx,ny);}
+        if (meta>>16)&255==0{return self.preview_w(s,nx,ny,ok);}
         let ox=*p;let oy=*p.add(1);
         if nx==ox&&ny==oy{return (nx,ny);}
         let w=meta&255;let layer=(meta>>8)&255;
@@ -1088,11 +1112,12 @@ impl MoveGrid {
             &&ny>=self.by*self.blockq-limit&&ny<(self.by+1)*self.blockq+limit){return (ox,oy);}
         let g=&self.g;let sh=OCC_SH;
         let o=foff(g,w);let (sox,soy,snx,sny)=(ox-o,oy-o,nx-o,ny-o);
-        if !(((sox>>sh) as u32)<g.w as u32&&((soy>>sh) as u32)<g.h as u32){return self.preview(s,nx,ny);}
+        if !(((sox>>sh) as u32)<g.w as u32&&((soy>>sh) as u32)<g.h as u32){return self.preview_w(s,nx,ny,ok);}
         let held=|r:(i32,i32)|->(i32,i32){if r.0==sox&&r.1==soy{r}else{hold_mid(g,sox,soy,r.0,r.1,w,layer)}};
         let diag=nx!=ox&&ny!=oy;
         let mut r=held(incell(sox,soy,snx,sny));
-        if r==(sox,soy)&&diag{r=held(incell(sox,soy,snx,soy));if r==(sox,soy){r=held(incell(sox,soy,sox,sny));}}
+        let slid=|r:(i32,i32)|if r!=(sox,soy)&&!ok(r.0+o,r.1+o){(sox,soy)}else{r};
+        if r==(sox,soy)&&diag{r=slid(held(incell(sox,soy,snx,soy)));if r==(sox,soy){r=slid(held(incell(sox,soy,sox,sny)));}}
         (r.0+o,r.1+o)
     }
     /// Slot s's legal-anchor field at (ox, oy) (its anchor (ax, ay); width 1-4; wide: 16 x 16): the cached one while no

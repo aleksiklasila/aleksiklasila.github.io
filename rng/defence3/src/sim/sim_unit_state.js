@@ -325,8 +325,10 @@ const SIM_MOVE_COLUMNS = [['mvOn', Uint8Array, 1], ['mvOut', Uint8Array, 1], ['m
     // The step left unused at its steer's target point (a look's end, not its destination) at several base ticks a
     // step, in 255ths of a full step: added to its next flow step (mv.rs move_flow), as unit.atkL carries an attack.
     ['mvCar', Uint8Array, 1], ['mvReach', Uint8Array, 1], ['mvBase', Int32Array, 1], ['mvWlen', Uint8Array, 1],
-    // The occupancy's ring signature of a mover fully blocked at its last step's resolve (mv.rs checked_traffic_q: bit
-    // 31 set, the tick's low 7 bits << 24, the ring's 24-bit hash; 0: none): while it holds, the mover waits.
+    // The occupancy's signature of a mover held up at its last step's resolve (mv.rs checked_traffic_q: bit 31 set,
+    // the tick's low 7 bits << 24, its steps in a row short of a quarter of its step (at most 63) << 18, the ring's and
+    // heading's 18-bit hash when fully blocked; 0: none): while the ring holds, the mover waits; long held up near its
+    // point, it has arrived.
     ['occSig', Int32Array, 1],
     ['mvPlen', Int32Array, 1], ['mvScan', Int32Array, 1], ['mvPath', Int32Array, 1],
     // Parked idle workers (mvOn 2): the tick their Unit.update next does anything.
@@ -366,13 +368,10 @@ const SIM_MOVE_COLUMNS = [['mvOn', Uint8Array, 1], ['mvOut', Uint8Array, 1], ['m
     // (One record a slot, SIM_NAV_STRIDE words: T, D, V, W, G, N1, N2,
     // Far << 1 | Open; a steer touches one cache line. See simFlowLook.)
     ['mvNav', Int32Array, SIM_NAV_STRIDE],
-    // A moving unit with an idle or waiting unit of its owner in its tile or
-    // one beside it at the tick's start (cwNear 1) as of tick cwTick (the
-    // combat scan): waiting in a crowd (see NAV_CROWD_TILES).
+    // A moving unit with a waiting (cwNear 1) or idle (2) unit of its group's
+    // destination in its tile or one beside it at the tick's start, as of tick
+    // cwTick (the combat scan): its crowd's edge (mv.rs boxed_near).
     ['cwNear', Uint8Array, 1], ['cwTick', Int32Array, 1],
-    // (And the units listed in its 3x3 tiles, capped: a waiting unit goes
-    // on once that thins out.)
-    ['cwDense', Uint16Array, 1],
     // Flow mode: the tick its route may start (on the atlas at once: 0, flownav.js navRouteFid).
     ['mvReady', Int32Array, 1],
     // Attack hold (mvOn 3; see simMoveTryHold): the target's slot and id,

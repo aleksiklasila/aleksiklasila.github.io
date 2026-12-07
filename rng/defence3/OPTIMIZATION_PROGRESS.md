@@ -13217,3 +13217,287 @@ into a mine field gave their units no order, so they stood by the barrack.
   crowd, into the middle of a solid structure block, and into a closed ring. It checks that every newborn has an
   order, that the births get as close as they can, and that they end like a group clicked to the same points. With
   the old births code, 33 of 99 newborns had no order.
+
+## 2026-12-06 - movement in crowds: swaps, pushes, boxed arrivals
+
+The user's scene `defence3-scene-2026-12-06T13-00-13-260Z`: ice units in the pack by the houses, sent elsewhere
+(alone or as a group), "do not quite want to move". Healers had the same trouble earlier. It was a general problem
+in the occupancy resolve (mv.rs `checked_traffic_q_b`, `traffic_swap`, `traffic_yield`, traffic.rs pushes). It was
+not specific to any unit type.
+
+Tools (new):
+- `tests/mover-flow-probe.cjs <scene> [dk] [ticks]` restores a scene and orders units inside crowds
+  (`ORDERS=n:seed:dmin:dmax`). It prints standing% and stalled>=60t% per type, and each order's first motion, arrival,
+  ticks a tile and longest stall.
+  - `STALLED=n` lists the movers standing longest.
+  - `DUMP=id@step` dumps the neighbours (heading, steer target, signature, worker state) and an ASCII occupancy map.
+  - `TRACE=id` traces one unit; with a `--features=dbgc` build and `DBGS=1` it adds per-slot counters.
+- `tests/mover-flow-bench.cjs base=<bin.js> new=current` runs 3 scenes x dk 1,4 x 2 seeds and prints per-build means.
+
+Fixes, in the order found:
+1. **Swap parity lockout.** `traffic_swap` ran only on a mover's hop tick, and the caller skipped it on quiet
+   (every other blocked) steps. A mover whose hop fell on its quiet parity never swapped: ~260-tick stalls. The quiet
+   step now only rations a long stepper's swap search.
+2. **Large movers past small parked units.** `occ.rs swap` places the pair along the swap line (the larger one
+   shifted by the size difference) with wall tests for both. The old fixed try list failed for unequal sizes.
+3. **Side-steps keep one side** (occ.rec bits 30-31, `side`/`set_side`). Shoulders do not flip sides every step; the
+   side is cleared once the mover gets on by its own step.
+4. **Sleep only after a whole try,** and the signature holds the heading's octant: a new heading wakes it.
+5. **Boxed in near its point = arrived** (`boxed_near`, `STEER_BOXED_TICKS` 40). A flow walker held up 40 base ticks
+   within 3 tiles of its destination has arrived. The count is in `unit.occSig` bits 18-23, readable in the step
+   stage, where the occupancy grid is not bound. It is checked on the phase tick in `step4` (diverted lanes), in
+   `step_flow`, and in `move_flow` before the held step. Each of those paths skipped it before.
+6. **Held up = under a quarter of the step along the heading**, not only an exact standstill. A flyer sliding a
+   pixel to and fro beside a blocker two tiles from its point never counted as blocked.
+7. **`arrive()` re-issued an attack-move** to an individual order (flags 128). Arrived units walked again.
+8. **Parked units pushed into a wall try the other side** (`push_response` returns the pushers' heading;
+   `traffic_yield` mirrors its sideways part). Idle builders parked against a house never moved: the crowd behind
+   them stood for good.
+9. **Pushes read from every tile a footprint touches** (`push_near` for the listing, `push_response` over the
+   footprint's tiles). A parked healer whose centre was just across a tile edge from where the blocked mover's push
+   landed never gave way.
+10. **Opposed walkers of one crowd swap.** The crowd rule (no partner whose route ends within 3 tiles of the mover's)
+    is for standing partners only. Two members of one group on an atlas detour, heading against each other, stood
+    nose to nose.
+11. **Units standing to fire are swap partners** (`CM_NOSWAP`: brain modes 2, 8, 16, 32, 128 are not). An ordered
+    unit stood behind its own army fighting in place.
+12. **Walkers swap across a movement block's edge** (the occupancy jobs' 16-tile blocks, 2x2 phases). The partner is
+    listed in `occ.xswap` as a standing one was. Its block runs in another phase: if that phase came before, the
+    partner has already moved this tick and moves again, as a second pass's partner does; if after, it stands where the
+    swap put it. Before this, two streams meeting on a block's edge stood there for good (found with `GROUP=100`
+    orders: 23 of 1012 units).
+13. **The barred quarter side-step is also tried** (`shoulders`) once nothing else moved the mover and it has been
+    blocked two steps or more. A mover sleeps only after a try that looked at both sides.
+
+`mover-flow-probe` gained `GROUP=k`: a unit with its k-1 nearest friends (within 4 tiles) ordered to one point, as a
+box selection. On the 12-06 scene, groups of 100 (1012 units, random points 8-30 tiles away): at dk 1, 989 -> 1010
+arrived and 29 -> 0 stalled >= 60 ticks; at dk 4, 1008 -> 1026 arrived.
+
+New test `crowd-block-edge`: two groups of 120 meet head-on on a block's edge in a 10-tile corridor. At dk 1 and 4
+all have passed by tick 450 and 600. The base build fails: 96/120 and 88/120 at dk 1, and at dk 4 53 and 28 stay
+stuck for good. Determinism: the position hash is the same with 0 and 3 helpers (probe, `GROUP=100`), and the
+regression set plus `mover-table-audit` (`MVT=2`) pass.
+
+Bench (`mover-flow-bench`, means over 12 cases: 3 scenes x dk 1,4 x 2 seeds, 40 orders each, 600 ticks):
+
+| build | stand% | long% | arrived /40 | pace90 (ticks a tile) | first-motion p90 | stall p90 |
+|---|---|---|---|---|---|---|
+| base (HEAD) | 26.6 | 14.5 | 35.3 | 24.5 | 68.8 | 147.5 |
+| fixes 1-7 | 14.1 | 4.7 | 39.2 | 14.9 | 8.2 | 7.9 |
+| + 8, 10 | 10.0 | 1.0 | 39.7 | 15.3 | 8.8 | 7.3 |
+| + 6, 9 | 5.7 | 0.2 | 39.9 | 15.1 | 8.2 | 6.6 |
+
+`mixed-200k` (dk 4, 60 orders in a battle): ordered units standing went from 45.6% to 35.9%, and the longest
+stall p90 from 160 to 60 ticks (fix 11). Most of the rest are dead or walking into an enemy formation.
+
+All pass on the final build:
+- movement tests: rally-crowded-unreachable, deltatick-per-unit, worker-walk, construction-walk-driveby,
+  deltatick-fairness, flow-looks-commit, hold-move-order, mine-walk, mixed-rally-move, movement-sleep, nav-flow-width,
+  separation-*, spawn-rally;
+- combat tests: combat-*, structure-instruction, multiplayer-border-combat;
+- determinism smoke set: occupancy-*, mover-table*, traffic-pressure, separation-rally, shared-spatial,
+  multiplayer-chaos, chaos-scenario, deltatick-multiplayer, multiplayer-cross-engine.
+
+Logs are in `tests/test-runs/mover-flow-20261206/`.
+
+Left: a dense jam at the houses (tiles 82-85, 14-17) still forms in some seeds at dk 1 (chaotic). Movers in a battle
+stand against enemy formations by design.
+
+### Round 2: a group's arrival in its crowd, wedged movers
+
+Found with `mover-flow-probe` `GROUP=60` on the 12-06 scene (3 ice units of the scene's own rally standing for good 9
+tiles out) and a new gap scene (160 units of 4 sizes, 8-24 px, through a gap in a wall, to a point past it).
+
+14. **A group's unit arrives in its crowd by being held up, not by the crowd's count.** Before, within 8 tiles of
+    its point a group's unit arrived at its crowd's edge once its 3x3 tiles held 18 units (`k_combat_scan`'s
+    `cwDense`), or when it stalled beside a waiting or arrived one; further out it stood waiting and tried again
+    every 16-64 ticks. Problems:
+    - 24-px units fill 3x3 tiles with 16, so the crowd was never "full" for them. One behind its arrived crowd
+      9 tiles out waited, woke, stalled and waited again for good.
+    - The crowd grew back along the way the units came: at 160 units it was a column 7 tiles wide and 13 deep, with
+      none past the point.
+    - Through a 2-tile gap, 600 units never all settled.
+
+    Now it presses on toward its point. It has arrived once it has been held up `CROWD_HELD_TICKS` (16) beside an
+    arrived unit of its destination's crowd, anywhere (`boxed_near`, before its held step, so a held steer is checked
+    too). A step turned along the crowd's side is not held (more than a quarter of its step made), so it slides round
+    toward its point first. Its pushes move the crowd aside, and the crowd fills out round its point. The count
+    (`unit.cwDense`, 2 B a slot) and the waiting state are gone.
+15. **A mover blocked for good also pushes at its footprint's front corners** (`traffic.rs push_corners`, after
+    two steps with no motion). Two parked units' corners stood either side of its heading, with a gap narrower than
+    the mover between them. The push one point ahead landed in neither's tiles, so neither gave way and the mover
+    slept there for good (6.5 tiles from its point).
+
+Gap scene (`tests/crowd-gather`; distance from the point at the end, in tiles; "settled" is the first 150-tick
+sample with every unit idle):
+
+| case | before: mean / max / settled | after: mean / max / settled |
+|---|---|---|
+| 160, 2-tile gap, dk 1 | 5.82 / 13.2 / never (8 stuck) | 3.54 / 9.0 / 1050 |
+| 160, 2-tile gap, dk 4 | 5.37 / 11.6 / never | 3.31 / 8.2 / 1200 |
+| 160, open, dk 1 | 5.21 / 9.0 / 900 | 3.40 / 6.8 / 900 |
+| 160, open, dk 4 | 5.17 / 9.2 / 900 | 3.17 / 6.3 / 900 |
+| 600, open, dk 1 | 8.79 / 16.2 / never (4 stuck) | 6.23 / 13.9 / 900 |
+| 600, open, dk 4 | 8.81 / 15.7 / 2100 | 6.26 / 13.4 / 900 |
+
+12-06 scene, `GROUP=60` (929 units in groups, 1200 ticks): all arrive, none stalled for 60 ticks or more.
+Before, 1 order did not arrive and 3 scene units stood for good.
+
+The walking steps' standing share went from 8.0% to 12.7%. That share now counts a group's units pressing into their
+crowd before they settle, and their ticks a tile go up for the same reason (they walk further in). The lone-order
+bench is unchanged (stand 5.1%, pace90 15.0). The position hash is the same with 0 and 3 helpers.
+
+New test `crowd-gather`: the gap scene at dk 1 and 4, through a 2-tile gap and over open ground. Every unit arrives
+by tick 1350, the mean distance is at most 4.5 tiles and the max at most 11 (before: 5.2-5.8 mean).
+
+16. **A group's unit sent from further than 64 tiles joins its crowd** (`move_flow`'s `timed`). A steer made out of
+    its destination's reach (`STEER_CROWD_TILES`) has no end tick (`i32::MAX`). Coming within reach, that steer
+    counted as a timed window and was carried on, with its distance (`unit.mvNavLD`) still -1, all the way in. So
+    the crowd scan never marked it and it never arrived at its crowd's edge: it pressed on to its point. This was
+    found in a crossing scene (two groups of 120 sent ~90 tiles at right angles): the last 30 settled ~800 ticks after
+    the rest (2190 ticks). Now 1680 at dk 1 and 1568 at dk 4. Before round 2 the same units also missed the crowd
+    rules, and walked to their point's tile.
+
+New test `crowd-cross`:
+- **cross:** two groups of 120 sent ~90 tiles cross at right angles.
+- **through:** a group of 120 passes through another's parked crowd to a point past it.
+
+Both at dk 1 and 4. Checks: no unit within 30 tiles of its point without a distance; all arrive (by tick 1900 /
+1600); both crowds round their points (mean at most 4.5 tiles). Without fix 16: 1928 such samples, settled at 2190.
+
+17. **A unit sent alone is marked for its point's crowd too** (`move_flow`: `unit.mvNavLD` within 64 tiles for a
+    non-worker with flags 128; its steers are unchanged). A spawner's stream to its rally point is one order per
+    unit, and those arrived only on their point's tile or boxed in within 3 tiles of it. Once the crowd was wider
+    than 3 tiles, the rest pressed at its edge for good: 45 of 200 at dk 1, 7 at dk 4. Now each arrives when held up
+    beside an arrived unit whose route ends there, as a group's unit does. All 200 arrive 900 (dk 1) and 840 (dk 4)
+    ticks after the last one is sent. The lone-order bench is unchanged.
+18. **A larger mover's swap tries places about its partner's** (`occ.rs swap`): on along its own way and up to 2
+    cells to each side, 10 places. Before, only the partner's place was tried (and that place shifted back by half
+    the widths' difference). A 24-px unit in the middle of a packed crowd of 16-px ones never fitted. Sent 20 tiles
+    out, it slept in the crowd's middle for good (1 of the 16 middle units at dk 1). Now all 16 at each dk get out
+    of the crowd (8 tiles) in 96-150 ticks and arrive. Bench: stand 5.2% -> 5.0%.
+
+New tests:
+- `crowd-stream`: 200 single orders one every 10 ticks; all arrive, mean at most 6 tiles from the point.
+- `crowd-exit`: a packed crowd of 160. Its 16 middle units are each sent 20 tiles out and must leave the crowd
+  within 300 ticks and arrive; then the rest go as a group. It fails without fix 18.
+
+### Round 3: checks, walls at gap corners, head-on presses (2026-12-06/07)
+
+The regression set (r8: the 20 movement tests and the 13 occupancy smoke tests) passed with fixes 14-18. Other scenes,
+with nothing broken found: in lines-mixed the "stalled" units fire at structure lines in their way (cm 21). In
+chaos-300k, group orders gave no stalls (stall p90 12 ticks, no order left on the way). Hold-position units stay on
+hold, but a group walking through shoves them out of place: 1.9 tiles on average, up to 5.6. Whether held units
+should resist that is an open design question.
+
+Head-on scene (scratch `headon.cjs`: a wall across y 64 with a gap, groups of 40/80/120 on either side sent through
+it at the same tick, dk 1 and 4, 3-4 layouts each; "across" counts units on their far side at tick 3000):
+
+19. **A blocked diagonal step's axis slides are tested against the walls** (`occ.rs preview_w`, `preview_incell`).
+    The sweep's end lay on the step the caller had tested. A diagonal step blocked by a footprint slid along one
+    axis instead, and that slide was never tested. At a one-tile gap's corner it put the unit's centre a pixel or
+    two into the wall tile beside the gap, where it stood for good. The callers (`checked_traffic_q`, the shoulder
+    side-steps, a swap's continuation at dk > 1) pass their wall test for the slides. Head-on runs with a centre in
+    a wall: 32 of 48 before (10,830 unit-ticks), 0 of 48 after.
+20. **Two own groups pressed head-on give way in turns** (`mv.rs gives_way`, `SIG_HEADON`, `headon_ahead`).
+    Through a one-tile gap with mixed sizes (16 and 20 px), no swap fits: a 20-px unit needs a strip of cells
+    beside the 16-px one's place, and both crowds pack in behind the front pair. Both groups stood there for good.
+    Now a walker held up 48 base ticks or more, in its held streak in contact with an own walker heading the other
+    way, is pressed head-on. That is bit 17 of `unit.occSig`, which takes one bit from the ring hash. The flag
+    spreads back to rows behind that head the same way, at most once every 4 held steps. On its heading side's turn
+    (256-tick windows, by the heading's main axis and sign), such a walker stands (no step, side-steps, swaps or
+    pushes of its own) and answers the other side's pushes as a standing unit does. Pressing on, it had refilled
+    every place those pushes opened. A same-team push from its own rows behind had also cancelled the other side's
+    push (one push record a team a tile), so the rows behind have to stand too.
+
+| head-on, 1-tile gap | runs not settled | units across |
+|---|---|---|
+| norm + ice, before (fix 19 only) | 17 of 18 | 909 of 2880 |
+| norm + ice, after | 3 of 18 | 2675 of 2880 |
+| 4 types, before | 14 of 18 | 1780 of 2880 |
+| 4 types, after | 3 of 18 | 2802 of 2880 |
+| 4 types, 2-tile gap, before / after | 5 / 0 of 12 | 1587 / 1920 of 1920 |
+
+Tried and not kept:
+- Yielding in turns for every held walker, not only head-on ones (97% across). Crossing groups waited out their
+  turns: `crowd-cross` dk 1 took 2340 ticks against its 1900 limit. `deltatick-fairness` fight damage at dk 10 was
+  1.34x, and `crowd-gather` max distance 11.9.
+- Taking an open way while giving way (a step of 75% or more): 60% across. Places that big open often.
+- A ring search (up to 4 cells) for the larger unit of a size-mismatched swap: 31% across against 32%.
+- Swaps between walkers only when both gain on their steer points. Same-group walkers swapped across a gap's mouth
+  every few ticks (each as far past the point as it had been short of it), but that churn also carried real
+  passes: 18% across.
+
+The regression set (r9: 20 movement + 13 smoke tests) passes; binary hash d7a4ff7041b1bdc8.
+
+New test `crowd-headon`: groups of 40 and 80 (4 types) head-on through a one-tile gap at dk 1 and 4. All units must
+get across by tick 4000, and no ground unit's centre may be in a wall tile. It fails on the round-2 binary (59 centres
+in the wall at dk 4).
+
+Still open: some runs (mostly dk 4, norm + ice) stall for 1000-1800 ticks before going on: pushes reach only 3 units
+deep (`PUSH_HOPS` 2) into a packed crowd giving way. All units of those runs got across given 6000 ticks.
+
+### Round 4: the way by destination, lanes through a press, stale held signatures (2026-12-07)
+
+These were checked and nothing was broken:
+- **The houses jam in the 12-06 scene.** `mover-flow-probe GROUP=60` ran 7 seeds at dk 1 and 2 at dk 4. Every order
+  arrived and no unit stalled for 60 ticks or more. Rounds 2-3 fixed this.
+- **Attack-move groups.**
+  - Through an own crowd they settle as a move does (dk 1: 1350 against 1410 ticks).
+  - Head-on through a one-tile gap (4 types, 80 a side, 3 layouts, dk 1 and 4), every unit got across in all 6 runs.
+- **Flyers.** In the through, cross and hold scenes at dk 1 and 4, all settle, and so does a mixed air and ground
+  group.
+- **A battle.** Two enemy groups attack-moved at each other through a 2-tile gap. No centre entered a wall, and every
+  survivor ended idle.
+
+Head-on scoring (scratch `hoab3.sh`) covers 24 runs per unit mix: 4 layouts, 40, 80 and 120 a side, dk 1 and 4, a
+one-tile gap, 3000 ticks.
+
+21. **The give-way turn and the head-on test go by the way to the destination** (`mv.rs way`). They used the
+    heading. By a gap's mouth a group's units step sideways to their steer point there, so they counted neither as
+    pressed head-on nor as on their group's turn: only 14-22 of about 55 held units were flagged. `way` is the
+    destination tile's middle minus where the unit stood at the step's start, or the heading when it has no
+    destination. The walker swap search also flags a walker whose way is opposed to its partner's.
+22. **A walker giving way clears a lane** (`mv.rs clear_lane`). This applies when it is within 40 px
+    (`YIELD_LANE_PX`) of the line through its steer point along its way. Its step goes sideways out of that lane,
+    away from the line (by id parity when on it). If that gains a quarter of a step or less (walls, its own side
+    beside it), it steps back along its way instead. Otherwise it stands as before. Standing, the front of a packed
+    press in a gap's mouth only answered the other side's pushes, and its packed crowd behind had no room for them.
+    This was worst in a corridor (a one-tile gap 6 tiles long, 120 a side, dk 1): 122 of 240 got across and both
+    fronts stood in it for good. Now all 240 are across by tick 2214. Corridors 3 and 10 long (80 a side) settle in
+    1260-1740 ticks. A parked crowd of 40 at the gap's mouth is passed in 1350-1650.
+23. **A free step clears the held signature** (`unit.occSig`, in `checked_traffic_q_b`). The signature's tick tag is
+    7 bits, and a signature left as it was read as last step's again 128 base ticks later. Two walkers held at their
+    own crowd's edge with SIG_HEADON walked on unheld for 256 ticks: exactly a give-way turn cycle. They then gave
+    way on the old signature, backing off 17 tiles, and every yielding step refreshed it, for good. The cost is one
+    load of a slot-ordered column per mover step, plus a store when a streak ends.
+
+| head-on, 1-tile gap, 24 runs each | norm + ice: not settled | across | 4 types: not settled | across |
+|---|---|---|---|---|
+| round 3 final | 6 | 3477 of 3840 | 3 | 3671 of 3840 |
+| fix 21 | 4 | 3622 | 1 | 3840 |
+| fixes 21-22 | 0 | 3840 | 1 (fix 23's case) | 3840 |
+| fixes 21-23 | 0 | 3840 | 0 | 3840 |
+
+With fixes 21-23 the 4-type runs settle sooner too: the median is about 1440 ticks, against about 1650 with fix 21
+alone.
+
+Tried and not kept:
+- **Hold position resisting pushes.**
+  - The design: held units answer only "strong" pushes, a push record bit set by movers held up 16 ticks or more,
+    and swap only with such movers.
+  - The gain: held units were shoved less (dk 1: mean 1.42 to 1.08 tiles, max 4.3 to 2.79).
+  - The costs: a group passing through took 300 ticks longer. `rally-crowded-unreachable` failed: its births into a
+    crowd of 400 held units stopped at the crowd's edge (79% within 12 tiles, against 95%). That test's design is that
+    held units give way.
+  - With swaps alone (no strong pushes), 8 of 120 movers of other sizes stood inside the held crowd for good: no
+    swap between mismatched sizes fits in a packed crowd.
+- **Pushes passed on whole by units giving way.** This fixed the corridor, but on its own it made one gap run worse
+  (131 down to 74 of 240 across). With `clear_lane` it is not needed.
+
+New case in `crowd-headon`: the corridor (dk 1, 120 a side, 6 tiles long). It fails on the fix-21 binary (122 of 240
+across).
+
+The regression set (r11: 21 movement tests and 13 occupancy/determinism smoke tests) passes; the binary's hash is
+0a70233f0332e4ab. Nothing is left open from rounds 1-4. Later loops could try denser scenes (300+ a side, mixed
+orders at a junction) and measure the movement kernels' timing once the machine is quiet.

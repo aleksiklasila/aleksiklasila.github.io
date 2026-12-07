@@ -1014,7 +1014,7 @@ const _SIM_MOVE_WNAMES = ['unit.mvOn', 'unit.mvOut', 'unit.mvFlags', 'unit.id', 
     // (96, 97: the attackers' styles and each chunk's count of attacks with a status style, mv.rs hit_sty_count.)
     '?-', '?-', 'unit.mvNav', '?unit.statRow', '?eff.hot', 'st.hdr', 'st.free', '?unit.atkSty', '?mv.hitsc',
     // (98: the 11x11 blocks' wall change sums, the shared looks' key: mv.rs W_WBLK81.)
-    '?mv.wallBlk81', '?-', 'unit.mvNavLD', 'unit.cwNear', 'unit.cwTick', 'unit.cwDense', '?mv.wallBlk9', 'unit.mvBase', 'unit.mvWlen',
+    '?mv.wallBlk81', '?-', 'unit.mvNavLD', 'unit.cwNear', 'unit.cwTick', '?-', '?mv.wallBlk9', 'unit.mvBase', 'unit.mvWlen',
     'unit.mvPlen', 'unit.mvScan', 'unit.mvNodes', 'unit.pathIndex', '?mv.post', '?mv.postc', 'unit.spEpoch', 'unit.spOwner', 'unit.spTile',
     'unit.spType', 'unit.vsGen', 'unit.spMvOld', 'unit.spMvNew', 'unit.spMvOwn', 'unit.mvBlk', '?mv.astarRem', '?mv.chFix', '?mv.chUse', '?-' ,
     'unit.commandState', 'unit.mvShoot', 'unit.mvReachD', 'unit.mvRangeK', 'unit.lzFlags', '?sep.rs', '?sep.rc', '?sep.rstamp', '?sep.eslot',
@@ -2142,7 +2142,7 @@ SIM_KERNELS[SIM_KERNEL_TILE_OWNERS] = function (R, P, chunk) { _simRust(_simTile
 // kernel's and _followNavNode's arrival in a crowd). The search for enemy
 // units is the acquisition tier's (SIM_KERNEL_ACQ_SCAN).
 const _simCombatScanW = _simWK(['unit.mvOut', 'unit.commandState', 'unit.dead', 'unit.x', 'unit.y', 'unit.owner', 'unit.sepKey', 'sep.rs', 'sep.rc', 'sep.rstamp', 'sep.eslot',
-    'unit.cwNear', 'unit.cwTick', 'unit.cwDense', 'unit.mvNavLD', 'unit.rtEnd']);
+    'unit.cwNear', 'unit.cwTick', 'unit.mvNavLD', 'unit.rtEnd']);
 SIM_KERNELS[SIM_KERNEL_COMBAT_SCAN] = function (R, P, chunk) { _simRust(_simCombatScanW, P, chunk, 'k_combat_scan', 'COMBAT_SCAN'); };
 
 // The acquisition tier (unit.js _acqTierStep): the snapshot of what the
