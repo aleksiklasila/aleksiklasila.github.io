@@ -318,6 +318,8 @@ function _matchInitializationRelease(tick) {
     // Initialization's barrier/network waits are not gameplay capacity.
     // Start gameplay at dk=1; the ordinary adaptive controller takes over.
     netResetSimulationPace();
+    // (Nor are its round trips and stalls the link's: the input delay starts from the link, utils_net_quality.js.)
+    if (typeof netMatchInitReleased === 'function') netMatchInitReleased();
     // (The commands held meanwhile, in their order.)
     const held = _matchInit.held.splice(0);
     for (const a of held) { try { queueAction(a); } catch (e) { console.warn('held start command:', e); } }
@@ -1868,6 +1870,8 @@ async function applyIncomingMatchSyncPayload(data, role = 'playing', taken = nul
     let prevSession = gameStarted && isMultiplayer ? String(matchStartSessionId || '') : '';
     gameSeed = data.seed;
     matchStartSessionId = String((data && data.startSessionId) || matchStartSessionId || '');
+    // (A new match's load: its round trips are not the link's, utils_net_quality.js netMatchInitReleased.)
+    if (!midMatchJoin && typeof netNoteMatchLoading === 'function') netNoteMatchLoading();
     // (A join restores the whole match: recoveries older than it are late.)
     if (liveJoin && !isHost) _guestRecoveryFresh({ g: data.g });
     if (!isHost) {
@@ -3017,7 +3021,8 @@ function _handleConnectionMessage(conn, data) {
         if (data.report) netNoteRemoteReport(conn.peer, data.report);
     } else if (type === 'NET_PONG') {
         let sentAt = Number(data.t);
-        if (Number.isFinite(sentAt)) notePeerLatency(conn.peer, performance.now() - sentAt);
+        // (Not a ping out while the start's world was built: utils_net_quality.js netRttTrustFrom.)
+        if (Number.isFinite(sentAt) && sentAt >= netRttTrustFrom) notePeerLatency(conn.peer, performance.now() - sentAt);
         if (data.report) netNoteRemoteReport(conn.peer, data.report);
         if (isHost && !gameStarted) broadcastLobbyState();
         if (!gameStarted) _refreshLobbyLatencyLabels();
@@ -3063,6 +3068,7 @@ function _handleConnectionMessage(conn, data) {
         if (!_guestStartSeqFresh(data)) return;
         _clearGuestJoinTimeout();
         _guestNoteMatchStarting(prepSessionId);
+        if (typeof netNoteMatchLoading === 'function') netNoteMatchLoading();
         if (prepSessionId) matchStartSessionId = prepSessionId;
         // (Loading from now: the host waits while it hears so.)
         _guestStartLoadingBeat(prepSessionId, true);
@@ -4161,6 +4167,7 @@ function startHostedGame(opts = null) {
     // Initialize session/player metadata immediately so we can broadcast a prepare signal to clients
     // before the heavy world-generation work begins.
     matchStartSessionId = generateGameSessionId();
+    if (typeof netNoteMatchLoading === 'function') netNoteMatchLoading();
     // (This start's number: increasing on this host page. A guest drops a start older than one it saw: audit row 116.)
     _hostStartSeq = Math.max(_hostStartSeq + 1, Date.now());
     _matchStartPlayerIds = new Set(startPlayers.map(p => String(p.peerId)));

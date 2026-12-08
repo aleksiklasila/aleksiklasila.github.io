@@ -2,8 +2,8 @@
   "setup": {
     "styles": 93,
     "backgroundBake": true,
-    "atlasPixels": 3200,
-    "animationPixels": 5504,
+    "atlasPixels": 3456,
+    "animationPixels": 6016,
     "snapshotSizes": [
       [
         "unit_norm",
@@ -651,22 +651,22 @@
       "yaw": 0,
       "reference": false,
       "glError": 0,
-      "coverage": 0.42124204282407407,
+      "coverage": 0.4389460358796296,
       "energy": [
-        54869267,
-        52095980,
-        36987867
+        61552633,
+        58692839,
+        42001184
       ],
-      "hash": -1794198867,
+      "hash": -775673071,
       "bounds": [
         0,
-        21,
+        19,
         1439,
         644
       ],
-      "middle": 1806,
+      "middle": 233,
       "objects": 2556,
-      "atlasReady": 110919
+      "atlasReady": 133047
     },
     {
       "name": "all-low",
@@ -674,22 +674,22 @@
       "yaw": 0,
       "reference": true,
       "glError": 0,
-      "coverage": 0.41430338541666667,
+      "coverage": 0.4332769097222222,
       "energy": [
-        54591297,
-        51576009,
-        36282991
+        61807616,
+        58643767,
+        41204864
       ],
-      "hash": -2138521466,
+      "hash": 567214972,
       "bounds": [
         0,
-        21,
+        19,
         1439,
         645
       ],
       "middle": 0,
       "objects": 21300,
-      "atlasReady": 110919
+      "atlasReady": 133047
     },
     {
       "name": "all-diagonal-low",
@@ -697,22 +697,22 @@
       "yaw": 0.65,
       "reference": false,
       "glError": 0,
-      "coverage": 0.38148365162037035,
+      "coverage": 0.39262152777777776,
       "energy": [
-        52973519,
-        50241729,
-        32793382
+        59479533,
+        56710231,
+        37351957
       ],
-      "hash": 1315326579,
+      "hash": 553600792,
       "bounds": [
         0,
         0,
         1439,
         637
       ],
-      "middle": 1588,
+      "middle": 10,
       "objects": 2556,
-      "atlasReady": 110919
+      "atlasReady": 133047
     },
     {
       "name": "all-diagonal-low",
@@ -720,13 +720,13 @@
       "yaw": 0.65,
       "reference": true,
       "glError": 0,
-      "coverage": 0.3758637152777778,
+      "coverage": 0.3871527777777778,
       "energy": [
-        52400665,
-        49725370,
-        32475017
+        58611294,
+        55757545,
+        36678097
       ],
-      "hash": 1007438461,
+      "hash": -1854104771,
       "bounds": [
         0,
         0,
@@ -735,7 +735,7 @@
       ],
       "middle": 0,
       "objects": 21300,
-      "atlasReady": 110919
+      "atlasReady": 133047
     },
     {
       "name": "all-diagonal",
@@ -743,22 +743,22 @@
       "yaw": 0.65,
       "reference": false,
       "glError": 0,
-      "coverage": 0.4974442997685185,
+      "coverage": 0.5272359664351852,
       "energy": [
-        62124153,
-        60050570,
-        43897930
+        67818847,
+        66170605,
+        48520116
       ],
-      "hash": 380594458,
+      "hash": 1993507937,
       "bounds": [
         0,
         0,
         1439,
         882
       ],
-      "middle": 1585,
+      "middle": 9,
       "objects": 2556,
-      "atlasReady": 110919
+      "atlasReady": 133047
     },
     {
       "name": "all-diagonal",
@@ -766,13 +766,13 @@
       "yaw": 0.65,
       "reference": true,
       "glError": 0,
-      "coverage": 0.4840205439814815,
+      "coverage": 0.5091789641203703,
       "energy": [
-        61958202,
-        60199406,
-        43796382
+        69039488,
+        67329518,
+        49032215
       ],
-      "hash": 1081142711,
+      "hash": 2133720456,
       "bounds": [
         0,
         0,
@@ -781,7 +781,7 @@
       ],
       "middle": 0,
       "objects": 21300,
-      "atlasReady": 110919
+      "atlasReady": 133047
     },
     {
       "name": "all-overhead",
@@ -789,22 +789,22 @@
       "yaw": 0.35,
       "reference": false,
       "glError": 0,
-      "coverage": 0.39434895833333333,
+      "coverage": 0.4323849826388889,
       "energy": [
-        43043198,
-        41705013,
-        35029432
+        45691356,
+        44566277,
+        38267367
       ],
-      "hash": -670597218,
+      "hash": 1112608713,
       "bounds": [
         0,
         0,
         1399,
         959
       ],
-      "middle": 1499,
+      "middle": 8,
       "objects": 2556,
-      "atlasReady": 110919
+      "atlasReady": 133047
     },
     {
       "name": "all-overhead",
@@ -812,13 +812,13 @@
       "yaw": 0.35,
       "reference": true,
       "glError": 0,
-      "coverage": 0.3925658275462963,
+      "coverage": 0.41881004050925924,
       "energy": [
-        44239454,
-        42544812,
-        35404668
+        49474451,
+        47782851,
+        40399365
       ],
-      "hash": 56591535,
+      "hash": -322148034,
       "bounds": [
         0,
         0,
@@ -827,7 +827,7 @@
       ],
       "middle": 0,
       "objects": 21300,
-      "atlasReady": 110919
+      "atlasReady": 133047
     },
     {
       "name": "towers-low",
@@ -836,22 +836,22 @@
       "focus": "tower_sniper",
       "reference": false,
       "glError": 0,
-      "coverage": 0.3815183738425926,
+      "coverage": 0.38316478587962965,
       "energy": [
-        68869878,
-        67683690,
-        47710313
+        77829224,
+        77782423,
+        55824081
       ],
-      "hash": -802909742,
+      "hash": 576028587,
       "bounds": [
         0,
         0,
         1439,
         959
       ],
-      "middle": 1510,
+      "middle": 34,
       "objects": 2556,
-      "atlasReady": 110919
+      "atlasReady": 133047
     },
     {
       "name": "towers-low",
@@ -860,13 +860,13 @@
       "focus": "tower_sniper",
       "reference": true,
       "glError": 0,
-      "coverage": 0.3808123553240741,
+      "coverage": 0.3833984375,
       "energy": [
-        68821059,
-        67655400,
-        47749897
+        78420270,
+        78425179,
+        56041264
       ],
-      "hash": -940167131,
+      "hash": 124507028,
       "bounds": [
         0,
         0,
@@ -875,7 +875,7 @@
       ],
       "middle": 0,
       "objects": 21300,
-      "atlasReady": 110919
+      "atlasReady": 133047
     },
     {
       "name": "towers-diagonal",
@@ -884,22 +884,22 @@
       "focus": "tower_sniper",
       "reference": false,
       "glError": 0,
-      "coverage": 0.7227907986111111,
+      "coverage": 0.7415089699074074,
       "energy": [
-        119067759,
-        109992445,
-        57588302
+        135086483,
+        124847736,
+        69395506
       ],
-      "hash": 2043791121,
+      "hash": -1469145536,
       "bounds": [
         0,
         0,
         1439,
         959
       ],
-      "middle": 1577,
+      "middle": 469,
       "objects": 2556,
-      "atlasReady": 110919
+      "atlasReady": 133047
     },
     {
       "name": "towers-diagonal",
@@ -908,13 +908,13 @@
       "focus": "tower_sniper",
       "reference": true,
       "glError": 0,
-      "coverage": 0.7218995949074074,
+      "coverage": 0.7496614583333333,
       "energy": [
-        118922743,
-        109884876,
-        57564523
+        137493857,
+        127504455,
+        69161208
       ],
-      "hash": 1829899783,
+      "hash": -180626209,
       "bounds": [
         0,
         0,
@@ -923,7 +923,7 @@
       ],
       "middle": 0,
       "objects": 21300,
-      "atlasReady": 110919
+      "atlasReady": 133047
     },
     {
       "name": "workshops-diagonal",
@@ -932,22 +932,22 @@
       "focus": "spawner_builder_spawner",
       "reference": false,
       "glError": 0,
-      "coverage": 0.603058449074074,
+      "coverage": 0.6191912615740741,
       "energy": [
-        68760893,
-        65142518,
-        38966178
+        76326720,
+        72805095,
+        43657440
       ],
-      "hash": 378625018,
+      "hash": 1119938540,
       "bounds": [
         0,
         0,
         1439,
         711
       ],
-      "middle": 1004,
+      "middle": 632,
       "objects": 2556,
-      "atlasReady": 110919
+      "atlasReady": 133047
     },
     {
       "name": "workshops-diagonal",
@@ -956,13 +956,13 @@
       "focus": "spawner_builder_spawner",
       "reference": true,
       "glError": 0,
-      "coverage": 0.6016579861111111,
+      "coverage": 0.61716796875,
       "energy": [
-        68633661,
-        65064810,
-        39068583
+        76735365,
+        73218277,
+        44179842
       ],
-      "hash": -1377370825,
+      "hash": 793158455,
       "bounds": [
         0,
         0,
@@ -971,7 +971,7 @@
       ],
       "middle": 0,
       "objects": 21300,
-      "atlasReady": 110919
+      "atlasReady": 133047
     },
     {
       "name": "barracks-diagonal",
@@ -980,22 +980,22 @@
       "focus": "barrack_norm",
       "reference": false,
       "glError": 0,
-      "coverage": 0.6343532986111111,
+      "coverage": 0.6461754918981482,
       "energy": [
-        91233289,
-        86948839,
-        68659058
+        100247610,
+        95802376,
+        76103243
       ],
-      "hash": 1877959195,
+      "hash": -308747084,
       "bounds": [
         0,
         0,
         1439,
-        713
+        712
       ],
-      "middle": 1090,
+      "middle": 622,
       "objects": 2556,
-      "atlasReady": 110919
+      "atlasReady": 133047
     },
     {
       "name": "barracks-diagonal",
@@ -1004,13 +1004,13 @@
       "focus": "barrack_norm",
       "reference": true,
       "glError": 0,
-      "coverage": 0.6327965856481481,
+      "coverage": 0.6440169270833334,
       "energy": [
-        91075830,
-        86907161,
-        68817882
+        100853621,
+        96612798,
+        76492835
       ],
-      "hash": 169358966,
+      "hash": 2079368517,
       "bounds": [
         0,
         0,
@@ -1019,7 +1019,7 @@
       ],
       "middle": 0,
       "objects": 21300,
-      "atlasReady": 110919
+      "atlasReady": 133047
     },
     {
       "name": "houses-low",
@@ -1028,22 +1028,22 @@
       "focus": "item_house",
       "reference": false,
       "glError": 0,
-      "coverage": 0.5089228877314815,
+      "coverage": 0.5108969907407407,
       "energy": [
-        77037613,
-        72585358,
-        46291597
+        83489612,
+        79525818,
+        53705413
       ],
-      "hash": 461862407,
+      "hash": -1788957162,
       "bounds": [
         0,
         0,
         1439,
-        755
+        704
       ],
-      "middle": 936,
+      "middle": 0,
       "objects": 2556,
-      "atlasReady": 110919
+      "atlasReady": 133047
     },
     {
       "name": "houses-low",
@@ -1052,13 +1052,13 @@
       "focus": "item_house",
       "reference": true,
       "glError": 0,
-      "coverage": 0.5052727141203703,
+      "coverage": 0.5161964699074074,
       "energy": [
-        76121333,
-        71754970,
-        45857073
+        84843253,
+        80542293,
+        53054200
       ],
-      "hash": 1452847393,
+      "hash": 1509216315,
       "bounds": [
         0,
         0,
@@ -1067,7 +1067,7 @@
       ],
       "middle": 0,
       "objects": 21300,
-      "atlasReady": 110919
+      "atlasReady": 133047
     },
     {
       "name": "houses-diagonal",
@@ -1076,22 +1076,22 @@
       "focus": "item_house",
       "reference": false,
       "glError": 0,
-      "coverage": 0.39194950810185186,
+      "coverage": 0.3951808449074074,
       "energy": [
-        60431187,
-        56297582,
-        31833804
+        67148926,
+        63181074,
+        37935070
       ],
-      "hash": -1974074318,
+      "hash": -1340193557,
       "bounds": [
         0,
         30,
         1439,
         802
       ],
-      "middle": 1779,
+      "middle": 147,
       "objects": 2556,
-      "atlasReady": 110919
+      "atlasReady": 133047
     },
     {
       "name": "houses-diagonal",
@@ -1100,13 +1100,13 @@
       "focus": "item_house",
       "reference": true,
       "glError": 0,
-      "coverage": 0.3891644965277778,
+      "coverage": 0.39899811921296297,
       "energy": [
-        59778735,
-        55687470,
-        31519557
+        67436587,
+        63173585,
+        36463426
       ],
-      "hash": -171278249,
+      "hash": 273529759,
       "bounds": [
         0,
         30,
@@ -1115,7 +1115,7 @@
       ],
       "middle": 0,
       "objects": 21300,
-      "atlasReady": 110919
+      "atlasReady": 133047
     },
     {
       "name": "units-diagonal",
@@ -1124,13 +1124,13 @@
       "focus": "unit_water_resistant",
       "reference": false,
       "glError": 0,
-      "coverage": 0.3241485821759259,
+      "coverage": 0.324154369212963,
       "energy": [
-        47261781,
-        44945870,
-        46629360
+        47361513,
+        45191744,
+        47017261
       ],
-      "hash": -1595616748,
+      "hash": -355302091,
       "bounds": [
         0,
         0,
@@ -1139,7 +1139,7 @@
       ],
       "middle": 532,
       "objects": 2556,
-      "atlasReady": 110919
+      "atlasReady": 133047
     },
     {
       "name": "units-diagonal",
@@ -1148,13 +1148,13 @@
       "focus": "unit_water_resistant",
       "reference": true,
       "glError": 0,
-      "coverage": 0.3227068865740741,
+      "coverage": 0.32272858796296294,
       "energy": [
-        47389052,
-        45106073,
-        46271410
+        47510190,
+        45372732,
+        46719630
       ],
-      "hash": 975411618,
+      "hash": 1041390485,
       "bounds": [
         0,
         0,
@@ -1163,7 +1163,7 @@
       ],
       "middle": 0,
       "objects": 21300,
-      "atlasReady": 110919
+      "atlasReady": 133047
     }
   ],
   "errors": []

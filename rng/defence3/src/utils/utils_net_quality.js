@@ -64,6 +64,15 @@ let netPumpGaps = [];
 // Not reset between matches: learned when a peer joins the lobby.
 let netPeerCapsByPeer = {};
 let netLastPumpAt = 0;
+// Round trips count only from pings sent since the start's initialization was
+// released (netMatchInitReleased): one out while the world was built came back
+// late behind the build (seen 9 s), not the link's.
+let netRttTrustFrom = -Infinity;
+// When this match's load began (Infinity: none since the last release): the
+// host's start, or a guest's first hearing of it (its pings went unanswered
+// while the host built the world, before the guest built its own).
+let netLoadFrom = Infinity;
+function netNoteMatchLoading(now = performance.now()) { if (!(netLoadFrom <= now)) netLoadFrom = now; }
 
 function resetNetCounters() {
     netCounters = {
@@ -105,6 +114,9 @@ resetNetCounters();
 function resetNetQualityState() {
     netLinkStatsByPeer = {};
     netRemoteReportByPeer = {};
+    netRttTrustFrom = -Infinity;
+    netLoadFrom = Infinity;
+    netBacklogAt = -Infinity;
     netAutoExtraTicks = 0;
     netLateSamples = [];
     netLastOutageAt = -Infinity;
@@ -131,7 +143,7 @@ function _netLink(peerId) {
     if (!pid) return null;
     let link = netLinkStatsByPeer[pid];
     if (!link) {
-        link = { srtt: NaN, rttvar: 0, minRtt: Infinity, maxRtt: 0, samples: 0, lastSampleAt: 0, lastHeardAt: 0, recent: [] };
+        link = { srtt: NaN, rttvar: 0, minRtt: Infinity, maxRtt: 0, samples: 0, lastSampleAt: 0, lastHeardAt: 0, recent: [], recentAt: [] };
         netLinkStatsByPeer[pid] = link;
     }
     return link;
@@ -154,7 +166,41 @@ function netNoteRttSample(peerId, rttMs, now = performance.now()) {
     link.samples++;
     link.lastSampleAt = now;
     link.recent.push(r);
-    if (link.recent.length > 40) link.recent.shift();
+    link.recentAt.push(now);
+    if (link.recent.length > 40) { link.recent.shift(); link.recentAt.shift(); }
+}
+
+// The start's initialization released (utils_networking.js
+// _matchInitializationRelease): the load's round trips and stalls are not the
+// match's link. Pings answered behind the world's build (9 s) and the stalls
+// meanwhile had set a guest's input delay to 33 ticks; the host followed its
+// report, and every order of either player landed 1.6 s after it was given,
+// coming down a tick a second for half a minute.
+function netMatchInitReleased(now = performance.now()) {
+    netRttTrustFrom = now;
+    for (const pid of Object.keys(netLinkStatsByPeer)) {
+        const link = netLinkStatsByPeer[pid], recent = [], recentAt = [];
+        for (let i = 0; i < link.recent.length; i++) if (link.recentAt[i] < netLoadFrom) { recent.push(link.recent[i]); recentAt.push(link.recentAt[i]); }
+        link.recent = recent; link.recentAt = recentAt;
+        // (The smoothed figures from what is left: the pace controller's transit and the panel read them.)
+        const sorted = recent.slice().sort((a, b) => a - b);
+        link.srtt = sorted.length ? sorted[sorted.length >> 1] : NaN;
+        link.rttvar = sorted.length ? (sorted[Math.floor(sorted.length * 0.75)] - sorted[Math.floor(sorted.length * 0.25)]) / 2 : 0;
+        link.maxRtt = sorted.length ? sorted[sorted.length - 1] : 0;
+    }
+    netLoadFrom = Infinity;
+    netAutoExtraTicks = 0;
+    netAutoLastStallAt = 0;
+    netLateSamples = [];
+    if (!isMultiplayer) return;
+    if (isHost) {
+        // (Raised at once from here to what the guests' links need: their reports made during the load are left out.)
+        netMatchInputDelay = 0;
+        netMatchDelayCalmSince = now;
+    } else {
+        LOCKSTEP_PIPELINE_TICKS = netTargetInputDelayTicks(now);
+        netAutoCalmSince = now;
+    }
 }
 
 // Round trip most packets make it within: the 90th percentile of recent
@@ -243,6 +289,10 @@ function netTargetInputDelayTicks(now = performance.now()) {
 // host, lowers it one tick at a time only after a calm period.
 function netUpdateAutoController(now = performance.now()) {
     if (!isMultiplayer || !gameStarted) return;
+    // (Not while the start loads and initializes (no commands then; its barrier steps a tick at a time): the load's
+    // stalls raised a guest's delay to 33 ticks, and the packets it sent that far ahead could not be taken back, so
+    // its first orders after the release still landed 1.7 s late. From the release, netMatchInitReleased.)
+    if (matchStartWaitingForReady || (typeof matchInitializationActive === 'function' && matchInitializationActive())) return;
     if (isHost) {
         LOCKSTEP_PIPELINE_TICKS = Math.max(0, Math.floor(Number(INPUT_DELAY) || 0));
         netHostUpdateMatchInputDelay(now);
@@ -263,9 +313,11 @@ function netUpdateAutoController(now = performance.now()) {
         if (!netAutoCalmSince) netAutoCalmSince = now;
         // Lowering is safe at any time (queueAction never reuses a sent
         // tick) but done gradually so short dips do not cause oscillation;
-        // quicker while far above the target (the start of a match).
+        // quicker while far above the target: half the way a second (a tick a
+        // second from a long stall's 30 ticks kept every order 1.5 s late for
+        // half a minute).
         if ((now - netAutoCalmSince) > (current - target >= 2 ? 1000 : 3000)) {
-            LOCKSTEP_PIPELINE_TICKS = current - 1;
+            LOCKSTEP_PIPELINE_TICKS = current - Math.max(1, Math.floor((current - target) / 2));
             netAutoCalmSince = now;
             netCounters.inputDelayChanges++;
         }
@@ -283,7 +335,8 @@ function netHostUpdateMatchInputDelay(now = performance.now()) {
     for (let pid of getActiveMatchPeerIds()) {
         if (!pid || pid === myPeerId) continue;
         let r = netRemoteReportByPeer[pid];
-        let need = r ? r.inputDelay : NaN;
+        // (Not a report made during the start's initialization: its load's stalls, see netMatchInitReleased.)
+        let need = r && !r.init ? r.inputDelay : NaN;
         if (!Number.isFinite(need) || need <= 0) {
             let link = netGetLinkStats(pid);
             let rtt = netRttBudgetMs(link);
@@ -296,10 +349,10 @@ function netHostUpdateMatchInputDelay(now = performance.now()) {
         netMatchInputDelay = target;
         netMatchDelayCalmSince = now;
     } else if (target < netMatchInputDelay) {
-        // The guests' reports are already smoothed: follow them down soon.
+        // The guests' reports are already smoothed: follow them down soon (half the way a second).
         if (!netMatchDelayCalmSince) netMatchDelayCalmSince = now;
         if ((now - netMatchDelayCalmSince) > 1000) {
-            netMatchInputDelay--;
+            netMatchInputDelay -= Math.max(1, Math.floor((netMatchInputDelay - target) / 2));
             netMatchDelayCalmSince = now;
         }
     } else {
@@ -405,8 +458,16 @@ function netSimulationSlack() {
     if (typeof simClientDispatchAhead === 'function' && simClientDispatchAhead() && (simClientBehind() || (_simClient.lateMs > TICK_MS * 0.25 && utilization >= NET_IDLE_UTILIZATION))) return false;
     return utilization < NET_SLACK_UTILIZATION;
 }
+// Guest: when it last ran a backlog of sealed ticks (renderer.js pumpSimulationTicks catchUp). Its worker's queue is
+// full and its ticks are due while it runs them, by design: a backlog alone is not a slow machine. Read as one, a
+// 500 ms link spike had the host slow every peer for a second after each spike (multiplayer-late-seal: 19.0 TPS, not
+// 20). A machine too slow for the match shows in its tick work (the worker's measured simMs) and its frames.
+let netBacklogAt = -Infinity;
+function netNoteBacklog(now = performance.now()) { netBacklogAt = now; }
 function netSimulationBusy() {
     const utilization = netSimulationUtilization();
+    // (Its own tick work and its frames still count while it catches up: a machine too slow for the match.)
+    const backlog = performance.now() - netBacklogAt < 1000;
     // Ticks dispatched ahead to the simulation worker (sim_client.js): its own
     // cost, its ticks starting late against their deadlines, or page frames
     // longer than the queued lead (only those stall it), not the page's
@@ -415,10 +476,10 @@ function netSimulationBusy() {
         // (With the worker's own ticks, a stalled page stalls none.)
         let own = typeof _simAutoCtl === 'function' && !!_simAutoCtl();
         // (Late with room to spare (under the slack mark) is not busy: see NET_IDLE_UTILIZATION.)
-        return utilization > NET_BUSY_UTILIZATION || (_simClient.lateMs > TICK_MS * 0.5 && utilization >= NET_SLACK_UTILIZATION) || simClientBehind() || (!own && netFrameMs() > TICK_MS * SIM_CLIENT_LEAD_TICKS);
+        return utilization > NET_BUSY_UTILIZATION || (_simClient.lateMs > TICK_MS * 0.5 && utilization >= NET_SLACK_UTILIZATION) || (!backlog && simClientBehind()) || (!own && netFrameMs() > TICK_MS * SIM_CLIENT_LEAD_TICKS);
     }
     return utilization > NET_BUSY_UTILIZATION || netFrameMs() > TICK_MS * 1.25
-        || (typeof simClientActive === 'function' && simClientActive() && simClientInFlight() >= SIM_CLIENT_MAX_IN_FLIGHT);
+        || (!backlog && typeof simClientActive === 'function' && simClientActive() && simClientInFlight() >= SIM_CLIENT_MAX_IN_FLIGHT);
 }
 
 function netHostUpdateSimulationPace(now = performance.now()) {
@@ -556,6 +617,7 @@ function netLocalReport(now = performance.now()) {
         simTick: netCompletedSimulationTick(),
         simBusy: netSimulationBusy(),
         tick: Math.floor(Number(currentTick) || 0),
+        init: typeof matchInitializationActive === 'function' && matchInitializationActive(),
         hidden: !!document.hidden,
         resyncs: netCounters.hardResyncs,
         patches: netCounters.patches + netCounters.fullPatches,
@@ -576,6 +638,7 @@ function netNoteRemoteReport(peerId, report) {
         simTick: Math.max(0, Math.floor(Number(report.simTick ?? report.tick) || 0)),
         simBusy: !!report.simBusy,
         tick: Math.max(0, Math.floor(Number(report.tick) || 0)),
+        init: report.init === true,
         hidden: !!report.hidden,
         resyncs: Math.max(0, Math.floor(Number(report.resyncs) || 0)),
         desyncs: Math.max(0, Math.floor(Number(report.desyncs) || 0)),

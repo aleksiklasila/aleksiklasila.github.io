@@ -615,6 +615,10 @@ function createInstance(world, name, options = {}) {
                     if (process.env.DIVTRACE) vm.runInContext(DIVTRACE_SRC.replace(/__DIVFN__/g, 'gameTick').replace('__DIVTICK__', 'currentTick'), ctx); },
                 postMessage: (msg, transfer = []) => {
                     const data = process.env.SIM_SHARED === '1' ? structuredClone(msg, { transfer }) : structuredClone(msg);
+                    // (A tick that took simWorkerMs costs that much work, as a browser worker measures its tick
+                    // (simMs): the virtual clock stands still inside it. A slow machine's ticks are its work, not
+                    // only late replies: utils_net_quality.js netSimulationBusy.)
+                    if (data && data.type === 'ticked' && Number.isFinite(data.simMs)) data.simMs += options.simWorkerMs ?? 5;
                     // (The shared progress block: the page learns of a tick
                     // when its result arrives, as simWorkerMs models a tick
                     // that long; the worker writes its own copy at once.)

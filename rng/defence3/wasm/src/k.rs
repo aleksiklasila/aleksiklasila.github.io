@@ -1562,6 +1562,8 @@ unsafe fn brain_pick(m: u8, t: i32, tid: i32, q: usize, id: *const i32, dead: *c
 /// Whether two route ends (tiles, -1 none) are of one crowd: within
 /// CROWD_END_TILES of each other (an end unknown: any crowd).
 const CROWD_END_TILES: i32 = 3;
+/// An attack-mover's destination is contested with a hostile unit within this many tiles of it (k_combat_scan).
+const CONTEST_TILES: i32 = 6;
 #[inline(always)]
 fn same_end(a: i32, b: i32, gw: i32) -> bool {
     if a < 0 || b < 0 {
@@ -1575,11 +1577,12 @@ fn same_end(a: i32, b: i32, gw: i32) -> bool {
 /// moving or attack-moving units near a group's destination or waiting
 /// (mvNavLD not -1), whether an idle or waiting (mvNavLD <= -2) unit of its
 /// owner stands in its chunk or one beside it (unit.cwNear), stamped with
-/// the tick (unit.cwTick). (No count of the units there: the movement
+/// the tick (unit.cwTick); 3 an attack-mover with a hostile unit there (in a
+/// fight: never arrived by being held up, mv.rs boxed_near). (No count of the units there: the movement
 /// kernel's crowd arrival is by being held up, mv.rs boxed_near.) Arrays: unit.mvOut, unit.commandState,
 /// unit.dead, unit.x, unit.y, unit.owner, unit.sepKey, sep.rs, sep.rc,
 /// sep.rstamp, sep.eslot, unit.cwNear, unit.cwTick,
-/// unit.mvNavLD, unit.rtEnd (an idle or waiting unit counts only with its
+/// unit.mvNavLD, unit.rtEnd, ix.omask (an idle or waiting unit counts only with its
 /// route's end by this one's: its own destination's crowd). P: [0] slots, [1] per job, [2] tick, [3] chunks wide,
 /// [4] high, [5] tile, [6] epoch, [8] CMD_IDLE, [9] CMD_ATTACK_MOVING,
 /// [13] absent key, [14] chunk size, [17] CMD_MOVING.
@@ -1593,6 +1596,9 @@ pub unsafe extern "C" fn k_combat_scan(a: u32, chunk: i32) {
     // (Route ends: a crowd of its own destination's, within CROWD_END_TILES
     // of its end; P[15] the grid's width.)
     let (rte, gw) = (k.p::<i32>(14), k.i(15).max(1));
+    // (Owners per chunk (ix.omask, bit p: k_tile_owners), valid where the index's stamp is this pass's.)
+    let omask = k.p::<u8>(15);
+    let csz = (k.f(14) as i32).max(1);
     let (t, cw, ch, ep) = (k.i(2), k.i(3), k.i(4), k.i(6));
     let (cmd_idle, cmd_am, cmd_move) = (k.i(8) as u8, k.i(9) as u8, k.i(17) as u8);
     let absent = k.f(13) as u32;
@@ -1628,7 +1634,13 @@ pub unsafe extern "C" fn k_combat_scan(a: u32, chunk: i32) {
         let gx = floorf(g(xs, q) as f32 * icws) as i32;
         let gy = floorf(g(ys, q) as f32 * icws) as i32;
         let mut near = 0u8;
-        for ty in (gy - 1)..=(gy + 1) {
+        // (An attack-mover with a hostile unit in these chunks is in a fight: 3, never arrived by being held up
+        // there (mv.rs boxed_near). Held by the enemy's front at a shared point, its crowd arrived one by one beside
+        // the first arrived and stood idle out of its reach: two armies sent at one point stopped short of each
+        // other.)
+        let am = c == cmd_am;
+        let mut hostile = false;
+        'scan: for ty in (gy - 1)..=(gy + 1) {
             if ty < 0 || ty >= ch {
                 continue;
             }
@@ -1640,23 +1652,31 @@ pub unsafe extern "C" fn k_combat_scan(a: u32, chunk: i32) {
                 if g(rst, kk) != ep {
                     continue;
                 }
-                if near == 2 {
-                    break;
-                }
                 let n = g(rc, kk);
                 let e0 = g(rs, kk);
                 for e in e0..e0 + n {
                     let u = g(es, e as usize);
                     if u >= 0 && u as usize != q {
                         let uu = u as usize;
+                        if g(dead, uu) != 0 {
+                            continue;
+                        }
+                        if g(own, uu) != o {
+                            if am {
+                                hostile = true;
+                                break 'scan;
+                            }
+                            continue;
+                        }
                         // (1 a waiting one, 2 an idle (arrived) one: looked
-                        // for on until one is.)
-                        if g(dead, uu) == 0 && g(own, uu) == o && same_end(g(rte, q), g(rte, uu), gw) {
+                        // for on until one is; an attack-mover's on for a hostile one.)
+                        if near != 2 && same_end(g(rte, q), g(rte, uu), gw) {
                             if g(cmd, uu) == cmd_idle {
                                 near = 2;
-                                break;
-                            }
-                            if g(nld, uu) <= -2.0 {
+                                if !am {
+                                    break 'scan;
+                                }
+                            } else if g(nld, uu) <= -2.0 {
                                 near = 1;
                             }
                         }
@@ -1664,7 +1684,33 @@ pub unsafe extern "C" fn k_combat_scan(a: u32, chunk: i32) {
                 }
             }
         }
-        s(cwn, q, near);
+        // (Its destination contested: a hostile unit within CONTEST_TILES of its route's end, where its crowd would
+        // stand. Checked only where boxed_near could arrive it: beside an arrived one, or within 3 tiles of its end.
+        // Two armies sent at one point fight at range with the point between their fronts: the ranks nearest it,
+        // held up by their own front, arrived, the rest beside them, and stood idle out of reach once the front fell.)
+        if am && !hostile {
+            let e = g(rte, q);
+            if e >= 0 {
+                let (ey, ex) = (idiv(e, gw), e - idiv(e, gw) * gw);
+                let ux = floorf(g(xs, q) as f32 * icws * csz as f32) as i32;
+                let uy = floorf(g(ys, q) as f32 * icws * csz as f32) as i32;
+                if near == 2 || ((ux - ex).abs() <= 3 && (uy - ey).abs() <= 3) {
+                    let r = (CONTEST_TILES + csz - 1) / csz;
+                    let (cx, cy) = (ex / csz, ey / csz);
+                    let other = !(1u32 << (o as u32 & 7)) as u8;
+                    'dest: for ty in (cy - r).max(0)..=(cy + r).min(ch - 1) {
+                        for tx in (cx - r).max(0)..=(cx + r).min(cw - 1) {
+                            let kk = (ty * cw + tx) as usize;
+                            if g(rst, kk) == ep && g(rc, kk) > 0 && (g(omask, kk) & other) != 0 {
+                                hostile = true;
+                                break 'dest;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        s(cwn, q, if hostile { 3 } else { near });
         s(cwt, q, t);
     }
 }

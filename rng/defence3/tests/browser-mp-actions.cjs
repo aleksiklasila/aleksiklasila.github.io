@@ -487,14 +487,18 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
                 else pass('move while held', page.__name, { e0, e1, e2 });
                 await page.evaluate(ids => { const set = new Set(ids); selectedEntities = []; selectedUnits = units.filter(u => u && !u.dead && set.has(u.id)); }, ids);
                 await page.mouse.move(s.x, s.y);
+                // (Polled until both pages show it, at most 4 s: the order's lead and the link are ~0.3 s. On a miss, each
+                // page's ticks, command lead and the units' view types: late (a long lead, a page behind its worker) or stuck.)
+                const holdUntil = async ok => { let h = null; const t0 = Date.now(); while (Date.now() - t0 < 4000) { await page.waitForTimeout(150); h = await hold(); if (ok(h)) break; } return { h, ms: Date.now() - t0 }; };
+                const holdWhy = () => both(ids => { const set = new Set(ids), us = units.filter(u => u && !u.dead && set.has(u.id));
+                    return { tick: currentTick, applied: typeof _simClient !== 'undefined' && _simClient ? _simClient.appliedTick : null, lead: typeof netCommandLeadTicks === 'function' ? netCommandLeadTicks() : null,
+                        last: typeof lastLocalOrderTick !== 'undefined' ? lastLocalOrderTick : null, views: [...new Set(us.map(u => u.constructor.name))], held: us.map(u => u.holdPosition ? 1 : 0).join('') }; }, ids);
                 await page.keyboard.press('c');
-                await page.waitForTimeout(1200);
-                const h1 = await hold();
+                const r1 = await holdUntil(h => h[0] > 0 && h[0] === h[1]), h1 = r1.h;
+                if (!(h1[0] > 0 && h1[0] === h1[1])) fail('hold key', page.__name, 'hold not on both', { h1, ms: r1.ms, why: await holdWhy() }); else pass('hold key', page.__name, { h1, ms: r1.ms });
                 await page.keyboard.press('x');
-                await page.waitForTimeout(1200);
-                const h2 = await hold();
-                if (!(h1[0] > 0 && h1[0] === h1[1])) fail('hold key', page.__name, 'hold not on both', { h1 }); else pass('hold key', page.__name, { h1 });
-                if (!(h2[0] === 0 && h2[1] === 0)) fail('stop key', page.__name, 'still held after stop', { h2 }); else pass('stop key', page.__name, { h2 });
+                const r2 = await holdUntil(h => h[0] === 0 && h[1] === 0), h2 = r2.h;
+                if (!(h2[0] === 0 && h2[1] === 0)) fail('stop key', page.__name, 'still held after stop', { h2, ms: r2.ms, why: await holdWhy() }); else pass('stop key', page.__name, { h2, ms: r2.ms });
             }
         }
         // Place: a tower from the shop, a click on the free tile.
@@ -724,23 +728,36 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
                 await page.waitForFunction(p => units.some(u => u && !u.dead && u.owner !== localPlayerId && u.owner >= 0 && Math.hypot(u.x - p.x, u.y - p.y) < 8 * TILE && isTileActuallyVisibleToPlayer(localPlayerId, Math.floor(u.x / TILE), Math.floor(u.y / TILE))), tw0, { timeout: 180000, polling: 500 }).catch(() => { });
                 console.log('tower target setup', page.__name, JSON.stringify(await page.evaluate(p => { let best = Infinity, vis = 0; for (const u of units) if (u && !u.dead && u.owner !== localPlayerId && u.owner >= 0) { const d = Math.hypot(u.x - p.x, u.y - p.y) / TILE; if (d < best) best = d; if (d < 8 && isTileActuallyVisibleToPlayer(localPlayerId, Math.floor(u.x / TILE), Math.floor(u.y / TILE))) vis++; } return { best: Math.round(best), vis, at: [Math.round(p.x / TILE), Math.round(p.y / TILE)] }; }, tw0)));
             }
-            const t = await page.evaluate(() => {
+            // (A target that died meanwhile clears the towers' preferred target: the fast units are walked up to these
+            // towers and are shot. Then another foe, up to 3 tries; a miss says what the click ordered and the foe's state.)
+            const pickFoe = () => page.evaluate(() => {
                 const mine = towers.filter(t => t && t.owner === localPlayerId && !t.underConstruction && !(t.baseStats && t.baseStats.isCloud)).slice(0, 3);
+                if (!mine.length) return null;
                 const foe = units.filter(u => u && !u.dead && u.owner !== localPlayerId && u.owner >= 0 && isTileActuallyVisibleToPlayer(localPlayerId, Math.floor(u.x / TILE), Math.floor(u.y / TILE))).sort((a, b) => Math.hypot(a.x - mine[0].x, a.y - mine[0].y) - Math.hypot(b.x - mine[0].x, b.y - mine[0].y))[0];
-                if (!mine.length || !foe) return null;
+                if (!foe) return null;
                 selectedUnits = []; selectedEntities = mine; updateInfoPanel();
                 return { towers: mine.map(t => [t.gx, t.gy]), foe: foe.id };
             });
-            if (!t) { results.push({ name: 'tower target', page: page.__name, ok: true, skipped: 'no visible enemy unit' }); console.log('skip tower target', page.__name); }
-            else {
+            let t = await pickFoe(), done = false;
+            if (!t) { results.push({ name: 'tower target', page: page.__name, ok: true, skipped: 'no visible enemy unit' }); console.log('skip tower target', page.__name); done = true; }
+            for (let attempt = 0; !done && t && attempt < 3; attempt++) {
                 const at = await page.evaluate(id => { const u = getUnitById(id); return { x: u.x, y: u.y }; }, t.foe);
                 const s = await screenAt(page, at.x, at.y);
-                const now = await page.evaluate(id => { const u = getUnitById(id); const r = document.getElementById('game-area').getBoundingClientRect(); return { x: (u.x - camera.x) * camera.zoom + r.left, y: (u.y - camera.y) * camera.zoom + r.top }; }, t.foe);
+                const now = await page.evaluate(id => {
+                    window.__ttq = [];
+                    if (!window.__ttWrap) { window.__ttWrap = true; const orig = _queueLocalAction; window._queueLocalAction = function (a) { const k = orig.apply(this, arguments); if (window.__ttq && a && a.action === 'towerTarget') window.__ttq.push({ target: a.target || null, n: (a.towerCoords || []).length, tick: k }); return k; }; }
+                    const u = getUnitById(id); const r = document.getElementById('game-area').getBoundingClientRect(); return { x: (u.x - camera.x) * camera.zoom + r.left, y: (u.y - camera.y) * camera.zoom + r.top };
+                }, t.foe);
                 await page.mouse.click(now.x, now.y, { button: 'right' });
                 await page.waitForTimeout(1500);
                 const shown = await pairAt(ts => ts.map(([gx, gy]) => { const e = getTileEntityRef(gx, gy); return e ? JSON.stringify(e.preferredTargetSpec || null) : 'gone'; }), t.towers);
-                if (!shown || JSON.stringify(shown[0]) !== JSON.stringify(shown[1]) || shown[0].every(x => x === 'null')) fail('tower target', page.__name, 'target not set on both', { t, shown, s });
-                else pass('tower target', page.__name, { shown: shown[0] });
+                const ok = shown && JSON.stringify(shown[0]) === JSON.stringify(shown[1]) && !shown[0].every(x => x === 'null');
+                if (ok) { pass('tower target', page.__name, { shown: shown[0], attempt }); break; }
+                const why = await page.evaluate(id => { const u = getUnitById(id); return { ordered: window.__ttq, foeAlive: !!(u && !u.dead), tick: currentTick }; }, t.foe);
+                const ordered = why.ordered.find(o => o.target && o.target.type === 'unit' && o.target.id === t.foe);
+                if (ordered && !why.foeAlive && attempt < 2) { console.log('tower target', page.__name, 'foe died, again', JSON.stringify(why)); t = await pickFoe(); if (!t) { results.push({ name: 'tower target', page: page.__name, ok: true, skipped: 'no visible enemy unit left' }); console.log('skip tower target', page.__name); } continue; }
+                fail('tower target', page.__name, ordered ? 'ordered, not set on both' : 'click did not order the foe', { t, shown, s, why });
+                break;
             }
         }
         // Worker assignment: own builders, right click on a construction site of this player's (ordered just now, away from them): they head there on both pages.

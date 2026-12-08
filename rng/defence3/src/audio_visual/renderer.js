@@ -6446,6 +6446,8 @@ function pumpSimulationTicks(now, accumulator, maxTicks) {
         // visible lag here, despite the same displayed command delay.
         let normal = 2;
         if (buffered > normal) catchUp = Math.min(buffered - normal, buffered > normal * 4 ? 12 : 3);
+        // (Running a backlog of sealed ticks: not a slow machine, utils_net_quality.js netSimulationBusy.)
+        if (catchUp > 0 && typeof netNoteBacklog === 'function') netNoteBacklog(now);
     }
     // (A host running the match again from its checkpoint: those ticks as fast as they go, utils_checkpoint.js.)
     else if (isMultiplayer && isHost && typeof netCheckpointReplayCatchUp === 'function') catchUp = netCheckpointReplayCatchUp();

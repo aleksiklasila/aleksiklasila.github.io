@@ -2142,7 +2142,7 @@ SIM_KERNELS[SIM_KERNEL_TILE_OWNERS] = function (R, P, chunk) { _simRust(_simTile
 // kernel's and _followNavNode's arrival in a crowd). The search for enemy
 // units is the acquisition tier's (SIM_KERNEL_ACQ_SCAN).
 const _simCombatScanW = _simWK(['unit.mvOut', 'unit.commandState', 'unit.dead', 'unit.x', 'unit.y', 'unit.owner', 'unit.sepKey', 'sep.rs', 'sep.rc', 'sep.rstamp', 'sep.eslot',
-    'unit.cwNear', 'unit.cwTick', 'unit.mvNavLD', 'unit.rtEnd']);
+    'unit.cwNear', 'unit.cwTick', 'unit.mvNavLD', 'unit.rtEnd', 'ix.omask']);
 SIM_KERNELS[SIM_KERNEL_COMBAT_SCAN] = function (R, P, chunk) { _simRust(_simCombatScanW, P, chunk, 'k_combat_scan', 'COMBAT_SCAN'); };
 
 // The acquisition tier (unit.js _acqTierStep): the snapshot of what the

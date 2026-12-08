@@ -3,13 +3,13 @@
  "delay": 40,
  "health": [
   {
-   "tick": 2896,
+   "tick": 659,
    "desyncs": 0,
    "stop": false,
    "started": true
   },
   {
-   "tick": 2896,
+   "tick": 659,
    "desyncs": 0,
    "stop": false,
    "started": true
@@ -18,117 +18,140 @@
  "errors": [],
  "results": [
   {
-   "name": "tower target",
+   "name": "rally",
    "page": "host",
    "ok": true,
-   "shown": [
-    "{\"type\":\"unit\",\"id\":15432}",
-    "null",
-    "null"
+   "rally": [
+    2832,
+    1711.5
    ]
   },
   {
-   "name": "worker assign",
+   "name": "move",
    "page": "host",
    "ok": true,
    "d0": [
-    264.4681220765943,
-    264.1604022843954
+    815.5035227027159,
+    815.5035227027159
    ],
    "d1": [
-    272.80035304036045,
-    272.80035304036045
+    717.8027391813675,
+    717.8030776369025
+   ]
+  },
+  {
+   "name": "move while held",
+   "page": "host",
+   "ok": true,
+   "e0": [
+    886.4131344863412,
+    886.4131344863412
    ],
-   "acts": [
-    "orderMany:workerAssign"
+   "e1": [
+    886.4131344863412,
+    886.4131344863412
+   ],
+   "e2": [
+    864.4201037814371,
+    864.4201037814371
    ]
   },
   {
-   "name": "salvage",
+   "name": "hold key",
    "page": "host",
    "ok": true,
-   "looks": [
-    "❤️ OFF",
-    "❤️ ON"
+   "h1": [
+    8,
+    8
+   ],
+   "ms": 674
+  },
+  {
+   "name": "stop key",
+   "page": "host",
+   "ok": true,
+   "h2": [
+    0,
+    0
+   ],
+   "ms": 473
+  },
+  {
+   "name": "place",
+   "page": "host",
+   "ok": true,
+   "r": [
+    "pistol(uc)",
+    "pistol(uc)"
    ]
   },
   {
-   "name": "research popup",
-   "page": "host",
-   "ok": true,
-   "st": "pistol.maxEnergy",
-   "target": 2
-  },
-  {
-   "name": "tower target",
+   "name": "rally",
    "page": "guest",
-   "ok": false,
-   "msg": "target not set on both",
-   "t": {
-    "towers": [
-     [
-      112,
-      52
-     ],
-     [
-      111,
-      53
-     ],
-     [
-      112,
-      53
-     ]
-    ],
-    "foe": 7071
-   },
-   "shown": [
-    [
-     "null",
-     "{\"type\":\"unit\",\"id\":7071}",
-     "{\"type\":\"unit\",\"id\":7071}"
-    ],
-    [
-     "null",
-     "{\"type\":\"unit\",\"id\":7071}",
-     "null"
-    ]
-   ],
-   "s": {
-    "x": 668,
-    "y": 395.5
-   }
+   "ok": true,
+   "rally": [
+    2896,
+    47.5
+   ]
   },
   {
-   "name": "worker assign",
+   "name": "move",
    "page": "guest",
    "ok": true,
    "d0": [
-    274.0364130259331,
-    274.0364130259331
+    430.29133536290635,
+    430.29133536290635
    ],
    "d1": [
-    278.1423473040831,
-    278.0059157802215
+    315.7491484758919,
+    314.0834214937518
+   ]
+  },
+  {
+   "name": "move while held",
+   "page": "guest",
+   "ok": true,
+   "e0": [
+    363.3869679743482,
+    363.3869679743482
    ],
-   "acts": [
-    "orderMany:workerAssign"
+   "e1": [
+    363.3869679743482,
+    363.3869679743482
+   ],
+   "e2": [
+    340.6149317219772,
+    340.6149317219772
    ]
   },
   {
-   "name": "salvage",
+   "name": "hold key",
    "page": "guest",
    "ok": true,
-   "looks": [
-    "❤️ OFF",
-    "❤️ ON"
-   ]
+   "h1": [
+    8,
+    8
+   ],
+   "ms": 639
   },
   {
-   "name": "research popup",
+   "name": "stop key",
    "page": "guest",
    "ok": true,
-   "st": "pistol.maxEnergy",
-   "target": 2
+   "h2": [
+    0,
+    0
+   ],
+   "ms": 654
+  },
+  {
+   "name": "place",
+   "page": "guest",
+   "ok": true,
+   "r": [
+    "pistol(uc)",
+    "pistol(uc)"
+   ]
   }
  ]
 }

@@ -1218,3 +1218,106 @@ Edge 100k full patch: host gzip 486 -> 311 ms (pool made at first use) -> 200 ms
 ~100 ms. The guest's decode (~300-340 ms) is now the largest part of its pause. A browser join (`browser-mp-join-stall`,
 spectator and reload) is in sync with no errors. These tests pass: multiplayer-snapshot, multiplayer-live-join-worker,
 multiplayer-resync-messages (page and worker), multiplayer-join-retry, multiplayer-promoted-joiner.
+
+### 2026-12-08: every order 1.6 s late for the first half minute of a match
+
+`browser-mp-actions --only=map` failed rally, hold key and stop key for the host's player. It failed at HEAD and at
+the commit before, so the cause was older than the last change. A probe that logged each order's tick and both pages'
+ticks (`ordlat.cjs`, in the session scratchpad) showed that orders were not lost. They were scheduled 36 ticks ahead
+(1.8 s at 20 TPS) on a 40 ms link. The lead came down by one tick a second, so it took about 30 s to reach 4.
+
+The cause was the match load:
+- The guest's pings went unanswered while the host built the world. They came back together after 9 to 1 s, and
+  those samples were most of the link's RTT window. The host's RTT budget was 7.3 s.
+- Stalls during the load raised the guest's `LOCKSTEP_PIPELINE_TICKS` to 33-40. It sent its tick packets that far
+  ahead during the initialization. A sent packet never changes, so its first orders after the release still went
+  33 ticks out.
+- The host's match delay follows the guest's reported delay, and both came down by one tick a second.
+
+The fix, in `utils_net_quality.js` and `utils_networking.js`:
+- `netUpdateAutoController` does not run while the start loads or initializes (`matchStartWaitingForReady`,
+  `matchInitializationActive()`). No commands can be given then, and the barrier steps one tick at a time.
+- `netNoteMatchLoading` marks the load's start: the host's `startHostedGame` and a guest hearing of the start
+  (prepare or `START_GAME` of a new match). The earliest mark counts.
+- At the release (`_matchInitializationRelease` -> `netMatchInitReleased`):
+  - RTT samples taken since that mark are dropped, and pongs of pings sent before the release are ignored
+    (`netRttTrustFrom`);
+  - srtt, rttvar and maxRtt are recomputed from the samples that are left;
+  - the stall extra and the late-packet window are cleared;
+  - a guest's delay is set to its target;
+  - the host's match delay restarts from 0 and goes up at once to what the links need.
+- Reports carry `init`. The host ignores the `inputDelay` of a report that was made during the initialization.
+- When the delay is far above its target (2 or more ticks), both controllers come down half the gap each second,
+  not one tick a second.
+
+Result (Edge, 2 tabs, 40 ms each way): the command lead is 4-6 ticks from the first second of the match; it was 36
+at the start and 18 after 20 s. Each order shows on both pages after 0.3-0.7 s. The `--only=map` stage passes for
+both players. These tests pass: multiplayer-backlog-fairness, multiplayer-network-profiles, stale-pacing,
+first-tick-loading, multiplayer-start-warmup and multiplayer-stale-loading.
+
+Still open:
+- A unit's hold flag shows on both pages 3-7 ticks after the order's tick (a rally shows after about 2). This is the
+  same on both peers: unit flags in the frames lag. That fits the rule that statuses may lag, so it was left.
+- In the 12-07 full run (match tick ~78k), the stop key left the host page showing 8 held units after 1.2 s, while
+  the guest page showed none. This happened for both issuers. The hold and stop checks now poll for up to 4 s. On a
+  miss they log each page's ticks, command lead, last order tick and unit view types, to tell a late page from a
+  stuck one.
+
+Follow-up runs the same day:
+- Full `browser-mp-actions`, match tick ~75k: hold and stop pass on both pages in 0.5-0.65 s.
+- Its one failure, "tower target @guest", was the probe's fault. The enemy unit it clicked was one of the fast units
+  walked up to this player's towers, and the towers shot it within the 1.5 s wait. A dead target clears the
+  preferred target. The same failure appeared in the 11-26 run.
+  - The check now logs the order the click made. If that unit died, it clicks another one (up to 3 tries).
+  - A tower that cannot see its preferred target clears it (`k_tower_fire`), so towers farther away show none.
+    That is intended, and the check only needs both pages to agree.
+- A big start, `100000-1000.json` (200k units), in headed Edge with two windows (probe `bigstart.cjs` in the
+  session scratchpad):
+  - The host reaches the ready gate ~46-49 s after its start; the warm-up then takes 5-8 s to the release.
+  - The lead at the release is 3, and 3-6 after.
+  - Page step gaps in the first 30 s: p95 65-78 ms, p99 ~100 ms, max 129/137 ms (host/guest), none over 200 ms.
+  - A traced 60 s run (`QUERY=simtrace=1`): the guest's sim step p99 was 24 ms in the first 30 s of play and 23 ms
+    in the next 30 s. No spike happens only at the start.
+  - Still open: the largest gaps (100-130 ms) cluster in the first ~2 s after the release. That small bump should
+    move into the warm-up.
+  - Probe pitfalls: two pages as tabs of one window leave one a background tab, whose frames run at 1 Hz and whose
+    worker runs slower. Its 1 s gaps and 250-400 ms one-tick steps were not the game. A popup opened with an
+    opener shares the opener's process, and the start never released. Open the second page as a `noopener` popup
+    beside the first.
+
+The multiplayer regression set (59 jobs, `run-full --functional --only='multiplayer|lockstep|join-stall|resync'`)
+had one failure, `multiplayer-late-seal`. In that test one guest's link spikes 500 ms every 5 s, and the host must
+keep running above 19 TPS. It ran 817 ticks in 43 s, exactly at the limit. With the controllers running during
+the load, it ran 818. Either way the host ran 19.0 TPS, not 20, which is a pre-existing loss.
+
+Where the ticks went: after each spike, the guest ran the bundles it had been waiting for. While it did, its worker
+queue was full (`simClientBehind`, or ticks in flight at the maximum), and it reported `simBusy` with a utilization
+of 0. The host took that for a slow machine and slowed the match (pace 50 -> 57 ms; with the step-size rounding,
+100 ms frames) for about a second after every spike. So one player's link hiccup halved everyone's game speed for
+a second each time.
+
+The fix:
+- A guest marks when it runs a backlog of sealed ticks (`renderer.js` `catchUp` -> `netNoteBacklog`).
+- For 1 s after that, `netSimulationBusy` leaves out the "behind" and "queue full" terms.
+- A machine that is too slow still counts through its tick work (the worker's measured `simMs`) and its frames.
+- The harness's slow worker (`simWorkerMs`) replied late but reported 0 work, which no browser worker does. It
+  now reports that time as the tick's `simMs`. The default 5 ms is a utilization of 0.1, under every threshold.
+
+Results:
+- late-seal: 847 ticks, no pace change. What is left is the real waits during the spikes.
+- backlog-fairness: a slow guest and a slow host still slow the match to match each other. The slow-worker
+  command latencies rose: guest case 2230 -> 2562 ms, host case 2583 -> 3312 ms. The pace now follows the 300 ms
+  worker fully. Both stay within the test's fairness limits.
+- These also pass: slow-worker-start, fairness, network-profiles, jitter-start, stale-pacing, deltatick-multiplayer
+  and worker-hang.
+- The whole set again: 59/59 passed (`tests/test-runs/full/2026-12-08T15-08-45-950Z`).
+
+Final Edge checks on this build:
+- `browser-mp-actions --only=map` passes for both players. Hold and stop show on both pages in 0.47-0.67 s.
+- The 200k start with traces: no page gap over 151 ms; the lead is 3 at the release.
+- The sim steps are heavier in the first ~15 s of play: p95 64-72 / p99 86-87 / max 95-117 ms, against 46-48 / 58-62 /
+  68-73 ms in the next 15 s. The slow steps are worker-search posts (`ws:total` ~4100 requests 1 s after the
+  release, ~1000 later) and the background lanes waiting on them (`bgAge`, `hbg`).
+- That is the opening's own activity, not one-time work: every worker is idle at the start and asks for a task at
+  once, and every crowd starts moving. The warm-up's ticks are real game ticks, so they cannot absorb it. What
+  would lower it is making a burst of worker searches cheaper (general spike work).

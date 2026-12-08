@@ -6696,6 +6696,10 @@ unsafe fn steady_until(m: &Mv, s: usize, t: i32, end: i32, f: u8, tr: i32, acq_t
 #[inline(always)]
 unsafe fn boxed_near(m: &Mv, s: usize, x: f64, y: f64, dx: i32, dy: i32, t: i32) -> bool {
     let n = held_for(m, s, t);
+    // (An attack-mover with a hostile unit beside it (k_combat_scan's 3): held up in a fight, not arrived.)
+    if n > 0 && rd(m.cwt, s) == t && rd(m.cwn, s) == 3 {
+        return false;
+    }
     // (Anywhere beside an arrived unit of its destination's crowd (k_combat_scan, a group's): at its crowd's edge,
     // CROWD_HELD_TICKS. A step along the crowd's side (shoulders, a turned step) is not held: it slides round toward
     // its point first.)
