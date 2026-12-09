@@ -89,22 +89,6 @@
                         </select>
                     </div>
                     <div class="lobby-setting-row">
-                        <label for="cfg-void-density">Void density</label>
-                        <select id="cfg-void-density" title="Target percentage of map tiles laid out as void, in the map type's shape. Ground units go around void, flying units over it; nothing is built on it. Mine density counts the tiles left.">
-                            <option value="0">0%</option>
-                            <option value="5">5%</option>
-                            <option value="10">10%</option>
-                            <option value="15" selected>15%</option>
-                            <option value="20">20%</option>
-                            <option value="25">25%</option>
-                            <option value="30">30%</option>
-                            <option value="35">35%</option>
-                            <option value="40">40%</option>
-                            <option value="50">50%</option>
-                            <option value="60">60%</option>
-                        </select>
-                    </div>
-                    <div class="lobby-setting-row">
                         <label>Max Population</label>
                         <!-- Per player, powers of two. The building limit and the memory reserved follow
                              from it, the map and the teams at the match's start (data_static.js memory budget). -->
@@ -158,6 +142,22 @@
 
                 <div class="lobby-column" data-lobby-column="2">
                     <div class="lobby-column-title">Resources & Research</div>
+                    <div class="lobby-setting-row compact">
+                        <label for="cfg-void-density">Void density</label>
+                        <select id="cfg-void-density" style="width:72px" title="Target percentage of map tiles laid out as void, in the map type's shape. Ground units go around void, flying units over it; nothing is built on it. Mine density counts the tiles left.">
+                            <option value="0">0%</option>
+                            <option value="5">5%</option>
+                            <option value="10">10%</option>
+                            <option value="15" selected>15%</option>
+                            <option value="20">20%</option>
+                            <option value="25">25%</option>
+                            <option value="30">30%</option>
+                            <option value="35">35%</option>
+                            <option value="40">40%</option>
+                            <option value="50">50%</option>
+                            <option value="60">60%</option>
+                        </select>
+                    </div>
                     <div class="lobby-setting-row compact">
                         <label for="cfg-mine-density">Mine density</label>
                         <select id="cfg-mine-density" style="width:72px" title="Target percentage of the map's tiles left after void used by mines, shared between energy and ★. Terrain, spawn clearances and match capacity can reduce coverage.">
