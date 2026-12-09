@@ -55,6 +55,7 @@ function _cellColumn(T, n, name) {
 }
 function initGrid() {
     _pageMapHeap = null; _mapAreas = null;
+    MAP_VOID = { share: 1, circleR: 0, rooms: null, pitch: 0 }; mapVoidVersion++;
     grid = [];
     areaIdGrid = [];
     workerReservedTiles = workerReservedTable();
@@ -109,6 +110,236 @@ function generateAreas() {
     _markCombinedBgFullDirty();
 }
 
+// The tiles a shape takes first (the mines', the void's): the free tiles
+// (floor, `margin` in from the edge, not skip(gx, gy)) with a finite
+// order(gx, gy), the `count` lowest, ties in tile order; those with a
+// negative order whatever the count. order is called row by row, so its
+// random jitter is the same on every peer. whole: the count rounded to the
+// nearer end of the tie group it ends in (whole rings, whole wall layers).
+// The tiles (Int32Array, y * GRID_W + x) by order.
+function mapTakeByOrder(order, count, margin = 0, skip = null, whole = false) {
+    const W = GRID_W, keys = new Float64Array(W * GRID_H), idx = new Int32Array(W * GRID_H);
+    let m = 0, must = 0;
+    for (let gy = margin; gy < GRID_H - margin; gy++) for (let gx = margin; gx < W - margin; gx++) {
+        const t = gy * W + gx;
+        if (cellType[t] !== TYPE_FLOOR || (skip && skip(gx, gy))) continue;
+        const o = order(gx, gy);
+        if (!(o < Infinity)) continue;
+        keys[t] = o; idx[m++] = t;
+        if (o < 0) must++;
+    }
+    const sel = idx.subarray(0, m).sort((a, b) => keys[a] - keys[b] || a - b);
+    let k = Math.min(m, Math.max(must, Math.floor(count)));
+    if (whole && k > 0 && k < m) {
+        const v = keys[sel[k - 1]];
+        let lo = k - 1, hi = k;
+        while (lo > 0 && keys[sel[lo - 1]] === v) lo--;
+        while (hi < m && keys[sel[hi]] === v) hi++;
+        k = lo > must && k - lo < hi - k ? lo : hi;
+    }
+    return sel.subarray(0, k);
+}
+
+// Smooth value noise in [0, 1): random values on a lattice `scale` tiles
+// apart, two octaves, eased between. (Its lattice from rng, made at once.)
+function mapNoise(scale) {
+    const s = Math.max(1, scale), lw = Math.ceil(GRID_W / s) + 2, lh = Math.ceil(GRID_H / s) + 2;
+    const v = new Float64Array(lw * lh * 2);
+    for (let i = 0; i < v.length; i++) v[i] = rng();
+    const ease = f => f * f * (3 - 2 * f);
+    const at = (x, y, o) => {
+        const ix = Math.floor(x), iy = Math.floor(y), fx = ease(x - ix), fy = ease(y - iy), b = o * lw * lh;
+        const a = v[b + iy * lw + ix], c = v[b + iy * lw + ix + 1], d = v[b + (iy + 1) * lw + ix], e = v[b + (iy + 1) * lw + ix + 1];
+        return a + (c - a) * fx + (d - a) * fy + (a - c - d + e) * fx * fy;
+    };
+    // (The second octave at twice the frequency, wrapped onto its own lattice.)
+    return (gx, gy) => (at(gx / s, gy / s, 0) * 2 + at((gx / s * 2) % (lw - 1), (gy / s * 2) % (lh - 1), 1)) / 3;
+}
+
+// ============================================================
+// VOID
+// ============================================================
+// Void (data_static.js VOID_DENSITY, TYPE_VOID): laid out once a match, before
+// the areas (an area is all void or all floor) and the mines, never changed
+// after. Each map type has a shape of it, taken as the mines' are
+// (mapTakeByOrder): the density's share of the map's tiles; then every floor
+// tile reachable on foot from every other (mapVoidConnect). The mines' density
+// is a share of the tiles left (mapMineCounts).
+//   share    the floor's share of the map's tiles
+//   circleR  the circle map's radius (its floor's), tiles
+//   rooms    the maze's rooms by its edge (its spawns), pitch its cells' size
+let MAP_VOID = { share: 1, circleR: 0, rooms: null, pitch: 0 };
+// Bumped whenever a tile becomes void or stops being void (a new map, a
+// restored one): the static layers drawn from the void (renderer.js) follow it.
+let mapVoidVersion = 0;
+
+function mapMineCounts() {
+    const s = Math.max(0, Math.min(1, MAP_VOID.share));
+    return [Math.floor(Math.max(0, Math.floor(GOLD_MINE_COUNT || 0)) * s), Math.floor(Math.max(0, Math.floor(ASTAR_MINE_COUNT || 0)) * s)];
+}
+
+function generateVoid(teamCount = 2) {
+    const W = GRID_W, H = GRID_H, n = W * H, m = Math.min(W, H), cx = (W - 1) / 2, cy = (H - 1) / 2;
+    MAP_VOID = { share: 1, circleR: 0, rooms: null, pitch: 0 };
+    mapVoidVersion++;
+    const target = Math.round(n * normalizeVoidDensity(VOID_DENSITY) / 100);
+    const dc = (gx, gy) => detHypot(gx - cx, gy - cy);
+    let order, whole = false;
+    if (MAP_TYPE === 'circle') {
+        // Void beyond the circle the map holds (its corners) whatever the
+        // density; more of it: a smaller circle, never under 0.3 of the map.
+        const rin = (m - 1) / 2, rmin = m * 0.3;
+        order = (gx, gy) => { const d = dc(gx, gy); return d > rin ? -1 : d < rmin ? Infinity : rin - d; };
+        whole = true;
+    } else if (MAP_TYPE === 'maze') {
+        order = mazeVoidOrder(teamCount);
+        whole = true;
+    } else if (MAP_TYPE === 'rivers') {
+        // Rivers winding over the map: along a contour of the noise, wider
+        // with more void; fords where mapVoidConnect makes them.
+        const nz = mapNoise(Math.max(8, m / 3));
+        order = (gx, gy) => Math.abs(nz(gx, gy) - 0.5);
+    } else if (MAP_TYPE === 'arena') {
+        // A lake in the middle, between the players.
+        const nz = mapNoise(Math.max(4, m / 10)), most = m * 0.28;
+        order = (gx, gy) => { const d = dc(gx, gy); return d > most ? Infinity : d / m + nz(gx, gy) * 0.12; };
+    } else {
+        // Lakes anywhere.
+        order = mapNoise(Math.max(5, m / 6));
+    }
+    if (target > 0 || MAP_TYPE === 'circle') {
+        for (const t of mapTakeByOrder(order, target, 0, null, whole)) cellType[t] = TYPE_VOID;
+        mapVoidConnect();
+    }
+    let free = 0;
+    for (let t = 0; t < n; t++) if (cellType[t] === TYPE_FLOOR) free++;
+    MAP_VOID.share = n > 0 ? free / n : 1;
+    if (MAP_TYPE === 'circle') {
+        let r = 0;
+        for (let t = 0; t < n; t++) if (cellType[t] === TYPE_FLOOR) r = Math.max(r, dc(t % W, Math.floor(t / W)));
+        MAP_VOID.circleR = r;
+    }
+}
+
+// The maze: a perfect maze on cells about an eighth of the map (randomized
+// depth first; a tenth of its other walls then opened: loops, fewer dead
+// ends), its walls as thick as the density asks (a tile's order: its distance
+// to the nearest wall, by whole layers) while the ways keep room; open rooms
+// by its edge, one a player (the spawns), and a plaza in the middle.
+function mazeVoidOrder(teamCount) {
+    const W = GRID_W, H = GRID_H, m = Math.min(W, H), cx = (W - 1) / 2, cy = (H - 1) / 2;
+    const cells = Math.max(4, Math.min(20, Math.round(m / 8)));
+    const nx = Math.max(2, Math.round(W * cells / m)), ny = Math.max(2, Math.round(H * cells / m)), nc = nx * ny;
+    const px = W / nx, py = H / ny;
+    const right = new Uint8Array(nc).fill(1), down = new Uint8Array(nc).fill(1), seen = new Uint8Array(nc), stack = new Int32Array(nc), opts = new Int32Array(4);
+    let sp = 0;
+    const first = Math.floor(rng() * nc);
+    stack[sp++] = first; seen[first] = 1;
+    while (sp > 0) {
+        const c = stack[sp - 1], x = c % nx, y = (c - x) / nx;
+        let k = 0;
+        if (x > 0 && !seen[c - 1]) opts[k++] = c - 1;
+        if (x + 1 < nx && !seen[c + 1]) opts[k++] = c + 1;
+        if (y > 0 && !seen[c - nx]) opts[k++] = c - nx;
+        if (y + 1 < ny && !seen[c + nx]) opts[k++] = c + nx;
+        if (k === 0) { sp--; continue; }
+        const d = opts[Math.floor(rng() * k)];
+        if (d === c + 1) right[c] = 0; else if (d === c - 1) right[d] = 0; else if (d === c + nx) down[c] = 0; else down[d] = 0;
+        seen[d] = 1; stack[sp++] = d;
+    }
+    for (let c = 0; c < nc; c++) {
+        if (c % nx + 1 < nx && right[c] && rng() < 0.1) right[c] = 0;
+        if (c + nx < nc && down[c] && rng() < 0.1) down[c] = 0;
+    }
+    // (Rooms: big enough for a base (map.js SPAWN_OPEN), toward the corners
+    // for four players.)
+    const roomR = Math.max(5, Math.min(9, m * 0.12)), plazaR = Math.max(3, m * 0.16), ringR = m / 2 - roomR - 1;
+    const rooms = [];
+    for (let i = 0; i < Math.max(2, Math.min(8, teamCount)); i++) {
+        const ang = Math.PI / 4 + Math.PI * 2 * i / Math.max(2, Math.min(8, teamCount));
+        rooms.push({ gx: Math.round(cx + detCos(ang) * ringR), gy: Math.round(cy + detSin(ang) * ringR) });
+    }
+    MAP_VOID.rooms = rooms; MAP_VOID.pitch = Math.min(px, py);
+    const most = Math.min(px, py) / 2 - 1.25;
+    return (gx, gy) => {
+        if (detHypot(gx - cx, gy - cy) <= plazaR) return Infinity;
+        for (const r of rooms) if (detHypot(gx - r.gx, gy - r.gy) <= roomR) return Infinity;
+        const ix = Math.min(nx - 1, Math.floor((gx + 0.5) / px)), iy = Math.min(ny - 1, Math.floor((gy + 0.5) / py)), c = iy * nx + ix;
+        const fx = gx + 0.5 - ix * px, fy = gy + 0.5 - iy * py, gx2 = px - fx, gy2 = py - fy;
+        let d = Math.min(Math.max(fx, fy), Math.max(gx2, fy), Math.max(fx, gy2), Math.max(gx2, gy2));
+        if (ix === 0 || right[c - 1]) d = Math.min(d, fx);
+        if (right[c]) d = Math.min(d, gx2);
+        if (iy === 0 || down[c - nx]) d = Math.min(d, fy);
+        if (down[c]) d = Math.min(d, gy2);
+        return d > most ? Infinity : Math.floor(d);
+    };
+}
+
+// Every floor tile reachable on foot from every other: pockets of a few
+// tiles become void; each other piece gets a ford three tiles wide to the
+// largest across the least void (a search from the largest through the void).
+function mapVoidConnect() {
+    const W = GRID_W, H = GRID_H, n = W * H;
+    const comp = new Int32Array(n), q = new Int32Array(n), from = new Int32Array(n);
+    const nb = (t, d) => d === 0 ? (t % W + 1 < W ? t + 1 : -1) : d === 1 ? (t % W > 0 ? t - 1 : -1) : d === 2 ? (t + W < n ? t + W : -1) : (t >= W ? t - W : -1);
+    for (let round = 0; round < n; round++) {
+        // The floor's pieces (4-connected), the largest the main one.
+        comp.fill(-1);
+        let pieces = 0, main = -1, mainSize = 0;
+        for (let s = 0; s < n; s++) {
+            if (cellType[s] !== TYPE_FLOOR || comp[s] >= 0) continue;
+            let h = 0, t = 0;
+            q[t++] = s; comp[s] = pieces;
+            while (h < t) { const u = q[h++]; for (let d = 0; d < 4; d++) { const v = nb(u, d); if (v >= 0 && comp[v] < 0 && cellType[v] === TYPE_FLOOR) { comp[v] = pieces; q[t++] = v; } } }
+            if (t < 9) { for (let i = 0; i < t; i++) cellType[q[i]] = TYPE_VOID; continue; }
+            if (t > mainSize) { mainSize = t; main = pieces; }
+            pieces++;
+        }
+        if (pieces <= 1) return;
+        // From the main piece through the void to the nearest other piece.
+        let h = 0, t = 0, hit = -1, end = -1;
+        for (let s = 0; s < n; s++) if (comp[s] === main) { q[t++] = s; from[s] = -1; }
+        for (let s = 0; s < n; s++) if (comp[s] !== main) from[s] = -2;
+        while (h < t && hit < 0) {
+            const u = q[h++];
+            for (let d = 0; d < 4 && hit < 0; d++) {
+                const v = nb(u, d);
+                if (v < 0 || from[v] !== -2 || cellType[v] === TYPE_WALL) continue;
+                if (cellType[v] === TYPE_FLOOR) { hit = v; end = u; break; }
+                from[v] = u; q[t++] = v;
+            }
+        }
+        if (hit < 0) return;
+        // (The path first (q is free now): widening it as it goes would cut it short.)
+        let k = 0;
+        for (let u = end; u >= 0 && cellType[u] === TYPE_VOID; u = from[u]) q[k++] = u;
+        for (let i = 0; i < k; i++) {
+            const u = q[i];
+            cellType[u] = TYPE_FLOOR;
+            for (let d = 0; d < 4; d++) { const v = nb(u, d); if (v >= 0 && cellType[v] === TYPE_VOID) cellType[v] = TYPE_FLOOR; }
+        }
+    }
+}
+
+// Each floor tile's distance (the larger of dx and dy) to the nearest void,
+// up to 255 (no void: 255 everywhere).
+function mapVoidDistance() {
+    const W = GRID_W, n = W * GRID_H, d = new Uint8Array(n).fill(255), q = new Int32Array(n);
+    let h = 0, t = 0;
+    for (let i = 0; i < n; i++) if (cellType[i] === TYPE_VOID) { d[i] = 0; q[t++] = i; }
+    while (h < t) {
+        const u = q[h++], x = u % W, y = (u - x) / W, du = d[u] + 1;
+        if (du > 255) continue;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+            const nx = x + dx, ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= W || ny >= GRID_H) continue;
+            const v = ny * W + nx;
+            if (d[v] > du) { d[v] = du; q[t++] = v; }
+        }
+    }
+    return d;
+}
+
 function generateResourceMinesMixed() {
     let spawnTiles = arguments.length > 0 && arguments[0] ? arguments[0] : [];
 
@@ -119,8 +350,7 @@ function generateResourceMinesMixed() {
         clearTileEntity(Math.floor(Number(m.gx)), Math.floor(Number(m.gy)), m);
     }
 
-    let totalGold = Math.max(0, Math.floor(GOLD_MINE_COUNT || 0));
-    let totalAstar = Math.max(0, Math.floor(ASTAR_MINE_COUNT || 0));
+    let [totalGold, totalAstar] = mapMineCounts();
     let totalMines = totalGold + totalAstar;
     if (totalMines <= 0) return;
 
@@ -221,38 +451,43 @@ function generateResourceMinesMixed() {
         let off = (gx, gy) => Math.min(Math.abs(gx - centerX), Math.abs(gy - centerY));
         order = (gx, gy) => { let o = off(gx, gy); return o > L.armMost ? Infinity : o + jitter(0.9); };
         score = (gx, gy) => { let t = off(gx, gy) / (line * 2); return 1 - (t - Math.floor(t)) + jitter(0.01); };
+    } else if (MAP_TYPE === 'circle') {
+        // The arena's ring, along the circle's edge (generateVoid).
+        let R = MAP_VOID.circleR;
+        order = (gx, gy) => { let e = R - detHypot(gx - centerX, gy - centerY); return e > L.ringMost ? Infinity : e + jitter(0.9); };
+        score = (gx, gy) => { let t = (detAtan2(gy - centerY, gx - centerX) / (Math.PI * 2) + 1) * 8; return 1 - (t - Math.floor(t)) + jitter(0.01); };
+    } else if (MAP_TYPE === 'maze' || MAP_TYPE === 'rivers') {
+        // Along the void's banks (the maze's walls, the rivers), as deep as
+        // the density asks while the ways keep room; patches of each resource.
+        let dist = mapVoidDistance(), most = MAP_TYPE === 'maze' ? Math.max(1, Math.floor(MAP_VOID.pitch / 4)) : Math.max(2, Math.round(L.mapMin * 0.06));
+        let patches = mapNoise(Math.max(4, L.mapMin / 10));
+        order = (gx, gy) => { let d = dist[gy * GRID_W + gx]; return d > most ? Infinity : d + jitter(0.9); };
+        score = (gx, gy) => patches(gx, gy);
     } else {
         // Random: anywhere, either resource.
         order = () => rng();
         score = () => rng();
     }
 
-    let tiles = [];
-    for (let gy = margin; gy < GRID_H - margin; gy++) {
-        let row = grid[gy];
-        if (!row) continue;
-        for (let gx = margin; gx < GRID_W - margin; gx++) {
-            if (!row[gx] || cellType[(row[gx]) - 1] !== TYPE_FLOOR) continue;
-            if (MAP_TYPE !== 'arena' && spawnTiles && spawnTiles.length > 0 && spawnTiles.some(sp => detHypot(gx - sp.gx, gy - sp.gy) <= spawnSafeRadius)) continue;
-            let o = order(gx, gy);
-            if (o < Infinity) tiles.push({ gx, gy, o, s: 0 });
-        }
-    }
-    tiles.sort((p, q) => p.o - q.o || p.gy - q.gy || p.gx - q.gx);
-    let taken = tiles.slice(0, Math.min(tiles.length, totalMines));
-    for (let t of taken) t.s = score(t.gx, t.gy);
+    let nearSpawn = MAP_TYPE !== 'arena' && MAP_TYPE !== 'circle' && spawnTiles && spawnTiles.length > 0
+        ? (gx, gy) => spawnTiles.some(sp => detHypot(gx - sp.gx, gy - sp.gy) <= spawnSafeRadius) : null;
+    let taken = mapTakeByOrder(order, totalMines, margin, nearSpawn);
+    let k = taken.length, S = new Float64Array(k);
+    for (let i = 0; i < k; i++) S[i] = score(taken[i] % GRID_W, Math.floor(taken[i] / GRID_W));
     // (Fewer tiles than mines asked for: both resources keep their share.)
-    let astarCount = taken.length >= totalMines ? totalAstar : Math.round(taken.length * share);
-    if (totalGold > 0 && totalAstar > 0 && taken.length >= 2) astarCount = Math.max(1, Math.min(taken.length - 1, astarCount));
-    let byScore = taken.slice().sort((p, q) => q.s - p.s || p.gy - q.gy || p.gx - q.gx);
-    for (let i = 0; i < byScore.length; i++) byScore[i].astar = i < astarCount;
+    let astarCount = k >= totalMines ? totalAstar : Math.round(k * share);
+    if (totalGold > 0 && totalAstar > 0 && k >= 2) astarCount = Math.max(1, Math.min(k - 1, astarCount));
+    let byScore = new Int32Array(k).map((_, i) => i).sort((i, j) => S[j] - S[i] || taken[i] - taken[j]);
+    let isAstar = new Uint8Array(k);
+    for (let i = 0; i < astarCount; i++) isAstar[byScore[i]] = 1;
     // (Placed row by row: the mines' lists in the map's order.)
-    taken.sort((p, q) => p.gy - q.gy || p.gx - q.gx);
+    let rowOrder = new Int32Array(k).map((_, i) => i).sort((i, j) => taken[i] - taken[j]);
 
     let goldRange = Math.max(0, GOLD_MINE_MAX - GOLD_MINE_MIN);
     let astarRange = Math.max(0, ASTAR_MINE_MAX - ASTAR_MINE_MIN);
-    for (let t of taken) {
-        if (t.astar) {
+    for (let i of rowOrder) {
+        let t = { gx: taken[i] % GRID_W, gy: Math.floor(taken[i] / GRID_W) };
+        if (isAstar[i]) {
             let astar = ASTAR_MINE_MIN + Math.floor(rng() * astarRange);
             let mine = Object.assign(new AstarMine(), { gx: t.gx, gy: t.gy, astar, maxAstar: astar, x: t.gx * TILE + 16, y: t.gy * TILE + 16 });
             setTileEntity(t.gx, t.gy, TILE_ENTITY_ASTARMINE, mine);
@@ -354,7 +589,7 @@ function settleSpawnsNearResources(spawns) {
 // wide the arena's ring, how big the island, how thick the crossroads' arms
 // have to be for the mines the host asked for (their density).
 function mapMineLayout() {
-    let total = Math.max(0, Math.floor(GOLD_MINE_COUNT || 0)) + Math.max(0, Math.floor(ASTAR_MINE_COUNT || 0));
+    let [gold, astar] = mapMineCounts(), total = gold + astar;
     let margin = 1, mapMin = Math.min(GRID_W, GRID_H), iw = GRID_W - 2 * margin, ih = GRID_H - 2 * margin;
     let most = Math.max(1, Math.floor(mapMin / 2) - 2);
     let ring = 1;
@@ -587,7 +822,26 @@ function pickCrossroadsPlayerSpawns(teamCount = 2) {
     return picks;
 }
 
+// Circle: just inside the ring of mines along the circle's edge, as the
+// arena's are inside its ring; evenly around the centre.
+function pickCirclePlayerSpawns(teamCount = 2) {
+    teamCount = Math.max(2, Math.min(8, Math.floor(teamCount || 2)));
+    let L = mapMineLayout(), inset = Math.max(L.arenaRing + 2, Math.floor(L.mapMin * 0.16) + 1);
+    let radius = Math.max(3, MAP_VOID.circleR - inset), phase = rng() * Math.PI * 2, picks = [];
+    for (let i = 0; i < teamCount; i++) {
+        let ang = phase + (Math.PI * 2 * i) / teamCount;
+        let gx = Math.max(1, Math.min(GRID_W - 2, Math.round(L.cx + detCos(ang) * radius)));
+        let gy = Math.max(1, Math.min(GRID_H - 2, Math.round(L.cy + detSin(ang) * radius)));
+        if (cellType[(grid[gy][gx]) - 1] !== TYPE_FLOOR) { let n = findNearestWalkable(gx, gy, L.cx, L.cy); gx = n.x; gy = n.y; }
+        picks.push({ gx, gy });
+    }
+    return picks;
+}
+
 function pickPlayerSpawns(teamCount = 2) {
+    // (The maze's rooms by its edge: generateVoid kept them open.)
+    if (MAP_TYPE === 'maze' && MAP_VOID.rooms && MAP_VOID.rooms.length >= teamCount) return MAP_VOID.rooms.slice(0, teamCount).map(r => ({ gx: r.gx, gy: r.gy }));
+    if (MAP_TYPE === 'circle') return pickCirclePlayerSpawns(teamCount);
     if (MAP_TYPE === 'crossroads') return pickCrossroadsPlayerSpawns(teamCount);
     if (MAP_TYPE === 'arena') return pickArenaPlayerSpawns(teamCount);
     if (MAP_TYPE === 'solar_system') return pickEdgePlayerSpawns(teamCount);

@@ -1004,7 +1004,9 @@ class World {
 const SMALL_MATCH_CONTROLS = {
     'cfg-mapsize': '20', 'cfg-map-type': 'arena', 'cfg-gold-count': '8', 'cfg-astar-mine-count': '6',
     'cfg-gold-min': '2000', 'cfg-gold-max': '2000', 'cfg-astar-mine-min': '2000', 'cfg-astar-mine-max': '2000',
-    'cfg-full-vis': 'team'
+    'cfg-full-vis': 'team',
+    // (No void: the tests' coordinates on these maps predate it. tests/void-*.test.cjs set it.)
+    'cfg-void-density': '0'
 };
 
 // `teams` gives the team color index of the host, then of each guest, e.g.

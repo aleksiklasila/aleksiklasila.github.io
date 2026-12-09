@@ -1108,6 +1108,8 @@ function pageApplyState(st) {
                     noteTileEntityChanged(idx % GRID_W, Math.floor(idx / GRID_W));
                 } else if (redrawn === 257 && typeof _markCombinedBgFullDirty === 'function') _markCombinedBgFullDirty();
             }
+            // (Void comes once, with the map: the static void layers made again.)
+            if ((cellType[(cell) - 1] === TYPE_VOID) !== (type === TYPE_VOID)) mapVoidVersion++;
             cellType[(cell) - 1] = type; cellOwner[(cell) - 1] = owner;
         }
         if (redrawn) {

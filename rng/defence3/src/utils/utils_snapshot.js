@@ -2176,6 +2176,7 @@ function _snapDecodeGridOwners(S) {
                 if (row) cellType[(row[idx % GRID_W]) - 1] = t;
             }
         }
+        mapVoidVersion++;
         if (typeof simMoveWallsDirty === 'function') simMoveWallsDirty();
     }
     if (Array.isArray(S.owners)) {
@@ -2565,6 +2566,7 @@ function snapDecodeState(S, options = null) {
                 cellType[(c) - 1] = _snapD(S.cells[j + 1]);
                 cellOwner[(c) - 1] = _snapD(S.cells[j + 2]);
             }
+            mapVoidVersion++;
             // Indexes built from cell owners (hostile structures) rebuild.
             _tileEntityVersion++;
             if (typeof _wsjAll === 'function') _wsjAll();

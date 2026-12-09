@@ -37,7 +37,13 @@ function buildStackCount() {
     return MANUAL_STACKING_ENABLED ? Math.max(1, Math.floor(buildPurchaseMultiplier || 1)) : 1;
 }
 let MAP_TYPE = 'islands';
-let TYPE_FLOOR = 0, TYPE_WALL = 1;
+// Void (menu, Map): the share of the map's tiles, in percent, each map type
+// lays out as void (map.js generateVoid). Void is a tile type of its own:
+// ground units go around it (a wall for the walk tables), flying ones over;
+// nothing is built on or gathered from it. Laid out once with the map, it
+// never changes after.
+let VOID_DENSITY = 15;
+let TYPE_FLOOR = 0, TYPE_WALL = 1, TYPE_VOID = 2;
 let CONFIG_MAX_POP = 131072;
 // Structures a player may hold at once (towers, buildings, floor items, sites):
 // 0, the menu's: what the memory budget leaves for the population

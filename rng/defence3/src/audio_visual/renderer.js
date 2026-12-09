@@ -3263,6 +3263,23 @@ function getAreaGridForGpu() {
 // changed rows of a wall mask made from the cell types, nothing else. (The 2D
 // background's redraw, its mip and a whole-texture upload with mipmaps at every
 // wall change was ~5% of the page's frame time in a battle.) Null elsewhere.
+// The void a tile for the GPU (renderer3d.js: its ground draws it, black with
+// a light grey rim): 255 void, made from the cell types once a map (void never
+// changes in a match: map.js mapVoidVersion); null on a map without void.
+const _voidTiles = { mask: null, w: 0, h: 0, version: -1, any: false };
+function getVoidTilesForGpu() {
+    const V = _voidTiles, n = GRID_W * GRID_H;
+    if (typeof cellType === 'undefined' || !cellType || cellType.length !== n) return null;
+    if (V.version !== mapVoidVersion || V.w !== GRID_W || V.h !== GRID_H) {
+        if (!V.mask || V.mask.length !== n) V.mask = new Uint8Array(n);
+        const M = V.mask, T = cellType, VOID = TYPE_VOID;
+        let any = false;
+        for (let i = 0; i < n; i++) { const v = T[i] === VOID; M[i] = v ? 255 : 0; any = any || v; }
+        V.w = GRID_W; V.h = GRID_H; V.version = mapVoidVersion; V.any = any;
+    }
+    return V.any ? V : null;
+}
+
 function getGroundTilesForGpu() {
     if (!(WORLD_W > 4096 || WORLD_H > 4096) || typeof cellType === 'undefined' || !cellType || cellType.length !== GRID_W * GRID_H) return null;
     const G = _groundTiles, n = GRID_W * GRID_H;
@@ -4215,7 +4232,7 @@ function build3DFrameData(flat2d = false) {
         viewPad: getRenderViewPad(),
         worldWidth: GRID_W,
         worldHeight: GRID_H,
-        backgroundCanvas: backgroundCanvasFor3D, areaGrid: getAreaGridForGpu(), groundTiles,
+        backgroundCanvas: backgroundCanvasFor3D, areaGrid: getAreaGridForGpu(), groundTiles, voidTiles: getVoidTilesForGpu(),
         backgroundVersion: backgroundVersionFor3D,
         fogCanvas: fullVisibility || fogGrid ? null : _visibilityMaskCanvas, fogGrid,
         fogVersion: _visibilityMaskCanvas ? _visibilityMaskCanvas._visibilityContentVersion || 0 : 0,
@@ -5052,6 +5069,8 @@ function rebuildMinimapStaticLayer(scale, tilePx) {
     c.clearRect(0, 0, MINIMAP_SIZE, MINIMAP_SIZE);
     c.fillStyle = '#111';
     c.fillRect(0, 0, MINIMAP_SIZE, MINIMAP_SIZE);
+    const voidBase = _minimapVoidBase(_minimapRectBounds(scale, Math.max(1, Math.round(tilePx)), MINIMAP_SIZE));
+    if (voidBase) { const img = c.createImageData(MINIMAP_SIZE, MINIMAP_SIZE); new Uint32Array(img.data.buffer).set(voidBase); c.putImageData(img, 0, 0); }
 
     let lastFill = null;
     const setFill = (color) => {
@@ -5165,6 +5184,26 @@ function _minimapRectBounds(scale, minW, S) {
     const [x0, x1] = axis(GRID_W), [y0, y1] = axis(GRID_H);
     return _minimapRB = { scale, minW, S, W: GRID_W, H: GRID_H, x0, x1, y0, y1 };
 }
+// The minimap's ground with the void (black, its edge tiles grey), made once
+// a map (void never changes in a match: map.js mapVoidVersion) and a scale;
+// null without void (the plain ground fill).
+let _minimapVoid = null, _minimapStaticVoidVer = -1;
+function _minimapVoidBase(RB) {
+    const S = RB.S, key = mapVoidVersion + ':' + S + ':' + RB.scale + ':' + RB.minW + ':' + GRID_W + 'x' + GRID_H;
+    if (_minimapVoid && _minimapVoid.key === key) return _minimapVoid.px;
+    const W = GRID_W, H = GRID_H, T = cellType, VOID = TYPE_VOID;
+    let px = null;
+    if (T && T.length === W * H) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const t = y * W + x;
+        if (T[t] !== VOID) continue;
+        if (!px) px = new Uint32Array(S * S).fill(0xff111111);
+        const rim = (x > 0 && T[t - 1] !== VOID) || (x + 1 < W && T[t + 1] !== VOID) || (y > 0 && T[t - W] !== VOID) || (y + 1 < H && T[t + W] !== VOID);
+        const v = rim ? 0xff5a5a5a : 0xff000000, l = RB.x0[x], r = RB.x1[x], b = RB.y1[y];
+        for (let py = RB.y0[y]; py < b; py++) px.fill(v, py * S + l, py * S + r);
+    }
+    _minimapVoid = { key, px };
+    return px;
+}
 function _minimapStaticFromTable(scale, tilePx) {
     const F = typeof _pageTables !== 'undefined' && _pageTables ? _pageTables.s : null;
     if (!F || !F.kind || !F.gx || !_minimapStaticCtx) return false;
@@ -5173,9 +5212,10 @@ function _minimapStaticFromTable(scale, tilePx) {
     const px = new Uint32Array(_minimapImage.data.buffer);
     // (Little-endian RGBA bytes: 0xAABBGGRR.)
     const abgr = (rgb, a = 255) => ((a << 24) | ((rgb & 0xff) << 16) | (rgb & 0xff00) | (rgb >> 16 & 0xff)) >>> 0;
-    px.fill(abgr(0x111111));
     const N = Math.min(F.n, F.cap), alive = F.alive, kind = F.kind, owner = F.owner, GX = F.gx, GY = F.gy, amount = F.amount;
     const minW = Math.max(1, Math.round(tilePx));
+    const voidBase = _minimapVoidBase(_minimapRectBounds(scale, minW, S));
+    if (voidBase) px.set(voidBase); else px.fill(abgr(0x111111));
     // (A tile's pixel rect as the canvas path rounds it, into R: from columns' and rows' bounds made once a scale (the
     // rounding per tile was most of this pass: ~12 ms/s of the page in a battle, rebuilt at every structure change,
     // perf fuzz 2026-11-18).)
@@ -5452,7 +5492,9 @@ function drawMinimap() {
 
     minimapCtx.imageSmoothingEnabled = false;
 
-    if (_minimapStaticScale !== scale || _minimapStaticTilePx !== tilePx) {
+    // (The void came with a map or a restore: the static layer under it again.)
+    if (_minimapStaticScale !== scale || _minimapStaticTilePx !== tilePx || _minimapStaticVoidVer !== mapVoidVersion) {
+        _minimapStaticVoidVer = mapVoidVersion;
         _minimapStaticDirty = true;
         _requestStaticCacheCommit();
         commitStaticCaches(true);

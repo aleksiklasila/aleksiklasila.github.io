@@ -1201,6 +1201,46 @@ function ensureCombinedTerrainCanvas() {
 
 let _terrainOverviewCanvas = null;
 let _terrainOverviewPixels = null;
+// Void (map.js generateVoid; static): black, a light grey rim inside its
+// edges that face floor. (The WebGL ground draws its own over this:
+// renderer3d.js uVoid.)
+function _voidAt(x, y) {
+    if (x < 0 || y < 0 || x >= GRID_W || y >= GRID_H) return true;
+    return renderCellValue(grid[y][x], 'type') === TYPE_VOID;
+}
+// (Bits: 1 left, 2 right, 4 up, 8 down face floor; 16 a corner does.)
+function _voidRimSides(x, y) {
+    let s = (_voidAt(x - 1, y) ? 0 : 1) | (_voidAt(x + 1, y) ? 0 : 2) | (_voidAt(x, y - 1) ? 0 : 4) | (_voidAt(x, y + 1) ? 0 : 8);
+    if (!_voidAt(x - 1, y - 1) || !_voidAt(x + 1, y - 1) || !_voidAt(x - 1, y + 1) || !_voidAt(x + 1, y + 1)) s |= 16;
+    return s;
+}
+function _drawVoidTiles(c, rect) {
+    const w = Math.max(2, Math.round(TILE / 16)), glow = Math.round(TILE * 0.4);
+    for (let y = rect.minGy; y <= rect.maxGy; y++) for (let x = rect.minGx; x <= rect.maxGx; x++) {
+        if (!_voidAt(x, y)) continue;
+        const X = x * TILE, Y = y * TILE, s = _voidRimSides(x, y);
+        c.fillStyle = '#000'; c.fillRect(X, Y, TILE, TILE);
+        if (!s) continue;
+        // (A faint glow into the void, then the rim.)
+        c.fillStyle = 'rgba(160,160,160,0.16)';
+        if (s & 1) c.fillRect(X, Y, glow, TILE);
+        if (s & 2) c.fillRect(X + TILE - glow, Y, glow, TILE);
+        if (s & 4) c.fillRect(X, Y, TILE, glow);
+        if (s & 8) c.fillRect(X, Y + TILE - glow, TILE, glow);
+        c.fillStyle = '#b8b8b8';
+        if (s & 1) c.fillRect(X, Y, w, TILE);
+        if (s & 2) c.fillRect(X + TILE - w, Y, w, TILE);
+        if (s & 4) c.fillRect(X, Y, TILE, w);
+        if (s & 8) c.fillRect(X, Y + TILE - w, TILE, w);
+        if (s & 16) {
+            if (!_voidAt(x - 1, y - 1)) c.fillRect(X, Y, w, w);
+            if (!_voidAt(x + 1, y - 1)) c.fillRect(X + TILE - w, Y, w, w);
+            if (!_voidAt(x - 1, y + 1)) c.fillRect(X, Y + TILE - w, w, w);
+            if (!_voidAt(x + 1, y + 1)) c.fillRect(X + TILE - w, Y + TILE - w, w, w);
+        }
+    }
+}
+
 function rebuildCombinedTerrainCache() {
     ensureCombinedTerrainCanvas();
     let c = _combinedTerrainCtx;
@@ -1226,9 +1266,10 @@ function rebuildCombinedTerrainCache() {
             if (hex.length === 3) hex = hex.split('').map(c => c + c).join('');
             const n = parseInt(hex, 16); return [n >> 16 & 255, n >> 8 & 255, n & 255];
         };
-        const floor = parse(C_FLOOR), wall = parse(C_WALL);
+        const floor = parse(C_FLOOR), wall = parse(C_WALL), voidC = [0, 0, 0], rimC = [70, 70, 70];
         for (let y = rect.minGy; y <= rect.maxGy; y++) for (let x = rect.minGx; x <= rect.maxGx; x++) {
-            const color = renderCellValue(grid[y][x], 'type') === TYPE_WALL ? wall : floor, i = (y * GRID_W + x) * 4;
+            const type = renderCellValue(grid[y][x], 'type');
+            const color = type === TYPE_VOID ? (_voidRimSides(x, y) ? rimC : voidC) : type === TYPE_WALL ? wall : floor, i = (y * GRID_W + x) * 4;
             pixels[i] = color[0]; pixels[i + 1] = color[1]; pixels[i + 2] = color[2]; pixels[i + 3] = 255;
         }
         const w = rect.maxGx - rect.minGx + 1, h = rect.maxGy - rect.minGy + 1;
@@ -1248,9 +1289,10 @@ function rebuildCombinedTerrainCache() {
     c.fillStyle = C_FLOOR;
     for (let y = rect.minGy; y <= rect.maxGy; y++) {
         for (let x = rect.minGx; x <= rect.maxGx; x++) {
-            if (renderCellValue(grid[y][x], 'type') !== TYPE_WALL) c.fillRect(x * TILE, y * TILE, TILE, TILE);
+            if (renderCellValue(grid[y][x], 'type') === TYPE_FLOOR) c.fillRect(x * TILE, y * TILE, TILE, TILE);
         }
     }
+    _drawVoidTiles(c, rect);
 
     c.fillStyle = '#222';
     for (let y = rect.minGy; y <= rect.maxGy; y++) {

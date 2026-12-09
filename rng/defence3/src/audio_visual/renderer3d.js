@@ -3133,6 +3133,16 @@
                 uniform bool uHasGround;
                 uniform vec3 uFloorColor;
                 uniform vec3 uWallColor;
+                // The void a tile (renderer.js getVoidTilesForGpu: 1 void),
+                // static: black, a light grey rim along its edges.
+                uniform sampler2D uVoid;
+                uniform bool uHasVoid;
+                uniform vec2 uVoidSize;
+                bool voidAt(ivec2 t) {
+                    // (Off the map: void, no rim along the map's edge.)
+                    if (t.x < 0 || t.y < 0 || t.x >= int(uVoidSize.x) || t.y >= int(uVoidSize.y)) return true;
+                    return texelFetch(uVoid, t, 0).r > 0.5;
+                }
                 int areaAt(ivec2 t) {
                     if (t.x < 0 || t.y < 0 || t.x >= int(uAreaSize.x) || t.y >= int(uAreaSize.y)) return -1;
                     vec4 v = texelFetch(uAreaTiles, t, 0) * 255.0;
@@ -3177,6 +3187,31 @@
                                 outColor.rgb = mix(outColor.rgb, ac.rgb, ac.a * k);
                             }
                         }
+                    }
+                    if (uHasVoid) {
+                        vec2 uvT = vec2(vUv.x, 1.0 - vUv.y), t = uvT * uVoidSize;
+                        vec2 px = max(fwidth(t), vec2(1e-5));
+                        float tilePx = 1.0 / max(px.x, px.y);
+                        // (Far: the share of void under the pixel (mipmaps); near: each tile's.)
+                        float nearK = smoothstep(1.5, 3.5, tilePx);
+                        vec3 farColor = mix(outColor.rgb, vec3(0.0), texture(uVoid, uvT).r);
+                        vec3 nearColor = outColor.rgb;
+                        ivec2 c = ivec2(floor(t));
+                        if (nearK > 0.0 && voidAt(c)) {
+                            // (The distance, in tiles, to the nearest floor tile around.)
+                            vec2 f = t - floor(t);
+                            float d = 2.0;
+                            for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+                                if ((dx == 0 && dy == 0) || voidAt(c + ivec2(dx, dy))) continue;
+                                vec2 o = vec2(float(dx), float(dy));
+                                d = min(d, length(max(max(o - f, f - o - 1.0), 0.0)));
+                            }
+                            float width = max(1.2, (2.5 / 32.0) * tilePx);
+                            float rim = 1.0 - smoothstep(width - 0.5, width + 0.5, d * tilePx);
+                            float glow = 1.0 - smoothstep(0.0, 0.45, d);
+                            nearColor = mix(vec3(0.17) * glow * glow, vec3(0.72), rim);
+                        }
+                        outColor.rgb = mix(farColor, nearColor, nearK);
                     }
                     if (uHasFogGrid) {
                         vec2 p = vec2(vUv.x, 1.0 - vUv.y) * uFogGridParams.xy - 0.5;
@@ -3257,7 +3292,10 @@
                 ground: gl.getUniformLocation(this.planeProgram, 'uGround'),
                 hasGround: gl.getUniformLocation(this.planeProgram, 'uHasGround'),
                 floorColor: gl.getUniformLocation(this.planeProgram, 'uFloorColor'),
-                wallColor: gl.getUniformLocation(this.planeProgram, 'uWallColor')
+                wallColor: gl.getUniformLocation(this.planeProgram, 'uWallColor'),
+                voidTex: gl.getUniformLocation(this.planeProgram, 'uVoid'),
+                hasVoid: gl.getUniformLocation(this.planeProgram, 'uHasVoid'),
+                voidSize: gl.getUniformLocation(this.planeProgram, 'uVoidSize')
             };
             this.presentUniforms = {
                 packDepth: gl.getUniformLocation(this.presentProgram, 'uPackDepth'),
@@ -5842,6 +5880,25 @@
             } else gl.bindTexture(gl.TEXTURE_2D, this.fogTexture);
             gl.uniform1i(this.planeUniforms.ground, 5);
             gl.uniform1i(this.planeUniforms.hasGround, GT ? 1 : 0);
+            // The void (texture 6): static, uploaded once a map (its version).
+            const VT = snapshot.voidTiles || null;
+            gl.activeTexture(gl.TEXTURE6);
+            if (VT) {
+                if (!this.voidTexture) this.voidTexture = createTexture(gl);
+                gl.bindTexture(gl.TEXTURE_2D, this.voidTexture);
+                if (this.voidTilesVersion !== VT.version) {
+                    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+                    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, VT.w, VT.h, 0, gl.RED, gl.UNSIGNED_BYTE, VT.mask);
+                    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+                    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+                    gl.generateMipmap(gl.TEXTURE_2D);
+                    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+                    this.voidTilesVersion = VT.version;
+                }
+                gl.uniform2f(this.planeUniforms.voidSize, VT.w, VT.h);
+            } else gl.bindTexture(gl.TEXTURE_2D, this.fogTexture);
+            gl.uniform1i(this.planeUniforms.voidTex, 6);
+            gl.uniform1i(this.planeUniforms.hasVoid, VT ? 1 : 0);
             gl.activeTexture(gl.TEXTURE0);
             gl.uniformMatrix4fv(this.planeUniforms.viewProjection, false, this.tmpViewProjection);
             composeModelMatrix(

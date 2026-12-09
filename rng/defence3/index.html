@@ -83,6 +83,25 @@
                             <option value="islands" selected>Islands</option>
                             <option value="solar_system">Solar System</option>
                             <option value="crossroads">Crossroads</option>
+                            <option value="circle">Circle Arena</option>
+                            <option value="maze">Maze</option>
+                            <option value="rivers">Rivers</option>
+                        </select>
+                    </div>
+                    <div class="lobby-setting-row">
+                        <label for="cfg-void-density">Void density</label>
+                        <select id="cfg-void-density" title="Target percentage of map tiles laid out as void, in the map type's shape. Ground units go around void, flying units over it; nothing is built on it. Mine density counts the tiles left.">
+                            <option value="0">0%</option>
+                            <option value="5">5%</option>
+                            <option value="10">10%</option>
+                            <option value="15" selected>15%</option>
+                            <option value="20">20%</option>
+                            <option value="25">25%</option>
+                            <option value="30">30%</option>
+                            <option value="35">35%</option>
+                            <option value="40">40%</option>
+                            <option value="50">50%</option>
+                            <option value="60">60%</option>
                         </select>
                     </div>
                     <div class="lobby-setting-row">
@@ -141,7 +160,7 @@
                     <div class="lobby-column-title">Resources & Research</div>
                     <div class="lobby-setting-row compact">
                         <label for="cfg-mine-density">Mine density</label>
-                        <select id="cfg-mine-density" style="width:72px" title="Target percentage of map tiles used by mines, shared between energy and ★. Terrain, spawn clearances and match capacity can reduce coverage.">
+                        <select id="cfg-mine-density" style="width:72px" title="Target percentage of the map's tiles left after void used by mines, shared between energy and ★. Terrain, spawn clearances and match capacity can reduce coverage.">
                             <option value="0">0%</option>
                             <option value="5">5%</option>
                             <option value="10">10%</option>
@@ -897,7 +916,7 @@
     <script src="./plotly-2.35.2.min.js"></script>
     
     <script src="./src/sim/sim_parallel.js?v=20261204-ui"></script>
-    <script src="./src/sim/sim_wasm_bin.js?v=20261124-occ"></script>
+    <script src="./src/sim/sim_wasm_bin.js?v=20261209-void"></script>
     <script src="./src/sim/sim_wasm64_bin.js?v=20261102-c"></script>
     <script src="./src/sim/sim_wasm.js?v=20261204-ui"></script>
     <script src="./src/sim/sim_occupancy.js?v=20261204-ui"></script>
@@ -909,27 +928,27 @@
     <script src="./src/utils/utils_file_io.js?v=20261025-st1"></script>
     <script src="./src/audio_visual/menu_actions.js?v=20261025-st1"></script>
     <script src="./src/utils/utils_net_quality.js?v=20261025-st1"></script>
-    <script src="./src/utils/utils_networking.js?v=20261204-ui"></script>
-    <script src="./src/utils/utils_snapshot.js?v=20261204-ui"></script>
+    <script src="./src/utils/utils_networking.js?v=20261209-void"></script>
+    <script src="./src/utils/utils_snapshot.js?v=20261209-void"></script>
     <script src="./src/utils/utils_snapblock.js?v=20261119-ub1"></script>
     <script src="./src/utils/utils_resync.js?v=20261120-ck1"></script>
     <script src="./src/utils/utils_checkpoint.js?v=20261120-ck1"></script>
     <script src="./src/utils/utils_host_migration.js?v=20261025-st1"></script>
     <script src="./src/utils/utils_storage.js?v=20261204-br"></script>
 
-    <script src="./src/data/data_static.js?v=20261204-ui"></script>
-    <script src="./src/data/data_dynamic.js?v=20261204-ui"></script>
+    <script src="./src/data/data_static.js?v=20261209-void"></script>
+    <script src="./src/data/data_dynamic.js?v=20261209-void"></script>
     <script src="./src/data/data_state.js?v=20261204-ui"></script>
 
     <script src="./src/audio_visual/visibility_history.js?v=20261025-st1"></script>
     <script src="./src/audio_visual/range_overlay.js?v=20261204-ui"></script>
     <script src="./src/audio_visual/selection_overlay.js?v=20261204-ui"></script>
     <script src="./src/audio_visual/postprocess3d.js?v=20261204-br"></script>
-    <script src="./src/audio_visual/renderer3d.js?v=20261204-tw2"></script>
-    <script src="./src/audio_visual/renderer2d.js?v=20261204-ui"></script>
+    <script src="./src/audio_visual/renderer3d.js?v=20261209-void"></script>
+    <script src="./src/audio_visual/renderer2d.js?v=20261209-void"></script>
     <script src="./src/audio_visual/side_visualizations.js?v=20261025-st1"></script>
     <script src="./src/audio_visual/effects3d.js?v=20261123-c"></script>
-    <script src="./src/audio_visual/renderer.js?v=20261204-tw2"></script>
+    <script src="./src/audio_visual/renderer.js?v=20261209-void"></script>
     <script src="./src/audio_visual/audio.js?v=20261204-ui"></script>
     <script src="./src/audio_visual/jukebox.js?v=20261025-st1"></script>
     <script src="./src/audio_visual/page_guards.js?v=20261025-st1"></script>
@@ -942,29 +961,29 @@
     <script src="./src/audio_visual/bottom_bar.js?v=20261204-ui"></script>
 
     <script src="./src/game/chunk.js?v=20261204-ui"></script>
-    <script src="./src/game/map.js?v=20261025-st1"></script>
-    <script src="./src/game/pathfinding.js?v=20261204-ui"></script>
+    <script src="./src/game/map.js?v=20261209-void"></script>
+    <script src="./src/game/pathfinding.js?v=20261209-void"></script>
     <script src="./src/game/flownav.js?v=20261204-ui"></script>
     <script src="./src/game/player.js?v=20261025-st1"></script>
 
     <script src="./src/things/barrack.js?v=20261204-ui"></script>
-    <script src="./src/things/unit.js?v=20261204-ui"></script>
+    <script src="./src/things/unit.js?v=20261209-void"></script>
     <script src="./src/things/worker.js?v=20261204-ui"></script>
     <script src="./src/things/particle.js?v=20261123-a"></script>
     <script src="./src/things/projectile.js?v=20261204-ui"></script>
-    <script src="./src/things/things_utils.js?v=20261204-ui"></script>
+    <script src="./src/things/things_utils.js?v=20261209-void"></script>
     <script src="./src/things/tower.js?v=20261204-ui"></script>
 
-    <script src="./src/main.js?v=20261204-br"></script>
-    <script src="./src/utils/utils_solo_snapshot.js?v=20261125-dead"></script>
+    <script src="./src/main.js?v=20261209-void"></script>
+    <script src="./src/utils/utils_solo_snapshot.js?v=20261209-void"></script>
 
     <script src="./src/sim/sim_frame.js?v=20261125-dt"></script>
-    <script src="./src/sim/sim_frame_world.js?v=20261124-a"></script>
+    <script src="./src/sim/sim_frame_world.js?v=20261209-void"></script>
     <script src="./src/sim/sim_presentation.js?v=20261204-ui"></script>
-    <script src="./src/sim/sim_shadow.js?v=20261204-ui"></script>
+    <script src="./src/sim/sim_shadow.js?v=20261209-void"></script>
     <script src="./src/sim/sim_rebase_bin.js?v=20261025-st1"></script>
     <script src="./src/sim/sim_rebase.js?v=20261025-st1"></script>
-    <script src="./src/sim/sim_client.js?v=20261204-ui"></script>
+    <script src="./src/sim/sim_client.js?v=20261209-void"></script>
 
     <script src="./src/bootstrap.js?v=20261204-br"></script>
     <script src="./src/debug/load_metrics.js?v=20261025-st1"></script>

@@ -6345,9 +6345,10 @@ function startGame() {
     // a generated map only to be replaced left ~250 MB of old-generation garbage
     // at 1M units, collected mid-game in 37-65 ms major GCs. Only the rows the
     // scene's terrain is written into.)
-    if (startGameSkipMap) { areas = []; areaIdGrid = Array.from({ length: GRID_H }, () => new Int32Array(GRID_W).fill(-1)); }
-    else generateAreas();
     let teams = (activeTeamIds && activeTeamIds.length > 0) ? activeTeamIds : [0, 1];
+    if (startGameSkipMap) { areas = []; areaIdGrid = Array.from({ length: GRID_H }, () => new Int32Array(GRID_W).fill(-1)); }
+    // (The void before the areas: an area is all void or all floor. map.js.)
+    else { generateVoid(teams.length); generateAreas(); }
     // Apply capacities before resource generation creates any structure rows.
     _popBudgetApply(teams.length);
     const mineLimit = memoryBudgetMines(CONFIG_MAX_POP, teams.length, GRID_W * GRID_H);
@@ -6378,7 +6379,7 @@ function startGame() {
         let isBuildableStarterTile = (gx, gy) => {
             if (gx < 0 || gx >= GRID_W || gy < 0 || gy >= GRID_H) return false;
             let cell = grid[gy][gx];
-            if (!cell || cellType[(cell) - 1] === TYPE_WALL || cellItemGet(cell) || getTileEntityRef(gx, gy)) return false;
+            if (!cell || cellType[(cell) - 1] !== TYPE_FLOOR || cellItemGet(cell) || getTileEntityRef(gx, gy)) return false;
             if (getGoldMineAt(gx, gy) || getAstarMineAt(gx, gy)) return false;
             return true;
         };
@@ -6514,7 +6515,7 @@ function startGame() {
                 if (foreign) continue;
             }
             const cell = grid[gy] ? grid[gy][gx] : null;
-            const isFloorTile = !!cell && cellType[(cell) - 1] !== TYPE_WALL;
+            const isFloorTile = !!cell && cellType[(cell) - 1] === TYPE_FLOOR;
             if (isFloorTile && (!cellItemGet(cell) || floorItems) && !getGoldMineAt(gx, gy)) out.push({ gx, gy });
             if (!isFloorTile && !(cell && getTileEntityRef(gx, gy))) continue;
             if (gx + 1 < W && !seen[t + 1]) { seen[t + 1] = 1; q[qt++] = t + 1; }

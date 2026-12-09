@@ -2757,7 +2757,7 @@ function _simMoveEnsureAreaBox(area, steps) {
     _simMoveAreaBoxOk[k] = 1;
 }
 
-// Walls per tile (grid type TYPE_WALL), kept in step where tile types
+// Walls per tile (grid type TYPE_WALL, and the static TYPE_VOID), kept in step where tile types
 // change (simMoveTileTypeChanged) and rebuilt with the grid.
 let _simMoveWall = null, _simMoveWallGrid = null, _simMoveWallDirty = true;
 // Per 8x8 tile block, a count of its wall changes (the kernel's cached
@@ -2817,7 +2817,7 @@ function simMoveWallsDeferEnd() {
 // entries a tile, the list and its new walls made for that at the match's
 // start, simTileChangesReserve. A change queued twice applied once: the
 // kernel reads the tile as it is then.)
-const _tch = { list: null, n: 0, hdr: null, nw: null, tabN: null, tabC: null, mark: null, P: new Float64Array(10) };
+const _tch = { list: null, n: 0, hdr: null, nw: null, tabN: null, tabC: null, mark: null, P: new Float64Array(11) };
 function simTileChangesReserve() {
     const T = _tch, tiles = GRID_W * GRID_H;
     if (!T.list || T.list.length < 2 * tiles || !simHeapHas(T.list)) { const a = simSharedArray(Int32Array, 2 * tiles); if (T.list && T.n) a.set(T.list.subarray(0, T.n)); T.list = a; }
@@ -2849,7 +2849,7 @@ function simTileChangesFlush() {
     if (!simHeapHas(_ST.code)) structTablesRehome();
     const P = T.P;
     P[0] = n; P[1] = GRID_W; P[2] = GRID_H; P[3] = TYPE_WALL; P[4] = NAV_PROFILES; P[5] = NAV_PROFILE_BUILD; P[6] = NAV_PROFILE_BUILD;
-    P[7] = _simMoveWallBlkW; P[8] = 0x66; P[9] = 0x77;
+    P[7] = _simMoveWallBlkW; P[8] = 0x66; P[9] = 0x77; P[10] = TYPE_VOID;
     _simWallsEpoch = (_simWallsEpoch + 1) | 0;
     simRustDirect('k_tile_changes', [T.list, cellType, _simMoveWall, _simMoveWallBlk, b9, null, diff, T.tabN, T.tabC, _ST.code, _ST.own, _ST.val, T.hdr, T.nw, b81], P);
     _simMoveWallVer = (_simMoveWallVer + T.hdr[0]) | 0;
@@ -2891,7 +2891,7 @@ function _simMoveWallBlk9All(bump = false) {
     if (typeof simMoveLookCacheClear === 'function') simMoveLookCacheClear();
 }
 function simMoveWallsDirty() { _simMoveWallDirty = true; }
-// The wall table, current (1: grid type TYPE_WALL).
+// The wall table, current (1: grid type TYPE_WALL or TYPE_VOID).
 const _simWallsP = new Float64Array(4);
 function simMoveWallGrid() { _simMoveWalls(); return _simMoveWall; }
 function _simMoveWalls() {
@@ -2901,7 +2901,7 @@ function _simMoveWalls() {
     if (!_simMoveWall || _simMoveWall.length !== GRID_W * GRID_H) { const old = _simMoveWall; _simMoveWall = simHeapArray(Uint8Array, GRID_W * GRID_H); simParallelBind('mv.wall', _simMoveWall); simHeapFree(old); }
     // (From the cell types: tch.rs k_walls_from_types.)
     if (!simHeapHas(cellType) && typeof cellColumnsRehome === 'function') cellColumnsRehome();
-    _simWallsP[0] = GRID_W * GRID_H; _simWallsP[1] = TYPE_WALL;
+    _simWallsP[0] = GRID_W * GRID_H; _simWallsP[1] = TYPE_WALL; _simWallsP[2] = TYPE_VOID;
     _simWallsEpoch = (_simWallsEpoch + 1) | 0;
     simRustDirect('k_walls_from_types', [cellType, _simMoveWall], _simWallsP);
     // (The look cache cleared once, by _simMoveWallBlk9All below.)
@@ -4367,7 +4367,7 @@ function pushUnitOutOfBlockedTile(unit) {
     // (Any tile not a wall: canUnitOccupyTile's first answer, read before the
     // unit's cache fields, which miss whenever any tile changed anywhere.)
     const row = gx >= 0 && gx < GRID_W ? grid[gy] : null, cell = row ? row[gx] : null;
-    if (cell && cellType[(cell) - 1] !== TYPE_WALL) return;
+    if (cell && cellType[(cell) - 1] === TYPE_FLOOR) return;
     if (canUnitOccupyTileCached(unit, gx, gy, 0)) return;
 
     let fromGx = Number.isFinite(unit.prevX) ? Math.floor(unit.prevX / TILE) : gx;

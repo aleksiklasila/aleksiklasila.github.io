@@ -260,10 +260,10 @@ function _simImport(url) {
 // sources in one blob too: a relative URL or a text/plain script would fail.
 function _simHelperUrl() {
     let base = self.SIM_WORKER_BASE || location.href;
-    let url = new URL('sim_helper.js?v=20261204-ui', base).href;
+    let url = new URL('sim_helper.js?v=20261209-void', base).href;
     if (!self.SIM_WORKER_BASE && !_simImportViaBlob) return url;
     let nl = String.fromCharCode(10);
-    let parts = ['sim_parallel.js?v=20261204-ui', 'sim_wasm_bin.js?v=20261124-occ', 'sim_wasm.js?v=20261204-ui', 'sim_frame.js?v=20261125-dt', '../game/flownav.js?v=20261204-ui'].map(f => {
+    let parts = ['sim_parallel.js?v=20261204-ui', 'sim_wasm_bin.js?v=20261209-void', 'sim_wasm.js?v=20261204-ui', 'sim_frame.js?v=20261125-dt', '../game/flownav.js?v=20261204-ui'].map(f => {
         let xhr = new XMLHttpRequest();
         xhr.open('GET', new URL(f, base).href, false);
         xhr.send();

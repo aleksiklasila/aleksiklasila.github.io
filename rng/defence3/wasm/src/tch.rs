@@ -35,7 +35,7 @@ unsafe fn arr<T>(tab: *const i32, i: usize) -> *mut T {
 /// wall version steps, [1] new walls listed), [13] new walls out.
 /// P: [0] n, [1] W, [2] H, [3] TYPE_WALL, [4] profiles, [5] the first class
 /// profile (the builders'), [7] blocks wide, [8]/[9] the gold and A* mines'
-/// codes.
+/// codes, [10] TYPE_VOID (a ground wall too).
 #[no_mangle]
 pub unsafe extern "C" fn k_tile_changes(a: u32, _chunk: i32) {
     let k = K::new(waddr(a) as *const i32);
@@ -47,7 +47,7 @@ pub unsafe extern "C" fn k_tile_changes(a: u32, _chunk: i32) {
     let blk81 = k.p::<i32>(14);
     let n = k.i(0).max(0) as usize;
     let (w, h) = (k.i(1).max(0) as u32, k.i(2).max(0) as u32);
-    let twall = k.i(3) as u8;
+    let (twall, tvoid) = (k.i(3) as u8, k.i(10) as u8);
     let np = k.i(4).clamp(0, 32) as usize;
     let pcls = k.i(5).max(0) as usize;
     let bw = k.i(7).max(0) as u32;
@@ -107,7 +107,8 @@ pub unsafe extern "C" fn k_tile_changes(a: u32, _chunk: i32) {
                     }
                 }
             }
-            let v = if g(ctype, tu) == twall { 1u8 } else { 0u8 };
+            let ct = g(ctype, tu);
+            let v = if ct == twall || ct == tvoid { 1u8 } else { 0u8 };
             let was = g(wall, tu);
             if was != v {
                 s(wall, tu, v);
@@ -405,21 +406,21 @@ pub unsafe extern "C" fn k_nearest_walk(a: u32, _chunk: i32) {
 }
 
 /// unit.js _simMoveWalls: the ground walls (mv.wall [1]) from the cell types
-/// ([0] map.js cellType), 1 where TYPE_WALL (P[1]); P[0] tiles.
+/// ([0] map.js cellType), 1 where TYPE_WALL (P[1]) or TYPE_VOID (P[2]); P[0] tiles.
 #[no_mangle]
 pub unsafe extern "C" fn k_walls_from_types(a: u32, _chunk: i32) {
     let k = K::new(waddr(a) as *const i32);
     let (ct, wall) = (k.p::<u8>(0), k.p::<u8>(1));
     if ct.is_null() || wall.is_null() { return; }
-    let (n, tw) = (k.i(0).max(0) as usize, k.i(1) as u8);
+    let (n, tw, tv) = (k.i(0).max(0) as usize, k.i(1) as u8, k.i(2) as u8);
     let mut t = 0usize;
-    let (sp, one) = (i8x16_splat(tw as i8), i8x16_splat(1));
+    let (sp, sv, one) = (i8x16_splat(tw as i8), i8x16_splat(tv as i8), i8x16_splat(1));
     while t + 16 <= n {
         let v = v128_load(ct.add(t) as *const v128);
-        v128_store(wall.add(t) as *mut v128, v128_and(i8x16_eq(v, sp), one));
+        v128_store(wall.add(t) as *mut v128, v128_and(v128_or(i8x16_eq(v, sp), i8x16_eq(v, sv)), one));
         t += 16;
     }
-    while t < n { s(wall, t, if g(ct, t) == tw { 1 } else { 0 }); t += 1; }
+    while t < n { let c = g(ct, t); s(wall, t, if c == tw || c == tv { 1 } else { 0 }); t += 1; }
 }
 
 /// renderer.js _visCoverRows: a player's visibility rows ([2] f32 a tile)

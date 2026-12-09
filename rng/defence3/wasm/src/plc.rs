@@ -108,7 +108,7 @@ unsafe fn adj_mark(k: &K, aflag: *mut u8, ablk: *mut i32, hdr: *mut i32, gx: i32
 /// [13] flags (FL_*), [14] game time, [15] the structure limit, [16] the player's structures, [17] hash region tiles,
 /// [18] regions a row, [19] adjacency flags' length, [20] work players, [21] work types, [22] work regions a row,
 /// [23] rows, [24] work region tiles, [25] journal end, [26] journal length, [27] the labs' class code, [28] cloud
-/// tiles, [29] TYPE_WALL, [30] / [31] pool id widths (bytes), [32] visibility when no cover (0 / 1), [33] the groups'
+/// tiles, [29] TYPE_FLOOR (anything else: no place for it), [30] / [31] pool id widths (bytes), [32] visibility when no cover (0 / 1), [33] the groups'
 /// journal length, [34] the due table's length, [35] MAX_THING_LEVEL.
 /// Header: [0] 0 refused, 1 placed, 2 the same structure stands there (its stacks up to the order's), [1] its row,
 /// [2] adjacency flags set, [3] their digest's change, [4] the lowest set (-1 none), [5] the work checksum's change,
@@ -171,7 +171,7 @@ pub unsafe extern "C" fn k_struct_place(a: u32, _chunk: i32) {
                 if o >= 0 && o != ST_OWNER_NONE && o != player { return; }
             }
         }
-        if !same && (occupied || g(ctype, tu) as i32 == k.i(29)) { return; }
+        if !same && (occupied || g(ctype, tu) as i32 != k.i(29)) { return; }
     }
     if same {
         s(hdr, 0, 2);

@@ -2,7 +2,7 @@
 // A helper of the simulation worker: runs its parallel jobs (sim_parallel.js).
 importScripts('sim_parallel.js?v=20261204-ui');
 // The Rust kernels (instantiated over the simulation's memory at init).
-importScripts('sim_wasm_bin.js?v=20261124-occ');
+importScripts('sim_wasm_bin.js?v=20261209-void');
 importScripts('sim_wasm.js?v=20261204-ui');
 importScripts('sim_frame.js?v=20261125-dt');
 // The navigation build's kernels (flow navigation, see flownav.js).

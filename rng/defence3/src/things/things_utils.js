@@ -799,7 +799,7 @@ function canBuildAt(gx, gy, playerId) {
     if (gx < 0 || gx >= GRID_W || gy < 0 || gy >= GRID_H) return false;
     if (!isTileActuallyVisibleToPlayer(playerId, gx, gy)) return false;
     if (!(isMultiplayer && gameStarted) && _isBuildAreaContested(gx, gy, playerId)) return false;
-    if (cellType[(grid[gy][gx]) - 1] === TYPE_WALL) return false;
+    if (cellType[(grid[gy][gx]) - 1] !== TYPE_FLOOR) return false;
     if (cellItemGet(grid[gy][gx])) return false;
     // (A tower under construction stands on a floor tile.)
     if (getTileEntityRef(gx, gy)) return false;
@@ -1021,7 +1021,7 @@ function _structPlace(gx, gy, itemKey, cardDef, playerId, stackTarget, auto, bui
         | (C !== Tower && C !== FloorItem ? 128 : 0) | (C === _structClasses().ResearchSpawner ? 256 : 0);
     P[14] = gameTime; P[15] = getPlayerStructureLimit(); P[16] = playerStructureCount(playerId);
     P[17] = SNAP_REGION_TILES; P[18] = ST.rw; P[19] = AD.flag.length; P[20] = V.np; P[21] = _WORKER_WORK_TYPES.length; P[22] = V.rw; P[23] = V.rh;
-    P[24] = WORKER_WORK_REGION_TILES; P[25] = _teLogEnd; P[26] = L.length; P[27] = _stLabCt(); P[28] = cloud ? _cloudTileN : 0; P[29] = TYPE_WALL;
+    P[24] = WORKER_WORK_REGION_TILES; P[25] = _teLogEnd; P[26] = L.length; P[27] = _stLabCt(); P[28] = cloud ? _cloudTileN : 0; P[29] = TYPE_FLOOR;
     P[30] = T.c_type.data.BYTES_PER_ELEMENT; P[31] = ut ? ut.data.BYTES_PER_ELEMENT : 1;
     P[32] = coverOk || ignore ? 1 : isTileActuallyVisibleToPlayer(vpid, gx, gy) ? 1 : 0; P[33] = J.n; P[34] = due ? due.length : 0; P[35] = MAX_THING_LEVEL;
     simRustDirect('k_struct_place', A, P);

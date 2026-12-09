@@ -582,6 +582,11 @@ function deriveResourceAbundance(value, width, height = width, density = 10) {
     return { count, min: amount, max: amount, total: count * amount };
 }
 
+function normalizeVoidDensity(value) {
+    const number = String(value ?? '').trim() === '' ? NaN : Number(value);
+    return Number.isFinite(number) ? Math.max(0, Math.min(60, number)) : 15;
+}
+
 function normalizeResourceMineDensity(value) {
     const number = String(value ?? '').trim() === '' ? NaN : Number(value);
     return Number.isFinite(number) ? Math.max(0, Math.min(95, number)) : 30;
@@ -685,6 +690,7 @@ function createEditableRuntimeConfigSnapshot() {
             SHRINES_ENABLED: !!SHRINES_ENABLED,
             MANUAL_STACKING_ENABLED: !!MANUAL_STACKING_ENABLED,
             MAP_TYPE,
+            VOID_DENSITY,
             GAME_MODE: gameMode,
             // During a match the setting, not a spectator's local full view.
             MAP_VISIBILITY: (gameStarted ? matchFullVisibility : fullVisibility) ? 'full' : teamVisibilityHistory ? 'history' : 'team',
@@ -766,6 +772,7 @@ function syncMainMenuFromRuntimeConfig() {
     setValue('cfg-starting-energy', STARTING_MONEY);
     setValue('cfg-starting-astar', STARTING_ASTAR);
     setValue('cfg-map-type', MAP_TYPE);
+    setValue('cfg-void-density', VOID_DENSITY);
     setValue('cfg-gamemode', gameMode);
     setValue('cfg-full-vis', fullVisibility ? 'full' : teamVisibilityHistory ? 'history' : 'team');
     setValue('cfg-tick-rate', TICK_RATE);
@@ -824,6 +831,9 @@ function applyEditableRuntimeConfigObject(rawConfig, options = null) {
     if (cfg.SHRINES_ENABLED !== undefined) SHRINES_ENABLED = !!cfg.SHRINES_ENABLED;
     if (cfg.MANUAL_STACKING_ENABLED !== undefined) { MANUAL_STACKING_ENABLED = !!cfg.MANUAL_STACKING_ENABLED; if (typeof updatePurchaseMultiplierBars === 'function' && typeof document !== 'undefined') try { updatePurchaseMultiplierBars(); } catch { } }
     if (typeof cfg.MAP_TYPE === 'string' && cfg.MAP_TYPE.trim()) MAP_TYPE = cfg.MAP_TYPE.trim();
+    // (A map's settings from before void (exports, fixtures): no void, their maps as they were.)
+    if (cfg.VOID_DENSITY !== undefined) VOID_DENSITY = normalizeVoidDensity(cfg.VOID_DENSITY);
+    else if (typeof cfg.MAP_TYPE === 'string') VOID_DENSITY = 0;
     if (['destroy', 'killking'].includes(cfg.GAME_MODE)) gameMode = cfg.GAME_MODE;
     if (['full', 'team', 'history'].includes(cfg.MAP_VISIBILITY)) {
         fullVisibility = cfg.MAP_VISIBILITY === 'full';
@@ -1106,6 +1116,7 @@ function createEditableRuntimeConfigSnapshotFromMainMenu() {
     { let el = document.getElementById('cfg-shrines'); if (el) cfg.SHRINES_ENABLED = !!el.checked; }
     { let el = document.getElementById('cfg-manual-stacking'); if (el) cfg.MANUAL_STACKING_ENABLED = !!el.checked; }
     cfg.MAP_TYPE = getString('cfg-map-type', cfg.MAP_TYPE);
+    cfg.VOID_DENSITY = normalizeVoidDensity(getNumber('cfg-void-density', cfg.VOID_DENSITY));
     cfg.GAME_MODE = getString('cfg-gamemode', cfg.GAME_MODE);
     cfg.MAP_VISIBILITY = getString('cfg-full-vis', cfg.MAP_VISIBILITY);
     cfg.CONFIG_MAX_POP = Math.max(1, Math.floor(getNumber('cfg-max-pop', cfg.CONFIG_MAX_POP)));
@@ -1147,6 +1158,7 @@ function applyMainMenuControlsToRuntimeState() {
     SHRINES_ENABLED = cfg.SHRINES_ENABLED !== undefined ? !!cfg.SHRINES_ENABLED : SHRINES_ENABLED;
     MANUAL_STACKING_ENABLED = cfg.MANUAL_STACKING_ENABLED !== undefined ? !!cfg.MANUAL_STACKING_ENABLED : MANUAL_STACKING_ENABLED;
     MAP_TYPE = cfg.MAP_TYPE;
+    VOID_DENSITY = normalizeVoidDensity(cfg.VOID_DENSITY);
     CONFIG_MAX_POP = cfg.CONFIG_MAX_POP;
     if (cfg.CONFIG_MAX_BUILDINGS) CONFIG_MAX_BUILDINGS = cfg.CONFIG_MAX_BUILDINGS;
     MAX_THING_LEVEL = prog.MAX_THING_LEVEL;

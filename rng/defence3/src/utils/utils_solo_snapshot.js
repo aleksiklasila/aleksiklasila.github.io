@@ -329,6 +329,7 @@ function applySoloScene(scene) {
         at = end;
     }
     if (simWasmInit()) simHeapFree(terrainRuns);
+    mapVoidVersion++;
     // (Cells as views of the scene's tile column: rebuildAreaDistanceCachesFromAreas copies them into the map's own.)
     const AM = S.areaMeta, AE = S.areaEnd, nA = AE.length;
     areas = new Array(nA);
