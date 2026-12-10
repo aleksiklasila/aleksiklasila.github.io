@@ -55,7 +55,7 @@ function _cellColumn(T, n, name) {
 }
 function initGrid() {
     _pageMapHeap = null; _mapAreas = null;
-    MAP_VOID = { share: 1, circleR: 0, rooms: null, pitch: 0 }; mapVoidVersion++;
+    mapVoidReset(); mapVoidVersion++;
     grid = [];
     areaIdGrid = [];
     workerReservedTiles = workerReservedTable();
@@ -164,11 +164,19 @@ function mapNoise(scale) {
 // after. Each map type has a shape of it, taken as the mines' are
 // (mapTakeByOrder): the density's share of the map's tiles; then every floor
 // tile reachable on foot from every other (mapVoidConnect). The mines' density
-// is a share of the tiles left (mapMineCounts).
+// is a share of the tiles left (mapMineCounts). The shapes follow the map's
+// own: its spawns and its mines' bodies are laid out first (pickPlayerSpawns
+// and generateResourceMinesMixed take them from here), and the void keeps
+// off them.
 //   share    the floor's share of the map's tiles
 //   circleR  the circle map's radius (its floor's), tiles
-//   rooms    the maze's rooms by its edge (its spawns), pitch its cells' size
-let MAP_VOID = { share: 1, circleR: 0, rooms: null, pitch: 0 };
+//   spawns   the spawns laid out with the void (the maze's rooms by its edge)
+//   pitch    the maze's cells' size
+//   bodies   the islands' islets, the solar system's sun and planets
+//   ringOut  the island's lagoon's outer radius (its spawns beyond it)
+function mapVoidReset() { MAP_VOID = { share: 1, circleR: 0, spawns: null, pitch: 0, bodies: null, ringOut: 0 }; }
+let MAP_VOID = null;
+mapVoidReset();
 // Bumped whenever a tile becomes void or stops being void (a new map, a
 // restored one): the static layers drawn from the void (renderer.js) follow it.
 let mapVoidVersion = 0;
@@ -180,10 +188,30 @@ function mapMineCounts() {
 
 function generateVoid(teamCount = 2) {
     const W = GRID_W, H = GRID_H, n = W * H, m = Math.min(W, H), cx = (W - 1) / 2, cy = (H - 1) / 2;
-    MAP_VOID = { share: 1, circleR: 0, rooms: null, pitch: 0 };
+    mapVoidReset();
     mapVoidVersion++;
-    const target = Math.round(n * normalizeVoidDensity(VOID_DENSITY) / 100);
+    const density = normalizeVoidDensity(VOID_DENSITY), target = Math.round(n * density / 100);
+    // (No void: nothing laid out early, nothing drawn from rng: the map as it
+    // was before there was void. The circle keeps its corners.)
+    if (target <= 0 && MAP_TYPE !== 'circle') return;
     const dc = (gx, gy) => detHypot(gx - cx, gy - cy);
+    // (The mines' layout by the floor the void will leave: mapMineLayout.)
+    MAP_VOID.share = 1 - density / 100;
+    const L = mapMineLayout(), [gold, astar] = mapMineCounts();
+    // keep: tiles the void never takes (spawns, bodies, causeways), marked
+    // before the order is asked (mapVoidKeep*).
+    const keep = new Uint8Array(n);
+    const keepDisc = (x, y, r) => {
+        for (let gy = Math.max(0, Math.floor(y - r)); gy <= Math.min(H - 1, Math.ceil(y + r)); gy++)
+            for (let gx = Math.max(0, Math.floor(x - r)); gx <= Math.min(W - 1, Math.ceil(x + r)); gx++)
+                if (detHypot(gx - x, gy - y) <= r) keep[gy * W + gx] = 1;
+    };
+    // (A causeway three tiles wide from a to b.)
+    const keepLine = (ax, ay, bx, by) => {
+        const len = Math.max(1, detHypot(bx - ax, by - ay));
+        for (let s = 0; s <= len; s += 0.5) keepDisc(ax + (bx - ax) * s / len, ay + (by - ay) * s / len, 1.5);
+    };
+    const keepSpawns = sp => { MAP_VOID.spawns = sp; for (const s of sp) keepDisc(s.gx, s.gy, SPAWN_OPEN + 2); };
     let order, whole = false;
     if (MAP_TYPE === 'circle') {
         // Void beyond the circle the map holds (its corners) whatever the
@@ -200,17 +228,92 @@ function generateVoid(teamCount = 2) {
         const nz = mapNoise(Math.max(8, m / 3));
         order = (gx, gy) => Math.abs(nz(gx, gy) - 0.5);
     } else if (MAP_TYPE === 'arena') {
-        // A lake in the middle, between the players.
-        const nz = mapNoise(Math.max(4, m / 10)), most = m * 0.28;
-        order = (gx, gy) => { const d = dc(gx, gy); return d > most ? Infinity : d / m + nz(gx, gy) * 0.12; };
+        // Eight pits around the middle, as the mines' wedges are; eight ways
+        // between them to the middle whatever the density; clear of the ring
+        // of mines and of the players.
+        keepSpawns(pickArenaPlayerSpawns(teamCount));
+        const ringR = m * 0.22, pits = [];
+        for (let i = 0; i < 8; i++) { const a = Math.PI / 8 + i * Math.PI / 4; pits.push([cx + detCos(a) * ringR, cy + detSin(a) * ringR]); }
+        for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; keepLine(cx, cy, cx + detCos(a) * m, cy + detSin(a) * m); }
+        const band = L.arenaRing + 3, nz = mapNoise(Math.max(3, m / 24));
+        order = (gx, gy) => {
+            if (Math.min(gx, gy, W - 1 - gx, H - 1 - gy) <= band) return Infinity;
+            let o = Infinity;
+            for (const [x, y] of pits) o = Math.min(o, detHypot(gx - x, gy - y));
+            return o + nz(gx, gy) * 2;
+        };
+    } else if (MAP_TYPE === 'island') {
+        // The island a lagoon around it, crossed by a causeway to every
+        // player (beyond it), the land a sea around it (in from the corners).
+        const rm0 = L.islandR + 2, wmax = Math.max(3, Math.min(6, Math.round(m * 0.045)));
+        MAP_VOID.ringOut = rm0 + wmax;
+        const sp = pickIslandPlayerSpawns(teamCount);
+        keepSpawns(sp);
+        for (const s of sp) keepLine(cx, cy, s.gx, s.gy);
+        const nz = mapNoise(Math.max(4, m / 10)), coast = m * 0.71;
+        order = (gx, gy) => {
+            const d = dc(gx, gy);
+            if (d < rm0) return Infinity;
+            if (d <= rm0 + wmax) return (d - rm0) / 2;
+            return d < rm0 + wmax + 3 ? Infinity : Math.max(0, coast - d) + nz(gx, gy) * m * 0.12;
+        };
+    } else if (MAP_TYPE === 'islands') {
+        // Every player's land an island of its own: straits between the
+        // players (along the line halfway between them), off their islets,
+        // fords where the lines between neighbours cross them.
+        const sp = pickIslandsPlayerSpawns(teamCount);
+        keepSpawns(sp);
+        MAP_VOID.bodies = mapIsletBodies(sp, L, gold, astar);
+        for (const b of MAP_VOID.bodies) keepDisc(b.cx, b.cy, Math.min(b.most, b.r * 1.2) + 2);
+        const around = sp.slice().sort((a, b) => detAtan2(a.gy - cy, a.gx - cx) - detAtan2(b.gy - cy, b.gx - cx));
+        for (let i = 0; i < around.length; i++) {
+            const a = around[i], b = around[(i + 1) % around.length];
+            if (around.length === 2 && i === 1) break;
+            keepLine(a.gx, a.gy, b.gx, b.gy);
+            if (around.length === 2) {
+                // (Two players: two more fords, to either side.)
+                const len = Math.max(1, detHypot(b.gx - a.gx, b.gy - a.gy)), px = -(b.gy - a.gy) / len * m * 0.3, py = (b.gx - a.gx) / len * m * 0.3;
+                keepLine(a.gx + px, a.gy + py, b.gx + px, b.gy + py); keepLine(a.gx - px, a.gy - py, b.gx - px, b.gy - py);
+            }
+        }
+        const nz = mapNoise(Math.max(4, m / 8));
+        order = (gx, gy) => {
+            let d1 = Infinity, d2 = Infinity;
+            for (const s of sp) { const d = detHypot(gx - s.gx, gy - s.gy); if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d; }
+            return (d2 - d1) / 2 + nz(gx, gy) * m * 0.08;
+        };
+    } else if (MAP_TYPE === 'solar_system') {
+        // Space: asteroid belts between the orbits, broken (ways through),
+        // and deep space in the corners beyond the outer orbit.
+        const sp = pickEdgePlayerSpawns(teamCount);
+        keepSpawns(sp);
+        MAP_VOID.bodies = mapSolarBodies(L, gold, astar);
+        for (const b of MAP_VOID.bodies) keepDisc(b.cx, b.cy, Math.min(b.most, b.r * 1.2) + 2);
+        const half = Math.max(4, L.mapMin / 2 - L.margin - 1), belts = [0.4, 0.61, 0.82].map(f => f * half), beltMost = half * 0.07;
+        const gaps = mapNoise(Math.max(3, m / 10)), nz = mapNoise(Math.max(3, m / 20)), corner = m * 0.71;
+        order = (gx, gy) => {
+            const d = dc(gx, gy);
+            let o = Math.max(0, corner - d) + nz(gx, gy) * m * 0.05;
+            if (gaps(gx, gy) > 0.38) for (const b of belts) { const e = Math.abs(d - b); if (e <= beltMost) o = Math.min(o, e + nz(gx, gy)); }
+            return o;
+        };
+    } else if (MAP_TYPE === 'crossroads') {
+        // Lakes in the corners, between the fields: the land a cross, the
+        // roads of mines down its middle.
+        keepSpawns(pickCrossroadsPlayerSpawns(teamCount));
+        const arm = L.armHalf + 3, nz = mapNoise(Math.max(4, m / 10));
+        order = (gx, gy) => {
+            if (Math.min(Math.abs(gx - cx), Math.abs(gy - cy)) <= arm) return Infinity;
+            return detHypot(Math.min(gx, W - 1 - gx), Math.min(gy, H - 1 - gy)) + nz(gx, gy) * m * 0.12;
+        };
     } else {
-        // Lakes anywhere.
-        order = mapNoise(Math.max(5, m / 6));
+        // Random: lakes and ponds of every size anywhere but by the players.
+        keepSpawns(pickRandomPlayerSpawns(teamCount));
+        const big = mapNoise(Math.max(6, m / 5)), small = mapNoise(Math.max(3, m / 14));
+        order = (gx, gy) => Math.min(big(gx, gy), small(gx, gy) + 0.1);
     }
-    if (target > 0 || MAP_TYPE === 'circle') {
-        for (const t of mapTakeByOrder(order, target, 0, null, whole)) cellType[t] = TYPE_VOID;
-        mapVoidConnect();
-    }
+    for (const t of mapTakeByOrder(order, target, 0, (gx, gy) => keep[gy * W + gx] === 1, whole)) cellType[t] = TYPE_VOID;
+    mapVoidConnect();
     let free = 0;
     for (let t = 0; t < n; t++) if (cellType[t] === TYPE_FLOOR) free++;
     MAP_VOID.share = n > 0 ? free / n : 1;
@@ -259,7 +362,7 @@ function mazeVoidOrder(teamCount) {
         const ang = Math.PI / 4 + Math.PI * 2 * i / Math.max(2, Math.min(8, teamCount));
         rooms.push({ gx: Math.round(cx + detCos(ang) * ringR), gy: Math.round(cy + detSin(ang) * ringR) });
     }
-    MAP_VOID.rooms = rooms; MAP_VOID.pitch = Math.min(px, py);
+    MAP_VOID.spawns = rooms; MAP_VOID.pitch = Math.min(px, py);
     const most = Math.min(px, py) / 2 - 1.25;
     return (gx, gy) => {
         if (detHypot(gx - cx, gy - cy) <= plazaR) return Infinity;
@@ -386,8 +489,6 @@ function generateResourceMinesMixed() {
     // (A body grows to its `most` tiles of radius at most.)
     let bodyOrder = (gx, gy) => { let [body, d] = nearestBody(gx, gy); return d * body.r > body.most ? Infinity : d + jitter(0.02); };
     let bodyScore = (gx, gy) => { let [body, d] = nearestBody(gx, gy); let rim = Math.min(1, d) * 0.4; return body.astar ? 1 - rim : rim; };
-    // (A radius whose discs, n of them, hold `count` tiles together.)
-    let discRadius = (count, n) => Math.max(1.2, Math.sqrt(Math.max(1, count) / Math.max(1, n) / Math.PI));
     let order, score;
 
     if (MAP_TYPE === 'arena') {
@@ -402,47 +503,11 @@ function generateResourceMinesMixed() {
         order = (gx, gy) => { let d = detHypot(gx - centerX, gy - centerY); return d > L.islandMost ? Infinity : d + jitter(0.9); };
         score = (gx, gy) => { let t = detHypot(gx - centerX, gy - centerY) / band; return 1 - (t - Math.floor(t)) + jitter(0.01); };
     } else if (MAP_TYPE === 'islands') {
-        // Every player has four islets around a point between its spawn and
-        // the centre, each of one resource (two and two, across from each
-        // other), bigger with more mines.
-        let anchors = (spawnTiles && spawnTiles.length > 0) ? spawnTiles : pickEdgePlayerSpawns(2);
-        let rG = discRadius(totalGold, anchors.length * 2), rA = discRadius(totalAstar, anchors.length * 2);
-        rG = Math.min(rG, L.mapMin * 0.13); rA = Math.min(rA, L.mapMin * 0.13);
-        let reach = (rG + rA) * 0.72 + 1.5;
-        bodies = [];
-        for (let sp of anchors) {
-            // (The same way off for every player, toward the centre: far
-            // enough that no islet is cut off by the map's edge, from a
-            // corner either, while there is room.)
-            let room = (reach + Math.max(rG, rA) + margin + 1) * Math.SQRT2, toCentre = detHypot(centerX - sp.gx, centerY - sp.gy);
-            let along = Math.min(room, toCentre * 0.9) / Math.max(1, toCentre);
-            let cx = sp.gx + (centerX - sp.gx) * along, cy = sp.gy + (centerY - sp.gy) * along;
-            let toward = detAtan2(centerY - cy, centerX - cx) + Math.PI / 4;
-            for (let i = 0; i < 4; i++) {
-                let astar = totalAstar > 0 && (totalGold <= 0 || i % 2 === 1), ang = toward + i * Math.PI / 2;
-                bodies.push({ cx: cx + detCos(ang) * reach, cy: cy + detSin(ang) * reach, r: astar ? rA : rG, astar, most: L.mapMin * 0.13 });
-            }
-        }
+        // (The islets laid out with the void, if it was: mapIsletBodies.)
+        bodies = MAP_VOID.bodies || mapIsletBodies((spawnTiles && spawnTiles.length > 0) ? spawnTiles : pickEdgePlayerSpawns(2), L, totalGold, totalAstar);
         order = bodyOrder; score = bodyScore;
     } else if (MAP_TYPE === 'solar_system') {
-        // A sun of energy in the middle and planets on four orbits, each of
-        // one resource (\u2605 and energy in turn along an orbit), all
-        // bigger with more mines.
-        let half = Math.max(4, L.mapMin / 2 - margin - 1);
-        let orbits = [[0.3, 4], [0.5, 6], [0.72, 8], [0.92, 10]];
-        let planets = 0; for (let [, n] of orbits) planets += n;
-        let astarPlanets = totalAstar > 0 ? (totalGold > 0 ? planets / 2 : planets) : 0, goldPlanets = planets - astarPlanets;
-        let sunGold = totalGold > 0 ? Math.round(totalGold * (goldPlanets > 0 ? 0.45 : 1)) : 0;
-        let rSun = discRadius(sunGold > 0 ? sunGold : totalAstar * 0.3, 1);
-        let rG = discRadius(totalGold - sunGold, goldPlanets), rA = discRadius(sunGold > 0 ? totalAstar : totalAstar * 0.7, astarPlanets);
-        bodies = [{ cx: centerX, cy: centerY, r: rSun, astar: totalGold <= 0, most: L.mapMin * 0.16 }];
-        for (let [at, n] of orbits) {
-            let phase = rng() * Math.PI * 2;
-            for (let i = 0; i < n; i++) {
-                let astar = totalAstar > 0 && (totalGold <= 0 || i % 2 === 0), ang = phase + i * Math.PI * 2 / n;
-                bodies.push({ cx: centerX + detCos(ang) * half * at, cy: centerY + detSin(ang) * half * at, r: astar ? rA : rG, astar, most: L.mapMin * 0.07 });
-            }
-        }
+        bodies = MAP_VOID.bodies || mapSolarBodies(L, totalGold, totalAstar);
         order = bodyOrder; score = bodyScore;
     } else if (MAP_TYPE === 'crossroads') {
         // Two roads of mines crossing in the middle, thicker with more
@@ -499,6 +564,56 @@ function generateResourceMinesMixed() {
         cellType[(grid[t.gy][t.gx]) - 1] = TYPE_WALL;
         if (typeof simMoveTileTypeChanged === 'function') simMoveTileTypeChanged(t.gx, t.gy);
     }
+}
+
+// The bodies the islands' and the solar system's mines grow as (their
+// centres, radii, resource, most radius), laid out before the void when there
+// is void (it keeps off them) and before the mines otherwise.
+// (A radius whose discs, n of them, hold `count` tiles together.)
+function mapDiscRadius(count, n) { return Math.max(1.2, Math.sqrt(Math.max(1, count) / Math.max(1, n) / Math.PI)); }
+
+// Islands: every player has four islets around a point between its spawn and
+// the centre, each of one resource (two and two, across from each other),
+// bigger with more mines.
+function mapIsletBodies(anchors, L, totalGold, totalAstar) {
+    let rG = Math.min(mapDiscRadius(totalGold, anchors.length * 2), L.mapMin * 0.13), rA = Math.min(mapDiscRadius(totalAstar, anchors.length * 2), L.mapMin * 0.13);
+    let reach = (rG + rA) * 0.72 + 1.5, bodies = [];
+    for (let sp of anchors) {
+        // (The same way off for every player, toward the centre: far enough
+        // that no islet is cut off by the map's edge, from a corner either,
+        // while there is room.)
+        let room = (reach + Math.max(rG, rA) + L.margin + 1) * Math.SQRT2, toCentre = detHypot(L.cx - sp.gx, L.cy - sp.gy);
+        let along = Math.min(room, toCentre * 0.9) / Math.max(1, toCentre);
+        let cx = sp.gx + (L.cx - sp.gx) * along, cy = sp.gy + (L.cy - sp.gy) * along;
+        let toward = detAtan2(L.cy - cy, L.cx - cx) + Math.PI / 4;
+        for (let i = 0; i < 4; i++) {
+            let astar = totalAstar > 0 && (totalGold <= 0 || i % 2 === 1), ang = toward + i * Math.PI / 2;
+            bodies.push({ cx: cx + detCos(ang) * reach, cy: cy + detSin(ang) * reach, r: astar ? rA : rG, astar, most: L.mapMin * 0.13 });
+        }
+    }
+    return bodies;
+}
+
+// Solar system: a sun of energy in the middle and planets on four orbits,
+// each of one resource (★ and energy in turn along an orbit), all bigger
+// with more mines.
+function mapSolarBodies(L, totalGold, totalAstar) {
+    let half = Math.max(4, L.mapMin / 2 - L.margin - 1);
+    let orbits = [[0.3, 4], [0.5, 6], [0.72, 8], [0.92, 10]];
+    let planets = 0; for (let [, n] of orbits) planets += n;
+    let astarPlanets = totalAstar > 0 ? (totalGold > 0 ? planets / 2 : planets) : 0, goldPlanets = planets - astarPlanets;
+    let sunGold = totalGold > 0 ? Math.round(totalGold * (goldPlanets > 0 ? 0.45 : 1)) : 0;
+    let rSun = mapDiscRadius(sunGold > 0 ? sunGold : totalAstar * 0.3, 1);
+    let rG = mapDiscRadius(totalGold - sunGold, goldPlanets), rA = mapDiscRadius(sunGold > 0 ? totalAstar : totalAstar * 0.7, astarPlanets);
+    let bodies = [{ cx: L.cx, cy: L.cy, r: rSun, astar: totalGold <= 0, most: L.mapMin * 0.16 }];
+    for (let [at, n] of orbits) {
+        let phase = rng() * Math.PI * 2;
+        for (let i = 0; i < n; i++) {
+            let astar = totalAstar > 0 && (totalGold <= 0 || i % 2 === 0), ang = phase + i * Math.PI * 2 / n;
+            bodies.push({ cx: L.cx + detCos(ang) * half * at, cy: L.cy + detSin(ang) * half * at, r: astar ? rA : rG, astar, most: L.mapMin * 0.07 });
+        }
+    }
+    return bodies;
 }
 
 // Every player starts near both resources (when the map has both): each
@@ -690,7 +805,8 @@ function pickIslandPlayerSpawns(teamCount = 2) {
     let centerX = (GRID_W - 1) / 2;
     let centerY = (GRID_H - 1) / 2;
     // (Outside the island, however big the density made it.)
-    let radius = Math.max(6, Math.floor(Math.min(GRID_W, GRID_H) * 0.34), Math.min(Math.floor(Math.min(GRID_W, GRID_H) / 2) - 3, mapMineLayout().islandR + 5));
+    // (And beyond the lagoon round it, generateVoid.)
+    let radius = Math.max(6, Math.floor(Math.min(GRID_W, GRID_H) * 0.34), Math.min(Math.floor(Math.min(GRID_W, GRID_H) / 2) - 3, Math.max(mapMineLayout().islandR + 5, MAP_VOID.ringOut + SPAWN_CLEAR + 3)));
     let picks = [];
     for (let i = 0; i < teamCount; i++) {
         let ang = (Math.PI * 2 * i) / teamCount;
@@ -839,8 +955,8 @@ function pickCirclePlayerSpawns(teamCount = 2) {
 }
 
 function pickPlayerSpawns(teamCount = 2) {
-    // (The maze's rooms by its edge: generateVoid kept them open.)
-    if (MAP_TYPE === 'maze' && MAP_VOID.rooms && MAP_VOID.rooms.length >= teamCount) return MAP_VOID.rooms.slice(0, teamCount).map(r => ({ gx: r.gx, gy: r.gy }));
+    // (Laid out with the void, which kept off them: generateVoid.)
+    if (MAP_VOID.spawns && MAP_VOID.spawns.length >= teamCount) return MAP_VOID.spawns.slice(0, teamCount).map(r => ({ gx: r.gx, gy: r.gy }));
     if (MAP_TYPE === 'circle') return pickCirclePlayerSpawns(teamCount);
     if (MAP_TYPE === 'crossroads') return pickCrossroadsPlayerSpawns(teamCount);
     if (MAP_TYPE === 'arena') return pickArenaPlayerSpawns(teamCount);

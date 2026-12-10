@@ -6,7 +6,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const H = require('./net-harness.cjs');
-const TYPES = process.argv.slice(2).length ? process.argv.slice(2) : ['maze', 'circle', 'rivers'];
+const TYPES = process.argv.slice(2).length ? process.argv.slice(2) : ['random', 'arena', 'island', 'islands', 'solar_system', 'crossroads', 'circle', 'maze', 'rivers'];
 (async () => {
     for (const type of TYPES) {
         const world = new H.World({ seed: 7 });

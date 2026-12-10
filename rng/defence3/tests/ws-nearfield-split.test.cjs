@@ -62,12 +62,13 @@ const CONTROLS = { ...H.SMALL_MATCH_CONTROLS, 'cfg-mapsize': '64' };
     host.eval('__scratch.place(12)');
     await world.run(1500);
     const rounds = [];
-    for (let r = 0; r < 8; r++) {
-        // (Some placed, some destroyed, now and then many at once: the whole form then.)
+    for (let r = 0; r < 14; r++) {
+        // (Some placed, some destroyed, now and then many at once: the whole form then. From round 8 many
+        // spawners, several destroyed a round: big cleared cells with many spawners at their edges.)
         const ch = JSON.parse(host.eval(`(() => {
-            const many = ${r} === 5, placed = __scratch.place(many ? 20 : 1 + __scratch.rand(3));
+            const many = ${r} === 5 || ${r} === 8, dense = ${r} > 8, placed = __scratch.place(${r} === 8 ? 48 : many ? 20 : dense ? __scratch.rand(4) : 1 + __scratch.rand(3));
             const L = __scratch.spawners(); let gone = 0;
-            for (let k = 0; k < (many ? 10 : 1 + __scratch.rand(2)) && L.length > 2; k++) { const i = __scratch.rand(L.length); destroyBuilding(L[i]); L.splice(i, 1); gone++; }
+            for (let k = 0; k < (many ? 10 : dense ? 3 + __scratch.rand(6) : 1 + __scratch.rand(2)) && L.length > 2; k++) { const i = __scratch.rand(L.length); destroyBuilding(L[i]); L.splice(i, 1); gone++; }
             return JSON.stringify({ placed, gone });
         })()`));
         await world.run(1200);

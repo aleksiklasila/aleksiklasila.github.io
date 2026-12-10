@@ -6346,7 +6346,7 @@ function startGame() {
     // at 1M units, collected mid-game in 37-65 ms major GCs. Only the rows the
     // scene's terrain is written into.)
     let teams = (activeTeamIds && activeTeamIds.length > 0) ? activeTeamIds : [0, 1];
-    if (startGameSkipMap) { areas = []; areaIdGrid = Array.from({ length: GRID_H }, () => new Int32Array(GRID_W).fill(-1)); }
+    if (startGameSkipMap) { mapVoidReset(); areas = []; areaIdGrid = Array.from({ length: GRID_H }, () => new Int32Array(GRID_W).fill(-1)); }
     // (The void before the areas: an area is all void or all floor. map.js.)
     else { generateVoid(teams.length); generateAreas(); }
     // Apply capacities before resource generation creates any structure rows.

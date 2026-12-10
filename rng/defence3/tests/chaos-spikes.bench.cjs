@@ -49,6 +49,9 @@ for(const k of Object.keys(counts))if(k.startsWith('unit:')&&k!=='unit:king'){
 require('./menu-limits.cjs').settings(data,{population:num('population',Math.ceil(count/2)),map:num('map',1024)});
 const controls={...H.SMALL_MATCH_CONTROLS};
 for(const group of ['numbers','selects','checkboxes'])for(const [k,v] of Object.entries(data.lobby[group]||{}))controls[k]=typeof v==='boolean'?v:String(v);
+// --void=N: N % of the map void (map.js generateVoid; the fixture predates void: 0).
+// (Its editable config too: one with a map type and no VOID_DENSITY means none, data_dynamic.js.)
+if(process.argv.some(a=>a.startsWith('--void='))){controls['cfg-void-density']=String(num('void',0));data.editableConfig.config={...data.editableConfig.config,VOID_DENSITY:num('void',0)};}
 const world=new H.World({controls}),inst=world.spawn('chaos-spikes',{controls,simWorker:false});
 // (A real clock for code evaluated in the game (RESTORE_JS, --step-eval): its performance.now() is the harness's virtual one.)
 inst.scratch.realNow=()=>performance.now();
@@ -69,7 +72,7 @@ if(liveHeapSession){liveHeapSession.connect();await new Promise((resolve,reject)
 console.log('Starting mixed chaos',count,'units');
 inst.eval('SIM_IN_WORKER=true;startSoloGame();');
 if(process.argv.includes('--no-delta'))inst.eval('SPATIAL_INDEX_DELTA=false');
-const limits=inst.eval('({population:getConfiguredMaxPop(),buildings:getPlayerStructureLimit(),map:GRID_W,slots:_simUnitState.cap})');
+const limits=inst.eval('({population:getConfiguredMaxPop(),buildings:getPlayerStructureLimit(),map:GRID_W,slots:_simUnitState.cap,voidShare:typeof MAP_VOID!=="undefined"&&MAP_VOID?+(1-MAP_VOID.share).toFixed(4):0})');
 const options={mode:'mega',buildings:5000,level:6,towerSites:1500,collectorBuildings:600,structures:Math.min(structures,limits.buildings*2),layout,rallyMix:process.argv.includes('--rally-mix')};
 console.log('Menu limits',JSON.stringify(limits));
 const setup=JSON.parse(inst.eval(`JSON.stringify(${chaos.setup(options)})`));

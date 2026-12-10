@@ -231,27 +231,50 @@ fn word_mask(a:i32,b:i32,word:i32)->u32 {
     let lo=a.max(word*32)-word*32; let hi=b.min(word*32+31)-word*32;
     if lo>hi || lo>31 || hi<0 { 0 } else { (u32::MAX << lo) & (u32::MAX >> (31-hi)) }
 }
+/// The tiles a ground unit may not stand on (mv.wall: walls, structures, void), for a place's centre: null, none.
+/// (A ground unit's place found by its footprint alone stood in the void, or in a wall: the crowded starting armies of
+/// a void map, ~8% of them, stood in the void for good. k_rz_cplace's births test the same.)
+#[derive(Clone,Copy)]
+pub(crate) struct WallChk { pub wall:*const u8, pub gw:i32, pub tsh:u32 }
+impl WallChk {
+    #[inline(always)] pub(crate) fn none()->WallChk{WallChk{wall:core::ptr::null(),gw:0,tsh:0}}
+    /// From occ_spawn's arguments: the walls' encoded address (0 none), GRID_W, cells a tile (a power of two).
+    unsafe fn new(wall:u32,gw:i32,ctile:i32)->WallChk {
+        if wall==0 {return WallChk::none();}
+        WallChk::raw(waddr(wall) as *const u8,gw,ctile)
+    }
+    /// The same from the walls' pointer (null: none).
+    pub(crate) fn raw(wall:*const u8,gw:i32,ctile:i32)->WallChk {
+        if wall.is_null()||gw<=0||ctile<=0 {return WallChk::none();}
+        WallChk{wall,gw,tsh:ctile.trailing_zeros()}
+    }
+    #[inline(always)]
+    unsafe fn ok(&self,x:i32,y:i32)->bool {
+        self.wall.is_null() || x<0 || y<0 || *self.wall.add((((y>>OCC_SH)>>self.tsh)*self.gw+((x>>OCC_SH)>>self.tsh)) as usize)==0
+    }
+}
 /// A spawn's footprint place (occ_spawn's search, nothing marked): the free place nearest (x, y) by rings of cells, at most
-/// search rings out; None when there is none. (spr.rs k_spawn_births: the place found before the slot is taken.)
-pub(crate) unsafe fn occ_find(bits:*mut u32,mask:*const i8,w:i32,h:i32,stride:i32,cell:i32,planes:i32,x:i32,y:i32,fw:i32,layer:i32,search:i32)->Option<(i32,i32)> {
+/// search rings out, its centre not on a wall (wc); None when there is none. (spr.rs k_spawn_births: the place found
+/// before the slot is taken.)
+pub(crate) unsafe fn occ_find(bits:*mut u32,mask:*const i8,w:i32,h:i32,stride:i32,cell:i32,planes:i32,x:i32,y:i32,fw:i32,layer:i32,search:i32,wc:WallChk)->Option<(i32,i32)> {
     let g=mkgrid(bits,mask,w,h,stride,cell,planes,core::ptr::null_mut(),true);
     let (fw,layer)=(fw.max(1).min(OCC_WMAX),layer.max(0).min(planes-1));
     // (The first rings place by place: most spawns find a place there. Past them, the window at once.)
     if search>OCC_NEAR && search<=OCC_WIN_S && x>=0 && y>=0 {
-        if let Some(p)=find_rings(&g,x,y,fw,layer,OCC_NEAR) { return Some(p); }
-        return find_win64(&g,x,y,fw,layer,search);
+        if let Some(p)=find_rings(&g,x,y,fw,layer,OCC_NEAR,wc) { return Some(p); }
+        return find_win64(&g,x,y,fw,layer,search,wc);
     }
-    find_rings(&g,x,y,fw,layer,search)
+    find_rings(&g,x,y,fw,layer,search,wc)
 }
 /// occ_find as a test of each place in turn (the reference: occ_find_cmp).
-unsafe fn find_rings(g:&Grid,x:i32,y:i32,fw:i32,layer:i32,search:i32)->Option<(i32,i32)> {
+unsafe fn find_rings(g:&Grid,x:i32,y:i32,fw:i32,layer:i32,search:i32,wc:WallChk)->Option<(i32,i32)> {
     let cell=OCC_CELL;
-    if free(g,x,y,fw,layer,0,0,0,-1) {return Some((x,y));}
+    if wc.ok(x,y) && free(g,x,y,fw,layer,0,0,0,-1) {return Some((x,y));}
     for d in 1..=search {
         for dy in -d..=d {for dx in -d..=d {
             if dx.abs()!=d && dy.abs()!=d {continue;}
             let (tx,ty)=(x+dx*cell,y+dy*cell);
-            if free(g,tx,ty,fw,layer,0,0,0,-1){return Some((tx,ty));}
+            if wc.ok(tx,ty) && free(g,tx,ty,fw,layer,0,0,0,-1){return Some((tx,ty));}
         }}
     }
     None
@@ -284,7 +307,7 @@ const WIN_ROWS:usize=2*OCC_WIN_S as usize+OCC_WMAX as usize;
 /// occ_find over the whole window at once: for every anchor search rings around (x, y)'s, whether its footprint is
 /// taken (the window's map rows spread by the width once, 32 anchors a word; an anchor row the OR of its w footprint
 /// rows), then the rings in occ_find's order.
-unsafe fn find_win64(g:&Grid,x:i32,y:i32,fw:i32,layer:i32,search:i32)->Option<(i32,i32)> {
+unsafe fn find_win64(g:&Grid,x:i32,y:i32,fw:i32,layer:i32,search:i32,wc:WallChk)->Option<(i32,i32)> {
     let (ax0,ay0)=(anchor(g,x,fw),anchor(g,y,fw));
     let n=2*search+1;let nch=(n+31)>>5;let rows=n+fw-1;
     let mut blk=[0u32;3*(2*OCC_WIN_S as usize+1)];
@@ -295,11 +318,12 @@ unsafe fn find_win64(g:&Grid,x:i32,y:i32,fw:i32,layer:i32,search:i32)->Option<(i
     for j in 0..n { for dy in 0..fw { let t=j+dy; for ch in 0..nch {
         *blk.get_unchecked_mut((j*3+ch) as usize)|=*sp.get_unchecked((t*3+ch) as usize);
     }}}
-    ring_scan(&blk,search,x,y,OCC_CELL)
+    ring_scan(&blk,search,x,y,OCC_CELL,wc)
 }
 /// The first free centre in occ_find's order (rings out; in a ring by row, then column) of the blocked bits (rows of
-/// three words, centre (search, search)): a ring's first and last rows as words, its sides as two bits a row.
-unsafe fn ring_scan(blk:&[u32],search:i32,x:i32,y:i32,cell:i32)->Option<(i32,i32)> {
+/// three words, centre (search, search)), not on a wall (wc): a ring's first and last rows as words, its sides as two
+/// bits a row.
+unsafe fn ring_scan(blk:&[u32],search:i32,x:i32,y:i32,cell:i32,wc:WallChk)->Option<(i32,i32)> {
     let bit=|i:i32,j:i32|->bool { (*blk.get_unchecked((j*3+(i>>5)) as usize)>>(i&31))&1!=0 };
     // The lowest free column of row j in [a, b].
     let first=|j:i32,a:i32,b:i32|->i32 {
@@ -313,17 +337,26 @@ unsafe fn ring_scan(blk:&[u32],search:i32,x:i32,y:i32,cell:i32)->Option<(i32,i32
         -1
     };
     let s=search;
-    if !bit(s,s) { return Some((x,y)); }
+    // (Row j's free places in columns [a, b], in order: the first off the walls.)
+    let row=|j:i32,a:i32,b:i32,yy:i32|->Option<(i32,i32)> {
+        let mut a=a;
+        loop {
+            let c=first(j,a,b);
+            if c<0 { return None; }
+            let p=(x+(c-s)*cell,yy);
+            if wc.ok(p.0,p.1) { return Some(p); }
+            a=c+1;
+        }
+    };
+    if !bit(s,s) && wc.ok(x,y) { return Some((x,y)); }
     for d in 1..=s {
-        let c=first(s-d,s-d,s+d);
-        if c>=0 { return Some((x+(c-s)*cell,y-d*cell)); }
+        if let Some(p)=row(s-d,s-d,s+d,y-d*cell) { return Some(p); }
         for dy in 1-d..d {
             let j=s+dy;
-            if !bit(s-d,j) { return Some((x-d*cell,y+dy*cell)); }
-            if !bit(s+d,j) { return Some((x+d*cell,y+dy*cell)); }
+            if !bit(s-d,j) && wc.ok(x-d*cell,y+dy*cell) { return Some((x-d*cell,y+dy*cell)); }
+            if !bit(s+d,j) && wc.ok(x+d*cell,y+dy*cell) { return Some((x+d*cell,y+dy*cell)); }
         }
-        let c=first(s+d,s-d,s+d);
-        if c>=0 { return Some((x+(c-s)*cell,y+d*cell)); }
+        if let Some(p)=row(s+d,s-d,s+d,y+d*cell) { return Some(p); }
     }
     None
 }
@@ -334,9 +367,9 @@ pub unsafe extern "C" fn occ_find_cmp(bits:u32,mask:u32,w:i32,h:i32,stride:i32,c
     let (b,m)=(waddr(bits) as *mut u32,waddr(mask) as *const i8);
     let o=waddr(out) as *mut i32;
     let pk=|p:Option<(i32,i32)>|p.map_or(-1,|(a,c)|a*65536+c);
-    *o=pk(occ_find(b,m,w,h,stride,cell,planes,x,y,fw,layer,search));
+    *o=pk(occ_find(b,m,w,h,stride,cell,planes,x,y,fw,layer,search,WallChk::none()));
     let g=mkgrid(b,m,w,h,stride,cell,planes,core::ptr::null_mut(),true);
-    *o.add(1)=pk(find_rings(&g,x,y,fw.max(1).min(OCC_WMAX),layer.max(0).min(planes-1),search));
+    *o.add(1)=pk(find_rings(&g,x,y,fw.max(1).min(OCC_WMAX),layer.max(0).min(planes-1),search,WallChk::none()));
 }
 /// The footprint marked at (x, y) and slot s's record written (occ_spawn's end). Its blocked-steps count (the top
 /// byte) starts at zero, as the births' records (birth.rs): kept, a unit took the count its slot's last unit left
@@ -348,11 +381,13 @@ pub(crate) unsafe fn occ_mark(bits:*mut u32,mask:*const i8,rec:*mut i32,w:i32,h:
     let p=rec.add(s*4);
     *p=x;*p.add(1)=y;*p.add(2)=(fw&255)|((layer&255)<<8)|(1<<16);
 }
+/// A unit's footprint placed (a spawn, a jump): at the free place nearest (x, y) (occ_find); a ground unit's centre off
+/// the walls (wall: mv.wall's encoded address, 0 none; gw GRID_W, ctile cells a tile). 0: no room.
 #[no_mangle]
 pub unsafe extern "C" fn occ_spawn(bits:u32,mask:u32,rec:u32,
-    w:i32,h:i32,stride:i32,cell:i32,planes:i32,s:i32,x:i32,y:i32,fw:i32,layer:i32,search:i32)->i32 {
+    w:i32,h:i32,stride:i32,cell:i32,planes:i32,s:i32,x:i32,y:i32,fw:i32,layer:i32,search:i32,wall:u32,gw:i32,ctile:i32)->i32 {
     let (b,m)=(waddr(bits) as *mut u32,waddr(mask) as *const i8);
-    match occ_find(b,m,w,h,stride,cell,planes,x,y,fw,layer,search) {
+    match occ_find(b,m,w,h,stride,cell,planes,x,y,fw,layer,search,WallChk::new(wall,gw,ctile)) {
         Some((tx,ty))=>{occ_mark(b,m,waddr(rec) as *mut i32,w,h,stride,cell,planes,s as usize,tx,ty,fw,layer);1}
         None=>0,
     }
@@ -1246,7 +1281,8 @@ pub unsafe extern "C" fn k_occ_rebuild(a: u32, _chunk: i32) {
             layer = l.min(planes - 1);
         }
         let (ux, uy) = (*x.add(s), *y.add(s));
-        match occ_find(bits, mask, w, h, stride, cell, planes, ux, uy, fw, layer, 32) {
+        // (No walls: a restore lays its units out where the running peers have them.)
+        match occ_find(bits, mask, w, h, stride, cell, planes, ux, uy, fw, layer, 32, WallChk::none()) {
             Some((tx, ty)) => {
                 occ_mark(bits, mask, rec, w, h, stride, cell, planes, s, tx, ty, fw, layer);
                 if tx != ux || ty != uy {

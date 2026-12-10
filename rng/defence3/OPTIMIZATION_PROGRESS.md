@@ -13501,3 +13501,70 @@ across).
 The regression set (r11: 21 movement tests and 13 occupancy/determinism smoke tests) passes; the binary's hash is
 0a70233f0332e4ab. Nothing is left open from rounds 1-4. Later loops could try denser scenes (300+ a side, mixed
 orders at a junction) and measure the movement kernels' timing once the machine is quiet.
+
+## 2026-12-09 - void tiles: benchmarks, units placed on void, the near-field refill spike
+
+Void tiles (`TYPE_VOID`, the `VOID_DENSITY` setting) were benchmarked against matches without void. The workload is
+the large mixed chaos match: `tests/chaos-spikes.bench.cjs --population=524288 --units=1000000 --structures=65536
+--map=1024 --helpers=11 --dk=1`, and `--void=N` sets the density. Raw rows and scripts are in
+`tests/test-runs/void-bench-20261209/` (`summary.cjs`, `phases.cjs`). The `invalid-novoid/` folder holds the first
+void runs, which had no void at all (see the bench fix below).
+
+Bench fix: `--void` did nothing. The fixture's editable config (MAP_TYPE without VOID_DENSITY) reset the density to
+0, and the setting sits under `.config`. The bench now writes VOID_DENSITY there as well, and the `Menu limits` line
+prints `voidShare`.
+
+Without void, the void work costs nothing. Base (HEAD) and current builds had the same population and means within
+run noise (73.5-74.2 against 73.6 ms mean at ~309k units).
+
+**Units on void and walls.** At 15 % and 40 % void, `unitEventsRun` grew from 3.4 to 5.5 and 8.0 ms. Almost all of
+it was `pendingPathNoWayEvents`: ~2,150 no-way events a tick and ~51k units waiting on pending targets
+(`Pp::approach`, `unit_comp`). About 152k ground units stood on void. A plain 20k-a-team match had 2,938, and 29
+stood on walls even before void existed.
+- The cause: occupancy relocation (`occ.rs occ_find`: `find_rings`, `find_win64`, `ring_scan`) only checked unit
+  footprints.
+- The fix: `occ_find` takes a `WallChk` (wall grid, width, cell-to-tile shift) by value and skips walled cells in
+  the same search order. It is used by `k_spawn_births` and by `occupancy.js` `occ_spawn` (spawn and teleport) for
+  ground units. Flyers, `occ_find_cmp` and `k_occ_rebuild` (a restore lays units out where the peers have them)
+  pass none.
+- After the fix `unitEventsRun` is ~3.3 ms with void. The new test case in `void-map` (crowded arena start, 40 %
+  void) asserts no ground unit stands on void or a wall.
+
+**The 40 % void spike: the collectors' near-field refill.** Both 40 % runs had one ~300 ms tick at step 64.
+`workerSearchTierStep` waited ~190 ms on its background lane (`wait:4`). Slicing every helper's profile showed
+helper 4 in `k_ws_nearfield` mode 3 (`nf_apply`) for 315 ms across steps 63-64; the commit at 64 waited for it.
+- `nf_apply` updates a group's nearest-spawner field in place. For a destroyed spawner it cleared that spawner's
+  cell, then tested every cleared tile against every spawner on the cell's edge (up to 512). A big cell with a
+  long edge cost tiles x spawners.
+- Now the cleared tiles are filled by a wave from their edge, in buckets by steps (at most w + h). Each entry is
+  (tile, spawner's tile). A tile takes the least (steps, tile) its neighbours offer and passes it on one step
+  further. The work is in the tiles changed, and the 512 edge limit is gone. The field is the same as one made
+  whole; the old fill was also exact.
+- `ws-nearfield-split` gained dense rounds: 48 spawners, then 3-8 destroyed a round. Each kept field equals the
+  one made whole, tile by tile, including the incremental rounds.
+- The simulation is unchanged: units, births, deaths and work counts match the old binary at every step.
+
+A/B in one sitting, 40 % void, 70 steady steps, old/new alternated (`ab*.json`):
+
+| run | mean | p95 | p99 | max | ticks > 150 ms | simMoveRun |
+|---|---|---|---|---|---|---|
+| old 1 | 102.8 | 110 | 291 | 291 (step 64) | 1 | 69.2 |
+| new 1 | 100.5 | 112 | 119 | 119 | 0 | 69.3 |
+| old 2 | 102.7 | 112 | 298 | 298 (step 64) | 1 | 69.2 |
+| new 2 | 100.3 | 111 | 113 | 113 | 0 | 69.4 |
+
+Runs in another sitting earlier the same day (`g40*`) were ~10 % slower in every phase, movement included. The
+no-void baseline in that sitting was not, but the simulations were identical. Compare only within a sitting.
+
+Void against no void, per unit (steps 60-159, same sitting): 0 % 23.8-24.0 ms per 100k units at 292k units;
+40 % 22.9-23.2 ms per 100k at 437k units. Void matches carry ~50 % more units. The cause was not examined; fewer fights across
+the void is the likely one. Per unit there is no regression; the absolute tick is higher only because of the population.
+
+Full functional run (`tests/run-full.cjs --functional`, tests/test-runs/full/2026-12-09T21-15-56-995Z): 335 of 337
+passed. `resource-abundance`: `initGrid` still built the old MAP_VOID shape (no ringOut), so the island spawn radius
+was NaN; it now calls `mapVoidReset`. `area-search-range` put a ground unit on a walled tile of an area, which the
+occupancy wall check now moves off; the test takes the area's open tiles. Both pass on rerun, as do the void tests.
+
+Remaining:
+- At 40 % void the tick is ~100 ms at ~440k units. As without void, movement (`kernel:89:3`, ~52 ms) dominates.
+- `wait:4` and the rest of the worker-search lane are now ~0.

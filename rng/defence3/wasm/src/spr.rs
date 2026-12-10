@@ -509,8 +509,10 @@ pub unsafe extern "C" fn k_spawn_births(a: u32, _chunk: i32) {
         let (ex, ey) = exit_tile(wall, gw, gh, t % gw, t / gw);
         let (x8, y8) = (js_round((ex as f64 * tile + 16.0) * 8.0) as i32, js_round((ey as f64 * tile + 16.0) * 8.0) as i32);
         let (orr, olay) = (*u.add(UT_OR) as i32, *u.add(UT_OL) as i32);
+        // (A ground unit's place off the walls, as the exit is: a crowded exit's ones stood in the void beside it.)
+        let wc = if *u.add(UT_FLY) != 0.0 { super::occ::WallChk::none() } else { super::occ::WallChk::raw(wall, gw, (tile * 8.0) as i32 / ocell.max(1)) };
         let (fx, fy) = if obits.is_null() { (x8, y8) } else {
-            match super::occ::occ_find(obits, omask, ow_, oh_, ostride, ocell, oplanes, x8, y8, orr, olay, 32) { Some(p) => p, None => { s(blocked, nbl, block); nbl += 1; continue; } }
+            match super::occ::occ_find(obits, omask, ow_, oh_, ostride, ocell, oplanes, x8, y8, orr, olay, 32, wc) { Some(p) => p, None => { s(blocked, nbl, block); nbl += 1; continue; } }
         };
         // Its slot, by the place's block (sim_unit_state.js _simSlabKey).
         let (px, py) = (fx as f64 * 0.125, fy as f64 * 0.125);

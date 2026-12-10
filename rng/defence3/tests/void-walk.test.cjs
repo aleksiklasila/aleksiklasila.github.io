@@ -20,7 +20,7 @@ for (const dk of dks) {
         const floorNear = (cx, cy, k) => { const out = []; for (let r = 0; out.length < k && r < W; r++) for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) {
             if (Math.max(Math.abs(x - cx), Math.abs(y - cy)) !== r || x < 0 || y < 0 || x >= W || y >= GRID_H || out.length >= k) continue;
             if (cellType[y * W + x] === TYPE_FLOOR && !getTileEntityRef(x, y)) out.push([x, y]); } return out; };
-        const rooms = MAP_VOID.rooms || [{ gx: 12, gy: 12 }, { gx: W - 13, gy: GRID_H - 13 }];
+        const rooms = (MAP_TYPE === 'maze' && MAP_VOID.spawns) || [{ gx: 12, gy: 12 }, { gx: W - 13, gy: GRID_H - 13 }];
         const [a, b] = [rooms[0], rooms[1]];
         const make = (type, tiles) => { const G = []; tiles.forEach(([x, y], k) => { const u = new Unit(type, 0, x * TILE + 16, y * TILE + 16); units.push(u); G.push(u); players[0].popCount++; }); return G.filter(u => !u.dead && u._us); };
         const ground = make('norm', floorNear(a.gx, a.gy, ${N})), fly = make('flying', floorNear(a.gx, a.gy, ${Math.max(8, N >> 3)}));

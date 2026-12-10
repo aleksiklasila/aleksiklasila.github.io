@@ -82,6 +82,15 @@ function _occupancyAddresses(){
     if(_occAddr===null||_occAddrVer!==_simParRegVer){_occAddr=_occNames.map(n=>_simWEnc(_simParReg[n].byteOffset));_occAddrVer=_simParRegVer;}
     return _occAddr;
 }
+// (occ_spawn's last three arguments: a ground unit's place off the walls (mv.wall: walls, structures, void; the
+// births' rule, birth.rs k_rz_cplace), GRID_W, cells a tile; a flying one's anywhere. Placed by its footprint alone,
+// ~8% of a crowded starting army on a void map stood in the void for good.)
+const _occNoWall=[0,0,0],_occWall=[0,0,0];
+function _occWallArgs(O,u){
+    if(u.isFlying)return _occNoWall;
+    _occWall[0]=_simWEnc(simMoveWallGrid().byteOffset);_occWall[1]=GRID_W;_occWall[2]=TILE*8/O.cell;
+    return _occWall;
+}
 function occupancySpawn(u) {
     // (No kernels here, as the world a page keeps beside its simulation
     // worker: no grid; the worker's world has one.)
@@ -90,8 +99,8 @@ function occupancySpawn(u) {
     const s=u._si;if(_occActive(O,s))return true;
     const x=u._us.x[s],y=u._us.y[s],r=occupancyFootprintCells(u.collisionR||u.r||1);
     const layer=O.planes===1?0:Math.min(O.planes-1,u.isFlying?1:u.unitType==='mole'?2:0);
-    const A=_occupancyAddresses();
-    const ok=_simWasmX.occ_spawn(A[0],A[1],A[2],O.w,O.h,O.stride,O.cell,O.planes,s,x,y,r,layer,32);
+    const A=_occupancyAddresses(),WA=_occWallArgs(O,u);
+    const ok=_simWasmX.occ_spawn(A[0],A[1],A[2],O.w,O.h,O.stride,O.cell,O.planes,s,x,y,r,layer,32,WA[0],WA[1],WA[2]);
     if(!ok){O.rejected++;return false;}
     const fx=O.rec[s*4],fy=O.rec[s*4+1];
     if(fx!==x||fy!==y){O.relocated++;u._us.x[mvtM(s)]=fx;u._us.y[mvtM(s)]=fy;u._us.prevX[s]=fx;u._us.prevY[s]=fy;u._us.x0[s]=fx;u._us.y0[s]=fy;}
@@ -201,9 +210,9 @@ function occupancyTracks(s){
 function occupancyTeleport(u,x,y) {
     const O=_occ,s=u._si,c=u._us,ox=O.rec[s*4],oy=O.rec[s*4+1],r=_occRadius(O,s),layer=_occLayer(O,s);
     occupancyRelease(u);
-    const A=_occupancyAddresses();
-    let ok=_simWasmX.occ_spawn(...A,O.w,O.h,O.stride,O.cell,O.planes,s,x,y,r,layer,32);
-    if(!ok)ok=_simWasmX.occ_spawn(...A,O.w,O.h,O.stride,O.cell,O.planes,s,ox,oy,r,layer,32);
+    const A=_occupancyAddresses(),WA=_occWallArgs(O,u);
+    let ok=_simWasmX.occ_spawn(...A,O.w,O.h,O.stride,O.cell,O.planes,s,x,y,r,layer,32,...WA);
+    if(!ok)ok=_simWasmX.occ_spawn(...A,O.w,O.h,O.stride,O.cell,O.planes,s,ox,oy,r,layer,32,...WA);
     if(ok){O.registered++;O.expectedBits+=O.sizes[r];x=O.rec[s*4];y=O.rec[s*4+1];}
     c.x[mvtM(s)]=x;c.y[mvtM(s)]=y;{const r=s*SIM_STEER_W;c.mvSteer[mvtS(r+SIM_ST_STEADY)]=0;c.mvSteer[mvtS(r+SIM_ST_CT)]=-1;c.mvSteer[mvtS(r)]=-1;}
 }

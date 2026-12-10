@@ -51,7 +51,7 @@ for (const type of TYPES) {
                 wall: simMoveWallGrid()[t], classWall: _navClassWalls(NAV_PROFILE_BUILD)[t], build: canBuildAt(gx, gy, 0), entity: !!getTileEntityRef(gx, gy) };
         }
         const hashOf = () => { let x = 2166136261; for (let t = 0; t < n; t++) x = Math.imul(x ^ cellType[t], 16777619); return x >>> 0; };
-        const counts = mapMineCounts(), mines = goldMines.length + astarMines.length, share = MAP_VOID.share, circleR = MAP_VOID.circleR, rooms = MAP_VOID.rooms && MAP_VOID.rooms.length;
+        const counts = mapMineCounts(), mines = goldMines.length + astarMines.length, share = MAP_VOID.share, circleR = MAP_VOID.circleR, rooms = MAP_VOID.spawns && MAP_VOID.spawns.length;
         // The same layout from the same seed.
         const again = () => { rng = mulberry32(99); resetWorldState(); generateVoid(2); return hashOf(); };
         const h1 = again(), h2 = again();
@@ -70,6 +70,24 @@ for (const type of TYPES) {
     assert(r.mines > 0, type + ': the map has mines');
     assert.equal(r.h1, r.h2, type + ': the same void from the same seed');
     world.kill && world.kill(inst);
+}
+// A starting army bigger than the floor near its spawn holds: the units that do not fit are moved to free places
+// (sim_occupancy.js occupancySpawn, occ.rs occ_find), never into the void or onto a wall (~8% of them stood in the
+// void for good before).
+{
+    const inst = world.spawn('void-crowd', { simWorker: false, controls: { ...H.SMALL_MATCH_CONTROLS, 'cfg-mapsize': '128', 'cfg-map-type': 'arena', 'cfg-void-density': '40', 'cfg-max-pop': '65536' } });
+    const r = JSON.parse(inst.eval(`(() => {
+        startingResourcesConfig = normalizeStartingResourcesConfig({ spawnCounts: { 'unit:norm': { 1: 20000 }, 'unit:flying': { 1: 2000 } }, researchLevels: {} });
+        applyMainMenuControlsToRuntimeState(); startSoloGame();
+        for (let k = 0; k < 5; k++) gameTick();
+        const W = GRID_W; let ground = 0, fly = 0, onVoid = 0, onWall = 0;
+        for (const u of units) { if (u.dead) continue; if (u.isFlying) { fly++; continue; } ground++; const t = Math.floor(u.y / TILE) * W + Math.floor(u.x / TILE); if (cellType[t] === TYPE_VOID) onVoid++; else if (cellType[t] === TYPE_WALL) onWall++; }
+        return JSON.stringify({ ground, fly, onVoid, onWall });
+    })()`));
+    console.log('crowded start on 40% void:', JSON.stringify(r));
+    assert(r.ground > 20000, 'most of the crowded army is made');
+    assert.equal(r.onVoid, 0, 'no ground unit of a crowded start on void');
+    assert.equal(r.onWall, 0, 'no ground unit of a crowded start on a wall');
 }
 console.log('PASS: void on every map type');
 process.exit(0);

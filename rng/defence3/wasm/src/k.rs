@@ -4192,15 +4192,12 @@ fn nf_key(lab: u32, x: i32, y: i32, w: i32) -> u64 {
 }
 /// The field updated in place for spawners gone (rem) and come (add), each list of tiles: a gone one's cell
 /// (the tiles whose nearest it was: connected, every tile's way to its nearest spawner stays in its cell)
-/// cleared, each of its tiles given the nearest of the spawners seen beyond the cleared tiles' edges (a tile's
-/// nearest is its neighbour's one step towards it); then each new one's cell flooded from its tile (the tiles
-/// it is nearer to than their own). The same field as made whole. false: past the scratch (q, qcap) or the
-/// edge's spawners (512): made whole instead.
+/// cleared, then filled again by a wave from the cleared tiles' edges in order of steps (a tile's nearest is
+/// its neighbour's one step towards it, so each cleared tile takes the least (steps, tile) its neighbours
+/// offer); then each new one's cell flooded from its tile (the tiles it is nearer to than their own). The
+/// same field as made whole, work in the tiles changed. false: past the scratch (q, qcap0): made whole instead.
 unsafe fn nf_apply(f: *mut u32, w: usize, h: usize, rem: *const i32, nr: usize, add: *const i32, na: usize, q: *mut i32, qcap0: usize) -> bool {
-    // (The edge's spawners at the scratch's end: tile, column, row.)
-    if qcap0 < 2048 { return false; }
-    let qcap = qcap0 - 1536;
-    let (lab, lx, ly) = (q.add(qcap) as *mut u32, q.add(qcap + 512), q.add(qcap + 1024));
+    let qcap = qcap0;
     let wi = w as i32;
     let mut qn = 0usize;
     macro_rules! nbrs { ($t:expr, $n:ident, $body:block) => {{
@@ -4223,27 +4220,52 @@ unsafe fn nf_apply(f: *mut u32, w: usize, h: usize, rem: *const i32, nr: usize, 
         }
     }
     if qn > 0 {
-        let mut ln = 0usize;
-        let mut last = NF_NONE;
-        for i in 0..qn {
-            let t = g(q, i) as usize;
-            nbrs!(t, n, {
-                let v = g(f, n);
-                if v < NF_CLR && v != last {
-                    last = v;
-                    let mut seen = false;
-                    for j in 0..ln { if g(lab, j) == v { seen = true; break; } }
-                    if !seen { if ln >= 512 { return false; } s(lab, ln, v); s(lx, ln, (v as i32) % wi); s(ly, ln, (v as i32) / wi); ln += 1; }
-                }
-            });
-        }
+        // (Buckets by steps (at most w + h): heads, then entries (tile, spawner's tile, next). An entry is
+        // taken when its bucket is reached and still better than the tile's value; a tile taken passes its
+        // spawner on to its neighbours one step further. Seeds: each cleared tile's kept neighbours' values.)
+        let nd = w + h + 2;
+        let room = qcap0 - qn;
+        if room < nd + 48 { return false; }
+        let heads = q.add(qn);
+        let ecap = (room - nd) / 3;
+        let (et, el, en) = (heads.add(nd), heads.add(nd + ecap), heads.add(nd + 2 * ecap));
+        for d in 0..nd { s(heads, d, -1); }
+        let mut ne = 0usize;
+        let mut dmin = nd;
+        macro_rules! push { ($t:expr, $v:expr, $d:expr) => {{
+            if ne >= ecap { return false; }
+            let d = $d;
+            s(et, ne, $t as i32); s(el, ne, $v as i32); s(en, ne, g(heads, d)); s(heads, d, ne as i32); ne += 1;
+            if d < dmin { dmin = d; }
+        }}; }
         for i in 0..qn {
             let t = g(q, i) as usize;
             let (x, y) = ((t % w) as i32, (t / w) as i32);
-            let mut best = u64::MAX;
-            for j in 0..ln { let kk = ((((g(lx, j) - x).abs() + (g(ly, j) - y).abs()) as u64) << 32) | g(lab, j) as u64; if kk < best { best = kk; } }
-            s(f, t, if best == u64::MAX { NF_NONE } else { best as u32 });
+            nbrs!(t, n, {
+                let v = g(f, n);
+                if v < NF_CLR { push!(t, v, (((v as i32) % wi - x).abs() + ((v as i32) / wi - y).abs()) as usize); }
+            });
         }
+        let mut d = dmin;
+        while d + 1 < nd {
+            let mut e = g(heads, d);
+            while e >= 0 {
+                let (t, v) = (g(et, e as usize) as usize, g(el, e as usize) as u32);
+                e = g(en, e as usize);
+                let (x, y) = ((t % w) as i32, (t / w) as i32);
+                let key = ((d as u64) << 32) | v as u64;
+                if nf_key(g(f, t), x, y, wi) <= key { continue; }
+                s(f, t, v);
+                let (vx, vy) = ((v as i32) % wi, (v as i32) / wi);
+                nbrs!(t, n, {
+                    let (nx, ny) = ((n % w) as i32, (n / w) as i32);
+                    let kn = ((((vx - nx).abs() + (vy - ny).abs()) as u64) << 32) | v as u64;
+                    if kn < nf_key(g(f, n), nx, ny, wi) { push!(n, v, d + 1); }
+                });
+            }
+            d += 1;
+        }
+        for i in 0..qn { let t = g(q, i) as usize; if g(f, t) == NF_CLR { s(f, t, NF_NONE); } }
     }
     for i in 0..na {
         let a = g(add, i) as u32;
