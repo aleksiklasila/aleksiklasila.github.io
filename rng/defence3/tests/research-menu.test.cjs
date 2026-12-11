@@ -1,7 +1,8 @@
 'use strict';
-// Real DOM regression coverage for roster selection and a 100-task research
-// queue, in Edge over its debugging protocol (tests/edge-cdp.cjs; skipped
-// without Edge): node tests/research-menu.test.cjs
+// Real DOM regression coverage for roster selection and the research menus
+// (R: a slider buys levels, the Ctrl tooltip's cost, R in the corner and the
+// sidebar, no queue left), in Edge over its debugging protocol
+// (tests/edge-cdp.cjs; skipped without Edge): node tests/research-menu.test.cjs
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), http = require('node:http');
 const { launch } = require('./edge-cdp.cjs');
@@ -73,76 +74,61 @@ const server = http.createServer((req, res) => {
             check(labs.length === 8, 'fixture labs');
             const lab = labs[0], player = players[0];
             ensureResearchThingsReady();
-            const stats = RESEARCH_THINGS.flatMap(thing => thing.stats.map(stat => ({ kind: thing.kind, key: thing.key, statKey: stat.statKey })));
-            for (const stat of stats.slice(0, 100)) processAction({ action: 'queueResearch', gx: lab.gx, gy: lab.gy, count: 1, ...stat }, 0);
-            check(getPlayerResearchQueueTotalLength(0) === 100, 'fixture queue');
+            player.researchPoints = 5000;
             selectedEntities = [lab]; selectedUnits = []; activeSubGroups = {};
-            queuePurchaseMultiplier = 1;
             const actions = [];
-            queueAction = action => { actions.push(action); processAction(action, 0); };
+            queueAction = action => { actions.push(action); processAction(action, 0); return currentTick; };
             setResearchPopupOpen(true);
             const panel = document.getElementById('research-popup-info-panel');
-            const pane = panel.querySelector('.research-popup-queue-scroll');
-            const row = panel.querySelectorAll('.info-research-queue-row')[50];
-            const plus = row.querySelector('.count-slider');
-            const minus = row.querySelector('.count-slider');
-            check(panel.querySelectorAll('.info-research-queue-item').length === 100, '100 visible rows');
-            pane.scrollTop = 1000;
-            const scrollTop = pane.scrollTop;
-            const observer = new MutationObserver(() => {});
-            observer.observe(panel, { childList: true, subtree: true });
+            check(!panel.querySelector('.research-popup-queue-scroll, .info-research-queue-row, .info-research-queue-toggle'), 'no queue in the popup');
+            check(panel.textContent.includes('Research points'), 'R shown in the popup');
+            // A stat's slider to the top: the levels R covers bought, the rest of R kept.
+            const rs = () => [...panel.querySelectorAll('.count-slider[data-count-spec]')].find(el => JSON.parse(el.dataset.countSpec).type === 'research');
+            const slider = rs();
+            check(slider && !slider.disabled, 'a research slider, enabled with a lab');
+            const spec = JSON.parse(slider.dataset.countSpec);
+            check(spec.type === 'research' && spec.stats.length >= 1, 'research spec');
+            const s0 = spec.stats[0], lv0 = getPlayerResearchLevel(0, s0.kind, s0.key, s0.statKey);
+            const plan = researchBuyPlan(0, spec.stats, MAX_RESEARCH_LEVEL, 5000);
+            check(plan.bought > 0, 'R covers a level');
             const start = performance.now();
-            for (let i = 0; i < 10; i++) { player.researchTask.workDone++; renderResearchPopupContent(); }
-            const refreshMs = (performance.now() - start) / 10;
-            check(observer.takeRecords().length === 0, 'progress refreshes must retain all nodes');
-            check(panel.querySelector('.research-popup-queue-scroll') === pane && pane.scrollTop === scrollTop, 'progress preserves scroll pane and position');
-            const press = (button, value) => { if (button.classList.contains('count-slider')) { button.value = value; button.dispatchEvent(new Event('change', { bubbles: true })); } else button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })); };
-            const editStart = performance.now();
-            for (let i = 0; i < 5; i++) {
-                press(plus, 2); renderResearchPopupContent();
-                check(getPlayerResearchQueueTotalLength(0) === 101, 'plus adds once');
-                check(plus.isConnected && row.querySelector('.count-slider') === plus, 'add preserves existing button');
-                press(minus, 1); renderResearchPopupContent();
-                check(getPlayerResearchQueueTotalLength(0) === 100, 'minus removes once');
-            }
-            const editMs = (performance.now() - editStart) / 10;
-            check(actions.length === 10, 'retained listeners fire exactly once');
-            check(pane.scrollTop === scrollTop, 'queue edits preserve scroll position');
-            // Add an entirely new stat, then exercise its freshly bound button.
-            processAction({ action: 'queueResearch', gx: lab.gx, gy: lab.gy, count: 1, ...stats[100] }, 0);
+            slider.value = String(MAX_RESEARCH_LEVEL); slider.dispatchEvent(new Event('change', { bubbles: true }));
+            const editMs = performance.now() - start;
+            check(actions.length === 1 && actions[0].action === 'buyResearch', 'one buy order: ' + JSON.stringify(actions));
+            check(getPlayerResearchLevel(0, s0.kind, s0.key, s0.statKey) === plan.levels[0] && plan.levels[0] > lv0, 'levels bought');
+            check(Math.abs(player.researchPoints - plan.left) < 1e-9, 'R left ' + player.researchPoints + ' planned ' + plan.left);
+            // Ctrl over a slider: the cost to the level under the pointer and the R the player has.
             renderResearchPopupContent();
-            const added = panel.querySelectorAll('.info-research-queue-row')[100];
-            press(added.querySelector('.count-slider'), 0); renderResearchPopupContent();
-            check(!added.isConnected && getPlayerResearchQueueTotalLength(0) === 100, 'new row controls are bound');
-            // Reordering changes pending indices without discarding the rows.
-            const moved = panel.querySelectorAll('.info-research-queue-row')[50];
-            press(moved.querySelector('.info-research-move-top-btn')); renderResearchPopupContent();
-            check(moved.isConnected && moved.querySelector('.info-research-queue-item').dataset.pendingIndex === '-1', 'reorder promotes retained row to active');
-            press(moved.querySelector('.info-research-move-bottom-btn')); renderResearchPopupContent();
-            check(moved.querySelector('.info-research-queue-item').dataset.pendingIndex === '98', 'retained reorder button reads current attributes');
-            // Group and normal sidebar use the same queue patching path.
-            selectedEntities = labs.slice(0, 2); renderResearchPopupContent();
-            check(panel.textContent.includes('Shared Queue (2 labs)'), 'group queue');
-            const groupPane = panel.querySelector('.research-popup-queue-scroll');
+            const s2 = rs();
+            countCtrlHeld = true; countHoverInput = s2; countTooltipPoint = null;
+            s2.value = String(MAX_RESEARCH_LEVEL);
+            showCountTooltip(s2);
+            const tip = document.getElementById('count-slider-tooltip');
+            check(tip && !tip.hidden && tip.querySelector('.count-tooltip-cost') && /^R\d+\s+→ R\d+\s+(< R\d+\s+)?[\d.KMBT]+ \/\s+[\d.KMBT]+(\s+<\s+[\d.KMBT]+)?\s+R$/.test(tip.textContent.trim()) && tip.querySelector('.r-res'), 'cost tooltip: ' + (tip && tip.textContent));
+            hideCountTooltip(); countCtrlHeld = false;
+            // A buy past what R covers: nothing bought, nothing spent.
+            player.researchPoints = 0; actions.length = 0;
             renderResearchPopupContent();
-            check(panel.querySelector('.research-popup-queue-scroll') === groupPane, 'group popup is cached');
-            // (A group's queue panel is keyed by its player: hud.js renderResearchGroupInfo.)
-            researchQueuePanelOpenState[getResearchPanelScopeKey(0, `group:0`)] = true;
-            updateInfoPanel();
+            const s3 = rs();
+            const lvBefore = getPlayerResearchLevel(0, s0.kind, s0.key, s0.statKey);
+            s3.value = String(MAX_RESEARCH_LEVEL); s3.dispatchEvent(new Event('change', { bubbles: true }));
+            check(getPlayerResearchLevel(0, s0.kind, s0.key, s0.statKey) === lvBefore && player.researchPoints === 0, 'no R: no levels');
+            // The bottom-left corner: R, not a queue fill; no research row.
+            player.researchPoints = 1234;
+            updateBottomBar(performance.now() + 1e6);
+            const label = document.getElementById('bb-research-label');
+            check(!document.getElementById('bb-research'), 'no research row');
+            check(label && label.querySelector('.bb-lcount').textContent === formatCompactNumber(1234) && label.textContent.includes('1234 R') && label.querySelector('.bb-lcap').textContent === 'R', 'R in the corner: ' + (label && label.textContent));
+            // The sidebar's research block for a group of labs: R, no queue.
+            selectedEntities = labs.slice(0, 2); updateInfoPanel();
             const sidebar = document.getElementById('info-panel');
-            const sidebarPlus = sidebar.querySelector('.info-research-queue-item .count-slider');
-            press(sidebarPlus, 2); updateInfoPanel();
-            check(sidebarPlus.isConnected, 'sidebar queue edits retain controls');
-            player.researchTask = null; player.researchQueue = [];
-            renderResearchPopupContent();
-            check(panel.querySelectorAll('.info-research-queue-item').length === 0 && panel.textContent.includes('Queue is empty.'), 'empty queue');
-            processAction({ action: 'queueResearch', gx: lab.gx, gy: lab.gy, count: 1, ...stats[100] }, 0);
-            renderResearchPopupContent();
-            check(panel.querySelectorAll('.info-research-queue-item').length === 1, 'empty queue can be populated again');
-            return { refreshMs, editMs, rows: 100 };
+            check(!sidebar.querySelector('.info-research-queue-toggle, .info-research-queue-row'), 'no queue in the sidebar');
+            const se = sidebar.querySelector('.ipr-se');
+            check(!se || /R$/.test(se.textContent.trim()), 'sidebar R: ' + (se && se.textContent));
+            return { editMs, bought: plan.bought, left: Math.floor(plan.left), sidebarR: se ? se.textContent : null };
         });
         assert.deepEqual(errors, []);
-        console.log('PASS: idle selection; 100-task popup/sidebar queue, progress, scroll, add/remove, new stats, reordering and listener retention.', result);
+        console.log('PASS: idle selection; research menus buy levels with R (popup slider, Ctrl cost tooltip, R in the corner and sidebar, no queue).', result);
     } finally {
         if (browser) await browser.close();
         server.close();

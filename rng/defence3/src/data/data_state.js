@@ -620,6 +620,12 @@ function _stLabTerm(t, d) {
     structLabCount[c - 1] += d;
     if (!T.uc[t]) structLabBuilt[c - 1] += d;
 }
+// A site the worker kernel finished (wai.rs b_work writes its uc 0 itself, past _stUcSet): a lab of its owner's
+// built now (worker.js _waiBuilt).
+function structLabBuiltNote(t) {
+    const T = _ST, c = T.cnt[t];
+    if (c && T.ctab[t] !== 0 && T.ctab[t] === _stLabCt() && !T.uc[t]) structLabBuilt[c - 1]++;
+}
 function _stOwnCount(t, w) {
     const T = _ST, c = T.cnt[t];
     _stLabTerm(t, -1);
@@ -2141,7 +2147,6 @@ let activeSubGroups = {}; // key: groupKey, value: true/false for sub-group filt
 let controlGroups = {};
 let popupControlGroups = {};
 let activePopupControlGroupKey = '';
-let researchQueueDragInProgress = false;
 const POPUP_CONTROL_GROUP_KEYS = ['r', 't', 'y', 'u', 'i', 'o', 'p'];
 let controlGroupAlertState = {}; // key: 1..9 => {damageUntil, kingUntil}
 let mapAlerts = []; // {x,y,start,dur,kind}
@@ -2157,7 +2162,6 @@ let activeBuildTab = 'barracks';
 let buildPurchaseMultiplier = 1;
 let queuePurchaseMultiplier = 1;
 let researchPanelOpenState = {};
-let researchQueuePanelOpenState = {};
 let researchPreviewThingLevel = 1;
 let researchThingLevelDropdown = null;
 let researchThingLevelDropdownOutsideHandler = null;

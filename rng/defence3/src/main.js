@@ -968,7 +968,7 @@ function _gameTickBody() {
 
     // Barracks and spawners: no tick of their own (production moves on
     // with payments and queue changes, construction with builders): their
-    // statuses, removals and the players' research (spawnerStructuresTick).
+    // statuses and removals (spawnerStructuresTick).
     spawnerStructuresTick();
     // (Buildings behind their owner's research: a TICK_RATE-th a tick.)
 
@@ -1014,8 +1014,6 @@ function _gameTickBody() {
     }
     // The tick's damage into the shrines, and their drain (see shrineTick).
     shrineTick();
-    // Research pools into the research queues (every step).
-    researchDrainTick();
     flushPendingMovementAstarSpend();
     resourceTick();
     // Laser links of the structures placed and removed this tick (the state
@@ -2292,16 +2290,25 @@ function initInput() {
                 let salvagerUnits = SC.of('salvager');
                 let healerUnits = SC.of('healer');
                 let researcherUnits = SC.of('researcher');
+                // (The kinds given a work order below; the selection's other workers move to the click, with the
+                // combat units when there are some. An early return after the first kind's order left the others
+                // with no order at all (the Idle button's selection, a right click on a site: only builders went),
+                // and the combat units' move to the click took the assigned workers too.)
+                const assignedKinds = new Set();
                 let workerIds = SC.workerCount > 0 ? SC.workerIds : [];
+                const unassignedWorkerIds = () => {
+                    if (!assignedKinds.size) return workerIds;
+                    const out = [];
+                    for (const k of _WORKER_KINDS_IN_ORDER()) if (!assignedKinds.has(k)) for (const u of SC.of(k)) out.push(u.id);
+                    return out;
+                };
 
                 if (!forceManualWorkerMove && builderUnits.length > 0) {
                     // Generic builder-targeting for any placeable object that can be built/upgraded.
                     let buildTarget = _getBuilderWorkTargetNear(world.x, world.y, localPlayerId, 22, true);
                     if (buildTarget) {
                         applyWorkerAssignTargets(builderUnits, 'build', buildTarget.gx, buildTarget.gy, isCtrlMulti);
-                        requestInfoPanelRefresh();
-                        // If no non-worker units, return
-                        if (SC.combatCount === 0) return;
+                        assignedKinds.add('builder');
                     }
                 } else if (!isCtrlMulti) {
                     multiBuilderAssignTargets = [];
@@ -2316,11 +2323,8 @@ function initInput() {
                         let gatherTarget = _getGatherTargetAtForCollectorWorkerType(workerType, clickGx, clickGy, localPlayerId);
                         if (!gatherTarget) continue;
                         applyWorkerAssignTargets(group.units, gatherTarget.type, gatherTarget.target.gx, gatherTarget.target.gy, isCtrlMulti);
+                        assignedKinds.add(workerType);
                         issuedCollectorAssign = true;
-                    }
-                    if (issuedCollectorAssign) {
-                        requestInfoPanelRefresh();
-                        if (SC.combatCount === 0) return;
                     }
                 } else if (!isCtrlMulti) {
                     multiCollectorAssignTargets = [];
@@ -2330,8 +2334,7 @@ function initInput() {
                     let queueTarget = _getHealerQueueTargetNear(world.x, world.y, localPlayerId, 22, false);
                     if (queueTarget) {
                         applyWorkerAssignTargets(healerUnits, 'queue', queueTarget.gx, queueTarget.gy, isCtrlMulti);
-                        requestInfoPanelRefresh();
-                        if (SC.combatCount === 0) return;
+                        assignedKinds.add('healer');
                     }
                 } else if (!isCtrlMulti) {
                     multiHealerAssignTargets = [];
@@ -2350,8 +2353,7 @@ function initInput() {
                     }
                     if (researchTarget) {
                         applyWorkerAssignTargets(researcherUnits, 'research', researchTarget.gx, researchTarget.gy, isCtrlMulti);
-                        requestInfoPanelRefresh();
-                        if (SC.combatCount === 0) return;
+                        assignedKinds.add('researcher');
                     }
                 } else if (!isCtrlMulti) {
                     multiResearcherAssignTargets = [];
@@ -2359,6 +2361,7 @@ function initInput() {
 
                 // --- Normal combat unit targeting ---
                 const combatUnits = () => SC.combat;
+                if (assignedKinds.size) workerIds = unassignedWorkerIds();
                 if (SC.combatCount > 0) {
                     let targetUnit = null, targetBuilding = null;
                     let targetBuildingGx = null, targetBuildingGy = null;
@@ -2407,12 +2410,16 @@ function initInput() {
                         applyUnitCommandTargets(unitIds, world.x, world.y, isCtrlMulti, 'attackMove', combatUnits);
                         attackMoveMode = false;
                     } else {
-                        // Workers also move to the position if no special target found
-                        applyUnitCommandTargets(SC.allIds, world.x, world.y, isCtrlMulti, 'move', () => SC.active);
+                        // Workers also move to the position if no special target found (those not given work above)
+                        if (!assignedKinds.size) applyUnitCommandTargets(SC.allIds, world.x, world.y, isCtrlMulti, 'move', () => SC.active);
+                        else {
+                            const ids = SC.combatIds.concat(workerIds);
+                            applyUnitCommandTargets(ids, world.x, world.y, isCtrlMulti, 'move', () => { const s = new Set(ids); return SC.active.filter(u => s.has(u.id)); });
+                        }
                     }
                 } else if (workerIds.length > 0) {
-                    // Only workers selected and no special target - move them
-                    applyUnitCommandTargets(workerIds, world.x, world.y, isCtrlMulti, 'move', () => SC.workers);
+                    // Only workers selected: those given no work order above move there
+                    applyUnitCommandTargets(workerIds, world.x, world.y, isCtrlMulti, 'move', () => { if (!assignedKinds.size) return SC.workers; const s = new Set(workerIds); return SC.workers.filter(u => s.has(u.id)); });
                 }
             } else if (!isCtrlMulti) {
                 multiUnitCommandPoints = [];
@@ -2741,9 +2748,12 @@ function initInput() {
             if (setStartingResourcesPopupOpen(false)) return;
             if (setUnitStateHelpPopupOpen(false)) return;
             if (setHelpPopupOpen(false)) return;
-            if (typeof closeBottomBarMenus === 'function' && closeBottomBarMenus()) return;
+            // One layer at a time: the left panel's thing (its menu and the building picked to place), then the
+            // selection.
+            const hadThing = typeof closeBottomBarMenus === 'function' && closeBottomBarMenus();
+            if (hadThing || selectedBuildItem) { stopBuildPlacementDrag(); selectedBuildItem = null; requestBuildMenuRefresh(); return; }
             stopBuildPlacementDrag();
-            selectedBuildItem = null; selectedUnits = []; selectedEntities = []; activeSubGroups = {}; attackMoveMode = false; requestBuildMenuRefresh(); updateInfoPanel();
+            selectedUnits = []; selectedEntities = []; activeSubGroups = {}; attackMoveMode = false; requestBuildMenuRefresh(); updateInfoPanel();
         }
 
         let popupGroupKey = String(e.key || '').toLowerCase();
@@ -4422,6 +4432,106 @@ function _orderDropKernel(a, playerId) {
     for (let k = 0; k < E; k++) if (Q.edl[k]) { const e = _orderQueue[k]; e.live += Q.edl[k]; e.sum = (e.sum + Q.eds[k]) | 0; }
     return true;
 }
+// A worker order onto a work target (workerAssign: a site to build, a gather
+// target, a healer's queue, a lab), as a spawner's rally to it (wai.rs
+// rally): one of the order's workers of that kind takes the target (the one
+// holding it already, else the nearest: ord.rs k_assign_pick), the others
+// walk there as a player's move (the move order's kernel, k_order_workers)
+// and look for work about it when they arrive (its area's other sites,
+// sources, queues). No target there for them (built meanwhile, gone): all of
+// them walk there. (Each worker used to take the target in turn and let go of
+// the one before it (_releaseManualWorkerAssignmentConflicts): the last kept
+// it, the others stood idle where they were.)
+const _WA_WB = ['', 'collector', 'astar_collector', 'salvager', 'builder', 'healer', 'researcher'];
+let _waIds = null, _waOut = null;
+const _waCnt = { a: null }, _waP = new Float64Array(12);
+function _workerAssignOrder(a, playerId) {
+    const S = typeof _simUnitState !== 'undefined' ? _simUnitState : null, c = S && S.columns, map = _unitByIdMap();
+    if (!c || !(map instanceof UnitIdIndex) || !map._ok() || map.S.columns !== c) throw new Error('workerAssign: no unit id table');
+    const gx = a.targetGx, gy = a.targetGy, tt = a.targetType;
+    // Its kind of worker (one a collector type gathering there) and the target for it.
+    let types = [], target = null, gather = null;
+    if (tt === 'build') {
+        types = ['builder'];
+        target = _getBuilderWorkTargetAt(gx, gy, playerId, true);
+    } else if (_isCollectorGatherTargetType(tt)) {
+        for (const cfg of RESOURCE_TYPE_LIST) if (cfg && (tt === cfg.mineTileType || tt === cfg.farmKey)) types.push(cfg.collectorUnitKey);
+        // (The first type with a valid target there takes it; the others' workers walk there.)
+        for (const wt of types) {
+            const g = _getGatherTargetAtForCollectorWorkerType(wt, gx, gy, playerId, tt);
+            if (g && _isValidGatherTargetForCollectorWorkerType(wt, g.target, g.type, playerId)) { gather = g; target = g.target; types = [wt].concat(types.filter(t => t !== wt)); break; }
+        }
+    } else if (tt === 'queue') {
+        types = ['healer'];
+        const q = getTileEntityRef(gx, gy);
+        target = q && q.owner === playerId && ((q instanceof Barrack) || isSpawnerEntity(q)) && _isHealerQueueAnchorTarget(q, playerId) ? q : null;
+    } else if (tt === 'research') {
+        types = ['researcher'];
+        const r = getTileEntityRef(gx, gy);
+        target = _isResearcherTargetBuilding(r, playerId) ? r : null;
+    } else return;
+    let tmask = 0;
+    for (const wt of types) { const i = _WA_WB.indexOf(wt); if (i > 0) tmask |= 1 << i; }
+    // The one to take it of that type only (types[0]: the target's).
+    const wt = types[0], rtype = tt === 'build' ? null : tt === 'queue' ? 'queue' : tt === 'research' ? 'research' : (gather ? gather.type : null);
+    const slot = target ? _getWorkerReservationSlotIndex(target, wt) : -1, other = slot >= 0 ? workerReservedAt(slot) : null;
+    const holder = other && !other.dead && other.owner === playerId && other.workerType === wt ? other : null;
+    const pre = a[_actionPrepared], ids = pre && pre.ids32 ? pre.ids32 : _actionIds32(a.unitIds, a.unitId), n = ids.length;
+    if (!n) return;
+    if (!_waIds || _waIds.length < n + 1 || !simHeapHas(_waIds)) {
+        const m = Math.max(1024, 1 << Math.ceil(Math.log2(n + 1)));
+        _waIds = simHeapArray(Int32Array, m); _waOut = simHeapArray(Int32Array, m);
+    }
+    if (!_waCnt.a || !simHeapHas(_waCnt.a)) _waCnt.a = simHeapArray(Int32Array, 4);
+    _waIds.set(ids);
+    const P = _waP, C = _waCnt.a, wb = _WA_WB.indexOf(wt);
+    // (The one taking it of the target's type (P[8]), the others of the order's types (P[3]) listed for the walk.)
+    P.fill(0); P[0] = n; P[1] = map.mask; P[2] = playerId; P[3] = tmask; P[4] = target ? 1 : 0;
+    P[5] = gx * TILE + TILE / 2; P[6] = gy * TILE + TILE / 2; P[7] = holder ? holder.id : 0; P[8] = target && wb > 0 ? 1 << wb : 0;
+    simRustDirect('k_assign_pick', [_waIds, map.t, c.id, c.live, c.owner, c.dead, c.isWk, c.wkIx, c.wbType, c.x, c.y, _waOut, C], P);
+    let m = C[0];
+    const pickId = C[1] >= 0 ? C[2] : 0, u = pickId ? getUnitById(pickId) : null;
+    if (u && !_workerAssignTake(u, target, wt, rtype, gather, holder, playerId)) _waOut[m++] = u.id;
+    if (m > 0) _orderAdmit(_waOut, m, playerId, CMD_MOVING, 'move', gx * TILE + TILE / 2, gy * TILE + TILE / 2, currentTick + ORDER_DRAIN_STEPS - 1);
+}
+// The order's one worker taking its target (workerAssign's, one unit): false
+// when it cannot (it then walks there with the others).
+function _workerAssignTake(u, target, wt, rtype, gather, holder, playerId) {
+    const myGx = Math.floor(u.x / TILE), myGy = Math.floor(u.y / TILE);
+    // (A collector holding it keeps it (its load under way); a builder, healer
+    // or researcher holding it lets go of it for the player's choice.)
+    if (holder && holder !== u) {
+        if (gather) return false;
+        _releaseManualWorkerAssignmentConflicts(u, target, rtype);
+    }
+    if (!_canAssignWorkerTargetExclusive(u, target, rtype)) return false;
+    if (wt === 'builder') {
+        // (The player's order builds it even with auto-build off for it.)
+        target.buildEnabled = true;
+        _clearWorkerTarget(u);
+        _builderAssignTarget(u, target, myGx, myGy);
+    } else if (gather) {
+        _clearWorkerTarget(u);
+        _setResourceCollectorPinnedTarget(u, gather.target, gather.type);
+        _resourceCollectorAssignTarget(u, gather.target, gather.type, getResourceCollectorConfigByWorkerType(u.workerType));
+    } else if (wt === 'healer') {
+        _clearWorkerTarget(u);
+        u._healerPinnedQueueTarget = target;
+        if (_isHealerQueueTarget(target, playerId)) _setHealerQueueCommit(u, target);
+        else _clearHealerQueueCommit(u);
+        _healerFindTarget(u, myGx, myGy);
+    } else if (wt === 'researcher') {
+        _clearWorkerTarget(u);
+        if (!_setWorkerTarget(u, target, 'research')) return false;
+        u.workerState = 'MOVING_TO_RESEARCH';
+        u._workerNextIdleRetargetTick = gameTime;
+        u._researchSpawnerTarget = null;
+        const path = _requestWorkerPath(u, myGx, myGy, target.gx, target.gy, null, null);
+        if (path && path.length > 0) { u.path = path; u.pathIndex = 0; u.commandState = CMD_MOVING; }
+        else u.commandState = CMD_IDLE;
+    } else return false;
+    return true;
+}
 function _dropQueuedOrderUnits(idSet, playerId) {
     if (!_orderQueue.length || !(idSet?.size ?? idSet?.length)) return;
     const T = _unitOrderSeqOf(playerId), map = _unitByIdMap(), c = _orderCols();
@@ -4483,7 +4593,6 @@ function simMatchReserve() {
     _retirePlanReserve(Math.max(1024, B.slots));
     _unitGoneRoom(Math.max(1024, B.slots));
     simUnitFreeQueueReserve(_simUnitState);
-    researchOrderChecksReserve();
     for (const f of [typeof navSubReserve === 'function' ? navSubReserve : null, typeof workerBrainReserve === 'function' ? workerBrainReserve : null,
         typeof workerAiReserve === 'function' ? workerAiReserve : null,
         typeof simSpawnBatchReserve === 'function' ? simSpawnBatchReserve : null, typeof simTileChangesReserve === 'function' ? simTileChangesReserve : null,
@@ -5672,91 +5781,13 @@ function processAction(a, playerId) {
                 if (typeof workSiteDirty === 'function') workSiteDirty(s.gx, s.gy);
                 spawnerProductionChanged(s);
             }
-        } else if (a.action === 'queueResearch') {
-            let r = getSpawnerAtTile(a.gx, a.gy);
-            if (!(r && r.owner === playerId && r.type === 'research')) r = null;
-            if (r && r.energy > 0 && !r.underConstruction && getResearchStatEntry(a.kind, a.key, a.statKey)) {
-                // Optionally in front of a task (before: its name, [kind, key, statKey, toLevel]: researchPlaceBefore).
-                const insertAt = a.before != null ? researchPlaceBefore(playerId, a.before) : -1;
-                researchQueueAdd(playerId, a.kind, a.key, a.statKey, Math.max(1, Math.floor(a.count || 1)), insertAt);
-            }
+        } else if (a.action === 'buyResearch') {
+            // Research bought with the player's R (stats: [[kind, key, statKey], ...], each toward level `to`, the R
+            // spread evenly over them, the rest kept: data_dynamic.js researchBuy). Needs a built lab of the player's.
+            if (hasOwnedActiveResearchLab(playerId) && Array.isArray(a.stats)) researchBuy(playerId, a.stats, a.to);
         } else if (a.action === 'workerAssign') {
             if (!(a.targetGx >= 0 && a.targetGy >= 0 && a.targetGx < GRID_W && a.targetGy < GRID_H)) return;
-            // Assign selected worker units to a specific target
-            for (let u of _actionUnits(a)) {
-                if ((!immediate && !a.unitIdSet.has(u.id)) || u.owner !== playerId || u.dead || !u.workerState) continue;
-                let myGx = Math.floor(u.x / TILE), myGy = Math.floor(u.y / TILE);
-                if (u.workerType === 'builder' && a.targetType === 'build') {
-                    // Generic lookup: includes both under-construction and upgrading targets.
-                    let target = _getBuilderWorkTargetAt(a.targetGx, a.targetGy, playerId, true);
-                    if (target) {
-                        _releaseManualWorkerAssignmentConflicts(u, target, null);
-                        if (!_canAssignWorkerTargetExclusive(u, target, null)) {
-                            issueWorkerBlockedAssignFallbackMove(u, a.targetGx, a.targetGy);
-                            continue;
-                        }
-                        // Manual assignment should always allow builders to work this target,
-                        // even if auto-build for new objects is currently disabled.
-                        target.buildEnabled = true;
-                        _clearWorkerTarget(u); // clear old target
-                        _builderAssignTarget(u, target, myGx, myGy);
-                    }
-                } else if (isResourceCollectorWorkerType(u.workerType) && _isCollectorGatherTargetType(a.targetType)) {
-                    let gather = _getGatherTargetAtForCollectorWorkerType(u.workerType, a.targetGx, a.targetGy, playerId, a.targetType);
-                    if (gather && _isValidGatherTargetForCollectorWorkerType(u.workerType, gather.target, gather.type, playerId)) {
-                        // Keep the existing collector's reservation. Other selected
-                        // collectors move to this area and find free sources on arrival.
-                        if (!_canAssignWorkerTargetExclusive(u, gather.target, gather.type)) {
-                            issueWorkerBlockedAssignFallbackMove(u, a.targetGx, a.targetGy);
-                            continue;
-                        }
-                        _clearWorkerTarget(u);
-                        _setResourceCollectorPinnedTarget(u, gather.target, gather.type);
-                        _resourceCollectorAssignTarget(u, gather.target, gather.type, getResourceCollectorConfigByWorkerType(u.workerType));
-                    }
-                } else if (u.workerType === 'healer' && a.targetType === 'queue') {
-                    let qTarget = getTileEntityRef(a.targetGx, a.targetGy);
-                    if (!(qTarget && qTarget.owner === playerId && ((qTarget instanceof Barrack) || isSpawnerEntity(qTarget)))) qTarget = null;
-                    if (_isHealerQueueAnchorTarget(qTarget, playerId)) {
-                        _releaseManualWorkerAssignmentConflicts(u, qTarget, 'queue');
-                        if (!_canAssignWorkerTargetExclusive(u, qTarget, 'queue')) {
-                            issueWorkerBlockedAssignFallbackMove(u, a.targetGx, a.targetGy);
-                            continue;
-                        }
-                        _clearWorkerTarget(u);
-                        u._healerPinnedQueueTarget = qTarget;
-                        if (_isHealerQueueTarget(qTarget, playerId)) _setHealerQueueCommit(u, qTarget);
-                        else _clearHealerQueueCommit(u);
-                        _healerFindTarget(u, myGx, myGy);
-                    }
-                } else if (u.workerType === 'researcher' && a.targetType === 'research') {
-                    let rTarget = getTileEntityRef(a.targetGx, a.targetGy);
-                    if (!_isResearcherTargetBuilding(rTarget, playerId)) rTarget = null;
-                    if (rTarget) {
-                        _releaseManualWorkerAssignmentConflicts(u, rTarget, 'research');
-                        if (!_canAssignWorkerTargetExclusive(u, rTarget, 'research')) {
-                            issueWorkerBlockedAssignFallbackMove(u, a.targetGx, a.targetGy);
-                            continue;
-                        }
-                        _clearWorkerTarget(u);
-                        if (!_setWorkerTarget(u, rTarget, 'research')) {
-                            issueWorkerBlockedAssignFallbackMove(u, a.targetGx, a.targetGy);
-                            continue;
-                        }
-                        u.workerState = 'MOVING_TO_RESEARCH';
-                        u._workerNextIdleRetargetTick = gameTime;
-                        u._researchSpawnerTarget = null;
-                        let path = _requestWorkerPath(u, myGx, myGy, rTarget.gx, rTarget.gy, null, null);
-                        if (path && path.length > 0) {
-                            u.path = path;
-                            u.pathIndex = 0;
-                            u.commandState = CMD_MOVING;
-                        } else {
-                            u.commandState = CMD_IDLE;
-                        }
-                    }
-                }
-            }
+            _workerAssignOrder(a, playerId);
         } else if (a.action === 'setRally' || a.action === 'setRallyMany') {
             _rallySetTiles(a, playerId);
         } else if (a.action === 'resign') {
@@ -5832,34 +5863,6 @@ function processAction(a, playerId) {
                 for (let i = 0; i < count && spawnQueueCount(s) > 0; i++) spawnQueueShift(s);
                 spawnerProductionChanged(s);
             }
-        } else if (a.action === 'setResearchTarget') {
-            // A research slider's setting: the stat's target (its level and
-            // its queued levels) set to `to`, the difference taken here, when
-            // it runs. (As counts, two settings on their way at once (two
-            // teammates, R3 and R5 from R2) added up to R6; now the later one
-            // stands.) Levels added in front of a task (before), none taken
-            // below the level researched.
-            let r = getSpawnerAtTile(a.gx, a.gy);
-            if (!(r && r.owner === playerId && r.type === 'research')) r = null;
-            const s = r && getResearchStatEntry(a.kind, a.key, a.statKey) ? researchStatIndex(a.kind, a.key, a.statKey) : -1, to = Math.floor(Number(a.to));
-            if (s >= 0 && Number.isFinite(to)) {
-                const cur = getPlayerResearchLevel(playerId, a.kind, a.key, a.statKey) + getResearchQueuedDepthForPlayer(playerId, a.kind, a.key, a.statKey);
-                if (to > cur && r.energy > 0 && !r.underConstruction) researchQueueAdd(playerId, a.kind, a.key, a.statKey, Math.min(MAX_RESEARCH_LEVEL, to) - cur, a.before != null ? researchPlaceBefore(playerId, a.before) : -1);
-                else if (to < cur) researchQueueRemove(playerId, s, cur - Math.max(0, to), false);
-            }
-        } else if (a.action === 'dequeueResearch') {
-            let r = getSpawnerAtTile(a.gx, a.gy);
-            if (!(r && r.owner === playerId && r.type === 'research')) r = null;
-            if (r) {
-                // (The last task of the stat each, else the last of all.)
-                const any = !(a.kind && a.key && a.statKey), s = any ? -1 : researchStatIndex(a.kind, a.key, a.statKey);
-                if (any || s >= 0) researchQueueRemove(playerId, s, Math.max(1, Math.floor(a.count || 1)), any);
-            }
-        } else if (a.action === 'moveResearch') {
-            // One task (task: [kind, key, statKey, toLevel]) moved in front of
-            // another (before; null: to the end), both named by what they
-            // research, not by place (data_dynamic.js researchTaskPlace).
-            if (hasOwnedActiveResearchLab(playerId)) researchQueueMoveTask(playerId, a.task, a.before === undefined ? null : a.before);
         } else if (a.action === 'setToggleMany') {
             // A flag of a selection's buildings (their tile keys, tkz): the
             // kernel writes it by tile (wasm/src/ord.rs k_struct_flags); what
@@ -6101,6 +6104,124 @@ function initBrightnessControl() {
     // (Double click: back to the middle.)
     input.addEventListener('dblclick', () => { displayBrightness = 0; sync(); saveUiSettingsToStorage(); });
 }
+// The top bar's zoom (0.5..1.5): CSS zoom on the top bar and the side and bottom panels (style.css --ui-zoom); the
+// game view keeps its own size and resolution. A page cannot set the browser's own zoom, so Ctrl + mouse wheel
+// (outside the game view, where it zooms the camera) and Ctrl + / Ctrl - / Ctrl 0 step this one instead, at the
+// browser's steps, and the slider follows. Applied as the slider moves (it and the clock are not zoomed: it stays
+// under the pointer).
+let uiZoom = 1;
+const UI_ZOOM_STEPS = [0.5, 0.65, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5];
+let _uiZoomRaf = 0, _uiZoomShow = null;
+function _applyUiZoom() {
+    document.documentElement.style.setProperty('--ui-zoom', String(uiZoom));
+    // (The game view's size changed with the panels: the canvases follow, as after a window resize; once a frame.)
+    if (!_uiZoomRaf) _uiZoomRaf = requestAnimationFrame(() => { _uiZoomRaf = 0; window.dispatchEvent(new Event('resize')); });
+}
+function setUiZoom(v, save = true) {
+    v = Math.max(0.5, Math.min(1.5, Math.round(v * 100) / 100));
+    if (_uiZoomShow) _uiZoomShow(v);
+    if (v === uiZoom) return;
+    uiZoom = v;
+    _applyUiZoom();
+    if (save) saveUiSettingsToStorage();
+}
+function stepUiZoom(dir) {
+    const next = dir > 0 ? UI_ZOOM_STEPS.find(s => s > uiZoom + 1e-6) : [...UI_ZOOM_STEPS].reverse().find(s => s < uiZoom - 1e-6);
+    if (next !== undefined) setUiZoom(next);
+}
+function initUiZoomControl() {
+    const input = document.getElementById('ui-zoom');
+    if (!input) return;
+    const control = input.parentElement, output = control.querySelector('output');
+    const show = v => {
+        input.value = String(v);
+        const text = Math.round(v * 100) + '%';
+        output.textContent = text + ' 🔍';
+        input.setAttribute('aria-valuetext', text);
+        const position = (v - 0.5) * 100;
+        control.style.setProperty('--position', position + '%');
+        control.dataset.labelSide = position < 40 ? 'after' : 'before';
+        control.dataset.edge = v <= 0.5 ? 'min' : v >= 1.5 ? 'max' : '';
+    };
+    const read = () => { const v = Number(input.value); return Number.isFinite(v) ? v : uiZoom; };
+    _uiZoomShow = show;
+    show(uiZoom);
+    if (uiZoom !== 1) _applyUiZoom();
+    input.addEventListener('input', () => setUiZoom(read(), false));
+    input.addEventListener('change', () => { setUiZoom(read(), false); saveUiSettingsToStorage(); });
+    input.addEventListener('dblclick', () => setUiZoom(1));
+    // Ctrl + wheel outside the game view (there it zooms the camera): a step a notch (a touchpad's small deltas added up).
+    let acc = 0;
+    document.addEventListener('wheel', ev => {
+        if (!ev.ctrlKey || (ev.target instanceof Element && ev.target.closest('#game-area'))) return;
+        ev.preventDefault();
+        acc += ev.deltaY;
+        if (Math.abs(acc) < 40 && Math.abs(ev.deltaY) < 40) return;
+        stepUiZoom(acc < 0 ? 1 : -1);
+        acc = 0;
+    }, { passive: false, capture: true });
+    // Ctrl + / Ctrl - / Ctrl 0 (the browser's zoom keys).
+    window.addEventListener('keydown', ev => {
+        if (!(ev.ctrlKey || ev.metaKey) || ev.altKey) return;
+        const k = ev.key, c = ev.code;
+        const dir = k === '+' || k === '=' || c === 'NumpadAdd' ? 1 : k === '-' || k === '_' || c === 'NumpadSubtract' ? -1 : k === '0' || c === 'Numpad0' ? 0 : null;
+        if (dir === null) return;
+        ev.preventDefault();
+        if (dir === 0) setUiZoom(1); else stepUiZoom(dir);
+    }, true);
+}
+// The side panels' widths and the bottom bar's height: their edges dragged (kept in localStorage; a double click on
+// an edge: its default back). The game view's canvases follow each change, as after a window resize.
+const PANEL_SIZES_STORE = 'defence3.panelSizes';
+const PANEL_LIMITS = { left: [140, 640], right: [160, 760], bottom: [44, 640] };
+function _panelEl(k) { return document.getElementById(k === 'left' ? 'left-panel' : k === 'right' ? 'right-panel' : 'bottom-bar'); }
+function _panelApply(k, v) {
+    const el = _panelEl(k);
+    if (!el) return;
+    if (k === 'bottom') { el.style.height = v ? v + 'px' : ''; el.classList.toggle('bb-sized', !!v); }
+    else el.style.width = v ? v + 'px' : '';
+}
+function initPanelResizers() {
+    let sizes = {};
+    try { const v = JSON.parse(localStorage.getItem(PANEL_SIZES_STORE) || '{}'); if (v && typeof v === 'object') sizes = v; } catch (_) { }
+    let raf = 0;
+    const resized = () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; window.dispatchEvent(new Event('resize')); }); };
+    for (const k of ['left', 'right', 'bottom']) {
+        const el = _panelEl(k);
+        if (!el) continue;
+        const [lo, hi] = PANEL_LIMITS[k];
+        if (Number.isFinite(sizes[k])) _panelApply(k, Math.max(lo, Math.min(hi, Math.round(sizes[k]))));
+        const h = document.createElement('div');
+        h.className = 'panel-resizer panel-resizer-' + k;
+        h.title = 'Drag to resize · double click: default size';
+        el.appendChild(h);
+        h.addEventListener('pointerdown', ev => {
+            if (ev.button !== 0) return;
+            ev.preventDefault(); ev.stopPropagation();
+            h.setPointerCapture(ev.pointerId);
+            h.classList.add('active');
+            // (Sizes in the panel's own pixels: its zoom divided out of the pointer's.)
+            const r = el.getBoundingClientRect(), z = (k === 'bottom' ? r.height / Math.max(1, el.offsetHeight) : r.width / Math.max(1, el.offsetWidth)) || 1;
+            const start = k === 'bottom' ? el.offsetHeight : el.offsetWidth, x0 = ev.clientX, y0 = ev.clientY;
+            const move = e => {
+                const d = k === 'left' ? e.clientX - x0 : k === 'right' ? x0 - e.clientX : y0 - e.clientY;
+                const v = Math.max(lo, Math.min(hi, Math.round(start + d / z)));
+                if (v === sizes[k]) return;
+                sizes[k] = v; _panelApply(k, v); resized();
+            };
+            const up = () => {
+                h.classList.remove('active');
+                h.removeEventListener('pointermove', move); h.removeEventListener('pointerup', up); h.removeEventListener('pointercancel', up);
+                try { localStorage.setItem(PANEL_SIZES_STORE, JSON.stringify(sizes)); } catch (_) { }
+            };
+            h.addEventListener('pointermove', move); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
+        });
+        h.addEventListener('dblclick', () => {
+            delete sizes[k]; _panelApply(k, 0); resized();
+            try { localStorage.setItem(PANEL_SIZES_STORE, JSON.stringify(sizes)); } catch (_) { }
+        });
+    }
+}
 // Start promptly from rest, but ease velocity through direction changes.
 // Both rendered frames and the compositor slide integrate this same curve.
 // Releasing every key keeps the shorter glide to a stop.
@@ -6318,7 +6439,6 @@ function startGame() {
     graphMetric = 'units';
     gameStatsHistory = [];
     researchPanelOpenState = {};
-    researchQueuePanelOpenState = {};
 
     for (let p of players) {
         p.energy = STARTING_MONEY;
@@ -6327,7 +6447,7 @@ function startGame() {
         p.popCount = 0;
         p.researchLevels = {};
         p.researchMultipliers = {};
-        researchQueueReset(p, players.indexOf(p));
+        p.researchPoints = 0;
         p.shrine = 0;
         p.shrineDrain = SHRINE_DRAIN_DEFAULT;
         p.boosts = {};
@@ -6788,8 +6908,6 @@ function startGame() {
     _tpsLastTime = _lastTickTime;
     startMainThreadLoops();
     prewarmItemThumbnails();
-    // (The bottom bar's research thumbnails' sprite sheet: now, not at the first research tile.)
-    if (typeof _bbSpriteBuild === 'function' && typeof _bbSprite !== 'undefined' && !_bbSprite.css) { try { _bbSpriteBuild(); } catch (_) { } }
     // (The info panel's elements: made now, not at the first selection.)
     if (typeof infoPanelMatchStart === 'function') infoPanelMatchStart();
 }
@@ -8516,7 +8634,7 @@ function flushTickUiRequests() {
     if (!_researchPopupRefreshRequested) return;
     _researchPopupRefreshRequested = false;
     let researchPopup = document.getElementById('research-popup');
-    if (researchPopup && !researchPopup.classList.contains('hidden') && !researchQueueDragInProgress) {
+    if (researchPopup && !researchPopup.classList.contains('hidden')) {
         renderResearchPopupContent();
     }
 }

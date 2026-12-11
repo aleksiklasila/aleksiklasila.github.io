@@ -656,14 +656,9 @@ function _simMetaClsPrep() {
     return B;
 }
 function _simMetaStructsRows(p, F, S, T, list, nl, F2, B, cls, nc, stt, adj, L1) {
-    // (Each owner's research: done, required, a task, still to research.)
+    // (Each owner's research task words: none now (research is bought with R), kept zero.)
     const np = players.length;
     if (!B.res || B.res.length < 4 * np || !simHeapHas(B.res)) B.res = simHeapArray(Float64Array, Math.max(64, 8 * np));
-    for (let o = 0; o < np; o++) {
-        const task = players[o] ? getPlayerResearchTask(o) : null, b = 4 * o;
-        B.res[b] = task ? Number(task.workDone) || 0 : 0; B.res[b + 1] = task ? Number(task.workRequired) || 0 : 0;
-        B.res[b + 2] = task ? 1 : 0; B.res[b + 3] = task && (task.workDone || 0) < task.workRequired ? 1 : 0;
-    }
     const nslots = Math.min(S.n, F.cap, F2 ? F2.cap : F.cap);
     if (!B.gone || B.gone.length < nslots || !simHeapHas(B.gone)) { const m = Math.max(1024, nslots * 2); B.gone = simHeapArray(Int32Array, m); B.missK = simHeapArray(Int32Array, m); B.missS = simHeapArray(Int32Array, m); }
     S.ensure(nslots);

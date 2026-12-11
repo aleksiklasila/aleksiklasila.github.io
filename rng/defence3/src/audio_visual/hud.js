@@ -1542,61 +1542,8 @@ function optimisticQueueBump(fracEl, delta) {
         if (fracEl.isConnected && fracEl.textContent === shown) fracEl.textContent = fracEl._optOrig;
     }, 1200);
 }
-// ---- research orders on their way ----
-// A research queue change comes back from the simulation a
-// few ticks later: until then the stat's row and the research row of the
-// bottom bar showed the old queue. What was ordered and has not arrived is
-// kept here, per stat, as a change of its target (level + queue depth) from
-// the target the simulation had at the order; the panels add it to what they
-// show. It goes as the simulation's target follows (in part, for orders in a
-// row), or after RESEARCH_AHEAD_MS and the order's tick (an order that came to
-// nothing). Shown only. (By the depth alone, a level finished while an order
-// was on its way read as the queue going the other way: the order was let go
-// and the slider jumped back until it landed.)
+// (How long a slider's order is shown ahead of the simulation at least: count_bars.js localOrderShownAhead.)
 const RESEARCH_AHEAD_MS = 1500;
-const _researchAhead = new Map();
-function researchOrdersAhead(kind, key, statKey, depth) {
-    if (_researchAhead.size === 0) return 0;
-    const k = kind + '|' + key + '|' + statKey, o = _researchAhead.get(k);
-    if (!o) return 0;
-    const total = getPlayerResearchLevel(localPlayerId, kind, key, statKey) + depth, got = total - o.base;
-    if (got !== 0) {
-        // (The simulation moved: that much of it has arrived.)
-        if ((got > 0) !== (o.delta > 0) || Math.abs(got) >= Math.abs(o.delta)) { _researchAhead.delete(k); return 0; }
-        o.base = total; o.delta -= got;
-    }
-    if (!localOrderShownAhead(o.at, o.tick, RESEARCH_AHEAD_MS)) { _researchAhead.delete(k); return 0; }
-    return o.delta;
-}
-// The local player's orders not there yet, as [{ kind, key, statKey, delta }].
-function researchOrdersAheadList() {
-    if (_researchAhead.size === 0) return [];
-    const out = [];
-    for (const [k, o] of [..._researchAhead]) {
-        const delta = researchOrdersAhead(o.kind, o.key, o.statKey, getResearchQueuedDepthForPlayer(localPlayerId, o.kind, o.key, o.statKey));
-        if (delta) out.push({ kind: o.kind, key: o.key, statKey: o.statKey, delta });
-    }
-    return out;
-}
-// An order was given (queueAction, for tick): count levels more (or, negative, fewer).
-function noteResearchOrder(kind, key, statKey, count, tick = -1) {
-    if (typeof document === 'undefined' || typeof performance === 'undefined' || !gameStarted || !players[localPlayerId] || !count) return;
-    const owner = localPlayerId, depth = getResearchQueuedDepthForPlayer(owner, kind, key, statKey);
-    let ahead = researchOrdersAhead(kind, key, statKey, depth), delta;
-    if (count > 0) {
-        let room = getResearchQueueCapacityForPlayer(owner) - getPlayerResearchQueueTotalLength(owner);
-        for (const o of _researchAhead.values()) room -= o.delta;
-        delta = Math.max(0, Math.min(count, room, MAX_RESEARCH_LEVEL - getPlayerResearchLevel(owner, kind, key, statKey) - depth - ahead));
-    } else delta = -Math.min(-count, depth + ahead);
-    if (!delta) return;
-    const k = kind + '|' + key + '|' + statKey, o = _researchAhead.get(k) || { kind, key, statKey, base: getPlayerResearchLevel(owner, kind, key, statKey) + depth, delta: 0, at: 0, tick: -1 };
-    o.delta += delta; o.at = performance.now(); o.tick = Math.max(o.tick, tick);
-    if (o.delta) _researchAhead.set(k, o); else _researchAhead.delete(k);
-    // (Shown with the next frame.)
-    if (typeof requestInfoPanelRefresh === 'function') requestInfoPanelRefresh(0);
-    if (typeof bottomBarRefreshNow === 'function') bottomBarRefreshNow();
-}
-
 
 function bindInstantPress(el, handler, opts = null) {
     if (!el || typeof handler !== 'function') return;
@@ -1686,20 +1633,23 @@ function bindInstantPress(el, handler, opts = null) {
     el.addEventListener('touchcancel', finishTouch, { passive: false });
 }
 
+// The stats of the building picked to place, else of the thing open in the left panel (bottom_bar.js: a unit's
+// spawner).
 function updateSelectedBuildDescription() {
     let descEl = document.getElementById('build-selected-desc');
     if (!descEl) return;
-    if (!selectedBuildItem) {
+    const key = selectedBuildItem || (typeof bottomBarMenuShopKey === 'function' ? bottomBarMenuShopKey() : null);
+    if (!key) {
         descEl.classList.add('empty');
         // (Written only when it differs.)
-        if (descEl._html !== '') { descEl.textContent = 'Select a shop item to see details.'; descEl._html = ''; }
+        if (descEl._html !== '') { descEl.textContent = 'Click a thing in the bottom bar to see it here.'; descEl._html = ''; }
         updateShopStatsInMinimap();
         return;
     }
-    let def = BASE_CARD_TYPES[selectedBuildItem] || {};
-    let desc = DESCRIPTIONS[selectedBuildItem] || (def.name || selectedBuildItem);
+    let def = BASE_CARD_TYPES[key] || {};
+    let desc = DESCRIPTIONS[key] || (def.name || key);
     descEl.classList.remove('empty');
-    const html = `<div class="shop-stats-title">${def.name || selectedBuildItem} Stats</div>${renderBuildItemDetailedStats(selectedBuildItem)}<div class="shop-stats-desc">${desc}</div>`;
+    const html = `${renderBuildItemDetailedStats(key)}<div class="shop-stats-desc">${desc}</div>`;
     if (descEl._html !== html) { descEl.innerHTML = html; descEl._html = html; bindShopStatsMatrixButtons(descEl); }
     updateShopStatsInMinimap();
 }
@@ -2049,7 +1999,13 @@ function getBuildMenuEnergyCost(key, purchaseCount) {
 
 function updateBuildMenu() {
     let container = document.getElementById('build-items');
-    if (!container) return;
+    // (No shop grid: the bottom bar picks what to place. A pick that went unavailable is dropped.)
+    if (!container) {
+        _buildMenuNeedsRefresh = false;
+        if (selectedBuildItem && !isBuildItemAvailable(selectedBuildItem)) selectedBuildItem = null;
+        updateSelectedBuildDescription();
+        return;
+    }
     let items = BUILD_CATEGORIES[activeBuildTab] || [];
     let cloudUnavailable = _computeCloudUnavailableSet(localPlayerId);
     let purchaseMultiplier = buildStackCount();
@@ -2624,7 +2580,7 @@ function autoUpgradeBtn(gx, gy, enabled) {
 
 function autoResearchBtn(gx, gy, enabled) {
     enabled = _infoToggleState('info-auto-research-btn', gx + ',' + gy, !!enabled);
-    return `<span class="info-auto-research-btn" data-gx="${gx}" data-gy="${gy}" data-enabled="${enabled ? '0' : '1'}" style="cursor:pointer;background:${enabled ? '#243025' : '#222'};padding:2px 8px;border:1px solid ${enabled ? '#6ccf7c' : '#555'};border-radius:3px;font-size:9px;color:${enabled ? '#9fdaab' : '#888'}">R ${enabled ? 'ON' : 'OFF'}</span>`;
+    return `<span class="info-auto-research-btn" data-gx="${gx}" data-gy="${gy}" data-enabled="${enabled ? '0' : '1'}" style="cursor:pointer;background:${enabled ? '#243025' : '#222'};padding:2px 8px;border:1px solid ${enabled ? '#6ccf7c' : '#555'};border-radius:3px;font-size:9px;color:${enabled ? '#9fdaab' : '#888'}" title="Research: its researchers convert energy into R here (${enabled ? 'on' : 'off'})">R ${enabled ? 'ON' : 'OFF'}</span>`;
 }
 
 function autoStackBtn(gx, gy, enabled) {
@@ -2643,7 +2599,7 @@ function autoResearchGroupBtn(coordStr, allEnabled, anyEnabled) {
     [allEnabled, anyEnabled] = _infoToggleGroupState('info-auto-research-group-btn', coordStr, allEnabled, anyEnabled);
     let label = allEnabled ? 'ON' : (anyEnabled ? 'MIXED' : 'OFF');
     let nextEnabled = allEnabled ? '0' : '1';
-    return `<span class="info-auto-research-group-btn" data-coords="${coordStr}" data-enabled="${nextEnabled}" style="cursor:pointer;background:${allEnabled ? '#243025' : '#222'};padding:2px 8px;border:1px solid ${allEnabled ? '#6ccf7c' : '#555'};border-radius:3px;font-size:9px;color:${allEnabled ? '#9fdaab' : '#888'}">R ${label}</span>`;
+    return `<span class="info-auto-research-group-btn" data-coords="${coordStr}" data-enabled="${nextEnabled}" style="cursor:pointer;background:${allEnabled ? '#243025' : '#222'};padding:2px 8px;border:1px solid ${allEnabled ? '#6ccf7c' : '#555'};border-radius:3px;font-size:9px;color:${allEnabled ? '#9fdaab' : '#888'}" title="Research: their researchers convert energy into R there (${label.toLowerCase()})">R ${label}</span>`;
 }
 
 function autoStackGroupBtn(coordStr, allEnabled, anyEnabled) {
@@ -4819,20 +4775,6 @@ function getResearchPanelScopeKey(owner, scope) {
     return `${owner}:${scope}`;
 }
 
-function isResearchQueuePanelOpen(owner, scope) {
-    return researchQueuePanelOpenState[getResearchPanelScopeKey(owner, scope)] === true;
-}
-
-function getResearchOrderedTasksForSingleBuilding(researchBuilding) {
-    let out = [];
-    if (!researchBuilding) return out;
-    let owner = researchBuilding.owner;
-    let task = getPlayerResearchTask(owner);
-    let queue = getPlayerResearchQueue(owner);
-    if (task) out.push({ ...task, isActiveTask: true });
-    for (let q of queue) out.push({ ...q, isActiveTask: false });
-    return out;
-}
 
 function getResearchPreviewThingLevel() {
     return Math.max(1, Math.min(MAX_THING_LEVEL, Math.floor(Number(researchPreviewThingLevel) || 1)));
@@ -4992,191 +4934,6 @@ function openResearchThingLevelDropdown(anchorEl, opts) {
     document.addEventListener('mousedown', researchThingLevelDropdownOutsideHandler, true);
 }
 
-function getQueuedResearchTaskPreview(owner, orderedTasks, taskIndex, priorDepths = null) {
-    if (!Array.isArray(orderedTasks) || taskIndex < 0 || taskIndex >= orderedTasks.length) return null;
-    let t = orderedTasks[taskIndex];
-    if (!t) return null;
-
-    let baseLevel = getPlayerResearchLevel(owner, t.kind, t.key, t.statKey);
-    let priorSameStat = 0;
-    if (priorDepths) {
-        let id = `${t.kind}:${t.key}:${t.statKey}`;
-        priorSameStat = priorDepths.get(id) || 0;
-        priorDepths.set(id, priorSameStat + 1);
-    } else {
-        for (let i = 0; i < taskIndex; i++) {
-            let p = orderedTasks[i];
-            if (!p) continue;
-            if (p.kind === t.kind && p.key === t.key && p.statKey === t.statKey) priorSameStat++;
-        }
-    }
-
-    let fromLevel = Math.min(MAX_RESEARCH_LEVEL, baseLevel + priorSameStat);
-    let atMax = fromLevel >= MAX_RESEARCH_LEVEL;
-    let toLevel = atMax ? fromLevel : Math.min(MAX_RESEARCH_LEVEL, fromLevel + 1);
-
-    let cost = atMax ? 0 : getResearchCost(t.kind, t.key, t.statKey, fromLevel);
-    let work = atMax ? 0 : getResearchWork(t.kind, t.key, t.statKey, fromLevel);
-
-    let fromValue = getResearchStatValueAtLevel(t.kind, t.key, t.statKey, fromLevel);
-    let toValue = getResearchStatValueAtLevel(t.kind, t.key, t.statKey, toLevel);
-    if (!Number.isFinite(fromValue)) fromValue = getResearchCurrentStatValue(owner, t.kind, t.key, t.statKey);
-    if (!Number.isFinite(toValue)) toValue = fromValue;
-
-    return { fromLevel, toLevel, atMax, cost, work, fromValue, toValue };
-}
-
-function _renderResearchQueueThingIconHtml(thing, size = 20) {
-    if (!thing || !thing.key) return '';
-    let s = Math.max(12, Math.floor(Number(size) || 20));
-    let radius = thing.kind === 'unit' ? '50%' : '4px';
-    return `<span title="${_escapeHtml(thing.label || thing.key)}" style="display:inline-flex;align-items:center;justify-content:center;width:${s}px;height:${s}px;border:1px solid #2b2b2b;border-radius:${radius};background:#111;overflow:hidden;flex:0 0 auto"><img src="${getItemThumbnail(thing.key, s)}" alt="${_escapeHtml(thing.label || thing.key)}" width="${s}" height="${s}" style="display:block;${thing.kind === 'unit' ? 'border-radius:50%;' : ''}"></span>`;
-}
-
-function researchTaskEnergyProgress(task, preview = null) {
-    const cost = Math.max(0, Number(preview ? preview.cost : task.cost) || 0);
-    const work = Math.max(0, Number(task.workRequired) || Number(preview && preview.work) || 0);
-    const fraction = work > 0 ? Math.max(0, Math.min(1, (Number(task.workDone) || 0) / work)) : 0;
-    return { cost, paid: cost * fraction };
-}
-
-function researchQueueEnergyEstimate(tasks) {
-    return tasks.reduce((total, task) => {
-        const progress = researchTaskEnergyProgress(task);
-        return total + progress.cost - progress.paid;
-    }, 0);
-}
-
-function renderQueuedResearchTasksForSingleBuilding(e) {
-    let html = '';
-    let orderedTasks = getResearchOrderedTasksForSingleBuilding(e);
-    if (orderedTasks.length <= 0) {
-        html += researchEnergySummaryHtml(0, 'Queue remaining');
-        html += `<div style="font-size:10px;color:#777;padding:4px 0">Queue is empty.</div>`;
-        return html;
-    }
-
-    html += researchEnergySummaryHtml(researchQueueEnergyEstimate(orderedTasks), 'Queue remaining');
-    html += `<div class="info-research-queue-list" style="display:flex;flex-direction:column;gap:4px"><!--research-queue-start-->`;
-    let priorDepths = new Map();
-    for (let i = 0; i < orderedTasks.length; i++) {
-        let t = orderedTasks[i];
-        let preview = getQueuedResearchTaskPreview(e.owner, orderedTasks, i, priorDepths);
-        if (!preview) continue;
-        let thing = getResearchThing(t.kind, t.key);
-        let stat = getResearchStatEntry(t.kind, t.key, t.statKey);
-        let statLabel = stat ? stat.label : (t.statKey || 'stat');
-        let thingVisual = _renderResearchQueueThingIconHtml(thing, 18);
-        let thingTextFallback = thing ? '' : `${t.kind}:${t.key} / `;
-        let canAfford = !preview.atMax;
-        let selectedThingLevel = getResearchPreviewThingLevel();
-        let baseValue = getResearchStatValueAtLevel(t.kind, t.key, t.statKey, 0, selectedThingLevel);
-        let projectedMultiplier = (Number.isFinite(baseValue) && Math.abs(baseValue) > 1e-9 && Number.isFinite(preview.toValue))
-            ? (preview.toValue / baseValue)
-            : NaN;
-        let queueItemValueLabel = t.statKey === 'maxLevel'
-            ? formatResearchStatValue('maxLevel', preview.toValue)
-            : `x${formatResearchMultiplierValue(projectedMultiplier)}`;
-
-        let pendingIndex = t.isActiveTask ? -1 : (i - ((orderedTasks[0] && orderedTasks[0].isActiveTask) ? 1 : 0));
-
-        html += `<div class="info-research-queue-row" data-research-id="${t.kind}:${t.key}:${t.statKey}:${preview.fromLevel}">`;
-        html += `<div class="info-research-queue-item" data-owner="${e.owner}" data-gx="${e.gx}" data-gy="${e.gy}" data-active="${t.isActiveTask ? '1' : '0'}" data-pending-index="${pendingIndex}" style="padding:4px;border:1px solid #242424;border-radius:4px;background:#101010;">`;
-        html += `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;white-space:nowrap">`;
-        html += `<span style="display:flex;align-items:center;gap:4px;color:#bbb"><button type="button" class="info-research-stat-matrix-btn" data-kind="${t.kind}" data-key="${t.key}" data-stat-key="${t.statKey}" data-from-level="${preview.fromLevel}" data-to-level="${preview.toLevel}" style="cursor:pointer;background:#111;color:#9cf;border:1px solid #355;border-radius:3px;padding:0 5px;height:18px;line-height:16px;font-size:10px;">M</button>${thingVisual}<span title="${thing ? thing.label : `${t.kind}:${t.key}`}">${thingTextFallback}${statLabel}</span></span>`;
-        html += `<span style="color:#8fc;min-width:54px;text-align:right;display:inline-block;">${queueItemValueLabel}</span>`;
-        html += `</div>`;
-        html += `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:2px">`;
-        html += `<span style="display:flex;align-items:center;gap:4px;color:#fd0"><button type="button" class="info-research-move-top-btn" data-owner="${e.owner}" data-gx="${e.gx}" data-gy="${e.gy}" data-active="${t.isActiveTask ? '1' : '0'}" data-pending-index="${pendingIndex}" title="Move to first in queue" style="cursor:pointer;color:#9cf;background:#141414;border:1px solid #355;border-radius:3px;padding:0 4px;line-height:12px;font-size:10px;">↑</button><button type="button" class="info-research-move-bottom-btn" data-owner="${e.owner}" data-gx="${e.gx}" data-gy="${e.gy}" data-active="${t.isActiveTask ? '1' : '0'}" data-pending-index="${pendingIndex}" title="Move to last in queue" style="cursor:pointer;color:#9cf;background:#141414;border:1px solid #355;border-radius:3px;padding:0 4px;line-height:12px;font-size:10px;">↓</button></span>`;
-        html += `<div style="display:flex;align-items:center;gap:4px">`;
-        html += researchCountBar(e.owner, e, [{ kind: t.kind, key: t.key, statKey: t.statKey }], preview.toLevel);
-        html += `</div>`;
-        html += `</div>`;
-        const progress = researchTaskEnergyProgress(t, preview);
-        html += renderResearchWorkProgressRow(progress.paid, progress.cost);
-        html += `</div></div><!--research-row-end-->`;
-    }
-    html += `<!--research-queue-end-->`;
-    html += `</div>`;
-    return html;
-}
-
-function renderQueuedResearchTasksForGroup(group) {
-    let html = '';
-    if (!Array.isArray(group) || group.length <= 0) {
-        html += researchEnergySummaryHtml(0, 'Queue remaining');
-        html += `<div style="font-size:10px;color:#777;padding:4px 0">Queue is empty.</div>`;
-        return html;
-    }
-    let owner = group[0].owner;
-    let orderedTasks = getResearchOrderedTasksForSingleBuilding(group[0]);
-    if (orderedTasks.length <= 0) {
-        html += researchEnergySummaryHtml(0, 'Queue remaining');
-        html += `<div style="font-size:10px;color:#777;padding:4px 0">Queue is empty.</div>`;
-        return html;
-    }
-
-    let anchor = group[0];
-    let labCount = Math.round(group.filter(r => r && r.type === 'research' && r.owner === owner && r.energy > 0 && !r.underConstruction).length * infoGroupScaleOf(group));
-    html += `<div style="display:flex;flex-direction:column;gap:6px">`;
-    html += `<div style="border:1px solid #2a2a2a;border-radius:4px;padding:4px;background:#111">`;
-    html += `<div style="font-size:10px;color:#9cf;margin-bottom:4px">Shared Queue (${labCount} labs)</div>`;
-    html += researchEnergySummaryHtml(researchQueueEnergyEstimate(orderedTasks), 'Queue remaining');
-    html += `<div class="info-research-queue-list" style="display:flex;flex-direction:column;gap:4px"><!--research-queue-start-->`;
-
-    let priorDepths = new Map();
-    for (let i = 0; i < orderedTasks.length; i++) {
-        let t = orderedTasks[i];
-        let preview = getQueuedResearchTaskPreview(owner, orderedTasks, i, priorDepths);
-        if (!preview) continue;
-        let thing = getResearchThing(t.kind, t.key);
-        let stat = getResearchStatEntry(t.kind, t.key, t.statKey);
-        let statLabel = stat ? stat.label : (t.statKey || 'stat');
-        let thingVisual = _renderResearchQueueThingIconHtml(thing, 18);
-        let thingTextFallback = thing ? '' : `${t.kind}:${t.key} / `;
-        let canAfford = !preview.atMax;
-        let selectedThingLevel = getResearchPreviewThingLevel();
-        let baseValue = getResearchStatValueAtLevel(t.kind, t.key, t.statKey, 0, selectedThingLevel);
-        let projectedMultiplier = (Number.isFinite(baseValue) && Math.abs(baseValue) > 1e-9 && Number.isFinite(preview.toValue))
-            ? (preview.toValue / baseValue)
-            : NaN;
-
-        let pendingIndex = t.isActiveTask ? -1 : (i - ((orderedTasks[0] && orderedTasks[0].isActiveTask) ? 1 : 0));
-
-        html += `<div class="info-research-queue-row" data-research-id="${t.kind}:${t.key}:${t.statKey}:${preview.fromLevel}">`;
-        html += `<div class="info-research-queue-item" data-owner="${owner}" data-gx="${anchor.gx}" data-gy="${anchor.gy}" data-active="${t.isActiveTask ? '1' : '0'}" data-pending-index="${pendingIndex}" style="padding:4px;border:1px solid #242424;border-radius:4px;background:#101010;">`;
-        html += `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;white-space:nowrap">`;
-        html += `<span style="display:flex;align-items:center;gap:4px;color:#bbb"><button type="button" class="info-research-stat-matrix-btn" data-kind="${t.kind}" data-key="${t.key}" data-stat-key="${t.statKey}" data-from-level="${preview.fromLevel}" data-to-level="${preview.toLevel}" style="cursor:pointer;background:#111;color:#9cf;border:1px solid #355;border-radius:3px;padding:0 5px;height:18px;line-height:16px;font-size:10px;">M</button>${thingVisual}<span title="${thing ? thing.label : `${t.kind}:${t.key}`}">${thingTextFallback}${statLabel}</span></span>`;
-        html += `<span style="color:#8fc;min-width:54px;text-align:right;display:inline-block;">x${formatResearchMultiplierValue(projectedMultiplier)}</span>`;
-        html += `</div>`;
-        html += `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:2px">`;
-        html += `<span style="display:flex;align-items:center;gap:4px;color:#fd0"><button type="button" class="info-research-move-top-btn" data-owner="${owner}" data-gx="${anchor.gx}" data-gy="${anchor.gy}" data-active="${t.isActiveTask ? '1' : '0'}" data-pending-index="${pendingIndex}" title="Move to first in queue" style="cursor:pointer;color:#9cf;background:#141414;border:1px solid #355;border-radius:3px;padding:0 4px;line-height:12px;font-size:10px;">↑</button><button type="button" class="info-research-move-bottom-btn" data-owner="${owner}" data-gx="${anchor.gx}" data-gy="${anchor.gy}" data-active="${t.isActiveTask ? '1' : '0'}" data-pending-index="${pendingIndex}" title="Move to last in queue" style="cursor:pointer;color:#9cf;background:#141414;border:1px solid #355;border-radius:3px;padding:0 4px;line-height:12px;font-size:10px;">↓</button></span>`;
-        html += `<div style="display:flex;align-items:center;gap:4px">`;
-        html += researchCountBar(anchor.owner, anchor, [{ kind: t.kind, key: t.key, statKey: t.statKey }], preview.toLevel);
-        html += `</div>`;
-        html += `</div>`;
-        const progress = researchTaskEnergyProgress(t, preview);
-        html += renderResearchWorkProgressRow(progress.paid, progress.cost);
-        html += `</div></div><!--research-row-end-->`;
-    }
-
-    html += `<!--research-queue-end-->`;
-    html += `</div>`;
-    html += `</div>`;
-    html += `</div>`;
-    return html;
-}
-
-
-function getResearchQueuedEnergyForStat(kind, key, statKey, startLevel, queuedDepth) {
-    let level = Math.max(0, Math.min(MAX_RESEARCH_LEVEL, Math.floor(Number(startLevel) || 0)));
-    let depth = Math.max(0, Math.floor(Number(queuedDepth) || 0));
-    let total = 0;
-    for (let i = 0; i < depth && (level + i) < MAX_RESEARCH_LEVEL; i++) {
-        total += Math.max(0, Number(getResearchCost(kind, key, statKey, level + i)) || 0);
-    }
-    return total;
-}
 
 function _normalizeResearchPanelSelectionIds(scopeKey) {
     let raw = researchPanelOpenState[scopeKey];
@@ -5267,19 +5024,11 @@ function _buildResearchMultiStatEntries(selectedThings) {
     return entries;
 }
 
-function researchSelectionEnergyEstimate(owner, selectedThings) {
-    let total = 0;
-    const seen = new Set();
-    for (const thing of selectedThings) for (const stat of thing.stats || []) {
-        const id = thing.kind + ':' + thing.key + ':' + stat.statKey;
-        if (seen.has(id)) continue;
-        seen.add(id);
-        const levels = researchBarLevel(owner, { kind: thing.kind, key: thing.key, statKey: stat.statKey });
-        total += getResearchQueuedEnergyForStat(thing.kind, thing.key, stat.statKey, levels.level, levels.target - levels.level);
-    }
-    return total;
+// The player's research points (R: researchers convert energy into it; research levels are bought with it).
+function researchPointsSummaryHtml(owner) {
+    const R = getPlayerResearchPoints(owner);
+    return `<div class="research-energy-summary research-points-summary"><span>Research points</span><span title="R: researchers convert energy into it; sliding a stat up buys its levels with it (spread evenly over the stats moved)">${formatBigNumber(Math.floor(R), 0)} <span class="r-res">R</span></span></div>`;
 }
-
 function researchEnergySummaryHtml(total, label = 'Selected research') {
     return `<div class="research-energy-summary"><span>${label}</span><span title="Approximate energy cost">≈${formatInfoCurrency(total)}</span></div>`;
 }
@@ -5288,22 +5037,22 @@ function researchStatControlHtml(owner, targetArg, thing, stat) {
     const levels = researchBarLevel(owner, { kind: thing.kind, key: thing.key, statKey: stat.statKey });
     let html = '<div class="compact-research-row">';
     html += `<span class="compact-research-name">${stat.label}</span>`;
-    html += `<button type="button" class="info-research-stat-matrix-btn" data-kind="${thing.kind}" data-key="${thing.key}" data-stat-key="${stat.statKey}" data-from-level="${levels.level}" data-to-level="${levels.target}" style="padding:0 3px;height:16px;line-height:14px;font-size:10px">M</button>`;
+    html += `<button type="button" class="info-research-stat-matrix-btn" data-kind="${thing.kind}" data-key="${thing.key}" data-stat-key="${stat.statKey}" data-from-level="${levels.level}" data-to-level="${Math.min(MAX_RESEARCH_LEVEL, levels.level + 1)}" style="padding:0 3px;height:16px;line-height:14px;font-size:10px">M</button>`;
     html += researchCountBar(owner, targetArg, [{ kind: thing.kind, key: thing.key, statKey: stat.statKey }]);
     return html + '</div>';
 }
 
-function _renderResearchSingleThingStatsPanel(owner, scope, targetArg, selectedThing, popupLayout = false) {
+function _renderResearchSingleThingStatsPanel(owner, scope, targetArg, selectedThing, popupLayout = false, showR = true) {
     if (!selectedThing) return '';
     let html = `<div class="${popupLayout ? 'research-popup-stat-pane' : 'research-stat-pane'}">`;
-    html += researchEnergySummaryHtml(researchSelectionEnergyEstimate(owner, [selectedThing]));
+    if (showR) html += researchPointsSummaryHtml(owner);
     for (const stat of selectedThing.stats || []) html += researchStatControlHtml(owner, targetArg, selectedThing, stat);
     return html + '</div>';
 }
 
 function _renderResearchMultiThingStatsPanel(owner, scope, targetArg, selectedThings, popupLayout = false) {
     let html = `<div class="${popupLayout ? 'research-popup-stat-pane' : 'research-stat-pane'}">`;
-    html += researchEnergySummaryHtml(researchSelectionEnergyEstimate(owner, selectedThings));
+    html += researchPointsSummaryHtml(owner);
     for (const entry of _buildResearchMultiStatEntries(selectedThings)) {
         const items = entry.items || [];
         const stats = items.map(item => ({ kind: item.thing.kind, key: item.thing.key, statKey: item.stat.statKey }));
@@ -5351,7 +5100,7 @@ function renderResearchThingRowsForPanel(owner, scope, targetArg) {
     return html;
 }
 
-function renderResearchThreeColumnLayout(owner, scope, targetArg, queueHtml, queueCount, queueCap) {
+function renderResearchThreeColumnLayout(owner, scope, targetArg) {
     let selection = getResearchThingPanelSelection(owner, scope);
     let html = '';
     html += `<div class="research-popup-three-col">`;
@@ -5363,10 +5112,6 @@ function renderResearchThreeColumnLayout(owner, scope, targetArg, queueHtml, que
     html += `<div class="research-popup-pane-title">${getResearchThingSelectionTitle(selection)}</div>`;
     html += renderResearchThingStatsPanel(owner, scope, targetArg, selection.selectedThing, { popupLayout: true, selectedThings: selection.selectedThings });
     html += `</div>`;
-    html += `<div class="research-popup-pane research-popup-queue-pane">`;
-    html += `<div class="research-popup-pane-title">Queue <span style="color:#9cf">${formatInfoFraction(queueCount, queueCap, 0)}</span></div>`;
-    html += `<div class="research-popup-queue-scroll">${queueHtml}</div>`;
-    html += `</div>`;
     html += `</div>`;
     return html;
 }
@@ -5374,9 +5119,6 @@ function renderResearchThreeColumnLayout(owner, scope, targetArg, queueHtml, que
 function renderResearchInfo(e) {
     let html = '';
     let queueScope = `single:${e.gx},${e.gy}`;
-    let queueOpen = isResearchQueuePanelOpen(e.owner, queueScope);
-    let queueLen = getResearchQueueTotalLength(e);
-    let queueCap = getResearchQueueCapacityForPlayer(e.owner);
     let popupThreeColumnLayout = researchPopupInfoRenderActive;
     let baseVisTiles = getEntityBaseVisibilityRangeTiles(e);
     let effVisTiles = getEntityEffectiveVisibilityRangeTiles(e);
@@ -5424,26 +5166,9 @@ function renderResearchInfo(e) {
     if (e.owner === localPlayerId && !e.underConstruction) {
         html += `<div style="margin-top:4px;border-top:1px solid #333;padding-top:4px">`;
         if (popupThreeColumnLayout) {
-            html += renderResearchThreeColumnLayout(
-                e.owner,
-                queueScope,
-                e,
-                renderQueuedResearchTasksForSingleBuilding(e),
-                queueLen,
-                queueCap
-            );
+            html += renderResearchThreeColumnLayout(e.owner, queueScope, e);
         } else {
-            html += `<div class="info-row info-research-queue-toggle" data-owner="${e.owner}" data-scope="${queueScope}" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center">`;
-            html += `<span>Queue</span><span>${queueOpen ? '\u25BE' : '\u25B8'} ${formatInfoFraction(queueLen, queueCap, 0)}</span>`;
-            html += `</div>`;
-            if (queueOpen) {
-                html += `<div style="margin-top:4px;border-top:1px solid #333;padding-top:4px">`;
-                html += renderQueuedResearchTasksForSingleBuilding(e);
-                html += `</div>`;
-            }
-            html += `<div style="margin-top:4px;border-top:1px solid #333;padding-top:4px">`;
-            html += renderResearchThingRowsForPanel(e.owner, `single:${e.gx},${e.gy}`, e);
-            html += `</div>`;
+            html += renderResearchThingRowsForPanel(e.owner, queueScope, e);
         }
         html += `</div>`;
     }
@@ -5457,7 +5182,7 @@ function renderResearchInfo(e) {
         let stackBtn = autoStackBtn(e.gx, e.gy, isAutoStackEnabled(e));
         html += `<div class="info-row info-btn-row" style="justify-content:space-between;align-items:center;gap:6px;"><div style="display:flex;align-items:center;gap:4px;">${infoButtonHelpBtn()}${salvageToggleBtn(e.gx, e.gy, e.markedForSalvage)}</div><div style="display:flex;align-items:center;gap:4px;">${buildBtn}${queueBtn}${stackBtn}${autoResearchToggle}${autoBtn}</div></div>`;
     }
-    html += infoDesc(DESCRIPTIONS.research || 'Runs queued research projects.');
+    html += infoDesc(DESCRIPTIONS.research || 'Its researchers convert energy into research points (R).');
     return html;
 }
 
@@ -5466,7 +5191,6 @@ function renderResearchGroupInfo(group) {
     let e = group[0];
     // (The open state's key: the player's labs, not their tiles.)
     let queueScope = `group:${e.owner}`;
-    let queueOpen = isResearchQueuePanelOpen(e.owner, queueScope);
     let popupThreeColumnLayout = researchPopupInfoRenderActive;
     let totalEnergy = 0;
     let totalBaseVis = 0, totalEffVis = 0;
@@ -5485,8 +5209,6 @@ function renderResearchGroupInfo(group) {
     }
     { const k = infoGroupScaleOf(group); totalEnergy *= k; totalBaseUpKeep *= k; totalEffUpKeep *= k; totalBaseResearcherUpKeep *= k; totalEffResearcherUpKeep *= k; totalBaseVis *= k; totalEffVis *= k; }
     let groupEnergyDisplay = formatThingGroupEnergyDisplay(group);
-    let totalQueue = getResearchQueueTotalLength(e);
-    let queueCap = getResearchQueueCapacityForPlayer(e.owner);
     html += infoRow('Count', infoGroupLen(group));
     html += infoRow('Energy', groupEnergyDisplay.base, groupEnergyDisplay.effective);
     html += infoRowLevel('Level', e);
@@ -5529,27 +5251,9 @@ function renderResearchGroupInfo(group) {
 
         html += `<div style="margin-top:4px;border-top:1px solid #333;padding-top:4px">`;
         if (popupThreeColumnLayout) {
-            html += renderResearchThreeColumnLayout(
-                e.owner,
-                queueScope,
-                group,
-                renderQueuedResearchTasksForGroup(group),
-                totalQueue,
-                queueCap
-            );
+            html += renderResearchThreeColumnLayout(e.owner, queueScope, group);
         } else {
-            html += `<div class="info-row info-research-queue-toggle" data-owner="${e.owner}" data-scope="${queueScope}" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center">`;
-            html += `<span>Queue</span><span>${queueOpen ? '\u25BE' : '\u25B8'} ${formatInfoFraction(totalQueue, queueCap, 0)}</span>`;
-            html += `</div>`;
-
-            if (queueOpen) {
-                html += `<div style="margin-top:4px;border-top:1px solid #333;padding-top:4px">`;
-                html += renderQueuedResearchTasksForGroup(group);
-                html += `</div>`;
-            }
-            html += `<div style="margin-top:4px;border-top:1px solid #333;padding-top:4px">`;
             html += renderResearchThingRowsForPanel(e.owner, queueScope, group);
-            html += `</div>`;
         }
         html += `</div>`;
 
@@ -5570,7 +5274,7 @@ function renderResearchGroupInfo(group) {
         let buildBtn = hasUnderConstruction ? buildToggleGroupBtn(coordStr, allBuildEnabled, anyBuildEnabled) : disabledInfoPill('\uD83D\uDD28 --');
         html += `<div class="info-row info-btn-row" style="justify-content:space-between;align-items:center;gap:6px;"><div style="display:flex;align-items:center;gap:4px;">${infoButtonHelpBtn()}${salvBtn}</div><div style="display:flex;align-items:center;gap:4px;">${buildBtn}${queueBtn}${stackBtn}${autoResearch}${autoBtn}</div></div>`;
     }
-    html += infoDesc(DESCRIPTIONS.research || 'Runs queued research projects.');
+    html += infoDesc(DESCRIPTIONS.research || 'Its researchers convert energy into research points (R).');
     return html;
 }
 
@@ -5586,7 +5290,7 @@ function bindResearchPopupControls(container) {
     let queueAndRefresh = (action) => {
         queueAction(action);
         updateInfoPanel();
-        if (!researchQueueDragInProgress) renderResearchPopupContent();
+        renderResearchPopupContent();
     };
 
     container.addEventListener('click', (e) => {
@@ -5621,16 +5325,6 @@ function bindResearchPopupControls(container) {
             let thingId = btn.dataset.thingId;
             if (!Number.isFinite(owner) || !scope || !thingId) return;
             setResearchThingPanelSelection(owner, scope, thingId, e);
-            renderResearchPopupContent();
-            return;
-        }
-
-        if (btn.classList.contains('info-research-queue-toggle')) {
-            let owner = Number.parseInt(btn.dataset.owner);
-            let scope = btn.dataset.scope;
-            if (!Number.isFinite(owner) || !scope) return;
-            let key = getResearchPanelScopeKey(owner, scope);
-            researchQueuePanelOpenState[key] = !researchQueuePanelOpenState[key];
             renderResearchPopupContent();
             return;
         }
@@ -5872,69 +5566,6 @@ function patchInfoPanelText(render, html) {
     render.parts = parts;
     render.html = html;
     syncCountSliderValues(render.element);
-    return true;
-}
-
-// Queue rows have their own DOM/indexes. Adding or removing a task must not
-// replace the scroll pane or the controls a user is currently pressing.
-function splitInfoPanelResearchQueue(html) {
-    const startMarker = '<!--research-queue-start-->', endMarker = '<!--research-queue-end-->';
-    const start = html.indexOf(startMarker), end = html.indexOf(endMarker);
-    if (start < 0 || end < start || html.indexOf(startMarker, start + startMarker.length) >= 0) return null;
-    const bodyStart = start + startMarker.length;
-    return { before: html.slice(0, bodyStart), body: html.slice(bodyStart, end), after: html.slice(end) };
-}
-
-function patchInfoPanelResearchQueue(render, html, bindControls) {
-    if (!render || !render.element || !render.element.isConnected) return false;
-    const before = splitInfoPanelResearchQueue(render.html), after = splitInfoPanelResearchQueue(html);
-    if (!before || !after) return false;
-    if (before.body === after.body) return patchInfoPanelText(render, html);
-    const list = render.element.querySelector('.info-research-queue-list');
-    if (!list) return false;
-    // Patch the surrounding stats separately; a structural change there
-    // still uses the normal section rebuild and its listener binding.
-    if (!patchInfoPanelText(render, after.before + before.body + after.after)) return false;
-    const oldRows = before.body.split('<!--research-row-end-->').filter(Boolean);
-    const newRows = after.body.split('<!--research-row-end-->').filter(Boolean);
-    const existing = new Map();
-    for (let i = 0; i < list.children.length; i++) {
-        const element = list.children[i];
-        existing.set(element.dataset.researchId, { element, html: oldRows[i] });
-    }
-    let cursor = list.firstElementChild;
-    for (const rowHtml of newRows) {
-        const tagEnd = rowHtml.indexOf('>') + 1;
-        const id = rowHtml.slice(0, tagEnd).match(/data-research-id="([^"]+)"/)[1];
-        const inner = rowHtml.slice(tagEnd, -6);
-        const old = existing.get(id);
-        let element = old && old.element;
-        if (old) {
-            existing.delete(id);
-            if (old.html !== rowHtml) {
-                const oldInner = old.html.slice(old.html.indexOf('>') + 1, -6);
-                const rowRender = { html: oldInner, ...indexInfoPanelText(element, oldInner) };
-                if (!patchInfoPanelText(rowRender, inner)) {
-                    element.innerHTML = inner;
-                    bindControls(element);
-                }
-            }
-        } else {
-            element = document.createElement('div');
-            element.className = 'info-research-queue-row';
-            element.dataset.researchId = id;
-            element.innerHTML = inner;
-            bindControls(element);
-        }
-        if (element === cursor) cursor = cursor.nextElementSibling;
-        else list.insertBefore(element, cursor);
-    }
-    for (const old of existing.values()) old.element.remove();
-    // The original row separator comments are unnecessary in the live DOM;
-    // markup carries them solely for splitting, and text/tag indexing ignores
-    // comments. Keep the queue boundary comments for diagnostic readability.
-    render.html = html;
-    Object.assign(render, indexInfoPanelText(render.element, html));
     return true;
 }
 
@@ -6265,8 +5896,7 @@ function updateInfoPanel(panelOverride = null, opts = {}) {
             let section = previousRender.sections[i];
             if (section.html === sectionHtml[i]) continue;
             if (!section.element.isConnected || section.element.parentNode !== panel) { rebuildSections = null; break; }
-            if (!patchInfoPanelResearchQueue(section, sectionHtml[i], bindInfoPanelSectionControls)
-                && !patchInfoPanelText(section, sectionHtml[i])) rebuildSections.push(i);
+            if (!patchInfoPanelText(section, sectionHtml[i])) rebuildSections.push(i);
         }
         // Rebuilding most of the panel costs no more as one replacement.
         // (Not while sections are being filled in: a few a refresh.)
@@ -6395,22 +6025,6 @@ function updateInfoPanel(panelOverride = null, opts = {}) {
         });
     });
 
-    // (↑ to the front, ↓ to the end: the task by name, data_dynamic.js researchMoveAction;
-    // its place as shown: the active one 0, a pending one after it.)
-    const researchMoveBtn = (btn, top) => bindInstantPress(btn, () => {
-        const owner = Number.parseInt(btn.dataset.owner, 10), pending = Math.floor(Number(btn.dataset.pendingIndex));
-        if (owner !== localPlayerId) return;
-        const from = btn.dataset.active === '1' ? 0 : pending + (getPlayerResearchTask(owner) ? 1 : 0);
-        if (!Number.isFinite(from)) return;
-        const a = researchMoveAction(owner, from, top ? 0 : getPlayerResearchQueueTotalLength(owner) - 1);
-        if (!a) return;
-        lockInfoPanelScroll(btn);
-        queueAction(a);
-        refreshThisPanel();
-    });
-    panel.querySelectorAll('.info-research-move-top-btn').forEach(btn => researchMoveBtn(btn, true));
-    panel.querySelectorAll('.info-research-move-bottom-btn').forEach(btn => researchMoveBtn(btn, false));
-
     panel.querySelectorAll('.info-research-thing-btn').forEach(btn => {
         bindInstantPress(btn, (ev) => {
             let owner = Number.parseInt(btn.dataset.owner);
@@ -6418,17 +6032,6 @@ function updateInfoPanel(panelOverride = null, opts = {}) {
             let thingId = btn.dataset.thingId;
             if (!Number.isFinite(owner) || !scope || !thingId) return;
             setResearchThingPanelSelection(owner, scope, thingId, ev);
-            refreshThisPanel();
-        });
-    });
-
-    panel.querySelectorAll('.info-research-queue-toggle').forEach(btn => {
-        bindInstantPress(btn, () => {
-            let owner = Number.parseInt(btn.dataset.owner);
-            let scope = btn.dataset.scope;
-            if (!Number.isFinite(owner) || !scope) return;
-            let key = getResearchPanelScopeKey(owner, scope);
-            researchQueuePanelOpenState[key] = !researchQueuePanelOpenState[key];
             refreshThisPanel();
         });
     });
@@ -6689,7 +6292,6 @@ function setResearchPopupOpen(open) {
     popup.classList.toggle('hidden', !open);
     if (!open) {
         activePopupControlGroupKey = '';
-        setResearchQueueDragGuard(false, false);
     }
     return wasOpen !== open;
 }
@@ -6898,16 +6500,6 @@ function setResearchStatMatrixPopupOpen(open) {
 }
 
 
-function setResearchQueueDragGuard(active, rerenderPopup = false) {
-    let wasActive = researchQueueDragInProgress;
-    researchQueueDragInProgress = !!active;
-    if (wasActive && !researchQueueDragInProgress && rerenderPopup) {
-        let researchPopup = document.getElementById('research-popup');
-        if (researchPopup && !researchPopup.classList.contains('hidden')) {
-            renderResearchPopupContent();
-        }
-    }
-}
 
 
 let researchPopupInfoRenderActive = false;
@@ -6952,9 +6544,7 @@ function renderResearchPopupContent() {
             formatBigNumberSuffixStart: 1000,
             skipGlobalSync: true,
             subgroupState: subgroupSnapshot,
-            onRefresh: () => {
-                if (!researchQueueDragInProgress) renderResearchPopupContent();
-            },
+            onRefresh: () => renderResearchPopupContent(),
             onSubgroupStateChange: (nextState) => {
                 if (popupSnapshot) popupSnapshot.activeSubGroups = nextState;
             }

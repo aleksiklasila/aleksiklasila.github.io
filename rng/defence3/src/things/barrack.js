@@ -171,25 +171,9 @@ function _spawnerCooldownTicksCompute(s, lvl) {
 // (A spawner's production moved on (a payment, its queue, construction done): the production pass (spr.rs
 // k_spawn_prod) brings every barrack's and spawner's row up to date each step; nothing to do now.)
 function spawnerProductionChanged(s) { }
-// A tick of the barracks and spawners: the players' research moves on.
+// A tick of the barracks and spawners (nothing of their own now).
 function spawnerStructuresTick() {
     // (Their statuses: the status kernel's, main.js; removals there too.)
-    researchAdvanceTick();
-}
-// Each player's research moves on once a tick while it has a research
-// building (built, alive: the buildings' bins); the buildings read its task
-// (ResearchSpawner.researchTask, derived).
-function researchAdvanceTick() {
-    const B = typeof _upkBuildingsStep === 'function' ? _upkBuildingsStep() : null;
-    if (!B) return;
-    const np = players.length;
-    let has = 0;
-    for (let b = 0; b < B.n; b++) if (B.cnt[b] && B.type[b] === 'research' && B.owner[b] < np && B.owner[b] < 31) has |= 1 << B.owner[b];
-    for (let o = 0; o < np && o < 31; o++) {
-        if (!(has & (1 << o))) continue;
-        _researchAdvancedTick[o] = gameTime;
-        tryAdvancePlayerResearchTask(o);
-    }
 }
 // The empty part of a production or research bar. A bar is drawn whenever
 // something is queued, empty too: queued and not being made (no workers, no
@@ -629,9 +613,6 @@ if (typeof structTableAccessors === 'function') structTableAccessors(Barrack, 0x
 // tile (payments and research work themselves are not delayed; a spawn is
 // ready, research completes, up to that many ticks later).
 const SPAWNER_UPDATE_TICKS = 4;
-// Per player, the tick its research task was last moved on (by a research
-// building's update; idempotent within a tick, so this only saves calls).
-const _researchAdvancedTick = [];
 
 class CollectorSpawner {
     // (No constructor: a structure is its row, placed by the placement kernel (plc.rs k_struct_place), its object
@@ -864,12 +845,6 @@ class ResearchSpawner {
             this.spawnTimer = 0;
             this._spawnReadyOrder = undefined;
         }
-
-        // (The player's research is one global pool: moved on at most once a
-        // tick, by the first of its research buildings to update.)
-        let task;
-        if (_researchAdvancedTick[this.owner] === gameTime) task = getPlayerResearchTask(this.owner);
-        else { _researchAdvancedTick[this.owner] = gameTime; task = tryAdvancePlayerResearchTask(this.owner); }
     }
 
     draw(ctx) {
@@ -887,11 +862,6 @@ class ResearchSpawner {
                 ctx.fillStyle = QUEUE_BAR_TRACK; ctx.fillRect(this.x - 12, this.y + 6, 24, 3);
                 ctx.fillStyle = pct > 0.8 ? '#4f4' : '#fa0'; ctx.fillRect(this.x - 12, this.y + 6, 24 * pct, 3);
             }
-            if (this.researchTask && this.researchTask.workRequired > 0) {
-                let pct = Math.max(0, Math.min(1, (this.researchTask.workDone || 0) / this.researchTask.workRequired));
-                ctx.fillStyle = QUEUE_BAR_TRACK; ctx.fillRect(this.x - 12, this.y + 2, 24, 3);
-                ctx.fillStyle = pct > 0.8 ? '#4f4' : '#4af'; ctx.fillRect(this.x - 12, this.y + 2, 24 * pct, 3);
-            }
             drawBuildingEnergyProgressBar(ctx, this, this.x, this.y + 11, 20, 3);
         }
 
@@ -899,12 +869,10 @@ class ResearchSpawner {
     }
 }
 if (typeof structTableAccessors === 'function') structTableAccessors(ResearchSpawner, 0x44);
-// Its player's research task and whether it works on it: derived (the task
-// is the player's; nothing is written into each research building when it
-// changes). Writes are ignored. (The page's views define their own.)
+// Whether its researchers convert energy into R there: built, alive, its research on, not upgrading. Derived;
+// writes are ignored. (The page's views define their own.)
 Object.defineProperties(ResearchSpawner.prototype, {
-    researchTask: { configurable: true, get() { return this.owner >= 0 && players[this.owner] ? getPlayerResearchTask(this.owner) || null : null; }, set(v) {} },
-    isResearching: { configurable: true, get() { const t = this.researchTask; return !!(t && !this.isUpgrading && isAutoResearchEnabled(this) && (t.workDone || 0) < t.workRequired); }, set(v) {} },
+    isResearching: { configurable: true, get() { return !!(this.energy > 0 && !this.underConstruction && !this.isUpgrading && isAutoResearchEnabled(this)); }, set(v) {} },
 });
 
 // (The interface's copy of a queue: see spawnQueueCount.)

@@ -213,7 +213,10 @@ const SNAP_FORMAT = 9;
 // score by id (mv.rs traffic_swap).
 // 65: the idle workers' search backoff cap by the units (unitCount), not the slots' high-water mark (worker.js
 // _wsPost: a restored peer at 420k units had 420k slots, the running one the 1M it started with).
-const SIM_RULES_REVISION = 66;
+// 67: no research queue: researchers convert energy into R (players[o].researchPoints, one energy a point);
+// buyResearch spends R on research levels (data_dynamic.js researchBuy); queueResearch / setResearchTarget /
+// dequeueResearch / moveResearch gone.
+const SIM_RULES_REVISION = 67;
 // (A unit's role memory fields, unit.js UNIT_ROLE_FIELDS: prototype accessors, unset by undefined.)
 let _SNAP_ROLE_FIELDS = null;
 const SNAP_TILDE = 126;
@@ -512,7 +515,7 @@ const SNAP_HASH_FIELDS = {
         'builderHasMaterial', 'healerHasMaterial', 'researcherHasMaterial', '_workerNextIdleRetargetTick', '_astarBudgetRetryTick', '_scoutTarget'],
     b: ['owner', 'type', 'unitType', 'energy', 'maxEnergy', 'stacks', 'manualStacks', 'level', 'effectiveLevel', 'effectiveStacks',
         'stackingWorkDone', 'isStacking', 'underConstruction', 'isUpgrading', 'buildProgress', 'markedForSalvage',
-        'autoUpgradeEnabled', 'autoStackEnabled', 'buildEnabled', 'queueEnabled', 'autoResearchEnabled', 'isResearching', 'researchTask',
+        'autoUpgradeEnabled', 'autoStackEnabled', 'buildEnabled', 'queueEnabled', 'autoResearchEnabled', 'isResearching',
         'spawnTimer', 'spawnCooldown', 'spawnQueue', 'cd', 'laserState', 'laserTimer', '_ptK', '_ptV',
         'rallyX', 'rallyY', 'rallyTargetUnitId', 'burning', 'poisoned', 'frozen', 'wet', 'sandy', 'watched', 'watchedByTeam'],
     m: ['gold', 'astar', 'maxGold', 'maxAstar'],
@@ -2137,11 +2140,6 @@ function _snapRebuildStatsInPlace(pid) {
 function _snapEnsureStatMaps() {
     let ctx = _snapDec;
     ctx.statMapReady = true;
-    // (Each player's research queue its heap queue again at once: a restored
-    // plain copy hashed as plain arrays until its next use, the host's as the
-    // queue's: a desync.)
-    if (typeof researchQueueViewsInvalidate === 'function') researchQueueViewsInvalidate();
-    if (typeof ensurePlayerResearchQueueState === 'function') for (let pid = 0; pid < players.length; pid++) if (players[pid]) ensurePlayerResearchQueueState(pid);
     // (The restored players' count: a peer that started its world for another team list holds more tables.)
     if (PRECOMPUTED_STATS_MAP_PLAYER.length > players.length) PRECOMPUTED_STATS_MAP_PLAYER.length = players.length;
     let stale = [];
@@ -2510,8 +2508,6 @@ function snapDecodeState(S, options = null) {
         };
         fill('P');
         players = finals.P;
-        // (The research queues' views over their restored numbers.)
-        if (typeof ensurePlayerResearchQueueState === 'function') for (let i = 0; i < players.length; i++) if (players[i]) ensurePlayerResearchQueueState(i);
         _snapEnsureStatMaps();
         if (sbOn) snapStructsDecodeOverrides(S.sb);
         for (let list of SNAP_LISTS) if (list !== 'P') fill(list);
@@ -2720,11 +2716,6 @@ function _snapSameValue(a, b, depth) {
     if (a === b) return true;
     if (a !== a && b !== b) return true;
     if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
-    // (A research queue against its restored copy: by its numbers.)
-    if (typeof SimResearchQueue === 'function' && (a instanceof SimResearchQueue || b instanceof SimResearchQueue)) {
-        const same = (x, y) => { if (!x || !y || x.length !== y.length) return false; for (let i = 0; i < x.length; i++) if (x[i] !== y[i] && !(x[i] !== x[i] && y[i] !== y[i])) return false; return true; };
-        return ['ids', 'depth', 'prog', 'hdr'].every(k => same(a[k], b[k]));
-    }
     let pa = Object.getPrototypeOf(a), pb = Object.getPrototypeOf(b);
     if (pa !== pb) return false;
     if (pa !== Object.prototype && pa !== Array.prototype) return false; // entities: identity only

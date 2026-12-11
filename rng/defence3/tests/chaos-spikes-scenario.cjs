@@ -11,7 +11,7 @@
 //   building leveled up (CHAOS_LEVEL, 6) and its queue full (barracks 20,
 //   worker buildings 10: the game's caps); the healers spread over the
 //   buildings; researchers (level 9) with the research stats raised and the
-//   research queue full of cheap and dear stats; 30 rally points over the
+//   R to buy research levels with (cheap and dear stats in the bursts); 30 rally points over the
 //   map; tower sites under construction for the builders, some marked for
 //   salvage.
 // CHAOS=mixed (tests/chaos-mixed-600.json): the same with the buildings in
@@ -219,16 +219,9 @@ function chaosSetup(o) {
         const mine = units.filter(u => !u.dead && u.owner === p);
         mine.filter(u => u.workerType === 'researcher').forEach((u, i) => { if (labs.length) { const s = labs[i % labs.length]; put(u, s.gx + 1, s.gy); s.autoResearchEnabled = true; } });
         mine.filter(u => u.workerType === 'healer').forEach((u, i) => { if (healerHomes.length) { const b = healerHomes[(i * 7) % healerHomes.length]; put(u, b.gx + 1 + (i % 3), b.gy + ((i >> 2) % 3) - 1); st.healersPlaced++; } });
-        // Research queue: as many as the labs allow, stats by turns (cheap
-        // and dear: every thing and stat over the list).
-        for (let i = 0; i < labs.length && i < (o.structures?labs.length:400); i++) {
-            const t = things[(i * 13 + p) % things.length], s = t.stats[(i * 5) % t.stats.length], lab = labs[i];
-            // Full stats cannot accept another task. Avoid repeating a no-op
-            // action/capacity scan at tens of thousands of labs during setup.
-            if(getPlayerResearchLevel(p,t.kind,t.key,s.statKey)+getResearchQueuedDepthForPlayer(p,t.kind,t.key,s.statKey)<MAX_RESEARCH_LEVEL)
-                processAction(sanitizeAction({ action: 'queueResearch', gx: lab.gx, gy: lab.gy, kind: t.kind, key: t.key, statKey: s.statKey, count: 1 + (i % 4) }), p);
-            st.research++;
-        }
+        // Research points to buy levels with in the bursts (the researchers make more).
+        players[p].researchPoints = 1e6;
+        st.research += labs.length;
         // Queues full.
         for (const b of built[p]) {
             if (b.type === 'barrack') { processAction(sanitizeAction({ action: 'queueUnit', gx: b.gx, gy: b.gy, count: 20 }), p); st.queued++; }
@@ -379,7 +372,7 @@ function chaosSetup(o) {
     }
     st.units = units.length; st.barracks = barracks.length; st.spawners = collectorSpawners.length; st.towers = towers.length;
     if(o.structures)st.structures=Array.from({length:np},(_,p)=>playerStructureCount(p)).reduce((a,b)=>a+b,0);
-    st.researchQueued = Array.from({length:np},(_,p) => getPlayerResearchQueueTotalLength(p));
+    st.researchPoints = Array.from({length:np},(_,p) => Math.floor(getPlayerResearchPoints(p)));
     // (The upgraded areas, for the bursts' further upgrades: the same on
     // every peer.)
     if (st.upgradeAreas) __scratch.chaosUpgradeAreas = st.upgradeAreas;
@@ -428,13 +421,14 @@ function chaosBurst(o, k) {
             if(b.spawnQueue.length<20){queueAction({action:'queueUnit',gx:b.gx,gy:b.gy,count:20-b.spawnQueue.length});out.queue++;}
         }
     }
-    // Research: 20 stats queued at labs (cheap and dear, by turns).
+    // Research: 20 stats bought toward a level (cheap and dear, by turns), R spread over them.
     const things = Object.values(RESEARCH_THINGS_BY_ID || {}).filter(t => t && t.stats && t.stats.length);
     const labs = mineB.filter(b => b.type === 'research');
-    for (let i = 0; i < 20 && labs.length && things.length; i++) {
-        const t = things[Math.floor(rnd() * things.length)], s = t.stats[Math.floor(rnd() * t.stats.length)], lab = labs[i % labs.length];
-        queueAction({ action: 'queueResearch', gx: lab.gx, gy: lab.gy, kind: t.kind, key: t.key, statKey: s.statKey, count: 1 + (i % 3) });
-        out.research++;
+    if (labs.length && things.length) {
+        const stats = [];
+        for (let i = 0; i < 20; i++) { const t = things[Math.floor(rnd() * things.length)], s = t.stats[Math.floor(rnd() * t.stats.length)]; stats.push([t.kind, t.key, s.statKey]); }
+        queueAction({ action: 'buyResearch', stats, to: 1 + Math.floor(rnd() * MAX_RESEARCH_LEVEL) });
+        out.research += stats.length;
     }
     // New buildings for the builders: 20 towers near the player's buildings.
     const towerKeys = BUILD_CATEGORIES.towers.filter(x => x !== 'watch_tower');
@@ -497,14 +491,11 @@ function chaosBurst(o, k) {
         // An upgraded area one level more (an upgrader's place order).
         const ua = ((__scratch.chaosUpgradeAreas || [])[me]) || [];
         if (ua.length) { const j = (k % (ua.length / 2)) * 2; queueAction({ action: 'place', gx: ua[j], gy: ua[j + 1], itemType: 'area_upgrader', count: 1 }); out.areaUp = 1; }
-        // The research queue reordered and shortened.
+        // A lab's research off and on again (no R made while off).
         const lab = collectorSpawners.find(s => s.owner === me && s.type === 'research' && s.energy > 0);
         if (lab) {
-            // (A task moved up, by name as the panels give it: researchMoveAction.)
-            const mv = researchMoveAction(me, 1 + (k % 50), 1);
-            if (mv) queueAction(mv);
-            queueAction({ action: 'dequeueResearch', gx: lab.gx, gy: lab.gy, count: 3 });
-            out.research += 2;
+            queueAction({ action: 'setAutoResearch', gx: lab.gx, gy: lab.gy, enabled: k % 2 === 1 });
+            out.research += 1;
         }
     }
     return out;
@@ -577,9 +568,7 @@ function chaosConflicts(o, k, shared) {
         add({ action: 'setSalvage', gx: b.gx, gy: b.gy, marked: true });
     const lab = production.find(b => b.type === 'research');
     if (lab) {
-        add({ action: 'queueResearch', gx: lab.gx, gy: lab.gy, kind: 'building', key: 'pistol', statKey: 'maxLevel', count: 2 });
-        // (A queued task to the front, by name; none queued yet: one named that is not there, a no-op every peer agrees on.)
-        add(researchMoveAction(me, 2, 0) || { action: 'moveResearch', task: ['building', 'pistol', 'maxLevel', 99], before: null });
+        add({ action: 'buyResearch', stats: [['building', 'pistol', 'maxLevel']], to: 2 });
         add({ action: 'setAutoResearch', gx: lab.gx, gy: lab.gy, enabled: true });
     }
     return out;

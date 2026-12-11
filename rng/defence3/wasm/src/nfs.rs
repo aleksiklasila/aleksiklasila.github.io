@@ -1064,7 +1064,9 @@ unsafe fn meta_structs_core(a: u32, i0: usize, i1: usize, outs: Option<(*mut i32
         s(f(18), sl, 0.0); s(f(19), sl, damage as f32);
         // i32: serial flags l0 l1 l2 l3 orderTick rallyTargetId label stacks mstacks estacks (the links: the second pass)
         if !serials.is_null() { s(i4(0), sl, g(serials, sl)); }
-        let researching = rhas && !rdb(MC_UPG) && rdb(MC_ARS) && rok;
+        // (A lab researches (its researchers convert energy into R) while built, not upgrading, its research on.)
+        let researching = lab && !rdb(MC_UC) && !rdb(MC_UPG) && rdb(MC_ARS);
+        let _ = rok;
         let flags = (if rdb(MC_UC) { 1 } else { 0 }) | (if rdb(MC_UPG) { 2 } else { 0 }) | (if rdb(MC_SALV) { 4 } else { 0 }) | (if rdb(MC_ISSTK) { 8 } else { 0 })
             | (if pos(rdi(MC_WATCH)) { 16 } else { 0 }) | (if pos(rdi(MC_BURN)) { 32 } else { 0 }) | (if pos(rdi(MC_POIS)) { 64 } else { 0 }) | (if pos(rdi(MC_FROZ)) { 128 } else { 0 })
             | (if pos(rdi(MC_WET)) { 256 } else { 0 }) | (if pos(rdi(MC_SAND)) { 512 } else { 0 }) | (if rdb(MC_AUP) { 1024 } else { 0 }) | (if rdb(MC_BLD) { 2048 } else { 0 })

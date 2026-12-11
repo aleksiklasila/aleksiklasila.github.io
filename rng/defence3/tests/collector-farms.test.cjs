@@ -2,8 +2,8 @@
 // state machine that was worker.js updateWorkerAI): an idle collector finds
 // its owner's built farm of its resource near it, and not an enemy's, an
 // unfinished one or one out of its reach; it gathers there and goes back; a
-// group order to a farm sends the first collector to it and the others to
-// distinct farms nearby, never another player's collector; collectors still
+// group order to a farm sends the nearest collector to it and the others to
+// distinct farms nearby (a player's move there, main.js _workerAssignOrder), never another player's collector; collectors still
 // find mines; both resources. The same orders give the same targets on two
 // runs, one of them with the other player as the local one (sounds only).
 // The Ctrl-click split of a multi-target order (main.js
@@ -102,13 +102,15 @@ for (const [res, farmKey, unitKey] of [['energy', 'farm', 'collector'], ['astar'
             const enemy = S.collector('${unitKey}', 1, x0 + 1, y0 + 5);
             S.tick(2);
             processActions([{ action: 'workerAssign', unitIds: [...mine, enemy].map(u => u.id), targetType: '${farmKey}', targetGx: clicked.gx, targetGy: clicked.gy }], 0);
-            const first = S.tgt(mine[0]), enemyAfter = S.tgt(enemy);
-            const moved = mine.slice(1).map(u => u.workerState);
+            // (The nearest, mine[2], takes it; the others' move is the order queue's, taken at the next tick.)
+            S.tick(1);
+            const first = S.tgt(mine[2]), enemyAfter = S.tgt(enemy);
+            const moved = mine.slice(0, 2).map(u => u.workerState);
             S.tick(300);
             return { clicked: [clicked.gx, clicked.gy], first, enemyAfter, moved, targets: mine.map(u => S.tgt(u)), states: mine.map(u => u.workerState) };
         `);
         assert.ok(!r.err, r.err);
-        assert.deepEqual(r.first && r.first.slice(0, 2), r.clicked, res + ': the first collector takes the clicked farm');
+        assert.deepEqual(r.first && r.first.slice(0, 2), r.clicked, res + ': the nearest collector takes the clicked farm');
         assert.equal(r.enemyAfter, null, res + ": orders cannot assign another player's collector");
         for (const s of r.moved) assert.equal(s, 'MANUAL_MOVE', res + ': the others move to the clicked area');
         const tiles = r.targets.filter(Boolean).map(t => t[0] + ',' + t[1]);

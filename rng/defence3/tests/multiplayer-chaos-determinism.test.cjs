@@ -47,8 +47,8 @@ const CHAOS_COMMAND = `(r => {
     const tile = () => ({ gx: Math.floor(R() * GRID_W), gy: Math.floor(R() * GRID_H) });
     const near = (x, y, d) => ({ gx: Math.max(0, Math.min(GRID_W - 1, Math.floor(x / TILE) + Math.floor(R() * (2 * d + 1)) - d)), gy: Math.max(0, Math.min(GRID_H - 1, Math.floor(y / TILE) + Math.floor(R() * (2 * d + 1)) - d)) });
     const kinds = ['place', 'place', 'move', 'attackMove', 'attack', 'attackBuilding', 'stop', 'hold', 'queueUnit', 'queueWorker',
-        'queueResearch', 'workerAssign', 'setRally', 'setRallyUnit', 'markSalvage', 'setSalvage', 'setAutoUpgrade', 'setAutoStack',
-        'setBuildEnabled', 'setQueueEnabled', 'setAutoResearch', 'dequeueUnit', 'dequeueWorker', 'dequeueResearch', 'moveResearch',
+        'buyResearch', 'workerAssign', 'setRally', 'setRallyUnit', 'markSalvage', 'setSalvage', 'setAutoUpgrade', 'setAutoStack',
+        'setBuildEnabled', 'setQueueEnabled', 'setAutoResearch', 'dequeueUnit', 'dequeueWorker',
         'killUnit', 'resizeUnitGroup', 'towerTarget'];
     const kind = pick(kinds);
     const b = pick(myB);
@@ -70,14 +70,12 @@ const CHAOS_COMMAND = `(r => {
         case 'stop': case 'hold': queueAction({ action: kind, unitIds: ids(3) }); break;
         case 'queueUnit': { const x = pick(barracks.filter(x => x.owner === me)); if (x) queueAction({ action: 'queueUnit', gx: x.gx, gy: x.gy, count: 1 + Math.floor(R() * 3) }); break; }
         case 'queueWorker': { const x = pick(collectorSpawners.filter(x => x.owner === me)); if (x) queueAction({ action: 'queueWorker', gx: x.gx, gy: x.gy, count: 1 + Math.floor(R() * 2) }); break; }
-        case 'queueResearch': case 'dequeueResearch': {
-            const lab = pick(collectorSpawners.filter(x => x.owner === me && x.type === 'research'));
-            const thing = pick(RESEARCH_THINGS);
-            const stat = thing && pick(thing.stats || []);
-            if (lab && stat) queueAction({ action: kind, gx: lab.gx, gy: lab.gy, kind: thing.kind, key: thing.key, statKey: stat.statKey, count: 1 + Math.floor(R() * 2) });
+        case 'buyResearch': {
+            const stats = [];
+            for (let n = 1 + Math.floor(R() * 3); n > 0; n--) { const thing = pick(RESEARCH_THINGS), stat = thing && pick(thing.stats || []); if (stat) stats.push([thing.kind, thing.key, stat.statKey]); }
+            if (stats.length) queueAction({ action: 'buyResearch', stats, to: 1 + Math.floor(R() * MAX_RESEARCH_LEVEL) });
             break;
         }
-        case 'moveResearch': { const a = researchMoveAction(me, Math.floor(R() * 4), Math.floor(R() * 4)); if (a) queueAction(a); break; }
         case 'workerAssign': {
             const workers = mine.filter(u => u.workerState);
             if (!workers.length) break;

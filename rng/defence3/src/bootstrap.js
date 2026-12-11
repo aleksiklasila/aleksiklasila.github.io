@@ -4,6 +4,8 @@ window.addEventListener('load', () => {
     loadUiSettingsFromStorage();
     initCameraSpeedControl();
     initBrightnessControl();
+    initUiZoomControl();
+    initPanelResizers();
     Jukebox.init();
     if (!ensureRenderContextsInitialized()) return;
     invalidateStaticLayerCache();

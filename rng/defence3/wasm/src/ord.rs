@@ -675,6 +675,63 @@ pub unsafe extern "C" fn k_order_workers(a: u32, chunk: i32) {
     s(cnt, 0, no as i32); s(cnt, 1, 0); s(cnt, 2, vsum); s(cnt, 3, full);
 }
 
+/// A worker order onto one work target (main.js workerAssign, _workerAssignOrder), as a spawner's rally to it (wai.rs
+/// rally): one of the order's workers takes the target, the others walk there as a player's move (the move order's
+/// kernel, k_order_workers) and look for work about it when they arrive. The order's units: ids [0] by the id table
+/// ([1], mask P[1]; unit.id [2], unit.live [3]); its workers: the player's (P[2], unit.owner [4]), alive (unit.dead
+/// [5] 0), a worker (unit.isWk [6]) of a record type in the mask P[3] (bit wbType: unit.wkIx [7], wbType by record
+/// [8]). The one taking it (P[4] 1, else none), a worker of a type in the mask P[8]: the worker holding the target
+/// (its id P[7]) when it is one of them, else the nearest to the target (P[5], P[6], world px; unit.x [9] / unit.y [10] in eighths), the lower id on
+/// a tie. Out: [11] the others' ids in the order's order; cnt [12]: [0] their count, [1] the one's slot (-1 none),
+/// [2] its id. (Was each worker taking the target in turn and letting go of the one before it: the last kept it,
+/// the others stood idle.)
+#[no_mangle]
+pub unsafe extern "C" fn k_assign_pick(a: u32, _chunk: i32) {
+    let k = K::new(waddr(a) as *const i32);
+    let (ids, tab, idc, live, own, dead, iswk, wkix, wbt, xs, ys, out, cnt) = (k.p::<i32>(0), k.p::<i32>(1), k.p::<i32>(2), k.p::<u8>(3),
+        k.p::<i8>(4), k.p::<u8>(5), k.p::<u8>(6), k.p::<i32>(7), k.p::<u8>(8), k.p::<i32>(9), k.p::<i32>(10), k.p::<i32>(11), k.p::<i32>(12));
+    let (n, mask, player, tmask, pick) = (k.i(0).max(0) as usize, k.i(1) as u32, k.i(2), k.i(3) as u32, k.i(4) != 0);
+    let (tx, ty, holder, pmask) = (k.f(5), k.f(6), k.i(7), k.i(8) as u32);
+    let slot_of = |id: i32| -> i32 {
+        let mut h = (id as u32).wrapping_mul(2654435761u32) & mask;
+        loop {
+            let s0 = g(tab, h as usize);
+            if s0 < 0 { return -1; }
+            if g(idc, s0 as usize) == id && g(live, s0 as usize) != 0 { return s0; }
+            h = (h + 1) & mask;
+        }
+    };
+    let worker = |q: usize, mk: u32| -> bool {
+        if g(own, q) as i32 != player || g(dead, q) != 0 || g(iswk, q) == 0 { return false; }
+        let r = g(wkix, q);
+        if r < 0 { return false; }
+        let t = g(wbt, r as usize) as u32;
+        t < 32 && (mk >> t) & 1 != 0
+    };
+    // The one taking it.
+    let (mut best, mut bid, mut bd) = (-1i32, 0i32, f64::INFINITY);
+    if pick {
+        for j in 0..n {
+            let id = g(ids, j);
+            let q = slot_of(id);
+            if q < 0 || !worker(q as usize, pmask) { continue; }
+            if holder != 0 && id == holder { best = q; bid = id; break; }
+            let (dx, dy) = (g(xs, q as usize) as f64 * 0.125 - tx, g(ys, q as usize) as f64 * 0.125 - ty);
+            let d = dx * dx + dy * dy;
+            if d < bd || (d == bd && id < bid) { bd = d; best = q; bid = id; }
+        }
+    }
+    // The others, in the order's order (each once: the ids are distinct).
+    let mut m = 0usize;
+    for j in 0..n {
+        let id = g(ids, j);
+        let q = slot_of(id);
+        if q < 0 || q == best || !worker(q as usize, tmask) { continue; }
+        s(out, m, id); m += 1;
+    }
+    s(cnt, 0, m as i32); s(cnt, 1, best); s(cnt, 2, if best >= 0 { bid } else { 0 });
+}
+
 #[inline(always)]
 fn hterm2(key: i32, e: i32) -> i32 {
     let t = (key ^ e).wrapping_mul(16777619u32.wrapping_mul(2654435761u32) as i32);
@@ -1673,73 +1730,6 @@ pub unsafe extern "C" fn k_order_drop(a: u32, _chunk: i32) {
     }
 }
 
-/// A research queue's change (data_dynamic.js SimResearchQueue): its ids [0]
-/// (stat ids, [0] the active task), each stat's count [1], its header [2]
-/// ([0] length, [1] version, [2] the stat of the last removal, -1 none).
-/// P: [0] op: 0 stat P[2] in at place P[1]; 1 place P[1] out; 2 the task at
-/// place P[1] moved to P[2] (with its stat's tasks between); 3 the last P[3] tasks of stat P[2] out (P[2] < 0:
-/// the last of any); 4 (a find, nothing changed): [2] the place of the
-/// P[2]-th task of stat P[1] (0: its first), -1 none. Room for an insert: the caller's.
-#[no_mangle]
-pub unsafe extern "C" fn k_rq_op(a: u32, _chunk: i32) {
-    let k = K::new(waddr(a) as *const i32);
-    let (ids, depth, hdr) = (k.p::<i32>(0), k.p::<i32>(1), k.p::<i32>(2));
-    let (op, p1, p2, p3) = (k.i(0), k.i(1), k.i(2), k.i(3));
-    let mut n = g(hdr, 0).max(0) as usize;
-    s(hdr, 2, -1);
-    let remove = |n: &mut usize, i: usize| {
-        let st = g(ids, i);
-        for j in i..*n - 1 { s(ids, j, g(ids, j + 1)); }
-        *n -= 1; s(ids, *n, 0);
-        if st >= 0 { s(depth, st as usize, g(depth, st as usize) - 1); }
-        s(hdr, 2, st);
-    };
-    match op {
-        0 => {
-            let i = (p1.max(0) as usize).min(n);
-            let mut j = n;
-            while j > i { s(ids, j, g(ids, j - 1)); j -= 1; }
-            s(ids, i, p2); n += 1;
-            if p2 >= 0 { s(depth, p2 as usize, g(depth, p2 as usize) + 1); }
-        }
-        1 => { let i = p1.max(0) as usize; if i < n { remove(&mut n, i); } else { return; } }
-        2 => {
-            // (A stat's tasks are its id repeated, their levels by order: one
-            // id moved alone showed the stat's last level move, not the task
-            // pressed. So the task goes with its stat's tasks between f and t:
-            // to the front with the ones it needs first, to the back with
-            // the ones that need it; the others keep their order.)
-            let (f, t) = (p1.max(0) as usize, p2.max(0) as usize);
-            if f >= n || t >= n || f == t { return; }
-            let st = g(ids, f);
-            if f > t {
-                let mut j = f;
-                for i in (t..=f).rev() { let v = g(ids, i); if v != st { s(ids, j, v); j -= 1; } }
-                for i in t..=j { s(ids, i, st); }
-            } else {
-                let mut j = f;
-                for i in f..=t { let v = g(ids, i); if v != st { s(ids, j, v); j += 1; } }
-                for i in j..=t { s(ids, i, st); }
-            }
-        }
-        4 => {
-            let mut left = p2;
-            for i in 0..n { if g(ids, i) == p1 { if left == 0 { s(hdr, 2, i as i32); return; } left -= 1; } }
-            return;
-        }
-        3 => {
-            for _ in 0..p3.max(0) {
-                if n == 0 { break; }
-                let mut i = n as i64 - 1;
-                if p2 >= 0 { while i >= 0 && g(ids, i as usize) != p2 { i -= 1; } if i < 0 { break; } }
-                remove(&mut n, i as usize);
-            }
-        }
-        _ => return,
-    }
-    s(hdr, 0, n as i32);
-    s(hdr, 1, g(hdr, 1).wrapping_add(1));
-}
 
 /// k_unit_gone in parallel (SIM_KERNEL_UNIT_GONE; main.js _unitGoneRun):
 /// P[35] 0, chunks of P[36] removed units: each unit as k_unit_gone does it,

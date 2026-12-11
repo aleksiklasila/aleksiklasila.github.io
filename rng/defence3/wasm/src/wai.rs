@@ -3,8 +3,8 @@
 //! events in their order (unit.js unitEventsRun), the workers' columns,
 //! the structure tables and the reservation and work version tables
 //! written as the JavaScript did, payments into the resource batch rows,
-//! out events for what stays JavaScript (presentation, the research queue's
-//! advance, the events of types not converted yet). MAIN_THREAD_SERIAL_PLAN.md
+//! out events for what stays JavaScript (presentation, the events of types
+//! not converted yet). MAIN_THREAD_SERIAL_PLAN.md
 //! "Stage D". Converted: researchers.
 use super::*;
 use super::k::K;
@@ -52,7 +52,6 @@ const EV_RALLY: i32 = 6;
 const EV_NEAR: i32 = 7;
 // Out events.
 const OUT_SOUND_RESEARCH: i32 = 1;
-const OUT_RESEARCH_ADVANCE: i32 = 2;
 const OUT_DECLINED: i32 = 3;
 const OUT_ARM: i32 = 4;
 const OUT_SALVAGE: i32 = 5;
@@ -91,8 +90,8 @@ const WB_RESEARCHER: u8 = 6;
 // Search kinds and work bits (worker.js WSR_*, WSW_*).
 const WSR_RESEARCH: u8 = 5;
 const WSW_RESEARCH: i32 = 8;
-// The per-owner research words (rs, RS_W a player).
-const RS_W: usize = 12;
+// The per-owner research words (rs, RS_W a player): [0] its R.
+const RS_W: usize = 1;
 const ATLAS_FID: i32 = 1 << 30;
 // The energy log's sources (sums per owner, ES_W a player).
 const ES_W: usize = 8;
@@ -2920,39 +2919,20 @@ impl<'a> Ctx<'a> {
         self.research_deposit(q, t, o);
         self.set_cmd(q, CMD_IDLE);
     }
-    /// _isResearcherTargetBuilding (a task started for an idle queue: the
-    /// queue's advance after the pass, its next task's words now).
+    /// _isResearcherTargetBuilding: its owner's lab, alive, built, not marked, its research on (rauto 1: off).
     unsafe fn research_valid(&mut self, t: i32, o: i32) -> bool {
         let w = self.w;
         if t < 0 || g(w.ctab, t as usize) != w.rcls { return false; }
         let tu = t as usize;
         if g(w.stown, tu) != o || !(self.rd(w.stval, tu) > 0.0) || self.rd(w.stuc, tu) != 0 { return false; }
         let row = g(w.rrow, tu);
-        if row < 0 || g(w.rmark, row as usize) == 2 { return false; }
-        if !(o >= 0 && o < w.np) { return false; }
-        let b = o as usize * RS_W;
-        if self.rd(w.rs, b) == 0.0 {
-            if g(w.rauto, row as usize) == 1 { return false; }
-            if self.rd(w.rs, b + 5) == 0.0 { return false; }
-            // (The queue's next task, active from now: worker.js
-            // tryAdvancePlayerResearchTask after the pass.)
-            self.wr(w.rs, b, 1.0); self.wr(w.rs, b + 1, self.rd(w.rs, b + 6)); self.wr(w.rs, b + 2, self.rd(w.rs, b + 7)); self.wr(w.rs, b + 3, self.rd(w.rs, b + 8)); self.wr(w.rs, b + 5, 0.0);
-            self.emit(OUT_RESEARCH_ADVANCE, o, 0, 0);
-        }
-        self.research_needs(o)
+        if row < 0 || g(w.rmark, row as usize) == 2 || g(w.rauto, row as usize) == 1 { return false; }
+        o >= 0 && o < w.np
     }
-    unsafe fn research_needs(&self, o: i32) -> bool {
-        let b = o as usize * RS_W;
-        let w = self.w;
-        self.rd(w.rs, b) != 0.0 && self.rd(w.rs, b + 2) + self.rd(w.rs, b + 4) < self.rd(w.rs, b + 1)
-    }
-    /// _researcherDeposit.
+    /// _researcherDeposit: its trip's work converted, one energy a point of R, each cooldown of the step's base ticks.
     unsafe fn research_deposit(&mut self, q: usize, t: i32, o: i32) {
         let w = self.w;
-        if !(o >= 0 && o < w.np) || !self.research_needs(o) { return; }
-        let b = o as usize * RS_W;
-        let req = self.rd(w.rs, b + 1).max(0.0);
-        let cost = self.rd(w.rs, b + 3).max(0.0);
+        if !(o >= 0 && o < w.np) { return; }
         let row = g(w.rrow, t as usize) as usize;
         // (getThingBaseLevel: its level, else its stacks' level.)
         let lv = g(w.rlevel, row) as i32;
@@ -2965,15 +2945,11 @@ impl<'a> Ctx<'a> {
         if !(dps != 0.0 && dps == dps) { dps = g(w.tdps, ti); }
         if !(dps != 0.0 && dps == dps) { dps = w.fallback_rdps; }
         let work = js_max(0.1, dps * g(w.teff, ti));
-        // (Several base ticks a step: a deposit each cooldown of them, no more than the task needs, cd_batch.)
-        let need = req - self.rd(w.rs, b + 2) - self.rd(w.rs, b + 4);
-        let n = self.cd_batch(q, w.base_cd, if need > 0.0 { ceil(need / work).min(65535.0) as i32 } else { 1 }) as f64;
-        let trip = if req > 0.0 { work * cost / req } else { 0.0 };
-        if trip > 0.0 {
-            self.pay(o, 0, -trip * n);
-            self.energy_log(o, ES_RESEARCH, -trip * n);
-        }
-        self.add_f64(w.rs, b + 4, work * n);
+        // (Several base ticks a step: a deposit each cooldown of them, cd_batch.)
+        let n = self.cd_batch(q, w.base_cd, 65535) as f64;
+        self.pay(o, 0, -work * n);
+        self.energy_log(o, ES_RESEARCH, -work * n);
+        self.add_f64(w.rs, o as usize * RS_W, work * n);
         self.add_i32(w.cnt, 4, n as i32);
         if g(w.stown, t as usize) == w.local { self.emit(OUT_SOUND_RESEARCH, q as i32, t, 0); }
     }

@@ -575,10 +575,10 @@ function _ipsGroup(S, g, R, o, n, X) {
             _ipsText(S.pt, X.ptext);
         }
     }
-    // A research group's queue and research rows: from its standing lab, its labs counted by the packer.
+    // A research group's R and research rows: from its standing lab.
     if (S.research) {
         _ipsShow(S.research, local);
-        if (local && own) infoResearchStaticWrite(own, Math.round(R[o + IPF.ready]));
+        if (local && own) infoResearchStaticWrite(own);
     }
     if (S.b) {
         _ipsShow(S.b, local);

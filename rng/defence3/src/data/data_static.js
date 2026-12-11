@@ -1041,7 +1041,7 @@ const THING_STATS = {
             price: {base: 180, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
     },
-    research: { kind: "building", name: "Research", icon: "△🧪", color: "#446", target: "floor", description: "Runs queued research projects and spawns researchers that complete research tasks.", spawns: "researcher_unit", strength: "Produces researcher_unit", weakness: "Needs time, resources and protection from raiders",
+    research: { kind: "building", name: "Research", icon: "△🧪", color: "#446", target: "floor", description: "Spawns researchers, who turn energy into research points (R) here; R buys research levels.", spawns: "researcher_unit", strength: "Produces researcher_unit", weakness: "Needs time, resources and protection from raiders",
         stats: {
             maxEnergy: {base: 70, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             spawnCd: {level: {}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: 1.1886322578355741, from: "researcher_unit.trainingTime"},

@@ -16,7 +16,7 @@ function buildSoloGameSnapshotParts(context) {
         teams: activeTeamIds, teamColors: context.teamColors, player: context.player, camera: context.camera,
         sourceTick: currentTick, players: players.map(p => ({ energy: p.energy, astar: p.astar,
             researchLevels: p.researchLevels,
-            researchOrders: [p.researchTask,...(p.researchQueue || [])].filter(Boolean).map(t=>({kind:t.kind,key:t.key,statKey:t.statKey,workDone:t.workDone||0})) })) });
+            researchPoints: Math.max(0, Number(p.researchPoints) || 0) })) });
     const batch = (key, iterable) => {
         let rows = [];
         for (const row of iterable) {
@@ -153,6 +153,7 @@ function soloSceneReader() {
                     || !r.teams.includes(r.player) || !r.camera || !['x','y','zoom'].every(k => Number.isFinite(r.camera[k])) || r.camera.zoom <= 0) fail();
                 for (const p of r.players) {
                     if (!p || !Number.isFinite(p.energy) || !Number.isFinite(p.astar)) fail();
+                    if(p.researchPoints!=null && !(Number.isFinite(p.researchPoints)&&p.researchPoints>=0)) fail();
                     if(p.researchOrders!=null && (!Array.isArray(p.researchOrders)||p.researchOrders.length>100000||!p.researchOrders.every(t=>t&&['unit','building'].includes(t.kind)&&typeof t.key==='string'&&typeof t.statKey==='string'&&Number.isFinite(t.workDone||0)&&(t.workDone||0)>=0))) fail();
                 }
                 scene.header = r; return;
@@ -389,18 +390,9 @@ function applySoloScene(scene) {
     }
     if(typeof salvageMarksChanged==='function') salvageMarksChanged();
     for(let pid=0;pid<slots;pid++) {
-        const orders=h.players[pid].researchOrders || [], p=ensurePlayerResearchQueueState(pid),depth={},tasks=[];
-        if(orders.length>getResearchQueueCapacityForPlayer(pid)) throw new Error('The scene research queue exceeds its lab capacity.');
-        for(const order of orders) {
-            if(!getResearchStatEntry(order.kind,order.key,order.statKey)) throw new Error('Unknown scene research stat.');
-            const id=makeResearchLevelId(order.kind,order.key,order.statKey),level=getPlayerResearchLevel(pid,order.kind,order.key,order.statKey)+(depth[id]||0);
-            if(level>=MAX_RESEARCH_LEVEL) throw new Error('Scene research is already at its maximum.');
-            const task=makeResearchTask(pid,order.kind,order.key,order.statKey,level);
-            task.workDone=Math.min(task.workRequired,Math.max(0,order.workDone||0));
-            tasks.push(task);depth[id]=(depth[id]||0)+1;
-        }
-        researchQueueReset(p,pid); p.researchQueue=tasks;
-        tryAdvancePlayerResearchTask(pid);
+        // (The player's R; an older scene's research orders (a queue) are not kept.)
+        const rp=Number(h.players[pid].researchPoints);
+        if(players[pid]) players[pid].researchPoints=Number.isFinite(rp)&&rp>0?rp:0;
     }
     simMoveWallsDirty(); simMoveStructsReset(); navReset();
     // (The unit columns made for every unit at once: each growth made a new set of every column and gave the old one

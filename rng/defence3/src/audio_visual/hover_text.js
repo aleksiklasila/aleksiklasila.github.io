@@ -25,9 +25,9 @@ function releaseHoverTitle() {
 function claimHoverTitle(target) {
     // Hover text is for the UI: the game canvases never show their parents'.
     let el = target && target.nodeName === 'CANVAS' ? null : target;
+    // (A count slider's own input has an empty title: its detail tooltip is count_bars.js's. Other sliders' titles, as
+    // the top bar's, are hover text like the rest: shown only with Ctrl or Shift.)
     for (; el && el.nodeType === 1; el = el.parentElement) {
-        // Sliders have their own detail tooltip (count_bars.js).
-        if (el.classList.contains('count-control')) { el = null; break; }
         if (el === hoverTextSourceEl || el.hasAttribute('title')) break;
     }
     if (el && el.nodeType !== 1) el = null;
@@ -93,10 +93,15 @@ function bindHoverTextEvents() {
             if (hoverTextRecheckTimer) { clearInterval(hoverTextRecheckTimer); hoverTextRecheckTimer = 0; }
         }
     }, true);
+    // Ctrl / Shift: the hover text shown or hidden at once, the mouse still (what is under it hit-tested again: the panel
+    // may have changed under it since it last moved).
     const fromKey = ev => {
         if (ev.key !== 'Control' && ev.key !== 'Shift') return;
         const held = ev.ctrlKey || ev.shiftKey;
-        if (held !== hoverTextHeld) { hoverTextHeld = held; updateHoverText(); }
+        if (held === hoverTextHeld) return;
+        hoverTextHeld = held;
+        if (held && hoverTextPoint && !ev.repeat) { const under = document.elementFromPoint(hoverTextPoint.x, hoverTextPoint.y); if (under) claimHoverTitle(under); }
+        updateHoverText();
     };
     window.addEventListener('keydown', fromKey, true);
     window.addEventListener('keyup', fromKey, true);

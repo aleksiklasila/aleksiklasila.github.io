@@ -106,17 +106,28 @@ function countBarHtml(value, min, max, spec, label, prefix = '', disabled = fals
     const position = (value - min) / Math.max(1, max - min) * 100;
     const floor = spec.type === 'research' ? Math.min(...spec.stats.map(stat => getPlayerResearchLevel(spec.owner, stat.kind, stat.key, stat.statKey))) : min;
     const locked = Math.max(0, Math.min(100, (floor - min) / Math.max(1, max - min) * 100));
-    const itemPosition = Number.isFinite(spec.itemLevel) ? Math.max(0, Math.min(100, (spec.itemLevel - min) / Math.max(1, max - min) * 100)) : null;
-    let marker = others.filter(v => v > value).map(v => `<span class="count-other-thumb" style="left:calc((100% - 4px) * ${(v - min) / Math.max(1, max - min)})"></span>`).join('');
-    marker += itemPosition === null ? '' : `<span class="count-item-marker" style="left:calc(2px + (100% - 4px) * ${itemPosition / 100})" role="img" aria-label="This queue item: R${spec.itemLevel}"></span>`;
-    return `<span class="count-control" style="--position:${position}%;--locked:${locked}%" data-label-side="${position < 40 ? 'after' : 'before'}" data-edge="${position <= 10 ? 'min' : position >= 90 ? 'max' : ''}"><input class="count-slider" type="range" min="${min}" max="${max}" step="1" value="${value}" data-floor="${floor}" data-count-spec="${_escapeHtml(JSON.stringify(spec))}" data-prefix="${prefix}" data-label="${_escapeHtml(label)}" title="" aria-label="${_escapeHtml(label)}" aria-valuetext="${_escapeHtml(text)}"${disabled || max <= min ? ' disabled' : ''}>${marker}<span class="count-min">${prefix}${min}</span><output>${text}</output><span class="count-max">${prefix}${max}</span></span>`;
+    const marker = others.filter(v => v > value).map(v => `<span class="count-other-thumb" style="left:calc((100% - 4px) * ${(v - min) / Math.max(1, max - min)})"></span>`).join('');
+    // (A research slider: up to where the player's R takes every stat shaded, its level written at the end when there is room.)
+    let reachCss = '', reachHtml = '';
+    if (spec.type === 'research') {
+        const reach = spec.owner === localPlayerId ? researchReachLevel(spec.owner, spec.stats, getPlayerResearchPoints(spec.owner)) : floor;
+        const rp = Math.max(0, Math.min(100, (reach - min) / Math.max(1, max - min) * 100));
+        reachCss = `;--reach:${rp}%`;
+        reachHtml = `<span class="count-reach"${reach > floor && rp - locked >= COUNT_REACH_LABEL_PCT ? '' : ' hidden'}>R${reach}</span>`;
+    }
+    return `<span class="count-control" style="--position:${position}%;--locked:${locked}%${reachCss}" data-label-side="${position < 40 ? 'after' : 'before'}" data-edge="${position <= 10 ? 'min' : position >= 90 ? 'max' : ''}"><input class="count-slider" type="range" min="${min}" max="${max}" step="1" value="${value}" data-floor="${floor}" data-count-spec="${_escapeHtml(JSON.stringify(spec))}" data-prefix="${prefix}" data-label="${_escapeHtml(label)}" title="" aria-label="${_escapeHtml(label)}" aria-valuetext="${_escapeHtml(text)}"${disabled || max <= min ? ' disabled' : ''}>${marker}${reachHtml}<span class="count-min">${prefix}${min}</span><output>${text}</output><span class="count-max">${prefix}${max}</span></span>`;
 }
+
+// (The reach band's level is written when the band is at least this share of the slider: else it would sit on the value's.)
+const COUNT_REACH_LABEL_PCT = 30;
 
 function countControlTooltipHtml(spec, value, label, prefix, baseline) {
     const cell = (className, text) => `<span class="${className}">${_escapeHtml(text)}</span>`;
     if (spec.type === 'research' || spec.type === 'preset-research') {
         const stats = spec.stats;
-        let html = '<div class="count-tooltip-things">';
+        let html = '';
+        if (spec.type === 'research') return researchTooltipCostHtml(spec.owner, stats, value);
+        html += '<div class="count-tooltip-things">';
         for (const stat of stats) {
             html += '<div class="count-tooltip-thing">';
             if (stats.length > 1) {
@@ -126,16 +137,13 @@ function countControlTooltipHtml(spec, value, label, prefix, baseline) {
             }
             const current = spec.type === 'research' ? getPlayerResearchLevel(spec.owner, stat.kind, stat.key, stat.statKey)
                 : getStartingResearchLevel(getStartingThingId(stat.kind, stat.key), stat.statKey);
-            const target = Math.max(current, value);
-            // Presets may decrease research. In-game research cannot undo
-            // completed levels; the middle column belongs to this exact task.
-            const selected = spec.type === 'preset-research' ? value : target;
-            const hasItem = Number.isFinite(spec.itemLevel);
-            html += `<div class="count-tooltip-table${hasItem ? ' has-item' : ''}">`;
+            // Presets may decrease research. In-game research cannot undo completed levels.
+            const selected = spec.type === 'preset-research' ? value : Math.max(current, value);
+            html += `<div class="count-tooltip-table">`;
+            html += cell('count-tooltip-level', 'R:') + cell('count-tooltip-current', 'R' + current) + cell('count-tooltip-arrow', '->') + cell('count-tooltip-target', 'R' + selected);
             for (let level = 1; level <= researchMatrixThingLevels(stat.kind, stat.key); level++) {
                 const at = research => formatResearchStatValue(stat.statKey, getResearchStatValueAtLevel(stat.kind, stat.key, stat.statKey, research, level));
                 html += cell('count-tooltip-level', `L${level}:`) + cell('count-tooltip-current', at(current));
-                if (hasItem) html += cell('count-tooltip-arrow', '->') + cell('count-tooltip-item', at(spec.itemLevel));
                 html += cell('count-tooltip-arrow', '->') + cell('count-tooltip-target', at(selected));
             }
             html += '</div></div>';
@@ -145,6 +153,28 @@ function countControlTooltipHtml(spec, value, label, prefix, baseline) {
     return `<div class="count-tooltip-heading">${_escapeHtml(label)}</div><div class="count-tooltip-simple">`
         + cell('count-tooltip-current', countBarLabel(baseline, prefix)) + cell('count-tooltip-arrow', '->')
         + cell('count-tooltip-target', countBarLabel(value, prefix)) + '</div>';
+}
+
+// A research slider's level at the pointer, one line, the same columns whether the R covers it or not:
+//   R2 → R3 < R5   1.2K / 900 < 5.6K R
+// the stats' level now → the level the R takes every stat to (up to the pointer's), short of the pointer's: that
+// in red; then the R the player has / its cost to the level reached, short: < the cost to the pointer's, in red.
+function researchTooltipCostHtml(owner, stats, value) {
+    const R = getPlayerResearchPoints(owner);
+    let cur = MAX_RESEARCH_LEVEL;
+    for (const s of stats) cur = Math.min(cur, getPlayerResearchLevel(owner, s.kind, s.key, s.statKey));
+    const want = Math.max(cur, Math.min(MAX_RESEARCH_LEVEL, value));
+    const reach = Math.min(want, researchReachLevel(owner, stats, R));
+    const short = reach < want, w = String(MAX_RESEARCH_LEVEL).length + 1;
+    const lv = l => ('R' + l).padEnd(w), num = n => formatCompactNumber(Math.ceil(n)).padStart(6);
+    const span = (cls, text) => `<span class="${cls}">${_escapeHtml(text)}</span>`;
+    const costReach = researchCostTo(owner, stats, reach), costWant = short ? researchCostTo(owner, stats, want) : 0;
+    return `<div class="count-tooltip-cost">`
+        + span('count-tooltip-current', lv(cur)) + span('count-tooltip-arrow', ' → ') + span(reach > cur ? 'count-tooltip-cost-ok' : 'count-tooltip-current', lv(reach))
+        + span('count-tooltip-cost-short', short ? ' < ' + lv(want) : ' '.repeat(3 + w))
+        + span('count-tooltip-cost-have', '  ' + num(R)) + span('count-tooltip-arrow', ' / ') + span('count-tooltip-cost-ok', num(costReach))
+        + span('count-tooltip-cost-short', short ? ' < ' + num(costWant) : ' '.repeat(9))
+        + ' <span class="r-res">R</span></div>';
 }
 
 function hideCountTooltip() {
@@ -298,22 +328,32 @@ function setSpawnBarCount(spec, target) {
     }
 }
 
+// A stat's research level (target: the same, kept for callers: research is bought at once, no queue).
 function researchBarLevel(owner, stat) {
     const level = getPlayerResearchLevel(owner, stat.kind, stat.key, stat.statKey);
-    const depth = getResearchQueuedDepthForPlayer(owner, stat.kind, stat.key, stat.statKey);
-    return { level, target: Math.min(MAX_RESEARCH_LEVEL, level + depth +
-        (owner === localPlayerId ? researchOrdersAhead(stat.kind, stat.key, stat.statKey, depth) : 0)) };
+    return { level, target: level };
 }
 
-function researchCountBar(owner, targets, stats, itemLevel = null) {
-    const coords = (Array.isArray(targets) ? targets : [targets]).filter(Boolean).map(o => ({ gx: o.gx, gy: o.gy }));
-    const levels = stats.map(s => researchBarLevel(owner, s));
-    const value = Math.min(...levels.map(s => s.target));
-    const others = [...new Set(levels.map(s => s.target))].filter(v => v !== value);
-    return countBarHtml(value, 0, MAX_RESEARCH_LEVEL, { type: 'research', owner, coords, stats, itemLevel },
-        `${others.length ? 'Mixed targets — set all selected stats to' : 'Research target'} level (completed research is kept)`, 'R', owner !== localPlayerId || !coords.length, others);
+// A research slider: the stats' lowest level, the others as extra thumbs. Released higher, it buys levels with
+// the player's R (main.js buyResearch): as many as the R covers, spread evenly over the stats. (targets: kept for
+// callers; any built lab of the player's will do.)
+// A buy just released, by its stats: the level its slider shows until the order has run, whatever element the panel
+// draws it with by then (a panel drawn again before that made a new slider at the old level: the click looked lost).
+const researchAhead = new Map();
+function _researchAheadKey(stats) { return stats.map(s => s.kind + ':' + s.key + ':' + s.statKey).join('|'); }
+function researchCountBar(owner, targets, stats) {
+    const levels = stats.map(s => researchBarLevel(owner, s).level);
+    let value = Math.min(...levels);
+    if (researchAhead.size) {
+        const k = _researchAheadKey(stats), a = researchAhead.get(k);
+        if (a && (a.target <= value || !localOrderShownAhead(a.at, a.tick, RESEARCH_AHEAD_MS))) researchAhead.delete(k);
+        else if (a) value = Math.min(MAX_RESEARCH_LEVEL, a.target);
+    }
+    const others = [...new Set(levels)].filter(v => v !== value);
+    const off = owner !== localPlayerId || !hasOwnedActiveResearchLab(owner);
+    return countBarHtml(value, 0, MAX_RESEARCH_LEVEL, { type: 'research', owner, stats },
+        `Research level: slide up to buy levels with R${others.length ? ' (every selected stat)' : ''} (Ctrl: cost)`, 'R', off, others);
 }
-
 function commitCountBar(input) {
     const spec = JSON.parse(input.dataset.countSpec);
     let value = Math.floor(Number(input.value === undefined ? input.dataset.value : input.value));
@@ -332,36 +372,16 @@ function commitCountBar(input) {
         setSpawnBarCount(spec, value);
         if (lastLocalOrderTick !== before) input._ahead.tick = lastLocalOrderTick;
     } else if (spec.type === 'research') {
-        if (spec.owner !== localPlayerId) return;
-        const anchor = spec.coords.find(c => {
-            const r = getSpawnerAtTile(c.gx, c.gy);
-            return r && r.owner === localPlayerId && r.type === 'research' && r.energy > 0 && !r.underConstruction;
-        });
-        if (!anchor) return;
-        for (const stat of spec.stats) {
-            const current = researchBarLevel(localPlayerId, stat);
-            const to = Math.max(current.level, Math.min(MAX_RESEARCH_LEVEL, value)), delta = to - current.target;
-            if (!delta) continue;
-            // (The target itself: main.js setResearchTarget takes the difference when it runs. The
-            // difference from what this page shows, for its shown-ahead count only, not sent.)
-            const action = { action: 'setResearchTarget', ...anchor, ...stat, to };
-            Object.defineProperty(action, '_delta', { value: delta, enumerable: false });
-            // Dragging a thing into the bottom research bar still inserts at
-            // that position. The same bar elsewhere appends as before.
-            if (typeof bb !== 'undefined' && bb.menu && bb.menu.el.contains(input)) {
-                if (bb.menu.type === 'drop') {
-                    // (In front of the task it was dropped before, by name: lands right however the queue moved.)
-                    if (delta > 0 && bb.menu.before) action.before = bb.menu.before;
-                    const room = getResearchQueueCapacityForPlayer(localPlayerId) - getPlayerResearchQueueTotalLength(localPlayerId);
-                    bb.menu.added = Math.max(0, bb.menu.added + (delta > 0 ? Math.min(delta, room) : delta));
-                } else if (bb.menu.type === 'task' && delta > 0) {
-                    // (Right after the open task: in front of the one after it, by name; none: the end.)
-                    const after = researchTaskRefAt(localPlayerId, _bbMenuTaskIndex(_bbOrderedTasks(localPlayerId)) + 1);
-                    if (after) action.before = after;
-                }
-            }
-            queueAction(action);
-        }
+        if (spec.owner !== localPlayerId || !hasOwnedActiveResearchLab(localPlayerId)) return;
+        const to = Math.min(MAX_RESEARCH_LEVEL, value);
+        const stats = spec.stats.filter(s => getPlayerResearchLevel(localPlayerId, s.kind, s.key, s.statKey) < to);
+        if (!stats.length) return;
+        // (The thumb stays where the R takes the bar (the stats' lowest level then) until the order has run.)
+        const plan = researchBuyPlan(localPlayerId, spec.stats, to, getPlayerResearchPoints(localPlayerId));
+        input._ahead = { target: plan.levels.length ? Math.min(...plan.levels) : value, at: performance.now(), tick: -1 };
+        const tick = queueAction({ action: 'buyResearch', stats: stats.map(s => [s.kind, s.key, s.statKey]), to });
+        if (Number.isFinite(tick)) input._ahead.tick = tick;
+        researchAhead.set(_researchAheadKey(spec.stats), input._ahead);
     } else if (spec.type === 'preset-research' || spec.type === 'preset-spawn') {
         if (isMultiplayer && !isHost) return;
         if (spec.type === 'preset-research') for (const s of spec.stats) setStartingResearchLevel(getStartingThingId(s.kind, s.key), s.statKey, value);
@@ -370,6 +390,16 @@ function commitCountBar(input) {
     }
     if (typeof requestInfoPanelRefresh === 'function') requestInfoPanelRefresh(0);
     if (typeof bottomBarRefreshNow === 'function') bottomBarRefreshNow();
+}
+
+// A research slider hovered: past its reach, red up to the level under the pointer (--hover on its control).
+function countHoverBand(input, clientX) {
+    const ctl = input && input.parentElement;
+    if (!ctl || !ctl.style.getPropertyValue('--reach')) return;
+    const min = Number(input.min), max = Number(input.max);
+    const v = clientX === null ? null : countSliderValueAtPoint(input, clientX, false);
+    const p = v === null ? '0%' : ((v - min) / Math.max(1, max - min) * 100) + '%';
+    if (ctl._hover !== p) { ctl.style.setProperty('--hover', p); ctl._hover = p; }
 }
 
 function bindCountBarEvents() {
@@ -382,12 +412,13 @@ function bindCountBarEvents() {
         if (isSlider(ev.target)) { countHoverInput = ev.target; showCountTooltip(ev.target, ev); }
     });
     document.addEventListener('pointerout', ev => {
+        if (isSlider(ev.target)) countHoverBand(ev.target, null);
         if (ev.target === countHoverInput) countHoverInput = null;
         if (ev.target === countTooltipInput && !activeCountBar && !(countTooltipElement && ev.relatedTarget && countTooltipElement.contains(ev.relatedTarget))) hideCountTooltip();
     });
     document.addEventListener('pointermove', ev => {
         countCtrlHeld = ev.ctrlKey || ev.shiftKey;
-        if (isSlider(ev.target)) countHoverInput = ev.target;
+        if (isSlider(ev.target)) { countHoverInput = ev.target; countHoverBand(ev.target, ev.clientX); }
         if (activeCountBar) showCountTooltip(activeCountBar, ev);
         else if (isSlider(ev.target)) showCountTooltip(ev.target, ev);
     });
@@ -418,6 +449,12 @@ function bindCountBarEvents() {
     window.addEventListener('keydown', ev => {
         if (ev.key === 'Control' || ev.key === 'Shift') {
             countCtrlHeld = true;
+            // (The slider under a still mouse: the panel may have been drawn again under it since it moved.)
+            if ((!countHoverInput || !countHoverInput.isConnected) && typeof hoverTextPoint !== 'undefined' && hoverTextPoint && !ev.repeat) {
+                const under = document.elementFromPoint(hoverTextPoint.x, hoverTextPoint.y);
+                countHoverInput = isSlider(under) ? under : null;
+                if (countHoverInput) countTooltipPoint = { x: hoverTextPoint.x, y: hoverTextPoint.y };
+            }
             if (countHoverInput && countHoverInput.isConnected) showCountTooltip(countHoverInput);
         } else if (ev.key === 'Escape') hideCountTooltip();
     }, true);

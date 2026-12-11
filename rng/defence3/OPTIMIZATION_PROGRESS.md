@@ -13568,3 +13568,29 @@ occupancy wall check now moves off; the test takes the area's open tiles. Both p
 Remaining:
 - At 40 % void the tick is ~100 ms at ~440k units. As without void, movement (`kernel:89:3`, ~52 ms) dominates.
 - `wait:4` and the rest of the worker-search lane are now ~0.
+
+## 2026-12-11 - a group's work order onto one target moves the whole group
+
+Report: in `tests/defence3-scene-2026-12-11T18-31-41-413Z.json`, all idle builders ordered onto an astar farm site
+(a right click on it): one moved, the rest stood still. The `workerAssign` action handled the order's workers one by
+one in JavaScript: each released the target's holder (`_releaseManualWorkerAssignmentConflicts`, which set it IDLE with
+no path) and took the target, so the next member stripped the previous one. The last member kept it, all others were
+IDLE in place. Healer (`queue`) and researcher (`research`) orders did the same. Collectors already walked, but through a
+per-unit JavaScript path (`issueWorkerBlockedAssignFallbackMove`, `navPathTo` each).
+
+Now `workerAssign` works like a spawner's rally to the target (`wai.rs rally`): one worker of the order takes the
+target and the others go as a player's move. `ord.rs k_assign_pick` picks the taker: the order's worker already holding
+the target, else the nearest (lower id on a tie). It also lists the other workers of the order's kinds. Those go through
+the generic move order (`_orderAdmit` -> `k_order_workers`): MANUAL_MOVE to the target's tile. When they arrive they look
+for work around it, such as the farm sites next to it. Only the taker's assignment is still JavaScript (one unit an
+order, as before). The per-unit fallback move was deleted. A collector holding the target that is not in the order keeps
+it, as before. A builder, healer or researcher holder is released for the player's choice, as before.
+
+The right click itself (`initInput`) returned after the first worker kind's work order when no combat units were selected.
+With a mixed selection (the Idle button's), the other kinds got no order. With combat units, their move to the click
+included the assigned workers and took them off the work order. Now the kinds given a work order are recorded, and
+every other selected unit moves to the click.
+
+Measured in the scene: 31 builders onto an astar farm 12 tiles away. Before: 1 moved. After: 1 took it and 30 walked
+there. After 1200 ticks all 30 had reached it and were at work on the farm sites around it. Healers, researchers and
+collectors behaved the same way. The regression test is `tests/worker-assign-group.test.cjs` (fails on the old code).

@@ -97,7 +97,7 @@ function _refreshInfoPanelPeriodic(now) {
     }
     // (Sections left by a refresh elsewhere, a click's: made from this frame.)
     if (typeof _infoPanelPendingSections !== 'undefined' && _infoPanelPendingSections > 0) _infoPanelNextRefreshAt = 0;
-    if (now < _infoPanelNextRefreshAt || researchQueueDragInProgress) return false;
+    if (now < _infoPanelNextRefreshAt) return false;
     let started = performance.now();
     updateInfoPanel();
     let cost = performance.now() - started;
@@ -569,7 +569,6 @@ const renderer3dSignatureScratch = [];
 
 function get3DExact2DVisualSignature(entity, isUnit = false) {
     if (!entity) return '';
-    let researchTask = entity.researchTask || null;
     let maxEnergy = Number(entity.maxEnergy)
         || Number(entity.preComputed && entity.preComputed.maxEnergy)
         || Number(entity.preComputedEffective && entity.preComputedEffective.maxEnergy)
@@ -593,13 +592,12 @@ function get3DExact2DVisualSignature(entity, isUnit = false) {
     values[n++] = entity.underConstruction ? 1 : 0;
     values[n++] = entity.isUpgrading ? 1 : 0;
     values[n++] = quantize3DExactRatio(entity.stackingWorkDone, Number(entity.stackingWorkRequired) || 0);
-    // (Something queued, whatever its progress: the queue and research bars
-    // are drawn empty then, which says "queued, not being made". Keyed by
+    // (Something queued, whatever its progress: the queue bar is
+    // drawn empty then, which says "queued, not being made". Keyed by
     // progress alone, nothing queued and queued at 0% were one picture: the
     // one without the bar, until progress first moved.)
     let queued = !isUnit && spawnQueueCount(entity) > 0 && entity.spawnCooldown > 0;
     values[n++] = queued ? 1 + quantize3DExactRatio(entity.spawnTimer, Number(entity.spawnCooldown) || 0) : 0;
-    values[n++] = researchTask && researchTask.workRequired > 0 ? 1 + quantize3DExactRatio(researchTask.workDone, Number(researchTask.workRequired) || 0) : 0;
     values[n++] = Math.round((Number(entity.angle) || 0) * 128);
     values[n++] = Number(entity.laserState) || 0;
     values[n++] = Array.isArray(entity.connectedLasers) ? entity.connectedLasers.length : 0;
@@ -3779,10 +3777,6 @@ function build3DFrameData(flat2d = false) {
         let spawnerExtraBars = spawner2DTexture ? null : [];
         if (!spawner2DTexture && !spawner2DTextureFallback && !s.underConstruction && spawnQueueCount(s) > 0 && s.spawnCooldown > 0) {
             spawnerExtraBars.push({ pct: s.spawnTimer / s.spawnCooldown, bgColor: typeof QUEUE_BAR_TRACK === 'string' ? QUEUE_BAR_TRACK : '#6a6a6a', fillColor: (s.spawnTimer / s.spawnCooldown) > 0.8 ? '#4f4' : '#fa0' });
-        }
-        if (!spawner2DTexture && !spawner2DTextureFallback && !s.underConstruction && s.type === 'research' && s.researchTask && s.researchTask.workRequired > 0) {
-            let pct = Math.max(0, Math.min(1, (s.researchTask.workDone || 0) / s.researchTask.workRequired));
-            spawnerExtraBars.push({ pct, bgColor: typeof QUEUE_BAR_TRACK === 'string' ? QUEUE_BAR_TRACK : '#6a6a6a', fillColor: pct > 0.8 ? '#4f4' : '#4af' });
         }
         let spawnerStatus = spawner2DTexture ? null : spawner2DTextureFallback ? R3D_PLAIN_STATUS : get3DBuildingTextureStatus(s, spawnerExtraBars);
         push3DRenderObject(objects, {

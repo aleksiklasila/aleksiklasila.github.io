@@ -1,47 +1,34 @@
 "use strict";
 
-// Bottom bar between the side panels.
-//  - Things row: every thing type; owned ones first in the order they first
-//    appeared (drag to reorder, visual only), then the never-owned ones. Click
-//    opens a menu: rates, production queue, shop and selection.
-//  - Research row: the shared research queue, active task on the left. Click a
-//    task for its details; drag to reorder; drag a thing from the things row in
-//    to insert upgrades at that position.
+// Bottom bar between the side panels: every thing type as a tile in a grid
+// of fixed cells (all shown, no scrolling), each at the same cell from match
+// to match: a fixed layout, the player's own once they drag a tile to another
+// cell (kept in localStorage; a free cell takes it, a taken one swaps). Things
+// the player has: a green border; none: grey. Click: its menu in the left
+// panel (rates, production queue, upgrades bought with R, selection, boosts)
+// with its stats, and its building (a unit's spawner) picked to place. Right
+// click: select every one of it.
+// The bottom-left corner shows the player's research points (R).
 
 const BB_REFRESH_MS = 250;
 const BB_DRAG_THRESHOLD_PX = 5;
-const BB_DROP_FREEZE_MS = 1500;
-const BB_MAX_EMPTY_SLOTS = 200;
 const BB_WORKER_ENERGY_SOURCE = {
     collector: 'collect', salvager_unit: 'salvage', researcher_unit: 'research', builder_unit: 'builder', healer_unit: 'healer'
 };
-// Research stat shorthands for the queue items, at most 3 characters.
-const BB_STAT_ABBR = {
-    maxLevel: 'lvl', maxEnergy: '⚡', energy: '⚡', upKeep: '⚡s', unitPrice: 'u⚡', astarCost: '★t',
-    popCap: 'pop', damage: 'dmg', blastDamage: 'bdm', blastRadius: 'brd', cd: 'cd', spawnCd: 'scd',
-    visionRange: 'vis', multiplier: 'mul', efficiency: 'eff', watchDuration: 'wch',
-    burnDps: 'brn', burnDuration: 'brt', poisonDps: 'psn', poisonDuration: 'pst',
-    freezeDps: 'frz', freezeDuration: 'frt', wetDuration: 'wet', sandDuration: 'slw',
-    speed: 'spd', atk: 'atk', attackRange: 'rng', atkCd: 'acd', transferCooldown: 'tcd',
-gatherPerTrip: 'wrk', builderDps: 'wrk', healerDps: 'wrk', researcherDps: 'wrk',
-};
-
 let bb = {
     els: null,
-    order: [],              // owned (or pinned) thing ids in display order
-    rest: [],               // never-owned thing ids in display order, after the divider
-    known: new Set(),
+    order: [],              // every thing id, by cell (_bbLayout)
+    cell: new Map(),        // id -> its cell (row * cols + col)
+    cols: 0, rows: 1, layoutVer: 0,
     rates: null,            // per-thing and total ⚡/s and ★/s, refreshed with the bar
     owner: -1,
     lastGameTime: -1,
     lastRefresh: 0,
     things: new Map(),      // id -> { id, kind, key, isUnit, count, idle }
     thingsSig: '',
-    researchSig: '',
+    rLabel: '',
     press: null,            // pointer press / drag state
-    menu: null,             // { type: 'thing' | 'task' | 'drop', id, task, el, anchor, insertAt, added, html, pressed }
-    freezeUntil: 0,
-    freezeOrderSig: '',
+    menu: null,             // { type: 'thing', id, el, html, pressed } (el: #bb-menu-host)
 };
 
 function _bbEscape(s) {
@@ -83,28 +70,6 @@ function _bbThingCategory(kind, key) {
 }
 
 
-function _bbTaskStatId(t) {
-    return `${t.kind}:${t.key}:${t.statKey}`;
-}
-// The open menu's task in the queue as it is now. The queue's task objects
-// are not kept: beside the simulation worker every tick's state brings new
-// ones (a menu told by the object closed within a second), so a task is told
-// by its stat and the level it researches to (one of each in a queue).
-function _bbTaskKey(t) { return _bbTaskStatId(t) + ':' + t.toLevel; }
-function _bbMenuTaskIndex(tasks) {
-    let menu = bb.menu;
-    if (!menu || menu.type !== 'task') return -1;
-    let i = tasks.indexOf(menu.task);
-    if (i < 0 && menu.taskKey) i = tasks.findIndex(t => _bbTaskKey(t) === menu.taskKey);
-    if (i >= 0) menu.task = tasks[i];
-    return i;
-}
-
-function _bbStatAbbrHtml(statKey, label) {
-    let abbr = BB_STAT_ABBR[statKey] || String(label || statKey).replace(/[^a-z]/gi, '').slice(0, 3).toLowerCase();
-    return _bbEscape(abbr).replace('★', '<span class="bb-star">★</span>');
-}
-
 // ---------------------------------------------------------------- data
 
 function _bbCollectThings(owner) {
@@ -141,58 +106,96 @@ function _bbCollectThings(owner) {
     return map;
 }
 
-// First-seen order: a new batch is sorted (shop order, then units) and
-// appended after everything already shown.
-function _bbSyncOrder(map) {
-    let fresh = [];
-    for (let id of map.keys()) if (!bb.known.has(id)) fresh.push(map.get(id));
-    if (fresh.length <= 0) return;
-    let shopOrder = [];
-    for (let tab of Object.keys(BUILD_CATEGORIES)) shopOrder.push(...BUILD_CATEGORIES[tab]);
-    let rank = (info) => info.isUnit ? 1e6 : (shopOrder.indexOf(info.key) >= 0 ? shopOrder.indexOf(info.key) : 1e5);
-    fresh.sort((a, b) => {
-        let d = rank(a) - rank(b);
-        if (d) return d;
-        return a.isUnit ? _compareInfoPanelUnitTypes(a.key, b.key) : a.key.localeCompare(b.key);
-    });
-    for (let info of fresh) {
-        bb.known.add(info.id);
-        // The shrine leads the row (everyone has one).
-        if (info.id === 'building:shrine') bb.order.unshift(info.id);
-        else bb.order.push(info.id);
-    }
-    bb.rest = bb.rest.filter(id => !bb.known.has(id));
-}
-
-// The not-owned section, in the player's order: defaults are appended once,
-// and anything owned or pinned leaves it.
-// (Made again only when what is known or the row's own order changed: the defaults' list was sorted anew at every
-// refresh.)
-function _bbRestIds() {
-    if (bb.restAt && bb.restAt.set === bb.known && bb.restAt.known === bb.known.size && bb.restAt.rest === bb.rest && bb.restAt.len === bb.rest.length) return bb.rest;
-    let have = new Set(bb.rest);
-    for (let id of _bbUnownedIds()) if (!have.has(id)) bb.rest.push(id);
-    bb.rest = bb.rest.filter(id => !bb.known.has(id));
-    bb.restAt = { set: bb.known, known: bb.known.size, rest: bb.rest, len: bb.rest.length };
-    return bb.rest;
-}
-
-// Things never owned yet, in shop order and then units; shown after the owned ones.
-function _bbUnownedIds() {
-    let out = [];
-    let seen = new Set();
-    let push = (id) => {
-        if (bb.known.has(id) || seen.has(id)) return;
-        seen.add(id);
-        out.push(id);
-    };
-    for (let tab of Object.keys(BUILD_CATEGORIES)) {
-        for (let key of BUILD_CATEGORIES[tab]) if (BASE_CARD_TYPES[key]) push(`building:${key}`);
-    }
+// Every thing in the default order: the shrine, the shop's buildings by tab, other researchable buildings, then
+// the units.
+function _bbDefaultIds() {
+    let out = [], seen = new Set();
+    let push = id => { if (!seen.has(id)) { seen.add(id); out.push(id); } };
+    if (SHRINES_ENABLED && BASE_CARD_TYPES.shrine) push('building:shrine');
+    for (let tab of Object.keys(BUILD_CATEGORIES)) for (let key of BUILD_CATEGORIES[tab]) if (BASE_CARD_TYPES[key]) push(`building:${key}`);
     for (let t of RESEARCH_THINGS) if (t.kind === 'building') push(`building:${t.key}`);
-    let unitKeys = RESEARCH_THINGS.filter(t => t.kind === 'unit').map(t => t.key).sort(_compareInfoPanelUnitTypes);
-    for (let key of unitKeys) push(`unit:${key}`);
+    for (let key of RESEARCH_THINGS.filter(t => t.kind === 'unit').map(t => t.key).sort(_compareInfoPanelUnitTypes)) push(`unit:${key}`);
     return out;
+}
+// The grid: fixed cells, as many columns as fit the bar's width (never wider: no horizontal scroll bar); rows: as
+// many as fit its height when the player sized it, more (a vertical scroll bar) only when the things do not fit
+// in those; else as many as the layout takes. Each thing wants its saved cell (the player's, localStorage) or its
+// default one (the default order, row by row in BB_DEFAULT_ROWS rows: the same at any bar size): there when that
+// cell is in the grid and free, else at the free cell nearest to it (the things that wanted higher rows first), so
+// they fill the room and stay about where the player put them. (bb.fitCols / fitRows: from a ResizeObserver on the
+// bar, no layout reads here.)
+const BB_LAYOUT_STORE = 'defence3.bottomBarLayout';
+const BB_CELL_W = 38, BB_CELL_H = 36, BB_GAP = 2, BB_DEFAULT_ROWS = 3;
+function _bbLoadSaved() {
+    let saved = {};
+    try { const v = JSON.parse(localStorage.getItem(BB_LAYOUT_STORE) || '{}'); if (v && typeof v === 'object' && !Array.isArray(v)) saved = v; } catch (_) { }
+    bb.saved = saved;
+}
+function _bbLayout() {
+    const ids = _bbDefaultIds();
+    for (const id of bb.things.keys()) if (!ids.includes(id)) ids.push(id);
+    const n = ids.length, C = Math.max(1, bb.fitCols || 19), saved = bb.saved || {}, D = Math.ceil(n / BB_DEFAULT_ROWS);
+    // (Rows the things may take: those that fit the sized bar, or as many as the things need there; 0: no limit.)
+    const R = bb.fitRows > 0 ? Math.max(bb.fitRows, Math.ceil(n / C)) : 0;
+    const want = ids.map((id, k) => { const p = saved[id]; return Array.isArray(p) && Number.isInteger(p[0]) && Number.isInteger(p[1]) && p[0] >= 0 && p[1] >= 0 && p[1] < 256 && p[0] < 4096 ? p : [k % D, Math.floor(k / D)]; });
+    bb.cols = C;
+    bb.cell = new Map();
+    const taken = new Set(), left = [];
+    ids.forEach((id, k) => {
+        const [c, r] = want[k], i = r * C + c;
+        if (c < C && (R === 0 || r < R) && !taken.has(i)) { taken.add(i); bb.cell.set(id, i); } else left.push(k);
+    });
+    left.sort((x, y) => want[x][1] - want[y][1] || want[x][0] - want[y][0] || x - y);
+    for (const k of left) {
+        const c = Math.min(want[k][0], C - 1), r = R > 0 ? Math.min(want[k][1], R - 1) : want[k][1];
+        let rows = R;
+        if (rows === 0) { rows = Math.ceil(n / C) + 1; for (const i of taken) rows = Math.max(rows, Math.floor(i / C) + 2); }
+        let best = -1, bd = Infinity;
+        for (let i = 0; i < rows * C; i++) {
+            if (taken.has(i)) continue;
+            const dc = i % C - c, dr = Math.floor(i / C) - r, d = dc * dc + dr * dr;
+            if (d < bd) { bd = d; best = i; }
+        }
+        taken.add(best); bb.cell.set(ids[k], best);
+    }
+    _bbLayoutDerive();
+}
+function _bbLayoutDerive() {
+    bb.order = [...bb.cell.keys()].sort((a, b) => bb.cell.get(a) - bb.cell.get(b));
+    let max = 0;
+    for (const v of bb.cell.values()) if (v > max) max = v;
+    bb.rows = Math.max(bb.fitRows || 0, Math.floor(max / bb.cols) + 1);
+    bb.layoutVer++;
+}
+// The things the player moved (and any never saved, at their cells now) kept for later matches.
+// After a drop (bb.cell as it is now): the things moved saved at their cells, and so is any thing never saved or whose
+// saved cell another thing has now (it gave that cell up). The rest keep their saved cells (a thing moved aside by a
+// smaller bar comes back when it grows). Laid out again from that at once: what shows is what a reload lays out.
+function _bbLayoutSave(moved) {
+    const S = bb.saved || (bb.saved = {}), C = bb.cols, holder = new Map();
+    for (const [id, i] of bb.cell) holder.set(i, id);
+    for (const [id, i] of bb.cell) {
+        const p = S[id], ok = Array.isArray(p) && Number.isInteger(p[0]) && Number.isInteger(p[1]) && p[0] >= 0 && p[1] >= 0;
+        const lost = ok && p[0] < C && holder.has(p[1] * C + p[0]) && holder.get(p[1] * C + p[0]) !== id;
+        if (moved.includes(id) || !ok || lost) S[id] = [i % C, Math.floor(i / C)];
+    }
+    try { localStorage.setItem(BB_LAYOUT_STORE, JSON.stringify(S)); } catch (_) { }
+    _bbLayout();
+}
+// A thing outside the defaults (not expected): laid out again with it.
+function _bbSyncOrder(map) {
+    for (let id of map.keys()) if (!bb.cell.has(id)) { _bbLayout(); return; }
+}
+// The bar's room changed (its ResizeObserver): the grid laid out again when its columns or rows would differ.
+function _bbFitTo(w, h) {
+    const P = BB_CELL_W + BB_GAP, Q = BB_CELL_H + BB_GAP;
+    const cols = Math.max(1, Math.floor((w + BB_GAP) / P));
+    const rows = bb.els.bar.classList.contains('bb-sized') ? Math.max(1, Math.floor((h + BB_GAP) / Q)) : 0;
+    if (cols === bb.fitCols && rows === bb.fitRows) return;
+    bb.fitCols = cols; bb.fitRows = rows;
+    if (!bb.saved || bb.press) return;
+    _bbLayout();
+    _bbForceRerender();
 }
 
 function _bbThingInfo(id) {
@@ -200,25 +203,6 @@ function _bbThingInfo(id) {
     if (info) return info;
     let [kind, key] = String(id).split(':');
     return { id, kind, key, isUnit: kind === 'unit', count: 0, idle: 0 };
-}
-
-function _bbOrderedTasks(owner) {
-    let p = ensurePlayerResearchQueueState(owner);
-    let out = [];
-    if (p.researchTask) out.push(p.researchTask);
-    for (let t of p.researchQueue) if (t) out.push(t);
-    return out;
-}
-
-function _bbResearchLab(owner) {
-    let labs = getOwnedActiveResearchLabs(owner);
-    return labs.length > 0 ? labs[0] : null;
-}
-
-// Share of a task's work (and energy) already done.
-function _bbTaskProgress(t) {
-    let req = Math.max(0, Number(t.workRequired) || 0);
-    return req > 0 ? Math.max(0, Math.min(1, (Number(t.workDone) || 0) / req)) : 0;
 }
 
 // Producers of a thing: the buildings that spawn it (a unit) or the building
@@ -366,42 +350,23 @@ function _bbEnsureDom() {
     bb.els = {
         bar,
         things: document.getElementById('bb-things'),
-        research: document.getElementById('bb-research'),
         researchLabel: document.getElementById('bb-research-label'),
         thingsLabel: document.getElementById('bb-things-label'),
     };
     bar.addEventListener('pointerdown', _bbOnPointerDown);
-    // (Before the document's hover text takes the title: hover_text.js.)
-    bb.els.research.addEventListener('pointerover', _bbResearchHover);
     bar.addEventListener('contextmenu', ev => ev.preventDefault());
-    // Vertical wheel scrolls the rows sideways.
-    for (let row of [bb.els.things, bb.els.research]) {
-        row.addEventListener('wheel', ev => {
-            if (Math.abs(ev.deltaY) <= Math.abs(ev.deltaX) || row.scrollWidth <= row.clientWidth) return;
-            row.scrollLeft += ev.deltaY;
-            ev.preventDefault();
-        }, { passive: false });
-        row.addEventListener('scroll', () => { if (bb.menu) _bbPositionMenu(); }, { passive: true });
-    }
-    // (The research row's scroll position and width, kept here: its tiles are elements only near what it
-    // shows, _bbRenderResearch. Read in the scroll event and by a ResizeObserver, never in a frame, where a
-    // read would force the frame's layout.)
-    const R = bb.els.research;
-    bb.rsLeft = R.scrollLeft; bb.rsWidth = R.clientWidth;
-    R.addEventListener('scroll', () => { bb.rsLeft = R.scrollLeft; _bbResearchWindowCheck(); }, { passive: true });
-    if (typeof ResizeObserver === 'function') new ResizeObserver(() => { bb.rsWidth = R.clientWidth; bb.rsLeft = R.scrollLeft; _bbResearchWindowCheck(); }).observe(R);
-    document.addEventListener('pointerdown', _bbOnDocumentPointerDown, true);
-    window.addEventListener('resize', () => closeBottomBarMenus());
+    // (The bar's room for the grid: after layout, never read in a frame.)
+    bb.els.wrap = bb.els.things.parentElement;
+    if (typeof ResizeObserver === 'function') new ResizeObserver(es => { const r = es[es.length - 1].contentRect; _bbFitTo(r.width, r.height); }).observe(bb.els.wrap);
     return bb.els;
 }
 
 function _bbResetForNewMatch() {
-    bb.order = [];
-    bb.rest = [];
-    bb.known = new Set();
     bb.things = new Map();
+    _bbLoadSaved();
+    _bbLayout();
     bb.thingsSig = '';
-    bb.researchSig = '';
+    bb.rLabel = '';
     closeBottomBarMenus();
 }
 
@@ -416,7 +381,6 @@ function updateBottomBar(now, busy = false) {
     }
     bb.lastGameTime = gameTime;
 
-    if (bb.press && bb.press.dragging) _bbAutoScroll();
     if (now - bb.lastRefresh < BB_REFRESH_MS || busy) return false;
     bb.lastRefresh = now;
 
@@ -430,11 +394,11 @@ function updateBottomBar(now, busy = false) {
     _bbSyncOrder(bb.things);
     bb.rates = _bbComputeRates(localPlayerId);
     _bbRenderTotals();
+    _bbRenderResearchLabel();
 
     // Never swap the DOM under a press: the press may still become a click or drag.
     if (!bb.press) {
         _bbRenderThings();
-        _bbRenderResearch(now);
     }
     if (bb.menu) _bbRenderMenu();
     return true;
@@ -450,7 +414,7 @@ function _bbRenderTotals() {
 }
 
 // ---------------------------------------------------------------- boosts
-// Two rows of slots on top of each thing's tile: the ★ boost (units
+// Two rows of slots at the bottom of a thing's menu: the ★ boost (units
 // only) over the energy boost; a slot is a step, a thing level (data_dynamic.js
 // BOOSTS). A click on a slot sets the boost to it (on the last filled one:
 // one less). What the simulation holds is shown filled; an order on its way
@@ -473,21 +437,28 @@ function _bbBoostState(info, res) {
 // (A step's levels: +L1, +L2, +L4, +L8.)
 function _bbBoostLevels(steps) { return typeof boostStepLevels === 'function' ? boostStepLevels(steps) : steps; }
 function _bbBoostMult(steps) { return '+L' + _bbBoostLevels(steps); }
-function _bbBoostWhat(res) {
-    return res === 'astar' ? 'move speed and ★ per tile' : 'every stat but health, move speed and ★ per tile (upkeep too)';
-}
-function _bbBoostText(info, res, st) {
-    let glyph = res === 'astar' ? '★' : '⚡';
-    if (st.steps <= 0) return `${glyph} boost: none. The slots on the tile set it: ${_bbBoostWhat(res)} as of that many levels higher.`;
-    return `${glyph} boost ${_bbBoostMult(st.steps)}: ${_bbBoostWhat(res)} as ${_bbBoostLevels(st.steps)} level${_bbBoostLevels(st.steps) > 1 ? 's' : ''} higher (up to the last level)`
-        + (st.on ? '' : ` — not applied while ${glyph} is below 0`);
+// The stat names a boost leaves alone (energy boost) or raises (★ boost) for a thing (data_dynamic.js
+// BOOST_EXEMPT_STATS, BOOST_ASTAR_STATS; a building's speed and ★ / tile take no boost), by the thing's stats.
+function _bbBoostStatNames(info, res) {
+    const thing = getResearchThing(info.kind, info.key);
+    const keys = thing && Array.isArray(thing.stats) ? thing.stats.map(s => s.statKey) : ['energy', 'speed', 'astarCost'];
+    const name = k => (typeof RESEARCH_STAT_LABELS !== 'undefined' && RESEARCH_STAT_LABELS[k]) || k;
+    if (res === 'astar') return keys.filter(k => BOOST_ASTAR_STATS.has(k)).map(name);
+    return keys.filter(k => BOOST_EXEMPT_STATS.has(k) || BOOST_ASTAR_STATS.has(k)).map(name);
 }
 // One slot's own words (its hover text).
-function _bbBoostSlotText(res, step, st) {
-    let glyph = res === 'astar' ? '★' : '⚡';
-    if (step <= 0) return `${glyph} +L0: no boost${st.steps === 0 ? ' (now)' : ' — click to remove the boost'}`;
-    return `${glyph} ${_bbBoostMult(step)} — ${_bbBoostWhat(res)} as ${_bbBoostLevels(step)} level${_bbBoostLevels(step) > 1 ? 's' : ''} higher`
-        + (step === st.steps ? (st.on ? ' (now)' : ` (chosen; not applied while ${glyph} is below 0)`) : '');
+function _bbBoostSlotText(info, res, step, st) {
+    const glyph = res === 'astar' ? '★' : '⚡', n = _bbBoostLevels(step);
+    if (step <= 0) return `${glyph} no boost${st.steps === 0 ? ' (now)' : ': click to remove the boost'}`;
+    let s;
+    if (res === 'astar') s = `${glyph} +L${n}: Increase ${_bbBoostStatNames(info, res).join(' and ') || 'Speed and ★ / tile'} level by ${n}`;
+    else {
+        const exc = _bbBoostStatNames(info, res);
+        s = `${glyph} +L${n}: Increase every stat level by ${n}` + (exc.length ? `\nExceptions: ${exc.join(', ')}` : '');
+    }
+    s += res === 'astar' ? `\nCost: ★ / tile as ${n} level${n > 1 ? 's' : ''} higher; needs ★ above 0` : `\nCost: upkeep as ${n} level${n > 1 ? 's' : ''} higher; needs ⚡ above 0`;
+    if (step === st.steps) s += st.on ? '\n(now)' : `\n(chosen; off while ${glyph} is below 0)`;
+    return s;
 }
 // (The rows by what they show: made once, the same string after. Made
 // anew for every tile each quarter second in a battle, with each slot's
@@ -507,11 +478,11 @@ function _bbBoostHtml(info) {
         let cls = 'bb-boost-row bb-boost-' + (res === 'astar' ? 'a' : 'e') + (st.on ? '' : ' bb-boost-off') + (st.steps > 0 ? ' bb-boost-set' : '');
         let html = `<div class="${cls}${fresh ? ' bb-boost-applying' : ''}"${fresh}>`;
         // (The first slot is x1, no boost: always there, always filled.)
-        for (let i = 0; i <= max; i++) html += `<i class="${i <= st.steps ? 'on' : ''}${i === 0 ? ' bb-boost-x1' : ''}" data-bb-boost="${res}" data-step="${i}" title="${_bbEscape(_bbBoostSlotText(res, i, st))}"></i>`;
+        for (let i = 0; i <= max; i++) html += `<i class="${i <= st.steps ? 'on' : ''}${i === 0 ? ' bb-boost-x1' : ''}" data-bb-boost="${res}" data-step="${i}" title="${_bbEscape(_bbBoostSlotText(info, res, i, st))}"></i>`;
         return html + '</div>';
     };
     let a = info.isUnit ? state('astar') : null, e = state('energy');
-    let key = max + '|' + (a ? a.key : '-') + '|' + e.key;
+    let key = info.id + '|' + max + '|' + (a ? a.key : '-') + '|' + e.key;
     let html = _bbBoostHtmlCache.get(key);
     if (html !== undefined) return html;
     // (A thing without a ★ boost: its one row as tall as two.)
@@ -520,15 +491,11 @@ function _bbBoostHtml(info) {
     _bbBoostHtmlCache.set(key, html);
     return html;
 }
-function _bbBoostSig(info) {
-    let e = _bbBoostState(info, 'energy'), a = info.isUnit ? _bbBoostState(info, 'astar') : null;
-    return `${e.steps}${e.on ? '' : '!'}${e.age < BB_BOOST_APPLY_MS ? '~' : ''}${a ? '/' + a.steps + (a.on ? '' : '!') + (a.age < BB_BOOST_APPLY_MS ? '~' : '') : ''}`;
-}
 // A click on a slot: the order, shown at once.
 function _bbOnBoostClick(slot) {
-    let tile = slot.closest('.bb-thing');
-    if (!tile || !gameStarted || gameOver) return;
-    let info = _bbThingInfo(tile.dataset.id), res = slot.dataset.bbBoost === 'astar' ? 'astar' : 'energy';
+    let box = slot.closest('[data-bb-thing]');
+    if (!box || !gameStarted || gameOver) return;
+    let info = _bbThingInfo(box.dataset.bbThing), res = slot.dataset.bbBoost === 'astar' ? 'astar' : 'energy';
     let steps = Math.max(0, Math.floor(Number(slot.dataset.step) || 0));
     if (steps === _bbBoostState(info, res).steps) return;
     const pending = (bb.boostPending || (bb.boostPending = {}))[info.id + '/' + res] = { steps, at: performance.now(), tick: -1 };
@@ -539,66 +506,64 @@ function _bbOnBoostClick(slot) {
     if (bb.menu) _bbRenderMenu(true);
 }
 
-function _bbThingHtml(id, owned) {
+function _bbThingHtml(id) {
     let info = _bbThingInfo(id);
     let label = _bbThingLabel(info.kind, info.key);
     let open = bb.menu && bb.menu.type === 'thing' && bb.menu.id === id;
-    let cls = 'bb-thing' + (info.isUnit ? ' bb-unit' : '') + (info.count <= 0 ? ' bb-none' : '')
-        + (owned ? '' : ' bb-unowned') + (open ? ' bb-open' : '');
+    let cls = 'bb-thing' + (info.isUnit ? ' bb-unit' : '') + (info.count <= 0 ? ' bb-none' : '') + (open ? ' bb-open' : '');
     let cat = BB_CATEGORY[_bbThingCategory(info.kind, info.key)].label;
     let rates = _bbThingRates(info);
     let astarText = rates.astar === null ? '–' : _bbFmtRateShort(rates.astar);
     let title = `${label} (${cat}): ${info.count > 0 ? `${info.count}, ${info.idle} idle` : 'none owned'}\n`
         + `⚡ ${_bbFmtRateShort(rates.energy)}/s · ★ ${astarText}/s (last ${rates.sec}s)\n`
-        + 'Click: menu · Hold + drag: reorder, or drop on the research row to upgrade';
+        + 'Click: menu (upgrades, boosts) and place · Right click: select all · Hold + drag: move it (kept for later matches)';
     // (In parts: _bbRenderThings changes only the parts that changed, so the
     // tile and the slot under the mouse stay the same elements. Made anew
     // every quarter second, they lost and regained their hover: a flicker.)
-    return { id, cls, title, boost: _bbBoostHtml(info), body: _bbThingBodyHtml(info, rates, astarText), key: info.key, rates, astarText };
+    return { id, cls, title, body: _bbThingBodyHtml(info, rates, astarText), key: info.key, rates, astarText };
 }
 function _bbThingBodyHtml(info, rates, astarText) {
     return `<img src="${getItemThumbnail(info.key, 20)}" width="20" height="20" alt="" draggable="false">`
         + `<span class="bb-rate bb-rate-e ${_bbRateClass(rates.energy)}" style="color:${getDeltaRateColor(rates.energy, 'energy')}">${_bbFmtRateShort(rates.energy)}<span class="bb-glyph">⚡</span></span>`
         + `<span class="bb-rate bb-rate-a ${rates.astar === null ? 'bb-r0' : _bbRateClass(rates.astar)}"${rates.astar === null ? '' : ` style="color:${getDeltaRateColor(rates.astar, 'astar')}"`}>${astarText}<span class="bb-glyph bb-star">★</span></span>`;
 }
+function _bbCellArea(i) { return `grid-area:${Math.floor(i / bb.cols) + 1} / ${i % bb.cols + 1}`; }
 function _bbThingPartsHtml(p) {
-    return `<div class="${p.cls}" data-id="${_bbEscape(p.id)}" title="${_bbEscape(p.title)}">${p.boost}<span class="bb-thing-body">${p.body}</span></div>`;
+    return `<div class="${p.cls}" data-id="${_bbEscape(p.id)}" title="${_bbEscape(p.title)}" style="${_bbCellArea(bb.cell.get(p.id))}"><span class="bb-thing-body">${p.body}</span></div>`;
 }
 
 function _bbRenderThings() {
     let els = bb.els;
-    let rest = _bbRestIds();
     let part = (id) => {
         let info = _bbThingInfo(id);
         let rates = _bbThingRates(info);
-        return `${id}/${info.count}/${info.idle}/${_bbFmtRateShort(rates.energy)}/${rates.astar === null ? '' : _bbFmtRateShort(rates.astar)}/${_bbBoostSig(info)}`;
+        return `${id}/${info.count}/${info.idle}/${_bbFmtRateShort(rates.energy)}/${rates.astar === null ? '' : _bbFmtRateShort(rates.astar)}`;
     };
     // (Per thing its part, the tiles whose part changed patched alone; all of them when what colours or opens them
     // changed. Every tile's markup was made at every refresh.)
     const P = bb.thingParts || (bb.thingParts = new Map()), dirty = bb.thingDirty || (bb.thingDirty = new Set());
     dirty.clear();
     for (const id of bb.order) { const pp = part(id); if (P.get(id) !== pp) { P.set(id, pp); dirty.add(id); } }
-    for (const id of rest) { const pp = part(id); if (P.get(id) !== pp) { P.set(id, pp); dirty.add(id); } }
     const head = (bb.menu && bb.menu.type === 'thing' ? bb.menu.id : '')
         + '#' + formatCompactNumber(getPlayerDeltaFlowScale(localPlayerId, 'energy')) + '/' + formatCompactNumber(getPlayerDeltaFlowScale(localPlayerId, 'astar'));
-    const sig = bb.order.join('|') + '#' + rest.join('|') + '#' + head;
+    const sig = bb.layoutVer + '#' + head;
     const allParts = sig !== bb.thingsSig;
     if (!allParts && dirty.size === 0) return;
     bb.thingsSig = sig;
-    // (null: the line between owned and never owned; undefined: a tile unchanged.)
-    const mk = (id, owned) => allParts || dirty.has(id) ? _bbThingHtml(id, owned) : undefined;
-    let parts = bb.order.map(id => mk(id, true));
-    if (rest.length > 0) { parts.push(null); for (let id of rest) parts.push(mk(id, false)); }
-    let kids = els.things.children, same = kids.length === parts.length;
-    const idAt = i => i < bb.order.length ? bb.order[i] : i === bb.order.length ? null : rest[i - bb.order.length - 1];
-    for (let i = 0; same && i < parts.length; i++) { const id = idAt(i); same = id !== null ? kids[i].dataset.id === id : kids[i].classList.contains('bb-sep'); }
-    if (!same) {
-        for (let i = 0; i < parts.length; i++) if (parts[i] === undefined) parts[i] = _bbThingHtml(idAt(i), i < bb.order.length);
+    // (undefined: a tile unchanged.)
+    let parts = bb.order.map(id => allParts || dirty.has(id) ? _bbThingHtml(id) : undefined);
+    let kids = els.things.children;
+    if (bb.shownLayout !== bb.layoutVer) {
+        bb.shownLayout = bb.layoutVer;
         let html = '';
-        for (let p of parts) html += p ? _bbThingPartsHtml(p) : `<div class="bb-sep" title="Never owned yet (drag things across to pin them left of this line)"></div>`;
+        for (let i = 0; i < parts.length; i++) { if (parts[i] === undefined) parts[i] = _bbThingHtml(bb.order[i]); html += _bbThingPartsHtml(parts[i]); }
+        // (The free cells, after the tiles: the tiles stay the first children.)
+        const taken = new Set(bb.cell.values());
+        for (let i = 0; i < bb.rows * bb.cols; i++) if (!taken.has(i)) html += `<div class="bb-cell-free" data-cell="${i}" style="${_bbCellArea(i)}"></div>`;
+        els.things.style.setProperty('--bb-cols', bb.cols);
         els.things.innerHTML = html;
         kids = els.things.children;
-        for (let i = 0; i < parts.length; i++) if (parts[i]) { kids[i]._bbBoost = parts[i].boost; kids[i]._bbBody = parts[i].body; }
+        for (let i = 0; i < parts.length; i++) kids[i]._bbBody = parts[i].body;
         return;
     }
     for (let i = 0; i < parts.length; i++) {
@@ -606,7 +571,6 @@ function _bbRenderThings() {
         if (!p) continue;
         if (el.className !== p.cls) el.className = p.cls;
         if (el._bbTitle !== p.title) { if (hoverTextOf(el) !== p.title) el.setAttribute('title', p.title); el._bbTitle = p.title; }
-        if (el._bbBoost !== p.boost) { el.firstElementChild.outerHTML = p.boost; el._bbBoost = p.boost; }
         if (el._bbBody !== p.body) { _bbWriteThingBody(el.lastElementChild, p); el._bbBody = p.body; }
     }
 }
@@ -641,254 +605,37 @@ function _bbPatchThingBody(body, html) {
     body.replaceChildren(...tpl.content.childNodes);
 }
 
-function _bbResearchOrderSig(tasks) {
-    return tasks.map(_bbTaskStatId).join('|');
-}
-
-function _bbRenderResearch(now) {
-    let els = bb.els;
-    let owner = localPlayerId;
-    let tasks = _bbOrderedTasks(owner);
-    let cap = getResearchQueueCapacityForPlayer(owner);
-    // (The order's signature only while a drop holds the row still.)
-    if (bb.freezeUntil > now && _bbResearchOrderSig(tasks) === bb.freezeOrderSig) return;
-    bb.freezeUntil = 0;
-
-    let caret = (bb.menu && bb.menu.type === 'drop') ? Math.min(tasks.length, bb.menu.insertAt + bb.menu.added) : -1;
-    let openIndex = _bbMenuTaskIndex(tasks);
-    // (Orders given and not there yet: faded tiles after the queue, counted in.)
-    let ahead = typeof researchOrdersAheadList === 'function' ? researchOrdersAheadList().filter(a => a.delta > 0) : [];
-    let aheadCount = 0;
-    for (let a of ahead) aheadCount += a.delta;
-    aheadCount = Math.max(0, Math.min(aheadCount, cap - tasks.length));
-    const count = tasks.length + aheadCount;
-    const empty = Math.min(BB_MAX_EMPTY_SLOTS, Math.max(0, cap - tasks.length - aheadCount));
-    const nT = tasks.length, nTC = nT + (caret >= 0 ? 1 : 0), noLab = cap <= 0 && nT <= 0 ? 1 : 0;
-    const total = nTC + aheadCount + empty + noLab;
-    const win = _bbResearchWindow(nTC + aheadCount + empty);
-    bb.rsWin = { left: win.left, right: win.right, width: bb.rsWidth || 0 };
-    const percent = cap > 0 ? Math.round(count / cap * 100) : 0;
-    let labelHtml = `<span class="bb-lcount">${percent}%</span><span class="bb-lcap" aria-hidden="true" style="color:#aef;font-weight:bold">R</span><span class="lf-tip" role="tooltip">${count} / ${cap}</span>`;
-    if (els.researchLabel.innerHTML !== labelHtml) els.researchLabel.innerHTML = labelHtml;
-    els.researchLabel.setAttribute('aria-label', `Research ${percent}%`);
-
-    // The row's slots in order: the tasks (the drop caret among them), the orders on their way, empty slots, or the
-    // no-lab note. Only the window's are made (slotAt): a refresh was a string a task for the whole queue, 3-5 ms
-    // four times a second at 1.6k tasks (2026-11-23); what is drawn and the signature are the window's alone (the
-    // others are margins, from the counts).
-    // (Only the slots in the window are elements; margins on its first and last take the others' room, so the
-    // row scrolls as with every tile in it. A queue of 1.6k tasks was ~10k elements: every layout of the page
-    // laid out, hit-tested and pre-painted the whole row, 20-70 ms frames in a battle, 2026-11-23.)
-    const windowed = win.to >= win.from && total > win.to - win.from + 1 && total === win.n;
-    const from = windowed ? win.from : 0, to = windowed ? win.to : total - 1;
-    const slotAt = i => {
-        if (i < nTC) {
-            if (i === caret) return { key: 'caret', html: '<div class="bb-caret"></div>' };
-            const k = caret >= 0 && i > caret ? i - 1 : i, t = tasks[k];
-            return { key: 'task:' + owner + ':' + _bbTaskTileKey(t), task: t, index: k, open: k === openIndex,
-                draw: `${_bbTaskStatId(t)}/${t.toLevel}/${Math.round(_bbTaskProgress(t) * 200)}/${Math.round(Number(t.cost) || 0)}` + (k === 0 ? '/a' : '') + (k === openIndex ? '/o' : '') };
-        }
-        let j = i - nTC;
-        if (j < aheadCount) {
-            for (const a of ahead) {
-                if (j < a.delta) {
-                    const stat = getResearchStatEntry(a.kind, a.key, a.statKey);
-                    return { key: `ahead:${a.kind}:${a.key}:${a.statKey}:${j}`,
-                        html: `<div class="bb-slot bb-ahead${a.kind === 'unit' ? ' bb-unit' : ''}" title="Ordered: on its way"><img src="${getItemThumbnail(a.key, 20)}" width="20" height="20" alt="" draggable="false"><span class="bb-task-stat">${_bbStatAbbrHtml(a.statKey, stat ? stat.label : a.statKey)}</span></div>` };
-                }
-                j -= a.delta;
-            }
-        }
-        j = i - nTC - aheadCount;
-        if (j < empty) return { key: 'empty:' + j, html: '<div class="bb-slot"></div>' };
-        return { key: 'no-lab', html: '<div class="bb-empty-msg">No research lab. Build one to research upgrades.</div>' };
-    };
-    const shown = [];
-    let sig = `${total}#${nT}#${cap}#${caret}#${openIndex}#${ahead.map(a => a.key + '/' + a.statKey + '/' + a.delta).join(',')}#${from}-${to}`;
-    for (let i = from; i <= to; i++) { const slot = slotAt(i); shown.push(slot); sig += '|' + slot.key + (slot.draw ? '/' + slot.draw + '/' + slot.index : ''); }
-    if (sig === bb.researchSig) return;
-    bb.researchSig = sig;
-    let marginLeft = 0, marginRight = 0;
-    if (windowed) {
-        const at = k => k * (BB_RS_W + BB_RS_GAP) - (caret >= 0 && caret < k ? BB_RS_W - BB_RS_CARET_W : 0);
-        const end = k => at(k) + (k === caret ? BB_RS_CARET_W : BB_RS_W);
-        marginLeft = at(win.from);
-        marginRight = end(total - 1) - end(win.to);
-    }
-    // Positional: the window's i-th element shows its i-th slot, its content patched (a task tile: its thumbnail's
-    // src, stat, level, progress, cost; the others by their markup). Tiles kept by their task were made anew and
-    // moved whenever the queue's task objects or levels changed: ~8 of 40 a refresh in a battle, 1-5 ms (2026-11-23).
-    const R = els.research;
-    let el = R.firstElementChild;
-    for (let si = 0; si < shown.length; si++) {
-        const slot = shown[si], kind = slot.task ? 'task' : slot.key.slice(0, slot.key.indexOf(':') >= 0 ? slot.key.indexOf(':') : slot.key.length);
-        let cur = el;
-        if (!cur || cur._bbKind !== kind || (!slot.task && cur._bbHtml !== slot.html)) {
-            const holder = document.createElement('div');
-            holder.innerHTML = slot.task ? _bbTaskHtml(slot.task, slot.index, slot.open, true) : slot.html;
-            const made = holder.firstElementChild;
-            if (slot.task) { made.insertBefore(_bbThumbSpan(slot.task.key), made.querySelector('.bb-task-info')); made._bbThumb = slot.task.key; made._bbStat = _bbTaskStatId(slot.task); }
-            made._bbKind = kind; made._bbHtml = slot.task ? null : slot.html;
-            made._bbDrawn = slot.draw; made._bbIdx = slot.index;
-            if (cur) R.replaceChild(made, cur); else R.appendChild(made);
-            cur = made;
-        } else if (slot.task) {
-            // (Only what changed: the active task's progress every tick, the rest when the queue moves. The hover
-            // text that names a tile is written when hovered, _bbResearchHover.)
-            const t = slot.task;
-            if (cur._bbThumb !== t.key) { const ts = cur.querySelector('.bb-ts'); if (ts) ts.style.backgroundPosition = _bbSpritePos(t.key); cur._bbThumb = t.key; }
-            const sid = _bbTaskStatId(t);
-            if (cur._bbStat !== sid) { const st = cur.querySelector('.bb-task-stat'), e = getResearchStatEntry(t.kind, t.key, t.statKey); if (st) st.innerHTML = _bbStatAbbrHtml(t.statKey, e ? e.label : t.statKey); cur._bbStat = sid; }
-            if (cur._bbIdx !== slot.index) { cur.dataset.index = String(slot.index); cur._bbIdx = slot.index; cur._bbTitleStale = true; }
-            if (cur._bbDrawn !== slot.draw) { _bbPatchResearchTask(cur, t, slot.index, slot.open); cur._bbDrawn = slot.draw; }
-        }
-        cur._bbResearchKey = slot.key;
-        const ml = si === 0 && marginLeft > 0 ? marginLeft + 'px' : '', mr = si === shown.length - 1 && marginRight > 0 ? marginRight + 'px' : '';
-        if ((cur._bbMl || '') !== ml) { cur.style.marginLeft = ml; cur._bbMl = ml; }
-        if ((cur._bbMr || '') !== mr) { cur.style.marginRight = mr; cur._bbMr = mr; }
-        el = cur.nextElementSibling;
-    }
-    while (el) { const next = el.nextElementSibling; el.remove(); el = next; }
-}
-
-// The research row's window: the slots (in the row's order) within two of its widths either side of what it
-// shows (the tiles' sizes: bottom_bar.css .bb-task / .bb-slot 74 px, .bb-caret 3, #bb-research gap 10). Small
-// queues: every slot.
-const BB_RS_W = 74, BB_RS_GAP = 10, BB_RS_CARET_W = 3, BB_RS_ALL = 64;
-function _bbResearchWindow(n) {
-    const step = BB_RS_W + BB_RS_GAP, width = Math.max(step, bb.rsWidth || 0), left = Math.max(0, (bb.rsLeft || 0) - 12);
-    if (n <= BB_RS_ALL) return { n, from: 0, to: n - 1, left: 0, right: Infinity };
-    const from = Math.max(0, Math.floor((left - 2 * width) / step)), to = Math.min(n - 1, Math.ceil((left + 3 * width) / step));
-    // (Drawn again when what the row shows comes within a width of the window's ends.)
-    return { n, from, to, left: from > 0 ? (from * step + width) : -Infinity, right: to < n - 1 ? (to * step - 2 * width) : Infinity };
-}
-function _bbResearchWindowCheck() {
-    const w = bb.rsWin;
-    if (!w || bb.press || !gameStarted || !players[localPlayerId]) return;
-    const left = bb.rsLeft || 0;
-    if (left < w.left || left > w.right || (bb.rsWidth || 0) !== w.width) { bb.researchSig = ''; _bbRenderResearch(performance.now()); }
-}
-
-function _bbTaskPresentation(t, index, open) {
-    let thing = getResearchThing(t.kind, t.key);
-    let stat = getResearchStatEntry(t.kind, t.key, t.statKey);
-    let statLabel = stat ? stat.label : t.statKey;
-    let active = index === 0;
-    let pct = _bbTaskProgress(t);
-    let cost = Math.max(0, Number(t.cost) || 0);
-    let left = cost * (1 - pct);
-    let thingLabel = thing ? thing.label : `${t.kind}:${t.key}`;
-    let title = `${active ? 'Researching' : `#${index + 1} in queue`}: ${thingLabel} / ${statLabel} R${t.fromLevel}->R${t.toLevel}\n`
-        + `Energy left: ${formatBigNumber(left, 0)} of ${formatBigNumber(cost, 0)} (${Math.floor(pct * 100)}%)\n`
-        + `Click: details · Hold + drag: reorder`;
-    let cls = 'bb-task' + (active ? ' bb-active' : '') + (t.kind === 'unit' ? ' bb-unit' : '') + (open ? ' bb-open' : '');
-    return { cls, title, active, pct, left, statLabel };
-}
-
-// A task tile's hover text, written when the pointer comes onto it (its
-// place in the queue changes with every finished task).
-function _bbResearchHover(ev) {
-    const el = ev.target instanceof Element ? ev.target.closest('.bb-task') : null;
-    if (!el || !el._bbTitleStale) return;
-    const tasks = _bbOrderedTasks(localPlayerId), i = Number(el.dataset.index), t = tasks[i];
-    el._bbTitleStale = false;
-    if (t) el.setAttribute('title', _bbTaskPresentation(t, i, el.classList.contains('bb-open')).title);
-}
-// A task tile's key: the task object's own (the page keeps a queue's objects from tick to tick, sim_frame_world.js
-// pageApplyState), not its stat and level: a finished level moves the levels of the same stat's tasks behind it, and
-// every such tile in the row was made anew (with its thumbnail) at each finished level.
-const _bbTaskTileKeys = new WeakMap();
-let _bbTaskTileN = 0;
-function _bbTaskTileKey(t) {
-    let k = _bbTaskTileKeys.get(t);
-    if (k === undefined) { k = ++_bbTaskTileN; _bbTaskTileKeys.set(t, k); }
-    return k;
-}
-function _bbPatchResearchTask(el, t, index, open) {
-    const p = _bbTaskPresentation(t, index, open);
-    if (el.className !== p.cls) el.className = p.cls;
-    if (el.dataset.index !== String(index)) el.dataset.index = String(index);
-    el._bbIdx = index;
-    if (el.matches(':hover')) { if (hoverTextOf(el) !== p.title) el.setAttribute('title', p.title); el._bbTitleStale = false; }
-    else el._bbTitleStale = true;
-    const progress = el._bbProgress || (el._bbProgress = el.querySelector('.bb-task-progress > div'));
-    const height = (p.pct * 100).toFixed(1) + '%';
-    if (progress.style.height !== height) progress.style.height = height;
-    const lvl = el._bbLvl || (el._bbLvl = el.querySelector('.bb-task-lvl')), lt = 'R' + t.toLevel;
-    if (lvl && lvl.textContent !== lt) lvl.textContent = lt;
-    const cost = el._bbCost || (el._bbCost = el.querySelector('.bb-task-cost'));
-    const text = '⚡' + _bbFmtInt(Math.ceil(p.left));
-    if (cost.textContent !== text) cost.textContent = text;
-    const arrow = el.querySelector('.bb-task-arrow');
-    if (p.active && !arrow) {
-        const next = document.createElement('span');
-        next.className = 'bb-task-arrow'; next.textContent = '◀';
-        el.insertBefore(next, el.firstElementChild.nextElementSibling);
-    } else if (!p.active && arrow) arrow.remove();
-}
-
-// The research tiles' thumbnails: one sprite sheet of every thing's 20 px thumbnail (made once, at its first use),
-// a tile's thumbnail its background position. A thumbnail changed is a style write: an <img> given another URL
-// (or parsed from markup with it) was the bulk of a refresh in a battle, ~1-5 ms (2026-11-23).
-const _bbSprite = { css: null, at: new Map(), cell: 20 };
-function _bbSpriteBuild() {
-    const S = _bbSprite;
-    const keys = [...new Set([...Object.keys(BASE_CARD_TYPES || {}), ...Object.keys(BASE_UNIT_STATS || {})])];
-    const dpr = window.devicePixelRatio || 1, px = Math.ceil(20 * dpr), cols = Math.max(1, Math.ceil(Math.sqrt(keys.length)));
-    const rows = Math.max(1, Math.ceil(keys.length / cols));
-    const atlas = document.createElement('canvas'); atlas.width = cols * px; atlas.height = rows * px;
-    const ctx = atlas.getContext('2d'), tmp = document.createElement('canvas');
-    for (let i = 0; i < keys.length; i++) {
-        // (Drawn into tmp: getItemThumbnail draws into a given canvas only when it has no cached URL.)
-        const ck = keys[i] + '_20', had = _thumbCache[ck];
-        delete _thumbCache[ck];
-        try { getItemThumbnail(keys[i], 20, tmp); ctx.drawImage(tmp, (i % cols) * px, Math.floor(i / cols) * px, px, px); } catch (_) { }
-        finally { if (had !== undefined) _thumbCache[ck] = had; }
-        S.at.set(keys[i], [(i % cols) * 20, Math.floor(i / cols) * 20]);
-    }
-    S.css = `background-image:url(${atlas.toDataURL()});background-size:${cols * 20}px ${rows * 20}px;`;
-}
-// The background position of a thing's thumbnail ('' unknown: the sheet's first).
-function _bbSpritePos(key) {
-    if (!_bbSprite.css) _bbSpriteBuild();
-    const p = _bbSprite.at.get(key);
-    return p ? `-${p[0]}px -${p[1]}px` : '0 0';
-}
-function _bbThumbSpan(key) {
-    if (!_bbSprite.css) _bbSpriteBuild();
-    const el = document.createElement('i');
-    el.className = 'bb-ts'; el.style.cssText = _bbSprite.css; el.style.backgroundPosition = _bbSpritePos(key);
-    return el;
-}
-// (noImg: without the thumbnail, the caller puts in _bbThumbImg before .bb-task-info.)
-function _bbTaskHtml(t, index, open, noImg = false) {
-    const { cls, title, active, pct, left, statLabel } = _bbTaskPresentation(t, index, open);
-    let html = `<div class="${cls}" data-index="${index}" title="${_bbEscape(title)}">`;
-    html += `<div class="bb-task-progress"><div style="height:${(pct * 100).toFixed(1)}%"></div></div>`;
-    if (active) html += `<span class="bb-task-arrow">◀</span>`;
-    if (!noImg) html += `<img src="${getItemThumbnail(t.key, 20)}" width="20" height="20" alt="" draggable="false">`;
-    html += `<div class="bb-task-info"><div class="bb-task-top"><span class="bb-task-lvl">R${t.toLevel}</span><span class="bb-task-stat">${_bbStatAbbrHtml(t.statKey, statLabel)}</span></div>`;
-    html += `<div class="bb-task-cost">⚡${_bbFmtInt(Math.ceil(left))}</div></div>`;
-    html += `</div>`;
-    return html;
+// The bottom-left corner: the player's research points (R), its rate (the
+// researchers' energy, 1 R a ⚡) in the hover text.
+function _bbRenderResearchLabel() {
+    const el = bb.els.researchLabel;
+    if (!el) return;
+    const R = Math.floor(getPlayerResearchPoints(localPlayerId));
+    const rate = bb.rates ? -(Number(bb.rates.bySource.research) || 0) : 0;
+    const html = `<span class="bb-lcount">${_bbFmtInt(R)}</span><span class="bb-lcap r-res" aria-hidden="true">R</span>`
+        + `<span class="lf-tip" role="tooltip">Research points: ${formatBigNumber(R, 0)} R, ${_bbFmtRateShort(rate)} R/s. Researchers turn energy into R; slide a research level up to buy it.</span>`;
+    if (bb.rLabel === html) return;
+    bb.rLabel = html;
+    el.innerHTML = html;
+    el.setAttribute('aria-label', `Research points ${R}`);
 }
 
 // ---------------------------------------------------------------- drag and drop
 
 function _bbOnPointerDown(ev) {
+    // (Right: every one of it selected, at the press.)
+    if (ev.button === 2) {
+        const tile = ev.target instanceof Element ? ev.target.closest('.bb-thing') : null;
+        if (tile) { ev.preventDefault(); _bbSelect(_bbThingInfo(tile.dataset.id), 'all'); }
+        return;
+    }
     if (ev.button !== 0) return;
-    // (A boost slot: its own click, never the tile's press, menu or drag.)
-    let slot = ev.target instanceof Element ? ev.target.closest('[data-bb-boost]') : null;
-    if (slot) { ev.preventDefault(); ev.stopPropagation(); _bbOnBoostClick(slot); return; }
-    if (ev.target instanceof Element && ev.target.closest('.bb-boost')) { ev.preventDefault(); return; }
-    let el = ev.target instanceof Element ? ev.target.closest('.bb-thing, .bb-task') : null;
+    let el = ev.target instanceof Element ? ev.target.closest('.bb-thing') : null;
     if (!el) return;
     ev.preventDefault();
-    let isTask = el.classList.contains('bb-task');
     bb.press = {
-        type: isTask ? 'task' : 'thing',
-        id: isTask ? null : el.dataset.id,
-        index: isTask ? Number(el.dataset.index) : -1,
+        type: 'thing',
+        id: el.dataset.id,
         src: el,
         startX: ev.clientX,
         startY: ev.clientY,
@@ -896,12 +643,10 @@ function _bbOnPointerDown(ev) {
         y: ev.clientY,
         dragging: false,
         ghost: null,
-        placeholder: null,
-        zone: null,
+        mark: null,
+        markCell: -1,
+        dropCell: -1,
         pointerId: ev.pointerId,
-        // (The tasks' names as the row shows them now: it is not redrawn
-        // under a press, so a drop's place is a place in this list.)
-        refs: _bbOrderedTasks(localPlayerId).map(researchTaskRefOf),
     };
     document.addEventListener('pointermove', _bbOnPointerMove, true);
     document.addEventListener('pointerup', _bbOnPointerUp, true);
@@ -924,8 +669,10 @@ function _bbOnPointerMove(ev) {
 function _bbStartDrag() {
     let press = bb.press;
     press.dragging = true;
-    if (bb.menu) closeBottomBarMenus();
     let rect = press.src.getBoundingClientRect();
+    // (The grid's place, read once a drag: the cell under the pointer from it.)
+    press.gridRect = bb.els.things.getBoundingClientRect();
+    press.gridZoom = press.gridRect.width / Math.max(1, bb.els.things.offsetWidth);
     press.offX = press.startX - rect.left;
     press.offY = press.startY - rect.top;
     let ghost = press.src.cloneNode(true);
@@ -939,165 +686,31 @@ function _bbStartDrag() {
     document.body.appendChild(ghost);
     press.ghost = ghost;
     document.body.classList.add('bb-dragging');
-    if (press.type === 'task') {
-        // The source leaves the row; a placeholder takes its place.
-        press.placeholder = _bbMakePlaceholder(press.src, 'task');
-        press.src.parentNode.insertBefore(press.placeholder, press.src);
-        press.src.classList.add('bb-src-hidden');
-        press.zone = 'research';
-    } else {
-        press.src.classList.add('bb-src-dim');
-    }
+    press.src.classList.add('bb-src-dim');
 }
 
-function _bbMakePlaceholder(src, kind) {
-    let ph = document.createElement('div');
-    ph.className = 'bb-placeholder ' + (kind === 'task' ? 'bb-ph-task' : 'bb-ph-thing');
-    let img = src.querySelector('img, .bb-ts');
-    if (img) ph.appendChild(img.cloneNode());
-    return ph;
-}
-
-function _bbRowItems(row, selector) {
-    return Array.from(row.querySelectorAll(selector)).filter(el => !el.classList.contains('bb-src-hidden'));
-}
-
-function _bbInsertionIndex(items, x) {
-    let idx = 0;
-    for (let el of items) {
-        let r = el.getBoundingClientRect();
-        if (x > r.left + r.width / 2) idx++;
-    }
-    return idx;
-}
-
-function _bbPointInRect(x, y, r, pad = 0) {
-    return x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
-}
-
-// Animates siblings from their old to their new positions after mutate() (the drag's placeholder put in, moved or
-// taken out). The tiles that moved are those between its old and new places, by its width and the row's gap (its step,
-// read once a drag): no position read a tile before and after (two layouts of the whole page each, and one more a tile
-// to restart its transition: 50-190 ms tasks while dragging in a big match, 2026-11-23); the transitions start on the
-// next frame.
-function _bbFlip(row, mutate) {
-    const press = bb.press, ph = press && press.placeholder, kids = row.children;
-    const oldIdx = ph && ph.parentNode === row ? Array.prototype.indexOf.call(kids, ph) : -1;
-    mutate();
-    if (!ph) return;
-    const newIdx = ph.parentNode === row ? Array.prototype.indexOf.call(kids, ph) : -1;
-    let from, to, dx;
-    const step = _bbPhStep(row, ph);
-    if (!(step > 0)) return;
-    if (oldIdx < 0 && newIdx >= 0) { from = newIdx + 1; to = kids.length; dx = -step; }
-    else if (oldIdx >= 0 && newIdx < 0) { from = oldIdx; to = kids.length; dx = step; }
-    else if (oldIdx >= 0 && newIdx >= 0 && newIdx < oldIdx) { from = newIdx + 1; to = oldIdx + 1; dx = -step; }
-    else if (oldIdx >= 0 && newIdx > oldIdx) { from = oldIdx; to = newIdx; dx = step; }
-    else return;
-    const moved = [];
-    for (let i = from; i < to && i < kids.length; i++) {
-        const el = kids[i]; if (el === ph) continue;
-        el.style.transition = 'none'; el.style.transform = `translateX(${dx}px)`; moved.push(el);
-    }
-    requestAnimationFrame(() => { for (const el of moved) { el.style.transition = 'transform 140ms ease-out'; el.style.transform = ''; } });
-}
-// The placeholder's width and the row's gap (read once a drag and row; 0 when it is not in the row).
-function _bbPhStep(row, ph) {
-    const press = bb.press, key = row.id || 'row';
-    const C = press.phStep || (press.phStep = {});
-    if (C[key] !== undefined) return C[key];
-    let w = 0;
-    if (ph.parentNode === row) w = ph.getBoundingClientRect().width;
-    else { row.appendChild(ph); w = ph.getBoundingClientRect().width; ph.remove(); }
-    const g = parseFloat(getComputedStyle(row).columnGap) || 0;
-    return C[key] = w + g;
+// The cell under a point (-1: outside the grid).
+function _bbCellAt(x, y, r, z = 1) {
+    const c = Math.floor((x - r.left) / ((BB_CELL_W + BB_GAP) * z)), w = Math.floor((y - r.top) / ((BB_CELL_H + BB_GAP) * z));
+    return c >= 0 && c < bb.cols && w >= 0 && w < bb.rows ? w * bb.cols + c : -1;
 }
 
 function _bbUpdateDrag() {
     let press = bb.press;
     let els = bb.els;
-    // (Moved by its transform: left / top made the page's layout dirty at every move, and the reads below laid it out.)
+    // (Moved by its transform: left / top made the page's layout dirty at every move.)
     press.ghost.style.transform = `translate(${press.x - press.offX}px, ${press.y - press.offY}px) scale(1.08)`;
-
-    let researchRect = els.research.getBoundingClientRect();
-    let thingsRect = els.things.getBoundingClientRect();
-    press.researchRect = researchRect; press.thingsRect = thingsRect;
-    let zone = null;
-    if (_bbPointInRect(press.x, press.y, researchRect, 14)) zone = 'research';
-    else if (press.type === 'thing' && _bbPointInRect(press.x, press.y, thingsRect, 8)) zone = 'things';
-    else if (press.type === 'task') zone = 'research-out';
-
-    let full = press.type === 'thing' && getPlayerResearchQueueTotalLength(localPlayerId) >= getResearchQueueCapacityForPlayer(localPlayerId);
-    press.ghost.classList.toggle('bb-ghost-blocked', zone === 'research' && full);
-    press.ghost.classList.toggle('bb-ghost-cancel', zone === null || zone === 'research-out');
-
-    if (zone === 'research' && !full) {
-        let items = _bbRowItems(els.research, '.bb-task');
-        let idx = _bbInsertionIndex(items, press.x);
-        if (!press.placeholder || press.placeholder.parentNode !== els.research) {
-            if (press.placeholder) press.placeholder.remove();
-            press.placeholder = _bbMakePlaceholder(press.src, 'task');
+    const cell = _bbCellAt(press.x, press.y, press.gridRect, press.gridZoom || 1);
+    press.ghost.classList.toggle('bb-ghost-cancel', cell < 0);
+    if (cell >= 0) {
+        if (!press.mark || press.mark.parentNode !== els.things) {
+            press.mark = document.createElement('div');
+            press.mark.className = 'bb-drop-mark';
+            els.things.appendChild(press.mark);
         }
-        _bbPlaceAt(els.research, press.placeholder, items, idx);
-        // (The row's tiles are a window of the queue, _bbRenderResearch: the place counts the tasks before it,
-        // the pressed one left out. None in the window: past the last.)
-        const k = items.length ? Number(items[0].dataset.index) : -1;
-        const before = k < 0 ? press.refs.length - (press.type === 'task' ? 1 : 0) - idx : press.type === 'task' && k > press.index ? k - 1 : k;
-        press.dropIndex = before + idx;
-    } else if (zone === 'things') {
-        // The divider counts as an item: left of it is the pinned (owned)
-        // section, right of it the never-owned one. Owned things stay left.
-        let items = _bbRowItems(els.things, '.bb-thing, .bb-sep').filter(el => el !== press.src);
-        let sepPos = items.findIndex(el => el.classList.contains('bb-sep'));
-        let idx = _bbInsertionIndex(items, press.x);
-        if (sepPos >= 0 && idx > sepPos && _bbThingInfo(press.id).count > 0) idx = sepPos;
-        if (!press.placeholder || press.placeholder.parentNode !== els.things) {
-            if (press.placeholder) press.placeholder.remove();
-            press.placeholder = _bbMakePlaceholder(press.src, 'thing');
-            press.src.classList.add('bb-src-hidden');
-        }
-        let ref = idx < items.length ? items[idx] : null;
-        if (ref !== press.placeholder && press.placeholder.nextSibling !== ref && !(ref === null && els.things.lastChild === press.placeholder)) {
-            _bbFlip(els.things, () => els.things.insertBefore(press.placeholder, ref));
-        }
-        press.dropIndex = idx;
-        press.dropRest = sepPos >= 0 && idx > sepPos;
-        press.dropPos = press.dropRest ? idx - sepPos - 1 : idx;
-    } else if (zone === 'research-out') {
-        // A task dragged away keeps its slot and snaps back on release.
-        let items = _bbRowItems(els.research, '.bb-task');
-        _bbPlaceAt(els.research, press.placeholder, items, items.filter(el => Number(el.dataset.index) < press.index).length);
-        press.dropIndex = press.index;
-    } else if (press.placeholder && press.placeholder.parentNode) {
-        let row = press.placeholder.parentNode;
-        _bbFlip(row, () => press.placeholder.remove());
-        if (press.type === 'thing') press.src.classList.remove('bb-src-hidden');
-        press.dropIndex = -1;
-    }
-    press.zone = zone;
-}
-
-function _bbPlaceAt(row, placeholder, items, idx) {
-    let ref = idx < items.length ? items[idx] : null;
-    // After the last item: before the first empty slot / divider, else at the end.
-    if (!ref) ref = row.querySelector('.bb-slot, .bb-empty-msg, .bb-sep');
-    if (ref === placeholder || (!ref && row.lastChild === placeholder)) return;
-    if (placeholder.parentNode === row && placeholder.nextSibling === ref) return;
-    _bbFlip(row, () => row.insertBefore(placeholder, ref));
-}
-
-function _bbAutoScroll() {
-    let press = bb.press;
-    let row = press.zone === 'things' ? bb.els.things : (press.zone === 'research' || press.zone === 'research-out') ? bb.els.research : null;
-    if (!row) return;
-    // (The row's box as the last move read it: a read every frame of a drag laid the page out.)
-    let r = row === bb.els.things ? press.thingsRect : press.researchRect;
-    if (!r) return;
-    let edge = 36;
-    let before = row.scrollLeft;
-    if (press.x < r.left + edge) row.scrollLeft -= Math.ceil((r.left + edge - press.x) / 3);
-    else if (press.x > r.right - edge) row.scrollLeft += Math.ceil((press.x - (r.right - edge)) / 3);
-    if (row.scrollLeft !== before) _bbUpdateDrag();
+        if (press.markCell !== cell) { press.mark.style.gridArea = _bbCellArea(cell).slice(10); press.markCell = cell; }
+    } else if (press.mark) { press.mark.remove(); press.mark = null; press.markCell = -1; }
+    press.dropCell = cell;
 }
 
 function _bbEndPress() {
@@ -1109,6 +722,7 @@ function _bbEndPress() {
     bb.press = null;
     if (!press) return;
     if (press.ghost) press.ghost.remove();
+    if (press.mark) press.mark.remove();
     if (press.src) press.src.classList.remove('bb-src-dim');
 }
 
@@ -1120,7 +734,6 @@ function _bbOnPointerCancel() {
 
 function _bbForceRerender() {
     bb.thingsSig = '';
-    bb.researchSig = '';
     bb.lastRefresh = 0;
 }
 
@@ -1129,84 +742,34 @@ function _bbOnPointerUp(ev) {
     if (!press || ev.pointerId !== press.pointerId) return;
     ev.preventDefault();
     if (!press.dragging) {
+        // A click: the thing's menu in the left panel (again: closed).
         _bbEndPress();
         _bbToggleClickMenu(press);
         return;
     }
-    let zone = press.zone;
-    let idx = press.dropIndex;
-    let placeholder = press.placeholder;
+    const cell = press.dropCell;
     _bbEndPress();
-
-    if (press.type === 'task') {
-        let tasks = _bbOrderedTasks(localPlayerId);
-        if (zone === 'research' && Number.isFinite(idx) && idx >= 0 && idx !== press.index && press.index < press.refs.length) {
-            // (By name: the task pressed, in front of the one now at the drop
-            // place among the others; past the last, the end. A task finished
-            // during the drag or before the order lands moves nothing else.)
-            const others = press.refs.filter((_, i) => i !== press.index);
-            queueAction({ action: 'moveResearch', task: press.refs[press.index], before: idx < others.length ? others[idx] : null });
-            // Show the dropped order until the move lands.
-            if (placeholder && placeholder.parentNode) {
-                placeholder.parentNode.insertBefore(press.src, placeholder);
-                placeholder.remove();
-            }
-            press.src.classList.remove('bb-src-hidden');
-            bb.freezeOrderSig = _bbResearchOrderSig(tasks);
-            bb.freezeUntil = performance.now() + BB_DROP_FREEZE_MS;
-            bb.researchSig = '';
-            return;
-        }
-        if (placeholder) placeholder.remove();
-        press.src.classList.remove('bb-src-hidden');
-        return;
+    // Dropped on a cell: moved there (a free one) or swapped with the thing there.
+    const from = bb.cell.get(press.id);
+    if (Number.isInteger(cell) && cell >= 0 && from !== undefined && cell !== from) {
+        const moved = [press.id];
+        for (const [id, i] of bb.cell) if (i === cell) { bb.cell.set(id, from); moved.push(id); break; }
+        bb.cell.set(press.id, cell);
+        _bbLayoutSave(moved);
     }
-
-    if (zone === 'things' && Number.isFinite(idx) && idx >= 0) {
-        let id = press.id;
-        bb.order = bb.order.filter(x => x !== id);
-        bb.rest = bb.rest.filter(x => x !== id);
-        if (press.dropRest) {
-            bb.known.delete(id);
-            bb.rest.splice(Math.min(press.dropPos, bb.rest.length), 0, id);
-        } else {
-            // Pinned: stays left of the divider even while none are owned.
-            bb.known.add(id);
-            bb.order.splice(Math.min(press.dropPos, bb.order.length), 0, id);
-        }
-        if (placeholder && placeholder.parentNode) {
-            placeholder.parentNode.insertBefore(press.src, placeholder);
-            placeholder.remove();
-        }
-        press.src.classList.remove('bb-src-hidden');
-        bb.thingsSig = '';
-        return;
-    }
-    press.src.classList.remove('bb-src-hidden');
-
-    if (zone === 'research' && Number.isFinite(idx) && idx >= 0) {
-        let anchor = placeholder && placeholder.isConnected ? placeholder.getBoundingClientRect() : null;
-        if (placeholder) placeholder.remove();
-        _bbOpenMenu({
-            type: 'drop', id: press.id, insertAt: idx, before: idx < press.refs.length ? press.refs[idx] : null,
-            anchor: { x: anchor ? anchor.left + anchor.width / 2 : press.x, top: bb.els.research.getBoundingClientRect().top },
-        });
-        return;
-    }
-    if (placeholder) placeholder.remove();
+    _bbForceRerender();
 }
 
-// A click (no drag) toggles the item's menu.
+// A click toggles the thing's menu.
 function _bbToggleClickMenu(press) {
-    if (press.type === 'thing') {
-        if (bb.menu && bb.menu.type === 'thing' && bb.menu.id === press.id) { closeBottomBarMenus(); return; }
-        _bbOpenMenu({ type: 'thing', id: press.id });
+    if (bb.menu && bb.menu.id === press.id) {
+        const k = _bbShopKeyForThing(_bbThingInfo(press.id));
+        closeBottomBarMenus();
+        if (k && selectedBuildItem === k) { selectedBuildItem = null; if (typeof stopBuildPlacementDrag === 'function') stopBuildPlacementDrag(); requestBuildMenuRefresh(); }
         return;
     }
-    let task = _bbOrderedTasks(localPlayerId)[press.index];
-    if (!task) return;
-    if (bb.menu && bb.menu.type === 'task' && (bb.menu.task === task || bb.menu.taskKey === _bbTaskKey(task))) { closeBottomBarMenus(); return; }
-    _bbOpenMenu({ type: 'task', task });
+    _bbOpenMenu({ type: 'thing', id: press.id });
+    _bbSelectInShop(_bbShopKeyForThing(_bbThingInfo(press.id)));
 }
 
 // ---------------------------------------------------------------- selection / shop
@@ -1216,67 +779,59 @@ function _bbSelect(info, mode) {
     return selectInfoPanelPlayerRoster(info.isUnit ? 'units' : 'buildings', info.key, mode, localPlayerId);
 }
 
+// The building to place (null: none, as for a thing nothing in the shop makes).
 function _bbSelectInShop(key) {
-    let tab = Object.keys(BUILD_CATEGORIES).find(t => BUILD_CATEGORIES[t].includes(key));
-    if (!tab) return false;
-    document.querySelectorAll('.build-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
-    activeBuildTab = tab;
-    selectedBuildItem = isBuildItemAvailable(key) ? key : null;
+    if (typeof stopBuildPlacementDrag === 'function') stopBuildPlacementDrag();
+    selectedBuildItem = key && isBuildItemAvailable(key) ? key : null;
     updateBuildMenu();
-    let item = _buildMenuItems[key];
-    // (Not scrollIntoView: it also scrolls the overflow:hidden page layout,
-    // which shifted the whole game screen.)
-    if (item) scrollIntoViewWithin(item, document.getElementById('build-items'));
-    return true;
+    return !!selectedBuildItem;
+}
+// The open thing's building (its own, or a unit's spawner), for the left panel's stats (hud.js).
+function bottomBarMenuShopKey() {
+    return bb.menu ? _bbShopKeyForThing(_bbThingInfo(bb.menu.id)) : null;
 }
 
 // ---------------------------------------------------------------- menus
 
 function closeBottomBarMenus() {
     if (!bb.menu) return false;
-    bb.menu.el.remove();
+    const el = bb.menu.el;
     bb.menu = null;
+    el.innerHTML = '';
+    el.hidden = true;
     bb.thingsSig = '';
-    bb.researchSig = '';
+    if (typeof updateSelectedBuildDescription === 'function') updateSelectedBuildDescription();
     return true;
 }
 
-function _bbOnDocumentPointerDown(ev) {
-    if (!bb.menu) return;
-    let t = ev.target instanceof Element ? ev.target : null;
-    if (!t) return;
-    if (bb.menu.el.contains(t)) return;
-    if (researchThingLevelDropdown && researchThingLevelDropdown.contains(t)) return;
-    if (t.closest('#research-matrix-popup')) return;
-    // Items handle their own click (toggle or switch menus) on release.
-    if (bb.menu.type !== 'drop' && bb.els && bb.els.bar.contains(t) && t.closest('.bb-thing, .bb-task')) return;
-    closeBottomBarMenus();
+// The left panel's menu host (#bb-menu-host), its listeners bound once.
+function _bbMenuHost() {
+    const el = document.getElementById('bb-menu-host');
+    if (!el || el._bbBound) return el;
+    el._bbBound = true;
+    el.addEventListener('pointerdown', ev => {
+        if (bb.menu) bb.menu.pressed = true;
+        // (A boost slot: at the press.)
+        const slot = ev.button === 0 && ev.target instanceof Element ? ev.target.closest('[data-bb-boost]') : null;
+        if (slot) { ev.preventDefault(); _bbOnBoostClick(slot); }
+    });
+    el.addEventListener('pointerup', () => { setTimeout(() => { if (bb.menu) bb.menu.pressed = false; }, 0); });
+    el.addEventListener('click', _bbOnMenuClick);
+    bindResearchPopupControls(el);
+    return el;
 }
 
 function _bbOpenMenu(spec) {
     closeBottomBarMenus();
-    let el = document.createElement('div');
-    el.className = 'bb-menu bb-menu-' + spec.type;
-    el.setAttribute('role', 'dialog');
-    document.body.appendChild(el);
-    bb.menu = {
-        type: spec.type, id: spec.id || null, task: spec.task || null, taskKey: spec.task ? _bbTaskKey(spec.task) : '', el,
-        anchor: spec.anchor || null, insertAt: spec.insertAt || 0, added: 0, html: '', pressed: false,
-        // (A drop: the task it was dropped in front of, by name (null: the
-        // end); every level the menu adds goes there, wherever the queue has
-        // moved by the time it lands: data_dynamic.js researchPlaceBefore.)
-        before: spec.type === 'drop' ? (spec.before !== undefined ? spec.before : researchTaskRefAt(localPlayerId, spec.insertAt || 0)) : null,
-    };
-    el.addEventListener('pointerdown', () => { if (bb.menu) bb.menu.pressed = true; });
-    el.addEventListener('pointerup', () => { setTimeout(() => { if (bb.menu) bb.menu.pressed = false; }, 0); });
-    el.addEventListener('click', _bbOnMenuClick);
-    bindResearchPopupControls(el);
+    const el = _bbMenuHost();
+    if (!el) return;
+    el.hidden = false;
+    bb.menu = { type: spec.type, id: spec.id || null, el, parts: null, pressed: false };
     _bbForceRerender();
-    if (!bb.press) {
-        _bbRenderThings();
-        _bbRenderResearch(performance.now());
-    }
+    if (!bb.press) _bbRenderThings();
     _bbRenderMenu(true);
+    el.scrollTop = 0;
+    if (typeof updateSelectedBuildDescription === 'function') updateSelectedBuildDescription();
 }
 
 function _bbFmtRate(v, glyph, res) {
@@ -1296,12 +851,14 @@ function _bbMenuHeadHtml(kind, key, subHtml) {
         + `</div>`;
 }
 
+// The menu's sections, in order (_bbRenderMenu writes each into its own child, when it changed).
 function _bbThingMenuHtml() {
     let owner = localPlayerId;
     let info = _bbThingInfo(bb.menu.id);
+    const out = [];
     let html = _bbMenuHeadHtml(info.kind, info.key, `x${_bbFmtInt(info.count)}`);
     if (info.count <= 0) {
-        html += `<div class="bb-menu-stats"><span class="bb-muted">None owned yet · drag onto the research row to upgrade</span></div>`;
+        html += `<div class="bb-menu-stats"><span class="bb-muted">None owned yet</span></div>`;
     } else {
         let rates = _bbThingRates(info);
         let idlePct = Math.round(100 * info.idle / info.count);
@@ -1312,22 +869,12 @@ function _bbThingMenuHtml() {
             + `</div>`;
     }
 
-    // Its boosts, in words (the slots on the tile set them).
-    {
-        let e = _bbBoostState(info, 'energy'), a = info.isUnit ? _bbBoostState(info, 'astar') : null;
-        html += `<div class="bb-menu-boost">`
-            + `<div class="${e.steps > 0 && e.on ? 'bb-boost-txt-e' : 'bb-muted'}">${_bbEscape(_bbBoostText(info, 'energy', e))}</div>`
-            + (a ? `<div class="${a.steps > 0 && a.on ? 'bb-boost-txt-a' : 'bb-muted'}">${_bbEscape(_bbBoostText(info, 'astar', a))}</div>` : '')
-            + `</div>`;
-    }
-
+    out.push(html); html = '';
     // Production queue, as for all of these selected.
     let q = _bbProducerQueueState(info, owner);
     if (q) {
-        let coords = q.coords.map(c => `${c.gx},${c.gy}`).join(';');
         let can = q.ready.length > 0;
         let pct = Math.max(0, Math.min(1, Number(q.progress.pct) || 0));
-        html += researchEnergySummaryHtml(spawnQueueEnergyEstimate(q.coords, q.isWorker), 'Queue remaining');
         html += `<div class="bb-menu-queue" title="${_bbEscape(`${q.producerLabel}: ${q.ready.length} ready`)}">`
             + `<span class="bb-menu-queue-label">Queue</span>`
             + `<span></span>`
@@ -1337,173 +884,77 @@ function _bbThingMenuHtml() {
             + `</div>`;
     }
 
-    let shopKey = _bbShopKeyForThing(info);
-    let safeId = _bbEscape(info.id);
-    html += `<div class="bb-menu-actions">`;
-    if (shopKey) {
-        let shopLabel = shopKey === info.key ? 'Select in Shop' : `Shop: ${_bbEscape(getBuildingDisplayName(shopKey))}`;
-        html += `<button type="button" class="bb-menu-btn" data-bb-act="shop" data-key="${_bbEscape(shopKey)}">${shopLabel}</button>`;
-    }
-    if (info.count > 0) {
-        html += `<button type="button" class="bb-menu-btn" data-bb-act="select" data-mode="one" data-id="${safeId}">Select One</button>`;
-        html += `<button type="button" class="bb-menu-btn${info.idle > 0 ? '' : ' bb-off'}" data-bb-act="select" data-mode="idle" data-id="${safeId}">Select Idle <span class="bb-muted">${info.idle}</span></button>`;
-        html += `<button type="button" class="bb-menu-btn" data-bb-act="select" data-mode="all" data-id="${safeId}">Select All <span class="bb-muted">${info.count}</span></button>`;
-    }
-    html += `</div>`;
-    return html;
-}
-
-function _bbDropMenuHtml() {
-    let menu = bb.menu;
-    let owner = localPlayerId;
-    let info = _bbThingInfo(menu.id);
-    let html = _bbMenuHeadHtml(info.kind, info.key, `insert at #${menu.insertAt + menu.added + 1}`);
+    out.push(html); html = '';
+    // Upgrades: its research levels, bought with R (count_bars.js researchCountBar; the R is in the corner).
     let thing = getResearchThing(info.kind, info.key);
-    let lab = _bbResearchLab(owner);
-    html += `<div class="bb-menu-upgrades">`;
-    if (!thing || !Array.isArray(thing.stats) || thing.stats.length <= 0) {
-        html += `<div class="bb-menu-note">No upgrades for this thing.</div>`;
-    } else if (!lab) {
-        html += `<div class="bb-menu-note">Build a research lab to upgrade.</div>`;
-    } else {
-        let cap = getResearchQueueCapacityForPlayer(owner);
-        html += `<div class="bb-menu-section">Upgrades <span class="bb-muted">queue ${getPlayerResearchQueueTotalLength(owner)}/${cap}</span></div>`;
-        html += _renderResearchSingleThingStatsPanel(owner, `single:${lab.gx},${lab.gy}`, lab, thing, false)
-            .replace(/<div style="font-size:10px;color:#ddd;margin-bottom:3px">[^<]*<\/div>/, '');
+    if (thing && Array.isArray(thing.stats) && thing.stats.length > 0) {
+        html += `<div class="bb-menu-upgrades">`;
+        if (!hasOwnedActiveResearchLab(owner)) html += `<div class="bb-menu-note">Build a research lab to upgrade.</div>`;
+        else html += _renderResearchSingleThingStatsPanel(owner, 'bb', null, thing, false, false);
+        html += `</div>`;
     }
-    html += `</div>`;
-    html += `<div class="bb-menu-hint">Slide to set the research target; new levels insert here · Esc or click outside when done</div>`;
-    return html;
-}
+    out.push(html); html = '';
 
-// A queued task, laid out like an item of the research building's queue.
-function _bbTaskMenuHtml() {
-    let owner = localPlayerId;
-    let tasks = _bbOrderedTasks(owner);
-    let i = _bbMenuTaskIndex(tasks);
-    if (i < 0) return null;
-    let t = tasks[i];
-    let preview = getQueuedResearchTaskPreview(owner, tasks, i);
-    if (!preview) return null;
-    let stat = getResearchStatEntry(t.kind, t.key, t.statKey);
-    let statLabel = stat ? stat.label : t.statKey;
-    let baseValue = getResearchStatValueAtLevel(t.kind, t.key, t.statKey, 0, getResearchPreviewThingLevel());
-    let mult = (Number.isFinite(baseValue) && Math.abs(baseValue) > 1e-9 && Number.isFinite(preview.toValue)) ? preview.toValue / baseValue : NaN;
-    let valueLabel = t.statKey === 'maxLevel' ? formatResearchStatValue('maxLevel', preview.toValue) : `x${formatResearchMultiplierValue(mult)}`;
-    let pct = _bbTaskProgress(t);
-    let cost = Math.max(0, Number(t.cost) || 0);
-    let btn = 'cursor:pointer;color:#9cf;background:#141414;border:1px solid #355;border-radius:3px;padding:0 4px;line-height:14px;font-size:11px;';
-    let pos = i === 0 ? 'Researching' : `#${i + 1} in queue`;
+    let safeId = _bbEscape(info.id);
+    if (info.count > 0) {
+        html += `<div class="bb-menu-actions"><span class="bb-muted">Select:</span>`
+            + `<button type="button" class="bb-menu-btn" data-bb-act="select" data-mode="one" data-id="${safeId}">One</button>`
+            + `<button type="button" class="bb-menu-btn${info.idle > 0 ? '' : ' bb-off'}" data-bb-act="select" data-mode="idle" data-id="${safeId}">Idle <span class="bb-muted">${info.idle}</span></button>`
+            + `<button type="button" class="bb-menu-btn" data-bb-act="select" data-mode="all" data-id="${safeId}">All <span class="bb-muted">${info.count}</span></button>`
+            + `</div>`;
+    }
+    out.push(html);
 
-    let html = `<div class="bb-menu-task-head"><span>${pos}</span><span class="bb-muted">${_bbEscape(_bbThingLabel(t.kind, t.key))}</span></div>`;
-    html += researchEnergySummaryHtml(researchQueueEnergyEstimate(tasks), 'Queue remaining');
-    html += `<div class="bb-menu-task">`;
-    html += `<div class="bb-menu-task-row">`;
-    html += `<span class="bb-menu-task-name"><button type="button" class="info-research-stat-matrix-btn" data-kind="${t.kind}" data-key="${t.key}" data-stat-key="${t.statKey}" data-from-level="${preview.fromLevel}" data-to-level="${preview.toLevel}" style="cursor:pointer;background:#111;color:#9cf;border:1px solid #355;border-radius:3px;padding:0 5px;height:18px;line-height:16px;font-size:10px;">M</button>`
-        + _renderResearchQueueThingIconHtml(getResearchThing(t.kind, t.key), 18)
-        + `<span>${_bbEscape(statLabel)}</span></span>`;
-    html += `<span style="color:#8fc">${valueLabel}</span>`;
-    html += `</div>`;
-    html += `<div class="bb-menu-task-row">`;
-    html += `<span class="bb-menu-task-name" style="color:#fd0">`
-        + `<button type="button" data-bb-act="task-first" title="Move to first in queue" style="${btn}"${i === 0 ? ' disabled' : ''}>↑</button>`
-        + `<button type="button" data-bb-act="task-last" title="Move to last in queue" style="${btn}"${i === tasks.length - 1 ? ' disabled' : ''}>↓</button>`
-        + `</span>`;
-    html += researchCountBar(owner, _bbResearchLab(owner), [{ kind: t.kind, key: t.key, statKey: t.statKey }], preview.toLevel);
-    html += `</div>`;
-    html += `<div class="bb-menu-queue-bar"><div style="width:${(pct * 100).toFixed(1)}%"></div><span>${_bbFmtEnergy(cost * pct)}/${_bbFmtEnergy(cost)}</span></div>`;
-    html += `</div>`;
-    return html;
+    // Its boosts, last: the slots (a click sets it; each slot's hover text says what it does).
+    out.push(`<div class="bb-menu-boost" data-bb-thing="${safeId}">${_bbBoostHtml(info)}</div>`);
+    return out;
 }
 
 function _bbRenderMenu(force = false) {
     let menu = bb.menu;
     if (!menu || countBarBusy(menu.el)) return;
     if (!force && (menu.pressed || researchThingLevelDropdown)) return;
+    // (Not under a slider's Ctrl tooltip: made again, the slider would go and the tooltip with it.)
+    if (!force && typeof countTooltipInput !== 'undefined' && countTooltipInput && menu.el.contains(countTooltipInput)) return;
     // (A count just changed by a click stays until the simulation's can differ.)
     if (!force && bb.menuHoldUntil && performance.now() < bb.menuHoldUntil) return;
-    let html = menu.type === 'thing' ? _bbThingMenuHtml() : menu.type === 'drop' ? _bbDropMenuHtml() : _bbTaskMenuHtml();
-    if (html === null) { closeBottomBarMenus(); return; }
-    if (html !== menu.html) {
-        let up = menu.el.querySelector('.bb-menu-upgrades');
-        let scroll = up ? up.scrollTop : 0;
-        menu.html = html;
-        menu.el.innerHTML = html;
-        let up2 = menu.el.querySelector('.bb-menu-upgrades');
-        if (up2) up2.scrollTop = scroll;
+    const parts = _bbThingMenuHtml();
+    if (parts === null) { closeBottomBarMenus(); return; }
+    // (A section a child, written only when its markup changed: rewritten whole every refresh, the hovered boost
+    // slot was a new element each time and its hover text flickered.)
+    const el = menu.el, scroll = el.scrollTop;
+    if (el.children.length !== parts.length || !menu.parts) {
+        el.innerHTML = parts.map(() => '<div class="bb-menu-sec"></div>').join('');
+        menu.parts = parts.map(() => null);
     }
-    _bbPositionMenu();
-}
-
-// Anchor above the item the menu belongs to (it can scroll or move).
-function _bbPositionMenu() {
-    let menu = bb.menu;
-    if (!menu) return;
-    let el = menu.el;
-    let cur = null;
-    if (menu.type === 'thing') cur = bb.els.things.querySelector(`.bb-thing[data-id="${CSS.escape(menu.id)}"]`);
-    else if (menu.type === 'task') {
-        let i = _bbMenuTaskIndex(_bbOrderedTasks(localPlayerId));
-        cur = i >= 0 ? bb.els.research.querySelector(`.bb-task[data-index="${i}"]`) : null;
+    for (let i = 0; i < parts.length; i++) if (menu.parts[i] !== parts[i]) {
+        el.children[i].innerHTML = parts[i];
+        el.children[i].hidden = !parts[i];
+        menu.parts[i] = parts[i];
     }
-    if (cur) {
-        let r = cur.getBoundingClientRect();
-        menu.anchor = { x: r.left + r.width / 2, top: r.top };
-    }
-    let a = menu.anchor;
-    if (!a) return;
-    let vw = window.innerWidth;
-    let width = el.offsetWidth;
-    let left = Math.round(a.x - width / 2);
-    left = Math.max(6, Math.min(vw - width - 6, left));
-    el.style.left = left + 'px';
-    el.style.bottom = Math.round(window.innerHeight - a.top + 8) + 'px';
-    el.style.maxHeight = Math.max(160, Math.min(560, Math.round(a.top - 52))) + 'px';
-    el.style.setProperty('--bb-arrow-x', Math.round(Math.max(12, Math.min(width - 12, a.x - left))) + 'px');
+    if (el.scrollTop !== scroll) el.scrollTop = scroll;
 }
 
 // The rows made again with the next frame (an order was just given).
 function bottomBarRefreshNow() {
-    bb.lastRefresh = 0; bb.researchSig = '';
+    bb.lastRefresh = 0; bb.rLabel = '';
 }
 
 function _bbRefreshSoon() {
     // Actions land after the input delay; refresh a little later.
-    for (let ms of [60, 260]) setTimeout(() => { bb.lastRefresh = 0; bb.researchSig = ''; }, ms);
+    for (let ms of [60, 260]) setTimeout(() => { bb.lastRefresh = 0; }, ms);
 }
 
 function _bbOnMenuClick(ev) {
     let btn = ev.target instanceof Element ? ev.target.closest('[data-bb-act]') : null;
     if (!btn || btn.disabled || btn.classList.contains('bb-off')) return;
     let act = btn.dataset.bbAct;
-    // Select and shop finish what the menu was opened for; queue and task
-    // buttons are often pressed repeatedly, so those keep it open.
+    // (The menu stays: it lives in the left panel until Esc or another thing.)
     if (act === 'select') {
         _bbSelect(_bbThingInfo(btn.dataset.id), btn.dataset.mode);
-        closeBottomBarMenus();
         return;
-    } else if (act === 'shop') {
-        _bbSelectInShop(btn.dataset.key);
-        closeBottomBarMenus();
-        return;
-    } else if (act.startsWith('task-')) {
-        _bbTaskAction(act);
     }
     _bbRefreshSoon();
 }
 
-function _bbTaskAction(act) {
-    let owner = localPlayerId;
-    let tasks = _bbOrderedTasks(owner);
-    let i = _bbMenuTaskIndex(tasks);
-    if (i < 0) return;
-    let t = tasks[i];
-    let last = tasks.length - 1;
-    let lab = _bbResearchLab(owner);
-    if (!lab) return;
-    // (By name: researchMoveAction.)
-    const a = act === 'task-first' ? researchMoveAction(owner, i, 0) : act === 'task-last' ? researchMoveAction(owner, i, last) : null;
-    if (a) queueAction(a);
-}
-
-Object.assign(globalThis, { updateBottomBar, closeBottomBarMenus, bottomBarRefreshNow });
+Object.assign(globalThis, { updateBottomBar, closeBottomBarMenus, bottomBarRefreshNow, bottomBarMenuShopKey });

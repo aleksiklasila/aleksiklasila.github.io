@@ -4,62 +4,60 @@
 // match's start (info_panel_static.js infoPanelMatchStart), a refresh writes
 // values into them (text, attributes, shown or hidden), no markup per refresh.
 //
-// Research block: the queue toggle, the queue (open: a list of its own
-// height with a fixed pool of row elements placed where its scroll shows
-// them; a refresh fills only those, so a 300-task queue costs what a
-// 10-task one does), the thing buttons (every research thing, made once) and
-// the stat rows (one per stat group of every thing, shown for the things
-// picked). The controls keep their classes and data attributes: the same
-// handlers (hud.js bindInfoPanelSectionControls, count_bars.js) read them at
-// the press.
-
-const IPR_ROW_H = 72, IPR_VIEW_ROWS = 6, IPR_POOL = IPR_VIEW_ROWS + 3;
-const _ipr = { el: null, rows: [], top: 0, n: 0, owner: -1, things: [], stats: new Map(), lab: null };
+// Research block: the player's research points (R), the thing buttons (every
+// research thing, made once) and the stat rows (one per stat group of every
+// thing, shown for the things picked). The controls keep their classes and
+// data attributes: the same handlers (hud.js bindInfoPanelSectionControls,
+// count_bars.js) read them at the press.
+const _ipr = { el: null, owner: -1, things: [], stats: new Map(), lab: null };
 
 // A slider of the count bar's markup (count_bars.js countBarHtml), its values written later by _iprBar.
-function _iprBarMarkup(others, item) {
+function _iprBarMarkup(others) {
     let m = '';
     for (let i = 0; i < others; i++) m += '<span class="count-other-thumb" hidden></span>';
-    if (item) m += '<span class="count-item-marker" role="img" hidden></span>';
     const max = MAX_RESEARCH_LEVEL;
-    return `<span class="count-control" style="--position:0%;--locked:0%"><input class="count-slider" type="range" min="0" max="${max}" step="1" value="0" data-floor="0" data-prefix="R" title="">${m}<span class="count-min">R0</span><output></output><span class="count-max">R${max}</span></span>`;
+    return `<span class="count-control" style="--position:0%;--locked:0%;--reach:0%"><input class="count-slider" type="range" min="0" max="${max}" step="1" value="0" data-floor="0" data-prefix="R" title="">${m}<span class="count-reach" hidden></span><span class="count-min">R0</span><output></output><span class="count-max">R${max}</span></span>`;
 }
 function _iprBarRefs(ctl) {
-    return { ctl, input: ctl.querySelector('input'), out: ctl.querySelector('output'),
-        others: [...ctl.querySelectorAll('.count-other-thumb')], item: ctl.querySelector('.count-item-marker') };
+    return { ctl, input: ctl.querySelector('input'), out: ctl.querySelector('output'), reach: ctl.querySelector('.count-reach'),
+        others: [...ctl.querySelectorAll('.count-other-thumb')] };
 }
-// countBarHtml's values: value = the lowest target of stats, the other
-// targets as extra thumbs, the floor = the lowest completed level.
-function _iprBar(B, owner, coords, stats, itemLevel) {
+// countBarHtml's values (count_bars.js researchCountBar): value = the stats'
+// lowest level (the floor too), the other levels as extra thumbs.
+function _iprBar(B, owner, stats) {
     if (B.input === activeCountBar) return;
     const max = MAX_RESEARCH_LEVEL;
-    let value = max, top = 0, floor = max;
+    let value = max, top = 0;
     for (const s of stats) {
-        const L = researchBarLevel(owner, s);
-        if (L.target < value) value = L.target;
-        if (L.target > top) top = L.target;
-        if (L.level < floor) floor = L.level;
+        const L = researchBarLevel(owner, s).level;
+        if (L < value) value = L;
+        if (L > top) top = L;
     }
     value = Math.max(0, Math.min(max, value));
     const text = top > value ? `R${value}–R${top}` : countBarLabel(value, 'R');
-    const pos = value / Math.max(1, max) * 100, locked = Math.max(0, Math.min(100, floor / Math.max(1, max) * 100));
-    const css = pos + '|' + locked;
-    if (B.ctl._css !== css) { B.ctl.style.setProperty('--position', pos + '%'); B.ctl.style.setProperty('--locked', locked + '%'); B.ctl._css = css; }
+    const pos = value / Math.max(1, max) * 100, locked = pos;
+    // (Up to where the player's R takes every stat: shaded, its level written at the band's end when there is room.)
+    const reach = owner === localPlayerId ? researchReachLevel(owner, stats, getPlayerResearchPoints(owner)) : value, rp = reach / Math.max(1, max) * 100;
+    const css = pos + '|' + locked + '|' + rp;
+    if (B.ctl._css !== css) { B.ctl.style.setProperty('--position', pos + '%'); B.ctl.style.setProperty('--locked', locked + '%'); B.ctl.style.setProperty('--reach', rp + '%'); B.ctl._css = css; }
+    _ipsText(B.reach, 'R' + reach); _ipsShow(B.reach, reach > value && rp - locked >= COUNT_REACH_LABEL_PCT);
     _ipsAttr(B.ctl, 'data-label-side', pos < 40 ? 'after' : 'before');
     _ipsAttr(B.ctl, 'data-edge', pos <= 10 ? 'min' : pos >= 90 ? 'max' : '');
-    const spec = JSON.stringify({ type: 'research', owner, coords, stats, itemLevel });
-    const label = `${top > value ? 'Mixed targets — set all selected stats to' : 'Research target'} level (completed research is kept)`;
+    const spec = JSON.stringify({ type: 'research', owner, stats });
+    const label = `Research level: slide up to buy levels with R${top > value ? ' (every selected stat)' : ''} (Ctrl: cost)`;
     const I = B.input;
-    _ipsAttr(I, 'value', value); if (I.value !== String(value)) I.value = String(value);
-    _ipsAttr(I, 'data-floor', floor); _ipsAttr(I, 'data-count-spec', spec);
+    // (An order on its way: the thumb where it was let go, count_bars.js syncCountSliderValues.)
+    const ahead = I._ahead && localOrderShownAhead(I._ahead.at, I._ahead.tick, RESEARCH_AHEAD_MS) ? I._ahead.target : null;
+    _ipsAttr(I, 'value', value); { const v = String(ahead === null ? value : Math.max(value, ahead)); if (I.value !== v) I.value = v; }
+    _ipsAttr(I, 'data-floor', value); _ipsAttr(I, 'data-count-spec', spec);
     _ipsAttr(I, 'data-label', label); _ipsAttr(I, 'aria-label', label); _ipsAttr(I, 'aria-valuetext', text);
-    const off = owner !== localPlayerId || !coords.length;
+    const off = owner !== localPlayerId || !hasOwnedActiveResearchLab(owner);
     if (I.disabled !== off) I.disabled = off;
     _ipsText(B.out, text);
-    // (The other targets above the value, one thumb each, distinct.)
+    // (The other levels above the value, one thumb each, distinct.)
     let k = 0;
     if (top > value) for (const s of stats) {
-        const t = researchBarLevel(owner, s).target;
+        const t = researchBarLevel(owner, s).level;
         if (t <= value) continue;
         let seen = false;
         for (let j = 0; j < k; j++) if (B.others[j]._v === t) { seen = true; break; }
@@ -69,11 +67,6 @@ function _iprBar(B, owner, coords, stats, itemLevel) {
         _ipsShow(o, true);
     }
     for (; k < B.others.length; k++) { _ipsShow(B.others[k], false); B.others[k]._v = -1; }
-    if (B.item) {
-        const has = Number.isFinite(itemLevel);
-        _ipsShow(B.item, has);
-        if (has && B.item._v !== itemLevel) { B.item.style.left = `calc(2px + (100% - 4px) * ${Math.max(0, Math.min(1, itemLevel / Math.max(1, max)))})`; _ipsAttr(B.item, 'aria-label', `This queue item: R${itemLevel}`); B.item._v = itemLevel; }
-    }
 }
 
 // ---- the markup, made once ----
@@ -87,70 +80,28 @@ function _iprMarkup() {
         groups.set(k, groups.get(k) + 1);
     }
     let h = '<div class="ipr" style="margin-top:4px;border-top:1px solid #333;padding-top:4px">';
-    h += '<div class="info-row info-research-queue-toggle" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center"><span>Queue</span><span class="ipr-qs"></span></div>';
-    h += '<div class="ipr-qbox" hidden style="margin-top:4px;border-top:1px solid #333;padding-top:4px">';
-    h += '<div class="research-energy-summary"><span>Queue remaining</span><span class="ipr-qe" title="Approximate energy cost"></span></div>';
-    h += '<div class="ipr-empty" style="font-size:10px;color:#777;padding:4px 0">Queue is empty.</div>';
-    h += '<div class="ipr-shared" style="border:1px solid #2a2a2a;border-radius:4px;padding:4px;background:#111"><div style="font-size:10px;color:#9cf;margin-bottom:4px">Shared Queue (<span class="ipr-labs"></span> labs)</div>';
-    h += `<div class="info-research-queue-list ipr-scroll" style="position:relative;overflow-y:auto;overflow-x:hidden;max-height:${IPR_VIEW_ROWS * IPR_ROW_H}px"><div class="ipr-spacer" style="position:relative;height:0">`;
-    for (let i = 0; i < IPR_POOL; i++) {
-        const btn = 'cursor:pointer;color:#9cf;background:#141414;border:1px solid #355;border-radius:3px;padding:0 4px;line-height:12px;font-size:10px;';
-        h += `<div class="info-research-queue-row ipr-row" hidden style="position:absolute;left:0;right:0;top:0;height:${IPR_ROW_H - 4}px;box-sizing:border-box;overflow:hidden">`
-            + '<div class="info-research-queue-item" style="padding:4px;border:1px solid #242424;border-radius:4px;background:#101010;height:100%;box-sizing:border-box">'
-            + '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;white-space:nowrap">'
-            + '<span style="display:flex;align-items:center;gap:4px;color:#bbb;overflow:hidden"><button type="button" class="info-research-stat-matrix-btn" style="cursor:pointer;background:#111;color:#9cf;border:1px solid #355;border-radius:3px;padding:0 5px;height:18px;line-height:16px;font-size:10px;">M</button>'
-            + '<span class="ipr-ib" style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border:1px solid #2b2b2b;background:#111;overflow:hidden;flex:0 0 auto"><img width="18" height="18" style="display:block"></span><span class="ipr-lb"></span></span>'
-            + '<span class="ipr-mul" style="color:#8fc;min-width:54px;text-align:right;display:inline-block;"></span></div>'
-            + '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:2px">'
-            + `<span style="display:flex;align-items:center;gap:4px;color:#fd0"><button type="button" class="info-research-move-top-btn" title="Move to first in queue" style="${btn}">↑</button><button type="button" class="info-research-move-bottom-btn" title="Move to last in queue" style="${btn}">↓</button></span>`
-            + `<div style="display:flex;align-items:center;gap:4px">${_iprBarMarkup(0, true)}</div></div>`
-            + '<div class="info-row" style="padding-top:2px;"><div style="position:relative;width:100%;height:12px;border:1px solid #35516a;border-radius:3px;background:#0f161c;overflow:hidden;">'
-            + '<div class="ipr-pf" style="position:absolute;left:0;top:0;bottom:0;width:0%;background:linear-gradient(90deg,#2d7dd2,#49c0ff);"></div>'
-            + '<div class="ipr-pt" style="position:absolute;left:0;right:0;top:0;bottom:0;display:flex;align-items:center;justify-content:center;color:#d6ecff;font-size:9px;font-weight:700;text-shadow:0 1px 1px #000;"></div></div></div>'
-            + '</div></div>';
-    }
-    h += '</div></div></div></div>';
-    h += '<div style="margin-top:4px;border-top:1px solid #333;padding-top:4px">';
+    h += '<div class="research-energy-summary"><span>Research points</span><span title="R: bought research levels are paid from it"><span class="ipr-se"></span> <span class="r-res">R</span></span></div>';
     h += '<div class="info-row" style="display:flex;flex-wrap:wrap;gap:4px;align-items:flex-start">';
     for (const thing of things) h += `<button class="info-research-thing-btn info-thing-btn${thing.kind === 'unit' ? ' info-thing-btn-unit' : ''}" data-thing-id="${_ipsEsc(thing.kind + ':' + thing.key)}" title="${_ipsEsc(thing.label)}"><img src="${getItemThumbnail(thing.key, 24)}" width="24" height="24"></button>`;
     h += '</div><div class="research-stat-pane ipr-stats">';
-    h += '<div class="research-energy-summary"><span>Selected research</span><span class="ipr-se" title="Approximate energy cost"></span></div>';
-    for (const [k, n] of groups) h += `<div class="compact-research-row ipr-stat" data-k="${_ipsEsc(k)}" hidden><span class="compact-research-name"></span><button type="button" class="info-research-stat-matrix-btn" style="padding:0 3px;height:16px;line-height:14px;font-size:10px">M</button>${_iprBarMarkup(Math.max(0, n - 1), false)}</div>`;
-    h += '</div></div></div>';
+    for (const [k, n] of groups) h += `<div class="compact-research-row ipr-stat" data-k="${_ipsEsc(k)}" hidden><span class="compact-research-name"></span><button type="button" class="info-research-stat-matrix-btn" style="padding:0 3px;height:16px;line-height:14px;font-size:10px">M</button>${_iprBarMarkup(Math.max(0, n - 1))}</div>`;
+    h += '</div></div>';
     return h;
 }
 // Made in the research section's host (info_panel_static.js), once.
 function infoResearchStaticMake(host) {
-    _ipr.el = null; _ipr.rows = []; _ipr.stats = new Map(); _ipr.top = 0; _ipr.n = 0; _ipr.owner = -1;
+    _ipr.el = null; _ipr.stats = new Map(); _ipr.owner = -1;
     if (!host || typeof RESEARCH_THINGS === 'undefined') return;
     host.innerHTML = _iprMarkup();
     const el = _ipr.el = host.firstElementChild;
-    _ipr.toggle = el.querySelector('.info-research-queue-toggle'); _ipr.qs = el.querySelector('.ipr-qs');
-    _ipr.qbox = el.querySelector('.ipr-qbox'); _ipr.qe = el.querySelector('.ipr-qe'); _ipr.empty = el.querySelector('.ipr-empty');
-    _ipr.shared = el.querySelector('.ipr-shared'); _ipr.labs = el.querySelector('.ipr-labs');
-    _ipr.scroll = el.querySelector('.ipr-scroll'); _ipr.spacer = el.querySelector('.ipr-spacer');
-    for (const x of [_ipr.qbox, _ipr.empty, _ipr.shared]) x._h = x.hidden;
-    _ipr.rows = [...el.querySelectorAll('.ipr-row')].map(row => ({ row, slot: -1, m: row.querySelector('.info-research-stat-matrix-btn'), ib: row.querySelector('.ipr-ib'), img: row.querySelector('.ipr-ib img'),
-        lb: row.querySelector('.ipr-lb'), mul: row.querySelector('.ipr-mul'), up: row.querySelector('.info-research-move-top-btn'), down: row.querySelector('.info-research-move-bottom-btn'),
-        item: row.querySelector('.info-research-queue-item'), bar: _iprBarRefs(row.querySelector('.count-control')), pf: row.querySelector('.ipr-pf'), pt: row.querySelector('.ipr-pt') }));
-    for (const R of _ipr.rows) R.row._h = true;
     _ipr.things = [...el.querySelectorAll('.info-research-thing-btn')].map(b => ({ b, id: b.dataset.thingId }));
     _ipr.se = el.querySelector('.ipr-se');
     for (const r of el.querySelectorAll('.ipr-stat')) { r._h = true; _ipr.stats.set(r.dataset.k, { row: r, name: r.querySelector('.compact-research-name'), m: r.querySelector('.info-research-stat-matrix-btn'), bar: _iprBarRefs(r.querySelector('.count-control')) }); }
-    // (The scroll position, kept from its event: no layout read at a refresh.)
-    _ipr.scroll.addEventListener('scroll', () => { _ipr.top = _ipr.scroll.scrollTop; if (_ipr.lab) _iprQueueRows(_ipr.lab); }, { passive: true });
     _iprBind(el);
 }
 // The controls, bound once (hud.js bindInfoPanelSectionControls' handlers: they read the data attributes at the press).
 function _iprBind(el) {
     const int = v => Number.parseInt(v, 10);
-    bindInstantPress(_ipr.toggle, () => {
-        const owner = int(_ipr.toggle.dataset.owner), scope = _ipr.toggle.dataset.scope;
-        if (!Number.isFinite(owner) || !scope) return;
-        const key = getResearchPanelScopeKey(owner, scope);
-        researchQueuePanelOpenState[key] = !researchQueuePanelOpenState[key];
-        updateInfoPanel();
-    });
     for (const T of _ipr.things) bindInstantPress(T.b, ev => {
         const owner = int(T.b.dataset.owner), scope = T.b.dataset.scope;
         if (!Number.isFinite(owner) || !scope) return;
@@ -161,47 +112,19 @@ function _iprBind(el) {
         if (!b.dataset.kind) return;
         openResearchStatMatrixPopup(b.dataset.kind, b.dataset.key, b.dataset.statKey, int(b.dataset.fromLevel), int(b.dataset.toLevel));
     });
-    // (↑ to the front, ↓ to the end: the task by name, researchMoveAction.)
-    const move = (b, top) => bindInstantPress(b, () => {
-        const owner = int(b.dataset.owner), from = int(b.dataset.index);
-        if (owner !== localPlayerId || !Number.isFinite(from)) return;
-        const a = researchMoveAction(owner, from, top ? 0 : getPlayerResearchQueueTotalLength(owner) - 1);
-        if (!a) return;
-        lockInfoPanelScroll(b);
-        queueAction(a);
-        updateInfoPanel();
-    });
-    for (const R of _ipr.rows) { move(R.up, true); move(R.down, false); }
 }
 
 // ---- writes ----
-// lab: the group's standing lab (its owner's shared queue), labs: how many.
-function infoResearchStaticWrite(lab, labs) {
+// lab: the group's standing lab.
+function infoResearchStaticWrite(lab) {
     if (!_ipr.el || !lab) return;
     const owner = lab.owner, scope = `group:${owner}`;
-    _ipr.lab = lab;
     if (_ipr.owner !== owner) { _ipr.owner = owner; for (const T of _ipr.things) { _ipsAttr(T.b, 'data-owner', owner); _ipsAttr(T.b, 'data-scope', scope); } }
-    // The toggle and the queue.
-    const open = isResearchQueuePanelOpen(owner, scope);
-    _ipsAttr(_ipr.toggle, 'data-owner', owner); _ipsAttr(_ipr.toggle, 'data-scope', scope);
-    _ipsText(_ipr.qs, `${open ? '▾' : '▸'} ${_ivFrac(getResearchQueueTotalLength(lab), getResearchQueueCapacityForPlayer(owner), 0)}`);
-    _ipsShow(_ipr.qbox, open);
-    if (open) {
-        const task = getPlayerResearchTask(owner), queue = getPlayerResearchQueue(owner), n = (task ? 1 : 0) + queue.length;
-        let remain = 0;
-        if (task) { const p = researchTaskEnergyProgress(task); remain += p.cost - p.paid; }
-        for (let i = 0; i < queue.length; i++) { const p = researchTaskEnergyProgress(queue[i]); remain += p.cost - p.paid; }
-        _ipsText(_ipr.qe, '≈' + formatInfoCurrency(remain));
-        _ipsShow(_ipr.empty, n === 0); _ipsShow(_ipr.shared, n > 0);
-        _ipsText(_ipr.labs, String(labs));
-        if (_ipr.n !== n) { _ipr.spacer.style.height = n * IPR_ROW_H + 'px'; _ipr.n = n; }
-        _iprQueueRows(lab);
-    } else _ipr.n = -1;
+    _ipsText(_ipr.se, formatBigNumber(Math.floor(getPlayerResearchPoints(owner))));
     // The things picked and their stat rows.
     const sel = getResearchThingPanelSelection(owner, scope), picked = sel.selectedThingIds;
     for (const T of _ipr.things) { const on = picked.includes(T.id); if (T.b._sel !== on) { T.b.classList.toggle('info-thing-btn-selected', on); T.b._sel = on; } }
-    const things = sel.selectedThings, single = things.length <= 1, coords = [{ gx: lab.gx, gy: lab.gy }];
-    _ipsText(_ipr.se, '≈' + formatInfoCurrency(things.length ? researchSelectionEnergyEstimate(owner, things) : 0));
+    const things = sel.selectedThings, single = things.length <= 1;
     const shown = new Set();
     for (const entry of _buildResearchMultiStatEntries(things)) {
         const S = _ipr.stats.get(entry.groupKey);
@@ -212,54 +135,13 @@ function infoResearchStaticWrite(lab, labs) {
         _ipsText(S.name, single ? first.stat.label : entry.label);
         _ipsShow(S.m, single);
         if (single) {
-            const L = researchBarLevel(owner, stats[0]);
+            const L = researchBarLevel(owner, stats[0]).level;
             _ipsAttr(S.m, 'data-kind', stats[0].kind); _ipsAttr(S.m, 'data-key', stats[0].key); _ipsAttr(S.m, 'data-stat-key', stats[0].statKey);
-            _ipsAttr(S.m, 'data-from-level', L.level); _ipsAttr(S.m, 'data-to-level', L.target);
+            _ipsAttr(S.m, 'data-from-level', L); _ipsAttr(S.m, 'data-to-level', Math.min(MAX_RESEARCH_LEVEL, L + 1));
         }
-        _iprBar(S.bar, owner, coords, stats, null);
+        _iprBar(S.bar, owner, stats);
     }
     for (const [k, S] of _ipr.stats) if (!shown.has(k)) _ipsShow(S.row, false);
-}
-// The queue rows the list's scroll shows: tasks [first, first + pool).
-function _iprQueueRows(lab) {
-    const owner = lab.owner, task = getPlayerResearchTask(owner), queue = getPlayerResearchQueue(owner);
-    const n = (task ? 1 : 0) + queue.length, at = i => task ? (i === 0 ? task : queue[i - 1]) : queue[i];
-    const first = Math.max(0, Math.min(Math.max(0, n - IPR_POOL), Math.floor(_ipr.top / IPR_ROW_H) - 1));
-    const end = Math.min(n, first + IPR_POOL);
-    // (Each task's level: its stat's completed level plus the same stat's tasks before it.)
-    const prior = new Map();
-    for (let i = 0; i < first; i++) { const t = at(i), id = t.kind + ':' + t.key + ':' + t.statKey; prior.set(id, (prior.get(id) || 0) + 1); }
-    const thingLevel = getResearchPreviewThingLevel(), coords = [{ gx: lab.gx, gy: lab.gy }];
-    let k = 0;
-    for (let i = first; i < end; i++, k++) {
-        const t = at(i), R = _ipr.rows[k], id = t.kind + ':' + t.key + ':' + t.statKey, before = prior.get(id) || 0;
-        prior.set(id, before + 1);
-        const fromLevel = Math.min(MAX_RESEARCH_LEVEL, getPlayerResearchLevel(owner, t.kind, t.key, t.statKey) + before);
-        const atMax = fromLevel >= MAX_RESEARCH_LEVEL, toLevel = atMax ? fromLevel : fromLevel + 1;
-        const cost = atMax ? 0 : getResearchCost(t.kind, t.key, t.statKey, fromLevel), work = atMax ? 0 : getResearchWork(t.kind, t.key, t.statKey, fromLevel);
-        let toValue = getResearchStatValueAtLevel(t.kind, t.key, t.statKey, toLevel);
-        if (!Number.isFinite(toValue)) { const fv = getResearchStatValueAtLevel(t.kind, t.key, t.statKey, fromLevel); toValue = Number.isFinite(fv) ? fv : getResearchCurrentStatValue(owner, t.kind, t.key, t.statKey); }
-        const base = getResearchStatValueAtLevel(t.kind, t.key, t.statKey, 0, thingLevel);
-        const mult = Number.isFinite(base) && Math.abs(base) > 1e-9 && Number.isFinite(toValue) ? toValue / base : NaN;
-        _ipsShow(R.row, true);
-        if (R.slot !== i) { R.row.style.top = i * IPR_ROW_H + 'px'; R.slot = i; }
-        const active = task && i === 0, pending = active ? -1 : i - (task ? 1 : 0);
-        _ipsAttr(R.row, 'data-research-id', `${id}:${fromLevel}`);
-        for (const b of [R.item, R.up, R.down]) { _ipsAttr(b, 'data-owner', owner); _ipsAttr(b, 'data-gx', lab.gx); _ipsAttr(b, 'data-gy', lab.gy); _ipsAttr(b, 'data-active', active ? '1' : '0'); _ipsAttr(b, 'data-pending-index', pending); _ipsAttr(b, 'data-index', i); }
-        _ipsAttr(R.m, 'data-kind', t.kind); _ipsAttr(R.m, 'data-key', t.key); _ipsAttr(R.m, 'data-stat-key', t.statKey); _ipsAttr(R.m, 'data-from-level', fromLevel); _ipsAttr(R.m, 'data-to-level', toLevel);
-        const thing = getResearchThing(t.kind, t.key), stat = getResearchStatEntry(t.kind, t.key, t.statKey);
-        _ipsShow(R.ib, !!thing);
-        if (thing && R.img._k !== thing.key) { R.img.src = getItemThumbnail(thing.key, 18); R.img.alt = thing.label || thing.key; R.ib.style.borderRadius = thing.kind === 'unit' ? '50%' : '4px'; R.img.style.borderRadius = thing.kind === 'unit' ? '50%' : ''; R.img._k = thing.key; }
-        _ipsText(R.lb, (thing ? '' : `${t.kind}:${t.key} / `) + (stat ? stat.label : (t.statKey || 'stat')));
-        _ipsAttr(R.lb, 'title', thing ? thing.label : `${t.kind}:${t.key}`);
-        _ipsText(R.mul, 'x' + formatResearchMultiplierValue(mult));
-        _iprBar(R.bar, owner, coords, [{ kind: t.kind, key: t.key, statKey: t.statKey }], toLevel);
-        const p = researchTaskEnergyProgress(t, { cost, work }), done = Math.max(0, Math.min(p.cost, p.paid)), pct = p.cost > 0 ? done / p.cost : 0;
-        const w = (Math.max(0, Math.min(1, pct)) * 100).toFixed(1) + '%';
-        if (R.pf._w !== w) { R.pf.style.width = w; R.pf._w = w; }
-        _ipsText(R.pt, `${formatInfoCurrency(done)}/${formatInfoCurrency(p.cost)}`);
-    }
-    for (; k < _ipr.rows.length; k++) { _ipsShow(_ipr.rows[k].row, false); _ipr.rows[k].slot = -1; }
 }
 
 // ---- the player status (nothing selected) ----

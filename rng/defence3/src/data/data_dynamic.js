@@ -2507,412 +2507,92 @@ function getResearchCost(kind, key, statKey, currentLevel) {
     return Math.max(1, Math.floor(RESEARCH_WORK_BASE * weight * detPow(RESEARCH_COST_EXP, lvl)));
 }
 
-function getResearchWork(kind, key, statKey, currentLevel) {
-    let thing = getResearchThing(kind, key);
-    let stat = getResearchStatEntry(kind, key, statKey);
-    if (!thing || !stat) return 0;
-    let lvl = Math.max(0, Math.floor(currentLevel || 0));
-    if (lvl >= MAX_RESEARCH_LEVEL) return 0;
-    let weight = getResearchStatCostWeight(kind, key, statKey, lvl);
-    return Math.max(1, Math.floor(RESEARCH_WORK_BASE * weight * detPow(RESEARCH_WORK_EXP, lvl)));
-}
 
-// ---- Research queue: one per player, numbers ----
-// The simulation's queue is p._rq: ids (Int32Array: the stat ids in order,
-// ids[0] the active task), n (its length), depth (each stat's tasks queued),
-// prog (Float64Array: the work done on each stat's next level; the progress
-// is the level's, so moving or removing a task moves none), owner, ver (its
-// changes: the views' key). A task's level is its stat's level plus the
-// stat's tasks ahead of it; its cost and work follow from that. Every
-// operation is O(1) or a shift of the ids (moving a task, removing one).
-// p.researchTask / p.researchQueue: views of it (task objects, kept while
-// they stay the same task: the frames' queue deltas compare them), read-only
-// but assignable whole (a reset, a scene, tests). The page of a simulation
-// worker has the frames' plain arrays instead (sim_frame_world.js).
-let _researchStatList = null, _researchStatIx = null, _researchStatThings = null;
-function _researchStats() {
-    if (_researchStatList && _researchStatThings === RESEARCH_THINGS) return _researchStatList;
-    _researchStatThings = RESEARCH_THINGS; _researchStatList = []; _researchStatIx = new Map();
-    for (const t of RESEARCH_THINGS || []) for (const s of t.stats || []) {
-        const id = makeResearchLevelId(t.kind, t.key, s.statKey);
-        if (_researchStatIx.has(id)) continue;
-        _researchStatIx.set(id, _researchStatList.length);
-        _researchStatList.push({ kind: t.kind, key: t.key, statKey: s.statKey });
-    }
-    return _researchStatList;
-}
-function researchStatIndex(kind, key, statKey) { _researchStats(); const i = _researchStatIx.get(makeResearchLevelId(kind, key, statKey)); return i === undefined ? -1 : i; }
-// (Where the queue is the numbers: not the page of a simulation worker.)
-// (Nor a page without the wasm kernels (one whose matches its simulation worker runs): between its matches
-// simClientActive() is false, and a rematch's reset there made heap queues and replayed the last match's
-// research task through k_rq_op ("no wasm kernels on this thread"): the host's rematch never started.)
-function _researchSimSide() {
-    if (typeof simClientActive === 'function' && simClientActive()) return false;
-    return typeof _simWasmX !== 'undefined' && !!_simWasmX;
-}
-// The queue's numbers in the wasm heap: ids, depth, prog, hdr ([0] length,
-// [1] version, [2] the last removal's stat); its changes by the kernel
-// (wasm/src/ord.rs k_rq_op). Made from a restored plain copy (its arrays
-// copied into the heap) or anew.
-const _rqHeap = (Type, src, n) => { const a = simHeapArray(Type, Math.max(n, src ? src.length : 0)); if (src) a.set(src); return a; };
-class SimResearchQueue {
-    constructor(owner, src = null) {
-        const ns = Math.max(16, _researchStats().length);
-        // (Room for the longest queue the match allows (a task a stat and level) from the start: doubled as tasks
-        // were queued, it was a heap allocation in play at each doubling.)
-        this.ids = _rqHeap(Int32Array, src && src.ids, Math.max(64, ns * ((typeof MAX_RESEARCH_LEVEL === 'number' ? MAX_RESEARCH_LEVEL : 10) + 1) + 2));
-        this.depth = _rqHeap(Int32Array, src && src.depth, ns);
-        this.prog = _rqHeap(Float64Array, src && src.prog, ns);
-        this.hdr = _rqHeap(Int32Array, src && src.hdr, 4);
-        // (An older copy's length and version: the header.)
-        if (src && !src.hdr) { this.hdr[0] = src.n | 0; this.hdr[1] = src.ver | 0; }
-        this.owner = owner;
-    }
-    get n() { return this.hdr[0]; }
-    get ver() { return this.hdr[1]; }
-    set ver(v) { this.hdr[1] = v | 0; }
-    // (Its arrays in the heap again: a heap made since.)
-    rehome() { for (const k of ['ids', 'depth', 'prog', 'hdr']) if (!simHeapHas(this[k])) this[k] = _rqHeap(this[k].constructor, this[k], 0); }
-}
-const _rqP = new Float64Array(4);
-function _rqOp(R, op, p1, p2, p3 = 0) {
-    R.rehome();
-    _rqP[0] = op; _rqP[1] = p1; _rqP[2] = p2; _rqP[3] = p3;
-    simRustDirect('k_rq_op', [R.ids, R.depth, R.hdr], _rqP);
-    return R.hdr[2];
-}
-function _rqNew(owner) { return new SimResearchQueue(owner); }
-function _rqStatRoom(R, s) {
-    if (s < R.depth.length) return;
-    const m = Math.max(s + 1, R.depth.length * 2), d = simHeapArray(Int32Array, m), p = simHeapArray(Float64Array, m);
-    d.set(R.depth); p.set(R.prog); simHeapFree(R.depth); simHeapFree(R.prog); R.depth = d; R.prog = p;
-}
-function _rqInsert(R, i, s) {
-    if (R.n >= R.ids.length - 1) { const a = simHeapArray(Int32Array, R.ids.length * 2); a.set(R.ids); simHeapFree(R.ids); R.ids = a; }
-    _rqStatRoom(R, s);
-    _rqOp(R, 0, i, s);
-}
-function _rqRemove(R, i) { return _rqOp(R, 1, i, 0); }
-function _rqLevel(o, s) { const e = _researchStatList[s]; return e ? getPlayerResearchLevel(o, e.kind, e.key, e.statKey) : MAX_RESEARCH_LEVEL; }
-// The views: one task object per (stat, level) while it is queued.
-// (Views by the queue's version and the research levels' epoch: a restore or
-// a stat change gives levels the version does not see; _rqViewEpoch.)
-const _rqViews = new WeakMap();
-let _rqViewEpoch = 0;
-function researchQueueViewsInvalidate() { _rqViewEpoch++; }
-// (A stat change (_precomputedStatsVersion: every finished research) rebuilds the views' order and levels
-// only: a task's cost and work are its stat's and level's alone, its object kept. A restore (_rqViewEpoch)
-// makes them anew. Dropped at every finished research, ~1,450 tasks a player were remade: 11-18 ms a time.)
-function _rqViewOf(R) { let V = _rqViews.get(R); if (!V) _rqViews.set(R, V = { qver: -1, tver: -1, ep: -1, sv: -1, queue: [], task: null, objs: new Map(), seen: new Int32Array(16) }); const sv = typeof _precomputedStatsVersion === 'number' ? _precomputedStatsVersion : 0; if (V.ep !== _rqViewEpoch) { V.ep = _rqViewEpoch; V.sv = sv; V.qver = -1; V.tver = -1; V.objs = new Map(); } else if (V.sv !== sv) { V.sv = sv; V.qver = -1; V.tver = -1; } return V; }
-function _rqTaskObj(V, o, s, from, done) {
-    const e = _researchStatList[s], key = s * 4096 + Math.min(4095, from);
-    let t = V.objs.get(key);
-    // (A kept object is the same stat and level, and the objects are made anew when the stats change
-    // (_rqViewOf's epoch): its cost and work are as they were. Recomputed for every queued task at each
-    // version (a finished research), ~1,450 a player at chaos-1m: 13-33 ms on those ticks.)
-    if (!t || t.fromLevel !== from) {
-        if (!t) { t = { owner: o, kind: e.kind, key: e.key, statKey: e.statKey, fromLevel: 0, toLevel: 0, cost: 0, workRequired: 0, workDone: 0 }; V.objs.set(key, t); }
-        const cap = from >= MAX_RESEARCH_LEVEL;
-        t.fromLevel = from; t.toLevel = cap ? from : from + 1;
-        t.cost = cap ? 0 : getResearchCost(e.kind, e.key, e.statKey, from);
-        t.workRequired = cap ? 0 : getResearchWork(e.kind, e.key, e.statKey, from);
-    }
-    t.workDone = done ? Math.min(t.workRequired, done) : 0;
-    return t;
-}
-function _rqTask(p) {
-    const R = p._rq;
-    if (!R || R.n === 0) return null;
-    _researchStats();
-    const V = _rqViewOf(R), s = R.ids[0];
-    if (V.tver !== R.ver || !V.task) { V.task = _rqTaskObj(V, R.owner, s, _rqLevel(R.owner, s), R.prog[s]); V.tver = R.ver; }
-    else V.task.workDone = Math.min(V.task.workRequired, R.prog[s]);
-    return V.task;
-}
-function _rqQueue(p) {
-    const R = p._rq;
-    if (!R) return [];
-    const V = _rqViewOf(R);
-    if (V.qver === R.ver) return V.queue;
-    const stats = _researchStats(), old = V.objs, o = R.owner;
-    if (V.seen.length < stats.length) V.seen = new Int32Array(stats.length);
-    const seen = V.seen;
-    V.objs = new Map(); V.queue.length = 0;
-    // (The objects of the tasks still queued kept: old's.)
-    const keep = V.objs; V.objs = old;
-    const made = new Map();
-    // (Each stat's level once a rebuild: seen[s] is 0 at its first task.)
-    if (!V.lvl || V.lvl.length < stats.length) V.lvl = new Int32Array(stats.length);
-    const lvl = V.lvl;
-    for (let i = 0; i < R.n; i++) {
-        const s = R.ids[i];
-        if (!stats[s]) continue;
-        if (seen[s] === 0) lvl[s] = _rqLevel(o, s);
-        const from = lvl[s] + seen[s]++;
-        const t = _rqTaskObj(V, o, s, from, seen[s] === 1 ? R.prog[s] : 0);
-        made.set(s * 4096 + Math.min(4095, from), t);
-        if (i === 0) { V.task = t; V.tver = R.ver; } else V.queue.push(t);
-    }
-    for (let i = 0; i < R.n; i++) seen[R.ids[i]] = 0;
-    V.objs = made; keep.clear();
-    V.qver = R.ver;
-    return V.queue;
-}
-// (Players whose task was just set to none: not state, kept beside them.)
-const _rqNoTask = new WeakSet();
-function _rqSetTask(p, t) {
-    const R = p._rq;
-    if (R.n > 0) _rqRemove(R, 0);
-    // (None active: the next one queued is the head now, not chosen; a queue
-    // set right after replaces it too (researchTask = null; researchQueue = [...]).)
-    if (t == null) { _rqNoTask.add(p); return; }
-    _rqNoTask.delete(p);
-    const s = researchStatIndex(t.kind, t.key, t.statKey);
-    if (s < 0) return;
-    _rqInsert(R, 0, s);
-    if (Number(t.workDone) > 0) R.prog[s] = Number(t.workDone);
-}
-// (The tasks after the active one; with none active, the first becomes it.)
-function _rqSetQueue(p, arr) {
-    const R = p._rq, keep = _rqNoTask.has(p) ? 0 : 1;
-    _rqNoTask.delete(p);
-    while (R.n > keep) _rqRemove(R, R.n - 1);
-    for (const t of Array.isArray(arr) ? arr : []) {
-        const s = t ? researchStatIndex(t.kind, t.key, t.statKey) : -1;
-        if (s < 0) continue;
-        const first = !(s < R.depth.length) || R.depth[s] === 0;
-        _rqInsert(R, R.n, s);
-        if (first && Number(t.workDone) > 0) R.prog[s] = Number(t.workDone);
-    }
-}
-function _rqAttach(p, o) {
-    const dq = Object.getOwnPropertyDescriptor(p, 'researchQueue');
-    // (A restored player's queue is its plain copy under the views: made the heap queue again.)
-    if (p._rq && dq && dq.get) { if (!(p._rq instanceof SimResearchQueue)) p._rq = new SimResearchQueue(o, typeof p._rq === 'object' ? p._rq : null); p._rq.owner = o; return p; }
-    const dt = Object.getOwnPropertyDescriptor(p, 'researchTask');
-    const plainQ = dq && !dq.get ? dq.value : null, plainT = dt && !dt.get ? dt.value : null;
-    delete p.researchQueue; delete p.researchTask;
-    if (!(p._rq instanceof SimResearchQueue)) p._rq = new SimResearchQueue(o, p._rq && typeof p._rq === 'object' ? p._rq : null);
-    p._rq.owner = o;
-    Object.defineProperty(p, 'researchTask', { configurable: true, enumerable: false, get() { return _rqTask(this); }, set(v) { _rqSetTask(this, v); } });
-    Object.defineProperty(p, 'researchQueue', { configurable: true, enumerable: false, get() { return _rqQueue(this); }, set(v) { _rqSetQueue(this, v); } });
-    if (plainT) p.researchTask = plainT;
-    if (Array.isArray(plainQ) && plainQ.length) p.researchQueue = plainQ;
-    return p;
-}
-// The heap queue let go of on a page that does not simulate: its tasks kept
-// as the plain values the frames update (they send deltas against them).
-function _rqDetach(p) {
-    const d = Object.getOwnPropertyDescriptor(p, 'researchQueue');
-    let q = [], t = null;
-    if (d && d.get) {
-        try { q = p.researchQueue.slice(); t = p.researchTask; } catch (_) { q = []; t = null; }
-        delete p.researchQueue; delete p.researchTask;
-        p.researchQueue = q; p.researchTask = t;
-    }
-    delete p._rq;
-}
-function ensurePlayerResearchQueueState(playerId) {
+// ---- Research: the R resource ----
+// Researchers at a lab convert their player's energy into R (players[o].researchPoints: one energy a point,
+// wasm/src/wai.rs research_deposit). Research levels are bought with R directly (main.js buyResearch ->
+// researchBuy); no queue. researchLevelsVersion: bumped at every bought level (the frames send the levels then).
+let researchLevelsVersion = 0;
+function getPlayerResearchPoints(playerId) {
     const p = players[playerId];
-    if (!p) return { researchQueue: [], researchTask: null };
-    if (_researchSimSide()) return _rqAttach(p, playerId);
-    // (A page whose simulation is in its worker: the frames' plain queue is
-    // the truth. A heap queue left from before the worker took over (the
-    // host page that made the world) was read by the depth and length below
-    // and never changed again: the host's research sliders and queue counts
-    // stayed where the match started, for every player.)
-    if (p._rq !== undefined) _rqDetach(p);
-    if (!Array.isArray(p.researchQueue)) p.researchQueue = [];
-    if (!Object.prototype.hasOwnProperty.call(p, 'researchTask')) p.researchTask = null;
-    return p;
+    return Math.max(0, Number(p && p.researchPoints) || 0);
 }
-// A player's queue emptied, its progress too (a new match).
-function researchQueueReset(p, playerId) {
-    if (p && p._rq && _researchSimSide()) { const old = p._rq; p._rq = _rqNew(playerId); if (old instanceof SimResearchQueue) for (const k of ['ids', 'depth', 'prog', 'hdr']) simHeapFree(old[k]); _rqAttach(p, playerId); return; }
-    if (p) {
-        // (Plain values: a heap queue's accessors from an earlier simulating time go, they would call the kernel.)
-        const d = Object.getOwnPropertyDescriptor(p, 'researchQueue');
-        if (d && d.get) { delete p.researchQueue; delete p.researchTask; }
-        p.researchQueue = []; p.researchTask = null;
+// The R the levels from each stat's level up to `to` would cost (a stat at or past it: none). Stats as researchBuyPlan's.
+function researchCostTo(playerId, stats, to) {
+    const top = Math.min(MAX_RESEARCH_LEVEL, Math.floor(Number(to)));
+    let sum = 0;
+    if (!Number.isFinite(top)) return 0;
+    for (const raw of Array.isArray(stats) ? stats : []) {
+        const s = Array.isArray(raw) ? { kind: raw[0], key: raw[1], statKey: raw[2] } : raw;
+        if (!s || !getResearchStatEntry(s.kind, s.key, s.statKey)) continue;
+        for (let l = getPlayerResearchLevel(playerId, s.kind, s.key, s.statKey); l < top; l++) sum += getResearchCost(s.kind, s.key, s.statKey, l);
     }
+    return sum;
 }
-// Count tasks of a stat added (at insertAt and on, -1 the end): as many as
-// the labs' capacity and the stat's levels leave room for. The tasks added.
-function researchQueueAdd(playerId, kind, key, statKey, count, insertAt = -1) {
-    const p = ensurePlayerResearchQueueState(playerId), R = p._rq, s = researchStatIndex(kind, key, statKey);
-    if (!R || s < 0) return 0;
-    _rqStatRoom(R, s);
-    const capacity = getResearchQueueCapacityForPlayer(playerId), level = getPlayerResearchLevel(playerId, kind, key, statKey);
-    let added = 0;
-    for (let i = 0; i < count; i++) {
-        if (R.n >= capacity || level + R.depth[s] >= MAX_RESEARCH_LEVEL) break;
-        _rqInsert(R, insertAt >= 0 ? Math.min(R.n, insertAt + i) : R.n, s);
-        added++;
+// The highest level every stat can be brought to with R (a slider released there buys it whole): at least the
+// stats' lowest level. Stats as researchBuyPlan's.
+function researchReachLevel(playerId, stats, R) {
+    const list = [];
+    for (const raw of Array.isArray(stats) ? stats : []) {
+        const s = Array.isArray(raw) ? { kind: raw[0], key: raw[1], statKey: raw[2] } : raw;
+        if (s && getResearchStatEntry(s.kind, s.key, s.statKey)) list.push({ s, l: getPlayerResearchLevel(playerId, s.kind, s.key, s.statKey) });
     }
-    tryAdvancePlayerResearchTask(playerId);
-    return added;
-}
-// Count tasks taken off, the last of stat s each (any: the last of all).
-function researchQueueRemove(playerId, s, count, any) {
-    const R = ensurePlayerResearchQueueState(playerId)._rq;
-    if (!R) return;
-    _rqOp(R, 3, 0, any ? -1 : s, count);
-    tryAdvancePlayerResearchTask(playerId);
-}
-// The task at place from moved to place to (0: the active one), with its
-// stat's tasks between (the levels it needs to the front, those after it to
-// the back: a stat's tasks are its id repeated, levels by order; k_rq_op 2).
-function researchQueueMove(playerId, from, to) {
-    const R = ensurePlayerResearchQueueState(playerId)._rq;
-    if (!R || !(from >= 0 && from < R.n && to >= 0 && to < R.n) || from === to) return;
-    _rqOp(R, 2, from, to);
-    tryAdvancePlayerResearchTask(playerId);
-}
-
-// A task named by what it does (its stat and the level it researches to),
-// not by its place: an order lands ticks after the player saw the queue (in
-// multiplayer the input delay and the link), and a task finished meanwhile
-// moved every place by one: a move by places moved the wrong task, a drop
-// inserted one place late. Its place now (the kernel's find, op 4): the
-// stat's k-th task, k from the level it researches to; -1 done already, -2
-// not queued.
-function researchTaskPlace(playerId, kind, key, statKey, toLevel) {
-    const R = ensurePlayerResearchQueueState(playerId)._rq, s = researchStatIndex(kind, key, statKey), lv = Math.floor(Number(toLevel));
-    if (!R || s < 0 || !Number.isFinite(lv)) return -2;
-    const k = lv - getPlayerResearchLevel(playerId, kind, key, statKey) - 1;
-    if (k < 0) return -1;
-    if (!(s < R.depth.length) || k >= R.depth[s]) return -2;
-    return _rqOp(R, 4, s, k);
-}
-// (A task's name on the wire: [kind, key, statKey, toLevel]; null when malformed.)
-function _researchTaskRef(r) {
-    return Array.isArray(r) && r.length === 4 && typeof r[0] === 'string' && typeof r[1] === 'string' && typeof r[2] === 'string' && Number.isFinite(Number(r[3])) ? r : null;
-}
-// Where a task named so is now (place), for an insert before it: done
-// already (it was the active one) the front, not queued the end (-1).
-function researchPlaceBefore(playerId, ref) {
-    const b = _researchTaskRef(ref);
-    if (!b) return -1;
-    const i = researchTaskPlace(playerId, b[0], b[1], b[2], b[3]);
-    return i === -1 ? 0 : i < 0 ? -1 : i;
-}
-// moveResearch: the task named moved in front of the one named before (null: to the end).
-function researchQueueMoveTask(playerId, task, before) {
-    const R = ensurePlayerResearchQueueState(playerId)._rq, t = _researchTaskRef(task);
-    if (!R || !t) return;
-    const from = researchTaskPlace(playerId, t[0], t[1], t[2], t[3]);
-    if (from < 0) return;
-    const n = R.n, at = before == null ? -1 : researchPlaceBefore(playerId, before);
-    const end = at < 0 ? n : at, to = Math.min(n - 1, end > from ? end - 1 : end);
-    researchQueueMove(playerId, from, to);
-}
-// (The page's: a task's name as the player sees it, and the order that moves
-// the task at place from (0: the active one) to place to.)
-function researchTaskRefOf(t) { return t ? [t.kind, t.key, t.statKey, Number(t.toLevel)] : null; }
-function researchMoveAction(owner, from, to) {
-    const task = getPlayerResearchTask(owner), queue = getPlayerResearchQueue(owner), n = (task ? 1 : 0) + queue.length;
-    const at = i => task ? (i === 0 ? task : queue[i - 1]) : queue[i];
-    from = Math.floor(from); to = Math.max(0, Math.min(n - 1, Math.floor(to)));
-    if (!(from >= 0 && from < n) || from === to) return null;
-    const before = to < from ? at(to) : to + 1 < n ? at(to + 1) : null;
-    return { action: 'moveResearch', task: researchTaskRefOf(at(from)), before: researchTaskRefOf(before) };
-}
-// (The name of the task the player sees at place i, for an insert before it; null past the end.)
-function researchTaskRefAt(owner, i) {
-    const task = getPlayerResearchTask(owner), queue = getPlayerResearchQueue(owner);
-    return researchTaskRefOf(task ? (i === 0 ? task : queue[i - 1]) : queue[i]);
-}
-
-function getPlayerResearchQueue(playerId) {
-    return ensurePlayerResearchQueueState(playerId).researchQueue;
-}
-
-function getPlayerResearchTask(playerId) {
-    return ensurePlayerResearchQueueState(playerId).researchTask;
-}
-
-// (Each player's research labs: the structure table's counts, data_state.js
-// structLabCount / structLabBuilt, kept where its entries change: O(1).)
-function getResearchQueueCapacityForPlayer(playerId) {
-    const o = Number(playerId);
-    return Number.isInteger(o) && o >= 0 && o < 64 && typeof structLabCount !== 'undefined' ? Math.max(0, structLabCount[o]) * 20 : 0;
-}
-
-function getPlayerResearchQueueTotalLength(playerId) {
-    const p = ensurePlayerResearchQueueState(playerId);
-    if (p._rq) return p._rq.n;
-    return (p.researchTask ? 1 : 0) + (Array.isArray(p.researchQueue) ? p.researchQueue.length : 0);
-}
-
-// The active task as it stands: one at the stat's last level dropped, one
-// whose work is done (its work changed) completed.
-function tryAdvancePlayerResearchTask(playerId) {
-    const p = ensurePlayerResearchQueueState(playerId), R = p._rq;
-    if (!R) return p.researchTask || null;
-    _researchStats();
-    for (let guard = 0; guard < 64 && R.n > 0; guard++) {
-        const s = R.ids[0], e = _researchStatList[s];
-        if (!e) { _rqRemove(R, 0); continue; }
-        const level = _rqLevel(playerId, s);
-        if (level >= MAX_RESEARCH_LEVEL) { _rqRemove(R, 0); continue; }
-        const req = getResearchWork(e.kind, e.key, e.statKey, level);
-        if (req > 0 && R.prog[s] >= req) { _rqCompleteHead(playerId, R); continue; }
-        break;
+    if (!list.length) return 0;
+    let reach = MAX_RESEARCH_LEVEL, cost = 0;
+    for (const e of list) if (e.l < reach) reach = e.l;
+    R = Math.max(0, Number(R) || 0);
+    for (let to = reach + 1; to <= MAX_RESEARCH_LEVEL; to++) {
+        for (const e of list) if (e.l < to) cost += getResearchCost(e.s.kind, e.s.key, e.s.statKey, to - 1);
+        if (cost > R) break;
+        reach = to;
     }
-    return p.researchTask;
+    return reach;
 }
-// The active task done: its stat's next level, its progress back to 0.
-function _rqCompleteHead(playerId, R) {
-    const s = R.ids[0], e = _researchStatList[s];
-    R.prog[s] = 0;
-    _rqRemove(R, 0);
-    if (e) applyResearchCompletion(playerId, e);
-}
-// The research pool's points into the active tasks (researchDrainTick):
-// the points left.
-function researchQueueSpend(playerId, pts) {
-    const R = ensurePlayerResearchQueueState(playerId)._rq;
-    if (!R) return pts;
-    for (let guard = 0; guard < 64 && pts > 0; guard++) {
-        tryAdvancePlayerResearchTask(playerId);
-        if (R.n === 0) break;
-        const s = R.ids[0], e = _researchStatList[s], req = getResearchWork(e.kind, e.key, e.statKey, _rqLevel(playerId, s));
-        const used = Math.min(Math.max(0, req - R.prog[s]), pts);
-        R.prog[s] += used; pts -= used;
-        if (R.prog[s] < req) break;
-        _rqCompleteHead(playerId, R);
+// The stats (each [kind, key, statKey] or {kind, key, statKey}) researched toward level `to` with R: one level of
+// each stat in turn (the R spread evenly over them), a stat whose next level the R left does not cover skipped,
+// until no stat's next level is covered. The rest of the R stays. onBuy(stat): each level bought, in order (none:
+// a preview). { stats, levels (each stat's level after), bought, spent, left }.
+function researchBuyPlan(playerId, stats, to, R, onBuy = null) {
+    const top = Math.min(MAX_RESEARCH_LEVEL, Math.floor(Number(to)));
+    const list = [], levels = [], seen = new Set();
+    let bought = 0, spent = 0;
+    R = Math.max(0, Number(R) || 0);
+    for (const raw of Array.isArray(stats) ? stats : []) {
+        const s = Array.isArray(raw) ? { kind: raw[0], key: raw[1], statKey: raw[2] } : raw;
+        if (!s || typeof s.kind !== 'string' || typeof s.key !== 'string' || typeof s.statKey !== 'string') continue;
+        const id = makeResearchLevelId(s.kind, s.key, s.statKey);
+        if (seen.has(id) || !getResearchStatEntry(s.kind, s.key, s.statKey)) continue;
+        seen.add(id); list.push({ kind: s.kind, key: s.key, statKey: s.statKey });
+        levels.push(getPlayerResearchLevel(playerId, s.kind, s.key, s.statKey));
     }
-    tryAdvancePlayerResearchTask(playerId);
-    return pts;
+    if (Number.isFinite(top)) for (let more = true; more;) {
+        more = false;
+        for (let i = 0; i < list.length; i++) {
+            if (levels[i] >= top) continue;
+            const s = list[i], cost = getResearchCost(s.kind, s.key, s.statKey, levels[i]);
+            if (!(cost > 0) || cost > R) continue;
+            R -= cost; spent += cost; levels[i]++; bought++; more = true;
+            if (onBuy) onBuy(s);
+        }
+    }
+    return { stats: list, levels, bought, spent, left: R };
 }
-
-
-function getResearchQueuedDepthForPlayer(playerId, kind, key, statKey) {
-    const p = ensurePlayerResearchQueueState(playerId);
-    if (p._rq) { const s = researchStatIndex(kind, key, statKey); return s >= 0 && s < p._rq.depth.length ? p._rq.depth[s] : 0; }
-    let task = p.researchTask, queue = p.researchQueue || [], n = 0;
-    if (task && task.kind === kind && task.key === key && task.statKey === statKey) n++;
-    for (let q of queue) if (q && q.kind === kind && q.key === key && q.statKey === statKey) n++;
-    return n;
+// researchBuyPlan with the player's R, the levels applied (their stats published once each at the end). The levels bought.
+function researchBuy(playerId, stats, to) {
+    const p = players[playerId];
+    if (!p || !(Number(p.researchPoints) > 0)) return 0;
+    if (typeof effFillBatchBegin === 'function') effFillBatchBegin();
+    researchPublishBatchBegin();
+    let plan;
+    try {
+        plan = researchBuyPlan(playerId, stats, to, p.researchPoints, s => applyResearchCompletion(playerId, s));
+    } finally {
+        researchPublishBatchEnd();
+        if (typeof effFillBatchEnd === 'function') effFillBatchEnd();
+    }
+    p.researchPoints = plan.left;
+    return plan.bought;
 }
-
-function makeResearchTask(owner, kind, key, statKey, projectedLevel) {
-    let lvl = Math.max(0, Math.floor(projectedLevel || 0));
-    return {
-        owner,
-        kind,
-        key,
-        statKey,
-        fromLevel: lvl,
-        toLevel: lvl + 1,
-        cost: getResearchCost(kind, key, statKey, lvl),
-        workRequired: getResearchWork(kind, key, statKey, lvl),
-        workDone: 0
-    };
-}
-// (Kept for callers: no checks to reserve now.)
-function researchOrderChecksReserve() {}
-
 // The units take the new tables at their next effective-stats refresh (a
 // twentieth of them a tick, UNIT_EFFECTIVE_STATS_RECALC_TICKS): their
 // (owner, type) table version (unitStatsTablesChanged) no longer matches
@@ -2927,7 +2607,7 @@ function applyUnitResearchUpgradeToExistingUnits(owner, unitType, statKey) {
 function applyBuildingResearchUpgradeToExisting(owner,buildingKey,statKey) {
     rebuildPrecomputedStatsMapPlayerThingStat(owner,'building',buildingKey,statKey);
 }
-// The research drain's completions published at its end, once per (owner, kind, key, stat) in first-completion
+// A purchase's levels published at its end, once per (owner, kind, key, stat) in first-completion
 // order (nothing in the drain reads the stat tables: its costs and work come from the levels, set at once).
 let _researchPubOpen = false;
 const _researchPubKeys = new Set(), _researchPubList = [];
@@ -2947,8 +2627,9 @@ function applyResearchCompletion(owner, task) {
     let nextLevel = clampResearchLevel(prevLevel + 1);
     if (nextLevel <= prevLevel) return;
     levels[id] = nextLevel;
+    researchLevelsVersion++;
     mults[id] = detPow(getResearchBonusExpForStat(task.kind, task.statKey, task.key), nextLevel);
-    // (In a batch (the research drain): published once per stat at its end, researchPublishBatchEnd.)
+    // (In a batch (a purchase, researchBuy): published once per stat at its end, researchPublishBatchEnd.)
     if (_researchPubOpen) { const k = owner + '|' + task.kind + '|' + task.key + '|' + task.statKey; if (!_researchPubKeys.has(k)) { _researchPubKeys.add(k); _researchPubList.push(owner, task); } return; }
     _researchPublish(owner, task);
 }
@@ -2963,11 +2644,6 @@ function _researchPublish(owner, task) {
     if (task.kind === 'building' && task.statKey === 'maxLevel') recalculateAdjacency();
 }
 
-
-function getResearchQueueTotalLength(researchBuilding) {
-    if (!researchBuilding || !Number.isFinite(researchBuilding.owner)) return 0;
-    return getPlayerResearchQueueTotalLength(researchBuilding.owner);
-}
 
 function computeUnitLevelScaledStats(unit, level) {
     if (!unit) return null;

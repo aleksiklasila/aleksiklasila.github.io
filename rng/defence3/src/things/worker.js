@@ -1,44 +1,12 @@
 "use strict";
 
-// Research is one pool per player: a researcher at a research building
-// adds its trip's work (its rate times the building's efficiency) to its
-// player's researchPoints every transfer cooldown, paying energy at the
-// active task's cost per work, while the pool does not already cover that
-// task (wasm/src/wai.rs research_deposit); researchDrainTick moves the pool
-// into the research queue every step.
-// Whether the active task still needs points beyond the pool's.
-function _researchNeedsPoints(owner, task) {
-    const p = players[owner];
-    return !!task && (Number(task.workDone) || 0) + (Number(p && p.researchPoints) || 0) < (Number(task.workRequired) || 0);
-}
-// Every step: each player's research pool into its queue (tasks completed in
-// turn; what is left waits for the next task). (Every 10 ticks before: the
-// step that crossed one did all completions of 2-3 steps at once, a lump of
-// ~4.6 ms at dk 4 in the 1M chaos scene; spending is rate-free, so a step's
-// share is the same work spread evenly and research lands sooner.)
-// The completions' stats are published once per (owner, kind, key, stat) and
-// their unit rows (k_stat_fill) filled once per (owner, type) at the drain's
-// end (data_dynamic.js researchPublishBatch*, things_utils.js effFillBatch*):
-// nothing in the drain reads them.
-function researchDrainTick() {
-    if (typeof effFillBatchBegin === 'function') effFillBatchBegin();
-    researchPublishBatchBegin();
-    try {
-        for (let pid = 0; pid < players.length; pid++) {
-            const p = players[pid];
-            let pts = Number(p && p.researchPoints) || 0;
-            if (!(pts > 0)) continue;
-            p.researchPoints = researchQueueSpend(pid, pts);
-        }
-    } finally {
-        // (The stats published once each (data_dynamic.js), then their units' rows filled once each.)
-        researchPublishBatchEnd();
-        if (typeof effFillBatchEnd === 'function') effFillBatchEnd();
-    }
-}
+// Research is the R resource: a researcher at a research building (its
+// research on: autoResearchEnabled) converts its player's energy into R
+// (players[o].researchPoints, one energy a point) every transfer cooldown
+// (wasm/src/wai.rs research_deposit). R buys research levels directly
+// (main.js buyResearch, data_dynamic.js researchBuy).
 
 const WORKER_MANUAL_MOVE_MAX_PENDING_TICKS = 120;
-
 // A worker's way to tile (targetGx, targetGy): the flow navigation alone (no
 // search: a nav node toward the tile, or the open tile nearest it). null:
 // no way there (the worker stays; its task looks again later).
@@ -866,7 +834,8 @@ function _wsPost() {
             HX[h] = x; HY[h] = y; HA[h] = getAreaIdAtWorld(x, y); us.push(t);
         }
         HN[o] = us.length; heal.push(us);
-        if (o < 32) { const task = getPlayerResearchTask(o); Bp[24 + o] = task ? (_researchNeedsPoints(o, task) ? WSW_RESEARCH : 0) : (WSW_RESEARCH | WSW_AUTORES); }
+        // (Research is always wanted: labs with their research on.)
+        if (o < 32) Bp[24 + o] = WSW_RESEARCH | WSW_AUTORES;
     }
     // The area layout as of now (its arrays are never changed).
     simParallelBind('ws.agrid', _spatialAreaGridFlat());
@@ -2074,21 +2043,13 @@ function _ownedQueueSpawners(owner) {
     return c.byOwner.get(owner) || [];
 }
 
-// (readOnly: the page's question (its mirrors are read-only): no task is
-// started, a building with auto-research on counts.)
+// A lab a researcher of owner works at: built, alive, not marked, its research on.
+// (readOnly: kept for callers, the same answer.)
 function _isResearcherTargetBuilding(target, owner, readOnly = false) {
     if (!target || target.type !== 'research') return false;
     if (target.owner !== owner) return false;
     if (target.energy <= 0 || target.underConstruction || target.markedForSalvage) return false;
-    // (Only a building with auto-research on starts the queue's next task;
-    // an active one any research building helps.)
-    let task = getPlayerResearchTask(owner);
-    if (!task) {
-        if (!isAutoResearchEnabled(target)) return false;
-        if (readOnly) return true;
-        task = tryAdvancePlayerResearchTask(owner);
-    }
-    return _researchNeedsPoints(owner, task);
+    return isAutoResearchEnabled(target);
 }
 
 
@@ -2780,7 +2741,6 @@ function localOrderArrived(tick) {
 // ticks start again, and a press kept until a tick 50000 never let go).
 function localOrdersReset() {
     lastLocalOrderTick = -1;
-    if (typeof _researchAhead !== 'undefined') _researchAhead.clear();
     if (typeof _infoToggleShown !== 'undefined') _infoToggleShown.clear();
     if (typeof spawnBarAhead !== 'undefined') spawnBarAhead.clear();
     if (typeof bb !== 'undefined' && bb) bb.boostPending = {};
@@ -2857,11 +2817,6 @@ function _queueLocalAction(action) {
     delete finalAction._uidzMade;
     localInputBuffer[tick].push(finalAction);
     lastLocalOrderTick = tick;
-    // (A research order: shown at once until its tick has run, see hud.js noteResearchOrder.)
-    if ((action.action === 'queueResearch' || action.action === 'dequeueResearch' || action.action === 'setResearchTarget') && typeof noteResearchOrder === 'function') {
-        const d = action.action === 'setResearchTarget' ? Math.floor(Number(action._delta) || 0) : (action.action === 'queueResearch' ? 1 : -1) * Math.max(1, Math.floor(Number(action.count) || 1));
-        if (d) noteResearchOrder(action.kind, action.key, action.statKey, d, tick);
-    }
 
     // The tick is unsent (guest) or unsealed (host): rebuild its packet.
     delete lockstepLocalPacketByTick[tick];
@@ -2919,23 +2874,6 @@ function interruptWorkerForManualMove(u) {
     u.workerState = 'MANUAL_MOVE';
 }
 
-function issueWorkerBlockedAssignFallbackMove(u, targetGx, targetGy) {
-    if (!u || u.dead || !u.workerState) return;
-    let gx = Math.max(0, Math.min(GRID_W - 1, Math.floor(targetGx)));
-    let gy = Math.max(0, Math.min(GRID_H - 1, Math.floor(targetGy)));
-    let targetX = gx * TILE + TILE / 2;
-    let targetY = gy * TILE + TILE / 2;
-
-    interruptWorkerForManualMove(u);
-    u.commandState = CMD_MOVING;
-    u.targetPos = { x: targetX, y: targetY };
-
-    // (The flow navigation's way; none: it stays.)
-    u.path = typeof navPathTo === 'function' ? navPathTo(u, gx, gy) : null;
-    u.pathIndex = 0;
-    u._pendingPathTarget = null;
-}
-
 function _releaseManualWorkerAssignmentConflicts(assigningUnit, target, targetType = null) {
     if (!assigningUnit || !target || !assigningUnit.workerState) return;
     // (The worker holding the target's tile for this type: the reservation table's.)
@@ -2962,8 +2900,8 @@ function _releaseManualWorkerAssignmentConflicts(assigningUnit, target, targetTy
 // not take yet (their JavaScript, as before). MAIN_THREAD_SERIAL_PLAN.md
 // "Stage D". Off: every worker event goes the JavaScript way.
 let WORKER_AI_WASM = true;
-const WAI_RS_W = 12, WAI_ES_W = 8, WAI_ES_SOURCES = ['research', 'salvage', 'collect', 'healer', 'builder'];
-const WAI_OUT_SOUND_RESEARCH = 1, WAI_OUT_RESEARCH_ADVANCE = 2, WAI_OUT_DECLINED = 3, WAI_OUT_ARM = 4, WAI_OUT_SALVAGE = 5, WAI_OUT_SOUND_UNIT = 6, WAI_OUT_MINE = 7, WAI_OUT_ASTAR_LOG = 8, WAI_OUT_CLEAR_ROUTE = 9, WAI_OUT_SOUND_HEAL = 11, WAI_OUT_BUILT = 12, WAI_OUT_SOUND_BUILD = 13, WAI_OUT_MINE_GONE = 14;
+const WAI_RS_W = 1, WAI_ES_W = 8, WAI_ES_SOURCES = ['research', 'salvage', 'collect', 'healer', 'builder'];
+const WAI_OUT_SOUND_RESEARCH = 1, WAI_OUT_DECLINED = 3, WAI_OUT_ARM = 4, WAI_OUT_SALVAGE = 5, WAI_OUT_SOUND_UNIT = 6, WAI_OUT_MINE = 7, WAI_OUT_ASTAR_LOG = 8, WAI_OUT_CLEAR_ROUTE = 9, WAI_OUT_SOUND_HEAL = 11, WAI_OUT_BUILT = 12, WAI_OUT_SOUND_BUILD = 13, WAI_OUT_MINE_GONE = 14;
 // The worker AI's events and takes decided on the helpers (wai.rs k_wai_decide,
 // a chunk of WAI_DECIDE_PER a job) against the state as at the pass's start,
 // then applied in order (k_wai_apply: shared writes, sums, mines, payments,
@@ -3060,16 +2998,9 @@ function _waiStationaryTypeCode(key) {
 function waiRun(list, n, take = null, mode = take ? 1 : 0) {
     const S = _simUnitState, c = S.columns, np = players.length, P = _wai.P;
     _waiTables();
-    // Research per owner: [active, required, done, cost, points, next queued,
-    // its required, done, cost] (wai.rs research_deposit's words).
+    // Research per owner: its R (wai.rs research_deposit adds to it).
     const rs = _waiArr('rs', Float64Array, np * WAI_RS_W);
-    rs.fill(0, 0, np * WAI_RS_W);
-    for (let o = 0; o < np; o++) {
-        const b = o * WAI_RS_W, task = getPlayerResearchTask(o);
-        rs[b + 4] = Number(players[o] && players[o].researchPoints) || 0;
-        // (The active task is the queue's first: none queued, none.)
-        if (task) { rs[b] = 1; rs[b + 1] = Number(task.workRequired) || 0; rs[b + 2] = Number(task.workDone) || 0; rs[b + 3] = Number(task.cost) || 0; }
-    }
+    for (let o = 0; o < np; o++) rs[o * WAI_RS_W] = Number(players[o] && players[o].researchPoints) || 0;
     // Payments: the batch rows' deltas (room for two a worker), their counts and sums.
     const payt = _waiArr('payt', Int32Array, np * 4), payl = _waiArr('payl', Float64Array, np * 2);
     for (let o = 0; o < np; o++) {
@@ -3211,7 +3142,7 @@ function waiRun(list, n, take = null, mode = take ? 1 : 0) {
     for (let o = 0; o < np; o++) {
         const r = _resourceBatchRows[o];
         r.n = payt[o * 4 + 2]; r.logical[0] = payl[o * 2]; r.logical[1] = payl[o * 2 + 1];
-        if (players[o]) players[o].researchPoints = rs[o * WAI_RS_W + 4];
+        if (players[o]) players[o].researchPoints = rs[o * WAI_RS_W];
         for (let k = 0; k < WAI_ES_SOURCES.length; k++) { const v = es[o * WAI_ES_W + k]; if (v) recordEnergyDelta(o, WAI_ES_SOURCES[k], v); }
     }
     _wai.researchDeposits = (_wai.researchDeposits || 0) + cnt[4];
@@ -3263,7 +3194,6 @@ function waiOutEvents(m) {
             // (Its floor was looked at before the pass.)
             _unitWorkerEvent(u, c, a, b);
         } else if (code === WAI_OUT_SOUND_RESEARCH) _waiAmbient(b, 0, 'research_tick', 12);
-        else if (code === WAI_OUT_RESEARCH_ADVANCE) tryAdvancePlayerResearchTask(a);
         else if (code === WAI_OUT_ARM) { const u = owners.at(a); if (u && !u.dead) simMoveTryArm(u); }
         else if (code === WAI_OUT_SALVAGE) { const e = simWtDecode(b, a); if (e && e._stT >= 0) { if (!salv) salv = structDestroyList(m); salv[ns++] = e._stT; } }
         else if (code === WAI_OUT_SOUND_UNIT) { if (c.live[a]) { const k = c.x instanceof Int32Array ? 0.125 : 1; playSound(WAI_UNIT_SOUNDS[out[i * 4 + 3]], c.x[a] * k, c.y[a] * k); } }
@@ -3381,6 +3311,8 @@ function _waiBuilt(at, kind, v) {
     const t = getTileEntityRef(at % GRID_W, Math.floor(at / GRID_W));
     if (!t) return;
     if (kind === 0) {
+        // (A lab: counted built now, its uc cleared by the kernel: data_state.js structLabBuiltNote.)
+        structLabBuiltNote(at);
         // (Its tile marked for the adjacency flood there: a structure built
         // joins its group; recalculated once after the pass's events.)
         structCompleteHooks(t);

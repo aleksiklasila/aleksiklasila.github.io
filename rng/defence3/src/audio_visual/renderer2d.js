@@ -1240,7 +1240,6 @@ function _drawVoidTiles(c, rect) {
         }
     }
 }
-
 function rebuildCombinedTerrainCache() {
     ensureCombinedTerrainCanvas();
     let c = _combinedTerrainCtx;

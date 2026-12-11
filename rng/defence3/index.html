@@ -332,7 +332,13 @@
                 <span class="count-min">50%</span><output for="brightness">100% ☀</output><span class="count-max">200%</span>
             </span>
         </div>
-        <span class="hud-time" id="hud-time">0:00</span>
+        <div class="hud-center">
+            <span class="hud-time" id="hud-time">0:00</span>
+            <span id="ui-zoom-control" class="count-control" title="Zoom: the top bar and the side and bottom panels; Ctrl + mouse wheel over them, Ctrl + / Ctrl - / Ctrl 0 do the same (the game view keeps its size). Double click: 100%." data-label-side="before" style="--position:50%">
+                <input id="ui-zoom" class="count-slider" type="range" min="0.5" max="1.5" step="0.05" value="1" aria-label="Zoom" aria-valuetext="100%">
+                <span class="count-min">50%</span><output for="ui-zoom">100% 🔍</output><span class="count-max">150%</span>
+            </span>
+        </div>
         <div class="hud-right">
             <button id="jukebox-open" type="button" aria-label="Open music and sound settings" title="Music and sound">&#9835;</button>
             <span id="view-mode-toggle" class="hud-render-toggle" aria-label="Render mode toggle">
@@ -816,24 +822,15 @@
                 <div class="bb-things-wrap">
                     <div id="bb-things" class="bb-row" aria-label="Things"></div>
                 </div>
-                <div class="bb-research-wrap">
-                    <div id="bb-research" class="bb-row" aria-label="Research queue"></div>
-                </div>
             </div>
         </div>
 
-        <!-- LEFT PANEL (shop + minimap) -->
+        <!-- LEFT PANEL (the thing right-clicked in the bottom bar: its menu and stats; minimap) -->
         <div id="left-panel">
             <div id="build-bar">
                 <div id="build-multiplier-bar" class="mult-toggle-bar"></div>
-                <div id="build-tabs">
-                    <div class="build-tab active" data-tab="barracks">Barracks</div>
-                    <div class="build-tab" data-tab="towers">Towers</div>
-                    <div class="build-tab" data-tab="floor">Floor</div>
-                    <div class="build-tab" data-tab="special">Special</div>
-                </div>
-                <div id="build-items"></div>
-                <div id="build-selected-desc" class="empty">Select a shop item to see details.</div>
+                <div id="bb-menu-host" class="bb-menu bb-menu-thing" role="region" aria-label="Thing" hidden></div>
+                <div id="build-selected-desc" class="empty">Click a thing in the bottom bar to see it here.</div>
             </div>
             <div id="minimap-wrap">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 2px;">
@@ -846,7 +843,7 @@
                 </div>
                 <div id="shop-stats-container" style="display:none"></div>
             </div>
-            <!-- Same height as #bottom-bar: energy, ★ and 💀 (each with its change per second), then population + research count. -->
+            <!-- Same height as #bottom-bar: energy, ★ and 💀 (each with its change per second), then population + research points (R). -->
             <div id="left-footer">
                 <div class="lf-row lf-resources">
                     <div class="lf-stack" title="Per second, over the last 10 s. Energy: income minus upkeep; &#9733;: collected minus used moving; &#128128;: damage taken minus drained.">

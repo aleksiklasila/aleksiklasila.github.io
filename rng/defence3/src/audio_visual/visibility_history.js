@@ -142,7 +142,7 @@ function freezeHistoryRecord(record) {
     for (const key of HISTORY_RENDER_FIELDS) copy[key] = source[key];
     // Only small rendering data is copied, once on disappearance. No paths,
     // targets, spatial buckets, canvases or recursively reachable world state.
-    for (const key of ['preComputed', 'preComputedEffective', 'baseStats', 'currentStats', 'researchTask']) {
+    for (const key of ['preComputed', 'preComputedEffective', 'baseStats', 'currentStats']) {
         const stats = source[key];
         if (!stats) continue;
         const saved = copy[key] = {};

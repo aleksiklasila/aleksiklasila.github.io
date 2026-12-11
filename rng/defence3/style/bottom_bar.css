@@ -3,28 +3,36 @@
 #center-column #game-area { min-height: 0; }
 body.app-fullscreen #bottom-bar { display: none; }
 
+/* (At least as tall as #left-footer, 109px, and taller when the tiles take more rows; or as tall as the player
+   dragged it (.bb-sized: main.js initPanelResizers), its rows then as many as fit.) */
 #bottom-bar {
-    flex-shrink: 0; display: flex; flex-direction: column;
+    position: relative; flex-shrink: 0; display: flex; flex-direction: column; min-height: 109px; box-sizing: border-box;
     background: #010101; border-top: 2px solid #333;
     border-left: 2px solid #333; border-right: 2px solid #333;
-    padding: 0 4px; z-index: 10; font-size: 11px;
+    padding: 0; z-index: 10; font-size: 11px;
     /* (A compositor layer of its own: see style.css, #left-panel / #right-panel / #hud.) */
     will-change: transform;
 }
-/* Both rows share one height, plus room for the thin scrollbar. */
+/* The things: a grid of fixed cells (bottom_bar.js _bbLayout) as wide as fits, in the middle of the bar (the same room
+   on each side); free cells outlined faintly; more rows than a sized bar holds: a vertical scroll bar. (No padding on
+   the grid: the drag reads cells from its corner.) */
+#bottom-bar.bb-sized { min-height: 0; }
 .bb-row {
-    display: flex; align-items: center; gap: 4px; overflow-x: auto; overflow-y: hidden;
-    height: 44px; flex-shrink: 0; padding: 1px 2px 3px;
+    display: grid; grid-template-columns: repeat(var(--bb-cols, 19), 38px); grid-auto-rows: 36px; gap: 2px;
+    flex: 0 0 auto; box-sizing: border-box;
 }
-.bb-row::-webkit-scrollbar { height: 4px; }
-/* The things' row: room above the tiles for their boost slots. */
-#bb-things.bb-row { height: 62px; padding-top: 19px; }
+.bb-things-wrap {
+    flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; justify-content: safe center; align-items: safe center;
+    overflow-x: hidden; overflow-y: auto; padding: 4px; box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #444 #010101;
+}
+.bb-cell-free { border: 1px dashed #262626; border-radius: 6px; box-sizing: border-box; }
+.bb-drop-mark { border: 2px solid #6cf; border-radius: 6px; background: #6cf2; pointer-events: none; z-index: 2; box-sizing: border-box; }
 
-/* Boost slots on top of a thing's tile: the ★ row (units) over the energy
-   row; filled from the left; hollow while that resource is in debt;
+/* Boost slots at the bottom of a thing's menu: the ★ row (units) over the
+   energy row; filled from the left; hollow while that resource is in debt;
    brightening while the thing's units and buildings take the boost. */
-.bb-boost { position: absolute; left: -2px; right: -2px; top: -20px; height: 17px; display: flex; flex-direction: column; gap: 1px; cursor: pointer; }
-.bb-boost-row { flex: 1; display: flex; gap: 1px; }
+.bb-boost { display: flex; flex-direction: column; gap: 2px; cursor: pointer; }
+.bb-boost-row { height: 12px; display: flex; gap: 2px; }
 .bb-boost-row > i { flex: 1; border-radius: 1px; }
 /* Empty slots: the row's colour, see-through. */
 .bb-boost-e > i { background: rgba(255, 154, 46, 0.24); }
@@ -42,21 +50,18 @@ body.app-fullscreen #bottom-bar { display: none; }
 .bb-boost-applying > i.on { animation: bb-boost-apply 2500ms linear both; }
 .bb-thing-body { display: contents; }
 @keyframes bb-boost-apply { from { opacity: 0.55; } to { opacity: 1; } }
-.bb-thing.bb-unowned .bb-boost, .bb-thing.bb-none .bb-boost { opacity: 0.6; }
-.bb-menu-boost { font-size: 10px; line-height: 13px; padding: 2px 6px 4px; max-width: 300px; white-space: normal; }
-.bb-boost-txt-e { color: #ffb45e; }
-.bb-boost-txt-a { color: #d5dade; }
+.bb-menu-boost { font-size: 10px; line-height: 13px; padding: 4px 6px 2px; border-top: 1px solid #1f2d3a; white-space: normal; }
 
 /* Thing tile: icon in the middle, ⚡/s in the top-right corner and ★/s in the
    bottom-right corner, both over the icon's edge with a dark outline. */
 .bb-thing {
-    position: relative; flex: 0 0 auto; width: 38px; height: 36px; border: 2px solid #4a4a4a;
+    position: relative; flex: 0 0 auto; width: 38px; height: 36px; box-sizing: border-box; border: 2px solid #5f9f6f;
     border-radius: 6px; background: #121212; display: flex; align-items: center; justify-content: center;
     cursor: grab; touch-action: none; transition: filter 100ms, box-shadow 100ms;
 }
 .bb-thing.bb-unit, .bb-thing.bb-unit img { border-radius: 50%; }
-.bb-thing img, .bb-task img, .bb-placeholder img { display: block; pointer-events: none; flex: 0 0 auto; }
-.bb-thing:hover, .bb-thing.bb-open { filter: brightness(1.2); border-color: #707070; box-shadow: 0 0 6px #ffffff22; }
+.bb-thing img { display: block; pointer-events: none; flex: 0 0 auto; }
+.bb-thing:hover, .bb-thing.bb-open { filter: brightness(1.2); border-color: #8fd09f; box-shadow: 0 0 6px #ffffff22; }
 .bb-rate {
     position: absolute; right: 0; font-size: 8px; line-height: 9px; font-weight: bold; white-space: nowrap;
     font-variant-numeric: tabular-nums; letter-spacing: -0.3px; pointer-events: none;
@@ -77,19 +82,15 @@ body.app-fullscreen #bottom-bar { display: none; }
 .bb-rpos { color: #7f7; }
 .bb-rneg { color: #f88; }
 .bb-r0 { color: #6f7479; }
-/* None owned: the darker shop grey. */
-.bb-thing.bb-none { border-color: #333; background: #0e0e0e; }
+/* None owned: a grey border on the darker shop grey. */
+.bb-thing.bb-none { border-color: #3c3c3c; background: #0e0e0e; }
 .bb-thing.bb-none:hover, .bb-thing.bb-none.bb-open { border-color: #5a5a5a; }
 .bb-menu-cat { font-size: 10px; font-weight: normal; margin-left: 4px; }
-.bb-sep { flex: 0 0 auto; width: 2px; height: 30px; margin: 0 4px; background: linear-gradient(#0000, #555, #0000); }
 .bb-src-dim { opacity: 0.4; }
 .bb-src-hidden { display: none !important; }
 .bb-empty-msg { color: #777; font-size: 11px; padding: 0 8px; white-space: nowrap; }
 
-/* Totals and research count live in #left-footer, beside the rows. */
-.bb-things-wrap, .bb-research-wrap { display: flex; align-items: stretch; gap: 4px; }
-.bb-research-wrap { border-top: 1px solid #222; }
-.bb-things-wrap > .bb-row, #bb-research { flex: 1; min-width: 0; }
+/* The totals and R live in #left-footer, beside the row. */
 #bb-things-label, #bb-research-label {
     flex: 0 0 auto; display: grid; grid-template-columns: 7ch auto; column-gap: 4px; row-gap: 1px;
     align-content: center; justify-content: end; align-items: baseline;
@@ -103,88 +104,21 @@ body.app-fullscreen #bottom-bar { display: none; }
 .bb-lcap, .bb-lcount { grid-column: 1 / -1; text-align: right; }
 .bb-lcap { font-size: 10px; font-weight: normal; color: #7fa7c9; letter-spacing: 0.3px; }
 .bb-lcount { color: #9cf; }
-#bb-research { gap: 10px; padding-left: 12px; }
-
-/* Task: icon on the left, level/stat over the energy still needed. */
-.bb-task {
-    position: relative; flex: 0 0 auto; width: 74px; height: 34px; border: 2px solid #4a4a4a;
-    border-radius: 6px; background: #111; display: flex; align-items: center; gap: 3px;
-    padding: 0 3px 0 9px; cursor: grab; touch-action: none;
-}
-.bb-task.bb-unit { border-radius: 12px; padding-left: 11px; }
-/* A research order on its way (not in the queue yet). */
-.bb-slot.bb-ahead { display: flex; align-items: center; gap: 3px; padding: 0 3px 0 9px; opacity: 0.55; border-style: dashed; border-color: #4af; font-size: 9px; pointer-events: none; }
-.bb-slot.bb-ahead img { display: block; flex: 0 0 auto; }
-.bb-slot.bb-ahead.bb-unit img { border-radius: 50%; }
-.bb-task.bb-unit .bb-task-progress { left: 4px; top: 6px; bottom: 6px; }
-.bb-task.bb-open, .bb-thing.bb-open { outline: 1px solid #fff; outline-offset: 1px; }
-.bb-task.bb-unit img { border-radius: 50%; }
-/* (A research tile's thumbnail from the sprite sheet: bottom_bar.js _bbThumbSpan.) */
-.bb-ts { display: block; width: 20px; height: 20px; flex: 0 0 auto; pointer-events: none; background-repeat: no-repeat; }
-.bb-task.bb-unit .bb-ts { border-radius: 50%; }
-.bb-placeholder .bb-ts { opacity: 0.55; }
-/* Chevrons between tasks: the queue flows to the left. */
-.bb-task + .bb-task::before, .bb-caret + .bb-task::before, .bb-placeholder + .bb-task::before, .bb-task + .bb-placeholder::before {
-    content: '‹'; position: absolute; left: -10px; top: 50%; transform: translateY(-55%);
-    color: #4d6377; font-size: 13px; font-weight: bold; pointer-events: none;
-}
-.bb-placeholder { position: relative; }
-.bb-task:hover { filter: brightness(1.2); }
-.bb-task-info { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-.bb-task-top { display: flex; justify-content: space-between; gap: 2px; font-size: 9px; line-height: 12px; }
-.bb-task-lvl { color: #9cf; font-weight: bold; }
-.bb-task-stat { color: #bbb; overflow: hidden; white-space: nowrap; }
-.bb-task-cost { font-size: 9px; line-height: 12px; color: #fd0; white-space: nowrap; overflow: hidden; font-variant-numeric: tabular-nums; }
-.bb-task.bb-active {
-    border-color: #4af;
-    box-shadow: 0 0 0 1px #4af5, 0 0 8px #2d7dd288; background: linear-gradient(90deg, #0f1c28, #111 70%);
-}
-.bb-task-progress {
-    position: absolute; left: 2px; top: 3px; bottom: 3px; width: 4px; border-radius: 2px;
-    background: #0b141c; border: 1px solid #28445c; overflow: hidden;
-}
-.bb-task-progress > div {
-    position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(0deg, #2d7dd2, #6fd6ff);
-}
-.bb-task-arrow {
-    position: absolute; left: -12px; top: 50%; transform: translateY(-50%); color: #6cf; font-size: 10px;
-    pointer-events: none; animation: bb-arrow-left 1.1s ease-in-out infinite;
-}
-@keyframes bb-arrow-left {
-    0%, 100% { transform: translate(2px, -50%); opacity: 0.35; }
-    50% { transform: translate(-2px, -50%); opacity: 1; }
-}
-/* Free capacity: same size as a task. */
-.bb-slot { flex: 0 0 auto; width: 74px; height: 34px; border: 1px solid #26313b; border-radius: 6px; background: #0b0f13; }
-.bb-caret { flex: 0 0 auto; width: 3px; height: 32px; border-radius: 2px; background: #6cf; box-shadow: 0 0 8px #6cf; animation: bb-caret 1s ease-in-out infinite; }
-@keyframes bb-caret { 50% { opacity: 0.35; } }
-.bb-placeholder {
-    flex: 0 0 auto; border: 2px dashed #6cf; border-radius: 6px; background: #13212d;
-    display: flex; align-items: center; justify-content: center;
-}
-.bb-placeholder img { opacity: 0.55; }
-.bb-ph-thing { width: 38px; height: 36px; }
-.bb-ph-task { width: 74px; height: 34px; }
 .bb-ghost {
     position: fixed; z-index: 2000; pointer-events: none; opacity: 0.92; transform: scale(1.08);
     box-shadow: 0 8px 20px #000c; margin: 0;
 }
 .bb-ghost.bb-ghost-cancel { opacity: 0.5; }
-.bb-ghost.bb-ghost-blocked { border-color: #f55 !important; }
 body.bb-dragging, body.bb-dragging * { cursor: grabbing !important; }
 
-/* Hover / drop menu above the bar */
+/* The right-clicked thing's menu: at the top of the left panel (#bb-menu-host), its stats block under it. */
 .bb-menu {
-    position: fixed; z-index: 900; width: 300px; max-width: calc(100vw - 12px);
-    display: flex; flex-direction: column; gap: 4px; padding: 6px;
-    background: #10161d; border: 1px solid #3c5368; border-radius: 8px; box-shadow: 0 10px 28px #000b;
+    display: flex; flex-direction: column; gap: 4px; padding: 5px;
+    flex: 0 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
+    background: #10161d; border-bottom: 1px solid #2a3a48;
     font-size: 11px; color: #d8e4ef;
 }
-.bb-menu::after {
-    content: ''; position: absolute; bottom: -7px; left: calc(var(--bb-arrow-x, 50%) - 7px);
-    border: 7px solid transparent; border-bottom: 0; border-top-color: #3c5368;
-}
-.bb-menu-drop { border-color: #4a89c7; }
+.bb-menu[hidden] { display: none; }
 .bb-menu-head { display: flex; align-items: center; gap: 6px; }
 .bb-menu-icon { width: 28px; height: 28px; border: 2px solid #4a4a4a; border-radius: 5px; display: flex; align-items: center; justify-content: center; background: #111; flex: 0 0 auto; }
 .bb-menu-icon.bb-unit, .bb-menu-icon.bb-unit img { border-radius: 50%; }
@@ -193,11 +127,10 @@ body.bb-dragging, body.bb-dragging * { cursor: grabbing !important; }
 .bb-menu-stats { display: flex; justify-content: space-between; gap: 8px; padding: 3px 6px; background: #0b1117; border: 1px solid #1f2d3a; border-radius: 4px; font-variant-numeric: tabular-nums; }
 .bb-menu-stats b { color: #fff; }
 .bb-muted { color: #778; font-weight: normal; }
-.bb-menu-upgrades { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+.bb-menu-upgrades { flex: 0 0 auto; }
 .bb-menu-upgrades > div { margin-top: 0 !important; }
 .bb-menu-section { color: #9cf; margin: 2px 0 3px; display: flex; justify-content: space-between; }
 .bb-menu-note { color: #888; padding: 4px 2px; }
-.bb-menu-hint { color: #778; text-align: center; font-size: 10px; }
 .bb-menu-queue {
     display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: 4px 8px;
     padding: 4px 6px; border: 1px solid #242424; border-radius: 4px; background: #101010;
@@ -214,18 +147,14 @@ body.bb-dragging, body.bb-dragging * { cursor: grabbing !important; }
 }
 .bb-menu-queue-bar > div { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg, #2d7dd2, #49c0ff); }
 .bb-menu-queue-bar > span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 9px; font-weight: bold; color: #d6ecff; text-shadow: 0 1px 1px #000; }
-.bb-menu-actions { display: flex; flex-direction: column; gap: 3px; }
-.bb-menu-actions:empty { display: none; }
+/* Select: [One] [Idle n] [All n], one line. */
+.bb-menu-actions { display: flex; align-items: center; gap: 4px; }
+.bb-menu-actions > .bb-menu-btn { flex: 1 1 0; justify-content: center; gap: 4px; }
+.bb-menu-sec[hidden] { display: none; }
 .bb-menu-btn {
-    display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 4px 8px;
+    display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 3px 6px;
     background: #182029; border: 1px solid #34495c; border-radius: 4px; color: #dce9f7; font: inherit; cursor: pointer; text-align: left;
 }
 .bb-menu-btn:hover { background: #22303d; border-color: #4a89c7; }
 .bb-off { opacity: 0.4; pointer-events: none; }
 
-.bb-menu-drop { width: 380px; }
-.bb-menu-task-head { display: flex; justify-content: space-between; gap: 8px; color: #8dc6ff; font-weight: bold; }
-.bb-menu-task { padding: 4px; border: 1px solid #242424; border-radius: 4px; background: #101010; display: flex; flex-direction: column; gap: 2px; }
-.bb-menu-task-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; white-space: nowrap; }
-.bb-menu-task-name { display: flex; align-items: center; gap: 4px; color: #bbb; }
-.bb-menu-task-name button[disabled] { opacity: 0.35; cursor: default !important; }

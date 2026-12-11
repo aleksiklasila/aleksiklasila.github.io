@@ -5,8 +5,8 @@
 const assert = require('node:assert/strict');
 const H = require('./net-harness.cjs');
 
-const ACTIONS = ['place', 'move', 'attackMove', 'attack', 'attackBuilding', 'stop', 'hold', 'queueUnit', 'queueWorker', 'queueResearch',
-    'workerAssign', 'setRally', 'resign', 'forceResignTeam', 'dequeueUnit', 'dequeueWorker', 'dequeueResearch', 'moveResearch',
+const ACTIONS = ['place', 'move', 'attackMove', 'attack', 'attackBuilding', 'stop', 'hold', 'queueUnit', 'queueWorker', 'buyResearch',
+    'workerAssign', 'setRally', 'resign', 'forceResignTeam', 'dequeueUnit', 'dequeueWorker',
     'markSalvage', 'setSalvage', 'setAutoUpgrade', 'setAutoStack', 'setBuildEnabled', 'setQueueEnabled', 'setAutoResearch',
     'killUnit', 'resizeUnitGroup', 'towerTarget', 'explode', '', '__proto__', 'constructor', 'toString'];
 
@@ -74,7 +74,7 @@ function armHostile(guest, fn) {
     const snapshotVictim = () => host.eval(`JSON.stringify({
         units: units.filter(u => u.owner === 0).map(u => [u.id, !!u.holdPosition, u.commandState, u.forcedAttackTarget]).sort((a, b) => a[0] - b[0]),
         buildings: [...towers, ...barracks, ...collectorSpawners].filter(b => b.owner === 0).map(b => [b.gx, b.gy, !!b.markedForSalvage, b.autoUpgradeEnabled, b.autoStackEnabled, b.buildEnabled, b.queueEnabled, b.rallyX, b.rallyY, (b.spawnQueue || []).length, b.preferredTargetSpec ? 1 : 0]),
-        research: JSON.stringify(players[0].researchQueue || []), resigned: [...resignedTeams]
+        research: JSON.stringify(players[0].researchLevels || null), resigned: [...resignedTeams]
     })`);
     const before = snapshotVictim();
     const b0 = victim.buildings;
@@ -91,9 +91,9 @@ function armHostile(guest, fn) {
             { action: 'setAutoUpgrade', gx: b.gx, gy: b.gy, enabled: false }, { action: 'setAutoStack', gx: b.gx, gy: b.gy, enabled: false },
             { action: 'setBuildEnabled', gx: b.gx, gy: b.gy, enabled: false }, { action: 'setQueueEnabled', gx: b.gx, gy: b.gy, enabled: false },
             { action: 'setRally', gx: b.gx, gy: b.gy, targetX: 5, targetY: 5 }, { action: 'dequeueUnit', gx: b.gx, gy: b.gy, count: 99 },
-            { action: 'dequeueWorker', gx: b.gx, gy: b.gy, count: 99 }, { action: 'dequeueResearch', gx: b.gx, gy: b.gy, count: 99 },
+            { action: 'dequeueWorker', gx: b.gx, gy: b.gy, count: 99 }, { action: 'buyResearch', stats: [['unit', 'norm', 'atk']], to: 99 },
             { action: 'setAutoResearch', gx: b.gx, gy: b.gy, enabled: false }, { action: 'queueUnit', gx: b.gx, gy: b.gy, count: 5 },
-            { action: 'moveResearch', task: ['unit', 'norm', 'atk', 1], before: ['unit', 'fast', 'speed', 1] }
+            { action: 'buyResearch', stats: [['unit', 'fast', 'speed'], 7, null, ['x']], to: 'x' }
         ]),
         { action: 'towerTarget', towerCoords: b0, target: { type: 'unit', id: victim.units[0] } },
         { action: 'forceResignTeam', targetTeam: 0 }, { action: 'forceResignTeam', targetTeam: 1 }
