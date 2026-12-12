@@ -124,3 +124,52 @@
 2026-12-12T10:59:40.702Z START 61/85 regression-multiplayer-tick-messages
 2026-12-12T11:00:01.411Z DONE regression-multiplayer-tick-messages PASS exit=0 20.7s
 2026-12-12T11:00:01.426Z START 62/85 regression-multiplayer-ui-fuzz
+2026-12-12T11:02:27.577Z DONE regression-multiplayer-ui-fuzz PASS exit=0 146.2s
+2026-12-12T11:02:27.593Z START 63/85 regression-multiplayer-worker-hang
+2026-12-12T11:03:50.917Z DONE regression-multiplayer-worker-hang PASS exit=0 83.3s
+2026-12-12T11:03:50.938Z START 64/85 regression-multiplayer-worker-lost
+2026-12-12T11:04:48.576Z DONE regression-multiplayer-worker-lost PASS exit=0 57.7s
+2026-12-12T11:04:48.592Z START 65/85 regression-page-boost-tables
+2026-12-12T11:05:03.885Z DONE regression-page-boost-tables PASS exit=0 15.3s
+2026-12-12T11:05:03.900Z START 66/85 regression-parallel-kernels
+2026-12-12T11:05:28.901Z DONE regression-parallel-kernels PASS exit=0 25.0s
+2026-12-12T11:05:28.920Z START 67/85 regression-research-points
+2026-12-12T11:05:50.058Z DONE regression-research-points PASS exit=0 21.2s
+2026-12-12T11:05:50.117Z START 68/85 regression-resource-density-network
+2026-12-12T11:06:03.252Z DONE regression-resource-density-network PASS exit=0 13.2s
+2026-12-12T11:06:03.266Z START 69/85 regression-scene-orders
+2026-12-12T11:06:29.685Z DONE regression-scene-orders PASS exit=0 26.4s
+2026-12-12T11:06:29.701Z START 70/85 regression-shared-frame-ownership
+2026-12-12T11:06:49.123Z DONE regression-shared-frame-ownership PASS exit=0 19.4s
+2026-12-12T11:06:49.139Z START 71/85 regression-shrine
+2026-12-12T11:07:18.942Z DONE regression-shrine PASS exit=0 29.8s
+2026-12-12T11:07:18.959Z START 72/85 regression-sim-frame-replica
+2026-12-12T11:07:38.665Z DONE regression-sim-frame-replica PASS exit=0 19.7s
+2026-12-12T11:07:38.680Z START 73/85 regression-sim-worker-failure
+2026-12-12T11:08:00.267Z DONE regression-sim-worker-failure PASS exit=0 21.6s
+2026-12-12T11:08:00.282Z START 74/85 regression-solo-snapshot
+2026-12-12T11:08:23.796Z DONE regression-solo-snapshot PASS exit=0 23.5s
+2026-12-12T11:08:23.813Z START 75/85 regression-spatial-index-builds
+2026-12-12T11:10:36.357Z DONE regression-spatial-index-builds PASS exit=0 132.6s
+2026-12-12T11:10:36.373Z START 76/85 regression-unit-collision-smoothness
+2026-12-12T11:11:23.898Z DONE regression-unit-collision-smoothness PASS exit=0 47.5s
+2026-12-12T11:11:23.916Z START 77/85 regression-void-multiplayer
+2026-12-12T11:15:53.761Z DONE regression-void-multiplayer PASS exit=0 269.9s
+2026-12-12T11:15:53.785Z START 78/85 regression-work-snapshot
+2026-12-12T11:16:04.648Z DONE regression-work-snapshot PASS exit=0 10.9s
+2026-12-12T11:16:04.664Z START 79/85 regression-worker-created-start
+2026-12-12T11:16:21.861Z DONE regression-worker-created-start PASS exit=0 17.2s
+2026-12-12T11:16:21.922Z START 80/85 regression-worker-walk
+2026-12-12T11:19:09.076Z DONE regression-worker-walk PASS exit=0 167.2s
+2026-12-12T11:19:09.098Z START 81/85 chaos-helpers
+2026-12-12T11:31:51.513Z DONE chaos-helpers PASS exit=0 762.4s
+2026-12-12T11:31:51.541Z START 82/85 soak-300
+2026-12-12T11:50:47.044Z DONE soak-300 PASS exit=0 1135.5s
+2026-12-12T11:50:47.096Z START 83/85 extremes-gc
+2026-12-12T12:05:49.295Z DONE extremes-gc PASS exit=0 902.2s
+2026-12-12T12:05:49.316Z START 84/85 extremes-dk4
+2026-12-12T12:18:38.386Z DONE extremes-dk4 PASS exit=0 769.1s
+2026-12-12T12:18:38.460Z START 85/85 browser-pop-limit-menu.browser
+2026-12-12T12:19:18.992Z DONE browser-pop-limit-menu.browser PASS exit=0 40.6s
+2026-12-12T12:19:19.007Z ALL DONE 85/85 passed
+exit 0

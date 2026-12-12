@@ -13702,3 +13702,8 @@ every count bar (spawn and queue sliders too). Now:
 
 `static-panel-edge.test` adds the user's sequence (a second slider, released 3 levels past its reach: the 2 levels
 the R covers bought, the slider and its label there). It failed before the fix (`buys: 0`).
+Full functional run (`run-full.cjs --functional --headed`): 254 of 339 passed the first time. 84 node multiplayer jobs failed
+on one cause: the popup's research block, made at every match start, threw in the harness's page (no 2D context,
+no parsed markup, no `Element.after`). Now `getItemThumbnail` gives no picture without a context, `infoResearchStaticMake`
+stops without markup and the popup host is placed with `insertBefore`. `pop-limit-menu.browser` ignores Edge's
+compute-pressure console line. The 85 rerun: 85 of 85 passed, so 339 of 339.
