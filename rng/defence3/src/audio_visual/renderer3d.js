@@ -4,7 +4,7 @@
     // (SIM_SF_RESEARCH_TASK). A unit's is 65536 (SIM_UF_GHOST).
     const STRUCT_GHOST_FLAG = 4194304;
     const COLUMN_BAKE_WORKER_URL = typeof document !== 'undefined' && document.currentScript?.src
-        ? new URL('renderer3d-lod-worker.js?v=20261204-tw2',document.currentScript.src).href : null;
+        ? new URL('renderer3d-lod-worker.js?v=20261212-pm',document.currentScript.src).href : null;
     // (Bake workers at once: each has its own offscreen WebGL context.)
     const COLUMN_BAKE_WORKERS = Math.max(1, Math.min(6, ((typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4) >> 1));
     // (noWait: its status not asked now, which waits for the compile: the program's link reports it.)
@@ -363,7 +363,8 @@
             const gl = this.gl;
             gl.bindTexture(gl.TEXTURE_2D, this.staging);
             gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-            gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+            // (Premultiplied, as upload() stores them: the same upload path.)
+            gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
             for (const c of canvases) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, c);
         }
 
@@ -458,7 +459,13 @@
             const gl = this.gl;
             gl.bindTexture(gl.TEXTURE_2D, this.staging);
             gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-            gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+            // Premultiplied, so the mips average colour by coverage: straight
+            // alpha averaged the black of transparent texels into every edge
+            // texel, and coarse mips (middle zoom) put a dark band about a
+            // screen pixel wide around every panel shape (a field of 10-30 px
+            // panels went ~20% darker than close up or far away). The
+            // samplers un-premultiply.
+            gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
             gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, source);
             gl.generateMipmap(gl.TEXTURE_2D);
             if (this.savedReadFramebuffer === undefined) this.savedReadFramebuffer = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
@@ -3072,12 +3079,14 @@
                     vec3 functionalSideColor = vSideColor * shade;
                     vec2 topUv = vec2(vUv.x, 1.0 - vUv.y);
                     vec4 topSample = texture(uTopTexture, topUv);
+                    topSample.rgb /= max(topSample.a, .001); // (premultiplied textures)
                     bool topFace = surfaceNormal.y > 0.8;
                     vec2 sideUv = topUv;
                     if (vShape > 0.5) {
                         sideUv.x = fract(sideUv.x + (vSideAngle / TWO_PI));
                     }
                     vec4 sideSample = uHasSideTexture > 0.5 ? texture(uSideTexture, sideUv) : vec4(0.0);
+                    sideSample.rgb /= max(sideSample.a, .001);
                     vec3 finalColor = functionalSideColor;
                     if (topFace) {
                         finalColor = mix(playerSideColor, topSample.rgb * shade, clamp(topSample.a, 0.0, 1.0));
@@ -3654,6 +3663,7 @@
                 uniform sampler2D uTopTexture;
                 uniform highp sampler2DArray uAtlas;
                 uniform float uUseAtlas;
+                uniform float uBakedPanel; // (1 in the LOD worker's bakes: see the panel branch)
                 uniform sampler2D uSideTexture;
                 uniform float uHasSideTexture;
                 layout(location=0) out vec4 outColor;
@@ -3685,16 +3695,39 @@
                         base = vColor;
                         if (vStatusLayer >= 0.0) {
                             vec4 icon = texture(uAtlas, vec3(vUv, vStatusLayer));
-                            base = mix(base, icon.rgb, icon.a);
+                            base = mix(base, uBakedPanel > .5 ? icon.rgb : icon.rgb / max(icon.a, .001), icon.a);
                         }
                     } else if (vSurface == 4) {
-                        // Preserve thin sprite strokes without disabling distant mipmaps.
                         // Exact 2D panels come from the shared sprite atlas (one
                         // draw for every panel); uUseAtlas is uniform per draw.
-                        vec4 texel = uUseAtlas > .5 ? texture(uAtlas, vec3(vUv, vLayer)) : texture(uTopTexture, vUv);
-                        // Transparent sprite padding must not turn into a pale plaque.
-                        if (texel.a < .1) discard;
-                        base = mix(vec3(.055,.065,.08), texel.rgb, texel.a);
+                        // Live models: premultiplied texels (every mip keeps the true colour
+                        // and coverage), cut at half coverage: the panel's own colour where it
+                        // covers the pixel, what is under it elsewhere, so a panel and what
+                        // shows around it average alike at any size. (Mixing partly covered
+                        // texels toward dark, as before, put a dark band ~1 screen pixel wide
+                        // around every panel shape: a hairline close up, a large part of a
+                        // 10-30 px panel, so fields went ~20% darker at middle zoom than close
+                        // up or far away.) Mips coarser than 3 (12 texels a 96-texel panel)
+                        // are not used: below that a margin of a few texels averages over
+                        // half covered, and the panel filled its whole quad (gaps between
+                        // buildings went yellow, +12%). Middle models end at ~6 px, where
+                        // level 3 is only 2x minified.
+                        // Bakes (uBakedPanel, the LOD worker) keep the straight-alpha mix
+                        // toward dark: the far sprites' look, with farGrow, was matched to
+                        // the close models that way.
+                        vec4 texel;
+                        if (uBakedPanel > .5) {
+                            texel = uUseAtlas > .5 ? texture(uAtlas, vec3(vUv, vLayer)) : texture(uTopTexture, vUv);
+                            if (texel.a < .1) discard;
+                            base = mix(vec3(.055,.065,.08), texel.rgb, texel.a);
+                        } else {
+                            vec2 ts = uUseAtlas > .5 ? vec2(textureSize(uAtlas, 0).xy) : vec2(textureSize(uTopTexture, 0));
+                            vec2 gx = dFdx(vUv) * ts, gy = dFdy(vUv) * ts;
+                            float bias = min(0., 3. - .5 * log2(max(max(dot(gx, gx), dot(gy, gy)), 1e-8)));
+                            texel = uUseAtlas > .5 ? texture(uAtlas, vec3(vUv, vLayer), bias) : texture(uTopTexture, vUv, bias);
+                            if (texel.a < .5) discard;
+                            base = texel.rgb / texel.a;
+                        }
                     }
                     // 2.5D / 3.5D: its owner's colour over the whole model.
                     if (uTeamOnly > .5) { base = vColor; glowing = false; }
@@ -3725,7 +3758,7 @@
             for (const [k, n] of [['inkScale', 'InkScale'], ['coverageFade', 'CoverageFade'], ['animationMode', 'AnimationMode'], ['rig', 'Rig'], ['time', 'Time'],
                 ['layerAlpha', 'LayerAlpha'], ['flyTime', 'FlyTime'], ['walkSurface', 'WalkSurface'], ['walkSurfaceBounds', 'WalkSurfaceBounds'],
                 ['followWalkSurface', 'FollowWalkSurface'], ['isFlying', 'IsFlying'], ['isUnit', 'IsUnit'], ['viewProjection', 'ViewProjection'],
-                ['topTexture', 'TopTexture'], ['atlas', 'Atlas'], ['useAtlas', 'UseAtlas'], ['sideTexture', 'SideTexture'], ['hasSideTexture', 'HasSideTexture'], ['teamOnly', 'TeamOnly']]) U[k] = gl.getUniformLocation(program, 'u' + n);
+                ['topTexture', 'TopTexture'], ['atlas', 'Atlas'], ['useAtlas', 'UseAtlas'], ['sideTexture', 'SideTexture'], ['hasSideTexture', 'HasSideTexture'], ['teamOnly', 'TeamOnly'], ['bakedPanel', 'BakedPanel']]) U[k] = gl.getUniformLocation(program, 'u' + n);
             return U;
         }
         // The figure program for the units' middle-distance models drawn from
@@ -4695,7 +4728,7 @@
                 if (cached.version === version && sameSize) return cached.texture;
                 this.gl.bindTexture(this.gl.TEXTURE_2D, cached.texture);
                 this.gl.pixelStorei(this.gl.UNPACK_FLIP_Y_WEBGL, true);
-                this.gl.pixelStorei(this.gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+                this.gl.pixelStorei(this.gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
                 if (!sameSize) {
                     this.gl.texImage2D(this.gl.TEXTURE_2D, 0, this.gl.RGBA, this.gl.RGBA, this.gl.UNSIGNED_BYTE, sourceCanvas);
                 } else {
@@ -4723,7 +4756,8 @@
                 }
             }
             this.gl.pixelStorei(this.gl.UNPACK_FLIP_Y_WEBGL, true);
-            this.gl.pixelStorei(this.gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+            // (Premultiplied, as the sprite atlas: its samplers un-premultiply.)
+            this.gl.pixelStorei(this.gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
             this.gl.texImage2D(this.gl.TEXTURE_2D, 0, this.gl.RGBA, this.gl.RGBA, this.gl.UNSIGNED_BYTE, sourceCanvas);
             if (mipmapped) this.gl.generateMipmap(this.gl.TEXTURE_2D);
             this.topTextureCache.set(key, { texture, version, mipmapped, width: sourceCanvas.width, height: sourceCanvas.height, lastUsedFrame: this.textureFrame });
@@ -7153,6 +7187,7 @@
                         vec4 layered = texture(atlas, vec3(uv, max(spriteLayer, 0.)));
                         vec4 single = texture(sprite, uv);
                         vec4 texel = spriteLayer >= 0. ? layered : spriteLayer > -1.5 ? single : vec4(1.);
+                        texel.rgb /= max(texel.a, .001); // (premultiplied textures; blended as straight alpha)
                         // 2.5D: the tint is its owner's colour (FlatSpriteBatch),
                         // over the sprite's shape and shading.
                         // (A negative alpha marks a sprite that keeps its own
