@@ -441,7 +441,7 @@ function bindCountBarEvents() {
         // but the gesture still sets every stat to that target.
         if (input && input.isConnected && input.parentElement.querySelector('.count-other-thumb')) {
             input.dispatchEvent(new Event('change', { bubbles: true }));
-        }
+        } else if (input && input.isConnected && input._originalOutput !== undefined) countBarSettle(input);
         if (countTooltipInput && (!countTooltipInput.isConnected || !countTooltipInput.matches(':hover'))) hideCountTooltip();
     }, 0), true);
     document.addEventListener('pointercancel', () => { release(); hideCountTooltip(); }, true);
@@ -491,13 +491,35 @@ function bindCountBarEvents() {
             delete input._originalOutput;
         }
         input.parentElement.classList.remove('count-dragging');
+        countBarCachesDrop(input);
         release();
         commitCountBar(input);
         refreshCountControlPanels();
         syncCountSliderValues(document);
         if (countTooltipInput && !countTooltipInput.isConnected) hideCountTooltip();
     });
-    document.addEventListener('focusout', ev => { if (isSlider(ev.target)) { release(); hideCountTooltip(); } });
+    // (Only the bar pressed: pressing a second slider takes the focus from the first one pressed, and releasing the
+    // second then let a refresh write its old level back before the release, so no change and no buy.)
+    document.addEventListener('focusout', ev => { if (isSlider(ev.target) && ev.target === activeCountBar) { release(); hideCountTooltip(); } });
+}
+
+// A drag writes the label, the position and the value text itself: the static panels' write caches
+// (info_panel_static.js _ipsText / _ipsAttr / _iprBar's _css) no longer match, so their next write is made whole.
+function countBarCachesDrop(input) {
+    const ctl = input.parentElement, out = ctl && ctl.querySelector('output');
+    input._a = undefined;
+    if (ctl) { ctl._css = undefined; ctl._a = undefined; }
+    if (out) out._t = undefined;
+}
+// A press let go with no change (released at its level): the label, class and thumb as before it.
+function countBarSettle(input) {
+    const ctl = input.parentElement, out = ctl.querySelector('output');
+    if (input._originalOutput !== undefined) { if (out) out.textContent = input._originalOutput; delete input._originalOutput; }
+    ctl.classList.remove('count-dragging');
+    countBarCachesDrop(input);
+    const ahead = input._ahead && localOrderShownAhead(input._ahead.at, input._ahead.tick, RESEARCH_AHEAD_MS) ? input._ahead.target : null;
+    input.value = ahead === null ? input.getAttribute('value') : String(ahead);
+    positionCountSliderLabel(input);
 }
 
 function syncCountSliderValues(root) {

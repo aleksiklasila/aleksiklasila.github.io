@@ -108,3 +108,19 @@
 2026-12-12T10:17:56.326Z START 53/85 regression-multiplayer-snapshot
 2026-12-12T10:18:44.848Z DONE regression-multiplayer-snapshot PASS exit=0 48.5s
 2026-12-12T10:18:44.869Z START 54/85 regression-multiplayer-soak
+2026-12-12T10:27:17.703Z DONE regression-multiplayer-soak PASS exit=0 512.9s
+2026-12-12T10:27:17.727Z START 55/85 regression-multiplayer-split-heal
+2026-12-12T10:27:33.494Z DONE regression-multiplayer-split-heal PASS exit=0 15.8s
+2026-12-12T10:27:33.518Z START 56/85 regression-multiplayer-stale-loading
+2026-12-12T10:38:01.453Z DONE regression-multiplayer-stale-loading PASS exit=0 628.0s
+2026-12-12T10:38:01.476Z START 57/85 regression-multiplayer-start-wait
+2026-12-12T10:38:45.668Z DONE regression-multiplayer-start-wait PASS exit=0 44.2s
+2026-12-12T10:38:45.697Z START 58/85 regression-multiplayer-start-warmup
+2026-12-12T10:40:12.180Z DONE regression-multiplayer-start-warmup PASS exit=0 86.5s
+2026-12-12T10:40:12.206Z START 59/85 regression-multiplayer-stuck-recovery
+2026-12-12T10:58:46.720Z DONE regression-multiplayer-stuck-recovery PASS exit=0 1114.5s
+2026-12-12T10:58:46.742Z START 60/85 regression-multiplayer-tick-failure
+2026-12-12T10:59:40.682Z DONE regression-multiplayer-tick-failure PASS exit=0 54.0s
+2026-12-12T10:59:40.702Z START 61/85 regression-multiplayer-tick-messages
+2026-12-12T11:00:01.411Z DONE regression-multiplayer-tick-messages PASS exit=0 20.7s
+2026-12-12T11:00:01.426Z START 62/85 regression-multiplayer-ui-fuzz

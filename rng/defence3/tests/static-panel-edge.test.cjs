@@ -220,6 +220,54 @@ const check = (name, fn) => results.push(Promise.resolve().then(fn).then(() => {
             assert.ok(buy.level > buy.v0, 'level bought');
             assert.equal(buy.value, buy.level, 'the slider at the level');
         });
+        // A second slider pressed (the first one, above, keeps the focus) and released past its reach (the R covers 2
+        // levels, the release is 3 past that): the levels the R covers bought, the slider and its label there. (The
+        // user's report: the thumb's label showed the release, nothing was bought, then it went back. The first
+        // slider's focusout released the second one's press, and a refresh wrote its old level back before the release.)
+        const far = await (async () => {
+            // (The user's report: House picked, its Pop Cap.)
+            const house = page.locator('#research-popup-static .info-research-thing-btn[data-thing-id="building:house"]');
+            if (await house.count()) { await house.click(); await sleep(300); }
+            const pick = () => page.evaluate(() => {
+                const rows = [...document.querySelectorAll('#research-popup-static .ipr-stat .count-slider')].filter(e => e.offsetParent);
+                const low = e => { const sp = JSON.parse(e.dataset.countSpec); return Math.max(...sp.stats.map(x => getPlayerResearchLevel(localPlayerId, x.kind, x.key, x.statKey))) <= 4; };
+                const i = rows.find(e => low(e) && /pop/i.test(e.closest('.ipr-stat').dataset.k)) || rows.find(low);
+                if (!i) return null;
+                document.querySelectorAll('.__far').forEach(e => e.classList.remove('__far')); i.classList.add('__far');
+                const sp = JSON.parse(i.dataset.countSpec), lv = Math.min(...sp.stats.map(x => getPlayerResearchLevel(localPlayerId, x.kind, x.key, x.statKey)));
+                return { k: i.closest('.ipr-stat').dataset.k, stats: sp.stats, v0: lv, cost2: researchCostTo(localPlayerId, sp.stats, lv + 2), cost3: researchCostTo(localPlayerId, sp.stats, lv + 3), n: sp.stats.length };
+            });
+            const p = await pick();
+            if (!p) return { error: 'no slider below R5' };
+            // (R between the costs to +2 and +3, page and worker: the reach is +2.)
+            const R = Math.floor((p.cost2 + p.cost3) / 2);
+            await page.evaluate(R => simClientRequest('debugEval', { expr: 'players[' + localPlayerId + '].researchPoints = ' + R }), R);
+            await page.evaluate(R => { players[localPlayerId].researchPoints = R; window.__buys = 0; }, R);
+            await sleep(500);
+            const sl = page.locator('.__far'), max = Number(await sl.getAttribute('max')), box = await sl.boundingBox();
+            const reach = await page.evaluate(() => { const sp = JSON.parse(document.querySelector('.__far').dataset.countSpec); return researchReachLevel(localPlayerId, sp.stats, getPlayerResearchPoints(localPlayerId)); });
+            const target = Math.min(max, reach + 3);
+            // (Held as a player holds a click: over several ticks' refreshes.)
+            await page.mouse.move(box.x + 2 + (box.width - 4) * target / max, box.y + box.height / 2);
+            await page.mouse.down(); await sleep(250); await page.mouse.up();
+            const seen = [];
+            for (let i = 0; i < 40; i++) {
+                await sleep(100);
+                seen.push(await page.evaluate(() => { const i = document.querySelector('.__far'), sp = JSON.parse(i.dataset.countSpec); return [Number(i.value), Math.min(...sp.stats.map(x => getPlayerResearchLevel(localPlayerId, x.kind, x.key, x.statKey))), i.parentElement.querySelector('output').textContent, i.parentElement.classList.contains('count-dragging')]; }));
+            }
+            const wexpr = 'JSON.stringify([players[__LP__].researchPoints, ' + JSON.stringify(p.stats) + '.map(x => getPlayerResearchLevel(' + '__LP__' + ', x.kind, x.key, x.statKey)), hasOwnedActiveResearchLab(__LP__), researchCostTo(__LP__, ' + JSON.stringify(p.stats) + ', ' + (p.v0 + 1) + ')])';
+            const w = await page.evaluate(e => simClientRequest('debugEval', { expr: e.split('__LP__').join(String(localPlayerId)) }), wexpr);
+            return { ...p, R, reach, target, buys: await page.evaluate(() => window.__buys), end: seen.at(-1), first: seen[0], workerR: w };
+        })();
+        check(`research popup: a second slider released past its reach buys what the R covers ${JSON.stringify(far)}`, () => {
+            assert.ok(!far.error, far.error);
+            assert.equal(far.reach, far.v0 + 2, 'the reach the R was set for');
+            assert.equal(far.buys, 1, 'one buy order');
+            assert.equal(far.end[1], far.reach, 'the levels the R covers bought');
+            assert.equal(far.end[0], far.end[1], 'the slider at the level');
+            assert.equal(far.end[2], 'R' + far.end[1], 'its label the level, not the release');
+            assert.equal(far.end[3], false, 'not left dragging');
+        });
         await page.keyboard.press('Escape');
         await sleep(200);
 

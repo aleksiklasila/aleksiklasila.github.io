@@ -13688,3 +13688,17 @@ Remaining:
 - An order right after a big selection's compaction encodes its ids on the page (14 ms at 250k, `actionIdsEncode`).
   The packer's ids are for the array before the compaction.
 - The lab popup no longer repeats the group's info rows (count, energy, queue, buttons): the info panel beside it has them.
+### Count sliders: a second slider's release was lost (user report)
+
+Pressing a research slider right after pressing another one (House's Pop Cap after any other row) bought nothing: the
+thumb's label showed the release, then went back. count_bars.js released the pressed bar on any slider's `focusout`.
+The press moved the focus away from the slider pressed before, whose focusout released the new press. The next tick's
+refresh wrote the old level back while the button was still down, so the release made no `change` (and no buy). It hit
+every count bar (spawn and queue sliders too). Now:
+- `focusout` releases only the bar being pressed.
+- A press that ends with no change settles the bar (`countBarSettle`): its label, class and thumb as before.
+- A drag drops the static panels' write caches (`countBarCachesDrop`), so their next write is made whole (the stale
+  release label stayed until R changed).
+
+`static-panel-edge.test` adds the user's sequence (a second slider, released 3 levels past its reach: the 2 levels
+the R covers bought, the slider and its label there). It failed before the fix (`buys: 0`).
