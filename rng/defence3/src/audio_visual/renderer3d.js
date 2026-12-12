@@ -4,7 +4,7 @@
     // (SIM_SF_RESEARCH_TASK). A unit's is 65536 (SIM_UF_GHOST).
     const STRUCT_GHOST_FLAG = 4194304;
     const COLUMN_BAKE_WORKER_URL = typeof document !== 'undefined' && document.currentScript?.src
-        ? new URL('renderer3d-lod-worker.js?v=20261212-pm',document.currentScript.src).href : null;
+        ? new URL('renderer3d-lod-worker.js?v=20261213-lod3',document.currentScript.src).href : null;
     // (Bake workers at once: each has its own offscreen WebGL context.)
     const COLUMN_BAKE_WORKERS = Math.max(1, Math.min(6, ((typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4) >> 1));
     // (noWait: its status not asked now, which waits for the compile: the program's link reports it.)
@@ -35,8 +35,10 @@
                     }`;
     // A structure drawn as its middle model rather than its sprite: as big
     // on the screen as uSelMidPx (its tile's footprint, CSS pixels) or more,
-    // each structure's own threshold spread over +/-20% by its tile and kind
-    // (a whole field does not change at once), on the screen (the detail
+    // one threshold for all: the change is one contour of depth across the
+    // view. (Each structure's own threshold, spread over +/-20% by a hash of
+    // its tile, made a field of equal buildings (mines) a speckle of models
+    // and pictures through that band of depth.) On the screen (the detail
     // split's margins). Evaluated per frame in both vertex shaders, the
     // models' and the sprites': every structure is exactly one of the two,
     // at once as the camera moves (the page's selection was held to the
@@ -49,12 +51,6 @@
                     uniform vec4 uSelView;
                     uniform float uSelMidPx;
                     uniform vec2 uSelCss;
-                    float structMidFraction(int gx, int gy, int kind) {
-                        uint h = (uint(gx) * 0x1f123bb5u) ^ (uint(gy) * 0x5f356495u) ^ (uint(kind + 1) * 0x6c8e9cf5u);
-                        h = (h ^ (h >> 16)) * 0x7feb352du;
-                        h = (h ^ (h >> 15)) * 0x846ca68bu;
-                        return float((h ^ (h >> 16)) >> 8) / 16777216.;
-                    }
                     // (One expression, no abs(): ANGLE's D3D11 compiler failed on
                     // this with early returns and abs ("Abs modifier not allowed")
                     // and its unoptimized retry drew no sprites at all.)
@@ -72,7 +68,7 @@
                         vec2 a = max(n.xy, -n.xy);
                         vec2 rise = (top.xy / max(top.w, 1e-6) - n.xy) * uSelCss * .5;
                         float extent = max(.94 * scale, length(rise));
-                        float need = uSelMidPx / (.8 + .4 * structMidFraction(int(floor(p.x)), int(floor(p.y)), kind));
+                        float need = uSelMidPx;
                         return uSelMidPx > 0. && c.w > 0. && top.w > 0. && n.z >= -1. && n.z <= 1. && a.x <= uSelView.y + margin
                             && a.y <= uSelView.z + margin * max(1., edgeHeight) && extent >= need;
                     }`;
@@ -2836,9 +2832,12 @@
             // GUARD has the measurements). With this canvas the browser stays
             // at its fast rate there: three real fullscreen runs on that TV,
             // 22-40 s each, ~118 frames a second throughout, 32 ms to the
-            // presented frame (.claude/real_fullscreen_probe.cjs). ?desync=0: off.
-            let desync = true;
-            try { desync = new URLSearchParams(location.search).get('desync') !== '0'; } catch { }
+            // presented frame (.claude/real_fullscreen_probe.cjs).
+            // Now only with ?desync=1: fullscreen gets its low latency from a copy into a low-latency 2D canvas instead
+            // (renderer.js LOW-LATENCY FULLSCREEN); this one, windowed on the 120 Hz screen, missed ~0.7 frames a second.
+            let desync = false;
+            try { desync = new URLSearchParams(location.search).get('desync') === '1'; } catch { }
+            this.desync = desync;
             this.gl = this.canvas.getContext('webgl2', {
                 desynchronized: desync,
                 alpha: false,
@@ -7830,11 +7829,11 @@
                         // movement and changes to candidate ordering.
                         // Avalanche the seed so neighbouring tiles/IDs do not
                         // form stripes. No random state or per-frame sorting.
-                        let seed=kind ? F.id[s]^0x9e3779b9
-                            : Math.imul(F.gx[s],0x1f123bb5)^Math.imul(F.gy[s],0x5f356495)^Math.imul(F.kind[s]+1,0x6c8e9cf5);
+                        // (Structures: one threshold, as STRUCT_MID_GLSL's, so a field changes along one contour.)
+                        let seed=F.id[s]^0x9e3779b9;
                         seed=Math.imul(seed^(seed>>>16),0x7feb352d);
                         seed=Math.imul(seed^(seed>>>15),0x846ca68b);
-                        const fraction=((seed^(seed>>>16))>>>0)/4294967296;
+                        const fraction=kind?((seed^(seed>>>16))>>>0)/4294967296:.5;
                         const minPixels=(Defence3Renderer3D.midModelPx??12)/(.8+.4*fraction);
                         scores[i]=_detailScore(x,z,size,false,false,minPixels,edgeHeight);
                     }
@@ -8043,7 +8042,7 @@
                 while (w < T.maxSize && Math.ceil(F.cap / w) * 9 > T.maxSize) w *= 2;
                 const rows = Math.max(1, Math.ceil(F.cap / w));
                 if (w > T.maxSize || rows * 9 > T.maxSize) return null;
-                T.cap = F.cap; T.w = w; T.rows = rows; T.frame = null;
+                T.cap = F.cap; T.w = w; T.rows = rows; T.frame = null; T.buf = null;
                 for (const [tex, format, h] of [[T.f, gl.R32F, rows * 9], [T.i, gl.R32I, rows * 2], [T.o, gl.R16I, rows], [T.v, gl.R8UI, rows]]) {
                     gl.bindTexture(gl.TEXTURE_2D, tex);
                     gl.texImage2D(gl.TEXTURE_2D, 0, format, w, h, 0, format === gl.R32F ? gl.RED : gl.RED_INTEGER, format === gl.R32F ? gl.FLOAT : format === gl.R32I ? gl.INT : format === gl.R8UI ? gl.UNSIGNED_BYTE : gl.SHORT, null);
@@ -8059,24 +8058,55 @@
             }
             // (Again when the column buffer changed since the copy: blocks come near as the view moves within a frame.)
             const ug = CS.uploadGen | 0;
+            // (Only the rows of slots written since the last copy (CS.chunkDirty, _colDirty): every slot's 13 columns
+            // copied at each tick were ~2.8 ms of the GPU's tick frame in a 3D view (tick frames over the 8.3 ms of 120
+            // Hz, 2026-12-12). All of them after a full upload, a new allocation or columns that moved in the buffer.)
             if (T.frame !== F || T.fver !== F.ver || T.n !== F.n || T.ug !== ug) {
                 T.ug = ug;
                 const rowsN = Math.max(1, Math.ceil(F.n / T.w));
-                gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, CS.buffer);
-                gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-                gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-                gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-                const bands = [[T.f, ['x', 'y', 'px', 'py', 'r', 'facing', 'prate', 'amount', 'phase'], gl.RED, gl.FLOAT], [T.i, ['id', 'flags'], gl.RED_INTEGER, gl.INT], [T.o, ['owner'], gl.RED_INTEGER, gl.SHORT], [T.v, ['vision'], gl.RED_INTEGER, gl.UNSIGNED_BYTE]];
-                for (const [tex, names, format, type] of bands) {
-                    gl.bindTexture(gl.TEXTURE_2D, tex);
-                    for (let b = 0; b < names.length; b++) {
-                        const offset = CS.offsets.get(names[b]);
-                        if (offset === undefined) { gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null); return null; }
-                        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, b * T.rows, T.w, rowsN, format, type, offset);
-                    }
+                const bands = [[T.f, ['x', 'y', 'px', 'py', 'r', 'facing', 'prate', 'amount', 'phase'], gl.RED, gl.FLOAT, 4], [T.i, ['id', 'flags'], gl.RED_INTEGER, gl.INT, 4], [T.o, ['owner'], gl.RED_INTEGER, gl.SHORT, 2], [T.v, ['vision'], gl.RED_INTEGER, gl.UNSIGNED_BYTE, 1]];
+                const offv = T.offv || (T.offv = new Float64Array(13).fill(-1));
+                let all = T.frame === null || !!CS.allDirty || !CS.chunkDirty || T.buf !== CS.buffer, k = 0;
+                for (const band of bands) for (const name of band[1]) {
+                    const offset = CS.offsets.get(name);
+                    if (offset === undefined) return null;
+                    if (offv[k] !== offset) { offv[k] = offset; all = true; }
+                    k++;
                 }
-                gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
-                T.frame = F; T.fver = F.ver; T.n = F.n;
+                const CD = CS.chunkDirty, cpr = T.w >> 10;
+                // (Runs of rows with a chunk written, [r0, r1).)
+                const runs = T.runs || (T.runs = []);
+                runs.length = 0;
+                if (all) runs.push(0, rowsN);
+                else for (let r = 0; r < rowsN;) {
+                    let dirty = false;
+                    for (let q = r * cpr, e = Math.min(CD.length, q + cpr); q < e && !dirty; q++) dirty = CD[q] !== 0;
+                    if (!dirty) { r++; continue; }
+                    const r0 = r++;
+                    for (; r < rowsN; r++) {
+                        let d = false;
+                        for (let q = r * cpr, e = Math.min(CD.length, q + cpr); q < e && !d; q++) d = CD[q] !== 0;
+                        if (!d) break;
+                    }
+                    runs.push(r0, r);
+                }
+                if (runs.length) {
+                    gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, CS.buffer);
+                    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+                    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+                    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+                    for (const [tex, names, format, type, bpe] of bands) {
+                        gl.bindTexture(gl.TEXTURE_2D, tex);
+                        for (let b = 0; b < names.length; b++) {
+                            const offset = CS.offsets.get(names[b]);
+                            for (let j = 0; j < runs.length; j += 2) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, b * T.rows + runs[j], T.w, runs[j + 1] - runs[j], format, type, offset + runs[j] * T.w * bpe);
+                        }
+                    }
+                    gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
+                }
+                if (CD) CD.fill(0);
+                CS.allDirty = false;
+                T.frame = F; T.fver = F.ver; T.n = F.n; T.buf = CS.buffer;
             }
             return T;
         }
@@ -9119,6 +9149,8 @@
                 const D = (!structure || F.history) && Defence3Renderer3D.partialColumnUploads !== false && F.dirty;
                 let since = D && S.stream === D.stream && S.cap === F.cap && S.seq < D.seq ? S.seq : -1;
                 if (!S.bytes || S.bytes < bytes) { S.bytes=bytes;gl.bufferData(gl.ARRAY_BUFFER,bytes,gl.DYNAMIC_DRAW);since=-1; }
+                // (Units: which 1024-slot chunks were written since the slot textures' last copy, _cmSlotTextures.)
+                if (!structure) { const nc = (F.cap >> 10) + 1; if (!S.chunkDirty || S.chunkDirty.length !== nc) { S.chunkDirty = new Uint8Array(nc); S.allDirty = true; } }
                 // (Units' uploads counted: columnUploadStats.)
                 const stats = !structure ? this.columnUploadStats || (this.columnUploadStats = { frames: 0, full: 0, bytes: 0, calls: 0, ms: 0 }) : { frames: 0, full: 0, bytes: 0, calls: 0, ms: 0 }, t0 = performance.now();
                 stats.frames++;
@@ -9126,8 +9158,8 @@
                 const near = !structure && D && Defence3Renderer3D.nearColumnUploads !== false;
                 if (near && !(S.held && S.held.length === D.cols.length * D.nb)) since = -1;
                 if (since >= 0 && near && S.held && S.held.length === D.cols.length * D.nb) this._columnStoreUploadNear(S, F, D, offsets, stats);
-                else if (since >= 0) this._columnStoreUploadChanged(F, D, since, offsets, stats);
-                else stats.full++;
+                else if (since >= 0) this._columnStoreUploadChanged(F, D, since, offsets, stats, S);
+                else { stats.full++; S.allDirty = true; }
                 if (near && since < 0) {
                     // (All of it uploaded below: held as of this frame, anywhere.)
                     if (!S.held || S.held.length !== D.cols.length * D.nb) { S.held = new Int32Array(D.cols.length * D.nb); S.hb = new Float32Array(D.nb * 4); S.hc = new Int16Array(D.nb * 4); S.vis = new Int32Array(D.nb); S.visStamp = 0; S.prevVis = new Int32Array(D.nb); S.prevN = 0; S.nearVis = new Int32Array(D.nb); }
@@ -9330,7 +9362,7 @@
                         while (k < used && k - e <= gap) { if (ST[base + k] > H[base + k]) e = k + 1; k++; }
                         const s0 = b * B, s1 = Math.min(n, e * B);
                         gl.bufferSubData(gl.ARRAY_BUFFER, off + s0 * bpe, a, s0, s1 - s0);
-                        stats.bytes += (s1 - s0) * bpe; stats.calls++;
+                        stats.bytes += (s1 - s0) * bpe; stats.calls++; this._colDirty(S, s0, s1);
                         for (let x = b; x < e; x++) { H[base + x] = seq; vis[x] = stamp; }
                         b = e;
                     }
@@ -9344,7 +9376,7 @@
                     while (k < nn && NL[k] === NL[k - 1] + 1 && NL[k] - e <= gap) { if (ST[base + NL[k]] > H[base + NL[k]]) { e = NL[k] + 1; je = k + 1; } k++; }
                     const s0 = b * B, s1 = Math.min(n, e * B);
                     gl.bufferSubData(gl.ARRAY_BUFFER, off + s0 * bpe, a, s0, s1 - s0);
-                    stats.bytes += (s1 - s0) * bpe; stats.calls++;
+                    stats.bytes += (s1 - s0) * bpe; stats.calls++; this._colDirty(S, s0, s1);
                     for (let x = b; x < e; x++) H[base + x] = seq;
                     j = je;
                 }
@@ -9441,7 +9473,7 @@
                     while (k < nn && (all ? k : NL[k]) === (all ? k - 1 : NL[k - 1]) + 1 && (all ? k : NL[k]) - e <= gap) { const bk = all ? k : NL[k]; if (ST[base + bk] > H[base + bk]) { e = bk + 1; je = k + 1; } k++; }
                     const s0 = b * B, s1 = Math.min(n, e * B);
                     gl.bufferSubData(gl.ARRAY_BUFFER, off + s0 * bpe, a, s0, s1 - s0);
-                    stats.bytes += (s1 - s0) * bpe; stats.calls++;
+                    stats.bytes += (s1 - s0) * bpe; stats.calls++; this._colDirty(S, s0, s1);
                     for (let x = b; x < e; x++) H[base + x] = seq;
                     j = je;
                 }
@@ -9450,7 +9482,7 @@
             if (S.sa && S.saF === F) for (let j = 0; j < nn; j++) this._columnStaleAgain(S, D, all ? j : NL[j], nb);
             stats.ms += performance.now() - t0;
         }
-        _columnStoreUploadChanged(F, D, since, offsets, stats) {
+        _columnStoreUploadChanged(F, D, since, offsets, stats, S) {
             const gl = this.gl, B = D.block, n = F.n, used = Math.min(D.nb, Math.ceil(n / B)), ST = D.stamps, cols = D.cols;
             const gapBytes = Math.max(0, Defence3Renderer3D.columnUploadGapBytes | 0);
             for (let c = 0; c < cols.length; c++) {
@@ -9464,9 +9496,16 @@
                     const s0 = b * B, s1 = Math.min(n, e * B);
                     gl.bufferSubData(gl.ARRAY_BUFFER, off + s0 * bpe, a, s0, s1 - s0);
                     stats.bytes += (s1 - s0) * bpe; stats.calls++;
+                    this._colDirty(S, s0, s1);
                     b = e;
                 }
             }
+        }
+        // Slots s0..s1 of the units' column buffer written (S.chunkDirty, by 1024 slots; copied by _cmSlotTextures).
+        _colDirty(S, s0, s1) {
+            const D = S && S.chunkDirty;
+            if (!D || s1 <= s0) return;
+            for (let q = s0 >> 10, e = (s1 - 1) >> 10; q <= e; q++) D[q] = 1;
         }
         // The drop shadows of the structures drawn as middle models or
         // sprites (the close ones, renderer.js's detail split, have their

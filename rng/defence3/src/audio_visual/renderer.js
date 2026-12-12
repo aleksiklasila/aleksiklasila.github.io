@@ -431,6 +431,7 @@ function get3DTopTextureCanvas(key, drawFn) {
     let cached = getCached3DExact2DTexture(sig);
     if (cached) return cached;
     let canvas = renderer3dPanelPool.pop();
+    if (canvas) canvas._keep = false;
     if (!canvas) canvas = _new3DPanelCanvas();
     if (!canvas) return null;
     let g = canvas._panelCtx;
@@ -548,7 +549,7 @@ function begin3DTextureFrame() {
     // that an earlier entity just used and rebuilding them on the next frame.
     if (renderer3dExact2DTextureCache.size <= RENDERER3D_EXACT_2D_TEXTURE_CACHE_MAX) return;
     for (let [key, panel] of renderer3dExact2DTextureCache) {
-        if (panel._usedFrame >= renderer3dExactTextureFrame - 2) continue;
+        if (panel._usedFrame >= renderer3dExactTextureFrame - 2 || panel._keep) continue;
         // (Guarded: some tests load parts of this file.)
         if (typeof renderer3dUnitLayer !== 'undefined' && renderer3dUnitLayer && panel._layerPin === renderer3dUnitLayer.version) continue;
         if (typeof renderer3dStaticLayer !== 'undefined' && renderer3dStaticLayer && panel._staticPin === renderer3dStaticLayer.version) continue;
@@ -558,9 +559,13 @@ function begin3DTextureFrame() {
     }
 }
 
+// A bar's fill as a panel's signature has it: the 2D bars are 24 world pixels wide (drawBuildingEnergyProgressBar),
+// so 24 steps, and full apart (a full energy bar is not drawn). (By the panel's 96 texels it was 4 signatures for one
+// picture: a building filling its energy was rasterized again 4 times as often.)
 function quantize3DExactRatio(value, maximum) {
     if (!(maximum > 0)) return 0;
-    return Math.round(Math.max(0, Math.min(1, (Number(value) || 0) / maximum)) * RENDERER3D_TOP_TEXTURE_SIZE);
+    const r = Math.max(0, Math.min(1, (Number(value) || 0) / maximum));
+    return r >= 1 ? 25 : Math.min(24, Math.round(r * 24));
 }
 
 // Each entity's last visual signature lives on it (entity._r3dSig): a
@@ -569,6 +574,14 @@ const renderer3dSignatureScratch = [];
 
 function get3DExact2DVisualSignature(entity, isUnit = false) {
     if (!entity) return '';
+    // (Once a frame: a structure built anew asks for it two or three times (its panel, its cache entry), each ~30
+    // column reads; a first sweep over a base asked hundreds of times a frame. Its inputs do not change within a frame:
+    // ticks are applied between frames.)
+    let memo = entity._r3dSig;
+    // (Structures only: units' are also asked for by the ticks (sim_frame.js _simSignatureHash), between frames.)
+    // (Guarded: some tests load this function alone.)
+    const frame = !isUnit && typeof renderer3dExactTextureFrame === 'number' ? renderer3dExactTextureFrame : -1, mode = typeof renderDimensionMode === 'string' ? renderDimensionMode : '';
+    if (frame >= 0 && memo && memo.frame === frame && memo.isUnit === false && memo.mode === mode) return memo.signature;
     let maxEnergy = Number(entity.maxEnergy)
         || Number(entity.preComputed && entity.preComputed.maxEnergy)
         || Number(entity.preComputedEffective && entity.preComputedEffective.maxEnergy)
@@ -623,11 +636,11 @@ function get3DExact2DVisualSignature(entity, isUnit = false) {
     if (previous && previous.isUnit === isUnit) {
         let same = true, stored = previous.values;
         for (let i = 0; i < n; i++) if (values[i] !== stored[i]) { same = false; break; }
-        if (same) return previous.signature;
+        if (same) { previous.frame = frame; previous.mode = mode; return previous.signature; }
     }
     let stored = values.slice(0, n);
     let signature = stored.join('|');
-    entity._r3dSig = { isUnit, values: stored, signature };
+    entity._r3dSig = { isUnit, values: stored, signature, frame, mode };
     return signature;
 }
 
@@ -672,6 +685,7 @@ let renderer3dPanelRaster = false;
 
 function _rasterize3DPanel(signature, scale, offsetX, offsetY, drawFn) {
     let canvas = renderer3dPanelPool.pop();
+    if (canvas) canvas._keep = false;
     if (!canvas) canvas = _new3DPanelCanvas();
     if (!canvas) return null;
     let g = canvas._panelCtx, size = RENDERER3D_TOP_TEXTURE_SIZE;
@@ -792,12 +806,20 @@ function get3DExact2DFallbackTexture(entity, isUnit) {
 }
 
 // A tile-sized panel (floor items, mines), cached by signature.
+// Under the buildings' raster budget (get3DExact2DTexture): spent, null, and the callers keep their stand-in (the
+// type's plain top texture) and try again on a later frame. (Unbudgeted, a camera's first sweep over a base of floor
+// items and mines rasterized hundreds in one frame: 6-15 ms of its frame.)
 function _get3DExact2DTilePanel(signature, drawFn) {
+    renderer3dExactTextureFallback = false;
     let cached = getCached3DExact2DTexture(signature);
     if (cached) return cached;
+    if (renderer3dExactTextureBuildsRemaining <= 0 || renderer3dExactTextureTimeRemaining <= 0) { renderer3dExactTextureFallback = true; return null; }
+    renderer3dExactTextureBuildsRemaining--;
+    const started = performance.now();
     let size = RENDERER3D_TOP_TEXTURE_SIZE;
     let scale = (size - 8) / TILE;
     let panel = _rasterize3DPanel(signature, scale, size * 0.5 - TILE * 0.5 * scale, size * 0.5 - TILE * 0.5 * scale, drawFn);
+    renderer3dExactTextureTimeRemaining -= performance.now() - started;
     if (!panel) return null;
     // (Its picture's footprint, as a building's panel has it: the tile drawn
     // in 88/96 of the panel, so the panel is 96/88 tiles and the tile one.
@@ -812,7 +834,10 @@ function _get3DExact2DTilePanel(signature, drawFn) {
 function get3DExact2DFloorTexture(item, owner) {
     if (!item) return null;
     let signature = `floor|${Number(owner) || 0}|${get3DExact2DVisualSignature(item)}`;
-    return _get3DExact2DTilePanel(signature, g => drawFloorItem(g, { item, owner }, 0, 0));
+    const panel = _get3DExact2DTilePanel(signature, g => drawFloorItem(g, { item, owner }, 0, 0));
+    if (panel) { _rememberExact2DTexture(item, panel); return panel; }
+    // (The budget spent: its own previous panel while it waits, as a building's.)
+    return renderer3dExactTextureFallback ? get3DExact2DFallbackTexture(item, false) : null;
 }
 
 function get3DExact2DMineTexture(kind, amount) {
@@ -2129,7 +2154,12 @@ let _staticSigPhase = 0, _staticSigTick = -1;
 function _reuseStatic3DObject(target, entity, gx, gy) {
     let entry = entity._r3dStatic;
     let age = entry ? gameTime - entry.tick : -1;
-    if (!entry || entry.dynamic || age < 0 || age >= entry.maxAge
+    // (Waiting for its panel, with no raster left this frame: its object as it is (its stand-in), not built again only
+    // to get the stand-in again. Built anew each frame, a first sweep over a base rebuilt hundreds a frame for a
+    // second while 6 a frame got their panels. Still drawn a frame at a time (dynamic): not in the layer.)
+    const waiting = !!(entry && entry.dynamic && entry.fallback && !entry.moving
+        && (renderer3dExactTextureBuildsRemaining <= 0 || renderer3dExactTextureTimeRemaining <= 0));
+    if (!entry || (entry.dynamic && !waiting) || age < 0 || age >= entry.maxAge
         || entry.view !== renderer3dStaticFrame.view
         || entry.label !== _static3DLabelShown(entity)
         || entry.angle !== entity.angle
@@ -2165,7 +2195,7 @@ function _reuseStatic3DObject(target, entity, gx, gy) {
         entry.litGrid = visibilityGrid;
     }
     target.push(object);
-    _staticReuseHit = true;
+    _staticReuseHit = !waiting;
     return true;
 }
 
@@ -2183,6 +2213,7 @@ function _rememberStatic3DObject(target, entity, gx, gy, fallbackTexture) {
         view: renderer3dStaticFrame.view,
         label: _static3DLabelShown(entity),
         occupied: renderer3dStaticFrame.occupied.has(gy * GRID_W + gx),
+        fallback: !!fallbackTexture, moving: easing || !!getDamageFlashState(entity),
         dynamic: fallbackTexture || easing || !!getDamageFlashState(entity) });
 }
 
@@ -3684,7 +3715,8 @@ function build3DFrameData(flat2d = false) {
 
         if (_reuseStatic3DObject(objects, renderCellItem(cell), x, y)) { _pushStructureActivity(objects, renderCellItem(cell), flat2d); return; }
         let item2DTexture = get3DExact2DFloorTexture(renderCellItem(cell), renderCellValue(cell, 'owner'));
-        let itemStatus = item2DTexture ? null : get3DBuildingTextureStatus(renderCellItem(cell));
+        // (The budget spent and no panel before: the type's plain stand-in, made while the match loaded.)
+        let itemStatus = item2DTexture ? null : renderer3dExactTextureFallback ? R3D_PLAIN_STATUS : get3DBuildingTextureStatus(renderCellItem(cell));
         let isFarmItem = renderCellItem(cell).type === 'farm' || renderCellItem(cell).type === 'astar_farm';
         push3DRenderObject(objects, {
             modelKey: `item_${renderCellItem(cell).type || 'floor'}`,
@@ -3704,7 +3736,7 @@ function build3DFrameData(flat2d = false) {
             topTextureCanvas: item2DTexture || get3DTopTextureForFloorItem(renderCellItem(cell), itemStatus),
             sideTint: get3DDamageFlashTint(renderCellItem(cell), (BASE_CARD_TYPES[renderCellItem(cell).type] || {}).color || get3DRenderOwnerColor(renderCellValue(cell, 'owner')))
         });
-        _rememberStatic3DObject(objects, renderCellItem(cell), x, y, !item2DTexture);
+        _rememberStatic3DObject(objects, renderCellItem(cell), x, y, !item2DTexture || renderer3dExactTextureFallback);
         _pushStructureActivity(objects, renderCellItem(cell), flat2d);
     };
     // Floor items in row-major order. The live tile index lists them, so
@@ -3805,14 +3837,7 @@ function build3DFrameData(flat2d = false) {
             tint: get3DDamageFlashTint(s, get3DRenderOwnerColor(s.owner)),
             alpha: get3DConstructionAlpha(s),
             topTextureKey: spawner2DTexture ? spawner2DTexture._renderer3DExactKey : `spawner:${s.type}:${s.owner}:${spawnerStatus.keySuffix}`,
-            topTextureCanvas: spawner2DTexture || get3DBuildingTopTexture(
-                s.type === 'astar_spawner' ? 'spawner_astar' :
-                    s.type === 'salvager' ? 'spawner_salvager' :
-                        s.type === 'builder_spawner' ? 'spawner_builder' :
-                            s.type === 'healer_spawner' ? 'spawner_healer' :
-                                s.type === 'research' ? 'spawner_research' :
-                                    'spawner_energy',
-                s.owner,
+            topTextureCanvas: spawner2DTexture || get3DBuildingTopTexture(_r3dSpawnerTopKind(s.type), s.owner,
                 { subtype: s.type, status: spawnerStatus, statusKey: spawnerStatus.keySuffix }
             ),
             sideTint: get3DDamageFlashTint(s, (BASE_CARD_TYPES[s.type] || {}).color || get3DRenderOwnerColor(s.owner))
@@ -4494,7 +4519,9 @@ function _cmBaseHeight(A, row, code) {
 function _cmRememberedNear(F, s, x, z, size) {
     return (F.flags[s] & SIM_UF_GHOST) !== 0 && _detailScore(x, z, size, false, false, UNIT_DETAIL_MIN_PX) > 0;
 }
-function _detailScore(x, z, size, flat2d, retained = false, minPixels = UNIT_DETAIL_MIN_PX, height = 1) {
+// (cap: the score's most pixels. Units' 48, so huge units do not shut out smaller neighbours; Infinity for
+// structures, all one size, so the nearest win: _structureDetailScore.)
+function _detailScore(x, z, size, flat2d, retained = false, minPixels = UNIT_DETAIL_MIN_PX, height = 1, cap = 48) {
     const R = renderer3dInstance, M = R.tmpViewProjection;
     const w = M[3] * x + M[7] * .02 + M[11] * z + M[15];
     if (!(w > 0)) return 0;
@@ -4509,7 +4536,7 @@ function _detailScore(x, z, size, flat2d, retained = false, minPixels = UNIT_DET
     if (pixels < minPixels * (retained ? .85 : 1)) return 0;
     // Once a body is clearly readable, huge units must not permanently
     // exclude smaller neighbours. Prefer the view centre for equal sizes.
-    const score = Math.min(pixels, 48) + (retained ? 2 : 0) + .1 / (1 + nx * nx + ny * ny);
+    const score = Math.min(pixels, cap) + (retained ? 2 : 0) + .1 / (1 + nx * nx + ny * ny);
     return score * (Math.abs(nx) <= sx && Math.abs(ny) <= sy ? 1 : .05);
 }
 // The `budget` best positive scores' indices, in index order; of equal
@@ -4592,6 +4619,14 @@ function _detailPickHeap(scores, budget) {
     return heap.sort((a, b) => a - b); // Preserve painter order.
 }
 const STRUCT_DETAIL_BUDGET = 600;
+// A structure's detail score. 3D: its size on screen, uncapped and without a hold for those detailed before, so the
+// budget's cut is one contour of depth across the view (the nearest in detail, the rest in their second form). A
+// per-structure hold (+2, or .85 of the least size, for each one detailed before) left the cut wherever each crossed
+// it while the camera moved: fields of equal buildings (mines) became a speckle of the two forms. 2D: every
+// building is one size, so the hold is the view's (_detailPickFlat) and the least size's .85 stays.
+function _structureDetailScore(gx, gy, flat2d, retained) {
+    return flat2d ? _detailScore(gx + .5, gy + .5, .94, true, retained) : _detailScore(gx + .5, gy + .5, .94, false, false, UNIT_DETAIL_MIN_PX, 1, Infinity);
+}
 // Solid geometry owns its pixels; translucent LODs expose units behind it.
 function _detailWeights(scores, picked, budget) {
     return new Map(picked.map(i => [i,255]));
@@ -4708,7 +4743,7 @@ function _structureDetailSplit(lists, flat2d, bounds, live = true, renderFrame =
         for (const s of _structureDetailCandidates(F, flat2d)) {
             const gx = F.gx[s], gy = F.gy[s], retained = previous?.mask?.[s] ? 1 : 0;
             if (moved || projection.x[s] !== gx || projection.y[s] !== gy || projection.retained[s] !== retained) {
-                projection.scores[s] = _detailScore(gx + .5, gy + .5, .94, flat2d, !!retained);
+                projection.scores[s] = _structureDetailScore(gx, gy, flat2d, !!retained);
                 projection.x[s] = gx; projection.y[s] = gy; projection.retained[s] = retained;
             }
             if (!F.alive[s] || F.kind[s] === 6 || (F.kind[s] < 4 && F.energy[s] <= 0)) continue;
@@ -4749,7 +4784,7 @@ function _structureDetailSplit(lists, flat2d, bounds, live = true, renderFrame =
     for (const L of all) for (const e of L) {
         const x = (e.gx | 0) + .5, z = (e.gy | 0) + .5;
         const light = fullVisibility || e._historyGhost || visibilityGrid[e.gy]?.[e.gx] > 0;
-        P[i++] = light ? _detailScore(x, z, .94, flat2d, previous?.selected.has(e)) : 0;
+        P[i++] = light ? _structureDetailScore(e.gx | 0, e.gy | 0, flat2d, !!previous?.selected.has(e)) : 0;
     }
     const picked = new Set(flat2d ? _detailPickFlat(P, STRUCT_DETAIL_BUDGET, !!previous?.selected.size) : _detailPick(P, STRUCT_DETAIL_BUDGET)), selected = new Set();
     i = 0;
@@ -6881,6 +6916,35 @@ function prewarm3DTopTextures() {
     for (const name of Object.keys(RENDERER3D_STATUS_FACES)) get3DStatusTexture(name);
     for (const type of Object.keys(BASE_UNIT_STATS)) for (let o = 0; o < owners; o++) get3DUnitTopTexture(type, o);
     if (typeof prewarmUnitStatusGlyphs === 'function') prewarmUnitStatusGlyphs();
+    _prewarm3DStandIns();
+}
+// The structures' stand-in tops (their pictures while the exact panels' raster budget is spent and they have no panel
+// of their own yet): one a kind, subtype and team, plain. Made at the first sight of each in play, a camera's first
+// sweep over a base drew a few dozen in one frame (emblems in canvas text: 5-8 ms of a 35-60 ms frame). Kept: never
+// evicted (begin3DTextureFrame), as they are needed again exactly when the budget is spent. The match's teams only.
+function _prewarm3DStandIns() {
+    if (typeof BASE_CARD_TYPES === 'undefined') return;
+    const teams = typeof activeTeamIds !== 'undefined' && Array.isArray(activeTeamIds) && activeTeamIds.length ? activeTeamIds : [];
+    const keep = c => { if (c) c._keep = true; };
+    const angleKey = _quantizeTowerAngleIndex(0);
+    for (const type of Object.keys(BASE_CARD_TYPES)) {
+        const def = BASE_CARD_TYPES[type];
+        if (!def) continue;
+        if (def.target === 'wall') {
+            for (const o of teams) for (const active of type === 'laser' ? [true, false] : [true])
+                keep(get3DBuildingTopTexture('tower', o, { subtype: type, color: def.color, angle: 0, angleKey, active, status: R3D_PLAIN_STATUS, statusKey: '' }));
+        } else if (def.target === 'floor' && _RALLY_SPAWNER_TYPES.has(type) && type !== 'barrack') {
+            keep(get3DWorkshopSignTexture(type));
+            for (const o of teams) keep(get3DBuildingTopTexture(_r3dSpawnerTopKind(type), o, { subtype: type, status: R3D_PLAIN_STATUS, statusKey: '' }));
+        } else if (def.target === 'floor' && type.startsWith('barrack_')) {
+            const unitType = type.slice(8);
+            for (const o of teams) keep(get3DBuildingTopTexture('barrack', o, { subtype: unitType, color: (BASE_UNIT_STATS[unitType] || BASE_UNIT_STATS.norm).color, status: R3D_PLAIN_STATUS, statusKey: '' }));
+        } else if (def.target === 'floor') keep(get3DTopTextureForFloorItem({ type }, R3D_PLAIN_STATUS));
+    }
+}
+function _r3dSpawnerTopKind(type) {
+    return type === 'astar_spawner' ? 'spawner_astar' : type === 'salvager' ? 'spawner_salvager' : type === 'builder_spawner' ? 'spawner_builder'
+        : type === 'healer_spawner' ? 'spawner_healer' : type === 'research' ? 'spawner_research' : 'spawner_energy';
 }
 // The first big selection and its deselect, while the match loads (under its overlay, before play): every unit and
 // building the player owns selected for a few drawn frames (the selection panel's first apply, its outline's draws,
@@ -6961,6 +7025,109 @@ function _maybePrewarm3DView(renderer3d) {
     }
 }
 
+// The match's views drawn once while it loads (under its overlay, before play): the camera over the map's structures,
+// densest parts first, a frame a view, for up to VIEW_SWEEP_MS. What a view's first sight makes is made then: the
+// structures' scene objects and panels (6 a frame, the rest their stand-ins), the GPU images, the code's compiled
+// paths. (VIEW_SWEEP_MS: of its frames' own build and draw time.) In play, a camera's first sweep over a base had 6-13 frames over 33 ms (max 40-80 ms); later sweeps none.
+// The camera is set for the frame only (_viewSweepRestore after it): the player's camera is not moved. Once a match
+// (main.js startGame resets it).
+const VIEW_SWEEP_MS = 2500, VIEW_SWEEP_ZOOM = 1.2;
+let _viewSweep = null, _viewSweepSaved = null;
+function viewSweepReset() { _viewSweep = null; }
+// (Whether the overlay's hide should wait for it: as selectionPrewarmBusy, until ~4 s pass with no frame drawn.)
+function viewSweepBusy() {
+    const P = _viewSweep;
+    if (!P || P.done || !gameStarted) return false;
+    const now = performance.now();
+    if (!P.t0) P.t0 = now;
+    if (now - Math.max(P.t0, P.last || 0) > 4000) { P.done = true; return false; }
+    return true;
+}
+function _viewSweepPlan(zoom) {
+    const vw = Math.max(TILE, viewW / Math.max(0.05, zoom)), vh = Math.max(TILE, viewH / Math.max(0.05, zoom));
+    const cw = Math.max(4, Math.floor(vw / TILE)), ch = Math.max(4, Math.floor(vh / TILE));
+    const nx = Math.ceil(GRID_W / cw), ny = Math.ceil(GRID_H / ch), count = new Uint32Array(nx * ny);
+    const add = (gx, gy) => { if (gx >= 0 && gy >= 0 && gx < GRID_W && gy < GRID_H) count[Math.floor(gy / ch) * nx + Math.floor(gx / cw)]++; };
+    for (const L of [towers, barracks, collectorSpawners, goldMines, astarMines]) for (const s of L) if (s) add(s.gx | 0, s.gy | 0);
+    if (typeof getCellItemsRowMajor === 'function') for (const it of getCellItemsRowMajor()) if (it) add(it.gx | 0, it.gy | 0);
+    const cells = [];
+    for (let i = 0; i < count.length; i++) if (count[i] > 0) cells.push(i);
+    cells.sort((a, b) => count[b] - count[a] || a - b);
+    // (Camera positions: its top-left, a cell's view centred on the cell.)
+    return cells.map(i => [((i % nx) + 0.5) * cw * TILE - vw / 2, (Math.floor(i / nx) + 0.5) * ch * TILE - vh / 2]);
+}
+function _maybeViewSweep() {
+    _viewSweepSaved = null;
+    const P = _viewSweep || (_viewSweep = { stage: 0, done: false });
+    if (P.done || !gameStarted) return;
+    P.last = performance.now();
+    const overlay = document.getElementById('match-load-overlay');
+    if (!overlay || overlay.style.display === 'none') { P.done = true; return; }
+    if (typeof simClientWorldReady === 'function' && !simClientWorldReady()) return;
+    if (typeof simClientCurrentUnitVis === 'function' && !simClientCurrentUnitVis()) return;
+    if (P.stage === 0) {
+        // (At a zoom where structures are drawn as their near models (UNIT_DETAIL_MIN_PX), whatever the start view's.)
+        P.zoom = Math.max(camera.zoom, VIEW_SWEEP_ZOOM);
+        try { P.views = _viewSweepPlan(P.zoom); } catch (err) { P.done = true; console.warn('[renderer] view sweep:', err && err.message || err); return; }
+        P.stage = 1; P.i = 0; P.start = performance.now(); P.spent = 0; P.at = [];
+    }
+    // (Its own frames' time: the other load-time prewarms share the first frames (the panel pool's, ~1.5 s).)
+    if (P.i >= P.views.length || P.spent > VIEW_SWEEP_MS) { P.done = true; P.shown = P.i; return; }
+    const [x, y] = P.views[P.i++];
+    P.at.push(Math.round(performance.now() - P.start));
+    _viewSweepSaved = { x: camera.x, y: camera.y, zoom: camera.zoom, t: performance.now() };
+    camera.x = x; camera.y = y; camera.zoom = P.zoom;
+}
+function _viewSweepRestore() {
+    if (!_viewSweepSaved) return;
+    camera.x = _viewSweepSaved.x; camera.y = _viewSweepSaved.y; camera.zoom = _viewSweepSaved.zoom;
+    if (_viewSweep) _viewSweep.spent += performance.now() - _viewSweepSaved.t;
+    _viewSweepSaved = null;
+}
+
+// LOW-LATENCY FULLSCREEN. In fullscreen each frame is copied into a low-latency (desynchronized) 2D canvas over the
+// WebGL one, which is hidden then; windowed, the WebGL canvas is shown as it is. Why: in fullscreen on a display slower
+// than the browser's frame clock (the 60 Hz TV beside the 120 Hz screen) the browser's own presentation drops to the
+// display's rate ~5.5 s in, its frame queue full: 64-72 ms from an input to its frame. A low-latency canvas keeps it at
+// its fast rate (TV, real fullscreen: 120 frames/s, 40 ms). The WebGL context itself low-latency (desynchronized, as
+// before: ?desync=1) did that too, but windowed on the 120 Hz screen its present blocked the GPU process 12-15 ms
+// now and then: ~0.7 frames a second missed (25 ms) in motion, against 0.1 with a plain canvas. A context cannot change
+// that attribute, and making a new one costs ~1 s (its shaders); the copy is ~0.5 ms of GPU a frame, fullscreen only.
+// ?lowcopy=0: never.
+let _llCopy = null;
+const _llCopyEnabled = (() => { try { return new URLSearchParams(location.search).get('lowcopy') !== '0'; } catch { return true; } })();
+// (The page's fullscreen or the browser's (F11): display-mode. Not by the window's size: a window as tall as its screen
+// is not fullscreen, and there the copy's canvas missed frames as the WebGL one did.)
+let _fsQuery = null;
+function _isFullscreenNow() {
+    if (document.fullscreenElement) return true;
+    if (!_fsQuery && typeof matchMedia === 'function') _fsQuery = matchMedia('(display-mode: fullscreen)');
+    return !!(_fsQuery && _fsQuery.matches);
+}
+function _lowLatencyCopyFrame(R) {
+    const want = _llCopyEnabled && R && R.enabled && R.canvas.parentNode && !R.desync && _isFullscreenNow();
+    if (!want) {
+        if (_llCopy && _llCopy.on) { _llCopy.canvas.style.display = 'none'; if (R) R.canvas.style.visibility = ''; _llCopy.on = false; }
+        return;
+    }
+    if (!_llCopy) {
+        const c = document.createElement('canvas');
+        c.setAttribute('aria-hidden', 'true');
+        c.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;display:none';
+        const g = c.getContext('2d', { desynchronized: true, alpha: false });
+        R.canvas.parentNode.insertBefore(c, R.canvas.nextSibling);
+        _llCopy = { canvas: c, g, on: false };
+    }
+    const L = _llCopy, c = L.canvas, s = R.canvas;
+    // (A new renderer (its context restored): over its canvas.)
+    if (c.previousSibling !== s) { s.parentNode.insertBefore(c, s.nextSibling); L.on = false; }
+    if (c.width !== s.width || c.height !== s.height) { c.width = s.width; c.height = s.height; }
+    if (c.style.width !== s.style.width) c.style.width = s.style.width;
+    if (c.style.height !== s.style.height) c.style.height = s.style.height;
+    L.g.drawImage(s, 0, 0);
+    if (!L.on) { c.style.display = 'block'; s.style.visibility = 'hidden'; L.on = true; }
+}
+
 function processRenderFrame(timestamp) {
     if (!ctx || !canvas || !bgCtx || !minimapCtx) {
         ensureRenderContextsInitialized();
@@ -6981,11 +7148,16 @@ function processRenderFrame(timestamp) {
     if (renderer3d) {
         _maybePrewarm3DView(renderer3d);
         _maybePrewarmSelection();
-        renderer3dSnapshot = build3DFrameData(renderDimensionMode === '2d');
-        renderer3d.setGraphicsOptions(graphicsOptions);
-        if (typeof renderer3d.gpuTimerBegin === 'function') renderer3d.gpuTimerBegin();
-        try { renderer3d.render(renderer3dSnapshot); }
-        finally { if (typeof renderer3d.gpuTimerEnd === 'function') renderer3d.gpuTimerEnd(); }
+        // (Guarded: some tests load this function alone.)
+        if (typeof _maybeViewSweep === 'function') _maybeViewSweep();
+        try {
+            renderer3dSnapshot = build3DFrameData(renderDimensionMode === '2d');
+            renderer3d.setGraphicsOptions(graphicsOptions);
+            if (typeof renderer3d.gpuTimerBegin === 'function') renderer3d.gpuTimerBegin();
+            try { renderer3d.render(renderer3dSnapshot); }
+            finally { if (typeof renderer3d.gpuTimerEnd === 'function') renderer3d.gpuTimerEnd(); }
+        } finally { if (typeof _viewSweepRestore === 'function') _viewSweepRestore(); }
+        if (typeof _lowLatencyCopyFrame === 'function') _lowLatencyCopyFrame(renderer3d);
         drawMinimap();
     } else {
         draw();
@@ -7373,7 +7545,8 @@ function renderDiagnosticsText() {
         lines.push(`Drawn at ${R.canvas.width} x ${R.canvas.height}${R.sceneSamples ? ', MSAA x' + R.sceneSamples : ''} for a ${Math.round(viewW)} x ${Math.round(viewH)} view (display scale ${r1(window.devicePixelRatio || 1)}, max render height ${renderMaxHeight || 'none'})`);
         lines.push(R.gpuFrameMs >= 0 ? `GPU per frame: ${r1(R.gpuFrameMs)} ms (recent worst ${r1(R.gpuFrameMsMax)} ms)` : 'GPU per frame: not measurable in this browser');
     }
-    if (R && R.gl && R.gl.getContextAttributes && R.gl.getContextAttributes().desynchronized) lines.push('Low-latency canvas: on');
+    if (R && R.gl && R.gl.getContextAttributes && R.gl.getContextAttributes().desynchronized) lines.push('Low-latency canvas: on (WebGL)');
+    else lines.push('Low-latency canvas: ' + (_llCopy && _llCopy.on ? 'on (fullscreen copy)' : _llCopyEnabled ? 'off (windowed; on in fullscreen)' : 'off'));
     lines.push(`Page per frame: ${r1(_renderMsEma)} ms drawing, ${r1(_simMsEma)} ms after it`);
     lines.push(`Screen ${screen.width} x ${screen.height}${_windowCoversScreen() ? ', fullscreen' : ''}`);
     if (_presentGuard.rate > 0) lines.push(`Display shows this window at ${_presentGuard.rate} Hz: frames paced to it, camera slide off (${_presentGuard.skips} frame${_presentGuard.skips === 1 ? '' : 's'} left out to keep its queue empty)`);

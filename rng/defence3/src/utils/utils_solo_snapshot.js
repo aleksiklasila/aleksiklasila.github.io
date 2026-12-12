@@ -398,7 +398,9 @@ function applySoloScene(scene) {
     // (The unit columns made for every unit at once: each growth made a new set of every column and gave the old one
     // back, ~4.3 GB allocated and 2.9 GB of it freed at 2.3M units, a heap of 3.3 GB committed and unused.)
     if (typeof simUnitStateReserve === 'function') {
-        if (nU > 0) simUnitStateReserve(nU, simUnitPopulationSlots());
+        // (Also with no unit in the scene: the population's slots, as a new match reserves them (main.js). Skipped, a
+        // scene of buildings alone had no unit columns, and the presentation failed to start: nothing drawn.)
+        simUnitStateReserve(nU, simUnitPopulationSlots());
         const capacity = getConfiguredMaxPop() * activeTeamIds.length;
         if (typeof simUnitWkReserve === 'function') simUnitWkReserve(capacity);
         if (typeof simUnitStReserve === 'function') simUnitStReserve(capacity);

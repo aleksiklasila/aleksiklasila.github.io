@@ -2,7 +2,7 @@
 // owns the final atlas; camera motion only samples its resident textures.
 self.window=self;
 self.document={createElement:()=>new OffscreenCanvas(64,64)};
-importScripts('renderer3d.js?v=20261212-pm');
+importScripts('renderer3d.js?v=20261213-lod3');
 const renderer=Object.create(Defence3Renderer3D.prototype);
 const color=new OffscreenCanvas(64,64);
 const g=color.getContext('2d',{willReadFrequently:true});
@@ -57,12 +57,14 @@ class GpuSnapshots {
         gl.useProgram(this.program);const u=this.u;
         gl.uniform1f(u.layerAlpha,1);gl.uniform1f(u.isUnit,style.unit?1:0);
         gl.uniform1f(u.isFlying,Defence3Renderer3D.columnFlying(style)?1:0);
-        gl.uniform1f(u.useAtlas,0);gl.uniform1f(u.bakedPanel,1);gl.uniform1i(u.topTexture,0);gl.uniform1i(u.sideTexture,1);gl.uniform1i(u.atlas,2);gl.uniform1i(u.walkSurface,3);
+        gl.uniform1f(u.useAtlas,0);gl.uniform1f(u.bakedPanel,0);gl.uniform1i(u.topTexture,0);gl.uniform1i(u.sideTexture,1);gl.uniform1i(u.atlas,2);gl.uniform1i(u.walkSurface,3);
         // Capture the final owner color, including the native colored panel.
         const owner=(style.ownerColor||'#c8ced8').slice(1);
         gl.vertexAttrib3f(7,...[0,2,4].map(i=>parseInt(owner.slice(i,i+2),16)/255));
-        // (Straight alpha, as uBakedPanel reads it.)
-        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
+        // Premultiplied, as the live atlas: the bakes draw panels as the live models do (uBakedPanel 0: cut at half
+        // coverage, coarsest mip 3). The straight-alpha mix toward dark of partly covered texels made the far pictures
+        // ~15% darker than the middle models they replace (fields of mines: a visible change of colour at the switch).
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
         gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,this.texture);
         gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,panel);
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);

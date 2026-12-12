@@ -397,7 +397,7 @@ function setMatchLoadOverlay(visible, title = 'Loading Match', detail = 'Prepari
     const seq = ++_matchLoadOverlaySeq;
     // (Its hide waits for the first selection's prewarm, a few frames under it (renderer.js _maybePrewarmSelection);
     // dropped if the overlay was set again meanwhile.)
-    if (!visible && typeof selectionPrewarmBusy === 'function' && selectionPrewarmBusy()) {
+    if (!visible && ((typeof selectionPrewarmBusy === 'function' && selectionPrewarmBusy()) || (typeof viewSweepBusy === 'function' && viewSweepBusy()))) {
         setTimeout(() => { if (seq === _matchLoadOverlaySeq) setMatchLoadOverlay(false, title, detail); }, 30);
         return;
     }

@@ -6412,6 +6412,7 @@ let _simClientStartedThisMatch = false;
 
 function startGame() {
     if (typeof selectionPrewarmReset === 'function') selectionPrewarmReset();
+    if (typeof viewSweepReset === 'function') viewSweepReset();
     GRID_W = Math.min(MAP_SIZE_MAX, GRID_W); GRID_H = Math.min(MAP_SIZE_MAX, GRID_H);
     WORLD_W = GRID_W * TILE; WORLD_H = GRID_H * TILE;
     resetOrderMarkers();

@@ -207,3 +207,166 @@ are within run noise.
 - 2D unit health bars and labels are still in the detailed tier only.
 - The label column upload is the whole column each tick, as the structure
   columns' is. A changed-slot upload would be O(changed).
+
+## 2026-12-13: LOD switch without speckle, far colour, motion smoothness
+
+Scene `defence3-scene-2026-12-12T12-32-45-904Z`, headed Edge 1600x900, 120 Hz
+main screen, vsync on (uncapped runs are bimodal and say nothing).
+
+### LOD switch of structures (3D)
+
+The user saw neighbouring mines alternate between bright meshes and darker
+pictures at the switch. Two per-instance mechanisms caused the alternation,
+and a colour mismatch made it visible:
+
+- **Near pick:** `_detailScore` gave a structure already in the near set +2 and
+  a lower minimum size, so the near/middle edge was ragged per structure.
+  3D structures now score by on-screen size without a cap and with no
+  retained bonus (`_structureDetailScore`), so the cut is one depth contour.
+  2D keeps its all-or-none pick.
+- **Middle mesh vs picture:** a per-tile hash spread the threshold over +/-20%
+  of depth (`structMidFraction` in `STRUCT_MID_GLSL` and its JS twin in
+  `drawColumnModels`). Structures now use one threshold. Units keep their
+  per-id spread (they move, so a contour would sweep across a crowd).
+- **Colour:** baked far pictures were drawn with a straight-alpha mix toward
+  dark (`uBakedPanel`), about 15-17% darker than the middle meshes. Bakes now
+  draw panels as the live models do (premultiplied upload, half-coverage cut,
+  coarsest mip 3). Picture vs mesh crop luma: 107.3 -> 123.0 at zoom .55
+  (mesh 123.1), 98.2 -> 107.3 at .8 (mesh 106.9). The zoom sweep is unchanged
+  within 1 luma down to zoom .36, and brighter (closer to the mesh) below that.
+- The 4x4 ordered alpha cut for sprites under 8 px stays: it only thins
+  sub-8-px sprites.
+
+### Panel rasters in camera motion (3D)
+
+- Tile panels (floor items, mines: `_get3DExact2DTilePanel`) now share the
+  buildings' per-frame raster budget. While it is spent, the item keeps its own
+  previous panel. Before, a camera's first sweep over a field of mines
+  rasterized hundreds in one frame (6-15 ms).
+- Bar fills in a panel's signature use 24 steps (the 2D bars are 24 world px
+  wide), with full kept apart. At 96 texels it was 4 signatures for one
+  picture.
+- First pass over the scene, before -> after: frames over 33 ms 11 -> 5-7,
+  max 66-75 -> ~50 ms. Later passes: 119 fps, p99 8.6-10 ms.
+- Cold-cache passes (caches cleared, JIT warm) still have 2-10 frames over
+  33 ms, max 50-58 ms. The cost is spread over structure rebuilds
+  (`structureStep`, `pushSpawner`, signatures, `_pageStructCol` getters) and
+  panel uploads, with no single hot spot.
+
+### Slot textures copy only written rows
+
+`_cmSlotTextures` copied all 13 unit columns of every slot (PBO ->
+texture) each time anything was uploaded. Each unit-column `bufferSubData`
+now marks its 1024-slot chunks (`_colDirty`, `S.chunkDirty`), and the copy
+takes only the runs of marked rows. It copies everything after a full upload,
+a new allocation, or when the columns move in the buffer. Checked by reading
+back all 13 textures against the column buffer after motion: every slot
+matches (about 150k values per check, 3 checks). In the copy frames, the
+column-models pass went from 3.56 to 3.15 ms of GPU on average.
+
+### Where the remaining missed frames come from
+
+Real input (held pan keys, wheel bursts, middle-drag turns; scratch
+`inputmotion.cjs`) gives 119 fps with perfectly even panning, and 6-12 frames
+per 10 s over 12 ms (25 ms each, none over 33). The page's work is not the
+cause: the frames around them have ~2 ms of GPU and ~1 ms of `render()`. The
+Chrome trace shows the GPU process blocked 12-15 ms in
+`D3DImageBacking::PresentSwapChain`: the low-latency (desynchronized)
+canvas's present. With `?desync=0` the same run has 1-5 frames over 12 ms per
+10 s and max 16.7 ms. The low-latency canvas is what fixed the fullscreen
+latency on the 60 Hz TV (2026-10-12), so the default is unchanged. The TV was
+not available to measure this trade-off there.
+
+GPU per frame in this motion: p50 ~3.2 ms, p90 ~6 ms. Single passes
+occasionally spike (`_cmStructGpu` 0.1 ms one frame, 6-8 ms the next, same
+view). With `gpuStructModels=false` GPU p90 is 4.5 ms, but the missed frames
+are unchanged.
+
+The build at 62281254 is not smoother: first pass max 66.6 ms, later passes
+max 41-58 ms.
+
+### Void tiles
+
+Tried and reverted (user: the lines did not work well): a dark violet floor with
+one diagonal line a tile, and a parallax pit in 3D. Void is black again; a
+look to tell it from unseen ground is still open.
+
+### Area outlines
+
+They were not broken in a new game. In this scene only 50 of 2016 areas are
+active, because an area is active only when its buildings are all of one type,
+and inactive areas draw grey at alpha 26.
+
+### Scene without units
+
+A scene with no units (a mines-only test grid) drew nothing. The presentation
+failed to start ("simPresentationBind: Cannot read properties of null (reading
+'heap')", then every tick in `simPresentTickEnd`). The solo restore reserved
+the population's unit slots only when the scene had units
+(`utils_solo_snapshot.js`), so no unit columns were made. It now reserves them
+always, as a new match does (`main.js`: `simUnitStateReserve(n, population)`).
+The scene loads without errors and draws.
+
+## 2026-12-13 (later): first sweeps without spikes, low latency only in fullscreen
+
+### First sight of a region
+
+Profiled the first camera sweep over the scene (motion.cjs rep 0, sampling
+CPU profile; frames2.cjs per task):
+
+- **Stand-in tops made in the frame:** while the 6-a-frame panel budget is
+  spent, a structure without a panel shows its type's plain top, and those
+  were drawn at first sight (building emblems in canvas text, 5-8 ms of a
+  40-60 ms frame). `_prewarm3DStandIns` makes them all with the other match
+  prewarms (towers by type, spawners, barracks by unit type, floor items, the
+  workshop signs; the match's teams) and keeps them out of eviction
+  (`panel._keep`, cleared when a pooled canvas is reused). Floor items now take
+  the plain stand-in too (they took a status one, made per status).
+- **Waiting structures rebuilt every frame:** a structure shown with its
+  stand-in was rebuilt each frame (signature, object, stand-in) until the budget
+  reached it: hundreds a frame for a second. While the budget is spent its
+  object is reused as it is (`_reuseStatic3DObject` `waiting`; still drawn per
+  frame, not put in the static layer).
+- **Signature twice:** a structure's panel signature (~30 column reads) once a
+  frame for structures (`entity._r3dSig.frame`), not again for its cache entry.
+  Units are not memoized: the ticks ask for theirs between frames.
+- **View sweep at match start** (`_maybeViewSweep`): under the loading overlay,
+  the camera visits the map's structures (views at zoom >= 1.2, densest
+  first), one view a frame, for up to 2.5 s of its own frames' time (the other
+  prewarms share the first frames). The camera is set for that frame only. The
+  overlay's hide waits for it (`viewSweepBusy`), for new matches and scene
+  imports alike. This scene: 27 views in 1.7 s.
+
+First pass over the scene (3D, vsync, 120 Hz), before -> after these:
+max 83 -> 33 ms, frames over 33 ms 13 -> 2, p99 33 -> 17 ms, longest page
+task 58 -> 17.5 ms. Later passes: max 17-25 ms, none over 33.
+
+### Low latency in fullscreen only
+
+On the TV (real fullscreen, `.claude/real_fullscreen_probe.cjs` with
+`POS=-200,-1100`; the TV is at (-523,-1440) in these coordinates now),
+10000-160 fixture, 20-25 s in fullscreen:
+
+| canvas | frames/s | gaps > 12 ms /s | input to presented p50 / p90 |
+| --- | --- | --- | --- |
+| plain WebGL (`?desync=0` then) | 60 after 5.5 s | 60 | 64 / 72 |
+| low-latency WebGL (the old default) | 120 | 0.2 | 40 / 40 |
+| plain WebGL + fullscreen copy (now) | 120 | 0.1 | 32 / 32 |
+
+Windowed on the 120 Hz screen, real input in the scene (inputmotion.cjs,
+12 s): the low-latency WebGL canvas 8-9 frames over 12 ms (25 ms each); plain
+1 or 0 (max 16.6 ms). Its present blocks the GPU process now and then there.
+
+Now: the WebGL context is plain (`?desync=1` for the old one). In fullscreen
+(`document.fullscreenElement` or `display-mode: fullscreen`, not the window's
+size), each frame is copied into a low-latency 2D canvas over it, the WebGL
+canvas hidden (`_lowLatencyCopyFrame`, `?lowcopy=0` off). The FPS readout's
+hover says which. Making a new context on the switch instead was measured at
+~1 s (a 0.4 s shader compile, the 2D renderer drawing meanwhile).
+
+### Remaining
+
+- Void: a look that tells it from unseen ground (lines reverted).
+- `_cmStructGpu` GPU spikes (0.1 ms one frame, 6-8 ms the next, same view).
+- From before: pale middle-zoom units in 3D, 2D unit bars in the detailed tier
+  only, label column uploads not O(changed).
