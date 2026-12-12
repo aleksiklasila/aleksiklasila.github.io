@@ -28,9 +28,14 @@ function project(flat2d,zoom=3,pitch=.18,yaw=0) {
 }
 project(true);
 populate(Array.from({length:2000},(_,i)=>[495+(i%50)*.2,497+Math.floor(i/50)*.15]));
+// (2D: all in detail or none, renderer.js _detailPickFlat: more than the budget, none; the budget's nearest the view's
+// middle were a disc of detailed models among glyphs.)
 let split=c._unitDetailSplit(c.units,true,{});
-assert.equal(split.units.length,600,'equal sizes fill the hard budget instead of selecting none');
-assert.equal(split.columns.detailMask.reduce((a,b)=>a+(b>0),0),600,'each detailed unit has exactly one GPU exclusion');
+assert.equal(split.units.length,0,'2D: more equal sizes than the budget, none in detail (no disc around the middle)');
+populate(Array.from({length:500},(_,i)=>[495+(i%50)*.2,497+Math.floor(i/50)*.15]));
+split=c._unitDetailSplit(c.units,true,{});
+assert.equal(split.units.length,500,'2D: within the budget, all in detail');
+assert.equal(split.columns.detailMask.reduce((a,b)=>a+(b>0),0),500,'each detailed unit has exactly one GPU exclusion');
 assert.equal(c._unitDetailSplit(c.units,true,{}).units,split.units,'stable selection reuses the persistent layer');
 // Big units outside the viewport must never starve visible small units.
 populate([...Array.from({length:2000},()=>[530,500,30]),...Array.from({length:200},(_,i)=>[499+(i%20)*.1,499+Math.floor(i/20)*.1,5])]);
@@ -64,10 +69,12 @@ project(true);
 c._pageTables={s:{cap:2000}};
 c.getCellItemsRowMajor=()=>[];
 const structures=Array.from({length:2000},(_,i)=>({_s:i,gx:495+i%10,gy:497+Math.floor(i/10)%6}));
-const buildings=c._structureDetailSplit([structures],true,{},true);
-assert.equal(buildings.selected.size,600,'equal-sized structures also fill a bounded budget');
-assert.equal(buildings.mask.reduce((a,b)=>a+(b>0),0),600);
-assert.equal(c._structureDetailSplit([structures],true,{},true),buildings,'unchanged structures reuse their model layer');
+assert.equal(c._structureDetailSplit([structures],true,{},true).selected.size,0,'2D: more equal-sized structures than the budget, none in detail');
+const fewer=structures.slice(0,500); vm.runInContext('_structDetailCache=null;_structDetailPrevious=null;',c); // (Another population at the same view and tick.)
+const buildings=c._structureDetailSplit([fewer],true,{},true);
+assert.equal(buildings.selected.size,500,'2D: within the budget, all in detail');
+assert.equal(buildings.mask.reduce((a,b)=>a+(b>0),0),500);
+assert.equal(c._structureDetailSplit([fewer],true,{},true),buildings,'unchanged structures reuse their model layer');
 // One object has the same size-based representation as an army. Populations
 // below the old 600/750 cutoffs must not bypass the column renderer.
 for(const flat of [true,false]) {
@@ -92,9 +99,12 @@ const T={cap:2000,n:2000};
 for(const name of ['kind','alive','energy','gx','gy']) T[name]=new Float32Array(2000);
 for(let i=0;i<2000;i++) {T.alive[i]=1;T.energy[i]=10;T.kind[i]=i%6;T.gx[i]=495+i%10;T.gy[i]=497+Math.floor(i/10)%6;}
 c._pageTables.s=T;c._pageStructViews=structures;c.gameTime++;
+assert.equal(c._structureDetailSplit([[],[],[],[],[]],true,{},true).selected.size,0,'2D: over the budget, none in detail');
+T.alive.fill(0,500);c.gameTime++;
 const packed=c._structureDetailSplit([[],[],[],[],[]],true,{},true);
-assert.equal(packed.selected.size,600);
-assert.equal(packed.mask.reduce((a,b)=>a+(b>0),0),600);
+assert.equal(packed.selected.size,500,'2D: within the budget, all in detail');
+assert.equal(packed.mask.reduce((a,b)=>a+(b>0),0),500);
+T.alive.fill(1);
 // A live structure's research task (SIM_SF_RESEARCH_TASK, 65536) is not a
 // remembered one: in the dark it is not drawn (a lab at work was seen
 // through the fog in Team visibility).
@@ -144,7 +154,7 @@ const liveGrid=[];c._isLiveRenderGrid=g=>g===liveGrid;
 const GHOST=vm.runInContext('STRUCT_FRAME_GHOST',c);
 assert.equal(GHOST,vm.runInContext('HISTORY_GHOST_FLAG',c),'one ghost bit for the page and the GPU');
 let HT={n:3,cap:8};
-for(const [type,names] of [[Float32Array,['x','y','energy','angle','vision','amount']],[Int32Array,['serial','flags']],[Int16Array,['kind','gx','gy','owner','type','utype']],[Uint8Array,['alive']]]) for(const k of names) HT[k]=new type(8);
+for(const [type,names] of [[Float32Array,['x','y','energy','angle','vision','amount']],[Int32Array,['serial','flags','label']],[Int16Array,['kind','gx','gy','owner','type','utype']],[Uint8Array,['alive']]]) for(const k of names) HT[k]=new type(8);
 const view=(s,kind,extra)=>({_s:s,_serial:HT.serial[s],_structView:true,_kind:kind,dead:false,gx:HT.gx[s],gy:HT.gy[s],x:HT.x[s],y:HT.y[s],owner:0,type:'fire',...extra});
 const put=(s,kind,gx,gy,serial,extra={})=>{
     HT.alive[s]=1;HT.serial[s]=serial;HT.kind[s]=kind;HT.gx[s]=gx;HT.gy[s]=gy;HT.x[s]=(gx+.5)*32;HT.y[s]=(gy+.5)*32;

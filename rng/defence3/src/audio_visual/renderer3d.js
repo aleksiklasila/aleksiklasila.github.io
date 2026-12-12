@@ -7551,13 +7551,14 @@
                 g.clearRect(0,0,64,64);
                 if(style.drawOwnerRim)style.drawOwnerRim(g,ownerColor);
                 else if(!style.unit&&!style.neutral){g.strokeStyle=ownerColor;g.lineWidth=2;g.strokeRect(4,4,56,56);}
-                if(style.unit) {
-                    g.save();g.strokeStyle=ownerColor;g.globalAlpha=.85;g.lineWidth=1.6;
-                    g.beginPath();g.arc(32,32,32*.83,0,Math.PI*2);g.stroke();g.restore();
-                }
                 style.draw(g);
                 bg.clearRect(0,0,64,64);style.draw(bg);
-                upload(i*stride+1,[style.neutral?1/.94:1.35,0,0,A.animationBases[i]===undefined?1:A.animationBases[i]+2],null,A,layer,bare);
+                // (Its flat picture's size over its tile (.94): a mine's tile sprite fills the picture (1 tile); a
+                // building's drawing is its tile drawn at 88/96 of the picture, so the picture is 96/88 tiles, the
+                // size its detailed panel shows it at (renderer.js get3DExact2DTexture). It was 1.35 for these,
+                // a quarter larger than the detailed picture: every building grew at the switch, outlines
+                // overlapping. Further out uFarGrow still grows them.)
+                upload(i*stride+1,[style.neutral?1/.94:style.unit?1.35:96/88/.94,0,0,A.animationBases[i]===undefined?1:A.animationBases[i]+2],null,A,layer,bare);
                 const panel=document.createElement('canvas');panel.width=panel.height=FLAT_ATLAS_SIZE;
                 const pg=panel.getContext('2d');pg.scale(FLAT_ATLAS_SIZE/64,FLAT_ATLAS_SIZE/64);
                 pg.__drawImagesImmediately=true;pg.imageSmoothingEnabled=false;
@@ -8734,7 +8735,12 @@
                         // 3D views retain their physical footprint and material colors.
                         // Enlarged owner-colored dots made distant blocks brighter.
                         float markerPixels = (uFlat>.5?3.:.75) * uPixelRatio;
-                        vSpriteExtent = clamp(vec2(pixels*mix(1.,meta.x,vLod)),vec2(markerPixels),vec2(uPointMax-2.));
+                        float spritePx = pixels*mix(1.,meta.x,vLod);
+                        // (2D: a unit's picture the size its detailed one has (renderer.js get3DExact2DTexture: its body at its
+                        // radius), the atlas drawing its body at a radius of 22 of 64: 1.35 times its estimated size, it was
+                        // a fifth to a third larger, and every unit shrank at the switch to detail.)
+                        if (uFlat > .5 && uStructure == 0 && vLod > .5) spritePx = aRadius * (64. / 22.) / uTile * tilePixels;
+                        vSpriteExtent = clamp(vec2(spritePx),vec2(markerPixels),vec2(uPointMax-2.));
                         // (A unit holding a claim cell stands for the units under it:
                         // its sprite covers the cell, as theirs together did: two cells
                         // wide, so that wherever in its cell it stands it fills it and
@@ -9759,10 +9765,368 @@
                 gl.uniform1f(U.ClaimCellPx, claims ? Defence3Renderer3D.claimCellPx : 0);
                 gl.uniform1i(U.ClaimSumOn, claims && claims.float && Defence3Renderer3D.claimSum !== false ? 1 : 0);
                 gl.drawArrays(gl.POINTS,0,F.n);
+                // (2D: the buildings' bars and level labels over both their detailed and their glyph pictures, under the units.)
+                if (structure && snapshot.flat2d && this.drawStructureStatus(C, snapshot, F)) gl.useProgram(this.columnProgram);
             }
             gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
             gl.depthMask(true);gl.disable(gl.BLEND);gl.enable(gl.DEPTH_TEST);gl.drawBuffers(this.sceneDrawBuffers);
             if (models && this.scaleLayers) this.drawColumnModelGhosts();
+        }
+
+// ---- 2D level labels ----
+        // A building's level label (renderer.js _getBuildingLevelTextSprite: "L5", "L5->L9", the blocked part red) drawn
+        // on the GPU for every building in view at once, from the label column (wasm k_meta_structs: level, effective
+        // and potential levels, the researched maximum; sim_frame_world.js simLabelText): one point a slot, its text
+        // put together in the shader from a picture of each character in the same font. The same label whatever level
+        // of detail draws the building (its detailed panel leaves the label out in 2D: renderer.js
+        // _panelRaster2D): baked into the detailed panel only, every label vanished at once where buildings went
+        // over to their glyphs, and a field of them changed brightness and look.
+        static levelLabelGlyphs() {
+            if (Defence3Renderer3D._labelGlyphs) return Defence3Renderer3D._labelGlyphs;
+            // Cells of CW x CH logical pixels at K device pixels each; a character drawn at x 2, its middle at CH / 2.
+            const K = 8, CW = 10, CH = 14, chars = '0123456789L->';
+            const make = () => { const c = document.createElement('canvas'); c.width = chars.length * CW * K; c.height = 2 * CH * K; return c; };
+            const fill = make(), stroke = make(), adv = new Float32Array(26);
+            for (const [canvas, stroked] of [[fill, false], [stroke, true]]) {
+                const g = canvas.getContext('2d', { willReadFrequently: true });
+                for (let row = 0; row < 2; row++) {
+                    const fs = row ? 6 : 8;
+                    g.font = `700 ${fs * K}px Segoe UI, Arial, sans-serif`; g.textAlign = 'left'; g.textBaseline = 'middle';
+                    g.lineJoin = 'round'; g.lineWidth = 2 * K; g.strokeStyle = '#fff'; g.fillStyle = '#fff';
+                    for (let i = 0; i < chars.length; i++) {
+                        const x = (i * CW + 2) * K, y = (row * CH + CH / 2) * K;
+                        if (stroked) g.strokeText(chars[i], x, y); else g.fillText(chars[i], x, y);
+                        if (!stroked) adv[row * 13 + i] = g.measureText(chars[i]).width / K;
+                    }
+                }
+            }
+            const f = fill.getContext('2d').getImageData(0, 0, fill.width, fill.height).data;
+            const s = stroke.getContext('2d').getImageData(0, 0, fill.width, fill.height).data;
+            const rg = new Uint8Array(fill.width * fill.height * 2);
+            for (let p = 0; p < fill.width * fill.height; p++) { rg[p * 2] = f[p * 4 + 3]; rg[p * 2 + 1] = s[p * 4 + 3]; }
+            return Defence3Renderer3D._labelGlyphs = { K, CW, CH, count: chars.length, width: fill.width, height: fill.height, rg, adv };
+        }
+        ensureLabelProgram() {
+            const gl = this.gl;
+            if (this.labelProgram !== undefined) return !!this.labelProgram;
+            try {
+                this.labelProgram = createProgram(gl, `#version 300 es
+                    precision highp float;
+                    precision highp int;
+                    layout(location=0) in float aX;
+                    layout(location=1) in float aZ;
+                    layout(location=5) in float aEnergy;
+                    layout(location=6) in float aOwner;
+                    layout(location=7) in float aFlags;
+                    layout(location=8) in float aAlive;
+                    layout(location=9) in float aKind;
+                    uniform mat4 uViewProjection;
+                    uniform float uTile, uLightNorm, uPxPerWorld, uPointMax, uAdv[26];
+                    uniform int uFull, uPlayer, uW;
+                    uniform sampler2D uVisibility;
+                    uniform highp isampler2D uLabel;
+                    flat out uvec2 vCodes;
+                    flat out int vCount, vRed, vRow;
+                    flat out float vWidth, vSize;
+                    void put(inout uvec2 c, inout int n, int code) { if (n < 8) c.x |= uint(code) << (4 * n); else if (n < 16) c.y |= uint(code) << (4 * (n - 8)); n++; }
+                    void num(inout uvec2 c, inout int n, int v) { if (v >= 100) put(c, n, v / 100); if (v >= 10) put(c, n, (v / 10) % 10); put(c, n, v % 10); }
+                    void main() {
+                        vCount = 0; vCodes = uvec2(0u); vRed = 99; vRow = 0; vWidth = 0.; vSize = 1.;
+                        int s = gl_VertexID;
+                        int lab = texelFetch(uLabel, ivec2(s % uW, s / uW), 0).r;
+                        int flags = int(aFlags);
+                        bool ghost = (flags & 4194304) != 0;
+                        vec2 tile = vec2(aX, aZ) / uTile;
+                        float light = uFull != 0 || ghost ? 1. : texelFetch(uVisibility, ivec2(tile), 0).r / uLightNorm;
+                        if (lab == 0 || !(aAlive > 0.) || aKind > 3.5 || aEnergy <= 0. || light <= 0.) { gl_Position = vec4(2., 2., 2., 1.); gl_PointSize = 1.; return; }
+                        // (simLabelText's.)
+                        int cl = lab & 127, el = (lab >> 7) & 127, pl = (lab >> 14) & 127, rm = max(cl, (lab >> 21) & 127);
+                        uvec2 c = uvec2(0u); int n = 0;
+                        if ((lab & (1 << 28)) == 0) { put(c, n, 10); put(c, n, 1); }
+                        else {
+                            int shown = max(el, pl);
+                            put(c, n, 10); num(c, n, cl);
+                            if (shown > cl) {
+                                put(c, n, 11); put(c, n, 12);
+                                if (pl > rm) {
+                                    vRow = 1;
+                                    if (cl != rm) { put(c, n, 10); num(c, n, rm); put(c, n, 11); put(c, n, 12); }
+                                    vRed = n; put(c, n, 10); num(c, n, pl);
+                                } else { put(c, n, 10); num(c, n, min(shown, rm)); }
+                            }
+                        }
+                        float w = 0.;
+                        for (int i = 0; i < 16; i++) { if (i >= n) break; w += uAdv[vRow * 13 + int(((i < 8 ? c.x : c.y) >> (4 * (i & 7))) & 15u)]; }
+                        vCodes = c; vCount = n; vWidth = w;
+                        // (Its middle 13 world pixels above the building's middle: drawLevelTextCache's.)
+                        vSize = min(uPointMax, ceil((max(w, 10.) + 4.) * uPxPerWorld));
+                        gl_Position = uViewProjection * vec4(tile.x, .1, (aZ - 13.) / uTile, 1.);
+                        gl_PointSize = vSize;
+                    }`, `#version 300 es
+                    precision highp float;
+                    precision highp int;
+                    uniform highp sampler2D uGlyphs;
+                    uniform float uAdv[26], uPxPerWorld, uAlpha;
+                    uniform vec2 uCell, uAtlas;
+                    flat in uvec2 vCodes;
+                    flat in int vCount, vRed, vRow;
+                    flat in float vWidth, vSize;
+                    out vec4 outColor;
+                    void main() {
+                        // World pixels from the label's left end (x) and its middle line (y, down).
+                        vec2 p = (gl_PointCoord - .5) * vSize / uPxPerWorld;
+                        p.x += vWidth * .5;
+                        vec2 gx = dFdx(p) / uAtlas, gy = dFdy(p) / uAtlas;
+                        float F = 0., S = 0., red = 0., x0 = 0.;
+                        for (int i = 0; i < 16; i++) {
+                            if (i >= vCount) break;
+                            int code = int(((i < 8 ? vCodes.x : vCodes.y) >> (4 * (i & 7))) & 15u);
+                            vec2 q = vec2(p.x - x0 + 2., p.y + uCell.y * .5);
+                            if (q.x > 0. && q.x < uCell.x && q.y > 0. && q.y < uCell.y) {
+                                vec2 t = textureGrad(uGlyphs, (vec2(float(code) * uCell.x, float(vRow) * uCell.y) + q) / uAtlas, gx, gy).rg;
+                                if (t.r > F) { F = t.r; red = i >= vRed ? 1. : 0.; }
+                                S = max(S, t.g);
+                            }
+                            x0 += uAdv[vRow * 13 + code];
+                        }
+                        float a = F + .95 * S * (1. - F);
+                        if (a < .004) discard;
+                        vec3 fill = mix(vec3(.933), vec3(1., .4, .4), red);
+                        outColor = vec4(fill * F / a, a * uAlpha);
+                    }`);
+                this.labelUniforms = {};
+                for (const n of ['ViewProjection','Tile','LightNorm','PxPerWorld','PointMax','Adv','Full','Player','W','Visibility','Label','Glyphs','Alpha','Cell','Atlas']) this.labelUniforms[n] = gl.getUniformLocation(this.labelProgram, 'u' + n);
+            } catch (error) { console.warn('3D renderer: label shader unavailable', error); this.labelProgram = null; }
+            return !!this.labelProgram;
+        }
+        // The 2D view's status of every building in view: its bars, then its level label (drawFrameColumns, right after
+        // the structures' glyphs, their column buffer's VAO bound). True when another program was used.
+        drawStructureStatus(C, snapshot, F) {
+            const bars = this.drawStructureBars(C, snapshot, F);
+            return this.drawStructureLabels(C, snapshot, F) || bars;
+        }
+        // Columns of a table as the layers of one texture array of w slots a row (by slot: gl_VertexID), uploaded
+        // when the table is another (each tick) or its size changed. (The columns' own arrays: no copy.)
+        _slotColumnsTexture(key, T, names, internal, format, type) {
+            const gl = this.gl;
+            // (On a unit of its own: unit 0 holds the visibility the passes read.)
+            gl.activeTexture(gl.TEXTURE11);
+            const A = (this.slotColumnTextures || (this.slotColumnTextures = {}))[key] || (this.slotColumnTextures[key] = { tex: null, cap: -1, w: 0, rows: 0, frame: null, n: -1 });
+            if (!A.tex || A.cap !== T.cap) {
+                const max = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+                let w = 256; while (w < max && Math.ceil(T.cap / w) > max) w *= 2;
+                A.w = w; A.rows = Math.max(1, Math.ceil(T.cap / w)); A.cap = T.cap; A.frame = null;
+                if (A.tex) gl.deleteTexture(A.tex);
+                A.tex = gl.createTexture();
+                gl.bindTexture(gl.TEXTURE_2D_ARRAY, A.tex);
+                gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, internal, A.w, A.rows, names.length);
+                gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+            }
+            if (A.frame !== T || A.n !== T.n) {
+                gl.bindTexture(gl.TEXTURE_2D_ARRAY, A.tex);
+                // (3D uploads from arrays fail with either flag set, or from a bound unpack buffer.)
+                gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
+                gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+                gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2);
+                const full = Math.floor(T.n / A.w), rest = T.n - full * A.w;
+                names.forEach((name, layer) => {
+                    const a = T[name];
+                    if (full) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, A.w, full, 1, format, type, a.subarray(0, full * A.w));
+                    if (rest) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, full, layer, rest, 1, 1, format, type, a.subarray(full * A.w, T.n));
+                });
+                gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+                A.frame = T; A.n = T.n;
+            }
+            return A;
+        }
+        ensureBarProgram() {
+            const gl = this.gl;
+            if (this.barProgram !== undefined) return !!this.barProgram;
+            try {
+                this.barProgram = createProgram(gl, `#version 300 es
+                    precision highp float;
+                    precision highp int;
+                    layout(location=0) in float aX;
+                    layout(location=1) in float aZ;
+                    layout(location=5) in float aEnergy;
+                    layout(location=7) in float aFlags;
+                    layout(location=8) in float aAlive;
+                    layout(location=9) in float aKind;
+                    uniform mat4 uViewProjection;
+                    uniform float uTile, uLightNorm, uPxPerWorld, uPointMax;
+                    uniform int uFull, uW, uLive;
+                    uniform sampler2D uVisibility;
+                    uniform highp sampler2DArray uF;
+                    uniform highp isampler2DArray uI, uS;
+                    flat out vec4 vMain, vStack, vQueue;
+                    flat out int vStyle;
+                    flat out float vSize;
+                    void hide() { gl_Position = vec4(2., 2., 2., 1.); gl_PointSize = 1.; }
+                    void main() {
+                        vMain = vStack = vQueue = vec4(0.); vStyle = 0; vSize = 1.;
+                        int s = gl_VertexID, flags = int(aFlags), kind = int(aKind + .5);
+                        vec2 tile = vec2(aX, aZ) / uTile;
+                        // (A remembered one: no bars, its panel of the 3D view has the bars it had.)
+                        if (s >= uLive || (flags & 4194304) != 0 || !(aAlive > 0.) || kind > 3 || aEnergy <= 0.) { hide(); return; }
+                        if (uFull == 0 && !(texelFetch(uVisibility, ivec2(tile), 0).r > 0.)) { hide(); return; }
+                        ivec3 t = ivec3(s % uW, s / uW, 0);
+                        float maxE = texelFetch(uF, t, 0).r, work = texelFetch(uF, t + ivec3(0, 0, 1), 0).r, req = texelFetch(uF, t + ivec3(0, 0, 2), 0).r;
+                        float timer = texelFetch(uF, t + ivec3(0, 0, 3), 0).r, cool = texelFetch(uF, t + ivec3(0, 0, 4), 0).r;
+                        int stacked = max(1, texelFetch(uI, t, 0).r), manual = texelFetch(uI, t + ivec3(0, 0, 1), 0).r;
+                        int level = max(1, texelFetch(uS, t, 0).r), qlen = texelFetch(uS, t + ivec3(0, 0, 1), 0).r;
+                        int lab = texelFetch(uI, t + ivec3(0, 0, 2), 0).r;
+                        int maxL = (lab & (1 << 28)) != 0 ? max(1, (lab >> 21) & 127) : 999;
+                        manual = manual < -1000000 ? stacked : max(stacked, max(1, manual));
+                        bool uc = (flags & 1) != 0, upg = (flags & 2) != 0, progress = uc || upg;
+                        // (renderer2d.js drawBuildingEnergyProgressBar's: a stack queue up to the researched level, the
+                        // build or upgrade below it, else the energy short of full.)
+                        int next = stacked + 1, bits = 0; for (int b = 0; b < 31; b++) if ((next >> b) != 0) bits = b + 1;
+                        bool stack = manual > stacked && bits <= maxL;
+                        bool upgrade = progress && level < maxL;
+                        float pct = clamp(maxE > 0. ? aEnergy / maxE : 0., 0., 1.);
+                        bool main = maxE > 0. && (stack || upgrade || aEnergy < maxE);
+                        // Their places (the panels' were): offset below the middle and width, in world pixels.
+                        float y = 14., w = 24.;
+                        if (kind == 0) { if (progress) { y = 11.; w = 20.; } }
+                        else if (kind == 1) y = uc ? 14. : 17.;
+                        else if (kind == 2) { if (uc) y = 10.; else { y = 11.; w = 20.; } }
+                        else y = 2.;
+                        if (main) {
+                            vMain = vec4(y, w, floor(w * floor(pct * 100. + .5) / 100. + .5), 1.);
+                            vStyle = upgrade ? 1 : 0;
+                            if (stack) {
+                                float part = clamp(work / max(1., req > 0. ? req : maxE), 0., 1.);
+                                float r = clamp(min(float(manual), float(stacked) + part) / float(manual), 0., 1.);
+                                vStack = vec4(y - 3., w, floor(w * floor(r * 100. + .5) / 100. + .5), 1.);
+                            }
+                        }
+                        if (!uc && (kind == 1 || kind == 2) && qlen > 0 && cool > 0.) {
+                            float q = timer / cool;
+                            vQueue = vec4(kind == 1 ? 12. : 6., 24., 24. * q, q > .8 ? 1. : 0.);
+                        }
+                        if (vMain.w == 0. && vQueue.y == 0.) { hide(); return; }
+                        // (One point over them all: 26 world pixels wide, from 4 above the middle to 22 below.)
+                        vSize = min(uPointMax, ceil(26. * uPxPerWorld));
+                        gl_Position = uViewProjection * vec4(tile.x, .1, (aZ + 9.) / uTile, 1.);
+                        gl_PointSize = vSize;
+                    }`, `#version 300 es
+                    precision highp float;
+                    uniform float uPxPerWorld, uAlpha;
+                    flat in vec4 vMain, vStack, vQueue;
+                    flat in int vStyle;
+                    flat in float vSize;
+                    out vec4 outColor;
+                    // (Its pixel's colour in a bar at (y, width, filled width): the canvas's integer rectangles,
+                    // round(centre - width / 2) and round(y), 3 high.)
+                    bool bar(vec2 p, vec4 b, vec3 bg, vec3 fg, inout vec3 c) {
+                        if (b.y <= 0.) return false;
+                        float x0 = floor(-b.y * .5 + .5), y0 = floor(b.x + .5);
+                        if (p.x < x0 || p.x >= x0 + b.y || p.y < y0 || p.y >= y0 + 3.) return false;
+                        c = p.x < x0 + b.z ? fg : bg; return true;
+                    }
+                    void main() {
+                        // World pixels from the building's middle (y down).
+                        vec2 p = (gl_PointCoord - .5) * vSize / uPxPerWorld + vec2(0., 9.);
+                        vec3 c;
+                        bool hit = bar(p, vQueue, vec3(.416), vQueue.w > .5 ? vec3(.267, 1., .267) : vec3(1., .667, 0.), c);
+                        if (!hit && vStack.w > 0.) hit = bar(p, vStack, vec3(.067, .161, .110), vec3(.184, .824, .498), c);
+                        if (!hit && vMain.w > 0.) hit = bar(p, vMain, vStyle == 1 ? vec3(.2) : vec3(.4, 0., 0.), vStyle == 1 ? vec3(1., .667, 0.) : vec3(0., 1., 0.), c);
+                        if (!hit) discard;
+                        outColor = vec4(c, uAlpha);
+                    }`);
+                this.barUniforms = {};
+                for (const n of ['ViewProjection','Tile','LightNorm','PxPerWorld','PointMax','Full','W','Live','Visibility','F','I','S','Alpha']) this.barUniforms[n] = gl.getUniformLocation(this.barProgram, 'u' + n);
+            } catch (error) { console.warn('3D renderer: bar shader unavailable', error); this.barProgram = null; }
+            return !!this.barProgram;
+        }
+        drawStructureBars(C, snapshot, F) {
+            const gl = this.gl, T = typeof _pageTables !== 'undefined' ? _pageTables.s : null;
+            if (!F || !F.n || !T || !T.maxEnergy) return false;
+            const ratio = this.sceneTargetSize.height / this.cssHeight;
+            const tilePx = this.columnPixelScale(true, snapshot.camera.visibleWidth, snapshot.viewportWidth);
+            // (Faded in from a zoom of .42 to .54: a bar 3 world pixels high is a pixel and a half there.)
+            const zoom = tilePx / ratio / C.tile, alpha = Math.max(0, Math.min(1, (zoom - .42) / .12));
+            if (!(alpha > 0) || !this.ensureBarProgram()) return false;
+            const A = this._slotColumnsTexture('barsF', T, ['maxEnergy', 'stackWork', 'stackReq', 'spawnTimer', 'spawnCooldown'], gl.R32F, gl.RED, gl.FLOAT);
+            const B = this._slotColumnsTexture('barsI', T, ['stacks', 'mstacks', 'label'], gl.R32I, gl.RED_INTEGER, gl.INT);
+            const S = this._slotColumnsTexture('barsS', T, ['level', 'qlen'], gl.R16I, gl.RED_INTEGER, gl.SHORT);
+            const U = this.barUniforms;
+            gl.useProgram(this.barProgram);
+            gl.uniformMatrix4fv(U.ViewProjection, false, this.tmpViewProjection);
+            gl.uniform1f(U.Tile, C.tile); gl.uniform1f(U.LightNorm, Math.max(.001, C.lightNorm));
+            gl.uniform1f(U.PxPerWorld, tilePx / C.tile); gl.uniform1f(U.PointMax, this.columnPointMax || 256);
+            gl.uniform1i(U.Full, C.fullVisibility ? 1 : 0); gl.uniform1i(U.W, A.w); gl.uniform1i(U.Live, T.n); gl.uniform1f(U.Alpha, alpha);
+            gl.uniform1i(U.Visibility, 0);
+            gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D_ARRAY, A.tex); gl.uniform1i(U.F, 8);
+            gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D_ARRAY, B.tex); gl.uniform1i(U.I, 9);
+            gl.activeTexture(gl.TEXTURE10); gl.bindTexture(gl.TEXTURE_2D_ARRAY, S.tex); gl.uniform1i(U.S, 10);
+            gl.activeTexture(gl.TEXTURE0);
+            gl.drawArrays(gl.POINTS, 0, F.n);
+            return true;
+        }
+        // (Called by drawStructureStatus.)
+        drawStructureLabels(C, snapshot, F) {
+            const gl = this.gl;
+            if (typeof levelVisibilityMode === 'undefined' || !(levelVisibilityMode === LEVEL_VISIBILITY_ALL || levelVisibilityMode === LEVEL_VISIBILITY_BUILDINGS)) return false;
+            if (!F || !F.label || !F.n) return false;
+            const ratio = this.sceneTargetSize.height / this.cssHeight;
+            const tilePx = this.columnPixelScale(true, snapshot.camera.visibleWidth, snapshot.viewportWidth);
+            // (About from a zoom of .62, as shouldShowBuildingLevels: faded in from .56 to .68, no pop at one zoom.)
+            const zoom = tilePx / ratio / C.tile, alpha = Math.max(0, Math.min(1, (zoom - .56) / .12));
+            if (!(alpha > 0)) return false;
+            if (!this.ensureLabelProgram()) return false;
+            // (Uploads on unit 8, the label's: unit 0 holds the visibility the passes read.)
+            gl.activeTexture(gl.TEXTURE8);
+            const G = Defence3Renderer3D.levelLabelGlyphs(), L = this.labelGpu || (this.labelGpu = { glyphs: null, tex: null, w: 0, rows: 0, frame: null, n: -1 });
+            if (!L.glyphs) {
+                L.glyphs = gl.createTexture();
+                gl.bindTexture(gl.TEXTURE_2D, L.glyphs);
+                gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, G.width, G.height, 0, gl.RG, gl.UNSIGNED_BYTE, G.rg);
+                gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+                gl.generateMipmap(gl.TEXTURE_2D);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+            }
+            // The label column, a texture of w slots a row: uploaded when the table is another (a tick) or grew.
+            if (!L.tex || L.cap !== F.cap) {
+                const max = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+                let w = 256; while (w < max && Math.ceil(F.cap / w) > max) w *= 2;
+                L.w = w; L.rows = Math.max(1, Math.ceil(F.cap / w)); L.cap = F.cap; L.frame = null;
+                if (!L.tex) L.tex = gl.createTexture();
+                gl.bindTexture(gl.TEXTURE_2D, L.tex);
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32I, L.w, L.rows, 0, gl.RED_INTEGER, gl.INT, null);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+            }
+            if (L.frame !== F || L.fver !== F.ver || L.n !== F.n) {
+                const rows = Math.max(1, Math.ceil(F.n / L.w));
+                gl.bindTexture(gl.TEXTURE_2D, L.tex);
+                gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+                // (Whole rows: the label column is the table's own array, F.cap long.)
+                const src = F.label.length >= rows * L.w ? F.label.subarray(0, rows * L.w) : null;
+                if (src) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, L.w, rows, gl.RED_INTEGER, gl.INT, src);
+                else {
+                    const full = Math.floor(F.n / L.w), rest = F.n - full * L.w;
+                    if (full) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, L.w, full, gl.RED_INTEGER, gl.INT, F.label.subarray(0, full * L.w));
+                    if (rest) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, full, rest, 1, gl.RED_INTEGER, gl.INT, F.label.subarray(full * L.w, F.n));
+                }
+                L.frame = F; L.fver = F.ver; L.n = F.n;
+            }
+            const U = this.labelUniforms;
+            gl.useProgram(this.labelProgram);
+            gl.uniformMatrix4fv(U.ViewProjection, false, this.tmpViewProjection);
+            gl.uniform1f(U.Tile, C.tile); gl.uniform1f(U.LightNorm, Math.max(.001, C.lightNorm));
+            gl.uniform1f(U.PxPerWorld, tilePx / C.tile); gl.uniform1f(U.PointMax, this.columnPointMax || 256);
+            gl.uniform1fv(U.Adv, G.adv);
+            gl.uniform1i(U.Full, C.fullVisibility ? 1 : 0); gl.uniform1i(U.Player, Number.isFinite(C.player) ? C.player : -99);
+            gl.uniform1i(U.W, L.w); gl.uniform1f(U.Alpha, alpha);
+            gl.uniform2f(U.Cell, G.CW, G.CH); gl.uniform2f(U.Atlas, G.width / G.K, G.height / G.K);
+            gl.uniform1i(U.Visibility, 0);
+            gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, L.tex); gl.uniform1i(U.Label, 8);
+            gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D, L.glyphs); gl.uniform1i(U.Glyphs, 9);
+            gl.activeTexture(gl.TEXTURE0);
+            gl.drawArrays(gl.POINTS, 0, F.n);
+            return true;
         }
 
 // ---- small units: one a claim cell ----

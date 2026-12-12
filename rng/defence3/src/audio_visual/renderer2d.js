@@ -227,6 +227,8 @@ function _drawCachedProgressBar(ctx, centerX, y, width, height, pct, bgColor, fi
 }
 
 function drawBuildingEnergyProgressBar(ctx, entity, centerX, y, width = 24, height = 3) {
+    // (A 2D panel leaves its bars to renderer3d.js drawStructureLabels, as its label.)
+    if (_panelRaster2D) return false;
     let maxEnergy = Number(entity && entity.maxEnergy) || 0;
     if (maxEnergy <= 0) return false;
     let energy = Math.max(0, Math.min(Number(entity && entity.energy) || 0, maxEnergy));
@@ -272,13 +274,6 @@ const FLOOR_ITEM_SPRITE_CACHE = new Map();
 const FLOOR_ITEM_SPRITE_CACHE_MAX = 512;
 const GOLD_MINE_TILE_SPRITE_CACHE = new Map();
 
-function _getFloorItemEnergyBucket(item) {
-    let maxEnergy = Number(item && item.maxEnergy) || 0;
-    if (maxEnergy <= 0) return 20;
-    let pct = Math.max(0, Math.min(1, (Number(item.energy) || 0) / maxEnergy));
-    return Math.round(pct * 20);
-}
-
 function _drawTrapMineVisual(g, cx, cy, scale = 1, options = null) {
     let isDepleted = !!(options && options.isDepleted);
     let outerColor = isDepleted ? '#565656' : '#666';
@@ -297,7 +292,7 @@ function _drawTrapMineVisual(g, cx, cy, scale = 1, options = null) {
     g.fill();
 }
 
-function _buildFloorItemSprite(type, bucket) {
+function _buildFloorItemSprite(type) {
     let c = document.createElement('canvas');
     c.width = TILE;
     c.height = TILE;
@@ -305,9 +300,10 @@ function _buildFloorItemSprite(type, bucket) {
     let x = TILE * 0.5, y = TILE * 0.5;
     if (type === 'sand' || type === 'lava' || type === 'poison_puddle' || type === 'ice_patch' || type === 'water_puddle') {
         let colors = { sand: '#875', lava: '#d22', poison_puddle: '#2d2', ice_patch: '#afe', water_puddle: '#4af' };
+        // (Its colour whatever its energy: the bar says how much is left. A
+        // black middle growing as it drained made puddles hard to tell apart,
+        // and their glyph further out, drawn full, a different picture.)
         g.fillStyle = colors[type]; g.beginPath(); g.arc(x, y, 12, 0, 6.28); g.fill();
-        let alpha = Math.max(0, 1 - (Math.max(0, Math.min(20, bucket)) / 20));
-        g.fillStyle = `rgba(0,0,0,${alpha})`; g.beginPath(); g.arc(x, y, 8, 0, 6.28); g.fill();
     } else if (type === 'farm') {
         g.fillStyle = '#543'; g.fillRect(x - 14, y - 14, 28, 28);
         g.fillStyle = '#da0'; g.beginPath(); g.arc(x, y, 12, 0, 6.28); g.fill();
@@ -336,12 +332,10 @@ function _buildFloorItemSprite(type, bucket) {
 
 function _getFloorItemSprite(item) {
     if (!item || !item.type) return null;
-    let bucket = _getFloorItemEnergyBucket(item);
-    let dynamic = (item.type === 'sand' || item.type === 'lava' || item.type === 'poison_puddle' || item.type === 'ice_patch' || item.type === 'water_puddle');
-    let key = dynamic ? `${item.type}|${bucket}` : `${item.type}|base`;
+    let key = item.type;
     let cached = FLOOR_ITEM_SPRITE_CACHE.get(key);
     if (cached) return cached;
-    cached = _buildFloorItemSprite(item.type, bucket);
+    cached = _buildFloorItemSprite(item.type);
     FLOOR_ITEM_SPRITE_CACHE.set(key, cached);
     _trimSpriteCache(FLOOR_ITEM_SPRITE_CACHE, FLOOR_ITEM_SPRITE_CACHE_MAX);
     return cached;
@@ -358,9 +352,6 @@ function drawFloorItem(ctx, cell, px, py) {
     }
     let floorSprite = _getFloorItemSprite(item);
     if (floorSprite) queueDrawImage(ctx, floorSprite, px, py, TILE, TILE);
-    if (item.isUpgrading) {
-        ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(px + 2, py + 2, TILE - 4, TILE - 4);
-    }
     drawBuildingEnergyProgressBar(ctx, item, x, y + 2, TILE - 8, 3);
     if (item.textCanvas && shouldShowBuildingLevels(item)) drawLevelTextCache(ctx, item, x, y);
 }

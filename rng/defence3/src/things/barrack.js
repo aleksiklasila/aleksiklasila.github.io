@@ -590,7 +590,7 @@ class Barrack {
             drawBuildingEnergyProgressBar(ctx, this, this.x, this.y + 14, 24, 3);
         } else {
             // Spawn progress (only show when queue has items)
-            if (spawnQueueCount(this) > 0 && this.spawnCooldown > 0) {
+            if (!_panelRaster2D && spawnQueueCount(this) > 0 && this.spawnCooldown > 0) {
                 let pct = this.spawnTimer / this.spawnCooldown;
                 let bw = 24, bh = 3, bx = this.x - bw / 2, by = this.y + 12;
                 ctx.fillStyle = QUEUE_BAR_TRACK; ctx.fillRect(bx, by, bw, bh);
@@ -640,7 +640,7 @@ class CollectorSpawner {
         if (this.underConstruction) {
             drawBuildingEnergyProgressBar(ctx, this, this.x, this.y + 10, 24, 3);
         } else {
-            if (spawnQueueCount(this) > 0 && this.spawnCooldown > 0) {
+            if (!_panelRaster2D && spawnQueueCount(this) > 0 && this.spawnCooldown > 0) {
                 let pct = this.spawnTimer / this.spawnCooldown;
                 ctx.fillStyle = QUEUE_BAR_TRACK; ctx.fillRect(this.x - 12, this.y + 6, 24, 3);
                 ctx.fillStyle = pct > 0.8 ? '#4f4' : '#fa0'; ctx.fillRect(this.x - 12, this.y + 6, 24 * pct, 3);
@@ -678,7 +678,7 @@ class AstarSpawner {
         if (this.underConstruction) {
             drawBuildingEnergyProgressBar(ctx, this, this.x, this.y + 10, 24, 3);
         } else {
-            if (spawnQueueCount(this) > 0 && this.spawnCooldown > 0) {
+            if (!_panelRaster2D && spawnQueueCount(this) > 0 && this.spawnCooldown > 0) {
                 let pct = this.spawnTimer / this.spawnCooldown;
                 ctx.fillStyle = QUEUE_BAR_TRACK; ctx.fillRect(this.x - 12, this.y + 6, 24, 3);
                 ctx.fillStyle = pct > 0.8 ? '#4f4' : '#fa0'; ctx.fillRect(this.x - 12, this.y + 6, 24 * pct, 3);
@@ -716,7 +716,7 @@ class SalvagerSpawner {
         if (this.underConstruction) {
             drawBuildingEnergyProgressBar(ctx, this, this.x, this.y + 10, 24, 3);
         } else {
-            if (spawnQueueCount(this) > 0 && this.spawnCooldown > 0) {
+            if (!_panelRaster2D && spawnQueueCount(this) > 0 && this.spawnCooldown > 0) {
                 let pct = this.spawnTimer / this.spawnCooldown;
                 ctx.fillStyle = QUEUE_BAR_TRACK; ctx.fillRect(this.x - 12, this.y + 6, 24, 3);
                 ctx.fillStyle = pct > 0.8 ? '#4f4' : '#fa0'; ctx.fillRect(this.x - 12, this.y + 6, 24 * pct, 3);
@@ -761,7 +761,7 @@ class BuilderSpawner {
         if (this.underConstruction) {
             drawBuildingEnergyProgressBar(ctx, this, this.x, this.y + 10, 24, 3);
         } else {
-            if (spawnQueueCount(this) > 0 && this.spawnCooldown > 0) {
+            if (!_panelRaster2D && spawnQueueCount(this) > 0 && this.spawnCooldown > 0) {
                 let pct = this.spawnTimer / this.spawnCooldown;
                 ctx.fillStyle = QUEUE_BAR_TRACK; ctx.fillRect(this.x - 12, this.y + 6, 24, 3);
                 ctx.fillStyle = pct > 0.8 ? '#4f4' : '#fa0'; ctx.fillRect(this.x - 12, this.y + 6, 24 * pct, 3);
@@ -805,7 +805,7 @@ class HealerSpawner {
         if (this.underConstruction) {
             drawBuildingEnergyProgressBar(ctx, this, this.x, this.y + 10, 24, 3);
         } else {
-            if (spawnQueueCount(this) > 0 && this.spawnCooldown > 0) {
+            if (!_panelRaster2D && spawnQueueCount(this) > 0 && this.spawnCooldown > 0) {
                 let pct = this.spawnTimer / this.spawnCooldown;
                 ctx.fillStyle = QUEUE_BAR_TRACK; ctx.fillRect(this.x - 12, this.y + 6, 24, 3);
                 ctx.fillStyle = pct > 0.8 ? '#4f4' : '#fa0'; ctx.fillRect(this.x - 12, this.y + 6, 24 * pct, 3);
@@ -857,7 +857,7 @@ class ResearchSpawner {
         if (this.underConstruction) {
             drawBuildingEnergyProgressBar(ctx, this, this.x, this.y + 10, 24, 3);
         } else {
-            if (spawnQueueCount(this) > 0 && this.spawnCooldown > 0) {
+            if (!_panelRaster2D && spawnQueueCount(this) > 0 && this.spawnCooldown > 0) {
                 let pct = this.spawnTimer / this.spawnCooldown;
                 ctx.fillStyle = QUEUE_BAR_TRACK; ctx.fillRect(this.x - 12, this.y + 6, 24, 3);
                 ctx.fillStyle = pct > 0.8 ? '#4f4' : '#fa0'; ctx.fillRect(this.x - 12, this.y + 6, 24 * pct, 3);

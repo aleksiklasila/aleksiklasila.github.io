@@ -33,7 +33,7 @@ const gl = R.gl = { partial: 0, ARRAY_BUFFER: 1, DYNAMIC_DRAW: 4, FLOAT: 5, INT:
     },
     enableVertexAttribArray() { }, disableVertexAttribArray() { }, vertexAttrib1f() { }, vertexAttribPointer() { } };
 const TYPES = { x: Float32Array, y: Float32Array, energy: Float32Array, angle: Float32Array, vision: Float32Array, amount: Float32Array,
-    serial: Int32Array, flags: Int32Array, kind: Int16Array, gx: Int16Array, gy: Int16Array, owner: Int16Array, type: Int16Array, utype: Int16Array, alive: Uint8Array };
+    serial: Int32Array, flags: Int32Array, kind: Int16Array, gx: Int16Array, gy: Int16Array, owner: Int16Array, type: Int16Array, utype: Int16Array, alive: Uint8Array, label: Int32Array };
 
 let partialAll = 0, deferredAll = 0;
 // (budget: ghosts' sources made a pass; 1: most of them later, drawn as

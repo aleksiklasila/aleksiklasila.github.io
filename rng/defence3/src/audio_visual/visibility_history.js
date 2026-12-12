@@ -276,7 +276,8 @@ function _historyObserveList(h, name, list, generation, visible) {
 // HISTORY_STRUCTURE_TICKS into lists, and a frame of columns made from those
 // lists each tick, was ~290 ms a second on the page at 200k units a team:
 // frames of 60-120 ms.)
-const HISTORY_COLUMNS = ['x', 'y', 'energy', 'angle', 'vision', 'amount', 'serial', 'flags', 'kind', 'gx', 'gy', 'owner', 'type', 'utype', 'alive'];
+// (label: the level labels of the 2D view, renderer3d.js drawStructureLabels, as remembered.)
+const HISTORY_COLUMNS = ['x', 'y', 'energy', 'angle', 'vision', 'amount', 'serial', 'flags', 'kind', 'gx', 'gy', 'owner', 'type', 'utype', 'alive', 'label'];
 // (renderer.js STRUCT_FRAME_GHOST, renderer3d.js STRUCT_GHOST_FLAG.)
 const HISTORY_GHOST_FLAG = 4194304;
 

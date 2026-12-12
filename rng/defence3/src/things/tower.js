@@ -548,14 +548,15 @@ let newmaxEnergy = Number(this.preComputedBase && this.preComputedBase.maxEnergy
             ctx.strokeRect(this.x - 15, this.y - 15, 30, 30);
         }
 
-        // Under construction overlay
+        // A site or an upgrade is drawn as the tower itself: its bar and level
+        // label (and a site's hammer, drawSiteMarks) say the state. (A dark
+        // plate and faded icon, or a half-black cover while upgrading, made it
+        // hard to tell apart and unlike its glyph further out, which has no
+        // such cover: whole fields changed brightness at the switch.)
         if (this.underConstruction || this.isUpgrading) {
             let isUpg = this.isUpgrading;
             if (!isUpg) {
-                ctx.fillStyle = '#333'; ctx.fillRect(this.x - 14, this.y - 14, 28, 28);
-                ctx.globalAlpha = 0.35;
                 drawTowerIcon(ctx, this.x, this.y, this.baseStats.color, 0, this.level, this.type, false);
-                ctx.globalAlpha = 1;
             } else {
                 if (this.type === 'laser') {
                     if (this.laserState === 1) {
@@ -572,7 +573,6 @@ let newmaxEnergy = Number(this.preComputedBase && this.preComputedBase.maxEnergy
                 } else {
                     drawTowerIcon(ctx, this.x, this.y, this.baseStats.color, this.angle, Math.max(1, this.level - 1), this.type);
                 }
-                ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(this.x - 14, this.y - 14, 28, 28);
             }
             drawBuildingEnergyProgressBar(ctx, this, this.x, this.y + 11, 20, 3);
             if (!isUpg) {

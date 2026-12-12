@@ -586,17 +586,21 @@ function get3DExact2DVisualSignature(entity, isUnit = false) {
     values[n++] = entity.vis || '';
     values[n++] = entity.color || '';
     values[n++] = Math.round((Number(entity.r) || 0) * 10);
-    values[n++] = entity.textCanvas && shouldShowBuildingLevels(entity) ? getLevelLabelText(entity) : '';
+    // (2D: no label in a building's panel, renderer3d.js drawStructureLabels draws them all.)
+    values[n++] = entity.textCanvas && renderDimensionMode === '3d' && shouldShowBuildingLevels(entity) ? getLevelLabelText(entity) : '';
     values[n++] = entity.unitType && shouldShowUnitLevels(entity) ? getUnitLevelLabelText(entity) : '';
-    values[n++] = quantize3DExactRatio(entity.energy, maxEnergy);
+    // (2D: a building's bars are renderer3d.js drawStructureLabels's, not its panel's: its panel is not drawn again as
+    // they move.)
+    const bars = isUnit || renderDimensionMode === '3d';
+    values[n++] = bars ? quantize3DExactRatio(entity.energy, maxEnergy) : 0;
     values[n++] = entity.underConstruction ? 1 : 0;
     values[n++] = entity.isUpgrading ? 1 : 0;
-    values[n++] = quantize3DExactRatio(entity.stackingWorkDone, Number(entity.stackingWorkRequired) || 0);
+    values[n++] = bars ? quantize3DExactRatio(entity.stackingWorkDone, Number(entity.stackingWorkRequired) || 0) : 0;
     // (Something queued, whatever its progress: the queue bar is
     // drawn empty then, which says "queued, not being made". Keyed by
     // progress alone, nothing queued and queued at 0% were one picture: the
     // one without the bar, until progress first moved.)
-    let queued = !isUnit && spawnQueueCount(entity) > 0 && entity.spawnCooldown > 0;
+    let queued = !isUnit && bars && spawnQueueCount(entity) > 0 && entity.spawnCooldown > 0;
     values[n++] = queued ? 1 + quantize3DExactRatio(entity.spawnTimer, Number(entity.spawnCooldown) || 0) : 0;
     values[n++] = Math.round((Number(entity.angle) || 0) * 128);
     values[n++] = Number(entity.laserState) || 0;
@@ -678,7 +682,8 @@ function _rasterize3DPanel(signature, scale, offsetX, offsetY, drawFn) {
     g.save();
     g.__drawImagesImmediately = true;
     g.setTransform(scale, 0, 0, scale, offsetX, offsetY);
-    drawFn(g);
+    _panelRaster2D = typeof renderDimensionMode !== 'undefined' && renderDimensionMode !== '3d';
+    try { drawFn(g); } finally { _panelRaster2D = false; }
     g.restore();
     g.__drawImagesImmediately = false;
     canvas._renderer3DExactKey = `2d:${signature}`;
@@ -793,13 +798,20 @@ function _get3DExact2DTilePanel(signature, drawFn) {
     let size = RENDERER3D_TOP_TEXTURE_SIZE;
     let scale = (size - 8) / TILE;
     let panel = _rasterize3DPanel(signature, scale, size * 0.5 - TILE * 0.5 * scale, size * 0.5 - TILE * 0.5 * scale, drawFn);
-    if (panel) cache3DExact2DTexture(signature, panel);
+    if (!panel) return null;
+    // (Its picture's footprint, as a building's panel has it: the tile drawn
+    // in 88/96 of the panel, so the panel is 96/88 tiles and the tile one.
+    // Shown as one tile, floor items and mines were 8% smaller than the
+    // buildings and than their own glyphs further out.)
+    panel._flatWorldSize = size / scale / TILE;
+    panel._flatOffsetZ = 0;
+    cache3DExact2DTexture(signature, panel);
     return panel;
 }
 
 function get3DExact2DFloorTexture(item, owner) {
     if (!item) return null;
-    let signature = `floor|${Number(owner) || 0}|${get3DExact2DVisualSignature(item)}|${_getFloorItemEnergyBucket(item)}`;
+    let signature = `floor|${Number(owner) || 0}|${get3DExact2DVisualSignature(item)}`;
     return _get3DExact2DTilePanel(signature, g => drawFloorItem(g, { item, owner }, 0, 0));
 }
 
@@ -999,7 +1011,7 @@ function get3DBuildingTopTexture(kind, owner, options = {}) {
 function get3DTopTextureForFloorItem(item, statusOptions = null) {
     if (!item) return null;
     let sprite = _getFloorItemSprite(item);
-    let key = `item:${item.type}:${_getFloorItemEnergyBucket(item)}:${statusOptions && statusOptions.keySuffix ? statusOptions.keySuffix : ''}`;
+    let key = `item:${item.type}:${statusOptions && statusOptions.keySuffix ? statusOptions.keySuffix : ''}`;
     return get3DTopTextureCanvas(key, (g) => {
         draw3DSpriteIntoTopTexture(g, sprite, Math.round(g.canvas.width * 0.12));
         draw3DTopTextureStatus(g, statusOptions);
@@ -4351,7 +4363,10 @@ function _makeColumnLodCatalog() {
             add(7, code, {modelKey:'unit_'+type, type, unit:true, snake:type==='snake', isFlying:!!unit.isFlying, isWorker:!!unit.isWorker, mounted:MOUNTED_UNIT_TYPES.has(type),
                 weaponType:getUnit3DWeaponType({unitType:type,attackStyle:unit.attackStyle}),
                 color:type==='snake'?'#3dff64':UNIT_3D_BODY_COLORS[type] || unit.color, scaleX:scale, scaleY:scale*(type==='snake'?.52:MOUNTED_UNIT_TYPES.has(type)?MOUNT_HEIGHT_RATIO:1.45),
-                draw(g) { drawUnitBodyGeometry(g,{...unit,unitType:type,x:32,y:32,r:22,isSnake:type==='snake',carryingValue:0},'#151923',2); }
+                // (Outlined in its owner's colour, as its detailed picture (get3DExact2DTexture: a line of 1 at its own
+                // radius, here ~2.5 at 22): a dark outline and an owner ring around it made the glyph another
+                // picture, and every unit changed look at the switch.)
+                draw(g) { drawUnitBodyGeometry(g,{...unit,unitType:type,x:32,y:32,r:22,isSnake:type==='snake',carryingValue:0},this.ownerColor||'#151923',2.5); }
             });
             add(1, code, {modelKey:'barrack_'+type, type, color:unit.color, scaleX:.98/.94, scaleY:.62/.94, preserveModelHeight:true,
                 draw(g) {
@@ -4540,6 +4555,18 @@ function _detailPick(scores, budget) {
     }
     return out;
 }
+// The 2D view's pick: all of them or none. A view from above has every building the same size and every unit its
+// own, so the budget's best were the ones nearest the view's middle: a disc of detailed models in a field of glyphs
+// that grew and shrank with the zoom. All in detail while they fit the budget (a quarter over it, the view in
+// detail before: no flicker at the edge), else none; the ones not in the frame (Infinity) always.
+function _detailPickFlat(scores, budget, wasDetailed) {
+    const n = scores.length, allow = wasDetailed ? budget * 1.25 : budget;
+    let count = 0;
+    for (let i = 0; i < n; i++) if (scores[i] > 0 && scores[i] !== Infinity) count++;
+    const out = [], all = count <= allow;
+    for (let i = 0; i < n; i++) if (scores[i] === Infinity || (all && scores[i] > 0)) out.push(i);
+    return out;
+}
 // Bounded min heap: O(n log budget), no population-sized sort or percentile
 // cutoff (a strict percentile comparison rejects every equal-sized unit).
 // (The reference of _detailPick: tests/detail-pick.test.cjs.)
@@ -4691,7 +4718,7 @@ function _structureDetailSplit(lists, flat2d, bounds, live = true, renderFrame =
             P[s] = projection.scores[s];
         }
         projection.key = viewKey;
-        const slots = _detailPick(P, STRUCT_DETAIL_BUDGET), weights = _detailWeights(P,slots,STRUCT_DETAIL_BUDGET), selected = new Set();
+        const slots = flat2d ? _detailPickFlat(P, STRUCT_DETAIL_BUDGET, !!previous?.selected.size) : _detailPick(P, STRUCT_DETAIL_BUDGET), weights = _detailWeights(P,slots,STRUCT_DETAIL_BUDGET), selected = new Set();
         const out = lists.map(() => []), floors = [], byKind = [0, 1, 2, -1, 3, 4];
         for (const s of slots) {
             const e = F.sources ? F.sources[s] : _pageStructViews[s];
@@ -4724,7 +4751,7 @@ function _structureDetailSplit(lists, flat2d, bounds, live = true, renderFrame =
         const light = fullVisibility || e._historyGhost || visibilityGrid[e.gy]?.[e.gx] > 0;
         P[i++] = light ? _detailScore(x, z, .94, flat2d, previous?.selected.has(e)) : 0;
     }
-    const picked = new Set(_detailPick(P, STRUCT_DETAIL_BUDGET)), selected = new Set();
+    const picked = new Set(flat2d ? _detailPickFlat(P, STRUCT_DETAIL_BUDGET, !!previous?.selected.size) : _detailPick(P, STRUCT_DETAIL_BUDGET)), selected = new Set();
     i = 0;
     const far = all.map(() => []);
     const out = all.map((L, k) => { const o = []; for (const e of L) { if (picked.has(i++)) { o.push(e); selected.add(e); } else if (!live) far[k].push(e); } return o; });
@@ -4786,7 +4813,7 @@ function _unitDetailSplit(viewUnits, flat2d, bounds, vSlots = null) {
         P[i] = _detailScore(x, z, size, flat2d, !!(_detailMask && _detailMask[s]));
     }
     if (!_detailMask || _detailMask.length < F.cap) { _detailMask = new Uint8Array(F.cap); _detailSlots = []; }
-    const M8 = _detailMask, detailed = [], slots = [], picked = _detailPick(P, UNIT_DETAIL_BUDGET), weights = _detailWeights(P,picked,UNIT_DETAIL_BUDGET);
+    const M8 = _detailMask, detailed = [], slots = [], picked = flat2d ? _detailPickFlat(P, UNIT_DETAIL_BUDGET, _detailSlots.length > 0) : _detailPick(P, UNIT_DETAIL_BUDGET), weights = _detailWeights(P,picked,UNIT_DETAIL_BUDGET);
     let weightChanged=false;
     for (const i of picked) {
         const u = viewUnits[i], s = u ? u._s : -1;
@@ -8234,8 +8261,12 @@ function ensureRenderer3DLayerCanvas(z) {
 }
 
 
+// (True while a panel of the 2D view is drawn: its building's level label and bars are renderer3d.js
+// drawStructureLabels's, drawn on the GPU over every building whatever its level of detail, so the panel leaves them
+// out.)
+let _panelRaster2D = false;
 function drawLevelTextCache(ctx, target, x, y) {
-    if (!target || !target.textCanvas || !target._textCanvasScale) return;
+    if (_panelRaster2D || !target || !target.textCanvas || !target._textCanvasScale) return;
     let label = String(getLevelLabelText(target) || '');
     if (target._levelTextLabel !== label) updateItemTextCache(target);
     let width = Math.max(32, Math.floor(Number(target._textCanvasWidth) || 32));

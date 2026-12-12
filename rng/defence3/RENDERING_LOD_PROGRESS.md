@@ -118,3 +118,92 @@ These pass:
   far sprites.
 - The farthest views are 4% brighter than close up, the same as before the
   fix.
+
+## 2026-12-12: the closest-to-second transition (2D first, then 3D tilted)
+
+User report: in 2D a disc of detailed models around the view's middle (a
+"bloom"), detail handed over too early, and the switch was obvious: labels,
+bars and darkening overlays vanished, so brightness and colour jumped. 3D
+with a tilted camera showed something similar.
+
+### Tools
+
+- `tests/make-grid-scene.cjs`: an isolated scene of N x N of one thing in the
+  middle of a flat map. It takes a building type (`--mixed=1` stacks
+  1/4/16/64), `mine:energy` or `unit:<type>`. At most 32768 buildings a team,
+  so 180x180 for non-floor buildings.
+- Scratchpad `lodpair.cjs` (not in the repo): the same view rendered all
+  detailed (budgets 1e9) and all glyph (no detail), in headed Edge. It writes
+  PNGs and luma/rgb, with optional uncapped FPS. Its server serves
+  `renderer.js` with the budget `const`s as `var`s, so the repo keeps
+  `const`.
+
+### Measured (luma near / glyph, same view)
+
+| view | before | after |
+|---|---|---|
+| user scene base (30,112) z.8, 2D | 81.9 / 114.1 | 99.0 / 97.9 |
+| user scene base z1.2, 2D | - | 114.7 / 114.8 |
+| towers (73,104) z1.2, 2D | 61.2 / 84.1 | 71.2 / 72.0 |
+| house grid z1.2 | 75.2 / 84.0 | 83.7 / 84.9 |
+| sniper / lava / farm grids z1.2 | - | within 1 |
+| unit grids (norm, tank, healer) z1.6 | 70.8 / 92.4 (norm) | 70.8 / 70.8, 53.2 / 54.1, 34.6 / 34.4 |
+| 3D pitch .6, base z1.2 / z.8 | - | 77.3 / 78.6, 57.4 / 57.8 |
+
+Uncapped FPS at base: all-detailed 97 / 93 / 89 and all-glyph 94 / 102 / 101
+at z1 / .6 / .4. The default budgets give 102 / 106 / 96. These differences
+are within run noise.
+
+### Changes
+
+- **Size:** a building's glyph is now the size of its detailed panel. The
+  canonical layer's extent is 96/88 of the tile; it was 1.35, a quarter
+  larger. Floor items' and mines' panels now carry `_flatWorldSize` 96/88, as
+  buildings' do; they were shown 8% smaller.
+- **No darkening:** puddles' black centre and the energy-bucket sprites are
+  gone. So is the 0.3 black over upgrading floor items, and the
+  under-construction tower's '#333' plate and 0.35 alpha. So is the 0.5 black
+  over upgrading towers. State is shown by the bar, label and hammer.
+- **Labels on the GPU (2D):** `renderer3d.js drawStructureLabels`. One point
+  per slot reads the label column (`label`: level, effective, potential,
+  researched max) and composes `simLabelText`'s text in the shader. The
+  characters come from a glyph atlas in the same canvas font as
+  `_getBuildingLevelTextSprite` (8 px, or 6 px when blocked), with advances
+  from `measureText`. The blocked part is red. It is drawn over every
+  building whatever its LOD, under the units, faded in from zoom .56 to .68.
+  2D panels leave their label out (`_panelRaster2D`) and out of their
+  signature. Remembered rows carry their label (`HISTORY_COLUMNS` +=
+  `label`).
+- **Bars on the GPU (2D):** `drawStructureBars`, with the rules of
+  `drawBuildingEnergyProgressBar` and the per-type places: energy or build or
+  upgrade progress, the stack bar above it, and the spawn-queue bar. It reads
+  the live table's columns as texture arrays by slot (`_slotColumnsTexture`:
+  maxEnergy, stackWork, stackReq, spawnTimer, spawnCooldown / stacks,
+  mstacks, label / level, qlen), uploaded when the table changes. 2D panels
+  draw no bars, and their signature no longer holds energy, stack or queue
+  progress, so they are not re-rasterized as these move. Remembered ghosts
+  show no bars.
+- **One LOD per 2D view:** `_detailPickFlat`. From above every building is the
+  same size, so the budget's best were those nearest the middle. Now the view
+  is all detailed while the candidates fit the budget (a quarter over it if
+  the view was detailed before), else none. Applies to structures and units.
+  `tests/lod-visible-budget.test.cjs` is updated to this rule.
+- **Units (2D):** the glyph's picture is sized from the unit's radius
+  (`aRadius * 64/22`): its detailed body size. It was 1.35 times the
+  estimated size, 20-30% too big. The glyph body is outlined in its owner's
+  colour, as the detailed picture is; the dark outline and the owner ring are
+  gone.
+- GL details: 3D texture uploads from arrays need FLIP_Y and premultiply off
+  and no unpack buffer. Uploads go on their own texture units: unit 0 holds
+  the visibility, and an integer texture there broke the next draw.
+
+### Remaining
+
+- 3D: the second tier's units (baked sprites) look pale and blurry next to the
+  near models, with their owner markings missing.
+- 2D: glyph owner rims fade between zoom .8 and .45. Mips of 16 px and less
+  come from the bare picture (`BARE_MIP_SIZE`) by design. The fade is gradual,
+  not a switch.
+- 2D unit health bars and labels are still in the detailed tier only.
+- The label column upload is the whole column each tick, as the structure
+  columns' is. A changed-slot upload would be O(changed).
