@@ -10,7 +10,7 @@
 // else. The research block and the player status: info_research_static.js.
 
 // ---- the packer ----
-const INFO_PACK_URL = './src/audio_visual/info_pack_worker.js?v=20261204-ui';
+const INFO_PACK_URL = './src/audio_visual/info_pack_worker.js?v=20261212-rp2';
 // state: 0 off, 1 asked, 2 ready, -1 none (no simulation worker: the in-page
 // simulation draws the old panel, see infoPanelStaticActive).
 // (selSeq: the seq of the last selection that was another one; a compaction (its gone members out: the same selection)
@@ -21,12 +21,33 @@ function infoPackSelectionCompacted(oldSel, newSel) {
     const S = _ipk.sent;
     if (S.units === oldSel) _ipk.cUnits = newSel;
     if (S.ents === oldSel) _ipk.cEnts = newSel;
+    // (The order ids made for it hold for the compacted array: it only lost the gone, whose ids an order skips
+    // (main.js _actionUnits). Without this, an order just after a compaction made and encoded them on the page:
+    // 14 ms at 250k.)
+    if (typeof _ipkIds !== 'undefined' && _ipkIds.sel === oldSel) { _ipkIds.sel = newSel; _ipkIds.len = newSel.length; }
 }
-function _ipkSentReset() { _ipk.sent = { ents: null, entsLen: -1, units: null, unitsLen: -1, frame: null, strings: -1, local: null }; }
+function _ipkSentReset() { _ipk.sent = { ents: null, entsLen: -1, units: null, unitsLen: -1, frame: null, strings: -1, local: null, moves: -1 }; }
+// The frame the packer reads: the page's current one (frames go round a pool of buffers: an old one may be written
+// again under the packer). Posted as each frame is applied (sim_client.js), not at the panel's refreshes: a unit's id
+// against its slot's (the selections' checks) read a buffer under rewrite as gone units.
+function infoPackFrameApplied() { if (_ipk.state === 2) _infoPackSyncFrame(); }
+// A relayout's moves (sim_client.js: views' slots from -> to, k of them): the packer remaps its selections' slots.
+function infoPackSlotsMoved(from, to, k) {
+    if (_ipk.state !== 2 || !(k > 0)) return;
+    const a = from.slice(0, k), b = to.slice(0, k);
+    _ipk.worker.postMessage({ type: 'moved', from: a, to: b }, [a.buffer, b.buffer]);
+}
+function _infoPackSyncFrame() {
+    const S = _ipk.sent, F = typeof simClientCurrentUnitVis === 'function' ? simClientCurrentUnitVis() : null;
+    if (!F || F === S.frame) return;
+    S.frame = F;
+    _ipk.worker.postMessage({ type: 'frame', cols: { type: F.type, owner: F.owner, blevel: F.blevel, level: F.level, flags: F.flags, energy: F.energy, maxEnergy: F.maxEnergy, wtype: F.wtype, wstate: F.wstate, cmd: F.cmd, x: F.x, y: F.y, px: F.px, py: F.py, id: F.id } });
+}
 _ipkSentReset();
 function infoPackMatchStarted() {
     if (_ipk.worker) { try { _ipk.worker.terminate(); } catch { } }
     _ipk.worker = null; _ipk.rows = null; _ipk.rowsSeq = -1; _ipkSentReset();
+    if (_ipk.pop) { const Q = _ipk.pop; Q.units = Q.ents = null; Q.unitsLen = Q.entsLen = -1; Q.rows = Q.texts = null; Q.rowsSeq = -1; }
     _ipk.state = typeof simClientInfoPackAsk === 'function' && simClientInfoPackAsk() ? 1 : -1;
 }
 function infoPackOnPayload(pack) {
@@ -49,11 +70,52 @@ function _infoPackMsg(m) {
     else if (m.type === 'box') _infoPackBoxDone(m);
     else if (m.type === 'sum') { _ipkSum.units = m.units; _ipkSum.structs = m.structs; _ipkSum.n = m.n; _ipkSum.owners = m.owners; _ipkSum.version++; _ipkSum.byOwner.clear(); }
     else if (m.type === 'ids' && m.seq === _ipk.seq) _infoPackIds(m);
+    else if (m.type === 'out' && m.ch === 1) {
+        const Q = _ipk.pop;
+        if (m.seq !== Q.seq) return;
+        Q.rows = m.rows; Q.texts = m.texts; Q.rowsSeq = m.seq;
+        if (_ipsP.panel && _ipsP.active) _ipsApply(_ipsP);
+    }
     else if (m.type === 'out' && m.seq === _ipk.seq) {
         _ipk.rows = m.rows; _ipk.texts = m.texts; _ipk.rowsSeq = m.seq; _ipk.ms = m.ms;
         // (Written at once: a few hundred text nodes at most.)
-        if (_ips.panel && _ips.active) _ipsApply(_ips.panel);
+        if (_ips.panel && _ips.active) _ipsApply(_ips);
     }
+}
+// ---- a research popup's group: the packer's second channel ----
+// (Its members as the popup was opened for them (popupControlGroups' snapshot): sent when the lists change, not a
+// pass over them a refresh; the packer skips the gone (a struct's serial, a unit's id against its slot's).)
+_ipk.pop = { seq: 0, selSeq: 0, rows: null, texts: null, rowsSeq: -1, units: null, unitsLen: -1, ents: null, entsLen: -1, moves: -1 };
+function _infoPackSyncPopup(grp) {
+    if (_ipk.state !== 2) return;
+    _infoPackSyncFrame();
+    const Q = _ipk.pop, us = grp.units, ents = grp.entities, moves = typeof pageSlotMoves === 'number' ? pageSlotMoves : 0;
+    const same = Q.units === us && Q.unitsLen === us.length && Q.ents === ents && Q.entsLen === ents.length;
+    if (same && Q.moves === moves) return;
+    Q.units = us; Q.unitsLen = us.length; Q.ents = ents; Q.entsLen = ents.length; Q.moves = moves;
+    let n = 0, m = 0;
+    const sl = new Int32Array(ents.length), se = new Int32Array(ents.length), ul = new Int32Array(us.length), ui = new Int32Array(us.length);
+    for (const e of ents) if (e && e._structView && e._s >= 0) { sl[n] = e._s; se[n] = e._serial; n++; }
+    for (const u of us) if (u && u._s >= 0) { ul[m] = u._s; ui[m] = u.id; m++; }
+    // (Only moved: the rows shown kept until the packer answers.)
+    Q.seq++; if (!same) { Q.selSeq = Q.seq; Q.rows = null; Q.texts = null; Q.rowsSeq = -1; }
+    const a = sl.slice(0, n), b = se.slice(0, n), c = ul.slice(0, m), d = ui.slice(0, m);
+    _ipk.worker.postMessage({ type: 'sel', ch: 1, seq: Q.seq, sSlots: a, sSers: b, uSlots: c, uIds: d }, [a.buffer, b.buffer, c.buffer, d.buffer]);
+}
+// The popup closed: its channel stopped.
+function infoPanelPopupClosed() {
+    _ipsP.active = false; _ipsP.grp = null;
+    const Q = _ipk.pop;
+    if (Q.units === null && Q.ents === null) return;
+    Q.units = Q.ents = null; Q.unitsLen = Q.entsLen = -1; Q.seq++; Q.rows = null; Q.texts = null; Q.rowsSeq = -1;
+    if (_ipk.state === 2) _ipk.worker.postMessage({ type: 'sel', ch: 1, seq: Q.seq, sSlots: new Int32Array(0), sSers: new Int32Array(0), uSlots: new Int32Array(0) });
+}
+// A research popup's group (not labs alone: hud.js renderResearchPopupContent), as the info panel shows it.
+function infoPanelPopupRender(grp) {
+    if (!_ipsP.panel) return;
+    _ipsP.grp = grp; _ipsP.active = true;
+    _infoPackSyncPopup(grp);
+    _ipsApply(_ipsP);
 }
 // Every player's counts by type from the packer (info_pack_worker.js
 // summarize, every 250 ms): hud.js getFrameUnitSummary / getFrameBuildingSummary
@@ -103,15 +165,16 @@ function _infoPackSync() {
     if (_ipk.state !== 2) return;
     const S = _ipk.sent, w = _ipk.worker;
     const strings = typeof _pageFrameStrings !== 'undefined' ? _pageFrameStrings : null;
-    if (strings && strings.length !== S.strings) { w.postMessage({ type: 'strings', list: strings.slice() }); S.strings = strings.length; }
+    // (By the strings' version: a code can be given another string in place (sim_client.js, a new match's or a
+    // restore's list), its length the same; the packer's groups by code were then another type's.)
+    const sv = typeof _pageFrameStringsVersion === 'number' ? _pageFrameStringsVersion : 0;
+    if (strings && (strings.length !== S.strings || sv !== S.stringsVer)) { w.postMessage({ type: 'strings', list: strings.slice() }); S.strings = strings.length; S.stringsVer = sv; }
     if (S.local !== localPlayerId) { w.postMessage({ type: 'local', player: localPlayerId }); S.local = localPlayerId; }
-    const F = typeof simClientCurrentUnitVis === 'function' ? simClientCurrentUnitVis() : null;
-    if (F && F !== S.frame) {
-        S.frame = F;
-        w.postMessage({ type: 'frame', cols: { type: F.type, owner: F.owner, blevel: F.blevel, level: F.level, flags: F.flags, energy: F.energy, maxEnergy: F.maxEnergy, wtype: F.wtype, wstate: F.wstate, cmd: F.cmd, x: F.x, y: F.y, px: F.px, py: F.py, id: F.id } });
-    }
-    const ents = selectedEntities, us = selectedUnits;
-    if (S.ents === ents && S.entsLen === ents.length && S.units === us && S.unitsLen === us.length) return;
+    _infoPackSyncFrame();
+    const ents = selectedEntities, us = selectedUnits, moves = typeof pageSlotMoves === 'number' ? pageSlotMoves : 0;
+    // (The same selection whose units' slots were dealt again (a restore): its slots sent again, the rows shown kept.)
+    if (S.ents === ents && S.entsLen === ents.length && S.units === us && S.unitsLen === us.length) { if (S.moves === moves) return; _ipk.cUnits = us; _ipk.cEnts = ents; }
+    S.moves = moves;
     const same = ((S.units === us && S.unitsLen === us.length) || us === _ipk.cUnits) && ((S.ents === ents && S.entsLen === ents.length) || ents === _ipk.cEnts);
     _ipk.cUnits = _ipk.cEnts = null;
     S.ents = ents; S.entsLen = ents.length; S.units = us; S.unitsLen = us.length;
@@ -120,10 +183,14 @@ function _infoPackSync() {
     for (const e of ents) if (e && e._structView && e._s >= 0) { sl[n] = e._s; se[n] = e._serial; n++; }
     const X = typeof selectionIndex === 'function' ? selectionIndex() : null;
     const ul = X && X.framed ? X.slots.slice(0, X.n) : new Int32Array(0);
+    // (Each slot's unit's id, now: a slot a gone selected unit left and another unit took is not counted (it was: a
+    // few strays of other types in a big selection's panel, and their ids in its orders).)
+    const ui = new Int32Array(ul.length), F = simClientCurrentUnitVis();
+    if (F) for (let i = 0; i < ul.length; i++) ui[i] = X.mask[ul[i]] ? F.id[ul[i]] : -2;
     _ipk.seq++;
     if (!same) _ipk.selSeq = _ipk.seq;
     const a = sl.slice(0, n), b = se.slice(0, n);
-    w.postMessage({ type: 'sel', seq: _ipk.seq, sSlots: a, sSers: b, uSlots: ul }, [a.buffer, b.buffer, ul.buffer]);
+    w.postMessage({ type: 'sel', seq: _ipk.seq, sSlots: a, sSers: b, uSlots: ul, uIds: ui }, [a.buffer, b.buffer, ul.buffer, ui.buffer]);
 }
 
 // ---- the catalogue: every thing type the panel can show ----
@@ -205,7 +272,7 @@ function _ipsRowsOf(g) {
     }
     const t = g.type, mk = ctx.key;
     add('energy', 'Energy', true);
-    add('level', 'Level', true, { title: `${mk} / Level`, getValue: (thingLevel, researchLevel) => { const v = _ipsRepView(g.i); return v ? getInfoPanelLevelMatrixEnergyText(v, thingLevel, researchLevel) : ''; } });
+    add('level', 'Level', true, { title: `${mk} / Level`, getValue: (thingLevel, researchLevel) => { const v = _ipsRepView(g.i, _ipk.rows) || _ipsRepView(g.i, _ipk.pop.rows); return v ? getInfoPanelLevelMatrixEnergyText(v, thingLevel, researchLevel) : ''; } });
     add('maxlevel', 'Max Level');
     add('stacks', 'Stacks', true);
     if (g.kind !== 'tower') add('vis', 'Visibility', true);
@@ -307,7 +374,23 @@ function _ipsMarkup(cat) {
 }
 
 // ---- the panel's elements ----
-const _ips = { panel: null, cat: null, active: false, secs: [], toggles: [], status: null, statusRec: null, bar: null, sum: null };
+// Two instances of the same markup, written by the same code: the info panel (_ips: the selection, the packer's
+// channel 0) and a research popup's group (_ipsP: popupControlGroups' snapshot, channel 1; hud.js
+// renderResearchPopupContent). An instance's members (units, entities, the subgroups shown) by its own functions;
+// a press in the popup's acts on the popup's members (_ipsRunAs).
+const _ips = { panel: null, cat: null, active: false, secs: [], toggles: [], status: null, statusRec: null, bar: null, sum: null, popup: false,
+    units: () => selectedUnits, ents: () => selectedEntities, sub: () => activeSubGroups, refresh: () => updateInfoPanel() };
+const _ipsP = { panel: null, active: false, secs: [], toggles: [], status: null, bar: null, sum: null, popup: true, grp: null,
+    units: () => _ipsP.grp ? _ipsP.grp.units : [], ents: () => _ipsP.grp ? _ipsP.grp.entities : [], sub: () => _ipsP.grp ? _ipsP.grp.activeSubGroups : {},
+    refresh: () => { if (typeof renderResearchPopupContent === 'function') renderResearchPopupContent(); } };
+// fn run with the instance's members as the selection (the handlers read selectedUnits / selectedEntities, as the
+// popup's old markup did while it was drawn), the selection put back after.
+function _ipsRunAs(I, fn) {
+    if (!I.popup || !I.grp) return fn();
+    const u = selectedUnits, e = selectedEntities, s = activeSubGroups;
+    selectedUnits = I.grp.units; selectedEntities = I.grp.entities; activeSubGroups = I.grp.activeSubGroups;
+    try { return fn(); } finally { selectedUnits = u; selectedEntities = e; activeSubGroups = s; }
+}
 // Made at the match's start (main.js startGame): the markup once, its
 // elements found once, its controls bound once.
 function infoPanelMatchStart() {
@@ -315,23 +398,41 @@ function infoPanelMatchStart() {
     if (!panel) return;
     // (A match of the simulation worker's: this panel; the in-page simulation: the old one.)
     _ips.mode = typeof simClientWillTakeMatch === 'function' && simClientWillTakeMatch();
-    if (!_ips.mode) { _ips.cat = null; return; }
+    if (!_ips.mode) { _ips.cat = null; _ipsP.panel = null; return; }
     const cat = _ips.cat = _ipsCatalogue();
     cat.groups.forEach((g, i) => { g.i = i; g.rows = _ipsRowsOf(g); cat.wire.groups[i].rowIds = g.rows.map(r => r.id); });
+    _ipsInstanceMake(_ips, panel, cat);
+    // The research popup's: its group sections (a group's popup, not labs alone) and its research block (labs alone).
+    const rh = document.getElementById('research-popup-content');
+    _ipsP.panel = null; _ipsP.active = false; _ipsP.grp = null;
+    if (rh) {
+        let host = rh.querySelector('#research-popup-static');
+        if (!host) { host = document.createElement('div'); host.id = 'research-popup-static'; rh.insertBefore(host, rh.firstChild); }
+        host.hidden = true;
+        if (typeof infoResearchStaticMake === 'function') infoResearchStaticMake(host, _iprPopup);
+        let groups = rh.querySelector('#research-popup-groups');
+        if (!groups) { groups = document.createElement('div'); groups.id = 'research-popup-groups'; groups.className = 'ips-popup'; rh.insertBefore(groups, host.nextSibling || null); }
+        groups.hidden = true;
+        _ipsInstanceMake(_ipsP, groups, cat);
+    }
+    if (typeof bindCountBarEvents === 'function') bindCountBarEvents();
+    _ipsPrewarmLayout(panel, _ips);
+}
+function _ipsInstanceMake(I, panel, cat) {
     panel.innerHTML = _ipsMarkup(cat);
-    _ips.panel = panel; _ips.active = false;
-    _ips.status = panel.querySelector('.ips-status');
-    if (typeof infoStatusStaticMake === 'function') infoStatusStaticMake(_ips.status);
-    _ips.bar = panel.querySelector('.ips-bar'); _ips.sum = panel.querySelector('.ips-sum');
-    _ips.sumT = panel.querySelector('.ips-sum-t'); _ips.sumV = panel.querySelector('.ips-sum-v');
-    _ips.toggles = [...panel.querySelectorAll('.subgroup-toggle')].map(el => ({ el, img: el.querySelector('img'), n: el.querySelector('.ips-n'), box: el.querySelector('.sg-icon-box') }));
-    for (const T of _ips.toggles) {
+    I.panel = panel; I.active = false;
+    I.status = panel.querySelector('.ips-status');
+    if (!I.popup && typeof infoStatusStaticMake === 'function') infoStatusStaticMake(I.status);
+    I.bar = panel.querySelector('.ips-bar'); I.sum = panel.querySelector('.ips-sum');
+    I.sumT = panel.querySelector('.ips-sum-t'); I.sumV = panel.querySelector('.ips-sum-v');
+    I.toggles = [...panel.querySelectorAll('.subgroup-toggle')].map(el => ({ el, img: el.querySelector('img'), n: el.querySelector('.ips-n'), box: el.querySelector('.sg-icon-box') }));
+    for (const T of I.toggles) {
         if (typeof getItemThumbnail === 'function' && T.img.dataset.thumb) T.img.src = getItemThumbnail(T.img.dataset.thumb, 26);
         T.el._h = true;
-        bindInstantPress(T.el, () => { const k = T.el.dataset.key; activeSubGroups[k] = activeSubGroups[k] === false; updateInfoPanel(); });
+        bindInstantPress(T.el, () => { const k = T.el.dataset.key, sub = I.sub(); sub[k] = sub[k] === false; I.refresh(); });
     }
-    for (const b of panel.querySelectorAll('.subgroup-all')) bindInstantPress(b, () => { const v = b.dataset.action === 'all'; for (const g of cat.groups) activeSubGroups[g.key] = v; updateInfoPanel(); });
-    _ips.secs = [...panel.querySelectorAll('.info-panel-section.ips')].map(el => {
+    for (const b of panel.querySelectorAll('.subgroup-all')) bindInstantPress(b, () => { const v = b.dataset.action === 'all', sub = I.sub(); for (const g of cat.groups) sub[g.key] = v; I.refresh(); });
+    I.secs = [...panel.querySelectorAll('.info-panel-section.ips')].map(el => {
         const g = cat.groups[Number(el.dataset.g)], S = { el, g, rows: {}, btn: {}, shown: false };
         S.t = el.querySelector('.ips-t'); S.mixed = el.querySelector('.ips-mixed'); S.hl = el.querySelector('.ips-hl'); S.he = el.querySelector('.ips-he');
         S.ha = el.querySelector('.ips-ha'); S.hm = el.querySelector('.ips-hm'); S.hs = el.querySelector('.ips-hs');
@@ -349,31 +450,33 @@ function infoPanelMatchStart() {
         if (S.q) { S.qCost = S.q.querySelector('.count-cost'); S.qCtl = S.q.querySelector('.count-control'); S.qIn = S.q.querySelector('input'); S.qOut = S.q.querySelector('output'); S.qMax = S.q.querySelector('.count-max'); }
         S.p = el.querySelector('.ips-p'); if (S.p) { S.pf = S.p.querySelector('.ips-pf'); S.pt = S.p.querySelector('.ips-pt'); }
         S.research = el.querySelector('.ips-research');
-        if (S.research && typeof infoResearchStaticMake === 'function') infoResearchStaticMake(S.research);
+        // (The info panel's lab section: _ipr; the popup's: its own instance.)
+        S.ipr = I.popup && typeof _iprNew === 'function' ? _iprNew(false) : (typeof _ipr !== 'undefined' ? _ipr : null);
+        if (S.research && typeof infoResearchStaticMake === 'function') infoResearchStaticMake(S.research, S.ipr);
         S.b = el.querySelector('.ips-b');
         for (const p of el.querySelectorAll('[data-b]')) { S.btn[p.dataset.b] = p; p._h = true; }
         for (const x of [S.mixed, S.q, S.p, S.research, S.b]) if (x) x._h = x.hidden;
-        _ipsBind(S);
+        _ipsBind(S, I);
         return S;
     });
-    if (typeof bindCountBarEvents === 'function') bindCountBarEvents();
-    _ipsPrewarmLayout(panel);
 }
 // Every section laid out once, now, at the match's start: shown again later
 // (content-visibility: hidden keeps it) without a first layout in play.
-function _ipsPrewarmLayout(panel) {
+function _ipsPrewarmLayout(panel, I) {
     const display = panel.style.display, visibility = panel.style.visibility;
     panel.style.visibility = 'hidden'; panel.style.display = 'block';
-    for (const S of _ips.secs) { S.el.classList.add('ips-warm'); S.el.classList.remove('ips-off'); for (const k in S.rows) S.rows[k].row.hidden = false; }
+    for (const S of I.secs) { S.el.classList.add('ips-warm'); S.el.classList.remove('ips-off'); for (const k in S.rows) S.rows[k].row.hidden = false; }
     void panel.offsetHeight;
-    for (const S of _ips.secs) { for (const k in S.rows) { S.rows[k].row.hidden = true; S.rows[k].row._h = true; } S.el.classList.add('ips-off'); S.el.classList.remove('ips-warm'); }
+    for (const S of I.secs) { for (const k in S.rows) { S.rows[k].row.hidden = true; S.rows[k].row._h = true; } S.el.classList.add('ips-off'); S.el.classList.remove('ips-warm'); }
     void panel.offsetHeight;
     panel.style.display = display; panel.style.visibility = visibility;
 }
 // (A press restyles a pill itself, infoTogglePressed: what was written last is then unknown.)
 function _ipsForget(el) { el._a = null; el._t = undefined; el._css = undefined; }
-function _ipsBind(S) {
+function _ipsBind(S, I) {
     const g = S.g, el = S.el;
+    // (The popup's presses with its members as the selection: _ipsRunAs.)
+    const bindInstantPress = (target, fn) => globalThis.bindInstantPress(target, ev => _ipsRunAs(I, () => fn(ev)));
     for (const b of el.querySelectorAll('.info-stat-matrix-btn')) bindInstantPress(b, () => {
         const id = Number.parseInt(b.dataset.matrixId || '', 10);
         if (!Number.isFinite(id)) return;
@@ -387,7 +490,7 @@ function _ipsBind(S) {
         activePopupControlGroupKey = '__single_subgroup_popup__';
         setResearchPopupOpen(true);
     });
-    const later = () => setTimeout(updateInfoPanel, 50);
+    const later = () => setTimeout(() => I.refresh(), 50);
     const coords = p => infoCoordText(p.dataset.coords).split(';').filter(Boolean).map(c => { const [x, y] = c.split(','); return { gx: parseInt(x), gy: parseInt(y) }; });
     // (A selection's flag: one command, its buildings' tile keys: main.js setToggleMany.)
     const tileKeys = cs => { const k = []; for (const c of cs) if (c.gx >= 0 && c.gy >= 0 && c.gx < GRID_W && c.gy < GRID_H) k.push(c.gy * GRID_W + c.gx); k.sort((x, y) => x - y); return actionIdsEncode(k); };
@@ -406,8 +509,9 @@ function _ipsBind(S) {
         if (ids.length) queueAction({ action: 'resizeUnitGroup', unitIds: ids, mode: k, unitType: g.type, unitLevel: null });
         later();
     }); }
-    // (The group's members as tokens, made at a press: infoCoordText.)
-    if (g.kind !== 'unit') {
+    // (The group's members as tokens, made at a press: infoCoordText; the popup's presses read them with its members
+    // as the selection.)
+    if (g.kind !== 'unit' && !I.popup) {
         _infoLazyCoords.set('@g:' + g.key + ':all', () => _ipsMembers(g));
         _infoLazyCoords.set('@g:' + g.key + ':ready', () => _ipsMembers(g).filter(e => !e.underConstruction));
     }
@@ -415,8 +519,7 @@ function _ipsBind(S) {
 function _ipsMembers(g) { return selectedEntities.filter(e => e && getEntityGroupKey(e) === g.key && !(e.energy !== undefined && e.energy <= 0)); }
 function _ipsMembersUnits(g) { return selectedUnits.filter(u => u && !u.dead && u.unitType === g.type); }
 // The standing member's view (its slot, from the packer).
-function _ipsRepView(gi) {
-    const R = _ipk.rows;
+function _ipsRepView(gi, R) {
     if (!R) return null;
     const s = R[gi * IPF_N + IPF.repSlot];
     const v = s >= 0 && typeof _pageStructViews !== 'undefined' ? _pageStructViews[s] : null;
@@ -465,38 +568,40 @@ function infoPanelStaticRender(panel) {
     if (_ips.panel !== panel) return;
     _ips.active = true;
     _infoPackSync();
-    _ipsApply(panel);
+    _ipsApply(_ips);
 }
 // (Its page-side numbers in one format whoever calls: updateInfoPanel's pass set the suffix threshold to 1000, the
 // packer's message left the default (1M, as the packer's own texts), and 1460 flickered "1.5K" / "1460".)
-function _ipsApply(panel) {
+// I: the instance (_ips, _ipsP).
+function _ipsApply(I) {
     const prev = activeFormatBigNumberSuffixStart;
     activeFormatBigNumberSuffixStart = null;
-    try { _ipsApplyNow(panel); } finally { activeFormatBigNumberSuffixStart = prev; }
+    try { _ipsApplyNow(I); } finally { activeFormatBigNumberSuffixStart = prev; }
 }
-function _ipsApplyNow(panel) {
-    const R = _ipk.rows, cat = _ips.cat;
-    const totalSel = selectedEntities.length + selectedUnits.length;
+function _ipsApplyNow(I) {
+    const panel = I.panel, cat = _ips.cat, Q = _ipk.pop;
+    const R = I.popup ? Q.rows : _ipk.rows, texts = I.popup ? Q.texts : _ipk.texts;
+    const totalSel = I.ents().length + I.units().length;
     if (totalSel === 0) {
-        const html = infoStatusStaticWrite();
-        _ipsShow(_ips.status, html);
-        _ipsShow(_ips.bar, false); _ipsShow(_ips.sum, false);
-        for (const S of _ips.secs) if (S.shown) { S.el.classList.add('ips-off'); S.shown = false; }
-        for (const T of _ips.toggles) _ipsShow(T.el, false);
+        const html = I.popup ? '' : infoStatusStaticWrite();
+        _ipsShow(I.status, html);
+        _ipsShow(I.bar, false); _ipsShow(I.sum, false);
+        for (const S of I.secs) if (S.shown) { S.el.classList.add('ips-off'); S.shown = false; }
+        for (const T of I.toggles) _ipsShow(T.el, false);
         panel.style.display = html ? 'block' : 'none';
         return;
     }
     panel.style.display = 'block';
-    _ipsShow(_ips.status, false);
-    const fresh = R && _ipk.rowsSeq >= _ipk.selSeq;
-    let groups = 0, energy = 0, max = 0;
+    _ipsShow(I.status, false);
+    const fresh = I.popup ? R && Q.rowsSeq >= Q.selSeq : R && _ipk.rowsSeq >= _ipk.selSeq, sub = I.sub();
+    let groups = 0, energy = 0, max = 0, count = 0;
     for (let i = 0; i < cat.groups.length; i++) {
-        const g = cat.groups[i], o = i * IPF_N, n = fresh ? R[o + IPF.n] : 0, T = _ips.toggles[i], S = _ips.secs[i];
+        const g = cat.groups[i], o = i * IPF_N, n = fresh ? R[o + IPF.n] : 0, T = I.toggles[i], S = I.secs[i];
         const present = n > 0;
         _ipsShow(T.el, present);
-        const on = present && activeSubGroups[g.key] !== false;
+        const on = present && sub[g.key] !== false;
         if (present) {
-            groups++;
+            groups++; count += n;
             _ipsText(T.n, 'x' + Math.round(n));
             if (T.el._op !== on) { T.el.style.opacity = on ? '1' : '0.35'; T.box.style.borderColor = on ? '#4a4a4a' : '#333'; T.el._op = on; }
             energy += g.kind === 'unit' ? R[o + IPF.uEnergySum] : R[o + IPF.energy];
@@ -504,18 +609,20 @@ function _ipsApplyNow(panel) {
         }
         // (Off: content-visibility hidden, its rendering kept; see style.css .ips-off.)
         if (S.shown !== on) { S.el.classList.toggle('ips-off', !on); S.shown = on; }
-        if (on) _ipsGroup(S, g, R, o, n, _ipk.texts ? _ipk.texts[i] : null);
+        if (on) _ipsGroup(S, g, R, o, n, texts ? texts[i] : null, I);
     }
-    _ipsShow(_ips.bar, groups > 0);
-    _ipsShow(_ips.sum, totalSel > 1);
-    if (totalSel > 1) { _ipsText(_ips.sumT, `${totalSel} selected`); _ipsText(_ips.sumV, `${Math.floor(energy)}/${Math.floor(max)}`); }
-    if (typeof applyInfoPanelScrollLock === 'function') applyInfoPanelScrollLock(panel);
+    _ipsShow(I.bar, groups > 0);
+    // (The popup's members as the packer found them: its lists keep the gone.)
+    const shown = I.popup ? Math.round(count) : totalSel;
+    _ipsShow(I.sum, shown > 1);
+    if (shown > 1) { _ipsText(I.sumT, `${shown} selected`); _ipsText(I.sumV, `${Math.floor(energy)}/${Math.floor(max)}`); }
+    if (!I.popup && typeof applyInfoPanelScrollLock === 'function') applyInfoPanelScrollLock(panel);
 }
 // One group: the packer's text written as it is (X: its groupText), then
 // what only the page knows (the area under the standing member, its
 // researched maximum level, a tower's preferred target), the queue slider,
 // the research block and the buttons from the numbers.
-function _ipsGroup(S, g, R, o, n, X) {
+function _ipsGroup(S, g, R, o, n, X, I) {
     if (!X) return;
     _ipsText(S.t, X.t);
     _ipsShow(S.mixed, X.mixed); _ipsText(S.hl, X.hl); _ipsText(S.he, X.he); _ipsText(S.hs, X.hs);
@@ -529,9 +636,9 @@ function _ipsGroup(S, g, R, o, n, X) {
         _ipsText(r.cells[0].v, v[k * 3 + 1]);
         if (r.cells[1]) _ipsText(r.cells[1].v, v[k * 3 + 2]);
     }
-    if (g.kind === 'unit') return _ipsUnitButtons(S, g, R, o, n);
+    if (g.kind === 'unit') return _ipsUnitButtons(S, g, R, o, n, I);
     if (g.kind === 'mine') { _ipsText(S.ha, ''); _ipsText(S.hm, ''); return; }
-    const own = _ipsRepView(g.i), local = R[o + IPF.local] > 0;
+    const own = _ipsRepView(g.i, R), local = R[o + IPF.local] > 0;
     let areaSize = 0, areaLevel = 0;
     if (own && own.gx >= 0 && own.gy >= 0 && own.gy < GRID_H && own.gx < GRID_W) { const aId = renderCellValue(grid[own.gy][own.gx], 'areaId'); if (aId !== -1) { const a = getAreaById(aId); if (a) { areaSize = a.cells.length; areaLevel = a.multiplierLevel || 0; } } }
     _ipsText(S.ha, areaSize > 0 ? ` A${areaSize}` : '');
@@ -578,7 +685,7 @@ function _ipsGroup(S, g, R, o, n, X) {
     // A research group's R and research rows: from its standing lab.
     if (S.research) {
         _ipsShow(S.research, local);
-        if (local && own) infoResearchStaticWrite(own);
+        if (local && own) infoResearchStaticWrite(own, S.ipr);
     }
     if (S.b) {
         _ipsShow(S.b, local);
@@ -595,9 +702,9 @@ function _ipsGroup(S, g, R, o, n, X) {
     }
 }
 // A unit group's buttons: the player's own units (a selection is of one owner's).
-function _ipsUnitButtons(S, g, R, o, n) {
+function _ipsUnitButtons(S, g, R, o, n, I) {
     _ipsText(S.ha, ''); _ipsText(S.hm, '');
-    const own = selectedUnits.length > 0 && selectedUnits[0] && selectedUnits[0].owner === localPlayerId;
+    const us = I.units(), own = us.length > 0 && us[0] && us[0].owner === localPlayerId;
     _ipsShow(S.b, own);
     if (!own) return;
     const count = Math.round(n), ref = '@group:unit_' + g.type, B = S.btn;

@@ -71,7 +71,7 @@ for (const [mode, tag] of flag('page-mode') ? [['1', ''], ['0', '-page']] : [['1
     add('extremes-dk4' + tag, 'tests/multiplayer-extremes.test.cjs', [], { SIM_WORKER: mode, EXT_DK: '4' }, 5400);
 }
 for (const name of ['crowd-scenarios', 'entity-storage-census', 'multiplayer-checkerboard-chaos']) add(name, 'tests/' + name + '.cjs', [], {}, 7200);
-add('ui-fuzz', 'tests/ui-fuzz.cjs', [], { HEADED: '0', OUT: artifact('ui-fuzz.json') });
+add('ui-fuzz', 'tests/ui-fuzz.cjs', [], { HEADED: flag('headed') ? '1' : '0', OUT: artifact('ui-fuzz.json') });
 add('browser-mp-gui-fuzz', 'tests/browser-mp-gui-fuzz.cjs');
 add('browser-mp-join-stall', 'tests/browser-mp-join-stall.cjs');
 // (Every control in a 2-tab Edge match, each checked for what it should do: research arrows, sliders, bottom bar...)
@@ -130,6 +130,8 @@ for (const key of ['SIM_WORKER', 'CHAOS_HOST_HELPERS', 'CHAOS_MAPS', 'CHAOS_SIM_
     delete base[key];
 if (playwright) { base.PLAYWRIGHT_DIR = playwright; base.NODE_PATH = [playwright, process.env.NODE_PATH].filter(Boolean).join(path.delimiter); }
 // (Inherited by the processes each suite spawns too.)
+// (--headed: real Edge windows with rendering, as the game is played; HEADED for the tests that read it, edge-cdp ones too.)
+base.HEADED = flag('headed') ? '1' : '0';
 if (!flag('headed')) base.NODE_OPTIONS = '--require "' + path.join(__dirname, 'run-full-headless.cjs').replace(/\\/g, '/') + '"';
 
 const hashes = {};

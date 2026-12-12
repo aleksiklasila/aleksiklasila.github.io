@@ -124,7 +124,7 @@ function check(){
  for(const [netId]of world.issued)for(const i of all)assert.ok(i.executedActions.has(netId),i.name+' missed '+netId);
  // Resignation and host administration end play; their dedicated transport
  // suites exercise those lifecycle actions separately from this live battle.
- const gameplay=['place','move','attackMove','attack','attackBuilding','stop','hold','queueUnit','queueWorker','queueResearch','workerAssign','setRally','setRallyMany','dequeueUnit','dequeueWorker','dequeueResearch','moveResearch','markSalvage','setSalvage','setAutoUpgrade','setAutoStack','setBuildEnabled','setQueueEnabled','setAutoResearch','setBoost','shrineDrain','killUnit','resizeUnitGroup','towerTarget'];
+ const gameplay=['place','move','attackMove','attack','attackBuilding','stop','hold','queueUnit','queueWorker','buyResearch','workerAssign','setRally','setRallyMany','dequeueUnit','dequeueWorker','markSalvage','setSalvage','setAutoUpgrade','setAutoStack','setBuildEnabled','setQueueEnabled','setAutoResearch','setBoost','shrineDrain','killUnit','resizeUnitGroup','towerTarget'];
  for(const i of all){const kinds=i.eval('__scratch.actionKinds');for(const kind of gameplay)assert.ok(kinds[kind]>0,i.name+' applied gameplay action '+kind);}
  for(const i of all){const s=state(i);assert.ok(s.occupancy.ok,i.name+' collision occupancy');assert.equal(s.gameOver,false);for(const k of ['spawns','collectorDeposits','astarDeposits','researchDeposits','constructionCompleted','destroyedStructures','placed','healerDeliveries','salvagerReturns','contestedPlacements'])assert.ok(s.work[k]>0,i.name+' exercised '+k);}
  cleanComparisons=world.compareHashes(all,start,'tickExact').compared;
@@ -150,5 +150,5 @@ function check(){
   recovery={id,from,virtualMs:world.now-began,exactComparisons:world.compareHashes(all,from,'tickExact').compared};
   console.log('PASS: large-scene repair',JSON.stringify(recovery));
  }
- persist('passed');console.log('PASS: mixed checkerboard multiplayer,',cleanComparisons,'clean exact peer/tick comparisons,',bursts.length,'same-tick collision bursts, all 30 gameplay actions,',recovery?'one intentional repair':'no repair');
+ persist('passed');console.log('PASS: mixed checkerboard multiplayer,',cleanComparisons,'clean exact peer/tick comparisons,',bursts.length,'same-tick collision bursts, all '+gameplay.length+' gameplay actions,',recovery?'one intentional repair':'no repair');
 })().catch(e=>{try{persist('failed',e);}catch{}console.error(e);process.exitCode=1;}).finally(()=>{for(const w of require('./real-sim-helper.cjs').instances||[])w.terminate();});

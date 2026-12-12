@@ -80,7 +80,7 @@ generateResourceMinesMixed(); recalculateAdjacency();
 if(scenario==='lasers') recalculateLaserConnections();
 if(scenario==='working') for(let owner=0;owner<2;owner++) {
  const lab=collectorSpawners.find(b=>b.owner===owner && b.type==='research' && !b.underConstruction);
- if(lab) processActions([{action:'queueResearch',gx:lab.gx,gy:lab.gy,kind:'unit',key:'norm',statKey:'atk',count:5}],owner);
+ if(lab){players[owner].researchPoints=Math.max(players[owner].researchPoints||0,1e6);processActions([{action:'buyResearch',stats:[['unit','norm','atk']],to:5}],owner);}
 }
 const command = () => {
   if (scenario==='moving' || scenario==='combat') for(let owner=0; owner<2; owner++) {

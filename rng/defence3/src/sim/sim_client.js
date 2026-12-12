@@ -51,6 +51,9 @@ function simClientLeadTicks() {
 // (?simahead=0: as before, ticks dispatched when due; for comparisons.)
 const simClientAheadEnabled = (() => { try { return new URLSearchParams(location.search).get('simahead') !== '0'; } catch { return true; } })();
 // The current units' frame (sim_frame.js views) while `units` is its list.
+// (Bumped when every view's slot was dealt again (a restore, a match's first frame): what holds slots made from
+// views (the info panel packer's selections) makes them again. A relayout's moves go as moves: infoPackSlotsMoved.)
+let pageSlotMoves = 0;
 function simClientCurrentUnitVis() {
     let c = _simClient;
     return c && c.active && c.frameUnits !== null && c.frameUnits === _unitsPageView && _pageFrame ? _pageFrame : null;
@@ -1220,7 +1223,11 @@ function _simClientUpdateStableSlots(F, old) {
         v._s = ns; _pageSlotViewPut(ns, v);
     }
     // (The selected units among the moved: their slots in the selection's index, hud.js.)
-    if (nm) { if (typeof selectionSlotsMoved === 'function') selectionSlotsMoved(_simMovedFrom, _simMovedTo, nm); else if (typeof selectionIndexRemapped === 'function') selectionIndexRemapped(); }
+    if (nm) {
+        if (typeof selectionSlotsMoved === 'function') selectionSlotsMoved(_simMovedFrom, _simMovedTo, nm); else if (typeof selectionIndexRemapped === 'function') selectionIndexRemapped();
+        // (The info panel's packer: the moves, its selections' slots remapped there (O(moved)).)
+        if (typeof infoPackSlotsMoved === 'function') infoPackSlotsMoved(_simMovedFrom, _simMovedTo, nm);
+    }
     return true;
 }
 let _simMovedFrom = new Int32Array(0), _simMovedTo = new Int32Array(0);
@@ -1362,7 +1369,7 @@ function _simClientApplyFrame(frame, shown) {
             }
             _pageSlotViews = [];
             for (let i = 0; i < views.length; i += 2) { views[i]._s = views[i + 1]; _pageSlotViewPut(views[i + 1], views[i]); }
-            pageUnitDeaths++;
+            pageUnitDeaths++; pageSlotMoves++;
             // (Slots dealt again: the selection's slots are found again.
             // This path only: a restore, a match's first frame.)
             if (typeof selectionIndexRemapped === 'function') selectionIndexRemapped();
@@ -1383,6 +1390,8 @@ function _simClientApplyFrame(frame, shown) {
     }
     _pageFrame = F;
     _pageFrameSerial++;
+    // (The info panel's packer reads the frame's columns in place: the new one before the old goes back to the pool.)
+    if (typeof infoPackFrameApplied === 'function') infoPackFrameApplied();
     if (old) _simClientReturnBufs([old]);
 }
 

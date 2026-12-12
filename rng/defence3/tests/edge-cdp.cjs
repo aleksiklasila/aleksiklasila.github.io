@@ -13,13 +13,14 @@ const { spawn, execFileSync } = require('node:child_process');
 const EDGE = process.env.EDGE || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-async function launch(url, { width = 1280, height = 800, timeoutMs = 120000 } = {}) {
+// headed (or HEADED=1): a real window with rendering, as players run the game (perf and UI checks); else headless.
+async function launch(url, { width = 1280, height = 800, timeoutMs = 120000, headed = process.env.HEADED === '1' } = {}) {
     if (!fs.existsSync(EDGE)) return null;
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'defence-edge-'));
     const port = 9950 + Math.floor(Math.random() * 40);
-    const proc = spawn(EDGE, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check',
+    const proc = spawn(EDGE, [...(headed ? [] : ['--headless=new']), `--remote-debugging-port=${port}`, `--user-data-dir=${dir}`, '--no-first-run', '--no-default-browser-check',
         '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
-        `--window-size=${width},${height}`, '--disable-features=CalculateNativeWinOcclusion', 'about:blank'], { stdio: 'ignore', windowsHide: true });
+        `--window-size=${width},${height}`, '--disable-features=CalculateNativeWinOcclusion', 'about:blank'], { stdio: 'ignore', windowsHide: !headed });
     let page;
     for (let i = 0; i < 100 && !page; i++) {
         try { page = (await (await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(1000) })).json()).find(t => t.type === 'page'); } catch {}

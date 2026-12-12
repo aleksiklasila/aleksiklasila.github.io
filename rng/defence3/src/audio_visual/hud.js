@@ -728,7 +728,36 @@ function _compareInfoPanelUnitTypes(a, b) {
 }
 
 let _ownedBuildingPresentation = new Map();
+// A player's buildings (filter: a bottom-bar / roster key, _getInfoPanelBuildingFilterKeys; null: all of them) from the
+// page's structure table: one typed pass over its slots (owner, kind, flags, energy), each (kind, type, unit type)'s
+// keys worked out once. The objects walk over every cell (getCellItemsRowMajor) and every structure list took ~60 ms
+// at 32k structures, at each select-all of a type (a bottom-bar tile's right click). null: no table (an in-page match).
+// (By string codes: made again when a code may mean another string, sim_client.js _pageFrameStringsVersion.)
+const _ownedByTableKeys = new Map();
+let _ownedByTableKeysVer = -1;
+function _getOwnedInfoPanelBuildingsFromTable(owner, filter) {
+    const F = typeof _pageTables !== 'undefined' ? _pageTables.s : null;
+    if (!F || !F.owner || typeof _pageStructViews === 'undefined') return null;
+    const O = F.owner, K = F.kind, T = F.type, U = F.utype, E = F.energy, FL = F.flags, has = _pageViewHas, V = _pageStructViews;
+    const n = Math.min(F.n, F.cap, has.length), out = [];
+    if (_ownedByTableKeysVer !== _pageFrameStringsVersion) { _ownedByTableKeys.clear(); _ownedByTableKeysVer = _pageFrameStringsVersion; }
+    for (let s = 0; s < n; s++) {
+        if (O[s] !== owner || !has[s]) continue;
+        const kind = K[s];
+        if (kind >= 4 || !(E[s] > 0 || (FL[s] & SIM_SF_UC))) continue;
+        if (filter) {
+            const key = (kind * 65536 + T[s]) * 65536 + U[s];
+            let keys = _ownedByTableKeys.get(key);
+            if (!keys) { const v = V[s]; if (!v) continue; keys = _getInfoPanelBuildingFilterKeys(v); _ownedByTableKeys.set(key, keys); }
+            if (!keys.has(filter)) continue;
+        }
+        const v = V[s];
+        if (v && !v.dead) out.push(v);
+    }
+    return out;
+}
 function _getOwnedInfoPanelBuildings(owner) {
+    { const fromTable = _getOwnedInfoPanelBuildingsFromTable(owner, null); if (fromTable) return fromTable; }
     const cached = _ownedBuildingPresentation.get(owner);
     if (cached && cached.tick === gameTime && cached.grid === grid && cached.version === _tileEntityVersion
         && cached.towers === towers && cached.barracks === barracks && cached.spawners === collectorSpawners) return cached.out;
@@ -957,8 +986,11 @@ function selectInfoPanelPlayerRoster(domain, filterKey, mode, owner = localPlaye
         else if (selectMode === 'one') nextUnits = [(idlePool.length > 0 ? idlePool : pool)[Math.floor(Math.random() * (idlePool.length > 0 ? idlePool.length : pool.length))]].filter(Boolean);
         else nextUnits = pool;
     } else if (which === 'buildings') {
-        let pool = _getOwnedInfoPanelBuildings(owner);
-        if (filter !== 'total') pool = pool.filter(e => _getInfoPanelBuildingFilterKeys(e).has(filter));
+        let pool = filter !== 'total' ? _getOwnedInfoPanelBuildingsFromTable(owner, filter) : null;
+        if (!pool) {
+            pool = _getOwnedInfoPanelBuildings(owner);
+            if (filter !== 'total') pool = pool.filter(e => _getInfoPanelBuildingFilterKeys(e).has(filter));
+        }
         let idlePool = pool.filter(_isInfoPanelBuildingIdleLike);
         if (selectMode === 'idle') nextEntities = idlePool;
         else if (selectMode === 'one') nextEntities = [(idlePool.length > 0 ? idlePool : pool)[Math.floor(Math.random() * (idlePool.length > 0 ? idlePool.length : pool.length))]].filter(Boolean);
@@ -6292,6 +6324,7 @@ function setResearchPopupOpen(open) {
     popup.classList.toggle('hidden', !open);
     if (!open) {
         activePopupControlGroupKey = '';
+        if (typeof infoPanelPopupClosed === 'function') infoPanelPopupClosed();
     }
     return wasOpen !== open;
 }
@@ -6504,9 +6537,42 @@ function setResearchStatMatrixPopupOpen(open) {
 
 let researchPopupInfoRenderActive = false;
 
+// A popup group of labs alone (its research block, not its group sections), by its lists: worked out when they change.
+function _researchPopupLabsOnly(grp) {
+    const c = grp._labs;
+    if (c && c.u === grp.units && c.un === grp.units.length && c.e === grp.entities && c.en === grp.entities.length) return c.v;
+    const v = grp.units.length === 0 && grp.entities.length > 0 && grp.entities.every(e => e && e.type === 'research');
+    grp._labs = { u: grp.units, un: grp.units.length, e: grp.entities, en: grp.entities.length, v };
+    return v;
+}
 function renderResearchPopupContent() {
     let holder = document.getElementById('research-popup-content');
     if (!holder || countBarBusy(holder)) return;
+    // A match of the simulation worker's: the popup's static parts, made at the match's start, only written; nothing
+    // a refresh passes over its members (the packer's second channel sums them: info_panel_static.js). A group of labs
+    // alone: its research block (R, the things, their stats); any other group: its sections, as the info panel's.
+    // (The old markup of the whole group each tick was ~0.3 us a unit: 7.5 ms a tick at 24k units, a lab group's
+    // 15-30 ms at a few hundred labs.)
+    const staticHost = holder.querySelector('#research-popup-static'), groupsHost = holder.querySelector('#research-popup-groups');
+    if (staticHost && groupsHost && typeof infoPanelStaticActive === 'function' && infoPanelStaticActive() && _ipk.state === 2) {
+        const snap = activePopupControlGroupKey ? getPopupControlGroupSnapshot(activePopupControlGroupKey) : null;
+        const grp = snap || { units: selectedUnits, entities: selectedEntities, activeSubGroups };
+        const labs = _researchPopupLabsOnly(grp), old = holder.querySelector('#research-popup-info-panel');
+        if (old && !old.hidden) old.hidden = true;
+        if (staticHost.hidden !== !labs) staticHost.hidden = !labs;
+        if (groupsHost.hidden !== labs) groupsHost.hidden = labs;
+        if (labs) {
+            if (_ipsP.active) infoPanelPopupClosed();
+            let lab = null;
+            for (const e of grp.entities) if (e && !(e.energy !== undefined && e.energy <= 0)) { lab = e; break; }
+            if (lab && lab.owner === localPlayerId) infoResearchStaticWrite(lab, _iprPopup);
+            return;
+        }
+        infoPanelPopupRender(grp);
+        return;
+    }
+    if (staticHost && !staticHost.hidden) staticHost.hidden = true;
+    if (groupsHost && !groupsHost.hidden) groupsHost.hidden = true;
     let popupSnapshot = null;
     if (activePopupControlGroupKey) {
         normalizePopupControlGroup(activePopupControlGroupKey);
@@ -6524,14 +6590,15 @@ function renderResearchPopupContent() {
         ? popupSnapshot.activeSubGroups
         : activeSubGroups;
 
+    // (The in-page simulation's (tests): the old panel's markup.)
     let infoPanel = holder.querySelector('#research-popup-info-panel');
     if (!infoPanel) {
-        holder.innerHTML = `
-        <div id="research-popup-info-panel"></div>
-    `;
-        infoPanel = holder.querySelector('#research-popup-info-panel');
+        infoPanel = document.createElement('div');
+        infoPanel.id = 'research-popup-info-panel';
+        holder.appendChild(infoPanel);
         updatePurchaseMultiplierBars();
     }
+    if (infoPanel.hidden) infoPanel.hidden = false;
 
     let prevUnits = selectedUnits;
     let prevEntities = selectedEntities;

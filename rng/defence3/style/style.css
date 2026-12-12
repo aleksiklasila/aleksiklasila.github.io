@@ -1278,6 +1278,10 @@
         /* The static group sections (info_panel_static.js): rows and buttons
            shown or hidden, never remade. */
         .ips[hidden], .ips [hidden], #info-panel > [hidden], #subgroup-bar > [hidden] { display: none !important; }
+        /* (The research block's rows and thumbs, in the info panel and the research popup: their display rules beat [hidden].) */
+        .ipr [hidden], #research-popup-static[hidden], #research-popup-info-panel[hidden], #research-popup-groups[hidden], #research-popup-groups > [hidden] { display: none !important; }
+        /* (The popup's own group sections: no popup button in the popup.) */
+        #research-popup-groups .info-subgroup-research-btn { display: none; }
         /* A group's section: laid out only while in the panel's view (its last
            size kept for the scrollbar); off (not in the selection): no box, its
            rendering kept, so showing it again is no new layout. */

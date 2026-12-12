@@ -1,5 +1,5 @@
 // Feature coverage in multiplayer, each with a behavioral check plus
-// per-tick agreement of every peer: research queue add/remove/reorder, unit
+// per-tick agreement of every peer: research bought with R (made by researchers), unit
 // and worker queue +/-, traps applying their effects to enemies, healing,
 // victory by killing the king, victory by resignations, and a second match
 // after "Play Again".
@@ -38,35 +38,31 @@ const labOf = inst => own(inst, `(s => ({ gx: s.gx, gy: s.gy }))(collectorSpawne
 (async () => {
     const rows = [];
 
-    // 1. Research queue: add, remove, reorder (up to the front / down).
+    // 1. Research: the researchers make R; the host buys levels with it (one stat, then several toward one level);
+    //    the guest sees the same levels and R.
     {
         const { world, host, guests, all } = await match({});
-        const lab = labOf(host);
-        const add = (key, statKey, count = 1) => q(host, { action: 'queueResearch', gx: lab.gx, gy: lab.gy, kind: 'unit', key, statKey, count });
-        add('norm', 'atk'); add('norm', 'energy'); add('tank', 'speed'); add('fast', 'atk', 2);
+        const pid = host.eval('localPlayerId');
+        const R = () => Number(host.eval(`getPlayerResearchPoints(${pid})`));
+        const levels = inst => own(inst, `[['unit', 'norm', 'atk'], ['unit', 'norm', 'energy'], ['unit', 'tank', 'speed']].map(s => getPlayerResearchLevel(${pid}, ...s))`);
+        const r0 = R();
+        assert.ok(await world.runUntil(() => R() > r0 + 50, 60000, 250), 'researchers made R (' + r0 + ' -> ' + R() + ')');
+        // (Wait for the R of the first level, then buy it.)
+        const cost1 = Number(host.eval(`researchCostTo(${pid}, [['unit', 'norm', 'atk']], 1)`));
+        assert.ok(await world.runUntil(() => R() >= cost1, 120000, 250), 'R for a level: ' + R() + ' / ' + cost1);
+        q(host, { action: 'buyResearch', stats: [['unit', 'norm', 'atk']], to: 1 });
+        assert.ok(await world.runUntil(() => levels(host)[0] >= 1, 10000, 50), 'level bought');
+        // (Several stats toward one level, as far as R covers.)
+        const before = levels(host), rBefore = R();
+        q(host, { action: 'buyResearch', stats: [['unit', 'norm', 'atk'], ['unit', 'norm', 'energy'], ['unit', 'tank', 'speed']], to: 3 });
         await world.run(1500);
-        const queueOf = inst => own(inst, `(p => [p.researchTask && p.researchTask.key + '.' + p.researchTask.statKey, ...p.researchQueue.map(t => t.key + '.' + t.statKey)])(ensurePlayerResearchQueueState(localPlayerId))`);
-        const before = queueOf(host);
-        assert.equal(before.length, 5, 'five research entries: ' + before);
-        q(host, { action: 'dequeueResearch', gx: lab.gx, gy: lab.gy, kind: 'unit', key: 'tank', statKey: 'speed', count: 1 });
-        await world.run(1000);
-        const removed = queueOf(host);
-        assert.ok(!removed.includes('tank.speed'), 'removed: ' + removed);
-        // Move the last queued item to the active slot, then one down.
-        q(host, own(host, `researchMoveAction(localPlayerId, ${removed.length - 1}, 0)`));
-        await world.run(1000);
-        const reordered = queueOf(host);
-        assert.equal(reordered[0], removed[removed.length - 1], 'moved to the front: ' + reordered);
-        q(host, own(host, `researchMoveAction(localPlayerId, 1, 2)`));
-        await world.run(1000);
-        assert.deepEqual(queueOf(guests[0].eval('localPlayerId') === host.eval('localPlayerId') ? guests[0] : host), queueOf(host));
-        const hostTeam = host.eval('localPlayerId');
-        assert.deepEqual(own(guests[0], `(p => [p.researchTask && p.researchTask.key, ...p.researchQueue.map(t => t.key)])(ensurePlayerResearchQueueState(${hostTeam}))`),
-            own(host, `(p => [p.researchTask && p.researchTask.key, ...p.researchQueue.map(t => t.key)])(ensurePlayerResearchQueueState(${hostTeam}))`), 'guest sees the same queue');
-        const researched = await world.runUntil(() => host.eval('Object.keys(players[localPlayerId].researchLevels || {}).length') > 0, 90000, 250);
-        assert.ok(researched, 'research completed');
-        assertInSync(world, all, 'research queue');
-        rows.push(`research queue: add ${before.length}, remove 1, reorder to front and down; researched ${host.eval('Object.keys(players[localPlayerId].researchLevels || {}).length')} stats`);
+        const after = levels(host);
+        assert.ok(after.every((l, i) => l >= before[i] && l <= 3), 'levels only up, to 3 at most: ' + before + ' -> ' + after);
+        assert.ok(after.some((l, i) => l > before[i]) || R() < Number(host.eval(`researchCostTo(${pid}, [['unit', 'norm', 'energy']], ${before[1] + 1})`)), 'bought what R covered');
+        assert.ok(R() <= rBefore + 200, 'R spent, not made up');
+        assert.deepEqual(levels(guests[0]), levels(host), 'guest sees the same levels');
+        assertInSync(world, all, 'research');
+        rows.push(`research: R made by researchers, bought 1 level then ${after.map((l, i) => l - before[i]).join('/')} toward level 3`);
     }
 
     // 2. Unit and worker queues: + and -, with the queue paused.

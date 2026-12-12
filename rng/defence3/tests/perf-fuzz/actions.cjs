@@ -161,10 +161,11 @@ add({ name: 'queue.units', cat: 'economy', weight: 5, tailMs: 5000,
         for (let i = 0; i < n; i++) { const p = c.rng.pick(pts); await c.click(p[0], p[1], { button: 'right' }); await sleep(gap); }
         return { note: `${n} queue clicks, ${gap} ms apart` };
     } });
+// A building picked to place: its bottom bar tile clicked (its menu opens in the left panel, the building picked).
 const pickBuildItem = async c => {
-    const tabs = await c.controls({ region: '^build-bar$', re: 'build-tab' }); if (tabs.length && c.rng.chance(0.5)) { const t = c.rng.pick(tabs); await c.click(t.x, t.y); await sleep(150); }
-    const items = await c.controls({ region: '^build-bar$', re: 'build-item' }); if (!items.length) return null;
-    const it = c.rng.pick(items); await c.click(it.x, it.y); await sleep(120); return it;
+    const items = (await bbTiles(c)).buildings; if (!items.length) return null;
+    const it = c.rng.pick(items); await c.click(it[0], it[1]); await sleep(120);
+    return (await c.page.evaluate(() => !!selectedBuildItem)) ? it : null;
 };
 add({ name: 'build.place', cat: 'economy', weight: 5, tailMs: 4000,
     prelude: async c => { await c.key('Escape'); if (c.geom.structs.own.length < 3 && c.geom.structs.base) await show(c, 'base', 2); },
@@ -314,30 +315,29 @@ add({ name: 'cam.freestyle', cat: 'camera', weight: 8, tailMs: 3500, run: async 
     return { note: notes.join(' ') };
 } });
 
-// Research by the bottom bar: things dragged onto the research row (queued), tasks dragged to another place, a task's
-// menu opened and one of its controls clicked.
+// The bottom bar: a tile's menu opened (a click) and one of its controls used (research slider, boost slot, select
+// buttons), a right click (select them all), a tile dragged to another cell (its layout saved).
 const bbTiles = c => c.page.evaluate(() => {
     const pick = sel => [...document.querySelectorAll(sel)].map(e => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, r.width]; })
         .filter(p => p[2] > 3 && p[0] > 0 && p[0] < innerWidth && p[1] > 0 && p[1] < innerHeight);
-    const row = document.getElementById('bb-research'), rr = row ? row.getBoundingClientRect() : null;
-    return { things: pick('#bb-things .bb-thing'), tasks: pick('#bb-research .bb-task'), row: rr ? [rr.left, rr.top, rr.right, rr.bottom] : null };
+    return { things: pick('#bb-things .bb-thing'), buildings: pick('#bb-things .bb-thing:not(.bb-none)[data-id^="building:"]'), free: pick('#bb-things .bb-cell-free') };
 });
-add({ name: 'bar.research', cat: 'economy', weight: 5, tailMs: 4000, run: async c => {
+add({ name: 'bar.menus', cat: 'economy', weight: 5, tailMs: 4000, run: async c => {
     const n = c.rng.int(1, 5), notes = [];
     for (let i = 0; i < n; i++) {
-        const T = await bbTiles(c); if (!T.row) return { skipped: 'no research row' };
-        const kind = c.rng.pick(['queue', 'queue', 'reorder', 'menu']);
-        if (kind === 'queue' && T.things.length) {
-            const a = c.rng.pick(T.things), x = c.rng.range(T.row[0] + 10, T.row[2] - 10), y = (T.row[1] + T.row[3]) / 2;
-            await c.drag(a[0], a[1], x, y, { steps: c.rng.int(8, 20), hold: 120 }); notes.push('queue');
-        } else if (kind === 'reorder' && T.tasks.length > 1) {
-            const a = c.rng.pick(T.tasks), b = c.rng.pick(T.tasks);
-            await c.page.mouse.move(a[0], a[1]); await c.page.mouse.down(); await sleep(450);
-            await c.page.mouse.move(b[0] + 10, b[1], { steps: c.rng.int(8, 20) }); await sleep(120); await c.page.mouse.up(); notes.push('reorder');
-        } else if (T.tasks.length) {
-            const a = c.rng.pick(T.tasks); await c.click(a[0], a[1]); await sleep(300);
-            const inside = await c.controls({ region: '^(bbmenu|bottom-bar)$', max: 20 }); if (inside.length) { const y = c.rng.pick(inside); await c.click(y.x, y.y); }
+        const T = await bbTiles(c); if (!T.things.length) return { skipped: 'no bottom bar tiles' };
+        const kind = c.rng.pick(['menu', 'menu', 'select', 'move']);
+        const a = c.rng.pick(T.things);
+        if (kind === 'menu') {
+            await c.click(a[0], a[1]); await sleep(300);
+            const inside = await c.controls({ region: '^bbmenu$', max: 30 }); if (inside.length) { const y = c.rng.pick(inside); await c.click(y.x, y.y); }
             await sleep(200); await c.key('Escape'); notes.push('menu');
+        } else if (kind === 'select') {
+            await c.click(a[0], a[1], { button: 'right' }); await sleep(250); notes.push('select');
+        } else {
+            const b = T.free.length && c.rng.chance(0.7) ? c.rng.pick(T.free) : c.rng.pick(T.things);
+            await c.page.mouse.move(a[0], a[1]); await c.page.mouse.down(); await sleep(250);
+            await c.page.mouse.move(b[0], b[1], { steps: c.rng.int(8, 20) }); await sleep(120); await c.page.mouse.up(); notes.push('move');
         }
         await sleep(c.rng.int(120, 600));
     }

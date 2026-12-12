@@ -86,11 +86,19 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
             seen[k].set(d.tick, d.v); if (seen[1 - k].has(d.tick) && !found) found = k === 0 ? [d.v, seen[1].get(d.tick)] : [seen[0].get(d.tick), d.v]; await p.waitForTimeout(3); } }));
         return found;
     };
-    // A peer's view of player `owner`'s research depth for a stat.
-    const depthOn = (p, owner, s) => p.evaluate(([o, s]) => ({ tick: currentTick, depth: getResearchQueuedDepthForPlayer(o, s.kind, s.key, s.statKey), level: getPlayerResearchLevel(o, s.kind, s.key, s.statKey), total: getPlayerResearchQueueTotalLength(o) }), [owner, s]);
-    // (How each page holds the research queues: a heap queue (_rq, accessors) or the frames' plain arrays.)
-    const rqForm = p => p.evaluate(() => players.map((q, i) => { const d = q && Object.getOwnPropertyDescriptor(q, 'researchQueue'); return { i, rq: !!(q && q._rq), accessor: !!(d && d.get), len: q && Array.isArray(q.researchQueue) ? q.researchQueue.length : -1, task: !!(q && q.researchTask) }; }));
-    console.log('queue forms', JSON.stringify(await Promise.all(pages.map(rqForm))));
+    // A peer's view of player `owner`'s research level for a stat, and R.
+    const depthOn = (p, owner, s) => p.evaluate(([o, s]) => ({ tick: currentTick, depth: 0, level: getPlayerResearchLevel(o, s.kind, s.key, s.statKey), R: Math.floor(getPlayerResearchPoints(o)) }), [owner, s]);
+    // (The level a buy of the stats toward `to` brings them to with the R the page sees now: the lowest of theirs. More R
+    // may arrive before the order runs: the level ends between this and `to`.)
+    // (The researchers make R as the match runs, from 0 at its start: waited for, up to 3 min, until it covers a level of the stats.)
+    const waitR = async (p, owner, stats) => { const t0 = Date.now(); while (Date.now() - t0 < 180000) { const ok = await p.evaluate(([o, stats]) => { const lv = Math.min(...stats.map(s => getPlayerResearchLevel(o, s.kind, s.key, s.statKey))); return researchBuyPlan(o, stats, lv + 1, getPlayerResearchPoints(o)).bought > 0; }, [owner, stats]); if (ok) return Date.now() - t0; await p.waitForTimeout(500); }
+        console.log('no R', p.__name, JSON.stringify(await p.evaluate(o => ({ o, tick: currentTick, R: getPlayerResearchPoints(o), energy: players[o] && players[o].energy,
+            labs: collectorSpawners.filter(s => s && s.type === 'research' && s.owner === o).map(s => ({ on: s.autoResearchEnabled, uc: s.underConstruction, e: s.energy, q: s.queueEnabled })),
+            researchers: units.filter(u => u && u.owner === o && /research/.test(u.type)).length,
+            types: [...new Set(units.filter(u => u && u.owner === o).map(u => u.type))] }), owner)));
+        return -1; };
+    const buyPlan = async (p, owner, stats, to) => { await waitR(p, owner, stats);
+        return p.evaluate(([o, stats, to]) => { const pl = researchBuyPlan(o, stats, to, getPlayerResearchPoints(o)); return { want: pl.levels.length ? Math.min(...pl.levels) : 0, R: Math.floor(getPlayerResearchPoints(o)) }; }, [owner, stats, to]); };
 
     // ---- research: the info panel's stat slider ----
     const researchSlider = async page => {
@@ -117,6 +125,8 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
         const before = await depthOn(page, me, stat);
         const v0 = Number(await slider.inputValue());
         const target = Math.min(10, v0 + 3);
+        const plan = await buyPlan(page, me, [stat], target);
+        if (plan.want <= v0) return fail(name, page.__name, 'no R for a level', { v0, target, plan });
         const box = await slider.boundingBox();
         const x = box.x + 2 + (box.width - 4) * target / 10, y = box.y + box.height / 2;
         const t0 = Date.now();
@@ -129,12 +139,14 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
             trace.push({ ms: Date.now() - t0, ...s, d: d.level + d.depth, dt: d.tick, od: o.level + o.depth, ot: o.tick });
             await page.waitForTimeout(100);
         }
-        const want = target;
+        const want = plan.want;
         const end = trace[trace.length - 1];
-        const shownWrong = trace.filter(t => t.v !== target);
+        // (The thumb: at the level the R reaches from the click on, never back at the old level.)
+        const shownWrong = trace.filter(t => t.v < want || t.v > target);
         const extra = { stat: stat.kind + ':' + stat.key + ':' + stat.statKey, before, target, want, end, firstSamples: trace.slice(0, 6), wrong: shownWrong.length };
-        if (end.d !== want || end.od !== want) return fail(name, page.__name, `level+queued here ${end.d} there ${end.od}, want ${want}`, { ...extra, trace });
-        if (shownWrong.length) return fail(name, page.__name, `slider not at ${target} in ${shownWrong.length}/${trace.length} samples`, { ...extra, trace });
+        if (end.d !== end.od || end.d < want || end.d > target) return fail(name, page.__name, `level here ${end.d} there ${end.od}, want ${want}..${target}`, { ...extra, trace });
+        if (end.v !== end.d) return fail(name, page.__name, `slider shows ${end.v}, level ${end.d}`, { ...extra, trace });
+        if (shownWrong.length) return fail(name, page.__name, `slider outside ${want}..${target} in ${shownWrong.length}/${trace.length} samples`, { ...extra, trace });
         pass(name, page.__name, extra);
     };
 
@@ -147,6 +159,34 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
             return { types, unitKeys: u ? Object.keys(u).slice(0, 80) : null, nUnits: units.length };
         }), null, 0));
     }
+    // The researchers sent to a lab, as a player does: a match's starting researchers stand where it put them, and on this
+    // fixture (10k population, full: its labs' queues spawn none) the host's stood ~10 tiles from its labs, past their
+    // auto search's area steps (2): idle, no R in minutes. All its researchers selected, a right click on its lab
+    // nearest them (workerAssign, rally semantics: the rest find work at the labs near it).
+    const sendResearchers = async page => {
+        const at = await page.evaluate(() => {
+            const rs = units.filter(u => u && !u.dead && u.owner === localPlayerId && u.workerType === 'researcher');
+            if (!rs.length) return null;
+            let cx = 0, cy = 0; for (const u of rs) { cx += u.x; cy += u.y; } cx /= rs.length; cy /= rs.length;
+            let best = null, bd = Infinity;
+            for (const s of collectorSpawners) if (s && s.type === 'research' && s.owner === localPlayerId && !s.underConstruction && s.energy > 0) {
+                const d = Math.hypot(s.gx * TILE + TILE / 2 - cx, s.gy * TILE + TILE / 2 - cy); if (d < bd) { bd = d; best = s; } }
+            if (!best) return null;
+            selectedEntities = []; activeSubGroups = {}; selectedUnits = rs; updateInfoPanel();
+            const wx = best.gx * TILE + TILE / 2, wy = best.gy * TILE + TILE / 2;
+            if (typeof setRenderDimensionMode === 'function' && renderDimensionMode !== '2d') setRenderDimensionMode('2d');
+            camera.zoom = 1; camera.x = wx - viewW / 2; camera.y = wy - viewH / 2; if (typeof clampCamera === 'function') clampCamera();
+            const r = document.getElementById('game-area').getBoundingClientRect();
+            return { n: rs.length, d: Math.round(bd / TILE), x: (wx - camera.x) * camera.zoom + r.left, y: (wy - camera.y) * camera.zoom + r.top };
+        });
+        if (!at) return console.log('researchers not sent', page.__name);
+        await page.waitForTimeout(200);
+        await page.mouse.click(at.x, at.y, { button: 'right' });
+        await page.waitForTimeout(300);
+        await page.keyboard.press('Escape');
+        console.log('researchers sent', page.__name, JSON.stringify({ n: at.n, tiles: at.d }));
+    };
+    if (want('research') || want('sweep') || want('bb') || want('more')) for (const page of pages) await sendResearchers(page);
     for (const page of pages) {
         if (want('research')) await researchSlider(page);
     }
@@ -172,9 +212,8 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
         const s = e ? ['type', 'level', 'stacks', 'manualStacks', 'markedForSalvage', 'autoUpgradeEnabled', 'autoStackEnabled', 'buildEnabled', 'queueEnabled', 'autoResearchEnabled', 'rallyX', 'rallyY', 'underConstruction']
             .map(k => k + '=' + (typeof e[k] === 'number' ? Math.round(e[k] * 100) / 100 : e[k])).join(',') + ',q=' + (e.spawnQueue ? e.spawnQueue.length : '-') : 'none';
         const p = players[owner];
-        const rq = [getPlayerResearchTask(owner), ...getPlayerResearchQueue(owner)].filter(Boolean).map(t => t.key + '.' + t.statKey + '.' + t.toLevel).join('|');
         const tick = typeof _simClient !== 'undefined' && _simClient && Number.isFinite(_simClient.appliedTick) ? _simClient.appliedTick : currentTick;
-        return { tick, s, rq, rqn: getPlayerResearchQueueTotalLength(owner), lv: JSON.stringify(p && p.researchLevels || {}).length, boosts: JSON.stringify(p && p.boosts || {}), drain: p && p.shrineDrain };
+        return { tick, s, rq: '', rqn: 0, lv: (s => { let h = 0; for (let i = 0; i < s.length; i++) h = Math.imul(h, 31) + s.charCodeAt(i) | 0; return h; })(JSON.stringify(Object.entries(p && p.researchLevels || {}).sort())), boosts: JSON.stringify(p && p.boosts || {}), drain: p && p.shrineDrain };
     };
     // Both pages' digests at one tick (polled until their ticks meet).
     // (Each page sampled on its own, until a tick both sampled: the pages
@@ -253,6 +292,11 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
                         const floor = Number(await el.getAttribute('data-floor')) || min;
                         clickedValue = v0 + 2 <= max ? v0 + 2 : Math.max(floor, v0 - 2);
                         if (clickedValue === v0) continue;
+                        // (A research level slid up needs R for it: none yet, nothing to buy (the thumb goes back).)
+                        if (clickedValue > v0) {
+                            const spec = JSON.parse(await el.getAttribute('data-count-spec') || '{}');
+                            if (spec.type === 'research' && !(await page.evaluate(([stats, to]) => researchBuyPlan(localPlayerId, stats, to, getPlayerResearchPoints(localPlayerId)).bought > 0, [spec.stats || [], clickedValue]))) { results.push({ name, page: page.__name, ok: true, skipped: 'no R' }); continue; }
+                        }
                         const box = await el.boundingBox();
                         await page.mouse.click(box.x + 2 + (box.width - 4) * (clickedValue - min) / Math.max(1, max - min), box.y + box.height / 2);
                     } else if (c.tag === 'select') {
@@ -270,7 +314,8 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
                 const pagesAgree = after[0].tick === after[1].tick && JSON.stringify({ ...after[0], tick: 0, lv: 0 }) === JSON.stringify({ ...after[1], tick: 0, lv: 0 });
                 if (!pagesAgree) { fail(name, page.__name, 'host and guest pages show different state', info); continue; }
                 if (!acts.length) { results.push({ name, page: page.__name, ok: true, local: true }); continue; }
-                const changed = JSON.stringify({ ...before[0], tick: 0, lv: 0 }) !== JSON.stringify({ ...after[0], tick: 0, lv: 0 });
+                // (Levels too: a research slider buys levels. The pages may differ in them by a frame (lv left out above).)
+                const changed = JSON.stringify({ ...before[0], tick: 0 }) !== JSON.stringify({ ...after[0], tick: 0 });
                 if (c.type === 'range') {
                     const want = 'v=' + clickedValue;
                     const bad = [s1, ...samples].filter(s => !s || !s.startsWith(want + ' '));
@@ -310,8 +355,8 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
             const uc = {}, sc = {};
             for (const u of units) if (u && !u.dead && u.owner === o) uc[u.unitType] = (uc[u.unitType] || 0) + 1;
             for (const e of [...towers, ...barracks, ...collectorSpawners]) if (e && !e.dead && e.owner === o) { const k = e.type + (e.underConstruction ? '~' : ''); sc[k] = (sc[k] || 0) + 1; }
-            r.p.push({ o, energy: Math.round(Number(p.energy) || 0), astar: Math.round(Number(p.astar) || 0), rqn: f('getPlayerResearchQueueTotalLength', o), cap: f('getResearchQueueCapacityForPlayer', o),
-                lv: stats.map(s => f('getPlayerResearchLevel', o, ...s) + '/' + f('getResearchQueuedDepthForPlayer', o, ...s)).join(','),
+            r.p.push({ o, energy: Math.round(Number(p.energy) || 0), astar: Math.round(Number(p.astar) || 0), R: Math.floor(Number(f('getPlayerResearchPoints', o)) || 0),
+                lv: stats.map(s => f('getPlayerResearchLevel', o, ...s)).join(','),
                 boosts: JSON.stringify(p.boosts || {}), drain: f('getPlayerShrineDrainMode', o), up: up && typeof up === 'object' ? Math.round((Number(up.total) || 0) * 100) : up,
                 labs: f('getOwnedActiveResearchLabs', o) && f('getOwnedActiveResearchLabs', o).length, uc: JSON.stringify(uc), sc: JSON.stringify(sc) });
         }
@@ -501,15 +546,14 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
                 if (!(h2[0] === 0 && h2[1] === 0)) fail('stop key', page.__name, 'still held after stop', { h2, ms: r2.ms, why: await holdWhy() }); else pass('stop key', page.__name, { h2, ms: r2.ms });
             }
         }
-        // Place: a tower from the shop, a click on the free tile.
+        // Place: a tower picked in the bottom bar (a click on its tile), a click on the free tile.
         {
+            await page.keyboard.press('Escape');
             await page.keyboard.press('Escape');
             await page.evaluate(() => { selectedUnits = []; selectedEntities = []; updateInfoPanel(); });
             const key = 'pistol';
-            await page.locator('.build-tab[data-tab="towers"]').click().catch(() => { });
-            await page.waitForTimeout(200);
-            const item = page.locator(`#build-items [data-key="${key}"]`).first();
-            if (!(await item.count()) || !(await item.isVisible().catch(() => false))) { fail('place', page.__name, 'shop item not visible'); }
+            const item = page.locator(`#bb-things .bb-thing[data-id="building:${key}"]`).first();
+            if (!(await item.count()) || !(await item.isVisible().catch(() => false))) { fail('place', page.__name, 'bottom bar tile not visible'); }
             else {
                 await item.click();
                 const sel = await page.evaluate(() => selectedBuildItem);
@@ -525,13 +569,8 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
     };
     if (want('map')) for (const page of pages) await mapActions(page);
 
-    // ---- the bottom bar: a thing dropped on the research row, a task dragged to the front ----
-    const queueSig = (p, owner) => p.evaluate(o => ({ tick: typeof _simClient !== 'undefined' && _simClient ? _simClient.appliedTick : currentTick, q: [getPlayerResearchTask(o), ...getPlayerResearchQueue(o)].filter(Boolean).map(t => t.kind + ':' + t.key + ':' + t.statKey) }), owner);
-    const queueBoth = async owner => {
-        const seen = pages.map(() => new Map()); let found = null; const t0 = Date.now();
-        await Promise.all(pages.map(async (p, k) => { while (!found && Date.now() - t0 < 3000) { const d = await queueSig(p, owner); seen[k].set(d.tick, d); const o = seen[1 - k].get(d.tick); if (o && !found) found = k === 0 ? [d, o] : [o, d]; await p.waitForTimeout(3); } }));
-        return found;
-    };
+    // ---- the bottom bar: a click opens the thing's menu (left panel) and picks its building, a right click selects
+    //      them all, the menu's research slider and boost slot, a tile dragged to a free cell (kept for the next match) ----
     const drag = async (page, from, to) => {
         await page.mouse.move(from.x, from.y); await page.mouse.down();
         for (let i = 1; i <= 12; i++) { await page.mouse.move(from.x + (to.x - from.x) * i / 12, from.y + (to.y - from.y) * i / 12); await page.waitForTimeout(16); }
@@ -540,178 +579,97 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
     const center = async loc => { const b = await loc.boundingBox(); return b ? { x: b.x + b.width / 2, y: b.y + b.height / 2 } : null; };
     const bottomBar = async page => {
         const me = await page.evaluate(() => localPlayerId);
-        await page.keyboard.press('Escape');
-        // (A few tasks queued first, so there is a place to drop between.)
-        const lab = await page.evaluate(() => { const r = collectorSpawners.find(s => s && s.owner === localPlayerId && s.type === 'research' && !s.underConstruction); queueAction({ action: 'queueResearch', gx: r.gx, gy: r.gy, kind: 'building', key: 'pistol', statKey: 'maxEnergy', count: 3 }); return { gx: r.gx, gy: r.gy }; });
-        await page.waitForTimeout(1500);
-        const q0 = await queueBoth(me);
-        // Drop: a thing tile onto the research row.
-        const thing = page.locator('#bb-things .bb-thing:not(.bb-unowned)').nth(1);
-        const tasks = page.locator('#bb-research .bb-task');
-        const nTasks = await tasks.count();
-        if (!(await thing.count()) || nTasks < 2) return fail('bb-drop', page.__name, 'no thing tile or tasks', { nTasks });
-        const thingId = await thing.getAttribute('data-id');
-        const t1 = await center(tasks.nth(1));
-        await drag(page, await center(thing.locator('.bb-thing-body img')), t1);
-        await page.waitForTimeout(300);
-        const menu = await page.evaluate(() => bb.menu ? { type: bb.menu.type, insertAt: bb.menu.insertAt, id: bb.menu.id } : null);
-        if (!menu || menu.type !== 'drop') return fail('bb-drop', page.__name, 'drop menu did not open', { menu, thingId });
-        const slider = page.locator('.bb-menu input.count-slider').first();
-        if (!(await slider.count())) return fail('bb-drop', page.__name, 'no slider in the drop menu', { menu });
-        const spec = JSON.parse(await slider.getAttribute('data-count-spec'));
-        const stat = spec.stats[0], sid = stat.kind + ':' + stat.key + ':' + stat.statKey;
-        const v0 = Number(await slider.inputValue()), target = Math.min(10, v0 + 2);
-        const box = await slider.boundingBox();
-        await page.mouse.click(box.x + 2 + (box.width - 4) * target / 10, box.y + box.height / 2);
-        const shown = [];
-        for (let i = 0; i < 8; i++) { await page.waitForTimeout(200); shown.push(await page.locator('.bb-menu input.count-slider').first().inputValue().catch(() => 'gone')); }
-        const q1 = await queueBoth(me);
-        await page.keyboard.press('Escape');
-        const at = q1 && q1[0].q.indexOf(sid);
-        // (Level + queued: a level inserted at the head may finish before the check.)
-        const lq = await both(([o, k]) => { const [kind, key, statKey] = k.split(':'); return getPlayerResearchLevel(o, kind, key, statKey) + getResearchQueuedDepthForPlayer(o, kind, key, statKey); }, [me, sid]);
-        const added = lq[0] === lq[1] ? lq[0] - v0 : -1;
-        const info = { menu, sid, v0, target, shown, q0: q0 && q0[0].q, q1: q1 && q1.map(d => d.q) };
-        if (!q1 || JSON.stringify(q1[0].q) !== JSON.stringify(q1[1].q)) fail('bb-drop', page.__name, 'pages show different queues', info);
-        else if (added !== target - v0) fail('bb-drop', page.__name, `added ${added}, want ${target - v0}`, info);
-        else if (at >= 0 && at > menu.insertAt) fail('bb-drop', page.__name, `inserted at ${at}, want ${menu.insertAt} or before (the head finished)`, info);
-        else if (shown.some(v => v !== String(target))) fail('bb-drop', page.__name, 'drop menu slider did not stay', info);
-        else pass('bb-drop', page.__name, { sid, at, added });
-        // Reorder: the last task dragged onto the first.
-        const n = await tasks.count();
-        const last = await page.evaluate(o => { const q = [getPlayerResearchTask(o), ...getPlayerResearchQueue(o)].filter(Boolean); const t = q[q.length - 1]; return t.kind + ':' + t.key + ':' + t.statKey; }, me);
-        const qBefore = (await queueSig(page, me)).q;
-        await page.evaluate(() => { window.__acts.length = 0; });
-        const from = await center(tasks.nth(n - 1)), to = await center(tasks.nth(0));
-        if (!from || !to) return fail('bb-reorder', page.__name, 'task tiles not shown', { n });
-        await drag(page, from, to);
-        const dragActs = await page.evaluate(() => window.__acts.map(a => JSON.stringify(a)));
-        const look = [];
-        for (let i = 0; i < 6; i++) { await page.waitForTimeout(150); look.push(await page.evaluate(() => [...document.querySelectorAll('#bb-research .bb-task')].map(e => e.dataset.index).slice(0, 3).join(','))); }
-        const q2 = await queueBoth(me);
-        if (!q2 || JSON.stringify(q2[0].q) !== JSON.stringify(q2[1].q)) fail('bb-reorder', page.__name, 'pages show different queues', { q2 });
-        else if (q2[0].q[0] !== last) fail('bb-reorder', page.__name, 'the dragged task is not first', { last, qBefore, n, dragActs, q2: q2[0].q, look });
-        else pass('bb-reorder', page.__name, { first: q2[0].q[0] });
-        // Boost: a slot of a thing tile clicked (energy +2 steps).
-        const tile = page.locator('#bb-things .bb-thing:not(.bb-unowned)').first();
-        const id = await tile.getAttribute('data-id');
-        const slot = tile.locator('[data-bb-boost="energy"][data-step="2"]');
-        if (!(await slot.count())) return fail('bb-boost', page.__name, 'no boost slot', { id });
-        await slot.click();
-        const filled = [];
-        for (let i = 0; i < 8; i++) { await page.waitForTimeout(150); filled.push(await page.evaluate(id => { const t = [...document.querySelectorAll('#bb-things .bb-thing')].find(e => e.dataset.id === id); return t ? t.querySelectorAll('[data-bb-boost="energy"].on').length : -1; }, id)); }
-        const boosts = await both(([id, owner]) => { const info = _bbThingInfo(id); const branch = info.kind === 'building' ? 'building' : 'unit'; return getPlayerThingBoost(owner, branch, _boostThingKey(branch, info.key), 'energy'); }, [id, me]);
-        if (boosts[0] !== 2 || boosts[1] !== 2) fail('bb-boost', page.__name, 'boost not 2 on both', { id, boosts, filled });
-        else if (filled.some(n => n !== 3)) fail('bb-boost', page.__name, 'slots did not stay filled (x1 + 2 steps)', { id, filled });
-        else pass('bb-boost', page.__name, { id, boosts });
-    };
-    if (want('bb')) for (const page of pages) await bottomBar(page);
-
-    // ---- the info panel's research queue: a row's ↓ (to the end) and ↑ (to the front) ----
-    // (Several levels of a stat queued, as the sliders do: a stat's tasks are its id repeated, levels by
-    // order, so a task moves with the levels it needs (↑) or those after it (↓); one id moved alone showed
-    // the stat's last level move and the row pressed stay.)
-    const queueLv = (p, owner) => p.evaluate(o => ({ tick: typeof _simClient !== 'undefined' && _simClient ? _simClient.appliedTick : currentTick, q: [getPlayerResearchTask(o), ...getPlayerResearchQueue(o)].filter(Boolean).map(t => t.kind + ':' + t.key + ':' + t.statKey + ':' + t.toLevel) }), owner);
-    const queueLvBoth = async owner => {
-        const seen = pages.map(() => new Map()); let found = null; const t0 = Date.now();
-        await Promise.all(pages.map(async (p, k) => { while (!found && Date.now() - t0 < 3000) { const d = await queueLv(p, owner); seen[k].set(d.tick, d); const o = seen[1 - k].get(d.tick); if (o && !found) found = k === 0 ? [d, o] : [o, d]; await p.waitForTimeout(3); } }));
-        return found;
-    };
-    const statOf = id => id.split(':').slice(0, 3).join(':');
-    // (The others' order kept, and the pressed task where it should be: only its stat's tasks after it (↓) / before it (↑).)
-    const moveOk = (before, after, task, down) => {
-        if (before.length !== after.length || !after.includes(task)) return 'tasks changed';
-        const others = q => q.filter(x => statOf(x) !== statOf(task)).join('|');
-        if (others(before) !== others(after)) return 'the other tasks\' order changed';
-        const i = after.indexOf(task), rest = down ? after.slice(i + 1) : after.slice(0, i);
-        return rest.every(x => statOf(x) === statOf(task)) ? '' : down ? 'other tasks after it' : 'other tasks before it';
-    };
-    // (The rows shown in order, as tasks: kind:key:stat:fromLevel -> toLevel.)
-    const rowsShown = page => page.evaluate(() => [...document.querySelectorAll('#info-panel .info-research-queue-row')].filter(e => !e.hidden && e.offsetParent)
-        .sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top)).map(e => { const p = e.dataset.researchId.split(':'); return p.slice(0, 3).join(':') + ':' + (Number(p[3]) + 1); }));
-    const queueArrows = async page => {
-        const me = await page.evaluate(() => localPlayerId);
-        await page.keyboard.press('Escape');
-        const setup = await page.evaluate(() => {
-            const r = collectorSpawners.find(s => s && s.owner === localPlayerId && s.type === 'research' && !s.underConstruction);
-            if (!r) return null;
-            const picks = [];
-            for (const t of RESEARCH_THINGS) for (const s of t.stats || []) if (picks.length < 3 && getPlayerResearchLevel(localPlayerId, t.kind, t.key, s.statKey) + getResearchQueuedDepthForPlayer(localPlayerId, t.kind, t.key, s.statKey) < MAX_RESEARCH_LEVEL - 4 && !picks.some(p => p.key === t.key)) picks.push({ kind: t.kind, key: t.key, statKey: s.statKey });
-            picks.forEach((p, i) => queueAction({ action: 'queueResearch', gx: r.gx, gy: r.gy, ...p, count: i < 2 ? 3 : 1 }));
-            selectedUnits = []; selectedEntities = [r]; activeSubGroups = {};
-            updateInfoPanel();
-            return { gx: r.gx, gy: r.gy, picks };
-        });
-        if (!setup) return fail('rq-arrows', page.__name, 'no research lab');
-        await page.waitForTimeout(1200);
-        const toggle = page.locator('#info-panel .info-research-queue-toggle:visible').first();
-        if (!(await toggle.count())) return fail('rq-arrows', page.__name, 'no queue toggle shown');
-        if (!(await page.locator('#info-panel .info-research-move-bottom-btn:visible').count())) { await toggle.click(); await page.waitForTimeout(300); }
-        const downs = page.locator('#info-panel .info-research-move-bottom-btn:visible');
-        const q0 = await queueLvBoth(me), nRows = await downs.count();
-        if (!q0 || q0[0].q.length < 4 || nRows < 4) return fail('rq-arrows', page.__name, 'queue rows not shown', { nRows, q0: q0 && q0[0].q });
-        // ↓ on the second row (a level with more of its stat after it).
-        const shown0 = await rowsShown(page), task = shown0[1];
-        await page.evaluate(() => { window.__acts.length = 0; const r = [...document.querySelectorAll('#info-panel .info-research-queue-row')].filter(e => !e.hidden && e.offsetParent).sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top))[1]; document.querySelectorAll('[data-rqpick]').forEach(e => e.removeAttribute('data-rqpick')); if (r) r.querySelector('.info-research-move-bottom-btn').setAttribute('data-rqpick', '1'); });
-        await page.locator('#info-panel [data-rqpick="1"]').click();
-        const acts1 = await page.evaluate(() => window.__acts.map(a => JSON.stringify(a)));
-        await page.waitForTimeout(800);
-        const q1 = await queueLvBoth(me), shown1 = await rowsShown(page);
-        const info1 = { task, q0: q0[0].q, q1: q1 && q1[0].q, shown1, acts1 };
-        const bad1 = q1 && moveOk(q0[0].q.filter(x => q1[0].q.includes(x)), q1[0].q.filter(x => q0[0].q.includes(x)), task, true);
-        if (!q1 || JSON.stringify(q1[0].q) !== JSON.stringify(q1[1].q)) fail('rq-down', page.__name, 'pages show different queues', info1);
-        else if (bad1) fail('rq-down', page.__name, bad1, info1);
-        else if (JSON.stringify(shown1) !== JSON.stringify(q1[0].q.slice(0, shown1.length))) fail('rq-down', page.__name, 'rows do not show the queue', info1);
-        else pass('rq-down', page.__name, { task, n: q1[0].q.length });
-        // ↑ on the last row (scrolled into view by the wheel, as a player does: a scrollTop written by script is no
-        // manual scroll, the press's scroll lock (hud.js lockInfoPanelScroll, 1.5 s) put it back; the list's rows
-        // are a pool, the last by position).
-        const scrollTo = async top => { const b = await page.locator('#info-panel .ipr-scroll:visible').first().boundingBox(); if (!b) return; await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.wheel(0, top < 0 ? 20000 : -20000); };
-        await page.evaluate(() => { window.__acts.length = 0; });
-        await scrollTo(-1);
-        await page.waitForTimeout(300);
-        const scrollLook = await page.evaluate(() => { const all = [...document.querySelectorAll('.ipr-scroll')], s = typeof _ipr !== 'undefined' ? _ipr.scroll : null; return { n: all.length, vis: all.map(e => !!e.offsetParent), same: all.map(e => e === s), top: s && s.scrollTop, iprTop: _ipr.top, sh: s && s.scrollHeight, ch: s && s.clientHeight, ipn: _ipr.n, lab: _ipr.lab ? [_ipr.lab.owner, _ipr.lab.gx, _ipr.lab.gy, _ipr.lab.type] : null, rows: [...document.querySelectorAll('#info-panel .info-research-queue-row')].filter(e => !e.hidden && e.offsetParent).map(e => parseFloat(e.style.top)).sort((a, b) => a - b).join(',') }; });
-        const shownEnd = await rowsShown(page), upTask = shownEnd[shownEnd.length - 1], qb = (await queueLv(page, me)).q;
-        await page.evaluate(() => { const r = [...document.querySelectorAll('#info-panel .info-research-queue-row')].filter(e => !e.hidden && e.offsetParent).sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top)).pop(); document.querySelectorAll('[data-rqpick]').forEach(e => e.removeAttribute('data-rqpick')); if (r) r.querySelector('.info-research-move-top-btn').setAttribute('data-rqpick', '1'); });
-        await page.locator('#info-panel [data-rqpick="1"]').click();
-        const acts2 = await page.evaluate(() => window.__acts.map(a => JSON.stringify(a)));
-        await page.waitForTimeout(800);
-        const q2 = await queueLvBoth(me);
-        const info2 = { upTask, qb, q2: q2 && q2[0].q, acts2, scrollLook };
-        const bad2 = q2 && moveOk(qb.filter(x => q2[0].q.includes(x)), q2[0].q.filter(x => qb.includes(x)), upTask, false);
-        if (!q2 || JSON.stringify(q2[0].q) !== JSON.stringify(q2[1].q)) fail('rq-up', page.__name, 'pages show different queues', info2);
-        else if (upTask !== qb[qb.length - 1]) fail('rq-up', page.__name, 'the last row is not the last task', info2);
-        else if (bad2) fail('rq-up', page.__name, bad2, info2);
-        else pass('rq-up', page.__name, { upTask });
-        await scrollTo(0);
-        await page.waitForTimeout(300);
-        const shown2 = await rowsShown(page), q2n = (await queueLv(page, me)).q;
-        if (JSON.stringify(shown2) !== JSON.stringify(q2n.slice(0, shown2.length))) fail('rq-rows', page.__name, 'rows do not show the queue', { shown2, q: q2n });
-        // The bottom bar's task menu (a task tile clicked): its ↓ and ↑, the same checks.
-        await page.keyboard.press('Escape');
-        await page.waitForTimeout(300);
-        for (const [act, down] of [['task-last', true], ['task-first', false]]) {
-            const name = 'bb-' + act, qa = (await queueLv(page, me)).q;
-            const tiles = page.locator('#bb-research .bb-task'), nt = await tiles.count();
-            if (nt < 3) { fail(name, page.__name, 'task tiles not shown', { nt }); continue; }
-            const idx = down ? 1 : nt - 1;
-            await tiles.nth(idx).click();
-            await page.waitForTimeout(250);
-            const menuTask = await page.evaluate(() => bb.menu && bb.menu.type === 'task' && bb.menu.task ? bb.menu.task.kind + ':' + bb.menu.task.key + ':' + bb.menu.task.statKey + ':' + bb.menu.task.toLevel : null);
-            const btn = page.locator(`.bb-menu [data-bb-act="${act}"]`).first();
-            if (!menuTask || !(await btn.count())) { fail(name, page.__name, 'task menu did not open', { menuTask, idx }); await page.keyboard.press('Escape'); continue; }
-            await btn.click();
-            await page.waitForTimeout(800);
-            const qz = await queueLvBoth(me);
+        await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+        // 1. A click on a tile: the menu in the left panel, the building picked; a second click closes both.
+        {
+            const tile = page.locator('#bb-things .bb-thing[data-id="building:research"]').first();
+            if (!(await tile.count())) fail('bb-menu', page.__name, 'no research lab tile');
+            else {
+                await tile.click();
+                await page.waitForTimeout(300);
+                const open = await page.evaluate(() => ({ id: bb.menu && bb.menu.id, shown: !document.getElementById('bb-menu-host').hidden, sel: selectedBuildItem, secs: document.querySelectorAll('#bb-menu-host .bb-menu-sec:not([hidden])').length }));
+                await tile.click();
+                await page.waitForTimeout(300);
+                const closed = await page.evaluate(() => ({ id: bb.menu && bb.menu.id, shown: !document.getElementById('bb-menu-host').hidden, sel: selectedBuildItem }));
+                if (open.id !== 'building:research' || !open.shown || open.sel !== 'research' || open.secs < 2) fail('bb-menu', page.__name, 'menu did not open with the building picked', { open });
+                else if (closed.id || closed.shown || closed.sel) fail('bb-menu', page.__name, 'second click did not close it', { closed });
+                else pass('bb-menu', page.__name, { open });
+            }
+        }
+        // 2. A right click on a unit tile: all of the player's units of that type selected.
+        {
+            const id = await page.evaluate(() => { for (const [id, info] of bb.things) if (info.isUnit && info.count > 1) return id; return null; });
+            const tile = id && page.locator(`#bb-things .bb-thing[data-id="${id}"]`).first();
+            if (!tile || !(await tile.count())) fail('bb-select', page.__name, 'no unit tile with units', { id });
+            else {
+                await tile.click({ button: 'right' });
+                await page.waitForTimeout(400);
+                const r = await page.evaluate(id => { const key = id.split(':')[1]; return { sel: selectedUnits.filter(u => u && !u.dead).length, all: units.filter(u => u && !u.dead && u.owner === localPlayerId && u.unitType === key).length, other: selectedUnits.filter(u => u && !u.dead && u.unitType !== key).length }; }, id);
+                if (!(r.sel > 0) || r.sel !== r.all || r.other) fail('bb-select', page.__name, 'not every unit of the type selected', { id, r });
+                else pass('bb-select', page.__name, { id, r });
+                await page.keyboard.press('Escape');
+            }
+        }
+        // 3. The menu's research slider (a thing with stats, a lab of the player's built): levels bought with R, both pages.
+        {
+            const tile = page.locator('#bb-things .bb-thing[data-id="unit:norm"]').first();
+            await tile.click();
+            await page.waitForTimeout(400);
+            const BB_RESEARCH = '#bb-menu-host input.count-slider:not([disabled])[data-count-spec*='+'"\\"type\\":\\"research\\""]';
+            const slider = page.locator(BB_RESEARCH).first();
+            if (!(await slider.count())) fail('bb-research', page.__name, 'no research slider in the menu');
+            else {
+                const spec = JSON.parse(await slider.getAttribute('data-count-spec'));
+                const stat = spec.stats[0];
+                const v0 = Number(await slider.inputValue()), target = Math.min(10, v0 + 2);
+                const plan = await buyPlan(page, me, spec.stats, target);
+                const box = await slider.boundingBox();
+                await page.mouse.click(box.x + 2 + (box.width - 4) * target / 10, box.y + box.height / 2);
+                const shown = [];
+                for (let i = 0; i < 10; i++) { await page.waitForTimeout(200); shown.push(Number(await page.locator(BB_RESEARCH).first().inputValue().catch(() => -1))); }
+                const lv = await both(([o, s]) => getPlayerResearchLevel(o, s.kind, s.key, s.statKey), [me, stat]);
+                const info = { stat: stat.key + '.' + stat.statKey, v0, target, plan, shown, lv };
+                if (plan.want <= v0) fail('bb-research', page.__name, 'no R for a level', info);
+                else if (lv[0] !== lv[1] || lv[0] < plan.want || lv[0] > target) fail('bb-research', page.__name, 'level not bought on both', info);
+                else if (shown.some(v => v < plan.want)) fail('bb-research', page.__name, 'menu slider fell back', info);
+                else pass('bb-research', page.__name, info);
+            }
+            // 4. A boost slot in the menu (energy +2 steps): on both pages, the slots stay filled.
+            const slot = page.locator('#bb-menu-host [data-bb-boost="energy"][data-step="2"]').first();
+            if (!(await slot.count())) fail('bb-boost', page.__name, 'no boost slot in the menu');
+            else {
+                await slot.click();
+                const filled = [];
+                for (let i = 0; i < 8; i++) { await page.waitForTimeout(150); filled.push(await page.evaluate(() => document.querySelectorAll('#bb-menu-host [data-bb-boost="energy"].on').length)); }
+                const boosts = await both(([id, owner]) => { const info = _bbThingInfo(id); const branch = info.kind === 'building' ? 'building' : 'unit'; return getPlayerThingBoost(owner, branch, _boostThingKey(branch, info.key), 'energy'); }, ['unit:norm', me]);
+                if (boosts[0] !== 2 || boosts[1] !== 2) fail('bb-boost', page.__name, 'boost not 2 on both', { boosts, filled });
+                else if (filled.some(n => n !== 3)) fail('bb-boost', page.__name, 'slots did not stay filled (x1 + 2 steps)', { filled });
+                else pass('bb-boost', page.__name, { boosts });
+            }
             await page.keyboard.press('Escape');
-            const info = { menuTask, qa, qz: qz && qz[0].q };
-            const bad = qz && moveOk(qa.filter(x => qz[0].q.includes(x)), qz[0].q.filter(x => qa.includes(x)), menuTask, down);
-            if (!qz || JSON.stringify(qz[0].q) !== JSON.stringify(qz[1].q)) fail(name, page.__name, 'pages show different queues', info);
-            else if (bad) fail(name, page.__name, bad, info);
-            else pass(name, page.__name, { menuTask });
+        }
+        // 5. A tile dragged to a free cell: there, and saved there (the layout for the next match).
+        {
+            const r = await page.evaluate(() => {
+                const used = new Set(bb.cell.values()); let free = -1;
+                for (let i = 0; i < bb.cols * bb.rows; i++) if (!used.has(i)) { free = i; break; }
+                const id = bb.order[0], el = document.querySelector(`#bb-things .bb-thing[data-id="${id}"]`), g = document.getElementById('bb-things');
+                if (free < 0 || !el) return null;
+                const G = g.getBoundingClientRect(), z = G.width / g.offsetWidth, a = el.getBoundingClientRect();
+                return { id, free, from: { x: a.left + a.width / 2, y: a.top + a.height / 2 }, to: { x: G.left + (free % bb.cols) * 40 * z + 19 * z, y: G.top + Math.floor(free / bb.cols) * 38 * z + 18 * z }, cols: bb.cols };
+            });
+            if (!r) fail('bb-drag', page.__name, 'no free cell');
+            else {
+                await drag(page, r.from, r.to);
+                await page.waitForTimeout(400);
+                const after = await page.evaluate(id => ({ cell: bb.cell.get(id), saved: (JSON.parse(localStorage.getItem('defence3.bottomBarLayout') || '{}'))[id], cols: bb.cols }), r.id);
+                if (after.cell !== r.free) fail('bb-drag', page.__name, 'tile not on the cell dropped on', { r, after });
+                else if (!after.saved || after.saved[0] !== r.free % after.cols || after.saved[1] !== Math.floor(r.free / after.cols)) fail('bb-drag', page.__name, 'cell not saved', { r, after });
+                else pass('bb-drag', page.__name, { id: r.id, cell: after.cell });
+            }
         }
     };
-    if (want('rqarrows')) for (const page of pages) await queueArrows(page);
+    if (want('bb')) for (const page of pages) await bottomBar(page);
 
     // ---- more: tower target, worker assignment, salvage mark and unmark, the research popup's slider ----
     const POPUP_RESEARCH_SLIDER = '#research-popup input.count-slider:not([disabled])[data-count-spec*='+'"\\"type\\":\\"research\\""]';
@@ -834,14 +792,16 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
                     const spec = JSON.parse(await sl.getAttribute('data-count-spec'));
                     const st = spec.stats[0];
                     const v0 = Number(await sl.inputValue()), target = Math.min(10, v0 + 2);
+                    const plan = await buyPlan(page, me, spec.stats, target);
                     const box = await sl.boundingBox();
                     await page.mouse.click(box.x + 2 + (box.width - 4) * target / 10, box.y + box.height / 2);
                     const vals = [];
-                    for (let i = 0; i < 8; i++) { await page.waitForTimeout(200); vals.push(await page.locator(POPUP_RESEARCH_SLIDER).filter({ visible: true }).first().inputValue().catch(() => 'gone')); }
-                    const lv = await both(([o, s]) => getPlayerResearchLevel(o, s.kind, s.key, s.statKey) + getResearchQueuedDepthForPlayer(o, s.kind, s.key, s.statKey), [me, st]);
-                    if (lv[0] !== target || lv[1] !== target) fail('research popup', page.__name, `level+queued ${lv}, want ${target}`, { st, v0, vals });
-                    else if (vals.some(v => v !== String(target))) fail('research popup', page.__name, 'popup slider did not stay', { vals, target });
-                    else pass('research popup', page.__name, { st: st.key + '.' + st.statKey, target });
+                    for (let i = 0; i < 8; i++) { await page.waitForTimeout(200); vals.push(Number(await page.locator(POPUP_RESEARCH_SLIDER).filter({ visible: true }).first().inputValue().catch(() => -1))); }
+                    const lv = await both(([o, s]) => getPlayerResearchLevel(o, s.kind, s.key, s.statKey), [me, st]);
+                    if (plan.want <= v0) fail('research popup', page.__name, 'no R for a level', { st, v0, plan });
+                    else if (lv[0] !== lv[1] || lv[0] < plan.want || lv[0] > target) fail('research popup', page.__name, `level ${lv}, want ${plan.want}..${target}`, { st, v0, vals, plan });
+                    else if (vals.some(v => v < plan.want)) fail('research popup', page.__name, 'popup slider fell back', { vals, plan });
+                    else pass('research popup', page.__name, { st: st.key + '.' + st.statKey, target, lv: lv[0] });
                 }
                 await page.keyboard.press('Escape');
             }
@@ -874,13 +834,15 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
         // 1. The teammate's research slider: every tab shows its result.
         const slider = await pick(mate);
         const st = JSON.parse(await slider.getAttribute('data-count-spec')).stats[0];
-        const lq = () => allAt(([o, s]) => getPlayerResearchLevel(o, s.kind, s.key, s.statKey) + getResearchQueuedDepthForPlayer(o, s.kind, s.key, s.statKey), [me, st]);
+        const lq = () => allAt(([o, s]) => getPlayerResearchLevel(o, s.kind, s.key, s.statKey), [me, st]);
         const v0 = (await lq())[0], target = Math.min(10, v0 + 2);
+        const plan = await buyPlan(mate, me, [st], target);
         await clickAt(mate, slider, target);
         await mate.waitForTimeout(2000);
         const r1 = await lq();
-        if (!r1 || r1.some(v => v !== target)) fail('team research slider', 'mate', 'tabs differ or not the target', { v0, target, r1 }); else pass('team research slider', 'mate', { r1 });
-        // 2. Both teammates set the same stat at once, to different levels: one result on every tab, both sliders show it.
+        if (!r1 || r1.some(v => v !== r1[0]) || r1[0] < plan.want || r1[0] > target || plan.want <= v0) fail('team research slider', 'mate', 'tabs differ or not bought', { v0, target, plan, r1 }); else pass('team research slider', 'mate', { r1 });
+        // 2. Both teammates buy the same stat at once, to different levels: one result on every tab (at most the higher
+        //    level, as far as R covers), both sliders show it.
         const hs = await pick(host);
         const base0 = (await lq())[0], tH = Math.min(10, base0 + 1), tM = Math.min(10, base0 + 3);
         await Promise.all([clickAt(host, hs, tH), clickAt(mate, slider, tM)]);
@@ -890,7 +852,7 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
         const info = { base0, tH, tM, r2, shown };
         if (!r2 || r2.some(v => v !== r2[0])) fail('team research race', 'both', 'tabs differ', info);
         else if (shown.some(v => Number(v) !== r2[0])) fail('team research race', 'both', 'a slider does not show the result', info);
-        else if (r2[0] !== tH && r2[0] !== tM) fail('team research race', 'both', 'result is neither setting: the two set-to orders added up', info);
+        else if (r2[0] < base0 || r2[0] > tM) fail('team research race', 'both', 'past the higher setting: the two orders added up', info);
         else pass('team research race', 'both', info);
         // 3. Both press the same barrack's queue pill at once: one result everywhere, both pills show it.
         const b = await host.evaluate(() => { const b = barracks.find(b => b && b.owner === localPlayerId && !b.underConstruction); return { gx: b.gx, gy: b.gy }; });
@@ -924,7 +886,6 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
     };
     if (want('team')) await team();
     if (ONLY && ONLY.split(',').includes('hud')) for (let i = 0; i < 6; i++) { await host.waitForTimeout(5000); await hudCompare('later' + i); }
-    console.log('queue forms', JSON.stringify(await Promise.all(pages.map(rqForm))));
     const health = await Promise.all(pages.map(p => p.evaluate(() => ({ tick: currentTick, desyncs: netCounters.desyncsDetected, stop: lockstepFatalStopActive, started: gameStarted }))));
     const out = { fixture, delay: DELAY, health, errors: errors.slice(0, 30), results };
     fs.writeFileSync(path.join(__dirname, 'browser-mp-actions-results.json'), JSON.stringify(out, null, 1));

@@ -480,6 +480,9 @@ function getItemThumbnail(key, size, intoCanvas = null) {
     // A CPU-backed canvas: encoding it (toDataURL, toBlob) reads it back
     // without a costly synchronous GPU readback on the main thread.
     let ctx = c.getContext('2d', { willReadFrequently: true });
+    // (No 2D context (a page without canvas support, the node test harness): no picture, nothing cached.
+    // Match start makes static markup with thumbnails and must not fail on it.)
+    if (!ctx) return '';
     ctx.scale(dpr, dpr);
     let cx = size / 2, cy = size / 2;
     let s = size / 32; // scale factor relative to 32px tile

@@ -1,7 +1,7 @@
 'use strict';
 // The simulation worker's page paths in real Edge (the other tests run the
 // in-page simulation, which keeps the old ones): the packer thread's box
-// selection (2D and 3D) and order ids, the static research block and player
+// selection (2D and 3D) and order ids, the static research block (R, sliders) and player
 // status, and that refreshes make no elements.
 //   node tests/static-panel-edge.test.cjs [scene.gz]     (HEADED=1 to watch)
 const assert = require('node:assert/strict');
@@ -111,45 +111,30 @@ const check = (name, fn) => results.push(Promise.resolve().then(fn).then(() => {
         const order = await page.evaluate(() => { queueAction = window.__ordQ[0]; actionIdsEncode = window.__ordQ[1]; return __ord; });
         check(`a move order takes the packer's wire strings ${JSON.stringify(order)}`, () => { assert.ok(order.orders > 0, 'an order went'); assert.equal(order.encoded, 0, 'ids encoded on the click'); });
 
-        // The research block: the player's labs selected, the queue opened.
+        // The research block: the player's labs selected; R shown; a thing picked by a real click shows its stats' sliders.
         await page.evaluate(async () => {
             selectInfoPanelPlayerRoster('buildings', 'research', 'all', localPlayerId);
             await new Promise(r => setTimeout(r, 600)); updateInfoPanel();
         });
         await sleep(400);
-        // (Real clicks: the queue toggle, then the second thing button.)
-        if (!await page.evaluate(() => isResearchQueuePanelOpen(localPlayerId, 'group:' + localPlayerId))) await page.locator('.ips-research .ipr .info-research-queue-toggle').click();
-        await sleep(400);
-        await page.locator('.ips-research .ipr .info-research-thing-btn').nth(1).click();
+        await page.locator('#info-panel .ips-research .ipr .info-research-thing-btn').nth(1).click();
         await sleep(400);
         const research = await page.evaluate(async () => {
             const wait = ms => new Promise(r => setTimeout(r, ms));
             updateInfoPanel(); await wait(200);
-            const host = document.querySelector('.ips-research .ipr');
+            const host = document.querySelector('#info-panel .ips-research .ipr');
             if (!host || host.closest('[hidden]')) return { error: 'no research block shown' };
-            const q = getPlayerResearchQueue(localPlayerId), task = getPlayerResearchTask(localPlayerId), n = q.length + (task ? 1 : 0);
-            const rows = [...host.querySelectorAll('.ipr-row')].filter(r => !r.hidden);
-            const first = task || q[0], idOf = t => `${t.kind}:${t.key}:${t.statKey}`;
-            // (Read now: the pool's rows are reused once the list scrolls.)
-            const firstOk = !n || (rows[0] && rows[0].dataset.researchId.startsWith(idOf(first)));
-            const scroll = host.querySelector('.ipr-scroll');
-            scroll.scrollTop = scroll.scrollHeight; scroll.dispatchEvent(new Event('scroll'));
-            await wait(100);
-            const shown = [...host.querySelectorAll('.ipr-row')].filter(r => !r.hidden).sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top));
-            const last = shown[shown.length - 1], lastTask = n ? (q.length ? q[q.length - 1] : task) : null;
-            // Thing buttons: the one clicked picked, its stats' rows shown.
             const btn = host.querySelectorAll('.info-research-thing-btn')[1];
             const thing = RESEARCH_THINGS_BY_ID[btn.dataset.thingId], statRows = [...host.querySelectorAll('.ipr-stat')].filter(r => !r.hidden).length;
-            return { n, rows: rows.length, firstOk, lastOk: !n || (last && last.dataset.researchId.startsWith(idOf(lastTask))),
-                labs: host.querySelector('.ipr-labs').textContent, picked: btn.classList.contains('info-thing-btn-selected'), statRows, thingStats: new Set(thing.stats.map(getResearchMultiStatGroupKey)).size,
+            return { R: host.querySelector('.ipr-se').textContent, Rnow: Math.floor(getPlayerResearchPoints(localPlayerId)), queueRows: host.querySelectorAll('.ipr-row, .info-research-queue-toggle').length,
+                picked: btn.classList.contains('info-thing-btn-selected'), statRows, thingStats: new Set(thing.stats.map(getResearchMultiStatGroupKey)).size,
                 sliders: [...host.querySelectorAll('.ipr-stat:not([hidden]) .count-slider')].every(i => JSON.parse(i.dataset.countSpec).type === 'research') };
         });
         check(`static research block ${JSON.stringify(research)}`, () => {
             assert.ok(!research.error, research.error);
-            assert.ok(research.n > 0, 'the scene has a research queue');
-            assert.equal(research.rows, Math.min(research.n, 9), 'the pool rows of the list\'s view');
-            assert.ok(research.firstOk, 'first row = the first task'); assert.ok(research.lastOk, 'scrolled to the end: last row = the last task');
-            assert.ok(Number(research.labs) > 0); assert.ok(research.picked);
+            assert.ok(research.R.trim().length > 0, 'R shown');
+            assert.equal(research.queueRows, 0, 'no research queue');
+            assert.ok(research.picked);
             assert.equal(research.statRows, research.thingStats, 'a stat row per stat group of the thing'); assert.ok(research.sliders);
         });
         // No elements made by refreshes (values only) with the selection held.
@@ -164,13 +149,148 @@ const check = (name, fn) => results.push(Promise.resolve().then(fn).then(() => {
         });
         check(`research refreshes make no elements (${quiet})`, () => assert.equal(quiet, 0));
 
+        // The research popup of the lab group (its P, a real click): the static block, made at the match's start, only
+        // written; the rows shown are the picked things' (no row of another pick left on screen: [hidden] wins over the
+        // rows' display), each at the player's level; a thing pressed there shows at once; a click on a row's slider buys.
+        await page.locator('#info-panel .ips:not(.ips-off) .info-subgroup-research-btn').first().click();
+        await sleep(500);
+        const popup = await page.evaluate(async () => {
+            const wait = ms => new Promise(r => setTimeout(r, ms));
+            const host = document.getElementById('research-popup-static'), old = document.getElementById('research-popup-info-panel');
+            if (!host || host.hidden || document.getElementById('research-popup').classList.contains('hidden')) return { error: 'no static popup block' };
+            const shownRows = () => [...host.querySelectorAll('.ipr-stat')].filter(r => r.offsetParent !== null);
+            const stale = () => shownRows().filter(r => { const i = r.querySelector('.count-slider'), sp = JSON.parse(i.dataset.countSpec); return Number(i.value) !== Math.min(...sp.stats.map(x => getPlayerResearchLevel(localPlayerId, x.kind, x.key, x.statKey))); }).length;
+            const hiddenShown = [...host.querySelectorAll('[hidden]')].filter(e => e.offsetParent !== null || getComputedStyle(e).display !== 'none').length;
+            const sel = getResearchThingPanelSelection(localPlayerId, 'group:' + localPlayerId);
+            const want = new Set(_buildResearchMultiStatEntries(sel.selectedThings).map(e => e.groupKey)).size;
+            const rowsBefore = shownRows().length, staleBefore = stale();
+            const press = [...host.querySelectorAll('.info-research-thing-btn')].findIndex(x => !x.classList.contains('info-thing-btn-selected'));
+            return { want, rowsBefore, staleBefore, hiddenShown, press };
+        });
+        // Another thing pressed in the popup (a real click): its rows at once (no wait for a tick).
+        if (!popup.error) {
+            await page.locator('#research-popup-static .info-research-thing-btn').nth(popup.press).click();
+            Object.assign(popup, await page.evaluate(async press => {
+            const wait = ms => new Promise(r => setTimeout(r, ms));
+            const host = document.getElementById('research-popup-static'), old = document.getElementById('research-popup-info-panel');
+            const shownRows = () => [...host.querySelectorAll('.ipr-stat')].filter(r => r.offsetParent !== null);
+            const stale = () => shownRows().filter(r => { const i = r.querySelector('.count-slider'), sp = JSON.parse(i.dataset.countSpec); return Number(i.value) !== Math.min(...sp.stats.map(x => getPlayerResearchLevel(localPlayerId, x.kind, x.key, x.statKey))); }).length;
+            const b = host.querySelectorAll('.info-research-thing-btn')[press];
+            const sel2 = getResearchThingPanelSelection(localPlayerId, 'group:' + localPlayerId);
+            const want2 = new Set(_buildResearchMultiStatEntries(sel2.selectedThings).map(e => e.groupKey)).size;
+            const rowsAfterPress = shownRows().length, pressed = b.classList.contains('info-thing-btn-selected') || sel2.selectedThingIds.includes(b.dataset.thingId);
+            // Refreshes with the popup held: no elements made.
+            let added = 0;
+            const mo = new MutationObserver(list => { for (const m of list) added += [...m.addedNodes].filter(n => n.nodeType === 1).length; });
+            mo.observe(document.getElementById('research-popup-content'), { childList: true, subtree: true });
+            for (let i = 0; i < 10; i++) { renderResearchPopupContent(); await wait(30); }
+            mo.disconnect();
+            return { want2, rowsAfterPress, pressed, staleAfter: stale(), added, oldShown: old && !old.hidden ? 1 : 0 };
+            }, popup.press));
+        }
+        check(`research popup: static block ${JSON.stringify(popup)}`, () => {
+            assert.ok(!popup.error, popup.error);
+            assert.equal(popup.rowsBefore, popup.want, 'a row per stat group of the picked things, no other');
+            assert.equal(popup.hiddenShown, 0, 'nothing hidden on screen');
+            assert.equal(popup.staleBefore, 0, 'rows at the player\'s levels');
+            assert.ok(popup.pressed, 'the press picked the thing');
+            assert.equal(popup.rowsAfterPress, popup.want2, 'the press shown at once');
+            assert.equal(popup.staleAfter, 0);
+            assert.equal(popup.added, 0, 'refreshes make no elements');
+            assert.equal(popup.oldShown, 0, 'the old markup panel hidden');
+        });
+        // A real click on the popup's first slider, one level up: a buy order, and the slider at the new level.
+        const buy = await (async () => {
+            const sl = page.locator('#research-popup-static .ipr-stat .count-slider').filter({ visible: true }).first();
+            const v0 = Number(await sl.inputValue()), max = Number(await sl.getAttribute('max')), box = await sl.boundingBox();
+            await page.evaluate(() => { players[localPlayerId].researchPoints = Math.max(players[localPlayerId].researchPoints || 0, 1e12); window.__buys = 0; if (!window.__buyWrap) { const q = queueAction; queueAction = function (a) { if (a && a.action === 'buyResearch') window.__buys++; return q.apply(this, arguments); }; window.__buyWrap = true; } });
+            // (The worker's R too: a buy is paid there.)
+            await page.evaluate(() => simClientRequest('debugEval', { expr: 'players[' + localPlayerId + '].researchPoints = 1e12' }));
+            await sleep(300);
+            const target = Math.min(max, v0 + 1);
+            await page.mouse.click(box.x + 2 + (box.width - 4) * target / max, box.y + box.height / 2);
+            let v = v0;
+            for (let i = 0; i < 60 && v <= v0; i++) { await sleep(50); v = Number(await sl.inputValue()); }
+            await sleep(600);
+            const lv = await page.evaluate(() => { const i = [...document.querySelectorAll('#research-popup-static .ipr-stat .count-slider')].find(e => e.offsetParent); const sp = JSON.parse(i.dataset.countSpec); return { value: Number(i.value), level: Math.min(...sp.stats.map(x => getPlayerResearchLevel(localPlayerId, x.kind, x.key, x.statKey))), buys: window.__buys }; });
+            return { v0, target, ...lv };
+        })();
+        check(`research popup: a slider click buys ${JSON.stringify(buy)}`, () => {
+            assert.equal(buy.buys, 1, 'one buy order');
+            assert.ok(buy.level > buy.v0, 'level bought');
+            assert.equal(buy.value, buy.level, 'the slider at the level');
+        });
+        await page.keyboard.press('Escape');
+        await sleep(200);
+
+        // A unit group's popup (its P, a real click): the popup's own group sections, written from the packer's second
+        // channel (the members it was opened for); its count the live members'; refreshes make no elements; a press in it
+        // (hold) orders the popup's members, whatever is selected by then.
+        const ug = await page.evaluate(async () => {
+            const n = new Map();
+            for (const u of units) if (u && !u.dead && u.owner === localPlayerId && !u.workerType) n.set(u.unitType, (n.get(u.unitType) || 0) + 1);
+            const best = [...n].sort((a, b) => b[1] - a[1])[0];
+            if (!best) return { error: 'no combat units' };
+            selectInfoPanelPlayerRoster('units', best[0], 'all', localPlayerId);
+            await new Promise(r => setTimeout(r, 600)); updateInfoPanel();
+            const g = _ips.cat.groups.find(x => x.kind === 'unit' && x.type === best[0]);
+            return { type: best[0], n: best[1], key: g && g.key };
+        });
+        if (!ug.error) {
+            await sleep(300);
+            await page.locator(`#info-panel .ips:not(.ips-off) .info-subgroup-research-btn[data-key="${ug.key}"]`).first().click();
+            await sleep(700);
+            Object.assign(ug, await page.evaluate(async key => {
+                const wait = ms => new Promise(r => setTimeout(r, ms));
+                const host = document.getElementById('research-popup-groups'), labs = document.getElementById('research-popup-static'), old = document.getElementById('research-popup-info-panel');
+                if (!host || host.hidden) return { error: 'no popup group sections' };
+                const shown = [...host.querySelectorAll('.ips:not(.ips-off)')].filter(s => s.offsetParent !== null);
+                const sec = shown[0], count = sec ? sec.querySelector('.info-row[data-r="count"] .v') : null;
+                const grp = popupControlGroups[activePopupControlGroupKey], live = grp.units.filter(u => u && !u.dead).length;
+                let added = 0;
+                const mo = new MutationObserver(list => { for (const m of list) added += [...m.addedNodes].filter(x => x.nodeType === 1).length; });
+                mo.observe(host, { childList: true, subtree: true });
+                for (let i = 0; i < 10; i++) { renderResearchPopupContent(); await wait(30); }
+                mo.disconnect();
+                // Another selection; then the popup's hold pressed: its order's units the popup's.
+                selectedUnits = []; selectedEntities = []; updateInfoPanel();
+                window.__ugOrders = [];
+                if (!window.__ugWrap) { const q = queueAction; queueAction = function (a) { window.__ugOrders.push(a); return q.apply(this, arguments); }; window.__ugWrap = true; }
+                const hold = sec && sec.querySelector('[data-b="hold"]');
+                return { sections: shown.length, key: sec && sec.dataset.g !== undefined ? _ips.cat.groups[Number(sec.dataset.g)].key : null, count: count ? count.textContent : null, live,
+                    added, labsShown: labs && !labs.hidden ? 1 : 0, oldShown: old && !old.hidden ? 1 : 0, hasHold: !!hold, members: grp.units.length };
+            }, ug.key));
+            if (ug.hasHold) {
+                await page.locator('#research-popup-groups .ips:not(.ips-off) [data-b="hold"]').first().click();
+                await sleep(300);
+                ug.order = await page.evaluate(() => {
+                    // (The order the press queued: its units, against the popup's live members.)
+                    const grp = popupControlGroups[activePopupControlGroupKey], o = window.__ugOrders.find(a => a && (a.action === 'hold' || a.action === 'stop'));
+                    return { action: o ? o.action : null, ids: o && o.unitIds ? o.unitIds.length : 0, live: grp ? grp.units.filter(u => u && !u.dead).length : 0, selected: selectedUnits.length };
+                });
+            }
+        }
+        check(`research popup: a unit group's sections ${JSON.stringify(ug)}`, () => {
+            assert.ok(!ug.error, ug.error);
+            assert.equal(ug.sections, 1, 'one group section'); assert.equal(ug.key, ug.key);
+            assert.ok(ug.count && Number(String(ug.count).replace(/[^0-9.]/g, '')) > 0, 'a count');
+            assert.equal(ug.added, 0, 'refreshes make no elements');
+            assert.equal(ug.labsShown, 0); assert.equal(ug.oldShown, 0);
+            assert.ok(ug.hasHold, 'a hold button');
+            assert.ok(ug.order && ug.order.action, 'the press queued an order');
+            assert.ok(ug.order.ids > 0 && Math.abs(ug.order.ids - ug.order.live) <= Math.max(2, ug.order.live * 0.01), 'its units the popup\'s');
+            assert.equal(ug.order.selected, 0, 'the selection left as it was');
+        });
+        await page.keyboard.press('Escape');
+        await sleep(200);
+
         // The player status: nothing selected.
         const status = await page.evaluate(async () => {
             selectedUnits = []; selectedEntities = [];
             for (const k of ['energyDelta', 'astarDelta', 'units', 'buildings']) infoPanelSectionCollapsed[k] = false;
             updateInfoPanel();
             await new Promise(r => setTimeout(r, 300)); updateInfoPanel();
-            const host = document.querySelector('.ips-status');
+            const host = document.querySelector('#info-panel .ips-status');
             if (!host || host.hidden) return { error: 'status hidden' };
             const fu = getFrameUnitSummary(localPlayerId), fb = getFrameBuildingSummary(localPlayerId);
             const shown = sel => [...host.querySelectorAll(`.ipst-body[data-k="${sel}"] > .ipst-r`)].filter(r => !r.hidden);

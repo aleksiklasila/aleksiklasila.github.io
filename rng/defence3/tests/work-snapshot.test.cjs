@@ -24,7 +24,7 @@ async function main() {
             }
             if(!made)throw Error('No space for '+type);
         }
-        const p=ensurePlayerResearchQueueState(0);p.researchTask=null;p.researchQueue=[makeResearchTask(0,'unit','norm','atk',0)];tryAdvancePlayerResearchTask(0);
+        players[0].researchPoints=1e9;researchBuy(0,[['unit','norm','atk']],2);players[0].researchPoints=12345;
         return found;
     })())`));
     const parts=await settle(world,source.eval('captureSoloGameSnapshotParts()'));
@@ -37,11 +37,11 @@ async function main() {
         const state=JSON.parse(target.evalSim(`JSON.stringify((()=>{
             const b=barracks.find(e=>e.owner===0&&e.unitType==='norm'&&e.gx===${coordinates.barrack_norm[0]}&&e.gy===${coordinates.barrack_norm[1]});
             const house=getTileEntityRef(${coordinates.house[0]},${coordinates.house[1]})||cellItemGet(grid[${coordinates.house[1]}][${coordinates.house[0]}]);
-            return {queue:b.spawnQueue.map(q=>[q.unitType,q.level,q.energyPaid]),marked:house.markedForSalvage,task:getPlayerResearchTask(0)?.statKey};
+            return {queue:b.spawnQueue.map(q=>[q.unitType,q.level,q.energyPaid]),marked:house.markedForSalvage,level:getPlayerResearchLevel(0,'unit','norm','atk'),R:getPlayerResearchPoints(0)};
         })())`));
-        assert.deepEqual(state,{queue:[['norm',1,7]],marked:true,task:'atk'});
+        assert.deepEqual(state,{queue:[['norm',1,7]],marked:true,level:2,R:12345});
         assert.deepEqual(target.errors,[]);
-        console.log('PASS portable work orders: production, salvage and research ('+(worker?'worker':'page')+')');
+        console.log('PASS portable work orders: production, salvage, research levels and R ('+(worker?'worker':'page')+')');
     }
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

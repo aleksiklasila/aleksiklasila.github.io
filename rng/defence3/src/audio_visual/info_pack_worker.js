@@ -8,11 +8,42 @@
 // kernel (wasm/src/info.rs k_info_bins), units here; each group's numbers
 // from its bins and the stat tables. Read only, nothing of the match depends
 // on it; rows may be mid-write (a number a tick old or new).
-//   page -> init {pack, cat}; strings {list}; stats {dir}; sel {seq, sSlots,
-//   sSers, uSlots} (transferred); frame {cols}; local {player}
-//   page <- out {seq, rows (Float64Array, IPF_N a group), ms}
+//   page -> init {pack, cat}; strings {list}; stats {dir}; sel {ch, seq, sSlots,
+//   sSers, uSlots, uIds} (transferred); frame {cols}; local {player}
+//   page <- out {ch, seq, rows (Float64Array, IPF_N a group), ms}
+// Two selections at once, by channel: 0 the selection (the info panel; its
+// order ids too), 1 a research popup's group (hud.js renderResearchPopupContent:
+// the members it was opened for, uIds their unit ids: a slot another unit took
+// since is not counted).
 importScripts('./info_pack_fields.js?v=20261204-ui', '../utils/id_codec.js?v=20261116-enc');
-let X = null, P = null, mem = null, cat = null, strings = [''], sel = null, frame = null, localPlayer = 0, timer = 0, busy = false;
+let X = null, P = null, mem = null, cat = null, strings = [''], sel = null, frame = null, localPlayer = 0;
+// (sel: the selection the pass in hand works on, chans[ch].sel.)
+const chans = [{ sel: null, timer: 0, busy: false, pos: null, posFor: null }, { sel: null, timer: 0, busy: false, pos: null, posFor: null }];
+// A relayout's moves (the page's views from slot from[i] to to[i]): a selection's units' slots remapped, through
+// its slot -> place map (made at the first moves of a selection). All places read before any is written: a chain
+// (a to b, b to c) reads b's own. (The order ids stay: they are the units', not their slots.)
+function slotsMoved(C, from, to) {
+    const s = C.sel, U = s.uSlots;
+    if (!U || !U.length) return;
+    const k = from.length;
+    if (!C.pos || C.posFor !== s) {
+        let top = 0;
+        for (let i = 0; i < U.length; i++) if (U[i] > top) top = U[i];
+        C.pos = new Int32Array(Math.max(top + 1, frame && frame.id ? frame.id.length : 0)).fill(-1);
+        for (let i = 0; i < U.length; i++) if (U[i] >= 0) C.pos[U[i]] = i;
+        C.posFor = s;
+    }
+    // (A slot past the map: a bigger one, the old copied.)
+    let top = 0;
+    for (let i = 0; i < k; i++) if (to[i] > top) top = to[i];
+    if (top >= C.pos.length) { const p = new Int32Array(Math.max(top + 1, C.pos.length * 2)).fill(-1); p.set(C.pos); C.pos = p; }
+    const pos = C.pos, J = new Int32Array(k);
+    let m = 0;
+    for (let i = 0; i < k; i++) { const a = from[i], j = a >= 0 && a < pos.length ? pos[a] : -1; J[i] = j >= 0 && U[j] === a ? j : -1; if (J[i] >= 0) m++; }
+    if (!m) return;
+    for (let i = 0; i < k; i++) if (J[i] >= 0) pos[from[i]] = -1;
+    for (let i = 0; i < k; i++) { const j = J[i]; if (j >= 0) { U[j] = to[i]; pos[to[i]] = j; } }
+}
 const INFO_PACK_EVERY_MS = 100;
 // Group lookups by string code (made again when the strings grow).
 let groupOf = null, codesFor = -1;
@@ -28,11 +59,17 @@ self.onmessage = ev => {
         else if (m.type === 'frame') frame = m.cols;
         else if (m.type === 'local') localPlayer = m.player;
         else if (m.type === 'box') boxSelect(m);
+        else if (m.type === 'moved') { for (const C of chans) if (C.sel) slotsMoved(C, m.from, m.to); }
         else if (m.type === 'sel') {
-            sel = (m.sSlots && m.sSlots.length) || (m.uSlots && m.uSlots.length) ? m : null;
+            const ch = m.ch === 1 ? 1 : 0, C = chans[ch];
+            const s = C.sel = (m.sSlots && m.sSlots.length) || (m.uSlots && m.uSlots.length) ? m : null;
             // (In slot order, once a selection: the columns read in memory order.)
-            if (sel) { if (sel.uSlots && sel.uSlots.length > 1) sel.uSlots = radixSort(sel.uSlots, null).a; if (sel.sSlots && sel.sSlots.length > 1) { const r = radixSort(sel.sSlots, sel.sSers); sel.sSlots = r.a; sel.sSers = r.b; } }
-            stop(); if (sel) { selectionIds(m.seq); run(); } else self.postMessage({ type: 'out', seq: m.seq, rows: null, ms: 0 });
+            if (s) {
+                if (s.uSlots && s.uSlots.length > 1) { const r = radixSort(s.uSlots, s.uIds || null); s.uSlots = r.a; if (s.uIds) s.uIds = r.b; }
+                if (s.sSlots && s.sSlots.length > 1) { const r = radixSort(s.sSlots, s.sSers); s.sSlots = r.a; s.sSers = r.b; }
+            }
+            stop(ch);
+            if (s) { if (ch === 0) selectionIds(m.seq, s); run(ch); } else self.postMessage({ type: 'out', ch, seq: m.seq, rows: null, ms: 0 });
         }
     } catch (err) { self.postMessage({ type: 'error', message: String(err && err.stack || err) }); }
 };
@@ -105,7 +142,7 @@ function setStats(dir) {
         stats.set(t.owner + '|' + t.kind + '|' + t.key, { f: new Float32Array(mem.buffer, t.at, (t.levels - 1) * t.rowStride + (t.cols.length - 1) * t.statStride + 1), levels: t.levels, rs: t.rowStride, ss: t.statStride, col });
     }
 }
-function stop() { if (timer) { clearTimeout(timer); timer = 0; } }
+function stop(ch) { const C = chans[ch]; if (C.timer) { clearTimeout(C.timer); C.timer = 0; } }
 // LSD radix sort of non-negative int32 keys (8-bit passes; b, if given, moved alongside).
 function radixSort(a, b) {
     const n = a.length;
@@ -170,10 +207,12 @@ function tableCols(base, cap) {
     return at;
 }
 
-function run() {
-    if (!X || !sel || busy) return;
-    busy = true;
-    stop();
+function run(ch) {
+    const C = chans[ch];
+    if (!X || !C.sel || C.busy) return;
+    C.busy = true;
+    stop(ch);
+    sel = C.sel;
     try {
         const t0 = performance.now();
         groupsFromCodes();
@@ -187,10 +226,10 @@ function run() {
         const texts = new Array(G.length);
         for (let g = 0; g < G.length; g++) texts[g] = groupText(g, rows);
         const t3 = performance.now();
-        self.postMessage({ type: 'out', seq: sel.seq, rows, texts, ms: t3 - t0, phases: [t1 - t0, t2 - t1, t3 - t2, unitPassMs, unitBinCount, sel.uSlots ? sel.uSlots.length : 0] }, [rows.buffer]);
+        self.postMessage({ type: 'out', ch, seq: sel.seq, rows, texts, ms: t3 - t0, phases: [t1 - t0, t2 - t1, t3 - t2, unitPassMs, unitBinCount, sel.uSlots ? sel.uSlots.length : 0] }, [rows.buffer]);
     } finally {
-        busy = false;
-        if (sel) timer = setTimeout(run, INFO_PACK_EVERY_MS);
+        C.busy = false; sel = null;
+        if (C.sel) C.timer = setTimeout(run, INFO_PACK_EVERY_MS, ch);
     }
 }
 
@@ -305,12 +344,14 @@ function unitBinsAlloc(cap) { UB = { cap, key: new Int32Array(cap).fill(-1), n: 
 // The pass over the selected slots: its own function, typed arrays only (a
 // key fits 2^25: group, owner, base / effective level, slowed, holding).
 // Returns false when the table got half full.
-function unitBinPass(slots, nSlots, T, OW, BL, LV, FL, EN, MX, WT, uOf, key, cnt, en, mx, wt, used, capMask, limit) {
+// (ids: the units' ids by slot, or null (the selection's slots are its units'): a slot of another unit is skipped.)
+function unitBinPass(slots, nSlots, T, OW, BL, LV, FL, EN, MX, WT, uOf, key, cnt, en, mx, wt, used, capMask, limit, ID, ids) {
     let count = 0, lastK = -2, lastH = -1;
     const cap = T.length, nOf = uOf.length;
     for (let i = 0; i < nSlots; i++) {
         const s = slots[i];
         if (s < 0 || s >= cap) continue;
+        if (ids !== null && ID[s] !== ids[i]) continue;
         const e = EN[s];
         if (!(e > 0)) continue;
         const t = T[s];
@@ -346,7 +387,7 @@ function units(rows) {
     for (;;) {
         for (let i = 0; i < UB.count; i++) UB.key[UB.used[i]] = -1;
         UB.count = 0;
-        if (unitBinPass(slots, slots.length, Fc.type, Fc.owner, Fc.blevel, Fc.level, Fc.flags, Fc.energy, Fc.maxEnergy, Fc.wtype, uOf, UB.key, UB.n, UB.en, UB.mx, UB.wt, UB.used, UB.cap - 1, UB.cap >> 1)) break;
+        if (unitBinPass(slots, slots.length, Fc.type, Fc.owner, Fc.blevel, Fc.level, Fc.flags, Fc.energy, Fc.maxEnergy, Fc.wtype, uOf, UB.key, UB.n, UB.en, UB.mx, UB.wt, UB.used, UB.cap - 1, UB.cap >> 1, Fc.id, sel.uIds || null)) break;
         unitBinsAlloc(UB.cap * 4);
     }
     unitPassMs = performance.now() - tu0; unitBinCount = UB.count;
@@ -592,16 +633,16 @@ function boxSelect(m) {
 // ---- a selection's unit ids for orders (hud.js _slotUnitIds), made when it
 // changes: every live unit's, the combat units', the workers', and their
 // wire strings (id_codec.js actionIdsEncode; every peer decodes the same) ----
-function selectionIds(seq) {
+function selectionIds(seq, sel) {
     if (!sel || !sel.uSlots || !frame || !frame.id) return;
-    const slots = sel.uSlots, ID = frame.id, WT = frame.wtype, EN = frame.energy, n = slots.length, cap = ID.length;
+    const slots = sel.uSlots, ID = frame.id, WT = frame.wtype, EN = frame.energy, n = slots.length, cap = ID.length, ids = sel.uIds || null;
     const all = new Int32Array(n), combat = new Int32Array(n), workers = new Int32Array(n);
     let na = 0, nc = 0, nw = 0;
     for (let i = 0; i < n; i++) {
         const s = slots[i];
         if (s < 0 || s >= cap) continue;
         const id = ID[s];
-        if (id < 0 || !(EN[s] > 0)) continue;
+        if (id < 0 || !(EN[s] > 0) || (ids !== null && id !== ids[i])) continue;
         all[na++] = id;
         if (WT[s] === 0) combat[nc++] = id; else workers[nw++] = id;
     }
@@ -610,6 +651,6 @@ function selectionIds(seq) {
     const chunk = cat.idsChunk || 20000;
     // (Each piece's ids ascending: a shorter string (runs, small steps), and
     // no sort on any peer's simulation (main.js _idsDecode sorts what is not).)
-    const enc = x => { if (x.length < 64 || typeof actionIdsEncode !== 'function') return null; const out = []; for (let i = 0; i < x.length; i += chunk) { const p = x.subarray(i, i + chunk); out.push(p.length >= 64 ? actionIdsEncode(p.slice().sort()) : null); } return out; };
+    const enc = x => { if (x.length < 64 || typeof actionIdsEncode !== 'function') return null; const out = []; for (let i = 0; i < x.length; i += chunk) { const p = x.subarray(i, i + chunk); out.push(p.length >= 64 ? actionIdsEncode(radixSort(p.slice(), null).a) : null); } return out; };
     self.postMessage({ type: 'ids', seq, all: a, combat: c, workers: w, allZ: enc(a), combatZ: enc(c), workersZ: enc(w) }, [a.buffer, c.buffer, w.buffer]);
 }

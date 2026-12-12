@@ -9,7 +9,11 @@
 // thing, shown for the things picked). The controls keep their classes and
 // data attributes: the same handlers (hud.js bindInfoPanelSectionControls,
 // count_bars.js) read them at the press.
-const _ipr = { el: null, owner: -1, things: [], stats: new Map(), lab: null };
+// Two of them: the info panel's research section (_ipr) and the research
+// popup's (_iprPopup, a lab group's popup: hud.js renderResearchPopupContent;
+// its two panes, things and stats). Each is made once and only written.
+function _iprNew(popup) { return { el: null, owner: -1, things: [], stats: new Map(), se: null, title: null, popup: !!popup }; }
+const _ipr = _iprNew(false), _iprPopup = _iprNew(true);
 
 // A slider of the count bar's markup (count_bars.js countBarHtml), its values written later by _iprBar.
 function _iprBarMarkup(others) {
@@ -70,7 +74,7 @@ function _iprBar(B, owner, stats) {
 }
 
 // ---- the markup, made once ----
-function _iprMarkup() {
+function _iprMarkup(popup) {
     const things = RESEARCH_THINGS;
     // (One stat row per stat group: _buildResearchMultiStatEntries's keys.)
     const groups = new Map();
@@ -79,34 +83,39 @@ function _iprMarkup() {
         if (!groups.has(k)) groups.set(k, 0);
         groups.set(k, groups.get(k) + 1);
     }
-    let h = '<div class="ipr" style="margin-top:4px;border-top:1px solid #333;padding-top:4px">';
-    h += '<div class="research-energy-summary"><span>Research points</span><span title="R: bought research levels are paid from it"><span class="ipr-se"></span> <span class="r-res">R</span></span></div>';
-    h += '<div class="info-row" style="display:flex;flex-wrap:wrap;gap:4px;align-items:flex-start">';
-    for (const thing of things) h += `<button class="info-research-thing-btn info-thing-btn${thing.kind === 'unit' ? ' info-thing-btn-unit' : ''}" data-thing-id="${_ipsEsc(thing.kind + ':' + thing.key)}" title="${_ipsEsc(thing.label)}"><img src="${getItemThumbnail(thing.key, 24)}" width="24" height="24"></button>`;
-    h += '</div><div class="research-stat-pane ipr-stats">';
-    for (const [k, n] of groups) h += `<div class="compact-research-row ipr-stat" data-k="${_ipsEsc(k)}" hidden><span class="compact-research-name"></span><button type="button" class="info-research-stat-matrix-btn" style="padding:0 3px;height:16px;line-height:14px;font-size:10px">M</button>${_iprBarMarkup(Math.max(0, n - 1))}</div>`;
-    h += '</div></div>';
-    return h;
+    const summary = '<div class="research-energy-summary"><span>Research points</span><span title="R: bought research levels are paid from it"><span class="ipr-se"></span> <span class="r-res">R</span></span></div>';
+    let buttons = '';
+    for (const thing of things) buttons += `<button class="info-research-thing-btn info-thing-btn${thing.kind === 'unit' ? ' info-thing-btn-unit' : ''}" data-thing-id="${_ipsEsc(thing.kind + ':' + thing.key)}" title="${_ipsEsc(thing.label)}"><img src="${getItemThumbnail(thing.key, 24)}" width="24" height="24"></button>`;
+    let rows = '';
+    for (const [k, n] of groups) rows += `<div class="compact-research-row ipr-stat" data-k="${_ipsEsc(k)}" hidden><span class="compact-research-name"></span><button type="button" class="info-research-stat-matrix-btn" style="padding:0 3px;height:16px;line-height:14px;font-size:10px">M</button>${_iprBarMarkup(Math.max(0, n - 1))}</div>`;
+    // (The popup's layout: hud.js renderResearchThreeColumnLayout's panes, the picked things' title over the stats.)
+    if (popup) return `<div class="ipr">${summary}<div class="research-popup-three-col"><div class="research-popup-pane research-popup-selector-pane"><div class="research-popup-pane-title">Things</div><div class="info-row" style="display:flex;flex-wrap:wrap;gap:4px;align-items:flex-start">${buttons}</div></div>`
+        + `<div class="research-popup-pane research-popup-stats-pane"><div class="research-popup-pane-title ipr-title"></div><div class="research-stat-pane ipr-stats">${rows}</div></div></div></div>`;
+    return `<div class="ipr" style="margin-top:4px;border-top:1px solid #333;padding-top:4px">${summary}<div class="info-row" style="display:flex;flex-wrap:wrap;gap:4px;align-items:flex-start">${buttons}</div><div class="research-stat-pane ipr-stats">${rows}</div></div>`;
 }
-// Made in the research section's host (info_panel_static.js), once.
-function infoResearchStaticMake(host) {
-    _ipr.el = null; _ipr.stats = new Map(); _ipr.owner = -1;
+// Made in its host once: the info panel's research section (info_panel_static.js), the popup's (I = _iprPopup).
+function infoResearchStaticMake(host, I = _ipr) {
+    I.el = null; I.stats = new Map(); I.owner = -1;
     if (!host || typeof RESEARCH_THINGS === 'undefined') return;
-    host.innerHTML = _iprMarkup();
-    const el = _ipr.el = host.firstElementChild;
-    _ipr.things = [...el.querySelectorAll('.info-research-thing-btn')].map(b => ({ b, id: b.dataset.thingId }));
-    _ipr.se = el.querySelector('.ipr-se');
-    for (const r of el.querySelectorAll('.ipr-stat')) { r._h = true; _ipr.stats.set(r.dataset.k, { row: r, name: r.querySelector('.compact-research-name'), m: r.querySelector('.info-research-stat-matrix-btn'), bar: _iprBarRefs(r.querySelector('.count-control')) }); }
-    _iprBind(el);
+    host.innerHTML = _iprMarkup(I.popup);
+    const el = I.el = host.firstElementChild || null;
+    if (!el) return;
+    I.things = [...el.querySelectorAll('.info-research-thing-btn')].map(b => ({ b, id: b.dataset.thingId }));
+    I.se = el.querySelector('.ipr-se'); I.title = el.querySelector('.ipr-title');
+    for (const r of el.querySelectorAll('.ipr-stat')) { r._h = true; I.stats.set(r.dataset.k, { row: r, name: r.querySelector('.compact-research-name'), m: r.querySelector('.info-research-stat-matrix-btn'), bar: _iprBarRefs(r.querySelector('.count-control')) }); }
+    _iprBind(el, I);
 }
 // The controls, bound once (hud.js bindInfoPanelSectionControls' handlers: they read the data attributes at the press).
-function _iprBind(el) {
+// (The things picked are the scope's, both instances': each shows the press at once.)
+function _iprBind(el, I) {
     const int = v => Number.parseInt(v, 10);
-    for (const T of _ipr.things) bindInstantPress(T.b, ev => {
+    for (const T of I.things) bindInstantPress(T.b, ev => {
         const owner = int(T.b.dataset.owner), scope = T.b.dataset.scope;
         if (!Number.isFinite(owner) || !scope) return;
         setResearchThingPanelSelection(owner, scope, T.id, ev);
         updateInfoPanel();
+        const popup = document.getElementById('research-popup');
+        if (popup && !popup.classList.contains('hidden') && typeof renderResearchPopupContent === 'function') renderResearchPopupContent();
     });
     for (const b of el.querySelectorAll('.info-research-stat-matrix-btn')) bindInstantPress(b, () => {
         if (!b.dataset.kind) return;
@@ -116,18 +125,19 @@ function _iprBind(el) {
 
 // ---- writes ----
 // lab: the group's standing lab.
-function infoResearchStaticWrite(lab) {
-    if (!_ipr.el || !lab) return;
+function infoResearchStaticWrite(lab, I = _ipr) {
+    if (!I.el || !lab) return;
     const owner = lab.owner, scope = `group:${owner}`;
-    if (_ipr.owner !== owner) { _ipr.owner = owner; for (const T of _ipr.things) { _ipsAttr(T.b, 'data-owner', owner); _ipsAttr(T.b, 'data-scope', scope); } }
-    _ipsText(_ipr.se, formatBigNumber(Math.floor(getPlayerResearchPoints(owner))));
+    if (I.owner !== owner) { I.owner = owner; for (const T of I.things) { _ipsAttr(T.b, 'data-owner', owner); _ipsAttr(T.b, 'data-scope', scope); } }
+    _ipsText(I.se, formatBigNumber(Math.floor(getPlayerResearchPoints(owner))));
     // The things picked and their stat rows.
     const sel = getResearchThingPanelSelection(owner, scope), picked = sel.selectedThingIds;
-    for (const T of _ipr.things) { const on = picked.includes(T.id); if (T.b._sel !== on) { T.b.classList.toggle('info-thing-btn-selected', on); T.b._sel = on; } }
+    for (const T of I.things) { const on = picked.includes(T.id); if (T.b._sel !== on) { T.b.classList.toggle('info-thing-btn-selected', on); T.b._sel = on; } }
+    if (I.title) _ipsText(I.title, getResearchThingSelectionTitle(sel));
     const things = sel.selectedThings, single = things.length <= 1;
     const shown = new Set();
     for (const entry of _buildResearchMultiStatEntries(things)) {
-        const S = _ipr.stats.get(entry.groupKey);
+        const S = I.stats.get(entry.groupKey);
         if (!S) continue;
         shown.add(entry.groupKey);
         _ipsShow(S.row, true);
@@ -141,7 +151,7 @@ function infoResearchStaticWrite(lab) {
         }
         _iprBar(S.bar, owner, stats);
     }
-    for (const [k, S] of _ipr.stats) if (!shown.has(k)) _ipsShow(S.row, false);
+    for (const [k, S] of I.stats) if (!shown.has(k)) _ipsShow(S.row, false);
 }
 
 // ---- the player status (nothing selected) ----

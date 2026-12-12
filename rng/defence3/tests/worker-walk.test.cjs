@@ -10,7 +10,7 @@
 //  - working, left alone: collectors deliver loads, builders build (their
 //    base's sites, repairs), a salvager takes down a building marked for it (in the
 //    middle of the base), healers spend their loads (spawn queues, hurt
-//    units), researchers research (research queued at the lab), collectors
+//    units), researchers research (R made at the lab), collectors
 //    collect from a mine in the middle of mines (walking over the others).
 // Peers agree throughout (checkHealthy).
 // Usage: node tests/worker-walk.test.cjs   (WALK_VERBOSE=1: per order)
@@ -93,7 +93,7 @@ const data = require(path.join(__dirname, 'oneofall.json'));
     // Work, left alone (orders stopped): the builder on the base's
     // construction sites (and one more placed for it), the salvager on a
     // tower marked for it (in the middle of the base: it walks over its own
-    // buildings), research queued at the lab, the healers on spawn queues
+    // buildings), a lab for the researchers, the healers on spawn queues
     // and units hurt for them.
     const plan = q(`(() => {
         const b = collectorSpawners.find(s => s.owner === 0 && s.type === 'builder_spawner');
@@ -113,7 +113,7 @@ const data = require(path.join(__dirname, 'oneofall.json'));
     for (const kind of kinds) host.eval(`(() => { const ids = units.filter(u => !u.dead && u.owner === localPlayerId && u.workerType === ${JSON.stringify(kind)}).map(u => u.id); if (ids.length) queueAction({ action: 'stop', unitIds: ids }); })()`);
     if (plan.site) host.eval(`queueAction({ action: 'place', gx: ${plan.site[0]}, gy: ${plan.site[1]}, itemType: 'pistol', count: 1, buildEnabled: true })`);
     if (plan.salvage) host.eval(`queueAction({ action: 'markSalvage', gx: ${plan.salvage[0]}, gy: ${plan.salvage[1]} })`);
-    if (plan.lab) host.eval(`queueAction({ action: 'queueResearch', gx: ${plan.lab[0]}, gy: ${plan.lab[1]}, kind: 'unit', key: 'norm', statKey: 'atk', count: 3 })`);
+    
     // (Damage on every peer at one tick: half of the energy of the host's
     // first combat units.)
     world.atNextSafeTick(`(() => { let n = 0; for (const u of units) if (!u.dead && u.owner === 0 && !u.workerType && u.unitType !== 'king' && n < 4) { u.energy = Math.max(1, Math.floor(u.energy / 2)); n++; } })()`);
@@ -125,9 +125,9 @@ const data = require(path.join(__dirname, 'oneofall.json'));
     const progress = () => q(`(() => {
         let build = 0, sites = 0;
         for (const list of [towers, barracks, collectorSpawners]) for (const e of list) if (e.owner === 0 && !(${plan.salvage ? `e.gx === ${plan.salvage[0]} && e.gy === ${plan.salvage[1]}` : 'false'})) { if (e.underConstruction) sites++; build += Number(e.energy) || 0; }
-        const t = getPlayerResearchTask(0), lv = players[0].researchLevels || {};
+        const lv = players[0].researchLevels || {};
         let levels = 0; const walk = o => { for (const v of Object.values(o || {})) { if (typeof v === 'number') levels += v; else if (v && typeof v === 'object') walk(v); } }; walk(lv);
-        return { build, sites, research: (t ? Number(t.workDone) || 0 : 0) + (Number(players[0].researchPoints) || 0) + levels * 1e6 };
+        return { build, sites, research: (Number(players[0].researchPoints) || 0) + levels * 1e6 };
     })()`);
     const before = progress();
     const seen = {}, mark = k => { seen[k] = true; };

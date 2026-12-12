@@ -1,0 +1,26 @@
+match running [{"me":0,"tick":46,"mp":true,"host":true,"worker":true},{"me":1,"tick":47,"mp":true,"host":false,"worker":true}]
+researchers sent host {"n":64,"tiles":23}
+researchers sent guest {"n":64,"tiles":9}
+ok   research-slider host {"stat":"building:pistol:maxEnergy","before":{"tick":84,"depth":0,"level":0,"R":0},"target":3,"want":1,"end":{"ms":5641,"v":1,"attr":1,"out":"R1","dis":false,"d":1,"dt":938,"od":1,"ot":940},"firstSamples":[{"ms":70,"v":1,"attr":0,"out":"R0","dis":false,"d":0,"dt":827,"od":0,"ot":828},{"ms":216,"v":1
+ok   research-slider guest {"stat":"building:pistol:maxEnergy","before":{"tick":956,"depth":0,"level":0,"R":2877},"target":3,"want":2,"end":{"ms":5718,"v":2,"attr":2,"out":"R2","dis":false,"d":2,"dt":1071,"od":2,"ot":1071},"firstSamples":[{"ms":71,"v":2,"attr":0,"out":"R0","dis":false,"d":0,"dt":958,"od":0,"ot":958},{"ms":227
+ok   bb-menu host {"open":{"id":"building:research","shown":true,"sel":"research","secs":5}}
+ok   bb-select host {"id":"unit:king","r":{"sel":2,"all":2,"other":0}}
+ok   bb-research host {"stat":"norm.energy","v0":0,"target":2,"plan":{"want":1,"R":1176},"shown":[1,1,1,1,1,1,1,1,1,1],"lv":[1,1]}
+ok   bb-boost host {"boosts":[2,2]}
+ok   bb-drag host {"id":"building:shrine","cell":66}
+ok   bb-menu guest {"open":{"id":"building:research","shown":true,"sel":"research","secs":5}}
+ok   bb-select guest {"id":"unit:king","r":{"sel":2,"all":2,"other":0}}
+ok   bb-research guest {"stat":"norm.energy","v0":0,"target":2,"plan":{"want":2,"R":2891},"shown":[2,2,2,2,2,2,2,2,2,2],"lv":[2,2]}
+ok   bb-boost guest {"boosts":[2,2]}
+ok   bb-drag guest {"id":"building:shrine","cell":66}
+tower target setup host {"best":6,"vis":1,"at":[67,71]}
+ok   tower target host {"shown":["{\"type\":\"unit\",\"id\":15613}","null","{\"type\":\"unit\",\"id\":15613}"],"attempt":0}
+ok   worker assign host {"d0":[1727.276480766324,1727.276480766324],"d1":[1642.8766274668506,1641.76303022438],"acts":["orderMany:workerAssign"]}
+ok   salvage host {"looks":["❤️ OFF","❤️ ON"]}
+ok   research popup host {"st":"pistol.maxEnergy","target":3,"lv":3}
+tower target setup guest {"best":2,"vis":23,"at":[72,71]}
+ok   tower target guest {"shown":["{\"type\":\"unit\",\"id\":3066}","{\"type\":\"unit\",\"id\":3066}","{\"type\":\"unit\",\"id\":3066}"],"attempt":0}
+ok   worker assign guest {"d0":[399.3816823003003,399.7309957943389],"d1":[319.76686284776054,318.4891091848006],"acts":["orderMany:workerAssign"]}
+ok   salvage guest {"looks":["❤️ OFF","❤️ ON"]}
+ok   research popup guest {"st":"pistol.maxEnergy","target":4,"lv":4}
+{"health":[{"tick":3150,"desyncs":0,"stop":false,"started":true},{"tick":3151,"desyncs":0,"stop":false,"started":true}],"errors":0,"failed":[]}

@@ -76,6 +76,17 @@ async function until(world, pred, maxMs, label) {
     return world.now - t0;
 }
 
+// Research as a player buys it: the stats ([kind, key, statKey]) toward level `to` with the R the researchers make,
+// bought again (about once a second) until every stat is there. (Called from an until predicate: true when done.)
+function buyResearchUntil(world, inst, stats, to) {
+    const done = stats.every(s => inst.eval(`getPlayerResearchLevel(localPlayerId, ${s.map(x => JSON.stringify(x)).join(', ')})`) >= to);
+    if (!done && !(world.now - (inst.scratch.lastBuy || -1e9) < 1000)) {
+        inst.scratch.lastBuy = world.now;
+        inst.eval(`queueAction(${JSON.stringify({ action: 'buyResearch', stats, to })})`);
+    }
+    return done;
+}
+
 const ECONOMY = {
     'building:builder_spawner': { 3: 1 }, 'building:research': { 3: 1 }, 'building:house': { 8: 1 },
     'unit:builder_unit': { 3: 6 }, 'unit:researcher_unit': { 3: 4 }, 'unit:king': { 1: 1 }
@@ -107,11 +118,7 @@ const ECONOMY = {
             assert.equal(thingAt(p.inst, p.t3).underConstruction, true, 'build-disabled pistol is not built');
         }
         // Research the pistol's max level; stacking resumes.
-        for (const p of plans) {
-            const lab = JSON.parse(p.inst.eval(`JSON.stringify((s => ({ gx: s.gx, gy: s.gy }))(collectorSpawners.find(s => s.owner === localPlayerId && s.type === 'research')))`));
-            q(p.inst, { action: 'queueResearch', gx: lab.gx, gy: lab.gy, kind: 'building', key: 'pistol', statKey: 'maxLevel', count: 2 });
-        }
-        const researched = await until(world, () => plans.every(p => p.inst.eval(`getPlayerResearchLevel(localPlayerId, 'building', 'pistol', 'maxLevel')`) >= 1), 180000, 'research completes');
+        const researched = await until(world, () => plans.map(p => buyResearchUntil(world, p.inst, [['building', 'pistol', 'maxLevel']], 1)).every(Boolean), 180000, 'research bought');
         const stacked = await until(world, () => plans.every(p => thingAt(p.inst, p.t1).stacks >= 2), 120000, 'stacking resumes after research');
         for (const p of plans) assert.equal(thingAt(p.inst, p.t2).stacks, 1, 'auto-stack off keeps the stack');
         assertLockstepClean(world, all, 'build/stack/research');
@@ -155,9 +162,7 @@ const ECONOMY = {
         const lifted = area.cells.map(c => thingAt(host, c)).filter(t => t.effectiveLevel > t.level).length;
         assert.ok(lifted > 0, 'area upgrade raises effective levels');
         assert.ok(area.cells.every(c => thingAt(host, c).level === 1), 'base levels wait for research');
-        const lab = JSON.parse(host.eval(`JSON.stringify((s => ({ gx: s.gx, gy: s.gy }))(collectorSpawners.find(s => s.owner === localPlayerId && s.type === 'research')))`));
-        q(host, { action: 'queueResearch', gx: lab.gx, gy: lab.gy, kind: 'building', key: 'sand', statKey: 'maxLevel', count: 1 });
-        const upgraded = await until(world, () => area.cells.some(c => thingAt(host, c).level >= 2 || thingAt(host, c).isUpgrading), 240000, 'upgrades start once research allows');
+        const upgraded = await until(world, () => buyResearchUntil(world, host, [['building', 'sand', 'maxLevel']], 1) && area.cells.some(c => thingAt(host, c).level >= 2 || thingAt(host, c).isUpgrading), 240000, 'upgrades start once research allows');
         assertLockstepClean(world, all, 'area upgrade');
         rows.push(`area of ${area.cells.length} filled in ${Math.round(filled / 1000)}s, upgraded, base levels followed research after ${Math.round(upgraded / 1000)}s`);
     }
@@ -187,13 +192,13 @@ const ECONOMY = {
         for (const inst of all) {
             const b = JSON.parse(inst.eval(`JSON.stringify((b => ({ gx: b.gx, gy: b.gy }))(barracks.find(b => b.owner === localPlayerId)))`));
             q(inst, { action: 'queueUnit', gx: b.gx, gy: b.gy, count: 4 });
-            const lab = JSON.parse(inst.eval(`JSON.stringify((s => ({ gx: s.gx, gy: s.gy }))(collectorSpawners.find(s => s.owner === localPlayerId && s.type === 'research')))`));
-            q(inst, { action: 'queueResearch', gx: lab.gx, gy: lab.gy, kind: 'unit', key: 'norm', statKey: 'atk', count: 2 });
-            q(inst, { action: 'queueResearch', gx: lab.gx, gy: lab.gy, kind: 'unit', key: 'collector', statKey: 'gatherPerTrip', count: 1 });
-            // (The collector level in front of the attack ones, by name: queued this tick, not on the page yet.)
-            q(inst, { action: 'moveResearch', task: ['unit', 'collector', 'gatherPerTrip', 1], before: ['unit', 'norm', 'atk', 1] });
         }
+        // (The researchers walk to the lab whatever is bought; levels bought with what R they made.)
+        const rBefore = all.map(inst => Number(inst.eval('getPlayerResearchPoints(localPlayerId)')));
         await seenStates(40000);
+        assert.ok(all.some((inst, i) => Number(inst.eval('getPlayerResearchPoints(localPlayerId)')) > rBefore[i]), 'researchers made R');
+        for (const inst of all) inst.eval(`queueAction(${JSON.stringify({ action: 'buyResearch', stats: [['unit', 'collector', 'gatherPerTrip'], ['unit', 'norm', 'atk']], to: 2 })})`);
+        await world.run(1500);
         assert.ok(host.eval('goldMines.reduce((s, m) => s + m.gold, 0)') < goldBefore, 'collectors mined gold');
         assert.ok(host.eval('astarMines.reduce((s, m) => s + m.astar, 0)') < astarBefore, 'A* collectors mined');
         await until(world, () => salvage.every(s => !thingAt(s.inst, s.t)), 60000, 'salvagers removed marked buildings');

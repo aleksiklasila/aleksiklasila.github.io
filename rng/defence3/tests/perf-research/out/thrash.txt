@@ -1,0 +1,59 @@
+SETUP {"towers":0,"map":1024,"seed":1790000000000,"vis":"full","fullVisibility":true,"isolated":true,"startS":32.3,"gpu":"ANGLE (NVIDIA, NVIDIA GeForce RTX 2060 (0x00001F15) Direct3D11 vs_5_0 ps_5_0, D3D11)","view":{"mode":"2d","zoom":0.028411865234375},"timed":0,"workerTimed":40,"helpers":8,"mine":252747,"units":505484} army {"x0":456.6420593261719,"y0":44,"x1":851.2930603027344,"y1":694.7281188964844}
+
+== idle (8s, 0 actions, 0 selected) ==
+  fps 101.5 frame ms {"p50":9.7,"p95":10.6,"p99":10.7,"max":20} over {"33":0,"50":0,"100":0,"250":0}
+  tps applied 20 worker 20.7 tick gap {"p50":49.5,"p95":58.4,"p99":63.5,"max":64.2} over {"75":0,"100":0,"250":0}
+  worker sim ms {"mean":26.4,"p50":25.7,"p95":31.4,"p99":32.5,"max":32.7} late {"p50":0.3,"p95":2.1,"max":4.5} present gap {"n":160,"p50":48.6,"p95":65.4,"max":74.9} build {"p50":18,"max":39.2}
+  panel {"nodes":11614,"html":917922} entities 0
+  long tasks {"n":0,"ms":0,"max":0} input handlers 2 max 2 ms [["keydown",2,2,24],["keyup",1,0,24]]
+  page by max [name, calls, total ms, max ms]: processRenderFrame 815/1350/9.6  renderer3d.render 815/718/5.6  _simClientApplyFrame 160/48/4.2  _simClientApplyWorld 320/86/4.2  _simClientUpdateStableSlots 9/22/3.9  updateBottomBar 815/30/1.7  pageApplyStructures 24/11/1.4  build3DFrameData 815/215/1.2  _simClientApplyTick 160/98/1.1  drawMinimap 815/69/0.7
+  page by total: processRenderFrame 1350  renderer3d.render 718  build3DFrameData 215  _simClientApplyTick 98  updateHUD 90  _simClientApplyWorld 86  drawMinimap 69  processVisibleSimulationFrame 55
+  worker by max [name, calls, ms/tick, max ms]: _simTick 166/26.85/36.1  gameTick 166/26.34/34.5  simMoveRun 166/20.38/26.6  simParallelBackgroundWait 2119/4.19/7.1  simPresentationPump 140/1.37/6.6  _acqTierStep 166/1.11/4.4  recalculateUnitEffectiveLevel 166/0.59/3.1  workerSearchTierStep 166/0.29/2.6  updateAllPlayerVisibility 166/0.65/2  _simPostResult 166/0.44/1.7
+  worker by mean: _simTick 26.85  gameTick 26.34  simMoveRun 20.38  simParallelBackgroundWait 4.19  simPresentationPump 1.37  _acqTierStep 1.11  statusPrepassRun 0.7  updateAllPlayerVisibility 0.65  recalculateUnitEffectiveLevel 0.59  laserBeamsTick 0.5
+
+== selall (8.1s, 1 actions, 252416 selected) ==
+  fps 95.4 frame ms {"p50":9.8,"p95":10.6,"p99":20.2,"max":245.4} over {"33":3,"50":3,"100":2,"250":0}
+  tps applied 20 worker 20.8 tick gap {"p50":49.5,"p95":59.4,"p99":90.3,"max":99.1} over {"75":3,"100":0,"250":0}
+  worker sim ms {"mean":29.5,"p50":29,"p95":34.7,"p99":41.7,"max":46.6} late {"p50":0.3,"p95":3.6,"max":5.5} present gap {"n":137,"p50":54.3,"p95":117.7,"max":328.6} build {"p50":34.8,"max":57}
+  panel {"nodes":11614,"html":917082} entities 24454
+  long tasks {"n":1,"ms":51,"max":51} input handlers 14 max 1 ms [["mouseup",3,1,40],["pointerover",3,1,16],["mousedown",2,1,24],["pointerdown",2,1,24]]
+  page by max [name, calls, total ms, max ms]: _simClientApplyTick 162/126/19.2  _simClientPageTickWork 162/71/18.8  processRenderFrame 775/1582/14.9  updateInfoPanel 32/70/13.6  build3DFrameData 775/302/7.6  getSelectionMaskOverlay 775/18/6.4  renderer3d.render 775/789/6.2  getOrderMarkers 775/82/3.8  _simClientApplyWorld 301/124/3  updateBottomBar 775/28/2.5
+  page by total: processRenderFrame 1582  renderer3d.render 789  build3DFrameData 302  _simClientApplyTick 126  _simClientApplyWorld 124  updateHUD 84  getOrderMarkers 82  _simClientPageTickWork 71
+  worker by max [name, calls, ms/tick, max ms]: _simTick 169/31.09/50  gameTick 169/29.44/46.5  simMoveRun 169/21.71/39.5  _acqTierStep 169/1.38/11.5  simParallelBackgroundWait 2155/3.43/9.2  simPresentationPump 132/1.15/6.2  recalculateUnitEffectiveLevel 169/0.64/5.8  _simPostResult 169/1.54/4  spatialIndexRebuild 169/0.05/3.6  simFrameDetails 169/0.55/2.6
+  worker by mean: _simTick 31.09  gameTick 29.44  simMoveRun 21.71  simParallelBackgroundWait 3.43  _simPostResult 1.54  _acqTierStep 1.38  simPresentationPump 1.15  statusPrepassRun 0.81  updateAllPlayerVisibility 0.66  recalculateUnitEffectiveLevel 0.64
+
+== box (8.1s, 41 actions, 252514 selected) ==
+  fps 80.9 frame ms {"p50":10,"p95":20.8,"p99":30.4,"max":58.7} over {"33":5,"50":1,"100":0,"250":0}
+  tps applied 19.9 worker 21 tick gap {"p50":49.2,"p95":79.9,"p99":107.3,"max":125.3} over {"75":13,"100":2,"250":0}
+  worker sim ms {"mean":32.4,"p50":32,"p95":40.2,"p99":46.9,"max":55.2} late {"p50":0.5,"p95":3.9,"max":9.9} present gap {"n":162,"p50":47.6,"p95":92.2,"max":116.6} build {"p50":34.9,"max":62.2}
+  panel {"nodes":11614,"html":917082} entities 24454
+  long tasks {"n":2,"ms":118,"max":63} input handlers 200 max 0 ms [["pointerup",11,0,32],["mouseup",7,0,24],["pointerdown",8,0,24],["mouseup",11,0,32]]
+  page by max [name, calls, total ms, max ms]: processRenderFrame 659/1837/26.6  renderer3d.render 659/892/24.3  updateInfoPanel 43/207/8.8  build3DFrameData 659/334/4.6  getSelectionMaskOverlay 659/65/4.2  updateBottomBar 659/26/2.8  _simClientApplyWorld 325/121/2.8  pageApplyStructures 21/10/2.4  getOrderMarkers 659/86/2  drawMinimap 659/68/1.8
+  page by total: processRenderFrame 1837  renderer3d.render 892  build3DFrameData 334  updateInfoPanel 207  _simClientApplyWorld 121  _simClientApplyTick 110  getOrderMarkers 86  updateHUD 77
+  worker by max [name, calls, ms/tick, max ms]: _simTick 171/33.86/56.3  gameTick 171/32.28/55.1  simMoveRun 171/23.65/36.5  _acqTierStep 171/1.58/11.4  simParallelBackgroundWait 2180/3/9.7  spatialIndexRebuild 171/0.15/8.6  simPresentationPump 154/1.26/8.4  recalculateUnitEffectiveLevel 171/0.79/4.5  workerSearchTierStep 171/0.4/3.7  updateAllPlayerVisibility 171/0.75/2.9
+  worker by mean: _simTick 33.86  gameTick 32.28  simMoveRun 23.65  simParallelBackgroundWait 3  _acqTierStep 1.58  _simPostResult 1.44  simPresentationPump 1.26  statusPrepassRun 0.95  recalculateUnitEffectiveLevel 0.79  updateAllPlayerVisibility 0.75
+sub: no subgroup controls found
+
+== sub (1.7s, 0 actions, 252514 selected) ==
+  fps 96.7 frame ms {"p50":9.8,"p95":10.8,"p99":20,"max":29.5} over {"33":0,"50":0,"100":0,"250":0}
+  tps applied 20.5 worker 23.8 tick gap {"p50":50.1,"p95":59,"p99":60.2,"max":60.2} over {"75":0,"100":0,"250":0}
+  worker sim ms {"mean":31.4,"p50":31.5,"p95":35.4,"p99":35.8,"max":35.8} late {"p50":0.4,"p95":1.8,"max":2} present gap {"n":32,"p50":49.7,"p95":66.7,"max":70.8} build {"p50":35.5,"max":42.5}
+  panel {"nodes":11614,"html":917082} entities 24454
+  long tasks {"n":0,"ms":0,"max":0} input handlers 5 max 0 ms [["mouseup",5,0,24],["pointerup",5,0,24],["pointerdown",6,0,32],["click",5,0,24]]
+  page by max [name, calls, total ms, max ms]: processRenderFrame 161/493/11.3  renderer3d.render 161/199/6.9  updateInfoPanel 7/13/6.3  build3DFrameData 161/86/4.4  getSelectionMaskOverlay 161/4/2.7  drawInteractionOverlay 161/107/2.4  _simClientApplyWorld 67/26/1.4  updateBottomBar 161/4/1.2  _simClientApplyFrame 34/14/1.1  getOrderMarkers 161/34/1.1
+  page by total: processRenderFrame 493  renderer3d.render 199  drawInteractionOverlay 107  build3DFrameData 86  getOrderMarkers 34  _simClientApplyWorld 26  _simClientApplyTick 22  updateHUD 19
+  worker by max [name, calls, ms/tick, max ms]: _simTick 40/32.64/37.9  gameTick 40/31.07/35.7  simMoveRun 40/22.91/29.4  simPresentationPump 32/1.42/9.1  _acqTierStep 40/1.55/7.7  simParallelBackgroundWait 510/3.13/6.5  recomputePlayerPopCaps 40/0.19/5.9  recalculateUnitEffectiveLevel 40/0.82/3.9  statusPrepassRun 40/0.94/3.2  _simPostResult 40/1.48/3.2
+  worker by mean: _simTick 32.64  gameTick 31.07  simMoveRun 22.91  simParallelBackgroundWait 3.13  _acqTierStep 1.55  _simPostResult 1.48  simPresentationPump 1.42  statusPrepassRun 0.94  recalculateUnitEffectiveLevel 0.82  updateAllPlayerVisibility 0.74
+
+== move (8.1s, 1 actions, 251358 selected) ==
+  fps 98.4 frame ms {"p50":9.7,"p95":10.6,"p99":20.1,"max":68.2} over {"33":1,"50":1,"100":0,"250":0}
+  tps applied 11.5 worker 12.2 tick gap {"p50":88.2,"p95":117.5,"p99":123.7,"max":123.7} over {"75":69,"100":28,"250":0}
+  worker sim ms {"mean":63,"p50":62.9,"p95":76.2,"p99":102.7,"max":102.7} late {"p50":1.4,"p95":160.2,"max":185.4} present gap {"n":47,"p50":194.3,"p95":294.2,"max":303.3} build {"p50":68,"max":134.3}
+  panel {"nodes":11614,"html":917152} entities 24454
+  long tasks {"n":0,"ms":0,"max":0} input handlers 5 max 0 ms [["pointerup",11,0,40],["pointerdown",8,0,24],["mouseup",11,0,40],["click",11,0,40]]
+  page by max [name, calls, total ms, max ms]: _simClientApplyTick 93/87/20.4  processRenderFrame 801/1796/20.1  _simClientPageTickWork 93/48/20  queueAction 3/16/14.7  actionIdsEncode 1/14/14.3  _simClientApplyWorld 142/140/10.9  _simClientApplyFrame 49/109/10.6  _simClientUpdateStableSlots 42/103/10.5  renderer3d.render 801/529/7  updateInfoPanel 32/47/7
+  page by total: processRenderFrame 1796  renderer3d.render 529  drawInteractionOverlay 526  build3DFrameData 267  _simClientApplyWorld 140  getOrderMarkers 112  _simClientApplyFrame 109  _simClientUpdateStableSlots 103
+  worker by max [name, calls, ms/tick, max ms]: _simTick 99/63.66/106  gameTick 99/61.75/86  simMoveRun 99/48.32/70.7  processActions 2/0.25/22.3  runQueuedOrders 99/0.17/16.8  _acqTierStep 99/3.26/15.8  simParallelBackgroundWait 1622/5.53/14.4  simPresentationPump 89/1.56/5.9  recalculateUnitEffectiveLevel 99/0.96/5.4  _simPostResult 99/1.47/3.2
+  worker by mean: _simTick 63.66  gameTick 61.75  simMoveRun 48.32  simParallelBackgroundWait 5.53  _acqTierStep 3.26  simPresentationPump 1.56  _simPostResult 1.47  updateAllPlayerVisibility 0.98  recalculateUnitEffectiveLevel 0.96  statusPrepassRun 0.78
+
+written tests/perf-research/out/thrash.json errors 0

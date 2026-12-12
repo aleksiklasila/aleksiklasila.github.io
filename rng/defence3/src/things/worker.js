@@ -2743,6 +2743,7 @@ function localOrdersReset() {
     lastLocalOrderTick = -1;
     if (typeof _infoToggleShown !== 'undefined') _infoToggleShown.clear();
     if (typeof spawnBarAhead !== 'undefined') spawnBarAhead.clear();
+    if (typeof researchAhead !== 'undefined') researchAhead.clear();
     if (typeof bb !== 'undefined' && bb) bb.boostPending = {};
 }
 // (Shown ahead still: for at least ms, and until its tick has been run.)

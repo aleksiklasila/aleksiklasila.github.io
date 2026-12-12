@@ -13594,3 +13594,97 @@ every other selected unit moves to the click.
 Measured in the scene: 31 builders onto an astar farm 12 tiles away. Before: 1 moved. After: 1 took it and 30 walked
 there. After 1200 ticks all 30 had reached it and were at work on the farm sites around it. Healers, researchers and
 collectors behaved the same way. The regression test is `tests/worker-assign-group.test.cjs` (fails on the old code).
+
+## 2026-12-12 - research bursts in headed Edge: the lab roster and the research popup
+
+The research workload, as a player does it, in real headed Edge with rendering. Labs are selected with the bottom bar's
+right click (the roster). The popup opens with the lab group's P button. Ten things are picked, then six stat rows'
+sliders are clicked up. Each click buys a level for every picked thing that has the stat. R is 1e15.
+`tests/perf-research/research-burst.cjs` drives this as a `scene_tps_probe` PAGENODE (with
+`tests/perf-research/longtasks-init.js` and a persistent profile, `USERDIR`). Repeat runs: the first burst of a fresh
+profile also pays the GPU process's Skia/Dawn raster pipeline compiles. Those are `DawnPlatformImpl::RunWorkerTask`
+waits of 190-250 ms under `DoEndRasterCHROMIUM::Flush`. A persistent profile keeps them, and they are not the game's.
+
+Sim side (chaos-300k-32k, steps 30-959 with bursts every 6 s): mean 26.9 ms, p95 37.1, p99 46.0, max 53.5, 20
+steps/s, FPS 101-102. A buy step's `processActions` costs 0.3-1.5 ms; the first costs 4 ms (cold). The adjacency lane
+after a maxLevel buy is ~1.5 ms. At chaos-1m-250k, buys are at most 1.4 ms; that tick is movement-bound (dk 3-4).
+Research is not a simulation bottleneck.
+
+Page side, fixed:
+- **The roster's buildings** (`selectInfoPanelPlayerRoster('buildings', type)`, the bottom bar's right click on a building
+  tile) took 62 ms at 14.7k buildings. `_getOwnedInfoPanelBuildings` walked every map cell (`getCellItemsRowMajor`, 24
+  ms) and every structure list. Then each building's filter keys were worked out again (13 ms). Now
+  `_getOwnedInfoPanelBuildingsFromTable` (hud.js) does one typed pass over the page's structure table (owner, kind,
+  energy or the UC flag, `_pageViewHas`). It works out each (kind, type, unit type)'s filter keys once; that cache is
+  cleared when `_pageFrameStringsVersion` changes. It returns the same sets as the object walk for every owner and all
+  78/67 filter keys of the 300k scene. The pass takes 1.8 ms where the walk took 42.5 ms; a filtered select takes at most
+  3.8 ms. The object walk stays only for in-page matches, which have no table.
+- **The research popup** (a lab group's) rebuilt its whole HTML on every applied tick: `requestResearchPopupRefresh`
+  → `updateInfoPanel` → `renderResearchGroupInfo`, a pass over every selected lab. That was 15-30 ms a tick while it was
+  open, and the first open was a 57-74 ms long task. The popup now holds a second instance of the static research block
+  (info_research_static.js: `_iprNew(popup)`, `_iprPopup`). It is made once at the match's start in
+  `#research-popup-static`, with the popup's two panes (things; picked things' title over the stats). A refresh only
+  writes values (`infoResearchStaticWrite(lab, _iprPopup)`), and a thing press redraws the popup at once. Popups of
+  other selections still use the old path.
+- **Bug found by the burst's stale-row check:** a research row hidden by a pick change stayed on screen at its old level.
+  `.compact-research-row { display: flex }` beats the `[hidden]` attribute, and the `.ips [hidden]` rule covered only
+  the info panel's sections. A player could click a row of a thing no longer picked and buy that stat. The sliders
+  also looked stale (maxEnergy 7 shown with level 8 bought; cd 8 shown at 10, where a click did nothing). Now
+  `.ipr [hidden]` (and the popup's two hosts) are `display: none !important`.
+
+After (300k, persistent profile, longest frame gap of each part, ms; three bursts):
+select 50/20/11, popup 107/20/20, things 29/29/20, rows 31/30/30, close 20/11/10. Page long tasks over 50 ms: none
+(before: select 61.8 ms, first popup 57-74 ms, rows gaps ~50). Each click shows its new level in 33-65 ms. Every click
+sent its buy, and the page's and worker's levels agree 3 s later. The first popup's 107 ms gap is one 99.8 ms
+DevTools-session task: the harness's own Playwright visibility checks, about 1 ms of style recalc per slider. At 1M
+(chaos-1m-250k), from the second burst on: select 11-20, popup 19-20, things 20-29, rows 21-30, no long tasks. The first
+burst had one 119 ms long task during select in one run and none in a profiled rerun (select gap 132 ms, no JS over 20 ms).
+
+Tests:
+- `tests/static-panel-edge.test.cjs` checks the popup's static block. Its rows are exactly the picked things' stat
+  groups, nothing `[hidden]` is drawn, and every row is at the player's level. A real thing press shows at once.
+  Refreshes make no elements, and the old markup panel stays hidden. A real slider click sends one buy and the slider
+  shows the new level. All 11 checks pass.
+- `research-menu.test` (in-page path), `bottom-bar-ui.test`, and `browser-mp-actions --only=research,bb,more --headed`
+  (two tabs, 0 desyncs) pass.
+
+### Every research popup static; the packer's selections checked by unit id
+
+A unit group's popup (P on its section) was a copy of the group's info block. It was remade from the unit objects
+on every applied tick: ~0.31 us a unit. That is 7.3-7.8 ms a tick at 24k tanks (chaos-1m-250k) and would be ~60 ms
+at 200k. `tests/perf-research/unit-popup.cjs` measures it: the commonest combat type selected, its P, held 3 s.
+
+- **The popup is a second instance of the static panel.** In info_panel_static.js, `_ips` (the info panel) and
+  `_ipsP` (the popup) share one markup and one writer (`_ipsInstanceMake`, `_ipsApply(I)`). Each instance has its
+  own members, subgroups and refresh. The popup's numbers come from a **second packer channel**
+  (info_pack_worker.js `chans[1]`, `sel {ch: 1}`): the snapshot's slots, sent when its lists change. A press in the
+  popup (hold, kill, x2, toggles, M) runs with the popup's members as the selection (`_ipsRunAs`). A popup of labs
+  alone keeps the three-column research block. `renderResearchPopupContent` no longer filters the snapshot every
+  tick. Refresh after: 0.08-0.31 ms at 5k tanks (300k scene); 0.12-0.18 ms at 24k (1M scene).
+- **Slot reuse in the main panel (found here, older than this change).** The main channel sent slots only. When a
+  selected unit died and another unit took its slot, the packer counted that unit. A tanks-only selection showed
+  strays (`unit_norm:5 unit_fast:1 ... unit_tank:4960`). The order ids carried them too. Both channels now send
+  each slot's unit id (`uIds`). `unitBinPass` and `selectionIds` skip a slot whose id differs.
+- **The packer read old frames.** Frames go round a buffer pool, but the packer was given a new frame only at the
+  panel's refreshes. Now `infoPackFrameApplied` (sim_client.js) posts each frame as it is applied.
+- **Relayout moves.** Units' slots move about 6 times a second here, and neither channel followed them until the
+  selection changed. The page now posts the moves (`infoPackSlotsMoved`). The packer remaps its selections' slots
+  through a slot-to-place map (`slotsMoved`, O(moved)). A restore, which deals every slot again, bumps
+  `pageSlotMoves` and both channels resend.
+- **Strings after a restore.** The packer got the string list only when its length changed. A restore shrinks it to
+  one and regrows it to the same length with other codes, so groups by code went stale. It is now sent by
+  `_pageFrameStringsVersion`.
+- After these fixes, on the 300k and 1M scenes: main panel count = the live selection (5314/5314, 5204/5204,
+  23818/23818). Popup count = its live members (5287/5287, 23206/23206).
+
+Tests: `static-panel-edge.test` adds a unit group's popup. It checks one section with the right count, refreshes
+making no elements, and a real hold press in the popup ordering its 484 live members while nothing is selected (12
+of 12 pass). `research-menu`, `bottom-bar-ui`, `input-stress`, `multiplayer-chaos-determinism` and
+`browser-mp-actions --only=research,bb,more` (20 checks, 0 desyncs) pass. `selection-thrash-bench` (252k selected):
+no long tasks except the selection's first frame (one of 51 ms); `updateInfoPanel` at most 13.6 ms (selall).
+
+Remaining:
+- The first buy's ~4 ms cold `processActions` (one-time).
+- An order right after a big selection's compaction encodes its ids on the page (14 ms at 250k, `actionIdsEncode`).
+  The packer's ids are for the array before the compaction.
+- The lab popup no longer repeats the group's info rows (count, energy, queue, buttons): the info panel beside it has them.

@@ -1,0 +1,110 @@
+2026-12-12T08:09:31.918Z RUNNER PID 27008; 85 serial jobs; out Z:\data\gitrepos\aleksiklasila.github.io\rng\defence3\tests\test-runs\full\2026-12-12T08-09-30-592Z; playwright Z:/data/Antigravity/resources/app/node_modules
+2026-12-12T08:09:31.937Z START 1/85 regression-boost
+(node:27008) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-12T08:09:50.124Z DONE regression-boost PASS exit=0 18.2s
+2026-12-12T08:09:50.139Z START 2/85 regression-camera-interactions
+2026-12-12T08:10:07.260Z DONE regression-camera-interactions PASS exit=0 17.1s
+2026-12-12T08:10:07.281Z START 3/85 regression-deltatick-fairness
+2026-12-12T08:10:57.331Z DONE regression-deltatick-fairness PASS exit=0 50.1s
+2026-12-12T08:10:57.349Z START 4/85 regression-deltatick-multiplayer
+2026-12-12T08:11:25.438Z DONE regression-deltatick-multiplayer PASS exit=0 28.1s
+2026-12-12T08:11:25.481Z START 5/85 regression-deltatick-per-unit
+2026-12-12T08:12:55.982Z DONE regression-deltatick-per-unit PASS exit=0 90.5s
+2026-12-12T08:12:56.010Z START 6/85 regression-history-structure-columns
+2026-12-12T08:13:02.863Z DONE regression-history-structure-columns PASS exit=0 6.9s
+2026-12-12T08:13:02.882Z START 7/85 regression-laser-activation
+2026-12-12T08:13:24.166Z DONE regression-laser-activation PASS exit=0 21.3s
+2026-12-12T08:13:24.186Z START 8/85 regression-manual-stacking-setting
+2026-12-12T08:13:49.939Z DONE regression-manual-stacking-setting PASS exit=0 25.8s
+2026-12-12T08:13:49.962Z START 9/85 regression-mixed-rally-move
+2026-12-12T08:13:56.492Z DONE regression-mixed-rally-move PASS exit=0 6.6s
+2026-12-12T08:13:56.510Z START 10/85 regression-multiplayer-action-fuzz
+2026-12-12T08:15:55.798Z DONE regression-multiplayer-action-fuzz PASS exit=0 119.3s
+2026-12-12T08:15:55.818Z START 11/85 regression-multiplayer-authority
+2026-12-12T08:16:27.428Z DONE regression-multiplayer-authority PASS exit=0 31.6s
+2026-12-12T08:16:27.444Z START 12/85 regression-multiplayer-backlog-fairness
+2026-12-12T08:17:12.317Z DONE regression-multiplayer-backlog-fairness PASS exit=0 44.9s
+2026-12-12T08:17:12.337Z START 13/85 regression-multiplayer-border-combat
+2026-12-12T08:17:27.629Z DONE regression-multiplayer-border-combat PASS exit=0 15.3s
+2026-12-12T08:17:27.646Z START 14/85 regression-multiplayer-carry-new-peer-id
+2026-12-12T08:17:58.838Z DONE regression-multiplayer-carry-new-peer-id PASS exit=0 31.2s
+2026-12-12T08:17:58.854Z START 15/85 regression-multiplayer-chaos-determinism
+2026-12-12T08:30:43.699Z DONE regression-multiplayer-chaos-determinism PASS exit=0 764.9s
+2026-12-12T08:30:43.742Z START 16/85 regression-multiplayer-concurrency
+2026-12-12T08:31:57.496Z DONE regression-multiplayer-concurrency PASS exit=0 73.8s
+2026-12-12T08:31:57.511Z START 17/85 regression-multiplayer-corruption-fuzz
+2026-12-12T08:38:54.852Z DONE regression-multiplayer-corruption-fuzz PASS exit=0 417.4s
+2026-12-12T08:38:54.876Z START 18/85 regression-multiplayer-cross-engine
+2026-12-12T08:42:46.926Z DONE regression-multiplayer-cross-engine PASS exit=0 232.1s
+2026-12-12T08:42:46.940Z START 19/85 regression-multiplayer-desync-recovery
+2026-12-12T08:50:08.464Z DONE regression-multiplayer-desync-recovery PASS exit=0 441.5s
+2026-12-12T08:50:08.490Z START 20/85 regression-multiplayer-disconnect
+2026-12-12T08:54:41.591Z DONE regression-multiplayer-disconnect PASS exit=0 273.1s
+2026-12-12T08:54:41.609Z START 21/85 regression-multiplayer-extremes
+2026-12-12T09:06:43.251Z DONE regression-multiplayer-extremes PASS exit=0 721.7s
+2026-12-12T09:06:43.271Z START 22/85 regression-multiplayer-fairness
+2026-12-12T09:08:25.040Z DONE regression-multiplayer-fairness PASS exit=0 101.8s
+2026-12-12T09:08:25.058Z START 23/85 regression-multiplayer-features
+2026-12-12T09:11:02.226Z DONE regression-multiplayer-features PASS exit=0 157.2s
+2026-12-12T09:11:02.248Z START 24/85 regression-multiplayer-handover-spectator
+2026-12-12T09:11:30.500Z DONE regression-multiplayer-handover-spectator PASS exit=0 28.3s
+2026-12-12T09:11:30.517Z START 25/85 regression-multiplayer-host-migration
+2026-12-12T09:22:13.053Z DONE regression-multiplayer-host-migration PASS exit=0 642.6s
+2026-12-12T09:22:13.105Z START 26/85 regression-multiplayer-init-stability
+2026-12-12T09:22:31.800Z DONE regression-multiplayer-init-stability PASS exit=0 18.7s
+2026-12-12T09:22:31.821Z START 27/85 regression-multiplayer-input-overflow
+2026-12-12T09:22:52.017Z DONE regression-multiplayer-input-overflow PASS exit=0 20.2s
+2026-12-12T09:22:52.038Z START 28/85 regression-multiplayer-jitter-start
+2026-12-12T09:24:15.531Z DONE regression-multiplayer-jitter-start PASS exit=0 83.5s
+2026-12-12T09:24:15.580Z START 29/85 regression-multiplayer-join-retry
+2026-12-12T09:25:41.758Z DONE regression-multiplayer-join-retry PASS exit=0 86.2s
+2026-12-12T09:25:41.776Z START 30/85 regression-multiplayer-late-carry-restore
+2026-12-12T09:25:57.646Z DONE regression-multiplayer-late-carry-restore PASS exit=0 15.9s
+2026-12-12T09:25:57.666Z START 31/85 regression-multiplayer-late-seal
+2026-12-12T09:27:12.487Z DONE regression-multiplayer-late-seal PASS exit=0 74.8s
+2026-12-12T09:27:12.504Z START 32/85 regression-multiplayer-live-join-worker
+2026-12-12T09:27:59.350Z DONE regression-multiplayer-live-join-worker PASS exit=0 46.9s
+2026-12-12T09:27:59.370Z START 33/85 regression-multiplayer-lobby
+2026-12-12T09:28:52.427Z DONE regression-multiplayer-lobby PASS exit=0 53.1s
+2026-12-12T09:28:52.443Z START 34/85 regression-multiplayer-matrix
+2026-12-12T09:41:52.854Z DONE regression-multiplayer-matrix PASS exit=0 780.4s
+2026-12-12T09:41:52.873Z START 35/85 regression-multiplayer-network-profiles
+2026-12-12T09:43:48.839Z DONE regression-multiplayer-network-profiles PASS exit=0 116.0s
+2026-12-12T09:43:48.855Z START 36/85 regression-multiplayer-patch
+2026-12-12T09:56:55.223Z DONE regression-multiplayer-patch PASS exit=0 786.4s
+2026-12-12T09:56:55.271Z START 37/85 regression-multiplayer-promoted-joiner
+2026-12-12T09:57:26.052Z DONE regression-multiplayer-promoted-joiner PASS exit=0 30.8s
+2026-12-12T09:57:26.067Z START 38/85 regression-multiplayer-ran-once
+2026-12-12T09:57:47.893Z DONE regression-multiplayer-ran-once PASS exit=0 21.8s
+2026-12-12T09:57:47.909Z START 39/85 regression-multiplayer-recovery-authority
+2026-12-12T10:00:49.236Z DONE regression-multiplayer-recovery-authority PASS exit=0 181.3s
+2026-12-12T10:00:49.260Z START 40/85 regression-multiplayer-recovery-late
+2026-12-12T10:01:13.792Z DONE regression-multiplayer-recovery-late PASS exit=0 24.6s
+2026-12-12T10:01:13.808Z START 41/85 regression-multiplayer-recovery-order
+2026-12-12T10:02:03.683Z DONE regression-multiplayer-recovery-order PASS exit=0 49.9s
+2026-12-12T10:02:03.700Z START 42/85 regression-multiplayer-reload-input
+2026-12-12T10:03:22.517Z DONE regression-multiplayer-reload-input PASS exit=0 78.8s
+2026-12-12T10:03:22.535Z START 43/85 regression-multiplayer-reload-seek
+2026-12-12T10:03:45.693Z DONE regression-multiplayer-reload-seek PASS exit=0 23.2s
+2026-12-12T10:03:45.713Z START 44/85 regression-multiplayer-rematch
+2026-12-12T10:05:07.127Z DONE regression-multiplayer-rematch PASS exit=0 81.4s
+2026-12-12T10:05:07.146Z START 45/85 regression-multiplayer-resend-request
+2026-12-12T10:05:37.059Z DONE regression-multiplayer-resend-request PASS exit=0 29.9s
+2026-12-12T10:05:37.076Z START 46/85 regression-multiplayer-result-authority
+2026-12-12T10:06:32.599Z DONE regression-multiplayer-result-authority PASS exit=0 55.5s
+2026-12-12T10:06:32.618Z START 47/85 regression-multiplayer-resync-messages
+2026-12-12T10:07:20.910Z DONE regression-multiplayer-resync-messages PASS exit=0 48.3s
+2026-12-12T10:07:20.930Z START 48/85 regression-multiplayer-roles-rematch
+2026-12-12T10:11:21.531Z DONE regression-multiplayer-roles-rematch PASS exit=0 240.6s
+2026-12-12T10:11:21.555Z START 49/85 regression-multiplayer-scale-interactions
+2026-12-12T10:14:41.068Z DONE regression-multiplayer-scale-interactions PASS exit=0 199.5s
+2026-12-12T10:14:41.103Z START 50/85 regression-multiplayer-scenarios
+2026-12-12T10:17:14.297Z DONE regression-multiplayer-scenarios PASS exit=0 153.2s
+2026-12-12T10:17:14.314Z START 51/85 regression-multiplayer-sim-rules
+2026-12-12T10:17:33.841Z DONE regression-multiplayer-sim-rules PASS exit=0 19.5s
+2026-12-12T10:17:33.858Z START 52/85 regression-multiplayer-slow-worker-start
+2026-12-12T10:17:56.305Z DONE regression-multiplayer-slow-worker-start PASS exit=0 22.5s
+2026-12-12T10:17:56.326Z START 53/85 regression-multiplayer-snapshot
+2026-12-12T10:18:44.848Z DONE regression-multiplayer-snapshot PASS exit=0 48.5s
+2026-12-12T10:18:44.869Z START 54/85 regression-multiplayer-soak

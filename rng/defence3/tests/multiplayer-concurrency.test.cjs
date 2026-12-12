@@ -73,35 +73,33 @@ const START = {
         rows.push('teammates and an opponent building on the same tiles on one tick');
     }
 
-    // 3. Teammates operate one research lab on the same tick.
+    // 3. Teammates buy research with their shared R on the same tick (R set on every peer at one tick first).
     {
-        const lab = own(host, `(s => ({ gx: s.gx, gy: s.gy }))(collectorSpawners.find(s => s.owner === localPlayerId && s.type === 'research'))`);
-        let T = future();
-        host.queueAt(T, { action: 'queueResearch', gx: lab.gx, gy: lab.gy, kind: 'unit', key: 'norm', statKey: 'atk', count: 2 });
-        gA2.queueAt(T, { action: 'queueResearch', gx: lab.gx, gy: lab.gy, kind: 'unit', key: 'fast', statKey: 'speed', count: 2 });
-        gA2.queueAt(T, { action: 'queueResearch', gx: lab.gx, gy: lab.gy, kind: 'building', key: 'pistol', statKey: 'damage', count: 1 });
-        await runPast(T);
-        T = future();
-        // (The fourth pending task to the front, by name as the panels give it.)
-        host.queueAt(T, own(host, `researchMoveAction(localPlayerId, 4, 0)`));
-        gA2.queueAt(T, { action: 'dequeueResearch', gx: lab.gx, gy: lab.gy, kind: 'unit', key: 'norm', statKey: 'atk', count: 1 });
-        gA2.queueAt(T, { action: 'setAutoResearch', gx: lab.gx, gy: lab.gy, enabled: false });
-        host.queueAt(T, { action: 'setAutoResearch', gx: lab.gx, gy: lab.gy, enabled: true });
-        await runPast(T);
         const team = host.eval('localPlayerId');
-        const view = i => i.eval(`JSON.stringify((p => [p.researchTask && p.researchTask.key + p.researchTask.statKey, p.researchQueue.map(t => t.key + t.statKey)])(ensurePlayerResearchQueueState(${team})))`);
-        assert.ok(all.every(i => view(i) === view(host)), 'same research queue everywhere');
-        rows.push('teammates adding, removing and reordering research on one tick');
+        const T0 = future();
+        world.atTick(T0, `players[${team}].researchPoints = 5e5`);
+        await runPast(T0);
+        let T = future();
+        host.queueAt(T, { action: 'buyResearch', stats: [['unit', 'norm', 'atk']], to: 2 });
+        gA2.queueAt(T, { action: 'buyResearch', stats: [['unit', 'fast', 'speed'], ['building', 'pistol', 'damage']], to: 2 });
+        gA2.queueAt(T, { action: 'buyResearch', stats: [['unit', 'norm', 'atk']], to: 1 });
+        // (An opponent's buy is for its own team's R.)
+        gB1.queueAt(T, { action: 'buyResearch', stats: [['unit', 'norm', 'atk']], to: 3 });
+        await runPast(T);
+        const view = i => i.eval(`JSON.stringify([getPlayerResearchPoints(${team}), ...[['unit', 'norm', 'atk'], ['unit', 'fast', 'speed'], ['building', 'pistol', 'damage']].map(s => getPlayerResearchLevel(${team}, ...s))])`);
+        const v = JSON.parse(view(host));
+        assert.ok(all.every(i => view(i) === view(host)), 'same R and levels everywhere: ' + all.map(view).join(' | '));
+        assert.deepEqual(v.slice(1), [2, 2, 2], 'every teammate\'s buy applied (a lower target bought nothing more)');
+        assert.ok(v[0] < 5e5, 'R spent');
+        rows.push(`teammates buying research with shared R on one tick (${Math.round(5e5 - v[0])} R spent)`);
     }
 
-    // 3b. Teammates set one barrack's queue count (the slider: spawnCounts set) and one
-    //     research target (setResearchTarget) on the same tick: the later command
-    //     stands, not their sum; the same everywhere.
+    // 3b. Teammates set one barrack's queue count (the slider: spawnCounts set) and buy one stat to different levels on
+    //     the same tick: the count is the later command, not their sum; the stat ends at the higher level; the same
+    //     everywhere.
     {
         const b = own(host, `(b => ({ gx: b.gx, gy: b.gy }))(barracks.find(b => b.owner === localPlayerId && !b.underConstruction))`);
-        const lab = own(host, `(s => ({ gx: s.gx, gy: s.gy }))(collectorSpawners.find(s => s.owner === localPlayerId && s.type === 'research'))`);
         const tk = b.gy * Number(host.eval('GRID_W')) + b.gx, tkz = host.eval(`actionIdsEncode([${tk}])`);
-        const S = { kind: 'unit', key: 'fast', statKey: 'atk' };
         // (Its queue off: nothing produced between the command and the check.)
         let T = future();
         host.queueAt(T, { action: 'setQueueEnabled', gx: b.gx, gy: b.gy, enabled: false });
@@ -109,17 +107,17 @@ const START = {
         T = future();
         host.queueAt(T, { action: 'spawnCounts', worker: false, set: true, tkz, counts: [3] });
         gA2.queueAt(T, { action: 'spawnCounts', worker: false, set: true, tkz, counts: [7] });
-        const L = Number(host.eval(`getPlayerResearchLevel(localPlayerId, 'unit', 'fast', 'atk') + getResearchQueuedDepthForPlayer(localPlayerId, 'unit', 'fast', 'atk')`));
-        host.queueAt(T, { action: 'setResearchTarget', gx: lab.gx, gy: lab.gy, ...S, to: L + 1 });
-        gA2.queueAt(T, { action: 'setResearchTarget', gx: lab.gx, gy: lab.gy, ...S, to: L + 3 });
+        const L = Number(host.eval(`getPlayerResearchLevel(localPlayerId, 'unit', 'fast', 'atk')`));
+        host.queueAt(T, { action: 'buyResearch', stats: [['unit', 'fast', 'atk']], to: L + 1 });
+        gA2.queueAt(T, { action: 'buyResearch', stats: [['unit', 'fast', 'atk']], to: L + 3 });
         await runPast(T);
         const team = host.eval('localPlayerId');
-        const view = i => i.eval(`JSON.stringify([(e => e && e.spawnQueue.length)(getBarrackAtTile(${b.gx}, ${b.gy})), getPlayerResearchLevel(${team}, 'unit', 'fast', 'atk') + getResearchQueuedDepthForPlayer(${team}, 'unit', 'fast', 'atk')])`);
+        const view = i => i.eval(`JSON.stringify([(e => e && e.spawnQueue.length)(getBarrackAtTile(${b.gx}, ${b.gy})), getPlayerResearchLevel(${team}, 'unit', 'fast', 'atk'), getPlayerResearchPoints(${team})])`);
         const v = JSON.parse(view(host));
         assert.ok(v[0] === 3 || v[0] === 7, 'queue count is one of the settings, not their sum: ' + v[0]);
-        assert.ok(v[1] === L + 1 || v[1] === L + 3, 'research target is one of the settings, not their sum: ' + v[1] + ' from ' + L);
+        assert.equal(v[1], L + 3, 'stat bought to the higher level: ' + v[1] + ' from ' + L);
         assert.ok(all.every(i => view(i) === view(host)), 'same everywhere');
-        rows.push(`teammates setting one queue count (3, 7 -> ${v[0]}) and one research target (+1, +3 -> +${v[1] - L}) on one tick`);
+        rows.push(`teammates setting one queue count (3, 7 -> ${v[0]}) and buying one stat (+1, +3 -> +${v[1] - L}) on one tick`);
     }
 
     // 4. Both teams send collectors to the same mine, and teammates assign

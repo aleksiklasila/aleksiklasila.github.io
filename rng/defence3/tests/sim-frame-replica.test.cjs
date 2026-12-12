@@ -23,7 +23,7 @@ const OTHERS = `(() => { const out = {};
         e.gold ?? null, e.astar ?? null, e.value ?? null, Array.isArray(e.connectedLasers) ? e.connectedLasers.length : 0, e._structView ? e._labelText() : getLevelLabelText(e)];
     for (const [name, list] of [['t', towers], ['b', barracks], ['s', collectorSpawners], ['g', goldMines], ['a', astarMines]]) out[name] = JSON.stringify(list.map(S));
     out.f = JSON.stringify(getCellItemsRowMajor().filter(e => !(e instanceof Tower) && !(e instanceof Barrack) && !isSpawnerEntity(e)).map(S));
-    out.P = JSON.stringify(players.map(p => [p.energy, p.astar, p.popCount, JSON.stringify(p.researchLevels), (p.researchQueue || []).length]));
+    out.P = JSON.stringify(players.map(p => [p.energy, p.astar, p.popCount, JSON.stringify(p.researchLevels), Math.round(Number(p.researchPoints) || 0)]));
     // (The worker's shots are its pool, the page's views of its table: compared as sets.)
     // (The page: the views of the frame's table (its own pool, allocated, stays empty); the worker: its pool.)
     const viewsP = typeof _pageTables !== 'undefined' && !!_pageTables.p;
@@ -81,8 +81,10 @@ const OTHERS = `(() => { const out = {};
 
     // Orders during the run: moves, attack-moves into the enemy, production,
     // placements; a selection (its details: paths and stats).
+    // (R for the research bought below: set in the simulation, the page sees it through the frames.)
+    P.evalSim('players[0].researchPoints = Math.max(players[0].researchPoints || 0, 1e6)');
     const orders = [
-        `(() => { const b = collectorSpawners.find(b => b.owner === 0 && b.type === 'research'); queueAction({ action: 'queueResearch', gx: b.gx, gy: b.gy, kind: 'building', key: 'farm', statKey: 'multiplier', count: 10 }); })()`,
+        `queueAction({ action: 'buyResearch', stats: [['building', 'farm', 'multiplier'], ['unit', 'norm', 'atk']], to: 4 })`,
         `(() => { const mine = units.filter(u => !u.dead && u.owner === 0 && !u.workerType); queueAction({ action: 'attackMove', unitIds: mine.map(u => u.id), targetX: GRID_W * TILE * .8, targetY: GRID_H * TILE * .5 }); selectedUnits = mine.slice(0, 12); })()`,
         `(() => { const b = barracks.find(b => b.owner === 0); if (b) queueAction({ action: 'queueUnit', gx: b.gx, gy: b.gy, count: 10 }); })()`,
         `(() => { const mine = units.filter(u => !u.dead && u.owner === 0 && u.unitType === 'water_resistant'); [[.2,.2],[.5,.8],[.8,.3]].forEach(([fx, fy], i) => queueAction({ action: 'move', unitIds: mine.filter((u, k) => k % 3 === i).map(u => u.id), targetX: fx * GRID_W * TILE, targetY: fy * GRID_H * TILE })); })()`,

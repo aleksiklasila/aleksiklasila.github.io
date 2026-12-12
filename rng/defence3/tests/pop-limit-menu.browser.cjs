@@ -25,7 +25,7 @@ const server = http.createServer((req, res) => {
     const page = await (await browser.newContext({ viewport: { width: 1600, height: 900 } })).newPage();
     const errors = [];
     page.on('pageerror', e => errors.push(e.message.slice(0, 300)));
-    page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text().slice(0, 300)); });
+    page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|Permissions policy violation: compute-pressure/.test(m.text())) errors.push(m.text().slice(0, 300)); });
     try {
         await page.goto(`http://127.0.0.1:${server.address().port}/index.html`, { waitUntil: 'load', timeout: 120000 });
         await page.waitForTimeout(1500);
