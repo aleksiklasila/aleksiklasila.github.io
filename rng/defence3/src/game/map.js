@@ -47,6 +47,13 @@ function renderCellValue(cell, field) {
     if (typeof cell !== 'number') return cell && cell[field];
     return (field === 'type' ? cellType : field === 'owner' ? cellOwner : cellArea)[cell - 1];
 }
+// A cell item's owner: its own (the structure table's, set as it is placed), else its cell's. (The cell's alone came
+// a few ticks after a new building on the page: a house drawn in that gap kept the no-owner white until its panel
+// changed.)
+function renderCellItemOwner(cell) {
+    const item = renderCellItem(cell), owner = item ? item.owner : undefined;
+    return Number.isInteger(owner) && owner >= 0 ? owner : renderCellValue(cell, 'owner');
+}
 function _cellColumn(T, n, name) {
     const heap = typeof simSharedArray === 'function' && typeof _simHeapAlloc !== 'undefined' && _simHeapAlloc !== null;
     const a = _mapArray(T, n);

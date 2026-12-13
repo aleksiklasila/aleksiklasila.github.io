@@ -109,6 +109,75 @@ These pass:
   within 1-3% of the full-model references.
 - `tests/lod-startup-browser.cjs`
 
+### Tilted zoom-outs over structure fields: no brightness steps (3D)
+
+User scene `tests/defence3-scene-2026-12-13T19-00-43-976Z.json` (arena, ★ and gold
+strips at the map edges), tilted camera, zooming out: bright near, darker, lighter
+again, with clear steps between the tiers. Scratch tools: `tier.cjs` (POSES
+"cx,cy,zoom,pitch,yaw", VARIANTS of JS, AREA = a world rect's mean luma, DSF =
+device scale factor, ROOT = another tree's files) in headed Edge.
+
+Three causes, each fixed where it starts:
+
+- **Middle models in Full visibility were lit by the vision count.**
+  `fetchStructSlot` took `min(1, vis / uSLightNorm)` with no `uSFull` case: in
+  Full visibility a field away from any of your things drew 35% dark between
+  the close models and the sprites. Now 1 in Full visibility, .14 for
+  remembered ones, as the close models are lit.
+- **The baked far pictures' small levels had their own brightness.** Each atlas
+  level is drawn natively at its own size (sharp, but its own coverage): against
+  level 0 the 16 px level read +5-14%, 8 px +10-26%, 4 px -32% to +25%, by model
+  and view. The LOD worker (`unpack`) now scales each level's premultiplied
+  mean colour and coverage to level 0's (clamped, the rest spread over the
+  pixels with room in a second round; a level drawn empty gets the mean colour).
+  Every level is 1.00 / 1.00 of level 0 after it (checked per level in the
+  worker).
+- **The sprites' edges.** 3D structure sprites were cut per pixel. They are now
+  two passes in `drawFrameColumns`: the picture's core (alpha >= .8) opaque with
+  depth, then its soft edges blended under it with no depth writes.
+  `Defence3Renderer3D.structEdges = 'cut'` gives the old cut for comparison;
+  `structCore` the core's threshold (a core of .5 read 12-19% too bright
+  against the middle models, .8 matched them best; alpha to coverage and the
+  cut read darker).
+
+★ field (252,40), pitch .8, zoom 1.2 to .098: luma 123-134 all the way (before:
+88-136 with the steps). Middle models and sprites forced on the same views
+(zoom .4, DSF 2): .95-1.04 of each other at pitches .35-1.4.
+
+The far "dashes" in mine fields are the mines' own gaps: close up a mine
+field is ~25% dark gap per axis; far out the gaps alias at pixel phase. The
+sprites' frames tile without gaps, and the dash pixels have alpha < .01 in every
+sprite that covers them. Frame AA, a coarser mip bias and padding did not help or
+moved the brightness: reverted. Drawing the bake panels with their coverage
+(alpha to coverage in the bake, two-pass bakes, natural mips) made every tier
+brighter than the reference: reverted.
+
+Cost: blended edges against the old cut, uncapped headed Edge, the user scene
+in Full visibility, three rounds each (`fpsab.cjs`): 9.89 / 9.82 ms a frame at
+(128,128) zoom .1, 9.99 / 10.01 ms at the gold strip zoom .25, 9.66 / 9.65 ms at
+zoom .05. No measurable cost.
+
+### New buildings white for a moment (3D, Team visibility)
+
+A new house showed its no-owner colour (#c8ced8, white) for a while and then
+its owner's. On the page, a new building's row comes a few ticks before its
+tile's owner: in a default solo match, 12 houses placed at once had tile owner
+-1 for ~120 ms, some for over a second. In Team visibility (live grid) the close
+models took their tint and panel owner from the tile (`renderCellValue(cell,
+'owner')`), and the object built in that gap stayed cached until the house's panel
+changed (construction progress, or up to 200 ticks). Team + history (the
+default) never had it: its 3D grid has no cells, and the item's own owner was
+used.
+
+`renderCellItemOwner(cell)` (map.js): the item's own owner (the structure
+table's, set as it is placed), else the tile's. Used for the close models' tint,
+panel and stand-in keys, the far floor items, the own-items and structure lists,
+the floor items' vision, and the two places Team + history copies a tile's owner
+into its records (visibility_history.js). Forced check (`houseforce.cjs`: the
+houses' tile owner held at -1 for 1.5 s after placing): Team, old code 12 of 12
+houses #c8ced8, still white after the owner came; new code 12 of 12 blue. Full
+and Team + history blue either way.
+
 ### Remaining
 
 - A slow drift from 150 at zoom 3 to 141 at zoom 1.0. It comes from post and
@@ -801,6 +870,10 @@ the target.
   ~733 MB (3 colours) to ~2.3 GB of GPU memory: not done.
 - At the farthest zoom (.165) a mine field is still ~8% brighter than near
   (the middle models forced there: +12%): sub-pixel gaps of both tiers.
+- Gold field, steep camera (pitch 1.25), zoom .3-.45: the sprites read ~4-8%
+  brighter than the middle models at 4x resolution (156-160 vs 150-151; equal
+  by .28). A core of .95 / .995 did not change it. Far unit sprites: the level
+  normalization applies to them too, the frizz not measured on its own.
 - 2D: the same field is 170-172 down to zoom .8, 175-180 to .26, 205-218 at
   the farthest steps (a tile ~2.7 px: the 3 px minimum sprite, blended blurred
   edges over each other; growth ~10 of it). The 2D growth is a deliberate look

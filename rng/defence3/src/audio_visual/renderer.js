@@ -1570,7 +1570,7 @@ function get3DBoxSelection(screenRect) {
         if (gy > bounds.maxGy) break;
         if (gx < bounds.minGx || gx > bounds.maxGx || seenItems.has(item)) continue;
         let cell = grid[gy] && grid[gy][gx];
-        if (!cell || renderCellItem(cell) !== item || renderCellValue(cell, 'owner') !== localPlayerId || !isTileVisible(gx, gy)) continue;
+        if (!cell || renderCellItem(cell) !== item || renderCellItemOwner(cell) !== localPlayerId || !isTileVisible(gx, gy)) continue;
         seenItems.add(item);
         consider(entityCandidates, item, gx * TILE + TILE * 0.5, gy * TILE + TILE * 0.5, 0.08, item => { item._gx = gx; item._gy = gy; item._cell = cell; });
     }
@@ -2514,7 +2514,7 @@ function buildScaleFrameData(flat2d, view) {
         if (_isLiveRenderGrid(view.grid)) {
             for (const e of getCellItemsRowMajor()) {
                 const cell = view.grid[e.gy] && view.grid[e.gy][e.gx];
-                if (cell && renderCellItem(cell) === e) push(structures, e, 2, e.gx, e.gy, renderCellValue(cell, 'owner'));
+                if (cell && renderCellItem(cell) === e) push(structures, e, 2, e.gx, e.gy, renderCellItemOwner(cell));
             }
         } else if (visibilityHistoryState && visibilityHistoryState.memories) {
             for (const record of visibilityHistoryState.memories.floorItems.values()) {
@@ -3732,7 +3732,7 @@ function build3DFrameData(flat2d = false) {
         if (typeof renderCellItem(cell).draw === 'function') return;
 
         if (_reuseStatic3DObject(objects, renderCellItem(cell), x, y)) { _pushStructureActivity(objects, renderCellItem(cell), flat2d); return; }
-        let item2DTexture = get3DExact2DFloorTexture(renderCellItem(cell), renderCellValue(cell, 'owner'));
+        let item2DTexture = get3DExact2DFloorTexture(renderCellItem(cell), renderCellItemOwner(cell));
         // (The budget spent and no panel before: the type's plain stand-in, made while the match loaded.)
         let itemStatus = item2DTexture ? null : renderer3dExactTextureFallback ? R3D_PLAIN_STATUS : get3DBuildingTextureStatus(renderCellItem(cell));
         let isFarmItem = renderCellItem(cell).type === 'farm' || renderCellItem(cell).type === 'astar_farm';
@@ -3748,11 +3748,11 @@ function build3DFrameData(flat2d = false) {
             preserveModelHeight: renderCellItem(cell).type === 'house' || isFarmItem,
             visibilitySource: renderCellItem(cell),
             rotationY: -(Number(renderCellItem(cell).angle) || 0),
-            tint: get3DDamageFlashTint(renderCellItem(cell), get3DRenderOwnerColor(renderCellValue(cell, 'owner'))),
+            tint: get3DDamageFlashTint(renderCellItem(cell), get3DRenderOwnerColor(renderCellItemOwner(cell))),
             alpha: get3DConstructionAlpha(renderCellItem(cell)),
-            topTextureKey: item2DTexture ? item2DTexture._renderer3DExactKey : `item:${renderCellItem(cell).type}:${renderCellValue(cell, 'owner')}:${itemStatus.keySuffix}`,
+            topTextureKey: item2DTexture ? item2DTexture._renderer3DExactKey : `item:${renderCellItem(cell).type}:${renderCellItemOwner(cell)}:${itemStatus.keySuffix}`,
             topTextureCanvas: item2DTexture || get3DTopTextureForFloorItem(renderCellItem(cell), itemStatus),
-            sideTint: get3DDamageFlashTint(renderCellItem(cell), (BASE_CARD_TYPES[renderCellItem(cell).type] || {}).color || get3DRenderOwnerColor(renderCellValue(cell, 'owner')))
+            sideTint: get3DDamageFlashTint(renderCellItem(cell), (BASE_CARD_TYPES[renderCellItem(cell).type] || {}).color || get3DRenderOwnerColor(renderCellItemOwner(cell)))
         });
         _rememberStatic3DObject(objects, renderCellItem(cell), x, y, !item2DTexture || renderer3dExactTextureFallback);
         _pushStructureActivity(objects, renderCellItem(cell), flat2d);
@@ -3787,7 +3787,7 @@ function build3DFrameData(flat2d = false) {
                 if (!cell || !renderCellItem(cell)) continue;
                 if (!fullVisibility && (!visRow || visRow[x] === 0)) continue;
                 // (Past the split's threshold: the glyph layer's.)
-                if (farFloorItems && structDetail.pxAt(x, y) <= structDetail.T) { farFloorItems.push([renderCellItem(cell), x, y, renderCellValue(cell, 'owner')]); continue; }
+                if (farFloorItems && structDetail.pxAt(x, y) <= structDetail.T) { farFloorItems.push([renderCellItem(cell), x, y, renderCellItemOwner(cell)]); continue; }
                 structureStep(renderCellItem(cell), pushCellItemStep, x, y);
             }
         }
@@ -5795,7 +5795,7 @@ function computeVisibilityGridForPlayer(playerId, vis, sources = null, sourceLen
     }
     const revealFloorItem = (cell, x, y) => {
         if (!cell || !renderCellItem(cell) || !(renderCellItem(cell).energy > 0) || renderCellItem(cell).underConstruction) return;
-        if (!shouldRevealForPlayer(renderCellValue(cell, 'owner'), renderCellItem(cell).watched || 0, renderCellItem(cell).watchedByTeam)) return;
+        if (!shouldRevealForPlayer(renderCellItemOwner(cell), renderCellItem(cell).watched || 0, renderCellItem(cell).watchedByTeam)) return;
         addWorldVisibilitySource(x * TILE + TILE * 0.5, y * TILE + TILE * 0.5, getEntityEffectiveVisibilityRangeArea(renderCellItem(cell)));
     };
     if (typeof _activeTileEntities !== 'undefined') {
@@ -6093,7 +6093,7 @@ function _collectVisibilitySourceSignature(playerId, out, sources = null, source
     }
     for (let item of _getVisibilityFloorItemCandidates()) {
         let cell = grid[item.gy] && grid[item.gy][item.gx];
-        if (!cell || renderCellItem(cell) !== item || !(item.energy > 0) || item.underConstruction || !reveals(item, renderCellValue(cell, 'owner'))) continue;
+        if (!cell || renderCellItem(cell) !== item || !(item.energy > 0) || item.underConstruction || !reveals(item, renderCellItemOwner(cell))) continue;
         push(item.gx * TILE + TILE * 0.5, item.gy * TILE + TILE * 0.5, getEntityEffectiveVisibilityRangeArea(item));
     }
     return length;
@@ -6137,13 +6137,13 @@ function _buildVisibilitySourceLists() {
         for (let item of _getVisibilityFloorItemCandidates()) {
             let cell = grid[item.gy] && grid[item.gy][item.gx];
             if (!cell || renderCellItem(cell) !== item || !(item.energy > 0) || item.underConstruction) continue;
-            add(renderCellValue(cell, 'owner'), item, item.gx * TILE + TILE * 0.5, item.gy * TILE + TILE * 0.5);
+            add(renderCellItemOwner(cell), item, item.gx * TILE + TILE * 0.5, item.gy * TILE + TILE * 0.5);
         }
     } else {
         for (let y = 0; y < GRID_H; y++) for (let x = 0; x < GRID_W; x++) {
             let cell = grid[y][x], item = cell && renderCellItem(cell);
             if (!item || !(item.energy > 0) || item.underConstruction) continue;
-            add(renderCellValue(cell, 'owner'), item, x * TILE + TILE * 0.5, y * TILE + TILE * 0.5);
+            add(renderCellItemOwner(cell), item, x * TILE + TILE * 0.5, y * TILE + TILE * 0.5);
         }
     }
     return S;

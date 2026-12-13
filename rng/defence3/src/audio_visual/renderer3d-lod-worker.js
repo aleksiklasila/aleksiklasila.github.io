@@ -2,7 +2,7 @@
 // owns the final atlas; camera motion only samples its resident textures.
 self.window=self;
 self.document={createElement:()=>new OffscreenCanvas(64,64)};
-importScripts('renderer3d.js?v=20261213-pc');
+importScripts('renderer3d.js?v=20261213-ln');
 const renderer=Object.create(Defence3Renderer3D.prototype);
 const color=new OffscreenCanvas(64,64);
 const g=color.getContext('2d',{willReadFrequently:true});
@@ -139,15 +139,7 @@ class GpuSnapshots {
             let left=(i%16)*this.sheetStride;const top=Math.floor(i/16)*this.sheetRow;
             for(const size of this.sizes) {
                 gl.uniformMatrix4fv(this.u.viewProjection,false,this.projection(b,size,focalPixels));
-                gl.viewport(left,top,size,size);
-                // (Panels: their covered texels with the model, then their partly covered ones blended over it,
-                // premultiplied, depth tested not written. One cut at a half put whole pixels of a small mip
-                // through a panel's margins to the dark model under it, dashes in far fields of mines.)
-                gl.uniform1f(this.u.coverageFade,2);gl.drawElements(gl.TRIANGLES,this.count,gl.UNSIGNED_INT,0);
-                gl.uniform1f(this.u.coverageFade,3);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
-                gl.drawElements(gl.TRIANGLES,this.count,gl.UNSIGNED_INT,0);
-                gl.disable(gl.BLEND);gl.depthMask(true);gl.uniform1f(this.u.coverageFade,0);
-                left+=size;
+                gl.viewport(left,top,size,size);gl.drawElements(gl.TRIANGLES,this.count,gl.UNSIGNED_INT,0);left+=size;
             }
         }
         this.data=original;
@@ -170,6 +162,29 @@ class GpuSnapshots {
                 color.set(pixels.subarray(src,src+size*4),y*size*4);
             }
             levels.push({color,size});left+=size;
+        }
+        // Each level drawn at its own size keeps its details sharp, but not its brightness: thin parts, gaps
+        // and ink lines a pixel or less wide came and went with the size, a level's mean colour 30% under to 25%
+        // over the full-size picture's (renderer3d.js's far pictures: a far field went darker, then lighter,
+        // then darker as it shrank through the levels). Box filtering keeps a picture's mean: each level is
+        // scaled to the full-size one's mean colour and coverage (premultiplied), clamped, the rest spread over
+        // the pixels left room in a second round.
+        const mean=c=>{const m=[0,0,0,0];for(let i=0;i<c.length;i+=4){m[0]+=c[i];m[1]+=c[i+1];m[2]+=c[i+2];m[3]+=c[i+3];}const n=c.length/4;return m.map(v=>v/n);};
+        const target=mean(levels[0].color);
+        for(let l=1;l<levels.length;l++) {
+            const c=levels[l].color;
+            // (Drawn empty, too small for any part: the mean colour over all of it.)
+            if(target[3]>0&&!mean(c)[3]){for(let i=0;i<c.length;i+=4){c[i]=target[0];c[i+1]=target[1];c[i+2]=target[2];c[i+3]=target[3];}continue;}
+            for(let round=0;round<2;round++) {
+                const m=mean(c);
+                // (Channel by channel: alpha first, as colour may not exceed it.)
+                for(const k of [3,0,1,2]) {
+                    if(!(m[k]>0)||Math.abs(m[k]-target[k])<.05)continue;
+                    let room=0;if(m[k]<target[k])for(let i=k;i<c.length;i+=4)room+=c[i]<(k===3?255:c[i-k+3])?c[i]:0;
+                    const g=m[k]>target[k]?target[k]/m[k]:1+(target[k]-m[k])*c.length/4/Math.max(room,1);
+                    for(let i=k;i<c.length;i+=4)c[i]=Math.min(k===3?255:c[i-k+3],c[i]*g);
+                }
+            }
         }
         return {levels,meta};
     }

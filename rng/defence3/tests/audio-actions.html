@@ -1,0 +1,44 @@
+<!doctype html><meta charset="utf-8"><title>Player audio levels</title><pre id="result">Rendering</pre>
+<script>
+const RESOURCE_COLLECTOR_UNIT_KEYS=[], TICK_RATE=30,TILE=32,gameStarted=true,gameOver=false,
+    localDefeated=false,isMultiplayer=false,isHost=false,localPlayerId=0,myPeerId='local',
+    currentTick=1,netCommandLeadTicks=()=>2,localInputBuffer={},lockstepLocalPacketByTick={},
+    _localActionEpoch=1,audioVolume=1,audioBackgroundVolume=0,gameTime=1,
+    camera={x:-960,y:-540,zoom:1},viewW=1920,viewH=1080,renderDimensionMode='2d';
+let nextLocalActionSeq=1;
+const ctx=new OfflineAudioContext(2,48000*7,48000);
+window.AudioContext=function(){return ctx};
+</script>
+<script src="../src/things/worker.js"></script><script src="../src/audio_visual/audio.js"></script>
+<script>
+(async()=>{
+    const actions=['setRallyMany','move','attackMove','queueUnit','setToggleMany','buyResearch'];
+    const sounds=['panel_open','select_unit','place','build_complete','builder_work','unit_death'];
+    const names=actions.concat(sounds), pulse=setInterval(()=>{},1);
+    try {
+        initAudio();
+        const stops=names.map((_,i)=>ctx.suspend(.3+i*.5)), rendering=ctx.startRendering();
+        for(let i=0;i<names.length;i++){
+            await stops[i];
+            if(i<actions.length) queueAction({action:names[i],enabled:true,targetX:42,targetY:25});
+            else if(i<actions.length+2) playSound(names[i]);
+            else playSound(names[i],0,0);
+            await ctx.resume();
+        }
+        const data=(await rendering).getChannelData(0);
+        const levels=names.map((name,i)=>{
+            const start=Math.round((.3+i*.5)*48000);
+            let sum=0;
+            for(let j=start;j<start+9600;j++)sum+=data[j]*data[j];
+            // RMS dBFS over the first 200 ms, including the stereo pan law.
+            const level=10*Math.log10(sum/9600);
+            const floor=i<actions.length ? -35 : -41;
+            if(!(level>floor && level < -20))throw Error(name+' outside level range: '+level);
+            return name+' '+level.toFixed(1);
+        });
+        if(!_audioCueTimes.has('rally')||!_audioCueTimes.has('order_move'))throw Error('Missing rally or move');
+        document.querySelector('pre').textContent='PASS '+levels.join(', ');
+    }catch(e){document.querySelector('pre').textContent='FAIL '+e.stack}
+    finally{clearInterval(pulse)}
+})();
+</script>

@@ -2755,7 +2755,9 @@ function queueAction(action) {
     // Player input starts after loading ticks; admin commands have their own route.
     if (typeof matchInitializationBlocksInput === 'function' && matchInitializationBlocksInput()) { if (typeof matchInitializationHoldAction === 'function') matchInitializationHoldAction(action); return; }
     if (localDefeated && action && action.action !== 'resign') return;
-    return _queueLocalAction(action);
+    const tick = _queueLocalAction(action);
+    if (tick !== undefined && typeof audioLocalOrder === 'function') audioLocalOrder(action);
+    return tick;
 }
 // The host's administrative commands (HOST_ADMIN_ACTIONS: a leaving
 // player's team resigned): the match's, not the host's player's, so they go

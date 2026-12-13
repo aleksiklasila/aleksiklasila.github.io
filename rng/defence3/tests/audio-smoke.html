@@ -1,6 +1,6 @@
 <!doctype html><meta charset="utf-8"><title>Audio verification</title><pre id="result">Running offline Web Audio checks…</pre>
 <script>
-const TICK_RATE=30,TILE=32;let gameTime=0,gameStarted=true,audioVolume=1,audioBackgroundVolume=1;
+const gameMode='killking',TICK_RATE=30,TILE=32;let gameTime=0,gameStarted=true,audioVolume=1,audioBackgroundVolume=1;
 let camera={x:-160,y:-160,zoom:1},viewW=320,viewH=320,renderDimensionMode='2d',renderer3dInstance=null;
 const offline=new OfflineAudioContext(2,48000*3,48000);window.AudioContext=function(){return offline;};
 window.fetch=()=>{throw Error('Unexpected audio download')};
@@ -9,7 +9,7 @@ window.fetch=()=>{throw Error('Unexpected audio download')};
 initAudio();if(!audioCtx)throw Error('Initialization failed');
 // Run silently with OfflineAudioContext. Open this page via the local server.
 playSound('builder_work',100*TILE,0);
-if(_audioFrameSoundCount!==0||_activeAudioVoices.size)throw Error('Distant event consumed budget');
+if(_activeAudioVoices.size)throw Error('Distant event consumed budget');
 const near2d=_getAudioSpatialState(2*TILE,0,12);
 renderDimensionMode='3d';renderer3dInstance={orbitYaw:Math.PI,orbitPitch:.92};
 const near3d=_getAudioSpatialState(2*TILE,0,12);
@@ -18,19 +18,67 @@ renderDimensionMode='2d';renderer3dInstance=null;
 const worker={};
 if(!_noteAmbientSoundTick(worker,'work',10)||_noteAmbientSoundTick(worker,'work',10))throw Error('Ambient throttle failed');
 audioEnabled=false;playSound('place');if(_activeAudioVoices.size)throw Error('Mute failed');audioEnabled=true;
+startBackgroundMusic();
 let count=0;
-for(const [type,recipe] of Object.entries(AUDIO_RECIPES)){
- const buffer=_generateEffectBuffer(type,'',0,recipe),d=buffer.getChannelData(0);
- if(!d.every(Number.isFinite)||Math.abs(d[0])>.0001||Math.abs(d[d.length-1])>.0001)throw Error(type+' invalid envelope');
+for(const type of [...Object.keys(AUDIO_WORLD),...Object.keys(AUDIO_GESTURES),...Object.keys(AUDIO_NOTICE)]){
  gameTime+=30;playSound(type,0,0);count++;
 }
 for(const reach of [4.5,12,24]){let previous=1;for(let d=0;d<=reach+1;d+=.01){let gain=_getAudioSpatialState(d*TILE,0,reach).gain;if(gain>previous+1e-8||previous-gain>.02)throw Error('Discontinuous falloff');previous=gain;}}
 if(_getAudioSpatialState(10*TILE,0,4.5).gain!==0||_getAudioSpatialState(10*TILE,0,24).gain<=0)throw Error('Reach mismatch');
-startBackgroundMusic();startLaserSound(0,0);_updateGeneratedAudioVoices();stopLaserSound();stopBackgroundMusic();
-const rendered=await offline.startRendering();let peak=0,sum=0;for(const value of rendered.getChannelData(0)){if(!Number.isFinite(value))throw Error('Invalid output');peak=Math.max(peak,Math.abs(value));sum+=value*value;}
+startLaserSound(0,0);stopLaserSound();
+const firstPulse=setInterval(()=>{},1);
+const breakAt=offline.suspend(.95), first=offline.startRendering();
+await breakAt;stopBackgroundMusic();await offline.resume();
+const rendered=await first.finally(()=>clearInterval(firstPulse));let peak=0,sum=0;for(const value of rendered.getChannelData(0)){if(!Number.isFinite(value))throw Error('Invalid output');peak=Math.max(peak,Math.abs(value));sum+=value*value;}
 if(peak<=.001||peak>=.98)throw Error('Output peak '+peak);
 if(_activeAudioVoices.size)throw Error('Leaked voices '+_activeAudioVoices.size);
-document.getElementById('result').textContent='PASS: '+count+' procedural recipes, smooth distance curves, different quiet/loud reach, loop lifecycle, no downloads, no clipping, all voices released. Peak '+peak.toFixed(3)+', RMS '+Math.sqrt(sum/rendered.length).toFixed(3);
+const battle=new OfflineAudioContext(2,48000*9,48000);
+audioCtx=null;window.AudioContext=function(){return battle;};initAudio();startBackgroundMusic();
+for(let tick=0;tick<5;tick++){
+ gameTime++;
+ for(let i=0;i<10000;i++)playSound('shoot_smg',0,0);
+ if(tick===0&&_activeAudioVoices.size!==2)throw Error('Volley masking');
+ for(const type of ['shoot_fire','shoot_ice','shoot_pistol','shoot_sniper','shoot_water','shoot_laser',
+     'shoot_sand_gun','shoot_elements','shoot_poison','attack_cast','melee_hit','impact','laser_tick'])
+     for(let i=0;i<2;i++)playSound(type,0,0);
+}
+if(_activeAudioVoices.size!==2)throw Error('Battle capacity');
+for(let i=0;i<100;i++)audioLocalOrder({action:'queueUnit'});
+if(_activeAudioVoices.size!==3)throw Error('Queue feedback');
+audioLocalOrder({action:'orderMany',mode:'attackMove'});
+playSound('build_complete',0,0);audioLocalOrder({action:'resizeUnitGroup',mode:'d2'});
+playSound('alert_damage',500*TILE,0);playSound('alert_king_damage',500*TILE,0);playSound('victory');
+if(!_audioCueTimes.has('queue_remove')||!_audioCueTimes.has('alert_king_damage'))throw Error('Missing local cues');
+if(_activeAudioVoices.size!==4)throw Error('Reserved voices '+_activeAudioVoices.size);
+// Keep headless virtual time advancing in small steps during the second render.
+const pulse=setInterval(()=>{},1);
+// Resume in blocks to exercise real audio-clock cooldowns and ended callbacks.
+const stops=Array.from({length:52},(_,i)=>battle.suspend(2.1+i*.1));
+const rendering=battle.startRendering();
+let births=0,deaths=0;
+for(let i=0;i<stops.length;i++){
+ await stops[i];
+ gameTime+=3;
+ if(i===51){stopBackgroundMusic();}
+ else if(i===50){
+   playSound('king_lost');playSound('defeat');
+   if(!_audioCueTimes.has('king_lost')||_audioCueTimes.has('defeat'))throw Error('Duplicate ending');
+ }else{
+   const before=_activeAudioVoices.size;
+   for(let j=1;j<=1000;j++)playSound('spawn_batch',undefined,undefined,j);
+   births+=_activeAudioVoices.size-before;
+   const next=_activeAudioVoices.size;
+   for(let j=0;j<1000;j++)playSound('unit_death',0,0);
+   deaths+=_activeAudioVoices.size-next;
+   playSound('shoot_ice',-32,0);playSound('shoot_fire',32,0);
+ }
+ await battle.resume();
+}
+const mix=await rendering.finally(()=>clearInterval(pulse));
+if(births!==1||deaths!==1)throw Error('Ambient density '+births+'/'+deaths);
+for(let c=0;c<2;c++)for(const x of mix.getChannelData(c))if(!(Math.abs(x)<.98))throw Error('Battle clipping');
+if(_activeAudioVoices.size)throw Error('Battle voices leaked');
+document.getElementById('result').textContent='PASS: '+count+' event types, 50k volley events, '+births+' production and '+deaths+' combat layer from 100k events, reserved cues, smooth distance curves, different quiet/loud reach, loop lifecycle, no downloads, no clipping, all voices released. Peak '+peak.toFixed(3)+', RMS '+Math.sqrt(sum/rendered.length).toFixed(3);
 }catch(e){document.getElementById('result').textContent='FAIL '+e.stack;}})();
 </script>
 

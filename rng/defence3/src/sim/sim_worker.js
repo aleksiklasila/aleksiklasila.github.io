@@ -224,7 +224,7 @@ function _simStubUi() {
     try { self.eval('SIM_LOOKS_DEFER = true'); } catch { }
     // (The page drops what it would not play or draw: a sound outside where it hears, an explosion's or a burst's
     // particles outside its view (both sent with 'view'). Nothing here is the simulation's state.)
-    self._simRecordSound = (type, x, y, sub) => { if (x === x && y === y && !(x >= _simListen[0] && x <= _simListen[2] && y >= _simListen[1] && y <= _simListen[3])) return; _simEv('s', 4, type, x, y, sub === undefined ? '' : sub); };
+    self._simRecordSound = (type, x, y, sub) => { if (Number.isFinite(x) && Number.isFinite(y) && !(x >= _simListen[0] && x <= _simListen[2] && y >= _simListen[1] && y <= _simListen[3])) return; _simEv('s', 4, type, x, y, sub === undefined ? '' : sub); };
     self._simRecordDamage = (target, amount, owner) => { if (SIM_DAMAGE_FLASH && _simIsRef(target)) _simEv('d', 3, target, amount, owner === undefined ? null : owner); };
     self._simRecordAlert = (target, dmg, owner) => { if (_simIsRef(target)) _simEv('h', 3, target, dmg, owner); };
     self._simRecordExplosion = (x, y, c, n) => { if (!_simInView(x, y)) return; _simEv('x', 4, x, y, c, n); };

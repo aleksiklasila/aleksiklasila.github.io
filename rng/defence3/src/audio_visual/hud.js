@@ -1618,6 +1618,7 @@ function bindInstantPress(el, handler, opts = null) {
         ev.preventDefault();
         ev.stopPropagation();
         handler(ev);
+        if (typeof audioButtonPress === 'function') audioButtonPress();
         // (A toggle: its new look at once, see infoTogglePressed.)
         infoTogglePressed(el);
     };
@@ -2111,6 +2112,7 @@ function updateBuildMenu() {
             bindInstantPress(div, () => {
                 if (!isBuildItemAvailable(key)) return;
                 selectedBuildItem = selectedBuildItem === key ? null : key;
+                if (typeof playSound === 'function') playSound(selectedBuildItem ? 'panel_open' : 'panel_close');
                 updateBuildMenu();
             });
             container.appendChild(div);
@@ -6354,6 +6356,7 @@ function setResearchPopupOpen(open) {
     let popup = document.getElementById('research-popup');
     if (!popup) return false;
     let wasOpen = !popup.classList.contains('hidden');
+    if (wasOpen !== open && gameStarted && typeof playSound === 'function') playSound(open ? 'panel_open' : 'panel_close');
     if (open) renderResearchPopupContent();
     popup.classList.toggle('hidden', !open);
     if (!open) {

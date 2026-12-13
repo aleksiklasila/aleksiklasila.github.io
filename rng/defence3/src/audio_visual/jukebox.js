@@ -1,7 +1,7 @@
 // The host orders only the shared link. Playback, position and volume are local.
 // This keeps the jukebox out of deterministic game state and avoids syncing media.
 const Jukebox = (() => {
-    const DEFAULT_VIDEO = '9JD2nH4M8Dc';
+    const DEFAULT_VIDEO = '4xDzrJKXOOY';
     let state = { videoId: DEFAULT_VIDEO, revision: 0 };
     let acceptedRevision = -1;
     let player = null, ready = false, started = false, loadedVideo = '';

@@ -323,6 +323,7 @@ function setSpawnBarCount(spec, target) {
         ch.sort((x, y) => x[0] - y[0]);
         // (Each changed building's length to have (set): the difference is taken when it runs.)
         const tick = queueAction({ action: 'spawnCounts', worker: !!spec.worker, set: true, tkz: actionIdsEncode(ch.map(x => x[0])), counts: ch.map(x => x[2]) });
+        if (Number.isFinite(tick) && typeof playSound === 'function') playSound(ch[0][1] > 0 ? 'queue_add' : 'queue_remove');
         // (Shown until the order's tick has run: localOrderShownAhead.)
         if (Number.isFinite(tick)) for (const e of noted) e.tick = Math.max(e.tick, tick);
     }

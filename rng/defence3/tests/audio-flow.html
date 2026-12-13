@@ -1,0 +1,77 @@
+<!doctype html><meta charset="utf-8"><title>Interaction and traffic mix</title>
+<pre id="result">Rendering</pre><input type="range" min="0" max="100">
+<script>
+const TICK_RATE=30,TILE=32,gameStarted=true,gameOver=false,gameTime=1,localPlayerId=0,
+    camera={x:-480,y:-270,zoom:1},viewW=960,viewH=540,renderDimensionMode='2d',
+    audioVolume=1,audioBackgroundVolume=0,selectedUnits=[{}],selectedEntities=[];
+const frame={renderBuckets:{columns:1,rows:1,head:[0],next:[1,2,-1]},
+    order:[0,1,2],id:[1,2,3],owner:[1,1,1],x:[160,160,160],px:[157,157,157],y:[0,0,0],py:[0,0,0]};
+function simClientCurrentUnitVis(){return frame}
+const ctx=new OfflineAudioContext(2,48000*23,48000);
+window.AudioContext=function(){return ctx};
+</script>
+<script src="audio-preview.js"></script>
+<script src="../src/audio_visual/audio.js"></script>
+<script>
+(async()=>{
+    const pulse=setInterval(()=>{},1);
+    try {
+        initAudio();
+        startBackgroundMusic();
+        const slider=document.querySelector('input');
+        const times=[];
+        for(let i=0;i<8;i++)times.push(.25+i*.25);
+        for(let i=0;i<20;i++)times.push(2.25+i*.125);
+        for(let i=0;i<121;i++)times.push(4.75+i/60);
+        for(let i=0;i<29;i++)times.push(8+i*.125);
+        times.push(15.5,17.5,17.75,18,18.25,18.5,21.5);
+        const stops=times.map(t=>ctx.suspend(t)), rendered=ctx.startRendering();
+        let first;
+        for(let i=0;i<times.length;i++){
+            await stops[i];
+            if(i<8)audioSelection();
+            else if(i<28)audioLocalOrder({action:'setRallyMany'});
+            else if(i<149){
+                if(i===28)slider.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));
+                slider.value=Math.round(50+49*Math.sin((i-28)*.14));
+                slider.dispatchEvent(new Event('input',{bubbles:true}));
+                if(i===148)slider.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}));
+            }else if(i>=178){
+                if(i===178){
+                    if(!_audioCueTimes.has('slide'))throw Error('Missing slide');
+                    startBackgroundMusic();
+                }
+                else if(i===184)stopBackgroundMusic();
+                else _openMatchPad(1);
+                if(_activeAudioVoices.size!==1)throw Error('Pad voice count');
+            }else{
+                if(i===149)stopBackgroundMusic();
+                if(i===150)frame.owner.fill(0);
+                audioCameraUpdate(times[i]*1000);
+                if(i===149&&_trafficVoice)throw Error('Hidden traffic audible');
+            }
+            if(!i)first=_gestureVoice;
+            if(i===148&&(_padInputAt<6.65||_gestureVoice.source.playbackRate.value>1.01))throw Error('Missing slider sweep');
+            if(i<149&&(!first||_gestureVoice!==first||!_matchPad||_activeAudioVoices.size!==2))throw Error('Restart at '+i);
+            await ctx.resume();
+        }
+        const mix=await rendered, left=mix.getChannelData(0), right=mix.getChannelData(1);
+        if(location.search==='?preview'){audioPreview(mix);return}
+        const rms=(data,start,n)=>{let sum=0;for(let i=start;i<start+n;i++)sum+=data[i]*data[i];return Math.sqrt(sum/n)};
+        let min=1,max=0,step=0;
+        for(let i=19200;i<320000;i+=1200){
+            const v=rms(left,i,1200);min=Math.min(v,min);max=Math.max(v,max);
+        }
+        for(let i=1;i<left.length;i++)step=Math.max(step,Math.abs(left[i]-left[i-1]));
+        const traffic=rms(right,9*48000,48000);
+        if(!(min>.002&&max<.1&&step<.05))throw Error('Flow '+[min,max,step]);
+        if(!(traffic>.002&&traffic<.03&&traffic>rms(left,9*48000,48000)))throw Error('Traffic '+traffic);
+        const idle=rms(left,17*48000,22000), open=rms(left,18*48000,24000);
+        if(!(idle>.0004 && open>idle*1.35 && open<.015 && rms(left,22.5*48000,12000)===0))
+            throw Error('Pad fade '+[idle,open]);
+        if(_activeAudioVoices.size)throw Error('Leaked voices '+_activeAudioVoices.size);
+        document.querySelector('pre').textContent='PASS one gesture voice, 25ms RMS range '+min.toFixed(4)+' to '+max.toFixed(4)+', max sample step '+step.toFixed(4)+', traffic RMS '+traffic.toFixed(4)+', pad '+idle.toFixed(4)+' to '+open.toFixed(4);
+    }catch(e){document.querySelector('pre').textContent='FAIL '+e.stack}
+    finally{clearInterval(pulse)}
+})();
+</script>

@@ -3,13 +3,11 @@
 // AUDIO ENGINE
 // ============================================================
 let audioCtx = null;
-let masterGain = null;
+let masterGain = null, worldGain = null, worldTone = null;
 let audioEnabled = true;
-let _laserAudioNodes = null; // {osc, gain} for sustained laser buzz
-let _laserAudioActive = false;
 let _damageAlertTimer = 0;
 let _kingDamageAlertTimer = 0;
-let _bgMusicNodes = null;
+let _matchPad = null, _padBuffer = null, _padWanted = false, _padAt = -Infinity;
 // Audio playback is independent of model movement and height.
 const AUDIO_MASTER_GAIN_MIN = 0;
 const AUDIO_MASTER_GAIN_MAX = 0.85;
@@ -17,7 +15,7 @@ const AUDIO_AMBIENT_WORK_MIN_TICKS = 10;
 let CONTROL_GROUP_ALERT_TICKS = Math.floor(TICK_RATE * 2.2);
 let MAP_ALERT_DURATION = Math.floor(TICK_RATE * 1.8);
 let MAP_KING_ALERT_DURATION = Math.floor(TICK_RATE * 2.6);
-let _audioTypeBurstState = Object.create(null);
+
 
 function applyTimingConfig(nextTickRate, nextPipelineMin) {
     let tps = Number.isFinite(nextTickRate) ? Math.floor(nextTickRate) : TICK_RATE;
@@ -435,6 +433,7 @@ function handleControlGroupKey(num, assignMode) {
             subSnap[key] = activeSubGroups[key] !== false;
         }
         controlGroups[num] = { units: unitsSnap, entities: entitiesSnap, activeSubGroups: subSnap };
+        playSound('group_set');
         ensureControlGroupAlertState(num);
     } else if (controlGroups[num]) {
         let grp = getControlGroupSnapshot(num);
@@ -443,6 +442,7 @@ function handleControlGroupKey(num, assignMode) {
         selectedEntities = grp.entities.filter(e => e && !(e.energy !== undefined && e.energy <= 0));
         activeSubGroups = { ...(grp.activeSubGroups || {}) };
         controlGroups[num] = { units: selectedUnits, entities: selectedEntities, activeSubGroups: { ...activeSubGroups } };
+        audioSelection();
         updateInfoPanel();
     }
     updateControlGroupBar();
@@ -463,6 +463,7 @@ function handlePopupControlGroupKey(key, assignMode) {
             let gk = getEntityGroupKey(e);
             subSnap[gk] = activeSubGroups[gk] !== false;
         }
+        playSound('group_set');
         popupControlGroups[key] = { units: unitsSnap, entities: entitiesSnap, activeSubGroups: subSnap };
         updateControlGroupBar();
         return;
@@ -486,19 +487,37 @@ function initAudio() {
     if (audioCtx) return;
     try {
         audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        _trafficBuffer = _trafficBed();
+        _trafficVoice = null;
+        _industryAt = -Infinity;
+        _gestureBuffer = _makeGestureBuffer();
+        _gestureVoice = null;
+        _audioLastRoutine = _lastSlide = -Infinity;
         masterGain = audioCtx.createGain();
+        worldGain = audioCtx.createGain();
+        // Ambient layers and positional effects share one sweep. Warnings
+        // and results go directly to the master so they stay intelligible.
+        worldTone = audioCtx.createBiquadFilter();
+        worldTone.type = 'lowpass';
+        worldTone.Q.value = -.5;
+        worldTone.frequency.value = 3400;
+        worldGain.connect(worldTone);
+        worldTone.connect(masterGain);
         applyAudioSettings();
         // A gentle bus compressor keeps overlapping battles from becoming harsh.
         let compressor = audioCtx.createDynamicsCompressor();
-        compressor.threshold.value = -20;
-        compressor.knee.value = 18;
+        compressor.threshold.value = -29;
+        compressor.knee.value = 14;
         compressor.ratio.value = 3;
         compressor.attack.value = .012;
-        compressor.release.value = .22;
+        compressor.release.value = .34;
         masterGain.connect(compressor);
-        compressor.connect(audioCtx.destination);
+        // Compensate for the Web Audio compressor's automatic makeup gain.
+        const output = audioCtx.createGain();
+        output.gain.value = .60;
+        compressor.connect(output);
+        output.connect(audioCtx.destination);
     } catch (e) { audioCtx = null; }
-    if (audioCtx && _audioPrewarmWanted && gameStarted) audioPrewarmMatch();
 }
 
 function applyAudioSettings() {
@@ -508,244 +527,36 @@ function applyAudioSettings() {
     volume = Math.max(0, Math.min(1, volume));
     let shapedVolume = Math.pow(volume, 0.8);
     masterGain.gain.setTargetAtTime(audioEnabled ? AUDIO_MASTER_GAIN_MIN + (AUDIO_MASTER_GAIN_MAX - AUDIO_MASTER_GAIN_MIN) * shapedVolume : 0, audioCtx.currentTime, .04);
-    _applyBackgroundMusicVolume();
+    if (!audioEnabled || !volume) {
+        _stopGeneratedVoice(_matchPad, .25);
+        _matchPad = null;
+    } else _startMatchPad();
 }
 
-function _getBackgroundMusicTargetGain() {
-    let volume = Number.isFinite(audioBackgroundVolume) ? audioBackgroundVolume : 1;
-    volume = Math.max(0, Math.min(1, volume));
-    return 0.24 * Math.pow(volume, 0.8);
+function audioSelection() {
+    if (selectedUnits.length) playSound(selectedUnits.length > 1 ? 'select_group' : 'select_unit');
+    else if (selectedEntities.length) playSound('select_site');
 }
 
-function _applyBackgroundMusicVolume() {
-    if (typeof Jukebox !== 'undefined') Jukebox.applyVolume();
-    if (!audioCtx || !_bgMusicNodes || !_bgMusicNodes.gain) return;
-    _bgMusicNodes.volume = _getBackgroundMusicTargetGain();
-    _bgMusicNodes.gain.gain.setTargetAtTime(_bgMusicNodes.volume, audioCtx.currentTime, .12);
-}
-
-// Per-frame global audio source cap: reset each game tick
-let _audioFrameSoundCount = 0;
-let _audioFrameSoundTick = -1;
-const AUDIO_MAX_SOUNDS_PER_FRAME = 6;
-
-// Throttle rules: [maxPerWindow, windowTicks]
-const _audioTypeThrottle = {
-    builder_work:      [3, 6],
-    collector_work:    [3, 8],
-    astar_work:        [2, 8],
-    salvager_work:     [3, 8],
-    heal_tick:         [3, 6],
-    research_tick:     [3, 6],
-    gold_collected:    [3, 6],
-    astar_collected:   [2, 6],
-    salvage_collected: [2, 6],
-    melee_hit:         [4, 4],
-    attack_swing:      [4, 4],
-    attack_cast:       [4, 4],
-    impact:            [4, 4],
-};
-
-function _canPlaySoundTypeNow(type) {
-    let normalizedType = String(type || '').trim();
-    if (!normalizedType) return false;
-
-    // Global per-frame cap
-    let tick = Number.isFinite(gameTime) ? gameTime : 0;
-    if (tick !== _audioFrameSoundTick) {
-        _audioFrameSoundCount = 0;
-        _audioFrameSoundTick = tick;
+function audioLocalOrder(a) {
+    switch (a.action === 'orderMany' ? a.mode : a.action) {
+        case 'move': case 'workerAssign': return playSound('order_move');
+        case 'attackMove': case 'attack': case 'attackBuilding': case 'towerTarget': return playSound('order_attack');
+        case 'stop': case 'hold': return playSound('order_stop');
+        case 'resizeUnitGroup': return playSound(a.mode === 'x2' ? 'queue_add' : 'queue_remove');
+        case 'killUnit': return playSound('queue_remove');
+        case 'setRally': case 'setRallyMany': return playSound('rally');
+        case 'shrineDrain': return playSound(a.on ? 'toggle_on' : 'toggle_off');
+        case 'queueUnit': return playSound('queue_add');
+        case 'buyResearch': return playSound('research_buy');
+        case 'setSalvage': return playSound(a.marked ? 'queue_remove' : 'toggle_on');
+        case 'setToggleMany': case 'setAutoUpgrade': case 'setAutoResearch':
+        case 'setBuildEnabled': case 'setQueueEnabled': case 'setAutoStack':
+            return playSound(a.enabled ? 'toggle_on' : 'toggle_off');
     }
-    if (_audioFrameSoundCount >= AUDIO_MAX_SOUNDS_PER_FRAME) return false;
-
-    let throttle = _audioTypeThrottle[normalizedType];
-    if (throttle) {
-        let [maxCount, windowTicks] = throttle;
-        let state = _audioTypeBurstState[normalizedType];
-        if (!state || tick - state.windowStartTick >= windowTicks) {
-            _audioTypeBurstState[normalizedType] = { windowStartTick: tick, count: 1 };
-        } else if (state.count >= maxCount) {
-            return false;
-        } else {
-            state.count++;
-        }
-    }
-
-    _audioFrameSoundCount++;
-    return true;
 }
 
-// Procedural sound recipes: [frequency, ending frequency, seconds, noise mix,
-// brightness Hz, volume, reach in tiles, pulse count]. No downloaded samples.
-const AUDIO_RECIPES = {
-    shoot_generic: [150,65,.23,.55,1100,.19,12,1],
-    shoot_pistol: [180,70,.20,.50,1250,.18,12,1],
-    shoot_smg: [145,80,.26,.58,1400,.15,11,3],
-    shoot_sniper: [100,38,.52,.65,1050,.27,23,1],
-    shoot_fire: [95,42,.58,.82,850,.22,18,1],
-    shoot_water: [245,100,.32,.56,1050,.15,10,2],
-    shoot_poison: [155,95,.40,.33,650,.14,9,3],
-    shoot_ice: [340,210,.34,.24,1500,.14,11,2],
-    shoot_sand_gun: [125,65,.38,.87,700,.17,12,2],
-    shoot_elements: [220,140,.48,.28,1250,.18,15,3],
-    shoot_watch_tower: [280,190,.22,.08,1000,.11,8,2],
-    shoot_laser: [190,110,.38,.10,900,.14,14,1],
-    laser_tick: [140,105,.28,.10,700,.10,13,1],
-    melee_hit: [135,55,.19,.52,850,.12,7,1],
-    attack_swing: [105,48,.16,.72,950,.075,7,1],
-    attack_cast: [260,125,.24,.18,1450,.075,9,2],
-    weapon_sword: [145,62,.18,.48,1350,.08,7,1],
-    weapon_axe: [92,38,.28,.70,820,.10,8,1],
-    weapon_hammer: [74,34,.31,.80,680,.11,8,1],
-    weapon_daggers: [210,105,.13,.38,1650,.065,6,2],
-    impact: [115,45,.22,.65,750,.12,8,1],
-    mine_explode: [75,30,.85,.88,700,.27,24,1],
-    unit_death: [160,48,.45,.32,700,.13,9,1],
-    building_destroyed: [85,28,.95,.85,600,.25,22,3],
-    place: [190,115,.22,.28,950,.12,7,1],
-    cant_place: [180,130,.30,.02,600,.12,6,2],
-    builder_work: [160,85,.20,.60,650,.075,4.5,2],
-    collector_work: [215,145,.24,.22,1050,.07,4.5,2],
-    astar_work: [330,210,.34,.08,1650,.07,5,3],
-    salvager_work: [120,72,.26,.78,1150,.075,4.5,4],
-    heal_tick: [240,300,.48,.02,1000,.075,5,2],
-    research_tick: [190,285,.42,.05,1100,.075,5,3],
-    gold_collected: [260,330,.34,.06,1300,.10,6,2],
-    astar_collected: [220,350,.46,.02,1200,.10,6,3],
-    salvage_collected: [180,240,.28,.35,850,.09,5,2],
-    build_complete: [196,294,.65,.04,1300,.13,10,3],
-    upgrade_complete: [220,330,.78,.02,1400,.14,11,4],
-    alert_damage: [196,165,.45,.04,850,.12,15,2],
-    alert_king_damage: [220,147,.68,.04,850,.17,20,3],
-    victory: [196,392,1.8,.01,1400,.17,16,5],
-    defeat: [220,98,1.7,.03,850,.14,16,4]
-};
-const _generatedAudioBuffers = new Map();
 const _activeAudioVoices = new Set();
-const AUDIO_MAX_ACTIVE_VOICES = 32;
-let _audioVariation = 0;
-
-function _audioHash(text) {
-    let h = 2166136261;
-    for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
-    return h >>> 0;
-}
-
-function _getSoundRecipe(type, subtype = '') {
-    let recipe = AUDIO_RECIPES[type] || AUDIO_RECIPES.shoot_generic;
-    if (type === 'attack_swing') {
-        recipe = /boss/.test(subtype) ? AUDIO_RECIPES.weapon_axe
-            : /tank/.test(subtype) ? AUDIO_RECIPES.weapon_hammer
-                : /fast/.test(subtype) ? AUDIO_RECIPES.weapon_daggers
-                    : AUDIO_RECIPES.weapon_sword;
-    } else if (type === 'attack_cast') {
-        let element = String(subtype).replace('_resistant', '');
-        let elementalWeapon = AUDIO_RECIPES['shoot_' + element];
-        if (elementalWeapon) {
-            recipe = elementalWeapon.slice();
-            recipe[2] *= .72; recipe[5] *= .55; recipe[6] *= .7;
-        }
-    }
-    let profile = recipe.slice();
-    if (subtype) {
-        // Use the same elemental palette for impacts, with a shorter, duller tail.
-        let element = String(subtype).replace('_resistant', '');
-        let elemental = AUDIO_RECIPES['shoot_' + element];
-        if ((type === 'melee_hit' || type === 'impact') && elemental) {
-            profile = elemental.slice();
-            profile[2] *= .65; profile[4] *= .72; profile[5] *= .65; profile[6] *= .65;
-        }
-        let weight = /tank|boss|king|snake/.test(subtype) ? .70 : /fast|scout|flying/.test(subtype) ? 1.15 : 1;
-        let variation = .94 + (_audioHash(subtype) % 13) / 100;
-        profile[0] *= weight * variation; profile[1] *= weight * variation;
-        if (weight < 1) { profile[2] *= 1.2; profile[5] *= 1.15; profile[6] *= 1.3; }
-    }
-    return profile;
-}
-
-const AUDIO_BUFFER_CACHE = 512;
-// A sound's buffer for a play now: its variant's when made; else another variant's of the same sound (made already),
-// its own queued for an idle task (_audioMakeLater); else made now (the sound's first play).
-const _audioMakeQueue = [], _audioMakeQueued = new Set();
-let _audioMakeTimer = 0;
-function _effectBufferNow(type, subtype, variant, recipe) {
-    const key = type + ':' + subtype + ':' + variant;
-    if (_generatedAudioBuffers.has(key)) return _generateEffectBuffer(type, subtype, variant, recipe);
-    for (let d = 1; d < 3; d++) {
-        const v = (variant + d) % 3, other = type + ':' + subtype + ':' + v;
-        if (!_generatedAudioBuffers.has(other)) continue;
-        if (!_audioMakeQueued.has(key)) { _audioMakeQueued.add(key); _audioMakeQueue.push([type, subtype, variant, recipe]); _audioMakeLater(); }
-        return _generateEffectBuffer(type, subtype, v, recipe);
-    }
-    return _generateEffectBuffer(type, subtype, variant, recipe);
-}
-// The match's sounds, one variant each (the others are made from a play: _effectBufferNow), queued for idle tasks at
-// the match's start: a sound's first play made its buffer on that frame (2-3 ms each, a battle's first seconds tens
-// of them). Every recipe without a subtype; the unit sounds by every unit type, impacts by every projectile type.
-// (Without an audio context yet: when one is made, initAudio.)
-let _audioPrewarmWanted = false;
-function audioPrewarmMatch() {
-    if (!audioCtx) { _audioPrewarmWanted = true; return; }
-    _audioPrewarmWanted = false;
-    const want = (type, sub) => {
-        const key = type + ':' + sub + ':0';
-        if (_generatedAudioBuffers.has(key) || _audioMakeQueued.has(key)) return;
-        _audioMakeQueued.add(key); _audioMakeQueue.push([type, sub, 0, _soundRecipeKept(type, sub)]);
-    };
-    for (const type in AUDIO_RECIPES) want(type, '');
-    const units = typeof BASE_UNIT_STATS !== 'undefined' ? Object.keys(BASE_UNIT_STATS) : [];
-    for (const u of units) for (const type of ['unit_death', 'attack_swing', 'attack_cast', 'melee_hit']) want(type, u);
-    if (typeof projTypeName === 'function') { projTypeName(0); for (const p of (_projTypeNames || [])) want('impact', p); }
-    _audioMakeLater();
-}
-function _audioMakeLater() {
-    if (_audioMakeTimer || !_audioMakeQueue.length) return;
-    const run = () => {
-        _audioMakeTimer = 0;
-        const job = _audioMakeQueue.shift();
-        if (job) { _audioMakeQueued.delete(job[0] + ':' + job[1] + ':' + job[2]); if (audioCtx) _generateEffectBuffer(job[0], job[1], job[2], job[3]); }
-        _audioMakeLater();
-    };
-    _audioMakeTimer = typeof requestIdleCallback === 'function' ? requestIdleCallback(run, { timeout: 500 }) : setTimeout(run, 16);
-}
-function _generateEffectBuffer(type, subtype, variant, recipe) {
-    let key = type + ':' + subtype + ':' + variant;
-    let cached = _generatedAudioBuffers.get(key);
-    if (cached) {
-        // Least recently used eviction: a hit moves the buffer to the end, so
-        // sounds in constant use are never regenerated mid-battle.
-        _generatedAudioBuffers.delete(key);
-        _generatedAudioBuffers.set(key, cached);
-        return cached;
-    }
-    let [frequency, endFrequency, duration, noiseMix, cutoff, , , pulses] = recipe;
-    let rate = audioCtx.sampleRate;
-    let buffer = audioCtx.createBuffer(1, Math.ceil(duration * rate), rate);
-    let data = buffer.getChannelData(0), seed = _audioHash(key) || 1;
-    let phase = 0, filteredNoise = 0, filtered = 0;
-    let toneOffset = 1 + (variant - 1) * .025;
-    let filterAmount = 1 - Math.exp(-2 * Math.PI * cutoff / rate);
-    for (let i = 0; i < data.length; i++) {
-        let time = i / rate, progress = time / duration;
-        let pulse = (time * pulses / duration) % 1;
-        let envelope = Math.min(1, time / .012) * Math.pow(1 - progress, 1.7);
-        envelope *= pulses > 1 ? Math.pow(Math.sin(Math.PI * pulse), 2) : 1;
-        let pitch = frequency * Math.pow(endFrequency / frequency, progress) * toneOffset;
-        phase += 2 * Math.PI * pitch / rate;
-        // Local PRNG never consumes the game's random stream.
-        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-        filteredNoise += filterAmount * ((seed / 2147483648 - 1) - filteredNoise);
-        let tone = Math.sin(phase) * .82 + Math.sin(phase * 2) * .12;
-        let sample = tone * (1 - noiseMix) + filteredNoise * noiseMix * 1.8;
-        filtered += filterAmount * (sample - filtered);
-        data[i] = filtered * envelope * .8;
-    }
-    // Bounded even for custom/modded unit names; active sources retain their buffer. (512: the sound types of a match's
-    // unit types, three variants each; 192 was passed in a battle, and the evicted ones were made again on the frame.)
-    if (_generatedAudioBuffers.size >= AUDIO_BUFFER_CACHE) _generatedAudioBuffers.delete(_generatedAudioBuffers.keys().next().value);
-    _generatedAudioBuffers.set(key, buffer);
-    return buffer;
-}
 
 function _getAudioSpatialState(worldX, worldY, reach = 12) {
     if (!gameStarted || !Number.isFinite(worldX) || !Number.isFinite(worldY) || !camera || !(camera.zoom > 0)) {
@@ -760,48 +571,136 @@ function _getAudioSpatialState(worldX, worldY, reach = 12) {
     // cutoff.
     let viewScale = typeof getViewZoomAt === 'function' ? getViewZoomAt(worldX, worldY) : camera.zoom;
     let zoomDistance = Math.max(0, Math.max(viewW, viewH) / Math.max(0.01, viewScale) / TILE - 12) * .06;
+    // Ease attenuation inside the view while preserving the original zero at maximum reach.
     let distance = Math.hypot(dx, dy, zoomDistance);
     let normalized = distance / Math.max(1, reach);
+    normalized *= Math.min(1, .52 + .48 * normalized);
     let edge = Math.max(0, 1 - normalized * normalized);
-    let gain = edge * edge / (1 + 3 * normalized * normalized);
+    let gain = edge * edge / (1 + normalized * normalized);
     let yaw = renderDimensionMode === '3d' && renderer3dInstance ? Number(renderer3dInstance.orbitYaw) || 0 : 0;
     let right = dx * Math.cos(yaw) - dy * Math.sin(yaw);
     let pan = Math.tanh(right / Math.max(3, width / TILE * .35)) * .8;
     return { gain, pan, cutoff: 700 + 2100 / (1 + normalized * normalized * 4) };
 }
 
-function _createGeneratedVoice(buffer, volume, worldX, worldY, reach, loop = false) {
-    let spatial = _getAudioSpatialState(worldX, worldY, reach);
-    let source = audioCtx.createBufferSource(); source.buffer = buffer; source.loop = loop;
+function _createGeneratedVoice(buffer, spatial, speed = 1, bus = worldGain) {
+    const source = audioCtx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    if (source.playbackRate) source.playbackRate.value = speed;
     let gain = audioCtx.createGain(); gain.gain.value = 0;
     let filter = audioCtx.createBiquadFilter(); filter.type = 'lowpass'; filter.Q.value = .5;
     filter.frequency.value = spatial.cutoff;
     let panner = audioCtx.createStereoPanner ? audioCtx.createStereoPanner() : null;
-    source.connect(filter); filter.connect(gain);
-    if (panner) { panner.pan.value = spatial.pan; gain.connect(panner); panner.connect(masterGain); }
-    else gain.connect(masterGain);
-    let voice = { source, gain, filter, panner, volume, worldX, worldY, reach, loop, stopping: false };
-    gain.gain.setTargetAtTime(volume * spatial.gain, audioCtx.currentTime, loop ? .15 : .008);
+    let focus = null;
+    if (buffer === _gestureBuffer) {
+        // One moving EQ band for the entire interaction run. Low frequencies
+        // stay in phase with the underlying pad while the keys come forward.
+        focus = audioCtx.createBiquadFilter();
+        focus.type = 'peaking';
+        focus.Q.value = 2.2;
+        focus.gain.value = 0;
+        source.connect(focus);
+        focus.connect(filter);
+    } else source.connect(filter);
+    filter.connect(gain);
+    if (panner) { panner.pan.value = spatial.pan; gain.connect(panner); panner.connect(bus); }
+    else gain.connect(bus);
+    const voice = { source, gain, filter, focus, panner, stopping: false };
     _activeAudioVoices.add(voice);
     source.onended = () => {
+        if (_trafficVoice === voice) _trafficVoice = null;
+        if (_gestureVoice === voice) _gestureVoice = null;
         _activeAudioVoices.delete(voice);
         source.disconnect(); filter.disconnect(); gain.disconnect();
+        if (focus) focus.disconnect();
         if (panner) panner.disconnect();
     };
-    source.start();
+    const offset = buffer === _gestureBuffer ? Math.max(0, audioCtx.currentTime - _phraseStart) % buffer.duration : 0;
+    source.start(0, offset);
     return voice;
 }
 
-function _updateGeneratedAudioVoices() {
-    if (!audioCtx) return;
-    for (let voice of _activeAudioVoices) {
-        if (voice.stopping || voice === _bgMusicNodes) continue;
-        let spatial = _getAudioSpatialState(voice.worldX, voice.worldY, voice.reach);
-        let time = audioCtx.currentTime;
-        voice.gain.gain.setTargetAtTime(audioEnabled ? voice.volume * spatial.gain : 0, time, .075);
-        voice.filter.frequency.setTargetAtTime(spatial.cutoff, time, .10);
-        if (voice.panner) voice.panner.pan.setTargetAtTime(spatial.pan, time, .08);
+// Sample the page's already spatially grouped presentation data. Nine nearby
+// cells, four taps each, regardless of army size. Only friendly movement can
+// contribute, so an unseen enemy cannot give its location away.
+let _trafficVoice = null, _trafficBuffer, _trafficUntil = 0, _industryAt = -Infinity;
+function _trafficBed() {
+    // Layer low air, rolling gravel and a softer band of water-like rustle.
+    const n = 36000, buffer = audioCtx.createBuffer(1, n, 12000);
+    const d = buffer.getChannelData(0);
+    let seed = 121, air = 0, gravel = 0, water = 0, swell = 0;
+    for (let i = 0; i < n; i++) {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        d[i] = seed / 2147483648 - 1;
     }
+    for (let i = -n; i < n; i++) {
+        const x = d[i < 0 ? i + n : i];
+        water += .57 * (x - water);
+        gravel += .17 * (water - gravel);
+        air += .046 * (gravel - air);
+        swell += .0013 * (air - swell);
+        if (i >= 0) d[i] = (gravel - air) * (.93 + 12 * swell) + .25 * (water - gravel) + .56 * (air - swell);
+    }
+    return buffer;
+}
+
+function _audioTraffic(yaw) {
+    const t = audioCtx.currentTime;
+    const frame = typeof simClientCurrentUnitVis === 'function' && simClientCurrentUnitVis();
+    const cells = frame && frame.renderBuckets;
+    let weight = 0, side = 0;
+    const industry = Math.max(0, 1 - (t - _industryAt) / 2.4);
+    if (cells && frame.order && frame.renderMovingCount !== 0) {
+        const x = (camera.x + viewW / camera.zoom * .5) / TILE;
+        const y = (camera.y + viewH / camera.zoom * .5) / TILE;
+        const bx = Math.floor(x / 16), by = Math.floor(y / 16);
+        const cos = Math.cos(yaw), sin = Math.sin(yaw);
+        for (let j = Math.max(0, by - 1); j <= by + 1 && j < cells.rows; j++) {
+            for (let i = Math.max(0, bx - 1); i <= bx + 1 && i < cells.columns; i++) {
+                let k = cells.head[j * cells.columns + i];
+                for (let tap = 0; tap < 4 && k >= 0; tap++, k = cells.next[k]) {
+                    const s = frame.order[k];
+                    if (frame.owner[s] !== localPlayerId || frame.id[s] < 0) continue;
+                    const dx = frame.x[s] / TILE - x, dy = frame.y[s] / TILE - y;
+                    const vx = frame.x[s] - frame.px[s], vy = frame.y[s] - frame.py[s];
+                    const near = Math.max(0, 1 - (dx*dx + dy*dy) / 400);
+                    const w = near * near * Math.min(1, (vx*vx + vy*vy) / 3);
+                    weight += w;
+                    side += w * (dx*cos - dy*sin);
+                }
+            }
+        }
+    }
+    const traffic = weight / (weight + 2);
+    if (traffic + industry < .01) return; // the last scheduled fade finishes on its own
+    let voice = _trafficVoice;
+    if (!voice || t >= _trafficUntil) {
+        voice = _trafficVoice = _createGeneratedVoice(_trafficBuffer, { gain: 1, pan: 0, cutoff: 560 }, .85);
+    }
+    _openMatchPad(Math.max(traffic, industry * .6), 'world');
+    const height = Math.min(1, 50 * TILE * camera.zoom / Math.max(viewW, viewH));
+    const level = (.048 * Math.sqrt(traffic) + .032 * industry) * (.55 + .45 * height);
+    const gain = voice.gain.gain;
+    gain.cancelScheduledValues(t);
+    gain.setTargetAtTime(level, t, .32);
+    gain.setTargetAtTime(0, t + .18, .45);
+    voice.filter.frequency.setTargetAtTime(375 + 430 * height + 290 * traffic, t, .45);
+    voice.source.playbackRate.setTargetAtTime(.72 + .35 * traffic + .09 * industry, t, .55);
+    if (voice.panner) voice.panner.pan.setTargetAtTime(.66 * Math.tanh(side / (6 * weight + .1)), t, .32);
+    _trafficUntil = t + 3.6;
+    voice.source.stop(_trafficUntil);
+}
+
+// Pans for actions come from their current event positions. Sample sustained
+// movement separately, including when the camera is stationary.
+let _audioCameraAt = -Infinity;
+function audioCameraUpdate(now) {
+    if (!audioCtx || !audioEnabled || !audioVolume || now - _audioCameraAt < 100) return;
+    _audioCameraAt = now;
+    if (!gameStarted || gameOver || !camera) return;
+    const orbit = renderDimensionMode === '3d' && renderer3dInstance;
+    _audioTraffic(orbit && orbit.orbitYaw || 0);
 }
 
 function _stopGeneratedVoice(voice, fade = .15) {
@@ -822,30 +721,7 @@ function _noteAmbientSoundTick(target, key, cooldownTicks = AUDIO_AMBIENT_WORK_M
     return true;
 }
 
-// A type and subtype's recipe (a pure function of them), kept: a big
-// fight replays thousands of sound events a tick, each made its recipe anew
-// (copies, patterns, hashes) before the caps below turned nearly all away.
-// (By type, then subtype: no key string made a call, which with its
-// hashing was a fifth of a zoomed-out page's main thread at 4M units.)
-const _soundRecipes = new Map();
-let _soundRecipeCount = 0;
-function _soundRecipeKept(type, subtype) {
-    let m = _soundRecipes.get(type);
-    if (m === undefined) _soundRecipes.set(type, m = new Map());
-    let r = m.get(subtype);
-    if (r === undefined) {
-        if (++_soundRecipeCount > 1024) { _soundRecipes.clear(); _soundRecipeCount = 1; _soundRecipes.set(type, m = new Map()); }
-        m.set(subtype, r = _getSoundRecipe(type, subtype));
-    }
-    return r;
-}
-
-// Where a sound can be heard at all: within AUDIO_REACH_MAX tiles (the
-// longest reach of any recipe, AUDIO_RECIPES[6] with a light unit's 1.3) of
-// the point looked at, and not at all when the view is so far out that the
-// zoom's distance alone is past it (_getAudioSpatialState). Worked out every
-// AUDIO_LISTEN_MS: each of a big fight's thousands of sound events a tick is
-// turned away by a few compares before its recipe and spatial state.
+// A conservative view box shared with the event producer.
 const AUDIO_REACH_MAX = 32, AUDIO_LISTEN_MS = 50;
 let _audioListenAt = -Infinity, _audioSilent = false;
 const _audioListen = [0, 0, 0, 0];
@@ -887,58 +763,334 @@ function _audioMayHear(worldX, worldY) {
     return worldX >= _audioListen[0] && worldX <= _audioListen[2] && worldY >= _audioListen[1] && worldY <= _audioListen[3];
 }
 
-function playSound(type, worldX, worldY, subtype = '') {
-    if (!audioCtx || !audioEnabled) return;
-    // (Turned away anyway once this tick's sounds or the voices are full:
-    // _canPlaySoundTypeNow, below. Checked first, without its counting.)
-    if (_activeAudioVoices.size >= AUDIO_MAX_ACTIVE_VOICES) return;
-    if (_audioFrameSoundTick === (Number.isFinite(gameTime) ? gameTime : 0) && _audioFrameSoundCount >= AUDIO_MAX_SOUNDS_PER_FRAME) return;
-    if (!_audioMayHear(worldX, worldY)) return;
-    let recipe = _soundRecipeKept(type, subtype);
-    let spatial = _getAudioSpatialState(worldX, worldY, recipe[6]);
-    // Cull only below -80 dB of full-scale output, after a smooth zero-slope fade.
-    // Inaudible/offscreen events do not consume the audible event budget.
-    if (spatial.gain * recipe[5] < .0001) return;
-    if (_activeAudioVoices.size >= AUDIO_MAX_ACTIVE_VOICES || !_canPlaySoundTypeNow(type)) return;
-    // (A suspended context asked to resume by a sound that plays, not by every event: a promise each.)
-    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
-    let buffer = _effectBufferNow(type, subtype, (_audioVariation++) % 3, recipe);
-    _createGeneratedVoice(buffer, recipe[5], worldX, worldY, recipe[6]);
+// Generic feedback for buttons whose handler did not already produce a specific cue.
+function audioButtonPress() {
+    if (!gameStarted || !audioCtx || audioCtx.currentTime - _audioLastRoutine < .075) return;
+    playSound('ui_press');
 }
+const _audioCueTimes = new Map();
 
-function _generateLaserLoopBuffer() {
-    let key = 'generated_laser';
-    if (_generatedAudioBuffers.has(key)) return _generatedAudioBuffers.get(key);
-    // Integer cycles make a seamless, timer-free laser loop.
-    let duration = 2, rate = audioCtx.sampleRate;
-    let buffer = audioCtx.createBuffer(1, duration * rate, rate), data = buffer.getChannelData(0);
-    for (let i = 0; i < data.length; i++) {
-        let t = i / rate, tau = 2 * Math.PI;
-        data[i] = (.23 * Math.sin(tau * 110 * t) + .07 * Math.sin(tau * 165 * t)) * (.8 + .2 * Math.cos(tau * 3 * t));
+const _audioWork = new Set(['collector_work','builder_work','astar_work','salvager_work',
+    'heal_tick','research_tick','gold_collected','astar_collected','salvage_collected']);
+// A shared four-second phrase. Commands shape its attack and brightness
+// without transposing the bass or restarting the pulse.
+// [peak cutoff, release cutoff, time to peak, level]
+const AUDIO_GESTURES = {
+    place: [490,275,.048,.215], cant_place: [590,220,.054,.18],
+    build_complete: [560,1020,.051,.23], upgrade_complete: [680,1320,.048,.224],
+    select_unit: [1150,480,.035,.194], select_group: [900,410,.043,.2],
+    select_site: [690,355,.039,.207], group_set: [780,1450,.04,.22],
+    rally: [690,1550,.045,.235], order_move: [740,1100,.04,.213],
+    order_attack: [1450,390,.028,.232], order_stop: [700,250,.041,.21],
+    queue_add: [630,1250,.036,.22], queue_remove: [1180,340,.04,.22],
+    research_buy: [970,1600,.05,.225], toggle_on: [870,1150,.037,.203],
+    toggle_off: [900,350,.037,.198], ui_press: [720,430,.036,.185],
+    panel_open: [680,1010,.044,.195], panel_close: [770,310,.044,.193]
+};
+const AUDIO_FOCUS_HZ = {
+    place: 82, cant_place: 123, build_complete: 294, upgrade_complete: 370,
+    select_unit: 294, select_group: 247, select_site: 123, group_set: 494,
+    rally: 494, order_move: 330, order_attack: 82, order_stop: 62,
+    queue_add: 370, queue_remove: 196, research_buy: 660, toggle_on: 440,
+    toggle_off: 247, ui_press: 165, panel_open: 330, panel_close: 123
+};
+let _gestureBuffer, _gestureVoice, _gestureUntil = 0, _lastSlide = -Infinity;
+let _audioLastRoutine = -Infinity;
+let _phraseStart = 0;
+
+function _makeGestureBuffer() {
+    // Original synthesis. Integer cycle counts keep bass and chorus phase
+    // continuous over the wrap. All oscillators are baked once at startup.
+    const rate = 12000, n = rate * 4, buffer = audioCtx.createBuffer(2, n, rate);
+    const left = buffer.getChannelData(0), right = buffer.getChannelData(1);
+    const sine = new Float32Array(8192);
+    for (let i = 0; i < sine.length; i++) sine[i] = Math.sin(i * 2 * Math.PI / sine.length);
+    const wave = phase => sine[Math.floor(phase * 8192) & 8191];
+    const notes = [1174,1480,1976,1318,988,1174,1661,1480,1318,1976,1480,1174];
+    for (let i = 0; i < n; i++) {
+        const t = i / n, beat = t * 6;
+        const pulse = .5 - .5 * wave(beat + .25);
+        const turn = .5 + .5 * wave(t);
+        const bass = (.142 + .212 * pulse) * (wave(247*t) * (.46 + .37*turn)
+            + wave(330*t) * (.58 - .47*turn)) + .035 * wave(494*t);
+        const cloud = (.043 + .032 * pulse) * wave(988*t + .04 * wave(2*t));
+        let l = bass + cloud, r = l;
+        const k = Math.floor(t * 12);
+        // Three overlapping, gently damped keys under a wide stereo pad.
+        for (let j = 0; j < 3; j++) {
+            const age = t * 12 - k + j;
+            const envelope = Math.min(1, age * 6) * (1 - age / 3) ** 3;
+            const phase = notes[(k + 12 - j) % 12] * t;
+            const amp = (notes[(k + 12 - j) % 12] > 1280 ? .193 : .169) * envelope;
+            const overtone = .53 * wave(2 * phase + .17);
+            l += amp * (wave(phase) + overtone);
+            r += amp * (wave(phase + .16 + .07 * wave(t*3)) + overtone);
+        }
+        // A quieter offbeat reflection an octave above the main keys.
+        const echo = (t * 12 + .5) % 1;
+        const reflected = .098 * Math.min(1, echo * 9) * (1 - echo) ** 2 * wave(2 * notes[(k + (t*12-k < .5 ? 11 : 0)) % 12] * t);
+        l += reflected;
+        r += reflected * .74;
+        left[i] = l + .052 * wave(1173*t) + .051 * wave(1976*t);
+        right[i] = r + .052 * wave(1175*t) + .051 * wave(1977*t);
     }
-    _generatedAudioBuffers.set(key, buffer);
     return buffer;
 }
 
-function startLaserSound(worldX, worldY) {
-    if (!audioCtx || !audioEnabled) return;
-    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
-    if (!_laserAudioNodes) _laserAudioNodes = _createGeneratedVoice(_generateLaserLoopBuffer(), .13, worldX, worldY, 15, true);
-    _laserAudioNodes.worldX = worldX; _laserAudioNodes.worldY = worldY;
-    _laserAudioActive = true;
+function _gestureSound(type, profile, position = 0, motion = 0) {
+    if (!audioCtx || !audioEnabled || !audioVolume) return;
+    const t = audioCtx.currentTime, slide = !profile;
+    const elapsed = t - _audioLastRoutine;
+    if (elapsed < .012 && _audioCueTimes.get(type) === _audioLastRoutine) return;
+    // Slide the filter over a steady bass note. Direction and speed colour
+    // the sweep without turning a quick reversal into a pitch squeal.
+    const cutoff = slide ? 220 + 1500 * position + 125 * motion : profile[0];
+    let voice = _gestureVoice;
+    if (!voice || t >= _gestureUntil) {
+        if (audioCtx.state === 'suspended' && !audioCtx.startRendering) audioCtx.resume().catch(() => {});
+        voice = _gestureVoice = _createGeneratedVoice(_gestureBuffer, { gain: 1, pan: 0, cutoff }, 1, masterGain);
+    }
+    const gain = voice.gain.gain, tone = voice.filter.frequency;
+    const eq = voice.focus;
+    const center = slide ? 85 * Math.pow(10, position) : AUDIO_FOCUS_HZ[type];
+    eq.frequency.setTargetAtTime(center, t, slide ? .058 : .022);
+    eq.gain.setTargetAtTime(slide ? 3 + 2 * Math.abs(motion) : center < 100 ? 1.8 : 4.5, t, .034);
+    // Retarget from the current level during overlapping gestures.
+    gain.cancelScheduledValues(t);
+    tone.cancelScheduledValues(t);
+    tone.setTargetAtTime(Math.max(145, cutoff), t, slide ? .062 : .025);
+    if (slide) {
+        gain.setTargetAtTime(.079 + .027 * Math.abs(motion), t, .055);
+        gain.setTargetAtTime(0, t + .076, .105);
+    } else {
+        const strength = profile[3] * (.52 + .26 * Math.min(1, elapsed / .42));
+        gain.setTargetAtTime(strength, t, profile[2]);
+        gain.setTargetAtTime(0, t + .072, .126);
+        tone.setTargetAtTime(profile[1], t + .055, .092);
+    }
+    _gestureUntil = t + 1.15;
+    voice.source.stop(_gestureUntil);
+    _openMatchPad(slide ? position : Math.min(1, cutoff / 1300), slide ? 'slide' : 'press', !slide && profile[1] < cutoff);
+    _audioLastRoutine = t;
+    if (slide) _lastSlide = t;
+    _audioCueTimes.set(type, t);
 }
 
-function stopLaserSound() {
-    _stopGeneratedVoice(_laserAudioNodes);
-    _laserAudioNodes = null; _laserAudioActive = false;
+function audioRangeGesture() {
+    let drag = null, last = 0, at = 0;
+    function fraction(input) {
+        const low = Number(input.min), span = Number(input.max || 100) - low;
+        return span > 0 ? Math.max(0, Math.min(1, (Number(input.value) - low) / span)) : 0;
+    }
+    document.addEventListener('pointerdown', e => {
+        drag = e.target.type === 'range' && e.button === 0 ? e.target : null;
+        if (drag) { last = fraction(drag); at = e.timeStamp; }
+    }, true);
+    const release = () => { drag = null; };
+    document.addEventListener('pointerup', release, true);
+    document.addEventListener('pointercancel', release, true);
+    document.addEventListener('input', e => {
+        if (drag !== e.target || !gameStarted) return;
+        const next = fraction(drag);
+        if (last === next) return;
+        const motion = (next - last) * 320 / Math.max(16, e.timeStamp - at);
+        _gestureSound('slide', null, next, Math.max(-1, Math.min(1, motion)));
+        last = next; at = e.timeStamp;
+    }, true);
+}
+if (typeof document !== 'undefined' && document.addEventListener) audioRangeGesture();
+
+function _audioDuckWorld() {
+    const t = audioCtx.currentTime;
+    worldGain.gain.cancelScheduledValues(t);
+    worldGain.gain.setTargetAtTime(.48, t, .07);
+    worldGain.gain.setTargetAtTime(1, t + .72, .4);
+}
+// A busy scene has one continuous voice for production, one for combat and
+// one for important transitions. New events steer envelopes, never stack hits.
+// Values are reach in tiles, EQ centre, low-pass cutoff and peak gain.
+const AUDIO_WORLD = {
+    spawn_batch: [1,123,620,.048], builder_work: [7,123,550,.092],
+    collector_work: [5,247,660,.067], astar_work: [5,494,980,.067],
+    salvager_work: [5,165,580,.067], heal_tick: [5,370,860,.066],
+    research_tick: [5,494,920,.068], gold_collected: [6,330,820,.072],
+    astar_collected: [6,494,1050,.072], salvage_collected: [6,196,640,.072],
+    shoot_generic: [12,165,670,.069], shoot_pistol: [12,165,610,.066],
+    shoot_smg: [11,247,640,.063], shoot_sniper: [23,82,560,.087],
+    shoot_fire: [18,123,560,.082], shoot_water: [10,330,840,.066],
+    shoot_poison: [9,196,610,.071], shoot_ice: [11,494,1080,.071],
+    shoot_sand_gun: [12,165,610,.069], shoot_elements: [15,370,970,.078],
+    shoot_watch_tower: [8,294,740,.061], shoot_laser: [14,494,980,.071],
+    laser_tick: [15,494,1070,.067], melee_hit: [7,123,540,.068],
+    attack_swing: [7,165,610,.067], attack_cast: [9,370,950,.07],
+    impact: [8,165,600,.078], unit_death: [10,82,520,.086],
+    mine_explode: [24,62,490,.105], building_destroyed: [22,82,520,.114]
+};
+const AUDIO_ELEMENT_HZ = { fire:123, water:330, poison:196, ice:494, elements:370, laser:494 };
+const AUDIO_NOTICE = {
+    // EQ, opening and closing cutoff, level, hold, cooldown in seconds.
+    alert_damage: [247,780,430,.118,.18,5.5],
+    alert_king_damage: [494,650,1500,.175,.42,3.2],
+    king_lost: [123,1150,265,.20,.74,2],
+    victory: [494,630,1750,.204,.95,2],
+    defeat: [165,980,280,.19,.86,2]
+};
+const _audioLayers = { industry: {}, combat: {}, notice: {} };
+
+function _shapeLayer(layer, t, pan, hz, start, end, level, hold, release) {
+    let v = layer.voice;
+    const notice = layer === _audioLayers.notice;
+    if (!v || v.stopping || t >= layer.until || v.source.context !== audioCtx) {
+        v = layer.voice = _createGeneratedVoice(_gestureBuffer, { gain: 1, pan, cutoff: start }, 1, notice ? masterGain : worldGain);
+    }
+    const gain = v.gain.gain, tone = v.filter.frequency;
+    gain.cancelScheduledValues(t);
+    tone.cancelScheduledValues(t);
+    v.focus.frequency.setTargetAtTime(hz, t, .055);
+    v.focus.gain.setTargetAtTime(notice ? 5 : 2.6, t, .07);
+    if (v.panner) v.panner.pan.setTargetAtTime(pan * .72, t, .14);
+    tone.setTargetAtTime(start, t, .065);
+    tone.setTargetAtTime(end, t + hold * .45, hold * .62);
+    gain.setTargetAtTime(level, t, notice ? .085 : .068);
+    gain.setTargetAtTime(0, t + hold, release);
+    layer.until = t + hold + 7 * release;
+    v.source.stop(layer.until);
+}
+
+function _noticeSound(type, profile, t) {
+    const layer = _audioLayers.notice;
+    const king = type === 'alert_king_damage' && typeof gameMode !== 'undefined' && gameMode === 'killking';
+    const result = type === 'king_lost' || type === 'victory' || type === 'defeat';
+    if (t - _audioCueTimes.get(type) < profile[5] ||
+        (type === 'defeat' && t - _audioCueTimes.get('king_lost') < 1.7) ||
+        (!result && (t < layer.resultUntil || (!king && t < layer.urgentUntil)))) return;
+    if (result) layer.resultUntil = t + 2;
+    if (king) layer.urgentUntil = t + 2.2;
+    _audioCueTimes.set(type, t);
+    if (king || result) _audioDuckWorld();
+    _shapeLayer(layer, t, 0, profile[0], profile[1], profile[2],
+        profile[3] * (king ? 1.2 : 1), profile[4], result ? .38 : .23);
+}
+
+function playSound(type, worldX, worldY, subtype = '') {
+    if (!audioCtx || !audioEnabled || !audioVolume) return;
+    const gesture = AUDIO_GESTURES[type];
+    if (gesture) {
+        const t = audioCtx.currentTime;
+        if (t - _lastSlide < .12 && (type === 'queue_add' || type === 'queue_remove' || type === 'research_buy')) return;
+        if (type === 'place' || type === 'build_complete' || type === 'upgrade_complete') {
+            _industryAt = t;
+            if (t - _audioCueTimes.get(type) < (type === 'place' ? .12 : .52)) return;
+        }
+        return _gestureSound(type, gesture);
+    }
+    const notice = AUDIO_NOTICE[type];
+    if (notice) return _noticeSound(type, notice, audioCtx.currentTime);
+    const spawn = type === 'spawn_batch';
+    const industry = spawn || _audioWork.has(type);
+    const layer = industry ? _audioLayers.industry : _audioLayers.combat;
+    // Once audible, the rest of the batch adds no new attacks or automation.
+    if (layer.tick === gameTime) return;
+    const t = audioCtx.currentTime;
+    if (t < layer.next) { layer.tick = gameTime; return; }
+    const profile = AUDIO_WORLD[type] || AUDIO_WORLD.shoot_generic;
+    if (!_audioMayHear(worldX, worldY)) return;
+    const spatial = _getAudioSpatialState(worldX, worldY, profile[0]);
+    if (spatial.gain < .01) return;
+    const sustained = t < layer.next + .18;
+    layer.tick = gameTime;
+    layer.next = t + (industry ? .16 : .085);
+    if (industry) _industryAt = t;
+    const hz = AUDIO_ELEMENT_HZ[subtype] || profile[1];
+    const level = profile[3] * spatial.gain * (sustained ? .73 : 1) * (spawn ? 1 + .045 * Math.min(7, Math.log2(Math.max(1, Number(subtype) || 1))) : 1);
+    _shapeLayer(layer, t, spatial.pan, hz, profile[2], profile[2] * .64, level, .15, .20);
+    _openMatchPad(spatial.gain * (industry ? .4 : .75), 'world');
+}
+
+function startLaserSound(x, y) {
+    playSound('laser_tick', x, y);
+}
+// The shared combat envelope releases automatically when the laser stops.
+function stopLaserSound() {}
+
+// The embedded player owns the music. This quiet, unmetered layer lives on
+// the effects bus and can breathe between gestures without changing the radio.
+function _startMatchPad() {
+    if (!_padWanted || !audioCtx || _matchPad || !audioEnabled || !audioVolume) return;
+    if (!_padBuffer) {
+        const rate = 12000, n = rate * 12;
+        _padBuffer = audioCtx.createBuffer(2, n, rate);
+        const air = _trafficBuffer.getChannelData(0);
+        for (let channel = 0; channel < 2; channel++) {
+            const out = _padBuffer.getChannelData(channel);
+            const synth = _gestureBuffer.getChannelData(channel);
+            for (let i = 0; i < n; i++) {
+                // Both components wrap in whole cycles. Offset the air in
+                // stereo while the low synth stays centred.
+                const swell = .5 - .5 * Math.cos(2 * Math.PI * i / n);
+                out[i] = (.21 + .075 * swell) * air[(i + 7151 * channel) % air.length]
+                    + (.34 + .18 * swell) * synth[i % synth.length];
+            }
+        }
+    }
+    _phraseStart = audioCtx.currentTime;
+    _matchPad = _createGeneratedVoice(_padBuffer, { gain: 1, pan: 0, cutoff: 760 }, 1, worldGain);
+    _matchPad.gain.gain.setTargetAtTime(.038, audioCtx.currentTime, .95);
+    _padAt = _padInputAt = -Infinity;
+}
+
+let _padInputAt = -Infinity;
+function _openMatchPad(amount, kind = 'press', closing = false) {
+    if (!_matchPad) return;
+    const t = audioCtx.currentTime, world = kind === 'world', slide = kind === 'slide';
+    // Leave the player's sweep in control until it has resolved. A battle
+    // can refresh the sustained background at most four times a second.
+    if (world && (t - _padInputAt < .8 || t - _padAt < .25)) return;
+    if (!world && t - _padInputAt < (slide ? .035 : .065)) return;
+    const gain = _matchPad.gain.gain, filter = _matchPad.filter.frequency;
+    gain.cancelScheduledValues(t);
+    filter.cancelScheduledValues(t);
+    if (!world) {
+        const sweep = worldTone.frequency;
+        sweep.cancelScheduledValues(t);
+        sweep.setTargetAtTime(slide ? 380 + 2800 * amount : closing ? 660 : 1120, t, slide ? .065 : .055);
+        sweep.setTargetAtTime(3400, t + (slide ? .105 : .09), closing ? .42 : .26);
+        if (!slide && t - _padInputAt > .24) gain.setTargetAtTime(.017, t, .033);
+        _padInputAt = t;
+    }
+    _padAt = t;
+    // The press makes space, then the background rises into the release.
+    // No beat clock: the player's timing determines the groove.
+    const rise = t + (world || slide ? 0 : .07);
+    if (closing) amount *= .23;
+    gain.setTargetAtTime(world ? .043 + .021 * amount : .065 + .044 * amount, rise, world ? .45 : .115);
+    filter.setTargetAtTime(710 + (world ? 350 : 780) * amount, rise, world ? .42 : .11);
+    gain.setTargetAtTime(.038, t + .4, .85);
+    filter.setTargetAtTime(760, t + .45, .75);
 }
 
 function startBackgroundMusic() {
+    _padWanted = true;
+    _startMatchPad();
+    _audioCueTimes.clear();
+    for (const key of Object.keys(_audioLayers)) {
+        _stopGeneratedVoice(_audioLayers[key].voice, .3);
+        _audioLayers[key] = {};
+    }
+    _industryAt = _audioLastRoutine = _lastSlide = -Infinity;
+    _damageAlertTimer = _kingDamageAlertTimer = 0;
     if (typeof Jukebox !== 'undefined') Jukebox.start();
 }
 
 function stopBackgroundMusic() {
     if (typeof Jukebox !== 'undefined') Jukebox.stopLocal();
-    _stopGeneratedVoice(_bgMusicNodes, .6);
-    _bgMusicNodes = null;
+    for (const layer of Object.values(_audioLayers)) _stopGeneratedVoice(layer.voice, .45);
+    _stopGeneratedVoice(_trafficVoice, .6);
+    _trafficVoice = null;
+    _industryAt = -Infinity;
+    _padWanted = false;
+    _stopGeneratedVoice(_matchPad, .8);
+    _matchPad = null;
+    _stopGeneratedVoice(_gestureVoice, .22);
+    _gestureVoice = null;
 }

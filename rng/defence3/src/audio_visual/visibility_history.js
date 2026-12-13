@@ -209,7 +209,9 @@ function updateLocalVisibilityHistory(h) {
         if (!e || e.energy <= 0 || !visible(gx, gy)) return;
         _historyObserve(memory, e, gx, gy, gy * GRID_W + gx, generation);
         const cell = h.view.grid[gy][gx], liveCell = grid[gy][gx];
-        cell.type = renderCellValue(liveCell, 'type'); cell.owner = renderCellValue(liveCell, 'owner'); cell.item = e;
+        // (Its own owner: the tile's came a few ticks after a new building, and a house remembered in that gap
+        // showed the no-owner white until its next observation and panel change.)
+        cell.type = renderCellValue(liveCell, 'type'); cell.owner = renderCellItemOwner(liveCell); cell.item = e;
     };
     if (typeof _activeTileEntities !== 'undefined') {
         // Most indexed entities are mines; only cell items are floor items.
@@ -607,7 +609,7 @@ function _historyColumnsCanvasView(h) {
         if (!e || !H.alive[s] || k > 5 || !(H.flags[s] & HISTORY_GHOST_FLAG) && !seen(gx, gy)) continue;
         if (k !== 3) lists[k].push(e);
         const cell = k >= 1 && k <= 3 && h.canvasCells[gy] && h.canvasCells[gy][gx];
-        if (cell) { cell.item = e; if (!e._historyGhost) { cell.owner = renderCellValue(grid[gy][gx], 'owner'); cell.type = renderCellValue(grid[gy][gx], 'type'); } h.canvasItems.push(cell); }
+        if (cell) { cell.item = e; if (!e._historyGhost) { cell.owner = Number.isInteger(e.owner) && e.owner >= 0 ? e.owner : renderCellValue(grid[gy][gx], 'owner'); cell.type = renderCellValue(grid[gy][gx], 'type'); } h.canvasItems.push(cell); }
     }
     const visibleNow = e => seen(Math.floor(e.x / TILE), Math.floor(e.y / TILE));
     h.canvasKey = key;

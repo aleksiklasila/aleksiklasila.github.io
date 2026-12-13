@@ -2603,6 +2603,7 @@ function initInput() {
                         }
                     }
                 }
+                if (!unchangedBoxSelection && typeof audioSelection === 'function') audioSelection();
                 if (!unchangedBoxSelection) activeSubGroups = {};
                 selectionBox = null;
                 selectionBoxScreen = null;
@@ -6357,6 +6358,7 @@ function _cameraPanTravelStep(S, to) {
 
 function updateCamera(frameTime) {
     let t = Number.isFinite(frameTime) ? frameTime : performance.now();
+    if (typeof audioCameraUpdate === 'function') audioCameraUpdate(t);
     let dt = _cameraFrameTime ? t - _cameraFrameTime : 0;
     _cameraFrameTime = t;
     // Long stalls (hidden tab, loading) must not fling the camera, but
@@ -6859,8 +6861,6 @@ function startGame() {
     if (!startGameSkipStarters) simMatchPrepare();
     if (typeof simHeapSetupDone === 'function') simHeapSetupDone();
     gameStarted = true;
-    // (Each sound's first variant made in idle tasks from now: audio.js audioPrewarmMatch.)
-    if (typeof audioPrewarmMatch === 'function') audioPrewarmMatch();
     // (The match's manual stacking setting: the build level slider shown or not.)
     updatePurchaseMultiplierBars();
     const snapshotButton = document.getElementById('btn-export-snapshot');
@@ -8792,6 +8792,7 @@ function boxSelectionApply(newUnits, newEntities, slots, slotCount, shift) {
             if (slots) selectionIndexAdopt(newUnits, slots, slotCount);
         }
     }
+    if (!unchanged && typeof audioSelection === 'function') audioSelection();
     if (!unchanged) activeSubGroups = {};
     requestInfoPanelRefreshAfterFrame();
 }
