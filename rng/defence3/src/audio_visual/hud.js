@@ -121,14 +121,26 @@ function getPlayerDeltaFlowScale(owner, resourceKey) {
     return value;
 }
 
+// (One string per colour, kept: 4 gradients of 33 steps. Every rate shown made an object and a
+// string a refresh, hundreds a second with the bottom bar's tiles.)
+const _deltaCssCache = new Map();
+function _deltaCss(r, g, b) {
+    const k = (r << 16) | (g << 8) | b;
+    let s = _deltaCssCache.get(k);
+    if (s === undefined) { s = `rgb(${r}, ${g}, ${b})`; _deltaCssCache.set(k, s); }
+    return s;
+}
 function getDeltaRateColor(value, resourceKey = 'energy', owner = localPlayerId) {
     let v = Number(value);
-    if (!Number.isFinite(v) || Math.abs(v) < 0.05) return _rgbToCss(DELTA_COLOR_GREY);
+    if (!Number.isFinite(v) || Math.abs(v) < 0.05) return _deltaCss(DELTA_COLOR_GREY.r, DELTA_COLOR_GREY.g, DELTA_COLOR_GREY.b);
     let share = Math.min(1, Math.abs(v) / getPlayerDeltaFlowScale(owner, resourceKey));
     let soft = v < 0 ? DELTA_COLOR_ORANGE : DELTA_COLOR_LIGHT_GREEN;
-    let full = v < 0 ? DELTA_COLOR_RED : DELTA_COLOR_GREEN;
-    if (share <= DELTA_COLOR_SOFT_SHARE) return _rgbToCss(_lerpRgb(DELTA_COLOR_GREY, soft, share / DELTA_COLOR_SOFT_SHARE));
-    return _rgbToCss(_lerpRgb(soft, full, (share - DELTA_COLOR_SOFT_SHARE) / (DELTA_COLOR_FULL_SHARE - DELTA_COLOR_SOFT_SHARE)));
+    let a = DELTA_COLOR_GREY, b = soft, t = share / DELTA_COLOR_SOFT_SHARE;
+    if (share > DELTA_COLOR_SOFT_SHARE) { a = soft; b = v < 0 ? DELTA_COLOR_RED : DELTA_COLOR_GREEN; t = (share - DELTA_COLOR_SOFT_SHARE) / (DELTA_COLOR_FULL_SHARE - DELTA_COLOR_SOFT_SHARE); }
+    // (In 32 steps a segment: as the flow scale drifts, a rate's colour moved a channel step at most refreshes, a
+    // style write, recalc and repaint of every rate on screen for a change no one sees.)
+    t = Math.round(Math.max(0, Math.min(1, t)) * 32) / 32;
+    return _deltaCss(_lerpChannel(a.r, b.r, t), _lerpChannel(a.g, b.g, t), _lerpChannel(a.b, b.b, t));
 }
 
 function _getHudResourceValueColor(owner, resourceKey, value) {
@@ -151,29 +163,43 @@ function _getHudResourceValueColor(owner, resourceKey, value) {
 }
 
 // One line of the bottom-left stack (see #left-footer .lf-stack): value,
-// glyph, change per second (rateHtml: two cells) and an extra cell.
-function _renderHudResource(el, cacheKey, owner, resourceKey, glyph, glyphColor, value, rateHtml = '<span></span><span></span>', extraHtml = '<span></span>', glyphHtml = null) {
+// glyph, change per second (rate: a number, null none; two spans in a cell) and an extra cell.
+// The value and the rate are written into their spans (text, colour, class, title): a line's cells were
+// innerHTML each tick (~40 parses a second, new spans and inline styles: the page's Blink heap garbage). The
+// glyph and the extra cell (the shrine's drain buttons) are markup, replaced only when it changed.
+function _renderHudResource(el, cacheKey, owner, resourceKey, glyph, glyphColor, value, rate = null, extraHtml = '<span></span>', glyphHtml = null) {
     if (!el) return;
     let numericValue = Number(value);
     if (!Number.isFinite(numericValue)) numericValue = 0;
     let flooredValue = Math.floor(numericValue);
-    let valueColor = _getHudResourceValueColor(owner, resourceKey, flooredValue);
-    const parts = [
-        `<span class="hud-res-value" style="color:${valueColor}" title="${formatBigNumber(flooredValue)}">${formatCompactNumber(flooredValue)}</span>`,
-        glyphHtml || `<span class="hud-resource-glyph-btn" data-resource-key="${resourceKey}" style="color:${glyphColor};user-select:none">${glyph}</span>`,
-        extraHtml, rateHtml
-    ];
+    const glyphPart = glyphHtml || `<span class="hud-resource-glyph-btn" data-resource-key="${resourceKey}" style="color:${glyphColor};user-select:none">${glyph}</span>`;
     // Updating a resource must not replace a shrine button between mouse-down
     // and mouse-up: the browser would discard that click.
     if (!el._resourceCells) {
-        el.innerHTML = parts.map(html => `<span class="hud-resource-cell">${html}</span>`).join('');
-        el._resourceCells = el.querySelectorAll('.hud-resource-cell');
+        el.innerHTML = '<span class="hud-resource-cell"><span class="hud-res-value"></span></span>'
+            + `<span class="hud-resource-cell">${glyphPart}</span><span class="hud-resource-cell">${extraHtml}</span>`
+            + '<span class="hud-resource-cell"><span class="bb-lv"></span><span class="bb-per"></span></span>';
+        const cells = el.querySelectorAll('.hud-resource-cell');
+        el._resourceCells = cells;
+        el._resValue = cells[0].firstChild; el._resValue.appendChild(document.createTextNode(''));
+        el._resRate = cells[3].firstChild; el._resRate.appendChild(document.createTextNode(''));
+        el._resRatePer = cells[3].lastChild; el._resRatePer.appendChild(document.createTextNode(''));
+        el._resourceHtml = [null, glyphPart, extraHtml];
+        el._resState = { v: NaN, col: '', rate: NaN, rcls: '', rcol: '', rtxt: '' };
     } else {
-        parts.forEach((html, i) => {
-            if (el._resourceHtml[i] !== html) el._resourceCells[i].innerHTML = html;
-        });
+        if (el._resourceHtml[1] !== glyphPart) { el._resourceCells[1].innerHTML = glyphPart; el._resourceHtml[1] = glyphPart; }
+        if (el._resourceHtml[2] !== extraHtml) { el._resourceCells[2].innerHTML = extraHtml; el._resourceHtml[2] = extraHtml; }
     }
-    el._resourceHtml = parts;
+    const S = el._resState;
+    const valueColor = _getHudResourceValueColor(owner, resourceKey, flooredValue);
+    if (S.v !== flooredValue) { S.v = flooredValue; el._resValue.firstChild.nodeValue = formatCompactNumber(flooredValue); el._resValue.title = formatBigNumber(flooredValue); }
+    if (S.col !== valueColor) { S.col = valueColor; el._resValue.style.color = valueColor; }
+    const hasRate = rate !== null && typeof _bbFmtRateShort === 'function';
+    const rtxt = hasRate ? _bbFmtRateShort(rate) : '', rcls = hasRate ? 'bb-lv ' + _bbRateClass(rate) : 'bb-lv';
+    const rcol = hasRate && resourceKey !== 'shrine' ? getDeltaRateColor(rate, resourceKey) : '';
+    if (S.rtxt !== rtxt) { S.rtxt = rtxt; el._resRate.firstChild.nodeValue = rtxt; el._resRatePer.firstChild.nodeValue = hasRate ? '/s' : ''; }
+    if (S.rcls !== rcls) { S.rcls = rcls; el._resRate.className = rcls; }
+    if (S.rcol !== rcol) { S.rcol = rcol; el._resRate.style.color = rcol; }
 }
 
 function _normalizeOwnerId(owner) {
@@ -1387,13 +1413,6 @@ function _buildInfoPanelWorkerAssignedTargetHtml(u) {
         + `</button>` + wrapEnd;
 }
 
-// The change per second of a resource line (two grid cells).
-function _hudRateHtml(v, resourceKey) {
-    if (typeof _bbFmtRateShort !== 'function') return '<span></span><span></span>';
-    let color = resourceKey === 'shrine' ? '' : ` style="color:${getDeltaRateColor(v, resourceKey)}"`;
-    return `<span class="bb-lv ${_bbRateClass(v)}"${color}>${_bbFmtRateShort(v)}</span><span class="bb-per">/s</span>`;
-}
-
 // The shrine's change per second on the page: its value now against the
 // value about ENERGY_DELTA_DEFAULT_WINDOW_SECONDS ago (damage taken minus
 // what was drained).
@@ -1441,6 +1460,7 @@ function _hudShrineGlyphHtml(owner) {
     return `<span class="hud-shrine-glyph" title="${_escapeHtml(title)}" style="color:#c9b;user-select:none;text-align:center">\uD83D\uDC80</span>`;
 }
 
+const _hudResKey = { t: -1, p: -1, e: NaN, a: NaN, s: NaN, rates: null, re: NaN, ra: NaN, rs: NaN, rt: NaN, d: null, dm: -1 };
 function updateHUD() {
     if (!_hudEls.energy) {
         _hudEls.energy = document.getElementById('hud-energy');
@@ -1455,19 +1475,28 @@ function updateHUD() {
     let p = players[localPlayerId];
     let rates = typeof bb !== 'undefined' && bb && bb.rates && bb.owner === localPlayerId ? bb.rates : null;
     let energy = Math.floor(p.energy);
-    _renderHudResource(_hudEls.energy, 'energy', localPlayerId, 'energy', '⚡', '#da0', energy, _hudRateHtml(rates ? rates.energyTotal : 0, 'energy'));
+    // (The resource lines from what they show: ticks change it, frames (5 a tick at 100 Hz) do not. Each line's html,
+    // colours and the shrine's title were strings made every frame, kept on the element until the next.)
+    const R = _hudResKey, astarNow = Math.floor(_getPlayerAstarBudgetRemaining(localPlayerId)), drainShown = _hudShrineDrainShown;
+    if (R.t !== gameTime || R.p !== localPlayerId || R.e !== energy || R.a !== astarNow || R.s !== p.shrine || R.rates !== rates
+        || (rates && (R.re !== rates.energyTotal || R.ra !== rates.astarTotal || R.rs !== rates.energySec || R.rt !== rates.astarSec))
+        || R.d !== drainShown || R.dm !== (drainShown ? drainShown.mode : -1)) {
+    R.t = gameTime; R.p = localPlayerId; R.e = energy; R.a = astarNow; R.s = p.shrine; R.rates = rates; R.d = drainShown; R.dm = drainShown ? drainShown.mode : -1;
+    if (rates) { R.re = rates.energyTotal; R.ra = rates.astarTotal; R.rs = rates.energySec; R.rt = rates.astarSec; }
+    _renderHudResource(_hudEls.energy, 'energy', localPlayerId, 'energy', '⚡', '#da0', energy, rates ? rates.energyTotal : 0);
     // (Over which seconds: the right panel's windows.)
     if (rates && _hudEls.energy && _hudEls.energy.parentNode) {
         let tip = `Per second. Energy: income minus upkeep, over the last ${rates.energySec} s; ★: collected minus used moving, over the last ${rates.astarSec} s (the windows of the ⚡/s and ★/s totals in the right panel: click their buttons to change them); 💀: damage taken minus drained.`;
         if (_hudCache.rateTip !== tip) { _hudCache.rateTip = tip; _hudEls.energy.parentNode.title = tip; }
     }
-    let astarCur = Math.floor(_getPlayerAstarBudgetRemaining(localPlayerId));
-    _renderHudResource(_hudEls.astar, 'astarText', localPlayerId, 'astar', '★', '#9aa', astarCur, _hudRateHtml(rates ? rates.astarTotal : 0, 'astar'));
+    let astarCur = astarNow;
+    _renderHudResource(_hudEls.astar, 'astarText', localPlayerId, 'astar', '★', '#9aa', astarCur, rates ? rates.astarTotal : 0);
     if (_hudEls.shrine) {
         // Shrines off: the count of damage taken only, no drain buttons.
         let shrine = Number(p.shrine) || 0;
-        _renderHudResource(_hudEls.shrine, 'shrineText', localPlayerId, 'shrine', '', '', shrine, _hudRateHtml(_hudShrineRate(localPlayerId, shrine), 'shrine'),
+        _renderHudResource(_hudEls.shrine, 'shrineText', localPlayerId, 'shrine', '', '', shrine, _hudShrineRate(localPlayerId, shrine),
             SHRINES_ENABLED ? _hudShrineDrainHtml(localPlayerId) : '<span></span>', _hudShrineGlyphHtml(localPlayerId));
+    }
     }
     let playerCap = getPlayerPopCap(localPlayerId);
     // (The match's: the menu's choice as the memory budget fits it, data_static.js.)
@@ -1514,10 +1543,15 @@ function _renderHudCapacity(el, percent, cls, label, counts) {
         el._value = el.querySelector('.pop-n');
         el._tip = el.querySelector('.lf-tip');
     }
-    el._value.textContent = percent + '%';
-    el._value.className = 'pop-nums pop-n ' + cls;
-    el.setAttribute('aria-label', label + ' ' + percent + '%');
-    el._tip.textContent = counts.join(' / ');
+    // (Written only what changed, into kept text nodes: textContent made a new node at each write.)
+    if (el._shownPct !== percent) {
+        el._shownPct = percent;
+        if (el._value.firstChild) el._value.firstChild.nodeValue = percent + '%'; else el._value.textContent = percent + '%';
+        el.setAttribute('aria-label', label + ' ' + percent + '%');
+    }
+    if (el._shownCls !== cls) { el._shownCls = cls; el._value.className = 'pop-nums pop-n ' + cls; }
+    const tip = counts.join(' / ');
+    if (el._tip.firstChild) { if (el._tip.firstChild.nodeValue !== tip) el._tip.firstChild.nodeValue = tip; } else el._tip.textContent = tip;
 }
 
 function _renderHudPop(pop, houseCap, maxPop) {
@@ -6789,6 +6823,23 @@ function showUiBanner(message, kind = 'info', timeoutMs = 2400) {
     }, Math.max(800, Math.floor(Number(timeoutMs) || 2400)));
 }
 
+// Plotly (4.5 MB of script, ~6.6 MB of live JS heap) is this graph's only user: loaded at its first use, the
+// match's end, not with the page (its objects were marked at every full GC of the match). then: run once it is up.
+let _plotlyLoad = null;
+function _plotlyReady(then) {
+    if (typeof Plotly !== 'undefined') return true;
+    if (!_plotlyLoad && typeof document !== 'undefined') {
+        _plotlyLoad = new Promise((resolve, reject) => {
+            const s = document.createElement('script');
+            s.src = './plotly-2.35.2.min.js'; s.async = true; s.onload = resolve; s.onerror = reject;
+            document.head.appendChild(s);
+        });
+        _plotlyLoad.catch(err => { _plotlyLoad = null; console.warn('[hud] Plotly did not load:', err && err.message || err); });
+    }
+    if (_plotlyLoad && then) _plotlyLoad.then(then, () => {});
+    return false;
+}
+
 function renderGameGraph(metric = graphMetric) {
     let metricDefs = {
         units: { title: 'Units', yTitle: 'UNITS' },
@@ -6805,7 +6856,7 @@ function renderGameGraph(metric = graphMetric) {
     graphMetric = metric;
     let metricDef = metricDefs[metric];
     let plotEl = document.getElementById('go-graph-plot');
-    if (!plotEl || typeof Plotly === 'undefined') return;
+    if (!plotEl || !_plotlyReady(() => renderGameGraph(graphMetric))) return;
     let samples = gameStatsHistory;
     if (!samples || samples.length === 0) {
         Plotly.react(plotEl, [], {

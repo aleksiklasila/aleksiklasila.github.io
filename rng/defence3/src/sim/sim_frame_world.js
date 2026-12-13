@@ -650,6 +650,11 @@ function _pageStructChgSlots(L, F) {
 function pageApplyStructures(table, c) {
     let F = simTableViews(SIM_STRUCT_SPEC, table.buf, table.cap, table.off || 0);
     F.n = table.n;
+    // (A region of the presentation worker's memory, back by its id; the blocks each column changed in, for the
+    // GPU's copy: presentation_worker.js structFrame.)
+    F.rid = table.rid || 0; F.gen = table.gen;
+    const D = table.dirty;
+    F.dirty = D ? { seq: D.seq, stream: D.stream, block: D.block, nb: D.nb, cols: D.cols, stamps: new Int32Array(F.buf, D.offset, D.cols.length * D.nb) } : null;
     // (Turret angles live, not as the table was copied: sim_presentation.js
     // _simPresentAngles. angleRev moves when any turned.)
     if (table.angles && table.angles.length >= F.cap) { F.angle = table.angles; F.angleRev = table.angleRev || null; }
@@ -718,6 +723,7 @@ function pageApplyStructures(table, c) {
             changed = false;
         }
     }
+    const fullApply = changed;
     if (changed) {
         pageStructStats.full++; pageStructStats.fullWhy = !old ? 'first' : c.structGrid !== grid ? 'grid' : 'many';
         let lists = [[], [], [], [], [], []], seen = new Set(), replaced = [];
@@ -768,7 +774,37 @@ function pageApplyStructures(table, c) {
         for (let s = 0; s < n; s++) { let v = _pageStructViews[s]; if (v && F.label[s] !== old.label[s] && !relabel.includes(v)) relabel.push(v); }
     }
     if (typeof updateItemTextCache === 'function') for (let v of relabel) if (v._kind <= 3) updateItemTextCache(v);
+    _pageStructChgRecord(old, F, CL && !fullApply ? _pageChgN : -1);
     return old;
+}
+// The last tables applied, each with the slots it changed since the one before (null: unknown, all of them), for
+// readers that keep their own copy of the rows: the remembered structures' frame (visibility_history.js
+// historyStructureFrame) copies only those rows from a new table, not all of them each tick.
+const _pageStructChgRing = [];
+let _pageStructChgAt = 0;
+function _pageStructChgRecord(prev, T, n) {
+    const R = _pageStructChgRing, K = 8;
+    if (R.length < K) for (let i = R.length; i < K; i++) R.push({ prev: null, T: null, n: -1, list: new Int32Array(256) });
+    const e = R[_pageStructChgAt]; _pageStructChgAt = (_pageStructChgAt + 1) % K;
+    e.prev = prev; e.T = T; e.n = n;
+    if (n > 0) { if (e.list.length < n) e.list = new Int32Array(Math.ceil(n * 1.5)); e.list.set(_pageChgSorted.subarray(0, n)); }
+}
+// The slots changed from table `from` to table `to` (each list in turn: a slot may come more than once), or false
+// when not all of the tables between are known.
+function pageStructChangesSince(from, to, visit) {
+    const R = _pageStructChgRing, K = R.length;
+    if (!from || !K) return false;
+    let at = (_pageStructChgAt + K - 1) % K, T = to;
+    const chain = [];
+    for (let i = 0; i < K && T !== from; i++, at = (at + K - 1) % K) {
+        const e = R[at];
+        if (e.T !== T) return false;
+        if (e.n < 0 || !e.prev) return false;
+        chain.push(e); T = e.prev;
+    }
+    if (T !== from) return false;
+    for (const e of chain) for (let i = 0; i < e.n; i++) visit(e.list[i]);
+    return true;
 }
 
 // Projectiles: views by slot (stable for a projectile's flight).
@@ -1016,7 +1052,8 @@ function pageResetWorldTables(c) {
     _pageStructViews = []; _pageProjViews = [];
     _pageViewHas.fill(0); _pageViewSer.fill(0);
     let bufs = [];
-    if (_pageTables.s) bufs.push(_pageTables.s.buf);
+    // (A structure frame goes back by its region id: _simClientReturnBufs.)
+    if (_pageTables.s) bufs.push(_pageTables.s);
     if (_pageTables.p) bufs.push(_pageTables.p.buf);
     _pageTables.s = null; _pageTables.p = null;
     // (The structure lists the table's views again: the page's own world.)

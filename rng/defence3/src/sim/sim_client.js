@@ -72,7 +72,7 @@ function _simClientScriptUrls() {
         .filter(src => /\/src\//.test(src) && !/bootstrap\.js|sim_shadow\.js|sim_worker\.js|sim_client\.js/.test(src));
 }
 
-const SIM_CLIENT_WORKER_URL = './src/sim/sim_worker.js?v=20261209-void3';
+const SIM_CLIENT_WORKER_URL = './src/sim/sim_worker.js?v=20261213-sgk';
 
 function _simClientCreate() {
     let c = {
@@ -766,12 +766,13 @@ function _simClientOnMessage(msg) {
             if (msg.epoch === c.epoch && c.creating && c.creating.epoch === msg.epoch) _simClientCreated(c, msg);
             break;
         case 'started':
-            if (msg.epoch === c.epoch) { c.startedEpoch = msg.epoch; c.startTimings = msg.timings || null; c.startText = null; _simClientRestoreSettle(c, true); if (typeof infoPackMatchStarted === 'function') infoPackMatchStarted(); }
+            if (msg.epoch === c.epoch) { c.startedEpoch = msg.epoch; c.startTimings = msg.timings || null; c.startText = null; _simClientRestoreSettle(c, true); if (typeof infoPackMatchStarted === 'function') infoPackMatchStarted(); if (typeof renderer3dStructKernelMatchStarted === 'function') renderer3dStructKernelMatchStarted(); }
             if (msg.world) { if (msg.epoch === c.epoch) _simClientApplyWorld(msg.world, 1); else _simClientReturnBufs(_simClientWorldBufs(msg.world)); }
             break;
         case 'ticked': _simClientApplyTick(msg); break;
         // (The info panel's packer thread: what it needs, info_panel_static.js.)
         case 'infoPack': if (typeof infoPackOnPayload === 'function') infoPackOnPayload(msg.pack); break;
+        case 'structGroupsPack': if (typeof renderer3dStructKernelOn === 'function') renderer3dStructKernelOn(msg.pack); break;
         case 'infoPackStats': if (typeof infoPackOnStats === 'function') infoPackOnStats(msg.stats); break;
         // (?simtrace=1: the worker's per-tick phase times, see sim_worker.js.)
         case 'trace': { const T = window.__simTrace || (window.__simTrace = []); for (const r of msg.rows || []) T.push(r); if (T.length > 6000) T.splice(0, T.length - 6000); break; }
@@ -797,6 +798,10 @@ function _simClientOnMessage(msg) {
         }
         case 'presentation': {
             if (msg.epoch !== c.epoch || !c.active) { _simClientReturnBufs(_simClientWorldBufs(msg.world)); break; }
+            // (Its string table when it carries one, taken as it comes: a frame may never be shown. A table reset
+            // here since (_simClientResetUnits) is asked for again, once until one comes.)
+            { const w = msg.world; if (w && w.strings) { _simClientApplyStrings(w.strings); w.strings = null; c.stringsWanted = false; }
+              else if (w && w.strN > _pageFrameStrings.length && !c.stringsWanted && c.presentationPort) { c.stringsWanted = true; c.presentationPort.postMessage({ type: 'stringsWant' }); } }
             _simPlayArrived(c, msg, performance.now());
             break;
         }
@@ -1117,17 +1122,22 @@ function _simClientWorldBufs(w) {
     return w ? [w.units, w.structures, w.projectiles].filter(t => t && t.buf) : [];
 }
 
+// String codes from [base, list]: the simulation's new ones (ticked) or the presentation's whole table (when it
+// changed or was asked for). The version moves only for a code that changed.
+function _simClientApplyStrings(S) {
+    let base = S[0], list = S[1];
+    for (let i = 0; i < list.length; i++) if (_pageFrameStrings[base + i] !== list[i]) { _pageFrameStrings[base + i] = list[i]; _pageFrameStringsVersion++; }
+}
+
 // A world frame: string codes, units, structures, projectiles, the state and
 // the details; the previous frame's buffers go back.
 function _simClientApplyWorld(w, shown) {
     let c = _simClient;
     if (!w) return;
-    // (The presentation sends its whole table with each frame: the version
-    // moves only for a code that changed.)
-    if (w.strings) { let base = w.strings[0], list = w.strings[1]; for (let i = 0; i < list.length; i++) if (_pageFrameStrings[base + i] !== list[i]) { _pageFrameStrings[base + i] = list[i]; _pageFrameStringsVersion++; } }
+    if (w.strings) _simClientApplyStrings(w.strings);
     let back = [];
     if (w.units) _simClientApplyFrame(w.units, shown);
-    if (w.structures) { let old = pageApplyStructures(w.structures, c); if (old) back.push(old.buf); }
+    if (w.structures) { let old = pageApplyStructures(w.structures, c); if (old) back.push(old); }
     if (w.projectiles) { let old = pageApplyProjectiles(w.projectiles, c, shown); if (old) back.push(old.buf); }
     pageApplyState(w.state);
     if ('details' in w) _simClientApplyDetails(w.details);
@@ -1421,6 +1431,14 @@ function simClientInfoPackAsk() {
     const c = _simClient;
     if (!c || !c.worker || !c.shared) return false;
     c.worker.postMessage({ type: 'infoPack' });
+    return true;
+}
+// The 3D renderer's structure groups' kernel asks for its stack and block (renderer3d.js _sgkAsk); false without a
+// worker.
+function simClientStructGroupsAsk(m) {
+    const c = _simClient;
+    if (!c || !c.worker || !c.shared) return false;
+    c.worker.postMessage({ type: 'structGroupsPack', perSlot: m.perSlot, fixed: m.fixed, cells: m.cells, minCap: m.minCap });
     return true;
 }
 const AUDIO_LISTEN_PAD = 8;

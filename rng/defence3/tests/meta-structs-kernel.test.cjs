@@ -28,7 +28,10 @@ _simPresentation = { worker: { postMessage() {}, terminate() {} }, epoch: 0, gen
 simPresentationBind();
 __scratch.cycle = () => { const g = simPresentationMetadata(); while (!g.next().done); };
 __scratch.js = () => { const p = _simPresentation, F = p.structures, G = _simStructTableNew(F.cap), lists = _simStructLists();
-    G.order.set(F.order); for (let kind = 0; kind < lists.length; kind++) for (const e of lists[kind]) if (e && _simStructSlots.slotOfLive(e) >= 0) __scratch.ref(G, _simStructSlots.slotOfLive(e), e, kind, gameTime);
+    G.order.set(F.order);
+    // (orderTick moves only when a row's rally or serial changed: from the rows as they are, _meta_structs_reference.js.)
+    for (const k of ['orderTick', 'serial', 'rallyX', 'rallyY', 'rallyTargetId', 'flags']) G[k].set(F[k]);
+    for (let kind = 0; kind < lists.length; kind++) for (const e of lists[kind]) if (e && _simStructSlots.slotOfLive(e) >= 0) __scratch.ref(G, _simStructSlots.slotOfLive(e), e, kind, gameTime);
     return G; };
 __scratch.rows = (F = _simPresentation.structures) => { const p = _simPresentation, out = {}, n = p.structCount, ord = Array.from(F.order.subarray(0, n)).sort((a, b) => a - b);
     for (const k of [...SIM_STRUCT_SPEC.f32, ...SIM_STRUCT_SPEC.i32, ...SIM_STRUCT_SPEC.i16, ...SIM_STRUCT_SPEC.u8]) out[k] = ord.map(s => F[k][s]);

@@ -6323,31 +6323,36 @@ function noteCameraPanInput(time) {
 // target switches at each input's time. Returns the distance moved (world
 // px) and the velocity and target at the end. Inputs from before t0 already
 // apply at t0.
-function cameraPanTravel(v0x, v0y, tx, ty, t0, sec, inputs) {
-    let x = 0, y = 0, vx = v0x, vy = v0y, t = t0, end = t0 + sec * 1000;
-    let step = to => {
-        let s = (to - t) / 1000;
-        if (!(s > 0)) return;
-        let tau = (tx !== 0 || ty !== 0
-            ? vx !== 0 || vy !== 0 ? CAMERA_PAN_TURN_EASE_MS : CAMERA_PAN_START_EASE_MS
-            : CAMERA_PAN_EASE_MS) / 1000;
-        if (!(tau > 0)) { x += tx * s; y += ty * s; vx = tx; vy = ty; t = to; return; }
-        let k = Math.exp(-s / tau);
-        x += tx * s + (vx - tx) * (1 - k) * tau;
-        y += ty * s + (vy - ty) * (1 - k) * tau;
-        vx = tx + (vx - tx) * k;
-        vy = ty + (vy - ty) * k;
-        t = to;
-    };
-    for (let input of inputs) {
-        if (input.t > t) {
+// (out: an object written and returned, for callers that run it many times a frame (renderer.js _buildCameraSlide):
+// no garbage. Its x, y, vx, vy, tx, ty as the returned object's.)
+function cameraPanTravel(v0x, v0y, tx, ty, t0, sec, inputs, out) {
+    const S = out || { x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0, t: 0 };
+    S.x = 0; S.y = 0; S.vx = v0x; S.vy = v0y; S.tx = tx; S.ty = ty; S.t = t0;
+    const end = t0 + sec * 1000;
+    for (let i = 0; i < inputs.length; i++) {
+        const input = inputs[i];
+        if (input.t > S.t) {
             if (input.t > end) break;
-            step(input.t);
+            _cameraPanTravelStep(S, input.t);
         }
-        tx = input.x; ty = input.y;
+        S.tx = input.x; S.ty = input.y;
     }
-    step(end);
-    return { x, y, vx, vy, tx, ty };
+    _cameraPanTravelStep(S, end);
+    return S;
+}
+function _cameraPanTravelStep(S, to) {
+    const s = (to - S.t) / 1000;
+    if (!(s > 0)) return;
+    const tau = (S.tx !== 0 || S.ty !== 0
+        ? S.vx !== 0 || S.vy !== 0 ? CAMERA_PAN_TURN_EASE_MS : CAMERA_PAN_START_EASE_MS
+        : CAMERA_PAN_EASE_MS) / 1000;
+    if (!(tau > 0)) { S.x += S.tx * s; S.y += S.ty * s; S.vx = S.tx; S.vy = S.ty; S.t = to; return; }
+    const k = Math.exp(-s / tau);
+    S.x += S.tx * s + (S.vx - S.tx) * (1 - k) * tau;
+    S.y += S.ty * s + (S.vy - S.ty) * (1 - k) * tau;
+    S.vx = S.tx + (S.vx - S.tx) * k;
+    S.vy = S.ty + (S.vy - S.ty) * k;
+    S.t = to;
 }
 
 function updateCamera(frameTime) {

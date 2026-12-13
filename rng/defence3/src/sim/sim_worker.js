@@ -260,10 +260,10 @@ function _simImport(url) {
 // sources in one blob too: a relative URL or a text/plain script would fail.
 function _simHelperUrl() {
     let base = self.SIM_WORKER_BASE || location.href;
-    let url = new URL('sim_helper.js?v=20261209-void3', base).href;
+    let url = new URL('sim_helper.js?v=20261213-sgk', base).href;
     if (!self.SIM_WORKER_BASE && !_simImportViaBlob) return url;
     let nl = String.fromCharCode(10);
-    let parts = ['sim_parallel.js?v=20261204-ui', 'sim_wasm_bin.js?v=20261209-void3', 'sim_wasm.js?v=20261204-ui', 'sim_frame.js?v=20261125-dt', '../game/flownav.js?v=20261204-ui'].map(f => {
+    let parts = ['sim_parallel.js?v=20261204-ui', 'sim_wasm_bin.js?v=20261213-ot', 'sim_wasm.js?v=20261204-ui', 'sim_frame.js?v=20261125-dt', '../game/flownav.js?v=20261204-ui'].map(f => {
         let xhr = new XMLHttpRequest();
         xhr.open('GET', new URL(f, base).href, false);
         xhr.send();
@@ -310,6 +310,9 @@ self.onmessage = (ev) => {
         } else if (msg.type === 'infoPack') {
             // (The info panel's packer thread: what it needs, sim_presentation.js.)
             _simPost({ type: 'infoPack', pack: typeof simInfoPackPayload === 'function' ? simInfoPackPayload() : null });
+        } else if (msg.type === 'structGroupsPack') {
+            // (The 3D renderer's structure groups' kernel on the page: what it needs, sim_presentation.js.)
+            _simPost({ type: 'structGroupsPack', pack: typeof simStructGroupsPayload === 'function' ? simStructGroupsPayload(msg) : null });
         } else if (msg.type === 'presentationStop') {
             simPresentationStop();
         } else if (msg.type === 'tick') {

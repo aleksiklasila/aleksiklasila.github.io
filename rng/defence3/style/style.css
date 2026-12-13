@@ -1775,6 +1775,8 @@
 #jukebox-open { font-size:16px; height:26px; line-height:1; padding:0 8px; flex-shrink:0; }
 #jukebox-panel { margin:auto; width:360px; max-width:calc(100vw - 48px); max-height:calc(100dvh - 48px); overflow:auto; padding:20px; color:#dce7f6; background:#151d29; border:1px solid #48556a; border-radius:12px; box-shadow:0 16px 64px #0009; font-size:13px; }
 #jukebox-panel::backdrop { background:#060b1480; }
+/* Shown once while the match loads (renderer.js _maybePrewarmSelection, under the load overlay): painted, not seen. */
+.ui-prewarm, .ui-prewarm::backdrop { opacity:.01 !important; pointer-events:none !important; }
 .jukebox-heading { display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; }
 .jukebox-heading h3 { margin:0; }
 #jukebox-player, #jukebox-panel iframe { display:block; width:240px; height:200px; margin:0 auto; border:0; }

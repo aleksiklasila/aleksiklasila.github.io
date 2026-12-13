@@ -83,7 +83,7 @@ function pageFrame(m) {
     F.dirty = { seq: D.seq, stream: D.stream, block: D.block, nb: D.nb, cols: D.cols, stamps: new Int32Array(F.buf, D.offset, D.cols.length * D.nb) };
     return F;
 }
-const GPU_COLS = ['x', 'y', 'px', 'py', 'r', 'energy', 'owner', 'flags', 'id', 'type', 'facing', 'phase', 'prate', 'vision', 'mode', 'amount'];
+const GPU_COLS = ['x', 'y', 'px', 'py', 'r', 'energy', 'owner', 'flags', 'id', 'type', 'facing', 'phase', 'prate', 'vision', 'mode', 'amount', 'maxEnergy'];
 let checked = 0, liveChecked = 0, wholeBytes = 0;
 // (deferred: the middle models' columns (renderer3d.js MODEL_ONLY_COLUMNS) were not brought up to date this frame:
 // they may hold an older frame's values until _columnStoreUploadDeferred runs; checked on the frames that run it.)

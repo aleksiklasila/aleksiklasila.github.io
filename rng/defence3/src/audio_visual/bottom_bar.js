@@ -26,7 +26,7 @@ let bb = {
     lastRefresh: 0,
     things: new Map(),      // id -> { id, kind, key, isUnit, count, idle }
     thingsSig: '',
-    rLabel: '',
+    rLabelR: NaN, rLabelRate: '',
     press: null,            // pointer press / drag state
     menu: null,             // { type: 'thing', id, el, html, pressed } (el: #bb-menu-host)
 };
@@ -319,15 +319,18 @@ function _bbComputeRates(owner) {
     };
 }
 
-function _bbThingRates(info) {
+function _bbThingRates(info, out = { energy: 0, astar: null, sec: 0 }) {
     let R = bb.rates;
-    if (!R) return { energy: 0, astar: null, sec: ENERGY_DELTA_DEFAULT_WINDOW_SECONDS };
+    out.energy = 0; out.astar = null; out.sec = R ? R.sec : ENERGY_DELTA_DEFAULT_WINDOW_SECONDS;
+    if (!R) return out;
     if (info.isUnit) {
         let src = BB_WORKER_ENERGY_SOURCE[info.key];
-        return { energy: (src ? (R.bySource[src] || 0) : 0) - (Number(R.upkeep.unitTypes[info.key]) || 0), astar: R.astarByUnit[info.key] || 0, sec: R.sec };
-    }
-    return { energy: -(Number(R.upkeep.buildingTypes[info.key]) || 0), astar: null, sec: R.sec };
+        out.energy = (src ? (R.bySource[src] || 0) : 0) - (Number(R.upkeep.unitTypes[info.key]) || 0);
+        out.astar = R.astarByUnit[info.key] || 0;
+    } else out.energy = -(Number(R.upkeep.buildingTypes[info.key]) || 0);
+    return out;
 }
+const _bbRatesScratch = { energy: 0, astar: null, sec: 0 };
 
 // Compact signed rate: "-0.5", "+12", "-1.2K"; "0" when negligible.
 function _bbFmtRateShort(v) {
@@ -366,7 +369,7 @@ function _bbResetForNewMatch() {
     _bbLoadSaved();
     _bbLayout();
     bb.thingsSig = '';
-    bb.rLabel = '';
+    bb.rLabelR = NaN;
     closeBottomBarMenus();
 }
 
@@ -506,21 +509,22 @@ function _bbOnBoostClick(slot) {
     if (bb.menu) _bbRenderMenu(true);
 }
 
+function _bbThingClass(info, id) {
+    const open = bb.menu && bb.menu.type === 'thing' && bb.menu.id === id;
+    return 'bb-thing' + (info.isUnit ? ' bb-unit' : '') + (info.count <= 0 ? ' bb-none' : '') + (open ? ' bb-open' : '');
+}
+function _bbThingTitle(info, rates, energyText, astarText) {
+    const cat = BB_CATEGORY[_bbThingCategory(info.kind, info.key)].label;
+    return `${_bbThingLabel(info.kind, info.key)} (${cat}): ${info.count > 0 ? `${info.count}, ${info.idle} idle` : 'none owned'}\n`
+        + `⚡ ${energyText}/s · ★ ${astarText}/s (last ${rates.sec}s)\n`
+        + 'Click: menu (upgrades, boosts) and place · Right click: select all · Hold + drag: move it (kept for later matches)';
+}
+// A whole tile's markup (the grid laid out anew).
 function _bbThingHtml(id) {
     let info = _bbThingInfo(id);
-    let label = _bbThingLabel(info.kind, info.key);
-    let open = bb.menu && bb.menu.type === 'thing' && bb.menu.id === id;
-    let cls = 'bb-thing' + (info.isUnit ? ' bb-unit' : '') + (info.count <= 0 ? ' bb-none' : '') + (open ? ' bb-open' : '');
-    let cat = BB_CATEGORY[_bbThingCategory(info.kind, info.key)].label;
     let rates = _bbThingRates(info);
     let astarText = rates.astar === null ? '–' : _bbFmtRateShort(rates.astar);
-    let title = `${label} (${cat}): ${info.count > 0 ? `${info.count}, ${info.idle} idle` : 'none owned'}\n`
-        + `⚡ ${_bbFmtRateShort(rates.energy)}/s · ★ ${astarText}/s (last ${rates.sec}s)\n`
-        + 'Click: menu (upgrades, boosts) and place · Right click: select all · Hold + drag: move it (kept for later matches)';
-    // (In parts: _bbRenderThings changes only the parts that changed, so the
-    // tile and the slot under the mouse stay the same elements. Made anew
-    // every quarter second, they lost and regained their hover: a flicker.)
-    return { id, cls, title, body: _bbThingBodyHtml(info, rates, astarText), key: info.key, rates, astarText };
+    return { id, cls: _bbThingClass(info, id), title: _bbThingTitle(info, rates, _bbFmtRateShort(rates.energy), astarText), body: _bbThingBodyHtml(info, rates, astarText), key: info.key, rates, astarText };
 }
 function _bbThingBodyHtml(info, rates, astarText) {
     return `<img src="${getItemThumbnail(info.key, 20)}" width="20" height="20" alt="" draggable="false">`
@@ -534,62 +538,64 @@ function _bbThingPartsHtml(p) {
 
 function _bbRenderThings() {
     let els = bb.els;
-    let part = (id) => {
-        let info = _bbThingInfo(id);
-        let rates = _bbThingRates(info);
-        return `${id}/${info.count}/${info.idle}/${_bbFmtRateShort(rates.energy)}/${rates.astar === null ? '' : _bbFmtRateShort(rates.astar)}`;
-    };
-    // (Per thing its part, the tiles whose part changed patched alone; all of them when what colours or opens them
-    // changed. Every tile's markup was made at every refresh.)
-    const P = bb.thingParts || (bb.thingParts = new Map()), dirty = bb.thingDirty || (bb.thingDirty = new Set());
-    dirty.clear();
-    for (const id of bb.order) { const pp = part(id); if (P.get(id) !== pp) { P.set(id, pp); dirty.add(id); } }
-    const head = (bb.menu && bb.menu.type === 'thing' ? bb.menu.id : '')
+    // (What colours or opens the tiles: all of them written when it changed.)
+    const sig = bb.layoutVer + '#' + (bb.menu && bb.menu.type === 'thing' ? bb.menu.id : '')
         + '#' + formatCompactNumber(getPlayerDeltaFlowScale(localPlayerId, 'energy')) + '/' + formatCompactNumber(getPlayerDeltaFlowScale(localPlayerId, 'astar'));
-    const sig = bb.layoutVer + '#' + head;
-    const allParts = sig !== bb.thingsSig;
-    if (!allParts && dirty.size === 0) return;
+    const all = sig !== bb.thingsSig;
     bb.thingsSig = sig;
-    // (undefined: a tile unchanged.)
-    let parts = bb.order.map(id => allParts || dirty.has(id) ? _bbThingHtml(id) : undefined);
-    let kids = els.things.children;
+    // (Per tile what it shows, kept: count, idle and the rates' texts. A tile whose values changed is written in
+    // place; its markup, a key and a rates object were made for every tile at every refresh, only to be compared.)
+    const T = bb.tileShown || (bb.tileShown = new Map()), order = bb.order;
     if (bb.shownLayout !== bb.layoutVer) {
         bb.shownLayout = bb.layoutVer;
         let html = '';
-        for (let i = 0; i < parts.length; i++) { if (parts[i] === undefined) parts[i] = _bbThingHtml(bb.order[i]); html += _bbThingPartsHtml(parts[i]); }
+        for (let i = 0; i < order.length; i++) {
+            const p = _bbThingHtml(order[i]), info = _bbThingInfo(order[i]);
+            html += _bbThingPartsHtml(p);
+            T.set(order[i], { count: info.count, idle: info.idle, et: _bbFmtRateShort(p.rates.energy), at: p.astarText, title: p.title });
+        }
         // (The free cells, after the tiles: the tiles stay the first children.)
         const taken = new Set(bb.cell.values());
         for (let i = 0; i < bb.rows * bb.cols; i++) if (!taken.has(i)) html += `<div class="bb-cell-free" data-cell="${i}" style="${_bbCellArea(i)}"></div>`;
         els.things.style.setProperty('--bb-cols', bb.cols);
         els.things.innerHTML = html;
-        kids = els.things.children;
-        for (let i = 0; i < parts.length; i++) kids[i]._bbBody = parts[i].body;
         return;
     }
-    for (let i = 0; i < parts.length; i++) {
-        let p = parts[i], el = kids[i];
-        if (!p) continue;
-        if (el.className !== p.cls) el.className = p.cls;
-        if (el._bbTitle !== p.title) { if (hoverTextOf(el) !== p.title) el.setAttribute('title', p.title); el._bbTitle = p.title; }
-        if (el._bbBody !== p.body) { _bbWriteThingBody(el.lastElementChild, p); el._bbBody = p.body; }
+    const kids = els.things.children, rates = _bbRatesScratch;
+    for (let i = 0; i < order.length; i++) {
+        const id = order[i], el = kids[i], info = _bbThingInfo(id);
+        if (!el) break;
+        _bbThingRates(info, rates);
+        const et = _bbFmtRateShort(rates.energy), at = rates.astar === null ? '–' : _bbFmtRateShort(rates.astar);
+        let st = T.get(id);
+        if (!st) T.set(id, st = { count: NaN, idle: NaN, et: '', at: '', title: '' });
+        if (!all && st.count === info.count && st.idle === info.idle && st.et === et && st.at === at) continue;
+        st.count = info.count; st.idle = info.idle; st.et = et; st.at = at;
+        const cls = _bbThingClass(info, id);
+        if (el.className !== cls) el.className = cls;
+        const title = _bbThingTitle(info, rates, et, at);
+        if (st.title !== title) { if (hoverTextOf(el) !== title) el.setAttribute('title', title); st.title = title; }
+        _bbWriteThingBody(el.lastElementChild, info, rates, et, at);
     }
 }
 
 // A tile's rates written into its spans (text, class, colour): no markup
 // parsed or nodes replaced at a refresh (a template and replaceChildren per
 // changed tile was ~40 ms of a frame after a big selection was let go).
-function _bbWriteThingBody(body, p) {
+const _BB_RATE_E_CLS = { 'bb-r0': 'bb-rate bb-rate-e bb-r0', 'bb-rpos': 'bb-rate bb-rate-e bb-rpos', 'bb-rneg': 'bb-rate bb-rate-e bb-rneg' };
+const _BB_RATE_A_CLS = { 'bb-r0': 'bb-rate bb-rate-a bb-r0', 'bb-rpos': 'bb-rate bb-rate-a bb-rpos', 'bb-rneg': 'bb-rate bb-rate-a bb-rneg' };
+function _bbWriteThingBody(body, info, r, et, astarText) {
     const img = body.children[0], e = body.children[1], a = body.children[2];
-    if (!img || !e || !a || img.tagName !== 'IMG' || !e.firstChild || e.firstChild.nodeType !== 3 || !a.firstChild || a.firstChild.nodeType !== 3) { _bbPatchThingBody(body, p.body); return; }
+    if (!img || !e || !a || img.tagName !== 'IMG' || !e.firstChild || e.firstChild.nodeType !== 3 || !a.firstChild || a.firstChild.nodeType !== 3) { _bbPatchThingBody(body, _bbThingBodyHtml(info, r, astarText)); return; }
     // (The URL written last, kept: reading the attribute back copied the ~1.6 KB data: URL at every compare.)
-    const src = getItemThumbnail(p.key, 20);
+    const src = getItemThumbnail(info.key, 20);
     if (img._bbSrc !== src) { if (img.getAttribute('src') !== src) img.setAttribute('src', src); img._bbSrc = src; }
-    const r = p.rates, et = _bbFmtRateShort(r.energy), ec = 'bb-rate bb-rate-e ' + _bbRateClass(r.energy), ecol = getDeltaRateColor(r.energy, 'energy');
+    const ec = _BB_RATE_E_CLS[_bbRateClass(r.energy)], ecol = getDeltaRateColor(r.energy, 'energy');
     if (e.firstChild.nodeValue !== et) e.firstChild.nodeValue = et;
     if (e.className !== ec) e.className = ec;
     if (e._col !== ecol) { e.style.color = ecol; e._col = ecol; }
-    const ac = 'bb-rate bb-rate-a ' + (r.astar === null ? 'bb-r0' : _bbRateClass(r.astar)), acol = r.astar === null ? '' : getDeltaRateColor(r.astar, 'astar');
-    if (a.firstChild.nodeValue !== p.astarText) a.firstChild.nodeValue = p.astarText;
+    const ac = _BB_RATE_A_CLS[r.astar === null ? 'bb-r0' : _bbRateClass(r.astar)], acol = r.astar === null ? '' : getDeltaRateColor(r.astar, 'astar');
+    if (a.firstChild.nodeValue !== astarText) a.firstChild.nodeValue = astarText;
     if (a.className !== ac) a.className = ac;
     if (a._col !== acol) { a.style.color = acol; a._col = acol; }
 }
@@ -612,12 +618,19 @@ function _bbRenderResearchLabel() {
     if (!el) return;
     const R = Math.floor(getPlayerResearchPoints(localPlayerId));
     const rate = bb.rates ? -(Number(bb.rates.bySource.research) || 0) : 0;
-    const html = `<span class="bb-lcount">${_bbFmtInt(R)}</span><span class="bb-lcap r-res" aria-hidden="true">R</span>`
-        + `<span class="lf-tip" role="tooltip">Research points: ${formatBigNumber(R, 0)} R, ${_bbFmtRateShort(rate)} R/s. Researchers turn energy into R; slide a research level up to buy it.</span>`;
-    if (bb.rLabel === html) return;
-    bb.rLabel = html;
-    el.innerHTML = html;
-    el.setAttribute('aria-label', `Research points ${R}`);
+    // (Its spans made once, then their text written: the markup parsed again at each change of R was new nodes
+    // a quarter second, the page's Blink heap garbage.)
+    if (!el._bbCount) {
+        el.innerHTML = '<span class="bb-lcount"></span><span class="bb-lcap r-res" aria-hidden="true">R</span><span class="lf-tip" role="tooltip"></span>';
+        el._bbCount = el.firstChild.appendChild(document.createTextNode(''));
+        el._bbTip = el.lastChild.appendChild(document.createTextNode(''));
+        bb.rLabelR = NaN; bb.rLabelRate = '';
+    }
+    const rateText = _bbFmtRateShort(rate);
+    if (bb.rLabelR === R && bb.rLabelRate === rateText) return;
+    if (bb.rLabelR !== R) { el._bbCount.nodeValue = _bbFmtInt(R); el.setAttribute('aria-label', `Research points ${R}`); }
+    bb.rLabelR = R; bb.rLabelRate = rateText;
+    el._bbTip.nodeValue = `Research points: ${formatBigNumber(R, 0)} R, ${rateText} R/s. Researchers turn energy into R; slide a research level up to buy it.`;
 }
 
 // ---------------------------------------------------------------- drag and drop
@@ -821,6 +834,34 @@ function _bbMenuHost() {
     return el;
 }
 
+// The match's bar drawn once as a player first uses it, while the match loads (renderer.js _maybePrewarmSelection):
+// a building type's and a unit type's selection (right click), and a menu (click) of each category's first owned
+// thing (their sections differ). A surface's first paint compiles the GPU raster's pipelines for what it draws (Skia
+// Graphite on Dawn / D3D11, in the GPU process): in play, 165-205 ms frames at the first menu and at its close,
+// 60-80 ms at the first type selected, 70 ms at a barrack's first menu after a shrine's.
+function bottomBarPrewarmTargets() {
+    let building = null, unit = null;
+    const menus = new Map();
+    for (const id of bb.order || []) {
+        const info = bb.things && bb.things.get(id);
+        if (!info || info.count <= 0) continue;
+        if (info.isUnit) { if (!unit) unit = id; } else if (!building) building = id;
+        const cat = _bbThingCategory(info.kind, info.key);
+        if (!menus.has(cat)) menus.set(cat, id);
+    }
+    // (Every category's menu, owned or not: the counts come with the info pack's first summary, often after this; with
+    // owned things only, a match's load opened the shrine's alone and a barrack's and a tower's first menus were 48 ms.)
+    for (const id of bb.order || []) {
+        const info = bb.things && bb.things.get(id);
+        if (!info) continue;
+        const cat = _bbThingCategory(info.kind, info.key);
+        if (!menus.has(cat)) menus.set(cat, id);
+    }
+    return { building, unit, menus: [...menus.values()] };
+}
+function bottomBarPrewarmSelect(id) { return !!_bbSelect(_bbThingInfo(id), 'all'); }
+function bottomBarPrewarmMenu(id) { if (id) _bbOpenMenu({ type: 'thing', id }); else closeBottomBarMenus(); return !id || !!bb.menu; }
+
 function _bbOpenMenu(spec) {
     closeBottomBarMenus();
     const el = _bbMenuHost();
@@ -937,7 +978,7 @@ function _bbRenderMenu(force = false) {
 
 // The rows made again with the next frame (an order was just given).
 function bottomBarRefreshNow() {
-    bb.lastRefresh = 0; bb.rLabel = '';
+    bb.lastRefresh = 0; bb.rLabelR = NaN;
 }
 
 function _bbRefreshSoon() {

@@ -302,9 +302,12 @@ function drawMinimapAlerts(ctx, scale) {
 }
 
 
-let _cgBarCache = { units: null, unitsLen: -1, entities: null, entitiesLen: -1, groupsKey: '', at: -Infinity, buttons: [] };
+let _cgBarCache = { units: null, unitsLen: -1, entities: null, entitiesLen: -1, sizes: null, at: -Infinity, buttons: [] };
+// (A class written only when it changes: the alert marks were 18 classList calls a frame.)
+const _CG_MARK_KEY = { empty: '_cgEmpty', assigned: '_cgAssigned', active: '_cgActive', damaged: '_cgDamaged', 'king-damaged': '_cgKing' };
+function _cgMark(btn, cls, on) { const k = _CG_MARK_KEY[cls]; if (btn[k] !== on) { btn[k] = on; btn.classList.toggle(cls, on); } }
 function updateControlGroupBar() {
-    let bar = document.getElementById('control-group-bar');
+    let bar = _cgBarCache.bar && _cgBarCache.bar.isConnected ? _cgBarCache.bar : (_cgBarCache.bar = document.getElementById('control-group-bar'));
     if (!bar) return;
     if (!bar.dataset.built) {
         let html = '<div class="control-group-row number-row">';
@@ -350,22 +353,28 @@ function updateControlGroupBar() {
     // second, or at once when the selection or a group changed. The alert
     // marks (cheap) every frame.
     const now = performance.now(), C = _cgBarCache;
-    let groupsKey = '';
-    for (let n = 1; n <= 9; n++) { const g = controlGroups[n]; groupsKey += g ? (g.units ? g.units.length : 0) + '.' + (g.entities ? g.entities.length : 0) + ',' : '-,'; }
-    for (let key of POPUP_CONTROL_GROUP_KEYS) { const g = popupControlGroups[key]; groupsKey += g ? (g.units ? g.units.length : 0) + '.' + (g.entities ? g.entities.length : 0) + ',' : '-,'; }
+    // (The groups' sizes, compared in place: a key string built each frame was garbage every frame.)
+    const nk = 9 + POPUP_CONTROL_GROUP_KEYS.length;
+    if (!C.sizes || C.sizes.length !== nk * 2) C.sizes = new Int32Array(nk * 2).fill(-2);
+    let groupsChanged = false;
+    for (let i = 0; i < nk; i++) {
+        const g = i < 9 ? controlGroups[i + 1] : popupControlGroups[POPUP_CONTROL_GROUP_KEYS[i - 9]];
+        const a = g ? (g.units ? g.units.length : 0) : -1, b = g ? (g.entities ? g.entities.length : 0) : -1;
+        if (C.sizes[i * 2] !== a || C.sizes[i * 2 + 1] !== b) { C.sizes[i * 2] = a; C.sizes[i * 2 + 1] = b; groupsChanged = true; }
+    }
     const full = C.units !== selectedUnits || C.unitsLen !== selectedUnits.length || C.entities !== selectedEntities || C.entitiesLen !== selectedEntities.length
-        || C.groupsKey !== groupsKey || now - C.at >= 250;
+        || groupsChanged || now - C.at >= 250;
     if (!full) {
         for (let n = 1; n <= 9; n++) {
             let btn = C.buttons[n] || (C.buttons[n] = bar.querySelector(`.control-group-btn[data-group="${n}"]`));
             if (!btn) continue;
             let st = ensureControlGroupAlertState(String(n));
-            btn.classList.toggle('damaged', st.damageUntil > gameTime);
-            btn.classList.toggle('king-damaged', st.kingUntil > gameTime);
+            _cgMark(btn, 'damaged', st.damageUntil > gameTime);
+            _cgMark(btn, 'king-damaged', st.kingUntil > gameTime);
         }
         return;
     }
-    C.units = selectedUnits; C.unitsLen = selectedUnits.length; C.entities = selectedEntities; C.entitiesLen = selectedEntities.length; C.groupsKey = groupsKey; C.at = now;
+    C.units = selectedUnits; C.unitsLen = selectedUnits.length; C.entities = selectedEntities; C.entitiesLen = selectedEntities.length; C.at = now;
     // (The selection's entities as a set only when some group is its size; its units by prints, _cgUnitPrint.)
     let membership = null;
     const lazyMembership = () => membership || (membership = { units: null, entities: new Set(selectedEntities) });
@@ -382,12 +391,14 @@ function updateControlGroupBar() {
         let hasKingDamage = st.kingUntil > gameTime;
         let hasDamage = st.damageUntil > gameTime;
 
-        btn.classList.toggle('empty', !hasAssigned);
-        btn.classList.toggle('assigned', hasAssigned);
-        btn.classList.toggle('active', matches(grp));
-        btn.classList.toggle('damaged', hasDamage);
-        btn.classList.toggle('king-damaged', hasKingDamage);
-        btn.title = hasKingDamage ? `Group ${key}: king under attack` : hasDamage ? `Group ${key}: taking damage` : hasAssigned ? `Group ${key}: ${count} item(s)` : `Group ${key}: empty`;
+        _cgMark(btn, 'empty', !hasAssigned);
+        _cgMark(btn, 'assigned', hasAssigned);
+        _cgMark(btn, 'active', matches(grp));
+        _cgMark(btn, 'damaged', hasDamage);
+        _cgMark(btn, 'king-damaged', hasKingDamage);
+        // (A title written only when it changes: the same one written 4 times a second was ~60 attribute changes a second.)
+        const tip = hasKingDamage ? 2 : hasDamage ? 1 : hasAssigned ? count + 3 : 0;
+        if (btn._cgTip !== tip) { btn._cgTip = tip; btn.title = hasKingDamage ? `Group ${key}: king under attack` : hasDamage ? `Group ${key}: taking damage` : hasAssigned ? `Group ${key}: ${count} item(s)` : `Group ${key}: empty`; }
     }
 
     for (let key of POPUP_CONTROL_GROUP_KEYS) {
@@ -397,12 +408,15 @@ function updateControlGroupBar() {
         let grp = getPopupControlGroupSnapshot(key);
         let count = grp ? (grp.units.length + grp.entities.length) : 0;
         let hasAssigned = count > 0;
-        btn.classList.toggle('empty', !hasAssigned);
-        btn.classList.toggle('assigned', hasAssigned);
-        btn.classList.toggle('active', matches(grp));
-        btn.title = hasAssigned
-            ? `Popup group ${key.toUpperCase()}: ${count} item(s)`
-            : `Popup group ${key.toUpperCase()}: empty`;
+        _cgMark(btn, 'empty', !hasAssigned);
+        _cgMark(btn, 'assigned', hasAssigned);
+        _cgMark(btn, 'active', matches(grp));
+        if (btn._cgTip !== count) {
+            btn._cgTip = count;
+            btn.title = hasAssigned
+                ? `Popup group ${key.toUpperCase()}: ${count} item(s)`
+                : `Popup group ${key.toUpperCase()}: empty`;
+        }
     }
 }
 

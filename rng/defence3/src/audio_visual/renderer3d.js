@@ -4,7 +4,7 @@
     // (SIM_SF_RESEARCH_TASK). A unit's is 65536 (SIM_UF_GHOST).
     const STRUCT_GHOST_FLAG = 4194304;
     const COLUMN_BAKE_WORKER_URL = typeof document !== 'undefined' && document.currentScript?.src
-        ? new URL('renderer3d-lod-worker.js?v=20261213-lod3',document.currentScript.src).href : null;
+        ? new URL('renderer3d-lod-worker.js?v=20261213-mc',document.currentScript.src).href : null;
     // (Bake workers at once: each has its own offscreen WebGL context.)
     const COLUMN_BAKE_WORKERS = Math.max(1, Math.min(6, ((typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4) >> 1));
     // (noWait: its status not asked now, which waits for the compile: the program's link reports it.)
@@ -47,6 +47,76 @@
     // map draws the same models with its own).
     // (Structures' middle models are drawn by chunks of this many tiles square.)
     const STRUCT_CHUNK = 32;
+    // The structure groups' kernel (wasm/src/sgr.rs k_struct_groups, k_struct_same): the simulation's module on the
+    // page, over its memory, with a stack and a block of its own (sim_presentation.js simStructGroupsPayload), asked
+    // at match start (renderer3dStructKernelMatchStarted). Until it answers the structures' middle models are off: the
+    // detail split's models and the sprites draw them (as with gpuStructModels false). (In JavaScript a regroup over
+    // 53k structure slots was 3-7 ms compiled, 20-69 ms cold or deoptimized: the first 3D view, a build in 3D.)
+    // state: 0 not asked, 1 asked, 2 ready, -1 none (no worker, the memory64 build, a limit).
+    const SGK_KEYS = 6 * 4096, SGK_GROUPS = 8192, SGK_COLS = ['kind', 'type', 'utype', 'owner', 'gx', 'gy'];
+    const _sgk = { state: 0, x: null, args: 0, V: null, cap: 0, cells: 0, cur: 0, askedAt: 0, minCap: 0 };
+    // The block's arrays (byte offsets, 16-aligned): two sets of the columns (the last regroup's and the next frame's),
+    // the key table, the outputs, the scratch. Linear in cap (structure slots) and cells (chunks of the map).
+    function structKernelLayout(cap, cells) {
+        const at = {}; let o = 0;
+        const put = (name, bytes) => { at[name] = o; o += Math.ceil(bytes / 16) * 16; };
+        for (const set of [0, 1]) for (const c of SGK_COLS) put(c + set, cap * 2);
+        put('keyGroup', SGK_KEYS * 4); put('sink', SGK_GROUPS); put('elig', cap);
+        for (const k of ['gn', 'gown', 'rcount', 'gfill', 'glast']) put(k, SGK_GROUPS * 4);
+        put('goff', (SGK_GROUPS + 1) * 4); put('roff', (SGK_GROUPS + 1) * 4);
+        put('slots', 2 * cap * 4); put('runs', 6 * cap * 4); put('cx', cells * 4); put('cz', cells * 4);
+        put('occK', cap * 4); put('occS', cap * 4); put('out', 16); put('same', 16);
+        put('chunkOf', cells * 4); put('slotChunk', cap * 4); put('order', cap * 4); put('cc', (cells + 2) * 4);
+        return { bytes: o, at };
+    }
+    function _sgkCells() {
+        const W = typeof GRID_W !== 'undefined' ? GRID_W : 4096, H = typeof GRID_H !== 'undefined' ? GRID_H : 4096;
+        return Math.ceil(W / STRUCT_CHUNK) * Math.ceil(H / STRUCT_CHUNK);
+    }
+    // (What the simulation sizes the block by: bytes = perSlot * cap + fixed, its cap the match's structure rows.)
+    function _sgkAsk(minCap) {
+        const cells = _sgkCells(), a = structKernelLayout(0, cells).bytes, b = structKernelLayout(1024, cells).bytes;
+        _sgk.minCap = Math.max(_sgk.minCap, minCap | 0);
+        const ok = typeof simClientStructGroupsAsk === 'function' && simClientStructGroupsAsk({ perSlot: Math.ceil((b - a) / 1024) + 1, fixed: a + 4096, cells, minCap: _sgk.minCap });
+        if (!ok) { _sgk.state = -1; return; }
+        _sgk.state = 1; _sgk.askedAt = typeof performance !== 'undefined' ? performance.now() : 0;
+    }
+    // An instance and its views. (Tests: their own memory and block.)
+    function structKernelInstall(instance, memory, w, base, cap, cells) {
+        const x = instance.exports;
+        if (typeof x.k_struct_groups !== 'function' || typeof x.k_struct_same !== 'function') throw new Error('k_struct_groups: not in this build');
+        x.__stack_pointer.value = w.stackTop;
+        const L = structKernelLayout(cap, cells), buf = memory.buffer, V = { at: {} };
+        for (const k in L.at) V.at[k] = base + L.at[k];
+        for (const set of [0, 1]) for (const c of SGK_COLS) V[c + set] = new Int16Array(buf, V.at[c + set], cap);
+        V.keyGroup = new Int32Array(buf, V.at.keyGroup, SGK_KEYS); V.sink = new Uint8Array(buf, V.at.sink, SGK_GROUPS); V.elig = new Uint8Array(buf, V.at.elig, cap);
+        for (const k of ['gn', 'gown', 'rcount']) V[k] = new Int32Array(buf, V.at[k], SGK_GROUPS);
+        V.goff = new Int32Array(buf, V.at.goff, SGK_GROUPS + 1); V.roff = new Int32Array(buf, V.at.roff, SGK_GROUPS + 1);
+        V.slots = new Float32Array(buf, V.at.slots, 2 * cap); V.runs = new Int32Array(buf, V.at.runs, 6 * cap);
+        V.cx = new Float32Array(buf, V.at.cx, cells); V.cz = new Float32Array(buf, V.at.cz, cells);
+        V.occK = new Int32Array(buf, V.at.occK, cap); V.occS = new Int32Array(buf, V.at.occS, cap);
+        V.out = new Int32Array(buf, V.at.out, 4); V.same = new Int32Array(buf, V.at.same, 4);
+        V.I = new Int32Array(buf, w.args, 1024); V.P = new Float64Array(buf, w.args + 4096, 512);
+        // (epoch: groups made before this instance are not compared with its columns, _cmStructGpu.)
+        Object.assign(_sgk, { state: 2, x, args: w.args, V, cap, cells, cur: 0, minCap: Math.max(_sgk.minCap, cap), epoch: (_sgk.epoch | 0) + 1 });
+    }
+    // The simulation's answer (sim_client.js): instantiated off the frame (a compiled module: no compile here).
+    function renderer3dStructKernelOn(pack) {
+        if (!pack || !pack.wasm || pack.wasm.w64 || !(pack.cap > 0)) { _sgk.state = -1; return; }
+        const w = pack.wasm, cells = _sgkCells();
+        if (structKernelLayout(pack.cap, cells).bytes > pack.bytes) { _sgk.state = -1; console.warn('[renderer3d] structure groups: block too small'); return; }
+        WebAssembly.instantiate(w.module, { env: { memory: w.memory } }).then(inst => {
+            try { structKernelInstall(inst, w.memory, w, pack.base, pack.cap, cells); } catch (err) { _sgk.state = -1; console.warn('[renderer3d] structure groups:', err && err.message || err); }
+        }, err => { _sgk.state = -1; console.warn('[renderer3d] structure groups:', err && err.message || err); });
+    }
+    // A new match (sim_client.js): asked again, for its structure rows and its memory (the simulation keeps the block
+    // when it is big enough; a new worker's memory replaces the old one's).
+    function renderer3dStructKernelMatchStarted() { _sgk.minCap = 0; _sgkAsk(0); }
+    // (renderer.js _maybePrewarm3DView waits for it, up to 10 s: asked here if it was not.)
+    function renderer3dStructKernelBusy() { if (_sgk.state === 0) _sgkAsk(0); return _sgk.state === 1 && (typeof performance === 'undefined' || performance.now() - _sgk.askedAt < 10000); }
+    globalThis.structKernelLayout = structKernelLayout; globalThis.structKernelInstall = structKernelInstall;
+    globalThis.renderer3dStructKernelOn = renderer3dStructKernelOn; globalThis.renderer3dStructKernelMatchStarted = renderer3dStructKernelMatchStarted;
+    globalThis.renderer3dStructKernelBusy = renderer3dStructKernelBusy;
     const STRUCT_MID_GLSL = `uniform mat4 uSelVP;
                     uniform vec4 uSelView;
                     uniform float uSelMidPx;
@@ -139,6 +209,26 @@
     const shadowCasterByModelKey = new Map();
 
     const rgbColorCache = new Map();
+    // Array uniforms set per draw, uploaded only when their values changed: a program keeps its uniforms, and
+    // each uniform*fv call made Blink a garbage-collected object (its Float32List argument, an IDL union): at
+    // ~27k calls a second (the same view matrix and colours to each of ~64 groups a frame) that was ~2.5 MB/s of
+    // Blink's heap, a full GC every ~12 s. U: the program's own uniform object (its last values are kept on it,
+    // by key); the values compared, not their array: one array is written in place frame after frame.
+    function uniformFvCached(gl, U, key, loc, values, kind) {
+        if (loc === null || loc === undefined) return;
+        const n = values.length;
+        let c = U[key];
+        if (c !== undefined && c.length === n) {
+            let i = 0;
+            while (i < n && c[i] === values[i]) i++;
+            if (i === n) return;
+            c.set(values);
+        } else U[key] = new Float32Array(values);
+        if (kind === 16) gl.uniformMatrix4fv(loc, false, values);
+        else if (kind === 3) gl.uniform3fv(loc, values);
+        else gl.uniform1fv(loc, values);
+    }
+
     function hexToRgb(color) {
         let cached = rgbColorCache.get(color);
         if (cached) return cached;
@@ -3662,7 +3752,6 @@
                 uniform sampler2D uTopTexture;
                 uniform highp sampler2DArray uAtlas;
                 uniform float uUseAtlas;
-                uniform float uBakedPanel; // (1 in the LOD worker's bakes: see the panel branch)
                 uniform sampler2D uSideTexture;
                 uniform float uHasSideTexture;
                 layout(location=0) out vec4 outColor;
@@ -3694,7 +3783,7 @@
                         base = vColor;
                         if (vStatusLayer >= 0.0) {
                             vec4 icon = texture(uAtlas, vec3(vUv, vStatusLayer));
-                            base = mix(base, uBakedPanel > .5 ? icon.rgb : icon.rgb / max(icon.a, .001), icon.a);
+                            base = mix(base, icon.rgb / max(icon.a, .001), icon.a);
                         }
                     } else if (vSurface == 4) {
                         // Exact 2D panels come from the shared sprite atlas (one
@@ -3711,15 +3800,9 @@
                         // half covered, and the panel filled its whole quad (gaps between
                         // buildings went yellow, +12%). Middle models end at ~6 px, where
                         // level 3 is only 2x minified.
-                        // Bakes (uBakedPanel, the LOD worker) keep the straight-alpha mix
-                        // toward dark: the far sprites' look, with farGrow, was matched to
-                        // the close models that way.
+                        // (The LOD worker's bakes draw panels the same way: their far pictures match the models.)
                         vec4 texel;
-                        if (uBakedPanel > .5) {
-                            texel = uUseAtlas > .5 ? texture(uAtlas, vec3(vUv, vLayer)) : texture(uTopTexture, vUv);
-                            if (texel.a < .1) discard;
-                            base = mix(vec3(.055,.065,.08), texel.rgb, texel.a);
-                        } else {
+                        {
                             vec2 ts = uUseAtlas > .5 ? vec2(textureSize(uAtlas, 0).xy) : vec2(textureSize(uTopTexture, 0));
                             vec2 gx = dFdx(vUv) * ts, gy = dFdy(vUv) * ts;
                             float bias = min(0., 3. - .5 * log2(max(max(dot(gx, gx), dot(gy, gy)), 1e-8)));
@@ -3757,7 +3840,7 @@
             for (const [k, n] of [['inkScale', 'InkScale'], ['coverageFade', 'CoverageFade'], ['animationMode', 'AnimationMode'], ['rig', 'Rig'], ['time', 'Time'],
                 ['layerAlpha', 'LayerAlpha'], ['flyTime', 'FlyTime'], ['walkSurface', 'WalkSurface'], ['walkSurfaceBounds', 'WalkSurfaceBounds'],
                 ['followWalkSurface', 'FollowWalkSurface'], ['isFlying', 'IsFlying'], ['isUnit', 'IsUnit'], ['viewProjection', 'ViewProjection'],
-                ['topTexture', 'TopTexture'], ['atlas', 'Atlas'], ['useAtlas', 'UseAtlas'], ['sideTexture', 'SideTexture'], ['hasSideTexture', 'HasSideTexture'], ['teamOnly', 'TeamOnly'], ['bakedPanel', 'BakedPanel']]) U[k] = gl.getUniformLocation(program, 'u' + n);
+                ['topTexture', 'TopTexture'], ['atlas', 'Atlas'], ['useAtlas', 'UseAtlas'], ['sideTexture', 'SideTexture'], ['hasSideTexture', 'HasSideTexture'], ['teamOnly', 'TeamOnly']]) U[k] = gl.getUniformLocation(program, 'u' + n);
             return U;
         }
         // The figure program for the units' middle-distance models drawn from
@@ -3944,7 +4027,7 @@
         // The selection's uniforms (STRUCT_MID_GLSL), the program in use.
         _structMidUniforms(U) {
             const gl = this.gl;
-            gl.uniformMatrix4fv(U.SelVP, false, this.selectViewProjection || this.tmpViewProjection);
+            uniformFvCached(gl, U, '_cSelVP', U.SelVP, this.selectViewProjection || this.tmpViewProjection, 16);
             gl.uniform4f(U.SelView, this.lodProjectionScale || 0, viewW / Math.max(1, this.cssWidth), viewH / Math.max(1, this.cssHeight), Math.max(1, this.cssHeight));
             gl.uniform1f(U.SelMidPx, this.structGpuOn ? (Defence3Renderer3D.midModelPx ?? STRUCT_MID_PX) : 0);
             gl.uniform2f(U.SelCss, Math.max(1, this.cssWidth), Math.max(1, this.cssHeight));
@@ -4038,7 +4121,7 @@
         // while unknown. One query at a time is in flight per frame drawn.
         gpuTimerBegin() {
             const gl = this.gl;
-            if (this.gpuTimerExt === undefined) { this.gpuTimerExt = gl.getExtension('EXT_disjoint_timer_query_webgl2') || null; this.gpuQueries = []; this.gpuFrameMs = -1; this.gpuFrameMsMax = 0; }
+            if (this.gpuTimerExt === undefined) { this.gpuTimerExt = gl.getExtension('EXT_disjoint_timer_query_webgl2') || null; this.gpuQueries = []; this.gpuQueryFree = []; this.gpuFrameMs = -1; this.gpuFrameMsMax = 0; }
             const ext = this.gpuTimerExt;
             if (!ext) return;
             // Profilers can own a timer on this context too. Never nest one
@@ -4056,11 +4139,12 @@
                     this.gpuFrameMs = this.gpuFrameMs < 0 ? ms : this.gpuFrameMs + (ms - this.gpuFrameMs) * 0.1;
                     this.gpuFrameMsMax = Math.max(ms, this.gpuFrameMsMax * 0.995);
                 }
-                gl.deleteQuery(q);
+                // (Read queries are used again: one made and deleted a frame was a WebGLQuery of garbage a frame.)
+                this.gpuQueryFree.push(q);
             }
             this.gpuQuery = null;
             if (this.gpuQueries.length >= 8) return;
-            this.gpuQuery = gl.createQuery();
+            this.gpuQuery = this.gpuQueryFree.pop() || gl.createQuery();
             gl.beginQuery(ext.TIME_ELAPSED_EXT, this.gpuQuery);
         }
         gpuTimerEnd() {
@@ -4941,7 +5025,9 @@
             for (const n of ['Mask', 'Color', 'Width']) M.eu[n] = gl.getUniformLocation(M.edge, 'u' + n);
         }
         prewarmPrograms() {
-            for (const make of [() => this.ensureRangeVisProgram(), () => this.ensureRangeAreaProgram(), () => this.ensureFxResources(), () => this.ensureClaimProgram(), () => this.ensureSelMaskResources(), () => this.ensureSiteMarkResources(), () => this.ensureGroundLineResources(), () => this.fxNearPrepare(), () => this.getFlatAtlas()]) {
+            for (const make of [() => this.ensureRangeVisProgram(), () => this.ensureRangeAreaProgram(), () => this.ensureFxResources(), () => this.ensureClaimProgram(), () => this.ensureSelMaskResources(), () => this.ensureSiteMarkResources(), () => this.ensureGroundLineResources(), () => this.fxNearPrepare(), () => this.getFlatAtlas(),
+                // (2D: the bars and labels, first drawn at a zoom of .42: 40-80 ms each in that frame.)
+                () => this.ensureBarProgram(), () => this.ensureUnitBarProgram(), () => this.ensureLabelProgram()]) {
                 try { make(); } catch (err) { console.warn('[renderer3d] prewarm:', err && err.message || err); }
             }
         }
@@ -6769,7 +6855,7 @@
                 gl.uniform1f(uniforms.layerAlpha, draw.buffer ? this.layerAlpha : 1);
                 gl.uniform1f(uniforms.flyTime, this.layerFlyTime || 0);
             }
-            gl.uniformMatrix4fv(uniforms.viewProjection, false, this.tmpViewProjection);
+            uniformFvCached(gl, uniforms, '_cViewProjection', uniforms.viewProjection, this.tmpViewProjection, 16);
             gl.activeTexture(gl.TEXTURE0);
             gl.bindTexture(gl.TEXTURE_2D, topTexture);
             gl.uniform1i(uniforms.topTexture, 0);
@@ -7774,7 +7860,8 @@
             const structVer=C.structures?C.structures.ver:undefined;
             // (Structures' middle models selected on the GPU: _cmStructGpu.
             // Defence3Renderer3D.gpuStructModels = false: the records made here.)
-            const structGpu=Defence3Renderer3D.gpuStructModels!==false&&!!C.structures&&!!this.ensureFigureStructProgram();
+            if(_sgk.state===0&&C.structures)_sgkAsk(C.structures.cap);
+            const structGpu=Defence3Renderer3D.gpuStructModels!==false&&!!C.structures&&_sgk.state===2&&!!this.ensureFigureStructProgram();
             if(S.structGpu!==structGpu){S.structGpu=structGpu;S.key=null;}
             this.structGpuOn=structGpu;
             if (S.units!==C.units || S.structures!==C.structures || S.structVer!==structVer || S.key!==key
@@ -7823,18 +7910,9 @@
                         // its roof is close and visible. Keep that roof a mesh.
                         const erow=kind?7:F.kind[s],ecode=kind?F.type[s]:erow===4||erow===5?(F.amount[s]>0?0:1):erow===1?F.utype[s]:F.type[s];
                         const edgeHeight=Math.max(1,2*_cmBaseHeight(A,erow,ecode));
-                        // Spread the mesh/image boundary over +/-20% of its
-                        // original view depth. Structure tiles and unit IDs
-                        // keep the pattern fixed through camera motion, unit
-                        // movement and changes to candidate ordering.
-                        // Avalanche the seed so neighbouring tiles/IDs do not
-                        // form stripes. No random state or per-frame sorting.
-                        // (Structures: one threshold, as STRUCT_MID_GLSL's, so a field changes along one contour.)
-                        let seed=F.id[s]^0x9e3779b9;
-                        seed=Math.imul(seed^(seed>>>16),0x7feb352d);
-                        seed=Math.imul(seed^(seed>>>15),0x846ca68b);
-                        const fraction=kind?((seed^(seed>>>16))>>>0)/4294967296:.5;
-                        const minPixels=(Defence3Renderer3D.midModelPx??12)/(.8+.4*fraction);
+                        // (Structures only here, units go to _cmUnits above: one threshold, as
+                        // STRUCT_MID_GLSL's, so a field changes along one contour.)
+                        const minPixels=(Defence3Renderer3D.midModelPx??12);
                         scores[i]=_detailScore(x,z,size,false,false,minPixels,edgeHeight);
                     }
                     // Each object's stable size threshold determines membership,
@@ -7960,11 +8038,10 @@
                 if(!full && !(F.flags[s]&65536) && !own && !(vis[Math.floor(z)]?.[Math.floor(x)]>0))continue;
                 const size=Math.max(.2,Math.min(1.5,(2*(F.r[s])-1)*1.4/tile));
                 const edgeHeight=Math.max(1,2*_cmBaseHeight(A,7,F.type[s]));
-                let seed=id^0x9e3779b9;
-                seed=Math.imul(seed^(seed>>>16),0x7feb352d);
-                seed=Math.imul(seed^(seed>>>15),0x846ca68b);
-                const fraction=((seed^(seed>>>16))>>>0)/4294967296;
-                if(!(_detailScore(x,z,size,false,false,12/(.8+.4*fraction),edgeHeight)>0))continue;
+                // (One threshold for every unit, as the structures' (STRUCT_MID_GLSL): a field changes along one
+                // contour. Each unit's own (10-15 px by its id) left a band where neighbours of one size were sharp
+                // meshes and soft pictures by turns, 2026-12-13. Defence3Renderer3D.unitMidPx overrides.)
+                if(!(_detailScore(x,z,size,false,false,Defence3Renderer3D.unitMidPx??12,edgeHeight)>0))continue;
                 const st=this._cmStyle(A,7,F.type[s]);
                 if(!st)continue;
                 const near=_cmRememberedNear(F,s,x,z,size),meshKind=st.figure+(near?'':':lod2');
@@ -8154,11 +8231,10 @@
                 if(!full && !(F.flags[s]&65536) && F.owner[s]!==player && !(vis[Math.floor(z)]?.[Math.floor(x)]>0))continue;
                 const size=Math.max(.2,Math.min(1.5,(2*(F.r[s])-1)*1.4/tile));
                 const edgeHeight=Math.max(1,2*_cmBaseHeight(A,7,F.type[s]));
-                let seed=id^0x9e3779b9;
-                seed=Math.imul(seed^(seed>>>16),0x7feb352d);
-                seed=Math.imul(seed^(seed>>>15),0x846ca68b);
-                const fraction=((seed^(seed>>>16))>>>0)/4294967296;
-                if(!(_detailScore(x,z,size,false,false,12/(.8+.4*fraction),edgeHeight)>0))continue;
+                // (One threshold for every unit, as the structures' (STRUCT_MID_GLSL): a field changes along one
+                // contour. Each unit's own (10-15 px by its id) left a band where neighbours of one size were sharp
+                // meshes and soft pictures by turns, 2026-12-13. Defence3Renderer3D.unitMidPx overrides.)
+                if(!(_detailScore(x,z,size,false,false,Defence3Renderer3D.unitMidPx??12,edgeHeight)>0))continue;
                 const type=F.type[s];
                 let st=type>=0&&type<styleOf.length?styleOf[type]:null;
                 // Panels may still be baking when a type first enters view.
@@ -8229,40 +8305,22 @@
                 const client=typeof _simClient==='undefined'?null:_simClient;
                 const revision=F.history?F.rev:client?client.structMver:F;
                 let L=S.sgs;
-                if(!L||L.revision!==revision||L.client!==client||L.cap!==F.cap||L.n!==F.n||L.catalog!==A.catalog||L.colors!==C.colors.join('|')) {
-                    // (Slots of each style, counted then placed: two passes, typed arrays.)
-                    const old=L;
-                    L=S.sgs={revision,client,cap:F.cap,n:F.n,catalog:A.catalog,colors:C.colors.join('|'),groups:old&&old.catalog===A.catalog?old.groups:new Map(),eligible:old&&old.cap===F.cap?old.eligible:new Uint8Array(F.cap),
-                        occAt:new Map(),closeVer:-1,maskVer:(old?.maskVer||0)+1,occKey:null};
-                    for(const G of L.groups.values()){G.n=0;G.owners=0;}
-                    const E=L.eligible;E.fill(0);
-                    const counts=new Map(),entry=(row,code)=>{const st=this._cmStyle(A,row,code);if(!st)return null;const key=st.index;let G=L.groups.get(key);
-                        if(!G) {
-                            const style=st.style,preserve=style.preserveModelHeight||style.isFlying||style.mounted||st.figure==='portal';
-                            G={structGroup:true,styleIndex:st.index,style,figure:st.figure,kind:st.figure+':lod2',mesh:this.getFigureMesh(st.figure+':lod2'),slots:new Float32Array(64),n:0,owners:0,
-                                sample:{modelKey:style.modelKey,isFlying:style.isFlying,animationMode:0},buffer:null,bufferSize:0,dirty:true,layers:new Float32Array(9).fill(-2),
-                                sx:.94*style.scaleX,sy:.94*style.scaleY*(preserve?1:style.bakeHeight||1),edge:Math.max(1,2*_cmBaseHeight(A,row,code)),heightRatio:this._cmHeightRatio(A,row,code),
-                                flags:(row===0&&st.figure!=='portal'?1:0)|((row===0&&st.figure!=='portal')||(row===3&&!st.figure.startsWith('farm'))?2:0)|(row===4||row===5?(code===0?4:8):0)};
-                            L.groups.set(key,G);
-                        }
-                        return G;};
-                    const add=(G,s)=>{if(G.n>=G.slots.length){const a=new Float32Array(G.slots.length*2);a.set(G.slots);G.slots=a;}G.slots[G.n++]=s;G.dirty=true;G.owners|=1<<Math.max(0,Math.min(8,F.owner[s]+1));};
-                    for(let s=0;s<F.n;s++) {
-                        const kind=F.kind[s];
-                        if(kind===6||!(kind>=0&&kind<=5))continue;
-                        if(kind===4||kind===5) {
-                            const a=entry(kind,0),b=entry(kind,1);
-                            if(a){add(a,s);E[s]|=1;}
-                            if(b){add(b,s);E[s]|=2;}
-                        } else {
-                            const G=entry(kind,kind===1?F.utype[s]:F.type[s]);
-                            if(!G)continue;
-                            add(G,s);E[s]=1;
-                            if(G.flags&2)L.occAt.set(F.gy[s]*GRID_W+F.gx[s],s);
-                        }
+                const colorsKey=C.colors.join('|');
+                // (A new revision with the same structures in the same slots (kind, type, utype, owner, tile): the groups as
+                // they are. A remembered frame (Team + history) has a new revision at each change of what is seen, about each
+                // tick: the groups made again each time (every structure's style, 12 buffers, the mask) for nothing.)
+                if(!L||L.revision!==revision||L.client!==client||L.cap!==F.cap||L.n!==F.n||L.catalog!==A.catalog||L.colors!==colorsKey) {
+                    const only=!!L&&L.kEpoch===_sgk.epoch&&L.client===client&&L.cap===F.cap&&L.n===F.n&&L.catalog===A.catalog&&L.colors===colorsKey;
+                    const copied=this._sgkCopy(F);
+                    if(!copied){if(!L){S.structGpu=false;this.structGpuOn=false;return;}}
+                    else if(only&&this._sgkSame(F.n))L.revision=revision;
+                    else {
+                        const old=L;
+                        L=S.sgs={revision,client,kEpoch:_sgk.epoch,cap:F.cap,n:F.n,catalog:A.catalog,colors:colorsKey,groups:old&&old.catalog===A.catalog?old.groups:new Map(),eligible:old&&old.cap===F.cap?old.eligible:new Uint8Array(F.cap),
+                            occN:0,occK:old?.occK||null,occS:old?.occS||null,closeVer:-1,maskVer:(old?.maskVer||0)+1,occKey:null};
+                        if(!this._sgkGroups(L,F,A)){S.sgs=null;S.structGpu=false;this.structGpuOn=false;return;}
+                        for(const [k,G] of L.groups)if(!G.n){if(G.buffer)gl.deleteBuffer(G.buffer);L.groups.delete(k);}
                     }
-                    for(const [k,G] of L.groups)if(!G.n){if(G.buffer)gl.deleteBuffer(G.buffer);L.groups.delete(k);}
-                    this._cmStructChunks(L,F);
                 }
                 // The mask: a close model (the detail split's), else eligible.
                 const close=C.detailMaskS,closeVer=close?C.detailMaskVersionS:-1;
@@ -8281,14 +8339,15 @@
                 // a stamp table): the ones that can sink, once a tick.
                 const occ=typeof renderer3dStaticFrame!=='undefined'?renderer3dStaticFrame.occupied:null;
                 const tick=typeof gameTime!=='undefined'?gameTime:0;
-                if(L.occAt.size&&L.occTick!==tick) {
+                if(L.occN&&L.occTick!==tick) {
                     L.occTick=tick;
                     let key=0,count=0;
-                    if(occ&&occ.has)for(const [k,s2] of L.occAt)if(occ.has(k)){key=(Math.imul(key^s2,0x9e3779b1)+count)|0;count++;}
+                    const OK=L.occK,OS=L.occS;
+                    if(occ&&occ.has)for(let i=0;i<L.occN;i++)if(occ.has(OK[i])){key=(Math.imul(key^OS[i],0x9e3779b1)+count)|0;count++;}
                     const occKey=key+'|'+count;
                     if(occKey!==L.occKey) {
                         L.occKey=occKey;const O=T.occ;O.fill(0);
-                        if(occ&&occ.has)for(const [k,s2] of L.occAt)if(occ.has(k))O[s2]=1;
+                        if(occ&&occ.has)for(let i=0;i<L.occN;i++)if(occ.has(OK[i]))O[OS[i]]=1;
                         gl.bindTexture(gl.TEXTURE_2D,T.tex.occ);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
                         gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,T.w,T.rows,gl.RED_INTEGER,gl.UNSIGNED_BYTE,O);gl.pixelStorei(gl.UNPACK_ALIGNMENT,4);
                     }
@@ -8336,30 +8395,81 @@
             gl.activeTexture(gl.TEXTURE0);
             this._cmStructBound=false;
         }
-        // Each group's slots in the order of their chunks (STRUCT_CHUNK tiles
-        // square), as runs [chunk, first, count]; the chunks' corners. When
-        // structures come or go (the groups are made again).
-        _cmStructChunks(L,F) {
-            const CS=STRUCT_CHUNK,CW=Math.ceil((typeof GRID_W!=='undefined'?GRID_W:4096)/CS);
-            const index=new Map(),keys=[];
-            const of=new Int32Array(F.n);
-            for(let s=0;s<F.n;s++){const k=((F.gy[s]/CS)|0)*CW+((F.gx[s]/CS)|0);let i=index.get(k);if(i===undefined){i=keys.length;index.set(k,i);keys.push(k);}of[s]=i;}
-            const n=keys.length;
-            L.chunkX=new Float32Array(n);L.chunkZ=new Float32Array(n);
-            for(let i=0;i<n;i++){L.chunkX[i]=(keys[i]%CW)*CS;L.chunkZ[i]=Math.floor(keys[i]/CW)*CS;}
-            L.vis=new Uint8Array(n);L.reach=new Float32Array(n);L.visKey=null;
-            const count=new Int32Array(n+1);
-            for(const G of L.groups.values()) {
-                count.fill(0);
-                for(let j=0;j<G.n;j++)count[of[G.slots[j]]+1]++;
-                let used=0;for(let i=0;i<n;i++){if(count[i+1])used++;count[i+1]+=count[i];}
-                const sorted=new Float32Array(G.slots.length),at=count.slice(0,n);
-                for(let j=0;j<G.n;j++){const sl=G.slots[j];sorted[at[of[sl]]++]=sl;}
-                G.slots=sorted;G.dirty=true;
-                const runs=new Int32Array(3*used);let r=0;
-                for(let i=0;i<n;i++){const c=count[i+1]-count[i];if(c){runs[3*r]=i;runs[3*r+1]=count[i];runs[3*r+2]=c;r++;}}
-                G.runs=runs;G.nruns=r;
+        // The frame's columns into the kernel's next set (the other one is the last regroup's). False when it has no
+        // room (asked again, bigger: the groups as they were meanwhile).
+        _sgkCopy(F) {
+            const K=_sgk,V=K.V,n=F.n;
+            if(K.state!==2||!V)return false;
+            if(n>K.cap){if(K.minCap<n)_sgkAsk(n);return false;}
+            const set=1-K.cur;
+            for(const c of SGK_COLS){const D=V[c+set],src=F[c];if(src)D.set(n<src.length?src.subarray(0,n):src);else D.fill(0,0,n);}
+            K.copied=set;
+            return true;
+        }
+        // Whether the copied columns are the last regroup's.
+        _sgkSame(n) {
+            const K=_sgk,V=K.V,I=V.I,P=V.P,a=K.copied,b=K.cur;
+            for(let i=0;i<6;i++){I[512+i]=V.at[SGK_COLS[i]+a];I[518+i]=V.at[SGK_COLS[i]+b];}
+            I[524]=V.at.same;P[0]=n;
+            K.x.k_struct_same(K.args,0);
+            return V.same[0]===1;
+        }
+        // The groups from the copied columns (k_struct_groups): a catalog key's group (by style), then each group's
+        // slots and runs, the eligible bits, the towers that can sink, the chunks. False past a limit of the block.
+        _sgkGroups(L,F,A) {
+            const K=_sgk,V=K.V,I=V.I,P=V.P,set=K.copied,n=F.n,cat=A.catalog,W=cat.width|0;
+            if(6*W>SGK_KEYS){console.warn('[renderer3d] structure groups: catalog too wide');return false;}
+            const KG=V.keyGroup,SK=V.sink,keys=L.gkeys=[];
+            const styleG=L.styleG&&L.styleG.length>=cat.styles.length?L.styleG:(L.styleG=new Int32Array(cat.styles.length));
+            styleG.fill(-1);KG.fill(-1,0,6*W);
+            for(let row=0;row<6;row++)for(let code=0;code<W;code++) {
+                const st=this._cmStyle(A,row,code);if(!st)continue;
+                let g=styleG[st.index];
+                if(g<0) {
+                    g=styleG[st.index]=keys.length>>1;
+                    if(g>=SGK_GROUPS){console.warn('[renderer3d] structure groups: too many styles');return false;}
+                    keys.push(row,code);SK[g]=(row===0&&st.figure!=='portal')||(row===3&&!st.figure.startsWith('farm'))?1:0;
+                }
+                KG[row*W+code]=g;
             }
+            const ng=keys.length>>1,at=V.at;
+            const words=[at['kind'+set],at['type'+set],at['utype'+set],at['owner'+set],at['gx'+set],at['gy'+set],at.keyGroup,at.sink,at.elig,at.gn,at.gown,at.goff,at.roff,at.slots,at.runs,at.rcount,at.cx,at.cz,at.occK,at.occS,at.out,at.chunkOf,at.slotChunk,at.order,at.cc,at.gfill,at.glast];
+            for(let i=0;i<words.length;i++)I[512+i]=words[i];
+            P[0]=n;P[1]=W;P[2]=ng;P[3]=typeof GRID_W!=='undefined'?GRID_W:4096;P[4]=typeof GRID_H!=='undefined'?GRID_H:4096;P[5]=STRUCT_CHUNK;
+            K.x.k_struct_groups(K.args,0);
+            K.cur=set;
+            for(const G of L.groups.values()){G.n=0;G.owners=0;}
+            const gn=V.gn,go=V.goff,ro=V.roff,rc=V.rcount;
+            for(let g=0;g<ng;g++) {
+                const m=gn[g];if(!m)continue;
+                const G=this._cmStructEntry(L,A,keys[2*g],keys[2*g+1]);if(!G)continue;
+                G.n=m;G.owners=V.gown[g];
+                if(G.slots.length<m){let c=G.slots.length||64;while(c<m)c*=2;G.slots=new Float32Array(c);}
+                G.slots.set(V.slots.subarray(go[g],go[g]+m));
+                const r=3*rc[g];
+                if(!G.runs||G.runs.length<r)G.runs=new Int32Array(Math.max(3,r));
+                G.runs.set(V.runs.subarray(ro[g],ro[g]+r));G.nruns=rc[g];G.dirty=true;
+            }
+            L.eligible.set(V.elig.subarray(0,n));
+            const nc=V.out[0],no=V.out[1];
+            if(!L.occK||L.occK.length<no){L.occK=new Int32Array(Math.max(64,no));L.occS=new Int32Array(Math.max(64,no));}
+            L.occK.set(V.occK.subarray(0,no));L.occS.set(V.occS.subarray(0,no));L.occN=no;
+            L.chunkX=V.cx.slice(0,nc);L.chunkZ=V.cz.slice(0,nc);
+            L.vis=new Uint8Array(nc);L.reach=new Float32Array(nc);L.visKey=null;
+            return true;
+        }
+        // A style's group (made at its first structure), or null.
+        _cmStructEntry(L,A,row,code) {
+                const st=this._cmStyle(A,row,code);if(!st)return null;const key=st.index;let G=L.groups.get(key);
+                if(!G) {
+                    const style=st.style,preserve=style.preserveModelHeight||style.isFlying||style.mounted||st.figure==='portal';
+                    G={structGroup:true,styleIndex:st.index,style,figure:st.figure,kind:st.figure+':lod2',mesh:this.getFigureMesh(st.figure+':lod2'),slots:new Float32Array(64),n:0,owners:0,
+                        sample:{modelKey:style.modelKey,isFlying:style.isFlying,animationMode:0},buffer:null,bufferSize:0,dirty:true,layers:new Float32Array(9).fill(-2),
+                        sx:.94*style.scaleX,sy:.94*style.scaleY*(preserve?1:style.bakeHeight||1),edge:Math.max(1,2*_cmBaseHeight(A,row,code)),heightRatio:this._cmHeightRatio(A,row,code),
+                        flags:(row===0&&st.figure!=='portal'?1:0)|((row===0&&st.figure!=='portal')||(row===3&&!st.figure.startsWith('farm'))?2:0)|(row===4||row===5?(code===0?4:8):0)};
+                    L.groups.set(key,G);
+                }
+                return G;
         }
         // The chunks on the screen (their box, with room for shadows and
         // tall structures, inside the selection's frustum) and how many CSS
@@ -8370,7 +8480,8 @@
             const midPx=this.structGpuOn?(Defence3Renderer3D.midModelPx??STRUCT_MID_PX):0;
             let key=L.visKey;
             if(key&&key[16]===midPx&&key[17]===this.lodProjectionScale){let same=true;for(let i=0;i<16;i++)if(key[i]!==M[i]){same=false;break;}if(same)return;}
-            key=L.visKey=new Float64Array(18);key.set(M);key[16]=midPx;key[17]=this.lodProjectionScale;
+            // (One key a group set, rewritten: a new one each view was garbage every frame of a camera move.)
+            key=L.visKey=L.visKeyArr||(L.visKeyArr=new Float64Array(18));key.set(M);key[16]=midPx;key[17]=this.lodProjectionScale;
             L.need=midPx>0?midPx/1.2:Infinity;
             const CS=STRUCT_CHUNK,pad=8,top=8,P=this.lodProjectionScale||0;
             for(let i=0;i<L.vis.length;i++) {
@@ -8422,16 +8533,32 @@
                 }
                 L.maskVer++;L.occKey=null;
             }
-            if(T.frame!==CS.frame||T.fver!==CS.fver||T.n!==F.n) {
-                const rowsN=Math.max(1,Math.ceil(F.n/T.w));
+            // (Only the rows of slots written since the last copy (CS.chunkDirty, _colDirty), as the units' slot textures:
+            // all 9 columns of every structure copied at each change of a remembered (Team + history) frame were 6-8 ms of
+            // the GPU in those frames, a stall on textures still in use. All of them after a full upload, a new frame or
+            // columns that moved. The turrets' angles when they turned (S.angleDirty): their middle models turn too.)
+            const ug=CS.uploadGen|0;
+            if(T.frame!==CS.frame||T.fver!==CS.fver||T.n!==F.n||T.ug!==ug||CS.angleDirty) {
+                const rowsN=Math.max(1,Math.ceil(F.n/T.w)),w=T.w;
+                const offv=T.offv||(T.offv=new Float64Array(cols.length).fill(-1));
+                let all=!!CS.allDirty||!CS.chunkDirty||T.buf!==CS.buffer||T.n>F.n;
+                for(let k=0;k<cols.length;k++){const o=CS.offsets.get(cols[k][0]);if(offv[k]!==o){offv[k]=o;all=true;}}
+                const CD=CS.chunkDirty,runs=T.runs||(T.runs=[]);runs.length=0;
+                const rowDirty=r=>{if(r*w>=T.n)return true;for(let q=(r*w)>>10,e=Math.min(CD.length-1,((r+1)*w-1)>>10);q<=e;q++)if(CD[q])return true;return false;};
+                if(all)runs.push(0,rowsN);
+                else for(let r=0;r<rowsN;){if(!rowDirty(r)){r++;continue;}const r0=r++;while(r<rowsN&&rowDirty(r))r++;runs.push(r0,r);}
                 gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER,CS.buffer);
                 gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
                 for(const [name,,fmt,type] of cols) {
+                    const bpe=F[name].BYTES_PER_ELEMENT,off=CS.offsets.get(name);
                     gl.bindTexture(gl.TEXTURE_2D,T.tex[name]);
-                    gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,T.w,rowsN,fmt,type,CS.offsets.get(name));
+                    if(name==='angle'&&CS.angleDirty&&!all){gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,w,rowsN,fmt,type,off);continue;}
+                    for(let j=0;j<runs.length;j+=2)gl.texSubImage2D(gl.TEXTURE_2D,0,0,runs[j],w,runs[j+1]-runs[j],fmt,type,off+runs[j]*w*bpe);
                 }
                 gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER,null);gl.pixelStorei(gl.UNPACK_ALIGNMENT,4);
-                T.frame=CS.frame;T.fver=CS.fver;T.n=F.n;
+                if(CD)CD.fill(0);
+                CS.allDirty=false;CS.angleDirty=false;
+                T.frame=CS.frame;T.fver=CS.fver;T.n=F.n;T.ug=ug;T.buf=CS.buffer;
             }
             return T;
         }
@@ -8452,7 +8579,7 @@
             gl.uniform2f(U.SScale,G.sx,G.sy);
             const tint=G.style._mediumTint||(G.style._mediumTint=hexToRgb(G.style.color||'#aaa'));
             gl.uniform3f(U.STint,tint[0],tint[1],tint[2]);
-            gl.uniform3fv(U.SColors,P.colors);gl.uniform1fv(U.SLayers,G.layers);
+            uniformFvCached(gl,U,'_cSColors',U.SColors,P.colors,3);uniformFvCached(gl,U,'_cSLayers',U.SLayers,G.layers,1);
             this._structMidUniforms(U);
         }
         // The middle-distance models of buildings under construction, blended
@@ -8509,7 +8636,7 @@
                     uniform vec3 uEye;
                     uniform highp sampler2D uClaim, uClaimSum;
                     uniform int uClaimSumOn;
-                    uniform float uClaimMaxPx, uOneViewPx, uClaimCellPx, uGlobalViewPx, uFarGrow, uViewRemap;
+                    uniform float uClaimMaxPx, uOneViewPx, uClaimCellPx, uGlobalViewPx, uFarGrow, uViewRemap, uViewSharp;
                     ${CLAIM_HASH_GLSL}
                     ${STRUCT_MID_GLSL}
                     out vec4 vColor;
@@ -8546,6 +8673,11 @@
                     flat out float vHeld;
                     flat out float vSolid;
                     flat out vec2 vDither;
+                    // A meta entry by its index, in integers: ivec2(mod(i, g), floor(i / g)) in floats read past a row's end
+                    // where i / g, a multiply by 1 / g on ANGLE (D3D), came out a hair under a whole row (i = 188 k): texelFetch
+                    // there gives 0, a view "not baked", and the unit fell back to its flat picture (white discs among the
+                    // middle-zoom units in 3D, moving with the animation and the camera, 2026-12-13).
+                    ivec2 metaCell(float index, float grid) { int i = int(index + .5), g = int(grid + .5); return ivec2(i % g, i / g); }
                     void main() {
                         // (Defence3Renderer3D.columnDebug, measurements: 1 every unit culled at once,
                         // 2 culled after its position, 4 a 1-pixel point.)
@@ -8636,7 +8768,7 @@
                         float projectedHeight=length(vec2(modelHeight*cos(viewPitch),sin(viewPitch)));
                         float azimuth=mod(viewYaw-facing+12.5663706,6.2831853)/.39269908;
                         float direction=floor(azimuth);vYawBlend=uFlat>.5?0.:fract(azimuth);
-                        vec4 canonical=texelFetch(uMeta,ivec2(mod(base,uAtlasGrid),floor(base/uAtlasGrid)),0);
+                        vec4 canonical=texelFetch(uMeta,metaCell(base,uAtlasGrid),0);
                         float canonicalTile=canonical.y;canonical.y=0.;
                         float mode=uStructure==0?aResource:0.;
                         bool hasMotion=uStructure!=0||style.a>0.||vMotion.y>.01||mode==7.;
@@ -8651,6 +8783,11 @@
                         float phase=uStructure==0?aType+(ghost?0.:uTime*(mode==7.?2.:10.)):uTime*.6;
                         float cycle=mod(phase,6.2831853)/6.2831853*8.;
                         vec3 f=vec3(vYawBlend,vPitchBlend,vAnimated>.5?fract(cycle):0.);
+                        // A unit's views blended only near the middle between two (uViewSharp, Defence3Renderer3D.viewSharpen):
+                        // four views of a small body weighted evenly didn't line up and drew it smeared, its owner's top and
+                        // blue sides mixed into one paler colour next to its mesh (2026-12-13). Still continuous: no pop as
+                        // the camera turns. (Structures' fields keep the even blend: one view each showed sectors.)
+                        if(uStructure==0&&uViewSharp>1.)f=clamp((f-.5)*uViewSharp+.5,0.,1.);
                         // Tetrahedral interpolation uses four snapshots for
                         // direction, elevation AND animation, avoiding eight
                         // image pairs per fragment for an animated billboard.
@@ -8684,11 +8821,11 @@
                             if (vViewWeights.w > w) { l = layers.w; b = bands.w; o = yawOffset.w; }
                             layers = vec4(l); vViewWeights = vec4(1.,0.,0.,0.); bands = vec4(b); yawOffset = vec4(o);
                         }
-                        vec4 meta=uFlat>.5?canonical:vAnimated>.5?texelFetch(uAnimMeta,ivec2(mod(layers.x,grid),floor(layers.x/grid)),0):texelFetch(uMeta,ivec2(mod(layers.x,grid),floor(layers.x/grid)),0);
+                        vec4 meta=uFlat>.5?canonical:vAnimated>.5?texelFetch(uAnimMeta,metaCell(layers.x,grid),0):texelFetch(uMeta,metaCell(layers.x,grid),0);
                         if(uFlat>.5)meta.w=canonicalTile;
-                        vec4 nextMeta=oneView?meta:vAnimated>.5?texelFetch(uAnimMeta,ivec2(mod(layers.y,grid),floor(layers.y/grid)),0):texelFetch(uMeta,ivec2(mod(layers.y,grid),floor(layers.y/grid)),0);
-                        vec4 metaC=oneView?meta:vAnimated>.5?texelFetch(uAnimMeta,ivec2(mod(layers.z,grid),floor(layers.z/grid)),0):texelFetch(uMeta,ivec2(mod(layers.z,grid),floor(layers.z/grid)),0);
-                        vec4 metaD=oneView?meta:vAnimated>.5?texelFetch(uAnimMeta,ivec2(mod(layers.w,grid),floor(layers.w/grid)),0):texelFetch(uMeta,ivec2(mod(layers.w,grid),floor(layers.w/grid)),0);
+                        vec4 nextMeta=oneView?meta:vAnimated>.5?texelFetch(uAnimMeta,metaCell(layers.y,grid),0):texelFetch(uMeta,metaCell(layers.y,grid),0);
+                        vec4 metaC=oneView?meta:vAnimated>.5?texelFetch(uAnimMeta,metaCell(layers.z,grid),0):texelFetch(uMeta,metaCell(layers.z,grid),0);
+                        vec4 metaD=oneView?meta:vAnimated>.5?texelFetch(uAnimMeta,metaCell(layers.w,grid),0):texelFetch(uMeta,metaCell(layers.w,grid),0);
                         bool canonicalOnly=uFlat>.5;
                         if(min(min(meta.w,nextMeta.w),min(metaC.w,metaD.w))<.5) {
                             layers=vec4(base);vAnimated=0.;meta=canonical;meta.w=canonicalTile;nextMeta=meta;metaC=meta;metaD=meta;canonicalOnly=true;
@@ -8789,8 +8926,8 @@
                         uint dh = uint(gl_VertexID) * 2654435761u + uint(uStructure) * 97u;
                         vDither = vec2(float((dh >> 27) & 3u), float((dh >> 22) & 3u));
                         vSpriteExtent = mix(vSpriteExtent, max(vSpriteExtent, vec2(min(pixels, uPointMax - 2.))), vSolid);
-                        // Far away a thing grows a little (a building up to 1 + uFarGrow,
-                        // a unit 60% of that; none from ~14 pixels up): its picture's
+                        // Far away in 2D a thing grows a little (a building up to 1.6 x uFarGrow,
+                        // a unit uFarGrow; none from 8 / 20 pixels up): its picture's
                         // silhouette covers less than its tile, and a field of small
                         // things showed the dark ground between them.
                         {
@@ -8801,7 +8938,9 @@
                             // (2D: units too, and more: its flat pictures sit inside
                             // wider transparent margins, a panel's border inset and a
                             // unit's frame padding, and fell apart into dots far out.)
-                            float share = uFlat > .5 ? (uStructure != 0 ? 1.6 : 1.) : (uStructure != 0 ? 1. : 0.);
+                            // (3D: none. Its structures' far pictures cover as their models do: grown, with the cuts
+                            // above, a far field of mines went solid and brighter than near; units never grew in 3D.)
+                            float share = uFlat > .5 ? (uStructure != 0 ? 1.6 : 1.) : 0.;
                             // (2D structures stay their tile's size down to ~8 pixels and
                             // grow only below that: grown from 20 pixels down they overlapped
                             // their neighbours at middle zooms, hard to build and select.)
@@ -8894,6 +9033,7 @@
                     uniform float uAtlasGrid, uFlat, uCoverageFade;
                     uniform bool uBlendBakedViews;
                     uniform int uBakedSampling;
+                    uniform vec2 uSpriteMip;
                     out vec4 color;
                     vec4 sampleViewMip(vec2 origin,float cellSize,float pixels,vec2 coord,float mip) {
                         if (uFlat < .5 && uBakedSampling == 2) {
@@ -8912,8 +9052,10 @@
                     vec4 sampleView(float layer, vec2 coord, vec2 dx, vec2 dy) {
                         if(any(lessThan(coord,vec2(0.)))||any(greaterThan(coord,vec2(1.))))return vec4(0.);
                         float pixels=vAnimated>.5?uAnimPixels:uAtlasPixels;
-                        float cellSize=32.*exp2(mod(layer-1.,3.)),block=floor((layer-1.)/3.);
-                        vec2 origin=32.*vec2(mod(block,pixels/32.),floor(block/(pixels/32.)));
+                        // (In integers, as the vertex shader's metaCell: (layer - 1) / 3 in floats could land a block short.)
+                        int code=int(layer+.5)-1,per=int(pixels/32.+.5),blockI=code/3;
+                        float cellSize=32.*exp2(float(code-blockI*3));
+                        vec2 origin=32.*vec2(float(blockI%per),float(blockI/per));
                         // Live diagnostic: compare the source capture with the
                         // displayed mip at exactly the same camera position.
                         if (uFlat < .5 && uBakedSampling != 0)
@@ -8921,8 +9063,12 @@
                         dx*=cellSize/pixels;dy*=cellSize/pixels;
                         float maxMip=min(5.,log2(cellSize)-2.);
                         float a=dot(dx,dx),b=dot(dx,dy),c=dot(dy,dy);
-                        float footprint=sqrt(.5*(a+c+sqrt((a-c)*(a-c)+4.*b*b)));
-                        float mip=clamp(log2(max(1.,footprint*pixels)),0.,maxMip);
+                        float major=.5*(a+c+sqrt((a-c)*(a-c)+4.*b*b)),minor=max(a*c-b*b,0.)/max(major,1e-12);
+                        // (uSpriteMip.x: the footprint between its long axis (0) and the mean of both (1). Tilted, a
+                        // picture's texels are foreshortened one way: the long axis alone blurred the other, a small
+                        // body's owner colour mixed into its sides. .y: a bias.)
+                        float footprint=sqrt(mix(major,sqrt(major*minor),uSpriteMip.x));
+                        float mip=clamp(log2(max(1.,footprint*pixels))+uSpriteMip.y,0.,maxMip);
                         // Each mip has its own half-texel border. Clamping both
                         // to ceil(mip)'s border collapsed the finer image to its
                         // centre before it had faded out, creating bright blocks
@@ -9058,7 +9204,9 @@
                                 // A small sprite covers what any of its views covers:
                                 // averaged, two silhouettes that do not line up covered
                                 // less between views than at a view (darker wedges).
-                                float small = 1. - smoothstep(6., 16., vSpriteSize);
+                                // (Units only: a 3D structure's views are of one still model, their union a star
+                                // around it that covered the ground between far fields of mines and walls.)
+                                float small = uStructure != 0 && uFlat < .5 ? 0. : 1. - smoothstep(6., 16., vSpriteSize);
                                 if (small > 0.) {
                                     vec4 w = step(vec4(.001), vViewWeights);
                                     float union_ = max(max(a.a * w.x, b.a * w.y), max(c.a * w.z, d.a * w.w));
@@ -9095,7 +9243,10 @@
                             if (vSpriteSize < 8.) {
                                 ivec2 q = (ivec2(gl_FragCoord.xy) + ivec2(vDither)) & ivec2(3);
                                 int r = ((q.x & 1) ^ (q.y & 1)) * 8 + (q.y & 1) * 4 + (((q.x >> 1) & 1) ^ ((q.y >> 1) & 1)) * 2 + ((q.y >> 1) & 1);
-                                cut = mix((float(r) + .5) / 16., .5, smoothstep(4., 8., vSpriteSize));
+                                // (3D structures stand still: the ordered cut to 8 pixels, its coverage the picture's alpha.
+                                // The cut at a half from 4 pixels up kept a field's sub-pixel gaps covered (their blurred
+                                // alpha over a half): far mines and floors went solid, up to ~40% brighter than near.)
+                                cut = mix((float(r) + .5) / 16., .5, uStructure != 0 ? 0. : smoothstep(4., 8., vSpriteSize));
                             }
                             if (sprite.a < cut) discard;
                             // Keep intentional construction opacity without blending
@@ -9114,7 +9265,7 @@
                         }
                     }`);
                 this.columnUniforms = {};
-                for (const n of ['AtlasPixels','AnimPixels','AnimGrid','AnimSprites','AnimMeta','ViewProjection','InverseViewProjection','Alpha','Tile','Scale','PixelRatio','Flat','LightNorm','Structure','Full','Player','Colors','OwnerLayers','Visibility','Detail','DetailS','DetailMask','Styles','Meta','Sprites','AtlasGrid','StyleWidth','Yaw','Pitch','Time','HeightScale','PointMax','Viewport','Eye','CoverageFade','BlendBakedViews','BakedSampling','TeamOnly','Debug','Claim','ClaimMaxPx','OneViewPx','ClaimCellPx','GlobalViewPx','ClaimSum','ClaimSumOn','FarGrow','ViewTurn','ViewRemap','SelVP','SelView','SelMidPx','SelCss']) this.columnUniforms[n] = gl.getUniformLocation(this.columnProgram,'u'+n);
+                for (const n of ['AtlasPixels','AnimPixels','AnimGrid','AnimSprites','AnimMeta','ViewProjection','InverseViewProjection','Alpha','Tile','Scale','PixelRatio','Flat','LightNorm','Structure','Full','Player','Colors','OwnerLayers','Visibility','Detail','DetailS','DetailMask','Styles','Meta','Sprites','AtlasGrid','StyleWidth','Yaw','Pitch','Time','HeightScale','PointMax','Viewport','Eye','CoverageFade','BlendBakedViews','BakedSampling','SpriteMip','TeamOnly','Debug','Claim','ClaimMaxPx','OneViewPx','ClaimCellPx','GlobalViewPx','ClaimSum','ClaimSumOn','FarGrow','ViewTurn','ViewRemap','ViewSharp','SelVP','SelView','SelMidPx','SelCss']) this.columnUniforms[n] = gl.getUniformLocation(this.columnProgram,'u'+n);
                 this.columnStores = [{},{}];
                 this.columnVisibilityTexture = createTexture(gl);
             }
@@ -9126,7 +9277,8 @@
         _columnStoreUpload(kind, F) {
             const gl = this.gl, S = this.columnStores[kind], structure = !kind;
             const fields = structure ? ['x','y','x','y',null,'energy','owner','flags','alive','kind',null,'angle','type','utype','vision','amount'] : ['x','y','px','py','r','energy','owner','flags','id','type',null,'facing','phase','prate','vision','mode'];
-            const extra = structure ? [] : ['amount'];
+            // (maxEnergy: the 2D view's unit bars, drawUnitBars.)
+            const extra = structure ? [] : ['amount', 'maxEnergy'];
             if (!S.buffer) { S.buffer=gl.createBuffer();S.vao=gl.createVertexArray(); }
             gl.bindVertexArray(S.vao);gl.bindBuffer(gl.ARRAY_BUFFER,S.buffer);
             // (A remembered view's structure frame changes in place: its
@@ -9143,14 +9295,17 @@
                 // Units: only the blocks of slots changed since the frame the
                 // buffer holds, when the frame says which (presentation_worker.js
                 // markDirty: a full upload was ~11 MB a tick at 100k a team).
-                // Remembered structures (Team + history) the same way: the rows
-                // changed in place (visibility_history.js _historyDirty).
+                // Structures the same way: the live ones by the blocks each column
+                // changed in (presentation_worker.js structFrame), the remembered
+                // ones (Team + history) by the rows changed in place
+                // (visibility_history.js _historyDirty).
                 // (Defence3Renderer3D.partialColumnUploads = false: whole columns, for comparisons.)
-                const D = (!structure || F.history) && Defence3Renderer3D.partialColumnUploads !== false && F.dirty;
+                const D = Defence3Renderer3D.partialColumnUploads !== false && F.dirty;
                 let since = D && S.stream === D.stream && S.cap === F.cap && S.seq < D.seq ? S.seq : -1;
                 if (!S.bytes || S.bytes < bytes) { S.bytes=bytes;gl.bufferData(gl.ARRAY_BUFFER,bytes,gl.DYNAMIC_DRAW);since=-1; }
-                // (Units: which 1024-slot chunks were written since the slot textures' last copy, _cmSlotTextures.)
-                if (!structure) { const nc = (F.cap >> 10) + 1; if (!S.chunkDirty || S.chunkDirty.length !== nc) { S.chunkDirty = new Uint8Array(nc); S.allDirty = true; } }
+                // (Which 1024-slot chunks were written since the column textures' last copy: units' _cmSlotTextures,
+                // structures' _cmStructTextures.)
+                { const nc = (F.cap >> 10) + 1; if (!S.chunkDirty || S.chunkDirty.length !== nc) { S.chunkDirty = new Uint8Array(nc); S.allDirty = true; } }
                 // (Units' uploads counted: columnUploadStats.)
                 const stats = !structure ? this.columnUploadStats || (this.columnUploadStats = { frames: 0, full: 0, bytes: 0, calls: 0, ms: 0 }) : { frames: 0, full: 0, bytes: 0, calls: 0, ms: 0 }, t0 = performance.now();
                 stats.frames++;
@@ -9193,7 +9348,7 @@
                 // Turrets turned since (the table's angles are live:
                 // sim_frame_world.js pageApplyStructures): that column alone.
                 const rev=Atomics.load(F.angleRev,0);
-                if (S.angleRev!==rev) { S.angleRev=rev; gl.bufferSubData(gl.ARRAY_BUFFER,S.offsets.get('angle'),F.angle.subarray(0,F.n)); }
+                if (S.angleRev!==rev) { S.angleRev=rev; gl.bufferSubData(gl.ARRAY_BUFFER,S.offsets.get('angle'),F.angle.subarray(0,F.n)); S.angleDirty = true; }
             }
             return S;
         }
@@ -9757,8 +9912,10 @@
             gl.uniform1f(U.FarGrow,Defence3Renderer3D.farGrow||0);
             gl.uniform1f(U.ViewTurn,Defence3Renderer3D.viewTurn??1);
             gl.uniform1f(U.ViewRemap,Defence3Renderer3D.viewRemap??1);
+            gl.uniform1f(U.ViewSharp,Defence3Renderer3D.viewSharpen??3);
             this._structMidUniforms(U);
             gl.uniform1i(U.BlendBakedViews,Defence3Renderer3D.blendBakedViews!==false?1:0);
+            gl.uniform2f(U.SpriteMip,Defence3Renderer3D.spriteMipMean??0,Defence3Renderer3D.spriteMipBias??0);
             gl.uniform1i(U.BakedSampling,Defence3Renderer3D.bakedSampling==='base-nearest'?2:Defence3Renderer3D.bakedSampling==='base-linear'?1:0);
             gl.uniform1f(U.CoverageFade,this.sceneSamples ? 1 : 0);
             gl.uniform1f(U.Scale,this.columnPixelScale(snapshot.flat2d,snapshot.camera.visibleWidth,snapshot.viewportWidth));
@@ -9806,6 +9963,8 @@
                 gl.drawArrays(gl.POINTS,0,F.n);
                 // (2D: the buildings' bars and level labels over both their detailed and their glyph pictures, under the units.)
                 if (structure && snapshot.flat2d && this.drawStructureStatus(C, snapshot, F)) gl.useProgram(this.columnProgram);
+                // (2D: the units' health bars, every unit's whatever draws it.)
+                if (!structure && snapshot.flat2d && this.drawUnitBars(C, snapshot, F, S)) { gl.useProgram(this.columnProgram); gl.bindVertexArray(S.vao); }
             }
             gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
             gl.depthMask(true);gl.disable(gl.BLEND);gl.enable(gl.DEPTH_TEST);gl.drawBuffers(this.sceneDrawBuffers);
@@ -9944,8 +10103,29 @@
             const bars = this.drawStructureBars(C, snapshot, F);
             return this.drawStructureLabels(C, snapshot, F) || bars;
         }
+        // The rows (of w slots) to upload for table T over `from` (the table a texture holds, with n slots): runs
+        // [r0, r1) in out. Only the rows of the slots the tables between changed when the page knows them
+        // (sim_frame_world.js pageStructChangesSince), and the rows past n; else every row. (Every row each tick
+        // was the whole column a table, ~160 KB a column at 40k structures.)
+        _tableRowRuns(from, n, T, w, out) {
+            const rows = Math.max(1, Math.ceil(T.n / w));
+            out.length = 0;
+            const M = this._rowMarks && this._rowMarks.length >= rows ? this._rowMarks : (this._rowMarks = new Uint8Array(rows * 2));
+            const known = from && !T.history && n >= 0 && n <= T.n && typeof pageStructChangesSince === 'function' &&
+                pageStructChangesSince(from, T, slot => { if (slot < T.n) M[(slot / w) | 0] = 1; });
+            if (!known) { M.fill(0, 0, rows); out.push(0, rows); return out; }
+            for (let r = (n / w) | 0; r < rows; r++) M[r] = 1;
+            for (let r = 0; r < rows;) {
+                if (!M[r]) { r++; continue; }
+                const r0 = r;
+                while (r < rows && M[r]) M[r++] = 0;
+                out.push(r0, r);
+            }
+            return out;
+        }
         // Columns of a table as the layers of one texture array of w slots a row (by slot: gl_VertexID), uploaded
-        // when the table is another (each tick) or its size changed. (The columns' own arrays: no copy.)
+        // when the table is another (each tick: its changed rows, _tableRowRuns) or its size changed. (The columns'
+        // own arrays: no copy.)
         _slotColumnsTexture(key, T, names, internal, format, type) {
             const gl = this.gl;
             // (On a unit of its own: unit 0 holds the visibility the passes read.)
@@ -9967,11 +10147,14 @@
                 gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
                 gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
                 gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2);
-                const full = Math.floor(T.n / A.w), rest = T.n - full * A.w;
+                const runs = this._tableRowRuns(A.frame !== T ? A.frame : null, A.n, T, A.w, A.runs || (A.runs = []));
                 names.forEach((name, layer) => {
                     const a = T[name];
-                    if (full) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, A.w, full, 1, format, type, a.subarray(0, full * A.w));
-                    if (rest) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, full, layer, rest, 1, 1, format, type, a.subarray(full * A.w, T.n));
+                    for (let j = 0; j < runs.length; j += 2) {
+                        const r0 = runs[j], r1 = runs[j + 1], s0 = r0 * A.w, s1 = Math.min(T.n, r1 * A.w), full = Math.floor((s1 - s0) / A.w), rest = s1 - s0 - full * A.w;
+                        if (full) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, r0, layer, A.w, full, 1, format, type, a.subarray(s0, s0 + full * A.w));
+                        if (rest) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, r0 + full, layer, rest, 1, 1, format, type, a.subarray(s0 + full * A.w, s1));
+                    }
                 });
                 gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
                 A.frame = T; A.n = T.n;
@@ -10103,6 +10286,100 @@
             gl.drawArrays(gl.POINTS, 0, F.n);
             return true;
         }
+        // 2D: every unit's health bar (things/unit.js draw's: 2r + 4 wide, 2 high, its top 7 above the body, dark red
+        // under green), one point a slot from the units' columns. Its detailed panel leaves the bar out
+        // (renderer.js _panelRaster2D), as buildings' do theirs: before, only units drawn in detail had bars (none
+        // at all in Team + history, where the 2D view has no detailed units), and a damaged unit's panel was
+        // drawn again at every change of its health.
+        ensureUnitBarProgram() {
+            const gl = this.gl;
+            if (this.unitBarProgram !== undefined) return !!this.unitBarProgram;
+            try {
+                this.unitBarProgram = createProgram(gl, `#version 300 es
+                    precision highp float;
+                    precision highp int;
+                    layout(location=0) in float aX;
+                    layout(location=1) in float aZ;
+                    layout(location=2) in float aPX;
+                    layout(location=3) in float aPZ;
+                    layout(location=4) in float aRadius;
+                    layout(location=5) in float aEnergy;
+                    layout(location=6) in float aOwner;
+                    layout(location=7) in float aFlags;
+                    layout(location=8) in float aId;
+                    layout(location=9) in float aMaxEnergy;
+                    uniform mat4 uViewProjection;
+                    uniform float uTile, uLightNorm, uPxPerWorld, uPointMax, uAlpha, uInterp;
+                    uniform int uFull, uPlayer;
+                    uniform sampler2D uVisibility;
+                    flat out vec3 vBar;
+                    flat out float vAlpha;
+                    void hide() { gl_Position = vec4(2., 2., 2., 1.); gl_PointSize = 1.; }
+                    void main() {
+                        int flags = int(aFlags);
+                        vBar = vec3(0.); vAlpha = 0.;
+                        if (aId < 0. || (flags & 1024) != 0 || !(aEnergy > 0.) || !(aMaxEnergy > aEnergy)) { hide(); return; }
+                        vec2 current = vec2(aX, aZ) / uTile;
+                        bool ghost = (flags & 65536) != 0;
+                        if (uFull == 0 && !ghost && int(aOwner) != uPlayer && !(texelFetch(uVisibility, ivec2(current), 0).r > 0.)) { hide(); return; }
+                        // (A body of a few pixels: no bar, it may be one hidden under its claim cell's holder.)
+                        float w = 2. * aRadius + 4.;
+                        if (2. * aRadius * uPxPerWorld < 8.) { hide(); return; }
+                        vec2 p = mix(vec2(aPX, aPZ), vec2(aX, aZ), uInterp);
+                        // (The point about the bar's middle, a world pixel round it.)
+                        vec2 mid = p + vec2(0., -aRadius - 6.);
+                        gl_Position = uViewProjection * vec4(mid.x / uTile, .02, mid.y / uTile, 1.);
+                        float size = (w + 2.) * uPxPerWorld;
+                        if (size > uPointMax) { hide(); return; }
+                        gl_PointSize = size;
+                        vBar = vec3(w, w + 2., clamp(aEnergy / aMaxEnergy, 0., 1.));
+                        vAlpha = uAlpha * (ghost ? .5 : 1.);
+                    }`, `#version 300 es
+                    precision highp float;
+                    flat in vec3 vBar;
+                    flat in float vAlpha;
+                    out vec4 outColor;
+                    void main() {
+                        // (World pixels from the bar's middle, y down.)
+                        vec2 q = (gl_PointCoord - .5) * vBar.y;
+                        if (abs(q.x) > vBar.x * .5 || abs(q.y) > 1.) discard;
+                        outColor = vec4(q.x + vBar.x * .5 <= vBar.x * vBar.z ? vec3(0., 1., 0.) : vec3(.4, 0., 0.), vAlpha);
+                    }`);
+                this.unitBarUniforms = {};
+                for (const n of ['ViewProjection','Tile','LightNorm','PxPerWorld','PointMax','Alpha','Interp','Full','Player','Visibility']) this.unitBarUniforms[n] = gl.getUniformLocation(this.unitBarProgram, 'u' + n);
+            } catch (error) { console.warn('3D renderer: unit bar shader unavailable', error); this.unitBarProgram = null; }
+            return !!this.unitBarProgram;
+        }
+        drawUnitBars(C, snapshot, F, S) {
+            const gl = this.gl;
+            if (!F || !F.n || !S || !S.buffer || !S.offsets || !S.offsets.has('maxEnergy')) return false;
+            const ratio = this.sceneTargetSize.height / this.cssHeight;
+            const tilePx = this.columnPixelScale(true, snapshot.camera.visibleWidth, snapshot.viewportWidth);
+            // (Faded in from a zoom of .42 to .54, as the buildings' bars.)
+            const zoom = tilePx / ratio / C.tile, alpha = Math.max(0, Math.min(1, (zoom - .42) / .12));
+            if (!(alpha > 0) || !this.ensureUnitBarProgram()) return false;
+            // (A vertex array of its own on the units' column buffer: maxEnergy where the glyphs' has another column.)
+            const B = this.unitBarGpu || (this.unitBarGpu = { vao: gl.createVertexArray(), offsets: null, buffer: null });
+            gl.bindVertexArray(B.vao);
+            if (B.offsets !== S.offsets || B.buffer !== S.buffer) {
+                gl.bindBuffer(gl.ARRAY_BUFFER, S.buffer);
+                ['x', 'y', 'px', 'py', 'r', 'energy', 'owner', 'flags', 'id', 'maxEnergy'].forEach((name, i) => {
+                    const a = F[name], type = a instanceof Float32Array ? gl.FLOAT : a instanceof Int32Array ? gl.INT : a instanceof Int16Array ? gl.SHORT : gl.UNSIGNED_BYTE;
+                    gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 1, type, false, 0, S.offsets.get(name));
+                });
+                B.offsets = S.offsets; B.buffer = S.buffer;
+            }
+            const U = this.unitBarUniforms;
+            gl.useProgram(this.unitBarProgram);
+            gl.uniformMatrix4fv(U.ViewProjection, false, this.tmpViewProjection);
+            gl.uniform1f(U.Tile, C.tile); gl.uniform1f(U.LightNorm, Math.max(.001, C.lightNorm));
+            gl.uniform1f(U.PxPerWorld, tilePx / C.tile); gl.uniform1f(U.PointMax, this.columnPointMax || 256);
+            gl.uniform1f(U.Alpha, alpha); gl.uniform1f(U.Interp, C.alpha);
+            gl.uniform1i(U.Full, C.fullVisibility ? 1 : 0); gl.uniform1i(U.Player, Number.isFinite(C.player) ? C.player : -99);
+            gl.uniform1i(U.Visibility, 0);
+            gl.drawArrays(gl.POINTS, 0, F.n);
+            return true;
+        }
         // (Called by drawStructureStatus.)
         drawStructureLabels(C, snapshot, F) {
             const gl = this.gl;
@@ -10138,16 +10415,18 @@
                 gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
             }
             if (L.frame !== F || L.fver !== F.ver || L.n !== F.n) {
-                const rows = Math.max(1, Math.ceil(F.n / L.w));
                 gl.bindTexture(gl.TEXTURE_2D, L.tex);
+                gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
                 gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-                // (Whole rows: the label column is the table's own array, F.cap long.)
-                const src = F.label.length >= rows * L.w ? F.label.subarray(0, rows * L.w) : null;
-                if (src) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, L.w, rows, gl.RED_INTEGER, gl.INT, src);
-                else {
-                    const full = Math.floor(F.n / L.w), rest = F.n - full * L.w;
-                    if (full) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, L.w, full, gl.RED_INTEGER, gl.INT, F.label.subarray(0, full * L.w));
-                    if (rest) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, full, rest, 1, gl.RED_INTEGER, gl.INT, F.label.subarray(full * L.w, F.n));
+                // (A live table's changed rows (_tableRowRuns); a remembered frame's, changed in place, whole. Whole
+                // rows where the column holds them: the label column is the table's own array, F.cap long.)
+                const runs = this._tableRowRuns(L.frame !== F ? L.frame : null, L.frame !== F ? L.n : -1, F, L.w, L.runs || (L.runs = []));
+                for (let j = 0; j < runs.length; j += 2) {
+                    const r0 = runs[j], r1 = runs[j + 1], s0 = r0 * L.w;
+                    if (F.label.length >= r1 * L.w) { gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, r0, L.w, r1 - r0, gl.RED_INTEGER, gl.INT, F.label.subarray(s0, r1 * L.w)); continue; }
+                    const s1 = Math.min(F.n, r1 * L.w), full = Math.floor((s1 - s0) / L.w), rest = s1 - s0 - full * L.w;
+                    if (full) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, r0, L.w, full, gl.RED_INTEGER, gl.INT, F.label.subarray(s0, s0 + full * L.w));
+                    if (rest) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, r0 + full, rest, 1, gl.RED_INTEGER, gl.INT, F.label.subarray(s0 + full * L.w, s1));
                 }
                 L.frame = F; L.fver = F.ver; L.n = F.n;
             }
@@ -10313,6 +10592,7 @@
         disposeFrameColumns() {
             if(this.columnModels)for(const G of this.columnModels.groups.values())G.storage.dispose(this.gl);
             if(this.columnModels)for(const G of this.columnModels.sgroups||[])if(G.buffer)this.gl.deleteBuffer(G.buffer);
+            if(this.columnModels&&this.columnModels.sgs)for(const G of this.columnModels.sgs.groups.values())if(G.buffer)this.gl.deleteBuffer(G.buffer);
             if(this.cmSlotTex){this.cmSlotTex.frame=null;}
             this.columnModels=null;
             for (const S of this.columnStores || []) {
@@ -10751,6 +11031,8 @@
     // Temporary live diagnostic. Changing this only affects 3D sprite sampling;
     // it neither rebuilds atlases nor changes the actual 2D renderer.
     Defence3Renderer3D.blendBakedViews = true;
+    // Units' baked views blended only within the middle 1/viewSharpen between two (1: evenly).
+    Defence3Renderer3D.viewSharpen = 3;
     // Small units (sprites under claimMaxPx CSS pixels): one a claimCellPx cell (drawUnitClaims), in a
     // frame of claimMinUnits or more; 0: off. Sprites under oneViewPx: one baked view's metadata fetched.
     Defence3Renderer3D.claimCellPx = 1;

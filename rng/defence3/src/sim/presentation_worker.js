@@ -1,24 +1,11 @@
 "use strict";
-importScripts('sim_frame.js?v=20261125-dt','sim_frame_world.js?v=20261124-a','pres_wasm_bin.js?v=20261123-e');
+importScripts('sim_frame.js?v=20261125-dt','sim_frame_world.js?v=20261213-sf','pres_wasm_bin.js?v=20261213-sf2');
 const PRESENT_MAGIC=0x50524553;
-let source=null, meta=null, epoch=0, generation=0, latest=null, scheduled=false, strings=[''], ready=false;
+let source=null, meta=null, epoch=0, generation=0, latest=null, scheduled=false, strings=[''], stringsDue=true, ready=false;
+// (stringsDue: the next frame carries the string table (strings: [0, list]): after it changed, a bind, or the
+// page's ask (stringsWant: its table was reset). Every frame has its length (strN). Sent with every frame, it was
+// ~100 strings a frame the page kept until shown: promoted, a third of the page's old-generation garbage.)
 let structure=null, structureRevision=-1, sentStructureRevision=-1, cells=null, cellBaseline=null;
-// (The structure log as of the table last sent (sim_presentation.js _simStructLog): its id, slots read, whole-table
-// count, and the sends counted; the page scans the slots listed since only when it applied the send before.)
-let structLogId=-1, structLogEnd=0, structLogAll=-1, structSends=0;
-// The slots changed since the last send, read after the copy (null: every row may have changed).
-function structLogRead(L) {
-    if(!L || !L.ring || !L.cur) {structLogId=-1;return null;}
-    const end=Atomics.load(L.cur,0), all=Atomics.load(L.cur,1), id=L.cur[2];
-    let out=null;
-    if(id===structLogId && all===structLogAll && ((end-structLogEnd)|0)>=0 && ((end-structLogEnd)|0)<=L.ring.length) {
-        const n=(end-structLogEnd)|0, m=L.ring.length-1;
-        out=new Int32Array(n);
-        for(let i=0;i<n;i++) out[i]=L.ring[(structLogEnd+i)&m];
-    }
-    structLogId=id;structLogEnd=end;structLogAll=all;
-    return out;
-}
 let projectiles=null, projectileRevision=-1, sentProjectileRevision=-1;
 let membership=0, sequence=0;
 const buffers=new Map();
@@ -165,7 +152,64 @@ function pmBindSource(C,M) {
     [...SIM_META_I32,...SIM_META_F32,...SIM_META_I16,...SIM_META_U8].forEach((k,i) => {Mv[i]=V[k].byteOffset;});
 }
 // A unit frame back from the page, by its region id.
-function releaseRegion(rid,gen) {if (gen!==generation) return;const e=buffers.get(rid);if (e && e.kind==='units') e.busy=false;}
+function releaseRegion(rid,gen) {if (gen!==generation) return;const e=buffers.get(rid);if (e && (e.kind==='units' || e.kind==='structs')) e.busy=false;}
+// ---- structure frames ----
+// As the units' frames: regions of this memory, filled by a kernel from the simulation's table (pres_fill.rs
+// k_pres_structs) against the frame built last, with the blocks each column changed in (stamps, after the table: the
+// page uploads those, renderer3d.js _columnStoreUploadChanged) and the rows that changed (the page's membership and
+// label passes, sim_frame_world.js pageApplyStructures). Before: a shared buffer a tick, the whole table copied, and
+// to the GPU whole each tick (~2 MB at 52k structures for ~25 changed rows).
+const SF_BLOCK=256;
+const sframe={stream:(Math.random()*2147483647)|0,seq:0,epoch:0,cap:-1,nb:0,nc:0,cols:null,ct:null,st:null,blk:null,rm:null,list:null,cnt:null,prev:null,prevM:-1};
+// A free region for a frame of cap rows (the one built last preferred: it needs only the blocks changed since), or null.
+function acquireStructs(bytes,cap) {
+    let best=null,busy=0;
+    for (const [id,e] of buffers) {
+        if (e.kind!=='structs') continue;
+        if (e.busy) {busy++;continue;}
+        if (e.cap!==cap || e.r.size<bytes) {if (sframe.prev===e) sframe.prev=null;pmFree(e.r);buffers.delete(id);continue;}
+        if (!best || (e.epoch===sframe.epoch && (best.epoch!==sframe.epoch || e.seq>best.seq))) best=e;
+    }
+    if (best) {best.busy=true;return best;}
+    if (busy>=3) return null;
+    const e={kind:'structs',busy:true,r:pmAlloc(bytes),cap,seq:-1,epoch:-1,id:++sequence};
+    buffers.set(e.id,e);
+    return e;
+}
+// The structure table (in the simulation's memory) as a frame for the page, or null (three held by the page).
+function structFrame(structure) {
+    const cap=structure.cap|0, m=Math.max(0,Math.min(cap,Math.max(structure.n|0,structure.count|0))), S=sframe, sp=SIM_STRUCT_SPEC;
+    if (S.cap!==cap) {
+        for (const k of ['ct','st','blk','rm','list','cnt']) pmFree(S[k]);
+        const nc=sp.f32.length+sp.i32.length+1+sp.i16.length+sp.u8.length, nb=Math.ceil(cap/SF_BLOCK);
+        S.cap=cap;S.nb=nb;S.nc=nc;S.epoch++;S.prev=null;S.prevM=-1;
+        S.ct=pmAlloc(8*nc);S.st=pmAlloc(4*nc*nb);S.blk=pmAlloc(nb);S.rm=pmAlloc(SF_BLOCK);S.list=pmAlloc(4*cap);S.cnt=pmAlloc(8);
+        const T=new Int32Array(pm.mem.buffer,S.ct.base,2*nc);
+        let off=0,c=0;
+        // (+256: the order, a list of the live slots: its entries are not rows, pres_fill.rs k_pres_structs.)
+        const put=(k,list=0)=>{T[2*c]=off;T[2*c+1]=k+list;off+=k*cap;c++;};
+        for (const _ of sp.f32) put(4);
+        for (const _ of sp.i32) put(4);
+        put(4,256);
+        for (const _ of sp.i16) put(2);
+        for (const _ of sp.u8) put(1);
+        S.cols=[...sp.f32,...sp.i32,'order',...sp.i16,...sp.u8];
+    }
+    const tableBytes=cap*sp.slotBytes, stampOff=Math.ceil(tableBytes/16)*16, stampN=S.nc*S.nb;
+    const e=acquireStructs(stampOff+4*stampN,cap);
+    if (!e) return null;
+    const seq=++S.seq, prev=S.prev, I=pm.I, P=pm.P;
+    I[512]=S.ct.base;I[513]=S.st.base;I[514]=S.blk.base;I[515]=S.rm.base;I[516]=S.list.base;I[517]=S.cnt.base;
+    I[518]=structure.off|0;I[519]=prev ? prev.r.base : 0;I[520]=e.r.base;
+    P[0]=S.nc;P[1]=m;P[2]=prev ? S.prevM : -1;P[3]=seq;P[4]=e.epoch===S.epoch ? e.seq : -1;P[5]=S.nb;P[6]=SF_BLOCK;
+    pm.x.k_pres_structs(pm.args,0);
+    const buf=pm.mem.buffer, out=new Int32Array(buf,S.cnt.base,2), k=out[0];
+    const chg=out[1]===1 ? new Int32Array(buf,S.list.base,k).slice() : null;
+    new Int32Array(buf,e.r.base+stampOff,stampN).set(new Int32Array(buf,S.st.base,stampN));
+    e.seq=seq;e.epoch=S.epoch;S.prev=e;S.prevM=m;
+    return {buf,off:e.r.base,bytes:tableBytes,rid:e.id,gen:generation,chg,sstream:S.stream,sseqFrom:chg ? seq-1 : -1,sseq:seq,
+        dirty:{offset:e.r.base+stampOff,seq,stream:S.stream,block:SF_BLOCK,nb:S.nb,cols:S.cols}};
+}
 function release(buf) {const t=new DataView(buf,buf.byteLength-12);if(t.getInt32(0,true)!==generation)return;const e=buffers.get(t.getInt32(4,true));if(e)e.busy=false;}
 // A unit frame's region entry ({base, rid, F: its views (F.tab: its
 // columns' table)}) for cap slots, or null.
@@ -382,7 +426,7 @@ function buildRenderBuckets(F, count, columns, rows, tile) {
 // frames still knows what changed since the one its GPU holds.
 // (The marks' blocks (pres_fill.rs MARK): smaller than the ranges' blocks (FILL_BLOCK, BLOCK there), a few
 // changes spread over the slots marked fewer bytes; the ranges stay whole FILL_BLOCKs.)
-const DIRTY_COLS=['x','y','px','py','r','energy','owner','flags','id','type','facing','phase','prate','vision','mode','amount'], DIRTY_BLOCK=64, FILL_BLOCK=256;
+const DIRTY_COLS=['x','y','px','py','r','energy','owner','flags','id','type','facing','phase','prate','vision','mode','amount','maxEnergy'], DIRTY_BLOCK=64, FILL_BLOCK=256;
 const dirty={stream:(Math.random()*2147483647)|0,seq:0,cap:-1,stamps:null,prev:null,prevN:0,prevTick:-1};
 // (The stamps, then each block's box: 4 floats.)
 function dirtyBytes(cap) {return (DIRTY_COLS.length+4)*Math.ceil(cap/DIRTY_BLOCK)*4;}
@@ -692,7 +736,7 @@ function draw() {
     if (changed || pm.lastN!==count || pm.cap!==F.cap) frameIdOrder(F,count);
     else frameLastOrder(F,count);
     const t3=performance.now();
-    const world={units:{buf:pm.mem.buffer,base:e.base,bytes:frameBytes,rid:e.rid,gen:generation,cap,n:tick.n,count,mver:membership},strings:[0,strings]};
+    const world={units:{buf:pm.mem.buffer,base:e.base,bytes:frameBytes,rid:e.rid,gen:generation,cap,n:tick.n,count,mver:membership},strings:stringsDue?[0,strings]:null,strN:strings.length};stringsDue=false;
     if (indexBytes) {
         const B=buildRenderBuckets(F, count, columns, rows, tick.tile || 32);
         if (!B) {e.busy=false;dirty.prev=null;e.metaRev=-1;e.seq=0;membershipReset=true;return;}
@@ -704,15 +748,10 @@ function draw() {
     world.units.changes={offset:F.base+changesOffset,ranges:changeRanges.slice(),complete:changesComplete && !!D.prev,seq:D.seq,prevSeq:D.prev ? D.seq-1 : -1,stream:dirty.stream};
     const tm=performance.now();
     if(structure && structureRevision!==sentStructureRevision) {
-        // (Its block only: the table is in the wasm heap's memory.)
-        const bytes=structure.bytes||structure.buf.byteLength, off=structure.off||0;
-        const b=acquire(bytes,'structures');
-        if(b) {
-            copyTableRows(SIM_STRUCT_SPEC,structure.buf,off,b,structure.cap,Math.max(structure.n|0,structure.count|0));
-            // (Read after the copy: every change the copy holds is listed.)
-            const lid=structLogId, chg=structLogRead(structure.slog);
-            const {slog,...rest}=structure;
-            world.structures={...rest,buf:b,off:0,bytes,chg,sstream:structLogId,sseqFrom:chg && lid===structLogId ? structSends : -1,sseq:++structSends};
+        const f=structFrame(structure);
+        if(f) {
+            const {slog,buf,off,bytes,...rest}=structure;
+            world.structures={...rest,...f};
             sentStructureRevision=structureRevision;
         }
     }
@@ -787,13 +826,14 @@ function onMessage(event) {
             latest=m;if(!scheduled && source && ready) {scheduled=true;draw();}return;
         }
         if(m.type==='bind') {
-            pmInit(m.simMemory);pm.prevReady=false;epoch=m.epoch;generation=m.generation;source=m.columns;
+            pmInit(m.simMemory);pm.prevReady=false;stringsDue=true;epoch=m.epoch;generation=m.generation;source=m.columns;
             meta={buf:m.meta.buf,cap:m.meta.cap,off:m.meta.off||0};pmBindSource(source,meta);
             metaRev=m.metaRev||null;for(const e of buffers.values()) e.metaRev=-1;
             if (pm.st) pm.st.views.last.fill(-1);
             membershipReset=true;lastBuiltTick=-1;schedule();
         }
-        else if(m.type==='strings') strings=m.strings;
+        else if(m.type==='strings') {strings=m.strings;stringsDue=true;}
+        else if(m.type==='stringsWant') stringsDue=true;
         else if(m.type==='slotMoves') slotMoves(m.pairs);
         else if(m.type==='ready') {ready=true;schedule();}
         else if(m.type==='structures') {structure=m.table;structureRevision=m.revision;}

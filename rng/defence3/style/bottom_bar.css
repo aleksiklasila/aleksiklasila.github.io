@@ -54,8 +54,11 @@ body.app-fullscreen #bottom-bar { display: none; }
 
 /* Thing tile: icon in the middle, ⚡/s in the top-right corner and ★/s in the
    bottom-right corner, both over the icon's edge with a dark outline. */
+/* (contain: a rate's text change lays out its own tile, not the bar's grid: a new layout result for every tile
+   at each refresh was most of the page's Blink heap garbage. Not paint: the rates' stroke and the hover shadow
+   reach the tile's edge.) */
 .bb-thing {
-    position: relative; flex: 0 0 auto; width: 38px; height: 36px; box-sizing: border-box; border: 2px solid #5f9f6f;
+    position: relative; flex: 0 0 auto; width: 38px; height: 36px; box-sizing: border-box; border: 2px solid #5f9f6f; contain: size layout;
     border-radius: 6px; background: #121212; display: flex; align-items: center; justify-content: center;
     cursor: grab; touch-action: none; transition: filter 100ms, box-shadow 100ms;
 }

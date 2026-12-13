@@ -1825,7 +1825,11 @@ function _flatThingStatEntry(owner,kind,type,level,values) {
         keys.forEach((name,k)=>descriptors[name]={enumerable:true,configurable:false,
             get:function(){const t=this._flatStats;return t.data[this._flatLevel*t.rowStride+k*t.statStride];},
             set:function(v){const t=this._flatStats;t.data[this._flatLevel*t.rowStride+k*t.statStride]=v;}});
-        schema={keys,descriptors};_thingStatSchemas.set(signature,schema);
+        // (tag: an entry's first property, its schema's own. Entries of every schema began {} -> _flatStats ->
+        // _flatLevel -> 'attack' ..., the same names with other getters: V8 turned all but the first schema's to
+        // dictionary mode, an accessor pair of their own a property (~230k on the page: marked at every full GC).
+        // A first property of its own a schema: its entries share one map and its pairs. Not enumerable.)
+        schema={keys,descriptors,tag:'_flatSchema'+_thingStatSchemas.size};_thingStatSchemas.set(signature,schema);
     }
     let t=_thingStatTables.get(id);
     const levels=MAX_THING_LEVEL+1,width=(keys.length+3)&~3;
@@ -1838,7 +1842,7 @@ function _flatThingStatEntry(owner,kind,type,level,values) {
         const d=_thingStatData(t.data.length);d.set(t.data);t.data=d;_thingStatDirVersion++;
     }
     let entry=t.entries[level];
-    if(!entry){entry={};Object.defineProperties(entry,{_flatStats:{value:t},_flatLevel:{value:level}});Object.defineProperties(entry,schema.descriptors);t.entries[level]=entry;_thingStatViews.add(entry);}
+    if(!entry){entry={};Object.defineProperty(entry,schema.tag,{value:true});Object.defineProperties(entry,{_flatStats:{value:t},_flatLevel:{value:level}});Object.defineProperties(entry,schema.descriptors);t.entries[level]=entry;_thingStatViews.add(entry);}
     for(const name of keys)entry[name]=values[name];
     return entry;
 }

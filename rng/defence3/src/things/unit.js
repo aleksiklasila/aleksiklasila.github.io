@@ -967,8 +967,8 @@ class Unit {
 
         // Owner dot removed in favor of colored outline
 
-        // Energy bar
-        if (this.energy < this.preComputed.maxEnergy) {
+        // Energy bar (not in a 2D panel: renderer3d.js drawUnitBars draws every unit's)
+        if (this.energy < this.preComputed.maxEnergy && !(typeof _panelRaster2D !== 'undefined' && _panelRaster2D)) {
             let bw = this.r * 2 + 4, bh = 2, bx = this.x - bw / 2, by = this.y - this.r - 7;
             ctx.fillStyle = '#600'; ctx.fillRect(bx, by, bw, bh);
             ctx.fillStyle = '#0f0'; ctx.fillRect(bx, by, bw * Math.max(0, this.energy / this.preComputed.maxEnergy), bh);

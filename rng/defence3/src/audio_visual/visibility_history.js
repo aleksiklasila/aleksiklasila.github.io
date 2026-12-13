@@ -523,7 +523,34 @@ function historyStructureFrame(h) {
     if (changed) {
         if (H.cap < n + D.n) _historyColumnsGrowFrame(C, T, n + D.n);
         const F = C.H, cols = HISTORY_COLUMNS.length, flags = F.flags, alive = F.alive, M = _historyDirty(F), seq = F.ver + 1;
-        if (table || member || rn > HISTORY_RESTORES_PATCHED) {
+        // (A new table with the same structures: only the rows it changed since the one the frame holds, when the page
+        // knows which (sim_frame_world.js pageStructChangesSince), the turrets' angles if they turned. Every row of
+        // every table (about a tick) uploaded whole was the GPU's struct pass at 2-8 ms in those frames.)
+        let few = false;
+        if (table && !member && rn <= HISTORY_RESTORES_PATCHED && C.T && typeof pageStructChangesSince === 'function') {
+            const ST = M.stamps, nc = M.cols.length, nb = M.nb;
+            const cols = C.chgCols || (C.chgCols = HISTORY_COLUMNS.map(k => [k, M.cols.indexOf(k)]));
+            // (Their rows saved first: a ghost seen again in a later table takes the table's row, _historySaveRows.)
+            _historySaveRows(C);
+            few = pageStructChangesSince(C.T, T, s => {
+                if (s >= n || st[s] === 2) return;
+                for (const [k] of cols) F[k][s] = T[k][s];
+                const b = s >> 8;
+                for (let c = 0; c < nc; c++) ST[c * nb + b] = seq;
+            });
+            if (few) {
+                const ar = T.angleRev ? Atomics.load(T.angleRev, 0) : -1;
+                if (ar !== C.angleRev || ar < 0) {
+                    const a = F.angle, ga = G.angle, ab = M.cols.indexOf('angle') * nb;
+                    a.set(T.angle.subarray(0, n));
+                    for (let i = 0; i < gn; i++) { const s = ghosts[i]; if (s < n) a[s] = ga[s]; }
+                    for (let b = 0, e = Math.ceil(n / 256); b < e; b++) ST[ab + b] = seq;
+                }
+                C.angleRev = ar;
+            }
+        }
+        if (!few && (table || member || rn > HISTORY_RESTORES_PATCHED)) {
+            C.angleRev = T.angleRev ? Atomics.load(T.angleRev, 0) : -1;
             // Every row: the table's, the ghosts' as remembered (saved first:
             // a new table goes over the rows), those past the slots; the GPU
             // takes them whole (a new stream).

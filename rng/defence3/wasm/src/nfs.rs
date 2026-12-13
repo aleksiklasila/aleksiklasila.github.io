@@ -1060,6 +1060,8 @@ unsafe fn meta_structs_core(a: u32, i0: usize, i1: usize, outs: Option<(*mut i32
         let (rdone, rreq, rhas, rok) = if lab && !res.is_null() && owner >= 0 && (owner as usize) < np as usize { let b = owner as usize * 4; (g(res, b), g(res, b + 1), g(res, b + 2) != 0.0, g(res, b + 3) != 0.0) } else { (0.0, 0.0, false, false) };
         s(f(14), sl, rdone as f32); s(f(15), sl, rreq as f32);
         let (rx, ry) = (rdf(MC_RX), rdf(MC_RY));
+        // (The row's rally and serial before: orderTick moves only when they change, below.)
+        let (orx, ory, ort, oser, ofl) = (g(f(16), sl).to_bits(), g(f(17), sl).to_bits(), g(i4(7), sl), g(i4(0), sl), g(i4(1), sl));
         s(f(16), sl, if rx == rx { rx as f32 } else { 0.0 }); s(f(17), sl, if ry == ry { ry as f32 } else { 0.0 });
         s(f(18), sl, 0.0); s(f(19), sl, damage as f32);
         // i32: serial flags l0 l1 l2 l3 orderTick rallyTargetId label stacks mstacks estacks (the links: the second pass)
@@ -1073,9 +1075,14 @@ unsafe fn meta_structs_core(a: u32, i0: usize, i1: usize, outs: Option<(*mut i32
             | (if rdb(MC_QON) { 4096 } else { 0 }) | (if rdb(MC_ARS) { 8192 } else { 0 }) | (if rx == rx && ry == ry { 32768 } else { 0 }) | (if rhas { 65536 } else { 0 })
             | (if rdb(MC_AST) { 131072 } else { 0 }) | (if researching { 262144 } else { 0 });
         s(i4(1), sl, flags);
-        s(i4(6), sl, otick);
         let rt = rdf(MC_RT);
-        s(i4(7), sl, if pt && ptk == 1 { ptv } else if rt == rt { rt as i32 } else { -1 });
+        let nrt = if pt && ptk == 1 { ptv } else if rt == rt { rt as i32 } else { -1 };
+        s(i4(7), sl, nrt);
+        // orderTick: the tick a row's rally (or the structure in its slot) last changed, not each rewrite (the page's
+        // pending rally markers end at it, renderer.js _pendingOrderTarget; rally orders write theirs at once,
+        // sim_presentation.js _simPresentRallyCells). Written at every rewrite, every row of a metadata cycle's pass
+        // differed from the frame before (~8k rows a tick listed at 52k structures, all of them at times).
+        if g(i4(0), sl) != oser || g(f(16), sl).to_bits() != orx || g(f(17), sl).to_bits() != ory || nrt != ort || ((flags ^ ofl) & 32768) != 0 { s(i4(6), sl, otick); }
         // i16: kind gx gy owner type utype level elevel qlen qtype laser watchedBy stackCount
         s(i2(0), sl, kind as i16); s(i2(1), sl, gx as i16); s(i2(2), sl, gy as i16); s(i2(3), sl, owner as i16);
         s(i2(4), sl, tcode as i16); s(i2(5), sl, ucode as i16);

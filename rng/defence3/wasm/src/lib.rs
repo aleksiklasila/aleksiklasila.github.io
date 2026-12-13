@@ -48,6 +48,8 @@ mod wai;
 mod tch;
 mod nfs;
 mod info;
+// (The 3D renderer's structure groups, on the page: renderer3d.js _cmStructGpu.)
+mod sgr;
 mod spr;
 mod arq;
 mod navg;

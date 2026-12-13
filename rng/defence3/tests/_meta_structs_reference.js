@@ -4,9 +4,10 @@
 // (A laser link's table slot, -1 none; columns l0-l3 by name: no key strings.)
 function _simLinkSlot(o) { return o ? _simStructSlots.slotOfLive(o) : -1; }
 function _simWriteStructure(F, s, e, kind, tick) {
+    // (orderTick: moved only when the structure in the slot or its rally changed.)
+    const was = [F.serial[s], F.rallyX[s], F.rallyY[s], F.rallyTargetId[s], F.flags[s] & SIM_SF_RALLY];
     F.alive[s] = 1;
     F.serial[s] = _simStructSlots.pser[s];
-    F.orderTick[s] = currentTick - 1;
     F.kind[s] = kind;
     let gx = e.gx | 0, gy = e.gy | 0;
     F.gx[s] = gx; F.gy[s] = gy;
@@ -57,5 +58,7 @@ function _simWriteStructure(F, s, e, kind, tick) {
         | (Number.isFinite(e.rallyX) && Number.isFinite(e.rallyY) ? SIM_SF_RALLY : 0) | (task ? SIM_SF_RESEARCH_TASK : 0)
         | (e.autoStackEnabled ? SIM_SF_AUTO_STACK : 0) | (e.isResearching ? SIM_SF_RESEARCHING : 0);
     F.label[s] = 0;
+    const now = [F.serial[s], F.rallyX[s], F.rallyY[s], F.rallyTargetId[s], F.flags[s] & SIM_SF_RALLY];
+    if (now.some((v, i) => !Object.is(v, was[i]))) F.orderTick[s] = currentTick - 1;
 }
 

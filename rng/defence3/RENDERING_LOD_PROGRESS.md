@@ -364,9 +364,454 @@ canvas hidden (`_lowLatencyCopyFrame`, `?lowcopy=0` off). The FPS readout's
 hover says which. Making a new context on the switch instead was measured at
 ~1 s (a 0.4 s shader compile, the 2D renderer drawing meanwhile).
 
+### Structures' middle models: changed rows only (Team + history)
+
+The struct pass was 6-8 ms of GPU in about one frame a tick. Three causes, all in
+a remembered (Team + history) frame:
+
+- `_cmStructGpu` made its groups again (every slot's style, 12 group buffers)
+  at each new `structMver`, about a tick. Now kept when every slot holds the
+  same kind, type, unit type, owner and tile (`_cmStructSameMembers`): 0
+  rebuilds in 12 s of motion.
+- `historyStructureFrame` copied every row of each new page table and started a
+  new upload stream, so the GPU took all columns whole. Now the page keeps the
+  last 8 tables' changed-slot lists (`sim_frame_world.js
+  pageStructChangesSince`); a new table without membership changes copies only
+  those rows (ghosts keep theirs), and the turrets' angles when they turned.
+  Unknown links, full applies or membership changes take the whole copy as
+  before. `tests/history-columns-model.test.cjs` now runs half its matches
+  with lists, two tables between passes and lost links (403 tables by their
+  rows; a broken copy fails it).
+- `_cmStructTextures` copied all 9 column textures; now the rows of changed
+  1024-slot chunks (`_colDirty`), as the units' slot textures.
+
+User scene, 3D, 12 s of motion: struct bytes 33.6 -> 12.5 MB, struct pass in
+upload frames p50 2.0 -> 0.32 ms; buffer and textures read back equal to the
+frame (6246 slots, every column). The p90 of ~6 ms left shows in every pass
+alike (background 0.16 / 6.9 max, present 0.30 / 6.1), with 120 fps held:
+the GPU shared with composition, not the pass.
+
+### Label and bar columns by changed rows (2D GPU view)
+
+The level labels' column and the structure bars' ten columns went up whole
+with each new table. Now `_tableRowRuns` uploads the 256-slot rows of the slots
+the tables between changed (the same page list), whole on an unknown link,
+growth, or a remembered frame's labels (changed in place). User scene, 2D,
+12 s: bars ~95 KB a table (45 % of whole: spawn timers change most rows),
+labels 11 of 25 KB; both textures read back equal to their table in Team +
+history and Full visibility.
+
+### Middle-zoom units (3D)
+
+What the "pale, blurry units" were, measured in one page task (both pictures
+of the same frame: `unitMidPx` 1 = every unit a middle mesh, 1e6 = every unit a
+picture; mean HSV saturation and edge energy of the middle 500x300):
+
+| view | mesh sat / edges | picture sat / edges |
+|---|---|---|
+| z .8, pitch 1.1 | 142 / 58 | 129 / 52 |
+| z .8, pitch .75 | 140 / 58 | 132 / 50 |
+| z .55, pitch .9 | 116 / 60 | 109 / 55 |
+| z 1.6, pitch .8 | 188 / 66 | 183 / 55 |
+| z 2.4, pitch 1.1 | 177 / 63 | 175 / 61 |
+
+Close up the colours agree: the bake is right; at 12-16 px the picture's
+filtering mixes the owner's top into the blue sides. Changes:
+
+- Units chose mesh or picture each by its own threshold (10-15 px by id): a band
+  where neighbours of one size were sharp meshes and soft pictures by turns (the
+  salt-and-pepper look next to the structures' one contour). Now one threshold,
+  12 px (`Defence3Renderer3D.unitMidPx`), in both unit paths.
+- A unit picture's four baked views are blended only in the middle third
+  between two (`viewSharpen` 3; 1 = even): edges +1..3, no pop while turning.
+  Structures keep the even blend (one view each drew sectors in fields).
+- Tried: one view only (edges 53, sat +2), the footprint's mean axis for the
+  mip (no change), mip bias -.5 (+1..2): the rest is the 32 px bake and the
+  view interpolation. `spriteMipMean` / `spriteMipBias` stay as knobs (0).
+
+Motion, user scene, headed Edge: 3D 0 frames over 12 ms in two reps (max 8.9
+ms), 2D 1 and 0.
+
+### 2D unit health bars for every unit
+
+Only units drawn in detail had bars, in their panels: none at all in Team +
+history (the 2D view has no detailed units there; the user scene: 2702 damaged
+units, no bar at any zoom), and a damaged unit's panel was rastered again at
+each change of its health. Now `drawUnitBars` (renderer3d.js) draws every
+unit's bar on the GPU in the 2D view, one point a slot from the units' column
+buffer (things/unit.js's bar: 2r + 4 wide, 2 high, 7 above the body, dark red
+under green; faded in from zoom .42 as the buildings' bars; none under an 8 px
+body, which may be hidden under its claim cell's holder). The 2D panel leaves
+the bar out (`_panelRaster2D`) and its key no longer holds the health (3D
+panels keep both). `maxEnergy` is the units' 17th change-marked column
+(presentation_worker.js DIRTY_COLS, pres_fill.rs DIRTY_N, a metadata column),
+uploaded by changed blocks; `tests/column-dirty-upload.test.cjs` checks it on
+the GPU bit for bit, `structure-render-hotspots` the 2D key.
+
+Motion (this session's display ran at ~100 Hz, a blank page 97 fps): 2D 103
+fps, 0 frames over 12 ms in two reps; 3D 1 and 0.
+
+### First draws at load: programs and their ANGLE variants
+
+A 2-minute perf fuzz on the user scene flagged `scn.holdBigSelection`: frames of
+180 and 140 ms at the first zoom in of 2D (past a zoom of .42). A page profile:
+the structure bars', unit bars' and labels' programs linked in that frame
+(51 + 76 + 41 ms); they now link in `prewarmPrograms` while the match loads.
+Frames of 80-95 ms were left, the page idle in them: a trace showed D3DCompile
+in the GPU process at their first draw (60, 29, 93 ms). ANGLE on D3D11 builds a
+program's vertex shader again for its real attribute formats (the columns'
+integer owner / flags / id / alive). Only a real draw warms that, and the load
+sweep (`_maybeViewSweep`) drew in the match's own dimension only: a match
+loaded in 3D had never drawn a 2D frame. Its first two views (the densest) are
+now drawn in the other dimension (the mode restored with the camera after the
+frame; the last views in the match's own, so its panels are as it draws them).
+Wrapping `linkProgram` / `getProgramParameter` through a 2D and 3D play run:
+no program linked in play; traced: no D3DCompile in play.
+
+### Camera slide without garbage
+
+Promoted garbage on the page (sampling heap profile, objects that outlived the
+scavenges): 46.7 MB in 20 s of panning, half of it the camera slide built after
+every drawn frame (26 matrix strings per layer, two animations, ~400 small
+arrays from the warp math and the reach search). A full GC every ~8 s (10-13 ms)
+and, now and then, the memory reducer's (~50 ms + a 25 ms Blink epilogue: a
+50 ms frame). The warp math now writes scratch arrays (`_cameraSlideWarpInto`,
+`_m3invInto`, `cameraPanTravel(..., out)` without a closure), and a slide with
+the same warps as the one on screen keeps its animations, only their start time
+moved: a steady pan's camera move cancels out of base · shift · base⁻¹. That is
+80 % of slides in 2D and 3D. Checked against HEAD's builder on 400 random
+2D / 3D frames: rebuilt keyframes within 2e-9 px, kept ones within 0.021 px.
+After: 7.4 MB promoted in the same 20 s, full GCs every 12-14 s, pan regularity
+unchanged (panOff25 0).
+
+### Bottom bar: first menus painted while the match loads
+
+Fuzz `bar.menus` (seed 91731): a 242 ms frame at a first bottom-bar menu, no long
+task. Reproduced with real input (right click a tile: its type selected; click:
+its menu; Escape): 194 ms at the first menu, 175 ms at its close, 59-78 ms at the
+first type selected. A trace: `RendererRasterWorker` flushes of 165-205 ms in
+the GPU process over Dawn worker tasks, i.e. Skia Graphite compiling the raster
+pipelines of what the menu first paints (kept in the GPU disk cache after: once
+a browser profile, but every time in a fresh one). The selection prewarm
+(renderer.js `_maybePrewarmSelection`, under the load overlay, which is
+translucent: what is under it is rastered) now goes on with the bar as a player
+uses it: each category's first owned thing (bottom_bar.js
+`bottomBarPrewarmTargets`) selected and its menu opened, held 8 frames and until
+the info pack answered, then cleared and closed. After: the shrine's 194 / 175 ms
+frames gone, a barrack's first menu 50-67 ms (still a Dawn compile: not the
+canvases, not the menu host, not the panels' clocks; likely the real input's
+hover / press states). The overlay hides 1.4 s later (25.2 s from the restore).
+
+### What starts the page's full GCs
+
+Tools (scratchpad, headed Edge, the user's scene): `gcidle.cjs` (a pan, traced),
+`gcscan.cjs` (each full GC of the page in a large trace), `limits.cjs` (V8's
+limit records: Blink's allocation speed `embedder_mutator_speed`, V8's
+old-generation speed), `blinkrate.cjs` (Blink's used heap polled with CDP
+`Runtime.getHeapUsage`, its growth a window, while page functions are stubbed one
+after another: a subsystem's Blink allocation in seconds), `reducecost.cjs`,
+`compactexp.cjs`, `domcensus.cjs`, `apicount*.cjs`, `glviews.cjs`.
+
+- The regular full GCs (every 12-14 s, 10-12 ms) start at "approaching global
+  allocation limit": V8 old generation ~45 MB, Blink ~44 MB, external ~220 MB,
+  ~35 MB of room. Old-generation promotion was only ~0.35 MB/s; Blink allocated
+  2.2-3.8 MB/s. Not buffers (KBs a second arrive; shared buffers are not counted),
+  not typed arrays made on the page (2 KB/s).
+- The memory reducer's GC (45-55 ms, twice in 3 min) is mostly Blink's:
+  `CppGC.AtomicCompact` 27 ms (compacting its vector / hash-table arenas) and a
+  10 ms epilogue. Compaction grows with live layout data: the info panel's 68
+  hidden sections keep their layout (`content-visibility: hidden`, what makes
+  select-all show 71 sections at once); with them `display: none` it is 9-10 ms
+  instead of 18-25. Kept: instant panels are the rule. 24k DOM nodes alone are
+  ~25 ms of an atomic GC (synthetic page); the page has 23.8k (info panel 11.3k,
+  research popup 9.6k).
+- Changes:
+  - Stat entries (data_dynamic.js `_flatThingStatEntry`): each schema's entries
+    begin with a property of their own (`_flatSchemaN`, not enumerable). All
+    schemas began `_flatStats, _flatLevel, attack...` with other getters, so V8
+    turned every schema but the first to dictionary mode: an accessor pair per
+    property, 234k on the page. After: 0 (`node --allow-natives-syntax`:
+    entries fast-mode; keys / spread unchanged). Page heap 765 → 708 MB of
+    snapshot, 1.73M → 1.50M nodes.
+  - Plotly (4.5 MB script, 6.6 MB of live heap, the game-over graph's only user):
+    loaded at the graph's first draw (hud.js `_plotlyReady`), not with the page.
+  - Presentation frames carry the string table only after it changed, a bind or
+    the page's ask (`stringsWant` after a reset), with its length `strN` always;
+    the page takes it as a frame arrives (sim_client.js `_simClientApplyStrings`):
+    108 → 18 strings a frame, the biggest promoted-garbage site.
+  - HUD (hud.js): the resource lines rebuilt only when tick, values, rates or
+    the drain shown changed (strings and colours were made every frame); their
+    value and rate written into kept spans (innerHTML of changed cells was ~40
+    parses a second); population / buildings lines and the research label
+    (bottom_bar.js) into kept text nodes.
+  - Control-group bar (audio.js): group sizes compared in a typed array (a key
+    string each frame), titles and classes written only on change (62 unchanged
+    title writes and ~2000 classList calls a second).
+  - Bottom-bar tiles `contain: size layout`: a rate change lays out its tile,
+    not the grid.
+  - Array uniforms set per draw by value (renderer3d.js `uniformFvCached`: the
+    view matrix to each of ~64 structure groups a frame): 14.4k → 1.2k
+    `uniformMatrix4fv` a second, 6.8k → 0.2k `uniform3fv`. Not Blink's garbage
+    after all (no change in its rate), but ~20k binding calls a second less.
+  - GPU timer queries pooled (one created and deleted a frame).
+- After: full GCs every ~17 s (60 → 77 → 95 → 111 → 128 → 145 s), Blink 1.7-2.5
+  MB/s, promotion ~0.25 MB/s; in 3 min of panning one long frame (the load's
+  reducer GC) instead of 2-3 of 38-50 ms.
+
+### Far fields of structures as bright as near (3D)
+
+Scratch `bsweep.cjs` (AREA=80,68.5,2: a gold-mine field), 1.1x / 1.25x zoom
+steps. The field's luma held 142-151 from zoom 3 to .32, then rose to 171,
+200 and 210 at .256 / .205 / .165: far out each mine's sprite covered its whole
+tile, the field a solid yellow disc (the ★ fields light grey), where the
+middle models show the dark ground between the mines. The two tiers on the same
+view (the hand-over moved with `midModelPx`) agreed at 8-12 px sprites and
+parted below: the small-sprite rules covered sub-pixel gaps:
+
+- far growth (`uFarGrow`, up to +30% below 14 px), tuned while the baked far
+  pictures had dark panel edges; those went with the premultiplied bakes;
+- the union of the four blended views' silhouettes below 16 px (a square mine
+  and its 45° view: a star over the gaps);
+- the alpha cut moving from the ordered 4x4 dither to a plain cut at a half from
+  4 to 8 px: the blurred alpha in a gap was over a half.
+
+With all three off for 3D structures (units keep them: wedges between their
+views, shimmer of moving dithered sprites; units never grew in 3D) the field is
+149.6 / 148.5 / 147.1 / 145.6 / 143.1 / 142.8 / 144.0 / 145.5 / 148.4 / 149.5 /
+149.7 / 152.3 / 150.3 / 160.7 from zoom 3 to .165, and the whole frame matches
+the middle models forced on the same far views within 0.5 luma (26.4 / 26.9 at
+.205, 17.6 / 18.1 at .165). 2D keeps its growth. Tried and dropped: the bakes'
+panel margins as sample coverage (alpha to coverage in the LOD worker): no
+change. The dead straight-alpha bake branch (`uBakedPanel`, never set) removed.
+
+### First 3D view in play: structure groups in wasm, unit slot rows
+
+Found by the perf fuzz (chaos-300k-32k, `--actions=view.lowOrbit,cam.zoomLimits
+--seed=5153`): the first switch to 3D in play (from 2D x1, then zoom limits and a
+low orbit) was a 98 ms frame with an 89-114 ms long task. Later switches were ~20 ms
+frames. Repro: `firstuse*.cjs` (scratch): 2D x1, wheel out and in, the switch to 3D,
+a tilt, with a CPU profile and a long-task observer. Three costs in that frame:
+
+- The structure groups (`_cmStructGpu`): each style's structures in chunk order,
+  made again whenever structures come or go. At 53k structure slots the JS loop was
+  27-34 ms cold and 3-5 ms after a few runs. Warming it at match load did not hold:
+  the load-time frame is a plain ArrayBuffer table and the in-play one a shared heap
+  table, so the compiled code deoptimized (16-69 ms). A run 13 s later was cold again
+  (6.8 ms one run, 62.8 ms the next).
+  Now a kernel, `wasm/src/sgr.rs` (`k_struct_groups`, `k_struct_same`), in the
+  simulation's module on the page. It runs over the simulation's memory with its own
+  stack and block: `sim_presentation.js simStructGroupsPayload`, laid out by
+  `renderer3d.js structKernelLayout`. The block is asked for at match start, and the
+  3D view prewarm waits for it. The page copies the six columns it needs
+  (kind, type, utype, owner, gx, gy; ~0.2 ms) and gets back:
+  - each group's slots and runs;
+  - the chunk corners;
+  - the eligible bits;
+  - the towers that can sink.
+
+  The last regroup's columns are the members, so the "same structures, new revision"
+  check (each tick in Team + history) is one SIMD compare. It replaced a JS loop over
+  every slot. Costs at 53k slots:
+  - regroup: 2.6-4.7 ms in play (16-20 ms the first time at load, which includes
+    making the groups);
+  - copy plus same check: 0.1-0.6 ms.
+
+  Until the kernel answers, structures' middle models are off; that happens only
+  under the load overlay. `tests/struct-groups-kernel.test.cjs` checks the kernel
+  against the old algorithm on random tables: groups, runs, chunks, owners, eligible
+  bits, sinking towers, same members.
+- Unit render slots (`renderer.js _uSlot`, the near units' cached records): typed
+  arrays of 259 bytes a slot, indexed by unit slot and grown by doubling to the
+  highest slot seen. In the first 3D frame of a 300k-unit match that was ~250 MB of
+  copies (`_uSlotGrow` 22.7 ms) and a 33 ms GC after it. Now a slot → row index
+  (4 bytes a slot, sized to the frame's unit table), with rows only for units drawn
+  this way. The JS arrays of kinds and panels are dense too.
+- Also fixed: the structure groups' GL buffers were not deleted when the frame
+  columns were disposed (`disposeFrameColumns`).
+
+After the change: the same first use is a 29 ms frame with no long task (perf fuzz:
+0 flagged, 0 page errors). In the probe the longest busy stretch is 35-41 ms, spread
+over frames. Middle-model brightness is unchanged (the zoom-3 → .165 mine-field
+sweep within noise).
+
+### Popups' first opens painted while the match loads
+
+`popfirst.cjs` (scratch): each popup opener clicked with real input, Escape, twice
+over, max rAF frame per open and close. First opens in a fresh profile:
+- **Jukebox:** 210-293 ms (one run with a 65 ms task), 19-39 ms after. Without its
+  YouTube iframe: 48 ms. So it is the iframe's first time on screen, in the GPU
+  process.
+- **Settings:** 86-89 ms, no task (raster).
+- **Minimap fold:** ~80 ms the first time either way (the side's new layout).
+
+Showing the jukebox dialog once beforehand fixes its cost if what is shown is
+painted. At 1% opacity or under an opaque cover it counts: 50 ms after. At opacity 0
+it is skipped: 97 ms. So the selection prewarm (`_maybePrewarmSelection`) has a
+stage after the bar's (`_popupPrewarmSteps`):
+- the settings popup, each tab 8 frames;
+- the minimap folded and unfolded, by its own button;
+- the jukebox dialog by `showModal`, 30 frames.
+
+The popups are shown at 1% (`style.css .ui-prewarm`, backdrop too) under the 86%
+load overlay, then closed. After, first opens: jukebox 38-58 ms, settings 11-20 ms,
+minimap 11 ms. Perf fuzz `ui.settings,ui.popups` on the user's scene: first uses
+25-33 ms, 0 flagged. Open: one unrepeated 1070 ms frame after a settings tab click
+(no task). Edge's frame rate went from 102 to 120 right after it, likely the window
+moving to the 120 Hz display. The popup leak check shows +260 MB private memory over
+12 rounds, with nothing in the page heap or DOM (likely the YouTube frame's process).
+
+### White discs among animated units in 3D (a shader index rounding)
+
+In 3D at middle zoom (about .5-.65 on a 120 x 120 grid of units), some units drew
+as round white discs: their flat 2D picture. The discs formed diagonal stripes,
+moved with the animation and the camera, and showed only where units animate (the
+nearer, bigger ones). Skipping draws one at a time put them in the unit sprite
+pass. A temporary shader tint showed they took the "view not baked" fallback
+(`min(meta.w) < .5` -> the canonical picture) while animated, with indices in
+range. Every view was baked, and the GPU meta texture matched the CPU copy.
+Cause: `ivec2(mod(i, grid), floor(i / grid))` in floats. ANGLE (D3D) computes
+`i / grid` as `i * rcp(grid)`, which can land a hair under a whole row at
+`i = grid * k` (grid 188 for the animation meta). The row then came out one
+short, the column 188, and `texelFetch` past the texture edge returned 0: a
+view "not baked".
+
+Fix: `metaCell(index, grid)` in integers (`i % g`, `i / g`) for every meta fetch
+(canonical, static and animated). `sampleView`'s code to cell size / block / atlas
+origin is now in integers too (the same float pattern, `(layer - 1) / 3`). After:
+no discs (white pixels at .55: ~4000 -> ~1150, the units' own tops). The user
+scene's brightness sweep is unchanged within noise; the unit grid's full frame at
+.63 is 62.4 -> 61.6. Renderer tests pass.
+
+Also (2026-12-13):
+- The steady 3D far view of chaos-300k-32k: p50 9.5 ms, p95 10.3 ms, max 20.8
+  ms over 10 s. The 558-606 ms frames seen with a CPU profile were the
+  profiler's own start (gone without it).
+- The bottom bar's prewarm now opens one menu of every category, owned or
+  not: the counts come with the info pack's first summary, often after it
+  ran, and only the shrine's opened. A barrack's and a tower's first menus
+  were 48 ms. After: one 58 ms frame left at a barrack's first menu (Graphite
+  pipelines this surface still compiles in play), the rest under 40 ms.
+
+### Structure frames as the units' (close 3D zoom in large scenes)
+
+Workload: chaos-300k-32k (300k units, 52,768 structures), 3D at zoom 24 with
+pans, 120 Hz, headed Edge (steady.cjs NOPROF). Before: ~97 FPS, p95 16.7 ms,
+~16% of frames over 12 ms. Frames that applied a new tick were slow 34% of the
+time (110/319), others 6%. The page's tick-frame JS was ~9-10 ms against ~3 ms.
+
+Found: the structure table went to the page as a new shared buffer each tick,
+copied whole by JS (copyTableRows), and the renderer uploaded every structure
+column whole each tick (~2 MB, `_columnStoreUpload` ~1.9 ms of a tick frame), then
+copied every row into the column textures (`_cmStructTextures`, ~0.7 ms). Only
+~25 rows of the drawn columns change a tick. The change list (the slog ring from
+k_pslot_changes) was not exact either: some changes listed a table early, some
+energy / flags writes not at all.
+
+Done (structures now take the units' path, as the user asked: "structures are
+effectively stationary units"):
+- Presentation worker: `structFrame` / `acquireStructs`
+  (presentation_worker.js). Structure frames are regions of the worker's wasm
+  memory (pmAlloc, returned by region id like unit frames, three held at most).
+  The region that was built last is preferred, so it needs only the changed
+  blocks.
+- Kernel `k_pres_structs` (pres_fill.rs). It reads the simulation's table in
+  place (memory 1) and compares it with the last frame by 8-byte loads. Each
+  column's 256-row blocks that differ get the frame's seq. Rows that differ are
+  listed exactly. Only blocks newer than the region's own frame are copied in.
+  Stamps go after the table in the frame. The `order` column (a list of live
+  slots, not rows) is copied and stamped but never listed.
+- Build: a `pres_sim_i64` stand-in in wasm/build.cjs (`--pres`, seven loads now).
+  A v128 stand-in did not work: the Rust ABI returned it through a pointer, which
+  the text rewrite broke.
+- Page: pageApplyStructures makes `F.dirty` from the stamps and returns the
+  table by region id. The renderer uses `_columnStoreUploadChanged` for live
+  structures too. `_cmStructTextures` copies only rows of written chunks (no
+  longer every row on each new frame).
+- The page's change list is now the kernel's exact list. The presentation
+  worker's slog reader (structLogRead) was removed. The simulation still writes
+  the slog ring (k_pslot_changes); nothing reads it now (left to remove).
+- k_meta_structs (nfs.rs) wrote `orderTick = currentTick - 1` on every row it
+  rewrote, and a metadata cycle rewrites them all. Now it writes it only when the
+  row's serial or rally (x, y, target, rally flag) changed. Its only reader is
+  the pending rally markers (renderer.js _pendingOrderTarget), and rally orders
+  write theirs at once (_simPresentRallyCells). Change lists went ~8.4k -> ~540
+  rows a table (max 52k -> 3.6k). Most of the rest are real changes: tower
+  cooldowns (~930 a tick), angles, energy.
+- Tests: new tests/struct-frame-upload.test.cjs. Over 400 random ticks (rows
+  changed in every column type, rows added and dropped, a bigger table, order
+  rewrites, frames held and released) it checks: frames equal the table byte for
+  byte, change lists are exact, and the GPU buffer equals the drawn frame;
+  uploads are 9% of whole columns. meta-structs-kernel's reference follows the
+  new orderTick rule. Passing: presentation-worker, presentation-delta,
+  presentation-helpers, history-structure-columns, snapshot-pooled-structure,
+  structure-render-hotspots, column-dirty-upload, struct-groups-kernel,
+  meta-structs-kernel.
+
+Measured after (same view): page JS frames over 8 ms 159 -> 70 of ~1000, JS
+p90 9.1 -> 7.2 ms; `_columnStoreUpload` 1.87 -> ~1.5 ms (units' near uploads
+are most of what is left); `_cmStructTextures` 0.72 -> 0.37 ms;
+pageApplyStructures ~0.7 ms. Displayed slow frames (over 12 ms) did not change:
+117-144 of ~820 in 8 s, run to run. One run had 4, which looks like variance.
+
+What did not help (measured, reverted or left as is):
+- Skipping all structure uploads (an upper bound) left frame drops unchanged.
+- `Defence3Renderer3D.nearColumnUploads = false` (units' per-frame near
+  uploads, ~160 calls / 105 kB a frame while panning): no difference.
+- Turning off the GPU timer queries (renderer3d.js gpuTimerBegin, ~8 query
+  calls a frame): no difference.
+- Earlier this session: turning off GPU passes, skipping redundant uniform /
+  bind calls (~70% of them), upload gap sizes 2-64 kB: no difference.
+- A busy-wait of 2 ms a frame costs little, 4 ms a lot. The main thread has
+  ~2-4 ms of headroom. Slow frames sit on tick frames, but less JS there did
+  not reduce them.
+
+Where it stands: at this zoom the GPU process is the limit. CrGpuMain is busy
+~97% of the time: CommandBufferService:PutChanged 50% (ANGLE executing the
+WebGL commands), Present 18%, SwapBuffers 11%. A frame has ~2,200 GL calls
+(725 uniform1f, 319 uniform1i, 271 activeTexture, 233 bindTexture, ~36
+instanced draws, ~84 bufferSubData, ~55-72 texSubImage2D from the units' slot
+textures `_cmSlotTextures`). The user scene (small) stays smooth at every zoom
+(0-1 slow frames of ~960); real games may be much bigger, so the large scene is
+the target.
+
 ### Remaining
 
+- Close 3D zoom in large scenes (above): find what PutChanged spends its time
+  on. Next steps:
+  - Read `gpuFrameMs` at zooms 24 / 6 / 1 (the GPU's own time) to tell the GPU
+    hardware from ANGLE's command processing / waits.
+  - Count draws and state changes per pass (drawColumnModels, _cmStructGpu,
+    _cmDrawSlotGroups) and fold the uniforms into uniform buffers or textures.
+  - Batch `_cmSlotTextures`' per-column texSubImage2D runs.
+  - `drawFrameColumns` re-specifies the 1x1 visibility texture every frame
+    (texImage2D) in full visibility: `columnVisibilityWidth` is never set
+    there. Cheap; fix it.
+  - The detail masks' bufferData (reallocation, ~70 kB at times): bufferSubData
+    into a buffer of the table's capacity.
+- Tick-frame JS left: units' `_columnStoreUploadNear` (~1.2 ms on tick frames),
+  `_simClientUpdateStableSlots` (~0.8 ms), `_cmStructGpu` (~1.65 vs 0.7 ms),
+  `_minimapStaticFromTable` (~0.7 ms), pageGonePutMany / pageUnitsFreeze.
+- Remove the simulation's slog ring (k_pslot_changes' ring and cur writes,
+  `_simStructLog*` in sim_presentation.js): nothing reads it since the
+  structure frames.
+
 - Void: a look that tells it from unseen ground (lines reverted).
-- `_cmStructGpu` GPU spikes (0.1 ms one frame, 6-8 ms the next, same view).
-- From before: pale middle-zoom units in 3D, 2D unit bars in the detailed tier
-  only, label column uploads not O(changed).
+- Unit pictures: drawn below 12 px only (meshes from there); forced above it they
+  are softer than meshes (the 32 px bake). A 64 px bake would take the atlas from
+  ~733 MB (3 colours) to ~2.3 GB of GPU memory: not done.
+- At the farthest zoom (.165) a mine field is still ~8% brighter than near
+  (the middle models forced there: +12%): sub-pixel gaps of both tiers.
+- 2D: the same field is 170-172 down to zoom .8, 175-180 to .26, 205-218 at
+  the farthest steps (a tile ~2.7 px: the 3 px minimum sprite, blended blurred
+  edges over each other; growth ~10 of it). The 2D growth is a deliberate look
+  (fields not falling apart into dots): left as is.
+- The memory reducer's GC: ~45-55 ms when it compacts (Blink's arenas, see
+  above). 2026-12-13, user scene, 2D with pans: 4 major GCs in 120 s (93 ms in
+  all). The two reducer ones (45.5, 28.1 ms) come in the first ~20 s of play,
+  shrinking the heap after the load; later ones are 8-11 ms. Blink still allocates ~2 MB/s with no UI shown; V8's young generation
+  ~10 MB/s, two thirds in renderer3d's render (`blinkrate.cjs`: stub it).
+- The main thread waits ~1.5 ms a frame in Commit for the compositor thread (busy
+  cores: the helpers), with or without UI.
+- First-use GPU raster pipelines (Graphite) of UI surfaces not yet warmed: a
+  barrack's first menu 50-67 ms in a fresh browser profile; the bottom bar's
+  first use in the fuzz 98 ms (popups, settings and the minimap are warmed now).

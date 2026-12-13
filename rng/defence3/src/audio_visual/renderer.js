@@ -602,9 +602,9 @@ function get3DExact2DVisualSignature(entity, isUnit = false) {
     // (2D: no label in a building's panel, renderer3d.js drawStructureLabels draws them all.)
     values[n++] = entity.textCanvas && renderDimensionMode === '3d' && shouldShowBuildingLevels(entity) ? getLevelLabelText(entity) : '';
     values[n++] = entity.unitType && shouldShowUnitLevels(entity) ? getUnitLevelLabelText(entity) : '';
-    // (2D: a building's bars are renderer3d.js drawStructureLabels's, not its panel's: its panel is not drawn again as
-    // they move.)
-    const bars = isUnit || renderDimensionMode === '3d';
+    // (2D: a building's bars are renderer3d.js drawStructureLabels's, a unit's drawUnitBars's, not its panel's: its
+    // panel is not drawn again as they move.)
+    const bars = mode === '3d';
     values[n++] = bars ? quantize3DExactRatio(entity.energy, maxEnergy) : 0;
     values[n++] = entity.underConstruction ? 1 : 0;
     values[n++] = entity.isUpgrading ? 1 : 0;
@@ -2014,7 +2014,25 @@ let _simpleShadows = false;
 // build then reads the worker's records and these typed arrays in one
 // loop, without touching the unit objects; a unit goes through the
 // per-object path (which refills its slot) only when its slot is not valid.
-const _uSlot = { cap: 0 };
+// (By row: a slot's row is made at its first fill (_uSlotRow; S.ix[slot] - 1, -1 none), rows only for the units drawn
+// this way, near the camera. By slot, the arrays were 259 bytes a slot up to the highest slot seen: ~250 MB grown by
+// doubling in the first 3D frame of a 300k-unit match, and the GC after it (a 114 ms frame).)
+const _uSlot = { cap: 0, rows: 0, ix: null, ixN: 0 };
+function _uSlotRow(slot) {
+    let S = _uSlot;
+    if (slot >= S.ixN) {
+        let F = typeof simClientCurrentUnitVis === 'function' ? simClientCurrentUnitVis() : null;
+        let n = Math.max(1024, S.ixN * 2, slot + 1, F && F.sig ? F.sig.length : 0), ix = new Int32Array(n);
+        if (S.ix) ix.set(S.ix);
+        S.ix = ix; S.ixN = n;
+    }
+    let r = S.ix[slot] - 1;
+    if (r >= 0) return r;
+    r = S.rows++;
+    _uSlotGrow(r);
+    S.ix[slot] = r + 1;
+    return r;
+}
 function _uSlotGrow(slot) {
     if (slot < _uSlot.cap) return;
     let cap = Math.max(1024, _uSlot.cap * 2, slot + 1);
@@ -2045,28 +2063,28 @@ let _uLodCamStamp = 0, _uLodCamKey = '';
 // After the per-object path put a unit's object in the layer: its slot.
 function _uSlotFill(slot, u, o, cached, sig, view) {
     if (!(slot >= 0)) return;
-    _uSlotGrow(slot);
+    let r = _uSlotRow(slot);
     let kind = renderer3dInstance && renderer3dInstance.getFigureMeshKey(o) ? o._r3dKind : null;
     let tint = _parseHexColor(cached.tint || '#c8ced8'), side = _parseHexColor(cached.sideTint || cached.tint || '#c8ced8');
-    if (!kind || !tint || !side || !o.topTextureCanvas) { _uSlot.valid[slot] = 0; return; }
+    if (!kind || !tint || !side || !o.topTextureCanvas) { _uSlot.valid[r] = 0; return; }
     let S = _uSlot;
-    S.valid[slot] = 1; S.id[slot] = u.id; S.sig[slot] = sig; S.view[slot] = view;
-    S.label[slot] = u.isSnake ? 2 : (cached.label ? 1 : 0);
-    S.labelShown[slot] = cached.label ? 1 : 0;
-    S.texVer[slot] = o.topTextureCanvas._textureVersion || 0;
-    S.lod[slot] = o._r3dLod | 0;
-    S.flags[slot] = (u.isFlying ? U_SLOT_FLYING : 0) | (u.isWorker ? U_SLOT_WORKER : 0) | (u.isSnake ? U_SLOT_SNAKE : 0)
+    S.valid[r] = 1; S.id[r] = u.id; S.sig[r] = sig; S.view[r] = view;
+    S.label[r] = u.isSnake ? 2 : (cached.label ? 1 : 0);
+    S.labelShown[r] = cached.label ? 1 : 0;
+    S.texVer[r] = o.topTextureCanvas._textureVersion || 0;
+    S.lod[r] = o._r3dLod | 0;
+    S.flags[r] = (u.isFlying ? U_SLOT_FLYING : 0) | (u.isWorker ? U_SLOT_WORKER : 0) | (u.isSnake ? U_SLOT_SNAKE : 0)
         | ((u.isSnake || u.unitType === 'tank' || u.unitType === 'boss' || u.unitType === 'king') ? U_SLOT_MOTION : 0);
-    let d = slot * 4;
+    let d = r * 4;
     S.dim[d] = o.scaleX; S.dim[d + 1] = o.scaleY; S.dim[d + 2] = o.scaleZ;
     S.dim[d + 3] = u.isSnake ? o.y : cached.baseY + (u.isFlying ? (u.isWorker ? .36 : .30) : 0);
-    let c = slot * 6;
+    let c = r * 6;
     S.rgb[c] = tint.r; S.rgb[c + 1] = tint.g; S.rgb[c + 2] = tint.b; S.rgb[c + 3] = side.r; S.rgb[c + 4] = side.g; S.rgb[c + 5] = side.b;
-    S.inKey[slot * U_SLOT_KEY_N] = NaN;   // the cached record is stale
-    S.kind[slot] = kind;
-    S.kindLod[slot] = kind + ':lod';
-    S.kindLod2[slot] = kind + ':lod2';
-    S.panel[slot] = o.topTextureCanvas;
+    S.inKey[r * U_SLOT_KEY_N] = NaN;   // the cached record is stale
+    S.kind[r] = kind;
+    S.kindLod[r] = kind + ':lod';
+    S.kindLod2[r] = kind + ':lod2';
+    S.panel[r] = o.topTextureCanvas;
 }
 
 // A lit colour channel as _getCachedLitTint and the renderer produce it.
@@ -3968,26 +3986,26 @@ function build3DFrameData(flat2d = false) {
             if (ugx < unitBounds.minGx - 1 || ugx > unitBounds.maxGx + 1 || ugy < unitBounds.minGy - 1 || ugy > unitBounds.maxGy + 1) continue;
             if (!fullVisibility && (!visibilityGrid[ugy] || visibilityGrid[ugy][ugx] === 0)) continue;
             unitLayer.occupied.push(ugy * GRID_W + ugx);
-            let id = FV.id[slot];
-            if (!(slot < S.cap) || !S.valid[slot] || S.id[slot] !== id || S.sig[slot] !== FV.sig[slot] || S.view[slot] !== view3DKey
-                || (S.panel[slot]._textureVersion || 0) !== S.texVer[slot]) {
-                let st = _dbgStats; if (st) { let why = !(slot < S.cap) || !S.valid[slot] ? 'invalid' : S.id[slot] !== id ? 'id' : S.sig[slot] !== FV.sig[slot] ? 'sig' : S.view[slot] !== view3DKey ? 'view' : 'tex'; st[why]++; if (why === 'invalid') { let t = 'type_' + units[i].unitType; st[t] = (st[t] || 0) + 1; } }
+            let id = FV.id[slot], r = slot < S.ixN ? S.ix[slot] - 1 : -1;
+            if (r < 0 || !S.valid[r] || S.id[r] !== id || S.sig[r] !== FV.sig[slot] || S.view[r] !== view3DKey
+                || (S.panel[r]._textureVersion || 0) !== S.texVer[r]) {
+                let st = _dbgStats; if (st) { let why = r < 0 || !S.valid[r] ? 'invalid' : S.id[r] !== id ? 'id' : S.sig[r] !== FV.sig[slot] ? 'sig' : S.view[r] !== view3DKey ? 'view' : 'tex'; st[why]++; if (why === 'invalid') { let t = 'type_' + units[i].unitType; st[t] = (st[t] || 0) + 1; } }
                 slowIdx.push(i); continue;
             }
             if (flashChecks) {
                 let until = renderer3dFlashUntil.get(id);
                 if (until !== undefined) { if (until > nowT) { if (_dbgStats) _dbgStats.flash++; slowIdx.push(i); continue; } renderer3dFlashUntil.delete(id); }
             }
-            let flags = S.flags[slot];
-            if (S.label[slot] !== 2) {
+            let flags = S.flags[r];
+            if (S.label[r] !== 2) {
                 // Level labels by on-screen size, with the same hysteresis.
-                let shown = S.labelShown[slot] === 1;
+                let shown = S.labelShown[r] === 1;
                 if (labelsOn) {
                     let zoom = getViewZoomAt(ux, uy);
                     shown = shown ? zoom >= 0.7 * 0.95 : zoom >= 0.7 * 1.05;
                 } else shown = false;
-                S.labelShown[slot] = shown ? 1 : 0;
-                if ((shown ? 1 : 0) !== S.label[slot]) { if (_dbgStats) _dbgStats.label++; slowIdx.push(i); continue; }
+                S.labelShown[r] = shown ? 1 : 0;
+                if ((shown ? 1 : 0) !== S.label[r]) { if (_dbgStats) _dbgStats.label++; slowIdx.push(i); continue; }
             }
             let gx = Math.floor(x / TILE), gy = Math.floor(y / TILE);
 
@@ -4002,25 +4020,25 @@ function build3DFrameData(flat2d = false) {
             let bucket = Math.max(0, Math.min(24, Math.round(level * 24)));
             // Unchanged since the slot's last record (an idle unit): that
             // record, with this tick's animation phase.
-            let ko = slot * KN, ro = slot * 28, st = statusSlots[FV.status[slot] | 0];
+            let ko = r * KN, ro = r * 28, st = statusSlots[FV.status[slot] | 0];
             if (keyArr[ko] === x && keyArr[ko + 1] === y && keyArr[ko + 2] === px && keyArr[ko + 3] === py && keyArr[ko + 4] === FV.facing[slot]
                 && keyArr[ko + 5] === FV.mode[slot] && keyArr[ko + 6] === FV.amount[slot] && keyArr[ko + 7] === st && keyArr[ko + 8] === cx
                 && keyArr[ko + 9] === cz && keyArr[ko + 10] === level && keyArr[ko + 11] === camStamp) {
                 for (let q = 0; q < 28; q++) rec[q] = recArr[ro + q];
                 let snakeC = flags & U_SLOT_SNAKE;
                 rec[11] = snakeC ? 0 : FV.prate[slot]; rec[21] = snakeC ? 0 : FV.phase[slot];
-                let lodC = S.lod[slot], panelC = S.panel[slot];
+                let lodC = S.lod[r], panelC = S.panel[r];
                 panelC._layerPin = layerVersion; panelC._usedFrame = renderer3dExactTextureFrame;
-                if (!r3.writeUnitLayerRecord(lodC === 0 ? S.kind[slot] : lodC === 1 ? S.kindLod[slot] : S.kindLod2[slot], snakeC ? 0 : FV.mode[slot], rec, panelC, units[i])) { slowIdx.push(i); continue; }
+                if (!r3.writeUnitLayerRecord(lodC === 0 ? S.kind[r] : lodC === 1 ? S.kindLod[r] : S.kindLod2[r], snakeC ? 0 : FV.mode[slot], rec, panelC, units[i])) { slowIdx.push(i); continue; }
                 if (flags & U_SLOT_MOTION) {
                     let u = units[i];
                     let footprint = Math.max(.2, Math.min(1.5, (2 * (u.r || 8) - 1) * 1.4 / TILE));
-                    unitLayer.motion.push({ u, footprint, scaleY: S.dim[slot * 4 + 1] });
-                    pushUnitMotionFx(u, ux / TILE, uy / TILE, footprint, S.dim[slot * 4 + 1]);
+                    unitLayer.motion.push({ u, footprint, scaleY: S.dim[r * 4 + 1] });
+                    pushUnitMotionFx(u, ux / TILE, uy / TILE, footprint, S.dim[r * 4 + 1]);
                 }
                 continue;
             }
-            let d = slot * 4, c = slot * 6;
+            let d = r * 4, c = r * 6;
             let sx = S.dim[d], sy = S.dim[d + 1], sz = S.dim[d + 2];
             let facing = FV.facing[slot], cs = Math.cos(facing), sn = Math.sin(facing);
             let snake = flags & U_SLOT_SNAKE, flying = !snake && (flags & U_SLOT_FLYING);
@@ -4038,15 +4056,15 @@ function build3DFrameData(flat2d = false) {
             rec[27] = statusSlots[FV.status[slot] | 0];
             // Level of detail by on-screen size (hysteresis as getFigureMeshKey).
             let pixels = r3.pixelsPerWorldAt(cx, 0, cz) * Math.max(sx, sz);
-            let lod = figureLodLevel(S.lod[slot], pixels);
-            S.lod[slot] = lod;
+            let lod = figureLodLevel(S.lod[r], pixels);
+            S.lod[r] = lod;
             for (let q = 0; q < 28; q++) recArr[ro + q] = rec[q];
             keyArr[ko] = x; keyArr[ko + 1] = y; keyArr[ko + 2] = px; keyArr[ko + 3] = py; keyArr[ko + 4] = FV.facing[slot];
             keyArr[ko + 5] = FV.mode[slot]; keyArr[ko + 6] = FV.amount[slot]; keyArr[ko + 7] = st; keyArr[ko + 8] = cx;
             keyArr[ko + 9] = cz; keyArr[ko + 10] = level; keyArr[ko + 11] = camStamp;
-            let panel = S.panel[slot];
+            let panel = S.panel[r];
             panel._layerPin = layerVersion; panel._usedFrame = renderer3dExactTextureFrame;
-            if (!r3.writeUnitLayerRecord(lod === 0 ? S.kind[slot] : lod === 1 ? S.kindLod[slot] : S.kindLod2[slot], snake ? 0 : FV.mode[slot], rec, panel, units[i])) { slowIdx.push(i); continue; }
+            if (!r3.writeUnitLayerRecord(lod === 0 ? S.kind[r] : lod === 1 ? S.kindLod[r] : S.kindLod2[r], snake ? 0 : FV.mode[slot], rec, panel, units[i])) { slowIdx.push(i); continue; }
             if (flags & U_SLOT_MOTION) {
                 let u = units[i];
                 let footprint = Math.max(.2, Math.min(1.5, (2 * (u.r || 8) - 1) * 1.4 / TILE));
@@ -6748,26 +6766,19 @@ function _stopCameraSlide() {
     _cameraSlideLast = null;
 }
 
-// 3x3 matrix helpers (row-major arrays of 9) for the slide's ground warp.
-function _m3mul(a, b) {
-    let r = new Array(9);
-    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) r[i * 3 + j] = a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j];
-    return r;
-}
-
-function _m3inv(m) {
-    let [a, b, c, d, e, f, g, h, i] = m;
-    let A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g;
-    let det = a * A + b * B + c * C;
-    if (!det) return null;
-    return [A / det, -(b * i - c * h) / det, (b * f - c * e) / det,
-        B / det, (a * i - c * g) / det, -(a * f - c * d) / det,
-        C / det, -(a * h - b * g) / det, (a * e - b * d) / det];
-}
-
-function _m3apply(m, x, y) {
-    let w = m[6] * x + m[7] * y + m[8];
-    return [(m[0] * x + m[1] * y + m[2]) / w, (m[3] * x + m[4] * y + m[5]) / w];
+// 3x3 matrices (row-major, 9 entries) for the slide's ground warp, written into scratch arrays. The slide is built
+// again after every drawn frame while the camera moves, and its arrays, keyframe strings and animations were most of
+// the page's garbage that outlived a scavenge (~1.1 MB/s while panning): a full GC every ~8 s (10-13 ms) and, now and
+// then, the memory reducer's (~50 ms + Blink's 23 ms epilogue: a dropped frame of 50 ms).
+function _m3invInto(out, m) {
+    const a = m[0], b = m[1], c = m[2], d = m[3], e = m[4], f = m[5], g = m[6], h = m[7], i = m[8];
+    const A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g;
+    const det = a * A + b * B + c * C;
+    if (!det) return false;
+    out[0] = A / det; out[1] = -(b * i - c * h) / det; out[2] = (b * f - c * e) / det;
+    out[3] = B / det; out[4] = (a * i - c * g) / det; out[5] = -(a * f - c * d) / det;
+    out[6] = C / det; out[7] = -(a * h - b * g) / det; out[8] = (a * e - b * d) / det;
+    return true;
 }
 
 // Panning moves every ground point by the same world offset, so the drawn
@@ -6775,17 +6786,34 @@ function _m3apply(m, x, y) {
 // ground plane in perspective, near-exact for what stands on it). A plain
 // shift would move near and far ground equally, which in a tilted view makes
 // the picture bob between frames.
-// Returns the map, in the layers' css px, from the last frame's image to the
-// image after the camera moved by (dx, dz) tiles.
-function _cameraSlideWarp(base, baseInv, dx, dz) {
-    return _m3mul(_m3mul(base, [1, 0, -dx, 0, 1, -dz, 0, 0, 1]), baseInv);
+// Writes the map, in the layers' css px, from the last frame's image to the
+// image after the camera moved by (dx, dz) tiles: base * shift(-dx, -dz) * baseInv.
+const _slideBT = new Float64Array(9);
+function _cameraSlideWarpInto(out, base, baseInv, dx, dz) {
+    const P = _slideBT;
+    for (let r = 0; r < 9; r += 3) { P[r] = base[r]; P[r + 1] = base[r + 1]; P[r + 2] = base[r + 2] - dx * base[r] - dz * base[r + 1]; }
+    for (let r = 0; r < 9; r += 3) for (let j = 0; j < 3; j++) out[r + j] = P[r] * baseInv[j] + P[r + 1] * baseInv[3 + j] + P[r + 2] * baseInv[6 + j];
+    return out;
 }
 
-function _cssMatrixFromHomography(m) {
-    let k = 1 / m[8];
-    let f = v => (v * k).toPrecision(9);
-    return `matrix3d(${f(m[0])},${f(m[3])},0,${f(m[6])},${f(m[1])},${f(m[4])},0,${f(m[7])},0,0,1,0,${f(m[2])},${f(m[5])},0,1)`;
+// (A keyframe's matrix3d entries, in its CSS order without the constant ones: m0 m3 m6 m1 m4 m7 m2 m5 over m8.)
+const _SLIDE_CSS = [0, 3, 6, 1, 4, 7, 2, 5];
+function _cssMatrixFrom(E, o) {
+    const f = v => v.toPrecision(9);
+    return `matrix3d(${f(E[o])},${f(E[o + 1])},0,${f(E[o + 2])},${f(E[o + 3])},${f(E[o + 4])},0,${f(E[o + 5])},0,0,1,0,${f(E[o + 6])},${f(E[o + 7])},0,1)`;
 }
+
+// The slide's scratch: the frame it starts from, the camera's path, the warps, the last slide's warps (a steady pan's
+// next slide is the same warps from a later time: its animations are kept, only their start time moved).
+const _SLIDE_NO_INPUTS = [];
+const _SLIDE_CAP = Math.ceil(CAMERA_SLIDE_MAX_MS / 8) + 2;
+const _slide = {
+    F: { frameTime: 0, base: new Float64Array(9), baseInv: new Float64Array(9), pad: 0, W: 0, H: 0, cx: 0, cy: 0, v0x: 0, v0y: 0, tx: 0, ty: 0, minX: 0, maxX: 0, minY: 0, maxY: 0 },
+    dx: new Float64Array(_SLIDE_CAP), dz: new Float64Array(_SLIDE_CAP), travel: { x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0, t: 0 },
+    warp: new Float64Array(9), inv: new Float64Array(9),
+    css: new Float64Array(_SLIDE_CAP * 8), lastCss: new Float64Array(_SLIDE_CAP * 8), lastSteps: 0, lastDur: 0,
+    layers: [], keyframes: [], kfPool: [], built: 0, kept: 0
+};
 
 // Called after each drawn frame: records what the slide starts from, then
 // builds it (see _buildCameraSlide).
@@ -6802,20 +6830,28 @@ function updateCameraSlide(frameTime) {
         return;
     }
     // Ground (tile x, tile z) -> layer css px, from the frame just drawn:
-    // 2D is a scaled top-down view; 3D uses the drawn frame's projection.
+    // 2D is a scaled top-down view; 3D uses the drawn frame's projection
+    // ([W/2 0 W/2; 0 -H/2 H/2; 0 0 1] times its ground rows).
+    const F = _slide.F, B = F.base;
     let W = r3.cssWidth, H = r3.cssHeight, z = camera.zoom;
-    let base = flat
-        ? [TILE * z, 0, pad - camera.x * z, 0, TILE * z, pad - camera.y * z, 0, 0, 1]
-        : _m3mul([W / 2, 0, W / 2, 0, -H / 2, H / 2, 0, 0, 1], [m[0], m[8], m[12], m[1], m[9], m[13], m[3], m[11], m[15]]);
-    let baseInv = _m3inv(base);
-    if (!baseInv) { _cameraSlideFrame = null; return; }
+    if (flat) {
+        B[0] = TILE * z; B[1] = 0; B[2] = pad - camera.x * z;
+        B[3] = 0; B[4] = TILE * z; B[5] = pad - camera.y * z;
+        B[6] = 0; B[7] = 0; B[8] = 1;
+    } else {
+        const hw = W / 2, hh = H / 2;
+        B[0] = hw * (m[0] + m[3]); B[1] = hw * (m[8] + m[11]); B[2] = hw * (m[12] + m[15]);
+        B[3] = hh * (m[3] - m[1]); B[4] = hh * (m[11] - m[9]); B[5] = hh * (m[15] - m[13]);
+        B[6] = m[3]; B[7] = m[11]; B[8] = m[15];
+    }
+    if (!_m3invInto(F.baseInv, B)) { _cameraSlideFrame = null; return; }
     let vel = _cameraPanVel, tgt = _cameraPanTarget;
     // (The camera's own range, which reaches half a view past the map's edges.)
     let range = cameraRange();
-    _cameraSlideFrame = {
-        frameTime, base, baseInv, pad, W, H, cx: camera.x, cy: camera.y, v0x: vel.x, v0y: vel.y, tx: tgt.x, ty: tgt.y,
-        minX: range.minX, maxX: range.maxX, minY: range.minY, maxY: range.maxY
-    };
+    F.frameTime = frameTime; F.pad = pad; F.W = W; F.H = H; F.cx = camera.x; F.cy = camera.y;
+    F.v0x = vel.x; F.v0y = vel.y; F.tx = tgt.x; F.ty = tgt.y;
+    F.minX = range.minX; F.maxX = range.maxX; F.minY = range.minY; F.maxY = range.maxY;
+    _cameraSlideFrame = F;
     _buildCameraSlide();
 }
 
@@ -6824,76 +6860,116 @@ function refreshCameraSlideForInput() {
     if (_cameraSlideFrame && getRenderViewPad() > 0) _buildCameraSlide();
 }
 
+// Where the camera will be at k/steps of `durMs` after the frame, in tiles from
+// there (_slide.dx / dz): updateCamera's own motion model through the key
+// changes so far, clamped to the camera's range at every step as updateCamera
+// clamps it every frame. (The end point alone, clamped, is not the same: a
+// camera held against an edge stays there while the keys push on, then leaves
+// from the edge, and the slide must too.)
+function _cameraSlideTravel(F, inputs, durMs, steps) {
+    const dx = _slide.dx, dz = _slide.dz, r = _slide.travel;
+    let x = F.cx, y = F.cy, lastX = 0, lastY = 0;
+    dx[0] = 0; dz[0] = 0;
+    for (let k = 1; k <= steps; k++) {
+        cameraPanTravel(F.v0x, F.v0y, F.tx, F.ty, F.frameTime, durMs / 1000 * k / steps, inputs, r);
+        x = Math.max(F.minX, Math.min(F.maxX, x + r.x - lastX));
+        y = Math.max(F.minY, Math.min(F.maxY, y + r.y - lastY));
+        lastX = r.x; lastY = r.y;
+        dx[k] = (x - F.cx) / TILE; dz[k] = (y - F.cy) / TILE;
+    }
+}
+
+// How far the view's corners would show past the margin along the path.
+function _cameraSlideReach(F, steps) {
+    const W = _slide.warp, I = _slide.inv, pad = F.pad, x1 = F.W - pad, y1 = F.H - pad;
+    let worst = 0;
+    for (let k = 1; k <= steps; k++) {
+        _cameraSlideWarpInto(W, F.base, F.baseInv, _slide.dx[k], _slide.dz[k]);
+        if (!_m3invInto(I, W)) return Infinity;
+        for (let c = 0; c < 4; c++) {
+            const x = c & 1 ? x1 : pad, y = c & 2 ? y1 : pad;
+            const w = I[6] * x + I[7] * y + I[8];
+            const sx = (I[0] * x + I[1] * y + I[2]) / w, sy = (I[3] * x + I[4] * y + I[5]) / w;
+            worst = Math.max(worst, Math.abs(sx - x), Math.abs(sy - y));
+        }
+    }
+    return worst;
+}
+
 function _buildCameraSlide() {
-    let F = _cameraSlideFrame;
-    let inputs = typeof _cameraPanInputs !== 'undefined' ? _cameraPanInputs.slice() : [];
-    let moving = F.v0x !== 0 || F.v0y !== 0 || F.tx !== 0 || F.ty !== 0 || inputs.some(i => i.x !== 0 || i.y !== 0);
-    let layers = [renderer3dHost, overlayCanvas].filter(Boolean);
+    const F = _cameraSlideFrame, S = _slide;
+    const inputs = typeof _cameraPanInputs !== 'undefined' ? _cameraPanInputs : _SLIDE_NO_INPUTS;
+    let moving = F.v0x !== 0 || F.v0y !== 0 || F.tx !== 0 || F.ty !== 0;
+    for (let i = 0; !moving && i < inputs.length; i++) if (inputs[i].x !== 0 || inputs[i].y !== 0) moving = true;
+    const layers = S.layers;
+    layers.length = 0;
+    if (renderer3dHost) layers.push(renderer3dHost);
+    if (overlayCanvas) layers.push(overlayCanvas);
     if (!moving || !layers.length || typeof layers[0].animate !== 'function') {
         if (_cameraSlideActive) _stopCameraSlide();
         return;
     }
-    // Where the camera will be at k/steps of `durMs` after the frame, in tiles
-    // from there: updateCamera's own motion model through the key changes so
-    // far, clamped to the camera's range at every step as updateCamera clamps
-    // it every frame. (The end point alone, clamped, is not the same: a camera
-    // held against an edge stays there while the keys push on, then leaves
-    // from the edge, and the slide must too.)
-    let travel = (durMs, steps) => {
-        let dx = new Float64Array(steps + 1), dz = new Float64Array(steps + 1);
-        let x = F.cx, y = F.cy, lastX = 0, lastY = 0;
-        for (let k = 1; k <= steps; k++) {
-            let r = cameraPanTravel(F.v0x, F.v0y, F.tx, F.ty, F.frameTime, durMs / 1000 * k / steps, inputs);
-            x = Math.max(F.minX, Math.min(F.maxX, x + r.x - lastX));
-            y = Math.max(F.minY, Math.min(F.maxY, y + r.y - lastY));
-            lastX = r.x; lastY = r.y;
-            dx[k] = (x - F.cx) / TILE; dz[k] = (y - F.cy) / TILE;
-        }
-        return { dx, dz };
-    };
-    // How far the view's corners would show past the margin along the way.
-    let pad = F.pad, W = F.W, H = F.H;
-    let corners = [[pad, pad], [W - pad, pad], [pad, H - pad], [W - pad, H - pad]];
-    let reach = p => {
-        let worst = 0;
-        for (let k = 1; k < p.dx.length; k++) {
-            let inv = _m3inv(_cameraSlideWarp(F.base, F.baseInv, p.dx[k], p.dz[k]));
-            if (!inv) return Infinity;
-            for (let [x, y] of corners) {
-                let [sx, sy] = _m3apply(inv, x, y);
-                worst = Math.max(worst, Math.abs(sx - x), Math.abs(sy - y));
-            }
-        }
-        return worst;
-    };
     let durMs = CAMERA_SLIDE_MAX_MS;
     for (let i = 0; i < 3; i++) {
-        let r = reach(travel(durMs, Math.max(2, Math.ceil(durMs / 16))));
-        if (!(r > pad)) break;
-        durMs *= pad / r * 0.98;
+        const steps = Math.max(2, Math.ceil(durMs / 16));
+        _cameraSlideTravel(F, inputs, durMs, steps);
+        const r = _cameraSlideReach(F, steps);
+        if (!(r > F.pad)) break;
+        durMs *= F.pad / r * 0.98;
     }
     if (!(durMs > 1)) { if (_cameraSlideActive) _stopCameraSlide(); return; }
     // Keyframes every ~8 ms: the browser interpolates between them, and the
     // warp is not linear in time.
-    let steps = Math.max(2, Math.ceil(durMs / 8));
-    let path = travel(durMs, steps);
+    const steps = Math.max(2, Math.ceil(durMs / 8));
+    _cameraSlideTravel(F, inputs, durMs, steps);
     // (Held against an edge: nothing to slide.)
-    if (!path.dx.some(v => Math.abs(v) > 1e-4) && !path.dz.some(v => Math.abs(v) > 1e-4)) { if (_cameraSlideActive) _stopCameraSlide(); return; }
-    let keyframes = [];
+    let any = false;
+    for (let k = 1; k <= steps && !any; k++) if (Math.abs(S.dx[k]) > 1e-4 || Math.abs(S.dz[k]) > 1e-4) any = true;
+    if (!any) { if (_cameraSlideActive) _stopCameraSlide(); return; }
+    const E = S.css, Wp = S.warp;
     for (let k = 0; k <= steps; k++) {
-        keyframes.push({ offset: k / steps, transform: _cssMatrixFromHomography(_cameraSlideWarp(F.base, F.baseInv, path.dx[k], path.dz[k])) });
+        _cameraSlideWarpInto(Wp, F.base, F.baseInv, S.dx[k], S.dz[k]);
+        const inv8 = 1 / Wp[8];
+        for (let j = 0; j < 8; j++) E[k * 8 + j] = Wp[_SLIDE_CSS[j]] * inv8;
     }
-    let next = layers.map(el => {
-        let anim = el.animate(keyframes, { duration: durMs, fill: 'forwards', easing: 'linear' });
-        // From the frame's own time: the slide covers exactly the time the
-        // frame has been, and will be, on screen.
-        anim.startTime = F.frameTime;
-        return anim;
-    });
-    for (let a of _cameraSlideAnims) a.cancel();
-    _cameraSlideAnims = next;
+    // The same warps as the slide on screen (a steady pan: the camera's move between two frames cancels out of
+    // base * shift * baseInv): that slide from this frame's time. Within 0.02 css px over the view.
+    let same = _cameraSlideActive && _cameraSlideAnims.length === layers.length && S.lastSteps === steps && Math.abs(S.lastDur - durMs) < 0.01;
+    for (let i = 0; same && i < layers.length; i++) { const fx = _cameraSlideAnims[i].effect; if (!fx || fx.target !== layers[i]) same = false; }
+    if (same) {
+        const L = S.lastCss, span = Math.max(F.W, F.H, 1), lin = 0.02 / span, persp = 0.02 / (span * span);
+        for (let o = 0; same && o <= steps * 8; o += 8) {
+            if (Math.abs(E[o] - L[o]) > lin || Math.abs(E[o + 1] - L[o + 1]) > lin || Math.abs(E[o + 3] - L[o + 3]) > lin || Math.abs(E[o + 4] - L[o + 4]) > lin
+                || Math.abs(E[o + 2] - L[o + 2]) > persp || Math.abs(E[o + 5] - L[o + 5]) > persp
+                || Math.abs(E[o + 6] - L[o + 6]) > 0.02 || Math.abs(E[o + 7] - L[o + 7]) > 0.02) same = false;
+        }
+    }
+    if (same) {
+        for (const a of _cameraSlideAnims) a.startTime = F.frameTime;
+        S.kept++;
+    } else {
+        const kf = S.keyframes, pool = S.kfPool;
+        kf.length = 0;
+        for (let k = 0; k <= steps; k++) {
+            const o = pool[k] || (pool[k] = { offset: 0, transform: '' });
+            o.offset = k / steps; o.transform = _cssMatrixFrom(E, k * 8);
+            kf.push(o);
+        }
+        const next = [];
+        for (const el of layers) {
+            const anim = el.animate(kf, { duration: durMs, fill: 'forwards', easing: 'linear' });
+            // From the frame's own time: the slide covers exactly the time the
+            // frame has been, and will be, on screen.
+            anim.startTime = F.frameTime;
+            next.push(anim);
+        }
+        for (let a of _cameraSlideAnims) a.cancel();
+        _cameraSlideAnims = next;
+        S.lastCss.set(E.subarray(0, (steps + 1) * 8)); S.lastSteps = steps; S.lastDur = durMs;
+        S.built++;
+    }
     _cameraSlideActive = true;
-    _cameraSlideLast = { frameTime: F.frameTime, durMs, base: F.base, baseInv: F.baseInv, path };
+    _cameraSlideLast = { frameTime: F.frameTime, durMs, kept: same };
 }
 
 // The first 3D frame compiles the 3D-only shaders and builds their first data
@@ -6961,8 +7037,39 @@ function selectionPrewarmBusy() {
     if (!P || P.done || !gameStarted) return false;
     const now = performance.now();
     if (!P.t0) P.t0 = now;
-    if (now - Math.max(P.t0, P.last || 0) > 4000) { if (P.stage === 1) _selPrewarmClear(); P.done = true; return false; }
+    if (now - Math.max(P.t0, P.last || 0) > 4000) { if (P.stage === 1 || P.stage === 2) { _selPrewarmClear(); if (typeof closeBottomBarMenus === 'function') closeBottomBarMenus(); } if (P.stage === 3) _popupPrewarmClose(P); P.done = true; return false; }
     return true;
+}
+// The popups' first paints, after the bar's: the settings popup by tab (hud.js setHelpPopupOpen), the jukebox dialog
+// and its YouTube frame, each shown at 1% (style.css .ui-prewarm) under the load overlay, then closed; the minimap folded. In play the
+// jukebox's first open was a 200-290 ms frame (its frame's first show, in the GPU process: 48 ms without the frame,
+// 50 ms after this), the settings' first ~88 ms (raster), with no long task. (frames: how long a step is held.)
+function _popupPrewarmSteps() {
+    const steps = [], help = document.getElementById('help-popup');
+    if (help && help.classList.contains('hidden') && typeof setHelpPopupOpen === 'function') {
+        const tabs = [...new Set(Array.from(help.querySelectorAll('.help-tab-btn'), b => b.dataset.tab).filter(Boolean))];
+        for (const tab of tabs.length ? tabs : [null]) steps.push({
+            frames: 8,
+            open: () => { help.classList.add('ui-prewarm'); setHelpPopupOpen(true); if (tab && typeof setHelpTab === 'function') setHelpTab(tab); },
+            close: () => { setHelpPopupOpen(false); help.classList.remove('ui-prewarm'); if (typeof setHelpTab === 'function') setHelpTab('keybinds'); }
+        });
+    }
+    // (The minimap folded and unfolded: the side's new layout, ~80 ms the first time either way. Its button's own
+    // handler, main.js; left as the player had it.)
+    const mapBtn = document.getElementById('btn-minimap');
+    if (mapBtn) steps.push({ frames: 6, open: () => mapBtn.click(), close: () => mapBtn.click() });
+    const juke = document.getElementById('jukebox-panel');
+    if (juke && !juke.open && typeof juke.showModal === 'function') steps.push({
+        frames: 30,
+        open: () => { juke.classList.add('ui-prewarm'); juke.showModal(); },
+        close: () => { if (juke.open) juke.close(); juke.classList.remove('ui-prewarm'); }
+    });
+    return steps;
+}
+function _popupPrewarmClose(P) {
+    const cur = P.pop && P.pop[P.popAt];
+    if (cur) { try { cur.close(); } catch (err) { console.warn('[renderer] popup prewarm:', err && err.message || err); } }
+    P.popAt = P.pop ? P.pop.length : 0;
 }
 function _selPrewarmClear() {
     selectedUnits = []; selectedEntities = []; activeSubGroups = {};
@@ -6992,6 +7099,37 @@ function _maybePrewarmSelection() {
         P.held = P.frames; P.heldLoading = loading; P.packed = packed;
         _selPrewarmClear();
         P.stage = 2; P.frames = 0;
+        // (Then the bottom bar's first uses: bottom_bar.js bottomBarPrewarmTargets.)
+        const T = typeof bottomBarPrewarmTargets === 'function' ? bottomBarPrewarmTargets() : {};
+        // (As a player uses it: a type selected (right click), then its menu (click); the info panel and the menu show
+        // the selection. Each category's first thing: their menus' sections differ.)
+        P.steps = (T.menus || []).slice();
+        P.step = -1;
+        return;
+    }
+    if (P.stage === 2) {
+        // (A step held 8 frames, a selection until the info pack answered (~1 s at most). Ended at once if play shows.)
+        const packed = typeof _ipk === 'undefined' || _ipk.state !== 2 || _ipk.rowsSeq === _ipk.seq;
+        const cur = P.steps[P.step];
+        if (loading && cur && (P.frames < 8 || (!packed && P.frames < 90))) return;
+        const next = loading ? P.steps[++P.step] : null;
+        try {
+            if (cur) { _selPrewarmClear(); if (!next) bottomBarPrewarmMenu(null); }
+            if (next) { bottomBarPrewarmSelect(next); bottomBarPrewarmMenu(next); }
+        } catch (err) { console.warn('[renderer] bar prewarm:', err && err.message || err); }
+        P.frames = 0;
+        if (!next) { if (typeof closeBottomBarMenus === 'function') closeBottomBarMenus(); _selPrewarmClear(); P.stage = 3; }
+        return;
+    }
+    if (P.stage === 3) {
+        if (!P.pop) { P.pop = _popupPrewarmSteps(); P.popAt = -1; }
+        const cur = P.pop[P.popAt];
+        if (loading && cur && P.frames < cur.frames) return;
+        _popupPrewarmClose(P);
+        const at = P.popAt = cur ? P.pop.indexOf(cur) + 1 : 0, next = loading ? P.pop[at] : null;
+        P.frames = 0;
+        if (next) { try { next.open(); } catch (err) { console.warn('[renderer] popup prewarm:', err && err.message || err); _popupPrewarmClose(P); P.stage = 4; } return; }
+        P.stage = 4;
         return;
     }
     if (P.frames >= 4 || !loading) P.done = true;
@@ -7007,6 +7145,8 @@ function _maybePrewarm3DView(renderer3d) {
     const overlay = document.getElementById('match-load-overlay');
     if (!overlay || overlay.style.display === 'none') return;
     if (typeof simClientWorldReady === 'function' && !simClientWorldReady()) return;
+    // (The structure groups' kernel first: the frame draws their middle models with it, renderer3d.js.)
+    if (typeof renderer3dStructKernelBusy === 'function' && renderer3dStructKernelBusy()) return;
     renderDimensionMode = '3d';
     try {
         const snapshot = build3DFrameData(false);
@@ -7075,12 +7215,18 @@ function _maybeViewSweep() {
     if (P.i >= P.views.length || P.spent > VIEW_SWEEP_MS) { P.done = true; P.shown = P.i; return; }
     const [x, y] = P.views[P.i++];
     P.at.push(Math.round(performance.now() - P.start));
-    _viewSweepSaved = { x: camera.x, y: camera.y, zoom: camera.zoom, t: performance.now() };
+    _viewSweepSaved = { x: camera.x, y: camera.y, zoom: camera.zoom, t: performance.now(), mode: renderDimensionMode };
     camera.x = x; camera.y = y; camera.zoom = P.zoom;
+    // (The first two views, the densest, in the other dimension: a program's first draw with its real buffers is a
+    // vertex shader of its own on ANGLE / D3D11 (their integer columns), compiled by the GPU process then: 30-95 ms each
+    // at the first zoom in a match's other dimension (2D's bars and labels), its frame held up so long. The last views
+    // in the match's own: its panels as it draws them.)
+    if (P.i <= 2 && P.views.length > 2) renderDimensionMode = renderDimensionMode === '2d' ? '3d' : '2d';
 }
 function _viewSweepRestore() {
     if (!_viewSweepSaved) return;
     camera.x = _viewSweepSaved.x; camera.y = _viewSweepSaved.y; camera.zoom = _viewSweepSaved.zoom;
+    if (_viewSweepSaved.mode) renderDimensionMode = _viewSweepSaved.mode;
     if (_viewSweep) _viewSweep.spent += performance.now() - _viewSweepSaved.t;
     _viewSweepSaved = null;
 }

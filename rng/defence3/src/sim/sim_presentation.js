@@ -138,7 +138,7 @@ function simPresentationStart() {
     simPresentationStop();
     if (!SIM_PAR_SHARED || typeof Worker !== 'function') return false;
     const base = self.SIM_WORKER_BASE || location.href;
-    const worker = new Worker(new URL('presentation_worker.js?v=20261204-ui' + (self.SIM_NO_PRESENT ? '&present=0' : '') + (self.SIM_PRES_HELPERS >= 0 ? '&ph=' + self.SIM_PRES_HELPERS : ''), base).href);
+    const worker = new Worker(new URL('presentation_worker.js?v=20261213-sf2' + (self.SIM_NO_PRESENT ? '&present=0' : '') + (self.SIM_PRES_HELPERS >= 0 ? '&ph=' + self.SIM_PRES_HELPERS : ''), base).href);
     const p = _simPresentation = { worker, epoch:_simEpoch, generation:++_simPresentationGeneration,
         timer:0, job:null, meta:null, projectileJob:null, projectileAt:0,
         structures:null, cells:null, columns:null, sourceBuffer:null, strings:0, revision:0 };
@@ -845,6 +845,26 @@ function simInfoPackPayload() {
     if (p && p.structures) _simInfoPackTable(p.structures);
     _simInfoPack.msg.stats = simInfoPackStatDir();
     return _simInfoPack.msg;
+}
+// ---- the 3D renderer's structure groups (src/audio_visual/renderer3d.js, wasm/src/sgr.rs) ----
+// The page runs k_struct_groups on its own thread: the kernels' module and memory, a stack (as a helper's) and a heap
+// block it lays out itself (renderer3d.js structKernelLayout: perSlot * cap + fixed bytes, cap the match's structure
+// rows or more). Made at its first request; asked again at each match (a bigger block if the rows need it). A block
+// made smaller is kept: the page may still be writing the old one until it has the new one. Nothing of the match
+// reads it.
+let _simStructGroups = null;
+function simStructGroupsPayload(m) {
+    if (typeof simWasmHelperPayload !== 'function' || _simHeapPtrOf === null || !_simHeap.ready || !m) return null;
+    const cap = Math.ceil(Math.max(_simStructReserveCap | 0, m.minCap | 0, 64) / 64) * 64;
+    const bytes = Math.ceil(cap * Math.max(1, m.perSlot | 0) + Math.max(0, m.fixed | 0));
+    let P = _simStructGroups;
+    if (P && P.bytes >= bytes && simHeapHas(P.block)) return { ...P.msg, cap: Math.max(cap, P.msg.cap) };
+    const w = P ? P.wasm : simWasmHelperPayload();
+    if (!w) return null;
+    const block = simHeapArray(Uint8Array, bytes + 16), p = _simHeapPtrOf(block);
+    if (!(p >= 0)) return null;
+    P = _simStructGroups = { block, bytes, wasm: w, msg: { wasm: w, base: Math.ceil(p / 16) * 16, bytes, cap } };
+    return P.msg;
 }
 // The table the packer reads: the shown one (from its publication on).
 function _simInfoPackTable(F) {

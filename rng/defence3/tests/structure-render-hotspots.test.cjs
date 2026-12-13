@@ -17,10 +17,10 @@ assert.notEqual(build(footprints), moved, 'style changes are immediate');
 assert.equal(build([]).length, 0, 'deselection is immediate');
 
 const renderer = read('src/audio_visual/renderer.js');
-const signatures = new Function(`let RENDERER3D_TOP_TEXTURE_SIZE=128, gameTime=0;
+const signatures = new Function(`let RENDERER3D_TOP_TEXTURE_SIZE=128, gameTime=0, renderDimensionMode='3d';
     let shouldShowBuildingLevels=()=>false, shouldShowUnitLevels=()=>false;
     ${renderer.slice(renderer.indexOf('function quantize3DExactRatio'), renderer.indexOf('function get3DExact2DCapture'))}
-    return {get3DExact2DVisualSignature};`)();
+    return {get3DExact2DVisualSignature, setMode: m => { renderDimensionMode = m; }};`)();
 const entity = {unitType:'norm',energy:10,preComputed:{maxEnergy:10}};
 const key = signatures.get3DExact2DVisualSignature(entity, true);
 const entry = entity._r3dSig;
@@ -28,6 +28,12 @@ signatures.get3DExact2DVisualSignature(entity, true);
 assert.equal(entity._r3dSig,entry,'unchanged visuals reuse the key entry');
 entity.energy = 5;
 assert.notEqual(signatures.get3DExact2DVisualSignature(entity,true),key,'damage invalidates panel immediately');
+// (2D: a unit's bar is renderer3d.js drawUnitBars's, not its panel's: damage leaves the panel as it is.)
+signatures.setMode('2d');
+const key2d = signatures.get3DExact2DVisualSignature(entity, true);
+entity.energy = 2;
+assert.equal(signatures.get3DExact2DVisualSignature(entity,true),key2d,'2D: damage does not redraw a unit panel');
+signatures.setMode('3d');
 
 let canvas;
 const sprites = vm.createContext({camera:{zoom:.25},window:{devicePixelRatio:1},drawUnitBodyGeometry(){},

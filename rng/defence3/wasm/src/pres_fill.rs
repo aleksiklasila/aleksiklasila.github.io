@@ -27,6 +27,7 @@ use super::{waddr, floor};
 #[inline(never)] fn pres_sim_i8(a: u32) -> i32 { unsafe { *(a as usize as *const i8) as i32 } }
 #[inline(never)] fn pres_sim_u16(a: u32) -> i32 { unsafe { *(a as usize as *const u16) as i32 } }
 #[inline(never)] fn pres_sim_i16(a: u32) -> i32 { unsafe { *(a as usize as *const i16) as i32 } }
+#[inline(never)] fn pres_sim_i64(a: u32) -> i64 { unsafe { core::ptr::read_unaligned(a as usize as *const i64) } }
 /// A column in the simulation's memory (its byte address).
 #[derive(Clone, Copy)]
 struct SP(u32);
@@ -116,13 +117,14 @@ const BLOCK: usize = 256;
 // flags, ids, animation in nearly every block of 256 (~5k a tick over ~740 blocks), so each such column was uploaded
 // whole: ~8 MB a tick for ~1.8 MB changed (2026-11-23).
 const MARK: usize = 64; const MARK_SUB: usize = BLOCK / MARK;
-// DIRTY_COLS (16), and the column each is marked by (DIRTY_FROM).
-const DIRTY_N: usize = 16;
+// DIRTY_COLS (17), and the column each is marked by (DIRTY_FROM). (16: maxEnergy, for the 2D view's unit bars,
+// renderer3d.js drawUnitBars.)
+const DIRTY_N: usize = 17;
 #[inline(always)]
-fn dirty_from(i: usize) -> usize { pk(0x6d24d71900c2040, 0x7df8e184a, 0x0, 0x0, i) }
-// (DIRTY_COLS' metadata columns: type and vision.)
+fn dirty_from(i: usize) -> usize { pk(0x6d24d71900c2040, 0x77df8e184a, 0x0, 0x0, i) }
+// (DIRTY_COLS' metadata columns: type, vision and maxEnergy.)
 #[inline(always)]
-fn dirty_meta(i: usize) -> bool { i == 9 || i == 13 }
+fn dirty_meta(i: usize) -> bool { i == 9 || i == 13 || i == 16 }
 const DIRTY_ID: usize = 8;
 
 /// A table of addresses (none: null).
@@ -879,4 +881,99 @@ pub unsafe extern "C" fn k_pres_cells(a: u32, _: i32) {
         }
     }
     *cnt = j as i32;
+}
+
+// (Bytes lo..hi of the simulation's column at src and of the last frame's at prv: whether any differ. By 8 bytes (the
+// loads from memory 1 are scalar), the tail by byte.)
+#[inline(always)]
+unsafe fn sf_differ(src: u32, prv: *const u8, lo: usize, hi: usize) -> bool {
+    let mut acc = 0i64;
+    let mut x = lo;
+    while x + 32 <= hi {
+        let p = prv.add(x) as *const i64;
+        acc |= (pres_sim_i64(src + x as u32) ^ p.read_unaligned()) | (pres_sim_i64(src + x as u32 + 8) ^ p.add(1).read_unaligned())
+            | (pres_sim_i64(src + x as u32 + 16) ^ p.add(2).read_unaligned()) | (pres_sim_i64(src + x as u32 + 24) ^ p.add(3).read_unaligned());
+        x += 32;
+    }
+    while x + 8 <= hi { acc |= pres_sim_i64(src + x as u32) ^ (prv.add(x) as *const i64).read_unaligned(); x += 8; }
+    if acc != 0 { return true; }
+    while x < hi { if pres_sim_u8(src + x as u32) != *prv.add(x) as i32 { return true; } x += 1; }
+    false
+}
+/// A structure frame (presentation_worker.js structFrame), as the units' frames: the simulation's table (memory 1)
+/// copied into a region of this memory, against the frame built last. Its rows m (of the table's columns at the
+/// capacity stride), in blocks of bs rows: a column's block that differs from the last frame (or reaches past its
+/// rows) stamped seq; the rows that differ listed (none listed without a last frame: all may differ); then into the
+/// region only the blocks stamped since the frame it holds (dseq; -1: all). The page uploads the blocks stamped since
+/// the frame its buffer holds (renderer3d.js _columnStoreUploadChanged): ~25 of 52k structures change a tick, and
+/// the whole table went to the GPU each tick (~2 MB, ~1.9 ms of a tick's frame on the page at 300k units).
+/// Arrays: 0 the columns (i32 pairs: byte offset in the table, bytes a row, + 256 for a list (the live slots' order:
+/// copied and stamped, its entries not rows: none listed by it)), 1 stamps (i32, nb a column), 2 the
+/// blocks changed (u8 scratch, nb), 3 rows changed in a block (u8 scratch, bs), 4 the rows listed (i32, up to m),
+/// 5 out (i32: count, whether listed against a last frame); 6 the table (memory 1), 7 the last frame, 8 the region.
+/// P: 0 columns, 1 m, 2 the last frame's rows (-1: none), 3 seq, 4 dseq, 5 nb, 6 bs.
+#[no_mangle]
+pub unsafe extern "C" fn k_pres_structs(a: u32, _: i32) {
+    let k = K::new(waddr(a) as *const i32);
+    let (ct, st, blk, rm, out, cnt) = (k.p::<i32>(0), k.p::<i32>(1), k.p::<u8>(2), k.p::<u8>(3), k.p::<i32>(4), k.p::<i32>(5));
+    let src = k.raw(6);
+    let (prv, dst) = (k.p::<u8>(7) as *const u8, k.p::<u8>(8));
+    let (nc, m, pm0, seq, dseq) = (k.i(0).max(0) as usize, k.i(1).max(0) as usize, k.i(2), k.i(3), k.i(4));
+    let (nb, bs) = (k.i(5).max(0) as usize, k.i(6).max(1) as usize);
+    let has_prev = pm0 >= 0;
+    let pm_ = pm0.max(0) as usize;
+    let used = ((m + bs - 1) / bs).min(nb);
+    for b in 0..used { *blk.add(b) = 0; }
+    // The blocks that differ.
+    for c in 0..nc {
+        let (off, bpe) = (*ct.add(2 * c) as usize, (*ct.add(2 * c + 1) & 255) as usize);
+        let sc = st.add(c * nb);
+        for b in 0..used {
+            let r0 = b * bs;
+            let r1 = (r0 + bs).min(m);
+            if !has_prev || r1 > pm_ || sf_differ(src, prv, off + r0 * bpe, off + r1 * bpe) { *sc.add(b) = seq; *blk.add(b) = 1; }
+        }
+    }
+    // The rows that differ, in those blocks.
+    let mut j = 0usize;
+    if has_prev {
+        for b in 0..used {
+            if *blk.add(b) == 0 { continue; }
+            let r0 = b * bs;
+            let r1 = (r0 + bs).min(m);
+            for r in r0..r1 { *rm.add(r - r0) = (r >= pm_) as u8; }
+            let r2 = r1.min(pm_);
+            for c in 0..nc {
+                if *st.add(c * nb + b) != seq || *ct.add(2 * c + 1) >= 256 { continue; }
+                let (off, bpe) = (*ct.add(2 * c) as usize, *ct.add(2 * c + 1) as usize);
+                for r in r0..r2 {
+                    let x = off + r * bpe;
+                    let d = match bpe {
+                        4 => pres_sim_i32(src + x as u32) != *(prv.add(x) as *const i32),
+                        2 => pres_sim_i16(src + x as u32) != *(prv.add(x) as *const i16) as i32,
+                        _ => pres_sim_u8(src + x as u32) != *prv.add(x) as i32,
+                    };
+                    if d { *rm.add(r - r0) = 1; }
+                }
+            }
+            for r in r0..r1 { if *rm.add(r - r0) != 0 { *out.add(j) = r as i32; j += 1; } }
+        }
+    }
+    *cnt = j as i32;
+    *cnt.add(1) = has_prev as i32;
+    // Into the region: the blocks it does not hold (runs of them at once).
+    for c in 0..nc {
+        let (off, bpe) = (*ct.add(2 * c) as usize, (*ct.add(2 * c + 1) & 255) as usize);
+        let sc = st.add(c * nb);
+        let mut b = 0usize;
+        while b < used {
+            if dseq >= 0 && *sc.add(b) <= dseq { b += 1; continue; }
+            let b0 = b;
+            while b < used && !(dseq >= 0 && *sc.add(b) <= dseq) { b += 1; }
+            let (lo, hi) = (off + b0 * bs * bpe, off + (b * bs).min(m) * bpe);
+            let mut x = lo;
+            while x + 8 <= hi { (dst.add(x) as *mut i64).write_unaligned(pres_sim_i64(src + x as u32)); x += 8; }
+            while x < hi { *dst.add(x) = pres_sim_u8(src + x as u32) as u8; x += 1; }
+        }
+    }
 }

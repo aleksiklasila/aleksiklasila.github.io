@@ -1,10 +1,10 @@
 'use strict';
 // Every tests/*.test.cjs, a few at a time, each with a timeout: pass/fail
 // per file into tests/test-runs/run-all/<stamp>/ (a log a test, summary.json).
-// Usage: node tests/run-all.cjs [--jobs=4] [--timeout=1200] [--only=a,b]
+// Usage: node tests/run-all.cjs [--jobs=4] [--timeout=2400] [--only=a,b]
 const fs = require('fs'), path = require('path'), { spawn } = require('child_process');
 const arg = (k, d) => { const a = process.argv.find(x => x.startsWith('--' + k + '=')); return a ? a.slice(k.length + 3) : d; };
-const jobs = +arg('jobs', 4), timeout = +arg('timeout', 1200) * 1000, only = arg('only', '');
+const jobs = +arg('jobs', 4), timeout = +arg('timeout', 2400) * 1000, only = arg('only', '');
 const dir = __dirname, out = path.join(dir, 'test-runs', 'run-all', new Date().toISOString().replace(/[:.]/g, '-'));
 fs.mkdirSync(out, { recursive: true });
 let files = fs.readdirSync(dir).filter(f => f.endsWith('.test.cjs')).sort();

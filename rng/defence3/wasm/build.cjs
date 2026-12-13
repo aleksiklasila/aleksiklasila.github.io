@@ -110,10 +110,10 @@ if (PRES) {
     let r = cp.spawnSync(wo, [wasmIn, '-S', '-o', wat, ...feats, '--debuginfo'], { stdio: 'inherit' });
     if (r.status !== 0) throw new Error('wasm-opt (text) failed');
     let text = fs.readFileSync(wat, 'utf8');
-    const LOADS = { i32: 'i32.load', f32: 'f32.load', u8: 'i32.load8_u', i8: 'i32.load8_s', u16: 'i32.load16_u', i16: 'i32.load16_s' };
+    const LOADS = { i32: 'i32.load', f32: 'f32.load', u8: 'i32.load8_u', i8: 'i32.load8_s', u16: 'i32.load16_u', i16: 'i32.load16_s', i64: 'i64.load' };
     const names = {};
-    for (const m of text.matchAll(/\(func (\$[^\s()]*pres_sim_(i32|f32|u8|i8|u16|i16))[\s)]/g)) names[m[1]] = LOADS[m[2]];
-    if (Object.keys(names).length !== 6) throw new Error('--pres: the six pres_sim_* stand-ins not found (' + Object.keys(names).join(', ') + ')');
+    for (const m of text.matchAll(/\(func (\$[^\s()]*pres_sim_(i32|f32|u8|i8|u16|i16|i64))[\s)]/g)) names[m[1]] = LOADS[m[2]];
+    if (Object.keys(names).length !== 7) throw new Error('--pres: the seven pres_sim_* stand-ins not found (' + Object.keys(names).join(', ') + ')');
     if (/\(import "env" "[^"]*" \(func/.test(text)) throw new Error('--pres: function imports in the module');
     let calls = 0;
     for (const [name, load] of Object.entries(names)) {
