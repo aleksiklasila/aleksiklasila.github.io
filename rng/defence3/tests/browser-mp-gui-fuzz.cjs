@@ -3,8 +3,14 @@
 // real GUI), the network a BroadcastChannel stand-in for PeerJS
 // (tests/browser-fake-peer.js). Every visible control is clicked on every
 // player in turn, keys pressed, and the 2D/3D view switched, while the
-// match runs: no desync, no stop, no page error, no long stall.
-//   node tests/browser-mp-gui-fuzz.cjs [fixture] [--players=2] [--limit-ms=400]   (HEADED=1: visible windows; headless Edge starves the helpers)
+// match runs: no desync, no stop, no page error, no long stall. (Fails on a
+// match that stalls (no tick for STALL_MS) or crawls (under MIN_TPS ticks a
+// second over the run), or one whose tick hashes were never compared; slower
+// than LIMIT_MS is reported only: a machine's load.)
+// --noise: the last player's computer busy and spiky meanwhile (another tab, a video, a game: its main thread
+// blocked 0-30 ms often and 150-800 ms now and then, three workers hogging cores on and off): the match must still
+// run, in sync, every page on (a slow peer slows its own view, not the match's correctness).
+//   node tests/browser-mp-gui-fuzz.cjs [fixture] [--players=2] [--limit-ms=400] [--noise]   (HEADED=1: visible windows; headless Edge starves the helpers)
 // Writes tests/browser-mp-gui-fuzz-results.json.
 const fs = require('node:fs'), path = require('node:path'), http = require('node:http');
 const { chromium } = require('playwright');
@@ -13,6 +19,7 @@ const args = process.argv.slice(2);
 const fixture = args.find(a => !a.startsWith('--')) || '10000-160.json';
 const opt = k => { const a = args.find(x => x.startsWith('--' + k + '=')); return a ? a.slice(k.length + 3) : null; };
 const PLAYERS = Number(opt('players')) || 2, LIMIT_MS = Number(opt('limit-ms')) || 400, SETTLE_MS = Number(opt('settle-ms')) || 700;
+const MIN_TPS = Number(opt('min-tps')) || 5, STALL_MS = Number(opt('stall-ms')) || 10000, NOISE = args.includes('--noise');
 const SKIP = /leave|resign|quit|exit|main.?menu|restart|new.?game|host|join|delete|remove|reset|clear|download|save|export|import|upload|load|surrender|forfeit|disconnect|kick|drop|start|play again|rematch|fullscreen|spectat/i;
 
 const server = http.createServer((req, res) => {
@@ -35,7 +42,7 @@ const server = http.createServer((req, res) => {
     const open = async (name, url) => {
         const page = await context.newPage();
         page.on('pageerror', e => errors.push(name + ': ' + e.message.slice(0, 300)));
-        page.on('console', m => { if (m.type() === 'error' && !/favicon|404/.test(m.text())) errors.push(name + ' console: ' + m.text().slice(0, 300)); });
+        page.on('console', m => { if (m.type() === 'error' && !/favicon|404|Permissions policy violation: compute-pressure/.test(m.text())) errors.push(name + ' console: ' + m.text().slice(0, 300)); });
         page.on('dialog', d => d.dismiss().catch(() => { }));
         await page.goto(url);
         page.__name = name;
@@ -66,7 +73,7 @@ const server = http.createServer((req, res) => {
     }
     await host.waitForTimeout(1500);
     await host.evaluate(() => startHostedGame());
-    for (const p of pages) await p.waitForFunction(() => gameStarted && !matchStartWaitingForReady && currentTick > 30, {}, { timeout: 180000 });
+    for (const p of pages) await p.waitForFunction(() => gameStarted && !matchStartWaitingForReady && currentTick > 30 && !(typeof matchInitializationBlocksInput === 'function' && matchInitializationBlocksInput()), {}, { timeout: 180000 });
     console.log('match running on', pages.length, 'tabs');
 
     // Stalls (long tasks, gaps between tick results) per tab.
@@ -80,13 +87,23 @@ const server = http.createServer((req, res) => {
         tick: currentTick, desyncs: netCounters.desyncsDetected, patches: netCounters.patches, full: netCounters.fullPatches, hard: netCounters.hardResyncs,
         stop: lockstepFatalStopActive, started: gameStarted, over: gameOver, mp: isMultiplayer, paused: lockstepResyncPauseActive
     }))));
-    const h0 = await health();
+    if (NOISE) await pages[pages.length - 1].evaluate(seed => {
+        let s = seed >>> 0; const rnd = () => (s = (Math.imul(s, 1103515245) + 12345) >>> 0) / 4294967296;
+        const spike = () => { const blk = rnd() < 0.08 ? 150 + rnd() * 650 : rnd() * 30, t = performance.now(); while (performance.now() - t < blk) { } setTimeout(spike, 30 + rnd() * 400); };
+        setTimeout(spike, 100);
+        const url = URL.createObjectURL(new Blob(['onmessage = e => { const end = performance.now() + e.data; while (performance.now() < end) { } postMessage(0); };'], { type: 'text/javascript' }));
+        for (let k = 0; k < 3; k++) { const w = new Worker(url); const go = () => setTimeout(() => w.postMessage(rnd() < 0.3 ? 200 + rnd() * 1500 : rnd() * 100), rnd() * 300); w.onmessage = go; go(); }
+        window.__noise = true;
+    }, 12345);
+    const h0 = await health(), fuzzT0 = Date.now();
     console.log('start', JSON.stringify(h0));
 
     const listControls = page => page.evaluate(SKIPSRC => {
         const skip = new RegExp(SKIPSRC, 'i');
         const out = [];
-        const visible = el => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && !el.disabled; };
+        // (What a player can see: a section under content-visibility: hidden (the static info panel's other types)
+        // is laid out with a size but not shown.)
+        const visible = el => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && !el.disabled && el.checkVisibility(); };
         document.querySelectorAll('button, select, input[type=checkbox], input[type=radio], input[type=range], [role=tab], .help-tab, [data-tab]').forEach((el, i) => {
             if (!visible(el)) return;
             const label = (el.id || '') + ' ' + (el.textContent || '').trim().slice(0, 40) + ' ' + (el.getAttribute('aria-label') || '') + ' ' + (el.title || '');
@@ -175,11 +192,21 @@ const server = http.createServer((req, res) => {
     for (const k of Object.keys(hashes[0])) for (let i = 1; i < hashes.length; i++) if (hashes[i][k] !== undefined) { compared++; if (hashes[i][k] !== hashes[0][k]) mismatched++; }
     const desyncs = h1.reduce((n, x, i) => n + x.desyncs - h0[i].desyncs, 0);
     const slow = results.filter(r => (r.maxLong || 0) > LIMIT_MS || (r.tickGap || 0) > LIMIT_MS);
-    const out = { fixture, players: PLAYERS, controls: results.length, desyncs, compared, mismatched, stopped: h1.some(x => x.stop), ended: h1.some(x => !x.mp || !x.started), errors: errors.slice(0, 30), slow, health: [h0, h1], results };
-    fs.writeFileSync(path.join(__dirname, 'browser-mp-gui-fuzz-results.json'), JSON.stringify(out, null, 1));
-    console.log(JSON.stringify({ controls: results.length, desyncs, compared, mismatched, stopped: out.stopped, ended: out.ended, errors: errors.length, slow: slow.length }));
+    const tps = +((Math.min(...h1.map(x => x.tick)) - Math.max(...h0.map(x => x.tick))) / ((Date.now() - fuzzT0) / 1000)).toFixed(1);
+    const stalls = results.filter(r => (r.tickGap || 0) > STALL_MS);
+    const failures = [];
+    if (desyncs) failures.push(desyncs + ' desyncs'); if (mismatched) failures.push(mismatched + ' tick hashes differ');
+    if (!compared) failures.push('no tick hashes compared');
+    if (h1.some(x => x.stop)) failures.push('a page stopped'); if (h1.some(x => !x.mp || !x.started)) failures.push('a page left the match');
+    if (errors.length) failures.push(errors.length + ' page errors');
+    if (tps < MIN_TPS) failures.push('the match ran at ' + tps + ' ticks/s (under ' + MIN_TPS + ')');
+    for (const s of stalls.slice(0, 5)) failures.push('stall ' + s.tickGap + ' ms after ' + s.label + ' on ' + s.page);
+    const out = { fixture, players: PLAYERS, noise: NOISE, tps, failures, controls: results.length, desyncs, compared, mismatched, stopped: h1.some(x => x.stop), ended: h1.some(x => !x.mp || !x.started), errors: errors.slice(0, 30), slow, health: [h0, h1], results };
+    fs.writeFileSync(path.join(__dirname, 'browser-mp-gui-fuzz' + (NOISE ? '-noise' : '') + '-results.json'), JSON.stringify(out, null, 1));
+    console.log(JSON.stringify({ controls: results.length, desyncs, compared, mismatched, stopped: out.stopped, ended: out.ended, errors: errors.length, slow: slow.length, tps, failures }));
+    for (const x of failures) console.log('FAIL', x);
     for (const e of errors.slice(0, 10)) console.log('ERROR', e);
     await browser.close();
     server.close();
-    process.exit(desyncs || mismatched || out.stopped || out.ended || errors.length ? 1 : 0);
+    process.exit(failures.length ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

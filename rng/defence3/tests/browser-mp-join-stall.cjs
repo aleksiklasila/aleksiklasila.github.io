@@ -3,7 +3,10 @@
 // network): a player joins mid-match, then one reloads. The host builds and
 // sends the whole match meanwhile: the players already in it must not stall
 // (their longest task and longest gap between tick results), and all agree
-// after (no desync, same hashes).
+// after (no desync, same hashes). Fails on a desync, a stop, a page error, or a
+// match that stops or crawls (under MIN_TPS ticks a second in a window it should
+// run: a stall; slower than LIMIT_MS gaps is reported, not failed: a machine's
+// load). Exit 1 then.
 //   node tests/browser-mp-join-stall.cjs [fixture] [--limit-ms=400]
 const fs = require('node:fs'), path = require('node:path'), http = require('node:http');
 const { chromium } = require('playwright');
@@ -11,7 +14,7 @@ const root = path.resolve(__dirname, '..');
 const args = process.argv.slice(2);
 const fixture = args.find(a => !a.startsWith('--')) || '50000-200.json';
 const opt = k => { const a = args.find(x => x.startsWith('--' + k + '=')); return a ? a.slice(k.length + 3) : null; };
-const LIMIT_MS = Number(opt('limit-ms')) || 400;
+const LIMIT_MS = Number(opt('limit-ms')) || 400, MIN_TPS = Number(opt('min-tps')) || 5;
 
 const server = http.createServer((req, res) => {
     const file = path.resolve(root, '.' + decodeURIComponent(new URL(req.url, 'http://localhost').pathname));
@@ -52,7 +55,7 @@ const server = http.createServer((req, res) => {
         const per = await Promise.all(pages.map((p, k) => p.evaluate(t0 => {
             const S = window.__survey; const long = S.long.filter(([s]) => s >= t0).map(([, d]) => d);
             const ticks = S.ticks.filter(t => t >= t0 - 200); let gap = 0; for (let i = 1; i < ticks.length; i++) gap = Math.max(gap, ticks[i] - ticks[i - 1]);
-            return { maxLong: Math.round(Math.max(0, ...long)), longSum: Math.round(long.reduce((a, b) => a + b, 0)), tickGap: Math.round(gap), ticks: ticks.length };
+            return { maxLong: Math.round(Math.max(0, ...long)), longSum: Math.round(long.reduce((a, b) => a + b, 0)), tickGap: Math.round(gap), ticks: ticks.length, tps: +(ticks.length / Math.max(0.001, (performance.now() - t0) / 1000)).toFixed(1) };
         }, t0[k])));
         const row = { label, per: Object.fromEntries(per.map((x, k) => [pages[k].__name, x])) };
         console.log(JSON.stringify(row));
@@ -103,9 +106,18 @@ const server = http.createServer((req, res) => {
     const health = await Promise.all([host, g1, g2].filter(Boolean).map(p => p.evaluate(() => ({ tick: currentTick, started: gameStarted, desyncs: netCounters.desyncsDetected, hard: netCounters.hardResyncs, patches: netCounters.patches, stop: lockstepFatalStopActive, mp: isMultiplayer }))));
     console.log('health', JSON.stringify(health));
     const slow = rows.filter(r => Object.values(r.per).some(x => x.maxLong > LIMIT_MS || x.tickGap > LIMIT_MS));
+    // (What fails: the players already in the match stall (baseline and a spectator's join: every page at MIN_TPS;
+    // the guest's reload: the host may wait for it, by design, but not for good), or any page desyncs, stops, errs.)
+    const failures = [];
+    for (const r of rows) for (const [name, x] of Object.entries(r.per)) {
+        if (r.label === 'guest reloads' ? x.ticks === 0 : x.tps < MIN_TPS) failures.push(r.label + ': ' + name + ' at ' + x.tps + ' ticks/s (' + x.ticks + ' ticks)');
+    }
+    for (const [k, h] of health.entries()) { if (!h.started || !h.mp) failures.push('page ' + k + ' not in the match'); if (h.desyncs) failures.push('page ' + k + ' desyncs ' + h.desyncs); if (h.stop) failures.push('page ' + k + ' stopped'); }
+    if (errors.length) failures.push(errors.length + ' page errors');
     fs.writeFileSync(path.join(__dirname, 'browser-mp-join-stall-results.json'), JSON.stringify({ fixture, units, rows, health, errors: errors.slice(0, 20) }, null, 1));
-    console.log(JSON.stringify({ slow: slow.map(r => r.label), errors: errors.length }));
+    console.log(JSON.stringify({ slow: slow.map(r => r.label), errors: errors.length, failures }));
     for (const e of errors.slice(0, 8)) console.log('ERROR', e);
+    for (const x of failures) console.log('FAIL', x);
     await browser.close(); server.close();
-    process.exit(0);
+    process.exit(failures.length ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

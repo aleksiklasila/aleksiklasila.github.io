@@ -345,8 +345,10 @@ function _matchInitializationPoll(now) {
         // (Nor one with no link: a lost host after a migration, a player gone while it loads. It never reports;
         // waited for, the start stood for good. Back, it joins the running match: exempt above.)
         if (!connections.some(c => c && c.peer === pid && c.open !== false)) continue;
+        // (Past this tick counts as this tick completed: a peer ahead of the barrier (one begun late, a promotion)
+        // never reports this tick, and waited for exactly, the start stood for good.)
         const r = s.peers[pid];
-        if (!r || r.tick !== s.tick) return;
+        if (!r || r.tick < s.tick) return;
         ready = ready && r.ready;
     }
     if (!ready) { s.allowed = s.tick + 1; return; }
@@ -376,7 +378,7 @@ function _matchInitializationMessage(conn, data) {
         try { conn.send({ type: 'START_SIM_RELEASE', startSessionId: matchStartSessionId, tick: _matchInit.releaseTick }); } catch { }
         return;
     }
-    if (data.tick > _matchInit.allowed) return;
+    // (A status for a tick past the barrier's grant is kept too: that peer completed the granted tick.)
     const old = _matchInit.peers[conn.peer];
     if (old && data.tick <= old.tick) return;
     _matchInit.peers[conn.peer] = { tick: data.tick, ready: data.ready === true };
@@ -395,16 +397,19 @@ function _matchInitializationProgress() {
 let _matchLoadOverlaySeq = 0;
 function setMatchLoadOverlay(visible, title = 'Loading Match', detail = 'Preparing game state...') {
     const seq = ++_matchLoadOverlaySeq;
+    // Ready/countdown only releases lockstep. Keep the world covered while
+    // its startup ticks build lazy simulation state, on every peer.
+    // (Before the prewarms' wait below: the initialization's barrier begins at the start's tick. Begun after the
+    // view sweep (seconds), the host ran ~150 ticks unbarriered, then granted from the start's tick: every guest's
+    // status was for a later tick, dropped, and the start never released, 2026-12-13.)
+    if (!visible && gameStarted && !gameOver && _matchInitializationProgress().pending) {
+        _matchLoadOverlayUntilRunning();
+        return;
+    }
     // (Its hide waits for the first selection's prewarm, a few frames under it (renderer.js _maybePrewarmSelection);
     // dropped if the overlay was set again meanwhile.)
     if (!visible && ((typeof selectionPrewarmBusy === 'function' && selectionPrewarmBusy()) || (typeof viewSweepBusy === 'function' && viewSweepBusy()))) {
         setTimeout(() => { if (seq === _matchLoadOverlaySeq) setMatchLoadOverlay(false, title, detail); }, 30);
-        return;
-    }
-    // Ready/countdown only releases lockstep. Keep the world covered while
-    // its startup ticks build lazy simulation state, on every peer.
-    if (!visible && gameStarted && !gameOver && _matchInitializationProgress().pending) {
-        _matchLoadOverlayUntilRunning();
         return;
     }
     _matchLoadInputBlocked = !!visible;

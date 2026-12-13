@@ -1321,3 +1321,88 @@ Final Edge checks on this build:
 - That is the opening's own activity, not one-time work: every worker is idle at the start and asks for a task at
   once, and every crowd starts moving. The warm-up's ticks are real game ticks, so they cannot absorb it. What
   would lower it is making a burst of worker searches cheaper (general spike work).
+
+### 2026-12-13: every browser match froze at the start barrier (view-sweep prewarm), stricter functional tests
+
+The parallel functional run (`tests/test-runs/full/2026-12-13T10-51-38-968Z`, 340/341) caught a real regression from
+the 12-13 rendering commit. Every two-tab Edge match stopped at tick ~50-150 and never ran again.
+- `browser-mp-actions` timed out at the start, beside other jobs and alone.
+- `browser-mp-gui-fuzz` played 76 ticks in 9 min.
+- `browser-mp-join-stall` "passed" with 0 ticks in its windows: it had no failure path for that.
+
+Cause (found from page/worker state dumps, no bisect):
+- `setMatchLoadOverlay` deferred while the new view-sweep prewarm ran (`viewSweepBusy`). That deferral also delayed
+  the host's `_matchLoadOverlayUntilRunning`.
+- The host ran ~150 ticks unbarriered, then started the start barrier with `allowed` = its start tick.
+- `_matchInitializationMessage` dropped the guest's statuses for later ticks (`data.tick > allowed`).
+- `_matchInitializationPoll` waited for a status with `r.tick === s.tick`, which never came.
+
+Fix (`src/utils/utils_networking.js`):
+- In `setMatchLoadOverlay`, a pending initialization goes to `_matchLoadOverlayUntilRunning` before the prewarm deferral.
+- A peer past the barrier's tick counts as having completed it (`r.tick < s.tick` waits).
+- A status for a later tick is kept, not dropped.
+
+Test for it: `multiplayer-start-warmup.test.cjs` case `prewarm` holds `viewSweepBusy` for 3 s. It fails on the old code
+(the host stuck at t65, `allowed` 0) and passes with the fix, in page and worker modes. These start-barrier jobs pass
+again: init-stability, first-tick-loading, lobby, start-warmup, join-retry and host-migration.
+
+Measured with a two-tab Edge probe:
+- 12-12 (b021e339): 20 TPS. The three later commits: 18-20 TPS. 52618c1c: frozen. With the fix: released at tick 18,
+  20 TPS on both peers.
+- The start (lobby to play) is ~10 s slower than 12-12: 45.5 s against 35.7 s. Not looked into yet.
+
+Runner (`tests/run-full.cjs`):
+- The wasm build runs alone first, then a pool of parallel jobs, then browser jobs alone, then measuring jobs alone.
+  Browser MP matches beside node multiplayer/soak jobs crawled to ~0.1 TPS.
+- Jobs that FAIL or time out beside others are retried alone at the end. Rows show `beside`/`alone`/`retryAlone`, and
+  summary.md lists them.
+- Flags: `--serial`, `--browsers-beside`, `--slots`, `--min-free-gb`.
+
+Tests made stricter. The functional floor is a significant drop: TPS under 5, or a 10 s tick gap. Machine noise is not
+a failure.
+- `browser-mp-join-stall`: fails on TPS under `--min-tps` (5) in the baseline and spectator windows, a host with 0 ticks
+  during a guest reload, desyncs, a stop, or page errors. It exited 0 always before.
+- `browser-mp-gui-fuzz`: fails on desyncs, mismatched or no compared hashes, a stop, leaving the match, page errors,
+  TPS under 5, or a tick gap over 10 s.
+  - It waits for `!matchInitializationBlocksInput()` before it starts.
+  - Hidden controls (`checkVisibility`) are skipped.
+  - Edge's `compute-pressure` permissions-policy message is ignored (not the game's).
+- New job `browser-mp-gui-fuzz-noise` (`--noise`): the last player's page has random main-thread spikes and three
+  workers burning CPU on and off, like a player with a busy machine.
+- `browser-mp-actions`:
+  - The panel sweep lists only controls that show (`checkVisibility({visibilityProperty:true})`). About 1600 controls
+    a selection were listed, 13-90 shown; the skipped checks were ~50 of the run's 63 min. The whole job is now ~17.5 min.
+  - Sliders are pressed as step, then max, then min. A research slider is checked against `researchBuyPlan`: it moves
+    when the points afford a level, stays put when they do not, and ends within its range. Other sliders must stay at
+    the value clicked; toggles must not change back after the press.
+  - The click timeout went from 1 s to 5 s. A research lab's first selection has one ~1 s long frame (Edge; no script
+    or layout in it, with or without the thumbnails). Its 83 buttons took no click until it ended. Prewarming the
+    section's blocks at match start did not change it, so it was reverted.
+- `multiplayer-action-fuzz` (worker mode):
+  - More kinds of malformed actions.
+  - A targeted phase with toggles, spawn counts, rallies and group orders at the victim.
+  - Phase 3: 30 s of well-formed own commands of 26 kinds at their corners. That includes counts 0/1/99/±100, research
+    and boosts past their maximums, and off-map targets. It requires every kind given, no errors, TPS > 0.9 x tick
+    rate, healthy hashes and no repair. Result: 307 commands, 20.0 TPS.
+
+Browser checks after the fix, each alone in the runner:
+- `browser-mp-gui-fuzz`: 300 controls, 0 desyncs, 199 compared hashes, 0 slow ticks, 19.8 TPS.
+- `browser-mp-gui-fuzz-noise`: 304 controls, 0 desyncs, 200 compared hashes, 59 slow ticks, 20 TPS.
+- `browser-mp-join-stall`: no failures. Host 1604, guest 771 and spectator 1605 ticks.
+- `browser-mp-actions`: 1051 s with two failures, the click timeouts above. With the 5 s timeout it passes:
+  226 checks, no failures, 1175 s.
+
+Tick time against 12-12 (`.claude/tickbench.cjs 8`, 100000-1000.json, 11 helpers, alternated, serial). The
+differences are ~1 %, within the run-to-run spread:
+
+| Run | mean | p50 | p95 | max |
+|---|---|---|---|---|
+| current, base | 32.22 / 32.21 | 32.2 / 32.4 | 35.4 / 36.7 | 45 / 48 |
+| 12-12, base | 31.89 / 32.03 | 31.9 / 32.0 | 35.0 / 35.3 | 43 / 46 |
+| current, BATTLE=mix | 35.64 / 36.16 | 25.1 / 25.6 | 48.9 / 57.6 | 282 / 288 |
+| 12-12, BATTLE=mix | 35.01 / 35.66 | 24.8 / 24.6 | 49.0 / 54.6 | 291 / 282 |
+
+Left:
+- The ~10 s slower start.
+- The research lab section's first ~1 s frame.
+- GPU noise in the noise fuzz (CPU only so far).

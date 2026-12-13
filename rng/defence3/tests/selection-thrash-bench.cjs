@@ -203,7 +203,7 @@ let browser;
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', e => errors.push(e.message.slice(0, 300)));
-    page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text().slice(0, 300)); });
+    page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|Permissions policy violation: compute-pressure/.test(m.text())) errors.push(m.text().slice(0, 300)); });
     const q = process.env.QUERY ? '?' + process.env.QUERY : '';
     await page.goto(`http://127.0.0.1:${server.address().port}/index.html${q}`, { waitUntil: 'load', timeout: 120000 });
     await page.waitForTimeout(1000);

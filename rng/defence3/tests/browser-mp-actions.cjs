@@ -236,7 +236,12 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
     const SKIPC = /resign|leave|quit|surrender|forfeit|kill|delete|destroy|menu|fullscreen|spectat|exit|disconnect|salvage|sell|info-stat-matrix-btn|info-subgroup-research-btn|help/i;
     const panelControls = page => page.evaluate(SKIPSRC => {
         const skip = new RegExp(SKIPSRC, 'i'), out = [];
-        const vis = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !el.disabled && getComputedStyle(el).visibility !== 'hidden'; };
+        // (What a player can see: the static panel keeps every type's section laid out, the others under
+        // content-visibility: hidden (ips-off). Listed by size alone, a selection had ~1600 controls, ~15-90 of
+        // them shown; the rest were each skipped after a reselect and a wait: ~50 of the job's 63 minutes, 2026-12-13.
+        // Each section is swept when its own type is selected. Scrolled out of the panel still counts: a click
+        // scrolls to it.)
+        const vis = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !el.disabled && el.checkVisibility({ visibilityProperty: true }); };
         document.querySelectorAll('#info-panel button, #info-panel input, #info-panel select, #info-panel [data-b], #info-panel .info-research-queue-toggle').forEach((el, i) => {
             if (!vis(el)) return;
             const label = ((el.dataset.b ? 'pill:' + el.dataset.b + ' ' : '') + (el.className || '') + ' ' + (el.textContent || '').trim().slice(0, 30) + ' ' + (el.title || '') + ' ' + (el.getAttribute('aria-label') || '')).replace(/\s+/g, ' ').trim();
@@ -276,8 +281,10 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
             await page.evaluate(selectPick, pick);
             await page.waitForTimeout(350);
             const controls = await panelControls(page);
-            for (const c of controls) {
-                const name = `panel:${pick.type}:${c.label.slice(0, 50)}`;
+            for (const c of controls) for (const mode of (c.type === 'range' ? ['step', 'max', 'min'] : ['press'])) {
+                // (A slider: a step from where it is, then its ends: the most it goes to (a research level past the R
+                // there is, a queue's top count) and the least (its floor). The step keeps the old rows' names.)
+                const name = `panel:${pick.type}:${c.label.slice(0, 50)}` + (mode === 'max' || mode === 'min' ? ' @' + mode : '');
                 const el = page.locator(c.sel);
                 // (One structure: the same selection again (Escape after each control let it go), the panel as it was.)
                 await page.evaluate(selectPick, pick);
@@ -285,24 +292,25 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
                 if (!(await el.count()) || !(await el.isVisible().catch(() => false))) { results.push({ name, page: page.__name, ok: true, skipped: 'not shown' }); continue; }
                 const before = await digestBoth(pick.gx, pick.gy, me, pick.ids || null);
                 await page.evaluate(() => { window.__acts.length = 0; });
-                let clickedValue = null;
+                let clickedValue = null, v0 = null, research = null;
                 try {
                     if (c.type === 'range') {
-                        const v0 = Number(await el.inputValue()), max = Number(await el.getAttribute('max')), min = Number(await el.getAttribute('min'));
+                        v0 = Number(await el.inputValue());
+                        const max = Number(await el.getAttribute('max')), min = Number(await el.getAttribute('min'));
                         const floor = Number(await el.getAttribute('data-floor')) || min;
-                        clickedValue = v0 + 2 <= max ? v0 + 2 : Math.max(floor, v0 - 2);
-                        if (clickedValue === v0) continue;
-                        // (A research level slid up needs R for it: none yet, nothing to buy (the thumb goes back).)
-                        if (clickedValue > v0) {
-                            const spec = JSON.parse(await el.getAttribute('data-count-spec') || '{}');
-                            if (spec.type === 'research' && !(await page.evaluate(([stats, to]) => researchBuyPlan(localPlayerId, stats, to, getPlayerResearchPoints(localPlayerId)).bought > 0, [spec.stats || [], clickedValue]))) { results.push({ name, page: page.__name, ok: true, skipped: 'no R' }); continue; }
-                        }
+                        clickedValue = mode === 'max' ? max : mode === 'min' ? floor : v0 + 2 <= max ? v0 + 2 : Math.max(floor, v0 - 2);
+                        if (clickedValue === v0) { results.push({ name, page: page.__name, ok: true, skipped: 'at ' + mode }); continue; }
+                        // (A research level slid up: what the R there is buys (researchBuyPlan), maybe nothing: then
+                        // the thumb goes back.)
+                        const spec = JSON.parse(await el.getAttribute('data-count-spec') || '{}');
+                        if (spec.type === 'research' && clickedValue > v0)
+                            research = await page.evaluate(([stats, to]) => { const p = researchBuyPlan(localPlayerId, stats, to, getPlayerResearchPoints(localPlayerId)); return { afford: p.bought > 0, R: Math.floor(getPlayerResearchPoints(localPlayerId)) }; }, [spec.stats || [], clickedValue]);
                         const box = await el.boundingBox();
                         await page.mouse.click(box.x + 2 + (box.width - 4) * (clickedValue - min) / Math.max(1, max - min), box.y + box.height / 2);
                     } else if (c.tag === 'select') {
                         continue; // (Selects: local view settings here.)
-                    } else await el.click({ timeout: 1000 });
-                } catch (e) { fail(name, page.__name, 'could not operate: ' + String(e.message).slice(0, 120)); continue; }
+                    } else await el.click({ timeout: 5000 }); // (A section's first showing: one ~1 s frame, RENDERING_LOD_PROGRESS.md.)
+                } catch (e) { fail(name, page.__name, 'could not operate: ' + String(e.message).replace(/\s+/g, ' ').slice(0, 500)); continue; }
                 const s1 = await controlState(page, c.sel);
                 await page.waitForTimeout(150);
                 const acts = await page.evaluate(() => window.__acts.slice());
@@ -310,12 +318,24 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
                 for (const ms of [150, 450, 900, 1500]) { await page.waitForTimeout(ms - (samples.length ? [150, 450, 900, 1500][samples.length - 1] : 0)); samples.push(await controlState(page, c.sel)); }
                 const after = await digestBoth(pick.gx, pick.gy, me, pick.ids || null);
                 await page.keyboard.press('Escape');
-                const info = { acts: acts.map(a => a.action), clicked: clickedValue, s1, samples, before: before[0], after: after.map(d => ({ tick: d.tick, s: d.s, rq: d.rq.slice(0, 120), rqn: d.rqn, boosts: d.boosts, drain: d.drain })) };
+                const info = { acts: acts.map(a => a.action), clicked: clickedValue, v0, research, s1, samples, before: before[0], after: after.map(d => ({ tick: d.tick, s: d.s, rq: d.rq.slice(0, 120), rqn: d.rqn, boosts: d.boosts, drain: d.drain })) };
                 const pagesAgree = after[0].tick === after[1].tick && JSON.stringify({ ...after[0], tick: 0, lv: 0 }) === JSON.stringify({ ...after[1], tick: 0, lv: 0 });
                 if (!pagesAgree) { fail(name, page.__name, 'host and guest pages show different state', info); continue; }
-                if (!acts.length) { results.push({ name, page: page.__name, ok: true, local: true }); continue; }
                 // (Levels too: a research slider buys levels. The pages may differ in them by a frame (lv left out above).)
                 const changed = JSON.stringify({ ...before[0], tick: 0 }) !== JSON.stringify({ ...after[0], tick: 0 });
+                if (research) {
+                    // (Up past what the R buys: it buys what it can, the thumb ends between where it was and where it
+                    // was slid, settled; nothing bought: nothing changes on either page.)
+                    const val = s => s && Number((/^v=(-?[\d.]+)/.exec(s) || [])[1]);
+                    const end = val(samples[samples.length - 1]);
+                    if (!(end >= v0 && end <= clickedValue)) { fail(name, page.__name, `research slider ended at ${end}, outside ${v0}..${clickedValue}`, info); continue; }
+                    if (samples[samples.length - 1] !== samples[samples.length - 2]) { fail(name, page.__name, 'research slider still moving 1.5 s after the slide', info); continue; }
+                    if (research.afford && !changed) { fail(name, page.__name, 'R for a level there, nothing bought', info); continue; }
+                    if (!research.afford && changed) { fail(name, page.__name, 'no R for a level, yet something changed', info); continue; }
+                    pass(name, page.__name, { acts: info.acts, afford: research.afford, end });
+                    continue;
+                }
+                if (!acts.length) { results.push({ name, page: page.__name, ok: true, local: true }); continue; }
                 if (c.type === 'range') {
                     const want = 'v=' + clickedValue;
                     const bad = [s1, ...samples].filter(s => !s || !s.startsWith(want + ' '));

@@ -46,6 +46,22 @@ async function runsOn(world, all, label) {
 (async () => {
     const rows = [];
     for (const mode of MODES) {
+        // (prewarm, 2026-12-13: the overlay's hide waits for the renderer's prewarms (viewSweepBusy, seconds); the
+        // host began its barrier only after that wait, having run ~150 ticks unbarriered meanwhile, then granted from
+        // the start's tick: every guest's status was for a later tick, dropped, and the start never released (every
+        // browser match froze at tick ~50-150). The prewarm held busy here on every peer for 3 s of the start.)
+        if (want('prewarm')) {
+            const world = new H.World({ network: WAN, controls: H.SMALL_MATCH_CONTROLS });
+            world.simWorker = mode === 'worker';
+            const spawn = world.spawn.bind(world);
+            world.spawn = (name, o) => { const i = spawn(name, o); i.eval('__scratch.prewarm = true; viewSweepBusy = () => !!__scratch.prewarm;'); return i; };
+            const { host, guests } = await H.startHostedMatch(world, { guests: 1, teams: [0, 1], waitForInitialization: false });
+            const all = [host, ...guests];
+            await world.run(3000);
+            for (const i of all) i.eval('__scratch.prewarm = false');
+            await runsOn(world, all, mode + ' prewarm');
+            rows.push(mode + ': renderer prewarm busy for 3 s of the start: released, in sync');
+        }
         if (want('join')) {
             const { world, host, guests, hostId } = await held(mode, 2);
             const g = guests[0], storage = g.storage;

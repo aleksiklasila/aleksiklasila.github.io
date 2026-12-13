@@ -476,7 +476,7 @@ const pageUrl = (port, mp) => {
 const newPage = async (ctx, errors, role) => {
     const page = await ctx.newPage();
     page.on('pageerror', e => errors.push(role + ': ' + e.message.slice(0, 300)));
-    page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(role + ': ' + m.text().slice(0, 300)); });
+    page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|Permissions policy violation: compute-pressure/.test(m.text())) errors.push(role + ': ' + m.text().slice(0, 300)); });
     page.on('response', r => { if (r.status() >= 400) errors.push(role + ': ' + r.status() + ' ' + r.url().slice(0, 200)); });
     return page;
 };
