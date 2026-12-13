@@ -504,10 +504,7 @@ function _bbOnBoostClick(slot) {
     if (steps === previous) return;
     const pending = (bb.boostPending || (bb.boostPending = {}))[info.id + '/' + res] = { steps, at: performance.now(), tick: -1 };
     const tick = queueAction({ action: 'setBoost', kind: info.kind === 'building' ? 'building' : 'unit', key: info.key, res, steps });
-    if (Number.isFinite(tick)) {
-        pending.tick = tick;
-        if (typeof playSound === 'function') playSound(steps > previous ? 'toggle_on' : 'toggle_off');
-    }
+    if (Number.isFinite(tick)) pending.tick = tick;
     bb.thingsSig = '';
     if (!bb.press) _bbRenderThings();
     if (bb.menu) _bbRenderMenu(true);
@@ -773,14 +770,12 @@ function _bbOnPointerUp(ev) {
         for (const [id, i] of bb.cell) if (i === cell) { bb.cell.set(id, from); moved.push(id); break; }
         bb.cell.set(press.id, cell);
         _bbLayoutSave(moved);
-        if (typeof audioButtonPress === 'function') audioButtonPress();
     }
     _bbForceRerender();
 }
 
 // A click toggles the thing's menu.
 function _bbToggleClickMenu(press) {
-    if (typeof playSound === 'function') playSound(bb.menu && bb.menu.id === press.id ? 'panel_close' : 'panel_open');
     if (bb.menu && bb.menu.id === press.id) {
         const k = _bbShopKeyForThing(_bbThingInfo(press.id));
         closeBottomBarMenus();
@@ -998,7 +993,7 @@ function _bbOnMenuClick(ev) {
     let act = btn.dataset.bbAct;
     // (The menu stays: it lives in the left panel until Esc or another thing.)
     if (act === 'select') {
-        if (_bbSelect(_bbThingInfo(btn.dataset.id), btn.dataset.mode) && typeof audioSelection === 'function') audioSelection();
+        _bbSelect(_bbThingInfo(btn.dataset.id), btn.dataset.mode);
         return;
     }
     _bbRefreshSoon();

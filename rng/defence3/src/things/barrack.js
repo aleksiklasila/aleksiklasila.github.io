@@ -526,11 +526,6 @@ function _spawnBirths(sel) {
     V.sum = (V.sum + out[7]) | 0;
     if (out[8] > 0) workSiteDirtyList(B.dirty, out[8]);
     if (nb > 0) {
-        // One local production event from the kernel's per-owner totals, independent of batch size.
-        if (typeof localPlayerId === 'number' && localPlayerId >= 0 && localPlayerId < 64 &&
-            out[16 + localPlayerId] && typeof playSound === 'function') {
-            playSound('spawn_batch', undefined, undefined, out[16 + localPlayerId]);
-        }
         nextUnitId += nb;
         S.hfreeN -= out[2]; S.hnext += out[3];
         if (S.objs.length < S.hnext) { const L0 = S.objs.length; S.objs.length = S.hnext; S.objs.fill(null, L0); }

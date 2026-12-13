@@ -599,7 +599,6 @@ function _accumulateUpKeepForThing(breakdowns, thing, isUnit) {
 // The upkeep breakdown of the second in progress (see gameTick). Dropped
 // with the other cross-tick caches at a resync, on every peer.
 let _upKeepAccum = null;
-// The laser towers the buzzer sound looks at (see _gameTickBody).
 
 
 const UNIT_RETIRE_BLOCK = 8192;
@@ -641,7 +640,7 @@ function _retirePlan(blocks, S) {
     const R = _rp, total = Math.max(1, _unitRetireTotal(blocks));
     if (R.cap < total || !simHeapHas(R.ord)) _retirePlanReserve(Math.max(1024, total * 2));
     const c = S.columns, P = R.P, king = spatialUnitTypeToIndex.king;
-    P[0] = blocks; P[1] = UNIT_RETIRE_BLOCK; P[2] = Number.isFinite(king) ? king : -1; P[3] = UNIT_DEATH_SOUNDS;
+    P[0] = blocks; P[1] = UNIT_RETIRE_BLOCK; P[2] = Number.isFinite(king) ? king : -1; P[3] = 0; // No death sound slots.
     const args = _retirePlanArgs;
     args[0] = _unitRetireList; args[1] = _unitRetireCounts; args[2] = _unitSlotMapEnsure();
     args[3] = c.dead; args[4] = c.jRmNow; args[5] = c.wkS; args[6] = c.spType;
@@ -649,8 +648,6 @@ function _retirePlan(blocks, S) {
     try { simRustDirect('k_retire_plan', args, P); } finally { args.fill(null); }
     return R;
 }
-// Death sounds a tick (the first deaths in the retire order).
-const UNIT_DEATH_SOUNDS = 16;
 // The gone kernel's buffers (heap arrays; the list grows only past the most
 // deaths a tick seen so far).
 let _unitGone = null;
@@ -765,15 +762,13 @@ function _unitRetirePass(retireBlocks) {
     // Dead units are processed in the same order as ever and removed in one
     // pass afterwards. With the unit columns the decisions are a kernel's
     // (wasm/src/nfs.rs k_retire_plan: the dead in the retire order, the gone
-    // list, the death sounds, a king's death), no unit object read; the
+    // list, a king's death), no unit object read; the
     // units without a slot are the JavaScript's. No list moves: the units
     // are the id table (its holes squeezed by unitRows).
     const DS = _simUnitState;
     let kingDied = false;
     if (DS) {
         const R = _retirePlan(retireBlocks, DS), H = R.hdr, ORD = R.ord, owners = DS.owners;
-        let sounds = H[2];
-        for (let k = 0; k < sounds; k++) { const u = owners.at(R.snd[k]); if (u) playSound('unit_death', u.x, u.y, u.unitType); }
         kingDied = H[3] === 1;
         // (The order, without the units without a slot that are not dead; those that are, as before.)
         // (Their rows: holes in the id table, marked by row, no id search.)
@@ -787,7 +782,6 @@ function _unitRetirePass(retireBlocks) {
             if (!u || !u.dead) continue;
             rmRow[nr++] = i; loose.push(u);
             if (u._removedNow) { upkeepUnitGone(u); continue; }
-            if (sounds < UNIT_DEATH_SOUNDS && !u.workerState && !u.isKing) { sounds++; playSound('unit_death', u.x, u.y, u.unitType); }
             if (u.isKing) kingDied = true;
             upkeepUnitGone(u);
             _clearWorkerTarget(u);
@@ -812,13 +806,12 @@ function _unitRetirePass(retireBlocks) {
         }
     } else {
         const removedUnits = [], selSet = selectedUnits.length ? _selectionSet() : null;
-        let removedSet = null, sounds = 0;
+        let removedSet = null;
         for (let b = retireBlocks - 1; b >= 0; b--) for (let j = _unitRetireCounts[b] - 1; j >= 0; j--) {
             const i = _unitRetireList[b * UNIT_RETIRE_BLOCK + j], u = units[i];
             if (!u.dead) continue;
             removedUnits.push(u); if (selSet !== null && selSet.has(u)) (removedSet || (removedSet = new Set())).add(u);
             if (u._removedNow) { upkeepUnitGone(u); continue; }
-            if (sounds < UNIT_DEATH_SOUNDS && !u.workerState && !u.isKing) { sounds++; playSound('unit_death', u.x, u.y, u.unitType); }
             if (u.isKing) kingDied = true;
             upkeepUnitGone(u);
             _clearWorkerTarget(u);
@@ -976,24 +969,6 @@ function _gameTickBody() {
 
     // Particles
     for (let i = particles.length - 1; i >= 0; i--) { if (!particles[i].update()) particles.splice(i, 1); }
-
-    // Laser buzzer sound control (presentation): the active laser nearest
-    // the camera, from the laser towers (listed again every TICK_RATE ticks).
-    {
-        // (The beams that hit this tick: laser.rs, lz.hit; their first lasers.)
-        let anyLaserActive = false, laserSoundX = 0, laserSoundY = 0, bestLaserDist2 = Infinity;
-        const cameraCx = camera.x + viewW / camera.zoom / 2, cameraCy = camera.y + viewH / camera.zoom / 2;
-        const LM = typeof _laserMap !== 'undefined' ? _laserMap : null, BA = _simParReg['lz.ba'];
-        for (let b = 0, nb = LM ? LM.nb : 0; b < nb; b++) {
-            if (!LM.hit[b]) continue;
-            anyLaserActive = true;
-            const tl = BA[b], gx = tl % GRID_W, x = gx * TILE + TILE / 2, y = ((tl - gx) / GRID_W) * TILE + TILE / 2;
-            const dx = x - cameraCx, dy = y - cameraCy, dist2 = dx * dx + dy * dy;
-            if (dist2 < bestLaserDist2) { bestLaserDist2 = dist2; laserSoundX = x; laserSoundY = y; }
-        }
-        if (anyLaserActive) startLaserSound(laserSoundX, laserSoundY);
-        else stopLaserSound();
-    }
 
     // (Adjacency is not lag-sensitive: its dirty tiles are taken in batches
     // every ADJACENCY_BATCH_TICKS ticks (fixed ticks, every peer): a group
@@ -2108,16 +2083,14 @@ function initInput() {
             (canStackAt(gx, gy, selectedBuildItem, localPlayerId) || canBuildAt(gx, gy, localPlayerId));
     }
 
-    function tryPlaceSelectedBuildAt(gx, gy, playCantPlaceSound = true) {
+    function tryPlaceSelectedBuildAt(gx, gy) {
         if (!selectedBuildItem) return false;
         if (gx < 0 || gy < 0 || gx >= GRID_W || gy >= GRID_H || !isTileActuallyVisibleToPlayer(localPlayerId, gx, gy)) {
-            if (playCantPlaceSound) playSound('cant_place');
             return false;
         }
         let purchaseCount = buildStackCount();
         let canPlace = canPlaceSelectedBuildItemAt(gx, gy, purchaseCount);
         if (!canPlace) {
-            if (playCantPlaceSound) playSound('cant_place');
             return false;
         }
         const tick = queueAction({ action: 'place', gx, gy, itemType: selectedBuildItem, autoUpgradeEnabled: defaultAutoUpgradeEnabled, buildEnabled: defaultAutoBuildEnabled, count: purchaseCount });
@@ -2144,7 +2117,7 @@ function initInput() {
             let tileKey = `${x},${y}`;
             if (buildPlacementDragVisitedTiles.has(tileKey)) continue;
             buildPlacementDragVisitedTiles.add(tileKey);
-            tryPlaceSelectedBuildAt(x, y, false);
+            tryPlaceSelectedBuildAt(x, y);
         }
     }
 
@@ -2178,10 +2151,10 @@ function initInput() {
                     buildPlacementDragVisitedTiles = new Set();
                     buildPlacementDragVisitedTiles.add(`${gx},${gy}`);
                     buildPlacementDragLastTile = { gx, gy };
-                    tryPlaceSelectedBuildAt(gx, gy, true);
+                    tryPlaceSelectedBuildAt(gx, gy);
                 } else {
                     stopBuildPlacementDrag();
-                    tryPlaceSelectedBuildAt(gx, gy, true);
+                    tryPlaceSelectedBuildAt(gx, gy);
                 }
                 // (The ordered tile drawn now, not with the next frame.)
                 if (typeof redrawBuildPreviewNow === 'function') redrawBuildPreviewNow(true);
@@ -2603,7 +2576,6 @@ function initInput() {
                         }
                     }
                 }
-                if (!unchangedBoxSelection && typeof audioSelection === 'function') audioSelection();
                 if (!unchangedBoxSelection) activeSubGroups = {};
                 selectionBox = null;
                 selectionBoxScreen = null;
@@ -6358,7 +6330,6 @@ function _cameraPanTravelStep(S, to) {
 
 function updateCamera(frameTime) {
     let t = Number.isFinite(frameTime) ? frameTime : performance.now();
-    if (typeof audioCameraUpdate === 'function') audioCameraUpdate(t);
     let dt = _cameraFrameTime ? t - _cameraFrameTime : 0;
     _cameraFrameTime = t;
     // Long stalls (hidden tab, loading) must not fling the camera, but
@@ -8792,7 +8763,6 @@ function boxSelectionApply(newUnits, newEntities, slots, slotCount, shift) {
             if (slots) selectionIndexAdopt(newUnits, slots, slotCount);
         }
     }
-    if (!unchanged && typeof audioSelection === 'function') audioSelection();
     if (!unchanged) activeSubGroups = {};
     requestInfoPanelRefreshAfterFrame();
 }

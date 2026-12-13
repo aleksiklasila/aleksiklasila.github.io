@@ -18,7 +18,6 @@ function getPlayerPopCap(playerId) {
 let localDefeatAuto = false;
 function enterSpectateMode(mode = 'defeated', opts = null) {
     let auto = !!(opts && opts.auto);
-    if (auto && !localDefeated && gameMode === 'killking' && typeof playSound === 'function') playSound('king_lost');
     localDefeatAuto = auto && (!localDefeated || localDefeatAuto);
     spectateMode = mode;
     localDefeated = true;

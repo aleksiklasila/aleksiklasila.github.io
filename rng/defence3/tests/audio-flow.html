@@ -11,7 +11,7 @@ const ctx=new OfflineAudioContext(2,48000*23,48000);
 window.AudioContext=function(){return ctx};
 </script>
 <script src="audio-preview.js"></script>
-<script src="../src/audio_visual/audio.js"></script>
+<script src="../src/audio_visual/audio.js"></script><script src="audio-effects.js"></script>
 <script>
 (async()=>{
     const pulse=setInterval(()=>{},1);
@@ -64,7 +64,8 @@ window.AudioContext=function(){return ctx};
         }
         for(let i=1;i<left.length;i++)step=Math.max(step,Math.abs(left[i]-left[i-1]));
         const traffic=rms(right,9*48000,48000);
-        if(!(min>.002&&max<.1&&step<.05))throw Error('Flow '+[min,max,step]);
+        // Repeated clicks should not pump the mix between loud and quiet.
+        if(!(min>.002&&max<.1&&max/min<3&&step<.05))throw Error('Flow '+[min,max,step]);
         if(!(traffic>.002&&traffic<.03&&traffic>rms(left,9*48000,48000)))throw Error('Traffic '+traffic);
         const idle=rms(left,17*48000,22000), open=rms(left,18*48000,24000);
         if(!(idle>.0004 && open>idle*1.35 && open<.015 && rms(left,22.5*48000,12000)===0))

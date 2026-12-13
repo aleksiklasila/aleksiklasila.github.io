@@ -879,7 +879,6 @@ function placeBuilding(gx, gy, itemKey, playerId, defaults = null) {
     // between players); the placing player's choice travels in the action.
     let useDefaultAutoUpgrade = true;
     let useDefaultBuild = true;
-    let silentPlace = false;
     let ignorePlacementRules = false;
     // The selected build level's stacks (2^(level - 1)): a new structure is
     // ordered with them, one standing here gets its stacks up to them (never
@@ -889,7 +888,6 @@ function placeBuilding(gx, gy, itemKey, playerId, defaults = null) {
         if (defaults.stacks !== undefined) stackTarget = Math.max(1, Math.floor(Number(defaults.stacks) || 1));
         if (defaults.autoUpgradeEnabled !== undefined) useDefaultAutoUpgrade = !!defaults.autoUpgradeEnabled;
         if (defaults.buildEnabled !== undefined) useDefaultBuild = !!defaults.buildEnabled;
-        if (defaults.silent !== undefined) silentPlace = !!defaults.silent;
         if (defaults.ignorePlacementRules !== undefined) ignorePlacementRules = !!defaults.ignorePlacementRules;
     }
 
@@ -934,11 +932,10 @@ function placeBuilding(gx, gy, itemKey, playerId, defaults = null) {
             requestAdjacencyRecalc((cp % GRID_W), Math.floor(cp / GRID_W), 0);
         }
         recalculateAdjacency({ passiveRefresh: true });
-        if (playerId === localPlayerId && !silentPlace) playSound('place', gx * TILE + 16, gy * TILE + 16);
         return true;
     }
 
-    return _structPlace(gx, gy, itemKey, cardDef, playerId, stackTarget, useDefaultAutoUpgrade, useDefaultBuild, silentPlace, ignorePlacementRules);
+    return _structPlace(gx, gy, itemKey, cardDef, playerId, stackTarget, useDefaultAutoUpgrade, useDefaultBuild, ignorePlacementRules);
 }
 
 // A structure placed by the placement kernel (plc.rs k_struct_place): the checks, its row and tile written there, no
@@ -976,7 +973,7 @@ function _plcCols(T) {
     e.a.set(enc); e.ver = T._colVer;
     return e.a;
 }
-function _structPlace(gx, gy, itemKey, cardDef, playerId, stackTarget, auto, build, silent, ignore) {
+function _structPlace(gx, gy, itemKey, cardDef, playerId, stackTarget, auto, build, ignore) {
     if (!(gx >= 0 && gy >= 0 && gx < GRID_W && gy < GRID_H)) return false;
     const C = _plcClassOf(itemKey, cardDef), T = _sTableOf(C);
     if (!T) return false;
@@ -1045,7 +1042,6 @@ function _structPlace(gx, gy, itemKey, cardDef, playerId, stackTarget, auto, bui
             bumpTileOccupancyVersion();
         }
         if (C === Tower) _markCombinedBgTileDirty(gx, gy, 0, true);
-        if (playerId === localPlayerId && !silent) playSound('place', gx * TILE + 16, gy * TILE + 16);
         return true;
     }
     // Placed: the counters of the batch, then the events.
@@ -1076,7 +1072,6 @@ function _structPlace(gx, gy, itemKey, cardDef, playerId, stackTarget, auto, bui
     // (Its level label: the page's own simulation only; a worker's page draws from its views.)
     if (typeof window !== 'undefined' && typeof document !== 'undefined') updateItemTextCache(structRowObj(T, r));
     _bumpPathTopologyVersion();
-    if (playerId === localPlayerId && !silent) playSound('place', gx * TILE + 16, gy * TILE + 16);
     return true;
 }
 
@@ -1176,7 +1171,6 @@ function structDestroyTiles(list, n, deadOnly = false, quiet = false) {
         if (quiet) continue;
         const x = gx * TILE + TILE * 0.5, y = gy * TILE + TILE * 0.5;
         createExplosion(x, y, '#f44', 10);
-        playSound('building_destroyed', x, y);
     }
     if (adj || quiet) recalculateAdjacency();
     if (quiet) return m;

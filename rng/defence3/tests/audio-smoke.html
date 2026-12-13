@@ -4,7 +4,7 @@ const gameMode='killking',TICK_RATE=30,TILE=32;let gameTime=0,gameStarted=true,a
 let camera={x:-160,y:-160,zoom:1},viewW=320,viewH=320,renderDimensionMode='2d',renderer3dInstance=null;
 const offline=new OfflineAudioContext(2,48000*3,48000);window.AudioContext=function(){return offline;};
 window.fetch=()=>{throw Error('Unexpected audio download')};
-</script><script src="../src/audio_visual/audio.js"></script><script>
+</script><script src="../src/audio_visual/audio.js"></script><script src="audio-effects.js"></script><script>
 (async()=>{try{
 initAudio();if(!audioCtx)throw Error('Initialization failed');
 // Run silently with OfflineAudioContext. Open this page via the local server.

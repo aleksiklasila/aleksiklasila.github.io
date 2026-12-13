@@ -2,6 +2,23 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
+// Live game hooks must work without the offline effects engine.
+{
+    const calls = [];
+    const game = { TICK_RATE: 30, Jukebox: {
+        start() { calls.push('start'); },
+        applyVolume() { calls.push('volume'); },
+        stopLocal() { calls.push('stop'); }
+    }, AudioContext: class { constructor() { calls.push('effects'); } } };
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/audio_visual/audio.js'), 'utf8'), game);
+    game.initAudio();
+    game.startBackgroundMusic();
+    game.playSound('unit_death');
+    game.applyAudioSettings();
+    game.stopBackgroundMusic();
+    assert.deepEqual(calls, ['start', 'volume', 'stop']);
+    assert.doesNotMatch(fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8'), /audio-effects\.js/);
+}
 const source = fs.readFileSync(path.join(__dirname, '../src/audio_visual/jukebox.js'), 'utf8');
 function instance(host) {
     const nodes = new Map();

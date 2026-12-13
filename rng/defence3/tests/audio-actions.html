@@ -9,7 +9,7 @@ let nextLocalActionSeq=1;
 const ctx=new OfflineAudioContext(2,48000*7,48000);
 window.AudioContext=function(){return ctx};
 </script>
-<script src="../src/things/worker.js"></script><script src="../src/audio_visual/audio.js"></script>
+<script src="../src/things/worker.js"></script><script src="../src/audio_visual/audio.js"></script><script src="audio-effects.js"></script>
 <script>
 (async()=>{
     const actions=['setRallyMany','move','attackMove','queueUnit','setToggleMany','buyResearch'];
@@ -20,7 +20,10 @@ window.AudioContext=function(){return ctx};
         const stops=names.map((_,i)=>ctx.suspend(.3+i*.5)), rendering=ctx.startRendering();
         for(let i=0;i<names.length;i++){
             await stops[i];
-            if(i<actions.length) queueAction({action:names[i],enabled:true,targetX:42,targetY:25});
+            if(i<actions.length) {
+                const action={action:names[i],enabled:true,targetX:42,targetY:25};
+                if(queueAction(action)!==undefined)audioLocalOrder(action);
+            }
             else if(i<actions.length+2) playSound(names[i]);
             else playSound(names[i],0,0);
             await ctx.resume();

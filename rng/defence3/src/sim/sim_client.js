@@ -12,7 +12,7 @@
 //   sim_frame_world.js: structures, projectiles, players and globals, changed
 //   cells), buffers the page reads it from (as views) until the next frame
 //   arrives, and then hands back. The selection also gets detail records.
-// - Side effects (sounds, flashes, alerts, particles, combat effects) are
+// - Side effects (flashes, alerts, particles, combat effects) are
 //   replayed, then the per-tick page work runs (stats, win/defeat UI,
 //   visual visibility).
 // - Multiplayer: the worker's rolling state hash of each tick feeds the
@@ -72,7 +72,7 @@ function _simClientScriptUrls() {
         .filter(src => /\/src\//.test(src) && !/bootstrap\.js|sim_shadow\.js|sim_worker\.js|sim_client\.js/.test(src));
 }
 
-const SIM_CLIENT_WORKER_URL = './src/sim/sim_worker.js?v=20261213-sound3';
+const SIM_CLIENT_WORKER_URL = './src/sim/sim_worker.js?v=20261214-music';
 
 function _simClientCreate() {
     let c = {
@@ -1441,23 +1441,15 @@ function simClientStructGroupsAsk(m) {
     c.worker.postMessage({ type: 'structGroupsPack', perSlot: m.perSlot, fixed: m.fixed, cells: m.cells, minCap: m.minCap });
     return true;
 }
-const AUDIO_LISTEN_PAD = 8;
 function simClientNoteView(minGx, minGy, maxGx, maxGy) {
     const c = _simClient;
     if (!c || !c.active || !c.worker) return;
     const v = c.view || (c.view = [1, 0, 0, 0]), pad = 4;
     const r = [Math.floor(minGx) - pad, Math.floor(minGy) - pad, Math.ceil(maxGx) + pad, Math.ceil(maxGy) + pad];
-    // (The listening box too, in whole tiles, AUDIO_LISTEN_PAD more each side (the camera moves meanwhile): the worker
-    // sends no sound outside it, none positional when nothing is heard. In a whole-map battle ~330 sounds a tick were
-    // sent, decoded and dropped here, 0.2% of them heard.)
-    const L = typeof audioListenBox === 'function' ? audioListenBox() : null, silent = (typeof audioListenSilent === 'function' && audioListenSilent()) || (typeof audioEnabled !== 'undefined' && !audioEnabled);
-    const a = silent ? [1, 0, 0, 0] : L ? [Math.floor(L[0] / TILE) - AUDIO_LISTEN_PAD, Math.floor(L[1] / TILE) - AUDIO_LISTEN_PAD, Math.ceil(L[2] / TILE) + AUDIO_LISTEN_PAD, Math.ceil(L[3] / TILE) + AUDIO_LISTEN_PAD] : null;
-    const la = c.listen || null;
-    const listenSame = a === la || (a && la && Math.abs(a[0] - la[0]) < 2 && Math.abs(a[1] - la[1]) < 2 && Math.abs(a[2] - la[2]) < 2 && Math.abs(a[3] - la[3]) < 2);
-    if (listenSame && Math.abs(r[0] - v[0]) < 2 && Math.abs(r[1] - v[1]) < 2 && Math.abs(r[2] - v[2]) < 2 && Math.abs(r[3] - v[3]) < 2) return;
-    c.view = r; c.listen = a;
+    if (Math.abs(r[0] - v[0]) < 2 && Math.abs(r[1] - v[1]) < 2 && Math.abs(r[2] - v[2]) < 2 && Math.abs(r[3] - v[3]) < 2) return;
+    c.view = r;
     const e = TILE * 8;
-    c.worker.postMessage({ type: 'view', r: [r[0] * e, r[1] * e, (r[2] + 1) * e, (r[3] + 1) * e], a: a ? (a[0] > a[2] ? [1, 0, 0, 0] : [a[0] * TILE, a[1] * TILE, (a[2] + 1) * TILE, (a[3] + 1) * TILE]) : null });
+    c.worker.postMessage({ type: 'view', r: [r[0] * e, r[1] * e, (r[2] + 1) * e, (r[3] + 1) * e] });
 }
 // What the page watches: the selected units and structures (up to caps).
 function _simClientWatch() {
@@ -1546,10 +1538,9 @@ function _simClientReplayOne(e) {
 let visibilityRawFlat = null;
 // Rows of the worker's shared sight grid (by its id: sim_worker.js _simPostResult).
 const _simClientSightRows = { id: 0, epoch: -1, player: -1, rows: null, w: 0 };
-// What the page did as part of a tick: visuals, audio state and UI.
+// What the page did as part of a tick: visuals and UI.
 function _simClientPageTickWork(tick) {
     for (let i = particles.length - 1; i >= 0; i--) if (!particles[i].update()) particles.splice(i, 1);
-    _simClientLaserSound();
     // (The selection's dead: known from the frame's membership changes, no
     // pass over the selection each tick.)
     if (typeof selectionCompactDead === 'function') selectionCompactDead();
@@ -1594,37 +1585,6 @@ function _simClientPageTickWork(tick) {
         checkWinCondition();
         if (!gameOver) { gameOver = true; matchOverShow(); }
     }
-}
-
-// As gameTick does: the laser buzz follows the active laser nearest the view.
-// (The laser's string code, by the string table's version.)
-const _simLaserCode = { version: -1, n: -1, code: -1 };
-function _simClientLaserSound() {
-    let any = false, lx = 0, ly = 0, best = Infinity;
-    let cx = camera.x + viewW / camera.zoom / 2, cy = camera.y + viewH / camera.zoom / 2;
-    // From the structure table's columns: every tower through its view's
-    // getters each tick was a few ms and ~150 KB of garbage a second.
-    const F = _pageTables.s;
-    if (F && F.laser) {
-        const L = _simLaserCode;
-        if (L.version !== _pageFrameStringsVersion || L.n !== _pageFrameStrings.length) { L.version = _pageFrameStringsVersion; L.n = _pageFrameStrings.length; L.code = _pageFrameStrings.indexOf('laser'); }
-        const code = L.code, n = F.n, alive = F.alive, kind = F.kind, type = F.type, laser = F.laser, flags = F.flags, X = F.x, Y = F.y;
-        if (code > 0) for (let s = 0; s < n; s++) {
-            if (!alive[s] || kind[s] !== 0 || type[s] !== code || laser[s] !== 1 || (flags[s] & SIM_SF_UC)) continue;
-            any = true;
-            let dx = X[s] - cx, dy = Y[s] - cy, d2 = dx * dx + dy * dy;
-            if (d2 < best) { best = d2; lx = X[s]; ly = Y[s]; }
-        }
-        if (any) startLaserSound(lx, ly); else stopLaserSound();
-        return;
-    }
-    for (let t of towers) {
-        if (t.type !== 'laser' || t.laserState !== 1 || t.underConstruction) continue;
-        any = true;
-        let dx = t.x - cx, dy = t.y - cy, d2 = dx * dx + dy * dy;
-        if (d2 < best) { best = d2; lx = t.x; ly = t.y; }
-    }
-    if (any) startLaserSound(lx, ly); else stopLaserSound();
 }
 
 // ---- points where the page's network code reads or replaces the state ----

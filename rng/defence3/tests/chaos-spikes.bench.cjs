@@ -135,7 +135,7 @@ inst.eval(`__scratch.work={spawns:0,armySpawns:0,researchDeposits:0,collectorDep
  _depositResourceCollectorPayload=function(u,o,c){if(u.carryingValue>0&&c)__scratch.work[c.stockpileKey==='astar'?'astarDeposits':'collectorDeposits']++;return deposit.apply(this,arguments);};
  markConstructionComplete=function(t){if(t.underConstruction)__scratch.work.constructionCompleted++;return complete.apply(this,arguments);};
  destroyBuilding=function(){__scratch.work.destroyedStructures++;return destroy.apply(this,arguments);};
- if(typeof waiOutEvents==='function'){const events=waiOutEvents;waiOutEvents=function(n){for(let i=0;i<n;i++){
+ if(typeof waiOutEvents==='function'){_wai.traceTransfers=true;const events=waiOutEvents;waiOutEvents=function(n){for(let i=0;i<n;i++){
   const code=_wai.out[i*4];if(code===WAI_OUT_BUILT&&_wai.out[i*4+2]===0)__scratch.work.constructionCompleted++;
   if(code===WAI_OUT_SOUND_HEAL)__scratch.work.healerDeliveries++;
   if(code===WAI_OUT_SALVAGE)__scratch.work.salvagerReturns++;
@@ -296,7 +296,7 @@ if(workerPost){
  // looked up on this realm's global object. Live values.)
  for(const [k,get] of Object.entries(inst.eval('__scratch.W.get')))Object.defineProperty(globalThis,k,{get,configurable:true});
  inst.eval(`self.postMessage=()=>{};__scratch.W._simStubUi();
-  playSound=self._simRecordSound;recordDamageVisual=self._simRecordDamage;pushHostileDamageAlert=self._simRecordAlert;
+  recordDamageVisual=self._simRecordDamage;pushHostileDamageAlert=self._simRecordAlert;
   createExplosion=self._simRecordExplosion;createDirectedParticles=self._simRecordDirected;recordCombatFx=self._simRecordFx;
   {const RW=Worker;Worker=class{postMessage(){}terminate(){}};try{__scratch.presenting=simPresentationStart();}finally{Worker=RW;}}`);
  console.log('Worker post',JSON.stringify({presentation:inst.eval('!!__scratch.presenting')}));

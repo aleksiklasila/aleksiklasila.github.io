@@ -174,7 +174,6 @@ function _depositResourceCollectorPayload(u, owner, resourceCfg) {
     } else if (resourceCfg.stockpileKey === 'astar' && typeof recordAstarDelta === 'function') {
         recordAstarDelta(owner, amount, u, 'collect');
     }
-    if (owner === localPlayerId && resourceCfg.dropoffSound) playSound(resourceCfg.dropoffSound, u.x, u.y);
 }
 
 function _resourceCollectorAssignTarget(u, target, targetType, resourceCfg) {
@@ -2755,9 +2754,7 @@ function queueAction(action) {
     // Player input starts after loading ticks; admin commands have their own route.
     if (typeof matchInitializationBlocksInput === 'function' && matchInitializationBlocksInput()) { if (typeof matchInitializationHoldAction === 'function') matchInitializationHoldAction(action); return; }
     if (localDefeated && action && action.action !== 'resign') return;
-    const tick = _queueLocalAction(action);
-    if (tick !== undefined && typeof audioLocalOrder === 'function') audioLocalOrder(action);
-    return tick;
+    return _queueLocalAction(action);
 }
 // The host's administrative commands (HOST_ADMIN_ACTIONS: a leaving
 // player's team resigned): the match's, not the host's player's, so they go
@@ -2920,7 +2917,6 @@ const WAI_DECIDE_PER = 128, WAI_TAKE_ROUNDS = 16;
 const WAI_BATCH = 65536;
 // (A chunk's words in wai.ai and wai.a64: wai.rs wp_i32, wp_u64.)
 const _WAI_AI_W = per => 16 + per * 60, _WAI_A64_W = per => per * 54;
-const WAI_UNIT_SOUNDS = [null, 'salvager_work', 'salvage_collected', 'collector_work', 'astar_work', 'gold_collected', 'astar_collected'];
 // The class columns the kernel reads (wai.ctab: per class of data_state.js
 // _stAllCls, 1 + its index, WAI_CTAB_COLS.length words; wai.rs CT_*).
 const WAI_CTAB_COLS = ['c_markedForSalvage', 'c_stacks', 'c_level', 'c_queueEnabled', 'c__qN', 'c__qReq', 'c__qPaid', 'c__uc'];
@@ -3051,7 +3047,9 @@ function waiRun(list, n, take = null, mode = take ? 1 : 0) {
     P[7] = getWorkerIdleRetargetTicks(); P[8] = getWorkerIdleSearchTicks(); P[9] = WORKER_IDLE_BACKOFF_SECONDS * TICK_RATE;
     P[10] = _WORKER_TARGET_LOAD_TYPE_COUNT; P[11] = SNAP_REGION_TILES; P[12] = Math.ceil(GRID_W / SNAP_REGION_TILES);
     P[13] = _WORKER_WORK_TYPES.length; P[14] = V.rw; P[15] = V.rh; P[16] = V.np; P[17] = WORKER_WORK_REGION_TILES;
-    P[18] = spatialEpoch; P[19] = SIM_SEP_ABSENT; P[20] = 0; P[21] = localPlayerId; P[22] = _stAllIx.get(ResearchSpawner) || 0;
+    // WAI parameter 21 only selects the owner for sound output. Benchmarks
+    // use those records to count healer transfers. No owner matches in play.
+    P[18] = spatialEpoch; P[19] = SIM_SEP_ABSENT; P[20] = 0; P[21] = _wai.traceTransfers ? localPlayerId : -2147483648; P[22] = _stAllIx.get(ResearchSpawner) || 0;
     P[23] = MAX_THING_LEVEL + 1; P[24] = MAX_THING_LEVEL; P[25] = outCap; P[26] = workerReservedTiles.length; P[27] = V.length;
     P[28] = wsl ? wsl.length : 0; P[29] = np; P[30] = RESOURCE_FIXED_POINT_SCALE; P[31] = simWttCode('research');
     P[32] = Math.max(1, Math.round(Number(base.researcherDps) || 1)); P[33] = secondsToTicks(Math.max(0.01, Number(base.transferCooldown) || 0.01));
@@ -3155,28 +3153,6 @@ function waiRun(list, n, take = null, mode = take ? 1 : 0) {
     return cnt[0];
 }
 // Its out events, in their order (unit.js unitEventsRun, after the pass).
-// Ambient work sounds (presentation only): at most one a structure's tile and kind in cd ticks, by a fixed table of
-// (tile, kind) -> the tick it may sound again; a key that meets another's slot sounds anyway. (Was each structure's
-// object made and given a field, ~150 events a step at checker-200k.) At the tile's centre, as a structure's x / y.
-const _waiAmbK = new Int32Array(8192), _waiAmbT = new Int32Array(8192);
-function _waiAmbient(t, kind, name, cd) {
-    if (!(t >= 0) || t >= GRID_W * GRID_H) return;
-    const gx = t % GRID_W, gy = (t - gx) / GRID_W;
-    if (_ST.ctab && _ST.n === GRID_W * GRID_H ? _ST.ctab[t] === 0 : !getTileEntityRef(gx, gy)) return;
-    const key = t * 4 + kind + 1, h = Math.imul(key, 0x9e3779b1) >>> 19;
-    if (_waiAmbK[h] === key && gameTime < _waiAmbT[h] && _waiAmbT[h] - gameTime <= cd) return;
-    _waiAmbK[h] = key; _waiAmbT[h] = gameTime + cd;
-    playSound(name, gx * TILE + TILE * 0.5, gy * TILE + TILE * 0.5);
-}
-// (A unit's ambient sound by its id, the same table: a key below 0.)
-function _waiAmbientUnit(s, c, name, cd) {
-    if (!c.live[s]) return;
-    const key = -(c.id[s] * 4 + 2), h = Math.imul(key, 0x9e3779b1) >>> 19;
-    if (_waiAmbK[h] === key && gameTime < _waiAmbT[h] && _waiAmbT[h] - gameTime <= cd) return;
-    _waiAmbK[h] = key; _waiAmbT[h] = gameTime + cd;
-    const k = c.x instanceof Int32Array ? 0.125 : 1;
-    playSound(name, c.x[s] * k, c.y[s] * k);
-}
 // (The A* collected, summed by owner and unit type over a call's events: one log entry each, hud.js recordAstarDelta.)
 let _waiAstarAcc = new Float64Array(0);
 const _waiAstarUnit = { unitType: '' };
@@ -3196,19 +3172,13 @@ function waiOutEvents(m) {
             _wai.declined++;
             // (Its floor was looked at before the pass.)
             _unitWorkerEvent(u, c, a, b);
-        } else if (code === WAI_OUT_SOUND_RESEARCH) _waiAmbient(b, 0, 'research_tick', 12);
+        }
         else if (code === WAI_OUT_ARM) { const u = owners.at(a); if (u && !u.dead) simMoveTryArm(u); }
         else if (code === WAI_OUT_SALVAGE) { const e = simWtDecode(b, a); if (e && e._stT >= 0) { if (!salv) salv = structDestroyList(m); salv[ns++] = e._stT; } }
-        else if (code === WAI_OUT_SOUND_UNIT) { if (c.live[a]) { const k = c.x instanceof Int32Array ? 0.125 : 1; playSound(WAI_UNIT_SOUNDS[out[i * 4 + 3]], c.x[a] * k, c.y[a] * k); } }
         else if (code === WAI_OUT_MINE) _waiMineTaken(a, RESOURCE_TYPE_LIST[b], out[i * 4 + 3]);
         else if (code === WAI_OUT_MINE_GONE) _waiMineGone(a, RESOURCE_TYPE_LIST[b]);
         else if (code === WAI_OUT_ASTAR_LOG) { const o = c.owner[a], ty = c.upT ? c.upT[a] : -1; if (c.live[a] && o >= 0 && o < NPL) { _waiAstarAcc[o * NT + (ty >= 0 && ty < NT ? ty : 0)] += out[i * 4 + 3]; astar = true; } }
-        else if (code === WAI_OUT_SOUND_HEAL) {
-            if (a >= 0) _waiAmbient(a, 1, 'heal_tick', 12);
-            else if (b >= 0) _waiAmbientUnit(b, c, 'heal_tick', 12);
-        }
         else if (code === WAI_OUT_BUILT) _waiBuilt(a, b, out[i * 4 + 3]);
-        else if (code === WAI_OUT_SOUND_BUILD) _waiAmbient(a, 2, 'builder_work', 10);
         else if (code === WAI_OUT_CLEAR_ROUTE) { const u = owners.at(a); if (u) { u.pathIsFallbackAstar = false; u._pendingPathTarget = null; } }
     }
     if (astar && typeof recordAstarDelta === 'function') for (let o = 0; o < NPL; o++) for (let ty = 0; ty < NT; ty++) {
@@ -3309,7 +3279,7 @@ function _waiOwnStats(u, c, s) {
 }
 // A builder's work done at tile t (wai.rs b_work, its state written there:
 // p_complete, p_upgraded, p_refresh): 0 built, 1 upgraded to level v, 2
-// stacked (v: any). The hooks of systems not yet tables, sounds, adjacency.
+// stacked (v: any). The hooks of systems not yet tables and adjacency.
 function _waiBuilt(at, kind, v) {
     const t = getTileEntityRef(at % GRID_W, Math.floor(at / GRID_W));
     if (!t) return;
@@ -3320,12 +3290,10 @@ function _waiBuilt(at, kind, v) {
         // joins its group; recalculated once after the pass's events.)
         structCompleteHooks(t);
         _wai.adjDue = true;
-        if (t.owner === localPlayerId) playSound('build_complete', t.x, t.y);
         return;
     }
     if (kind === 1) {
         if (typeof upkeepThingDirty === 'function') upkeepThingDirty(t);
-        if (t.owner === localPlayerId) playSound('upgrade_complete', t.x, t.y);
     }
     if (kind === 2 && !v) return;
     if (t.updateTextCache) t.updateTextCache(); else updateItemTextCache(t);

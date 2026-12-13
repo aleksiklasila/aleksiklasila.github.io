@@ -9,12 +9,14 @@ const args=new URLSearchParams(location.search);
 let seed=Number(args.get('seed'))||1234;
 const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
 const pick=list=>list[Math.floor(random()*list.length)];
-const ctx=new OfflineAudioContext(2,48000*12,48000);
+// Keep the first ten seconds identical to the comparison clip's workload.
+const ticks=args.has('full')?360:200;
+const ctx=new OfflineAudioContext(2,48000*(ticks/20+2),48000);
 window.AudioContext=function(){return ctx};
 </script>
 <script src="audio-preview.js"></script>
 <script src="audio-spectrum.js"></script>
-<script src="../src/audio_visual/audio.js"></script>
+<script src="../src/audio_visual/audio.js"></script><script src="audio-effects.js"></script>
 <script>
 (async()=>{
     const timer=setInterval(()=>{},1);
@@ -23,13 +25,13 @@ window.AudioContext=function(){return ctx};
         const slider=document.querySelector('input');
         const combat=Object.keys(AUDIO_WORLD).filter(k=>!_audioWork.has(k)&&k!=='spawn_batch');
         const work=[..._audioWork], actions=['move','setRallyMany','attackMove','queueUnit','resizeUnitGroup','buyResearch','setToggleMany'];
-        const stops=Array.from({length:201},(_,i)=>ctx.suspend(.05+i*.05));
+        const stops=Array.from({length:ticks+1},(_,i)=>ctx.suspend(.05+i*.05));
         const rendered=ctx.startRendering();
         let voices=0,events=0;
         for(let i=0;i<stops.length;i++){
             await stops[i];
             gameTime+=2;
-            if(i===200){stopBackgroundMusic();await ctx.resume();break}
+            if(i===ticks){stopBackgroundMusic();await ctx.resume();break}
             const busy=i>=80&&i<170;
             if(i%40===20)slider.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));
             if(i%40===35)slider.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}));
@@ -48,7 +50,7 @@ window.AudioContext=function(){return ctx};
             events+=burst;
             if(i===93)playSound('alert_damage',0,0);
             if(i===130)playSound('alert_king_damage',0,0);
-            if(i===188)playSound(pick(['victory','defeat','king_lost']));
+            if(i===ticks-12)playSound(pick(['victory','defeat','king_lost']));
             audioCameraUpdate(i*50);
             voices=Math.max(voices,_activeAudioVoices.size);
             await ctx.resume();
@@ -66,13 +68,13 @@ window.AudioContext=function(){return ctx};
                     sum+=d[j]*d[j];
                 }
                 const rms=Math.sqrt(sum/1200);
-                if(i>24000&&i<480000){low=Math.min(low,rms);high=Math.max(high,rms);jump=Math.max(jump,Math.abs(rms-prev))}
+                if(i>24000&&i<ticks*2400){low=Math.min(low,rms);high=Math.max(high,rms);jump=Math.max(jump,Math.abs(rms-prev))}
                 prev=rms;
             }
         }
         const report=[events,voices,peak,step,low,high,jump].map(n=>+n.toFixed(5)).join(' ');
-        if(args.has('preview')){audioPreview(mix);return}
-        if(!(peak<.32&&step<.025&&low>.001&&high<.125&&jump<.055&&voices<=6&&!_activeAudioVoices.size))
+        if(args.has('preview')){audioPreview(mix,ticks/20);return}
+        if(!(peak<.32&&step<.025&&low>.001&&high<.125&&jump<.026&&voices<=6&&!_activeAudioVoices.size))
             throw Error(report+' remaining '+_activeAudioVoices.size);
         const bands=audioSpectrum(mix.getChannelData(0),mix.getChannelData(1),ctx.sampleRate);
         // Reference bands measured by audio-spectrum.js. Allow action-dependent variation.

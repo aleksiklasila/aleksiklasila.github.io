@@ -49,20 +49,8 @@ assert.match(renderer3d, /let equipmentYaw = humanoid \? Math\.PI \* \.5 : 0/);
 assert.match(renderer3d, /part\(x, y, z, sx, sy, sz, surface, joint, pivot, taper, equipmentYaw\)/);
 assert.match(renderer3d, /wp\(\.47,\.71,\.16,\.21,\.66,\.055,1,handJoint,handPivot,\.18\)/);
 
-for (const cue of ['attack_swing', 'attack_cast', 'collector_work', 'astar_work', 'salvager_work']) {
-    assert.match(audio, new RegExp(`${cue}: \\[`), `${cue} needs a procedural recipe`);
-}
-for (const weaponCue of ['weapon_sword', 'weapon_axe', 'weapon_hammer', 'weapon_daggers']) {
-    assert.match(audio, new RegExp(`${weaponCue}: \\[`));
-}
-// (The kernels' attacks sound where their looks are replayed: unit.js simHitLooksReplay, from k_hit_looks' records.)
-assert.match(unit, /playSound\(code >= 1 && code <= 4 \|\| style === 'laser' \? 'attack_cast' : 'attack_swing', ax, ay, tn\)/);
-// (Workers' sounds: the worker kernel's sound events, wasm/src/wai.rs
-// OUT_SOUND_UNIT, played by worker.js through WAI_UNIT_SOUNDS.)
-const wai = read('wasm/src/wai.rs');
-assert.match(worker, /const WAI_UNIT_SOUNDS = \[null, 'salvager_work', 'salvage_collected', 'collector_work', 'astar_work'/);
-assert.match(worker, /playSound\(WAI_UNIT_SOUNDS\[/);
-assert.match(wai, /if rz == 1 \{ SND_ASTAR_WORK \} else \{ SND_COLLECTOR_WORK \}/);
-assert.match(wai, /OUT_SOUND_UNIT, q as i32, 0, SND_SALVAGER_WORK/);
-
-console.log('PASS: 3D profession/attack animations and their shared audio cues are wired.');
+// Combat animations still replay while gameplay audio stays disconnected.
+assert.match(unit, /recordUnitAttackFxBy\(style, tn, aid/);
+assert.doesNotMatch(unit + worker, /playSound\(/);
+assert.doesNotMatch(audio, /AudioContext/);
+console.log('PASS: 3D profession and attack animations are independent of audio effects.');

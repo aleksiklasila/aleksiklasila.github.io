@@ -141,7 +141,6 @@ function laserBeamsTick() {
         }
     }
     _structHitsAfter(K, (b, tb, dmg) => { const own = M.bown[b]; pushHostileDamageAlert(tb, dmg, own); recordDamageVisual(tb, dmg, own); if (simStepCrosses(0, 10)) createExplosion(tb.x, tb.y, "#f84", 1); });
-    if (M.out[1] && simStepCrosses(0, 40)) { const tl = M.ba[M.border[0]], gx = tl % GRID_W; playSound('laser_tick', gx * TILE + TILE / 2, ((tl - gx) / GRID_W) * TILE + TILE / 2); }
 }
 const _laserReportP = new Float64Array(8), _laserStructP = new Float64Array(24), _laserScanP = new Float64Array(8);
 // (The beam scan on the helpers from this many beams; at most this many jobs.)
@@ -487,7 +486,6 @@ function towersTick() {
         else { const gx = g % GRID_W; tx = gx * TILE + TILE / 2; ty = (g - gx) / GRID_W * TILE + TILE / 2; }
         // (A volley: src -shots, dst the unit's id or 0: effects3d.js _fxVolley.)
         recordCombatFx(COMBAT_FX.MUZZLE, A.qx[q], A.qy[q], tx, ty, name, -Math.max(1, A.shots[q] | 0), id);
-        playSound('shoot_' + name, A.qx[q], A.qy[q]);
     }
     if (fc[1] > 0 && typeof simPresentTowerAngles === 'function') simPresentTowerAngles(ftile, fang, fc[1]);
 }

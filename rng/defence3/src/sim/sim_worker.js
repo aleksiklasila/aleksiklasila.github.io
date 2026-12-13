@@ -113,7 +113,7 @@ function _simError(where, err, tick) {
     _simPost(m);
 }
 
-// ---- side effects the page replays (sounds, flashes, alerts, particles, fx) ----
+// ---- side effects the page replays (flashes, alerts, particles, fx) ----
 // Packed into one Float64Array a tick, sent with its strings: [op, argc,
 // then argc (tag, value) pairs]. Tags: 0 number, 1 string (its index in the
 // tick's strings), 2 null, 3 undefined, 4 unit (id), 5 structure (gx * 65536
@@ -138,7 +138,6 @@ function _simEvVal(E, v) {
     return true;
 }
 // One event: its letter and up to 8 values (refs: a unit or a structure).
-const _simListen = [-Infinity, -Infinity, Infinity, Infinity];
 // (World pixels within the page's view as it sent it, unit.js simLookView in eighths of a pixel; none sent: in.)
 function _simInView(x, y) {
     const V = simLookView;
@@ -207,7 +206,7 @@ function _simRef(e) {
 
 // Hooks that only drive sound, visuals or UI: recorded for the page or dropped.
 function _simStubUi() {
-    for (let name of ['startLaserSound', 'stopLaserSound', 'initAudio', 'startBackgroundMusic',
+    for (let name of ['initAudio', 'startBackgroundMusic',
         'applyAudioSettings', 'updateInfoPanel', 'updateHUD', 'requestBuildMenuRefresh', 'updateBuildMenu', 'updateControlGroupBar',
         'queueRenderFrame', 'queueSimulationFrame', 'startMainThreadLoops', 'invalidateStaticLayerCache', 'clearRendererTransientVisualCaches',
         'commitStaticCaches', '_requestStaticCacheCommit', 'showGameOver', 'renderGameGraph', 'setResearchPopupOpen', 'showUiBanner',
@@ -222,15 +221,12 @@ function _simStubUi() {
     self.hostBroadcastMatchResult = () => { };
     // (The hits' looks go to the page as records with the step's result: unit.js SIM_LOOKS_DEFER.)
     try { self.eval('SIM_LOOKS_DEFER = true'); } catch { }
-    // (The page drops what it would not play or draw: a sound outside where it hears, an explosion's or a burst's
-    // particles outside its view (both sent with 'view'). Nothing here is the simulation's state.)
-    self._simRecordSound = (type, x, y, sub) => { if (Number.isFinite(x) && Number.isFinite(y) && !(x >= _simListen[0] && x <= _simListen[2] && y >= _simListen[1] && y <= _simListen[3])) return; _simEv('s', 4, type, x, y, sub === undefined ? '' : sub); };
     self._simRecordDamage = (target, amount, owner) => { if (SIM_DAMAGE_FLASH && _simIsRef(target)) _simEv('d', 3, target, amount, owner === undefined ? null : owner); };
     self._simRecordAlert = (target, dmg, owner) => { if (_simIsRef(target)) _simEv('h', 3, target, dmg, owner); };
     self._simRecordExplosion = (x, y, c, n) => { if (!_simInView(x, y)) return; _simEv('x', 4, x, y, c, n); };
     self._simRecordDirected = (fx, fy, tx, ty, c, n) => { if (!_simInView(fx, fy) && !_simInView(tx, ty)) return; _simEv('p', 6, fx, fy, tx, ty, c, n); };
     self._simRecordFx = (kind, x0, y0, x1, y1, style, src = 0, dst = 0) => { _simEv('f', 8, kind, x0, y0, x1, y1, style === undefined ? null : style, src | 0, dst | 0); };
-    for (let [name, rec] of [['playSound', '_simRecordSound'], ['recordDamageVisual', '_simRecordDamage'], ['pushHostileDamageAlert', '_simRecordAlert'],
+    for (let [name, rec] of [['recordDamageVisual', '_simRecordDamage'], ['pushHostileDamageAlert', '_simRecordAlert'],
         ['createExplosion', '_simRecordExplosion'], ['createDirectedParticles', '_simRecordDirected'], ['recordCombatFx', '_simRecordFx']]) {
         try { self.eval(name + ' = self.' + rec); } catch { }
     }
@@ -341,8 +337,6 @@ self.onmessage = (ev) => {
         } else if (msg.type === 'view') {
             // (The page's view: its hits' looks first, unit.js.)
             if (Array.isArray(msg.r) && msg.r.length === 4 && typeof simLookView !== 'undefined') for (let i = 0; i < 4; i++) simLookView[i] = msg.r[i] | 0;
-            // (Where the page hears (world pixels; x0 > x1: nothing positional), null: everything.)
-            if (Array.isArray(msg.a) && msg.a.length === 4) { for (let i = 0; i < 4; i++) _simListen[i] = +msg.a[i]; } else { _simListen[0] = -Infinity; _simListen[1] = -Infinity; _simListen[2] = Infinity; _simListen[3] = Infinity; }
         } else if (msg.type === 'inflate') {
             // (Not in the tick stream: a guest's gzipped patch made text on the gzip worker while ticks run.)
             _simInflate(msg);

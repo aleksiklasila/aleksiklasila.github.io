@@ -40,7 +40,7 @@ const metrics=`__scratch.stressWork={spawns:0,armySpawns:0,researchDeposits:0,co
  // Count the real kernel transfers and completion events; these no longer
  // pass through the historical JavaScript worker callbacks.
  {const run=waiRun,keys=['researchDeposits','collectorDeposits','astarDeposits'];waiRun=function(){const was=keys.map(k=>_wai[k]||0);const r=run.apply(this,arguments);keys.forEach((k,j)=>{__scratch.stressWork[k]+=(_wai[k]||0)-was[j];});return r;};}
- {const events=waiOutEvents;waiOutEvents=function(n){const out=_wai.out;for(let i=0;i<n;i++){
+ {_wai.traceTransfers=true;const events=waiOutEvents;waiOutEvents=function(n){const out=_wai.out;for(let i=0;i<n;i++){
   const code=out[i*4];if(code===WAI_OUT_BUILT&&out[i*4+2]===0)__scratch.stressWork.constructionCompleted++;
   if(code===WAI_OUT_SOUND_HEAL)__scratch.stressWork.healerDeliveries++;
   if(code===WAI_OUT_SALVAGE)__scratch.stressWork.salvagerReturns++;

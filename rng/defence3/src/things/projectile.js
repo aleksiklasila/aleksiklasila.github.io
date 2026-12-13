@@ -131,7 +131,6 @@ function projectilesAdvance() {
         const s = P.look[i], type = projTypeName(A.tt[s]), x = A.x[s], y = A.y[s];
         recordCombatFx(COMBAT_FX.IMPACT, A.sx[s], A.sy[s], x, y, type);
         createExplosion(x, y, (A.ev[s] & 15) === 1 ? (A.ty[s] === 1 ? 'orange' : A.ty[s] === 2 ? '#4af' : A.ty[s] === 7 ? '#fd0' : '#fff') : '#f84', 4);
-        playSound('impact', x, y, type);
     }
     if (H[5] > 0) _projStructHits(H[5]);
     P.unitHits = H[4];
