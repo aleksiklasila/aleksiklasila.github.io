@@ -13,8 +13,8 @@ function createUiSettingsSnapshot() {
     let ui = {};
     if (Number.isFinite(levelVisibilityMode)) ui.levelVisibilityMode = Math.floor(levelVisibilityMode);
     if (Number.isFinite(renderRangeMode)) ui.renderRangeMode = Math.floor(renderRangeMode);
-    // (Range overlays are off by default now: a mode saved before this
-    // version is not restored, see loadUiSettingsFromStorage.)
+    // (A mode saved before RENDER_RANGE_SETTINGS_VER is not restored, see
+    // loadUiSettingsFromStorage; the default is All things.)
     ui.renderRangeVer = RENDER_RANGE_SETTINGS_VER;
     ui.renderRangeAllTeam = renderRangeAllTeam;
     ui.renderRangeSeeThrough = renderRangeSeeThrough;
