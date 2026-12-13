@@ -4,7 +4,7 @@
     // (SIM_SF_RESEARCH_TASK). A unit's is 65536 (SIM_UF_GHOST).
     const STRUCT_GHOST_FLAG = 4194304;
     const COLUMN_BAKE_WORKER_URL = typeof document !== 'undefined' && document.currentScript?.src
-        ? new URL('renderer3d-lod-worker.js?v=20261213-mc',document.currentScript.src).href : null;
+        ? new URL('renderer3d-lod-worker.js?v=20261213-pc',document.currentScript.src).href : null;
     // (Bake workers at once: each has its own offscreen WebGL context.)
     const COLUMN_BAKE_WORKERS = Math.max(1, Math.min(6, ((typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4) >> 1));
     // (noWait: its status not asked now, which waits for the compile: the program's link reports it.)
@@ -3757,6 +3757,7 @@
                 layout(location=0) out vec4 outColor;
                 layout(location=1) out vec4 outPackedDepth;
                 void main() {
+                    if (uCoverageFade > 2.5 && vSurface != 4) discard;
                     // vTrim is the functional color used by the 2D sprite (farm
                     // yellow, builder green, etc.); vColor identifies the owner.
                     // Lift dark palettes without replacing their hue with white.
@@ -3764,6 +3765,7 @@
                     vec3 typeColor = vTrim * max(1.0, .62 / max(peak, .01));
                     // Keep 2D's type colors on the body and owner colors on trim.
                     vec3 base = typeColor;
+                    float panelCover = 1.;
                     if (vSurface == 1) base = mix(mix(vec3(.055,.065,.08), typeColor, .12), mix(vec3(.76,.84,.92), typeColor, .20), uIsFlying);
                     else if (vSurface == 2) base = vColor;
                     else if (vSurface == 3) base = vec3(.48,.94,1.0);
@@ -3807,7 +3809,17 @@
                             vec2 gx = dFdx(vUv) * ts, gy = dFdy(vUv) * ts;
                             float bias = min(0., 3. - .5 * log2(max(max(dot(gx, gx), dot(gy, gy)), 1e-8)));
                             texel = uUseAtlas > .5 ? texture(uAtlas, vec3(vUv, vLayer), bias) : texture(uTopTexture, vUv, bias);
-                            if (texel.a < .5) discard;
+                            // (uCoverageFade: the MSAA scene, alpha to coverage on. A panel covers its share of the
+                            // pixel's samples: a cut at a half decided whole pixels, and a far panel's thin transparent
+                            // margins, a fraction of a pixel, went through as whole black pixels at random (the ground in
+                            // the model's shadow under them), dashed lines across a far field of mines.)
+                            // (2 and 3: the LOD worker's bake in two passes, the panels' covered texels with the
+                            // model, then their partly covered ones blended over it, premultiplied: the far picture
+                            // keeps a panel's coverage in its colour and alpha. renderer3d-lod-worker.js bakeBatch.)
+                            if (uCoverageFade > 2.5) { if (texel.a < .02 || texel.a >= .99) discard; panelCover = texel.a; }
+                            else if (uCoverageFade > 1.5) { if (texel.a < .99) discard; }
+                            else if (uCoverageFade > .5) { if (texel.a < .02) discard; panelCover = texel.a; }
+                            else if (texel.a < .5) discard;
                             base = texel.rgb / texel.a;
                         }
                     }
@@ -3825,7 +3837,7 @@
                     float light = vLight < 0.0 ? -vLight - 1.0 : vLight;
                     float memoryShade = vLight < 0.0 ? mix(.55, 1.0, smoothstep(.14, .74, light)) : 1.0;
                     float fog = (1.0 - pow(1.0-clamp(light,0.0,1.0),1.3)*.42) * memoryShade;
-                    outColor = vec4(shaded * fog,vAlpha);
+                    outColor = uCoverageFade > 2.5 ? vec4(shaded * fog * panelCover, panelCover) : vec4(shaded * fog,vAlpha * panelCover);
                     vec4 depth = fract(gl_FragCoord.z * vec4(16777216.0,65536.0,256.0,1.0));
                     outPackedDepth = depth - depth.xxyz * vec4(0.0,1.0/256.0,1.0/256.0,1.0/256.0);
                 }
@@ -4008,7 +4020,10 @@
                     color = uSColors[oi];
                     alpha = 1.; moveAmount = 0.; phaseIn = 0.;
                     trim = uSTint;
-                    float lit = remembered ? .14 : min(1., vis / uSLightNorm);
+                    // (Full visibility: fully lit, as the close models and the sprites have it. vis is 1 there, not
+                    // a light count: divided by the light range (6) it lit every middle model at 1/6, ~67% of the
+                    // close tier's brightness, a dark band between the close models and the far sprites.)
+                    float lit = remembered ? .14 : uSFull != 0 ? 1. : min(1., vis / uSLightNorm);
                     light = remembered ? -1. - lit : lit;
                     atlasLayer = uSLayers[oi];
                     statusLayer = uSStatus;
@@ -6823,7 +6838,10 @@
             // Resolve model fades through MSAA coverage instead of crawling
             // screen-space noise. The full sprite remains underneath the model.
             // The depth-only shadow target is single-sampled.
-            const coverageFade = false;
+            // (The MSAA scene: a panel's partial alpha becomes sample coverage, see the fragment shader. Not the
+            // single-sampled shadow map, nor a blended draw, whose alpha blends.)
+            const coverageFade = kind && !!this.sceneSamples && Defence3Renderer3D.panelCoverage !== false
+                && this.sceneDrawBuffers !== SHADOW_DRAW_BUFFERS && !gl.isEnabled(gl.BLEND);
             gl.useProgram(structGroup ? this.figureStructProgram : slotGroup ? this.figureSlotProgram : kind ? this.figureProgram : this.texturedCubeProgram);
             if (slotGroup) this._cmSlotUniforms(slotGroup, uniforms);
             if (structGroup) this._cmStructUniforms(structGroup, uniforms);
@@ -8636,7 +8654,7 @@
                     uniform vec3 uEye;
                     uniform highp sampler2D uClaim, uClaimSum;
                     uniform int uClaimSumOn;
-                    uniform float uClaimMaxPx, uOneViewPx, uClaimCellPx, uGlobalViewPx, uFarGrow, uViewRemap, uViewSharp;
+                    uniform float uClaimMaxPx, uOneViewPx, uClaimCellPx, uGlobalViewPx, uFarGrow, uViewRemap, uViewSharp, uStructPad;
                     ${CLAIM_HASH_GLSL}
                     ${STRUCT_MID_GLSL}
                     out vec4 vColor;
@@ -8947,6 +8965,7 @@
                             float growEnd = uFlat > .5 ? (uStructure != 0 ? 8. : 20.) : 14.;
                             float grow = 1. + uFarGrow * share * (1. - smoothstep(3., growEnd, px0));
                             vSpriteExtent = min(vSpriteExtent * grow, vec2(uPointMax - 2.));
+                            if (uFlat < .5 && uStructure != 0) vSpriteExtent = min(vSpriteExtent + uStructPad * uPixelRatio * (1. - smoothstep(6., 10., px0)), vec2(uPointMax - 2.));
                         }
                         vSpriteSize = max(vSpriteExtent.x,vSpriteExtent.y);
                         // (A sprite of a few pixels: one pixel of margin, not two;
@@ -9030,10 +9049,10 @@
                     uniform float uYaw, uPitch, uTime;
                     uniform highp sampler2DArray uSprites,uAnimSprites;
                     uniform float uAnimGrid,uAtlasPixels,uAnimPixels;
-                    uniform float uAtlasGrid, uFlat, uCoverageFade;
+                    uniform float uAtlasGrid, uFlat, uCoverageFade, uStructEdge, uStructCore, uStructFrameAA;
                     uniform bool uBlendBakedViews;
                     uniform int uBakedSampling;
-                    uniform vec2 uSpriteMip;
+                    uniform vec2 uSpriteMip, uStructMip;
                     out vec4 color;
                     vec4 sampleViewMip(vec2 origin,float cellSize,float pixels,vec2 coord,float mip) {
                         if (uFlat < .5 && uBakedSampling == 2) {
@@ -9061,14 +9080,15 @@
                         if (uFlat < .5 && uBakedSampling != 0)
                             return sampleViewMip(origin,cellSize,pixels,coord,0.);
                         dx*=cellSize/pixels;dy*=cellSize/pixels;
-                        float maxMip=min(5.,log2(cellSize)-2.);
+                        bool structMip = uStructure != 0 && uFlat < .5;
+                        float maxMip=min(5.,log2(cellSize)-2.+(structMip?uStructMip.x:0.));
                         float a=dot(dx,dx),b=dot(dx,dy),c=dot(dy,dy);
                         float major=.5*(a+c+sqrt((a-c)*(a-c)+4.*b*b)),minor=max(a*c-b*b,0.)/max(major,1e-12);
                         // (uSpriteMip.x: the footprint between its long axis (0) and the mean of both (1). Tilted, a
                         // picture's texels are foreshortened one way: the long axis alone blurred the other, a small
                         // body's owner colour mixed into its sides. .y: a bias.)
                         float footprint=sqrt(mix(major,sqrt(major*minor),uSpriteMip.x));
-                        float mip=clamp(log2(max(1.,footprint*pixels))+uSpriteMip.y,0.,maxMip);
+                        float mip=clamp(log2(max(1.,footprint*pixels))+uSpriteMip.y+(structMip?uStructMip.y:0.),0.,maxMip);
                         // Each mip has its own half-texel border. Clamping both
                         // to ceil(mip)'s border collapsed the finer image to its
                         // centre before it had faded out, creating bright blocks
@@ -9124,7 +9144,18 @@
                         // anchored to the unrounded centre/extent stay stable
                         // during subpixel camera movement and continuous zoom.
                         vec2 coord = (gl_FragCoord.xy-vSpriteCenter)*vec2(1.,-1.)/vSpriteExtent+.5;
-                        if (any(lessThan(coord,vec2(0.))) || any(greaterThan(coord,vec2(1.)))) discard;
+                        // (3D structures: their frame's edges antialiased, the share of the pixel inside it, half a pixel
+                        // in and out. A frame is its model's bounds, a hair under a tile: a far field's frames left strips
+                        // a fraction of a pixel wide between them, and the pixels whose centres fell in one showed the
+                        // shadowed ground whole, black dashes. Grown to cover them, the pictures went brighter.)
+                        float frameCover = 1.;
+                        if (uFlat < .5 && uStructEdge > .5 && uStructFrameAA > .5) {
+                            vec2 outside = (abs(coord - .5) - .5) * vSpriteExtent;
+                            vec2 cover = clamp(.5 - outside, 0., 1.);
+                            frameCover = cover.x * cover.y;
+                            if (frameCover <= 0.) discard;
+                            coord = clamp(coord, vec2(0.), vec2(1.));
+                        } else if (any(lessThan(coord,vec2(0.))) || any(greaterThan(coord,vec2(1.)))) discard;
                         if (uFlat < .5) {
                             // Every depth belongs to this exact screen ray. Moving
                             // along the camera's forward vector changes the projected
@@ -9229,7 +9260,37 @@
                             if (vHeld > .5) sprite.a = max(sprite.a, dotAlpha);
                             sprite.a = mix(sprite.a, max(sprite.a, dotAlpha), vSolid);
                         }
-                        if (uFlat < .5) {
+                        if (uFlat < .5 && uStructEdge > .5) {
+                            // 3D structures in two passes (drawFrameColumns): the picture's core (alpha a half or
+                            // more) opaque, its depth written; then its soft edges (under a half) blended over what is
+                            // there, depth tested, not written. A field's gaps and its tiles' edges blend to their
+                            // coverage, the two half covered sides of a shared edge together. (A cut per pixel, the 4x4
+                            // ordered one below 8 px or the half one above, made a far field of mines a speckle and its
+                            // sub-pixel gaps broken dark lines that crawled as the camera moved, ground through the field.)
+                            sprite.a *= frameCover;
+                            if (uStructEdge < 1.5 ? sprite.a < uStructCore : sprite.a >= uStructCore || sprite.a < .01) discard;
+                            if (vColor.a < 1.) {
+                                ivec2 p = ivec2(gl_FragCoord.xy) & ivec2(3);
+                                int rank = ((p.x & 1) ^ (p.y & 1)) * 8 + (p.y & 1) * 4
+                                    + (((p.x >> 1) & 1) ^ ((p.y >> 1) & 1)) * 2 + ((p.y >> 1) & 1);
+                                if (vColor.a <= (float(rank) + .5) / 16.) discard;
+                            }
+                            color = vec4(sprite.rgb*vLight, uStructEdge < 1.5 ? 1. : sprite.a);
+                        } else if (uFlat < .5 && uStructure != 0 && uCoverageFade > .5) {
+                            // 3D structures with MSAA: the picture's alpha is its coverage of the pixel, given to
+                            // the samples (alpha to coverage, drawFrameColumns), resolved into the average of the
+                            // structure and what shows between. (A cut per pixel, the 4x4 ordered one below 8 px or
+                            // the half one above, made a far field of mines a speckle and the sub-pixel gaps between
+                            // them broken dark lines that crawled as the camera moved, ground through the field.)
+                            if (sprite.a < .02) discard;
+                            if (vColor.a < 1.) {
+                                ivec2 p = ivec2(gl_FragCoord.xy) & ivec2(3);
+                                int rank = ((p.x & 1) ^ (p.y & 1)) * 8 + (p.y & 1) * 4
+                                    + (((p.x >> 1) & 1) ^ ((p.y >> 1) & 1)) * 2 + ((p.y >> 1) & 1);
+                                if (vColor.a <= (float(rank) + .5) / 16.) discard;
+                            }
+                            color = vec4(sprite.rgb*vLight,clamp(sprite.a,0.,1.));
+                        } else if (uFlat < .5) {
                             // Baked bodies are opaque. Alpha marks the silhouette,
                             // not a translucent surface that needs depth sorting.
                             // A small sprite's alpha is its coverage of the pixel (a
@@ -9265,7 +9326,7 @@
                         }
                     }`);
                 this.columnUniforms = {};
-                for (const n of ['AtlasPixels','AnimPixels','AnimGrid','AnimSprites','AnimMeta','ViewProjection','InverseViewProjection','Alpha','Tile','Scale','PixelRatio','Flat','LightNorm','Structure','Full','Player','Colors','OwnerLayers','Visibility','Detail','DetailS','DetailMask','Styles','Meta','Sprites','AtlasGrid','StyleWidth','Yaw','Pitch','Time','HeightScale','PointMax','Viewport','Eye','CoverageFade','BlendBakedViews','BakedSampling','SpriteMip','TeamOnly','Debug','Claim','ClaimMaxPx','OneViewPx','ClaimCellPx','GlobalViewPx','ClaimSum','ClaimSumOn','FarGrow','ViewTurn','ViewRemap','ViewSharp','SelVP','SelView','SelMidPx','SelCss']) this.columnUniforms[n] = gl.getUniformLocation(this.columnProgram,'u'+n);
+                for (const n of ['AtlasPixels','AnimPixels','AnimGrid','AnimSprites','AnimMeta','ViewProjection','InverseViewProjection','Alpha','Tile','Scale','PixelRatio','Flat','LightNorm','Structure','Full','Player','Colors','OwnerLayers','Visibility','Detail','DetailS','DetailMask','Styles','Meta','Sprites','AtlasGrid','StyleWidth','Yaw','Pitch','Time','HeightScale','PointMax','Viewport','Eye','CoverageFade','BlendBakedViews','BakedSampling','SpriteMip','TeamOnly','Debug','Claim','ClaimMaxPx','OneViewPx','ClaimCellPx','GlobalViewPx','ClaimSum','ClaimSumOn','FarGrow','StructPad','StructEdge','StructCore','StructMip','StructFrameAA','ViewTurn','ViewRemap','ViewSharp','SelVP','SelView','SelMidPx','SelCss']) this.columnUniforms[n] = gl.getUniformLocation(this.columnProgram,'u'+n);
                 this.columnStores = [{},{}];
                 this.columnVisibilityTexture = createTexture(gl);
             }
@@ -9910,6 +9971,7 @@
             gl.uniform1i(U.Claim,13);gl.uniform1f(U.ClaimMaxPx,0);gl.uniform1i(U.ClaimSum,14);gl.uniform1i(U.ClaimSumOn,0);
             gl.uniform1f(U.GlobalViewPx,Defence3Renderer3D.globalViewPx||0);
             gl.uniform1f(U.FarGrow,Defence3Renderer3D.farGrow||0);
+            
             gl.uniform1f(U.ViewTurn,Defence3Renderer3D.viewTurn??1);
             gl.uniform1f(U.ViewRemap,Defence3Renderer3D.viewRemap??1);
             gl.uniform1f(U.ViewSharp,Defence3Renderer3D.viewSharpen??3);
@@ -9955,12 +10017,29 @@
                     }
                 } else { gl.disableVertexAttribArray(10); gl.vertexAttrib1f(10,0); S.maskVersion=-1; }
                 gl.uniform1i(U.Structure,structure?1:0);
+                // (3D structures: two passes, core then blended edges (structEdges 'blend', the default); 'a2c': alpha to
+                // coverage with MSAA; 'cut': one cut per pixel. See the fragment shader.)
+                const edges = !structure || snapshot.flat2d ? null : Defence3Renderer3D.structEdges || 'blend';
+                if (!snapshot.flat2d && this.sceneSamples && edges === 'a2c') {
+                    if (structure) gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE); else gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+                }
+                gl.uniform1f(U.CoverageFade, edges === 'a2c' && this.sceneSamples ? 1 : 0);
+                gl.uniform1f(U.StructEdge, edges === 'blend' ? 1 : 0);
+                gl.uniform1f(U.StructCore, Defence3Renderer3D.structCore ?? .5);
+                gl.uniform1f(U.StructFrameAA, Defence3Renderer3D.structFrameAA === false ? 0 : 1);
+                { const m = Defence3Renderer3D.structMip || [0, 0]; gl.uniform2f(U.StructMip, m[0], m[1]); }
+                gl.uniform1f(U.StructPad, edges === 'a2c' ? Defence3Renderer3D.structPad ?? .5 : Defence3Renderer3D.structPad ?? 0);
                 // (Small units: only the one holding its claim cell, drawUnitClaims.)
                 const claims = structure ? null : this.drawUnitClaims(C, snapshot, F);
                 gl.uniform1f(U.ClaimMaxPx, claims ? Defence3Renderer3D.claimMaxPx * (this.sceneTargetSize.height / this.cssHeight) : 0);
                 gl.uniform1f(U.ClaimCellPx, claims ? Defence3Renderer3D.claimCellPx : 0);
                 gl.uniform1i(U.ClaimSumOn, claims && claims.float && Defence3Renderer3D.claimSum !== false ? 1 : 0);
                 gl.drawArrays(gl.POINTS,0,F.n);
+                if (edges === 'blend') {
+                    gl.uniform1f(U.StructEdge, 2); gl.depthMask(false); gl.enable(gl.BLEND); if (Defence3Renderer3D.dbgEdgeDepth === false) gl.disable(gl.DEPTH_TEST);
+                    gl.drawArrays(gl.POINTS,0,F.n);
+                    gl.uniform1f(U.StructEdge, 0); gl.depthMask(true); gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST);
+                }
                 // (2D: the buildings' bars and level labels over both their detailed and their glyph pictures, under the units.)
                 if (structure && snapshot.flat2d && this.drawStructureStatus(C, snapshot, F)) gl.useProgram(this.columnProgram);
                 // (2D: the units' health bars, every unit's whatever draws it.)

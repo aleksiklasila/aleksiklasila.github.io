@@ -2,7 +2,7 @@
 // owns the final atlas; camera motion only samples its resident textures.
 self.window=self;
 self.document={createElement:()=>new OffscreenCanvas(64,64)};
-importScripts('renderer3d.js?v=20261213-sf');
+importScripts('renderer3d.js?v=20261213-pc');
 const renderer=Object.create(Defence3Renderer3D.prototype);
 const color=new OffscreenCanvas(64,64);
 const g=color.getContext('2d',{willReadFrequently:true});
@@ -139,7 +139,15 @@ class GpuSnapshots {
             let left=(i%16)*this.sheetStride;const top=Math.floor(i/16)*this.sheetRow;
             for(const size of this.sizes) {
                 gl.uniformMatrix4fv(this.u.viewProjection,false,this.projection(b,size,focalPixels));
-                gl.viewport(left,top,size,size);gl.drawElements(gl.TRIANGLES,this.count,gl.UNSIGNED_INT,0);left+=size;
+                gl.viewport(left,top,size,size);
+                // (Panels: their covered texels with the model, then their partly covered ones blended over it,
+                // premultiplied, depth tested not written. One cut at a half put whole pixels of a small mip
+                // through a panel's margins to the dark model under it, dashes in far fields of mines.)
+                gl.uniform1f(this.u.coverageFade,2);gl.drawElements(gl.TRIANGLES,this.count,gl.UNSIGNED_INT,0);
+                gl.uniform1f(this.u.coverageFade,3);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
+                gl.drawElements(gl.TRIANGLES,this.count,gl.UNSIGNED_INT,0);
+                gl.disable(gl.BLEND);gl.depthMask(true);gl.uniform1f(this.u.coverageFade,0);
+                left+=size;
             }
         }
         this.data=original;
