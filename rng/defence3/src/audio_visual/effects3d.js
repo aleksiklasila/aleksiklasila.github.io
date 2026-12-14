@@ -292,14 +292,20 @@ function _pushProjectileFx(p, px, pz) {
     let traveled = _fxLen(px - sx, pz - sz);
     let t = Math.max(0, Math.min(1, traveled / Math.max(.05, aim)));
     let arc = _FX_ARC[style] || _FX_ARC[0];
-    let apex = Math.min(arc[1], arc[0] * aim);
-    let h0 = .76 * rest, h1 = .3 * rest;
+    const port = !_fx.flat && window.Defence3Renderer3D.towerOutlets[style];
+    const lead = port ? Math.min(port[0], aim*.8) : 0;
+    aim -= lead;
+    const apex = Math.min(arc[1], arc[0] * aim);
+    let h0 = (port ? port[1] : .76) * rest, h1 = .3 * rest;
     let y = _fxArcY(h0, h1, apex, t);
     let slope = ((h1 - h0) + 4 * apex * (1 - 2 * t)) / Math.max(.05, aim);
     let elevation = Math.atan(slope);
-    let vx = Number(p.vx) || 0, vz = Number(p.vy) || 1;
+    let vx = Number(p.vx) || 0, vz = Number(p.vy) || 0;
+    if (!vx && !vz) vz = 1;
     let yaw = Math.atan2(vx, vz);
     let speed = _fxLen(vx, vz) || 1, ux = vx / speed, uz = vz / speed;
+    px += ux * lead * (1-t);
+    pz += uz * lead * (1-t);
     let color = _FX_SHOT_COLOR[style] || (BASE_CARD_TYPES[p.type] || {}).color || '#fff';
     if (apex > .02 || !_fx.flat) _fxShadow(px, pz, .2, .28);
     // A point `back` tiles behind along the same arc.
@@ -311,13 +317,14 @@ function _pushProjectileFx(p, px, pz) {
         case 1: { // fireball
             _fxOrb(px, y, pz, .2, '#ff7a1a', 1, 0);
             _fxOrb(px, y, pz, .34, '#ffb347', .5);
-            if (_fxDetailAt(px, pz)) for (let k = 1; k <= 2; k++) { let q = trail(k * .16); _fxOrb(q[0], q[1], q[2], .13 - k * .03, '#ffd27a', .7 - k * .2); }
+            if (_fxDetailAt(px, pz)) _fxSpike(px,y,pz,yaw+Math.PI,-elevation,.165,Math.min(.39,t*aim),'#ffd27a',.72,1,1);
             break;
         }
         case 2: case 4: { // water / poison globs
             let main = style === 2 ? '#3aa8ff' : '#5de04a', light = style === 2 ? '#bfe6ff' : '#b6ff7a';
-            _fxOrb(px, y, pz, .18, main, 1, 0);
-            if (_fxDetailAt(px, pz)) for (let k = 1; k <= 2; k++) { let q = trail(k * .14); _fxOrb(q[0], q[1], q[2], .08 - k * .015, light, .8 - k * .25, 0); }
+            if (style === 2) _fxSpike(px - ux*.12, y, pz - uz*.12, yaw, elevation, .14, .29, main, 1, 1, 0);
+            else _fxOrb(px, y, pz, .19, main, 1, 0);
+            if (_fxDetailAt(px, pz)) _fxSpike(px,y,pz,yaw+Math.PI,-elevation,.091,Math.min(.29,t*aim),light,.65);
             break;
         }
         case 3: // ice shard pointing along its flight
@@ -326,16 +333,13 @@ function _pushProjectileFx(p, px, pz) {
             break;
         case 7: case 8: { // tracers
             let len = style === 8 ? .55 : .26, width = style === 8 ? .035 : .04;
-            _fxBeam(px - ux * len, y, pz - uz * len, px, y, pz, width, color, 1, 0);
-            let tailLen = style === 8 ? 1.1 : .45, q = trail(tailLen);
-            _fxBeam(q[0], q[1], q[2], px - ux * len, y, pz - uz * len, width * .6, color, .45);
+            const back = trail(Math.min(len, t*aim)), end = trail(Math.min(style === 8 ? 1.1 : .45, t*aim));
+            _fxBeam(back[0],back[1],back[2],px,y,pz,width,color,1,0);
+            _fxBeam(end[0],end[1],end[2],back[0],back[1],back[2],width*.6,color,.45);
             break;
         }
-        case 9: // sand: a small cluster of grains
-            for (let k = -1; k <= 1; k++) {
-                let side = k * .07;
-                _fxBox(px - uz * side - ux * Math.abs(k) * .05, y + (k & 1) * .03, pz + ux * side - uz * Math.abs(k) * .05, yaw + k, .06, .05, .06, 0, '#d9a86a', 1);
-            }
+        case 9: // One tumbling stone from the chute.
+            _fxBox(px, y, pz, yaw, .132, .126, .177, -elevation, '#d9a86a', 1, 0, t * 5);
             break;
         case 10: { // elements: color-cycling orb
             const cycle = ['#ff6a1a', '#3aa8ff', '#5de04a', '#b8f4ff'];
@@ -345,31 +349,20 @@ function _pushProjectileFx(p, px, pz) {
             break;
         }
         case 11: // watcher's eye
-            _fxOrb(px, y, pz, .12, '#ffe14a', 1, 0);
-            _fxOrb(px, y, pz, .26, '#ffe14a', .4);
+            _fxDecal(px, y, pz, yaw, .31, '#ffe14a', .93, 3, .72);
             break;
-        default: // pistol and others: a bullet with a short glow
+        default: // compact solid projectile
             _fxBox(px, y, pz, yaw, .06, .06, .16, -elevation, color, 1, 1);
-            _fxOrb(px, y, pz, .13, color, .35);
+
             break;
     }
-}
-
-// ---- Particles (debris that hops and bounces) -------------------------
-
-function _pushParticleFx(p, px, pz) {
-    let life = Number(p.life) || 0;
-    let alpha = Math.max(0.1, Math.min(1, life / 35));
-    let hop = Number(p.hop) || .2;
-    let y = .03 + hop * Math.abs(Math.sin(life * .22)) * Math.min(1, life / 12);
-    _fxBox(px, y, pz, life * .3, .065, .065, .065, life * .2, p.color || '#fff', alpha, 1);
 }
 
 // ---- Laser fences -------------------------------------------------------
 
 function _pushLaserFenceFx(t) {
     if (t.type !== 'laser' || !t.connectedLasers || !t.connectedLasers.length || t.underConstruction) return;
-    let y = _fx.flat ? 0 : .62;
+    let y = _fx.flat ? 0 : .804 * 1.05; // Four-way relay socket center.
     for (let other of t.connectedLasers) {
         if (!(t.gx < other.gx || (t.gx === other.gx && t.gy < other.gy))) continue;
         let ax = t.x / TILE, az = t.y / TILE, bx = other.x / TILE, bz = other.y / TILE;
@@ -386,7 +379,7 @@ function _pushLaserFenceFx(t) {
 
 // ---- Buildings at work (3D only) ---------------------------------------
 
-// Houses breathe smoke. `roof` is the height of the rendered roof.
+// The renderer supplies the chimney opening in world coordinates.
 function pushStructureActivityFx(entity, x, z, roof, ownerColor) {
     if (!_fx.batch || _fx.flat || entity.underConstruction || !_fxDetailAt(x, z)) return;
     let now = _fx.now / _fx.tickScale, seed = (entity.gx * 7 + entity.gy * 13) | 0;
@@ -394,29 +387,26 @@ function pushStructureActivityFx(entity, x, z, roof, ownerColor) {
     if (type === 'house') {
         for (let k = 0; k < 2; k++) {
             let local = ((now / 46 + _fxHash(seed, 0) + k * .5) % 1);
-            _fxOrb(x + .2 + local * .12, roof + .02 + local * .55, z - .18, .07 + local * .14, '#cfd6dc', .38 * (1 - local) * Math.min(1, local * 6), 0);
+            _fxOrb(x + local * local * .13, roof + local * .39, z, .065 + local * .11, '#cfd6dc', .30 * (1 - local) * Math.min(1, local * 6), 0);
         }
         return;
     }
     // Production is shown by the unit miniature on the workshop deck.
 }
 
-// Steam from a moving snake engine's stack, dust behind heavy walkers.
+// Twin exhaust trails behind the roadster, dust behind heavy walkers.
 function pushUnitMotionFx(u, x, z, footprint, scaleY) {
-    if (!_fx.batch || _fx.flat || !_fxDetailAt(x, z)) return;
-    let moving = _fxLen(u.x - u.prevX, u.y - u.prevY) > .01;
-    if (!moving) return;
-    let now = _fx.now / _fx.tickScale;
-    let vx = Number(u.vx) || 0, vz = Number(u.vy) || 0, speed = _fxLen(vx, vz) || 1;
-    let fx = vx / speed, fz = vz / speed;
-    if (u.isSnake) {
-        for (let k = 0; k < 2; k++) {
-            let local = (now / 14 + k * .5 + u.id * .37) % 1;
-            _fxOrb(x + fx * footprint * .38 - fx * local * .3, scaleY * .86 + local * .5, z + fz * footprint * .38 - fz * local * .3, .06 + local * .13, '#e3e9ee', .5 * (1 - local), 0);
-        }
-    } else if (u.unitType === 'tank' || u.unitType === 'boss' || u.unitType === 'king') {
-        let local = (now / 10 + u.id * .29) % 1;
-        _fxOrb(x - fx * (.2 + local * .2), .04 + local * .12, z - fz * (.2 + local * .2), .07 + local * .12, '#b9ab92', .35 * (1 - local), 0);
+    if (!u.isSnake || !_fx.batch || _fx.flat || !_fxDetailAt(x, z)) return;
+    // Two short, attached exhaust plumes follow the interpolated travel axis.
+    const dx = u.x - u.prevX, dz = u.y - u.prevY, distance = _fxLen(dx,dz);
+    if (!(distance > .01)) return;
+    const fx = dx / distance, fz = dz / distance;
+    const yaw = Math.atan2(-fx,-fz), back = footprint * .565;
+    const length = footprint * (.16 + .025 * Math.sin(_fx.now / _fx.tickScale + u.id));
+    for (let k = -1; k <= 1; k += 2) {
+        const side = k * footprint * .29;
+        _fxSpike(x - fx*back + fz*side, scaleY*.28, z - fz*back - fx*side,
+            yaw, .06, footprint*.063, length, '#84fbd7', .52, 1, 1);
     }
 }
 
@@ -468,7 +458,7 @@ function buildFrameEffects(projectiles, particles, towers) {
     _fx.volleys = typeof simClientActive === 'function' && simClientActive();
     _pushCombatRecordFx();
     const alpha = typeof tickAlpha === 'number' ? tickAlpha : 0;
-    const step = _fx.detail ? 1 : Math.max(1, Math.ceil((projectiles.length + particles.length) / 2000));
+    const step = _fx.detail ? 1 : Math.max(1, Math.ceil(projectiles.length / 2000));
     for (let i = 0; !_fx.volleys && i < projectiles.length && _fx.batch.total < _fx.limit; i += step) {
         const p = projectiles[i];
         let px = (Number.isFinite(p.prevX) ? p.prevX + (p.x - p.prevX) * alpha : p.x) / TILE;
@@ -478,12 +468,7 @@ function buildFrameEffects(projectiles, particles, towers) {
         if (ppt < _FX_FAR_PPT) _fxFarDot(px, pz, .15, _FX_SHOT_COLOR[_fxStyleOf(p.type)] || '#fff4c8', 1, ppt);
         else _pushProjectileFx(p, px, pz);
     }
-    for (let i = 0; i < particles.length && _fx.batch.total < _fx.limit; i += step) {
-        const p = particles[i];
-        let px = (Number.isFinite(p.prevX) ? p.prevX + (p.x - p.prevX) * alpha : p.x) / TILE;
-        let pz = (Number.isFinite(p.prevY) ? p.prevY + (p.y - p.prevY) * alpha : p.y) / TILE;
-        if (_fxVisible(px, pz)) _pushParticleFx(p, px, pz);
-    }
+    // Both views use the same anchored impact shapes.
     for (let i = 0; i < towers.length && _fx.batch.total < _fx.limit; i++) {
         const t = towers[i];
         if (t.type === 'laser') _pushLaserFenceFx(t);

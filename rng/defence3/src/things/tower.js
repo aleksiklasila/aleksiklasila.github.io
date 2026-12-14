@@ -539,9 +539,10 @@ let newmaxEnergy = Number(this.preComputedBase && this.preComputedBase.maxEnergy
     get connectedLasers() { return typeof laserPartnersOf === 'function' ? laserPartnersOf(this) : []; }
     set connectedLasers(v) {}
 
-    draw(ctx) {
+    draw(ctx, towerCap = false) {
         const gameTime = this._historyGhost ? this._historyTick : getRenderGameTime();
-        if (this.owner >= 0) {
+        // The 3D cap has a physical team rim and separate world-space beams.
+        if (!towerCap && this.owner >= 0) {
             ctx.strokeStyle = get2DRenderOwnerColor(this.owner); ctx.lineWidth = 1;
             ctx.strokeRect(this.x - 15, this.y - 15, 30, 30);
         }
@@ -557,7 +558,7 @@ let newmaxEnergy = Number(this.preComputedBase && this.preComputedBase.maxEnergy
                 drawTowerIcon(ctx, this.x, this.y, this.baseStats.color, 0, this.level, this.type, false);
             } else {
                 if (this.type === 'laser') {
-                    if (this.laserState === 1) {
+                    if (!towerCap && this.laserState === 1) {
                         ctx.strokeStyle = '#f00'; ctx.lineWidth = 4;
                         ctx.shadowColor = '#f00'; ctx.shadowBlur = 10;
                         for (let other of this.connectedLasers) {
@@ -572,14 +573,14 @@ let newmaxEnergy = Number(this.preComputedBase && this.preComputedBase.maxEnergy
                     drawTowerIcon(ctx, this.x, this.y, this.baseStats.color, this.angle, Math.max(1, this.level - 1), this.type);
                 }
             }
-            drawBuildingEnergyProgressBar(ctx, this, this.x, this.y + 11, 20, 3);
+            drawBuildingEnergyProgressBar(ctx, this, this.x, this.y + (towerCap ? 8 : 11), towerCap ? 16 : 20, towerCap ? 2 : 3);
             if (!isUpg) {
                 if (shouldShowBuildingLevels(this)) drawLevelTextCache(ctx, this, this.x, this.y);
                 return;
             }
         } else {
             if (this.type === 'laser') {
-                if (this.laserState === 1) {
+                if (!towerCap && this.laserState === 1) {
                     ctx.strokeStyle = '#f00'; ctx.lineWidth = 4;
                     ctx.shadowColor = '#f00'; ctx.shadowBlur = 10;
                     for (let other of this.connectedLasers) {
@@ -598,7 +599,7 @@ let newmaxEnergy = Number(this.preComputedBase && this.preComputedBase.maxEnergy
 
         // Energy bar (single bar for damage/progress)
         if (!this.underConstruction && !this.isUpgrading) {
-            drawBuildingEnergyProgressBar(ctx, this, this.x, this.y + 14, 24, 3);
+            drawBuildingEnergyProgressBar(ctx, this, this.x, this.y + (towerCap ? 8 : 14), towerCap ? 16 : 24, towerCap ? 2 : 3);
         }
     }
 }

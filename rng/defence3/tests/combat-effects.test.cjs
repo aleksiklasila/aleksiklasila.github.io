@@ -108,6 +108,22 @@ c.clearCombatFx();
 frame(false, [], [], [a, b]);
 assert.equal(c.batch.count[M.BOX], 2, 'one burning fence: glow and core, drawn once per pair');
 
+for(const flat of [true,false]){
+    frame(flat,[],[{x:160,y:160,life:20}]);
+    assert.equal(c.batch.total,0,'no free-floating debris in either view');
+}
+c.beginFrameEffects(c.batch,false,bounds,[],48);
+c.pushUnitMotionFx({isSnake:true,x:161,prevX:160,y:160,prevY:160,id:4},5,5,1,.52);
+c.endFrameEffects();
+assert.equal(instances(M.SPIKE).length,2,'two attached exhausts');
+assert.ok(instances(M.SPIKE).every(p=>p.x<5 && Math.abs(Math.abs(p.z-5)-.29)<1e-5));
+for(const type of ['fire','water','poison','watch_tower','sand_gun']){
+    frame(false,[shot(type,0)]);
+    const port=c.window.Defence3Renderer3D.towerOutlets[vm.runInContext('COMBAT_FX_STYLE.'+type,c)];
+    const parts=[...instances(M.ORB),...instances(M.BOX),...instances(M.SPIKE),...instances(M.DECAL)];
+    assert.ok(parts.some(p=>Math.abs(p.x-2-port[0])<.001 && Math.abs(p.y-port[1])<.001),type+' starts at emitter');
+}
+
 // A tilted close camera still sees a distant battle. Use depth at the attack,
 // not the camera centre: far away each attack is the GPU's (renderer3d.js
 // drawFxFar reads the ring the frame publishes as batch.far), none of its parts

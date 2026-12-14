@@ -16,10 +16,87 @@ for(const kind of ['figure:sword','worker:hammer','mage:fire_staff','mage:water_
         }
     }
     if(kind.startsWith('mage:')) {
-        for(let i=0;i<full.positions.length/3;i++)if(full.details[i*4+1]===-1&&full.positions[i*3+1]>1) {
-            assert.equal(full.details[i*4],5,'only the plain wooden shaft remains above the staff hand');
+        for(const level of [0,1,2]) {
+            const mesh=c.window.figureData(kind,level);
+            let shaftTop=0, headBase=Infinity, headTop=0;
+            for(let i=0;i<mesh.positions.length/3;i++) {
+                if(mesh.details[i*4+1]!==-1) continue;
+                const y=mesh.positions[i*3+1], material=mesh.details[i*4];
+                if(material===5) shaftTop=Math.max(shaftTop,y);
+                if(material===7 || (material===2 && y>.9)) {
+                    headBase=Math.min(headBase,y);
+                    headTop=Math.max(headTop,y);
+                    assert.ok(Math.abs(mesh.details[i*4+2]-.65)<1e-5,'staff head shares the casting pivot');
+                }
+            }
+            assert.ok(headBase<=shaftTop && headTop>1,kind+' retains an attached staff head at level '+level);
         }
     }
+}
+const turretKinds=['tower','tower:twin','tower:sniper','tower:fire','tower:water','tower:ice','tower:poison','tower:laser','tower:watch','tower:sand','tower:elements'];
+for (const kind of turretKinds) for (const lod of [0,1,2]) {
+    const mesh=c.window.figureData(kind,lod);
+    const top=[];
+    const sockets=new Set();
+    let reach=0, highestPart=0;
+    for (let i=0;i<mesh.positions.length/3;i++) {
+        const y=mesh.positions[i*3+1];
+        if(mesh.details[i*4]===4) {
+            assert.equal(mesh.details[i*4+3],1,'map image remains world-aligned');
+            top.push(y);
+            continue;
+        }
+        if(y<.54) assert.equal(mesh.details[i*4+1],11,kind+' pedestal is stationary');
+        if(kind==='tower:laser' && mesh.details[i*4]===7) {
+            for(const axis of [0,2]) {
+                const value=mesh.positions[i*3+axis];
+                if(Math.abs(value)>.47) sockets.add(axis+':'+Math.sign(value));
+            }
+        }
+        highestPart=Math.max(highestPart,y);
+        if(y>.7) reach=Math.max(reach,mesh.positions[i*3+2]);
+    }
+    if(kind==='tower:laser') assert.equal(sockets.size,4,'laser has four cardinal emitters');
+    assert.equal(top.length,4,kind+' has one top panel');
+    assert.ok(top.every(y=>y===top[0] && y>highestPart),kind+' keeps its entire icon above the rotating geometry');
+    if(kind==='tower:elements') {
+        const rings=new Set();
+        for(let i=0;i<mesh.positions.length/3;i++) {
+            const y=mesh.positions[3*i+1];
+            if(y>.63 && y<1.04) rings.add(mesh.details[i*4]);
+        }
+        assert.deepEqual([...rings].filter(id=>id!==1),[9,8,11,3],'four colored bands');
+        assert.ok(mesh.indices.length/3<220,'drum stays below the turret geometry budget');
+    } else if(kind==='tower:watch') {
+        assert.ok(mesh.details.some((v,i)=>i%4===1 && v===12),'lighthouse has a rotating lantern');
+        assert.ok(!mesh.details.some((v,i)=>i%4===0 && v===3),'no cyan radar receiver');
+    } else assert.ok(reach>.35,kind+' retains a forward-facing turret above the deck');
+}
+for(const yard of ['spawner','astar_spawner','builder_spawner','healer_spawner','research','salvager']){
+    const kind='workshop:'+yard;
+    const points=level=>{
+        const m=c.window.figureData(kind,level),set=new Set();
+        for(let i=0;i<m.positions.length;i+=3)set.add(m.positions.slice(i,i+3).join(',')+':'+m.details[i/3*4]);
+        return set;
+    };
+    assert.deepEqual(points(2),points(0),kind+' keeps all visible workbench corners and materials');
+}
+const Renderer=c.window.Defence3Renderer3D;
+for (const [yard,type] of [['spawner','collector'],['astar_spawner','astar_collector'],['salvager','salvager_unit'],['research','researcher_unit']]) {
+    const stand=Renderer.workshopMiniature('spawner_'+yard);
+    const style={modelKey:'unit_'+type,weaponType:stand.job};
+    const mesh=Renderer.columnBakeData(style);
+    let min=Infinity,max=-Infinity;
+    for(let i=0;i<24;i++) {
+        const p=Renderer.columnPose(style,mesh,i*Math.PI/6,0,0,0);
+        for(let j=1;j<p.length;j+=3) {
+            assert.ok(stand.y*.62+p[j]*.25 < .655*.62,yard+' clears the sign throughout its work cycle');
+            if(mesh.details[(j-1)/3*4+1]>=9) {
+                min=Math.min(min,p[j]);max=Math.max(max,p[j]);
+            }
+        }
+    }
+    assert.ok(max-min>.12,yard+' has moving tools');
 }
 const R=Object.create(c.window.Defence3Renderer3D.prototype),draws=[];
 R.gl={};R.getFigureMesh=()=>({});R.getFlatAtlas=()=>({layerFor:()=>0});

@@ -605,6 +605,7 @@ function get3DExact2DVisualSignature(entity, isUnit = false) {
     // (2D: a building's bars are renderer3d.js drawStructureLabels's, a unit's drawUnitBars's, not its panel's: its
     // panel is not drawn again as they move.)
     const bars = mode === '3d';
+    values[n++] = bars && !isUnit ? (entity._r3dStatusOpacity ?? 1) : 1;
     values[n++] = bars ? quantize3DExactRatio(entity.energy, maxEnergy) : 0;
     values[n++] = entity.underConstruction ? 1 : 0;
     values[n++] = entity.isUpgrading ? 1 : 0;
@@ -707,13 +708,14 @@ function _rasterize3DPanel(signature, scale, offsetX, offsetY, drawFn) {
     return canvas;
 }
 
-function get3DExact2DTexture(entity, useUnitBudget = false) {
+function get3DExact2DTexture(entity, useUnitBudget = false, towerCap = false) {
     renderer3dExactTextureFallback = false;
     if (!entity || typeof entity.draw !== 'function') return null;
     let signature = get3DExact2DVisualSignature(entity, useUnitBudget);
+    if (towerCap) signature = 'cap|' + signature;
     let cached = getCached3DExact2DTexture(signature);
     if (cached) {
-        _rememberExact2DTexture(entity, cached);
+        _rememberExact2DTexture(entity, cached, towerCap);
         return cached;
     }
     // A camera jump must not rasterize hundreds of status panels at once.
@@ -729,7 +731,7 @@ function get3DExact2DTexture(entity, useUnitBudget = false) {
     } else {
         if (renderer3dExactTextureBuildsRemaining <= 0 || renderer3dExactTextureTimeRemaining <= 0) {
             renderer3dExactTextureFallback = true;
-            return get3DExact2DFallbackTexture(entity, false);
+            return get3DExact2DFallbackTexture(entity, false, towerCap);
         }
         renderer3dExactTextureBuildsRemaining--;
     }
@@ -748,7 +750,7 @@ function get3DExact2DTexture(entity, useUnitBudget = false) {
     let panel;
     try {
         panel = _rasterize3DPanel(signature, scale, size * 0.5 - capture.centerX * scale, size * 0.5 - capture.centerY * scale,
-            g => entity.draw(g));
+            g => towerCap ? entity.draw(g, true) : entity.draw(g));
     } finally {
         renderer3dPanelRaster = false;
     }
@@ -758,7 +760,7 @@ function get3DExact2DTexture(entity, useUnitBudget = false) {
     panel._flatWorldSize = size / scale / TILE;
     panel._flatOffsetZ = (capture.centerY - y) / TILE;
     cache3DExact2DTexture(signature, panel);
-    _rememberExact2DTexture(entity, panel);
+    _rememberExact2DTexture(entity, panel, towerCap);
     let buildTime = performance.now() - buildStarted;
     if (useUnitBudget) renderer3dExactUnitTextureTimeRemaining -= buildTime;
     else renderer3dExactTextureTimeRemaining -= buildTime;
@@ -772,16 +774,17 @@ function get3DExact2DTexture(entity, useUnitBudget = false) {
 // whether the previous panel's canvas was since recycled for another.
 // Kept on the entity (entity._r3dTex), as the signature above.
 
-function _rememberExact2DTexture(entity, panel) {
+function _rememberExact2DTexture(entity, panel, towerCap = false) {
     let last = entity._r3dTex;
     if (!last) entity._r3dTex = last = { panel: null, version: 0 };
     last.panel = panel;
     last.version = panel._textureVersion;
+    last.towerCap = towerCap;
 }
 
-function get3DExact2DFallbackTexture(entity, isUnit) {
+function get3DExact2DFallbackTexture(entity, isUnit, towerCap = false) {
     let previous = entity._r3dTex;
-    if (previous && previous.panel._textureVersion === previous.version) {
+    if (previous && previous.towerCap === towerCap && previous.panel._textureVersion === previous.version) {
         _touch3DPanel(previous.panel);
         return previous.panel;
     }
@@ -985,12 +988,18 @@ function get3DUnitTopTexture(unitOrType, owner, statusOptions = null) {
     });
 }
 
+// Only small trim pieces use these colors. The timber and team stripe
+// are independent materials, shared by live yards and their distant bakes.
+const WORKSHOP_TRIM = {
+    builder_spawner: '#9aca54', healer_spawner: '#e34443', research: '#538beb',
+    spawner: '#efa32a', astar_spawner: '#b7dafa', salvager: '#46c99a'
+};
 function get3DWorkshopSignTexture(type) {
     return get3DTopTextureCanvas('workshop-sign:' + type, g => {
         let size = g.canvas.width;
         g.fillStyle = '#543'; g.fillRect(0, 0, size, size);
         // Compensate for the broad billboard so its emblem stays proportional.
-        g.save(); g.translate(size * .5, size * .5); g.scale(.64, 1);
+        g.save(); g.translate(size * .5, size * .5); g.scale(.68, 1.4);
         drawWorkerBuildingEmblem(g, 0, 0, size / 24, type);
         g.restore();
     });
@@ -1005,11 +1014,15 @@ function get3DBuildingTopTexture(kind, owner, options = {}) {
         let size = g.canvas.width;
         let inset = Math.round(size * 0.12);
         let innerSize = size - inset * 2;
-        g.fillStyle = 'rgba(0,0,0,0.45)';
-        g.fillRect(inset, inset, innerSize, innerSize);
-        g.strokeStyle = ownerColor;
-        g.lineWidth = 3;
-        g.strokeRect(inset + 0.5, inset + 0.5, innerSize - 1, innerSize - 1);
+        if (kind === 'tower' && !String(options.subtype || '').startsWith('cloud')) {
+            inset = 4; // Same padding as the exact 96px panel, no floating square.
+        } else {
+            g.fillStyle = 'rgba(0,0,0,0.45)';
+            g.fillRect(inset, inset, innerSize, innerSize);
+            g.strokeStyle = ownerColor;
+            g.lineWidth = 3;
+            g.strokeRect(inset + 0.5, inset + 0.5, innerSize - 1, innerSize - 1);
+        }
         if (kind === 'tower') {
             let sprite = _getTowerIconSprite(options.color || '#999', options.angle || 0, options.subtype || '', !!options.active);
             draw3DSpriteIntoTopTexture(g, sprite, inset);
@@ -1678,8 +1691,15 @@ function _pushStructureActivity(objects, entity, flat2d) {
     if (type !== 'house' && type !== 'research' && !(spawnQueueCount(entity) > 0)) return;
     let o = objects[objects.length - 1];
     // Workshops are open yards: activity rises from among their back features.
-    let roof = type === 'house' ? .63 : .5;
-    pushStructureActivityFx(entity, o.x, o.z, o.y + o.scaleY * roof, get3DRenderOwnerColor(entity.owner));
+    // The chimney lip sits at local (.25, 1.055, .22). Rotate it with the house.
+    let roof = type === 'house' ? 1.055 : .5;
+    let x = o.x, z = o.z;
+    if (type === 'house') {
+        let c = Math.cos(o.rotationY || 0), s = Math.sin(o.rotationY || 0);
+        x += .25 * o.scaleX * c + .22 * o.scaleZ * s;
+        z += .22 * o.scaleZ * c - .25 * o.scaleX * s;
+    }
+    pushStructureActivityFx(entity, x, z, o.y + o.scaleY * roof, get3DRenderOwnerColor(entity.owner));
 }
 
 // The build placement preview in 3D: a translucent copy of the structure's
@@ -1710,14 +1730,15 @@ function _pushBuildPreview3DObject(objects, preview) {
         Object.assign(object, { modelKey: key, scaleX: 0.98, scaleZ: 0.98, scaleY: get3DStructureModelHeight('barrack') });
     } else if (RENDERER3D_WORKSHOP_KEYS.has(key)) {
         object.statusTextureCanvas = get3DWorkshopSignTexture(key);
+        if (!blocked && WORKSHOP_TRIM[key]) object.sideTint = WORKSHOP_TRIM[key];
         Object.assign(object, { modelKey: `spawner_${key}`, scaleX: 0.95, scaleZ: 0.95, scaleY: get3DStructureModelHeight(key) });
     } else if (def.target === 'wall') {
         let portal = !!def.isCloud || key.startsWith('cloud');
-        let visionTiles = getTowerPreviewVisionRange(key, preview.previewLevel) * AREA_UNIT_TILE_EQUIVALENT;
+        // All turret decks share a height regardless of sight range.
         Object.assign(object, {
             modelKey: `tower_${key}`, scaleX: portal ? 0.96 : 0.82, scaleZ: portal ? 0.96 : 0.82,
-            scaleY: 1.05, rotationY: portal ? 0 : Math.PI * 0.5,
-            preserveModelHeight: portal, visibilityRangeTiles: Number.isFinite(visionTiles) && visionTiles > 0 ? visionTiles : 5
+            scaleY: 1.05, rotationY: portal || key === 'laser' ? 0 : Math.PI * 0.5,
+            preserveModelHeight: true
         });
     } else {
         let farm = key === 'farm' || key === 'astar_farm';
@@ -1858,14 +1879,21 @@ function _pushProductionGhost(objects, entity, flat2d) {
         let footprint = Math.max(.2, Math.min(1.5, (2 * (stats.r || 8) - 1) * 1.4 / TILE));
         let mount = type === 'fast' ? 1.35 : type === 'scout' ? 1.2 : type === 'flying' ? 1.3 : 1;
         // A miniature: about a sixth of a tile wide (mounts a little wider).
-        let width = mount > 1 ? 0.2 : 0.16;
+        let stand = _get3DWorkshopMiniature(building.modelKey);
+        let resting = type === 'healer_unit' && building.modelKey === 'spawner_healer_spawner';
+        let width = resting ? .31 : stand.job ? .19 : mount > 1 ? .2 : .16;
+        let height = MOUNTED_UNIT_TYPES.has(type) ? width * MOUNT_HEIGHT_RATIO : width * Math.max(.48, footprint * 1.45) / footprint;
+        // Leave clearance beneath the centered sign even for raised tools.
+        if (building.modelKey.startsWith('spawner_')) height = Math.min(height, (.65 - stand.y) * building.scaleY / 1.2);
         let temp = [];
         push3DRenderObject(temp, {
             modelKey: `unit_${type}`,
             x: building.x, y: building.y, z: building.z,
             scaleX: width, scaleZ: width,
-            scaleY: MOUNTED_UNIT_TYPES.has(type) ? width * MOUNT_HEIGHT_RATIO : width * Math.max(0.48, footprint * 1.45) / footprint,
-            weaponType: getUnit3DWeaponType({ unitType: type }),
+            scaleY: resting ? .28 : stand.job ? .25 : height,
+            animationMode: stand.mode || 0,
+            walkPhase: (building.x * 2.4 + building.z * 1.7) % (2 * Math.PI),
+            weaponType: resting ? 'cot' : stand.job || getUnit3DWeaponType({ unitType: type, attackStyle: stats.attackStyle }),
             preserveModelHeight: true,
             isFlying: !!stats.isFlying,
             isWorker: !!stats.isWorker,
@@ -1875,7 +1903,7 @@ function _pushProductionGhost(objects, entity, flat2d) {
             topTextureKey: `unit:${type}:${entity.owner}:`,
             topTextureCanvas: get3DUnitTopTexture(type, entity.owner)
         });
-        cache = { type, owner: entity.owner, object: temp[0], stand: _get3DWorkshopMiniature(building.modelKey), litVersion: -1, litGrid: null };
+        cache = { type, owner: entity.owner, object: temp[0], stand, litVersion: -1, litGrid: null };
         renderer3dProductionGhosts.set(entity, cache);
     }
     let o = cache.object, stand = cache.stand;
@@ -2074,7 +2102,7 @@ function _uSlotFill(slot, u, o, cached, sig, view) {
     S.texVer[r] = o.topTextureCanvas._textureVersion || 0;
     S.lod[r] = o._r3dLod | 0;
     S.flags[r] = (u.isFlying ? U_SLOT_FLYING : 0) | (u.isWorker ? U_SLOT_WORKER : 0) | (u.isSnake ? U_SLOT_SNAKE : 0)
-        | ((u.isSnake || u.unitType === 'tank' || u.unitType === 'boss' || u.unitType === 'king') ? U_SLOT_MOTION : 0);
+        | (u.isSnake ? U_SLOT_MOTION : 0);
     let d = r * 4;
     S.dim[d] = o.scaleX; S.dim[d + 1] = o.scaleY; S.dim[d + 2] = o.scaleZ;
     S.dim[d + 3] = u.isSnake ? o.y : cached.baseY + (u.isFlying ? (u.isWorker ? .36 : .30) : 0);
@@ -2179,6 +2207,7 @@ function _reuseStatic3DObject(target, entity, gx, gy) {
         && (renderer3dExactTextureBuildsRemaining <= 0 || renderer3dExactTextureTimeRemaining <= 0));
     if (!entry || (entry.dynamic && !waiting) || age < 0 || age >= entry.maxAge
         || entry.view !== renderer3dStaticFrame.view
+        || entry.statusOpacity !== entity._r3dStatusOpacity
         || entry.label !== _static3DLabelShown(entity)
         || entry.angle !== entity.angle
         || (entry.object.overlapFadeKey !== undefined && entry.occupied !== renderer3dStaticFrame.occupied.has(gy * GRID_W + gx))
@@ -2229,7 +2258,7 @@ function _rememberStatic3DObject(target, entity, gx, gy, fallbackTexture) {
         maxAge: 200 + ((gx * 7 + gy * 13) & 31),
         sig: get3DExact2DVisualSignature(entity, false), sigTick: gameTime,
         view: renderer3dStaticFrame.view,
-        label: _static3DLabelShown(entity),
+        label: _static3DLabelShown(entity), statusOpacity: entity._r3dStatusOpacity,
         occupied: renderer3dStaticFrame.occupied.has(gy * GRID_W + gx),
         fallback: !!fallbackTexture, moving: easing || !!getDamageFlashState(entity),
         dynamic: fallbackTexture || easing || !!getDamageFlashState(entity) });
@@ -3132,13 +3161,13 @@ function siteMarkInstances() {
             const f = flags[s];
             if (!(f & (SIM_SF_SALVAGE | SIM_SF_UC)) || alive[s] !== 1 || kind[s] > 3) continue;
             const gx = GX[s], gy = GY[s], marked = salvage(gx, gy, (f & SIM_SF_SALVAGE) !== 0);
-            if (marked) put(gx, gy, 1); else if (f & SIM_SF_UC) put(gx, gy, 2);
+            if (marked) put(gx, gy, 1); else if (f & SIM_SF_UC) put(gx, gy, kind[s] === 0 ? 3 : 2);
         }
     } else {
         // (The simulation on this thread: its objects.)
         const C = _siteMarkLists();
         for (const t of C.salvage) if (salvage(t.gx, t.gy, true)) put(t.gx, t.gy, 1);
-        for (const t of C.build) if (!t.markedForSalvage && !salvage(t.gx, t.gy, false)) put(t.gx, t.gy, 2);
+        for (const t of C.build) if (!t.markedForSalvage && !salvage(t.gx, t.gy, false)) put(t.gx, t.gy, t instanceof Tower ? 3 : 2);
     }
     if (ahead) for (const [t, o] of _salvageShownAhead) {
         if (seen.has(t)) continue;
@@ -3501,6 +3530,7 @@ function build3DFrameData(flat2d = false) {
     if (!fullVisibility && !fogGrid) rebuildVisibilityMaskCacheIfNeeded();
     _ph = _r3dPhase('visMask', _ph);
     let overlays = build3DOverlayData(bounds, alpha);
+    overlays.flatSiteMarks = flat2d;
     _ph = _r3dPhase('overlays', _ph);
     let fxBatch = renderer3dFxBatch || (renderer3dFxBatch = new window.Defence3Renderer3D.FxBatch());
     let fxPixelsPerTile = flat2d ? camera.zoom * TILE : ((renderer3dInstance && renderer3dInstance.lodPixelsPerWorld) || 32);
@@ -3798,15 +3828,14 @@ function build3DFrameData(flat2d = false) {
         if (!fullVisibility && (!visibilityGrid[t.gy] || visibilityGrid[t.gy][t.gx] === 0)) return;
 
         if (_reuseStatic3DObject(objects, t, t.gx, t.gy)) return;
-        let tower2DTexture = get3DExact2DTexture(t);
+        let isPortal = String(t.type || '').startsWith('cloud');
+        let tower2DTexture = get3DExact2DTexture(t, false, !flat2d && !isPortal);
         let tower2DTextureFallback = renderer3dExactTextureFallback;
         // (The exact panels' budget spent, none before: the plain building picture (no bars, no turret angle), one
         // a kind, owner and subtype, until the panel is drawn on a later frame (a status-keyed one a building drew and
         // uploaded ~100 a frame at a zoom in from far: 200 ms frames).)
         let towerStatus = tower2DTexture ? null : tower2DTextureFallback ? R3D_PLAIN_STATUS : get3DBuildingTextureStatus(t);
         let towerAngle = tower2DTextureFallback ? 0 : t.angle || 0;
-        // Clouds are portals: they never aim, and their gate faces the camera.
-        let isPortal = String(t.type || '').startsWith('cloud');
         push3DRenderObject(objects, {
             modelKey: `tower_${t.type || 'base'}`,
             x: t.x / TILE,
@@ -3817,8 +3846,8 @@ function build3DFrameData(flat2d = false) {
             overlapFade: isPortal ? null : getOverlapFadeForTile(t.gx, t.gy),
             scaleZ: isPortal ? 0.96 : 0.82,
             visibilitySource: t,
-            preserveModelHeight: isPortal,
-            rotationY: isPortal ? 0 : Math.PI * 0.5 - (Number(t.angle) || 0),
+            preserveModelHeight: true,
+            rotationY: isPortal || t.type === 'laser' ? 0 : Math.PI * 0.5 - (t.underConstruction ? 0 : Number(t.angle) || 0),
             tint: get3DDamageFlashTint(t, get3DRenderOwnerColor(t.owner)),
             alpha: get3DConstructionAlpha(t),
             topTextureKey: tower2DTexture ? tower2DTexture._renderer3DExactKey : `tower:${t.type}:${t.owner}:${_quantizeTowerAngleIndex(towerAngle)}:${towerStatus.keySuffix}`,
@@ -3858,7 +3887,7 @@ function build3DFrameData(flat2d = false) {
             topTextureCanvas: spawner2DTexture || get3DBuildingTopTexture(_r3dSpawnerTopKind(s.type), s.owner,
                 { subtype: s.type, status: spawnerStatus, statusKey: spawnerStatus.keySuffix }
             ),
-            sideTint: get3DDamageFlashTint(s, (BASE_CARD_TYPES[s.type] || {}).color || get3DRenderOwnerColor(s.owner))
+            sideTint: get3DDamageFlashTint(s, WORKSHOP_TRIM[s.type] || (BASE_CARD_TYPES[s.type] || {}).color || get3DRenderOwnerColor(s.owner))
         });
         _rememberStatic3DObject(objects, s, s.gx, s.gy, !spawner2DTexture || spawner2DTextureFallback);
         _pushStructureActivity(objects, s, flat2d);
@@ -3952,7 +3981,7 @@ function build3DFrameData(flat2d = false) {
             let sl = _uSlotVisIndex;
             _uSlotFill(sl, u, o, cached, unitVis.sig[sl], view3DKey);
         }
-        if (u.isSnake || u.unitType === 'tank' || u.unitType === 'boss' || u.unitType === 'king') {
+        if (u.isSnake) {
             unitLayer.motion.push({ u, footprint, scaleY: o.scaleY });
         }
     };
@@ -4105,7 +4134,7 @@ function build3DFrameData(flat2d = false) {
                 unitLayer.objects.push(cached.object);
                 if (!renderer3dInstance.writeUnitLayerObject(cached.object)) unitLayer.fallback.push(cached.object);
                 else _uSlotFill(sl, u, cached.object, cached, sig, view3DKey);
-                if (u.isSnake || u.unitType === 'tank' || u.unitType === 'boss' || u.unitType === 'king') {
+                if (u.isSnake) {
                     unitLayer.motion.push({ u, footprint, scaleY: cached.object.scaleY });
                     pushUnitMotionFx(u, ux / TILE, uy / TILE, footprint, cached.object.scaleY);
                 }
@@ -4390,7 +4419,7 @@ function _makeColumnLodCatalog() {
         style.bakeHeight = preserve || vision <= 0 ? 1 : Math.max(.18, vision * (typeof AREA_UNIT_TILE_EQUIVALENT === 'number' ? AREA_UNIT_TILE_EQUIVALENT : 5) / 5);
         style.maxHeightRatio=preserve||vision<=0?1:Math.max(1,(Number(stats?.maxVisionRange)||vision)/vision);
         if(code>=0) {
-            lookup[at] = styles.length * 97 + 1;lookup[at+1]=style.snake?-1:preserve;
+            lookup[at] = styles.length * 97 + 1;lookup[at+1]=style.snake ? -1 : style.fixedHeading ? 2 : preserve;
             lookup[at+2] = style.bakeHeight * (style.mounted ? -1 : 1);
             lookup[at+3] = style.isFlying ? (style.isWorker?.36:.30) : 0;
             shape(row, code, style, style.preserveModelHeight || style.isFlying || style.mounted);
@@ -4425,17 +4454,19 @@ function _makeColumnLodCatalog() {
             const floor = card.target === 'floor';
             const farm = type === 'farm' || type === 'astar_farm';
             const row = spawner ? 2 : floor ? 3 : 0;
-            add(row,code,{modelKey:(spawner?'spawner_':floor?'item_':'tower_')+type,type,color:card.color||'#aaa',
+            add(row,code,{modelKey:(spawner?'spawner_':floor?'item_':'tower_')+type,type,color:(spawner && WORKSHOP_TRIM[type])||card.color||'#aaa',
                 scaleX:(spawner?.95:floor?.84:type.startsWith('cloud')?.96:.82)/.94,
                 scaleY:(spawner?.62:floor?(type==='house'?.82:farm?.72:.14):1.05)/.94,
-                preserveModelHeight:spawner || type==='house' || farm || type.startsWith('cloud'),
+                preserveModelHeight:row === 0 || spawner || type==='house' || farm,
+                fixedHeading:row===0 && (type==='laser' || type.startsWith('cloud')),
+                towerCap:row===0 && !type.startsWith('cloud'),
                 statusTextureCanvas:spawner?get3DWorkshopSignTexture(type):null,
-                draw(g) {
+                draw(g, cap = false) {
                     const scale=64/96*(96-8)/TILE;
                     g.save();g.translate(32,32);g.scale(scale,scale);
                     if(spawner) drawWorkerBuildingEmblem(g,0,0,1,type);
                     else if(floor) {const sprite=_getFloorItemSprite({type,energy:100,maxEnergy:100});if(sprite)g.drawImage(sprite,-TILE/2,-TILE/2,TILE,TILE);}
-                    else drawTowerIcon(g,0,0,card.color||'#aaa',0,1,type,type==='laser'?false:undefined);
+                    else drawTowerIcon(g,0,0,card.color||'#aaa',cap ? Math.PI/2 : 0,1,type,type==='laser'?false:undefined);
                     g.restore();
                 }
             });
@@ -4637,13 +4668,21 @@ function _detailPickHeap(scores, budget) {
     return heap.sort((a, b) => a - b); // Preserve painter order.
 }
 const STRUCT_DETAIL_BUDGET = 600;
+// Fade only the status ink. Whole-model blending would expose geometry behind
+// the deck. A small fixed set of opacities lets identical panels share the cache.
+const STRUCT_STATUS_MIN_PX = 18;
+function structureStatusOpacity(score, flat) {
+    if (flat) return 1;
+    const t = Math.min(1, Math.max(0, (score - STRUCT_STATUS_MIN_PX) / 12));
+    return Math.round(8 * t * t * (3 - 2 * t)) / 8;
+}
 // A structure's detail score. 3D: its size on screen, uncapped and without a hold for those detailed before, so the
 // budget's cut is one contour of depth across the view (the nearest in detail, the rest in their second form). A
 // per-structure hold (+2, or .85 of the least size, for each one detailed before) left the cut wherever each crossed
 // it while the camera moved: fields of equal buildings (mines) became a speckle of the two forms. 2D: every
 // building is one size, so the hold is the view's (_detailPickFlat) and the least size's .85 stays.
 function _structureDetailScore(gx, gy, flat2d, retained) {
-    return flat2d ? _detailScore(gx + .5, gy + .5, .94, true, retained) : _detailScore(gx + .5, gy + .5, .94, false, false, UNIT_DETAIL_MIN_PX, 1, Infinity);
+    return flat2d ? _detailScore(gx + .5, gy + .5, .94, true, retained) : _detailScore(gx + .5, gy + .5, .94, false, false, STRUCT_STATUS_MIN_PX, 1, Infinity);
 }
 // Solid geometry owns its pixels; translucent LODs expose units behind it.
 function _detailWeights(scores, picked, budget) {
@@ -4778,6 +4817,7 @@ function _structureDetailSplit(lists, flat2d, bounds, live = true, renderFrame =
             if (!e) continue;
             selected.add(e);
             e._r3dDetailBlend = weights.get(s)/255;
+            e._r3dStatusOpacity = structureStatusOpacity(P[s], flat2d);
             const k = byKind[F.kind[s]];
             if (k >= 0) out[k].push(e);
             else if (F.kind[s] === 3) floors.push(e);
@@ -4807,7 +4847,7 @@ function _structureDetailSplit(lists, flat2d, bounds, live = true, renderFrame =
     const picked = new Set(flat2d ? _detailPickFlat(P, STRUCT_DETAIL_BUDGET, !!previous?.selected.size) : _detailPick(P, STRUCT_DETAIL_BUDGET)), selected = new Set();
     i = 0;
     const far = all.map(() => []);
-    const out = all.map((L, k) => { const o = []; for (const e of L) { if (picked.has(i++)) { o.push(e); selected.add(e); } else if (!live) far[k].push(e); } return o; });
+    const out = all.map((L, k) => { const o = []; for (const e of L) { if (picked.has(i++)) { e._r3dStatusOpacity = structureStatusOpacity(P[i-1], flat2d); o.push(e); selected.add(e); } else if (!live) far[k].push(e); } return o; });
     if (live && previous && previous.live && previous.mask?.length === _pageTables.s.cap && previous.selected.size === selected.size && [...selected].every(e => previous.selected.has(e))) {
         _structDetailCache = { key: cacheKey, frame: _pageTables.s, value: previous };
         return previous;
@@ -8592,7 +8632,10 @@ function drawLevelTextCache(ctx, target, x, y) {
     let height = Math.max(48, Math.floor(Number(target._textCanvasHeight) || 48));
     let dx = Math.round(x - width * 0.5);
     let dy = Math.round(y - 24);
+    const alpha = ctx.globalAlpha;
+    if (ctx.__drawImagesImmediately) ctx.globalAlpha = alpha * (target._r3dStatusOpacity ?? 1);
     queueDrawImage(ctx, target.textCanvas, dx, dy, width, height);
+    if (ctx.__drawImagesImmediately) ctx.globalAlpha = alpha;
 }
 
 function updateItemTextCache(item) {

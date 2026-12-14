@@ -6,11 +6,12 @@ const strings = ['', 'norm', 'fire', 'L1'];
 const c = vm.createContext({
     _pageFrameStrings: strings,
     BASE_UNIT_STATS: {norm:{color:'#aaa'}, scout:{color:'#bbb'}},
-    BASE_CARD_TYPES: {fire:{target:'wall',color:'#f00'}},
+    BASE_CARD_TYPES: {fire:{target:'wall',color:'#f00',visionRange:.6}},
     MOUNTED_UNIT_TYPES: new Set(), UNIT_3D_BODY_COLORS: {},
     getUnit3DWeaponType: () => 'sword'
 });
 vm.runInContext(source.slice(source.indexOf('let _columnLodCatalog = null;'), source.indexOf('// Shared sprites for every unit/structure')), c);
+vm.runInContext(source.slice(source.indexOf('const WORKSHOP_TRIM ='), source.indexOf('function get3DWorkshopSignTexture(')), c);
 const first = c.getColumnLodCatalog();
 const mineSprites={gold:{type:'gold-square'},astar:{type:'astar-gray-square'}};
 const mineStates=[];
@@ -55,6 +56,7 @@ Object.assign(c.BASE_CARD_TYPES,{
 });
 c.get3DWorkshopSignTexture=type=>({type});
 const buildings=c.getColumnLodCatalog();
+assert.equal(buildings.styles.find(s=>s.type==='builder_spawner').color,'#9aca54','builder trim survives distant baking');
 for(const [type,height,preserve] of [['house',.82,true],['farm',.72,true],['lava',.14,false],['builder_spawner',.62,true]]) {
     const s=buildings.styles.find(s=>s.type===type);
     assert.ok(Math.abs(s.scaleY*.94-height)<1e-7,`${type} matches the close model's height`);
@@ -65,6 +67,14 @@ assert.equal(buildings.styles.find(s=>s.type==='builder_spawner').statusTextureC
 assert.equal(buildings.stride,97,'static models use the same direction/elevation layout as animated units');
 const fire=buildings.styles.find(s=>s.type==='fire');
 assert.equal(fire.scaleY,1.05/.94);
+assert.equal(fire.bakeHeight,1,'tower platforms are independent of sight range');
+assert.equal(fire.preserveModelHeight,true);
+assert.equal(fire.towerCap,true);
+c.BASE_CARD_TYPES.laser={target:'wall',color:'#f00'};
+strings.push('laser');
+const lasers=c.getColumnLodCatalog();
+assert.equal(lasers.lookup[strings.indexOf('laser')*4+1],2,'laser stays aligned with tile axes');
+assert.equal(lasers.lookup[strings.indexOf('fire')*4+1],1,'fire turret tracks its target');
 c.BASE_UNIT_STATS.snake={color:'#0f0',visionRange:1};strings.push('snake');
 const snakes=c.getColumnLodCatalog(),snake=snakes.styles.find(s=>s.modelKey==='unit_snake');
 assert.equal(snake.snake,true);assert.equal(snake.scaleY,.52);

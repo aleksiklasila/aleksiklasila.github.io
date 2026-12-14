@@ -83,6 +83,7 @@ const scene = vm.createContext({
     getOverlapFadeForTile:()=>{throw Error('walkable structures must not flatten');}
 });
 vm.runInContext("var renderCellItem=c=>c&&c.item,renderCellValue=(c,f)=>c&&c[f],renderCellItemOwner=c=>c&&c.item&&c.item.owner>=0?c.item.owner:c&&c.owner,cellItemGet=c=>c&&c.item;",scene); // (Object cells: this fixture's grid.)
+vm.runInContext(renderer.slice(renderer.indexOf('const WORKSHOP_TRIM ='),renderer.indexOf('function get3DWorkshopSignTexture(')),scene);
 const pushStart=renderer.indexOf('function push3DRenderObject(');
 vm.runInContext(renderer.slice(pushStart,renderer.indexOf('function drawWithTrackedContextTransform(',pushStart)),scene);
 for (const name of ['pushSpawner','pushBarrack','pushCellItem']) {
@@ -93,6 +94,8 @@ for (const name of ['pushSpawner','pushBarrack','pushCellItem']) {
 for (const [i,type] of ['spawner','astar_spawner','builder_spawner','healer_spawner','salvager','research'].entries()) {
     scene.pushSpawner({gx:i+1,gy:3,x:(i+1.5)*32,y:112,type,owner:0});
 }
+assert.equal(scene.objects[2].baseSideTint,'#9aca54');
+assert.equal(scene.objects[3].baseSideTint,'#e34443');
 scene.pushBarrack({gx:1,gy:5,x:48,y:176,type:'barrack',unitType:'norm',owner:0});
 scene.pushCellItem(2,5,{item:{type:'farm'},owner:0});
 scene.pushCellItem(3,5,{item:{type:'astar_farm'},owner:0});

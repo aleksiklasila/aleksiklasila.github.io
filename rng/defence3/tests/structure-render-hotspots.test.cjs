@@ -17,6 +17,12 @@ assert.notEqual(build(footprints), moved, 'style changes are immediate');
 assert.equal(build([]).length, 0, 'deselection is immediate');
 
 const renderer = read('src/audio_visual/renderer.js');
+const opacity=new Function(renderer.slice(renderer.indexOf('const STRUCT_STATUS_MIN_PX'),renderer.indexOf('function _structureDetailScore'))+';return structureStatusOpacity')();
+assert.equal(opacity(18,false),0);
+assert.equal(opacity(24,false),.5);
+assert.equal(opacity(30,false),1);
+assert.equal(opacity(18,true),1);
+for(let px=18;px<30;px++)assert.ok(opacity(px+1,false)>=opacity(px,false));
 const signatures = new Function(`let RENDERER3D_TOP_TEXTURE_SIZE=128, gameTime=0, renderDimensionMode='3d';
     let shouldShowBuildingLevels=()=>false, shouldShowUnitLevels=()=>false;
     ${renderer.slice(renderer.indexOf('function quantize3DExactRatio'), renderer.indexOf('function get3DExact2DCapture'))}

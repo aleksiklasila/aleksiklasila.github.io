@@ -889,8 +889,8 @@
     // Recorded effects up close (drawFxNear): the page's near list (effects3d.js _pushCombatRecordFx: an entry each
     // (x0, z0, x1, z1 | kind, style, seed, q), its ends as drawn, in tiles; q its phase; a volley's shots as entries
     // of their muzzle flash (kind 10), flight (13, q the flight's fraction) and hit (11)), two texels of uEnt each.
-    // Vertex i (a point, the rasterizer off, transform feedback) is piece i & 7 of entry i >> 3: what effects3d.js
-    // drew as its (i & 7)th instance, built here once (the same shapes, sizes, colours and timing), written as an
+    // Each group uses a fixed power-of-two stride sized for its busiest frame.
+    // Transform feedback writes one vertex per piece, packed as an
     // instance of the effects' layout (FX_STRIDE: tA..tD; tD.w its additive flag + 2 x its mesh, -2 none), drawn by
     // the effects' shader (fxNearDrawGlsl: a draw a mesh, the others' instances dropped). The random parts (_fxHash)
     // hash the same seed differently. (Was ~1000 entries and ~5400 instances a frame made by the page in a close-up
@@ -898,6 +898,12 @@
     // (One program a group of kinds, FX_NEAR_GROUPS: as one program of every kind ANGLE's D3D compiler took ~13 s to
     // link it (inlined emit() sites), which LINK_STATUS waited for on the page's thread at the first near effect; a
     // kind alone ~0.1-0.6 s, compiled beside the page (KHR_parallel_shader_compile) from the renderer's start.)
+    // COMBAT_FX_STYLE order. Local forward reach and height, converted once
+    // to tile coordinates. Flash and flight share the same outlet.
+    const towerOutlets = [
+        [0,.724], [.507,.845], [.554,.802], [.496,.802], [.452,.869], [0,.804],
+        [.447,.802], [.54,.802], [.764,.802], [.444,.851], [.337,.842], [.222,.916]
+    ].map(([z,y]) => [z*.82,y*1.05]);
     const fxNearVertexGlsl = (group) => {
         const c = h => { h = h.replace('#', ''); if (h.length === 3) h = h.replace(/./g, x => x + x); const n = parseInt(h, 16); return `vec3(${((n >> 16 & 255) / 255).toFixed(4)}, ${((n >> 8 & 255) / 255).toFixed(4)}, ${((n & 255) / 255).toFixed(4)})`; };
         // (Each group's piece of event(): the shapes of its kinds.)
@@ -908,11 +914,7 @@
                 float side = hash(seed, 1) < .5 ? -1. : 1.;
                 decal(vec3(x1 - nx * .2 * size, .32 * rest, z1 - nz * .2 * size), yaw, size, col, .95 * env(q, .1, .45), 5., min(1., q * 2.4), 1., side * .55);
                 if (king) decal(vec3(x1, .02, z1), 0., .5 + q * .7, ${c('#ffd84a')}, .7 * fade, 3., .8, 1., 0.);
-                if (detail) for (int k = 0; k < 2; k++) {
-                    float a = yaw + (k == 1 ? 1.9 : -1.9) + hash(seed, k + 2) * .6, r = .08 + q * .32;
-                    orb(vec3(x1 + sin(a) * r, .32 * rest + sin(q * PI) * .18, z1 + cos(a) * r), .05 * fade + .02, ${c('#ffe7a0')}, fade, 1.);
-                }
-`],
+                `],
             [[2], `
                 decal(vec3(x1, .3 * rest, z1), yaw, .62, ${c('#f4f4ff')}, .95 * env(q, .08, .4), 7., min(1., q * 1.8), 1., 0.);
 `],
@@ -920,12 +922,7 @@
                 bool boss = style == 13; float size = boss ? 1.7 : 1.15;
                 decal(vec3(x1, .015, z1), 0., size * (.35 + q * .75), ${c('#d8c8a8')}, .85 * fade, 3., .82, 0., 0.);
                 if (q < .3) orb(vec3(x1, .12 * rest, z1), .18 + q, ${c('#fff1c8')}, (1. - q / .3) * .8, 1.);
-                if (detail) for (int k = 0; k < (boss ? 6 : 4); k++) {
-                    float a = hash(seed, k) * PI * 2., r = q * (.35 + hash(seed, k + 9) * .3);
-                    float hop = (.22 + hash(seed, k + 20) * .25) * sin(min(1., q * 1.2) * PI);
-                    box(vec3(x1 + sin(a) * r, .03 + hop, z1 + cos(a) * r), a, vec3(.07, .06, .08), q * 6., boss ? ${c('#6d6258')} : ${c('#8a7a66')}, min(1., fade * 2.), 0., q * 9., 0.);
-                }
-`],
+                `],
             [[4], `
                 int e = style >= 1 && style <= 4 ? style : 1;
                 vec3 mainC = uElemMain[e], glow = uElemGlow[e];
@@ -945,10 +942,7 @@
                     } else if (style == 2) {
                         decal(vec3(x1, .02, z1), 0., .4 + e2 * .6, ${c('#8fd0ff')}, .9 * (1. - e2), 3., .8, 1., 0.);
                         spike(vec3(x1, 0., z1), 0., PI * .5, .13, .45 * rise, ${c('#3aa8ff')}, .8 * rise, 1., 0.);
-                        if (detail) for (int k = 0; k < 4; k++) {
-                            float a = float(k) * 1.57 + seed, r = .1 + e2 * .25;
-                            orb(vec3(x1 + sin(a) * r, .05 + sin(e2 * PI) * (.28 + float(k) * .03), z1 + cos(a) * r), .06, ${c('#bfe6ff')}, 1. - e2, 0.);
-                        }
+                        if (detail) decal(vec3(x1, .027, z1), 0., .18 + e2 * .63, ${c('#bfe6ff')}, .72 * (1. - e2), 3., .74, 1., 0.);
                     } else if (style == 3) {
                         float grow = min(1., e2 * 4.) * (e2 > .8 ? (1. - e2) / .2 : 1.);
                         for (int k = 0; k < (detail ? 5 : 2); k++) {
@@ -958,10 +952,7 @@
                         spike(vec3(x1, 0., z1), 0., PI * .5, .11, .46 * grow + .01, ${c('#eaffff')}, .95, 1., 0.);
                     } else {
                         decal(vec3(x1, .018, z1), seed, .75, ${c('#3fa83a')}, .55 * (1. - e2 * .6), 9., e2, 0., 0.);
-                        for (int k = 0; k < (detail ? 4 : 1); k++) {
-                            float a = float(k) * 1.7 + seed, local = mod(e2 * 1.4 + float(k) * .23, 1.);
-                            orb(vec3(x1 + sin(a) * .16, .05 + local * .45, z1 + cos(a) * .16), .05 + local * .1, (k & 1) == 1 ? ${c('#8cff6a')} : ${c('#5de04a')}, (1. - local) * .85, 0.);
-                        }
+                        if (detail) decal(vec3(x1, .025, z1), seed, .22 + e2 * .42, ${c('#8cff6a')}, rise * .57, 3., .74, 1., 0.);
                     }
                 }
 `],
@@ -975,11 +966,7 @@
 `],
             [[6], `
                 decal(vec3(x1, .34 * rest, z1), yaw, .66, ${c('#fff2a0')}, .95 * env(q, .05, .45), 6., min(1., q * 2.6), 1., 0.);
-                if (detail) for (int k = 0; k < 3; k++) {
-                    float a = seed + float(k) * 2.2, drift = q * .35;
-                    box(vec3(x1 + sin(a) * drift, (.55 - q * .45) * rest + .04, z1 + cos(a) * drift), a + q * 4., vec3(.1, .012, .05), sin(q * 9. + float(k)) * .6, ${c('#e8d98a')}, fade, 0., q * 3., 0.);
-                }
-`],
+                `],
             [[7], `
                 if (q < .45) {
                     float t = q / .45, apex = min(.5, dist * .12);
@@ -989,38 +976,42 @@
                 } else {
                     float e2 = (q - .45) / .55;
                     decal(vec3(x1, .02, z1), 0., .5 + e2 * .5, ${c('#99ccff')}, .9 * (1. - e2), 3., .85, 1., 0.);
-                    orb(vec3(x1, .7 * rest + .1, z1), .08, ${c('#cfe8ff')}, (1. - e2) * (sin(e2 * 18.) > -.4 ? 1. : .3), 1.);
+                    if (detail) decal(vec3(x1, .024, z1), yaw, .32 + .26 * e2, ${c('#cfe8ff')}, .62 * (1. - e2), 3., .78, 1., 0.);
                 }
 `],
             [[8], `
                 if (q < .4) {
                     float t = q / .4, apex = .28, y = arcY(.45 * rest, .3 * rest, apex, t);
                     orb(vec3(x0 + dx * t, y, z0 + dz * t), .15, ${c('#7dff3a')}, 1., 0.);
-                    if (detail) orb(vec3(x0 + dx * (t - .12), arcY(.45 * rest, .3 * rest, apex, max(0., t - .12)), z0 + dz * (t - .12)), .08, ${c('#b6ff7a')}, .7, 1.);
+                    if (detail) spike(vec3(x0 + dx*t, y, z0 + dz*t), yaw + PI, -atan((-.15 * rest + 4. * apex * (1. - 2. * t)) / dist), .115, min(.32,t*dist), ${c('#b6ff7a')}, .72, 1., 0.);
                     shadow(x0 + dx * t, z0 + dz * t, .22, .3);
                 } else {
                     float e2 = (q - .4) / .6;
                     decal(vec3(x1, .018, z1), seed, .5 + e2 * .3, ${c('#58d63a')}, .8 * (1. - e2), 9., e2, 0., 0.);
                 }
-                if (detail && uFlat < .5) for (int k = 0; k < 2; k++) {
-                    float local = min(1., q * 1.4 + float(k) * .3);
-                    orb(vec3(x0 - nx * .05, .62 + local * .5, z0 - nz * .05), .07 + local * .12, ${c('#e3e9ee')}, .45 * (1. - local), 0.);
-                }
-`],
+                `],
             [[9], `
                 decal(vec3(x1, .015, z1), 0., .35 + q * .45, ${c('#8a6a44')}, .7 * fade, 3., .8, 0., 0.);
-                for (int k = 0; k < (detail ? 4 : 2); k++) {
-                    float a = hash(seed, k) * 6.283, r = q * (.2 + hash(seed, k + 5) * .2);
-                    box(vec3(x1 + sin(a) * r, .03 + sin(q * PI) * (.2 + float(k) * .04), z1 + cos(a) * r), a, vec3(.07, .06, .07), q * 5., ${c('#6b4a2a')}, min(1., fade * 2.), 0., q * 7., 0.);
-                }
-`],
+                `],
             [[10], `
-                vec3 col = shotColor(style), tip = vec3(x0 + nx * .42, .78 * rest, z0 + nz * .42);
+                // Local +Z follows the target. Alternate the rapid turret's
+                // two ports without allocating new events or changing timing.
+                bool flatView = uFlat > .5;
+                vec3 port = flatView ? vec3(.42,.78,0.) : outlet(style,seed);
+                float reach = port.x, height = port.y, lateral = port.z;
+                vec3 col = shotColor(style), tip = vec3(x0 + nx * reach + nz * lateral, height * rest, z0 + nz * reach - nx * lateral);
                 float big = style == 8 ? 1.6 : style == 1 ? 1.3 : 1.;
-                if (q < .5) orb(tip, (.2 + .1 * big) * (1. - q * 2.) + .04, col, 1., 1.);
+                if (!flatView && style == 1 && q < .5) {
+                    spike(tip, yaw, .38, .20 * fade, .34 * fade, col, 1., 1., 1.);
+                    spike(tip, yaw, .38, .105 * fade, .23 * fade, ${c('#ffdc71')}, 1., 1., 0.);
+                } else if (!flatView && style == 11) {
+                    decal(tip, yaw, .18 + .44*q, col, fade, 3., .78, 1., PI*.5);
+                } else if (!flatView && style == 10) {
+                    spike(tip, yaw, .12, .17*fade, .32*fade, CYCLE[uCycle & 3], 1., 1., 1.);
+                } else if (!flatView && q < .5) spike(tip, yaw, 0., .115 * fade, .19 * big * fade, col, 1., 1., 1.);
+                else if (flatView && q < .5) orb(tip, (.2 + .1 * big) * (1. - q * 2.) + .04, col, 1., 1.);
                 if (style == 8 && q < .4) beam(tip, vec3(tip.x + nx * .9, tip.y - .05, tip.z + nz * .9), .025, vec3(1.), 1. - q / .4, 1.);
-                if (detail && uFlat < .5) orb(vec3(tip.x, tip.y + q * .45, tip.z), .08 + q * .16, ${c('#b8bec4')}, .4 * (1. - q), 0.);
-`],
+                `],
             [[11], `
                 float hy = .3 * rest;
                 if (style == 1) {
@@ -1029,10 +1020,7 @@
                     decal(vec3(x1, .015, z1), seed, .7, ${c('#2a1a10')}, .45 * fade, 9., 0., 0., 0.);
                 } else if (style == 2) {
                     decal(vec3(x1, .02, z1), 0., .35 + q * .6, ${c('#8fd0ff')}, .9 * fade, 3., .8, 1., 0.);
-                    if (detail) for (int k = 0; k < 3; k++) {
-                        float a = float(k) * 2.1 + seed;
-                        orb(vec3(x1 + sin(a) * q * .3, hy * .5 + sin(q * PI) * .25, z1 + cos(a) * q * .3), .05, ${c('#bfe6ff')}, fade, 0.);
-                    }
+                    if (detail) decal(vec3(x1, .035, z1), 0., .18 + q * .47, ${c('#bfe6ff')}, .72 * fade, 3., .76, 1., 0.);
                 } else if (style == 3) {
                     decal(vec3(x1, .02, z1), 0., .4 + q * .4, vec3(1.), .8 * fade, 3., .8, 1., 0.);
                     for (int k = 0; k < (detail ? 4 : 2); k++) {
@@ -1072,6 +1060,12 @@
         uniform vec3 uElemMain[5];
         uniform vec3 uElemGlow[5];
         uniform vec2 uArc[16];
+        const vec2 OUTLETS[12] = vec2[12](${towerOutlets.map(([z,y]) => `vec2(${z.toFixed(5)},${y.toFixed(5)})`).join(',')});
+        vec3 outlet(int style, float seed) {
+            vec2 zy = OUTLETS[style >= 0 && style < 12 ? style : 0];
+            float side = style == 7 ? (mod(seed, 2.) < 1. ? -.152 : .152) : 0.;
+            return vec3(zy,side);
+        }
         out vec4 tA, tB, tC, tD;
         const float PI = 3.14159265;
         const vec3 CYCLE[4] = vec3[4](${c('#ff6a1a')}, ${c('#3aa8ff')}, ${c('#5de04a')}, ${c('#b8f4ff')});
@@ -1117,57 +1111,65 @@
         }`}
         ${shotGroup ? `
         // A volley's shot in flight, q of its way from (x0, z0) to (x1, z1) (effects3d.js's _pushProjectileFx).
-        void shot(float x0, float z0, float x1, float z1, int style, float q) {
+        void shot(float x0, float z0, float x1, float z1, int style, float seed, float q) {
             float rest = uRest, dx = x1 - x0, dz = z1 - z0, dist = length(vec2(dx, dz)); if (dist == 0.) dist = .001;
-            float px = x0 + dx * q, pz = z0 + dz * q, aim = dist, ux = dx / dist, uz = dz / dist;
-            float t = clamp(q * dist / max(.05, aim), 0., 1.);
+            vec3 port = uFlat > .5 ? vec3(0.,.76,0.) : outlet(style,seed);
+            // Move the visual start only. Keep the original arrival tick and target.
+            float lead = min(port.x, dist*.8);
+            x0 += (dx*lead + dz*port.z) / dist;
+            z0 += (dz*lead - dx*port.z) / dist;
+            dx = x1-x0; dz = z1-z0;
+            float aim = max(.001,length(vec2(dx,dz))), ux = dx/aim, uz = dz/aim;
+            float px = x0 + dx*q, pz = z0 + dz*q, t = q;
             vec2 arc = uArc[clamp(style, 0, 15)];
-            float apex = min(arc.y, arc.x * aim), h0 = .76 * rest, h1 = .3 * rest, y = arcY(h0, h1, apex, t);
+            float apex = min(arc.y, arc.x * aim), h0 = port.y * rest, h1 = .3 * rest, y = arcY(h0, h1, apex, t);
             float elevation = atan(((h1 - h0) + 4. * apex * (1. - 2. * t)) / max(.05, aim)), yaw = at2(ux, uz);
             vec3 col = shotColor(style), p = vec3(px, y, pz);
             if (apex > .02 || uFlat < .5) shadow(px, pz, .2, .28);
             if (style == 1) {
                 orb(p, .2, ${c('#ff7a1a')}, 1., 0.); orb(p, .34, ${c('#ffb347')}, .5, 1.);
-                if (detailAt(px, pz)) for (int k = 1; k <= 2; k++) { float b = float(k) * .16; orb(vec3(px - ux * b, arcY(h0, h1, apex, max(0., t - b / max(.05, aim))), pz - uz * b), .13 - float(k) * .03, ${c('#ffd27a')}, .7 - float(k) * .2, 1.); }
+                if (detailAt(px, pz)) spike(p, yaw + PI, -elevation, .165, min(.39, q * aim), ${c('#ffd27a')}, .72, 1., 1.);
             } else if (style == 2 || style == 4) {
                 vec3 mainC = style == 2 ? ${c('#3aa8ff')} : ${c('#5de04a')}, light = style == 2 ? ${c('#bfe6ff')} : ${c('#b6ff7a')};
-                orb(p, .18, mainC, 1., 0.);
-                if (detailAt(px, pz)) for (int k = 1; k <= 2; k++) { float b = float(k) * .14; orb(vec3(px - ux * b, arcY(h0, h1, apex, max(0., t - b / max(.05, aim))), pz - uz * b), .08 - float(k) * .015, light, .8 - float(k) * .25, 0.); }
+                if (style == 2) spike(p - vec3(ux,0.,uz)*.12, yaw, elevation, .14, .29, mainC, 1., 1., 0.);
+                else orb(p, .19, mainC, 1., 0.);
+                if (detailAt(px, pz)) spike(p, yaw + PI, -elevation, .091, min(.29, q * aim), light, .65, 1., 0.);
             } else if (style == 3) {
                 spike(vec3(px - ux * .15, y, pz - uz * .15), yaw, elevation, .11, .34, ${c('#c8f6ff')}, 1., 1., 0.);
                 orb(p, .16, ${c('#eaffff')}, .35, 1.);
             } else if (style == 7 || style == 8) {
                 float len = style == 8 ? .55 : .26, w = style == 8 ? .035 : .04, tl = style == 8 ? 1.1 : .45;
-                vec3 back = vec3(px - ux * len, y, pz - uz * len);
+                len = min(len,q*aim); tl = min(tl,q*aim);
+                vec3 back = vec3(px - ux * len, arcY(h0,h1,apex,max(0., t - len / aim)), pz - uz * len);
                 beam(back, p, w, col, 1., 0.);
                 beam(vec3(px - ux * tl, arcY(h0, h1, apex, max(0., t - tl / max(.05, aim))), pz - uz * tl), back, w * .6, col, .45, 1.);
             } else if (style == 9) {
-                for (int k = -1; k <= 1; k++) {
-                    float side = float(k) * .07, ak = abs(float(k));
-                    box(vec3(px - uz * side - ux * ak * .05, y + ak * .03, pz + ux * side - uz * ak * .05), yaw + float(k), vec3(.06, .05, .06), 0., ${c('#d9a86a')}, 1., 0., 0., 0.);
-                }
+                box(p, yaw, vec3(.132,.126,.177), -elevation, ${c('#d9a86a')}, 1., 0., t * 5., 0.);
             } else if (style == 10) {
                 orb(p, .17, CYCLE[uCycle & 3], 1., 0.); orb(p, .3, vec3(1.), .3, 1.);
             } else if (style == 11) {
-                orb(p, .12, ${c('#ffe14a')}, 1., 0.); orb(p, .26, ${c('#ffe14a')}, .4, 1.);
+                decal(p, yaw, .31, ${c('#ffe14a')}, .93, 3., .72, 1., 0.);
             } else {
                 box(p, yaw, vec3(.06, .06, .16), -elevation, col, 1., 1., 0., 0.);
-                orb(p, .13, col, .35, 1.);
+
             }
         }
 ` : ''}
         void main() {
-            int ent = uBase + (gl_VertexID >> 3), tx = ent * 2;
-            gWant = gl_VertexID & 7; gCur = 0; gHit = false;
+            int ent = uBase + gl_VertexID / ${FX_GROUP_PIECES[group]}, tx = ent * 2;
+            gWant = gl_VertexID % ${FX_GROUP_PIECES[group]}; gCur = 0; gHit = false;
             gl_Position = vec4(0.); gl_PointSize = 1.;
             vec4 a = texelFetch(uEnt, ivec2(tx & 2047, tx >> 11), 0), b = texelFetch(uEnt, ivec2((tx + 1) & 2047, (tx + 1) >> 11), 0);
             int kind = int(b.x + .5), style = int(b.y + .5);
-            ${shotGroup ? 'shot(a.x, a.y, a.z, a.w, style, b.w);' : 'event(kind, a.x, a.y, a.z, a.w, style, b.z, b.w);'}
+            ${shotGroup ? 'shot(a.x, a.y, a.z, a.w, style, b.z, b.w);' : 'event(kind, a.x, a.y, a.z, a.w, style, b.z, b.w);'}
             if (!gHit || !(rColor.a > 0.)) { tA = vec4(0.); tB = vec4(0.); tC = vec4(0.); tD = vec4(0., 0., 0., -2.); return; }
             tA = vec4(rPos, rYaw); tB = vec4(rScale, rPitch); tC = rColor; tD = vec4(rPattern, rParam, rRoll, rAdd + 2. * float(rMesh));
         }`;
     };
     const FX_NEAR_GROUPS = [[1,12], [2], [3], [4], [5], [6], [7], [8], [9], [10], [11], [13]];
+    // Maximum simultaneous emit calls in each group, rounded up to powers of two.
+    // Casts overlap their flight and impact. Ice impacts can emit five pieces.
+    const FX_GROUP_PIECES = [2, 1, 2, 8, 4, 1, 2, 2, 1, 2, 8, 4];
     // (A record kind's group, -1 none: drawFxNear sorts the near list by it.)
     const FX_NEAR_KIND_GROUP = (() => { const g = new Int8Array(16).fill(-1); FX_NEAR_GROUPS.forEach((ks, i) => { for (const k of ks) g[k] = i; }); return g; })();
     // (The feedback pass draws nothing.)
@@ -1727,7 +1729,7 @@
     // parts spinning about the model's vertical axis.
     // Every role has its own silhouette; roles that share a purpose share a
     // body plan (all casters are robed mages, all ground workers are blocky).
-    function createFigureData(kind, simplified = false) {
+    function createFigureData(kind, simplified = false, localCap = false) {
         let variant = kind;
         kind = kind.split(':')[0];
         let weapon = variant.includes(':') ? variant.slice(variant.indexOf(':') + 1) : '';
@@ -1746,7 +1748,7 @@
                 const broadFace = longest * middleSize >= (simplified === 2 ? .035 : .018);
                 // Eyes, doors and dark openings define the face/silhouette.
                 // Keep them at every mesh level, even when thinner than trim.
-                const landmark = surface === 1 || surface === 3 || surface === 7 || surface === 12 || surface === 14
+                const landmark = kind === 'workshop' || kind === 'mine' || kind === 'farm' || kind === 'barrack' || kind === 'tower' || kind === 'crew' || surface === 1 || surface === 3 || surface === 7 || surface === 12 || surface === 14
                     || (surface === 8 && longest >= .1) || Math.abs(joint) === 7 || silhouette || broadFace;
                 if (middleSize < .18 && !mainLimb && !readableEquipment && !landmark) return;
                 // Far level (a unit a few pixels across): only the bulk of
@@ -1757,7 +1759,7 @@
             let yawCos = Math.cos(yaw), yawSin = Math.sin(yaw);
             // The far level drops bottom faces (the last face): the camera and
             // the light are always above.
-            let cubeVerts = simplified === 2 ? 20 : cube.positions.length / 3;
+            let cubeVerts = simplified === 2 || kind === 'tower' ? 20 : cube.positions.length / 3;
             for (let i = 0; i < cubeVerts; i++) {
                 let px = cube.positions[i * 3], py = cube.positions[i * 3 + 1], pz = cube.positions[i * 3 + 2];
                 let width = 1 + (taper - 1) * py;
@@ -1781,10 +1783,13 @@
             indices.push(base,base+1,base+2,base,base+2,base+3);
         }
         // Cylinders are merged into the building mesh, preserving batching.
-        function cylinder(x, y, z, diameter, height, surface = 0) {
-            let data = createCylinderData(simplified ? 8 : 12), base = positions.length / 3;
+        function cylinder(x, y, z, diameter, height, surface = 0, axle = false) {
+            let data = createCylinderData(simplified || axle ? 8 : 12), base = positions.length / 3;
             for (let i = 0; i < data.positions.length / 3; i++) {
-                positions.push(x + data.positions[i * 3] * diameter, y + data.positions[i * 3 + 1] * height, z + data.positions[i * 3 + 2] * diameter);
+                let dx = data.positions[i * 3] * diameter, dy = data.positions[i * 3 + 1] * height;
+                // Rotate a wheel around Z, correcting for the vehicle's .52 vertical scale.
+                if (axle) positions.push(x + height / 2 - dy, y + dx / .52, z + data.positions[i * 3 + 2] * diameter);
+                else positions.push(x + dx, y + dy, z + data.positions[i * 3 + 2] * diameter);
                 uvs.push(data.uvs[i * 2], data.uvs[i * 2 + 1]);
                 details.push(surface, 0, 0, 0);
             }
@@ -1800,12 +1805,15 @@
                 part(side * .24, 1.22, -.37, .035, .09, .035, 8);
             }
             part(0, 1.31, -.37, .96, .08, .04, 5);
-            part(0, .565, -.37, .74, .675, .035, 5);
+            // Enamel end caps and a narrow sill leave the timber frame dominant.
+            for (let side of [-1,1]) part(side*.43,1.29,-.37,.11,.112,.06,0);
+            part(0,.655,-.37,.745,.03,.046,0);
+            part(0, .68, -.37, .74, .56, .035, 5);
             // Opposite winding and UV orientation keep the R readable on both sides.
             for (let face of [-1, 1]) {
                 let base = positions.length / 3;
                 for (let [x, y] of [[-.5, 0], [.5, 0], [.5, 1], [-.5, 1]]) {
-                    positions.push(face * x * .71, .585 + y * .635, -.37 + face * .020);
+                    positions.push(face * x * .71, .70 + y * .52, -.37 + face * .020);
                     details.push(15, 0, 0, 0);
                 }
                 uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
@@ -1884,8 +1892,12 @@
             }
             if (kind === 'heavy') part(-.43, .26, .12, .24, .32, .10, 2, 1, .65);
             if (weapon === 'king_sword') {
-                for (let x of [-.18,0,.18]) part(x,.88,0,.07,.14,.12,8);
-                part(0,.83,0,.46,.06,.40,8); // crown band
+                for (let x of [-.22,0,.22]) {
+                    let h = x === 0 ? .29 : .19;
+                    part(x,.88,0,.13,h,.15,8,0,0,.42);
+                    part(x,.88+h,0,.068,.05,.08,9);
+                }
+                part(0,.83,0,.54,.07,.40,8); // crown band
             }
         } else if (kind === 'knight') {
             // Tank: plate armor, a closed helm with a glowing slit and a
@@ -1894,7 +1906,7 @@
                 part(side * .17, .03, 0, .18, .29, .20, 1, side, .32);
                 part(side * .17, .0, .05, .21, .08, .30, 1, side, .32);
                 part(side * .40, .30, 0, .16, .32, .18, 1, -side, .64);
-                part(side * .40, .56, 0, .28, .14, .32, 2, -side, .64); // pauldrons
+                part(side * .40, .54, 0, .32, .20, .38, 2, -side, .64, .70); // pauldrons
             }
             part(0, .30, 0, .64, .37, .42, 1, 0, 0, .86);
             part(0, .28, .205, .40, .34, .03, 0); // tabard, framing the display
@@ -1902,7 +1914,7 @@
             part(0, .305, 0, .67, .06, .47, 2);
             part(0, .66, 0, .34, .30, .34, 1); // helm
             part(0, .76, .171, .25, .035, .01, 3);
-            part(0, .95, -.02, .07, .15, .24, 2); // crest
+            part(0, .95, -.065, .10, .145, .38, 2, 0, 0, .72); // crest
             part(-.49, .16, .10, .08, .56, .44, 2, 1, .64); // tower shield
             part(-.53, .36, .10, .03, .16, .16, 8, 1, .64);
             backPanel(.20, -.235, .49);
@@ -1912,7 +1924,7 @@
                 part(side * .20, .02, 0, .22, .26, .24, 1, side, .28);
                 part(side * .45, .14, .05, .19, .46, .21, 0, -side, .62); // long arms
                 part(side * .45, .10, .05, .21, .08, .23, 5, -side, .62);
-                part(side * .17, .80, .15, .06, .20, .06, 6, 0, 0, .25); // horns
+                part(side * .22, .71, .12, .15, .35, .15, 6, 0, 0, .12); // horns
                 part(side * .07, .745, .30, .05, .03, .02, 3);
                 part(side * .08, .60, .31, .04, .09, .04, 6, 0, 0, .4); // tusks
             }
@@ -1924,7 +1936,7 @@
             for (let side of [-1, 1]) part(side * .13, .56, .27, .03, .03, .085, 6); // bone pegs
             backPanel(.22, -.27, .49);
         } else if (kind === 'mage') {
-            // Every caster: long robe, wide-brimmed pointed hat and a plain
+            // Every caster: long robe, wide-brimmed pointed hat and an elemental
             // staff. The robe carries the element color at every distance.
             part(0, 0, 0, .56, .62, .46, 0, 2, .62, .55);
             part(0, 0, 0, .60, .06, .50, 2, 2, .62);
@@ -1946,6 +1958,65 @@
             part(.17, .34, .25, .02, .08, .075, 8); // clasp
             statusPanel(.245, .28, .27);
             backPanel(.16, -.215, .46);
+        } else if (kind === 'crew') {
+            // Workshop-only poses. No flight packs or loose field equipment.
+            // +Z faces the work surface. Left/right facing workers display
+            // their queue badge on the shoulder facing the open yard.
+            const miner = weapon === 'ore', scholar = weapon === 'scope';
+            const cutting = weapon === 'timber' || miner;
+            const face = miner ? 1 : -1;
+            for (let side of [-1,1]) {
+                part(side*.13,0,side*.055,.16,.28,.18,1);
+                part(side*.13,0,side*.055+.04,.17,.08,.28,5);
+                part(side*.083,.69,.206,.04,.055,.02,1);
+            }
+            part(0,.24,0,.49,.37,.31,0);
+            part(0,.26,0,.51,.06,.33,5);
+            part(0,.57,.055,.33,.25,.30,6);
+            part(0,.81,.065,.40,.105,.36,scholar ? 1 : 0);
+            part(0,.81,.14,.42,.04,.36,2);
+            if (miner) part(0,.84,.254,.14,.09,.07,3);
+            if (scholar || weapon === 'scrap') part(0,.68,.22,.35,.08,.04,scholar ? 3 : 1);
+            if (weapon === 'timber') for (let side of [-1,1]) part(side*.18,.68,0,.065,.15,.17,8);
+            part(face*.245,.30,-.04,.04,.30,.29,2);
+            const badge = positions.length;
+            statusPanel(.33,0,.235);
+            for (let i=badge;i<positions.length;i+=3) {
+                positions[i+2]=-.04-face*positions[i];
+                positions[i]=face*.269;
+            }
+            // Joint 9 raises an entire tool about the shoulders. The shorter
+            // strokes feed scrap into the roller or turn the scope controls.
+            const joint = cutting ? 9 : 10;
+            for (let side of [-1,1]) {
+                part(side*.18,.485,.238,.115,.115,.37,0,joint,.55);
+                part(side*.18,.475,.43,.12,.13,.115,6,joint,.55);
+            }
+            part(0,.51,.43,.42,.055,.07,1,joint,.55);
+            if (cutting) {
+                part(0,.505,.57,.075,.075,.39,5,joint,.55);
+                if (miner) {
+                    part(0,.49,.755,.08,.09,.37,1,joint,.55);
+                    part(0,.40,.91,.08,.11,.08,6,joint,.55);
+                } else {
+                    part(0,.40,.742,.09,.23,.21,6,joint,.55,.55);
+                }
+            } else {
+                part(0,.48,.57,.21,.08,.26,scholar ? 8 : 10,joint,.55);
+            }
+        } else if (kind === 'patient') {
+            // Local -X is the pillow. The queue badge faces up on the blanket.
+            part(-.32,.055,0,.24,.275,.29,6);
+            part(-.46,.06,0,.10,.29,.35,9);
+            for (let side of [-1,1]) {
+                part(-.30,.33,side*.065,.028,.012,.075,1);
+                part(-.05,.05,side*.215,.29,.13,.08,6);
+            }
+            part(.14,0,0,.68,.22,.41,0,0,0,.88);
+            part(.36,.22,0,.07,.014,.35,2);
+            let start = details.length;
+            panel(.04,.225,0,.32,.32,true);
+            for (let i=start; i<details.length; i+=4) details[i]=15;
         } else if (kind === 'worker' || kind === 'wingworker' || kind === 'jetworker') {
             // Workers are blocky: cube head, hard hat, square body and a
             // backpack carrying their 2D display. Flying workers (healers,
@@ -1968,10 +2039,15 @@
             if (!winged) {
                 part(0, .82, 0, .32, .10, .30, 0); // hard hat
                 part(0, .82, .05, .37, .03, .38, 0);
-                part(0, .92, 0, .06, .02, .30, 2); // hat ridge
+                if (weapon === 'hammer') part(0,.92,0,.10,.055,.31,2);
+                else if (weapon === 'cutter') part(0,.71,.155,.34,.12,.06,1);
+                else if (weapon === 'pickaxe') part(0,.84,.17,.15,.12,.08,3);
+                else for (let side of [-1,1]) part(side*.17,.73,0,.08,.17,.18,2);
             } else if (weapon === 'healer_staff') {
                 part(0, .82, 0, .31, .11, .29, 9); // red medic cap
                 part(0, .825, 0, .33, .03, .31, 9);
+                part(0,.87,.15,.105,.026,.02,6);
+                part(0,.84,.15,.03,.09,.02,6);
             } else {
                 part(0, .82, 0, .30, .08, .28, 1); // cap, goggles and a lamp
                 part(0, .90, .02, .05, .06, .05, 7);
@@ -2019,7 +2095,7 @@
                     part(side * .11, 0, z + .01, .09, .05, .10, 1, joint, .36);
                 }
             }
-            part(0, .36, -.36, .07, .20, .06, 2, 2, .52); // tail
+            part(0, .25, -.36, .13, .29, .10, 2, 2, .52, .55); // tail
             part(0, .52, -.04, .38, .03, .32, 2); // blanket
             rider(.55, -.02);
             // Banner behind the rider carries the 2D display.
@@ -2054,7 +2130,7 @@
                 // Wings (joint 3 flaps them about the withers).
                 part(side * .28, .47, .08, .26, .05, .28, coat, side * 3, .48);
                 part(side * .50, .48, .04, .24, .04, .24, lancer ? 2 : 6, side * 3, .48, .6);
-                part(side * .66, .49, -.02, .14, .03, .16, lancer ? 0 : 6, side * 3, .48, .3);
+                part(side * .66, .49, lancer ? -.09 : .02, lancer ? .22 : .14, .04, lancer ? .22 : .16, lancer ? 0 : 6, side * 3, .48, .3, side * (lancer ? .64 : -.18));
             }
             part(0, .36, -.36, .07, .20, .06, accent, 2, .52); // tail
             part(0, .52, -.02, .38, .03, .32, 2); // blanket (owner color)
@@ -2091,24 +2167,48 @@
             panel(0,.58,-.10,.43,.42,true);
         } else if (kind === 'mole') {
             part(0,.07,0,.67,.39,.73,0,0,0,.55);
-            part(0,.14,.39,.27,.17,.28,1,5,.20,.12,0,.34); // snout sniffs
-            for (let side of [-1,1]) part(side*.34,.025,.19,.19,.09,.40,2,side,.20);
+            part(0,.14,.39,.32,.17,.28,1,5,.20,.12,0,.34); // snout sniffs
+            for (let side of [-1,1]) part(side*.34,.025,.19,.24,.13,.43,2,side,.20,.62,side*.26);
             statusPlate(.33,.30,.15,1,.05,.02); // digging visor above the snout
             panel(0,.465,-.03,.48,.46,true);
         } else if (kind === 'serpent') {
-            // The snake head reads as a fantasy train engine: low chassis,
-            // wheels and a boiler/cab. Its 2D panel is part of the model: square
-            // (the head is scaled uniformly), turning with it, and every part
-            // stays below it so no trim covers the canonical 2D render.
-            part(0,.10,0,.82,.24,1.10,0);
-            for (let side of [-1,1]) for (let end of [-1,1]) part(side*.42,.04,end*.33,.16,.20,.30,1);
-            part(0,.34,-.06,.68,.46,.80,0,0,0,.75);
-            part(0,.52,-.28,.52,.30,.40,2,0,0,.55); // cab
-            part(0,.50,.45,.34,.30,.34,0,0,0,.42); // boiler nose
-            part(0,.64,.50,.14,.20,.14,2); // chimney
-            part(0,.25,.64,.76,.10,.26,2); // cowcatcher
-            statusPlate(.52,.64,.18,1,.04,.02); // headlamp plate on the boiler
-            panel(0,.88,-.06,.66,.66,true);
+            // Open roadster. The hood carries the square map symbol ahead of
+            // the cockpit so the driver's flared cobra hood breaks the skyline.
+            part(0,.18,0,.70,.23,1.04,1);
+            part(0,.38,.02,.72,.10,1.02,2);
+            part(0,.48,.265,.62,.12,.55,0,0,0,.9);
+            panel(0,.605,.273,.48,.48,true);
+            statusPlate(.26,.538,.19,1,.04,.02);
+            for (let side of [-1,1]) {
+                // At a distance each axle is a single dark silhouette.
+                if (simplified) part(0,0,side*.32,.96,.51,.28,1);
+                else for (let end of [-1,1]) {
+                    cylinder(side*.414,.27,end*.32,.28,.14,1,true);
+                    part(side*.486,.145,end*.32,.02,.25,.13,8);
+                }
+                if (!simplified) part(side*.31,.48,-.22,.085,.19,.52,0,0,0,.6);
+                part(side*.23,.32,.54,.12,.10,.045,3);
+                part(side*.29,.222,-.523,.105,.122,.107,14); // recessed exhausts
+                if (simplified !== 2) part(side*.18,.76,-.19,.10,.135,.29,0); // arms reaching to the yoke
+                if (!simplified) part(side*.18,.735,-.065,.105,.15,.08,1);
+            }
+            if (simplified !== 2) part(0,.78,-.060,.45,.07,.055,8);
+            part(0,.48,-.29,.29,.48,.24,2,0,0,.90);
+            if (simplified !== 2) part(0,.88,-.29,.42,.09,.27,8);
+            // Rigid head assembly nods gently around the collar.
+            function cobra(x,y,z,w,h,d,material,taper=1) {
+                part(x,y+.20,z-.04,w,h,d,material,8,.96,taper,0,-.33);
+            }
+            cobra(0,.76,-.34,.27,.39,.14,0,2.1);
+            cobra(0,1.15,-.34,.57,.13,.14,0,.62);
+            if (!simplified) cobra(0,.78,-.21,.17,.34,.15,13);
+            cobra(0,1.03,-.19,.34,.25,.32,0,.78);
+            if (simplified !== 2) cobra(0,1.01,-.04,.27,.12,.12,0,.85);
+            for (let side of [-1,1]) {
+                if (simplified !== 2) cobra(side*.105,1.14,-.045,.074,.075,.04,8);
+                if (!simplified) cobra(side*.105,1.145,-.023,.022,.065,.01,12);
+                if (!simplified) cobra(side*.085,.945,.005,.034,.07,.03,6,1.45);
+            }
         } else if (kind === 'portal') {
             // Cloud endpoints: a stone gateway at the back of the tile whose
             // opening swirls (joint 7 turns rings in the gate's plane over
@@ -2125,7 +2225,7 @@
                 part(side * .37, .52, -.225, .05, .05, .02, 7);
             }
             part(0, .66, -.34, .94, .10, .26, 10); // lintel
-            part(0, .76, -.34, .34, .06, .18, 10);
+            part(0, .76, -.34, .38, .06, .18, 2, 0, 0, .72);
             part(0, .68, -.205, .10, .06, .02, 7); // keystone rune
             part(0, .08, -.37, .58, .60, .04, 12); // the dark hole
             // The swirl fills the opening on both faces, so the portal's
@@ -2156,17 +2256,16 @@
             let rockSurface = weapon === 'astar' ? 10 : 8;
             part(0, 0, 0, .98, .06, .98, 5);
             part(0, .06, 0, .94, .14, .94, rockSurface);
-            part(0, .20, -.06, .86, .22, .80, rockSurface);
+            part(0, .20, -.06, .86, .22, .80, rockSurface, 0, 0, weapon === 'astar' ? .96 : .83);
             part(-.30, .20, .30, .20, .10, .20, rockSurface);
-            part(0, .06, .40, .32, .26, .02, 12);
-            for (let side of [-1, 1]) part(side * .19, .04, .415, .06, .32, .05, 5);
-            part(0, .34, .415, .46, .06, .07, 5);
-            for (let side of [-1, 1]) part(side * .07, .0, .45, .025, .02, .12, 1);
-            part(.30, .04, .36, .18, .12, .15, 1);
-            for (let side of [-1, 1]) part(.30 + side * .07, .0, .36, .04, .05, .17, 1);
-            part(.30, .16, .36, .15, .06, .12, weapon === 'astar' ? 6 : 8);
-            part(.27, .21, .34, .05, .05, .05, 7);
-            part(.33, .20, .39, .04, .04, .04, 7);
+            // The portal and cart sit against the front of the rock, clear of its plinth.
+            part(0, .06, .427, .32, .266, .10, 12);
+            for (let side of [-1, 1]) part(side * .19, .06, .445, .065, .31, .092, 5);
+            part(0, .34, .438, .46, .06, .105, 5);
+            for (let side of [-1, 1]) part(side * .075, .06, .482, .028, .028, .046, 1);
+            part(.318, .20, .388, .17, .105, .135, 1);
+            part(.318, .305, .388, .155, .045, .12, 5);
+            part(.311, .35, .39, .117, .061, .104, weapon === 'astar' ? 6 : 8, 0, 0, .53);
             panel(0, .425, -.06, .80, .80, true, 0, 0, true);
         } else if (kind === 'barrack' || kind === 'workshop') {
             // Outdoor workshops: a flat deck carrying the 2D display, the
@@ -2235,19 +2334,21 @@
                 }
                 part(0, .30, -.36, .18, .14, .02, 9); // war banner
             } else if (style === 'arcane') {
-                // Elemental sanctum: a glowing rune border, crystal obelisks
+                // Elemental sanctum: an owner-colored border, crystal obelisks
                 // and a glowing orb over an altar.
-                part(0, .11, -.305, .80, .012, .025, 7);
-                part(0, .11, .485, .80, .012, .025, 7);
+                part(0, .11, -.305, .80, .012, .025, 2);
+                part(0, .11, .485, .80, .012, .025, 2);
                 for (let side of [-1, 1]) {
-                    part(side * .40, .11, .09, .025, .012, .80, 7);
+                    part(side * .40, .11, .09, .025, .012, .80, 2);
                     part(side * .38, .11, -.40, .18, .10, .18, 10);
-                    part(side * .38, .21, -.40, .18, 1.18, .18, 7, 0, 0, .25);
+                    part(side * .38, .21, -.40, .16, .69, .16, 0, 0, 0, .68);
+                    part(side * .38, .90, -.40, .14, .06, .14, 1);
+                    part(side * .38, .96, -.40, .14, .43, .14, 7, 0, 0, .08);
                 }
                 part(0, .11, -.42, .30, .16, .14, 10);
                 part(0, .27, -.42, .16, .65, .14, 10);
-                part(0, .96, -.42, .26, .28, .20, 7, 0, 0, .5);
-                part(0, .88, -.42, .66, .08, .12, 10);
+                part(0, .96, -.42, .20, .22, .16, 7, 0, 0, .5);
+                part(0, .88, -.42, .42, .08, .12, 10);
             } else if (style === 'aerie') {
                 // Aerie: a perch, a straw nest and hay for the mounts.
                 part(.34, .11, -.40, .07, .62, .07, 5);
@@ -2261,61 +2362,75 @@
                 // A short crane and brick stack beneath the common timber sign.
                 part(.30, .11, -.39, .07, .34, .07, 5);
                 part(.10, .43, -.39, .48, .06, .09, 1);
-                part(-.10, .30, -.39, .025, .13, .025, 1);
-                part(-.10, .26, -.39, .07, .05, .04, 8);
-                part(-.28, .11, -.36, .24, .10, .14, 9);
+                part(-.055, .30, -.39, .025, .13, .025, 1);
+                part(-.055, .26, -.39, .07, .05, .04, 8);
+                part(-.28, .11, -.36, .19, .10, .14, 9);
                 part(-.28, .21, -.36, .16, .08, .10, 9);
+                part(-.145,.11,-.36,.08,.20,.14,5);
+                part(-.145,.31,-.36,.10,.055,.14,0);
             } else if (style === 'salvager') {
-                // Scrap yard: a heap of scrap and a grinder with a turning blade.
-                part(-.26, .11, -.40, .34, .14, .22, 1);
-                part(-.30, .25, -.41, .20, .10, .14, 10);
-                part(-.18, .25, -.38, .08, .16, .06, 6);
-                part(.26, .11, -.40, .24, .22, .18, 1); // grinder
-                part(.26, .33, -.40, .16, .05, .12, 6);
-            } else if (style === 'spawner') {
-                // Woodcutter's yard (energy collectors): stacked logs, a
-                // chopping block with an axe and a warm lantern.
-                for (let row = 0; row < 3; row++) for (let k = 0; k < 3 - row; k++) {
-                    part(-.26 + (k - (2 - row) / 2) * .10, .11 + row * .085, -.40, .09, .085, .26, 5);
+                // The worker feeds a pair of steel rollers. Sorted plates
+                // collect in the tray on the far side.
+                part(.045,.11,-.37,.19,.16,.19,1);
+                for (let y of [.29,.42]) {
+                    part(.045,y,-.37,.11,.09,.20,10);
+                    part(.045,y+.01,-.263,.08,.07,.02,0);
                 }
-                part(.20, .11, -.38, .16, .12, .16, 5);
-                part(.20, .23, -.38, .03, .18, .03, 5);
-                part(.20, .34, -.34, .03, .07, .09, 6);
-                part(.42, .11, -.42, .04, .52, .04, 1);
-                part(.42, .60, -.42, .10, .10, .10, 8);
+                part(.167,.18,-.37,.18,.04,.17,10);
+                part(.286,.11,-.37,.17,.155,.20,5);
+                for (let k=0;k<3;k++) part(.286,.27+k*.041,-.37,.155,.035,.16,k===2 ? 0 : 6);
+                part(-.32,.11,-.39,.12,.12,.16,14);
+                part(-.32,.22,-.39,.09,.12,.10,10,0,0,.65,.42);
+            } else if (style === 'spawner') {
+                // Stack of timber, splitting stump, cut log and work light.
+                for (let row=0;row<3;row++) for (let k=0;k<3-row;k++) {
+                    let x = -.245+(k-(2-row)/2)*.092;
+                    part(x,.11+row*.085,-.385,.088,.084,.20,5);
+                    part(x,.12+row*.085,-.281,.066,.062,.012,13);
+                }
+                part(.164,.11,-.37,.185,.115,.18,5);
+                part(.164,.225,-.37,.17,.022,.17,13);
+                part(.164,.247,-.37,.085,.045,.14,0);
+                part(.32,.11,-.42,.045,.38,.04,1);
+                part(.32,.49,-.42,.10,.12,.10,8);
+                part(.32,.61,-.42,.12,.04,.12,1,0,0,.55);
             } else if (style === 'astar_spawner') {
-                // Miners' yard (A* collectors): a cart of ore on rails and
-                // a rack of pickaxes.
-                part(-.22, .11, -.38, .50, .015, .18, 5);
-                part(-.22, .13, -.38, .30, .16, .18, 1);
-                for (let side of [-1, 1]) part(-.22 + side * .10, .115, -.38, .05, .06, .20, 1);
-                part(-.22, .29, -.38, .24, .07, .14, 6);
-                part(-.26, .34, -.36, .05, .05, .05, 7);
-                for (let k = 0; k < 3; k++) {
-                    part(.20 + k * .09, .11, -.44, .02, .36, .02, 5);
-                    part(.20 + k * .09, .45, -.44, .02, .04, .14, 6);
+                // Raised timber footing puts the pick level with the ore.
+                part(.05,.11,-.37,.17,.06,.18,5);
+                for (let side of [-1,1]) part(-.205,.11,-.37+side*.067,.37,.025,.025,1);
+                for (let side of [-1,1]) part(-.21+side*.095,.13,-.37,.06,.085,.205,10);
+                part(-.21,.19,-.37,.285,.10,.185,1,0,0,1.08);
+                part(-.21,.29,-.37,.32,.035,.20,0);
+                part(-.248,.325,-.37,.125,.09,.12,10,0,0,.55,.5);
+                part(-.133,.325,-.37,.10,.032,.11,6);
+                for (let x of [.21,.325]) {
+                    part(x,.11,-.41,.03,.35,.03,5);
+                    part(x,.46,-.41,.086,.055,.14,6,0,0,.5);
                 }
             } else if (style === 'healer_spawner') {
                 // Field hospital: a cot, a medicine shelf and a red cross sign.
                 part(-.20, .11, -.38, .40, .10, .18, 5);
                 part(-.20, .21, -.38, .38, .04, .16, 6);
                 part(-.34, .25, -.38, .08, .05, .14, 6);
-                part(.05, .11, -.44, .16, .32, .08, 5);
-                part(.05, .20, -.40, .12, .04, .02, 9);
-                part(.05, .30, -.40, .12, .04, .02, 3);
-                part(.30, .11, -.44, .03, .40, .03, 5);
-                part(.30, .40, -.43, .26, .24, .03, 6);
-                part(.30, .49, -.41, .16, .05, .01, 9);
-                part(.30, .435, -.41, .05, .16, .01, 9);
+                part(.09, .11, -.44, .16, .32, .08, 5);
+                part(.09, .20, -.40, .12, .04, .02, 9);
+                part(.09, .30, -.40, .12, .04, .02, 3);
+                part(.30, .11, -.44, .03, .25, .03, 5);
+                part(.30, .36, -.43, .17, .24, .03, 6);
+                part(.30, .45, -.41, .13, .05, .01, 9);
+                part(.30, .395, -.41, .05, .16, .01, 9);
             } else if (style === 'research') {
-                // Laboratory: a bookshelf and a telescope.
-                part(-.28, .11, -.43, .34, .46, .10, 5);
-                part(-.28, .20, -.375, .30, .10, .02, 0);
-                part(-.28, .34, -.375, .30, .10, .02, 2);
-                part(-.28, .48, -.375, .30, .06, .02, 9);
-                part(.28, .11, -.40, .04, .36, .04, 1);
-                part(.28, .46, -.36, .09, .09, .28, 1);
-                part(.28, .47, -.215, .07, .07, .02, 3);
+                // A short optical bench. The eyepiece is at the standing
+                // operator's eye line; a brass focus wheel sits below it.
+                part(-.27,.11,-.41,.22,.45,.135,5);
+                for (let k=0;k<3;k++) part(-.27,.145+k*.132,-.336,.185,.09,.03,[2,6,0][k]);
+                part(.18,.11,-.37,.27,.15,.185,5);
+                part(.18,.26,-.37,.31,.043,.20,0);
+                part(.19,.30,-.37,.065,.09,.075,10);
+                part(.18,.375,-.37,.25,.088,.09,1);
+                part(.295,.35,-.37,.084,.14,.15,8);
+                part(.344,.365,-.37,.02,.11,.125,3);
+                part(.106,.307,-.31,.064,.06,.085,8);
             }
             if (kind === 'barrack' && style !== 'arcane') {
                 // Reserve the rear corners for the sheds. Keep the smithy,
@@ -2332,44 +2447,210 @@
             let energy = weapon !== 'astar';
             for (let x of [-.40, .40]) for (let z of [-.40, .40]) {
                 if (energy) {
-                    part(x, .21, z, .10, .22, .10, 7, 0, 0, .25);
+                    part(x, .21, z, .115, x*z>0 ? .31 : .22, .115, 7, 0, 0, .12, Math.PI/4);
                     part(x - Math.sign(x) * .06, .21, z, .06, .14, .06, 7, 0, 0, .3);
                 } else {
-                    part(x, .21, z, .15, .12, .15, 10);
+                    part(x, .21, z, .15, .12, .15, 10, 0, 0, .74, x);
                     part(x, .33, z, .05, .05, .05, 6);
                 }
             }
         } else {
-            part(0, 0, 0, 1, .12, 1, 1);
-            part(0, .12, 0, .84, .075, .84, 2);
             if (kind === 'tower') {
-                let sub = variant.slice(6);
-                part(0, .18, 0, .57, .49, .57, 0, 0, 0, .76);
-                part(0, .67, 0, .80, .19, .70, 1);
-                if (sub !== 'laser') {
-                    part(0, .73, .31, .21, .14, .66, 2);
-                    part(0, .745, .645, .12, .10, .015, 3);
+                const sub = weapon;
+                // Build one stationary, turned pedestal. Adjacent bands
+                // share a profile, with no hidden caps between them.
+                const segments = simplified || sub === 'watch' || sub === 'elements' ? 8 : 12;
+                function band(y0,r0,y1,r1,material) {
+                    const base = positions.length/3;
+                    for (let i=0;i<segments;i++) {
+                        const a = (i+.5)*Math.PI*2/segments, x=Math.cos(a), z=Math.sin(a);
+                        positions.push(x*r0,y0,z*r0,x*r1,y1,z*r1);
+                        uvs.push(.5,0,.5,1);
+                        details.push(material,11,0,0, material,11,0,0);
+                        const j=base+2*i, k=base+2*((i+1)%segments);
+                        indices.push(j,j+1,k,k,j+1,k+1);
+                    }
                 }
-                panel(0, .88, 0, .94, .94, true, 0, 0, true);
-                if (sub === 'twin') for (let side of [-1,1]) part(side*.22,.73,.34,.10,.12,.66,2);
-                if (sub === 'sniper') part(0,.74,.56,.12,.10,.65,1);
-                if (sub === 'energy') for (let side of [-1,1]) part(side*.27,.49,.10,.12,.21,.16,3);
-                // Type details stay below the roof display.
-                if (sub === 'fire') { part(0,.70,.30,.34,.16,.42,2,0,0,.7); part(0,.72,.52,.20,.08,.06,7); }
-                if (sub === 'water') { part(0,.34,-.34,.46,.40,.20,0); for (let y of [.40,.62]) part(0,y,-.34,.50,.04,.24,2); }
-                if (sub === 'ice') for (let side of [-1,1]) part(side*.36,.56,0,.14,.30,.14,7,0,0,.1);
-                if (sub === 'poison') for (let side of [-1,1]) { part(side*.30,.30,-.22,.20,.34,.20,0); part(side*.30,.64,-.22,.22,.04,.22,2); }
-                if (sub === 'sand') part(0,.46,-.30,.30,.30,.26,5,0,0,1.45);
-                if (sub === 'elements') for (let x of [-.3,.3]) for (let z of [-.3,.3]) part(x,.60,z,.10,.10,.10,7);
-                if (sub === 'watch') for (let side of [-1,1]) part(side*.34,.58,.18,.08,.22,.08,8);
-                if (sub === 'laser') for (let x of [-.3,.3]) for (let z of [-.3,.3]) part(x,.56,z,.08,.30,.08,7,0,0,.3);
+                band(0,.485,.10,.465,1);
+                band(.10,.465,.17,.36,2);
+                band(.17,.36,.44,.237,14);
+                band(.44,.237,.505,.415,2);
+                band(.505,.415,.55,.415,1);
+                const deck=positions.length/3;
+                for(let i=0;i<segments;i++) {
+                    const a=(i+.5)*Math.PI*2/segments;
+                    positions.push(.415*Math.cos(a),.55,.415*Math.sin(a));
+                    uvs.push(.5+.5*Math.cos(a),.5+.5*Math.sin(a));
+                    details.push(1,11,0,0);
+                    if (i>=2) indices.push(deck,deck+i,deck+i-1);
+                }
+                // The raised cap carries the unmodified tile image. The atlas
+                // includes transparent padding around the actual tower icon.
+                if (sub === 'sniper') part(0,.55,-.308,.214,.54,.083,14,0,0,.79);
+                else if (sub !== 'watch' && sub !== 'elements') part(0,.87,0,.175,.22,.175,14,0,0,.86);
+                // Match the outline of the native icon. The multicolor
+                // elements badge is rectangular, the other badges are round.
+                if (sub === 'elements') part(0,1.088,0,.52,.032,.52,2);
+                else cylinder(0,1.088,0,.755,.032,2);
+                // drawTowerIcon centers its artwork two pixels up in the
+                // 32px sprite, except for the laser's concentric circles.
+                panel(0,1.126,sub === 'laser' ? 0 : .061,1.06,1.06,true,0,0,!localCap);
+
+                // A pitched part is baked once into the same instanced mesh.
+                // The pivot is the rear of the instrument, along local +Z.
+                function tube(x,y,z,offset,length,width,material,pitch) {
+                    const start = positions.length, c = Math.cos(pitch), s = Math.sin(pitch);
+                    if (length <= .026) {
+                        // Lenses are flush decals. Only their front face is visible.
+                        const base = start / 3;
+                        for (let [dx,dy] of [[-1,-1],[1,-1],[1,1],[-1,1]]) {
+                            positions.push(x+dx*width/2,dy*width/2,offset+length);
+                            details.push(material,0,0,0);
+                            uvs.push(0,0);
+                        }
+                        indices.push(base,base+1,base+2,base,base+2,base+3);
+                    } else part(x,-width/2,offset+length/2,width,width,length,material);
+                    for (let i=start;i<positions.length;i+=3) {
+                        const dy=positions[i+1], dz=positions[i+2];
+                        positions[i+1]=y+c*dy+s*dz;
+                        positions[i+2]=z+c*dz-s*dy;
+                    }
+                }
+                // The same pivot, breech and forward axis make every head
+                // read as a turret, including the ones with a crew.
+                const sniper = sub === 'sniper', twin = sub === 'twin';
+                const elemental = sub === 'water' || sub === 'ice' || sub === 'fire' || sub === 'poison';
+                if (!sniper && sub !== 'laser' && sub !== 'elements' && sub !== 'watch') {
+                    const width = twin ? .64 : .52;
+                    part(0,.55,-.055,.38,.15,.34,10,0,0,.78);
+                    part(0,.685,-.055,width,.20,.41,0,0,0,.76);
+                    part(0,.682,-.055,width+.012,.05,.42,2);
+                    for (let s of [-1,1]) part(s*.174,.55,.095,.105,.206,.181,14,0,0,.68);
+                }
+                // Shared armored manifold, element-colored reservoir and distinct outlets.
+                if (elemental) {
+                    part(0,.706,.231,.434,.179,.146,2);
+                    part(0,.883,-.115,.331,.087,.241,0,0,0,.79);
+                }
+                function barrel(x,offset,length,diameter,material,pitch=0) {
+                    tube(x,.802,.035,offset,length,diameter,material,pitch);
+                }
+                if (sniper) {
+                    // Saddle, bent knees and hand grips straddle the central rail.
+                    part(0,.55,-.13,.255,.115,.34,14);
+                    part(0,.665,-.204,.18,.18,.135,2);
+                    part(0,.845,-.185,.161,.14,.15,6);
+                    part(0,.896,-.105,.157,.052,.025,1);
+                    part(0,.973,-.18,.208,.082,.201,0,0,0,.77);
+                    for (let s of [-1,1]) {
+                        part(s*.109,.651,-.048,.088,.09,.225,1);
+                        part(s*.115,.58,.059,.093,.132,.096,14);
+                        part(s*.117,.777,-.08,.063,.071,.241,2);
+                        part(s*.145,.55,.13,.076,.307,.157,0,0,0,.69);
+                    }
+                    barrel(0,0,.70,.093,1);
+                    barrel(0,0,.24,.155,14);
+                    barrel(0,.565,.145,.143,8);
+                    barrel(0,.711,.018,.10,3);
+                    tube(0,.913,-.035,0,.36,.078,14,0);
+                    tube(0,.913,-.035,.36,.01,.067,3,0);
+                } else if (sub === 'fire') {
+                    // Furnace throat with two rising tongues above the burner.
+                    for (let s of [-1,1]) part(s*.117,.878,.119,.122,s<0 ? .177 : .131,.131,7,0,0,.06);
+                    tube(0,.791,.271,0,.167,.172,14,.22);
+                    tube(0,.791,.271,.151,.078,.221,8,.22);
+                    tube(0,.791,.271,.23,.012,.157,7,.22);
+                } else if (sub === 'laser') {
+                    // A stationary relay with four opposed sockets. The real
+                    // links are drawn separately, at the core's center height.
+                    part(0,.55,0,.43,.17,.43,14,0,0,.72);
+                    part(0,.72,0,.32,.18,.32,0,0,0,.79,Math.PI/4);
+                    for (let i=0;i<4;i++) {
+                        const yaw=i*Math.PI/2, dx=Math.sin(yaw), dz=Math.cos(yaw);
+                        part(dx*.295,.733,dz*.295,.172,.143,.36,1,0,0,1,yaw);
+                        part(dx*.412,.719,dz*.412,.20,.17,.088,0,0,0,1,yaw);
+                        part(dx*.48,.763,dz*.48,.101,.082,.022,7,0,0,1,yaw);
+                    }
+                } else if (sub === 'watch') {
+                    // The lantern revolves inside a solid striped lighthouse gallery.
+                    band(.55,.28,.67,.234,6);
+                    band(.67,.234,.735,.234,9);
+                    band(.735,.234,.78,.316,2);
+                    band(.78,.316,.817,.316,1);
+                    band(.817,.316,.817,.222,1);
+                    band(.817,.222,1.016,.222,7);
+                    band(1.016,.222,1.016,.316,1);
+                    band(1.016,.316,1.09,.225,1);
+                    for (let side of [-1,1]) part(side*.29,.817,0,.024,.199,.048,14);
+                    part(0,.855,.241,.15,.123,.072,6,12);
+                } else if (sub === 'sand') {
+                    // Split chute carrying a single faceted stone.
+                    for(let s of [-1,1]) barrel(s*.124,.04,.353,.081,5,.15);
+                    part(0,.698,.29,.327,.072,.272,8);
+                    part(0,.77,.323,.196,.165,.196,13,0,0,.59,Math.PI/4);
+                    // Side feed keeps the hopper visible below the cap.
+                    part(.23,.817,-.12,.105,.208,.10,0,0,0,2.2);
+                    part(.23,1.022,-.12,.252,.038,.24,8);
+                } else if (sub === 'water') {
+                    for (let i=-1;i<=1;i++) {
+                        const len=i===0 ? .245 : .165;
+                        tube(i*.134,.802,.295,0,len,.098,1,0);
+                        tube(i*.134,.802,.295,len,.014,.078,3,0);
+                    }
+                    } else if (sub === 'ice') {
+                    barrel(0,.258,.208,.105,3);
+                    for (let s of [-1,1]) {
+                        tube(s*.133,.791,.298,0,.147,.084,1,.28);
+                        part(s*.133,.85,.348,.113,.154,.118,7,0,0,.035,Math.PI/4);
+                    }
+                } else if (sub === 'poison') {
+                    // Paired pressure vessels feed the central chemical valve.
+                    for(let s of [-1,1]) {
+                        part(s*.173,.801,-.097,.125,.182,.172,7,0,0,.85);
+                        part(s*.173,.983,-.097,.12,.046,.16,1);
+                    }
+                    tube(0,.79,.292,0,.158,.146,1,.46);
+                    tube(0,.79,.292,.159,.02,.107,7,.46);
+                } else if (sub === 'elements') {
+                    // Four bands carry the element colors without intersecting shards.
+                    band(.55,.275,.635,.337,1);
+                    band(.635,.337,.734,.337,9);
+                    band(.734,.337,.833,.337,8);
+                    band(.833,.337,.932,.337,11);
+                    band(.932,.337,1.031,.337,3);
+                    band(1.031,.337,1.09,.251,1);
+                } else {
+                    if (twin) {
+                        for (let x of [-.185,.185]) {
+                            barrel(x,0,.49,.114,1);
+                            barrel(x,.365,.106,.15,2);
+                            barrel(x,.491,.014,.08,3);
+                        }
+                    } else {
+                        // Stubby stepped head with two side pivots.
+                        barrel(0,.02,.275,.171,14);
+                        barrel(0,.28,.117,.148,1);
+                        barrel(0,.398,.014,.094,3);
+                        for (let s of [-1,1]) {
+                            part(s*.207,.681,.123,.119,.242,.244,2,0,0,.72);
+                            tube(s*.207,.802,.237,0,.019,.082,8,0);
+                        }
+                    }
+                }
             } else if (kind === 'item') {
+                part(0, 0, 0, 1, .12, 1, 1);
+                part(0, .12, 0, .84, .075, .84, 2);
                 if (weapon === 'house') {
                     // Walls and eaves stay below the roof panel, or they hide it.
                     part(0,.195,0,.78,.40,.72,0,0,0,.92); // walls
                     part(0,.52,0,.92,.10,.84,2); // eaves
-                    part(0,.195,.375,.25,.30,.035,1); // front door
-                    for (let side of [-1,1]) part(side*.25,.33,.37,.12,.10,.02,8); // lit windows
+                    part(0,.195,.362,.224,.30,.048,1); // recessed door
+                    part(0,.195,.406,.324,.051,.121,10); // stone stoop
+                    part(0,.469,.38,.31,.05,.104,5);
+                    for (let side of [-1,1]) {
+                        part(side*.25,.308,.355,.163,.147,.044,1);
+                        part(side*.25,.33,.379,.114,.10,.014,8);
+                    }
                     panel(0,.63,0,.86,.78,true,0,0,true);
                     // Front/lower-right corner, fully inside the tapered walls.
                     // Start at roof height so no pipe protrudes below the eaves.
@@ -2409,8 +2690,15 @@
         } else if (weapon === 'warhammer') {
             wp(.43,.34,.15,.11,.78,.08,5); wp(.43,.78,.15,.62,.25,.13,1); wp(.43,.78,.245,.30,.16,.055,2);
         } else if (/_staff$/.test(weapon) && kind === 'mage') {
-            // Plain shaft at every LOD; tip ornaments used to pop off on zoom.
-            wp(.40,.06,.15,.06,1.02,.06,5);
+            // Large staff heads stay attached to the casting hand at every LOD.
+            wp(.40,.06,.15,.06,.91,.06,5);
+            if (weapon === 'water_staff') {
+                for (let z of [.05,.25]) wp(.40,.92,z,.07,.24,.07,7);
+                wp(.40,.92,.15,.26,.06,.07,2);
+            } else if (weapon === 'laser_staff') wp(.40,.96,.15,.38,.085,.09,7);
+            else if (weapon === 'poison_staff') wp(.40,.95,.15,.23,.16,.20,7,handJoint,handPivot,.72);
+            else if (weapon === 'ice_staff') wp(.40,.94,.15,.15,.35,.15,7,handJoint,handPivot,.05);
+            else wp(.40,.94,.15,.10,.22,.10,7,handJoint,handPivot,2.4);
         } else if (weapon === 'hammer') {
             wp(.40,.35,.13,.09,.70,.07,5); wp(.40,.73,.13,.55,.23,.11,1); wp(.40,.73,.21,.28,.13,.05,2);
         } else if (weapon === 'pickaxe' || weapon === 'axe') {
@@ -2507,9 +2795,10 @@
         if (key.startsWith('unit_')) {
             let weapon = String(object.weaponType || '');
             let type = key.slice(5);
+            if (weapon.startsWith('yard_')) return 'crew:' + weapon.slice(5);
             if (type === 'scout') return 'pegasus:bow';
             if (type === 'flying') return 'pegasus:lance';
-            if (type === 'healer_unit') return 'wingworker:healer_staff';
+            if (type === 'healer_unit') return weapon === 'cot' ? 'patient:cot' : 'wingworker:healer_staff';
             if (type === 'researcher_unit') return 'wingworker:research_orb';
             if (type === 'collector' || type === 'astar_collector') return `jetworker:${weapon || (type === 'collector' ? 'axe' : 'pickaxe')}`;
             if (object.isFlying || /flying/.test(type)) return `bird:${weapon || 'talons'}`;
@@ -2559,14 +2848,14 @@
         rural: { x: -.0052, y: .29, z: -.42, yaw: -.3 }, // on the smithy bench, by the anvil
         castle: { x: 0, y: .53, z: -.43, yaw: 0 }, // on the battlements above the gate
         boss: { x: -.0884, y: .112, z: -.30, yaw: .3 }, // before the palisade
-        arcane: { x: .22, y: .112, z: -.38, yaw: -.3 }, // beside the altar
+        arcane: { x: .22, y: .112, z: -.34, yaw: -.3 }, // beside the altar
         aerie: { x: .1768, y: .70, z: -.40, yaw: -.3 }, // on the perch
-        builder_spawner: { x: -.28, y: .29, z: -.36, yaw: .3 }, // on the brick stack
-        salvager: { x: 0, y: .112, z: -.38, yaw: 0 }, // between the scrap and the grinder
-        spawner: { x: -.26, y: .365, z: -.40, yaw: .3 }, // on the log pile
-        astar_spawner: { x: .02, y: .112, z: -.38, yaw: 0 }, // between the cart and the rack
-        healer_spawner: { x: .05, y: .43, z: -.44, yaw: 0 }, // on the medicine shelf
-        research: { x: -.28, y: .57, z: -.43, yaw: .3 }, // on the bookshelf
+        builder_spawner: { x: -.28, y: .29, z: -.36, yaw: 1.1, mode: 2 }, // on the brick stack
+        salvager: { x: -.115, y: .112, z: -.37, yaw: Math.PI/2, job: 'yard_scrap' },
+        spawner: { x: .015, y: .112, z: -.37, yaw: Math.PI/2, job: 'yard_timber' },
+        astar_spawner: { x: .05, y: .17, z: -.37, yaw: -Math.PI/2, job: 'yard_ore' },
+        healer_spawner: { x: -.20, y: .25, z: -.38, yaw: 0 }, // on the cot
+        research: { x: -.005, y: .112, z: -.37, yaw: Math.PI/2, job: 'yard_scope' },
         default: { x: 0, y: .112, z: -.30, yaw: 0 }
     };
     function workshopMiniature(modelKey) {
@@ -2754,7 +3043,7 @@
 
     // The figure vertex shader's pose, for picking. Mirrors its joints,
     // rigs and animation modes (see the figure program).
-    function poseFigureVertex(out, x, y, z, details, i, phase, move, mode, rig) {
+    function poseFigureVertex(out, x, y, z, details, i, phase, move, mode, rig, time = 0) {
         const surface = details[i * 4], joint = details[i * 4 + 1], pivot = details[i * 4 + 2];
         const pivotZ = surface === 4 ? 0 : details[i * 4 + 3];
         const aj = Math.abs(joint), sj = Math.sign(joint), ox = x, oy = y;
@@ -2775,6 +3064,12 @@
             else if (mode === 7) angle = Math.sin(phase * .7 + y * 2) * .05 * move;
         } else if (aj === 4) {
             angle = mode === 1 ? Math.sin(phase) * .35 * sj : mode === 7 ? 0 : Math.sin(phase * 1.2) * move * sj * .75;
+        } else if (joint === 9) {
+            angle = -.315 + Math.sin(phase*.45)*.375;
+        } else if (joint === 10) {
+            angle = Math.sin(phase*.64)*.105;
+        } else if (joint === 8) {
+            angle = Math.sin(time * 3) * .065;
         } else if (joint === 5) {
             const t = Math.max(0, Math.min(1, (Math.sin(phase * .35) - .1) / .7));
             if (mode === 7) angle = (rig === 8 ? (.5 + .5 * Math.sin(phase * 3)) * .3 : t * t * (3 - 2 * t) * 1.05) * move;
@@ -2784,7 +3079,11 @@
         const py = y - pivot, pz = z - pivotZ;
         y = Math.cos(angle) * py - Math.sin(angle) * pz + pivot;
         z = Math.sin(angle) * py + Math.cos(angle) * pz + pivotZ;
-        if (aj === 3) {
+        if (joint === 12) {
+            const a = time * 2.4, oldX = x;
+            x = oldX * Math.cos(a) - z * Math.sin(a);
+            z = oldX * Math.sin(a) + z * Math.cos(a);
+        } else if (aj === 3) {
             const root = pivot > 0 ? pivot : .43;
             const scale = mode === 5 ? .72 : mode === 6 ? .34 : mode === 1 ? .8 : mode === 7 ? .3 : .48;
             const wing = Math.sin(phase) * sj * scale;
@@ -3646,6 +3945,17 @@
                         // Quadruped legs: diagonal pairs trot; a short rear on attack.
                         angle = animationMode == 1.0 ? sin(phase) * .35 * sj
                             : animationMode == 7.0 ? 0.0 : sin(phase * 1.2) * moveAmount * sj * .75;
+                    } else if (joint == 9.0) {
+                        angle = -.315 + sin(phase*.45)*.375;
+                    } else if (joint == 10.0) {
+                        angle = sin(phase*.64)*.105;
+                    } else if (joint == 12.0) {
+                        float a = uTime * 2.4;
+                        mat2 turn = mat2(cos(a),sin(a),-sin(a),cos(a));
+                        p.xz = turn * p.xz;
+                        n.xz = turn * n.xz;
+                    } else if (joint == 8.0) {
+                        angle = sin(uTime * 3.0) * .065;
                     } else if (joint == 5.0) {
                         // Neck: grazing (or sniffing) while idle, tossed back on attack.
                         if (animationMode == 7.0) angle = (rig == 8.0 ? (.5 + .5 * sin(phase * 3.0)) * .3 : smoothstep(.1, .8, sin(phase * .35)) * 1.05) * blend;
@@ -3700,8 +4010,8 @@
                     vec3 layerOffset = vec3(m0.w, 0.0, m1.w) * (1.0 - uLayerAlpha);
                     if (m1.z > .5) layerOffset.y += sin(uFlyTime * 2.2 + m1.x) * .035 - (animationMode == 1.0 ? sin(phase) * .22 : 0.0);
                     mat4 model = mat4(vec4(m0.x, 0.0, m0.z, 0.0), vec4(0.0, m1.y, 0.0, 0.0), vec4(m2.x, 0.0, m2.z, 0.0), vec4(m3.xyz + layerOffset, 1.0));
-                    if (detail.x == 4.0 && detail.w > .5) {
-                        // Keep the entire HUD rectangle world-aligned. Rotating only
+                    if (joint == 11.0 || (detail.x == 4.0 && detail.w > .5)) {
+                        // The pedestal and HUD stay fixed to the grid. Rotating only
                         // its UVs would crop the level/health text at oblique angles.
                         vec2 facing = normalize(m0.xz);
                         mat2 undoYaw = mat2(facing.x,-facing.y,facing.y,facing.x);
@@ -3782,7 +4092,7 @@
                         // Status icon (sprite atlas layer, or none) over the owner color.
                         base = vColor;
                         if (vStatusLayer >= 0.0) {
-                            vec4 icon = texture(uAtlas, vec3(vUv, vStatusLayer));
+                            vec4 icon = texture(uAtlas, vec3(vUv, vStatusLayer), -.35);
                             base = mix(base, icon.rgb / max(icon.a, .001), icon.a);
                         }
                     } else if (vSurface == 4) {
@@ -3805,7 +4115,7 @@
                         {
                             vec2 ts = uUseAtlas > .5 ? vec2(textureSize(uAtlas, 0).xy) : vec2(textureSize(uTopTexture, 0));
                             vec2 gx = dFdx(vUv) * ts, gy = dFdy(vUv) * ts;
-                            float bias = min(0., 3. - .5 * log2(max(max(dot(gx, gx), dot(gy, gy)), 1e-8)));
+                            float bias = min(-.32, 3. - .5 * log2(max(max(dot(gx, gx), dot(gy, gy)), 1e-8)));
                             texel = uUseAtlas > .5 ? texture(uAtlas, vec3(vUv, vLayer), bias) : texture(uTopTexture, vUv, bias);
                             if (texel.a < .5) discard;
                             base = texel.rgb / texel.a;
@@ -4040,8 +4350,11 @@
             let mesh = this.figureMeshes.get(key);
             if (mesh) return mesh;
             let gl = this.gl;
-            let simplified = key.endsWith(':lod') ? 1 : key.endsWith(':lod2') ? 2 : 0;
-            let data = createFigureData(simplified ? key.slice(0, key.lastIndexOf(':lod')) : key, simplified);
+            // Close panels include upright labels. The shared middle-distance
+            // cap contains just the icon, so it turns with the model.
+            const localCap = key.endsWith(':cap');
+            let simplified = key.endsWith(':lod') ? 1 : key.endsWith(':lod2') || localCap ? 2 : 0;
+            let data = createFigureData(simplified ? key.slice(0, key.lastIndexOf(':')) : key, simplified, localCap);
             mesh = createMesh(gl, data.positions, data.normals, data.indices, data.uvs);
             mesh.details = data.details;
             mesh.rig = figureRig(key);
@@ -4608,9 +4921,9 @@
                     if (mesh.details) {
                         const mode = o.animationMode || 0, speed = mode === 2 ? 8 : mode === 4 ? 14 : mode === 7 ? 2 : 10;
                         const phase = (o.walkPhase || 0) + (mode === 1 || o.historyGhost ? 0 : (this.animationTime || 0) * speed);
-                        poseFigureVertex(pose, x, y, z, mesh.details, i, phase, o.moveAmount || 0, mode, mesh.rig || 0);
+                        poseFigureVertex(pose, x, y, z, mesh.details, i, phase, o.moveAmount || 0, mode, mesh.rig || 0, this.animationTime || 0);
                         x = pose[0]; y = pose[1]; z = pose[2];
-                        if (mesh.details[i * 4] === 4 && mesh.details[i * 4 + 3] > .5) {
+                        if (mesh.details[i * 4 + 1] === 11 || (mesh.details[i * 4] === 4 && mesh.details[i * 4 + 3] > .5)) {
                             const px = x;
                             x = c * x - s * z;
                             z = s * px + c * z;
@@ -5380,7 +5693,7 @@
         // Salvage crosses and construction hammers (renderer.js
         // siteMarkInstances: x, z, kind an instance): one instanced draw, the
         // instances uploaded only when the list changed. As the overlay
-        // canvas drew them: over the structure's top (lift 0.72), half a tile
+        // canvas drew them: above decks (2) or raised tower caps (3), hammers
         // wide held to 6-26 px, hidden only by what is in front of that point
         // (the depth test with isOverlayPointVisible's bias), not by its own model.
         ensureSiteMarkResources() {
@@ -5389,20 +5702,24 @@
             this.siteMarkProgram = createProgram(gl, `#version 300 es
                 precision highp float;
                 layout(location=0) in vec3 aMark;
+                uniform bool uFlatMarks;
                 uniform mat4 uViewProjection;
                 uniform vec2 uViewport;
                 out vec2 vUv;
                 vec2 px(vec4 c) { return (c.xy / c.w * .5 + .5) * uViewport; }
                 void main() {
-                    vec4 c = uViewProjection * vec4(aMark.x, .72, aMark.y, 1.);
-                    vec4 cx = uViewProjection * vec4(aMark.x + 1., .72, aMark.y, 1.);
-                    vec4 cz = uViewProjection * vec4(aMark.x, .72, aMark.y + 1., 1.);
+                    bool tall = !uFlatMarks && aMark.z > 2.5;
+                    float lift = tall ? 1.32 : (!uFlatMarks && aMark.z > 1.5 ? .94 : .72);
+                    vec4 c = uViewProjection * vec4(aMark.x, lift, aMark.y, 1.);
+                    vec4 cx = uViewProjection * vec4(aMark.x + 1., lift, aMark.y, 1.);
+                    vec4 cz = uViewProjection * vec4(aMark.x, lift, aMark.y + 1., 1.);
                     if (c.w <= 0. || c.z < -c.w || c.z > c.w) { gl_Position = vec4(2., 2., 2., 1.); vUv = vec2(0.); return; }
                     vec2 p = px(c);
                     float ppt = max(cx.w > 0. ? length(px(cx) - p) : 0., cz.w > 0. ? length(px(cz) - p) : 0.);
-                    float size = floor(clamp(ppt * .48, 6., 26.) + .5);
+                    float size = floor(clamp(ppt * (aMark.z > 1.5 ? .30 : .48), 6., 26.) + .5);
                     vec2 corner = vec2(float(gl_VertexID % 2), float(gl_VertexID / 2));
                     // (Screen y grows up here: the sprite's top at p.y + .75 size, as the canvas drew it.)
+                    if (tall) p.x += min(.22 * ppt, 1.35 * size);
                     vec2 q = floor(p + .5) + vec2((corner.x - .5) * size, (.75 - corner.y) * size);
                     gl_Position = vec4(q / uViewport * 2. - 1., c.z / c.w - .0024, 1.);
                     vUv = vec2((corner.x + (aMark.z > 1.5 ? 1. : 0.)) * .5, corner.y);
@@ -5418,7 +5735,7 @@
                     outColor = t;
                 }
             `);
-            this.siteMarkU = { vp: gl.getUniformLocation(this.siteMarkProgram, 'uViewProjection'), viewport: gl.getUniformLocation(this.siteMarkProgram, 'uViewport'), sprites: gl.getUniformLocation(this.siteMarkProgram, 'uSprites') };
+            this.siteMarkU = { flat: gl.getUniformLocation(this.siteMarkProgram, 'uFlatMarks'), vp: gl.getUniformLocation(this.siteMarkProgram, 'uViewProjection'), viewport: gl.getUniformLocation(this.siteMarkProgram, 'uViewport'), sprites: gl.getUniformLocation(this.siteMarkProgram, 'uSprites') };
             this.siteMarkVao = gl.createVertexArray();
             this.siteMarkBuffer = gl.createBuffer();
             this.siteMarkCap = 0; this.siteMarkVersion = -1; this.siteMarkCount = 0;
@@ -5459,6 +5776,7 @@
             gl.useProgram(this.siteMarkProgram);
             gl.bindVertexArray(this.siteMarkVao);
             gl.uniformMatrix4fv(this.siteMarkU.vp, false, this.tmpViewProjection);
+            gl.uniform1i(this.siteMarkU.flat, overlays.flatSiteMarks ? 1 : 0);
             // (The projection's own width in CSS px, as the ground lines use: sizes in CSS px.)
             gl.uniform2f(this.siteMarkU.viewport, this.cssWidth, this.cssHeight);
             gl.activeTexture(gl.TEXTURE0);
@@ -7004,6 +7322,8 @@
             gl.activeTexture(gl.TEXTURE1);
             gl.bindTexture(gl.TEXTURE_2D, R.rec);
             gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+            // Effect records store coordinates, not premultiplied pixel colors.
+            gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
             if (R.cap !== cap) {
                 R.cap = cap; R.stage = new Float32Array(cap * 8); R.clears = -1;
                 gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, TW, Math.ceil(cap * 2 / TW), 0, gl.RGBA, gl.FLOAT, null);
@@ -7160,10 +7480,14 @@
                 O[o] = D[s]; O[o + 1] = D[s + 1]; O[o + 2] = D[s + 2]; O[o + 3] = D[s + 3]; O[o + 4] = D[s + 4]; O[o + 5] = D[s + 5]; O[o + 6] = D[s + 6]; O[o + 7] = D[s + 7];
             }
             for (let g = 0; g < G; g++) st[g] -= cnt[g];
-            const TW = 2048, texels = n * 2, rows = Math.ceil(texels / TW), pieces = n * 8;
+            const TW = 2048, texels = n * 2, rows = Math.ceil(texels / TW);
+            let pieces = 0;
+            for (let g = 0; g < G; g++) pieces += cnt[g] * FX_GROUP_PIECES[g];
             gl.activeTexture(gl.TEXTURE1);
             gl.bindTexture(gl.TEXTURE_2D, R.tex);
             gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+            // Effect records store coordinates, not premultiplied pixel colors.
+            gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
             if (R.rows < N.rows) {
                 // (Its size from the list's, the most the ring can give: made once.)
                 R.rows = N.rows;
@@ -7185,6 +7509,7 @@
             gl.bindVertexArray(R.vao);
             gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, R.tf);
             gl.enable(gl.RASTERIZER_DISCARD);
+            let pieceStart = 0;
             for (let g = 0; g < G; g++) {
                 if (!cnt[g]) continue;
                 const u = R.groups[g].u;
@@ -7193,9 +7518,11 @@
                 gl.uniform1f(u.ProjScale, ps);
                 gl.uniform3f(u.Eye, eye ? eye[0] : 0, eye ? eye[1] : 0, eye ? eye[2] : 0); gl.uniform3f(u.Fwd, fwd ? fwd[0] : 0, fwd ? fwd[1] : 0, fwd ? fwd[2] : 1);
                 gl.uniform1i(u.Cycle, N.cycle & 3); gl.uniform1i(u.Ent, 1); gl.uniform1i(u.Base, st[g]);
-                gl.bindBufferRange(gl.TRANSFORM_FEEDBACK_BUFFER, 0, R.buf, st[g] * 8 * FX_STRIDE * 4, cnt[g] * 8 * FX_STRIDE * 4);
+                const count = cnt[g] * FX_GROUP_PIECES[g];
+                gl.bindBufferRange(gl.TRANSFORM_FEEDBACK_BUFFER, 0, R.buf, pieceStart * FX_STRIDE * 4, count * FX_STRIDE * 4);
                 gl.beginTransformFeedback(gl.POINTS);
-                gl.drawArrays(gl.POINTS, 0, cnt[g] * 8);
+                gl.drawArrays(gl.POINTS, 0, count);
+                pieceStart += count;
                 gl.endTransformFeedback();
             }
             gl.disable(gl.RASTERIZER_DISCARD);
@@ -7650,9 +7977,13 @@
                 const panel=document.createElement('canvas');panel.width=panel.height=FLAT_ATLAS_SIZE;
                 const pg=panel.getContext('2d');pg.scale(FLAT_ATLAS_SIZE/64,FLAT_ATLAS_SIZE/64);
                 pg.__drawImagesImmediately=true;pg.imageSmoothingEnabled=false;
-                if(style.drawOwnerRim)style.drawOwnerRim(pg,ownerColor);
-                else if(!style.unit&&!style.neutral){pg.strokeStyle=ownerColor;pg.lineWidth=2;pg.strokeRect(4,4,56,56);}
-                style.draw(pg);A.sources[i]=panel;
+                // The flat sprite above keeps its square team outline.
+                // Model-only caps point along local +Z, matching the turret.
+                if (!style.towerCap) {
+                    if(style.drawOwnerRim)style.drawOwnerRim(pg,ownerColor);
+                    else if(!style.unit&&!style.neutral){pg.strokeStyle=ownerColor;pg.lineWidth=2;pg.strokeRect(4,4,56,56);}
+                }
+                style.draw(pg, !!style.towerCap);A.sources[i]=panel;
                 if(layer===0)A.panels[i]=panel;
                 if(style.drawOwnerRim)A.ownerPanels.set(i+'|'+hexToRgb(ownerColor).join(','),panel);
             };
@@ -7949,7 +8280,7 @@
                         // Middle bodies are smaller than the close layer, which
                         // already uses lod2 below 40px. Spending more geometry
                         // here made dense, tilted views needlessly expensive.
-                        const mode=kind?F.mode[s]:0,meshKind=figure+':lod2',groupKey=(styleIndex*64+(mode&31))*2+(ghost?1:0);
+                        const mode=kind?F.mode[s]:0,meshKind=figure+(style.towerCap ? ':cap' : ':lod2'),groupKey=(styleIndex*64+(mode&31))*2+(ghost?1:0);
                         let G=S.groups.get(groupKey);
                         if(!G) {
                             const sample={modelKey:style.modelKey,isFlying:style.isFlying,animationMode:mode};
@@ -7957,7 +8288,7 @@
                             S.groups.set(groupKey,G);
                         }
                         const L=G.storage;L.reserve(L.count+1);const d=L.data,o=L.count++*INSTANCE_STRIDE;
-                        const facing=kind?F.facing[s]:row===0&&figure!=='portal'?Math.PI*.5-F.angle[s]:0;
+                        const facing=kind?F.facing[s]:row===0&&figure!=='portal'&&figure!=='tower:laser'?Math.PI*.5-F.angle[s]:0;
                         const c=Math.cos(facing),sn=Math.sin(facing),flying=kind&&style.isFlying;
                         d[o]=c*sx;d[o+1]=0;d[o+2]=-sn*sx;d[o+3]=kind?(F.px[s]-F.x[s])/C.tile:0;
                         d[o+4]=flying?(F.id[s]*1.7)%(Math.PI*2):0;d[o+5]=sy;d[o+6]=flying?1:0;d[o+7]=kind?(F.py[s]-F.y[s])/C.tile:0;
@@ -8466,10 +8797,11 @@
                 const st=this._cmStyle(A,row,code);if(!st)return null;const key=st.index;let G=L.groups.get(key);
                 if(!G) {
                     const style=st.style,preserve=style.preserveModelHeight||style.isFlying||style.mounted||st.figure==='portal';
-                    G={structGroup:true,styleIndex:st.index,style,figure:st.figure,kind:st.figure+':lod2',mesh:this.getFigureMesh(st.figure+':lod2'),slots:new Float32Array(64),n:0,owners:0,
+                    const meshKind=st.figure+(style.towerCap ? ':cap' : ':lod2');
+                    G={structGroup:true,styleIndex:st.index,style,figure:st.figure,kind:meshKind,mesh:this.getFigureMesh(meshKind),slots:new Float32Array(64),n:0,owners:0,
                         sample:{modelKey:style.modelKey,isFlying:style.isFlying,animationMode:0},buffer:null,bufferSize:0,dirty:true,layers:new Float32Array(9).fill(-2),
                         sx:.94*style.scaleX,sy:.94*style.scaleY*(preserve?1:style.bakeHeight||1),edge:Math.max(1,2*_cmBaseHeight(A,row,code)),heightRatio:this._cmHeightRatio(A,row,code),
-                        flags:(row===0&&st.figure!=='portal'?1:0)|((row===0&&st.figure!=='portal')||(row===3&&!st.figure.startsWith('farm'))?2:0)|(row===4||row===5?(code===0?4:8):0)};
+                        flags:(row===0&&st.figure!=='portal'&&st.figure!=='tower:laser'?1:0)|((row===0&&st.figure!=='portal')||(row===3&&!st.figure.startsWith('farm'))?2:0)|(row===4||row===5?(code===0?4:8):0)};
                     L.groups.set(key,G);
                 }
                 return G;
@@ -8781,7 +9113,7 @@
                         float modelHeight=style.g>.5?1.:abs(style.b);
                         if(uStructure==0&&style.b>=0.)modelHeight*=style.g<-.5?max(1.,.24/(size*.52)):max(1.,.48/(size*1.45));
                         modelHeight/=max(abs(style.b),.001);
-                        float facing = uStructure == 0 ? aFacing : aKind == 0. ? 1.5707963-aFacing : 0.;
+                        float facing = uStructure == 0 ? aFacing : aKind == 0. && style.g < 1.5 ? 1.5707963-aFacing : 0.;
                         // A distant row is seen at a lower angle than the
                         // camera target. Match each miniature to its own ray.
                         vec3 eyeRay=uEye-vGround;
@@ -11147,7 +11479,8 @@
                             const buffer=G.storage.upload(gl);
                             this.drawTexturedInstanceRange({first:0,count:G.storage.count,sample:G.sample,kind:G.kind,mesh:G.mesh,statusAtlas:atlas,buffer},null,null,atlas);
                         }
-                        if(this.columnModels.slotMode)this._cmDrawSlotGroups(this.columnModels,atlas);
+                        // A mid-distance-only view can have no close panel atlas.
+                        if(this.columnModels.slotMode)this._cmDrawSlotGroups(this.columnModels,atlas || this.getFlatAtlas());
                         if(this.columnModels.structGpu&&this.columnModels.structFrame)this._cmStructGpu(this.columnModels,null,null,this.getFlatAtlas(),false);
                     } finally {this.layerAlpha=alpha;this.layerFlyTime=fly;}
                 }
@@ -11213,6 +11546,7 @@
     Defence3Renderer3D.FlatSpriteBatch = FlatSpriteBatch;
     Defence3Renderer3D.PersistentInstances = PersistentInstances;
     Defence3Renderer3D.FxBatch = FxBatch;
+    Defence3Renderer3D.towerOutlets = towerOutlets;
     Defence3Renderer3D.FX_MESH = { BOX: FX_MESH_BOX, ORB: FX_MESH_ORB, SPIKE: FX_MESH_SPIKE, DECAL: FX_MESH_DECAL };
     Defence3Renderer3D.FX_PATTERN = FX_PATTERN;
     Defence3Renderer3D.workshopMiniature = workshopMiniature;
@@ -11260,7 +11594,7 @@
     Defence3Renderer3D.columnPose = (style,data,phase,mode,move,time) => {
         const out=new Float32Array(data.positions.length),point=[0,0,0],rig=figureRig(proceduralKind(style)||'');
         for(let i=0;i<data.positions.length/3;i++) {
-            poseFigureVertex(point,...data.positions.slice(i*3,i*3+3),data.details,i,phase,move,mode,rig);
+            poseFigureVertex(point,...data.positions.slice(i*3,i*3+3),data.details,i,phase,move,mode,rig,time);
             const joint=data.details[i*4+1];
             if(Math.abs(joint)===7) {
                 const x=data.positions[i*3],pivot=data.details[i*4+2],y=data.positions[i*3+1]-pivot;

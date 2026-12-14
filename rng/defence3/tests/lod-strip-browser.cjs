@@ -84,11 +84,11 @@ let browser;
         for(const s of styles) {
             if(s.unit||s.neutral)continue;
             const entity={x:0,y:0,gx:0,gy:0,owner:0,type:s.type,unitType:s.type,level:1,stacks:1,manualStacks:1,
-                spawnQueue:[],maxEnergy:0,angle:0,baseStats:BASE_CARD_TYPES[s.type],connectedLasers:[],laserState:0};
+                spawnQueue:[],maxEnergy:0,angle:s.towerCap ? Math.PI/2 : 0,baseStats:BASE_CARD_TYPES[s.type],connectedLasers:[],laserState:0};
             const draw=s.modelKey.startsWith('barrack_')?g=>Barrack.prototype.draw.call(entity,g)
                 :s.modelKey.startsWith('spawner_')?g=>CollectorSpawner.prototype.draw.call(entity,g)
                 :s.modelKey.startsWith('item_')?g=>drawFloorItem(g,{owner:0,item:entity},-16,-16)
-                :g=>Tower.prototype.draw.call(entity,g);
+                :g=>Tower.prototype.draw.call(entity,g,!!s.towerCap);
             exactPanels.set(s,_rasterize3DPanel('strip-'+s.modelKey,88/32,48,48,draw));
         }
         const panelErrors=[];
@@ -108,7 +108,13 @@ let browser;
             if(!baseline&&(native.width!==96||maxError>1||bakeError>.001))throw Error('Bake panel differs from the live material: '+JSON.stringify({type:s.modelKey,error:bakeError,maxError}));
         }
         const title=document.createElement('div');title.style.cssText='position:fixed;left:14px;top:12px;color:white;background:#080e16dd;padding:8px;font:14px monospace;z-index:99';document.body.appendChild(title);
+        const autoStructures=window.Defence3Renderer3D.gpuStructModels;
+        let maskVersion=0;
         window.stripDraw=(view,reference=false)=>{
+            // Forced stages own their membership. Do not let the GPU select
+            // middle meshes over the baked-image sample. Each draw is a new frame.
+            window.Defence3Renderer3D.gpuStructModels=view.meshStage?false:autoStructures;
+            maskVersion++;
             window.stripMeshStage=view.meshStage;
             for(const atlas of [A,A.animation])for(const name of ['color']) {
                 R.gl.bindTexture(R.gl.TEXTURE_2D_ARRAY,atlas[name]);
@@ -119,8 +125,9 @@ let browser;
             if(center<0)throw Error('Missing focus '+focus);
             const footprint=styles[center]?.unit?.55:.94;
             const span=view.targetPixels?960/(2*Math.tan(.37))*footprint/(1.25*view.targetPixels):view.span||(checker?(focus?32:275):focus?16:styles.length*.95);
-            const centerX=view.targetPixels?position(center,view.singleRow??440).x:wide?27+center*18:diagonal?20+center*7+110*.35:checker?(focus?20+(center%9)*28+12:140):20+center*1.05;
-            const centerZ=view.targetPixels?position(center,view.singleRow??440).z:wide?780:diagonal?130:checker?(focus?20+Math.floor(center/9)*28+16:125):focus?245:210;
+            const sampleRow=Math.min(copies-1,view.singleRow??440);
+            const centerX=view.targetPixels?position(center,sampleRow).x:wide?27+center*18:diagonal?20+center*7+110*.35:checker?(focus?20+(center%9)*28+12:140):20+center*1.05;
+            const centerZ=view.targetPixels?position(center,sampleRow).z:wide?780:diagonal?130:checker?(focus?20+Math.floor(center/9)*28+16:125):focus?245:210;
             const snapshot={worldWidth:wide?1400:400,worldHeight:wide?1000:400,viewportWidth:1440,viewportHeight:960,
                 camera:{centerX:centerX+(view.dx||0),centerZ:centerZ+(view.dz||0),visibleWidth:span,visibleHeight:span*2/3},flat2d:false};
             R.orbitPitch=pitch;R.orbitYaw=yaw;R.resize(1440,960);R.buildViewProjection(snapshot);
@@ -136,11 +143,11 @@ let browser;
             }
             for(const F of [structures,unitFrame])for(const key of ['x','y','px','py','r','id','energy','flags','type','owner','facing','mode','vision','prate','amount','phase','alive','kind','utype','angle','gx','gy'])F[key]=new Float32Array(n);
             unitFrame.id.fill(-1);
-            const C={units:unitFrame,structures,unitCandidates:[],detailMask:new Uint8Array(n),detailMaskS:new Uint8Array(n),detailMaskVersion:1,detailMaskVersionS:1,
+            const C={units:unitFrame,structures,unitCandidates:[],detailMask:new Uint8Array(n),detailMaskS:new Uint8Array(n),detailMaskVersion:maskVersion,detailMaskVersionS:maskVersion,
                 colors:Array(9).fill(ownerColor),fullVisibility:true,tile:32,alpha:1,lightNorm:1,visibilityVersion:1};
             const objects=[],middle=[];
             for(let col=0;col<styles.length;col++)for(let row=0;row<copies;row++){
-                if(view.single&&(col!==center||row!==(view.singleRow??440)))continue;
+                if(view.single&&(col!==center||row!==sampleRow))continue;
                 if(view.cluster&&(col!==center||row>=400))continue;
                 const i=col*copies+row,s=styles[col],units=!!s.unit,F=units?unitFrame:structures;
                 const {x,z}=view.cluster?{x:centerX+(row%20-9.5)*1.1,z:centerZ+(Math.floor(row/20)-9.5)*1.1}:position(col,row);
@@ -277,6 +284,7 @@ let browser;
     // before asserting color (one covered MSAA sample can dominate a 1px model).
     for(const actual of results.filter(r=>r.targetPixels&&!r.reference&&r.boundary>=8)) {
         const ref=results.find(r=>r.name===actual.name&&r.reference);
+        if(!actual.coverage||!ref.coverage)errors.push('Empty transition sample '+actual.name);
         const ratios=actual.energy.map((v,i)=>ref.energy[i]>100?v/ref.energy[i]:1);
         if(ratios.some(r=>r<.8||r>1.2))errors.push('Transition color mismatch: '+JSON.stringify({name:actual.name,ratios}));
     }

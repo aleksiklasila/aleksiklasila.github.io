@@ -267,7 +267,7 @@
             }
         #endif
         #ifdef BLOOM
-            c += texture(uBloom, vUv).rgb * 0.7;
+            c += texture(uBloom, vUv).rgb * 0.32 * (1.0 - clamp(c, 0.0, 1.0));
         #endif
         #ifdef GRADE
             {

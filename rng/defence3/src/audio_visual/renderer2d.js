@@ -260,6 +260,8 @@ function drawBuildingEnergyProgressBar(ctx, entity, centerX, y, width = 24, heig
     }
     
     if (!showUpgradingProgress && !hasStackQueue && energy >= maxEnergy) return false;
+    const alpha = ctx.globalAlpha;
+    if (ctx.__drawImagesImmediately) ctx.globalAlpha = alpha * (entity._r3dStatusOpacity ?? 1);
     if (hasStackQueue) {
         let stackPct = getThingStackingProgressRatio(entity);
         let stackY = y - height;
@@ -267,6 +269,7 @@ function drawBuildingEnergyProgressBar(ctx, entity, centerX, y, width = 24, heig
     }
 
     _drawCachedProgressBar(ctx, centerX, y, width, height, pct, showUpgradingProgress ? '#333' : '#600', showUpgradingProgress ? '#fa0' : '#0f0');
+    if (ctx.__drawImagesImmediately) ctx.globalAlpha = alpha;
     return true;
 }
 
