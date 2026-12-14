@@ -1732,10 +1732,12 @@
     // Full-detail atlas captures remain crisp through the last few pixels
     // of the middle band. Use one cutoff for both unit submission paths.
     const UNIT_COLUMN_MESH_PX = 15;
-    function unitMeshCutoff(catalog, type) {
-        // The tall crown and shield are still legible after ordinary units
-        // switch to sprites. Keep a single threshold for each class.
-        return Defence3Renderer3D.unitMidPx ?? (type === catalog.kingCode ? 8 : UNIT_COLUMN_MESH_PX);
+    function unitMeshCutoff(count) {
+        // A 15px footprint can carry a 30px staff. Spend the spare mesh
+        // budget in small groups, with the original cutoff for large armies.
+        // One contour across the view keeps neighbouring units in sync.
+        const t = Math.min(1, Math.max(0, (count - 600) / 3500));
+        return 9 + (UNIT_COLUMN_MESH_PX - 9) * t*t*(3 - 2*t);
     }
 
     function createFigureData(kind, simplified = false, localCap = false, miniature = null) {
@@ -8391,6 +8393,7 @@
             // order, the columns read forward (in the list's order they were
             // random reads over ~20 arrays: most of the time). The records
             // do not depend on the order.)
+            const meshPx=unitMeshCutoff(list.length);
             let LS=C.unitCandidateSlots&&C.unitCandidateSlots.length===list.length?C.unitCandidateSlots:null;
             if(LS) {
                 if(!S.sortBuf||S.sortBuf.length<LS.length)S.sortBuf=new Int32Array(Math.ceil(LS.length*1.25)+1024);
@@ -8410,7 +8413,7 @@
                 if(!full && !(F.flags[s]&65536) && !own && !(vis[Math.floor(z)]?.[Math.floor(x)]>0))continue;
                 const size=Math.max(.2,Math.min(1.5,(2*(F.r[s])-1)*1.4/tile));
                 const edgeHeight=Math.max(1,2*_cmBaseHeight(A,7,F.type[s]));
-                if(!(_detailScore(x,z,size,false,false,unitMeshCutoff(A.catalog,F.type[s]),edgeHeight)>0))continue;
+                if(!(_detailScore(x,z,size,false,false,Defence3Renderer3D.unitMidPx??(F.type[s]===A.catalog.kingCode?7:meshPx),edgeHeight)>0))continue;
                 const st=this._cmStyle(A,7,F.type[s]);
                 if(!st)continue;
                 const near=_cmRememberedNear(F,s,x,z,size),meshKind=st.figure+(near?'':':lod2');
@@ -8589,6 +8592,7 @@
             const vis=C.visibility, full=C.fullVisibility, player=C.player;
             for(const G of ulist){G.n=0;G.layers.fill(-2);G.statusLayer=-2;}
             // (Per atlas: a type's style, and a style and mode's group, by index.)
+            const meshPx=unitMeshCutoff(list.length);
             const styleOf=A._cmSlotStyles||(A._cmSlotStyles=new Array(A.catalog.width).fill(undefined));
             const byKey=S.sgroupByKey||(S.sgroupByKey=new Map());
             for(let i=0;i<list.length;i++) {
@@ -8600,7 +8604,7 @@
                 if(!full && !(F.flags[s]&65536) && F.owner[s]!==player && !(vis[Math.floor(z)]?.[Math.floor(x)]>0))continue;
                 const size=Math.max(.2,Math.min(1.5,(2*(F.r[s])-1)*1.4/tile));
                 const edgeHeight=Math.max(1,2*_cmBaseHeight(A,7,F.type[s]));
-                if(!(_detailScore(x,z,size,false,false,unitMeshCutoff(A.catalog,F.type[s]),edgeHeight)>0))continue;
+                if(!(_detailScore(x,z,size,false,false,Defence3Renderer3D.unitMidPx??(F.type[s]===A.catalog.kingCode?7:meshPx),edgeHeight)>0))continue;
                 const type=F.type[s];
                 let st=type>=0&&type<styleOf.length?styleOf[type]:null;
                 // Panels may still be baking when a type first enters view.
@@ -9087,7 +9091,9 @@
                         if (uDebug == 1 && uStructure == 0) { gl_Position=vec4(2.,2.,2.,1.); gl_PointSize=1.; vColor=vec4(0.); return; }
                         vec2 current = vec2(aX,aZ) / uTile;
                         vec2 p = uStructure != 0 ? current : mix(vec2(aPX,aPZ) / uTile,current,uAlpha);
-                        vGround = vec3(p.x,uStructure!=0?0.:.02,p.y);
+                        // Match the live mesh lift down to the unit ID bucket.
+                        float lift = .012 + float((uint(max(aAlive,0.))*1103515245u)%7u)*.003;
+                        vGround = vec3(p.x,uStructure!=0?0.:uFlat>.5?.02:lift,p.y);
                         vMotion = vec2(mod(aAlive*2.399,6.2831853),uStructure == 0 ? min(1.,length(vec2(aX-aPX,aZ-aPZ))/.8) : 0.);
                         int flags = int(aFlags);
                         bool alive = uStructure != 0 ? aAlive > 0. : aAlive >= 0. && (flags & 1024) == 0;
@@ -9191,7 +9197,18 @@
                         // four views of a small body weighted evenly didn't line up and drew it smeared, its owner's top and
                         // blue sides mixed into one paler colour next to its mesh (2026-12-13). Still continuous: no pop as
                         // the camera turns. (Structures' fields keep the even blend: one view each showed sectors.)
-                        if(uStructure==0&&uViewSharp>1.)f=clamp((f-.5)*uViewSharp+.5,0.,1.);
+                        // Sharpen the viewing angles only. Clamping time held the
+                        // wings still for two thirds of each animation interval.
+                        if(uStructure==0&&uViewSharp>1.)f.xy=clamp((f.xy-.5)*uViewSharp+.5,0.,1.);
+                        // Tiny poses are subpixel. Keep the existing sample budget there,
+                        // then widen the blend continuously toward the mesh transition.
+                        float timeSharp=mix(uViewSharp,1.,smoothstep(9.,15.,pixels/uPixelRatio));
+                        f.z=clamp((f.z-.5)*timeSharp+.5,0.,1.);
+                        // Keep production buildings and turrets legible between captures.
+                        // Leave floor tiles and resource fields on the even blend.
+                        bool raised = uStructure != 0 && aKind < 3.;
+                        bool openFrame = raised && aKind != 0.;
+                        if(raised) f.xy=smoothstep(vec2(.22),vec2(.78),f.xy);
                         // Tetrahedral interpolation uses four snapshots for
                         // direction, elevation AND animation, avoiding eight
                         // image pairs per fragment for an animated billboard.
@@ -9254,10 +9271,16 @@
                             // (The ground's share of the picture's height: the baked box
                             // w sin(e) of h cos(e) + w sin(e); a pillar's parts stay put.)
                             vViewGround=sin(capturePitch)/max(shown,.001);
+                            // A standing unit's height is not depth. At a low pitch
+                            // interpolate the photographed poses without tipping
+                            // the head around the feet. Restore yaw overhead.
+                            // Posts and suspended signs extend beyond the footprint.
+                            // Mapping them as a roof stretches them sideways at low pitch.
+                            if (uStructure == 0 || openFrame) vViewGround *= smoothstep(.56,1.,sin(capturePitch));
                             viewScale=clamp(shown/max(baked*cos(bandPitch)+sin(bandPitch),vec4(.001)),vec4(.05),vec4(20.));
                             // (Structures: the catalog's width row is .94 of the
                             // style's scaleX, the pictures' unit footprint.)
-                            if(uStructure!=0&&uViewRemap!=0.){float wp=shapeHW.y/.94;vViewBox=vec3(baked*wp,wp,cos(capturePitch));vViewBand=bandPitch;}
+                            if(uStructure!=0&&!openFrame&&uViewRemap!=0.){float wp=shapeHW.y/.94;vViewBox=vec3(baked*wp,wp,cos(capturePitch));vViewBand=bandPitch;}
                         }
                         vViewScale=viewScale;
                         // Each view turned to the model's own direction: a view is
@@ -9319,12 +9342,10 @@
                         // (By the units it stands for: the area of their sprites
                         // together, up to two cells; alone it keeps its own size.)
                         if (claimHeld) vSpriteExtent = max(vSpriteExtent, vec2(uClaimSumOn != 0 ? min(sqrt(claimSum), uClaimCellPx * 2.) : uClaimCellPx * 2.));
-                        // A low-angle cutout promotes partially covered edges to
-                        // opaque pixels. Restore their shading near the mesh boundary.
-                        // Blending multiple views already softens the contour.
-                        vRimShade = uStructure == 0 && uFlat < .5 && pixels > 10.*uPixelRatio
-                            ? .8 * smoothstep(10.,15.,pixels/uPixelRatio) * dot(vViewWeights,vViewWeights)
-                                * (1.-smoothstep(.08,.55,vViewSinE)) : 0.;
+                        // Fade rim coverage in above the marker range. Use CSS pixels
+                        // just like the mesh cutoff, independent of resolution scale.
+                        vRimShade = uStructure == 0 && uFlat < .5
+                            ? smoothstep(5.,9.,pixels/uPixelRatio) : 0.;
                         // (Each sprite's own phase of the dither: overlapping small
                         // sprites cover a pixel as together they would, not all in
                         // the same few pixels.)
@@ -9368,7 +9389,12 @@
                         // (A small claim holder: opaque over its cell, see the fragment.)
                         vHeld = claimHeld && vSpriteSize < 4. * uPixelRatio && (uClaimSumOn == 0 || claimSum > 1.5 * pixels * pixels) ? 1. : 0.;
                         // Keep the miniature's base on the unit's actual position.
-                        if (uFlat < .5 && style.a > 0.) {vGround.y += style.a;gl_Position=uViewProjection*vec4(vGround,1.);}
+                        if (uFlat < .5 && style.a > 0.) {
+                            // Use the live instance hover phase until the marker takes over.
+                            float bob = sin(uTime*2.2 + mod(aAlive*1.7,6.283185307179586))*.035;
+                            vGround.y += style.a + bob*smoothstep(2.,6.,pixels/uPixelRatio);
+                            gl_Position=uViewProjection*vec4(vGround,1.);
+                        }
                         gl_Position.xy += meta.yz * vLod * pixels * 2. / uViewport * gl_Position.w;
                         vSpriteCenter = (gl_Position.xy / gl_Position.w * .5 + .5) * uViewport;
                         vDotScale = vSpriteExtent.x / max(pixels,markerPixels);
@@ -9398,6 +9424,14 @@
                         vEmblem = vec4(0.);
                         if (uFlat < .5 && vTeam < .5 && vLod > .5 &&
                             (uStructure == 0 || aKind < 3.)) {
+                            // Resolve fine equipment near the live mesh boundary.
+                            // The coarse mips still filter subpixel motion at distance.
+                            if (uStructure == 0) {
+                                vEmblem.x = .65*smoothstep(2.,8.,css);
+                                // Oblique views mix side and top colors most strongly.
+                                vEmblem.y = .24*smoothstep(7.,9.,css)
+                                    *smoothstep(.35,.58,vViewSinE)*(1.-smoothstep(.7,.95,vViewSinE));
+                            }
                             vEmblem.w = .62 * (1.-smoothstep(3.,10.,css)) + .38 * (1.-smoothstep(6.,19.,css));
                             if (uStructure != 0 && css < 7. && canonicalTile > .5) {
                                 int blockIndex = (int(canonicalTile+.5)-1)/3;
@@ -9551,7 +9585,7 @@
                         // picture's texels are foreshortened one way: the long axis alone blurred the other, a small
                         // body's owner colour mixed into its sides. .y: a bias.)
                         float footprint=sqrt(mix(major,sqrt(major*minor),uSpriteMip.x));
-                        float mip=clamp(log2(max(1.,footprint*pixels))+uSpriteMip.y-.12*vEmblem.w,0.,maxMip);
+                        float mip=clamp(log2(max(1.,footprint*pixels))+uSpriteMip.y-.12*vEmblem.w-(uStructure == 0 ? vEmblem.x : (uFlat < .5 ? .42 : 0.)),0.,maxMip);
                         // Each mip has its own half-texel border. Clamping both
                         // to ceil(mip)'s border collapsed the finer image to its
                         // centre before it had faded out, creating bright blocks
@@ -9757,7 +9791,7 @@
                             // the black outlines or changing neutral materials.
                             vec3 c = sprite.rgb;
                             float luma = dot(c,vec3(.299,.587,.114));
-                            sprite.rgb = clamp(c + vEmblem.w * (.38*c*(c-luma) + (uStructure == 0 ? .12 : -.025)*c*(1.-c)),0.,1.);
+                            sprite.rgb = clamp(c + vEmblem.w * (.38*c*(c-luma) + (uStructure == 0 ? .12+vEmblem.y : -.025)*c*(1.-c)),0.,1.);
                             if (owned && vEmblem.z > 0.) {
                                 // Ground-aligned so neighboring marks cannot cross tiles.
                                 // Limit reduction to the 8px mip to keep the emblem's core.
@@ -9768,11 +9802,15 @@
                             }
                         }
                         if (uStructure == 0 && vFlatT > 0.) {
-                            const float radius = 1.18;
+                            // Keep the full marker at distance, with less overdraw
+                            // while its coverage still combines with the silhouette.
+                            float radius = 1.04 + .14*vFlatT;
                             float coverage = 1.-smoothstep(radius-.5*feather,radius+.5*feather,edge);
                             vec3 ink = mix(vFillBody,vColor.rgb,.52*smoothstep(.72,1.18,edge));
-                            float a = mix(sprite.a,coverage,vFlatT);
-                            sprite = vec4(mix(sprite.rgb*sprite.a,ink*coverage,vFlatT)/max(a,.001),a);
+                            // Hold thin silhouettes longer before filling the marker.
+                            float shapeMix = vFlatT*vFlatT;
+                            float a = mix(sprite.a,coverage,shapeMix);
+                            sprite = vec4(mix(sprite.rgb*sprite.a,ink*coverage,shapeMix)/max(a,.001),a);
                         }
                         if (uFlat < .5 && uStructEdge > .5) {
                             // 3D structures in two passes (drawFrameColumns): the picture's core (alpha uStructCore, .8,
@@ -9801,7 +9839,7 @@
                             // bigger moving sprites shimmered).
                             // A half-alpha cut erodes narrow limbs after mip filtering.
                             // Retain a little more edge coverage on moving unit sprites.
-                            float cut = uStructure == 0 ? .45 : .5;
+                            float cut = uStructure == 0 ? .45 - .22*vRimShade : .5;
                             if (vSpriteSize < 8.) {
                                 ivec2 q = (ivec2(gl_FragCoord.xy) + ivec2(vDither)) & ivec2(3);
                                 int r = ((q.x & 1) ^ (q.y & 1)) * 8 + (q.y & 1) * 4 + (((q.x >> 1) & 1) ^ ((q.y >> 1) & 1)) * 2 + ((q.y >> 1) & 1);
@@ -9820,7 +9858,10 @@
                                     + (((p.x >> 1) & 1) ^ ((p.y >> 1) & 1)) * 2 + ((p.y >> 1) & 1);
                                 if (vColor.a <= (float(rank) + .5) / 16.) discard;
                             }
-                            color = vec4(sprite.rgb*vLight*mix(1.,sprite.a,vRimShade),1.);
+                            // A staff moving across a pixel should brighten gradually.
+                            // Keep opaque depth and full contrast on the interior.
+                            float shade = mix(1.,smoothstep(.23,.63,sprite.a),vRimShade);
+                            color = vec4(sprite.rgb*vLight*shade,1.);
                         } else {
                             if (sprite.a < .015) discard;
                             color = vec4(sprite.rgb*vLight,sprite.a*vColor.a);

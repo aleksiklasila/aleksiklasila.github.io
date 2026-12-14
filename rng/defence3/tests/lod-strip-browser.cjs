@@ -110,6 +110,7 @@ let browser;
         const title=document.createElement('div');title.style.cssText='position:fixed;left:14px;top:12px;color:white;background:#080e16dd;padding:8px;font:14px monospace;z-index:99';document.body.appendChild(title);
         const autoStructures=window.Defence3Renderer3D.gpuStructModels;
         let maskVersion=0;
+        let previousSample;
         window.stripDraw=(view,reference=false)=>{
             // Forced stages own their membership. Do not let the GPU select
             // middle meshes over the baked-image sample. Each draw is a new frame.
@@ -123,7 +124,8 @@ let browser;
             const {pitch,yaw}=view,copies=wide?13500:diagonal?1200:checker?625:300,n=styles.length*copies,structures={n,cap:n},unitFrame={n,cap:n};
             const focus=view.focus,center=focus?styles.findIndex(s=>s.modelKey===focus):(styles.length-1)/2;
             if(center<0)throw Error('Missing focus '+focus);
-            const footprint=styles[center]?.unit?.55:.94;
+            const unitWidth=s=>view.nativeSize?Math.max(.2,Math.min(1.5,(2*BASE_UNIT_STATS[s.type].r-1)*1.4/32)):.55;
+            const footprint=styles[center]?.unit?unitWidth(styles[center]):.94;
             const span=view.targetPixels?960/(2*Math.tan(.37))*footprint/(1.25*view.targetPixels):view.span||(checker?(focus?32:275):focus?16:styles.length*.95);
             const sampleRow=Math.min(copies-1,view.singleRow??440);
             const centerX=view.targetPixels?position(center,sampleRow).x:wide?27+center*18:diagonal?20+center*7+110*.35:checker?(focus?20+(center%9)*28+12:140):20+center*1.05;
@@ -152,7 +154,7 @@ let browser;
                 const i=col*copies+row,s=styles[col],units=!!s.unit,F=units?unitFrame:structures;
                 const {x,z}=view.cluster?{x:centerX+(row%20-9.5)*1.1,z:centerZ+(Math.floor(row/20)-9.5)*1.1}:position(col,row);
                 const band=checker?Math.floor(row/25):row;
-                const size=units?.55:.94,stats=units?BASE_UNIT_STATS[s.type]:BASE_CARD_TYPES[s.type],vision=(stats?.visionRange||0)*(view.visionScale||1);
+                const size=units?unitWidth(s):.94,stats=units?BASE_UNIT_STATS[s.type]:BASE_CARD_TYPES[s.type],vision=(stats?.visionRange||0)*(view.visionScale||1);
                 const kind=units?7:s.neutral?(s.type==='gold'?4:5):s.modelKey.startsWith('spawner')?2:s.modelKey.startsWith('barrack')?1:s.modelKey.startsWith('item')?3:0;
                 F.x[i]=F.px[i]=x*32;F.y[i]=F.py[i]=z*32;F.gx[i]=Math.floor(x);F.gy[i]=Math.floor(z);
                 F.type[i]=F.utype[i]=s.neutral?0:_pageFrameStrings.indexOf(s.type);F.kind[i]=kind;F.r[i]=(size*32/1.4+1)/2;
@@ -165,7 +167,8 @@ let browser;
                     (units?C.detailMask:C.detailMaskS)[i]=255;
                     let sy=size*s.scaleY;if(units&&!s.mounted)sy=Math.max(s.snake?.24:.48*s.scaleX,sy);
                     if(!s.preserveModelHeight&&!s.isFlying&&!s.mounted&&vision>0)sy*=Math.max(.18,vision*AREA_UNIT_TILE_EQUIVALENT/5);
-                    objects.push({modelKey:s.modelKey,weaponType:s.weaponType,isFlying:s.isFlying,isWorker:s.isWorker,x,z,y:s.isFlying?.3:0,
+                    objects.push({modelKey:s.modelKey,weaponType:s.weaponType,isFlying:s.isFlying,isWorker:s.isWorker,x,z,
+                        y:units ? .012+(((i*1103515245)>>>0)%7)*.003+(s.isFlying?(s.isWorker?.36:.30)+.035*Math.sin((view.time||0)*2.2+i*1.7):0) : 0,
                         scaleX:size*s.scaleX,scaleZ:size*s.scaleX,scaleY:sy,rotationY:0,baseTint:ownerColor,tint:ownerColor,baseSideTint:s.color,sideTint:s.color,
                         moveAmount:view.walk&&units?1:0,walkPhase:0,lightLevel:1,alpha:1,topTextureKey:s.modelKey,topTextureCanvas:exactPanels.get(s)||A.panels[A.catalog.styles.indexOf(s)],statusTextureCanvas:s.statusTextureCanvas,forceFull:reference});
                     if(s.miniature) {
@@ -197,8 +200,9 @@ let browser;
                 window.stripBackground=[...clear.slice(0,3)];
             }
             try {R.render(snapshot);}finally{performance.now=now;if(changed.length){for(const [at,value] of changed)A.metaData[at]=value;uploadMeta();A.animation=oldAnimation;}}
-            const gl=R.gl,w=R.canvas.width,h=R.canvas.height,pixels=new Uint8Array(w*h*4);
-            gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+            // Limit readback for centered single-model sweeps without changing projection.
+            const gl=R.gl,w=view.crop||R.canvas.width,h=view.crop||R.canvas.height,pixels=new Uint8Array(w*h*4);
+            gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.readPixels((R.canvas.width-w)>>1,(R.canvas.height-h)>>1,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
             const energy=[0,0,0],background=window.stripBackground;
             let visible=0,hash=2166136261,minX=w,minY=h,maxX=-1,maxY=-1;
             // The same total RGB can represent a crisp orange emblem or a
@@ -215,11 +219,60 @@ let browser;
             }
             for(let i=0;i<pixels.length;i+=4){hash=Math.imul(hash^pixels[i]^pixels[i+1]^pixels[i+2],16777619);if(Math.max(pixels[i],pixels[i+1],pixels[i+2])>40){visible++;const x=i/4%w,y=Math.floor(i/4/w);minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);}}
             title.textContent=`${view.name} | ${styles.length} types × ${wide?'15×900':diagonal?'4×300':checker?'25×25':300} = ${n.toLocaleString()} objects | ${reference?'full-detail reference':'LOD transitions'}${focus?' | focus: '+focus:''}`;
-            return {glError:gl.getError(),coverage:visible/(w*h),energy,peakChroma,edgeContrast,hash,bounds:[minX,minY,maxX,maxY],middle:R.columnModels?.count,objects:objects.length,atlasReady:A.next};
+            // Compare the same camera and pixel grid. RGB sums alone miss a
+            // sideways lean or the loss of a bright staff against the robe.
+            let pixelError=null;
+            if(view.single && view.compare) {
+                if(!reference) previousSample={name:view.name,pixels};
+                else if(previousSample?.name===view.name) {
+                    const image=previousSample.pixels;
+                    let delta=0,signal=0;
+                    for(let y=minY-8;y<=maxY+8;y++) for(let x=minX-8;x<=maxX+8;x++) {
+                        if(x<0||y<0||x>=w||y>=h) continue;
+                        const at=(y*w+x)*4;
+                        for(let c=0;c<3;c++) {
+                            delta+=Math.abs(image[at+c]-pixels[at+c]);
+                            signal+=Math.abs(pixels[at+c]-background[c]);
+                        }
+                    }
+                    pixelError=delta/Math.max(1,signal);
+                    previousSample=null;
+                }
+            }
+            return {pixelError,glError:gl.getError(),coverage:visible/(w*h),energy,peakChroma,edgeContrast,hash,bounds:[minX,minY,maxX,maxY],middle:R.columnModels?.count,objects:objects.length,atlasReady:A.next};
         };
         return {styles:A.catalog.styles.length,backgroundBake,atlasPixels:A.pixels,animationPixels:A.animation.pixels,snapshotSizes:A.catalog.styles.map(s=>[s.modelKey,Defence3Renderer3D.columnSnapshotSize?.(s)||32]),rows:styles.map(s=>s.modelKey),copiesPerType:wide?13500:diagonal?1200:checker?625:300,total:styles.length*(wide?13500:diagonal?1200:checker?625:300),panelErrors};
     },{checker,diagonal,wide,graphics,aa,baseline:!!process.env.LOD_BASELINE_DIR});
     console.log('SETUP',JSON.stringify(setup));
+    if(process.env.LOD_ROSTER_AUDIT) {
+        const results=[];
+        const motion=process.env.LOD_ROSTER_AUDIT==="motion";
+        for(const focus of new Set(motion?["unit_flying","unit_scout"]:setup.rows)) {
+            const rows=await page.evaluate(({focus,motion})=>{
+                const rows=[];
+                for(const [pitch,yaw] of [[.16,.06],[.28,.52],[.65,.2],[1.18,.83],[1.48,1.31]]) {
+                    if(motion&&pitch>1.2)continue;
+                    for(let tick=0;tick<(motion?12:1);tick++)
+                    for(const targetPixels of motion?[8.9,14.9]:[3,4,5,6,7,8.82,9.18,14.7,15.3,22]) {
+                        const view={time:tick*.25,focus,pitch,yaw,targetPixels,single:true,nativeSize:true,crop:160,meshStage:'image',compare:true,name:focus};
+                        const a=stripDraw(view,false),r=stripDraw(view,true);
+                        if(a.glError||r.glError||!r.coverage)throw Error('GL error for '+focus);
+                        const total=v=>v.energy.reduce((s,x)=>s+x,0);
+                        rows.push({time:view.time,focus,pitch,yaw,targetPixels,pixelError:r.pixelError,
+                            energy:total(a)/total(r),contrast:a.edgeContrast/r.edgeContrast,
+                            chroma:a.peakChroma,referenceChroma:r.peakChroma,
+                            channels:a.energy.map((x,i)=>r.energy[i]>100?x/r.energy[i]:null)});
+                    }
+                }
+                return rows;
+            },{focus,motion});
+            results.push(...rows);
+        }
+        fs.writeFileSync(path.join(output,'roster.json'),JSON.stringify(results));
+        if(errors.length)throw Error(errors.join('\n'));
+        console.log('Compared',results.length,'sprite and mesh pairs');
+        return;
+    }
     if(process.env.LOD_ATLAS_AUDIT) {
         const png=await page.evaluate(()=>{
             const R=stripRenderer,A=stripAtlas,gl=R.gl,fbo=gl.createFramebuffer(),canvas=document.createElement('canvas'),g=canvas.getContext('2d');
@@ -281,7 +334,7 @@ let browser;
     if(process.env.LOD_TRANSITION_AUDIT) {
         const all=process.env.LOD_TRANSITION_AUDIT==='all';
         const types=all?setup.rows:['unit_laser_resistant','unit_king','unit_poison_resistant','unit_snake','spawner_builder_spawner','item_water_puddle','tower_watch_tower'];
-        views.splice(0,views.length,...types.flatMap(focus=>[.08,.35,.65,1.05,1.3,1.56].flatMap(pitch=>[0,.20,.52].flatMap(yaw=>[64,40,15,12,8,6,4,2,1].flatMap(boundary=>[.98,1.02].map(side=>({
+        views.splice(0,views.length,...types.flatMap(focus=>[.08,.35,.65,1.05,1.3,1.56].flatMap(pitch=>[0,.20,.52].flatMap(yaw=>[64,40,15,12,9,8,7,6,4,2,1].flatMap(boundary=>[.98,1.02].map(side=>({
             name:`transition-${focus}-${pitch}-${yaw}-${boundary}-${side}`,focus,pitch,yaw,targetPixels:boundary*side,single:true,meshStage:boundary>=40?(boundary===64?'lod1':'lod2'):'image',compare:true,boundary
         })))))));
     }

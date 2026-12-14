@@ -166,10 +166,14 @@ C.detailMask[1]=255;C.detailMaskVersion++;R.drawColumnModels(C,{worldWidth:1000}
 assert.equal(S.count,3,'promotion to full detail removes exactly one middle instance');
 assert.equal(S.masks[1][1],255,'promotion never opens a hole in the far mask');
 F.energy[5]=0;c.view=1;R.drawColumnModels(C,{worldWidth:1000},A);assert.equal(S.count,2,'retirement cannot retain a stale middle model');
-// A ten-pixel footprint still needs the king's tall silhouette. Ordinary
-// units keep the cheaper sprite at the very same camera position.
+// Sparse groups keep a ten-pixel unit as a mesh. At eight pixels the
+// king's crown still warrants geometry after ordinary units switch.
 const originalScore=c._detailScore;
-c._detailScore=(x,z,size,flat,retained,minimum)=>10>=minimum?10:0;
+let footprint=10;
+c._detailScore=(x,z,size,flat,retained,minimum)=>footprint>=minimum?10:0;
+c.view++;R.drawColumnModels(C,{worldWidth:1000},A);
+assert.equal(S.count,2);
+footprint=8;
 c.view++;R.drawColumnModels(C,{worldWidth:1000},A);
 assert.equal(S.count,0);
 A.catalog.kingCode=1;
