@@ -8603,6 +8603,19 @@
             gl.depthMask(true);gl.disable(gl.BLEND);
             this.layerAlpha=alpha;this.layerFlyTime=fly;
         }
+        // The screen (target pixels) to the ground (y 0, tiles) of a view-projection: the inverse of its
+        // ground plane's homography (world x, z to clip x, y, w), after pixels to NDC. Column-major mat3.
+        groundHomography(m, width, height) {
+            const a = m[0], b = m[8], c = m[12], d = m[1], e = m[9], f = m[13], g = m[3], h = m[11], i = m[15];
+            // (The inverse by its adjugate; the scale is free.)
+            const A = e * i - f * h, B = c * h - b * i, Cc = b * f - c * e, D = f * g - d * i, E = a * i - c * g, F = c * d - a * f, G = d * h - e * g, H = b * g - a * h, I = a * e - b * d;
+            // (NDC = (2 x / width - 1, 2 y / height - 1, 1): the inverse times that, by columns.)
+            const sx = 2 / Math.max(1, width), sy = 2 / Math.max(1, height), o = this._groundH || (this._groundH = new Float32Array(9));
+            o[0] = A * sx; o[1] = D * sx; o[2] = G * sx;
+            o[3] = B * sy; o[4] = E * sy; o[5] = H * sy;
+            o[6] = Cc - A - B; o[7] = F - D - E; o[8] = I - G - H;
+            return o;
+        }
         ensureColumnProgram() {
             const gl=this.gl;
             if (!this.columnProgram) {
@@ -8681,6 +8694,28 @@
                     // there gives 0, a view "not baked", and the unit fell back to its flat picture (white discs among the
                     // middle-zoom units in 3D, moving with the animation and the camera, 2026-12-13).
                     ivec2 metaCell(float index, float grid) { int i = int(index + .5), g = int(grid + .5); return ivec2(i % g, i / g); }
+                    uniform highp sampler2DArray uSprites,uAnimSprites;
+                    uniform float uAtlasPixels,uAnimPixels,uFillGain;
+                    uniform vec4 uFieldFill;
+                    uniform vec3 uFillGround;
+                    flat out vec4 vFill;
+                    flat out vec3 vFillBody;
+                    flat out float vFillT, vFlatT;
+                    // A baked view's picture averaged over its cell (premultiplied, as the atlas): its 4x4 mip, four
+                    // bilinear samples between its texels. (The fragment's sampleView: its cell.)
+                    vec4 viewAverage(float layer) {
+                        float pixels = vAnimated > .5 ? uAnimPixels : uAtlasPixels;
+                        int code = int(layer + .5) - 1, per = int(pixels / 32. + .5), blockI = code / 3;
+                        float cellSize = 32. * exp2(float(code - blockI * 3));
+                        vec2 origin = 32. * vec2(float(blockI % per), float(blockI / per));
+                        float mip = log2(cellSize) - 2.;
+                        vec4 s = vec4(0.);
+                        for (int k = 0; k < 4; k++) {
+                            vec3 uv = vec3((origin + vec2(k == 1 || k == 3 ? .75 : .25, k < 2 ? .25 : .75) * cellSize) / pixels, vPaletteLayer);
+                            s += vAnimated > .5 ? textureLod(uAnimSprites, uv, mip) : textureLod(uSprites, uv, mip);
+                        }
+                        return s * .25;
+                    }
                     void main() {
                         // (Defence3Renderer3D.columnDebug, measurements: 1 every unit culled at once,
                         // 2 culled after its position, 4 a 1-pixel point.)
@@ -8983,6 +9018,43 @@
                         // after the emblem becomes too small to resolve.
                         if(uStructure != 0 && aKind == 4.) vColor.rgb=aResource>0.?vec3(1.,.867,0.):vec3(.17,.158,0.);
                         if(uStructure != 0 && aKind == 5.) vColor.rgb=vec3(aResource>0.?.541:.333);
+                        // A far 3D structure fills its tile: the pixels whose ground point is on its tile are its own, opaque,
+                        // none overlapping and no gap between a field's tiles. In two steps by its tile's CSS pixels
+                        // (uFieldFill: solid from .x to .y, flat from .z to .w): solid, its picture there darkened by the
+                        // tile's share of gaps (their ground, uFillGround) to the tile's average brightness; then flat, the
+                        // tile's average colour, below the pixels its details need. (The gaps between far mines are a
+                        // fraction of a pixel: each pixel showed the ground or not by where its centre fell, a beat across
+                        // the field, lines and arcs that swept as the camera moved; meshes the same with MSAA. 2D grows its
+                        // far sprites, solid and brighter than near.)
+                        vFill = vec4(0.); vFillBody = vec3(0.); vFillT = 0.; vFlatT = 0.;
+                        if (uStructure != 0 && uFlat < .5 && uFieldFill.y > 0. && vLod > .5) {
+                            float tileCss = tilePixels / uPixelRatio;
+                            vFillT = 1. - smoothstep(uFieldFill.x, uFieldFill.y, tileCss);
+                            vFlatT = 1. - smoothstep(uFieldFill.z, uFieldFill.w, tileCss);
+                            if (vFillT > 0.) {
+                                // Each view's picture over its cell (its alpha by the picture's area: the tile's share
+                                // of it, a flat thing's tile sin(e) deep, .94 the pictures' unit), weighted as the
+                                // fragment blends them.
+                                vec4 avgA = viewAverage(vViewA.w), avgB = viewAverage(vViewB.w), avgC = viewAverage(vViewC.w), avgD = viewAverage(vViewD.w);
+                                vec4 sum = avgA * vViewWeights.x + avgB * vViewWeights.y + avgC * vViewWeights.z + avgD * vViewWeights.w;
+                                float mass = avgA.a * vViewA.x * vViewA.x * vViewScale.x * vViewWeights.x + avgB.a * vViewB.x * vViewB.x * vViewScale.y * vViewWeights.y
+                                    + avgC.a * vViewC.x * vViewC.x * vViewScale.z * vViewWeights.z + avgD.a * vViewD.x * vViewD.x * vViewScale.w * vViewWeights.w;
+                                float aTile = clamp(mass * uFillGain * .8836 / max(sin(capturePitch), .05), 0., 1.);
+                                vFillBody = sum.rgb / max(sum.a, .001);
+                                // (Team colours only: its owner's, as the fragment's texels.)
+                                if (vTeam > .5) vFillBody = vColor.rgb * (.62 + .38 * dot(vFillBody, vec3(.3,.59,.11)));
+                                vFill = vec4(mix(uFillGround, vFillBody, aTile), aTile);
+                                // The point covers the tile.
+                                float need = 0.;
+                                for (int k = 0; k < 4; k++) {
+                                    vec4 c = uViewProjection * vec4(p.x + (k == 0 || k == 3 ? -.5 : .5), 0., p.y + (k < 2 ? -.5 : .5), 1.);
+                                    if (c.w <= 0.) continue;
+                                    vec2 s = (c.xy / c.w * .5 + .5) * uViewport - vSpriteCenter;
+                                    need = max(need, max(abs(s.x), abs(s.y)));
+                                }
+                                gl_PointSize = min(uPointMax, max(gl_PointSize, ceil(2. * need + 2.)));
+                            }
+                        }
                         // (columnDebug 5: a claim's losers drawn magenta, not culled.)
                         if (uDebug == 5 && claimLost) { vColor.rgb = vec3(1.,0.,1.); vLod = 0.; vTeam = 0.; }
                         // (columnDebug 6: by the claim read: green none (1), blue won, red another won,
@@ -9027,6 +9099,9 @@
                     flat in float vHeld;
                     flat in float vSolid;
                     flat in vec2 vDither;
+                    flat in vec4 vFill;
+                    flat in vec3 vFillBody;
+                    flat in float vFillT, vFlatT;
                     uniform mat4 uViewProjection;
                     uniform mat4 uInverseViewProjection;
                     uniform vec2 uViewport;
@@ -9037,7 +9112,21 @@
                     uniform bool uBlendBakedViews;
                     uniform int uBakedSampling;
                     uniform vec2 uSpriteMip;
+                    uniform vec3 uFillGround;
                     out vec4 color;
+                    // A pixel's ray on the ground (structures stand at 0), past the structure's centre, in tiles: the
+                    // screen to ground homography of the frame (uGroundH, groundHomography).
+                    uniform mat3 uGroundH;
+                    uniform float uSeamBlur;
+                    vec2 groundAt(vec2 frag) {
+                        vec3 h = uGroundH * vec3(frag, 1.);
+                        return h.xy / (abs(h.z) > 1e-12 ? h.z : 1e-12) - vGround.xz;
+                    }
+                    // The body along an axis up to u (tiles past a tile's centre): bodies of width s centred on whole tiles.
+                    vec2 bodyCum(vec2 u, float s) {
+                        vec2 k = floor(u + .5);
+                        return k * s + clamp(u + .5 - k - .5 * (1. - s), 0., s);
+                    }
                     vec4 sampleViewMip(vec2 origin,float cellSize,float pixels,vec2 coord,float mip) {
                         if (uFlat < .5 && uBakedSampling == 2) {
                             // Inspect the original capture without either mip
@@ -9127,7 +9216,27 @@
                         // anchored to the unrounded centre/extent stay stable
                         // during subpixel camera movement and continuous zoom.
                         vec2 coord = (gl_FragCoord.xy-vSpriteCenter)*vec2(1.,-1.)/vSpriteExtent+.5;
-                        if (any(lessThan(coord,vec2(0.))) || any(greaterThan(coord,vec2(1.)))) discard;
+                        // (A far structure's own pixels: its pixel centre's ground point on its tile, see vFill.
+                        // Half-open, so a pixel on the line between two tiles is one of theirs.)
+                        bool owned = false;
+                        // (Its body's share of the pixel: the pixel's ground footprint over its tile's body, a square
+                        // of side sqrt(vFill.a) about the tile's centre, the gap round it; the field taken as
+                        // periodic, one tile each. Box filtered by axis, the cumulative body along an axis
+                        // bodyCum: a gap wider than a pixel stays a sharp seam, a narrower one blends to its share.)
+                        float bodyCov = 1.;
+                        if (vFillT > 0.) {
+                            // (Its footprint by the screen derivatives: vFillT is the point's own, the quad uniform.)
+                            vec2 g = groundAt(gl_FragCoord.xy), gx = dFdx(g), gy = dFdy(g);
+                            owned = all(greaterThanEqual(g, vec2(-.5))) && all(lessThan(g, vec2(.5)));
+                            float s = sqrt(vFill.a);
+                            vec2 h = max(.5 * uSeamBlur * (abs(gx) + abs(gy)), vec2(1e-4));
+                            vec2 cov = (bodyCum(g + h, s) - bodyCum(g - h, s)) / (2. * h);
+                            // (A seam under a pixel wide fades to its share by its width in pixels (gone flat, vFlatT):
+                            // the box's ripple over a seam a fraction of a pixel wide was a faint beat.)
+                            cov = mix(vec2(s), cov, smoothstep(.25, .75, (1. - s) / (2. * h)) * (1. - vFlatT));
+                            bodyCov = cov.x * cov.y;
+                        }
+                        if (!owned && (any(lessThan(coord,vec2(0.))) || any(greaterThan(coord,vec2(1.))))) discard;
                         if (uFlat < .5) {
                             // Every depth belongs to this exact screen ray. Moving
                             // along the camera's forward vector changes the projected
@@ -9231,6 +9340,22 @@
                             // over the whole point (its coarse mip's average colour).
                             if (vHeld > .5) sprite.a = max(sprite.a, dotAlpha);
                             sprite.a = mix(sprite.a, max(sprite.a, dotAlpha), vSolid);
+                            // (Far, vFill: over its own pixels opaque, its body (its picture, or flat its average
+                            // colour) over its share of the pixel, the ground (uFillGround) over the rest; blended
+                            // from the picture as premultiplied colours. Its picture past its tile near the ground (a
+                            // flat thing's blurred edge over its neighbour's seam) gone; a tall one's body above stays.)
+                            if (vFillT > 0.) {
+                                vec3 body = mix(mix(vFillBody, sprite.rgb, smoothstep(.05, .5, sprite.a)), vFillBody, vFlatT);
+                                vec3 fill = mix(uFillGround, body, bodyCov);
+                                if (owned) {
+                                    float a = mix(sprite.a, 1., vFillT);
+                                    sprite = vec4(((1. - vFillT) * sprite.a * sprite.rgb + vFillT * fill) / max(a, .001), a);
+                                // (Past its tile in the colour of the tile it is over (the seams there the same,
+                                // periodic): over a neighbour no change, over the ground past a field a soft edge. In its
+                                // own colour a row's tops over the row behind, where a sliver of them covered pixel
+                                // centres, were faint light lines along the rows.)
+                                } else sprite.rgb = mix(sprite.rgb, fill, vFillT);
+                            }
                         }
                         if (uFlat < .5 && uStructEdge > .5) {
                             // 3D structures in two passes (drawFrameColumns): the picture's core (alpha uStructCore, .8,
@@ -9283,7 +9408,7 @@
                         }
                     }`);
                 this.columnUniforms = {};
-                for (const n of ['AtlasPixels','AnimPixels','AnimGrid','AnimSprites','AnimMeta','ViewProjection','InverseViewProjection','Alpha','Tile','Scale','PixelRatio','Flat','LightNorm','Structure','Full','Player','Colors','OwnerLayers','Visibility','Detail','DetailS','DetailMask','Styles','Meta','Sprites','AtlasGrid','StyleWidth','Yaw','Pitch','Time','HeightScale','PointMax','Viewport','Eye','CoverageFade','BlendBakedViews','BakedSampling','SpriteMip','TeamOnly','Debug','Claim','ClaimMaxPx','OneViewPx','ClaimCellPx','GlobalViewPx','ClaimSum','ClaimSumOn','FarGrow','StructEdge','StructCore','ViewTurn','ViewRemap','ViewSharp','SelVP','SelView','SelMidPx','SelCss']) this.columnUniforms[n] = gl.getUniformLocation(this.columnProgram,'u'+n);
+                for (const n of ['AtlasPixels','AnimPixels','AnimGrid','AnimSprites','AnimMeta','ViewProjection','InverseViewProjection','Alpha','Tile','Scale','PixelRatio','Flat','LightNorm','Structure','Full','Player','Colors','OwnerLayers','Visibility','Detail','DetailS','DetailMask','Styles','Meta','Sprites','AtlasGrid','StyleWidth','Yaw','Pitch','Time','HeightScale','PointMax','Viewport','Eye','CoverageFade','BlendBakedViews','BakedSampling','SpriteMip','TeamOnly','Debug','Claim','ClaimMaxPx','OneViewPx','ClaimCellPx','GlobalViewPx','ClaimSum','ClaimSumOn','FarGrow','FieldFill','FillGain','FillGround','GroundH','SeamBlur','StructEdge','StructCore','ViewTurn','ViewRemap','ViewSharp','SelVP','SelView','SelMidPx','SelCss']) this.columnUniforms[n] = gl.getUniformLocation(this.columnProgram,'u'+n);
                 this.columnStores = [{},{}];
                 this.columnVisibilityTexture = createTexture(gl);
             }
@@ -9919,6 +10044,8 @@
             gl.uniform3fv(U.Eye,this.lodEye||[0,1,0]);
             gl.uniformMatrix4fv(U.ViewProjection,false,this.tmpViewProjection);
             gl.uniformMatrix4fv(U.InverseViewProjection,false,this.tmpInverseViewProjection);
+            gl.uniform1f(U.SeamBlur,Defence3Renderer3D.seamBlur??1);
+            gl.uniformMatrix3fv(U.GroundH,false,this.groundHomography(this.tmpViewProjection,this.sceneTargetSize.width,this.sceneTargetSize.height));
             gl.uniform1f(U.Alpha,C.alpha);gl.uniform1f(U.Tile,C.tile);
             gl.uniform1f(U.LightNorm,Math.max(.001,C.lightNorm));
             gl.uniform1f(U.Flat,snapshot.flat2d?1:0);
@@ -9928,6 +10055,10 @@
             gl.uniform1i(U.Claim,13);gl.uniform1f(U.ClaimMaxPx,0);gl.uniform1i(U.ClaimSum,14);gl.uniform1i(U.ClaimSumOn,0);
             gl.uniform1f(U.GlobalViewPx,Defence3Renderer3D.globalViewPx||0);
             gl.uniform1f(U.FarGrow,Defence3Renderer3D.farGrow||0);
+            // (Far 3D structures fill their tiles, vFill: from this many CSS pixels a tile; 0 off.)
+            {const f=snapshot.flat2d?null:Defence3Renderer3D.fieldFill||[6,9,2.5,4];gl.uniform4f(U.FieldFill,f?f[0]:0,f?f[1]:0,f?f[2]:0,f?f[3]:0);}
+            gl.uniform1f(U.FillGain,Defence3Renderer3D.fillGain??1);
+            {const g=Defence3Renderer3D.fillGround||[0,0,0];gl.uniform3f(U.FillGround,g[0],g[1],g[2]);}
             
             gl.uniform1f(U.ViewTurn,Defence3Renderer3D.viewTurn??1);
             gl.uniform1f(U.ViewRemap,Defence3Renderer3D.viewRemap??1);

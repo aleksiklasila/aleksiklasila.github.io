@@ -888,3 +888,92 @@ the target.
 - First-use GPU raster pipelines (Graphite) of UI surfaces not yet warmed: a
   barrack's first menu 50-67 ms in a fresh browser profile; the bottom bar's
   first use in the fuzz 98 ms (popups, settings and the minimap are warmed now).
+
+## 2026-12-14: far fields of structures without moire (3D)
+
+User report: far out (whole map, mines and grey fields) the 3D view showed
+lines and arcs across fields of structures that moved with the camera (W/S);
+close and middle zoom fine, 2D stable. Scene
+`tests/defence3-scene-2026-12-13T23-00-58-884Z.gz` (untracked).
+
+### Measurement
+
+Scratch `moire.cjs` (session scratchpad): loads the scene in headed Edge
+1600x900, freezes it (`?simauto=0` and `matchInitializationCanRunTick`
+stubbed false: `matchStartWaitingForReady` does not stop a solo match, the
+worker's autopilot takes the ticks; `gameOver = true` shows the match end),
+full visibility, then per zoom (and optional camera steps) the luma inside a
+field's projected disc (70% radius): mean, the SD of BxB block means (moire
+bands), and across camera steps the SD of the mean (pumping). Variants run in
+one load (`VARIANTS`), alternated to see run noise; frozen runs repeat to the
+decimal.
+
+### Cause
+
+From ~6 CSS px a tile down, 3D structures are sprites (meshes above,
+`STRUCT_MID_PX`). The gaps between far mines are a fraction of a pixel. Each
+pixel showed the ground or not by where its centre fell (the opaque core cut
+at .8 plus two half-covered edges blended "over" each other), and that phase
+beats across a regular field: dark specks in lines and arcs that swept as the
+camera moved. The middle meshes forced far (MSAA 4x) alias the same way. 2D
+grows its far sprites, so its fields are solid (and brighter than near).
+
+### Change (renderer3d.js column program)
+
+A 3D structure sprite fills its own tile: a pixel whose centre's ground point
+(one per-frame screen-to-ground homography, `uGroundH`,
+`groundHomography`) lies on its tile is its own, opaque. A field's tiles
+partition the screen: no overlap and no gap. Over its own pixels:
+
+- **Solid** (full at the mesh switch, `fieldFill` .x-.y = 6-9 CSS px a tile):
+  its picture's colour, with the seams drawn analytically. The body is a square
+  of side sqrt(aTile) centred in the tile, the field taken as periodic. Each
+  axis is box filtered over the pixel's ground footprint (screen derivatives),
+  so a seam wider than a pixel stays sharp and a narrower one fades to its share
+  (fully below ~.25 px). aTile is the tile's average coverage: each view's
+  picture averaged over its cell (4 samples of its 4x4 mip, in the vertex
+  shader), by the picture's area over the tile's (sin(e) deep).
+- **Flat** (2.5-4 px): the body's average colour (no detail left to resolve).
+- Its picture past its tile in the colour of the tile it lies over. Over a
+  neighbour that changes nothing; past a field's edge it gives a soft edge. In
+  its own lighter colour, a row's tops over the row behind made faint light
+  lines along the rows.
+- Blended from the plain sprite as premultiplied colours, so the gaps' share
+  of ground is the same at every step (a first version mixed colour and
+  coverage separately: +10 luma in the hand-over band).
+- Team colours only: the fill's body colour recoloured as the texels are.
+
+Tried and dropped: a flat tile average from the mesh switch down (uniform but
+mustard: the meshes just above show bright bodies and dark seams); wider seam
+filters (`seamBlur` 1.5 / 2: less beat, but the seams wash out well before the
+meshes' crisp ones; default 1).
+
+### Results (gold field, pitch .92, luma)
+
+| zoom | before: mean / block SD | after |
+|---|---|---|
+| .041 (min) | 159.0 / 16.8 | 167.7 / 0 |
+| .0625 | 163.6 / 20.7 | 167.7 / 0 |
+| .1 | 162.3 / 8.6 | 167.7 / 0 |
+| .15 | 162.9 / 11.4 | 167.1 / 2.3 (seams, B=4) |
+| .25 (sprites) | 165.1 / 16.6 | 162.6 / 16.0 (seams, B=4) |
+| .4 (meshes) | 160.5 | 160.5 |
+
+Grey field: SD 9-10 -> 0 at far zooms, mean 118.4 -> 114.9 to near. Camera
+slide (10 steps of .37 tile): pumping 0.5-1.6 -> 0 at .04-.1, block SD 0 on
+every step. 16 px blocks at .15-.25: SD 0.7-3.5 (the seam grid's faint beat).
+
+GPU (`gpuFrameMs`, whole-map views, vsync 120 Hz): fill within run noise of
+off (6.5-8.3 ms both). Three ray inversions a fragment cost ~+1 ms before the
+homography uniform and `dFdx`.
+
+Tests: flat-gpu-renderer, lod-* (8), render-frame-stability pass.
+
+### Remaining
+
+- Middle meshes (6-10 px a tile), tilted camera: grey fields' rows alias into
+  horizontal stripes (the seams under 4 MSAA samples).
+- The seam grid's faint beat at .2-.25 (seams ~.8 px, a 1-pixel box).
+- Field borders are cut per pixel at the tile edge, softened only by the
+  sprite's own blur past its tile.
+- Zoom .15-.25 in this scene: 64 fps (GPU ~16 ms) with or without the fill.
