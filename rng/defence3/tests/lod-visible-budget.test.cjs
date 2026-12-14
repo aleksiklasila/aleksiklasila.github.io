@@ -26,6 +26,29 @@ function project(flat2d,zoom=3,pitch=.18,yaw=0) {
     R.buildViewProjection({flat2d,viewportWidth:1280,viewportHeight:800,worldWidth:1000,worldHeight:1000,
         camera:{centerX:500,centerZ:500,visibleWidth:1280/(zoom*32),visibleHeight:800/(zoom*32)}});
 }
+// The cap and its status ink stay in the close model budget as the base
+// crosses the bottom edge. Include side edges and rotated camera poses.
+for (const pitch of [.18,.45,.82]) for (const yaw of [0,.73,Math.PI/2]) {
+    project(false,7,pitch,yaw);
+    const m=R.tmpViewProjection;
+    const visible=(x,y,z)=>{
+        const w=m[3]*x+m[7]*y+m[11]*z+m[15];
+        return w>0 && Math.abs(m[0]*x+m[4]*y+m[8]*z+m[12])<w &&
+            Math.abs(m[1]*x+m[5]*y+m[9]*z+m[13])<w;
+    };
+    let clipped=0;
+    for(let gx=486;gx<514;gx++)for(let gy=486;gy<514;gy++){
+        const x=gx+.5,z=gy+.5;
+        if(visible(x,.02,z))continue;
+        if(!visible(x,1.18,z)&&!visible(x+.32,1.18,z)&&!visible(x-.32,1.18,z)
+            &&!visible(x,1.18,z+.32)&&!visible(x,1.18,z-.32))continue;
+        clipped++;
+        const score=c._structureDetailScore(gx,gy,false,false);
+        assert.equal(c.structureStatusOpacity(score,false),1,'visible cap keeps health and level at '+[pitch,yaw,gx,gy]);
+    }
+    assert.ok(clipped>0,'pose covers partially visible structures');
+    assert.equal(c._structureDetailScore(500+Math.round(20*Math.cos(yaw)),500-Math.round(20*Math.sin(yaw)),false,false),0);
+}
 project(true);
 populate(Array.from({length:2000},(_,i)=>[495+(i%50)*.2,497+Math.floor(i/50)*.15]));
 // (2D: all in detail or none, renderer.js _detailPickFlat: more than the budget, none; the budget's nearest the view's

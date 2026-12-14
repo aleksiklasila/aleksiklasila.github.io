@@ -1729,32 +1729,23 @@
     // parts spinning about the model's vertical axis.
     // Every role has its own silhouette; roles that share a purpose share a
     // body plan (all casters are robed mages, all ground workers are blocky).
-    function createFigureData(kind, simplified = false, localCap = false) {
+    // Full-detail atlas captures remain crisp through the last few pixels
+    // of the middle band. Use one cutoff for both unit submission paths.
+    const UNIT_COLUMN_MESH_PX = 15;
+    function unitMeshCutoff(catalog, type) {
+        // The tall crown and shield are still legible after ordinary units
+        // switch to sprites. Keep a single threshold for each class.
+        return Defence3Renderer3D.unitMidPx ?? (type === catalog.kingCode ? 8 : UNIT_COLUMN_MESH_PX);
+    }
+
+    function createFigureData(kind, simplified = false, localCap = false, miniature = null) {
         let variant = kind;
         kind = kind.split(':')[0];
         let weapon = variant.includes(':') ? variant.slice(variant.indexOf(':') + 1) : '';
         let positions = [], normals = [], indices = [], uvs = [], details = [];
+        const solids = simplified === 2 ? [] : null;
         function part(x, y, z, sx, sy, sz, surface = 0, joint = 0, pivot = 0, taper = 1, yaw = 0, pivotZ = 0) {
-            // At strategic zoom, subpixel ornaments turn into noisy gray specks.
-            // Keep broad plates (even thin ones), bodies, limbs and sprite panels.
-            if (simplified) {
-                let middleSize = sx + sy + sz - Math.min(sx, sy, sz) - Math.max(sx, sy, sz);
-                let mainLimb = Math.abs(joint) === 1 && sy >= .25 && sx >= .13;
-                let readableEquipment = !!weapon && (sy >= .20 || sx >= .20 || sz >= .20);
-                // Thin does not mean invisible: roof edges, sign supports,
-                // crests and wings define the silhouette from a low camera.
-                const longest = Math.max(sx, sy, sz);
-                const silhouette = longest >= .28 || y + sy >= .9;
-                const broadFace = longest * middleSize >= (simplified === 2 ? .035 : .018);
-                // Eyes, doors and dark openings define the face/silhouette.
-                // Keep them at every mesh level, even when thinner than trim.
-                const landmark = kind === 'workshop' || kind === 'mine' || kind === 'farm' || kind === 'barrack' || kind === 'tower' || kind === 'crew' || surface === 1 || surface === 3 || surface === 7 || surface === 12 || surface === 14
-                    || (surface === 8 && longest >= .1) || Math.abs(joint) === 7 || silhouette || broadFace;
-                if (middleSize < .18 && !mainLimb && !readableEquipment && !landmark) return;
-                // Far level (a unit a few pixels across): only the bulk of
-                // the figure, its limbs and large equipment.
-                if (simplified === 2 && middleSize < .26 && !mainLimb && !landmark && !(weapon && Math.max(sx, sy, sz) >= .35)) return;
-            }
+            // Keep every part. Reduced meshes save faces, never whole accessories.
             let cube = createCubeData(), base = positions.length / 3;
             let yawCos = Math.cos(yaw), yawSin = Math.sin(yaw);
             // The far level drops bottom faces (the last face): the camera and
@@ -1767,6 +1758,9 @@
                 positions.push(x + localX * yawCos + localZ * yawSin, y + py * sy, z - localX * yawSin + localZ * yawCos);
                 uvs.push(cube.uvs[i * 2], 1 - cube.uvs[i * 2 + 1]);
                 details.push(surface, joint, pivot, pivotZ);
+            }
+            if (solids && !joint && !yaw && taper === 1 && surface !== 4 && surface !== 15) {
+                solids.push({base, start:indices.length, x0:x-sx/2, x1:x+sx/2, y0:y, y1:y+sy, z0:z-sz/2, z1:z+sz/2});
             }
             for (let k = 0; k < cubeVerts / 4 * 6; k++) indices.push(base + cube.indices[k]);
         }
@@ -1784,7 +1778,8 @@
         }
         // Cylinders are merged into the building mesh, preserving batching.
         function cylinder(x, y, z, diameter, height, surface = 0, axle = false) {
-            let data = createCylinderData(simplified || axle ? 8 : 12), base = positions.length / 3;
+            const segments = simplified === 2 && axle ? 6 : simplified || axle ? 8 : 12;
+            let data = createCylinderData(segments), base = positions.length / 3;
             for (let i = 0; i < data.positions.length / 3; i++) {
                 let dx = data.positions[i * 3] * diameter, dy = data.positions[i * 3 + 1] * height;
                 // Rotate a wheel around Z, correcting for the vehicle's .52 vertical scale.
@@ -1793,7 +1788,7 @@
                 uvs.push(data.uvs[i * 2], data.uvs[i * 2 + 1]);
                 details.push(surface, 0, 0, 0);
             }
-            for (let index of data.indices) indices.push(base + index);
+            for (const index of data.indices) indices.push(base + index);
         }
         function workshopSign() {
             // Flat timber arch: its faces sit almost flush with the sign so
@@ -2180,34 +2175,33 @@
             panel(0,.605,.273,.48,.48,true);
             statusPlate(.26,.538,.19,1,.04,.02);
             for (let side of [-1,1]) {
-                // At a distance each axle is a single dark silhouette.
-                if (simplified) part(0,0,side*.32,.96,.51,.28,1);
-                else for (let end of [-1,1]) {
+                // Preserve the wheel gaps, hubs and fenders through the atlas handoff.
+                for (let end of [-1,1]) {
                     cylinder(side*.414,.27,end*.32,.28,.14,1,true);
                     part(side*.486,.145,end*.32,.02,.25,.13,8);
                 }
-                if (!simplified) part(side*.31,.48,-.22,.085,.19,.52,0,0,0,.6);
+                part(side*.31,.48,-.22,.085,.19,.52,0,0,0,.6);
                 part(side*.23,.32,.54,.12,.10,.045,3);
                 part(side*.29,.222,-.523,.105,.122,.107,14); // recessed exhausts
-                if (simplified !== 2) part(side*.18,.76,-.19,.10,.135,.29,0); // arms reaching to the yoke
-                if (!simplified) part(side*.18,.735,-.065,.105,.15,.08,1);
+                part(side*.18,.76,-.19,.10,.135,.29,0); // arms reaching to the yoke
+                part(side*.18,.735,-.065,.105,.15,.08,1);
             }
-            if (simplified !== 2) part(0,.78,-.060,.45,.07,.055,8);
+            part(0,.78,-.060,.45,.07,.055,8);
             part(0,.48,-.29,.29,.48,.24,2,0,0,.90);
-            if (simplified !== 2) part(0,.88,-.29,.42,.09,.27,8);
+            part(0,.88,-.29,.42,.09,.27,8);
             // Rigid head assembly nods gently around the collar.
             function cobra(x,y,z,w,h,d,material,taper=1) {
                 part(x,y+.20,z-.04,w,h,d,material,8,.96,taper,0,-.33);
             }
             cobra(0,.76,-.34,.27,.39,.14,0,2.1);
             cobra(0,1.15,-.34,.57,.13,.14,0,.62);
-            if (!simplified) cobra(0,.78,-.21,.17,.34,.15,13);
+            cobra(0,.78,-.21,.17,.34,.15,13);
             cobra(0,1.03,-.19,.34,.25,.32,0,.78);
-            if (simplified !== 2) cobra(0,1.01,-.04,.27,.12,.12,0,.85);
+            cobra(0,1.01,-.04,.27,.12,.12,0,.85);
             for (let side of [-1,1]) {
-                if (simplified !== 2) cobra(side*.105,1.14,-.045,.074,.075,.04,8);
-                if (!simplified) cobra(side*.105,1.145,-.023,.022,.065,.01,12);
-                if (!simplified) cobra(side*.085,.945,.005,.034,.07,.03,6,1.45);
+                cobra(side*.105,1.14,-.045,.074,.075,.04,8);
+                cobra(side*.105,1.145,-.023,.022,.065,.01,12);
+                cobra(side*.085,.945,.005,.034,.07,.03,6,1.45);
             }
         } else if (kind === 'portal') {
             // Cloud endpoints: a stone gateway at the back of the tile whose
@@ -2748,6 +2742,48 @@
             for (let side of [-1,1]) for (let claw of [-1,0,1]) wp(side*.38 + claw*.045,.05,.38,.035,.06,.38,6,0,0,.05);
         }
         // Separate face vertices keep the intentionally faceted silhouette.
+        // Once per cached mesh, discard only faces sealed inside another
+        // rigid block. Keep exposed trim at every angle, regardless of size.
+        // Some rigs reshape their parts after emission, so verify final bounds.
+        if (solids?.length) {
+            const boxes = solids.filter(b => {
+                const i = b.base*3;
+                return positions[i] === b.x0 && positions[i+2] === b.z1 &&
+                    positions[i+6] === b.x1 && positions[i+7] === b.y1 &&
+                    positions[i+12] === b.x1 && positions[i+14] === b.z0 &&
+                    positions[i+15] === b.x0 && positions[i+1] === b.y0;
+            });
+            for (const a of boxes) for (const b of boxes) {
+                if (a === b) continue;
+                const x = a.x0 >= b.x0 && a.x1 <= b.x1;
+                const y = a.y0 >= b.y0 && a.y1 <= b.y1;
+                const z = a.z0 >= b.z0 && a.z1 <= b.z1;
+                if (x && y && a.z1 >= b.z0 && a.z1 < b.z1) indices.fill(-1,a.start,a.start+6);
+                if (x && y && a.z0 <= b.z1 && a.z0 > b.z0) indices.fill(-1,a.start+6,a.start+12);
+                if (y && z && a.x0 <= b.x1 && a.x0 > b.x0) indices.fill(-1,a.start+12,a.start+18);
+                if (y && z && a.x1 >= b.x0 && a.x1 < b.x1) indices.fill(-1,a.start+18,a.start+24);
+                if (x && z && a.y1 >= b.y0 && a.y1 < b.y1) indices.fill(-1,a.start+24,a.start+30);
+            }
+            indices = indices.filter(i=>i>=0);
+        }
+        if (miniature) {
+            // Flatten the same resting mesh used by the close production preview.
+            // Child joints must not inherit the parent's animation or atlas panels.
+            const child = createFigureData(proceduralKind(miniature), simplified);
+            const { x, y, z, yaw } = workshopMiniature(miniature.parent);
+            const c = Math.cos(yaw), s = Math.sin(yaw), offset = positions.length / 3;
+            for (let i = 0; i < child.positions.length / 3; i++) {
+                const dx = child.positions[i*3] * miniature.scaleX;
+                const dz = child.positions[i*3+2] * miniature.scaleZ;
+                positions.push(x + (dx*c + dz*s)/miniature.parentWidth,
+                    y + child.positions[i*3+1] * miniature.scaleY/miniature.parentHeight,
+                    z + (dz*c - dx*s)/miniature.parentWidth);
+                const surface = child.details[i*4];
+                details.push(surface === 4 || surface === 15 ? 2 : surface, 0, 0, 0);
+                uvs.push(child.uvs[i*2], child.uvs[i*2+1]);
+            }
+            for (const index of child.indices) indices.push(offset + index);
+        }
         normals = computeNormals(positions, indices);
         return { positions, normals, indices: new Uint32Array(indices), uvs, details: new Float32Array(details) };
     }
@@ -2970,7 +3006,7 @@
     }
 
     function createCylinderData(segments = 20) {
-        let ringSegments = Math.max(8, Math.floor(segments || 20));
+        let ringSegments = Math.max(6, Math.floor(segments || 20));
         let positions = [];
         let normals = [];
         let uvs = [];
@@ -4346,15 +4382,17 @@
             gl.uniform2f(U.SelCss, Math.max(1, this.cssWidth), Math.max(1, this.cssHeight));
         }
 
-        getFigureMesh(key) {
-            let mesh = this.figureMeshes.get(key);
+        getFigureMesh(key, style) {
+            const miniature = style?.miniature;
+            const cacheKey = miniature ? key + '/' + style.modelKey : key;
+            let mesh = this.figureMeshes.get(cacheKey);
             if (mesh) return mesh;
             let gl = this.gl;
             // Close panels include upright labels. The shared middle-distance
             // cap contains just the icon, so it turns with the model.
             const localCap = key.endsWith(':cap');
             let simplified = key.endsWith(':lod') ? 1 : key.endsWith(':lod2') || localCap ? 2 : 0;
-            let data = createFigureData(simplified ? key.slice(0, key.lastIndexOf(':')) : key, simplified, localCap);
+            let data = createFigureData(simplified ? key.slice(0, key.lastIndexOf(':')) : key, simplified, localCap, miniature);
             mesh = createMesh(gl, data.positions, data.normals, data.indices, data.uvs);
             mesh.details = data.details;
             mesh.rig = figureRig(key);
@@ -4366,7 +4404,7 @@
             gl.vertexAttribPointer(13, 4, gl.FLOAT, false, 16, 0);
             gl.bindVertexArray(null);
             gl.bindBuffer(gl.ARRAY_BUFFER, null);
-            this.figureMeshes.set(key, mesh);
+            this.figureMeshes.set(cacheKey, mesh);
             return mesh;
         }
 
@@ -7893,7 +7931,7 @@
                 const style={...original,ownerColor:palette.colors[layer]};
                 Promise.all([createImageBitmap(A.sources[i]),style.statusTextureCanvas?createImageBitmap(style.statusTextureCanvas):null]).then(([panel,status])=>{
                     if(A.workers!==pool){panel.close();status?.close();return;}
-                    const fields=['modelKey','type','color','ownerColor','scaleX','scaleY','bakeHeight','unit','isFlying','isWorker','weaponType'];
+                    const fields=['modelKey','type','color','ownerColor','scaleX','scaleY','bakeHeight','unit','isFlying','isWorker','weaponType','miniature'];
                     W.postMessage({...request,style:Object.fromEntries(fields.map(key=>[key,style[key]])),panel,status},[panel,...(status?[status]:[])]);
                 }).catch(()=>{if(A.workers===pool){A.stopWorkers();A.workerFailed=true;}});
                 return true;
@@ -8284,7 +8322,7 @@
                         let G=S.groups.get(groupKey);
                         if(!G) {
                             const sample={modelKey:style.modelKey,isFlying:style.isFlying,animationMode:mode};
-                            G={styleIndex,sample,panels:new Set(),kind:meshKind,mesh:this.getFigureMesh(meshKind),storage:new PersistentInstances(INSTANCE_STRIDE),ghost};
+                            G={styleIndex,sample,panels:new Set(),kind:meshKind,mesh:this.getFigureMesh(meshKind,style),storage:new PersistentInstances(INSTANCE_STRIDE),ghost};
                             S.groups.set(groupKey,G);
                         }
                         const L=G.storage;L.reserve(L.count+1);const d=L.data,o=L.count++*INSTANCE_STRIDE;
@@ -8372,10 +8410,7 @@
                 if(!full && !(F.flags[s]&65536) && !own && !(vis[Math.floor(z)]?.[Math.floor(x)]>0))continue;
                 const size=Math.max(.2,Math.min(1.5,(2*(F.r[s])-1)*1.4/tile));
                 const edgeHeight=Math.max(1,2*_cmBaseHeight(A,7,F.type[s]));
-                // (One threshold for every unit, as the structures' (STRUCT_MID_GLSL): a field changes along one
-                // contour. Each unit's own (10-15 px by its id) left a band where neighbours of one size were sharp
-                // meshes and soft pictures by turns, 2026-12-13. Defence3Renderer3D.unitMidPx overrides.)
-                if(!(_detailScore(x,z,size,false,false,Defence3Renderer3D.unitMidPx??12,edgeHeight)>0))continue;
+                if(!(_detailScore(x,z,size,false,false,unitMeshCutoff(A.catalog,F.type[s]),edgeHeight)>0))continue;
                 const st=this._cmStyle(A,7,F.type[s]);
                 if(!st)continue;
                 const near=_cmRememberedNear(F,s,x,z,size),meshKind=st.figure+(near?'':':lod2');
@@ -8565,10 +8600,7 @@
                 if(!full && !(F.flags[s]&65536) && F.owner[s]!==player && !(vis[Math.floor(z)]?.[Math.floor(x)]>0))continue;
                 const size=Math.max(.2,Math.min(1.5,(2*(F.r[s])-1)*1.4/tile));
                 const edgeHeight=Math.max(1,2*_cmBaseHeight(A,7,F.type[s]));
-                // (One threshold for every unit, as the structures' (STRUCT_MID_GLSL): a field changes along one
-                // contour. Each unit's own (10-15 px by its id) left a band where neighbours of one size were sharp
-                // meshes and soft pictures by turns, 2026-12-13. Defence3Renderer3D.unitMidPx overrides.)
-                if(!(_detailScore(x,z,size,false,false,Defence3Renderer3D.unitMidPx??12,edgeHeight)>0))continue;
+                if(!(_detailScore(x,z,size,false,false,unitMeshCutoff(A.catalog,F.type[s]),edgeHeight)>0))continue;
                 const type=F.type[s];
                 let st=type>=0&&type<styleOf.length?styleOf[type]:null;
                 // Panels may still be baking when a type first enters view.
@@ -8798,7 +8830,7 @@
                 if(!G) {
                     const style=st.style,preserve=style.preserveModelHeight||style.isFlying||style.mounted||st.figure==='portal';
                     const meshKind=st.figure+(style.towerCap ? ':cap' : ':lod2');
-                    G={structGroup:true,styleIndex:st.index,style,figure:st.figure,kind:meshKind,mesh:this.getFigureMesh(meshKind),slots:new Float32Array(64),n:0,owners:0,
+                    G={structGroup:true,styleIndex:st.index,style,figure:st.figure,kind:meshKind,mesh:this.getFigureMesh(meshKind,style),slots:new Float32Array(64),n:0,owners:0,
                         sample:{modelKey:style.modelKey,isFlying:style.isFlying,animationMode:0},buffer:null,bufferSize:0,dirty:true,layers:new Float32Array(9).fill(-2),
                         sx:.94*style.scaleX,sy:.94*style.scaleY*(preserve?1:style.bakeHeight||1),edge:Math.max(1,2*_cmBaseHeight(A,row,code)),heightRatio:this._cmHeightRatio(A,row,code),
                         flags:(row===0&&st.figure!=='portal'&&st.figure!=='tower:laser'?1:0)|((row===0&&st.figure!=='portal')||(row===3&&!st.figure.startsWith('farm'))?2:0)|(row===4||row===5?(code===0?4:8):0)};
@@ -9019,7 +9051,8 @@
                     flat out vec2 vMotion;
                     flat out float vOneView;
                     flat out float vHeld;
-                    flat out float vSolid;
+                    flat out float vRimShade;
+                    flat out vec4 vEmblem;
                     flat out vec2 vDither;
                     // A meta entry by its index, in integers: ivec2(mod(i, g), floor(i / g)) in floats read past a row's end
                     // where i / g, a multiply by 1 / g on ANGLE (D3D), came out a hair under a whole row (i = 188 k): texelFetch
@@ -9101,7 +9134,8 @@
                         // (A structure its middle model draws: _cmStructGpu's mask
                         // says it may be one, STRUCT_MID_GLSL whether it is.)
                         // (The type's baked height over its footprint: the catalog's shape row.)
-                        vec2 shapeHW=texelFetch(uStyles,ivec2(clamp(code,0,int(uStyleWidth)-1),row+8),0).rg;
+                        vec4 shape=texelFetch(uStyles,ivec2(clamp(code,0,int(uStyleWidth)-1),row+8),0);
+                        vec2 shapeHW=shape.rg;
                         float bakedHW=shapeHW.x*(style.g>.5?abs(style.b):1.)/max(shapeHW.y,.001);
                         if (uStructure != 0 && uDetailMask > .5 && aDetail > .5 && aDetail < 254.5) {
                             int m = int(aDetail + .5);
@@ -9285,17 +9319,17 @@
                         // (By the units it stands for: the area of their sprites
                         // together, up to two cells; alone it keeps its own size.)
                         if (claimHeld) vSpriteExtent = max(vSpriteExtent, vec2(uClaimSumOn != 0 ? min(sqrt(claimSum), uClaimCellPx * 2.) : uClaimCellPx * 2.));
-                        // A sprite of a few pixels in 3D covers its body's footprint
-                        // (fading in from 5 to 2.5 pixels): cut out by its picture's
-                        // alpha, regular rows of tiny things (floors, walls, crowds)
-                        // came out as moire lines.
-                        vSolid = 0.;
+                        // A low-angle cutout promotes partially covered edges to
+                        // opaque pixels. Restore their shading near the mesh boundary.
+                        // Blending multiple views already softens the contour.
+                        vRimShade = uStructure == 0 && uFlat < .5 && pixels > 10.*uPixelRatio
+                            ? .8 * smoothstep(10.,15.,pixels/uPixelRatio) * dot(vViewWeights,vViewWeights)
+                                * (1.-smoothstep(.08,.55,vViewSinE)) : 0.;
                         // (Each sprite's own phase of the dither: overlapping small
                         // sprites cover a pixel as together they would, not all in
                         // the same few pixels.)
                         uint dh = uint(gl_VertexID) * 2654435761u + uint(uStructure) * 97u;
                         vDither = vec2(float((dh >> 27) & 3u), float((dh >> 22) & 3u));
-                        vSpriteExtent = mix(vSpriteExtent, max(vSpriteExtent, vec2(min(pixels, uPointMax - 2.))), vSolid);
                         // Far away in 2D a thing grows a little (a building up to 1.6 x uFarGrow,
                         // a unit uFarGrow; none from 8 / 20 pixels up): its picture's
                         // silhouette covers less than its tile, and a field of small
@@ -9358,10 +9392,34 @@
                         // fraction of a pixel: each pixel showed the ground or not by where its centre fell, a beat across
                         // the field, lines and arcs that swept as the camera moved; meshes the same with MSAA. 2D grows its
                         // far sprites, solid and brighter than near.)
+                        // Canonical 2D panels already occupy 32px cells in the static atlas.
+                        // Preserve the type mark as the tile's 3D surfaces average together.
+                        float css = pixels / uPixelRatio;
+                        vEmblem = vec4(0.);
+                        if (uFlat < .5 && vTeam < .5 && vLod > .5 &&
+                            (uStructure == 0 || aKind < 3.)) {
+                            vEmblem.w = .62 * (1.-smoothstep(3.,10.,css)) + .38 * (1.-smoothstep(6.,19.,css));
+                            if (uStructure != 0 && css < 7. && canonicalTile > .5) {
+                                int blockIndex = (int(canonicalTile+.5)-1)/3;
+                                int pitch = int(uAtlasPixels/32.+.5);
+                                vEmblem.xy = vec2(blockIndex%pitch,blockIndex/pitch)*32.;
+                                vEmblem.z = 1. - smoothstep(2.,7.,css);
+                            }
+                        }
                         vFill = vec4(0.); vFillBody = vec3(0.); vFillT = 0.; vFlatT = 0.;
+                        // A unit's flat representation is a body-colour dot. Its
+                        // outside edge keeps the team tint while there is room.
+                        if (uStructure == 0 && vEmblem.w > 0. && css < 7. && shape.b >= 0.) {
+                            int rgb = int(shape.b);
+                            vFillBody = vec3((rgb >> 16)&255,(rgb >> 8)&255,rgb&255)/255.;
+                            vFlatT = 1.-smoothstep(1.75,7.,css);
+                        }
                         if (uStructure != 0 && uFlat < .5 && uFieldFill.y > 0. && vLod > .5) {
                             float tileCss = tilePixels / uPixelRatio;
-                            vFillT = 1. - smoothstep(uFieldFill.x, uFieldFill.y, tileCss);
+                            // Dense resources need seam coverage earlier. Keep independent
+                            // buildings legible down to the actual six-pixel mesh cutoff.
+                            vFillT = aKind < 3. ? 1.-smoothstep(3.,6.5,tileCss)
+                                : 1. - smoothstep(uFieldFill.x, uFieldFill.y, tileCss);
                             vFlatT = 1. - smoothstep(uFieldFill.z, uFieldFill.w, tileCss);
                             if (vFillT > 0.) {
                                 // Each view's picture over its cell (its alpha by the picture's area: the tile's share
@@ -9429,7 +9487,8 @@
                     flat in vec2 vMotion;
                     flat in float vOneView;
                     flat in float vHeld;
-                    flat in float vSolid;
+                    flat in float vRimShade;
+                    flat in vec4 vEmblem;
                     flat in vec2 vDither;
                     flat in vec4 vFill;
                     flat in vec3 vFillBody;
@@ -9492,7 +9551,7 @@
                         // picture's texels are foreshortened one way: the long axis alone blurred the other, a small
                         // body's owner colour mixed into its sides. .y: a bias.)
                         float footprint=sqrt(mix(major,sqrt(major*minor),uSpriteMip.x));
-                        float mip=clamp(log2(max(1.,footprint*pixels))+uSpriteMip.y,0.,maxMip);
+                        float mip=clamp(log2(max(1.,footprint*pixels))+uSpriteMip.y-.12*vEmblem.w,0.,maxMip);
                         // Each mip has its own half-texel border. Clamping both
                         // to ceil(mip)'s border collapsed the finer image to its
                         // centre before it had faded out, creating bright blocks
@@ -9556,9 +9615,11 @@
                         // periodic, one tile each. Box filtered by axis, the cumulative body along an axis
                         // bodyCum: a gap wider than a pixel stays a sharp seam, a narrower one blends to its share.)
                         float bodyCov = 1.;
+                        vec2 tilePoint = vec2(0.);
                         if (vFillT > 0.) {
                             // (Its footprint by the screen derivatives: vFillT is the point's own, the quad uniform.)
                             vec2 g = groundAt(gl_FragCoord.xy), gx = dFdx(g), gy = dFdy(g);
+                            tilePoint = g;
                             owned = all(greaterThanEqual(g, vec2(-.5))) && all(lessThan(g, vec2(.5)));
                             float s = sqrt(vFill.a);
                             vec2 h = max(.5 * uSeamBlur * (abs(gx) + abs(gy)), vec2(1e-4));
@@ -9619,7 +9680,8 @@
                         float feather = max(fwidth(edge),.001);
                         float dotAlpha = (1.-smoothstep(1.-feather*.5,1.+feather*.5,edge))*vCoverage;
                         vec4 sprite = vec4(vColor.rgb,dotAlpha);
-                        if (vLod > 0.) {
+                        bool dotOnly = uStructure == 0 && vFlatT >= 1.;
+                        if (vLod > 0. && !dotOnly) {
                             // Analytic gradients keep the mip level independent
                             // of which fragments survived the point-edge discard.
                             // Implicit derivatives there can change as a tiny
@@ -9640,10 +9702,12 @@
                                 if(vViewWeights.w>weight){view=vViewD;k=vViewScale.w;yd=vViewYaw.w;bd=vViewBand.w;}
                                 texel=sampleBakedView(view,viewPoint,dx,dy,k,yd,bd);
                             } else {
-                                vec4 a=sampleBakedView(vViewA,viewPoint,dx,dy,vViewScale.x,vViewYaw.x,vViewBand.x);
-                                vec4 b=sampleBakedView(vViewB,viewPoint,dx,dy,vViewScale.y,vViewYaw.y,vViewBand.y);
-                                vec4 c=sampleBakedView(vViewC,viewPoint,dx,dy,vViewScale.z,vViewYaw.z,vViewBand.z);
-                                vec4 d=sampleBakedView(vViewD,viewPoint,dx,dy,vViewScale.w,vViewYaw.w,vViewBand.w);
+                                // Exact view and pose weights often collapse to one or two
+                                // samples. Never drop a nonzero contribution during a turn.
+                                vec4 a=vViewWeights.x>0.?sampleBakedView(vViewA,viewPoint,dx,dy,vViewScale.x,vViewYaw.x,vViewBand.x):vec4(0.);
+                                vec4 b=vViewWeights.y>0.?sampleBakedView(vViewB,viewPoint,dx,dy,vViewScale.y,vViewYaw.y,vViewBand.y):vec4(0.);
+                                vec4 c=vViewWeights.z>0.?sampleBakedView(vViewC,viewPoint,dx,dy,vViewScale.z,vViewYaw.z,vViewBand.z):vec4(0.);
+                                vec4 d=vViewWeights.w>0.?sampleBakedView(vViewD,viewPoint,dx,dy,vViewScale.w,vViewYaw.w,vViewBand.w):vec4(0.);
                                 texel=a*vViewWeights.x+b*vViewWeights.y+c*vViewWeights.z+d*vViewWeights.w;
                                 // A small sprite covers what any of its views covers:
                                 // averaged, two silhouettes that do not line up covered
@@ -9671,7 +9735,6 @@
                             // its cell, which together covered it: its picture's colour
                             // over the whole point (its coarse mip's average colour).
                             if (vHeld > .5) sprite.a = max(sprite.a, dotAlpha);
-                            sprite.a = mix(sprite.a, max(sprite.a, dotAlpha), vSolid);
                             // (Far, vFill: over its own pixels opaque, its body (its picture, or flat its average
                             // colour) over its share of the pixel, the ground (uFillGround) over the rest; blended
                             // from the picture as premultiplied colours. Its picture past its tile near the ground (a
@@ -9688,6 +9751,28 @@
                                 // centres, were faint light lines along the rows.)
                                 } else sprite.rgb = mix(sprite.rgb, fill, vFillT);
                             }
+                        }
+                        if (vEmblem.w > 0. && !dotOnly) {
+                            // Recover chroma lost to bilinear filtering without lifting
+                            // the black outlines or changing neutral materials.
+                            vec3 c = sprite.rgb;
+                            float luma = dot(c,vec3(.299,.587,.114));
+                            sprite.rgb = clamp(c + vEmblem.w * (.38*c*(c-luma) + (uStructure == 0 ? .12 : -.025)*c*(1.-c)),0.,1.);
+                            if (owned && vEmblem.z > 0.) {
+                                // Ground-aligned so neighboring marks cannot cross tiles.
+                                // Limit reduction to the 8px mip to keep the emblem's core.
+                                vec2 uv = clamp(.5 + tilePoint*mix(.83,.46,vFlatT),vec2(.07),vec2(.93));
+                                vec4 mark = textureLod(uSprites,vec3((vEmblem.xy+uv*32.)/uAtlasPixels,vPaletteLayer),2.);
+                                vec3 emblem = mark.rgb + sprite.rgb*(1.-mark.a);
+                                sprite.rgb = mix(sprite.rgb,emblem,vEmblem.z);
+                            }
+                        }
+                        if (uStructure == 0 && vFlatT > 0.) {
+                            const float radius = 1.18;
+                            float coverage = 1.-smoothstep(radius-.5*feather,radius+.5*feather,edge);
+                            vec3 ink = mix(vFillBody,vColor.rgb,.52*smoothstep(.72,1.18,edge));
+                            float a = mix(sprite.a,coverage,vFlatT);
+                            sprite = vec4(mix(sprite.rgb*sprite.a,ink*coverage,vFlatT)/max(a,.001),a);
                         }
                         if (uFlat < .5 && uStructEdge > .5) {
                             // 3D structures in two passes (drawFrameColumns): the picture's core (alpha uStructCore, .8,
@@ -9714,14 +9799,16 @@
                             // came out as moire lines, and small bodies faded at
                             // middle zoom). The plain cut from ~8 pixels up (a dither on
                             // bigger moving sprites shimmered).
-                            float cut = .5;
+                            // A half-alpha cut erodes narrow limbs after mip filtering.
+                            // Retain a little more edge coverage on moving unit sprites.
+                            float cut = uStructure == 0 ? .45 : .5;
                             if (vSpriteSize < 8.) {
                                 ivec2 q = (ivec2(gl_FragCoord.xy) + ivec2(vDither)) & ivec2(3);
                                 int r = ((q.x & 1) ^ (q.y & 1)) * 8 + (q.y & 1) * 4 + (((q.x >> 1) & 1) ^ ((q.y >> 1) & 1)) * 2 + ((q.y >> 1) & 1);
                                 // (3D structures stand still: the ordered cut to 8 pixels, its coverage the picture's alpha.
                                 // The cut at a half from 4 pixels up kept a field's sub-pixel gaps covered (their blurred
                                 // alpha over a half): far mines and floors went solid, up to ~40% brighter than near.)
-                                cut = mix((float(r) + .5) / 16., .5, uStructure != 0 ? 0. : smoothstep(4., 8., vSpriteSize));
+                                cut = mix((float(r) + .5) / 16., cut, uStructure != 0 ? 0. : smoothstep(4., 8., vSpriteSize));
                             }
                             if (sprite.a < cut) discard;
                             // Keep intentional construction opacity without blending
@@ -9733,7 +9820,7 @@
                                     + (((p.x >> 1) & 1) ^ ((p.y >> 1) & 1)) * 2 + ((p.y >> 1) & 1);
                                 if (vColor.a <= (float(rank) + .5) / 16.) discard;
                             }
-                            color = vec4(sprite.rgb*vLight,1.);
+                            color = vec4(sprite.rgb*vLight*mix(1.,sprite.a,vRimShade),1.);
                         } else {
                             if (sprite.a < .015) discard;
                             color = vec4(sprite.rgb*vLight,sprite.a*vColor.a);
@@ -11550,10 +11637,12 @@
     Defence3Renderer3D.FX_MESH = { BOX: FX_MESH_BOX, ORB: FX_MESH_ORB, SPIKE: FX_MESH_SPIKE, DECAL: FX_MESH_DECAL };
     Defence3Renderer3D.FX_PATTERN = FX_PATTERN;
     Defence3Renderer3D.workshopMiniature = workshopMiniature;
-    // Match the live :lod2 mesh immediately before the sprite transition.
-    // Full-detail ornaments absent from that mesh otherwise get averaged into
-    // the baked body and change its apparent color at the representation switch.
-    Defence3Renderer3D.columnBakeData = style => {const kind=proceduralKind(style);return kind?createFigureData(kind,2):null;};
+    // Bake the full geometry once, independent of the runtime mesh budget.
+    Defence3Renderer3D.columnBakeData = style => {
+        const kind = proceduralKind(style);
+        return kind ? createFigureData(kind,0,false,style.miniature) : null;
+    };
+
     // Size the cache at the mesh/image boundary, including the actual height
     // and equipment silhouette. Tall models must not upscale a 32px picture.
     Defence3Renderer3D.columnPalette = (colorFor,owners) => {

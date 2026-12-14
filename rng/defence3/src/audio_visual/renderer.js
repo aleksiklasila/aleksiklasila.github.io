@@ -1865,6 +1865,25 @@ function _get3DWorkshopMiniature(modelKey) {
     let R = typeof window !== 'undefined' ? window.Defence3Renderer3D : null;
     return (R && R.workshopMiniature && R.workshopMiniature(modelKey)) || RENDERER3D_WORKSHOP_MINIATURE_FALLBACK;
 }
+// Shared by the animated preview and the column mesh/atlas. Only plain
+// model inputs cross the worker boundary, never game objects or textures.
+function productionMiniature(parent, type, parentWidth, parentHeight) {
+    const stats = BASE_UNIT_STATS[type];
+    if (!stats) return null;
+    const stand = _get3DWorkshopMiniature(parent);
+    const resting = type === 'healer_unit' && parent === 'spawner_healer_spawner';
+    const width = resting ? .31 : stand.job ? .19 : ['fast','scout','flying'].includes(type) ? .2 : .16;
+    const footprint = Math.max(.2, Math.min(1.5, (2 * (stats.r || 8) - 1) * 1.4 / TILE));
+    let height = MOUNTED_UNIT_TYPES.has(type) ? width * MOUNT_HEIGHT_RATIO : width * Math.max(.48, footprint * 1.45) / footprint;
+    if (parent.startsWith('spawner_')) height = Math.min(height, (.65 - stand.y) * parentHeight / 1.2);
+    return {
+        parent, parentWidth, parentHeight, modelKey: 'unit_' + type,
+        scaleX: width, scaleZ: width, scaleY: resting ? .28 : stand.job ? .25 : height,
+        animationMode: stand.mode || 0,
+        weaponType: resting ? 'cot' : stand.job || getUnit3DWeaponType({ unitType: type, attackStyle: stats.attackStyle }),
+        isFlying: !!stats.isFlying, isWorker: !!stats.isWorker
+    };
+}
 function _pushProductionGhost(objects, entity, flat2d) {
     if (flat2d || !entity || entity.underConstruction || !(entity.energy > 0) || entity._historyGhost) return;
     let building = objects[objects.length - 1];
@@ -1876,27 +1895,13 @@ function _pushProductionGhost(objects, entity, flat2d) {
     if (!stats) return;
     let cache = renderer3dProductionGhosts.get(entity);
     if (!cache || cache.type !== type || cache.owner !== entity.owner) {
-        let footprint = Math.max(.2, Math.min(1.5, (2 * (stats.r || 8) - 1) * 1.4 / TILE));
-        let mount = type === 'fast' ? 1.35 : type === 'scout' ? 1.2 : type === 'flying' ? 1.3 : 1;
-        // A miniature: about a sixth of a tile wide (mounts a little wider).
-        let stand = _get3DWorkshopMiniature(building.modelKey);
-        let resting = type === 'healer_unit' && building.modelKey === 'spawner_healer_spawner';
-        let width = resting ? .31 : stand.job ? .19 : mount > 1 ? .2 : .16;
-        let height = MOUNTED_UNIT_TYPES.has(type) ? width * MOUNT_HEIGHT_RATIO : width * Math.max(.48, footprint * 1.45) / footprint;
-        // Leave clearance beneath the centered sign even for raised tools.
-        if (building.modelKey.startsWith('spawner_')) height = Math.min(height, (.65 - stand.y) * building.scaleY / 1.2);
+        const stand = _get3DWorkshopMiniature(building.modelKey);
         let temp = [];
         push3DRenderObject(temp, {
-            modelKey: `unit_${type}`,
+            ...productionMiniature(building.modelKey, type, building.scaleX, building.scaleY),
             x: building.x, y: building.y, z: building.z,
-            scaleX: width, scaleZ: width,
-            scaleY: resting ? .28 : stand.job ? .25 : height,
-            animationMode: stand.mode || 0,
             walkPhase: (building.x * 2.4 + building.z * 1.7) % (2 * Math.PI),
-            weaponType: resting ? 'cot' : stand.job || getUnit3DWeaponType({ unitType: type, attackStyle: stats.attackStyle }),
             preserveModelHeight: true,
-            isFlying: !!stats.isFlying,
-            isWorker: !!stats.isWorker,
             renderShape: 'cylinder',
             tint: get3DRenderOwnerColor(entity.owner),
             sideTint: UNIT_3D_BODY_COLORS[type] || stats.color || get3DRenderOwnerColor(entity.owner),
@@ -4403,8 +4408,19 @@ function _makeColumnLodCatalog() {
         const at = ((row + 8) * width + code) * 4;
         lookup[at] = .94 * style.scaleY * (preserve ? 1 : style.bakeHeight || 1);
         lookup[at + 1] = .94 * style.scaleX;
+        // The otherwise unused blue lane of the shape row can hold an exact
+        // 24-bit body colour. Reuse the existing fetch even for huge armies.
+        if (style.unit) {
+            let hex = (style.color || '').replace(/^#/, '');
+            if (hex.length === 3) hex = hex.replace(/./g, '$&$&');
+            lookup[at + 2] = /^[0-9a-f]{6}$/i.test(hex) ? parseInt(hex,16) : -1;
+        }
     };
     function add(row, code, style) {
+        if (row === 1 || row === 2) {
+            const type = row === 1 ? style.type : getSpawnerFallbackUnitType(style);
+            style.miniature = productionMiniature(style.modelKey, type, style.scaleX*.94, style.scaleY*.94);
+        }
         if (!style.unit) style.drawOwnerRim = (g, color) => {
             // Same tile capture and padding as get3DExact2DTexture (96px).
             const scale = 64 / 96 * (96 - 8) / TILE;
@@ -4483,7 +4499,8 @@ function _makeColumnLodCatalog() {
         }
     }
     if(_columnLodStyleCatalog?.key!==styleKey)_columnLodStyleCatalog={key:styleKey,styles};
-    return _columnLodCatalog = {key,width,styles:_columnLodStyleCatalog.styles,lookup,stride:97};
+    return _columnLodCatalog = {key,width,styles:_columnLodStyleCatalog.styles,lookup,stride:97,
+        kingCode:types.find(([,type])=>type==='king')?.[0]};
 }
 // Shared sprites for every unit/structure outside the selected detail masks.
 function _detailColumns(unitDetail, structDetail) {
@@ -4570,7 +4587,7 @@ function _cmRememberedNear(F, s, x, z, size) {
 }
 // (cap: the score's most pixels. Units' 48, so huge units do not shut out smaller neighbours; Infinity for
 // structures, all one size, so the nearest win: _structureDetailScore.)
-function _detailScore(x, z, size, flat2d, retained = false, minPixels = UNIT_DETAIL_MIN_PX, height = 1, cap = 48) {
+function _detailScore(x, z, size, flat2d, retained = false, minPixels = UNIT_DETAIL_MIN_PX, height = 1, cap = 48, structure = false) {
     const R = renderer3dInstance, M = R.tmpViewProjection;
     const w = M[3] * x + M[7] * .02 + M[11] * z + M[15];
     if (!(w > 0)) return 0;
@@ -4581,12 +4598,22 @@ function _detailScore(x, z, size, flat2d, retained = false, minPixels = UNIT_DET
     const pixels = size * scale;
     const sx = viewW / R.cssWidth, sy = viewH / R.cssHeight;
     const margin = scale * 2 / R.cssHeight; // Bodies overlapping a screen edge.
-    if (nz < -1 || nz > 1 || Math.abs(nx) > sx + margin || Math.abs(ny) > sy + margin*Math.max(1,height)) return 0;
-    if (pixels < minPixels * (retained ? .85 : 1)) return 0;
+    if (nz < -1 || nz > 1 || pixels < minPixels * (retained ? .85 : 1)) return 0;
+    const inside = Math.abs(nx) <= sx && Math.abs(ny) <= sy;
+    if (!inside && structure) {
+        // Test the whole tile from the deck to the highest status panel.
+        // Work in clip space so the cap can be closer than the base.
+        const topW = w + height * M[7];
+        const radius = .72 * R.lodProjectionScale * 2;
+        const rx = radius / R.cssWidth, ry = radius / R.cssHeight;
+        const x0 = nx*w, y0 = ny*w, x1 = x0 + height*M[4], y1 = y0 + height*M[5];
+        if ((x0 > sx*w+rx && x1 > sx*topW+rx) || (x0 < -sx*w-rx && x1 < -sx*topW-rx)
+            || (y0 > sy*w+ry && y1 > sy*topW+ry) || (y0 < -sy*w-ry && y1 < -sy*topW-ry)) return 0;
+    } else if (!inside && (Math.abs(nx) > sx + margin || Math.abs(ny) > sy + margin*Math.max(1,height))) return 0;
     // Once a body is clearly readable, huge units must not permanently
     // exclude smaller neighbours. Prefer the view centre for equal sizes.
     const score = Math.min(pixels, cap) + (retained ? 2 : 0) + .1 / (1 + nx * nx + ny * ny);
-    return score * (Math.abs(nx) <= sx && Math.abs(ny) <= sy ? 1 : .05);
+    return inside || structure ? score : score * .05;
 }
 // The `budget` best positive scores' indices, in index order; of equal
 // scores at the cut the lower indices (as _detailPickHeap's order has it).
@@ -4682,7 +4709,7 @@ function structureStatusOpacity(score, flat) {
 // it while the camera moved: fields of equal buildings (mines) became a speckle of the two forms. 2D: every
 // building is one size, so the hold is the view's (_detailPickFlat) and the least size's .85 stays.
 function _structureDetailScore(gx, gy, flat2d, retained) {
-    return flat2d ? _detailScore(gx + .5, gy + .5, .94, true, retained) : _detailScore(gx + .5, gy + .5, .94, false, false, STRUCT_STATUS_MIN_PX, 1, Infinity);
+    return flat2d ? _detailScore(gx + .5, gy + .5, .94, true, retained) : _detailScore(gx + .5, gy + .5, .94, false, false, STRUCT_STATUS_MIN_PX, 1.2, Infinity, true);
 }
 // Solid geometry owns its pixels; translucent LODs expose units behind it.
 function _detailWeights(scores, picked, budget) {
@@ -4718,8 +4745,10 @@ function _structureDetailCandidates(F, flat2d) {
     const R = renderer3dInstance, M = R.tmpViewProjection;
     const projectionScale = flat2d ? camera.zoom * TILE : R.lodProjectionScale;
     const sx = viewW / R.cssWidth, sy = viewH / R.cssHeight;
-    const dw = 10 * (Math.abs(M[3]) + Math.abs(M[11]));
-    const dx = 10 * (Math.abs(M[0]) + Math.abs(M[8])), dy = 10 * (Math.abs(M[1]) + Math.abs(M[9]));
+    const lift = flat2d ? 0 : 1.2;
+    const dw = 10 * (Math.abs(M[3]) + Math.abs(M[11])) + lift * Math.abs(M[7]);
+    const dx = 10 * (Math.abs(M[0]) + Math.abs(M[8])) + lift * Math.abs(M[4]);
+    const dy = 10 * (Math.abs(M[1]) + Math.abs(M[9])) + lift * Math.abs(M[5]);
     const slots = C.slots; slots.length = 0;
     for (let b = 0; b < C.head.length; b++) {
         if (C.head[b] < 0) continue;

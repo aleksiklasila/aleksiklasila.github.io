@@ -44,11 +44,11 @@
     // Laplacian/extrapolation errors isolate real geometric discontinuities
     // (and the ground plane never self-occludes or outlines).
     const DEPTH_GLSL = `
-        uniform sampler2D uDepth;
+        uniform highp sampler2D uDepth;
         uniform vec2 uNearFar;
         float invDepth(vec2 uv) {
             float d = texture(uDepth, uv).r;
-            return (uNearFar.y - d * (uNearFar.y - uNearFar.x)) / (uNearFar.x * uNearFar.y);
+            return (1.0 - d) / uNearFar.x + d / uNearFar.y;
         }`;
 
     const AO_FS = (taps) => `#version 300 es
@@ -60,13 +60,14 @@
         ${DEPTH_GLSL}
         out vec4 outAo;
         void main() {
-            float d0 = texture(uDepth, vUv).r;
+            // Half-resolution UVs can lie exactly between full-resolution depth
+            // texels. Anchor the plane and its neighbours to one texel center.
+            vec2 center = (floor(vUv * vec2(textureSize(uDepth, 0))) + .5) * uTexel;
+            float d0 = texture(uDepth, center).r;
             if (d0 >= 1.0) { outAo = vec4(1.0); return; }
-            float w0 = invDepth(vUv);
-            // Plane through the centre from the smaller one-sided gradient, so
-            // silhouettes do not tilt it.
-            float wl = invDepth(vUv - vec2(uTexel.x, 0.0)), wr = invDepth(vUv + vec2(uTexel.x, 0.0));
-            float wd = invDepth(vUv - vec2(0.0, uTexel.y)), wu = invDepth(vUv + vec2(0.0, uTexel.y));
+            float w0 = invDepth(center);
+            float wl = invDepth(center - vec2(uTexel.x, 0.0)), wr = invDepth(center + vec2(uTexel.x, 0.0));
+            float wd = invDepth(center - vec2(0.0, uTexel.y)), wu = invDepth(center + vec2(0.0, uTexel.y));
             vec2 grad = vec2(abs(wr - w0) < abs(w0 - wl) ? wr - w0 : w0 - wl,
                              abs(wu - w0) < abs(w0 - wd) ? wu - w0 : w0 - wd);
             // Interleaved gradient noise rotates the kernel per pixel; the
@@ -82,8 +83,9 @@
                 float fi = float(i);
                 float r = (fi + 0.5 + noise) / float(${taps});
                 float a = angle + fi * 2.39996323;
-                vec2 off = vec2(cos(a), sin(a)) * r * uRadiusPx;
-                vec2 uv = vUv + off * uTexel;
+                // Extrapolate to the exact depth texel that nearest filtering reads.
+                vec2 off = round(vec2(cos(a), sin(a)) * r * uRadiusPx);
+                vec2 uv = center + off * uTexel;
                 float ws = invDepth(uv);
                 float expected = w0 + dot(off, grad);
                 float zs = 1.0 / ws;

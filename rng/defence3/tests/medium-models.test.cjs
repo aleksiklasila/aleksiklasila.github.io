@@ -3,6 +3,36 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');
 const c=vm.createContext({window:{},console,AREA_UNIT_TILE_EQUIVALENT:5});
 vm.runInContext(read('src/audio_visual/renderer3d.js').replace('window.figureLodLevel = figureLodLevel','window.figureLodLevel = figureLodLevel; window.figureData = createFigureData'),c);
+// The atlas must follow the actual model, including attached units. A change
+// to the unit must propagate without a second version of its geometry.
+const bake = c.window.Defence3Renderer3D.columnBakeData;
+const roadster = c.window.figureData('serpent:engine',0);
+assert.deepEqual(bake({modelKey:'unit_snake'}).positions,roadster.positions);
+const yardStyle = {modelKey:'spawner_spawner'};
+const unoccupied = bake(yardStyle);
+const crew = c.window.figureData('crew:timber',0);
+const yardMesh = bake({...yardStyle,miniature:{parent:yardStyle.modelKey,parentWidth:.95,parentHeight:.62,
+    modelKey:'unit_collector',weaponType:'yard_timber',scaleX:.19,scaleY:.25,scaleZ:.19}});
+assert.equal(yardMesh.positions.length,unoccupied.positions.length+crew.positions.length);
+assert.ok(yardMesh.positions.every(Number.isFinite));
+assert.ok(yardMesh.indices.every(i=>i<yardMesh.positions.length/3));
+// The reduced wheels use fewer rim samples but retain all four tires and hubs.
+const car=c.window.figureData('serpent:engine',2);
+for(const side of [-1,1]) for(const end of [-1,1]) {
+    const surfaces=new Set();
+    for(const i of car.indices) if(car.positions[i*3]*side>.40 &&
+        car.positions[i*3+2]*end>.16 && car.positions[i*3+1]<.45) surfaces.add(car.details[4*i]);
+    assert.ok(surfaces.has(1) && surfaces.has(8),'tire and gold hub in each quadrant');
+}
+assert.ok(car.indices.length < roadster.indices.length*.8);
+for(const kind of ['crew:timber','worker:hammer','figure:sword','mage:fire_staff']) {
+    const corners = level => {
+        const mesh=c.window.figureData(kind,level), set=new Set();
+        for(const i of mesh.indices) set.add(mesh.positions.slice(i*3,i*3+3).join(',')+'/'+mesh.details[4*i]);
+        return set;
+    };
+    assert.deepEqual(corners(2),corners(0),kind+' keeps all part corners and materials');
+}
 for(const kind of ['figure:sword','worker:hammer','mage:fire_staff','mage:water_staff','mage:ice_staff','mage:poison_staff','mage:laser_staff','tower','tower:fire','tower:sniper','tower:watch','tower:elements','portal','item:house','item','barrack:castle','barrack:arcane','workshop:builder_spawner','workshop:research']) {
     const full=c.window.figureData(kind,0);
     const height=data=>Math.max(...Array.from(data.positions).filter((_,i)=>i%3===1));
@@ -10,7 +40,13 @@ for(const kind of ['figure:sword','worker:hammer','mage:fire_staff','mage:water_
         const reduced=c.window.figureData(kind,level);
         assert.equal(height(reduced),height(full),`${kind} keeps its skyline at level ${level}`);
         for(const surface of [1,3,7,12,14]) {
-            const vertices=data=>{let count=0;for(let i=0;i<data.details.length;i+=4)if(data.details[i]===surface)count++;return count;};
+            // Count distinct referenced corners, independent of UV seam duplication.
+            const vertices=data=>{
+                const points=new Set();
+                for(const i of data.indices) if(data.details[4*i]===surface)
+                    points.add(data.positions.slice(3*i,3*i+3).join(','));
+                return points.size;
+            };
             // Cylindrical openings retain their surface with fewer segments.
             assert.ok(vertices(reduced)>=vertices(full)*.60,`${kind} retains eyes/dark openings at level ${level}`);
         }
@@ -130,6 +166,16 @@ C.detailMask[1]=255;C.detailMaskVersion++;R.drawColumnModels(C,{worldWidth:1000}
 assert.equal(S.count,3,'promotion to full detail removes exactly one middle instance');
 assert.equal(S.masks[1][1],255,'promotion never opens a hole in the far mask');
 F.energy[5]=0;c.view=1;R.drawColumnModels(C,{worldWidth:1000},A);assert.equal(S.count,2,'retirement cannot retain a stale middle model');
+// A ten-pixel footprint still needs the king's tall silhouette. Ordinary
+// units keep the cheaper sprite at the very same camera position.
+const originalScore=c._detailScore;
+c._detailScore=(x,z,size,flat,retained,minimum)=>10>=minimum?10:0;
+c.view++;R.drawColumnModels(C,{worldWidth:1000},A);
+assert.equal(S.count,0);
+A.catalog.kingCode=1;
+c.view++;R.drawColumnModels(C,{worldWidth:1000},A);
+assert.equal(S.count,2);
+c._detailScore=originalScore;
 // Workshops keep their fixed height and the actual timber sign in the middle
 // pass. Losing either makes a whole row flash to short player-colored boards.
 const B={n:1,cap:1};

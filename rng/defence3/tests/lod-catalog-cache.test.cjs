@@ -4,15 +4,20 @@ const fs = require('node:fs'), path = require('node:path'), vm = require('node:v
 const source = fs.readFileSync(path.join(__dirname, '../src/audio_visual/renderer.js'), 'utf8');
 const strings = ['', 'norm', 'fire', 'L1'];
 const c = vm.createContext({
-    _pageFrameStrings: strings,
+    _pageFrameStrings: strings, TILE:32,
     BASE_UNIT_STATS: {norm:{color:'#aaa'}, scout:{color:'#bbb'}},
     BASE_CARD_TYPES: {fire:{target:'wall',color:'#f00',visionRange:.6}},
     MOUNTED_UNIT_TYPES: new Set(), UNIT_3D_BODY_COLORS: {},
+    getSpawnerFallbackUnitType: () => 'builder_unit',
     getUnit3DWeaponType: () => 'sword'
 });
 vm.runInContext(source.slice(source.indexOf('let _columnLodCatalog = null;'), source.indexOf('// Shared sprites for every unit/structure')), c);
 vm.runInContext(source.slice(source.indexOf('const WORKSHOP_TRIM ='), source.indexOf('function get3DWorkshopSignTexture(')), c);
+vm.runInContext(source.slice(source.indexOf('const RENDERER3D_WORKSHOP_MINIATURE_FALLBACK'), source.indexOf('function _pushProductionGhost(')), c);
 const first = c.getColumnLodCatalog();
+const yard=first.styles.find(s=>s.modelKey==='barrack_norm');
+assert.equal(yard.miniature.modelKey,'unit_norm');
+assert.equal(yard.miniature.weaponType,'sword');
 const mineSprites={gold:{type:'gold-square'},astar:{type:'astar-gray-square'}};
 const mineStates=[];
 c._getGoldMineTileSprite=active=>{mineStates.push(active);return mineSprites.gold;};
@@ -79,4 +84,13 @@ c.BASE_UNIT_STATS.snake={color:'#0f0',visionRange:1};strings.push('snake');
 const snakes=c.getColumnLodCatalog(),snake=snakes.styles.find(s=>s.modelKey==='unit_snake');
 assert.equal(snake.snake,true);assert.equal(snake.scaleY,.52);
 assert.equal(snakes.lookup[(7*snakes.width+strings.indexOf('snake'))*4+1],-1,'snake uses its own minimum height, not a humanoid torso');
+c.BASE_UNIT_STATS.king={color:'#ffd700',visionRange:1};
+c.BASE_UNIT_STATS.poison_resistant={color:'#2d2',visionRange:1};
+strings.push('king','poison_resistant');
+const marked=c.getColumnLodCatalog();
+assert.equal(marked.kingCode,strings.indexOf('king'));
+const marker=type=>marked.lookup[(15*marked.width+strings.indexOf(type))*4+2];
+assert.equal(marker('king'),0xffd700);
+assert.equal(marker('poison_resistant'),0x22dd22);
+assert.equal(marker('snake'),0x3dff64);
 console.log('PASS: atlas cache ignores labels, includes new types, and remaps codes after restart.');

@@ -155,7 +155,7 @@ let browser;
                 const size=units?.55:.94,stats=units?BASE_UNIT_STATS[s.type]:BASE_CARD_TYPES[s.type],vision=(stats?.visionRange||0)*(view.visionScale||1);
                 const kind=units?7:s.neutral?(s.type==='gold'?4:5):s.modelKey.startsWith('spawner')?2:s.modelKey.startsWith('barrack')?1:s.modelKey.startsWith('item')?3:0;
                 F.x[i]=F.px[i]=x*32;F.y[i]=F.py[i]=z*32;F.gx[i]=Math.floor(x);F.gy[i]=Math.floor(z);
-                F.type[i]=F.utype[i]=s.neutral?0:_pageFrameStrings.indexOf(s.type);F.kind[i]=kind;F.r[i]=size*32/2.2;
+                F.type[i]=F.utype[i]=s.neutral?0:_pageFrameStrings.indexOf(s.type);F.kind[i]=kind;F.r[i]=(size*32/1.4+1)/2;
                 if(s.neutral)F.amount[i]=s.modelKey.endsWith('_active')?1:0;
                 F.alive[i]=1;F.id[i]=i;F.energy[i]=100;F.owner[i]=0;F.vision[i]=vision;F.angle[i]=Math.PI/2;
                 if(view.walk&&units){F.px[i]-=1;F.amount[i]=1;}
@@ -168,6 +168,13 @@ let browser;
                     objects.push({modelKey:s.modelKey,weaponType:s.weaponType,isFlying:s.isFlying,isWorker:s.isWorker,x,z,y:s.isFlying?.3:0,
                         scaleX:size*s.scaleX,scaleZ:size*s.scaleX,scaleY:sy,rotationY:0,baseTint:ownerColor,tint:ownerColor,baseSideTint:s.color,sideTint:s.color,
                         moveAmount:view.walk&&units?1:0,walkPhase:0,lightLevel:1,alpha:1,topTextureKey:s.modelKey,topTextureCanvas:exactPanels.get(s)||A.panels[A.catalog.styles.indexOf(s)],statusTextureCanvas:s.statusTextureCanvas,forceFull:reference});
+                    if(s.miniature) {
+                        const parent=objects[objects.length-1], m=s.miniature;
+                        const stand=Defence3Renderer3D.workshopMiniature(s.modelKey);
+                        objects.push({...parent,...m,x:x+parent.scaleX*stand.x,y:sy*stand.y,z:z+parent.scaleZ*stand.z,
+                            rotationY:stand.yaw,topTextureKey:m.modelKey,topTextureCanvas:get3DUnitTopTexture(m.modelKey.slice(5),0),
+                            statusTextureCanvas:null});
+                    }
                 } else if(!view.meshStage&&(closeSlots||band>=(checker?16:232))) {
                     if(units)C.unitCandidates.push({_s:i});else middle.push(i);
                 }
@@ -194,10 +201,21 @@ let browser;
             gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
             const energy=[0,0,0],background=window.stripBackground;
             let visible=0,hash=2166136261,minX=w,minY=h,maxX=-1,maxY=-1;
-            for(let i=0;i<pixels.length;i+=4)for(let c=0;c<3;c++)energy[c]+=pixels[i+c]-background[c];
+            // The same total RGB can represent a crisp orange emblem or a
+            // muddy tile. Track peak chroma and adjacent-pixel contrast too.
+            let peakChroma=0,edgeContrast=0;
+            for(let i=0;i<pixels.length;i+=4) {
+                const r=pixels[i],g=pixels[i+1],b=pixels[i+2];
+                peakChroma=Math.max(peakChroma,Math.max(r,g,b)-Math.min(r,g,b));
+                for(let c=0;c<3;c++) {
+                    energy[c]+=pixels[i+c]-background[c];
+                    if(i%(4*w))edgeContrast+=Math.abs(pixels[i+c]-pixels[i+c-4]);
+                    if(i>=4*w)edgeContrast+=Math.abs(pixels[i+c]-pixels[i+c-4*w]);
+                }
+            }
             for(let i=0;i<pixels.length;i+=4){hash=Math.imul(hash^pixels[i]^pixels[i+1]^pixels[i+2],16777619);if(Math.max(pixels[i],pixels[i+1],pixels[i+2])>40){visible++;const x=i/4%w,y=Math.floor(i/4/w);minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);}}
             title.textContent=`${view.name} | ${styles.length} types × ${wide?'15×900':diagonal?'4×300':checker?'25×25':300} = ${n.toLocaleString()} objects | ${reference?'full-detail reference':'LOD transitions'}${focus?' | focus: '+focus:''}`;
-            return {glError:gl.getError(),coverage:visible/(w*h),energy,hash,bounds:[minX,minY,maxX,maxY],middle:R.columnModels?.count,objects:objects.length,atlasReady:A.next};
+            return {glError:gl.getError(),coverage:visible/(w*h),energy,peakChroma,edgeContrast,hash,bounds:[minX,minY,maxX,maxY],middle:R.columnModels?.count,objects:objects.length,atlasReady:A.next};
         };
         return {styles:A.catalog.styles.length,backgroundBake,atlasPixels:A.pixels,animationPixels:A.animation.pixels,snapshotSizes:A.catalog.styles.map(s=>[s.modelKey,Defence3Renderer3D.columnSnapshotSize?.(s)||32]),rows:styles.map(s=>s.modelKey),copiesPerType:wide?13500:diagonal?1200:checker?625:300,total:styles.length*(wide?13500:diagonal?1200:checker?625:300),panelErrors};
     },{checker,diagonal,wide,graphics,aa,baseline:!!process.env.LOD_BASELINE_DIR});
@@ -262,8 +280,8 @@ let browser;
     if(wide)views.splice(0,views.length,...['unit_fire_resistant','unit_laser_resistant','spawner_builder_spawner','item_water_puddle'].filter(s=>setup.rows.includes(s)).flatMap(focus=>[.16,.38,.65,1.05,1.3,1.42].flatMap(pitch=>[0,5,10,15,20,25,30].map(scroll=>({name:`wide-${focus}-${pitch}-scroll${scroll}`,pitch,yaw:0,span:1440/(32*(15/1.2**scroll)),focus})))));
     if(process.env.LOD_TRANSITION_AUDIT) {
         const all=process.env.LOD_TRANSITION_AUDIT==='all';
-        const types=all?setup.rows:['unit_laser_resistant','spawner_builder_spawner','item_water_puddle','tower_watch_tower'];
-        views.splice(0,views.length,...types.flatMap(focus=>[.08,.35,.65,1.05,1.3,1.56].flatMap(pitch=>[0,.20,.52].flatMap(yaw=>[64,40,12,8,4,2,1].flatMap(boundary=>[.98,1.02].map(side=>({
+        const types=all?setup.rows:['unit_laser_resistant','unit_king','unit_poison_resistant','unit_snake','spawner_builder_spawner','item_water_puddle','tower_watch_tower'];
+        views.splice(0,views.length,...types.flatMap(focus=>[.08,.35,.65,1.05,1.3,1.56].flatMap(pitch=>[0,.20,.52].flatMap(yaw=>[64,40,15,12,8,6,4,2,1].flatMap(boundary=>[.98,1.02].map(side=>({
             name:`transition-${focus}-${pitch}-${yaw}-${boundary}-${side}`,focus,pitch,yaw,targetPixels:boundary*side,single:true,meshStage:boundary>=40?(boundary===64?'lod1':'lod2'):'image',compare:true,boundary
         })))))));
     }
