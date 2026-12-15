@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#101216">
+  <meta name="color-scheme" content="dark">
+  <title>Home</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root {
+      --page-bg: #0e1014;
+      --box-bg: #171a21;
+      --border: #3a404d;
+      --border-inner: #2a2f3a;
+      --header-grad: linear-gradient(180deg, #2e3440 0%, #222731 50%, #1b1f28 51%, #242934 100%);
+      --btn-grad: linear-gradient(180deg, #282d38 0%, #1d212a 100%);
+      --btn-grad-hover: linear-gradient(180deg, #323947 0%, #242934 100%);
+      --btn-grad-active: linear-gradient(180deg, #384254 0%, #252c38 100%);
+      --text: #e2e6ee;
+      --text-muted: #9aa3b2;
+      --text-dim: #6f7888;
+      --link: #8bb8ff;
+      --link-hover: #b8d4ff;
+      --bullet: #7c8799;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--page-bg);
+      color: var(--text);
+      font-family: Verdana, Tahoma, Geneva, Arial, sans-serif;
+      font-size: 13px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      height: 100dvh;
+      padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    }
+
+    .main-box {
+      width: 100%;
+      height: 100%;
+      background: var(--box-bg);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .toolbar {
+      flex: 0 0 auto;
+      background: var(--header-grad);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: stretch;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .tabs {
+      display: flex;
+      align-items: stretch;
+      flex-wrap: wrap;
+    }
+
+    .tab-btn {
+      background: var(--btn-grad);
+      border: none;
+      border-right: 1px solid var(--border);
+      padding: 8px 14px;
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      text-shadow: 0 1px 1px rgba(0, 0, 0, 0.7);
+      white-space: nowrap;
+    }
+
+    .tab-btn:hover,
+    .tab-btn:focus-visible {
+      background: var(--btn-grad-hover);
+      color: #ffffff;
+      outline: none;
+    }
+
+    .tab-btn.active {
+      background: var(--btn-grad-active);
+      color: var(--link-hover);
+      box-shadow: inset 0 -2px 0 var(--link);
+    }
+
+    .sort-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      margin-left: auto;
+    }
+
+    .sort-bar label {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .sort-select {
+      background: #13161c;
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 4px 8px;
+      font-family: inherit;
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+
+    .sort-select:focus-visible {
+      outline: 1px solid var(--link);
+    }
+
+    .main-body {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 8px;
+    }
+
+    .item-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .item-row {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding: 9px 11px;
+      background: rgba(255, 255, 255, 0.018);
+      border: 1px solid var(--border-inner);
+    }
+
+    .item-row[hidden] {
+      display: none;
+    }
+
+    .item-row:hover {
+      background: rgba(255, 255, 255, 0.04);
+      border-color: var(--border);
+    }
+
+    .item-head {
+      display: flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 4px 10px;
+    }
+
+    .item-title-wrap {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 6px;
+    }
+
+    .item-bullet {
+      color: var(--bullet);
+      font-weight: 700;
+      user-select: none;
+    }
+
+    .item-link {
+      color: var(--link);
+      font-weight: 700;
+      font-size: 13.5px;
+      text-decoration: underline;
+    }
+
+    .item-link:hover,
+    .item-link:focus-visible {
+      color: var(--link-hover);
+      outline: none;
+    }
+
+    .item-platform {
+      font-size: 11px;
+      color: var(--text-dim);
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border-inner);
+      padding: 1px 6px;
+    }
+
+    .item-desc {
+      color: var(--text-muted);
+      font-size: 12px;
+      padding-left: 16px;
+    }
+
+    .note-btn {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border-inner);
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: 11px;
+      padding: 1px 7px;
+      cursor: pointer;
+    }
+
+    .note-btn:hover,
+    .note-btn:focus-visible {
+      border-color: var(--border);
+      color: var(--text);
+      outline: none;
+    }
+
+    .note-btn[aria-expanded="true"] {
+      border-color: var(--link);
+      color: var(--link-hover);
+    }
+
+    .item-note {
+      margin: 4px 0 0 16px;
+      padding: 6px 9px;
+      background: #12151b;
+      border: 1px solid var(--border-inner);
+      border-left: 2px solid var(--border);
+      color: var(--text-muted);
+      font-size: 11.5px;
+      line-height: 1.45;
+    }
+
+    .item-note[hidden] {
+      display: none;
+    }
+
+    .item-note a {
+      color: var(--link);
+      text-decoration: underline;
+    }
+
+    .item-note a:hover {
+      color: var(--link-hover);
+    }
+
+    @media (max-width: 640px) {
+      body {
+        height: auto;
+        min-height: 100dvh;
+        padding: max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
+      }
+
+      .main-box {
+        height: auto;
+        min-height: calc(100dvh - 14px);
+      }
+
+      .toolbar {
+        gap: 0;
+      }
+
+      .tabs {
+        width: 100%;
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        border-bottom: 1px solid var(--border);
+      }
+
+      .tab-btn {
+        padding: 9px 8px;
+        text-align: center;
+        border-bottom: 1px solid var(--border-inner);
+      }
+
+      .tab-btn:nth-child(even) {
+        border-right: none;
+      }
+
+      .tab-btn:nth-last-child(-n+2) {
+        border-bottom: none;
+      }
+
+      .sort-bar {
+        width: 100%;
+        justify-content: space-between;
+        padding: 6px 10px;
+      }
+
+      .main-body {
+        overflow-y: visible;
+        padding: 6px;
+      }
+
+      .item-row {
+        padding: 10px;
+      }
+
+      .item-link {
+        font-size: 14px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="main-box">
+    <div class="toolbar">
+      <nav class="tabs" aria-label="Categories">
+        <button type="button" class="tab-btn active" data-filter="all">Home</button>
+        <button type="button" class="tab-btn" data-filter="games">Games</button>
+        <button type="button" class="tab-btn" data-filter="game-utils">Game Utilities</button>
+        <button type="button" class="tab-btn" data-filter="utilities">Utilities</button>
+      </nav>
+
+      <div class="sort-bar">
+        <label for="sort-select">Sort:</label>
+        <select id="sort-select" class="sort-select" aria-label="Sort items">
+          <option value="usage">Most used</option>
+          <option value="recent">Recently used</option>
+          <option value="az">Name (A-Z)</option>
+          <option value="za">Name (Z-A)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="main-body">
+      <ul class="item-list" id="item-list">
+        <li class="item-row" data-category="games" data-id="rts" data-order="0">
+          <div class="item-head">
+            <span class="item-title-wrap">
+              <span class="item-bullet" aria-hidden="true">&raquo;</span>
+              <a class="item-link" href="./rng/defence3/">RTS</a>
+            </span>
+            <span class="item-platform">PC (recommended) &middot; Mobile</span>
+            <button type="button" class="note-btn" aria-expanded="false" aria-controls="note-rts">Disclaimer &#9662;</button>
+          </div>
+          <div class="item-desc">Multiplayer RTS game over PeerJS.</div>
+          <div class="item-note" id="note-rts" hidden>
+            Uses peer-to-peer connections without relay servers. Behind strict NAT or mobile/5G routers, players may need a mesh VPN such as
+            <a href="https://tailscale.com/" target="_blank" rel="noopener noreferrer">Tailscale</a>,
+            <a href="https://www.zerotier.com/" target="_blank" rel="noopener noreferrer">ZeroTier</a>, or
+            <a href="https://netbird.io/" target="_blank" rel="noopener noreferrer">NetBird</a>.
+          </div>
+        </li>
+
+        <li class="item-row" data-category="game-utils" data-id="darts" data-order="1">
+          <div class="item-head">
+            <span class="item-title-wrap">
+              <span class="item-bullet" aria-hidden="true">&raquo;</span>
+              <a class="item-link" href="./darts/">Darts</a>
+            </span>
+            <span class="item-platform">Mobile (recommended) &middot; PC</span>
+          </div>
+          <div class="item-desc">Darts score keeping and history tracking.</div>
+        </li>
+
+        <li class="item-row" data-category="utilities" data-id="xrscanner" data-order="2">
+          <div class="item-head">
+            <span class="item-title-wrap">
+              <span class="item-bullet" aria-hidden="true">&raquo;</span>
+              <a class="item-link" href="./xrscanner/">XR Scanner</a>
+            </span>
+            <span class="item-platform">Mobile only</span>
+            <button type="button" class="note-btn" aria-expanded="false" aria-controls="note-xr">Disclaimer &#9662;</button>
+          </div>
+          <div class="item-desc">Live 3D mesh reconstruction from camera.</div>
+          <div class="item-note" id="note-xr" hidden>
+            Currently under development. Live capture requires Android Chrome with Google Play Services for AR and WebXR depth support (desktop opens in viewer mode).
+          </div>
+        </li>
+      </ul>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      const USAGE_KEY = 'landing_usage_v1';
+      const SORT_KEY = 'landing_sort_v1';
+
+      const itemList = document.getElementById('item-list');
+      const tabButtons = Array.from(document.querySelectorAll('.tab-btn[data-filter]'));
+      const sortSelect = document.getElementById('sort-select');
+      const rows = Array.from(itemList.querySelectorAll('.item-row[data-id]'));
+
+      let activeFilter = 'all';
+
+      function loadUsage() {
+        try {
+          const raw = localStorage.getItem(USAGE_KEY);
+          const parsed = raw ? JSON.parse(raw) : {};
+          return parsed && typeof parsed === 'object' ? parsed : {};
+        } catch (e) {
+          return {};
+        }
+      }
+
+      function saveUsage(usage) {
+        try {
+          localStorage.setItem(USAGE_KEY, JSON.stringify(usage));
+        } catch (e) {}
+      }
+
+      function loadSort() {
+        try {
+          const val = localStorage.getItem(SORT_KEY);
+          if (val === 'usage' || val === 'recent' || val === 'az' || val === 'za') {
+            return val;
+          }
+        } catch (e) {}
+        return 'usage';
+      }
+
+      function saveSort(val) {
+        try {
+          localStorage.setItem(SORT_KEY, val);
+        } catch (e) {}
+      }
+
+      function recordUse(id) {
+        const usage = loadUsage();
+        const entry = usage[id] && typeof usage[id] === 'object' ? usage[id] : { count: 0, lastUsed: 0 };
+        usage[id] = {
+          count: (Number(entry.count) || 0) + 1,
+          lastUsed: Date.now()
+        };
+        saveUsage(usage);
+        applyView();
+      }
+
+      function getRowTitle(row) {
+        const link = row.querySelector('.item-link');
+        return link ? link.textContent.trim() : '';
+      }
+
+      function applyView() {
+        const mode = sortSelect.value;
+        const usage = loadUsage();
+
+        const sorted = rows.slice().sort(function (a, b) {
+          const idA = a.getAttribute('data-id');
+          const idB = b.getAttribute('data-id');
+          const uA = usage[idA] || { count: 0, lastUsed: 0 };
+          const uB = usage[idB] || { count: 0, lastUsed: 0 };
+          const titleA = getRowTitle(a);
+          const titleB = getRowTitle(b);
+          const ordA = Number(a.getAttribute('data-order')) || 0;
+          const ordB = Number(b.getAttribute('data-order')) || 0;
+
+          if (mode === 'usage') {
+            if ((uB.count || 0) !== (uA.count || 0)) return (uB.count || 0) - (uA.count || 0);
+            if ((uB.lastUsed || 0) !== (uA.lastUsed || 0)) return (uB.lastUsed || 0) - (uA.lastUsed || 0);
+            return ordA - ordB;
+          }
+
+          if (mode === 'recent') {
+            if ((uB.lastUsed || 0) !== (uA.lastUsed || 0)) return (uB.lastUsed || 0) - (uA.lastUsed || 0);
+            return ordA - ordB;
+          }
+
+          if (mode === 'az') {
+            return titleA.localeCompare(titleB);
+          }
+
+          if (mode === 'za') {
+            return titleB.localeCompare(titleA);
+          }
+
+          return ordA - ordB;
+        });
+
+        sorted.forEach(function (row) {
+          row.hidden = activeFilter !== 'all' && row.getAttribute('data-category') !== activeFilter;
+          itemList.appendChild(row);
+        });
+      }
+
+      rows.forEach(function (row) {
+        const id = row.getAttribute('data-id');
+        const link = row.querySelector('.item-link');
+        if (!id || !link) return;
+
+        link.addEventListener('click', function () {
+          recordUse(id);
+        });
+
+        link.addEventListener('auxclick', function (e) {
+          if (e.button === 1) recordUse(id);
+        });
+      });
+
+      tabButtons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          activeFilter = btn.getAttribute('data-filter') || 'all';
+          tabButtons.forEach(function (b) { b.classList.toggle('active', b === btn); });
+          document.title = btn.textContent.trim();
+          applyView();
+        });
+      });
+
+      sortSelect.addEventListener('change', function () {
+        saveSort(sortSelect.value);
+        applyView();
+      });
+
+      document.querySelectorAll('.note-btn[aria-controls]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const target = document.getElementById(btn.getAttribute('aria-controls'));
+          if (!target) return;
+          const open = btn.getAttribute('aria-expanded') === 'true';
+          btn.setAttribute('aria-expanded', open ? 'false' : 'true');
+          btn.textContent = open ? 'Disclaimer \u25BE' : 'Disclaimer \u25B4';
+          target.hidden = open;
+        });
+      });
+
+      window.addEventListener('pageshow', applyView);
+
+      sortSelect.value = loadSort();
+      applyView();
+    })();
+  </script>
+</body>
+</html>
