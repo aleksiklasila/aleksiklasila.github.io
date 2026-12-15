@@ -34,7 +34,7 @@ async function pair(r:Recording,i:number,longSide:number,positions?:Float32Array
   }
   const mesh=positions?renderDepth(new View(f),positions,w,h):undefined
   const pixels=g.createImageData(w,h)
-  let valid=0,matched=0
+  let valid=0,matched=0,large=0,holes=0
   const far=r.info.options.maxDepth
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
     const sensor=depthAt(f,(x+.5)/w,(y+.5)/h)
@@ -44,7 +44,11 @@ async function pair(r:Recording,i:number,longSide:number,positions?:Float32Array
     if(layer==='delta'){
       if(sensor>=.3 && sensor<=far){
         valid++
-        if(!model)pixels.data.set(missing,k)
+        if(!model){pixels.data.set(missing,k);holes++}
+        else if(Math.abs(model-sensor)>.3){
+          pixels.data.set(model<sensor?veryNear:veryFar,k)
+          large++
+        }
         else if(model<sensor-.1)pixels.data.set(near,k)
         else if(model>sensor+.1)pixels.data.set(behind,k)
         else{pixels.data.set(match,k);matched++}
@@ -58,9 +62,12 @@ async function pair(r:Recording,i:number,longSide:number,positions?:Float32Array
     pixels.data[k+3]=255
   }
   g.putImageData(pixels,w,0)
-  return {c,f,mesh,w,h,agreement:valid?Math.round(matched*100/valid):null}
+  const percent=(n:number)=>(n*100/valid).toFixed(1)+'%'
+  const agreement=valid?percent(matched)+' within 10 cm · '+percent(large)+' over 30 cm · '+percent(holes)+' missing':null
+  return {c,f,mesh,w,h,agreement}
 }
 const missing=[69,74,79],near=[255,127,83],behind=[88,153,255],match=[82,213,167]
+const veryNear=[216,13,51],veryFar=[143,52,224]
 
 export async function overview(r:Recording){
   const indices=r.packets.flatMap((p,i)=>p.photo?[i]:[])
@@ -126,7 +133,7 @@ export function review(r:Recording,patches:Iterable<Patch>,pass:string){
     const e=r.packets[i].entry
     const state=e.submitted?e.outcome?.state??'submitted':'skipped live'
     const legend=layer==='delta'?
-      (agreement===null?'No in-range depth':agreement+'% within 10 cm')+' · Mint within 10 cm, orange model nearer, blue farther, gray missing model. ':
+      (agreement??'No in-range depth')+'. Mint within 10 cm. Nearer in orange, farther in blue. Over 30 cm in red (nearer) or purple (farther). Gray gaps. ':
       'Yellow near, blue ≥ '+r.info.options.maxDepth+' m, black missing. '
     const caption=(layer==='sensor'?f.width+'×'+f.height+' · Live '+state:pass)+' · '+legend
     details.textContent=caption+'Tap either image for depth.'

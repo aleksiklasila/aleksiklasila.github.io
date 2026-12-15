@@ -8,6 +8,39 @@ const key=(x:number,y:number,z:number)=>x+dy*y+dz*z
 const corners=[[0,0,0],[1,0,0],[1,1,0],[0,1,0],[0,0,1],[1,0,1],[1,1,1],[0,1,1]]
 const edges=[[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]]
 const neighbors=corners.map(([x,y,z])=>key(x,y,z))
+// Each Marching Cubes triangle uses both endpoints of three grid edges.
+// Store their union at the first table entry of each triangle.
+const triangleCorners=new Uint8Array(table.length)
+for(let start=0;start<table.length;start+=16){
+  for(let t=start;table[t]!==-1;t+=3)for(let j=t;j<t+3;j++){
+    const [a,b]=edges[table[j]]
+    triangleCorners[t]|=(1<<a)|(1<<b)
+  }
+}
+
+// Each block owns the cells whose low corner it stores. Only changes on
+// a low face, edge or corner can affect a neighboring block's triangles.
+const affected=new Uint8Array(count)
+const owner=new Uint8Array(count*8),sample=new Uint16Array(count*8)
+for(let i=0;i<count;i++){
+  const x=i&7,y=(i>>3)&7,z=i>>6
+  for(let c=0;c<8;c++){
+    const [u,v,w]=corners[c]
+    if((!u || x===0) && (!v || y===0) && (!w || z===0))affected[i]|=1<<c
+    const X=x+u,Y=y+v,Z=z+w
+    owner[i*8+c]=corners.findIndex(([a,b,d])=>a===(X>>3) && b===(Y>>3) && d===(Z>>3))
+    sample[i*8+c]=(X&7)+8*(Y&7)+64*(Z&7)
+  }
+}
+
+// A depth edge can give wildly different background estimates from
+// successive views. Even rejected estimates can agree on free space.
+// The low byte counts contradictions. The high byte records viewing
+// directions with three positive and three negative world-axis bits.
+function opposed(evidence:number){
+  const sides=evidence>>>8
+  return (evidence&255)>=10 && (sides&(sides>>>3))!==0
+}
 
 class Block {
   x:number; y:number; z:number
@@ -16,8 +49,41 @@ class Block {
   variance=new Float32Array(count)
   support=new Uint8Array(count)
   misses=new Uint8Array(count)
+  private free?:Uint16Array
   triangles=0
   constructor(x:number,y:number,z:number){this.x=x;this.y=y;this.z=z}
+  disputed(i:number){
+    return this.free!==undefined && opposed(this.free[i])
+  }
+  observeFree(i:number,x:number,y:number,z:number){
+    const free=this.free??=new Uint16Array(count)
+    const old=free[i]
+    // The opposing cones are separated by at least 97 degrees.
+    // Multiple returns along one direction cannot trigger this test.
+    const limit=.75*Math.sqrt(x*x+y*y+z*z)
+    const side=(x>limit?1:x< -limit?8:0) | (y>limit?2:y< -limit?16:0) | (z>limit?4:z< -limit?32:0)
+    const sides=(old>>>8)|side
+    const next=(sides<<8)|Math.min(15,(old&255)+1)
+    free[i]=next
+    return opposed(next) && !opposed(old)?affected[i]:0
+  }
+  observeSurface(i:number){
+    if(!this.free || !this.free[i])return
+    const evidence=this.free[i]
+    this.free[i]=(evidence&255)<=1?0:evidence-1
+  }
+  miss(i:number,clearance:number,multi:boolean){
+    // Depth blending at a narrow object can cause modest overshoots.
+    // Give established surfaces more chances to recover in that case.
+    const s=this.support[i]
+    const stable=s>=6 && this.variance[i]<.015**2
+    const required=!multi?3:clearance>=.5?Math.min(12,Math.max(3,.8*s)):
+      stable?Math.min(36,3*s):Math.min(24,Math.max(3,2*s))
+    if(++this.misses[i]<required)return 0
+    if(this.free)this.free[i]=0
+    this.support[i]=0; this.weight[i]=0; this.variance[i]=0; this.distance[i]=0
+    return affected[i]
+  }
 }
 export interface Patch {
   id:number
@@ -63,11 +129,37 @@ function smooth(depth:Float32Array,w:number,h:number){
   return out
 }
 
-// A false return behind a tabletop can recur for several frames. Compare
-// candidate world points with the last distinct views before integrating
-// them OR using them to erase foreground. Keep unmasked history so that a
-// genuine disocclusion or a moved object can quickly earn support.
-function checkVisibility(view:View,depth:Float32Array,history:View[],far:number,confirmed:Uint8Array){
+// Depth smoothing can put a return between a rail and the background.
+// Check opposite sides of the pixel along the same axis. A thin rail
+// with background on both sides is a local minimum, not a transition.
+function mixedDepth(a:Float32Array,i:number,w:number,d:number){
+  if(i<2*w || i>=a.length-2*w || i%w<2 || i%w>=w-2)return false
+  const tol=Math.max(.015,.02*d)
+  return straddles(a[i-2],a[i+2],d,tol) || straddles(a[i-2*w],a[i+2*w],d,tol)
+}
+
+function straddles(a:number,b:number,d:number,tol:number){
+  return a>0 && b>0 && Number.isFinite(a) && Number.isFinite(b) &&
+    Math.min(a,b)<d-tol && Math.max(a,b)>d+tol
+}
+
+function nearestDepth(a:Float32Array,i:number,w:number,far:number){
+  if(i<w || i>=a.length-w || i%w===0 || i%w===w-1)return 0
+  let nearest=far
+  for(let j=i-w;j<=i+w;j+=w)for(let k=j-1;k<=j+1;k++){
+    if(!inside(a[k],far))return 0
+    nearest=Math.min(nearest,a[k])
+  }
+  return nearest
+}
+
+function matchesBackground(d:number,z:number,far:number){
+  return inside(d,far) && Math.abs(d-z)<.015 ? 1 : 0
+}
+
+// Keep unmasked history so that a genuine disocclusion or a moved object
+// can quickly earn support, even if its first observations were disputed.
+function checkVisibility(view:View,depth:Float32Array,history:View[],far:number,confirmed:Uint8Array,clearTo:Float32Array){
   if(history.length<2)return 0
   const p=new Vector3(),q=new Vector3()
   const origins=history.map(prev=>view.origin.clone().applyMatrix4(prev.toCamera))
@@ -95,9 +187,17 @@ function checkVisibility(view:View,depth:Float32Array,history:View[],far:number,
       }else if(Math.abs(error)<tol){
         if(j===0 && Math.abs(error)<.015)repeat=true
         if(++agree>=2)break
-      }else if(error < -tol && k>=b && k<a.length-b && k%b!==0 && k%b!==b-1 &&
-        Math.abs(a[k-1]-z)<tol && Math.abs(a[k+1]-z)<tol &&
-        Math.abs(a[k-b]-z)<tol && Math.abs(a[k+b]-z)<tol){
+      }else if(error < -tol && k>=b && k<a.length-b && k%b!==0 && k%b!==b-1){
+        // A reprojected background point can land one pixel inside a
+        // silhouette. Two close neighbors count as one supporting view.
+        const matches=matchesBackground(a[k-1],-q.z,far)+matchesBackground(a[k+1],-q.z,far)
+          + matchesBackground(a[k-b],-q.z,far)+matchesBackground(a[k+b],-q.z,far)
+        if(matches>=2){
+          if(++agree>=2)break
+          continue
+        }
+        if(!(Math.abs(a[k-1]-z)<tol && Math.abs(a[k+1]-z)<tol &&
+          Math.abs(a[k-b]-z)<tol && Math.abs(a[k+b]-z)<tol))continue
         // A sideways step may reveal a leg or the floor around an edge.
         // Require the old foreground to also cover today's line of sight
         // at the estimated occluder plane, not just the far endpoint.
@@ -108,10 +208,20 @@ function checkVisibility(view:View,depth:Float32Array,history:View[],far:number,
         if(hit>=0 && Math.abs(a[hit]-z)<tol)nearer++
       }
     }
+    // History is newest first. If a contradiction arrives before two
+    // matches, withhold mixed returns even when older views agree. A
+    // slope alone cannot veto a new wall, floor or other slanted plane.
+    const disputed=(nearer>0 || clear>0) && (agree===0 || mixedDepth(view.f.depth,i,w,d))
     // Let a precise repeat in the most recent view start accumulating
     // evidence again. Avoid charging the voxel's empty-space penalty twice.
     if(repeat && clear>=2)confirmed[i]=1
-    if(agree<2 && (nearer>=2 || (clear>=2 && !repeat))){depth[i]=0;vetoed++}
+    if(disputed || (agree<2 && (nearer>=2 || (clear>=2 && !repeat)))){
+      // The background depth may be uncertain even when all nine rays
+      // pass well behind an old foreground. Keep only a free-space bound.
+      clearTo[i]=nearestDepth(view.f.depth,i,w,far)
+      depth[i]=0
+      vetoed++
+    }
   }
   return vetoed
 }
@@ -155,6 +265,10 @@ export class Fusion {
   private fingerprint?:number
   private lastInput?:number
   private lastOrigin?:Vector3
+  // Up to five triangles per cell. Reuse this workspace and copy only
+  // the populated range into each independently transferable patch.
+  private positions=new Float32Array(count*5*3*3)
+  private stats=new Float32Array(count*5*3*2)
   constructor(options:Options){ this.options=options }
   interrupt(){
     this.history=[]
@@ -176,7 +290,7 @@ export class Fusion {
       const {x,y,z}=p
       const b=this.blocks.get(key(x>>3,y>>3,z>>3))
       const i=(x&7)+8*(y&7)+64*(z&7)
-      if(!b || b.support[i]<2){last=0;continue}
+      if(!b || b.support[i]<2 || b.disputed(i)){last=0;continue}
       const d=b.distance[i]
       if(last>0 && d<=0)return t-cell*.5*(-d)/(last-d)
       last=d
@@ -191,7 +305,7 @@ export class Fusion {
     // Test against near-surface samples retained in the existing map.
     for(const b of this.blocks.values()){
       for(let i=0;i<count;i+=this.recovering?5:13){
-        if(b.support[i]<2 || Math.abs(b.distance[i])>cell*.65)continue
+        if(b.support[i]<2 || Math.abs(b.distance[i])>cell*.65 || b.disputed(i))continue
         const x=i%8,y=(i>>3)%8,z=i>>6
         p.set(8*b.x+x,8*b.y+y,8*b.z+z).multiplyScalar(cell).applyMatrix4(view.toCamera)
         if(p.z>-.3) continue
@@ -309,10 +423,16 @@ export class Fusion {
 
     let vetoed=0
     const confirmed=multi?new Uint8Array(depth.length):undefined
-    if(confirmed){
-      vetoed=checkVisibility(view,depth,this.history,maxDepth,confirmed)
-      this.history.unshift(view)
-      if(this.history.length>4)this.history.pop()
+    const clearTo=multi?new Float32Array(depth.length):undefined
+    if(confirmed && clearTo){
+      vetoed=checkVisibility(view,depth,this.history,maxDepth,confirmed,clearTo)
+      // Always keep two consecutive views to check short-lived errors.
+      // Beyond that pair, retain older viewpoints at least 18 cm apart
+      // so a slow pass doesn't immediately overwrite the earlier angle.
+      const history=this.history
+      if(history.length>2 && history[1].origin.distanceTo(history[2].origin)<.18)history.splice(1,1)
+      history.unshift(view)
+      if(history.length>6)history.pop()
     }
 
     // Allocate only blocks touching the observed surface band. Reproject older
@@ -359,7 +479,7 @@ export class Fusion {
         sphere.center.set(b.x+.5,b.y+.5,b.z+.5).multiplyScalar(size)
         if(!frustum.intersectsSphere(sphere))continue
       }
-      let changed=false
+      let changed=0
       for(let i=0;i<count;i++){
         const s=b.support[i]
         if(old && !s)continue
@@ -370,7 +490,18 @@ export class Fusion {
         const idx=view.pixel(x,y,z)
         if(idx<0)continue
         const d=depth[idx]
-        if(!inside(d,maxDepth))continue
+        if(!inside(d,maxDepth)){
+          if(clearTo && s>0){
+            const clearance=clearTo[idx]+z
+            // A single sweep may see behind a real edge. Keep the
+            // signed distances so later support can restore it.
+            if(s>=6 && clearance>.5){
+              changed|=b.observeFree(i,X-view.origin.x,Y-view.origin.y,Z-view.origin.z)
+            }
+            if(s<=8 && b.misses[i]>0 && clearance>.75)changed|=b.miss(i,clearance,multi)
+          }
+          continue
+        }
         const residual=d+z
         if(residual < -band)continue
         if(residual>band && (!robust || (!s && !multi)))continue
@@ -388,29 +519,33 @@ export class Fusion {
             if(!edge && residual>.08)b.misses[i]=Math.min(3,b.misses[i]+1)
             continue
           }
-          const required=multi?Math.min(12,Math.max(3,.8*s)):3
+          // At accepted depth edges require the full filtered neighborhood.
+          if(edge && !multi)continue
+          const clearance=edge?nearestDepth(depth,idx,w,maxDepth)+z:residual
           const margin=threshold*(multi?.25:.5)
-          if(!edge && residual>band+margin && ++b.misses[i]>=required){
-            b.support[i]=0; b.weight[i]=0; b.variance[i]=0; b.distance[i]=0; changed=true
-          }
+          if(clearance>band+margin)changed|=b.miss(i,clearance,multi)
           continue
         }
         // A new return in previously empty space needs one extra view.
         // Consume the prior so a real surface can still establish itself.
         if(multi && !s && b.misses[i]>=3 && !confirmed?.[idx]){b.misses[i]=0;continue}
         const delta=Math.min(residual,band)-b.distance[i]
-        const reliability=residual>band ? .15 :
+        // A clipped positive sample can otherwise eat through a thin
+        // surface. Apply the same disagreement penalty across the sign
+        // boundary as for in-band observations.
+        const reliability=residual>band ? .15/(1+(b.distance[i]<0?delta/band:0)) :
           robust ? (edge?.28:1)/(1+.18*d*d)/(1+(s?Math.abs(delta)/band:0)) : 1
         const weight=b.weight[i]+reliability
         const alpha=reliability/weight
         b.distance[i]+=alpha*delta
         b.variance[i]=(1-alpha)*(b.variance[i]+alpha*delta*delta)
         b.weight[i]=Math.min(8,weight)
+        if(s>=6)b.observeSurface(i)
         b.misses[i]=0
         b.support[i]=Math.min(255,s+1)
-        if(s>=1)changed=true
+        if(s>=1)changed|=affected[i]
       }
-      if(changed)for(const off of neighbors)dirty.add(id-off)
+      if(changed)for(let c=0;c<8;c++)if(changed&(1<<c))dirty.add(id-neighbors[c])
     }
     this.views++
     for(const id of dirty){
@@ -432,33 +567,50 @@ export class Fusion {
 
   private mesh(id:number,b:Block):Patch {
     const cell=this.options.cell
+    const partial=this.options.robust && this.options.consistency!==false
+    const ox=b.x*8,oy=b.y*8,oz=b.z*8
     const blocks=neighbors.map(o=>this.blocks.get(id+o))
-    const positions:number[]=[],stats:number[]=[]
+    const {positions,stats}=this
+    let np=0,ns=0
     const dist=new Float32Array(8),spread=new Float32Array(8),support=new Uint8Array(8)
-    for(let i=0;i<count;i++){
-      if(b.support[i]<2)continue
+    cells:for(let i=0;i<count;i++){
       const x=i&7,y=(i>>3)&7,z=i>>6
-      let code=0
+      // An incomplete cell needs at least six strongly observed corners.
+      // Skip empty interiors before looking up the remaining blocks.
+      if(b.support[i]<2 && (!partial || (x<7 && y<7 && b.support[i+1]<6 && b.support[i+8]<6)))continue
+      let code=0,missing=0,disputed=0,unknown=0,weak=false
       for(let c=0;c<8;c++){
-        const X=x+corners[c][0],Y=y+corners[c][1],Z=z+corners[c][2]
-        // Neighbor order follows the cube corner order, not binary xyz order.
-        const nx=X>>3,ny=Y>>3,nz=Z>>3
-        const adj=blocks[(nx^ny)+2*ny+4*nz]
-        const k=(X&7)+8*(Y&7)+64*(Z&7)
-        if(!adj || adj.support[k]<2){code=0;break}
+        const adj=blocks[owner[i*8+c]]
+        const k=sample[i*8+c]
+        if(!adj || adj.support[k]<2){
+          if(!partial || weak || ++unknown>2)continue cells
+          missing|=1<<c
+          continue
+        }
+        if(adj.support[k]<6){
+          if(missing)continue cells
+          weak=true
+        }else if(adj.disputed(k))disputed|=1<<c
         dist[c]=adj.distance[k]; support[c]=adj.support[k];spread[c]=adj.variance[k]
         if(dist[c]<0)code|=1<<c
       }
-      if(!code || code===255)continue
+      // Unknown space may be occluded. Use the inside case for lookup
+      // only, then exclude every triangle that touches an unknown sample.
+      if(!code)continue
+      code|=missing
+      if(code===255)continue
       for(let t=16*code;table[t]!==-1;t++){
-        const [u,v]=edges[table[t]]
+        if(triangleCorners[t]&(missing|disputed)){t+=2;continue}
+        const edge=edges[table[t]],u=edge[0],v=edge[1]
         const a=dist[u]/(dist[u]-dist[v])
         const from=corners[u],to=corners[v]
-        positions.push((b.x*8+x+from[0]+a*(to[0]-from[0]))*cell,
-          (b.y*8+y+from[1]+a*(to[1]-from[1]))*cell,(b.z*8+z+from[2]+a*(to[2]-from[2]))*cell)
-        stats.push(Math.min(support[u],support[v]),Math.sqrt(spread[u]*(1-a)+spread[v]*a))
+        positions[np++]=(ox+x+from[0]+a*(to[0]-from[0]))*cell
+        positions[np++]=(oy+y+from[1]+a*(to[1]-from[1]))*cell
+        positions[np++]=(oz+z+from[2]+a*(to[2]-from[2]))*cell
+        stats[ns++]=Math.min(support[u],support[v])
+        stats[ns++]=Math.sqrt(spread[u]*(1-a)+spread[v]*a)
       }
     }
-    return {id,positions:new Float32Array(positions),stats:new Float32Array(stats)}
+    return {id,positions:positions.slice(0,np),stats:stats.slice(0,ns)}
   }
 }

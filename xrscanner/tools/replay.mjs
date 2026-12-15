@@ -36,7 +36,7 @@ async function run(name){
   const fusion=new Fusion({cell,maxDepth,...methods[name]})
   const withheld=[]
   const map=new Map(),states={},errors=[],times=[],interesting=[]
-  let interrupted=false, vetoed=0,lastFrame=-1,readyFrames=0
+  let interrupted=false, vetoed=0,lastFrame=-1,readyFrames=0,patchBytes=0
   for(const [id,p] of recording.packets.entries()){
     if(p.entry.interrupted)interrupted=true
     if(submitted && !p.entry.submitted)continue
@@ -63,7 +63,9 @@ async function run(name){
     lastFrame=id
     states[state]=(states[state]??0)+1
     vetoed+=result.vetoed??0
-    if(out || holdout || tracks)for(const patch of result.patches){
+    for(const patch of result.patches){
+      patchBytes+=patch.positions.byteLength+patch.stats.byteLength
+      if(!out && !holdout && !tracks)continue
       if(patch.positions.length)map.set(patch.id,patch)
       else map.delete(patch.id)
     }
@@ -85,7 +87,7 @@ async function run(name){
   }
   const p95=a=>a.length?Number(a.sort((a,b)=>a-b)[Math.ceil(.95*a.length)-1].toFixed(2)):null
   return {method:name,photos,holdout:holdout?evaluate(map.values(),withheld,maxDepth):undefined,views:fusion.views,triangles:fusion.triangles,blocks:fusion.blocks.size,
-    lastFrame,states,vetoed,p95UpdateMs:p95(times),centerComparisons:errors.length,
+    lastFrame,states,vetoed,patchBytes,p95UpdateMs:p95(times),centerComparisons:errors.length,
     p95CenterDisagreementCm:p95(errors),
     largestDisagreements:interesting.sort((a,b)=>Math.abs(b.deltaCm)-Math.abs(a.deltaCm)).slice(0,5)}
 }
