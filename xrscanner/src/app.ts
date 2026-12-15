@@ -45,6 +45,10 @@ function initialize(){
   catch(e){message('3D viewer unavailable','This browser needs WebGL 2 with hardware acceleration.');throw e}
 }
 const viewer=initialize()
+const buildId=__SCANNER_BUILD__,version=__SCANNER_VERSION__
+text('version','v'+version)
+document.title='XR Scanner v'+version
+text('buildId','Build '+buildId)
 let session:XRSession|undefined, worker:Worker|undefined
 let source:'demo'|'live'|'replay'='demo'
 let options:Options, capture:Recording|undefined, camera:CameraRecorder|undefined
@@ -54,7 +58,7 @@ let interrupted=false, paused=false, submitted=-1, saving=false
 const phaseKey='xrscanner.photoPhase'
 function photoPhase(phase?:string){
   try{
-    if(phase)sessionStorage.setItem(phaseKey,phase)
+    if(phase)sessionStorage.setItem(phaseKey,buildId+' · '+phase)
     else sessionStorage.removeItem(phaseKey)
   }catch{ /* Storage can be disabled. Capture errors still go to the UI. */ }
 }
@@ -118,7 +122,7 @@ function metrics(){
   disable('record',saving)
   $('testDetails').hidden=!capture?.length || source==='live' && running
   $('halt').hidden=source!=='replay'||!running
-  text('captureInfo',status()+(capture?.info.failure?' · '+capture.info.failure:''))
+  text('captureInfo',status()+(source==='replay'?' · Recorded on '+(capture?.info.version?'v'+capture.info.version:capture?.info.build??'unversioned build'):'')+(capture?.info.failure?' · '+capture.info.failure:''))
   $('early').setAttribute('aria-pressed',String(early))
   $('latest').setAttribute('aria-pressed',String(!early))
 }
@@ -332,9 +336,18 @@ function received(r:Result){
 }
 function begin(type:typeof source,initial=false){
   worker?.terminate()
-  const active=new Worker(new URL('./worker.js',import.meta.url),{type:'module'})
+  const active=new Worker(new URL('./worker.js?v='+buildId,import.meta.url),{type:'module'})
   worker=active
-  active.onmessage=e=>{if(worker===active)received(e.data)}
+  active.onmessage=e=>{
+    if(worker!==active)return
+    if(e.data.build!==buildId){
+      const reason='Scanner and reconstruction worker builds differ. Reload the page before recording.'
+      if(type==='live')captureFailed(reason)
+      else{stop(reason);message('Update required',reason)}
+      return
+    }
+    received(e.data)
+  }
   active.onerror=e=>{if(worker===active)stop('Reconstruction failed. '+e.message)}
   source=type
   options={cell:initial ? .015 : Number(input('resolution').value),maxDepth:Number(input('distance').value),robust:input('algorithm').value!=='simple',consistency:input('algorithm').value==='robust'}
@@ -361,7 +374,7 @@ function begin(type:typeof source,initial=false){
     input('loop').checked=false
   }
   if(type==='live' && testMode()!=='off'){
-    capture=new Recording({options,created:new Date().toISOString(),browser:navigator.userAgent,
+    capture=new Recording({options,build:buildId,version,previousPhotoPhase:previousPhase??undefined,created:new Date().toISOString(),browser:navigator.userAgent,
       depthType:(session as XRSession & {depthType?:string}).depthType,requestedColor:testMode()==='rgb',
       interruptions:[],truncated:false})
     if(camera){
@@ -430,15 +443,16 @@ function xrFrame(time:number,frame:XRFrame,pose:XRViewerPose|null|undefined){
   resolution=f.width+'×'+f.height
   if(interrupted){f.interrupted=true;interrupted=false}
   if(capture && !capture.info.truncated){
-    if(camera && capture.length===0)photoPhase('First camera image requested')
-    const shot=camera?.capture(viewer.renderer,view,time)
-    if(shot && capture.length===0)photoPhase('First photo readback queued')
+    const ready=!camera || f.depth.some(z=>z>0 && Number.isFinite(z))
+    if(camera && !capture.images && ready)photoPhase('First camera image requested')
+    const shot=ready?camera?.capture(viewer.renderer,view,time):undefined
+    if(shot && !capture.images)photoPhase('First photo readback queued')
     else if(camera && capture.length%20===0)photoPhase('Recording · '+status())
     const index=capture.length
     capture.append(f,depth.data,session.depthDataFormat??'luminance-alpha',depth.rawValueToMeters,
       !busy&&!paused,shot?.photo,shot?.cameraSize,screen.orientation?.angle)
     if(!busy && !paused)submitted=index<capture.length?index:-1
-    text('testStatus',status()+(capture.info.truncated?' · Stop to save':''))
+    text('testStatus',status()+(capture.info.truncated?' · Stop to save':!ready?' · Waiting for depth':''))
     if(camera && capture.info.truncated){stop('Recording buffer full. Save your ZIP.');return}
   }else if(!busy)submitted=-1
   if(busy||paused)return
@@ -542,7 +556,7 @@ $('demo').onclick=()=>{settings.close();replacing(()=>begin('demo'))}
 input('note').oninput=()=>{
   if(capture){capture.info.note=input('note').value;unsaved=true}
 }
-$('review').onclick=()=>{if(capture?.length)review(capture)}
+$('review').onclick=()=>{if(capture?.length)review(capture,current().map.values(),early?'First pass':running?'Replay snapshot':'Latest')}
 $('save').onclick=async()=>{
   if(!capture?.length || saving)return
   saving=true;metrics()
@@ -585,7 +599,7 @@ $('export').onclick=async()=>{
   finally{disable('export',!reviewReady)}
 }
 function report(){
-  return {source,options,resolution,views:result?.views,triangles:result?.triangles,firstPassViews:first?.views,
+  return {source,build:buildId,version,options,resolution,views:result?.views,triangles:result?.triangles,firstPassViews:first?.views,
     lastRenderFPS:captureFPS,droppedFrames:drops,p95UpdateMs:p95(),frameHistoryCapped:!!capture?.info.truncated,
     measurements:readings,centerDepthBeforeFusion:probes,webxrSamplingCheck:sampling,userAgent:navigator.userAgent}
 }

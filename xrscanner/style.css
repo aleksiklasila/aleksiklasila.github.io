@@ -91,3 +91,7 @@ dialog p{margin:10px 0 16px}dialog::backdrop{background:#030607b8}
 #frames p,#stamp{font-size:13px}
 @media(max-width:440px){nav button{gap:4px;padding:0 8px}nav button svg{display:none}}
 #note{display:block;width:100%;resize:vertical;color:inherit;background:#0f1416;border:1px solid #374045;border-radius:8px;font:14px/1.4 system-ui;padding:8px 10px}.tests label[for=note]{margin-top:12px}
+#version{color:var(--mint);font:12px var(--mono);letter-spacing:0;margin-left:4px}
+@media(max-width:510px){#version{display:block;font-size:11px;margin:0}h1{line-height:1.2}}
+@media(max-width:355px){header{padding-inline:8px}.actions button{padding-inline:8px}#record{padding-inline:10px}}
+#comparison{margin-top:10px}#comparison button{padding:0 6px}#frames p{margin-bottom:0}

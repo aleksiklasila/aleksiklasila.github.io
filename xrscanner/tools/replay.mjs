@@ -1,9 +1,10 @@
 // Stream a compact JSON comparison to stdout so this can run in batch jobs.
-import {openAsBlob} from 'node:fs'
-import {writeFile} from 'node:fs/promises'
+import {createHash} from 'node:crypto'
+import {createReadStream,openAsBlob} from 'node:fs'
+import {readFile,writeFile} from 'node:fs/promises'
 import {Recording} from '../src/recording.ts'
 import {Fusion} from '../src/fusion.ts'
-import {evaluate} from './validation.mjs'
+import {evaluate,evaluatePhotos} from './validation.mjs'
 import {exportModel} from '../src/model.ts'
 
 const [file,...args]=process.argv.slice(2)
@@ -15,13 +16,20 @@ const methods={
 const option=key=>args.find(a=>a.startsWith('--'+key+'='))?.split('=').slice(1).join('=')
 const holdout=args.includes('--holdout')||option('holdout')!==undefined
 const offset=Number(option('holdout')??6)
-const method=option('method'),out=option('glb')
+const method=option('method'),out=option('glb'),trackPath=option('tracks')
 if(!file || (method && !Object.hasOwn(methods,method)) || (out && (!method || !out.endsWith('.glb'))) ||
-    args.some(a=>a!=='--submitted' && !/^--holdout(=[0-6])?$/.test(a) && !/^--(method|glb)=.+$/.test(a))){
-  console.error('node tools/replay.mjs recording.zip [--submitted] [--holdout[=0..6]] [--method=multi|weighted|simple [--glb=out.glb]]')
+    args.some(a=>a!=='--submitted' && !/^--holdout(=[0-6])?$/.test(a) && !/^--(method|glb|tracks)=.+$/.test(a))){
+  console.error('node tools/replay.mjs recording.zip [--submitted] [--holdout[=0..6]] [--tracks=tracks.json] [--method=multi|weighted|simple [--glb=out.glb]]')
   process.exit(2)
 }
 const recording=await Recording.open(await openAsBlob(file))
+let tracks
+if(trackPath){
+  tracks=JSON.parse(await readFile(trackPath,'utf8'))
+  const hash=createHash('sha256')
+  for await(const chunk of createReadStream(file))hash.update(chunk)
+  if(tracks.sha256!==hash.digest('hex'))throw Error('Photo tracks belong to a different recording')
+}
 const submitted=args.includes('--submitted')
 async function run(name){
   const {cell,maxDepth}=recording.info.options
@@ -55,7 +63,7 @@ async function run(name){
     lastFrame=id
     states[state]=(states[state]??0)+1
     vetoed+=result.vetoed??0
-    if(out || holdout)for(const patch of result.patches){
+    if(out || holdout || tracks)for(const patch of result.patches){
       if(patch.positions.length)map.set(patch.id,patch)
       else map.delete(patch.id)
     }
@@ -66,6 +74,7 @@ async function run(name){
     }
     if(state==='limit' && !holdout)break
   }
+  const photos=tracks?await evaluatePhotos(map.values(),recording,tracks.frames):undefined
   if(out){
     if(!fusion.triangles)throw Error('No confirmed geometry to export')
     // Three's binary exporter expects the browser FileReader interface.
@@ -75,7 +84,7 @@ async function run(name){
     await writeFile(out,new Uint8Array(await (await exportModel(map.values())).arrayBuffer()),{flag:'wx'})
   }
   const p95=a=>a.length?Number(a.sort((a,b)=>a-b)[Math.ceil(.95*a.length)-1].toFixed(2)):null
-  return {method:name,holdout:holdout?evaluate(map.values(),withheld,maxDepth):undefined,views:fusion.views,triangles:fusion.triangles,blocks:fusion.blocks.size,
+  return {method:name,photos,holdout:holdout?evaluate(map.values(),withheld,maxDepth):undefined,views:fusion.views,triangles:fusion.triangles,blocks:fusion.blocks.size,
     lastFrame,states,vetoed,p95UpdateMs:p95(times),centerComparisons:errors.length,
     p95CenterDisagreementCm:p95(errors),
     largestDisagreements:interesting.sort((a,b)=>Math.abs(b.deltaCm)-Math.abs(a.deltaCm)).slice(0,5)}

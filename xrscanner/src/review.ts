@@ -1,5 +1,7 @@
 import type {Recording} from './recording.ts'
-import type {Frame} from './frame.ts'
+import {View,type Frame} from './frame.ts'
+import type {Patch} from './fusion.ts'
+import {renderDepth} from './raster.ts'
 
 function depthAt(f:Frame,u:number,v:number){
   const m=f.uv
@@ -9,7 +11,7 @@ function depthAt(f:Frame,u:number,v:number){
 }
 
 // Rectify the depth map for visual comparison only. The ZIP keeps the original array.
-async function pair(r:Recording,i:number,longSide:number){
+async function pair(r:Recording,i:number,longSide:number,positions?:Float32Array,layer='sensor'){
   const packet=r.packets[i]
   await packet.pending
   const f=await r.frame(i)
@@ -30,12 +32,24 @@ async function pair(r:Recording,i:number,longSide:number){
     g.textAlign='center'
     g.fillText('No color frame',w/2,h/2)
   }
+  const mesh=positions?renderDepth(new View(f),positions,w,h):undefined
   const pixels=g.createImageData(w,h)
+  let valid=0,matched=0
   const far=r.info.options.maxDepth
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-    const z=depthAt(f,(x+.5)/w,(y+.5)/h)
+    const sensor=depthAt(f,(x+.5)/w,(y+.5)/h)
+    const model=mesh?.[y*w+x]??0
+    const z=layer==='mesh'?model:sensor
     const k=4*(y*w+x)
-    if(z>0 && Number.isFinite(z)){
+    if(layer==='delta'){
+      if(sensor>=.3 && sensor<=far){
+        valid++
+        if(!model)pixels.data.set(missing,k)
+        else if(model<sensor-.1)pixels.data.set(near,k)
+        else if(model>sensor+.1)pixels.data.set(behind,k)
+        else{pixels.data.set(match,k);matched++}
+      }
+    }else if(z>0 && Number.isFinite(z)){
       const t=Math.min(z/far,1)
       pixels.data[k]=255*(1-2*t)
       pixels.data[k+1]=230-190*t
@@ -44,8 +58,9 @@ async function pair(r:Recording,i:number,longSide:number){
     pixels.data[k+3]=255
   }
   g.putImageData(pixels,w,0)
-  return {c,f}
+  return {c,f,mesh,w,h,agreement:valid?Math.round(matched*100/valid):null}
 }
+const missing=[69,74,79],near=[255,127,83],behind=[88,153,255],match=[82,213,167]
 
 export async function overview(r:Recording){
   const indices=r.packets.flatMap((p,i)=>p.photo?[i]:[])
@@ -69,14 +84,28 @@ export async function overview(r:Recording){
   return new Promise<Blob|undefined>(resolve=>c.toBlob(b=>resolve(b??undefined),'image/jpeg',.9))
 }
 
-export function review(r:Recording){
+export function review(r:Recording,patches:Iterable<Patch>,pass:string){
   const dialog=document.querySelector<HTMLDialogElement>('#frames')!
   const seek=dialog.querySelector<HTMLInputElement>('#seek')!
   const canvas=dialog.querySelector('canvas')!
   const play=dialog.querySelector<HTMLButtonElement>('#play')!
   const details=dialog.querySelector('p')!
+  const parts=Array.from(patches,p=>p.positions)
+  const positions=new Float32Array(parts.reduce((n,a)=>n+a.length,0))
+  let offset=0
+  for(const a of parts){positions.set(a,offset);offset+=a.length}
+  const tabs=dialog.querySelectorAll<HTMLButtonElement>('[data-layer]')
+  dialog.querySelector<HTMLElement>('#comparison')!.hidden=!positions.length
+  let layer='sensor'
+  function select(name:string){
+    layer=name
+    for(const b of tabs)b.setAttribute('aria-pressed',String(b.dataset.layer===name))
+  }
+  select(layer)
+  for(const b of tabs)b.onclick=()=>{pause();select(b.dataset.layer!);show(+seek.value)}
   seek.max=String(r.length-1)
-  const first=r.images>1?r.packets.findIndex(p=>p.photo):0
+  const usable=r.packets.findIndex(p=>p.entry.validPixels!==0 && (!r.images || p.photo))
+  const first=usable>=0?usable:0
   let last=r.length-1
   if(r.images>1)while(last>0 && !r.packets[last].photo)last--
   let playing=false,generation=0,timer=0
@@ -88,7 +117,7 @@ export function review(r:Recording){
   async function show(i:number){
     const token=++generation
     const start=performance.now()
-    const {c,f}=await pair(r,i,720)
+    const {c,f,mesh,w,h,agreement}=await pair(r,i,512,layer==='sensor'?undefined:positions,layer)
     if(token!==generation || !dialog.open)return
     seek.value=String(i)
     canvas.width=c.width;canvas.height=c.height
@@ -96,12 +125,19 @@ export function review(r:Recording){
     dialog.querySelector('output')!.textContent='#'+i+' · '+((f.time-r.packets[0].entry.time)/1000).toFixed(2)+' s'
     const e=r.packets[i].entry
     const state=e.submitted?e.outcome?.state??'submitted':'skipped live'
-    const caption=f.width+'×'+f.height+' · '+state+' · Yellow near, blue ≥ '+r.info.options.maxDepth+' m, black missing. '
+    const legend=layer==='delta'?
+      (agreement===null?'No in-range depth':agreement+'% within 10 cm')+' · Mint within 10 cm, orange model nearer, blue farther, gray missing model. ':
+      'Yellow near, blue ≥ '+r.info.options.maxDepth+' m, black missing. '
+    const caption=(layer==='sensor'?f.width+'×'+f.height+' · Live '+state:pass)+' · '+legend
     details.textContent=caption+'Tap either image for depth.'
     canvas.onclick=ev=>{
       const rect=canvas.getBoundingClientRect()
-      const d=depthAt(f,(2*(ev.clientX-rect.left)/rect.width)%1,(ev.clientY-rect.top)/rect.height)
-      details.textContent=caption+(d>0 && Number.isFinite(d)?d.toFixed(3)+' m along camera Z':'Unknown depth')
+      const u=(2*(ev.clientX-rect.left)/rect.width)%1,v=(ev.clientY-rect.top)/rect.height
+      const d=depthAt(f,u,v)
+      const model=mesh?.[Math.floor(v*h)*w+Math.floor(u*w)]
+      const format=(z?:number)=>z && z>0 && Number.isFinite(z)?z.toFixed(3)+' m':'—'
+      details.textContent='Sensor '+format(d)+(mesh?' · Model '+format(model):'')+
+        (model && d>0 && Number.isFinite(d)?' · Δ '+((model-d)*100).toFixed(1)+' cm':'')
     }
     // Play paired frames at their real timestamps without flashing a blank
     // image between photos. Scrubbing still exposes every depth sample.
@@ -117,7 +153,11 @@ export function review(r:Recording){
     playing=true
     show(+seek.value>=last?first:+seek.value)
   }
-  dialog.onclose=()=>{generation++;pause();canvas.onclick=null}
+  dialog.onclose=()=>{
+    generation++;pause();canvas.onclick=play.onclick=seek.oninput=null
+    for(const b of tabs)b.onclick=null
+    dialog.onclose=null
+  }
   dialog.showModal()
   show(first)
 }

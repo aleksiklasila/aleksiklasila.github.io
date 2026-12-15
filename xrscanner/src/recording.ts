@@ -17,6 +17,9 @@ type Entry=Omit<Frame,'depth'> & {
 }
 export interface CaptureInfo {
   options: Options
+  build?:string
+  version?:string
+  previousPhotoPhase?:string
   created:string
   browser:string
   depthType?:string
@@ -108,7 +111,7 @@ export class Recording {
         suspect.push({...frame,deltaCm:Math.round((o.center-o.predicted)*1000)/10})
       if(o.vetoed)warnings.push({...frame,vetoed:o.vetoed})
     }
-    return {schema:'xrscanner/2',frames:this.length,photos:this.images,seconds:this.duration,
+    return {schema:'xrscanner/2',build:this.info.build,version:this.info.version,frames:this.length,photos:this.images,seconds:this.duration,
       truncated:this.info.truncated,failure:this.info.failure,settings:this.info.options,note:this.info.note,
       submitted,outcomes:Object.fromEntries(states),gapsOver250msOrInterruptions:withGaps,firstGaps:gaps,
       largestCenterDisagreements:suspect.sort((a,b)=>Math.abs(b.deltaCm)-Math.abs(a.deltaCm)).slice(0,6),

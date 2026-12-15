@@ -10,5 +10,5 @@ self.onmessage=({data}:{data:{start?:Options,frame?:Frame,demo?:number,interrupt
   const result=map.update(frame)
   const transfer:Transferable[]=result.patches.flatMap(p=>[p.positions.buffer,p.stats.buffer])
   if(result.points)transfer.push(result.points.buffer)
-  self.postMessage(result,{transfer})
+  self.postMessage({...result,build:__SCANNER_BUILD__},{transfer})
 }

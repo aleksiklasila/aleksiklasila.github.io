@@ -4,15 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101416">
-  <title>XR Scanner</title>
+  <title>XR Scanner v0.0.4</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="./style.css">
-  <script type="module" src="./build/app.js"></script>
+  <link rel="stylesheet" href="./style.css?v=ec6695d4e1">
+  <script type="module" src="./build/app.js?v=ec6695d4e1"></script>
 </head>
 <body>
 <header>
   <span class="logo"><svg viewBox="0 0 32 32"><path d="M3 10V4h6m14 0h6v6m0 12v6h-6M9 28H3v-6"/><path d="m16 7 8 4.5v9L16 25l-8-4.5v-9zm-8 4.5 8 4.6 8-4.6M16 16v9"/></svg></span>
-  <h1>XR Scanner</h1>
+  <h1>XR Scanner <span id="version"></span></h1>
   <span id="capability" class="muted"></span>
   <div class="actions">
     <button id="options" title="Capture settings and replay" aria-label="Capture settings and replay" data-icon="settings"></button>
@@ -54,6 +54,7 @@
       <option value="rgb">Model + depth, poses &amp; photos</option>
       <option value="depth">Model + depth &amp; poses</option>
     </select>
+    <p id="buildId"></p>
     <p id="privacy">Select test data before tapping Record.</p>
     <input id="file" type="file" accept=".xrscan,.zip,application/zip" hidden>
     <div id="testDetails" hidden>
@@ -94,6 +95,11 @@
 </dialog>
 <dialog id="frames">
   <div class="row"><h3>Camera &amp; depth</h3><button class="square" data-icon="close" data-close aria-label="Close frames"></button></div>
+  <div class="tabs" id="comparison" aria-label="Compare frame with">
+    <button data-layer="sensor">Depth</button>
+    <button data-layer="mesh">Model</button>
+    <button data-layer="delta">Difference</button>
+  </div>
   <canvas id="pair"></canvas>
   <div class="row"><button id="play">Play</button><input id="seek" type="range" min="0" value="0" aria-label="Frame"><output id="stamp"></output></div>
   <p id="frameDetails"></p>

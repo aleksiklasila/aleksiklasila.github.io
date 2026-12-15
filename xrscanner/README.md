@@ -4,7 +4,9 @@ The static site in this directory reconstructs a triangle mesh from WebXR depth 
 
 ## Run the site
 
-Serve `index.html`, `style.css` and the entire `build/` directory together. They work under a subpath such as `/xrscanner/`. The compiled files are included for static hosting. Rebuild them after changing TypeScript. Processing stays local. Only the optional photo recording mode requests raw camera access.
+Serve `index.html`, `style.css` and the entire `build/` directory together. They work under a subpath such as `/xrscanner/`. The compiled files are included for static hosting. Rebuild them after changing TypeScript, HTML or CSS. The header and browser tab show the running version. Under **Test recording**, the build ID identifies the exact client. New recordings and measurement reports include both values.
+
+`npm run build` advances the patch version when the deployable content changes. Identical builds keep the same number. Include `index.html`, `build/version.json` and the compiled files in the same commit. The app, worker, shared code and styles use matching cache keys. If a browser still shows an old version after deployment, reload the page after saving your recording. Processing stays local. Only the optional photo recording mode requests raw camera access.
 
 For development use Node 24 and npm. Run `npm ci`, `npm run build`, `npm test`, `npm run benchmark` and `npm start`. The development server listens on [this computer](http://127.0.0.1:4173/xrscanner/) only. You can choose a port with `node serve.mjs 4174`.
 
@@ -18,7 +20,7 @@ For capture, open the site over HTTPS in Android Chrome on a device with Google 
 4. Tap **Mark pass** after the first sweep. If you skip this, the app keeps an early snapshot automatically once it has at least eight accepted views and a mesh. Move around the box and back to the starting corner. Check whether the edge appears twice. Toggle the overlay to see the camera clearly.
 5. Tap **Stop**. In the viewer, choose **Measure distance**, zoom in and tap two identifiable corners. Enter the taped width in centimeters. Check the same span in **First pass** and **Latest**, picking the corners again. The reference value never calibrates or changes the model. Repeat each pick to estimate user placement error.
 6. **Points** shows the accumulated mesh vertices. **Raw** shows samples from the most recent integrated depth frame. **Support** colors the mesh by accumulated view count. A large count or small spread can coexist with a systematic error. Look for missing chair legs, closed gaps and false geometry as well as dimension errors.
-7. Check **Frames** before leaving. Play or scrub the timestamped photos alongside the depth map. Tap the same feature in either image to look up its raw depth. Check that the top of the chair is at the same end of both images. Record actual dimensions, phone model and visible problems under **Scene notes**. Tap **Save ZIP** while the recording is still open. The GLB and stand-alone measurement report have separate download buttons.
+7. Check **Frames** before leaving. Play or scrub the timestamped photos alongside the depth map. **Depth** shows the WebXR input. **Model** renders the selected mesh from the recorded camera position. **Difference** shows where the mesh is within 10 cm of sensor depth in mint, nearer in orange and farther in blue. Gray indicates missing geometry and black indicates missing or out-of-range sensor data. Tap either image to see the distances and signed difference. A replay in progress uses a snapshot taken when Frames opens. The frame comparison includes views used to reconstruct the model. For independent input frames use the withheld-view check below. Check that the top of the chair is at the same end of both images. Record actual dimensions, phone model and visible problems under **Scene notes**. Tap **Save ZIP** while the recording is still open. The GLB and stand-alone measurement report have separate download buttons.
 8. On a laptop select **Open file** and choose the original ZIP or a legacy XRD1 `.xrscan`. Opening restores the recorded settings for a ZIP. After the first run, change the fusion method in settings and tap **Replay**. **Loop replay** repeats reconstruction with a fresh map on every pass. **Stop replay** freezes the current partial result. The frame viewer follows recorded time independently of reconstruction speed.
 
 The report records signed length errors, endpoint coordinates, local depth disagreement, view counts, update latency, and pairs of center depths. The WebXR sampling check compares direct buffer reads with the browser's lookup at nine locations. That check can reveal indexing or unit errors. It cannot verify the sensor's physical accuracy.
@@ -28,7 +30,7 @@ The report records signed length errors, endpoint coordinates, local depth disag
 For the stool test, make one 20–40 second sweep across the top, both front legs and the gap under the seat. Move sideways, descend slowly and return to your first angle. Include some surrounding clutter. Keep the object still. A taped seat width and height make the capture much more useful for checking scale. No floor selection or manual calibration is required.
 
 - Recording samples at most about 10 times a second when the browser supplies valid poses and depth. The ZIP retains the original WebXR depth bytes including unknowns and values outside the chosen mapping range. This is the data exposed to the app, which may already have been smoothed by the device.
-- **Model + depth, poses & photos** requires [WebXR camera access](https://immersive-web.github.io/raw-camera-access/). The camera samples at up to four JPEGs per second, with a 512 px long edge and no audio. Only one photo can be in flight. Playback follows the paired images and their timestamps. Scrubbing can inspect every depth frame. Each photo and its paired depth use the same XR frame. Physical sensor latency and calibration may still differ.
+- **Model + depth, poses & photos** requires [WebXR camera access](https://immersive-web.github.io/raw-camera-access/). Once positive depth arrives, the camera samples at up to four JPEGs per second, with a 512 px long edge and no audio. Only one photo can be in flight. Playback follows the paired images and their timestamps. Scrubbing can inspect every depth frame. Each photo and its paired depth use the same XR frame. Physical sensor latency and calibration may still differ.
 - Photo sessions use a single WebGL base layer and async pixel readback. This avoids a path implicated in [Android camera crashes](https://github.com/mrdoob/three.js/issues/33404). Camera setup, readback and JPEG failures stop recording with an error. Any partial ZIP records the reason in `info.failure`. If the browser kills the tab, reload the same tab to check the last phase stored in session storage. That diagnostic contains no photos or depth and depends on the browser preserving the tab's storage.
 - The buffer holds up to 192 MiB of sample data or 2,400 frames. **Full** means only the beginning of the scan was saved. Depth-only mapping can continue after that. Photo mode stops at the limit. If the mesh reaches its own limit first, a test recording can continue collecting frames. Save before closing or reloading. The buffer is temporary and creating the ZIP uses additional memory.
 - Keep recordings outside the public site tree. They can contain identifying images, room geometry, motion, browser information and private notes. Review before sharing. The app does not upload them.
@@ -56,14 +58,37 @@ The third command skips every seventh input during fusion and renders the final 
 - Absolute error percentiles cover rays that hit the mesh. No intersections give null errors. `worstFrames` ranks low agreement for inspection.
 - Adjacent phone depth frames can share systematic errors and smoothing. This test measures internal consistency. Independent physical dimensions are still needed to check scale. Compare methods with the same offset and settings. Omit `--holdout` when exporting the complete model.
 
+### Check a reconstruction against photo features
+
+For a local, trusted ZIP with photos, install NumPy and OpenCV in a Python 3.11+ environment. This optional diagnostic runs on the laptop. The scanner uses the same live geometry pipeline with or without photos.
+
+```sh
+python -m pip install numpy opencv-python-headless
+python tools/photo_tracks.py recording.zip tracks.json
+node tools/replay.mjs recording.zip --method=multi --tracks=tracks.json
+```
+
+Keep the output under `tests/export/` with the recording. The extractor creates a new file and refuses to overwrite an existing one. The replay tool checks the ZIP's SHA-256 against the track file before evaluation. Each sample stores the middle photo's pixel coordinates measured from the top left and the triangulated camera-axis depth in meters.
+
+The extractor matches SIFT features around a three-photo cycle using up to three neighboring photos on either side. It estimates each point using only images, recorded poses and projection matrices. All three cameras must see it in front of them. The outer rays must span at least 6 degrees and all three reprojection errors must be under 1.25 pixels. The widest surviving angle wins per middle pixel.
+
+`results[].photos` compares the raw sensor and the final mesh against the same sparse references. Frames without any usable sensor readings are excluded. Individual missing samples still count against agreement. Photo evaluation uses all qualifying photos, even with `--holdout`, which applies to depth fusion and the separate withheld-depth metric. These samples favor textured surfaces, can repeat the same feature and share pose errors with the mesh. They cannot establish true scale or guarantee quality on blank walls.
+
 ## How it works
 
 - `src/frame.ts` copies depth within the XR frame, applies the browser's coordinate transform, and handles legacy recordings. `src/recording.ts` manages the ZIP, with photo capture in `src/camera.ts` and previews in `src/review.ts`.
-- `src/fusion.ts` holds a sparse grid of 8 × 8 × 8 sample blocks. It integrates signed distances near surfaces and meshes changed cells with Marching Cubes. Several reliable observations through a candidate can clear it. Multi-view mode withholds suspicious far returns when at least two recent views show a nearer surface across the current line of sight. Two supporting views can restore them. The clearing threshold ranges from two to ten unobstructed contradictions depending on prior view support. It keeps four unmasked observations so real openings can reappear. A persistent sensor bias can still become geometry.
+- `src/fusion.ts` holds a sparse grid of 8 × 8 × 8 sample blocks. It integrates signed distances near surfaces and meshes changed cells with Marching Cubes. On continuous surfaces the camera-facing side gets a slightly wider band of low-weight positive distances. The band behind the surface stays narrow to preserve thin structures.
+- Multi-view mode checks four recent unmasked views. It withholds suspicious far returns when two views show a nearer surface across the current line of sight. It also checks for false foreground in previously empty space, even before a block exists. Two agreeing views resolve conflicts. For foreground, a repeat within 15 mm in the most recent view can start accumulating evidence sooner. Existing surfaces take three to twelve unobstructed contradictions to clear depending on prior support. Persistent bias can still become geometry.
 - `src/worker.ts` isolates reconstruction. The app skips incoming work while busy. Stop freezes the latest completed mesh. Saving a GLB only serializes that geometry.
 - `src/viewer.ts`, `src/model.ts` and `src/app.ts` handle presentation, picking, file export, recording and replay.
 - `tests/benchmark.mjs` compares two methods on identical, deterministic simulated depth frames. The camera poses are exact. The benchmark excludes phantom geometry from wall error and reports phantom vertices separately so a low error cannot hide them.
 - `tests/stool.test.mjs` injects a three-frame depth error through a synthetic seat and checks both the empty region and retained surfaces. The scene is inspired by the phone video. Its dimensions and poses are simulated.
+
+### Method selection
+
+The visibility checks adapt the distinction between support, occlusion and free space in [V-FUSE](https://openaccess.thecvf.com/content/ICCV2023/papers/Burgdorfer_V-FUSE_Volumetric_Depth_Map_Fusion_with_Long-Range_Constraints_ICCV_2023_paper.pdf) to a small rolling window with deterministic rules. In local phone replays, widening both sides of the distance band increased false foreground. Rejecting discontinuities outright removed too much geometry. The selected rule keeps the original four-view memory window and does not require inference or a processing pass after Stop.
+
+For a future image-assisted path, [MetricTrail](https://arxiv.org/abs/2611.07555) explores local optimization with metric depth and image correspondences. The photo check provides a way to test such corrections. Its reference features would need to be held out from any image-based fusion experiment.
 
 ## Limits of this build
 

@@ -67,7 +67,7 @@ function smooth(depth:Float32Array,w:number,h:number){
 // candidate world points with the last distinct views before integrating
 // them OR using them to erase foreground. Keep unmasked history so that a
 // genuine disocclusion or a moved object can quickly earn support.
-function checkVisibility(view:View,depth:Float32Array,history:View[],far:number){
+function checkVisibility(view:View,depth:Float32Array,history:View[],far:number,confirmed:Uint8Array){
   if(history.length<2)return 0
   const p=new Vector3(),q=new Vector3()
   const origins=history.map(prev=>view.origin.clone().applyMatrix4(prev.toCamera))
@@ -77,7 +77,7 @@ function checkVisibility(view:View,depth:Float32Array,history:View[],far:number)
     const d=depth[i]
     if(!inside(d,far))continue
     view.point(i%w,Math.floor(i/w),d,p)
-    let nearer=0,agree=0
+    let nearer=0,agree=0,clear=0,repeat=false
     for(let j=0;j<history.length;j++){
       const prev=history[j]
       q.copy(p).applyMatrix4(prev.toCamera)
@@ -87,10 +87,15 @@ function checkVisibility(view:View,depth:Float32Array,history:View[],far:number)
       const {depth:a,width:b}=prev.f
       const z=a[k]
       if(!inside(z,far))continue
-      const tol=Math.max(.055,.04*z)
-      if(Math.abs(z+q.z)<tol){
+      const tol=Math.max(.04,.03*z)
+      const error=z+q.z
+      if(error>tol){
+        // A prior ray passed through the proposed foreground into free space.
+        clear++
+      }else if(Math.abs(error)<tol){
+        if(j===0 && Math.abs(error)<.015)repeat=true
         if(++agree>=2)break
-      }else if(z+q.z < -tol && k>=b && k<a.length-b && k%b!==0 && k%b!==b-1 &&
+      }else if(error < -tol && k>=b && k<a.length-b && k%b!==0 && k%b!==b-1 &&
         Math.abs(a[k-1]-z)<tol && Math.abs(a[k+1]-z)<tol &&
         Math.abs(a[k-b]-z)<tol && Math.abs(a[k+b]-z)<tol){
         // A sideways step may reveal a leg or the floor around an edge.
@@ -103,7 +108,10 @@ function checkVisibility(view:View,depth:Float32Array,history:View[],far:number)
         if(hit>=0 && Math.abs(a[hit]-z)<tol)nearer++
       }
     }
-    if(nearer>=2 && agree<2){depth[i]=0;vetoed++}
+    // Let a precise repeat in the most recent view start accumulating
+    // evidence again. Avoid charging the voxel's empty-space penalty twice.
+    if(repeat && clear>=2)confirmed[i]=1
+    if(agree<2 && (nearer>=2 || (clear>=2 && !repeat))){depth[i]=0;vetoed++}
   }
   return vetoed
 }
@@ -300,8 +308,9 @@ export class Fusion {
     const depth=robust?smooth(f.depth,w,h):f.depth
 
     let vetoed=0
-    if(multi){
-      vetoed=checkVisibility(view,depth,this.history,maxDepth)
+    const confirmed=multi?new Uint8Array(depth.length):undefined
+    if(confirmed){
+      vetoed=checkVisibility(view,depth,this.history,maxDepth,confirmed)
       this.history.unshift(view)
       if(this.history.length>4)this.history.pop()
     }
@@ -364,23 +373,34 @@ export class Fusion {
         if(!inside(d,maxDepth))continue
         const residual=d+z
         if(residual < -band)continue
-        if(residual>band && (!robust||!s))continue
+        if(residual>band && (!robust || (!s && !multi)))continue
         const threshold=Math.max(.06,d*.04)
         const edge=idx<w || idx>=w*(h-1) || idx%w===0 || idx%w===w-1 ||
           Math.abs(depth[idx-1]-d)>threshold || Math.abs(depth[idx+1]-d)>threshold ||
           Math.abs(depth[idx-w]-d)>threshold || Math.abs(depth[idx+w]-d)>threshold
-        if(residual>band){
-          // Reject weak foreground quickly. A patch supported by many
-          // distinct views can survive a short run of depth leaks.
-          const required=multi?Math.min(10,Math.max(2,.65*s)):3
+        // Extend only the camera-facing side of the band on continuous
+        // patches. A weak, capped positive sample can close a gap without
+        // adding negative evidence behind thin objects or across edges.
+        if(residual>band && (!multi || edge || residual>band*1.5)){
+          // Remember repeated clear lines of sight even before a surface
+          // forms. Only active blocks are visited for unsupported samples.
+          if(!s){
+            if(!edge && residual>.08)b.misses[i]=Math.min(3,b.misses[i]+1)
+            continue
+          }
+          const required=multi?Math.min(12,Math.max(3,.8*s)):3
           const margin=threshold*(multi?.25:.5)
           if(!edge && residual>band+margin && ++b.misses[i]>=required){
             b.support[i]=0; b.weight[i]=0; b.variance[i]=0; b.distance[i]=0; changed=true
           }
           continue
         }
-        const delta=residual-b.distance[i]
-        const reliability=robust ? (edge?.28:1)/(1+.18*d*d)/(1+(s?Math.abs(delta)/band:0)) : 1
+        // A new return in previously empty space needs one extra view.
+        // Consume the prior so a real surface can still establish itself.
+        if(multi && !s && b.misses[i]>=3 && !confirmed?.[idx]){b.misses[i]=0;continue}
+        const delta=Math.min(residual,band)-b.distance[i]
+        const reliability=residual>band ? .15 :
+          robust ? (edge?.28:1)/(1+.18*d*d)/(1+(s?Math.abs(delta)/band:0)) : 1
         const weight=b.weight[i]+reliability
         const alpha=reliability/weight
         b.distance[i]+=alpha*delta

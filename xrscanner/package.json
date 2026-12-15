@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit && esbuild src/app.ts src/worker.ts --bundle --splitting --format=esm --minify --target=es2022 --outdir=build --chunk-names=shared-[name]",
+    "build": "tsc --noEmit && node build.mjs",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
     "benchmark": "node --experimental-strip-types tests/benchmark.mjs",
     "start": "node serve.mjs"

@@ -151,3 +151,34 @@ test('one depth disagreement with continuous pose does not lock out later frames
   assert.equal(map.update(scan(11)).state,'ok')
   assert.equal(map.views,7)
 })
+
+test('a surface in previously clear space needs another observation to appear',()=>{
+  const map=new Fusion(defaults),t=track(map)
+  // Place both surfaces in the same set of active blocks.
+  const background=[-.6,-.5,-1.62,.6,.5,-1.58]
+  const foreground=[-.18,-.18,-1.49,.18,.18,-1.47]
+  for(let i=0;i<4;i++)t.add(scan(i,[background]))
+  for(let i=4;i<6;i++)t.add(scan(i,[background,foreground]))
+  assert.equal(t.count(-1.47),0)
+  t.add(scan(6,[background,foreground]))
+  assert.ok(t.count(-1.47)>100)
+})
+
+test('clear rays protect unallocated space from two false foreground frames',()=>{
+  const object=[-.18,-.18,-1.34,.18,.18,-1.3]
+  // The wall and object are in disjoint blocks. Evidence from previous
+  // camera views must protect space without allocating the whole frustum.
+  for(const consistency of [false,true]){
+    const t=track(new Fusion({...defaults,consistency}))
+    for(let i=0;i<4;i++)t.add(scan(i))
+    const first=t.add(scan(4,[wall,object]))
+    t.add(scan(5,[wall,object]))
+    if(consistency){
+      assert.ok(first.vetoed>100)
+      assert.equal(t.count(-1.3),0)
+    }else assert.ok(t.count(-1.3)>100)
+    t.add(scan(6,[wall,object]))
+    assert.ok(t.count(-1.3)>100)
+    assert.ok(t.count(-2)>1000)
+  }
+})

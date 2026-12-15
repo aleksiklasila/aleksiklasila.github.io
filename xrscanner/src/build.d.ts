@@ -1,0 +1,2 @@
+declare const __SCANNER_BUILD__:string
+declare const __SCANNER_VERSION__:string
