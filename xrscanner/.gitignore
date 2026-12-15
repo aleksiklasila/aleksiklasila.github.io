@@ -1,2 +1,4 @@
 node_modules/
 *.xrscan
+.video-tools/
+*.zip

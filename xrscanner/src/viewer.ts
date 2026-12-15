@@ -13,6 +13,7 @@ export class Viewer {
   guides=new T.Group()
   grid=new T.GridHelper(40,200,0x598589,0x537078)
   cloud=new T.Points(new T.BufferGeometry(),new T.PointsMaterial({color:0x8bf5d6,size:.008}))
+  fused=new T.Group()
   mat=new T.MeshStandardMaterial({color:0x75d9bf,side:T.DoubleSide,flatShading:true,roughness:.86})
   proof=new T.MeshBasicMaterial({side:T.DoubleSide,vertexColors:true})
   mode='mesh'
@@ -44,7 +45,7 @@ export class Viewer {
     this.grid.material.opacity=.19
     this.grid.material.depthWrite=false
     this.scene.fog=new T.FogExp2(0x111a20,.11)
-    this.scene.add(this.group,this.grid,this.cloud,this.guides,key,rim,new T.HemisphereLight(0xebffff,0x48677f,1.8))
+    this.scene.add(this.group,this.fused,this.grid,this.cloud,this.guides,key,rim,new T.HemisphereLight(0xebffff,0x48677f,1.8))
     this.cloud.visible=false
     r.xr.setReferenceSpaceType('local')
     let down=new T.Vector2()
@@ -111,6 +112,7 @@ export class Viewer {
   clear(){
     for(const mesh of this.groups.values())mesh.geometry.dispose()
     this.group.clear()
+    this.fused.clear()
     this.groups.clear()
     this.buckets.clear()
     this.cloud.geometry.dispose()
@@ -152,9 +154,14 @@ export class Viewer {
   }
   display(mode:string){
     this.mode=mode
-    this.cloud.visible=mode==='points'
-    this.group.visible=mode!=='points'
+    this.cloud.visible=mode==='raw'
+    this.fused.visible=mode==='points'
+    if(!this.live)this.group.visible=mode!=='points' && mode!=='raw'
+    this.fused.clear()
     if(mode==='points'){
+      for(const mesh of this.groups.values())this.fused.add(new T.Points(mesh.geometry,this.cloud.material))
+    }
+    if(mode==='raw'){
       this.cloud.geometry.dispose()
       this.cloud.geometry=new T.BufferGeometry()
       if(this.samplePoints)this.cloud.geometry.setAttribute('position',new T.BufferAttribute(this.samplePoints,3))

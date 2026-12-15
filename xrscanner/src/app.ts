@@ -1,6 +1,9 @@
 import {Viewer,type Pick} from './viewer.ts'
-import {checkSampling,compare,decodeFrames,encodeFrames,readFrame,type Frame} from './frame.ts'
+import {checkSampling,compare,readFrame} from './frame.ts'
 import type {Patch,Result,Options} from './fusion.ts'
+import {Recording} from './recording.ts'
+import {CameraRecorder,cameraOf} from './camera.ts'
+import {review,overview} from './review.ts'
 import {demoCount} from './demo.ts'
 import {exportModel} from './model.ts'
 
@@ -44,7 +47,18 @@ function initialize(){
 const viewer=initialize()
 let session:XRSession|undefined, worker:Worker|undefined
 let source:'demo'|'live'|'replay'='demo'
-let options:Options, frames:Frame[]=[], bytes=0, capped=false
+let options:Options, capture:Recording|undefined, camera:CameraRecorder|undefined
+let interrupted=false, paused=false, submitted=-1, saving=false
+const testMode=()=>input('captureMode').value
+input('captureMode').onchange=()=>{
+  text('privacy',testMode()==='off'?'Select test data before tapping Record.':
+    (testMode()==='rgb'?'Saves camera images when available. No audio. ':'Depth and motion only. ')+
+    'Up to 192 MiB locally. Save the ZIP before leaving.')
+}
+function status(){
+  if(!capture)return ''
+  return (capture.info.truncated?'Full · ':'')+capture.length+' frames · '+capture.images+' photos · '+(capture.bytes/1024**2).toFixed(1)+' MiB'
+}
 let running=false, busy=false, frameIndex=0, start=0, lastSample=0, lastPose=0, lost=false
 let drops=0, resolution='', referenceSpace:XRReferenceSpace|undefined, manuallyMarked=false
 let result:Result|undefined, samples:Float32Array|undefined
@@ -63,7 +77,7 @@ let mode='mesh'
 const current=()=>early && first? first:{map,views:result?.views??0,triangles:result?.triangles??0,samples}
 const isSupported=async()=>!!navigator.xr && await navigator.xr.isSessionSupported('immersive-ar').catch(()=>false)
 isSupported().then(ok=>text('capability',ok?'AR available':'Viewer mode'))
-const guide=()=>mode==='points'?'Single depth frame · Original samples':mode==='support'?'View count shows support, not accuracy':'Drag to orbit · Pinch or scroll to zoom'
+const guide=()=>mode==='raw'?'Single depth frame · Original samples':mode==='points'?'Fused surface points':mode==='support'?'View count shows support, not accuracy':'Drag to orbit · Pinch or scroll to zoom'
 const p95=()=>latency.length?[...latency].sort((a,b)=>a-b)[Math.ceil(latency.length*.95)-1]:0
 function metrics(){
   const s=current()
@@ -75,8 +89,15 @@ function metrics(){
   disable('measure',running||!s.triangles)
   disable('export',running||!s.triangles)
   disable('report',running||!result)
-  disable('replay',running || (source!=='demo' && !frames.length))
-  disable('save',!frames.length)
+  disable('replay',saving || running || (source!=='demo' && !capture?.length))
+  disable('save',saving || !capture?.length)
+  disable('open',saving)
+  disable('demo',saving)
+  disable('note',saving)
+  disable('record',saving)
+  $('testDetails').hidden=!capture?.length || source==='live' && running
+  $('halt').hidden=source!=='replay'||!running
+  text('captureInfo',status())
   $('early').setAttribute('aria-pressed',String(early))
   $('latest').setAttribute('aria-pressed',String(!early))
 }
@@ -131,7 +152,7 @@ viewer.onPick=pick=>{
 }
 function display(value:string){
   mode=value
-  if(mode==='points')measuring(false)
+  if(mode==='points'||mode==='raw')measuring(false)
   viewer.display(mode)
   $('legend').hidden=mode!=='support'
   for(const btn of document.querySelectorAll<HTMLElement>('[data-mode]'))btn.setAttribute('aria-pressed',String(btn.dataset.mode===mode))
@@ -139,7 +160,7 @@ function display(value:string){
 }
 document.querySelectorAll<HTMLElement>('[data-mode]').forEach(btn=>btn.onclick=()=>display(btn.dataset.mode!))
 $('measure').onclick=()=>{
-  if(mode==='points')display('mesh')
+  if(mode==='points'||mode==='raw')display('mesh')
   measuring(!viewer.measuring)
 }
 $('clear').onclick=()=>{readings=[];input('reference').value='';measuring(false)}
@@ -158,15 +179,18 @@ function snapshot(){
 }
 $('snapshot').onclick=()=>{
   snapshot()
+  if(capture?.length)capture.info.markMs=currentTime-capture.packets[0].entry.time
   manuallyMarked=true
   text('snapshot','Marked ✓')
   disable('snapshot')
 }
 
-function interrupt(){
-  if(!running || source!=='live' || lost)return
+function interrupt(reason='pose unavailable'){
+  if(!running || source!=='live' || interrupted)return
   lost=true
-  droppedPause=true
+  capture?.info.interruptions.push({time:performance.now(),reason})
+  interrupted=true
+  droppedPause=busy
   worker?.postMessage({interrupt:true})
   text('tracking','Tracking paused · Return to a familiar corner')
   text('depth','—')
@@ -176,6 +200,8 @@ function finish(reason?:string){
   worker?.terminate()
   worker=undefined
   busy=false
+  camera?.dispose()
+  camera=undefined
   $('overlay').hidden=true
   $('progress').hidden=true
   viewer.setLive(false)
@@ -184,10 +210,17 @@ function finish(reason?:string){
   viewer.fit()
   metrics()
   reviewReady=true
-  if(source==='live')unsaved=!!map.size||!!frames.length
+  if(source==='live'){
+    unsaved=!!map.size||!!capture?.length
+    if(capture){
+      capture.info.diagnostics=report()
+      const done=capture
+      Promise.all(done.packets.map(p=>p.pending)).then(()=>{if(done===capture)metrics()})
+    }
+  }
   const detail=source==='demo'?'Synthetic scan · Seat width 58 cm, seat height 49 cm.':'Depth '+resolution+' · '+drops+' skipped · '+p95().toFixed(0)+' ms p95 update.'
   const warning=sampling.compared && sampling.mismatches/sampling.compared>.1?' Depth lookup disagrees with WebXR. Check the report before trusting measurements.':''
-  text('info',detail+warning+(capped?' Replay buffer full. Only initial frames retained.':''))
+  text('info',detail+warning+(capture?.info.truncated?' Test buffer full. Only initial frames retained.':''))
   text('hint',reason || (map.size?guide():'No confirmed surfaces. Move slowly across the scene and try again.'))
 }
 function stop(reason?:string){
@@ -200,19 +233,34 @@ function stop(reason?:string){
   }else finish(reason)
 }
 let endMessage:string|undefined
-function tickReplay(){
+async function tickReplay(){
   if(!running || !worker)return
-  const count=source==='demo'?demoCount:frames.length
-  if(frameIndex===count){finish();return}
-  sent=performance.now()
-  currentTime=source==='demo'?frameIndex*100:frames[frameIndex].time
-  worker.postMessage(source==='demo'?{demo:frameIndex}:{frame:frames[frameIndex]})
-  frameIndex++
-  ;($('progress').firstElementChild as HTMLElement).style.width=100*frameIndex/count+'%'
+  const active=worker
+  const count=source==='demo'?demoCount:capture!.length
+  if(frameIndex===count){
+    if(source==='replay' && input('loop').checked){
+      window.setTimeout(()=>{if(worker===active && running)begin('replay')},500)
+    }else finish()
+    return
+  }
+  try{
+    const frame=source==='demo'?undefined:await capture!.frame(frameIndex)
+    if(active!==worker||!running)return
+    sent=performance.now()
+    currentTime=frame?.time??frameIndex*100
+    if(frame)active.postMessage({frame},[frame.depth.buffer])
+    else active.postMessage({demo:frameIndex})
+    frameIndex++
+    ;($('progress').firstElementChild as HTMLElement).style.width=100*frameIndex/count+'%'
+  }catch(e){if(active===worker)stop('Replay failed. '+String(e))}
 }
 function received(r:Result){
   if(!running)return
   busy=false
+  if(source==='live' && capture && submitted>=0){
+    const {state,views,triangles,center,predicted,vetoed}=r
+    capture.packets[submitted].entry.outcome={state,views,triangles,center,predicted,vetoed}
+  }
   if(source==='live' && lost && !droppedPause && r.state==='ok')lost=false
   if(source==='live' && r.state!=='limit' && (droppedPause || r.state==='lost' || lost)){
     droppedPause=false
@@ -237,6 +285,11 @@ function received(r:Result){
   if(r.patches.length || r.points)viewer.update(r.patches,r.points)
   latency.push(performance.now()-sent)
   if(!first && r.triangles && r.views>=8)snapshot()
+  if(r.state==='limit' && source==='live' && capture && !capture.info.truncated){
+    paused=true
+    text('tracking','Model full · Still recording test data')
+    return
+  }
   if(r.state==='limit'){stop('Scan limit reached. Your last complete mesh is ready to export.');return}
   if(source==='live'){
     text('depth',r.center>0?'Depth '+r.center.toFixed(2)+' m'+(r.predicted?' · Map '+r.predicted.toFixed(2)+' m':''):'—')
@@ -257,7 +310,7 @@ function begin(type:typeof source,initial=false){
   active.onmessage=e=>{if(worker===active)received(e.data)}
   active.onerror=e=>{if(worker===active)stop('Reconstruction failed. '+e.message)}
   source=type
-  options={cell:initial ? .015 : Number(input('resolution').value),maxDepth:Number(input('distance').value),robust:input('algorithm').value==='robust'}
+  options={cell:initial ? .015 : Number(input('resolution').value),maxDepth:Number(input('distance').value),robust:input('algorithm').value!=='simple',consistency:input('algorithm').value==='robust'}
   worker.postMessage({start:options})
   running=true
   lost=busy=early=droppedPause=reviewReady=manuallyMarked=false
@@ -265,17 +318,30 @@ function begin(type:typeof source,initial=false){
   pending.clear()
   viewer.clear()
   first=samples=result=undefined
-  frameIndex=lastSample=drops=bytes=captureFPS=fpsFrames=0
+  frameIndex=lastSample=drops=captureFPS=fpsFrames=0
   lastPose=start=fpsTime=performance.now()
-  capped=false
+  interrupted=paused=false
+  submitted=-1
   latency=[]
   probes=[]
   sampling={compared:0,mismatches:0,maxDeltaM:0}
-  resolution=type==='demo'?'128×112':type==='replay'?frames[0].width+'×'+frames[0].height:''
+  resolution=type==='demo'?'128×112':type==='replay'?capture!.packets[0].entry.width+'×'+capture!.packets[0].entry.height:''
   readings=[]
   endMessage=undefined
   input('reference').value=''
-  if(type!=='replay')frames=[]
+  if(type!=='replay'){
+    capture=undefined
+    input('loop').checked=false
+  }
+  if(type==='live' && testMode()!=='off'){
+    capture=new Recording({options,created:new Date().toISOString(),browser:navigator.userAgent,
+      depthType:(session as XRSession & {depthType?:string}).depthType,requestedColor:testMode()==='rgb',
+      interruptions:[],truncated:false})
+    if(testMode()==='rgb')camera=new CameraRecorder()
+  }
+  input('note').value=capture?.info.note??''
+  $('testStatus').hidden=type!=='live'||!capture
+  text('testStatus',camera?'Waiting for camera and depth':'Recording depth only')
   display('mesh')
   measuring(false)
   metrics()
@@ -302,23 +368,25 @@ function xrFrame(time:number,frame:XRFrame){
     captureFPS=Math.round(fpsFrames*1000/(now-fpsTime));fpsFrames=0;fpsTime=now
     text('time',new Date(now-start).toISOString().slice(14,19))
   }
-  if(session.visibilityState!=='visible'){interrupt();return}
+  if(session.visibilityState!=='visible'){interrupt('hidden');return}
   const pose=frame.getViewerPose(referenceSpace)
   if(!pose || pose.emulatedPosition || !pose.views[0]){interrupt();return}
   if(now-lastSample<95)return
   lastSample=now
-  if(busy){drops++;return}
+  if(busy || paused){
+    drops++
+    if(!capture || capture.info.truncated)return
+  }
   const view=pose.views[0]
   const depth=frame.getDepthInformation(view)
   if(!depth){
-    if(now-lastPose>800 && result?.triangles)interrupt()
+    if(now-lastPose>800 && result?.triangles)interrupt('depth unavailable')
     else if(!lost)text('tracking','Waiting for depth · Move slowly sideways')
     text('depth','—')
     return
   }
   lastPose=now
   const f=readFrame(time,view,depth,session.depthDataFormat)
-  currentTime=time
   if(frameIndex++%10===0 && typeof depth.getDepthInMeters==='function'){
     const check=checkSampling(f,depth)
     sampling.compared+=check.compared
@@ -326,13 +394,25 @@ function xrFrame(time:number,frame:XRFrame){
     sampling.maxDeltaM=Math.max(sampling.maxDeltaM,check.maxDeltaM)
   }
   resolution=f.width+'×'+f.height
-  if(droppedPause)f.interrupted=true
-  if(input('retain').checked){
-    if(bytes+f.depth.byteLength<=40*1024**2 && frames.length<500){
-      bytes+=f.depth.byteLength
-      frames.push({...f,depth:f.depth.slice()})
-    }else capped=true
-  }
+  if(interrupted){f.interrupted=true;interrupted=false}
+  if(capture && !capture.info.truncated){
+    let photo:Promise<Blob|null>|undefined,cameraSize:number[]|undefined
+    if(camera)try{
+      const c=cameraOf(view)
+      if(c){
+        cameraSize=[c.width,c.height]
+        photo=camera.capture(viewer.renderer,c)
+      }
+    }catch{camera.dispose();camera=undefined}
+    const index=capture.length
+    capture.append(f,depth.data,session.depthDataFormat??'luminance-alpha',depth.rawValueToMeters,
+      !busy&&!paused,photo,cameraSize,screen.orientation?.angle)
+    if(!busy && !paused)submitted=index<capture.length?index:-1
+    text('testStatus',status()+(capture.info.truncated?' · Stop to save':
+      capture.info.requestedColor && !capture.images && capture.length>6?' · Depth only':''))
+  }else if(!busy)submitted=-1
+  if(busy||paused)return
+  currentTime=time
   busy=true
   sent=performance.now()
   worker!.postMessage({frame:f},[f.depth.buffer])
@@ -353,6 +433,7 @@ async function record(){
   disable('record')
   try{
     const xr=await navigator.xr.requestSession('immersive-ar',{
+      optionalFeatures:testMode()==='rgb'?['camera-access']:[],
       requiredFeatures:['depth-sensing','dom-overlay'],
       domOverlay:{root:$('overlay')},
       depthSensing:{usagePreference:['cpu-optimized'],dataFormatPreference:['luminance-alpha','float32']}
@@ -368,8 +449,8 @@ async function record(){
       referenceSpace=undefined
       finish(endMessage)
     },{once:true})
-    referenceSpace.addEventListener('reset',interrupt)
-    xr.addEventListener('visibilitychange',()=>{if(xr.visibilityState!=='visible')interrupt()})
+    referenceSpace.addEventListener('reset',()=>interrupt('reference space reset'))
+    xr.addEventListener('visibilitychange',()=>{if(xr.visibilityState!=='visible')interrupt('hidden')})
     begin('live')
   }catch(e){
     if(session)await session.end().catch(()=>{})
@@ -377,7 +458,8 @@ async function record(){
     viewer.renderer.xr.enabled=false
     $('overlay').hidden=true
     const denied=e instanceof DOMException && ['SecurityError','NotAllowedError'].includes(e.name)
-    message(denied?'AR permission required':'Could not start AR',denied?'Allow AR and camera access in Chrome, then tap Record again.':'Use Android Chrome with Google Play Services for AR and WebXR depth support. '+String(e))
+    const fallback=testMode()==='rgb'?' If photos are unavailable, select Model + depth & poses and try again.':''
+    message(denied?'AR permission required':'Could not start AR',(denied?'Allow AR and camera access in Chrome, then tap Record again.':'Use Android Chrome with Google Play Services for AR and WebXR depth support. '+String(e))+fallback)
   }finally{disable('record',false)}
 }
 function replacing(fn:()=>void){
@@ -393,19 +475,44 @@ $('show').onclick=()=>{
 }
 $('options').onclick=()=>settings.showModal()
 $('demo').onclick=()=>{settings.close();replacing(()=>begin('demo'))}
-$('save').onclick=()=>save(encodeFrames(frames),'depth.xrscan')
+input('note').oninput=()=>{
+  if(capture){capture.info.note=input('note').value;unsaved=true}
+}
+$('review').onclick=()=>{if(capture?.length)review(capture)}
+$('save').onclick=async()=>{
+  if(!capture?.length || saving)return
+  saving=true;metrics()
+  text('save','Preparing…')
+  try{
+    if(source==='live')capture.info.diagnostics=report()
+    else if(readings.length)capture.info.replayDiagnostics=report()
+    await Promise.all(capture.packets.map(p=>p.pending))
+    const sheet=await overview(capture).catch(()=>undefined)
+    const zip=await capture.file(sheet,p=>text('save',Math.round(100*p)+'%'))
+    save(zip,'xrscan-'+new Date().toISOString().slice(0,19).replaceAll(':','-')+'.zip')
+  }catch(e){message('Could not save ZIP',String(e))}
+  finally{saving=false;$('save').innerHTML=icon('download')+'Save ZIP';metrics()}
+}
 $('open').onclick=()=>input('file').click()
-input('file').onchange=async()=>{
+input('file').onchange=()=>{
   const file=input('file').files?.[0]
   input('file').value=''
-  if(!file)return
-  settings.close()
-  try{
-    if(file.size>48*1024**2)throw Error('Recording exceeds 48 MB')
-    const decoded=decodeFrames(await file.arrayBuffer())
-    replacing(()=>{frames=decoded;resolution=frames[0].width+'×'+frames[0].height;begin('replay')})
-  }catch(e){message('Could not read recording',String(e))}
+  if(!file || saving)return
+  replacing(async()=>{
+    saving=true;metrics();text('open','Loading…')
+    try{
+      const data=await Recording.open(file)
+      capture=data
+      const {cell,maxDepth,robust}=data.info.options
+      input('resolution').value=String(cell).replace(/^0/,'')
+      input('distance').value=String(maxDepth)
+      input('algorithm').value=!robust?'simple':data.info.options.consistency===false?'weighted':'robust'
+      begin('replay')
+    }catch(e){message('Could not read recording',String(e))}
+    finally{saving=false;metrics();text('open','Open file')}
+  })
 }
+$('halt').onclick=()=>{input('loop').checked=false;stop('Replay stopped')}
 $('replay').onclick=()=>replacing(()=>begin(source==='demo'?'demo':'replay'))
 $('export').onclick=async()=>{
   disable('export')
@@ -413,10 +520,12 @@ $('export').onclick=async()=>{
   catch(e){message('Export failed',String(e))}
   finally{disable('export',!reviewReady)}
 }
-$('report').onclick=()=>{
-  const report={source,options,resolution,views:result?.views,triangles:result?.triangles,firstPassViews:first?.views,
-    lastRenderFPS:captureFPS,droppedFrames:drops,p95UpdateMs:p95(),frameHistoryCapped:capped,
+function report(){
+  return {source,options,resolution,views:result?.views,triangles:result?.triangles,firstPassViews:first?.views,
+    lastRenderFPS:captureFPS,droppedFrames:drops,p95UpdateMs:p95(),frameHistoryCapped:!!capture?.info.truncated,
     measurements:readings,centerDepthBeforeFusion:probes,webxrSamplingCheck:sampling,userAgent:navigator.userAgent}
-  save(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}),'measurements.json')
+}
+$('report').onclick=()=>{
+  save(new Blob([JSON.stringify(report(),null,2)],{type:'application/json'}),'measurements.json')
 }
 begin('demo',true)

@@ -31,6 +31,7 @@
   <nav aria-label="Display mode">
     <button data-icon="mesh" data-mode="mesh" aria-pressed="true">Mesh</button>
     <button data-icon="points" data-mode="points">Points</button>
+    <button data-mode="raw" title="Last raw depth samples">Raw</button>
     <button data-icon="layers" data-mode="support">Support</button>
   </nav>
   <div id="legend" hidden>Few views <span></span> Many views</div>
@@ -45,6 +46,23 @@
       <div><span>Grid</span><strong id="grid">15 mm</strong></div>
     </div>
     <div class="tabs"><button id="early" disabled>First pass</button><button id="latest" aria-pressed="true">Latest</button></div>
+  </section>
+  <section class="tests">
+    <div class="row"><h3>Test recording</h3><button class="link" id="open">Open file</button></div>
+    <select id="captureMode" aria-label="Data to save on Record">
+      <option value="off">Model only</option>
+      <option value="rgb">Model + depth, poses &amp; photos</option>
+      <option value="depth">Model + depth &amp; poses</option>
+    </select>
+    <p id="privacy">Select test data before tapping Record.</p>
+    <input id="file" type="file" accept=".xrscan,.zip,application/zip" hidden>
+    <div id="testDetails" hidden>
+      <p id="captureInfo"></p>
+      <label for="note">Scene notes <span>Optional · saved in ZIP</span></label>
+      <textarea id="note" rows="2" maxlength="1000" placeholder="Seat width 42 cm, ghost below front edge…"></textarea>
+      <div class="row"><button id="review">Frames</button><button id="save" data-icon="download">Save ZIP</button></div>
+      <div class="row"><label class="check"><input type="checkbox" id="loop">Loop replay</label><button class="link" id="halt">Stop replay</button></div>
+    </div>
   </section>
   <section class="measurement">
     <div class="row"><h3>Measurement</h3><button class="link" id="clear" hidden>Reset</button></div>
@@ -70,13 +88,15 @@
   <label for="distance">Maximum depth</label>
   <select id="distance"><option value="2">2 meters</option><option value="3" selected>3 meters</option><option value="4">4 meters</option><option value="5">5 meters</option></select>
   <label for="algorithm">Fusion method</label>
-  <select id="algorithm"><option value="robust">Weighted with clearing</option><option value="simple">Simple average · Baseline</option></select>
-  <label class="check"><input type="checkbox" id="retain">Keep depth frames for replay</label>
-  <p>Optional. Keeps up to 40 MB of depth and camera positions on this device until replaced or reloaded. No camera photos.</p>
-  <div class="row"><button id="save" disabled>Save frames</button><button id="open">Open .xrscan</button></div>
-  <input id="file" type="file" accept=".xrscan" hidden>
+  <select id="algorithm"><option value="robust">Multi-view with clearing</option><option value="weighted">Weighted · Previous</option><option value="simple">Simple average · Baseline</option></select>
   <button class="wide" id="demo" data-icon="replay">Run synthetic chair test</button>
   <button class="primary wide" data-close>Done</button>
+</dialog>
+<dialog id="frames">
+  <div class="row"><h3>Camera &amp; depth</h3><button class="square" data-icon="close" data-close aria-label="Close frames"></button></div>
+  <canvas id="pair"></canvas>
+  <div class="row"><button id="play">Play</button><input id="seek" type="range" min="0" value="0" aria-label="Frame"><output id="stamp"></output></div>
+  <p id="frameDetails"></p>
 </dialog>
 <dialog id="notice">
   <h3 id="reason"></h3><p id="detail"></p>
@@ -85,7 +105,7 @@
 <div id="overlay" hidden>
   <div class="live"><span><i class="dot"></i> REC</span><span id="time">00:00</span><span id="liveStats"></span></div>
   <div class="reticle">＋<div id="depth">—</div></div>
-  <div class="capture"><p id="tracking">Move slowly from side to side</p><div class="row"><button id="show">Overlay on</button><button id="stop" class="primary">■ &nbsp; Stop</button><button id="snapshot">Mark pass</button></div></div>
+  <div class="capture"><p id="testStatus" hidden></p><p id="tracking">Move slowly from side to side</p><div class="row"><button id="show">Overlay on</button><button id="stop" class="primary">■ &nbsp; Stop</button><button id="snapshot">Mark pass</button></div></div>
 </div>
 <noscript>Enable JavaScript to run the scanner.</noscript>
 </body></html>

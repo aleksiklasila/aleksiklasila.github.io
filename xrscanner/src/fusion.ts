@@ -33,12 +33,14 @@ export interface Result {
   triangles:number
   center:number
   predicted?:number
+  vetoed?:number
   points?:Float32Array
 }
 export interface Options {
   cell:number
   maxDepth:number
   robust:boolean
+  consistency?:boolean
   maxBlocks?:number
 }
 const inside=(d:number,far:number)=>d>=.3 && d<=far
@@ -61,6 +63,51 @@ function smooth(depth:Float32Array,w:number,h:number){
   return out
 }
 
+// A false return behind a tabletop can recur for several frames. Compare
+// candidate world points with the last distinct views before integrating
+// them OR using them to erase foreground. Keep unmasked history so that a
+// genuine disocclusion or a moved object can quickly earn support.
+function checkVisibility(view:View,depth:Float32Array,history:View[],far:number){
+  if(history.length<2)return 0
+  const p=new Vector3(),q=new Vector3()
+  const origins=history.map(prev=>view.origin.clone().applyMatrix4(prev.toCamera))
+  const w=view.f.width
+  let vetoed=0
+  for(let i=0;i<depth.length;i++){
+    const d=depth[i]
+    if(!inside(d,far))continue
+    view.point(i%w,Math.floor(i/w),d,p)
+    let nearer=0,agree=0
+    for(let j=0;j<history.length;j++){
+      const prev=history[j]
+      q.copy(p).applyMatrix4(prev.toCamera)
+      if(q.z>=-.3)continue
+      const k=prev.pixel(q.x,q.y,q.z)
+      if(k<0)continue
+      const {depth:a,width:b}=prev.f
+      const z=a[k]
+      if(!inside(z,far))continue
+      const tol=Math.max(.055,.04*z)
+      if(Math.abs(z+q.z)<tol){
+        if(++agree>=2)break
+      }else if(z+q.z < -tol && k>=b && k<a.length-b && k%b!==0 && k%b!==b-1 &&
+        Math.abs(a[k-1]-z)<tol && Math.abs(a[k+1]-z)<tol &&
+        Math.abs(a[k-b]-z)<tol && Math.abs(a[k+b]-z)<tol){
+        // A sideways step may reveal a leg or the floor around an edge.
+        // Require the old foreground to also cover today's line of sight
+        // at the estimated occluder plane, not just the far endpoint.
+        const o=origins[j]
+        const t=(-z-o.z)/(q.z-o.z)
+        if(t<=0 || t>=1)continue
+        const hit=prev.pixel(o.x+t*(q.x-o.x),o.y+t*(q.y-o.y),-z)
+        if(hit>=0 && Math.abs(a[hit]-z)<tol)nearer++
+      }
+    }
+    if(nearer>=2 && agree<2){depth[i]=0;vetoed++}
+  }
+  return vetoed
+}
+
 // With one owner per cell, the positive halo samples connect adjacent blocks.
 export class Fusion {
   options:Options
@@ -71,10 +118,12 @@ export class Fusion {
   recovering=false
   stable=0
   full=false
+  private history:View[]=[]
   private fingerprint?:number
   private lastInput?:number
   constructor(options:Options){ this.options=options }
   interrupt(){
+    this.history=[]
     this.stable=0
     this.recovering=this.views>=2
   }
@@ -191,6 +240,13 @@ export class Fusion {
     const predicted=this.predict(view)
     const depth=robust?smooth(f.depth,w,h):f.depth
 
+    let vetoed=0
+    if(robust && this.options.consistency!==false){
+      vetoed=checkVisibility(view,depth,this.history,maxDepth)
+      this.history.unshift(view)
+      if(this.history.length>4)this.history.pop()
+    }
+
     // Allocate only blocks touching the observed surface band. Reproject older
     // blocks separately so points far in front of today's surface can disappear.
     const p=new Vector3(), points:number[]=[]
@@ -207,10 +263,12 @@ export class Fusion {
     const stride=Math.max(1,Math.floor(Math.sqrt(w*h/16000)))
     for(let j=0;j<h;j+=stride)for(let i=0;i<w;i+=stride){
       const d=depth[j*w+i]
-      if(!inside(d,maxDepth))continue
-      view.point(i,j,f.depth[j*w+i],p)
+      const raw=f.depth[j*w+i]
+      if(!inside(raw,maxDepth))continue
+      view.point(i,j,raw,p)
       points.push(p.x,p.y,p.z)
-      if(d!==f.depth[j*w+i])view.point(i,j,d,p)
+      if(!inside(d,maxDepth))continue
+      if(d!==raw)view.point(i,j,d,p)
       const x=Math.floor(p.x/size),y=Math.floor(p.y/size),z=Math.floor(p.z/size)
       add(x,y,z)
       const margin=cell*1.1
@@ -284,6 +342,7 @@ export class Fusion {
     if(this.triangles>400000)this.full=true
     const output=result(this.full?'limit':'ok')
     output.predicted=predicted
+    output.vetoed=vetoed
     output.points=new Float32Array(points)
     return output
   }
