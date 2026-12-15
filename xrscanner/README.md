@@ -28,8 +28,9 @@ The report records signed length errors, endpoint coordinates, local depth disag
 For the stool test, make one 20–40 second sweep across the top, both front legs and the gap under the seat. Move sideways, descend slowly and return to your first angle. Include some surrounding clutter. Keep the object still. A taped seat width and height make the capture much more useful for checking scale. No floor selection or manual calibration is required.
 
 - Recording samples at most about 10 times a second when the browser supplies valid poses and depth. The ZIP retains the original WebXR depth bytes including unknowns and values outside the chosen mapping range. This is the data exposed to the app, which may already have been smoothed by the device.
-- The [WebXR camera feature](https://immersive-web.github.io/raw-camera-access/) is optional. Check the photo counter. A JPEG sequence up to 720 pixels on the long side supplies visual context without audio. Missing photos stay missing if camera access is unavailable, the texture is blank or the encoder is busy. The same XR frame links the image, pose and depth. Physical sensor latency and calibration can still differ.
-- The buffer holds up to 192 MiB of sample data or 2,400 frames. **Full** means only the beginning of the scan was saved. Mapping can continue after that. If the mesh reaches its own limit first, a test recording can continue collecting frames. Save before closing or reloading. The buffer is temporary and creating the ZIP uses additional memory.
+- **Model + depth, poses & photos** requires [WebXR camera access](https://immersive-web.github.io/raw-camera-access/). The camera samples at up to four JPEGs per second, with a 512 px long edge and no audio. Only one photo can be in flight. Playback follows the paired images and their timestamps. Scrubbing can inspect every depth frame. Each photo and its paired depth use the same XR frame. Physical sensor latency and calibration may still differ.
+- Photo sessions use a single WebGL base layer and async pixel readback. This avoids a path implicated in [Android camera crashes](https://github.com/mrdoob/three.js/issues/33404). Camera setup, readback and JPEG failures stop recording with an error. Any partial ZIP records the reason in `info.failure`. If the browser kills the tab, reload the same tab to check the last phase stored in session storage. That diagnostic contains no photos or depth and depends on the browser preserving the tab's storage.
+- The buffer holds up to 192 MiB of sample data or 2,400 frames. **Full** means only the beginning of the scan was saved. Depth-only mapping can continue after that. Photo mode stops at the limit. If the mesh reaches its own limit first, a test recording can continue collecting frames. Save before closing or reloading. The buffer is temporary and creating the ZIP uses additional memory.
 - Keep recordings outside the public site tree. They can contain identifying images, room geometry, motion, browser information and private notes. Review before sharing. The app does not upload them.
 
 ## Analysis without the viewer
@@ -41,14 +42,24 @@ After `npm ci`, run these commands with Node 24 in this directory.
 ```sh
 node tools/replay.mjs recording.zip
 node tools/replay.mjs recording.zip --submitted --method=multi --glb=review.glb
+node tools/replay.mjs recording.zip --method=multi --holdout
 ```
 
 The first command prints a JSON comparison of simple, previous weighted and multi-view fusion on identical inputs. The second filters to frames submitted to the phone worker and writes a new GLB. A submitted frame can be unfinished at Stop. The viewer processes all saved frames, including those skipped live while the worker was busy. The CLI flags large center-depth disagreements for inspection. A discrepancy could indicate an occlusion, motion, an incorrect pose or a depth error. Check the photos and tape references before drawing conclusions.
 
+### Check a reconstruction against withheld views
+
+The third command skips every seventh input during fusion and renders the final triangles from the skipped poses. The default skips frame IDs 6, 13, 20 and so on. Use `--holdout=2` to skip IDs 2, 9, 16 and so on. Evaluation begins after two in-range inputs. It compares the nearest visible mesh depth at each sampled ray to a valid in-range measurement. The test samples a grid of up to 96 pixels per side with the original projection and depth UV transform.
+
+- `within10cmPct` includes missing geometry in the denominator. Check `coveragePct` alongside it.
+- `nearerOver10cmPct` flags possible false foreground. `fartherOver10cmPct` flags surfaces that may have holes or be too far away. Both count percentages of all valid sampled rays.
+- Absolute error percentiles cover rays that hit the mesh. No intersections give null errors. `worstFrames` ranks low agreement for inspection.
+- Adjacent phone depth frames can share systematic errors and smoothing. This test measures internal consistency. Independent physical dimensions are still needed to check scale. Compare methods with the same offset and settings. Omit `--holdout` when exporting the complete model.
+
 ## How it works
 
 - `src/frame.ts` copies depth within the XR frame, applies the browser's coordinate transform, and handles legacy recordings. `src/recording.ts` manages the ZIP, with photo capture in `src/camera.ts` and previews in `src/review.ts`.
-- `src/fusion.ts` holds a sparse grid of 8 × 8 × 8 sample blocks. It integrates signed distances near surfaces and meshes changed cells with Marching Cubes. Several reliable observations through a candidate can clear it. Multi-view mode withholds suspicious far returns when at least two recent views show a nearer surface across the current line of sight. Two supporting views can restore them. It keeps four unmasked observations so real openings can reappear. A persistent sensor bias can still become geometry.
+- `src/fusion.ts` holds a sparse grid of 8 × 8 × 8 sample blocks. It integrates signed distances near surfaces and meshes changed cells with Marching Cubes. Several reliable observations through a candidate can clear it. Multi-view mode withholds suspicious far returns when at least two recent views show a nearer surface across the current line of sight. Two supporting views can restore them. The clearing threshold ranges from two to ten unobstructed contradictions depending on prior view support. It keeps four unmasked observations so real openings can reappear. A persistent sensor bias can still become geometry.
 - `src/worker.ts` isolates reconstruction. The app skips incoming work while busy. Stop freezes the latest completed mesh. Saving a GLB only serializes that geometry.
 - `src/viewer.ts`, `src/model.ts` and `src/app.ts` handle presentation, picking, file export, recording and replay.
 - `tests/benchmark.mjs` compares two methods on identical, deterministic simulated depth frames. The camera poses are exact. The benchmark excludes phantom geometry from wall error and reports phantom vertices separately so a low error cannot hide them.
@@ -56,7 +67,7 @@ The first command prints a JSON comparison of simple, previous weighted and mult
 
 ## Limits of this build
 
-The initial targets are nearby static surfaces and short scans. The default map stops at 4,800 allocated blocks or around 400,000 triangles to preserve export headroom. Smaller grid spacing increases memory use. Tracking interruptions pause updates until multiple views agree with differently oriented surfaces. If tracking does not recover near a known corner, stop and export the partial scan. There is no global correction for gradual drift.
+The initial targets are nearby static surfaces and short scans. The default map stops at 4,800 allocated blocks or around 400,000 triangles to preserve export headroom. Smaller grid spacing increases memory use. When the sensor starts with empty or out-of-range frames, mapping waits for three consecutive depth comparisons to agree. A depth mismatch with continuous poses withholds the frame. After three such mismatches, two renewed matches with the existing mesh allow scanning to resume. Pose jumps and tracking interruptions pause updates until multiple views agree with differently oriented surfaces. If tracking does not recover near a known corner, stop and export the partial scan. There is no global correction for gradual drift.
 
 Device accuracy, performance under sustained load, and the provisional ±10 cm room benchmark still require phone tests. This build compares geometry methods. Learned depth refinement, texture mapping, editable selection boxes and large-area mapping remain later work.
 

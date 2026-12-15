@@ -18,7 +18,7 @@ test('ZIP preserves raw samples, missing photos, time, orientation, decisions an
     if(i%2===0)f.depth=Float32Array.from(raw,v=>v*.001)
     frames.push(f)
     rec.append(f,i%2?f.depth.buffer:raw.buffer,i%2?'float32':'luminance-alpha',i%2?1:.001,
-      i!==2,i===0?Promise.resolve(jpg):Promise.reject(Error('camera busy')),[720,540],90)
+      i!==2,i===0?Promise.resolve(jpg):undefined,[720,540],90)
     raw.fill(0)
   }
   rec.packets[0].entry.outcome={state:'ok',center:1,views:1,triangles:0}
@@ -27,6 +27,7 @@ test('ZIP preserves raw samples, missing photos, time, orientation, decisions an
   assert.equal(await zip.slice(0,2).text(),'PK')
   const r=await Recording.open(zip)
   assert.equal(r.images,1)
+  assert.equal(r.info.failure,undefined)
   assert.equal(r.summary().submitted,4)
   assert.equal(r.summary().firstGaps[0].id,1)
   assert.deepEqual(r.summary().outcomes,{ok:1})
@@ -65,4 +66,21 @@ test('reject inconsistent raw lengths and invalid settings on import',async()=>{
   await assert.rejects(Recording.open(await r.file()),/length/)
   r.info.options.cell=-1
   await assert.rejects(Recording.open(await r.file()),/manifest/)
+})
+
+test('camera or JPEG errors notify the live app and mark the saved partial recording',async()=>{
+  for(const shot of [()=>Promise.reject(Error('readback failed')),()=>Promise.resolve(null)]){
+    const rec=new Recording({...info(),requestedColor:true})
+    const alerts=[]
+    rec.onPhotoError=msg=>alerts.push(msg)
+    const f=demoFrame(0)
+    rec.append(f,f.depth.buffer,'float32',1,true,shot())
+    const file=await rec.file()
+    assert.equal(alerts.length,1)
+    assert.match(alerts[0],/Photo capture failed/)
+    const read=await Recording.open(file)
+    assert.equal(read.summary().failure,alerts[0])
+    assert.equal(read.images,0)
+    assert.deepEqual(await read.frame(0),f)
+  }
 })

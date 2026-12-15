@@ -112,3 +112,42 @@ test('synthetic chair reconstructs a seat and backrest',()=>{
   assert.ok(seat>300 && back>300)
   console.log({seat,back,blocks:map.blocks.size,triangles:map.triangles})
 })
+
+test('empty startup and rapidly changing depth cannot seed a stale map',()=>{
+  const results=[]
+  for(const skip of [false,true]){
+    const map=new Fusion({...defaults,maxDepth:3})
+    for(const [i,d] of [0,20,10,2.9,3.8,1.12,1.14,1.13,1.12,1.13,1.14,1.12,1.11].entries()){
+      if(skip && i===4)continue // initial out-of-range frame skipped while worker is busy
+      const f=scan(i)
+      f.depth.fill(d)
+      const r=map.update(f)
+      if(i<8)assert.equal(r.blocks,0)
+      assert.notEqual(r.state,'lost')
+    }
+    assert.ok(map.triangles>0)
+    results.push([map.views,map.triangles,map.blocks.size])
+  }
+  assert.deepEqual(results[0],results[1])
+})
+
+test('one depth disagreement with continuous pose does not lock out later frames',()=>{
+  const map=new Fusion(defaults)
+  for(let i=0;i<3;i++)map.update(scan(i))
+  const bad=scan(3)
+  bad.depth.fill(2.4)
+  assert.equal(map.update(bad).state,'unstable')
+  assert.equal(map.views,3)
+  assert.equal(map.update(scan(4)).state,'ok')
+  assert.equal(map.views,4)
+  map.update(scan(5))
+  map.update(scan(6))
+  for(let i=7;i<=9;i++){
+    const f=scan(i)
+    f.depth.fill(2.4+i*.01)
+    assert.equal(map.update(f).state,i===9?'lost':'unstable')
+  }
+  assert.equal(map.update(scan(10)).state,'lost')
+  assert.equal(map.update(scan(11)).state,'ok')
+  assert.equal(map.views,7)
+})

@@ -108,6 +108,27 @@ function checkVisibility(view:View,depth:Float32Array,history:View[],far:number)
   return vetoed
 }
 
+// ARCore can report complete but rapidly changing depth maps while starting.
+// Compare in world coordinates so sideways camera motion is allowed.
+function steadyDepth(view:View,prev:View,far:number){
+  const {depth,width}=view.f
+  const p=new Vector3()
+  let valid=0,agree=0
+  const stride=Math.max(1,Math.floor(depth.length/800))
+  for(let i=0;i<depth.length;i+=stride){
+    const d=depth[i]
+    if(!inside(d,far))continue
+    view.point(i%width,Math.floor(i/width),d,p).applyMatrix4(prev.toCamera)
+    if(p.z>=0)continue
+    const k=prev.pixel(p.x,p.y,p.z)
+    if(k<0)continue
+    valid++
+    const z=prev.f.depth[k]
+    if(inside(z,far) && Math.abs(z+p.z)<Math.max(.06,.04*z))agree++
+  }
+  return agree>=10 && agree>=valid*.65
+}
+
 // With one owner per cell, the positive halo samples connect adjacent blocks.
 export class Fusion {
   options:Options
@@ -119,11 +140,18 @@ export class Fusion {
   stable=0
   full=false
   private history:View[]=[]
+  private warming=false
+  private candidate?:View
+  private consistent=0
+  private weakAlignment=0
   private fingerprint?:number
   private lastInput?:number
+  private lastOrigin?:Vector3
   constructor(options:Options){ this.options=options }
   interrupt(){
     this.history=[]
+    this.candidate=undefined
+    this.consistent=this.weakAlignment=0
     this.stable=0
     this.recovering=this.views>=2
   }
@@ -180,7 +208,10 @@ export class Fusion {
       }
     }
     const ratio=agree/Math.max(1,overlap)
-    if(!this.recovering) return overlap<45 || ratio>.23
+    if(!this.recovering){
+      if(this.weakAlignment>=3)return overlap>=45 && ratio>.23
+      return overlap<45 || ratio>.23
+    }
     // Require support along three directions before resuming after tracking loss.
     if(agree<22 || ratio<.65 || normals.length<12) return false
     // Cluster by normal direction so a single noisy edge cannot establish a corner.
@@ -209,31 +240,59 @@ export class Fusion {
     center=view.center()
     const {height:h,width:w}=f
     const {cell,maxDepth,robust,maxBlocks=4800}=this.options
-    const size=cell*side, band=cell*2.5
+    const multi=robust && this.options.consistency!==false
+    // Narrow the fusion band on coarse grids, but preserve the full 2.5
+    // cells on fine grids where thin structures have little support.
+    const size=cell*side
+    const band=multi?Math.min(cell*2.5,Math.max(cell*2,.04)):cell*2.5
     if(f.interrupted)this.interrupt()
     const last=this.previous
     const motion=last?view.origin.distanceTo(last.origin):0
     // Holding still is not a tracking interruption. lastInput advances even if
     // the depth image is repeated and therefore cannot add support.
-    if(last && !this.recovering && (motion>.45 || (this.lastInput!==undefined && f.time-this.lastInput>1800)))this.interrupt()
+    // A series of withheld observations can span a long sweep. Detect pose
+    // jumps between inputs, independent of the last accepted mesh update.
+    if(last && !this.recovering && (this.lastOrigin && view.origin.distanceTo(this.lastOrigin)>.45 ||
+        this.lastInput!==undefined && f.time-this.lastInput>1800))this.interrupt()
+    this.lastOrigin=view.origin
     this.lastInput=f.time
     let hash=2166136261, valid=0
     for(let i=0;i<f.depth.length;i+=3){
       if(inside(f.depth[i],maxDepth))valid++
       hash=Math.imul(hash^Math.round(f.depth[i]*1000),16777619)
     }
-    if(valid<10)return result('waiting')
+    if(valid<10){
+      if(!this.views){
+        this.warming=true
+        this.candidate=undefined
+        this.consistent=0
+      }
+      return result('waiting')
+    }
+    if(this.warming){
+      this.consistent=this.candidate && steadyDepth(view,this.candidate,maxDepth)?this.consistent+1:0
+      this.candidate=view
+      if(this.consistent<3)return result('stabilizing')
+      this.warming=false
+      this.candidate=undefined
+    }
     if(this.fingerprint===hash || (last && motion<.024 && !this.recovering))return result(this.recovering?'lost':'move')
-    if(this.views>=2 && (this.recovering || this.views%3===0 || motion>.12)){
+    if(this.views>=2 && (this.recovering || this.weakAlignment || this.views%3===0 || motion>.12)){
       if(!this.checkAlignment(view)){
-        this.interrupt()
+        // A single bad depth estimate is not a pose reset. Withhold it,
+        // then check the next moving frame against the unchanged map.
+        this.stable=0
+        if(!this.recovering && ++this.weakAlignment<3)return result('unstable')
         return result('lost')
       }
-      if(this.recovering && ++this.stable<3){
+      // Continuous poses with inconsistent depth need two renewed map
+      // matches. Only genuine tracking interruptions require a corner.
+      if((this.recovering || this.weakAlignment>=3) && ++this.stable<(this.recovering?3:2)){
         this.fingerprint=hash
         return result('lost')
       }
     }
+    this.weakAlignment=this.stable=0
     this.recovering=false
     this.fingerprint=hash
     this.previous=view
@@ -241,7 +300,7 @@ export class Fusion {
     const depth=robust?smooth(f.depth,w,h):f.depth
 
     let vetoed=0
-    if(robust && this.options.consistency!==false){
+    if(multi){
       vetoed=checkVisibility(view,depth,this.history,maxDepth)
       this.history.unshift(view)
       if(this.history.length>4)this.history.pop()
@@ -311,7 +370,11 @@ export class Fusion {
           Math.abs(depth[idx-1]-d)>threshold || Math.abs(depth[idx+1]-d)>threshold ||
           Math.abs(depth[idx-w]-d)>threshold || Math.abs(depth[idx+w]-d)>threshold
         if(residual>band){
-          if(!edge && residual>band+threshold*.5 && ++b.misses[i]>=3){
+          // Reject weak foreground quickly. A patch supported by many
+          // distinct views can survive a short run of depth leaks.
+          const required=multi?Math.min(10,Math.max(2,.65*s)):3
+          const margin=threshold*(multi?.25:.5)
+          if(!edge && residual>band+margin && ++b.misses[i]>=required){
             b.support[i]=0; b.weight[i]=0; b.variance[i]=0; b.distance[i]=0; changed=true
           }
           continue

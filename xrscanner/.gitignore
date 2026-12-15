@@ -2,3 +2,4 @@ node_modules/
 *.xrscan
 .video-tools/
 *.zip
+/tests/export/

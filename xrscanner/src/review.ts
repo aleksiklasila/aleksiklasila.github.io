@@ -76,6 +76,9 @@ export function review(r:Recording){
   const play=dialog.querySelector<HTMLButtonElement>('#play')!
   const details=dialog.querySelector('p')!
   seek.max=String(r.length-1)
+  const first=r.images>1?r.packets.findIndex(p=>p.photo):0
+  let last=r.length-1
+  if(r.images>1)while(last>0 && !r.packets[last].photo)last--
   let playing=false,generation=0,timer=0
   function pause(){
     playing=false
@@ -100,17 +103,21 @@ export function review(r:Recording){
       const d=depthAt(f,(2*(ev.clientX-rect.left)/rect.width)%1,(ev.clientY-rect.top)/rect.height)
       details.textContent=caption+(d>0 && Number.isFinite(d)?d.toFixed(3)+' m along camera Z':'Unknown depth')
     }
-    if(i===r.length-1)pause()
-    if(playing)timer=window.setTimeout(()=>show(i+1),Math.max(0,r.packets[i+1].entry.time-f.time-(performance.now()-start)))
+    // Play paired frames at their real timestamps without flashing a blank
+    // image between photos. Scrubbing still exposes every depth sample.
+    let next=i+1
+    if(r.images>1)while(next<r.length && !r.packets[next].photo)next++
+    if(next>=r.length)pause()
+    if(playing)timer=window.setTimeout(()=>show(next),Math.max(0,r.packets[next].entry.time-f.time-(performance.now()-start)))
   }
   seek.oninput=()=>{pause();show(+seek.value)}
   play.onclick=()=>{
     if(playing){pause();return}
     play.textContent='Pause'
     playing=true
-    show(+seek.value>=r.length-1?0:+seek.value)
+    show(+seek.value>=last?first:+seek.value)
   }
   dialog.onclose=()=>{generation++;pause();canvas.onclick=null}
   dialog.showModal()
-  show(0)
+  show(first)
 }

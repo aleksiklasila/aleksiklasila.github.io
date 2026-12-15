@@ -21,6 +21,8 @@ export interface CaptureInfo {
   browser:string
   depthType?:string
   requestedColor?:boolean
+  photoPolicy?:string
+  failure?:string
   note?:string
   interruptions:{time:number,reason:string}[]
   truncated:boolean
@@ -32,6 +34,7 @@ type Packet={entry:Entry,raw:Blob,photo?:Blob,pending?:Promise<void>}
 
 export class Recording {
   info:CaptureInfo
+  onPhotoError?:(reason:string)=>void
   packets:Packet[]=[]
   bytes=0
   images=0
@@ -43,8 +46,9 @@ export class Recording {
   }
   append(f:Frame,raw:ArrayBuffer,format:Entry['format'],scale:number,submitted:boolean,
     photo?:Promise<Blob|null>,cameraSize?:number[],orientation?:number){
-    if(this.info.truncated)return
-    if(this.length>=maxFrames || this.bytes+raw.byteLength>maxBytes){
+    if(this.info.truncated || this.length>=maxFrames || this.bytes+raw.byteLength>maxBytes){
+      // A discarded frame may still own an in-flight browser readback.
+      if(photo)photo.catch(e=>this.photoFailed(e))
       this.info.truncated=true
       return
     }
@@ -57,14 +61,22 @@ export class Recording {
     this.bytes+=raw.byteLength
     if(photo){
       packet.pending=photo.then(blob=>{
-        if(blob && blob.size<=1024**2 && this.bytes+blob.size<=maxBytes){
-          packet.photo=blob
-          entry.rgb=blob.size
-          this.images++
-          this.bytes+=blob.size
+        if(!blob?.size || blob.size>1024**2)throw Error('Missing or oversized JPEG')
+        if(this.bytes+blob.size>maxBytes){
+          this.info.truncated=true
+          throw Error('Recording full during photo capture')
         }
-      }).catch(()=>{}) // A missed optional image cannot invalidate a depth sample.
+        packet.photo=blob
+        entry.rgb=blob.size
+        this.images++
+        this.bytes+=blob.size
+      }).catch(e=>this.photoFailed(e))
     }
+  }
+  private photoFailed(e:unknown){
+    if(this.info.failure)return
+    this.info.failure='Photo capture failed. '+String(e)
+    this.onPhotoError?.(this.info.failure)
   }
   async frame(i:number):Promise<Frame>{
     const {entry,raw}=this.packets[i]
@@ -97,7 +109,7 @@ export class Recording {
       if(o.vetoed)warnings.push({...frame,vetoed:o.vetoed})
     }
     return {schema:'xrscanner/2',frames:this.length,photos:this.images,seconds:this.duration,
-      truncated:this.info.truncated,settings:this.info.options,note:this.info.note,
+      truncated:this.info.truncated,failure:this.info.failure,settings:this.info.options,note:this.info.note,
       submitted,outcomes:Object.fromEntries(states),gapsOver250msOrInterruptions:withGaps,firstGaps:gaps,
       largestCenterDisagreements:suspect.sort((a,b)=>Math.abs(b.deltaCm)-Math.abs(a.deltaCm)).slice(0,6),
       mostVisibilityRejections:warnings.sort((a,b)=>b.vetoed-a.vetoed).slice(0,6)}
@@ -201,7 +213,8 @@ rgb is JPEG byte length. outcome.vetoed counts withheld samples. outcome is opti
 Each depthPath points to the original WebXR CPU depth bytes before app filtering, row-major height × width.
 Use little-endian uint16 for luminance-alpha or unsigned-short and little-endian float32 for float32.
 Multiply by scale to obtain meters along negative camera Z. Zero or nonfinite values are unknown.
-imagePath points to a same-frame view-aligned JPEG (long side at most 720 px), or null when unavailable.
+imagePath points to a same-frame view-aligned JPEG (up to 512 px in new runs, 720 px in older runs), or null when unavailable.
+If info.failure is present the run ended with an error. The photo schedule is in info.photoPolicy.
 cameraSize is source [width,height]. For a JPEG of size W × H, approximate intrinsics in pixels
 from the flat projection array P using fx=W*P[0]/2, fy=H*P[5]/2, cx=W*(1-P[8])/2,
 cy=H*(1+P[9])/2 (origin at top-left corner, first pixel center 0.5,0.5). No audio. Missing photos must not be borrowed from nearby frames.

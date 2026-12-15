@@ -1,15 +1,23 @@
 import * as T from 'three'
 
 type CameraInfo={width:number,height:number}
-export function cameraOf(view:XRView){
-  return (view as XRView & {camera?:CameraInfo}).camera
+type CameraBinding=XRWebGLBinding & {getCameraImage(c:CameraInfo):WebGLTexture|null}
+type LayerRenderer=T.WebGLRenderer & {
+  setRenderTargetFramebuffer(target:T.WebGLRenderTarget,framebuffer:WebGLFramebuffer):void
 }
 
-// The browser owns this texture and it expires with the XRFrame. Render a
-// downsampled copy in-frame. Only JPEG encoding is allowed to outlive the frame.
+// Use one base layer with fixed clipping planes for the lifetime of photo
+// sessions. Avoid projection layer switches and automatic camera acquisition
+// every display frame (three.js issue 33404). Target is handheld mono AR.
 export class CameraRecorder {
+  private layer:XRWebGLLayer
+  private binding:CameraBinding
+  private overlay:T.WebGLRenderTarget
+  private liveCamera=new T.PerspectiveCamera()
+  private texture=new T.ExternalTexture()
+  private next=0
   private surface=document.createElement('canvas')
-  private context=this.surface.getContext('2d')!
+  private context=this.surface.getContext('2d',{willReadFrequently:true})!
   private scene=new T.Scene()
   private camera=new T.OrthographicCamera(-1,1,1,-1,0,2)
   private material=new T.ShaderMaterial({
@@ -22,46 +30,94 @@ export class CameraRecorder {
   private target=new T.WebGLRenderTarget(1,1,{depthBuffer:false})
   private pending=false
   private pixels=new Uint8Array()
-  constructor(){
+  constructor(session:XRSession,gl:WebGLRenderingContext){
+    if(!this.context)throw Error('JPEG canvas unavailable')
+    this.layer=new XRWebGLLayer(session,gl,{antialias:false,alpha:true,depth:true})
+    session.updateRenderState({baseLayer:this.layer,depthNear:.025,depthFar:100})
+    this.binding=new XRWebGLBinding(session,gl) as CameraBinding
+    if(!this.binding.getCameraImage)throw Error('WebXR camera images unavailable')
+    this.overlay=new T.WebGLRenderTarget(this.layer.framebufferWidth,this.layer.framebufferHeight)
+    this.liveCamera.matrixAutoUpdate=false
     this.quad.frustumCulled=false
     this.scene.add(this.quad)
   }
-  capture(r:T.WebGLRenderer,c:CameraInfo){
-    if(this.pending || !c.width || !c.height)return
-    const tex=r.xr.getCameraTexture(c as unknown as Parameters<typeof r.xr.getCameraTexture>[0])
-    if(!tex)return
-    const factor=Math.min(1,720/Math.max(c.width,c.height))
+  draw(renderer:T.WebGLRenderer,scene:T.Scene,view:XRView){
+    const viewport=this.layer.getViewport(view)
+    if(!viewport)throw Error('XR overlay viewport unavailable')
+    const r=renderer as LayerRenderer
+    const c=this.liveCamera
+    c.matrix.fromArray(view.transform.matrix)
+    c.matrixWorldNeedsUpdate=true
+    c.projectionMatrix.fromArray(view.projectionMatrix)
+    c.projectionMatrixInverse.copy(c.projectionMatrix).invert()
+    this.overlay.viewport.set(viewport.x,viewport.y,viewport.width,viewport.height)
+    r.setRenderTargetFramebuffer(this.overlay,this.layer.framebuffer)
+    r.setRenderTarget(this.overlay)
+    try{r.render(scene,c)}finally{r.setRenderTarget(null)}
+  }
+  capture(r:T.WebGLRenderer,view:XRView,time:number){
+    if(this.pending || time<this.next)return
+    const c=(view as XRView & {camera?:CameraInfo}).camera
+    if(!c?.width || !c.height)throw Error('XR view did not provide a camera')
+    r.state.unbindTexture()
+    const texture=this.binding.getCameraImage(c)
+    if(!texture)throw Error('Missing camera texture')
+    this.texture.sourceTexture=texture
+    const factor=Math.min(1,512/Math.max(c.width,c.height))
     const w=Math.round(c.width*factor),h=Math.round(c.height*factor)
     if(this.surface.width!==w||this.surface.height!==h||!this.pixels.length){
       this.surface.width=w;this.surface.height=h
       this.pixels=new Uint8Array(w*h*4)
       this.target.setSize(w,h)
     }
-    const original=r.getRenderTarget(),xr=r.xr.enabled
+    // Draw and enqueue the read within the XR frame. Only the private
+    // pixel buffer and its JPEG encoding may outlive that frame.
+    const original=r.getRenderTarget()
+    const gl=r.getContext() as WebGL2RenderingContext
+    let pixels:Promise<unknown>
     try{
-      r.xr.enabled=false
-      this.material.uniforms.tex.value=tex
+      this.material.uniforms.tex.value=this.texture
       r.setRenderTarget(this.target)
       r.render(this.scene,this.camera)
-      r.readRenderTargetPixels(this.target,0,0,w,h,this.pixels)
+      this.pixels.fill(0)
+      pixels=r.readRenderTargetPixelsAsync(this.target,0,0,w,h,this.pixels)
     }finally{
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null)
+      this.texture.sourceTexture=null
       this.material.uniforms.tex.value=null
+      r.state.unbindTexture()
       r.setRenderTarget(original)
-      r.xr.enabled=xr
     }
+    this.pending=true
+    this.next=time+250
+    let timer:number
+    const timeout=new Promise<never>((_,reject)=>{
+      timer=window.setTimeout(()=>reject(Error('Photo readback or JPEG encoding timed out')),3000)
+    })
+    const photo=Promise.race([pixels.then(data=>{
+      if(!data)throw Error('Camera readback returned no data')
+      if(gl.isContextLost())throw Error('WebGL context lost during readback')
+      return this.encode(w,h)
+    }),timeout]).finally(()=>{clearTimeout(timer);this.pending=false})
+    return {photo,cameraSize:[c.width,c.height]}
+  }
+  private encode(w:number,h:number){
     // A black readback usually means the runtime withheld the texture.
     let visible=false
     for(let i=0;i<this.pixels.length;i+=412){
       if(this.pixels[i]+this.pixels[i+1]+this.pixels[i+2]>12){visible=true;break}
     }
-    if(!visible)return
+    if(!visible)throw Error('Camera image was black')
     const rgba=new Uint8ClampedArray(this.pixels.buffer as ArrayBuffer)
     this.context.putImageData(new ImageData(rgba,w,h),0,0)
-    this.pending=true
-    return new Promise<Blob|null>(resolve=>this.surface.toBlob(resolve,'image/jpeg',.84))
-      .finally(()=>{this.pending=false})
+    return new Promise<Blob>((resolve,reject)=>this.surface.toBlob(blob=>{
+      if(!blob || blob.type!=='image/jpeg')reject(Error('JPEG encoding failed'))
+      else resolve(blob)
+    },'image/jpeg',.84))
   }
   dispose(){
+    this.overlay.dispose()
+    this.texture.dispose()
     this.material.dispose()
     this.quad.geometry.dispose()
     this.target.dispose()

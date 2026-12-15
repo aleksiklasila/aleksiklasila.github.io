@@ -2,7 +2,7 @@ import {Viewer,type Pick} from './viewer.ts'
 import {checkSampling,compare,readFrame} from './frame.ts'
 import type {Patch,Result,Options} from './fusion.ts'
 import {Recording} from './recording.ts'
-import {CameraRecorder,cameraOf} from './camera.ts'
+import {CameraRecorder} from './camera.ts'
 import {review,overview} from './review.ts'
 import {demoCount} from './demo.ts'
 import {exportModel} from './model.ts'
@@ -49,10 +49,31 @@ let session:XRSession|undefined, worker:Worker|undefined
 let source:'demo'|'live'|'replay'='demo'
 let options:Options, capture:Recording|undefined, camera:CameraRecorder|undefined
 let interrupted=false, paused=false, submitted=-1, saving=false
+// A renderer-process crash cannot be caught in JS. Leave only the last
+// phase and counts in session storage for the user to see on reload.
+const phaseKey='xrscanner.photoPhase'
+function photoPhase(phase?:string){
+  try{
+    if(phase)sessionStorage.setItem(phaseKey,phase)
+    else sessionStorage.removeItem(phaseKey)
+  }catch{ /* Storage can be disabled. Capture errors still go to the UI. */ }
+}
+let photoStartupTimer=0
+let previousPhase:string|null=null
+try{previousPhase=sessionStorage.getItem(phaseKey)}catch{}
+if(previousPhase){
+  photoPhase()
+  message('Photo session ended unexpectedly','Last recorded step — '+previousPhase+'. '+navigator.userAgent)
+}
+function captureFailed(reason:string){
+  if(capture && source==='live')capture.info.failure=reason
+  if(running && session)stop(reason)
+  else message('Recording failed',reason)
+}
 const testMode=()=>input('captureMode').value
 input('captureMode').onchange=()=>{
   text('privacy',testMode()==='off'?'Select test data before tapping Record.':
-    (testMode()==='rgb'?'Saves camera images when available. No audio. ':'Depth and motion only. ')+
+    (testMode()==='rgb'?'Requires camera images. Up to 4 photos/s. No audio. ':'Depth and motion only. ')+
     'Up to 192 MiB locally. Save the ZIP before leaving.')
 }
 function status(){
@@ -97,7 +118,7 @@ function metrics(){
   disable('record',saving)
   $('testDetails').hidden=!capture?.length || source==='live' && running
   $('halt').hidden=source!=='replay'||!running
-  text('captureInfo',status())
+  text('captureInfo',status()+(capture?.info.failure?' · '+capture.info.failure:''))
   $('early').setAttribute('aria-pressed',String(early))
   $('latest').setAttribute('aria-pressed',String(!early))
 }
@@ -200,6 +221,11 @@ function finish(reason?:string){
   worker?.terminate()
   worker=undefined
   busy=false
+  if(camera){
+    clearTimeout(photoStartupTimer)
+    photoPhase()
+    if(capture && !capture.length && !capture.info.failure)capture.info.failure='Stopped before receiving any camera and depth pairs.'
+  }
   camera?.dispose()
   camera=undefined
   $('overlay').hidden=true
@@ -214,6 +240,7 @@ function finish(reason?:string){
     unsaved=!!map.size||!!capture?.length
     if(capture){
       capture.info.diagnostics=report()
+      if(capture.info.failure)message('Recording failed',capture.info.failure)
       const done=capture
       Promise.all(done.packets.map(p=>p.pending)).then(()=>{if(done===capture)metrics()})
     }
@@ -261,7 +288,7 @@ function received(r:Result){
     const {state,views,triangles,center,predicted,vetoed}=r
     capture.packets[submitted].entry.outcome={state,views,triangles,center,predicted,vetoed}
   }
-  if(source==='live' && lost && !droppedPause && r.state==='ok')lost=false
+  if(source==='live' && lost && !droppedPause && (r.state==='ok' || (!r.views && r.state!=='lost')))lost=false
   if(source==='live' && r.state!=='limit' && (droppedPause || r.state==='lost' || lost)){
     droppedPause=false
     lost=true
@@ -294,7 +321,7 @@ function received(r:Result){
   if(source==='live'){
     text('depth',r.center>0?'Depth '+r.center.toFixed(2)+' m'+(r.predicted?' · Map '+r.predicted.toFixed(2)+' m':''):'—')
     text('liveStats',r.views+' views · '+Math.round(r.triangles/1000)+'k tris')
-    text('tracking',r.state==='waiting' || !r.views?'Waiting for depth · Move sideways':r.state==='move' || !r.triangles?'Move slowly to a new viewpoint':'Scanning · '+resolution)
+    text('tracking',r.state==='stabilizing'?'Depth settling · Move slowly':r.state==='unstable'?'Depth mismatch · Checking next view':r.state==='waiting' || !r.views?'Waiting for depth · Move sideways':r.state==='move' || !r.triangles?'Move slowly to a new viewpoint':'Scanning · '+resolution)
     disable('snapshot',manuallyMarked||!r.triangles)
   }else{
     if(r.views===2 || r.views===8)viewer.fit()
@@ -337,7 +364,14 @@ function begin(type:typeof source,initial=false){
     capture=new Recording({options,created:new Date().toISOString(),browser:navigator.userAgent,
       depthType:(session as XRSession & {depthType?:string}).depthType,requestedColor:testMode()==='rgb',
       interruptions:[],truncated:false})
-    if(testMode()==='rgb')camera=new CameraRecorder()
+    if(camera){
+      const live=capture
+      capture.info.photoPolicy='WebXR base layer, at most 4 JPEGs/s, 512 px long edge, one outstanding image'
+      capture.onPhotoError=reason=>{
+        if(capture===live && source==='live')captureFailed(reason)
+        else message('Previous photo recording failed',reason)
+      }
+    }
   }
   input('note').value=capture?.info.note??''
   $('testStatus').hidden=type!=='live'||!capture
@@ -358,9 +392,10 @@ function begin(type:typeof source,initial=false){
     disable('snapshot')
     text('show','Overlay on')
     viewer.setLive(true)
+    if(camera)viewer.renderer.xr.enabled=false
   }
 }
-function xrFrame(time:number,frame:XRFrame){
+function xrFrame(time:number,frame:XRFrame,pose:XRViewerPose|null|undefined){
   if(!running||!session||!referenceSpace)return
   const now=performance.now()
   fpsFrames++
@@ -369,7 +404,6 @@ function xrFrame(time:number,frame:XRFrame){
     text('time',new Date(now-start).toISOString().slice(14,19))
   }
   if(session.visibilityState!=='visible'){interrupt('hidden');return}
-  const pose=frame.getViewerPose(referenceSpace)
   if(!pose || pose.emulatedPosition || !pose.views[0]){interrupt();return}
   if(now-lastSample<95)return
   lastSample=now
@@ -396,20 +430,16 @@ function xrFrame(time:number,frame:XRFrame){
   resolution=f.width+'×'+f.height
   if(interrupted){f.interrupted=true;interrupted=false}
   if(capture && !capture.info.truncated){
-    let photo:Promise<Blob|null>|undefined,cameraSize:number[]|undefined
-    if(camera)try{
-      const c=cameraOf(view)
-      if(c){
-        cameraSize=[c.width,c.height]
-        photo=camera.capture(viewer.renderer,c)
-      }
-    }catch{camera.dispose();camera=undefined}
+    if(camera && capture.length===0)photoPhase('First camera image requested')
+    const shot=camera?.capture(viewer.renderer,view,time)
+    if(shot && capture.length===0)photoPhase('First photo readback queued')
+    else if(camera && capture.length%20===0)photoPhase('Recording · '+status())
     const index=capture.length
     capture.append(f,depth.data,session.depthDataFormat??'luminance-alpha',depth.rawValueToMeters,
-      !busy&&!paused,photo,cameraSize,screen.orientation?.angle)
+      !busy&&!paused,shot?.photo,shot?.cameraSize,screen.orientation?.angle)
     if(!busy && !paused)submitted=index<capture.length?index:-1
-    text('testStatus',status()+(capture.info.truncated?' · Stop to save':
-      capture.info.requestedColor && !capture.images && capture.length>6?' · Depth only':''))
+    text('testStatus',status()+(capture.info.truncated?' · Stop to save':''))
+    if(camera && capture.info.truncated){stop('Recording buffer full. Save your ZIP.');return}
   }else if(!busy)submitted=-1
   if(busy||paused)return
   currentTime=time
@@ -418,11 +448,25 @@ function xrFrame(time:number,frame:XRFrame){
   worker!.postMessage({frame:f},[f.depth.buffer])
 }
 viewer.renderer.setAnimationLoop((time,frame)=>{
-  if(frame && session){
-    try{xrFrame(time,frame)}
-    catch(e){stop('Capture interrupted. '+String(e))}
+  if(camera)return // Photo sessions use their own XRWebGLLayer and XR callback.
+  if(frame && session && referenceSpace){
+    try{xrFrame(time,frame,frame.getViewerPose(referenceSpace))}
+    catch(e){captureFailed('Capture interrupted. '+String(e))}
   }
   viewer.draw()
+})
+function photoFrame(time:number,frame:XRFrame){
+  if(!running||!session||!camera||!referenceSpace)return
+  try{
+    const pose=frame.getViewerPose(referenceSpace)
+    xrFrame(time,frame,pose)
+    if(!running)return
+    if(pose?.views[0])camera.draw(viewer.renderer,viewer.scene,pose.views[0])
+    session.requestAnimationFrame(photoFrame)
+  }catch(e){captureFailed('Photo recording stopped. '+String(e))}
+}
+viewer.renderer.domElement.addEventListener('webglcontextlost',()=>{
+  if(session && running)captureFailed('WebGL context lost during recording.')
 })
 async function record(){
   if(session)return
@@ -431,18 +475,28 @@ async function record(){
     return
   }
   disable('record')
+  const photos=testMode()==='rgb'
+  if(photos)photoPhase('Requesting camera and depth session')
   try{
     const xr=await navigator.xr.requestSession('immersive-ar',{
-      optionalFeatures:testMode()==='rgb'?['camera-access']:[],
-      requiredFeatures:['depth-sensing','dom-overlay'],
+      requiredFeatures:['depth-sensing','dom-overlay',...(photos?['camera-access']:[])],
       domOverlay:{root:$('overlay')},
       depthSensing:{usagePreference:['cpu-optimized'],dataFormatPreference:['luminance-alpha','float32']}
     })
     $('overlay').hidden=false
-    viewer.renderer.xr.enabled=true
     session=xr
-    await viewer.renderer.xr.setSession(xr)
-    referenceSpace=viewer.renderer.xr.getReferenceSpace()??undefined
+    if(photos){
+      photoPhase('Preparing base layer')
+      const gl=viewer.renderer.getContext()
+      await gl.makeXRCompatible()
+      referenceSpace=await xr.requestReferenceSpace('local')
+      camera=new CameraRecorder(xr,gl)
+      photoPhase('Waiting for first depth frame')
+    }else{
+      viewer.renderer.xr.enabled=true
+      await viewer.renderer.xr.setSession(xr)
+      referenceSpace=viewer.renderer.xr.getReferenceSpace()??undefined
+    }
     if(!referenceSpace || xr.depthUsage!=='cpu-optimized')throw Error('CPU depth is unavailable.')
     xr.addEventListener('end',()=>{
       session=undefined
@@ -452,14 +506,24 @@ async function record(){
     referenceSpace.addEventListener('reset',()=>interrupt('reference space reset'))
     xr.addEventListener('visibilitychange',()=>{if(xr.visibilityState!=='visible')interrupt('hidden')})
     begin('live')
+    if(photos){
+      photoStartupTimer=window.setTimeout(()=>{
+        if(session===xr && running && !capture?.images)captureFailed('No camera and depth pair received within 12 seconds.')
+      },12000)
+      xr.requestAnimationFrame(photoFrame)
+    }
   }catch(e){
     if(session)await session.end().catch(()=>{})
+    if(photos)photoPhase()
+    camera?.dispose()
+    camera=undefined
+    referenceSpace=undefined
     session=undefined
     viewer.renderer.xr.enabled=false
     $('overlay').hidden=true
     const denied=e instanceof DOMException && ['SecurityError','NotAllowedError'].includes(e.name)
-    const fallback=testMode()==='rgb'?' If photos are unavailable, select Model + depth & poses and try again.':''
-    message(denied?'AR permission required':'Could not start AR',(denied?'Allow AR and camera access in Chrome, then tap Record again.':'Use Android Chrome with Google Play Services for AR and WebXR depth support. '+String(e))+fallback)
+    const requirements=photos?'Photo mode requires camera access, CPU depth and the AR overlay.':'This mode requires CPU depth and the AR overlay.'
+    message(denied?'AR permission required':'Could not start AR',requirements+' '+String(e))
   }finally{disable('record',false)}
 }
 function replacing(fn:()=>void){
@@ -487,7 +551,7 @@ $('save').onclick=async()=>{
     if(source==='live')capture.info.diagnostics=report()
     else if(readings.length)capture.info.replayDiagnostics=report()
     await Promise.all(capture.packets.map(p=>p.pending))
-    const sheet=await overview(capture).catch(()=>undefined)
+    const sheet=await overview(capture)
     const zip=await capture.file(sheet,p=>text('save',Math.round(100*p)+'%'))
     save(zip,'xrscan-'+new Date().toISOString().slice(0,19).replaceAll(':','-')+'.zip')
   }catch(e){message('Could not save ZIP',String(e))}
