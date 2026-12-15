@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -25,11 +26,14 @@
       --bullet: #7c8799;
     }
 
-    *, *::before, *::after {
+    *,
+    *::before,
+    *::after {
       box-sizing: border-box;
     }
 
-    html, body {
+    html,
+    body {
       margin: 0;
       padding: 0;
       background-color: var(--page-bg);
@@ -310,6 +314,7 @@
     }
   </style>
 </head>
+
 <body>
   <main class="main-box">
     <div class="toolbar">
@@ -340,11 +345,14 @@
               <a class="item-link" href="./rng/defence3/">RTS</a>
             </span>
             <span class="item-platform">PC (recommended) &middot; Mobile</span>
-            <button type="button" class="note-btn" aria-expanded="false" aria-controls="note-rts">Disclaimer &#9662;</button>
+            <button type="button" class="note-btn" aria-expanded="false" aria-controls="note-rts">Disclaimer
+              &#9662;</button>
           </div>
-          <div class="item-desc">Multiplayer RTS game over PeerJS.</div>
+          <div class="item-desc">High-APM multiplayer RTS over PeerJS, powered by WASM, SIMD, 3d sprite baking, and
+            bunch of other optimizations ... for 1k - 1M+ unit battles on up to 1000x1000 maps.</div>
           <div class="item-note" id="note-rts" hidden>
-            Uses peer-to-peer connections without relay servers. Behind strict NAT or mobile/5G routers, players may need a mesh VPN such as
+            Uses peer-to-peer connections without relay servers. Behind strict NAT or mobile/5G routers, players may
+            need a mesh VPN such as
             <a href="https://tailscale.com/" target="_blank" rel="noopener noreferrer">Tailscale</a>,
             <a href="https://www.zerotier.com/" target="_blank" rel="noopener noreferrer">ZeroTier</a>, or
             <a href="https://netbird.io/" target="_blank" rel="noopener noreferrer">NetBird</a>.
@@ -369,11 +377,13 @@
               <a class="item-link" href="./xrscanner/">XR Scanner</a>
             </span>
             <span class="item-platform">Mobile only</span>
-            <button type="button" class="note-btn" aria-expanded="false" aria-controls="note-xr">Disclaimer &#9662;</button>
+            <button type="button" class="note-btn" aria-expanded="false" aria-controls="note-xr">Disclaimer
+              &#9662;</button>
           </div>
           <div class="item-desc">Live 3D mesh reconstruction from camera.</div>
           <div class="item-note" id="note-xr" hidden>
-            Currently under development. Live capture requires Android Chrome with Google Play Services for AR and WebXR depth support (desktop opens in viewer mode).
+            Currently under development. Live capture requires Android Chrome with Google Play Services for AR and WebXR
+            depth support (desktop opens in viewer mode).
           </div>
         </li>
       </ul>
@@ -405,7 +415,7 @@
       function saveUsage(usage) {
         try {
           localStorage.setItem(USAGE_KEY, JSON.stringify(usage));
-        } catch (e) {}
+        } catch (e) { }
       }
 
       function loadSort() {
@@ -414,14 +424,14 @@
           if (val === 'usage' || val === 'recent' || val === 'az' || val === 'za') {
             return val;
           }
-        } catch (e) {}
+        } catch (e) { }
         return 'usage';
       }
 
       function saveSort(val) {
         try {
           localStorage.setItem(SORT_KEY, val);
-        } catch (e) {}
+        } catch (e) { }
       }
 
       function recordUse(id) {
@@ -528,4 +538,5 @@
     })();
   </script>
 </body>
+
 </html>
