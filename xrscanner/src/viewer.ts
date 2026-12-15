@@ -1,0 +1,195 @@
+import * as T from 'three'
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
+import {geometry} from './model.ts'
+import type {Patch} from './fusion.ts'
+
+export interface Pick {point:T.Vector3, views:number, spread:number}
+export class Viewer {
+  scene=new T.Scene()
+  camera=new T.PerspectiveCamera(45,1,.025,100)
+  renderer=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:'high-performance'})
+  controls:OrbitControls
+  group=new T.Group()
+  guides=new T.Group()
+  grid=new T.GridHelper(40,200,0x598589,0x537078)
+  cloud=new T.Points(new T.BufferGeometry(),new T.PointsMaterial({color:0x8bf5d6,size:.008}))
+  mat=new T.MeshStandardMaterial({color:0x75d9bf,side:T.DoubleSide,flatShading:true,roughness:.86})
+  proof=new T.MeshBasicMaterial({side:T.DoubleSide,vertexColors:true})
+  mode='mesh'
+  measuring=false
+  onPick?:(pick:Pick)=>void
+  private needsDraw=true
+  private live=false
+  private stage:HTMLElement
+  private groups=new Map<number,T.Mesh>()
+  private buckets=new Map<number,Map<number,Patch>>()
+  private samplePoints?:Float32Array
+
+  constructor(stage:HTMLElement){
+    this.stage=stage
+    const r=this.renderer, canvas=r.domElement
+    r.setPixelRatio(Math.min(2,devicePixelRatio))
+    stage.appendChild(canvas)
+    this.controls=new OrbitControls(this.camera,canvas)
+    this.controls.minDistance=.05
+    this.controls.maxDistance=40
+    this.controls.target.set(0,.45,0)
+    this.camera.position.set(1.38,1.36,2.1)
+    this.controls.addEventListener('change',()=>this.needsDraw=true)
+    const key=new T.DirectionalLight(0xfff9eb,2.35)
+    key.position.set(3,5,4)
+    const rim=new T.DirectionalLight(0x9be7ff,1.8)
+    rim.position.set(-4,2,-3)
+    this.grid.material.transparent=true
+    this.grid.material.opacity=.19
+    this.grid.material.depthWrite=false
+    this.scene.fog=new T.FogExp2(0x111a20,.11)
+    this.scene.add(this.group,this.grid,this.cloud,this.guides,key,rim,new T.HemisphereLight(0xebffff,0x48677f,1.8))
+    this.cloud.visible=false
+    r.xr.setReferenceSpaceType('local')
+    let down=new T.Vector2()
+    canvas.addEventListener('pointerdown',e=>down.set(e.clientX,e.clientY))
+    canvas.addEventListener('pointerup',e=>{
+      if(!this.measuring || this.live || down.distanceTo(new T.Vector2(e.clientX,e.clientY))>6)return
+      const box=canvas.getBoundingClientRect()
+      const ray=new T.Raycaster()
+      ray.setFromCamera(new T.Vector2((e.clientX-box.left)*2/box.width-1,1-(e.clientY-box.top)*2/box.height),this.camera)
+      const hit=ray.intersectObjects(this.group.children,false)[0]
+      if(!hit?.face)return
+      const stats=(hit.object as T.Mesh).geometry.getAttribute('evidence')
+      const a=hit.face.a
+      this.onPick?.({point:hit.point,views:stats.getX(a),spread:stats.getY(a)})
+    })
+    new ResizeObserver(()=>this.resize()).observe(stage)
+    this.resize()
+  }
+  resize(){
+    if(this.live||this.renderer.xr.isPresenting)return
+    const w=this.stage.clientWidth,h=this.stage.clientHeight
+    this.renderer.setSize(w,h,false)
+    this.camera.aspect=w/Math.max(1,h)
+    this.camera.updateProjectionMatrix()
+    this.needsDraw=true
+  }
+  draw(){
+    if(this.live || this.needsDraw){
+      this.renderer.render(this.scene,this.camera)
+      this.needsDraw=false
+    }
+  }
+  setLive(live:boolean){
+    this.live=live
+    this.renderer.xr.enabled=live
+    this.controls.enabled=!live
+    this.grid.visible=!live
+    this.mat.transparent=live
+    this.mat.opacity=live?.38:1
+    this.mat.needsUpdate=true
+    this.group.visible=true
+    if(!live){
+      this.camera.near=.025
+      this.camera.far=100
+      this.camera.up.set(0,1,0)
+      this.resize()
+    }
+    this.needsDraw=true
+  }
+  fit(){
+    const bounds=new T.Box3().setFromObject(this.group)
+    if(bounds.isEmpty())return
+    const center=bounds.getCenter(new T.Vector3())
+    const size=bounds.getSize(new T.Vector3())
+    // Include the nearest floor corner and leave room for the review toolbar.
+    const d=Math.max(size.y*1.6,Math.max(size.x,size.z)*1.16/this.camera.aspect,1.26*size.z)*1.7
+    center.y-=size.y*.09
+    this.grid.position.set(center.x,bounds.min.y-.012,center.z)
+    this.controls.target.copy(center)
+    this.camera.position.set(.56,.39,.87).normalize().multiplyScalar(d).add(center)
+    this.controls.update()
+    this.needsDraw=true
+  }
+  clear(){
+    for(const mesh of this.groups.values())mesh.geometry.dispose()
+    this.group.clear()
+    this.groups.clear()
+    this.buckets.clear()
+    this.cloud.geometry.dispose()
+    this.cloud.geometry=new T.BufferGeometry()
+    this.samplePoints=undefined
+    this.needsDraw=true
+  }
+  replace(patches:Iterable<Patch>,sample?:Float32Array){
+    this.clear()
+    this.update(patches,sample)
+  }
+  update(patches:Iterable<Patch>,sample?:Float32Array){
+    // Batch blocks into groups so a room doesn't require thousands of draw calls.
+    const changed=new Set<number>()
+    for(const p of patches){
+      const k=(Math.imul(p.id,0x9e3779b1)>>>26)
+      let bucket=this.buckets.get(k)
+      if(!bucket){bucket=new Map();this.buckets.set(k,bucket)}
+      if(p.positions.length)bucket.set(p.id,p)
+      else bucket.delete(p.id)
+      changed.add(k)
+    }
+    for(const k of changed){
+      const prev=this.groups.get(k)
+      if(prev){
+        prev.geometry.dispose()
+        this.group.remove(prev)
+        this.groups.delete(k)
+      }
+      const parts=this.buckets.get(k)!
+      if(!parts.size)continue
+      const geom=geometry(parts.values())
+      const mesh=new T.Mesh(geom,this.mat)
+      this.group.add(mesh)
+      this.groups.set(k,mesh)
+    }
+    this.samplePoints=sample??this.samplePoints
+    this.display(this.mode)
+  }
+  display(mode:string){
+    this.mode=mode
+    this.cloud.visible=mode==='points'
+    this.group.visible=mode!=='points'
+    if(mode==='points'){
+      this.cloud.geometry.dispose()
+      this.cloud.geometry=new T.BufferGeometry()
+      if(this.samplePoints)this.cloud.geometry.setAttribute('position',new T.BufferAttribute(this.samplePoints,3))
+    }
+    for(const mesh of this.groups.values()){
+      if(mode==='support' && !mesh.geometry.hasAttribute('color')){
+        const evidence=mesh.geometry.getAttribute('evidence')
+        const color=new Float32Array(evidence.count*3)
+        const hot=new T.Color(0xff9944),cool=new T.Color(0x63efd8)
+        const c=new T.Color()
+        for(let i=0;i<evidence.count;i++)c.lerpColors(hot,cool,Math.min(1,(evidence.getX(i)-2)/8)).toArray(color,i*3)
+        mesh.geometry.setAttribute('color',new T.BufferAttribute(color,3))
+      }
+      mesh.material=mode==='support'?this.proof:this.mat
+    }
+    this.needsDraw=true
+  }
+  markers(picks:Pick[]){
+    for(const child of this.guides.children){
+      (child as T.Mesh).geometry.dispose()
+      ;((child as T.Mesh).material as T.Material).dispose()
+    }
+    this.guides.clear()
+    const style={color:0xffbb60,depthTest:false,transparent:true}
+    for(const {point} of picks){
+      const ball=new T.Mesh(new T.SphereGeometry(.012),new T.MeshBasicMaterial(style))
+      ball.position.copy(point)
+      ball.renderOrder=10
+      this.guides.add(ball)
+    }
+    if(picks.length===2){
+      const line=new T.Line(new T.BufferGeometry().setFromPoints(picks.map(p=>p.point)),new T.LineBasicMaterial(style))
+      line.renderOrder=9
+      this.guides.add(line)
+    }
+    this.needsDraw=true
+  }
+}
