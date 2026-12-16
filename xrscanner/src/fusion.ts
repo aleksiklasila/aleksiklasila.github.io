@@ -1,6 +1,10 @@
 import {Vector3, Frustum, Sphere, Matrix4} from 'three'
 import {triTable} from 'three/examples/jsm/objects/MarchingCubes.js'
 import {View, validFrame, type Frame} from './frame.ts'
+import {filterForeground} from './sections.ts'
+import {constrainSurfaces,estimateSurfaces,type Surface} from './surfaces.ts'
+import {detectDetail,detailMesh} from './detail.ts'
+import {closeRange,textureHeight,type Reference} from './reference.ts'
 
 const table=triTable as unknown as Int32Array
 const side=8, count=side**3, dx=1,dy=1024,dz=1024**2
@@ -16,6 +20,19 @@ for(let start=0;start<table.length;start+=16){
     const [a,b]=edges[table[j]]
     triangleCorners[t]|=(1<<a)|(1<<b)
   }
+}
+// For one unknown corner either lookup sign is possible. Prefer the
+// triangulation with more faces wholly on measured edges. Never interpolate
+// through that corner, regardless of which case won.
+const partialCase=new Uint8Array(256*8)
+for(let c=0;c<8;c++)for(let code=0;code<256;code++){
+  const mask=1<<c
+  const faces=(k:number)=>{
+    let n=0
+    for(let t=16*k;table[t]!==-1;t+=3)if(!(triangleCorners[t]&mask))n++
+    return n
+  }
+  partialCase[c*256+code]=faces(code)>faces(code|mask)?code:code|mask
 }
 
 // Each block owns the cells whose low corner it stores. Only changes on
@@ -88,7 +105,7 @@ class Block {
 export interface Patch {
   id:number
   positions:Float32Array
-  // Number of views and local residual spread (m) per vertex.
+  // Supporting views and local residual spread (m), or -1 for silhouette estimates.
   stats:Float32Array
 }
 export interface Result {
@@ -103,6 +120,7 @@ export interface Result {
   points?:Float32Array
 }
 export interface Options {
+  planes?:Surface[]
   cell:number
   maxDepth:number
   robust:boolean
@@ -269,13 +287,64 @@ export class Fusion {
   // the populated range into each independently transferable patch.
   private positions=new Float32Array(count*5*3*3)
   private stats=new Float32Array(count*5*3*2)
-  constructor(options:Options){ this.options=options }
+  private references:View[]
+  private frames:Frame[]
+  private live:boolean
+  private interval=1
+  private collected=0
+  private photos:Reference[]
+  constructor(options:Options,references:Frame[]=[],live=false,photos:Reference[]=[]){
+    const multi=options.robust && options.consistency!==false
+    this.live=live && multi
+    this.frames=multi?references:[]
+    if(!multi)references=[]
+    const planes=options.planes??(references.length?estimateSurfaces(references,options.maxDepth):undefined)
+    if(multi && photos.length>=10 && !options.planes){
+      for(const plane of planes??[]){
+        if(plane.normal[1]!==-1 || plane.tolerance>=.08)continue
+        const height=textureHeight(photos,-plane.offset)
+        if(height!==undefined)plane.offset=-height
+      }
+    }
+    this.photos=photos.map(({gray,...frame})=>frame)
+    this.options={...options,planes}
+    this.references=references.map(f=>constrainSurfaces(new View(f),planes??[],options.maxDepth))
+  }
   interrupt(){
+    if(this.live){
+      this.frames=[]
+      this.collected=0
+      this.interval=1
+      this.options.planes=undefined
+    }
     this.history=[]
     this.candidate=undefined
     this.consistent=this.weakAlignment=0
     this.stable=0
     this.recovering=this.views>=2
+  }
+  private observe(frame:Frame){
+    if(this.collected++%this.interval)return
+    if(this.frames.length && this.frames[0].depth.length!==frame.depth.length){
+      this.frames=[]
+      this.interval=1
+    }
+    if(this.frames.length>=32 || (this.frames.length+1)*frame.depth.byteLength>8*1024**2){
+      this.frames=this.frames.filter((_,i)=>i%2===0)
+      this.interval*=2
+    }
+    this.frames.push(frame)
+    if(this.frames.length===8 || this.frames.length===24 || this.frames.length===32)
+      this.options.planes=estimateSurfaces(this.frames,this.options.maxDepth)
+  }
+  refine(photos:Reference[]=this.photos){
+    if(this.full || this.views<8 || !closeRange(this.frames))return
+    const refs=photos.length>=10?photos:this.frames
+    const planes=this.live?estimateSurfaces(this.frames,this.options.maxDepth):this.options.planes
+    const detail=detectDetail(refs,planes??[],this.options.cell)
+    if(!detail)return
+    const mesh=detailMesh(detail)
+    if(mesh)return {mesh,step:detail.step,photos:refs===photos?photos.length:0}
   }
   // Predict center depth from the old map BEFORE integrating this observation.
   // A sign transition between supported samples brackets the visible surface.
@@ -358,11 +427,26 @@ export class Fusion {
     const result=(state:string):Result=>({state,center,patches,views:this.views,blocks:this.blocks.size,triangles:this.triangles})
     if(this.full)return result('limit')
     if(!validFrame(f))return result('invalid')
-    const view=new View(f)
+    const original=f,rawDepth=f.depth
+    let view=new View(f)
     center=view.center()
     const {height:h,width:w}=f
     const {cell,maxDepth,robust,maxBlocks=4800}=this.options
     const multi=robust && this.options.consistency!==false
+    let rejected=0
+    let labels:Uint8Array|undefined
+    const planes=this.options.planes
+    if(multi && planes?.length){
+      labels=new Uint8Array(f.depth.length)
+      view=constrainSurfaces(view,planes,maxDepth,labels)
+      f=view.f
+    }
+    if(multi && this.references.length>=3){
+      const filtered=filterForeground(view,this.references,maxDepth)
+      rejected=filtered.rejected
+      f={...f,depth:filtered.depth}
+      view=new View(f)
+    }
     // Narrow the fusion band on coarse grids, but preserve the full 2.5
     // cells on fine grids where thin structures have little support.
     const size=cell*side
@@ -417,6 +501,7 @@ export class Fusion {
     this.weakAlignment=this.stable=0
     this.recovering=false
     this.fingerprint=hash
+    if(this.live)this.observe(original)
     this.previous=view
     const predicted=this.predict(view)
     const depth=robust?smooth(f.depth,w,h):f.depth
@@ -451,7 +536,7 @@ export class Fusion {
     const stride=Math.max(1,Math.floor(Math.sqrt(w*h/16000)))
     for(let j=0;j<h;j+=stride)for(let i=0;i<w;i+=stride){
       const d=depth[j*w+i]
-      const raw=f.depth[j*w+i]
+      const raw=rawDepth[j*w+i]
       if(!inside(raw,maxDepth))continue
       view.point(i,j,raw,p)
       points.push(p.x,p.y,p.z)
@@ -502,7 +587,14 @@ export class Fusion {
           }
           continue
         }
-        const residual=d+z
+        let residual=d+z
+        // A grazing ray can skip the entire axial truncation band in one
+        // grid step. Use perpendicular distance only for pixels actually
+        // projected onto a plane, within a bounded interval along the ray.
+        if(labels && labels[idx] && Math.abs(residual)<4*band){
+          const {normal:n,offset}=planes![labels[idx]-1]
+          residual=offset-n[0]*X-n[1]*Y-n[2]*Z
+        }
         if(residual < -band)continue
         if(residual>band && (!robust || (!s && !multi)))continue
         const threshold=Math.max(.06,d*.04)
@@ -560,7 +652,7 @@ export class Fusion {
     if(this.triangles>400000)this.full=true
     const output=result(this.full?'limit':'ok')
     output.predicted=predicted
-    output.vetoed=vetoed
+    output.vetoed=vetoed+rejected
     output.points=new Float32Array(points)
     return output
   }
@@ -568,6 +660,8 @@ export class Fusion {
   private mesh(id:number,b:Block):Patch {
     const cell=this.options.cell
     const partial=this.options.robust && this.options.consistency!==false
+    const fitted=!!this.options.planes?.length
+    const single=fitted?3:6
     const ox=b.x*8,oy=b.y*8,oz=b.z*8
     const blocks=neighbors.map(o=>this.blocks.get(id+o))
     const {positions,stats}=this
@@ -577,27 +671,27 @@ export class Fusion {
       const x=i&7,y=(i>>3)&7,z=i>>6
       // An incomplete cell needs at least six strongly observed corners.
       // Skip empty interiors before looking up the remaining blocks.
-      if(b.support[i]<2 && (!partial || (x<7 && y<7 && b.support[i+1]<6 && b.support[i+8]<6)))continue
-      let code=0,missing=0,disputed=0,unknown=0,weak=false
+      if(b.support[i]<2 && (!partial || (x<7 && y<7 && b.support[i+1]<single && b.support[i+8]<single)))continue
+      let code=0,missing=0,disputed=0,unknown=0,minimum=255
       for(let c=0;c<8;c++){
         const adj=blocks[owner[i*8+c]]
         const k=sample[i*8+c]
         if(!adj || adj.support[k]<2){
-          if(!partial || weak || ++unknown>2)continue cells
+          if(!partial || ++unknown>2 || minimum<(unknown===1?single:6))continue cells
           missing|=1<<c
           continue
         }
-        if(adj.support[k]<6){
-          if(missing)continue cells
-          weak=true
-        }else if(adj.disputed(k))disputed|=1<<c
+        minimum=Math.min(minimum,adj.support[k])
+        if(unknown && minimum<(unknown===1?single:6))continue cells
+        if(adj.support[k]>=6 && adj.disputed(k))disputed|=1<<c
         dist[c]=adj.distance[k]; support[c]=adj.support[k];spread[c]=adj.variance[k]
         if(dist[c]<0)code|=1<<c
       }
-      // Unknown space may be occluded. Use the inside case for lookup
-      // only, then exclude every triangle that touches an unknown sample.
+      // Only surface-guided fusion relaxes the single-corner rule. On fine objects
+      // this extra coverage can close real gaps.
       if(!code)continue
-      code|=missing
+      if(fitted && unknown===1)code=partialCase[(31-Math.clz32(missing))*256+code]
+      else code|=missing
       if(code===255)continue
       for(let t=16*code;table[t]!==-1;t++){
         if(triangleCorners[t]&(missing|disputed)){t+=2;continue}

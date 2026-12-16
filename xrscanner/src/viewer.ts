@@ -95,8 +95,8 @@ export class Viewer {
     }
     this.needsDraw=true
   }
-  fit(){
-    const bounds=new T.Box3().setFromObject(this.group)
+  fit(focus?:Patch){
+    const bounds=focus?new T.Box3().setFromArray(focus.positions):new T.Box3().setFromObject(this.group)
     if(bounds.isEmpty())return
     const center=bounds.getCenter(new T.Vector3())
     const size=bounds.getSize(new T.Vector3())
@@ -105,7 +105,7 @@ export class Viewer {
     center.y-=size.y*.09
     this.grid.position.set(center.x,bounds.min.y-.012,center.z)
     this.controls.target.copy(center)
-    this.camera.position.set(.56,.39,.87).normalize().multiplyScalar(d).add(center)
+    this.camera.position.set(.56,focus?.2:.39,.87).normalize().multiplyScalar(d).add(center)
     this.controls.update()
     this.needsDraw=true
   }

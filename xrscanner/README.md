@@ -25,6 +25,22 @@ For capture, open the site over HTTPS in Android Chrome on a device with Google 
 
 The report records signed length errors, endpoint coordinates, local depth disagreement, view counts, update latency, and pairs of center depths. The WebXR sampling check compares direct buffer reads with the browser's lookup at nine locations. That check can reveal indexing or unit errors. It cannot verify the sensor's physical accuracy.
 
+## Automatic surfaces and close-ups
+
+The default multi-view method looks for flat horizontal patches and vertical faces during capture and replay. It can detect more than one height and independent wall directions. Only compatible rays near observed patches are adjusted. No room dimensions, scene notes or tape references enter the reconstruction. A cabinet face can still look like a wall, and a shallow slope in noisy depth can look level.
+
+For small objects, keep part of the floor or tabletop visible. Move around several sides and vary the camera height. Include a low view through any openings. A sequence looking straight down may give very little information about the sides. Photos help when the depth sensor blends an edge into its background.
+
+At Stop or after a complete replay, the scanner looks for a compact subject above a well-supported plane. When enough angles agree, it reconstructs the largest supported component in a finer local grid. The viewer centers on the result. **Fit** returns to the entire scene. The displayed detail grid is the sample spacing. It does not imply that level of accuracy. Export includes both the subject and the surroundings. Raw samples and First pass remain available for comparison.
+
+This local mesh estimates the surface from silhouettes. It may round a rim, bridge a narrow gap or miss a concavity. Its underside is inferred at the support plane. The app marks measurements on this estimate and omits the depth spread there. If the evidence is insufficient, it keeps the ordinary depth mesh. Replay can use more frames than the phone processed live and can also refine the support height from surface texture.
+
+## Replaying a scan after tracking loss
+
+Open the ZIP. If tracking broke, **Tracking section** offers separate reconstructions. **Auto** starts with the section covering the most independently supported 10 cm grid locations. The section number and frame IDs appear under the selector. Choose a different section and press **Replay** to inspect another sweep. **All frames** restores the original live alignment checks and can stall at the first tracking interruption. The ZIP retains the entire recording. **Frames** shows sensor depth alone outside the selected section because its poses may be in another coordinate system.
+
+Live capture still freezes the map when it loses alignment. Save the ZIP to recover later sections in replay. There is no automatic registration between sections or recordings.
+
 ## Recording a useful comparison
 
 For the stool test, make one 20–40 second sweep across the top, both front legs and the gap under the seat. Move sideways, descend slowly and return to your first angle. Include some surrounding clutter. Keep the object still. A taped seat width and height make the capture much more useful for checking scale. No floor selection or manual calibration is required.
@@ -47,7 +63,18 @@ node tools/replay.mjs recording.zip --submitted --method=multi --glb=review.glb
 node tools/replay.mjs recording.zip --method=multi --holdout
 ```
 
-The first command prints a JSON comparison of simple, previous weighted and multi-view fusion on identical inputs. The second filters to frames submitted to the phone worker and writes a new GLB. A submitted frame can be unfinished at Stop. The viewer processes all saved frames, including those skipped live while the worker was busy. The CLI flags large center-depth disagreements for inspection. A discrepancy could indicate an occlusion, motion, an incorrect pose or a depth error. Check the photos and tape references before drawing conclusions.
+The first command prints a JSON comparison of simple, previous weighted and multi-view fusion on identical inputs. The second filters to frames submitted to the phone worker and writes a new GLB. A submitted frame can be unfinished at Stop. The viewer includes frames skipped live while the worker was busy. The CLI flags large center-depth disagreements for inspection. A discrepancy could indicate an occlusion, motion, an incorrect pose or a depth error. Check the photos and tape references before drawing conclusions.
+
+### Compare tracking sections
+
+```sh
+node tools/replay.mjs recording.zip --method=multi --section=auto
+node tools/replay.mjs recording.zip --method=multi --section=1 --holdout --past-only
+node tools/replay.mjs recording.zip --method=multi --section=1 --holdout
+node tools/replay.mjs recording.zip --method=multi --section=1 --glb=scan.glb
+```
+
+The JSON lists one-based sections with zero-based frame IDs and exclusive end bounds. Auto uses the whole sequence if uninterrupted. The CLI defaults to all frames for `--submitted`. Use `--section=all` for the previous full recording replay. Use `--past-only` on a numbered section to disable the extra reference views. Fix the section and holdout offset for comparisons. Auto can choose a different section when inputs change. Withheld depths and paired photos are excluded from reconstruction. Photo tracks are scored only inside the chosen section. The `surfaces` and `detail` fields report the planes and any locally refined mesh. Browser and CLI JPEG decoders may differ slightly.
 
 ### Check a reconstruction against withheld views
 
@@ -62,7 +89,7 @@ The third command skips every seventh input during fusion and renders the final 
 
 ### Check a reconstruction against photo features
 
-For a local, trusted ZIP with photos, install NumPy and OpenCV in a Python 3.11+ environment. This optional diagnostic runs on the laptop. The scanner uses the same live geometry pipeline with or without photos.
+For a local, trusted ZIP with photos, install NumPy and OpenCV in a Python 3.11+ environment. This optional diagnostic runs on the laptop. Its feature tracks can share photos with close-up reconstruction, so use physical measurements to check accuracy independently.
 
 ```sh
 python -m pip install numpy opencv-python-headless
@@ -88,7 +115,12 @@ The extractor matches SIFT features around a three-photo cycle using up to three
 - Suppression keeps the underlying distance available for recovery. Each new integrated observation cancels one contradiction. The counter saturates at 15 and reaching zero resets the directions. Ordinary clearing also resets this evidence. Consistently biased depth can still remove real thin structures or leave false surfaces.
 - Complete cells require at least two observations per corner. In multi-view mode, a cell with one or two missing corners can still contribute triangles if each remaining corner has at least six observations. Every edge used for interpolation must have both endpoints measured. The scanner leaves the unobserved part open.
 - Mesh updates follow block boundaries. An interior sample changes only its own block. A sample on a shared face, edge or corner can also update one, three or seven neighboring blocks.
-- `src/worker.ts` isolates reconstruction. The app skips incoming work while busy. Stop freezes the latest completed mesh. Saving a GLB only serializes that geometry.
+- `src/worker.ts` isolates reconstruction. The app skips incoming work while busy. Stop ends capture and allows a final local refinement. Saving a GLB serializes the selected pass.
+- `src/sections.ts` splits recorded poses at interruptions, gaps over 1.8 s and translation steps over 45 cm. A selected section uses up to 32 reference frames from both directions in time. Three or more rays from cameras over 12 cm away passing through a proposed point can veto it when they outnumber agreements by more than two to one. Three agreements protect the point. Closer occluders abstain.
+- `src/surfaces.ts` estimates planes from broad depth neighborhoods. Fits require repeated spatial support in 15 cm tiles across multiple views. The algorithm projects compatible samples along their original rays. Unknown depths stay unknown. Plane-guided fusion can use seven corners with three observations each, choosing the Marching Cubes case with more fully measured triangles.
+- `src/reference.ts` samples up to 32 paired photos on close scans. During replay it compares texture across camera pairs at candidate support heights within 32 mm of the depth estimate. It requires a consensus of well-correlated pairs. Untextured surfaces keep their depth estimate.
+- `src/detail.ts` uses raised depth and per-view foreground and background color distributions to estimate occupancy. It caps votes by direction, requires support from several sides and extracts a surface net on a bounded local grid. The foreground replaces coarse triangles only around its footprint. The global grid and sensor recording are unchanged.
+- GLB export indexes identical vertex coordinates across patches and computes shared normals. This preserves triangle positions without welding across nearby but distinct surfaces. The result can still have holes or disconnected components.
 - `src/viewer.ts`, `src/model.ts` and `src/app.ts` handle presentation, picking, file export, recording and replay.
 - `tests/benchmark.mjs` compares two methods on identical, deterministic simulated depth frames. The camera poses are exact. The benchmark excludes phantom geometry from wall error and reports phantom vertices separately so a low error cannot hide them.
 - `tests/stool.test.mjs` injects a three-frame depth error through a synthetic seat and checks both the empty region and retained surfaces. The scene is inspired by the phone video. Its dimensions and poses are simulated.
@@ -96,9 +128,13 @@ The extractor matches SIFT features around a three-photo cycle using up to three
 
 ### Method selection
 
+The scanner keeps a signed-distance grid and uses Marching Cubes for mesh extraction, a combination also used in [Open3D](https://www.open3d.org/html/tutorial/t_reconstruction_system/integration.html). At shallow viewing angles a grid step can span the whole depth band. Room replay uses perpendicular distance on plane-supported rays within four truncation bands of the reported surface. This helps join neighboring triangles on slanted views of a wall. [2D Gaussian Splatting](https://arxiv.org/abs/2403.17888) is an image-based alternative for rendering and reconstruction. The current pipeline also has to work with depth-only captures and produce directly measurable GLBs.
+
+The section approach is informed by the use of separate maps in [InfiniTAM](https://www.robots.ox.ac.uk/~lav/Papers/prisacariu_etal_arxiv2017/prisacariu_etal_arxiv2017.pdf#page=17). [ARCore's pose documentation](https://developers.google.com/ar/reference/java/com/google/ar/core/Pose) describes how world coordinates can change as tracking improves. This scanner keeps sections separate and leaves global registration for future work.
+
 The visibility checks adapt the distinction between support, occlusion and free space in [V-FUSE](https://openaccess.thecvf.com/content/ICCV2023/papers/Burgdorfer_V-FUSE_Volumetric_Depth_Map_Fusion_with_Long-Range_Constraints_ICCV_2023_paper.pdf) to a small rolling window with deterministic rules. In local phone replays, widening both sides of the distance band increased false foreground. Rejecting discontinuities outright removed too much geometry. The selected rule runs during capture without inference or a processing pass after Stop.
 
-For a future image-assisted path, [MetricTrail](https://arxiv.org/abs/2611.07555) explores local optimization with metric depth and image correspondences. The photo check provides a way to test such corrections. Its reference features would need to be held out from any image-based fusion experiment.
+For further image-assisted refinement, [MetricTrail](https://arxiv.org/abs/2611.07555) explores local optimization with metric depth and image correspondences. Independent validation would require separate reference features and photos.
 
 ## Limits of this build
 

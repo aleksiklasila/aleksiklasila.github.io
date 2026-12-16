@@ -2,6 +2,9 @@ import {Viewer,type Pick} from './viewer.ts'
 import {checkSampling,compare,readFrame} from './frame.ts'
 import type {Patch,Result,Options} from './fusion.ts'
 import {Recording} from './recording.ts'
+import {planReplay,sections,type Section} from './sections.ts'
+import {closeRange,photoReferences} from './reference.ts'
+import {detailId,replaceForeground} from './detail.ts'
 import {CameraRecorder} from './camera.ts'
 import {review,overview} from './review.ts'
 import {demoCount} from './demo.ts'
@@ -52,6 +55,17 @@ text('buildId','Build '+buildId)
 let session:XRSession|undefined, worker:Worker|undefined
 let source:'demo'|'live'|'replay'='demo'
 let options:Options, capture:Recording|undefined, camera:CameraRecorder|undefined
+let replayRange:Section|undefined
+let closeUp=false,refining=false
+let refinement:{step:number,photos:number,triangles:number}|undefined
+function setSections(recording:Recording){
+  const parts=sections(recording)
+  $('sections').hidden=parts.length<2
+  $('section').replaceChildren(new Option('Auto · Most supported area','auto'),
+    ...parts.map(({start,end},i)=>new Option('Section '+(i+1)+' · #'+start+'–'+(end-1),String(i+1))),
+    new Option('All frames · Live alignment checks','all'))
+  text('sectionInfo','Tracking interrupted. Replay can reconstruct one section at a time.')
+}
 let interrupted=false, paused=false, submitted=-1, saving=false
 // A renderer-process crash cannot be caught in JS. Leave only the last
 // phase and counts in session storage for the user to see on reload.
@@ -89,7 +103,7 @@ let drops=0, resolution='', referenceSpace:XRReferenceSpace|undefined, manuallyM
 let result:Result|undefined, samples:Float32Array|undefined
 let map=new Map<number,Patch>()
 type Snapshot={map:Map<number,Patch>,views:number,triangles:number,samples?:Float32Array}
-let first:Snapshot|undefined, early=false
+let first:Snapshot|undefined, early=false, isolated=false
 let picks:Pick[]=[]
 let readings:{pass:string,views:number,meters:number,referenceCm:number|null,error:ReturnType<typeof compare>,picks:Pick[]}[]=[]
 let latency:number[]=[], sent=0,reviewReady=false, unsaved=false
@@ -107,8 +121,10 @@ const p95=()=>latency.length?[...latency].sort((a,b)=>a-b)[Math.ceil(latency.len
 function metrics(){
   const s=current()
   text('views',s.views.toLocaleString())
-  text('tris',s.triangles.toLocaleString())
-  text('grid',Math.round(options.cell*1000)+' mm')
+  const detail=isolated && mode!=='raw'?refinement:undefined
+  text('tris',(detail?.triangles??s.triangles).toLocaleString())
+  text('gridLabel',detail?'Detail grid':'Grid')
+  text('grid',Math.round((detail?.step??options.cell)*1000)+' mm')
   disable('early',running||!first)
   disable('latest',running)
   disable('measure',running||!s.triangles)
@@ -119,6 +135,7 @@ function metrics(){
   disable('open',saving)
   disable('demo',saving)
   disable('note',saving)
+  disable('section',running || saving)
   disable('record',saving)
   $('testDetails').hidden=!capture?.length || source==='live' && running
   $('halt').hidden=source!=='replay'||!running
@@ -171,14 +188,17 @@ viewer.onPick=pick=>{
   viewer.measuring=false
   viewer.renderer.domElement.style.cursor='grab'
   $('measure').innerHTML=icon('ruler')+'Measure again'
-  text('guide',Math.min(picks[0].views,pick.views)+'+ supporting views · Local depth spread up to '+(100*Math.max(picks[0].spread,pick.spread)).toFixed(1)+' cm. Spread is not accuracy.')
+  text('guide',picks.some(p=>p.spread<0)?'Includes an estimated silhouette. Hidden surfaces and contact points are uncertain.':
+    Math.min(picks[0].views,pick.views)+'+ supporting views · Local depth spread up to '+(100*Math.max(picks[0].spread,pick.spread)).toFixed(1)+' cm. Spread is not accuracy.')
   text('hint','Distance between the two markers')
   updateError()
 }
 function display(value:string){
+  const switchRaw=(value==='raw')!==(mode==='raw')
   mode=value
   if(mode==='points'||mode==='raw')measuring(false)
   viewer.display(mode)
+  if(switchRaw && isolated)showPass(true)
   $('legend').hidden=mode!=='support'
   for(const btn of document.querySelectorAll<HTMLElement>('[data-mode]'))btn.setAttribute('aria-pressed',String(btn.dataset.mode===mode))
   if(!running && !viewer.measuring)text('hint',guide())
@@ -189,12 +209,33 @@ $('measure').onclick=()=>{
   measuring(!viewer.measuring)
 }
 $('clear').onclick=()=>{readings=[];input('reference').value='';measuring(false)}
-$('fit').onclick=()=>viewer.fit()
+function fitLabel(toggle:boolean){
+  const button=$('fit')
+  const label=toggle?(isolated?'Show scene':'Show subject'):'Fit model'
+  button.classList.toggle('square',!toggle)
+  button.title=label
+  button.setAttribute('aria-label',label)
+  button.innerHTML=toggle?label:icon('frame')
+}
+function showPass(focus:boolean){
+  const s=current(),subject=s.map.get(detailId)
+  isolated=!!subject && focus
+  const patch=isolated && mode!=='raw'?subject:undefined
+  viewer.replace(patch?[patch]:s.map.values(),s.samples)
+  fitLabel(!!subject && mode!=='raw')
+  if(subject)viewer.fit(patch)
+  metrics()
+}
+$('fit').onclick=()=>{
+  if(!early && refinement && mode!=='raw'){
+    measuring(false)
+    showPass(!isolated)
+  }else viewer.fit()
+}
 function selectPass(value:boolean){
   early=value
-  viewer.replace(current().map.values(),current().samples)
+  showPass(true)
   measuring(false)
-  metrics()
 }
 $('early').onclick=()=>selectPass(true)
 $('latest').onclick=()=>selectPass(false)
@@ -221,6 +262,7 @@ function interrupt(reason='pose unavailable'){
   text('depth','—')
 }
 function finish(reason?:string){
+  refining=false
   running=false
   worker?.terminate()
   worker=undefined
@@ -237,12 +279,14 @@ function finish(reason?:string){
   viewer.setLive(false)
   viewer.display('mesh')
   display('mesh')
-  viewer.fit()
+  if(refinement)showPass(true)
+  else viewer.fit()
   metrics()
   reviewReady=true
   if(source==='live'){
     unsaved=!!map.size||!!capture?.length
     if(capture){
+      setSections(capture)
       capture.info.diagnostics=report()
       if(capture.info.failure)message('Recording failed',capture.info.failure)
       const done=capture
@@ -251,27 +295,44 @@ function finish(reason?:string){
   }
   const detail=source==='demo'?'Synthetic scan · Seat width 58 cm, seat height 49 cm.':'Depth '+resolution+' · '+drops+' skipped · '+p95().toFixed(0)+' ms p95 update.'
   const warning=sampling.compared && sampling.mismatches/sampling.compared>.1?' Depth lookup disagrees with WebXR. Check the report before trusting measurements.':''
-  text('info',detail+warning+(capture?.info.truncated?' Test buffer full. Only initial frames retained.':''))
+  const focus=refinement?' Subject estimated from silhouettes. GLB includes subject and scene as separate meshes.':''
+  text('info',detail+focus+warning+(capture?.info.truncated?' Test buffer full. Only initial frames retained.':''))
   text('hint',reason || (map.size?guide():'No confirmed surfaces. Move slowly across the scene and try again.'))
 }
 function stop(reason?:string){
   if(!running)return
   if(session){
     running=false
-    worker?.terminate()
     endMessage=reason
     session.end().catch(()=>{if(session)message('Exit AR','Close the AR session using the browser controls.')})
   }else finish(reason)
 }
 let endMessage:string|undefined
+async function refine(active:Worker){
+  if(!options.consistency || !result?.triangles || endMessage || pending.size || lost ||
+      source==='replay' && !closeUp){finish(endMessage);return}
+  refining=running=true
+  $('overlay').hidden=true
+  text('hint','Checking close-up views…')
+  try{
+    let range:Section|undefined
+    if(source==='live' && capture?.images && sections(capture).length===1){
+      const plan=await planReplay(capture,options.maxDepth)
+      if(closeRange(plan.references))range=plan
+    }
+    const photos=capture && range?await photoReferences(capture,range,()=>worker===active):undefined
+    if(worker===active)active.postMessage({refine:true,photos},photos?.flatMap(f=>[f.depth.buffer,f.colors!.buffer,f.gray!.data.buffer])??[])
+  }catch{if(worker===active)finish('Close-up processing failed. Kept the depth mesh.')}
+}
 async function tickReplay(){
   if(!running || !worker)return
   const active=worker
-  const count=source==='demo'?demoCount:capture!.length
+  const count=source==='demo'?demoCount:replayRange!.end
   if(frameIndex===count){
     if(source==='replay' && input('loop').checked){
       window.setTimeout(()=>{if(worker===active && running)begin('replay')},500)
-    }else finish()
+    }else if(source==='replay')await refine(active)
+    else finish()
     return
   }
   try{
@@ -282,8 +343,26 @@ async function tickReplay(){
     if(frame)active.postMessage({frame},[frame.depth.buffer])
     else active.postMessage({demo:frameIndex})
     frameIndex++
-    ;($('progress').firstElementChild as HTMLElement).style.width=100*frameIndex/count+'%'
+    const from=replayRange?.start??0
+    ;($('progress').firstElementChild as HTMLElement).style.width=100*(frameIndex-from)/(count-from)+'%'
   }catch(e){if(active===worker)stop('Replay failed. '+String(e))}
+}
+async function prepareReplay(active:Worker){
+  try{
+    const choice=input('section').value
+    const {start,end,section,references}=await planReplay(capture!,options.maxDepth,choice)
+    if(worker!==active || !running)return
+    replayRange={start,end}
+    closeUp=!!options.consistency && closeRange(references)
+    const photos=closeUp?await photoReferences(capture!,replayRange,()=>active===worker):[]
+    if(worker!==active || !running)return
+    frameIndex=start
+    text('sectionInfo',section?'Showing section '+section+' · Frames #'+start+'–'+(end-1)+'. Other sections remain in the ZIP.':'Using all frames with live alignment checks.')
+    text('hint','Replaying capture…')
+    active.postMessage({start:options,references,photos},[...references.map(f=>f.depth.buffer),
+      ...photos.flatMap(f=>[f.depth.buffer,f.colors!.buffer,f.gray!.data.buffer])])
+    tickReplay()
+  }catch(e){if(worker===active)stop('Replay failed. '+String(e))}
 }
 function received(r:Result){
   if(!running)return
@@ -346,12 +425,27 @@ function begin(type:typeof source,initial=false){
       else{stop(reason);message('Update required',reason)}
       return
     }
-    received(e.data)
+    if(e.data.done){
+      if(e.data.detail && result){
+        const {mesh,step,photos}=e.data.detail
+        const change=replaceForeground(map,mesh,options.cell)
+        if(change){
+          result.triangles=change.triangles
+          refinement={step,photos,triangles:mesh.positions.length/9}
+        }
+      }
+      finish()
+    }else received(e.data)
   }
   active.onerror=e=>{if(worker===active)stop('Reconstruction failed. '+e.message)}
   source=type
   options={cell:initial ? .015 : Number(input('resolution').value),maxDepth:Number(input('distance').value),robust:input('algorithm').value!=='simple',consistency:input('algorithm').value==='robust'}
-  worker.postMessage({start:options})
+  replayRange=undefined
+  if(type!=='replay')worker.postMessage({start:options,live:type==='live'})
+  closeUp=refining=false
+  refinement=undefined
+  isolated=false
+  fitLabel(false)
   running=true
   lost=busy=early=droppedPause=reviewReady=manuallyMarked=false
   map.clear()
@@ -397,8 +491,10 @@ function begin(type:typeof source,initial=false){
   $('progress').hidden=type==='live'
   text('info',type==='demo'?'Synthetic depth frames · 58 cm seat width.':'All processing stays on this device.')
   if(type!=='live'){
-    text('hint',type==='demo'?'Reconstructing example…':'Replaying capture…')
-    tickReplay()
+    ;($('progress').firstElementChild as HTMLElement).style.width='0%'
+    text('hint',type==='demo'?'Reconstructing example…':'Checking tracking sections…')
+    if(type==='demo')tickReplay()
+    else prepareReplay(active)
   }else{
     text('time','00:00');text('depth','—');text('liveStats','Starting')
     text('tracking','Move slowly from side to side');text('snapshot','Mark pass')
@@ -515,7 +611,8 @@ async function record(){
     xr.addEventListener('end',()=>{
       session=undefined
       referenceSpace=undefined
-      finish(endMessage)
+      if(worker && !refining)void refine(worker)
+      else finish(endMessage)
     },{once:true})
     referenceSpace.addEventListener('reset',()=>interrupt('reference space reset'))
     xr.addEventListener('visibilitychange',()=>{if(xr.visibilityState!=='visible')interrupt('hidden')})
@@ -556,7 +653,7 @@ $('demo').onclick=()=>{settings.close();replacing(()=>begin('demo'))}
 input('note').oninput=()=>{
   if(capture){capture.info.note=input('note').value;unsaved=true}
 }
-$('review').onclick=()=>{if(capture?.length)review(capture,current().map.values(),early?'First pass':running?'Replay snapshot':'Latest')}
+$('review').onclick=()=>{if(capture?.length)review(capture,current().map.values(),early?'First pass':running?'Replay snapshot':'Latest',replayRange)}
 $('save').onclick=async()=>{
   if(!capture?.length || saving)return
   saving=true;metrics()
@@ -581,6 +678,7 @@ input('file').onchange=()=>{
     try{
       const data=await Recording.open(file)
       capture=data
+      setSections(data)
       const {cell,maxDepth,robust}=data.info.options
       input('resolution').value=String(cell).replace(/^0/,'')
       input('distance').value=String(maxDepth)
@@ -599,7 +697,7 @@ $('export').onclick=async()=>{
   finally{disable('export',!reviewReady)}
 }
 function report(){
-  return {source,build:buildId,version,options,resolution,views:result?.views,triangles:result?.triangles,firstPassViews:first?.views,
+  return {source,build:buildId,version,options,resolution,replayRange,refinement,views:result?.views,triangles:result?.triangles,firstPassViews:first?.views,
     lastRenderFPS:captureFPS,droppedFrames:drops,p95UpdateMs:p95(),frameHistoryCapped:!!capture?.info.truncated,
     measurements:readings,centerDepthBeforeFusion:probes,webxrSamplingCheck:sampling,userAgent:navigator.userAgent}
 }

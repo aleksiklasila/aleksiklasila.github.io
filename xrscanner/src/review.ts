@@ -1,4 +1,5 @@
 import type {Recording} from './recording.ts'
+import type {Section} from './sections.ts'
 import {View,type Frame} from './frame.ts'
 import type {Patch} from './fusion.ts'
 import {renderDepth} from './raster.ts'
@@ -91,7 +92,7 @@ export async function overview(r:Recording){
   return new Promise<Blob|undefined>(resolve=>c.toBlob(b=>resolve(b??undefined),'image/jpeg',.9))
 }
 
-export function review(r:Recording,patches:Iterable<Patch>,pass:string){
+export function review(r:Recording,patches:Iterable<Patch>,pass:string,range?:Section){
   const dialog=document.querySelector<HTMLDialogElement>('#frames')!
   const seek=dialog.querySelector<HTMLInputElement>('#seek')!
   const canvas=dialog.querySelector('canvas')!
@@ -111,8 +112,9 @@ export function review(r:Recording,patches:Iterable<Patch>,pass:string){
   select(layer)
   for(const b of tabs)b.onclick=()=>{pause();select(b.dataset.layer!);show(+seek.value)}
   seek.max=String(r.length-1)
-  const usable=r.packets.findIndex(p=>p.entry.validPixels!==0 && (!r.images || p.photo))
-  const first=usable>=0?usable:0
+  const usable=r.packets.findIndex((p,i)=>(!range || i>=range.start && i<range.end) &&
+    p.entry.validPixels!==0 && (!r.images || p.photo))
+  const first=usable>=0?usable:range?.start??0
   let last=r.length-1
   if(r.images>1)while(last>0 && !r.packets[last].photo)last--
   let playing=false,generation=0,timer=0
@@ -124,7 +126,9 @@ export function review(r:Recording,patches:Iterable<Patch>,pass:string){
   async function show(i:number){
     const token=++generation
     const start=performance.now()
-    const {c,f,mesh,w,h,agreement}=await pair(r,i,512,layer==='sensor'?undefined:positions,layer)
+    const outside=range && (i<range.start || i>=range.end)
+    const mode=outside?'sensor':layer
+    const {c,f,mesh,w,h,agreement}=await pair(r,i,512,mode==='sensor'?undefined:positions,mode)
     if(token!==generation || !dialog.open)return
     seek.value=String(i)
     canvas.width=c.width;canvas.height=c.height
@@ -132,10 +136,11 @@ export function review(r:Recording,patches:Iterable<Patch>,pass:string){
     dialog.querySelector('output')!.textContent='#'+i+' · '+((f.time-r.packets[0].entry.time)/1000).toFixed(2)+' s'
     const e=r.packets[i].entry
     const state=e.submitted?e.outcome?.state??'submitted':'skipped live'
-    const legend=layer==='delta'?
+    const legend=mode==='delta'?
       (agreement??'No in-range depth')+'. Mint within 10 cm. Nearer in orange, farther in blue. Over 30 cm in red (nearer) or purple (farther). Gray gaps. ':
       'Yellow near, blue ≥ '+r.info.options.maxDepth+' m, black missing. '
-    const caption=(layer==='sensor'?f.width+'×'+f.height+' · Live '+state:pass)+' · '+legend
+    const caption=(outside?'Outside replay section · Depth only · ':'')+
+      (mode==='sensor'?f.width+'×'+f.height+' · Live '+state:pass)+' · '+legend
     details.textContent=caption+'Tap either image for depth.'
     canvas.onclick=ev=>{
       const rect=canvas.getBoundingClientRect()

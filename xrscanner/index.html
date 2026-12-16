@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101416">
-  <title>XR Scanner v0.0.9</title>
+  <title>XR Scanner v0.0.12</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="./style.css?v=2ec1b93e4d">
-  <script type="module" src="./build/app.js?v=2ec1b93e4d"></script>
+  <link rel="stylesheet" href="./style.css?v=f0e0480166">
+  <script type="module" src="./build/app.js?v=f0e0480166"></script>
 </head>
 <body>
 <header>
@@ -43,7 +43,7 @@
     <div class="metrics">
       <div><span>Views</span><strong id="views">0</strong></div>
       <div><span>Triangles</span><strong id="tris">0</strong></div>
-      <div><span>Grid</span><strong id="grid">15 mm</strong></div>
+      <div><span id="gridLabel">Grid</span><strong id="grid">15 mm</strong></div>
     </div>
     <div class="tabs"><button id="early" disabled>First pass</button><button id="latest" aria-pressed="true">Latest</button></div>
   </section>
@@ -59,6 +59,11 @@
     <input id="file" type="file" accept=".xrscan,.zip,application/zip" hidden>
     <div id="testDetails" hidden>
       <p id="captureInfo"></p>
+      <div id="sections" hidden>
+        <label for="section">Tracking section <span>Applies on Replay</span></label>
+        <select id="section"></select>
+        <p id="sectionInfo" role="status"></p>
+      </div>
       <label for="note">Scene notes <span>Optional · saved in ZIP</span></label>
       <textarea id="note" rows="2" maxlength="1000" placeholder="Seat width 42 cm, ghost below front edge…"></textarea>
       <div class="row"><button id="review">Frames</button><button id="save" data-icon="download">Save ZIP</button></div>

@@ -4,6 +4,10 @@ import {createReadStream,openAsBlob} from 'node:fs'
 import {readFile,writeFile} from 'node:fs/promises'
 import {Recording} from '../src/recording.ts'
 import {Fusion} from '../src/fusion.ts'
+import {closeRange,photoReferences} from '../src/reference.ts'
+import {replaceForeground} from '../src/detail.ts'
+import jpeg from 'jpeg-js'
+import {planReplay,sections} from '../src/sections.ts'
 import {evaluate,evaluatePhotos} from './validation.mjs'
 import {exportModel} from '../src/model.ts'
 
@@ -18,8 +22,9 @@ const holdout=args.includes('--holdout')||option('holdout')!==undefined
 const offset=Number(option('holdout')??6)
 const method=option('method'),out=option('glb'),trackPath=option('tracks')
 if(!file || (method && !Object.hasOwn(methods,method)) || (out && (!method || !out.endsWith('.glb'))) ||
-    args.some(a=>a!=='--submitted' && !/^--holdout(=[0-6])?$/.test(a) && !/^--(method|glb|tracks)=.+$/.test(a))){
-  console.error('node tools/replay.mjs recording.zip [--submitted] [--holdout[=0..6]] [--tracks=tracks.json] [--method=multi|weighted|simple [--glb=out.glb]]')
+    args.some(a=>a!=='--submitted' && a!=='--past-only' && !/^--section=(auto|all|[1-9]\d*)$/.test(a) &&
+      !/^--holdout(=[0-6])?$/.test(a) && !/^--(method|glb|tracks)=.+$/.test(a))){
+  console.error('node tools/replay.mjs recording.zip [--submitted] [--section=auto|all|N] [--past-only] [--holdout[=0..6]] [--tracks=tracks.json] [--method=multi|weighted|simple [--glb=out.glb]]')
   process.exit(2)
 }
 const recording=await Recording.open(await openAsBlob(file))
@@ -31,13 +36,20 @@ if(trackPath){
   if(tracks.sha256!==hash.digest('hex'))throw Error('Photo tracks belong to a different recording')
 }
 const submitted=args.includes('--submitted')
+const choice=option('section')??(submitted?'all':'auto')
+const include=id=>(!holdout || id%7!==offset) && (!submitted || recording.packets[id].entry.submitted)
+const {start,end,section,references}=await planReplay(recording,recording.info.options.maxDepth,choice,include)
+const refs=args.includes('--past-only')?[]:references
 async function run(name){
   const {cell,maxDepth}=recording.info.options
-  const fusion=new Fusion({cell,maxDepth,...methods[name]})
+  const images=name==='multi' && closeRange(refs)?await photoReferences(recording,{start,end},include,async blob=>
+    jpeg.decode(new Uint8Array(await blob.arrayBuffer()),{useTArray:true,maxMemoryUsageInMB:48,maxResolutionInMP:1})):[]
+  const fusion=new Fusion({cell,maxDepth,...methods[name]},name==='multi'?refs:[],false,images)
   const withheld=[]
   const map=new Map(),states={},errors=[],times=[],interesting=[]
   let interrupted=false, vetoed=0,lastFrame=-1,readyFrames=0,patchBytes=0
   for(const [id,p] of recording.packets.entries()){
+    if(id<start || id>=end)continue
     if(p.entry.interrupted)interrupted=true
     if(submitted && !p.entry.submitted)continue
     const f=await recording.frame(id)
@@ -56,16 +68,16 @@ async function run(name){
       }
     }
     if(interrupted){f.interrupted=true;interrupted=false}
-    const start=performance.now()
+    const before=performance.now()
     const result=fusion.update(f)
     const {state,center,predicted}=result
-    times.push(performance.now()-start)
+    times.push(performance.now()-before)
     lastFrame=id
     states[state]=(states[state]??0)+1
     vetoed+=result.vetoed??0
     for(const patch of result.patches){
       patchBytes+=patch.positions.byteLength+patch.stats.byteLength
-      if(!out && !holdout && !tracks)continue
+      if(!out && !holdout && !tracks && !refs.length)continue
       if(patch.positions.length)map.set(patch.id,patch)
       else map.delete(patch.id)
     }
@@ -76,7 +88,21 @@ async function run(name){
     }
     if(state==='limit' && !holdout)break
   }
-  const photos=tracks?await evaluatePhotos(map.values(),recording,tracks.frames):undefined
+  let detail
+  if(name==='multi' && closeRange(refs)){
+    const before=performance.now()
+    const refined=fusion.refine()
+    if(refined){
+      const {mesh,step,photos}=refined
+      const change=replaceForeground(map,mesh,cell)
+      if(change){
+        fusion.triangles=change.triangles
+        detail={step,photos,triangles:mesh.positions.length/9,ms:Math.round(performance.now()-before)}
+      }
+    }
+  }
+  const samples=tracks?.frames.filter(f=>f.id>=start && f.id<end)
+  const photos=samples?.length?await evaluatePhotos(map.values(),recording,samples):tracks?null:undefined
   if(out){
     if(!fusion.triangles)throw Error('No confirmed geometry to export')
     // Three's binary exporter expects the browser FileReader interface.
@@ -86,7 +112,7 @@ async function run(name){
     await writeFile(out,new Uint8Array(await (await exportModel(map.values())).arrayBuffer()),{flag:'wx'})
   }
   const p95=a=>a.length?Number(a.sort((a,b)=>a-b)[Math.ceil(.95*a.length)-1].toFixed(2)):null
-  return {method:name,photos,holdout:holdout?evaluate(map.values(),withheld,maxDepth):undefined,views:fusion.views,triangles:fusion.triangles,blocks:fusion.blocks.size,
+  return {method:name,detail,surfaces:fusion.options.planes?.map(({tiles,...plane})=>({...plane,tiles:tiles.size})),photos,holdout:holdout?evaluate(map.values(),withheld,maxDepth):undefined,views:fusion.views,triangles:fusion.triangles,blocks:fusion.blocks.size,
     lastFrame,states,vetoed,patchBytes,p95UpdateMs:p95(times),centerComparisons:errors.length,
     p95CenterDisagreementCm:p95(errors),
     largestDisagreements:interesting.sort((a,b)=>Math.abs(b.deltaCm)-Math.abs(a.deltaCm)).slice(0,5)}
@@ -94,5 +120,6 @@ async function run(name){
 const results=[]
 for(const name of method?[method]:Object.keys(methods))results.push(await run(name))
 console.log(JSON.stringify({frames:recording.length,photos:recording.images,seconds:recording.duration,
+  sections:sections(recording),replay:{section:section||'all',start,end,multiReferenceFrames:refs.length},
   truncated:recording.info.truncated,recordedSettings:recording.info.options,
   input:submitted?'submitted':'all',holdout:holdout?{every:7,offset}:undefined,results},null,2))
