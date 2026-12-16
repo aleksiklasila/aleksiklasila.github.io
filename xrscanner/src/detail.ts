@@ -146,7 +146,7 @@ function separateDiagonals(field:Float32Array,w:number,h:number,l:number){
   return false
 }
 
-function reconstruct(group:Bin[],masks:Mask[],floor:number,cell:number):Detail|undefined{
+function reconstruct(group:Bin[],masks:Mask[],floor:number,cell:number,tolerance:number):Detail|undefined{
   const xs=group.map(b=>b.x*.05),zs=group.map(b=>b.z*.05)
   const left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...zs),bottom=Math.max(...zs)
   const width=right-left+.05,length=bottom-top+.05
@@ -170,9 +170,9 @@ function reconstruct(group:Bin[],masks:Mask[],floor:number,cell:number):Detail|u
   const p=new Vector3(),q=new Vector3()
   // Give each side a limited vote. Nearly overhead views share one bin.
   const counts=new Uint8Array(9),hits=new Float32Array(9)
-  // With no useful color contrast, a depth silhouette alone may extend
-  // far in front of the surface. Keep a narrower free-space margin.
-  const margin=masks.some(m=>m.confidence)?height:Math.min(height,.03)
+  // With no useful color contrast, scale the free-space margin with
+  // measured depth scatter. Accurate depths can carve much closer.
+  const margin=masks.some(m=>m.confidence)?height:Math.min(height,3*tolerance)
   const refs=masks.map(({view,raised,confidence})=>{
     const dx=view.origin.x-cx,dz=view.origin.z-cz
     const sector=Math.hypot(dx,dz)<.55*(view.origin.y-floor)?8:(Math.round(Math.atan2(dx,dz)*4/Math.PI)+8)%8
@@ -192,8 +192,21 @@ function reconstruct(group:Bin[],masks:Mask[],floor:number,cell:number):Detail|u
       if(!(d>=.3 && d<1.5) || delta< -height*1.5)continue
       counts[sector]++
       const color=confidence?.[pixel]??0
-      if((delta<margin || (delta<height*2.5 && color>.65)) && (raised[pixel] || color>.6)){
-        hits[sector]+=raised[pixel]?1+Math.min(0,color):color
+      const visible=(delta<margin || (delta<height*2.5 && color>.65)) && (raised[pixel] || color>.6)
+      let hit=visible?(raised[pixel]?1+Math.min(0,color):color):0
+      const {prediction,mask,projection:m}=view.f as Reference
+      if(prediction){
+        let probability=prediction[pixel]
+        if(mask){
+          const x=Math.floor(160*(1+(m[0]*q.x+m[4]*q.y)/-q.z-m[8]))
+          const y=Math.floor(160*(1-(m[1]*q.x+m[5]*q.y)/-q.z+m[9]))
+          if(x>=0 && y>=0 && x<320 && y<320)
+            probability=mask[x+y*320]/255*(1+.7*Math.min(0,color))
+        }
+        if(probability>=0)hit=.55*hit+.45*probability
+      }
+      hits[sector]+=hit
+      if(prediction?hit>.5:visible){
         votes++
         if(Math.abs(delta)<height*.52)near++
       }
@@ -205,7 +218,10 @@ function reconstruct(group:Bin[],masks:Mask[],floor:number,cell:number):Detail|u
       weight+=v
     }
     support[index]=votes
-    field[index]=votes>=5 && near>=2 && weight>=6 ? .83-score/weight : .7
+    // At contact, even valid object pixels can blend into the support.
+    // Taper the required agreement only within that uncertainty band.
+    const contact=Math.max(0,1-j*step/Math.min(.04,2*tolerance))
+    field[index]=votes>=5 && near>=2 && weight>=6 ? .83-.15*contact-score/weight : .7
   }
   // A single irregular vote should not punch a hole or create a spike.
   const temp=new Float32Array(field.length)
@@ -236,7 +252,7 @@ export function detectDetail(frames:Reference[],planes:Surface[],cell:number){
     for(const fraction of [.18,.3]){
       const groups=clusters(new Map(bins),Math.max(4,Math.ceil(masks.length*fraction)))
       for(const group of groups.slice(0,3)){
-        const detail=reconstruct(group,masks,floor,cell)
+        const detail=reconstruct(group,masks,floor,cell,base.tolerance)
         if(detail)return detail
       }
     }
@@ -248,7 +264,7 @@ export const detailId=-2147483648
 // Surface nets. A cell gets one vertex at the mean of its zero crossings.
 // Each sign-changing edge joins the four surrounding cells, including a
 // virtual layer below the contact patch to close it exactly at the plane.
-export function detailMesh(d:Detail):Patch|undefined{
+export function detailMesh(d:Detail){
   const {w,h,l,step,field,support}=d
   const strides=[1,w,w*h],layer=w*h
   const ids=new Int32Array(field.length)
@@ -290,7 +306,9 @@ export function detailMesh(d:Detail):Patch|undefined{
       if(positions.length>9*80000)return
     }
   }
-  return {id:detailId,positions:new Float32Array(positions),stats:new Float32Array(stats)}
+  // For a closed triangulation, E = 3F/2, so V - E + F = V - F/2.
+  const euler=vertices.length/4-positions.length/18
+  return {id:detailId,positions:new Float32Array(positions),stats:new Float32Array(stats),euler}
 }
 const interior=(v:number)=>Math.max(.01,Math.min(.99,v))
 
@@ -341,5 +359,5 @@ export function replaceForeground(map:Map<number,Patch>,mesh:Patch,cell:number){
     if(patch.positions.length)map.set(patch.id,patch)
     else map.delete(patch.id)
   }
-  return {changed,triangles}
+  return {triangles}
 }

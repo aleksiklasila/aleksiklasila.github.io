@@ -57,7 +57,7 @@ let source:'demo'|'live'|'replay'='demo'
 let options:Options, capture:Recording|undefined, camera:CameraRecorder|undefined
 let replayRange:Section|undefined
 let closeUp=false,refining=false
-let refinement:{step:number,photos:number,triangles:number}|undefined
+let refinement:{step:number,photos:number,appearance:string,triangles:number}|undefined
 function setSections(recording:Recording){
   const parts=sections(recording)
   $('sections').hidden=parts.length<2
@@ -198,7 +198,7 @@ function display(value:string){
   mode=value
   if(mode==='points'||mode==='raw')measuring(false)
   viewer.display(mode)
-  if(switchRaw && isolated)showPass(true)
+  if(switchRaw && refinement && !early)showPass(isolated)
   $('legend').hidden=mode!=='support'
   for(const btn of document.querySelectorAll<HTMLElement>('[data-mode]'))btn.setAttribute('aria-pressed',String(btn.dataset.mode===mode))
   if(!running && !viewer.measuring)text('hint',guide())
@@ -223,7 +223,7 @@ function showPass(focus:boolean){
   const patch=isolated && mode!=='raw'?subject:undefined
   viewer.replace(patch?[patch]:s.map.values(),s.samples)
   fitLabel(!!subject && mode!=='raw')
-  if(subject)viewer.fit(patch)
+  if(refinement)viewer.fit(patch)
   metrics()
 }
 $('fit').onclick=()=>{
@@ -295,7 +295,8 @@ function finish(reason?:string){
   }
   const detail=source==='demo'?'Synthetic scan · Seat width 58 cm, seat height 49 cm.':'Depth '+resolution+' · '+drops+' skipped · '+p95().toFixed(0)+' ms p95 update.'
   const warning=sampling.compared && sampling.mismatches/sampling.compared>.1?' Depth lookup disagrees with WebXR. Check the report before trusting measurements.':''
-  const focus=refinement?' Subject estimated from silhouettes. GLB includes subject and scene as separate meshes.':''
+  const focus=refinement?(refinement.photos?' Subject estimated from depth and photos.':' Depth-only estimate may miss openings.')+
+    ' GLB includes subject and scene as separate meshes.':''
   text('info',detail+focus+warning+(capture?.info.truncated?' Test buffer full. Only initial frames retained.':''))
   text('hint',reason || (map.size?guide():'No confirmed surfaces. Move slowly across the scene and try again.'))
 }
@@ -365,7 +366,7 @@ async function prepareReplay(active:Worker){
   }catch(e){if(worker===active)stop('Replay failed. '+String(e))}
 }
 function received(r:Result){
-  if(!running)return
+  if(!running || refining)return
   busy=false
   if(source==='live' && capture && submitted>=0){
     const {state,views,triangles,center,predicted,vetoed}=r
@@ -431,7 +432,7 @@ function begin(type:typeof source,initial=false){
         const change=replaceForeground(map,mesh,options.cell)
         if(change){
           result.triangles=change.triangles
-          refinement={step,photos,triangles:mesh.positions.length/9}
+          refinement={step,photos,appearance:e.data.detail.appearance,triangles:mesh.positions.length/9}
         }
       }
       finish()

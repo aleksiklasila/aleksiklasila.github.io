@@ -3,7 +3,10 @@ import {View,type Frame} from './frame.ts'
 import type {Recording} from './recording.ts'
 import type {Section} from './sections.ts'
 
-export type Reference=Frame & {colors?:Uint16Array,gray?:{w:number,h:number,data:Uint8Array}}
+export type Reference=Frame & {
+  id?:number,colors?:Uint16Array,gray?:{w:number,h:number,data:Uint8Array},
+  prediction?:Float32Array,mask?:Uint8Array
+}
 type Pixels={width:number,height:number,data:Uint8Array|Uint8ClampedArray}
 
 async function browserPixels(blob:Blob):Promise<Pixels>{
@@ -51,20 +54,24 @@ export async function photoReferences(r:Recording,plan:Section,
   if(!r.images)return refs
   const ids:number[]=[]
   for(let i=plan.start;i<plan.end;i++)if(r.packets[i].photo && include(i))ids.push(i)
-  const count=Math.min(32,ids.length)
-  let size=0
+  const budget=16*1024**2
+  let count=Math.min(64,ids.length),size=0
   for(let k=0;k<count;k++){
     const id=ids[Math.floor((k+.5)*ids.length/count)]
     const f=await r.frame(id)
-    if(size+f.depth.length*6>8*1024**2)break
+    if(size+f.depth.length*6>budget)break
     try{
       const pixels=await decode(r.packets[id].photo!)
       const {width:w,height:h,data}=pixels
-      size+=f.depth.length*6+w*h
-      if(size>8*1024**2)break
+      const bytes=f.depth.length*6+w*h
+      // Spread even a smaller sample across the orbit on devices with
+      // large depth maps. Retain the hard cap if dimensions later change.
+      if(!refs.length)count=Math.min(count,Math.floor(budget/bytes))
+      size+=bytes
+      if(size>budget)break
       const gray=new Uint8Array(w*h)
       for(let i=0;i<gray.length;i++)gray[i]=(data[i*4]+2*data[i*4+1]+data[i*4+2])>>2
-      refs.push({...f,colors:colors(f,pixels),gray:{w,h,data:gray}})
+      refs.push({...f,id,colors:colors(f,pixels),gray:{w,h,data:gray}})
     }catch{ /* Missing or undecodable images can still use depth-only fusion. */ }
   }
   return refs

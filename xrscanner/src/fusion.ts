@@ -4,6 +4,7 @@ import {View, validFrame, type Frame} from './frame.ts'
 import {filterForeground} from './sections.ts'
 import {constrainSurfaces,estimateSurfaces,type Surface} from './surfaces.ts'
 import {detectDetail,detailMesh} from './detail.ts'
+import {learnAppearance} from './appearance.ts'
 import {closeRange,textureHeight,type Reference} from './reference.ts'
 
 const table=triTable as unknown as Int32Array
@@ -306,7 +307,7 @@ export class Fusion {
         if(height!==undefined)plane.offset=-height
       }
     }
-    this.photos=photos.map(({gray,...frame})=>frame)
+    this.photos=photos
     this.options={...options,planes}
     this.references=references.map(f=>constrainSurfaces(new View(f),planes??[],options.maxDepth))
   }
@@ -344,7 +345,21 @@ export class Fusion {
     const detail=detectDetail(refs,planes??[],this.options.cell)
     if(!detail)return
     const mesh=detailMesh(detail)
-    if(mesh)return {mesh,step:detail.step,photos:refs===photos?photos.length:0}
+    if(!mesh)return
+    const appearance=refs===photos?learnAppearance(photos,mesh):undefined
+    if(appearance){
+      const refined=detectDetail(appearance.frames,planes??[],this.options.cell)
+      // Require the same detection, a stable topology and better photo
+      // agreement. A failed refinement cannot remove the original mesh.
+      if(refined && refined.x===detail.x && refined.z===detail.z && refined.floor===detail.floor &&
+          refined.step===detail.step){
+        const next=detailMesh(refined)
+        if(next && next.euler===mesh.euler && appearance.improves(next))
+          return {mesh:next,step:detail.step,photos:photos.length,
+            appearance:appearance.modelViews?'hybrid':'local',modelViews:appearance.modelViews}
+      }
+    }
+    return {mesh,step:detail.step,photos:refs===photos?photos.length:0,appearance:'initial'}
   }
   // Predict center depth from the old map BEFORE integrating this observation.
   // A sign transition between supported samples brackets the visible surface.

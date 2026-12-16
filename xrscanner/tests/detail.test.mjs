@@ -5,7 +5,9 @@ import {View} from '../src/frame.ts'
 import {Fusion} from '../src/fusion.ts'
 import {detectDetail,detailMesh,replaceForeground} from '../src/detail.ts'
 import {estimateSurfaces} from '../src/surfaces.ts'
-import {textureHeight} from '../src/reference.ts'
+import {textureHeight,photoReferences} from '../src/reference.ts'
+import {learnAppearance} from '../src/appearance.ts'
+import {renderDepth} from '../src/raster.ts'
 
 const floor=[-2,-.05,-2,2,0,2]
 // A rounded weight with a solid core and an open loop. Use different
@@ -39,6 +41,7 @@ test('multiple angles recover a solid weight with an open handle and closed surf
   assert.ok(inside(0,.1,0) && inside(0,.3,0))
   for(let z=-.08;z<.08;z+=.005)assert.ok(!inside(0,.24,z))
   const mesh=detailMesh(d)
+  assert.equal(mesh.euler,0)
   const p=mesh.positions,edges=new Map()
   assert.ok(p.length>900 && p.every(Number.isFinite))
   const ys=p.filter((_,i)=>i%3===1)
@@ -79,4 +82,84 @@ test('automatic support surfaces admit distinct tabletops and ignore untextured 
   live.interrupt()
   assert.equal(live.options.planes,undefined)
   assert.equal(textureHeight(frames.map(f=>({...f,gray:{w:96,h:96,data:new Uint8Array(96**2)}})),0),undefined)
+})
+
+test('coherent ramps stay inclined even with broad spatial coverage',()=>{
+  const frames=Array.from({length:12},(_,i)=>{
+    const f=simulate([i/15-.35,.85,.3],[0,0,-.2],[floor],i*100,80,80,0)
+    const v=new View(f)
+    for(let k=0;k<f.depth.length;k++){
+      const ray=v.point(k%80,Math.floor(k/80),1).sub(v.origin)
+      f.depth[k]=(.16*v.origin.x-v.origin.y)/(ray.y-.16*ray.x)
+    }
+    return f
+  })
+  assert.ok(!estimateSurfaces(frames,3).some(p=>p.normal[1]===-1))
+})
+
+test('photo sampling respects withheld IDs and estimates a textured support independently of depth bias',async()=>{
+  const frames=Array.from({length:24},(_,i)=>{
+    const x=i*.056-.6
+    const f=simulate([x,.62,.18],[x,0,0],[floor],i*100,128,112,0)
+    const v=new View(f),data=new Uint8Array(4*f.depth.length)
+    for(let k=0;k<f.depth.length;k++){
+      const p=v.point(k%128,Math.floor(k/128),f.depth[k])
+      const color=128+55*Math.sin(260*p.x+140*p.z)+40*Math.cos(160*p.x-105*p.z)
+      data.fill(color,k*4,k*4+3)
+      data[k*4+3]=255
+      f.depth[k]*=1+.016/.62
+    }
+    return {f,photo:{width:128,height:112,data}}
+  })
+  const recording={images:frames.length,packets:frames,frame:async i=>frames[i].f}
+  const refs=await photoReferences(recording,{start:1,end:23},i=>i%7!==2,async photo=>photo)
+  assert.equal(refs.length,19)
+  assert.ok(refs.every(f=>f.time/100%7!==2 && f.colors.every(Boolean)))
+  const y=textureHeight(refs,-.016)
+  assert.ok(Math.abs(y)<.005,String(y))
+})
+
+test('a large depth map still samples the end of the camera path within the photo budget',async()=>{
+  const f=simulate([0,.6,.4],[0,0,0],[floor],0,320,180,0)
+  const photo={width:2,height:2,data:new Uint8Array(16)}
+  const packets=Array.from({length:128},()=>({photo}))
+  const refs=await photoReferences({images:128,packets,frame:async()=>f},{start:0,end:128},
+    ()=>true,async p=>p)
+  assert.ok(refs.length<64 && refs.length>=10)
+  assert.ok(refs[0].id<3 && refs.at(-1).id>=125)
+  assert.ok(refs.length*(f.depth.length*6+4)<=16*1024**2)
+})
+
+test('learned appearance needs consistent image evidence and rejects unrelated masks',()=>{
+  function solid(distorted){
+    const step=.006,w=36,l=30,h=40,floor=0
+    const field=new Float32Array(w*h*l)
+    for(let k=0;k<l;k++)for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+      const dx=i-18,dz=k-15,taper=distorted?Math.max(0,7-j)*.55:0
+      field[i+w*(j+h*k)]=.05*Math.max(Math.abs(dx)-12+taper,Math.abs(dz)-8+taper,
+        j-28+(distorted?.16*(dx+12):0))
+    }
+    return detailMesh({x:-18,y:0,z:-15,step,w,h,l,field,floor,support:new Uint8Array(field.length).fill(15)})
+  }
+  const truth=solid(false),initial=solid(true)
+  assert.equal(truth.euler,2)
+  const frames=Array.from({length:12},(_,i)=>{
+    const a=2*Math.PI*i/12,w=192,h=192
+    const f=simulate([.48*Math.sin(a),.33,.48*Math.cos(a)],[0,.09,0],[],i*100,w,h,0)
+    const view=new View(f),depth=renderDepth(view,truth.positions,w,h)
+    const mask=Uint8Array.from(renderDepth(view,truth.positions,320,320),d=>d?255:0)
+    if(i===0)mask.fill(0)
+    return {...f,mask,colors:Uint16Array.from(depth,d=>d?12:2500),
+      gray:{w,h,data:Uint8Array.from(depth,d=>d?45:190)}}
+  })
+  assert.equal(learnAppearance(frames.slice(0,9),initial),undefined)
+  const result=learnAppearance(frames,initial)
+  assert.equal(result.modelViews,11)
+  assert.equal(result.frames[0].mask,undefined)
+  assert.equal(frames[0].prediction,undefined)
+  assert.ok(result.frames[0].prediction.some(p=>p>.9))
+  assert.equal(result.improves(initial),false)
+  assert.equal(result.improves(truth),true)
+  for(const frame of frames)frame.gray.data.fill(100)
+  assert.equal(learnAppearance(frames,initial).improves(truth),false)
 })

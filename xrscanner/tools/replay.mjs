@@ -1,5 +1,6 @@
 // Stream a compact JSON comparison to stdout so this can run in batch jobs.
 import {createHash} from 'node:crypto'
+import {inflateSync} from 'node:zlib'
 import {createReadStream,openAsBlob} from 'node:fs'
 import {readFile,writeFile} from 'node:fs/promises'
 import {Recording} from '../src/recording.ts'
@@ -20,20 +21,23 @@ const methods={
 const option=key=>args.find(a=>a.startsWith('--'+key+'='))?.split('=').slice(1).join('=')
 const holdout=args.includes('--holdout')||option('holdout')!==undefined
 const offset=Number(option('holdout')??6)
-const method=option('method'),out=option('glb'),trackPath=option('tracks')
+const method=option('method'),out=option('glb'),trackPath=option('tracks'),maskPath=option('masks')
 if(!file || (method && !Object.hasOwn(methods,method)) || (out && (!method || !out.endsWith('.glb'))) ||
     args.some(a=>a!=='--submitted' && a!=='--past-only' && !/^--section=(auto|all|[1-9]\d*)$/.test(a) &&
-      !/^--holdout(=[0-6])?$/.test(a) && !/^--(method|glb|tracks)=.+$/.test(a))){
-  console.error('node tools/replay.mjs recording.zip [--submitted] [--section=auto|all|N] [--past-only] [--holdout[=0..6]] [--tracks=tracks.json] [--method=multi|weighted|simple [--glb=out.glb]]')
+      !/^--holdout(=[0-6])?$/.test(a) && !/^--(method|glb|tracks|masks)=.+$/.test(a))){
+  console.error('node tools/replay.mjs recording.zip [--submitted] [--section=auto|all|N] [--past-only] [--holdout[=0..6]] [--tracks=tracks.json] [--masks=masks.json] [--method=multi|weighted|simple [--glb=out.glb]]')
   process.exit(2)
 }
 const recording=await Recording.open(await openAsBlob(file))
-let tracks
-if(trackPath){
-  tracks=JSON.parse(await readFile(trackPath,'utf8'))
+const tracks=trackPath?JSON.parse(await readFile(trackPath,'utf8')):undefined
+const masks=maskPath?JSON.parse(await readFile(maskPath,'utf8')):undefined
+if(trackPath || maskPath){
   const hash=createHash('sha256')
   for await(const chunk of createReadStream(file))hash.update(chunk)
-  if(tracks.sha256!==hash.digest('hex'))throw Error('Photo tracks belong to a different recording')
+  const digest=hash.digest('hex')
+  if(trackPath && tracks?.sha256!==digest)throw Error('Photo tracks belong to a different recording')
+  if(maskPath && (masks?.sha256!==digest || masks.model!=='u2netp'))
+    throw Error('Expected U²-NetP masks for this recording')
 }
 const submitted=args.includes('--submitted')
 const choice=option('section')??(submitted?'all':'auto')
@@ -44,6 +48,12 @@ async function run(name){
   const {cell,maxDepth}=recording.info.options
   const images=name==='multi' && closeRange(refs)?await photoReferences(recording,{start,end},include,async blob=>
     jpeg.decode(new Uint8Array(await blob.arrayBuffer()),{useTArray:true,maxMemoryUsageInMB:48,maxResolutionInMP:1})):[]
+  if(masks)for(const f of images){
+    const encoded=masks.masks[f.id]
+    if(!encoded)throw Error('Missing mask for frame '+f.id)
+    f.mask=inflateSync(Buffer.from(encoded,'base64'),{maxOutputLength:320*320})
+    if(f.mask.length!==320*320)throw Error('Invalid mask dimensions')
+  }
   const fusion=new Fusion({cell,maxDepth,...methods[name]},name==='multi'?refs:[],false,images)
   const withheld=[]
   const map=new Map(),states={},errors=[],times=[],interesting=[]
@@ -96,8 +106,10 @@ async function run(name){
       const {mesh,step,photos}=refined
       const change=replaceForeground(map,mesh,cell)
       if(change){
+        patchBytes+=mesh.positions.byteLength+mesh.stats.byteLength
         fusion.triangles=change.triangles
-        detail={step,photos,triangles:mesh.positions.length/9,ms:Math.round(performance.now()-before)}
+        detail={step,photos,appearance:refined.appearance,modelViews:refined.modelViews,
+          triangles:mesh.positions.length/9,ms:Math.round(performance.now()-before)}
       }
     }
   }
