@@ -131,8 +131,8 @@ world.barracks = world.units.slice(200, 400).map(u => ({ ...u, energy: 10, range
 world.collectorSpawners = world.units.slice(400, 600).map(u => ({ ...u, energy: 10, range: 2 }));
 for (let i = 0; i < 64; i++) world.grid[i][i] = { owner: i % 3, item: { gx:i, gy:i, energy: 10, watched: i % 2, watchedByTeam: (i + 1) % 3 } };
 const vc = vm.createContext({ ...world }), refVc = vm.createContext({ ...world });
-vm.runInContext("var renderCellItem=c=>c&&c.item,renderCellValue=(c,f)=>c&&c[f],cellItemGet=c=>c&&c.item;",vc); // (Object cells: this fixture's grid.)
-vm.runInContext("var renderCellItem=c=>c&&c.item,renderCellValue=(c,f)=>c&&c[f],cellItemGet=c=>c&&c.item;",refVc); // (Object cells: this fixture's grid.)
+vm.runInContext("var renderCellItem=c=>c&&c.item,renderCellValue=(c,f)=>c&&c[f],renderCellItemOwner=c=>c&&c.item&&Number.isInteger(c.item.owner)&&c.item.owner>=0?c.item.owner:c&&c.owner,cellItemGet=c=>c&&c.item;",vc); // (Object cells: this fixture's grid.)
+vm.runInContext("var renderCellItem=c=>c&&c.item,renderCellValue=(c,f)=>c&&c[f],renderCellItemOwner=c=>c&&c.item&&Number.isInteger(c.item.owner)&&c.item.owner>=0?c.item.owner:c&&c.owner,cellItemGet=c=>c&&c.item;",refVc); // (Object cells: this fixture's grid.)
 const sourceAreas = functionSource(read('src/data/data_state.js'), 'addVisibilitySourceAreas');
 vm.runInContext(sourceAreas, vc);
 vm.runInContext(sourceAreas, refVc);

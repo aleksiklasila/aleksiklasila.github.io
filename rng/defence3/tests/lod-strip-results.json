@@ -2,7 +2,7 @@
   "setup": {
     "styles": 93,
     "backgroundBake": true,
-    "atlasPixels": 3456,
+    "atlasPixels": 3072,
     "animationPixels": 6016,
     "snapshotSizes": [
       [
@@ -179,7 +179,7 @@
       ],
       [
         "tower_poison",
-        64
+        32
       ],
       [
         "tower_fire",
@@ -187,7 +187,7 @@
       ],
       [
         "tower_sand_gun",
-        64
+        32
       ],
       [
         "tower_ice",
@@ -195,7 +195,7 @@
       ],
       [
         "tower_sniper",
-        64
+        32
       ],
       [
         "tower_elements",
@@ -207,7 +207,7 @@
       ],
       [
         "tower_watch_tower",
-        128
+        32
       ],
       [
         "item_sand",
@@ -650,22 +650,25 @@
       "pitch": 0.16,
       "yaw": 0,
       "reference": false,
+      "pixelError": null,
       "glError": 0,
-      "coverage": 0.44348017939814816,
+      "coverage": 0.4765892650462963,
       "energy": [
-        62921776,
-        60893919,
-        45313999
+        59256871,
+        58656190,
+        55895803
       ],
-      "hash": -727346193,
+      "peakChroma": 255,
+      "edgeContrast": 116456159,
+      "hash": -397900227,
       "bounds": [
         0,
         19,
         1439,
-        645
+        627
       ],
-      "middle": 1844,
-      "objects": 2556,
+      "middle": 2036,
+      "objects": 3240,
       "atlasReady": 133047
     },
     {
@@ -673,22 +676,25 @@
       "pitch": 0.16,
       "yaw": 0,
       "reference": true,
+      "pixelError": null,
       "glError": 0,
-      "coverage": 0.44240596064814813,
+      "coverage": 0.4757566550925926,
       "energy": [
-        63907675,
-        61712419,
-        45659839
+        59460988,
+        59044802,
+        56603497
       ],
-      "hash": 1169300544,
+      "peakChroma": 255,
+      "edgeContrast": 119340510,
+      "hash": 282079048,
       "bounds": [
         0,
         19,
         1439,
-        645
+        627
       ],
       "middle": 0,
-      "objects": 21300,
+      "objects": 27000,
       "atlasReady": 133047
     },
     {
@@ -696,22 +702,25 @@
       "pitch": 0.16,
       "yaw": 0.65,
       "reference": false,
+      "pixelError": null,
       "glError": 0,
-      "coverage": 0.34333116319444446,
+      "coverage": 0.34471860532407406,
       "energy": [
-        54996919,
-        53811320,
-        38939763
+        49085000,
+        50578185,
+        46636898
       ],
-      "hash": 82299151,
+      "peakChroma": 255,
+      "edgeContrast": 85288737,
+      "hash": -1536101108,
       "bounds": [
         0,
         0,
         1439,
-        637
+        620
       ],
-      "middle": 0,
-      "objects": 2556,
+      "middle": 38,
+      "objects": 3240,
       "atlasReady": 133047
     },
     {
@@ -719,22 +728,25 @@
       "pitch": 0.16,
       "yaw": 0.65,
       "reference": true,
+      "pixelError": null,
       "glError": 0,
-      "coverage": 0.40103515625,
+      "coverage": 0.4172287326388889,
       "energy": [
-        66674996,
-        64693533,
-        45383591
+        60636086,
+        62629796,
+        57787396
       ],
-      "hash": 702793709,
+      "peakChroma": 255,
+      "edgeContrast": 113391241,
+      "hash": -156704791,
       "bounds": [
         0,
         0,
         1439,
-        637
+        621
       ],
       "middle": 0,
-      "objects": 21300,
+      "objects": 27000,
       "atlasReady": 133047
     },
     {
@@ -742,22 +754,25 @@
       "pitch": 0.45,
       "yaw": 0.65,
       "reference": false,
+      "pixelError": null,
       "glError": 0,
-      "coverage": 0.3809476273148148,
+      "coverage": 0.3889561631944444,
       "energy": [
-        49959833,
-        49997567,
-        39579578
+        47597998,
+        48096849,
+        46389996
       ],
-      "hash": -50633057,
+      "peakChroma": 255,
+      "edgeContrast": 106531839,
+      "hash": -1938018414,
       "bounds": [
         0,
         0,
         1439,
         882
       ],
-      "middle": 0,
-      "objects": 2556,
+      "middle": 35,
+      "objects": 3240,
       "atlasReady": 133047
     },
     {
@@ -765,14 +780,17 @@
       "pitch": 0.45,
       "yaw": 0.65,
       "reference": true,
+      "pixelError": null,
       "glError": 0,
-      "coverage": 0.5363621238425926,
+      "coverage": 0.559140625,
       "energy": [
-        77111547,
-        76899122,
-        59028729
+        72935623,
+        73636052,
+        69126535
       ],
-      "hash": -255631423,
+      "peakChroma": 255,
+      "edgeContrast": 181565104,
+      "hash": -2045414313,
       "bounds": [
         0,
         0,
@@ -780,7 +798,7 @@
         882
       ],
       "middle": 0,
-      "objects": 21300,
+      "objects": 27000,
       "atlasReady": 133047
     },
     {
@@ -788,22 +806,25 @@
       "pitch": 1.2,
       "yaw": 0.35,
       "reference": false,
+      "pixelError": null,
       "glError": 0,
-      "coverage": 0.3181937210648148,
+      "coverage": 0.30445963541666665,
       "energy": [
-        37050331,
-        37076417,
-        32736400
+        35552969,
+        35853173,
+        32871084
       ],
-      "hash": -28286893,
+      "peakChroma": 255,
+      "edgeContrast": 86747747,
+      "hash": -234561577,
       "bounds": [
         0,
         0,
         1400,
         959
       ],
-      "middle": 0,
-      "objects": 2556,
+      "middle": 32,
+      "objects": 3240,
       "atlasReady": 133047
     },
     {
@@ -811,14 +832,17 @@
       "pitch": 1.2,
       "yaw": 0.35,
       "reference": true,
+      "pixelError": null,
       "glError": 0,
-      "coverage": 0.4901945891203704,
+      "coverage": 0.4924609375,
       "energy": [
-        61797007,
-        60243594,
-        52175590
+        60868537,
+        60661376,
+        54996808
       ],
-      "hash": 573677312,
+      "peakChroma": 255,
+      "edgeContrast": 162372996,
+      "hash": 149363264,
       "bounds": [
         0,
         0,
@@ -826,7 +850,7 @@
         959
       ],
       "middle": 0,
-      "objects": 21300,
+      "objects": 27000,
       "atlasReady": 133047
     },
     {
@@ -835,22 +859,25 @@
       "yaw": 0,
       "focus": "tower_sniper",
       "reference": false,
+      "pixelError": null,
       "glError": 0,
-      "coverage": 0.37527922453703705,
+      "coverage": 0.4896903935185185,
       "energy": [
-        77431899,
-        77487219,
-        55944191
+        59604462,
+        62725585,
+        69477518
       ],
-      "hash": -843407786,
+      "peakChroma": 255,
+      "edgeContrast": 65232185,
+      "hash": -1336879392,
       "bounds": [
         0,
         0,
         1439,
-        959
+        671
       ],
       "middle": 36,
-      "objects": 2556,
+      "objects": 3240,
       "atlasReady": 133047
     },
     {
@@ -859,22 +886,25 @@
       "yaw": 0,
       "focus": "tower_sniper",
       "reference": true,
+      "pixelError": null,
       "glError": 0,
-      "coverage": 0.3869574652777778,
+      "coverage": 0.5257204861111111,
       "energy": [
-        80152449,
-        80041977,
-        57199187
+        64940194,
+        69057954,
+        76400376
       ],
-      "hash": -555608372,
+      "peakChroma": 255,
+      "edgeContrast": 73359292,
+      "hash": 1353922245,
       "bounds": [
         0,
         0,
         1439,
-        959
+        671
       ],
       "middle": 0,
-      "objects": 21300,
+      "objects": 27000,
       "atlasReady": 133047
     },
     {
@@ -883,22 +913,25 @@
       "yaw": 0.65,
       "focus": "tower_sniper",
       "reference": false,
+      "pixelError": null,
       "glError": 0,
-      "coverage": 0.6973278356481482,
+      "coverage": 0.5947909432870371,
       "energy": [
-        130045485,
-        121312776,
-        67766907
+        80438721,
+        83088045,
+        86798227
       ],
-      "hash": -2049370301,
+      "peakChroma": 255,
+      "edgeContrast": 81107523,
+      "hash": -1561144214,
       "bounds": [
         0,
         0,
         1439,
-        959
+        714
       ],
-      "middle": 528,
-      "objects": 2556,
+      "middle": 636,
+      "objects": 3240,
       "atlasReady": 133047
     },
     {
@@ -907,22 +940,25 @@
       "yaw": 0.65,
       "focus": "tower_sniper",
       "reference": true,
+      "pixelError": null,
       "glError": 0,
-      "coverage": 0.7253175636574074,
+      "coverage": 0.6348169849537038,
       "energy": [
-        137101408,
-        127343075,
-        68331388
+        86249714,
+        89622973,
+        93645734
       ],
-      "hash": -1514931706,
+      "peakChroma": 255,
+      "edgeContrast": 93157062,
+      "hash": 2086473808,
       "bounds": [
         0,
         0,
         1439,
-        959
+        715
       ],
       "middle": 0,
-      "objects": 21300,
+      "objects": 27000,
       "atlasReady": 133047
     },
     {
@@ -931,14 +967,17 @@
       "yaw": 0.65,
       "focus": "spawner_builder_spawner",
       "reference": false,
+      "pixelError": null,
       "glError": 0,
-      "coverage": 0.5915010127314815,
+      "coverage": 0.5872612847222223,
       "energy": [
-        73353099,
-        69981470,
-        43987993
+        71970722,
+        68101681,
+        45240392
       ],
-      "hash": 1831047955,
+      "peakChroma": 255,
+      "edgeContrast": 72768101,
+      "hash": -406585880,
       "bounds": [
         0,
         0,
@@ -946,7 +985,7 @@
         711
       ],
       "middle": 640,
-      "objects": 2556,
+      "objects": 3240,
       "atlasReady": 133047
     },
     {
@@ -955,14 +994,17 @@
       "yaw": 0.65,
       "focus": "spawner_builder_spawner",
       "reference": true,
+      "pixelError": null,
       "glError": 0,
-      "coverage": 0.6159584780092593,
+      "coverage": 0.6135713252314815,
       "energy": [
-        76396889,
-        72215195,
-        45519055
+        75596925,
+        71079923,
+        47437886
       ],
-      "hash": -1299949398,
+      "peakChroma": 255,
+      "edgeContrast": 76422611,
+      "hash": 1030400823,
       "bounds": [
         0,
         0,
@@ -970,7 +1012,7 @@
         711
       ],
       "middle": 0,
-      "objects": 21300,
+      "objects": 27000,
       "atlasReady": 133047
     },
     {
@@ -979,14 +1021,17 @@
       "yaw": 0.65,
       "focus": "barrack_norm",
       "reference": false,
+      "pixelError": null,
       "glError": 0,
-      "coverage": 0.6158217592592593,
+      "coverage": 0.6081365740740741,
       "energy": [
-        93510212,
-        89219387,
-        72689729
+        83753650,
+        80383405,
+        67699228
       ],
-      "hash": -1913840101,
+      "peakChroma": 255,
+      "edgeContrast": 76096279,
+      "hash": 315074306,
       "bounds": [
         0,
         0,
@@ -994,7 +1039,7 @@
         712
       ],
       "middle": 640,
-      "objects": 2556,
+      "objects": 3240,
       "atlasReady": 133047
     },
     {
@@ -1003,14 +1048,17 @@
       "yaw": 0.65,
       "focus": "barrack_norm",
       "reference": true,
+      "pixelError": null,
       "glError": 0,
-      "coverage": 0.6445131655092593,
+      "coverage": 0.6386313657407408,
       "energy": [
-        97800549,
-        93283883,
-        74815165
+        88417631,
+        84876389,
+        70354252
       ],
-      "hash": -1031755886,
+      "peakChroma": 255,
+      "edgeContrast": 81663426,
+      "hash": -1300928727,
       "bounds": [
         0,
         0,
@@ -1018,7 +1066,7 @@
         712
       ],
       "middle": 0,
-      "objects": 21300,
+      "objects": 27000,
       "atlasReady": 133047
     },
     {
@@ -1027,22 +1075,25 @@
       "yaw": 0,
       "focus": "item_house",
       "reference": false,
+      "pixelError": null,
       "glError": 0,
-      "coverage": 0.4918872974537037,
+      "coverage": 0.47826244212962965,
       "energy": [
-        92044352,
-        87728301,
-        60820278
+        87805332,
+        84818913,
+        61841096
       ],
-      "hash": -1422429968,
+      "peakChroma": 255,
+      "edgeContrast": 48279426,
+      "hash": -1340583576,
       "bounds": [
         0,
         0,
         1439,
-        696
+        623
       ],
       "middle": 0,
-      "objects": 2556,
+      "objects": 3240,
       "atlasReady": 133047
     },
     {
@@ -1051,22 +1102,25 @@
       "yaw": 0,
       "focus": "item_house",
       "reference": true,
+      "pixelError": null,
       "glError": 0,
-      "coverage": 0.5305946180555555,
+      "coverage": 0.49959129050925927,
       "energy": [
-        100884170,
-        95798947,
-        63290301
+        91142056,
+        88786107,
+        65983589
       ],
-      "hash": -1944208843,
+      "peakChroma": 255,
+      "edgeContrast": 52213784,
+      "hash": 1705238123,
       "bounds": [
         0,
         0,
         1439,
-        759
+        623
       ],
       "middle": 0,
-      "objects": 21300,
+      "objects": 27000,
       "atlasReady": 133047
     },
     {
@@ -1075,22 +1129,25 @@
       "yaw": 0.65,
       "focus": "item_house",
       "reference": false,
+      "pixelError": null,
       "glError": 0,
-      "coverage": 0.3401439525462963,
+      "coverage": 0.3089134837962963,
       "energy": [
-        62267576,
-        58907227,
-        37992390
+        51851806,
+        50742594,
+        40579111
       ],
-      "hash": 217379298,
+      "peakChroma": 255,
+      "edgeContrast": 49196357,
+      "hash": -586176530,
       "bounds": [
         0,
         30,
         1439,
-        802
+        717
       ],
-      "middle": 110,
-      "objects": 2556,
+      "middle": 300,
+      "objects": 3240,
       "atlasReady": 133047
     },
     {
@@ -1099,22 +1156,25 @@
       "yaw": 0.65,
       "focus": "item_house",
       "reference": true,
+      "pixelError": null,
       "glError": 0,
-      "coverage": 0.40904296875,
+      "coverage": 0.36437861689814816,
       "energy": [
-        77106222,
-        72835168,
-        44037203
+        60946723,
+        60542512,
+        49686905
       ],
-      "hash": -401448248,
+      "peakChroma": 255,
+      "edgeContrast": 63769934,
+      "hash": -1539322547,
       "bounds": [
         0,
         30,
         1439,
-        802
+        717
       ],
       "middle": 0,
-      "objects": 21300,
+      "objects": 27000,
       "atlasReady": 133047
     },
     {
@@ -1123,14 +1183,17 @@
       "yaw": 0.65,
       "focus": "unit_water_resistant",
       "reference": false,
+      "pixelError": null,
       "glError": 0,
-      "coverage": 0.32431640625,
+      "coverage": 0.32537905092592595,
       "energy": [
-        47428979,
-        45305463,
-        47083556
+        49025117,
+        47008192,
+        48176078
       ],
-      "hash": 1954262175,
+      "peakChroma": 255,
+      "edgeContrast": 74445528,
+      "hash": 557003146,
       "bounds": [
         0,
         0,
@@ -1138,7 +1201,7 @@
         698
       ],
       "middle": 532,
-      "objects": 2556,
+      "objects": 3240,
       "atlasReady": 133047
     },
     {
@@ -1147,14 +1210,17 @@
       "yaw": 0.65,
       "focus": "unit_water_resistant",
       "reference": true,
+      "pixelError": null,
       "glError": 0,
-      "coverage": 0.3230519386574074,
+      "coverage": 0.32569878472222225,
       "energy": [
-        47601573,
-        45521954,
-        46823360
+        49160702,
+        47177949,
+        48343840
       ],
-      "hash": -2096395948,
+      "peakChroma": 255,
+      "edgeContrast": 74492456,
+      "hash": -1190669022,
       "bounds": [
         0,
         0,
@@ -1162,7 +1228,7 @@
         697
       ],
       "middle": 0,
-      "objects": 21300,
+      "objects": 27000,
       "atlasReady": 133047
     }
   ],

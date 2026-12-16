@@ -1,6 +1,6 @@
 {
  "fixture": "50000-200.json",
- "units": 100000,
+ "units": 99876,
  "rows": [
   {
    "label": "baseline",
@@ -8,14 +8,14 @@
     "host": {
      "maxLong": 0,
      "longSum": 0,
-     "tickGap": 70,
-     "ticks": 85,
-     "tps": 21.1
+     "tickGap": 87,
+     "ticks": 84,
+     "tps": 20.9
     },
     "guest1": {
      "maxLong": 0,
      "longSum": 0,
-     "tickGap": 68,
+     "tickGap": 60,
      "ticks": 84,
      "tps": 20.9
     }
@@ -27,16 +27,16 @@
     "host": {
      "maxLong": 0,
      "longSum": 0,
-     "tickGap": 366,
-     "ticks": 552,
-     "tps": 18
+     "tickGap": 229,
+     "ticks": 508,
+     "tps": 19.9
     },
     "guest1": {
-     "maxLong": 0,
-     "longSum": 0,
-     "tickGap": 229,
-     "ticks": 550,
-     "tps": 18
+     "maxLong": 150,
+     "longSum": 150,
+     "tickGap": 200,
+     "ticks": 508,
+     "tps": 19.9
     }
    }
   },
@@ -46,16 +46,16 @@
     "host": {
      "maxLong": 0,
      "longSum": 0,
-     "tickGap": 9481,
-     "ticks": 866,
-     "tps": 16.5
+     "tickGap": 7974,
+     "ticks": 671,
+     "tps": 16.3
     }
    }
   }
  ],
  "health": [
   {
-   "tick": 1604,
+   "tick": 1363,
    "started": true,
    "desyncs": 0,
    "hard": 0,
@@ -64,7 +64,7 @@
    "mp": true
   },
   {
-   "tick": 771,
+   "tick": 733,
    "started": true,
    "desyncs": 0,
    "hard": 0,
@@ -73,7 +73,7 @@
    "mp": true
   },
   {
-   "tick": 1605,
+   "tick": 1364,
    "started": true,
    "desyncs": 0,
    "hard": 0,

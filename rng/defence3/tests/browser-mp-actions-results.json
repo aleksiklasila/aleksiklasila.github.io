@@ -3,13 +3,13 @@
  "delay": 40,
  "health": [
   {
-   "tick": 22487,
+   "tick": 23980,
    "desyncs": 0,
    "stop": false,
    "started": true
   },
   {
-   "tick": 22487,
+   "tick": 23981,
    "desyncs": 0,
    "stop": false,
    "started": true
@@ -23,7 +23,7 @@
    "ok": true,
    "stat": "building:pistol:maxEnergy",
    "before": {
-    "tick": 67,
+    "tick": 80,
     "depth": 0,
     "level": 0,
     "R": 0
@@ -31,82 +31,82 @@
    "target": 3,
    "want": 1,
    "end": {
-    "ms": 5682,
+    "ms": 5553,
     "v": 1,
     "attr": 1,
     "out": "R1",
     "dis": false,
     "d": 1,
-    "dt": 471,
+    "dt": 441,
     "od": 1,
-    "ot": 472
+    "ot": 442
    },
    "firstSamples": [
     {
-     "ms": 68,
+     "ms": 50,
      "v": 1,
      "attr": 0,
      "out": "R0",
      "dis": false,
      "d": 0,
-     "dt": 359,
+     "dt": 331,
      "od": 0,
-     "ot": 359
+     "ot": 332
     },
     {
-     "ms": 208,
+     "ms": 199,
      "v": 1,
      "attr": 0,
      "out": "R0",
      "dis": false,
      "d": 0,
-     "dt": 362,
+     "dt": 334,
      "od": 0,
-     "ot": 363
+     "ot": 335
     },
     {
-     "ms": 345,
-     "v": 1,
-     "attr": 0,
-     "out": "R0",
-     "dis": false,
-     "d": 1,
-     "dt": 364,
-     "od": 1,
-     "ot": 365
-    },
-    {
-     "ms": 486,
+     "ms": 349,
      "v": 1,
      "attr": 1,
      "out": "R1",
      "dis": false,
      "d": 1,
-     "dt": 367,
+     "dt": 337,
      "od": 1,
-     "ot": 368
+     "ot": 338
     },
     {
-     "ms": 634,
+     "ms": 487,
      "v": 1,
      "attr": 1,
      "out": "R1",
      "dis": false,
      "d": 1,
-     "dt": 370,
+     "dt": 340,
      "od": 1,
-     "ot": 371
+     "ot": 340
     },
     {
-     "ms": 793,
+     "ms": 624,
      "v": 1,
      "attr": 1,
      "out": "R1",
      "dis": false,
      "d": 1,
-     "dt": 373,
+     "dt": 342,
      "od": 1,
-     "ot": 374
+     "ot": 343
+    },
+    {
+     "ms": 767,
+     "v": 1,
+     "attr": 1,
+     "out": "R1",
+     "dis": false,
+     "d": 1,
+     "dt": 345,
+     "od": 1,
+     "ot": 346
     }
    ],
    "wrong": 0
@@ -117,90 +117,90 @@
    "ok": true,
    "stat": "building:pistol:maxEnergy",
    "before": {
-    "tick": 489,
+    "tick": 458,
     "depth": 0,
     "level": 0,
-    "R": 0
+    "R": 300
    },
    "target": 3,
    "want": 1,
    "end": {
-    "ms": 5754,
+    "ms": 5608,
     "v": 1,
     "attr": 1,
     "out": "R1",
     "dis": false,
     "d": 1,
-    "dt": 975,
+    "dt": 571,
     "od": 1,
-    "ot": 974
+    "ot": 570
    },
    "firstSamples": [
     {
-     "ms": 83,
+     "ms": 67,
      "v": 1,
      "attr": 0,
      "out": "R0",
      "dis": false,
      "d": 0,
-     "dt": 861,
+     "dt": 460,
      "od": 0,
-     "ot": 861
+     "ot": 459
     },
     {
-     "ms": 227,
+     "ms": 198,
      "v": 1,
      "attr": 0,
      "out": "R0",
      "dis": false,
      "d": 0,
-     "dt": 865,
+     "dt": 463,
      "od": 0,
-     "ot": 863
+     "ot": 462
     },
     {
-     "ms": 366,
+     "ms": 349,
      "v": 1,
      "attr": 1,
      "out": "R1",
      "dis": false,
      "d": 1,
-     "dt": 867,
-     "od": 1,
-     "ot": 867
+     "dt": 466,
+     "od": 0,
+     "ot": 465
     },
     {
-     "ms": 507,
+     "ms": 491,
      "v": 1,
      "attr": 1,
      "out": "R1",
      "dis": false,
      "d": 1,
-     "dt": 870,
+     "dt": 469,
      "od": 1,
-     "ot": 870
+     "ot": 468
     },
     {
-     "ms": 656,
+     "ms": 629,
      "v": 1,
      "attr": 1,
      "out": "R1",
      "dis": false,
      "d": 1,
-     "dt": 873,
+     "dt": 472,
      "od": 1,
-     "ot": 873
+     "ot": 470
     },
     {
-     "ms": 823,
+     "ms": 774,
      "v": 1,
      "attr": 1,
      "out": "R1",
      "dis": false,
      "d": 1,
-     "dt": 876,
+     "dt": 475,
      "od": 1,
-     "ot": 876
+     "ot": 474
     }
    ],
    "wrong": 0
@@ -727,7 +727,7 @@
     "buyResearch"
    ],
    "afford": true,
-   "end": 5
+   "end": 4
   },
   {
    "name": "panel:research:count-slider Research level: slide up to buy level @min",
@@ -749,7 +749,7 @@
     "buyResearch"
    ],
    "afford": true,
-   "end": 2
+   "end": 1
   },
   {
    "name": "panel:research:count-slider Research level: slide up to buy level @max",
@@ -758,8 +758,8 @@
    "acts": [
     "buyResearch"
    ],
-   "afford": true,
-   "end": 5
+   "afford": false,
+   "end": 1
   },
   {
    "name": "panel:research:count-slider Research level: slide up to buy level @min",
@@ -781,7 +781,7 @@
     "buyResearch"
    ],
    "afford": true,
-   "end": 2
+   "end": 1
   },
   {
    "name": "panel:research:count-slider Research level: slide up to buy level @max",
@@ -790,8 +790,8 @@
    "acts": [
     "buyResearch"
    ],
-   "afford": true,
-   "end": 3
+   "afford": false,
+   "end": 1
   },
   {
    "name": "panel:research:count-slider Research level: slide up to buy level @min",
@@ -1186,6 +1186,22 @@
    ]
   },
   {
+   "name": "panel:watch_tower:pill:stack info-auto-stack-group-btn 🧱 OFF",
+   "page": "host",
+   "ok": true,
+   "acts": [
+    "setToggleMany"
+   ]
+  },
+  {
+   "name": "panel:watch_tower:pill:auto info-auto-upgrade-group-btn L+ON",
+   "page": "host",
+   "ok": true,
+   "acts": [
+    "setToggleMany"
+   ]
+  },
+  {
    "name": "panel:laser:pill:stack info-auto-stack-group-btn 🧱 OFF",
    "page": "host",
    "ok": true,
@@ -1291,22 +1307,6 @@
   },
   {
    "name": "panel:poison:pill:auto info-auto-upgrade-group-btn L+ON",
-   "page": "host",
-   "ok": true,
-   "acts": [
-    "setToggleMany"
-   ]
-  },
-  {
-   "name": "panel:watch_tower:pill:stack info-auto-stack-group-btn 🧱 OFF",
-   "page": "host",
-   "ok": true,
-   "acts": [
-    "setToggleMany"
-   ]
-  },
-  {
-   "name": "panel:watch_tower:pill:auto info-auto-upgrade-group-btn L+ON",
    "page": "host",
    "ok": true,
    "acts": [
@@ -1570,114 +1570,6 @@
    ]
   },
   {
-   "name": "panel:astar_spawner:count-slider Worker queue count",
-   "page": "guest",
-   "ok": true,
-   "acts": [
-    "spawnCounts"
-   ]
-  },
-  {
-   "name": "panel:astar_spawner:count-slider Worker queue count @max",
-   "page": "guest",
-   "ok": true,
-   "acts": [
-    "spawnCounts"
-   ]
-  },
-  {
-   "name": "panel:astar_spawner:count-slider Worker queue count @min",
-   "page": "guest",
-   "ok": true,
-   "acts": [
-    "spawnCounts"
-   ]
-  },
-  {
-   "name": "panel:astar_spawner:pill:buildOff info-disabled-pill 🔨 --",
-   "page": "guest",
-   "ok": true,
-   "local": true
-  },
-  {
-   "name": "panel:astar_spawner:pill:queue info-queue-toggle-group-btn Q ON",
-   "page": "guest",
-   "ok": true,
-   "acts": [
-    "setToggleMany"
-   ]
-  },
-  {
-   "name": "panel:astar_spawner:pill:stack info-auto-stack-group-btn 🧱 OFF",
-   "page": "guest",
-   "ok": true,
-   "acts": [
-    "setToggleMany"
-   ]
-  },
-  {
-   "name": "panel:astar_spawner:pill:auto info-auto-upgrade-group-btn L+ON",
-   "page": "guest",
-   "ok": true,
-   "acts": [
-    "setToggleMany"
-   ]
-  },
-  {
-   "name": "panel:salvager:count-slider Worker queue count",
-   "page": "guest",
-   "ok": true,
-   "acts": [
-    "spawnCounts"
-   ]
-  },
-  {
-   "name": "panel:salvager:count-slider Worker queue count @max",
-   "page": "guest",
-   "ok": true,
-   "acts": [
-    "spawnCounts"
-   ]
-  },
-  {
-   "name": "panel:salvager:count-slider Worker queue count @min",
-   "page": "guest",
-   "ok": true,
-   "acts": [
-    "spawnCounts"
-   ]
-  },
-  {
-   "name": "panel:salvager:pill:buildOff info-disabled-pill 🔨 --",
-   "page": "guest",
-   "ok": true,
-   "local": true
-  },
-  {
-   "name": "panel:salvager:pill:queue info-queue-toggle-group-btn Q ON",
-   "page": "guest",
-   "ok": true,
-   "acts": [
-    "setToggleMany"
-   ]
-  },
-  {
-   "name": "panel:salvager:pill:stack info-auto-stack-group-btn 🧱 OFF",
-   "page": "guest",
-   "ok": true,
-   "acts": [
-    "setToggleMany"
-   ]
-  },
-  {
-   "name": "panel:salvager:pill:auto info-auto-upgrade-group-btn L+ON",
-   "page": "guest",
-   "ok": true,
-   "acts": [
-    "setToggleMany"
-   ]
-  },
-  {
    "name": "panel:research:count-slider Worker queue count",
    "page": "guest",
    "ok": true,
@@ -2262,8 +2154,8 @@
    "acts": [
     "buyResearch"
    ],
-   "afford": false,
-   "end": 2
+   "afford": true,
+   "end": 4
   },
   {
    "name": "panel:research:count-slider Research level: slide up to buy level @min",
@@ -2327,6 +2219,114 @@
   },
   {
    "name": "panel:research:pill:auto info-auto-upgrade-group-btn L+ON",
+   "page": "guest",
+   "ok": true,
+   "acts": [
+    "setToggleMany"
+   ]
+  },
+  {
+   "name": "panel:salvager:count-slider Worker queue count",
+   "page": "guest",
+   "ok": true,
+   "acts": [
+    "spawnCounts"
+   ]
+  },
+  {
+   "name": "panel:salvager:count-slider Worker queue count @max",
+   "page": "guest",
+   "ok": true,
+   "acts": [
+    "spawnCounts"
+   ]
+  },
+  {
+   "name": "panel:salvager:count-slider Worker queue count @min",
+   "page": "guest",
+   "ok": true,
+   "acts": [
+    "spawnCounts"
+   ]
+  },
+  {
+   "name": "panel:salvager:pill:buildOff info-disabled-pill 🔨 --",
+   "page": "guest",
+   "ok": true,
+   "local": true
+  },
+  {
+   "name": "panel:salvager:pill:queue info-queue-toggle-group-btn Q ON",
+   "page": "guest",
+   "ok": true,
+   "acts": [
+    "setToggleMany"
+   ]
+  },
+  {
+   "name": "panel:salvager:pill:stack info-auto-stack-group-btn 🧱 OFF",
+   "page": "guest",
+   "ok": true,
+   "acts": [
+    "setToggleMany"
+   ]
+  },
+  {
+   "name": "panel:salvager:pill:auto info-auto-upgrade-group-btn L+ON",
+   "page": "guest",
+   "ok": true,
+   "acts": [
+    "setToggleMany"
+   ]
+  },
+  {
+   "name": "panel:astar_spawner:count-slider Worker queue count",
+   "page": "guest",
+   "ok": true,
+   "acts": [
+    "spawnCounts"
+   ]
+  },
+  {
+   "name": "panel:astar_spawner:count-slider Worker queue count @max",
+   "page": "guest",
+   "ok": true,
+   "acts": [
+    "spawnCounts"
+   ]
+  },
+  {
+   "name": "panel:astar_spawner:count-slider Worker queue count @min",
+   "page": "guest",
+   "ok": true,
+   "acts": [
+    "spawnCounts"
+   ]
+  },
+  {
+   "name": "panel:astar_spawner:pill:buildOff info-disabled-pill 🔨 --",
+   "page": "guest",
+   "ok": true,
+   "local": true
+  },
+  {
+   "name": "panel:astar_spawner:pill:queue info-queue-toggle-group-btn Q ON",
+   "page": "guest",
+   "ok": true,
+   "acts": [
+    "setToggleMany"
+   ]
+  },
+  {
+   "name": "panel:astar_spawner:pill:stack info-auto-stack-group-btn 🧱 OFF",
+   "page": "guest",
+   "ok": true,
+   "acts": [
+    "setToggleMany"
+   ]
+  },
+  {
+   "name": "panel:astar_spawner:pill:auto info-auto-upgrade-group-btn L+ON",
    "page": "guest",
    "ok": true,
    "acts": [
@@ -2550,7 +2550,7 @@
    ]
   },
   {
-   "name": "panel:fire:pill:stack info-auto-stack-group-btn 🧱 OFF",
+   "name": "panel:watch_tower:pill:stack info-auto-stack-group-btn 🧱 OFF",
    "page": "guest",
    "ok": true,
    "acts": [
@@ -2558,71 +2558,7 @@
    ]
   },
   {
-   "name": "panel:fire:pill:auto info-auto-upgrade-group-btn L+ON",
-   "page": "guest",
-   "ok": true,
-   "acts": [
-    "setToggleMany"
-   ]
-  },
-  {
-   "name": "panel:pistol:pill:stack info-auto-stack-group-btn 🧱 OFF",
-   "page": "guest",
-   "ok": true,
-   "acts": [
-    "setToggleMany"
-   ]
-  },
-  {
-   "name": "panel:pistol:pill:auto info-auto-upgrade-group-btn L+ON",
-   "page": "guest",
-   "ok": true,
-   "acts": [
-    "setToggleMany"
-   ]
-  },
-  {
-   "name": "panel:water:pill:stack info-auto-stack-group-btn 🧱 OFF",
-   "page": "guest",
-   "ok": true,
-   "acts": [
-    "setToggleMany"
-   ]
-  },
-  {
-   "name": "panel:water:pill:auto info-auto-upgrade-group-btn L+ON",
-   "page": "guest",
-   "ok": true,
-   "acts": [
-    "setToggleMany"
-   ]
-  },
-  {
-   "name": "panel:sand_gun:pill:stack info-auto-stack-group-btn 🧱 OFF",
-   "page": "guest",
-   "ok": true,
-   "acts": [
-    "setToggleMany"
-   ]
-  },
-  {
-   "name": "panel:sand_gun:pill:auto info-auto-upgrade-group-btn L+ON",
-   "page": "guest",
-   "ok": true,
-   "acts": [
-    "setToggleMany"
-   ]
-  },
-  {
-   "name": "panel:ice:pill:stack info-auto-stack-group-btn 🧱 OFF",
-   "page": "guest",
-   "ok": true,
-   "acts": [
-    "setToggleMany"
-   ]
-  },
-  {
-   "name": "panel:ice:pill:auto info-auto-upgrade-group-btn L+ON",
+   "name": "panel:watch_tower:pill:auto info-auto-upgrade-group-btn L+ON",
    "page": "guest",
    "ok": true,
    "acts": [
@@ -2646,7 +2582,7 @@
    ]
   },
   {
-   "name": "panel:watch_tower:pill:stack info-auto-stack-group-btn 🧱 OFF",
+   "name": "panel:ice:pill:stack info-auto-stack-group-btn 🧱 OFF",
    "page": "guest",
    "ok": true,
    "acts": [
@@ -2654,7 +2590,7 @@
    ]
   },
   {
-   "name": "panel:watch_tower:pill:auto info-auto-upgrade-group-btn L+ON",
+   "name": "panel:ice:pill:auto info-auto-upgrade-group-btn L+ON",
    "page": "guest",
    "ok": true,
    "acts": [
@@ -2662,7 +2598,7 @@
    ]
   },
   {
-   "name": "panel:sniper:pill:stack info-auto-stack-group-btn 🧱 OFF",
+   "name": "panel:sand_gun:pill:stack info-auto-stack-group-btn 🧱 OFF",
    "page": "guest",
    "ok": true,
    "acts": [
@@ -2670,7 +2606,7 @@
    ]
   },
   {
-   "name": "panel:sniper:pill:auto info-auto-upgrade-group-btn L+ON",
+   "name": "panel:sand_gun:pill:auto info-auto-upgrade-group-btn L+ON",
    "page": "guest",
    "ok": true,
    "acts": [
@@ -2678,7 +2614,7 @@
    ]
   },
   {
-   "name": "panel:laser:pill:stack info-auto-stack-group-btn 🧱 OFF",
+   "name": "panel:water:pill:stack info-auto-stack-group-btn 🧱 OFF",
    "page": "guest",
    "ok": true,
    "acts": [
@@ -2686,7 +2622,55 @@
    ]
   },
   {
-   "name": "panel:laser:pill:auto info-auto-upgrade-group-btn L+ON",
+   "name": "panel:water:pill:auto info-auto-upgrade-group-btn L+ON",
+   "page": "guest",
+   "ok": true,
+   "acts": [
+    "setToggleMany"
+   ]
+  },
+  {
+   "name": "panel:pistol:pill:stack info-auto-stack-group-btn 🧱 OFF",
+   "page": "guest",
+   "ok": true,
+   "acts": [
+    "setToggleMany"
+   ]
+  },
+  {
+   "name": "panel:pistol:pill:auto info-auto-upgrade-group-btn L+ON",
+   "page": "guest",
+   "ok": true,
+   "acts": [
+    "setToggleMany"
+   ]
+  },
+  {
+   "name": "panel:cloud_3b:pill:stack info-auto-stack-group-btn 🧱 OFF",
+   "page": "guest",
+   "ok": true,
+   "acts": [
+    "setToggleMany"
+   ]
+  },
+  {
+   "name": "panel:cloud_3b:pill:auto info-auto-upgrade-group-btn L+ON",
+   "page": "guest",
+   "ok": true,
+   "acts": [
+    "setToggleMany"
+   ]
+  },
+  {
+   "name": "panel:fire:pill:stack info-auto-stack-group-btn 🧱 OFF",
+   "page": "guest",
+   "ok": true,
+   "acts": [
+    "setToggleMany"
+   ]
+  },
+  {
+   "name": "panel:fire:pill:auto info-auto-upgrade-group-btn L+ON",
    "page": "guest",
    "ok": true,
    "acts": [
@@ -2710,6 +2694,22 @@
    ]
   },
   {
+   "name": "panel:sniper:pill:stack info-auto-stack-group-btn 🧱 OFF",
+   "page": "guest",
+   "ok": true,
+   "acts": [
+    "setToggleMany"
+   ]
+  },
+  {
+   "name": "panel:sniper:pill:auto info-auto-upgrade-group-btn L+ON",
+   "page": "guest",
+   "ok": true,
+   "acts": [
+    "setToggleMany"
+   ]
+  },
+  {
    "name": "panel:poison:pill:stack info-auto-stack-group-btn 🧱 OFF",
    "page": "guest",
    "ok": true,
@@ -2719,6 +2719,22 @@
   },
   {
    "name": "panel:poison:pill:auto info-auto-upgrade-group-btn L+ON",
+   "page": "guest",
+   "ok": true,
+   "acts": [
+    "setToggleMany"
+   ]
+  },
+  {
+   "name": "panel:laser:pill:stack info-auto-stack-group-btn 🧱 OFF",
+   "page": "guest",
+   "ok": true,
+   "acts": [
+    "setToggleMany"
+   ]
+  },
+  {
+   "name": "panel:laser:pill:auto info-auto-upgrade-group-btn L+ON",
    "page": "guest",
    "ok": true,
    "acts": [
@@ -2831,22 +2847,6 @@
   },
   {
    "name": "panel:cloud_3a:pill:auto info-auto-upgrade-group-btn L+ON",
-   "page": "guest",
-   "ok": true,
-   "acts": [
-    "setToggleMany"
-   ]
-  },
-  {
-   "name": "panel:cloud_3b:pill:stack info-auto-stack-group-btn 🧱 OFF",
-   "page": "guest",
-   "ok": true,
-   "acts": [
-    "setToggleMany"
-   ]
-  },
-  {
-   "name": "panel:cloud_3b:pill:auto info-auto-upgrade-group-btn L+ON",
    "page": "guest",
    "ok": true,
    "acts": [
@@ -2937,15 +2937,15 @@
    "name": "hud-state end",
    "page": "both",
    "ok": true,
-   "tick": 15634
+   "tick": 15537
   },
   {
    "name": "rally",
    "page": "host",
    "ok": true,
    "rally": [
-    3600,
-    1135.5
+    528,
+    1391.5
    ]
   },
   {
@@ -2953,12 +2953,12 @@
    "page": "host",
    "ok": true,
    "d0": [
-    2606.6035012048656,
-    2606.6035012048656
+    1488.3573649785008,
+    1488.3573649785008
    ],
    "d1": [
-    2494.4638007601,
-    2492.5708884272385
+    1364.688736173026,
+    1363.0412239525813
    ]
   },
   {
@@ -2966,16 +2966,16 @@
    "page": "host",
    "ok": true,
    "e0": [
-    2618.4132159014803,
-    2618.4132159014803
+    1316.0726549211638,
+    1316.0726549211638
    ],
    "e1": [
-    2618.4132159014803,
-    2618.4132159014803
+    1316.0726549211638,
+    1316.0726549211638
    ],
    "e2": [
-    2577.759830974508,
-    2573.298910034294
+    1289.5529865039919,
+    1286.0760383878073
    ]
   },
   {
@@ -2986,7 +2986,7 @@
     8,
     8
    ],
-   "ms": 656
+   "ms": 633
   },
   {
    "name": "stop key",
@@ -2996,7 +2996,7 @@
     0,
     0
    ],
-   "ms": 667
+   "ms": 480
   },
   {
    "name": "place",
@@ -3012,7 +3012,7 @@
    "page": "guest",
    "ok": true,
    "rally": [
-    2096,
+    2064,
     47.5
    ]
   },
@@ -3021,12 +3021,12 @@
    "page": "guest",
    "ok": true,
    "d0": [
-    1644.9719935477558,
-    1644.9719935477558
+    2079.620812934438,
+    2079.620812934438
    ],
    "d1": [
-    1553.266824908481,
-    1548.7295246303495
+    1996.6613472379538,
+    1991.7589754903665
    ]
   },
   {
@@ -3034,16 +3034,16 @@
    "page": "guest",
    "ok": true,
    "e0": [
-    1546.1743569633468,
-    1546.1743569633468
+    1940.1404751040543,
+    1940.1404751040543
    ],
    "e1": [
-    1546.1743569633468,
-    1546.1743569633468
+    1940.1404751040543,
+    1940.1404751040543
    ],
    "e2": [
-    1521.5096241467306,
-    1517.8334357220435
+    1913.3645968535916,
+    1911.173889416365
    ]
   },
   {
@@ -3054,7 +3054,7 @@
     8,
     8
    ],
-   "ms": 501
+   "ms": 623
   },
   {
    "name": "stop key",
@@ -3064,7 +3064,7 @@
     0,
     0
    ],
-   "ms": 485
+   "ms": 793
   },
   {
    "name": "place",
@@ -3106,7 +3106,7 @@
    "target": 2,
    "plan": {
     "want": 2,
-    "R": 160351
+    "R": 20845
    },
    "shown": [
     2,
@@ -3172,7 +3172,7 @@
    "target": 2,
    "plan": {
     "want": 2,
-    "R": 43866
+    "R": 80093
    },
    "shown": [
     2,
@@ -3211,24 +3211,19 @@
    "name": "tower target",
    "page": "host",
    "ok": true,
-   "shown": [
-    "{\"type\":\"unit\",\"id\":13988}",
-    "{\"type\":\"unit\",\"id\":13988}",
-    "{\"type\":\"unit\",\"id\":13988}"
-   ],
-   "attempt": 0
+   "skipped": "no visible enemy unit"
   },
   {
    "name": "worker assign",
    "page": "host",
    "ok": true,
    "d0": [
-    282.04467573566023,
-    282.04467573566023
+    241.95667334475957,
+    241.95667334475957
    ],
    "d1": [
-    185.78512368981762,
-    181.8897747998047
+    164.13386826296255,
+    162.02411681817517
    ],
    "acts": [
     "orderMany:workerAssign"
@@ -3248,8 +3243,8 @@
    "page": "host",
    "ok": true,
    "st": "king.visionRange",
-   "target": 7,
-   "lv": 7
+   "target": 6,
+   "lv": 5
   },
   {
    "name": "tower target",
@@ -3262,12 +3257,12 @@
    "page": "guest",
    "ok": true,
    "d0": [
-    225.94693401192288,
-    225.94693401192288
+    518.8188986205672,
+    518.172500347209
    ],
    "d1": [
-    171.65902250908502,
-    169.78689855100103
+    430.6595795394708,
+    424.56016289796617
    ],
    "acts": [
     "orderMany:workerAssign"
