@@ -253,10 +253,12 @@ pub unsafe extern "C" fn integrate(t: usize, params: usize, depth: usize, clear_
             }
             let band = band_at(d);
             let mut residual = d + z;
+            let mut snapped = false;
             if has_labels {
                 let label = ld::<u8>(labels + idx) as usize;
                 if label != 0 && abs(residual) < 4.0 * band {
                     let q = planes + 32 * (label - 1);
+                    snapped = true;
                     residual = ld::<f64>(q + 24) - ld::<f64>(q) * xx - ld::<f64>(q + 8) * yy - ld::<f64>(q + 16) * zz;
                 }
             }
@@ -316,8 +318,12 @@ pub unsafe extern "C" fn integrate(t: usize, params: usize, depth: usize, clear_
                 observe_surface(b, i);
             }
             st::<u8>(b + MISSES + i, 0);
-            st::<u8>(b + SUPPORT + i, if s + 1 < 255 { (s + 1) as u8 } else { 255 });
-            if s >= 1 {
+            // A plane fitted to repeated tiles across the scan stands in for a
+            // second view, as in the visibility check (planar-prior MVS, Xu and
+            // Tao 2020): blank walls seen once still mesh.
+            let add = if snapped && s < 2 { 2 } else { 1 };
+            st::<u8>(b + SUPPORT + i, if s + add < 255 { (s + add) as u8 } else { 255 });
+            if s + add >= 2 {
                 changed |= affected(t, i);
             }
         }
@@ -339,7 +345,6 @@ pub unsafe extern "C" fn mesh(t: usize, blocks: usize, ox: i32, oy: i32, oz: i32
     positions: usize, stats: usize) -> usize {
     let partial = partial != 0;
     let fitted = fitted != 0;
-    let single: u32 = if fitted { 3 } else { 6 };
     let bl: [usize; 8] = core::array::from_fn(|c| ld::<u32>(blocks + 4 * c) as usize);
     let b = bl[0];
     let sup = |a: usize, k: usize| ld::<u8>(a + SUPPORT + k) as u32;
@@ -377,7 +382,7 @@ pub unsafe extern "C" fn mesh(t: usize, blocks: usize, ox: i32, oy: i32, oz: i32
             let pos = !(negative[r] | negative[r1] | negative[r2] | negative[r3]);
             skip = all & (all >> 1) & ((neg & (neg >> 1)) | (pos & (pos >> 1))) & 0x7f;
         }
-        if sup(b, i) < 2 && (!partial || (x < 7 && y < 7 && sup(b, i + 1) < single && sup(b, i + 8) < single)) {
+        if sup(b, i) < 2 && (!partial || (x < 7 && y < 7 && sup(b, i + 1) < 2 && sup(b, i + 8) < 2)) {
             continue;
         }
         if y < 7 && z < 7 && (skip >> x) & 1 != 0 {
@@ -387,7 +392,6 @@ pub unsafe extern "C" fn mesh(t: usize, blocks: usize, ox: i32, oy: i32, oz: i32
         let mut missing: u32 = 0;
         let mut disputed_mask: u32 = 0;
         let mut unknown: u32 = 0;
-        let mut minimum: u32 = 255;
         for c in 0..8usize {
             let adj = bl[ld::<u8>(t + T_OWNER + i * 8 + c) as usize];
             let k = ld::<u16>(t + T_SAMPLE + 2 * (i * 8 + c)) as usize;
@@ -395,20 +399,21 @@ pub unsafe extern "C" fn mesh(t: usize, blocks: usize, ox: i32, oy: i32, oz: i32
                 if !partial {
                     continue 'cells;
                 }
+                // Close a gap at the edge of the observed volume: up to two
+                // unobserved corners of a cell whose other corners are
+                // observed (a hole the views did not reach). Requiring more
+                // support of the other corners (6 views, or 3 on fitted
+                // planes) left 28 % of the hallway's missed rays on such
+                // cells; without it coverage rose 2.7 points summed over
+                // the recordings and photo edges 1.4 mm (2026-12-17).
                 unknown += 1;
-                if unknown > 2 || minimum < (if unknown == 1 { single } else { 6 }) {
+                if unknown > 2 {
                     continue 'cells;
                 }
                 missing |= 1 << c;
                 continue;
             }
             let s = sup(adj, k);
-            if s < minimum {
-                minimum = s;
-            }
-            if unknown != 0 && minimum < (if unknown == 1 { single } else { 6 }) {
-                continue 'cells;
-            }
             if s >= 6 && disputed(adj, k) {
                 disputed_mask |= 1 << c;
             }
@@ -780,5 +785,283 @@ pub unsafe extern "C" fn detail_field(grid: usize, refs: usize, nrefs: usize, fi
                 st::<f32>(field + 4 * index, value as f32);
             }
         }
+    }
+}
+
+#[inline(always)]
+fn ceil(x: f64) -> f64 {
+    f64x2_extract_lane::<0>(f64x2_ceil(f64x2_splat(x)))
+}
+
+/// Rasterize triangles into the nearest depth per pixel (raster.ts
+/// renderDepth), for image rows [from, to) only, so row bands can run on
+/// separate threads. Vertices are structure of arrays: x, y and z (f32) of
+/// vertex 3t + j at `positions` + 4·(3t + j), then 12·ntri and 24·ntri bytes
+/// further. `mvp` holds projection × toCamera (f64[16]). Two triangles'
+/// vertices are projected at a time, and two pixels of a row.
+#[no_mangle]
+pub unsafe extern "C" fn render_depth(positions: usize, ntri: usize, mvp: usize, width: usize, height: usize, out: usize,
+    from: usize, to: usize) {
+    let m: [f64; 16] = core::array::from_fn(|k| ld::<f64>(mvp + 8 * k));
+    let ms: [v128; 16] = core::array::from_fn(|k| f64x2_splat(m[k]));
+    let wf = width as f64;
+    let hf = height as f64;
+    let (ws, hs, one, half) = (f64x2_splat(wf * 0.5), f64x2_splat(hf * 0.5), f64x2_splat(1.0), f64x2_splat(0.5));
+    let (vf, vt) = (from as f64, to as f64 - 1.0);
+    let nv = 3 * ntri;
+    let (xs, ys, zs) = (positions, positions + 4 * nv, positions + 8 * nv);
+    let mut x2 = [[0f64; 3]; 2];
+    let mut y2 = [[0f64; 3]; 2];
+    let mut inv2 = [[0f64; 3]; 2];
+    let mut t = 0usize;
+    while t < ntri {
+        let t1 = if t + 1 < ntri { t + 1 } else { t };
+        for j in 0..3usize {
+            let (a, b) = (3 * t + j, 3 * t1 + j);
+            let px = f64x2(ld::<f32>(xs + 4 * a) as f64, ld::<f32>(xs + 4 * b) as f64);
+            let py = f64x2(ld::<f32>(ys + 4 * a) as f64, ld::<f32>(ys + 4 * b) as f64);
+            let pz = f64x2(ld::<f32>(zs + 4 * a) as f64, ld::<f32>(zs + 4 * b) as f64);
+            let dot = |e0: usize, e1: usize, e2: usize, e3: usize| {
+                f64x2_add(f64x2_add(f64x2_add(f64x2_mul(ms[e0], px), f64x2_mul(ms[e1], py)), f64x2_mul(ms[e2], pz)), ms[e3])
+            };
+            let inv = f64x2_div(one, dot(3, 7, 11, 15));
+            let x = f64x2_sub(f64x2_mul(ws, f64x2_add(one, f64x2_mul(dot(0, 4, 8, 12), inv))), half);
+            let y = f64x2_sub(f64x2_mul(hs, f64x2_sub(one, f64x2_mul(dot(1, 5, 9, 13), inv))), half);
+            inv2[0][j] = f64x2_extract_lane::<0>(inv);
+            inv2[1][j] = f64x2_extract_lane::<1>(inv);
+            x2[0][j] = f64x2_extract_lane::<0>(x);
+            x2[1][j] = f64x2_extract_lane::<1>(x);
+            y2[0][j] = f64x2_extract_lane::<0>(y);
+            y2[1][j] = f64x2_extract_lane::<1>(y);
+        }
+        for lane in 0..(if t1 != t { 2 } else { 1 }) {
+        let (x, y, inv) = (x2[lane], y2[lane], inv2[lane]);
+        if jmin(jmin(inv[0], inv[1]), inv[2]) <= 0.0 || jmax(jmax(inv[0], inv[1]), inv[2]) > 10.0 {
+            continue;
+        }
+        // Rows first: a triangle outside this band writes nothing.
+        let y0 = jmax(0.0, ceil(jmin(jmin(y[0], y[1]), y[2])));
+        let y1 = jmin(hf - 1.0, floor(jmax(jmax(y[0], y[1]), y[2])));
+        if y1 < y0 || y1 < vf || y0 > vt {
+            continue;
+        }
+        let x0 = jmax(0.0, ceil(jmin(jmin(x[0], x[1]), x[2])));
+        let x1 = jmin(wf - 1.0, floor(jmax(jmax(x[0], x[1]), x[2])));
+        if x1 < x0 {
+            continue;
+        }
+        let ax = x[1] - x[0];
+        let ay = y[1] - y[0];
+        let bx = x[2] - x[0];
+        let by = y[2] - y[0];
+        let det = ax * by - bx * ay;
+        if abs(det) < 1e-8 {
+            continue;
+        }
+        let (dets, bys, bxs, axs, ays) = (f64x2_splat(det), f64x2_splat(by), f64x2_splat(bx), f64x2_splat(ax), f64x2_splat(ay));
+        let x0s = f64x2_splat(x[0]);
+        let mut v = jmax(y0, vf);
+        let vend = jmin(y1, vt);
+        while v <= vend {
+            let dvs = f64x2_splat(v - y[0]);
+            let row = out + 4 * (v as usize) * width;
+            let mut u = x0;
+            while u <= x1 {
+                let pair = u + 1.0 <= x1;
+                let du = f64x2_sub(f64x2(u, u + 1.0), x0s);
+                let a2 = f64x2_div(f64x2_sub(f64x2_mul(du, bys), f64x2_mul(dvs, bxs)), dets);
+                let b2 = f64x2_div(f64x2_sub(f64x2_mul(dvs, axs), f64x2_mul(du, ays)), dets);
+                for lane in 0..2usize {
+                    if lane == 1 && !pair {
+                        break;
+                    }
+                    let (a, b) = if lane == 0 {
+                        (f64x2_extract_lane::<0>(a2), f64x2_extract_lane::<0>(b2))
+                    } else {
+                        (f64x2_extract_lane::<1>(a2), f64x2_extract_lane::<1>(b2))
+                    };
+                    if a < -1e-6 || b < -1e-6 || a + b > 1.000001 {
+                        continue;
+                    }
+                    let z = 1.0 / ((1.0 - a - b) * inv[0] + a * inv[1] + b * inv[2]);
+                    let k = row + 4 * ((u as usize) + lane);
+                    let cur = ld::<f32>(k);
+                    if !(cur != 0.0 && cur == cur) || z < cur as f64 {
+                        st::<f32>(k, z as f32);
+                    }
+                }
+                u += 2.0;
+            }
+            v += 1.0;
+        }
+        }
+        t += 2;
+    }
+}
+
+// Photo pairs for the depth scale search (scale.ts). Per pair 64 f64: the
+// scored photo's inverse projection [16], the other camera from the scored
+// camera [16], the other projection [16], width, height, then addresses of
+// the scored luminance (u8), its rendered depth (f32), the other luminance
+// and its rendered depth.
+const S_W: usize = 48;
+const S_AL: usize = 50;
+const S_AD: usize = 51;
+const S_BL: usize = 52;
+const S_BD: usize = 53;
+const RING: usize = 8;
+const MAXW: usize = 1024;
+
+/// Score one photo pair at each of `ns` depth scales: the other photo warped
+/// through the scored photo's rendered depth × s, compared in 7×7 windows
+/// every second pixel by zero-mean NCC. Writes per scale the summed positive
+/// NCC and the number of textured windows (f64 each) to `out`. Warped rows
+/// live in a ring of eight rows and window sums run down columns, so the
+/// working set stays a few rows wide.
+#[no_mangle]
+pub unsafe extern "C" fn scale_score(pair: usize, scales: usize, ns: usize, out: usize) {
+    let e = |k: usize| ld::<f64>(pair + 8 * k);
+    let w = e(S_W) as usize;
+    let h = e(S_W + 1) as usize;
+    let (al, ad, bl, bd) = (e(S_AL) as usize, e(S_AD) as usize, e(S_BL) as usize, e(S_BD) as usize);
+    if w > MAXW || w < 8 || h < 8 {
+        for k in 0..ns {
+            st::<f64>(out + 16 * k, 0.0);
+            st::<f64>(out + 16 * k + 8, 0.0);
+        }
+        return;
+    }
+    let ip: [f64; 16] = core::array::from_fn(|k| e(k));
+    let tb: [f64; 16] = core::array::from_fn(|k| e(16 + k));
+    let (m0, m1, m4, m5, m8, m9) = (e(32), e(33), e(36), e(37), e(40), e(41));
+    let (wf, hf) = (w as f64, h as f64);
+    let r = 3usize;
+    let n = 49.0f64;
+    let floor_var = n * n * 25.0;
+    let mut ring = [0f32; RING * MAXW];
+    let mut ca = [0f64; MAXW];
+    let mut caa = [0f64; MAXW];
+    let mut cb = [0f64; MAXW];
+    let mut cbb = [0f64; MAXW];
+    let mut cab = [0f64; MAXW];
+    let mut cbad = [0f64; MAXW];
+    let zero = f64x2_splat(0.0);
+    let one = f64x2_splat(1.0);
+    for k in 0..ns {
+        let s = ld::<f64>(scales + 8 * k);
+        let mut warped_to = 0usize;
+        let mut explained = 0f64;
+        let mut textured = 0f64;
+        let mut v = r;
+        while v + r < h {
+            // Warp the rows this band needs.
+            while warped_to <= v + r {
+                let row = warped_to;
+                let dst = (row % RING) * MAXW;
+                let ndcy = 1.0 - 2.0 * (row as f64 + 0.5) / hf;
+                for u in 0..w {
+                    let d = ld::<f32>(ad + 4 * (u + row * w)) as f64 * s;
+                    ring[dst + u] = -1.0;
+                    if d == 0.0 {
+                        continue;
+                    }
+                    // The camera point at depth d, through the inverse projection.
+                    let ndcx = 2.0 * (u as f64 + 0.5) / wf - 1.0;
+                    let qw = 1.0 / (ip[3] * ndcx + ip[7] * ndcy + ip[15]);
+                    let qx = (ip[0] * ndcx + ip[4] * ndcy + ip[12]) * qw;
+                    let qy = (ip[1] * ndcx + ip[5] * ndcy + ip[13]) * qw;
+                    let qz = (ip[2] * ndcx + ip[6] * ndcy + ip[14]) * qw;
+                    let f = -d / qz;
+                    let (cx, cy, cz) = (qx * f, qy * f, qz * f);
+                    let px = tb[0] * cx + tb[4] * cy + tb[8] * cz + tb[12];
+                    let py = tb[1] * cx + tb[5] * cy + tb[9] * cz + tb[13];
+                    let pz = tb[2] * cx + tb[6] * cy + tb[10] * cz + tb[14];
+                    if pz >= -0.05 {
+                        continue;
+                    }
+                    let x = wf * 0.5 * (1.0 + (m0 * px + m4 * py) / -pz - m8) - 0.5;
+                    let y = hf * 0.5 * (1.0 - (m1 * px + m5 * py) / -pz + m9) - 0.5;
+                    if !(x >= 0.0 && y >= 0.0 && x < wf - 1.0 && y < hf - 1.0) {
+                        continue;
+                    }
+                    // Visible in the other photo: its rendered depth at the
+                    // same scale agrees within a few percent.
+                    let other = ld::<f32>(bd + 4 * ((floor(y + 0.5) as usize) * w + floor(x + 0.5) as usize)) as f64 * s;
+                    if other == 0.0 || abs(other + pz) > 0.03 * -pz {
+                        continue;
+                    }
+                    let (x0, y0) = (floor(x), floor(y));
+                    let (fx, fy) = (x - x0, y - y0);
+                    let o = bl + (x0 as usize) + (y0 as usize) * w;
+                    let (l00, l01) = (ld::<u8>(o) as f64, ld::<u8>(o + 1) as f64);
+                    let (l10, l11) = (ld::<u8>(o + w) as f64, ld::<u8>(o + w + 1) as f64);
+                    ring[dst + u] = ((l00 * (1.0 - fx) + l01 * fx) * (1.0 - fy) + (l10 * (1.0 - fx) + l11 * fx) * fy) as f32;
+                }
+                warped_to += 1;
+            }
+            // Column sums over the band's seven rows, two columns at a time.
+            let mut u = 0usize;
+            while u < w {
+                let two = u + 1 < w;
+                let (mut sa, mut saa, mut sb, mut sbb, mut sab, mut bad) = (zero, zero, zero, zero, zero, zero);
+                for row in v - r..=v + r {
+                    let o = al + row * w + u;
+                    let a = f64x2(ld::<u8>(o) as f64, if two { ld::<u8>(o + 1) as f64 } else { 0.0 });
+                    let q = (row % RING) * MAXW + u;
+                    let b = f64x2(ring[q] as f64, if two { ring[q + 1] as f64 } else { 0.0 });
+                    let invalid = f64x2_lt(b, zero);
+                    let bv = v128_andnot(b, invalid);
+                    sa = f64x2_add(sa, a);
+                    saa = f64x2_add(saa, f64x2_mul(a, a));
+                    sb = f64x2_add(sb, bv);
+                    sbb = f64x2_add(sbb, f64x2_mul(bv, bv));
+                    sab = f64x2_add(sab, f64x2_mul(a, bv));
+                    bad = f64x2_add(bad, v128_and(invalid, one));
+                }
+                ca[u] = f64x2_extract_lane::<0>(sa);
+                caa[u] = f64x2_extract_lane::<0>(saa);
+                cb[u] = f64x2_extract_lane::<0>(sb);
+                cbb[u] = f64x2_extract_lane::<0>(sbb);
+                cab[u] = f64x2_extract_lane::<0>(sab);
+                cbad[u] = f64x2_extract_lane::<0>(bad);
+                if two {
+                    ca[u + 1] = f64x2_extract_lane::<1>(sa);
+                    caa[u + 1] = f64x2_extract_lane::<1>(saa);
+                    cb[u + 1] = f64x2_extract_lane::<1>(sb);
+                    cbb[u + 1] = f64x2_extract_lane::<1>(sbb);
+                    cab[u + 1] = f64x2_extract_lane::<1>(sab);
+                    cbad[u + 1] = f64x2_extract_lane::<1>(bad);
+                }
+                u += 2;
+            }
+            let mut c = r;
+            while c + r < w {
+                let (mut a, mut aa, mut b, mut bb, mut ab, mut nbad) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+                for x in c - r..=c + r {
+                    a += ca[x];
+                    aa += caa[x];
+                    b += cb[x];
+                    bb += cbb[x];
+                    ab += cab[x];
+                    nbad += cbad[x];
+                }
+                let va = aa * n - a * a;
+                // Textureless windows say nothing about geometry; a textured
+                // window the warp cannot fill explains nothing.
+                if va >= floor_var {
+                    textured += 1.0;
+                    if nbad == 0.0 {
+                        let vb = bb * n - b * b;
+                        if vb >= floor_var {
+                            explained += jmax(0.0, (ab * n - a * b) / sqrt(va * vb));
+                        }
+                    }
+                }
+                c += 2;
+            }
+            v += 2;
+        }
+        st::<f64>(out + 16 * k, explained);
+        st::<f64>(out + 16 * k + 8, textured);
     }
 }

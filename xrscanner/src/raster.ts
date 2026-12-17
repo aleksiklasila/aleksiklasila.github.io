@@ -1,37 +1,38 @@
 import {Matrix4} from 'three'
 import type {View} from './frame.ts'
+import {Heap,JOB_RENDER} from './kernels.ts'
+
+// One-thread kernels for renders outside a fusion, such as on the page.
+let renderHeap:Heap|undefined
 
 // Rasterize the actual triangles at normalized view pixel centers. Keep
 // the nearest fragment on each ray, even when it comes from a back face.
-export function renderDepth(view:View,positions:Float32Array,width:number,height:number){
-  const m=new Matrix4().fromArray(view.f.projection).multiply(view.toCamera).elements
-  const depth=new Float32Array(width*height)
-  const x=[],y=[],inv=[]
-  for(let i=0;i<positions.length;i+=9){
-    for(let j=0;j<3;j++){
-      const k=i+j*3,X=positions[k],Y=positions[k+1],Z=positions[k+2]
-      inv[j]=1/(m[3]*X+m[7]*Y+m[11]*Z+m[15])
-      x[j]=width*.5*(1+(m[0]*X+m[4]*Y+m[8]*Z+m[12])*inv[j])-.5
-      y[j]=height*.5*(1-(m[1]*X+m[5]*Y+m[9]*Z+m[13])*inv[j])-.5
-    }
-    if(Math.min(inv[0],inv[1],inv[2])<=0 || Math.max(inv[0],inv[1],inv[2])>10)continue
-    const x0=Math.max(0,Math.ceil(Math.min(x[0],x[1],x[2])))
-    const x1=Math.min(width-1,Math.floor(Math.max(x[0],x[1],x[2])))
-    if(x1<x0)continue
-    const y0=Math.max(0,Math.ceil(Math.min(y[0],y[1],y[2])))
-    const y1=Math.min(height-1,Math.floor(Math.max(y[0],y[1],y[2])))
-    if(y1<y0)continue
-    const ax=x[1]-x[0],ay=y[1]-y[0],bx=x[2]-x[0],by=y[2]-y[0]
-    const det=ax*by-bx*ay
-    if(Math.abs(det)<1e-8)continue
-    for(let v=y0;v<=y1;v++)for(let u=x0;u<=x1;u++){
-      const a=((u-x[0])*by-(v-y[0])*bx)/det
-      const b=((v-y[0])*ax-(u-x[0])*ay)/det
-      if(a< -1e-6||b< -1e-6||a+b>1.000001)continue
-      const z=1/((1-a-b)*inv[0]+a*inv[1]+b*inv[2])
-      const ix=v*width+u
-      if(!depth[ix] || z<depth[ix])depth[ix]=z
-    }
-  }
-  return depth
+// The kernel (wasm/src/lib.rs render_depth) splits the rows between the
+// heap's threads.
+export function renderDepth(view:View,positions:Float32Array,width:number,height:number,heap=renderHeap??=new Heap(false)){
+  const V=placeTriangles(heap,positions),O=heap.space('render-out',Math.max(4,width*height*4))
+  renderInto(heap,V,Math.floor(positions.length/9),view,width,height,O)
+  return new Float32Array(heap.buffer,O,width*height).slice()
 }
+
+// Copy triangles into the heap's render space for renderInto, as
+// structure of arrays: every vertex's x, then every y, then every z.
+export function placeTriangles(heap:Heap,positions:Float32Array){
+  const n=3*Math.floor(positions.length/9),V=heap.space('render-positions',Math.max(4,12*n))
+  const out=new Float32Array(heap.buffer,V,3*n)
+  for(let i=0;i<n;i++){out[i]=positions[3*i];out[n+i]=positions[3*i+1];out[2*n+i]=positions[3*i+2]}
+  return V
+}
+
+// Render into heap memory at `out` (f32, width × height).
+export function renderInto(heap:Heap,positions:number,triangles:number,view:View,width:number,height:number,out:number){
+  const M=heap.space('render-mvp',128)
+  new Float64Array(heap.buffer,M,16).set(new Matrix4().fromArray(view.f.projection).multiply(view.toCamera).elements)
+  new Float32Array(heap.buffer,out,width*height).fill(0)
+  // One band per thread: every band sets up each triangle again. Bands
+  // start on 64-byte lines (16 floats), so threads never share one.
+  const line=16/gcd(16,width),rows=Math.max(line,Math.ceil(height/heap.threads/line)*line),chunks=Math.ceil(height/rows)
+  heap.parallel(JOB_RENDER,[chunks,positions,triangles,M,width,height,out,rows],chunks)
+}
+
+const gcd=(a:number,b:number):number=>b?gcd(b,a%b):a

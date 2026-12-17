@@ -26,8 +26,8 @@ const offset=Number(option('holdout')??6)
 const method=option('method'),out=option('glb'),trackPath=option('tracks'),maskPath=option('masks')
 if(!file || (method && !Object.hasOwn(methods,method)) || (out && (!method || !out.endsWith('.glb'))) ||
     args.some(a=>a!=='--submitted' && a!=='--past-only' && a!=='--edges' && a!=='--uncapped' && !/^--section=(auto|all|[1-9]\d*)$/.test(a) &&
-      !/^--holdout(=[0-6])?$/.test(a) && !/^--(method|glb|tracks|masks|cell|blocks|threads)=.+$/.test(a))){
-  console.error('node tools/replay.mjs recording.zip [--submitted] [--section=auto|all|N] [--past-only] [--holdout[=0..6]] [--tracks=tracks.json] [--masks=masks.json] [--edges] [--cell=meters] [--blocks=N] [--uncapped] [--threads=N] [--method=multi|weighted|simple [--glb=out.glb]]')
+      !/^--holdout(=[0-6])?$/.test(a) && !/^--(method|glb|tracks|masks|cell|blocks|threads|scale)=.+$/.test(a) && a!=='--no-scale')){
+  console.error('node tools/replay.mjs recording.zip [--submitted] [--section=auto|all|N] [--past-only] [--holdout[=0..6]] [--tracks=tracks.json] [--masks=masks.json] [--edges] [--cell=meters] [--blocks=N] [--uncapped] [--threads=N] [--scale=s|--no-scale] [--method=multi|weighted|simple [--glb=out.glb]]')
   process.exit(2)
 }
 // --threads=N: N-1 helper threads share the kernels' work, as in the browser.
@@ -53,10 +53,14 @@ const include=id=>(!holdout || id%7!==offset) && (!submitted || recording.packet
 const {start,end,section,references}=await planReplay(recording,recording.info.options.maxDepth,choice,include)
 const refs=args.includes('--past-only')?[]:references
 const edges=args.includes('--edges')
-async function run(name){
+const decodePhoto=async blob=>jpeg.decode(new Uint8Array(await blob.arrayBuffer()),{useTArray:true,maxMemoryUsageInMB:48,maxResolutionInMP:1})
+// The multi-reference method runs twice when photos exist: the first mesh
+// gives the depth scale the training photos agree with (scale.ts), and the
+// second pass fuses every depth map at that scale. --scale=s fixes the
+// scale, --no-scale keeps one pass at the recorded scale.
+async function run(name,depthScale=option('scale')?Number(option('scale')):undefined){
   const {maxDepth}=recording.info.options,cell=Number(option('cell')??recording.info.options.cell)
-  const images=name==='multi' && closeRange(refs)?await photoReferences(recording,{start,end},include,async blob=>
-    jpeg.decode(new Uint8Array(await blob.arrayBuffer()),{useTArray:true,maxMemoryUsageInMB:48,maxResolutionInMP:1})):[]
+  const images=name==='multi' && closeRange(refs)?await photoReferences(recording,{start,end},include,decodePhoto):[]
   if(masks)for(const f of images){
     const encoded=masks.masks[f.id]
     if(!encoded)throw Error('Missing mask for frame '+f.id)
@@ -67,7 +71,7 @@ async function run(name){
   const uncapped=args.includes('--uncapped')
   const maxBlocks=option('blocks')?Number(option('blocks')):uncapped?Infinity:undefined
   const maxTriangles=uncapped?Infinity:undefined
-  const fusion=new Fusion({cell,maxDepth,maxBlocks,maxTriangles,...methods[name]},name==='multi'?refs:[],false,images)
+  const fusion=new Fusion({cell,maxDepth,maxBlocks,maxTriangles,depthScale,...methods[name]},name==='multi'?refs:[],false,images)
   const withheld=[]
   const map=new Map(),states={},errors=[],times=[],interesting=[]
   let interrupted=false, vetoed=0,lastFrame=-1,readyFrames=0,patchBytes=0
@@ -126,6 +130,15 @@ async function run(name){
       }
     }
   }
+  let scaleEstimate
+  if(name==='multi' && depthScale===undefined && !args.includes('--no-scale')){
+    const before=performance.now()
+    const photos=images.length?images:await photoReferences(recording,{start,end},include,decodePhoto)
+    const found=fusion.photoScale(meshPositions(map.values()),photos),s=found?.scale
+    scaleEstimate={...found,ms:Math.round(performance.now()-before)}
+    // The estimate's resolution is half its finest step (0.5 %).
+    if(s!==undefined && Math.abs(s-1)>=.0025)return {...await run(name,s),scaleEstimate}
+  }
   const samples=tracks?.frames.filter(f=>f.id>=start && f.id<end)
   const photos=samples?.length?await evaluatePhotos(map.values(),recording,samples):tracks?null:undefined
   let edgeScore
@@ -150,10 +163,17 @@ async function run(name){
     await writeFile(out,new Uint8Array(await (await exportModel(map.values())).arrayBuffer()),{flag:'wx'})
   }
   const p95=a=>a.length?Number(a.sort((a,b)=>a-b)[Math.ceil(.95*a.length)-1].toFixed(2)):null
-  return {method:name,detail,edges:edgeScore,surfaces:fusion.options.planes?.map(({tiles,...plane})=>({...plane,tiles:tiles.size})),photos,holdout:holdout?evaluate(map.values(),withheld,maxDepth):undefined,views:fusion.views,triangles:fusion.triangles,blocks:fusion.blocks.size,
+  return {method:name,depthScale,scaleEstimate,detail,edges:edgeScore,surfaces:fusion.options.planes?.map(({tiles,...plane})=>({...plane,tiles:tiles.size})),photos,holdout:holdout?evaluate(map.values(),withheld,maxDepth):undefined,views:fusion.views,triangles:fusion.triangles,blocks:fusion.blocks.size,
     lastFrame,states,vetoed,patchBytes,p95UpdateMs:p95(times),centerComparisons:errors.length,
     p95CenterDisagreementCm:p95(errors),
     largestDisagreements:interesting.sort((a,b)=>Math.abs(b.deltaCm)-Math.abs(a.deltaCm)).slice(0,5)}
+}
+function meshPositions(patches){
+  const parts=[...patches].map(p=>p.positions)
+  const out=new Float32Array(parts.reduce((n,a)=>n+a.length,0))
+  let o=0
+  for(const a of parts){out.set(a,o);o+=a.length}
+  return out
 }
 const results=[]
 for(const name of method?[method]:Object.keys(methods))results.push(await run(name))

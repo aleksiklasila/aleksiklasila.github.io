@@ -2,9 +2,13 @@
 // module's bytes as base64, so the worker, the page and node load it the
 // same way without a fetch.
 //   node wasm/build.mjs        (needs rustup with the wasm32-unknown-unknown target)
-// wasm-opt from binaryen runs when found (WASM_OPT, or on PATH).
+// wasm-opt from binaryen runs when found: WASM_OPT, wasm/tools/binaryen-*/bin,
+// the copy in rng/defence3/wasm/tools of this repository, or PATH. Speed
+// passes only (no fast math). WASM_OPT_LEVEL replaces -O3; WASM_OPT_EXTRA
+// adds passes before it, for experiments. The committed module is the
+// optimized one.
 import {spawnSync} from 'node:child_process'
-import {readFileSync,writeFileSync,existsSync,unlinkSync} from 'node:fs'
+import {readFileSync,writeFileSync,existsSync,unlinkSync,readdirSync} from 'node:fs'
 import {homedir,tmpdir} from 'node:os'
 import {join,dirname,delimiter} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -15,12 +19,23 @@ const build=spawnSync('cargo',['build','--release'],{cwd:here,env,stdio:'inherit
 if(build.status!==0){console.error('cargo build failed (rustup target add wasm32-unknown-unknown?)');process.exit(1)}
 let wasm=join(here,'target','wasm32-unknown-unknown','release','xrscanner_kernels.wasm')
 const exe=process.platform==='win32'?'wasm-opt.exe':'wasm-opt'
-const opt=process.env.WASM_OPT && existsSync(process.env.WASM_OPT)?process.env.WASM_OPT:
-  spawnSync(exe,['--version'],{shell:process.platform==='win32'}).status===0?exe:undefined
+function findWasmOpt(){
+  if(process.env.WASM_OPT && existsSync(process.env.WASM_OPT))return process.env.WASM_OPT
+  for(const tools of [join(here,'tools'),join(here,'..','..','rng','defence3','wasm','tools')]){
+    if(!existsSync(tools))continue
+    for(const d of readdirSync(tools).sort().reverse()){
+      const f=join(tools,d,'bin',exe)
+      if(existsSync(f))return f
+    }
+  }
+  return spawnSync(exe,['--version'],{shell:process.platform==='win32'}).status===0?exe:undefined
+}
+const opt=findWasmOpt()
 let bytes
 if(opt){
   const out=join(tmpdir(),'xrscanner_kernels.'+process.pid+'.wasm')
-  const r=spawnSync(opt,[wasm,'-o',out,'-O3','--enable-simd','--enable-bulk-memory','--enable-nontrapping-float-to-int',
+  const extra=(process.env.WASM_OPT_EXTRA??'').split(' ').filter(Boolean)
+  const r=spawnSync(opt,[wasm,'-o',out,...extra,process.env.WASM_OPT_LEVEL||'-O3','--enable-simd','--enable-threads','--enable-bulk-memory','--enable-nontrapping-float-to-int',
     '--enable-sign-ext','--enable-mutable-globals','--strip-debug','--strip-producers'],{stdio:'inherit'})
   if(r.status!==0)process.exit(1)
   bytes=readFileSync(out);unlinkSync(out)

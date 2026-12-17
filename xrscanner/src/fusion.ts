@@ -6,6 +6,7 @@ import {constrainSurfaces,estimateSurfaces,type Surface} from './surfaces.ts'
 import {detectDetail,detailMesh} from './detail.ts'
 import {learnAppearance} from './appearance.ts'
 import {closeRange,textureHeight,type Reference} from './reference.ts'
+import {photoScale} from './scale.ts'
 import {Heap,JOB_INTEGRATE,JOB_MESH,meshScratchBytes,BLOCK_BYTES,TABLE_TRI,TABLE_TRICORNERS,TABLE_PARTIAL,TABLE_OWNER,TABLE_SAMPLE,TABLE_AFFECTED,
   TABLE_EDGES,TABLE_CORNERS,TABLE_BYTES} from './kernels.ts'
 
@@ -125,6 +126,9 @@ export interface Options {
   consistency?:boolean
   maxBlocks?:number
   maxTriangles?:number
+  // Factor for every depth measurement, learned from photos for a whole
+  // recording (scale.ts photoScale, a second pass). 1 when absent.
+  depthScale?:number
 }
 const inside=(d:number,far:number)=>d>=.3 && d<=far
 
@@ -183,6 +187,11 @@ function checkVisibility(view:View,depth:Float32Array,history:View[],far:number,
   const w=view.f.width
   let vetoed=0
   const P=view.points(depth)
+  // Motion-stereo depth carries a per-frame scale error: hallway frames
+  // read 0.87 to 1.04 of the map, and one pair in ten differs by over 13 %.
+  // Compare each older view at the pair's median depth ratio, so that only
+  // local contradictions such as a blended silhouette veto a pixel.
+  const ratios=history.map(prev=>relativeScale(P,depth,prev,far))
   for(let i=0;i<depth.length;i++){
     const d=depth[i]
     if(!inside(d,far))continue
@@ -192,6 +201,7 @@ function checkVisibility(view:View,depth:Float32Array,history:View[],far:number,
       const prev=history[j]
       q.copy(p).applyMatrix4(prev.toCamera)
       if(q.z>=-.3)continue
+      q.multiplyScalar(ratios[j])
       const k=prev.pixel(q.x,q.y,q.z)
       if(k<0)continue
       const {depth:a,width:b}=prev.f
@@ -248,6 +258,24 @@ function checkVisibility(view:View,depth:Float32Array,history:View[],far:number,
     }
   }
   return vetoed
+}
+
+// Median ratio of an older view's depth to this view's points seen from it,
+// over every third pixel, or 1 with too little overlap to tell.
+function relativeScale(P:Float64Array,depth:Float32Array,prev:View,far:number){
+  const q=new Vector3(),r:number[]=[]
+  for(let i=0;i<depth.length;i+=3){
+    if(!inside(depth[i],far))continue
+    q.set(P[3*i],P[3*i+1],P[3*i+2]).applyMatrix4(prev.toCamera)
+    if(q.z>=-.3)continue
+    const k=prev.pixel(q.x,q.y,q.z)
+    if(k<0)continue
+    const z=prev.f.depth[k]
+    if(inside(z,far))r.push(z/-q.z)
+  }
+  if(r.length<50)return 1
+  r.sort((a,b)=>a-b)
+  return r[r.length>>1]
 }
 
 // Relative disagreement of a view with the map, in 0.25 % bins up to 50 %.
@@ -319,6 +347,11 @@ export class Fusion {
     return 1.4826*(i+(total/2-sum)/Math.max(1,this.noise[i]))*noiseBin
   }
   constructor(options:Options,references:Frame[]=[],live=false,photos:Reference[]=[]){
+    const s=options.depthScale
+    if(s!==undefined && s!==1){
+      references=references.map(f=>scaleDepth(f,s))
+      photos=photos.map(f=>scaleDepth(f,s))
+    }
     const multi=options.robust && options.consistency!==false
     this.live=live && multi
     this.frames=multi?references:[]
@@ -374,7 +407,14 @@ export class Fusion {
     if(this.frames.length===8 || this.frames.length===24 || this.frames.length===32)
       this.options.planes=estimateSurfaces(this.frames,this.options.maxDepth)
   }
-  refine(photos:Reference[]=this.photos){
+  // The depth scale the photos agree with for the fused mesh (scale.ts),
+  // relative to this fusion's own scale. Uses this fusion's kernel threads.
+  photoScale(positions:Float32Array,photos:Reference[]){
+    return photoScale(positions,photos,this.heap)
+  }
+  refine(given?:Reference[]){
+    const scale=this.options.depthScale
+    const photos=!given?this.photos:scale!==undefined && scale!==1?given.map(f=>scaleDepth(f,scale)):given
     if(this.full || this.views<8 || !closeRange(this.frames))return
     const refs=photos.length>=10?photos:this.frames
     const planes=this.live?estimateSurfaces(this.frames,this.options.maxDepth):this.options.planes
@@ -502,6 +542,7 @@ export class Fusion {
     const result=(state:string):Result=>({state,center,patches,views:this.views,blocks:this.blocks.size,triangles:this.triangles,threads:this.heap.threads})
     if(this.full)return result('limit')
     if(!validFrame(f))return result('invalid')
+    if(this.options.depthScale!==undefined && this.options.depthScale!==1)f=scaleDepth(f,this.options.depthScale)
     const original=f,rawDepth=f.depth
     let view=new View(f)
     center=view.center()
@@ -763,6 +804,10 @@ export class Fusion {
     const np=heap.kernels.mesh(this.tables,A,b.x*8,b.y*8,b.z*8,this.options.cell,partial?1:0,fitted?1:0,V,W)
     return {id,positions:new Float32Array(heap.buffer,V,np).slice(),stats:new Float32Array(heap.buffer,W,np/3*2).slice()}
   }
+}
+
+function scaleDepth<T extends Frame>(f:T,s:number):T{
+  return {...f,depth:f.depth.map(d=>d*s)}
 }
 
 // The kernels' lookup tables, written once per memory.

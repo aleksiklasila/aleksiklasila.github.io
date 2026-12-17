@@ -295,7 +295,8 @@ function finish(reason?:string){
   }
   const threads=result?.threads&&result.threads>1?' on '+result.threads+' threads':''
   const detail=source==='demo'?'Synthetic scan · Seat width 58 cm, seat height 49 cm · '+p95().toFixed(0)+' ms p95 update'+threads+'.':
-    'Depth '+resolution+' · '+drops+' skipped · '+p95().toFixed(0)+' ms p95 update'+threads+'.'
+    'Depth '+resolution+' · '+drops+' skipped · '+p95().toFixed(0)+' ms p95 update'+threads+'.'+
+    (options.depthScale?' Depth scaled ×'+options.depthScale.toFixed(3)+' to match the photos.':'')
   const warning=sampling.compared && sampling.mismatches/sampling.compared>.1?' Depth lookup disagrees with WebXR. Check the report before trusting measurements.':''
   const focus=refinement?(refinement.photos?' Subject estimated from depth and photos.':' Depth-only estimate may miss openings.')+
     ' GLB includes subject and scene as separate meshes.':''
@@ -313,7 +314,7 @@ function stop(reason?:string){
 let endMessage:string|undefined
 async function refine(active:Worker){
   if(!options.consistency || !result?.triangles || endMessage || pending.size || lost ||
-      source==='replay' && !closeUp){finish(endMessage);return}
+      source==='replay' && !closeUp){concluded(active);return}
   refining=running=true
   $('overlay').hidden=true
   text('hint','Checking close-up views…')
@@ -326,6 +327,25 @@ async function refine(active:Worker){
     const photos=capture && range?await photoReferences(capture,range,()=>worker===active):undefined
     if(worker===active)active.postMessage({refine:true,photos},photos?.flatMap(f=>[f.depth.buffer,f.colors!.buffer,f.gray!.data.buffer,...(f.gray!.color?[f.gray!.color.buffer]:[])])??[])
   }catch{if(worker===active)finish('Close-up processing failed. Kept the depth mesh.')}
+}
+// After a replay's first pass, the training photos give the depth scale the
+// poses agree with for the fused mesh (scale.ts). A significant scale
+// replays the section again with every depth map scaled.
+async function concluded(active:Worker){
+  if(source!=='replay' || endMessage || !options.consistency || options.depthScale || !capture?.images || !map.size || !replayRange){
+    finish(endMessage)
+    return
+  }
+  refining=running=true
+  text('hint','Checking depth scale against photos…')
+  try{
+    const photos=await photoReferences(capture,replayRange,()=>worker===active)
+    if(worker!==active)return
+    const parts=[...map.values()].map(p=>p.positions),positions=new Float32Array(parts.reduce((n,a)=>n+a.length,0))
+    let o=0
+    for(const a of parts){positions.set(a,o);o+=a.length}
+    active.postMessage({scale:positions,photos},[positions.buffer,...photos.flatMap(f=>[f.depth.buffer,f.colors!.buffer,f.gray!.data.buffer,...(f.gray!.color?[f.gray!.color.buffer]:[])])])
+  }catch{if(worker===active)finish()}
 }
 async function tickReplay(){
   if(!running || !worker)return
@@ -416,7 +436,7 @@ function received(r:Result){
     tickReplay()
   }
 }
-function begin(type:typeof source,initial=false){
+function begin(type:typeof source,initial=false,depthScale?:number){
   worker?.terminate()
   const active=new Worker(new URL('./worker.js?v='+buildId,import.meta.url),{type:'module'})
   worker=active
@@ -428,6 +448,11 @@ function begin(type:typeof source,initial=false){
       else{stop(reason);message('Update required',reason)}
       return
     }
+    if('scaled' in e.data){
+      if(e.data.scaled)begin('replay',false,e.data.scaled)
+      else finish()
+      return
+    }
     if(e.data.done){
       if(e.data.detail && result){
         const {mesh,step,photos}=e.data.detail
@@ -437,12 +462,12 @@ function begin(type:typeof source,initial=false){
           refinement={step,photos,appearance:e.data.detail.appearance,triangles:mesh.positions.length/9}
         }
       }
-      finish()
+      concluded(active)
     }else received(e.data)
   }
   active.onerror=e=>{if(worker===active)stop('Reconstruction failed. '+e.message)}
   source=type
-  options={cell:initial ? .015 : Number(input('resolution').value),maxDepth:Number(input('distance').value),robust:input('algorithm').value!=='simple',consistency:input('algorithm').value==='robust'}
+  options={cell:initial ? .015 : Number(input('resolution').value),maxDepth:Number(input('distance').value),robust:input('algorithm').value!=='simple',consistency:input('algorithm').value==='robust',depthScale}
   replayRange=undefined
   if(type!=='replay')worker.postMessage({start:options,live:type==='live'})
   closeUp=refining=false

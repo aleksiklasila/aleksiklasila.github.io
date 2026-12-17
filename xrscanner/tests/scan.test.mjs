@@ -292,6 +292,10 @@ test('a reprojected silhouette needs two matching neighbors to support the backg
     far.depth.fill(2)
     edge.depth.fill(1)
     now.depth.fill(1.5)
+    // Most of each view shares a background, so the views agree on their
+    // relative depth scale (checkVisibility compares at the median ratio).
+    for(const f of [far,edge,now])for(let k=0;k<f.depth.length;k++)
+      if(k%f.width<36 || k%f.width>=60)f.depth[k]=1.2
     const p=new View(now).point(48,40,1.5)
     const prev=new View(edge)
     p.applyMatrix4(prev.toCamera)

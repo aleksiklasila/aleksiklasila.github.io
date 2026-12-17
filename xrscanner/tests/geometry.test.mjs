@@ -43,7 +43,7 @@ test('opposing free rays suppress only affected triangles and new support restor
   assert.ok(b.observeFree(65,0,1,0))
 })
 
-test('a partial cell emits only triangles with six strongly supported edge endpoints',()=>{
+test('a partial cell emits triangles only between observed edge endpoints',()=>{
   const m=new Fusion({cell:.02,robust:true,maxDepth:3})
   m.update(scene(0))
   const [id,b]=m.blocks.entries().next().value
@@ -66,8 +66,13 @@ test('a partial cell emits only triangles with six strongly supported edge endpo
   m.options.consistency=false
   assert.equal(m.mesh(id,b).positions.length,0)
   m.options.consistency=true
-  b.support[0]=5
+  // Observed corners (two views) are enough to close the gap; a corner
+  // seen once makes a third unknown corner and no face.
+  b.support[0]=2
+  assert.equal(m.mesh(id,b).positions.length,9)
+  b.support[0]=1
   assert.equal(m.mesh(id,b).positions.length,0)
+  b.support[0]=5
   // A complete cell still uses the normal two-observation minimum.
   b.distance[1]=.01
   b.distance[65]=-.01

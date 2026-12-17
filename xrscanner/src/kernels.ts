@@ -20,6 +20,8 @@ export interface Exports {
   voxel_observe_free(tables:number,block:number,i:number,x:number,y:number,z:number):number
   voxel_observe_surface(block:number,i:number):void
   voxel_miss(tables:number,block:number,i:number,clearance:number,multi:number,stableVariance:number):number
+  render_depth(positions:number,triangles:number,mvp:number,width:number,height:number,out:number,from:number,to:number):void
+  scale_score(pair:number,scales:number,count:number,out:number):void
 }
 
 const maxPages=16384 // 1 GiB, the module's declared maximum
@@ -82,7 +84,7 @@ const sharedAvailable=()=>typeof SharedArrayBuffer==='function' && (globalThis a
 // high bits and the next chunk in its low 20 bits, so a thread that is late
 // for one job can never claim a chunk of the next.
 export const CTL_GEN=0,CTL_NEXT=1,CTL_DONE=2,CTL_ARENA=3,CTL_WORDS=16
-export const JOB_INTEGRATE=1,JOB_VOTES=2,JOB_MESH=3,JOB_DETAIL=4
+export const JOB_INTEGRATE=1,JOB_VOTES=2,JOB_MESH=3,JOB_DETAIL=4,JOB_RENDER=5,JOB_SCALE=6
 export const ARGS=32 // f64 job arguments after the control words
 
 export class Heap {
@@ -116,7 +118,8 @@ export class Heap {
   }
   get buffer(){return this.memory.buffer}
   alloc(bytes:number){
-    const ptr=(this.top+15)&~15
+    // Cache-line aligned, so that buffers of different threads never share a line.
+    const ptr=(this.top+63)&~63
     const end=ptr+bytes,have=this.buffer.byteLength
     if(end>have){
       // Grow geometrically: blocks are allocated one at a time.
@@ -196,6 +199,15 @@ export function runChunk(k:Exports,buffer:ArrayBuffer|SharedArrayBuffer,kind:num
     // view, depth, refs, nrefs, step, far, out, size
     const [,V,D,R,n,step,far,O,size]=a
     k.votes(V,D,R,n,step,far,O,chunk*size,(chunk+1)*size)
+  }else if(kind===JOB_RENDER){
+    // positions, triangles, mvp, width, height, out, rows per chunk
+    const [,V,n,M,w,h,O,rows]=a
+    k.render_depth(V,n,M,w,h,O,chunk*rows,Math.min(h,(chunk+1)*rows))
+  }else if(kind===JOB_SCALE){
+    // pairs (64 f64 each), scales, scale count, out (2 f64 per scale per
+    // pair, each pair's outputs padded to whole cache lines: stride bytes)
+    const [,P,S,n,O,stride]=a
+    k.scale_score(P+512*chunk,S,n,O+stride*chunk)
   }else if(kind===JOB_DETAIL){
     // grid, refs, count, field, support: one z-slice per chunk
     const [,G,R,n,F,S]=a
