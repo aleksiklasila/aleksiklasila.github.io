@@ -3540,16 +3540,34 @@
                 layout(location = 0) in vec3 aPosition;
                 layout(location = 1) in vec3 aNormal;
                 layout(location = 2) in vec2 aUv;
+                layout(location = 3) in vec4 aRun;
                 uniform mat4 uViewProjection;
                 uniform mat4 uModel;
+                uniform bool uChasmPass;
                 out vec2 vUv;
+                flat out int vFace;
                 void main() {
+                    if (uChasmPass) {
+                        vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+                        // A run with one zero extent is a vertical wall.
+                        vFace = aRun.z == 0. ? 1 : aRun.w == 0. ? 2 : 0;
+                        vec2 pos = aRun.xy + aRun.zw * (vFace == 0 ? corner : corner.xx);
+                        float y = vFace == 0 ? -1. : -corner.y;
+                        vUv = vFace == 0 ? pos : vec2(vFace == 1 ? pos.y : pos.x, -y);
+                        gl_Position = uViewProjection * vec4(pos.x, y, pos.y, 1.);
+                        return;
+                    }
+                    vFace = 0;
                     gl_Position = uViewProjection * uModel * vec4(aPosition, 1.0);
                     vUv = aUv;
                 }
             `, `#version 300 es
                 precision highp float;
                 in vec2 vUv;
+                flat in int vFace;
+                uniform bool uChasmPass;
+                uniform bool uCutGround;
+                uniform sampler2D uLava;
                 uniform sampler2D uTexture;
                 uniform sampler2D uFog;
                 uniform bool uHasFog;
@@ -3568,15 +3586,23 @@
                 uniform bool uHasGround;
                 uniform vec3 uFloorColor;
                 uniform vec3 uWallColor;
-                // The void a tile (renderer.js getVoidTilesForGpu: 1 void),
-                // static: black, a light grey rim along its edges.
-                uniform sampler2D uVoid;
+                uniform highp sampler2D uVoid;
                 uniform bool uHasVoid;
                 uniform vec2 uVoidSize;
-                bool voidAt(ivec2 t) {
-                    // (Off the map: void, no rim along the map's edge.)
-                    if (t.x < 0 || t.y < 0 || t.x >= int(uVoidSize.x) || t.y >= int(uVoidSize.y)) return true;
-                    return texelFetch(uVoid, t, 0).r > 0.5;
+                vec3 masonry(vec2 uv) {
+                    // Offset courses, thin dark mortar and a cool stone coping.
+                    vec2 brick = uv * vec2(2., 4.);
+                    vec2 px = max(fwidth(brick), vec2(.001));
+                    brick.x += .5 * mod(floor(brick.y), 2.);
+                    vec2 edge = min(fract(brick), 1. - fract(brick));
+                    vec2 joint = smoothstep(vec2(.045) - px*.5, vec2(.045) + px*.5, edge);
+                    float face = mix(.85, joint.x * joint.y, 1. - smoothstep(.18, .5, max(px.x, px.y)));
+                    float heat = uv.y * uv.y;
+                    vec3 stone = mix(vec3(.29,.27,.29), vec3(.105,.072,.088), uv.y);
+                    stone *= vFace == 1 ? .75 : 1.;
+                    stone = mix(vec3(.07,.05,.06), stone, face);
+                    stone += vec3(.66,.18,.025) * heat * heat;
+                    return mix(vec3(.60,.57,.56), stone, smoothstep(.04,.07,uv.y));
                 }
                 int areaAt(ivec2 t) {
                     if (t.x < 0 || t.y < 0 || t.x >= int(uAreaSize.x) || t.y >= int(uAreaSize.y)) return -1;
@@ -3599,6 +3625,15 @@
                     return result;
                 }
                 void main() {
+                    if (uChasmPass) {
+                        outColor = vec4(vFace == 0 ? texture(uLava, vUv / 8.).rgb : masonry(vUv), 1.);
+                        outPackedDepth = packDepth(gl_FragCoord.z);
+                        return;
+                    }
+                    vec2 mapUv = vec2(vUv.x, 1. - vUv.y);
+                    vec2 tVoid = mapUv * uVoidSize;
+                    int sides = uHasVoid ? int(texelFetch(uVoid, ivec2(tVoid), 0).r * 255. + .5) : 0;
+                    if (uCutGround && sides != 0) discard;
                     outColor = uHasGround ? vec4(mix(uFloorColor, uWallColor, texture(uGround, vec2(vUv.x, 1.0 - vUv.y)).r), 1.0) : texture(uTexture, vUv);
                     if (uHasAreas) {
                         vec2 t = vec2(vUv.x, 1.0 - vUv.y) * uAreaSize;
@@ -3623,28 +3658,22 @@
                             }
                         }
                     }
-                    if (uHasVoid) {
-                        vec2 uvT = vec2(vUv.x, 1.0 - vUv.y), t = uvT * uVoidSize;
-                        vec2 px = max(fwidth(t), vec2(1e-5));
-                        float tilePx = 1.0 / max(px.x, px.y);
-                        // (Far: the share of void under the pixel (mipmaps); near: each tile's.)
-                        float nearK = smoothstep(1.5, 3.5, tilePx);
-                        vec3 farColor = mix(outColor.rgb, vec3(0.0), texture(uVoid, uvT).r);
+                    // Large flat maps have only one terrain sample per tile.
+                    // Use the baked pool with edge bits instead of a neighbourhood scan.
+                    if (uHasVoid && !uCutGround) {
+                        vec2 px = max(fwidth(tVoid), vec2(1e-5));
+                        float nearK = 1. - smoothstep(.18, .5, max(px.x, px.y));
+                        vec3 farColor = mix(outColor.rgb, vec3(.38,.12,.10), texture(uVoid, mapUv).r);
                         vec3 nearColor = outColor.rgb;
-                        ivec2 c = ivec2(floor(t));
-                        if (nearK > 0.0 && voidAt(c)) {
-                            // (The distance, in tiles, to the nearest floor tile around.)
-                            vec2 f = t - floor(t);
-                            float d = 2.0;
-                            for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
-                                if ((dx == 0 && dy == 0) || voidAt(c + ivec2(dx, dy))) continue;
-                                vec2 o = vec2(float(dx), float(dy));
-                                d = min(d, length(max(max(o - f, f - o - 1.0), 0.0)));
-                            }
-                            float width = max(1.2, (2.5 / 32.0) * tilePx);
-                            float rim = 1.0 - smoothstep(width - 0.5, width + 0.5, d * tilePx);
-                            float glow = 1.0 - smoothstep(0.0, 0.45, d);
-                            nearColor = mix(vec3(0.17) * glow * glow, vec3(0.72), rim);
+                        vec2 dx = dFdx(tVoid), dy = dFdy(tVoid);
+                        if (sides != 0 && nearK > 0.) {
+                            vec2 f = fract(tVoid);
+                            float d = min(min((sides & 1) != 0 ? f.y : 1., (sides & 2) != 0 ? 1.-f.x : 1.),
+                                          min((sides & 4) != 0 ? 1.-f.y : 1., (sides & 8) != 0 ? f.x : 1.));
+                            vec3 lava = textureGrad(uLava, tVoid / 8., dx / 8., dy / 8.).rgb;
+                            vec3 stone = d < .04 ? vec3(.60,.57,.56) : d < .14 ? vec3(.29,.27,.29)
+                                : d < .17 ? vec3(.11,.08,.10) : vec3(.44,.21,.15);
+                            nearColor = mix(stone, lava, smoothstep(.21,.26,d));
                         }
                         outColor.rgb = mix(farColor, nearColor, nearK);
                     }
@@ -3729,6 +3758,9 @@
                 floorColor: gl.getUniformLocation(this.planeProgram, 'uFloorColor'),
                 wallColor: gl.getUniformLocation(this.planeProgram, 'uWallColor'),
                 voidTex: gl.getUniformLocation(this.planeProgram, 'uVoid'),
+                lava: gl.getUniformLocation(this.planeProgram, 'uLava'),
+                chasmPass: gl.getUniformLocation(this.planeProgram, 'uChasmPass'),
+                cutGround: gl.getUniformLocation(this.planeProgram, 'uCutGround'),
                 hasVoid: gl.getUniformLocation(this.planeProgram, 'uHasVoid'),
                 voidSize: gl.getUniformLocation(this.planeProgram, 'uVoidSize')
             };
@@ -6277,6 +6309,53 @@
             return null;
         }
 
+        // One four-vertex instance per contiguous lava strip or exposed
+        // wall run. Only rebuild when a new map is first viewed in 3D.
+        uploadChasm(V) {
+            const gl = this.gl;
+            if (!this.chasmVao) {
+                this.chasmVao = gl.createVertexArray();
+                this.chasmBuffer = gl.createBuffer();
+                gl.bindVertexArray(this.chasmVao);
+                gl.bindBuffer(gl.ARRAY_BUFFER, this.chasmBuffer);
+                gl.enableVertexAttribArray(3);
+                gl.vertexAttribPointer(3, 4, gl.UNSIGNED_SHORT, false, 8, 0);
+                gl.vertexAttribDivisor(3, 1);
+            }
+            const {mask, w, h} = V;
+            let runs = new Uint16Array(4096), used = 0;
+            const emit = (x, z, width, depth) => {
+                if (used === runs.length) {
+                    const larger = new Uint16Array(used * 2);
+                    larger.set(runs); runs = larger;
+                }
+                runs[used++] = x; runs[used++] = z; runs[used++] = width; runs[used++] = depth;
+            };
+            for (let z = 0; z < h; z++) for (let x = 0; x < w; x++) {
+                const i = z * w + x, bits = mask[i];
+                if (!bits) continue;
+                if (!x || !mask[i - 1]) {
+                    let end = x + 1;
+                    while (end < w && mask[z * w + end]) end++;
+                    emit(x, z, end - x, 1);
+                }
+                // Only the first tile of a run walks it. No internal faces.
+                for (let side = 1; side <= 8; side <<= 1) {
+                    if (!(bits & side)) continue;
+                    const alongX = !!(side & 5), step = alongX ? 1 : w;
+                    if ((alongX ? x : z) && (mask[i - step] & side)) continue;
+                    let len = 1;
+                    const limit = alongX ? w - x : h - z;
+                    while (len < limit && (mask[i + len * step] & side)) len++;
+                    emit(x + (side === 2 ? 1 : 0), z + (side === 4 ? 1 : 0), alongX ? len : 0, alongX ? 0 : len);
+                }
+            }
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.chasmBuffer);
+            gl.bufferData(gl.ARRAY_BUFFER, runs.subarray(0, used), gl.STATIC_DRAW);
+            this.chasmCount = used / 4;
+            this.chasmVersion = V.version;
+        }
+
         drawBackground(snapshot) {
             if (!snapshot.backgroundCanvas) return;
             let gl = this.gl;
@@ -6361,12 +6440,14 @@
             gl.uniform1i(this.planeUniforms.ground, 5);
             gl.uniform1i(this.planeUniforms.hasGround, GT ? 1 : 0);
             // The void (texture 6): static, uploaded once a map (its version).
-            const VT = snapshot.voidTiles || null;
+            // The flat view already has the full bake on small maps.
+            const VT = snapshot.flat2d && !GT ? null : snapshot.voidTiles;
+            const cut = !!VT && !snapshot.flat2d;
             gl.activeTexture(gl.TEXTURE6);
             if (VT) {
                 if (!this.voidTexture) this.voidTexture = createTexture(gl);
                 gl.bindTexture(gl.TEXTURE_2D, this.voidTexture);
-                if (this.voidTilesVersion !== VT.version) {
+                if (this.voidTilesVersion !== VT.version || this.voidW !== VT.w || this.voidH !== VT.h) {
                     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
                     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, VT.w, VT.h, 0, gl.RED, gl.UNSIGNED_BYTE, VT.mask);
                     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -6374,11 +6455,24 @@
                     gl.generateMipmap(gl.TEXTURE_2D);
                     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
                     this.voidTilesVersion = VT.version;
+                    this.voidW = VT.w; this.voidH = VT.h; this.chasmVersion = -1;
                 }
                 gl.uniform2f(this.planeUniforms.voidSize, VT.w, VT.h);
             } else gl.bindTexture(gl.TEXTURE_2D, this.fogTexture);
             gl.uniform1i(this.planeUniforms.voidTex, 6);
             gl.uniform1i(this.planeUniforms.hasVoid, VT ? 1 : 0);
+            gl.uniform1i(this.planeUniforms.cutGround, cut ? 1 : 0);
+            gl.uniform1i(this.planeUniforms.chasmPass, 0);
+            gl.activeTexture(gl.TEXTURE7);
+            if (VT && !this.lavaTexture) {
+                this.lavaTexture = gl.createTexture();
+                gl.bindTexture(gl.TEXTURE_2D, this.lavaTexture);
+                gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, getLavaCanvas());
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+                gl.generateMipmap(gl.TEXTURE_2D);
+            } else gl.bindTexture(gl.TEXTURE_2D, this.lavaTexture || this.backgroundTexture);
+            gl.uniform1i(this.planeUniforms.lava, 7);
             gl.activeTexture(gl.TEXTURE0);
             gl.uniformMatrix4fv(this.planeUniforms.viewProjection, false, this.tmpViewProjection);
             composeModelMatrix(
@@ -6393,6 +6487,12 @@
             );
             gl.uniformMatrix4fv(this.planeUniforms.model, false, this.tmpModel);
             gl.drawElements(gl.TRIANGLES, this.planeMesh.indexCount, gl.UNSIGNED_INT, 0);
+            if (cut) {
+                if (this.chasmVersion !== VT.version) this.uploadChasm(VT);
+                gl.bindVertexArray(this.chasmVao);
+                gl.uniform1i(this.planeUniforms.chasmPass, 1);
+                gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.chasmCount);
+            }
         }
 
         // Shadow placement for one object into `out`; false when it casts none.

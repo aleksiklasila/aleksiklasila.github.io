@@ -4,7 +4,9 @@ import type {Recording} from './recording.ts'
 import type {Section} from './sections.ts'
 
 export type Reference=Frame & {
-  id?:number,colors?:Uint16Array,gray?:{w:number,h:number,data:Uint8Array,color?:Uint16Array},
+  id?:number,
+  // The recorded JPEG, for the object silhouettes (objects.ts).
+  photo?:Blob,colors?:Uint16Array,gray?:{w:number,h:number,data:Uint8Array,color?:Uint16Array},
   prediction?:Float32Array,mask?:Uint8Array,
   // Foreground probability at photo resolution, 0-255. 255 marks unknown.
   likelihood?:Uint8Array,
@@ -82,7 +84,7 @@ export async function photoReferences(r:Recording,plan:Section,
         gray[i]=(data[i*4]+2*data[i*4+1]+data[i*4+2])>>2
         color[i]=quantize(data[i*4],data[i*4+1],data[i*4+2])
       }
-      refs.push({...f,id,colors:colors(f,pixels),gray:{w,h,data:gray,color}})
+      refs.push({...f,id,photo:r.packets[id].photo,colors:colors(f,pixels),gray:{w,h,data:gray,color}})
     }catch{ /* Missing or undecodable images can still use depth-only fusion. */ }
   }
   return refs

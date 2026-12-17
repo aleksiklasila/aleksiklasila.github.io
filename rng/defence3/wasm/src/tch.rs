@@ -682,7 +682,7 @@ pub unsafe extern "C" fn k_wall_blk_all(a: u32, _chunk: i32) {
     }
     if w == 0 || h == 0 { return; }
     // (Maps are at most 1024 tiles a side: 128 blocks. Past the column buffer: a trap, never a silent skip.)
-    if h > 4096 { core::arch::wasm32::unreachable(); }
+    if h > 4096 { unreachable(); }
     // (Separable box sums: rows into out, then each column through a stack copy.)
     let boxsum = |out: *mut i32, r: usize| {
         for y in 0..h {

@@ -1,6 +1,6 @@
 import {build} from 'esbuild'
 import {createHash} from 'node:crypto'
-import {readFile,writeFile} from 'node:fs/promises'
+import {copyFile,mkdir,readFile,writeFile} from 'node:fs/promises'
 
 // The site is served from a static subdirectory. Keep filenames stable in
 // git, but give every import in a release the same content-based cache key.
@@ -40,4 +40,9 @@ for(const file of outputFiles){
 const html=stamp(template)
 if(html!==index)await writeFile('index.html',html)
 if(id!==previous.id)await writeFile(releasePath,JSON.stringify({version,id},null,2)+'\n')
+// The object stage's segmenter runtime (onnxruntime-web on WebGPU), next to
+// its EdgeSAM models in models/ (src/objects.ts, worker.ts).
+await mkdir('models/ort',{recursive:true})
+for(const f of ['ort.webgpu.bundle.min.mjs','ort-wasm-simd-threaded.asyncify.mjs','ort-wasm-simd-threaded.asyncify.wasm'])
+  await copyFile('node_modules/onnxruntime-web/dist/'+f,'models/ort/'+f)
 console.log('XR Scanner v'+version+' · '+id)

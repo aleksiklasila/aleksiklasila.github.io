@@ -2594,6 +2594,7 @@ function buildScaleFrameData(flat2d, view) {
     endFrameEffects();
     return Object.assign(snapshot, { flat2d, scaleLayers: columns && !pushStructures ? [] : cache.layers, columnLayers: columns, objects: [], fx,
         backgroundCanvas: getBackgroundMip(Math.min(1, 2048 / Math.max(WORLD_W, WORLD_H))), backgroundVersion: _backgroundContentVersion, areaGrid: getAreaGridForGpu(),
+        groundTiles: getGroundTilesForGpu(), voidTiles: getVoidTilesForGpu(),
         backgroundBounds: { centerX: GRID_W / 2, centerZ: GRID_H / 2, width: GRID_W, height: GRID_H },
         fogCanvas: fullVisibility || fogGrid ? null : _visibilityMaskCanvas, fogGrid,
         fogVersion: _visibilityMaskCanvas ? _visibilityMaskCanvas._visibilityContentVersion || 0 : 0,
@@ -3351,14 +3352,8 @@ function getAreaGridForGpu() {
     return { tiles: A.tiles, tilesVersion: A.tilesVersion, colors: A.colors, colorRows: A.colorRows, colorsVersion: A.colorsVersion, width: A.w, height: A.h };
 }
 
-// The ground's walls for the GPU on large maps (more than 4096 px a side,
-// where the 2D background is one floor or wall colour a tile anyway): the
-// changed rows of a wall mask made from the cell types, nothing else. (The 2D
-// background's redraw, its mip and a whole-texture upload with mipmaps at every
-// wall change was ~5% of the page's frame time in a battle.) Null elsewhere.
-// The void a tile for the GPU (renderer3d.js: its ground draws it, black with
-// a light grey rim): 255 void, made from the cell types once a map (void never
-// changes in a match: map.js mapVoidVersion); null on a map without void.
+// One byte per tile. The low bits mark exposed edges clockwise from north.
+// Keep void values near 255 so the same texture filters as coverage at distance.
 const _voidTiles = { mask: null, w: 0, h: 0, version: -1, any: false };
 function getVoidTilesForGpu() {
     const V = _voidTiles, n = GRID_W * GRID_H;
@@ -3367,12 +3362,24 @@ function getVoidTilesForGpu() {
         if (!V.mask || V.mask.length !== n) V.mask = new Uint8Array(n);
         const M = V.mask, T = cellType, VOID = TYPE_VOID;
         let any = false;
-        for (let i = 0; i < n; i++) { const v = T[i] === VOID; M[i] = v ? 255 : 0; any = any || v; }
+        const w = GRID_W;
+        for (let i = 0; i < n; i++) {
+            if (T[i] !== VOID) { M[i] = 0; continue; }
+            any = true;
+            const x = i % w;
+            M[i] = 240 | (i >= w && T[i - w] !== VOID ? 1 : 0) | (x + 1 < w && T[i + 1] !== VOID ? 2 : 0)
+                | (i + w < n && T[i + w] !== VOID ? 4 : 0) | (x && T[i - 1] !== VOID ? 8 : 0);
+        }
         V.w = GRID_W; V.h = GRID_H; V.version = mapVoidVersion; V.any = any;
     }
     return V.any ? V : null;
 }
 
+// The ground's walls for the GPU on large maps (more than 4096 px a side,
+// where the 2D background is one floor or wall colour a tile anyway): the
+// changed rows of a wall mask made from the cell types, nothing else. (The 2D
+// background's redraw, its mip and a whole-texture upload with mipmaps at every
+// wall change was ~5% of the page's frame time in a battle.) Null elsewhere.
 function getGroundTilesForGpu() {
     if (!(WORLD_W > 4096 || WORLD_H > 4096) || typeof cellType === 'undefined' || !cellType || cellType.length !== GRID_W * GRID_H) return null;
     const G = _groundTiles, n = GRID_W * GRID_H;
@@ -5327,21 +5334,19 @@ function _minimapRectBounds(scale, minW, S) {
     const [x0, x1] = axis(GRID_W), [y0, y1] = axis(GRID_H);
     return _minimapRB = { scale, minW, S, W: GRID_W, H: GRID_H, x0, x1, y0, y1 };
 }
-// The minimap's ground with the void (black, its edge tiles grey), made once
+// The minimap's ground with the void (lava and stone), made once
 // a map (void never changes in a match: map.js mapVoidVersion) and a scale;
 // null without void (the plain ground fill).
 let _minimapVoid = null, _minimapStaticVoidVer = -1;
 function _minimapVoidBase(RB) {
     const S = RB.S, key = mapVoidVersion + ':' + S + ':' + RB.scale + ':' + RB.minW + ':' + GRID_W + 'x' + GRID_H;
     if (_minimapVoid && _minimapVoid.key === key) return _minimapVoid.px;
-    const W = GRID_W, H = GRID_H, T = cellType, VOID = TYPE_VOID;
-    let px = null;
-    if (T && T.length === W * H) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-        const t = y * W + x;
-        if (T[t] !== VOID) continue;
-        if (!px) px = new Uint32Array(S * S).fill(0xff111111);
-        const rim = (x > 0 && T[t - 1] !== VOID) || (x + 1 < W && T[t + 1] !== VOID) || (y > 0 && T[t - W] !== VOID) || (y + 1 < H && T[t + W] !== VOID);
-        const v = rim ? 0xff5a5a5a : 0xff000000, l = RB.x0[x], r = RB.x1[x], b = RB.y1[y];
+    const V = getVoidTilesForGpu();
+    const px = V ? new Uint32Array(S * S).fill(0xff111111) : null;
+    if (V) for (let y = 0; y < V.h; y++) for (let x = 0; x < V.w; x++) {
+        const sides = V.mask[y * V.w + x];
+        if (!sides) continue;
+        const v = sides & 15 ? 0xff423e57 : 0xff191e62, l = RB.x0[x], r = RB.x1[x], b = RB.y1[y];
         for (let py = RB.y0[y]; py < b; py++) px.fill(v, py * S + l, py * S + r);
     }
     _minimapVoid = { key, px };
@@ -6028,7 +6033,13 @@ function getRawVisibilityGridForPlayer(playerId) {
     // In updateAllPlayerVisibility: computed there, with the other players'
     // grids due this tick, in parallel (sim_parallel.js).
     if (_visibilityJobs && src) _visibilityJobs.push(pid, k);
-    else computeVisibilityGridForPlayer(pid, rawVis, src, srcLength);
+    else {
+        computeVisibilityGridForPlayer(pid, rawVis, src, srcLength);
+        // Page queries without a worker-supplied grid, including other teams.
+        if (typeof _mapAreas !== 'undefined' && _mapAreas)
+            _mapKernel('k_vis_void', [_mapAreas.off, _mapAreas.tiles, cellType, rawVis._flat],
+                [_mapAreas.count, 0, TYPE_VOID, VISIBILITY_LIGHT_NORMALIZATION_RANGE]);
+    }
     if (compare) {
         if (!pool.signature || pool.signature.length < signatureLength) pool.signature = new Float64Array(Math.max(64, signature.length));
         pool.signature.set(signature.subarray(0, signatureLength));
@@ -6046,9 +6057,11 @@ function getRawVisibilityGridForPlayer(playerId) {
 // memory for the parallel jobs, named vis.g.<player>.<k>).
 function _visibilityPoolGrid(pool, k, pid) {
     let rows = pool.grids[k];
-    if (rows && rows.length === GRID_H && (GRID_H === 0 || rows[0].length === GRID_W)) return rows;
-    let flat = typeof simSharedArray === 'function' ? simSharedArray(Float32Array, GRID_W * GRID_H) : new Float32Array(GRID_W * GRID_H);
+    const map = typeof _mapAreas !== 'undefined' && _mapAreas ? cellType : null;
+    if (rows && rows._map === map && rows.length === GRID_H && (GRID_H === 0 || rows[0].length === GRID_W)) return rows;
+    let flat = map ? _mapArray(Float32Array, GRID_W * GRID_H) : new Float32Array(GRID_W * GRID_H);
     rows = new Array(GRID_H);
+    rows._map = map;
     for (let y = 0; y < GRID_H; y++) rows[y] = flat.subarray(y * GRID_W, (y + 1) * GRID_W);
     rows._flat = flat;
     pool.grids[k] = rows;
@@ -6273,6 +6286,7 @@ function _visCoverEnsure() {
     if (typeof simHeapFree === 'function') simHeapFree(C.visibleFlat);
     C.visibleFlat = simHeapArray(Uint8Array, n * flatA);
     C.visible = Array.from({ length: n }, (_, p) => C.visibleFlat.subarray(p * flatA, p * flatA + flatA));
+    if (A) simRustDirect('k_vis_void', [_mapAreas.off, _mapAreas.tiles, cellType, C.coverFlat, C.visibleFlat], [A, n, TYPE_VOID]);
     C.coverStride = flatA;
     C.visual = [];
     C.syncedTick = -1;

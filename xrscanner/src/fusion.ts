@@ -8,6 +8,7 @@ import {learnAppearance} from './appearance.ts'
 import {closeRange,textureHeight,type Reference} from './reference.ts'
 import {photoScale} from './scale.ts'
 import {photoPoints,correctDepth} from './mvs.ts'
+import {objectHulls,type SegmentModel} from './objects.ts'
 import {Heap,JOB_INTEGRATE,JOB_MESH,JOB_VIS,JOB_VIS_SCALE,JOB_SMOOTH,JOB_INCIDENCE,JOB_ALIGN,meshScratchBytes,BLOCK_BYTES,TABLE_TRI,TABLE_TRICORNERS,TABLE_PARTIAL,TABLE_OWNER,TABLE_SAMPLE,TABLE_AFFECTED,
   TABLE_EDGES,TABLE_CORNERS,TABLE_BYTES} from './kernels.ts'
 
@@ -272,6 +273,11 @@ export class Fusion {
       references=references.map(f=>scaleDepth(f,s))
       photos=photos.map(f=>scaleDepth(f,s))
     }
+    // The reference frames carry the same photo corrections as the inputs.
+    // Uncorrected, they see only the background behind an object the phone
+    // missed, and the foreground filter rejected what the photos restored
+    // (the cup: photo edges 6.4 to 4.5 mm, 2026-12-17).
+    if(options.photoPoints?.length)references=references.map(f=>correctDepth(f,options.photoPoints!,this.heap))
     const multi=options.robust && options.consistency!==false
     this.live=live && multi
     this.frames=multi?references:[]
@@ -339,6 +345,13 @@ export class Fusion {
     const noise=this.relativeNoise()
     if(noise===undefined)return
     return photoPoints(positions,photos,3*noise)
+  }
+  // Hulls of the objects the photo points propose above the support, kept
+  // where they explain the photos better than the fused map (objects.ts).
+  objectHulls(patches:Patch[],photos:Reference[],model:SegmentModel,select=true){
+    const points=this.options.photoPoints,floor=this.options.planes?.find(p=>p.normal[1]===-1)
+    if(!points?.length || !floor)return
+    return objectHulls(points,photos,-floor.offset,floor.tolerance,this.options.cell,patches,model,select)
   }
   refine(given?:Reference[]){
     const scale=this.options.depthScale

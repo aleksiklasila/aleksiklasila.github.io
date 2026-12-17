@@ -122,6 +122,21 @@ async function run(name,depthScale=option('scale')?Number(option('scale')):undef
       }
     }
   }
+  // Objects the depth missed, from their photo silhouettes (objects.ts),
+  // in the pass that has the photo points. --no-objects skips them.
+  let objects
+  if(name==='multi' && second && photoPoints && !args.includes('--no-objects')){
+    const before=performance.now()
+    const photos=images.length?images:await photoReferences(recording,{start,end},include,decodePhoto)
+    const found=await fusion.objectHulls([...map.values()],photos,{encoder:'/file/samEncoder',decoder:'/file/samDecoder',runtime:'/file/ortRuntime',mjs:'/file/ortMjs',wasm:'/file/ortWasm'},!args.includes('--all-objects'))
+    if(found){
+      for(const mesh of found.meshes){
+        const change=replaceForeground(map,mesh,cell)
+        if(change){fusion.triangles=change.triangles;patchBytes+=mesh.positions.byteLength+mesh.stats.byteLength}
+      }
+      objects={...found.log,taken:found.meshes.length,totalMs:Math.round(performance.now()-before)}
+    }
+  }
   let scaleEstimate,mvs
   const wantScale=depthScale===undefined && !args.includes('--no-scale'),wantPoints=!args.includes('--no-mvs')
   if(name==='multi' && !second && (wantScale || wantPoints)){
@@ -162,7 +177,7 @@ async function run(name,depthScale=option('scale')?Number(option('scale')):undef
     glb=new Uint8Array(await (await exportModel(map.values())).arrayBuffer())
   }
   const p95=a=>a.length?Number(a.sort((a,b)=>a-b)[Math.ceil(.95*a.length)-1].toFixed(2)):null
-  return {method:name,depthScale,scaleEstimate,mvs,detail,edges:edgeScore,surfaces:fusion.options.planes?.map(({tiles,...plane})=>({...plane,tiles:tiles.size})),photos,holdout:holdout?evaluate(map.values(),withheld,maxDepth):undefined,views:fusion.views,triangles:fusion.triangles,blocks:fusion.blocks.size,
+  return {method:name,depthScale,scaleEstimate,mvs,detail,objects,edges:edgeScore,surfaces:fusion.options.planes?.map(({tiles,...plane})=>({...plane,tiles:tiles.size})),photos,holdout:holdout?evaluate(map.values(),withheld,maxDepth):undefined,views:fusion.views,triangles:fusion.triangles,blocks:fusion.blocks.size,
     lastFrame,states,vetoed,patchBytes,p95UpdateMs:p95(times),centerComparisons:errors.length,
     p95CenterDisagreementCm:p95(errors),
     largestDisagreements:interesting.sort((a,b)=>Math.abs(b.deltaCm)-Math.abs(a.deltaCm)).slice(0,5)}

@@ -25,6 +25,20 @@ heap and timing matter, not the harness's. Measure GC and allocation with
 `--worker-post --no-census` (below); stable tick time beats a lower mean with
 deviations (110 ms steady is better than 100 ms with 150 ms spikes).
 
+## 2026-12-17 — Void sight and chasm rendering
+
+The simulation initializes permanent cover for void areas in WASM once per
+layout. This adds no spreading sources or per-tick scans. Page queries without
+a worker sight grid paint the same areas when rebuilding that grid. The
+minimap, terrain bake and WebGL renderer share one static edge mask. Large
+flat maps sample a repeating lava texture and the edge mask. The 3D view
+draws the lowered lava and exposed wall runs in one instanced draw.
+
+Smoke checks only. On a 64×64 map, both teams saw all 1,024 void tiles in
+each visibility mode at ticks 1 and 10 with wasm32 and wasm64. Adjacent land
+outside sight stayed uncovered. Checked 2D and 3D in Edge on 64×64 and
+256×256 maps. No timing runs or bottleneck attribution pending manual review.
+
 ## 2026-11-06: towers: background units table by area, SIMD due table
 
 User: optimize towers with SIMD; the background provides tables the

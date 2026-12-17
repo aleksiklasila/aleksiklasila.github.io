@@ -72,7 +72,7 @@ function _simClientScriptUrls() {
         .filter(src => /\/src\//.test(src) && !/bootstrap\.js|sim_shadow\.js|sim_worker\.js|sim_client\.js/.test(src));
 }
 
-const SIM_CLIENT_WORKER_URL = './src/sim/sim_worker.js?v=20261214-music';
+const SIM_CLIENT_WORKER_URL = './src/sim/sim_worker.js?v=20261217-chasm';
 
 function _simClientCreate() {
     let c = {

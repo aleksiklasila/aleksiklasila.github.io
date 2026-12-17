@@ -1198,43 +1198,68 @@ function ensureCombinedTerrainCanvas() {
 
 let _terrainOverviewCanvas = null;
 let _terrainOverviewPixels = null;
-// Void (map.js generateVoid; static): black, a light grey rim inside its
-// edges that face floor. (The WebGL ground draws its own over this:
-// renderer3d.js uVoid.)
-function _voidAt(x, y) {
-    if (x < 0 || y < 0 || x >= GRID_W || y >= GRID_H) return true;
-    return renderCellValue(grid[y][x], 'type') === TYPE_VOID;
-}
-// (Bits: 1 left, 2 right, 4 up, 8 down face floor; 16 a corner does.)
-function _voidRimSides(x, y) {
-    let s = (_voidAt(x - 1, y) ? 0 : 1) | (_voidAt(x + 1, y) ? 0 : 2) | (_voidAt(x, y - 1) ? 0 : 4) | (_voidAt(x, y + 1) ? 0 : 8);
-    if (!_voidAt(x - 1, y - 1) || !_voidAt(x + 1, y - 1) || !_voidAt(x - 1, y + 1) || !_voidAt(x + 1, y + 1)) s |= 16;
-    return s;
-}
-function _drawVoidTiles(c, rect) {
-    const w = Math.max(2, Math.round(TILE / 16)), glow = Math.round(TILE * 0.4);
-    for (let y = rect.minGy; y <= rect.maxGy; y++) for (let x = rect.minGx; x <= rect.maxGx; x++) {
-        if (!_voidAt(x, y)) continue;
-        const X = x * TILE, Y = y * TILE, s = _voidRimSides(x, y);
-        c.fillStyle = '#000'; c.fillRect(X, Y, TILE, TILE);
-        if (!s) continue;
-        // (A faint glow into the void, then the rim.)
-        c.fillStyle = 'rgba(160,160,160,0.16)';
-        if (s & 1) c.fillRect(X, Y, glow, TILE);
-        if (s & 2) c.fillRect(X + TILE - glow, Y, glow, TILE);
-        if (s & 4) c.fillRect(X, Y, TILE, glow);
-        if (s & 8) c.fillRect(X, Y + TILE - glow, TILE, glow);
-        c.fillStyle = '#b8b8b8';
-        if (s & 1) c.fillRect(X, Y, w, TILE);
-        if (s & 2) c.fillRect(X + TILE - w, Y, w, TILE);
-        if (s & 4) c.fillRect(X, Y, TILE, w);
-        if (s & 8) c.fillRect(X, Y + TILE - w, TILE, w);
-        if (s & 16) {
-            if (!_voidAt(x - 1, y - 1)) c.fillRect(X, Y, w, w);
-            if (!_voidAt(x + 1, y - 1)) c.fillRect(X + TILE - w, Y, w, w);
-            if (!_voidAt(x - 1, y + 1)) c.fillRect(X, Y + TILE - w, w, w);
-            if (!_voidAt(x + 1, y + 1)) c.fillRect(X + TILE - w, Y + TILE - w, w, w);
+// A seamless eight-tile pool, shared by the terrain bake and the WebGL
+// ground. Jittered basalt plates, with brighter seams where they meet.
+// Local integer hash only: rendering never consumes the match RNG.
+let _lavaCanvas = null;
+function getLavaCanvas() {
+    if (_lavaCanvas) return _lavaCanvas;
+    const c = _lavaCanvas = document.createElement('canvas');
+    const size = c.width = c.height = 256, cells = 12;
+    const ctx = c.getContext('2d'), image = ctx.createImageData(size, size);
+    const seeds = new Float32Array(cells * cells * 3);
+    let seed = 719;
+    for (let i = 0; i < seeds.length; i++) {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        seeds[i] = .12 + .76 * seed / 4294967296;
+    }
+    const palette = [0xffaf42, 0xee5820, 0xb13319, 0x7d231a, 0x501b19, 0x35161a, 0x24151a];
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+        const u = x * cells / size, v = y * cells / size;
+        let first = 9, second = 9, heat = 0;
+        for (let j = Math.floor(v) - 1; j <= Math.floor(v) + 1; j++) {
+            for (let i = Math.floor(u) - 1; i <= Math.floor(u) + 1; i++) {
+                const k = ((j + cells) % cells * cells + (i + cells) % cells) * 3;
+                const dx = i + seeds[k] - u, dy = j + seeds[k + 1] - v, d = dx * dx + dy * dy;
+                if (d < first) { second = first; first = d; heat = seeds[k + 2]; }
+                else if (d < second) second = d;
+            }
         }
+        const gap = Math.sqrt(second) - Math.sqrt(first);
+        const band = gap < .025 ? 0 : gap < .075 ? 1 : gap < .14 ? 2 : gap < .24 ? 3 : 4;
+        const color = palette[band + Math.floor(heat * 3)], p = (y * size + x) * 4;
+        image.data[p] = color >> 16; image.data[p + 1] = color >> 8 & 255;
+        image.data[p + 2] = color & 255; image.data[p + 3] = 255;
+    }
+    ctx.putImageData(image, 0, 0);
+    return c;
+}
+
+// Bake the lip, courses of stone and reflected light into the terrain.
+// A top-down cutaway compresses the wall into the outer quarter tile.
+function _drawVoidTiles(c, rect) {
+    const V = getVoidTilesForGpu();
+    if (!V) return;
+    const lava = getLavaCanvas(), size = lava.width / 8;
+    for (let y = rect.minGy; y <= rect.maxGy; y++) for (let x = rect.minGx; x <= rect.maxGx; x++) {
+        const sides = V.mask[y * GRID_W + x];
+        if (!sides) continue;
+        const X = x * TILE, Y = y * TILE;
+        c.drawImage(lava, (x & 7) * size, (y & 7) * size, size, size, X, Y, TILE, TILE);
+        if (!(sides & 15)) continue;
+        c.save();
+        c.translate(X, Y);
+        for (let i = 0; i < 4; i++) {
+            if (sides & (1 << i)) {
+                c.fillStyle = '#1c151a'; c.fillRect(0, 0, TILE, 8);
+                c.fillStyle = '#4c4547'; c.fillRect(1, 1, 15, 3); c.fillRect(17, 1, 15, 3);
+                c.fillStyle = '#703527'; c.fillRect(0, 5, 8, 2); c.fillRect(9, 5, 15, 2); c.fillRect(25, 5, 7, 2);
+                c.fillStyle = '#b54b25'; c.fillRect(0, 7, TILE, 1);
+                c.fillStyle = '#999190'; c.fillRect(0, 0, TILE, 1);
+            }
+            c.translate(TILE, 0); c.rotate(Math.PI / 2);
+        }
+        c.restore();
     }
 }
 function rebuildCombinedTerrainCache() {
@@ -1262,10 +1287,11 @@ function rebuildCombinedTerrainCache() {
             if (hex.length === 3) hex = hex.split('').map(c => c + c).join('');
             const n = parseInt(hex, 16); return [n >> 16 & 255, n >> 8 & 255, n & 255];
         };
-        const floor = parse(C_FLOOR), wall = parse(C_WALL), voidC = [0, 0, 0], rimC = [70, 70, 70];
+        const floor = parse(C_FLOOR), wall = parse(C_WALL), voidC = [98, 30, 25], rimC = [87, 62, 66];
+        const V = getVoidTilesForGpu();
         for (let y = rect.minGy; y <= rect.maxGy; y++) for (let x = rect.minGx; x <= rect.maxGx; x++) {
             const type = renderCellValue(grid[y][x], 'type');
-            const color = type === TYPE_VOID ? (_voidRimSides(x, y) ? rimC : voidC) : type === TYPE_WALL ? wall : floor, i = (y * GRID_W + x) * 4;
+            const color = type === TYPE_VOID ? (V && (V.mask[y * GRID_W + x] & 15) ? rimC : voidC) : type === TYPE_WALL ? wall : floor, i = (y * GRID_W + x) * 4;
             pixels[i] = color[0]; pixels[i + 1] = color[1]; pixels[i + 2] = color[2]; pixels[i + 3] = 255;
         }
         const w = rect.maxGx - rect.minGx + 1, h = rect.maxGy - rect.minGy + 1;

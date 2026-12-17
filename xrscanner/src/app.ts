@@ -56,7 +56,7 @@ let session:XRSession|undefined, worker:Worker|undefined
 let source:'demo'|'live'|'replay'='demo'
 let options:Options, capture:Recording|undefined, camera:CameraRecorder|undefined
 let replayRange:Section|undefined
-let closeUp=false,refining=false
+let closeUp=false,refining=false,objectsChecked=false,photoObjects=0
 let refinement:{step:number,photos:number,appearance:string,triangles:number}|undefined
 function setSections(recording:Recording){
   const parts=sections(recording)
@@ -291,7 +291,8 @@ function finish(reason?:string){
   const detail=source==='demo'?'Synthetic scan · Seat width 58 cm, seat height 49 cm · '+p95().toFixed(0)+' ms p95 update'+threads+'.':
     'Depth '+resolution+' · '+drops+' skipped · '+p95().toFixed(0)+' ms p95 update'+threads+'.'+
     (options.depthScale?' Depth scaled ×'+options.depthScale.toFixed(3)+' to match the photos.':'')+
-    (options.photoPoints?' Depth corrected with '+(options.photoPoints.length/3).toLocaleString()+' photo points.':'')
+    (options.photoPoints?' Depth corrected with '+(options.photoPoints.length/3).toLocaleString()+' photo points.':'')+
+    (photoObjects?' '+photoObjects+(photoObjects===1?' object':' objects')+' rebuilt from photo outlines.':'')
   const warning=sampling.compared && sampling.mismatches/sampling.compared>.1?' Depth lookup disagrees with WebXR. Check the report before trusting measurements.':''
   const focus=refinement?(refinement.photos?' Subject estimated from depth and photos.':' Depth-only estimate may miss openings.')+
     ' GLB includes subject and scene as separate meshes.':''
@@ -351,6 +352,12 @@ async function refine(active:Worker){
 // with every depth map scaled and corrected.
 async function concluded(active:Worker){
   const live=source==='live'
+  if(options.photoPoints && !objectsChecked && !endMessage && options.consistency && capture?.images && !capture.info.truncated && map.size &&
+      source==='replay' && replayRange){
+    objectsChecked=true
+    void objects(active,replayRange)
+    return
+  }
   if(endMessage || !options.consistency || options.depthScale || options.photoPoints || !capture?.images || capture.info.truncated || !map.size ||
       (live?lost || pending.size || sections(capture).length!==1:source!=='replay' || !replayRange)){
     finish(endMessage)
@@ -367,6 +374,17 @@ async function concluded(active:Worker){
     let o=0
     for(const a of parts){positions.set(a,o);o+=a.length}
     active.postMessage({scale:positions,photos},[positions.buffer,...photos.flatMap(f=>[f.depth.buffer,f.colors!.buffer,f.gray!.data.buffer,...(f.gray!.color?[f.gray!.color.buffer]:[])])])
+  }catch{if(worker===active)finish()}
+}
+// After the second pass: hulls of the objects the depth missed, from their
+// photo silhouettes (objects.ts), each kept where it explains the photos.
+async function objects(active:Worker,range:Section){
+  refining=running=true
+  text('hint','Checking objects against photos…')
+  try{
+    const photos=await photoReferences(capture!,range,()=>worker===active)
+    if(worker!==active)return
+    active.postMessage({objects:[...map.values()],photos},photos.flatMap(f=>[f.depth.buffer,f.colors!.buffer,f.gray!.data.buffer,...(f.gray!.color?[f.gray!.color.buffer]:[])]))
   }catch{if(worker===active)finish()}
 }
 // Fuse the recording again with every depth map scaled and corrected. A
@@ -493,6 +511,16 @@ function begin(type:typeof source,initial=false,depthScale?:number,photoPoints?:
       else{stop(reason);message('Update required',reason)}
       return
     }
+    if('hulls' in e.data){
+      let changed=false
+      for(const mesh of e.data.hulls as Patch[]){
+        const change=replaceForeground(map,mesh,options.cell)
+        if(change){changed=true;photoObjects++;if(result)result.triangles=change.triangles}
+      }
+      if(changed)viewer.replace(map.values(),samples)
+      finish()
+      return
+    }
     if('scaled' in e.data){
       const points:Float32Array|undefined=e.data.points?.length?e.data.points:undefined
       if(e.data.scaled || points)rescale(e.data.scaled,points)
@@ -523,7 +551,8 @@ function begin(type:typeof source,initial=false,depthScale?:number,photoPoints?:
   options={cell:initial ? .015 : Number(input('resolution').value),maxDepth:Number(input('distance').value),robust:input('algorithm').value!=='simple',consistency:input('algorithm').value==='robust',depthScale,photoPoints}
   replayRange=undefined
   if(type!=='replay')worker.postMessage({start:options,live:type==='live'})
-  closeUp=refining=false
+  closeUp=refining=objectsChecked=false
+  photoObjects=0
   refinement=undefined
   isolated=false
   fitLabel(false)

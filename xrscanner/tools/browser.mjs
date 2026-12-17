@@ -46,7 +46,7 @@ onmessage=async e=>{try{postMessage({value:await main(e.data)})}catch(err){postM
     const file=path.startsWith('/file/')?files[path.slice(6)]:undefined
     if(!file)return res.writeHead(404).end()
     const {size}=await stat(file)
-    res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':size,...isolation})
+    res.writeHead(200,{'Content-Type':file.endsWith('.mjs')?'text/javascript':file.endsWith('.wasm')?'application/wasm':'application/octet-stream','Content-Length':size,...isolation})
     createReadStream(file).pipe(res)
   })
   await new Promise(ok=>server.listen(0,'127.0.0.1',ok))

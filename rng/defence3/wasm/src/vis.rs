@@ -8,6 +8,31 @@ use super::k::K;
 unsafe fn g<T: Copy>(p: *const T, i: usize) -> T {
     *p.add(i)
 }
+
+/// Void is static and never shares an area with land. Give it a permanent
+/// count outside the spreading sources, so losing a real source leaves it lit.
+/// The page also queries players without a worker sight grid (np == 0):
+/// paint those rows directly, after the light sweeps so it cannot spread.
+#[no_mangle]
+pub unsafe extern "C" fn k_vis_void(a: u32, _chunk: i32) {
+    let k = K::new(waddr(a) as *const i32);
+    let (off, tiles, types) = (k.p::<i32>(0), k.p::<i32>(1), k.p::<u8>(2));
+    let (na, np, void) = (k.i(0) as usize, k.i(1) as usize, k.i(2) as u8);
+    for ar in 0..na {
+        let (start, end) = (g(off, ar), g(off, ar + 1));
+        if start == end || g(types, g(tiles, start as usize) as usize) != void { continue; }
+        if np == 0 {
+            for i in start..end {
+                *k.p::<f32>(3).add(g(tiles, i as usize) as usize) = k.f(3) as f32;
+            }
+        } else {
+            for p in 0..np {
+                *k.p::<i32>(3).add(p * na + ar) = 1;
+                *k.p::<u8>(4).add(p * na + ar) = 1;
+            }
+        }
+    }
+}
 // (An entry of the structures' steps table raised to v: jobs of a quarter
 // meet in an area, the most wins whatever their order.)
 #[inline(always)]
@@ -88,7 +113,7 @@ pub unsafe extern "C" fn k_vis_seed_structs(a: u32, chunk: i32) {
         let mut t = t0;
         while t < t1 {
             // (Sixteen tiles with no structure (code 0, most of a map) passed over at once.)
-            if t & 15 == 0 && t + 16 <= t1 && !core::arch::wasm32::v128_any_true(core::arch::wasm32::v128_load(code.add(t) as *const core::arch::wasm32::v128)) { t += 16; continue; }
+            if t & 15 == 0 && t + 16 <= t1 && !v128_any_true(v128_load(code.add(t) as *const v128)) { t += 16; continue; }
             let tc = t; t += 1; let t = tc;
             let cd = g(code, t);
             if cd == 0 || cd >= 0x66 || g(uc, t) != 0 || !(g(val, t) > 0.0) { continue; }

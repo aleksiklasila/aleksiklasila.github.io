@@ -256,7 +256,7 @@ impl T {
         self.lock();
         let sl = *self.cfg.add(C_FREE);
         if sl < 0 {
-            core::arch::wasm32::unreachable();
+            unreachable();
         }
         *self.cfg.add(C_FREE) = *self.snext.add(sl as usize);
         *self.cfg.add(C_NFREE) -= 1;
@@ -344,7 +344,7 @@ impl T {
         }
         if let Some(r) = &r {
             // (x in 23 bits: a map of 32k tiles; the slot's place in its job in the 9 above.)
-            if r[R_X] < 0 || r[R_X] >= 1 << 23 || s - s0 >= SCAN { core::arch::wasm32::unreachable(); }
+            if r[R_X] < 0 || r[R_X] >= 1 << 23 || s - s0 >= SCAN { unreachable(); }
             let e = self.lst.add((s0 + *nl) * 2);
             *e = r[R_X] | (((s - s0) as i32) << 23);
             *e.add(1) = r[R_Y];
@@ -357,7 +357,7 @@ impl T {
     #[inline(always)]
     unsafe fn scan(&self, s0: usize, e: usize, chunk: usize) {
         use core::sync::atomic::{AtomicU8, Ordering};
-        if s0 != chunk * SCAN || e > s0 + SCAN { core::arch::wasm32::unreachable(); }
+        if s0 != chunk * SCAN || e > s0 + SCAN { unreachable(); }
         let mut nl = 0usize;
         let mut s = s0;
         while s < e {
@@ -491,7 +491,7 @@ pub unsafe extern "C" fn mvt_sync_plan(a: u32, _chunk: i32) {
         if *t.dirty.add(s) != 0 {
             *t.dirty.add(s) = 0;
             let h = *t.hrow.add(s);
-            if *t.live.add(s) != 0 && *t.dead.add(s) == 0 { core::arch::wasm32::unreachable(); }
+            if *t.live.add(s) != 0 && *t.dead.add(s) == 0 { unreachable(); }
             if h >= 0 {
                 let h = h as usize;
                 *t.rmc.add(t.block(*t.word(h, R_X), *t.word(h, R_Y))) += 1;
