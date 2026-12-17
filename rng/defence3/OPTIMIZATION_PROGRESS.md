@@ -25,6 +25,14 @@ heap and timing matter, not the harness's. Measure GC and allocation with
 `--worker-post --no-census` (below); stable tick time beats a lower mean with
 deviations (110 ms steady is better than 100 ms with 150 ms spikes).
 
+## 2026-12-18 — Lava detail at close zoom
+
+The 2D ground shader now samples the same cached 192 pixels per tile as
+3D on all map sizes. Void pixels skip the area outline pass. The canvas
+overview uses a downsampled copy. In an isolated Edge render at 15× zoom,
+the lava pixels matched with area outlines enabled and disabled. No changes
+to simulation visibility or timing runs.
+
 ## 2026-12-17 — Void sight and chasm rendering
 
 The simulation initializes permanent cover for void areas in WASM once per

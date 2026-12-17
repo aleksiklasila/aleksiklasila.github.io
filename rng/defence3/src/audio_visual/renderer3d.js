@@ -3567,7 +3567,7 @@
                 flat in int vFace;
                 uniform bool uChasmPass;
                 uniform bool uCutGround;
-                uniform sampler2D uLava;
+                uniform highp sampler2D uLava;
                 uniform sampler2D uTexture;
                 uniform sampler2D uFog;
                 uniform bool uHasFog;
@@ -3604,6 +3604,39 @@
                     stone += vec3(.66,.18,.025) * heat * heat;
                     return mix(vec3(.60,.57,.56), stone, smoothstep(.04,.07,uv.y));
                 }
+                // Top-down cutaway. Measure the coping, recessed bricks and
+                // reflected light in tiles, antialiasing at the actual zoom.
+                vec3 pool(vec2 t, int sides, vec2 dx, vec2 dy) {
+                    vec3 lava = textureGrad(uLava, t / 8., dx / 8., dy / 8.).rgb;
+                    vec2 f = fract(t);
+                    float x = min((sides & 8) != 0 ? f.x : 1., (sides & 2) != 0 ? 1.-f.x : 1.);
+                    float y = min((sides & 1) != 0 ? f.y : 1., (sides & 4) != 0 ? 1.-f.y : 1.);
+                    // Wrap the lip around an exposed land corner. Only the
+                    // small square between two wall ends needs a diagonal.
+                    vec2 corner = min(f, 1.-f);
+                    if (min(x,y) > .31 && max(corner.x,corner.y) < .31) {
+                        ivec2 q = ivec2(t) + ivec2(sign(f-.5));
+                        if (all(greaterThanEqual(q,ivec2(0))) && all(lessThan(q,ivec2(uVoidSize))) &&
+                                texelFetch(uVoid,q,0).r == 0.) {
+                            if (corner.x > corner.y) x = corner.x;
+                            else y = corner.y;
+                        }
+                    }
+                    float d = min(x,y);
+                    if (d >= .31) return lava;
+                    float aa = max(.001, .5 * max(abs(dx.x), abs(dy.y)));
+                    float along = x < y ? f.y : f.x;
+                    float course = smoothstep(.105-aa, .105+aa, d);
+                    float joint = abs(fract(2.*along + .5 * step(.105,d) + .5) - .5) * .5;
+                    float grout = min(joint, abs(d-.105));
+                    vec3 face = mix(vec3(.29,.26,.27), vec3(.38,.16,.11), course);
+                    face *= x < y ? .8 : 1.;
+                    face = mix(vec3(.085,.055,.065), face, smoothstep(.008-aa,.008+aa,grout));
+                    face += vec3(.38,.098,.012) * smoothstep(.115,.19,d);
+                    face = mix(vec3(.57,.53,.52), face, smoothstep(.024-aa,.024+aa,d));
+                    lava *= mix(.58, 1., smoothstep(.18,.31,d));
+                    return mix(face, lava, smoothstep(.18-aa,.18+aa,d));
+                }
                 int areaAt(ivec2 t) {
                     if (t.x < 0 || t.y < 0 || t.x >= int(uAreaSize.x) || t.y >= int(uAreaSize.y)) return -1;
                     vec4 v = texelFetch(uAreaTiles, t, 0) * 255.0;
@@ -3635,7 +3668,7 @@
                     int sides = uHasVoid ? int(texelFetch(uVoid, ivec2(tVoid), 0).r * 255. + .5) : 0;
                     if (uCutGround && sides != 0) discard;
                     outColor = uHasGround ? vec4(mix(uFloorColor, uWallColor, texture(uGround, vec2(vUv.x, 1.0 - vUv.y)).r), 1.0) : texture(uTexture, vUv);
-                    if (uHasAreas) {
+                    if (uHasAreas && sides == 0) {
                         vec2 t = vec2(vUv.x, 1.0 - vUv.y) * uAreaSize;
                         ivec2 c = ivec2(floor(t));
                         int a = areaAt(c);
@@ -3658,24 +3691,17 @@
                             }
                         }
                     }
-                    // Large flat maps have only one terrain sample per tile.
-                    // Use the baked pool with edge bits instead of a neighbourhood scan.
+                    // Sample the original bake at screen resolution on every map.
+                    // Only the distant overview needs filtered tile coverage.
                     if (uHasVoid && !uCutGround) {
-                        vec2 px = max(fwidth(tVoid), vec2(1e-5));
-                        float nearK = 1. - smoothstep(.18, .5, max(px.x, px.y));
-                        vec3 farColor = mix(outColor.rgb, vec3(.38,.12,.10), texture(uVoid, mapUv).r);
-                        vec3 nearColor = outColor.rgb;
                         vec2 dx = dFdx(tVoid), dy = dFdy(tVoid);
-                        if (sides != 0 && nearK > 0.) {
-                            vec2 f = fract(tVoid);
-                            float d = min(min((sides & 1) != 0 ? f.y : 1., (sides & 2) != 0 ? 1.-f.x : 1.),
-                                          min((sides & 4) != 0 ? 1.-f.y : 1., (sides & 8) != 0 ? f.x : 1.));
-                            vec3 lava = textureGrad(uLava, tVoid / 8., dx / 8., dy / 8.).rgb;
-                            vec3 stone = d < .04 ? vec3(.60,.57,.56) : d < .14 ? vec3(.29,.27,.29)
-                                : d < .17 ? vec3(.11,.08,.10) : vec3(.44,.21,.15);
-                            nearColor = mix(stone, lava, smoothstep(.21,.26,d));
+                        float farK = smoothstep(.18, .5, max(abs(dx.x), abs(dy.y)));
+                        vec3 base = outColor.rgb;
+                        if (sides != 0 && farK < 1.) outColor.rgb = pool(tVoid, sides, dx, dy);
+                        if (farK > 0.) {
+                            if (uHasGround) base = mix(base, vec3(.38,.12,.10), texture(uVoid, mapUv).r);
+                            outColor.rgb = mix(outColor.rgb, base, farK);
                         }
-                        outColor.rgb = mix(farColor, nearColor, nearK);
                     }
                     if (uHasFogGrid) {
                         vec2 p = vec2(vUv.x, 1.0 - vUv.y) * uFogGridParams.xy - 0.5;
@@ -6440,8 +6466,7 @@
             gl.uniform1i(this.planeUniforms.ground, 5);
             gl.uniform1i(this.planeUniforms.hasGround, GT ? 1 : 0);
             // The void (texture 6): static, uploaded once a map (its version).
-            // The flat view already has the full bake on small maps.
-            const VT = snapshot.flat2d && !GT ? null : snapshot.voidTiles;
+            const VT = snapshot.voidTiles;
             const cut = !!VT && !snapshot.flat2d;
             gl.activeTexture(gl.TEXTURE6);
             if (VT) {

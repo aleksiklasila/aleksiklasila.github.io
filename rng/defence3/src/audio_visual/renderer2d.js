@@ -1198,54 +1198,118 @@ function ensureCombinedTerrainCanvas() {
 
 let _terrainOverviewCanvas = null;
 let _terrainOverviewPixels = null;
-// A seamless eight-tile pool, shared by the terrain bake and the WebGL
-// ground. Jittered basalt plates, with brighter seams where they meet.
-// Local integer hash only: rendering never consumes the match RNG.
+// Bake eight tiles of basalt floating on molten rock. Construct the plates
+// as paths once, so fine seams survive zoom without a full-map texture.
 let _lavaCanvas = null;
 function getLavaCanvas() {
     if (_lavaCanvas) return _lavaCanvas;
-    const c = _lavaCanvas = document.createElement('canvas');
-    const size = c.width = c.height = 256, cells = 12;
-    const ctx = c.getContext('2d'), image = ctx.createImageData(size, size);
-    const seeds = new Float32Array(cells * cells * 3);
+    const canvas = _lavaCanvas = document.createElement('canvas');
+    const size = canvas.width = canvas.height = 1536, n = 11;
+    const c = canvas.getContext('2d');
+    c.scale(size / n, size / n);
+    c.fillStyle = '#f95a12';
+    c.fillRect(0, 0, n, n);
     let seed = 719;
-    for (let i = 0; i < seeds.length; i++) {
-        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-        seeds[i] = .12 + .76 * seed / 4294967296;
-    }
-    const palette = [0xffaf42, 0xee5820, 0xb13319, 0x7d231a, 0x501b19, 0x35161a, 0x24151a];
-    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-        const u = x * cells / size, v = y * cells / size;
-        let first = 9, second = 9, heat = 0;
-        for (let j = Math.floor(v) - 1; j <= Math.floor(v) + 1; j++) {
-            for (let i = Math.floor(u) - 1; i <= Math.floor(u) + 1; i++) {
-                const k = ((j + cells) % cells * cells + (i + cells) % cells) * 3;
-                const dx = i + seeds[k] - u, dy = j + seeds[k + 1] - v, d = dx * dx + dy * dy;
-                if (d < first) { second = first; first = d; heat = seeds[k + 2]; }
-                else if (d < second) second = d;
-            }
+    const rand = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+    const sites = Array.from({length: n * n}, () => [.08 + .84 * rand(), .08 + .84 * rand()]);
+    const site = (x, y) => sites[((y + n) % n) * n + (x + n) % n];
+    // Hot pools beneath the crust vary the brightness along a fissure.
+    for (let i = 0; i < 96; i++) {
+        const x = rand() * n, y = rand() * n, r = .32 + .75 * rand();
+        const glow = c.createRadialGradient(0, 0, 0, 0, 0, r);
+        glow.addColorStop(0, '#fff49b');
+        glow.addColorStop(.24, '#ffb523');
+        glow.addColorStop(1, '#ff721000');
+        c.fillStyle = glow;
+        for (let cy = y - n; cy < n + r; cy += n) for (let cx = x - n; cx < n + r; cx += n) {
+            if (cx < -r || cy < -r) continue;
+            c.save(); c.translate(cx, cy); c.fillRect(-r, -r, 2*r, 2*r); c.restore();
         }
-        const gap = Math.sqrt(second) - Math.sqrt(first);
-        const band = gap < .025 ? 0 : gap < .075 ? 1 : gap < .14 ? 2 : gap < .24 ? 3 : 4;
-        const color = palette[band + Math.floor(heat * 3)], p = (y * size + x) * 4;
-        image.data[p] = color >> 16; image.data[p + 1] = color >> 8 & 255;
-        image.data[p + 2] = color & 255; image.data[p + 3] = 255;
     }
-    ctx.putImageData(image, 0, 0);
-    return c;
+    // Clip each plate against the bisectors of its periodic neighbours.
+    function plate(x, y, sx, sy) {
+        let p = [[-2,-2], [2,-2], [2,2], [-2,2]];
+        for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
+            if (!i && !j) continue;
+            const q = site(x + i, y + j), dx = i + q[0] - sx, dy = j + q[1] - sy;
+            const mid = (dx * dx + dy * dy) * .5, next = [];
+            let a = p[p.length - 1], da = a[0] * dx + a[1] * dy - mid;
+            for (const b of p) {
+                const db = b[0] * dx + b[1] * dy - mid;
+                if ((da < 0) !== (db < 0)) {
+                    const t = da / (da - db);
+                    next.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+                }
+                if (db < 0) next.push(b);
+                a = b; da = db;
+            }
+            p = next;
+        }
+        // Break up straight edges with chipped corners and tapered cracks.
+        const path = new Path2D();
+        const scale = .93 + .07 * rand();
+        for (let i = 0; i < p.length; i++) {
+            const [x0, y0] = p[i], [x1, y1] = p[(i + 1) % p.length];
+            const edge = (t, r) => path.lineTo((x0 + t * (x1 - x0)) * r, (y0 + t * (y1 - y0)) * r);
+            edge(.04 + .14 * rand(), scale);
+            if (Math.hypot(x1 - x0, y1 - y0) > .42) {
+                const t = .25 + .32 * rand();
+                edge(t, scale - .075 * rand());
+                if (rand() < .32) {
+                    edge(t + .03, scale - .23 * rand());
+                    edge(t + .08 + .15 * rand(), scale - .035 * rand());
+                }
+            }
+            edge(.85 + .13 * rand(), scale);
+        }
+        path.closePath();
+        return path;
+    }
+    for (let y = -1; y <= n; y++) for (let x = -1; x <= n; x++) {
+        const [sx, sy] = site(x, y);
+        // Wrapped copies must have identical chips, facets and colours.
+        seed = Math.imul(1 + (y + n) % n * n + (x + n) % n, 15485863);
+        const path = plate(x, y, sx, sy);
+        c.save();
+        c.translate(x + sx, y + sy);
+        c.clip(path);
+        const heat = rand();
+        const rock = c.createLinearGradient(-.2, -.55, .25, .48);
+        rock.addColorStop(0, heat > .75 ? '#962919' : '#602223');
+        rock.addColorStop(.55, heat > .75 ? '#4e171a' : '#27141b');
+        rock.addColorStop(1, '#39141b');
+        c.fillStyle = rock;
+        c.fill(path);
+        c.lineJoin = 'bevel';
+        // All strokes are inside the plate. A wide ember glow gives way
+        // to sharp red bevels and narrow highlights at the liquid edge.
+        const width = .65 + .7 * rand();
+        for (const [w, color] of [[.3,'#ad29151d'], [.17,'#d8391935'], [.092,'#dd36185a'], [.05,'#b52f1c'], [.025,'#ed4314']]) {
+            c.strokeStyle = color; c.lineWidth = w * width; c.stroke(path);
+        }
+        c.restore();
+    }
+    return canvas;
 }
 
-// Bake the lip, courses of stone and reflected light into the terrain.
-// A top-down cutaway compresses the wall into the outer quarter tile.
+// Downsample once for the canvas overview. Terrain updates then copy
+// native-size tiles, while WebGL keeps the original for close views.
+let _lavaOverview = null;
 function _drawVoidTiles(c, rect) {
     const V = getVoidTilesForGpu();
     if (!V) return;
-    const lava = getLavaCanvas(), size = lava.width / 8;
+    if (!_lavaOverview) {
+        _lavaOverview = document.createElement('canvas');
+        _lavaOverview.width = _lavaOverview.height = TILE * 8;
+        const g = _lavaOverview.getContext('2d');
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(getLavaCanvas(), 0, 0, TILE * 8, TILE * 8);
+    }
     for (let y = rect.minGy; y <= rect.maxGy; y++) for (let x = rect.minGx; x <= rect.maxGx; x++) {
         const sides = V.mask[y * GRID_W + x];
         if (!sides) continue;
         const X = x * TILE, Y = y * TILE;
-        c.drawImage(lava, (x & 7) * size, (y & 7) * size, size, size, X, Y, TILE, TILE);
+        c.drawImage(_lavaOverview, (x & 7) * TILE, (y & 7) * TILE, TILE, TILE, X, Y, TILE, TILE);
         if (!(sides & 15)) continue;
         c.save();
         c.translate(X, Y);
@@ -1540,7 +1604,7 @@ function rebuildAreaOutlinePathCache() {
     for (let y = 0; y < GRID_H; y++) {
         for (let x = 0; x < GRID_W; x++) {
             let aid = renderCellValue(grid[y][x], 'areaId');
-            if (aid === -1) continue;
+            if (aid === -1 || renderCellValue(grid[y][x], 'type') === TYPE_VOID) continue;
             let p = paths[aid];
             if (!p) p = paths[aid] = new Path2D();
 
