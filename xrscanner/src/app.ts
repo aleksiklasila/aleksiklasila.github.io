@@ -88,12 +88,6 @@ function captureFailed(reason:string){
   if(running && session)stop(reason)
   else message('Recording failed',reason)
 }
-const testMode=()=>input('captureMode').value
-input('captureMode').onchange=()=>{
-  text('privacy',testMode()==='off'?'Select test data before tapping Record.':
-    (testMode()==='rgb'?'Requires camera images. Up to 4 photos/s. No audio. ':'Depth and motion only. ')+
-    'Up to 192 MiB locally. Save the ZIP before leaving.')
-}
 function status(){
   if(!capture)return ''
   return (capture.info.truncated?'Full · ':'')+capture.length+' frames · '+capture.images+' photos · '+(capture.bytes/1024**2).toFixed(1)+' MiB'
@@ -296,7 +290,8 @@ function finish(reason?:string){
   const threads=result?.threads&&result.threads>1?' on '+result.threads+' threads':''
   const detail=source==='demo'?'Synthetic scan · Seat width 58 cm, seat height 49 cm · '+p95().toFixed(0)+' ms p95 update'+threads+'.':
     'Depth '+resolution+' · '+drops+' skipped · '+p95().toFixed(0)+' ms p95 update'+threads+'.'+
-    (options.depthScale?' Depth scaled ×'+options.depthScale.toFixed(3)+' to match the photos.':'')
+    (options.depthScale?' Depth scaled ×'+options.depthScale.toFixed(3)+' to match the photos.':'')+
+    (options.photoPoints?' Depth corrected with '+(options.photoPoints.length/3).toLocaleString()+' photo points.':'')
   const warning=sampling.compared && sampling.mismatches/sampling.compared>.1?' Depth lookup disagrees with WebXR. Check the report before trusting measurements.':''
   const focus=refinement?(refinement.photos?' Subject estimated from depth and photos.':' Depth-only estimate may miss openings.')+
     ' GLB includes subject and scene as separate meshes.':''
@@ -328,24 +323,48 @@ async function refine(active:Worker){
     if(worker===active)active.postMessage({refine:true,photos},photos?.flatMap(f=>[f.depth.buffer,f.colors!.buffer,f.gray!.data.buffer,...(f.gray!.color?[f.gray!.color.buffer]:[])])??[])
   }catch{if(worker===active)finish('Close-up processing failed. Kept the depth mesh.')}
 }
-// After a replay's first pass, the training photos give the depth scale the
-// poses agree with for the fused mesh (scale.ts). A significant scale
-// replays the section again with every depth map scaled.
+// After a live scan or a replay's first pass, the recorded photos give the
+// depth scale the poses agree with for the fused mesh (scale.ts) and the
+// geometry the depth missed (mvs.ts). Either fuses the recording again,
+// with every depth map scaled and corrected.
 async function concluded(active:Worker){
-  if(source!=='replay' || endMessage || !options.consistency || options.depthScale || !capture?.images || !map.size || !replayRange){
+  const live=source==='live'
+  if(endMessage || !options.consistency || options.depthScale || options.photoPoints || !capture?.images || capture.info.truncated || !map.size ||
+      (live?lost || pending.size || sections(capture).length!==1:source!=='replay' || !replayRange)){
     finish(endMessage)
     return
   }
   refining=running=true
-  text('hint','Checking depth scale against photos…')
+  text('hint','Checking depth against photos…')
   try{
-    const photos=await photoReferences(capture,replayRange,()=>worker===active)
+    const range=replayRange??await planReplay(capture,options.maxDepth)
+    if(worker!==active)return
+    const photos=await photoReferences(capture,range,()=>worker===active)
     if(worker!==active)return
     const parts=[...map.values()].map(p=>p.positions),positions=new Float32Array(parts.reduce((n,a)=>n+a.length,0))
     let o=0
     for(const a of parts){positions.set(a,o);o+=a.length}
     active.postMessage({scale:positions,photos},[positions.buffer,...photos.flatMap(f=>[f.depth.buffer,f.colors!.buffer,f.gray!.data.buffer,...(f.gray!.color?[f.gray!.color.buffer]:[])])])
   }catch{if(worker===active)finish()}
+}
+// Fuse the recording again with every depth map scaled and corrected. A
+// live scan becomes a replay of its own recording: close the camera first
+// and keep the live diagnostics and the unsaved warning.
+function rescale(depthScale:number|undefined,photoPoints:Float32Array|undefined){
+  if(source==='live'){
+    clearTimeout(photoStartupTimer)
+    photoPhase()
+    camera?.dispose()
+    camera=undefined
+    $('overlay').hidden=true
+    viewer.setLive(false)
+    if(capture){
+      capture.info.diagnostics=report()
+      setSections(capture)
+    }
+    unsaved=true
+  }
+  begin('replay',false,depthScale,photoPoints)
 }
 async function tickReplay(){
   if(!running || !worker)return
@@ -436,7 +455,7 @@ function received(r:Result){
     tickReplay()
   }
 }
-function begin(type:typeof source,initial=false,depthScale?:number){
+function begin(type:typeof source,initial=false,depthScale?:number,photoPoints?:Float32Array){
   worker?.terminate()
   const active=new Worker(new URL('./worker.js?v='+buildId,import.meta.url),{type:'module'})
   worker=active
@@ -449,7 +468,8 @@ function begin(type:typeof source,initial=false,depthScale?:number){
       return
     }
     if('scaled' in e.data){
-      if(e.data.scaled)begin('replay',false,e.data.scaled)
+      const points:Float32Array|undefined=e.data.points?.length?e.data.points:undefined
+      if(e.data.scaled || points)rescale(e.data.scaled,points)
       else finish()
       return
     }
@@ -467,7 +487,7 @@ function begin(type:typeof source,initial=false,depthScale?:number){
   }
   active.onerror=e=>{if(worker===active)stop('Reconstruction failed. '+e.message)}
   source=type
-  options={cell:initial ? .015 : Number(input('resolution').value),maxDepth:Number(input('distance').value),robust:input('algorithm').value!=='simple',consistency:input('algorithm').value==='robust',depthScale}
+  options={cell:initial ? .015 : Number(input('resolution').value),maxDepth:Number(input('distance').value),robust:input('algorithm').value!=='simple',consistency:input('algorithm').value==='robust',depthScale,photoPoints}
   replayRange=undefined
   if(type!=='replay')worker.postMessage({start:options,live:type==='live'})
   closeUp=refining=false
@@ -495,9 +515,11 @@ function begin(type:typeof source,initial=false,depthScale?:number){
     capture=undefined
     input('loop').checked=false
   }
-  if(type==='live' && testMode()!=='off'){
+  // Every scan records depth, poses and photos: the photos check the depth
+  // scale at the end (concluded) and the ZIP replays the scan.
+  if(type==='live'){
     capture=new Recording({options,build:buildId,version,previousPhotoPhase:previousPhase??undefined,created:new Date().toISOString(),browser:navigator.userAgent,
-      depthType:(session as XRSession & {depthType?:string}).depthType,requestedColor:testMode()==='rgb',
+      depthType:(session as XRSession & {depthType?:string}).depthType,requestedColor:true,
       interruptions:[],truncated:false})
     if(camera){
       const live=capture
@@ -585,13 +607,10 @@ function xrFrame(time:number,frame:XRFrame,pose:XRViewerPose|null|undefined){
   sent=performance.now()
   worker!.postMessage({frame:f},[f.depth.buffer])
 }
-viewer.renderer.setAnimationLoop((time,frame)=>{
-  if(camera)return // Photo sessions use their own XRWebGLLayer and XR callback.
-  if(frame && session && referenceSpace){
-    try{xrFrame(time,frame,frame.getViewerPose(referenceSpace))}
-    catch(e){captureFailed('Capture interrupted. '+String(e))}
-  }
-  viewer.draw()
+// Scans draw through the camera recorder's XRWebGLLayer and XR callback
+// (photoFrame); the page loop only draws the viewer outside AR.
+viewer.renderer.setAnimationLoop(()=>{
+  if(!camera)viewer.draw()
 })
 function photoFrame(time:number,frame:XRFrame){
   if(!running||!session||!camera||!referenceSpace)return
@@ -613,28 +632,21 @@ async function record(){
     return
   }
   disable('record')
-  const photos=testMode()==='rgb'
-  if(photos)photoPhase('Requesting camera and depth session')
+  photoPhase('Requesting camera and depth session')
   try{
     const xr=await navigator.xr.requestSession('immersive-ar',{
-      requiredFeatures:['depth-sensing','dom-overlay',...(photos?['camera-access']:[])],
+      requiredFeatures:['depth-sensing','dom-overlay','camera-access'],
       domOverlay:{root:$('overlay')},
       depthSensing:{usagePreference:['cpu-optimized'],dataFormatPreference:['luminance-alpha','float32']}
     })
     $('overlay').hidden=false
     session=xr
-    if(photos){
-      photoPhase('Preparing base layer')
-      const gl=viewer.renderer.getContext()
-      await gl.makeXRCompatible()
-      referenceSpace=await xr.requestReferenceSpace('local')
-      camera=new CameraRecorder(xr,gl)
-      photoPhase('Waiting for first depth frame')
-    }else{
-      viewer.renderer.xr.enabled=true
-      await viewer.renderer.xr.setSession(xr)
-      referenceSpace=viewer.renderer.xr.getReferenceSpace()??undefined
-    }
+    photoPhase('Preparing base layer')
+    const gl=viewer.renderer.getContext()
+    await gl.makeXRCompatible()
+    referenceSpace=await xr.requestReferenceSpace('local')
+    camera=new CameraRecorder(xr,gl)
+    photoPhase('Waiting for first depth frame')
     if(!referenceSpace || xr.depthUsage!=='cpu-optimized')throw Error('CPU depth is unavailable.')
     xr.addEventListener('end',()=>{
       session=undefined
@@ -645,15 +657,13 @@ async function record(){
     referenceSpace.addEventListener('reset',()=>interrupt('reference space reset'))
     xr.addEventListener('visibilitychange',()=>{if(xr.visibilityState!=='visible')interrupt('hidden')})
     begin('live')
-    if(photos){
-      photoStartupTimer=window.setTimeout(()=>{
-        if(session===xr && running && !capture?.images)captureFailed('No camera and depth pair received within 12 seconds.')
-      },12000)
-      xr.requestAnimationFrame(photoFrame)
-    }
+    photoStartupTimer=window.setTimeout(()=>{
+      if(session===xr && running && !capture?.images)captureFailed('No camera and depth pair received within 12 seconds.')
+    },12000)
+    xr.requestAnimationFrame(photoFrame)
   }catch(e){
     if(session)await session.end().catch(()=>{})
-    if(photos)photoPhase()
+    photoPhase()
     camera?.dispose()
     camera=undefined
     referenceSpace=undefined
@@ -661,7 +671,7 @@ async function record(){
     viewer.renderer.xr.enabled=false
     $('overlay').hidden=true
     const denied=e instanceof DOMException && ['SecurityError','NotAllowedError'].includes(e.name)
-    const requirements=photos?'Photo mode requires camera access, CPU depth and the AR overlay.':'This mode requires CPU depth and the AR overlay.'
+    const requirements='Scanning requires camera access, CPU depth and the AR overlay.'
     message(denied?'AR permission required':'Could not start AR',requirements+' '+String(e))
   }finally{disable('record',false)}
 }

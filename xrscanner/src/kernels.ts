@@ -22,6 +22,7 @@ export interface Exports {
   voxel_miss(tables:number,block:number,i:number,clearance:number,multi:number,stableVariance:number):number
   render_depth(positions:number,triangles:number,mvp:number,width:number,height:number,out:number,from:number,to:number):void
   scale_score(pair:number,scales:number,count:number,out:number):void
+  mvs_splat(view:number,points:number,n:number,depth:number,zbuf:number,tol:number):number
 }
 
 const maxPages=16384 // 1 GiB, the module's declared maximum

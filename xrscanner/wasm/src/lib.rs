@@ -1065,3 +1065,98 @@ pub unsafe extern "C" fn scale_score(pair: usize, scales: usize, ns: usize, out:
         st::<f64>(out + 16 * k + 8, textured);
     }
 }
+
+// ---------------------------------------------------------------------------
+// Multi-view stereo from the photos runs on the GPU (src/mvs.ts); only the
+// per-frame correction with its points is a kernel.
+
+/// Correct one depth frame with photo points (src/mvs.ts): splat the world
+/// points (SoA x[], y[], z[] f32) into a z-buffer at the frame's pixels and
+/// replace the frame's depth where a point lies more than `tol` of the depth
+/// in front of it. Pixels without depth stay empty: filling them let photo
+/// points alone start the map in sensor startup frames, before tracking
+/// settled. `view`: world to camera
+/// [16], projection [16], UV [16] (f64), width, height. `zbuf` is w × h f32
+/// scratch. Returns the replaced pixel count.
+#[no_mangle]
+pub unsafe extern "C" fn mvs_splat(view: usize, xs: usize, n: usize, depth: usize, zbuf: usize, tol: f64) -> u32 {
+    let e = |k: usize| ld::<f64>(view + 8 * k);
+    let m: [f64; 16] = core::array::from_fn(|k| e(k));
+    let (p0, p1, p4, p5, p8, p9) = (e(16), e(17), e(20), e(21), e(24), e(25));
+    let (u0, u1, u4, u5, u12, u13) = (e(32), e(33), e(36), e(37), e(44), e(45));
+    let w = e(48) as usize;
+    let h = e(49) as usize;
+    let (wf, hf) = (w as f64, h as f64);
+    core::ptr::write_bytes(zbuf as *mut u8, 0, 4 * w * h);
+    // Four points per step, projected in f32 (SoA input): the pixel index
+    // needs no more than f32's 24 bits. Pixel x = ax·u' + ... is folded into
+    // one affine map from the projected point per axis.
+    let (ys, zs) = (xs + 4 * n, xs + 8 * n);
+    let sp = |v: f64| f32x4_splat(v as f32);
+    let (m0, m1, m2, m4, m5, m6) = (sp(m[0]), sp(m[1]), sp(m[2]), sp(m[4]), sp(m[5]), sp(m[6]));
+    let (m8, m9, m10, m12, m13, m14) = (sp(m[8]), sp(m[9]), sp(m[10]), sp(m[12]), sp(m[13]), sp(m[14]));
+    // u = 0.5 + 0.5·(p0 cx + p4 cy)/-cz - 0.5 p8, v = 0.5 - 0.5·(p1 cx + p5 cy)/-cz + 0.5 p9
+    // pi = (u·u0 + v·u4 + u12)·w, pj = (u·u1 + v·u5 + u13)·h
+    let (ub, vb) = (0.5 - 0.5 * p8, 0.5 + 0.5 * p9);
+    let ix = sp(0.5 * wf * u0);
+    let iy = sp(-0.5 * wf * u4);
+    let ic = sp(wf * (ub * u0 + vb * u4 + u12));
+    let jx = sp(0.5 * hf * u1);
+    let jy = sp(-0.5 * hf * u5);
+    let jc = sp(hf * (ub * u1 + vb * u5 + u13));
+    let (q0, q4, q1, q5) = (sp(p0), sp(p4), sp(p1), sp(p5));
+    let (wv, hv, zero, near) = (sp(wf), sp(hf), f32x4_splat(0.0), f32x4_splat(-0.3));
+    let mut k = 0usize;
+    while k < n {
+        let k4 = if k + 4 <= n { k } else if n >= 4 { n - 4 } else { 0 };
+        let (x, y, z) = if n >= 4 {
+            (v128_load((xs + 4 * k4) as *const v128), v128_load((ys + 4 * k4) as *const v128), v128_load((zs + 4 * k4) as *const v128))
+        } else {
+            let g = |base: usize, l: usize| if l < n { ld::<f32>(base + 4 * l) } else { 0.0 };
+            (f32x4(g(xs, 0), g(xs, 1), g(xs, 2), g(xs, 3)), f32x4(g(ys, 0), g(ys, 1), g(ys, 2), g(ys, 3)), f32x4(g(zs, 0), g(zs, 1), g(zs, 2), g(zs, 3)))
+        };
+        let cx = f32x4_add(f32x4_add(f32x4_mul(m0, x), f32x4_mul(m4, y)), f32x4_add(f32x4_mul(m8, z), m12));
+        let cy = f32x4_add(f32x4_add(f32x4_mul(m1, x), f32x4_mul(m5, y)), f32x4_add(f32x4_mul(m9, z), m13));
+        let cz = f32x4_add(f32x4_add(f32x4_mul(m2, x), f32x4_mul(m6, y)), f32x4_add(f32x4_mul(m10, z), m14));
+        let front = f32x4_lt(cz, near);
+        let d = f32x4_neg(cz);
+        let inv = f32x4_div(f32x4_splat(1.0), d);
+        let pu = f32x4_mul(f32x4_add(f32x4_mul(q0, cx), f32x4_mul(q4, cy)), inv);
+        let pv = f32x4_mul(f32x4_add(f32x4_mul(q1, cx), f32x4_mul(q5, cy)), inv);
+        let pi = f32x4_add(f32x4_add(f32x4_mul(ix, pu), f32x4_mul(iy, pv)), ic);
+        let pj = f32x4_add(f32x4_add(f32x4_mul(jx, pu), f32x4_mul(jy, pv)), jc);
+        let inside = v128_and(v128_and(f32x4_ge(pi, zero), f32x4_ge(pj, zero)), v128_and(f32x4_lt(pi, wv), f32x4_lt(pj, hv)));
+        let mask = i32x4_bitmask(v128_and(front, inside));
+        if mask != 0 {
+            let idx = i32x4_add(i32x4_mul(i32x4_trunc_sat_f32x4(pj), i32x4_splat(w as i32)), i32x4_trunc_sat_f32x4(pi));
+            let ids = [i32x4_extract_lane::<0>(idx), i32x4_extract_lane::<1>(idx), i32x4_extract_lane::<2>(idx), i32x4_extract_lane::<3>(idx)];
+            let ds = [f32x4_extract_lane::<0>(d), f32x4_extract_lane::<1>(d), f32x4_extract_lane::<2>(d), f32x4_extract_lane::<3>(d)];
+            // Lanes already handled by the previous step (overlapping tail) or past n are skipped.
+            let first = k - k4;
+            for l in first..4usize {
+                if mask & (1 << l) == 0 || k4 + l >= n {
+                    continue;
+                }
+                let p = zbuf + 4 * ids[l] as usize;
+                let zb = ld::<f32>(p);
+                if zb == 0.0 || ds[l] < zb {
+                    st::<f32>(p, ds[l]);
+                }
+            }
+        }
+        k = k4 + 4;
+    }
+    let mut replaced = 0u32;
+    for i in 0..w * h {
+        let zb = ld::<f32>(zbuf + 4 * i) as f64;
+        if zb == 0.0 {
+            continue;
+        }
+        let d = ld::<f32>(depth + 4 * i) as f64;
+        if d > 0.0 && zb < d * (1.0 - tol) {
+            st::<f32>(depth + 4 * i, zb as f32);
+            replaced += 1;
+        }
+    }
+    replaced
+}

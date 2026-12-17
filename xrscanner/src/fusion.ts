@@ -7,6 +7,7 @@ import {detectDetail,detailMesh} from './detail.ts'
 import {learnAppearance} from './appearance.ts'
 import {closeRange,textureHeight,type Reference} from './reference.ts'
 import {photoScale} from './scale.ts'
+import {photoPoints,correctDepth} from './mvs.ts'
 import {Heap,JOB_INTEGRATE,JOB_MESH,meshScratchBytes,BLOCK_BYTES,TABLE_TRI,TABLE_TRICORNERS,TABLE_PARTIAL,TABLE_OWNER,TABLE_SAMPLE,TABLE_AFFECTED,
   TABLE_EDGES,TABLE_CORNERS,TABLE_BYTES} from './kernels.ts'
 
@@ -97,7 +98,7 @@ class Block {
   // The kernels' evidence rules for one voxel, for tests.
   observeFree(i:number,x:number,y:number,z:number){return this.heap.kernels.voxel_observe_free(this.tables,this.addr,i,x,y,z)}
   observeSurface(i:number){this.heap.kernels.voxel_observe_surface(this.addr,i)}
-  miss(i:number,clearance:number,multi:boolean){return this.heap.kernels.voxel_miss(this.tables,this.addr,i,clearance,multi?1:0,.015**2)}
+  miss(i:number,clearance:number,multi:boolean,stable=.015**2){return this.heap.kernels.voxel_miss(this.tables,this.addr,i,clearance,multi?1:0,stable)}
 }
 export interface Patch {
   id:number
@@ -129,17 +130,24 @@ export interface Options {
   // Factor for every depth measurement, learned from photos for a whole
   // recording (scale.ts photoScale, a second pass). 1 when absent.
   depthScale?:number
+  // World points the photos place in front of the first pass's mesh (SoA,
+  // mvs.ts photoPoints, a second pass). Each depth map is corrected with them.
+  photoPoints?:Float32Array
 }
 const inside=(d:number,far:number)=>d>=.3 && d<=far
 
 // Reject isolated spikes and smooth only continuous regions. Keep unknown
 // samples unknown and preserve discontinuities at silhouettes and doorways.
+// Tolerances here are shares of the depth: motion-stereo error grows with
+// distance, and a floor in centimeters would mean a different test at 30 cm
+// than at 3 m. Removing the old floors (3.5 and 1.5 cm) was neutral on the
+// recordings (explained -0.002, NCC -0.001 summed, 2026-12-17).
 function smooth(depth:Float32Array,w:number,h:number){
   const out=depth.slice()
   for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
     const i=y*w+x,d=depth[i]
     if(!d)continue
-    const tolerance=Math.max(.035,d*.025)
+    const tolerance=.025*d
     let sum=0,n=0
     for(let j=i-w;j<=i+w;j+=w)for(let k=j-1;k<=j+1;k++){
       if(Math.abs(depth[k]-d)<tolerance){sum+=depth[k];n++}
@@ -155,7 +163,7 @@ function smooth(depth:Float32Array,w:number,h:number){
 // with background on both sides is a local minimum, not a transition.
 function mixedDepth(a:Float32Array,i:number,w:number,d:number){
   if(i<2*w || i>=a.length-2*w || i%w<2 || i%w>=w-2)return false
-  const tol=Math.max(.015,.02*d)
+  const tol=.02*d
   return straddles(a[i-2],a[i+2],d,tol) || straddles(a[i-2*w],a[i+2*w],d,tol)
 }
 
@@ -175,12 +183,12 @@ function nearestDepth(a:Float32Array,i:number,w:number,far:number){
 }
 
 function matchesBackground(d:number,z:number,far:number){
-  return inside(d,far) && Math.abs(d-z)<.015 ? 1 : 0
+  return inside(d,far) && Math.abs(d-z)<.02*z ? 1 : 0
 }
 
 // Keep unmasked history so that a genuine disocclusion or a moved object
 // can quickly earn support, even if its first observations were disputed.
-function checkVisibility(view:View,depth:Float32Array,history:View[],far:number,confirmed:Uint8Array,clearTo:Float32Array,planar?:Uint8Array){
+function checkVisibility(view:View,depth:Float32Array,history:View[],far:number,cell:number,confirmed:Uint8Array,clearTo:Float32Array,planar?:Uint8Array){
   if(history.length<2)return 0
   const p=new Vector3(),q=new Vector3()
   const origins=history.map(prev=>view.origin.clone().applyMatrix4(prev.toCamera))
@@ -207,13 +215,15 @@ function checkVisibility(view:View,depth:Float32Array,history:View[],far:number,
       const {depth:a,width:b}=prev.f
       const z=a[k]
       if(!inside(z,far))continue
-      const tol=Math.max(.04,.03*z)
+      // Agreement within 3 % of the depth, and never below two cells: the
+      // map cannot place a surface closer than its own grid.
+      const tol=Math.max(2*cell,.03*z)
       const error=z+q.z
       if(error>tol){
         // A prior ray passed through the proposed foreground into free space.
         clear++
       }else if(Math.abs(error)<tol){
-        if(j===0 && Math.abs(error)<.015)repeat=true
+        if(j===0 && Math.abs(error)<.02*z)repeat=true
         if(++agree>=2)break
       }else if(error < -tol && k>=b && k<a.length-b && k%b!==0 && k%b!==b-1){
         // A reprojected background point can land one pixel inside a
@@ -412,6 +422,14 @@ export class Fusion {
   photoScale(positions:Float32Array,photos:Reference[]){
     return photoScale(positions,photos,this.heap)
   }
+  // Points the photos place well in front of the fused mesh (mvs.ts, on the
+  // GPU): more than three times this recording's learned relative depth
+  // noise.
+  async photoPoints(positions:Float32Array,photos:Reference[]){
+    const noise=this.relativeNoise()
+    if(noise===undefined)return
+    return photoPoints(positions,photos,3*noise,this.heap)
+  }
   refine(given?:Reference[]){
     const scale=this.options.depthScale
     const photos=!given?this.photos:scale!==undefined && scale!==1?given.map(f=>scaleDepth(f,scale)):given
@@ -543,6 +561,7 @@ export class Fusion {
     if(this.full)return result('limit')
     if(!validFrame(f))return result('invalid')
     if(this.options.depthScale!==undefined && this.options.depthScale!==1)f=scaleDepth(f,this.options.depthScale)
+    if(this.options.photoPoints?.length)f=correctDepth(f,this.options.photoPoints,this.heap)
     const original=f,rawDepth=f.depth
     let view=new View(f)
     center=view.center()
@@ -563,10 +582,11 @@ export class Fusion {
       f={...f,depth:filtered.depth}
       view=new View(f)
     }
-    // Narrow the fusion band on coarse grids, but preserve the full 2.5
-    // cells on fine grids where thin structures have little support.
+    // The fusion band is two cells, widened below where the learned depth
+    // noise is wider (bandAt). It used to keep a 4 cm floor, which only
+    // acted on grids finer than 2 cm: the noise term covers that case.
     const size=cell*side
-    const fixedBand=multi?Math.min(cell*2.5,Math.max(cell*2,.04)):cell*2.5
+    const fixedBand=multi?cell*2:cell*2.5
     // Widen the band to one measured noise width where the depth is that
     // noisy. Never narrow it: thin structures need the grid-based band.
     const noise=multi?this.relativeNoise():undefined
@@ -631,7 +651,7 @@ export class Fusion {
     const confirmed=multi?new Uint8Array(depth.length):undefined
     const clearTo=multi?new Float32Array(depth.length):undefined
     if(confirmed && clearTo){
-      vetoed=checkVisibility(view,depth,this.history,maxDepth,confirmed,clearTo,labels)
+      vetoed=checkVisibility(view,depth,this.history,maxDepth,cell,confirmed,clearTo,labels)
       // Always keep two consecutive views to check short-lived errors.
       // Beyond that pair, retain older viewpoints at least 18 cm apart
       // so a slow pass doesn't immediately overwrite the earlier angle.
@@ -724,7 +744,7 @@ export class Fusion {
     params[48]=w;params[49]=h;params[50]=cell;params[51]=size;params[52]=maxDepth;params[53]=fixedBand
     params[54]=noise??NaN;params[55]=robust?1:0;params[56]=multi?1:0
     params[57]=view.origin.x;params[58]=view.origin.y;params[59]=view.origin.z
-    params[60]=clearTo?1:0;params[61]=labels?1:0;params[62]=.015**2
+    params[60]=clearTo?1:0;params[61]=labels?1:0;params[62]=(.75*cell)**2
     new Float32Array(buffer,D,n).set(depth)
     if(clearTo)new Float32Array(buffer,C,n).set(clearTo)
     if(confirmed)new Uint8Array(buffer,K,n).set(confirmed)

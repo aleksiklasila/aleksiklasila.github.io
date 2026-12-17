@@ -10,7 +10,7 @@ useHelpers(()=>new Worker(new URL('./helper.js?v='+__SCANNER_BUILD__,import.meta
   Math.max(0,Math.min(4,(navigator.hardwareConcurrency||4)-3)))
 
 let map:Fusion
-self.onmessage=({data}:{data:{start?:Options,live?:boolean,references?:Frame[],photos?:Reference[],refine?:boolean,scale?:Float32Array,frame?:Frame,demo?:number,interrupt?:boolean}})=>{
+self.onmessage=async({data}:{data:{start?:Options,live?:boolean,references?:Frame[],photos?:Reference[],refine?:boolean,scale?:Float32Array,frame?:Frame,demo?:number,interrupt?:boolean}})=>{
   if(data.start){map=new Fusion(data.start,data.references,data.live,data.photos);return}
   if(data.refine){
     const detail=map.refine(data.photos)
@@ -19,7 +19,8 @@ self.onmessage=({data}:{data:{start?:Options,live?:boolean,references?:Frame[],p
     return
   }
   if(data.scale){
-    self.postMessage({scaled:map.photoScale(data.scale,data.photos??[])?.scale,build:__SCANNER_BUILD__})
+    const photos=data.photos??[],scaled=map.photoScale(data.scale,photos)?.scale,points=await map.photoPoints(data.scale,photos)
+    self.postMessage({scaled,points,build:__SCANNER_BUILD__},{transfer:points?[points.buffer]:[]})
     return
   }
   if(data.interrupt){map.interrupt();return}

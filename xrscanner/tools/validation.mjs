@@ -200,7 +200,7 @@ export function evaluateConsistency(patches,photos,scored){
   }
   const ordered=[...photos].sort((a,b)=>a.id-b.id)
   const p=new Vector3()
-  let pairs=0,textured=0,explained=0
+  let pairs=0,textured=0,explained=0,partial=0
   for(const item of scored){
     const a=prepared(item),{w,h}=a
     // Neighbors in time on each side with parallax of about six degrees
@@ -237,10 +237,21 @@ export function evaluateConsistency(patches,photos,scored){
       const r=3
       for(let v=r;v<h-r;v+=2)for(let u=r;u<w-r;u+=2){
         let n=0,sa=0,sb=0,saa=0,sbb=0,sab=0,ok=true
+        let pn=0,pa=0,pb=0,paa=0,pbb=0,pab=0
         for(let dv=-r;dv<=r;dv++)for(let du=-r;du<=r;du++){
           const i=u+du+(v+dv)*w,x=a.L[i],y=warped[i]
           if(y<0)ok=false
+          else{pn++;pa+=x;paa+=x*x;pb+=y;pbb+=y*y;pab+=x*y}
           n++;sa+=x;saa+=x*x;sb+=y;sbb+=y*y;sab+=x*y
+        }
+        // The partial share also scores a window that only half warps, over
+        // the pixels that do. A whole-window rule scores every window across
+        // a depth edge zero, so it rewards missing thin foreground geometry
+        // such as stool legs: without them the window warps through to the
+        // background (2026-12-17, photo points).
+        if(saa*n-sa*sa>=n*n*25 && pn>=25){
+          const pva=paa*pn-pa*pa,pvb=pbb*pn-pb*pb
+          if(pva>=pn*pn*25 && pvb>=pn*pn*25)partial+=Math.max(0,(pab*pn-pa*pb)/Math.sqrt(pva*pvb))
         }
         const va=saa*n-sa*sa
         // Textureless windows say nothing about geometry.
@@ -262,6 +273,6 @@ export function evaluateConsistency(patches,photos,scored){
   const q=t=>+values[Math.floor(t*(values.length-1))].toFixed(3)
   // The median rises when geometry is missing where photos are hard to
   // match. The explained share does not: missing geometry scores zero.
-  return {pairs,windows:values.length,median:q(.5),p25:q(.25),explained:+(explained/textured).toFixed(3),
+  return {pairs,windows:values.length,median:q(.5),p25:q(.25),explained:+(explained/textured).toFixed(3),partial:+(partial/textured).toFixed(4),
     over08Pct:+(100*values.filter(x=>x>.8).length/values.length).toFixed(2)}
 }
