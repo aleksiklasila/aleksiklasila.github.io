@@ -1,5 +1,6 @@
 import {Vector3} from 'three'
 import {View,type Frame} from './frame.ts'
+import {Heap,JOB_SNAP} from './kernels.ts'
 
 // Outward unit normal and signed distance from the world origin.
 export type Surface={normal:number[],offset:number,tolerance:number,tiles:Set<number>}
@@ -157,29 +158,41 @@ export function estimateSurfaces(frames:Frame[],far:number,weak?:Surface[]){
   return planes
 }
 
-export function constrainSurfaces(view:View,planes:Surface[],far:number,labels?:Uint8Array){
+// Snap each pixel whose stencil normal faces a fitted plane onto the nearest
+// plane within its tolerance, on tiles seen from several views. Behind a
+// large noisy patch a grazing ray can falsely extend the surface, which the
+// tile test limits. Kernel snap_planes (row bands) in wasm/src/lib.rs.
+const sortedTiles=new WeakMap<Set<number>,Int32Array>()
+export function constrainSurfaces(view:View,planes:Surface[],far:number,heap:Heap,labels?:Uint8Array){
   if(!planes.length)return view
-  const depth=view.f.depth.slice()
-  const targets=planes.map(({normal,offset,tolerance,tiles},index)=>{
+  const {depth,width:w,height:h}=view.f,n=depth.length,np=planes.length
+  const r=Math.max(1,Math.round(Math.min(w,h)/32))
+  const tiles=planes.map(p=>{
+    let t=sortedTiles.get(p.tiles)
+    if(!t){t=Int32Array.from(p.tiles).sort();sortedTiles.set(p.tiles,t)}
+    return t
+  })
+  const line=(x:number)=>Math.ceil(x/64)*64
+  // Allocate first: an allocation can grow the memory.
+  const R=heap.space('snap-record',8*(16+8*np)),X=heap.space('snap-x',4*n),Y=heap.space('snap-y',4*n),Z=heap.space('snap-z',4*n),D=heap.space('snap-in',4*n),
+    O=heap.space('snap-out',4*n),L=heap.space('snap-labels',labels?n:1),T=heap.space('snap-tiles',tiles.reduce((x,t)=>x+line(4*t.length),0))
+  new Float32Array(heap.buffer,D,n).set(depth)
+  view.pointsInto(heap,D,X,Y,Z)
+  const buffer=heap.buffer,rec=new Float64Array(buffer,R,16+8*np)
+  new Float32Array(buffer,O,n).set(depth)
+  if(labels)new Uint8Array(buffer,L,n).fill(0)
+  const o=view.origin
+  rec.set([n,w,h,far,r,o.x,o.y,o.z,np,X,D,O,labels?L:0,Y,Z])
+  let at=T
+  for(const [k,{normal,offset,tolerance}] of planes.entries()){
     const axis=new Vector3().fromArray(normal)
-    return {axis,offset,tolerance,tiles,distance:offset-axis.dot(view.origin),label:index+1}
-  })
-  surfaces(view,far,1,(p,n,i)=>{
-    let best=Infinity
-    for(const {axis,offset,distance,label,tolerance,tiles} of targets){
-      if(distance<.12 || axis.dot(n)<.8)continue
-      const error=axis.dot(p)-offset
-      // Behind a large noisy patch a grazing ray can falsely extend the
-      // surface. Limit corrections to tiles seen from multiple views.
-      const limit=axis.y && error>0 && tolerance>.08?tolerance*1.6:tolerance
-      if(Math.abs(error)>=best || Math.abs(error)>limit || !tiles.has(tile(axis,p)))continue
-      const d=view.f.depth[i]*distance/(distance+error)
-      if(d>=.3 && d<=far && Math.abs(d-view.f.depth[i])<Math.min(.3,2*tolerance)){
-        best=Math.abs(error)
-        depth[i]=d
-        if(labels)labels[i]=label
-      }
-    }
-  })
-  return new View({...view.f,depth})
+    new Int32Array(buffer,at,tiles[k].length).set(tiles[k])
+    rec.set([normal[0],normal[1],normal[2],offset,tolerance,offset-axis.dot(o),at,tiles[k].length],16+8*k)
+    at+=line(4*tiles[k].length)
+  }
+  // One row band per thread; bands share at most a cache line at each seam.
+  const band=Math.ceil(h/heap.threads),chunks=Math.ceil(h/band)
+  heap.parallel(JOB_SNAP,[chunks,R,band],chunks)
+  if(labels)labels.set(new Uint8Array(buffer,L,n))
+  return new View({...view.f,depth:new Float32Array(buffer,O,n).slice()})
 }

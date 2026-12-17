@@ -304,9 +304,31 @@ function stop(reason?:string){
     running=false
     endMessage=reason
     session.end().catch(()=>{if(session)message('Exit AR','Close the AR session using the browser controls.')})
+  }else if(worker && running && !refining && (!reason || reason==='Replay stopped')){
+    const active=worker
+    running=false
+    void flushMesh(active).then(()=>{if(worker===active)finish(reason)})
   }else finish(reason)
 }
 let endMessage:string|undefined
+// The worker meshes on a display cadence (worker.ts): ask it to mesh the
+// remaining changed blocks before the mesh is refined, rescaled or kept.
+let flushed:(()=>void)|undefined
+function flushMesh(active:Worker){
+  return new Promise<void>(resolve=>{flushed=resolve;active.postMessage({flush:true})})
+}
+function applyPatches(r:Result){
+  if(source==='live' && lost){
+    for(const patch of r.patches)pending.set(patch.id,patch)
+    return
+  }
+  for(const patch of r.patches){
+    if(patch.positions.length)map.set(patch.id,patch)
+    else map.delete(patch.id)
+  }
+  if(r.patches.length)viewer.update(r.patches)
+  if(result)result.triangles=r.triangles
+}
 async function refine(active:Worker){
   if(!options.consistency || !result?.triangles || endMessage || pending.size || lost ||
       source==='replay' && !closeUp){concluded(active);return}
@@ -373,8 +395,12 @@ async function tickReplay(){
   if(frameIndex===count){
     if(source==='replay' && input('loop').checked){
       window.setTimeout(()=>{if(worker===active && running)begin('replay')},500)
-    }else if(source==='replay')await refine(active)
-    else finish()
+    }else{
+      await flushMesh(active)
+      if(worker!==active)return
+      if(source==='replay')await refine(active)
+      else finish()
+    }
     return
   }
   try{
@@ -471,6 +497,13 @@ function begin(type:typeof source,initial=false,depthScale?:number,photoPoints?:
       const points:Float32Array|undefined=e.data.points?.length?e.data.points:undefined
       if(e.data.scaled || points)rescale(e.data.scaled,points)
       else finish()
+      return
+    }
+    if(e.data.flushed){
+      applyPatches(e.data)
+      const resolve=flushed
+      flushed=undefined
+      resolve?.()
       return
     }
     if(e.data.done){
@@ -651,7 +684,8 @@ async function record(){
     xr.addEventListener('end',()=>{
       session=undefined
       referenceSpace=undefined
-      if(worker && !refining)void refine(worker)
+      const active=worker
+      if(active && !refining)void flushMesh(active).then(()=>{if(worker===active)void refine(active)})
       else finish(endMessage)
     },{once:true})
     referenceSpace.addEventListener('reset',()=>interrupt('reference space reset'))

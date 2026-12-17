@@ -5,6 +5,7 @@ import {View} from '../src/frame.ts'
 import {Fusion} from '../src/fusion.ts'
 import {sections,planReplay,filterForeground} from '../src/sections.ts'
 import {estimateSurfaces,constrainSurfaces} from '../src/surfaces.ts'
+import {Heap} from '../src/kernels.ts'
 
 const wall=[-2,-2,-2.05,2,2,-2]
 const scan=(x,time=0)=>simulate([x,0,0],[x,0,-1],[wall],time,80,64,0)
@@ -66,7 +67,7 @@ test('room fit levels a distorted hallway without inventing depth across a door'
   assert.equal(sides.length,2)
   assert.ok(Math.abs(sides[0].offset+sides[1].offset-1.6)<.04)
   const original=frames[0].depth.slice()
-  const adjusted=constrainSurfaces(new View(frames[0]),planes,3)
+  const adjusted=constrainSurfaces(new View(frames[0]),planes,3,new Heap(false))
   assert.deepEqual(frames[0].depth,original)
   assert.ok(adjusted.f.depth.every((d,i)=>original[i] || d===0))
   function reconstruct(planes){

@@ -15,7 +15,7 @@ import {createServer} from 'node:http'
 import {createReadStream} from 'node:fs'
 import {mkdtemp,readFile,rm,stat} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {join,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {build} from 'esbuild'
 
@@ -27,7 +27,7 @@ const chrome=process.env.CHROME??({
 
 export async function inBrowser(entry,input={},files={}){
   const {outputFiles}=await build({
-    entryPoints:{main:join(root,entry),helper:join(root,'src/helper.ts')},bundle:true,format:'esm',platform:'browser',
+    entryPoints:{main:resolve(root,entry),helper:join(root,'src/helper.ts')},bundle:true,format:'esm',platform:'browser',
     target:'es2022',write:false,outdir:'/out',sourcemap:'inline',logLevel:'error',
     define:{__SCANNER_BUILD__:'"browser-run"',__SCANNER_VERSION__:'"browser-run"'}
   })

@@ -15,13 +15,21 @@ export interface Exports {
   mesh(tables:number,blocks:number,ox:number,oy:number,oz:number,cell:number,partial:number,fitted:number,
     positions:number,stats:number):number
   points(view:number,depth:number,out:number):void
+  frame_points(record:number,depth:number,x:number,y:number,z:number,from:number,to:number):void
+  frame_smooth(source:number,out:number,width:number,height:number,from:number,to:number):void
+  frame_incidence(record:number,from:number,to:number):void
+  frame_blocks(record:number):number
+  frame_visit(record:number):number
+  align_check(record:number,from:number,to:number,out:number):void
   detail_field(grid:number,refs:number,nrefs:number,field:number,support:number,from:number,to:number):void
-  votes(view:number,depth:number,refs:number,nrefs:number,step:number,far:number,out:number,from:number,to:number):number
+  votes(x:number,y:number,z:number,depth:number,pixels:number,refs:number,nrefs:number,step:number,far:number,enough:number,out:number,from:number,to:number):number
   voxel_observe_free(tables:number,block:number,i:number,x:number,y:number,z:number):number
   voxel_observe_surface(block:number,i:number):void
   voxel_miss(tables:number,block:number,i:number,clearance:number,multi:number,stableVariance:number):number
+  vis_scale(record:number,view:number,scratch:number):void
+  visibility(record:number,from:number,to:number):number
+  snap_planes(record:number,from:number,to:number):void
   render_depth(positions:number,triangles:number,mvp:number,width:number,height:number,out:number,from:number,to:number):void
-  scale_score(pair:number,scales:number,count:number,out:number):void
   mvs_splat(view:number,points:number,n:number,depth:number,zbuf:number,tol:number):number
 }
 
@@ -85,7 +93,7 @@ const sharedAvailable=()=>typeof SharedArrayBuffer==='function' && (globalThis a
 // high bits and the next chunk in its low 20 bits, so a thread that is late
 // for one job can never claim a chunk of the next.
 export const CTL_GEN=0,CTL_NEXT=1,CTL_DONE=2,CTL_ARENA=3,CTL_WORDS=16
-export const JOB_INTEGRATE=1,JOB_VOTES=2,JOB_MESH=3,JOB_DETAIL=4,JOB_RENDER=5,JOB_SCALE=6
+export const JOB_INTEGRATE=1,JOB_VOTES=2,JOB_MESH=3,JOB_DETAIL=4,JOB_RENDER=5,JOB_VIS_SCALE=6,JOB_VIS=7,JOB_SNAP=8,JOB_POINTS=9,JOB_SMOOTH=10,JOB_INCIDENCE=11,JOB_ALIGN=12
 export const ARGS=32 // f64 job arguments after the control words
 
 export class Heap {
@@ -158,8 +166,13 @@ export class Heap {
       return
     }
     const ctl=new Int32Array(this.buffer,this.control,CTL_WORDS)
-    new Float64Array(this.buffer,this.control+CTL_WORDS*4,ARGS).set(args)
     const gen=this.generation=(this.generation+1)&4095
+    // A helper that woke late for the previous job may still be reading its
+    // arguments. Close that job's claims first (the new generation with every
+    // chunk taken), so such a helper can never claim a chunk with arguments
+    // torn between two jobs.
+    Atomics.store(ctl,CTL_NEXT,gen<<20|0xfffff)
+    new Float64Array(this.buffer,this.control+CTL_WORDS*4,ARGS).set(args)
     Atomics.store(ctl,CTL_DONE,0)
     Atomics.store(ctl,CTL_ARENA,arena)
     Atomics.store(ctl,CTL_NEXT,gen<<20)
@@ -197,18 +210,41 @@ export function runChunk(k:Exports,buffer:ArrayBuffer|SharedArrayBuffer,kind:num
     const [,t,P,D,C,K,L,I,S,T,n,O,size]=a,from=chunk*size,count=Math.min(size,n-from)
     if(count>0)k.integrate(t,P,D,C,K,L,I,S,T+20*from,count,O+from)
   }else if(kind===JOB_VOTES){
-    // view, depth, refs, nrefs, step, far, out, size
-    const [,V,D,R,n,step,far,O,size]=a
-    k.votes(V,D,R,n,step,far,O,chunk*size,(chunk+1)*size)
+    // x, y, z, depth, pixels, refs, nrefs, step, far, enough, out, measurements per chunk
+    const [,X,Y,Z,D,n,R,nr,step,far,enough,O,size]=a
+    k.votes(X,Y,Z,D,n,R,nr,step,far,enough,O,chunk*size,(chunk+1)*size)
   }else if(kind===JOB_RENDER){
     // positions, triangles, mvp, width, height, out, rows per chunk
     const [,V,n,M,w,h,O,rows]=a
     k.render_depth(V,n,M,w,h,O,chunk*rows,Math.min(h,(chunk+1)*rows))
-  }else if(kind===JOB_SCALE){
-    // pairs (64 f64 each), scales, scale count, out (2 f64 per scale per
-    // pair, each pair's outputs padded to whole cache lines: stride bytes)
-    const [,P,S,n,O,stride]=a
-    k.scale_score(P+512*chunk,S,n,O+stride*chunk)
+  }else if(kind===JOB_VIS_SCALE){
+    // record, scratch, scratch bytes per older view: one older view per chunk
+    const [,R,S,stride]=a
+    k.vis_scale(R,chunk,S+stride*chunk)
+  }else if(kind===JOB_POINTS){
+    // record, depth, x, y, z, pixels, pixels per band
+    const [,R,D,X,Y,Z,n,band]=a
+    k.frame_points(R,D,X,Y,Z,chunk*band,Math.min(n,(chunk+1)*band))
+  }else if(kind===JOB_SMOOTH){
+    // source, out, width, height, rows per band
+    const [,S,O,w,h,band]=a
+    k.frame_smooth(S,O,w,h,chunk*band,Math.min(h,(chunk+1)*band))
+  }else if(kind===JOB_INCIDENCE){
+    // record, height, rows per band
+    const [,R,h,band]=a
+    k.frame_incidence(R,chunk*band,Math.min(h,(chunk+1)*band))
+  }else if(kind===JOB_ALIGN){
+    // record, blocks, blocks per chunk, out (one cache line per chunk)
+    const [,R,n,per,O]=a
+    k.align_check(R,chunk*per,Math.min(n,(chunk+1)*per),O+64*chunk)
+  }else if(kind===JOB_SNAP){
+    // record, rows per band
+    const [,R,band]=a
+    k.snap_planes(R,chunk*band,(chunk+1)*band)
+  }else if(kind===JOB_VIS){
+    // record, pixels per band, out (one cache line per band)
+    const [,R,band,O]=a
+    new Uint32Array(buffer,O+64*chunk,1)[0]=k.visibility(R,chunk*band,(chunk+1)*band)
   }else if(kind===JOB_DETAIL){
     // grid, refs, count, field, support: one z-slice per chunk
     const [,G,R,n,F,S]=a

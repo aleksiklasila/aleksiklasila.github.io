@@ -28,28 +28,28 @@ export function sections(recording:Recording){
 // against it. Neither this test nor the section score uses the room size.
 // The kernel (wasm/src/lib.rs votes) runs in the given heap; reference depth
 // is copied into it once per view.
-function votes(heap:Heap,view:View,refs:View[],far:number,step:number,visit:(i:number,agree:number,clear:number)=>void){
+// enough > 0: a measurement may stop once that many views agree; its counts
+// are then partial (agree at least enough).
+function votes(heap:Heap,view:View,refs:View[],far:number,step:number,enough:number,visit:(i:number,agree:number,clear:number)=>void){
   const {depth}=view.f
   const others=refs.filter(v=>v.origin.distanceTo(view.origin)>.12)
   const depths=others.map(v=>heap.copy(v.f.depth))
-  const V=heap.space('vote-view',50*8),D=heap.space('vote-depth',depth.length*4),
-    R=heap.space('vote-refs',Math.max(1,others.length)*52*8),O=heap.space('vote-out',Math.ceil(depth.length/step)*4)
-  const buffer=heap.buffer,params=new Float64Array(buffer,V,50)
-  params.set(view.toViewUV.elements,0)
-  params.set(view.invProjection.elements,16)
-  params.set(view.toWorld.elements,32)
-  params[48]=view.f.width;params[49]=view.f.height
-  new Float32Array(buffer,D,depth.length).set(depth)
-  const records=new Float64Array(buffer,R,others.length*52)
+  const len=depth.length,X=heap.space('vote-x',len*4),Y=heap.space('vote-y',len*4),Z=heap.space('vote-z',len*4),D=heap.space('vote-depth',len*4),
+    R=heap.space('vote-refs',Math.max(1,others.length)*52*4),O=heap.space('vote-out',Math.ceil(len/step)*4+16)
+  new Float32Array(heap.buffer,D,len).set(depth)
+  view.pointsInto(heap,D,X,Y,Z)
+  const records=new Float32Array(heap.buffer,R,others.length*52)
   for(const [k,v] of others.entries()){
     records.set(v.toCamera.elements,k*52)
     records.set(v.f.projection,k*52+16)
     records.set(v.f.uv,k*52+32)
-    records[k*52+48]=v.f.width;records[k*52+49]=v.f.height;records[k*52+50]=depths[k]
+    records[k*52+48]=v.f.width;records[k*52+49]=v.f.height
+    new Uint32Array(heap.buffer,R+4*(k*52+50),1)[0]=depths[k]
   }
-  // Measurements are independent: split them between the threads.
-  const n=Math.ceil(depth.length/step),size=512,chunks=Math.ceil(n/size)
-  heap.parallel(JOB_VOTES,[chunks,V,D,R,others.length,step,far,O,size],chunks)
+  // Measurements are independent: split them between the threads, in
+  // chunks of whole cache lines of output.
+  const n=Math.ceil(len/step),size=512,chunks=Math.ceil(n/size)
+  heap.parallel(JOB_VOTES,[chunks,X,Y,Z,D,len,R,others.length,step,far,enough,O,size],chunks)
   const counts=new Uint16Array(heap.buffer,O,n*2)
   for(let k=0,i=0;k<n;k++,i+=step){
     if(!(depth[i]>=.3 && depth[i]<=far))continue
@@ -62,7 +62,7 @@ function votes(heap:Heap,view:View,refs:View[],far:number,step:number,visit:(i:n
 export function filterForeground(view:View,refs:View[],far:number,heap=new Heap()){
   const depth=view.f.depth.slice()
   let rejected=0
-  votes(heap,view,refs,far,1,(i,agree,clear)=>{
+  votes(heap,view,refs,far,1,3,(i,agree,clear)=>{
     if(clear>=3 && clear>2*agree && agree<3){depth[i]=0;rejected++}
   })
   return {depth,rejected}
@@ -74,7 +74,7 @@ function coverage(refs:View[],far:number){
   const bins=new Set<number>(),heap=new Heap(),p=new Vector3()
   for(const view of refs){
     const step=Math.max(1,Math.ceil(view.f.depth.length/1000)),{depth,width}=view.f
-    votes(heap,view,refs,far,step,(i,agree,clear)=>{
+    votes(heap,view,refs,far,step,0,(i,agree,clear)=>{
       if(agree>=2 && agree>=clear){
         view.point(i%width,Math.floor(i/width),depth[i],p)
         bins.add(Math.round(10*p.x)+2048*(Math.round(10*p.y)+2048*Math.round(10*p.z)))

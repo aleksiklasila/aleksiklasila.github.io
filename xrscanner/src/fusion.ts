@@ -1,4 +1,4 @@
-import {Vector3, Frustum, Sphere, Matrix4} from 'three'
+import {Vector3, Frustum, Matrix4} from 'three'
 import {triTable} from 'three/examples/jsm/objects/MarchingCubes.js'
 import {View, validFrame, type Frame} from './frame.ts'
 import {filterForeground} from './sections.ts'
@@ -8,7 +8,7 @@ import {learnAppearance} from './appearance.ts'
 import {closeRange,textureHeight,type Reference} from './reference.ts'
 import {photoScale} from './scale.ts'
 import {photoPoints,correctDepth} from './mvs.ts'
-import {Heap,JOB_INTEGRATE,JOB_MESH,meshScratchBytes,BLOCK_BYTES,TABLE_TRI,TABLE_TRICORNERS,TABLE_PARTIAL,TABLE_OWNER,TABLE_SAMPLE,TABLE_AFFECTED,
+import {Heap,JOB_INTEGRATE,JOB_MESH,JOB_VIS,JOB_VIS_SCALE,JOB_SMOOTH,JOB_INCIDENCE,JOB_ALIGN,meshScratchBytes,BLOCK_BYTES,TABLE_TRI,TABLE_TRICORNERS,TABLE_PARTIAL,TABLE_OWNER,TABLE_SAMPLE,TABLE_AFFECTED,
   TABLE_EDGES,TABLE_CORNERS,TABLE_BYTES} from './kernels.ts'
 
 const table=triTable as unknown as Int32Array
@@ -135,157 +135,67 @@ export interface Options {
   photoPoints?:Float32Array
 }
 const inside=(d:number,far:number)=>d>=.3 && d<=far
+// Distinct blocks one frame can touch, and the bits of its hash table.
+const blockHashBits=16,blockLimit=1<<15
 
-// Reject isolated spikes and smooth only continuous regions. Keep unknown
-// samples unknown and preserve discontinuities at silhouettes and doorways.
+// Reject isolated spikes and smooth only continuous regions (kernel
+// frame_smooth): the mean where all nine neighbors lie within 2.5 % of the
+// depth, zero where none but the pixel itself does. Keep unknown samples
+// unknown and preserve discontinuities at silhouettes and doorways.
 // Tolerances here are shares of the depth: motion-stereo error grows with
 // distance, and a floor in centimeters would mean a different test at 30 cm
 // than at 3 m. Removing the old floors (3.5 and 1.5 cm) was neutral on the
 // recordings (explained -0.002, NCC -0.001 summed, 2026-12-17).
-function smooth(depth:Float32Array,w:number,h:number){
-  const out=depth.slice()
-  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
-    const i=y*w+x,d=depth[i]
-    if(!d)continue
-    const tolerance=.025*d
-    let sum=0,n=0
-    for(let j=i-w;j<=i+w;j+=w)for(let k=j-1;k<=j+1;k++){
-      if(Math.abs(depth[k]-d)<tolerance){sum+=depth[k];n++}
-    }
-    if(n===9)out[i]=sum/n
-    if(n===1)out[i]=0
-  }
-  return out
-}
-
-// Depth smoothing can put a return between a rail and the background.
-// Check opposite sides of the pixel along the same axis. A thin rail
-// with background on both sides is a local minimum, not a transition.
-function mixedDepth(a:Float32Array,i:number,w:number,d:number){
-  if(i<2*w || i>=a.length-2*w || i%w<2 || i%w>=w-2)return false
-  const tol=.02*d
-  return straddles(a[i-2],a[i+2],d,tol) || straddles(a[i-2*w],a[i+2*w],d,tol)
-}
-
-function straddles(a:number,b:number,d:number,tol:number){
-  return a>0 && b>0 && Number.isFinite(a) && Number.isFinite(b) &&
-    Math.min(a,b)<d-tol && Math.max(a,b)>d+tol
-}
-
-function nearestDepth(a:Float32Array,i:number,w:number,far:number){
-  if(i<w || i>=a.length-w || i%w===0 || i%w===w-1)return 0
-  let nearest=far
-  for(let j=i-w;j<=i+w;j+=w)for(let k=j-1;k<=j+1;k++){
-    if(!inside(a[k],far))return 0
-    nearest=Math.min(nearest,a[k])
-  }
-  return nearest
-}
-
-function matchesBackground(d:number,z:number,far:number){
-  return inside(d,far) && Math.abs(d-z)<.02*z ? 1 : 0
-}
 
 // Keep unmasked history so that a genuine disocclusion or a moved object
 // can quickly earn support, even if its first observations were disputed.
-function checkVisibility(view:View,depth:Float32Array,history:View[],far:number,cell:number,confirmed:Uint8Array,clearTo:Float32Array,planar?:Uint8Array){
+// Per pixel, each older view (newest first) reprojects the pixel's point:
+// agreement within 3 % of the depth (never below two cells: the map cannot
+// place a surface closer than its own grid), a ray that passed through the
+// proposed foreground into free space, or an older foreground also covering
+// today's line of sight (a sideways step may reveal a leg or the floor
+// around an edge; a reprojected background point landing one pixel inside a
+// silhouette counts as support when two close neighbors match). If a
+// contradiction arrives before two matches, mixed returns are withheld even
+// when older views agree; a slope alone cannot veto a new wall, floor or
+// slanted plane. A precise repeat in the most recent view restarts evidence.
+// A pixel on a detected plane already has support from many views: blank
+// walls and doors give motion stereo too little texture to agree from frame
+// to frame, so a planar prior stands in for the second view there, as in
+// planar-prior multi-view stereo (Xu and Tao, ACMP, AAAI 2020). A vetoed
+// pixel keeps only a free-space bound at its nearest neighbor depth.
+// Motion-stereo depth carries a per-frame scale error: hallway frames read
+// 0.87 to 1.04 of the map, and one pair in ten differs by over 13 %. Each
+// older view is compared at the pair's median depth ratio, so that only
+// local contradictions such as a blended silhouette veto a pixel.
+// Kernels vis_scale (one older view per chunk) and visibility (pixel bands
+// on cache-line boundaries) in wasm/src/lib.rs.
+function checkVisibility(view:View,history:View[],far:number,cell:number,heap:Heap,
+    a:{D:number,F:number,X:number,Y:number,Z:number,K:number,C:number,L:number}){
   if(history.length<2)return 0
-  const p=new Vector3(),q=new Vector3()
-  const origins=history.map(prev=>view.origin.clone().applyMatrix4(prev.toCamera))
-  const w=view.f.width
+  const {width:w,height:h}=view.f,n=w*h,nh=history.length
+  const line=(x:number)=>Math.ceil(x/64)*64
+  const scratch=line(8*(Math.floor(n/3)+1)),band=Math.ceil(n/heap.threads/64)*64,chunks=Math.ceil(n/band)
+  const sizes=history.map(prev=>line(4*prev.f.depth.length))
+  // Allocate first: an allocation can grow the memory.
+  const R=heap.space('vis-record',8*(16+40*nh)),H=heap.space('vis-history',sizes.reduce((x,y)=>x+y,0)),
+    S=heap.space('vis-scratch',nh*scratch),O=heap.space('vis-out',chunks*64)
+  const buffer=heap.buffer,rec=new Float64Array(buffer,R,16+40*nh)
+  rec.set([n,w,h,far,cell,nh,a.X,a.D,a.F,a.K,a.C,a.L,a.Y,a.Z])
+  let at=H
+  for(const [j,prev] of history.entries()){
+    const {projection:p,uv:m,width,height,depth:d}=prev.f,o=view.origin.clone().applyMatrix4(prev.toCamera),r=16+40*j
+    new Float32Array(buffer,at,d.length).set(d)
+    rec.set(prev.toCamera.elements,r)
+    rec.set([p[0],p[1],p[4],p[5],p[8],p[9],m[0],m[1],m[4],m[5],m[12],m[13],width,height,at,o.x,o.y,o.z,1],r+16)
+    at+=sizes[j]
+  }
+  heap.parallel(JOB_VIS_SCALE,[nh,R,S,scratch],nh)
+  heap.parallel(JOB_VIS,[chunks,R,band,O],chunks)
+  const counts=new Uint32Array(heap.buffer,O,chunks*16)
   let vetoed=0
-  const P=view.points(depth)
-  // Motion-stereo depth carries a per-frame scale error: hallway frames
-  // read 0.87 to 1.04 of the map, and one pair in ten differs by over 13 %.
-  // Compare each older view at the pair's median depth ratio, so that only
-  // local contradictions such as a blended silhouette veto a pixel.
-  const ratios=history.map(prev=>relativeScale(P,depth,prev,far))
-  for(let i=0;i<depth.length;i++){
-    const d=depth[i]
-    if(!inside(d,far))continue
-    p.set(P[3*i],P[3*i+1],P[3*i+2])
-    let nearer=0,agree=0,clear=0,repeat=false
-    for(let j=0;j<history.length;j++){
-      const prev=history[j]
-      q.copy(p).applyMatrix4(prev.toCamera)
-      if(q.z>=-.3)continue
-      q.multiplyScalar(ratios[j])
-      const k=prev.pixel(q.x,q.y,q.z)
-      if(k<0)continue
-      const {depth:a,width:b}=prev.f
-      const z=a[k]
-      if(!inside(z,far))continue
-      // Agreement within 3 % of the depth, and never below two cells: the
-      // map cannot place a surface closer than its own grid.
-      const tol=Math.max(2*cell,.03*z)
-      const error=z+q.z
-      if(error>tol){
-        // A prior ray passed through the proposed foreground into free space.
-        clear++
-      }else if(Math.abs(error)<tol){
-        if(j===0 && Math.abs(error)<.02*z)repeat=true
-        if(++agree>=2)break
-      }else if(error < -tol && k>=b && k<a.length-b && k%b!==0 && k%b!==b-1){
-        // A reprojected background point can land one pixel inside a
-        // silhouette. Two close neighbors count as one supporting view.
-        const matches=matchesBackground(a[k-1],-q.z,far)+matchesBackground(a[k+1],-q.z,far)
-          + matchesBackground(a[k-b],-q.z,far)+matchesBackground(a[k+b],-q.z,far)
-        if(matches>=2){
-          if(++agree>=2)break
-          continue
-        }
-        if(!(Math.abs(a[k-1]-z)<tol && Math.abs(a[k+1]-z)<tol &&
-          Math.abs(a[k-b]-z)<tol && Math.abs(a[k+b]-z)<tol))continue
-        // A sideways step may reveal a leg or the floor around an edge.
-        // Require the old foreground to also cover today's line of sight
-        // at the estimated occluder plane, not just the far endpoint.
-        const o=origins[j]
-        const t=(-z-o.z)/(q.z-o.z)
-        if(t<=0 || t>=1)continue
-        const hit=prev.pixel(o.x+t*(q.x-o.x),o.y+t*(q.y-o.y),-z)
-        if(hit>=0 && Math.abs(a[hit]-z)<tol)nearer++
-      }
-    }
-    // History is newest first. If a contradiction arrives before two
-    // matches, withhold mixed returns even when older views agree. A
-    // slope alone cannot veto a new wall, floor or other slanted plane.
-    const disputed=(nearer>0 || clear>0) && (agree===0 || mixedDepth(view.f.depth,i,w,d))
-    // Let a precise repeat in the most recent view start accumulating
-    // evidence again. Avoid charging the voxel's empty-space penalty twice.
-    if(repeat && clear>=2)confirmed[i]=1
-    // A pixel on a detected plane already has support from many views: the
-    // fit needs repeated tiles across the scan. Blank walls and doors give
-    // motion stereo too little texture to agree from frame to frame, so a
-    // planar prior stands in for the second view there, as in planar-prior
-    // multi-view stereo (Xu and Tao, ACMP, AAAI 2020).
-    if(planar?.[i])continue
-    if(disputed || (agree<2 && (nearer>=2 || (clear>=2 && !repeat)))){
-      // The background depth may be uncertain even when all nine rays
-      // pass well behind an old foreground. Keep only a free-space bound.
-      clearTo[i]=nearestDepth(view.f.depth,i,w,far)
-      depth[i]=0
-      vetoed++
-    }
-  }
+  for(let c=0;c<chunks;c++)vetoed+=counts[16*c]
   return vetoed
-}
-
-// Median ratio of an older view's depth to this view's points seen from it,
-// over every third pixel, or 1 with too little overlap to tell.
-function relativeScale(P:Float64Array,depth:Float32Array,prev:View,far:number){
-  const q=new Vector3(),r:number[]=[]
-  for(let i=0;i<depth.length;i+=3){
-    if(!inside(depth[i],far))continue
-    q.set(P[3*i],P[3*i+1],P[3*i+2]).applyMatrix4(prev.toCamera)
-    if(q.z>=-.3)continue
-    const k=prev.pixel(q.x,q.y,q.z)
-    if(k<0)continue
-    const z=prev.f.depth[k]
-    if(inside(z,far))r.push(z/-q.z)
-  }
-  if(r.length<50)return 1
-  r.sort((a,b)=>a-b)
-  return r[r.length>>1]
 }
 
 // Relative disagreement of a view with the map, in 0.25 % bins up to 50 %.
@@ -388,7 +298,7 @@ export class Fusion {
     this.heap.onGrow=()=>{for(const b of this.blocks.values())b.bind(this.heap.buffer)}
     this.tables=writeTables(this.heap)
     this.options={...options,planes}
-    this.references=references.map(f=>constrainSurfaces(new View(f),planes??[],options.maxDepth))
+    this.references=references.map(f=>constrainSurfaces(new View(f),planes??[],options.maxDepth,this.heap))
   }
   interrupt(){
     if(this.live){
@@ -420,7 +330,7 @@ export class Fusion {
   // The depth scale the photos agree with for the fused mesh (scale.ts),
   // relative to this fusion's own scale. Uses this fusion's kernel threads.
   photoScale(positions:Float32Array,photos:Reference[]){
-    return photoScale(positions,photos,this.heap)
+    return photoScale(positions,photos)
   }
   // Points the photos place well in front of the fused mesh (mvs.ts, on the
   // GPU): more than three times this recording's learned relative depth
@@ -428,7 +338,7 @@ export class Fusion {
   async photoPoints(positions:Float32Array,photos:Reference[]){
     const noise=this.relativeNoise()
     if(noise===undefined)return
-    return photoPoints(positions,photos,3*noise,this.heap)
+    return photoPoints(positions,photos,3*noise)
   }
   refine(given?:Reference[]){
     const scale=this.options.depthScale
@@ -499,6 +409,12 @@ export class Fusion {
     }
   }
   private checkAlignment(view:View){
+    if(!this.recovering){
+      const {overlap,agree}=this.alignment(view)
+      const ratio=agree/Math.max(1,overlap)
+      if(this.weakAlignment>=3)return overlap>=45 && ratio>.23
+      return overlap<45 || ratio>.23
+    }
     const {cell}=this.options
     const {depth,width,height}=view.f
     const p=new Vector3()
@@ -554,10 +470,16 @@ export class Fusion {
     })
   }
 
-  update(f:Frame):Result {
+  // Integrate one frame. Meshing runs on a display cadence instead of per
+  // frame: with mesh=false the changed blocks wait for the next meshing
+  // update or flush(); a limit always meshes them, since nothing follows it.
+  update(f:Frame,mesh=true):Result {
     const patches:Patch[]=[]
     let center=0
-    const result=(state:string):Result=>({state,center,patches,views:this.views,blocks:this.blocks.size,triangles:this.triangles,threads:this.heap.threads})
+    const result=(state:string):Result=>{
+      if(state==='limit')patches.push(...this.meshDirty())
+      return {state,center,patches,views:this.views,blocks:this.blocks.size,triangles:this.triangles,threads:this.heap.threads}
+    }
     if(this.full)return result('limit')
     if(!validFrame(f))return result('invalid')
     if(this.options.depthScale!==undefined && this.options.depthScale!==1)f=scaleDepth(f,this.options.depthScale)
@@ -573,7 +495,7 @@ export class Fusion {
     const planes=this.options.planes
     if(multi && planes?.length){
       labels=new Uint8Array(f.depth.length)
-      view=constrainSurfaces(view,planes,maxDepth,labels)
+      view=constrainSurfaces(view,planes,maxDepth,this.heap,labels)
       f=view.f
     }
     if(multi && this.references.length>=3){
@@ -645,13 +567,33 @@ export class Fusion {
     this.previous=view
     const predicted=this.predict(view)
     if(multi && this.views>=3)this.sampleNoise(view,original.depth)
-    const depth=robust?smooth(f.depth,w,h):f.depth
+    // One frame's images stay in the kernels' memory from here through
+    // integration: smoothing, points, the visibility veto, incidence and
+    // the block list are kernels (wasm/src/lib.rs) over f32 arrays.
+    const heap=this.heap,n=w*h,nPlanes=labels?planes!.length:0
+    const RAW=heap.space('frame-raw',4*n),F=heap.space('frame-filtered',4*n),D=heap.space('depth',4*n),
+      RX=heap.space('frame-rx',4*n),RY=heap.space('frame-ry',4*n),RZ=heap.space('frame-rz',4*n),
+      X=heap.space('frame-x',4*n),Y=heap.space('frame-y',4*n),Z=heap.space('frame-z',4*n),
+      C=heap.space('clear',4*n),K=heap.space('confirmed',n),L=heap.space('labels',n),I=heap.space('incidence',4*n),
+      IR=heap.space('incidence-record',11*8),BR=heap.space('blocks-record',20*8),
+      PO=heap.space('blocks-points',12*n),BO=heap.space('blocks-out',12*blockLimit),
+      HK=heap.space('blocks-keys',4<<blockHashBits),HS=heap.space('blocks-stamps',4<<blockHashBits)
+    {
+      const buffer=heap.buffer
+      new Float32Array(buffer,RAW,n).set(rawDepth)
+      new Float32Array(buffer,F,n).set(f.depth)
+      if(labels)new Uint8Array(buffer,L,n).set(labels)
+      if(multi){new Uint8Array(buffer,K,n).fill(0);new Float32Array(buffer,C,n).fill(0)}
+    }
+    // Rows per band for the row kernels: one band per thread.
+    const rows=Math.ceil(h/heap.threads),rowChunks=Math.ceil(h/rows)
+    if(robust)heap.parallel(JOB_SMOOTH,[rowChunks,F,D,w,h,rows],rowChunks)
+    else new Float32Array(heap.buffer,D,n).set(f.depth)
+    view.pointsInto(heap,D,X,Y,Z)
 
     let vetoed=0
-    const confirmed=multi?new Uint8Array(depth.length):undefined
-    const clearTo=multi?new Float32Array(depth.length):undefined
-    if(confirmed && clearTo){
-      vetoed=checkVisibility(view,depth,this.history,maxDepth,cell,confirmed,clearTo,labels)
+    if(multi){
+      vetoed=checkVisibility(view,this.history,maxDepth,cell,heap,{D,F,X,Y,Z,K,C,L:labels?L:0})
       // Always keep two consecutive views to check short-lived errors.
       // Beyond that pair, retain older viewpoints at least 18 cm apart
       // so a slow pass doesn't immediately overwrite the earlier angle.
@@ -666,77 +608,42 @@ export class Fusion {
     // that every view sees edge-on, while a real surface is seen squarely
     // from somewhere; lateral depth error grows as the incidence flattens
     // (Nguyen et al. 2012; Bylow et al. 2013 weigh samples the same way).
-    let incidence:Float32Array|undefined
+    // Kernel frame_incidence; the cosine does not depend on the pose.
     if(robust){
-      incidence=new Float32Array(depth.length).fill(1)
-      // Camera-space points; the cosine does not depend on the pose.
-      const xyz=new Float32Array(depth.length*3),q=new Vector3(),P=view.points(depth)
-      for(let i=0;i<depth.length;i++){
-        if(!inside(depth[i],maxDepth))continue
-        q.set(P[3*i],P[3*i+1],P[3*i+2]).sub(view.origin)
-        xyz[i*3]=q.x;xyz[i*3+1]=q.y;xyz[i*3+2]=q.z
-      }
-      for(let y=0;y<h-1;y++)for(let x=0;x<w-1;x++){
-        const i=x+y*w
-        if(!inside(depth[i],maxDepth) || !inside(depth[i+1],maxDepth) || !inside(depth[i+w],maxDepth))continue
-        const o=i*3,r=o+3,d=o+3*w,px=xyz[o],py=xyz[o+1],pz=xyz[o+2]
-        const ax=xyz[r]-px,ay=xyz[r+1]-py,az=xyz[r+2]-pz,bx=xyz[d]-px,by=xyz[d+1]-py,bz=xyz[d+2]-pz
-        const nx=ay*bz-az*by,ny=az*bx-ax*bz,nz=ax*by-ay*bx
-        const l=Math.hypot(nx,ny,nz)*Math.hypot(px,py,pz)
-        if(l)incidence[i]=Math.abs(nx*px+ny*py+nz*pz)/l
-      }
+      const o=view.origin
+      new Float64Array(heap.buffer,IR,11).set([w,h,maxDepth,X,Y,Z,D,o.x,o.y,o.z,I])
+      heap.parallel(JOB_INCIDENCE,[rowChunks,IR,h,rows],rowChunks)
     }
-    // Allocate only blocks touching the observed surface band. Reproject older
-    // blocks separately so points far in front of today's surface can disappear.
-    const p=new Vector3(), points:number[]=[]
-    const active=new Set<number>()
-    const add=(x:number,y:number,z:number)=>{
-      if(Math.max(Math.abs(x),Math.abs(y),Math.abs(z))>=510)return
-      const id=key(x,y,z)
-      if(!this.blocks.has(id)){
-        if(this.blocks.size>=maxBlocks){this.full=true;return}
-        this.blocks.set(id,new Block(x,y,z,this.heap,this.tables))
-      }
-      active.add(id)
-    }
+    // Allocate only blocks touching the observed surface band (kernel
+    // frame_blocks). Reproject older blocks separately so points far in
+    // front of today's surface can disappear.
+    view.pointsInto(heap,RAW,RX,RY,RZ)
     const stride=Math.max(1,Math.floor(Math.sqrt(w*h/16000)))
-    const rawPoints=view.points(rawDepth),depthPoints=view.points(depth)
-    for(let j=0;j<h;j+=stride)for(let i=0;i<w;i+=stride){
-      const d=depth[j*w+i]
-      const raw=rawDepth[j*w+i]
-      if(!inside(raw,maxDepth))continue
-      const k=3*(j*w+i)
-      p.set(rawPoints[k],rawPoints[k+1],rawPoints[k+2])
-      points.push(p.x,p.y,p.z)
-      if(!inside(d,maxDepth))continue
-      if(d!==raw)p.set(depthPoints[k],depthPoints[k+1],depthPoints[k+2])
-      const x=Math.floor(p.x/size),y=Math.floor(p.y/size),z=Math.floor(p.z/size)
-      add(x,y,z)
-      const margin=cell*1.1
-      if(p.x-x*size<margin)add(x-1,y,z)
-      if((x+1)*size-p.x<margin)add(x+1,y,z)
-      if(p.y-y*size<margin)add(x,y-1,z)
-      if((y+1)*size-p.y<margin)add(x,y+1,z)
-      if(p.z-z*size<margin)add(x,y,z-1)
-      if((z+1)*size-p.z<margin)add(x,y,z+1)
+    this.stamp=(this.stamp+1)>>>0 || 1
+    const record=new Float64Array(heap.buffer,BR,20)
+    record.set([w,h,stride,maxDepth,size,cell,RAW,D,RX,RY,RZ,X,Y,Z,PO,BO,HK,HS,this.stamp,0])
+    const nb=heap.kernels.frame_blocks(BR)
+    const np=new Float64Array(heap.buffer,BR,20)[19]
+    const points=new Float32Array(heap.buffer,PO,3*np).slice()
+    const coords=new Int32Array(heap.buffer,BO,3*nb).slice()
+    for(let k=0;k<3*nb;k+=3){
+      const x=coords[k],y=coords[k+1],z=coords[k+2],id=key(x,y,z)
+      if(this.blocks.has(id))continue
+      if(this.blocks.size>=maxBlocks){this.full=true;break}
+      this.addBlock(id,new Block(x,y,z,this.heap,this.tables))
     }
     if(this.full)return result('limit')
-    const dirty=new Set<number>()
+    const dirty=this.dirty
+    // The blocks to integrate (kernel frame_visit): this frame's band, and
+    // older blocks in the view frustum, in creation order.
     const frustum=new Frustum().setFromProjectionMatrix(new Matrix4().fromArray(f.projection).multiply(view.toCamera))
-    const sphere=new Sphere(new Vector3(),size*.9)
-    const visit:[number,Block][]=[]
-    for(const [id,b] of this.blocks){
-      if(!active.has(id)){
-        if(!robust)continue
-        sphere.center.set(b.x+.5,b.y+.5,b.z+.5).multiplyScalar(size)
-        if(!frustum.intersectsSphere(sphere))continue
-      }
-      visit.push([id,b])
-    }
-    const heap=this.heap,n=depth.length,nPlanes=labels?planes!.length:0
-    const P=heap.space('params',64*8),D=heap.space('depth',n*4),C=heap.space('clear',n*4),
-      K=heap.space('confirmed',n),L=heap.space('labels',n),I=heap.space('incidence',n*4),
-      S=heap.space('planes',Math.max(1,nPlanes)*32),T=heap.space('list',visit.length*20),O=heap.space('changed',visit.length)
+    const nBlocks=this.blocks.size
+    const VR=heap.space('visit-record',32*8),T=heap.space('list',nBlocks*20),O=heap.space('changed',nBlocks),
+      P=heap.space('params',64*8),S=heap.space('planes',Math.max(1,nPlanes)*32)
+    const visitRecord=new Float64Array(heap.buffer,VR,32)
+    visitRecord.set([nBlocks,this.blockList,robust?1:0,size,HK,HS,this.stamp,T])
+    frustum.planes.forEach((q,k)=>visitRecord.set([q.normal.x,q.normal.y,q.normal.z,q.constant],8+4*k))
+    const visits=heap.kernels.frame_visit(VR)
     const buffer=heap.buffer,params=new Float64Array(buffer,P,64)
     params.set(view.toCamera.elements,0)
     params.set(f.projection,16)
@@ -744,43 +651,81 @@ export class Fusion {
     params[48]=w;params[49]=h;params[50]=cell;params[51]=size;params[52]=maxDepth;params[53]=fixedBand
     params[54]=noise??NaN;params[55]=robust?1:0;params[56]=multi?1:0
     params[57]=view.origin.x;params[58]=view.origin.y;params[59]=view.origin.z
-    params[60]=clearTo?1:0;params[61]=labels?1:0;params[62]=(.75*cell)**2
-    new Float32Array(buffer,D,n).set(depth)
-    if(clearTo)new Float32Array(buffer,C,n).set(clearTo)
-    if(confirmed)new Uint8Array(buffer,K,n).set(confirmed)
-    if(labels)new Uint8Array(buffer,L,n).set(labels)
-    if(incidence)new Float32Array(buffer,I,n).set(incidence)
+    params[60]=multi?1:0;params[61]=labels?1:0;params[62]=(.75*cell)**2
     const surfaces=new Float64Array(buffer,S,nPlanes*4)
     for(let k=0;k<nPlanes;k++){const {normal:q,offset}=planes![k];surfaces.set([q[0],q[1],q[2],offset],k*4)}
-    const list=new Int32Array(buffer,T,visit.length*5)
-    for(let k=0;k<visit.length;k++){
-      const [id,b]=visit[k]
-      list.set([b.addr,b.x,b.y,b.z,active.has(id)?0:1],k*5)
-    }
     // Blocks are independent: split them between the threads.
-    const per=16,chunks=Math.ceil(visit.length/per)
-    heap.parallel(JOB_INTEGRATE,[chunks,this.tables,P,D,C,K,L,I,S,T,visit.length,O,per],chunks)
-    const changes=new Uint8Array(heap.buffer,O,visit.length)
-    for(let k=0;k<visit.length;k++){
+    const per=16,chunks=Math.ceil(visits/per)
+    heap.parallel(JOB_INTEGRATE,[chunks,this.tables,P,D,C,K,L,I,S,T,visits,O,per],chunks)
+    const changes=new Uint8Array(heap.buffer,O,visits),list=new Int32Array(heap.buffer,T,5*visits)
+    for(let k=0;k<visits;k++){
       const changed=changes[k]
-      if(changed)for(let c=0;c<8;c++)if(changed&(1<<c))dirty.add(visit[k][0]-neighbors[c])
+      if(!changed)continue
+      const id=key(list[5*k+1],list[5*k+2],list[5*k+3])
+      for(let c=0;c<8;c++)if(changed&(1<<c))dirty.add(id-neighbors[c])
     }
     this.views++
-    for(const [id,patch] of this.meshAll(dirty)){
+    if(mesh)patches.push(...this.meshDirty())
+    const output=result(this.full?'limit':'ok')
+    output.predicted=predicted
+    output.vetoed=vetoed+rejected
+    output.points=points
+    return output
+  }
+
+  // Overlap and agreement of the map's near-surface voxels with a new depth
+  // map, every 13th voxel of each block (kernel align_check, blocks split
+  // between the threads).
+  private alignment(view:View){
+    const heap=this.heap,n=this.blocks.size,{depth,projection:p,uv:m,width,height}=view.f
+    const per=64,chunks=Math.max(1,Math.ceil(n/per))
+    const R=heap.space('align-record',40*8),D=heap.space('align-depth',4*depth.length),O=heap.space('align-out',64*chunks)
+    const buffer=heap.buffer,record=new Float64Array(buffer,R,40)
+    new Float32Array(buffer,D,depth.length).set(depth)
+    record.set([this.blockList,this.options.cell,this.options.maxDepth,13,D])
+    record.set(view.toCamera.elements,8)
+    record.set([p[0],p[1],p[4],p[5],p[8],p[9],m[0],m[1],m[4],m[5],m[12],m[13],width,height],24)
+    heap.parallel(JOB_ALIGN,[chunks,R,n,per,O],chunks)
+    const counts=new Uint32Array(heap.buffer,O,16*chunks)
+    let overlap=0,agree=0
+    for(let c=0;c<chunks;c++){overlap+=counts[16*c];agree+=counts[16*c+1]}
+    return {overlap,agree}
+  }
+  // The blocks in creation order in the kernels' memory, for the kernels
+  // that walk every block: i32 address, x, y, z each. Blocks are never removed.
+  private blockList=0
+  private blockCapacity=0
+  private addBlock(id:number,b:Block){
+    this.blocks.set(id,b)
+    const n=this.blocks.size
+    if(n>this.blockCapacity){
+      const capacity=Math.max(1024,2*this.blockCapacity),at=this.heap.alloc(16*capacity)
+      if(this.blockCapacity)new Uint8Array(this.heap.buffer).copyWithin(at,this.blockList,this.blockList+16*this.blockCapacity)
+      this.blockList=at
+      this.blockCapacity=capacity
+    }
+    new Int32Array(this.heap.buffer,this.blockList+16*(n-1),4).set([b.addr,b.x,b.y,b.z])
+  }
+  // Mesh every block changed since the last meshing, and apply the triangle cap.
+  flush():Result {
+    const patches=this.meshDirty()
+    return {state:this.full?'limit':'ok',center:0,patches,views:this.views,blocks:this.blocks.size,triangles:this.triangles,threads:this.heap.threads}
+  }
+  private dirty=new Set<number>()
+  private meshDirty(){
+    const patches:Patch[]=[]
+    if(!this.dirty.size)return patches
+    for(const [id,patch] of this.meshAll(this.dirty)){
       const b=this.blocks.get(id)!
       const n=patch.positions.length/9
       if(n || b.triangles)patches.push(patch)
       this.triangles+=n-b.triangles
       b.triangles=n
     }
+    this.dirty.clear()
     if(this.triangles>(this.options.maxTriangles??400000))this.full=true
-    const output=result(this.full?'limit':'ok')
-    output.predicted=predicted
-    output.vetoed=vetoed+rejected
-    output.points=new Float32Array(points)
-    return output
+    return patches
   }
-
   // Mesh the given blocks, split between the threads. Each thread copies its
   // triangles into a shared arena; a block that does not fit is meshed again here.
   private meshAll(ids:Iterable<number>):[number,Patch][]{
@@ -814,6 +759,8 @@ export class Fusion {
     return out
   }
   private arenaBytes=0
+  // Generation of the block hash table in the kernels' memory.
+  private stamp=0
   private mesh(id:number,b:Block):Patch {
     const heap=this.heap
     const partial=this.options.robust && this.options.consistency!==false

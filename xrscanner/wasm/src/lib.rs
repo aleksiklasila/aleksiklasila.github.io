@@ -200,11 +200,8 @@ pub unsafe extern "C" fn integrate(t: usize, params: usize, depth: usize, clear_
         let bz = ld::<i32>(entry + 12) as f64;
         let old = ld::<i32>(entry + 16) != 0;
         let mut changed: u32 = 0;
-        // Coordinates and matrix products per grid line. Each product is the
-        // same value as in the full expression, summed in the same order.
-        let mut cx = [[0f64; 3]; 8];
-        let mut cy = [[0f64; 3]; 8];
-        let mut cz = [[0f64; 3]; 8];
+        // World coordinates of the grid lines, and the camera-space terms of
+        // each, so that a voxel's camera point is a sum of three terms.
         let mut gx = [0f64; 8];
         let mut gy = [0f64; 8];
         let mut gz = [0f64; 8];
@@ -212,119 +209,150 @@ pub unsafe extern "C" fn integrate(t: usize, params: usize, depth: usize, clear_
             gx[k] = bx * size + (k as f64) * cell;
             gy[k] = by * size + (k as f64) * cell;
             gz[k] = bz * size + (k as f64) * cell;
-            cx[k] = [m[0] * gx[k], m[1] * gx[k], m[2] * gx[k]];
-            cy[k] = [m[4] * gy[k], m[5] * gy[k], m[6] * gy[k]];
-            cz[k] = [m[8] * gz[k], m[9] * gz[k], m[10] * gz[k]];
         }
-        for i in 0..512usize {
-            let s = ld::<u8>(b + SUPPORT + i) as u32;
-            if old && s == 0 {
-                continue;
-            }
-            let (ix, iy, iz) = (i & 7, (i >> 3) & 7, i >> 6);
-            let (xx, yy, zz) = (gx[ix], gy[iy], gz[iz]);
-            let z = cx[ix][2] + cy[iy][2] + cz[iz][2] + m[14];
-            if z > -0.25 || -z > reach {
-                continue;
-            }
-            let x = cx[ix][0] + cy[iy][0] + cz[iz][0] + m[12];
-            let y = cx[ix][1] + cy[iy][1] + cz[iz][1] + m[13];
-            // View.pixel
-            let u = 0.5 * (1.0 + (p0 * x + p4 * y) / -z - p8);
-            let v = 0.5 * (1.0 - (p1 * x + p5 * y) / -z + p9);
-            let pi = (u * u0 + v * u4 + u12) * wf;
-            let pj = (u * u1 + v * u5 + u13) * hf;
-            if !(pi >= 0.0 && pj >= 0.0 && pi < wf && pj < hf) {
-                continue;
-            }
-            let idx = (floor(pj) * wf + floor(pi)) as usize;
-            let d = dep(idx);
-            if !inside(d, far) {
-                if has_clear && s > 0 {
-                    let clearance = ld::<f32>(clear_to + 4 * idx) as f64 + z;
-                    if s >= 6 && clearance > 0.5 {
-                        changed |= observe_free(t, b, i, xx - ox, yy - oy, zz - oz);
-                    }
-                    if s <= 8 && ld::<u8>(b + MISSES + i) > 0 && clearance > 0.75 {
-                        changed |= miss(t, b, i, clearance, multi, stable_variance);
-                    }
+        // Four voxels along x per f32x4: projection and the frustum and range
+        // culls in SIMD, the update rules per surviving lane.
+        let f = |v: f64| f32x4_splat(v as f32);
+        let lane = |hh: usize, a: usize| {
+            let g = |l: usize| (m[a] * gx[4 * hh + l]) as f32;
+            f32x4(g(0), g(1), g(2), g(3))
+        };
+        let cxv = [[lane(0, 0), lane(0, 1), lane(0, 2)], [lane(1, 0), lane(1, 1), lane(1, 2)]];
+        let (vp0, vp1, vp4, vp5, vp8, vp9) = (f(p0), f(p1), f(p4), f(p5), f(p8), f(p9));
+        let (vu0, vu1, vu4, vu5, vu12, vu13) = (f(u0), f(u1), f(u4), f(u5), f(u12), f(u13));
+        let (vw, vh) = (f(wf), f(hf));
+        let half = f32x4_splat(0.5);
+        let onev = f32x4_splat(1.0);
+        let zero = f32x4_splat(0.0);
+        let near = f32x4_splat(-0.25);
+        let farv = f32x4_splat(-reach as f32);
+        for r in 0..64usize {
+            let (iy, iz) = (r & 7, r >> 3);
+            let (yy, zz) = (gy[iy], gz[iz]);
+            let ry = |a: usize| f(m[4 + a] * yy + m[8 + a] * zz + m[12 + a]);
+            let (tx, ty, tz) = (ry(0), ry(1), ry(2));
+            for hh in 0..2usize {
+                let i0 = r * 8 + 4 * hh;
+                let z = f32x4_add(cxv[hh][2], tz);
+                let x = f32x4_add(cxv[hh][0], tx);
+                let y = f32x4_add(cxv[hh][1], ty);
+                let inv = f32x4_div(onev, f32x4_neg(z));
+                let u = f32x4_mul(half, f32x4_sub(f32x4_add(onev, f32x4_mul(f32x4_add(f32x4_mul(vp0, x), f32x4_mul(vp4, y)), inv)), vp8));
+                let v = f32x4_mul(half, f32x4_add(f32x4_sub(onev, f32x4_mul(f32x4_add(f32x4_mul(vp1, x), f32x4_mul(vp5, y)), inv)), vp9));
+                let pi = f32x4_mul(f32x4_add(f32x4_add(f32x4_mul(u, vu0), f32x4_mul(v, vu4)), vu12), vw);
+                let pj = f32x4_mul(f32x4_add(f32x4_add(f32x4_mul(u, vu1), f32x4_mul(v, vu5)), vu13), vh);
+                let mut keep = v128_and(v128_and(f32x4_le(z, near), f32x4_ge(z, farv)),
+                    v128_and(v128_and(f32x4_ge(pi, zero), f32x4_ge(pj, zero)), v128_and(f32x4_lt(pi, vw), f32x4_lt(pj, vh))));
+                if old {
+                    // An old block only updates voxels that have support.
+                    let sv = u32x4_extend_low_u16x8(u16x8_extend_low_u8x16(v128_load32_zero((b + SUPPORT + i0) as *const u32)));
+                    keep = v128_and(keep, v128_not(i32x4_eq(sv, i32x4_splat(0))));
                 }
-                continue;
-            }
-            let band = band_at(d);
-            let mut residual = d + z;
-            let mut snapped = false;
-            if has_labels {
-                let label = ld::<u8>(labels + idx) as usize;
-                if label != 0 && abs(residual) < 4.0 * band {
-                    let q = planes + 32 * (label - 1);
-                    snapped = true;
-                    residual = ld::<f64>(q + 24) - ld::<f64>(q) * xx - ld::<f64>(q + 8) * yy - ld::<f64>(q + 16) * zz;
-                }
-            }
-            if residual < -band {
-                continue;
-            }
-            if residual > band && (!robust || (s == 0 && !multi)) {
-                continue;
-            }
-            let threshold = jmax(0.06, d * 0.04);
-            let edge = idx < w || idx >= w * (h - 1) || idx % w == 0 || idx % w == w - 1
-                || abs(dep(idx - 1) - d) > threshold || abs(dep(idx + 1) - d) > threshold
-                || abs(dep(idx - w) - d) > threshold || abs(dep(idx + w) - d) > threshold;
-            if residual > band && (!multi || edge || residual > band * 1.5) {
-                if s == 0 {
-                    if !edge && residual > 0.08 {
-                        let k = b + MISSES + i;
-                        let next = ld::<u8>(k) + 1;
-                        st::<u8>(k, if next < 3 { next } else { 3 });
-                    }
+                let mut bits = i32x4_bitmask(keep) as u32;
+                if bits == 0 {
                     continue;
                 }
-                if edge && !multi {
-                    continue;
+                let idv = i32x4_add(i32x4_mul(i32x4_trunc_sat_f32x4(pj), i32x4_splat(w as i32)), i32x4_trunc_sat_f32x4(pi));
+                let ids: [i32; 4] = core::mem::transmute(idv);
+                let zs: [f32; 4] = core::mem::transmute(z);
+                while bits != 0 {
+                    let l = bits.trailing_zeros() as usize;
+                    bits &= bits - 1;
+                    let i = i0 + l;
+                    let xx = gx[4 * hh + l];
+                    let s = ld::<u8>(b + SUPPORT + i) as u32;
+                    let z = zs[l] as f64;
+                    let idx = ids[l] as usize;
+                    let d = dep(idx);
+                    if !inside(d, far) {
+                        if has_clear && s > 0 {
+                            let clearance = ld::<f32>(clear_to + 4 * idx) as f64 + z;
+                            if s >= 6 && clearance > 0.5 {
+                                changed |= observe_free(t, b, i, xx - ox, yy - oy, zz - oz);
+                            }
+                            if s <= 8 && ld::<u8>(b + MISSES + i) > 0 && clearance > 0.75 {
+                                changed |= miss(t, b, i, clearance, multi, stable_variance);
+                            }
+                        }
+                        continue;
+                    }
+                    let band = band_at(d);
+                    let mut residual = d + z;
+                    let mut snapped = false;
+                    if has_labels {
+                        let label = ld::<u8>(labels + idx) as usize;
+                        if label != 0 && abs(residual) < 4.0 * band {
+                            let q = planes + 32 * (label - 1);
+                            snapped = true;
+                            residual = ld::<f64>(q + 24) - ld::<f64>(q) * xx - ld::<f64>(q + 8) * yy - ld::<f64>(q + 16) * zz;
+                        }
+                    }
+                    if residual < -band {
+                        continue;
+                    }
+                    if residual > band && (!robust || (s == 0 && !multi)) {
+                        continue;
+                    }
+                    let threshold = jmax(0.06, d * 0.04);
+                    let edge = idx < w || idx >= w * (h - 1) || idx % w == 0 || idx % w == w - 1
+                        || abs(dep(idx - 1) - d) > threshold || abs(dep(idx + 1) - d) > threshold
+                        || abs(dep(idx - w) - d) > threshold || abs(dep(idx + w) - d) > threshold;
+                    if residual > band && (!multi || edge || residual > band * 1.5) {
+                        if s == 0 {
+                            if !edge && residual > 0.08 {
+                                let k = b + MISSES + i;
+                                let next = ld::<u8>(k) + 1;
+                                st::<u8>(k, if next < 3 { next } else { 3 });
+                            }
+                            continue;
+                        }
+                        if edge && !multi {
+                            continue;
+                        }
+                        let clearance = if edge { nearest_depth(depth, idx, w, len, far) + z } else { residual };
+                        let margin = threshold * (if multi { 0.25 } else { 0.5 });
+                        if clearance > band + margin {
+                            changed |= miss(t, b, i, clearance, multi, stable_variance);
+                        }
+                        continue;
+                    }
+                    if multi && s == 0 && ld::<u8>(b + MISSES + i) >= 3 && ld::<u8>(confirmed + idx) == 0 {
+                        st::<u8>(b + MISSES + i, 0);
+                        continue;
+                    }
+                    let distance = ld::<f32>(b + 4 * i) as f64;
+                    let delta = jmin(residual, band) - distance;
+                    let reliability = if residual > band {
+                        0.15 / (1.0 + (if distance < 0.0 { delta / band } else { 0.0 }))
+                    } else if robust {
+                        (if edge { 0.28 } else { 1.0 }) * (ld::<f32>(incidence + 4 * idx) as f64) / (1.0 + 0.18 * d * d)
+                            / (1.0 + (if s != 0 { abs(delta) / band } else { 0.0 }))
+                    } else {
+                        1.0
+                    };
+                    if !(reliability > 0.0) {
+                        continue;
+                    }
+                    let weight = ld::<f32>(b + WEIGHT + 4 * i) as f64 + reliability;
+                    let alpha = reliability / weight;
+                    st::<f32>(b + 4 * i, (distance + alpha * delta) as f32);
+                    let variance = ld::<f32>(b + VARIANCE + 4 * i) as f64;
+                    st::<f32>(b + VARIANCE + 4 * i, ((1.0 - alpha) * (variance + alpha * delta * delta)) as f32);
+                    st::<f32>(b + WEIGHT + 4 * i, jmin(8.0, weight) as f32);
+                    if s >= 6 {
+                        observe_surface(b, i);
+                    }
+                    st::<u8>(b + MISSES + i, 0);
+                    // A plane fitted to repeated tiles across the scan stands in for a
+                    // second view, as in the visibility check (planar-prior MVS, Xu and
+                    // Tao 2020): blank walls seen once still mesh.
+                    let add = if snapped && s < 2 { 2 } else { 1 };
+                    st::<u8>(b + SUPPORT + i, if s + add < 255 { (s + add) as u8 } else { 255 });
+                    if s + add >= 2 {
+                        changed |= affected(t, i);
+                    }
+
                 }
-                let clearance = if edge { nearest_depth(depth, idx, w, len, far) + z } else { residual };
-                let margin = threshold * (if multi { 0.25 } else { 0.5 });
-                if clearance > band + margin {
-                    changed |= miss(t, b, i, clearance, multi, stable_variance);
-                }
-                continue;
-            }
-            if multi && s == 0 && ld::<u8>(b + MISSES + i) >= 3 && ld::<u8>(confirmed + idx) == 0 {
-                st::<u8>(b + MISSES + i, 0);
-                continue;
-            }
-            let distance = ld::<f32>(b + 4 * i) as f64;
-            let delta = jmin(residual, band) - distance;
-            let reliability = if residual > band {
-                0.15 / (1.0 + (if distance < 0.0 { delta / band } else { 0.0 }))
-            } else if robust {
-                (if edge { 0.28 } else { 1.0 }) * (ld::<f32>(incidence + 4 * idx) as f64) / (1.0 + 0.18 * d * d)
-                    / (1.0 + (if s != 0 { abs(delta) / band } else { 0.0 }))
-            } else {
-                1.0
-            };
-            if !(reliability > 0.0) {
-                continue;
-            }
-            let weight = ld::<f32>(b + WEIGHT + 4 * i) as f64 + reliability;
-            let alpha = reliability / weight;
-            st::<f32>(b + 4 * i, (distance + alpha * delta) as f32);
-            let variance = ld::<f32>(b + VARIANCE + 4 * i) as f64;
-            st::<f32>(b + VARIANCE + 4 * i, ((1.0 - alpha) * (variance + alpha * delta * delta)) as f32);
-            st::<f32>(b + WEIGHT + 4 * i, jmin(8.0, weight) as f32);
-            if s >= 6 {
-                observe_surface(b, i);
-            }
-            st::<u8>(b + MISSES + i, 0);
-            // A plane fitted to repeated tiles across the scan stands in for a
-            // second view, as in the visibility check (planar-prior MVS, Xu and
-            // Tao 2020): blank walls seen once still mesh.
-            let add = if snapped && s < 2 { 2 } else { 1 };
-            st::<u8>(b + SUPPORT + i, if s + add < 255 { (s + add) as u8 } else { 255 });
-            if s + add >= 2 {
-                changed |= affected(t, i);
             }
         }
         st::<u8>(out + e, changed as u8);
@@ -482,118 +510,94 @@ pub unsafe extern "C" fn voxel_miss(t: usize, b: usize, i: usize, clearance: f64
 }
 
 /// Test each measurement of a view against other viewpoints (sections.ts
-/// votes). `view`: f64 toViewUV[16], invProjection[16], toWorld[16], width,
-/// height. `refs`: per reference 52 f64: toCamera[16], projection[16],
-/// uv[16], width, height, depth address. Writes agree and clear counts (u16
-/// pairs) for every `step`-th pixel and returns how many were visited.
+/// votes), four measurements per f32x4. `xs`, `ys`, `zs`: the view's world
+/// points (frame_points) and `depth` its depth, f32 per pixel. `refs`: per
+/// reference 52 f32: toCamera[16] (rigid), projection[16], uv[16], width,
+/// height, then the depth address as u32. Writes agree and clear counts (u16 pairs) for every
+/// `step`-th pixel in measurements [from, to) and returns the count. With
+/// `enough` > 0 a group of four stops testing references once every live
+/// lane has that many agreeing views: its counts are then partial.
 #[no_mangle]
-pub unsafe extern "C" fn votes(view: usize, depth: usize, refs: usize, nrefs: usize, step: usize, far: f64, out: usize, from: usize, to: usize) -> usize {
-    let a = |k: usize| f64x2_splat(ld::<f64>(view + 8 * k));
-    let b = |k: usize| f64x2_splat(ld::<f64>(view + 8 * (16 + k)));
-    let c = |k: usize| f64x2_splat(ld::<f64>(view + 8 * (32 + k)));
-    let wf = ld::<f64>(view + 8 * 48);
-    let hf = ld::<f64>(view + 8 * 49);
-    let w = wf as usize;
-    let len = w * hf as usize;
-    let one = f64x2_splat(1.0);
-    let two = f64x2_splat(2.0);
-    let half = f64x2_splat(0.5);
-    let zero = f64x2_splat(0.0);
-    let n = if to < (len + step - 1) / step { to } else { (len + step - 1) / step };
-    // Two measurements at a time, one per lane, each with the arithmetic of
-    // View.point and View.pixel.
+pub unsafe extern "C" fn votes(xs: usize, ys: usize, zs: usize, depth: usize, len: usize, refs: usize, nrefs: usize, step: usize,
+    far: f64, enough: u32, out: usize, from: usize, to: usize) -> usize {
+    let n = (len + step - 1) / step;
+    let enoughv = i32x4_splat(enough as i32);
+    let to = if to < n { to } else { n };
+    let farf = far as f32;
+    let near = f32x4_splat(0.3);
+    let farv = f32x4_splat(farf);
+    let half = f32x4_splat(0.5);
+    let one = f32x4_splat(1.0);
+    let zero = f32x4_splat(0.0);
     let mut k = from;
-    while k < n {
-        let i0 = k * step;
-        let i1 = if k + 1 < n { i0 + step } else { i0 };
-        let d0 = ld::<f32>(depth + 4 * i0) as f64;
-        let d1 = ld::<f32>(depth + 4 * i1) as f64;
-        let ok0 = inside(d0, far);
-        let ok1 = inside(d1, far) && k + 1 < n;
-        let mut agree = [0u32; 2];
-        let mut clear = [0u32; 2];
-        if ok0 || ok1 {
-            let d = f64x2(d0, d1);
-            let u = f64x2_div(f64x2_add(f64x2((i0 % w) as f64, (i1 % w) as f64), half), f64x2_splat(wf));
-            let v = f64x2_div(f64x2_add(f64x2((i0 / w) as f64, (i1 / w) as f64), half), f64x2_splat(hf));
-            let dot4 = |e0: v128, e1: v128, e2: v128, e3: v128, x: v128, y: v128, z: v128| {
-                f64x2_add(f64x2_add(f64x2_add(f64x2_mul(e0, x), f64x2_mul(e1, y)), f64x2_mul(e2, z)), e3)
-            };
-            let mut s = f64x2_div(one, dot4(a(3), a(7), a(11), a(15), u, v, zero));
-            let px0 = f64x2_sub(f64x2_mul(two, f64x2_mul(dot4(a(0), a(4), a(8), a(12), u, v, zero), s)), one);
-            let py0 = f64x2_sub(one, f64x2_mul(two, f64x2_mul(dot4(a(1), a(5), a(9), a(13), u, v, zero), s)));
-            s = f64x2_div(one, dot4(b(3), b(7), b(11), b(15), px0, py0, zero));
-            let mut px = f64x2_mul(dot4(b(0), b(4), b(8), b(12), px0, py0, zero), s);
-            let mut py = f64x2_mul(dot4(b(1), b(5), b(9), b(13), px0, py0, zero), s);
-            let mut pz = f64x2_mul(dot4(b(2), b(6), b(10), b(14), px0, py0, zero), s);
-            let scale = f64x2_div(f64x2_neg(d), pz);
-            px = f64x2_mul(px, scale);
-            py = f64x2_mul(py, scale);
-            pz = f64x2_mul(pz, scale);
-            s = f64x2_div(one, dot4(c(3), c(7), c(11), c(15), px, py, pz));
-            let qx = f64x2_mul(dot4(c(0), c(4), c(8), c(12), px, py, pz), s);
-            let qy = f64x2_mul(dot4(c(1), c(5), c(9), c(13), px, py, pz), s);
-            let qz = f64x2_mul(dot4(c(2), c(6), c(10), c(14), px, py, pz), s);
+    while k < to {
+        let lanes = if to - k < 4 { to - k } else { 4 };
+        let px = |l: usize| (k + if l < lanes { l } else { 0 }) * step;
+        let gather = |a: usize| f32x4(ld::<f32>(a + 4 * px(0)), ld::<f32>(a + 4 * px(1)), ld::<f32>(a + 4 * px(2)), ld::<f32>(a + 4 * px(3)));
+        let d = gather(depth);
+        let mut live = v128_and(f32x4_ge(d, near), f32x4_le(d, farv));
+        if lanes < 4 {
+            let m: [i32; 4] = [-1, if lanes > 1 { -1 } else { 0 }, if lanes > 2 { -1 } else { 0 }, 0];
+            live = v128_and(live, core::mem::transmute(m));
+        }
+        let mut agree = i32x4_splat(0);
+        let mut clear = i32x4_splat(0);
+        if v128_any_true(live) {
+            let (wx, wy, wz) = (gather(xs), gather(ys), gather(zs));
             for o in 0..nrefs {
-                let r = refs + 8 * 52 * o;
-                let e = |k: usize| f64x2_splat(ld::<f64>(r + 8 * k));
-                let ww = f64x2_div(one, dot4(e(3), e(7), e(11), e(15), qx, qy, qz));
-                let cz = f64x2_mul(dot4(e(2), e(6), e(10), e(14), qx, qy, qz), ww);
-                let cx = f64x2_mul(dot4(e(0), e(4), e(8), e(12), qx, qy, qz), ww);
-                let cy = f64x2_mul(dot4(e(1), e(5), e(9), e(13), qx, qy, qz), ww);
+                let r = refs + 4 * 52 * o;
+                let e = |q: usize| v128_load32_splat((r + 4 * q) as *const u32);
+                let dot = |e0: v128, e1: v128, e2: v128, e3: v128| {
+                    f32x4_add(f32x4_add(f32x4_add(f32x4_mul(e0, wx), f32x4_mul(e1, wy)), f32x4_mul(e2, wz)), e3)
+                };
+                let cz = dot(e(2), e(6), e(10), e(14));
+                let cx = dot(e(0), e(4), e(8), e(12));
+                let cy = dot(e(1), e(5), e(9), e(13));
                 // View.pixel
-                let p = |k: usize| f64x2_splat(ld::<f64>(r + 8 * (16 + k)));
-                let m = |k: usize| f64x2_splat(ld::<f64>(r + 8 * (32 + k)));
-                let rw = ld::<f64>(r + 8 * 48);
-                let rh = ld::<f64>(r + 8 * 49);
-                let nz = f64x2_neg(cz);
-                let pu = f64x2_mul(half, f64x2_sub(f64x2_add(one, f64x2_div(f64x2_add(f64x2_mul(p(0), cx), f64x2_mul(p(4), cy)), nz)), p(8)));
-                let pv = f64x2_mul(half, f64x2_add(f64x2_sub(one, f64x2_div(f64x2_add(f64x2_mul(p(1), cx), f64x2_mul(p(5), cy)), nz)), p(9)));
-                let pi = f64x2_mul(f64x2_add(f64x2_add(f64x2_mul(pu, m(0)), f64x2_mul(pv, m(4))), m(12)), f64x2_splat(rw));
-                let pj = f64x2_mul(f64x2_add(f64x2_add(f64x2_mul(pu, m(1)), f64x2_mul(pv, m(5))), m(13)), f64x2_splat(rh));
-                let fi = f64x2_floor(pi);
-                let fj = f64x2_floor(pj);
-                let rdepth = ld::<f64>(r + 8 * 50) as usize;
-                for lane in 0..2usize {
-                    if !(if lane == 0 { ok0 } else { ok1 }) {
-                        continue;
-                    }
-                    let (z1, i1, j1, ii, jj) = if lane == 0 {
-                        (f64x2_extract_lane::<0>(cz), f64x2_extract_lane::<0>(pi), f64x2_extract_lane::<0>(pj),
-                            f64x2_extract_lane::<0>(fi), f64x2_extract_lane::<0>(fj))
-                    } else {
-                        (f64x2_extract_lane::<1>(cz), f64x2_extract_lane::<1>(pi), f64x2_extract_lane::<1>(pj),
-                            f64x2_extract_lane::<1>(fi), f64x2_extract_lane::<1>(fj))
-                    };
-                    if z1 > -0.3 || z1 < -far {
-                        continue;
-                    }
-                    if !(i1 >= 0.0 && j1 >= 0.0 && i1 < rw && j1 < rh) {
-                        continue;
-                    }
-                    let kk = (jj * rw + ii) as usize;
-                    let zd = ld::<f32>(rdepth + 4 * kk) as f64;
-                    if !inside(zd, far) {
-                        continue;
-                    }
-                    let tolerance = jmax(0.05, 0.035 * zd);
-                    if abs(zd + z1) < tolerance {
-                        agree[lane] += 1;
-                    } else if zd + z1 > tolerance {
-                        clear[lane] += 1;
-                    }
+                let p = |q: usize| e(16 + q);
+                let m = |q: usize| e(32 + q);
+                let rw = ld::<f32>(r + 4 * 48);
+                let rh = ld::<f32>(r + 4 * 49);
+                let inv = f32x4_div(one, f32x4_neg(cz));
+                let pu = f32x4_mul(half, f32x4_sub(f32x4_add(one, f32x4_mul(f32x4_add(f32x4_mul(p(0), cx), f32x4_mul(p(4), cy)), inv)), p(8)));
+                let pv = f32x4_mul(half, f32x4_add(f32x4_sub(one, f32x4_mul(f32x4_add(f32x4_mul(p(1), cx), f32x4_mul(p(5), cy)), inv)), p(9)));
+                let pi = f32x4_mul(f32x4_add(f32x4_add(f32x4_mul(pu, m(0)), f32x4_mul(pv, m(4))), m(12)), f32x4_splat(rw));
+                let pj = f32x4_mul(f32x4_add(f32x4_add(f32x4_mul(pu, m(1)), f32x4_mul(pv, m(5))), m(13)), f32x4_splat(rh));
+                // In front within range and on the reference's image.
+                let ok = v128_and(v128_and(live, v128_and(f32x4_le(cz, f32x4_splat(-0.3)), f32x4_ge(cz, f32x4_splat(-farf)))),
+                    v128_and(v128_and(f32x4_ge(pi, zero), f32x4_ge(pj, zero)), v128_and(f32x4_lt(pi, f32x4_splat(rw)), f32x4_lt(pj, f32x4_splat(rh)))));
+                if !v128_any_true(ok) {
+                    continue;
+                }
+                let idx = i32x4_add(i32x4_mul(i32x4_trunc_sat_f32x4(f32x4_floor(pj)), i32x4_splat(rw as i32)),
+                    i32x4_trunc_sat_f32x4(f32x4_floor(pi)));
+                let id: [i32; 4] = core::mem::transmute(idx);
+                let okl: [i32; 4] = core::mem::transmute(ok);
+                let rdepth = ld::<u32>(r + 4 * 50) as usize;
+                let g = |l: usize| if okl[l] != 0 { ld::<f32>(rdepth + 4 * id[l] as usize) } else { 0.0 };
+                let zd = f32x4(g(0), g(1), g(2), g(3));
+                let seen = v128_and(ok, v128_and(f32x4_ge(zd, near), f32x4_le(zd, farv)));
+                let tolerance = f32x4_max(f32x4_splat(0.05), f32x4_mul(f32x4_splat(0.035), zd));
+                let err = f32x4_add(zd, cz);
+                let a = v128_and(seen, f32x4_lt(f32x4_abs(err), tolerance));
+                let c = v128_andnot(v128_and(seen, f32x4_gt(err, tolerance)), a);
+                agree = i32x4_sub(agree, a);
+                clear = i32x4_sub(clear, c);
+                // Stop when every live lane has enough agreeing views.
+                if enough > 0 && !v128_any_true(v128_and(live, i32x4_lt(agree, enoughv))) {
+                    break;
                 }
             }
         }
-        st::<u16>(out + 4 * k, agree[0] as u16);
-        st::<u16>(out + 4 * k + 2, clear[0] as u16);
-        if k + 1 < n {
-            st::<u16>(out + 4 * k + 4, agree[1] as u16);
-            st::<u16>(out + 4 * k + 6, clear[1] as u16);
+        let ag: [i32; 4] = core::mem::transmute(agree);
+        let cl: [i32; 4] = core::mem::transmute(clear);
+        for l in 0..lanes {
+            st::<u16>(out + 4 * (k + l), ag[l] as u16);
+            st::<u16>(out + 4 * (k + l) + 2, cl[l] as u16);
         }
-        k += 2;
+        k += 4;
     }
-    n
+    to - from
 }
 
 /// The world point of every pixel at its depth (View.point, same order of
@@ -899,176 +903,10 @@ pub unsafe extern "C" fn render_depth(positions: usize, ntri: usize, mvp: usize,
     }
 }
 
-// Photo pairs for the depth scale search (scale.ts). Per pair 64 f64: the
-// scored photo's inverse projection [16], the other camera from the scored
-// camera [16], the other projection [16], width, height, then addresses of
-// the scored luminance (u8), its rendered depth (f32), the other luminance
-// and its rendered depth.
-const S_W: usize = 48;
-const S_AL: usize = 50;
-const S_AD: usize = 51;
-const S_BL: usize = 52;
-const S_BD: usize = 53;
-const RING: usize = 8;
-const MAXW: usize = 1024;
-
-/// Score one photo pair at each of `ns` depth scales: the other photo warped
-/// through the scored photo's rendered depth × s, compared in 7×7 windows
-/// every second pixel by zero-mean NCC. Writes per scale the summed positive
-/// NCC and the number of textured windows (f64 each) to `out`. Warped rows
-/// live in a ring of eight rows and window sums run down columns, so the
-/// working set stays a few rows wide.
-#[no_mangle]
-pub unsafe extern "C" fn scale_score(pair: usize, scales: usize, ns: usize, out: usize) {
-    let e = |k: usize| ld::<f64>(pair + 8 * k);
-    let w = e(S_W) as usize;
-    let h = e(S_W + 1) as usize;
-    let (al, ad, bl, bd) = (e(S_AL) as usize, e(S_AD) as usize, e(S_BL) as usize, e(S_BD) as usize);
-    if w > MAXW || w < 8 || h < 8 {
-        for k in 0..ns {
-            st::<f64>(out + 16 * k, 0.0);
-            st::<f64>(out + 16 * k + 8, 0.0);
-        }
-        return;
-    }
-    let ip: [f64; 16] = core::array::from_fn(|k| e(k));
-    let tb: [f64; 16] = core::array::from_fn(|k| e(16 + k));
-    let (m0, m1, m4, m5, m8, m9) = (e(32), e(33), e(36), e(37), e(40), e(41));
-    let (wf, hf) = (w as f64, h as f64);
-    let r = 3usize;
-    let n = 49.0f64;
-    let floor_var = n * n * 25.0;
-    let mut ring = [0f32; RING * MAXW];
-    let mut ca = [0f64; MAXW];
-    let mut caa = [0f64; MAXW];
-    let mut cb = [0f64; MAXW];
-    let mut cbb = [0f64; MAXW];
-    let mut cab = [0f64; MAXW];
-    let mut cbad = [0f64; MAXW];
-    let zero = f64x2_splat(0.0);
-    let one = f64x2_splat(1.0);
-    for k in 0..ns {
-        let s = ld::<f64>(scales + 8 * k);
-        let mut warped_to = 0usize;
-        let mut explained = 0f64;
-        let mut textured = 0f64;
-        let mut v = r;
-        while v + r < h {
-            // Warp the rows this band needs.
-            while warped_to <= v + r {
-                let row = warped_to;
-                let dst = (row % RING) * MAXW;
-                let ndcy = 1.0 - 2.0 * (row as f64 + 0.5) / hf;
-                for u in 0..w {
-                    let d = ld::<f32>(ad + 4 * (u + row * w)) as f64 * s;
-                    ring[dst + u] = -1.0;
-                    if d == 0.0 {
-                        continue;
-                    }
-                    // The camera point at depth d, through the inverse projection.
-                    let ndcx = 2.0 * (u as f64 + 0.5) / wf - 1.0;
-                    let qw = 1.0 / (ip[3] * ndcx + ip[7] * ndcy + ip[15]);
-                    let qx = (ip[0] * ndcx + ip[4] * ndcy + ip[12]) * qw;
-                    let qy = (ip[1] * ndcx + ip[5] * ndcy + ip[13]) * qw;
-                    let qz = (ip[2] * ndcx + ip[6] * ndcy + ip[14]) * qw;
-                    let f = -d / qz;
-                    let (cx, cy, cz) = (qx * f, qy * f, qz * f);
-                    let px = tb[0] * cx + tb[4] * cy + tb[8] * cz + tb[12];
-                    let py = tb[1] * cx + tb[5] * cy + tb[9] * cz + tb[13];
-                    let pz = tb[2] * cx + tb[6] * cy + tb[10] * cz + tb[14];
-                    if pz >= -0.05 {
-                        continue;
-                    }
-                    let x = wf * 0.5 * (1.0 + (m0 * px + m4 * py) / -pz - m8) - 0.5;
-                    let y = hf * 0.5 * (1.0 - (m1 * px + m5 * py) / -pz + m9) - 0.5;
-                    if !(x >= 0.0 && y >= 0.0 && x < wf - 1.0 && y < hf - 1.0) {
-                        continue;
-                    }
-                    // Visible in the other photo: its rendered depth at the
-                    // same scale agrees within a few percent.
-                    let other = ld::<f32>(bd + 4 * ((floor(y + 0.5) as usize) * w + floor(x + 0.5) as usize)) as f64 * s;
-                    if other == 0.0 || abs(other + pz) > 0.03 * -pz {
-                        continue;
-                    }
-                    let (x0, y0) = (floor(x), floor(y));
-                    let (fx, fy) = (x - x0, y - y0);
-                    let o = bl + (x0 as usize) + (y0 as usize) * w;
-                    let (l00, l01) = (ld::<u8>(o) as f64, ld::<u8>(o + 1) as f64);
-                    let (l10, l11) = (ld::<u8>(o + w) as f64, ld::<u8>(o + w + 1) as f64);
-                    ring[dst + u] = ((l00 * (1.0 - fx) + l01 * fx) * (1.0 - fy) + (l10 * (1.0 - fx) + l11 * fx) * fy) as f32;
-                }
-                warped_to += 1;
-            }
-            // Column sums over the band's seven rows, two columns at a time.
-            let mut u = 0usize;
-            while u < w {
-                let two = u + 1 < w;
-                let (mut sa, mut saa, mut sb, mut sbb, mut sab, mut bad) = (zero, zero, zero, zero, zero, zero);
-                for row in v - r..=v + r {
-                    let o = al + row * w + u;
-                    let a = f64x2(ld::<u8>(o) as f64, if two { ld::<u8>(o + 1) as f64 } else { 0.0 });
-                    let q = (row % RING) * MAXW + u;
-                    let b = f64x2(ring[q] as f64, if two { ring[q + 1] as f64 } else { 0.0 });
-                    let invalid = f64x2_lt(b, zero);
-                    let bv = v128_andnot(b, invalid);
-                    sa = f64x2_add(sa, a);
-                    saa = f64x2_add(saa, f64x2_mul(a, a));
-                    sb = f64x2_add(sb, bv);
-                    sbb = f64x2_add(sbb, f64x2_mul(bv, bv));
-                    sab = f64x2_add(sab, f64x2_mul(a, bv));
-                    bad = f64x2_add(bad, v128_and(invalid, one));
-                }
-                ca[u] = f64x2_extract_lane::<0>(sa);
-                caa[u] = f64x2_extract_lane::<0>(saa);
-                cb[u] = f64x2_extract_lane::<0>(sb);
-                cbb[u] = f64x2_extract_lane::<0>(sbb);
-                cab[u] = f64x2_extract_lane::<0>(sab);
-                cbad[u] = f64x2_extract_lane::<0>(bad);
-                if two {
-                    ca[u + 1] = f64x2_extract_lane::<1>(sa);
-                    caa[u + 1] = f64x2_extract_lane::<1>(saa);
-                    cb[u + 1] = f64x2_extract_lane::<1>(sb);
-                    cbb[u + 1] = f64x2_extract_lane::<1>(sbb);
-                    cab[u + 1] = f64x2_extract_lane::<1>(sab);
-                    cbad[u + 1] = f64x2_extract_lane::<1>(bad);
-                }
-                u += 2;
-            }
-            let mut c = r;
-            while c + r < w {
-                let (mut a, mut aa, mut b, mut bb, mut ab, mut nbad) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-                for x in c - r..=c + r {
-                    a += ca[x];
-                    aa += caa[x];
-                    b += cb[x];
-                    bb += cbb[x];
-                    ab += cab[x];
-                    nbad += cbad[x];
-                }
-                let va = aa * n - a * a;
-                // Textureless windows say nothing about geometry; a textured
-                // window the warp cannot fill explains nothing.
-                if va >= floor_var {
-                    textured += 1.0;
-                    if nbad == 0.0 {
-                        let vb = bb * n - b * b;
-                        if vb >= floor_var {
-                            explained += jmax(0.0, (ab * n - a * b) / sqrt(va * vb));
-                        }
-                    }
-                }
-                c += 2;
-            }
-            v += 2;
-        }
-        st::<f64>(out + 16 * k, explained);
-        st::<f64>(out + 16 * k + 8, textured);
-    }
-}
-
 // ---------------------------------------------------------------------------
-// Multi-view stereo from the photos runs on the GPU (src/mvs.ts); only the
-// per-frame correction with its points is a kernel.
+// The photo stages (depth scale search, multi-view stereo) run on the GPU
+// (src/scale.ts, src/mvs.ts); only the per-frame correction with the photo
+// points is a kernel.
 
 /// Correct one depth frame with photo points (src/mvs.ts): splat the world
 /// points (SoA x[], y[], z[] f32) into a z-buffer at the frame's pixels and
@@ -1159,4 +997,697 @@ pub unsafe extern "C" fn mvs_splat(view: usize, xs: usize, n: usize, depth: usiz
         }
     }
     replaced
+}
+
+// ---------------------------------------------------------------------------
+// Visibility veto (fusion.ts checkVisibility), ported operation for
+// operation. Record, f64: pixels, width, height, far, cell, history count,
+// points address (f64 world xyz per pixel), smoothed depth (f32, vetoed
+// pixels set to 0), raw depth (f32), confirmed (u8), clear-to (f32), planar
+// labels (u8, 0 for none), then per older view from V_HIST (stride V_STRIDE):
+// world to camera [16], projection terms 0, 1, 4, 5, 8, 9, UV terms 0, 1,
+// 4, 5, 12, 13, width, height, depth address (f32), this view's origin in
+// that camera (3), median depth ratio.
+const V_HIST: usize = 16;
+const V_STRIDE: usize = 40;
+
+#[inline(always)]
+unsafe fn vis_view(rec: usize, j: usize) -> usize {
+    rec + 8 * (V_HIST + V_STRIDE * j)
+}
+
+// three.js Vector3.applyMatrix4.
+#[inline(always)]
+unsafe fn apply4(m: usize, x: f64, y: f64, z: f64) -> (f64, f64, f64) {
+    let e = |k: usize| ld::<f64>(m + 8 * k);
+    let w = 1.0 / (e(3) * x + e(7) * y + e(11) * z + e(15));
+    ((e(0) * x + e(4) * y + e(8) * z + e(12)) * w, (e(1) * x + e(5) * y + e(9) * z + e(13)) * w,
+        (e(2) * x + e(6) * y + e(10) * z + e(14)) * w)
+}
+
+// View.pixel: camera point to pixel index, or -1.
+#[inline(always)]
+unsafe fn vis_pixel(v: usize, x: f64, y: f64, z: f64) -> isize {
+    let e = |k: usize| ld::<f64>(v + 8 * k);
+    let (w, h) = (e(28), e(29));
+    let u = 0.5 * (1.0 + (e(16) * x + e(18) * y) / -z - e(20));
+    let vv = 0.5 * (1.0 - (e(17) * x + e(19) * y) / -z + e(21));
+    let i = (u * e(22) + vv * e(24) + e(26)) * w;
+    let j = (u * e(23) + vv * e(25) + e(27)) * h;
+    if i >= 0.0 && j >= 0.0 && i < w && j < h { (floor(j) * w + floor(i)) as isize } else { -1 }
+}
+
+/// Median ratio of older view `j`'s depth to this view's points seen from
+/// it, over every third pixel, or 1 with fewer than 50 (relativeScale).
+/// `scratch` holds pixels / 3 + 1 f64.
+#[no_mangle]
+pub unsafe extern "C" fn vis_scale(rec: usize, j: usize, scratch: usize) {
+    let e = |k: usize| ld::<f64>(rec + 8 * k);
+    let (n, far) = (e(0) as usize, e(3));
+    let (pts, depth) = (e(6) as usize, e(7) as usize);
+    let (pys, pzs) = (e(12) as usize, e(13) as usize);
+    let v = vis_view(rec, j);
+    let a = ld::<f64>(v + 8 * 30) as usize;
+    let mut count = 0usize;
+    let mut i = 0usize;
+    while i < n {
+        if inside(ld::<f32>(depth + 4 * i) as f64, far) {
+            let (qx, qy, qz) = apply4(v, ld::<f32>(pts + 4 * i) as f64, ld::<f32>(pys + 4 * i) as f64, ld::<f32>(pzs + 4 * i) as f64);
+            if qz < -0.3 {
+                let k = vis_pixel(v, qx, qy, qz);
+                if k >= 0 {
+                    let z = ld::<f32>(a + 4 * k as usize) as f64;
+                    if inside(z, far) {
+                        st::<f64>(scratch + 8 * count, z / -qz);
+                        count += 1;
+                    }
+                }
+            }
+        }
+        i += 3;
+    }
+    let ratio = if count < 50 {
+        1.0
+    } else {
+        let r = core::slice::from_raw_parts_mut(scratch as *mut f64, count);
+        let (_, m, _) = r.select_nth_unstable_by(count >> 1, |x, y| x.partial_cmp(y).unwrap_or(core::cmp::Ordering::Equal));
+        *m
+    };
+    st::<f64>(v + 8 * 34, ratio);
+}
+
+#[inline(always)]
+fn straddles(a: f64, b: f64, d: f64, tol: f64) -> bool {
+    a > 0.0 && b > 0.0 && a.is_finite() && b.is_finite() && jmin(a, b) < d - tol && jmax(a, b) > d + tol
+}
+
+/// The veto for pixels [from, to): returns the vetoed count.
+#[no_mangle]
+pub unsafe extern "C" fn visibility(rec: usize, from: usize, to: usize) -> u32 {
+    let e = |k: usize| ld::<f64>(rec + 8 * k);
+    let (n, w, far, cell, nh) = (e(0) as usize, e(1) as usize, e(3), e(4), e(5) as usize);
+    let (pts, depth, raw, confirmed, clear_to, planar) =
+        (e(6) as usize, e(7) as usize, e(8) as usize, e(9) as usize, e(10) as usize, e(11) as usize);
+    let (pys, pzs) = (e(12) as usize, e(13) as usize);
+    let rawd = |k: usize| ld::<f32>(raw + 4 * k) as f64;
+    let mut vetoed = 0u32;
+    for i in from..(if to < n { to } else { n }) {
+        let d = ld::<f32>(depth + 4 * i) as f64;
+        if !inside(d, far) {
+            continue;
+        }
+        let (px, py, pz) = (ld::<f32>(pts + 4 * i) as f64, ld::<f32>(pys + 4 * i) as f64, ld::<f32>(pzs + 4 * i) as f64);
+        let (mut nearer, mut agree, mut clear, mut repeat) = (0u32, 0u32, 0u32, false);
+        for j in 0..nh {
+            let v = vis_view(rec, j);
+            let g = |k: usize| ld::<f64>(v + 8 * k);
+            let (mut qx, mut qy, mut qz) = apply4(v, px, py, pz);
+            if qz >= -0.3 {
+                continue;
+            }
+            let s = g(34);
+            qx *= s;
+            qy *= s;
+            qz *= s;
+            let k = vis_pixel(v, qx, qy, qz);
+            if k < 0 {
+                continue;
+            }
+            let k = k as usize;
+            let a = g(30) as usize;
+            let b = g(28) as usize;
+            let len = b * (g(29) as usize);
+            let at = |q: usize| ld::<f32>(a + 4 * q) as f64;
+            let z = at(k);
+            if !inside(z, far) {
+                continue;
+            }
+            let tol = jmax(2.0 * cell, 0.03 * z);
+            let error = z + qz;
+            if error > tol {
+                clear += 1;
+            } else if abs(error) < tol {
+                if j == 0 && abs(error) < 0.02 * z {
+                    repeat = true;
+                }
+                agree += 1;
+                if agree >= 2 {
+                    break;
+                }
+            } else if error < -tol && k >= b && k < len - b && k % b != 0 && k % b != b - 1 {
+                let mb = |x: f64| if inside(x, far) && abs(x - -qz) < 0.02 * -qz { 1 } else { 0 };
+                let matches = mb(at(k - 1)) + mb(at(k + 1)) + mb(at(k - b)) + mb(at(k + b));
+                if matches >= 2 {
+                    agree += 1;
+                    if agree >= 2 {
+                        break;
+                    }
+                    continue;
+                }
+                if !(abs(at(k - 1) - z) < tol && abs(at(k + 1) - z) < tol && abs(at(k - b) - z) < tol && abs(at(k + b) - z) < tol) {
+                    continue;
+                }
+                let (ox, oy, oz) = (g(31), g(32), g(33));
+                let t = (-z - oz) / (qz - oz);
+                if t <= 0.0 || t >= 1.0 {
+                    continue;
+                }
+                let hit = vis_pixel(v, ox + t * (qx - ox), oy + t * (qy - oy), -z);
+                if hit >= 0 && abs(at(hit as usize) - z) < tol {
+                    nearer += 1;
+                }
+            }
+        }
+        // mixedDepth on the raw depth.
+        let mixed = || {
+            if i < 2 * w || i >= n - 2 * w || i % w < 2 || i % w >= w - 2 {
+                return false;
+            }
+            let tol = 0.02 * d;
+            straddles(rawd(i - 2), rawd(i + 2), d, tol) || straddles(rawd(i - 2 * w), rawd(i + 2 * w), d, tol)
+        };
+        let disputed = (nearer > 0 || clear > 0) && (agree == 0 || mixed());
+        if repeat && clear >= 2 {
+            st::<u8>(confirmed + i, 1);
+        }
+        if planar != 0 && ld::<u8>(planar + i) != 0 {
+            continue;
+        }
+        if disputed || (agree < 2 && (nearer >= 2 || (clear >= 2 && !repeat))) {
+            // nearestDepth on the raw depth.
+            let mut nearest = far;
+            if i < w || i >= n - w || i % w == 0 || i % w == w - 1 {
+                nearest = 0.0;
+            } else {
+                'n: for jj in [i - w, i, i + w] {
+                    for kk in [jj - 1, jj, jj + 1] {
+                        let x = rawd(kk);
+                        if !inside(x, far) {
+                            nearest = 0.0;
+                            break 'n;
+                        }
+                        nearest = jmin(nearest, x);
+                    }
+                }
+            }
+            st::<f32>(clear_to + 4 * i, nearest as f32);
+            st::<f32>(depth + 4 * i, 0.0);
+            vetoed += 1;
+        }
+    }
+    vetoed
+}
+
+// ---------------------------------------------------------------------------
+// Planar snapping (surfaces.ts constrainSurfaces). Record, f64: pixels,
+// width, height, far, stencil radius, origin xyz, plane count, points
+// address (f64 world xyz), depth in (f32), depth out (f32), labels (u8, 0
+// for none), then per plane from S_PLANES (stride S_STRIDE): axis xyz,
+// offset, tolerance, distance from the origin, tile address (sorted i32),
+// tile count.
+const S_PLANES: usize = 16;
+const S_STRIDE: usize = 8;
+
+#[inline(always)]
+fn round_js(x: f64) -> f64 {
+    // JavaScript Math.round: halves round up.
+    floor(x + 0.5)
+}
+
+#[inline(always)]
+unsafe fn has_tile(addr: usize, count: usize, key: i32) -> bool {
+    let (mut lo, mut hi) = (0usize, count);
+    while lo < hi {
+        let mid = (lo + hi) >> 1;
+        let v = ld::<i32>(addr + 4 * mid);
+        if v == key {
+            return true;
+        }
+        if v < key { lo = mid + 1 } else { hi = mid }
+    }
+    false
+}
+
+/// Snap the pixels of rows [from, to) onto the fitted planes.
+#[no_mangle]
+pub unsafe extern "C" fn snap_planes(rec: usize, from: usize, to: usize) {
+    let e = |k: usize| ld::<f64>(rec + 8 * k);
+    let (w, h, far, r) = (e(1) as usize, e(2) as usize, e(3), e(4) as usize);
+    let (ox, oy, oz, np) = (e(5), e(6), e(7), e(8) as usize);
+    let (pts, din, dout, labels) = (e(9) as usize, e(10) as usize, e(11) as usize, e(12) as usize);
+    let depth = |k: usize| ld::<f32>(din + 4 * k) as f64;
+    let (pys, pzs) = (e(13) as usize, e(14) as usize);
+    let pt = |k: usize| (ld::<f32>(pts + 4 * k) as f64, ld::<f32>(pys + 4 * k) as f64, ld::<f32>(pzs + 4 * k) as f64);
+    let y0 = if from > r { from } else { r };
+    let y1 = if to < h - r { to } else { h - r };
+    for y in y0..y1 {
+        for x in r..w - r {
+            let i = y * w + x;
+            let d = depth(i);
+            if !inside(d, far) {
+                continue;
+            }
+            let lim = 0.17 * d;
+            if !(abs(d - depth(i - r)) < lim && abs(d - depth(i + r)) < lim && abs(d - depth(i - r * w)) < lim && abs(d - depth(i + r * w)) < lim) {
+                continue;
+            }
+            let (px, py, pz) = pt(i);
+            let (ax, ay, az) = pt(i + r);
+            let (bx, by, bz) = pt(i - r);
+            let (ux, uy, uz) = (ax - bx, ay - by, az - bz);
+            let (ax, ay, az) = pt(i + r * w);
+            let (bx, by, bz) = pt(i - r * w);
+            let (vx, vy, vz) = (ax - bx, ay - by, az - bz);
+            let (mut nx, mut ny, mut nz) = (uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+            let l = sqrt(nx * nx + ny * ny + nz * nz);
+            if l > 0.0 {
+                nx /= l;
+                ny /= l;
+                nz /= l;
+            }
+            if nx * (px - ox) + ny * (py - oy) + nz * (pz - oz) < 0.0 {
+                nx = -nx;
+                ny = -ny;
+                nz = -nz;
+            }
+            let mut best = f64::INFINITY;
+            for k in 0..np {
+                let s = rec + 8 * (S_PLANES + S_STRIDE * k);
+                let g = |q: usize| ld::<f64>(s + 8 * q);
+                let (qx, qy, qz, offset, tolerance, distance) = (g(0), g(1), g(2), g(3), g(4), g(5));
+                if distance < 0.12 || qx * nx + qy * ny + qz * nz < 0.8 {
+                    continue;
+                }
+                let error = qx * px + qy * py + qz * pz - offset;
+                // Behind a large noisy patch a grazing ray can falsely extend
+                // the surface: limit corrections to tiles seen from several views.
+                let limit = if qy != 0.0 && error > 0.0 && tolerance > 0.08 { tolerance * 1.6 } else { tolerance };
+                if abs(error) >= best || abs(error) > limit {
+                    continue;
+                }
+                let u = if qy != 0.0 { px } else { px * qz - pz * qx };
+                let v = if qy != 0.0 { pz } else { py };
+                let key = round_js(u / 0.15) + 2048.0 * round_js(v / 0.15);
+                if !has_tile(g(6) as usize, g(7) as usize, key as i32) {
+                    continue;
+                }
+                let dd = d * distance / (distance + error);
+                if inside(dd, far) && abs(dd - d) < jmin(0.3, 2.0 * tolerance) {
+                    best = abs(error);
+                    st::<f32>(dout + 4 * i, dd as f32);
+                    if labels != 0 {
+                        st::<u8>(labels + i, (k + 1) as u8);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Per-frame image stages in f32x4 over structure-of-arrays points. Results
+// need not match the former double-precision JavaScript bit for bit; they
+// are judged on the recordings (xrscanner/CLAUDE.md).
+
+#[inline(always)]
+unsafe fn load4(addr: usize, i: usize, end: usize) -> v128 {
+    if i + 4 <= end {
+        v128_load((addr + 4 * i) as *const v128)
+    } else {
+        let g = |k: usize| if i + k < end { ld::<f32>(addr + 4 * (i + k)) } else { 0.0 };
+        f32x4(g(0), g(1), g(2), g(3))
+    }
+}
+#[inline(always)]
+unsafe fn store4(addr: usize, i: usize, end: usize, v: v128) {
+    if i + 4 <= end {
+        v128_store((addr + 4 * i) as *mut v128, v);
+    } else {
+        let a: [f32; 4] = core::mem::transmute(v);
+        for k in 0..4 {
+            if i + k < end {
+                st::<f32>(addr + 4 * (i + k), a[k]);
+            }
+        }
+    }
+}
+
+/// World points of pixels [from, to) at `depth` (View.point). Record, f64:
+/// width, height, toViewUV [16] at 2, inverse projection [16] at 18, camera
+/// to world [16] at 34. Outputs f32 x, y, z arrays.
+#[no_mangle]
+pub unsafe extern "C" fn frame_points(rec: usize, depth: usize, xs: usize, ys: usize, zs: usize, from: usize, to: usize) {
+    let r = |k: usize| f32x4_splat(ld::<f64>(rec + 8 * k) as f32);
+    let w = ld::<f64>(rec) as usize;
+    let (wf, hf) = (r(0), r(1));
+    let a = |k: usize| r(2 + k);
+    let b = |k: usize| r(18 + k);
+    let c = |k: usize| r(34 + k);
+    let one = f32x4_splat(1.0);
+    let two = f32x4_splat(2.0);
+    let half = f32x4_splat(0.5);
+    let fma = |x: v128, y: v128| f32x4_mul(x, y);
+    let mut i = from;
+    while i < to {
+        let col = |k: usize| ((i + k) % w) as f32;
+        let row = |k: usize| ((i + k) / w) as f32;
+        let u = f32x4_div(f32x4_add(f32x4(col(0), col(1), col(2), col(3)), half), wf);
+        let v = f32x4_div(f32x4_add(f32x4(row(0), row(1), row(2), row(3)), half), hf);
+        let d = load4(depth, i, to);
+        let s = f32x4_div(one, f32x4_add(f32x4_add(fma(a(3), u), fma(a(7), v)), a(15)));
+        let sx = f32x4_sub(f32x4_mul(two, f32x4_mul(f32x4_add(f32x4_add(fma(a(0), u), fma(a(4), v)), a(12)), s)), one);
+        let sy = f32x4_sub(one, f32x4_mul(two, f32x4_mul(f32x4_add(f32x4_add(fma(a(1), u), fma(a(5), v)), a(13)), s)));
+        let s = f32x4_div(one, f32x4_add(f32x4_add(fma(b(3), sx), fma(b(7), sy)), b(15)));
+        let rx = f32x4_mul(f32x4_add(f32x4_add(fma(b(0), sx), fma(b(4), sy)), b(12)), s);
+        let ry = f32x4_mul(f32x4_add(f32x4_add(fma(b(1), sx), fma(b(5), sy)), b(13)), s);
+        let rz = f32x4_mul(f32x4_add(f32x4_add(fma(b(2), sx), fma(b(6), sy)), b(14)), s);
+        let k = f32x4_div(f32x4_neg(d), rz);
+        let (px, py, pz) = (f32x4_mul(rx, k), f32x4_mul(ry, k), f32x4_mul(rz, k));
+        let dot = |e0: v128, e1: v128, e2: v128, e3: v128| {
+            f32x4_add(f32x4_add(f32x4_add(fma(e0, px), fma(e1, py)), fma(e2, pz)), e3)
+        };
+        let s = f32x4_div(one, dot(c(3), c(7), c(11), c(15)));
+        store4(xs, i, to, f32x4_mul(dot(c(0), c(4), c(8), c(12)), s));
+        store4(ys, i, to, f32x4_mul(dot(c(1), c(5), c(9), c(13)), s));
+        store4(zs, i, to, f32x4_mul(dot(c(2), c(6), c(10), c(14)), s));
+        i += 4;
+    }
+}
+
+// One pixel of frame_smooth.
+#[inline(always)]
+unsafe fn smooth_px(src: usize, dst: usize, i: usize, w: usize) {
+    let d = ld::<f32>(src + 4 * i);
+    let tol = 0.025 * d;
+    let (mut sum, mut n) = (0.0f32, 0u32);
+    for j in [i - w, i, i + w] {
+        for k in [j - 1, j, j + 1] {
+            let x = ld::<f32>(src + 4 * k);
+            if (x - d).abs() < tol {
+                sum += x;
+                n += 1;
+            }
+        }
+    }
+    st::<f32>(dst + 4 * i, if n == 9 { sum / 9.0 } else if n == 1 { 0.0 } else { d });
+}
+
+/// Edge-preserving 3×3 smoothing of rows [y0, y1) (fusion.ts smooth): the
+/// mean where all nine neighbors lie within 2.5 % of the depth, zero where
+/// none but the pixel itself does, unchanged otherwise. Border rows and
+/// columns are copied.
+#[no_mangle]
+pub unsafe extern "C" fn frame_smooth(src: usize, dst: usize, w: usize, h: usize, y0: usize, y1: usize) {
+    for y in y0..y1 {
+        let row = y * w;
+        if y == 0 || y + 1 >= h || w < 3 {
+            for x in 0..w {
+                st::<f32>(dst + 4 * (row + x), ld::<f32>(src + 4 * (row + x)));
+            }
+            continue;
+        }
+        st::<f32>(dst + 4 * row, ld::<f32>(src + 4 * row));
+        st::<f32>(dst + 4 * (row + w - 1), ld::<f32>(src + 4 * (row + w - 1)));
+        let mut x = 1;
+        let tol = f32x4_splat(0.025);
+        let nine = i32x4_splat(-9);
+        while x + 4 <= w - 1 {
+            let i = row + x;
+            let d = v128_load((src + 4 * i) as *const v128);
+            let t = f32x4_mul(tol, d);
+            let mut sum = f32x4_splat(0.0);
+            let mut n = i32x4_splat(0);
+            for j in [i - w, i, i + w] {
+                for k in [j - 1, j, j + 1] {
+                    let v = v128_load((src + 4 * k) as *const v128);
+                    let m = f32x4_lt(f32x4_abs(f32x4_sub(v, d)), t);
+                    sum = f32x4_add(sum, v128_and(v, m));
+                    n = i32x4_add(n, m);
+                }
+            }
+            let all = i32x4_eq(n, nine);
+            let lone = i32x4_eq(n, i32x4_splat(-1));
+            let out = v128_bitselect(f32x4_div(sum, f32x4_splat(9.0)), v128_andnot(d, lone), all);
+            v128_store((dst + 4 * i) as *mut v128, out);
+            x += 4;
+        }
+        while x < w - 1 {
+            smooth_px(src, dst, row + x, w);
+            x += 1;
+        }
+    }
+}
+
+/// Cosine between each pixel's line of sight and the normal from its right
+/// and lower neighbors, for rows [y0, y1); 1 where a neighbor is missing.
+/// Record, f64: width, height, far, x, y, z addresses (f32 world points),
+/// depth (f32), origin xyz, out (f32).
+#[no_mangle]
+pub unsafe extern "C" fn frame_incidence(rec: usize, y0: usize, y1: usize) {
+    let e = |k: usize| ld::<f64>(rec + 8 * k);
+    let (w, h, far) = (e(0) as usize, e(1) as usize, e(2) as f32);
+    let (xs, ys, zs, depth) = (e(3) as usize, e(4) as usize, e(5) as usize, e(6) as usize);
+    let (ox, oy, oz) = (f32x4_splat(e(7) as f32), f32x4_splat(e(8) as f32), f32x4_splat(e(9) as f32));
+    let out = e(10) as usize;
+    let near = f32x4_splat(0.3);
+    let farv = f32x4_splat(far);
+    let ok = |d: v128| v128_and(f32x4_ge(d, near), f32x4_le(d, farv));
+    for y in y0..y1 {
+        let row = y * w;
+        let mut x = 0;
+        // The last row and column have no lower or right neighbor.
+        let end = if y + 1 < h { w - 1 } else { 0 };
+        while x < end {
+            let i = row + x;
+            let lanes = end - x;
+            let full = lanes >= 4;
+            let ld4 = |a: usize, k: usize| if full { v128_load((a + 4 * k) as *const v128) } else { load4(a, k, k + lanes) };
+            let valid = v128_and(v128_and(ok(ld4(depth, i)), ok(ld4(depth, i + 1))), ok(ld4(depth, i + w)));
+            let px = f32x4_sub(ld4(xs, i), ox);
+            let py = f32x4_sub(ld4(ys, i), oy);
+            let pz = f32x4_sub(ld4(zs, i), oz);
+            let ax = f32x4_sub(f32x4_sub(ld4(xs, i + 1), ox), px);
+            let ay = f32x4_sub(f32x4_sub(ld4(ys, i + 1), oy), py);
+            let az = f32x4_sub(f32x4_sub(ld4(zs, i + 1), oz), pz);
+            let bx = f32x4_sub(f32x4_sub(ld4(xs, i + w), ox), px);
+            let by = f32x4_sub(f32x4_sub(ld4(ys, i + w), oy), py);
+            let bz = f32x4_sub(f32x4_sub(ld4(zs, i + w), oz), pz);
+            let nx = f32x4_sub(f32x4_mul(ay, bz), f32x4_mul(az, by));
+            let ny = f32x4_sub(f32x4_mul(az, bx), f32x4_mul(ax, bz));
+            let nz = f32x4_sub(f32x4_mul(ax, by), f32x4_mul(ay, bx));
+            let l = f32x4_mul(
+                f32x4_sqrt(f32x4_add(f32x4_add(f32x4_mul(nx, nx), f32x4_mul(ny, ny)), f32x4_mul(nz, nz))),
+                f32x4_sqrt(f32x4_add(f32x4_add(f32x4_mul(px, px), f32x4_mul(py, py)), f32x4_mul(pz, pz))));
+            let dot = f32x4_abs(f32x4_add(f32x4_add(f32x4_mul(nx, px), f32x4_mul(ny, py)), f32x4_mul(nz, pz)));
+            let use_ = v128_and(valid, f32x4_gt(l, f32x4_splat(0.0)));
+            let v = v128_bitselect(f32x4_div(dot, l), f32x4_splat(1.0), use_);
+            store4(out, i, i + if full { 4 } else { lanes }, v);
+            x += 4;
+        }
+        for x in end..w {
+            st::<f32>(out + 4 * (row + x), 1.0);
+        }
+    }
+}
+
+/// Blocks touching the observed surface band, from every `stride`-th pixel
+/// (fusion.ts update): the pixel's block and the neighbors within 1.1 cells
+/// of a face, unique, in first-seen order, as i32 x, y, z. Also writes the
+/// raw points of those pixels (f32 xyz interleaved) for display. Record,
+/// f64: width, height, stride, far, block size, cell, raw depth, depth,
+/// raw x, y, z, x, y, z (f32 arrays), points out, block out, hash keys,
+/// hash stamps, stamp. Returns blocks; the point count goes to record[19].
+const HASH_BITS: u32 = 16;
+#[no_mangle]
+pub unsafe extern "C" fn frame_blocks(rec: usize) -> u32 {
+    let e = |k: usize| ld::<f64>(rec + 8 * k);
+    let (w, h, stride, far, size, cell) = (e(0) as usize, e(1) as usize, e(2) as usize, e(3), e(4), e(5));
+    let (raw, depth) = (e(6) as usize, e(7) as usize);
+    let (rx, ry, rz, sx, sy, sz) = (e(8) as usize, e(9) as usize, e(10) as usize, e(11) as usize, e(12) as usize, e(13) as usize);
+    let (pout, bout, keys, stamps, stamp) = (e(14) as usize, e(15) as usize, e(16) as usize, e(17) as usize, e(18) as u32);
+    let mask = (1u32 << HASH_BITS) - 1;
+    let mut nb = 0u32;
+    let mut np = 0usize;
+    let mut add = |x: i32, y: i32, z: i32| {
+        // Half the table at most, so that probing always ends.
+        if x.abs().max(y.abs()).max(z.abs()) >= 510 || nb >= 1 << (HASH_BITS - 1) {
+            return;
+        }
+        let key = (x + 1024 * y + 1024 * 1024 * z) as u32;
+        let mut slot = key.wrapping_mul(0x9E3779B1) >> (32 - HASH_BITS);
+        loop {
+            let s = (slot & mask) as usize;
+            if ld::<u32>(stamps + 4 * s) != stamp {
+                st::<u32>(stamps + 4 * s, stamp);
+                st::<u32>(keys + 4 * s, key);
+                let o = bout + 12 * nb as usize;
+                st::<i32>(o, x);
+                st::<i32>(o + 4, y);
+                st::<i32>(o + 8, z);
+                nb += 1;
+                return;
+            }
+            if ld::<u32>(keys + 4 * s) == key {
+                return;
+            }
+            slot += 1;
+        }
+    };
+    let margin = cell * 1.1;
+    let mut j = 0;
+    while j < h {
+        let mut i = 0;
+        while i < w {
+            let k = j * w + i;
+            i += stride;
+            let r = ld::<f32>(raw + 4 * k);
+            if !inside(r as f64, far) {
+                continue;
+            }
+            let o = pout + 12 * np;
+            st::<f32>(o, ld::<f32>(rx + 4 * k));
+            st::<f32>(o + 4, ld::<f32>(ry + 4 * k));
+            st::<f32>(o + 8, ld::<f32>(rz + 4 * k));
+            np += 1;
+            let d = ld::<f32>(depth + 4 * k);
+            if !inside(d as f64, far) {
+                continue;
+            }
+            let (px, py, pz) = if d == r {
+                (ld::<f32>(rx + 4 * k) as f64, ld::<f32>(ry + 4 * k) as f64, ld::<f32>(rz + 4 * k) as f64)
+            } else {
+                (ld::<f32>(sx + 4 * k) as f64, ld::<f32>(sy + 4 * k) as f64, ld::<f32>(sz + 4 * k) as f64)
+            };
+            let (x, y, z) = (floor(px / size), floor(py / size), floor(pz / size));
+            let (xi, yi, zi) = (x as i32, y as i32, z as i32);
+            add(xi, yi, zi);
+            if px - x * size < margin { add(xi - 1, yi, zi) }
+            if (x + 1.0) * size - px < margin { add(xi + 1, yi, zi) }
+            if py - y * size < margin { add(xi, yi - 1, zi) }
+            if (y + 1.0) * size - py < margin { add(xi, yi + 1, zi) }
+            if pz - z * size < margin { add(xi, yi, zi - 1) }
+            if (z + 1.0) * size - pz < margin { add(xi, yi, zi + 1) }
+        }
+        j += stride;
+    }
+    st::<f64>(rec + 8 * 19, np as f64);
+    nb
+}
+
+// ---------------------------------------------------------------------------
+// Blocks to integrate this frame (fusion.ts update): every block in the
+// frame's surface band, found in the frame_blocks hash at its stamp, and,
+// with `robust`, every older block whose bounding sphere meets the view
+// frustum, so free space seen today can clear it. Record, f64: block count,
+// block list (i32 address, x, y, z per block, in creation order), robust,
+// block size, hash keys, hash stamps, stamp, out (integrate entries: i32
+// address, x, y, z, old), frustum planes [6 × normal xyz, constant] at 8.
+// Returns the entries written.
+#[no_mangle]
+pub unsafe extern "C" fn frame_visit(rec: usize) -> u32 {
+    let e = |k: usize| ld::<f64>(rec + 8 * k);
+    let (n, list, robust, size) = (e(0) as usize, e(1) as usize, e(2) != 0.0, e(3));
+    let (keys, stamps, stamp, out) = (e(4) as usize, e(5) as usize, e(6) as u32, e(7) as usize);
+    let mask = (1u32 << HASH_BITS) - 1;
+    let radius = size * 0.9;
+    let mut count = 0usize;
+    for k in 0..n {
+        let q = list + 16 * k;
+        let (addr, x, y, z) = (ld::<i32>(q), ld::<i32>(q + 4), ld::<i32>(q + 8), ld::<i32>(q + 12));
+        let key = (x + 1024 * y + 1024 * 1024 * z) as u32;
+        let mut slot = key.wrapping_mul(0x9E3779B1) >> (32 - HASH_BITS);
+        let mut active = false;
+        loop {
+            let s = (slot & mask) as usize;
+            if ld::<u32>(stamps + 4 * s) != stamp {
+                break;
+            }
+            if ld::<u32>(keys + 4 * s) == key {
+                active = true;
+                break;
+            }
+            slot += 1;
+        }
+        if !active {
+            if !robust {
+                continue;
+            }
+            let (cx, cy, cz) = ((x as f64 + 0.5) * size, (y as f64 + 0.5) * size, (z as f64 + 0.5) * size);
+            let mut seen = true;
+            for p in 0..6usize {
+                let g = |c: usize| e(8 + 4 * p + c);
+                if g(0) * cx + g(1) * cy + g(2) * cz + g(3) < -radius {
+                    seen = false;
+                    break;
+                }
+            }
+            if !seen {
+                continue;
+            }
+        }
+        let o = out + 20 * count;
+        st::<i32>(o, addr);
+        st::<i32>(o + 4, x);
+        st::<i32>(o + 8, y);
+        st::<i32>(o + 12, z);
+        st::<i32>(o + 16, if active { 0 } else { 1 });
+        count += 1;
+    }
+    count as u32
+}
+
+/// The map's near-surface voxels checked against a new depth map
+/// (fusion.ts checkAlignment), for blocks [from, to) of the block list:
+/// every `step`-th voxel with support of at least 2, within 0.65 cells of
+/// the surface and not disputed. Overlap counts voxels in front of new
+/// foreground by less than 18 cm, agree those within max(2.5 cells, 2.5 %).
+/// Record, f64: block list, cell, far, step, depth (f32), then at 8 the view
+/// as for visibility (world to camera, projection and UV terms, width,
+/// height). Writes the overlap and agree counts (u32) at out.
+#[no_mangle]
+pub unsafe extern "C" fn align_check(rec: usize, from: usize, to: usize, out: usize) {
+    let e = |k: usize| ld::<f64>(rec + 8 * k);
+    let (list, cell, far, step, depth) = (e(0) as usize, e(1), e(2), e(3) as usize, e(4) as usize);
+    let v = rec + 8 * 8;
+    let (mut overlap, mut agree) = (0u32, 0u32);
+    for k in from..to {
+        let q = list + 16 * k;
+        let b = ld::<i32>(q) as usize;
+        let (bx, by, bz) = (8 * ld::<i32>(q + 4), 8 * ld::<i32>(q + 8), 8 * ld::<i32>(q + 12));
+        let mut i = 0usize;
+        while i < 512 {
+            let at = i;
+            i += step;
+            if (ld::<u8>(b + SUPPORT + at) as u32) < 2 || abs(ld::<f32>(b + 4 * at) as f64) > cell * 0.65 || disputed(b, at) {
+                continue;
+            }
+            let gx = (bx + (at & 7) as i32) as f64 * cell;
+            let gy = (by + ((at >> 3) & 7) as i32) as f64 * cell;
+            let gz = (bz + (at >> 6) as i32) as f64 * cell;
+            let (px, py, pz) = apply4(v, gx, gy, gz);
+            if pz > -0.3 {
+                continue;
+            }
+            let idx = vis_pixel(v, px, py, pz);
+            if idx < 0 {
+                continue;
+            }
+            let d = ld::<f32>(depth + 4 * idx as usize) as f64;
+            if !inside(d, far) {
+                continue;
+            }
+            let diff = d + pz;
+            // New foreground occludes the map. It cannot verify alignment.
+            if diff < -0.18 {
+                continue;
+            }
+            overlap += 1;
+            if abs(diff) > jmax(2.5 * cell, 0.025 * d) {
+                continue;
+            }
+            agree += 1;
+        }
+    }
+    st::<u32>(out, overlap);
+    st::<u32>(out + 4, agree);
 }

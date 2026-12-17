@@ -1,5 +1,5 @@
 import {Matrix4, Vector3} from 'three'
-import {Heap} from './kernels.ts'
+import {Heap,JOB_POINTS} from './kernels.ts'
 
 export interface Frame {
   time: number
@@ -68,6 +68,19 @@ export class View {
     this.cached.unshift({depth,points})
     if(this.cached.length>3)this.cached.pop()
     return points
+  }
+  // World points of every pixel at the depth at address D, as f32 x, y and z
+  // arrays at X, Y and Z of the heap (kernel frame_points, f32x4, bands of
+  // whole cache lines on the threads).
+  pointsInto(heap:Heap,D:number,X:number,Y:number,Z:number){
+    const n=this.f.width*this.f.height
+    const R=heap.space('points-record',50*8),record=new Float64Array(heap.buffer,R,50)
+    record[0]=this.f.width;record[1]=this.f.height
+    record.set(this.toViewUV.elements,2)
+    record.set(this.invProjection.elements,18)
+    record.set(this.toWorld.elements,34)
+    const band=Math.ceil(n/heap.threads/16)*16,chunks=Math.ceil(n/band)
+    heap.parallel(JOB_POINTS,[chunks,R,D,X,Y,Z,n,band],chunks)
   }
   // Three Matrix4.applyMatrix4 steps, inlined in the same order of operations.
   point(x:number,y:number,d:number,out=new Vector3()) {

@@ -57,6 +57,15 @@ async function run(name,depthScale=option('scale')?Number(option('scale')):undef
   const withheld=[]
   const map=new Map(),states={},errors=[],times=[],interesting=[]
   let interrupted=false, vetoed=0,lastFrame=-1,readyFrames=0,patchBytes=0
+  let meshedViews=0
+  const keep=patches=>{
+    for(const patch of patches){
+      patchBytes+=patch.positions.byteLength+patch.stats.byteLength
+      if(!out && !holdout && !tracks && !edges && !refs.length)continue
+      if(patch.positions.length)map.set(patch.id,patch)
+      else map.delete(patch.id)
+    }
+  }
   for(const [id,p] of recording.packets.entries()){
     if(id<start || id>=end)continue
     if(p.entry.interrupted)interrupted=true
@@ -78,18 +87,18 @@ async function run(name,depthScale=option('scale')?Number(option('scale')):undef
     }
     if(interrupted){f.interrupted=true;interrupted=false}
     const before=performance.now()
-    const result=fusion.update(f)
+    // The app meshes on a display cadence (worker.ts, every 200 ms); here
+    // every 8 integrated views, so that runs are repeatable and the
+    // triangle cap still acts during the recording.
+    const mesh=fusion.views-meshedViews>=8
+    if(mesh)meshedViews=fusion.views
+    const result=fusion.update(f,mesh)
     const {state,center,predicted}=result
     times.push(performance.now()-before)
     lastFrame=id
     states[state]=(states[state]??0)+1
     vetoed+=result.vetoed??0
-    for(const patch of result.patches){
-      patchBytes+=patch.positions.byteLength+patch.stats.byteLength
-      if(!out && !holdout && !tracks && !edges && !refs.length)continue
-      if(patch.positions.length)map.set(patch.id,patch)
-      else map.delete(patch.id)
-    }
+    keep(result.patches)
     if(predicted && center>0 && Number.isFinite(center)){
       const deltaCm=Math.round(1000*(center-predicted))/10
       errors.push(Math.abs(deltaCm))
@@ -97,6 +106,7 @@ async function run(name,depthScale=option('scale')?Number(option('scale')):undef
     }
     if(state==='limit' && !holdout)break
   }
+  keep(fusion.flush().patches)
   let detail
   if(name==='multi' && closeRange(refs)){
     const before=performance.now()
@@ -119,7 +129,7 @@ async function run(name,depthScale=option('scale')?Number(option('scale')):undef
     const positions=meshPositions(map.values())
     let s,points
     if(wantScale){
-      const before=performance.now(),found=fusion.photoScale(positions,photos)
+      const before=performance.now(),found=await fusion.photoScale(positions,photos)
       scaleEstimate={...found,ms:Math.round(performance.now()-before)}
       // The estimate's resolution is half its finest step (0.5 %).
       if(found?.scale!==undefined && Math.abs(found.scale-1)>=.0025)s=found.scale

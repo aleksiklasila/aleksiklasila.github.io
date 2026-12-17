@@ -1,8 +1,7 @@
 import {Matrix4} from 'three'
 import {View} from './frame.ts'
-import {placeTriangles,renderInto} from './raster.ts'
 import {Heap} from './kernels.ts'
-import {gpuDevice,storage,readBack} from './gpu.ts'
+import {gpuDevice,storage,readBack,MeshRenderer} from './gpu.ts'
 import type {Frame} from './frame.ts'
 import type {Reference} from './reference.ts'
 
@@ -266,7 +265,7 @@ function compile(d:GPUDevice):Pipelines{
 
 // World points (SoA: every x, then y, then z) that the photos place at
 // least `front` of the depth in front of the fused mesh.
-export async function photoPoints(positions:Float32Array,photos:Reference[],front:number,heap=new Heap(false),options:MvsOptions={}){
+export async function photoPoints(positions:Float32Array,photos:Reference[],front:number,options:MvsOptions={}){
   const o={...defaults,...options}
   const usable=photos.filter(f=>f.gray).sort((a,b)=>(a.id??0)-(b.id??0))
   const triangles=Math.floor(positions.length/9)
@@ -279,15 +278,20 @@ export async function photoPoints(positions:Float32Array,photos:Reference[],fron
   const ns=Math.floor((o.far-o.near)/o.step+1e-6)+1
   const one=Math.round((1-o.near)/o.step)
   const pixels=usable.reduce((n,f)=>Math.max(n,f.gray!.w*f.gray!.h),0)
-  // The mesh depth of each swept photo (wasm raster) and its neighbors.
-  const V=placeTriangles(heap,positions),R=heap.space('mvs-render',4*pixels)
-  const meshDepth=new Float32Array(count*pixels)
+  // The mesh depth of each swept photo, then its neighbors.
+  const renderer=new MeshRenderer(d,positions),mesh=storage(d,4*count*pixels)
+  const renders=d.createCommandEncoder(),mvp=new Matrix4()
+  for(const [c,index] of chosen.entries()){
+    const {w,h}=usable[index].gray!
+    renderer.render(renders,mvp.fromArray(usable[index].projection).multiply(views[index].toCamera).elements,w,h,mesh,c*pixels)
+  }
+  d.queue.submit([renders.finish()])
+  const meshDepth=new Float32Array(await readBack(d,mesh,4*count*pixels))
+  renderer.destroy()
   const neighborsOf:number[][]=[]
   for(const [c,index] of chosen.entries()){
     const {w,h}=usable[index].gray!
-    renderInto(heap,V,triangles,views[index],w,h,R)
-    const depth=new Float32Array(heap.buffer,R,w*h)
-    meshDepth.set(depth,c*pixels)
+    const depth=meshDepth.subarray(c*pixels,c*pixels+w*h)
     // Median mesh depth from every 7th pixel.
     const seen:number[]=[]
     for(let i=0;i<w*h;i+=7)if(depth[i])seen.push(depth[i])
@@ -318,8 +322,7 @@ export async function photoPoints(positions:Float32Array,photos:Reference[],fron
     padded?.set(data)
     d.queue.writeBuffer(gray,base.get(j)!,(padded??data) as Uint8Array<ArrayBuffer>)
   }
-  const mesh=storage(d,4*count*pixels),conf=storage(d,4*count*pixels),scores=storage(d,4*ns*pixels)
-  d.queue.writeBuffer(mesh,0,meshDepth)
+  const conf=storage(d,4*count*pixels),scores=storage(d,4*ns*pixels)
   const F=storage(d,count*F_BYTES),I=storage(d,count*I_BYTES)
   const fRec=new Float32Array(count*F_BYTES/4),iRec=new Uint32Array(count*I_BYTES/4)
   const relative=new Matrix4()
