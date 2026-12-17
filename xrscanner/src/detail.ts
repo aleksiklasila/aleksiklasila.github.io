@@ -3,6 +3,7 @@ import {View} from './frame.ts'
 import type {Surface} from './surfaces.ts'
 import type {Reference} from './reference.ts'
 import type {Patch} from './fusion.ts'
+import {Heap,JOB_DETAIL} from './kernels.ts'
 
 // A near planar background gives a silhouette even when a depth sensor
 // blends a small foreground object into it. Keep the individual masks
@@ -30,7 +31,7 @@ function colorMask(colors:Uint16Array,raised:Uint8Array,ground:Uint8Array){
   })
 }
 
-function observations(frames:Reference[],floor:number,threshold:number){
+function observations(frames:Reference[],floor:number,threshold:number,tolerance:number){
   const bins=new Map<number,Bin>(),masks:Mask[]=[]
   const p=new Vector3()
   for(const f of frames){
@@ -43,7 +44,10 @@ function observations(frames:Reference[],floor:number,threshold:number){
       if(!(d>=.3 && d<1.5))continue
       view.point(i%f.width,Math.floor(i/f.width),d,p)
       const h=p.y-floor
-      if(Math.abs(h)<threshold){ground[i]=1;flat++}
+      // A view must show enough of the plane, judged by the plane's own
+      // noise band. The raised threshold can be tighter than that band.
+      if(Math.abs(h)<tolerance)flat++
+      if(Math.abs(h)<threshold)ground[i]=1
       else if(h>threshold)raised[i]=1
     }
     if(flat<f.depth.length*.15)continue
@@ -81,7 +85,9 @@ function clusters(bins:Map<number,Bin>,minimum:number){
 
 export type Detail={
   step:number,x:number,y:number,z:number,w:number,h:number,l:number,
-  field:Float32Array,support:Uint8Array,floor:number
+  field:Float32Array,support:Uint8Array,floor:number,
+  // Height above the support that counts as raised, from the plane noise.
+  threshold:number
 }
 
 // Keep one supported component on the base. The other clusters may be
@@ -110,10 +116,14 @@ function connected(field:Float32Array,w:number,h:number,l:number){
     if(n>size){size=n;best=i+1}
   }
   if(size<100)return false
-  let contact=0,top=0,clipped=0
+  let contact=0,top=0,clipped=0,outside=0
   for(let i=0;i<field.length;i++){
     if(label[i]!==best){
       if(field[i]<0)field[i]=.7
+      // Include the underside. A recess open at the support plane
+      // still belongs to the exterior of the object.
+      label[i]=0
+      if(Math.floor(i/w)%h===0){label[i]=-1;queue[outside++]=i}
       continue
     }
     const x=i%w,y=Math.floor(i/w)%h,z=Math.floor(i/(w*h))
@@ -121,7 +131,17 @@ function connected(field:Float32Array,w:number,h:number,l:number){
     if(x===1 || z===1 || x===w-2 || z===l-2 || y===h-2)clipped++
     top=Math.max(top,y)
   }
-  return contact>=4 && top>=5 && clipped<size*.01
+  if(contact<4 || top<5 || clipped>=size*.01)return false
+  // Keep the outside surface and all reachable tunnels. An entirely
+  // sealed air pocket has no observed boundary and produces a second,
+  // spurious shell. Side and top borders are all exterior, so crossing
+  // a row or layer at those borders can only reach another exterior cell.
+  for(let i=0;i<outside;i++)for(const delta of offsets){
+    const q=queue[i]+delta
+    if(label[q]===0){label[q]=-1;queue[outside++]=q}
+  }
+  for(let i=0;i<field.length;i++)if(label[i]===0)field[i]=-.7
+  return true
 }
 
 // Two diagonally opposed inside samples create four quads sharing one
@@ -146,7 +166,7 @@ function separateDiagonals(field:Float32Array,w:number,h:number,l:number){
   return false
 }
 
-function reconstruct(group:Bin[],masks:Mask[],floor:number,cell:number,tolerance:number):Detail|undefined{
+function reconstruct(group:Bin[],masks:Mask[],floor:number,cell:number,tolerance:number,threshold:number,heap:Heap):Detail|undefined{
   const xs=group.map(b=>b.x*.05),zs=group.map(b=>b.z*.05)
   const left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...zs),bottom=Math.max(...zs)
   const width=right-left+.05,length=bottom-top+.05
@@ -167,62 +187,42 @@ function reconstruct(group:Bin[],masks:Mask[],floor:number,cell:number,tolerance
   }
   if(directions.size<4)return
   const field=new Float32Array(w*h*l),support=new Uint8Array(field.length)
-  const p=new Vector3(),q=new Vector3()
-  // Give each side a limited vote. Nearly overhead views share one bin.
-  const counts=new Uint8Array(9),hits=new Float32Array(9)
   // With no useful color contrast, scale the free-space margin with
   // measured depth scatter. Accurate depths can carve much closer.
   const margin=masks.some(m=>m.confidence)?height:Math.min(height,3*tolerance)
-  const refs=masks.map(({view,raised,confidence})=>{
+  // Each voxel's vote over every view (kernel detail_field in
+  // wasm/src/lib.rs), split between the threads by slices. Each side has a
+  // limited vote. Nearly overhead views share one bin.
+  const n=masks.length,G=heap.space('detail-grid',10*8),R=heap.space('detail-refs',Math.max(1,n)*64*8)
+  const arrays=masks.map(({view,raised,confidence},k)=>{
+    const f=view.f as Reference
+    const put=(name:string,a:ArrayBufferView|undefined)=>a?heap.space('detail-'+name+k,a.byteLength):0
+    return {view,raised,confidence,f,
+      depth:put('depth',f.depth),raisedPtr:put('raised',raised),confidencePtr:put('confidence',confidence),
+      prediction:put('prediction',f.prediction),likelihood:put('likelihood',f.likelihood),mask:put('mask',f.mask)}
+  })
+  const F=heap.space('detail-field',field.length*4),S=heap.space('detail-support',support.length)
+  const buffer=heap.buffer
+  new Float64Array(buffer,G,10).set([x,y,z,w,h,l,step,height,margin,tolerance])
+  const records=new Float64Array(buffer,R,n*64)
+  const copy=(ptr:number,a:ArrayBufferView|undefined)=>{
+    if(a)new Uint8Array(buffer,ptr,a.byteLength).set(new Uint8Array(a.buffer,a.byteOffset,a.byteLength))
+  }
+  for(const [k,r] of arrays.entries()){
+    const {view,f}=r,o=k*64
+    records.set(view.toCamera.elements,o)
+    records.set(f.projection,o+16)
+    records.set(f.uv,o+32)
     const dx=view.origin.x-cx,dz=view.origin.z-cz
     const sector=Math.hypot(dx,dz)<.55*(view.origin.y-floor)?8:(Math.round(Math.atan2(dx,dz)*4/Math.PI)+8)%8
-    return {view,raised,sector,confidence}
-  })
-  for(let k=0;k<l;k++)for(let j=0;j<h;j++)for(let i=0;i<w;i++){
-    const index=i+w*(j+h*k)
-    p.set((x+i)*step,(y+j)*step,(z+k)*step)
-    counts.fill(0);hits.fill(0)
-    let votes=0,near=0
-    for(const {view,raised,sector,confidence} of refs){
-      q.copy(p).applyMatrix4(view.toCamera)
-      if(q.z>=-.15)continue
-      const pixel=view.pixel(q.x,q.y,q.z)
-      if(pixel<0)continue
-      const d=view.f.depth[pixel],delta=d+q.z
-      if(!(d>=.3 && d<1.5) || delta< -height*1.5)continue
-      counts[sector]++
-      const color=confidence?.[pixel]??0
-      const visible=(delta<margin || (delta<height*2.5 && color>.65)) && (raised[pixel] || color>.6)
-      let hit=visible?(raised[pixel]?1+Math.min(0,color):color):0
-      const {prediction,mask,projection:m}=view.f as Reference
-      if(prediction){
-        let probability=prediction[pixel]
-        if(mask){
-          const x=Math.floor(160*(1+(m[0]*q.x+m[4]*q.y)/-q.z-m[8]))
-          const y=Math.floor(160*(1-(m[1]*q.x+m[5]*q.y)/-q.z+m[9]))
-          if(x>=0 && y>=0 && x<320 && y<320)
-            probability=mask[x+y*320]/255*(1+.7*Math.min(0,color))
-        }
-        if(probability>=0)hit=.55*hit+.45*probability
-      }
-      hits[sector]+=hit
-      if(prediction?hit>.5:visible){
-        votes++
-        if(Math.abs(delta)<height*.52)near++
-      }
-    }
-    let score=0,weight=0
-    for(let s=0;s<9;s++)if(counts[s]){
-      const v=Math.min(counts[s],3)
-      score+=v*hits[s]/counts[s]
-      weight+=v
-    }
-    support[index]=votes
-    // At contact, even valid object pixels can blend into the support.
-    // Taper the required agreement only within that uncertainty band.
-    const contact=Math.max(0,1-j*step/Math.min(.04,2*tolerance))
-    field[index]=votes>=5 && near>=2 && weight>=6 ? .83-.15*contact-score/weight : .7
+    records.set([f.width,f.height,r.depth,r.raisedPtr,r.confidencePtr,r.prediction,r.likelihood,r.mask,
+      f.gray?.w??0,f.gray?.h??0,f.trust??NaN,sector],o+48)
+    copy(r.depth,f.depth);copy(r.raisedPtr,r.raised);copy(r.confidencePtr,r.confidence)
+    copy(r.prediction,f.prediction);copy(r.likelihood,f.likelihood);copy(r.mask,f.mask)
   }
+  heap.parallel(JOB_DETAIL,[l,G,R,n,F,S],l)
+  field.set(new Float32Array(heap.buffer,F,field.length))
+  support.set(new Uint8Array(heap.buffer,S,support.length))
   // A single irregular vote should not punch a hole or create a spike.
   const temp=new Float32Array(field.length)
   for(const [src,dest] of [[field,temp],[temp,field]]){
@@ -237,22 +237,24 @@ function reconstruct(group:Bin[],masks:Mask[],floor:number,cell:number,tolerance
     }
   }
   if(!separateDiagonals(field,w,h,l) || !connected(field,w,h,l))return
-  return {step,x,y,z,w,h,l,field,support,floor}
+  return {step,x,y,z,w,h,l,field,support,floor,threshold}
 }
 
-export function detectDetail(frames:Reference[],planes:Surface[],cell:number){
+// The fusion's heap lets the voxel votes use its helper threads.
+export function detectDetail(frames:Reference[],planes:Surface[],cell:number,heap=new Heap(false)){
   if(frames.length<10)return
   for(const base of planes){
-    if(base.normal[1]!==-1 || base.tolerance>=.08)continue
+    if(base.normal[1]!==-1)continue
     const floor=-base.offset
-    const {bins,masks}=observations(frames,floor,Math.max(.018,Math.min(.032,base.tolerance)))
+    const threshold=Math.max(.018,Math.min(.032,base.tolerance))
+    const {bins,masks}=observations(frames,floor,threshold,base.tolerance)
     if(masks.length<10)continue
     // When sparse clutter links the subject to the background try again
     // using only bins supported by a larger fraction of the views.
     for(const fraction of [.18,.3]){
       const groups=clusters(new Map(bins),Math.max(4,Math.ceil(masks.length*fraction)))
       for(const group of groups.slice(0,3)){
-        const detail=reconstruct(group,masks,floor,cell,base.tolerance)
+        const detail=reconstruct(group,masks,floor,cell,base.tolerance,threshold,heap)
         if(detail)return detail
       }
     }
@@ -261,13 +263,23 @@ export function detectDetail(frames:Reference[],planes:Surface[],cell:number){
 
 export const detailId=-2147483648
 
-// Surface nets. A cell gets one vertex at the mean of its zero crossings.
+// With ambiguous faces removed, a cell can still have two separate
+// surfaces around opposite corners of a body diagonal. This applies to
+// both signs of the field. Sharing a vertex would pinch them together.
+const diagonal=new Uint8Array(256)
+for(let c=0;c<4;c++){
+  const mask=(1<<c)|(1<<(7-c))
+  diagonal[mask]=diagonal[255-mask]=7-c
+}
+
+// Surface nets. Each sheet gets a vertex at the mean of its zero crossings.
 // Each sign-changing edge joins the four surrounding cells, including a
 // virtual layer below the contact patch to close it exactly at the plane.
 export function detailMesh(d:Detail){
   const {w,h,l,step,field,support}=d
   const strides=[1,w,w*h],layer=w*h
   const ids=new Int32Array(field.length)
+  const second=new Uint8Array(field.length)
   const vertices:number[]=[],positions:number[]=[],stats:number[]=[]
   const values=new Float32Array(8)
   for(let k=0;k<l-1;k++)for(let j=-1;j<h-1;j++)for(let i=0;i<w-1;i++){
@@ -293,13 +305,31 @@ export function detailMesh(d:Detail){
     const id=base+w
     ids[id]=vertices.length
     // Keep distinct cells distinct even if a vote was exactly at zero.
-    vertices.push((d.x+i+interior(x/n))*step,d.floor+Math.max(0,j+interior(y/n))*step,(d.z+k+interior(z/n))*step,votes)
+    if(diagonal[mask]){
+      second[id]=diagonal[mask]
+      for(const corner of [7-second[id],second[id]]){
+        const v=values[corner]
+        const at=(bit:number)=>{
+          const offset=v/(v-values[corner^bit])/3
+          return interior(corner&bit?1-offset:offset)
+        }
+        vertices.push((d.x+i+at(1))*step,d.floor+(j+at(2))*step,(d.z+k+at(4))*step,votes)
+      }
+    }else{
+      vertices.push((d.x+i+interior(x/n))*step,d.floor+Math.max(0,j+interior(y/n))*step,(d.z+k+interior(z/n))*step,votes)
+    }
     for(let a=0;a<3;a++){
       if((mask&1)===((mask>>(1<<a))&1))continue
-      const u=strides[(a+1)%3],v=strides[(a+2)%3]
-      const b=id-(mask&1?u:v),c=id-u-v,e=id-(mask&1?v:u)
+      const u=(a+(mask&1?1:2))%3,v=(a+(mask&1?2:1))%3
+      const b=id-strides[u],c=b-strides[v],e=id-strides[v]
+      // Identify the shared grid edge by its local lower endpoint in
+      // each of the four cells. Both endpoints differ only in bit a.
       for(const q of [id,b,c,id,c,e]){
-        const p=ids[q]
+        let p=ids[q]
+        if(second[q]){
+          const corner=(q===b || q===c?1<<u:0)|(q===e || q===c?1<<v:0)
+          if((second[q]&~(1<<a))===corner)p+=4
+        }
         positions.push(vertices[p],vertices[p+1],vertices[p+2])
         stats.push(vertices[p+3],-1) // estimated silhouette, no depth residual
       }

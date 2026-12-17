@@ -1,4 +1,5 @@
 import {Matrix4, Vector3} from 'three'
+import {Heap} from './kernels.ts'
 
 export interface Frame {
   time: number
@@ -31,6 +32,8 @@ export function validFrame(f:Frame) {
     && f.pose.slice(12,15).every(n=>Math.abs(n)<80)
 }
 
+let pointHeap:Heap|undefined
+
 export class View {
   f: Frame
   toCamera: Matrix4
@@ -46,10 +49,38 @@ export class View {
     this.toViewUV=new Matrix4().fromArray(f.uv).invert()
     this.origin=new Vector3().setFromMatrixPosition(this.toWorld)
   }
+  private cached:{depth:Float32Array,points:Float64Array}[]=[]
+  // World points of every pixel at the given depths, as View.point computes
+  // them (kernel points in wasm/src/lib.rs), cached per depth array.
+  points(depth=this.f.depth){
+    const hit=this.cached.find(c=>c.depth===depth)
+    if(hit)return hit.points
+    const heap=pointHeap??=new Heap(false),n=depth.length
+    const V=heap.space('view',50*8),D=heap.space('depth',n*4),O=heap.space('points',n*24)
+    const buffer=heap.buffer,params=new Float64Array(buffer,V,50)
+    params.set(this.toViewUV.elements,0)
+    params.set(this.invProjection.elements,16)
+    params.set(this.toWorld.elements,32)
+    params[48]=this.f.width;params[49]=this.f.height
+    new Float32Array(buffer,D,n).set(depth)
+    heap.kernels.points(V,D,O)
+    const points=new Float64Array(heap.buffer,O,n*3).slice()
+    this.cached.unshift({depth,points})
+    if(this.cached.length>3)this.cached.pop()
+    return points
+  }
+  // Three Matrix4.applyMatrix4 steps, inlined in the same order of operations.
   point(x:number,y:number,d:number,out=new Vector3()) {
-    out.set((x+.5)/this.f.width,(y+.5)/this.f.height,0).applyMatrix4(this.toViewUV)
-    out.set(2*out.x-1,1-2*out.y,0).applyMatrix4(this.invProjection)
-    return out.multiplyScalar(-d/out.z).applyMatrix4(this.toWorld)
+    const a=this.toViewUV.elements,b=this.invProjection.elements,c=this.toWorld.elements
+    const u=(x+.5)/this.f.width,v=(y+.5)/this.f.height
+    let w=1/(a[3]*u+a[7]*v+a[11]*0+a[15])
+    const s=2*((a[0]*u+a[4]*v+a[8]*0+a[12])*w)-1,t=1-2*((a[1]*u+a[5]*v+a[9]*0+a[13])*w)
+    w=1/(b[3]*s+b[7]*t+b[11]*0+b[15])
+    let px=(b[0]*s+b[4]*t+b[8]*0+b[12])*w,py=(b[1]*s+b[5]*t+b[9]*0+b[13])*w,pz=(b[2]*s+b[6]*t+b[10]*0+b[14])*w
+    const k=-d/pz
+    px*=k;py*=k;pz*=k
+    w=1/(c[3]*px+c[7]*py+c[11]*pz+c[15])
+    return out.set((c[0]*px+c[4]*py+c[8]*pz+c[12])*w,(c[1]*px+c[5]*py+c[9]*pz+c[13])*w,(c[2]*px+c[6]*py+c[10]*pz+c[14])*w)
   }
   // Input in camera space. Normalize from clip space before applying WebXR's UV transform.
   pixel(x:number,y:number,z:number) {

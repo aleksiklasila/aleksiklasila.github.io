@@ -1,0 +1,24 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "xrscanner",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "serve.mjs",
+        "4173"
+      ],
+      "port": 4173
+    },
+    {
+      "name": "xrscanner-noiso",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "serve.mjs",
+        "4174",
+        "--no-isolation"
+      ],
+      "port": 4174
+    }
+  ]
+}

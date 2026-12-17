@@ -19,41 +19,77 @@ function surfaces(view:View,far:number,step:number,visit:(p:Vector3,n:Vector3,i:
   const {depth,width:w,height:h}=view.f
   const r=Math.max(1,Math.round(Math.min(w,h)/32))
   const p=new Vector3(),u=new Vector3(),v=new Vector3(),other=new Vector3()
+  const P=view.points(depth),at=(k:number,out:Vector3)=>out.set(P[3*k],P[3*k+1],P[3*k+2])
   for(let y=r;y<h-r;y+=step)for(let x=r;x<w-r;x+=step){
     const i=y*w+x,d=depth[i]
     if(!(d>=.3 && d<=far))continue
     const a=depth[i-r],b=depth[i+r],c=depth[i-r*w],e=depth[i+r*w]
     if(!(Math.max(Math.abs(d-a),Math.abs(d-b),Math.abs(d-c),Math.abs(d-e))<.17*d))continue
-    view.point(x,y,d,p)
-    view.point(x+r,y,b,u).sub(view.point(x-r,y,a,other))
-    view.point(x,y+r,e,v).sub(view.point(x,y-r,c,other))
+    at(i,p)
+    at(i+r,u).sub(at(i-r,other))
+    at(i+r*w,v).sub(at(i-r*w,other))
     u.cross(v).normalize()
     if(u.dot(other.copy(p).sub(view.origin))<0)u.negate()
     visit(p,u,i)
   }
 }
 
+// The level of a support surface and its noise, from sorted samples along
+// the outward axis. Clutter and blended edges lie between the surface and
+// the cameras, at smaller values. Nothing is observed behind the surface,
+// so the far side of the peak measures the noise alone, at any scale.
+function level(points:{d:number}[]){
+  const n=points.length,half=Math.ceil(n/2)
+  let low=0,width=Infinity
+  for(let a=0;a+half<=n;a++)if(points[a+half-1].d-points[a].d<width){width=points[a+half-1].d-points[a].d;low=a}
+  let offset=points[low+(half>>1)].d,sigma=width/1.349
+  for(let k=0;k<12;k++){
+    // Half-normal: the median distance beyond the level is 0.674 sigma.
+    const far=points.filter(s=>s.d>offset && s.d<offset+4*sigma).map(s=>s.d-offset)
+    if(far.length<10)break
+    far.sort((x,y)=>x-y)
+    const next=Math.max(1e-4,far[far.length>>1]*1.4826)
+    // The densest window two sigma wide, then its median.
+    let start=0,count=0
+    for(let a=0,b=0;b<n;b++){
+      while(points[b].d-points[a].d>2*next)a++
+      if(b-a+1>count){count=b-a+1;start=a}
+    }
+    const moved=points[start+(count>>1)].d
+    const done=Math.abs(next-sigma)<.02*sigma && Math.abs(moved-offset)<.1*next
+    sigma=next;offset=moved
+    if(done)break
+  }
+  return {offset,tight:1.349*sigma}
+}
+
 // Fit parallel levels separately. Reject coherent slopes (e.g. ramps) and
 // require repeated spatial support, not just many pixels from one view.
-function fit(samples:Sample[],axis:Vector3,planes:Surface[]){
+function fit(samples:Sample[],axis:Vector3,planes:Surface[],weak?:Surface[]){
   const firstPlane=planes.length
   let peak=0
   let candidates=samples.filter(({n})=>axis.dot(n)>.85)
     .map(s=>({...s,d:axis.dot(s.p)})).sort((a,b)=>a.d-b.d)
-  for(let pass=0;pass<4 && candidates.length>=50;pass++){
+  for(let pass=0;pass<(weak?8:4) && candidates.length>=50;pass++){
     let start=0,count=0
     for(let a=0,b=0;b<candidates.length;b++){
       while(candidates[b].d-candidates[a].d>.10)a++
       if(b-a+1>count){count=b-a+1;start=a}
     }
     peak=Math.max(peak,count)
-    if(count<Math.max(80,peak*.08))break
+    // Levels much smaller than the largest are kept apart as weak
+    // candidates, for a caller that can confirm them another way.
+    const small=count<Math.max(80,peak*.08) || pass>=4
+    if(small && (!weak || count<50))break
     const points=candidates.slice(start,start+count)
-    const offset=points[count>>1].d
+    // Clutter on a tabletop lifts the median of the wide window and widens
+    // its spread. Measure the level and its noise from the uncluttered side.
+    const {offset,tight}=level(points)
+    // The wide spread still rejects noisy secondary levels below.
     const spread=points[Math.floor(.75*count)].d-points[Math.floor(.25*count)].d
-    const tolerance=Math.min(axis.y?.15:.085,Math.max(.012,spread*2.6))
+    const tolerance=Math.min(axis.y?.15:.085,Math.max(.012,tight*2.6))
     candidates=candidates.filter(s=>Math.abs(s.d-offset)>Math.max(.095,tolerance*2))
-    if(planes.length>firstPlane && spread>.03)continue
+    if(!small && planes.length>firstPlane && spread>.03)continue
     const observations=new Map<number,Set<View>>(),views=new Set<View>()
     const normal=new Vector3()
     for(const {p,n,d,view} of points){
@@ -76,11 +112,12 @@ function fit(samples:Sample[],axis:Vector3,planes:Surface[]){
       supported++
       for(const delta of [0,-1,1,-2048,2048])tiles.add(k+delta)
     }
-    if(supported>=(spread<.015?8:18))planes.push({normal:axis.toArray(),offset,tolerance,tiles})
+    if(!small && supported>=(tight<.015?8:18))planes.push({normal:axis.toArray(),offset,tolerance,tiles})
+    else if(weak && supported>=2)weak.push({normal:axis.toArray(),offset,tolerance,tiles})
   }
 }
 
-export function estimateSurfaces(frames:Frame[],far:number){
+export function estimateSurfaces(frames:Frame[],far:number,weak?:Surface[]){
   const horizontal:Sample[]=[],vertical:Sample[]=[]
   for(const f of frames){
     const view=new View(f)
@@ -91,7 +128,7 @@ export function estimateSurfaces(frames:Frame[],far:number){
     })
   }
   const planes:Surface[]=[]
-  for(const sign of [-1,1])fit(horizontal,new Vector3(0,sign,0),planes)
+  for(const sign of [-1,1])fit(horizontal,new Vector3(0,sign,0),planes,weak)
   // Vote for each vertical orientation independently. Parallel walls
   // reinforce each other but there is no shared rectangular room template.
   for(let pass=0;pass<4 && vertical.length>=100;pass++){

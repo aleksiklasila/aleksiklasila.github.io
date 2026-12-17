@@ -1,6 +1,7 @@
 import {Vector3} from 'three'
 import {View,type Frame} from './frame.ts'
 import type {Recording} from './recording.ts'
+import {Heap,JOB_VOTES} from './kernels.ts'
 
 export type Section={start:number,end:number} // original frame IDs, exclusive end
 
@@ -25,34 +26,43 @@ export function sections(recording:Recording){
 // Test a measurement against other viewpoints from the same tracking run.
 // Closer returns may just hide this point. Only rays going through it vote
 // against it. Neither this test nor the section score uses the room size.
-function votes(view:View,refs:View[],far:number,step:number,visit:(i:number,p:Vector3,agree:number,clear:number)=>void){
-  const {depth,width}=view.f
+// The kernel (wasm/src/lib.rs votes) runs in the given heap; reference depth
+// is copied into it once per view.
+function votes(heap:Heap,view:View,refs:View[],far:number,step:number,visit:(i:number,agree:number,clear:number)=>void){
+  const {depth}=view.f
   const others=refs.filter(v=>v.origin.distanceTo(view.origin)>.12)
-  const p=new Vector3(),q=new Vector3()
-  for(let i=0;i<depth.length;i+=step){
-    const d=depth[i]
-    if(!(d>=.3 && d<=far))continue
-    view.point(i%width,Math.floor(i/width),d,p)
-    let agree=0,clear=0
-    for(const v of others){
-      q.copy(p).applyMatrix4(v.toCamera)
-      if(q.z>-.3 || q.z< -far)continue
-      const k=v.pixel(q.x,q.y,q.z)
-      if(k<0)continue
-      const z=v.f.depth[k]
-      if(!(z>=.3 && z<=far))continue
-      const tolerance=Math.max(.05,.035*z)
-      if(Math.abs(z+q.z)<tolerance)agree++
-      else if(z+q.z>tolerance)clear++
-    }
-    visit(i,p,agree,clear)
+  const depths=others.map(v=>heap.copy(v.f.depth))
+  const V=heap.space('vote-view',50*8),D=heap.space('vote-depth',depth.length*4),
+    R=heap.space('vote-refs',Math.max(1,others.length)*52*8),O=heap.space('vote-out',Math.ceil(depth.length/step)*4)
+  const buffer=heap.buffer,params=new Float64Array(buffer,V,50)
+  params.set(view.toViewUV.elements,0)
+  params.set(view.invProjection.elements,16)
+  params.set(view.toWorld.elements,32)
+  params[48]=view.f.width;params[49]=view.f.height
+  new Float32Array(buffer,D,depth.length).set(depth)
+  const records=new Float64Array(buffer,R,others.length*52)
+  for(const [k,v] of others.entries()){
+    records.set(v.toCamera.elements,k*52)
+    records.set(v.f.projection,k*52+16)
+    records.set(v.f.uv,k*52+32)
+    records[k*52+48]=v.f.width;records[k*52+49]=v.f.height;records[k*52+50]=depths[k]
+  }
+  // Measurements are independent: split them between the threads.
+  const n=Math.ceil(depth.length/step),size=512,chunks=Math.ceil(n/size)
+  heap.parallel(JOB_VOTES,[chunks,V,D,R,others.length,step,far,O,size],chunks)
+  const counts=new Uint16Array(heap.buffer,O,n*2)
+  for(let k=0,i=0;k<n;k++,i+=step){
+    if(!(depth[i]>=.3 && depth[i]<=far))continue
+    visit(i,counts[2*k],counts[2*k+1])
   }
 }
 
-export function filterForeground(view:View,refs:View[],far:number){
+// Reference depth is copied into the heap once: pass the same heap only
+// while the references stay unchanged.
+export function filterForeground(view:View,refs:View[],far:number,heap=new Heap()){
   const depth=view.f.depth.slice()
   let rejected=0
-  votes(view,refs,far,1,(i,_,agree,clear)=>{
+  votes(heap,view,refs,far,1,(i,agree,clear)=>{
     if(clear>=3 && clear>2*agree && agree<3){depth[i]=0;rejected++}
   })
   return {depth,rejected}
@@ -61,11 +71,12 @@ export function filterForeground(view:View,refs:View[],far:number){
 // Count distinct supported 10 cm bins. A long stationary sequence or a
 // single very noisy frame should not win just by generating more points.
 function coverage(refs:View[],far:number){
-  const bins=new Set<number>()
+  const bins=new Set<number>(),heap=new Heap(),p=new Vector3()
   for(const view of refs){
-    const step=Math.max(1,Math.ceil(view.f.depth.length/1000))
-    votes(view,refs,far,step,(_,p,agree,clear)=>{
+    const step=Math.max(1,Math.ceil(view.f.depth.length/1000)),{depth,width}=view.f
+    votes(heap,view,refs,far,step,(i,agree,clear)=>{
       if(agree>=2 && agree>=clear){
+        view.point(i%width,Math.floor(i/width),depth[i],p)
         bins.add(Math.round(10*p.x)+2048*(Math.round(10*p.y)+2048*Math.round(10*p.z)))
       }
     })

@@ -293,7 +293,9 @@ function finish(reason?:string){
       Promise.all(done.packets.map(p=>p.pending)).then(()=>{if(done===capture)metrics()})
     }
   }
-  const detail=source==='demo'?'Synthetic scan · Seat width 58 cm, seat height 49 cm.':'Depth '+resolution+' · '+drops+' skipped · '+p95().toFixed(0)+' ms p95 update.'
+  const threads=result?.threads&&result.threads>1?' on '+result.threads+' threads':''
+  const detail=source==='demo'?'Synthetic scan · Seat width 58 cm, seat height 49 cm · '+p95().toFixed(0)+' ms p95 update'+threads+'.':
+    'Depth '+resolution+' · '+drops+' skipped · '+p95().toFixed(0)+' ms p95 update'+threads+'.'
   const warning=sampling.compared && sampling.mismatches/sampling.compared>.1?' Depth lookup disagrees with WebXR. Check the report before trusting measurements.':''
   const focus=refinement?(refinement.photos?' Subject estimated from depth and photos.':' Depth-only estimate may miss openings.')+
     ' GLB includes subject and scene as separate meshes.':''
@@ -322,7 +324,7 @@ async function refine(active:Worker){
       if(closeRange(plan.references))range=plan
     }
     const photos=capture && range?await photoReferences(capture,range,()=>worker===active):undefined
-    if(worker===active)active.postMessage({refine:true,photos},photos?.flatMap(f=>[f.depth.buffer,f.colors!.buffer,f.gray!.data.buffer])??[])
+    if(worker===active)active.postMessage({refine:true,photos},photos?.flatMap(f=>[f.depth.buffer,f.colors!.buffer,f.gray!.data.buffer,...(f.gray!.color?[f.gray!.color.buffer]:[])])??[])
   }catch{if(worker===active)finish('Close-up processing failed. Kept the depth mesh.')}
 }
 async function tickReplay(){
@@ -361,7 +363,7 @@ async function prepareReplay(active:Worker){
     text('sectionInfo',section?'Showing section '+section+' · Frames #'+start+'–'+(end-1)+'. Other sections remain in the ZIP.':'Using all frames with live alignment checks.')
     text('hint','Replaying capture…')
     active.postMessage({start:options,references,photos},[...references.map(f=>f.depth.buffer),
-      ...photos.flatMap(f=>[f.depth.buffer,f.colors!.buffer,f.gray!.data.buffer])])
+      ...photos.flatMap(f=>[f.depth.buffer,f.colors!.buffer,f.gray!.data.buffer,...(f.gray!.color?[f.gray!.color.buffer]:[])])])
     tickReplay()
   }catch(e){if(worker===active)stop('Replay failed. '+String(e))}
 }

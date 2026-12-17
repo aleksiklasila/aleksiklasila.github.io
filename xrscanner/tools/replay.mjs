@@ -9,8 +9,10 @@ import {closeRange,photoReferences} from '../src/reference.ts'
 import {replaceForeground} from '../src/detail.ts'
 import jpeg from 'jpeg-js'
 import {planReplay,sections} from '../src/sections.ts'
-import {evaluate,evaluatePhotos} from './validation.mjs'
+import {evaluate,evaluateConsistency,evaluateEdges,evaluatePhotos} from './validation.mjs'
 import {exportModel} from '../src/model.ts'
+import {useHelpers} from '../src/kernels.ts'
+import {Worker} from 'node:worker_threads'
 
 const [file,...args]=process.argv.slice(2)
 const methods={
@@ -23,11 +25,17 @@ const holdout=args.includes('--holdout')||option('holdout')!==undefined
 const offset=Number(option('holdout')??6)
 const method=option('method'),out=option('glb'),trackPath=option('tracks'),maskPath=option('masks')
 if(!file || (method && !Object.hasOwn(methods,method)) || (out && (!method || !out.endsWith('.glb'))) ||
-    args.some(a=>a!=='--submitted' && a!=='--past-only' && !/^--section=(auto|all|[1-9]\d*)$/.test(a) &&
-      !/^--holdout(=[0-6])?$/.test(a) && !/^--(method|glb|tracks|masks)=.+$/.test(a))){
-  console.error('node tools/replay.mjs recording.zip [--submitted] [--section=auto|all|N] [--past-only] [--holdout[=0..6]] [--tracks=tracks.json] [--masks=masks.json] [--method=multi|weighted|simple [--glb=out.glb]]')
+    args.some(a=>a!=='--submitted' && a!=='--past-only' && a!=='--edges' && a!=='--uncapped' && !/^--section=(auto|all|[1-9]\d*)$/.test(a) &&
+      !/^--holdout(=[0-6])?$/.test(a) && !/^--(method|glb|tracks|masks|cell|blocks|threads)=.+$/.test(a))){
+  console.error('node tools/replay.mjs recording.zip [--submitted] [--section=auto|all|N] [--past-only] [--holdout[=0..6]] [--tracks=tracks.json] [--masks=masks.json] [--edges] [--cell=meters] [--blocks=N] [--uncapped] [--threads=N] [--method=multi|weighted|simple [--glb=out.glb]]')
   process.exit(2)
 }
+// --threads=N: N-1 helper threads share the kernels' work, as in the browser.
+if(Number(option('threads'))>1)useHelpers(()=>{
+  const worker=new Worker(new URL('../src/helper.ts',import.meta.url))
+  worker.unref()
+  return worker
+},Number(option('threads'))-1)
 const recording=await Recording.open(await openAsBlob(file))
 const tracks=trackPath?JSON.parse(await readFile(trackPath,'utf8')):undefined
 const masks=maskPath?JSON.parse(await readFile(maskPath,'utf8')):undefined
@@ -44,8 +52,9 @@ const choice=option('section')??(submitted?'all':'auto')
 const include=id=>(!holdout || id%7!==offset) && (!submitted || recording.packets[id].entry.submitted)
 const {start,end,section,references}=await planReplay(recording,recording.info.options.maxDepth,choice,include)
 const refs=args.includes('--past-only')?[]:references
+const edges=args.includes('--edges')
 async function run(name){
-  const {cell,maxDepth}=recording.info.options
+  const {maxDepth}=recording.info.options,cell=Number(option('cell')??recording.info.options.cell)
   const images=name==='multi' && closeRange(refs)?await photoReferences(recording,{start,end},include,async blob=>
     jpeg.decode(new Uint8Array(await blob.arrayBuffer()),{useTArray:true,maxMemoryUsageInMB:48,maxResolutionInMP:1})):[]
   if(masks)for(const f of images){
@@ -54,7 +63,11 @@ async function run(name){
     f.mask=inflateSync(Buffer.from(encoded,'base64'),{maxOutputLength:320*320})
     if(f.mask.length!==320*320)throw Error('Invalid mask dimensions')
   }
-  const fusion=new Fusion({cell,maxDepth,...methods[name]},name==='multi'?refs:[],false,images)
+  // --uncapped lifts the phone memory budgets, for comparing grid sizes.
+  const uncapped=args.includes('--uncapped')
+  const maxBlocks=option('blocks')?Number(option('blocks')):uncapped?Infinity:undefined
+  const maxTriangles=uncapped?Infinity:undefined
+  const fusion=new Fusion({cell,maxDepth,maxBlocks,maxTriangles,...methods[name]},name==='multi'?refs:[],false,images)
   const withheld=[]
   const map=new Map(),states={},errors=[],times=[],interesting=[]
   let interrupted=false, vetoed=0,lastFrame=-1,readyFrames=0,patchBytes=0
@@ -87,7 +100,7 @@ async function run(name){
     vetoed+=result.vetoed??0
     for(const patch of result.patches){
       patchBytes+=patch.positions.byteLength+patch.stats.byteLength
-      if(!out && !holdout && !tracks && !refs.length)continue
+      if(!out && !holdout && !tracks && !edges && !refs.length)continue
       if(patch.positions.length)map.set(patch.id,patch)
       else map.delete(patch.id)
     }
@@ -115,6 +128,19 @@ async function run(name){
   }
   const samples=tracks?.frames.filter(f=>f.id>=start && f.id<end)
   const photos=samples?.length?await evaluatePhotos(map.values(),recording,samples):tracks?null:undefined
+  let edgeScore
+  if(edges){
+    // Withheld photos with --holdout, otherwise every photo in the section.
+    const views=[],all=[]
+    for(let id=start;id<end;id++){
+      if(!recording.packets[id].photo)continue
+      const image=jpeg.decode(new Uint8Array(await recording.packets[id].photo.arrayBuffer()),{useTArray:true,maxMemoryUsageInMB:48,maxResolutionInMP:1})
+      const item={id,f:await recording.frame(id),image}
+      all.push(item)
+      if(!holdout || id%7===offset)views.push(item)
+    }
+    edgeScore={...evaluateEdges(map.values(),views),consistency:evaluateConsistency(map.values(),all,views)}
+  }
   if(out){
     if(!fusion.triangles)throw Error('No confirmed geometry to export')
     // Three's binary exporter expects the browser FileReader interface.
@@ -124,7 +150,7 @@ async function run(name){
     await writeFile(out,new Uint8Array(await (await exportModel(map.values())).arrayBuffer()),{flag:'wx'})
   }
   const p95=a=>a.length?Number(a.sort((a,b)=>a-b)[Math.ceil(.95*a.length)-1].toFixed(2)):null
-  return {method:name,detail,surfaces:fusion.options.planes?.map(({tiles,...plane})=>({...plane,tiles:tiles.size})),photos,holdout:holdout?evaluate(map.values(),withheld,maxDepth):undefined,views:fusion.views,triangles:fusion.triangles,blocks:fusion.blocks.size,
+  return {method:name,detail,edges:edgeScore,surfaces:fusion.options.planes?.map(({tiles,...plane})=>({...plane,tiles:tiles.size})),photos,holdout:holdout?evaluate(map.values(),withheld,maxDepth):undefined,views:fusion.views,triangles:fusion.triangles,blocks:fusion.blocks.size,
     lastFrame,states,vetoed,patchBytes,p95UpdateMs:p95(times),centerComparisons:errors.length,
     p95CenterDisagreementCm:p95(errors),
     largestDisagreements:interesting.sort((a,b)=>Math.abs(b.deltaCm)-Math.abs(a.deltaCm)).slice(0,5)}

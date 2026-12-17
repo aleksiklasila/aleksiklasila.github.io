@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {View} from '../src/frame.ts'
 import {simulate} from '../src/demo.ts'
-import {evaluate,evaluatePhotos,renderDepth} from '../tools/validation.mjs'
+import {evaluate,evaluateConsistency,evaluatePhotos,renderDepth} from '../tools/validation.mjs'
 
 const plane=d=>new Float32Array([-2,-2,-d,2,-2,-d,2,2,-d, -2,-2,-d,2,2,-d,-2,2,-d])
 const frame=simulate([0,0,0],[0,0,-1],[[-3,-3,-1.1,3,3,-1]],0,64,64,0)
@@ -66,4 +66,61 @@ test('photo comparison uses the recorded UV transform and counts holes on both p
   assert.equal(outliers.largestOver30cm[1].sensorM,null)
   assert.equal((await evaluatePhotos([],rec,samples)).mesh.within10cmPct,0)
   await assert.rejects(evaluatePhotos([],rec,[...samples,...samples]),/Invalid photo track/)
+})
+
+// A textured floor photographed from a ring of cameras. Each photo can be
+// rendered with its principal point moved by a known number of pixels.
+async function texturedFloor(shifts=[]){
+  const {PerspectiveCamera,Vector3}=await import('three')
+  const W=96,H=128,texture=(x,z)=>128+50*Math.sin(x*97+Math.sin(z*67)*2)*Math.cos(z*131+x*29)
+  return Array.from({length:8},(_,k)=>{
+    const camera=new PerspectiveCamera(60,W/H,.05,10),angle=k/8*Math.PI*2
+    camera.position.set(.25*Math.cos(angle),.6,.25*Math.sin(angle))
+    camera.lookAt(0,0,0);camera.updateMatrixWorld();camera.updateProjectionMatrix()
+    const projection=camera.projectionMatrix.toArray(),[dx,dy]=shifts[k]??[0,0]
+    const shifted=[...projection];shifted[8]-=2*dx/W;shifted[9]+=2*dy/H
+    const inverse=camera.projectionMatrix.clone().fromArray(shifted).invert()
+    const data=new Uint8Array(W*H*4),p=new Vector3()
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+      p.set(2*(x+.5)/W-1,1-2*(y+.5)/H,0).applyMatrix4(inverse).applyMatrix4(camera.matrixWorld).sub(camera.position)
+      const t=-camera.position.y/p.y,value=texture(camera.position.x+p.x*t,camera.position.z+p.z*t)
+      data.set([value,value,value,255],(x+y*W)*4)
+    }
+    return {id:k,f:{time:k,width:W,height:H,pose:camera.matrixWorld.toArray(),projection,uv:[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],depth:new Float32Array(1)},
+      image:{width:W,height:H,data}}
+  })
+}
+const floor=y=>new Float32Array([-1,y,-1,-1,y,1,1,y,-1, 1,y,-1,-1,y,1,1,y,1])
+
+test('photo consistency peaks at the photographed surface',async()=>{
+  const photos=await texturedFloor(),scored=photos.filter(p=>p.id%2===0)
+  const score=y=>evaluateConsistency([{positions:floor(y)}],photos,scored).median
+  assert.ok(score(0)>.9,String(score(0)))
+  assert.ok(score(0)>score(.01)+.05 && score(0)>score(-.01)+.05)
+})
+
+test('the explained photo share falls when geometry is missing, unlike the median',async()=>{
+  const photos=await texturedFloor(),scored=photos.filter(p=>p.id%2===0)
+  const whole=evaluateConsistency([{positions:floor(0)}],photos,scored)
+  // Keep only a quarter of the floor: what remains still matches perfectly.
+  const part=evaluateConsistency([{positions:new Float32Array([0,0,0,0,0,1,1,0,0, 1,0,0,0,0,1,1,0,1])}],photos,scored)
+  assert.ok(whole.explained>.6,String(whole.explained))
+  assert.ok(part.median>=whole.median-.02)
+  assert.ok(part.explained<whole.explained*.6,JSON.stringify({part,whole}))
+  assert.equal(evaluateConsistency([],photos,scored).explained,0)
+})
+
+test('photo registration recovers per-photo pixel shifts up to a common offset',async()=>{
+  const {registerPhotos}=await import('../tools/registration.ts')
+  // Up to about 1/40 of the image width, as measured on real scans.
+  const shifts=[[0,0],[1,-.5],[-.5,1],[1.5,.5],[0,-1],[-1,0],[.5,.5],[-1.5,-.5]]
+  const photos=(await texturedFloor(shifts)).map(({f,image})=>{
+    const luminance=Float32Array.from({length:image.width*image.height},(_,i)=>image.data[i*4])
+    return {f,width:image.width,height:image.height,luminance}
+  })
+  const result=registerPhotos(floor(0),photos)
+  assert.ok(result.pairs>=8)
+  const found=result.photos.map((p,i)=>[(photos[i].f.projection[8]-p.f.projection[8])*p.width/2,(p.f.projection[9]-photos[i].f.projection[9])*p.height/2])
+  const mean=[0,1].map(a=>found.reduce((s,v)=>s+v[a],0)/8-shifts.reduce((s,v)=>s+v[a],0)/8)
+  for(let i=0;i<8;i++)for(const a of [0,1])assert.ok(Math.abs(found[i][a]-shifts[i][a]-mean[a])<.6,JSON.stringify([i,found[i],shifts[i]]))
 })

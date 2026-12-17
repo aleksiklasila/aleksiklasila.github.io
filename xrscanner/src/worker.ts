@@ -2,6 +2,12 @@ import {Fusion,type Options} from './fusion.ts'
 import {demoFrame} from './demo.ts'
 import type {Frame} from './frame.ts'
 import type {Reference} from './reference.ts'
+import {useHelpers} from './kernels.ts'
+
+// Helper threads for the kernels, when the page is cross-origin isolated.
+// Leave cores for the page, the XR compositor and this worker.
+useHelpers(()=>new Worker(new URL('./helper.js?v='+__SCANNER_BUILD__,import.meta.url),{type:'module'}),
+  Math.max(0,Math.min(4,(navigator.hardwareConcurrency||4)-3)))
 
 let map:Fusion
 self.onmessage=({data}:{data:{start?:Options,live?:boolean,references?:Frame[],photos?:Reference[],refine?:boolean,frame?:Frame,demo?:number,interrupt?:boolean}})=>{

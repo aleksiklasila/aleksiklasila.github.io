@@ -9,6 +9,11 @@ const {outputFiles}=await build({
   minify:true,target:'es2022',outdir:'build',chunkNames:'shared-[name]',write:false,
   define:{__SCANNER_BUILD__:JSON.stringify('__XR_BUILD_ID__'),__SCANNER_VERSION__:JSON.stringify('__XR_VERSION__')}
 })
+// The fusion's helper threads need only the kernels: one file of their own.
+const helper=await build({
+  entryPoints:['src/helper.ts'],bundle:true,format:'esm',minify:true,target:'es2022',outdir:'build',write:false
+})
+outputFiles.push(...helper.outputFiles)
 const index=await readFile('index.html','utf8')
 const template=index.replace(/<title>XR Scanner.*?<\/title>/,'<title>XR Scanner v__XR_VERSION__</title>')
   .replace(/(\.\/(?:style\.css|build\/app\.js))(\?v=[0-9a-f]+)?"/g,'$1?v=__XR_BUILD_ID__"')

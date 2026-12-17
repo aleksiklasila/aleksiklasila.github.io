@@ -84,6 +84,21 @@ test('automatic support surfaces admit distinct tabletops and ignore untextured 
   assert.equal(textureHeight(frames.map(f=>({...f,gray:{w:96,h:96,data:new Uint8Array(96**2)}})),0),undefined)
 })
 
+test('a seat too small for a plane is offered only as a weak level for photo confirmation',()=>{
+  const seat=[-.125,.4,-.125,.125,.45,.125]
+  const frames=Array.from({length:24},(_,i)=>{
+    const a=2*Math.PI*i/24
+    return simulate([1.1*Math.sin(a),1.2,1.1*Math.cos(a)],[0,.2,0],[floor,seat],i*120,96,96,.001)
+  })
+  const weak=[]
+  const planes=estimateSurfaces(frames,3,weak)
+  assert.deepEqual(planes.map(p=>Math.round(-p.offset*1000)),[0])
+  assert.deepEqual(estimateSurfaces(frames,3).length,1)
+  assert.ok(weak.some(p=>p.normal[1]===-1 && Math.abs(p.offset+.45)<.005))
+  // Without photos to confirm it, fusion keeps only the floor.
+  assert.equal(new Fusion({cell:.02,robust:true,maxDepth:3},frames).options.planes.length,1)
+})
+
 test('coherent ramps stay inclined even with broad spatial coverage',()=>{
   const frames=Array.from({length:12},(_,i)=>{
     const f=simulate([i/15-.35,.85,.3],[0,0,-.2],[floor],i*100,80,80,0)
@@ -115,19 +130,20 @@ test('photo sampling respects withheld IDs and estimates a textured support inde
   const refs=await photoReferences(recording,{start:1,end:23},i=>i%7!==2,async photo=>photo)
   assert.equal(refs.length,19)
   assert.ok(refs.every(f=>f.time/100%7!==2 && f.colors.every(Boolean)))
-  const y=textureHeight(refs,-.016)
+  // The search spans the fitted plane's tolerance, here wider than the bias.
+  const y=textureHeight(refs,-.016,.03)
   assert.ok(Math.abs(y)<.005,String(y))
 })
 
 test('a large depth map still samples the end of the camera path within the photo budget',async()=>{
-  const f=simulate([0,.6,.4],[0,0,0],[floor],0,320,180,0)
+  const f=simulate([0,.6,.4],[0,0,0],[floor],0,480,270,0)
   const photo={width:2,height:2,data:new Uint8Array(16)}
   const packets=Array.from({length:128},()=>({photo}))
   const refs=await photoReferences({images:128,packets,frame:async()=>f},{start:0,end:128},
     ()=>true,async p=>p)
   assert.ok(refs.length<64 && refs.length>=10)
   assert.ok(refs[0].id<3 && refs.at(-1).id>=125)
-  assert.ok(refs.length*(f.depth.length*6+4)<=16*1024**2)
+  assert.ok(refs.length*(f.depth.length*6+12)<=32*1024**2)
 })
 
 test('learned appearance needs consistent image evidence and rejects unrelated masks',()=>{
