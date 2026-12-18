@@ -122,6 +122,8 @@ export interface Result {
 }
 export interface Options {
   planes?:Surface[]
+  // false: fitted planes are not snapped onto (diagnosis: replay --no-snap).
+  snap?:boolean
   cell:number
   maxDepth:number
   robust:boolean
@@ -506,7 +508,7 @@ export class Fusion {
     let rejected=0
     let labels:Uint8Array|undefined
     const planes=this.options.planes
-    if(multi && planes?.length){
+    if(multi && planes?.length && this.options.snap!==false){
       labels=new Uint8Array(f.depth.length)
       view=constrainSurfaces(view,planes,maxDepth,this.heap,labels)
       f=view.f

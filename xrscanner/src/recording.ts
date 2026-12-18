@@ -23,6 +23,7 @@ export interface CaptureInfo {
   created:string
   browser:string
   depthType?:string
+  requestedDepthType?:string
   requestedColor?:boolean
   photoPolicy?:string
   failure?:string

@@ -53,7 +53,7 @@ async function run(name,depthScale=option('scale')?Number(option('scale')):undef
   const uncapped=args.includes('--uncapped')
   const maxBlocks=option('blocks')?Number(option('blocks')):uncapped?Infinity:undefined
   const maxTriangles=uncapped?Infinity:undefined
-  const fusion=new Fusion({cell,maxDepth,maxBlocks,maxTriangles,depthScale,photoPoints,...methods[name]},name==='multi'?refs:[],false,images)
+  const fusion=new Fusion({cell,maxDepth,maxBlocks,maxTriangles,depthScale,photoPoints,snap:!args.includes('--no-snap'),...methods[name]},name==='multi'?refs:[],false,images)
   const withheld=[]
   const map=new Map(),states={},errors=[],times=[],interesting=[]
   let interrupted=false, vetoed=0,lastFrame=-1,readyFrames=0,patchBytes=0

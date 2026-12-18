@@ -581,7 +581,7 @@ function begin(type:typeof source,initial=false,depthScale?:number,photoPoints?:
   // scale at the end (concluded) and the ZIP replays the scan.
   if(type==='live'){
     capture=new Recording({options,build:buildId,version,previousPhotoPhase:previousPhase??undefined,created:new Date().toISOString(),browser:navigator.userAgent,
-      depthType:(session as XRSession & {depthType?:string}).depthType,requestedColor:true,
+      depthType:(session as XRSession & {depthType?:string}).depthType,requestedDepthType:input('depthtype').value,requestedColor:true,
       interruptions:[],truncated:false})
     if(camera){
       const live=capture
@@ -699,7 +699,10 @@ async function record(){
     const xr=await navigator.xr.requestSession('immersive-ar',{
       requiredFeatures:['depth-sensing','dom-overlay','camera-access'],
       domOverlay:{root:$('overlay')},
-      depthSensing:{usagePreference:['cpu-optimized'],dataFormatPreference:['luminance-alpha','float32']}
+      // Raw depth skips the runtime's smoothing (WebXR Depth Sensing,
+      // depthTypeRequest; Chrome for Android since 139). The session's
+      // depthType says which one the runtime chose, null if it ignored it.
+      depthSensing:{usagePreference:['cpu-optimized'],dataFormatPreference:['luminance-alpha','float32'],depthTypeRequest:[input('depthtype').value as XRDepthType]}
     })
     $('overlay').hidden=false
     session=xr
