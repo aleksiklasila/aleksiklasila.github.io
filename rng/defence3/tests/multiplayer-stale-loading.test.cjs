@@ -86,7 +86,9 @@ async function lobby(world, n) {
 }
 
 (async () => {
-    const rows = [];
+    // (Each part reported as it ends: the whole takes minutes, and a part that never ends is then known.)
+    const rows = [], started = Date.now();
+    rows.push = function (text) { console.log(`ok ${((Date.now() - started) / 1000).toFixed(0)} s  ${text}`); return Array.prototype.push.call(this, text); };
     for (const mode of MODES) {
         const simWorker = mode === 'worker';
         const newWorld = () => { const w = new H.World({ network: WAN, controls: CONTROLS }); w.simWorker = simWorker; return w; };
@@ -449,6 +451,6 @@ async function lobby(world, n) {
             }
         }
     }
-    console.log('PASS multiplayer-stale-loading\n  ' + rows.join('\n  '));
+    console.log(`PASS multiplayer-stale-loading: ${rows.length} parts`);
     process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });

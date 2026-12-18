@@ -1,5 +1,7 @@
 "use strict";
-importScripts('sim_frame.js?v=20261125-dt','sim_frame_world.js?v=20261213-sf','pres_wasm_bin.js?v=20261213-sf2');
+// (As in sim_helper.js.)
+globalThis.perMatch = make => make();
+importScripts('sim_frame.js?v=20261218-newgame2','sim_frame_world.js?v=20261218-newgame2','pres_wasm_bin.js?v=20261213-sf2');
 const PRESENT_MAGIC=0x50524553;
 let source=null, meta=null, epoch=0, generation=0, latest=null, scheduled=false, strings=[''], stringsDue=true, ready=false;
 // (stringsDue: the next frame carries the string table (strings: [0, list]): after it changed, a bind, or the

@@ -1,9 +1,12 @@
 import {Vector3} from 'three'
+import {MeshoptSimplifier} from 'meshoptimizer'
 import {View} from './frame.ts'
 import type {Surface} from './surfaces.ts'
 import type {Reference} from './reference.ts'
 import type {Patch} from './fusion.ts'
 import {Heap,JOB_DETAIL} from './kernels.ts'
+
+await MeshoptSimplifier.ready
 
 // A near planar background gives a silhouette even when a depth sensor
 // blends a small foreground object into it. Keep the individual masks
@@ -223,6 +226,11 @@ function reconstruct(group:Bin[],masks:Mask[],floor:number,cell:number,tolerance
   heap.parallel(JOB_DETAIL,[l,G,R,n,F,S],l)
   field.set(new Float32Array(heap.buffer,F,field.length))
   support.set(new Uint8Array(heap.buffer,S,support.length))
+  if(!cleanSubject(field,w,h,l))return
+  return {step,x,y,z,w,h,l,field,support,floor,threshold}
+}
+
+export function cleanSubject(field:Float32Array,w:number,h:number,l:number){
   // A single irregular vote should not punch a hole or create a spike.
   const temp=new Float32Array(field.length)
   for(const [src,dest] of [[field,temp],[temp,field]]){
@@ -236,8 +244,7 @@ function reconstruct(group:Bin[],masks:Mask[],floor:number,cell:number,tolerance
       dest[index]=(adj+2*src[index])/8
     }
   }
-  if(!separateDiagonals(field,w,h,l) || !connected(field,w,h,l))return
-  return {step,x,y,z,w,h,l,field,support,floor,threshold}
+  return separateDiagonals(field,w,h,l) && connected(field,w,h,l)
 }
 
 // The fusion's heap lets the voxel votes use its helper threads.
@@ -272,15 +279,52 @@ for(let c=0;c<4;c++){
   diagonal[mask]=diagonal[255-mask]=7-c
 }
 
+// At each vertex the incident triangles must form a single oriented
+// ring. Walk their opposite edges to detect pinches, folds onto a shared
+// edge and open seams. Also check V - F/2 so a narrow tunnel cannot be
+// lost through an otherwise manifold collapse.
+function closedSurface(faces:Uint32Array,vertices:number,euler:number){
+  const head=new Int32Array(vertices).fill(-1),next=new Int32Array(faces.length)
+  let used=0
+  for(let i=0;i<faces.length;i++){
+    const v=faces[i]
+    if(head[v]<0)used++
+    next[i]=head[v]
+    head[v]=i
+  }
+  if(used-faces.length/6!==euler || !used)return false
+  const link=new Int32Array(vertices).fill(-1)
+  for(let v=0;v<vertices;v++){
+    if(head[v]<0)continue
+    let start=-1,n=0
+    for(let i=head[v];i>=0;i=next[i]){
+      const a=faces[i%3===2?i-2:i+1],b=faces[i%3===0?i+2:i-1]
+      if(link[a]>=0 || a===b || a===v || b===v)return false
+      link[a]=b
+      start=a
+      n++
+    }
+    let a=start
+    do{
+      const b=link[a]
+      if(b<0)return false
+      link[a]=-1
+      a=b
+    }while(--n)
+    if(a!==start)return false
+  }
+  return true
+}
+
 // Surface nets. Each sheet gets a vertex at the mean of its zero crossings.
 // Each sign-changing edge joins the four surrounding cells, including a
 // virtual layer below the contact patch to close it exactly at the plane.
-export function detailMesh(d:Detail){
+export function detailMesh(d:Detail,adaptive?:boolean){
   const {w,h,l,step,field,support}=d
   const strides=[1,w,w*h],layer=w*h
   const ids=new Int32Array(field.length)
   const second=new Uint8Array(field.length)
-  const vertices:number[]=[],positions:number[]=[],stats:number[]=[]
+  const vertices:number[]=[],indices:number[]=[]
   const values=new Float32Array(8)
   for(let k=0;k<l-1;k++)for(let j=-1;j<h-1;j++)for(let i=0;i<w-1;i++){
     const base=i+w*(j+h*k)
@@ -330,17 +374,42 @@ export function detailMesh(d:Detail){
           const corner=(q===b || q===c?1<<u:0)|(q===e || q===c?1<<v:0)
           if((second[q]&~(1<<a))===corner)p+=4
         }
-        positions.push(vertices[p],vertices[p+1],vertices[p+2])
-        stats.push(vertices[p+3],-1) // estimated silhouette, no depth residual
+        indices.push(p/4)
       }
-      if(positions.length>9*80000)return
+      // Bound the temporary indexed surface by the entire scene budget.
+      if(indices.length>3*sceneTriangles)return
     }
   }
   // For a closed triangulation, E = 3F/2, so V - E + F = V - F/2.
-  const euler=vertices.length/4-positions.length/18
-  return {id:detailId,positions:new Float32Array(positions),stats:new Float32Array(stats),euler}
+  const sourceTriangles=indices.length/3
+  const euler=vertices.length/4-sourceTriangles/2
+  let faces:Uint32Array=new Uint32Array(indices),error=0
+  if((adaptive??(sourceTriangles>80000)) && sourceTriangles){
+    // Garland & Heckbert (1997). Collapse edges between surface cells
+    // in order of quadric error, in world units. Keep the fine votes
+    // and spend triangles on the parts that actually need them.
+    const data=new Float32Array(vertices)
+    // At 1/16 cell the boot retained 99% silhouette overlap with its
+    // dense mesh. Try tighter tolerances from the original if necessary.
+    for(let limit=step/16;limit>=step/64;limit/=2){
+      const [candidate,estimate]=MeshoptSimplifier.simplify(faces,data,4,0,limit,['ErrorAbsolute','LockBorder'])
+      if(candidate.length===faces.length)break
+      if(!closedSurface(candidate,data.length/4,euler))continue
+      faces=candidate
+      error=estimate
+      break
+    }
+  }
+  const positions=new Float32Array(3*faces.length),stats=new Float32Array(2*faces.length)
+  for(let i=0;i<faces.length;i++){
+    const p=faces[i]*4
+    positions[3*i]=vertices[p];positions[3*i+1]=vertices[p+1];positions[3*i+2]=vertices[p+2]
+    stats[2*i]=vertices[p+3];stats[2*i+1]=-1
+  }
+  return {id:detailId,positions,stats,euler,sourceTriangles,error}
 }
 const interior=(v:number)=>Math.max(.01,Math.min(.99,v))
+const sceneTriangles=400000
 
 // Replace the coarse foreground only where the new component projects
 // onto the support. Copy changed patches so saved first passes stay intact.
@@ -356,6 +425,7 @@ export function replaceForeground(map:Map<number,Patch>,mesh:Patch,cell:number){
   const changed:Patch[]=[mesh]
   let triangles=p.length/9
   for(const patch of map.values()){
+    if(patch.id===mesh.id)continue
     const {positions:p,stats}=patch
     let out:Patch|undefined,n=0
     for(let i=0;i<p.length;i+=9){
@@ -384,7 +454,7 @@ export function replaceForeground(map:Map<number,Patch>,mesh:Patch,cell:number){
     if(out)changed.push({id:patch.id,positions:out.positions.slice(0,n*9),stats:out.stats.slice(0,n*6)})
     triangles+=n
   }
-  if(triangles>400000)return
+  if(triangles>sceneTriangles)return
   for(const patch of changed){
     if(patch.positions.length)map.set(patch.id,patch)
     else map.delete(patch.id)

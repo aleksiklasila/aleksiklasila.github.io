@@ -400,14 +400,14 @@ function simFrameWatch(list) { _simWatched = Array.isArray(list) ? list.slice(0,
 // ---- page side ----
 
 // Where the current frame's columns are read from (PageUnit fields).
-let _pageFrame = null;
+let _pageFrame; perMatch(() => { _pageFrame = null; });
 // (Counts the frames made current: what is made from a frame's positions
 // (the renderer's unit layers) is made again when this moves, not when the
 // page's tick does: the two change at different moments.)
-let _pageFrameSerial = 0;
-const _pageFrameStrings = [''];
+let _pageFrameSerial; perMatch(() => { _pageFrameSerial = 0; });
+let _pageFrameStrings; perMatch(() => { _pageFrameStrings = ['']; });
 // (Moves when a code of the table gets another string: renderer.js getColumnLodCatalog.)
-let _pageFrameStringsVersion = 0;
+let _pageFrameStringsVersion; perMatch(() => { _pageFrameStringsVersion = 0; });
 
 // The last values of gone views (units, structures), kept for whatever still
 // holds the view: a ring of typed columns of the source table's kinds, made
@@ -469,7 +469,7 @@ function pageUnitsFreeze(views, slots, count) {
     for (let j = 0; j < count; j++) { views[j]._last = (r0 + j) & mask; views[j]._s = -1; }
 }
 function pageGoneGet(G, view, r, k) { return r >= 0 && G.owner && G.owner[r] === view ? G.cols[k][r] : 0; }
-const _pageUnitGone = pageGoneRing();
+let _pageUnitGone; perMatch(() => { _pageUnitGone = pageGoneRing(); });
 const _PAGE_UNIT_GONE_KEYS = [...SIM_FRAME_F32, ...SIM_FRAME_I32, ...SIM_FRAME_I16, ...SIM_FRAME_U8];
 
 // A unit as the page sees it: bound to its frame slot while it lives;
@@ -676,10 +676,10 @@ class PageUnitIdMap {
     forEach(f) { const a = this.a; for (let i = 0; i < a.length; i++) if (a[i] !== undefined) f(a[i], i, this); }
 }
 // Detail refs resolve to what the page has: a unit view or a structure.
-let _pageUnitsById = new PageUnitIdMap();
+let _pageUnitsById; perMatch(() => { _pageUnitsById = new PageUnitIdMap(); });
 // Each unit id's slot in the current frame (-1: none), kept by the membership pass (sim_client.js
 // _simClientUpdateStableSlots, typed writes for the changed slots only); ids are dense from 1.
-let _pageIdSlot = new Int32Array(0);
+let _pageIdSlot; perMatch(() => { _pageIdSlot = new Int32Array(0); });
 function pageIdSlotEnsure(id) {
     if (id < _pageIdSlot.length) return _pageIdSlot;
     let n = Math.max(1024, _pageIdSlot.length);

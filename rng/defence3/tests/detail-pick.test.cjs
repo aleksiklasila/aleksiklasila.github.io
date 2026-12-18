@@ -9,7 +9,7 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), path = re
 const src = fs.readFileSync(process.env.RENDERER_FILE || path.join(__dirname, '..', 'src/audio_visual/renderer.js'), 'utf8');
 const from = src.indexOf('let _detailPickBuf'), to = src.indexOf('const STRUCT_DETAIL_BUDGET');
 assert.ok(from > 0 && to > from, 'the functions found');
-const c = vm.createContext({});
+const c = vm.createContext({ perMatch: f => f() });
 vm.runInContext(src.slice(from, to) + '\nthis.pick = _detailPick; this.heap = _detailPickHeap;', c);
 let seed = 99;
 const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };

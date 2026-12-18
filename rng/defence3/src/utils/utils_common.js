@@ -1,5 +1,18 @@
 "use strict";
 
+// ---- what a match starts with ----
+// State of one match: `let x; perMatch(() => { x = null; });`. The same code makes it when its file loads and again at
+// every match (newMatchState, from resetWorldState), so a match starts as the page's first one did and nothing has to
+// be cleared. Kept across matches, and declared plainly: the player's settings, the lobby and its connections, what
+// was baked or compiled (models, sprites, shaders) and the page's own loops and elements.
+// (The simulation worker does not run it again: each match has a new one, sim_client.js simClientRenew.)
+const _perMatch = [];
+function perMatch(make) { _perMatch.push(make); make(); }
+function newMatchState() {
+    for (const make of _perMatch) make();
+    if (typeof renew3DRenderer === 'function') renew3DRenderer();
+}
+
 // ============================================================
 // DETERMINISTIC MATH
 // Lockstep peers may run different browsers. JavaScript fixes the result of

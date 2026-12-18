@@ -128,13 +128,14 @@ async function run(name,depthScale=option('scale')?Number(option('scale')):undef
   if(name==='multi' && second && photoPoints && !args.includes('--no-objects')){
     const before=performance.now()
     const photos=images.length?images:await photoReferences(recording,{start,end},include,decodePhoto)
-    const found=await fusion.objectHulls([...map.values()],photos,{encoder:'/file/samEncoder',decoder:'/file/samDecoder',runtime:'/file/ortRuntime',mjs:'/file/ortMjs',wasm:'/file/ortWasm'},!args.includes('--all-objects'))
+    const found=await fusion.objectHulls([...map.values()],photos,{encoder:'/file/samEncoder',decoder:'/file/samDecoder',runtime:'/file/ortRuntime',mjs:'/file/ortMjs',wasm:'/file/ortWasm'},!args.includes('--all-objects'),!args.includes('--dense-hulls'))
     if(found){
       for(const mesh of found.meshes){
         const change=replaceForeground(map,mesh,cell)
         if(change){fusion.triangles=change.triangles;patchBytes+=mesh.positions.byteLength+mesh.stats.byteLength}
       }
       objects={...found.log,taken:found.meshes.length,totalMs:Math.round(performance.now()-before)}
+      if(found.log.subject)detail=found.log.subject
     }
   }
   let scaleEstimate,mvs

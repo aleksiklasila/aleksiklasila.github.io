@@ -324,6 +324,12 @@ function _matchInitializationRelease(tick) {
     const held = _matchInit.held.splice(0);
     for (const a of held) { try { queueAction(a); } catch (e) { console.warn('held start command:', e); } }
 }
+// What this page still draws under the loading overlay (renderer.js: the first selection, the view sweep's screens). The
+// barrier waits for every player's: released before, the match ran behind a player's overlay, its first seconds' input
+// on the overlay (browser-mp-actions, 2026-12-18). No tick is granted meanwhile once the work has settled.
+function _matchInitializationDrawing() {
+    return (typeof selectionPrewarmBusy === 'function' && selectionPrewarmBusy()) || (typeof viewSweepBusy === 'function' && viewSweepBusy());
+}
 function _matchInitializationPoll(now) {
     const s = _matchInit;
     if (s.released || !s.started) return;
@@ -332,12 +338,12 @@ function _matchInitializationPoll(now) {
             s.sentAt = now;
             const c = netGetHostConnection();
             if (c) try { c.send({ type: 'START_SIM_STATUS', startSessionId: matchStartSessionId,
-                tick: s.tick, ready: s.ready }); } catch { }
+                tick: s.tick, ready: s.ready, drawing: _matchInitializationDrawing() }); } catch { }
         }
         return;
     }
     if (s.tick < s.allowed) return;
-    let ready = s.ready;
+    let ready = s.ready, drawing = _matchInitializationDrawing();
     for (const pid of isMultiplayer ? getActiveMatchPeerIds() : []) {
         // (A player who joined the running match meanwhile (a reload, a full sync) reports nothing: its join
         // marked its barrier done. Waited for, it froze every peer's start: resyncHostScheduleJoin.)
@@ -350,8 +356,10 @@ function _matchInitializationPoll(now) {
         const r = s.peers[pid];
         if (!r || r.tick < s.tick) return;
         ready = ready && r.ready;
+        drawing = drawing || r.drawing;
     }
     if (!ready) { s.allowed = s.tick + 1; return; }
+    if (drawing) return;
     _matchInitializationRelease(s.tick + 1);
     if (isMultiplayer) for (const c of connections) if (c) try {
         c.send({ type: 'START_SIM_RELEASE', startSessionId: matchStartSessionId, tick: s.releaseTick });
@@ -380,8 +388,9 @@ function _matchInitializationMessage(conn, data) {
     }
     // (A status for a tick past the barrier's grant is kept too: that peer completed the granted tick.)
     const old = _matchInit.peers[conn.peer];
-    if (old && data.tick <= old.tick) return;
-    _matchInit.peers[conn.peer] = { tick: data.tick, ready: data.ready === true };
+    // (One for the same tick: its drawing done meanwhile.)
+    if (old && data.tick < old.tick) return;
+    _matchInit.peers[conn.peer] = { tick: data.tick, ready: data.ready === true, drawing: data.drawing === true };
 }
 // Only during a new match's initialization (its barrier begun, not released):
 // a reload, resync or recovery mid-match also shows the overlay, and a
@@ -392,7 +401,7 @@ function matchInitializationBlocksInput() {
 function _matchInitializationProgress() {
     const c = typeof _simClient !== 'undefined' && _simClient && _simClient.active ? _simClient : null;
     const ready = !c || simClientWorldReady();
-    return { ready, pending: !ready || !_matchInit.released };
+    return { ready, pending: !ready || !_matchInit.released, drawing: ready && _matchInit.ready };
 }
 let _matchLoadOverlaySeq = 0;
 function setMatchLoadOverlay(visible, title = 'Loading Match', detail = 'Preparing game state...') {
@@ -408,7 +417,7 @@ function setMatchLoadOverlay(visible, title = 'Loading Match', detail = 'Prepari
     }
     // (Its hide waits for the first selection's prewarm, a few frames under it (renderer.js _maybePrewarmSelection);
     // dropped if the overlay was set again meanwhile.)
-    if (!visible && ((typeof selectionPrewarmBusy === 'function' && selectionPrewarmBusy()) || (typeof viewSweepBusy === 'function' && viewSweepBusy()))) {
+    if (!visible && _matchInitializationDrawing()) {
         setTimeout(() => { if (seq === _matchLoadOverlaySeq) setMatchLoadOverlay(false, title, detail); }, 30);
         return;
     }
@@ -2009,7 +2018,7 @@ async function applyIncomingMatchSyncPayload(data, role = 'playing', taken = nul
     let earlyBundles = liveJoin ? { ...lockstepPendingBundleByTick } : null;
     let earlyCommits = liveJoin ? { ...lockstepPendingCommitByTick } : null;
     initAudio();
-    await prepareRendererLodAssets(true);
+    await prepareMatchStart((liveJoin || midMatchJoin) && !!prevSession && prevSession === String(_savedSessionId || ''));
     if (stale()) return;
     // A reload of the match this peer plays: its commands not sent yet (with
     // their ids), and those held while joining, go on after it; startGame()
@@ -3787,6 +3796,8 @@ function setLobbyMode(mode) {
 }
 
 function resetWorldState() {
+    // (The page's drawing state, made anew: utils_common.js perMatch.)
+    newMatchState();
     if (typeof netCheckpointReset === 'function') netCheckpointReset();
     matchInitializationReset();
     fitPlayersToTeams();
@@ -3926,6 +3937,7 @@ function resetWorldState() {
 }
 
 function returnToOnlineLobby(asHost, statusText) {
+    if (typeof simClientRenew === 'function') simClientRenew();
     // (A match still loading here does not start after this.)
     _matchLoadGen++;
     _guestStartLoadingBeat(null, false);
@@ -4215,7 +4227,7 @@ function startHostedGame(opts = null) {
         try {
             activeTeamIds = preSetup.activeTeamIds;
             teamColorById = preSetup.teamColorById;
-            await prepareRendererLodAssets(true);
+            await prepareMatchStart();
             // (While it prepared, its network peer closed, or every other player of the start left: no start. It
             // started alone, waited for the absent guest, and won: audit row 118.)
             {
@@ -4554,6 +4566,7 @@ function _returnToMainMenuWithStatus(statusText = '', color = '#fa4') {
         resetWorldState();
         if (typeof stopBackgroundMusic === 'function') { try { stopBackgroundMusic(); } catch { } }
     }
+    if (typeof simClientRenew === 'function') simClientRenew();
     setMatchLoadOverlay(false);
     let go = document.getElementById('game-over');
     if (go) go.style.display = 'none';
@@ -4859,6 +4872,16 @@ function initLobbySettingsCarousel() {
 }
 
 let _soloStartPreparation=null;
+// What every match start waits for (alone, a host, a guest, a scene): the model views, and a simulation worker that
+// has run no match (made when the last one was left; another match's start with none left in between makes it here).
+// rejoin: the match this peer is in, again (a recovery): no new match, its worker stays and takes the host's state.
+// (One still loading takes the match once loaded: the page cannot make one, it has no kernels.)
+function prepareMatchStart(rejoin = false) {
+    if (!rejoin && typeof simClientRenew === 'function') simClientRenew();
+    const loading = typeof simClientWorkerLoading === 'function' && simClientWorkerLoading();
+    const views = prepareRendererLodAssets(true);
+    return loading ? Promise.resolve(views).then(() => simClientWhenLoaded()) : views;
+}
 function startSoloGame() {
     if(_soloStartPreparation)return _soloStartPreparation;
     readConfigFromMenu();
@@ -4878,10 +4901,7 @@ function startSoloGame() {
         else if(worker)onPage();
         else setMatchLoadOverlay(false);
     };
-    // (A worker still loading takes the match once loaded: the page cannot make one, it has no kernels.)
-    const loading=typeof simClientWorkerLoading==='function'&&simClientWorkerLoading();
-    let preparation=prepareRendererLodAssets(true);
-    if(loading)preparation=(preparation||Promise.resolve()).then(()=>simClientWhenLoaded());
+    const preparation=prepareMatchStart();
     if(!preparation){begin();return;}
     return _soloStartPreparation=preparation.then(begin).finally(()=>{_soloStartPreparation=null;});
 }
@@ -4904,12 +4924,12 @@ function _matchLoadOverlayUntilRunning() {
         // with the match, or the worker gone.)
         if (gen !== _matchFirstTickWait || loadGen !== _matchLoadGen || (c && (!c.active || _simClient !== c)) || !gameStarted) return;
         if (!gameOver) _matchInitializationPoll(performance.now());
-        const { ready, pending } = _matchInitializationProgress();
+        const { ready, pending, drawing } = _matchInitializationProgress();
         if (!gameOver && pending) {
-            const want = ready ? _matchInit.tick + 1 : -1;
+            const want = ready ? _matchInit.tick + 1 + (drawing ? 0.5 : 0) : -1;
             if (stage !== want) {
                 stage = want;
-                setMatchLoadOverlay(true, 'Loading Match', ready ? `Initializing simulation — step ${want}\u2026` : 'Loading units and world into the simulation\u2026');
+                setMatchLoadOverlay(true, 'Loading Match', drawing ? (isMultiplayer ? 'Preparing graphics for all players\u2026' : 'Preparing graphics\u2026') : ready ? `Initializing simulation — step ${want}\u2026` : 'Loading units and world into the simulation\u2026');
             }
             setTimeout(wait, 50);
             return;

@@ -1,14 +1,14 @@
 // DRAWING HELPERS
 // ============================================================
-let _visibilityMaskCanvas = null;
-let _visibilityMaskCtx = null;
-let _visibilityMaskGridCanvas = null;
-let _visibilityMaskGridCtx = null;
-let _visibilityMaskUnitFloor = new Float32Array(0);
-let _visibilityMaskVersion = -1;
-let _visibilityMaskFullVisibility = false;
-let _combinedBgDirtyFull = true;
-let _combinedBgDirtyBounds = null; // {minGx,minGy,maxGx,maxGy}
+let _visibilityMaskCanvas; perMatch(() => { _visibilityMaskCanvas = null; });
+let _visibilityMaskCtx; perMatch(() => { _visibilityMaskCtx = null; });
+let _visibilityMaskGridCanvas; perMatch(() => { _visibilityMaskGridCanvas = null; });
+let _visibilityMaskGridCtx; perMatch(() => { _visibilityMaskGridCtx = null; });
+let _visibilityMaskUnitFloor; perMatch(() => { _visibilityMaskUnitFloor = new Float32Array(0); });
+let _visibilityMaskVersion; perMatch(() => { _visibilityMaskVersion = -1; });
+let _visibilityMaskFullVisibility; perMatch(() => { _visibilityMaskFullVisibility = false; });
+let _combinedBgDirtyFull; perMatch(() => { _combinedBgDirtyFull = true; });
+let _combinedBgDirtyBounds; perMatch(() => { _combinedBgDirtyBounds = null; }); // {minGx,minGy,maxGx,maxGy}
 const _unitBodySprites = new Map();
 let _unitBodySpriteBuildsRemaining = 8;
 function drawCachedUnitBody(g, unit, stroke, lineWidth) {
@@ -807,27 +807,27 @@ function getCurrentBuildPreviewData() {
 // RENDER
 // ============================================================
 // Pre-compute area color lookup (rebuilt when dirtyAreas)
-let _areaById = [];
-let _areaColorCache = null; // Array: [areaId] -> color string
-let _areaOutlinePathCache = null; // Array: [areaId] -> Path2D
-let _combinedBgCanvas = null; // Full world background (grid + area outlines)
-let _combinedBgCtx = null;
+let _areaById; perMatch(() => { _areaById = []; });
+let _areaColorCache; perMatch(() => { _areaColorCache = null; }); // Array: [areaId] -> color string
+let _areaOutlinePathCache; perMatch(() => { _areaOutlinePathCache = null; }); // Array: [areaId] -> Path2D
+let _combinedBgCanvas; perMatch(() => { _combinedBgCanvas = null; }); // Full world background (grid + area outlines)
+let _combinedBgCtx; perMatch(() => { _combinedBgCtx = null; });
 // World-space mip levels are updated with terrain edits, never with the camera.
-let _backgroundMipLevels = [];
-let _backgroundContentVersion = 0;
-let _combinedTerrainCanvas = null; // Base terrain only (floor/walls)
-let _combinedTerrainCtx = null;
-let _combinedTerrainDirty = true;
-let _combinedTerrainDirtyFull = true;
-let _combinedTerrainDirtyBounds = null; // {minGx,minGy,maxGx,maxGy}
-let _minimapStaticCanvas = null;
-let _minimapStaticCtx = null;
-let _minimapStaticDirty = true;
-let _minimapStaticScale = 0;
-let _minimapStaticTilePx = 0;
-let _staticCacheNeedsCommit = true;
-let _staticCacheCommitVersion = -1;
-let _staticLayerCache = {
+let _backgroundMipLevels; perMatch(() => { _backgroundMipLevels = []; });
+let _backgroundContentVersion; perMatch(() => { _backgroundContentVersion = 0; });
+let _combinedTerrainCanvas; perMatch(() => { _combinedTerrainCanvas = null; }); // Base terrain only (floor/walls)
+let _combinedTerrainCtx; perMatch(() => { _combinedTerrainCtx = null; });
+let _combinedTerrainDirty; perMatch(() => { _combinedTerrainDirty = true; });
+let _combinedTerrainDirtyFull; perMatch(() => { _combinedTerrainDirtyFull = true; });
+let _combinedTerrainDirtyBounds; perMatch(() => { _combinedTerrainDirtyBounds = null; }); // {minGx,minGy,maxGx,maxGy}
+let _minimapStaticCanvas; perMatch(() => { _minimapStaticCanvas = null; });
+let _minimapStaticCtx; perMatch(() => { _minimapStaticCtx = null; });
+let _minimapStaticDirty; perMatch(() => { _minimapStaticDirty = true; });
+let _minimapStaticScale; perMatch(() => { _minimapStaticScale = 0; });
+let _minimapStaticTilePx; perMatch(() => { _minimapStaticTilePx = 0; });
+let _staticCacheNeedsCommit; perMatch(() => { _staticCacheNeedsCommit = true; });
+let _staticCacheCommitVersion; perMatch(() => { _staticCacheCommitVersion = -1; });
+let _staticLayerCache; perMatch(() => { _staticLayerCache = {
     valid: false,
     cameraX: 0,
     cameraY: 0,
@@ -842,7 +842,7 @@ let _staticLayerCache = {
     fullVisibility: false,
     visibilityVersion: -1,
     staticCommitVersion: -1
-};
+}; });
 const _visibilityFogMinAlpha = 0.01;
 const _visibilityFogGamma = 1.8;
 
@@ -875,10 +875,10 @@ function _clampTileRect(minGx, minGy, maxGx, maxGy, out = {}) {
 // the terrain's own dirty rects.
 // (Per dirty row its tiles' x range (rx0 / rx1): a battle's buildings gone all over the map made the dirty rows most
 // of it every tick, each read again whole; only the tiles marked are now, and rows go up only where a wall changed.)
-const _groundTiles = { mask: null, w: 0, h: 0, version: 0, full: true, dirtyY0: -1, dirtyY1: -1, upY0: -1, upY1: -1, floor: null, wall: null, rx0: null, rx1: null };
+let _groundTiles; perMatch(() => { _groundTiles = { mask: null, w: 0, h: 0, version: 0, full: true, dirtyY0: -1, dirtyY1: -1, upY0: -1, upY1: -1, floor: null, wall: null, rx0: null, rx1: null }; });
 // Whether the WebGL ground draws the tiles now (the 2D background is then not
 // made: renderer.js's background commit skips it; the 2D view clears this).
-let _groundTilesActive = false;
+let _groundTilesActive; perMatch(() => { _groundTilesActive = false; });
 function _markGroundTileRows(y0, y1, x0 = 0, x1 = GRID_W - 1) {
     const G = _groundTiles;
     y0 = Math.max(0, y0); y1 = Math.min(GRID_H - 1, y1); x0 = Math.max(0, x0); x1 = Math.min(GRID_W - 1, x1);
@@ -968,7 +968,7 @@ function commitStaticCaches(force = false, scope = 'all') {
 // The dirty rects themselves (up to 64; past that their bounds): buildings
 // placed or lost all over the map redraw their own tiles, not the box
 // around them all (most of the map).
-let _combinedBgDirtyRects = [];
+let _combinedBgDirtyRects; perMatch(() => { _combinedBgDirtyRects = []; });
 const COMBINED_BG_DIRTY_RECTS_MAX = 64;
 function _markCombinedBgFullDirty() {
     _combinedBgDirtyFull = true;
@@ -1196,99 +1196,45 @@ function ensureCombinedTerrainCanvas() {
     }
 }
 
-let _terrainOverviewCanvas = null;
-let _terrainOverviewPixels = null;
-// Bake eight tiles of basalt floating on molten rock. Construct the plates
-// as paths once, so fine seams survive zoom without a full-map texture.
+let _terrainOverviewCanvas; perMatch(() => { _terrainOverviewCanvas = null; });
+let _terrainOverviewPixels; perMatch(() => { _terrainOverviewPixels = null; });
+// LAVA_TILES tiles of molten rock, periodic: one smooth field, a little bent by others, through a ramp of close reds and
+// oranges, patches several tiles wide. No lines, specks or bright spots: the map's things are what should catch the eye.
 let _lavaCanvas = null;
+const LAVA_RAMP = [[0, 150, 21, 15], [.35, 163, 27, 15], [.65, 182, 40, 13], [1, 199, 57, 15]], LAVA_TILES = 16;
 function getLavaCanvas() {
     if (_lavaCanvas) return _lavaCanvas;
     const canvas = _lavaCanvas = document.createElement('canvas');
-    const size = canvas.width = canvas.height = 1536, n = 11;
-    const c = canvas.getContext('2d');
-    c.scale(size / n, size / n);
-    c.fillStyle = '#f95a12';
-    c.fillRect(0, 0, n, n);
+    const size = canvas.width = canvas.height = 512;
+    const c = canvas.getContext('2d'), img = c.createImageData(size, size), D = img.data;
+    // Gradient noise on an n x n lattice that repeats with the bake, -1..1.
     let seed = 719;
     const rand = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
-    const sites = Array.from({length: n * n}, () => [.08 + .84 * rand(), .08 + .84 * rand()]);
-    const site = (x, y) => sites[((y + n) % n) * n + (x + n) % n];
-    // Hot pools beneath the crust vary the brightness along a fissure.
-    for (let i = 0; i < 96; i++) {
-        const x = rand() * n, y = rand() * n, r = .32 + .75 * rand();
-        const glow = c.createRadialGradient(0, 0, 0, 0, 0, r);
-        glow.addColorStop(0, '#fff49b');
-        glow.addColorStop(.24, '#ffb523');
-        glow.addColorStop(1, '#ff721000');
-        c.fillStyle = glow;
-        for (let cy = y - n; cy < n + r; cy += n) for (let cx = x - n; cx < n + r; cx += n) {
-            if (cx < -r || cy < -r) continue;
-            c.save(); c.translate(cx, cy); c.fillRect(-r, -r, 2*r, 2*r); c.restore();
-        }
+    const field = n => {
+        const gx = new Float32Array(n * n), gy = new Float32Array(n * n);
+        for (let i = 0; i < n * n; i++) { const a = rand() * 2 * Math.PI; gx[i] = Math.cos(a); gy[i] = Math.sin(a); }
+        return (u, v) => {
+            u = (u - Math.floor(u)) * n; v = (v - Math.floor(v)) * n;
+            const x = Math.min(n - 1, u | 0), y = Math.min(n - 1, v | 0), fx = u - x, fy = v - y, x1 = (x + 1) % n, y1 = (y + 1) % n;
+            const sx = fx * fx * fx * (fx * (fx * 6 - 15) + 10), sy = fy * fy * fy * (fy * (fy * 6 - 15) + 10);
+            const a = gx[y * n + x] * fx + gy[y * n + x] * fy, b = gx[y * n + x1] * (fx - 1) + gy[y * n + x1] * fy;
+            const c = gx[y1 * n + x] * fx + gy[y1 * n + x] * (fy - 1), d = gx[y1 * n + x1] * (fx - 1) + gy[y1 * n + x1] * (fy - 1);
+            return (a + (b - a) * sx + (c + (d - c) * sx - a - (b - a) * sx) * sy) * 1.5;
+        };
+    };
+    const bendX = field(3), bendY = field(3), flow = field(4), fold = field(7);
+    for (let y = 0, o = 0; y < size; y++) for (let x = 0; x < size; x++, o += 4) {
+        const u = x / size, v = y / size, bx = u + .07 * bendX(u, v), by = v + .07 * bendY(u, v);
+        const t = Math.max(0, Math.min(1, .5 + .62 * flow(bx, by) + .2 * fold(bx, by)));
+        let k = 1;
+        while (k < LAVA_RAMP.length - 1 && t > LAVA_RAMP[k][0]) k++;
+        const A = LAVA_RAMP[k - 1], B = LAVA_RAMP[k], m = (t - A[0]) / (B[0] - A[0]), e = m * m * (3 - 2 * m);
+        // (A little dither: so close a ramp bands on an 8-bit screen.)
+        const d = rand() - .5;
+        for (let i = 0; i < 3; i++) D[o + i] = A[i + 1] + (B[i + 1] - A[i + 1]) * e + d + .5;
+        D[o + 3] = 255;
     }
-    // Clip each plate against the bisectors of its periodic neighbours.
-    function plate(x, y, sx, sy) {
-        let p = [[-2,-2], [2,-2], [2,2], [-2,2]];
-        for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
-            if (!i && !j) continue;
-            const q = site(x + i, y + j), dx = i + q[0] - sx, dy = j + q[1] - sy;
-            const mid = (dx * dx + dy * dy) * .5, next = [];
-            let a = p[p.length - 1], da = a[0] * dx + a[1] * dy - mid;
-            for (const b of p) {
-                const db = b[0] * dx + b[1] * dy - mid;
-                if ((da < 0) !== (db < 0)) {
-                    const t = da / (da - db);
-                    next.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
-                }
-                if (db < 0) next.push(b);
-                a = b; da = db;
-            }
-            p = next;
-        }
-        // Break up straight edges with chipped corners and tapered cracks.
-        const path = new Path2D();
-        const scale = .93 + .07 * rand();
-        for (let i = 0; i < p.length; i++) {
-            const [x0, y0] = p[i], [x1, y1] = p[(i + 1) % p.length];
-            const edge = (t, r) => path.lineTo((x0 + t * (x1 - x0)) * r, (y0 + t * (y1 - y0)) * r);
-            edge(.04 + .14 * rand(), scale);
-            if (Math.hypot(x1 - x0, y1 - y0) > .42) {
-                const t = .25 + .32 * rand();
-                edge(t, scale - .075 * rand());
-                if (rand() < .32) {
-                    edge(t + .03, scale - .23 * rand());
-                    edge(t + .08 + .15 * rand(), scale - .035 * rand());
-                }
-            }
-            edge(.85 + .13 * rand(), scale);
-        }
-        path.closePath();
-        return path;
-    }
-    for (let y = -1; y <= n; y++) for (let x = -1; x <= n; x++) {
-        const [sx, sy] = site(x, y);
-        // Wrapped copies must have identical chips, facets and colours.
-        seed = Math.imul(1 + (y + n) % n * n + (x + n) % n, 15485863);
-        const path = plate(x, y, sx, sy);
-        c.save();
-        c.translate(x + sx, y + sy);
-        c.clip(path);
-        const heat = rand();
-        const rock = c.createLinearGradient(-.2, -.55, .25, .48);
-        rock.addColorStop(0, heat > .75 ? '#962919' : '#602223');
-        rock.addColorStop(.55, heat > .75 ? '#4e171a' : '#27141b');
-        rock.addColorStop(1, '#39141b');
-        c.fillStyle = rock;
-        c.fill(path);
-        c.lineJoin = 'bevel';
-        // All strokes are inside the plate. A wide ember glow gives way
-        // to sharp red bevels and narrow highlights at the liquid edge.
-        const width = .65 + .7 * rand();
-        for (const [w, color] of [[.3,'#ad29151d'], [.17,'#d8391935'], [.092,'#dd36185a'], [.05,'#b52f1c'], [.025,'#ed4314']]) {
-            c.strokeStyle = color; c.lineWidth = w * width; c.stroke(path);
-        }
-        c.restore();
-    }
+    c.putImageData(img, 0, 0);
     return canvas;
 }
 
@@ -1300,16 +1246,16 @@ function _drawVoidTiles(c, rect) {
     if (!V) return;
     if (!_lavaOverview) {
         _lavaOverview = document.createElement('canvas');
-        _lavaOverview.width = _lavaOverview.height = TILE * 8;
+        _lavaOverview.width = _lavaOverview.height = TILE * LAVA_TILES;
         const g = _lavaOverview.getContext('2d');
         g.imageSmoothingQuality = 'high';
-        g.drawImage(getLavaCanvas(), 0, 0, TILE * 8, TILE * 8);
+        g.drawImage(getLavaCanvas(), 0, 0, TILE * LAVA_TILES, TILE * LAVA_TILES);
     }
     for (let y = rect.minGy; y <= rect.maxGy; y++) for (let x = rect.minGx; x <= rect.maxGx; x++) {
         const sides = V.mask[y * GRID_W + x];
         if (!sides) continue;
         const X = x * TILE, Y = y * TILE;
-        c.drawImage(_lavaOverview, (x & 7) * TILE, (y & 7) * TILE, TILE, TILE, X, Y, TILE, TILE);
+        c.drawImage(_lavaOverview, x % LAVA_TILES * TILE, y % LAVA_TILES * TILE, TILE, TILE, X, Y, TILE, TILE);
         if (!(sides & 15)) continue;
         c.save();
         c.translate(X, Y);
@@ -1351,7 +1297,7 @@ function rebuildCombinedTerrainCache() {
             if (hex.length === 3) hex = hex.split('').map(c => c + c).join('');
             const n = parseInt(hex, 16); return [n >> 16 & 255, n >> 8 & 255, n & 255];
         };
-        const floor = parse(C_FLOOR), wall = parse(C_WALL), voidC = [98, 30, 25], rimC = [87, 62, 66];
+        const floor = parse(C_FLOOR), wall = parse(C_WALL), voidC = [172, 33, 14], rimC = [140, 46, 34];
         const V = getVoidTilesForGpu();
         for (let y = rect.minGy; y <= rect.maxGy; y++) for (let x = rect.minGx; x <= rect.maxGx; x++) {
             const type = renderCellValue(grid[y][x], 'type');

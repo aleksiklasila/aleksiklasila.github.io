@@ -1,3 +1,4 @@
+globalThis.perMatch = make => make(); // (src/utils/utils_common.js)
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -42,7 +43,7 @@ assert.equal(signatures.get3DExact2DVisualSignature(entity,true),key2d,'2D: dama
 signatures.setMode('3d');
 
 let canvas;
-const sprites = vm.createContext({camera:{zoom:.25},window:{devicePixelRatio:1},drawUnitBodyGeometry(){},
+const sprites = vm.createContext({ perMatch: f => f(),camera:{zoom:.25},window:{devicePixelRatio:1},drawUnitBodyGeometry(){},
     document:{createElement(){return canvas={getContext:()=>({setTransform(){}})};}}});
 const two = read('src/audio_visual/renderer2d.js');
 vm.runInContext(two.slice(two.indexOf('const _unitBodySprites'),two.indexOf('function _drawAreaCoverageOverlay2D')),sprites);

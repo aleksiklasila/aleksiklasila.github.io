@@ -5,7 +5,7 @@ const path = require('node:path');
 const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 
 // Real range helpers: fractional distances still contain the source area.
-const rc = vm.createContext({ TILE:32, GRID_W:4, GRID_H:2, grid:[[]], localPlayerId:0,
+const rc = vm.createContext({ perMatch: f => f(), TILE:32, GRID_W:4, GRID_H:2, grid:[[]], localPlayerId:0,
     RENDER_RANGE_TURRETS:0, RENDER_RANGE_TURRETS_AND_UNITS:1, RENDER_RANGE_NONE:2,
     RENDER_RANGE_ALL:3, RENDER_RANGE_UNITS:4, RENDER_RANGE_BUILDINGS:5,
     renderRangeMode:0, renderRangeAllTeam:false, Tower:class Tower {},
@@ -54,7 +54,7 @@ assert.equal(rc.buildRangeBoundary(dense,100,100).length,4,'10,000 covered tiles
 
 // Pushing is bounded and deterministic even at diagonal caps.
 // (unit.js alone: sim_unit_state.js's detached-unit accessor, which it installs at load, as a stand-in.)
-const uc=vm.createContext({TILE:32,UNIT_POSITION_QUANTIZATION:1024,gameTime:0,areaSearchEnabled:()=>false,_simGoneAccessor:{configurable:true,get(){return null;},set(v){}}});
+const uc=vm.createContext({ perMatch: f => f(),TILE:32,UNIT_POSITION_QUANTIZATION:1024,gameTime:0,areaSearchEnabled:()=>false,_simGoneAccessor:{configurable:true,get(){return null;},set(v){}}});
 vm.runInContext(read('src/things/unit.js'),uc);
 let blocked=new Set(['1,0','0,1']);
 uc.canUnitOccupyTile=(_u,x,y)=>!blocked.has(`${x},${y}`);
@@ -71,7 +71,7 @@ assert.ok(flying.x>31.5,'air units retain their collision layer');
 
 // (Towers' targets: the kernels', by area reach: tower.rs.)
 
-const sc=vm.createContext({});vm.runInContext(read('src/audio_visual/selection_overlay.js'),sc);
+const sc=vm.createContext({ perMatch: f => f() });vm.runInContext(read('src/audio_visual/selection_overlay.js'),sc);
 let entity={};sc.stabilizeSelectionPosition(entity,0,0,0);
 let stable=sc.stabilizeSelectionPosition(entity,2,0,16);
 assert.ok(stable.x>0 && stable.x<.5,'brief motion across merge thresholds is damped');

@@ -6,7 +6,7 @@ class View {
     constructor(id,s){this.id=id;this._s=s;this.dead=false;}
     _freeze(){freezes++;this.lastX=c._pageFrame.x[this._s];this._s=-1;}
 }
-const c=vm.createContext({PageUnit:View,_pageSlotViews:[],_pageUnitsById:new Map(),
+const c=vm.createContext({ perMatch: f => f(),PageUnit:View,_pageSlotViews:[],_pageUnitsById:new Map(),
     // (Dead views frozen together, sim_frame.js pageUnitsFreeze: here each its own.)
     pageUnitsFreeze:(views,slots,n)=>{for(let j=0;j<n;j++)views[j]._freeze();}});
 vm.runInContext(source.slice(source.indexOf('function _simClientUpdateStableSlots('),source.indexOf('function _simClientApplyFrame(')),c);

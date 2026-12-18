@@ -1,7 +1,8 @@
+globalThis.perMatch = make => make(); // (src/utils/utils_common.js)
 const assert=require('node:assert/strict');const fs=require('node:fs');const path=require('node:path');
 const source=fs.readFileSync(path.join(__dirname,'../src/audio_visual/renderer.js'),'utf8');
 // (With the far view's unit pass and its slots, kept right before it.)
-const start=source.indexOf('let _box3dSlots ='),end=source.indexOf('\nfunction ',source.indexOf('function get3DBoxSelection(')+1);
+const start=source.indexOf('let _box3dSlots'),end=source.indexOf('\nfunction ',source.indexOf('function get3DBoxSelection(')+1);
 const setup=new Function(`let TILE=32,localPlayerId=0,tickAlpha=.5,units=[],barracks=[],towers=[],collectorSpawners=[],goldMines=[],astarMines=[],items=[],grid=[];
     let renderCellItem=c=>c&&c.item,renderCellValue=(c,f)=>c&&c[f],renderCellItemOwner=c=>c&&c.item&&Number.isInteger(c.item.owner)&&c.item.owner>=0?c.item.owner:c&&c.owner,cellItemGet=c=>c&&c.item;
     let reads=0,visible=(x,y)=>x%7!==0;

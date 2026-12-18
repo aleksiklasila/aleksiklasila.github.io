@@ -37,6 +37,12 @@ At Stop or after a complete replay, the scanner looks for a compact subject abov
 
 This local mesh estimates the surface from silhouettes. It may round a rim, bridge a narrow gap or miss a concavity. Its underside is inferred at the support plane. The app marks measurements on this estimate and omits the depth spread there. If the evidence is insufficient, it keeps the ordinary depth mesh. Replay can use more frames than the phone processed live and can also refine the support height from surface texture.
 
+The photo stage uses the connected depth subject to include low-texture parts in the segmentation box. A cluster with repeated observations above its usual height can also extend the search upward. The masks determine the shape. The scanner compares the candidate against the current scene using paired photos before replacing anything. A single accepted subject appears in **Show subject** and in the GLB as **Subject**.
+
+The scanner keeps the fine grid for silhouette votes. It merges neighboring surface vertices using [quadric error metrics](https://mgarland.org/research/quadrics.html) through [meshoptimizer](https://github.com/zeux/meshoptimizer/tree/v0.22#simplification). The estimated error limit starts at one sixteenth of the grid spacing. If the mesh loses a loop or the triangles around a vertex fail to form a closed ring, the scanner retries with a tighter limit, then falls back to the dense surface. The old 80,000-triangle rejection is gone. The temporary indexed surface and the combined scene each have a 400,000-triangle safety limit. No background is removed to meet a budget.
+
+To compare the same photo reconstruction before and after merging, run `node tools/replay.mjs recording.zip --method=multi --holdout --edges` with and without `--dense-hulls`. The object report includes the input and output triangle counts and the simplifier's estimated error in meters. This estimate describes the change to the mesh. Physical accuracy requires independent measurements.
+
 ## Replaying a scan after tracking loss
 
 Open the ZIP. If tracking broke, **Tracking section** offers separate reconstructions. **Auto** starts with the section covering the most independently supported 10 cm grid locations. The section number and frame IDs appear under the selector. Choose a different section and press **Replay** to inspect another sweep. **All frames** restores the original live alignment checks and can stall at the first tracking interruption. The ZIP retains the entire recording. **Frames** shows sensor depth alone outside the selected section because its poses may be in another coordinate system.
@@ -160,4 +166,4 @@ The initial targets are nearby static surfaces and short scans. The default map 
 
 Device accuracy, performance under sustained load, and the provisional ±10 cm room benchmark still require phone tests. This build compares geometry methods. Learned depth refinement, texture mapping, editable selection boxes and large-area mapping remain later work.
 
-ZIP support uses [zip.js under BSD-3-Clause](build/ZIP-LICENSE.txt). Three.js and its included add-ons are distributed under the [MIT license](build/THREE-LICENSE.txt).
+ZIP support uses [zip.js under BSD-3-Clause](build/ZIP-LICENSE.txt). [Three.js and its add-ons](build/THREE-LICENSE.txt) and [meshoptimizer](build/MESHOPTIMIZER-LICENSE.txt) use the MIT license.

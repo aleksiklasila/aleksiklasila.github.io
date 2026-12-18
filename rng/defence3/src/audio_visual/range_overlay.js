@@ -1,9 +1,9 @@
 // Presentation-only range union shared by the Canvas and instanced WebGL paths.
-let rangeBoundaryCache = { grid: null, areas: null, signature: '', lines: [], path: null };
+let rangeBoundaryCache; perMatch(() => { rangeBoundaryCache = { grid: null, areas: null, signature: '', lines: [], path: null }; });
 const RANGE_AREA_HOLD_MS = 1000;
-let rangeClippedCache = { lines: null, key: '', result: [] };
-const rangeCanvasPaths = new WeakMap();
-const areaCoveragePaths = new WeakMap();
+let rangeClippedCache; perMatch(() => { rangeClippedCache = { lines: null, key: '', result: [] }; });
+let rangeCanvasPaths; perMatch(() => { rangeCanvasPaths = new WeakMap(); });
+let areaCoveragePaths; perMatch(() => { areaCoveragePaths = new WeakMap(); });
 
 function getAreaCoveragePath(cells) {
     let path = areaCoveragePaths.get(cells);
@@ -94,7 +94,7 @@ function buildRangeBoundary(cells, width, height) {
     return lines;
 }
 
-let rangeFrameSourcesCache = null;
+let rangeFrameSourcesCache; perMatch(() => { rangeFrameSourcesCache = null; });
 // The covered areas for this frame (null: no range overlay). Positions and
 // source stats change on simulation ticks: the team's coverage is reused
 // between ticks; selection mode remains immediately responsive.
@@ -143,7 +143,7 @@ function getRenderRangeBoundary(selectedBuildings, selected) {
 // byte per area. Per update the page only spreads ranges over the area
 // graph; tracing the outline over every tile took 50-140 ms on a 100k map,
 // several times a second.
-let _rangeAreaIdsFlat = { src: null, flat: null, version: 0 };
+let _rangeAreaIdsFlat; perMatch(() => { _rangeAreaIdsFlat = { src: null, flat: null, version: 0 }; });
 function getRangeAreaOverlay(selectedBuildings, selected) {
     const w = _rangeShownForFrame(selectedBuildings, selected);
     if (!w || typeof areaIdGrid === 'undefined' || !areaIdGrid || areaIdGrid.length !== GRID_H) return null;
@@ -170,7 +170,7 @@ function getRangeAreaOverlay(selectedBuildings, selected) {
 // best/prevBest: largest floored range of a source in the area (-1: none),
 // rem: remaining range while spreading, active/prevActive/shown: coverage
 // masks, lastSeen: when an area was last covered (for the hold).
-let _rangeWork = null;
+let _rangeWork; perMatch(() => { _rangeWork = null; });
 function _rangeWorkFor(areaCount) {
     let w = _rangeWork;
     if (w && w.grid === grid && w.areas === _areaById && w.n === areaCount) return w;
@@ -220,8 +220,8 @@ function _rangeBoundaryFromTiles(cov, width, height) {
 // in one pass (a bucket queue by remaining range: O(areas + borders), however
 // many units), instead of uniting each source's own list of areas. The
 // outline is traced from a tile mask of the covered areas.
-let rangeShownState = { grid: null, areas: null, context: null, nextExpiry: Infinity };
-let rangeShownVersion = 0;
+let rangeShownState; perMatch(() => { rangeShownState = { grid: null, areas: null, context: null, nextExpiry: Infinity }; });
+let rangeShownVersion; perMatch(() => { rangeShownVersion = 0; });
 function _updateRangeShownAreas(selectedBuildings, selected) {
     let areaCount = _areaById.length;
     let context = `${renderRangeMode}:${renderRangeAllTeam}:${localPlayerId}`;

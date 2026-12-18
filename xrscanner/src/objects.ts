@@ -2,7 +2,7 @@ import {Vector3} from 'three'
 import {View} from './frame.ts'
 import type {Reference} from './reference.ts'
 import type {Patch} from './fusion.ts'
-import {detailId,detailMesh,replaceForeground} from './detail.ts'
+import {cleanSubject,detailId,detailMesh,replaceForeground} from './detail.ts'
 import {PhotoPairs} from './scale.ts'
 
 // Objects the phone depth missed, rebuilt from their photo silhouettes.
@@ -35,7 +35,7 @@ import {PhotoPairs} from './scale.ts'
 export interface SegmentModel {encoder:string,decoder:string,runtime:string,wasm:string,mjs:string}
 type Photo=Reference & {photo?:Blob}
 
-interface Proposal {lo:Vector3,hi:Vector3,sample:Float32Array}
+interface Proposal {lo:Vector3,hi:Vector3,sample:Float32Array,subject:boolean}
 
 // Clusters of photo points above the support in xz cells of the grid. The
 // photo points restore mostly an object's textured parts (a cup's rim), so
@@ -53,6 +53,12 @@ export function proposals(points:Float32Array,floor:number,tolerance:number,cell
     list.push(i)
   }
   for(const [k,list] of cells)if(list.length<3)cells.delete(k)
+  // The close-up pass already isolated one connected component. A cluster
+  // mostly on it can use the whole component to prompt the segmenter.
+  // The boot's cuff has texture but its toe has almost none.
+  const detail=patches.find(p=>p.id===detailId)?.positions
+  const footprint=new Set<number>()
+  if(detail)for(let i=0;i<detail.length;i+=3)footprint.add(key(detail[i],detail[i+2]))
   // Raised map vertices by cell.
   const raised=new Map<number,number[]>()
   for(const {positions:p} of patches)for(let i=0;i<p.length;i+=3){
@@ -66,10 +72,13 @@ export function proposals(points:Float32Array,floor:number,tolerance:number,cell
   const seen=new Set<number>(),out:Proposal[]=[]
   for(const start of [...cells.keys()].sort((a,b)=>a-b)){
     if(seen.has(start))continue
-    const members:number[]=[],queue=[start],xyz:number[]=[]
+    const members:number[]=[],queue=[start],xyz:number[]=[],cluster:number[]=[]
+    let overlap=0
     seen.add(start)
     while(queue.length){
       const c=queue.pop()!
+      cluster.push(c)
+      if(footprint.has(c))overlap++
       for(const i of cells.get(c)!)members.push(i)
       const r=raised.get(c)
       if(r)for(const v of r)xyz.push(v)
@@ -79,6 +88,8 @@ export function proposals(points:Float32Array,floor:number,tolerance:number,cell
       }
     }
     if(members.length<minPoints)continue
+    const subject=overlap>cluster.length/2
+    if(subject && detail)for(const v of detail)xyz.push(v)
     for(const i of members)xyz.push(points[i],points[n+i],points[2*n+i])
     const count=xyz.length/3,lo=new Vector3(),hi=new Vector3()
     for(let a=0;a<3;a++){
@@ -91,7 +102,20 @@ export function proposals(points:Float32Array,floor:number,tolerance:number,cell
     const order=Array.from({length:count},(_,k)=>k).sort((a,b)=>xyz[3*a]-xyz[3*b] || xyz[3*a+1]-xyz[3*b+1] || xyz[3*a+2]-xyz[3*b+2])
     const stride=Math.max(1,Math.floor(count/2048)),sample:number[]=[]
     for(let k=0;k<count;k+=stride){const i=3*order[k];sample.push(xyz[i],xyz[i+1],xyz[i+2],xyz[i],floor,xyz[i+2])}
-    out.push({lo,hi,sample:new Float32Array(sample)})
+    // The global percentile can cut off a sparsely textured top (a
+    // transparent bottle above its label). If a cell still has support
+    // beyond the noise band, search one more object height upward.
+    // This only changes the prompt. The masks determine the actual top.
+    if(!subject && cluster.some(c=>{
+      let high=0
+      for(const i of cells.get(c)!)if(points[n+i]>hi.y+tolerance && ++high>=3)return true
+      return false
+    })){
+      const height=hi.y-floor
+      for(let i=1;i<sample.length;i+=6)sample[i]+=height
+      hi.y+=height
+    }
+    out.push({lo,hi,sample:new Float32Array(sample),subject})
   }
   return out
 }
@@ -241,20 +265,15 @@ fn binOf(s:f32)->u32{
 @group(0) @binding(2) var<storage,read_write> hist:array<atomic<u32>>;
 @group(0) @binding(3) var<uniform> hu:U;
 var<workgroup> local:array<atomic<u32>,105>;
-// Per view: [candidate][bin] mask pixels whose dilated hull bin is bin,
-// then [bin] all pixels by dilated hull bin.
+// Compare the projected hull at the mask's own resolution. Dilating
+// the projection here rewards a smaller hull and erodes the outline.
 @compute @workgroup_size(256,1,1)
 fn histogram(@builtin(global_invocation_id) g:vec3u,@builtin(local_invocation_index) li:u32){
   if(li<105u){atomicStore(&local[li],0u);}
   workgroupBarrier();
   let n=hu.mw*hu.mh;let v=g.z;
   if(g.x<n){
-    let x=g.x%hu.mw;let y=g.x/hu.mw;
-    var d=0u;
-    for(var dy=-1;dy<=1;dy++){for(var dx=-1;dx<=1;dx++){
-      let xx=i32(x)+dx;let yy=i32(y)+dy;
-      if(xx>=0 && yy>=0 && xx<i32(hu.mw) && yy<i32(hu.mh)){d=max(d,hbins[v*n+u32(yy)*hu.mw+u32(xx)]);}
-    }}
+    let d=hbins[v*n+g.x];
     atomicAdd(&local[84u+d],1u);
     for(var c=0u;c<4u;c++){
       if(hmasks[(4u*v+c)*n+g.x]>0.0){atomicAdd(&local[21u*c+d],1u);}
@@ -310,13 +329,22 @@ function load(model:SegmentModel){
   })().catch(e=>{runtime=undefined;throw e})
 }
 
-export interface HullLog {proposals:number,objects:{views:number,q?:number,agreement?:number,kept?:number,voxels?:number,step?:number,triangles?:number,gain?:number,t?:number,taken?:boolean,reason?:string}[],ms:number}
+export interface HullLog {
+  proposals:number
+  objects:{
+    views:number,q?:number,agreement?:number,kept?:number,voxels?:number,
+    step?:number,sourceTriangles?:number,triangles?:number,error?:number,euler?:number,
+    gain?:number,t?:number,taken?:boolean,reason?:string
+  }[]
+  subject?:{step:number,photos:number,appearance:'silhouette',triangles:number}
+  ms:number
+}
 
 // Hull meshes for the objects the photo points propose, each kept only
 // where it explains the training photos better than the map it replaces.
 // `patches` is the fused map; the meshes come back in the order to apply
 // with replaceForeground.
-export async function objectHulls(points:Float32Array,photos:Photo[],floor:number,tolerance:number,cell:number,patches:Patch[],model:SegmentModel,select=true){
+export async function objectHulls(points:Float32Array,photos:Photo[],floor:number,tolerance:number,cell:number,patches:Patch[],model:SegmentModel,select=true,adaptive=true){
   const started=performance.now()
   const log:HullLog={proposals:0,objects:[],ms:0}
   const usable=photos.filter(f=>f.photo && f.gray).sort((a,b)=>(a.id??0)-(b.id??0))
@@ -386,13 +414,17 @@ export async function objectHulls(points:Float32Array,photos:Photo[],floor:numbe
   // Hulls, then selection on the training photos.
   const meshes:Patch[]=[]
   try{
-    const hulls:Patch[]=[]
+    const hulls:{mesh:Patch,k:number}[]=[]
     for(const [k,o] of objects.entries()){
       const entry:HullLog['objects'][number]={views:slots[k].length}
       log.objects.push(entry)
       if(slots[k].length<.2*same.length){entry.reason='few views';continue}
-      const mesh=await hull(d,p,o,slots[k].map(j=>views[j]),slots[k].map(j=>same[j]),slots[k].map(j=>boxes[k][j]!),stacks[k],{W,H,scale,mw,mh,floor},entry)
-      if(mesh){mesh.id=detailId+1+k;hulls.push(mesh);entry.triangles=mesh.positions.length/9}
+      const mesh=await hull(d,p,o,slots[k].map(j=>views[j]),slots[k].map(j=>same[j]),slots[k].map(j=>boxes[k][j]!),stacks[k],{W,H,scale,mw,mh,floor},entry,adaptive)
+      if(mesh){
+        const primary=o.subject || (objects.length===1 && !patches.some(q=>q.id===detailId))
+        mesh.id=primary?detailId:detailId+1+k
+        hulls.push({mesh,k});entry.triangles=mesh.positions.length/9
+      }
     }
     if(hulls.length){
       const map=new Map(patches.map(q=>[q.id,q]))
@@ -402,12 +434,13 @@ export async function objectHulls(points:Float32Array,photos:Photo[],floor:numbe
         for(const a of parts){out.set(a,o);o+=a.length}
         return out
       }
-      const pairs=await PhotoPairs.create(positions(map),photos)
+      const pairs=await PhotoPairs.create(positions(map),photos,photos.length)
       if(pairs){
         try{
           let current=await pairs.score([1])
-          for(const mesh of hulls){
-            const entry=log.objects[mesh.id-detailId-1]
+          for(const {mesh,k} of hulls){
+            const entry=log.objects[k]
+            if(mesh.id===detailId && log.subject){entry.reason='subject already rebuilt';continue}
             const trial=new Map(map)
             if(!replaceForeground(trial,mesh,cell)){entry.reason='triangle cap';continue}
             pairs.render(positions(trial))
@@ -417,6 +450,7 @@ export async function objectHulls(points:Float32Array,photos:Photo[],floor:numbe
             entry.taken=t>=2 || !select
             if(!entry.taken)continue
             meshes.push(mesh)
+            if(mesh.id===detailId)log.subject={step:entry.step!,photos:entry.kept!,appearance:'silhouette',triangles:entry.triangles!}
             map.clear()
             for(const [id,q] of trial)map.set(id,q)
             current=scored
@@ -433,7 +467,7 @@ export async function objectHulls(points:Float32Array,photos:Photo[],floor:numbe
 
 interface Frame2 {W:number,H:number,scale:number,mw:number,mh:number,floor:number}
 
-async function hull(d:GPUDevice,p:Pipelines,o:Proposal,views:View[],frames:Reference[],boxes:number[][],stack:GPUBuffer,g:Frame2,entry:HullLog['objects'][number]){
+async function hull(d:GPUDevice,p:Pipelines,o:Proposal,views:View[],frames:Reference[],boxes:number[][],stack:GPUBuffer,g:Frame2,entry:HullLog['objects'][number],adaptive:boolean){
   const V=views.length
   // Voxels the size of a mask cell (4 / scale photo pixels) at the
   // object's median distance from the cameras, within a voxel budget.
@@ -536,8 +570,10 @@ async function hull(d:GPUDevice,p:Pipelines,o:Proposal,views:View[],frames:Refer
       }
       const field=new Float32Array(n)
       for(let i=0;i<n;i++)field[i]=q-1e-4-values[i]
-      const mesh=detailMesh({step,x:x0,y:0,z:z0,w:nx,h:ny,l:nz,field,support:new Uint8Array(n).fill(255),floor:g.floor,threshold:0})
+      if(touches || !cleanSubject(field,nx,ny,nz)){entry.reason='incomplete shape';return}
+      const mesh=detailMesh({step,x:x0,y:0,z:z0,w:nx,h:ny,l:nz,field,support:new Uint8Array(n).fill(255),floor:g.floor,threshold:0},adaptive)
       if(!mesh){entry.reason='too many triangles';return}
+      Object.assign(entry,{sourceTriangles:mesh.sourceTriangles,error:mesh.error,euler:mesh.euler})
       return {id:0,positions:mesh.positions,stats:mesh.stats} as Patch
     }
   }finally{

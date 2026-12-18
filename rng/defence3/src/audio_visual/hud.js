@@ -2,7 +2,7 @@
 // ============================================================
 // UI
 // ============================================================
-let _hudCache = { energy: -1, astarText: '', popText: '', time: -1, fps: -1, tps: -1 };
+let _hudCache; perMatch(() => { _hudCache = { energy: -1, astarText: '', popText: '', time: -1, fps: -1, tps: -1 }; });
 let infoPanelShowPing = true;
 let infoPanelShowHostRemoveButtons = true;
 let _hudEls = {};
@@ -39,8 +39,8 @@ let infoPanelAstarWindowSecByMetric = {
     researcher: ENERGY_DELTA_DEFAULT_WINDOW_SECONDS,
     other: ENERGY_DELTA_DEFAULT_WINDOW_SECONDS,
 };
-let energyDeltaEventLogByPlayer = Array.from({ length: 8 }, () => []);
-let astarUsageEventLogByPlayer = Array.from({ length: 8 }, () => []);
+let energyDeltaEventLogByPlayer; perMatch(() => { energyDeltaEventLogByPlayer = Array.from({ length: 8 }, () => []); });
+let astarUsageEventLogByPlayer; perMatch(() => { astarUsageEventLogByPlayer = Array.from({ length: 8 }, () => []); });
 
 function _lerpChannel(a, b, t) {
     let mix = Math.max(0, Math.min(1, Number(t) || 0));
@@ -71,7 +71,7 @@ const DELTA_COLOR_GREEN = { r: 80, g: 240, b: 100 };
 const DELTA_COLOR_SOFT_SHARE = 0.1;   // share at which grey has fully turned orange / light green
 const DELTA_COLOR_FULL_SHARE = 0.6;   // share at which the colour is fully red / green
 const DELTA_COLOR_MIN_FLOW = 5;       // per second; below this overall flow nothing is 'large'
-let _deltaFlowScaleCache = {}; // resourceKey -> { key, value }, recomputed once per tick
+let _deltaFlowScaleCache; perMatch(() => { _deltaFlowScaleCache = {}; }); // resourceKey -> { key, value }, recomputed once per tick
 
 // Gross flow per second over the default window: the larger of all income and
 // all spending (upkeep included), at least DELTA_COLOR_MIN_FLOW so trickles
@@ -268,7 +268,7 @@ const DELTA_RING = 2048, DELTA_MASK = DELTA_RING - 1;
 // (The simulation worker shims document (sim_worker.js): a worker scope is told apart by WorkerGlobalScope. With the
 // sums kept there too, each tick's spends went through them: ~4 ms a second of its thread at the 8-team 1M battle.)
 const _DELTA_STORE_ON = typeof document !== 'undefined' && typeof WorkerGlobalScope === 'undefined';
-const _deltaStore = { e: [], a: [] }; // [pid] -> { list: [series], byKey: Map }
+let _deltaStore; perMatch(() => { _deltaStore = { e: [], a: [] }; }); // [pid] -> { list: [series], byKey: Map }
 function _deltaSeries(kind, pid, key, unitType, source) {
     const S = _deltaStore[kind];
     let P = S[pid];
@@ -753,14 +753,14 @@ function _compareInfoPanelUnitTypes(a, b) {
     return _prettyUnitTypeLabel(a).localeCompare(_prettyUnitTypeLabel(b));
 }
 
-let _ownedBuildingPresentation = new Map();
+let _ownedBuildingPresentation; perMatch(() => { _ownedBuildingPresentation = new Map(); });
 // A player's buildings (filter: a bottom-bar / roster key, _getInfoPanelBuildingFilterKeys; null: all of them) from the
 // page's structure table: one typed pass over its slots (owner, kind, flags, energy), each (kind, type, unit type)'s
 // keys worked out once. The objects walk over every cell (getCellItemsRowMajor) and every structure list took ~60 ms
 // at 32k structures, at each select-all of a type (a bottom-bar tile's right click). null: no table (an in-page match).
 // (By string codes: made again when a code may mean another string, sim_client.js _pageFrameStringsVersion.)
-const _ownedByTableKeys = new Map();
-let _ownedByTableKeysVer = -1;
+let _ownedByTableKeys; perMatch(() => { _ownedByTableKeys = new Map(); });
+let _ownedByTableKeysVer; perMatch(() => { _ownedByTableKeysVer = -1; });
 function _getOwnedInfoPanelBuildingsFromTable(owner, filter) {
     const F = typeof _pageTables !== 'undefined' ? _pageTables.s : null;
     if (!F || !F.owner || typeof _pageStructViews === 'undefined') return null;
@@ -811,7 +811,7 @@ function _getOwnedInfoPanelBuildings(owner) {
     return out;
 }
 
-let _frameUnitSummaries = new Map();
+let _frameUnitSummaries; perMatch(() => { _frameUnitSummaries = new Map(); });
 // An army's unit counts by owner and type (and how many of them idle): a
 // slice of the units a frame into counts of their own, taken when all are in
 // (frameUnitSummaryStep, each drawn frame; every unit in one go was 10-20 ms
@@ -819,7 +819,7 @@ let _frameUnitSummaries = new Map();
 // frame). The counts are of the frames they were made over (a quarter of a
 // second at most).
 const FRAME_SUMMARY_SLICE = 100000, FRAME_SUMMARY_EVERY_MS = 250, FRAME_SUMMARY_OWNERS = 10;
-const _frameSummary = { running: false, next: 0, strings: 0, counts: null, done: null, doneStrings: 0, at: -Infinity, version: 0, byOwner: new Map() };
+let _frameSummary; perMatch(() => { _frameSummary = { running: false, next: 0, strings: 0, counts: null, done: null, doneStrings: 0, at: -Infinity, version: 0, byOwner: new Map() }; });
 function frameUnitSummaryStep() {
     // (The packer thread counts them: info_panel_static.js infoPackUnitSummary.)
     if (typeof infoPackUnitSummary === 'function' && infoPackUnitSummary(localPlayerId)) { _frameSummary.running = false; return; }
@@ -887,7 +887,7 @@ function getFrameUnitSummary(owner) {
     return groups;
 }
 
-let _frameBuildingSummaries = new Map();
+let _frameBuildingSummaries; perMatch(() => { _frameBuildingSummaries = new Map(); });
 function getFrameBuildingSummary(owner) {
     const F=typeof _pageTables==='undefined'?null:_pageTables.s;
     if(!F?.kind) return null;
@@ -1416,7 +1416,7 @@ function _buildInfoPanelWorkerAssignedTargetHtml(u) {
 // The shrine's change per second on the page: its value now against the
 // value about ENERGY_DELTA_DEFAULT_WINDOW_SECONDS ago (damage taken minus
 // what was drained).
-let _hudShrineSamples = [];
+let _hudShrineSamples; perMatch(() => { _hudShrineSamples = []; });
 function _hudShrineRate(owner, value) {
     let S = _hudShrineSamples, t = gameTime;
     if (S.length && (S[S.length - 1][0] > t || S[S.length - 1][2] !== owner)) S.length = 0;
@@ -1430,7 +1430,7 @@ function _hudShrineRate(owner, value) {
 // The shrine's drain buttons: \u26A1 and \u2605 (both: half each; neither:
 // it keeps what it holds). A click sends the shrineDrain order; the
 // buttons show the order at once.
-let _hudShrineDrainShown = null;
+let _hudShrineDrainShown; perMatch(() => { _hudShrineDrainShown = null; });
 function _hudShrineDrainHtml(owner) {
     let mode = getPlayerShrineDrainMode(owner);
     if (_hudShrineDrainShown && _hudShrineDrainShown.owner === owner && gameTime < _hudShrineDrainShown.until && _hudShrineDrainShown.mode !== mode) mode = _hudShrineDrainShown.mode;
@@ -1460,7 +1460,7 @@ function _hudShrineGlyphHtml(owner) {
     return `<span class="hud-shrine-glyph" title="${_escapeHtml(title)}" style="color:#c9b;user-select:none;text-align:center">\uD83D\uDC80</span>`;
 }
 
-const _hudResKey = { t: -1, p: -1, e: NaN, a: NaN, s: NaN, rates: null, re: NaN, ra: NaN, rs: NaN, rt: NaN, d: null, dm: -1 };
+let _hudResKey; perMatch(() => { _hudResKey = { t: -1, p: -1, e: NaN, a: NaN, s: NaN, rates: null, re: NaN, ra: NaN, rs: NaN, rt: NaN, d: null, dm: -1 }; });
 function updateHUD() {
     if (!_hudEls.energy) {
         _hudEls.energy = document.getElementById('hud-energy');
@@ -1581,7 +1581,7 @@ function _hudNetText() {
 let _buildMenuTab = null;
 let _buildMenuItems = {}; // key -> div element
 let _buildMenuPriceSpans = {}; // key -> price span element
-let _buildMenuNeedsRefresh = true;
+let _buildMenuNeedsRefresh; perMatch(() => { _buildMenuNeedsRefresh = true; });
 let appFullscreen = false;
 
 function requestBuildMenuRefresh() {
@@ -2304,7 +2304,7 @@ function _infoPanelGroupsFromBins(B, sums) {
 // its bin found in a small open table of typed arrays (its own function: a
 // loop of typed reads and writes only, ~10 ns a unit). Returns the totals
 // [energy, max energy, count], or null when the table got half full.
-const _infoPanelBins = { cap: 0, count: 0, key: null, n: null, hold: null, first: null, slot: null, energy: null, maxEnergy: null, used: null, sums: [0, 0, 0] };
+let _infoPanelBins; perMatch(() => { _infoPanelBins = { cap: 0, count: 0, key: null, n: null, hold: null, first: null, slot: null, energy: null, maxEnergy: null, used: null, sums: [0, 0, 0] }; });
 function _infoPanelBinsAlloc(B, cap) {
     B.cap = cap; B.count = 0;
     B.key = new Int32Array(cap).fill(-1); B.n = new Int32Array(cap); B.hold = new Int32Array(cap); B.first = new Int32Array(cap); B.slot = new Int32Array(cap);
@@ -2368,14 +2368,15 @@ const INFO_ENTITY_SWEEP_BIG = 4096, INFO_ENTITY_SWEEP_MS = 1000;
 // (Sections made per refresh, ms; the panel's others wait for the next
 // frames' refreshes: _infoPanelPendingSections.)
 const INFO_PANEL_BUILD_BUDGET_MS = 2, INFO_PANEL_BUILD_SLICED_MIN = 2048;
-let _infoPanelPendingSections = 0;
+let _infoPanelPendingSections; perMatch(() => { _infoPanelPendingSections = 0; });
 const _infoSectionCache = new Map();
-let _infoSectionCacheSel = null, _infoEntitySweepAt = 0;
-const _infoEntityGroupsCache = { ref: null, len: -1, groups: null };
-const _infoSummaryTotals = { groups: null, at: 0, energy: 0, max: 0 };
+let _infoSectionCacheSel = null;
+let _infoEntitySweepAt; perMatch(() => { _infoEntitySweepAt = 0; });
+let _infoEntityGroupsCache; perMatch(() => { _infoEntityGroupsCache = { ref: null, len: -1, groups: null }; });
+let _infoSummaryTotals; perMatch(() => { _infoSummaryTotals = { groups: null, at: 0, energy: 0, max: 0 }; });
 // The units' bins: the snapshot the panel draws (snap, for the selection
 // ref), and the pass making the next one (pos > = 0 while running).
-const _infoUnitSnap = { ref: null, snap: null, at: 0, pos: -1, end: 0, dense: false, sums: null };
+let _infoUnitSnap; perMatch(() => { _infoUnitSnap = { ref: null, snap: null, at: 0, pos: -1, end: 0, dense: false, sums: null }; });
 
 // Gone buildings leave the selection: a small one at every refresh, a big
 // one once a second.
@@ -2963,7 +2964,7 @@ function getInfoPanelAnchorKey(el) {
 // A reorder click (research queue to top/bottom) moves the clicked item, and
 // the mouse anchor would follow it: the view scrolled away from the next item
 // to move. Keep the scroll position of the next rebuild instead.
-let infoPanelScrollLock = null;
+let infoPanelScrollLock; perMatch(() => { infoPanelScrollLock = null; });
 function lockInfoPanelScroll(btn) {
     let el = btn.parentElement;
     while (el && !(el.scrollHeight > el.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowY))) el = el.parentElement;
@@ -3118,8 +3119,8 @@ function getSpawnerEnergyProgress(spawner) {
 // renderer walked its whole group a dozen times through structure views:
 // a 40k-barrack group was ~140 ms of each panel refresh at 4M units.)
 const INFO_GROUP_RENDER_MAX = 1024;
-const _infoGroupViews = new WeakMap();
-let _infoRenderGroupKey = '';
+let _infoGroupViews; perMatch(() => { _infoGroupViews = new WeakMap(); });
+let _infoRenderGroupKey; perMatch(() => { _infoRenderGroupKey = ''; });
 function infoGroupRenderView(group) {
     if (!Array.isArray(group) || group.length <= INFO_GROUP_RENDER_MAX) return group;
     let v = _infoGroupViews.get(group);
@@ -3146,7 +3147,7 @@ function infoGroupFilter(g, pred, predKey) {
 // The tiles a group control acts on: inline or by token; a sampled group's
 // by a token per group and part, its list made from the whole group when the
 // control is used (infoCoordText).
-const _infoLazyCoords = new Map();
+let _infoLazyCoords; perMatch(() => { _infoLazyCoords = new Map(); });
 function infoGroupCoordAttr(g) {
     if (g._all === undefined) return infoCoordAttr(g.map(b => `${b.gx !== undefined ? b.gx : b._gx},${b.gy !== undefined ? b.gy : b._gy}`).join(';'));
     const token = '@g:' + _infoRenderGroupKey + ':' + g._pred;
@@ -3154,7 +3155,7 @@ function infoGroupCoordAttr(g) {
     return token;
 }
 const INFO_GROUP_EXACT_MAX = 4096;
-const _infoGroupSamples = new WeakMap();
+let _infoGroupSamples; perMatch(() => { _infoGroupSamples = new WeakMap(); });
 function infoGroupSample(group) {
     // (A sampled group's view is its sample already.)
     if (!Array.isArray(group) || group._n !== undefined || group.length <= INFO_GROUP_EXACT_MAX) return group;
@@ -3328,9 +3329,9 @@ function getUnitGroupKey(u) {
 // callers walk the units as before.
 // (slots[0 .. n): the live selected units' slots, in no particular order; pos[s]: s's place there (a selected slot's);
 // dead: the selection array's units that died since it was made (compactions take them out of it).)
-const _selIndex = { sel: null, len: -1, cap: -1, remap: -1, framed: false, slots: new Int32Array(0), pos: new Int32Array(0), n: 0, mask: new Uint8Array(0), dead: 0, version: 0, compactAt: 0 };
+let _selIndex; perMatch(() => { _selIndex = { sel: null, len: -1, cap: -1, remap: -1, framed: false, slots: new Int32Array(0), pos: new Int32Array(0), n: 0, mask: new Uint8Array(0), dead: 0, version: 0, compactAt: 0 }; });
 // (Bumped when the frame's slots were dealt again: a restore.)
-let _selIndexRemap = 0;
+let _selIndexRemap; perMatch(() => { _selIndexRemap = 0; });
 function selectionIndexRemapped() { _selIndexRemap++; }
 function selectionIndex() {
     const X = _selIndex, sel = selectedUnits;
@@ -3375,7 +3376,7 @@ function selectionNoteDead(slot) {
 // Units the simulation moved to other slots (its relayout moves some every other tick; from[i] -> to[i], k of them):
 // the selected ones' mask bits and list entries follow them. A full rebuild of the index (selectionIndexRemapped) walked
 // every selected unit's view: ~6 ms at 90k selected, ~10 times a second (perf fuzz 2026-11-17, select all on checker-200k).
-let _selMoveJ = new Int32Array(0);
+let _selMoveJ; perMatch(() => { _selMoveJ = new Int32Array(0); });
 function selectionSlotsMoved(from, to, k) {
     const X = _selIndex;
     if (!(k > 0)) return;
@@ -3408,7 +3409,7 @@ function selectionSlotsMoved(from, to, k) {
 // compacted twice a second, then indexed again, were ~150 ms of long frames
 // a second.)
 const SELECTION_COMPACT_SMALL = 4096, SELECTION_COMPACT_MS = 500, SELECTION_COMPACT_BIG = 16384, SELECTION_COMPACT_BIG_MS = 2000;
-let _selCompactSlots = new Int32Array(0);
+let _selCompactSlots; perMatch(() => { _selCompactSlots = new Int32Array(0); });
 function selectionCompactDead(force = false) {
     if (selectedUnits.length === 0) return false;
     const X = selectionIndex();
@@ -3474,8 +3475,8 @@ function selectionCompactDead(force = false) {
 // (log[0 .. logN): the slots of selected buildings gone since the index was made, in order; replaced: one went and a
 // live building stands on its tile in the same frame (an upgrade's new structure, a restore): the selection follows
 // it, sim_client.js.)
-const _selStruct = { sel: null, len: -1, cap: -1, full: -1, framed: false, mark: new Uint8Array(0), n: 0, dead: 0, other: 0, log: new Int32Array(0), logN: 0, replaced: false, version: 0, compactAt: 0 };
-const _selStructGoneViews = [];
+let _selStruct; perMatch(() => { _selStruct = { sel: null, len: -1, cap: -1, full: -1, framed: false, mark: new Uint8Array(0), n: 0, dead: 0, other: 0, log: new Int32Array(0), logN: 0, replaced: false, version: 0, compactAt: 0 }; });
+let _selStructGoneViews; perMatch(() => { _selStructGoneViews = []; });
 function selectionStructIndex() {
     const X = _selStruct, sel = selectedEntities;
     const T = typeof _pageTables !== 'undefined' && _pageTables ? _pageTables.s : null;
@@ -3554,7 +3555,7 @@ function _unitGroupOnByCode() {
     };
 }
 
-let _activeUnitsCache = { sel: null, len: -1, off: null, ver: -1, tick: -1, ignore: null, out: null };
+let _activeUnitsCache; perMatch(() => { _activeUnitsCache = { sel: null, len: -1, off: null, ver: -1, tick: -1, ignore: null, out: null }; });
 function getActiveUnits() {
     if (selectedUnits.length === 0) return [];
     // (No subgroup turned off, the usual case: the live ones, without a
@@ -3594,7 +3595,7 @@ function getActiveUnits() {
 // their ids, and counts. A framed selection with no subgroup turned off is
 // read by its slots in the frame's columns, the lists made when asked for (a
 // click on an army of combat units needs the counts and ids only).
-let _selClassCache = { sel: null, len: -1, sub: null, ver: -1, out: null, at: 0 };
+let _selClassCache; perMatch(() => { _selClassCache = { sel: null, len: -1, sub: null, ver: -1, out: null, at: 0 }; });
 // (staleOk: a command's own use. The lists of a moment ago, with the units
 // that have died since in them, serve it: their ids are left out by the
 // ids, and a pass over 100k selected units after every death would be a
@@ -3710,7 +3711,7 @@ function _selDeadFirst(u) { return u.dead; }
 // getActiveUnits() for renderers, shared between the frames of a tick while
 // the selection and its subgroup toggles are unchanged (deaths and levels
 // change only on ticks). Read-only: callers must not modify the array.
-let _renderActiveUnits = { tick: -1, selected: null, length: -1, ignore: null, disabled: '', result: [] };
+let _renderActiveUnits; perMatch(() => { _renderActiveUnits = { tick: -1, selected: null, length: -1, ignore: null, disabled: '', result: [] }; });
 function getActiveUnitsForRender() {
     if (selectedUnits.length === 0) return [];
     let disabled = '';
@@ -5644,8 +5645,8 @@ const INFO_PANEL_SECTION_OPEN = '<div class="info-panel-section">';
 // through infoCoordText. The same list gets the same token (unchanged
 // markup stays unchanged); the lists used longest ago go first.
 const INFO_COORD_TOKEN_MIN = 512, INFO_COORD_LISTS_MAX = 256;
-const _infoCoordTokens = new Map(), _infoCoordByToken = new Map();
-let _infoCoordSeq = 0;
+let _infoCoordTokens, _infoCoordByToken; perMatch(() => { _infoCoordTokens = new Map(); _infoCoordByToken = new Map(); });
+let _infoCoordSeq; perMatch(() => { _infoCoordSeq = 0; });
 function infoCoordAttr(text) {
     if (typeof text !== 'string' || text.length < INFO_COORD_TOKEN_MIN) return text;
     let token = _infoCoordTokens.get(text);
@@ -6568,7 +6569,7 @@ function setResearchStatMatrixPopupOpen(open) {
 
 
 
-let researchPopupInfoRenderActive = false;
+let researchPopupInfoRenderActive; perMatch(() => { researchPopupInfoRenderActive = false; });
 
 // A popup group of labs alone (its research block, not its group sections), by its lists: worked out when they change.
 function _researchPopupLabsOnly(grp) {

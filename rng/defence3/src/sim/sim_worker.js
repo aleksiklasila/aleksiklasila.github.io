@@ -208,7 +208,7 @@ function _simRef(e) {
 function _simStubUi() {
     for (let name of ['initAudio', 'startBackgroundMusic',
         'applyAudioSettings', 'updateInfoPanel', 'updateHUD', 'requestBuildMenuRefresh', 'updateBuildMenu', 'updateControlGroupBar',
-        'queueRenderFrame', 'queueSimulationFrame', 'startMainThreadLoops', 'invalidateStaticLayerCache', 'clearRendererTransientVisualCaches',
+        'queueRenderFrame', 'queueSimulationFrame', 'startMainThreadLoops', 'invalidateStaticLayerCache', 'clearRendererTransientVisualCaches', 'newMatchState',
         'commitStaticCaches', '_requestStaticCacheCommit', 'showGameOver', 'renderGameGraph', 'setResearchPopupOpen', 'showUiBanner',
         'prewarmItemThumbnails', 'syncRenderModeUi', 'updateBottomBar', 'requestResearchPopupRefresh', 'updateItemTextCache',
         'ensureLevelTextCanvas', 'enterSpectateMode', 'sampleGameStats']) {
@@ -256,17 +256,17 @@ function _simImport(url) {
 // sources in one blob too: a relative URL or a text/plain script would fail.
 function _simHelperUrl() {
     let base = self.SIM_WORKER_BASE || location.href;
-    let url = new URL('sim_helper.js?v=20261217-chasm', base).href;
+    let url = new URL('sim_helper.js?v=20261218-newgame2', base).href;
     if (!self.SIM_WORKER_BASE && !_simImportViaBlob) return url;
     let nl = String.fromCharCode(10);
-    let parts = ['sim_parallel.js?v=20261204-ui', 'sim_wasm_bin.js?v=20261217-chasm', 'sim_wasm.js?v=20261204-ui', 'sim_frame.js?v=20261125-dt', '../game/flownav.js?v=20261204-ui'].map(f => {
+    let parts = ['sim_parallel.js?v=20261204-ui', 'sim_wasm_bin.js?v=20261217-chasm', 'sim_wasm.js?v=20261204-ui', 'sim_frame.js?v=20261218-newgame2', '../game/flownav.js?v=20261204-ui'].map(f => {
         let xhr = new XMLHttpRequest();
         xhr.open('GET', new URL(f, base).href, false);
         xhr.send();
         if (xhr.status !== 200 && xhr.status !== 0) throw new Error('could not load ' + f + ' (' + xhr.status + ')');
         return xhr.responseText;
     });
-    return URL.createObjectURL(new Blob([parts.join(nl + ';' + nl) + nl + 'simParallelHelperMain();' + nl + '//# sourceURL=' + url], { type: 'text/javascript' }));
+    return URL.createObjectURL(new Blob(['globalThis.perMatch = make => make();' + nl + parts.join(nl + ';' + nl) + nl + 'simParallelHelperMain();' + nl + '//# sourceURL=' + url], { type: 'text/javascript' }));
 }
 
 let _simLoaded = false;
@@ -327,6 +327,11 @@ self.onmessage = (ev) => {
             _simEvReturn(msg.bufs);
         } else if (msg.type === 'netChannel') {
             _simNetAdd(String(msg.peer || ''), msg.dc);
+        } else if (msg.type === 'netClose') {
+            // (The match was left: this worker ends once its channels are closed.)
+            for (const e of _simNet.values()) { try { e.dc.close(); } catch { } }
+            _simNet.clear();
+            self.postMessage({ type: 'netClosed' });
         } else if (msg.type === 'frameReturn') {
             // The page is done with these buffers: the next frames reuse them.
             for (let b of msg.bufs || []) if (!simPresentationReturn(b)) simFrameReturn(b);
@@ -561,7 +566,8 @@ function _simNetBroadcast(msg) {
 function _simNetMessage(peer, e, data) {
     if (typeof data !== 'string') return;
     let m = JSON.parse(data);
-    if (m.t === 'H') { e.ready = true; return; }
+    // (Answered: the end that opened its channel first said so before this one had it, and was not heard.)
+    if (m.t === 'H') { e.ready = true; if (!m.r) { try { e.dc.send('{"t":"H","r":1}'); } catch { } } return; }
     if (m.t === 'C') {
         if (m.i === 0) e.parts = [];
         if (!e.parts || e.parts.length !== m.i) { e.parts = null; return; }

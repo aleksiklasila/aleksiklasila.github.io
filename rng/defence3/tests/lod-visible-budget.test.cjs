@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const read = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
-const c = vm.createContext({window:{}, console, TILE:32, GRID_W:1000,GRID_H:1000,viewW:1280,viewH:800,camera:{zoom:3},tickAlpha:1,
+const c = vm.createContext({ perMatch: f => f(),window:{}, console, TILE:32, GRID_W:1000,GRID_H:1000,viewW:1280,viewH:800,camera:{zoom:3},tickAlpha:1,
     fullVisibility:true,visibilityGrid:[],visibilityVersion:1,gameTime:1,localPlayerId:0,VISIBILITY_LIGHT_NORMALIZATION_RANGE:6,
     SIM_UF_GHOST:65536,SIM_UF_HIDDEN:1024,get3DRenderOwnerColor:()=> '#fff',_isLiveRenderGrid:()=>true});
 // (The page's views by frame slot: renderer.js getChunkRenderView reads them so; here the units' list, its order the slots'.)
@@ -58,6 +58,8 @@ assert.equal(split.units.length,0,'2D: more equal sizes than the budget, none in
 populate(Array.from({length:500},(_,i)=>[495+(i%50)*.2,497+Math.floor(i/50)*.15]));
 split=c._unitDetailSplit(c.units,true,{});
 assert.equal(split.units.length,500,'2D: within the budget, all in detail');
+// The mask is the frame's size after a larger match too (a larger one threw in every frame's copy of it).
+assert.equal(split.columns.detailMask.length,500,'a smaller frame after a larger one: the mask its size');
 assert.equal(split.columns.detailMask.reduce((a,b)=>a+(b>0),0),500,'each detailed unit has exactly one GPU exclusion');
 assert.equal(c._unitDetailSplit(c.units,true,{}).units,split.units,'stable selection reuses the persistent layer');
 // Big units outside the viewport must never starve visible small units.
@@ -158,6 +160,29 @@ F.px[0]=470*32;F.renderMotionPad=60*32;
 c.simClientCurrentUnitVis=()=>({...F});c.tickAlpha=.5;project(true,15);c.gameTime++;
 assert.ok(c.getChunkRenderView(world,{minGx:495,minGy:495,maxGx:505,maxGy:505},true).units.includes(c.units[0]));
 console.log('PASS visible detail, equal sizes, small-unit zoom, hard budgets, exact masks, reuse, and 12 low/high camera rotations');
+// Same view, more rendered pixels. Keep the 3D king readable without
+// changing the flat view's threshold or the crowd budget.
+project(false,.56,.64);
+populate([[500,500,16]]);
+assert.equal(c._unitDetailSplit(c.units,false,{}).units.length,0);
+R.pixelRatio=2.5;c.gameTime++;
+assert.equal(c._unitDetailSplit(c.units,false,{}).units.length,1);
+assert.equal(R.unitDetailScale(5000),1);
+const catalog={width:3,kingCode:0,lookup:new Float32Array(16*3*4)};
+const prev=new Uint8Array(3), state={spareMasks:[null,prev]};
+for(const [code,h] of [[0,1],[1,.8],[2,.8]]) {
+    catalog.lookup[(7*3+code)*4+2]=h;
+    catalog.lookup.set([1.45*h,1],(15*3+code)*4);
+    const mesh=px=>R._unitMeshVisible(state,{catalog},code,code,500,500,
+        px/R.pixelsPerWorldAt(500,0,500),9/R.unitDetailScale(3));
+    const boundary=9/2.5/(1.45*h);
+    assert.ok(mesh(boundary*1.05),'king, boss and caster heights count toward the mesh cutoff');
+    assert.ok(!mesh(boundary*.94));
+    prev[code]=255;
+    assert.ok(mesh(boundary*.94),'small reverse motions keep the mesh');
+    assert.ok(!mesh(boundary*.8),'distant units still use sprites');
+}
+R.pixelRatio=1;
 const lod=c.window.figureLodLevel;
 assert.equal(lod(0,80),0);
 assert.equal(lod(0,55),1,'medium mesh is visible before the detail cutoff');

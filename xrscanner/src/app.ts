@@ -5,6 +5,7 @@ import {Recording} from './recording.ts'
 import {planReplay,sections,type Section} from './sections.ts'
 import {closeRange,photoReferences} from './reference.ts'
 import {detailId,replaceForeground} from './detail.ts'
+import type {HullLog} from './objects.ts'
 import {CameraRecorder} from './camera.ts'
 import {review,overview} from './review.ts'
 import {demoCount} from './demo.ts'
@@ -57,6 +58,7 @@ let source:'demo'|'live'|'replay'='demo'
 let options:Options, capture:Recording|undefined, camera:CameraRecorder|undefined
 let replayRange:Section|undefined
 let closeUp=false,refining=false,objectsChecked=false,photoObjects=0
+let objectLog:HullLog|undefined
 let refinement:{step:number,photos:number,appearance:string,triangles:number}|undefined
 function setSections(recording:Recording){
   const parts=sections(recording)
@@ -513,9 +515,14 @@ function begin(type:typeof source,initial=false,depthScale?:number,photoPoints?:
     }
     if('hulls' in e.data){
       let changed=false
+      objectLog=e.data.log
       for(const mesh of e.data.hulls as Patch[]){
         const change=replaceForeground(map,mesh,options.cell)
-        if(change){changed=true;photoObjects++;if(result)result.triangles=change.triangles}
+        if(!change)continue
+        if(mesh.id===detailId)refinement=objectLog?.subject
+        changed=true
+        photoObjects++
+        if(result)result.triangles=change.triangles
       }
       if(changed)viewer.replace(map.values(),samples)
       finish()
@@ -553,6 +560,7 @@ function begin(type:typeof source,initial=false,depthScale?:number,photoPoints?:
   if(type!=='replay')worker.postMessage({start:options,live:type==='live'})
   closeUp=refining=objectsChecked=false
   photoObjects=0
+  objectLog=undefined
   refinement=undefined
   isolated=false
   fitLabel(false)
@@ -801,7 +809,7 @@ $('export').onclick=async()=>{
   finally{disable('export',!reviewReady)}
 }
 function report(){
-  return {source,build:buildId,version,options,resolution,replayRange,refinement,views:result?.views,triangles:result?.triangles,firstPassViews:first?.views,
+  return {source,build:buildId,version,options,resolution,replayRange,refinement,objects:objectLog,views:result?.views,triangles:result?.triangles,firstPassViews:first?.views,
     lastRenderFPS:captureFPS,droppedFrames:drops,p95UpdateMs:p95(),frameHistoryCapped:!!capture?.info.truncated,
     measurements:readings,centerDepthBeforeFusion:probes,webxrSamplingCheck:sampling,userAgent:navigator.userAgent}
 }

@@ -2,7 +2,7 @@
 // simulation commands retain their existing integer semantics.
 let activeCountBar = null;
 let countBarEventsBound = false;
-const spawnBarAhead = new Map();
+let spawnBarAhead; perMatch(() => { spawnBarAhead = new Map(); });
 let countTooltipInput = null;
 let countTooltipElement = null;
 let countTooltipPoint = null;
@@ -339,7 +339,7 @@ function researchBarLevel(owner, stat) {
 // callers; any built lab of the player's will do.)
 // A buy just released, by its stats: the level its slider shows until the order has run, whatever element the panel
 // draws it with by then (a panel drawn again before that made a new slider at the old level: the click looked lost).
-const researchAhead = new Map();
+let researchAhead; perMatch(() => { researchAhead = new Map(); });
 function _researchAheadKey(stats) { return stats.map(s => s.kind + ':' + s.key + ':' + s.statKey).join('|'); }
 function researchCountBar(owner, targets, stats) {
     const levels = stats.map(s => researchBarLevel(owner, s).level);

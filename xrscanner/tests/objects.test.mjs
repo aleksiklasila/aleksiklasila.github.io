@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {proposals} from '../src/objects.ts'
+import {detailId} from '../src/detail.ts'
 
 // Photo points as the multi-view stereo returns them: every x, then y, then z.
 function soa(list){
@@ -35,6 +36,25 @@ test('points below the support, sparse cells and large clusters make no proposal
   // A 1 m line of points: wider than an object.
   const wall=Array.from({length:2000},(_,k)=>[-2+k/2000,.1,-1])
   assert.equal(proposals(soa([...below,...sparse,...wall]),0,.02,.02,[]).length,0)
+})
+
+test('a textured rim inherits the full depth subject but a neighbor stays separate',()=>{
+  const shape=[...rim(0,0,300),...rim(.12,0,300,.03)]
+  const detail={id:detailId,positions:new Float32Array(shape.flat()),stats:new Float32Array(2*shape.length)}
+  const points=soa([...rim(0,0,400),...rim(.5,0,400)])
+  const found=proposals(points,0,.02,.02,[detail])
+  const main=found.find(o=>o.subject),other=found.find(o=>!o.subject)
+  assert.ok(main.hi.x>.14 && main.hi.x<.2)
+  assert.ok(other.lo.x>.4)
+})
+
+test('a supported sparse top can extend a prompt, isolated high points cannot',()=>{
+  const label=rim(0,0,1000,.12)
+  const high=[[.035,.2,.002],[.036,.2,.003],[.034,.201,.004]]
+  const proposal=n=>proposals(soa([...label,...high.slice(0,n)]),0,.02,.02,[])[0]
+  assert.ok(proposal(2).hi.y<.13)
+  assert.ok(proposal(3).hi.y>.2)
+  assert.deepEqual(proposal(3),proposals(soa([...label,...high].reverse()),0,.02,.02,[])[0])
 })
 
 test('raised map vertices in the cluster extend it, those elsewhere do not', ()=>{

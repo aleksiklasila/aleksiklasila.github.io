@@ -25,6 +25,7 @@ const server = http.createServer((req, res) => {
 });
 
 const results = [];
+let stillOf = async () => '';
 const fail = (name, page, msg, extra) => { results.push({ name, page, ok: false, msg, ...extra }); console.log('FAIL', name, page, msg, extra ? JSON.stringify(extra).slice(0, 600) : ''); };
 const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...extra }); console.log('ok  ', name, page, extra ? JSON.stringify(extra).slice(0, 300) : ''); };
 
@@ -35,6 +36,14 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
     const context = await browser.newContext({ viewport: { width: 1400, height: 860 } });
     await context.addInitScript(`window.__fakePeerDelayMs = ${DELAY};`);
     await context.addInitScript({ path: path.join(__dirname, 'browser-fake-peer.js') });
+    // (Where a page stood still: frames over 400 ms apart and the main thread's tasks over 200 ms, by the clock both pages share.)
+    await context.addInitScript(() => {
+        const G = window.__still = { frames: [], tasks: [], last: 0, n: 0 };
+        const now = () => performance.timeOrigin + performance.now(), keep = (l, v) => { l.push(v); if (l.length > 400) l.shift(); };
+        const raf = () => { const t = now(); if (G.last && t - G.last > 400) keep(G.frames, [Math.round(G.last), Math.round(t - G.last), document.visibilityState[0]]); G.last = t; G.n++; requestAnimationFrame(raf); };
+        requestAnimationFrame(raf);
+        try { new PerformanceObserver(l => { for (const e of l.getEntries()) if (e.duration > 200) keep(G.tasks, [Math.round(performance.timeOrigin + e.startTime), Math.round(e.duration)]); }).observe({ type: 'longtask', buffered: true }); } catch (e) { }
+    });
     const pages = [], errors = [];
     const open = async (name, url) => {
         const page = await context.newPage();
@@ -177,15 +186,20 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
             if (typeof setRenderDimensionMode === 'function' && renderDimensionMode !== '2d') setRenderDimensionMode('2d');
             camera.zoom = 1; camera.x = wx - viewW / 2; camera.y = wy - viewH / 2; if (typeof clampCamera === 'function') clampCamera();
             const r = document.getElementById('game-area').getBoundingClientRect();
-            return { n: rs.length, d: Math.round(bd / TILE), x: (wx - camera.x) * camera.zoom + r.left, y: (wy - camera.y) * camera.zoom + r.top };
+            window.__sendActs = []; if (!window.__sendHook) { window.__sendHook = true; const q = queueAction; queueAction = function (a) { window.__sendActs.push(a && a.action + ':' + (a.mode || '') + ':' + (a.groups && a.groups[0] && a.groups[0].targetType || '')); return q.apply(this, arguments); }; }
+            return { n: rs.length, d: Math.round(bd / TILE), lab: [best.gx, best.gy], cam: [camera.x, camera.y, camera.zoom], x: (wx - camera.x) * camera.zoom + r.left, y: (wy - camera.y) * camera.zoom + r.top };
         });
         if (!at) return console.log('researchers not sent', page.__name);
         await page.waitForTimeout(200);
+        const hit = await page.evaluate(a => { const e = document.elementFromPoint(a.x, a.y); return { el: e && (e.id || e.className || e.tagName), cam: [camera.x, camera.y, camera.zoom], sweep: typeof viewSweepBusy === 'function' && viewSweepBusy(), sel: selectedUnits.length }; }, at);
         await page.mouse.click(at.x, at.y, { button: 'right' });
         await page.waitForTimeout(300);
         await page.keyboard.press('Escape');
-        console.log('researchers sent', page.__name, JSON.stringify({ n: at.n, tiles: at.d }));
+        console.log('researchers sent', page.__name, JSON.stringify({ n: at.n, tiles: at.d, lab: at.lab, at: [Math.round(at.x), Math.round(at.y)], cam: at.cam, hit, acts: await page.evaluate(() => window.__sendActs) }));
+        // (The match runs: nothing of its loading may cover it (2026-12-18: the view sweep's overlay, 6 of 6 runs).)
+        if (!(await page.evaluate(() => window.__sendActs.length))) fail('researchers order', page.__name, 'the right click gave no order', hit);
     };
+    const playFrom = Date.now();
     if (want('research') || want('sweep') || want('bb') || want('more')) for (const page of pages) await sendResearchers(page);
     for (const page of pages) {
         if (want('research')) await researchSlider(page);
@@ -233,6 +247,14 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
         }));
         return found || [[...seen[0].values()].pop(), [...seen[1].values()].pop()];
     };
+    // Frames drawn on both pages from now. A page shows a command two drawn frames after it ran (it asks for a building
+    // table as it draws): ~0.2 s, but 2-3 s in a tab the browser gives a frame a second (2026-12-18: 104 toggles, none lost).
+    const framesDrawn = async (n = 4) => {
+        const ok = await Promise.all(pages.map(p => p.evaluate(async n => { const to = __still.n + n, t0 = performance.now(); while (__still.n < to && performance.now() - t0 < 30000) await new Promise(r => setTimeout(r, 4)); return __still.n >= to; }, n)));
+        if (ok.some(x => !x)) fail('frames', ok[0] ? 'guest' : 'host', `no ${n} frames in 30 s`);
+    };
+    // What stood still on either page in the last `ms`: [ms ago, length].
+    stillOf = async ms => JSON.stringify(await Promise.all(pages.map(p => p.evaluate(ms => { const t = performance.timeOrigin + performance.now(), f = l => l.filter(x => x[0] + x[1] > t - ms).map(x => [Math.round(t - x[0]), ...x.slice(1)]); return { frames: f(__still.frames), tasks: f(__still.tasks), sinceFrame: Math.round(t - __still.last), tick: currentTick }; }, ms))));
     const SKIPC = /resign|leave|quit|surrender|forfeit|kill|delete|destroy|menu|fullscreen|spectat|exit|disconnect|salvage|sell|info-stat-matrix-btn|info-subgroup-research-btn|help/i;
     const panelControls = page => page.evaluate(SKIPSRC => {
         const skip = new RegExp(SKIPSRC, 'i'), out = [];
@@ -309,18 +331,23 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
                         await page.mouse.click(box.x + 2 + (box.width - 4) * (clickedValue - min) / Math.max(1, max - min), box.y + box.height / 2);
                     } else if (c.tag === 'select') {
                         continue; // (Selects: local view settings here.)
-                    } else await el.click({ timeout: 5000 }); // (A section's first showing: one ~1 s frame, RENDERING_LOD_PROGRESS.md.)
-                } catch (e) { fail(name, page.__name, 'could not operate: ' + String(e.message).replace(/\s+/g, ' ').slice(0, 500)); continue; }
+                    } else await el.click({ timeout: 20000 }); // (A section's first showing: one ~1 s frame, RENDERING_LOD_PROGRESS.md.)
+                } catch (e) { fail(name, page.__name, 'could not operate: ' + String(e.message).replace(/\s+/g, ' ').slice(0, 500)); console.log('  still', await stillOf(9000)); continue; }
                 const s1 = await controlState(page, c.sel);
                 await page.waitForTimeout(150);
                 const acts = await page.evaluate(() => window.__acts.slice());
                 const samples = [];
                 for (const ms of [150, 450, 900, 1500]) { await page.waitForTimeout(ms - (samples.length ? [150, 450, 900, 1500][samples.length - 1] : 0)); samples.push(await controlState(page, c.sel)); }
+                await framesDrawn();
                 const after = await digestBoth(pick.gx, pick.gy, me, pick.ids || null);
                 await page.keyboard.press('Escape');
                 const info = { acts: acts.map(a => a.action), clicked: clickedValue, v0, research, s1, samples, before: before[0], after: after.map(d => ({ tick: d.tick, s: d.s, rq: d.rq.slice(0, 120), rqn: d.rqn, boosts: d.boosts, drain: d.drain })) };
                 const pagesAgree = after[0].tick === after[1].tick && JSON.stringify({ ...after[0], tick: 0, lv: 0 }) === JSON.stringify({ ...after[1], tick: 0, lv: 0 });
-                if (!pagesAgree) { fail(name, page.__name, 'host and guest pages show different state', info); continue; }
+                if (!pagesAgree) {
+                    const apart = after[0].tick !== after[1].tick;
+                    fail(name, page.__name, apart ? 'the pages shared no tick in 3 s' : 'host and guest pages show different state', apart ? { ticks: after.map(d => d.tick) } : { diff: Object.keys(after[0]).filter(k => k !== 'tick' && JSON.stringify(after[0][k]) !== JSON.stringify(after[1][k])).map(k => [k, String(after[0][k]).slice(0, 250), String(after[1][k]).slice(0, 250)]), ...info });
+                    console.log('  still', await stillOf(9000)); continue;
+                }
                 // (Levels too: a research slider buys levels. The pages may differ in them by a frame (lv left out above).)
                 const changed = JSON.stringify({ ...before[0], tick: 0 }) !== JSON.stringify({ ...after[0], tick: 0 });
                 if (research) {
@@ -345,7 +372,7 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
                     // (Its look at the press is what it keeps: no late change, no flip back.)
                     if (samples.some(s => s !== s1)) { fail(name, page.__name, 'control look changed after the press', info); continue; }
                 }
-                if (!changed) { fail(name, page.__name, 'command given, nothing changed on either page', info); continue; }
+                if (!changed) { fail(name, page.__name, 'command given, nothing changed on either page', { b: before[0].s.slice(-80), a: after[0].s.slice(-80), ticks: [before[0].tick, after[0].tick], ...info }); console.log('  still', await stillOf(9000)); continue; }
                 pass(name, page.__name, { acts: info.acts });
             }
         }
@@ -734,6 +761,7 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
                 const why = await page.evaluate(id => { const u = getUnitById(id); return { ordered: window.__ttq, foeAlive: !!(u && !u.dead), tick: currentTick }; }, t.foe);
                 const ordered = why.ordered.find(o => o.target && o.target.type === 'unit' && o.target.id === t.foe);
                 if (ordered && !why.foeAlive && attempt < 2) { console.log('tower target', page.__name, 'foe died, again', JSON.stringify(why)); t = await pickFoe(); if (!t) { results.push({ name: 'tower target', page: page.__name, ok: true, skipped: 'no visible enemy unit left' }); console.log('skip tower target', page.__name); } continue; }
+                if (!ordered && why.foeAlive && attempt < 2) { console.log('tower target', page.__name, 'missed the walking foe, again', JSON.stringify(why)); t = await pickFoe(); if (!t) { results.push({ name: 'tower target', page: page.__name, ok: true, skipped: 'no visible enemy unit left' }); break; } continue; }
                 fail('tower target', page.__name, ordered ? 'ordered, not set on both' : 'click did not order the foe', { t, shown, s, why });
                 break;
             }
@@ -806,7 +834,9 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
             else {
                 await p.click();
                 await page.waitForTimeout(500);
-                const sl = page.locator(POPUP_RESEARCH_SLIDER).filter({ visible: true }).first();
+                // (The stat whose next level costs least: earlier steps raised some so far that minutes of R buy nothing.)
+                const pickAt = await page.locator(POPUP_RESEARCH_SLIDER).filter({ visible: true }).evaluateAll((els, o) => { let at = 0, least = Infinity; els.forEach((el, i) => { const stats = JSON.parse(el.dataset.countSpec).stats || []; if (!stats.length || Number(el.value) > 8) return; const c = Math.min(...stats.map(s => getResearchCost(s.kind, s.key, s.statKey, getPlayerResearchLevel(o, s.kind, s.key, s.statKey)))); if (c > 0 && c < least) { least = c; at = i; } }); return at; }, me);
+                const sl = page.locator(POPUP_RESEARCH_SLIDER).filter({ visible: true }).nth(pickAt);
                 if (!(await sl.count())) fail('research popup', page.__name, 'no research slider in the popup');
                 else {
                     const spec = JSON.parse(await sl.getAttribute('data-count-spec'));
@@ -816,7 +846,7 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
                     const box = await sl.boundingBox();
                     await page.mouse.click(box.x + 2 + (box.width - 4) * target / 10, box.y + box.height / 2);
                     const vals = [];
-                    for (let i = 0; i < 8; i++) { await page.waitForTimeout(200); vals.push(Number(await page.locator(POPUP_RESEARCH_SLIDER).filter({ visible: true }).first().inputValue().catch(() => -1))); }
+                    for (let i = 0; i < 8; i++) { await page.waitForTimeout(200); vals.push(Number(await page.locator(POPUP_RESEARCH_SLIDER).filter({ visible: true }).nth(pickAt).inputValue().catch(() => -1))); }
                     const lv = await both(([o, s]) => getPlayerResearchLevel(o, s.kind, s.key, s.statKey), [me, st]);
                     if (plan.want <= v0) fail('research popup', page.__name, 'no R for a level', { st, v0, plan });
                     else if (lv[0] !== lv[1] || lv[0] < plan.want || lv[0] > target) fail('research popup', page.__name, `level ${lv}, want ${plan.want}..${target}`, { st, v0, vals, plan });
@@ -906,6 +936,9 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
     };
     if (want('team')) await team();
     if (ONLY && ONLY.split(',').includes('hud')) for (let i = 0; i < 6; i++) { await host.waitForTimeout(5000); await hudCompare('later' + i); }
+    console.log('stood still (whole run)', await stillOf(1e9));
+    // (The pages' own code never holds them a second once the match runs; frames the browser withholds are not its doing.)
+    for (const p of pages) { const held = await p.evaluate(from => __still.tasks.filter(x => x[0] > from && x[1] > 1000), playFrom); if (held.length) fail('page held', p.__name, 'a task over 1 s during play', { held }); }
     const health = await Promise.all(pages.map(p => p.evaluate(() => ({ tick: currentTick, desyncs: netCounters.desyncsDetected, stop: lockstepFatalStopActive, started: gameStarted }))));
     const out = { fixture, delay: DELAY, health, errors: errors.slice(0, 30), results };
     fs.writeFileSync(path.join(__dirname, 'browser-mp-actions-results.json'), JSON.stringify(out, null, 1));

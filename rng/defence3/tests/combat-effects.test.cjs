@@ -6,7 +6,7 @@ const read = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 
 // Visual combat records (particle.js) become GPU effect instances
 // (effects3d.js) in the renderer's typed batch (renderer3d.js).
-const c = vm.createContext({ window: {}, console, Math, gameTime: 100, tickAlpha: 0, TICK_RATE: 20, TILE: 32,
+const c = vm.createContext({ perMatch: f => f(), window: {}, console, Math, gameTime: 100, tickAlpha: 0, TICK_RATE: 20, TILE: 32,
     fullVisibility: true, visualRng: null, particles: [], BASE_CARD_TYPES: {} });
 vm.runInContext(read('src/audio_visual/renderer3d.js'), c);
 vm.runInContext(read('src/things/particle.js'), c);
@@ -162,7 +162,7 @@ vm.runInContext('simClientActive = undefined; pageUnitDrawnAt = undefined;', c);
 c.gameTime = 100;
 console.log('PASS: role-specific attack effects, runes, expiry, culling, rewinds, lobbed shots, 2D flattening and laser fences.');
 
-const alerts = vm.createContext({ gameTime: 100, tickAlpha: 0, TICK_RATE: 20, TILE: 32, mapAlerts: [] });
+const alerts = vm.createContext({ perMatch: f => f(), gameTime: 100, tickAlpha: 0, TICK_RATE: 20, TILE: 32, mapAlerts: [] });
 vm.runInContext(read('src/audio_visual/audio.js') + '\nmarkControlGroupsDamaged = () => {}; playSound = () => {};', alerts);
 const available = new Set(vm.runInContext('_mapAlertSpare', alerts));
 for (let i = 0; i < 40; i++) alerts.pushDamageAlert({ x: i, y: 12 }, 1);

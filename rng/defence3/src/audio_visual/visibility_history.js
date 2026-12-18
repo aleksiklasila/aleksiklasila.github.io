@@ -1,7 +1,7 @@
 // Local fog presentation only. Gameplay always reads the immediate raw grid.
 // Last-seen records are frozen only when something leaves the displayed area.
 let teamVisibilityHistory = false;
-let visibilityHistoryState = null;
+let visibilityHistoryState; perMatch(() => { visibilityHistoryState = null; });
 const HISTORY_LIGHT_FLOOR = .14;
 
 function getRenderGameTime() { return gameTime; }
@@ -23,7 +23,7 @@ function getLiveRenderView(canvas = false) {
 
 // The fog made by the presentation reader (sim_client.js 'fogBind'): its
 // light and fog grids, shared; this page only follows their version.
-let visibilityPresentationFog = null;
+let visibilityPresentationFog; perMatch(() => { visibilityPresentationFog = null; });
 function _presentationFogState(playerId) {
     const P = visibilityPresentationFog;
     if (!P || P.player !== playerId || P.width !== GRID_W || P.height !== GRID_H || !P.head) return null;

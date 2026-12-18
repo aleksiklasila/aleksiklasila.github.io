@@ -1,0 +1,19 @@
+{
+ "src/audio_visual/assets_editor.js": "assetEditorState",
+ "src/audio_visual/audio.js": "audioEnabled CONTROL_GROUP_ALERT_TICKS MAP_ALERT_DURATION MAP_KING_ALERT_DURATION _damageAlertPosition _mapAlertSpareCount _cgBarCache",
+ "src/audio_visual/bottom_bar.js": "_bbBoostHtmlCache",
+ "src/audio_visual/count_bars.js": "activeCountBar countBarEventsBound countTooltipInput countTooltipElement countTooltipPoint countCtrlHeld countHoverInput rangeEdit",
+ "src/audio_visual/effects3d.js": "_fxRgbCache _FXM _FXP _fxAt _fxProjectileStyle",
+ "src/audio_visual/hover_text.js": "hoverTextHeld hoverTextSourceEl hoverTextValue hoverTextElement hoverTextPoint hoverTextRecheckTimer",
+ "src/audio_visual/hud.js": "infoPanelShowPing infoPanelShowHostRemoveButtons _hudEls infoPanelSectionCollapsed infoPanelEnergyDeltaWindowSecByMetric infoPanelAstarWindowSecByMetric _deltaCssCache _hudIsolationNoted _buildMenuTab _buildMenuItems _buildMenuPriceSpans appFullscreen _infoToggleShown _infoSectionCache infoButtonHelpRowIndex infoButtonHelpPanel _infoPanelStatMatrixIds _infoPanelTextDecoder _infoPanelDecodedText uiBannerHideTimer _plotlyLoad",
+ "src/audio_visual/info_panel_static.js": "_ipk _ips _ipsP",
+ "src/audio_visual/info_research_static.js": "_ipst",
+ "src/audio_visual/page_guards.js": "pageGuardSelectionChanged",
+ "src/audio_visual/renderer.js": "canvas ctx bgCanvas bgCtx overlayCanvas overlayCtx minimapCanvas minimapCtx renderDimensionMode renderTeamColorsOnly renderer3dInstance renderer3dHost renderer3dTopTextureCache _backgroundTickInterval _hiddenLastTickTime _hiddenTickAccumulator _fpsFrameCount _fpsLastTime _fpsDisplay _tpsTickCount _tpsLastTime _tpsDisplay _parsedHexColors renderer3dSignatureScratch _shadowDirScratch _unitLayerPhase _uRec _columnLodStyleCatalog visibilityStampScratch _visCommitP _visPaintP renderMaxHeight pixelSnapCamera _slideBT _llCopy _fsQuery _frameSimLeadMs _frameClock _rafLastTs _rafIntervalMs _rafDeltas _rafSortScratch _simTargetTime _simTaskPosted _simChannel _rafDisplayKey _rafSteady _rafLastGapMs _frameCapCredit _frameCapLastTs presentGuardSlowRun presentGuardEnabled presentGuardPace _presentGuard _presentGuardApplied fpsTargetByDisplay _displayRates _lastRenderFrameAt _renderMsEma _simMsEma _renderInitEventsBound _stsP _frameDrawImageQueueActive _frameDrawImageBuckets _frameDrawImageContexts _frameDrawImageCurrentZ _frameDrawImageFrameId _frameDrawImageIdCounter _frameDrawImageIdBySource _frameDrawImageCtxStateCache _panelRaster2D",
+ "src/audio_visual/renderer2d.js": "_unitBodySprites _unitBodySpriteBuildsRemaining _towerIconsPrewarmed _progressBarStyleIdCounter _thumbCache _thumbImageCache _thumbCanvas _combinedBgClampScratch _visibilityFogLut _visibilityFogLutGamma _visibilityFogLutMin _lavaCanvas _lavaOverview",
+ "src/audio_visual/selection_overlay.js": "selectionCellValues selectionCellCornerX selectionCellCornerY",
+ "src/audio_visual/visibility_history.js": "teamVisibilityHistory HISTORY_SNAPSHOTS_PER_PASS",
+ "src/sim/sim_client.js": "_simClient simClientTickAppliedHook _simClientRespawns _pageViewStamp",
+ "src/sim/sim_frame.js": "_simUnitStatusCode _simRenderSlots _simFrameStrings _simFramePool _simSharedFrames _simSharedFrameId _simFrameOrderLast _simFrameInput _simFrameLastViews _simWatched _simPlainStatsMemo _simDetailPathSent",
+ "src/sim/sim_frame_world.js": "_simMetaCls _simStructSlots _simFrameStructHeap _simFrameTileSlot _simProjPres _simStateLast _simPlayerSent _simWatchedStructures _pageStructProtos _PAGE_STRUCT_GONE_KEYS _pageProjProto"
+}

@@ -3,13 +3,53 @@ import assert from 'node:assert/strict'
 import {simulate} from '../src/demo.ts'
 import {View} from '../src/frame.ts'
 import {Fusion} from '../src/fusion.ts'
-import {detectDetail,detailMesh,replaceForeground} from '../src/detail.ts'
+import {detectDetail,detailId,detailMesh,replaceForeground} from '../src/detail.ts'
 import {estimateSurfaces} from '../src/surfaces.ts'
 import {textureHeight,photoReferences} from '../src/reference.ts'
 import {learnAppearance} from '../src/appearance.ts'
 import {renderDepth} from '../src/raster.ts'
 
 const floor=[-2,-.05,-2,2,0,2]
+
+test('a dense tube keeps the through hole, wall thickness and contact plane above the old cap',()=>{
+  const w=104,h=104,l=w,step=.003
+  const field=new Float32Array(w*h*l)
+  for(let k=0;k<l;k++)for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+    const r=Math.hypot(i-w/2,k-l/2)
+    field[i+w*(j+h*k)]=Math.max(32.5-r,r-46.5,j-98.5)
+  }
+  const mesh=detailMesh({step,x:-w/2,y:0,z:-l/2,w,h,l,field,support:new Uint8Array(field.length).fill(17),floor:0,threshold:0})
+  assert.ok(mesh.sourceTriangles>80000)
+  assert.ok(mesh.positions.length/9<mesh.sourceTriangles/2)
+  assert.ok(mesh.error<=step/16)
+  assert.equal(mesh.euler,0)
+  const p=mesh.positions
+  let low=Infinity,high=-Infinity
+  for(let i=0;i<p.length;i+=9){
+    for(let j=i;j<i+9;j+=3){
+      low=Math.min(low,p[j+1]);high=Math.max(high,p[j+1])
+      assert.equal(mesh.stats[j/3*2],17)
+      assert.equal(mesh.stats[j/3*2+1],-1)
+    }
+    // Sample the faces as well as their vertices. A collapsed chord
+    // across the bore would pass a vertex-only check.
+    const x=(p[i]+p[i+3]+p[i+6])/3,z=(p[i+2]+p[i+5]+p[i+8])/3
+    const r=Math.hypot(x,z)/step
+    assert.ok(r>=31.5 && r<=47.5,String(r))
+  }
+  assert.equal(low,0)
+  assert.ok(Math.abs(high/step-98.5)<.01)
+})
+
+test('a replacement subject leaves no old fragments and counts the background exactly once',()=>{
+  const triangle=(id,x)=>({id,positions:new Float32Array([x,0,0,x,.2,0,x,0,.2]),stats:new Float32Array(6)})
+  const old=triangle(detailId,0),background=triangle(4,1),subject=triangle(detailId,.01)
+  const map=new Map([[detailId,old],[4,background]])
+  assert.equal(replaceForeground(map,subject,.02).triangles,2)
+  assert.equal(map.get(detailId),subject)
+  assert.equal(map.get(4),background)
+})
+
 // A rounded weight with a solid core and an open loop. Use different
 // dimensions and viewing distances from the phone captures.
 const weight=[floor,[-.14,.135,-.025,-.095,.31,.025],

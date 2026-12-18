@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname,'../src/audio_visual/renderer.js'),'utf8');
-const c = vm.createContext({});
+const c = vm.createContext({ perMatch: f => f() });
 vm.runInContext(source.slice(source.indexOf('function paintMinimapUnitColumns('),source.indexOf('function drawMinimap()')),c);
 const n=10000,F={count:n,order:Uint32Array.from({length:n},(_,i)=>n-i-1)};
 for(const field of ['x','y','energy','owner']) F[field]=new Float32Array(n);

@@ -1,3 +1,4 @@
+globalThis.perMatch = make => make(); // (src/utils/utils_common.js)
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
@@ -10,7 +11,7 @@ const path = require('node:path');
         applyVolume() { calls.push('volume'); },
         stopLocal() { calls.push('stop'); }
     }, AudioContext: class { constructor() { calls.push('effects'); } } };
-    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/audio_visual/audio.js'), 'utf8'), game);
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/audio_visual/audio.js'), 'utf8'), Object.assign(game, { perMatch: f => f() }));
     game.initAudio();
     game.startBackgroundMusic();
     game.playSound('unit_death');
@@ -42,7 +43,7 @@ function instance(host) {
         } }
     };
     context.window = context;
-    vm.createContext(context); vm.runInContext(source + '\nthis.jukebox = Jukebox;', context);
+    vm.createContext(Object.assign(context, { perMatch: f => f() })); vm.runInContext(source + '\nthis.jukebox = Jukebox;', context);
     context.jukebox.init(); context.jukebox.start(); context.player.options.events.onReady();
     return { context, box: context.jukebox, node: id => node('jukebox-' + id), advance(ms) { now += ms; } };
 }

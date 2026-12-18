@@ -11,10 +11,10 @@ let renderDimensionMode = '2d';
 let renderTeamColorsOnly = false;
 let renderer3dInstance = null;
 let renderer3dHost = null;
-let renderer3dBackgroundVersion = 0;
-let renderer3dRotateDrag = null;
+let renderer3dBackgroundVersion; perMatch(() => { renderer3dBackgroundVersion = 0; });
+let renderer3dRotateDrag; perMatch(() => { renderer3dRotateDrag = null; });
 const renderer3dTopTextureCache = new Map();
-const renderer3dOverlapFadeState = new Map();
+let renderer3dOverlapFadeState; perMatch(() => { renderer3dOverlapFadeState = new Map(); });
 const RENDERER3D_OVERLAP_FADE_DURATION_MS = 500;
 // A structure under a unit keeps this share of its height (so its roof and 2D
 // panel still read the same), within world-unit bounds that keep the unit on
@@ -27,17 +27,17 @@ const DRAW_Z_STRUCTURES = 400;
 const DRAW_Z_UNITS = 300;
 const DRAW_Z_PARTICLES = 200;
 const DRAW_Z_OVERLAY = 100;
-let renderer3dLayerCanvases = new Map();
-let renderer3dLayerContexts = new Map();
-let renderer3dLayerStats = new Map();
-let visibilityGridRawByPlayerCache = new Map();
-let visibilityCacheTick = -1;
+let renderer3dLayerCanvases; perMatch(() => { renderer3dLayerCanvases = new Map(); });
+let renderer3dLayerContexts; perMatch(() => { renderer3dLayerContexts = new Map(); });
+let renderer3dLayerStats; perMatch(() => { renderer3dLayerStats = new Map(); });
+let visibilityGridRawByPlayerCache; perMatch(() => { visibilityGridRawByPlayerCache = new Map(); });
+let visibilityCacheTick; perMatch(() => { visibilityCacheTick = -1; });
 // Gameplay visibility is recomputed every VISIBILITY_TICK_INTERVAL ticks per
 // player, players on alternating ticks, and reused in between (targeting sees
 // the world at most a tick late). All peers reuse identically; caches are
 // dropped together at resyncs (snapFlushHistoryCaches).
 const VISIBILITY_TICK_INTERVAL = 2;
-let visibilityGridStampByPlayer = new Map();
+let visibilityGridStampByPlayer; perMatch(() => { visibilityGridStampByPlayer = new Map(); });
 
 function clearGameplayVisibilityCache() {
     visibilityGridRawByPlayerCache.clear();
@@ -45,7 +45,7 @@ function clearGameplayVisibilityCache() {
     visibilityCacheTick = -1;
     resetVisibilityCoverage();
 }
-const visibilityGridPoolByPlayer = new Map();
+let visibilityGridPoolByPlayer; perMatch(() => { visibilityGridPoolByPlayer = new Map(); });
 const VISIBILITY_LIGHT_NORMALIZATION_RANGE = 6;
 const VISIBILITY_LIGHT_MAX_CHANGE_PER_SECOND = VISIBILITY_LIGHT_NORMALIZATION_RANGE;
 const VISIBILITY_FADE_MAX_CHANGE_PER_SECOND = VISIBILITY_LIGHT_NORMALIZATION_RANGE * 0.5;
@@ -54,15 +54,15 @@ const DEFAULT_SHADOW_DIR_Y = 0.31;
 let _backgroundTickInterval = null;
 let _hiddenLastTickTime = 0;
 let _hiddenTickAccumulator = 0;
-let _buildMenuRefreshCounter = 0;
+let _buildMenuRefreshCounter; perMatch(() => { _buildMenuRefreshCounter = 0; });
 
 // The info panel refreshes every INFO_PANEL_REFRESH_MS, stretched for large
 // selections so that refreshing takes at most ~5% of the time (the markup of
 // hundreds of selected things costs tens of milliseconds to rebuild).
 const INFO_PANEL_REFRESH_MS = 250;
 const INFO_PANEL_REFRESH_MAX_MS = 1500;
-let _infoPanelNextRefreshAt = 0;
-let _infoPanelRefreshCostMs = 0;
+let _infoPanelNextRefreshAt; perMatch(() => { _infoPanelNextRefreshAt = 0; });
+let _infoPanelRefreshCostMs; perMatch(() => { _infoPanelRefreshCostMs = 0; });
 
 // Commands take effect on a later tick, so refreshing the panel as they are
 // issued shows nothing new yet costs a full refresh on the input frame. Pull
@@ -80,7 +80,7 @@ function requestInfoPanelRefresh(delayMs = TICK_MS * 1.5) {
 // INFO_PANEL_SETTLE_MS after the last selection instead: boxes drawn in
 // quick succession make it once, when they stop, not a long frame each.
 const INFO_PANEL_SETTLE_MS = 160, INFO_PANEL_SETTLE_COST_MS = 10;
-let _infoPanelRefreshAfterFrames = 0, _infoPanelSettleUntil = 0;
+let _infoPanelRefreshAfterFrames, _infoPanelSettleUntil; perMatch(() => { _infoPanelRefreshAfterFrames = 0; _infoPanelSettleUntil = 0; });
 function requestInfoPanelRefreshAfterFrame() {
     _infoPanelRefreshAfterFrames = 2;
     _infoPanelSettleUntil = _infoPanelRefreshCostMs > INFO_PANEL_SETTLE_COST_MS ? performance.now() + INFO_PANEL_SETTLE_MS : 0;
@@ -108,14 +108,14 @@ function _refreshInfoPanelPeriodic(now) {
     _infoPanelNextRefreshAt = now + Math.min(INFO_PANEL_REFRESH_MAX_MS, Math.max(INFO_PANEL_REFRESH_MS, _infoPanelRefreshCostMs * 20));
     return true;
 }
-let _minimapRefreshCounter = 10;
-let _backgroundCacheRefreshCounter = 20;
+let _minimapRefreshCounter; perMatch(() => { _minimapRefreshCounter = 10; });
+let _backgroundCacheRefreshCounter; perMatch(() => { _backgroundCacheRefreshCounter = 20; });
 let _fpsFrameCount = 0, _fpsLastTime = performance.now(), _fpsDisplay = 0;
 let _tpsTickCount = 0, _tpsLastTime = performance.now(), _tpsDisplay = 0;
-const _litTintCache = new Map();
+let _litTintCache; perMatch(() => { _litTintCache = new Map(); });
 
 // An owner's colour as [r, g, b] in 0..1 (2.5D sprite tints), cached by colour.
-const _ownerRgbCache = new Map();
+let _ownerRgbCache; perMatch(() => { _ownerRgbCache = new Map(); });
 function _ownerRgb01(owner) {
     const hex = get3DRenderOwnerColor(owner);
     let v = _ownerRgbCache.get(hex);
@@ -198,8 +198,8 @@ function _getCachedLitTint(baseTint, lightLevel) {
     return lit;
 }
 
-const _damageFlashBase = [];
-const _damageFlashComplement = [];
+let _damageFlashBase; perMatch(() => { _damageFlashBase = []; });
+let _damageFlashComplement; perMatch(() => { _damageFlashComplement = []; });
 function _damageFlashInvert(base) {
     let rgb = _parseHexColor(base);
     if (!rgb) return '#ffffff';
@@ -242,7 +242,7 @@ function recordDamageVisual(target, amount, sourceOwner = null) {
     // Units flashing now take the per-object path (see UNIT RENDER SLOTS).
     if (target.unitType && target.id !== undefined) renderer3dFlashUntil.set(target.id, target._damageFlashUntil);
 }
-const renderer3dFlashUntil = new Map();
+let renderer3dFlashUntil; perMatch(() => { renderer3dFlashUntil = new Map(); });
 
 function getDamageFlashState(target) {
     if (!target) return null;
@@ -452,33 +452,33 @@ function get3DTopTextureCanvas(key, drawFn) {
     return canvas;
 }
 
-const renderer3dExact2DTextureCache = new Map();
+let renderer3dExact2DTextureCache; perMatch(() => { renderer3dExact2DTextureCache = new Map(); });
 // (Exact panels and top textures: renderer3d.js FLAT_ATLAS_LAYERS has a layer for each of these and the pool's.)
 const RENDERER3D_EXACT_2D_TEXTURE_CACHE_MAX = 1536;
-let renderer3dExactTextureFrame = 0;
+let renderer3dExactTextureFrame; perMatch(() => { renderer3dExactTextureFrame = 0; });
 // (Panels drawn a frame, buildings' and units' apart: each new one is also ~1.3 ms of the GPU process (its raster, the
 // upload, its mips and seven level copies into the sprite array), which the 2 ms of this thread does not see: at 12 +
 // 12 a zoom in from far had ~100 ms frames. Stand-ins meanwhile: renderer3dExactTextureFallback.)
 const RENDERER3D_EXACT_BUILDS_PER_FRAME = 6;
-let renderer3dExactTextureBuildsRemaining = RENDERER3D_EXACT_BUILDS_PER_FRAME;
-let renderer3dExactTextureTimeRemaining = 2;
-let renderer3dExactUnitTextureBuildsRemaining = RENDERER3D_EXACT_BUILDS_PER_FRAME;
-let renderer3dExactUnitTextureTimeRemaining = 2;
+let renderer3dExactTextureBuildsRemaining; perMatch(() => { renderer3dExactTextureBuildsRemaining = RENDERER3D_EXACT_BUILDS_PER_FRAME; });
+let renderer3dExactTextureTimeRemaining; perMatch(() => { renderer3dExactTextureTimeRemaining = 2; });
+let renderer3dExactUnitTextureBuildsRemaining; perMatch(() => { renderer3dExactUnitTextureBuildsRemaining = RENDERER3D_EXACT_BUILDS_PER_FRAME; });
+let renderer3dExactUnitTextureTimeRemaining; perMatch(() => { renderer3dExactUnitTextureTimeRemaining = 2; });
 
 // Evicted panel canvases are redrawn for new signatures: creating a canvas
 // and its context cost several times the drawing. Every drawing gets a new
 // _textureVersion, so holders of a recycled canvas (GPU caches, cached
 // scene objects) see that it changed. Holders that keep a panel across
 // frames without looking it up mark it used (_touch3DPanel).
-const renderer3dPanelPool = [];
+let renderer3dPanelPool; perMatch(() => { renderer3dPanelPool = []; });
 const RENDERER3D_PANEL_POOL_MAX = 256;
-let renderer3dPanelSerial = 0;
+let renderer3dPanelSerial; perMatch(() => { renderer3dPanelSerial = 0; });
 // The panel canvases made while the match loads (prewarm3DPanelPool): as many as can be alive (the cache and the
 // pool), each with its GPU image made then (renderer3d.js FlatSpriteAtlas.warmPanels). Made in play, a zoom in from
 // far made ~400 at once: a new GPU image each (~1 ms of the GPU process), 110-310 ms frames for about a second. An
 // evicted panel always goes back to the pool (none dropped): the same canvases all match.
 const RENDERER3D_PANEL_COUNT = RENDERER3D_EXACT_2D_TEXTURE_CACHE_MAX + RENDERER3D_PANEL_POOL_MAX;
-let renderer3dPanelsMade = 0;
+let renderer3dPanelsMade; perMatch(() => { renderer3dPanelsMade = 0; });
 function _new3DPanelCanvas() {
     const canvas = document.createElement('canvas');
     canvas.width = RENDERER3D_TOP_TEXTURE_SIZE;
@@ -510,10 +510,10 @@ function _touch3DPanel(panel) {
 }
 
 // Structure layer state (see build3DFrameData, STRUCTURE LAYER).
-let renderer3dStaticLayer = null;
-let renderer3dStaticLayerVersion = 0;
+let renderer3dStaticLayer; perMatch(() => { renderer3dStaticLayer = null; });
+let renderer3dStaticLayerVersion; perMatch(() => { renderer3dStaticLayerVersion = 0; });
 // Set when _reuseStatic3DObject serves a structure from its cache.
-let _staticReuseHit = false;
+let _staticReuseHit; perMatch(() => { _staticReuseHit = false; });
 
 // Structures whose activity effects play every frame (_pushStructureActivity).
 function _structureHasActivity(entity) {
@@ -680,9 +680,9 @@ function get3DExact2DCapture(entity, x, y, isUnit) {
 // includes its cached level sprite, progress bars, status colors and outlines.
 // Whether the last get3DExact2DTexture call returned a stand-in because this
 // frame's raster budget was spent (cached scene objects must not keep it).
-let renderer3dExactTextureFallback = false;
+let renderer3dExactTextureFallback; perMatch(() => { renderer3dExactTextureFallback = false; });
 // True while a unit panel is rasterized: Unit.draw leaves out attacks.
-let renderer3dPanelRaster = false;
+let renderer3dPanelRaster; perMatch(() => { renderer3dPanelRaster = false; });
 
 function _rasterize3DPanel(signature, scale, offsetX, offsetY, drawFn) {
     let canvas = renderer3dPanelPool.pop();
@@ -1153,7 +1153,7 @@ function getRenderLightGradient(gx, gy) {
 // Light gradients at a tile's four corners (8 values per tile), cached for
 // one visibility grid version in typed arrays: every visible object reads
 // them each frame. Keys as (gy + 2) * (GRID_W + 4) + gx + 2.
-const _lightGradients = { grid: null, version: -1, width: 0, stamp: 0, stamps: null, values: null };
+let _lightGradients; perMatch(() => { _lightGradients = { grid: null, version: -1, width: 0, stamp: 0, stamps: null, values: null }; });
 
 // Index of the tile's 8 gradient values in _lightGradients.values.
 function _lightGradientIndex(gx, gy) {
@@ -1452,7 +1452,7 @@ function get3DVisibleWorldBounds() {
 
 // The slots of this player's units whose ground point is drawn inside a
 // screen box (3D, a far view): one pass over the frame's columns.
-let _box3dSlots = new Int32Array(0), _box3dSlotCount = 0, _box3dSlotsFor = null;
+let _box3dSlots, _box3dSlotCount, _box3dSlotsFor; perMatch(() => { _box3dSlots = new Int32Array(0); _box3dSlotCount = 0; _box3dSlotsFor = null; });
 function _box3dUnitSlots(UF, VP, alpha, W, H, pad, minSx, minSy, maxSx, maxSy, lift, me) {
     const n = UF.n, O = UF.owner, ID = UF.id, X = UF.x, Y = UF.y, PX = UF.px, PY = UF.py, it = 1 / TILE;
     if (_box3dSlots.length < n) _box3dSlots = new Int32Array(Math.max(1024, Math.ceil(n * 1.25)));
@@ -1839,7 +1839,7 @@ function get3DStatusTexture(state) {
 // can outlive a fight (a dead target under a new order, a structure's
 // attackTarget), so anger needs a live attack order or a recent blow.
 const RENDERER3D_ANGRY_LINGER_SECONDS = 1.5;
-const renderer3dLastAttackTick = new WeakMap();
+let renderer3dLastAttackTick; perMatch(() => { renderer3dLastAttackTick = new WeakMap(); });
 function getUnit3DStatusState(u, activity) {
     if (u._frameView) return SIM_UNIT_STATUS_NAMES[u._col('status')] || 'walk';
     if (u.attackFlash > 0) renderer3dLastAttackTick.set(u, gameTime);
@@ -1858,7 +1858,7 @@ function getUnit3DStatusState(u, activity) {
 // queue, else the building's own unit type. Its front display shows the
 // queued count (also 0). Cached per building; call right after the
 // building's object was pushed.
-const renderer3dProductionGhosts = new WeakMap();
+let renderer3dProductionGhosts; perMatch(() => { renderer3dProductionGhosts = new WeakMap(); });
 // Placement per yard style: Defence3Renderer3D.workshopMiniature.
 const RENDERER3D_WORKSHOP_MINIATURE_FALLBACK = { x: 0, y: .112, z: -.30, yaw: 0 };
 function _get3DWorkshopMiniature(modelKey) {
@@ -1933,11 +1933,11 @@ function _pushProductionGhost(objects, entity, flat2d) {
 // height (the last two builds differed). Panels refresh every 1-4 ticks.
 // The entry lives on the entity (entity._r3dStatic): a property read per
 // structure per frame instead of a WeakMap lookup.
-const renderer3dStaticFrame = { occupied: null, flat2d: false, overlapNowMs: 0, overlapFadeKeys: null };
+let renderer3dStaticFrame; perMatch(() => { renderer3dStaticFrame = { occupied: null, flat2d: false, overlapNowMs: 0, overlapFadeKeys: null }; });
 
 // Tiles holding a visible unit this frame (tile index keys), stamped per
 // frame instead of filling a new Set with every visible unit.
-const renderer3dOccupiedTiles = {
+let renderer3dOccupiedTiles; perMatch(() => { renderer3dOccupiedTiles = {
     stamps: new Uint32Array(0),
     stamp: 0,
     begin(size) {
@@ -1946,7 +1946,7 @@ const renderer3dOccupiedTiles = {
     },
     add(key) { if (key >= 0 && key < this.stamps.length) this.stamps[key] = this.stamp; },
     has(key) { return this.stamps[key] === this.stamp; }
-};
+}; });
 
 // A unit's cached 3D object lives on the unit itself (u._r3d: a property
 // read instead of a WeakMap lookup per unit per frame; not simulation state).
@@ -1956,7 +1956,7 @@ const renderer3dOccupiedTiles = {
 // per tick (panel contents such as health bars then lag a little more;
 // facing, activity and status icons still update every tick).
 const UNIT_3D_REBUILD_TICKS_MIN = 3;
-let UNIT_3D_REBUILD_TICKS = UNIT_3D_REBUILD_TICKS_MIN;
+let UNIT_3D_REBUILD_TICKS; perMatch(() => { UNIT_3D_REBUILD_TICKS = UNIT_3D_REBUILD_TICKS_MIN; });
 
 // UNIT LAYER (3D)
 // Between ticks a unit's 3D object changes only by interpolation: its
@@ -1971,10 +1971,10 @@ let UNIT_3D_REBUILD_TICKS = UNIT_3D_REBUILD_TICKS_MIN;
 const RENDERER3D_UNIT_LAYER_ENABLED = (() => {
     try { return new URLSearchParams(location.search).get('unitlayer') !== '0'; } catch { return true; }
 })();
-let renderer3dUnitLayer = null;
-let renderer3dUnitLayerVersion = 0;
+let renderer3dUnitLayer; perMatch(() => { renderer3dUnitLayer = null; });
+let renderer3dUnitLayerVersion; perMatch(() => { renderer3dUnitLayerVersion = 0; });
 // Frames that reused the layer / built it, and why a build was needed.
-const renderer3dUnitLayerStats = { reuse: 0, build: 0, why: {} };
+let renderer3dUnitLayerStats; perMatch(() => { renderer3dUnitLayerStats = { reuse: 0, build: 0, why: {} }; });
 // Period of the flyer bob's time argument (2.2 rad per second of game time).
 const UNIT_LAYER_FLY_PERIOD = Math.PI * 2 / 2.2 * 1000;
 
@@ -2038,7 +2038,7 @@ function _layerWriteFromVis(u, cached, F, sl, statusCanvases, offX, offZ) {
         o.shadowLength = Math.max(0.6, Math.min(2.4, 1 + (1 - level) * 0.9));
     }
 }
-let _simpleShadows = false;
+let _simpleShadows; perMatch(() => { _simpleShadows = false; });
 
 // UNIT RENDER SLOTS (3D, with the simulation worker)
 // Each living unit has a render slot (the worker's record says which). A
@@ -2050,7 +2050,7 @@ let _simpleShadows = false;
 // (By row: a slot's row is made at its first fill (_uSlotRow; S.ix[slot] - 1, -1 none), rows only for the units drawn
 // this way, near the camera. By slot, the arrays were 259 bytes a slot up to the highest slot seen: ~250 MB grown by
 // doubling in the first 3D frame of a 300k-unit match, and the GC after it (a 114 ms frame).)
-const _uSlot = { cap: 0, rows: 0, ix: null, ixN: 0 };
+let _uSlot; perMatch(() => { _uSlot = { cap: 0, rows: 0, ix: null, ixN: 0 }; });
 function _uSlotRow(slot) {
     let S = _uSlot;
     if (slot >= S.ixN) {
@@ -2091,7 +2091,7 @@ function _uSlotGrow(slot) {
 const U_SLOT_FLYING = 1, U_SLOT_WORKER = 2, U_SLOT_SNAKE = 4, U_SLOT_MOTION = 8;
 const U_SLOT_KEY_N = 12;
 // Camera state for levels of detail: bumped when the LOD camera changes.
-let _uLodCamStamp = 0, _uLodCamKey = '';
+let _uLodCamStamp, _uLodCamKey; perMatch(() => { _uLodCamStamp = 0; _uLodCamKey = ''; });
 
 // After the per-object path put a unit's object in the layer: its slot.
 function _uSlotFill(slot, u, o, cached, sig, view) {
@@ -2134,8 +2134,8 @@ const _LIT_LUT = (() => {
 })();
 const _uRec = new Float32Array(28);
 // Debug: why units leave the unit layer's fast path (window.__unitSlowWhy).
-let _dbgStats = null;
-let _uSlotVisIndex = -1;
+let _dbgStats; perMatch(() => { _dbgStats = null; });
+let _uSlotVisIndex; perMatch(() => { _uSlotVisIndex = -1; });
 
 // Whether a unit's object can be drawn from the layer until the next tick.
 function _unitLayerEligible(u, cached, o) {
@@ -2201,7 +2201,7 @@ function _static3DLabelShown(entity) {
 
 // Frames drawn since the simulation's tick changed (build3DFrameData).
 const STATIC_SIG_SLICES = 3;
-let _staticSigPhase = 0, _staticSigTick = -1;
+let _staticSigPhase, _staticSigTick; perMatch(() => { _staticSigPhase = 0; _staticSigTick = -1; });
 function _reuseStatic3DObject(target, entity, gx, gy) {
     let entry = entity._r3dStatic;
     let age = entry ? gameTime - entry.tick : -1;
@@ -2274,11 +2274,11 @@ function _rememberStatic3DObject(target, entity, gx, gy, fallbackTexture) {
 // Units, projectiles and particles write those straight into the renderer's
 // typed instance batch instead of building scene objects; structures reuse
 // their cached scene objects (pushObject).
-let renderer3dFlatBatch = null;
-let renderer3dFxBatch = null;
-let renderer3dFlatGeneration = 0;
+let renderer3dFlatBatch; perMatch(() => { renderer3dFlatBatch = null; });
+let renderer3dFxBatch; perMatch(() => { renderer3dFxBatch = null; });
+let renderer3dFlatGeneration; perMatch(() => { renderer3dFlatGeneration = 0; });
 // Per unit: the panel and own light source of the current tick.
-const renderer3dFlatUnits = new WeakMap();
+let renderer3dFlatUnits; perMatch(() => { renderer3dFlatUnits = new WeakMap(); });
 
 function _getRenderer3DFlatBatch() {
     if (!renderer3dFlatBatch) renderer3dFlatBatch = new window.Defence3Renderer3D.FlatSpriteBatch();
@@ -2342,9 +2342,9 @@ function _r3dPhase(name, t0) {
 // Army-scale presentation owns only packed visual records, never simulation
 // state. Two buffers retain structures and units across frames; only changed
 // pages upload on a tick. Shader interpolation also handles stopping/teleports.
-let rendererScaleCache = null;
-let rendererScaleActive = false;
-let rendererChunkCache = null;
+let rendererScaleCache; perMatch(() => { rendererScaleCache = null; });
+let rendererScaleActive; perMatch(() => { rendererScaleActive = false; });
+let rendererChunkCache; perMatch(() => { rendererChunkCache = null; });
 function getChunkRenderView(view, bounds, flat2d) {
     if (!rendererChunkCache || rendererChunkCache.grid !== view.grid) rendererChunkCache = { grid: view.grid, lists: new Map() };
     const result = { ...view }, columns = Math.ceil(GRID_W / 16);
@@ -2392,7 +2392,9 @@ function getChunkRenderView(view, bounds, flat2d) {
                     const x = (b % B.columns + .5) * 16, z = (Math.floor(b / B.columns) + .5) * 16;
                     const radius = 10 + Math.max(B.motion[b], motionPad);
                     const w = M[3] * x + M[11] * z + M[15], dw = radius * (Math.abs(M[3]) + Math.abs(M[11]));
-                    if (w + dw <= 0 || .9 * projectionScale / (flat2d ? 1 : Math.max(.01, w - dw)) < (flat2d ? UNIT_DETAIL_MIN_PX : 8) * .85) continue;
+                    // A bucket can contain a king or boss. Use the same
+                    // maximum footprint as the per-unit 3D test below.
+                    if (w + dw <= 0 || (flat2d ? .9 : 1.5) * projectionScale / (flat2d ? 1 : Math.max(.01, w - dw)) < (flat2d ? UNIT_DETAIL_MIN_PX : 8) * .85) continue;
                     const cx = M[0] * x + M[8] * z + M[12], cy = M[1] * x + M[9] * z + M[13];
                     if (Math.abs(cx) > sx * w + radius * (Math.abs(M[0]) + Math.abs(M[8])) + sx * dw
                         || Math.abs(cy) > sy * w + radius * (Math.abs(M[1]) + Math.abs(M[9])) + sy * dw) continue;
@@ -2626,14 +2628,14 @@ class _TilePending {
     delete(key) { if (this.get(key) === undefined) return false; this.t[key] = 0; this.size--; return true; }
     clear() { this.base += this.list.length; this.list = []; this.last = undefined; this.size = 0; }
 }
-const _pendingUnitOrderMarkers = new Map(), _pendingRallyMarkers = new _TilePending();
+let _pendingUnitOrderMarkers, _pendingRallyMarkers; perMatch(() => { _pendingUnitOrderMarkers = new Map(); _pendingRallyMarkers = new _TilePending(); });
 // A big order's one marker (its units share the target) until the frames
 // show the order: per unit, a move of a million selected units filled a Map
 // of a million entries, and each frame looked every selected unit up in it
 // (~380 ms frames at 4M units). [{ tick, target }]
-const _pendingCommandMarkers = [];
+let _pendingCommandMarkers; perMatch(() => { _pendingCommandMarkers = []; });
 const ORDER_PENDING_PER_UNIT_MAX = 64;
-let _orderMarkerRevision = 0, _orderMarkerCache = null, _rallyVisualLastSeen = new WeakMap();
+let _orderMarkerRevision, _orderMarkerCache, _rallyVisualLastSeen; perMatch(() => { _orderMarkerRevision = 0; _orderMarkerCache = null; _rallyVisualLastSeen = new WeakMap(); });
 // The click's own marker. An order reaches the simulation a few ticks later,
 // the frames show it later still (a big army at a low tick rate: a second or
 // more), and the page may be busy finding what the click orders. So the
@@ -2642,7 +2644,7 @@ let _orderMarkerRevision = 0, _orderMarkerCache = null, _rallyVisualLastSeen = n
 // over from it, and an order that never comes leaves no marker after
 // ORDER_PING_MS. Local, drawn only: nothing of the match depends on it.
 const ORDER_PING_MS = 800;
-const _orderPings = [];
+let _orderPings; perMatch(() => { _orderPings = []; });
 function noteOrderPing(x, y, kind, color) {
     if (!Number.isFinite(x) || !Number.isFinite(y) || !gameStarted) return;
     const ping = { x, y, kind, color, at: performance.now() };
@@ -2664,8 +2666,8 @@ function noteOrderPing(x, y, kind, color) {
 // record for the lot (their order is the selection's), not a key per building
 // (31k buildings: ~8 ms a click, and the same again every frame until the
 // frames show the order). { tick, x, y, sel, len, rally, keys, at }
-const _pendingRallyCovers = [];
-let _rallyCoverOpen = null;
+let _pendingRallyCovers; perMatch(() => { _pendingRallyCovers = []; });
+let _rallyCoverOpen; perMatch(() => { _rallyCoverOpen = null; });
 function noteRallyCover(rally, x, y) {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     // (Newer than any earlier pending rally of these buildings.)
@@ -2816,12 +2818,12 @@ function _markerKeyInsert(t, key) {
     t.stamps[s] = t.epoch; t.keys[s] = key; return true;
 }
 function _markerKey(t) { return (Math.round(t.x * 8) * 2097152 + Math.round(t.y * 8)) * 4 + (t.kind === 'arrow' ? 1 : 0) + (t.color === '#f66' ? 2 : 0); }
-const _orderMarkerPool = Array.from({ length: ORDER_MARKERS_MAX }, () => ({ x: 0, z: 0, kind: 'plus', color: '#4f4', n: 1, minor: false, visible: false }));
-const _orderMarkerOutput = [], _orderMarkerKeys = _markerKeyTable();
+let _orderMarkerPool; perMatch(() => { _orderMarkerPool = Array.from({ length: ORDER_MARKERS_MAX }, () => ({ x: 0, z: 0, kind: 'plus', color: '#4f4', n: 1, minor: false, visible: false })); });
+let _orderMarkerOutput, _orderMarkerKeys; perMatch(() => { _orderMarkerOutput = []; _orderMarkerKeys = _markerKeyTable(); });
 const BUILDING_MARKER_SLICE = 2048;
-const _buildingMarkerScan = { list: null, sub: '', cursor: 0, count: 0, published: 0, doneAt: -Infinity,
+let _buildingMarkerScan; perMatch(() => { _buildingMarkerScan = { list: null, sub: '', cursor: 0, count: 0, published: 0, doneAt: -Infinity,
     keys: _markerKeyTable(), write: Array.from({ length: ORDER_MARKERS_MAX }, () => ({ x: 0, y: 0, kind: 'arrow', color: '#9aa' })),
-    read: Array.from({ length: ORDER_MARKERS_MAX }, () => ({ x: 0, y: 0, kind: 'arrow', color: '#9aa' })) };
+    read: Array.from({ length: ORDER_MARKERS_MAX }, () => ({ x: 0, y: 0, kind: 'arrow', color: '#9aa' })) }; });
 function _buildingMarkerAdd(t) {
     const S = _buildingMarkerScan;
     if (!t || S.count >= ORDER_MARKERS_MAX || !_markerKeyInsert(S.keys, _markerKey(t))) return;
@@ -2850,16 +2852,16 @@ function _buildingMarkersStep(sub, now, add) {
 // on its way (seconds at 1 TPS) they were made every frame, ~100 ms each for
 // a million units and 190k buildings; what is on its way is drawn each frame.)
 const ORDER_MARKERS_SCAN_MS = 200, ORDER_MARKERS_SLICE = 2048;
-let _orderMarkerScan = null;
-const _unitDestScan = { at: -1, doneAt: -Infinity, codes: new Map(), out: [], done: null, last: 0, lastM: null, rev: -1, sel: null, scout: -2 };
+let _orderMarkerScan; perMatch(() => { _orderMarkerScan = null; });
+let _unitDestScan; perMatch(() => { _unitDestScan = { at: -1, doneAt: -Infinity, codes: new Map(), out: [], done: null, last: 0, lastM: null, rev: -1, sel: null, scout: -2 }; });
 // Markers as drawn: those close on screen merged into one (MARKER_CELL_PX
 // cells), sized by how many units go there (n); destinations only roaming
 // scouts and working workers have (minor) as small faint dots, one a
 // MARKER_MINOR_CELL_PX cell, never over a real one. A whole army's thousands
 // of destinations read as a few markers, not a screen of crosses.
 const MARKER_CELL_PX = 22, MARKER_MINOR_CELL_PX = 9;
-const _markerCells = new Map(), _markerMinorCells = new Map(), _markerOut = [];
-const _markerDrawPool = Array.from({ length: ORDER_MARKERS_MAX }, () => ({ x: 0, y: 0, kind: 'plus', color: '#4f4', n: 1, minor: false, hidden: false, size: 1 }));
+let _markerCells, _markerMinorCells, _markerOut; perMatch(() => { _markerCells = new Map(); _markerMinorCells = new Map(); _markerOut = []; });
+let _markerDrawPool; perMatch(() => { _markerDrawPool = Array.from({ length: ORDER_MARKERS_MAX }, () => ({ x: 0, y: 0, kind: 'plus', color: '#4f4', n: 1, minor: false, hidden: false, size: 1 })); });
 function declutterOrderMarkers(markers, project) {
     _markerCells.clear(); _markerMinorCells.clear(); _markerOut.length = 0;
     for (const m of markers) {
@@ -3056,7 +3058,7 @@ const _RALLY_SPAWNER_TYPES = new Set(['barrack', 'spawner', 'astar_spawner', 'sa
 // views' getters, an object each, were ~0.3 s a pass): a building with a
 // rally on its way, a unit to follow or no columns goes the views' way
 // (getBuildingOrderTarget); one marker per run of equal rally points.
-const _rallyTypeByCode = [];
+let _rallyTypeByCode; perMatch(() => { _rallyTypeByCode = []; });
 function _addBuildingRallyMarkers(list, add, full, start = 0, end = list.length, filter = false) {
     const T = typeof _pageTables !== 'undefined' && _pageTables ? _pageTables.s : null;
     const me = localPlayerId, pend = _pendingRallyMarkers.size > 0, covers = _pendingRallyCovers.length > 0;
@@ -3099,7 +3101,7 @@ function _isRallySpawnerType(t) { return _RALLY_SPAWNER_TYPES.has(t); }
 // those marked for salvage, a hammer on those under construction, gathered
 // once a tick: beside the simulation worker by one typed pass over the
 // frame's structure table (flags), not every structure object (~130k).
-let _siteMarkCache = { tick: -1, table: null, salvage: [], build: [] };
+let _siteMarkCache; perMatch(() => { _siteMarkCache = { tick: -1, table: null, salvage: [], build: [] }; });
 function _siteMarkLists() {
     const C = _siteMarkCache;
     const F = typeof _pageTables !== 'undefined' && _pageTables ? _pageTables.s : null;
@@ -3137,7 +3139,7 @@ function _siteMarkLists() {
 // tick, the table, the visibility mode or a pending salvage press changes.
 // (Was a projection, a depth read and a drawImage a mark a frame on the
 // overlay canvas: 8 of 26 s of the page at 1M units / 287k structures.)
-const _siteMarkGpu = { tick: -1, table: null, full: null, ahead: -1, at: 0, data: new Float32Array(3 * 1024), n: 0, version: 0 };
+let _siteMarkGpu; perMatch(() => { _siteMarkGpu = { tick: -1, table: null, full: null, ahead: -1, at: 0, data: new Float32Array(3 * 1024), n: 0, version: 0 }; });
 function siteMarkInstances() {
     const G = _siteMarkGpu, F = typeof _pageTables !== 'undefined' && _pageTables ? _pageTables.s : null;
     const ahead = _salvageShownAhead.size, at = ahead ? performance.now() : 0;
@@ -3188,7 +3190,7 @@ function siteMarkInstances() {
 // answer comes ticks later): by tile, until the frame says the same or
 // SALVAGE_SHOWN_MS passed (an order that came to nothing: the old look).
 const SALVAGE_SHOWN_MS = 3000;
-const _salvageShownAhead = new Map();
+let _salvageShownAhead; perMatch(() => { _salvageShownAhead = new Map(); });
 function noteSalvageShown(gx, gy, on) {
     if (!Number.isFinite(gx) || !Number.isFinite(gy)) return;
     _salvageShownAhead.set(gy * GRID_W + gx, { on: !!on, at: performance.now() });
@@ -3225,7 +3227,7 @@ const SELECTED_UNIT_LINES_MAX = 300;
 // units moved (~31 ms/s of the page with 83 selected zoomed in, perf fuzz
 // 2026-11-23).
 const SELECTION_GPU_MIN = 1;
-let _selMaskState = { sel: null, len: -1, sub: '', mver: -1, frame: null, mask: null, version: 0, ents: null, elen: -1, buildings: null, count: 0, bversion: 0 };
+let _selMaskState; perMatch(() => { _selMaskState = { sel: null, len: -1, sub: '', mver: -1, frame: null, mask: null, version: 0, ents: null, elen: -1, buildings: null, count: 0, bversion: 0 }; });
 function getSelectionMaskOverlay() {
     const F = typeof simClientCurrentUnitVis === 'function' ? simClientCurrentUnitVis() : null;
     if (!F || selectedUnits.length + selectedEntities.length < SELECTION_GPU_MIN) return null;
@@ -3317,8 +3319,8 @@ function getFogGridForGpu() {
 // (again when areas change): crisp at every zoom. (Baked into the ground's
 // texture, at ~2 px a tile on a 1000x1000 map, they were a blur.)
 const AREA_OUTLINES_ON_GPU = true;
-let _areaColorVersion = 0;
-let _areaGridGpu = { grid: null, w: 0, h: 0, tiles: null, colors: null, colorVersion: -1, count: 0 };
+let _areaColorVersion; perMatch(() => { _areaColorVersion = 0; });
+let _areaGridGpu; perMatch(() => { _areaGridGpu = { grid: null, w: 0, h: 0, tiles: null, colors: null, colorVersion: -1, count: 0 }; });
 const _AREA_INACTIVE_RGBA = [128, 128, 128, 26];
 const _AREA_LEVEL_RGBA = [[0, 255, 0, 153], [0, 255, 0, 204], [70, 170, 255, 204], [200, 0, 255, 204], [255, 150, 0, 204], [255, 220, 0, 230]];
 function getAreaGridForGpu() {
@@ -3330,8 +3332,21 @@ function getAreaGridForGpu() {
             const row = grid[y];
             for (let x = 0; x < GRID_W; x++) {
                 const id = renderCellValue(row[x], 'areaId'), o = (y * GRID_W + x) * 4, v = id >= 0 ? id + 1 : 0;
-                tiles[o] = v & 255; tiles[o + 1] = (v >> 8) & 255; tiles[o + 2] = (v >> 16) & 255; tiles[o + 3] = 255;
+                tiles[o] = v & 255; tiles[o + 1] = (v >> 8) & 255; tiles[o + 2] = (v >> 16) & 255; tiles[o + 3] = 0;
             }
+        }
+        // Area membership is static. Pack each tile's outline edges in
+        // alpha once, saving four neighbour fetches per ground fragment.
+        const idAt = i => tiles[4*i] | (tiles[4*i+1] << 8) | (tiles[4*i+2] << 16);
+        const count = GRID_W * GRID_H;
+        for (let i = 0; i < count; i++) {
+            const id = idAt(i);
+            if (!id) continue;
+            const x = i % GRID_W;
+            tiles[i * 4 + 3] = (!x || idAt(i - 1) !== id ? 1 : 0)
+                | (x + 1 === GRID_W || idAt(i + 1) !== id ? 2 : 0)
+                | (i < GRID_W || idAt(i - GRID_W) !== id ? 4 : 0)
+                | (i + GRID_W >= count || idAt(i + GRID_W) !== id ? 8 : 0);
         }
         A.grid = grid; A.w = GRID_W; A.h = GRID_H; A.tiles = tiles; A.tilesVersion = (A.tilesVersion || 0) + 1; A.colorVersion = -1;
     }
@@ -3354,7 +3369,7 @@ function getAreaGridForGpu() {
 
 // One byte per tile. The low bits mark exposed edges clockwise from north.
 // Keep void values near 255 so the same texture filters as coverage at distance.
-const _voidTiles = { mask: null, w: 0, h: 0, version: -1, any: false };
+let _voidTiles; perMatch(() => { _voidTiles = { mask: null, w: 0, h: 0, version: -1, any: false }; });
 function getVoidTilesForGpu() {
     const V = _voidTiles, n = GRID_W * GRID_H;
     if (typeof cellType === 'undefined' || !cellType || cellType.length !== n) return null;
@@ -3507,10 +3522,12 @@ function build3DFrameData(flat2d = false) {
     const farFloorItems = structDetail && !structLive && !structDetail.frame ? [] : null;
 
     begin3DTextureFrame();
-    renderer3dExactTextureBuildsRemaining = RENDERER3D_EXACT_BUILDS_PER_FRAME;
-    renderer3dExactTextureTimeRemaining = 2;
-    renderer3dExactUnitTextureBuildsRemaining = RENDERER3D_EXACT_BUILDS_PER_FRAME;
-    renderer3dExactUnitTextureTimeRemaining = 2;
+    // (The loading sweep's frames, under the overlay: all that a view shows.)
+    const sweep = typeof _viewSweepSaved !== 'undefined' && !!_viewSweepSaved, builds = sweep ? VIEW_SWEEP_BUILDS : RENDERER3D_EXACT_BUILDS_PER_FRAME, buildMs = sweep ? 50 : 2;
+    renderer3dExactTextureBuildsRemaining = builds;
+    renderer3dExactTextureTimeRemaining = buildMs;
+    renderer3dExactUnitTextureBuildsRemaining = builds;
+    renderer3dExactUnitTextureTimeRemaining = buildMs;
     // The overscan margin is drawn too (see getRenderViewPad).
     let bounds = flat2d ? getVisibleWorldBounds(2 + Math.ceil(getRenderViewPad() / Math.max(0.01, camera.zoom) / TILE)) : get3DVisibleWorldBounds();
     let alpha = tickAlpha;
@@ -4096,7 +4113,7 @@ function build3DFrameData(flat2d = false) {
             rec[25] = level;
             rec[27] = statusSlots[FV.status[slot] | 0];
             // Level of detail by on-screen size (hysteresis as getFigureMeshKey).
-            let pixels = r3.pixelsPerWorldAt(cx, 0, cz) * Math.max(sx, sz);
+            let pixels = r3.pixelsPerWorldAt(cx, 0, cz) * Math.max(sx, sy, sz) * Math.max(1, r3.pixelRatio);
             let lod = figureLodLevel(S.lod[r], pixels);
             S.lod[r] = lod;
             for (let q = 0; q < 28; q++) recArr[ro + q] = rec[q];
@@ -4116,6 +4133,8 @@ function build3DFrameData(flat2d = false) {
     }
     _ph = _r3dPhase(layerBuilding ? 'unitsFast' : 'unitsPre', _ph);
     let loopCount = slowIdx ? slowIdx.length : unitList.length;
+    // (2D: what the batch holds from here on is units, drawn over the buildings' bars and level labels: drawFrameColumns.)
+    if (flat2d) { drainFlatObjects(); flatBatch.unitsFrom = flatBatch.count; }
     if (typeof window !== 'undefined' && window.__unitLayerStats) { let st = window.__unitLayerStats; st.builds++; st.slow += slowIdx ? slowIdx.length : -1; st.total += units.length; }
     for (let li = 0; li < loopCount; li++) {
         let ui = slowIdx ? slowIdx[li] : li;
@@ -4351,7 +4370,7 @@ function build3DFrameData(flat2d = false) {
 // The far structures and floor items of a remembered view as an instance
 // layer (renderer3d drawScaleInstances), made again once per tick or
 // threshold change (they are frozen while remembered).
-let _structGlyph = { key: '', layer: null, renderer: null };
+let _structGlyph; perMatch(() => { _structGlyph = { key: '', layer: null, renderer: null }; });
 function _structureGlyphLayer(D, floorItems, viewGrid) {
     const P = window.Defence3Renderer3D && window.Defence3Renderer3D.PersistentInstances;
     if (!P) return null;
@@ -4378,12 +4397,13 @@ function _structureGlyphLayer(D, floorItems, viewGrid) {
 }
 // Shared appearances, indexed by the frame's type codes rather than entities.
 // Canonical 2D geometry and the real procedural model feed the same atlas.
-let _columnLodCatalog = null;
+// (By the frame's string codes, which start again with a match; the styles' catalog, the baked views', is kept.)
+let _columnLodCatalog; perMatch(() => { _columnLodCatalog = null; });
 let _columnLodStyleCatalog = null;
 // (Asked for every frame; made again only when the frame's string table
 // changed: each pass made sets, arrays and keys of every type and string,
 // ~1.2 MB a second of garbage, a scavenge every few seconds by itself.)
-const _columnLodSeen = { catalog: null, version: -1, n: -1, last: undefined };
+let _columnLodSeen; perMatch(() => { _columnLodSeen = { catalog: null, version: -1, n: -1, last: undefined }; });
 function getColumnLodCatalog() {
     if (typeof _pageFrameStrings === 'undefined') return null;
     const seen = _columnLodSeen, n = _pageFrameStrings.length, version = typeof _pageFrameStringsVersion === 'number' ? _pageFrameStringsVersion : -1;
@@ -4543,7 +4563,7 @@ const DETAIL_VIEW_HOLD_MS = 150;
 // lab at work was drawn dimmed, and seen through the fog. renderer3d.js
 // STRUCT_GHOST_FLAG is the same bit.)
 const STRUCT_FRAME_GHOST = 4194304;
-const _detailViewHeld = { key: '', at: -Infinity, tick: -1, x: NaN, y: NaN, zoom: NaN, pitch: NaN, yaw: NaN };
+let _detailViewHeld; perMatch(() => { _detailViewHeld = { key: '', at: -Infinity, tick: -1, x: NaN, y: NaN, zoom: NaN, pitch: NaN, yaw: NaN }; });
 function _detailViewKey(flat2d) {
     const R = renderer3dInstance;
     // Cache selection within the conservative viewport/chunk margins. The
@@ -4553,7 +4573,7 @@ function _detailViewKey(flat2d) {
         // Hold updates during motion, but retain the exact requested pose.
         // Rounded buckets could keep the selection from either edge of a
         // bucket indefinitely, even after returning to the same camera pose.
-        const key = [flat2d,camera.x,camera.y,camera.zoom,R.orbitPitch,R.orbitYaw,R.cssWidth,R.cssHeight].join('|');
+        const key = [flat2d,camera.x,camera.y,camera.zoom,R.orbitPitch,R.orbitYaw,R.cssWidth,R.cssHeight,R.pixelRatio].join('|');
         // While the camera moves the key changes every 24 px: at pan speed
         // every frame, and every change is a new selection of the models
         // (scores, picks, new close models, the middle-distance instances:
@@ -4626,7 +4646,7 @@ function _detailScore(x, z, size, flat2d, retained = false, minPixels = UNIT_DET
 // scores at the cut the lower indices (as _detailPickHeap's order has it).
 // Linear: the cut found by selection on a copy of the positive scores (the
 // heap's comparisons were ~0.7 ms a tick in a close view of a battle).
-let _detailPickBuf = new Float64Array(0);
+let _detailPickBuf; perMatch(() => { _detailPickBuf = new Float64Array(0); });
 function _detailPick(scores, budget) {
     const n = scores.length;
     let count = 0;
@@ -4722,11 +4742,11 @@ function _structureDetailScore(gx, gy, flat2d, retained) {
 function _detailWeights(scores, picked, budget) {
     return new Map(picked.map(i => [i,255]));
 }
-let _structDetailPx = new Float32Array(0);
-let _structDetailPrevious = null, _structDetailVersion = 0;
-let _structDetailCache = null;
-let _structProjectionCache = null;
-let _structSpatialCache = null;
+let _structDetailPx; perMatch(() => { _structDetailPx = new Float32Array(0); });
+let _structDetailPrevious, _structDetailVersion; perMatch(() => { _structDetailPrevious = null; _structDetailVersion = 0; });
+let _structDetailCache; perMatch(() => { _structDetailCache = null; });
+let _structProjectionCache; perMatch(() => { _structProjectionCache = null; });
+let _structSpatialCache; perMatch(() => { _structSpatialCache = null; });
 function _structureDetailCandidates(F, flat2d) {
     const client = typeof _simClient === 'undefined' ? null : _simClient;
     // (A remembered frame (Team + history) is kept and changed in place: its
@@ -4803,7 +4823,7 @@ function structSpatialPatch(F, gone, nGone, added, nAdded, fromRev, toRev) {
 // The structure detail masks: two of the table's size used in turn (the last one is still the previous split's, read
 // against), cleared when taken; a new one at every change of the split was ~300 KB of the page's garbage each time
 // (talloc.js, chaos-300k fuzz). The renderer uploads a mask by its version (detailMaskVersionS) as well as its array.
-const _structDetailMasks = [null, null];
+let _structDetailMasks; perMatch(() => { _structDetailMasks = [null, null]; });
 function _structDetailMaskTake(cap, previous) {
     const held = previous && previous.mask, M = _structDetailMasks;
     const i = M[0] && M[0] === held ? 1 : 0;
@@ -4903,13 +4923,13 @@ function _structureDetailSplit(lists, flat2d, bounds, live = true, renderFrame =
 // GPU silhouettes cover the middle distances; reserve model/texture work for
 // bodies large enough to show it. Thresholds are CSS pixels, not render pixels.
 const UNIT_DETAIL_BUDGET = 600, UNIT_DETAIL_MIN_PX = 24;
-let _unitDetailPx = new Float32Array(0);
+let _unitDetailPx; perMatch(() => { _unitDetailPx = new Float32Array(0); });
 // A unit in detail stays so down to 85% of the minimum readable size,
 // with a small retention bonus. Population never changes the LOD policy.
 // The GPU draws as glyphs exactly the units
 // the split did not pick (a mask per slot, uploaded when it changes).
-let _detailMode = false, _detailMask = null, _detailSlots = [], _detailMaskVersion = 0, _detailUnits = [];
-let _unitDetailCache = null;
+let _detailMode, _detailMask, _detailSlots, _detailMaskVersion, _detailUnits; perMatch(() => { _detailMode = false; _detailMask = null; _detailSlots = []; _detailMaskVersion = 0; _detailUnits = []; });
+let _unitDetailCache; perMatch(() => { _unitDetailCache = null; });
 function _detailMaskClear() {
     _unitDetailCache = null;
     for(const u of _detailUnits) u._r3dDetailBlend=1;
@@ -4930,6 +4950,10 @@ function _unitDetailSplit(viewUnits, flat2d, bounds, vSlots = null) {
     const a = tickAlpha;
     if (_unitDetailPx.length < viewUnits.length) _unitDetailPx = new Float32Array(Math.ceil(viewUnits.length * 1.5));
     const n = viewUnits.length, P = _unitDetailPx.subarray(0, n);
+    // A readable unit on a dense display can be small in CSS pixels.
+    // Use rendered pixels for sparse groups, with the original budget and
+    // thresholds for crowds. The flat renderer keeps its own selection.
+    const minPx = flat2d ? UNIT_DETAIL_MIN_PX : UNIT_DETAIL_MIN_PX / R.unitDetailScale(n);
     for (let i = 0; i < n; i++) {
         const s = vSlots ? vSlots[i] : viewUnits[i] ? viewUnits[i]._s : -1;
         // (Not in the frame: as before, in detail.)
@@ -4939,9 +4963,12 @@ function _unitDetailSplit(viewUnits, flat2d, bounds, vSlots = null) {
         const x = (F.px[s] + (F.x[s] - F.px[s]) * a) / TILE, z = (F.py[s] + (F.y[s] - F.py[s]) * a) / TILE;
         const size = Math.max(.2,Math.min(1.5,(2*(F.r[s])-1)*1.4/TILE));
         if (!fullVisibility && !(visibilityGrid[Math.floor(z)]?.[Math.floor(x)] > 0)) { P[i] = 0; continue; }
-        P[i] = _detailScore(x, z, size, flat2d, !!(_detailMask && _detailMask[s]));
+        P[i] = _detailScore(x, z, size, flat2d, !!(_detailMask && _detailMask[s]), minPx);
     }
-    if (!_detailMask || _detailMask.length < F.cap) { _detailMask = new Uint8Array(F.cap); _detailSlots = []; }
+    // (Exactly the frame's size, as the structures': a match with a smaller
+    // population after a larger one kept the larger mask, and its copy into
+    // the models' own threw in every frame, drawn half and not counted.)
+    if (!_detailMask || _detailMask.length !== F.cap) { _detailMask = new Uint8Array(F.cap); _detailSlots = []; }
     const M8 = _detailMask, detailed = [], slots = [], picked = flat2d ? _detailPickFlat(P, UNIT_DETAIL_BUDGET, _detailSlots.length > 0) : _detailPick(P, UNIT_DETAIL_BUDGET), weights = _detailWeights(P,picked,UNIT_DETAIL_BUDGET);
     let weightChanged=false;
     for (const i of picked) {
@@ -4980,7 +5007,7 @@ function _isLiveUnitList(list, get = false) { return get ? units : list === unit
 // frame rate: the overlay (its own canvas over the scene) is drawn again as
 // the mouse moves, with the last frame's view. (Not when the overlay itself
 // is slow to draw, thousands of lines: then with the frames, as before.)
-let _lastOverlaySnapshot = null, _overlayDrawStart = 0, _overlayDrawMs = 0, _previewRedrawAt = 0;
+let _lastOverlaySnapshot, _overlayDrawStart, _overlayDrawMs, _previewRedrawAt; perMatch(() => { _lastOverlaySnapshot = null; _overlayDrawStart = 0; _overlayDrawMs = 0; _previewRedrawAt = 0; });
 // (now: a click, drawn whatever was drawn just before it.)
 function redrawBuildPreviewNow(now = false) {
     const S = _lastOverlaySnapshot, at = performance.now();
@@ -5021,7 +5048,7 @@ function _ghostTileStillBuildable(g) {
     } catch (err) { }
     return false;
 }
-const _pendingBuildGhosts = new Map();
+let _pendingBuildGhosts; perMatch(() => { _pendingBuildGhosts = new Map(); });
 function _tileHoldsStructure(gx, gy) {
     const c = grid[gy] && grid[gy][gx];
     return !!(c && (renderCellItem(c) || (typeof getTileEntityRef === 'function' && getTileEntityRef(gx, gy))));
@@ -5134,14 +5161,14 @@ function ensure3DRendererInitialized() {
     renderer3dInstance = new window.Defence3Renderer3D({
         mount: renderer3dHost
     });
-    const renderer = renderer3dInstance;
-    renderer.canvas.addEventListener('webglcontextlost', event => {
-        event.preventDefault(); renderer.supported = false;
+    const surface = renderer3dInstance.canvas;
+    surface.addEventListener('webglcontextlost', event => {
+        event.preventDefault(); if (renderer3dInstance && renderer3dInstance.canvas === surface) renderer3dInstance.supported = false;
     });
-    renderer.canvas.addEventListener('webglcontextrestored', () => {
-        if (renderer3dInstance !== renderer) return;
+    surface.addEventListener('webglcontextrestored', () => {
+        if (!renderer3dInstance || renderer3dInstance.canvas !== surface) return;
         clearRendererTransientVisualCaches();
-        renderer.canvas.remove();
+        surface.remove();
         renderer3dInstance = null;
         ensure3DRendererInitialized();
     });
@@ -5149,6 +5176,17 @@ function ensure3DRendererInitialized() {
     syncRenderModeUi();
     _applyRenderViewPad();
     return renderer3dInstance.supported ? renderer3dInstance : null;
+}
+
+// A match's own renderer (utils_common.js newMatchState): a new one on the same canvas and graphics context, with the
+// compiled shaders and the baked model views of the one before and nothing else of it (renderer3d.js, options.previous).
+function renew3DRenderer() {
+    const previous = renderer3dInstance;
+    if (!previous || !previous.supported || !previous.drew) return;
+    renderer3dInstance = new window.Defence3Renderer3D({ mount: renderer3dHost, previous });
+    renderer3dTopTextureCache.clear();
+    syncRenderModeUi();
+    _applyRenderViewPad();
 }
 
 // Start in the menu and await again after applying match configuration.
@@ -5304,8 +5342,8 @@ function rebuildMinimapStaticLayer(scale, tilePx) {
 // and one putImageData. (The canvas path: a fillRect a structure and a pass
 // over every grid cell through its getters, ~130 ms at 287k structures,
 // redone whenever more than 4096 tiles changed between minimap draws.)
-let _minimapImage = null;
-const _minimapOwnerRgb = new Map();
+let _minimapImage; perMatch(() => { _minimapImage = null; });
+let _minimapOwnerRgb; perMatch(() => { _minimapOwnerRgb = new Map(); });
 function _minimapRgb(color) {
     let v = _minimapOwnerRgb.get(color);
     if (v !== undefined) return v;
@@ -5318,7 +5356,7 @@ function _minimapRgb(color) {
 }
 // (Each tile column's and row's pixel bounds on the minimap, as _minimapStaticFromTable rounds a tile's rect: kept
 // while the scale, minimum width, minimap size and map size stay.)
-let _minimapRB = null;
+let _minimapRB; perMatch(() => { _minimapRB = null; });
 function _minimapRectBounds(scale, minW, S) {
     const B = _minimapRB;
     if (B && B.scale === scale && B.minW === minW && B.S === S && B.W === GRID_W && B.H === GRID_H) return B;
@@ -5337,7 +5375,7 @@ function _minimapRectBounds(scale, minW, S) {
 // The minimap's ground with the void (lava and stone), made once
 // a map (void never changes in a match: map.js mapVoidVersion) and a scale;
 // null without void (the plain ground fill).
-let _minimapVoid = null, _minimapStaticVoidVer = -1;
+let _minimapVoid, _minimapStaticVoidVer; perMatch(() => { _minimapVoid = null; _minimapStaticVoidVer = -1; });
 function _minimapVoidBase(RB) {
     const S = RB.S, key = mapVoidVersion + ':' + S + ':' + RB.scale + ':' + RB.minW + ':' + GRID_W + 'x' + GRID_H;
     if (_minimapVoid && _minimapVoid.key === key) return _minimapVoid.px;
@@ -5346,7 +5384,7 @@ function _minimapVoidBase(RB) {
     if (V) for (let y = 0; y < V.h; y++) for (let x = 0; x < V.w; x++) {
         const sides = V.mask[y * V.w + x];
         if (!sides) continue;
-        const v = sides & 15 ? 0xff423e57 : 0xff191e62, l = RB.x0[x], r = RB.x1[x], b = RB.y1[y];
+        const v = sides & 15 ? 0xff222e8c : 0xff0e21ac, l = RB.x0[x], r = RB.x1[x], b = RB.y1[y];
         for (let py = RB.y0[y]; py < b; py++) px.fill(v, py * S + l, py * S + r);
     }
     _minimapVoid = { key, px };
@@ -5402,7 +5440,7 @@ function _minimapStaticFromTable(scale, tilePx) {
 // burst or a battle). A pixel holds several tiles when the map is bigger
 // than the minimap: the tiles under the changed pixels are drawn again in
 // the layer's order (buildings, cell items, mines).
-const _minimapStaticTiles = new Set();
+let _minimapStaticTiles; perMatch(() => { _minimapStaticTiles = new Set(); });
 function minimapStaticTileChanged(gx, gy) {
     if (!_minimapStaticCanvas || _minimapStaticDirty || !(gx >= 0 && gy >= 0 && gx < GRID_W && gy < GRID_H)) return;
     _minimapStaticTiles.add(gy * GRID_W + gx);
@@ -5458,13 +5496,13 @@ function _minimapStaticTilesDrain() {
 
 // The minimap only needs a few updates a second. Redraw it immediately when
 // the camera moves (so the viewport box tracks panning), otherwise at ~10 Hz.
-let _minimapLastDrawMs = -Infinity;
-let _minimapContentCanvas = null;
-let _minimapContentGrid = null;
-let _minimapContentMode = '';
-let _minimapContentTick = -1;
-let _minimapUnitCanvas = null;
-let _minimapUnitPixels = null;
+let _minimapLastDrawMs; perMatch(() => { _minimapLastDrawMs = -Infinity; });
+let _minimapContentCanvas; perMatch(() => { _minimapContentCanvas = null; });
+let _minimapContentGrid; perMatch(() => { _minimapContentGrid = null; });
+let _minimapContentMode; perMatch(() => { _minimapContentMode = ''; });
+let _minimapContentTick; perMatch(() => { _minimapContentTick = -1; });
+let _minimapUnitCanvas; perMatch(() => { _minimapUnitCanvas = null; });
+let _minimapUnitPixels; perMatch(() => { _minimapUnitPixels = null; });
 // Keep the population loop out of the large Canvas/UI function so the JIT
 // can optimize it. One packed write per pixel, no per-unit Map/color lookup.
 function paintMinimapUnitColumns(F, pixels, size, tile, scale, full, vis, colors, from = 0, to = F.count) {
@@ -5486,7 +5524,7 @@ function paintMinimapUnitColumns(F, pixels, size, tile, scale, full, vis, colors
 // tiles drawn over each other had it. (Those were a pass over every tile and
 // a fillRect per run in each row of tiles: ~5-10 ms a picture on a
 // 1000x1000 map, four times a second.)
-const _minimapFog = { size: 0, canvas: null, image: null, pixels: null, state: null, cols: null, colsKey: '' };
+let _minimapFog; perMatch(() => { _minimapFog = { size: 0, canvas: null, image: null, pixels: null, state: null, cols: null, colsKey: '' }; });
 function _minimapFogPicture(scale, vis, explored) {
     const M = _minimapFog, size = MINIMAP_SIZE;
     if (M.size !== size) {
@@ -5542,7 +5580,7 @@ function _minimapFogPicture(scale, vis, explored) {
 // colours into the units' canvas: the picture's pixels, not the units. Its
 // image, views and palette kept; painted again only for a newer picture or
 // other colours.
-const _minimapWorkerPaint = { image: null, pixels: null, seq: -1, colorsKey: '', palette: new Uint32Array(9), views: new Map() };
+let _minimapWorkerPaint; perMatch(() => { _minimapWorkerPaint = { image: null, pixels: null, seq: -1, colorsKey: '', palette: new Uint32Array(9), views: new Map() }; });
 function _minimapPaintWorkerPicture(pic) {
     const W = _minimapWorkerPaint, size = pic.size, n = size * size;
     if (!_minimapUnitCanvas || _minimapUnitCanvas.width !== size) {
@@ -5577,7 +5615,7 @@ function _minimapPaintWorkerPicture(pic) {
 // units, four times a second: a long frame each time). The picture is of
 // the frames it was painted over, a few apart.
 const MINIMAP_UNIT_SLICE = 100000;
-const _minimapUnitPaint = { running: false, painted: false, next: 0, image: null, pixels: null, colors: null };
+let _minimapUnitPaint; perMatch(() => { _minimapUnitPaint = { running: false, painted: false, next: 0, image: null, pixels: null, colors: null }; });
 function _minimapUnitPaintStart(P) {
     if (!_minimapUnitCanvas) {
         _minimapUnitCanvas = document.createElement('canvas');
@@ -5764,9 +5802,9 @@ function createEmptyVisibilityGrid() {
     return vis;
 }
 
-let visibilityIncludedTilesScratch = [];
+let visibilityIncludedTilesScratch; perMatch(() => { visibilityIncludedTilesScratch = []; });
 let visibilityStampScratch = [];
-let visibilityRowSpanMinScratch = new Int32Array(0), visibilityRowSpanMaxScratch = new Int32Array(0);
+let visibilityRowSpanMinScratch, visibilityRowSpanMaxScratch; perMatch(() => { visibilityRowSpanMinScratch = new Int32Array(0); visibilityRowSpanMaxScratch = new Int32Array(0); });
 function _getVisibilityFloorItemCandidates() {
     return getCellItemsRowMajor();
 }
@@ -6070,9 +6108,9 @@ function _visibilityPoolGrid(pool, k, pid) {
 }
 
 // Grids due in this updateAllPlayerVisibility call: (player, grid) pairs.
-let _visibilityJobs = null;
+let _visibilityJobs; perMatch(() => { _visibilityJobs = null; });
 // The area layout as the visibility kernel reads it (rebuilt when it changes).
-let _visibilityKernelAreaKey = null;
+let _visibilityKernelAreaKey; perMatch(() => { _visibilityKernelAreaKey = null; });
 function _visibilityKernelAreas() {
     let key = _visibilityKernelAreaKey;
     if (key && key.grid === areaIdGrid && key.cells === gridCellsByArea && key.nb === areaNeighborIds && key.byId === _areaById
@@ -6088,7 +6126,7 @@ function _visibilityKernelAreas() {
     _visibilityKernelAreaKey = { grid: areaIdGrid, cells: gridCellsByArea, nb: areaNeighborIds, byId: _areaById, w: W, h: H, count };
     return count;
 }
-let _visibilityKernelSrc = null, _visibilityKernelSrcOff = null, _visibilityKernelJobs = null, _visibilityKernelWork = null;
+let _visibilityKernelSrc, _visibilityKernelSrcOff, _visibilityKernelJobs, _visibilityKernelWork; perMatch(() => { _visibilityKernelSrc = null; _visibilityKernelSrcOff = null; _visibilityKernelJobs = null; _visibilityKernelWork = null; });
 // Runs the queued grids (the visibility kernel, sim_parallel.js).
 function _runVisibilityJobs(jobs) {
     let lists = _visibilitySourceLists;
@@ -6120,7 +6158,7 @@ function _runVisibilityJobs(jobs) {
 }
 
 const VISIBILITY_SIGNATURE_BACKOFF_TICKS = 8;
-let _visibilitySourceSignatureScratch = new Float32Array(1024);
+let _visibilitySourceSignatureScratch; perMatch(() => { _visibilitySourceSignatureScratch = new Float32Array(1024); });
 
 function _visibilitySignaturesEqual(a, b, length) {
     if (!a) return false;
@@ -6187,8 +6225,8 @@ function _collectVisibilitySourceSignature(playerId, out, sources = null, source
 // to its owner and, while watched, to the watching team.
 const _EMPTY_VISIBILITY_SOURCES = new Float64Array(0);
 // null, true (to be built on first use) or the built lists.
-let _visibilitySourceLists = null;
-const _visibilitySourceStore = { lists: [], lengths: [] };
+let _visibilitySourceLists; perMatch(() => { _visibilitySourceLists = null; });
+let _visibilitySourceStore; perMatch(() => { _visibilitySourceStore = { lists: [], lengths: [] }; });
 function _buildVisibilitySourceLists() {
     let S = _visibilitySourceStore, lists = S.lists, lengths = S.lengths;
     for (let i = 0; i < lengths.length; i++) lengths[i] = 0;
@@ -6247,7 +6285,7 @@ function _buildVisibilitySourceLists() {
 // hooks, sweeps and recomputes and resets together, so all keep the same
 // coverage.
 const VIS_COVER_MAX_STEPS = 63;
-const _visCover = {
+let _visCover; perMatch(() => { _visCover = {
     gen: 1, adm: null, areaCount: 0, players: 0,
     cover: [],         // [player] Int32Array(areaCount): covering entries
     coverFlat: null, coverStride: 0, // (cover's one array, areaCount a player)
@@ -6263,7 +6301,7 @@ const _visCover = {
     uGen: 0, useed: null, ulist: null, ucnt: null, ustamp: 0, urem: null, ust: null, uprev: null, uprevn: null,
     uplus: null, uminus: null, udiff: null, ubufA: null, ubufB: null, ubufC: null, ucur: null, uaok: null,
     vtp: null, vtkey: null, uStage: 0, uTick: -1,
-};
+}; });
 
 function resetVisibilityCoverage() {
     _visCover.adm = null;
@@ -6488,7 +6526,7 @@ function _visCoverUnitsCommit() {
     simRustDirect('k_vis_commit', [C.udiff, C.uplus, C.uminus, C.coverFlat, C.visibleFlat, VT, csr.off, csr.tiles], P);
 }
 const _visCommitP = new Float64Array(4);
-let _visVT = null;
+let _visVT; perMatch(() => { _visVT = null; });
 function _visCoverVT(np) { if (!_visVT || _visVT.length < np || !simHeapHas(_visVT)) _visVT = simSharedArray(Int32Array, Math.max(16, np)); return _visVT; }
 function _visAreaTiles() {
     return _mapAreas;
@@ -6498,7 +6536,7 @@ function _visCoverActive() {
     return _visCover.syncedTick >= 0 && _visCover.adm === areaNeighborIds;
 }
 
-let _visCoverSimContext = false;
+let _visCoverSimContext; perMatch(() => { _visCoverSimContext = false; });
 // Whether queries here use the coverage. After a reset (resync, new match)
 // the simulating context rebuilds it on the first query: the same point on
 // every peer.
@@ -6781,7 +6819,7 @@ function setRenderMaxHeight(v) {
 // sub-pixel phase every frame while panning (shimmer and smear). The camera
 // itself keeps its exact position; only drawing rounds it.
 let pixelSnapCamera = true;
-let _cameraSnapSaved = null;
+let _cameraSnapSaved; perMatch(() => { _cameraSnapSaved = null; });
 
 function _applyRenderCameraSnap() {
     _cameraSnapSaved = null;
@@ -6800,16 +6838,22 @@ function _restoreRenderCameraSnap() {
     camera.y = _cameraSnapSaved.y;
     _cameraSnapSaved = null;
 }
-let _cameraSlideAnims = [];
-let _cameraSlideActive = false;
+let _cameraSlideAnims; perMatch(() => { _cameraSlideAnims = []; });
+let _cameraSlideActive; perMatch(() => { _cameraSlideActive = false; });
 // The latest slide (for diagnostics): frame time, duration, warp inputs.
-let _cameraSlideLast = null;
+let _cameraSlideLast; perMatch(() => { _cameraSlideLast = null; });
 // What the current slide starts from: the last drawn frame's view and camera.
-let _cameraSlideFrame = null;
+let _cameraSlideFrame; perMatch(() => { _cameraSlideFrame = null; });
 
 // Overscan margin (css px on each side) of the GPU canvas and overlay.
 function getRenderViewPad() {
-    return cameraSlideEnabled && renderer3dInstance && renderer3dInstance.supported ? CAMERA_SLIDE_PAD_PX : 0;
+    if (!cameraSlideEnabled || !renderer3dInstance || !renderer3dInstance.supported) return 0;
+    // Keep at least 32 CSS pixels of travel. At high DPI a 64 CSS px
+    // margin rendered hundreds of extra rows through MSAA and every
+    // post pass, even at rest. The slide clamps its reach to this pad.
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    // Whole device pixels at common quarter-step display scales.
+    return Math.max(32, 4 * Math.ceil(CAMERA_SLIDE_PAD_PX / (4 * dpr)));
 }
 
 // Sizes and places the padded layers; called on resize and setting changes.
@@ -6890,13 +6934,13 @@ function _cssMatrixFrom(E, o) {
 // next slide is the same warps from a later time: its animations are kept, only their start time moved).
 const _SLIDE_NO_INPUTS = [];
 const _SLIDE_CAP = Math.ceil(CAMERA_SLIDE_MAX_MS / 8) + 2;
-const _slide = {
+let _slide; perMatch(() => { _slide = {
     F: { frameTime: 0, base: new Float64Array(9), baseInv: new Float64Array(9), pad: 0, W: 0, H: 0, cx: 0, cy: 0, v0x: 0, v0y: 0, tx: 0, ty: 0, minX: 0, maxX: 0, minY: 0, maxY: 0 },
     dx: new Float64Array(_SLIDE_CAP), dz: new Float64Array(_SLIDE_CAP), travel: { x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0, t: 0 },
     warp: new Float64Array(9), inv: new Float64Array(9),
     css: new Float64Array(_SLIDE_CAP * 8), lastCss: new Float64Array(_SLIDE_CAP * 8), lastSteps: 0, lastDur: 0,
     layers: [], keyframes: [], kfPool: [], built: 0, kept: 0
-};
+}; });
 
 // Called after each drawn frame: records what the slide starts from, then
 // builds it (see _buildCameraSlide).
@@ -7061,12 +7105,12 @@ function _buildCameraSlide() {
 // covers the screen and the world is loaded, before any tick is played.
 // Twice: the shaders as soon as the world is loaded, then the units' first
 // buffers, slot textures and panels once the frame has unit columns.
-let _view3DPrewarmed = null;
+let _view3DPrewarmed; perMatch(() => { _view3DPrewarmed = null; });
 // The 3D top textures a match shows that were made the first time one was seen (a spawner's queue badge, its
 // production miniature's top by unit type and owner): made while the match loads (or at the first 3D frame), not
 // in the frame a camera jump first shows them (~30-50 ms of canvas text a frame in a checkerboard battle). A
 // bounded set: counts 0-99 and 99+, the status faces, unit types x players. Again after the caches are cleared.
-let _top3DPrewarmed = -1;
+let _top3DPrewarmed; perMatch(() => { _top3DPrewarmed = -1; });
 function prewarm3DTopTextures() {
     const owners = typeof players !== 'undefined' && players ? players.length : 0, gen = renderer3dFlatGeneration * 64 + owners;
     if (_top3DPrewarmed === gen || !owners) return;
@@ -7110,7 +7154,7 @@ function _r3dSpawnerTopKind(type) {
 // the selection index and the info pack's first lists), then cleared as Escape clears it. Done in play, the first
 // whole-field selection's frame was 140-270 ms (~500 ms on a cold shader cache) and the first deselect 160-250 ms in
 // a 1M battle; selections after it ~50 ms. Page-side only: no order is sent. Once a match (main.js startGame resets it).
-let _selPrewarm = null;
+let _selPrewarm; perMatch(() => { _selPrewarm = null; });
 function selectionPrewarmReset() { _selPrewarm = null; }
 // (Whether the loading overlay's hide should wait for it: until ~4 s pass with no frame drawn (a hidden tab draws
 // none). From the last drawn frame, not the first ask: the panel pool's prewarm is one long loading frame, and a clock
@@ -7248,14 +7292,18 @@ function _maybePrewarm3DView(renderer3d) {
     }
 }
 
-// The match's views drawn once while it loads (under its overlay, before play): the camera over the map's structures,
-// densest parts first, a frame a view, for up to VIEW_SWEEP_MS. What a view's first sight makes is made then: the
-// structures' scene objects and panels (6 a frame, the rest their stand-ins), the GPU images, the code's compiled
-// paths. (VIEW_SWEEP_MS: of its frames' own build and draw time.) In play, a camera's first sweep over a base had 6-13 frames over 33 ms (max 40-80 ms); later sweeps none.
+// The match's views drawn once while it loads (under its overlay, before play). First screens with every picture and
+// model there is, side by side (_viewSweepGallery). Then the camera over the map's structures,
+// densest parts first, a frame a view, for up to VIEW_SWEEP_VIEWS and VIEW_SWEEP_MS (the GPU's time is not in that:
+// with every picture made first, ~400 views of a 300k battle fitted, 15 s of loading). What a view's first sight makes is made then: the
+// structures' scene objects and panels (VIEW_SWEEP_BUILDS a frame), the GPU images, the code's compiled
+// paths. Last, the player's own start view in 3D turned all the way round in VIEW_SWEEP_TURNS steps: the first
+// turn of the camera in play had a 107-162 ms frame (a 300k battle), its panels made then. (VIEW_SWEEP_MS: of its frames' own build and draw time.) In play, a camera's first sweep over a base had 6-13 frames over 33 ms (max 40-80 ms); later sweeps none.
 // The camera is set for the frame only (_viewSweepRestore after it): the player's camera is not moved. Once a match
 // (main.js startGame resets it).
-const VIEW_SWEEP_MS = 2500, VIEW_SWEEP_ZOOM = 1.2;
-let _viewSweep = null, _viewSweepSaved = null;
+// (At most VIEW_SWEEP_WALL_MS in all: the match, every player's, starts once it is done.)
+const VIEW_SWEEP_WALL_MS = 15000, VIEW_SWEEP_MS = 2500, VIEW_SWEEP_VIEWS = 12, VIEW_SWEEP_ZOOM = 1.2, VIEW_SWEEP_BUILDS = 48, VIEW_SWEEP_TURNS = 24;
+let _viewSweep, _viewSweepSaved; perMatch(() => { _viewSweep = null; _viewSweepSaved = null; });
 function viewSweepReset() { _viewSweep = null; }
 // (Whether the overlay's hide should wait for it: as selectionPrewarmBusy, until ~4 s pass with no frame drawn.)
 function viewSweepBusy() {
@@ -7263,8 +7311,12 @@ function viewSweepBusy() {
     if (!P || P.done || !gameStarted) return false;
     const now = performance.now();
     if (!P.t0) P.t0 = now;
-    if (now - Math.max(P.t0, P.last || 0) > 4000) { P.done = true; return false; }
+    if (now - Math.max(P.t0, P.last || 0) > 4000) { _viewSweepEnd(P); return false; }
     return true;
+}
+function _viewSweepEnd(P) {
+    if (P.gallery && P.gallery.ms === undefined) clearCombatFx();
+    P.done = true;
 }
 function _viewSweepPlan(zoom) {
     const vw = Math.max(TILE, viewW / Math.max(0.05, zoom)), vh = Math.max(TILE, viewH / Math.max(0.05, zoom));
@@ -7278,6 +7330,142 @@ function _viewSweepPlan(zoom) {
     cells.sort((a, b) => count[b] - count[a] || a - b);
     // (Camera positions: its top-left, a cell's view centred on the cell.)
     return cells.map(i => [((i % nx) + 0.5) * cw * TILE - vw / 2, (Math.floor(i / nx) + 0.5) * ch * TILE - vh / 2]);
+}
+// Screens of the pictures and models there are, side by side, drawn as any frame's objects: the models of every building,
+// item and unit type in each team's colours with their plain pictures, then each different close-up picture of the map's
+// buildings, mines and floor items as they look now (bars, turret angle, level), on its model, the nearest to the start
+// view first, for as many as the cache keeps beside play's own. Then the types' screens again at every zoom from the
+// closest to the farthest (_viewSweepZooms), over the map as it is at that zoom: every detail level, of these models and
+// of the map's own GPU-drawn units and buildings. With them a few looks of every kind
+// of thing on the map (_viewSweepLook) and every effect (_viewSweepEffects, _viewSweepShots). All of it in 2D, then in 3D; at most VIEW_SWEEP_SCREEN a screen, a
+// screen a frame.
+const VIEW_SWEEP_SCREEN = 96;
+function _viewSweepZooms() {
+    const least = typeof getMinCameraZoom === 'function' ? getMinCameraZoom() : Math.min(viewW / WORLD_W, viewH / WORLD_H, 1), Z = [VIEW_SWEEP_ZOOM];
+    for (let z = 4; z > least; z /= 1.6) Z.push(z);
+    Z.push(least);
+    return Z;
+}
+// A thing as it could look: a copy over it with its own energy, queue, label, angle and status (n: which), drawn by the
+// thing's own code. Nothing is written to the thing (its picture's memory is the copy's own).
+const VIEW_SWEEP_LOOKS = 8, _VIEW_SWEEP_WORK = ['RETURNING_FOR_GOLD', 'MOVING_TO_BUILD', 'BUILDING_IN_PLACE', 'RESEARCHING', 'HEALING', ''];
+function _viewSweepLook(thing, n, isUnit) {
+    const own = { _r3dSig: null, _r3dTex: null }, k = n % VIEW_SWEEP_LOOKS, max = Number(thing.maxEnergy) || 100;
+    own.energy = max * (n % 25) / 24;
+    if (isUnit) {
+        own.carryingValue = n & 1; own.workerState = _VIEW_SWEEP_WORK[n % _VIEW_SWEEP_WORK.length]; own.researcherHasMaterial = !!(n & 1);
+    } else {
+        own.spawnCooldown = 100; own.spawnTimer = 100 * (n * 7 % 26) / 25; own._qN = k < 5 ? 1 : 0;
+        own._labelText = () => 'L' + (1 + n % 40);
+        own.angle = (n % 32) / 16 * Math.PI;
+        own.underConstruction = k === 1; own.isUpgrading = k === 2;
+        own.stackingWorkRequired = k === 3 ? 100 : 0; own.stackingWorkDone = 100 * (n * 3 % 25) / 24;
+        own.attackFlash = k === 7 ? 1 : 0;
+    }
+    own.burning = k === 3 ? 1 : 0; own.frozen = k === 4 ? 1 : 0; own.poisoned = k === 5 ? 1 : 0; own.wet = k === 6 ? 1 : 0;
+    own._energyBlockedUntil = k === 7 ? Infinity : 0;
+    const d = {}; for (const f in own) d[f] = { value: own[f], writable: true, configurable: true, enumerable: true };
+    return Object.create(thing, d);
+}
+// Every attack, shot and hit in every style, at four points of its time, around the view's middle: written to the
+// effects' ring as play does, so the real code draws them (near, far and a tower's volleys). Cleared at the end.
+function _viewSweepEffects() {
+    if (typeof recordCombatFx !== 'function' || typeof _FX_DURATION === 'undefined') return;
+    clearCombatFx();
+    const cx = camera.x + viewW / camera.zoom / 2, cy = camera.y + viewH / camera.zoom / 2, styles = Object.keys(COMBAT_FX_STYLE), scale = Math.max(.25, TICK_RATE / 20);
+    let i = 0;
+    const put = (kind, style, phase, dur, src) => {
+        const a = i++ * 2.399, r = TILE * (.6 + (i % 12) * .28), x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r, o = combatFxHead * COMBAT_FX_STRIDE;
+        recordCombatFx(kind, x, y, x + Math.cos(a * 1.7) * TILE * 1.5, y + Math.sin(a * 1.7) * TILE * 1.5, style, src, 0);
+        combatFxData[o + 5] = gameTime - dur * scale * phase;
+    };
+    for (const kind of Object.values(COMBAT_FX)) for (const style of styles) for (const q of [.1, .35, .6, .85]) put(kind, style, q, _FX_DURATION[kind] || 8, 0);
+    for (const style of styles) for (const q of [.05, .2, .4, .7]) put(COMBAT_FX.MUZZLE, style, q, 33, -4);
+}
+// The shots and laser fences the page draws itself, into the frame's own effects.
+function _viewSweepShots(snapshot, flat) {
+    const B = snapshot.fx || renderer3dFxBatch;
+    if (!B || typeof _pushProjectileFx !== 'function') return;
+    const cx = snapshot.camera.centerX, cz = snapshot.camera.centerZ, full = _fx.full;
+    _fx.batch = B; _fx.full = true;
+    try {
+        Object.keys(COMBAT_FX_STYLE).forEach((type, i) => { for (let k = 1; k < 4; k++) {
+            const px = cx - 6 + i * .8, pz = cz + 3 + k * .5;
+            _pushProjectileFx({ type, startX: (px - k) * TILE, startY: pz * TILE, aimDist: 4 * TILE, vx: 8, vy: 0 }, px, pz);
+        } });
+        for (const laserState of [0, 1]) { const at = (gx, gy) => ({ type: 'laser', gx, gy, x: (gx + .5) * TILE, y: (gy + .5) * TILE, laserState }), a = at(Math.floor(cx) - 3, Math.floor(cz) + 4 + laserState); a.connectedLasers = [at(a.gx + 4, a.gy)]; _pushLaserFenceFx(a); }
+        pushStructureActivityFx({ type: 'house', gx: 1, gy: 1 }, cx, cz, .8, '#fff');
+        pushUnitMotionFx({ isSnake: true, x: 1, y: 0, prevX: 0, prevY: 0, id: 1 }, cx + 1, cz, .8, 1);
+    } finally { _fx.batch = null; _fx.full = full; }
+}
+function _viewSweepGalleryThings(flat) {
+    const A = [], teams = typeof activeTeamIds !== 'undefined' && Array.isArray(activeTeamIds) ? activeTeamIds : [], plain = R3D_PLAIN_STATUS;
+    const add = (modelKey, owner, size, height, picture, more) => A.push({ modelKey, owner, size, height, picture, more });
+    for (const [type, def] of Object.entries(BASE_CARD_TYPES)) for (const o of def ? teams : []) {
+        if (def.target === 'wall') add('tower_' + type, o, 0.82, 1.05, () => get3DBuildingTopTexture('tower', o, { subtype: type, color: def.color, angle: 0, angleKey: _quantizeTowerAngleIndex(0), active: true, status: plain, statusKey: '' }));
+        else if (def.target !== 'floor') continue;
+        else if (_RALLY_SPAWNER_TYPES.has(type) && type !== 'barrack') add('spawner_' + type, o, 0.95, get3DStructureModelHeight(type), () => get3DBuildingTopTexture(_r3dSpawnerTopKind(type), o, { subtype: type, status: plain, statusKey: '' }), { statusTextureCanvas: get3DWorkshopSignTexture(type) });
+        else if (type.startsWith('barrack_')) { const unitType = type.slice(8); add('barrack_' + unitType, o, 0.98, get3DStructureModelHeight('barrack'), () => get3DBuildingTopTexture('barrack', o, { subtype: unitType, color: (BASE_UNIT_STATS[unitType] || BASE_UNIT_STATS.norm).color, status: plain, statusKey: '' })); }
+        else add('item_' + type, o, 0.84, type === 'house' ? 0.82 : 0.72, () => get3DTopTextureForFloorItem({ type }, plain));
+    }
+    for (const type of Object.keys(BASE_UNIT_STATS)) for (const o of teams) add('unit_' + type, o, 0.5, 0.72, () => get3DUnitTopTexture(type, o), { renderShape: 'cylinder', weaponType: getUnit3DWeaponType({ unitType: type }), isFlying: !!BASE_UNIT_STATS[type].isFlying, isWorker: /_unit$|collector$/.test(type) });
+    // (The map's own, by distance.)
+    const cx = (camera.x + viewW / camera.zoom / 2) / TILE, cy = (camera.y + viewH / camera.zoom / 2) / TILE, M = [];
+    const put = (s, modelKey, size, height, picture, thing = null, tower = false) => { if (s && !s.dead) M.push({ thing, tower, d: (s.gx - cx) ** 2 + (s.gy - cy) ** 2, modelKey, owner: s.owner, size, height, picture, own: true }); };
+    for (const t of towers) { const portal = String(t && t.type || '').startsWith('cloud'); put(t, 'tower_' + (t && t.type || 'base'), portal ? 0.96 : 0.82, 1.05, () => get3DExact2DTexture(t, false, !flat && !portal), t, true); }
+    for (const s of collectorSpawners) put(s, 'spawner_' + (s && s.type || 'base'), 0.95, get3DStructureModelHeight(s && s.type), () => get3DExact2DTexture(s), s);
+    for (const b of barracks) put(b, 'barrack_' + (b && b.unitType || 'norm'), 0.98, get3DStructureModelHeight('barrack'), () => get3DExact2DTexture(b), b);
+    for (const m of goldMines) put(m, m && m.gold > 0 ? 'gold_mine_active' : 'gold_mine_empty', 0.9, 0.35, () => get3DExact2DMineTexture('gold', m.gold));
+    for (const m of astarMines) put(m, m && m.astar > 0 ? 'astar_mine_active' : 'astar_mine_empty', 0.9, 0.35, () => get3DExact2DMineTexture('astar', m.astar));
+    for (const it of getCellItemsRowMajor()) if (it && typeof it.draw !== 'function') put(it, 'item_' + (it.type || 'floor'), 0.84, it.type === 'house' ? 0.82 : 0.14, () => get3DExact2DFloorTexture(it, it.owner));
+    M.sort((a, b) => a.d - b.d);
+    // (The looks: of one thing of each model and team there is on the map.)
+    const L = [], models = new Set(); let n = 0;
+    for (const t of M) {
+        const key = t.modelKey + ':' + t.owner;
+        if (!t.thing || models.has(key) || models.size >= 96) continue;
+        models.add(key);
+        for (let k = 0; k < VIEW_SWEEP_LOOKS; k++, n++) { const look = _viewSweepLook(t.thing, n, false), portal = String(look.type || '').startsWith('cloud'); L.push({ ...t, picture: () => get3DExact2DTexture(look, false, t.tower && !flat && !portal) }); }
+    }
+    const step = Math.max(1, Math.floor(units.length / 4000)), U = new Set();
+    for (let i = 0; i < units.length; i += step) {
+        const u = units[i], key = u && u.unitType + ':' + u.owner;
+        if (!u || u.dead || U.has(key) || U.size >= 96) continue;
+        U.add(key);
+        for (let k = 0; k < VIEW_SWEEP_LOOKS; k++, n++) { const look = _viewSweepLook(u, n, true);
+            L.push({ modelKey: 'unit_' + u.unitType, owner: u.owner, size: 0.5, height: 0.72, own: true, picture: () => get3DExact2DTexture(look, true), more: { renderShape: 'cylinder', weaponType: getUnit3DWeaponType(u), isFlying: !!u.isFlying, isWorker: !!u.isWorker } }); }
+    }
+    for (let l = 1; l <= 100; l++) _getUnitLevelTextSprite('L' + l);
+    return [A, L.concat(M)];
+}
+function _viewSweepGallery(snapshot, G) {
+    const flat = G.mode === '2d', objects = [], end = performance.now() + 40, cols = Math.ceil(Math.sqrt(VIEW_SWEEP_SCREEN * 2)), rows = Math.ceil(VIEW_SWEEP_SCREEN / cols);
+    const x0 = snapshot.camera.centerX - cols / 2, z0 = snapshot.camera.centerZ - rows / 2, most = RENDERER3D_EXACT_2D_TEXTURE_CACHE_MAX - RENDERER3D_PANEL_POOL_MAX;
+    objects.flat2d = flat;
+    try {
+        if (!G.things) { const [A, M] = _viewSweepGalleryThings(flat); G.types = A.length; G.things = A.concat(M); G.i = 0; G.seen.clear(); }
+        renderer3dExactTextureBuildsRemaining = renderer3dExactTextureTimeRemaining = renderer3dExactUnitTextureBuildsRemaining = renderer3dExactUnitTextureTimeRemaining = Infinity;
+        const last = G.zoom ? G.types : G.things.length;
+        while (objects.length < VIEW_SWEEP_SCREEN && G.i < last && performance.now() < end) {
+            const t = G.things[G.i++];
+            if (t.own && renderer3dExact2DTextureCache.size >= most) { G.i = last; break; }
+            const c = t.picture();
+            if (!c || (t.own && G.seen.has(c))) continue;
+            G.seen.add(c);
+            const n = objects.length, colour = get3DRenderOwnerColor(t.owner);
+            push3DRenderObject(objects, { modelKey: t.modelKey, x: x0 + n % cols + 0.5, y: 0, z: z0 + Math.floor(n / cols) + 0.5, scaleX: t.size, scaleY: t.height, scaleZ: t.size, rotationY: 0,
+                preserveModelHeight: true, tint: colour, sideTint: colour, alpha: 1, lightLevel: 1, topTextureKey: c._renderer3DExactKey || 'gallery:' + t.modelKey + ':' + t.owner, topTextureCanvas: c, ...t.more });
+        }
+        _viewSweepShots(snapshot, flat);
+    } catch (err) { G.failed = String(err && err.stack || err); console.warn('[renderer] gallery:', err && err.message || err); }
+    G.screens++;
+    // (The next zoom, the next dimension, or the end.)
+    if (G.failed) G.done = true;
+    else if (G.i >= (G.zoom ? G.types : G.things.length)) {
+        G.i = 0;
+        if (++G.zoom >= G.zooms.length) { G.zoom = 0; G.things = null; if (flat) G.mode = '3d'; else G.done = true; }
+    }
+    snapshot.objects = objects; snapshot.flatBatch = null; snapshot.staticLayer = null; snapshot.unitLayer = null;
 }
 function _maybeViewSweep() {
     _viewSweepSaved = null;
@@ -7294,10 +7482,28 @@ function _maybeViewSweep() {
         try { P.views = _viewSweepPlan(P.zoom); } catch (err) { P.done = true; console.warn('[renderer] view sweep:', err && err.message || err); return; }
         P.stage = 1; P.i = 0; P.start = performance.now(); P.spent = 0; P.at = [];
     }
+    if (performance.now() - P.start > VIEW_SWEEP_WALL_MS) { _viewSweepEnd(P); return; }
+    const G = P.gallery || (P.gallery = { mode: '2d', zooms: _viewSweepZooms(), zoom: 0, things: null, types: 0, i: 0, seen: new Set(), screens: 0, done: false });
+    if (!G.done) {
+        const z = G.zooms[G.zoom], x = camera.x + (viewW / camera.zoom - viewW / z) / 2, y = camera.y + (viewH / camera.zoom - viewH / z) / 2;
+        _viewSweepSaved = { x: camera.x, y: camera.y, zoom: camera.zoom, t: performance.now(), mode: renderDimensionMode, gallery: G };
+        camera.x = x; camera.y = y; camera.zoom = z; renderDimensionMode = G.mode;
+        if (G.i === 0) _viewSweepEffects();
+        return;
+    }
+    if (G.ms === undefined) { clearCombatFx(); G.ms = Math.round(P.spent); P.spent = 0; }
     // (Its own frames' time: the other load-time prewarms share the first frames (the panel pool's, ~1.5 s).)
-    if (P.i >= P.views.length || P.spent > VIEW_SWEEP_MS) { P.done = true; P.shown = P.i; return; }
-    const [x, y] = P.views[P.i++];
+    if (P.turn === undefined && (P.i >= Math.min(P.views.length, VIEW_SWEEP_VIEWS) || P.spent > VIEW_SWEEP_MS)) { P.shown = P.i; P.turn = 0; }
+    if (P.turn >= VIEW_SWEEP_TURNS) { P.done = true; return; }
     P.at.push(Math.round(performance.now() - P.start));
+    if (P.turn !== undefined) {
+        const R = renderer3dInstance;
+        _viewSweepSaved = { x: camera.x, y: camera.y, zoom: camera.zoom, t: performance.now(), mode: renderDimensionMode, R, yaw: R.orbitYaw };
+        renderDimensionMode = '3d';
+        R.orbitYaw += ++P.turn / VIEW_SWEEP_TURNS * 2 * Math.PI;
+        return;
+    }
+    const [x, y] = P.views[P.i++];
     _viewSweepSaved = { x: camera.x, y: camera.y, zoom: camera.zoom, t: performance.now(), mode: renderDimensionMode };
     camera.x = x; camera.y = y; camera.zoom = P.zoom;
     // (The first two views, the densest, in the other dimension: a program's first draw with its real buffers is a
@@ -7310,6 +7516,7 @@ function _viewSweepRestore() {
     if (!_viewSweepSaved) return;
     camera.x = _viewSweepSaved.x; camera.y = _viewSweepSaved.y; camera.zoom = _viewSweepSaved.zoom;
     if (_viewSweepSaved.mode) renderDimensionMode = _viewSweepSaved.mode;
+    if (_viewSweepSaved.R) _viewSweepSaved.R.orbitYaw = _viewSweepSaved.yaw;
     if (_viewSweep) _viewSweep.spent += performance.now() - _viewSweepSaved.t;
     _viewSweepSaved = null;
 }
@@ -7362,6 +7569,10 @@ function processRenderFrame(timestamp) {
         ensureRenderContextsInitialized();
         return;
     }
+    // (The menu's new map size is set before its world is made (startSoloGame
+    // waits for the models between): the last world under the new size is no
+    // picture, and its rows do not fit the new grids.)
+    if (!gameStarted && grid.length && (grid.length !== GRID_H || grid[0].length !== GRID_W)) return;
 
     // _frameSimLeadMs: how far this frame's time is past the simulation
     // clock (the loop runs ticks after drawing, see _runLoopFrame).
@@ -7381,6 +7592,7 @@ function processRenderFrame(timestamp) {
         if (typeof _maybeViewSweep === 'function') _maybeViewSweep();
         try {
             renderer3dSnapshot = build3DFrameData(renderDimensionMode === '2d');
+            if (typeof _viewSweepSaved !== 'undefined' && _viewSweepSaved && _viewSweepSaved.gallery) _viewSweepGallery(renderer3dSnapshot, _viewSweepSaved.gallery);
             renderer3d.setGraphicsOptions(graphicsOptions);
             if (typeof renderer3d.gpuTimerBegin === 'function') renderer3d.gpuTimerBegin();
             try { renderer3d.render(renderer3dSnapshot); }
@@ -7936,6 +8148,15 @@ function ensureRenderContextsInitialized() {
             if (!ensureRenderContextsInitialized()) return;
             invalidateStaticLayerCache();
         });
+        // The view's area changed without the window (the bottom bar filled as the first match began: the view stayed
+        // 571 px high in an area of 406, its middle under the bar): sized again, around the same middle.
+        if (typeof ResizeObserver === 'function') new ResizeObserver(() => {
+            const w = gameArea.clientWidth, h = gameArea.clientHeight, dx = viewW - w, dy = viewH - h;
+            if (!(w > 0 && h > 0) || (!dx && !dy) || !ensureRenderContextsInitialized()) return;
+            camera.x += dx / 2 / camera.zoom; camera.y += dy / 2 / camera.zoom;
+            clampCamera();
+            invalidateStaticLayerCache();
+        }).observe(gameArea);
         document.addEventListener('visibilitychange', refreshBackgroundTickMode);
         _renderInitEventsBound = true;
     }
@@ -8127,7 +8348,7 @@ function STRUCT_STATUS_CLASSES() {
 const _stsP = new Float64Array(4);
 // (k_struct_status_all's columns, in its order.)
 const _STS_COLS = ['_stT', 'burning', 'burnTickDamage', 'poisoned', 'poisonTickDamage', 'frozen', 'iceTickDamage', 'wet', 'sandy', 'watched', 'watchedByTeam', '_en', '_ow'].map(k => 'c_' + k);
-let _stsOut = null;
+let _stsOut; perMatch(() => { _stsOut = null; });
 function structStatusTick() {
     const out = { floor: null, dead: null };
     const owners = Math.max(1, players.length);
@@ -8250,6 +8471,10 @@ function applyVisualSettingChange() {
     if (typeof requestInfoPanelRefresh === 'function') requestInfoPanelRefresh(0);
 }
 function clearRendererTransientVisualCaches(options = null) {
+    // The detail selections: their slots, views and light grid are the
+    // last world's once it is replaced.
+    _detailMaskClear();
+    _structDetailCache = _structDetailPrevious = _structProjectionCache = null;
     if (rendererScaleCache) {
         for (const layer of rendererScaleCache.layers) layer.dispose(rendererScaleCache.renderer.gl);
         if (typeof rendererScaleCache.renderer.disposeFrameColumns === 'function') rendererScaleCache.renderer.disposeFrameColumns();

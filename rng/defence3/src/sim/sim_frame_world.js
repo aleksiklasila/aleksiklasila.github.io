@@ -428,12 +428,12 @@ function simFrameStructureDetails() {
 
 // ---- page side ----
 
-const _pageTables = { s: null, p: null };
-let _pageStructViews = [];      // by slot
-let _pageProjViews = [];        // by slot
+let _pageTables; perMatch(() => { _pageTables = { s: null, p: null }; });
+let _pageStructViews; perMatch(() => { _pageStructViews = []; });      // by slot
+let _pageProjViews; perMatch(() => { _pageProjViews = []; });        // by slot
 
 // Accessors of structure views over the table's columns.
-const _pageStructGone = pageGoneRing();
+let _pageStructGone; perMatch(() => { _pageStructGone = pageGoneRing(); });
 function _pageStructCol(v, k) { let s = v._s; return s >= 0 ? _pageTables.s[k][s] : pageGoneGet(_pageStructGone, v, v._last, k); }
 function _pageStructFlag(v, bit) { return (_pageStructCol(v, 'flags') & bit) !== 0; }
 function _pageStructDetail(v, k) { let d = v._det; return d ? d[k] : undefined; }
@@ -613,10 +613,10 @@ function _pageStructUnplace(v) {
     clearTileEntity(gx, gy, v);
 }
 // (Probes: how membership changes were applied.)
-const pageStructStats = { full: 0, inc: 0, changes: 0, fullWhy: '' };
+let pageStructStats; perMatch(() => { pageStructStats = { full: 0, inc: 0, changes: 0, fullWhy: '' }; });
 // (Per slot, whether a live view holds it and its serial: the membership
 // pass reads these, not the views.)
-let _pageViewHas = new Uint8Array(0), _pageViewSer = new Int32Array(0);
+let _pageViewHas, _pageViewSer; perMatch(() => { _pageViewHas = new Uint8Array(0); _pageViewSer = new Int32Array(0); });
 function _pageViewSlot(s, v) {
     if (s >= _pageViewHas.length) {
         const n = Math.ceil((s + 1) * 1.25) + 64, h = new Uint8Array(n), r = new Int32Array(n);
@@ -633,9 +633,9 @@ function _pageViewSlot(s, v) {
 // over the table: the views, lists, tile index and drawn tiles of the slots
 // whose structure changed. Everything is made anew only for the first frame,
 // a new grid, or a change of most of the table.
-let _pageGoneSlots = new Int32Array(256);
+let _pageGoneSlots; perMatch(() => { _pageGoneSlots = new Int32Array(256); });
 // A table's list of changed slots, each once, ascending (_pageChgN of them).
-let _pageChgSorted = new Int32Array(256), _pageChgSeen = new Uint32Array(0), _pageChgStamp = 0, _pageChgN = 0;
+let _pageChgSorted, _pageChgSeen, _pageChgStamp, _pageChgN; perMatch(() => { _pageChgSorted = new Int32Array(256); _pageChgSeen = new Uint32Array(0); _pageChgStamp = 0; _pageChgN = 0; });
 function _pageStructChgSlots(L, F) {
     const cap = Math.max(F.cap, _pageStructViews.length);
     if (_pageChgSeen.length < cap) _pageChgSeen = new Uint32Array(Math.ceil(cap * 1.25));
@@ -780,8 +780,8 @@ function pageApplyStructures(table, c) {
 // The last tables applied, each with the slots it changed since the one before (null: unknown, all of them), for
 // readers that keep their own copy of the rows: the remembered structures' frame (visibility_history.js
 // historyStructureFrame) copies only those rows from a new table, not all of them each tick.
-const _pageStructChgRing = [];
-let _pageStructChgAt = 0;
+let _pageStructChgRing; perMatch(() => { _pageStructChgRing = []; });
+let _pageStructChgAt; perMatch(() => { _pageStructChgAt = 0; });
 function _pageStructChgRecord(prev, T, n) {
     const R = _pageStructChgRing, K = 8;
     if (R.length < K) for (let i = R.length; i < K; i++) R.push({ prev: null, T: null, n: -1, list: new Int32Array(256) });
@@ -868,7 +868,8 @@ function _pageResolveRefs(v) {
     for (let k in v) v[k] = _pageResolveRefs(v[k]);
     return v;
 }
-const _pageLvChanged = [], _PAGE_LV_ALL = new Array(33).fill('');
+const _PAGE_LV_ALL = new Array(33).fill('');
+let _pageLvChanged; perMatch(() => { _pageLvChanged = []; });
 function _pageBoostSig(p) { try { return JSON.stringify([p.boosts || null, p.boostOn || null]); } catch { return ''; } }
 // A boost change as the simulation applies it (data_dynamic.js setPlayerThingBoost / boostTick: rebuildPlayerThingBoost
 // of each thing whose steps changed, or of every boosted thing of a resource that went on or off), not the player's

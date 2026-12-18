@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
-const c = vm.createContext({ window: {}, console, performance });
+const c = vm.createContext({ perMatch: f => f(), window: {}, console, performance });
 vm.runInContext(read('src/audio_visual/renderer3d.js'), c);
 const P = c.window.Defence3Renderer3D.PersistentInstances;
 const calls = [];
@@ -41,7 +41,7 @@ Object.assign(c, { gameTime: 1, visibilityVersion: 1, fullVisibility: true, loca
     rebuildVisibilityMaskCacheIfNeeded(){}, visibilityHistoryState: null,
     selectionIndex: () => ({ version: 0, framed: false, n: 0 }), activeSubGroups: {}, selectedUnits: [], selectedEntities: [], ignoreLevelSubgroups: false });
 c.unitsRenderStamp = () => c.gameTime;
-vm.runInContext(source.slice(source.indexOf('let rendererScaleCache ='), source.indexOf('function build3DFrameData(')), c);
+vm.runInContext(source.slice(source.indexOf('let rendererScaleCache;'), source.indexOf('function build3DFrameData(')), c);
 const u = {id:1,x:100,y:100,prevX:90,prevY:95,owner:0,energy:10,r:8,vx:1,vy:0};
 const v = {grid:[],units:[u],towers:[],barracks:[],collectorSpawners:[],goldMines:[],astarMines:[],droppedItems:[],projectiles:[],particles:[],visibilityGrid:[]};
 c.units = v.units;

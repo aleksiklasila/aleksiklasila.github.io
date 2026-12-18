@@ -13,8 +13,8 @@ const option=key=>args.find(a=>a.startsWith('--'+key+'='))?.split('=').slice(1).
 const method=option('method'),out=option('glb'),trackPath=option('tracks'),maskPath=option('masks')
 if(!file || (method && !['simple','weighted','multi'].includes(method)) || (out && (!method || !out.endsWith('.glb'))) ||
     args.some(a=>a!=='--submitted' && a!=='--past-only' && a!=='--edges' && a!=='--uncapped' && !/^--section=(auto|all|[1-9]\d*)$/.test(a) &&
-      !/^--holdout(=[0-6])?$/.test(a) && !/^--(method|glb|tracks|masks|cell|blocks|threads|scale)=.+$/.test(a) && a!=='--no-scale' && a!=='--no-mvs' && a!=='--no-objects' && a!=='--all-objects' && a!=='--no-snap')){
-  console.error('node tools/replay.mjs recording.zip [--submitted] [--section=auto|all|N] [--past-only] [--holdout[=0..6]] [--tracks=tracks.json] [--masks=masks.json] [--edges] [--cell=meters] [--blocks=N] [--uncapped] [--threads=N] [--scale=s|--no-scale] [--no-mvs] [--no-objects|--all-objects] [--no-snap] [--method=multi|weighted|simple [--glb=out.glb]]')
+      !/^--holdout(=[0-6])?$/.test(a) && !/^--(method|glb|tracks|masks|cell|blocks|threads|scale)=.+$/.test(a) && a!=='--no-scale' && a!=='--no-mvs' && a!=='--no-objects' && a!=='--all-objects' && a!=='--dense-hulls' && a!=='--no-snap')){
+  console.error('node tools/replay.mjs recording.zip [--submitted] [--section=auto|all|N] [--past-only] [--holdout[=0..6]] [--tracks=tracks.json] [--masks=masks.json] [--edges] [--cell=meters] [--blocks=N] [--uncapped] [--threads=N] [--scale=s|--no-scale] [--no-mvs] [--no-objects|--all-objects] [--dense-hulls] [--no-snap] [--method=multi|weighted|simple [--glb=out.glb]]')
   process.exit(2)
 }
 if(trackPath || maskPath){

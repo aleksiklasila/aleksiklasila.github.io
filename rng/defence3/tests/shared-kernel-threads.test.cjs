@@ -10,7 +10,7 @@ const { Worker, MessageChannel } = require('node:worker_threads');
 const H = require('./net-harness.cjs');
 const root = path.join(__dirname, '..');
 const parallel = fs.readFileSync(path.join(root, 'src/sim/sim_parallel.js'), 'utf8');
-const frame = fs.readFileSync(path.join(root, 'src/sim/sim_frame.js'), 'utf8');
+const frame = 'globalThis.perMatch = make => make();\n' + fs.readFileSync(path.join(root, 'src/sim/sim_frame.js'), 'utf8');
 const workerCode = `const { parentPort, workerData, MessageChannel } = require('node:worker_threads');
     globalThis.self = { crossOriginIsolated:true }; globalThis.MessageChannel = MessageChannel;
     (0,eval)(workerData.source + '\\nlet testIndex = 0; const testFns = SIM_KERNELS.slice(); for (let k = 0; k < testFns.length; k++) SIM_KERNELS[k] = (R,P,c) => { testFns[k](R,P,c); if (R["test.claims"]) Atomics.add(R["test.claims"], testIndex, 1); }; simParallelHelperMain(); globalThis.testSetIndex = n => testIndex = n;');

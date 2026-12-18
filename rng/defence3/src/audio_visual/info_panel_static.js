@@ -44,8 +44,13 @@ function _infoPackSyncFrame() {
     _ipk.worker.postMessage({ type: 'frame', cols: { type: F.type, owner: F.owner, blevel: F.blevel, level: F.level, flags: F.flags, energy: F.energy, maxEnergy: F.maxEnergy, wtype: F.wtype, wstate: F.wstate, cmd: F.cmd, x: F.x, y: F.y, px: F.px, py: F.py, id: F.id } });
 }
 _ipkSentReset();
-function infoPackMatchStarted() {
+// (Its thread reads the simulation's memory: gone with the match's worker, sim_client.js simClientRenew.)
+function infoPackMatchLeft() {
     if (_ipk.worker) { try { _ipk.worker.terminate(); } catch { } }
+    _ipk.worker = null; _ipk.state = 0;
+}
+function infoPackMatchStarted() {
+    infoPackMatchLeft();
     _ipk.worker = null; _ipk.rows = null; _ipk.rowsSeq = -1; _ipkSentReset();
     if (_ipk.pop) { const Q = _ipk.pop; Q.units = Q.ents = null; Q.unitsLen = Q.entsLen = -1; Q.rows = Q.texts = null; Q.rowsSeq = -1; }
     _ipk.state = typeof simClientInfoPackAsk === 'function' && simClientInfoPackAsk() ? 1 : -1;
@@ -120,7 +125,7 @@ function infoPanelPopupRender(grp) {
 // Every player's counts by type from the packer (info_pack_worker.js
 // summarize, every 250 ms): hud.js getFrameUnitSummary / getFrameBuildingSummary
 // read them through infoPackUnitSummary / infoPackBuildingSummary.
-const _ipkSum = { units: null, structs: null, n: 0, owners: 0, version: 0, byOwner: new Map() };
+let _ipkSum; perMatch(() => { _ipkSum = { units: null, structs: null, n: 0, owners: 0, version: 0, byOwner: new Map() }; });
 function _ipkSumReady(owner) { return _ipk.state === 2 && _ipkSum.units !== null && owner + 1 >= 0 && owner + 1 < _ipkSum.owners; }
 // owner -> Map(unit type -> {label, total, idle}), or null (no counts yet).
 function infoPackUnitSummary(owner) {
@@ -718,7 +723,7 @@ function _ipsUnitButtons(S, g, R, o, n, I) {
 // ---- a far view's box selection, in the packer (renderer.js get3DBoxSelection) ----
 // (true: asked; main.js boxSelectionApply takes the result, a few ms later.
 // No packer (the in-page simulation): the page's own pass.)
-const _ipkBox = { id: 0, shift: false, pending: false };
+let _ipkBox; perMatch(() => { _ipkBox = { id: 0, shift: false, pending: false }; });
 function infoPackBoxSelect(screenRect, shift, worldRect) {
     if (_ipk.state !== 2) return false;
     let msg = null;
@@ -760,8 +765,8 @@ function _infoPackBoxDone(m) {
 // (The packer's typed lists kept as they came; a list made of one only when an order asks for it: three lists of a
 // big selection's ids made at every selection change (a big one is compacted twice a second in a fight) were ~14 ms
 // of the page's thread a second.)
-const _ipkIds = { sel: null, len: -1, raw: [null, null, null], z: [null, null, null], made: [null, null, null] };
-const _ipkIdsZ = new WeakMap();
+let _ipkIds; perMatch(() => { _ipkIds = { sel: null, len: -1, raw: [null, null, null], z: [null, null, null], made: [null, null, null] }; });
+let _ipkIdsZ; perMatch(() => { _ipkIdsZ = new WeakMap(); });
 function _infoPackIds(m) {
     const S = _ipk.sent, I = _ipkIds;
     I.sel = S.units; I.len = S.unitsLen;

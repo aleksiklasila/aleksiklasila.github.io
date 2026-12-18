@@ -28,7 +28,7 @@ for(const indexed of [false,true])for(const shown of [0,.15,.5,.999,1]) {
     reference(a,old,shown);rebase(b,old,shown);
     assert.deepEqual(b.px,a.px);assert.deepEqual(b.py,a.py);assert.equal(b.renderMotionPad,a.renderMotionPad);
 }
-const context=vm.createContext({SIM_FRAME_SLOT_BYTES:108});
+const context=vm.createContext({ perMatch: f => f(),SIM_FRAME_SLOT_BYTES:108});
 vm.runInContext(source.slice(source.indexOf('let _simRebaseMarks'),source.indexOf('function _simClientApplyFrame(')),context);
 const worker=fs.readFileSync(path.join(__dirname,'../src/sim/presentation_worker.js'),'utf8');
 const PM=require('./present-pm.cjs')(context);

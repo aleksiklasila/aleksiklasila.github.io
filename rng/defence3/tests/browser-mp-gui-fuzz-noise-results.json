@@ -4,9 +4,9 @@
  "noise": true,
  "tps": 19.9,
  "failures": [],
- "controls": 310,
+ "controls": 313,
  "desyncs": 0,
- "compared": 190,
+ "compared": 198,
  "mismatched": 0,
  "stopped": false,
  "ended": false,
@@ -14,324 +14,352 @@
  "slow": [
   {
    "page": "host",
-   "label": "ui-zoom Zoom (range)",
-   "maxLong": 118,
-   "tickGap": 756,
-   "per": "host:118/137 guest1:0/756"
+   "label": "camera-speed Camera movement speed (range)",
+   "maxLong": 0,
+   "tickGap": 449,
+   "per": "host:0/75 guest1:0/449"
+  },
+  {
+   "page": "host",
+   "label": "Use shared link",
+   "maxLong": 391,
+   "tickGap": 637,
+   "per": "host:0/68 guest1:391/637"
   },
   {
    "page": "host",
    "label": "jukebox-close ✕ Close music settings",
    "maxLong": 0,
-   "tickGap": 522,
-   "per": "host:0/71 guest1:0/522"
+   "tickGap": 751,
+   "per": "host:0/86 guest1:0/751"
   },
   {
    "page": "host",
-   "label": "btn-view-2d 2D 2D view (Space: team colours, hold Space: 3D)",
-   "maxLong": 444,
-   "tickGap": 519,
-   "per": "host:0/85 guest1:444/519"
+   "label": "btn-view-3d 3D 3D view (Space: team colours, hold Space: 2D)",
+   "maxLong": 592,
+   "tickGap": 611,
+   "per": "host:0/63 guest1:592/611"
   },
   {
    "page": "host",
-   "label": "btn-view-2d5 2.5D 2D view in team colours only (Space)",
+   "label": "Keybinds",
    "maxLong": 0,
-   "tickGap": 778,
-   "per": "host:0/97 guest1:0/778"
+   "tickGap": 796,
+   "per": "host:0/65 guest1:0/796"
   },
   {
    "page": "host",
-   "label": "btn-view-3d 3D",
-   "maxLong": 702,
-   "tickGap": 721,
-   "per": "host:0/72 guest1:702/721"
-  },
-  {
-   "page": "host",
-   "label": "btn-statsmap-close Close",
-   "maxLong": 451,
-   "tickGap": 471,
-   "per": "host:0/77 guest1:451/471"
-  },
-  {
-   "page": "host",
-   "label": "setting-range-team Selected thingsAll team things = team",
+   "label": "btn-render-range NoneTurretsUnitsTurrets + unitsBuildings = 1",
    "maxLong": 0,
-   "tickGap": 718,
-   "per": "host:0/66 guest1:0/718"
+   "tickGap": 681,
+   "per": "host:0/69 guest1:0/681"
+  },
+  {
+   "page": "host",
+   "label": "btn-render-range NoneTurretsUnitsTurrets + unitsBuildings = 5",
+   "maxLong": 0,
+   "tickGap": 644,
+   "per": "host:0/65 guest1:0/644"
+  },
+  {
+   "page": "host",
+   "label": "setting-rally-line-type Dotted Solid = solid",
+   "maxLong": 471,
+   "tickGap": 477,
+   "per": "host:0/66 guest1:471/477"
   },
   {
    "page": "host",
    "label": "setting-show-selection-outlines All Units = units",
    "maxLong": 0,
-   "tickGap": 733,
-   "per": "host:0/66 guest1:0/733"
+   "tickGap": 642,
+   "per": "host:0/65 guest1:0/642"
   },
   {
    "page": "host",
-   "label": "setting-gfx-ao OffLow (half res)High (full res) = high",
-   "maxLong": 604,
-   "tickGap": 634,
-   "per": "host:0/77 guest1:604/634"
+   "label": "setting-gfx-aa OffFXAAMSAAMSAA + FXAA = msaa",
+   "maxLong": 421,
+   "tickGap": 465,
+   "per": "host:0/62 guest1:421/465"
   },
   {
    "page": "host",
-   "label": "setting-gfx-outline (toggle)",
+   "label": "setting-gfx-bloom (toggle)",
    "maxLong": 0,
-   "tickGap": 667,
-   "per": "host:0/63 guest1:0/667"
+   "tickGap": 558,
+   "per": "host:0/66 guest1:0/558"
   },
   {
    "page": "host",
-   "label": "setting-gfx-resolution 100%85%75%67%50% = 0.85",
+   "label": "setting-render-max-height 720p900p1080p1440p2160p (4K)Native (no c = 2160",
+   "maxLong": 464,
+   "tickGap": 506,
+   "per": "host:0/71 guest1:464/506"
+  },
+  {
+   "page": "host",
+   "label": "btn-minimap ▼",
+   "maxLong": 582,
+   "tickGap": 612,
+   "per": "host:0/66 guest1:582/612"
+  },
+  {
+   "page": "host",
+   "label": "⚡ Not draining 💀 into energy (click to toggle; both: half each)",
    "maxLong": 0,
-   "tickGap": 487,
-   "per": "host:0/66 guest1:0/487"
-  },
-  {
-   "page": "host",
-   "label": "setting-gfx-resolution 100%85%75%67%50% = 0.75",
-   "maxLong": 0,
-   "tickGap": 681,
-   "per": "host:0/73 guest1:0/681"
-  },
-  {
-   "page": "host",
-   "label": "⚡",
-   "maxLong": 0,
-   "tickGap": 516,
-   "per": "host:0/68 guest1:0/516"
-  },
-  {
-   "page": "host",
-   "label": "3 Group 3: empty",
-   "maxLong": 394,
-   "tickGap": 422,
-   "per": "host:0/75 guest1:394/422"
+   "tickGap": 853,
+   "per": "host:0/67 guest1:0/853"
   },
   {
    "page": "host",
    "label": "7",
-   "maxLong": 384,
-   "tickGap": 432,
-   "per": "host:0/75 guest1:384/432"
-  },
-  {
-   "page": "host",
-   "label": "8 Group 8: empty",
    "maxLong": 0,
-   "tickGap": 558,
-   "per": "host:0/83 guest1:0/558"
+   "tickGap": 792,
+   "per": "host:0/65 guest1:0/792"
   },
   {
    "page": "host",
-   "label": "Y Popup group Y: empty",
-   "maxLong": 608,
-   "tickGap": 623,
-   "per": "host:0/105 guest1:608/623"
+   "label": "T",
+   "maxLong": 385,
+   "tickGap": 413,
+   "per": "host:0/67 guest1:385/413"
   },
   {
    "page": "host",
-   "label": "O",
+   "label": "btn-research-close Close",
    "maxLong": 0,
-   "tickGap": 530,
-   "per": "host:0/64 guest1:0/530"
+   "tickGap": 690,
+   "per": "host:0/71 guest1:0/690"
+  },
+  {
+   "page": "host",
+   "label": "M Open level/research matrix",
+   "maxLong": 0,
+   "tickGap": 759,
+   "per": "host:0/83 guest1:0/759"
   },
   {
    "page": "host",
    "label": "★ Draining 💀 into ★ (click to toggle; both: half each)",
-   "maxLong": 514,
-   "tickGap": 571,
-   "per": "host:0/61 guest1:514/571"
+   "maxLong": 692,
+   "tickGap": 745,
+   "per": "host:0/69 guest1:692/745"
   },
   {
    "page": "host",
-   "label": "key h",
-   "maxLong": 434,
-   "tickGap": 472,
-   "per": "host:0/65 guest1:434/472"
+   "label": "key Tab",
+   "maxLong": 0,
+   "tickGap": 823,
+   "per": "host:0/70 guest1:0/823"
   },
   {
    "page": "host",
    "label": "key 1",
    "maxLong": 0,
-   "tickGap": 781,
-   "per": "host:0/65 guest1:0/781"
+   "tickGap": 815,
+   "per": "host:0/65 guest1:0/815"
   },
   {
    "page": "host",
-   "label": "key Escape",
-   "maxLong": 0,
-   "tickGap": 649,
-   "per": "host:0/76 guest1:0/649"
+   "label": "key s",
+   "maxLong": 574,
+   "tickGap": 596,
+   "per": "host:0/60 guest1:574/596"
   },
   {
    "page": "guest1",
-   "label": "jukebox-close ✕ Close music settings",
-   "maxLong": 0,
-   "tickGap": 590,
-   "per": "host:0/65 guest1:0/590"
+   "label": "jukebox-open ♫ Open music and sound settings Music and sound",
+   "maxLong": 417,
+   "tickGap": 437,
+   "per": "host:0/65 guest1:417/437"
+  },
+  {
+   "page": "guest1",
+   "label": "btn-view-2d 2D 2D view (Space: team colours, hold Space: 3D)",
+   "maxLong": 408,
+   "tickGap": 724,
+   "per": "host:0/68 guest1:408/724"
   },
   {
    "page": "guest1",
    "label": "btn-default-auto-upgrade L+New: ON",
-   "maxLong": 756,
-   "tickGap": 812,
-   "per": "host:0/73 guest1:756/812"
+   "maxLong": 0,
+   "tickGap": 452,
+   "per": "host:0/64 guest1:0/452"
   },
   {
    "page": "guest1",
-   "label": "statsmap-key unit/normunit/fastunit/tankunit/bossunit Stats map entry = unit/norm",
+   "label": "Keybinds",
    "maxLong": 0,
-   "tickGap": 502,
-   "per": "host:0/66 guest1:0/502"
+   "tickGap": 506,
+   "per": "host:0/63 guest1:0/506"
   },
   {
    "page": "guest1",
-   "label": "statsmap-key unit/normunit/fastunit/tankunit/bossunit Stats map entry = unit/fast",
+   "label": "btn-refresh-statsmap Refresh",
    "maxLong": 0,
-   "tickGap": 543,
-   "per": "host:0/67 guest1:0/543"
+   "tickGap": 562,
+   "per": "host:0/73 guest1:0/562"
+  },
+  {
+   "page": "guest1",
+   "label": "statsmap-key unit/normunit/fastunit/tankunit/bossunit Stats map entry = unit/boss",
+   "maxLong": 0,
+   "tickGap": 798,
+   "per": "host:0/60 guest1:0/798"
   },
   {
    "page": "guest1",
    "label": "btn-statsmap-close Close",
-   "maxLong": 477,
-   "tickGap": 524,
-   "per": "host:0/66 guest1:477/524"
+   "maxLong": 0,
+   "tickGap": 495,
+   "per": "host:0/65 guest1:0/495"
+  },
+  {
+   "page": "guest1",
+   "label": "btn-render-range NoneTurretsUnitsTurrets + unitsBuildings = 0",
+   "maxLong": 0,
+   "tickGap": 815,
+   "per": "host:0/67 guest1:0/815"
   },
   {
    "page": "guest1",
    "label": "btn-render-range NoneTurretsUnitsTurrets + unitsBuildings = 4",
+   "maxLong": 427,
+   "tickGap": 434,
+   "per": "host:0/64 guest1:427/434"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-range-team Selected thingsAll team things = team",
+   "maxLong": 415,
+   "tickGap": 422,
+   "per": "host:0/60 guest1:415/422"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-gold-mine-text (toggle)",
+   "maxLong": 444,
+   "tickGap": 450,
+   "per": "host:0/65 guest1:444/450"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-selection-outline-type Dotted Solid = solid",
+   "maxLong": 428,
+   "tickGap": 433,
+   "per": "host:0/75 guest1:428/433"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-gfx-ao OffLow (half res)High (full res) = off",
    "maxLong": 0,
-   "tickGap": 603,
-   "per": "host:0/66 guest1:0/603"
+   "tickGap": 511,
+   "per": "host:0/65 guest1:0/511"
   },
   {
    "page": "guest1",
-   "label": "btn-render-range NoneTurretsUnitsTurrets + unitsBuildings = 1",
+   "label": "setting-gfx-outline (toggle back)",
+   "maxLong": 283,
+   "tickGap": 631,
+   "per": "host:0/66 guest1:283/631"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-gfx-bloom (toggle back)",
    "maxLong": 0,
-   "tickGap": 650,
-   "per": "host:0/65 guest1:0/650"
+   "tickGap": 437,
+   "per": "host:0/66 guest1:0/437"
   },
   {
    "page": "guest1",
-   "label": "setting-show-rally-lines Buildings Bu = buildings_units",
+   "label": "2",
    "maxLong": 0,
-   "tickGap": 463,
-   "per": "host:0/67 guest1:0/463"
+   "tickGap": 506,
+   "per": "host:0/64 guest1:0/506"
   },
   {
    "page": "guest1",
-   "label": "setting-gfx-aa OffFXAAMSAAMSAA + FXAA = fxaa",
+   "label": "4",
    "maxLong": 0,
-   "tickGap": 676,
-   "per": "host:0/72 guest1:0/676"
+   "tickGap": 592,
+   "per": "host:0/60 guest1:0/592"
   },
   {
    "page": "guest1",
-   "label": "setting-gfx-sharpen OffLowMediumHigh = low",
+   "label": "5 Group 5: empty",
+   "maxLong": 735,
+   "tickGap": 751,
+   "per": "host:0/375 guest1:735/751"
+  },
+  {
+   "page": "guest1",
+   "label": "7 Group 7: empty",
    "maxLong": 0,
-   "tickGap": 607,
-   "per": "host:0/64 guest1:0/607"
+   "tickGap": 470,
+   "per": "host:0/65 guest1:0/470"
   },
   {
    "page": "guest1",
-   "label": "setting-gfx-resolution 100%85%75%67%50% = 0.75",
+   "label": "9 Group 9: empty",
    "maxLong": 0,
-   "tickGap": 801,
-   "per": "host:0/66 guest1:0/801"
+   "tickGap": 730,
+   "per": "host:0/65 guest1:0/730"
   },
   {
    "page": "guest1",
-   "label": "setting-pixel-snap (toggle)",
-   "maxLong": 231,
-   "tickGap": 599,
-   "per": "host:0/65 guest1:231/599"
-  },
-  {
-   "page": "guest1",
-   "label": "setting-pixel-snap (toggle back)",
-   "maxLong": 0,
-   "tickGap": 516,
-   "per": "host:0/66 guest1:0/516"
-  },
-  {
-   "page": "guest1",
-   "label": "Objectives",
-   "maxLong": 0,
-   "tickGap": 652,
-   "per": "host:0/65 guest1:0/652"
-  },
-  {
-   "page": "guest1",
-   "label": "⚡",
-   "maxLong": 352,
-   "tickGap": 407,
-   "per": "host:0/67 guest1:352/407"
-  },
-  {
-   "page": "guest1",
-   "label": "3 Group 3: empty",
-   "maxLong": 621,
-   "tickGap": 662,
-   "per": "host:0/68 guest1:621/662"
-  },
-  {
-   "page": "guest1",
-   "label": "4 Group 4: empty",
-   "maxLong": 0,
-   "tickGap": 576,
-   "per": "host:0/67 guest1:0/576"
-  },
-  {
-   "page": "guest1",
-   "label": "6",
-   "maxLong": 0,
-   "tickGap": 502,
-   "per": "host:0/64 guest1:0/502"
-  },
-  {
-   "page": "guest1",
-   "label": "Y",
-   "maxLong": 0,
-   "tickGap": 624,
-   "per": "host:0/66 guest1:0/624"
+   "label": "T Popup group T: empty",
+   "maxLong": 248,
+   "tickGap": 598,
+   "per": "host:0/69 guest1:248/598"
   },
   {
    "page": "guest1",
    "label": "U",
    "maxLong": 0,
-   "tickGap": 511,
-   "per": "host:0/63 guest1:0/511"
+   "tickGap": 543,
+   "per": "host:0/61 guest1:0/543"
   },
   {
    "page": "guest1",
-   "label": "I Popup group I: empty",
-   "maxLong": 430,
-   "tickGap": 471,
-   "per": "host:0/68 guest1:430/471"
-  },
-  {
-   "page": "guest1",
-   "label": "O Popup group O: empty",
+   "label": "▸ Expand ⚡/ s",
    "maxLong": 0,
-   "tickGap": 608,
-   "per": "host:0/61 guest1:0/608"
+   "tickGap": 732,
+   "per": "host:0/65 guest1:0/732"
   },
   {
    "page": "guest1",
-   "label": "key Delete",
+   "label": "Select all Salvager",
    "maxLong": 0,
-   "tickGap": 773,
-   "per": "host:0/64 guest1:0/773"
+   "tickGap": 570,
+   "per": "host:0/61 guest1:0/570"
+  },
+  {
+   "page": "guest1",
+   "label": "★",
+   "maxLong": 449,
+   "tickGap": 457,
+   "per": "host:0/61 guest1:449/457"
+  },
+  {
+   "page": "guest1",
+   "label": "key 1",
+   "maxLong": 469,
+   "tickGap": 507,
+   "per": "host:0/175 guest1:469/507"
+  },
+  {
+   "page": "guest1",
+   "label": "view 3d",
+   "maxLong": 0,
+   "tickGap": 779,
+   "per": "host:0/66 guest1:0/779"
   }
  ],
  "health": [
   [
    {
-    "tick": 33,
+    "tick": 32,
     "desyncs": 0,
     "patches": 0,
     "full": 0,
@@ -343,7 +371,7 @@
     "paused": false
    },
    {
-    "tick": 33,
+    "tick": 32,
     "desyncs": 0,
     "patches": 0,
     "full": 0,
@@ -357,7 +385,7 @@
   ],
   [
    {
-    "tick": 5644,
+    "tick": 5713,
     "desyncs": 0,
     "patches": 0,
     "full": 0,
@@ -369,7 +397,7 @@
     "paused": false
    },
    {
-    "tick": 5639,
+    "tick": 5714,
     "desyncs": 0,
     "patches": 0,
     "full": 0,
@@ -387,2150 +415,2171 @@
    "page": "host",
    "label": "camera-speed Camera movement speed (range)",
    "maxLong": 0,
-   "tickGap": 65,
-   "per": "host:0/61 guest1:0/65"
+   "tickGap": 449,
+   "per": "host:0/75 guest1:0/449"
   },
   {
    "page": "host",
    "label": "brightness Brightness (range)",
    "maxLong": 0,
-   "tickGap": 71,
-   "per": "host:0/71 guest1:0/66"
+   "tickGap": 65,
+   "per": "host:0/65 guest1:0/64"
   },
   {
    "page": "host",
    "label": "ui-zoom Zoom (range)",
-   "maxLong": 118,
-   "tickGap": 756,
-   "per": "host:118/137 guest1:0/756"
+   "maxLong": 129,
+   "tickGap": 161,
+   "per": "host:129/161 guest1:0/76"
   },
   {
    "page": "host",
    "label": "jukebox-open ♫ Open music and sound settings Music and sound",
    "maxLong": 0,
-   "tickGap": 81,
-   "per": "host:0/77 guest1:0/81"
+   "tickGap": 294,
+   "per": "host:0/59 guest1:0/294"
   },
   {
    "page": "host",
    "label": "jukebox-music (range)",
-   "maxLong": 0,
-   "tickGap": 72,
-   "per": "host:0/72 guest1:0/65"
-  },
-  {
-   "page": "host",
-   "label": "Use shared link",
-   "maxLong": 0,
-   "tickGap": 76,
-   "per": "host:0/73 guest1:0/76"
-  },
-  {
-   "page": "host",
-   "label": "jukebox-close ✕ Close music settings",
-   "maxLong": 0,
-   "tickGap": 522,
-   "per": "host:0/71 guest1:0/522"
-  },
-  {
-   "page": "host",
-   "label": "btn-view-2d 2D 2D view (Space: team colours, hold Space: 3D)",
-   "maxLong": 444,
-   "tickGap": 519,
-   "per": "host:0/85 guest1:444/519"
-  },
-  {
-   "page": "host",
-   "label": "btn-view-2d5 2.5D 2D view in team colours only (Space)",
-   "maxLong": 0,
-   "tickGap": 778,
-   "per": "host:0/97 guest1:0/778"
-  },
-  {
-   "page": "host",
-   "label": "btn-view-3d 3D 3D view (Space: team colours, hold Space: 2D)",
-   "maxLong": 0,
-   "tickGap": 81,
-   "per": "host:0/71 guest1:0/81"
-  },
-  {
-   "page": "host",
-   "label": "btn-view-3d 3D",
-   "maxLong": 702,
-   "tickGap": 721,
-   "per": "host:0/72 guest1:702/721"
-  },
-  {
-   "page": "host",
-   "label": "btn-view-3d5 3.5D 3D view in team colours only (Space)",
-   "maxLong": 0,
-   "tickGap": 88,
-   "per": "host:0/88 guest1:0/77"
-  },
-  {
-   "page": "host",
-   "label": "btn-default-build 🔨 New: ON",
-   "maxLong": 0,
-   "tickGap": 79,
-   "per": "host:0/72 guest1:0/79"
-  },
-  {
-   "page": "host",
-   "label": "btn-default-build 🔨 New: OFF",
-   "maxLong": 0,
-   "tickGap": 68,
-   "per": "host:0/68 guest1:0/68"
-  },
-  {
-   "page": "host",
-   "label": "btn-default-auto-upgrade L+New: ON",
-   "maxLong": 150,
-   "tickGap": 156,
-   "per": "host:0/70 guest1:150/156"
-  },
-  {
-   "page": "host",
-   "label": "btn-default-auto-upgrade L+New: OFF",
-   "maxLong": 0,
-   "tickGap": 69,
-   "per": "host:0/69 guest1:0/58"
-  },
-  {
-   "page": "host",
-   "label": "btn-help ⚙ Controls & settings",
-   "maxLong": 0,
-   "tickGap": 67,
-   "per": "host:0/67 guest1:0/59"
-  },
-  {
-   "page": "host",
-   "label": "Keybinds",
-   "maxLong": 0,
-   "tickGap": 67,
-   "per": "host:0/67 guest1:0/59"
-  },
-  {
-   "page": "host",
-   "label": "Settings",
-   "maxLong": 0,
-   "tickGap": 64,
-   "per": "host:0/64 guest1:0/60"
-  },
-  {
-   "page": "host",
-   "label": "btn-show-statsmap Open JSON",
-   "maxLong": 0,
-   "tickGap": 65,
-   "per": "host:0/65 guest1:0/62"
-  },
-  {
-   "page": "host",
-   "label": "btn-refresh-statsmap Refresh",
-   "maxLong": 0,
-   "tickGap": 70,
-   "per": "host:0/70 guest1:0/66"
-  },
-  {
-   "page": "host",
-   "label": "statsmap-key unit/normunit/fastunit/tankunit/bossunit Stats map entry = unit/norm",
-   "maxLong": 336,
-   "tickGap": 383,
-   "per": "host:0/73 guest1:336/383"
-  },
-  {
-   "page": "host",
-   "label": "statsmap-key unit/normunit/fastunit/tankunit/bossunit Stats map entry = unit/fast",
-   "maxLong": 0,
-   "tickGap": 71,
-   "per": "host:0/71 guest1:0/64"
-  },
-  {
-   "page": "host",
-   "label": "statsmap-key unit/normunit/fastunit/tankunit/bossunit Stats map entry = unit/tank",
-   "maxLong": 0,
-   "tickGap": 66,
-   "per": "host:0/66 guest1:0/58"
-  },
-  {
-   "page": "host",
-   "label": "statsmap-key unit/normunit/fastunit/tankunit/bossunit Stats map entry = unit/boss",
-   "maxLong": 0,
-   "tickGap": 66,
-   "per": "host:0/66 guest1:0/58"
-  },
-  {
-   "page": "host",
-   "label": "statsmap-key unit/normunit/fastunit/tankunit/bossunit Stats map entry = unit/flying",
-   "maxLong": 0,
-   "tickGap": 79,
-   "per": "host:0/67 guest1:0/79"
-  },
-  {
-   "page": "host",
-   "label": "btn-statsmap-close Close",
-   "maxLong": 451,
-   "tickGap": 471,
-   "per": "host:0/77 guest1:451/471"
-  },
-  {
-   "page": "host",
-   "label": "btn-level-visibility EverythingBuildingsOff = 0",
-   "maxLong": 0,
-   "tickGap": 396,
-   "per": "host:0/76 guest1:0/396"
-  },
-  {
-   "page": "host",
-   "label": "btn-level-visibility EverythingBuildingsOff = 1",
-   "maxLong": 298,
-   "tickGap": 345,
-   "per": "host:0/64 guest1:298/345"
-  },
-  {
-   "page": "host",
-   "label": "btn-level-visibility EverythingBuildingsOff = 2",
-   "maxLong": 0,
-   "tickGap": 75,
-   "per": "host:0/65 guest1:0/75"
-  },
-  {
-   "page": "host",
-   "label": "btn-render-range NoneTurretsUnitsTurrets + unitsBuildings = 2",
-   "maxLong": 0,
-   "tickGap": 74,
-   "per": "host:0/74 guest1:0/71"
-  },
-  {
-   "page": "host",
-   "label": "btn-render-range NoneTurretsUnitsTurrets + unitsBuildings = 0",
-   "maxLong": 0,
-   "tickGap": 66,
-   "per": "host:0/66 guest1:0/61"
-  },
-  {
-   "page": "host",
-   "label": "btn-render-range NoneTurretsUnitsTurrets + unitsBuildings = 4",
-   "maxLong": 0,
-   "tickGap": 66,
-   "per": "host:0/65 guest1:0/66"
-  },
-  {
-   "page": "host",
-   "label": "btn-render-range NoneTurretsUnitsTurrets + unitsBuildings = 1",
-   "maxLong": 0,
-   "tickGap": 67,
-   "per": "host:0/58 guest1:0/67"
-  },
-  {
-   "page": "host",
-   "label": "btn-render-range NoneTurretsUnitsTurrets + unitsBuildings = 5",
-   "maxLong": 0,
-   "tickGap": 76,
-   "per": "host:0/76 guest1:0/58"
-  },
-  {
-   "page": "host",
-   "label": "setting-range-team Selected thingsAll team things = selected",
-   "maxLong": 0,
-   "tickGap": 395,
-   "per": "host:0/67 guest1:0/395"
-  },
-  {
-   "page": "host",
-   "label": "setting-range-team Selected thingsAll team things = team",
-   "maxLong": 0,
-   "tickGap": 718,
-   "per": "host:0/66 guest1:0/718"
-  },
-  {
-   "page": "host",
-   "label": "setting-range-through Behind objectsThrough objects = false",
-   "maxLong": 0,
-   "tickGap": 83,
-   "per": "host:0/83 guest1:0/79"
-  },
-  {
-   "page": "host",
-   "label": "setting-range-through Behind objectsThrough objects = true",
-   "maxLong": 207,
-   "tickGap": 253,
-   "per": "host:0/60 guest1:207/253"
-  },
-  {
-   "page": "host",
-   "label": "setting-gold-mine-text (toggle)",
-   "maxLong": 0,
-   "tickGap": 75,
-   "per": "host:0/75 guest1:0/65"
-  },
-  {
-   "page": "host",
-   "label": "setting-gold-mine-text (toggle back)",
-   "maxLong": 0,
-   "tickGap": 66,
-   "per": "host:0/66 guest1:0/62"
-  },
-  {
-   "page": "host",
-   "label": "setting-rally-line-type Dotted Solid = dotted",
-   "maxLong": 0,
-   "tickGap": 66,
-   "per": "host:0/66 guest1:0/65"
-  },
-  {
-   "page": "host",
-   "label": "setting-rally-line-type Dotted Solid = solid",
-   "maxLong": 193,
-   "tickGap": 245,
-   "per": "host:0/65 guest1:193/245"
-  },
-  {
-   "page": "host",
-   "label": "setting-show-rally-lines Buildings Bu = buildings",
-   "maxLong": 0,
-   "tickGap": 70,
-   "per": "host:0/61 guest1:0/70"
-  },
-  {
-   "page": "host",
-   "label": "setting-show-rally-lines Buildings Bu = buildings_units",
-   "maxLong": 286,
-   "tickGap": 319,
-   "per": "host:0/69 guest1:286/319"
-  },
-  {
-   "page": "host",
-   "label": "setting-show-rally-lines Buildings Bu = none",
-   "maxLong": 0,
-   "tickGap": 69,
-   "per": "host:0/69 guest1:0/54"
-  },
-  {
-   "page": "host",
-   "label": "setting-show-selection-outlines All Units = buildings_units",
-   "maxLong": 0,
-   "tickGap": 66,
-   "per": "host:0/66 guest1:0/59"
-  },
-  {
-   "page": "host",
-   "label": "setting-show-selection-outlines All Units = units",
-   "maxLong": 0,
-   "tickGap": 733,
-   "per": "host:0/66 guest1:0/733"
-  },
-  {
-   "page": "host",
-   "label": "setting-show-selection-outlines All Units = none",
-   "maxLong": 0,
-   "tickGap": 71,
-   "per": "host:0/66 guest1:0/71"
-  },
-  {
-   "page": "host",
-   "label": "setting-selection-outline-type Dotted Solid = dotted",
-   "maxLong": 0,
-   "tickGap": 65,
-   "per": "host:0/65 guest1:0/62"
-  },
-  {
-   "page": "host",
-   "label": "setting-selection-outline-type Dotted Solid = solid",
-   "maxLong": 0,
-   "tickGap": 83,
-   "per": "host:0/61 guest1:0/83"
-  },
-  {
-   "page": "host",
-   "label": "setting-selection-outline-see-through (toggle)",
-   "maxLong": 0,
-   "tickGap": 74,
-   "per": "host:0/74 guest1:0/63"
-  },
-  {
-   "page": "host",
-   "label": "setting-selection-outline-see-through (toggle back)",
-   "maxLong": 0,
-   "tickGap": 66,
-   "per": "host:0/66 guest1:0/60"
-  },
-  {
-   "page": "host",
-   "label": "setting-gfx-aa OffFXAAMSAAMSAA + FXAA = off",
-   "maxLong": 0,
-   "tickGap": 71,
-   "per": "host:0/71 guest1:0/61"
-  },
-  {
-   "page": "host",
-   "label": "setting-gfx-aa OffFXAAMSAAMSAA + FXAA = fxaa",
-   "maxLong": 0,
-   "tickGap": 65,
-   "per": "host:0/65 guest1:0/63"
-  },
-  {
-   "page": "host",
-   "label": "setting-gfx-aa OffFXAAMSAAMSAA + FXAA = msaa",
-   "maxLong": 293,
-   "tickGap": 298,
-   "per": "host:0/65 guest1:293/298"
-  },
-  {
-   "page": "host",
-   "label": "setting-gfx-aa OffFXAAMSAAMSAA + FXAA = msaa_fxaa",
-   "maxLong": 0,
-   "tickGap": 73,
-   "per": "host:0/65 guest1:0/73"
-  },
-  {
-   "page": "host",
-   "label": "setting-gfx-ao OffLow (half res)High (full res) = off",
-   "maxLong": 0,
-   "tickGap": 78,
-   "per": "host:0/78 guest1:0/72"
-  },
-  {
-   "page": "host",
-   "label": "setting-gfx-ao OffLow (half res)High (full res) = low",
-   "maxLong": 263,
-   "tickGap": 281,
-   "per": "host:0/66 guest1:263/281"
-  },
-  {
-   "page": "host",
-   "label": "setting-gfx-ao OffLow (half res)High (full res) = high",
-   "maxLong": 604,
-   "tickGap": 634,
-   "per": "host:0/77 guest1:604/634"
-  },
-  {
-   "page": "host",
-   "label": "setting-gfx-outline (toggle)",
-   "maxLong": 0,
-   "tickGap": 667,
-   "per": "host:0/63 guest1:0/667"
-  },
-  {
-   "page": "host",
-   "label": "setting-gfx-outline (toggle back)",
-   "maxLong": 0,
-   "tickGap": 61,
-   "per": "host:0/61 guest1:0/60"
-  },
-  {
-   "page": "host",
-   "label": "setting-gfx-bloom (toggle)",
-   "maxLong": 0,
-   "tickGap": 101,
-   "per": "host:0/101 guest1:0/59"
-  },
-  {
-   "page": "host",
-   "label": "setting-gfx-bloom (toggle back)",
-   "maxLong": 0,
-   "tickGap": 71,
-   "per": "host:0/64 guest1:0/71"
-  },
-  {
-   "page": "host",
-   "label": "setting-gfx-grade (toggle)",
-   "maxLong": 0,
-   "tickGap": 71,
-   "per": "host:0/66 guest1:0/71"
-  },
-  {
-   "page": "host",
-   "label": "setting-gfx-grade (toggle back)",
-   "maxLong": 0,
-   "tickGap": 65,
-   "per": "host:0/55 guest1:0/65"
-  },
-  {
-   "page": "host",
-   "label": "setting-gfx-sharpen OffLowMediumHigh = false",
-   "maxLong": 0,
-   "tickGap": 67,
-   "per": "host:0/64 guest1:0/67"
-  },
-  {
-   "page": "host",
-   "label": "setting-gfx-sharpen OffLowMediumHigh = low",
-   "maxLong": 0,
-   "tickGap": 71,
-   "per": "host:0/71 guest1:0/58"
-  },
-  {
-   "page": "host",
-   "label": "setting-gfx-sharpen OffLowMediumHigh = true",
-   "maxLong": 0,
-   "tickGap": 71,
-   "per": "host:0/71 guest1:0/59"
-  },
-  {
-   "page": "host",
-   "label": "setting-gfx-sharpen OffLowMediumHigh = high",
-   "maxLong": 0,
-   "tickGap": 65,
-   "per": "host:0/65 guest1:0/62"
-  },
-  {
-   "page": "host",
-   "label": "setting-render-max-height 720p900p1080p1440p2160p (4K)Native (no c = 720",
-   "maxLong": 0,
-   "tickGap": 84,
-   "per": "host:0/84 guest1:0/67"
-  },
-  {
-   "page": "host",
-   "label": "setting-render-max-height 720p900p1080p1440p2160p (4K)Native (no c = 900",
-   "maxLong": 0,
-   "tickGap": 66,
-   "per": "host:0/66 guest1:0/60"
-  },
-  {
-   "page": "host",
-   "label": "setting-render-max-height 720p900p1080p1440p2160p (4K)Native (no c = 1080",
-   "maxLong": 0,
-   "tickGap": 71,
-   "per": "host:0/62 guest1:0/71"
-  },
-  {
-   "page": "host",
-   "label": "setting-render-max-height 720p900p1080p1440p2160p (4K)Native (no c = 1440",
    "maxLong": 0,
    "tickGap": 76,
    "per": "host:0/65 guest1:0/76"
   },
   {
    "page": "host",
-   "label": "setting-render-max-height 720p900p1080p1440p2160p (4K)Native (no c = 2160",
+   "label": "Use shared link",
+   "maxLong": 391,
+   "tickGap": 637,
+   "per": "host:0/68 guest1:391/637"
+  },
+  {
+   "page": "host",
+   "label": "jukebox-close ✕ Close music settings",
    "maxLong": 0,
-   "tickGap": 67,
-   "per": "host:0/67 guest1:0/58"
+   "tickGap": 751,
+   "per": "host:0/86 guest1:0/751"
   },
   {
    "page": "host",
-   "label": "setting-gfx-resolution 100%85%75%67%50% = 1",
-   "maxLong": 0,
-   "tickGap": 73,
-   "per": "host:0/73 guest1:0/57"
-  },
-  {
-   "page": "host",
-   "label": "setting-gfx-resolution 100%85%75%67%50% = 0.85",
-   "maxLong": 0,
-   "tickGap": 487,
-   "per": "host:0/66 guest1:0/487"
-  },
-  {
-   "page": "host",
-   "label": "setting-gfx-resolution 100%85%75%67%50% = 0.75",
-   "maxLong": 0,
-   "tickGap": 681,
-   "per": "host:0/73 guest1:0/681"
-  },
-  {
-   "page": "host",
-   "label": "setting-gfx-resolution 100%85%75%67%50% = 0.67",
-   "maxLong": 361,
-   "tickGap": 369,
-   "per": "host:0/65 guest1:361/369"
-  },
-  {
-   "page": "host",
-   "label": "setting-gfx-resolution 100%85%75%67%50% = 0.5",
-   "maxLong": 0,
-   "tickGap": 67,
-   "per": "host:0/65 guest1:0/67"
-  },
-  {
-   "page": "host",
-   "label": "setting-fps-target Auto (60 Hz)3050607275901001201441651802 = auto",
-   "maxLong": 0,
-   "tickGap": 92,
-   "per": "host:0/92 guest1:0/82"
-  },
-  {
-   "page": "host",
-   "label": "setting-fps-target Auto (60 Hz)3050607275901001201441651802 = 30",
-   "maxLong": 0,
-   "tickGap": 68,
-   "per": "host:0/60 guest1:0/68"
-  },
-  {
-   "page": "host",
-   "label": "setting-fps-target Auto (60 Hz)3050607275901001201441651802 = 50",
-   "maxLong": 0,
-   "tickGap": 387,
-   "per": "host:0/61 guest1:0/387"
-  },
-  {
-   "page": "host",
-   "label": "setting-fps-target Auto (60 Hz)3050607275901001201441651802 = 60",
-   "maxLong": 0,
-   "tickGap": 65,
-   "per": "host:0/65 guest1:0/61"
-  },
-  {
-   "page": "host",
-   "label": "setting-fps-target Auto (60 Hz)3050607275901001201441651802 = 72",
-   "maxLong": 0,
-   "tickGap": 79,
-   "per": "host:0/66 guest1:0/79"
-  },
-  {
-   "page": "host",
-   "label": "setting-camera-slide (toggle)",
-   "maxLong": 0,
-   "tickGap": 68,
-   "per": "host:0/68 guest1:0/60"
-  },
-  {
-   "page": "host",
-   "label": "setting-camera-slide (toggle back)",
-   "maxLong": 0,
-   "tickGap": 67,
-   "per": "host:0/65 guest1:0/67"
-  },
-  {
-   "page": "host",
-   "label": "setting-pixel-snap (toggle)",
+   "label": "btn-view-2d 2D 2D view (Space: team colours, hold Space: 3D)",
    "maxLong": 0,
    "tickGap": 70,
-   "per": "host:0/70 guest1:0/67"
+   "per": "host:0/70 guest1:0/62"
   },
   {
    "page": "host",
-   "label": "setting-pixel-snap (toggle back)",
+   "label": "btn-view-2d5 2.5D 2D view in team colours only (Space)",
    "maxLong": 0,
-   "tickGap": 74,
-   "per": "host:0/74 guest1:0/69"
+   "tickGap": 72,
+   "per": "host:0/72 guest1:0/64"
   },
   {
    "page": "host",
-   "label": "Gameplay",
+   "label": "btn-view-3d 3D 3D view (Space: team colours, hold Space: 2D)",
+   "maxLong": 592,
+   "tickGap": 611,
+   "per": "host:0/63 guest1:592/611"
+  },
+  {
+   "page": "host",
+   "label": "btn-view-3d 3D",
    "maxLong": 0,
-   "tickGap": 88,
-   "per": "host:0/75 guest1:0/88"
+   "tickGap": 104,
+   "per": "host:0/104 guest1:0/68"
   },
   {
    "page": "host",
-   "label": "Effects",
+   "label": "btn-view-3d5 3.5D 3D view in team colours only (Space)",
    "maxLong": 0,
-   "tickGap": 78,
-   "per": "host:0/64 guest1:0/78"
+   "tickGap": 124,
+   "per": "host:0/64 guest1:0/124"
   },
   {
    "page": "host",
-   "label": "Objectives",
-   "maxLong": 0,
-   "tickGap": 66,
-   "per": "host:0/66 guest1:0/63"
+   "label": "btn-default-build 🔨 New: ON",
+   "maxLong": 152,
+   "tickGap": 197,
+   "per": "host:0/67 guest1:152/197"
   },
   {
    "page": "host",
-   "label": "btn-help-close Close",
-   "maxLong": 0,
-   "tickGap": 78,
-   "per": "host:0/78 guest1:0/66"
+   "label": "btn-default-build 🔨 New: OFF",
+   "maxLong": 150,
+   "tickGap": 179,
+   "per": "host:0/71 guest1:150/179"
   },
   {
    "page": "host",
-   "label": "btn-minimap ▼",
-   "maxLong": 0,
-   "tickGap": 94,
-   "per": "host:0/67 guest1:0/94"
-  },
-  {
-   "page": "host",
-   "label": "btn-minimap ▲",
-   "maxLong": 0,
-   "tickGap": 99,
-   "per": "host:0/65 guest1:0/99"
-  },
-  {
-   "page": "host",
-   "label": "⚡ Draining 💀 into energy (click to toggle; both: half each)",
-   "maxLong": 0,
-   "tickGap": 67,
-   "per": "host:0/66 guest1:0/67"
-  },
-  {
-   "page": "host",
-   "label": "⚡",
-   "maxLong": 0,
-   "tickGap": 516,
-   "per": "host:0/68 guest1:0/516"
-  },
-  {
-   "page": "host",
-   "label": "1 Group 1: empty",
-   "maxLong": 0,
-   "tickGap": 73,
-   "per": "host:0/65 guest1:0/73"
-  },
-  {
-   "page": "host",
-   "label": "1",
-   "maxLong": 0,
-   "tickGap": 83,
-   "per": "host:0/83 guest1:0/73"
-  },
-  {
-   "page": "host",
-   "label": "2 Group 2: empty",
-   "maxLong": 0,
-   "tickGap": 66,
-   "per": "host:0/66 guest1:0/63"
-  },
-  {
-   "page": "host",
-   "label": "2",
-   "maxLong": 0,
-   "tickGap": 79,
-   "per": "host:0/79 guest1:0/65"
-  },
-  {
-   "page": "host",
-   "label": "3 Group 3: empty",
-   "maxLong": 394,
-   "tickGap": 422,
-   "per": "host:0/75 guest1:394/422"
-  },
-  {
-   "page": "host",
-   "label": "4 Group 4: empty",
-   "maxLong": 0,
-   "tickGap": 67,
-   "per": "host:0/64 guest1:0/67"
-  },
-  {
-   "page": "host",
-   "label": "4",
-   "maxLong": 0,
-   "tickGap": 76,
-   "per": "host:0/76 guest1:0/73"
-  },
-  {
-   "page": "host",
-   "label": "5 Group 5: empty",
-   "maxLong": 0,
-   "tickGap": 67,
-   "per": "host:0/66 guest1:0/67"
-  },
-  {
-   "page": "host",
-   "label": "5",
-   "maxLong": 223,
-   "tickGap": 248,
-   "per": "host:0/70 guest1:223/248"
-  },
-  {
-   "page": "host",
-   "label": "6 Group 6: empty",
-   "maxLong": 368,
-   "tickGap": 396,
-   "per": "host:0/74 guest1:368/396"
-  },
-  {
-   "page": "host",
-   "label": "6",
-   "maxLong": 0,
-   "tickGap": 70,
-   "per": "host:0/65 guest1:0/70"
-  },
-  {
-   "page": "host",
-   "label": "7 Group 7: empty",
-   "maxLong": 0,
-   "tickGap": 65,
-   "per": "host:0/64 guest1:0/65"
-  },
-  {
-   "page": "host",
-   "label": "7",
-   "maxLong": 384,
-   "tickGap": 432,
-   "per": "host:0/75 guest1:384/432"
-  },
-  {
-   "page": "host",
-   "label": "8 Group 8: empty",
-   "maxLong": 0,
-   "tickGap": 558,
-   "per": "host:0/83 guest1:0/558"
-  },
-  {
-   "page": "host",
-   "label": "8",
-   "maxLong": 0,
-   "tickGap": 71,
-   "per": "host:0/71 guest1:0/66"
-  },
-  {
-   "page": "host",
-   "label": "9 Group 9: empty",
-   "maxLong": 0,
-   "tickGap": 66,
-   "per": "host:0/66 guest1:0/65"
-  },
-  {
-   "page": "host",
-   "label": "9",
-   "maxLong": 0,
-   "tickGap": 76,
-   "per": "host:0/76 guest1:0/66"
-  },
-  {
-   "page": "host",
-   "label": "R Popup group R: empty",
-   "maxLong": 0,
-   "tickGap": 67,
-   "per": "host:0/64 guest1:0/67"
-  },
-  {
-   "page": "host",
-   "label": "R",
-   "maxLong": 0,
-   "tickGap": 66,
-   "per": "host:0/66 guest1:0/65"
-  },
-  {
-   "page": "host",
-   "label": "T Popup group T: empty",
+   "label": "btn-default-auto-upgrade L+New: ON",
    "maxLong": 0,
    "tickGap": 65,
    "per": "host:0/65 guest1:0/65"
   },
   {
    "page": "host",
-   "label": "T",
+   "label": "btn-default-auto-upgrade L+New: OFF",
    "maxLong": 0,
-   "tickGap": 76,
-   "per": "host:0/76 guest1:0/66"
+   "tickGap": 69,
+   "per": "host:0/69 guest1:0/69"
   },
   {
    "page": "host",
-   "label": "Y Popup group Y: empty",
-   "maxLong": 608,
-   "tickGap": 623,
-   "per": "host:0/105 guest1:608/623"
-  },
-  {
-   "page": "host",
-   "label": "Y",
+   "label": "btn-help ⚙ Controls & settings",
    "maxLong": 0,
-   "tickGap": 80,
-   "per": "host:0/80 guest1:0/66"
+   "tickGap": 69,
+   "per": "host:0/57 guest1:0/69"
   },
   {
    "page": "host",
-   "label": "U Popup group U: empty",
+   "label": "Keybinds",
    "maxLong": 0,
-   "tickGap": 73,
-   "per": "host:0/66 guest1:0/73"
+   "tickGap": 796,
+   "per": "host:0/65 guest1:0/796"
   },
   {
    "page": "host",
-   "label": "U",
+   "label": "Settings",
    "maxLong": 0,
-   "tickGap": 75,
-   "per": "host:0/62 guest1:0/75"
+   "tickGap": 79,
+   "per": "host:0/69 guest1:0/79"
   },
   {
    "page": "host",
-   "label": "I Popup group I: empty",
+   "label": "btn-show-statsmap Open JSON",
    "maxLong": 0,
    "tickGap": 78,
-   "per": "host:0/78 guest1:0/60"
+   "per": "host:0/69 guest1:0/78"
   },
   {
    "page": "host",
-   "label": "I",
+   "label": "btn-refresh-statsmap Refresh",
    "maxLong": 0,
-   "tickGap": 64,
-   "per": "host:0/60 guest1:0/64"
+   "tickGap": 84,
+   "per": "host:0/68 guest1:0/84"
   },
   {
    "page": "host",
-   "label": "O Popup group O: empty",
-   "maxLong": 0,
-   "tickGap": 69,
-   "per": "host:0/61 guest1:0/69"
+   "label": "statsmap-key unit/normunit/fastunit/tankunit/bossunit Stats map entry = unit/norm",
+   "maxLong": 227,
+   "tickGap": 235,
+   "per": "host:0/63 guest1:227/235"
   },
   {
    "page": "host",
-   "label": "O",
-   "maxLong": 0,
-   "tickGap": 530,
-   "per": "host:0/64 guest1:0/530"
-  },
-  {
-   "page": "host",
-   "label": "P Popup group P: empty",
-   "maxLong": 0,
-   "tickGap": 69,
-   "per": "host:0/69 guest1:0/65"
-  },
-  {
-   "page": "host",
-   "label": "P",
-   "maxLong": 0,
-   "tickGap": 391,
-   "per": "host:0/61 guest1:0/391"
-  },
-  {
-   "page": "host",
-   "label": "▸ Expand ⚡/ s",
-   "maxLong": 160,
-   "tickGap": 165,
-   "per": "host:0/59 guest1:160/165"
-  },
-  {
-   "page": "host",
-   "label": "▾",
-   "maxLong": 0,
-   "tickGap": 90,
-   "per": "host:0/66 guest1:0/90"
-  },
-  {
-   "page": "host",
-   "label": "▸",
+   "label": "statsmap-key unit/normunit/fastunit/tankunit/bossunit Stats map entry = unit/fast",
    "maxLong": 0,
    "tickGap": 70,
-   "per": "host:0/70 guest1:0/53"
+   "per": "host:0/70 guest1:0/70"
   },
   {
    "page": "host",
-   "label": "Select all ⚡ Collector",
+   "label": "statsmap-key unit/normunit/fastunit/tankunit/bossunit Stats map entry = unit/tank",
    "maxLong": 0,
-   "tickGap": 70,
-   "per": "host:0/70 guest1:0/68"
+   "tickGap": 77,
+   "per": "host:0/66 guest1:0/77"
   },
   {
    "page": "host",
-   "label": "Select all Salvager",
+   "label": "statsmap-key unit/normunit/fastunit/tankunit/bossunit Stats map entry = unit/boss",
+   "maxLong": 0,
+   "tickGap": 69,
+   "per": "host:0/69 guest1:0/68"
+  },
+  {
+   "page": "host",
+   "label": "statsmap-key unit/normunit/fastunit/tankunit/bossunit Stats map entry = unit/flying",
+   "maxLong": 0,
+   "tickGap": 68,
+   "per": "host:0/65 guest1:0/68"
+  },
+  {
+   "page": "host",
+   "label": "btn-statsmap-close Close",
+   "maxLong": 366,
+   "tickGap": 372,
+   "per": "host:0/65 guest1:366/372"
+  },
+  {
+   "page": "host",
+   "label": "btn-level-visibility EverythingBuildingsOff = 0",
+   "maxLong": 0,
+   "tickGap": 110,
+   "per": "host:0/76 guest1:0/110"
+  },
+  {
+   "page": "host",
+   "label": "btn-level-visibility EverythingBuildingsOff = 1",
    "maxLong": 0,
    "tickGap": 73,
    "per": "host:0/73 guest1:0/68"
   },
   {
    "page": "host",
-   "label": "Select all Researcher",
+   "label": "btn-level-visibility EverythingBuildingsOff = 2",
    "maxLong": 0,
-   "tickGap": 115,
-   "per": "host:0/77 guest1:0/115"
+   "tickGap": 80,
+   "per": "host:0/80 guest1:0/73"
   },
   {
    "page": "host",
-   "label": "P Open research popup for this subgroup",
+   "label": "btn-render-range NoneTurretsUnitsTurrets + unitsBuildings = 2",
+   "maxLong": 0,
+   "tickGap": 66,
+   "per": "host:0/66 guest1:0/59"
+  },
+  {
+   "page": "host",
+   "label": "btn-render-range NoneTurretsUnitsTurrets + unitsBuildings = 0",
+   "maxLong": 0,
+   "tickGap": 66,
+   "per": "host:0/66 guest1:0/58"
+  },
+  {
+   "page": "host",
+   "label": "btn-render-range NoneTurretsUnitsTurrets + unitsBuildings = 4",
+   "maxLong": 0,
+   "tickGap": 69,
+   "per": "host:0/69 guest1:0/69"
+  },
+  {
+   "page": "host",
+   "label": "btn-render-range NoneTurretsUnitsTurrets + unitsBuildings = 1",
+   "maxLong": 0,
+   "tickGap": 681,
+   "per": "host:0/69 guest1:0/681"
+  },
+  {
+   "page": "host",
+   "label": "btn-render-range NoneTurretsUnitsTurrets + unitsBuildings = 5",
+   "maxLong": 0,
+   "tickGap": 644,
+   "per": "host:0/65 guest1:0/644"
+  },
+  {
+   "page": "host",
+   "label": "setting-range-team Selected thingsAll team things = selected",
+   "maxLong": 0,
+   "tickGap": 338,
+   "per": "host:0/69 guest1:0/338"
+  },
+  {
+   "page": "host",
+   "label": "setting-range-team Selected thingsAll team things = team",
+   "maxLong": 0,
+   "tickGap": 70,
+   "per": "host:0/70 guest1:0/60"
+  },
+  {
+   "page": "host",
+   "label": "setting-range-through Behind objectsThrough objects = false",
+   "maxLong": 344,
+   "tickGap": 375,
+   "per": "host:0/65 guest1:344/375"
+  },
+  {
+   "page": "host",
+   "label": "setting-range-through Behind objectsThrough objects = true",
+   "maxLong": 0,
+   "tickGap": 75,
+   "per": "host:0/75 guest1:0/69"
+  },
+  {
+   "page": "host",
+   "label": "setting-gold-mine-text (toggle)",
+   "maxLong": 0,
+   "tickGap": 68,
+   "per": "host:0/61 guest1:0/68"
+  },
+  {
+   "page": "host",
+   "label": "setting-gold-mine-text (toggle back)",
+   "maxLong": 0,
+   "tickGap": 68,
+   "per": "host:0/60 guest1:0/68"
+  },
+  {
+   "page": "host",
+   "label": "setting-rally-line-type Dotted Solid = dotted",
+   "maxLong": 0,
+   "tickGap": 67,
+   "per": "host:0/67 guest1:0/59"
+  },
+  {
+   "page": "host",
+   "label": "setting-rally-line-type Dotted Solid = solid",
+   "maxLong": 471,
+   "tickGap": 477,
+   "per": "host:0/66 guest1:471/477"
+  },
+  {
+   "page": "host",
+   "label": "setting-show-rally-lines Buildings Bu = buildings",
+   "maxLong": 0,
+   "tickGap": 69,
+   "per": "host:0/69 guest1:0/60"
+  },
+  {
+   "page": "host",
+   "label": "setting-show-rally-lines Buildings Bu = buildings_units",
+   "maxLong": 0,
+   "tickGap": 65,
+   "per": "host:0/65 guest1:0/60"
+  },
+  {
+   "page": "host",
+   "label": "setting-show-rally-lines Buildings Bu = none",
+   "maxLong": 0,
+   "tickGap": 61,
+   "per": "host:0/61 guest1:0/58"
+  },
+  {
+   "page": "host",
+   "label": "setting-show-selection-outlines All Units = buildings_units",
+   "maxLong": 0,
+   "tickGap": 64,
+   "per": "host:0/60 guest1:0/64"
+  },
+  {
+   "page": "host",
+   "label": "setting-show-selection-outlines All Units = units",
+   "maxLong": 0,
+   "tickGap": 642,
+   "per": "host:0/65 guest1:0/642"
+  },
+  {
+   "page": "host",
+   "label": "setting-show-selection-outlines All Units = none",
+   "maxLong": 0,
+   "tickGap": 72,
+   "per": "host:0/64 guest1:0/72"
+  },
+  {
+   "page": "host",
+   "label": "setting-selection-outline-type Dotted Solid = dotted",
+   "maxLong": 0,
+   "tickGap": 70,
+   "per": "host:0/67 guest1:0/70"
+  },
+  {
+   "page": "host",
+   "label": "setting-selection-outline-type Dotted Solid = solid",
+   "maxLong": 0,
+   "tickGap": 70,
+   "per": "host:0/70 guest1:0/64"
+  },
+  {
+   "page": "host",
+   "label": "setting-selection-outline-see-through (toggle)",
+   "maxLong": 0,
+   "tickGap": 83,
+   "per": "host:0/83 guest1:0/65"
+  },
+  {
+   "page": "host",
+   "label": "setting-selection-outline-see-through (toggle back)",
+   "maxLong": 0,
+   "tickGap": 73,
+   "per": "host:0/66 guest1:0/73"
+  },
+  {
+   "page": "host",
+   "label": "setting-gfx-aa OffFXAAMSAAMSAA + FXAA = off",
    "maxLong": 0,
    "tickGap": 71,
-   "per": "host:0/71 guest1:0/70"
+   "per": "host:0/71 guest1:0/67"
   },
   {
    "page": "host",
-   "label": "M Open level/research matrix",
+   "label": "setting-gfx-aa OffFXAAMSAAMSAA + FXAA = fxaa",
+   "maxLong": 0,
+   "tickGap": 79,
+   "per": "host:0/79 guest1:0/66"
+  },
+  {
+   "page": "host",
+   "label": "setting-gfx-aa OffFXAAMSAAMSAA + FXAA = msaa",
+   "maxLong": 421,
+   "tickGap": 465,
+   "per": "host:0/62 guest1:421/465"
+  },
+  {
+   "page": "host",
+   "label": "setting-gfx-aa OffFXAAMSAAMSAA + FXAA = msaa_fxaa",
    "maxLong": 0,
    "tickGap": 69,
    "per": "host:0/69 guest1:0/68"
   },
   {
    "page": "host",
-   "label": "btn-research-matrix-close Close",
+   "label": "setting-gfx-ao OffLow (half res)High (full res) = off",
    "maxLong": 0,
-   "tickGap": 68,
-   "per": "host:0/68 guest1:0/67"
+   "tickGap": 66,
+   "per": "host:0/66 guest1:0/60"
   },
   {
    "page": "host",
-   "label": "★ Draining 💀 into ★ (click to toggle; both: half each)",
-   "maxLong": 514,
-   "tickGap": 571,
-   "per": "host:0/61 guest1:514/571"
-  },
-  {
-   "page": "host",
-   "label": "★ Not draining 💀 into ★ (click to toggle; both: half each)",
+   "label": "setting-gfx-ao OffLow (half res)High (full res) = low",
    "maxLong": 0,
-   "tickGap": 71,
-   "per": "host:0/71 guest1:0/66"
+   "tickGap": 66,
+   "per": "host:0/66 guest1:0/66"
   },
   {
    "page": "host",
-   "label": "★",
+   "label": "setting-gfx-ao OffLow (half res)High (full res) = high",
+   "maxLong": 0,
+   "tickGap": 66,
+   "per": "host:0/65 guest1:0/66"
+  },
+  {
+   "page": "host",
+   "label": "setting-gfx-outline (toggle)",
+   "maxLong": 0,
+   "tickGap": 78,
+   "per": "host:0/78 guest1:0/74"
+  },
+  {
+   "page": "host",
+   "label": "setting-gfx-outline (toggle back)",
+   "maxLong": 0,
+   "tickGap": 80,
+   "per": "host:0/64 guest1:0/80"
+  },
+  {
+   "page": "host",
+   "label": "setting-gfx-bloom (toggle)",
+   "maxLong": 0,
+   "tickGap": 558,
+   "per": "host:0/66 guest1:0/558"
+  },
+  {
+   "page": "host",
+   "label": "setting-gfx-bloom (toggle back)",
+   "maxLong": 0,
+   "tickGap": 73,
+   "per": "host:0/60 guest1:0/73"
+  },
+  {
+   "page": "host",
+   "label": "setting-gfx-grade (toggle)",
+   "maxLong": 173,
+   "tickGap": 200,
+   "per": "host:0/65 guest1:173/200"
+  },
+  {
+   "page": "host",
+   "label": "setting-gfx-grade (toggle back)",
+   "maxLong": 0,
+   "tickGap": 67,
+   "per": "host:0/67 guest1:0/67"
+  },
+  {
+   "page": "host",
+   "label": "setting-gfx-sharpen OffLowMediumHigh = false",
+   "maxLong": 0,
+   "tickGap": 66,
+   "per": "host:0/66 guest1:0/66"
+  },
+  {
+   "page": "host",
+   "label": "setting-gfx-sharpen OffLowMediumHigh = low",
    "maxLong": 0,
    "tickGap": 77,
-   "per": "host:0/77 guest1:0/68"
+   "per": "host:0/77 guest1:0/67"
   },
   {
    "page": "host",
-   "label": "key h",
-   "maxLong": 434,
-   "tickGap": 472,
-   "per": "host:0/65 guest1:434/472"
+   "label": "setting-gfx-sharpen OffLowMediumHigh = true",
+   "maxLong": 0,
+   "tickGap": 64,
+   "per": "host:0/64 guest1:0/58"
   },
   {
    "page": "host",
-   "label": "key Escape",
+   "label": "setting-gfx-sharpen OffLowMediumHigh = high",
+   "maxLong": 0,
+   "tickGap": 66,
+   "per": "host:0/66 guest1:0/64"
+  },
+  {
+   "page": "host",
+   "label": "setting-render-max-height 720p900p1080p1440p2160p (4K)Native (no c = 720",
+   "maxLong": 0,
+   "tickGap": 64,
+   "per": "host:0/64 guest1:0/64"
+  },
+  {
+   "page": "host",
+   "label": "setting-render-max-height 720p900p1080p1440p2160p (4K)Native (no c = 900",
+   "maxLong": 0,
+   "tickGap": 61,
+   "per": "host:0/61 guest1:0/59"
+  },
+  {
+   "page": "host",
+   "label": "setting-render-max-height 720p900p1080p1440p2160p (4K)Native (no c = 1080",
+   "maxLong": 0,
+   "tickGap": 79,
+   "per": "host:0/66 guest1:0/79"
+  },
+  {
+   "page": "host",
+   "label": "setting-render-max-height 720p900p1080p1440p2160p (4K)Native (no c = 1440",
+   "maxLong": 0,
+   "tickGap": 64,
+   "per": "host:0/60 guest1:0/64"
+  },
+  {
+   "page": "host",
+   "label": "setting-render-max-height 720p900p1080p1440p2160p (4K)Native (no c = 2160",
+   "maxLong": 464,
+   "tickGap": 506,
+   "per": "host:0/71 guest1:464/506"
+  },
+  {
+   "page": "host",
+   "label": "setting-gfx-resolution 100%85%75%67%50% = 1",
+   "maxLong": 0,
+   "tickGap": 66,
+   "per": "host:0/66 guest1:0/65"
+  },
+  {
+   "page": "host",
+   "label": "setting-gfx-resolution 100%85%75%67%50% = 0.85",
+   "maxLong": 0,
+   "tickGap": 71,
+   "per": "host:0/69 guest1:0/71"
+  },
+  {
+   "page": "host",
+   "label": "setting-gfx-resolution 100%85%75%67%50% = 0.75",
+   "maxLong": 0,
+   "tickGap": 69,
+   "per": "host:0/69 guest1:0/66"
+  },
+  {
+   "page": "host",
+   "label": "setting-gfx-resolution 100%85%75%67%50% = 0.67",
+   "maxLong": 0,
+   "tickGap": 75,
+   "per": "host:0/67 guest1:0/75"
+  },
+  {
+   "page": "host",
+   "label": "setting-gfx-resolution 100%85%75%67%50% = 0.5",
+   "maxLong": 0,
+   "tickGap": 65,
+   "per": "host:0/65 guest1:0/60"
+  },
+  {
+   "page": "host",
+   "label": "setting-fps-target Auto (60 Hz)3050607275901001201441651802 = auto",
+   "maxLong": 0,
+   "tickGap": 92,
+   "per": "host:0/92 guest1:0/66"
+  },
+  {
+   "page": "host",
+   "label": "setting-fps-target Auto (60 Hz)3050607275901001201441651802 = 30",
+   "maxLong": 0,
+   "tickGap": 81,
+   "per": "host:0/66 guest1:0/81"
+  },
+  {
+   "page": "host",
+   "label": "setting-fps-target Auto (60 Hz)3050607275901001201441651802 = 50",
+   "maxLong": 0,
+   "tickGap": 86,
+   "per": "host:0/65 guest1:0/86"
+  },
+  {
+   "page": "host",
+   "label": "setting-fps-target Auto (60 Hz)3050607275901001201441651802 = 60",
+   "maxLong": 0,
+   "tickGap": 67,
+   "per": "host:0/61 guest1:0/67"
+  },
+  {
+   "page": "host",
+   "label": "setting-fps-target Auto (60 Hz)3050607275901001201441651802 = 72",
    "maxLong": 0,
    "tickGap": 70,
    "per": "host:0/65 guest1:0/70"
   },
   {
    "page": "host",
-   "label": "key Tab",
+   "label": "setting-camera-slide (toggle)",
    "maxLong": 0,
-   "tickGap": 279,
-   "per": "host:0/66 guest1:0/279"
+   "tickGap": 72,
+   "per": "host:0/72 guest1:0/62"
   },
   {
    "page": "host",
-   "label": "key m",
-   "maxLong": 0,
-   "tickGap": 87,
-   "per": "host:0/65 guest1:0/87"
-  },
-  {
-   "page": "host",
-   "label": "key g",
-   "maxLong": 0,
-   "tickGap": 87,
-   "per": "host:0/65 guest1:0/87"
-  },
-  {
-   "page": "host",
-   "label": "key 1",
-   "maxLong": 0,
-   "tickGap": 781,
-   "per": "host:0/65 guest1:0/781"
-  },
-  {
-   "page": "host",
-   "label": "key Control+1",
-   "maxLong": 0,
-   "tickGap": 128,
-   "per": "host:0/128 guest1:0/66"
-  },
-  {
-   "page": "host",
-   "label": "key 1",
-   "maxLong": 0,
-   "tickGap": 99,
-   "per": "host:0/99 guest1:0/79"
-  },
-  {
-   "page": "host",
-   "label": "key Escape",
-   "maxLong": 0,
-   "tickGap": 68,
-   "per": "host:0/65 guest1:0/68"
-  },
-  {
-   "page": "host",
-   "label": "key s",
-   "maxLong": 0,
-   "tickGap": 135,
-   "per": "host:0/135 guest1:0/86"
-  },
-  {
-   "page": "host",
-   "label": "key a",
-   "maxLong": 0,
-   "tickGap": 94,
-   "per": "host:0/94 guest1:0/72"
-  },
-  {
-   "page": "host",
-   "label": "key Delete",
-   "maxLong": 0,
-   "tickGap": 121,
-   "per": "host:0/121 guest1:0/68"
-  },
-  {
-   "page": "host",
-   "label": "key Escape",
-   "maxLong": 0,
-   "tickGap": 649,
-   "per": "host:0/76 guest1:0/649"
-  },
-  {
-   "page": "host",
-   "label": "view 3d",
-   "maxLong": 0,
-   "tickGap": 66,
-   "per": "host:0/65 guest1:0/66"
-  },
-  {
-   "page": "host",
-   "label": "view 2d",
-   "maxLong": 0,
-   "tickGap": 82,
-   "per": "host:0/62 guest1:0/82"
-  },
-  {
-   "page": "guest1",
-   "label": "camera-speed Camera movement speed (range)",
-   "maxLong": 0,
-   "tickGap": 81,
-   "per": "host:0/65 guest1:0/81"
-  },
-  {
-   "page": "guest1",
-   "label": "brightness Brightness (range)",
-   "maxLong": 0,
-   "tickGap": 100,
-   "per": "host:0/66 guest1:0/100"
-  },
-  {
-   "page": "guest1",
-   "label": "ui-zoom Zoom (range)",
-   "maxLong": 110,
-   "tickGap": 162,
-   "per": "host:0/66 guest1:110/162"
-  },
-  {
-   "page": "guest1",
-   "label": "jukebox-open ♫ Open music and sound settings Music and sound",
-   "maxLong": 0,
-   "tickGap": 70,
-   "per": "host:0/66 guest1:0/70"
-  },
-  {
-   "page": "guest1",
-   "label": "jukebox-music (range)",
-   "maxLong": 0,
-   "tickGap": 69,
-   "per": "host:0/69 guest1:0/67"
-  },
-  {
-   "page": "guest1",
-   "label": "Use shared link",
-   "maxLong": 0,
-   "tickGap": 106,
-   "per": "host:0/60 guest1:0/106"
-  },
-  {
-   "page": "guest1",
-   "label": "jukebox-close ✕ Close music settings",
-   "maxLong": 0,
-   "tickGap": 590,
-   "per": "host:0/65 guest1:0/590"
-  },
-  {
-   "page": "guest1",
-   "label": "btn-view-2d 2D 2D view (Space: team colours, hold Space: 3D)",
-   "maxLong": 0,
-   "tickGap": 68,
-   "per": "host:0/65 guest1:0/68"
-  },
-  {
-   "page": "guest1",
-   "label": "btn-view-2d5 2.5D 2D view in team colours only (Space)",
-   "maxLong": 0,
-   "tickGap": 69,
-   "per": "host:0/69 guest1:0/68"
-  },
-  {
-   "page": "guest1",
-   "label": "btn-view-3d 3D 3D view (Space: team colours, hold Space: 2D)",
-   "maxLong": 0,
-   "tickGap": 73,
-   "per": "host:0/67 guest1:0/73"
-  },
-  {
-   "page": "guest1",
-   "label": "btn-view-3d 3D",
-   "maxLong": 0,
-   "tickGap": 80,
-   "per": "host:0/66 guest1:0/80"
-  },
-  {
-   "page": "guest1",
-   "label": "btn-view-3d5 3.5D 3D view in team colours only (Space)",
-   "maxLong": 0,
-   "tickGap": 84,
-   "per": "host:0/65 guest1:0/84"
-  },
-  {
-   "page": "guest1",
-   "label": "btn-default-build 🔨 New: ON",
-   "maxLong": 203,
-   "tickGap": 249,
-   "per": "host:0/66 guest1:203/249"
-  },
-  {
-   "page": "guest1",
-   "label": "btn-default-build 🔨 New: OFF",
-   "maxLong": 0,
-   "tickGap": 85,
-   "per": "host:0/66 guest1:0/85"
-  },
-  {
-   "page": "guest1",
-   "label": "btn-default-auto-upgrade L+New: ON",
-   "maxLong": 756,
-   "tickGap": 812,
-   "per": "host:0/73 guest1:756/812"
-  },
-  {
-   "page": "guest1",
-   "label": "btn-default-auto-upgrade L+New: OFF",
-   "maxLong": 0,
-   "tickGap": 65,
-   "per": "host:0/65 guest1:0/61"
-  },
-  {
-   "page": "guest1",
-   "label": "btn-help ⚙ Controls & settings",
-   "maxLong": 0,
-   "tickGap": 74,
-   "per": "host:0/65 guest1:0/74"
-  },
-  {
-   "page": "guest1",
-   "label": "Keybinds",
-   "maxLong": 0,
-   "tickGap": 61,
-   "per": "host:0/61 guest1:0/60"
-  },
-  {
-   "page": "guest1",
-   "label": "Settings",
-   "maxLong": 0,
-   "tickGap": 77,
-   "per": "host:0/66 guest1:0/77"
-  },
-  {
-   "page": "guest1",
-   "label": "btn-show-statsmap Open JSON",
+   "label": "setting-camera-slide (toggle back)",
    "maxLong": 0,
    "tickGap": 67,
-   "per": "host:0/60 guest1:0/67"
+   "per": "host:0/67 guest1:0/67"
   },
   {
-   "page": "guest1",
-   "label": "btn-refresh-statsmap Refresh",
-   "maxLong": 258,
-   "tickGap": 300,
-   "per": "host:0/66 guest1:258/300"
-  },
-  {
-   "page": "guest1",
-   "label": "statsmap-key unit/normunit/fastunit/tankunit/bossunit Stats map entry = unit/norm",
+   "page": "host",
+   "label": "setting-pixel-snap (toggle)",
    "maxLong": 0,
-   "tickGap": 502,
-   "per": "host:0/66 guest1:0/502"
+   "tickGap": 70,
+   "per": "host:0/70 guest1:0/67"
   },
   {
-   "page": "guest1",
-   "label": "statsmap-key unit/normunit/fastunit/tankunit/bossunit Stats map entry = unit/fast",
+   "page": "host",
+   "label": "setting-pixel-snap (toggle back)",
    "maxLong": 0,
-   "tickGap": 543,
-   "per": "host:0/67 guest1:0/543"
+   "tickGap": 67,
+   "per": "host:0/67 guest1:0/63"
   },
   {
-   "page": "guest1",
-   "label": "statsmap-key unit/normunit/fastunit/tankunit/bossunit Stats map entry = unit/tank",
-   "maxLong": 0,
-   "tickGap": 329,
-   "per": "host:0/59 guest1:0/329"
-  },
-  {
-   "page": "guest1",
-   "label": "statsmap-key unit/normunit/fastunit/tankunit/bossunit Stats map entry = unit/boss",
-   "maxLong": 0,
-   "tickGap": 66,
-   "per": "host:0/66 guest1:0/60"
-  },
-  {
-   "page": "guest1",
-   "label": "statsmap-key unit/normunit/fastunit/tankunit/bossunit Stats map entry = unit/flying",
-   "maxLong": 0,
-   "tickGap": 271,
-   "per": "host:0/65 guest1:0/271"
-  },
-  {
-   "page": "guest1",
-   "label": "btn-statsmap-close Close",
-   "maxLong": 477,
-   "tickGap": 524,
-   "per": "host:0/66 guest1:477/524"
-  },
-  {
-   "page": "guest1",
-   "label": "btn-level-visibility EverythingBuildingsOff = 0",
-   "maxLong": 215,
-   "tickGap": 231,
-   "per": "host:0/66 guest1:215/231"
-  },
-  {
-   "page": "guest1",
-   "label": "btn-level-visibility EverythingBuildingsOff = 1",
-   "maxLong": 0,
-   "tickGap": 66,
-   "per": "host:0/66 guest1:0/66"
-  },
-  {
-   "page": "guest1",
-   "label": "btn-level-visibility EverythingBuildingsOff = 2",
-   "maxLong": 0,
-   "tickGap": 77,
-   "per": "host:0/64 guest1:0/77"
-  },
-  {
-   "page": "guest1",
-   "label": "btn-render-range NoneTurretsUnitsTurrets + unitsBuildings = 2",
-   "maxLong": 166,
-   "tickGap": 219,
-   "per": "host:0/59 guest1:166/219"
-  },
-  {
-   "page": "guest1",
-   "label": "btn-render-range NoneTurretsUnitsTurrets + unitsBuildings = 0",
-   "maxLong": 0,
-   "tickGap": 66,
-   "per": "host:0/60 guest1:0/66"
-  },
-  {
-   "page": "guest1",
-   "label": "btn-render-range NoneTurretsUnitsTurrets + unitsBuildings = 4",
-   "maxLong": 0,
-   "tickGap": 603,
-   "per": "host:0/66 guest1:0/603"
-  },
-  {
-   "page": "guest1",
-   "label": "btn-render-range NoneTurretsUnitsTurrets + unitsBuildings = 1",
-   "maxLong": 0,
-   "tickGap": 650,
-   "per": "host:0/65 guest1:0/650"
-  },
-  {
-   "page": "guest1",
-   "label": "btn-render-range NoneTurretsUnitsTurrets + unitsBuildings = 5",
-   "maxLong": 0,
-   "tickGap": 66,
-   "per": "host:0/66 guest1:0/58"
-  },
-  {
-   "page": "guest1",
-   "label": "setting-range-team Selected thingsAll team things = selected",
-   "maxLong": 0,
-   "tickGap": 73,
-   "per": "host:0/66 guest1:0/73"
-  },
-  {
-   "page": "guest1",
-   "label": "setting-range-team Selected thingsAll team things = team",
-   "maxLong": 0,
-   "tickGap": 73,
-   "per": "host:0/65 guest1:0/73"
-  },
-  {
-   "page": "guest1",
-   "label": "setting-range-through Behind objectsThrough objects = false",
-   "maxLong": 0,
-   "tickGap": 89,
-   "per": "host:0/66 guest1:0/89"
-  },
-  {
-   "page": "guest1",
-   "label": "setting-range-through Behind objectsThrough objects = true",
-   "maxLong": 0,
-   "tickGap": 74,
-   "per": "host:0/65 guest1:0/74"
-  },
-  {
-   "page": "guest1",
-   "label": "setting-gold-mine-text (toggle)",
-   "maxLong": 0,
-   "tickGap": 80,
-   "per": "host:0/67 guest1:0/80"
-  },
-  {
-   "page": "guest1",
-   "label": "setting-gold-mine-text (toggle back)",
-   "maxLong": 0,
-   "tickGap": 65,
-   "per": "host:0/61 guest1:0/65"
-  },
-  {
-   "page": "guest1",
-   "label": "setting-rally-line-type Dotted Solid = dotted",
-   "maxLong": 0,
-   "tickGap": 74,
-   "per": "host:0/60 guest1:0/74"
-  },
-  {
-   "page": "guest1",
-   "label": "setting-rally-line-type Dotted Solid = solid",
-   "maxLong": 0,
-   "tickGap": 74,
-   "per": "host:0/66 guest1:0/74"
-  },
-  {
-   "page": "guest1",
-   "label": "setting-show-rally-lines Buildings Bu = buildings",
-   "maxLong": 0,
-   "tickGap": 80,
-   "per": "host:0/65 guest1:0/80"
-  },
-  {
-   "page": "guest1",
-   "label": "setting-show-rally-lines Buildings Bu = buildings_units",
-   "maxLong": 0,
-   "tickGap": 463,
-   "per": "host:0/67 guest1:0/463"
-  },
-  {
-   "page": "guest1",
-   "label": "setting-show-rally-lines Buildings Bu = none",
-   "maxLong": 0,
-   "tickGap": 73,
-   "per": "host:0/66 guest1:0/73"
-  },
-  {
-   "page": "guest1",
-   "label": "setting-show-selection-outlines All Units = buildings_units",
-   "maxLong": 0,
-   "tickGap": 63,
-   "per": "host:0/61 guest1:0/63"
-  },
-  {
-   "page": "guest1",
-   "label": "setting-show-selection-outlines All Units = units",
-   "maxLong": 0,
-   "tickGap": 66,
-   "per": "host:0/66 guest1:0/63"
-  },
-  {
-   "page": "guest1",
-   "label": "setting-show-selection-outlines All Units = none",
-   "maxLong": 0,
-   "tickGap": 73,
-   "per": "host:0/66 guest1:0/73"
-  },
-  {
-   "page": "guest1",
-   "label": "setting-selection-outline-type Dotted Solid = dotted",
+   "page": "host",
+   "label": "Gameplay",
    "maxLong": 0,
    "tickGap": 71,
-   "per": "host:0/65 guest1:0/71"
+   "per": "host:0/64 guest1:0/71"
   },
   {
-   "page": "guest1",
-   "label": "setting-selection-outline-type Dotted Solid = solid",
+   "page": "host",
+   "label": "Effects",
+   "maxLong": 0,
+   "tickGap": 66,
+   "per": "host:0/66 guest1:0/65"
+  },
+  {
+   "page": "host",
+   "label": "Objectives",
+   "maxLong": 0,
+   "tickGap": 67,
+   "per": "host:0/67 guest1:0/58"
+  },
+  {
+   "page": "host",
+   "label": "btn-help-close Close",
    "maxLong": 0,
    "tickGap": 66,
    "per": "host:0/65 guest1:0/66"
   },
   {
-   "page": "guest1",
-   "label": "setting-selection-outline-see-through (toggle)",
+   "page": "host",
+   "label": "btn-minimap ▼",
+   "maxLong": 582,
+   "tickGap": 612,
+   "per": "host:0/66 guest1:582/612"
+  },
+  {
+   "page": "host",
+   "label": "btn-minimap ▲",
+   "maxLong": 0,
+   "tickGap": 72,
+   "per": "host:0/70 guest1:0/72"
+  },
+  {
+   "page": "host",
+   "label": "⚡ Draining 💀 into energy (click to toggle; both: half each)",
+   "maxLong": 0,
+   "tickGap": 93,
+   "per": "host:0/64 guest1:0/93"
+  },
+  {
+   "page": "host",
+   "label": "⚡ Not draining 💀 into energy (click to toggle; both: half each)",
+   "maxLong": 0,
+   "tickGap": 853,
+   "per": "host:0/67 guest1:0/853"
+  },
+  {
+   "page": "host",
+   "label": "⚡",
+   "maxLong": 0,
+   "tickGap": 70,
+   "per": "host:0/70 guest1:0/67"
+  },
+  {
+   "page": "host",
+   "label": "1 Group 1: empty",
+   "maxLong": 0,
+   "tickGap": 61,
+   "per": "host:0/61 guest1:0/61"
+  },
+  {
+   "page": "host",
+   "label": "1",
    "maxLong": 0,
    "tickGap": 67,
    "per": "host:0/65 guest1:0/67"
   },
   {
-   "page": "guest1",
-   "label": "setting-selection-outline-see-through (toggle back)",
+   "page": "host",
+   "label": "2 Group 2: empty",
    "maxLong": 0,
-   "tickGap": 344,
-   "per": "host:0/66 guest1:0/344"
+   "tickGap": 67,
+   "per": "host:0/67 guest1:0/63"
   },
   {
-   "page": "guest1",
-   "label": "setting-gfx-aa OffFXAAMSAAMSAA + FXAA = off",
+   "page": "host",
+   "label": "2",
+   "maxLong": 0,
+   "tickGap": 73,
+   "per": "host:0/72 guest1:0/73"
+  },
+  {
+   "page": "host",
+   "label": "3 Group 3: empty",
+   "maxLong": 0,
+   "tickGap": 72,
+   "per": "host:0/68 guest1:0/72"
+  },
+  {
+   "page": "host",
+   "label": "3",
    "maxLong": 0,
    "tickGap": 71,
-   "per": "host:0/71 guest1:0/64"
+   "per": "host:0/71 guest1:0/69"
   },
   {
-   "page": "guest1",
-   "label": "setting-gfx-aa OffFXAAMSAAMSAA + FXAA = fxaa",
+   "page": "host",
+   "label": "4 Group 4: empty",
    "maxLong": 0,
-   "tickGap": 676,
-   "per": "host:0/72 guest1:0/676"
+   "tickGap": 75,
+   "per": "host:0/75 guest1:0/61"
   },
   {
-   "page": "guest1",
-   "label": "setting-gfx-aa OffFXAAMSAAMSAA + FXAA = msaa",
+   "page": "host",
+   "label": "4",
    "maxLong": 0,
    "tickGap": 66,
    "per": "host:0/66 guest1:0/63"
   },
   {
-   "page": "guest1",
-   "label": "setting-gfx-aa OffFXAAMSAAMSAA + FXAA = msaa_fxaa",
+   "page": "host",
+   "label": "5 Group 5: empty",
    "maxLong": 0,
-   "tickGap": 83,
-   "per": "host:0/62 guest1:0/83"
+   "tickGap": 67,
+   "per": "host:0/66 guest1:0/67"
   },
   {
-   "page": "guest1",
-   "label": "setting-gfx-ao OffLow (half res)High (full res) = off",
-   "maxLong": 269,
-   "tickGap": 304,
-   "per": "host:0/66 guest1:269/304"
+   "page": "host",
+   "label": "5",
+   "maxLong": 0,
+   "tickGap": 70,
+   "per": "host:0/70 guest1:0/67"
   },
   {
-   "page": "guest1",
-   "label": "setting-gfx-ao OffLow (half res)High (full res) = low",
+   "page": "host",
+   "label": "6 Group 6: empty",
+   "maxLong": 0,
+   "tickGap": 61,
+   "per": "host:0/61 guest1:0/61"
+  },
+  {
+   "page": "host",
+   "label": "6",
+   "maxLong": 0,
+   "tickGap": 73,
+   "per": "host:0/73 guest1:0/71"
+  },
+  {
+   "page": "host",
+   "label": "7 Group 7: empty",
+   "maxLong": 0,
+   "tickGap": 69,
+   "per": "host:0/69 guest1:0/66"
+  },
+  {
+   "page": "host",
+   "label": "7",
+   "maxLong": 0,
+   "tickGap": 792,
+   "per": "host:0/65 guest1:0/792"
+  },
+  {
+   "page": "host",
+   "label": "8 Group 8: empty",
+   "maxLong": 0,
+   "tickGap": 79,
+   "per": "host:0/79 guest1:0/68"
+  },
+  {
+   "page": "host",
+   "label": "8",
+   "maxLong": 0,
+   "tickGap": 68,
+   "per": "host:0/68 guest1:0/66"
+  },
+  {
+   "page": "host",
+   "label": "9 Group 9: empty",
+   "maxLong": 0,
+   "tickGap": 68,
+   "per": "host:0/60 guest1:0/68"
+  },
+  {
+   "page": "host",
+   "label": "9",
+   "maxLong": 0,
+   "tickGap": 66,
+   "per": "host:0/60 guest1:0/66"
+  },
+  {
+   "page": "host",
+   "label": "R Popup group R: empty",
+   "maxLong": 0,
+   "tickGap": 85,
+   "per": "host:0/58 guest1:0/85"
+  },
+  {
+   "page": "host",
+   "label": "R",
+   "maxLong": 0,
+   "tickGap": 72,
+   "per": "host:0/69 guest1:0/72"
+  },
+  {
+   "page": "host",
+   "label": "T Popup group T: empty",
+   "maxLong": 0,
+   "tickGap": 67,
+   "per": "host:0/65 guest1:0/67"
+  },
+  {
+   "page": "host",
+   "label": "T",
+   "maxLong": 385,
+   "tickGap": 413,
+   "per": "host:0/67 guest1:385/413"
+  },
+  {
+   "page": "host",
+   "label": "Y Popup group Y: empty",
+   "maxLong": 0,
+   "tickGap": 67,
+   "per": "host:0/67 guest1:0/66"
+  },
+  {
+   "page": "host",
+   "label": "Y",
+   "maxLong": 0,
+   "tickGap": 67,
+   "per": "host:0/66 guest1:0/67"
+  },
+  {
+   "page": "host",
+   "label": "U Popup group U: empty",
+   "maxLong": 0,
+   "tickGap": 67,
+   "per": "host:0/64 guest1:0/67"
+  },
+  {
+   "page": "host",
+   "label": "U",
+   "maxLong": 0,
+   "tickGap": 64,
+   "per": "host:0/64 guest1:0/59"
+  },
+  {
+   "page": "host",
+   "label": "I Popup group I: empty",
+   "maxLong": 0,
+   "tickGap": 72,
+   "per": "host:0/61 guest1:0/72"
+  },
+  {
+   "page": "host",
+   "label": "I",
+   "maxLong": 0,
+   "tickGap": 66,
+   "per": "host:0/66 guest1:0/65"
+  },
+  {
+   "page": "host",
+   "label": "O Popup group O: empty",
+   "maxLong": 0,
+   "tickGap": 65,
+   "per": "host:0/65 guest1:0/62"
+  },
+  {
+   "page": "host",
+   "label": "O",
+   "maxLong": 0,
+   "tickGap": 66,
+   "per": "host:0/66 guest1:0/62"
+  },
+  {
+   "page": "host",
+   "label": "P Popup group P: empty",
+   "maxLong": 0,
+   "tickGap": 66,
+   "per": "host:0/66 guest1:0/61"
+  },
+  {
+   "page": "host",
+   "label": "P",
+   "maxLong": 0,
+   "tickGap": 84,
+   "per": "host:0/60 guest1:0/84"
+  },
+  {
+   "page": "host",
+   "label": "▸ Expand ⚡/ s",
+   "maxLong": 0,
+   "tickGap": 114,
+   "per": "host:0/61 guest1:0/114"
+  },
+  {
+   "page": "host",
+   "label": "▾",
+   "maxLong": 0,
+   "tickGap": 79,
+   "per": "host:0/70 guest1:0/79"
+  },
+  {
+   "page": "host",
+   "label": "▸",
+   "maxLong": 0,
+   "tickGap": 63,
+   "per": "host:0/60 guest1:0/63"
+  },
+  {
+   "page": "host",
+   "label": "Select all ⚡ Collector",
+   "maxLong": 0,
+   "tickGap": 69,
+   "per": "host:0/69 guest1:0/62"
+  },
+  {
+   "page": "host",
+   "label": "Select all Salvager",
+   "maxLong": 0,
+   "tickGap": 77,
+   "per": "host:0/68 guest1:0/77"
+  },
+  {
+   "page": "host",
+   "label": "Select all Researcher",
+   "maxLong": 0,
+   "tickGap": 78,
+   "per": "host:0/78 guest1:0/76"
+  },
+  {
+   "page": "host",
+   "label": "P Open research popup for this subgroup",
+   "maxLong": 0,
+   "tickGap": 76,
+   "per": "host:0/76 guest1:0/76"
+  },
+  {
+   "page": "host",
+   "label": "btn-research-close Close",
+   "maxLong": 0,
+   "tickGap": 690,
+   "per": "host:0/71 guest1:0/690"
+  },
+  {
+   "page": "host",
+   "label": "M Open level/research matrix",
+   "maxLong": 0,
+   "tickGap": 759,
+   "per": "host:0/83 guest1:0/759"
+  },
+  {
+   "page": "host",
+   "label": "btn-research-matrix-close Close",
+   "maxLong": 0,
+   "tickGap": 90,
+   "per": "host:0/90 guest1:0/73"
+  },
+  {
+   "page": "host",
+   "label": "M",
+   "maxLong": 0,
+   "tickGap": 69,
+   "per": "host:0/65 guest1:0/69"
+  },
+  {
+   "page": "host",
+   "label": "★ Draining 💀 into ★ (click to toggle; both: half each)",
+   "maxLong": 692,
+   "tickGap": 745,
+   "per": "host:0/69 guest1:692/745"
+  },
+  {
+   "page": "host",
+   "label": "★ Not draining 💀 into ★ (click to toggle; both: half each)",
+   "maxLong": 0,
+   "tickGap": 73,
+   "per": "host:0/73 guest1:0/68"
+  },
+  {
+   "page": "host",
+   "label": "key h",
+   "maxLong": 0,
+   "tickGap": 65,
+   "per": "host:0/65 guest1:0/65"
+  },
+  {
+   "page": "host",
+   "label": "key Escape",
+   "maxLong": 0,
+   "tickGap": 81,
+   "per": "host:0/70 guest1:0/81"
+  },
+  {
+   "page": "host",
+   "label": "key Tab",
+   "maxLong": 0,
+   "tickGap": 823,
+   "per": "host:0/70 guest1:0/823"
+  },
+  {
+   "page": "host",
+   "label": "key m",
+   "maxLong": 0,
+   "tickGap": 67,
+   "per": "host:0/65 guest1:0/67"
+  },
+  {
+   "page": "host",
+   "label": "key g",
+   "maxLong": 0,
+   "tickGap": 67,
+   "per": "host:0/65 guest1:0/67"
+  },
+  {
+   "page": "host",
+   "label": "key 1",
+   "maxLong": 0,
+   "tickGap": 67,
+   "per": "host:0/67 guest1:0/67"
+  },
+  {
+   "page": "host",
+   "label": "key Control+1",
+   "maxLong": 0,
+   "tickGap": 68,
+   "per": "host:0/66 guest1:0/68"
+  },
+  {
+   "page": "host",
+   "label": "key 1",
+   "maxLong": 0,
+   "tickGap": 815,
+   "per": "host:0/65 guest1:0/815"
+  },
+  {
+   "page": "host",
+   "label": "key Escape",
+   "maxLong": 0,
+   "tickGap": 68,
+   "per": "host:0/57 guest1:0/68"
+  },
+  {
+   "page": "host",
+   "label": "key s",
+   "maxLong": 574,
+   "tickGap": 596,
+   "per": "host:0/60 guest1:574/596"
+  },
+  {
+   "page": "host",
+   "label": "key a",
    "maxLong": 0,
    "tickGap": 66,
    "per": "host:0/66 guest1:0/58"
   },
   {
-   "page": "guest1",
-   "label": "setting-gfx-ao OffLow (half res)High (full res) = high",
+   "page": "host",
+   "label": "key Delete",
    "maxLong": 0,
-   "tickGap": 64,
-   "per": "host:0/62 guest1:0/64"
+   "tickGap": 66,
+   "per": "host:0/66 guest1:0/59"
+  },
+  {
+   "page": "host",
+   "label": "key Escape",
+   "maxLong": 0,
+   "tickGap": 66,
+   "per": "host:0/61 guest1:0/66"
+  },
+  {
+   "page": "host",
+   "label": "view 3d",
+   "maxLong": 0,
+   "tickGap": 75,
+   "per": "host:0/61 guest1:0/75"
+  },
+  {
+   "page": "host",
+   "label": "view 2d",
+   "maxLong": 0,
+   "tickGap": 67,
+   "per": "host:0/67 guest1:0/60"
   },
   {
    "page": "guest1",
-   "label": "setting-gfx-outline (toggle)",
+   "label": "camera-speed Camera movement speed (range)",
    "maxLong": 0,
    "tickGap": 65,
    "per": "host:0/65 guest1:0/65"
   },
   {
    "page": "guest1",
-   "label": "setting-gfx-outline (toggle back)",
+   "label": "brightness Brightness (range)",
    "maxLong": 0,
-   "tickGap": 65,
-   "per": "host:0/65 guest1:0/64"
+   "tickGap": 88,
+   "per": "host:0/65 guest1:0/88"
   },
   {
    "page": "guest1",
-   "label": "setting-gfx-bloom (toggle)",
+   "label": "ui-zoom Zoom (range)",
+   "maxLong": 96,
+   "tickGap": 120,
+   "per": "host:0/65 guest1:96/120"
+  },
+  {
+   "page": "guest1",
+   "label": "jukebox-open ♫ Open music and sound settings Music and sound",
+   "maxLong": 417,
+   "tickGap": 437,
+   "per": "host:0/65 guest1:417/437"
+  },
+  {
+   "page": "guest1",
+   "label": "jukebox-music (range)",
+   "maxLong": 0,
+   "tickGap": 67,
+   "per": "host:0/64 guest1:0/67"
+  },
+  {
+   "page": "guest1",
+   "label": "Use shared link",
+   "maxLong": 0,
+   "tickGap": 70,
+   "per": "host:0/66 guest1:0/70"
+  },
+  {
+   "page": "guest1",
+   "label": "jukebox-close ✕ Close music settings",
+   "maxLong": 0,
+   "tickGap": 69,
+   "per": "host:0/64 guest1:0/69"
+  },
+  {
+   "page": "guest1",
+   "label": "btn-view-2d 2D 2D view (Space: team colours, hold Space: 3D)",
+   "maxLong": 408,
+   "tickGap": 724,
+   "per": "host:0/68 guest1:408/724"
+  },
+  {
+   "page": "guest1",
+   "label": "btn-view-2d5 2.5D 2D view in team colours only (Space)",
+   "maxLong": 0,
+   "tickGap": 65,
+   "per": "host:0/65 guest1:0/65"
+  },
+  {
+   "page": "guest1",
+   "label": "btn-view-3d 3D 3D view (Space: team colours, hold Space: 2D)",
+   "maxLong": 0,
+   "tickGap": 79,
+   "per": "host:0/67 guest1:0/79"
+  },
+  {
+   "page": "guest1",
+   "label": "btn-view-3d 3D",
    "maxLong": 0,
    "tickGap": 75,
-   "per": "host:0/68 guest1:0/75"
+   "per": "host:0/72 guest1:0/75"
   },
   {
    "page": "guest1",
-   "label": "setting-gfx-bloom (toggle back)",
+   "label": "btn-view-3d5 3.5D 3D view in team colours only (Space)",
    "maxLong": 0,
-   "tickGap": 65,
-   "per": "host:0/65 guest1:0/57"
+   "tickGap": 76,
+   "per": "host:0/61 guest1:0/76"
   },
   {
    "page": "guest1",
-   "label": "setting-gfx-grade (toggle)",
+   "label": "btn-default-build 🔨 New: ON",
    "maxLong": 0,
-   "tickGap": 74,
-   "per": "host:0/61 guest1:0/74"
+   "tickGap": 76,
+   "per": "host:0/69 guest1:0/76"
   },
   {
    "page": "guest1",
-   "label": "setting-gfx-grade (toggle back)",
+   "label": "btn-default-build 🔨 New: OFF",
    "maxLong": 0,
-   "tickGap": 64,
-   "per": "host:0/64 guest1:0/56"
+   "tickGap": 73,
+   "per": "host:0/69 guest1:0/73"
   },
   {
    "page": "guest1",
-   "label": "setting-gfx-sharpen OffLowMediumHigh = false",
-   "maxLong": 283,
-   "tickGap": 287,
-   "per": "host:0/65 guest1:283/287"
-  },
-  {
-   "page": "guest1",
-   "label": "setting-gfx-sharpen OffLowMediumHigh = low",
+   "label": "btn-default-auto-upgrade L+New: ON",
    "maxLong": 0,
-   "tickGap": 607,
-   "per": "host:0/64 guest1:0/607"
+   "tickGap": 452,
+   "per": "host:0/64 guest1:0/452"
   },
   {
    "page": "guest1",
-   "label": "setting-gfx-sharpen OffLowMediumHigh = true",
+   "label": "btn-default-auto-upgrade L+New: OFF",
+   "maxLong": 198,
+   "tickGap": 203,
+   "per": "host:0/65 guest1:198/203"
+  },
+  {
+   "page": "guest1",
+   "label": "btn-help ⚙ Controls & settings",
    "maxLong": 0,
-   "tickGap": 67,
-   "per": "host:0/67 guest1:0/64"
+   "tickGap": 81,
+   "per": "host:0/66 guest1:0/81"
   },
   {
    "page": "guest1",
-   "label": "setting-gfx-sharpen OffLowMediumHigh = high",
+   "label": "Keybinds",
    "maxLong": 0,
-   "tickGap": 65,
-   "per": "host:0/65 guest1:0/60"
+   "tickGap": 506,
+   "per": "host:0/63 guest1:0/506"
   },
   {
    "page": "guest1",
-   "label": "setting-render-max-height 720p900p1080p1440p2160p (4K)Native (no c = 720",
+   "label": "Settings",
    "maxLong": 0,
-   "tickGap": 91,
-   "per": "host:0/65 guest1:0/91"
+   "tickGap": 70,
+   "per": "host:0/66 guest1:0/70"
   },
   {
    "page": "guest1",
-   "label": "setting-render-max-height 720p900p1080p1440p2160p (4K)Native (no c = 900",
-   "maxLong": 0,
-   "tickGap": 65,
-   "per": "host:0/65 guest1:0/61"
-  },
-  {
-   "page": "guest1",
-   "label": "setting-render-max-height 720p900p1080p1440p2160p (4K)Native (no c = 1080",
-   "maxLong": 0,
-   "tickGap": 66,
-   "per": "host:0/66 guest1:0/62"
-  },
-  {
-   "page": "guest1",
-   "label": "setting-render-max-height 720p900p1080p1440p2160p (4K)Native (no c = 1440",
-   "maxLong": 0,
-   "tickGap": 305,
-   "per": "host:0/66 guest1:0/305"
-  },
-  {
-   "page": "guest1",
-   "label": "setting-render-max-height 720p900p1080p1440p2160p (4K)Native (no c = 2160",
-   "maxLong": 0,
-   "tickGap": 65,
-   "per": "host:0/65 guest1:0/58"
-  },
-  {
-   "page": "guest1",
-   "label": "setting-gfx-resolution 100%85%75%67%50% = 1",
-   "maxLong": 0,
-   "tickGap": 67,
-   "per": "host:0/67 guest1:0/61"
-  },
-  {
-   "page": "guest1",
-   "label": "setting-gfx-resolution 100%85%75%67%50% = 0.85",
+   "label": "btn-show-statsmap Open JSON",
    "maxLong": 0,
    "tickGap": 79,
    "per": "host:0/66 guest1:0/79"
   },
   {
    "page": "guest1",
-   "label": "setting-gfx-resolution 100%85%75%67%50% = 0.75",
+   "label": "btn-refresh-statsmap Refresh",
    "maxLong": 0,
-   "tickGap": 801,
-   "per": "host:0/66 guest1:0/801"
+   "tickGap": 562,
+   "per": "host:0/73 guest1:0/562"
   },
   {
    "page": "guest1",
-   "label": "setting-gfx-resolution 100%85%75%67%50% = 0.67",
-   "maxLong": 0,
-   "tickGap": 67,
-   "per": "host:0/67 guest1:0/61"
-  },
-  {
-   "page": "guest1",
-   "label": "setting-gfx-resolution 100%85%75%67%50% = 0.5",
-   "maxLong": 0,
-   "tickGap": 81,
-   "per": "host:0/69 guest1:0/81"
-  },
-  {
-   "page": "guest1",
-   "label": "setting-fps-target Auto (120 Hz)305060727590100120144165180 = auto",
-   "maxLong": 0,
-   "tickGap": 65,
-   "per": "host:0/61 guest1:0/65"
-  },
-  {
-   "page": "guest1",
-   "label": "setting-fps-target Auto (120 Hz)305060727590100120144165180 = 30",
-   "maxLong": 0,
-   "tickGap": 89,
-   "per": "host:0/55 guest1:0/89"
-  },
-  {
-   "page": "guest1",
-   "label": "setting-fps-target Auto (120 Hz)305060727590100120144165180 = 50",
-   "maxLong": 336,
-   "tickGap": 399,
-   "per": "host:0/66 guest1:336/399"
-  },
-  {
-   "page": "guest1",
-   "label": "setting-fps-target Auto (120 Hz)305060727590100120144165180 = 60",
+   "label": "statsmap-key unit/normunit/fastunit/tankunit/bossunit Stats map entry = unit/norm",
    "maxLong": 0,
    "tickGap": 71,
-   "per": "host:0/64 guest1:0/71"
+   "per": "host:0/66 guest1:0/71"
   },
   {
    "page": "guest1",
-   "label": "setting-fps-target Auto (120 Hz)305060727590100120144165180 = 72",
+   "label": "statsmap-key unit/normunit/fastunit/tankunit/bossunit Stats map entry = unit/fast",
    "maxLong": 0,
-   "tickGap": 68,
-   "per": "host:0/68 guest1:0/65"
+   "tickGap": 67,
+   "per": "host:0/67 guest1:0/60"
   },
   {
    "page": "guest1",
-   "label": "setting-camera-slide (toggle)",
-   "maxLong": 0,
-   "tickGap": 68,
-   "per": "host:0/68 guest1:0/59"
-  },
-  {
-   "page": "guest1",
-   "label": "setting-camera-slide (toggle back)",
-   "maxLong": 0,
-   "tickGap": 77,
-   "per": "host:0/66 guest1:0/77"
-  },
-  {
-   "page": "guest1",
-   "label": "setting-pixel-snap (toggle)",
-   "maxLong": 231,
-   "tickGap": 599,
-   "per": "host:0/65 guest1:231/599"
-  },
-  {
-   "page": "guest1",
-   "label": "setting-pixel-snap (toggle back)",
-   "maxLong": 0,
-   "tickGap": 516,
-   "per": "host:0/66 guest1:0/516"
-  },
-  {
-   "page": "guest1",
-   "label": "Gameplay",
-   "maxLong": 0,
-   "tickGap": 68,
-   "per": "host:0/68 guest1:0/57"
-  },
-  {
-   "page": "guest1",
-   "label": "Effects",
-   "maxLong": 338,
-   "tickGap": 356,
-   "per": "host:0/68 guest1:338/356"
-  },
-  {
-   "page": "guest1",
-   "label": "Objectives",
-   "maxLong": 0,
-   "tickGap": 652,
-   "per": "host:0/65 guest1:0/652"
-  },
-  {
-   "page": "guest1",
-   "label": "btn-help-close Close",
-   "maxLong": 0,
-   "tickGap": 70,
-   "per": "host:0/55 guest1:0/70"
-  },
-  {
-   "page": "guest1",
-   "label": "btn-minimap ▼",
-   "maxLong": 0,
-   "tickGap": 73,
-   "per": "host:0/66 guest1:0/73"
-  },
-  {
-   "page": "guest1",
-   "label": "btn-minimap ▲",
-   "maxLong": 0,
-   "tickGap": 65,
-   "per": "host:0/64 guest1:0/65"
-  },
-  {
-   "page": "guest1",
-   "label": "⚡ Draining 💀 into energy (click to toggle; both: half each)",
-   "maxLong": 0,
-   "tickGap": 76,
-   "per": "host:0/67 guest1:0/76"
-  },
-  {
-   "page": "guest1",
-   "label": "⚡",
-   "maxLong": 352,
-   "tickGap": 407,
-   "per": "host:0/67 guest1:352/407"
-  },
-  {
-   "page": "guest1",
-   "label": "1 Group 1: empty",
-   "maxLong": 0,
-   "tickGap": 65,
-   "per": "host:0/65 guest1:0/65"
-  },
-  {
-   "page": "guest1",
-   "label": "1",
-   "maxLong": 0,
-   "tickGap": 74,
-   "per": "host:0/65 guest1:0/74"
-  },
-  {
-   "page": "guest1",
-   "label": "2 Group 2: empty",
-   "maxLong": 0,
-   "tickGap": 69,
-   "per": "host:0/65 guest1:0/69"
-  },
-  {
-   "page": "guest1",
-   "label": "2",
-   "maxLong": 0,
-   "tickGap": 75,
-   "per": "host:0/68 guest1:0/75"
-  },
-  {
-   "page": "guest1",
-   "label": "3 Group 3: empty",
-   "maxLong": 621,
-   "tickGap": 662,
-   "per": "host:0/68 guest1:621/662"
-  },
-  {
-   "page": "guest1",
-   "label": "4 Group 4: empty",
-   "maxLong": 0,
-   "tickGap": 576,
-   "per": "host:0/67 guest1:0/576"
-  },
-  {
-   "page": "guest1",
-   "label": "4",
-   "maxLong": 0,
-   "tickGap": 65,
-   "per": "host:0/65 guest1:0/63"
-  },
-  {
-   "page": "guest1",
-   "label": "5 Group 5: empty",
-   "maxLong": 0,
-   "tickGap": 120,
-   "per": "host:0/65 guest1:0/120"
-  },
-  {
-   "page": "guest1",
-   "label": "5",
-   "maxLong": 0,
-   "tickGap": 66,
-   "per": "host:0/66 guest1:0/57"
-  },
-  {
-   "page": "guest1",
-   "label": "6 Group 6: empty",
-   "maxLong": 0,
-   "tickGap": 65,
-   "per": "host:0/65 guest1:0/65"
-  },
-  {
-   "page": "guest1",
-   "label": "6",
-   "maxLong": 0,
-   "tickGap": 502,
-   "per": "host:0/64 guest1:0/502"
-  },
-  {
-   "page": "guest1",
-   "label": "7 Group 7: empty",
-   "maxLong": 0,
-   "tickGap": 74,
-   "per": "host:0/74 guest1:0/66"
-  },
-  {
-   "page": "guest1",
-   "label": "7",
-   "maxLong": 0,
-   "tickGap": 78,
-   "per": "host:0/67 guest1:0/78"
-  },
-  {
-   "page": "guest1",
-   "label": "8 Group 8: empty",
-   "maxLong": 0,
-   "tickGap": 78,
-   "per": "host:0/68 guest1:0/78"
-  },
-  {
-   "page": "guest1",
-   "label": "8",
-   "maxLong": 0,
-   "tickGap": 98,
-   "per": "host:0/65 guest1:0/98"
-  },
-  {
-   "page": "guest1",
-   "label": "9 Group 9: empty",
+   "label": "statsmap-key unit/normunit/fastunit/tankunit/bossunit Stats map entry = unit/tank",
    "maxLong": 0,
    "tickGap": 73,
    "per": "host:0/67 guest1:0/73"
   },
   {
    "page": "guest1",
-   "label": "9",
+   "label": "statsmap-key unit/normunit/fastunit/tankunit/bossunit Stats map entry = unit/boss",
    "maxLong": 0,
-   "tickGap": 74,
-   "per": "host:0/74 guest1:0/70"
+   "tickGap": 798,
+   "per": "host:0/60 guest1:0/798"
   },
   {
    "page": "guest1",
-   "label": "R Popup group R: empty",
-   "maxLong": 0,
-   "tickGap": 395,
-   "per": "host:0/67 guest1:0/395"
-  },
-  {
-   "page": "guest1",
-   "label": "R",
-   "maxLong": 0,
-   "tickGap": 67,
-   "per": "host:0/65 guest1:0/67"
-  },
-  {
-   "page": "guest1",
-   "label": "T Popup group T: empty",
-   "maxLong": 0,
-   "tickGap": 71,
-   "per": "host:0/65 guest1:0/71"
-  },
-  {
-   "page": "guest1",
-   "label": "T",
-   "maxLong": 0,
-   "tickGap": 84,
-   "per": "host:0/65 guest1:0/84"
-  },
-  {
-   "page": "guest1",
-   "label": "Y Popup group Y: empty",
-   "maxLong": 0,
-   "tickGap": 77,
-   "per": "host:0/65 guest1:0/77"
-  },
-  {
-   "page": "guest1",
-   "label": "Y",
-   "maxLong": 0,
-   "tickGap": 624,
-   "per": "host:0/66 guest1:0/624"
-  },
-  {
-   "page": "guest1",
-   "label": "U Popup group U: empty",
-   "maxLong": 0,
-   "tickGap": 82,
-   "per": "host:0/65 guest1:0/82"
-  },
-  {
-   "page": "guest1",
-   "label": "U",
-   "maxLong": 0,
-   "tickGap": 511,
-   "per": "host:0/63 guest1:0/511"
-  },
-  {
-   "page": "guest1",
-   "label": "I Popup group I: empty",
-   "maxLong": 430,
-   "tickGap": 471,
-   "per": "host:0/68 guest1:430/471"
-  },
-  {
-   "page": "guest1",
-   "label": "I",
-   "maxLong": 0,
-   "tickGap": 68,
-   "per": "host:0/65 guest1:0/68"
-  },
-  {
-   "page": "guest1",
-   "label": "O Popup group O: empty",
-   "maxLong": 0,
-   "tickGap": 608,
-   "per": "host:0/61 guest1:0/608"
-  },
-  {
-   "page": "guest1",
-   "label": "O",
-   "maxLong": 0,
-   "tickGap": 70,
-   "per": "host:0/70 guest1:0/67"
-  },
-  {
-   "page": "guest1",
-   "label": "P Popup group P: empty",
-   "maxLong": 0,
-   "tickGap": 69,
-   "per": "host:0/66 guest1:0/69"
-  },
-  {
-   "page": "guest1",
-   "label": "P",
-   "maxLong": 0,
-   "tickGap": 71,
-   "per": "host:0/62 guest1:0/71"
-  },
-  {
-   "page": "guest1",
-   "label": "▸ Expand ⚡/ s",
-   "maxLong": 0,
-   "tickGap": 75,
-   "per": "host:0/65 guest1:0/75"
-  },
-  {
-   "page": "guest1",
-   "label": "▾",
-   "maxLong": 0,
-   "tickGap": 77,
-   "per": "host:0/65 guest1:0/77"
-  },
-  {
-   "page": "guest1",
-   "label": "▸",
-   "maxLong": 0,
-   "tickGap": 67,
-   "per": "host:0/65 guest1:0/67"
-  },
-  {
-   "page": "guest1",
-   "label": "Select all ⚡ Collector",
-   "maxLong": 0,
-   "tickGap": 67,
-   "per": "host:0/67 guest1:0/67"
-  },
-  {
-   "page": "guest1",
-   "label": "Select all Salvager",
-   "maxLong": 285,
-   "tickGap": 313,
-   "per": "host:0/67 guest1:285/313"
-  },
-  {
-   "page": "guest1",
-   "label": "Select all Researcher",
+   "label": "statsmap-key unit/normunit/fastunit/tankunit/bossunit Stats map entry = unit/flying",
    "maxLong": 0,
    "tickGap": 65,
-   "per": "host:0/64 guest1:0/65"
+   "per": "host:0/65 guest1:0/61"
   },
   {
    "page": "guest1",
-   "label": "P Open research popup for this subgroup",
+   "label": "btn-statsmap-close Close",
    "maxLong": 0,
-   "tickGap": 69,
-   "per": "host:0/64 guest1:0/69"
+   "tickGap": 495,
+   "per": "host:0/65 guest1:0/495"
   },
   {
    "page": "guest1",
-   "label": "btn-research-close Close",
+   "label": "btn-level-visibility EverythingBuildingsOff = 0",
    "maxLong": 0,
-   "tickGap": 70,
-   "per": "host:0/66 guest1:0/70"
+   "tickGap": 62,
+   "per": "host:0/62 guest1:0/60"
   },
   {
    "page": "guest1",
-   "label": "M Open level/research matrix",
-   "maxLong": 0,
-   "tickGap": 66,
-   "per": "host:0/66 guest1:0/54"
+   "label": "btn-level-visibility EverythingBuildingsOff = 1",
+   "maxLong": 290,
+   "tickGap": 311,
+   "per": "host:0/65 guest1:290/311"
   },
   {
    "page": "guest1",
-   "label": "btn-research-matrix-close Close",
-   "maxLong": 0,
-   "tickGap": 67,
-   "per": "host:0/67 guest1:0/61"
-  },
-  {
-   "page": "guest1",
-   "label": "★ Draining 💀 into ★ (click to toggle; both: half each)",
-   "maxLong": 0,
-   "tickGap": 66,
-   "per": "host:0/66 guest1:0/66"
-  },
-  {
-   "page": "guest1",
-   "label": "★",
-   "maxLong": 0,
-   "tickGap": 69,
-   "per": "host:0/64 guest1:0/69"
-  },
-  {
-   "page": "guest1",
-   "label": "key h",
-   "maxLong": 0,
-   "tickGap": 66,
-   "per": "host:0/66 guest1:0/59"
-  },
-  {
-   "page": "guest1",
-   "label": "key Escape",
-   "maxLong": 0,
-   "tickGap": 66,
-   "per": "host:0/66 guest1:0/66"
-  },
-  {
-   "page": "guest1",
-   "label": "key Tab",
-   "maxLong": 0,
-   "tickGap": 65,
-   "per": "host:0/65 guest1:0/62"
-  },
-  {
-   "page": "guest1",
-   "label": "key m",
-   "maxLong": 0,
-   "tickGap": 81,
-   "per": "host:0/65 guest1:0/81"
-  },
-  {
-   "page": "guest1",
-   "label": "key g",
-   "maxLong": 0,
-   "tickGap": 66,
-   "per": "host:0/66 guest1:0/57"
-  },
-  {
-   "page": "guest1",
-   "label": "key 1",
-   "maxLong": 0,
-   "tickGap": 67,
-   "per": "host:0/67 guest1:0/59"
-  },
-  {
-   "page": "guest1",
-   "label": "key Control+1",
-   "maxLong": 0,
-   "tickGap": 83,
-   "per": "host:0/67 guest1:0/83"
-  },
-  {
-   "page": "guest1",
-   "label": "key 1",
-   "maxLong": 287,
-   "tickGap": 314,
-   "per": "host:0/65 guest1:287/314"
-  },
-  {
-   "page": "guest1",
-   "label": "key Escape",
-   "maxLong": 0,
-   "tickGap": 74,
-   "per": "host:0/60 guest1:0/74"
-  },
-  {
-   "page": "guest1",
-   "label": "key s",
+   "label": "btn-level-visibility EverythingBuildingsOff = 2",
    "maxLong": 0,
    "tickGap": 65,
    "per": "host:0/65 guest1:0/65"
   },
   {
    "page": "guest1",
-   "label": "key a",
+   "label": "btn-render-range NoneTurretsUnitsTurrets + unitsBuildings = 2",
+   "maxLong": 0,
+   "tickGap": 70,
+   "per": "host:0/62 guest1:0/70"
+  },
+  {
+   "page": "guest1",
+   "label": "btn-render-range NoneTurretsUnitsTurrets + unitsBuildings = 0",
+   "maxLong": 0,
+   "tickGap": 815,
+   "per": "host:0/67 guest1:0/815"
+  },
+  {
+   "page": "guest1",
+   "label": "btn-render-range NoneTurretsUnitsTurrets + unitsBuildings = 4",
+   "maxLong": 427,
+   "tickGap": 434,
+   "per": "host:0/64 guest1:427/434"
+  },
+  {
+   "page": "guest1",
+   "label": "btn-render-range NoneTurretsUnitsTurrets + unitsBuildings = 1",
+   "maxLong": 0,
+   "tickGap": 85,
+   "per": "host:0/85 guest1:0/59"
+  },
+  {
+   "page": "guest1",
+   "label": "btn-render-range NoneTurretsUnitsTurrets + unitsBuildings = 5",
+   "maxLong": 0,
+   "tickGap": 85,
+   "per": "host:0/85 guest1:0/73"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-range-team Selected thingsAll team things = selected",
+   "maxLong": 0,
+   "tickGap": 102,
+   "per": "host:0/67 guest1:0/102"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-range-team Selected thingsAll team things = team",
+   "maxLong": 415,
+   "tickGap": 422,
+   "per": "host:0/60 guest1:415/422"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-range-through Behind objectsThrough objects = false",
+   "maxLong": 0,
+   "tickGap": 74,
+   "per": "host:0/66 guest1:0/74"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-range-through Behind objectsThrough objects = true",
+   "maxLong": 0,
+   "tickGap": 65,
+   "per": "host:0/61 guest1:0/65"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-gold-mine-text (toggle)",
+   "maxLong": 444,
+   "tickGap": 450,
+   "per": "host:0/65 guest1:444/450"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-gold-mine-text (toggle back)",
+   "maxLong": 0,
+   "tickGap": 74,
+   "per": "host:0/65 guest1:0/74"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-rally-line-type Dotted Solid = dotted",
+   "maxLong": 0,
+   "tickGap": 65,
+   "per": "host:0/65 guest1:0/57"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-rally-line-type Dotted Solid = solid",
+   "maxLong": 0,
+   "tickGap": 73,
+   "per": "host:0/73 guest1:0/57"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-show-rally-lines Buildings Bu = buildings",
+   "maxLong": 0,
+   "tickGap": 68,
+   "per": "host:0/66 guest1:0/68"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-show-rally-lines Buildings Bu = buildings_units",
+   "maxLong": 153,
+   "tickGap": 186,
+   "per": "host:0/65 guest1:153/186"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-show-rally-lines Buildings Bu = none",
+   "maxLong": 0,
+   "tickGap": 71,
+   "per": "host:0/71 guest1:0/64"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-show-selection-outlines All Units = buildings_units",
+   "maxLong": 0,
+   "tickGap": 71,
+   "per": "host:0/69 guest1:0/71"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-show-selection-outlines All Units = units",
    "maxLong": 0,
    "tickGap": 66,
-   "per": "host:0/66 guest1:0/66"
+   "per": "host:0/66 guest1:0/61"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-show-selection-outlines All Units = none",
+   "maxLong": 0,
+   "tickGap": 70,
+   "per": "host:0/65 guest1:0/70"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-selection-outline-type Dotted Solid = dotted",
+   "maxLong": 0,
+   "tickGap": 72,
+   "per": "host:0/68 guest1:0/72"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-selection-outline-type Dotted Solid = solid",
+   "maxLong": 428,
+   "tickGap": 433,
+   "per": "host:0/75 guest1:428/433"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-selection-outline-see-through (toggle)",
+   "maxLong": 0,
+   "tickGap": 66,
+   "per": "host:0/66 guest1:0/60"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-selection-outline-see-through (toggle back)",
+   "maxLong": 0,
+   "tickGap": 65,
+   "per": "host:0/65 guest1:0/64"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-gfx-aa OffFXAAMSAAMSAA + FXAA = off",
+   "maxLong": 0,
+   "tickGap": 66,
+   "per": "host:0/65 guest1:0/66"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-gfx-aa OffFXAAMSAAMSAA + FXAA = fxaa",
+   "maxLong": 0,
+   "tickGap": 67,
+   "per": "host:0/66 guest1:0/67"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-gfx-aa OffFXAAMSAAMSAA + FXAA = msaa",
+   "maxLong": 0,
+   "tickGap": 68,
+   "per": "host:0/60 guest1:0/68"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-gfx-aa OffFXAAMSAAMSAA + FXAA = msaa_fxaa",
+   "maxLong": 0,
+   "tickGap": 100,
+   "per": "host:0/60 guest1:0/100"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-gfx-ao OffLow (half res)High (full res) = off",
+   "maxLong": 0,
+   "tickGap": 511,
+   "per": "host:0/65 guest1:0/511"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-gfx-ao OffLow (half res)High (full res) = low",
+   "maxLong": 0,
+   "tickGap": 67,
+   "per": "host:0/67 guest1:0/67"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-gfx-ao OffLow (half res)High (full res) = high",
+   "maxLong": 0,
+   "tickGap": 73,
+   "per": "host:0/62 guest1:0/73"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-gfx-outline (toggle)",
+   "maxLong": 0,
+   "tickGap": 76,
+   "per": "host:0/66 guest1:0/76"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-gfx-outline (toggle back)",
+   "maxLong": 283,
+   "tickGap": 631,
+   "per": "host:0/66 guest1:283/631"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-gfx-bloom (toggle)",
+   "maxLong": 0,
+   "tickGap": 82,
+   "per": "host:0/65 guest1:0/82"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-gfx-bloom (toggle back)",
+   "maxLong": 0,
+   "tickGap": 437,
+   "per": "host:0/66 guest1:0/437"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-gfx-grade (toggle)",
+   "maxLong": 0,
+   "tickGap": 64,
+   "per": "host:0/62 guest1:0/64"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-gfx-grade (toggle back)",
+   "maxLong": 0,
+   "tickGap": 67,
+   "per": "host:0/62 guest1:0/67"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-gfx-sharpen OffLowMediumHigh = false",
+   "maxLong": 0,
+   "tickGap": 73,
+   "per": "host:0/66 guest1:0/73"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-gfx-sharpen OffLowMediumHigh = low",
+   "maxLong": 0,
+   "tickGap": 64,
+   "per": "host:0/64 guest1:0/58"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-gfx-sharpen OffLowMediumHigh = true",
+   "maxLong": 0,
+   "tickGap": 69,
+   "per": "host:0/60 guest1:0/69"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-gfx-sharpen OffLowMediumHigh = high",
+   "maxLong": 0,
+   "tickGap": 66,
+   "per": "host:0/66 guest1:0/59"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-render-max-height 720p900p1080p1440p2160p (4K)Native (no c = 720",
+   "maxLong": 0,
+   "tickGap": 70,
+   "per": "host:0/69 guest1:0/70"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-render-max-height 720p900p1080p1440p2160p (4K)Native (no c = 900",
+   "maxLong": 0,
+   "tickGap": 72,
+   "per": "host:0/66 guest1:0/72"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-render-max-height 720p900p1080p1440p2160p (4K)Native (no c = 1080",
+   "maxLong": 0,
+   "tickGap": 125,
+   "per": "host:0/66 guest1:0/125"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-render-max-height 720p900p1080p1440p2160p (4K)Native (no c = 1440",
+   "maxLong": 0,
+   "tickGap": 86,
+   "per": "host:0/68 guest1:0/86"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-render-max-height 720p900p1080p1440p2160p (4K)Native (no c = 2160",
+   "maxLong": 0,
+   "tickGap": 84,
+   "per": "host:0/66 guest1:0/84"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-gfx-resolution 100%85%75%67%50% = 1",
+   "maxLong": 0,
+   "tickGap": 120,
+   "per": "host:0/62 guest1:0/120"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-gfx-resolution 100%85%75%67%50% = 0.85",
+   "maxLong": 0,
+   "tickGap": 151,
+   "per": "host:0/56 guest1:0/151"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-gfx-resolution 100%85%75%67%50% = 0.75",
+   "maxLong": 144,
+   "tickGap": 206,
+   "per": "host:0/65 guest1:144/206"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-gfx-resolution 100%85%75%67%50% = 0.67",
+   "maxLong": 0,
+   "tickGap": 75,
+   "per": "host:0/64 guest1:0/75"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-gfx-resolution 100%85%75%67%50% = 0.5",
+   "maxLong": 0,
+   "tickGap": 73,
+   "per": "host:0/65 guest1:0/73"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-fps-target Auto (120 Hz)305060727590100120144165180 = auto",
+   "maxLong": 0,
+   "tickGap": 69,
+   "per": "host:0/66 guest1:0/69"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-fps-target Auto (120 Hz)305060727590100120144165180 = 30",
+   "maxLong": 0,
+   "tickGap": 67,
+   "per": "host:0/65 guest1:0/67"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-fps-target Auto (120 Hz)305060727590100120144165180 = 50",
+   "maxLong": 0,
+   "tickGap": 67,
+   "per": "host:0/61 guest1:0/67"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-fps-target Auto (120 Hz)305060727590100120144165180 = 60",
+   "maxLong": 338,
+   "tickGap": 364,
+   "per": "host:0/61 guest1:338/364"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-fps-target Auto (120 Hz)305060727590100120144165180 = 72",
+   "maxLong": 0,
+   "tickGap": 70,
+   "per": "host:0/60 guest1:0/70"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-camera-slide (toggle)",
+   "maxLong": 0,
+   "tickGap": 137,
+   "per": "host:0/75 guest1:0/137"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-camera-slide (toggle back)",
+   "maxLong": 0,
+   "tickGap": 80,
+   "per": "host:0/66 guest1:0/80"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-pixel-snap (toggle)",
+   "maxLong": 0,
+   "tickGap": 77,
+   "per": "host:0/66 guest1:0/77"
+  },
+  {
+   "page": "guest1",
+   "label": "setting-pixel-snap (toggle back)",
+   "maxLong": 0,
+   "tickGap": 68,
+   "per": "host:0/65 guest1:0/68"
+  },
+  {
+   "page": "guest1",
+   "label": "Gameplay",
+   "maxLong": 0,
+   "tickGap": 65,
+   "per": "host:0/65 guest1:0/59"
+  },
+  {
+   "page": "guest1",
+   "label": "Effects",
+   "maxLong": 0,
+   "tickGap": 69,
+   "per": "host:0/67 guest1:0/69"
+  },
+  {
+   "page": "guest1",
+   "label": "Objectives",
+   "maxLong": 0,
+   "tickGap": 82,
+   "per": "host:0/66 guest1:0/82"
+  },
+  {
+   "page": "guest1",
+   "label": "btn-help-close Close",
+   "maxLong": 0,
+   "tickGap": 76,
+   "per": "host:0/57 guest1:0/76"
+  },
+  {
+   "page": "guest1",
+   "label": "btn-minimap ▼",
+   "maxLong": 0,
+   "tickGap": 94,
+   "per": "host:0/61 guest1:0/94"
+  },
+  {
+   "page": "guest1",
+   "label": "btn-minimap ▲",
+   "maxLong": 0,
+   "tickGap": 74,
+   "per": "host:0/64 guest1:0/74"
+  },
+  {
+   "page": "guest1",
+   "label": "⚡ Draining 💀 into energy (click to toggle; both: half each)",
+   "maxLong": 0,
+   "tickGap": 82,
+   "per": "host:0/67 guest1:0/82"
+  },
+  {
+   "page": "guest1",
+   "label": "⚡",
+   "maxLong": 0,
+   "tickGap": 65,
+   "per": "host:0/65 guest1:0/65"
+  },
+  {
+   "page": "guest1",
+   "label": "1 Group 1: empty",
+   "maxLong": 0,
+   "tickGap": 59,
+   "per": "host:0/58 guest1:0/59"
+  },
+  {
+   "page": "guest1",
+   "label": "1",
+   "maxLong": 0,
+   "tickGap": 67,
+   "per": "host:0/66 guest1:0/67"
+  },
+  {
+   "page": "guest1",
+   "label": "2 Group 2: empty",
+   "maxLong": 0,
+   "tickGap": 67,
+   "per": "host:0/67 guest1:0/64"
+  },
+  {
+   "page": "guest1",
+   "label": "2",
+   "maxLong": 0,
+   "tickGap": 506,
+   "per": "host:0/64 guest1:0/506"
+  },
+  {
+   "page": "guest1",
+   "label": "3 Group 3: empty",
+   "maxLong": 0,
+   "tickGap": 66,
+   "per": "host:0/66 guest1:0/63"
+  },
+  {
+   "page": "guest1",
+   "label": "3",
+   "maxLong": 0,
+   "tickGap": 68,
+   "per": "host:0/68 guest1:0/66"
+  },
+  {
+   "page": "guest1",
+   "label": "4 Group 4: empty",
+   "maxLong": 0,
+   "tickGap": 92,
+   "per": "host:0/61 guest1:0/92"
+  },
+  {
+   "page": "guest1",
+   "label": "4",
+   "maxLong": 0,
+   "tickGap": 592,
+   "per": "host:0/60 guest1:0/592"
+  },
+  {
+   "page": "guest1",
+   "label": "5 Group 5: empty",
+   "maxLong": 735,
+   "tickGap": 751,
+   "per": "host:0/375 guest1:735/751"
+  },
+  {
+   "page": "guest1",
+   "label": "6 Group 6: empty",
+   "maxLong": 0,
+   "tickGap": 89,
+   "per": "host:0/67 guest1:0/89"
+  },
+  {
+   "page": "guest1",
+   "label": "6",
+   "maxLong": 0,
+   "tickGap": 78,
+   "per": "host:0/66 guest1:0/78"
+  },
+  {
+   "page": "guest1",
+   "label": "7 Group 7: empty",
+   "maxLong": 0,
+   "tickGap": 470,
+   "per": "host:0/65 guest1:0/470"
+  },
+  {
+   "page": "guest1",
+   "label": "7",
+   "maxLong": 0,
+   "tickGap": 65,
+   "per": "host:0/65 guest1:0/64"
+  },
+  {
+   "page": "guest1",
+   "label": "8 Group 8: empty",
+   "maxLong": 0,
+   "tickGap": 65,
+   "per": "host:0/65 guest1:0/60"
+  },
+  {
+   "page": "guest1",
+   "label": "8",
+   "maxLong": 0,
+   "tickGap": 86,
+   "per": "host:0/67 guest1:0/86"
+  },
+  {
+   "page": "guest1",
+   "label": "9 Group 9: empty",
+   "maxLong": 0,
+   "tickGap": 730,
+   "per": "host:0/65 guest1:0/730"
+  },
+  {
+   "page": "guest1",
+   "label": "9",
+   "maxLong": 0,
+   "tickGap": 67,
+   "per": "host:0/66 guest1:0/67"
+  },
+  {
+   "page": "guest1",
+   "label": "R Popup group R: empty",
+   "maxLong": 0,
+   "tickGap": 69,
+   "per": "host:0/67 guest1:0/69"
+  },
+  {
+   "page": "guest1",
+   "label": "R",
+   "maxLong": 0,
+   "tickGap": 85,
+   "per": "host:0/65 guest1:0/85"
+  },
+  {
+   "page": "guest1",
+   "label": "T Popup group T: empty",
+   "maxLong": 248,
+   "tickGap": 598,
+   "per": "host:0/69 guest1:248/598"
+  },
+  {
+   "page": "guest1",
+   "label": "T",
+   "maxLong": 0,
+   "tickGap": 69,
+   "per": "host:0/69 guest1:0/67"
+  },
+  {
+   "page": "guest1",
+   "label": "Y Popup group Y: empty",
+   "maxLong": 0,
+   "tickGap": 66,
+   "per": "host:0/65 guest1:0/66"
+  },
+  {
+   "page": "guest1",
+   "label": "Y",
+   "maxLong": 0,
+   "tickGap": 81,
+   "per": "host:0/65 guest1:0/81"
+  },
+  {
+   "page": "guest1",
+   "label": "U Popup group U: empty",
+   "maxLong": 0,
+   "tickGap": 81,
+   "per": "host:0/65 guest1:0/81"
+  },
+  {
+   "page": "guest1",
+   "label": "U",
+   "maxLong": 0,
+   "tickGap": 543,
+   "per": "host:0/61 guest1:0/543"
+  },
+  {
+   "page": "guest1",
+   "label": "I Popup group I: empty",
+   "maxLong": 0,
+   "tickGap": 65,
+   "per": "host:0/65 guest1:0/61"
+  },
+  {
+   "page": "guest1",
+   "label": "I",
+   "maxLong": 0,
+   "tickGap": 68,
+   "per": "host:0/64 guest1:0/68"
+  },
+  {
+   "page": "guest1",
+   "label": "O Popup group O: empty",
+   "maxLong": 0,
+   "tickGap": 92,
+   "per": "host:0/64 guest1:0/92"
+  },
+  {
+   "page": "guest1",
+   "label": "O",
+   "maxLong": 0,
+   "tickGap": 69,
+   "per": "host:0/68 guest1:0/69"
+  },
+  {
+   "page": "guest1",
+   "label": "P Popup group P: empty",
+   "maxLong": 0,
+   "tickGap": 68,
+   "per": "host:0/62 guest1:0/68"
+  },
+  {
+   "page": "guest1",
+   "label": "P",
+   "maxLong": 0,
+   "tickGap": 69,
+   "per": "host:0/67 guest1:0/69"
+  },
+  {
+   "page": "guest1",
+   "label": "▸ Expand ⚡/ s",
+   "maxLong": 0,
+   "tickGap": 732,
+   "per": "host:0/65 guest1:0/732"
+  },
+  {
+   "page": "guest1",
+   "label": "▾",
+   "maxLong": 0,
+   "tickGap": 64,
+   "per": "host:0/64 guest1:0/64"
+  },
+  {
+   "page": "guest1",
+   "label": "▸",
+   "maxLong": 0,
+   "tickGap": 362,
+   "per": "host:0/69 guest1:0/362"
+  },
+  {
+   "page": "guest1",
+   "label": "Select all ⚡ Collector",
+   "maxLong": 0,
+   "tickGap": 72,
+   "per": "host:0/62 guest1:0/72"
+  },
+  {
+   "page": "guest1",
+   "label": "Select all Salvager",
+   "maxLong": 0,
+   "tickGap": 570,
+   "per": "host:0/61 guest1:0/570"
+  },
+  {
+   "page": "guest1",
+   "label": "Select all Researcher",
+   "maxLong": 0,
+   "tickGap": 68,
+   "per": "host:0/68 guest1:0/66"
+  },
+  {
+   "page": "guest1",
+   "label": "P Open research popup for this subgroup",
+   "maxLong": 0,
+   "tickGap": 67,
+   "per": "host:0/67 guest1:0/59"
+  },
+  {
+   "page": "guest1",
+   "label": "btn-research-close Close",
+   "maxLong": 0,
+   "tickGap": 80,
+   "per": "host:0/70 guest1:0/80"
+  },
+  {
+   "page": "guest1",
+   "label": "M Open level/research matrix",
+   "maxLong": 0,
+   "tickGap": 71,
+   "per": "host:0/63 guest1:0/71"
+  },
+  {
+   "page": "guest1",
+   "label": "btn-research-matrix-close Close",
+   "maxLong": 0,
+   "tickGap": 68,
+   "per": "host:0/64 guest1:0/68"
+  },
+  {
+   "page": "guest1",
+   "label": "★ Draining 💀 into ★ (click to toggle; both: half each)",
+   "maxLong": 0,
+   "tickGap": 132,
+   "per": "host:0/65 guest1:0/132"
+  },
+  {
+   "page": "guest1",
+   "label": "★",
+   "maxLong": 449,
+   "tickGap": 457,
+   "per": "host:0/61 guest1:449/457"
+  },
+  {
+   "page": "guest1",
+   "label": "key h",
+   "maxLong": 0,
+   "tickGap": 104,
+   "per": "host:0/64 guest1:0/104"
+  },
+  {
+   "page": "guest1",
+   "label": "key Escape",
+   "maxLong": 0,
+   "tickGap": 72,
+   "per": "host:0/61 guest1:0/72"
+  },
+  {
+   "page": "guest1",
+   "label": "key Tab",
+   "maxLong": 0,
+   "tickGap": 72,
+   "per": "host:0/61 guest1:0/72"
+  },
+  {
+   "page": "guest1",
+   "label": "key m",
+   "maxLong": 0,
+   "tickGap": 72,
+   "per": "host:0/72 guest1:0/61"
+  },
+  {
+   "page": "guest1",
+   "label": "key g",
+   "maxLong": 264,
+   "tickGap": 301,
+   "per": "host:0/66 guest1:264/301"
+  },
+  {
+   "page": "guest1",
+   "label": "key 1",
+   "maxLong": 0,
+   "tickGap": 82,
+   "per": "host:0/67 guest1:0/82"
+  },
+  {
+   "page": "guest1",
+   "label": "key Control+1",
+   "maxLong": 90,
+   "tickGap": 211,
+   "per": "host:0/211 guest1:90/179"
+  },
+  {
+   "page": "guest1",
+   "label": "key 1",
+   "maxLong": 469,
+   "tickGap": 507,
+   "per": "host:0/175 guest1:469/507"
+  },
+  {
+   "page": "guest1",
+   "label": "key Escape",
+   "maxLong": 0,
+   "tickGap": 175,
+   "per": "host:0/175 guest1:0/94"
+  },
+  {
+   "page": "guest1",
+   "label": "key s",
+   "maxLong": 0,
+   "tickGap": 78,
+   "per": "host:0/56 guest1:0/78"
+  },
+  {
+   "page": "guest1",
+   "label": "key a",
+   "maxLong": 0,
+   "tickGap": 70,
+   "per": "host:0/60 guest1:0/70"
   },
   {
    "page": "guest1",
    "label": "key Delete",
    "maxLong": 0,
-   "tickGap": 773,
-   "per": "host:0/64 guest1:0/773"
+   "tickGap": 65,
+   "per": "host:0/65 guest1:0/63"
   },
   {
    "page": "guest1",
@@ -2542,16 +2591,16 @@
   {
    "page": "guest1",
    "label": "view 3d",
-   "maxLong": 206,
-   "tickGap": 232,
-   "per": "host:0/67 guest1:206/232"
+   "maxLong": 0,
+   "tickGap": 779,
+   "per": "host:0/66 guest1:0/779"
   },
   {
    "page": "guest1",
    "label": "view 2d",
    "maxLong": 0,
-   "tickGap": 67,
-   "per": "host:0/67 guest1:0/65"
+   "tickGap": 65,
+   "per": "host:0/65 guest1:0/58"
   }
  ]
 }

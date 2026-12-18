@@ -19,7 +19,7 @@ function functionSource(source, name) {
 // list. Reservations change between searches within a tick.
 let visits = 0;
 const allUnits = [], byId = new Map();
-const wc = vm.createContext({
+const wc = vm.createContext({ perMatch: f => f(),
     TILE: 32, GRID_W: 80, GRID_H: 64, RESOURCE_COLLECTOR_UNIT_KEYS: ['collector', 'astar_collector'],
     units: { *[Symbol.iterator]() { for (const u of allUnits) { visits++; yield u; } } },
     getUnitById: id => byId.get(id) || null
@@ -130,7 +130,7 @@ world.towers = world.units.slice(0, 200).map(u => ({ ...u, energy: 10, currentSt
 world.barracks = world.units.slice(200, 400).map(u => ({ ...u, energy: 10, range: 1.5 }));
 world.collectorSpawners = world.units.slice(400, 600).map(u => ({ ...u, energy: 10, range: 2 }));
 for (let i = 0; i < 64; i++) world.grid[i][i] = { owner: i % 3, item: { gx:i, gy:i, energy: 10, watched: i % 2, watchedByTeam: (i + 1) % 3 } };
-const vc = vm.createContext({ ...world }), refVc = vm.createContext({ ...world });
+const vc = vm.createContext({ perMatch: f => f(), ...world }), refVc = vm.createContext({ perMatch: f => f(), ...world });
 vm.runInContext("var renderCellItem=c=>c&&c.item,renderCellValue=(c,f)=>c&&c[f],renderCellItemOwner=c=>c&&c.item&&Number.isInteger(c.item.owner)&&c.item.owner>=0?c.item.owner:c&&c.owner,cellItemGet=c=>c&&c.item;",vc); // (Object cells: this fixture's grid.)
 vm.runInContext("var renderCellItem=c=>c&&c.item,renderCellValue=(c,f)=>c&&c[f],renderCellItemOwner=c=>c&&c.item&&Number.isInteger(c.item.owner)&&c.item.owner>=0?c.item.owner:c&&c.owner,cellItemGet=c=>c&&c.item;",refVc); // (Object cells: this fixture's grid.)
 const sourceAreas = functionSource(read('src/data/data_state.js'), 'addVisibilitySourceAreas');
@@ -169,13 +169,13 @@ for (let step = 0; step < 18; step++) {
 
 // A visible set above the cache budget (RENDERER3D_EXACT_2D_TEXTURE_CACHE_MAX) must settle, rather than continuously rasterize.
 let rasterizations = 0;
-const tc = vm.createContext({
+const tc = vm.createContext({ perMatch: f => f(),
     RENDERER3D_TOP_TEXTURE_SIZE: 96, TILE: 32, gameTime: 5,
     shouldShowBuildingLevels: () => false, shouldShowUnitLevels: () => false,
     get3DUnitStatusGlyph: () => null, performance: { now: () => 0 },
     document: { createElement() { return { getContext() { return { setTransform() {}, clearRect() {}, save() {}, restore() {} }; } }; } }
 });
-vm.runInContext(renderer.slice(renderer.indexOf('const renderer3dExact2DTextureCache'), renderer.indexOf('function get3DExact2DFloorTexture')), tc);
+vm.runInContext(renderer.slice(renderer.indexOf('let renderer3dExact2DTextureCache'), renderer.indexOf('function get3DExact2DFloorTexture')), tc);
 const cacheMax = vm.runInContext('RENDERER3D_EXACT_2D_TEXTURE_CACHE_MAX', tc), panelCount = cacheMax + 476;
 const panels = Array.from({ length: panelCount }, (_, i) => ({
     x: 32, y: 32, r: 8, owner: 0, unitType: 'norm', color: '#' + i.toString(16).padStart(6, '0'),

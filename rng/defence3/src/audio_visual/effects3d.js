@@ -48,11 +48,11 @@ const _FX_SHOT_COLOR = {
 const _FX_ARC = { 0: [.05, .3], 1: [.2, 1.1], 2: [.26, 1.3], 3: [.07, .35], 4: [.19, 1], 6: [.05, .3], 7: [0, 0],
     8: [0, 0], 9: [.1, .5], 10: [.15, .8], 11: [0, 0] };
 
-const _fx = {
+let _fx; perMatch(() => { _fx = {
     batch: null, flat: false, detail: true, now: 0, tickScale: 1, rest: 1,
     limit:10000, cells:new Set(), cellSize:1, ppt: 32,
     minX: 0, minZ: 0, maxX: 0, maxZ: 0, vis: null, full: false, lastNow: -Infinity, volleys: false
-};
+}; });
 let _FXM = null, _FXP = null;
 
 function _fxVisible(tx, tz) {
@@ -114,7 +114,7 @@ function _fxShadow(x, z, size, alpha) {
 // shot's muzzle, flight and hit, built there from an entry): the page lists them, an entry each of 8 floats (x0, z0,
 // x1, z1 in tiles, its ends as drawn; kind, style, seed, q its phase); a volley's shots as entries of their own
 // (_fxNearVolley). Sized once for the ring's every record a volley's most (_pushCombatRecordFx).
-const _fxNear = { data: null, rows: 0, n: 0, rest: 1, detail: true, cycle: 0, perspective: false };
+let _fxNear; perMatch(() => { _fxNear = { data: null, rows: 0, n: 0, rest: 1, detail: true, cycle: 0, perspective: false }; });
 function _fxNearPut(N, kind, x0, z0, x1, z1, style, seed, q) {
     const D = N.data, o = N.n * 8;
     D[o] = x0; D[o + 1] = z0; D[o + 2] = x1; D[o + 3] = z1; D[o + 4] = kind; D[o + 5] = style; D[o + 6] = seed; D[o + 7] = q;
@@ -159,13 +159,13 @@ function _fxNearVolley(N, n, x0, z0, x1, z1, style, seed, age) {
 // written; the tail moves past dead and expired ones. A pass over every slot of the ring each frame was most of this
 // function's time (~20 ms/s of the page in a battle, perf fuzz 2026-11-18). When more were written since the last
 // frame than the ring holds, the whole ring.)
-let _fxTail = 0, _fxTailSerial = 0, _fxBand = 1 << 30;
+let _fxTail, _fxTailSerial, _fxBand; perMatch(() => { _fxTail = 0; _fxTailSerial = 0; _fxBand = 1 << 30; });
 // (Far away (under _FX_FAR_PPT pixels a tile at its target) a record is drawn on the GPU from the ring itself:
 // renderer3d.js drawFxFar, which gets the records written since its last frame and animates each by its age. The
 // page reads only the near ones, and none when nothing in view is that near: a pass over every live record each
 // frame was ~2.2 ms a frame zoomed out over a 140k battle (2026-11-23).)
-const _fxFarState = { data: null, ids: null, cap: 0, head: 0, serial: 0, clears: 0, now: 0, ts: 1, volleys: false, flat: false, rest: 1,
-    ppt: 32, full: false, vis: null, visVersion: 0, tile: 32, minX: 0, minZ: 0, maxX: 0, maxZ: 0 };
+let _fxFarState; perMatch(() => { _fxFarState = { data: null, ids: null, cap: 0, head: 0, serial: 0, clears: 0, now: 0, ts: 1, volleys: false, flat: false, rest: 1,
+    ppt: 32, full: false, vis: null, visVersion: 0, tile: 32, minX: 0, minZ: 0, maxX: 0, maxZ: 0 }; });
 function _fxMaxPixelsPerTile() {
     const r = _fx.renderer;
     if (_fx.flat || !r) return _fx.ppt;

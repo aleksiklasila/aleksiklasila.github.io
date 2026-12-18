@@ -8,7 +8,7 @@ const slice = (from, to) => renderer.slice(renderer.indexOf(from), renderer.inde
 
 // Units write their sprite straight into the typed batch; panel and own
 // light are looked up once per tick.
-const c = vm.createContext({ window: {}, console, Math });
+const c = vm.createContext({ perMatch: f => f(), window: {}, console, Math });
 vm.runInContext(read('src/audio_visual/renderer3d.js'), c);
 let panelLookups = 0;
 const panelA = { _panelCtx: {}, _textureVersion: 1, _flatWorldSize: 1.5, _flatOffsetZ: -0.25 };
@@ -21,7 +21,7 @@ Object.assign(c, {
     renderer3dExactTextureFallback: false, nextPanel: panelA,
 });
 vm.runInContext(slice('function _touch3DPanel', 'function cache3DExact2DTexture'), c);
-vm.runInContext(slice('let renderer3dFlatBatch = null;', 'function build3DFrameData('), c);
+vm.runInContext(slice('let renderer3dFlatBatch;', 'function build3DFrameData('), c);
 vm.runInContext('var batch = new window.Defence3Renderer3D.FlatSpriteBatch(2);', c);
 const push = (u, x, z, view = 1) => vm.runInContext('batch', c) && c._pushFlatUnit(c.batch, u, x, z, view);
 
@@ -63,13 +63,13 @@ assert.equal(push({ id: 9 }, 1, 1), false, 'no exact panel: caller builds a scen
 
 // Evicted panel canvases are redrawn for new signatures.
 let created = 0;
-const pc = vm.createContext({
+const pc = vm.createContext({ perMatch: f => f(),
     RENDERER3D_TOP_TEXTURE_SIZE: 96, TILE: 32, gameTime: 5, performance: { now: () => 0 },
     shouldShowBuildingLevels: () => false, shouldShowUnitLevels: () => false, get3DUnitStatusGlyph: () => null,
     drawUnitBodyGeometry() {}, get2DRenderOwnerColor: () => '#fff',
     document: { createElement() { created++; return { getContext() { return { setTransform() {}, clearRect() {}, save() {}, restore() {} }; } }; } }
 });
-vm.runInContext(slice('const renderer3dExact2DTextureCache', 'function get3DExact2DFloorTexture'), pc);
+vm.runInContext(slice('let renderer3dExact2DTextureCache', 'function get3DExact2DFloorTexture'), pc);
 const entity = i => ({ x: 32, y: 32, r: 8, owner: 0, unitType: 'norm', color: 'c' + i, energy: 1, preComputed: { maxEnergy: 1 }, draw() {} });
 const frame = list => {
     pc.begin3DTextureFrame();

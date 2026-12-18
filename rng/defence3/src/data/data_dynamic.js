@@ -584,7 +584,7 @@ function deriveResourceAbundance(value, width, height = width, density = 10) {
 
 function normalizeVoidDensity(value) {
     const number = String(value ?? '').trim() === '' ? NaN : Number(value);
-    return Number.isFinite(number) ? Math.max(0, Math.min(60, number)) : 15;
+    return Number.isFinite(number) ? Math.max(0, Math.min(60, number)) : DEFAULT_VOID_DENSITY;
 }
 
 function normalizeResourceMineDensity(value) {
@@ -1482,7 +1482,7 @@ function getTowerPreferredTargetDisplay(tower) {
 // Counts for the game stats graph (never read by the simulation): each tick
 // a TICK_RATE-th of the units and structures (by position), so a second's
 // ticks together see every one; the finished counts serve the next sample.
-let _gameStatsAcc = null, _gameStatsDone = null;
+let _gameStatsAcc, _gameStatsDone; perMatch(() => { _gameStatsAcc = null; _gameStatsDone = null; });
 // (The graph's counts: a slice a tick, of a sample of 1 in `sample` units
 // and items, rotating each second, scaled up; unit totals are exact.)
 const GAME_STATS_SAMPLE = 10;

@@ -350,10 +350,10 @@ export class Fusion {
   }
   // Hulls of the objects the photo points propose above the support, kept
   // where they explain the photos better than the fused map (objects.ts).
-  objectHulls(patches:Patch[],photos:Reference[],model:SegmentModel,select=true){
+  objectHulls(patches:Patch[],photos:Reference[],model:SegmentModel,select=true,adaptive=true){
     const points=this.options.photoPoints,floor=this.options.planes?.find(p=>p.normal[1]===-1)
     if(!points?.length || !floor)return
-    return objectHulls(points,photos,-floor.offset,floor.tolerance,this.options.cell,patches,model,select)
+    return objectHulls(points,photos,-floor.offset,floor.tolerance,this.options.cell,patches,model,select,adaptive)
   }
   refine(given?:Reference[]){
     const scale=this.options.depthScale

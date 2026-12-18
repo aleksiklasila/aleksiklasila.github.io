@@ -1,3 +1,4 @@
+globalThis.perMatch = make => make(); // (src/utils/utils_common.js)
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -8,7 +9,7 @@ const read = f => fs.readFileSync(path.join(__dirname,'..',f),'utf8');
 // tiers must have enough physical pixels; budget misses use exact geometry.
 let builds=0, vectors=0, images=0;
 const canvases=[];
-const c=vm.createContext({camera:{zoom:1},window:{devicePixelRatio:2},
+const c=vm.createContext({ perMatch: f => f(),camera:{zoom:1},window:{devicePixelRatio:2},
     drawUnitBodyGeometry(g){if(g.sprite) builds++; else vectors++;},
     document:{createElement(){const canvas={getContext:()=>({sprite:true,setTransform(){}})};canvases.push(canvas);return canvas;}}});
 const renderer=read('src/audio_visual/renderer2d.js');

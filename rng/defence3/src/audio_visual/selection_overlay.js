@@ -1,10 +1,10 @@
 // Presentation-only geometry. No selection or simulation state is changed here.
 // A sparse distance field merges nearby footprints without pairwise unit scans,
 // and keeps separate clusters (and holes) separate at every selection size.
-let selectionContourCache = { input: [], groups: [] };
+let selectionContourCache; perMatch(() => { selectionContourCache = { input: [], groups: [] }; });
 const selectionCircleDirections = Array.from({ length: 16 }, (_, i) => [Math.cos(i * Math.PI / 8), Math.sin(i * Math.PI / 8)]);
-const selectionCanvasPaths = new WeakMap();
-const selectionPresentationPositions = new WeakMap();
+let selectionCanvasPaths; perMatch(() => { selectionCanvasPaths = new WeakMap(); });
+let selectionPresentationPositions; perMatch(() => { selectionPresentationPositions = new WeakMap(); });
 const selectionCellValues = [0, 0, 0, 0];
 const SELECTION_TICK_POSITIONS_MIN = 100;
 const selectionCellCornerX = [0, 1, 1, 0], selectionCellCornerY = [0, 0, 1, 1];
@@ -201,7 +201,7 @@ function buildSelectionContours(footprints) {
 // ticks (every other tick from SELECTION_SLOW_REBUILD_MIN units): reuse it
 // for the same members, styles and tick without rebuilding any footprint.
 const SELECTION_SLOW_REBUILD_MIN = 300;
-let selectionContourResult = { key: null, groups: null };
+let selectionContourResult; perMatch(() => { selectionContourResult = { key: null, groups: null }; });
 
 function _selectionContourResultKey(entities, selected, ownerColor) {
     if (selected.length < SELECTION_TICK_POSITIONS_MIN || typeof gameTime !== 'number') return null;

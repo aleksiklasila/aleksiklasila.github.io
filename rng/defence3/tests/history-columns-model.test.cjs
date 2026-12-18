@@ -12,7 +12,7 @@
 'use strict';
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const W = 40, HG = 32, CAP = 96;
-const c = vm.createContext({ TILE: 32, GRID_W: W, GRID_H: HG, TICK_RATE: 20, gameTime: 0, visibilityVersion: 0, fullVisibility: false,
+const c = vm.createContext({ perMatch: f => f(), TILE: 32, GRID_W: W, GRID_H: HG, TICK_RATE: 20, gameTime: 0, visibilityVersion: 0, fullVisibility: false,
     units: [], projectiles: [], particles: [], droppedItems: [], grid: [], simClientActive: () => true, _simClient: { structMver: 0 } });
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src/audio_visual/visibility_history.js'), 'utf8'), c);
 const COLS = vm.runInContext('HISTORY_COLUMNS', c), GHOST = vm.runInContext('HISTORY_GHOST_FLAG', c);
@@ -20,13 +20,13 @@ const COLS = vm.runInContext('HISTORY_COLUMNS', c), GHOST = vm.runInContext('HIS
 // changed rows only are copied. Half the matches have it.)
 {
     const src = fs.readFileSync(path.join(__dirname, '..', 'src/sim/sim_frame_world.js'), 'utf8');
-    const a = src.indexOf('const _pageStructChgRing'), b = src.indexOf('\n}', src.indexOf('function pageStructChangesSince')) + 2;
+    const a = src.indexOf('let _pageStructChgRing'), b = src.indexOf('\n}', src.indexOf('function pageStructChangesSince')) + 2;
     assert.ok(a > 0 && b > a, 'the change ring in sim_frame_world.js');
-    vm.runInContext('let _pageChgSorted = new Int32Array(256);\n' + src.slice(a, b).replace('const _pageStructChgRing', 'var _pageStructChgRing'), c);
+    vm.runInContext('let _pageChgSorted = new Int32Array(256);\n' + src.slice(a, b).replace('let _pageStructChgRing', 'var _pageStructChgRing'), c);
 }
 // (The renderer, on a GPU that keeps its buffers' bytes; partial: uploads
 // of a part of a column.)
-const r3 = vm.createContext({ window: {}, console, performance, AREA_UNIT_TILE_EQUIVALENT: 5 });
+const r3 = vm.createContext({ perMatch: f => f(), window: {}, console, performance, AREA_UNIT_TILE_EQUIVALENT: 5 });
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src/audio_visual/renderer3d.js'), 'utf8'), r3);
 const R = Object.create(r3.window.Defence3Renderer3D.prototype), bound = {};
 const gl = R.gl = { partial: 0, ARRAY_BUFFER: 1, DYNAMIC_DRAW: 4, FLOAT: 5, INT: 6, SHORT: 7, UNSIGNED_BYTE: 8,

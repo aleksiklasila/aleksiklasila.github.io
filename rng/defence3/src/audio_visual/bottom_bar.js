@@ -15,11 +15,16 @@ const BB_DRAG_THRESHOLD_PX = 5;
 const BB_WORKER_ENERGY_SOURCE = {
     collector: 'collect', salvager_unit: 'salvage', researcher_unit: 'research', builder_unit: 'builder', healer_unit: 'healer'
 };
-let bb = {
+const bb = {
     els: null,
     order: [],              // every thing id, by cell (_bbLayout)
     cell: new Map(),        // id -> its cell (row * cols + col)
     cols: 0, rows: 1, layoutVer: 0,
+    press: null,            // pointer press / drag state
+    menu: null,             // { type: 'thing', id, el, html, pressed } (el: #bb-menu-host)
+};
+// (The match's: what it shows of it. The elements, the layout and an open menu are the page's.)
+perMatch(() => Object.assign(bb, {
     rates: null,            // per-thing and total ⚡/s and ★/s, refreshed with the bar
     owner: -1,
     lastGameTime: -1,
@@ -27,9 +32,8 @@ let bb = {
     things: new Map(),      // id -> { id, kind, key, isUnit, count, idle }
     thingsSig: '',
     rLabelR: NaN, rLabelRate: '',
-    press: null,            // pointer press / drag state
-    menu: null,             // { type: 'thing', id, el, html, pressed } (el: #bb-menu-host)
-};
+    boostPending: null
+}));
 
 function _bbEscape(s) {
     return String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -248,7 +252,7 @@ function _bbProducerQueueState(info, owner) {
 }
 
 // (★ sums by unit type, reused: _bbComputeRates.)
-const _bbAstarSums = { index: new Map(), names: [], sums: new Float64Array(32), seen: new Uint8Array(32) };
+let _bbAstarSums; perMatch(() => { _bbAstarSums = { index: new Map(), names: [], sums: new Float64Array(32), seen: new Uint8Array(32) }; });
 // Every thing's ⚡/s and ★/s plus the totals, in one pass over the logs.
 // Units: work income (workers) minus upkeep, and ★ used moving. Buildings: upkeep.
 function _bbComputeRates(owner) {
@@ -330,7 +334,7 @@ function _bbThingRates(info, out = { energy: 0, astar: null, sec: 0 }) {
     } else out.energy = -(Number(R.upkeep.buildingTypes[info.key]) || 0);
     return out;
 }
-const _bbRatesScratch = { energy: 0, astar: null, sec: 0 };
+let _bbRatesScratch; perMatch(() => { _bbRatesScratch = { energy: 0, astar: null, sec: 0 }; });
 
 // Compact signed rate: "-0.5", "+12", "-1.2K"; "0" when negligible.
 function _bbFmtRateShort(v) {

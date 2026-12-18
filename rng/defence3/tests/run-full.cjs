@@ -79,6 +79,7 @@ add('browser-mp-gui-fuzz', 'tests/browser-mp-gui-fuzz.cjs');
 // (One player's computer busy and spiky meanwhile: the match still runs, in sync.)
 add('browser-mp-gui-fuzz-noise', 'tests/browser-mp-gui-fuzz.cjs', ['--noise']);
 add('browser-mp-join-stall', 'tests/browser-mp-join-stall.cjs');
+add('browser-rtc-tick-channel', 'tests/browser-rtc-tick-channel.cjs');
 // (Every control in a 2-tab Edge match, each checked for what it should do: research arrows, sliders, bottom bar...)
 // (~200 checks of 2 tabs at the match's real 20 TPS: 47 min passed on 2026-11-24, one hour was not enough on 11-26 and 11-28.)
 add('browser-mp-actions', 'tests/browser-mp-actions.cjs', [], {}, 7200);

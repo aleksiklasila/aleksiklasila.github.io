@@ -144,7 +144,19 @@
                     }`;
     // (feedback: the vertex outputs a transform feedback writes, interleaved.)
     // (deferLink: the link not waited for: linkProgramChecked once COMPLETION_STATUS_KHR says it is done.)
+    // (Compiled once a context: a later match's renderer gets the same program for the same source.)
+    const _programsOf = new WeakMap(), _objectsOf = new WeakMap(); // (by context)
     function createProgram(gl, vertexSource, fragmentSource, feedback = null, deferLink = false) {
+        let made = _programsOf.get(gl);
+        if (!made) _programsOf.set(gl, made = new Map());
+        const key = vertexSource + '\0' + fragmentSource + '\0' + (feedback || '');
+        let program = made.get(key);
+        if (program) return program;
+        program = buildProgram(gl, vertexSource, fragmentSource, feedback, deferLink);
+        made.set(key, program);
+        return program;
+    }
+    function buildProgram(gl, vertexSource, fragmentSource, feedback, deferLink) {
         let program = gl.createProgram();
         let vertexShader = createShader(gl, gl.VERTEX_SHADER, vertexSource, deferLink);
         let fragmentShader = createShader(gl, gl.FRAGMENT_SHADER, fragmentSource, deferLink);
@@ -168,10 +180,36 @@
             if (sh) for (const s of sh) { const log = gl.getShaderInfoLog(s); if (log) message += ' | ' + log; }
             if (sh) for (const s of sh) gl.deleteShader(s);
             gl.deleteProgram(program);
+            const made = _programsOf.get(gl);
+            if (made) for (const [key, p] of made) if (p === program) made.delete(key);
             throw new Error(message);
         }
         if (sh) for (const s of sh) gl.deleteShader(s);
         return program;
+    }
+
+    // What a renderer makes on its context, so that the next match's can delete all of it but the baked views.
+    const GL_OBJECTS = ['Texture', 'Buffer', 'VertexArray', 'Framebuffer', 'Renderbuffer', 'Query', 'TransformFeedback', 'Sampler'];
+    function trackGlObjects(gl) {
+        const made = new Map();
+        _objectsOf.set(gl, made);
+        for (const kind of GL_OBJECTS) {
+            const create = gl['create' + kind], del = gl['delete' + kind];
+            if (typeof create !== 'function' || typeof del !== 'function') continue;
+            gl['create' + kind] = function () { const o = create.call(this); if (o) made.set(o, kind); return o; };
+            gl['delete' + kind] = function (o) { made.delete(o); return del.call(this, o); };
+        }
+    }
+    function releaseGlObjects(gl, keep) {
+        for (const [o, kind] of [..._objectsOf.get(gl)]) if (!keep.has(o)) gl['delete' + kind](o);
+        // (The context as a new one: nothing bound, the states the passes rely on at their defaults.)
+        gl.bindVertexArray(null); gl.useProgram(null);
+        gl.bindBuffer(gl.ARRAY_BUFFER, null); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+        for (const state of [gl.BLEND, gl.CULL_FACE, gl.SCISSOR_TEST, gl.STENCIL_TEST, gl.POLYGON_OFFSET_FILL, gl.RASTERIZER_DISCARD, gl.SAMPLE_ALPHA_TO_COVERAGE]) gl.disable(state);
+        gl.blendFunc(gl.ONE, gl.ZERO); gl.depthMask(true); gl.depthFunc(gl.LESS); gl.colorMask(true, true, true, true);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+        gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+        gl.activeTexture(gl.TEXTURE0);
     }
 
     function createTexture(gl) {
@@ -339,10 +377,11 @@
             this.data = new Float32Array(capacity * FLAT_STRIDE);
             this.textures = new Array(capacity).fill(null);
             this.count = 0;
+            this.unitsFrom = -1; // (Its first unit, -1: none apart.)
         }
 
         reset() {
-            this.count = 0;
+            this.count = 0; this.unitsFrom = -1;
         }
 
         push(x, z, width, height, r, g, b, alpha, angle, texture) {
@@ -1732,11 +1771,14 @@
     // Full-detail atlas captures remain crisp through the last few pixels
     // of the middle band. Use one cutoff for both unit submission paths.
     const UNIT_COLUMN_MESH_PX = 15;
+    function unitDensity(count) {
+        return Math.min(1, Math.max(0, (count - 600) / 3500));
+    }
     function unitMeshCutoff(count) {
         // A 15px footprint can carry a 30px staff. Spend the spare mesh
         // budget in small groups, with the original cutoff for large armies.
         // One contour across the view keeps neighbouring units in sync.
-        const t = Math.min(1, Math.max(0, (count - 600) / 3500));
+        const t = unitDensity(count);
         return 9 + (UNIT_COLUMN_MESH_PX - 9) * t*t*(3 - 2*t);
     }
 
@@ -2804,7 +2846,7 @@
     const proceduralKindCache = new Map();
     const lodMeshKeys = new Map();
     // Figure detail level (0 full, 1 simplified, 2 far) from the on-screen
-    // size in CSS pixels, with hysteresis around each threshold.
+    // size in pixels, with hysteresis around each threshold.
     function figureLodLevel(previous, pixels) {
         let level1 = previous >= 1 ? pixels < 70 : pixels < 64;
         if (!level1) return 0;
@@ -3244,11 +3286,14 @@
             this.enabled = false;
             this.supported = true;
             this.pixelRatio = 1; // Updated with the viewport and display scale in resize().
-            this.canvas = document.createElement('canvas');
+            // (options.previous: the last match's renderer (renderer.js renew3DRenderer): its canvas and context, what
+            // it compiled and the model views it baked, and nothing else of it.)
+            const previous = options && options.previous;
+            this.canvas = previous ? previous.canvas : document.createElement('canvas');
             this.canvas.style.pointerEvents = 'none';
             this.canvas.style.display = 'none';
             this.canvas.setAttribute('aria-hidden', 'true');
-            if (this.mount) this.mount.appendChild(this.canvas);
+            if (this.mount && !previous) this.mount.appendChild(this.canvas);
 
             // A low-latency canvas (desynchronized), where the browser has one.
             // What it is for here: a window that covers a display slower than
@@ -3265,7 +3310,7 @@
             let desync = false;
             try { desync = new URLSearchParams(location.search).get('desync') === '1'; } catch { }
             this.desync = desync;
-            this.gl = this.canvas.getContext('webgl2', {
+            this.gl = previous ? previous.gl : this.canvas.getContext('webgl2', {
                 desynchronized: desync,
                 alpha: false,
                 antialias: false, // The off-screen scene has its own MSAA target.
@@ -3279,6 +3324,24 @@
             }
 
             let gl = this.gl;
+            if (previous) this._takeOver(previous); else this._trackContext(gl);
+            this._makeScene(gl, previous);
+        }
+
+        // Its GPU objects deleted, but the baked views'; the structure kernel's views of the last match's memory dropped.
+        _takeOver(previous) {
+            const A = previous.columnAtlas, keep = new Set();
+            if (A && A.complete) {
+                for (const target of [A, A.animation]) for (const name of ['color', 'meta', 'lookup']) if (target && target[name]) keep.add(target[name]);
+                this.columnAtlas = A;
+            } else if (A && A.stopWorkers) A.stopWorkers();
+            previous.supported = false; previous.columnAtlas = null;
+            releaseGlObjects(previous.gl, keep);
+            Object.assign(_sgk, { state: 0, x: null, args: 0, V: null, cap: 0, cells: 0, cur: 0, askedAt: 0, minCap: 0 });
+        }
+
+        _trackContext(gl) {
+            trackGlObjects(gl);
             // getParameter(BLEND_*) is a synchronous GPU-process round trip (about
             // 10 ms a call while the GPU is busy). Passes that restore the blend
             // function read it from here instead.
@@ -3294,6 +3357,9 @@
                 gl.clearColor = function (r, g, b, a) { this._clear = [r, g, b, a]; return cc.call(this, r, g, b, a); };
                 gl.depthMask = function (m) { this._depthMask = !!m; return dm.call(this, m); };
                 gl.bindFramebuffer = function (t, f) { if (t === this.FRAMEBUFFER) this._fb = f; return bfb.call(this, t, f); }; }
+        }
+
+        _makeScene(gl, previous) {
             this.meshProgram = createProgram(gl, `#version 300 es
                 precision highp float;
                 layout(location = 0) in vec3 aPosition;
@@ -3543,11 +3609,30 @@
                 layout(location = 3) in vec4 aRun;
                 uniform mat4 uViewProjection;
                 uniform mat4 uModel;
-                uniform bool uChasmPass;
+                uniform highp int uTerrainPass; // 0 ground, 1 chasm, 2 perimeter
                 out vec2 vUv;
                 flat out int vFace;
                 void main() {
-                    if (uChasmPass) {
+                    if (uTerrainPass == 2) {
+                        // Four top strips, then four inner and four outer faces.
+                        // Expand both axes at the outer corners so the tops meet
+                        // along the diagonal and share the exact side endpoints.
+                        int band = gl_InstanceID / 4;
+                        bool alongZ = (gl_InstanceID & 2) != 0;
+                        vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+                        vec2 dir = vec2(corner.x, gl_InstanceID & 1) * 2. - 1.;
+                        if (alongZ) dir = dir.yx;
+                        vec2 halfSize = .5 * vec2(uModel[0].x, uModel[2].z);
+                        float outset = band == 0 ? corner.y : float(band - 1);
+                        vec2 pos = uModel[3].xz + dir * (halfSize + outset);
+                        float y = band == 0 ? 1. : 1. - 2. * corner.y;
+                        vFace = band == 0 ? 0 : (alongZ ? 1 : 2);
+                        if (band == 2) vFace = -vFace; // Outer faces receive no lava light.
+                        vUv = band == 0 ? pos : vec2(alongZ ? pos.y : pos.x, 1. - y);
+                        gl_Position = uViewProjection * vec4(pos.x, y, pos.y, 1.);
+                        return;
+                    }
+                    if (uTerrainPass == 1) {
                         vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1);
                         // A run with one zero extent is a vertical wall.
                         vFace = aRun.z == 0. ? 1 : aRun.w == 0. ? 2 : 0;
@@ -3565,7 +3650,7 @@
                 precision highp float;
                 in vec2 vUv;
                 flat in int vFace;
-                uniform bool uChasmPass;
+                uniform highp int uTerrainPass; // 0 ground, 1 chasm, 2 perimeter
                 uniform bool uCutGround;
                 uniform highp sampler2D uLava;
                 uniform sampler2D uTexture;
@@ -3597,17 +3682,30 @@
                     vec2 edge = min(fract(brick), 1. - fract(brick));
                     vec2 joint = smoothstep(vec2(.045) - px*.5, vec2(.045) + px*.5, edge);
                     float face = mix(.85, joint.x * joint.y, 1. - smoothstep(.18, .5, max(px.x, px.y)));
-                    float heat = uv.y * uv.y;
-                    vec3 stone = mix(vec3(.29,.27,.29), vec3(.105,.072,.088), uv.y);
-                    stone *= vFace == 1 ? .75 : 1.;
+                    if (vFace == 0) return mix(vec3(.12,.10,.11), vec3(.46,.43,.43), face);
+                    float depth = uTerrainPass == 2 ? uv.y * .5 : uv.y;
+                    float heat = vFace < 0 ? 0. : max(0., uv.y - (uTerrainPass == 2 ? 1. : 0.));
+                    heat *= heat;
+                    vec3 stone = mix(vec3(.29,.27,.29), vec3(.105,.072,.088), depth);
+                    stone *= abs(vFace) == 1 ? .75 : 1.;
                     stone = mix(vec3(.07,.05,.06), stone, face);
                     stone += vec3(.66,.18,.025) * heat * heat;
                     return mix(vec3(.60,.57,.56), stone, smoothstep(.04,.07,uv.y));
                 }
                 // Top-down cutaway. Measure the coping, recessed bricks and
                 // reflected light in tiles, antialiasing at the actual zoom.
+                // The molten rock (getLavaCanvas, LAVA_TILES wide): two looks at the
+                // bake, one turned and larger, so that its repeat does not show.
+                const vec3 MOLTEN = vec3(.675, .13, .055);
+                vec3 molten(vec2 t, vec2 dx, vec2 dy) {
+                    const float one = 1. / 16.;
+                    const mat2 turn = mat2(.8, .6, -.6, .8) / 23.;
+                    vec3 a = textureGrad(uLava, t * one, dx * one, dy * one).rgb;
+                    vec3 b = textureGrad(uLava, turn * t, turn * dx, turn * dy).rgb;
+                    return MOLTEN + (a + b - 2. * MOLTEN) * .6;
+                }
                 vec3 pool(vec2 t, int sides, vec2 dx, vec2 dy) {
-                    vec3 lava = textureGrad(uLava, t / 8., dx / 8., dy / 8.).rgb;
+                    vec3 lava = molten(t, dx, dy);
                     vec2 f = fract(t);
                     float x = min((sides & 8) != 0 ? f.x : 1., (sides & 2) != 0 ? 1.-f.x : 1.);
                     float y = min((sides & 1) != 0 ? f.y : 1., (sides & 4) != 0 ? 1.-f.y : 1.);
@@ -3634,13 +3732,9 @@
                     face = mix(vec3(.085,.055,.065), face, smoothstep(.008-aa,.008+aa,grout));
                     face += vec3(.38,.098,.012) * smoothstep(.115,.19,d);
                     face = mix(vec3(.57,.53,.52), face, smoothstep(.024-aa,.024+aa,d));
-                    lava *= mix(.58, 1., smoothstep(.18,.31,d));
+                    // (A thin glow where it meets the wall.)
+                    lava += vec3(.17,.21,.04) * (1. - smoothstep(.18,.29,d));
                     return mix(face, lava, smoothstep(.18-aa,.18+aa,d));
-                }
-                int areaAt(ivec2 t) {
-                    if (t.x < 0 || t.y < 0 || t.x >= int(uAreaSize.x) || t.y >= int(uAreaSize.y)) return -1;
-                    vec4 v = texelFetch(uAreaTiles, t, 0) * 255.0;
-                    return int(v.r + .5) + int(v.g + .5) * 256 + int(v.b + .5) * 65536 - 1;
                 }
                 uniform vec4 uFogGridParams; // width, height, 1 / light range, gamma
                 uniform float uFogGridMin;
@@ -3658,8 +3752,8 @@
                     return result;
                 }
                 void main() {
-                    if (uChasmPass) {
-                        outColor = vec4(vFace == 0 ? texture(uLava, vUv / 8.).rgb : masonry(vUv), 1.);
+                    if (uTerrainPass != 0) {
+                        outColor = vec4(uTerrainPass == 1 && vFace == 0 ? molten(vUv, dFdx(vUv), dFdy(vUv)) : masonry(vUv), 1.);
                         outPackedDepth = packDepth(gl_FragCoord.z);
                         return;
                     }
@@ -3671,21 +3765,22 @@
                     if (uHasAreas && sides == 0) {
                         vec2 t = vec2(vUv.x, 1.0 - vUv.y) * uAreaSize;
                         ivec2 c = ivec2(floor(t));
-                        int a = areaAt(c);
-                        if (a >= 0) {
+                        ivec4 area = ivec4(texelFetch(uAreaTiles, c, 0) * 255. + .5);
+                        if (area.a != 0) {
                             vec2 f = t - floor(t), px = max(fwidth(t), vec2(1e-5));
                             // (Inside each side that borders another area: 2/32 of
                             // a tile, at least ~1.2 px; faded out where tiles are
                             // under ~3 px, no shimmer far away.)
                             float d = 1e9;
-                            if (areaAt(c + ivec2(-1, 0)) != a) d = min(d, f.x / px.x);
-                            if (areaAt(c + ivec2(1, 0)) != a) d = min(d, (1.0 - f.x) / px.x);
-                            if (areaAt(c + ivec2(0, -1)) != a) d = min(d, f.y / px.y);
-                            if (areaAt(c + ivec2(0, 1)) != a) d = min(d, (1.0 - f.y) / px.y);
+                            if ((area.a & 1) != 0) d = min(d, f.x / px.x);
+                            if ((area.a & 2) != 0) d = min(d, (1.0 - f.x) / px.x);
+                            if ((area.a & 4) != 0) d = min(d, f.y / px.y);
+                            if ((area.a & 8) != 0) d = min(d, (1.0 - f.y) / px.y);
                             float width = max(1.2, (2.0 / 32.0) / max(px.x, px.y));
                             float tilePx = 1.0 / max(px.x, px.y);
                             float k = (1.0 - smoothstep(width - .5, width + .5, d)) * smoothstep(1.5, 3.5, tilePx);
                             if (k > 0.0) {
+                                int a = area.r + area.g * 256 + area.b * 65536 - 1;
                                 vec4 ac = texelFetch(uAreaColors, ivec2(a % 1024, a / 1024), 0);
                                 outColor.rgb = mix(outColor.rgb, ac.rgb, ac.a * k);
                             }
@@ -3699,7 +3794,7 @@
                         vec3 base = outColor.rgb;
                         if (sides != 0 && farK < 1.) outColor.rgb = pool(tVoid, sides, dx, dy);
                         if (farK > 0.) {
-                            if (uHasGround) base = mix(base, vec3(.38,.12,.10), texture(uVoid, mapUv).r);
+                            if (uHasGround) base = mix(base, MOLTEN, texture(uVoid, mapUv).r);
                             outColor.rgb = mix(outColor.rgb, base, farK);
                         }
                     }
@@ -3785,7 +3880,7 @@
                 wallColor: gl.getUniformLocation(this.planeProgram, 'uWallColor'),
                 voidTex: gl.getUniformLocation(this.planeProgram, 'uVoid'),
                 lava: gl.getUniformLocation(this.planeProgram, 'uLava'),
-                chasmPass: gl.getUniformLocation(this.planeProgram, 'uChasmPass'),
+                terrainPass: gl.getUniformLocation(this.planeProgram, 'uTerrainPass'),
                 cutGround: gl.getUniformLocation(this.planeProgram, 'uCutGround'),
                 hasVoid: gl.getUniformLocation(this.planeProgram, 'uHasVoid'),
                 voidSize: gl.getUniformLocation(this.planeProgram, 'uVoidSize')
@@ -3840,7 +3935,7 @@
             this.supportedSceneSamples = Array.from(colorSamples).filter(n => n > 1 && n <= 4 && depthSamples.includes(n)).sort((a,b) => a-b)[0] || 0;
             this.sceneSamples = this.supportedSceneSamples;
             this.graphicsOptions = typeof normalizeGraphicsOptions === 'function' ? normalizeGraphicsOptions(null) : null;
-            this.postProcess = window.Defence3PostProcess ? new window.Defence3PostProcess(gl) : null;
+            this.postProcess = window.Defence3PostProcess ? new window.Defence3PostProcess(gl, previous && previous.postProcess) : null;
             this.msaaFramebuffer = gl.createFramebuffer();
             this.msaaBuffers = [gl.createRenderbuffer(), gl.createRenderbuffer(), gl.createRenderbuffer()];
             this.depthPackFramebuffer = gl.createFramebuffer();
@@ -4482,7 +4577,10 @@
             // not just the zoom: a far corner of a tilted view is small even
             // when zoomed in. A little hysteresis keeps a model from flipping
             // between meshes at the threshold while the camera moves.
-            let pixels = this.pixelsPerWorldAt(Number(object.x) || 0, 0, Number(object.z) || 0) * Math.max(object.scaleX, object.scaleZ);
+            const size = object.modelKey?.startsWith('unit_')
+                ? Math.max(object.scaleX, object.scaleY || 0, object.scaleZ) * Math.max(1, this.pixelRatio || 1)
+                : Math.max(object.scaleX, object.scaleZ);
+            const pixels = this.pixelsPerWorldAt(Number(object.x) || 0, 0, Number(object.z) || 0) * size;
             let level = figureLodLevel(object._r3dLod | 0, pixels);
             object._r3dLod = level;
             if (!level) return kind;
@@ -4803,6 +4901,16 @@
             this.fogTextureSource = source;
         }
 
+        // How far the camera has moved since the units' last new frame (radians, tiles, share of the view's size), summed
+        // over the views drawn: _columnStoreUploadNear uploads ahead by it. A jump (another place, a new view) is no motion.
+        _noteViewMotion(cx, cz, yaw, pitch, size) {
+            const V = this.viewMotion || (this.viewMotion = { cx, cz, yaw, pitch, size, turn: 0, pan: 0, zoom: 0 });
+            const turn = Math.abs(yaw - V.yaw) + Math.abs(pitch - V.pitch), pan = Math.hypot(cx - V.cx, cz - V.cz), zoom = Math.abs(size / V.size - 1);
+            if (turn < 1) V.turn += turn;
+            if (pan < size) V.pan += pan;
+            if (zoom < 1) V.zoom += zoom;
+            V.cx = cx; V.cz = cz; V.yaw = yaw; V.pitch = pitch; V.size = size;
+        }
         buildViewProjection(snapshot) {
             let pad = Math.max(0, Number(snapshot.viewPad) || 0);
             this.viewPad = pad;
@@ -4822,6 +4930,7 @@
                 m[15] = 1;
                 invertMatrix4(this.tmpInverseViewProjection, m);
                 this.lodProjectionScale = 0;
+                this._noteViewMotion(camera.centerX, camera.centerZ, 0, 0, camera.visibleWidth);
                 return;
             }
             let aspect = Math.max(1e-4, (viewW + 2 * pad) / (viewH + 2 * pad));
@@ -4831,6 +4940,7 @@
             let visibleWidth = Math.max(1.2, Number(camera.visibleWidth) || 1.2);
             let visibleHeight = Math.max(1.2, Number(camera.visibleHeight) || 1.2);
             let distance = Math.max(1.8, Math.max(visibleWidth, visibleHeight) * 1.25);
+            this._noteViewMotion(centerX, centerZ, this.orbitYaw, this.orbitPitch, distance);
             let horizontalDistance = Math.cos(this.orbitPitch) * distance;
             let eye = [
                 centerX + Math.sin(this.orbitYaw) * horizontalDistance,
@@ -6349,6 +6459,7 @@
                 gl.vertexAttribDivisor(3, 1);
             }
             const {mask, w, h} = V;
+            const stripAt = new Uint32Array(w);
             let runs = new Uint16Array(4096), used = 0;
             const emit = (x, z, width, depth) => {
                 if (used === runs.length) {
@@ -6363,7 +6474,14 @@
                 if (!x || !mask[i - 1]) {
                     let end = x + 1;
                     while (end < w && mask[z * w + end]) end++;
-                    emit(x, z, end - x, 1);
+                    // Merge equal strips down successive rows into one lava quad.
+                    const last = stripAt[x] - 1;
+                    if (last >= 0 && runs[last + 2] === end - x && runs[last + 1] + runs[last + 3] === z) {
+                        runs[last + 3]++;
+                    } else {
+                        stripAt[x] = used + 1;
+                        emit(x, z, end - x, 1);
+                    }
                 }
                 // Only the first tile of a run walks it. No internal faces.
                 for (let side = 1; side <= 8; side <<= 1) {
@@ -6487,7 +6605,7 @@
             gl.uniform1i(this.planeUniforms.voidTex, 6);
             gl.uniform1i(this.planeUniforms.hasVoid, VT ? 1 : 0);
             gl.uniform1i(this.planeUniforms.cutGround, cut ? 1 : 0);
-            gl.uniform1i(this.planeUniforms.chasmPass, 0);
+            gl.uniform1i(this.planeUniforms.terrainPass, 0);
             gl.activeTexture(gl.TEXTURE7);
             if (VT && !this.lavaTexture) {
                 this.lavaTexture = gl.createTexture();
@@ -6512,10 +6630,13 @@
             );
             gl.uniformMatrix4fv(this.planeUniforms.model, false, this.tmpModel);
             gl.drawElements(gl.TRIANGLES, this.planeMesh.indexCount, gl.UNSIGNED_INT, 0);
+            // The border also encloses maps without lava. Only the top is visible in 2D.
+            gl.uniform1i(this.planeUniforms.terrainPass, 2);
+            gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, snapshot.flat2d ? 4 : 12);
             if (cut) {
                 if (this.chasmVersion !== VT.version) this.uploadChasm(VT);
                 gl.bindVertexArray(this.chasmVao);
-                gl.uniform1i(this.planeUniforms.chasmPass, 1);
+                gl.uniform1i(this.planeUniforms.terrainPass, 1);
                 gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.chasmCount);
             }
         }
@@ -7727,8 +7848,9 @@
         // One upload of the whole instance buffer, then one draw per run.
         // Panels, tiles and untextured sprites share a run through the
         // texture array; only other textures split runs. Runs keep painter
-        // order: sprites are never sorted.
-        drawFlatBatch(batch) {
+        // order: sprites are never sorted. Its units (unitsFrom) are left to
+        // drawFlatUnits where `splitUnits`: over the buildings' labels.
+        drawFlatBatch(batch, splitUnits = false) {
             const gl = this.gl;
             const count = batch.count;
             if (!this.flatProgram) {
@@ -7791,6 +7913,7 @@
                     gl.vertexAttribDivisor(location, 1);
                 }
             }
+            this.flatUnits = null;
             if (!count) return;
             const data = batch.data, textures = batch.textures;
             const atlas = this.getFlatAtlas();
@@ -7810,6 +7933,24 @@
                 gl.bufferData(gl.ARRAY_BUFFER, this.flatBufferBytes, gl.DYNAMIC_DRAW);
             }
             gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, count * FLAT_STRIDE);
+            const split = splitUnits && batch.unitsFrom >= 0 && batch.unitsFrom < count ? batch.unitsFrom : count;
+            if (split < count) this.flatUnits = { batch, from: split };
+            this.drawFlatRuns(batch, 0, split);
+        }
+        // The units of this frame's batch (uploaded by drawFlatBatch), once.
+        drawFlatUnits() {
+            const U = this.flatUnits;
+            if (!U) return false;
+            this.flatUnits = null;
+            this.drawFlatRuns(U.batch, U.from, U.batch.count);
+            return true;
+        }
+        drawFlatRuns(batch, from, to) {
+            if (from >= to) return;
+            const gl = this.gl, data = batch.data, textures = batch.textures, atlas = this.getFlatAtlas();
+            gl.useProgram(this.flatProgram);
+            gl.bindVertexArray(this.flatVao);
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.flatBuffer);
             gl.uniformMatrix4fv(this.flatUniforms.matrix, false, this.tmpViewProjection);
             gl.uniform1i(this.flatUniforms.sprite, 0);
             gl.uniform1i(this.flatUniforms.atlas, 1);
@@ -7823,15 +7964,15 @@
             gl.enable(gl.BLEND);
             gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
             gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.NONE]);
-            for (let start = 0; start < count;) {
+            for (let start = from; start < to;) {
                 let end = start + 1;
                 let texture = null;
                 if (data[start * FLAT_STRIDE + FLAT_LAYER] === FLAT_SINGLE) {
                     texture = textures[start];
-                    while (end < count && data[end * FLAT_STRIDE + FLAT_LAYER] === FLAT_SINGLE && textures[end] === texture) end++;
+                    while (end < to && data[end * FLAT_STRIDE + FLAT_LAYER] === FLAT_SINGLE && textures[end] === texture) end++;
                     gl.bindTexture(gl.TEXTURE_2D, this.getTopTexture(flatTextureKey(texture), texture));
                 } else {
-                    while (end < count && data[end * FLAT_STRIDE + FLAT_LAYER] !== FLAT_SINGLE) end++;
+                    while (end < to && data[end * FLAT_STRIDE + FLAT_LAYER] !== FLAT_SINGLE) end++;
                 }
                 // No base instance in WebGL2: offset the attributes instead.
                 const base = start * FLAT_STRIDE * 4;
@@ -8496,6 +8637,21 @@
             this.layerAlpha=alpha;this.layerFlyTime=fly;
             return S;
         }
+        unitDetailScale(count) {
+            return 1 + (Math.max(1, this.pixelRatio || 1) - 1) * (1 - unitDensity(count));
+        }
+
+        // The sprite must be small along both axes. The catalog includes
+        // each type's height (e.g. kings, bosses and elemental casters).
+        _unitMeshVisible(S, A, code, slot, x, z, size, cutoff) {
+            const height = _cmBaseHeight(A, 7, code);
+            const ratio = Math.max(1, this._cmHeightRatio(A, 7, code));
+            const king = code === A.catalog.kingCode;
+            const minPx = Defence3Renderer3D.unitMidPx ?? (king ? Math.min(7, cutoff) : cutoff);
+            const retained = S.spareMasks[1]?.[slot] === 255;
+            return _detailScore(x, z, size * ratio, false, retained, minPx, Math.max(1, 2 * height)) > 0;
+        }
+
         // The units' middle-distance models, kept from tick to tick: a unit's
         // record is written whole when it joins a group (its style and
         // animation mode: the mesh), then only what moves (position and
@@ -8518,7 +8674,7 @@
             // order, the columns read forward (in the list's order they were
             // random reads over ~20 arrays: most of the time). The records
             // do not depend on the order.)
-            const meshPx=unitMeshCutoff(list.length);
+            const meshPx=unitMeshCutoff(list.length) / this.unitDetailScale(list.length);
             let LS=C.unitCandidateSlots&&C.unitCandidateSlots.length===list.length?C.unitCandidateSlots:null;
             if(LS) {
                 if(!S.sortBuf||S.sortBuf.length<LS.length)S.sortBuf=new Int32Array(Math.ceil(LS.length*1.25)+1024);
@@ -8537,8 +8693,7 @@
                 // (The viewing player's own units: always drawn, at full light, as the glyphs' shader has them.)
                 if(!full && !(F.flags[s]&65536) && !own && !(vis[Math.floor(z)]?.[Math.floor(x)]>0))continue;
                 const size=Math.max(.2,Math.min(1.5,(2*(F.r[s])-1)*1.4/tile));
-                const edgeHeight=Math.max(1,2*_cmBaseHeight(A,7,F.type[s]));
-                if(!(_detailScore(x,z,size,false,false,Defence3Renderer3D.unitMidPx??(F.type[s]===A.catalog.kingCode?7:meshPx),edgeHeight)>0))continue;
+                if(!this._unitMeshVisible(S,A,F.type[s],s,x,z,size,meshPx))continue;
                 const st=this._cmStyle(A,7,F.type[s]);
                 if(!st)continue;
                 const near=_cmRememberedNear(F,s,x,z,size),meshKind=st.figure+(near?'':':lod2');
@@ -8717,7 +8872,7 @@
             const vis=C.visibility, full=C.fullVisibility, player=C.player;
             for(const G of ulist){G.n=0;G.layers.fill(-2);G.statusLayer=-2;}
             // (Per atlas: a type's style, and a style and mode's group, by index.)
-            const meshPx=unitMeshCutoff(list.length);
+            const meshPx=unitMeshCutoff(list.length) / this.unitDetailScale(list.length);
             const styleOf=A._cmSlotStyles||(A._cmSlotStyles=new Array(A.catalog.width).fill(undefined));
             const byKey=S.sgroupByKey||(S.sgroupByKey=new Map());
             for(let i=0;i<list.length;i++) {
@@ -8728,8 +8883,7 @@
                 // (The viewing player's own units: always drawn, at full light, as the glyphs' shader has them.)
                 if(!full && !(F.flags[s]&65536) && F.owner[s]!==player && !(vis[Math.floor(z)]?.[Math.floor(x)]>0))continue;
                 const size=Math.max(.2,Math.min(1.5,(2*(F.r[s])-1)*1.4/tile));
-                const edgeHeight=Math.max(1,2*_cmBaseHeight(A,7,F.type[s]));
-                if(!(_detailScore(x,z,size,false,false,Defence3Renderer3D.unitMidPx??(F.type[s]===A.catalog.kingCode?7:meshPx),edgeHeight)>0))continue;
+                if(!this._unitMeshVisible(S,A,F.type[s],s,x,z,size,meshPx))continue;
                 const type=F.type[s];
                 let st=type>=0&&type<styleOf.length?styleOf[type]:null;
                 // Panels may still be baking when a type first enters view.
@@ -10106,6 +10260,17 @@
             // Which blocks are near (vis[b] === stamp), the bucket test first: a box (tiles, y up to 4) against the clip volume.
             const stamp = ++S.visStamp, vis = S.vis, hb = S.hb;
             let all = !RB || !RB.head || !M;
+            // (A new frame with the camera in motion: also the blocks the view comes over before the next one, by the
+            // motion since the last (held for a few frames: a flick stops at its turns). Any upload between two frames
+            // costs the GPU several ms however small (the driver's copies of the whole buffer), so a flick in a 250k
+            // battle drew 75 FPS instead of 100 (2026-12-18). What is missed here comes up at its view, as always.)
+            const ahead = S.ahead || (S.ahead = { turn: 0, pan: 0, zoom: 0 }), moved = this.viewMotion;
+            let reach = null;
+            if (moved && (S.aheadF !== F || S.aheadSeq !== seq)) {
+                S.aheadF = F; S.aheadSeq = seq;
+                for (const k of ['turn', 'pan', 'zoom']) { const v = Math.max(moved[k], ahead[k] * .6); ahead[k] = v > .01 ? v : 0; moved[k] = 0; }
+                if (!all && Defence3Renderer3D.uploadAhead !== false && (ahead.turn || ahead.pan || ahead.zoom)) reach = this._viewReach(M, moved, ahead, RB);
+            }
             const near = (x0, z0, x1, z1) => {
                 const x = (x0 + x1) * .5, z = (z0 + z1) * .5, rx = (x1 - x0) * .5 + 16, rz = (z1 - z0) * .5 + 16, hy = 4;
                 const w = M[3] * x + M[11] * z + M[15], dw = rx * Math.abs(M[3]) + rz * Math.abs(M[11]) + hy * Math.abs(M[7]);
@@ -10138,6 +10303,7 @@
                     for (let q = 0; q < cols16; q++, w += sw, cx += sx, cy += sy) {
                         const c = r * cols16 + q, gx = q * 16, gz = r * 16, lim = w + aw;
                         if (lim > 0 && Math.abs(cx) <= lim + ax && Math.abs(cy) <= lim + ay) rowSum++;
+                        else if (reach !== null && this._cellNearAhead(M, gx + 8 - moved.cx, gz + 8 - moved.cz, moved, reach)) rowSum++;
                         PS[o + q + 1] = PS[op + q + 1] + rowSum;
                         if (head[c] < 0) continue;
                         nonEmpty++;
@@ -10283,6 +10449,42 @@
                 if (all) { for (let b = 0; b < used; b++) if (vis[b] === stamp) this._columnStaleAgain(S, D, b, nb); }
                 else for (let j = 0; j < nn; j++) this._columnStaleAgain(S, D, NL[j], nb);
             }
+        }
+        // What the view may come over before the next frame (_cellNearAhead): the turns to try, every ~.2 radians to both
+        // sides (their cosines and sines), and how far from its target the view reaches at any turn: ring by ring
+        // outwards to the first one that no turn brings near. (Every cell of the map at every turn was ~4 ms a tick.)
+        _viewReach(M, V, ahead, RB) {
+            const A = this.viewReach || (this.viewReach = { n: 0, cos: new Float64Array(33), sin: new Float64Array(33), grow: 0, pad: 0, r2: 0, whole: false });
+            const t = Math.min(Math.PI, ahead.turn * 1.25), steps = Math.ceil(t / .2);
+            const tries = (span, k) => { A.n = 2 * k + 1; for (let j = -k; j <= k; j++) { A.cos[j + k] = Math.cos(k ? j * span / k : 0); A.sin[j + k] = Math.sin(k ? j * span / k : 0); } };
+            A.pad = 28 + ahead.pan * 1.25; A.whole = false; A.r2 = Infinity;
+            let rings = 0;
+            tries(Math.PI, 16); A.grow = Math.PI / 32 + ahead.zoom * 1.25;
+            // (A ring's cells as one at its outer edge, grown by its width.)
+            A.pad += 16;
+            for (const most = Math.ceil(Math.hypot(RB.columns, RB.rows)) + 1; rings < most && this._cellNearAhead(M, (rings + 1) * 16, 0, V, A); rings++);
+            A.pad -= 16;
+            A.r2 = (rings * 16) ** 2;
+            A.whole = t >= Math.PI;
+            tries(t, steps); A.grow = (steps ? t / steps * .5 : 0) + ahead.zoom * 1.25;
+            return A;
+        }
+        // Whether the 16-tile cell whose centre lies (dx, dz) from the view's target is near the view anywhere on the
+        // camera's way to the next frame: the view turned about its target is the cell turned about it the other way,
+        // the cell grown by what lies between two tries, by the pan and by the zoom.
+        _cellNearAhead(M, dx, dz, V, A) {
+            const r2 = dx * dx + dz * dz;
+            if (r2 > A.r2) return false;
+            if (A.whole) return true;
+            const e = A.pad + Math.sqrt(r2) * A.grow;
+            const aw = e * (Math.abs(M[3]) + Math.abs(M[11])) + 4 * Math.abs(M[7]);
+            const ax = e * (Math.abs(M[0]) + Math.abs(M[8])) + 4 * Math.abs(M[4]), ay = e * (Math.abs(M[1]) + Math.abs(M[9])) + 4 * Math.abs(M[5]);
+            for (let j = 0; j < A.n; j++) {
+                const c = A.cos[j], s = A.sin[j], px = V.cx + dx * c - dz * s, pz = V.cz + dx * s + dz * c;
+                const lim = M[3] * px + M[11] * pz + M[15] + aw;
+                if (lim > 0 && Math.abs(M[0] * px + M[8] * pz + M[12]) <= lim + ax && Math.abs(M[1] * px + M[9] * pz + M[13]) <= lim + ay) return true;
+            }
+            return false;
         }
         // Per block, as of the frame: whether some column holds an older frame's values than the frame's (1), none (2),
         // or not known yet (0: a new frame), found out for a block the near pass looks at and kept as blocks go up
@@ -10673,6 +10875,15 @@
             gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
             for (let kind=0;kind<2;kind++) {
                 const F = kind ? C.units : C.structures, S = this.columnStores[kind], structure = !kind;
+                // (2D: the units with a detailed picture, over the buildings and their labels as the glyphs are.)
+                if (!structure && snapshot.flat2d && this.drawFlatUnits()) {
+                    gl.useProgram(this.columnProgram);
+                    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY, atlas ? atlas.color : null);
+                    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.columnVisibilityTexture);
+                    gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.NONE]);
+                    gl.disable(gl.DEPTH_TEST);gl.depthMask(false);gl.enable(gl.BLEND);
+                    gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+                }
                 if (!F) continue;
                 this._columnStoreUpload(kind, F);
                 // Exact membership for both units and structures. Equal-sized
@@ -11431,6 +11642,7 @@
             this.resizeForSnapshot(snapshot);
             this.buildViewProjection(snapshot);
             this.textureFrame = (this.textureFrame || 0) + 1;
+            this.drew = true; // (A match's own: renderer.js renew3DRenderer.)
             this.resetInstanceArena();
             // Seconds for time-driven structure animation (kept small for float precision).
             this.animationTime = ((typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000) % 3600;
@@ -11481,9 +11693,10 @@
             }
             let objects = Array.isArray(snapshot.objects) ? snapshot.objects : [];
             if (snapshot.flat2d) {
-                if (snapshot.flatBatch) this.drawFlatBatch(snapshot.flatBatch);
+                if (snapshot.flatBatch) this.drawFlatBatch(snapshot.flatBatch, !!this.columnLayers);
                 else this.drawFlatSprites(objects);
                 if (this.columnLayers) this.drawFrameColumns(this.columnLayers,snapshot);
+                this.drawFlatUnits(); // (Not drawn among the columns: none this frame.)
                 this.drawFx(snapshot.fx, true);
                 this.drawRangeVisibility(snapshot.overlays);
                 this.drawSelectionMask(snapshot.overlays, snapshot);
@@ -11792,6 +12005,8 @@
     // (Unit column uploads: runs of changed blocks this far apart sent as one; _columnStoreUploadChanged.)
     // (Runs of changed blocks this many bytes apart or less uploaded as one: a call costs about that.)
     Defence3Renderer3D.columnUploadGapBytes = 2048;
+    // (Blocks the moving camera comes to before the next frame uploaded with this one, _columnStoreUploadNear.)
+    Defence3Renderer3D.uploadAhead = true;
     // (Unit columns the glyphs' shader never reads, only the middle models' slot textures: uploaded when models are
     // drawn, renderer3d.js _columnStoreUploadDeferred. deferModelColumns = false: with the rest, for comparisons.)
     Defence3Renderer3D.MODEL_ONLY_COLUMNS = ['prate', 'amount'];

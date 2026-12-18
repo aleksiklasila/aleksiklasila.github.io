@@ -9,7 +9,7 @@ const fn = (text, name) => {
     return text.slice(start, end < 0 ? undefined : end);
 };
 let lookups = 0;
-const c = vm.createContext({TILE:32, GRID_W:8, GRID_H:8, AREA_UNIT_TILE_EQUIVALENT:5,
+const c = vm.createContext({ perMatch: f => f(),TILE:32, GRID_W:8, GRID_H:8, AREA_UNIT_TILE_EQUIVALENT:5,
     areaIdGrid:Array.from({length:8},(_,y)=>Array.from({length:8},(_,x)=>(y<4?0:2)+(x<4?0:1)))});
 vm.runInContext("var renderCellItem=c=>c&&c.item,renderCellValue=(c,f)=>c&&c[f],cellItemGet=c=>c&&c.item;",c); // (Object cells: this fixture's grid.)
 // (Area steps: data_static.js, its lines by text.)

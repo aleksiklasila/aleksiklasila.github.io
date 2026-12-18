@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '../src/audio_visual/renderer.js'), 'utf8');
 const strings = ['', 'norm', 'fire', 'L1'];
-const c = vm.createContext({
+const c = vm.createContext({ perMatch: f => f(),
     _pageFrameStrings: strings, TILE:32,
     BASE_UNIT_STATS: {norm:{color:'#aaa'}, scout:{color:'#bbb'}},
     BASE_CARD_TYPES: {fire:{target:'wall',color:'#f00',visionRange:.6}},
@@ -11,7 +11,7 @@ const c = vm.createContext({
     getSpawnerFallbackUnitType: () => 'builder_unit',
     getUnit3DWeaponType: () => 'sword'
 });
-vm.runInContext(source.slice(source.indexOf('let _columnLodCatalog = null;'), source.indexOf('// Shared sprites for every unit/structure')), c);
+vm.runInContext(source.slice(source.indexOf('let _columnLodCatalog;'), source.indexOf('// Shared sprites for every unit/structure')), c);
 vm.runInContext(source.slice(source.indexOf('const WORKSHOP_TRIM ='), source.indexOf('function get3DWorkshopSignTexture(')), c);
 vm.runInContext(source.slice(source.indexOf('const RENDERER3D_WORKSHOP_MINIATURE_FALLBACK'), source.indexOf('function _pushProductionGhost(')), c);
 const first = c.getColumnLodCatalog();

@@ -1,3 +1,4 @@
+globalThis.perMatch = make => make(); // (src/utils/utils_common.js)
 // The tick's side effects the simulation worker sends the page (sounds,
 // damage flashes, alerts, particles, fx, energy/star deltas) are packed into
 // one Float64Array with a string table (sim_worker.js _simEv) and replayed by
@@ -18,7 +19,7 @@ ctx.pushHostileDamageAlert = (t, a, o) => got.push(['alert', t, a, o]);
 ctx.recordCombatFx = (...a) => got.push(['fx', ...a]);
 ctx.recordAstarDelta = (p, d, o, s) => got.push(['astar', p, d, o.unitType, s]);
 ctx._simClientResolve = r => r[0] === 'u' ? 'unit' + r[1] : 'b' + r[1] + ',' + r[2];
-vm.createContext(ctx);
+vm.createContext(Object.assign(ctx, { perMatch: f => f() }));
 vm.runInContext(worker + client + ';this._simEv=_simEv;this._simEvTake=_simEvTake;this._simIsRef=_simIsRef;this.replay=_simClientReplayEvents;', ctx);
 const u = new Unit(77), b = { gx: 12, gy: 345 }, style = { color: 'red' };
 const want = [];

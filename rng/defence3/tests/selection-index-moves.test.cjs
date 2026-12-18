@@ -9,7 +9,7 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), vm = requ
 const hud = fs.readFileSync('src/audio_visual/hud.js', 'utf8');
 const a = hud.indexOf('// ---- the selection by the frame\'s slots ----'), b = hud.indexOf('// Whether a unit group (the frame\'s type code');
 assert.ok(a > 0 && b > a, 'the selection block of hud.js');
-const ctx = vm.createContext({ Int32Array, Uint8Array, Math, performance, Map, Set, Array, Object, selectedUnits: [], frame: null, views: [] });
+const ctx = vm.createContext({ perMatch: f => f(), Int32Array, Uint8Array, Math, performance, Map, Set, Array, Object, selectedUnits: [], frame: null, views: [] });
 vm.runInContext(hud.slice(a, b) + `
 ;var simClientCurrentUnitVis = () => frame, _pageSlotViews = views, _pageUnitsById = new Map(), infoPanelSelectionCompacted = null;
 this.api = { selectionIndex, selectionNoteDead, selectionSlotsMoved, selectionIndexRemapped, selectionCompactDead, X: _selIndex,

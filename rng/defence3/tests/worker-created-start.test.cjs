@@ -77,8 +77,9 @@ const SUMMARY = `JSON.stringify({ tick: currentTick, units: units.length, items:
     // anew (a worker kept the old end: the next match stood at tick 0).
     inst.simWorker.eval('gameOver = true; winner = 1;');
     inst.eval('gameOver = false; winner = -1;');
-    inst.eval('startSoloGame();');
-    assert.ok(await wk.runUntil(() => inst.eval('simClientWorldReady() && currentTick > 30'), 20000), 'the next match runs: ' + inst.eval('currentTick'));
+    // (Its worker is a new one: the last match's goes with it, and its state is no answer here.)
+    inst.eval('__scratch.lastClient = _simClient; startSoloGame();');
+    assert.ok(await wk.runUntil(() => inst.eval('_simClient !== __scratch.lastClient && simClientActive() && simClientWorldReady() && currentTick > 30'), 20000), 'the next match runs: ' + inst.eval('currentTick'));
     assert.equal(inst.simWorker.eval('gameOver'), false, 'the worker\'s next match is not over');
     assert.equal(inst.eval('gameOver'), false);
     const errors = inst.errors.map(e => String(e && e.message || e)).filter(m => !/test: /.test(m));

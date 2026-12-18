@@ -65,7 +65,9 @@
             vec2 center = (floor(vUv * vec2(textureSize(uDepth, 0))) + .5) * uTexel;
             float d0 = texture(uDepth, center).r;
             if (d0 >= 1.0) { outAo = vec4(1.0); return; }
-            float w0 = invDepth(center);
+            float w0 = (1.0 - d0) / uNearFar.x + d0 / uNearFar.y;
+            // Distant fragments receive zero AO below eight pixels per tile.
+            if (uProjScale * w0 <= 8.0) { outAo = vec4(1.0); return; }
             float wl = invDepth(center - vec2(uTexel.x, 0.0)), wr = invDepth(center + vec2(uTexel.x, 0.0));
             float wd = invDepth(center - vec2(0.0, uTexel.y)), wu = invDepth(center + vec2(0.0, uTexel.y));
             vec2 grad = vec2(abs(wr - w0) < abs(w0 - wl) ? wr - w0 : w0 - wl,
@@ -74,6 +76,9 @@
             // composite's bilinear taps average the pattern out.
             float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
             float angle = noise * 6.2831853;
+            vec2 dir = vec2(cos(angle), sin(angle));
+            // One golden-angle rotation per tap, without repeated trig.
+            const mat2 turn = mat2(-.737368879, .675490294, -.675490294, -.737368879);
             float occ = 0.0;
             float z0 = 1.0 / w0;
             // Sample radius: a fixed world size, so near and far ground
@@ -82,9 +87,9 @@
             for (int i = 0; i < ${taps}; i++) {
                 float fi = float(i);
                 float r = (fi + 0.5 + noise) / float(${taps});
-                float a = angle + fi * 2.39996323;
                 // Extrapolate to the exact depth texel that nearest filtering reads.
-                vec2 off = round(vec2(cos(a), sin(a)) * r * uRadiusPx);
+                vec2 off = round(dir * r * uRadiusPx);
+                dir = turn * dir;
                 vec2 uv = center + off * uTexel;
                 float ws = invDepth(uv);
                 float expected = w0 + dot(off, grad);
@@ -213,14 +218,30 @@
                     if (all(greaterThan(sc.xy, vec2(0.0))) && all(lessThan(sc.xy, vec2(1.0))) && sc.z < 1.0) {
                         float z = sc.z - 0.0008;
                         float lit = 0.0;
-                        // Each comparison tap is already bilinear-filtered PCF.
+                        // Factor the same box filter into pairs of adjacent
+                        // comparisons. A bilinear tap at their weighted centre
+                        // gives both, including the fractional edge weights.
             #if SHADOW_TAPS == 16
-                        for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++)
-                            lit += texture(uShadowMap, vec3(sc.xy + (vec2(x, y) - 1.5) * uShadowTexel, z));
+                        vec2 f = fract(sc.xy / uShadowTexel);
+                        vec2 center = sc.xy + (.5 - f) * uShadowTexel;
+                        vec2 left = 2. - f, right = 1. + f;
+                        vec2 lo = center + (-2. + 1. / left) * uShadowTexel;
+                        vec2 hi = center + (1. + f / right) * uShadowTexel;
+                        vec3 xs = vec3(lo.x, center.x, hi.x), ys = vec3(lo.y, center.y, hi.y);
+                        vec3 wx = vec3(left.x, 1., right.x), wy = vec3(left.y, 1., right.y);
+                        for (int y = 0; y < 3; y++) for (int x = 0; x < 3; x++)
+                            lit += wx[x] * wy[y] * texture(uShadowMap, vec3(xs[x], ys[y], z));
                         lit *= 1.0 / 16.0;
             #else
-                        for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++)
-                            lit += texture(uShadowMap, vec3(sc.xy + vec2(x, y) * uShadowTexel, z));
+                        vec2 f = fract(sc.xy / uShadowTexel - .5);
+                        vec2 center = sc.xy - f * uShadowTexel;
+                        vec2 left = 2. - f, right = 1. + f;
+                        vec2 lo = center + (-1. + 1. / left) * uShadowTexel;
+                        vec2 hi = center + (1. + f / right) * uShadowTexel;
+                        vec2 xs = vec2(lo.x, hi.x), ys = vec2(lo.y, hi.y);
+                        vec2 wx = vec2(left.x, right.x), wy = vec2(left.y, right.y);
+                        for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++)
+                            lit += wx[x] * wy[y] * texture(uShadowMap, vec3(xs[x], ys[y], z));
                         lit *= 1.0 / 9.0;
             #endif
                         c *= mix(1.0, mix(0.5, 1.0, lit), facing);
@@ -317,9 +338,10 @@
     }
 
     class Defence3PostProcess {
-        constructor(gl) {
+        // (previous: the last match's, for its compiled programs.)
+        constructor(gl, previous = null) {
             this.gl = gl;
-            this.programs = new Map();
+            this.programs = previous ? previous.programs : new Map();
             this.targets = null;
             this.stats = { passes: 0 };
             // A new settings variant compiled on the frame that first needed

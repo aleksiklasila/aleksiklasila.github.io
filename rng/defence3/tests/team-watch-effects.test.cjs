@@ -24,7 +24,7 @@ const context = {
     secondsToTicks: seconds => Math.round(seconds * 10),
     recordDamageVisual: () => {}, shrineDamageTaken: () => {},
 };
-vm.createContext(context);
+vm.createContext(Object.assign(context, { perMatch: f => f() }));
 vm.runInContext(renderer.slice(statusStart, statusEnd), context);
 
 const target = { energy: 10 };

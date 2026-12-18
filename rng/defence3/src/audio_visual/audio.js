@@ -75,7 +75,7 @@ function _cgAliveEntities(list) {
     const gone = e => !e || (e.energy !== undefined && e.energy <= 0);
     return i === list.length ? list : _cgCarry(list, list.filter(e => !gone(e)), gone);
 }
-const _cgAliveChecked = new WeakMap();
+let _cgAliveChecked; perMatch(() => { _cgAliveChecked = new WeakMap(); });
 function _cgCarry(old, list, gone) {
     const m = _controlGroupSets.get(old);
     if (m && m.len === old.length && list.length >= 64) {
@@ -128,7 +128,7 @@ function doesCurrentSelectionMatchSnapshot(grp, membership = null) {
 
 // A unit list's count and two sums of hashes of its ids (alive members only: aliveOnly), cached by the list, its
 // length and pageUnitDeaths (beside the simulation worker; else made each time).
-const _cgPrints = new WeakMap();
+let _cgPrints; perMatch(() => { _cgPrints = new WeakMap(); });
 function _cgUnitPrint(list, aliveOnly) {
     const live = typeof pageUnitDeaths === 'number' && typeof simClientActive === 'function' && simClientActive();
     const key = live ? pageUnitDeaths * 4 + (aliveOnly ? 1 : 0) : -1;
@@ -161,7 +161,7 @@ function getUnitWorldPos(u, out = {}) {
 // per list (and its length: a list grown or cut in place is made again).
 // A battle hits thousands of units a tick; a scan of a 50k-unit group per
 // hit froze the page.
-const _controlGroupSets = new WeakMap();
+let _controlGroupSets; perMatch(() => { _controlGroupSets = new WeakMap(); });
 function _controlGroupHas(list, x) {
     if (list.length < 64) return list.includes(x);
     let m = _controlGroupSets.get(list);
@@ -173,7 +173,7 @@ function _controlGroupHas(list, x) {
 // members is marked, a damaged unit asks nothing; thousands a tick in a
 // battle each walked the nine groups.)
 const _CG_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
-let _cgTick = -1, _cgOpen = 0;
+let _cgTick, _cgOpen; perMatch(() => { _cgTick = -1; _cgOpen = 0; });
 function markControlGroupsDamaged(unit, isKing) {
     if (!unit) return;
     const until = gameTime + CONTROL_GROUP_ALERT_TICKS;
@@ -200,7 +200,7 @@ function markControlGroupsDamaged(unit, isKing) {
 
 // (The map keeps the last 40 alerts: a tick adds at most that many, a
 // king's always.)
-let _damageAlertTick = -1, _damageAlertCount = 0;
+let _damageAlertTick, _damageAlertCount; perMatch(() => { _damageAlertTick = -1; _damageAlertCount = 0; });
 const MAP_ALERT_LIMIT = 40;
 const _damageAlertPosition = { x: 0, y: 0 };
 const _mapAlertSpare = Array.from({ length: MAP_ALERT_LIMIT }, () => ({ x: 0, y: 0, start: 0, dur: 0, kind: '' }));

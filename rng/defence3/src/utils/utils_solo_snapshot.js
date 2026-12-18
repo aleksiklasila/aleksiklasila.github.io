@@ -476,7 +476,7 @@ async function restoreSoloGameSnapshot(scene) {
         }
         if (CONFIG_MAX_BUILDINGS > 0 && CONFIG_MAX_BUILDINGS < mostB) CONFIG_MAX_BUILDINGS = 0;
     }
-    await prepareRendererLodAssets(true);
+    await prepareMatchStart();
     try {
         isHost = false; isMultiplayer = false; gameSeed = h.seed; localPlayerId = h.player;
         activeTeamIds = h.teams.slice(); teamColorById = { ...h.teamColors };

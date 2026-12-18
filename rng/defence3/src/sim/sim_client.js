@@ -53,7 +53,7 @@ const simClientAheadEnabled = (() => { try { return new URLSearchParams(location
 // The current units' frame (sim_frame.js views) while `units` is its list.
 // (Bumped when every view's slot was dealt again (a restore, a match's first frame): what holds slots made from
 // views (the info panel packer's selections) makes them again. A relayout's moves go as moves: infoPackSlotsMoved.)
-let pageSlotMoves = 0;
+let pageSlotMoves; perMatch(() => { pageSlotMoves = 0; });
 function simClientCurrentUnitVis() {
     let c = _simClient;
     return c && c.active && c.frameUnits !== null && c.frameUnits === _unitsPageView && _pageFrame ? _pageFrame : null;
@@ -72,7 +72,7 @@ function _simClientScriptUrls() {
         .filter(src => /\/src\//.test(src) && !/bootstrap\.js|sim_shadow\.js|sim_worker\.js|sim_client\.js/.test(src));
 }
 
-const SIM_CLIENT_WORKER_URL = './src/sim/sim_worker.js?v=20261217-chasm';
+const SIM_CLIENT_WORKER_URL = './src/sim/sim_worker.js?v=20261218-newgame3';
 
 function _simClientCreate() {
     let c = {
@@ -145,6 +145,35 @@ function simClientPreload() {
     _simClient = _simClientCreate();
 }
 
+// A match left (the main menu, the lobby, a rematch): its workers go with it (the simulation's, its helpers and the
+// presentation's with it), and a new one loads for the next match. Nothing of a match's simulation is cleared for the
+// next: the next match's has never run one. (A worker that ran no match yet is kept.)
+function simClientRenew() {
+    const c = _simClient;
+    if (!c || !c.ranMatch) return;
+    if (c.active) _simClientLeft = true;
+    simClientStop();
+    c.epoch++;
+    structListsSetView(null); unitsSetView(null);
+    const gone = new Error('the match was left');
+    for (const [, r] of c.replies) { try { r.reject(gone); } catch { } }
+    c.replies.clear();
+    _simClientEndWorker(c);
+    if (typeof infoPackMatchLeft === 'function') infoPackMatchLeft();
+    _simClientRespawns = 0;
+    _simClient = null;
+    simClientPreload();
+}
+
+// (Its tick channels first: a worker ended with one leaves it open on the players' connection, one more a rematch.)
+function _simClientEndWorker(c) {
+    const w = c.worker, end = () => { try { w.terminate(); } catch { } };
+    if (!c.netLinks) { end(); return; }
+    w.addEventListener('message', ev => { if (ev.data && ev.data.type === 'netClosed') end(); });
+    try { w.postMessage({ type: 'netClose' }); } catch { end(); return; }
+    setTimeout(end, 2000);
+}
+
 // Whether ticks run in the worker for the current match.
 function simClientActive() {
     return !!(_simClient && _simClient.active);
@@ -208,7 +237,7 @@ function simClientStripUnits(state) {
 // first tick. (The page's restore leaves out what only the worker keeps (a staged q / e, the navigation's state:
 // utils_snapshot.js pageOnly); a worker started from a snapshot of the page lost them, and the host finished a
 // q / e this peer never had.) Used only while no tick ran and no state was decoded since.
-let _simClientJoinText = null;
+let _simClientJoinText; perMatch(() => { _simClientJoinText = null; });
 function simClientNoteJoinText(text) {
     _simClientJoinText = simClientEnabled && typeof text === 'string'
         ? { text, tick: currentTick, seq: typeof snapDecodeSeq !== 'undefined' ? snapDecodeSeq : -1, session: String(matchStartSessionId || '') } : null;
@@ -241,7 +270,8 @@ function simClientStartMatch(startText = null, decodePage = null) {
     let controls = {};
     for (let el of document.querySelectorAll('input[id], select[id]')) controls[el.id] = el.type === 'checkbox' ? { checked: el.checked } : { value: el.value };
     c.epoch++;
-    c.active = true;
+    c.active = c.ranMatch = true;
+    _simClientNetAttachAll(c);
     // (Kept until the worker has the world: the page's own if it fails.)
     c.startText = text;
     for (let [, r] of c.replies) r.reject(new Error('match restarted'));
@@ -307,7 +337,8 @@ function simClientCreateMatch(opts = {}) {
     let controls = {};
     for (let el of document.querySelectorAll('input[id], select[id]')) controls[el.id] = el.type === 'checkbox' ? { checked: el.checked } : { value: el.value };
     c.epoch++;
-    c.active = true;
+    c.active = c.ranMatch = true;
+    _simClientNetAttachAll(c);
     c.startText = null;
     for (let [, r] of c.replies) r.reject(new Error('match restarted'));
     c.replies.clear();
@@ -407,10 +438,13 @@ function _simClientStartFailed(reason) {
 // 2M-unit world's first ticks took longer, and the page threw the loaded
 // world away (2026-10-17). A slow worker is waited for.
 const SIM_CLIENT_RESPAWNS = 3;
-let _simClientLost = null, _simClientRespawns = 0;
+let _simClientRespawns = 0;
+let _simClientLost; perMatch(() => { _simClientLost = null; });
 function simClientLostPending() { return !!_simClientLost; }
 // From the page's tick pump: true while ticks must wait (the worker lost).
-function simClientLostHold(now) { return !!_simClientLost; }
+// (Or ended, while the next match's loads: this one's ticks ran on the page, which has no kernels.)
+let _simClientLeft; perMatch(() => { _simClientLeft = false; });
+function simClientLostHold(now) { return !!_simClientLost || _simClientLeft; }
 function _simClientWorkerLost(reason) {
     const c = _simClient;
     if (!c || !c.active || _simClientLost) return;
@@ -668,15 +702,31 @@ function _simAutoFlushDeferred(c) {
 // worker sends bundles over it, a guest's receives them, whatever the pages
 // are doing. Where a channel cannot be handed to a worker, there is none
 // (the other end's then closes) and ticks go over the page's link alone.
-const SIM_NET_CHANNEL_ID = 64;
+// (Per match: a worker's channels go with it. The id comes from the match's session, which both ends know, so the
+// next match's is another: the last one's may still be closing.)
+function _simNetChannelId(session) {
+    let h = 0;
+    for (let i = 0; i < session.length; i++) h = (Math.imul(h, 31) + session.charCodeAt(i)) >>> 0;
+    return 64 + h % 128;
+}
+function _simClientNetAttachAll(c) {
+    if (typeof isMultiplayer === 'undefined' || !isMultiplayer || typeof connections === 'undefined') return;
+    for (const conn of connections) if (conn && conn.open) simClientNetAttach(conn);
+}
 function simClientNetAttach(conn) {
     let c = _simClient;
-    if (!c || !c.worker || !c.ctl || c.ctl.length < 16 || !simClientAutoEnabled || !simClientAheadEnabled) return;
+    const session = typeof matchStartSessionId !== 'undefined' ? String(matchStartSessionId || '') : '';
+    // (Before the match's start in this worker: attached then.)
+    if (!c || !c.active || !session || !conn) return;
+    if (!c.worker || !c.ctl || c.ctl.length < 16 || !simClientAutoEnabled || !simClientAheadEnabled) return;
     let pc = conn && conn.peerConnection;
     if (!pc || typeof pc.createDataChannel !== 'function') return;
+    if (!c.netLinks) c.netLinks = new WeakSet();
+    if (c.netLinks.has(pc)) return;
+    c.netLinks.add(pc);
     let dc = null;
     try {
-        dc = pc.createDataChannel('defence3-ticks', { negotiated: true, id: SIM_NET_CHANNEL_ID });
+        dc = pc.createDataChannel('defence3-ticks', { negotiated: true, id: _simNetChannelId(session) });
         c.worker.postMessage({ type: 'netChannel', peer: String(conn.peer), dc }, [dc]);
     } catch (err) {
         if (dc) { try { dc.close(); } catch { } }
@@ -686,7 +736,7 @@ function simClientNetAttach(conn) {
 // ---- ticks ----
 // A catch-up tick (a guest behind its host): no deadline, the worker runs it
 // at once (set by the page's pump for the next dispatch).
-let simClientNextAsap = false;
+let simClientNextAsap; perMatch(() => { simClientNextAsap = false; });
 function simClientRunTick(tick, actions, teams, flush, dk = 1) {
     let c = _simClient;
     let asap = simClientNextAsap;
@@ -1034,7 +1084,7 @@ function _simClientApplyTick(msg) {
 // read (pageSlotView, or _pageUnitsById.get by id): the selection's, the ones drawn in detail, the targets of events.
 // The membership pass (_simClientUpdateStableSlots) moves and freezes only those; every unit's view made at its birth
 // and kept slot by slot was ~2 ms of a busy tick of a 140k battle (2026-11-23).
-let _pageSlotViews = [];
+let _pageSlotViews; perMatch(() => { _pageSlotViews = []; });
 // (A view written at slot s: the array grown dense, by doubling, before a write past its end. Lazy views are first
 // written at high slots, and such a write left the array in V8's dictionary mode: every read a hash look-up, the
 // membership pass's reads at the changed slots ~0.4 ms of a busy tick (2026-11-24).)
@@ -1240,17 +1290,17 @@ function _simClientUpdateStableSlots(F, old) {
     }
     return true;
 }
-let _simMovedFrom = new Int32Array(0), _simMovedTo = new Int32Array(0);
-const _simMovedViews = [];
+let _simMovedFrom, _simMovedTo; perMatch(() => { _simMovedFrom = new Int32Array(0); _simMovedTo = new Int32Array(0); });
+let _simMovedViews; perMatch(() => { _simMovedViews = []; });
 // (Moves whenever a page unit view became dead: lists' alive counts cached by it, audio.js _cgUnitPrint.)
-let pageUnitDeaths = 0;
-let _simDeadSlots = new Int32Array(0); const _simDeadViews = [];
-let _simStableChanged = new Int32Array(0);
-let _simChSeen = new Uint32Array(0), _simChStamp = 0;
+let pageUnitDeaths; perMatch(() => { pageUnitDeaths = 0; });
+let _simDeadSlots; perMatch(() => { _simDeadSlots = new Int32Array(0); }); let _simDeadViews; perMatch(() => { _simDeadViews = []; });
+let _simStableChanged; perMatch(() => { _simStableChanged = new Int32Array(0); });
+let _simChSeen, _simChStamp; perMatch(() => { _simChSeen = new Uint32Array(0); _simChStamp = 0; });
 // The page's units list: one array, filled from the current frame when
 // read (data_state.js units; a list of every unit at each membership change
 // was ~2-35 ms and its garbage, a few times a second in a fight).
-const _simPageUnitList = [];
+let _simPageUnitList; perMatch(() => { _simPageUnitList = []; });
 function _simPageUnitListFill() {
     const F = _pageFrame, list = _simPageUnitList;
     if (!F) { list.length = 0; return; }
@@ -1261,7 +1311,7 @@ function _simPageUnitListFill() {
 }
 // Keep the population loop separate from frame installation so V8 can
 // optimize it without the object/membership slow paths in that function.
-let _simRebaseMarks = new Uint32Array(0), _simRebaseStamp = 0;
+let _simRebaseMarks, _simRebaseStamp; perMatch(() => { _simRebaseMarks = new Uint32Array(0); _simRebaseStamp = 0; });
 function _simClientRebaseMovingFrame(F, old, shown) {
     if (_simRebaseMarks.length < F.cap) _simRebaseMarks = new Uint32Array(F.cap);
     if (!(_simRebaseStamp = (_simRebaseStamp + 1) >>> 0)) { _simRebaseMarks.fill(0); _simRebaseStamp = 1; }
@@ -1408,7 +1458,7 @@ function _simClientApplyFrame(frame, shown) {
 // Details of watched units (their paths, targets and stats), and which
 // units the page watches next: the selection (up to a cap).
 const SIM_CLIENT_WATCH_MAX = 256;
-let _simClientDetailed = [];
+let _simClientDetailed; perMatch(() => { _simClientDetailed = []; });
 // (pathKeep: the path is the one the last record had (sim_frame.js simFrameDetails), its arrays carried over.)
 function _simClientApplyDetails(details) {
     const was = _simClientDetailed;
@@ -1422,7 +1472,7 @@ function _simClientApplyDetails(details) {
     for (let v of was) if (v._detSeq !== _simClientDetailSeq) v._det = null;
     _simClientDetailSeq++;
 }
-let _simClientDetailSeq = 1;
+let _simClientDetailSeq; perMatch(() => { _simClientDetailSeq = 1; });
 // The tiles the page draws (each frame's view): the worker shows the looks
 // of hits there first (unit.js simLookView); sent when it moved a few tiles.
 // The info panel's packer asks the simulation worker for what its thread
@@ -1499,7 +1549,7 @@ function _simClientResolve(ref) {
 // (Packed by the worker: sim_worker.js _simEv. Decoded into one scratch
 // array; the handlers keep none of it.)
 const SIM_EV_OPS_PAGE = 's dhxpfEA';
-const _simEvScratch = [];
+let _simEvScratch; perMatch(() => { _simEvScratch = []; });
 function _simClientReplayEvents(events) {
     if (!events) return;
     if (Array.isArray(events)) { for (const e of events) _simClientReplayOne(e); return; }
@@ -1535,9 +1585,9 @@ function _simClientReplayOne(e) {
 }
 
 // This player's sight grid as the worker sent it (flat), with its tick.
-let visibilityRawFlat = null;
+let visibilityRawFlat; perMatch(() => { visibilityRawFlat = null; });
 // Rows of the worker's shared sight grid (by its id: sim_worker.js _simPostResult).
-const _simClientSightRows = { id: 0, epoch: -1, player: -1, rows: null, w: 0 };
+let _simClientSightRows; perMatch(() => { _simClientSightRows = { id: 0, epoch: -1, player: -1, rows: null, w: 0 }; });
 // What the page did as part of a tick: visuals and UI.
 function _simClientPageTickWork(tick) {
     for (let i = particles.length - 1; i >= 0; i--) if (!particles[i].update()) particles.splice(i, 1);
@@ -1640,7 +1690,7 @@ function simClientAfterPatchApplied(patch, full) {
 // Guest: a gzipped patch's bytes handed to the worker (moved, not copied), which makes its text there on its gzip
 // worker, outside the tick stream; resolves { key, chars } (applied by key: simClientAfterPatchApplied). The page's
 // main thread gunzipped it, decoded its text (tens of MB at a big match) and cloned that over: frames held.
-let _simInflateSeq = 0;
+let _simInflateSeq; perMatch(() => { _simInflateSeq = 0; });
 // (z: bytes, or gzipped pieces in order.)
 function simClientInflate(z) {
     if (!simClientActive()) return Promise.reject(new Error('no simulation worker'));

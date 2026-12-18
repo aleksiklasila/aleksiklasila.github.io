@@ -9,7 +9,7 @@ const fn = (source, name) => {
     assert.ok(start >= 0, name);
     return source.slice(start, end < 0 ? undefined : end);
 };
-const c = vm.createContext({
+const c = vm.createContext({ perMatch: f => f(),
     TILE:32, GRID_W:80, GRID_H:80, TICK_RATE:20, localPlayerId:0, gameTime:0, visibilityVersion:0,
     fullVisibility:false, VISIBILITY_LIGHT_NORMALIZATION_RANGE:6,
     VISIBILITY_LIGHT_MAX_CHANGE_PER_SECOND:6, VISIBILITY_FADE_MAX_CHANGE_PER_SECOND:3,

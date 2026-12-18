@@ -331,7 +331,7 @@ function _addUpKeepTypeFixed(typeMap, fixedMap, key, fixedAmount) {
     typeMap[key] = _fixedToUpKeep(nextFixed);
 }
 
-let _upKeepRateByPlayer = [];
+let _upKeepRateByPlayer; perMatch(() => { _upKeepRateByPlayer = []; });
 
 // The second's upkeep, worked out on its last tick from running counts:
 // units and buildings are kept in bins (by owner, type and level: a few
@@ -598,7 +598,7 @@ function _accumulateUpKeepForThing(breakdowns, thing, isUnit) {
 // ============================================================
 // The upkeep breakdown of the second in progress (see gameTick). Dropped
 // with the other cross-tick caches at a resync, on every peer.
-let _upKeepAccum = null;
+let _upKeepAccum; perMatch(() => { _upKeepAccum = null; });
 
 
 const UNIT_RETIRE_BLOCK = 8192;
@@ -6389,11 +6389,8 @@ let _simShadowMatchTick = -1;
 let _simClientStartedThisMatch = false;
 
 function startGame() {
-    if (typeof selectionPrewarmReset === 'function') selectionPrewarmReset();
-    if (typeof viewSweepReset === 'function') viewSweepReset();
     GRID_W = Math.min(MAP_SIZE_MAX, GRID_W); GRID_H = Math.min(MAP_SIZE_MAX, GRID_H);
     WORLD_W = GRID_W * TILE; WORLD_H = GRID_H * TILE;
-    resetOrderMarkers();
     _simShadowStartedThisMatch = false;
     _simClientStartedThisMatch = false;
     if (typeof simClientStop === 'function') simClientStop();
@@ -6402,6 +6399,9 @@ function startGame() {
     if (go) go.style.display = 'none';
 
     resetWorldState();
+    if (typeof selectionPrewarmReset === 'function') selectionPrewarmReset();
+    if (typeof viewSweepReset === 'function') viewSweepReset();
+    resetOrderMarkers();
     matchFullVisibility = !!fullVisibility;
 
     rebuildPrecomputedStatsMap();

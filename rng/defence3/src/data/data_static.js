@@ -42,7 +42,8 @@ let MAP_TYPE = 'islands';
 // ground units go around it (a wall for the walk tables), flying ones over;
 // nothing is built on or gathered from it. Laid out once with the map, it
 // never changes after.
-let VOID_DENSITY = 15;
+const DEFAULT_VOID_DENSITY = 40;
+let VOID_DENSITY = DEFAULT_VOID_DENSITY;
 let TYPE_FLOOR = 0, TYPE_WALL = 1, TYPE_VOID = 2;
 let CONFIG_MAX_POP = 131072;
 // Structures a player may hold at once (towers, buildings, floor items, sites):

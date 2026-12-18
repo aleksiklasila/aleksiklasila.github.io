@@ -1,3 +1,4 @@
+globalThis.perMatch = make => make(); // (src/utils/utils_common.js)
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -62,7 +63,7 @@ const start = audio.indexOf('function doesCurrentSelectionMatchSnapshot(');
 const end = audio.indexOf('\nfunction getUnitWorldPos(',start+1);
 const selectedUnits = Array.from({length:1200},(_,id)=>({id}));
 selectedUnits.includes=()=>{throw Error('quadratic includes scan');};
-const ac=vm.createContext({selectedUnits,selectedEntities:[],activeSubGroups:{snake:true}});
+const ac=vm.createContext({ perMatch: f => f(),selectedUnits,selectedEntities:[],activeSubGroups:{snake:true}});
 vm.runInContext(audio.slice(start,end),ac);
 const group={units:[...selectedUnits].reverse(),entities:[],activeSubGroups:{snake:true}};
 assert.equal(ac.doesCurrentSelectionMatchSnapshot(group),true);
@@ -73,7 +74,7 @@ assert.equal(ac.doesCurrentSelectionMatchSnapshot(group),false,'subgroup toggles
 group.activeSubGroups.snake=true;selectedUnits[10].dead=true;
 assert.equal(ac.doesCurrentSelectionMatchSnapshot(group),false,'dead members retain the original matching rules');
 
-const rc=vm.createContext({window:{},console});
+const rc=vm.createContext({ perMatch: f => f(),window:{},console});
 vm.runInContext(read('src/audio_visual/renderer3d.js'),rc);
 const renderer=Object.create(rc.window.Defence3Renderer3D.prototype);
 const calls=[];

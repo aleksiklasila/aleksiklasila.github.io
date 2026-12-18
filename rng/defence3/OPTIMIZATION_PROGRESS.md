@@ -25,6 +25,172 @@ heap and timing matter, not the harness's. Measure GC and allocation with
 `--worker-post --no-census` (below); stable tick time beats a lower mean with
 deviations (110 ms steady is better than 100 ms with 150 ms spikes).
 
+## 2026-12-18 — 2D units over the buildings' labels; a calmer void
+
+- 2D: units with a detailed picture (close zooms) were drawn in the buildings' sprite batch, before the buildings' bars and
+  level labels; far units came after them, so the order flipped with the zoom. The batch now knows its first unit
+  (`FlatSpriteBatch.unitsFrom`) and `drawFrameColumns` draws its units after `drawStructureStatus`
+  (`drawFlatUnits`): over the labels at every zoom. Same upload, one more program switch a frame.
+- Void: the basalt plates with bright cracks are replaced by one smooth field of close reds and oranges
+  (`getLavaCanvas`, 512 px for 16 tiles), looked up twice in the plane shader (`molten()`, the second turned and larger)
+  so that the repeat does not show. Bricks and walls unchanged; far view and minimap use its mean colour. The look is
+  being tried by the user, not settled.
+
+### Full functional run and browser-mp-actions
+
+- Full run 2026-12-18T16-51-44-115Z: 347 of 348; browser-mp-actions failed, and other steps of it failed when run alone.
+  No desync and no page error in any run. The first 345 jobs ran before the two changes above, the last three with them.
+- A page shows a building's change two drawn frames after the tick (it asks for the table as it draws): 0.2 s at the
+  normal rate, 2 s at one frame a second; 104 toggles, none lost. `appliedTick` moves at the tick's message, before that.
+- Both headless tabs at times got about one frame a second with no task of the page's over 0.2 s (cause not known:
+  the browser or the GPU). With waits by the clock the test read that as pages out of step or a button that could not be
+  clicked. It waits for drawn frames now, names stalls when a step fails, and fails if a page's own task holds it over
+  1 s during play.
+- Two steps were the test's: the research popup took a stat already at level 7, its next level out of reach (now the
+  cheapest); the tower target clicked once at a walking unit (now aimed again, up to 3 tries).
+
+## 2026-12-18 — A new game starts as the first one; every picture drawn while loading
+
+**The old map showed through a new game (user report).** The ground canvases are capped at 2048 px, so a 64- and a
+128-tile map use the same size, and they were only remade when the size changed. Clearing one more thing was not the
+fix: nothing of a match is kept now unless it is named as kept.
+- `let x; perMatch(() => { x = ...; });` (utils_common.js): the code that makes a state at load makes it again at every
+  match (`newMatchState`, the first thing in `resetWorldState`). The page's drawing, HUD and simulation-client files do.
+  Kept, declared plainly: settings, the lobby and its connections, baked models and sprites, shaders, loops, elements.
+- Workers: leaving a match (main menu, lobby, new game) ends its simulation worker and helpers and preloads new ones
+  (`simClientRenew`); every start waits for them (`prepareMatchStart`). The worker's tick channel is per match, on the
+  same peer connection.
+  A guest that joins its running match again (a recovery) keeps its worker: ended there, the old match's ticks ran
+  on the page while the new one loaded, which has no kernels (multiplayer-stuck-recovery 124-126). A match whose worker
+  was ended is held until the next starts (`simClientLostHold`).
+- A new `Defence3Renderer3D` a match on the same canvas: it takes over the compiled programs and the baked model atlas;
+  every other GL object of the last one is deleted.
+- The view also kept the wrong height until the window was resized (571 px for a 406 px area): a ResizeObserver now.
+- Tests: `new-game-is-fresh` (one map as the first match, and after others: 2D and 3D pictures, the ground, every
+  top-level value), `per-match-state` (fails on page state that is neither per match nor in `per-match-kept.json`),
+  `second-match-render`, `browser-rtc-tick-channel`.
+- Frame rate on the same 64-tile map as a first or a later match, headed Edge: 118-120 FPS in every view.
+  Three alternating runs against the code before it on the 300k scene: no slower.
+
+**The first turn of the camera (user: draw everything during loading).** In a 300k battle the first flick after loading
+had one 102-162 ms frame: 10-13 new close-up pictures a frame, ~1.3 ms of the GPU process each, with a tick's upload
+behind them. While the match loads, behind its overlay, `_viewSweepGallery` now draws screens of everything side by side
+through the normal drawing code, in 2D and 3D: each building, item and unit type in each team's colours; looks of each
+(bar steps, queue, levels, turret angles, statuses; every mix of them is far more than the cache's 1536 pictures); the
+map's own different pictures; every attack, shot and hit in every style at four points of its time, laser fences; and
+all types again at every zoom (every detail level). Then 12 views of the map, then the start view turned all the way.
+
+| 300k scene, headed Edge, RTX 2060 | Before (3 runs) | After (3 runs) |
+| --- | ---: | ---: |
+| First flick, worst frame, ms | 102, 105, 132 | 29, 31, 25 |
+| Loading, s | 30-32 | 34-38 |
+
+**The match waits for it, on every peer.** The start's barrier released the match once the simulation's work had settled,
+whatever was still drawn under the overlay: with the longer sweep a host's match ran behind its own loading screen, its
+clicks on the overlay (browser-mp-actions: the host's first order lost in 6 of 6 runs). Peers now report `drawing` with
+their start status (`_matchInitializationDrawing`), no tick is granted meanwhile, and the sweep ends after 15 s at most.
+The last match's tick channel is closed before its worker ends (one more stayed open a rematch).
+
+The views were capped by their own CPU time only: with the pictures made first ~400 fitted, 15 s more loading.
+
+**Remaining.** A flick over the densest parts of that scene at zoom 1 runs at 25-37 FPS before and after (GPU 27-40 ms a
+frame): steady cost, not a first time. One 167 ms frame in six runs there, not explained. Loading screens:
+`_viewSweep.gallery` (screens, ms, failed).
+
+## 2026-12-18 — Rotating the 3D camera; a second match at single-digit FPS
+
+**A second match on a smaller map (user report).** `_unitDetailSplit` (renderer.js) kept the detail mask of the larger
+first match; copying it into the smaller frame threw `RangeError` on nearly every frame. The frames were half drawn
+and the game's FPS counter counts only completed ones. The mask now follows the frame's capacity, `resetWorldState`
+clears the renderer's transient caches, and no frame is drawn while the menu has set a new map size but the old world
+is still loaded. `tests/second-match-render.test.cjs` (Edge: 64 islands, 32 maze, 64 rivers through the menu) has 0
+failed frames; with the old rule (`MUTATE=1`) 59 in match 2.
+
+**Uploads while the camera turns.** With 250k units, blocks of units coming near the view were uploaded on every frame
+of a turn. Only ~70 KB a frame, but ~130 writes and then copies into the model textures; any such upload between two
+ticks costs several ms of GPU time however small (the likely reason is the driver copying the whole ~29 MB buffer; not
+confirmed). `_columnStoreUploadNear` now uploads, with a tick's first frame, also what the camera comes over before the
+next one, from its turn, pan and zoom since the last (`_viewReach`, `_cellNearAhead`). What it misses still comes up at
+its view. `Defence3Renderer3D.uploadAhead = false` turns it off.
+
+Scene `tests/scenes/chaos-300k-32k-void30.gz` (30% void; `chaos-spikes.bench.cjs --units=300000 --structures=32000
+--helpers=4 --void=30 --export-ticks=0 --export-scene=...`), headed Edge, RTX 2060, 1280x587 at 3x, close flicks, 9
+shuffled pairs of 2.5 s in one page, mean:
+
+| | Off | On | Paired difference |
+| --- | ---: | ---: | ---: |
+| FPS | 75.8 | 96.0 | +20.1 ± 1.7 |
+| Frame p95, ms | 23.1 | 17.3 | -5.8 ± 0.6 |
+| Frame p99, ms | 28.1 | 21.9 | -6.2 ± 0.6 |
+| GPU, ms | 13.0 | 9.2 | -3.7 ± 0.3 |
+| Unit upload, MB a run | 121 | 164 | +43 ± 13 |
+
+The first version tried every turn for every map cell: ~4 ms a tick and a 30-50 ms frame every 200 ms of a flick, which
+short paired runs did not show and the slow frames' own profile did. The user's 64x64 scene holds 120 FPS in every
+motion (p99 9.3 ms). `tests/upload-ahead.test.cjs`: every unit on screen current in the buffer through flicks, turns,
+tilts, pans, zooms and jumps; views between ticks that upload 79% -> 0% in a flick.
+
+Tools: `tests/rotate-probe.cjs` (camera motions in headed Edge; counts completed frames only; `VARIANTS` for A/B in one
+page: switch by flag, since freshly evaluated code runs cold and spoils the comparison).
+
+Remaining: tick frames in this battle still take ~20 ms of page CPU at worst, spread over `drawColumnModels`,
+`build3DFrameData`, `_cmStructGpu` and waiting on the GPU process. Pointing the model textures' copies at the page's
+columns instead of the GPU buffer gave +12 and +2 FPS in two runs: not settled.
+
+Tick rate in this scene: within a run it holds either ~20 or ~10 TPS for seconds at a time (from 13:36, before
+`uploadAhead` was written, and with it off as well as on), so compare FPS only between neighbouring cases. The table's
+pairs ran mostly at 10 TPS in both columns; an earlier 8 pairs of the first version, mostly at 20 TPS, gave 67.6 -> 94.0
+FPS. A 40 s trace (headed Edge, still camera, 8 helpers) shows the pace working as designed: steps took ~57 ms at
+250-265k units, over the 50 ms of a tick, so it went to 2 base ticks a step and came back to 20 TPS near 235k.
+
+| Steps after tick 20 | 1 base tick (500) | 2 base ticks (159) |
+| --- | ---: | ---: |
+| Mean / p95 / p99 / max, ms | 48.8 / 57.2 / 66.9 / 91.7 | 59.2 / 66.3 / 70.9 / 74.8 |
+| Of it `simMoveRun`, mean, ms | 31.1 | 36.9 |
+| Kernel 89 (movement and occupancy) wall / helper CPU, ms | 22.3 / 195 | 25.4 / 223 |
+
+Next for TPS here: `simMoveRun` (kernel 89 and the ~9-11 ms around it). Trace and its reader:
+`tests/test-runs/rot-20261218/void30-simtrace.log`, `simtrace-times.cjs`.
+
+## 2026-12-18 — Terrain, 3D rendering and unit detail
+
+New maps default to 40% void. The ground shader reads cached outline bits,
+matching lava strips share quads, and high-DPI overscan uses 32–64 CSS px.
+The shadow filter combines neighbouring comparisons with bilinear weights.
+AO skips distant pixels and rotates the sample direction incrementally.
+3D unit detail accounts for render density and tall models, with hysteresis
+at the sprite transition. Close selection keeps the 600-unit budget.
+
+In defence3-scene-2026-12-18T10-35-37-590Z.gz, headless Edge on RTX 2060,
+High preset, 1020×517 CSS view at 2.5×, the padded target went from
+2870×1612 to 2710×1452. Terrain instances for the chasm fell from 616
+to 547. Median time per frame across 12 batches of 18 builds and renders
+after two warmups, GPU synchronized at batch boundaries, in ms
+
+| View | Before | After |
+| --- | ---: | ---: |
+| Stationary 3D | 2.92 | 2.46 |
+| Pan | 2.81 | 2.36 |
+| Rotate | 2.78 | 2.36 |
+| Close 3D | 3.29 | 2.71 |
+| Terrain alone | 0.183 | 0.152 |
+| Flat | 1.25 | 1.29 |
+
+A separate live run at a 120 FPS target averaged 88–90 FPS before and
+89–91 after. Headless Edge had frame limiting and vsync disabled. In two
+follow-up 120-target samples, 305/306 skipped draws were followed by
+browser callbacks over 16 ms later, versus 0/460 drawn frames. At a 360
+target the updated 3D view drew 256–331 FPS. Physical 120 Hz presentation
+remains unverified. No changes to frame pacing or simulation timing.
+
+## 2026-12-18 — Map edge walls
+
+The terrain shader draws the perimeter in one instanced draw using the map
+bounds. Four top strips sit outside the playable tiles. In 3D, eight faces
+span lava level to one tile above ground. No simulation changes or new
+map buffers. Checked a 10×6 map with and without edge lava in headless Edge
+in both views. No timing runs.
+
 ## 2026-12-18 — Lava detail at close zoom
 
 The 2D ground shader now samples the same cached 192 pixels per tile as
