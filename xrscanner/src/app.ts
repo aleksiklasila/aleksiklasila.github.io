@@ -9,6 +9,7 @@ import type {HullLog} from './objects.ts'
 import {CameraRecorder} from './camera.ts'
 import {review,overview} from './review.ts'
 import {demoCount} from './demo.ts'
+import {TrackingMessage} from './hud.ts'
 import {exportModel} from './model.ts'
 
 const $=(id:string)=>document.getElementById(id)!
@@ -16,8 +17,16 @@ const input=(id:string)=>$(id) as HTMLInputElement
 const disable=(id:string,value=true)=>($(id) as HTMLButtonElement).disabled=value
 const settings=$('settings') as HTMLDialogElement
 const notice=$('notice') as HTMLDialogElement
-const text=(id:string,value:string)=>$(id).textContent=value
+function text(id:string,value:string){
+  const el=$(id)
+  if(el.textContent!==value)el.textContent=value
+}
 const icons:Record<string,string>={
+  folder:'M2 6V4h7l2 3h11v13H2zm0 4h20',
+  frames:'M3 4h18v16H3zM7 4v16M17 4v16M3 9h4m10 0h4M3 15h4m10 0h4',
+  report:'M5 3h10l4 4v14H5zM14 3v5h5M9 12h6m-6 4h6',
+  zip:'M5 3h14v18H5zM11 3h2m-2 3h2m-2 3h2m-2 3h2v4h-2z',
+  info:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 11v6M12 7v.5',
   settings:'M3 6h4m4 0h10M3 18h10m4 0h4M7 3v6h4V3zM13 15v6h4v-6z',
   download:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
   mesh:'m12 2 9 5v10l-9 5-9-5V7zm-9 5 9 5 9-5m-9 5v10',
@@ -108,7 +117,7 @@ let currentTime=0
 let sampling={compared:0,mismatches:0,maxDeltaM:0}
 let droppedPause=false, pending=new Map<number,Patch>()
 let captureFPS=0, fpsTime=0, fpsFrames=0
-let mode='mesh'
+let exporting=false, mode='mesh'
 const current=()=>early && first? first:{map,views:result?.views??0,triangles:result?.triangles??0,samples}
 const isSupported=async()=>!!navigator.xr && await navigator.xr.isSessionSupported('immersive-ar').catch(()=>false)
 isSupported().then(ok=>text('capability',ok?'AR available':'Viewer mode'))
@@ -124,7 +133,7 @@ function metrics(){
   disable('early',running||!first)
   disable('latest',running)
   disable('measure',running||!s.triangles)
-  disable('export',running||!s.triangles)
+  disable('export',exporting||!reviewReady||!s.triangles)
   disable('report',running||!result)
   disable('replay',saving || running || (source!=='demo' && !capture?.length))
   disable('save',saving || !capture?.length)
@@ -133,8 +142,11 @@ function metrics(){
   disable('note',saving)
   disable('section',running || saving)
   disable('record',saving)
-  $('testDetails').hidden=!capture?.length || source==='live' && running
+  const unavailable=!capture?.length || source==='live' && running
+  $('testDetails').hidden=$('review').hidden=$('save').hidden=unavailable
+  $('passes').hidden=running || !first
   $('halt').hidden=source!=='replay'||!running
+  $('replay').hidden=!$('halt').hidden
   text('captureInfo',status()+(source==='replay'?' · Recorded on '+(capture?.info.version?'v'+capture.info.version:capture?.info.build??'unversioned build'):'')+(capture?.info.failure?' · '+capture.info.failure:''))
   $('early').setAttribute('aria-pressed',String(early))
   $('latest').setAttribute('aria-pressed',String(!early))
@@ -163,9 +175,9 @@ function measuring(active:boolean){
   viewer.markers([])
   viewer.measuring=active
   viewer.renderer.domElement.style.cursor=active?'crosshair':'grab'
-  $('measure').innerHTML=icon('ruler')+(active?'Cancel measurement':'Measure distance')
-  $('clear').hidden=!readings.length && !active
-  text('guide',active?'Tap the first point on the surface.':'Pick two points on the mesh to check a real-world distance.')
+  $('measurement').hidden=true
+  $('measure').setAttribute('aria-pressed',String(active))
+  $('measure').innerHTML=icon('ruler')+(active?'Cancel':'Measure')
   if(!running)text('hint',active?'Pick the first point':guide())
   updateError()
 }
@@ -174,7 +186,6 @@ viewer.onPick=pick=>{
   picks.push(pick)
   viewer.markers(picks)
   if(picks.length===1){
-    text('guide','Tap the other end of the distance.')
     text('hint','Pick the second point')
     return
   }
@@ -183,10 +194,12 @@ viewer.onPick=pick=>{
   readings.push({meters,views:current().views,pass:early?'First pass':'Latest',referenceCm:null,error:null,picks})
   viewer.measuring=false
   viewer.renderer.domElement.style.cursor='grab'
-  $('measure').innerHTML=icon('ruler')+'Measure again'
+  $('measure').innerHTML=icon('ruler')+'Measure'
+  $('measure').setAttribute('aria-pressed','false')
+  $('measurement').hidden=false
   text('guide',picks.some(p=>p.spread<0)?'Includes an estimated silhouette. Hidden surfaces and contact points are uncertain.':
     Math.min(picks[0].views,pick.views)+'+ supporting views · Local depth spread up to '+(100*Math.max(picks[0].spread,pick.spread)).toFixed(1)+' cm. Spread is not accuracy.')
-  text('hint','Distance between the two markers')
+  text('hint','')
   updateError()
 }
 function display(value:string){
@@ -197,21 +210,19 @@ function display(value:string){
   if(switchRaw && refinement && !early)showPass(isolated)
   $('legend').hidden=mode!=='support'
   for(const btn of document.querySelectorAll<HTMLElement>('[data-mode]'))btn.setAttribute('aria-pressed',String(btn.dataset.mode===mode))
-  if(!running && !viewer.measuring)text('hint',guide())
+  if(!running && !viewer.measuring && $('measurement').hidden)text('hint',guide())
 }
 document.querySelectorAll<HTMLElement>('[data-mode]').forEach(btn=>btn.onclick=()=>display(btn.dataset.mode!))
 $('measure').onclick=()=>{
   if(mode==='points'||mode==='raw')display('mesh')
   measuring(!viewer.measuring)
 }
+$('again').onclick=()=>measuring(true)
+$('dismiss').onclick=()=>measuring(false)
 $('clear').onclick=()=>{readings=[];input('reference').value='';measuring(false)}
 function fitLabel(toggle:boolean){
-  const button=$('fit')
-  const label=toggle?(isolated?'Show scene':'Show subject'):'Fit model'
-  button.classList.toggle('square',!toggle)
-  button.title=label
-  button.setAttribute('aria-label',label)
-  button.innerHTML=toggle?label:icon('frame')
+  $('focus').hidden=!toggle
+  text('focus',isolated?'Show scene':'Show subject')
 }
 function showPass(focus:boolean){
   const s=current(),subject=s.map.get(detailId)
@@ -219,14 +230,13 @@ function showPass(focus:boolean){
   const patch=isolated && mode!=='raw'?subject:undefined
   viewer.replace(patch?[patch]:s.map.values(),s.samples)
   fitLabel(!!subject && mode!=='raw')
-  if(refinement)viewer.fit(patch)
+  viewer.fit(!!patch)
   metrics()
 }
-$('fit').onclick=()=>{
-  if(!early && refinement && mode!=='raw'){
-    measuring(false)
-    showPass(!isolated)
-  }else viewer.fit()
+$('fit').onclick=()=>viewer.fit(isolated && mode!=='raw')
+$('focus').onclick=()=>{
+  measuring(false)
+  showPass(!isolated)
 }
 function selectPass(value:boolean){
   early=value
@@ -247,6 +257,33 @@ $('snapshot').onclick=()=>{
   disable('snapshot')
 }
 
+const tracking=new TrackingMessage()
+function promptTracking(value:string,urgent=false){
+  text('tracking',tracking.update(value,performance.now(),urgent))
+}
+let lastHud=0
+function updateHud(now:number){
+  if(now-lastHud<250)return
+  lastHud=now
+  const r=!lost && !paused && now-lastPose<500?result:undefined
+  text('time',new Date(now-start).toISOString().slice(14,19))
+  text('depth',r && r.center>0?r.center.toFixed(2):'—')
+  text('liveFrames',String(capture?.length??0))
+  text('storage',Math.round((capture?.bytes??0)/1024**2).toString())
+  if($('liveStats').hidden)return
+  text('liveViews',String(result?.views??0))
+  text('liveTris',Math.round((result?.triangles??0)/1000)+'k')
+  text('photos',String(capture?.images??0))
+  text('predicted',r?.predicted?r.predicted.toFixed(2):'—')
+  text('sensor',resolution || '—')
+  text('testStatus',capture?.info.truncated?'Full':!camera?'Depth only':capture?.images?'Camera on':'Starting')
+}
+function details(open:boolean){
+  $('stats').setAttribute('aria-expanded',String(open))
+  $('liveStats').hidden=!open
+}
+$('stats').onclick=()=>details($('liveStats').hidden)
+
 function interrupt(reason='pose unavailable'){
   if(!running || source!=='live' || interrupted)return
   lost=true
@@ -254,8 +291,8 @@ function interrupt(reason='pose unavailable'){
   interrupted=true
   droppedPause=busy
   worker?.postMessage({interrupt:true})
-  text('tracking','Tracking paused · Return to a familiar corner')
-  text('depth','—')
+  promptTracking('Tracking lost · Return to a familiar spot',true)
+  text('depth','—');text('predicted','—')
 }
 function finish(reason?:string){
   refining=false
@@ -277,8 +314,8 @@ function finish(reason?:string){
   display('mesh')
   if(refinement)showPass(true)
   else viewer.fit()
-  metrics()
   reviewReady=true
+  metrics()
   if(source==='live'){
     unsaved=!!map.size||!!capture?.length
     if(capture){
@@ -297,7 +334,7 @@ function finish(reason?:string){
     (photoObjects?' '+photoObjects+(photoObjects===1?' object':' objects')+' rebuilt from photo outlines.':'')
   const warning=sampling.compared && sampling.mismatches/sampling.compared>.1?' Depth lookup disagrees with WebXR. Check the report before trusting measurements.':''
   const focus=refinement?(refinement.photos?' Subject estimated from depth and photos.':' Depth-only estimate may miss openings.')+
-    ' GLB includes subject and scene as separate meshes.':''
+    ' Download the subject alone or the full scene.':''
   text('info',detail+focus+warning+(capture?.info.truncated?' Test buffer full. Only initial frames retained.':''))
   text('hint',reason || (map.size?guide():'No confirmed surfaces. Move slowly across the scene and try again.'))
 }
@@ -307,7 +344,8 @@ function stop(reason?:string){
     running=false
     endMessage=reason
     session.end().catch(()=>{if(session)message('Exit AR','Close the AR session using the browser controls.')})
-  }else if(worker && running && !refining && (!reason || reason==='Replay stopped')){
+  }else if(worker && result && !refining && (!reason || reason==='Replay stopped')){
+    // During replay preparation the worker has no fusion map to flush yet.
     const active=worker
     running=false
     void flushMesh(active).then(()=>{if(worker===active)finish(reason)})
@@ -464,7 +502,7 @@ function received(r:Result){
     droppedPause=false
     lost=true
     for(const patch of r.patches)pending.set(patch.id,patch)
-    text('tracking','Tracking paused · Return to a familiar corner')
+    promptTracking('Tracking lost · Return to a familiar spot',true)
     return
   }
   if(pending.size){
@@ -485,14 +523,15 @@ function received(r:Result){
   if(!first && r.triangles && r.views>=8)snapshot()
   if(r.state==='limit' && source==='live' && capture && !capture.info.truncated){
     paused=true
-    text('tracking','Model full · Still recording test data')
+    promptTracking('Model full · Still recording frames',true)
     return
   }
   if(r.state==='limit'){stop('Scan limit reached. Your last complete mesh is ready to export.');return}
   if(source==='live'){
-    text('depth',r.center>0?'Depth '+r.center.toFixed(2)+' m'+(r.predicted?' · Map '+r.predicted.toFixed(2)+' m':''):'—')
-    text('liveStats',r.views+' views · '+Math.round(r.triangles/1000)+'k tris')
-    text('tracking',r.state==='stabilizing'?'Depth settling · Move slowly':r.state==='unstable'?'Depth mismatch · Checking next view':r.state==='waiting' || !r.views?'Waiting for depth · Move sideways':r.state==='move' || !r.triangles?'Move slowly to a new viewpoint':'Scanning · '+resolution)
+    promptTracking(r.state==='stabilizing'?'Depth settling · Move slowly':
+      r.state==='unstable'?'Checking depth · Move slowly':
+      r.state==='waiting' || !r.views?'Waiting for depth · Move sideways':
+      r.state==='move' || !r.triangles?'Move slowly to a new viewpoint':'Scanning')
     disable('snapshot',manuallyMarked||!r.triangles)
   }else{
     if(r.views===2 || r.views===8)viewer.fit()
@@ -601,13 +640,10 @@ function begin(type:typeof source,initial=false,depthScale?:number,photoPoints?:
     }
   }
   input('note').value=capture?.info.note??''
-  $('testStatus').hidden=type!=='live'||!capture
-  text('testStatus',camera?'Waiting for camera and depth':'Recording depth only')
   display('mesh')
   measuring(false)
   metrics()
-  text('title',type==='demo'?'Chair study':type==='replay'?'Depth replay':'Environment scan')
-  text('source',type==='demo'?'SIMULATION':type==='live'?'WEBXR':'RECORDING')
+  text('title',type==='demo'?'Demo chair':type==='replay'?'Depth replay':'Environment scan')
   $('progress').hidden=type==='live'
   text('info',type==='demo'?'Synthetic depth frames · 58 cm seat width.':'All processing stays on this device.')
   if(type!=='live'){
@@ -616,8 +652,12 @@ function begin(type:typeof source,initial=false,depthScale?:number,photoPoints?:
     if(type==='demo')tickReplay()
     else prepareReplay(active)
   }else{
-    text('time','00:00');text('depth','—');text('liveStats','Starting')
-    text('tracking','Move slowly from side to side');text('snapshot','Mark pass')
+    details(false)
+    lastHud=-Infinity
+    updateHud(start)
+    promptTracking('Move slowly from side to side',true)
+    text('snapshot','Mark pass')
+    $('show').setAttribute('aria-pressed','true')
     disable('snapshot')
     text('show','Overlay on')
     viewer.setLive(true)
@@ -630,8 +670,8 @@ function xrFrame(time:number,frame:XRFrame,pose:XRViewerPose|null|undefined){
   fpsFrames++
   if(now-fpsTime>1000){
     captureFPS=Math.round(fpsFrames*1000/(now-fpsTime));fpsFrames=0;fpsTime=now
-    text('time',new Date(now-start).toISOString().slice(14,19))
   }
+  updateHud(now)
   if(session.visibilityState!=='visible'){interrupt('hidden');return}
   if(!pose || pose.emulatedPosition || !pose.views[0]){interrupt();return}
   if(now-lastSample<95)return
@@ -644,8 +684,7 @@ function xrFrame(time:number,frame:XRFrame,pose:XRViewerPose|null|undefined){
   const depth=frame.getDepthInformation(view)
   if(!depth){
     if(now-lastPose>800 && result?.triangles)interrupt('depth unavailable')
-    else if(!lost)text('tracking','Waiting for depth · Move slowly sideways')
-    text('depth','—')
+    else if(!lost && !paused)promptTracking('Waiting for depth · Move sideways')
     return
   }
   lastPose=now
@@ -668,7 +707,6 @@ function xrFrame(time:number,frame:XRFrame,pose:XRViewerPose|null|undefined){
     capture.append(f,depth.data,session.depthDataFormat??'luminance-alpha',depth.rawValueToMeters,
       !busy&&!paused,shot?.photo,shot?.cameraSize,screen.orientation?.angle)
     if(!busy && !paused)submitted=index<capture.length?index:-1
-    text('testStatus',status()+(capture.info.truncated?' · Stop to save':!ready?' · Waiting for depth':''))
     if(camera && capture.info.truncated){stop('Recording buffer full. Save your ZIP.');return}
   }else if(!busy)submitted=-1
   if(busy||paused)return
@@ -758,6 +796,7 @@ $('stop').onclick=()=>stop()
 $('overlay').addEventListener('beforexrselect',e=>e.preventDefault())
 $('show').onclick=()=>{
   viewer.group.visible=!viewer.group.visible
+  $('show').setAttribute('aria-pressed',String(viewer.group.visible))
   text('show',viewer.group.visible?'Overlay on':'Overlay off')
 }
 $('options').onclick=()=>settings.showModal()
@@ -769,7 +808,7 @@ $('review').onclick=()=>{if(capture?.length)review(capture,current().map.values(
 $('save').onclick=async()=>{
   if(!capture?.length || saving)return
   saving=true;metrics()
-  text('save','Preparing…')
+  text('save','Saving…')
   try{
     if(source==='live')capture.info.diagnostics=report()
     else if(readings.length)capture.info.replayDiagnostics=report()
@@ -778,7 +817,7 @@ $('save').onclick=async()=>{
     const zip=await capture.file(sheet,p=>text('save',Math.round(100*p)+'%'))
     save(zip,'xrscan-'+new Date().toISOString().slice(0,19).replaceAll(':','-')+'.zip')
   }catch(e){message('Could not save ZIP',String(e))}
-  finally{saving=false;$('save').innerHTML=icon('download')+'Save ZIP';metrics()}
+  finally{saving=false;$('save').innerHTML=icon('zip')+'Save ZIP';metrics()}
 }
 $('open').onclick=()=>input('file').click()
 input('file').onchange=()=>{
@@ -797,17 +836,29 @@ input('file').onchange=()=>{
       input('algorithm').value=!robust?'simple':data.info.options.consistency===false?'weighted':'robust'
       begin('replay')
     }catch(e){message('Could not read recording',String(e))}
-    finally{saving=false;metrics();text('open','Open file')}
+    finally{saving=false;metrics();$('open').innerHTML=icon('folder')+'Open file'}
   })
 }
 $('halt').onclick=()=>{input('loop').checked=false;stop('Replay stopped')}
 $('replay').onclick=()=>replacing(()=>begin(source==='demo'?'demo':'replay'))
-$('export').onclick=async()=>{
-  disable('export')
-  try{save(await exportModel(current().map.values()),early?'first-pass.glb':'scan.glb')}
+const downloads=$('downloads') as HTMLDialogElement
+async function download(scope:'subject'|'scene'){
+  if(exporting || !reviewReady)return
+  const name=scope==='subject'?'subject.glb':early?'first-pass.glb':'scan.glb'
+  exporting=true
+  metrics()
+  try{save(await exportModel(current().map.values(),scope),name)}
   catch(e){message('Export failed',String(e))}
-  finally{disable('export',!reviewReady)}
+  finally{exporting=false;metrics()}
 }
+$('export').onclick=()=>{
+  if(!current().map.has(detailId)){void download('scene');return}
+  $('subject').classList.toggle('primary',isolated && mode!=='raw')
+  $('scene').classList.toggle('primary',!isolated || mode==='raw')
+  downloads.showModal()
+}
+$('subject').onclick=()=>{downloads.close();void download('subject')}
+$('scene').onclick=()=>{downloads.close();void download('scene')}
 function report(){
   return {source,build:buildId,version,options,resolution,replayRange,refinement,objects:objectLog,views:result?.views,triangles:result?.triangles,firstPassViews:first?.views,
     lastRenderFPS:captureFPS,droppedFrames:drops,p95UpdateMs:p95(),frameHistoryCapped:!!capture?.info.truncated,

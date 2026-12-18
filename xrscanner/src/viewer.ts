@@ -21,6 +21,8 @@ export class Viewer {
   onPick?:(pick:Pick)=>void
   private needsDraw=true
   private live=false
+  private fitted=false
+  private subjectView=false
   private stage:HTMLElement
   private groups=new Map<number,T.Mesh>()
   private buckets=new Map<number,Map<number,Patch>>()
@@ -37,6 +39,7 @@ export class Viewer {
     this.controls.target.set(0,.45,0)
     this.camera.position.set(1.38,1.36,2.1)
     this.controls.addEventListener('change',()=>this.needsDraw=true)
+    this.controls.addEventListener('start',()=>this.fitted=false)
     const key=new T.DirectionalLight(0xfff9eb,2.35)
     key.position.set(3,5,4)
     const rim=new T.DirectionalLight(0x9be7ff,1.8)
@@ -67,9 +70,12 @@ export class Viewer {
   resize(){
     if(this.live||this.renderer.xr.isPresenting)return
     const w=this.stage.clientWidth,h=this.stage.clientHeight
+    if(!w||!h)return
     this.renderer.setSize(w,h,false)
-    this.camera.aspect=w/Math.max(1,h)
-    this.camera.updateProjectionMatrix()
+    // On phones the pass and download controls sit above the model.
+    const offset=Math.min(h*.07,parseFloat(getComputedStyle(this.stage).getPropertyValue('--fit-offset'))||0)
+    this.camera.setViewOffset(w,h,0,-offset,w,h)
+    if(this.fitted)this.fit(this.subjectView)
     this.needsDraw=true
   }
   draw(){
@@ -95,21 +101,49 @@ export class Viewer {
     }
     this.needsDraw=true
   }
-  fit(focus?:Patch){
-    const bounds=focus?new T.Box3().setFromArray(focus.positions):new T.Box3().setFromObject(this.group)
+  fit(subject=false){
+    const bounds=new T.Box3().setFromObject(this.group)
     if(bounds.isEmpty())return
     const center=bounds.getCenter(new T.Vector3())
-    const size=bounds.getSize(new T.Vector3())
-    // Include the nearest floor corner and leave room for the review toolbar.
-    const d=Math.max(size.y*1.6,Math.max(size.x,size.z)*1.16/this.camera.aspect,1.26*size.z)*1.7
-    center.y-=size.y*.09
+    // Fit the projected geometry in both axes. Axis-aligned box corners can
+    // be far outside the actual scan, especially in a portrait viewport.
+    const back=new T.Vector3(.56,subject?.2:.39,.87).normalize()
+    const right=new T.Vector3().crossVectors(this.camera.up,back).normalize()
+    const up=new T.Vector3().crossVectors(back,right)
+    const slope=Math.tan(this.camera.fov*Math.PI/360)
+    const horizontal=slope*this.camera.aspect*.9
+    const height=Math.max(1,this.stage.clientHeight)
+    const inset=48+Math.abs(this.camera.view?.offsetY??0)
+    const vertical=slope*Math.max(.65,Math.min(.84,1-2*inset/height))
+    const p=new T.Vector3()
+    // At depth z the camera needs z more distance to enclose a vertex.
+    // Balance the opposing frustum planes to center even asymmetric scans.
+    let left=-Infinity,rightmost=-Infinity,top=-Infinity,bottom=-Infinity,nearest=-Infinity
+    for(const mesh of this.groups.values()){
+      const positions=mesh.geometry.getAttribute('position')
+      for(let i=0;i<positions.count;i++){
+        p.fromBufferAttribute(positions,i).sub(center)
+        const x=p.dot(right)/horizontal,y=p.dot(up)/vertical,z=p.dot(back)
+        left=Math.max(left,z-x)
+        rightmost=Math.max(rightmost,z+x)
+        top=Math.max(top,z+y)
+        bottom=Math.max(bottom,z-y)
+        nearest=Math.max(nearest,z)
+      }
+    }
+    const d=Math.max(this.controls.minDistance,nearest+this.camera.near,(left+rightmost)/2,(top+bottom)/2)
+    center.addScaledVector(right,(rightmost-left)*horizontal/2)
+    center.addScaledVector(up,(top-bottom)*vertical/2)
     this.grid.position.set(center.x,bounds.min.y-.012,center.z)
     this.controls.target.copy(center)
-    this.camera.position.set(.56,focus?.2:.39,.87).normalize().multiplyScalar(d).add(center)
+    this.camera.position.copy(back).multiplyScalar(d).add(center)
     this.controls.update()
+    this.subjectView=subject
+    this.fitted=true
     this.needsDraw=true
   }
   clear(){
+    this.fitted=false
     for(const mesh of this.groups.values())mesh.geometry.dispose()
     this.group.clear()
     this.fused.clear()

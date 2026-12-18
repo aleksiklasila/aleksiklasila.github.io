@@ -43,9 +43,15 @@ test('GLB reloads with exactly the committed triangles and world units',async()=
 
 test('a refined subject exports separately in the same world coordinates',async()=>{
   const triangle=(id,y)=>({id,positions:new Float32Array([0,y,0,.1,y,0,0,y,.1]),stats:new Float32Array(6)})
-  const bytes=await (await exportModel([triangle(1,-1),triangle(detailId,-.75)])).arrayBuffer()
+  const parts=[triangle(1,-1),triangle(detailId,-.75)]
+  const bytes=await (await exportModel(parts)).arrayBuffer()
   const {scene}=await new GLTFLoader().parseAsync(bytes,'')
   assert.equal(scene.children.length,2)
   assert.equal(scene.getObjectByName('Subject').geometry.boundingBox.min.y,-.75)
   assert.equal(scene.getObjectByName('Surroundings').geometry.boundingBox.max.y,-1)
+  const subject=await exportModel(parts,'subject')
+  const loaded=await new GLTFLoader().parseAsync(await subject.arrayBuffer(),'')
+  assert.deepEqual(loaded.scene.children.map(m=>m.name),['Subject'])
+  assert.deepEqual(loaded.scene.children[0].geometry.attributes.position.array,parts[1].positions)
+  await assert.rejects(exportModel([parts[0]],'subject'),/no isolated subject/)
 })

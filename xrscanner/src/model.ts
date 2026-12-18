@@ -57,9 +57,10 @@ function indexedGeometry(patches:Iterable<Patch>){
   return geo
 }
 
-export async function exportModel(patches:Iterable<Patch>) {
+export async function exportModel(patches:Iterable<Patch>,scope:'scene'|'subject'='scene') {
   const parts=[...patches]
   const detail=parts.find(p=>p.id===detailId)
+  if(scope==='subject' && !detail)throw Error('This pass has no isolated subject.')
   const mat=new T.MeshStandardMaterial({color:0x9be4d3,roughness:.8,side:T.DoubleSide})
   const meshes:T.Mesh[]=[]
   function add(name:string,parts:Patch[]){
@@ -71,7 +72,7 @@ export async function exportModel(patches:Iterable<Patch>) {
   try{
     if(detail){
       add('Subject',[detail])
-      add('Surroundings',parts.filter(p=>p!==detail))
+      if(scope==='scene')add('Surroundings',parts.filter(p=>p!==detail))
     }else add('XR scan',parts)
     const glb=await new GLTFExporter().parseAsync(meshes,{binary:true})
     if(!(glb instanceof ArrayBuffer))throw Error('GLB encoding failed')

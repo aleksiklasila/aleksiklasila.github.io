@@ -4,21 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101416">
-  <title>XR Scanner v0.0.39</title>
+  <title>XR Scanner v0.0.40</title>
   <link rel="icon" href="data:,">
   <!-- Cross-origin isolation for shared memory between the fusion threads (GitHub Pages sets no headers). -->
   <script src="./coi-serviceworker.min.js"></script>
-  <link rel="stylesheet" href="./style.css?v=ddbe9c5772">
-  <script type="module" src="./build/app.js?v=ddbe9c5772"></script>
+  <link rel="stylesheet" href="./style.css?v=d8f2faa380">
+  <script type="module" src="./build/app.js?v=d8f2faa380"></script>
 </head>
 <body>
 <header>
   <span class="logo"><svg viewBox="0 0 32 32"><path d="M3 10V4h6m14 0h6v6m0 12v6h-6M9 28H3v-6"/><path d="m16 7 8 4.5v9L16 25l-8-4.5v-9zm-8 4.5 8 4.6 8-4.6M16 16v9"/></svg></span>
   <h1>XR Scanner <span id="version"></span></h1>
-  <span id="capability" class="muted"></span>
   <div class="actions">
-    <button id="options" title="Capture settings and replay" aria-label="Capture settings and replay" data-icon="settings"></button>
-    <button id="export" aria-label="Export GLB" data-icon="download" disabled>Export GLB</button>
+    <input id="file" type="file" accept=".xrscan,.zip,application/zip" hidden>
+    <button id="open" data-icon="folder">Open file</button>
+    <button id="options" class="square" title="Settings &amp; scan details" aria-label="Settings &amp; scan details" data-icon="settings"></button>
     <button id="record" class="primary"><i class="dot"></i>Record</button>
   </div>
 </header>
@@ -26,65 +26,72 @@
 <section id="viewport" aria-label="3D scan">
   <div id="canvas"></div>
   <div class="top">
-    <div><span class="tag" id="source">SIMULATION</span><h2 id="title">Chair study</h2></div>
-    <button class="square" id="fit" title="Fit model" aria-label="Fit model" data-icon="frame"></button>
+    <div class="summary">
+      <h2 id="title">Demo chair</h2>
+      <div class="metrics"><span><b id="views">0</b> views</span><span><b id="tris">0</b> triangles</span></div>
+    </div>
+    <div class="actions">
+      <button id="focus" hidden>Show scene</button>
+      <button class="square" id="fit" title="Fit model" aria-label="Fit model" data-icon="frame"></button>
+      <button id="export" data-icon="download" disabled>Download</button>
+    </div>
   </div>
-  <div id="hint" role="status">Reconstructing example…</div>
+  <div class="tabs" id="passes" aria-label="Scan pass" hidden>
+    <button id="early" disabled>First pass</button><button id="latest" aria-pressed="true">Latest</button>
+  </div>
+  <div class="feedback">
+    <div id="legend" hidden>Few views <span></span> Many views</div>
+    <div id="hint" role="status">Reconstructing example…</div>
+  </div>
+  <section id="measurement" hidden aria-label="Measurement">
+    <div class="row"><div id="span">— <small>cm</small></div><button id="again" class="link">Measure again</button><button class="square" id="dismiss" data-icon="close" aria-label="Close measurement"></button></div>
+    <p id="guide"></p>
+    <label for="reference">Tape measurement <span>Optional</span></label>
+    <div class="field"><input id="reference" type="number" step="any" min="0" inputmode="decimal" placeholder="Enter length"><span>cm</span></div>
+    <div class="row error"><span>Difference</span><output id="error">—</output></div>
+    <div id="history"></div>
+    <button class="link" id="clear">Reset measurements</button>
+  </section>
+  <div id="progress"><div></div></div>
+</section>
+<footer aria-label="Scan tools">
+  <div class="actions">
+    <button id="replay" data-icon="replay" disabled>Replay</button>
+    <button id="halt" hidden>Stop replay</button>
+    <button id="review" data-icon="frames" hidden>Frames</button>
+  </div>
   <nav aria-label="Display mode">
     <button data-icon="mesh" data-mode="mesh" aria-pressed="true">Mesh</button>
     <button data-icon="points" data-mode="points">Points</button>
     <button data-mode="raw" title="Last raw depth samples">Raw</button>
     <button data-icon="layers" data-mode="support">Support</button>
   </nav>
-  <div id="legend" hidden>Few views <span></span> Many views</div>
-  <div id="progress"><div></div></div>
-</section>
-<aside>
-  <section class="summary">
-    <div class="row"><h3>Scan review</h3><button id="replay" class="link" data-icon="replay" disabled>Replay</button></div>
-    <div class="metrics">
-      <div><span>Views</span><strong id="views">0</strong></div>
-      <div><span>Triangles</span><strong id="tris">0</strong></div>
-      <div><span id="gridLabel">Grid</span><strong id="grid">15 mm</strong></div>
-    </div>
-    <div class="tabs"><button id="early" disabled>First pass</button><button id="latest" aria-pressed="true">Latest</button></div>
-  </section>
-  <section class="tests">
-    <div class="row"><h3>Test recording</h3><button class="link" id="open">Open file</button></div>
-    <p id="buildId"></p>
-    <p id="privacy">Each scan records depth, poses and camera photos (up to 4/s, no audio) on this device, up to 192 MiB. Save the ZIP to keep them.</p>
-    <input id="file" type="file" accept=".xrscan,.zip,application/zip" hidden>
-    <div id="testDetails" hidden>
-      <p id="captureInfo"></p>
-      <div id="sections" hidden>
-        <label for="section">Tracking section <span>Applies on Replay</span></label>
-        <select id="section"></select>
-        <p id="sectionInfo" role="status"></p>
-      </div>
-      <label for="note">Scene notes <span>Optional · saved in ZIP</span></label>
-      <textarea id="note" rows="2" maxlength="1000" placeholder="Seat width 42 cm, ghost below front edge…"></textarea>
-      <div class="row"><button id="review">Frames</button><button id="save" data-icon="download">Save ZIP</button></div>
-      <div class="row"><label class="check"><input type="checkbox" id="loop">Loop replay</label><button class="link" id="halt">Stop replay</button></div>
-    </div>
-  </section>
-  <section class="measurement">
-    <div class="row"><h3>Measurement</h3><button class="link" id="clear" hidden>Reset</button></div>
-    <div class="reading" id="span">— <small>cm</small></div>
-    <p id="guide">Pick two points on the mesh to check a real-world distance.</p>
-    <button id="measure" data-icon="ruler" class="wide" disabled>Measure distance</button>
-    <label for="reference">Tape measurement <span>Optional</span></label>
-    <div class="field"><input id="reference" type="number" step="any" min="0" inputmode="decimal" placeholder="Enter length"><span>cm</span></div>
-    <div class="row error"><span>Difference</span><output id="error">—</output></div>
-    <div id="history"></div>
-  </section>
-  <section class="foot">
-    <p id="info"></p>
-    <button class="link" data-icon="download" id="report" disabled>Save test report</button>
-  </section>
-</aside>
+  <div class="actions">
+    <button id="measure" data-icon="ruler" disabled>Measure</button>
+    <button id="report" data-icon="report" disabled>Save report</button>
+    <button id="save" data-icon="zip" hidden>Save ZIP</button>
+  </div>
+</footer>
 </main>
-<dialog id="settings">
+<dialog id="downloads" aria-labelledby="downloadTitle">
+  <div class="row"><h3 id="downloadTitle">Download GLB</h3><button data-close class="square" data-icon="close" aria-label="Close downloads"></button></div>
+  <button class="wide" id="subject" data-icon="download">Subject only</button>
+  <button class="wide" id="scene" data-icon="download">Full scene</button>
+</dialog>
+<dialog id="settings" aria-label="Settings and scan details">
   <div class="row"><h3>Capture &amp; replay</h3><button data-close class="square" aria-label="Close settings" data-icon="close"></button></div>
+  <p id="privacy">Depth, poses and photos (up to 4/s, no audio) stay on this device. Save the ZIP to keep them. Limit 192 MiB.</p>
+  <div id="testDetails" hidden>
+    <p id="captureInfo"></p>
+    <div id="sections" hidden>
+      <label for="section">Tracking section <span>Applies on Replay</span></label>
+      <select id="section"></select>
+      <p id="sectionInfo" role="status"></p>
+    </div>
+    <label for="note">Scene notes <span>Optional · saved in ZIP</span></label>
+    <textarea id="note" rows="2" maxlength="1000" placeholder="Seat width 42 cm, ghost below front edge…"></textarea>
+    <label class="check"><input type="checkbox" id="loop">Loop replay</label>
+  </div>
   <p>Changes apply to your next recording or replay.</p>
   <label for="resolution">Grid spacing</label>
   <select id="resolution"><option value=".01">10 mm · Fine</option><option value=".015">15 mm · Balanced</option><option value=".02" selected>20 mm · Standard</option><option value=".03">30 mm · Large areas</option></select>
@@ -95,6 +102,11 @@
   <label for="depthtype">Phone depth</label>
   <select id="depthtype"><option value="smooth" selected>Smoothed · Default</option><option value="raw">Raw · Sharper, with gaps</option></select>
   <button class="wide" id="demo" data-icon="replay">Run synthetic chair test</button>
+  <div class="details">
+    <div class="row"><h3>Scan details</h3><span><span id="gridLabel">Grid</span> <b id="grid"></b></span></div>
+    <p id="info"></p>
+    <p><span id="capability"></span> · <span id="buildId"></span></p>
+  </div>
   <button class="primary wide" data-close>Done</button>
 </dialog>
 <dialog id="frames">
@@ -113,9 +125,28 @@
   <button id="confirm" class="wide primary" hidden>Continue</button><button data-close class="wide">Close</button>
 </dialog>
 <div id="overlay" hidden>
-  <div class="live"><span><i class="dot"></i> REC</span><span id="time">00:00</span><span id="liveStats"></span></div>
-  <div class="reticle">＋<div id="depth">—</div></div>
-  <div class="capture"><p id="testStatus" hidden></p><p id="tracking">Move slowly from side to side</p><div class="row"><button id="show">Overlay on</button><button id="stop" class="primary">■ &nbsp; Stop</button><button id="snapshot">Mark pass</button></div></div>
+  <div class="live">
+    <div class="liveBar">
+      <span class="rec"><i class="dot"></i><span id="time">00:00</span></span>
+      <span><b id="depth">—</b> m</span>
+      <span><b id="liveFrames">0</b> frames</span>
+      <span><b id="storage">0</b> MiB</span>
+      <button id="stats" class="square" aria-expanded="false" aria-controls="liveStats" aria-label="Recording details" data-icon="info"></button>
+    </div>
+    <div id="liveStats" hidden>
+      <span><b id="liveViews">0</b> views</span><span><b id="liveTris">0</b> tris</span><span><b id="photos">0</b> photos</span>
+      <span>Map <b id="predicted">—</b> m</span><span id="sensor">—</span><span id="testStatus">Starting</span>
+    </div>
+  </div>
+  <div class="reticle" aria-hidden="true"></div>
+  <div class="capture">
+    <p id="tracking">Move slowly from side to side</p>
+    <div class="controls">
+      <button id="show" aria-pressed="true">Overlay on</button>
+      <button id="stop" class="primary"><i></i> Stop</button>
+      <button id="snapshot">Mark pass</button>
+    </div>
+  </div>
 </div>
 <noscript>Enable JavaScript to run the scanner.</noscript>
 </body></html>
