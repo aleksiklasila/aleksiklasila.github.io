@@ -230,6 +230,8 @@ function reconstruct(group:Bin[],masks:Mask[],floor:number,cell:number,tolerance
   return {step,x,y,z,w,h,l,field,support,floor,threshold}
 }
 
+// A field changed after cleaning still needs one piece with no pinched edges.
+export const closeSubject=(field:Float32Array,w:number,h:number,l:number)=>separateDiagonals(field,w,h,l) && connected(field,w,h,l)
 export function cleanSubject(field:Float32Array,w:number,h:number,l:number){
   // A single irregular vote should not punch a hole or create a spike.
   const temp=new Float32Array(field.length)

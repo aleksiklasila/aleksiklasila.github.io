@@ -4,6 +4,9 @@ import type {Reference} from './reference.ts'
 import type {Patch} from './fusion.ts'
 import {cleanSubject,detailId,detailMesh,replaceForeground} from './detail.ts'
 import {PhotoPairs} from './scale.ts'
+import {Backdrop,type OpeningLog} from './through.ts'
+import {hollow,type Solid,type HollowLog} from './hollow.ts'
+import {Heap} from './kernels.ts'
 
 // Objects the phone depth missed, rebuilt from their photo silhouettes.
 //
@@ -18,8 +21,16 @@ import {PhotoPairs} from './scale.ts'
 // median silhouette agreement (IoU of each view's mask with the hull's
 // projection); each view keeps the best of EdgeSAM's four candidate masks,
 // and views far below the median agreement are dropped (median - 3 MAD).
-// A hull replaces the fused mesh around it only where it explains the
-// training photos better (PhotoPairs, a paired t test over photos).
+// Openings the masks filled, such as the gap under a handle, are cut out of
+// the hull where the photos show the known background through them
+// (through.ts).
+// A hull replaces the fused mesh around it only where the training photos
+// prefer it, by two paired t tests over photos: the texture its surface
+// explains (PhotoPairs), and whether it stands in front of exactly the
+// pixels that do not show the background (Backdrop.gain). Texture says
+// nothing about a black grip, outlines nothing about a recess, so a gain is
+// enough in either alone or in both together (Stouffer's method), as long as
+// neither test is significantly against the hull.
 //
 // Prototype measured offline (2026-12-17, cup recording 17T11-48-57): cup
 // with open handle and the brush, photo edges 4.4 to 3.6 mm.
@@ -334,7 +345,7 @@ export interface HullLog {
   objects:{
     views:number,q?:number,agreement?:number,kept?:number,voxels?:number,
     step?:number,sourceTriangles?:number,triangles?:number,error?:number,euler?:number,
-    gain?:number,t?:number,taken?:boolean,reason?:string
+    openings?:OpeningLog,hollow?:HollowLog,outline?:number,outlineT?:number,gain?:number,t?:number,taken?:boolean,reason?:string
   }[]
   subject?:{step:number,photos:number,appearance:'silhouette',triangles:number}
   ms:number
@@ -344,7 +355,7 @@ export interface HullLog {
 // where it explains the training photos better than the map it replaces.
 // `patches` is the fused map; the meshes come back in the order to apply
 // with replaceForeground.
-export async function objectHulls(points:Float32Array,photos:Photo[],floor:number,tolerance:number,cell:number,patches:Patch[],model:SegmentModel,select=true,adaptive=true){
+export async function objectHulls(points:Float32Array,photos:Photo[],floor:number,tolerance:number,cell:number,patches:Patch[],model:SegmentModel,select=true,adaptive=true,heap=new Heap(false)){
   const started=performance.now()
   const log:HullLog={proposals:0,objects:[],ms:0}
   const usable=photos.filter(f=>f.photo && f.gray).sort((a,b)=>(a.id??0)-(b.id??0))
@@ -371,25 +382,26 @@ export async function objectHulls(points:Float32Array,photos:Photo[],floor:numbe
   const cropU=d.createBuffer({size:16,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})
   const input=ort.Tensor.fromGpuBuffer(image,{dataType:'float32',dims:[1,3,1024,1024]})
   const labels=new ort.Tensor('float32',Float32Array.from([2,3]),[1,2])
+  // Every photo stays on the GPU: the openings compare them (through.ts).
+  const texture=d.createTexture({size:[W,H,same.length],format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST|GPUTextureUsage.RENDER_ATTACHMENT})
+  let segmented=false
   try{
     for(const [j,f] of same.entries()){
       if(!objects.some((_,k)=>boxes[k][j]))continue
       const bitmap=await createImageBitmap(f.photo!,{colorSpaceConversion:'none',premultiplyAlpha:'none'})
-      const texture=d.createTexture({size:[bitmap.width,bitmap.height],format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST|GPUTextureUsage.RENDER_ATTACHMENT})
-      d.queue.copyExternalImageToTexture({source:bitmap},{texture},[bitmap.width,bitmap.height])
+      d.queue.copyExternalImageToTexture({source:bitmap},{texture,origin:[0,0,j]},[bitmap.width,bitmap.height])
       bitmap.close()
       const uv=new ArrayBuffer(16)
       new Uint32Array(uv).set([W,H]);new Float32Array(uv)[2]=scale
       d.queue.writeBuffer(prepareU,0,uv)
       let encoderPass=d.createCommandEncoder(),pass=encoderPass.beginComputePass()
       pass.setPipeline(p.prepare)
-      pass.setBindGroup(0,d.createBindGroup({layout:p.prepare.getBindGroupLayout(0),entries:[{binding:0,resource:texture.createView()},{binding:1,resource:linear},{binding:2,resource:{buffer:image}},{binding:3,resource:{buffer:prepareU}}]}))
+      pass.setBindGroup(0,d.createBindGroup({layout:p.prepare.getBindGroupLayout(0),entries:[{binding:0,resource:texture.createView({dimension:'2d',baseArrayLayer:j,arrayLayerCount:1})},{binding:1,resource:linear},{binding:2,resource:{buffer:image}},{binding:3,resource:{buffer:prepareU}}]}))
       pass.dispatchWorkgroups(64,64)
       pass.end()
       d.queue.submit([encoderPass.finish()])
       const embedding=(await encoder.run({image:input})).image_embeddings
       const answers=[]
-      texture.destroy()
       for(const [k] of objects.entries()){
         const b=boxes[k][j]
         if(!b)continue
@@ -408,37 +420,35 @@ export async function objectHulls(points:Float32Array,photos:Photo[],floor:numbe
       for(const a of answers){a.masks.dispose();a.scores.dispose()}
       embedding.dispose()
     }
+    segmented=true
   }finally{
     image.destroy();prepareU.destroy();cropU.destroy()
+    if(!segmented)texture.destroy()
   }
   // Hulls, then selection on the training photos.
   const meshes:Patch[]=[]
   try{
-    const hulls:{mesh:Patch,k:number}[]=[]
+    const hulls:{mesh:Patch,solid:Solid,k:number}[]=[]
     for(const [k,o] of objects.entries()){
       const entry:HullLog['objects'][number]={views:slots[k].length}
       log.objects.push(entry)
       if(slots[k].length<.2*same.length){entry.reason='few views';continue}
-      const mesh=await hull(d,p,o,slots[k].map(j=>views[j]),slots[k].map(j=>same[j]),slots[k].map(j=>boxes[k][j]!),stacks[k],{W,H,scale,mw,mh,floor},entry,adaptive)
-      if(mesh){
-        const primary=o.subject || (objects.length===1 && !patches.some(q=>q.id===detailId))
+      const shape=await hull(d,p,o,slots[k].map(j=>views[j]),slots[k].map(j=>same[j]),slots[k].map(j=>boxes[k][j]!),stacks[k],{W,H,scale,mw,mh,floor},entry,adaptive,
+        {heap,texture,layers:slots[k],linear,patches,cell})
+      if(shape){
+        const {mesh,solid}=shape,primary=o.subject || (objects.length===1 && !patches.some(q=>q.id===detailId))
         mesh.id=primary?detailId:detailId+1+k
-        hulls.push({mesh,k});entry.triangles=mesh.positions.length/9
+        hulls.push({mesh,solid,k});entry.triangles=mesh.positions.length/9
       }
     }
     if(hulls.length){
       const map=new Map(patches.map(q=>[q.id,q]))
-      const positions=(m:Map<number,Patch>)=>{
-        const parts=[...m.values()].map(q=>q.positions),out=new Float32Array(parts.reduce((n,a)=>n+a.length,0))
-        let o=0
-        for(const a of parts){out.set(a,o);o+=a.length}
-        return out
-      }
+      const positions=(m:Map<number,Patch>)=>meshPositions([...m.values()])
       const pairs=await PhotoPairs.create(positions(map),photos,photos.length)
       if(pairs){
         try{
           let current=await pairs.score([1])
-          for(const {mesh,k} of hulls){
+          for(const {mesh,solid,k} of hulls){
             const entry=log.objects[k]
             if(mesh.id===detailId && log.subject){entry.reason='subject already rebuilt';continue}
             const trial=new Map(map)
@@ -447,27 +457,53 @@ export async function objectHulls(points:Float32Array,photos:Photo[],floor:numbe
             const scored=await pairs.score([1])
             const {mean,t}=pairs.gain(current,scored)
             entry.gain=mean;entry.t=t
-            entry.taken=t>=2 || !select
+            const outline=entry.outlineT??0
+            entry.taken=!select || Math.min(t,outline)>-2 && Math.max(t,outline,(t+outline)/Math.SQRT2)>=2
             if(!entry.taken)continue
-            meshes.push(mesh)
+            current=scored
+            const inside=await hollow(pairs,heap,trial,mesh,solid,current,cell,adaptive,positions)
+            entry.hollow=inside.log
+            if(inside.result){
+              current=inside.result.scored
+              trial.set(mesh.id,inside.result.patch)
+              entry.triangles=inside.result.patch.positions.length/9
+            }
+            meshes.push(trial.get(mesh.id)!)
             if(mesh.id===detailId)log.subject={step:entry.step!,photos:entry.kept!,appearance:'silhouette',triangles:entry.triangles!}
             map.clear()
             for(const [id,q] of trial)map.set(id,q)
-            current=scored
           }
         }finally{pairs.destroy()}
       }
     }
   }finally{
+    texture.destroy()
     for(const s of stacks)s.destroy()
   }
   log.ms=Math.round(performance.now()-started)
   return {meshes,log}
 }
 
+// A rectangle of the support plane in squares of about one map cell: the
+// renderer drops a whole triangle when one corner lies behind the camera.
+export function supportPlane(x0:number,z0:number,x1:number,z1:number,y:number,cell:number){
+  const nx=Math.ceil((x1-x0)/cell),nz=Math.ceil((z1-z0)/cell),out=new Float32Array(18*nx*nz)
+  const x=(i:number)=>x0+(x1-x0)*i/nx,z=(k:number)=>z0+(z1-z0)*k/nz
+  for(let k=0,o=0;k<nz;k++)for(let i=0;i<nx;i++,o+=18)
+    out.set([x(i),y,z(k),x(i),y,z(k+1),x(i+1),y,z(k+1),x(i),y,z(k),x(i+1),y,z(k+1),x(i+1),y,z(k)],o)
+  return out
+}
+function meshPositions(patches:Patch[]){
+  const out=new Float32Array(patches.reduce((n,q)=>n+q.positions.length,0))
+  let o=0
+  for(const {positions} of patches){out.set(positions,o);o+=positions.length}
+  return out
+}
+
 interface Frame2 {W:number,H:number,scale:number,mw:number,mh:number,floor:number}
 
-async function hull(d:GPUDevice,p:Pipelines,o:Proposal,views:View[],frames:Reference[],boxes:number[][],stack:GPUBuffer,g:Frame2,entry:HullLog['objects'][number],adaptive:boolean){
+async function hull(d:GPUDevice,p:Pipelines,o:Proposal,views:View[],frames:Reference[],boxes:number[][],stack:GPUBuffer,g:Frame2,entry:HullLog['objects'][number],adaptive:boolean,
+    scene:{heap:Heap,texture:GPUTexture,layers:number[],linear:GPUSampler,patches:Patch[],cell:number}){
   const V=views.length
   // Voxels the size of a mask cell (4 / scale photo pixels) at the
   // object's median distance from the cameras, within a voxel budget.
@@ -568,13 +604,40 @@ async function hull(d:GPUDevice,p:Pipelines,o:Proposal,views:View[],frames:Refer
         lo.x-=margin;lo.z-=margin;hi.x+=margin;hi.z+=margin;hi.y+=margin
         continue
       }
-      const field=new Float32Array(n)
-      for(let i=0;i<n;i++)field[i]=q-1e-4-values[i]
-      if(touches || !cleanSubject(field,nx,ny,nz)){entry.reason='incomplete shape';return}
-      const mesh=detailMesh({step,x:x0,y:0,z:z0,w:nx,h:ny,l:nz,field,support:new Uint8Array(n).fill(255),floor:g.floor,threshold:0},adaptive)
-      if(!mesh){entry.reason='too many triangles';return}
+      const surface=(values:Float32Array)=>{
+        const field=new Float32Array(n)
+        for(let i=0;i<n;i++)field[i]=q-1e-4-values[i]
+        if(touches || !cleanSubject(field,nx,ny,nz)){entry.reason='incomplete shape';return}
+        const mesh=detailMesh({step,x:x0,y:0,z:z0,w:nx,h:ny,l:nz,field,support:new Uint8Array(n).fill(255),floor:g.floor,threshold:0},adaptive)
+        if(!mesh)entry.reason='too many triangles'
+        return mesh && Object.assign(mesh,{field})
+      }
+      let mesh=surface(values)
+      if(!mesh)return
+      // The map without the object, closed by the support plane under it.
+      const rest=new Map(scene.patches.map(q=>[q.id,q])),id=NaN
+      if(replaceForeground(rest,{id,positions:mesh.positions,stats:mesh.stats},scene.cell)){
+        rest.delete(id)
+        const y=g.floor,plane=supportPlane(x0*step,z0*step,(x0+nx-1)*step,(z0+nz-1)*step,y,scene.cell)
+        const backdrop=await Backdrop.create(d,scene.heap,views,frames,scene.texture,scene.layers,scene.linear,stack,selb,mesh.positions,
+          meshPositions([...rest.values(),{id,positions:plane,stats:new Float32Array(0)}]),{nx,ny,nz,x:x0*step,y,z:z0*step,step,q},g)
+        try{
+          entry.openings=await backdrop.open(share)
+          if(entry.openings.voxels){
+            const open=surface(new Float32Array(await readBack(d,share,4*n)))
+            if(open)mesh=open
+            else entry.reason=undefined
+          }
+          const trial=new Map(scene.patches.map(q=>[q.id,q]))
+          if(replaceForeground(trial,{id,positions:mesh.positions,stats:mesh.stats},scene.cell)){
+            const {mean,t}=await backdrop.gain(meshPositions(scene.patches),meshPositions([...trial.values()]))
+            entry.outline=mean;entry.outlineT=t
+          }
+        }finally{backdrop.destroy()}
+      }
       Object.assign(entry,{sourceTriangles:mesh.sourceTriangles,error:mesh.error,euler:mesh.euler})
-      return {id:0,positions:mesh.positions,stats:mesh.stats} as Patch
+      const solid:Solid={field:mesh.field,nx,ny,nz,x:x0,z:z0,step,q,floor:g.floor}
+      return {mesh:{id:0,positions:mesh.positions,stats:mesh.stats} as Patch,solid}
     }
   }finally{
     for(const b of owned)b.destroy()

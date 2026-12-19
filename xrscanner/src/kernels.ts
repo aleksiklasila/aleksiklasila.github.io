@@ -31,6 +31,11 @@ export interface Exports {
   snap_planes(record:number,from:number,to:number):void
   render_depth(positions:number,triangles:number,mvp:number,width:number,height:number,out:number,from:number,to:number):void
   mvs_splat(view:number,points:number,n:number,depth:number,zbuf:number,tol:number):number
+  open_regions(record:number):number
+  slice_distance(field:number,nx:number,ny:number,nz:number,out:number,scratch:number):number
+  halve_field(src:number,nx:number,ny:number,nz:number,out:number):void
+  smooth_levels(src:number,nx:number,ny:number,nz:number,out:number,levels:number):void
+  hollow_field(field:number,distance:number,nx:number,ny:number,nz:number,wall:number,h:number,gain:number,out:number,above:number):void
 }
 
 const maxPages=16384 // 1 GiB, the module's declared maximum

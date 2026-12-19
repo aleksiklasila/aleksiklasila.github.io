@@ -204,9 +204,12 @@ export function evaluateConsistency(patches,photos,scored){
   for(const item of scored){
     const a=prepared(item),{w,h}=a
     // Neighbors in time on each side with parallax of about six degrees
-    // or more at the photo's median mesh distance.
+    // or more at the photo's median phone depth. The recording alone fixes
+    // the pairs, so every candidate mesh is scored on the same windows, and
+    // a photo without any mesh counts as unexplained (2026-12-19; the mesh's
+    // own median depth chose them before).
     const index=ordered.findIndex(o=>o.id===item.id)
-    const seen=Array.from(a.depth).filter(Boolean).sort((x,y)=>x-y)
+    const seen=Array.from(item.f.depth).filter(z=>z>=.3 && Number.isFinite(z)).sort((x,y)=>x-y)
     if(!seen.length)continue
     const reach=.1*seen[seen.length>>1],others=[]
     for(const step of [-1,1])for(let j=index+step;j>=0 && j<ordered.length;j+=step){
@@ -268,11 +271,11 @@ export function evaluateConsistency(patches,photos,scored){
       }
     }
   }
-  if(!values.length)return {pairs,windows:0,explained:0}
+  if(!values.length)return {pairs,textured,windows:0,explained:0}
   values.sort((x,y)=>x-y)
   const q=t=>+values[Math.floor(t*(values.length-1))].toFixed(3)
   // The median rises when geometry is missing where photos are hard to
   // match. The explained share does not: missing geometry scores zero.
-  return {pairs,windows:values.length,median:q(.5),p25:q(.25),explained:+(explained/textured).toFixed(3),partial:+(partial/textured).toFixed(4),
+  return {pairs,textured,windows:values.length,median:q(.5),p25:q(.25),explained:+(explained/textured).toFixed(3),partial:+(partial/textured).toFixed(4),
     over08Pct:+(100*values.filter(x=>x>.8).length/values.length).toFixed(2)}
 }

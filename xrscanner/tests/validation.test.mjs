@@ -80,13 +80,15 @@ async function texturedFloor(shifts=[]){
     const projection=camera.projectionMatrix.toArray(),[dx,dy]=shifts[k]??[0,0]
     const shifted=[...projection];shifted[8]-=2*dx/W;shifted[9]+=2*dy/H
     const inverse=camera.projectionMatrix.clone().fromArray(shifted).invert()
-    const data=new Uint8Array(W*H*4),p=new Vector3()
+    const data=new Uint8Array(W*H*4),p=new Vector3(),depth=new Float32Array(W*H)
+    const forward=camera.getWorldDirection(new Vector3())
     for(let y=0;y<H;y++)for(let x=0;x<W;x++){
       p.set(2*(x+.5)/W-1,1-2*(y+.5)/H,0).applyMatrix4(inverse).applyMatrix4(camera.matrixWorld).sub(camera.position)
       const t=-camera.position.y/p.y,value=texture(camera.position.x+p.x*t,camera.position.z+p.z*t)
       data.set([value,value,value,255],(x+y*W)*4)
+      depth[x+y*W]=t*p.dot(forward)
     }
-    return {id:k,f:{time:k,width:W,height:H,pose:camera.matrixWorld.toArray(),projection,uv:[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],depth:new Float32Array(1)},
+    return {id:k,f:{time:k,width:W,height:H,pose:camera.matrixWorld.toArray(),projection,uv:[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],depth},
       image:{width:W,height:H,data}}
   })
 }
@@ -107,7 +109,11 @@ test('the explained photo share falls when geometry is missing, unlike the media
   assert.ok(whole.explained>.6,String(whole.explained))
   assert.ok(part.median>=whole.median-.02)
   assert.ok(part.explained<whole.explained*.6,JSON.stringify({part,whole}))
-  assert.equal(evaluateConsistency([],photos,scored).explained,0)
+  const none=evaluateConsistency([],photos,scored)
+  // The recording fixes the windows, so no mesh can drop a photo.
+  assert.equal(none.explained,0)
+  assert.equal(none.textured,whole.textured)
+  assert.equal(part.textured,whole.textured)
 })
 
 test('photo registration recovers per-photo pixel shifts up to a common offset',async()=>{

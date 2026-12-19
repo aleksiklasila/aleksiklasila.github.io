@@ -1691,3 +1691,277 @@ pub unsafe extern "C" fn align_check(rec: usize, from: usize, to: usize, out: us
     st::<u32>(out, overlap);
     st::<u32>(out + 4, agree);
 }
+
+/// Regions of an object's photos that show the known background behind it
+/// (through.ts): enclosed by the hull's projection, so that a
+/// transparent part, whose background reaches the outline, is not one.
+/// Record, f64: views, width, height, residual (f32, below 0 for unknown),
+/// flags (u8: 1 hull, 2 chosen mask, 4 near the object, 8 beside hull or
+/// mask), labels out (u32: region from 1, 0 for none, MAX for unknown),
+/// smoothed scratch (f32), queue scratch (u32), smallest region. Writes the
+/// residual threshold at 9 and returns the number of regions.
+///
+/// The threshold is where a residual becomes likelier inside the object than
+/// on the background around it, from this recording's own two histograms.
+#[no_mangle]
+pub unsafe extern "C" fn open_regions(rec: usize) -> u32 {
+    let e = |k: usize| ld::<f64>(rec + 8 * k);
+    let (views, w, h) = (e(0) as usize, e(1) as usize, e(2) as usize);
+    let (residual, flags, labels, smooth, queue) = (e(3) as usize, e(4) as usize, e(5) as usize, e(6) as usize, e(7) as usize);
+    let least = e(8) as usize;
+    let cells = w * h;
+    const UNKNOWN: f32 = 1e9;
+    let (mut inside, mut around) = ([0u32; 64], [0u32; 64]);
+    for i in 0..views * cells {
+        let r = ld::<f32>(residual + 4 * i);
+        if r < 0.0 {
+            continue;
+        }
+        let f = ld::<u8>(flags + i);
+        let b = ((r * 0.25) as usize).min(63);
+        if f & 3 == 3 {
+            inside[b] += 1;
+        } else if f & 15 == 4 {
+            around[b] += 1;
+        }
+    }
+    let (n_in, n_out) = (inside.iter().sum::<u32>() as f64, around.iter().sum::<u32>() as f64);
+    let mut b = 0usize;
+    if n_in > 0.0 && n_out > 0.0 {
+        while b < 64 && around[b] as f64 * n_in > inside[b] as f64 * n_out {
+            b += 1;
+        }
+    }
+    let threshold = 4.0 * b as f32;
+    st::<f64>(rec + 72, threshold as f64);
+    let mut regions = 0u32;
+    for v in 0..views {
+        let (r, f, l) = (residual + 4 * v * cells, flags + v * cells, labels + 4 * v * cells);
+        // 3×3 median: wood grain and single highlights are narrower.
+        for y in 0..h {
+            for x in 0..w {
+                let mut m = [UNKNOWN; 9];
+                let mut n = 0;
+                for dy in 0..3 {
+                    for dx in 0..3 {
+                        let (xx, yy) = (x + dx, y + dy);
+                        if xx >= 1 && yy >= 1 && xx <= w && yy <= h {
+                            let a = ld::<f32>(r + 4 * ((yy - 1) * w + xx - 1));
+                            if a >= 0.0 {
+                                m[n] = a;
+                            }
+                        }
+                        n += 1;
+                    }
+                }
+                for a in 0..5 {
+                    let mut k = a;
+                    for q in a + 1..9 {
+                        if m[q] < m[k] {
+                            k = q;
+                        }
+                    }
+                    m.swap(a, k);
+                }
+                st::<f32>(smooth + 4 * (y * w + x), m[4]);
+                let known = ld::<f32>(r + 4 * (y * w + x)) >= 0.0;
+                st::<u32>(l + 4 * (y * w + x), if known { 0 } else { u32::MAX });
+            }
+        }
+        let open = |i: usize| ld::<u8>(f + i) & 1 != 0 && ld::<f32>(smooth + 4 * i) < threshold;
+        for start in 0..cells {
+            if !open(start) {
+                continue;
+            }
+            // Flood one region; a visited cell's smoothed value leaves it out.
+            let (mut head, mut tail, mut outline) = (0usize, 1usize, false);
+            st::<u32>(queue, start as u32);
+            st::<f32>(smooth + 4 * start, UNKNOWN);
+            while head < tail {
+                let i = ld::<u32>(queue + 4 * head) as usize;
+                head += 1;
+                let (x, y) = (i % w, i / w);
+                for dy in 0..3 {
+                    for dx in 0..3 {
+                        let (xx, yy) = (x + dx, y + dy);
+                        if xx < 1 || yy < 1 || xx > w || yy > h {
+                            continue;
+                        }
+                        let j = (yy - 1) * w + xx - 1;
+                        if ld::<u8>(f + j) & 1 == 0 {
+                            outline = true;
+                        } else if (dx == 1 || dy == 1) && open(j) {
+                            st::<f32>(smooth + 4 * j, UNKNOWN);
+                            st::<u32>(queue + 4 * tail, j as u32);
+                            tail += 1;
+                        }
+                    }
+                }
+            }
+            if outline || tail < least {
+                continue;
+            }
+            regions += 1;
+            for k in 0..tail {
+                st::<u32>(l + 4 * ld::<u32>(queue + 4 * k) as usize, regions);
+            }
+        }
+    }
+    regions
+}
+
+/// Distance of every solid voxel (field < 0) to the outline of its own
+/// horizontal slice, in voxels; 0 outside. Exact, by the lower envelope of
+/// parabolas (Felzenszwalb and Huttenlocher 2012). The grid is x, y, z with x
+/// fastest. `scratch` holds 4 nz f32. Returns the largest distance.
+#[no_mangle]
+pub unsafe extern "C" fn slice_distance(field: usize, nx: usize, ny: usize, nz: usize, out: usize, scratch: usize) -> f32 {
+    let layer = nx * ny;
+    // Along x: squared distance to the nearest open voxel of the row. The
+    // grid's border counts as open.
+    for row in 0..ny * nz {
+        let (f, o) = (field + 4 * row * nx, out + 4 * row * nx);
+        let mut d = 0.0f32;
+        for i in 0..nx {
+            d = if ld::<f32>(f + 4 * i) < 0.0 { d + 1.0 } else { 0.0 };
+            st::<f32>(o + 4 * i, d);
+        }
+        d = 0.0;
+        for i in (0..nx).rev() {
+            d = if ld::<f32>(f + 4 * i) < 0.0 { d + 1.0 } else { 0.0 };
+            let a = ld::<f32>(o + 4 * i);
+            let m = if a < d { a } else { d };
+            st::<f32>(o + 4 * i, m * m);
+        }
+    }
+    let (g, v, z) = (scratch, scratch + 4 * nz, scratch + 8 * nz);
+    let mut most = 0.0f32;
+    for j in 0..ny {
+        for i in 0..nx {
+            let at = |k: usize| out + 4 * (i + nx * j + layer * k);
+            let mut solid = false;
+            for k in 0..nz {
+                let a = ld::<f32>(at(k));
+                solid |= a > 0.0;
+                st::<f32>(g + 4 * k, a);
+            }
+            if !solid {
+                continue;
+            }
+            // Lower envelope along z, open just outside the grid.
+            let cut = |q: usize, p: usize| {
+                let (fq, fp) = (ld::<f32>(g + 4 * q), ld::<f32>(g + 4 * p));
+                let (q, p) = (q as f32, p as f32);
+                ((fq + q * q) - (fp + p * p)) / (2.0 * (q - p))
+            };
+            let mut n = 0usize;
+            st::<u32>(v, 0);
+            st::<f32>(z, f32::MIN);
+            for q in 1..nz {
+                let mut s = cut(q, ld::<u32>(v + 4 * n) as usize);
+                while n > 0 && s <= ld::<f32>(z + 4 * n) {
+                    n -= 1;
+                    s = cut(q, ld::<u32>(v + 4 * n) as usize);
+                }
+                n += 1;
+                st::<u32>(v + 4 * n, q as u32);
+                st::<f32>(z + 4 * n, s);
+            }
+            let mut m = 0usize;
+            for k in 0..nz {
+                while m < n && ld::<f32>(z + 4 * (m + 1)) < k as f32 {
+                    m += 1;
+                }
+                let p = ld::<u32>(v + 4 * m) as usize;
+                let e = k as f32 - p as f32;
+                let rim = jmin_f32((k + 1) as f32, (nz - k) as f32);
+                let d = f32x4_extract_lane::<0>(f32x4_sqrt(f32x4_splat(jmin_f32(e * e + ld::<f32>(g + 4 * p), rim * rim))));
+                st::<f32>(at(k), d);
+                if d > most {
+                    most = d;
+                }
+            }
+        }
+    }
+    most
+}
+
+#[inline(always)]
+fn jmin_f32(a: f32, b: f32) -> f32 {
+    if a < b {
+        a
+    } else {
+        b
+    }
+}
+
+/// Every second voxel of a field along each axis.
+#[no_mangle]
+pub unsafe extern "C" fn halve_field(src: usize, nx: usize, ny: usize, nz: usize, out: usize) {
+    let mut o = out;
+    for k in (0..nz).step_by(2) {
+        for j in (0..ny).step_by(2) {
+            let s = src + 4 * nx * (j + ny * k);
+            for i in (0..nx).step_by(2) {
+                st::<f32>(o, ld::<f32>(s + 4 * i));
+                o += 4;
+            }
+        }
+    }
+}
+
+/// One (neighbors + 2 self) / 8 smoothing of a field, its border kept, and the
+/// largest value of each horizontal slice (`levels`, ny f32).
+#[no_mangle]
+pub unsafe extern "C" fn smooth_levels(src: usize, nx: usize, ny: usize, nz: usize, out: usize, levels: usize) {
+    let (row, layer) = (4 * nx, 4 * nx * ny);
+    for j in 0..ny {
+        st::<f32>(levels + 4 * j, 0.0);
+    }
+    for k in 0..nz {
+        for j in 0..ny {
+            let (s, o) = (src + row * j + layer * k, out + row * j + layer * k);
+            let edge = k == 0 || j == 0 || k + 1 == nz || j + 1 == ny;
+            let mut most = ld::<f32>(levels + 4 * j);
+            for i in 0..nx {
+                let p = s + 4 * i;
+                let v = if edge || i == 0 || i + 1 == nx {
+                    ld::<f32>(p)
+                } else {
+                    (ld::<f32>(p - 4) + ld::<f32>(p + 4) + ld::<f32>(p - row) + ld::<f32>(p + row) + ld::<f32>(p - layer) + ld::<f32>(p + layer) + 2.0 * ld::<f32>(p)) * 0.125
+                };
+                st::<f32>(o + 4 * i, v);
+                if v > most {
+                    most = v;
+                }
+            }
+            st::<f32>(levels + 4 * j, most);
+        }
+    }
+}
+
+/// The solid hollowed from above: in each slice from height h up, what lies
+/// deeper than `wall` from the outline, and everything above that. `gain`
+/// scales the cavity's distance (clamped to one voxel) to the field's units.
+/// Distances in voxels; `above` is a row of nx f32.
+#[no_mangle]
+pub unsafe extern "C" fn hollow_field(field: usize, distance: usize, nx: usize, ny: usize, nz: usize, wall: f32, h: f32, gain: f32, out: usize, above: usize) {
+    for k in 0..nz {
+        for i in 0..nx {
+            st::<f32>(above + 4 * i, -1.0);
+        }
+        for j in 0..ny {
+            let row = 4 * nx * (j + ny * k);
+            let level = j as f32 - h;
+            for i in 0..nx {
+                let depth = jmin_f32(ld::<f32>(distance + row + 4 * i) - wall, level);
+                let a = ld::<f32>(above + 4 * i);
+                let a = if depth > a { depth } else { a };
+                st::<f32>(above + 4 * i, a);
+                let c = jmin_f32(a, 1.0) * gain;
+                let f = ld::<f32>(field + row + 4 * i);
+                st::<f32>(out + row + 4 * i, if c > f { c } else { f });
+            }
+        }
+    }
+}

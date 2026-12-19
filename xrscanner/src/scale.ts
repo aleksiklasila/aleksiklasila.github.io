@@ -135,6 +135,13 @@ fn total(@builtin(workgroup_id) wg:vec3u,@builtin(local_invocation_index) li:u32
 }`
 const pipelines=new WeakMap<GPUDevice,{score:GPUComputePipeline,total:GPUComputePipeline}>()
 
+// Mean of paired differences and its t statistic.
+export function paired(dd:number[]){
+  const mean=dd.reduce((s,v)=>s+v,0)/Math.max(1,dd.length)
+  const sd=Math.sqrt(dd.reduce((s,v)=>s+(v-mean)**2,0)/Math.max(1,dd.length-1))
+  return {mean,t:sd>0?mean/(sd/Math.sqrt(dd.length)):0,photos:dd.length}
+}
+
 // Training photos paired with their time neighbors at about six degrees of
 // parallax, with a mesh rendered into every photo of a pair, on the GPU.
 // score() gives each pair's explained share at depth scales; render()
@@ -269,17 +276,16 @@ export class PhotoPairs {
   }
   // Paired comparison of two score() results at one scale each, pooled per
   // chosen photo: the mean gain of b over a in explained share and its t.
-  gain(a:Float32Array,b:Float32Array){
+  gain(a:Float32Array,b:Float32Array){return paired(this.gains(a,b))}
+  // The gain of each chosen photo that has texture.
+  gains(a:Float32Array,b:Float32Array){
     const per=new Map<number,[number,number,number]>()
     for(const [q,[ia]] of this.pairs.entries()){
       const g=per.get(ia)??[0,0,0]
       g[0]+=a[2*q];g[1]+=b[2*q];g[2]+=a[2*q+1]
       per.set(ia,g)
     }
-    const dd=[...per.values()].filter(g=>g[2]>0).map(g=>(g[1]-g[0])/g[2])
-    const mean=dd.reduce((s,v)=>s+v,0)/Math.max(1,dd.length)
-    const sd=Math.sqrt(dd.reduce((s,v)=>s+(v-mean)**2,0)/Math.max(1,dd.length-1))
-    return {mean,t:sd>0?mean/(sd/Math.sqrt(dd.length)):0,photos:dd.length}
+    return [...per.values()].filter(g=>g[2]>0).map(g=>(g[1]-g[0])/g[2])
   }
   destroy(){
     for(const b of [...this.buffers,this.gray,this.depth,this.Pb,this.PIb])b?.destroy()

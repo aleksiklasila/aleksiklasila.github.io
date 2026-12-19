@@ -353,7 +353,7 @@ export class Fusion {
   objectHulls(patches:Patch[],photos:Reference[],model:SegmentModel,select=true,adaptive=true){
     const points=this.options.photoPoints,floor=this.options.planes?.find(p=>p.normal[1]===-1)
     if(!points?.length || !floor)return
-    return objectHulls(points,photos,-floor.offset,floor.tolerance,this.options.cell,patches,model,select,adaptive)
+    return objectHulls(points,photos,-floor.offset,floor.tolerance,this.options.cell,patches,model,select,adaptive,this.heap)
   }
   refine(given?:Reference[]){
     const scale=this.options.depthScale

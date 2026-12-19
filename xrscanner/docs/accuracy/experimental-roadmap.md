@@ -4,7 +4,24 @@
 
 **Start by finding where the scanner loses a surface.** Use the kettlebell and boot to test opposite errors. The scanner can miss material that exists or add material in empty space. A fix should preserve both the object and the air around it. The objects are test cases. The algorithms must work without their names, colors or part labels.
 
-**Scope.** These are experiments for a future implementation session. No new method has been benchmarked. Run each reconstruction from one recording on the Galaxy S24+. Keep live capture responsive, target the current automatic finish time to about twice that time, and put heavier processing behind a separate Replay action. Desktop processing and combining recordings are deferred.
+**Scope.** [Results so far](#results-so-far) lists what has been tried on the test recordings. Nothing has been timed on the phone yet. Run each reconstruction from one recording on the Galaxy S24+. Keep live capture responsive, target the current automatic finish time to about twice that time, and put heavier processing behind a separate Replay action. Desktop processing and combining recordings are deferred.
+
+## Results so far
+
+Measured 2026-12-19 and 2026-12-20 on the 13 recordings in `tests/export/` with `tools/replay.mjs --holdout --edges`, on a laptop.
+
+| Experiment | Result |
+| --- | --- |
+| Score every candidate on the same photo regions (1) | Done. Older scores are not comparable. |
+| Trace the kettlebell, boot, bottle and bench defects (1) | The 10 kg kettlebell’s grip was lost in the close-up step. The photo outline shape contained it, but as a solid arch, so it was rejected. The boot and cup openings were capped because outlines cannot show a recess. |
+| Search farther depths per pixel (2) | Rejected. Other views confirmed 2 % of the pixels at most, and none in the grip’s gap. |
+| Open a gap where several photos show the known background through it (2) | Kept. Opens the grip on both kettlebells and adds no opening to the other recordings. |
+| Compare each outline shape with a hollowed version, pooled over all photos (2) | Kept. The boot and cup are open and hollow. Both kettlebells, the jar and the bottle stay solid. |
+| Choose an outline shape by outline as well as texture (7) | Kept. Both kettlebells, the jar and the hairbrush beside the cup now use their photo outline shape. |
+
+Summed over the recordings, photo edges improved by 2.7 mm and photo agreement rose slightly. The largest depth errors grew on the 10 kg kettlebell, whose recorded depth blends the grip into the floor. The object step takes 2.5 to 6 seconds longer on the laptop.
+
+**Still open.** Wall thickness inside recesses (the cup’s wall comes out about 9 mm instead of 2 mm), containers lying on their side, lumpy joined objects on the benches, bottle outlines that drift in some views, and all phone timing.
 
 ## Recommended order
 
@@ -24,7 +41,7 @@ Run the opening, thickness and export checks from the first experiment. The last
 
 **Use the existing tools first.** In `tools/replay-run.mjs`, compare the current `multi` method with the same section, resource limits and held-out frame IDs. Keep `--holdout` and `--edges` for quick checks. The benchmark in `tests/benchmark.mjs` measures a wall and a temporary foreground patch. Keep it as a regression test.
 
-**Fix the comparison before ranking methods.** `tools/validation.mjs` chooses neighboring photos from each mesh’s median rendered depth and can skip an empty view. `--holdout` withholds every seventh target, but the consistency check can still draw neighbors from all photos. Freeze evaluation pairs, regions and expected visible areas independently of every candidate. Count missing geometry against coverage. Hold out blocks of angles before choosing reconstruction views. Reserve separate, unseen objects and scenes for the final test.
+**Fix the comparison before ranking methods.** Since 2026-12-19 `tools/validation.mjs` chooses neighboring photos from the recorded depth, so every candidate is scored on the same photo regions and an empty view counts as missing. `--holdout` withholds every seventh target, but the consistency check can still draw neighbors from all photos. Freeze evaluation pairs, regions and expected visible areas independently of every candidate. Count missing geometry against coverage. Hold out blocks of angles before choosing reconstruction views. Reserve separate, unseen objects and scenes for the final test.
 
 **Trace the same camera rays twice.** Record the input measurements, first fused surface, close-up before and after cleanup, foreground replacement, photo depth proposals, second fusion and its close-up, object replacements, simplification and reopened export. Record which stages actually ran. `--no-objects` leaves close-up processing active. `--no-mvs` also removes the photo points needed for object proposals. Compare individual stages with identical inputs before claiming which one helped.
 

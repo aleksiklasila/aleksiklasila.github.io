@@ -25,7 +25,19 @@ const chrome=process.env.CHROME??({
   darwin:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 }[process.platform]??'google-chrome')
 
+// Chrome sometimes never starts the page's worker (seen once, 2026-12-20: its
+// target had no script URL and used no CPU for ten minutes). Nothing has run
+// then, so start over once.
+class NotStarted extends Error{}
 export async function inBrowser(entry,input={},files={}){
+  try{return await attempt(entry,input,files)}
+  catch(e){
+    if(!(e instanceof NotStarted))throw e
+    console.error('[chrome]',e.message+', starting again')
+    return attempt(entry,input,files)
+  }
+}
+async function attempt(entry,input,files){
   const {outputFiles}=await build({
     entryPoints:{main:resolve(root,entry),helper:join(root,'src/helper.ts')},bundle:true,format:'esm',platform:'browser',
     target:'es2022',write:false,outdir:'/out',sourcemap:'inline',logLevel:'error',
@@ -36,7 +48,8 @@ export async function inBrowser(entry,input={},files={}){
   // wait on their helper threads with Atomics.wait, which a page may not.
   scripts.set('/runner.js',`import {main} from '/main.js'
 for(const level of ['error','warn']){const log=console[level];console[level]=(...a)=>{postMessage({log:a.map(String).join(' ')});log(...a)}}
-onmessage=async e=>{try{postMessage({value:await main(e.data)})}catch(err){postMessage({error:err?.stack??String(err)})}}`)
+onmessage=async e=>{try{postMessage({value:await main(e.data)})}catch(err){postMessage({error:err?.stack??String(err)})}}
+postMessage({ready:true})`)
   const html='<!doctype html><meta charset=utf-8><title>run</title>'
   const isolation={'Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Embedder-Policy':'require-corp','Cache-Control':'no-store'}
   const server=createServer(async(req,res)=>{
@@ -70,14 +83,23 @@ onmessage=async e=>{try{postMessage({value:await main(e.data)})}catch(err){postM
     await new Promise((ok,fail)=>{socket.onopen=ok;socket.onerror=fail})
     let id=0
     const pending=new Map()
+    // A crashed page (out of memory, a lost GPU process) never answers: fail
+    // instead of waiting forever.
+    let crash
+    const crashed=new Promise((_,fail)=>{crash=why=>fail(new Error('Chrome page failed: '+why))})
+    crashed.catch(()=>{})
+    socket.onclose=()=>crash('connection closed')
     socket.onmessage=e=>{
       const m=JSON.parse(e.data)
+      if(m.method==='Inspector.targetCrashed')crash('renderer crashed')
+      if(m.method==='Inspector.detached')crash(m.params.reason)
       if(m.id && pending.has(m.id)){pending.get(m.id)(m);pending.delete(m.id)}
       else if(m.method==='Runtime.consoleAPICalled' && (m.params.type==='error' || m.params.type==='warning'))
         console.error('[chrome]',...m.params.args.map(a=>a.value??a.description))
       else if(m.method==='Runtime.exceptionThrown')console.error('[chrome]',m.params.exceptionDetails.exception?.description??m.params.exceptionDetails.text)
     }
     const send=(method,params={})=>new Promise(ok=>{const i=++id;pending.set(i,ok);socket.send(JSON.stringify({id:i,method,params}))})
+    await send('Inspector.enable')
     await send('Runtime.enable')
     await send('Page.enable')
     await send('Page.navigate',{url:origin+'/'})
@@ -86,10 +108,13 @@ onmessage=async e=>{try{postMessage({value:await main(e.data)})}catch(err){postM
       if(ready.result?.result?.value===origin)break
       await new Promise(r=>setTimeout(r,25))
     }
-    const reply=await send('Runtime.evaluate',{awaitPromise:true,returnByValue:true,
-      expression:`new Promise((ok,fail)=>{const w=new Worker('/runner.js',{type:'module'});w.onerror=e=>fail(new Error(e.message));w.onmessage=({data})=>data.log!==undefined?console.error(data.log):data.error?fail(new Error(data.error)):ok(data.value);w.postMessage(${JSON.stringify(input)})})`})
+    const reply=await Promise.race([crashed,send('Runtime.evaluate',{awaitPromise:true,returnByValue:true,
+      expression:`new Promise((ok,fail)=>{const w=new Worker('/runner.js',{type:'module'}),late=setTimeout(()=>fail(new Error('worker did not start')),30000);w.onerror=e=>fail(new Error(e.message));w.onmessage=({data})=>data.ready?clearTimeout(late):data.log!==undefined?console.error(data.log):data.error?fail(new Error(data.error)):ok(data.value);w.postMessage(${JSON.stringify(input)})})`})])
     const details=reply.result?.exceptionDetails
-    if(details)throw new Error(details.exception?.description??details.text)
+    if(details){
+      const why=details.exception?.description??details.text
+      throw /worker did not start/.test(why)?new NotStarted('worker did not start'):new Error(why)
+    }
     if(reply.error)throw new Error(reply.error.message)
     return reply.result.result.value
   }finally{
