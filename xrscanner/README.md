@@ -2,6 +2,8 @@
 
 The static site in this directory reconstructs a triangle mesh from WebXR depth and camera poses while recording. A synthetic chair runs through the same worker on first load. The chair shows what the pipeline does with simulated measurements. It is not a recorded phone scan.
 
+See the [accuracy plan and research](docs/accuracy/README.md) and [prioritized experiments](docs/accuracy/experimental-roadmap.md) for proposed improvements and ways to evaluate them.
+
 ## Run the site
 
 Serve `index.html`, `style.css` and the entire `build/` directory together. They work under a subpath such as `/xrscanner/`. The compiled files are included for static hosting. Rebuild them after changing TypeScript, HTML or CSS. The header and browser tab show the running version. Under **Settings → Scan details**, the build ID identifies the exact client. New recordings and measurement reports include both values.
