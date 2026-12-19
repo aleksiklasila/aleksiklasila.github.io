@@ -59,6 +59,7 @@ mod sb;
 mod world_map;
 mod looks;
 mod pp;
+mod cld;
 // The presentation worker's module only (wasm/build.cjs --pres: two memories).
 #[cfg(feature = "pres")]
 mod pres;

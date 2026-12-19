@@ -2125,13 +2125,13 @@ function resizeUnitSubgroup(playerId, unitIds, mode, subgroupFilter = null) {
 // none flying), active mines for collectors, its owner's cloud towers.
 const _nwP = new Float64Array(16);
 let _nwOut = null, _nwCloud = null, _nwCloudN = -1;
-// (Which stationary types are clouds, by type index: for the kernel; also pp.rs's.)
+// (Which stationary types are clouds, by type index: 1 + pair * 2 + end, 0 none: for the kernel; also pp.rs's, cld.rs's.)
 function findNearestWalkableClouds() {
     _stationaryTypesSeed();
     const nty = _stationaryTypes.length;
     if (_nwCloudN !== nty || !_nwCloud || !simHeapHas(_nwCloud)) {
         _nwCloud = simHeapArray(Uint8Array, Math.max(16, nty));
-        for (let i = 0; i < nty; i++) { const b = BASE_CARD_TYPES[_stationaryTypes[i]]; _nwCloud[i] = b && b.isCloud ? 1 : 0; }
+        for (let i = 0; i < nty; i++) { const b = BASE_CARD_TYPES[_stationaryTypes[i]]; _nwCloud[i] = b && b.isCloud ? 1 + ((b.pairId | 0) & 3) * 2 + (_stationaryTypes[i].endsWith('b') ? 1 : 0) : 0; }
         _nwCloudN = nty;
     }
     return _nwCloud;
@@ -3032,6 +3032,11 @@ function simTrapDirty(gx, gy) {
     if (!_simTrapK || !(gx >= 0 && gy >= 0 && gx < GRID_W && gy < GRID_H)) return;
     if (_trap.nd < _trap.dirty.length) _trap.dirty[_trap.nd++] = gy * GRID_W + gx; else _trap.all = true;
 }
+// (A list of trap tiles at once.)
+function simTrapDirtyList(list) {
+    if (!_simTrapK || !list.length) return;
+    if (_trap.nd + list.length <= _trap.dirty.length) { _trap.dirty.set(list, _trap.nd); _trap.nd += list.length; } else _trap.all = true;
+}
 function simTrapResearchDone(owner) { _simTrapOwnersDirty.add(Number.isInteger(owner) ? owner : -1); }
 // Per stationary type its trap kind (made again as types appear).
 function _simTrapKinds() {
@@ -3546,7 +3551,8 @@ function simMoveRun() {
         if(nj>0){
             const L=[1,2,3,4].map(_simMoveCompanionTask).filter(Boolean);
             for(let phase=0;phase<4;phase++)if(J[4+phase]>0)P[4]=phase;
-            simParallelRun(SIM_KERNEL_MOVE_OCCUPANCY,nj,L.length?()=>{for(const t of L)t();}:null);
+            // (The cloud portals' job last, when there are any: it waits for the blocks round them, mv.rs mv_portals.)
+            simParallelRun(SIM_KERNEL_MOVE_OCCUPANCY,nj+(navPortalBlocks(_occ.config[5],_occ.config[6],SIM_OCCUPANCY_BLOCK_TILES)?1:0),L.length?()=>{for(const t of L)t();}:null);
         }
     }else simParallelRun(SIM_KERNEL_MOVE, chunks, _simMoveCompanionTask(0));
     simMoveCompanionsFlush();

@@ -3731,7 +3731,7 @@ function _issueFlowOrder(playerId, cmd, dest, members, applyPath, profile) {
     // (The destination's open tile: the flow's.)
     const to = navApproachTile(profile, dest.y * GRID_W + dest.x);
     let reachable = [], outliers = null;
-    for (let u of members) (to >= 0 && navReachable(profile, Math.floor(u.y / TILE) * GRID_W + Math.floor(u.x / TILE), to) ? reachable : (outliers ||= [])).push(u);
+    for (let u of members) (to >= 0 && navReachable(profile, Math.floor(u.y / TILE) * GRID_W + Math.floor(u.x / TILE), to, playerId) ? reachable : (outliers ||= [])).push(u);
     if (reachable.length) {
         dest = { x: to % GRID_W, y: (to - to % GRID_W) / GRID_W };
         // A group (NAV_GROUP_MIN units or more): its units may arrive short of

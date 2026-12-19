@@ -55,7 +55,9 @@ let ADJACENCY_LANE = true;
 const ADJ_LANE = typeof SIM_LANE_ADJ === 'number' ? SIM_LANE_ADJ : 8;
 // (Members a job of the apply kernel.)
 const ADJ_APPLY_PER_JOB = 8192;
-const _adjL = { posted: false, passive: false, paths: false, outs: 0, coff: null, ctile: null, cfor: null, mul: null, tabs: null };
+// (Jobs of it a step at least: a smaller group's all at once.)
+const ADJ_APPLY_JOBS_A_STEP = 8;
+const _adjL = { posted: false, jobs: 0, at: 0, no: 0, passive: false, paths: false, outs: 0, coff: null, ctile: null, cfor: null, mul: null, tabs: null };
 function _adjArr(name, Type, n) {
     let a = _simParReg[name];
     if (!a || a.constructor !== Type || a.length < n || !simHeapHas(a)) { const old = a; a = simHeapArray(Type, Math.max(64, n)); simParallelBind(name, a); simHeapFree(old); }
@@ -71,7 +73,7 @@ function adjacencyReserve(B) {
 }
 function adjacencyLaneReset() {
     if (typeof simParallelBackgroundWait === 'function') simParallelBackgroundWait(ADJ_LANE);
-    _adjL.posted = false; _adjL.cfor = null;
+    _adjL.posted = false; _adjL.cfor = null; _adjL.jobs = _adjL.at = 0;
     _adjacencyDirtyAll = true; _adjacencyNeedsRecalc = true;
 }
 // Static building stat tables (data_dynamic.js PRECOMPUTED_STATS_MAP: per
@@ -197,49 +199,55 @@ function _adjApplyClasses(CT) {
         CT.set(E, c * W);
     }
 }
-// The flood's no members applied (k_adj_apply on the helpers), then its events
-// in member order.
-function _adjApplyRun(no, passive) {
+// The flood's members applied (k_adj_apply on the helpers), jobs of them from L.at: all (the last chance before the next
+// flood, or no lane), or this step's share: few at once, many (two joined groups of 131k structures were 38 ms on their
+// tick, 30 of them a JavaScript loop over every member) in the steps before the next post. What others look at
+// again comes as lists of tiles, taken whole.
+function _adjApplyRun(all) {
+    const L = _adjL, no = L.no, passive = L.passive, first = L.at;
+    const share = Math.min(L.jobs - first, all ? L.jobs : Math.max(ADJ_APPLY_JOBS_A_STEP, Math.ceil(L.jobs / (ADJACENCY_BATCH_TICKS / 2))));
+    if (!(share > 0)) return;
+    L.at = first + share;
     const S = statTablesStatic(), X = _adjPlayerStats(S), NT = _adjTypeKeys(), R = _simParReg;
-    const CT = _adjArr('adj.ctab', Int32Array, 9 * _ADJ_CTAB_COLS.length), jobs = Math.ceil(no / ADJ_APPLY_PER_JOB);
-    const ev = _adjArr('adj.ev', Int32Array, 4 * no), evn = _adjArr('adj.evn', Int32Array, 16 * jobs);
+    const CT = _adjArr('adj.ctab', Int32Array, 9 * _ADJ_CTAB_COLS.length);
+    const ev = _adjArr('adj.ev', Int32Array, 4 * no), evn = _adjArr('adj.evn', Int32Array, 16 * L.jobs);
+    const shown = typeof simPresentDirtyMarks === 'function' ? simPresentDirtyMarks() : null;
+    simParallelBind('adj.shown', shown); simParallelBind('adj.tkind', _simTrapKinds());
     for (const k of ['code', 'own', 'stab', 'rrow', 'uc', 'brain', 'val']) simParallelBind('st.' + k, _ST[k]);
     _adjApplyClasses(CT);
-    const laser = _stationaryTypeIds.get('laser'), vis = typeof _visCover !== 'undefined' && _visCover.syncedTick >= 0 && _visCover.adm === areaNeighborIds;
+    const laser = _stationaryTypeIds.get('laser');
     const P = _simParams;
-    P[0] = no; P[1] = ADJ_APPLY_PER_JOB; P[2] = passive ? 1 : 0; P[3] = GRID_W; P[4] = MAX_THING_LEVEL; P[5] = S.nk; P[6] = X.np; P[7] = 0;
-    P[8] = vis ? 1 : 0; P[9] = vis ? _visCover.gen : 0; P[10] = laser === undefined ? -1 : laser; P[11] = S.L1; P[12] = ST_OWNER_NONE; P[13] = NT; P[14] = S.R1;
-    simParallelRun(SIM_KERNEL_ADJ_APPLY, jobs);
-    const OT = R['adj.otile'], classes = STRUCT_STATUS_CLASSES();
-    for (let j = 0; j < jobs; j++) for (let q = 0, n = evn[j * 16], b = j * ADJ_APPLY_PER_JOB; q < n; q++) {
-        const e = 4 * (b + q), T = _sTables.get(classes[ev[e]]), obj = T ? structRowObj(T, ev[e + 1]) : null, flags = ev[e + 2], i = ev[e + 3];
-        if (!obj) continue;
-        if (flags & (2 | 64)) {
-            const t = OT[i], gx = t % GRID_W, gy = (t - gx) / GRID_W;
-            if (flags & 2) { workSiteDirty(gx, gy); simTrapDirty(gx, gy); }
-            // (Its label and levels to the page at the next tick.)
-            if ((flags & 64) && typeof simPresentTileDirty === 'function') simPresentTileDirty(gx, gy);
-        }
-        if (flags & 16) visCoverOnBuildingChanged(obj);
-        if ((flags & 32) && obj.laserCheck) obj.laserCheck();
+    P[0] = no; P[1] = ADJ_APPLY_PER_JOB; P[2] = passive ? 1 : 0; P[3] = GRID_W; P[4] = MAX_THING_LEVEL; P[5] = S.nk; P[6] = X.np; P[7] = first;
+    P[8] = 0; P[9] = 0; P[10] = laser === undefined ? -1 : laser; P[11] = S.L1; P[12] = ST_OWNER_NONE; P[13] = NT; P[14] = S.R1;
+    simParallelRun(SIM_KERNEL_ADJ_APPLY, share);
+    for (let j = first; j < first + share; j++) {
+        const at = l => ev.subarray(l * no + j * ADJ_APPLY_PER_JOB, l * no + j * ADJ_APPLY_PER_JOB + evn[j * 16 + l]);
+        workSiteDirtyList(at(0), evn[j * 16]);
+        if (shown && evn[j * 16 + 1]) simPresentDirtyMarked(at(1));
+        simTrapDirtyList(at(2));
+        // (Lasers: few, each its beams.)
+        for (const tile of at(3)) { const e = getTileEntityRef(tile % GRID_W, (tile / GRID_W) | 0); if (e && e.laserCheck) e.laserCheck(); }
     }
 }
 // The last post's commit on the batch tick, the next post half a period
 // later (a step of more base ticks covering both: the commit first).
 function adjacencyLaneStep() {
-    const T = ADJACENCY_BATCH_TICKS;
-    if (simStepCrosses(-ADJACENCY_BATCH_PHASE, T)) _adjacencyLaneCommit();
-    if (simStepCrosses(-(ADJACENCY_BATCH_PHASE + T / 2), T)) { if (_adjL.posted) _adjacencyLaneCommit(); _adjacencyLanePost(false); }
+    const T = ADJACENCY_BATCH_TICKS, L = _adjL;
+    if (L.at < L.jobs) _adjApplyRun(false);
+    if (simStepCrosses(-ADJACENCY_BATCH_PHASE, T)) _adjacencyLaneCommit(false);
+    if (simStepCrosses(-(ADJACENCY_BATCH_PHASE + T / 2), T)) { if (L.posted) _adjacencyLaneCommit(true); _adjApplyRun(true); _adjacencyLanePost(false); }
 }
-// The last post's result (the flood's members applied, the areas' flags).
-function _adjacencyLaneCommit() {
+// The last post's result (the flood's members applied: all of them, or the first share; the areas' flags).
+function _adjacencyLaneCommit(all = true) {
     const L = _adjL;
     if (L.posted) {
+        if (L.at < L.jobs) _adjApplyRun(true);
         if (!L.sync) simParallelBackgroundWait(ADJ_LANE);
         L.posted = false;
         const R = _simParReg, CNT = R['adj.ocnt'], no = CNT[0], na = CNT[2];
         const OT = R['adj.otile'], OG = R['adj.ogrp'], GS = R['adj.gsize'], GM = R['adj.gmul'], OA = R['adj.oarea'], OACT = R['adj.oact'];
-        if (no > 0) _adjApplyRun(no, L.passive);
+        L.no = no; L.at = 0; L.jobs = Math.ceil(no / ADJ_APPLY_PER_JOB);
+        _adjApplyRun(all);
         let changed = false;
         for (let i = 0; i < na; i++) {
             const a = getAreaById(OA[i]);
@@ -270,6 +278,8 @@ function _adjLayoutTables() {
 function _adjacencyLanePost(sync) {
     const L = _adjL;
     if (!_adjacencyNeedsRecalc) return;
+    // (The last flood's members not applied yet: its arrays are written again here.)
+    if (L.at < L.jobs) _adjApplyRun(true);
     const N = GRID_W * GRID_H, all = _adjacencyDirtyAll, blocks = (N + 255) >> 8;
     // The area tables (when the layout changed: rare): each area's tiles
     // made by the kernel from the area grid (adj.ag) when the layout's
@@ -1596,6 +1606,8 @@ function markConstructionComplete(item) {
 // kernel's completions run these after its pass, worker.js _waiBuilt).
 function structCompleteHooks(item) {
     structureWallSync(item);
+    // (A cloud portal works from now: the navigation's next build has its link.)
+    if (item.baseStats && item.baseStats.isCloud) navPortalsChanged();
     // Built: it joins its group (under construction it had no adjacency
     // signature), so its tile and neighbours seed the next flood: the whole
     // group's size and effective levels counted again. (The caller runs

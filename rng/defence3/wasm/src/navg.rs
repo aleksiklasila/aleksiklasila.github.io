@@ -66,6 +66,10 @@ pub const O_CO: usize = 55;
 pub const O_CT: usize = 56;
 pub const O_CLEAR: usize = 57;
 pub const O_ATLH: usize = 58;
+// The working cloud portals the build was made with (cld.rs k_cld_portals' form; 0 none given), their links' head and costs.
+pub const O_CRAW: usize = 59;
+pub const O_LINK: usize = 60;
+pub const O_LINKD: usize = 61;
 
 struct B {
     base: *mut u8,
@@ -138,7 +142,7 @@ unsafe fn find(uf: *mut i32, mut x: i32) -> i32 {
 /// 2 the edges placed (navBuildGraphAlloc), 3 the graph's bucket count and
 /// the parts (navBuildGraphFinish, navBuildPartsFinish, the atlas's block
 /// arrays), 4 the atlas's hierarchy (navAtlasStart), 5 its cluster tables'
-/// places (navAtlasTables), 6 its clear prefix and header (navAtlasFinish).
+/// places (navAtlasTables), 6 its clear prefix and header (navAtlasFinish), 7 the cloud portals' links' place.
 /// Arrays: 0 the slot (bytes), 1 its header. P: [1] W, [2] H, [3] C, [4]
 /// clusters wide, [5] high, [6] clusters, [7] node slots a cluster (NM),
 /// [8] the atlas (1), [9] nodes a graph job.
@@ -160,7 +164,8 @@ pub unsafe extern "C" fn k_navg(a: u32, _chunk: i32) {
         3 => parts_finish(&b, w, h, nc, k.i(9), k.i(8) != 0),
         4 => if k.i(8) != 0 { atlas_levels(&b, cw, ch, nc) },
         5 => if k.i(8) != 0 { atlas_tables(&b, nc) },
-        _ => if k.i(8) != 0 { atlas_finish(&b, w, h, c, cw) },
+        6 => if k.i(8) != 0 { atlas_finish(&b, w, h, c, cw) },
+        _ => if k.i(8) != 0 { links_alloc(&b, w, h, c) },
     }
     b.hs(H_TEMP, cap);
 }
@@ -481,4 +486,39 @@ unsafe fn atlas_finish(b: &B, w: i32, h: i32, c: i32, cw: i32) {
     s(hd, 10, b.enc(O_ANC)); s(hd, 11, b.enc(O_CIP)); s(hd, 12, b.enc(O_CIN)); s(hd, 13, b.enc(O_RCO)); s(hd, 14, b.enc(O_RC));
     s(hd, 15, b.enc(O_DN)); s(hd, 16, b.enc(O_NPART)); s(hd, 17, b.enc(O_CN)); s(hd, 18, b.enc(O_DIDX)); s(hd, 19, b.enc(O_NODEBASE));
     s(hd, 20, b.enc(O_CLEAR));
+}
+/// The cloud portals' links (cld.rs): their head and, a player with a working pair, its costs (16 bytes an exit node).
+/// None working: nothing (the atlas's word ATL_LINK 0).
+unsafe fn links_alloc(b: &B, w: i32, h: i32, c: i32) {
+    use super::cld::{ATL_LINK, LH, LINK_WORDS, OW, OWNERS};
+    if b.hv(H_NP) <= 0 || b.hv(O_CRAW) == 0 { return; }
+    let raw = b.at::<i32>(O_CRAW);
+    let mut n = 0i32;
+    for o in 0..OWNERS { if (0..8).any(|i| g(raw, o * 8 + i) >= 0) { n += 1; } }
+    if n == 0 { return; }
+    let k = b.hv(H_K).max(0) as usize;
+    let l: *mut i32 = b.alloc(O_LINK, LINK_WORDS, true);
+    if l.is_null() || b.alloc::<u16>(O_LINKD, n as usize * k * 8, false).is_null() { return; }
+    s(l, 0, n);
+    s(l, 1, b.enc(O_ATLH)); s(l, 2, b.enc(O_WALL)); s(l, 3, b.enc(O_PARTL)); s(l, 4, b.enc(O_PARTB)); s(l, 5, b.enc(O_PCOMP)); s(l, 6, b.enc(O_NODETILE));
+    s(l, 7, b.enc(O_NODEPAIR)); s(l, 8, b.enc(O_NODEBASE)); s(l, 9, b.enc(O_NPART)); s(l, 10, b.enc(O_FIELDS));
+    s(l, 11, if b.hv(O_COST) != 0 { b.enc(O_COST) } else { 0 });
+    s(l, 12, w); s(l, 13, h); s(l, 14, 31 - (c as u32).leading_zeros() as i32); s(l, 15, k as i32); s(l, 16, b.enc(O_LINKD));
+    n = 0;
+    for o in 0..OWNERS {
+        let q = l.add(LH + o * OW);
+        let mut any = false;
+        for i in 0..8 { let t = g(raw, o * 8 + i); s(q, 8 + i, t); any |= t >= 0; }
+        if any { n += 1; s(q, 0, n); }
+    }
+    s(b.at::<i32>(O_ATLH), ATL_LINK, b.enc(O_LINK));
+}
+/// The links' costs (cld.rs link_job), a job a player with a working pair. Arrays: 0 the slot (bytes), 1 its header.
+#[no_mangle]
+pub unsafe extern "C" fn k_nav_link(a: u32, chunk: i32) {
+    let a = waddr(a) as *const i32;
+    let k = super::k::K::new(a);
+    let b = B { base: k.p::<u8>(0), h: k.p::<i32>(1) };
+    if b.base.is_null() || b.h.is_null() || b.full() || b.hv(O_LINK) == 0 { return; }
+    super::cld::link_job(b.at::<i32>(O_LINK), b.at::<i32>(O_ADJS), b.at::<i32>(O_ADJA), b.at::<i32>(O_ADJC), chunk, waddr(*a.add(1000) as u32) as *mut i32, (*a.add(1001)).max(0) as usize);
 }

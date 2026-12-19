@@ -37,3 +37,12 @@ Record changes, measurements and remaining bottlenecks in
 - Exceptions only when wasm is impossible (DOM, network, page UI) or measurably costs significant performance; say so explicitly.
 - Match functionality, not the old JS structure: simplify while converting.
 - The main tick thread only applies (O(1) / O(things changed)); no arbitrary per-tick budgets or count caps.
+
+## Hard rule: the foreground stays as it is
+
+The foreground (the simulation thread's tick) is movement plus a few simple, strictly required things. This holds for every new feature:
+
+- New work goes first into data computed on an event by an existing background job (a navigation build, a tier lane), else fused into a kernel that already visits the unit. Foreground share: an O(1) apply of the finished result.
+- No new per-tick pass over units (not even a parallel SIMD one), no per-tick scans or checks on the foreground, no serial kernel that scales with units.
+- No new per-unit column when the state fits an existing one; use fixed caps to pack data (SIMD, SoA, few cache lines).
+- State a design's foreground cost before writing it, and measure it at 500k+ units: ~0 ms added.

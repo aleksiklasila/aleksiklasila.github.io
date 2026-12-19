@@ -469,7 +469,10 @@ struct Mv {
     wtc: *const U16I32,
     flow: *const i32,
     fgen: *mut i32,
+    /// 0: its way starts at once; negative: chosen among the cloud portals (cld.rs: -1 - (stamp << 4 | portal)).
     rdy: *const i32,
+    /// The job's last choices among the portals (cld.rs route_to; null outside the first stage).
+    via_cache: *mut [i32; 4],
     npr: *const u8,
     spd: *const F32,
     ht: *const i32,
@@ -799,6 +802,7 @@ impl Mv {
             flow: p!(W_FLOW),
             fgen: p!(W_FGEN),
             rdy: p!(W_RDY),
+            via_cache: core::ptr::null_mut(),
             npr: p!(W_NPR),
             spd: p!(W_SPD),
             ht: p!(W_HT),
@@ -2144,6 +2148,9 @@ unsafe fn checked_traffic_q_b(m:&Mv,s:usize,ox:i32,oy:i32,nx:i32,ny:i32,intent:b
     let mut ring=u32::MAX;
     let asleep=!sigp.is_null()&&stk>=1&&{let sg=*sigp as u32;sg>>31==1&&(sg&0x7F00_0000)==ptag&&{ring=(*m.occ).ring_sig(s);ring!=u32::MAX&&(sg&SIG_RING)==(ring^dirh)&SIG_RING}};
     if asleep{dbgc!(m,142);}
+    // (In the queue to a cloud portal, asleep: those round it want the same place, so nobody to change with or to push out
+    // of its way. It looks for one every fourth such step all the same: an idle friend may stand there.)
+    let queued=!sigp.is_null()&&stk>=1&&{let sg=*sigp as u32;sg>>31==1&&(sg&0x7F00_0000)==ptag&&(sg>>18)&3!=0}&&via_portal(rd(m.rdy,s))>=0;
     if !asleep && intent && m.traffic_mode>=2 && original_len>0.0{
         if let Some((ax,ay))=steer_pressure(m,ox,oy,layer,original_dx,original_dy,original_len){nx=ax;ny=ay;}
     }
@@ -2169,7 +2176,7 @@ unsafe fn checked_traffic_q_b(m:&Mv,s:usize,ox:i32,oy:i32,nx:i32,ny:i32,intent:b
         // (Got on by its own step: its side-step's side is free again (shoulders).)
         if !shouldered&&progress>=original_len*0.5{(*m.occ).set_side(s,0);}
         dbgc!(m,64);
-        if progress<original_len*(if m.dk>1{RETRY_SHORT}else{0.25})&&traffic_deferred(m){dbgc!(m,65);
+        if !queued&&progress<original_len*(if m.dk>1{RETRY_SHORT}else{0.25})&&traffic_deferred(m){dbgc!(m,65);
             if let Some((sx,sy))=traffic_swap(m,s,tx,ty,original_dx*il,original_dy*il,wl,false,quiet){
                 tx=sx;ty=sy;progress=original_len;
                 // (Several base ticks a step: the step goes on from the partner's place along its heading, as the next
@@ -2198,7 +2205,7 @@ unsafe fn checked_traffic_q_b(m:&Mv,s:usize,ox:i32,oy:i32,nx:i32,ny:i32,intent:b
         super::traffic::deposit(m.traffic,x0,y0,layer,mass,original_dx,original_dy,(original_len-progress).max(0.0),m.dkf);
         // Blocked: a push for whoever stands in the way (read next step).
         let blocked=1.0-progress.max(0.0)*il;
-        if blocked>0.3{
+        if blocked>0.3&&!queued{
             super::traffic::push_deposit(m.traffic,tx,ty,original_dx,original_dy,original_len,blocked,(*m.occ).radius_q(s),rd(m.own,s),0);
             if stk>=2&&tx==ox&&ty==oy{super::traffic::push_corners(m.traffic,tx,ty,original_dx,original_dy,original_len,blocked,(*m.occ).radius_q(s),rd(m.own,s));}
         }
@@ -3177,7 +3184,9 @@ unsafe fn move_job(a: u32, s0: i32, end: i32, chunk: i32, spatial:bool) {
     let mut m = Mv::load(a);
     let mut step_cache = core::mem::MaybeUninit::<[AtlasStepEntry; ATLAS_STEP_CACHE_ENTRIES]>::uninit();
     let mut exit_cache = core::mem::MaybeUninit::<crate::atlas::ExitCache>::uninit();
+    let mut via_cache: crate::cld::Cache = [[0; 4]; crate::cld::CACHE];
     if !spatial {
+        m.via_cache = via_cache.as_mut_ptr();
         m.nav_step_cache = step_cache.as_mut_ptr() as *mut AtlasStepEntry;
         core::ptr::write_bytes(m.nav_step_cache, 0, ATLAS_STEP_CACHE_ENTRIES);
         m.nav_exit_cache = exit_cache.as_mut_ptr();
@@ -3319,8 +3328,11 @@ unsafe fn move_job(a: u32, s0: i32, end: i32, chunk: i32, spatial:bool) {
             m.shared_hot=core::ptr::null();m.span_n=1;
             let yield_on=traffic_deferred(&m);
             if !wk.is_null(){
+                let mut vn=0usize;
                 for k in 0..wn{let e=*wk.add(k);let s=(e&0x3fffffff) as usize;
                     *m.out.add(s)&=127;
+                    // (Those beside a cloud portal: the list's places behind this one are done with; its count: mv_portals.)
+                    if *m.out.add(s)==OUT_PORTAL{*wk.add(vn)=s as i32;vn+=1;*(ptr(28) as *mut i32).add(job as usize*16+15)=vn as i32;}
                     if yield_on&&e&(1<<30)!=0{traffic_yield(&m,s);}
                     if *m.out.add(s)>1||*m.spent.add(s)!=0{epi_slot(&m,f,&mut ep,s,false);}
                 }
@@ -3626,6 +3638,147 @@ unsafe fn resolve_slot(m:&Mv,s:usize,fw:i32)->(i32,i32,i32,i32,u8,bool){
 pub unsafe extern "C" fn mv_move(a:u32,s0:i32,end:i32,chunk:i32){move_job(a,s0,end,chunk,false);}
 #[no_mangle]
 pub unsafe extern "C" fn mv_move_occupancy(a:u32,chunk:i32){move_job(a,0,4,chunk,true);}
+/// The cloud portals' jumps: the occupancy stage's last job, once the blocks round the portals are done (46: cld.blk,
+/// k_cld_blocks; sim_parallel.js waits for them), beside its other blocks. The walkers those blocks listed beside
+/// their portal, by block and the block's own order: each to the free place nearest the side of the partner its way
+/// goes on from, with its index entry as a step's. No room there: it waits, or changes places with one of its size
+/// waiting there to come here. Its way is chosen again by its next look. 47 st.code, 48 st.uc, 49 st.own.
+#[no_mangle]
+pub unsafe extern "C" fn mv_portals(a: u32) {
+    let a = waddr(a) as *const i32;
+    let word_at = |i: usize| *a.add(512 + i);
+    if word_at(46) == 0 || word_at(35) == 0 { return; }
+    let ptr = |i: usize| waddr(*a.add(512 + i) as u32) as *const i32;
+    let (bl, stats, wk, offs, rec) = (ptr(46), ptr(28), ptr(35) as *mut i32, ptr(32), ptr(2) as *mut i32);
+    let n = *bl as usize;
+    if !(0..n).any(|i| *stats.add(*bl.add(1 + i) as usize * 16 + 15) > 0) { return; }
+    wr(a as *mut i32, 299, 0);
+    let m = Mv::load(a);
+    let f = (a as usize + 4096) as *const f64;
+    let (bits, mask, cfg, dirty) = (ptr(0) as *mut u32, ptr(1) as *const i8, ptr(33), ptr(40) as *mut u8);
+    let (ow, oh, ostr, cell, opl) = (*cfg, *cfg.add(1), *cfg.add(2), *cfg.add(3), *cfg.add(4));
+    let (code, uc, sown) = (ptr(47) as *const u8, ptr(48) as *const u8, ptr(49));
+    let (w, tq) = (m.w, to_i32(m.tile * Q8_SCALE));
+    let ctile = idiv(tq, cell.max(1));
+    let working = |t: i32, o: i32| t >= 0 && rd(code, t as usize) == 0x22 && rd(uc, t as usize) == 0 && rd(sown, t as usize) == o;
+    let mut full = [255u8; crate::cld::OWNERS * 8];
+    // (The last exit: a crowd's units go on the same way.)
+    let (mut ek, mut ev) = ([-1i32; 3], (-1i32, -1i32));
+    let mut exit = |link: i32, o: i32, np: usize, b: i32, dest: i32| -> (i32, i32) {
+        let key = [o << 8 | (np as i32) << 4 | b, dest, link];
+        if ek != key {
+            ek = key;
+            ev = match crate::cld::Links::load(link, core::ptr::null_mut()) { Some(l) => l.out_side(o, b as usize, dest), None => (-1, -1) };
+        }
+        ev
+    };
+    // Slot s down at (x, y) (eighths; its footprint is there), from block job's list.
+    let land = |s: usize, job: usize, x: i32, y: i32, dest: i32, out: i32| {
+        let (fx, fy) = (x as f64 * Q8_INV, y as f64 * Q8_INV);
+        wr(m.x, s, fx); wr(m.y, s, fy); wr(m.px, s, fx); wr(m.py, s, fy); wr(m.x0 as *mut Q8, s, fx); wr(m.y0 as *mut Q8, s, fy);
+        wr(m.vx, s, 0.0); wr(m.vy, s, 0.0);
+        wc(m.dest, s, dest);
+        wc(m.rdy, s, crate::cld::came_out(out));
+        wr(m.cd, s * SR, -1); wr(m.ct, s * SR, -1); wr(m.cn, s * SR, TGT_NONE);
+        if !m.steady.is_null() { wr(m.steady, s * SR, 0); }
+        wr(m.nld, s, -1.0);
+        if !m.osig.is_null() { *m.osig.add(s) = 0; }
+        if word_at(40) != 0 { *dirty.add(s) = 1; }
+        wr(m.out, s, 3);
+        // (Its index entry: what only the simulation thread can do is listed with its block's, once.)
+        let pb = *offs.add(job) as usize;
+        let c = rd(m.postc, job) as usize;
+        if (0..c).any(|i| rd(m.post, pb + i) == s as i32) { return; }
+        let mut e = Epi { absent: rd(f, 15), boxsteps: to_i32(rd(f, 17)), epoch: to_i32(rd(f, 40)), cwn: to_i32(rd(f, 34)), csz: to_i32(rd(f, 36)),
+            np: to_i32(rd(f, 43)), nt: to_i32(rd(f, 44)), scale: rd(f, 45), f0: 0, u0: 0, pb, cnt: c, ne: 0, on: true, push: false };
+        wr(m.spent, s, 0);
+        epi_slot(&m, f, &mut e, s, false);
+        if e.cnt != c { wr(m.postc, job, e.cnt as i32); }
+    };
+    // A listed walker's: (its player, profile, destination, portal), None: not going through now.
+    let look = |s: usize| -> Option<(i32, usize, i32, i32, i32)> {
+        let a = via_portal(rd(m.rdy, s));
+        let pk = rd(m.nvpk, s);
+        if a < 0 || pk < 0 || rd(m.on, s) != 1 || rd(m.dead, s) != 0 || (*rec.add(s * 4 + 2) >> 16) & 255 == 0 { return None; }
+        let (o, np) = (rd(m.own, s), (pk >> 25) as usize);
+        if np >= NAV_PROFILES || (*m.atlh.get_unchecked(np)).is_null() { return None; }
+        let link = *(*m.atlh.get_unchecked(np)).add(crate::cld::ATL_LINK);
+        if crate::cld::stamp(link, o) == 0 { return None; }
+        // (Lost since the build: no way through; its next build's links, its next choice.)
+        if !working(crate::cld::portal(link, o, a), o) || !working(crate::cld::portal(link, o, a ^ 1), o) { return None; }
+        Some((o, np, (pk >> 1) & 0xff_ffff, a, link))
+    };
+    let comp = |link: i32, x: i32, y: i32| match crate::cld::Links::load(link, core::ptr::null_mut()) { Some(l) => l.comp(idiv(y, tq) * w + idiv(x, tq)), None => -1 };
+    let mut any_left = false;
+    for i in 0..n {
+        let job = *bl.add(1 + i) as usize;
+        let cnt = (stats as *mut i32).add(job * 16 + 15);
+        let lst = wk.add(*offs.add(job) as usize);
+        let mut left = 0usize;
+        for q in 0..*cnt as usize {
+            let s = *lst.add(q) as usize;
+            let (o, np, dest, p, link) = match look(s) { Some(v) => v, None => continue };
+            let meta = *rec.add(s * 4 + 2);
+            let (fw, layer) = (meta & 255, (meta >> 8) & 255);
+            let fl = full.get_unchecked_mut(o as usize * 8 + p as usize);
+            let mut at = None;
+            if fw < *fl as i32 {
+                let (sd, c) = exit(link, o, np, p ^ 1, dest);
+                if sd >= 0 {
+                    let wl = if (*m.nav.get_unchecked(np)).walls.is_null() { m.wall } else { (*m.nav.get_unchecked(np)).walls };
+                    let wc = super::occ::WallChk::raw(wl, w, ctile);
+                    at = super::occ::occ_find(bits, mask, ow, oh, ostr, cell, opl, irem(sd, w) * tq + (tq >> 1), idiv(sd, w) * tq + (tq >> 1), fw, layer, 24, wc)
+                        .filter(|z| comp(link, z.0, z.1) == c);
+                }
+                if at.is_none() { *fl = fw as u8; }
+            }
+            match at {
+                Some((x, y)) => {
+                    super::occ::occ_lift(bits, mask, rec, ow, oh, ostr, cell, opl, s);
+                    super::occ::occ_mark(bits, mask, rec, ow, oh, ostr, cell, opl, s, x, y, fw, layer);
+                    land(s, job, x, y, dest, p ^ 1);
+                }
+                None => { *lst.add(left) = s as i32; left += 1; }
+            }
+        }
+        *cnt = left as i32;
+        any_left |= left > 0;
+    }
+    if !any_left { return; }
+    // Those without room: by twos, places changed with one of the same size and layer waiting the other way.
+    for i in 0..n {
+        let ja = *bl.add(1 + i) as usize;
+        let la = wk.add(*offs.add(ja) as usize);
+        for q in 0..*stats.add(ja * 16 + 15) as usize {
+            let s = *la.add(q);
+            if s < 0 { continue; }
+            let s = s as usize;
+            let (o, np, dest, p, link) = match look(s) { Some(v) => v, None => continue };
+            let (_, c) = exit(link, o, np, p ^ 1, dest);
+            if c < 0 { continue; }
+            'mate: for i2 in i..n {
+                let jb = *bl.add(1 + i2) as usize;
+                let lb = wk.add(*offs.add(jb) as usize);
+                for r in (if i2 == i { q + 1 } else { 0 })..*stats.add(jb * 16 + 15) as usize {
+                    let v = *lb.add(r);
+                    if v < 0 { continue; }
+                    let v = v as usize;
+                    if (*rec.add(s * 4 + 2) ^ *rec.add(v * 4 + 2)) & 0xffff != 0 || rd(m.own, v) != o || via_portal(rd(m.rdy, v)) != p ^ 1 { continue; }
+                    let (_, np2, dest2, _, link2) = match look(v) { Some(z) => z, None => continue };
+                    if np2 != np { continue; }
+                    let (_, c2) = exit(link2, o, np2, p, dest2);
+                    let (sx, sy, vx, vy) = (*rec.add(s * 4), *rec.add(s * 4 + 1), *rec.add(v * 4), *rec.add(v * 4 + 1));
+                    if comp(link, vx, vy) != c || comp(link, sx, sy) != c2 { continue; }
+                    *rec.add(s * 4) = vx; *rec.add(s * 4 + 1) = vy; *rec.add(v * 4) = sx; *rec.add(v * 4 + 1) = sy;
+                    land(s, ja, vx, vy, dest, p ^ 1);
+                    land(v, jb, sx, sy, dest2, p);
+                    *lb.add(r) = -1;
+                    break 'mate;
+                }
+            }
+        }
+    }
+}
 #[inline(always)]
 unsafe fn move_span(m:&mut Mv,f:*const f64,p:&MoveP,sp:&StepP,ep:&mut Epi,b0:usize,e:usize) {
     let pc=if ep.push {Some(push_consts(m,f))}else{None};
@@ -4143,6 +4296,11 @@ unsafe fn traffic_yield(m:&Mv,s:usize){
     if walker&&(on!=1||rd(m.fl,s)&64==0||(BRAIN&&rd(m.cmode,s)!=0)){return;}
     dbgc!(m,76);
     let xq=*(m.x.add(s) as *const i32);let yq=*(m.y.add(s) as *const i32);
+    // (Held up in the queue to a cloud portal, two steps or more: its next step is the retry, but every fourth.)
+    if walker&&!m.osig.is_null()&&via_portal(rd(m.rdy,s))>=0{
+        let sg=*m.osig.add(s) as u32;let n=(sg>>18)&63;
+        if sg>>31==1&&(sg>>24)&0x7F==(m.t as u32)&0x7F&&n>=2&&n&3!=0{return;}
+    }
     // (A standing unit with no push to answer: nothing more (the same return as below, before its step's columns).)
     let push=if walker{(0.0,0.0,0,0.0,0.0)}else{let p=super::traffic::push_response(m.traffic,xq,yq,rd(m.own,s),(*m.occ).radius_q(s));if sqrt(p.0*p.0+p.1*p.1)<0.15{return;}p};
     let x0=rd(m.x0,s);let y0=rd(m.y0,s);let x=xq as f64*0.125;let y=yq as f64*0.125;
@@ -4880,6 +5038,8 @@ unsafe fn resume_order(m: &Mv, s: usize) {
 /// target, a unit not in the unit index (or off the map, or of no player), a
 /// worker's AI look on its way (its check tick: the kernel moves it on).
 const EV_FLOOR: u8 = 1;
+/// unit.mvOut: beside the cloud portal it is on its way to (mv_portals takes it from its block's list).
+const OUT_PORTAL: u8 = 8;
 const EV_NOWAY: u8 = 2;
 const EV_WAITED: u8 = 3;
 const EV_SPATIAL: u8 = 4;
@@ -6322,6 +6482,34 @@ pub unsafe extern "C" fn mv_flow_commit(a: u32, chunk: i32) {
     }
 }
 
+/// A way by a cloud portal (unit.mvReady): which one.
+#[inline(always)]
+fn via_portal(r: i32) -> i32 {
+    if r < 0 && (!r & 15) < crate::cld::FOOT { !r & 15 } else { -1 }
+}
+/// The way of slot s at tile tl, on foot or by one of its player's cloud portals, when it has none chosen yet or the
+/// portals changed (cld.rs route_to): by a portal its steps go to the tile beside it, its order as it was.
+#[inline(never)]
+unsafe fn via_route(m: &Mv, s: usize, np: usize, link: i32, tl: i32, stamp: i32, again: bool) {
+    let r = rd(m.rdy, s);
+    let pk = if m.nvpk.is_null() { -1 } else { rd(m.nvpk, s) };
+    // (Its way's end: the path's key; a way without one is as it is.)
+    if pk < 0 || (pk >> 25) as usize != np {
+        if r < 0 { wc(m.rdy, s, 0); }
+        return;
+    }
+    let dest = (pk >> 1) & 0xff_ffff;
+    if r == 0 && rd(m.dest, s) != dest && !again { return; }
+    let (a, d) = if stamp == 0 || m.via_cache.is_null() { (crate::cld::FOOT, dest) } else { crate::cld::route_to(link, m.nav_exit_cache, m.via_cache, np as i32, rd(m.own, s), tl, dest, crate::cld::came(r)) };
+    wc(m.rdy, s, if stamp == 0 { 0 } else { -1 - (stamp << 4 | a) });
+    if rd(m.dest, s) != d {
+        wc(m.dest, s, d);
+        wr(m.cd, (s) * SR, -1);
+        if !m.steady.is_null() { wr(m.steady, (s) * SR, 0); }
+        wr(m.nld, s, -1.0);
+    }
+}
+
 /// _simMoveFlow for slot s.
 #[cfg_attr(feature = "prof", inline(never))]
 unsafe fn move_flow(m: &Mv, p: &MoveP, s: usize) {
@@ -6352,11 +6540,39 @@ unsafe fn move_flow(m: &Mv, p: &MoveP, s: usize) {
     if rd(m.wk, s) == 1 && irem_f(tw, p.wcheck) < m.dk && !(rd(m.wtc, s) > 0) {
         set_ev(m, s, EV_CHECK);
     }
+    let fly = (f & 32) != 0;
+    let np = rd(m.npr, s) as usize;
+    // (The cloud portals: the links of its profile's build, a word of the atlas's head: 0 without any. A way not chosen
+    // yet, or just out of one: chosen now. One chosen before: looked at again as its steer is made anew, below, so
+    // after a build they choose spread over their steers' ends, and a held step costs this one comparison.)
+    let r = rd(m.rdy, s);
+    if r <= 0 && (r == 0 || crate::cld::came(r) >= 0) && np < NAV_PROFILES && !(*m.atlh.get_unchecked(np)).is_null() {
+        let link = *(*m.atlh.get_unchecked(np)).add(crate::cld::ATL_LINK);
+        if link != 0 || r < 0 {
+            let stamp = crate::cld::stamp(link, rd(m.own, s));
+            if stamp != 0 || r < 0 { via_route(m, s, np, link, tl, stamp, false); }
+        }
+    }
+    let va = via_portal(rd(m.rdy, s));
+    let via = va >= 0;
     let dk = rd(m.dest, s);
     let dx0 = irem_f(dk, w);
     let dy0 = idiv(dk - dx0, w);
-    let fly = (f & 32) != 0;
-    let np = rd(m.npr, s) as usize;
+    // (Beside its portal: it waits to go through (mv_portals, this step's second stage), it has not arrived.)
+    if via && (dx0 - gx).abs() <= 2 && (dy0 - gy).abs() <= 2 && np < NAV_PROFILES && !(*m.atlh.get_unchecked(np)).is_null() {
+        let link = *(*m.atlh.get_unchecked(np)).add(crate::cld::ATL_LINK);
+        let own = rd(m.own, s);
+        let stamp = crate::cld::stamp(link, own);
+        if !rd(m.rdy, s) >> 4 != stamp {
+            via_route(m, s, np, link, tl, stamp, true);
+            if rd(m.dest, s) != dk { stand!(); }
+        } else if crate::cld::beside(link, own, va, tl) {
+            wr(m.px, s, x);
+            wr(m.py, s, y);
+            wr(m.out, s, OUT_PORTAL);
+            return;
+        }
+    }
     let navp = if np < NAV_PROFILES { Some(m.nav.get_unchecked(np)) } else { None };
     let wl = match navp {
         Some(n) if !n.walls.is_null() => n.walls,
@@ -6375,6 +6591,7 @@ unsafe fn move_flow(m: &Mv, p: &MoveP, s: usize) {
     }
     // (Its steer holds: on toward its target point, held_step.)
     if tl == dk {
+        if via { stand!(); }
         // (Several base ticks a step: a worker came into its destination's tile in the last step and stands only now,
         // its AI a step after one base tick a step would have run it (the tick after it came in): that step goes to its
         // transfer cooldown's carry (unit.wtcL: off its next cooldown, k.rs k_status, or walked), as its arriving
@@ -6437,6 +6654,15 @@ unsafe fn move_flow(m: &Mv, p: &MoveP, s: usize) {
     // the progress sample stay the last timed steer's. A steer made out of its destination's reach has none (its end
     // i32::MAX): carried in, a group's unit sent from further than STEER_CROWD_TILES kept that steer's endless window
     // and no distance (mvNavLD -1) all the way: never one of its crowd (k_combat_scan), it pressed on to its point.)
+    if rd(m.rdy, s) < 0 {
+        // (The links made again since it chose: another way than before from its next step.)
+        let link = *atlh.add(crate::cld::ATL_LINK);
+        let stamp = crate::cld::stamp(link, rd(m.own, s));
+        if !rd(m.rdy, s) >> 4 != stamp {
+            via_route(m, s, np, link, tl, stamp, false);
+            if rd(m.dest, s) != dk { stand!(); }
+        }
+    }
     let timed = rd(m.cd, (s) * SR) == dk && t < rd(m.ct, (s) * SR) && rd(m.ct, (s) * SR) != i32::MAX;
     let timed_end = rd(m.ct, (s) * SR);
     wr(m.cd, (s) * SR, -1);
@@ -6449,7 +6675,7 @@ unsafe fn move_flow(m: &Mv, p: &MoveP, s: usize) {
         back!();
     }
     let mut nav_ld = -1.0;
-    let crowd = (f & 128) == 0 && (dx0 - gx).abs() <= STEER_CROWD_TILES && (dy0 - gy).abs() <= STEER_CROWD_TILES;
+    let crowd = !via && (f & 128) == 0 && (dx0 - gx).abs() <= STEER_CROWD_TILES && (dy0 - gy).abs() <= STEER_CROWD_TILES;
     let near_dest = (dx0 - gx).abs() <= 8 && (dy0 - gy).abs() <= 8;
     // (A group's unit near its destination: its distance kept (unit.mvNavLD, not -1: the crowd scan's mark). Its
     // arrival in its crowd is boxed_near's (held up beside an arrived one of it), checked before its held step: it
@@ -6462,7 +6688,7 @@ unsafe fn move_flow(m: &Mv, p: &MoveP, s: usize) {
     // (by its look): held up beside an arrived one of its point's crowd it has arrived as a group's unit does. A
     // spawner's stream to its rally point (an order a unit) pressed at the crowd's edge for good once the crowd was
     // wider than boxed_near's 3 tiles: 45 of 200 at dk 1, held up there to the end.)
-    let lone = (f & 128) != 0 && (m.iswk.is_null() || rd(m.iswk, s) == 0) && (dx0 - gx).abs() <= STEER_CROWD_TILES && (dy0 - gy).abs() <= STEER_CROWD_TILES;
+    let lone = !via && (f & 128) != 0 && (m.iswk.is_null() || rd(m.iswk, s) == 0) && (dx0 - gx).abs() <= STEER_CROWD_TILES && (dy0 - gy).abs() <= STEER_CROWD_TILES;
     if crowd || lone {
         let ex = dx0 as f64 * tile + 16.0 - x;
         let ey = dy0 as f64 * tile + 16.0 - y;
@@ -6494,6 +6720,13 @@ unsafe fn move_flow(m: &Mv, p: &MoveP, s: usize) {
         // until then.)
         if ((rd(m.wk, s) == 1 || rd(m.wk, s) == 3) && ((dx0 - gx).abs() > 1 || (dy0 - gy).abs() > 1)) || (tw & (SIM_REROUTE_TICKS - 1)) >= m.dk {
             stand!();
+        }
+        // (Another way first, when its player has portals: to the portal there is none any more, or its choice was
+        // made before a wall.)
+        if rd(m.rdy, s) < 0 {
+            let link = *atlh.add(crate::cld::ATL_LINK);
+            via_route(m, s, np, link, tl, crate::cld::stamp(link, rd(m.own, s)), true);
+            if rd(m.dest, s) != dk { stand!(); }
         }
         set_ev(m, s, EV_NOWAY);
         back!();
@@ -6659,7 +6892,7 @@ unsafe fn move_flow(m: &Mv, p: &MoveP, s: usize) {
     wr(m.cn, (s) * SR, tg);
     commit_step(m, s, x, y, vx, vy, gx, gy, tl, p.q, p.iq);
     if !m.steady.is_null() {
-        wr(m.steady, (s) * SR, if tl != dk && end > t + 1 { steady_until(m, s, t, end, f, p.tr, p.acq_t, p.wcheck) } else { 0 });
+        wr(m.steady, (s) * SR, if tl != dk && end > t + 1 && !(via && near_dest) { steady_until(m, s, t, end, f, p.tr, p.acq_t, p.wcheck) } else { 0 });
     }
 }
 
@@ -6703,10 +6936,10 @@ unsafe fn boxed_near(m: &Mv, s: usize, x: f64, y: f64, dx: i32, dy: i32, t: i32)
     // (Anywhere beside an arrived unit of its destination's crowd (k_combat_scan, a group's): at its crowd's edge,
     // CROWD_HELD_TICKS. A step along the crowd's side (shoulders, a turned step) is not held: it slides round toward
     // its point first.)
-    if n >= CROWD_HELD_TICKS && rd(m.cwt, s) == t && rd(m.cwn, s) == 2 {
+    if n >= CROWD_HELD_TICKS && rd(m.cwt, s) == t && rd(m.cwn, s) == 2 && via_portal(rd(m.rdy, s)) < 0 {
         return true;
     }
-    if n < STEER_BOXED_TICKS {
+    if n < STEER_BOXED_TICKS || via_portal(rd(m.rdy, s)) >= 0 {
         return false;
     }
     let (ex, ey) = (dx as f64 * m.tile + m.tile * 0.5 - x, dy as f64 * m.tile + m.tile * 0.5 - y);
@@ -6729,7 +6962,7 @@ unsafe fn wk_near(m: &Mv, s: usize, gx: i32, gy: i32, f: u8, r: i32) -> bool {
         return false;
     }
     let d = rd(m.dest, s);
-    if d < 0 {
+    if d < 0 || via_portal(rd(m.rdy, s)) >= 0 {
         return false;
     }
     let dx = irem_f(d, m.w);
@@ -7616,7 +7849,7 @@ unsafe fn epi_slot(m: &Mv, f: *const f64, e: &mut Epi, s: usize, need: bool) {
         // as one base tick a step stops it the tick after it got there. Else it stood a step more till its next turn saw
         // it there: each arrival of a trip cost a step, a healer's trip at 16 four steps against ~35 base ticks at 1,
         // births 0.5x. (On coming into the tile only: dk 1 walks on to the point first, collectors 1.25x at dk 4.))
-        if m.dk > 1 && tt == rd(m.dest, s) && rd(m.on, s) == 1 && (rd(m.fl, s) & 64) != 0 && !m.iswk.is_null() && rd(m.iswk, s) != 0
+        if m.dk > 1 && tt == rd(m.dest, s) && via_portal(rd(m.rdy, s)) < 0 && rd(m.on, s) == 1 && (rd(m.fl, s) & 64) != 0 && !m.iswk.is_null() && rd(m.iswk, s) != 0
             && !m.wtl.is_null() && rd(m.wtl, s) > 0 && !m.ev.is_null() && rd(m.ev, s) == 0 {
             wr(m.on, s, 0);
             set_ev(m, s, EV_CHECK);

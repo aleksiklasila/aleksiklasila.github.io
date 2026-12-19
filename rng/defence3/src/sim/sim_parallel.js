@@ -232,7 +232,8 @@ const _simOccW = _simWK(['occ.bits','occ.mask','occ.rec','?-','?-','?-','?-',
     'occ.xswap', '?occ.work', '?occ.jobs', '?occ.rec',
     // (38..44: the mover table, mvt.rs Rows: the jobs walk their block's rows and keep the rows' positions.
     // 45: the first stage's marks, a bit a slot, mv.rs mark_need.)
-    'mvt.cfg', 'mvt.hrow', 'mvt.dirty', 'mvt.bhead', 'mvt.snext', 'mvt.bcount', 'mvt.rows', '?occ.needb']);
+    // 46..49: the cloud portals' job: the blocks round them, the structures' tables: mv.rs mv_portals.)
+    'mvt.cfg', 'mvt.hrow', 'mvt.dirty', 'mvt.bhead', 'mvt.snext', 'mvt.bcount', 'mvt.rows', '?occ.needb', '?cld.blk', '?st.code', '?st.uc', '?st.own']);
 // Chunk c of the four phases' blocks (occ.jobs, phase after phase): its
 // phase and its place in it; first it waits for its neighbours of earlier
 // phases that have units this run (occ.deps, sim_occupancy.js
@@ -240,6 +241,15 @@ const _simOccW = _simWK(['occ.bits','occ.mask','occ.rec','?-','?-','?-','?-',
 // (also when it throws: they would wait forever).
 SIM_KERNELS[SIM_KERNEL_MOVE_OCCUPANCY] = function(R,P,c){
     const J=R['occ.jobs'],D=R['occ.deps'],cfg=R['occ.config'],bw=cfg[5],bh=cfg[6],jobs=bw*bh;
+    // (Past the blocks: the cloud portals' job, once the blocks round the portals are done: mv.rs mv_portals.)
+    if(c>=J[7]+J[3]){
+        if(!_simMoveWasm(R,P))_simNoWasm('MOVE_OCCUPANCY');
+        const A=_simWPtrs(_simOccW),B=R['cld.blk'],e=Atomics.load(D,2*jobs);if(!A)_simNoWasm('MOVE_OCCUPANCY');
+        for(let i=0;i<A.length;i++)_simWasmArgI[512+i]=_simWEnc(A[i]);
+        for(let i=1;i<=B[0];i++){const nj=B[i];if(D[jobs+nj]!==e)continue;for(let v;(v=Atomics.load(D,nj))!==e;)Atomics.wait(D,nj,v,2);}
+        _simWasmX.mv_portals(_simWasmArgsW);
+        return;
+    }
     let ph=0;while(ph<3&&c>=J[ph+1])ph++;
     const j=J[8+c],e=Atomics.load(D,2*jobs),bx=j%bw,by=(j-bx)/bw;
     // (The block's finish is published however the chunk ends, a missing kernel included: a block waiting on it
@@ -1777,7 +1787,7 @@ SIM_KERNELS[SIM_KERNEL_ADJ_FLOOD] = function (R, P, chunk) { _simRust(_simAdjFlo
 // adjacencyLaneStep; ord.rs k_adj_apply): P[1] members a job.
 const SIM_KERNEL_ADJ_APPLY = 119;
 const _simAdjApplyW = _simWK(['adj.otile', 'adj.ogrp', 'adj.gsize', 'adj.gmul', 'adj.sig', '?adj.none', 'st.stab', 'st.rrow', 'st.uc', 'st.brain', 'st.val',
-    'adj.rml', 'stt.mxe', 'stt.vis', 'stt.atk', 'adj.ev', 'adj.evn', 'adj.ctab', 'st.code', 'st.own', 'adj.tykey', 'adj.rlv', 'adj.bl']);
+    'adj.rml', 'stt.mxe', 'stt.vis', 'stt.atk', 'adj.ev', 'adj.evn', 'adj.ctab', 'st.code', 'st.own', 'adj.tykey', 'adj.rlv', 'adj.bl', '?adj.shown', 'adj.tkind']);
 SIM_KERNELS[SIM_KERNEL_ADJ_APPLY] = function (R, P, chunk) { _simRust(_simAdjApplyW, P, chunk, 'k_adj_apply', 'ADJ_APPLY'); };
 // The adjacency post (things_utils.js _adjacencyLanePost; ord.rs k_adj_post):
 // P[1] 256-tile blocks a job.

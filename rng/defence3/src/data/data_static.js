@@ -412,7 +412,7 @@ const THING_STATS = {
             trainingTime: {base: 400, level: {factor: 0.94, min: 0.05}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
     },
-    flying: { kind: "unit", color: "#dd0", vis: "triangle", isFlying: true, attackStyle: "swoop", name: "Flying", description: "Winged lancer. Flies over walls and swoops onto targets.", strength: "Flies over buildings to raid workers", weakness: "Low health and slower attacks than melee",
+    flying: { kind: "unit", color: "#dd0", vis: "triangle", isFlying: true, attackStyle: "swoop", name: "Flying", description: "Winged lancer. Flies over walls and swoops onto targets. Cannot use clouds (portals).", strength: "Flies over buildings to raid workers", weakness: "Low health and slower attacks than melee",
         stats: {
             energy: {base: 36, level: {factor: 1.12, round: "floor", min: 1}, researchable: true, research: {factor: 2, direction: "increase"}, softCap: null, min: 1, round: "floor"},
             atk: {base: 4, level: {factor: 1.12, round: "round", min: 1}, researchable: true, research: {factor: 2, direction: "increase"}, softCap: null, min: 0},
@@ -581,7 +581,7 @@ const THING_STATS = {
             trainingTime: {base: 800, level: {factor: 0.95, min: 0.05}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
     },
-    scout: { kind: "unit", color: "#9cf", vis: "triangle", isFlying: true, attackStyle: "swoop", name: "Scout", description: "Fast flying recon. Very high vision, low Energy, low attack. Attacks reveal targets to its team and it patrols random points continuously.", strength: "Fast flying scout with the longest unit reach and Watch", weakness: "Very low health and damage",
+    scout: { kind: "unit", color: "#9cf", vis: "triangle", isFlying: true, attackStyle: "swoop", name: "Scout", description: "Fast flying recon. Very high vision, low Energy, low attack. Attacks reveal targets to its team and it patrols random points continuously. Cannot use clouds (portals).", strength: "Fast flying scout with the longest unit reach and Watch", weakness: "Very low health and damage",
         stats: {
             energy: {base: 14, level: {factor: 1.1, round: "floor", min: 1}, researchable: true, research: {factor: 2, direction: "increase"}, softCap: null, min: 1, round: "floor"},
             atk: {base: 1, level: {factor: 1.05, round: "round", min: 1}, researchable: true, research: {factor: 2, direction: "increase"}, softCap: null, min: 0},
@@ -602,7 +602,7 @@ const THING_STATS = {
             trainingTime: {base: 14, level: {factor: 0.89, min: 0.05}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
     },
-    collector: { kind: "unit", color: "#aaa", vis: "star", isWorker: true, isFlying: true, resourceKey: "energy", name: "⚡ Collector", description: "Resource worker. Gathers energy from energy mines and farms and refills the shared energy stockpile.", strength: "Harvests energy", weakness: "Unarmed and vulnerable to raiders",
+    collector: { kind: "unit", color: "#aaa", vis: "star", isWorker: true, isFlying: true, resourceKey: "energy", name: "⚡ Collector", description: "Resource worker. Gathers energy from energy mines and farms and refills the shared energy stockpile. Cannot use clouds (portals).", strength: "Harvests energy", weakness: "Unarmed and vulnerable to raiders",
         stats: {
             energy: {base: 15, level: {factor: 1.13, round: "floor", min: 1}, researchable: true, research: {factor: 2, direction: "increase"}, softCap: null, min: 1, round: "floor"},
             atk: {base: 0, level: {factor: 1, round: "round", min: 0}, researchable: false, research: {factor: 2, direction: "increase"}, softCap: null, min: 0},
@@ -623,7 +623,7 @@ const THING_STATS = {
             trainingTime: {base: 15, level: {factor: 0.9, min: 0.05}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
     },
-    astar_collector: { kind: "unit", color: "#bbb", vis: "star", isWorker: true, isFlying: true, resourceKey: "astar", name: "★ Collector", description: "Resource worker. Gathers ★ from gray ★ mines and farms and refills the shared ★ stockpile used by pathfinding.", strength: "Harvests astar", weakness: "Unarmed and vulnerable to raiders",
+    astar_collector: { kind: "unit", color: "#bbb", vis: "star", isWorker: true, isFlying: true, resourceKey: "astar", name: "★ Collector", description: "Resource worker. Gathers ★ from gray ★ mines and farms and refills the shared ★ stockpile used by pathfinding. Cannot use clouds (portals).", strength: "Harvests astar", weakness: "Unarmed and vulnerable to raiders",
         stats: {
             energy: {base: 15, level: {factor: 1.13, round: "floor", min: 1}, researchable: true, research: {factor: 2, direction: "increase"}, softCap: null, min: 1, round: "floor"},
             atk: {base: 0, level: {factor: 1, round: "round", min: 0}, researchable: false, research: {factor: 2, direction: "increase"}, softCap: null, min: 0},
@@ -686,7 +686,7 @@ const THING_STATS = {
             trainingTime: {base: 25, level: {factor: 0.9, min: 0.05}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
     },
-    healer_unit: { kind: "unit", color: "#fff", vis: "triangle", isWorker: true, isFlying: true, name: "Healer", description: "Support worker. Fetches healing supplies from healer spawners and restores nearby damaged friendly units.", strength: "Flying healing and queue support", weakness: "Unarmed and fragile",
+    healer_unit: { kind: "unit", color: "#fff", vis: "triangle", isWorker: true, isFlying: true, name: "Healer", description: "Support worker. Fetches healing supplies from healer spawners and restores nearby damaged friendly units. Cannot use clouds (portals).", strength: "Flying healing and queue support", weakness: "Unarmed and fragile",
         stats: {
             energy: {base: 25, level: {factor: 1.16, round: "floor", min: 1}, researchable: true, research: {factor: 2, direction: "increase"}, softCap: null, min: 1, round: "floor"},
             atk: {base: 0, level: {factor: 1, round: "round", min: 0}, researchable: false, research: {factor: 2, direction: "increase"}, softCap: null, min: 0},
@@ -707,7 +707,7 @@ const THING_STATS = {
             trainingTime: {base: 25, level: {factor: 0.9, min: 0.05}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
     },
-    researcher_unit: { kind: "unit", color: "#6af", vis: "triangle", isWorker: true, isFlying: true, name: "Researcher", description: "Research worker. Fetches supplies from research labs and converts them into research progress.", strength: "Flying research worker", weakness: "Unarmed and fragile",
+    researcher_unit: { kind: "unit", color: "#6af", vis: "triangle", isWorker: true, isFlying: true, name: "Researcher", description: "Research worker. Fetches supplies from research labs and converts them into research progress. Cannot use clouds (portals).", strength: "Flying research worker", weakness: "Unarmed and fragile",
         stats: {
             energy: {base: 25, level: {factor: 1.16, round: "floor", min: 1}, researchable: true, research: {factor: 2, direction: "increase"}, softCap: null, min: 1, round: "floor"},
             atk: {base: 0, level: {factor: 1, round: "round", min: 0}, researchable: false, research: {factor: 2, direction: "increase"}, softCap: null, min: 0},
@@ -1083,7 +1083,7 @@ const THING_STATS = {
             price: {base: 200, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
     },
-    cloud_0a: { kind: "building", name: "Cloud R1", icon: "☁️", color: "#f66", target: "wall", isCloud: true, description: "Cloud portal endpoint. Links its area with the paired portal's area for adjacency.", strength: "Paired transport across obstacles", weakness: "Requires both endpoints and sustained upkeep",
+    cloud_0a: { kind: "building", name: "Cloud R1", icon: "☁️", color: "#f66", target: "wall", isCloud: true, description: "Cloud portal endpoint. Your ground units go in here and come out at the paired cloud when that is faster than walking, or the only way; flying units can't use it. Also links its area with the paired portal's area for adjacency.", strength: "Paired transport across obstacles", weakness: "Requires both endpoints and sustained upkeep",
         stats: {
             maxEnergy: {base: 200, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             visionRange: {base: 0, level: {linear: 0.2}, researchable: false, research: {factor: 1.06, direction: "increase"}, softCap: 32},
@@ -1094,7 +1094,7 @@ const THING_STATS = {
             pairId: {base: 0, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
     },
-    cloud_0b: { kind: "building", name: "Cloud R2", icon: "☁️", color: "#f66", target: "wall", isCloud: true, description: "Cloud portal endpoint. Links its area with the paired portal's area for adjacency.", strength: "Paired transport across obstacles", weakness: "Requires both endpoints and sustained upkeep",
+    cloud_0b: { kind: "building", name: "Cloud R2", icon: "☁️", color: "#f66", target: "wall", isCloud: true, description: "Cloud portal endpoint. Your ground units go in here and come out at the paired cloud when that is faster than walking, or the only way; flying units can't use it. Also links its area with the paired portal's area for adjacency.", strength: "Paired transport across obstacles", weakness: "Requires both endpoints and sustained upkeep",
         stats: {
             maxEnergy: {base: 200, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             visionRange: {base: 0, level: {linear: 0.2}, researchable: false, research: {factor: 1.06, direction: "increase"}, softCap: 32},
@@ -1105,7 +1105,7 @@ const THING_STATS = {
             pairId: {base: 0, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
     },
-    cloud_1a: { kind: "building", name: "Cloud B1", icon: "☁️", color: "#66f", target: "wall", isCloud: true, description: "Cloud portal endpoint. Links its area with the paired portal's area for adjacency.", strength: "Paired transport across obstacles", weakness: "Requires both endpoints and sustained upkeep",
+    cloud_1a: { kind: "building", name: "Cloud B1", icon: "☁️", color: "#66f", target: "wall", isCloud: true, description: "Cloud portal endpoint. Your ground units go in here and come out at the paired cloud when that is faster than walking, or the only way; flying units can't use it. Also links its area with the paired portal's area for adjacency.", strength: "Paired transport across obstacles", weakness: "Requires both endpoints and sustained upkeep",
         stats: {
             maxEnergy: {base: 200, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             visionRange: {base: 0, level: {linear: 0.2}, researchable: false, research: {factor: 1.06, direction: "increase"}, softCap: 32},
@@ -1116,7 +1116,7 @@ const THING_STATS = {
             pairId: {base: 1, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
     },
-    cloud_1b: { kind: "building", name: "Cloud B2", icon: "☁️", color: "#66f", target: "wall", isCloud: true, description: "Cloud portal endpoint. Links its area with the paired portal's area for adjacency.", strength: "Paired transport across obstacles", weakness: "Requires both endpoints and sustained upkeep",
+    cloud_1b: { kind: "building", name: "Cloud B2", icon: "☁️", color: "#66f", target: "wall", isCloud: true, description: "Cloud portal endpoint. Your ground units go in here and come out at the paired cloud when that is faster than walking, or the only way; flying units can't use it. Also links its area with the paired portal's area for adjacency.", strength: "Paired transport across obstacles", weakness: "Requires both endpoints and sustained upkeep",
         stats: {
             maxEnergy: {base: 200, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             visionRange: {base: 0, level: {linear: 0.2}, researchable: false, research: {factor: 1.06, direction: "increase"}, softCap: 32},
@@ -1127,7 +1127,7 @@ const THING_STATS = {
             pairId: {base: 1, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
     },
-    cloud_2a: { kind: "building", name: "Cloud G1", icon: "☁️", color: "#6f6", target: "wall", isCloud: true, description: "Cloud portal endpoint. Links its area with the paired portal's area for adjacency.", strength: "Paired transport across obstacles", weakness: "Requires both endpoints and sustained upkeep",
+    cloud_2a: { kind: "building", name: "Cloud G1", icon: "☁️", color: "#6f6", target: "wall", isCloud: true, description: "Cloud portal endpoint. Your ground units go in here and come out at the paired cloud when that is faster than walking, or the only way; flying units can't use it. Also links its area with the paired portal's area for adjacency.", strength: "Paired transport across obstacles", weakness: "Requires both endpoints and sustained upkeep",
         stats: {
             maxEnergy: {base: 200, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             visionRange: {base: 0, level: {linear: 0.2}, researchable: false, research: {factor: 1.06, direction: "increase"}, softCap: 32},
@@ -1138,7 +1138,7 @@ const THING_STATS = {
             pairId: {base: 2, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
     },
-    cloud_2b: { kind: "building", name: "Cloud G2", icon: "☁️", color: "#6f6", target: "wall", isCloud: true, description: "Cloud portal endpoint. Links its area with the paired portal's area for adjacency.", strength: "Paired transport across obstacles", weakness: "Requires both endpoints and sustained upkeep",
+    cloud_2b: { kind: "building", name: "Cloud G2", icon: "☁️", color: "#6f6", target: "wall", isCloud: true, description: "Cloud portal endpoint. Your ground units go in here and come out at the paired cloud when that is faster than walking, or the only way; flying units can't use it. Also links its area with the paired portal's area for adjacency.", strength: "Paired transport across obstacles", weakness: "Requires both endpoints and sustained upkeep",
         stats: {
             maxEnergy: {base: 200, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             visionRange: {base: 0, level: {linear: 0.2}, researchable: false, research: {factor: 1.06, direction: "increase"}, softCap: 32},
@@ -1149,7 +1149,7 @@ const THING_STATS = {
             pairId: {base: 2, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
     },
-    cloud_3a: { kind: "building", name: "Cloud Y1", icon: "☁️", color: "#ff6", target: "wall", isCloud: true, description: "Cloud portal endpoint. Links its area with the paired portal's area for adjacency.", strength: "Paired transport across obstacles", weakness: "Requires both endpoints and sustained upkeep",
+    cloud_3a: { kind: "building", name: "Cloud Y1", icon: "☁️", color: "#ff6", target: "wall", isCloud: true, description: "Cloud portal endpoint. Your ground units go in here and come out at the paired cloud when that is faster than walking, or the only way; flying units can't use it. Also links its area with the paired portal's area for adjacency.", strength: "Paired transport across obstacles", weakness: "Requires both endpoints and sustained upkeep",
         stats: {
             maxEnergy: {base: 200, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             visionRange: {base: 0, level: {linear: 0.2}, researchable: false, research: {factor: 1.06, direction: "increase"}, softCap: 32},
@@ -1160,7 +1160,7 @@ const THING_STATS = {
             pairId: {base: 3, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
     },
-    cloud_3b: { kind: "building", name: "Cloud Y2", icon: "☁️", color: "#ff6", target: "wall", isCloud: true, description: "Cloud portal endpoint. Links its area with the paired portal's area for adjacency.", strength: "Paired transport across obstacles", weakness: "Requires both endpoints and sustained upkeep",
+    cloud_3b: { kind: "building", name: "Cloud Y2", icon: "☁️", color: "#ff6", target: "wall", isCloud: true, description: "Cloud portal endpoint. Your ground units go in here and come out at the paired cloud when that is faster than walking, or the only way; flying units can't use it. Also links its area with the paired portal's area for adjacency.", strength: "Paired transport across obstacles", weakness: "Requires both endpoints and sustained upkeep",
         stats: {
             maxEnergy: {base: 200, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             visionRange: {base: 0, level: {linear: 0.2}, researchable: false, research: {factor: 1.06, direction: "increase"}, softCap: 32},

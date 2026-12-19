@@ -59,6 +59,8 @@ struct Pp {
     arena: *mut i32, afree: *mut i32, top: i32, alen: i32,
     // navigation by profile: walls, partL, partBase, partComp; cs, cw, seq (every route on the atlas: a node's ready 0)
     wall: [*const u8; 3], pl: [*const u16; 3], pb: [*const i32; 3], pc: [*const i32; 3], cs: [i32; 3], cw: [i32; 3], seq: [i32; 3],
+    // the atlas of each (its word of the cloud portals' links: cld.rs)
+    atl: [*const i32; 3],
     // where a unit may stand (findNearestWalkable)
     ww: WalkWhere, bwall: *const u8,
     // the substitutes: table, requests (profile, to, component), their count and room
@@ -255,8 +257,14 @@ impl Pp {
         let a = self.approach(p, t);
         if a >= 0 { self.comp(p, a) } else { -1 }
     }
-    /// navReachable.
-    unsafe fn reachable(&self, p: usize, from: i32, to: i32) -> bool {
+    /// navReachable: on foot, or by the unit's player's cloud portals.
+    unsafe fn reachable(&self, q: usize, p: usize, from: i32, to: i32) -> bool {
+        if self.on_foot(p, from, to) { return true; }
+        let h = *self.atl.get_unchecked(p);
+        let link = if h.is_null() { 0 } else { *h.add(crate::cld::ATL_LINK) };
+        link != 0 && crate::cld::joined(link, g(self.own, q) as i32, self.unit_comp(p, from), self.comp(p, to))
+    }
+    unsafe fn on_foot(&self, p: usize, from: i32, to: i32) -> bool {
         let ct = self.comp(p, to);
         if ct < 0 { return false; }
         let c = self.comp(p, from);
@@ -330,7 +338,7 @@ impl Pp {
         // navPathReach: one node toward the destination when it can get there.
         let to = if dx >= 0 && dy >= 0 && dx < gw && dy < gh { self.approach(pu, dy * gw + dx) } else { -1 };
         // (From its tile index, as the JavaScript's: off the map too.)
-        if to >= 0 && self.reachable(pu, here, to) {
+        if to >= 0 && self.reachable(q, pu, here, to) {
             let reuse = self.cur_ok;
             self.set_path(q, p, to, reuse);
             self.set_pidx(q, 0);
@@ -414,7 +422,7 @@ fn tier(src: u8) -> u64 {
 /// the wheel's count change, [1] the path store's top, [2] requests, [3]
 /// errors, [5] this tick's asks), [49] / [50] sort keys (u64), [51] / [52] sort
 /// payloads.
-/// [53] unit.wkS, [54] unit.rkF (mode 3).
+/// [53] unit.wkS, [54] unit.rkF (mode 3), [55..58) ?nav.<p>.atl (the profiles' atlases).
 /// P: [0] mode (0 the due units, 1 the listed upgraded, 2 their substitutes asked again, 3 the no-way events of the
 /// sorted list), [1] n (modes 1-3) or the room, [2] now, [3] W, [4] H, [5]
 /// TILE, [6] wheel size, [7] the last tick taken, [8] store length, [9]
@@ -498,6 +506,7 @@ pub unsafe extern "C" fn k_pp_due(a: u32, _chunk: i32) {
     pp.ww.owner = -1;
     pp.ww.coll = false;
     pp.bwall = k.p::<u8>(39);
+    pp.atl[0] = k.p(55); pp.atl[1] = k.p(56); pp.atl[2] = k.p(57);
     pp.st = k.p(46);
     pp.smask = (k.i(9).max(1) - 1) as u32;
     pp.sreq = k.p(47);

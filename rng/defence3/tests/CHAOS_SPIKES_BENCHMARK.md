@@ -65,6 +65,7 @@ Useful options:
 - `--structures=N` controls the dense structural target (default 250000, capped by the derived match capacity); `--worker-min=N` sets each profession's total minimum (default 30000). `--unit-level-offset=N` raises normal starting unit levels (default 8 in the dense workload). `--structures=0 --worker-min=0 --unit-level-offset=0 --dk=20` retains the older sparse structural fixture.
 - `--tower-mode=js` measures scalar turret searches; `auto` uses the batched SoA/WASM SIMD kernel when available, and `verify` additionally compares every batched answer against the scalar live query. Verification timing includes both paths and is diagnostic.
 - `--worker-brain=js` disables the native return-spawner brain batch for an isolated comparison. The default batches snapshot decisions on helpers and consumes numeric handles during the unit-event phase. `workerBrain` records decisions consumed, stale-target fallbacks and index/record bytes. `towerBatch.native/prepared` and sparse `stationary` rows verify that the shared preparation tier actually activated; a run that stayed on its cold/limited fallback is not a native-path speedup measurement.
+- `--chunk-trace` records every kernel chunk on every thread after the warm-up and prints, by kernel, how long one holds its thread (`<out>.chunks.json`). A foreground kernel gets a helper only when that helper's background chunk ends.
 - `--kernels` separates foreground kernels, occupancy phases, background waits and index construction mode.
 - `--system-metrics` records process CPU, free physical memory, JS heap size and GC time overlapping each measured step.
 - For GC comparisons, run `node tests/chaos-gc-summary.cjs RUN.json [RUN.json ...]`.
@@ -149,3 +150,12 @@ ran while a step was slow. (Helpers running only wasm show no events; the GPU
 process is not in the renderer trace.) Rendered runs vary a lot run to run
 (one of three identical runs had p95 251 ms against 195/197): repeat a run
 before comparing.
+
+## Clouds (cloud portals)
+
+`tests/cloud-portal.bench.cjs` is the most load the clouds can get, by itself: `--mode=units` (armies packed round their
+portals, rallied near the partners across a big map; crossings a second) and `--mode=structures` (both players' building
+limit in one chained group, a portal lost and rebuilt over and over; ticks until the new group size applies). The same
+with `--clouds=0` is the cost without them, `--profile` the helpers' time by function. Its first numbers are in
+`OPTIMIZATION_PROGRESS.md`, 2026-12-19. `checkerboard-tps.bench.cjs` takes `--clouds=4 --cross=4000`, and `--pace=50` to start
+its steps a match's 50 ms apart.

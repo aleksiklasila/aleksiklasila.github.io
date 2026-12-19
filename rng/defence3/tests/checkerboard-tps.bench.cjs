@@ -148,8 +148,22 @@ inst.eval(`startingResourcesConfig = normalizeStartingResourcesConfig({spawnCoun
                 }
             }
         }
+        // (--clouds=N: N cloud portal pairs a player, each end in an opposite part of the map, and --cross=N of each
+        // player's units ordered across it every 10 ticks: many choose the portals.)
+        const nc=Math.min(4,${number('clouds',0)});let clouds=0;
+        for(let o=0;o<2;o++)for(let p=0;p<nc;p++)for(const e of [0,1]){
+            const fx=e?.86:.12,fy=(p+.35+o*.3)/nc,bx=Math.floor(GRID_W*(p&1?1-fx:fx)),by=Math.floor(GRID_H*fy);let t=null;
+            for(let r=0;r<40&&!t;r++)for(let y=by-r;y<=by+r&&!t;y++)for(let x=bx-r;x<=bx+r&&!t;x++){
+                if(x<3||y<3||x>GRID_W-4||y>GRID_H-4||getTileEntityRef(x,y))continue;
+                if(placeBuilding(x,y,'cloud_'+p+(e?'b':'a'),o,{silent:true,ignorePlacementRules:true}))t=getTileEntityRef(x,y);}
+            if(!t)throw Error('no room for a cloud');t.energy=t.maxEnergy;markConstructionComplete(t);clouds++;}
+        // (Made outside the step's timing, taken inside it.)
+        __scratch.cross=()=>{const B=__scratch;B.acts=[];B.rs=B.rs||11;const r=n=>(B.rs=B.rs*16807%2147483647)%n;
+            for(let o=0;o<2;o++){const ids=[];for(let q=0;q<${number('cross',2000)};q++){const u=units[r(units.length)];if(u.owner===o&&!u.dead&&!u.isKing)ids.push(u.id);}
+                for(let g=0;g<ids.length;g+=250)B.acts.push([{action:'move',unitIds:ids.slice(g,g+250),targetX:(4+r(GRID_W-8))*TILE,targetY:(4+r(GRID_H-8))*TILE},o]);}};
+        __scratch.crossed=()=>{const R=_simUnitState.columns.mvReady,n=_simUnitState.cap;let k=0;for(let i=0;i<n;i++)if(R[i]<0&&(~R[i]>>4)===2)k++;return k;};
         recalculateAdjacency(); simDk=${dk};
-        __scratch.initial={units:units.length,towers:towers.length,groups,map:[GRID_W,GRID_H]};
+        __scratch.initial={units:units.length,towers:towers.length,groups,clouds,map:[GRID_W,GRID_H]};
     }`);
 // Coarse phases only: avoid wrapping individual units or candidate queries.
 inst.eval(`__scratch.phases={}; __scratch.phaseSelf={}; __scratch.phaseStack=[]; __scratch.measuring=false;
@@ -157,7 +171,7 @@ inst.eval(`__scratch.phases={}; __scratch.phaseSelf={}; __scratch.phaseStack=[];
         'updateAllPlayerVisibility','towersTick','projectilesBegin',
         'statusPrepassRun','separationStart','unitPassBegin','simMoveRun','combatScanRun',
         '_forEachUnitInTickOrder','unitHitsResolve','visCoverHoldEnd','unitRetirePrepare',
-        'simParallelRun','simParallelBackgroundWait','_simMoveSepListed','_simMoveChargeSteps',
+        'simParallelRun','simParallelBackgroundWait','simRustDirect','adjacencyLaneStep','navPublish','unitEventsRun','workerSearchTierStep','structDestroyTiles','_simMoveSepListed','_simMoveChargeSteps',
         'simUnitStateCollect','runUnitSeparationPass','occupancyPrepareMovement','spawnerStructuresTick','processGlobalSpawnerQueue',
         '_simMoveBuildHostile','_simMoveWalls','_simMoveAreaBoxes','_simAreaCsr','_simMoveEnsureAreaBox']) {
         // (A phase that no longer exists is skipped.)
@@ -168,7 +182,7 @@ inst.eval(`__scratch.phases={}; __scratch.phaseSelf={}; __scratch.phaseStack=[];
             try{return original.apply(this,arguments);}
             finally{
                 const dt=__scratch.now()-frame.start;stack.pop();
-                const label=name==='simParallelRun'?name+':'+arguments[0]:name;
+                const label=name==='simParallelRun'||name==='simRustDirect'||name==='simParallelBackgroundWait'?name+':'+arguments[0]:name;
                 __scratch.phases[label]=(__scratch.phases[label]||0)+dt;
                 __scratch.phaseSelf[label]=(__scratch.phaseSelf[label]||0)+dt-frame.child;
                 if(stack.length)stack[stack.length-1].child+=dt;
@@ -200,13 +214,20 @@ async function main() {
     }
     inst.scratch.measuring=true;
     if(contactTrace) Atomics.store(new Int32Array(contactTrace.control),0,1);
+    let phaseSums={};
     const samples=[], timeline=[], resourcesBefore=process.resourceUsage(), measuredStart=Date.now();
     for(let t=0;t<ticks;t++) {
         if(contactTrace) Atomics.store(new Int32Array(contactTrace.control),1,t+1);
-        const a=performance.now();inst.eval('gameTick();currentTick++');const ms=performance.now()-a;samples.push(ms);
-        const row={at:Date.now(),tick:t+1,ms,units:inst.eval('units.length'),memory:process.memoryUsage(),resourceUsage:process.resourceUsage(),freeBytes:require('node:os').freemem(),heap:heapStats(),occupancy:occupancy?inst.eval('occupancyStats()'):null};
+        const cross=process.argv.some(v=>v.startsWith('--cross='))&&t%10===0;
+        if(cross)inst.eval('__scratch.cross()');
+        const a=performance.now();inst.eval((cross?'for(const q of __scratch.acts)processAction(q[0],q[1]);':'')+'gameTick();currentTick++');const ms=performance.now()-a;samples.push(ms);
+        // (The step's phases: the run's sums less those before it.)
+        const sums={...inst.scratch.phases},phases={};for(const k in sums){const d=sums[k]-(phaseSums[k]||0);if(d>.02)phases[k]=Math.round(d*100)/100;}phaseSums=sums;
+        const row={at:Date.now(),tick:t+1,ms,phases,units:inst.eval('units.length'),memory:process.memoryUsage(),resourceUsage:process.resourceUsage(),cross,crossed:inst.eval('__scratch.crossed()'),freeBytes:require('node:os').freemem(),heap:heapStats(),occupancy:occupancy?inst.eval('occupancyStats()'):null};
         timeline.push(row);console.error('tick',t+1,ms.toFixed(1));
         fs.appendFileSync(out+'.jsonl',JSON.stringify(row)+'\n');
+        // (--pace=50: steps start that far apart, as a match's: the helpers get its idle time for background work.)
+        const left=number('pace',0)*dk-(performance.now()-a);if(left>1)await new Promise(r=>setTimeout(r,left));
     }
     const measuredEnd=Date.now(), resourcesAfter=process.resourceUsage();
     const inventory=memoryInventory?inst.eval(`(()=>{

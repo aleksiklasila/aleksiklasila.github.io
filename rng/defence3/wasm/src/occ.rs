@@ -392,6 +392,13 @@ pub unsafe extern "C" fn occ_spawn(bits:u32,mask:u32,rec:u32,
         None=>0,
     }
 }
+/// occ_release by pointers (cld.rs): slot s's footprint taken up, its record no longer a footprint's.
+pub(crate) unsafe fn occ_lift(bits:*mut u32,mask:*const i8,rec:*mut i32,w:i32,h:i32,stride:i32,cell:i32,planes:i32,s:usize) {
+    let p=rec.add(s*4);let meta=*p.add(2);if (meta>>16)&255==0{return;}
+    let g=mkgrid(bits,mask,w,h,stride,cell,planes,core::ptr::null_mut(),true);
+    clear_or_mark(&g,*p,*p.add(1),(meta&255).max(1).min(OCC_WMAX),(meta>>8)&255,false);
+    *p.add(2)=meta&!(255<<16);
+}
 #[no_mangle]
 pub unsafe extern "C" fn occ_release(bits:u32,mask:u32,rec:u32,
     w:i32,h:i32,stride:i32,cell:i32,planes:i32,s:i32) {

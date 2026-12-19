@@ -63,6 +63,10 @@ inst.eval(`MAX_THING_LEVEL=20; MAX_RESEARCH_LEVEL=10;
 // the step-size fairness at the other end; tests/deltatick-scene-fairness.cjs).
 if(process.argv.includes('--research=max'))inst.eval(`(()=>{const R={};for(const id of Object.keys(startingResourcesConfig.spawnCounts||{})){const p=parseStartingThingId(id);const th=p&&getResearchThing(p.kind,p.key);if(!th||!th.stats)continue;R[id]={};for(const s of th.stats)R[id][s.statKey]=MAX_RESEARCH_LEVEL;}startingResourcesConfig.researchLevels=R;})()`);
 assert.ok(count<=inst.eval('memoryBudgetPop(CONFIG_MAX_POP,2,GRID_W*GRID_H)*2'),'requested units exceed the menu match population limit');
+// --chunk-trace: every kernel chunk on every thread from the warm-up's end (contact-trace.js), summed by kernel: how long
+// one holds its thread (a foreground kernel's helpers come only as their background chunks end), to <out>.chunks.json.
+const chunkTrace=process.argv.includes('--chunk-trace')?{capacity:1<<17,thread:0,control:new SharedArrayBuffer(512),events:new SharedArrayBuffer((helpers+1)*(1<<17)*48)}:null;
+if(chunkTrace&&helpers){const W=require('./real-sim-helper.cjs');W.contactTrace=chunkTrace;W.traceThread=0;}
 if(helpers){inst.scratch.Worker=require('./real-sim-helper.cjs');inst.eval(`Worker=__scratch.Worker;navigator.hardwareConcurrency=32;simParallelInit('',${helpers});`);}
 // --live-heap: what the JavaScript heap holds at the end, by allocation site,
 // from before the match starts (objects collected meanwhile left out), to a
@@ -318,7 +322,9 @@ let previousUnits=setup.units,previousSpawns=0;
 const censusSteps=new Set((process.argv.find(a=>a.startsWith('--census='))?.slice(9)||'').split(',').filter(Boolean).map(Number));
 if(censusSteps.size){const src=fs.readFileSync(path.join(__dirname,'../src/sim/sim_parallel.js'),'utf8');inst.scratch.kernelNames=[...src.matchAll(/SIM_KERNEL_([A-Z0-9_]+)\s*=\s*(\d+)/g)].map(m=>m[1]+'='+m[2]).join(',');inst.eval(fs.readFileSync(path.join(__dirname,'unit-column-census-hooks.js'),'utf8'));}
 let __dbgcRow,__evRow;const __stepEvalArg=process.argv.find(a=>a.startsWith('--step-eval='))?.slice(12);const __stepEval=__stepEvalArg?(__stepEvalArg[0]==='@'?fs.readFileSync(__stepEvalArg.slice(1),'utf8'):__stepEvalArg):null;
+if(chunkTrace){inst.scratch.contactTrace=chunkTrace;inst.eval(fs.readFileSync(path.join(__dirname,'contact-trace.js'),'utf8'));}
 for(let i=0;i<ticks;i++){
+ if(chunkTrace){const ctl=new Int32Array(chunkTrace.control);Atomics.store(ctl,1,i);if(i===warmup)Atomics.store(ctl,0,1);}
  if(i===warmup)structRowsAtSteady=readStructRows();
  if(i===warmup&&allocationSession){
   allocationSession.connect();
@@ -417,6 +423,14 @@ if(allocationSession){
 function stats(rows){const a=rows.map(r=>r.ms).sort((a,b)=>a-b),mean=a.reduce((a,b)=>a+b,0)/a.length,tail=a.slice(Math.floor(a.length*.95));return{samples:a.length,mean,tps:1000/mean,p50:a[Math.floor(a.length*.5)],p95:a[Math.floor(a.length*.95)],p99:a[Math.floor(a.length*.99)],p999:a[Math.floor(a.length*.999)],worst5Mean:tail.reduce((n,v)=>n+v,0)/tail.length,max:a.at(-1)};}
 const steady=rows.slice(warmup);
 if(gcObserver){gcEntries.push(...gcObserver.takeRecords().map(e=>({at:e.startTime,ms:e.duration,kind:e.detail.kind})));gcObserver.disconnect();for(const row of rows)row.gcMs=gcEntries.reduce((n,e)=>n+Math.max(0,Math.min(e.at+e.ms,row.at+row.wallMs)-Math.max(e.at,row.at)),0);}
+if(chunkTrace){
+ const ctl=new Int32Array(chunkTrace.control),log=new Float64Array(chunkTrace.events),by={};Atomics.store(ctl,0,0);
+ const src=['../src/sim/sim_parallel.js','../src/game/flownav.js'].map(f=>fs.readFileSync(path.join(__dirname,f),'utf8')).join('\n'),names={};
+ for(const m of src.matchAll(/(SIM_KERNEL_[A-Z0-9_]+)\s*=\s*(\d+)/g))names[m[2]]=m[1].slice(11);
+ for(let h=0;h<=helpers;h++){let n=Atomics.load(ctl,16+h);if(n<0)n=chunkTrace.capacity;for(let i=0;i<n;i++){const p=(h*chunkTrace.capacity+i)*6;if(log[p]!==0)continue;const id=log[p+3]+' '+(names[log[p+3]]||''),e=by[id]||(by[id]={kernel:id,n:0,sum:0,max:0,over3:0,ticks:{}}),d=log[p+2]-log[p+1];e.n++;e.sum+=d;e.max=Math.max(e.max,d);if(d>3){e.over3++;e.ticks[log[p+5]]=(e.ticks[log[p+5]]||0)+1;}}}
+ const L=Object.values(by).sort((a,b)=>b.max-a.max);fs.writeFileSync(out+'.chunks.json',JSON.stringify(L));
+ console.log('longest chunks:\n'+L.slice(0,24).map(e=>'  '+e.kernel+': '+e.n+' chunks, '+(e.sum/(ticks-warmup)).toFixed(1)+' ms a step, max '+e.max.toFixed(1)+' ms, over 3 ms '+e.over3).join('\n'));
+}
 const result={count,structures,workerMinimum,unitLevelOffset,ticks,warmup,helpers,dk,burstEvery,yieldBetween,profileOrigins,setup:setupSummary,node:process.version,heap:inst.eval('simHeapStats()'),jsScratch:inst.eval('({spatialCountQueueBytes:_spatialCountQ.byteLength||0,eventOrderBytes:typeof _unitEvSort!=="undefined"?[...new Set(Object.values(_unitEvSort))].reduce((n,a)=>n+(ArrayBuffer.isView(a)?a.byteLength:0),0):_unitEvKey.byteLength+_unitEvEnt.byteLength+_unitEvOrd.byteLength})'),all:stats(rows),steady:stats(steady),wall:stats(steady.map(r=>({ms:r.wallMs}))),bursts:stats(steady.filter(r=>r.burst).length?steady.filter(r=>r.burst):steady),worst:steady.slice().sort((a,b)=>b.wallMs-a.wallMs).slice(0,10),gcEntries,rows};
 if(allocationSession)result.allocationWindow={firstStep:warmup,lastStep:ticks-1,finalDiagnostics:false};
 if(process.argv.includes('--hash'))result.hash=inst.eval('__exactStateHash()');

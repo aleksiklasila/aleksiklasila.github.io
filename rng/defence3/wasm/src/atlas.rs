@@ -604,7 +604,7 @@ impl ExitEntry {
 /// index in its parent), [13] rco (a node's cost table offset), [14] rc,
 /// [15] dn (a node's exit nodes), [16] the build's nodePart, [17] cn, [18]
 /// didx (L an exit node: its index in its node at each level), [19] the
-/// build's nodeBase.
+/// build's nodeBase, [20] its clear prefix, [21] the cloud portals' links (cld.rs; 0 none).
 pub struct Atl {
     pub exit_cache: *mut ExitCache,
     header: *const i32,
@@ -744,6 +744,58 @@ impl Atl {
             cache.atlas = self.header; cache.sp = sp; cache.dp = dp; cache.count = cache_count;
         }
         best
+    }
+    /// Tile (x, y)'s 8x8 block and its component there (0xFF: a wall).
+    #[inline(always)]
+    pub unsafe fn block_at(&self, w: i32, x: i32, y: i32) -> (i32, u8) {
+        ((y >> 3) * self.bw + (x >> 3), g(self.bc, (y * w + x) as usize))
+    }
+    /// The first tile (by row, then column) of component l of the 8x8 block (bx, by), in a map w x h: one tile
+    /// standing for all of them (cld.rs). -1 none.
+    pub unsafe fn block_first(&self, w: i32, h: i32, bx: i32, by: i32, l: u8) -> i32 {
+        for y in by * 8..(by * 8 + 8).min(h) {
+            for x in bx * 8..(bx * 8 + 8).min(w) {
+                if g(self.bc, (y * w + x) as usize) == l { return y * w + x; }
+            }
+        }
+        -1
+    }
+    /// About how far tile di is from tile ti of the same part, in the fields' costs: from block component to block
+    /// component by the cluster's crossings (local), each leg by its ends' costs (cost: the build's, null 1). !0: no way inside the part.
+    pub unsafe fn local_len(&self, w: i32, ti: i32, di: i32, cost: *const u8) -> u32 {
+        let cs = 31 - (self.c as u32).leading_zeros() as i32;
+        let (dx, dy) = (irem(di, w), idiv(di, w));
+        let (db, dl) = self.block_at(w, dx, dy);
+        let leg = |a: i32, b: i32| -> u32 {
+            let d = (irem(a, w) - irem(b, w)).abs() + (idiv(a, w) - idiv(b, w)).abs();
+            if cost.is_null() || d == 0 { return d as u32; }
+            // (Into its end at that tile's cost, the tiles between at the lower of its two ends': a tile beside a wall
+            // costs more, the open ground past it does not.)
+            let (ca, cb) = (g(cost, a as usize) as u32, g(cost, b as usize) as u32);
+            (d as u32 - 1) * ca.min(cb) + cb
+        };
+        let (mut t, mut acc) = (ti, 0u32);
+        for _ in 0..256 {
+            let (x, y) = (irem(t, w), idiv(t, w));
+            let (sb, sl) = self.block_at(w, x, y);
+            if sl == 0xFF || dl == 0xFF { return !0; }
+            if sb == db && sl == dl { return acc + leg(t, di); }
+            let (cx, cy) = (x >> cs, y >> cs);
+            if (dx >> cs) != cx || (dy >> cs) != cy { return !0; }
+            let c = (cy * self.cw + cx) as usize;
+            let n = g(self.cn, c) as usize;
+            let (a, b) = (g(self.cb, sb as usize) as usize + sl as usize, g(self.cb, db as usize) as usize + dl as usize);
+            if a >= n || b >= n { return !0; }
+            let e = g(self.ct, g(self.co, c) as usize + a * n + b);
+            if e == !0u32 { return !0; }
+            let (la, lb) = ((e & 0xFFFF) as i32, (e >> 16) as i32);
+            let (x0, y0) = (cx << cs, cy << cs);
+            let ta = (y0 + idiv(la, self.c)) * w + x0 + irem(la, self.c);
+            let tb = (y0 + idiv(lb, self.c)) * w + x0 + irem(lb, self.c);
+            acc += leg(t, ta) + if cost.is_null() { 1 } else { g(cost, tb as usize) as u32 };
+            t = tb;
+        }
+        !0
     }
     /// The next tile from tile ti (x, y) toward tile di of the same part, in
     /// a map W wide: the block flood, or the cluster table's crossing; -1

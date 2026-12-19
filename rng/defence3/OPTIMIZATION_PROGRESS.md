@@ -13895,3 +13895,97 @@ on one cause: the popup's research block, made at every match start, threw in th
 no parsed markup, no `Element.after`). Now `getItemThumbnail` gives no picture without a context, `infoResearchStaticMake`
 stops without markup and the popup host is placed with `insertBefore`. `pop-limit-menu.browser` ignores Edge's
 compute-pressure console line. The 85 rerun: 85 of 85 passed, so 339 of 339.
+
+## 2026-12-19 - clouds (cloud portals): units go through them, their groups, the benchmark
+
+User report (`defence3-scene-2026-12-18T21-31-17-328Z.gz`): units did not use the clouds. The walking jump through a pair was
+JavaScript of the old per-unit movement and went with it. Now a pair is a hardcoded shortcut, a node of the navigation,
+taken where it is faster than the walk and where it is the only way. Structure groups joined through a pair worked; they
+have tests now and no longer make a spike.
+
+**Design** (`wasm/src/cld.rs`; no pass, scan or check added to the simulation thread):
+- *Links.* The last stages of the ground and builder navigation builds (lane job, flownav.js stages 16 and 17) make a
+  small table: per player the stamp and up to 8 portal tiles (4 pairs), the walks between them, and each portal's walk to
+  every atlas block. Its address is one word of the atlas's head (`ATL_LINK`, 0: no clouds, nothing else read). It is made
+  again when a portal is completed, lost or changes hands (`navPortalsChanged`, a flag the next build takes).
+- *Choice.* `via_route` in the movement kernel, on the helpers: at a unit's first look at its order, then only as its steer is
+  made anew. A few vector adds over the 8 portals. State in existing columns (`unit.mvReady`, `unit.mvDest`; the order
+  stays in `unit.nvPK`): no new column. An exit has a cost for going straight back in, so nobody goes to and fro.
+- *Jump.* The occupancy's last job moves the walkers its blocks listed beside their portal to free places beside the
+  partner. No room there: they wait, or change places with one waiting the other way.
+- *Reach.* Orders, worker trips and path previews count the portals (`navReachable`, `cld_joined`).
+- *Drawn.* `pres_fill.rs` places a unit at its exit at once (no segment across the map).
+- Flying units do not use clouds; their descriptions say so.
+- *Resync.* A build's portals and a unit's choice come again alike from a snapshot. A patch's regions, widened by how far a
+  unit can have gone since its difference was seen, go on through the portals (`_snapWidenForAge`, `navPortalEnds`; only as a
+  patch is made). Without it a unit out of a portal nudged one far from every region seen differing, that one stayed
+  different and the guest asked for a second patch (found by `multiplayer-corruption-fuzz`, towerGone).
+
+**Structure groups: 38 -> 14 ms.** Two players, 131,055 structures each in one group chained by all four pairs, a portal lost
+and rebuilt every 40 ticks. The flood was on its lane already. Its commit was not: a JavaScript loop over every member of
+the group (work sites, traps, the page's rows) took ~30 ms on one tick. Now `k_adj_apply` lists the tiles itself (marks
+taken in place, only traps listed as traps), each list is taken whole, and a big group is applied over the (at most four)
+steps before the next post. `k_struct_status_all` (serial) skips four idle rows at a time.
+
+| cloud-portal.bench.cjs, ms a tick | mean | p95 | p99 | max |
+|---|---|---|---|---|
+| structures, before | 7.41 | 10.27 | 36.63 | 38.36 |
+| structures, after | 5.76 | 9.44 | 12.12 | 13.85 |
+| structures, no clouds (before) | 6.58 | 9.89 | 11.51 | 17.85 |
+| units 500k, clouds, before | 86.2 | 94.9 | 96.9 | 97.1 |
+| units 500k, clouds, after | 79.7 | 88.9 | 92.6 | 94.3 |
+| units 500k, no clouds | 72.5 | 81.4 | 84.0 | 100.9 |
+
+New group sizes reach every member 9-11 ticks after a loss or a completion.
+
+**Units: the most the portals take.** 500k max-level units packed round 8 portals, the partners across a 1024 map: ~220
+crossings a second in all, ~28 a portal. At 60k units on a 512 map: ~407 a second, ~51 a portal. Nobody waited for room
+at an exit (`noRoomPerTick` 0): the limit is how fast a crowd walks in. The portals' own functions are ~1.3 of ~720 ms of
+helper time a tick. The rest over the run without clouds is the queue's crowd: 500k units pressing on 8 points. A unit
+held up in such a queue now looks for swaps, pushes and retries on every fourth step only (occupancy 61 -> 53 ms,
+crossings -2 %).
+
+**Chaos and checkerboard, against the last commit** (serial runs; the chaos scene has 16 clouds):
+
+| ms a step | mean | p95 | p99 | max |
+|---|---|---|---|---|
+| chaos 1M / 65k structures, 11 helpers, before | 75.7 | 102.7 | 110.2 | 110.8 |
+| the same, now | 75.4 | 96.4 | 101.6 | 105.4 |
+| checkerboard 500k, 8 helpers, before | 23.2 | 32.9 | 40.1 | 41.4 |
+| the same, now | 23.1 | 33.1 | 41.8 | 47.5 |
+
+The checkerboard's ticks ran back to back, so its background jobs never had a match's idle time, and most of its spikes
+were waits for them (lanes 2 and 15, up to 16 ms). `--pace=50` gives them that time: mean 19.2, those waits gone.
+
+Commands (nothing else running):
+
+```powershell
+node --max-old-space-size=12000 tests/cloud-portal.bench.cjs --mode=structures
+node --max-old-space-size=12000 tests/cloud-portal.bench.cjs --mode=units --units=500000 --ticks=300
+node --max-old-space-size=12000 tests/cloud-portal.bench.cjs --mode=units --units=500000 --ticks=300 --clouds=0
+node --max-old-space-size=8192 tests/checkerboard-tps.bench.cjs --units=500000 --ticks=120 --warmup=10 --helpers=8 --pace=50 --clouds=4 --cross=4000
+node --max-old-space-size=8192 tests/chaos-spikes.bench.cjs --population=524288 --units=1000000 --structures=65536 --map=1024 --ticks=90 --warmup=40 --helpers=11 --dk=1 --kernels --chunk-trace
+```
+
+`--profile` on the cloud benchmark prints the helpers' time by function. `--chunk-trace` on the chaos one prints how long each
+kernel's chunks hold a thread.
+
+Tried, not kept: the slot relayout's move kernel writing a new slot only where it differs (no change; its 2-10 ms a step at
+1M units follows which units it moves, not how many).
+
+Remaining:
+- The choice does not count the queue: a very large army sent through one pair waits its turn there even where walking round
+  would have been sooner for its last units.
+- At 500k units and one base tick a step, a step takes longer than its 50 ms, and the acquisition's commit waits ~10 ms
+  every fourth tick or so, with or without clouds. An order to all 500k at once is one step of ~155 ms, also the same
+  without clouds.
+
+Tests: `cloud-portal-travel` (shortcut, only way, chains, a portal built, lost, builders, 1 and 3 helpers alike, 4 and 16 base
+ticks a step), `cloud-portal-links` (the choice against a brute-force search), `cloud-portal-snapshot` (a resync in
+mid-crossing), `cloud-structure-links` (groups joined and parted), `presentation-worker` (the exit drawn at once).
+
+In Edge with the user's scene: 400 units ordered to and fro between a pair for a minute, hundreds of crossings, no unit
+drawn across the map, no page errors, 20 TPS, 120 FPS, step 2.2 ms mean, 3 ms p95.
+
+Full functional run (`run-full.cjs --functional`): 352 of 352 (the WebAssembly build job run again alone: another process
+was reading its output file as it wrote it). `browser-mp-actions`, failing in the runs of 2026-12-18, passes.

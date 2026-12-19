@@ -250,7 +250,7 @@ function occupancyAudit() {
 }
 function occupancyStats() {
     const O=_occ;if(!O)return null;const counts=new Array(8).fill(0);
-    if(O.stats)for(let i=0;i<O.stats.length;i++)counts[i&7]+=O.stats[i];
+    if(O.stats)for(let i=0;i<O.stats.length;i++)if((i&15)<8)counts[i&7]+=O.stats[i];
     return {planes:O.planes,cellPixels:O.cell/8,gridMiB:O.bits.byteLength/1048576,spawns:O.spawns,rejectedSpawns:O.rejected,relocatedSpawns:O.relocated,
         registered:O.registered,visited:counts[0],attempted:counts[1],moved:counts[2],blockedOrClipped:counts[3],simdGroups:counts[4],overHalo:counts[5],footprintMoves:counts[6],scalarLanes:counts[7]};
 }

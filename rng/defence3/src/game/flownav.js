@@ -44,7 +44,7 @@ const NAV_PROFILE_BUILD = 2, NAV_PROFILES = 3;
 //   nodePart, partComp (component per part), partCluster, compStart /
 //   compParts (a component's parts, by part), adjStart / adjA / adjC (the
 //   exit graph) }
-// The sixteen stages run as one helper chain. Rust sizes and fills the
+// The eighteen stages run as one helper chain. Rust sizes and fills the
 // intermediate arrays in a fixed arena; JavaScript posts it and installs
 // views of the completed header at deterministic simulation steps.
 const NAV_NODES_PER_JOB = 16, NAV_GRAPH_PER_JOB = 256, NAV_LOCAL_PER_JOB = 32, NAV_COST_ROWS = 32;
@@ -113,8 +113,10 @@ function _navBuildBytes(W, H, k, np) {
     for (let span = 1; L < 16;) { span *= 4; L++; if (Math.ceil(cw / span) <= 1 && Math.ceil(ch / span) <= 1) break; }
     const total = np * L, bw = Math.ceil(W / 8), bh = Math.ceil(H / 8), nb = bw * bh, pool = k * L * 16, nj = np * L;
     const r = n => Math.ceil(Math.max(1, n) / 64) * 64 + 64;
+    // (The cloud portals' links for every player having them: cld.rs.)
+    const links = r(4 * NAV_PORTALS) + r(4 * (32 + 16 * 128)) + r(16 * 16 * k);
     // Header and the hierarchy's temporary arrays (released between stages).
-    return NAV_BUILD_HEADER_BYTES + r(np * (36 + 10 * L)) + r(68) + 3 * r(T) + r(2 * T) + r(4 * nc) + r(4 * nc * NM) + r(16 * nc)
+    return NAV_BUILD_HEADER_BYTES + links + r(np * (36 + 10 * L)) + r(68) + 3 * r(T) + r(2 * T) + r(4 * nc) + r(4 * nc * NM) + r(16 * nc)
         + r(4 * (nc + 1)) + 3 * r(4 * k) + r(2 * k * CC)
         + r(4 * (nc + 1)) + 2 * r(4 * np) + r(4 * k) + r(4 * (np + 1)) + r(4 * np)
         + r(4 * (k + 1)) + 2 * r(4 * k * NM) + r(4 * Math.ceil(k / 8))
@@ -204,7 +206,7 @@ const NAVH = { K:0, NP:1, E:2, TOTAL:3, L:4, POOL:5, NJ:6, NCOMP:7, TOP:8, CAP:9
     WALL:16, COST:17, H:18, PARTL:19, PARTN:20, NS:21, NSC:22, NODEBASE:23, NODETILE:24, NODEPAIR:25, FIELDS:26,
     ADJN:27, ADJS:28, ADJA:29, ADJC:30, ADJMAX:31, PARTB:32, PCLU:33, NPART:34, PCOMP:35, CSTART:36, CPARTS:37,
     BM:38, BC:39, CB:40, CN:41, PSX:42, PSY:43, PSN:44, CIP:45, ANC:46, CIN:47, DN:48, DNO:49, DIDX:50,
-    DNODES:51, RCO:52, RC:53, JOBS:54, CO:55, CT:56, CLEAR:57, ATLH:58 };
+    DNODES:51, RCO:52, RC:53, JOBS:54, CO:55, CT:56, CLEAR:57, ATLH:58, CRAW:59, LINK:60 };
 // Two immutable binding records per profile (installed/next). Sharing a
 // build must not overwrite another profile's version. Reserved once with
 // the arena, eliminating the last small allocation at every bind/install.
@@ -238,9 +240,12 @@ function navBuildStart(profile, wallLive, withCosts, W, H, useSlot = true, capac
     const wall = put(NAVH.WALL, Uint8Array, W * H);
     wall.set(wallLive.length === W * H ? wallLive : wallLive.subarray(0, W * H));
     if (withCosts) { put(NAVH.COST, Uint8Array, W * H); put(NAVH.H, Uint8Array, W * H); }
+    // (The cloud portals working now, its links' (wasm/src/cld.rs); none: no links, their stages left out.)
+    const portals = profile === NAV_PROFILE_AIR ? null : _navPortalsNow();
+    if (portals) put(NAVH.CRAW, Int32Array, NAV_PORTALS).set(portals);
     put(NAVH.PARTL, Uint16Array, W * H); put(NAVH.PARTN, Int32Array, nc);
     put(NAVH.NS, Int32Array, nc * NM); put(NAVH.NSC, Int32Array, nc * 4);
-    return { profile, C, cw, ch, nc, W, H, NM, arena, hdr, slot, wall, withCosts };
+    return { profile, C, cw, ch, nc, W, H, NM, arena, hdr, slot, wall, withCosts, portals: !!portals };
 }
 
 // All stages use the arena address carried in their immutable parameters,
@@ -253,9 +258,9 @@ const _navChainArrays = [
     [26,24,23,25,17,27,28,29,30,31], [16,19,20], null,
     [16,19,32,38,39,40,41,42,43,44], null,
     [28,29,30,34,46,45,47,50,51,49,48,52,53,54], null,
-    [38,39,40,41,55,56], null
+    [38,39,40,41,55,56], null, null, null
 ];
-const _navChainGlue = {3:1, 6:2, 9:3, 11:4, 13:5, 15:6};
+const _navChainGlue = {3:1, 6:2, 9:3, 11:4, 13:5, 15:6, 16:7};
 let _navChainHdr = null, _navChainAddr = -1;
 function _navRust(offsets, h, base) {
     const I = _simWasmArgI;
@@ -278,6 +283,7 @@ SIM_KERNELS[SIM_KERNEL_NAV_CHAIN] = function (R, P, chunk) {
         F[6] = P[7]; F[7] = P[11]; F[8] = P[23]; F[9] = NAV_GRAPH_PER_JOB;
         X.k_navg(_simWasmArgsW, 0); return;
     }
+    if (stage === 17) { I[SIM_RUST_W0] = I[SIM_RUST_W0 + 1] = _simWEnc(base); X.k_nav_link(_simWasmArgsW, chunk); return; }
     const count = h[NAVH.K];
     F[8] = count; F[9] = h[NAVH.B]; F[10] = h[NAVH.E];
     if (stage === 4) {
@@ -342,7 +348,7 @@ function navBuildChain(b, background = true) {
         && _navOnHeap(q.wall) && _navOnHeap(q.nodeBase) && _navOnHeap(q.nodeTile) && _navOnHeap(q.fields) ? q : null;
     const rows = b.withCosts ? Math.ceil(b.H / NAV_COST_ROWS) : 0, blocks = Math.ceil(b.nc / NAV_ATLAS_CLUSTERS_PER_JOB);
     const counts = [rows, rows, Math.ceil(b.nc / NAV_NODES_PER_JOB), 1, groups, groups, 1, groups,
-        Math.ceil(b.nc / NAV_PARTS_PER_JOB), 1, blocks, 1, groups, 1, blocks, 1];
+        Math.ceil(b.nc / NAV_PARTS_PER_JOB), 1, blocks, 1, groups, 1, blocks, 1, b.portals ? 1 : 0, b.portals ? NAV_PORTALS / 8 : 0];
     const stages = [];
     for (let stage = 0; stage < counts.length; stage++) {
         const P = background ? simParallelStageParams(lane, stage) : _simParams;
@@ -359,7 +365,7 @@ function navBuildFinish(b) {
     if (h[NAVH.FULL]) throw _NAV_SLOT_FULL;
     const view = (o, T, n) => simHeapView(b.arena, T, h[o], Math.max(1, n));
     const {W,H,C,cw,ch,nc,profile,slot,arena} = b, k = h[NAVH.K], np = h[NAVH.NP], ncomp = h[NAVH.NCOMP];
-    const nav = {profile,C,cs:31-Math.clz32(C),cw,ch,nc,W,H,k,slot,arena,wall:b.wall,
+    const nav = {portals:h[NAVH.CRAW] ? view(NAVH.CRAW,Int32Array,NAV_PORTALS) : null,profile,C,cs:31-Math.clz32(C),cw,ch,nc,W,H,k,slot,arena,wall:b.wall,
         cost:h[NAVH.COST] ? view(NAVH.COST,Uint8Array,W*H) : null,
         nodeBase:view(NAVH.NODEBASE,Int32Array,nc+1),nodeTile:view(NAVH.NODETILE,Int32Array,k),nodePair:view(NAVH.NODEPAIR,Int32Array,k),
         fields:view(NAVH.FIELDS,Uint16Array,k*C*C),adjStart:view(NAVH.ADJS,Int32Array,k+1),adjA:view(NAVH.ADJA,Int32Array,h[NAVH.E]),adjC:view(NAVH.ADJC,Int32Array,h[NAVH.E]),B:h[NAVH.B],
@@ -517,6 +523,7 @@ function _navPublishBody(nav, fromJob) {
     nav.version = _navVersion;
     const p = nav.profile;
     _navBindBuild('nav.', nav);
+    _navPortalsOld[p] = _navPortalsDiffer(nav) ? 1 : 0; _navPortalsVer++;
     // (The build it replaced, and its job's own arrays: given back later.)
     _navSweep();
     // (Components changed: substitutes asked for again.)
@@ -590,6 +597,7 @@ function navReset() {
     // (The class walls made again from the grid as it is now: a restore.)
     _navClassWall.fill(null); _navClassGrid = null;
     _navSubReset();
+    _navPortalsDirty = true; _navPortalsOld.fill(0);
     // (Build versions start again: the movement kernel's shared looks go.)
     if (typeof simMoveLookCacheClear === 'function') simMoveLookCacheClear();
 }
@@ -628,8 +636,13 @@ function _navUnitComp(profile, t) {
 }
 // Whether a unit at tile `from` can get to the open tile `to`. O(1). (On
 // a wall tile: when any open side neighbour can, the one it steps out to,
-// _simWallStepOut.)
-function navReachable(profile, from, to) {
+// _simWallStepOut. A player's cloud portals join components: for its units.)
+function navReachable(profile, from, to, owner = -1) {
+    if (_navOnFoot(profile, from, to)) return true;
+    const link = owner >= 0 ? navPortalLinks(profile) : 0;
+    return link !== 0 && _simWasmX.cld_joined(link, owner, _navUnitComp(profile, from), navCompOf(profile, to)) === 1;
+}
+function _navOnFoot(profile, from, to) {
     const ct = navCompOf(profile, to);
     if (ct < 0) return false;
     const c = navCompOf(profile, from), nav = _nav[profile];
@@ -649,7 +662,7 @@ function navPathReach(u, sx, sy, tx, ty, previous = null) {
     const to = navApproachTile(profile, ty * GRID_W + tx);
     if (to < 0) return null;
     const from = (sx >= 0 && sy >= 0 && sx < GRID_W && sy < GRID_H) ? sy * GRID_W + sx : Math.floor(u.y / TILE) * GRID_W + Math.floor(u.x / TILE);
-    if (!navReachable(profile, from, to)) return null;
+    if (!navReachable(profile, from, to, u.owner | 0)) return null;
     const oldNode = previous?.length === 1 ? previous[0] : null;
     const gx = to % GRID_W;
     const node = navNode(profile, gx, (to - gx) / GRID_W, oldNode);
@@ -900,6 +913,68 @@ let _navJob = null;
 // one being made, else the installed one). (The air's never change.)
 // (In the wasm heap once it is up: the tile changes' kernel keeps them, see navTileTables.)
 let _navDiff = new Int32Array(NAV_PROFILES);
+// ---- Cloud portals (wasm/src/cld.rs) ----
+// The working portals are part of what a build is made from, as its walls: 16 players x 8 tiles (pair * 2 + end, -1
+// none). One finished or lost sets a flag (navPortalsChanged); the next tick lists them again and a build whose list is
+// another is stale, as by a changed wall: the next one, made on the background lane, has the new links.
+const NAV_PORTALS = 128;
+let _navPortals = null, _navPortalsN = 0, _navPortalsDirty = true, _navPortalsFixed, _navPortalsVer = 0;
+const _navPortalsOld = new Uint8Array(NAV_PROFILES), _navPortalsP = new Float64Array(2);
+function navPortalsChanged() { _navPortalsDirty = true; }
+function _navPortalsResolve() {
+    _navPortalsDirty = false;
+    if (typeof _cloudTablesCurrent !== 'function' || typeof _ST === 'undefined' || !_ST.code || _ST.n !== GRID_W * GRID_H || _simWasmX === null) { _navPortalsN = 0; return; }
+    if (!_cloudTablesCurrent()) { _rebuildCloudTileCache(); _navPortalsDirty = false; }
+    _navPortalsN = 0;
+    if (_cloudTileN > 0) {
+        if (!_navPortals || !simHeapHas(_navPortals)) _navPortals = simHeapArray(Int32Array, NAV_PORTALS);
+        if (!simHeapHas(_ST.code)) structTablesRehome();
+        _navPortalsP[0] = _cloudTileN; _navPortalsP[1] = _stationaryTypes.length;
+        simRustDirect('k_cld_portals', [_cloudTileList, _ST.code, _ST.brain, _ST.own, _ST.uc, findNearestWalkableClouds(), _navPortals], _navPortalsP);
+        for (let i = 0; i < NAV_PORTALS; i++) if (_navPortals[i] >= 0) _navPortalsN++;
+    }
+    for (let p = 0; p < NAV_PROFILES; p++) _navPortalsOld[p] = _nav[p] && p !== NAV_PROFILE_AIR && _navPortalsDiffer(_nav[p]) ? 1 : 0;
+}
+// The list a build starting now is made with (null: no working pair); a restore gives its snapshot's.
+function _navPortalsNow() {
+    if (_navPortalsFixed !== undefined) return _navPortalsFixed;
+    if (_navPortalsDirty) _navPortalsResolve();
+    return _navPortalsN > 0 ? _navPortals : null;
+}
+function _navPortalsFor(list) { _navPortalsFixed = Array.isArray(list) && list.length === NAV_PORTALS ? Int32Array.from(list) : null; }
+function _navPortalsDiffer(nav) {
+    if (nav.profile === NAV_PROFILE_AIR) return false;
+    const a = nav.portals, b = _navPortalsNow();
+    if (!a || !b) return !!a !== !!b;
+    for (let i = 0; i < NAV_PORTALS; i++) if (a[i] !== b[i]) return true;
+    return false;
+}
+// The installed builds' portals with their partners, [tile, partner's tile] each way (the snapshot's patches).
+function navPortalEnds() {
+    const out = [], seen = new Set();
+    for (const nav of _nav) if (nav && nav.portals) for (let i = 0; i < NAV_PORTALS; i++) {
+        const a = nav.portals[i], b = nav.portals[i ^ 1], k = a * GRID_W * GRID_H + b;
+        if (a >= 0 && b >= 0 && !seen.has(k)) { seen.add(k); out.push([a, b]); }
+    }
+    return out;
+}
+// The links of profile p's build (the atlas's word; 0: no working pair).
+function navPortalLinks(p) { const nav = _nav[p], h = nav && nav.atlas ? nav.atlas.header : null; return h ? h[21] : 0; }
+// The occupancy blocks round the portals (cld.blk: the movement's portal job, mv.rs mv_portals), made again with a new
+// build's: whether there are any.
+let _navBlk = null, _navBlkMark = null, _navBlkVer = -1, _navBlkN = 0;
+const _navBlkP = new Float64Array(4);
+function navPortalBlocks(bw, bh, tiles) {
+    if (_navBlkVer === _navPortalsVer && _navBlkP[2] === bw && _navBlkP[3] === bh && (_navBlkN === 0 || simHeapHas(_navBlk))) return _navBlkN > 0;
+    _navBlkVer = _navPortalsVer; _navBlkP[0] = GRID_W; _navBlkP[1] = tiles; _navBlkP[2] = bw; _navBlkP[3] = bh; _navBlkN = 0;
+    const g = _nav[NAV_PROFILE_GROUND], b = _nav[NAV_PROFILE_BUILD], A = g && navPortalLinks(0) ? g.portals : null, B = b && navPortalLinks(2) ? b.portals : null;
+    if (!A && !B) return false;
+    if (!_navBlk || _navBlk.length < bw * bh + 1 || !simHeapHas(_navBlk)) { _navBlk = simHeapArray(Int32Array, bw * bh + 1); _navBlkMark = simHeapArray(Uint8Array, bw * bh); }
+    simRustDirect('k_cld_blocks', [A, B, _navBlk, _navBlkMark], _navBlkP);
+    simParallelBind('cld.blk', _navBlk);
+    _navBlkN = _navBlk[0];
+    return _navBlkN > 0;
+}
 // The profile the last job built (the next is looked for after it).
 let _navLastJobProfile = -1;
 function _navNewestWalls(p) { return _navJob && _navJob.profile === p && _navJob.b ? _navJob.b.wall : (_nav[p] ? _nav[p].wall : null); }
@@ -942,6 +1017,7 @@ function navTileTablesRedo() {
 }
 function navTick() {
     _navFreeTick();
+    if (_navPortalsDirty) _navPortalsResolve();
     // (The map's first builds at its first tick, not at the first order:
     // on a big map that build takes long.)
     // (Every profile in use, not only the ground's: the worker kernel sets ways on
@@ -954,7 +1030,7 @@ function navTick() {
         let p = -1;
         for (let k = 1; k <= NAV_PROFILES && p < 0; k++) {
             const q = (_navLastJobProfile + k + NAV_PROFILES) % NAV_PROFILES;
-            if (q !== NAV_PROFILE_AIR && _nav[q] && _navDiff[q] > 0 && _navSlots.capped[q] !== _navDiff[q]) p = q;
+            if (q !== NAV_PROFILE_AIR && _nav[q] && (_navDiff[q] > 0 || _navPortalsOld[q]) && _navSlots.capped[q] !== _navDiff[q]) p = q;
         }
         if (p < 0) return;
         _navLastJobProfile = p;
@@ -1029,11 +1105,14 @@ function navSnapshotState() {
         if (!b || p === NAV_PROFILE_AIR) continue;
         const live = navWallTable(p);
         if (!live || live.length !== b.wall.length) return null;
-        profiles.push({ p, built: diff(b.wall, live), seq: b.seq | 0 });
+        const e = { p, built: diff(b.wall, live), seq: b.seq | 0 };
+        if (b.portals) e.cl = Array.from(b.portals);
+        profiles.push(e);
     }
     const J = _navJob && _navJob.b ? _navJob : null, g = profiles[0];
+    const jp = J ? (J.b.portals && J.b.hdr ? simHeapView(J.b.arena, Int32Array, J.b.hdr[NAVH.CRAW], NAV_PORTALS) : J.b.portals || null) : null;
     return { built: g.built, seq: g.seq, profiles, last: _navLastJobProfile, inst: _navSlots.lastInstall, capped: _navSlots.capped.slice(),
-        job: J ? { chain: 1, profile: J.profile, start: J.start, step: J.step, si: J.si, calls: J.calls, nextAt: J.nextAt, gap: J.gap, walls: diff(J.b.wall, navWallTable(J.profile)) } : null };
+        job: J ? { chain: 1, profile: J.profile, start: J.start, step: J.step, si: J.si, calls: J.calls, nextAt: J.nextAt, gap: J.gap, walls: diff(J.b.wall, navWallTable(J.profile)), ...(jp ? { cl: Array.from(jp) } : null) } : null };
 }
 // After a restore (the live walls restored): the same builds again. A build
 // is made from its walls alone (its costs, parts, fields and atlas follow
@@ -1046,7 +1125,7 @@ function _navKept(kept, p, wall) {
     if (!b || !b.slot || b.W !== GRID_W || b.H !== GRID_H || !b.wall || b.wall.length !== wall.length || !!b.cost !== (p !== NAV_PROFILE_AIR)) return null;
     let different = typeof simParallelDiffCount === 'function' ? simParallelDiffCount(b.wall, wall) : null;
     if (different === null) { different = 0; for (let i = 0; !different && i < wall.length; i++) if (b.wall[i] !== wall[i]) different = 1; }
-    return different ? null : b;
+    return different || _navPortalsDiffer(b) ? null : b;
 }
 function navRestoreState(st) {
     const kept = _nav.slice();
@@ -1058,7 +1137,9 @@ function navRestoreState(st) {
         const p = e.p | 0;
         if (p === NAV_PROFILE_AIR || p < 0 || p >= NAV_PROFILES) continue;
         const wall = walls(navWallTable(p), e.built);
-        navPublish(_navKept(kept, p, wall) || _navShareBuild(p, wall) || navBuild(p, wall, true, GRID_W, GRID_H));
+        _navPortalsFor(e.cl || null);
+        try { navPublish(_navKept(kept, p, wall) || _navShareBuild(p, wall) || navBuild(p, wall, true, GRID_W, GRID_H)); }
+        finally { _navPortalsFixed = undefined; }
         if (e.seq > 0) _nav[p].seq = _navSeq[p] = e.seq | 0;
     }
     // (The air one too, as the match's first tick made it: flyers' routes
@@ -1078,7 +1159,9 @@ function navRestoreState(st) {
             // (As on the snapshot's peer: a build too big for its slot dropped there too.)
             try {
                 J.shared = _navShareBuild(p, wall);
-                J.b = J.shared || navBuildStart(p, wall, p !== NAV_PROFILE_AIR, GRID_W, GRID_H);
+                _navPortalsFor(st.job.cl || null);
+                try { J.b = J.shared || navBuildStart(p, wall, p !== NAV_PROFILE_AIR, GRID_W, GRID_H); }
+                finally { _navPortalsFixed = undefined; }
                 if (!J.shared) navBuildChain(J.b);
                 if (st.job.chain === 1 && Number.isFinite(st.job.si)) {
                     // (By stages: those the snapshot's peer ran, at once.)

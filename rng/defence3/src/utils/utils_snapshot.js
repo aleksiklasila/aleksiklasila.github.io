@@ -1750,10 +1750,22 @@ function _snapWidenForAge(only) {
     if (!(extra > 0)) return only;
     const rw = Math.ceil(GRID_W / SNAP_REGION_TILES), rh = Math.ceil(GRID_H / SNAP_REGION_TILES);
     const regions = new Set();
-    for (const r of only.regions) {
-        const ry = Math.floor(r / 1024), rx = r - ry * 1024;
-        for (let y = Math.max(0, ry - extra), y1 = Math.min(rh - 1, ry + extra); y <= y1; y++)
-            for (let x = Math.max(0, rx - extra), x1 = Math.min(rw - 1, rx + extra); x <= x1; x++) regions.add(y * 1024 + x);
+    const box = (rx, ry, n) => {
+        for (let y = Math.max(0, ry - n), y1 = Math.min(rh - 1, ry + n); y <= y1; y++)
+            for (let x = Math.max(0, rx - n), x1 = Math.min(rw - 1, rx + n); x <= x1; x++) regions.add(y * 1024 + x);
+    };
+    for (const r of only.regions) { const ry = Math.floor(r / 1024); box(r - ry * 1024, ry, extra); }
+    // (On through the cloud portals: what is left of the reach at one goes on from its partner, at least the 2 regions an
+    // exit's place can be off. Before: a unit out of a cloud nudged one at the other end, the repair left that one as
+    // it was and was asked for again: multiplayer-corruption-fuzz towerGone.)
+    const ends = typeof navPortalEnds === 'function' ? navPortalEnds() : [];
+    if (ends.length) {
+        const at = t => [Math.floor(t % GRID_W / SNAP_REGION_TILES), Math.floor(Math.floor(t / GRID_W) / SNAP_REGION_TILES)];
+        const P = ends.map(([a, b]) => ({ a: at(a), b: at(b), left: -1 }));
+        const reach = (q, x, y, n) => { const l = n - Math.max(Math.abs(q.a[0] - x), Math.abs(q.a[1] - y)); if (l > q.left) { q.left = l; return true; } return false; };
+        for (const r of only.regions) { const ry = Math.floor(r / 1024), rx = r - ry * 1024; for (const q of P) reach(q, rx, ry, extra); }
+        for (let more = true; more;) { more = false; for (const q of P) if (q.left > 0) for (const o of P) if (reach(o, q.b[0], q.b[1], q.left)) more = true; }
+        for (const q of P) if (q.left >= 0) box(q.b[0], q.b[1], Math.max(2, q.left));
     }
     return { ...only, regions };
 }

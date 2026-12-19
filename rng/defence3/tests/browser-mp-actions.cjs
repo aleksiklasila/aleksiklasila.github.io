@@ -103,8 +103,8 @@ const pass = (name, page, extra) => { results.push({ name, page, ok: true, ...ex
     const waitR = async (p, owner, stats) => { const t0 = Date.now(); while (Date.now() - t0 < 180000) { const ok = await p.evaluate(([o, stats]) => { const lv = Math.min(...stats.map(s => getPlayerResearchLevel(o, s.kind, s.key, s.statKey))); return researchBuyPlan(o, stats, lv + 1, getPlayerResearchPoints(o)).bought > 0; }, [owner, stats]); if (ok) return Date.now() - t0; await p.waitForTimeout(500); }
         console.log('no R', p.__name, JSON.stringify(await p.evaluate(o => ({ o, tick: currentTick, R: getPlayerResearchPoints(o), energy: players[o] && players[o].energy,
             labs: collectorSpawners.filter(s => s && s.type === 'research' && s.owner === o).map(s => ({ on: s.autoResearchEnabled, uc: s.underConstruction, e: s.energy, q: s.queueEnabled })),
-            researchers: units.filter(u => u && u.owner === o && /research/.test(u.type)).length,
-            types: [...new Set(units.filter(u => u && u.owner === o).map(u => u.type))] }), owner)));
+            researchers: units.filter(u => u && !u.dead && u.owner === o && u.workerType === 'researcher').length,
+            types: [...new Set(units.filter(u => u && u.owner === o).map(u => u.unitType))] }), owner)));
         return -1; };
     const buyPlan = async (p, owner, stats, to) => { await waitR(p, owner, stats);
         return p.evaluate(([o, stats, to]) => { const pl = researchBuyPlan(o, stats, to, getPlayerResearchPoints(o)); return { want: pl.levels.length ? Math.min(...pl.levels) : 0, R: Math.floor(getPlayerResearchPoints(o)) }; }, [owner, stats, to]); };

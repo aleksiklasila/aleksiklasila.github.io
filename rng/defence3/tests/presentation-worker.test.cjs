@@ -46,6 +46,13 @@ rel(messages[2]);tick(6);
 frame=V(messages.at(-1));
 assert.equal(frame.id[1],99);assert.equal(frame.type[1],2);
 assert.deepEqual(Array.from(frame.order.subarray(0,4),s=>frame.id[s]),[10,12,13,99]);
+// Out of a cloud portal (mv.rs mv_portals: its last position its position, far from where it was drawn): drawn there at
+// once, standing, never a way across the map.
+rel(messages.at(-1));
+c.C.x[0]=c.C.prevX[0]=8*4000;
+tick(7);
+frame=V(messages.at(-1));
+assert.equal(frame.x[0],4000);assert.equal(frame.px[0],4000,'no segment from the portal it went in by');
 // A delayed buffer return from a terminated reader cannot free this reader's
 // identically numbered buffer (which may still be in use on the page).
 vm.runInContext('var foreign=new SharedArrayBuffer(12);var trailer=new DataView(foreign);trailer.setInt32(0,6,true);trailer.setInt32(4,1,true);trailer.setInt32(8,PRESENT_MAGIC,true);',c);

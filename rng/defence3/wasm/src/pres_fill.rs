@@ -424,6 +424,8 @@ unsafe fn select(k: &K, f: Tab, pf: Tab, c: Tab, m: Tab, t: Tab, al: *mut i32, c
 // A fill's slots and tables, for its passes.
 #[derive(Clone, Copy)]
 struct Fl { f: Tab, c: Tab, m: Tab, t: Tab, al: *mut i32, na: usize, fid: *mut i32, es: *mut u8, mx: SP, my: SP, n: usize, s0: usize, s1: usize, stamped: bool, has_cm: bool }
+const JUMP_MIN: f64 = 96.0;
+const JUMP_FAR: f64 = 384.0;
 // Motion, smoothed for the eye: each unit drawn moving from where it was
 // drawn last toward visFollow of the way to the simulation's place (the
 // rest of the way at most VIS_LAG behind); new to its slot or hidden by
@@ -444,9 +446,12 @@ unsafe fn p_motion(k: &K, x: Fl) {
             let (x, y) = (pos(mx, s), pos(my, s));
             let (ox, oy) = (*vx_.add(s), *vy_.add(s));
             let gap = (x as f64 - ox as f64).abs() + (y as f64 - oy as f64).abs();
-            if *vi.add(s) != id || h > 0 {
-                *dpx.add(s) = if h > 0 { x } else { pos(mpx, s) };
-                *dpy.add(s) = if h > 0 { y } else { pos(mpy, s) };
+            // (Out of a cloud portal, mv.rs mv_portals: far from where it was drawn, its step no way at all (its last
+            // position its position), or further than any walk between two fills: it stands there, not drawn across the map.)
+            let jumped = gap > JUMP_MIN && (gap > JUMP_FAR || (pos(mpx, s) == x && pos(mpy, s) == y));
+            if *vi.add(s) != id || h > 0 || jumped {
+                *dpx.add(s) = if h > 0 || jumped { x } else { pos(mpx, s) };
+                *dpy.add(s) = if h > 0 || jumped { y } else { pos(mpy, s) };
                 *dx.add(s) = x; *dy.add(s) = y; *vx_.add(s) = x; *vy_.add(s) = y; *vi.add(s) = id; *es.add(s) &= !1; continue;
             }
             if gap < VIS_REST { *dpx.add(s) = x; *dpy.add(s) = y; *dx.add(s) = x; *dy.add(s) = y; *vx_.add(s) = x; *vy_.add(s) = y; *es.add(s) &= !1; continue; }

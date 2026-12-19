@@ -145,7 +145,7 @@ function pendingPathUpgradeUnits(us) {
 // k_pp_due's arguments (see its comment): the arrays, the parameters, the
 // per-profile navigation table (encoded addresses), the scratch (heap; sized
 // by the units waiting, a power of two).
-const _ppA = new Array(55).fill(null), _ppP = new Float64Array(27), _ppPtrs = new Float64Array(4);
+const _ppA = new Array(58).fill(null), _ppP = new Float64Array(27), _ppPtrs = new Float64Array(4);
 let _ppHdr = null, _ppTab = null, _ppL = null, _ppKa = null, _ppKb = null, _ppVa = null, _ppVb = null, _ppKeys = null;
 function _ppGrow(a, T, n) {
     if (a && a.length >= n && simHeapHas(a)) return a;
@@ -177,6 +177,7 @@ function _ppRun(mode, n, list) {
         const ptrs = _ppPtrs;
         ptrs[0] = _simHeapPtrOf(w); ptrs[1] = nav && nav.partL ? _simHeapPtrOf(nav.partL) : 0; ptrs[2] = nav && nav.partL ? _simHeapPtrOf(nav.partBase) : 0; ptrs[3] = nav && nav.partL ? _simHeapPtrOf(nav.partComp) : 0;
         for (let j = 0; j < 4; j++) { if (!(ptrs[j] >= 0)) throw new Error('k_pp_due: profile ' + p + ' navigation array ' + j + ' not in the wasm heap' + (typeof simHeapStats === 'function' ? ' (heap ' + JSON.stringify(simHeapStats()) + ', grid ' + GRID_W + 'x' + GRID_H + ')' : '')); _ppTab[o + j] = _simWEnc(ptrs[j]); }
+        A[55 + p] = nav && nav.atlas ? nav.atlas.header : null;
         P[16 + p] = nav ? nav.seq | 0 : 0; P[19 + p] = nav ? nav.cs : 0; P[22 + p] = nav ? nav.cw : 0;
     }
     const room = Math.max(1, mode === 0 ? _ppCount : n);
@@ -499,7 +500,7 @@ function cloudPairAdjacencyDirty(t) {
 }
 // A restore: the cloud tables made again from the towers as restored (the set held
 // the objects of before, the live towers missing: a placement check differed).
-function cloudTowersReset() { _cloudTileCacheList = null; _cloudTileCacheVer = -1; _cloudSet.clear(); }
+function cloudTowersReset() { _cloudTileCacheList = null; _cloudTileCacheVer = -1; _cloudSet.clear(); if (typeof navPortalsChanged === 'function') navPortalsChanged(); }
 // (From the tile table: a tower's tile (code 0x22) whose type is a cloud's (brain's low word - 1, as
 // findNearestWalkable reads it), the row's object made for those only. A walk of the towers list made every
 // tower's row object: ~87 ms at 10k towers after a restore, 2026-12-04.)
@@ -541,6 +542,7 @@ function _cloudTablesMake() {
     for (const key of m.keys()) CL[ci++] = key;
     _cloudTileN = ci;
     _cloudTileCacheVer = _cloudTowersVersion(); _cloudTileCacheList = towers;
+    if (typeof navPortalsChanged === 'function') navPortalsChanged();
 }
 // Whether the cloud tables are those of the towers list as it is: they hold
 // only which towers are clouds and where (energy and construction are read
@@ -682,6 +684,39 @@ function getUnitOrderDestinationCode(u) {
 // each, ~256 units: up to ~8 ms of the simulation thread). Never simulation input.
 const UNIT_DISPLAY_PATH = 64;
 const _displayPaths = new WeakMap();
+// The way shown when it goes by cloud portals: to the tile beside the first, across, and on from beside its partner
+// (as the units choose: cld.rs). null: on foot.
+function _displayPortalPath(prof, owner, gx, gy, end) {
+    const link = navPortalLinks(prof), nav = _nav[prof], W = GRID_W;
+    if (!link || !nav.portals) return null;
+    const beside = (p, t) => {
+        let best = -1, bd = Infinity;
+        for (const d of [-W, W, -1, 1]) {
+            const n = p + d;
+            if (n < 0 || n >= W * GRID_H || (Math.abs(d) === 1 && ((n / W) | 0) !== ((p / W) | 0)) || navCompOf(prof, n) < 0 || navCompOf(prof, n) !== navCompOf(prof, t)) continue;
+            const q = Math.abs(n % W - t % W) + Math.abs(((n / W) | 0) - ((t / W) | 0));
+            if (q < bd) { bd = q; best = n; }
+        }
+        return best;
+    };
+    const path = [];
+    let t = gy * W + gx, out = -1;
+    for (let hop = 0; hop < 8; hop++) {
+        const a = _simWasmX.cld_choice(link, owner, t, end, out + 1);
+        if (a < 0) break;
+        const from = nav.portals[owner * 8 + a], to = nav.portals[owner * 8 + (a ^ 1)], s = beside(from, t);
+        if (s < 0) break;
+        path.push(...(navPath(prof, t % W, (t / W) | 0, s, UNIT_DISPLAY_PATH) || []), { x: from % W, y: (from / W) | 0 }, { x: to % W, y: (to / W) | 0 });
+        // (Out on its destination's side, else where the next portal is.)
+        let o = beside(to, end);
+        for (const d of [-W, W, -1, 1]) if (o < 0 && navCompOf(prof, to + d) >= 0 && _simWasmX.cld_choice(link, owner, to + d, end, (a ^ 1) + 1) >= 0) o = to + d;
+        if (o < 0) break;
+        t = o; out = a ^ 1;
+    }
+    if (!path.length) return null;
+    path.push(...(navPath(prof, t % W, (t / W) | 0, end, UNIT_DISPLAY_PATH) || []));
+    return path;
+}
 function unitDisplayPath(u) {
     let p = u && u.path;
     if (p && p.length) return p;
@@ -691,7 +726,7 @@ function unitDisplayPath(u) {
         const prof = navProfileOf(u), gx = Math.floor(u.x / TILE), gy = Math.floor(u.y / TILE), end = u._routeEnd;
         const nav = _nav[prof], ver = nav ? nav.version | 0 : -1, tile = gy * GRID_W + gx;
         if (c && c.tile === tile && c.end === end && c.ver === ver && c.prof === prof) return c.path;
-        let path = navPath(prof, gx, gy, end, UNIT_DISPLAY_PATH) || [];
+        let path = _displayPortalPath(prof, u.owner | 0, gx, gy, end) || navPath(prof, gx, gy, end, UNIT_DISPLAY_PATH) || [];
         path.push({ x: end % GRID_W, y: (end / GRID_W) | 0 });
         if (c) { c.tile = tile; c.end = end; c.ver = ver; c.prof = prof; c.path = path; }
         else _displayPaths.set(u, { tile, end, ver, prof, path });

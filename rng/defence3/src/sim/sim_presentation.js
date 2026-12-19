@@ -138,7 +138,7 @@ function simPresentationStart() {
     simPresentationStop();
     if (!SIM_PAR_SHARED || typeof Worker !== 'function') return false;
     const base = self.SIM_WORKER_BASE || location.href;
-    const worker = new Worker(new URL('presentation_worker.js?v=20261218-newgame2' + (self.SIM_NO_PRESENT ? '&present=0' : '') + (self.SIM_PRES_HELPERS >= 0 ? '&ph=' + self.SIM_PRES_HELPERS : ''), base).href);
+    const worker = new Worker(new URL('presentation_worker.js?v=20261219-clouds' + (self.SIM_NO_PRESENT ? '&present=0' : '') + (self.SIM_PRES_HELPERS >= 0 ? '&ph=' + self.SIM_PRES_HELPERS : ''), base).href);
     const p = _simPresentation = { worker, epoch:_simEpoch, generation:++_simPresentationGeneration,
         timer:0, job:null, meta:null, projectileJob:null, projectileAt:0,
         structures:null, cells:null, columns:null, sourceBuffer:null, strings:0, revision:0 };
@@ -337,6 +337,13 @@ function simPresentTileDirty(gx, gy) {
     if (_simDirtyMark[t]) return;
     _simDirtyMark[t] = 1; _simDirtyList[_simDirtyN++] = t;
 }
+// For a kernel marking them itself (ord.rs k_adj_apply): the marks (null: nothing shown), and its list of those it marked.
+function simPresentDirtyMarks() {
+    if (!_simPresentation) return null;
+    if (!_simDirtyMark || _simDirtyMark.length !== GRID_W * GRID_H || !simHeapHas(_simDirtyMark)) _simDirtyHeap();
+    return _simDirtyMark;
+}
+function simPresentDirtyMarked(list) { _simDirtyList.set(list, _simDirtyN); _simDirtyN += list.length; }
 // A rally order's building (main.js _rallySetTiles): its rally cells of the
 // shown table (and the one being filled) written at once, its row not rewritten
 // (a bulk rally of 250k buildings as dirty tiles: a full row each, ~0.5 s).

@@ -800,7 +800,18 @@ unsafe fn struct_status_rows(n: usize, dk: i32, scale: f64, nown: i32, stt: *mut
     const UNSET: i32 = i32::MIN;
     let iz = |v: i32| if v == UNSET { 0 } else { v };
     let fz = |v: f32| if v != v { 0.0f32 } else { v };
-    for r in 0..n {
+    let zero = i32x4_splat(0);
+    let v = |p: *mut i32, r: usize| v128_load(p.add(r) as *const v128);
+    let mut q = 0usize;
+    while q < n {
+        // (Four rows a look: nearly all have no timer running and energy left (its sign and zero: an unset one, NaN, too).)
+        if q + 4 <= n {
+            let m = i32x4_max(i32x4_max(i32x4_max(v(burn, q), v(pois, q)), i32x4_max(v(froz, q), v(wet, q))), i32x4_max(v(sandy, q), v(wat, q)));
+            let (e0, e1) = (f64x2_le(v128_load(en.add(q) as *const v128), f64x2_splat(0.0)), f64x2_le(v128_load(en.add(q + 2) as *const v128), f64x2_splat(0.0)));
+            if !v128_any_true(v128_or(i32x4_gt(m, zero), v128_or(e0, e1))) { q += 4; continue; }
+        }
+        let end = (q + 4).min(n);
+        for r in q..end {
         if g(stt, r) < 0 { continue; }
         let (b0, p0, f0, w0, s0, t0) = (g(burn, r), g(pois, r), g(froz, r), g(wet, r), g(sandy, r), g(wat, r));
         let e0 = g(en, r);
@@ -849,6 +860,8 @@ unsafe fn struct_status_rows(n: usize, dk: i32, scale: f64, nown: i32, stt: *mut
             s(en, r, e);
             if !stval.is_null() { s(stval, g(stt, r) as usize, e); }
         }
+        }
+        q = end;
     }
     (nd, nw)
 }
@@ -1406,16 +1419,13 @@ pub(crate) unsafe fn col<T>(tab: *const i32, c: usize, j: usize) -> *mut T {
 /// bits - 1, level): adj.rml [owner row * P[5] + type] researched maximum
 /// level, adj.mxe / adj.upm / adj.vst [(owner row * P[5] + type) * P[11] + level] the
 /// maximum energy at a level, an upgrade's to it, vision steps (-2 unknown).
-/// Events for the JavaScript (adj.ev: class, row, flags, member; per job from
-/// job * P[1], adj.evn[job * 16] of them): 2 its effective level changed
-/// (work sites, traps), 16 its vision registration to make again, 32 a laser
-/// whose stats changed, 64 its shown levels, stacks or group changed (the
-/// page's row, simPresentTileDirty).
+/// What others look at again, as lists of tiles the simulation thread takes whole (adj.ev, four lists of P[0] places, a
+/// job's part of each from job * P[1]; adj.evn[job * 16 ..] how many): 0 its effective level changed (work sites), 1 its
+/// shown levels, stacks or group changed and its page row not marked yet (23: the marks, simPresentTileDirty's; null:
+/// nothing shown), 2 a trap whose level changed (24: trap kinds by type), 3 a laser whose stats changed.
 /// P: [0] members, [1] per job, [2] passive, [3] GRID_W, [4] MAX_THING_LEVEL,
-/// [5] types, [6] owner rows (players + 1; row 0: no owner), [7] unused, [8]
-/// vision coverage current, [9] its generation, [10] the laser's type (-1),
-/// [11] levels + 1, [12] ST_OWNER_NONE. Arrays (argument 5 unused, 18 / 19:
-/// st.code, st.own).
+/// [5] types, [6] owner rows (players + 1; row 0: no owner), [7] the first job (a step takes a share of them), [10] the
+/// laser's type (-1), [11] levels + 1, [12] ST_OWNER_NONE. Arrays (argument 5 unused, 18 / 19: st.code, st.own).
 #[no_mangle]
 pub unsafe extern "C" fn k_adj_apply(a: u32, chunk: i32) {
     let k = K::new(waddr(a) as *const i32);
@@ -1427,11 +1437,15 @@ pub unsafe extern "C" fn k_adj_apply(a: u32, chunk: i32) {
     let (ntypes, r1) = (k.i(13), k.i(14).max(1) as usize);
     let tab = k.p::<i32>(17) as *const i32;
     let (passive, gw, maxl, nt, np) = (k.i(2) != 0, k.i(3).max(1), k.i(4).max(1), k.i(5), k.i(6));
-    let (vis, vgen, laser, l1) = (k.i(8) != 0, k.i(9), k.i(10), k.i(11).max(1) as usize);
+    let (laser, l1) = (k.i(10), k.i(11).max(1) as usize);
+    let (shown, tkind) = (k.p::<u8>(23), k.p::<u8>(24));
     let per = k.i(1).max(1);
+    let chunk = chunk + k.i(7).max(0);
     let (i0, i1) = job(chunk, per, k.i(0));
     let evb = chunk.max(0) as usize * per as usize;
-    let mut ne = 0usize;
+    let lists = k.i(0).max(0) as usize;
+    let mut ne = [0usize; 4];
+    let mut put = |l: usize, t: i32| { let n = ne.get_unchecked_mut(l); s(ev, l * lists + evb + *n, t); *n += 1; };
     for i in i0..i1 {
         let t = g(ot, i);
         if t < 0 { continue; }
@@ -1482,12 +1496,10 @@ pub unsafe extern "C" fn k_adj_apply(a: u32, chunk: i32) {
         s(ceff, r, effs32);
         s(cpot, r, pot_l as i8);
         s(celev, r, eff_l as i8);
-        let mut flags = 0i32;
         let eff_changed = prior_lev as i32 != eff_l;
-        if eff_changed { flags |= 2; }
         // (What its label and info show changed: its row to the page at the
         // next tick, not at the presentation's next full cycle.)
-        if eff_changed || prior_pot as i32 != pot_l || eff0 != effs32 || prior_gs != gs || !(prior_gm == gm) || (!passive && (st0 != stacked || man0 != mans)) { flags |= 64; }
+        let look = eff_changed || prior_pot as i32 != pot_l || eff0 != effs32 || prior_gs != gs || !(prior_gm == gm) || (!passive && (st0 != stacked || man0 != mans));
         if (!passive && (st0 != stacked || man0 != mans)) || eff0 != effs32 || prior_pot as i32 != pot_l || eff_changed {
             // (_sDerivedReconcile: the entries made again at their next read;
             // stationaryBrainChanged: the descriptor's effective level.)
@@ -1567,21 +1579,17 @@ pub unsafe extern "C" fn k_adj_apply(a: u32, chunk: i32) {
                     en_set = true;
                 }
             }
-            if vis {
-                let ov = g(covvs, r) as i32;
-                let steps = if uc || !(energy > 0.0) { -1 } else if ov != -128 { ov } else if typed { vis_at(eff_l) } else { -2 };
-                let known = g(cvg, r) == vgen;
-                if steps == -2 || (known && g(cvr, r) as i32 != steps) || (!known && steps >= 0) { flags |= 16; }
-            }
-            if ty == laser { flags |= 32; }
+            if ty == laser { put(3, t); }
         }
         if en_set && !(energy == g(cen, r)) { s(cen, r, energy); s(stval, tu, energy); }
-        if flags & (2 | 16 | 32 | 64) != 0 {
-            let e = 4 * (evb + ne);
-            s(ev, e, c as i32); s(ev, e + 1, row); s(ev, e + 2, flags); s(ev, e + 3, i as i32); ne += 1;
+        if eff_changed {
+            put(0, t);
+            if ty >= 0 && ty < ntypes && g(tkind, ty as usize) != 0 { put(2, t); }
         }
+        // (Its own tile's byte: no other member's.)
+        if look && !shown.is_null() && g(shown, tu) == 0 { s(shown, tu, 1); put(1, t); }
     }
-    s(evn, chunk.max(0) as usize * 16, ne as i32);
+    for l in 0..4 { s(evn, chunk.max(0) as usize * 16 + l, *ne.get_unchecked(l) as i32); }
 }
 
 /// A tile's adjacency signature (things_utils.js _getAdjacencySignatureAt)
