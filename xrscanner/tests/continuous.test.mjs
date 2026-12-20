@@ -107,9 +107,9 @@ test('replay budget keeps both endpoints, handles late photos and round-trips th
   assert.ok(copy.packets.some(p=>Math.abs(p.entry.time-4000)<1000))
 })
 
-test('jeep places on the mesh, steers with gas held, brakes, reverses and leaves no game object in review',()=>{
+function driveFixture(){
   const scene=new Scene()
-  const buttons=['left','gas','brake'].map(drive=>({dataset:{drive},classList:{add(){},remove(){}},setPointerCapture(){}}))
+  const buttons=['left','gas','brake','boost','jump'].map(drive=>({dataset:{drive},classList:{add(){},remove(){}},setPointerCapture(){}}))
   const status={dataset:{},setAttribute(name,value){this[name]=value}},hint={}
   const panel={querySelector:id=>id==='#driveStatus'?status:id==='#driveHint'?hint:{},querySelectorAll:()=>buttons}
   globalThis.window={addEventListener(){}}
@@ -125,6 +125,98 @@ test('jeep places on the mesh, steers with gas held, brakes, reverses and leaves
     const vertices=[x,0,z,x+1,0,z,x+1,0,z+1,x,0,z,x,0,z+1,x+1,0,z+1]
     map.set(map.size,{positions:Float32Array.from(vertices,v=>v*.16)})
   }
+  return {scene,buttons,status,hint,drive,view,map}
+}
+
+test('jump adds only vertical motion, lands once and preserves momentum across gaps',()=>{
+  const {scene,buttons,drive,view,map}=driveFixture()
+  const root=scene.children[0]
+  let time=0
+  function step(n,terrain=map){while(n--)drive.frame(time+=16,view,terrain,.02,false)}
+  const jump=()=>buttons[4].onpointerdown({pointerId:4,preventDefault(){}})
+  drive.setActive(true)
+  step(1)
+  const start=root.position.clone()
+  jump()
+  step(16)
+  assert.ok(root.position.y>.32 && root.position.y<.35)
+  assert.equal(root.position.x,start.x)
+  assert.equal(root.position.z,start.z)
+  assert.equal(drive.position()[1],start.y,'ground focus stays on the terrain')
+  buttons[4].onpointerup({pointerId:4})
+  jump()
+  step(20)
+  assert.ok(root.position.distanceTo(start)<1e-5,'no double jump or horizontal kick')
+  buttons[4].onpointerup({pointerId:4})
+  buttons[1].onpointerdown({pointerId:1,preventDefault(){}})
+  step(25)
+  const takeoff=root.position.clone()
+  jump()
+  buttons[1].onpointerup({pointerId:1})
+  step(16,new Map())
+  assert.ok(root.position.y>.32 && root.position.z<takeoff.z-.12)
+  step(20)
+  assert.ok(Math.abs(root.position.y)<.001)
+})
+
+test('boost accelerates independently, reverses with brake, and a held pedal survives a restart',()=>{
+  const {scene,buttons,drive,view,map}=driveFixture()
+  const root=scene.children[0]
+  let time=0
+  function step(n){while(n--)drive.frame(time+=16,view,map,.02,false)}
+  const press=i=>buttons[i].onpointerdown({pointerId:i,preventDefault(){}})
+  drive.setActive(true)
+  step(1)
+  press(1)
+  step(30)
+  const normalDistance=-root.position.z
+  drive.setActive(true)
+  step(1)
+  press(3)
+  for(let i=0;i<30;i++){
+    const z=root.position.z
+    step(1)
+    assert.ok(root.position.z<z,'continuous motion between terrain updates')
+  }
+  assert.ok(-root.position.z>2*normalDistance)
+  drive.trackingLost()
+  drive.restart()
+  step(15)
+  assert.ok(root.position.z<-.1)
+  press(2)
+  step(65)
+  assert.ok(root.position.z>.2)
+  buttons[3].onpointercancel({pointerId:3})
+  buttons[2].onpointerup({pointerId:2})
+  drive.restart()
+  step(15)
+  assert.ok(Math.abs(root.position.z)<.001)
+})
+
+test('sparse raised triangles do not tip the jeep, but real slopes still do',()=>{
+  const {scene,drive,view,map}=driveFixture()
+  const root=scene.children[0]
+  drive.setActive(true)
+  drive.frame(16,view,map,.02,false)
+  const rough=new Map()
+  for(const z of [-.098,0,.098])for(const x of [-.086,0,.086]){
+    const y=x>0 && z!==0 ? .14 : 0
+    rough.set(rough.size,{positions:Float32Array.from([x-.02,y,z-.02,x+.02,y,z-.02,x,y,z+.02])})
+  }
+  const original=structuredClone(rough)
+  for(let i=2;i<=30;i++)drive.frame(i*16,view,rough,.02,false)
+  assert.ok(Math.abs(root.rotation.x)<.001 && Math.abs(root.rotation.z)<.001)
+  assert.ok(Math.abs(root.position.y)<.001)
+  assert.deepEqual(rough,original)
+  for(const {positions:p} of map.values()){
+    for(let i=1;i<p.length;i+=3)p[i]=-.3*p[i+1]
+  }
+  for(let i=31;i<=60;i++)drive.frame(i*16,view,map,.02,false)
+  assert.ok(Math.abs(root.rotation.x-Math.atan(.3))<.01)
+})
+
+test('jeep places on the mesh, steers with gas held, brakes, reverses and leaves no game object in review',()=>{
+  const {scene,buttons,status,hint,drive,view,map}=driveFixture()
   drive.setActive(true)
   assert.equal(status.dataset.state,'placing')
   assert.equal(hint.hidden,true)

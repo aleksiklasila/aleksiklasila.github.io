@@ -6,6 +6,7 @@ import {TrailDrive} from './drive.ts'
 // export pipeline. Keep their meshes outside the scan's display group.
 interface Activity {
   setActive(on:boolean):void
+  restart():void
   trackingLost():void
   position():number[]|undefined
   frame(time:number,view:XRView,map:Map<number,Patch>,cell:number,lost:boolean):void

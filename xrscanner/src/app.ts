@@ -311,7 +311,7 @@ function restartTracking(){
   menu(false)
   recoveryControls(false)
   if(purpose==='game'){
-    games.current?.setActive(true)
+    games.current?.restart()
     map.clear()
     pending.clear()
     viewer.clear()
@@ -762,6 +762,7 @@ function xrFrame(time:number,frame:XRFrame,pose:XRViewerPose|null|undefined){
   const view=pose.views[0]
   const depth=frame.getDepthInformation(view)
   if(!depth){
+    if(purpose==='game' && games.current?.position())return
     if(now-lastPose>800 && result?.triangles)interrupt('depth unavailable')
     else if(!lost)promptTracking('Waiting for depth · Move sideways')
     return
@@ -934,6 +935,7 @@ function showTriangles(show:boolean){
   if(show && !viewer.group.visible)viewer.replace(map.values(),samples)
   if(!show && viewer.group.visible)viewer.clear()
   viewer.group.visible=show
+  $('driveDebug').setAttribute('aria-pressed',String(show))
   $('show').setAttribute('aria-pressed',String(show))
   text('meshStatus',show?'On':'Off')
   $('gameMesh').setAttribute('aria-pressed',String(show))
@@ -956,6 +958,7 @@ $('menu').onclick=()=>menu($('liveMenu').hidden)
 $('games').onclick=()=>liveView('lobby')
 $('leaveGames').onclick=()=>purpose==='game'?stop():liveView('scanning')
 $('show').onclick=$('gameMesh').onclick=()=>showTriangles(trianglesVisible=!trianglesVisible)
+$('driveDebug').onclick=()=>showTriangles(!viewer.group.visible)
 $('options').onclick=()=>settings.showModal()
 $('demo').onclick=()=>{settings.close();replacing(()=>{purpose='model';begin('demo')})}
 input('note').oninput=()=>{

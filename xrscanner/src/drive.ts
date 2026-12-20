@@ -4,7 +4,8 @@ import type {Patch} from './fusion.ts'
 
 // Toy dimensions in XR meters. Local forward is -Z.
 const axle=.098,track=.086,radius=.042
-const up=new T.Vector3(0,1,0)
+const cruise=1.05,boostSpeed=2.2,gravity=9.81
+const jumpSpeed=Math.sqrt(2*gravity*.34)
 const clamp=T.MathUtils.clamp
 function jeep(){
   const root=new T.Group(),wheels:T.Group[]=[]
@@ -85,15 +86,14 @@ export function terrain(ray:T.Ray,map:Map<number,Patch>,cell:number,range:number
 // Nine vertical probes across the footprint, in a single pass through the
 // nearby patches. Prefer the sheet closest to the previous ride height.
 // Only the jeep reads these samples. Never fill gaps in the scan itself.
-function contacts(center:T.Vector3,yaw:number,map:Map<number,Patch>,cell:number){
-  const heights=new Float64Array(9).fill(NaN)
+function contacts(center:T.Vector3,yaw:number,map:Map<number,Patch>,cell:number,probes:T.Ray[],heights:Float64Array){
+  heights.fill(NaN)
   const sin=Math.sin(yaw),cos=Math.cos(yaw)
   const width=Math.hypot(track,axle),step=2*axle
   const reach=8*cell*Math.sqrt(3)+Math.hypot(width,step)
-  const probes:T.Ray[]=[]
+  let k=0
   for(const z of [-axle,0,axle])for(const x of [-track,0,track]){
-    const origin=new T.Vector3(center.x+cos*x+sin*z,center.y+step,center.z-sin*x+cos*z)
-    probes.push(new T.Ray(origin,new T.Vector3(0,-1,0)))
+    probes[k++].origin.set(center.x+cos*x+sin*z,center.y+step,center.z-sin*x+cos*z)
   }
   for(const {positions:v} of map.values()){
     if(!v.length || a.fromArray(v).distanceToSquared(center)>reach*reach)continue
@@ -115,6 +115,41 @@ function contacts(center:T.Vector3,yaw:number,map:Map<number,Patch>,cell:number)
   return heights
 }
 
+// Choose the plane supported by the most probes. There are just 84
+// possible triples. Ignore isolated spikes and near-vertical surfaces.
+// x and z are in half-track and half-wheelbase units respectively.
+function groundPlane(h:Float64Array,cell:number,lastY:number){
+  const tolerance=clamp(cell,radius/4,radius)
+  let best=4,cost=Infinity,plane
+  for(let i=0;i<7;i++){
+    if(!Number.isFinite(h[i]))continue
+    const x=i%3-1,z=Math.floor(i/3)-1
+    for(let j=i+1;j<8;j++){
+      if(!Number.isFinite(h[j]))continue
+      const u=j%3-1-x,v=Math.floor(j/3)-1-z
+      for(let k=j+1;k<9;k++){
+        if(!Number.isFinite(h[k]))continue
+        const s=k%3-1-x,t=Math.floor(k/3)-1-z,det=u*t-v*s
+        if(!det)continue
+        const dx=((h[j]-h[i])*t-(h[k]-h[i])*v)/det
+        const dz=(u*(h[k]-h[i])-s*(h[j]-h[i]))/det
+        if((dx/track)**2+(dz/axle)**2>1)continue
+        const y=h[i]-dx*x-dz*z
+        let matches=0,error=(y-lastY)**2
+        for(let l=0;l<9;l++){
+          const d=h[l]-y-dx*(l%3-1)-dz*(Math.floor(l/3)-1)
+          if(Math.abs(d)<=tolerance){matches++;error+=d*d}
+        }
+        if(matches<best || matches===best && error>=cost)continue
+        best=matches
+        cost=error
+        plane={y,pitch:-Math.atan(dz/axle),roll:Math.atan(dx/track)}
+      }
+    }
+  }
+  return plane
+}
+
 const messages={
   placing:'Point at a flat surface and move slowly to place the jeep.',
   ready:'Ready to drive.',
@@ -133,7 +168,15 @@ export class TrailDrive {
   private steer=0
   private yaw=0
   private angle=0
-  private travel=0
+  private jumpTime=0
+  private jumping=false
+  private launchY=0
+  private rideY=0
+  private pitch=0
+  private roll=0
+  private probes=Array.from({length:9},()=>new T.Ray(new T.Vector3(),new T.Vector3(0,-1,0)))
+  private heights=new Float64Array(9)
+  private tilt=new T.Euler(0,0,0,'YXZ')
   private lastContact=0
   private pose=new T.Matrix4()
   private ray=new T.Ray()
@@ -145,7 +188,7 @@ export class TrailDrive {
     this.hint=panel.querySelector('#driveHint')!
     this.status=panel.querySelector('#driveStatus')!
     this.status.onclick=()=>this.showDetails(this.hint.hidden)
-    panel.querySelector<HTMLElement>('#resetDrive')!.onclick=()=>this.setActive(true)
+    panel.querySelector<HTMLElement>('#resetDrive')!.onclick=()=>this.restart()
     for(const button of panel.querySelectorAll<HTMLElement>('[data-drive]')){
       button.oncontextmenu=e=>e.preventDefault()
       button.onpointerdown=e=>{
@@ -154,6 +197,11 @@ export class TrailDrive {
         button.setPointerCapture(e.pointerId)
         this.held.set(e.pointerId,button)
         button.classList.add('held')
+        if(button.dataset.drive==='jump' && this.car.root.visible && !this.jumping){
+          this.jumping=true
+          this.jumpTime=0
+          this.launchY=this.car.root.position.y
+        }
       }
       button.onpointerup=button.onpointercancel=button.onlostpointercapture=e=>{
         this.held.delete(e.pointerId)
@@ -175,45 +223,45 @@ export class TrailDrive {
     this.hint.textContent=messages[state]
   }
   trackingLost(){
-    this.release()
+    // Keep pointer capture so a pedal still held works on recovery.
+    this.speed=this.steer=0
+    this.jumping=false
     this.indicate('lost')
   }
   release(){
     for(const el of this.held.values())el.classList.remove('held')
     this.held.clear()
-    this.travel=this.speed=this.steer=0
+    this.speed=this.steer=0
+    this.jumping=false
   }
   setActive(on:boolean){
     this.release()
+    if(on)this.restart()
+    else{
+      this.car.root.visible=false
+      this.showDetails(false)
+    }
+  }
+  restart(){
+    this.speed=this.steer=this.pitch=this.roll=0
+    this.jumping=false
     this.next=this.last=0
     this.car.root.visible=false
     this.showDetails(false)
-    if(on)this.indicate('placing')
+    this.indicate('placing')
   }
   private surface(center:T.Vector3,yaw:number,map:Map<number,Patch>,cell:number,time:number){
-    const h=contacts(center,yaw,map,cell)
-    const valid=h.filter(Number.isFinite).sort()
+    const h=contacts(center,yaw,map,cell,this.probes,this.heights)
+    const ground=groundPlane(h,cell,center.y)
     // Across an unmeasured gap, keep the last ride height and relax the
     // suspension to level. Steering and throttle are independent of contact.
-    let pitch=0,roll=0
-    if(valid.length>=3){
-      const mid=valid.length>>1
-      const height=(valid[mid]+valid[(valid.length-1)>>1])/2
+    if(ground){
       // Bound suspension travel when the new surface comes back into view.
-      center.y+=clamp(height-center.y,-radius,radius)
+      center.y+=clamp(ground.y-center.y,-radius,radius)
       this.lastContact=time
-      // Compare opposite samples at the same lateral/longitudinal offset.
-      // A missing wheel must not tip the chassis toward the remaining side.
-      let front=0,right=0,nf=0,nr=0
-      for(let i=0;i<3;i++){
-        const dz=h[i]-h[i+6],dx=h[i*3+2]-h[i*3]
-        if(Math.abs(dz)<=2*axle){front+=dz;nf++}
-        if(Math.abs(dx)<=2*track){right+=dx;nr++}
-      }
-      if(nf)pitch=Math.atan(front/(nf*2*axle))
-      if(nr)roll=Math.atan(right/(nr*2*track))
     }
-    this.rotation.setFromEuler(new T.Euler(pitch,yaw,roll,'YXZ'))
+    this.pitch=ground?.pitch??0
+    this.roll=ground?.roll??0
     this.indicate(time-this.lastContact>500?'estimated':'ready')
   }
   frame(time:number,view:XRView,map:Map<number,Patch>,cell:number,lost:boolean){
@@ -236,37 +284,53 @@ export class TrailDrive {
       this.surface(hit,this.yaw,map,cell,time)
       this.anchor.copy(hit)
       root.position.copy(hit)
-      root.quaternion.copy(this.rotation)
+      this.rideY=hit.y
+      root.rotation.set(this.pitch,this.yaw,this.roll,'YXZ')
       root.visible=true
       this.next=time+50
     }
-    let steer=0,gas=false,brake=false
+    let steer=0,gas=false,brake=false,boost=false
     for(const key of this.held.values()){
       switch(key.dataset.drive){
         case 'left':steer++;break
         case 'right':steer--;break
         case 'gas':gas=true;break
         case 'brake':brake=true;break
+        case 'boost':boost=true;break
       }
     }
     this.steer=T.MathUtils.damp(this.steer,steer*.52,12,dt)
-    this.speed=brake?Math.max(-.55,this.speed-dt*(this.speed>0?3:1.1)):
-      gas?Math.min(1.05,this.speed+dt*1.45):T.MathUtils.damp(this.speed,0,5,dt)
-    // Bicycle steering reverses naturally in reverse. Probe only at the
-    // terrain cadence, interpolating the body at XR refresh rate.
-    this.travel+=this.speed*dt
+    // Integrate steering, travel and wheel spin every display frame.
+    // Terrain updates affect only ride height, pitch and roll.
+    if(!this.jumping){
+      if(brake){
+        const target=boost?-1.25:-.55
+        const acceleration=boost?5:this.speed>0?3:1.1
+        this.speed+=clamp(target-this.speed,-dt*acceleration,3*dt)
+      }else if(boost)this.speed=Math.min(boostSpeed,this.speed+dt*5)
+      else if(gas)this.speed+=clamp(cruise-this.speed,-3*dt,1.45*dt)
+      else this.speed=T.MathUtils.damp(this.speed,0,5,dt)
+    }
+    const ds=this.speed*dt,turn=this.jumping?0:ds*Math.tan(this.steer)/(2*axle)
+    this.anchor.x-=Math.sin(this.yaw+turn/2)*ds
+    this.anchor.z-=Math.cos(this.yaw+turn/2)*ds
+    this.yaw+=turn
+    this.angle-=ds/radius
     if(time>=this.next){
       this.next=time+50
-      const ds=this.travel,yaw=this.yaw+ds*Math.tan(this.steer)/(2*axle)
-      this.travel=0
-      const target=this.anchor.clone().addScaledVector(new T.Vector3(0,0,-1).applyAxisAngle(up,yaw),ds)
-      this.surface(target,yaw,map,cell,time)
-      this.anchor.copy(target)
-      this.yaw=yaw
-      this.angle-=ds/radius
+      this.surface(this.anchor,this.yaw,map,cell,time)
     }
-    root.position.lerp(this.anchor,1-Math.exp(-30*dt))
-    root.quaternion.slerp(this.rotation,1-Math.exp(-20*dt))
+    // Keep probes on the ground while the visible body follows its arc.
+    this.rideY=T.MathUtils.damp(this.rideY,this.anchor.y,18,dt)
+    root.position.set(this.anchor.x,this.rideY,this.anchor.z)
+    if(this.jumping){
+      this.jumpTime+=dt
+      const t=this.jumpTime,y=this.launchY+jumpSpeed*t-gravity*t*t/2
+      if(y<=this.rideY && gravity*t>=jumpSpeed)this.jumping=false
+      else root.position.y=Math.max(this.rideY,y)
+    }
+    this.rotation.setFromEuler(this.tilt.set(this.jumping?0:this.pitch,this.yaw,this.jumping?0:this.roll))
+    root.quaternion.slerp(this.rotation,1-Math.exp(-16*dt))
     for(const hub of wheels){
       hub.rotation.y=hub.position.z<0?this.steer:0
       hub.children[0].rotation.x=this.angle

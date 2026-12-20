@@ -28,7 +28,9 @@ During Model and Test, **Menu → Triangles** hides the overlay while fusion con
 
 Standalone Game automatically starts fresh terrain after tracking loss. The selected game stays open and the jeep places itself again when it finds a surface. Model and Test keep their mesh and try to resume automatically. If that stalls, tap **Resume here** or **Menu → Restart tracking** to accept the current pose. This keeps earlier geometry, but a shifted phone coordinate system can misalign the new section. Test marks the restart in its ZIP.
 
-The jeep samples terrain under its wheels and chassis. Where the mesh has gaps, the jeep continues at the last known height, then eases back onto measured ground. This can carry it past a real ledge. The estimated ground is only used for driving and never enters a scan or export.
+Hold **Boost** for extra forward acceleration, or combine it with **Brake / R** to back out faster. Tap **Jump** to hop straight up. A moving jeep keeps its momentum in the air. **Debug** beside the status button toggles the scanned terrain while driving and leaves the regular overlay preference unchanged.
+
+The jeep checks which ground slope best fits nine points under the wheels and chassis, ignoring stray triangles. Where the mesh has gaps, the jeep continues at the last known height, then eases back onto measured ground. This can carry it past a real ledge. The estimated ground is only used for driving and never enters a scan or export.
 
 ## First Galaxy S24+ check
 
