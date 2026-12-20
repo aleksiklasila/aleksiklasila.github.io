@@ -55,7 +55,7 @@ fn pixel(v:u32,p:vec2f)->u32{
 }
 fn masked(v:u32,c:vec2i)->bool{
   if(sel[v]>3u || c.x<0 || c.y<0 || c.x>=i32(u.mw) || c.y>=i32(u.mh)){return false;}
-  return masks[((4u*v+sel[v])*u.mh+u32(c.y))*u.mw+u32(c.x)]>0.0;
+  return masks[(v*u.mh+u32(c.y))*u.mw+u32(c.x)]>0.0;
 }
 // The object, or within one mask cell of it, at photo position p of view v.
 fn covered(v:u32,p:vec2f)->bool{
@@ -227,13 +227,66 @@ fn agree(@builtin(global_invocation_id) g:vec3u){
   let p=vec2u((vec2f(g.xy)+0.5)*u.cell);
   let i=(g.z*u.h+min(p.y,u.h-1u))*u.w+min(p.x,u.w-1u);
   let object=r>=u.threshold;
-  atomicAdd(&counts[3u*g.z+2u],1u);
-  if(stands(before[i],back[i])==object){atomicAdd(&counts[3u*g.z],1u);}
-  if(stands(after[i],back[i])==object){atomicAdd(&counts[3u*g.z+1u],1u);}
+  let a=stands(before[i],back[i]);let b=stands(after[i],back[i]);let o=4u*g.z;
+  atomicAdd(&counts[o+2u],1u);
+  if(a==object){atomicAdd(&counts[o],1u);}
+  if(b==object){atomicAdd(&counts[o+1u],1u);}
+  // Background inside the object's mask: seen through it, or a wrong mask.
+  if(!object && (flags[at]&2u)!=0u){return;}
+  if(b==object && a!=object){atomicAdd(&counts[o+3u],1u);}
+  if(b!=object && a==object){atomicSub(&counts[o+3u],1u);}
+}`
+
+// Cells of the object's projection that the second mesh no longer covers, to
+// within a mask cell, where the view's mask shows the object.
+const lostCode=/* wgsl */`
+struct U{mw:u32,mh:u32,views:u32,w:u32,h:u32,cell:f32,threshold:f32,pad1:u32}
+@group(0) @binding(0) var<storage,read> before:array<f32>;
+@group(0) @binding(1) var<storage,read> after:array<f32>;
+@group(0) @binding(2) var<storage,read> flags:array<u32>;
+@group(0) @binding(3) var<storage,read_write> counts:array<atomic<u32>>;
+@group(0) @binding(4) var<uniform> u:U;
+fn at(v:u32,c:vec2i)->u32{
+  let p=vec2u((vec2f(c)+0.5)*u.cell);
+  return (v*u.h+min(p.y,u.h-1u))*u.w+min(p.x,u.w-1u);
+}
+@compute @workgroup_size(8,8,1)
+fn lost(@builtin(global_invocation_id) g:vec3u){
+  if(g.x>=u.mw || g.y>=u.mh){return;}
+  if(!(before[at(g.z,vec2i(g.xy))]>0.0)){return;}
+  atomicAdd(&counts[2u*g.z],1u);
+  if((flags[(g.z*u.mh+g.y)*u.mw+g.x]&2u)==0u){return;}
+  for(var dy=-1;dy<=1;dy++){for(var dx=-1;dx<=1;dx++){
+    let c=vec2i(g.xy)+vec2i(dx,dy);
+    if(c.x<0 || c.y<0 || c.x>=i32(u.mw) || c.y>=i32(u.mh)){continue;}
+    if(after[at(g.z,c)]>0.0){return;}
+  }}
+  atomicAdd(&counts[2u*g.z+1u],1u);
+}`
+
+// What each mask cell shows: 1 the background, 2 something else, 0 unknown.
+// Where the background is a raised piece of the object's own surface in the
+// map, which the hull did not replace, the photo shows the object too.
+const shownCode=/* wgsl */`
+struct U{mw:u32,mh:u32,views:u32,w:u32,h:u32,cell:f32,threshold:f32,pad1:u32}
+@group(0) @binding(0) var<storage,read> back:array<f32>;
+@group(0) @binding(1) var<storage,read> own:array<f32>;
+@group(0) @binding(2) var<storage,read> residual:array<f32>;
+@group(0) @binding(3) var<storage,read_write> out:array<u32>;
+@group(0) @binding(4) var<uniform> u:U;
+@compute @workgroup_size(8,8,1)
+fn show(@builtin(global_invocation_id) g:vec3u){
+  if(g.x>=u.mw || g.y>=u.mh){return;}
+  let i=(g.z*u.mh+g.y)*u.mw+g.x;let p=vec2u((vec2f(g.xy)+0.5)*u.cell);
+  let at=(g.z*u.h+min(p.y,u.h-1u))*u.w+min(p.x,u.w-1u);
+  var s=select(1u,2u,residual[i]>=u.threshold);
+  if(residual[i]<0.0){s=0u;}
+  if(own[at]>0.0 && own[at]<=1.001*back[at]){s=2u;}
+  out[i]=s;
 }`
 
 type Passes=Record<'count'|'cross_'|'tally'|'clear_',GPUComputePipeline>
-const pipelines=new WeakMap<GPUDevice,{compare:GPUComputePipeline,agree:GPUComputePipeline,layout:GPUBindGroupLayout,passes:Passes}>()
+const pipelines=new WeakMap<GPUDevice,{compare:GPUComputePipeline,agree:GPUComputePipeline,lost:GPUComputePipeline,show:GPUComputePipeline,layout:GPUBindGroupLayout,passes:Passes}>()
 function compile(d:GPUDevice){
   let p=pipelines.get(d)
   if(!p){
@@ -244,6 +297,8 @@ function compile(d:GPUDevice){
     const pass=(entryPoint:string)=>d.createComputePipeline({layout:pl,compute:{module,entryPoint}})
     p={layout,compare:d.createComputePipeline({layout:'auto',compute:{module:d.createShaderModule({code:residualCode}),entryPoint:'compare'}}),
       agree:d.createComputePipeline({layout:'auto',compute:{module:d.createShaderModule({code:agreeCode}),entryPoint:'agree'}}),
+      lost:d.createComputePipeline({layout:'auto',compute:{module:d.createShaderModule({code:lostCode}),entryPoint:'lost'}}),
+      show:d.createComputePipeline({layout:'auto',compute:{module:d.createShaderModule({code:shownCode}),entryPoint:'show'}}),
       passes:{count:pass('count'),cross_:pass('cross_'),tally:pass('tally'),clear_:pass('clear_')}}
     pipelines.set(d,p)
   }
@@ -261,7 +316,8 @@ export class Backdrop {
   private frames:Reference[]
   private grid:Grid
   private photo:Photo
-  private threshold=0
+  threshold=0 // residual from which object is likelier than background
+  residuals=new Float32Array(0) // per view and mask cell, below 0 for unknown
   private regions=0
   private labels=new Uint32Array(0)
   private owned:{destroy():void}[]=[]
@@ -273,7 +329,9 @@ export class Backdrop {
     this.d=d;this.views=views;this.frames=frames;this.grid=grid;this.photo=photo
   }
   private keep<T extends {destroy():void}>(b:T){this.owned.push(b);return b}
-  destroy(){for(const b of this.owned)b.destroy()}
+  destroy(){this.release(0)}
+  // Frees what a step added to the first `count` lasting buffers.
+  private release(count:number){for(const b of this.owned.splice(count))b.destroy()}
   // A mesh's depth in every view.
   private render(positions:Float32Array){
     const {d,views,frames,photo:{W,H}}=this,out=this.keep(storage(d,4*views.length*W*H))
@@ -314,8 +372,9 @@ export class Backdrop {
         V.set([P[0],P[5],P[8],P[9],layers[j]],o+40)
       }
       const Vb=me.Vb=me.keep(storage(d,V.byteLength));d.queue.writeBuffer(Vb,0,V)
-      const back=me.back=me.render(background),front=me.render(hull)
+      const back=me.back=me.render(background)
       const residual=me.residual=me.keep(storage(d,4*cells)),flags=me.flags=me.keep(storage(d,4*cells))
+      const lasting=me.owned.length,front=me.render(hull)
       const encoder=d.createCommandEncoder(),pass=encoder.beginComputePass()
       pass.setPipeline(p.compare)
       pass.setBindGroup(0,d.createBindGroup({layout:p.compare.getBindGroupLayout(0),entries:[{binding:0,resource:photos.createView({dimension:'2d-array'})},{binding:1,resource:linear},
@@ -324,10 +383,12 @@ export class Backdrop {
       pass.end()
       d.queue.submit([encoder.finish()])
       const [r,f]=await Promise.all([readBack(d,residual,4*cells),readBack(d,flags,4*cells)])
+      me.release(lasting)
       // Regions (kernel open_regions). The smallest one fills its 3×3 median.
       const R=heap.space('open-residual',4*cells),F=heap.space('open-flags',cells),L=heap.space('open-labels',4*cells),
         S=heap.space('open-smooth',4*mw*mh),Q=heap.space('open-queue',4*mw*mh),E=heap.space('open-record',80)
-      new Float32Array(heap.buffer,R,cells).set(new Float32Array(r))
+      me.residuals=new Float32Array(r)
+      new Float32Array(heap.buffer,R,cells).set(me.residuals)
       new Uint8Array(heap.buffer,F,cells).set(new Uint32Array(f))
       new Float64Array(heap.buffer,E,10).set([n,mw,mh,R,F,L,S,Q,9,0])
       me.regions=heap.kernels.open_regions(E)
@@ -339,6 +400,10 @@ export class Backdrop {
   // Clears the hull's voxels (share, the grid's x, y, z) that the photos see
   // through. Without a verified opening share is unchanged.
   async open(share:GPUBuffer):Promise<OpeningLog>{
+    const lasting=this.owned.length
+    try{return await this.clear(share)}finally{this.release(lasting)}
+  }
+  private async clear(share:GPUBuffer):Promise<OpeningLog>{
     const {d,regions,labels:labelsOf,grid,photo:{W,H,scale,mw,mh},Vb}=this,n=this.views.length,cells=n*mw*mh,p=compile(d)
     const {nx,ny,nz,step}=grid,log:OpeningLog={regions,verified:0,views:0,voxels:0,threshold:this.threshold,rounds:0}
     if(!regions)return log
@@ -389,13 +454,48 @@ export class Backdrop {
     log.voxels=new Uint32Array(await readBack(d,stats,4))[0]
     return log
   }
+  // What the object's silhouettes lose from one mesh of it to another: the
+  // median over the views of the share of its projection.
+  async lost(before:Float32Array,after:Float32Array){
+    const {d,photo:{mw,mh}}=this,n=this.views.length,p=compile(d)
+    const lasting=this.owned.length,counts=this.keep(storage(d,8*n)),encoder=d.createCommandEncoder()
+    const buffers=[this.render(before),this.render(after),this.flags,counts,this.uniform()]
+    const pass=encoder.beginComputePass()
+    pass.setPipeline(p.lost)
+    pass.setBindGroup(0,d.createBindGroup({layout:p.lost.getBindGroupLayout(0),entries:buffers.map((buffer,binding)=>({binding,resource:{buffer}}))}))
+    pass.dispatchWorkgroups(Math.ceil(mw/8),Math.ceil(mh/8),n)
+    pass.end()
+    d.queue.submit([encoder.finish()])
+    const c=new Uint32Array(await readBack(d,counts,8*n)),share:number[]=[]
+    this.release(lasting)
+    for(let v=0;v<n;v++)if(c[2*v])share.push(c[2*v+1]/c[2*v])
+    return share.sort((a,b)=>a-b)[share.length>>1]??0
+  }
+  // What every mask cell shows (shownCode), on the GPU and read back. `own`
+  // holds the triangles of the object's raised surface in the map.
+  async shown(own:Float32Array){
+    const {d,photo:{mw,mh}}=this,n=this.views.length,p=compile(d),out=this.keep(storage(d,4*n*mw*mh))
+    const lasting=this.owned.length,encoder=d.createCommandEncoder(),buffers=[this.back,this.render(own),this.residual,out,this.uniform()]
+    const pass=encoder.beginComputePass()
+    pass.setPipeline(p.show)
+    pass.setBindGroup(0,d.createBindGroup({layout:p.show.getBindGroupLayout(0),entries:buffers.map((buffer,binding)=>({binding,resource:{buffer}}))}))
+    pass.dispatchWorkgroups(Math.ceil(mw/8),Math.ceil(mh/8),n)
+    pass.end()
+    d.queue.submit([encoder.finish()])
+    const cells=new Uint32Array(await readBack(d,out,4*n*mw*mh))
+    this.release(lasting)
+    return {buffer:out,cells}
+  }
   // Paired comparison of two maps over the views, like PhotoPairs.gain: the
   // mean gain of `after` in the share of cells it and the photo agree on.
+  // `clear` is the t value without the cells that show the background inside
+  // the object's mask. Those say nothing certain against a mesh: either the
+  // mask is wrong or the object is transparent.
   async gain(before:Float32Array,after:Float32Array){
     const {d,photo:{mw,mh}}=this,n=this.views.length,p=compile(d)
     // Threshold 0: this recording's colors do not tell object from background.
-    if(!this.threshold)return {mean:0,t:0}
-    const counts=this.keep(storage(d,12*n)),encoder=d.createCommandEncoder()
+    if(!this.threshold)return {mean:0,t:0,clear:0}
+    const lasting=this.owned.length,counts=this.keep(storage(d,16*n)),encoder=d.createCommandEncoder()
     const buffers=[this.back,this.render(before),this.render(after),this.residual,this.flags,counts,this.uniform()]
     const pass=encoder.beginComputePass()
     pass.setPipeline(p.agree)
@@ -403,8 +503,9 @@ export class Backdrop {
     pass.dispatchWorkgroups(Math.ceil(mw/8),Math.ceil(mh/8),n)
     pass.end()
     d.queue.submit([encoder.finish()])
-    const c=new Uint32Array(await readBack(d,counts,12*n)),dd:number[]=[]
-    for(let v=0;v<n;v++)if(c[3*v+2])dd.push((c[3*v+1]-c[3*v])/c[3*v+2])
-    return paired(dd)
+    const c=new Int32Array(await readBack(d,counts,16*n)),dd:number[]=[],clear:number[]=[]
+    this.release(lasting)
+    for(let v=0;v<n;v++)if(c[4*v+2]){dd.push((c[4*v+1]-c[4*v])/c[4*v+2]);clear.push(c[4*v+3]/c[4*v+2])}
+    return {...paired(dd),clear:paired(clear).t}
   }
 }

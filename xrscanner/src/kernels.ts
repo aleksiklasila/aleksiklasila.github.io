@@ -32,6 +32,13 @@ export interface Exports {
   render_depth(positions:number,triangles:number,mvp:number,width:number,height:number,out:number,from:number,to:number):void
   mvs_splat(view:number,points:number,n:number,depth:number,zbuf:number,tol:number):number
   open_regions(record:number):number
+  align_outline(mask:number,bins:number,w:number,h:number,least:number,out:number):void
+  drop_strays(mask:number,bins:number,least:number,w:number,h:number,state:number,queue:number):number
+  close_holes(mask:number,residual:number,threshold:number,w:number,h:number,state:number,queue:number):number
+  prompt_points(object:number,map:number,w:number,h:number,most:number,least:number,scratch:number,out:number):number
+  part_seed(depth:number,evidence:number,nx:number,ny:number,nz:number,q:number,far:number,queue:number,out:number):number
+  merge_tracks(masks:number,tracks:number,views:number,cells:number,agree:number,out:number):number
+  outline_distance(mask:number,w:number,h:number,out:number,scratch:number):void
   slice_distance(field:number,nx:number,ny:number,nz:number,out:number,scratch:number):number
   halve_field(src:number,nx:number,ny:number,nz:number,out:number):void
   smooth_levels(src:number,nx:number,ny:number,nz:number,out:number,levels:number):void

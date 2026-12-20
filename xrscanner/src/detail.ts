@@ -232,7 +232,13 @@ function reconstruct(group:Bin[],masks:Mask[],floor:number,cell:number,tolerance
 
 // A field changed after cleaning still needs one piece with no pinched edges.
 export const closeSubject=(field:Float32Array,w:number,h:number,l:number)=>separateDiagonals(field,w,h,l) && connected(field,w,h,l)
-export function cleanSubject(field:Float32Array,w:number,h:number,l:number){
+// `smooth`: the field has no irregular votes left (smooth.ts).
+export function cleanSubject(field:Float32Array,w:number,h:number,l:number,smooth=false){
+  if(smooth){
+    for(let k=0;k<l;k++)for(let j=0;j<h;j++)for(let i=0;i<w;i++)
+      if(!i || i===w-1 || !k || k===l-1 || j===h-1)field[i+w*(j+h*k)]=.7
+    return separateDiagonals(field,w,h,l) && connected(field,w,h,l)
+  }
   // A single irregular vote should not punch a hole or create a spike.
   const temp=new Float32Array(field.length)
   for(const [src,dest] of [[field,temp],[temp,field]]){

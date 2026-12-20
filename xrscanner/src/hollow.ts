@@ -22,15 +22,15 @@ import {paired,type PhotoPairs} from './scale.ts'
 // photos 9), both kettlebells and the bottle reject every one (t -4 to -21).
 
 // A cleaned subject field (negative inside) on its grid.
-export interface Solid {field:Float32Array,nx:number,ny:number,nz:number,x:number,z:number,step:number,q:number,floor:number}
-export interface HollowLog {tried:number,wall?:number,base?:number,gain?:number,t?:number,taken?:boolean,ms:number}
+export interface Solid {field:Float32Array,nx:number,ny:number,nz:number,x:number,z:number,step:number,floor:number}
+export interface HollowLog {tried:number,wall?:number,base?:number,gain?:number,t?:number,lost?:number,taken?:boolean,ms:number}
 
 // Voxels of a trial at most: a compute budget, a quarter of the hull's own.
 const trialVoxels=2**19
 
 // `map` is the scene with the hull `whole` in it, scored as `current`.
 export async function hollow(pairs:PhotoPairs,heap:Heap,map:Map<number,Patch>,whole:Patch,solid:Solid,current:Float32Array<ArrayBuffer>,cell:number,adaptive:boolean,positions:(m:Map<number,Patch>)=>Float32Array){
-  const started=performance.now(),{field,nx,ny,nz,step,q,floor}=solid,n=field.length,log:HollowLog={tried:0,ms:0}
+  const started=performance.now(),{field,nx,ny,nz,step,floor}=solid,n=field.length,log:HollowLog={tried:0,ms:0}
   const F=heap.space('hollow-field',4*n),D=heap.space('hollow-distance',4*n),O=heap.space('hollow-out',4*n),S=heap.space('hollow-scratch',16*Math.max(nx,ny,nz)+16)
   new Float32Array(heap.buffer,F,n).set(field)
   heap.kernels.slice_distance(F,nx,ny,nz,D,S)
@@ -51,7 +51,7 @@ export async function hollow(pairs:PhotoPairs,heap:Heap,map:Map<number,Patch>,wh
   // A trial is only rendered, so it need not be one closed piece.
   const mesh=(wall:number,base:number,trial:boolean)=>{
     const {F:f,D:e,nx:x,ny:y,nz:z,n:m,r}=trial?grid:{F,D,nx,ny,nz,n,r:1}
-    heap.kernels.hollow_field(f,e,x,y,z,wall,base/r,1-q,O,S)
+    heap.kernels.hollow_field(f,e,x,y,z,wall,base/r,1,O,S)
     const out=new Float32Array(heap.buffer,O,m).slice()
     if(!trial && !closeSubject(out,x,y,z))return
     const t=detailMesh({step:step*r,x:solid.x/r,y:0,z:solid.z/r,w:x,h:y,l:z,field:out,support:new Uint8Array(m).fill(255),floor,threshold:0},!trial && adaptive)

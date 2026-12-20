@@ -128,7 +128,7 @@ async function run(name,depthScale=option('scale')?Number(option('scale')):undef
   if(name==='multi' && second && photoPoints && !args.includes('--no-objects')){
     const before=performance.now()
     const photos=images.length?images:await photoReferences(recording,{start,end},include,decodePhoto)
-    const found=await fusion.objectHulls([...map.values()],photos,{encoder:'/file/samEncoder',decoder:'/file/samDecoder',runtime:'/file/ortRuntime',mjs:'/file/ortMjs',wasm:'/file/ortWasm'},!args.includes('--all-objects'),!args.includes('--dense-hulls'))
+    const found=await fusion.objectHulls([...map.values()],photos,async name=>new Uint8Array(await (await fetch('/file/model-'+name)).arrayBuffer()),!args.includes('--all-objects'),!args.includes('--dense-hulls'))
     if(found){
       for(const mesh of found.meshes){
         const change=replaceForeground(map,mesh,cell)

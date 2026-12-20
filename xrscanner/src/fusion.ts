@@ -8,7 +8,8 @@ import {learnAppearance} from './appearance.ts'
 import {closeRange,textureHeight,type Reference} from './reference.ts'
 import {photoScale} from './scale.ts'
 import {photoPoints,correctDepth} from './mvs.ts'
-import {objectHulls,type SegmentModel} from './objects.ts'
+import {objectHulls} from './objects.ts'
+import type {TrackModel} from './models.ts'
 import {Heap,JOB_INTEGRATE,JOB_MESH,JOB_VIS,JOB_VIS_SCALE,JOB_SMOOTH,JOB_INCIDENCE,JOB_ALIGN,meshScratchBytes,BLOCK_BYTES,TABLE_TRI,TABLE_TRICORNERS,TABLE_PARTIAL,TABLE_OWNER,TABLE_SAMPLE,TABLE_AFFECTED,
   TABLE_EDGES,TABLE_CORNERS,TABLE_BYTES} from './kernels.ts'
 
@@ -350,7 +351,7 @@ export class Fusion {
   }
   // Hulls of the objects the photo points propose above the support, kept
   // where they explain the photos better than the fused map (objects.ts).
-  objectHulls(patches:Patch[],photos:Reference[],model:SegmentModel,select=true,adaptive=true){
+  objectHulls(patches:Patch[],photos:Reference[],model:TrackModel,select=true,adaptive=true){
     const points=this.options.photoPoints,floor=this.options.planes?.find(p=>p.normal[1]===-1)
     if(!points?.length || !floor)return
     return objectHulls(points,photos,-floor.offset,floor.tolerance,this.options.cell,patches,model,select,adaptive,this.heap)

@@ -5,8 +5,8 @@ import {createHash} from 'node:crypto'
 import {createReadStream} from 'node:fs'
 import {readFile,writeFile} from 'node:fs/promises'
 import {resolve} from 'node:path'
-import {fileURLToPath} from 'node:url'
 import {inBrowser} from './browser.mjs'
+import {localModels} from './models.mjs'
 
 const [file,...args]=process.argv.slice(2)
 const option=key=>args.find(a=>a.startsWith('--'+key+'='))?.split('=').slice(1).join('=')
@@ -30,12 +30,8 @@ if(trackPath || maskPath){
 const files={recording:resolve(file)}
 if(trackPath)files.tracks=resolve(trackPath)
 if(maskPath)files.masks=resolve(maskPath)
-// The object silhouettes' segmenter (src/objects.ts): EdgeSAM and the
-// onnxruntime-web WebGPU runtime.
-const ort=fileURLToPath(new URL('../node_modules/onnxruntime-web/dist/',import.meta.url))
-Object.assign(files,{samEncoder:fileURLToPath(new URL('../models/edgesam/encoder.onnx',import.meta.url)),
-  samDecoder:fileURLToPath(new URL('../models/edgesam/decoder.onnx',import.meta.url)),
-  ortRuntime:ort+'ort.webgpu.bundle.min.mjs',ortMjs:ort+'ort-wasm-simd-threaded.asyncify.mjs',ortWasm:ort+'ort-wasm-simd-threaded.asyncify.wasm'})
+// The object silhouettes' tracker (src/track.ts), from a local copy.
+if(!args.includes('--no-objects'))for(const [name,path] of Object.entries(await localModels()))files['model-'+name]=path
 const {glb,report}=await inBrowser('tools/replay-page.mjs',{args,tracks:!!trackPath,masks:!!maskPath},files)
 if(out)await writeFile(out,Buffer.from(glb,'base64'),{flag:'wx'})
 console.log(JSON.stringify(report,null,2))

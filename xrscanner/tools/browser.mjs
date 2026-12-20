@@ -25,14 +25,17 @@ const chrome=process.env.CHROME??({
   darwin:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 }[process.platform]??'google-chrome')
 
-// Chrome sometimes never starts the page's worker (seen once, 2026-12-20: its
-// target had no script URL and used no CPU for ten minutes). Nothing has run
-// then, so start over once.
-class NotStarted extends Error{}
+// Chrome sometimes gets stuck: the worker has started, but blocks inside a
+// call into the browser and never answers again (seen twice, 2026-12-20).
+// How long a run takes says nothing, but a stuck one uses no CPU: about 1 ms
+// in 6 s over the page's and GPU's processes. After 30 s under 1 % of a core,
+// start over once. The runs have no side effects.
+class Stuck extends Error{}
+const idleLimit=30000
 export async function inBrowser(entry,input={},files={}){
   try{return await attempt(entry,input,files)}
   catch(e){
-    if(!(e instanceof NotStarted))throw e
+    if(!(e instanceof Stuck))throw e
     console.error('[chrome]',e.message+', starting again')
     return attempt(entry,input,files)
   }
@@ -48,8 +51,7 @@ async function attempt(entry,input,files){
   // wait on their helper threads with Atomics.wait, which a page may not.
   scripts.set('/runner.js',`import {main} from '/main.js'
 for(const level of ['error','warn']){const log=console[level];console[level]=(...a)=>{postMessage({log:a.map(String).join(' ')});log(...a)}}
-onmessage=async e=>{try{postMessage({value:await main(e.data)})}catch(err){postMessage({error:err?.stack??String(err)})}}
-postMessage({ready:true})`)
+onmessage=async e=>{try{postMessage({value:await main(e.data)})}catch(err){postMessage({error:err?.stack??String(err)})}}`)
   const html='<!doctype html><meta charset=utf-8><title>run</title>'
   const isolation={'Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Embedder-Policy':'require-corp','Cache-Control':'no-store'}
   const server=createServer(async(req,res)=>{
@@ -68,19 +70,37 @@ postMessage({ready:true})`)
   const proc=spawn(chrome,['--headless=new','--remote-debugging-port=0','--user-data-dir='+profile,'--no-first-run',
     '--no-default-browser-check','--disable-extensions','--disable-background-timer-throttling','--disable-renderer-backgrounding',
     '--disable-backgrounding-occluded-windows','about:blank'],{stdio:'ignore'})
-  let socket
+  let giveUp
+  const stuck=new Promise((_,fail)=>{giveUp=fail})
+  stuck.catch(()=>{})
+  // Until the watch below runs, a plain limit.
+  const late=setTimeout(()=>giveUp(new Stuck('Chrome did not answer')),idleLimit)
+  let socket,watch,poll
   try{
-    let target
+    let target,browser
     for(let i=0;i<300 && !target;i++){
       await new Promise(r=>setTimeout(r,50))
       try{
         const [port]=(await readFile(join(profile,'DevToolsActivePort'),'utf8')).split('\n')
-        target=(await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(t=>t.type==='page')
-      }catch{}
+        const list=fetch(`http://127.0.0.1:${port}/json/list`).then(r=>r.json())
+        target=(await Promise.race([stuck,list])).find(t=>t.type==='page')
+        browser=(await Promise.race([stuck,fetch(`http://127.0.0.1:${port}/json/version`).then(r=>r.json())])).webSocketDebuggerUrl
+      }catch(e){if(e instanceof Stuck)throw e}
     }
     if(!target)throw new Error('Chrome did not start: '+chrome)
     socket=new WebSocket(target.webSocketDebuggerUrl)
-    await new Promise((ok,fail)=>{socket.onopen=ok;socket.onerror=fail})
+    watch=new WebSocket(browser)
+    await Promise.race([stuck,Promise.all([socket,watch].map(s=>new Promise((ok,fail)=>{s.onopen=ok;s.onerror=fail})))])
+    clearTimeout(late)
+    let used=0,busy=performance.now()
+    watch.onmessage=e=>{
+      const now=performance.now(),cpu=JSON.parse(e.data).result?.processInfo.filter(p=>p.type==='renderer' || p.type==='GPU').reduce((n,p)=>n+p.cpuTime*1000,0)
+      if(cpu===undefined || cpu-used>.01*(now-busy)){used=cpu??used;busy=now}
+    }
+    poll=setInterval(()=>{
+      if(performance.now()-busy>idleLimit)giveUp(new Stuck('Chrome is stuck (no CPU use)'))
+      else watch.send('{"id":1,"method":"SystemInfo.getProcessInfo"}')
+    },2000)
     let id=0
     const pending=new Map()
     // A crashed page (out of memory, a lost GPU process) never answers: fail
@@ -99,26 +119,29 @@ postMessage({ready:true})`)
       else if(m.method==='Runtime.exceptionThrown')console.error('[chrome]',m.params.exceptionDetails.exception?.description??m.params.exceptionDetails.text)
     }
     const send=(method,params={})=>new Promise(ok=>{const i=++id;pending.set(i,ok);socket.send(JSON.stringify({id:i,method,params}))})
-    await send('Inspector.enable')
-    await send('Runtime.enable')
-    await send('Page.enable')
-    await send('Page.navigate',{url:origin+'/'})
-    for(let i=0;i<200;i++){
-      const ready=await send('Runtime.evaluate',{expression:'document.readyState==="complete" && location.origin',returnByValue:true})
-      if(ready.result?.result?.value===origin)break
-      await new Promise(r=>setTimeout(r,25))
-    }
-    const reply=await Promise.race([crashed,send('Runtime.evaluate',{awaitPromise:true,returnByValue:true,
-      expression:`new Promise((ok,fail)=>{const w=new Worker('/runner.js',{type:'module'}),late=setTimeout(()=>fail(new Error('worker did not start')),30000);w.onerror=e=>fail(new Error(e.message));w.onmessage=({data})=>data.ready?clearTimeout(late):data.log!==undefined?console.error(data.log):data.error?fail(new Error(data.error)):ok(data.value);w.postMessage(${JSON.stringify(input)})})`})])
+    const start=(async()=>{
+      await send('Inspector.enable')
+      await send('Runtime.enable')
+      await send('Page.enable')
+      await send('Page.navigate',{url:origin+'/'})
+      for(let i=0;i<200;i++){
+        const ready=await send('Runtime.evaluate',{expression:'document.readyState==="complete" && location.origin',returnByValue:true})
+        if(ready.result?.result?.value===origin)break
+        await new Promise(r=>setTimeout(r,25))
+      }
+    })()
+    await Promise.race([crashed,stuck,start])
+    const reply=await Promise.race([crashed,stuck,send('Runtime.evaluate',{awaitPromise:true,returnByValue:true,
+      expression:`new Promise((ok,fail)=>{const w=new Worker('/runner.js',{type:'module'});w.onerror=e=>fail(new Error(e.message));w.onmessage=({data})=>data.log!==undefined?console.error(data.log):data.error?fail(new Error(data.error)):ok(data.value);w.postMessage(${JSON.stringify(input)})})`})])
     const details=reply.result?.exceptionDetails
-    if(details){
-      const why=details.exception?.description??details.text
-      throw /worker did not start/.test(why)?new NotStarted('worker did not start'):new Error(why)
-    }
+    if(details)throw new Error(details.exception?.description??details.text)
     if(reply.error)throw new Error(reply.error.message)
     return reply.result.result.value
   }finally{
+    clearTimeout(late)
+    clearInterval(poll)
     socket?.close()
+    watch?.close()
     proc.kill()
     server.close()
     if(proc.exitCode===null && proc.signalCode===null)await new Promise(r=>proc.once('exit',r).once('error',r))

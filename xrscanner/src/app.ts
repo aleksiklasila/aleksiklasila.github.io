@@ -68,6 +68,7 @@ let options:Options, capture:Recording|undefined, camera:CameraRecorder|undefine
 let replayRange:Section|undefined
 let closeUp=false,refining=false,objectsChecked=false,photoObjects=0
 let objectLog:HullLog|undefined
+let objectFailure:string|undefined // why the object stage could not run
 let refinement:{step:number,photos:number,appearance:string,triangles:number}|undefined
 function setSections(recording:Recording){
   const parts=sections(recording)
@@ -331,7 +332,8 @@ function finish(reason?:string){
     'Depth '+resolution+' · '+drops+' skipped · '+p95().toFixed(0)+' ms p95 update'+threads+'.'+
     (options.depthScale?' Depth scaled ×'+options.depthScale.toFixed(3)+' to match the photos.':'')+
     (options.photoPoints?' Depth corrected with '+(options.photoPoints.length/3).toLocaleString()+' photo points.':'')+
-    (photoObjects?' '+photoObjects+(photoObjects===1?' object':' objects')+' rebuilt from photo outlines.':'')
+    (photoObjects?' '+photoObjects+(photoObjects===1?' object':' objects')+' rebuilt from photo outlines.':'')+
+    (objectFailure?' Objects were not checked against the photos ('+objectFailure+'). Replay to try again.':'')
   const warning=sampling.compared && sampling.mismatches/sampling.compared>.1?' Depth lookup disagrees with WebXR. Check the report before trusting measurements.':''
   const focus=refinement?(refinement.photos?' Subject estimated from depth and photos.':' Depth-only estimate may miss openings.')+
     ' Download the subject alone or the full scene.':''
@@ -552,9 +554,15 @@ function begin(type:typeof source,initial=false,depthScale?:number,photoPoints?:
       else{stop(reason);message('Update required',reason)}
       return
     }
+    if('download' in e.data){
+      text('hint','Downloading the object model (first time only, '+Math.round(e.data.bytes/1e6)+' MB)… '+Math.floor(100*e.data.download)+' %')
+      if(e.data.download>=1)text('hint','Checking objects against photos…')
+      return
+    }
     if('hulls' in e.data){
       let changed=false
       objectLog=e.data.log
+      objectFailure=e.data.failed
       for(const mesh of e.data.hulls as Patch[]){
         const change=replaceForeground(map,mesh,options.cell)
         if(!change)continue
@@ -600,6 +608,7 @@ function begin(type:typeof source,initial=false,depthScale?:number,photoPoints?:
   closeUp=refining=objectsChecked=false
   photoObjects=0
   objectLog=undefined
+  objectFailure=undefined
   refinement=undefined
   isolated=false
   fitLabel(false)
@@ -860,7 +869,7 @@ $('export').onclick=()=>{
 $('subject').onclick=()=>{downloads.close();void download('subject')}
 $('scene').onclick=()=>{downloads.close();void download('scene')}
 function report(){
-  return {source,build:buildId,version,options,resolution,replayRange,refinement,objects:objectLog,views:result?.views,triangles:result?.triangles,firstPassViews:first?.views,
+  return {source,build:buildId,version,options,resolution,replayRange,refinement,objects:objectLog,objectFailure,views:result?.views,triangles:result?.triangles,firstPassViews:first?.views,
     lastRenderFPS:captureFPS,droppedFrames:drops,p95UpdateMs:p95(),frameHistoryCapped:!!capture?.info.truncated,
     measurements:readings,centerDepthBeforeFusion:probes,webxrSamplingCheck:sampling,userAgent:navigator.userAgent}
 }

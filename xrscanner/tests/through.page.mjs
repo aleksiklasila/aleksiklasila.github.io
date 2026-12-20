@@ -28,7 +28,7 @@ function mesh(boxes){
 async function run(d,boxes){
   const frames=[],p=new Vector3()
   const photos=d.createTexture({size:[W,H,N],format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST})
-  const masks=new Float32Array(4*N*W*H).fill(-1)
+  const masks=new Float32Array(N*W*H).fill(-1)
   for(let i=0;i<N;i++){
     const a=2*Math.PI*i/N,eye=[1.1*Math.sin(a),.75+.15*Math.cos(3*a),1.1*Math.cos(a)],target=[0,.15,0]
     const ground=simulate(eye,target,[floor],i,W,H,0),object=simulate(eye,target,boxes,i,W,H,0),filled=simulate(eye,target,[block],i,W,H,0)
@@ -38,7 +38,7 @@ async function run(d,boxes){
       view.point(x,y,z||1,p)
       const value=object.depth[k]?20:z?texture(p.x,p.z):0
       rgba.set([value,value,value,255],4*k)
-      if(filled.depth[k])masks[4*i*W*H+k]=1
+      if(filled.depth[k])masks[i*W*H+k]=1
     }
     d.queue.writeTexture({texture:photos,origin:[0,0,i]},rgba,{bytesPerRow:4*W},[W,H,1])
     frames.push(ground)

@@ -3,3 +3,4 @@ node_modules/
 .video-tools/
 *.zip
 /tests/export/
+.models/

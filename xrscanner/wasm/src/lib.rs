@@ -1692,6 +1692,440 @@ pub unsafe extern "C" fn align_check(rec: usize, from: usize, to: usize, out: us
     st::<u32>(out + 4, agree);
 }
 
+/// Points well inside an object as the map shows it in a photo, to prompt the
+/// segmenter (objects.ts). `object` is the depth of the object's own
+/// triangles, `map` of everything (f32, w x h, 0 without surface). The first
+/// point is the center of the widest inscribed circle of the visible part,
+/// and each next one is as far inside as it is far from the others. Stops
+/// when that falls below `least` of the first radius. Writes x, y (f32,
+/// cells) to `out`, uses w x h f32 at `scratch` and returns the count.
+#[no_mangle]
+pub unsafe extern "C" fn prompt_points(object: usize, map: usize, w: usize, h: usize, most: usize, least: f32, scratch: usize, out: usize) -> usize {
+    // Distance to the outline or the photo's border (two passes, 1 and root 2).
+    const D: f32 = 1.41421356;
+    let at = |x: usize, y: usize| scratch + 4 * (y * w + x);
+    for y in 0..h {
+        for x in 0..w {
+            let i = y * w + x;
+            let z = ld::<f32>(object + 4 * i);
+            let mut d = 0.0f32;
+            if z > 0.0 && z <= 1.001 * ld::<f32>(map + 4 * i) {
+                d = 1.0;
+                if x > 0 && y > 0 && x + 1 < w && y + 1 < h {
+                    d = (ld::<f32>(at(x - 1, y)) + 1.0).min(ld::<f32>(at(x, y - 1)) + 1.0);
+                    d = d.min(ld::<f32>(at(x - 1, y - 1)) + D).min(ld::<f32>(at(x + 1, y - 1)) + D);
+                }
+            }
+            st::<f32>(at(x, y), d);
+        }
+    }
+    for y in (1..h.max(2) - 1).rev() {
+        for x in (1..w.max(2) - 1).rev() {
+            let d = ld::<f32>(at(x, y));
+            if d > 0.0 {
+                let e = (ld::<f32>(at(x + 1, y)) + 1.0).min(ld::<f32>(at(x, y + 1)) + 1.0);
+                st::<f32>(at(x, y), d.min(e).min(ld::<f32>(at(x + 1, y + 1)) + D).min(ld::<f32>(at(x - 1, y + 1)) + D));
+            }
+        }
+    }
+    let mut first = 0.0f32;
+    for n in 0..most {
+        let (mut best, mut bx, mut by) = (0.0f32, 0usize, 0usize);
+        for y in 0..h {
+            for x in 0..w {
+                let d = ld::<f32>(at(x, y));
+                if d > best {
+                    best = d;
+                    bx = x;
+                    by = y;
+                }
+            }
+        }
+        if best <= 0.0 || best < least * first {
+            return n;
+        }
+        if n == 0 {
+            first = best;
+        }
+        st::<f32>(out + 8 * n, bx as f32 + 0.5);
+        st::<f32>(out + 8 * n + 4, by as f32 + 0.5);
+        for y in 0..h {
+            for x in 0..w {
+                let (dx, dy) = (x as f32 - bx as f32, y as f32 - by as f32);
+                let d = ld::<f32>(at(x, y));
+                if d > 0.0 && dx * dx + dy * dy < 4.0 * d * d {
+                    st::<f32>(at(x, y), 0.5 * f32x4_extract_lane::<0>(f32x4_sqrt(f32x4_splat(dx * dx + dy * dy))));
+                }
+            }
+        }
+    }
+    most
+}
+
+/// Merges several tracks of one object (track.ts) into one mask per view.
+/// `masks` holds t x v x cells logits (f32). Two tracks agree by their mean
+/// overlap (intersection over union) over the views; the track that agrees
+/// best with the others in the median is chosen, and the half of the tracks
+/// nearest to it votes: the median logit goes to `out` (v x cells). A track
+/// without the object in a view has lost it there, since the views are those
+/// that show it, and does not vote. `agree`
+/// receives the t x t overlaps. Returns the chosen track's median agreement.
+#[no_mangle]
+pub unsafe extern "C" fn merge_tracks(masks: usize, t: usize, v: usize, cells: usize, agree: usize, out: usize) -> f32 {
+    const MOST: usize = 16;
+    let t = t.min(MOST);
+    let at = |k: usize, view: usize| masks + 4 * (k * v + view) * cells;
+    let zero = f32x4_splat(0.0);
+    let whole = cells & !3;
+    for a in 0..t {
+        st::<f32>(agree + 4 * (a * t + a), 1.0);
+        for b in 0..a {
+            let mut sum = 0.0;
+            for view in 0..v {
+                let (p, q) = (at(a, view), at(b, view));
+                let (mut inter, mut union) = (0u32, 0u32);
+                let mut i = 0;
+                while i < whole {
+                    let x = i32x4_bitmask(f32x4_gt(v128_load((p + 4 * i) as *const v128), zero));
+                    let y = i32x4_bitmask(f32x4_gt(v128_load((q + 4 * i) as *const v128), zero));
+                    inter += (x & y).count_ones();
+                    union += (x | y).count_ones();
+                    i += 4;
+                }
+                for i in whole..cells {
+                    let (x, y) = (ld::<f32>(p + 4 * i) > 0.0, ld::<f32>(q + 4 * i) > 0.0);
+                    inter += (x && y) as u32;
+                    union += (x || y) as u32;
+                }
+                sum += if union > 0 { inter as f32 / union as f32 } else { 1.0 };
+            }
+            let mean = sum / v.max(1) as f32;
+            st::<f32>(agree + 4 * (a * t + b), mean);
+            st::<f32>(agree + 4 * (b * t + a), mean);
+        }
+    }
+    // The median of the first n values, which it sorts.
+    let middle = |values: &mut [f32; MOST], n: usize| -> f32 {
+        for i in 1..n {
+            let mut j = i;
+            while j > 0 && values[j - 1] > values[j] {
+                values.swap(j - 1, j);
+                j -= 1;
+            }
+        }
+        if n == 0 { 1.0 } else { (values[(n - 1) / 2] + values[n / 2]) / 2.0 }
+    };
+    let (mut chosen, mut best) = (0, -1.0f32);
+    for a in 0..t {
+        let (mut others, mut n) = ([0f32; MOST], 0);
+        for b in 0..t {
+            if b != a {
+                others[n] = ld::<f32>(agree + 4 * (a * t + b));
+                n += 1;
+            }
+        }
+        let m = middle(&mut others, n);
+        if m > best {
+            best = m;
+            chosen = a;
+        }
+    }
+    let mut row = [0f32; MOST];
+    for b in 0..t {
+        row[b] = ld::<f32>(agree + 4 * (chosen * t + b));
+    }
+    let limit = middle(&mut row, t);
+    let (mut near, mut n) = ([0usize; MOST], 0);
+    for b in 0..t {
+        if ld::<f32>(agree + 4 * (chosen * t + b)) >= limit {
+            near[n] = b;
+            n += 1;
+        }
+    }
+    let half = f32x4_splat(0.5);
+    let sees = |p: usize| (0..cells).any(|i| ld::<f32>(p + 4 * i) > 0.0);
+    for view in 0..v {
+        let (mut voters, mut m) = ([0usize; MOST], 0);
+        for &k in &near[..n] {
+            if sees(at(k, view)) {
+                voters[m] = at(k, view);
+                m += 1;
+            }
+        }
+        // Where all of them lost it the other tracks may still have it.
+        if m == 0 {
+            for k in 0..t {
+                if sees(at(k, view)) {
+                    voters[m] = at(k, view);
+                    m += 1;
+                }
+            }
+        }
+        if m == 0 {
+            voters[0] = at(chosen, view);
+            m = 1;
+        }
+        let o = out + 4 * view * cells;
+        let mut i = 0;
+        while i < cells {
+            let full = i + 4 <= cells;
+            let mut x = [zero; MOST];
+            for k in 0..m {
+                let p = voters[k] + 4 * i;
+                x[k] = if full { v128_load(p as *const v128) } else { f32x4_splat(ld::<f32>(p)) };
+            }
+            for a in 0..m {
+                for b in 0..m - 1 - a {
+                    let (lo, hi) = (f32x4_pmin(x[b], x[b + 1]), f32x4_pmax(x[b], x[b + 1]));
+                    x[b] = lo;
+                    x[b + 1] = hi;
+                }
+            }
+            let y = f32x4_mul(half, f32x4_add(x[(m - 1) / 2], x[m / 2]));
+            if full {
+                v128_store((o + 4 * i) as *mut v128, y);
+                i += 4;
+            } else {
+                st::<f32>(o + 4 * i, f32x4_extract_lane::<0>(y));
+                i += 1;
+            }
+        }
+    }
+    best
+}
+
+/// A part of the object its hull lacks (objects.ts). `depth` is the hull's
+/// field (f32, negative inside) on the nx x ny x nz grid (x fastest) and
+/// `evidence` the share of views that show something other than the
+/// background at each voxel. The part is what reaches the share q outside the
+/// hull and connects to it. Writes the index (u32) of its voxel farthest from
+/// everything else to `out`, and returns that distance in steps along the
+/// axes, 0 for no part. `far` (f32) and `queue` (u32) are scratch of the
+/// grid's size.
+#[no_mangle]
+pub unsafe extern "C" fn part_seed(depth: usize, evidence: usize, nx: usize, ny: usize, nz: usize, q: f32, far: usize, queue: usize, out: usize) -> f32 {
+    let (n, layer) = (nx * ny * nz, nx * ny);
+    let mut tail = 0;
+    for i in 0..n {
+        st::<f32>(far + 4 * i, 0.0);
+        if ld::<f32>(depth + 4 * i) < 0.0 {
+            st::<u32>(queue + 4 * tail, i as u32);
+            tail += 1;
+        }
+    }
+    let mut head = 0;
+    while head < tail {
+        let i = ld::<u32>(queue + 4 * head) as usize;
+        head += 1;
+        let (x, y, z) = (i % nx, (i / nx) % ny, i / layer);
+        let near = [(x > 0, i.wrapping_sub(1)), (x + 1 < nx, i + 1), (y > 0, i.wrapping_sub(nx)), (y + 1 < ny, i + nx), (z > 0, i.wrapping_sub(layer)), (z + 1 < nz, i + layer)];
+        for (within, j) in near {
+            if within && ld::<f32>(far + 4 * j) == 0.0 && ld::<f32>(depth + 4 * j) >= 0.0 && ld::<f32>(evidence + 4 * j) >= q {
+                st::<f32>(far + 4 * j, 1e9);
+                st::<u32>(queue + 4 * tail, j as u32);
+                tail += 1;
+            }
+        }
+    }
+    let (mut best, mut at) = (0.0f32, 0u32);
+    let get = |inside: bool, j: usize| if inside { ld::<f32>(far + 4 * j) } else { 0.0 };
+    for z in 0..nz {
+        for y in 0..ny {
+            for x in 0..nx {
+                let i = x + nx * y + layer * z;
+                if ld::<f32>(far + 4 * i) > 0.0 {
+                    let d = get(x > 0, i.wrapping_sub(1)).min(get(y > 0, i.wrapping_sub(nx))).min(get(z > 0, i.wrapping_sub(layer)));
+                    st::<f32>(far + 4 * i, d + 1.0);
+                }
+            }
+        }
+    }
+    for z in (0..nz).rev() {
+        for y in (0..ny).rev() {
+            for x in (0..nx).rev() {
+                let i = x + nx * y + layer * z;
+                let a = ld::<f32>(far + 4 * i);
+                if a > 0.0 {
+                    let d = get(x + 1 < nx, i + 1).min(get(y + 1 < ny, i + nx)).min(get(z + 1 < nz, i + layer)) + 1.0;
+                    let d = a.min(d);
+                    st::<f32>(far + 4 * i, d);
+                    if d > best {
+                        best = d;
+                        at = i as u32;
+                    }
+                }
+            }
+        }
+    }
+    st::<u32>(out, at);
+    best
+}
+
+/// How far a view's mask lies from the hull's projection (objects.ts): the
+/// shift of the projection, in cells, with the highest overlap (intersection
+/// over union), climbed cell by cell from zero, so that no search radius is
+/// needed. `mask` holds w x h logits (f32), `bins` the projection's highest
+/// share bin per cell (u32), of which those from `least` on are hull. Writes
+/// x and y (f32) to `out`, between cells by a parabola through the peak.
+#[no_mangle]
+pub unsafe extern "C" fn align_outline(mask: usize, bins: usize, w: usize, h: usize, least: u32, out: usize) {
+    let overlap = |dx: i32, dy: i32| -> f32 {
+        let (mut inter, mut union) = (0u32, 0u32);
+        let (x0, x1) = ((-dx).max(0) as usize, (w as i32 - dx.max(0)).max(0) as usize);
+        let (y0, y1) = ((-dy).max(0) as usize, (h as i32 - dy.max(0)).max(0) as usize);
+        for y in y0..y1 {
+            let (a, b) = (bins + 4 * y * w, mask + 4 * (((y as i32 + dy) as usize * w) as i32 + dx) as usize);
+            for x in x0..x1 {
+                let (p, m) = (ld::<u32>(a + 4 * x) >= least, ld::<f32>(b + 4 * x) > 0.0);
+                inter += (p && m) as u32;
+                union += (p || m) as u32;
+            }
+        }
+        if union > 0 { inter as f32 / union as f32 } else { 0.0 }
+    };
+    let (mut x, mut y, mut best) = (0i32, 0i32, overlap(0, 0));
+    loop {
+        let (mut nx, mut ny, mut top) = (x, y, best);
+        for dy in -1..2 {
+            for dx in -1..2 {
+                let v = overlap(x + dx, y + dy);
+                if v > top {
+                    top = v;
+                    nx = x + dx;
+                    ny = y + dy;
+                }
+            }
+        }
+        if top <= best {
+            break;
+        }
+        x = nx;
+        y = ny;
+        best = top;
+    }
+    let peak = |a: f32, b: f32| {
+        let bend = 2.0 * best - a - b;
+        if bend > 0.0 { 0.5 * (b - a) / bend } else { 0.0 }
+    };
+    st::<f32>(out, x as f32 + peak(overlap(x - 1, y), overlap(x + 1, y)));
+    st::<f32>(out + 4, y as f32 + peak(overlap(x, y - 1), overlap(x, y + 1)));
+}
+
+/// Empties the pieces of one view's mask that the hull's projection does not
+/// meet: other things the tracker took along, such as a second kettlebell
+/// behind the first. They would count against the view when the hull chooses
+/// its views. `mask` holds w x h logits (f32), set to -1 where emptied;
+/// `bins` the projection's share bins (u32), the hull from `least` on;
+/// `state` is w x h bytes and `queue` w x h u32 of scratch. Pieces are
+/// 8-connected. Returns the number of cells emptied.
+#[no_mangle]
+pub unsafe extern "C" fn drop_strays(mask: usize, bins: usize, least: u32, w: usize, h: usize, state: usize, queue: usize) -> u32 {
+    let mut tail = 0usize;
+    for i in 0..w * h {
+        let own = ld::<f32>(mask + 4 * i) > 0.0 && ld::<u32>(bins + 4 * i) >= least;
+        st::<u8>(state + i, own as u8);
+        if own {
+            st::<u32>(queue + 4 * tail, i as u32);
+            tail += 1;
+        }
+    }
+    let mut head = 0;
+    while head < tail {
+        let i = ld::<u32>(queue + 4 * head) as usize;
+        head += 1;
+        let (x, y) = (i % w, i / w);
+        for v in y.saturating_sub(1)..if y + 2 < h { y + 2 } else { h } {
+            for u in x.saturating_sub(1)..if x + 2 < w { x + 2 } else { w } {
+                let j = v * w + u;
+                if ld::<u8>(state + j) == 0 && ld::<f32>(mask + 4 * j) > 0.0 {
+                    st::<u8>(state + j, 1);
+                    st::<u32>(queue + 4 * tail, j as u32);
+                    tail += 1;
+                }
+            }
+        }
+    }
+    let mut count = 0;
+    for i in 0..w * h {
+        if ld::<f32>(mask + 4 * i) > 0.0 && ld::<u8>(state + i) == 0 {
+            st::<f32>(mask + 4 * i, -1.0);
+            count += 1;
+        }
+    }
+    count
+}
+
+/// Closes the holes of one view's mask that do not show the background
+/// behind the object (objects.ts): a segmenter may leave out a label, and the
+/// hull then gets a pit there. A hole is closed when most of its cells with a
+/// known background (`residual`, f32, below 0 for unknown) differ from it by
+/// `threshold` or more. `mask` holds w x h logits (f32), set to 1 where
+/// closed; `state` is w x h bytes and `queue` w x h u32 of scratch. Returns
+/// the number of cells closed.
+#[no_mangle]
+pub unsafe extern "C" fn close_holes(mask: usize, residual: usize, threshold: f32, w: usize, h: usize, state: usize, queue: usize) -> u32 {
+    for i in 0..w * h {
+        st::<u8>(state + i, (ld::<f32>(mask + 4 * i) > 0.0) as u8);
+    }
+    let push = |i: usize, tail: &mut usize| {
+        if ld::<u8>(state + i) == 0 {
+            st::<u8>(state + i, 1);
+            st::<u32>(queue + 4 * *tail, i as u32);
+            *tail += 1;
+        }
+    };
+    // Everything 4-connected to the cells already in the queue.
+    let flood = |tail: &mut usize| {
+        let mut head = 0;
+        while head < *tail {
+            let i = ld::<u32>(queue + 4 * head) as usize;
+            head += 1;
+            let (x, y) = (i % w, i / w);
+            if x > 0 {
+                push(i - 1, tail);
+            }
+            if x + 1 < w {
+                push(i + 1, tail);
+            }
+            if y > 0 {
+                push(i - w, tail);
+            }
+            if y + 1 < h {
+                push(i + w, tail);
+            }
+        }
+    };
+    let mut tail = 0;
+    for x in 0..w {
+        push(x, &mut tail);
+        push((h - 1) * w + x, &mut tail);
+    }
+    for y in 0..h {
+        push(y * w, &mut tail);
+        push(y * w + w - 1, &mut tail);
+    }
+    flood(&mut tail);
+    let mut closed = 0;
+    for start in 0..w * h {
+        tail = 0;
+        push(start, &mut tail);
+        flood(&mut tail);
+        let (mut differ, mut known) = (0, 0);
+        for k in 0..tail {
+            let r = ld::<f32>(residual + 4 * ld::<u32>(queue + 4 * k) as usize);
+            known += (r >= 0.0) as u32;
+            differ += (r >= 0.0 && r >= threshold) as u32;
+        }
+        if 2 * differ > known {
+            for k in 0..tail {
+                st::<f32>(mask + 4 * ld::<u32>(queue + 4 * k) as usize, 1.0);
+            }
+            closed += tail as u32;
+        }
+    }
+    closed
+}
+
 /// Regions of an object's photos that show the known background behind it
 /// (through.ts): enclosed by the hull's projection, so that a
 /// transparent part, whose background reaches the outline, is not one.
@@ -1768,7 +2202,49 @@ pub unsafe extern "C" fn open_regions(rec: usize) -> u32 {
                 st::<u32>(l + 4 * (y * w + x), if known { 0 } else { u32::MAX });
             }
         }
-        let open = |i: usize| ld::<u8>(f + i) & 1 != 0 && ld::<f32>(smooth + 4 * i) < threshold;
+        // The outside of the hull's projection, flooded from the photo's border
+        // (flag 16). What it does not reach is a hole the hull already has:
+        // part of an opening, not an outline that ends one.
+        let (mut head, mut tail) = (0usize, 0usize);
+        let outside = |i: usize, tail: &mut usize| {
+            let flags = ld::<u8>(f + i);
+            if flags & 17 == 0 {
+                st::<u8>(f + i, flags | 16);
+                st::<u32>(queue + 4 * *tail, i as u32);
+                *tail += 1;
+            }
+        };
+        for x in 0..w {
+            outside(x, &mut tail);
+            outside((h - 1) * w + x, &mut tail);
+        }
+        for y in 0..h {
+            outside(y * w, &mut tail);
+            outside(y * w + w - 1, &mut tail);
+        }
+        while head < tail {
+            let i = ld::<u32>(queue + 4 * head) as usize;
+            head += 1;
+            let (x, y) = (i % w, i / w);
+            if x > 0 {
+                outside(i - 1, &mut tail);
+            }
+            if x + 1 < w {
+                outside(i + 1, &mut tail);
+            }
+            if y > 0 {
+                outside(i - w, &mut tail);
+            }
+            if y + 1 < h {
+                outside(i + w, &mut tail);
+            }
+        }
+        for i in 0..cells {
+            if ld::<u8>(f + i) & 17 == 0 {
+                st::<f32>(smooth + 4 * i, 0.0);
+            }
+        }
+        let open = |i: usize| ld::<u8>(f + i) & 16 == 0 && ld::<f32>(smooth + 4 * i) < threshold;
         for start in 0..cells {
             if !open(start) {
                 continue;
@@ -1788,7 +2264,7 @@ pub unsafe extern "C" fn open_regions(rec: usize) -> u32 {
                             continue;
                         }
                         let j = (yy - 1) * w + xx - 1;
-                        if ld::<u8>(f + j) & 1 == 0 {
+                        if ld::<u8>(f + j) & 16 != 0 {
                             outline = true;
                         } else if (dx == 1 || dy == 1) && open(j) {
                             st::<f32>(smooth + 4 * j, UNKNOWN);
@@ -1808,6 +2284,102 @@ pub unsafe extern "C" fn open_regions(rec: usize) -> u32 {
         }
     }
     regions
+}
+
+/// Signed distance of every cell of a w x h mask (logits) to its outline, in
+/// cells, positive inside. The outline is the zero level of the bilinear
+/// logits, taken on a grid four times as fine, with exact distances there
+/// (Felzenszwalb and Huttenlocher 2012). The photo's border is no outline:
+/// what lies beyond it is not known. `scratch` holds 32 w h + 12 h + w
+/// + 1 f32. A mask without an outline is far inside or outside everywhere.
+#[no_mangle]
+pub unsafe extern "C" fn outline_distance(mask: usize, w: usize, h: usize, out: usize, scratch: usize) {
+    const FAR: f32 = 1e4;
+    let (fw, fh) = (4 * w, 4 * h);
+    let (inside, dist) = (scratch, scratch + 4 * fw * fh);
+    let (g, v, z) = (dist + 4 * fw * fh, dist + 4 * (fw * fh + fh), dist + 4 * (fw * fh + 2 * fh));
+    let line = z + 4 * (fh + 1);
+    // The fine row: between the two nearest mask rows, then along it.
+    for y in 0..fh {
+        let t = jmax_f32(0.0, (y as f32 + 0.5) * 0.25 - 0.5);
+        let a = jmin_usize(t as usize, h - 1);
+        let b = jmin_usize(a + 1, h - 1);
+        let f = t - a as f32;
+        for x in 0..w {
+            let (p, q) = (ld::<f32>(mask + 4 * (a * w + x)), ld::<f32>(mask + 4 * (b * w + x)));
+            st::<f32>(line + 4 * x, p + (q - p) * f);
+        }
+        for x in 0..fw {
+            let t = jmax_f32(0.0, (x as f32 + 0.5) * 0.25 - 0.5);
+            let a = jmin_usize(t as usize, w - 1);
+            let b = jmin_usize(a + 1, w - 1);
+            let (p, q) = (ld::<f32>(line + 4 * a), ld::<f32>(line + 4 * b));
+            let l = p + (q - p) * (t - a as f32);
+            st::<f32>(inside + 4 * (y * fw + x), if l > 0.0 { 1.0 } else { 0.0 });
+        }
+    }
+    for i in 0..w * h {
+        st::<f32>(out + 4 * i, 0.0);
+    }
+    // Once for the cells inside, once for those outside.
+    for side in 0..2 {
+        let own = if side == 0 { 1.0f32 } else { 0.0 };
+        for y in 0..fh {
+            let (m, o) = (inside + 4 * y * fw, dist + 4 * y * fw);
+            let mut d = FAR;
+            for x in 0..fw {
+                d = if ld::<f32>(m + 4 * x) == own { d + 1.0 } else { 0.0 };
+                st::<f32>(o + 4 * x, d);
+            }
+            d = FAR;
+            for x in (0..fw).rev() {
+                d = if ld::<f32>(m + 4 * x) == own { d + 1.0 } else { 0.0 };
+                let a = jmin_f32(jmin_f32(ld::<f32>(o + 4 * x), d), FAR);
+                st::<f32>(o + 4 * x, a * a);
+            }
+        }
+        // Only the four fine cells around a cell's center are read.
+        for x in 0..fw {
+            if x % 4 == 0 || x % 4 == 3 {
+                continue;
+            }
+            for y in 0..fh {
+                st::<f32>(g + 4 * y, ld::<f32>(dist + 4 * (y * fw + x)));
+            }
+            let cut = |q: usize, p: usize| {
+                let (fq, fp) = (ld::<f32>(g + 4 * q), ld::<f32>(g + 4 * p));
+                let (q, p) = (q as f32, p as f32);
+                ((fq - fp) + (q - p) * (q + p)) / (2.0 * (q - p))
+            };
+            let mut n = 0usize;
+            st::<u32>(v, 0);
+            st::<f32>(z, f32::MIN);
+            for q in 1..fh {
+                let mut s = cut(q, ld::<u32>(v + 4 * n) as usize);
+                while n > 0 && s <= ld::<f32>(z + 4 * n) {
+                    n -= 1;
+                    s = cut(q, ld::<u32>(v + 4 * n) as usize);
+                }
+                n += 1;
+                st::<u32>(v + 4 * n, q as u32);
+                st::<f32>(z + 4 * n, s);
+            }
+            let mut m = 0usize;
+            for y in 0..fh {
+                while m < n && ld::<f32>(z + 4 * (m + 1)) < y as f32 {
+                    m += 1;
+                }
+                if y % 4 == 0 || y % 4 == 3 || ld::<f32>(inside + 4 * (y * fw + x)) != own {
+                    continue;
+                }
+                let p = ld::<u32>(v + 4 * m) as usize;
+                let e = y as f32 - p as f32;
+                let d = f32x4_extract_lane::<0>(f32x4_sqrt(f32x4_splat(e * e + ld::<f32>(g + 4 * p)))) - 0.5;
+                let c = out + 4 * ((y / 4) * w + x / 4);
+                st::<f32>(c, ld::<f32>(c) + (2.0 * own - 1.0) * d / 16.0);
+            }
+        }
+    }
 }
 
 /// Distance of every solid voxel (field < 0) to the outline of its own
@@ -1884,6 +2456,24 @@ pub unsafe extern "C" fn slice_distance(field: usize, nx: usize, ny: usize, nz: 
         }
     }
     most
+}
+
+#[inline(always)]
+fn jmax_f32(a: f32, b: f32) -> f32 {
+    if a > b {
+        a
+    } else {
+        b
+    }
+}
+
+#[inline(always)]
+fn jmin_usize(a: usize, b: usize) -> usize {
+    if a < b {
+        a
+    } else {
+        b
+    }
 }
 
 #[inline(always)]
