@@ -300,7 +300,7 @@ $('stats').onclick=()=>details($('liveStats').hidden)
 function interrupt(reason='pose unavailable'){
   if(!running || source!=='live' || interrupted)return
   lost=true
-  games.current?.release()
+  games.current?.trackingLost()
   if(capture && capture.info.interruptions.length>=2400)capture.info.interruptions.shift()
   capture?.info.interruptions.push({time:performance.now(),reason})
   interrupted=true

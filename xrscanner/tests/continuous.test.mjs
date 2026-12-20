@@ -85,7 +85,8 @@ test('replay budget keeps both endpoints, handles late photos and round-trips th
 test('jeep places on the mesh, steers with gas held, brakes, reverses and leaves no game object in review',()=>{
   const scene=new Scene()
   const buttons=['left','gas','brake'].map(drive=>({dataset:{drive},classList:{add(){},remove(){}},setPointerCapture(){}}))
-  const panel={querySelector:()=>({}),querySelectorAll:()=>buttons}
+  const status={dataset:{},setAttribute(name,value){this[name]=value}},hint={}
+  const panel={querySelector:id=>id==='#driveStatus'?status:id==='#driveHint'?hint:{},querySelectorAll:()=>buttons}
   globalThis.window={addEventListener(){}}
   const drive=new TrailDrive(scene,panel)
   delete globalThis.window
@@ -100,12 +101,30 @@ test('jeep places on the mesh, steers with gas held, brakes, reverses and leaves
     map.set(map.size,{positions:Float32Array.from(vertices,v=>v*.16)})
   }
   drive.setActive(true)
+  assert.equal(status.dataset.state,'placing')
+  assert.equal(hint.hidden,true)
   let time=0
   function step(n){while(n--)drive.frame(time+=16,view,map,.02,false)}
   step(1)
+  assert.equal(status.dataset.state,'ready')
+  assert.equal(hint.hidden,true)
+  drive.frame(time+=80,view,new Map(),.02,false)
+  assert.equal(status.dataset.state,'blocked')
+  assert.equal(hint.hidden,true)
+  status.onclick()
+  assert.equal(status['aria-expanded'],'true')
+  assert.match(hint.textContent,/path ahead/)
+  status.onclick()
+  drive.trackingLost()
+  assert.equal(status.dataset.state,'lost')
+  assert.equal(hint.hidden,true)
+  step(5)
+  assert.equal(status.dataset.state,'ready')
   assert.ok(Math.abs(drive.position()[2])<.001)
   const press=i=>buttons[i].onpointerdown({pointerId:i,preventDefault(){}})
+  status.onclick()
   press(0);press(1)
+  assert.equal(hint.hidden,true)
   step(28)
   const [x,,z]=drive.position()
   assert.ok(x<0 && z<-.05)

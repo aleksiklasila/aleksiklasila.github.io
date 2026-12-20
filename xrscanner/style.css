@@ -120,7 +120,7 @@ output{color:#e6edef;font-family:var(--mono)}
 #stop{background:#ff786e;color:#260907;font-size:15px}
 #stop i{width:11px;height:11px;border-radius:2px;background:currentColor}
 #overlay:not(.scanning) :is(.capture,.live),#overlay:not(.preview) #ready,#overlay:not(.lobby) #lobby,
-#overlay.playing:has(#driveHint:empty) .reticle{display:none}
+#overlay.playing:not(:has(#driveStatus[data-state=placing])) .reticle{display:none}
 #overlay.preview,#overlay.lobby{justify-content:flex-end}
 #ready,#liveMenu,#lobby{background:#10181bf5;border:1px solid #485558;border-radius:18px;box-shadow:0 6px 24px #0005}
 #ready,#lobby{margin-bottom:12px;padding:12px 16px 16px;width:min(410px,94%);max-height:91%;overflow:auto}
@@ -146,7 +146,11 @@ output{color:#e6edef;font-family:var(--mono)}
 #drive button{color:white;background:#091319c9;border:1px solid #f0ffff61;box-shadow:0 2px 6px #0003;border-radius:24px;min-height:44px}
 #drive .dot{background:#ff7166;width:8px;height:8px}
 #overlay.gameOnly .dot{display:none}
-#driveHint:not(:empty){position:absolute;top:61%;left:50%;transform:translateX(-50%);width:max-content;max-width:90%;text-align:center;background:#091319d9;color:white;font-size:13px;border-radius:20px;padding:7px 12px;pointer-events:none}
+#drive .driveStatus{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:8px;margin-bottom:auto}
+#drive #driveStatus{flex:0 0 44px;padding:0;background:#10191ef0;color:#ffcc55;border:2px solid currentColor;font-size:22px;font-weight:800}
+#drive #driveStatus[data-state=ready]{color:#70edaa}
+#drive #driveStatus[data-state=lost]{color:#ff726a}
+#driveHint{max-width:240px;background:#091319ef;color:white;font-size:13px;border-radius:14px;padding:8px 12px}
 .drivePads,.drivePads>div{display:flex;align-items:flex-end;gap:clamp(4px,1.8vw,14px)}
 .drivePads{justify-content:space-between;padding:0 0 2dvh}
 #drive [data-drive]{width:clamp(54px,20vw,86px);height:clamp(60px,20vw,86px);border-radius:50%;padding:0;transition:none;touch-action:none}
@@ -157,7 +161,6 @@ output{color:#e6edef;font-family:var(--mono)}
 #drive [data-drive].held{color:#10221f;background:var(--mint);transform:translateY(3px)}
 #drive [data-drive=brake].held{background:#ff8979}
 @media(max-height:500px){
-  #driveHint:not(:empty){top:60%;max-width:42%}
   #ready{padding-block:5px 10px}
   #start{margin-top:7px}
 }

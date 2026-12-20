@@ -82,10 +82,18 @@ export function terrain(ray:T.Ray,map:Map<number,Patch>,cell:number,range:number
   return found?ray.at(distance,new T.Vector3()):undefined
 }
 
+const messages={
+  placing:'Point at a flat surface and move slowly to place the jeep.',
+  ready:'Ready to drive.',
+  blocked:'Scan the path ahead or recenter.',
+  lost:'Tracking lost. Return to a scanned area.'
+}
+
 export class TrailDrive {
   private car=jeep()
   private held=new Map<number,HTMLElement>()
   private hint:HTMLElement
+  private status:HTMLButtonElement
   private last=0
   private next=0
   private speed=0
@@ -101,11 +109,14 @@ export class TrailDrive {
     scene.add(this.car.root)
     this.car.root.visible=false
     this.hint=panel.querySelector('#driveHint')!
+    this.status=panel.querySelector('#driveStatus')!
+    this.status.onclick=()=>this.showDetails(this.hint.hidden)
     panel.querySelector<HTMLElement>('#resetDrive')!.onclick=()=>this.setActive(true)
     for(const button of panel.querySelectorAll<HTMLElement>('[data-drive]')){
       button.oncontextmenu=e=>e.preventDefault()
       button.onpointerdown=e=>{
         e.preventDefault()
+        if(!this.hint.hidden)this.showDetails(false)
         button.setPointerCapture(e.pointerId)
         this.held.set(e.pointerId,button)
         button.classList.add('held')
@@ -118,6 +129,21 @@ export class TrailDrive {
     window.addEventListener('blur',()=>this.release())
   }
   position(){return this.car.root.visible?this.anchor.toArray():undefined}
+  private showDetails(open:boolean){
+    this.hint.hidden=!open
+    this.status.setAttribute('aria-expanded',String(open))
+  }
+  private indicate(state:keyof typeof messages){
+    if(this.status.dataset.state===state)return
+    this.status.dataset.state=state
+    this.status.textContent=state==='ready'?'✓':'!'
+    this.status.setAttribute('aria-label','Driving status. '+messages[state])
+    this.hint.textContent=messages[state]
+  }
+  trackingLost(){
+    this.release()
+    this.indicate('lost')
+  }
   release(){
     for(const el of this.held.values())el.classList.remove('held')
     this.held.clear()
@@ -127,7 +153,8 @@ export class TrailDrive {
     this.release()
     this.next=this.last=0
     this.car.root.visible=false
-    this.hint.textContent=on?'Move slowly over a flat surface to place the jeep':''
+    this.showDetails(false)
+    if(on)this.indicate('placing')
   }
   // Estimate the support plane from the four tire contacts. One missing
   // sample is allowed so a small hole in the depth map won't stop the jeep.
@@ -155,15 +182,11 @@ export class TrailDrive {
     const {root,wheels}=this.car
     const dt=clamp((time-this.last)/1000,0,.06)
     this.last=time
-    if(lost){
-      this.release()
-      this.hint.textContent='Tracking lost · Return to a scanned area'
-      return
-    }
+    if(lost){this.trackingLost();return}
     if(!root.visible){
       if(time<this.next)return
       this.next=time+180
-      this.hint.textContent='Move slowly over a flat surface to place the jeep'
+      this.indicate('placing')
       this.pose.fromArray(view.transform.matrix)
       this.ray.origin.setFromMatrixPosition(this.pose)
       this.ray.direction.set(0,0,-1).transformDirection(this.pose)
@@ -177,7 +200,6 @@ export class TrailDrive {
       root.quaternion.copy(this.rotation)
       root.visible=true
       this.next=time
-      this.hint.textContent=''
     }
     let steer=0,gas=false,brake=false
     for(const key of this.held.values()){
@@ -201,13 +223,13 @@ export class TrailDrive {
       const target=this.anchor.clone().addScaledVector(new T.Vector3(0,0,-1).applyAxisAngle(up,yaw),ds)
       if(!this.surface(target,yaw,map,cell)){
         this.speed=0
-        this.hint.textContent='Scan the path ahead or recenter'
+        this.indicate('blocked')
         return
       }
       this.anchor.copy(target)
       this.yaw=yaw
       this.angle-=ds/radius
-      this.hint.textContent=''
+      this.indicate('ready')
     }
     root.position.lerp(this.anchor,1-Math.exp(-30*dt))
     root.quaternion.slerp(this.rotation,1-Math.exp(-20*dt))
