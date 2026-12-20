@@ -250,6 +250,7 @@ export class Fusion {
   private candidate?:View
   private consistent=0
   private weakAlignment=0
+  private resumedAt=0
   private fingerprint?:number
   private lastInput?:number
   private lastOrigin?:Vector3
@@ -336,7 +337,21 @@ export class Fusion {
     this.candidate=undefined
     this.consistent=this.weakAlignment=0
     this.stable=0
-    this.recovering=this.views>=2
+    this.recovering=this.views>=2 && (this.triangles>0 || this.dirty.size>0)
+  }
+  private restartTracking(){
+    this.interrupt()
+    this.recovering=this.warming=false
+    this.lastOrigin=this.lastInput=this.previous=this.fingerprint=undefined
+    if(this.options.rolling){
+      // Game terrain is disposable. Retire its patches, but reuse the same
+      // WASM heap and block slots across repeated losses.
+      for(const b of this.takeBlocks().values())this.freeBlocks.push(b.addr)
+      this.focus=undefined
+      this.noise.fill(0)
+      this.views=0
+    }
+    this.resumedAt=this.views
   }
   private observe(frame:Frame){
     if(this.collected++%this.interval)return
@@ -450,14 +465,29 @@ export class Fusion {
       if(this.weakAlignment>=3)return overlap>=45 && ratio>.23
       return overlap<45 || ratio>.23
     }
+    // A brief camera interruption often leaves only a floor or wall in
+    // view. Near the last accepted pose, allow broad map agreement across
+    // successive mutually consistent depth frames. A distant pose still
+    // needs a corner to constrain motion parallel to a plane.
+    const {overlap,agree}=this.alignment(view,5)
+    if(agree<22 || agree<.65*overlap){
+      this.candidate=undefined
+      return false
+    }
+    if(overlap>=45 && this.previous && view.origin.distanceTo(this.previous.origin)<=.45){
+      const prev=this.candidate
+      this.candidate=view
+      if(prev && !steadyDepth(view,prev,this.options.maxDepth))this.stable=0
+      return true
+    }
+    this.candidate=undefined
     const {cell}=this.options
     const {depth,width,height}=view.f
     const p=new Vector3()
-    let overlap=0, agree=0
     const normals:Vector3[]=[]
     // Test against near-surface samples retained in the existing map.
     for(const b of this.blocks.values()){
-      for(let i=0;i<count;i+=this.recovering?5:13){
+      for(let i=0;i<count;i+=5){
         if(b.support[i]<2 || Math.abs(b.distance[i])>cell*.65 || b.disputed(i))continue
         const x=i%8,y=(i>>3)%8,z=i>>6
         p.set(8*b.x+x,8*b.y+y,8*b.z+z).multiplyScalar(cell).applyMatrix4(view.toCamera)
@@ -466,29 +496,18 @@ export class Fusion {
         const d=depth[idx]
         if(idx<0 || idx>=width*height || !inside(d,this.options.maxDepth))continue
         const diff=d+p.z
-        // New foreground occludes the map. It cannot verify alignment.
-        if(diff<-.18)continue
-        overlap++
-        if(Math.abs(diff)>Math.max(2.5*cell,.025*d))continue
-        agree++
-        if(this.recovering){
-          const u=idx%width,v=Math.floor(idx/width)
-          if(u<2 || v<2 || u>=width-2 || v>=height-2)continue
-          const left=depth[idx-2],right=depth[idx+2],up=depth[idx-2*width],down=depth[idx+2*width]
-          if([left,right,up,down].some(a=>!a||Math.abs(a-d)>.2*d))continue
-          const U=view.point(u+2,v,right).sub(view.point(u-2,v,left))
-          const V=view.point(u,v+2,down).sub(view.point(u,v-2,up))
-          normals.push(U.cross(V).normalize())
-        }
+        if(diff<-.18 || Math.abs(diff)>Math.max(2.5*cell,.025*d))continue
+        const u=idx%width,v=Math.floor(idx/width)
+        if(u<2 || v<2 || u>=width-2 || v>=height-2)continue
+        const left=depth[idx-2],right=depth[idx+2],up=depth[idx-2*width],down=depth[idx+2*width]
+        if([left,right,up,down].some(a=>!a||Math.abs(a-d)>.2*d))continue
+        const U=view.point(u+2,v,right).sub(view.point(u-2,v,left))
+        const V=view.point(u,v+2,down).sub(view.point(u,v-2,up))
+        normals.push(U.cross(V).normalize())
       }
     }
-    const ratio=agree/Math.max(1,overlap)
-    if(!this.recovering){
-      if(this.weakAlignment>=3)return overlap>=45 && ratio>.23
-      return overlap<45 || ratio>.23
-    }
-    // Require support along three directions before resuming after tracking loss.
-    if(agree<22 || ratio<.65 || normals.length<12) return false
+    // Otherwise require support along three directions.
+    if(normals.length<12)return false
     // Cluster by normal direction so a single noisy edge cannot establish a corner.
     const groups:{axis:Vector3,n:number}[]=[]
     for(const n of normals){
@@ -517,6 +536,8 @@ export class Fusion {
     }
     if(this.full)return result('limit')
     if(!validFrame(f,this.options.adaptive))return result('invalid')
+    if(f.restart)this.restartTracking()
+    else if(f.interrupted)this.interrupt()
     if(this.options.adaptive && !this.references.length)f=this.localFrame(f)
     if(this.options.depthScale!==undefined && this.options.depthScale!==1)f=scaleDepth(f,this.options.depthScale)
     if(this.options.photoPoints?.length)f=correctDepth(f,this.options.photoPoints,this.heap)
@@ -548,7 +569,6 @@ export class Fusion {
     // Widen the band to one measured noise width where the depth is that
     // noisy. Never narrow it: thin structures need the grid-based band.
     const noise=multi?this.relativeNoise():undefined
-    if(f.interrupted)this.interrupt()
     const last=this.previous
     const motion=last?view.origin.distanceTo(last.origin):0
     // Holding still is not a tracking interruption. lastInput advances even if
@@ -579,8 +599,13 @@ export class Fusion {
       this.warming=false
       this.candidate=undefined
     }
-    if(this.fingerprint===hash || (last && motion<.024 && !this.recovering))return result(this.recovering?'lost':'move')
-    if(this.views>=2 && (this.recovering || this.weakAlignment || this.views%3===0 || motion>.12)){
+    const checking=this.recovering || this.weakAlignment>=3
+    if(this.fingerprint===hash)return result(checking?'lost':'move')
+    if(last && motion<.024 && !checking)return result('move')
+    // Give a manually restarted section a short run of fresh observations
+    // before comparing it with geometry from the previous section.
+    const seeded=this.views-this.resumedAt>=(this.resumedAt?6:2)
+    if(this.recovering || seeded && (this.weakAlignment || this.views%3===0 || motion>.12)){
       if(!this.checkAlignment(view)){
         // A single bad depth estimate is not a pose reset. Withhold it,
         // then check the next moving frame against the unchanged map.
@@ -588,8 +613,7 @@ export class Fusion {
         if(!this.recovering && ++this.weakAlignment<3)return result('unstable')
         return result('lost')
       }
-      // Continuous poses with inconsistent depth need two renewed map
-      // matches. Only genuine tracking interruptions require a corner.
+      // Require more consecutive matches after a pose interruption.
       if((this.recovering || this.weakAlignment>=3) && ++this.stable<(this.recovering?3:2)){
         this.fingerprint=hash
         return result('lost')
@@ -597,7 +621,9 @@ export class Fusion {
     }
     this.weakAlignment=this.stable=0
     this.recovering=false
+    this.candidate=undefined
     this.fingerprint=hash
+    if(last && motion<.024)return result('move')
     if(this.live)this.observe(original)
     this.previous=view
     const predicted=this.predict(view)
@@ -751,15 +777,15 @@ export class Fusion {
   }
 
   // Overlap and agreement of the map's near-surface voxels with a new depth
-  // map, every 13th voxel of each block (kernel align_check, blocks split
+  // map, every 13th voxel or every 5th during recovery (kernel align_check, blocks split
   // between the threads).
-  private alignment(view:View){
+  private alignment(view:View,step=13){
     const heap=this.heap,n=this.blocks.size,{depth,projection:p,uv:m,width,height}=view.f
     const per=64,chunks=Math.max(1,Math.ceil(n/per))
     const R=heap.space('align-record',40*8),D=heap.space('align-depth',4*depth.length),O=heap.space('align-out',64*chunks)
     const buffer=heap.buffer,record=new Float64Array(buffer,R,40)
     new Float32Array(buffer,D,depth.length).set(depth)
-    record.set([this.blockList,this.options.cell,this.options.maxDepth,13,D])
+    record.set([this.blockList,this.options.cell,this.options.maxDepth,step,D])
     record.set(view.toCamera.elements,8)
     record.set([p[0],p[1],p[4],p[5],p[8],p[9],m[0],m[1],m[4],m[5],m[12],m[13],width,height],24)
     heap.parallel(JOB_ALIGN,[chunks,R,n,per,O],chunks)

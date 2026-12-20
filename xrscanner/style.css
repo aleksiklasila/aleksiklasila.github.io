@@ -119,6 +119,7 @@ output{color:#e6edef;font-family:var(--mono)}
 .controls button{font-size:13px;padding:0;min-height:48px;transition:none}
 #stop{background:#ff786e;color:#260907;font-size:15px}
 #stop i{width:11px;height:11px;border-radius:2px;background:currentColor}
+#resumeHere{color:#ffdc91;border-color:#bf9753}
 #overlay:not(.scanning) :is(.capture,.live),#overlay:not(.preview) #ready,#overlay:not(.lobby) #lobby,
 #overlay.playing:not(:has(#driveStatus[data-state=placing])) .reticle{display:none}
 #overlay.preview,#overlay.lobby{justify-content:flex-end}

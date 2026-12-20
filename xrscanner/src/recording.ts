@@ -74,15 +74,17 @@ export class Recording {
     while(this.length>2 && (this.length>maxFrames || this.bytes>this.budget)){
       this.stride*=2
       this.provisional=(this.sequence-1)%this.stride!==0
-      let interrupted=false
+      let interrupted=false,restart=false
       this.packets=this.packets.filter((packet,i)=>{
         if(i%2 && i!==this.length-1){
           interrupted ||= !!packet.entry.interrupted
+          restart ||= !!packet.entry.restart
           this.retire(packet)
           return false
         }
         if(interrupted)packet.entry.interrupted=true
-        interrupted=false
+        if(restart)packet.entry.restart=true
+        interrupted=restart=false
         return true
       })
     }
@@ -105,6 +107,7 @@ export class Recording {
     if(this.provisional){
       const old=this.packets.pop()!
       if(old.entry.interrupted)entry.interrupted=true
+      if(old.entry.restart)entry.restart=true
       this.retire(old)
     }
     this.provisional=this.sequence++%this.stride!==0
@@ -231,6 +234,7 @@ export class Recording {
             !Number.isInteger(n) || n<1 || n>1048576 || !validFrame({...entry,depth:new Float32Array(n)},info.options.adaptive===true) ||
             !['float32','luminance-alpha','unsigned-short'].includes(entry.format) ||
             typeof entry.submitted!=='boolean' || (entry.interrupted!==undefined && typeof entry.interrupted!=='boolean') ||
+            (entry.restart!==undefined && typeof entry.restart!=='boolean') ||
             entry.time<last || !Number.isFinite(entry.scale) || entry.scale<=0 ||
             !Number.isInteger(entry.rgb)||entry.rgb<0||entry.rgb>1024**2)throw Error('Invalid frame metadata')
         last=entry.time
@@ -260,6 +264,7 @@ info.markMs is relative to frame zero. info.interruptions uses the same time ori
 frames.jsonl contains one record per sampled XR frame in timestamp order. No playback app is required.
 Never assume constant FPS. time is the XR animation timestamp in milliseconds, elapsedMs is relative to frame zero.
 interrupted marks the first sample after lost tracking. submitted indicates whether live fusion accepted the frame for processing.
+restart marks a manual restart at the current pose. Alignment with earlier frames is uncertain.
 validPixels counts positive finite input depths. orientation is screen angle in degrees.
 rgb is JPEG byte length. outcome.vetoed counts withheld samples. outcome is optional. Its center and predicted distances are in meters before integration. Skipped frames are useful for offline experiments.
 

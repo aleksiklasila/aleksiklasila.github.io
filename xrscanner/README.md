@@ -26,6 +26,10 @@ For capture, open the site over HTTPS in Android Chrome on a device with Google 
 
 During Model and Test, **Menu → Triangles** hides the overlay while fusion continues. **Menu → Games** opens the same picker inside the current scan. The original scan and its capture policy stay active. Return through **Games → Back to scan**. The jeep itself never enters the GLB.
 
+Standalone Game automatically starts fresh terrain after tracking loss. The selected game stays open and the jeep places itself again when it finds a surface. Model and Test keep their mesh and try to resume automatically. If that stalls, tap **Resume here** or **Menu → Restart tracking** to accept the current pose. This keeps earlier geometry, but a shifted phone coordinate system can misalign the new section. Test marks the restart in its ZIP.
+
+The jeep samples terrain under its wheels and chassis. Where the mesh has gaps, the jeep continues at the last known height, then eases back onto measured ground. This can carry it past a real ledge. The estimated ground is only used for driving and never enters a scan or export.
+
 ## First Galaxy S24+ check
 
 1. Measure the width of a rigid box with a tape. Set it in front of a wall. Leave the floor out of view for the first pass. Add a chair and an open doorway to later trials.
@@ -178,7 +182,7 @@ For further image-assisted refinement, [MetricTrail](https://arxiv.org/abs/2611.
 
 The live scanner and browser replay use 4,800 voxel blocks and 400,000 triangles as working budgets. Model and Test reclaim old unconfirmed blocks and double grid spacing under pressure, retaining the distance and evidence at coincident samples across the scene. The live grid and scan details show the actual spacing. Thin features may disappear as spacing grows. Once further coarsening would make a block wider than the depth range, even a survey can lose old areas. Standalone Game recycles older blocks first, protecting the area around the active vehicle. Voxel slots are reused and affected neighbors remeshed. The command-line comparison tool keeps its fixed-grid limits.
 
-When the sensor starts with empty or out-of-range frames, mapping waits for three consecutive depth comparisons to agree. A depth mismatch with continuous poses withholds the frame. After three such mismatches, two renewed matches with the existing mesh allow scanning to resume. Pose jumps and tracking interruptions pause updates until multiple views agree with differently oriented surfaces. If tracking does not recover near a known corner, stop and export the partial scan. There is no global correction for gradual drift.
+When the sensor starts with empty or out-of-range frames, mapping waits for three consecutive depth comparisons to agree. A depth mismatch with continuous poses withholds the frame. After three such mismatches, two renewed matches with the existing mesh allow scanning to resume. After an interruption near the last accepted pose, several consistent observations of a wall or floor can restore tracking. Distant poses still need agreement with differently oriented surfaces. There is no global correction for gradual drift.
 
 Device accuracy, performance under sustained load, and the provisional ±10 cm room benchmark still require phone tests. This build compares geometry methods. Learned depth refinement, texture mapping, editable selection boxes and large-area mapping remain later work.
 

@@ -58,6 +58,27 @@ test('rolling recycles the same voxel slots, protects jeep terrain and rebases a
   inspect(map,m.flush(),200,14000)
 })
 
+test('a fresh tracking section keeps survey geometry but recycles game terrain',()=>{
+  for(const rolling of [false,true]){
+    const m=new Fusion({cell:.04,robust:true,maxDepth:3,rolling},[],true)
+    const map=new Map()
+    for(let i=0;i<5;i++)inspect(map,m.update(wall(i)),4800,400000)
+    const before=m.triangles
+    assert.ok(before>0)
+    const addresses=new Set([...m.blocks.values()].map(b=>b.addr))
+    for(let i=5;i<9;i++)assert.equal(m.update(wall(i,10)).state,'lost')
+    const first=m.update({...wall(9,10),interrupted:true,restart:true},false)
+    assert.equal(first.state,'ok')
+    assert.equal(first.views,rolling?1:6)
+    assert.equal(first.triangles,rolling?0:before)
+    inspect(map,first,4800,400000)
+    if(rolling)assert.ok([...m.blocks.values()].some(b=>addresses.has(b.addr)))
+    for(let i=10;i<20;i++)inspect(map,m.update(wall(i,10)),4800,400000)
+    assert.equal([...map.values()].some(p=>p.positions[0]<2),!rolling)
+    assert.ok([...map.values()].some(p=>p.positions[0]>10))
+  }
+})
+
 test('replay budget keeps both endpoints, handles late photos and round-trips the sampled timeline',async()=>{
   assert.ok(replayBudget(2)<replayBudget(8))
   assert.ok(replayBudget()<=replayBudget(8))
@@ -67,6 +88,7 @@ test('replay budget keeps both endpoints, handles late photos and round-trips th
   const jpeg=new Blob([new Uint8Array(1000)])
   for(let i=0;i<80;i++){
     const f=wall(i)
+    if(i===33)f.restart=f.interrupted=true
     rec.append(f,f.depth.buffer,'float32',1,true,Promise.resolve(jpeg))
     if(i%3===0)await Promise.resolve()
   }
@@ -79,6 +101,9 @@ test('replay budget keeps both endpoints, handles late photos and round-trips th
   assert.equal(copy.bytes,rec.bytes)
   assert.equal(copy.packets[0].entry.time,0)
   assert.equal(copy.packets.at(-1).entry.time,7900)
+  const restarts=copy.packets.filter(p=>p.entry.restart)
+  assert.equal(restarts.length,1)
+  assert.ok(restarts[0].entry.interrupted && restarts[0].entry.time>=3300)
   assert.ok(copy.packets.some(p=>Math.abs(p.entry.time-4000)<1000))
 })
 
@@ -109,11 +134,13 @@ test('jeep places on the mesh, steers with gas held, brakes, reverses and leaves
   assert.equal(status.dataset.state,'ready')
   assert.equal(hint.hidden,true)
   drive.frame(time+=80,view,new Map(),.02,false)
-  assert.equal(status.dataset.state,'blocked')
+  assert.equal(status.dataset.state,'ready')
+  drive.frame(time+=520,view,new Map(),.02,false)
+  assert.equal(status.dataset.state,'estimated')
   assert.equal(hint.hidden,true)
   status.onclick()
   assert.equal(status['aria-expanded'],'true')
-  assert.match(hint.textContent,/path ahead/)
+  assert.match(hint.textContent,/estimated ground/)
   status.onclick()
   drive.trackingLost()
   assert.equal(status.dataset.state,'lost')
@@ -132,6 +159,30 @@ test('jeep places on the mesh, steers with gas held, brakes, reverses and leaves
   press(2)
   step(20)
   assert.ok(drive.position()[2]>z)
+  drive.release()
+  drive.setActive(true)
+  step(1)
+  const original=structuredClone(map)
+  press(1)
+  const gap=new Map()
+  for(let i=0;i<60;i++)drive.frame(time+=16,view,gap,.02,false)
+  assert.equal(status.dataset.state,'estimated')
+  const across=drive.position()
+  assert.ok(across[2]<-.5 && Math.abs(across[1])<.001)
+  press(0)
+  for(let i=0;i<10;i++)drive.frame(time+=16,view,gap,.02,false)
+  assert.ok(drive.position()[0]<-.01 && drive.position()[2]<across[2])
+  assert.equal(gap.size,0)
+  const raised=structuredClone(map)
+  for(const {positions} of raised.values()){
+    for(let i=1;i<positions.length;i+=3)positions[i]=.11
+  }
+  drive.frame(time+=64,view,raised,.02,false)
+  assert.ok(drive.position()[1]>0 && drive.position()[1]<.11)
+  for(let i=0;i<12;i++)drive.frame(time+=16,view,raised,.02,false)
+  assert.ok(Math.abs(drive.position()[1]-.11)<.001)
+  assert.equal(status.dataset.state,'ready')
+  assert.deepEqual(map,original)
   drive.setActive(false)
   assert.equal(drive.position(),undefined)
   assert.ok(!scene.children.some(o=>o.visible))

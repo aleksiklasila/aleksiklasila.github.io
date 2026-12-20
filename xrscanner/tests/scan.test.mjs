@@ -178,6 +178,34 @@ test('interruption freezes updates until several matching views of a corner',()=
   for(const i of [6,7])assert.equal(map.update(scan(i,corner)).state,'lost')
   assert.equal(map.update(scan(8,corner)).state,'ok')
 })
+test('a nearby wall can restore tracking, without accepting duplicates or a conflicting wall',()=>{
+  const map=new Fusion(defaults)
+  for(let i=0;i<5;i++)map.update(scan(i))
+  const triangles=map.triangles
+  map.interrupt()
+  const first=scan(5)
+  for(let i=0;i<4;i++)assert.equal(map.update(first).state,'lost')
+  const bad=scan(6)
+  bad.depth.fill(2.6)
+  assert.equal(map.update(bad).state,'lost')
+  for(const i of [7,8])assert.equal(map.update(scan(i)).state,'lost')
+  assert.equal(map.views,5)
+  assert.equal(map.triangles,triangles)
+  assert.equal(map.update(scan(9)).state,'ok')
+})
+test('recovery can confirm a stationary pose without counting it as a new view',()=>{
+  const map=new Fusion(defaults)
+  for(let i=0;i<5;i++)map.update(scan(i))
+  map.interrupt()
+  for(let i=1;i<=3;i++){
+    const f=scan(4)
+    f.time+=100*i
+    f.depth=f.depth.map(d=>d?d+.001*i:0)
+    assert.equal(map.update(f).state,i===3?'move':'lost')
+  }
+  assert.equal(map.views,5)
+  assert.equal(map.update(scan(8)).state,'ok')
+})
 test('synthetic chair reconstructs a seat and backrest',()=>{
   const map=new Fusion({...defaults,cell:.015})
   const parts=new Map()

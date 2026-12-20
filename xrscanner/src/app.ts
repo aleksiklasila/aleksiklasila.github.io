@@ -83,7 +83,7 @@ function setSections(recording:Recording){
     new Option('All frames · Live alignment checks','all'))
   text('sectionInfo','Tracking interrupted. Replay can reconstruct one section at a time.')
 }
-let interrupted=false, saving=false
+let interrupted=false, restartPending=false, saving=false
 let submitted:ReturnType<Recording['append']>
 let preview=false,trianglesVisible=true
 let purpose:'model'|'test'|'game'='model'
@@ -297,16 +297,50 @@ function details(open:boolean){
 }
 $('stats').onclick=()=>details($('liveStats').hidden)
 
-function interrupt(reason='pose unavailable'){
-  if(!running || source!=='live' || interrupted)return
+function recoveryControls(show:boolean){
+  $('resumeHere').hidden=!show
+  $('snapshot').hidden=show
+}
+// Send the restart with a fresh pose, never with an in-flight frame or
+// a Test-only sample skipped by the worker.
+function restartTracking(){
+  if(!running || !session || preview || restartPending)return
+  restartPending=true
+  droppedPause=busy
   lost=true
-  games.current?.trackingLost()
+  menu(false)
+  recoveryControls(false)
+  if(purpose==='game'){
+    games.current?.setActive(true)
+    map.clear()
+    pending.clear()
+    viewer.clear()
+    samples=result=undefined
+  }else{
+    recordInterruption('manual restart')
+    promptTracking('Restarting tracking · Move slowly',true)
+  }
+}
+$('resumeHere').onclick=$('restartTracking').onclick=restartTracking
+function recordInterruption(reason:string){
   if(capture && capture.info.interruptions.length>=2400)capture.info.interruptions.shift()
   capture?.info.interruptions.push({time:performance.now(),reason})
+}
+function trackingLost(){
+  if(purpose==='game'){restartTracking();return}
+  if(restartPending)return
+  lost=true
+  recoveryControls(true)
+  promptTracking('Checking alignment · Restart may shift the model',true)
+}
+function interrupt(reason='pose unavailable'){
+  if(!running || source!=='live' || interrupted)return
+  games.current?.trackingLost()
+  recordInterruption(reason)
   interrupted=true
   droppedPause=busy
-  worker?.postMessage({interrupt:true})
-  promptTracking('Tracking lost · Return to a familiar spot',true)
+  if(purpose!=='game')worker?.postMessage({interrupt:true})
+  trackingLost()
   text('depth','—');text('predicted','—')
 }
 function finish(reason?:string){
@@ -534,12 +568,15 @@ function received(r:Result){
     const {state,views,triangles,center,predicted,vetoed}=r
     submitted.outcome={state,views,triangles,center,predicted,vetoed}
   }
-  if(source==='live' && lost && !droppedPause && (r.state==='ok' || (!r.views && r.state!=='lost')))lost=false
+  if(source==='live' && lost && !droppedPause && (r.state==='ok' || r.state==='move' || (!r.views && r.state!=='lost'))){
+    lost=false
+    recoveryControls(false)
+    promptTracking('Tracking resumed',true)
+  }
   if(source==='live' && (droppedPause || r.state==='lost' || lost)){
     droppedPause=false
-    lost=true
-    for(const patch of r.patches)pending.set(patch.id,patch)
-    promptTracking('Tracking lost · Return to a familiar spot',true)
+    if(purpose!=='game')for(const patch of r.patches)pending.set(patch.id,patch)
+    trackingLost()
     return
   }
   if(pending.size){
@@ -646,7 +683,8 @@ function begin(type:typeof source,initial=false,depthScale?:number,photoPoints?:
   first=samples=result=undefined
   frameIndex=lastSample=drops=captureFPS=fpsFrames=0
   lastPose=start=fpsTime=performance.now()
-  interrupted=false
+  interrupted=restartPending=false
+  recoveryControls(false)
   submitted=undefined
   latency=[]
   probes=[]
@@ -710,7 +748,7 @@ function xrFrame(time:number,frame:XRFrame,pose:XRViewerPose|null|undefined){
   }
   if(!games.current){
     updateHud(now)
-    if($('overlay').classList.contains('lobby'))text('terrainStatus',lost?'Tracking lost · Return to a scanned area':
+    if($('overlay').classList.contains('lobby'))text('terrainStatus',lost?'Waiting for tracking':
       result?.triangles?'Scanning terrain · Choose a game':'Move slowly to scan your play area')
   }
   if(session.visibilityState!=='visible'){interrupt('hidden');return}
@@ -738,6 +776,10 @@ function xrFrame(time:number,frame:XRFrame,pose:XRViewerPose|null|undefined){
   }
   resolution=f.width+'×'+f.height
   if(interrupted){f.interrupted=true;interrupted=false}
+  if(restartPending && !busy){
+    f.restart=f.interrupted=true
+    restartPending=lost=false
+  }
   if(capture && !capture.info.truncated){
     const ready=!camera || f.depth.some(z=>z>0 && Number.isFinite(z))
     if(camera && !capture.images && ready)photoPhase('First camera image requested')

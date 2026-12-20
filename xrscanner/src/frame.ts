@@ -11,6 +11,8 @@ export interface Frame {
   projection: number[]
   uv: number[]
   interrupted?: boolean
+  // Start tracking from this pose without requiring overlap with the old map.
+  restart?: boolean
 }
 
 export function readFrame(time:number, view:XRView, info:XRCPUDepthInformation, format?:XRDepthDataFormat):Frame {

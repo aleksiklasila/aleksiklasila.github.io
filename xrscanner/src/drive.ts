@@ -4,7 +4,7 @@ import type {Patch} from './fusion.ts'
 
 // Toy dimensions in XR meters. Local forward is -Z.
 const axle=.098,track=.086,radius=.042
-const up=new T.Vector3(0,1,0),down=new T.Vector3(0,-1,0)
+const up=new T.Vector3(0,1,0)
 const clamp=T.MathUtils.clamp
 function jeep(){
   const root=new T.Group(),wheels:T.Group[]=[]
@@ -82,11 +82,44 @@ export function terrain(ray:T.Ray,map:Map<number,Patch>,cell:number,range:number
   return found?ray.at(distance,new T.Vector3()):undefined
 }
 
+// Nine vertical probes across the footprint, in a single pass through the
+// nearby patches. Prefer the sheet closest to the previous ride height.
+// Only the jeep reads these samples. Never fill gaps in the scan itself.
+function contacts(center:T.Vector3,yaw:number,map:Map<number,Patch>,cell:number){
+  const heights=new Float64Array(9).fill(NaN)
+  const sin=Math.sin(yaw),cos=Math.cos(yaw)
+  const width=Math.hypot(track,axle),step=2*axle
+  const reach=8*cell*Math.sqrt(3)+Math.hypot(width,step)
+  const probes:T.Ray[]=[]
+  for(const z of [-axle,0,axle])for(const x of [-track,0,track]){
+    const origin=new T.Vector3(center.x+cos*x+sin*z,center.y+step,center.z-sin*x+cos*z)
+    probes.push(new T.Ray(origin,new T.Vector3(0,-1,0)))
+  }
+  for(const {positions:v} of map.values()){
+    if(!v.length || a.fromArray(v).distanceToSquared(center)>reach*reach)continue
+    for(let i=0;i<v.length;i+=9){
+      a.fromArray(v,i);b.fromArray(v,i+3);c.fromArray(v,i+6)
+      const left=Math.min(a.x,b.x,c.x),right=Math.max(a.x,b.x,c.x)
+      const near=Math.min(a.z,b.z,c.z),far=Math.max(a.z,b.z,c.z)
+      if(left>center.x+width || right<center.x-width || near>center.z+width || far<center.z-width)continue
+      for(let j=0;j<9;j++){
+        const ray=probes[j],{x,z}=ray.origin
+        if(x<left || x>right || z<near || z>far || !ray.intersectTriangle(a,b,c,false,p))continue
+        const dy=Math.abs(p.y-center.y)
+        if(dy>step || dy>=Math.abs(heights[j]-center.y))continue
+        T.Triangle.getNormal(a,b,c,normal)
+        if(Math.abs(normal.y)>=.65)heights[j]=p.y
+      }
+    }
+  }
+  return heights
+}
+
 const messages={
   placing:'Point at a flat surface and move slowly to place the jeep.',
   ready:'Ready to drive.',
-  blocked:'Scan the path ahead or recenter.',
-  lost:'Tracking lost. Return to a scanned area.'
+  estimated:'Driving on estimated ground.',
+  lost:'Waiting for tracking to resume.'
 }
 
 export class TrailDrive {
@@ -101,6 +134,7 @@ export class TrailDrive {
   private yaw=0
   private angle=0
   private travel=0
+  private lastContact=0
   private pose=new T.Matrix4()
   private ray=new T.Ray()
   private anchor=new T.Vector3()
@@ -156,27 +190,31 @@ export class TrailDrive {
     this.showDetails(false)
     if(on)this.indicate('placing')
   }
-  // Estimate the support plane from the four tire contacts. One missing
-  // sample is allowed so a small hole in the depth map won't stop the jeep.
-  private surface(center:T.Vector3,yaw:number,map:Map<number,Patch>,cell:number){
-    const heights:number[]=[],sin=Math.sin(yaw),cos=Math.cos(yaw)
-    const step=radius*1.6
-    for(const z of [-axle,axle])for(const x of [-track,track]){
-      const ray=this.ray
-      ray.origin.set(center.x+cos*x+sin*z,center.y+step,center.z-sin*x+cos*z)
-      ray.direction.copy(down)
-      const hit=terrain(ray,map,cell,step*2)
-      heights.push(hit?.y??NaN)
+  private surface(center:T.Vector3,yaw:number,map:Map<number,Patch>,cell:number,time:number){
+    const h=contacts(center,yaw,map,cell)
+    const valid=h.filter(Number.isFinite).sort()
+    // Across an unmeasured gap, keep the last ride height and relax the
+    // suspension to level. Steering and throttle are independent of contact.
+    let pitch=0,roll=0
+    if(valid.length>=3){
+      const mid=valid.length>>1
+      const height=(valid[mid]+valid[(valid.length-1)>>1])/2
+      // Bound suspension travel when the new surface comes back into view.
+      center.y+=clamp(height-center.y,-radius,radius)
+      this.lastContact=time
+      // Compare opposite samples at the same lateral/longitudinal offset.
+      // A missing wheel must not tip the chassis toward the remaining side.
+      let front=0,right=0,nf=0,nr=0
+      for(let i=0;i<3;i++){
+        const dz=h[i]-h[i+6],dx=h[i*3+2]-h[i*3]
+        if(Math.abs(dz)<=2*axle){front+=dz;nf++}
+        if(Math.abs(dx)<=2*track){right+=dx;nr++}
+      }
+      if(nf)pitch=Math.atan(front/(nf*2*axle))
+      if(nr)roll=Math.atan(right/(nr*2*track))
     }
-    const missing=heights.findIndex(Number.isNaN)
-    if(missing>=0)heights[missing]=heights[missing^1]+heights[missing^2]-heights[missing^3]
-    const [fl,fr,rl,rr]=heights
-    const y=(fl+fr+rl+rr)/4
-    if(!Number.isFinite(y) || Math.max(...heights)-Math.min(...heights)>step*2)return false
-    center.y=y
-    this.rotation.setFromEuler(new T.Euler(Math.atan((fl+fr-rl-rr)/(4*axle)),yaw,
-      Math.atan((fr+rr-fl-rl)/(4*track)),'YXZ'))
-    return true
+    this.rotation.setFromEuler(new T.Euler(pitch,yaw,roll,'YXZ'))
+    this.indicate(time-this.lastContact>500?'estimated':'ready')
   }
   frame(time:number,view:XRView,map:Map<number,Patch>,cell:number,lost:boolean){
     const {root,wheels}=this.car
@@ -194,12 +232,13 @@ export class TrailDrive {
       if(!hit)return
       const dir=this.ray.direction
       this.yaw=Math.atan2(-dir.x,-dir.z)
-      if(!this.surface(hit,this.yaw,map,cell))return
+      this.lastContact=time
+      this.surface(hit,this.yaw,map,cell,time)
       this.anchor.copy(hit)
       root.position.copy(hit)
       root.quaternion.copy(this.rotation)
       root.visible=true
-      this.next=time
+      this.next=time+50
     }
     let steer=0,gas=false,brake=false
     for(const key of this.held.values()){
@@ -221,15 +260,10 @@ export class TrailDrive {
       const ds=this.travel,yaw=this.yaw+ds*Math.tan(this.steer)/(2*axle)
       this.travel=0
       const target=this.anchor.clone().addScaledVector(new T.Vector3(0,0,-1).applyAxisAngle(up,yaw),ds)
-      if(!this.surface(target,yaw,map,cell)){
-        this.speed=0
-        this.indicate('blocked')
-        return
-      }
+      this.surface(target,yaw,map,cell,time)
       this.anchor.copy(target)
       this.yaw=yaw
       this.angle-=ds/radius
-      this.indicate('ready')
     }
     root.position.lerp(this.anchor,1-Math.exp(-30*dt))
     root.quaternion.slerp(this.rotation,1-Math.exp(-20*dt))
