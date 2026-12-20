@@ -153,25 +153,38 @@ output{color:#e6edef;font-family:var(--mono)}
 #drive #driveStatus[data-state=ready]{color:#70edaa}
 #drive #driveStatus[data-state=lost]{color:#ff726a}
 #driveHint{position:absolute;top:calc(100% + 6px);right:0;max-width:240px;background:#091319ef;color:white;font-size:13px;border-radius:14px;padding:8px 12px;pointer-events:none}
-.drivePads,.drivePads>div{display:flex;align-items:flex-end;gap:clamp(4px,1.8cqw,14px)}
-.drivePads{justify-content:space-between;padding-bottom:2cqh}
-.drivePads>div{display:grid;grid-template-columns:repeat(2,auto)}
-#drive [data-drive]{width:clamp(54px,21cqw,86px);height:clamp(60px,21cqw,86px);border-radius:50%;padding:0;transition:none;touch-action:none}
-#drive [data-drive=jump],#drive [data-drive=boost]{grid-column:1/-1;width:auto;height:clamp(44px,7cqh,55px);border-radius:28px;padding:0 14px;font-weight:700;font-size:13px}
-#drive [data-drive=jump]{justify-self:start;color:#9be0ff;border-color:#76ccff;background:#0d2a44e6}
-#drive [data-drive=boost]{justify-self:end;color:#ffd88a;border-color:#ffbe50;background:#452b0ee6}
-#drive [data-drive] svg{width:32px;height:32px;stroke-width:2.5}
-#drive [data-drive=jump] svg,#drive [data-drive=boost] svg{width:20px;height:20px}
+.drivePads{display:flex;align-items:flex-end;justify-content:space-between;padding-bottom:2cqh}
+#drive [data-drive]{padding:0;transition:none;touch-action:none}
+.sticks{display:flex;flex-direction:column;align-items:center;gap:clamp(7px,1.5cqh,12px)}
+#drive .sticks button{position:relative;justify-content:space-between;border-radius:60px;background:#091319d9;padding:0 6px}
+#drive .sticks button>*{pointer-events:none}
+#drive .sticks svg{width:20px;height:20px;stroke-width:2.2}
+#drive [data-drive=steer]{width:clamp(116px,43cqw,158px);height:62px}
+#drive [data-drive=air]{width:clamp(98px,28cqw,114px);aspect-ratio:1;color:#c9e6ff;border-color:#96cfffad;font-size:11px}
+.sticks span{position:absolute;inset:7px 0 auto;text-align:center}
+.sticks span:last-of-type{inset:auto 0 7px}
+.knob{position:absolute;left:50%;top:50%;translate:-50% -50%;width:42px;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;
+  background:#35434d;color:white;border:2px solid #d6e4ed;box-shadow:0 2px 6px #0007;transition:transform 90ms ease-out}
+#drive [data-drive=air] .knob{background:#204160;border-color:#9bd5ff}
+#drive .sticks .held{border-color:var(--mint)}
+#drive .sticks button.held .knob{background:var(--mint);border-color:#dcfff5;color:#09221b;transition:none}
+.pedals{display:grid;grid-template-columns:repeat(2,clamp(54px,21cqw,86px));grid-template-rows:auto clamp(76px,24cqw,100px);gap:clamp(4px,1.8cqw,14px)}
+#drive .pedals button:nth-child(-n+2){height:clamp(46px,6cqh,52px);border-radius:16px;flex-direction:column;gap:1px;font-weight:700;font-size:11px}
+#drive [data-drive=jump]{color:#9be0ff;border-color:#76ccff;background:#0d2a44e6}
+#drive [data-drive=boost]{color:#ffd88a;border-color:#ffbe50;background:#452b0ee6}
+#drive .pedals svg{width:32px;height:32px;stroke-width:2.5}
+#drive .pedals button:nth-child(-n+2) svg{width:20px;height:20px}
 #drive [data-drive=brake],#drive [data-drive=gas]{border-radius:18px;flex-direction:column;gap:4px;font-size:11px;font-weight:700;text-transform:uppercase}
-#drive [data-drive=brake]{color:#ffb5a8;background:#3b1715da;border-color:#ff8475}
-#drive [data-drive=gas]{height:clamp(88px,27cqw,124px);color:var(--mint);background:#0b3028dd;border-color:var(--mint)}
-#drive [data-drive].held{color:#10221f;background:var(--mint);transform:translateY(3px)}
+#drive [data-drive=brake]{height:100%;color:#ffb5a8;background:#3b1715da;border-color:#ff8475}
+#drive [data-drive=gas]{height:100%;color:var(--mint);background:#0b3028dd;border-color:var(--mint)}
+#drive .pedals .held{color:#10221f;background:var(--mint);transform:translateY(3px)}
 #drive [data-drive=brake].held{background:#ff8979}
 #drive [data-drive=boost].held{background:#ffcb60}
 #drive [data-drive=jump].held{background:#9be0ff}
 @container(max-height:476px){
-  #drive [data-drive=gas]{height:86px}
-  .drivePads>div{row-gap:6px}
+  .pedals{grid-template-rows:auto 86px;row-gap:6px}
+  #drive [data-drive=air]{width:94px}
+  #drive [data-drive=steer]{height:54px}
 }
 @media(max-height:500px){
   #ready{padding-block:5px 10px}

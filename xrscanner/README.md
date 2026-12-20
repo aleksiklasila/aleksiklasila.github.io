@@ -22,13 +22,17 @@ For capture, open the site over HTTPS in Android Chrome on a device with Google 
 
 - **Model** is the default. Use **Download** after Stop to keep the GLB. Multi-view reconstruction can temporarily keep the submitted depth and camera pairs it needs for photo correction. Those inputs are released after processing. If the camera is unavailable or the temporary correction data outgrows its budget, the depth mesh remains usable.
 - **Test** adds an optional replay ZIP with the original sensor samples, camera photos and diagnostics. Choose this for accuracy checks. It requires camera access.
-- **Game** scans a temporary play area. Point down and move sideways over a flat surface. Choose **Trail jeep** in Games to place the vehicle at the reticle. Hold the left or right arrow while accelerating. Hold the brake to reverse. **Recenter** places the jeep again. **Games** returns to the picker with the terrain intact. **End session** clears it. No photos, ZIP or GLB are collected for a standalone game.
+- **Game** scans a temporary play area. Point down and move sideways over a flat surface. Choose **Trail jeep** in Games to place the vehicle at the reticle. Move the lower stick left or right to steer while accelerating. Hold the brake to reverse. **Recenter** places the jeep again. **Games** returns to the picker with the terrain intact. **End session** clears it. No photos, ZIP or GLB are collected for a standalone game.
 
 During Model and Test, **Menu → Triangles** hides the overlay while fusion continues. **Menu → Games** opens the same picker inside the current scan. The original scan and its capture policy stay active. Return through **Games → Back to scan**. The jeep itself never enters the GLB.
 
 Standalone Game automatically starts fresh terrain after tracking loss. The selected game stays open and the jeep places itself again when it finds a surface. Model and Test keep their mesh and try to resume automatically. If that stalls, tap **Resume here** or **Menu → Restart tracking** to accept the current pose. This keeps earlier geometry, but a shifted phone coordinate system can misalign the new section. Test marks the restart in its ZIP.
 
-Hold **Boost** for extra forward acceleration, or combine it with **Brake / R** to back out faster. Tap **Jump** to hop straight up. A moving jeep keeps its momentum in the air. **Debug** beside the status button toggles the scanned terrain while driving and leaves the regular overlay preference unchanged.
+Hold **Boost** for extra forward acceleration, or combine it with **Brake / R** to back out faster. Tap **Jump** above the brake to hop straight up. A moving jeep keeps its momentum in the air.
+
+Use the **upper stick** during a jump. Push left or right for a barrel roll, up for a front flip, down for a backflip, or diagonally to combine them. Push farther for more torque. Releasing centers the stick and lets the jeep coast. Opposite input slows the spin. A rough landing costs speed and the jeep rights itself.
+
+The front and rear tires resist sideways sliding. A rounded chassis collides with the scanned triangles, so an angled impact can turn the jeep and let it slide along an obstacle. **Debug** beside the status button shows the scanned terrain without changing collision behavior or the regular overlay preference. Surfaces missing from the scan cannot block the jeep.
 
 The jeep checks which ground slope best fits nine points under the wheels and chassis, ignoring stray triangles. Where the mesh has gaps, the jeep continues at the last known height, then eases back onto measured ground. This can carry it past a real ledge. The estimated ground is only used for driving and never enters a scan or export.
 

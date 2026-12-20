@@ -1,14 +1,14 @@
 import * as T from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import type {Patch} from './fusion.ts'
+import {axle,Chassis,groundNormal} from './chassis.ts'
 
 // Toy dimensions in XR meters. Local forward is -Z.
-const axle=.098,track=.086,radius=.042
-const cruise=1.05,boostSpeed=2.2,gravity=9.81
+const track=.086,radius=.042,gravity=9.81
 const jumpSpeed=Math.sqrt(2*gravity*.34)
 const clamp=T.MathUtils.clamp
 function jeep(){
-  const root=new T.Group(),wheels:T.Group[]=[]
+  const body=new T.Group(),wheels:T.Group[]=[]
   const amber=0xff9525,trim=0x20272b,steel=0xaac0c5,glass=0x173442
   const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.72,flatShading:true})
   // Bake the painted parts into one draw call per moving assembly.
@@ -42,7 +42,7 @@ function jeep(){
   }
   part(new T.CylinderGeometry(radius,radius,.032,16).rotateX(Math.PI/2),trim,0,.112,.154)
   part(new T.CylinderGeometry(.021,.021,.034,12).rotateX(Math.PI/2),steel,0,.112,.154)
-  root.add(bake())
+  body.add(bake())
   part(new T.CylinderGeometry(radius,radius,.042,16).rotateZ(Math.PI/2),0x111518,0,0,0)
   part(new T.CylinderGeometry(.024,.024,.044,12).rotateZ(Math.PI/2),steel,0,0,0)
   part(new T.CylinderGeometry(.011,.011,.046,8).rotateZ(Math.PI/2),trim,0,0,0)
@@ -51,10 +51,16 @@ function jeep(){
     const hub=new T.Group()
     hub.add(tire.clone())
     hub.position.set(x,radius,z)
-    root.add(hub)
+    body.add(hub)
     wheels.push(hub)
   }
-  return {root,wheels}
+  // Keep the ground reference at the tires, but spin about the body center.
+  const root=new T.Group(),pivot=new T.Group()
+  pivot.position.y=.1
+  body.position.y=-.1
+  root.add(pivot)
+  pivot.add(body)
+  return {root,pivot,wheels}
 }
 
 // Live patches each cover one 8³ block. Reject whole patches by the
@@ -75,7 +81,7 @@ export function terrain(ray:T.Ray,map:Map<number,Patch>,cell:number,range:number
       const d=p.distanceTo(ray.origin)
       if(d>=distance)continue
       T.Triangle.getNormal(a,b,c,normal)
-      if(Math.abs(normal.y)<.65)continue
+      if(Math.abs(normal.y)<groundNormal)continue
       distance=d
       found=true
     }
@@ -108,7 +114,7 @@ function contacts(center:T.Vector3,yaw:number,map:Map<number,Patch>,cell:number,
         const dy=Math.abs(p.y-center.y)
         if(dy>step || dy>=Math.abs(heights[j]-center.y))continue
         T.Triangle.getNormal(a,b,c,normal)
-        if(Math.abs(normal.y)>=.65)heights[j]=p.y
+        if(Math.abs(normal.y)>=groundNormal)heights[j]=p.y
       }
     }
   }
@@ -152,19 +158,39 @@ function groundPlane(h:Float64Array,cell:number,lastY:number){
 
 const messages={
   placing:'Point at a flat surface and move slowly to place the jeep.',
-  ready:'Ready to drive.',
+  ready:'Steer with the lower stick. In the air, push the upper stick sideways to roll or up and down to flip.',
   estimated:'Driving on estimated ground.',
   lost:'Waiting for tracking to resume.'
 }
 
+type TouchControl={button:HTMLElement,knob:HTMLElement|null,x:number,y:number}
+
+// The steering stick travels along a rail. The air stick uses a circular
+// gate, so diagonal inputs share the same maximum torque as a single axis.
+function moveStick(key:TouchControl,e:PointerEvent){
+  if(!key.knob)return
+  const {left,top,width,height}=key.button.getBoundingClientRect()
+  const travel=Math.max(1,(width-key.knob.offsetWidth)/2-5)
+  const x=e.clientX-left-width/2
+  const y=key.button.dataset.drive==='air'?e.clientY-top-height/2:0
+  const distance=Math.hypot(x,y)
+  const strength=clamp((distance/travel-.1)/.9,0,1)
+  key.x=distance?x/distance*strength:0
+  key.y=distance?y/distance*strength:0
+  key.knob.style.transform=`translate(${key.x*travel}px,${key.y*travel}px)`
+}
+
 export class TrailDrive {
   private car=jeep()
-  private held=new Map<number,HTMLElement>()
+  private chassis=new Chassis()
+  private held=new Map<number,TouchControl>()
+  private spin=new T.Vector3()
+  private spinAxis=new T.Vector3()
+  private delta=new T.Quaternion()
   private hint:HTMLElement
   private status:HTMLButtonElement
   private last=0
   private next=0
-  private speed=0
   private steer=0
   private yaw=0
   private angle=0
@@ -176,12 +202,10 @@ export class TrailDrive {
   private roll=0
   private probes=Array.from({length:9},()=>new T.Ray(new T.Vector3(),new T.Vector3(0,-1,0)))
   private heights=new Float64Array(9)
-  private tilt=new T.Euler(0,0,0,'YXZ')
   private lastContact=0
   private pose=new T.Matrix4()
   private ray=new T.Ray()
   private anchor=new T.Vector3()
-  private rotation=new T.Quaternion()
   constructor(scene:T.Scene,panel:HTMLElement){
     scene.add(this.car.root)
     this.car.root.visible=false
@@ -190,25 +214,39 @@ export class TrailDrive {
     this.status.onclick=()=>this.showDetails(this.hint.hidden)
     panel.querySelector<HTMLElement>('#resetDrive')!.onclick=()=>this.restart()
     for(const button of panel.querySelectorAll<HTMLElement>('[data-drive]')){
+      const knob=button.querySelector<HTMLElement>('.knob')
       button.oncontextmenu=e=>e.preventDefault()
       button.onpointerdown=e=>{
         e.preventDefault()
+        if(button.classList.contains('held'))return
         if(!this.hint.hidden)this.showDetails(false)
         button.setPointerCapture(e.pointerId)
-        this.held.set(e.pointerId,button)
+        const key={button,knob,x:0,y:0}
+        this.held.set(e.pointerId,key)
         button.classList.add('held')
+        moveStick(key,e)
         if(button.dataset.drive==='jump' && this.car.root.visible && !this.jumping){
           this.jumping=true
           this.jumpTime=0
           this.launchY=this.car.root.position.y
         }
       }
+      if(knob)button.onpointermove=e=>{
+        const key=this.held.get(e.pointerId)
+        if(key?.button===button)moveStick(key,e)
+      }
       button.onpointerup=button.onpointercancel=button.onlostpointercapture=e=>{
+        const key=this.held.get(e.pointerId)
+        if(key?.button!==button)return
         this.held.delete(e.pointerId)
-        if(![...this.held.values()].includes(button))button.classList.remove('held')
+        this.unpress(key)
       }
     }
     window.addEventListener('blur',()=>this.release())
+  }
+  private unpress({button,knob}:TouchControl){
+    button.classList.remove('held')
+    if(knob)knob.style.transform=''
   }
   position(){return this.car.root.visible?this.anchor.toArray():undefined}
   private showDetails(open:boolean){
@@ -222,17 +260,22 @@ export class TrailDrive {
     this.status.setAttribute('aria-label','Driving status. '+messages[state])
     this.hint.textContent=messages[state]
   }
+  private stopMotion(){
+    this.chassis.stop()
+    this.spin.setScalar(0)
+    this.car.pivot.quaternion.identity()
+    this.steer=0
+    this.jumping=false
+  }
   trackingLost(){
     // Keep pointer capture so a pedal still held works on recovery.
-    this.speed=this.steer=0
-    this.jumping=false
+    this.stopMotion()
     this.indicate('lost')
   }
   release(){
-    for(const el of this.held.values())el.classList.remove('held')
+    for(const key of this.held.values())this.unpress(key)
     this.held.clear()
-    this.speed=this.steer=0
-    this.jumping=false
+    this.stopMotion()
   }
   setActive(on:boolean){
     this.release()
@@ -243,8 +286,8 @@ export class TrailDrive {
     }
   }
   restart(){
-    this.speed=this.steer=this.pitch=this.roll=0
-    this.jumping=false
+    this.stopMotion()
+    this.pitch=this.roll=0
     this.next=this.last=0
     this.car.root.visible=false
     this.showDetails(false)
@@ -265,7 +308,7 @@ export class TrailDrive {
     this.indicate(time-this.lastContact>500?'estimated':'ready')
   }
   frame(time:number,view:XRView,map:Map<number,Patch>,cell:number,lost:boolean){
-    const {root,wheels}=this.car
+    const {root,wheels,pivot}=this.car
     const dt=clamp((time-this.last)/1000,0,.06)
     this.last=time
     if(lost){this.trackingLost();return}
@@ -289,51 +332,63 @@ export class TrailDrive {
       root.visible=true
       this.next=time+50
     }
-    let steer=0,gas=false,brake=false,boost=false
+    let steer=0,roll=0,flip=0,gas=false,brake=false,boost=false
     for(const key of this.held.values()){
-      switch(key.dataset.drive){
-        case 'left':steer++;break
-        case 'right':steer--;break
+      switch(key.button.dataset.drive){
+        case 'steer':steer=-key.x;break
         case 'gas':gas=true;break
         case 'brake':brake=true;break
         case 'boost':boost=true;break
+        case 'air':roll=-key.x;flip=key.y;break
       }
     }
     this.steer=T.MathUtils.damp(this.steer,steer*.52,12,dt)
-    // Integrate steering, travel and wheel spin every display frame.
-    // Terrain updates affect only ride height, pitch and roll.
-    if(!this.jumping){
-      if(brake){
-        const target=boost?-1.25:-.55
-        const acceleration=boost?5:this.speed>0?3:1.1
-        this.speed+=clamp(target-this.speed,-dt*acceleration,3*dt)
-      }else if(boost)this.speed=Math.min(boostSpeed,this.speed+dt*5)
-      else if(gas)this.speed+=clamp(cruise-this.speed,-3*dt,1.45*dt)
-      else this.speed=T.MathUtils.damp(this.speed,0,5,dt)
-    }
-    const ds=this.speed*dt,turn=this.jumping?0:ds*Math.tan(this.steer)/(2*axle)
-    this.anchor.x-=Math.sin(this.yaw+turn/2)*ds
-    this.anchor.z-=Math.cos(this.yaw+turn/2)*ds
+    const turn=this.jumping?this.chassis.yawRate*dt:this.chassis.drive(this.yaw,this.steer,gas,brake,boost,dt)
+    const t=this.jumpTime+dt
+    const jumpY=this.jumping?this.launchY+jumpSpeed*t-gravity*t*t/2:this.rideY
+    if(this.jumping)this.airControl(roll,flip,dt)
+    else pivot.quaternion.slerp(this.delta.identity(),1-Math.exp(-18*dt))
+    const q=pivot.quaternion
+    // The nose or tail can touch down first during a flip.
+    const clearance=this.chassis.orient(q)
+    this.chassis.move(this.anchor,this.yaw,turn,root.position.y,Math.max(jumpY,this.rideY+clearance),dt,map)
     this.yaw+=turn
-    this.angle-=ds/radius
+    const v=this.chassis.velocity
+    this.angle+=(Math.sin(this.yaw)*v.x+Math.cos(this.yaw)*v.z)*dt/radius
     if(time>=this.next){
       this.next=time+50
       this.surface(this.anchor,this.yaw,map,cell,time)
     }
     // Keep probes on the ground while the visible body follows its arc.
     this.rideY=T.MathUtils.damp(this.rideY,this.anchor.y,18,dt)
-    root.position.set(this.anchor.x,this.rideY,this.anchor.z)
+    root.position.set(this.anchor.x,this.rideY+clearance,this.anchor.z)
     if(this.jumping){
-      this.jumpTime+=dt
-      const t=this.jumpTime,y=this.launchY+jumpSpeed*t-gravity*t*t/2
-      if(y<=this.rideY && gravity*t>=jumpSpeed)this.jumping=false
-      else root.position.y=Math.max(this.rideY,y)
+      this.jumpTime=t
+      if(jumpY<=root.position.y && gravity*t>=jumpSpeed){
+        this.jumping=false
+        this.spin.setScalar(0)
+        // A sideways or inverted touchdown scrubs speed before self-righting.
+        v.multiplyScalar(1-.65*(q.x*q.x+q.z*q.z))
+      }else root.position.y=Math.max(root.position.y,jumpY)
     }
-    this.rotation.setFromEuler(this.tilt.set(this.jumping?0:this.pitch,this.yaw,this.jumping?0:this.roll))
-    root.quaternion.slerp(this.rotation,1-Math.exp(-16*dt))
+    // Smooth suspension tilt without letting visible steering lag the chassis.
+    root.rotation.set(T.MathUtils.damp(root.rotation.x,this.jumping?0:this.pitch,16,dt),this.yaw,
+      T.MathUtils.damp(root.rotation.z,this.jumping?0:this.roll,16,dt),'YXZ')
     for(const hub of wheels){
       hub.rotation.y=hub.position.z<0?this.steer:0
       hub.children[0].rotation.x=this.angle
     }
+  }
+  private airControl(roll:number,flip:number,dt:number){
+    // Torque builds angular speed. Releasing allows the body to coast,
+    // and opposite input actively brakes it.
+    const {spin,spinAxis,delta}=this
+    spinAxis.copy(spin)
+    spin.x+=flip*125*dt
+    spin.z+=roll*125*dt
+    spin.multiplyScalar(Math.exp(-1.5*dt)).clampLength(0,13.5)
+    spinAxis.add(spin).multiplyScalar(.5)
+    const angle=spinAxis.length()*dt
+    if(angle)this.car.pivot.quaternion.multiply(delta.setFromAxisAngle(spinAxis.normalize(),angle))
   }
 }

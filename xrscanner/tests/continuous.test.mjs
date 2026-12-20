@@ -109,7 +109,14 @@ test('replay budget keeps both endpoints, handles late photos and round-trips th
 
 function driveFixture(){
   const scene=new Scene()
-  const buttons=['left','gas','brake','boost','jump'].map(drive=>({dataset:{drive},classList:{add(){},remove(){}},setPointerCapture(){}}))
+  const buttons=['steer','gas','brake','boost','jump','air'].map(drive=>{
+    const classes=new Set()
+    const knob=drive==='steer'||drive==='air'?{offsetWidth:40,style:{}}:null
+    return {
+      dataset:{drive},classList:{add:s=>classes.add(s),remove:s=>classes.delete(s),contains:s=>classes.has(s)},
+      querySelector:()=>knob,getBoundingClientRect:()=>({left:45,top:45,width:110,height:110}),setPointerCapture(){}
+    }
+  })
   const status={dataset:{},setAttribute(name,value){this[name]=value}},hint={}
   const panel={querySelector:id=>id==='#driveStatus'?status:id==='#driveHint'?hint:{},querySelectorAll:()=>buttons}
   globalThis.window={addEventListener(){}}
@@ -127,6 +134,144 @@ function driveFixture(){
   }
   return {scene,buttons,status,hint,drive,view,map}
 }
+
+function obstacle(z,height=1,slope=0){
+  const a=[-2,0,z-2*slope],b=[2,0,z+2*slope]
+  const c=[b[0],height,b[2]],d=[a[0],height,a[2]]
+  return {positions:Float32Array.from([...a,...b,...c,...a,...c,...d])}
+}
+
+test('the chassis stops on both sides of thin geometry at boost speed and can back out',()=>{
+  const {drive,buttons,view,map}=driveFixture()
+  let time=0
+  function step(n){while(n--)drive.frame(time+=60,view,map,.02,false)}
+  drive.setActive(true)
+  step(1)
+  map.set(-1,obstacle(-.95))
+  map.set(-2,obstacle(.7))
+  const original=structuredClone(map)
+  buttons[3].onpointerdown({pointerId:3,preventDefault(){}})
+  step(20)
+  const z=drive.position()[2]
+  assert.ok(z>-.8 && z<-.75,`front bumper at ${z}`)
+  step(12)
+  assert.ok(Math.abs(drive.position()[2]-z)<.001,'no creeping through under sustained thrust')
+  buttons[2].onpointerdown({pointerId:2,preventDefault(){}})
+  step(2)
+  assert.ok(drive.position()[2]>z+.02)
+  step(30)
+  assert.ok(drive.position()[2]>.5 && drive.position()[2]<.55,'rear bumper')
+  assert.deepEqual(map,original)
+  map.delete(-2)
+  step(10)
+  assert.ok(drive.position()[2]>.9,'removed patches stop colliding')
+})
+
+test('a wall reconstructed from depth stops the jeep even where the floor ends',()=>{
+  const {drive,buttons,view,map}=driveFixture()
+  const m=new Fusion({cell:.02,robust:true,maxDepth:3,maxBlocks:4800,maxTriangles:400000},[],true)
+  const patches=new Map()
+  for(let i=0;i<8;i++){
+    const x=i*.03
+    const f=simulate([x,.2,0],[x,.2,-1],[[-1.2,-1,-1.92,1.2,1,-1.9]],i*100,80,54)
+    inspect(patches,m.update(f),4800,400000)
+  }
+  inspect(patches,m.flush(),4800,400000)
+  for(const p of patches.values())map.set(map.size,p)
+  drive.setActive(true)
+  drive.frame(0,view,map,.02,false)
+  buttons[3].onpointerdown({pointerId:3,preventDefault(){}})
+  for(let i=1;i<=130;i++)drive.frame(i*16,view,map,.02,false)
+  const [x,,z]=drive.position()
+  assert.ok(Math.abs(x)<.01 && Math.abs(z+1.734)<.01)
+})
+
+test('a glancing impact retains travel along the surface',()=>{
+  const {drive,buttons,view,map}=driveFixture()
+  drive.setActive(true)
+  drive.frame(0,view,map,.02,false)
+  map.set(-1,obstacle(-.65,1,1))
+  buttons[1].onpointerdown({pointerId:1,preventDefault(){}})
+  for(let i=1;i<=125;i++){
+    drive.frame(16*i,view,map,.02,false)
+    const [x,,z]=drive.position()
+    const extent=.1+.066*Math.abs(Math.cos(drive.yaw+Math.PI/4))
+    assert.ok((z-x+.65)/Math.SQRT2>=extent-1e-5,'rotated chassis stays on original side')
+  }
+  assert.ok(drive.position()[0]<-.2,'slides instead of sticking')
+})
+
+test('thumbsticks have a dead zone, proportional travel and independent pointer capture',()=>{
+  const {drive,buttons,view,map}=driveFixture()
+  drive.setActive(true)
+  drive.frame(0,view,map,.02,false)
+  const [steer,gas,,,,air]=buttons
+  const touch=(pointerId,x,y)=>({pointerId,clientX:100+x,clientY:100+y,preventDefault(){}})
+  gas.onpointerdown(touch(1,0,0))
+  steer.onpointerdown(touch(2,2,70))
+  drive.frame(16,view,map,.02,false)
+  assert.equal(drive.steer,0)
+  steer.onpointermove(touch(2,-15,75))
+  for(let i=2;i<=20;i++)drive.frame(i*16,view,map,.02,false)
+  assert.ok(drive.steer>.2 && drive.steer<.25,'half left even when the finger strays vertically')
+  steer.onpointermove(touch(2,300,0))
+  steer.onpointerdown(touch(3,-30,0))
+  steer.onpointerup({pointerId:3})
+  assert.equal(steer.querySelector().style.transform,'translate(30px,0px)')
+  air.onpointerdown(touch(4,-100,-100))
+  const input=drive.held.get(4)
+  assert.ok(input.x<0 && input.y<0 && Math.abs(Math.hypot(input.x,input.y)-1)<1e-6)
+  steer.onlostpointercapture({pointerId:2})
+  assert.equal(steer.querySelector().style.transform,'')
+  assert.ok(gas.classList.contains('held') && air.classList.contains('held'))
+  drive.release()
+  assert.equal(air.querySelector().style.transform,'')
+  assert.ok(!gas.classList.contains('held'))
+})
+
+test('air controls apply torque about the center, coast on release and settle on landing',()=>{
+  for(const [x,y,axis,sign] of [[-30,0,'z',1],[30,0,'z',-1],[0,-30,'x',-1],[0,30,'x',1]]){
+    const {drive,scene,view,buttons,map}=driveFixture()
+    const root=scene.children[0],pivot=root.children[0]
+    let time=0
+    const step=n=>{while(n--)drive.frame(time+=16,view,map,.02,false)}
+    const press=i=>buttons[i].onpointerdown({pointerId:i,clientX:100,clientY:100,preventDefault(){}})
+    drive.setActive(true)
+    step(1)
+    press(1)
+    press(5)
+    buttons[5].onpointermove({pointerId:5,clientX:100+x,clientY:100+y})
+    step(12)
+    assert.equal(pivot.quaternion.w,1,'no flips on the ground')
+    press(4)
+    step(10)
+    assert.ok(sign*pivot.quaternion[axis]>.5)
+    const spinning=pivot.quaternion.clone()
+    buttons[5].onpointercancel({pointerId:5})
+    assert.equal(buttons[5].querySelector().style.transform,'')
+    step(4)
+    assert.ok(pivot.quaternion.angleTo(spinning)>.45,'keeps angular momentum')
+    step(48)
+    assert.ok(Math.abs(pivot.quaternion.w)>.999 && Math.abs(root.position.y)<.001)
+    assert.ok(root.position.z<-.2,'held throttle still works after landing')
+  }
+})
+
+test('jump clears a low obstacle but still collides with tall geometry in the air',()=>{
+  for(const height of [.16,1]){
+    const {drive,buttons,view,map}=driveFixture()
+    drive.setActive(true)
+    drive.frame(0,view,map,.02,false)
+    map.set(-1,obstacle(-1.1,height))
+    buttons[3].onpointerdown({pointerId:3,preventDefault(){}})
+    for(let i=1;i<=70;i++){
+      if(i===30)buttons[4].onpointerdown({pointerId:4,preventDefault(){}})
+      drive.frame(16*i,view,map,.02,false)
+    }
+    const [,,z]=drive.position()
+    assert.ok(height<.2?z< -1.7:z>-.95 && z<-.9,`height ${height} stopped at ${z}`)
+  }
+})
 
 test('jump adds only vertical motion, lands once and preserves momentum across gaps',()=>{
   const {scene,buttons,drive,view,map}=driveFixture()
@@ -240,7 +385,7 @@ test('jeep places on the mesh, steers with gas held, brakes, reverses and leaves
   step(5)
   assert.equal(status.dataset.state,'ready')
   assert.ok(Math.abs(drive.position()[2])<.001)
-  const press=i=>buttons[i].onpointerdown({pointerId:i,preventDefault(){}})
+  const press=i=>buttons[i].onpointerdown({pointerId:i,clientX:70,clientY:100,preventDefault(){}})
   status.onclick()
   press(0);press(1)
   assert.equal(hint.hidden,true)
