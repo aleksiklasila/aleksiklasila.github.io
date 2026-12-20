@@ -11,7 +11,8 @@ type LayerRenderer=T.WebGLRenderer & {
 // every display frame (three.js issue 33404). Target is handheld mono AR.
 export class CameraRecorder {
   private layer:XRWebGLLayer
-  private binding:CameraBinding
+  private binding?:CameraBinding
+  get available(){return !!this.binding?.getCameraImage && !!this.context}
   private overlay:T.WebGLRenderTarget
   private liveCamera=new T.PerspectiveCamera()
   private texture=new T.ExternalTexture()
@@ -31,11 +32,11 @@ export class CameraRecorder {
   private pending=false
   private pixels=new Uint8Array()
   constructor(session:XRSession,gl:WebGLRenderingContext){
-    if(!this.context)throw Error('JPEG canvas unavailable')
     this.layer=new XRWebGLLayer(session,gl,{antialias:false,alpha:true,depth:true})
     session.updateRenderState({baseLayer:this.layer,depthNear:.025,depthFar:100})
-    this.binding=new XRWebGLBinding(session,gl) as CameraBinding
-    if(!this.binding.getCameraImage)throw Error('WebXR camera images unavailable')
+    if(!session.enabledFeatures || session.enabledFeatures.includes('camera-access')){
+      try{this.binding=new XRWebGLBinding(session,gl) as CameraBinding}catch{ /* depth-only session */ }
+    }
     this.overlay=new T.WebGLRenderTarget(this.layer.framebufferWidth,this.layer.framebufferHeight)
     this.liveCamera.matrixAutoUpdate=false
     this.quad.frustumCulled=false
@@ -56,7 +57,7 @@ export class CameraRecorder {
     try{r.render(scene,c)}finally{r.setRenderTarget(null)}
   }
   capture(r:T.WebGLRenderer,view:XRView,time:number){
-    if(this.pending || time<this.next)return
+    if(!this.binding || this.pending || time<this.next)return
     const c=(view as XRView & {camera?:CameraInfo}).camera
     if(!c?.width || !c.height)throw Error('XR view did not provide a camera')
     r.state.unbindTexture()

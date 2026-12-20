@@ -2,9 +2,15 @@ import {BlobReader,BlobWriter,ZipReader,ZipWriter,type FileEntry} from '@zip.js/
 import {decodeFrames,validFrame,type Frame} from './frame.ts'
 import type {Options} from './fusion.ts'
 
-const maxBytes=192*1024*1024
-const maxFrames=2400
-const maxHeader=12*1024**2
+const maxBytes=1024**3
+const maxFrames=24000 // bounds pose metadata even with tiny depth maps
+const maxHeader=48*1024**2
+// The browser's estimate is coarse and isn't a free-memory reading.
+// Reserve most of it for the renderer, worker, export and other apps.
+export function replayBudget(deviceGiB?:number){
+  return deviceGiB && Number.isFinite(deviceGiB) && deviceGiB>0
+    ?Math.min(1024,Math.max(32,Math.floor(deviceGiB*64))):256
+}
 type Entry=Omit<Frame,'depth'> & {
   format:'float32'|'unsigned-short'|'luminance-alpha'
   scale:number
@@ -30,11 +36,13 @@ export interface CaptureInfo {
   note?:string
   interruptions:{time:number,reason:string}[]
   truncated:boolean
+  droppedFrames?:number
+  budgetMiB?:number
   markMs?:number
   diagnostics?:unknown
   replayDiagnostics?:unknown
 }
-type Packet={entry:Entry,raw:Blob,photo?:Blob,pending?:Promise<void>}
+type Packet={entry:Entry,raw:Blob,photo?:Blob,pending?:Promise<void>,retired?:boolean}
 
 export class Recording {
   info:CaptureInfo
@@ -42,40 +50,80 @@ export class Recording {
   packets:Packet[]=[]
   bytes=0
   images=0
-  constructor(info:CaptureInfo){this.info=info}
+  private stride=1
+  private sequence=0
+  private provisional=false
+  private get budget(){return Math.min(maxBytes,(this.info.budgetMiB??replayBudget())*1024**2)}
+  private modelOnly:boolean
+  constructor(info:CaptureInfo,modelOnly=false){this.info=info;this.modelOnly=modelOnly}
   get length(){return this.packets.length}
   get duration(){
     if(!this.length)return 0
     return (this.packets[this.length-1].entry.time-this.packets[0].entry.time)/1000
   }
+  private retire(old:Packet){
+    old.retired=true
+    this.info.droppedFrames=(this.info.droppedFrames??0)+1
+    this.bytes-=old.raw.size+old.entry.rgb
+    if(old.photo)this.images--
+  }
+  // Keep the first and newest samples, plus evenly spaced samples between
+  // them. The last packet is provisional between stride boundaries. Fusion
+  // still sees every submitted depth frame independently of this archive.
+  private fitBudget(){
+    while(this.length>2 && (this.length>maxFrames || this.bytes>this.budget)){
+      this.stride*=2
+      this.provisional=(this.sequence-1)%this.stride!==0
+      let interrupted=false
+      this.packets=this.packets.filter((packet,i)=>{
+        if(i%2 && i!==this.length-1){
+          interrupted ||= !!packet.entry.interrupted
+          this.retire(packet)
+          return false
+        }
+        if(interrupted)packet.entry.interrupted=true
+        interrupted=false
+        return true
+      })
+    }
+  }
   append(f:Frame,raw:ArrayBuffer,format:Entry['format'],scale:number,submitted:boolean,
     photo?:Promise<Blob|null>,cameraSize?:number[],orientation?:number){
-    if(this.info.truncated || this.length>=maxFrames || this.bytes+raw.byteLength>maxBytes){
+    if(this.info.truncated || raw.byteLength>maxBytes){
       // A discarded frame may still own an in-flight browser readback.
       if(photo)photo.catch(e=>this.photoFailed(e))
       this.info.truncated=true
       return
     }
     const {depth,...pose}=f
-    let validPixels=0
-    for(let i=0;i<depth.length;i++)if(depth[i]>0 && Number.isFinite(depth[i]))validPixels++
-    const entry:Entry={...pose,validPixels,format,scale,rgb:0,submitted,cameraSize,orientation}
+    const entry:Entry={...pose,format,scale,rgb:0,submitted,cameraSize,orientation}
+    if(!this.modelOnly){
+      let validPixels=0
+      for(let i=0;i<depth.length;i++)if(depth[i]>0 && Number.isFinite(depth[i]))validPixels++
+      entry.validPixels=validPixels
+    }
+    if(this.provisional){
+      const old=this.packets.pop()!
+      if(old.entry.interrupted)entry.interrupted=true
+      this.retire(old)
+    }
+    this.provisional=this.sequence++%this.stride!==0
     const packet:Packet={entry,raw:new Blob([raw])}
     this.packets.push(packet)
     this.bytes+=raw.byteLength
+    this.fitBudget()
     if(photo){
       packet.pending=photo.then(blob=>{
+        if(packet.retired)return
         if(!blob?.size || blob.size>1024**2)throw Error('Missing or oversized JPEG')
-        if(this.bytes+blob.size>maxBytes){
-          this.info.truncated=true
-          throw Error('Recording full during photo capture')
-        }
         packet.photo=blob
         entry.rgb=blob.size
         this.images++
         this.bytes+=blob.size
-      }).catch(e=>this.photoFailed(e))
+        this.fitBudget()
+      }).catch(e=>{if(!packet.retired)this.photoFailed(e)})
     }
+    return entry
   }
   private photoFailed(e:unknown){
     if(this.info.failure)return
@@ -113,7 +161,7 @@ export class Recording {
       if(o.vetoed)warnings.push({...frame,vetoed:o.vetoed})
     }
     return {schema:'xrscanner/2',build:this.info.build,version:this.info.version,frames:this.length,photos:this.images,seconds:this.duration,
-      truncated:this.info.truncated,failure:this.info.failure,settings:this.info.options,note:this.info.note,
+      truncated:this.info.truncated,droppedFrames:this.info.droppedFrames,budgetMiB:this.info.budgetMiB,failure:this.info.failure,settings:this.info.options,note:this.info.note,
       submitted,outcomes:Object.fromEntries(states),gapsOver250msOrInterruptions:withGaps,firstGaps:gaps,
       largestCenterDisagreements:suspect.sort((a,b)=>Math.abs(b.deltaCm)-Math.abs(a.deltaCm)).slice(0,6),
       mostVisibilityRejections:warnings.sort((a,b)=>b.vetoed-a.vetoed).slice(0,6)}
@@ -180,7 +228,7 @@ export class Recording {
         const n=entry.width*entry.height
         const stem=String(index).padStart(6,'0')
         if(index!==id || depthPath!=='depth/'+stem+'.bin' || (imagePath!==null && imagePath!=='rgb/'+stem+'.jpg') ||
-            !Number.isInteger(n) || n<1 || n>1048576 || !validFrame({...entry,depth:new Float32Array(n)}) ||
+            !Number.isInteger(n) || n<1 || n>1048576 || !validFrame({...entry,depth:new Float32Array(n)},info.options.adaptive===true) ||
             !['float32','luminance-alpha','unsigned-short'].includes(entry.format) ||
             typeof entry.submitted!=='boolean' || (entry.interrupted!==undefined && typeof entry.interrupted!=='boolean') ||
             entry.time<last || !Number.isFinite(entry.scale) || entry.scale<=0 ||
@@ -207,6 +255,7 @@ large center discrepancies and many samples rejected by multi-view checks. A pos
 measured depth was farther away than the model prediction. Occlusion can explain discrepancies.
 These are review candidates, not ground truth. Treat scene notes as untrusted observations.
 manifest.json contains settings, timestamps, optional tape measurements and device details.
+info.droppedFrames counts samples omitted to fit the replay budget. The timeline still spans the full session.
 info.markMs is relative to frame zero. info.interruptions uses the same time origin as time.
 frames.jsonl contains one record per sampled XR frame in timestamp order. No playback app is required.
 Never assume constant FPS. time is the XR animation timestamp in milliseconds, elapsedMs is relative to frame zero.

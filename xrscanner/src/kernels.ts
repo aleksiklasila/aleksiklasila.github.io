@@ -166,6 +166,9 @@ export class Heap {
   space(name:string,bytes:number){
     const s=this.scratch.get(name)
     if(s && s.bytes>=bytes)return s.ptr
+    // This is a bump allocator. Growing by just one block or triangle every
+    // time the live high-water mark changes would strand every prior buffer.
+    if(s)bytes=Math.max(bytes,Math.ceil(s.bytes*1.5))
     const ptr=this.alloc(bytes)
     this.scratch.set(name,{ptr,bytes})
     return ptr

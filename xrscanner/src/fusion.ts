@@ -78,11 +78,13 @@ class Block {
   misses!:Uint8Array
   free!:Uint16Array
   triangles=0
+  seen=0
   private heap:Heap
   private tables:number
-  constructor(x:number,y:number,z:number,heap:Heap,tables:number){
+  constructor(x:number,y:number,z:number,heap:Heap,tables:number,reuse?:number){
     this.x=x;this.y=y;this.z=z;this.heap=heap;this.tables=tables
-    this.addr=heap.alloc(BLOCK_BYTES)
+    this.addr=reuse??heap.alloc(BLOCK_BYTES)
+    if(reuse!==undefined)new Uint8Array(heap.buffer,reuse,BLOCK_BYTES).fill(0)
     this.bind(heap.buffer)
   }
   bind(buffer:ArrayBuffer){
@@ -110,6 +112,8 @@ export interface Patch {
 }
 export interface Result {
   state:string
+  cell:number
+  evicted:number
   patches:Patch[]
   views:number
   blocks:number
@@ -122,6 +126,8 @@ export interface Result {
   points?:Float32Array
 }
 export interface Options {
+  adaptive?:boolean
+  rolling?:boolean
   planes?:Surface[]
   // false: fitted planes are not snapped onto (diagnosis: replay --no-snap).
   snap?:boolean
@@ -141,6 +147,7 @@ export interface Options {
 const inside=(d:number,far:number)=>d>=.3 && d<=far
 // Distinct blocks one frame can touch, and the bits of its hash table.
 const blockHashBits=16,blockLimit=1<<15
+const focusRadius=.32 // one jeep length around its center
 
 // Reject isolated spikes and smooth only continuous regions (kernel
 // frame_smooth): the mean where all nine neighbors lie within 2.5 % of the
@@ -253,6 +260,15 @@ export class Fusion {
   private references:View[]
   private frames:Frame[]
   private live:boolean
+  private freeBlocks:number[]=[]
+  private evicted=0
+  private offset=new Vector3()
+  private removed=new Set<number>()
+  private focus?:Vector3
+  setFocus(rolling:boolean,position?:number[]){
+    this.options.rolling=rolling
+    this.focus=rolling && position?new Vector3().fromArray(position):undefined
+  }
   private interval=1
   private collected=0
   private photos:Reference[]
@@ -306,7 +322,7 @@ export class Fusion {
     this.photos=photos
     this.heap.onGrow=()=>{for(const b of this.blocks.values())b.bind(this.heap.buffer)}
     this.tables=writeTables(this.heap)
-    this.options={...options,planes}
+    this.options={adaptive:live,...options,planes}
     this.references=references.map(f=>constrainSurfaces(new View(f),planes??[],options.maxDepth,this.heap))
   }
   interrupt(){
@@ -329,8 +345,11 @@ export class Fusion {
       this.interval=1
     }
     if(this.frames.length>=32 || (this.frames.length+1)*frame.depth.byteLength>8*1024**2){
-      this.frames=this.frames.filter((_,i)=>i%2===0)
-      this.interval*=2
+      if(this.options.rolling || this.evicted)this.frames.splice(0,Math.ceil(this.frames.length/2))
+      else{
+        this.frames=this.frames.filter((_,i)=>i%2===0)
+        this.interval*=2
+      }
     }
     this.frames.push(frame)
     if(this.frames.length===8 || this.frames.length===24 || this.frames.length===32)
@@ -493,18 +512,20 @@ export class Fusion {
     const patches:Patch[]=[]
     let center=0
     const result=(state:string):Result=>{
-      if(state==='limit')patches.push(...this.meshDirty())
-      return {state,center,patches,views:this.views,blocks:this.blocks.size,triangles:this.triangles,threads:this.heap.threads}
+      if(state==='limit' || this.removed.size)patches.push(...this.meshDirty())
+      return this.result(state,center,patches)
     }
     if(this.full)return result('limit')
-    if(!validFrame(f))return result('invalid')
+    if(!validFrame(f,this.options.adaptive))return result('invalid')
+    if(this.options.adaptive && !this.references.length)f=this.localFrame(f)
     if(this.options.depthScale!==undefined && this.options.depthScale!==1)f=scaleDepth(f,this.options.depthScale)
     if(this.options.photoPoints?.length)f=correctDepth(f,this.options.photoPoints,this.heap)
     const original=f,rawDepth=f.depth
     let view=new View(f)
     center=view.center()
     const {height:h,width:w}=f
-    const {cell,maxDepth,robust,maxBlocks=4800}=this.options
+    const {maxDepth,robust,maxBlocks=4800,adaptive,rolling}=this.options
+    let {cell}=this.options
     const multi=robust && this.options.consistency!==false
     let rejected=0
     let labels:Uint8Array|undefined
@@ -523,12 +544,10 @@ export class Fusion {
     // The fusion band is two cells, widened below where the learned depth
     // noise is wider (bandAt). It used to keep a 4 cm floor, which only
     // acted on grids finer than 2 cm: the noise term covers that case.
-    const size=cell*side
-    const fixedBand=multi?cell*2:cell*2.5
+    let size=cell*side
     // Widen the band to one measured noise width where the depth is that
     // noisy. Never narrow it: thin structures need the grid-based band.
     const noise=multi?this.relativeNoise():undefined
-    const bandAt=(d:number)=>noise!==undefined?Math.max(fixedBand,noise*d):fixedBand
     if(f.interrupted)this.interrupt()
     const last=this.previous
     const motion=last?view.origin.distanceTo(last.origin):0
@@ -635,20 +654,62 @@ export class Fusion {
     // front of today's surface can disappear.
     view.pointsInto(heap,RAW,RX,RY,RZ)
     const stride=Math.max(1,Math.floor(Math.sqrt(w*h/16000)))
-    this.stamp=(this.stamp+1)>>>0 || 1
-    const record=new Float64Array(heap.buffer,BR,20)
-    record.set([w,h,stride,maxDepth,size,cell,RAW,D,RX,RY,RZ,X,Y,Z,PO,BO,HK,HS,this.stamp,0])
-    const nb=heap.kernels.frame_blocks(BR)
+    // Re-bin the same depth frame if we have to change grid spacing.
+    // Count before allocating so even a single wide view fits the budget.
+    for(;;){
+      cell=this.options.cell
+      size=cell*side
+      this.stamp=(this.stamp+1)>>>0 || 1
+      const record=new Float64Array(heap.buffer,BR,20)
+      record.set([w,h,stride,maxDepth,size,cell,RAW,D,RX,RY,RZ,X,Y,Z,PO,BO,HK,HS,this.stamp,0])
+      const nb=heap.kernels.frame_blocks(BR)
+      const coords=new Int32Array(heap.buffer,BO,3*nb).slice()
+      let needed=nb
+      for(let k=0;k<coords.length;k+=3){
+        const b=this.blocks.get(key(coords[k],coords[k+1],coords[k+2]))
+        if(b){b.seen=this.views+1;needed--}
+      }
+      if(this.blocks.size+needed>maxBlocks && !rolling && adaptive){
+        // A transient depth return can allocate a block without ever
+        // contributing a single confirmed voxel. Reclaim those first.
+        const unused:number[]=[]
+        for(const [id,b] of this.blocks){
+          if(!b.triangles && b.seen+6<this.views && !b.support.some(n=>n>=2))unused.push(id)
+        }
+        if(unused.length)this.discard(unused)
+      }
+      if(this.blocks.size+needed>maxBlocks){
+        if(!adaptive){this.full=true;return result('limit')}
+        if(this.canCompact() && (!rolling || nb>maxBlocks)){
+          this.compact()
+          continue
+        }
+        // Even a single frame may be larger than the entire map. Keep
+        // the central subject instead of the first rows of the image.
+        if(nb>maxBlocks){
+          const order=Array.from({length:nb},(_,i)=>i*3)
+          const distance=order.map(i=>this.distance(coords[i],coords[i+1],coords[i+2]))
+          order.sort((a,b)=>distance[a/3]-distance[b/3])
+          const sorted=coords.slice()
+          for(let i=0;i<maxBlocks;i++)coords.set(sorted.subarray(order[i],order[i]+3),3*i)
+          const keep=new Set<number>()
+          for(let i=0;i<3*maxBlocks;i+=3)keep.add(key(coords[i],coords[i+1],coords[i+2]))
+          this.discard([...this.blocks.keys()].filter(id=>!keep.has(id)))
+        }else this.trim(maxBlocks-needed,Infinity)
+      }
+      for(let k=0;k<3*Math.min(nb,maxBlocks);k+=3){
+        const x=coords[k],y=coords[k+1],z=coords[k+2],id=key(x,y,z)
+        if(this.blocks.has(id))continue
+        const b=new Block(x,y,z,this.heap,this.tables,this.freeBlocks.pop())
+        b.seen=this.views+1
+        this.addBlock(id,b)
+      }
+      break
+    }
+    const fixedBand=multi?cell*2:cell*2.5
     const np=new Float64Array(heap.buffer,BR,20)[19]
     const points=new Float32Array(heap.buffer,PO,3*np).slice()
-    const coords=new Int32Array(heap.buffer,BO,3*nb).slice()
-    for(let k=0;k<3*nb;k+=3){
-      const x=coords[k],y=coords[k+1],z=coords[k+2],id=key(x,y,z)
-      if(this.blocks.has(id))continue
-      if(this.blocks.size>=maxBlocks){this.full=true;break}
-      this.addBlock(id,new Block(x,y,z,this.heap,this.tables))
-    }
-    if(this.full)return result('limit')
+    this.toWorld(points)
     const dirty=this.dirty
     // The blocks to integrate (kernel frame_visit): this frame's band, and
     // older blocks in the view frustum, in creation order.
@@ -707,8 +768,140 @@ export class Fusion {
     for(let c=0;c<chunks;c++){overlap+=counts[16*c];agree+=counts[16*c+1]}
     return {overlap,agree}
   }
-  // The blocks in creation order in the kernels' memory, for the kernels
-  // that walk every block: i32 address, x, y, z each. Blocks are never removed.
+  // The kernel hash has ten bits per axis. Move its origin by whole blocks
+  // on long walks. Patches and raw points stay in the original XR space.
+  private localFrame(f:Frame){
+    const pose=f.pose.slice()
+    const origin=new Vector3().fromArray(pose,12).sub(this.offset)
+    const extent=Math.max(Math.abs(origin.x),Math.abs(origin.y),Math.abs(origin.z))
+    // Keep earlier survey blocks in range of the kernel's coordinate hash.
+    while(!this.options.rolling && this.blocks.size && extent>320*this.options.cell*side && this.canCompact())this.compact()
+    const size=this.options.cell*side
+    if(extent>320*size){
+      const shift=origin.clone().divideScalar(size).round()
+      const delta=shift.clone().multiplyScalar(size)
+      this.offset.add(delta)
+      origin.sub(delta)
+      const old=this.takeBlocks()
+      for(const b of old.values()){
+        b.x-=shift.x;b.y-=shift.y;b.z-=shift.z
+        if(Math.max(Math.abs(b.x),Math.abs(b.y),Math.abs(b.z))>=510){
+          this.freeBlocks.push(b.addr)
+          this.evicted++
+          continue
+        }
+        const id=key(b.x,b.y,b.z)
+        this.addBlock(id,b)
+        this.dirty.add(id)
+      }
+      this.lastOrigin?.sub(delta)
+      if(this.previous && this.previous.origin!==this.lastOrigin)this.previous.origin.sub(delta)
+      this.frames=[];this.history=[];this.candidate=undefined
+      this.interval=1;this.collected=0
+      this.options.planes=undefined
+    }
+    origin.toArray(pose,12)
+    return {...f,pose}
+  }
+  private toWorld(p:Float32Array){
+    const {x,y,z}=this.offset
+    if(!x && !y && !z)return
+    for(let i=0;i<p.length;i+=3){p[i]+=x;p[i+1]+=y;p[i+2]+=z}
+  }
+  private takeBlocks(){
+    const old=this.blocks
+    for(const [id,b] of old){
+      if(b.triangles)this.removed.add(id)
+      b.triangles=0
+    }
+    this.blocks=new Map()
+    this.triangles=0
+    this.dirty.clear()
+    return old
+  }
+  private canCompact(){
+    // Stop before a single block spans the entire depth range. Even
+    // extreme settings must leave enough samples for a usable surface.
+    return this.options.adaptive && this.options.cell*2*side<=this.options.maxDepth
+  }
+  private compact(){
+    // Every second grid sample lies exactly on the coarser grid, including
+    // across negative block boundaries. Keep its distances (already meters),
+    // variance, support and clearing evidence together. Reuse one child's
+    // allocation per parent and return all other slots to the pool.
+    const parents=new Map<number,Block[]>()
+    for(const b of this.takeBlocks().values()){
+      const id=key(b.x>>1,b.y>>1,b.z>>1)
+      const group=parents.get(id)
+      if(group)group.push(b)
+      else parents.set(id,[b])
+    }
+    this.options.cell*=2
+    const temp=new Uint8Array(BLOCK_BYTES)
+    const src=new Uint32Array(this.heap.buffer),dst=new Uint32Array(temp.buffer)
+    for(const [id,children] of parents){
+      temp.fill(0)
+      const parent=children[0]
+      for(const b of children){
+        const base=(b.x&1)*4+(b.y&1)*32+(b.z&1)*256
+        const addr=b.addr/4
+        for(let k=0;k<64;k++){
+          const j=(k&3)+((k&12)<<1)+((k&48)<<2),i=j*2,o=base+j
+          dst[o]=src[addr+i]
+          dst[o+512]=src[addr+512+i]
+          dst[o+1024]=src[addr+1024+i]
+          temp[6144+o]=b.support[i]
+          temp[6656+o]=b.misses[i]
+          temp[7168+2*o]=b.free[i]&255
+          temp[7169+2*o]=b.free[i]>>8
+        }
+        parent.seen=Math.max(parent.seen,b.seen)
+        if(b!==parent)this.freeBlocks.push(b.addr)
+      }
+      new Uint8Array(this.heap.buffer,parent.addr,BLOCK_BYTES).set(temp)
+      parent.x>>=1;parent.y>>=1;parent.z>>=1
+      this.addBlock(id,parent)
+      this.dirty.add(id)
+    }
+  }
+  private distance(x:number,y:number,z:number){
+    const view=this.previous!,size=this.options.cell*side
+    const p=new Vector3(x+.5,y+.5,z+.5).multiplyScalar(size)
+    if(this.focus){
+      const d=p.clone().add(this.offset).distanceToSquared(this.focus)
+      if(d<=(size+focusRadius)**2)return -1+d/(size+focusRadius)**2
+    }
+    p.applyMatrix4(view.toCamera)
+    return p.x**2+p.y**2+(p.z+(view.center()||this.options.maxDepth/2))**2
+  }
+  private trim(blocks:number,triangles:number){
+    const order=Array.from(this.blocks,([id,b])=>({id,b,d:this.distance(b.x,b.y,b.z)}))
+    order.sort((a,b)=>Number(a.d<0)-Number(b.d<0) || a.b.seen-b.b.seen || b.d-a.d)
+    let remaining=this.triangles
+    const remove:number[]=[]
+    for(const {id,b} of order){
+      if(this.blocks.size-remove.length<=blocks && remaining<=triangles)break
+      remove.push(id)
+      remaining-=b.triangles
+    }
+    this.discard(remove)
+  }
+  private discard(ids:number[]){
+    for(const id of ids){
+      const b=this.blocks.get(id)!
+      this.blocks.delete(id)
+      this.freeBlocks.push(b.addr)
+      this.evicted++
+      this.triangles-=b.triangles
+      if(b.triangles)this.removed.add(id)
+      // Cells in lower neighbors can depend on samples in this block.
+      for(const delta of neighbors)this.dirty.add(id-delta)
+    }
+    const list=new Int32Array(this.heap.buffer,this.blockList,4*this.blocks.size)
+    let i=0
+    for(const b of this.blocks.values()){list.set([b.addr,b.x,b.y,b.z],i);i+=4}
+  }
+  // Dense list in the kernels' memory: i32 address, x, y, z each.
   private blockList=0
   private blockCapacity=0
   private addBlock(id:number,b:Block){
@@ -725,22 +918,36 @@ export class Fusion {
   // Mesh every block changed since the last meshing, and apply the triangle cap.
   flush():Result {
     const patches=this.meshDirty()
-    return {state:this.full?'limit':'ok',center:0,patches,views:this.views,blocks:this.blocks.size,triangles:this.triangles,threads:this.heap.threads}
+    return this.result(this.full?'limit':'ok',0,patches)
+  }
+  private result(state:string,center:number,patches:Patch[]):Result{
+    return {state,center,patches,views:this.views,blocks:this.blocks.size,triangles:this.triangles,
+      threads:this.heap.threads,cell:this.options.cell,evicted:this.evicted}
   }
   private dirty=new Set<number>()
   private meshDirty(){
-    const patches:Patch[]=[]
-    if(!this.dirty.size)return patches
-    for(const [id,patch] of this.meshAll(this.dirty)){
-      const b=this.blocks.get(id)!
-      const n=patch.positions.length/9
-      if(n || b.triangles)patches.push(patch)
-      this.triangles+=n-b.triangles
-      b.triangles=n
+    const patches=new Map<number,Patch>(),limit=this.options.maxTriangles??400000
+    while(this.dirty.size){
+      for(const [id,patch] of this.meshAll(this.dirty)){
+        const b=this.blocks.get(id)!
+        const n=patch.positions.length/9
+        if(n || b.triangles)patches.set(id,patch)
+        this.triangles+=n-b.triangles
+        b.triangles=n
+      }
+      this.dirty.clear()
+      if(this.triangles<=limit)break
+      if(this.options.rolling)this.trim(Infinity,Math.floor(limit*.9))
+      else if(this.canCompact())this.compact()
+      else if(this.options.adaptive)this.trim(Infinity,Math.floor(limit*.9))
+      else this.full=true
     }
-    this.dirty.clear()
-    if(this.triangles>(this.options.maxTriangles??400000))this.full=true
-    return patches
+    for(const id of this.removed){
+      if(!this.blocks.get(id)?.triangles)patches.set(id,{id,positions:new Float32Array(),stats:new Float32Array()})
+    }
+    this.removed.clear()
+    for(const p of patches.values())this.toWorld(p.positions)
+    return [...patches.values()]
   }
   // Mesh the given blocks, split between the threads. Each thread copies its
   // triangles into a shared arena; a block that does not fit is meshed again here.

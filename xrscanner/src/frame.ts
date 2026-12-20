@@ -23,13 +23,13 @@ export function readFrame(time:number, view:XRView, info:XRCPUDepthInformation, 
     projection:Array.from(view.projectionMatrix),uv:Array.from(info.normDepthBufferFromNormView.matrix)}
 }
 
-export function validFrame(f:Frame) {
+export function validFrame(f:Frame,rolling=false) {
   return f && Number.isFinite(f.time) && Number.isInteger(f.width) && Number.isInteger(f.height)
     && f.width>=4 && f.height>=4 && f.width*f.height<=1024*1024
     && f.depth instanceof Float32Array && f.depth.length===f.width*f.height
     && [f.pose,f.projection,f.uv].every(m=>Array.isArray(m) && m.length===16 && m.every(Number.isFinite)
       && Math.abs(new Matrix4().fromArray(m).determinant())>1e-10)
-    && f.pose.slice(12,15).every(n=>Math.abs(n)<80)
+    && f.pose.slice(12,15).every(n=>Math.abs(n)<(rolling?1e6:80))
 }
 
 let pointHeap:Heap|undefined

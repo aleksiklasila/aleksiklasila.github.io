@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101416">
-  <title>XR Scanner v0.0.48</title>
+  <title>XR Scanner v0.0.51</title>
   <link rel="icon" href="data:,">
   <!-- Cross-origin isolation for shared memory between the fusion threads (GitHub Pages sets no headers). -->
   <script src="./coi-serviceworker.min.js"></script>
-  <link rel="stylesheet" href="./style.css?v=dcc77fa6c6">
-  <script type="module" src="./build/app.js?v=dcc77fa6c6"></script>
+  <link rel="stylesheet" href="./style.css?v=f69e574a8d">
+  <script type="module" src="./build/app.js?v=f69e574a8d"></script>
 </head>
 <body>
 <header>
@@ -80,7 +80,7 @@
 </dialog>
 <dialog id="settings" aria-label="Settings and scan details">
   <div class="row"><h3>Capture &amp; replay</h3><button data-close class="square" aria-label="Close settings" data-icon="close"></button></div>
-  <p id="privacy">Depth, poses and photos (up to 4/s, no audio) stay on this device. Save the ZIP to keep them. Limit 192 MiB.</p>
+  <p id="privacy">Download a GLB to keep your model. Test also offers a ZIP of depth, poses and photos (up to 4/s, no audio). Long tests keep fewer replay frames to save memory. Game keeps no recording.</p>
   <div id="testDetails" hidden>
     <p id="captureInfo"></p>
     <div id="sections" hidden>
@@ -125,26 +125,69 @@
   <button id="confirm" class="wide primary" hidden>Continue</button><button data-close class="wide">Close</button>
 </dialog>
 <div id="overlay" hidden>
+  <div id="ready">
+    <div class="row"><strong>Choose a mode</strong><button id="cancelPreview" class="square" aria-label="Exit preview" data-icon="close"></button></div>
+    <div class="modes">
+      <label><input id="scanMode" type="radio" name="mode" checked><span data-icon="mesh">Model</span></label>
+      <label><input id="testMode" type="radio" name="mode"><span data-icon="frames">Test</span></label>
+      <label><input id="gameMode" type="radio" name="mode"><span data-icon="games">Game</span></label>
+    </div>
+    <p id="scanHelp">Scan a 3D model for GLB download. The grid adapts as the scan grows.</p>
+    <p id="testHelp">Build a model and keep a test ZIP with depth, poses and photos for replay.</p>
+    <p id="driveHelp">Scan a play area, then choose a game. No recording or export.</p>
+    <button id="start" class="primary wide"><i class="dot"></i> Start</button>
+  </div>
   <div class="live">
     <div class="liveBar">
       <span class="rec"><i class="dot"></i><span id="time">00:00</span></span>
       <span><b id="depth">—</b> m</span>
-      <span><b id="liveFrames">0</b> frames</span>
-      <span><b id="storage">0</b> MiB</span>
+      <span id="modelStatus">Model</span>
+      <span class="testOnly"><b id="liveFrames">0</b> frames</span>
+      <span class="testOnly"><b id="storage">0</b> MiB</span>
       <button id="stats" class="square" aria-expanded="false" aria-controls="liveStats" aria-label="Recording details" data-icon="info"></button>
     </div>
     <div id="liveStats" hidden>
       <span><b id="liveViews">0</b> views</span><span><b id="liveTris">0</b> tris</span><span><b id="photos">0</b> photos</span>
       <span>Map <b id="predicted">—</b> m</span><span id="sensor">—</span><span id="testStatus">Starting</span>
+      <span>Grid <b id="liveGrid">—</b></span>
     </div>
   </div>
   <div class="reticle" aria-hidden="true"></div>
   <div class="capture">
+    <div id="liveMenu" hidden>
+      <div id="mainMenu">
+        <button id="show" data-icon="mesh" aria-pressed="true">Triangles <span id="meshStatus">On</span></button>
+        <button id="games" data-icon="games">Games <span>›</span></button>
+      </div>
+    </div>
     <p id="tracking">Move slowly from side to side</p>
     <div class="controls">
-      <button id="show" aria-pressed="true">Overlay on</button>
+      <button id="menu" data-icon="menu" aria-controls="liveMenu" aria-expanded="false">Menu</button>
       <button id="stop" class="primary"><i></i> Stop</button>
       <button id="snapshot">Mark pass</button>
+    </div>
+  </div>
+  <div id="lobby">
+    <div class="row"><strong>Games</strong><button id="leaveGames">End session</button></div>
+    <p id="terrainStatus" role="status">Move slowly to scan your play area</p>
+    <button id="jeep" class="wide" data-icon="car">Trail jeep <span>Drive ›</span></button>
+    <button id="gameMesh" class="wide" data-icon="mesh" aria-pressed="true">Triangles <span>On</span></button>
+  </div>
+  <div id="drive" hidden>
+    <div class="row">
+      <button id="exitDrive" data-icon="back"><i class="dot"></i> Games</button>
+      <button id="resetDrive" data-icon="frame">Recenter</button>
+    </div>
+    <p id="driveHint" role="status"></p>
+    <div class="drivePads">
+      <div>
+        <button data-drive="left" aria-label="Steer left"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
+        <button data-drive="right" aria-label="Steer right"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
+      </div>
+      <div>
+        <button data-drive="brake" aria-label="Brake and reverse"><svg viewBox="0 0 24 24"><path d="M5 8h14M5 12h14M5 16h14"/></svg><span>Brake / R</span></button>
+        <button data-drive="gas" aria-label="Accelerate"><svg viewBox="0 0 24 24"><path d="M8 5v14M12 5v14M16 5v14"/></svg><span>Gas</span></button>
+      </div>
     </div>
   </div>
 </div>

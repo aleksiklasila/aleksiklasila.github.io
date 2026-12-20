@@ -1,7 +1,9 @@
 import {Viewer,type Pick} from './viewer.ts'
+import {Scene} from 'three'
+import {Games} from './games.ts'
 import {checkSampling,compare,readFrame} from './frame.ts'
 import type {Patch,Result,Options} from './fusion.ts'
-import {Recording} from './recording.ts'
+import {Recording,replayBudget} from './recording.ts'
 import {planReplay,sections,type Section} from './sections.ts'
 import {closeRange,photoReferences} from './reference.ts'
 import {detailId,replaceForeground} from './detail.ts'
@@ -34,7 +36,10 @@ const icons:Record<string,string>={
   layers:'m12 3 10 5-10 5L2 8zm-10 9 10 5 10-5M2 16l10 5 10-5',
   frame:'M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6',
   ruler:'M2 16 16 2l6 6L8 22zM6 12l3 3m0-6 2 2m1-5 3 3',
-  replay:'M4 10a8 8 0 1 1 1 7M4 4v6h6',close:'M5 5l14 14m0-14L5 19'
+  replay:'M4 10a8 8 0 1 1 1 7M4 4v6h6',close:'M5 5l14 14m0-14L5 19',
+  menu:'M4 6h16M4 12h16M4 18h16',back:'M20 12H4m7-7-7 7 7 7',
+  games:'M6 6h12q3 0 4 11-1 4-6-1H8q-5 5-6 1Q3 6 6 6zm0 5h4M8 9v4m7-1h.1m2-2h.1',
+  car:'M3 17V9h18v8zM5 9l2-5h10l2 5M5 17v3h2v-3m10 0v3h2v-3M6 13h1m10 0h1m-8-1v2m4-2v2'
 }
 const icon=(key:string)=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+icons[key]+'"/></svg>'
 document.querySelectorAll<HTMLElement>('[data-icon]').forEach(e=>e.insertAdjacentHTML('afterbegin',icon(e.dataset.icon!)))
@@ -78,7 +83,12 @@ function setSections(recording:Recording){
     new Option('All frames · Live alignment checks','all'))
   text('sectionInfo','Tracking interrupted. Replay can reconstruct one section at a time.')
 }
-let interrupted=false, paused=false, submitted=-1, saving=false
+let interrupted=false, saving=false
+let submitted:ReturnType<Recording['append']>
+let preview=false,trianglesVisible=true
+let purpose:'model'|'test'|'game'='model'
+const emptyScene=new Scene()
+const games=new Games(viewer.scene,playing=>liveView(playing?'playing':'lobby'))
 // A renderer-process crash cannot be caught in JS. Leave only the last
 // phase and counts in session storage for the user to see on reload.
 const phaseKey='xrscanner.photoPhase'
@@ -102,13 +112,13 @@ function captureFailed(reason:string){
 }
 function status(){
   if(!capture)return ''
-  return (capture.info.truncated?'Full · ':'')+capture.length+' frames · '+capture.images+' photos · '+(capture.bytes/1024**2).toFixed(1)+' MiB'
+  return (capture.info.droppedFrames?'Sampled · ':capture.info.truncated?'Full · ':'')+capture.length+' frames · '+capture.images+' photos · '+(capture.bytes/1024**2).toFixed(1)+' MiB'
 }
 let running=false, busy=false, frameIndex=0, start=0, lastSample=0, lastPose=0, lost=false
 let drops=0, resolution='', referenceSpace:XRReferenceSpace|undefined, manuallyMarked=false
 let result:Result|undefined, samples:Float32Array|undefined
 let map=new Map<number,Patch>()
-type Snapshot={map:Map<number,Patch>,views:number,triangles:number,samples?:Float32Array}
+type Snapshot={map:Map<number,Patch>,views:number,triangles:number,cell:number,samples?:Float32Array}
 let first:Snapshot|undefined, early=false, isolated=false
 let picks:Pick[]=[]
 let readings:{pass:string,views:number,meters:number,referenceCm:number|null,error:ReturnType<typeof compare>,picks:Pick[]}[]=[]
@@ -119,7 +129,7 @@ let sampling={compared:0,mismatches:0,maxDeltaM:0}
 let droppedPause=false, pending=new Map<number,Patch>()
 let captureFPS=0, fpsTime=0, fpsFrames=0
 let exporting=false, mode='mesh'
-const current=()=>early && first? first:{map,views:result?.views??0,triangles:result?.triangles??0,samples}
+const current=()=>early && first? first:{map,views:result?.views??0,triangles:result?.triangles??0,cell:result?.cell??options.cell,samples}
 const isSupported=async()=>!!navigator.xr && await navigator.xr.isSessionSupported('immersive-ar').catch(()=>false)
 isSupported().then(ok=>text('capability',ok?'AR available':'Viewer mode'))
 const guide=()=>mode==='raw'?'Single depth frame · Original samples':mode==='points'?'Fused surface points':mode==='support'?'View count shows support, not accuracy':'Drag to orbit · Pinch or scroll to zoom'
@@ -130,7 +140,7 @@ function metrics(){
   const detail=isolated && mode!=='raw'?refinement:undefined
   text('tris',(detail?.triangles??s.triangles).toLocaleString())
   text('gridLabel',detail?'Detail grid':'Grid')
-  text('grid',Math.round((detail?.step??options.cell)*1000)+' mm')
+  text('grid',Math.round((detail?.step??s.cell)*1000)+' mm')
   disable('early',running||!first)
   disable('latest',running)
   disable('measure',running||!s.triangles)
@@ -143,7 +153,7 @@ function metrics(){
   disable('note',saving)
   disable('section',running || saving)
   disable('record',saving)
-  const unavailable=!capture?.length || source==='live' && running
+  const unavailable=purpose!=='test' || !capture?.length || source==='live' && running
   $('testDetails').hidden=$('review').hidden=$('save').hidden=unavailable
   $('passes').hidden=running || !first
   $('halt').hidden=source!=='replay'||!running
@@ -248,7 +258,7 @@ $('early').onclick=()=>selectPass(true)
 $('latest').onclick=()=>selectPass(false)
 function snapshot(){
   if(!result?.triangles)return
-  first={map:new Map(map),samples,triangles:result.triangles,views:result.views}
+  first={map:new Map(map),samples,triangles:result.triangles,views:result.views,cell:result.cell}
 }
 $('snapshot').onclick=()=>{
   snapshot()
@@ -266,18 +276,20 @@ let lastHud=0
 function updateHud(now:number){
   if(now-lastHud<250)return
   lastHud=now
-  const r=!lost && !paused && now-lastPose<500?result:undefined
-  text('time',new Date(now-start).toISOString().slice(14,19))
+  const r=!lost && now-lastPose<500?result:undefined
+  const elapsed=Math.floor((now-start)/1000)
+  text('time',(elapsed>=3600?Math.floor(elapsed/3600)+':':'')+new Date(now-start).toISOString().slice(14,19))
   text('depth',r && r.center>0?r.center.toFixed(2):'—')
   text('liveFrames',String(capture?.length??0))
   text('storage',Math.round((capture?.bytes??0)/1024**2).toString())
+  text('liveGrid',Math.round((result?.cell??options.cell)*1000)+' mm')
   if($('liveStats').hidden)return
   text('liveViews',String(result?.views??0))
   text('liveTris',Math.round((result?.triangles??0)/1000)+'k')
   text('photos',String(capture?.images??0))
   text('predicted',r?.predicted?r.predicted.toFixed(2):'—')
   text('sensor',resolution || '—')
-  text('testStatus',capture?.info.truncated?'Full':!camera?'Depth only':capture?.images?'Camera on':'Starting')
+  text('testStatus',capture?.info.droppedFrames?'Sampled':!capture?'Depth only':capture.images?'Camera on':'Starting')
 }
 function details(open:boolean){
   $('stats').setAttribute('aria-expanded',String(open))
@@ -288,6 +300,8 @@ $('stats').onclick=()=>details($('liveStats').hidden)
 function interrupt(reason='pose unavailable'){
   if(!running || source!=='live' || interrupted)return
   lost=true
+  games.current?.release()
+  if(capture && capture.info.interruptions.length>=2400)capture.info.interruptions.shift()
   capture?.info.interruptions.push({time:performance.now(),reason})
   interrupted=true
   droppedPause=busy
@@ -304,10 +318,16 @@ function finish(reason?:string){
   if(camera){
     clearTimeout(photoStartupTimer)
     photoPhase()
-    if(capture && !capture.length && !capture.info.failure)capture.info.failure='Stopped before receiving any camera and depth pairs.'
+    if(purpose==='test' && capture && !capture.length && !capture.info.failure)capture.info.failure='Stopped before receiving any camera and depth pairs.'
   }
   camera?.dispose()
   camera=undefined
+  if(purpose==='model' && source!=='demo'){
+    // The correction pass has consumed its temporary inputs. No archive
+    // or replay controls remain for a Model session.
+    capture=undefined
+    text('title','Environment scan')
+  }
   $('overlay').hidden=true
   $('progress').hidden=true
   viewer.setLive(false)
@@ -337,7 +357,9 @@ function finish(reason?:string){
   const warning=sampling.compared && sampling.mismatches/sampling.compared>.1?' Depth lookup disagrees with WebXR. Check the report before trusting measurements.':''
   const focus=refinement?(refinement.photos?' Subject estimated from depth and photos.':' Depth-only estimate may miss openings.')+
     ' Download the subject alone or the full scene.':''
-  text('info',detail+focus+warning+(capture?.info.truncated?' Test buffer full. Only initial frames retained.':''))
+  const rolling=capture?.info.droppedFrames?' ZIP retains '+capture.length+' samples across the scan.':''
+  const grid=result && result.cell!==options.cell?' Grid expanded to '+Math.round(result.cell*1000)+' mm.':''
+  text('info',detail+focus+warning+grid+rolling+(capture?.info.truncated?' Test buffer full. Only initial frames retained.':''))
   text('hint',reason || (map.size?guide():'No confirmed surfaces. Move slowly across the scene and try again.'))
 }
 function stop(reason?:string){
@@ -369,10 +391,18 @@ function applyPatches(r:Result){
     if(patch.positions.length)map.set(patch.id,patch)
     else map.delete(patch.id)
   }
-  if(r.patches.length)viewer.update(r.patches)
-  if(result)result.triangles=r.triangles
+  if((source!=='live' || viewer.group.visible) && (r.patches.length || r.points))viewer.update(r.patches,r.points)
+  samples=r.points??samples
+  if(result)Object.assign(result,{triangles:r.triangles,cell:r.cell,evicted:r.evicted,blocks:r.blocks,views:r.views})
+  else result=r
 }
 async function refine(active:Worker){
+  if(source==='live' && capture){
+    await Promise.all(capture.packets.map(p=>p.pending))
+    if(worker!==active)return
+  }
+  // Never replace a live scan with a second pass from an incomplete ZIP.
+  if(source==='live' && (capture?.info.droppedFrames || result?.evicted)){finish(endMessage);return}
   if(!options.consistency || !result?.triangles || endMessage || pending.size || lost ||
       source==='replay' && !closeUp){concluded(active);return}
   refining=running=true
@@ -440,7 +470,7 @@ function rescale(depthScale:number|undefined,photoPoints:Float32Array|undefined)
     camera=undefined
     $('overlay').hidden=true
     viewer.setLive(false)
-    if(capture){
+    if(capture && purpose==='test'){
       capture.info.diagnostics=report()
       setSections(capture)
     }
@@ -481,26 +511,31 @@ async function prepareReplay(active:Worker){
     const {start,end,section,references}=await planReplay(capture!,options.maxDepth,choice)
     if(worker!==active || !running)return
     replayRange={start,end}
-    closeUp=!!options.consistency && closeRange(references)
+    const longWalk=capture!.packets.slice(start,end).some(({entry})=>entry.pose.slice(12,15).some(x=>Math.abs(x)>300*options.cell*8))
+    closeUp=!longWalk && !!options.consistency && closeRange(references)
     const photos=closeUp?await photoReferences(capture!,replayRange,()=>active===worker):[]
     if(worker!==active || !running)return
     frameIndex=start
     text('sectionInfo',section?'Showing section '+section+' · Frames #'+start+'–'+(end-1)+'. Other sections remain in the ZIP.':'Using all frames with live alignment checks.')
     text('hint','Replaying capture…')
-    active.postMessage({start:options,references,photos},[...references.map(f=>f.depth.buffer),
+    if(longWalk)active.postMessage({start:options,live:true})
+    else active.postMessage({start:options,references,photos},[...references.map(f=>f.depth.buffer),
       ...photos.flatMap(f=>[f.depth.buffer,f.colors!.buffer,f.gray!.data.buffer,...(f.gray!.color?[f.gray!.color.buffer]:[])])])
     tickReplay()
   }catch(e){if(worker===active)stop('Replay failed. '+String(e))}
 }
 function received(r:Result){
-  if(!running || refining)return
+  if(!running || refining){
+    if(source==='live' && busy){busy=false;applyPatches(r)}
+    return
+  }
   busy=false
-  if(source==='live' && capture && submitted>=0){
+  if(source==='live' && submitted){
     const {state,views,triangles,center,predicted,vetoed}=r
-    capture.packets[submitted].entry.outcome={state,views,triangles,center,predicted,vetoed}
+    submitted.outcome={state,views,triangles,center,predicted,vetoed}
   }
   if(source==='live' && lost && !droppedPause && (r.state==='ok' || (!r.views && r.state!=='lost')))lost=false
-  if(source==='live' && r.state!=='limit' && (droppedPause || r.state==='lost' || lost)){
+  if(source==='live' && (droppedPause || r.state==='lost' || lost)){
     droppedPause=false
     lost=true
     for(const patch of r.patches)pending.set(patch.id,patch)
@@ -512,30 +547,20 @@ function received(r:Result){
     pending.clear()
   }
   result=r
-  if(r.state==='ok' && r.center>0 && probes.length<12000){
+  if(purpose==='test' && r.state==='ok' && r.center>0 && probes.length<12000){
     probes.push({timeMs:currentTime,webxrM:r.center,mapM:r.predicted,view:r.views})
   }
-  samples=r.points??samples
-  for(const patch of r.patches){
-    if(patch.positions.length)map.set(patch.id,patch)
-    else map.delete(patch.id)
-  }
-  if(r.patches.length || r.points)viewer.update(r.patches,r.points)
+  applyPatches(r)
+  if(latency.length>=2400)latency.splice(0,1200)
   latency.push(performance.now()-sent)
-  if(!first && r.triangles && r.views>=8)snapshot()
-  if(r.state==='limit' && source==='live' && capture && !capture.info.truncated){
-    paused=true
-    promptTracking('Model full · Still recording frames',true)
-    return
-  }
-  if(r.state==='limit'){stop('Scan limit reached. Your last complete mesh is ready to export.');return}
-  if(source==='live'){
+  if(!first && purpose!=='game' && r.triangles && r.views>=8)snapshot()
+  if(source==='live' && !games.current){
     promptTracking(r.state==='stabilizing'?'Depth settling · Move slowly':
       r.state==='unstable'?'Checking depth · Move slowly':
       r.state==='waiting' || !r.views?'Waiting for depth · Move sideways':
       r.state==='move' || !r.triangles?'Move slowly to a new viewpoint':'Scanning')
     disable('snapshot',manuallyMarked||!r.triangles)
-  }else{
+  }else if(source!=='live'){
     if(r.views===2 || r.views===8)viewer.fit()
     if(r.state==='lost')text('hint','Replay · Checking alignment')
     metrics()
@@ -564,7 +589,7 @@ function begin(type:typeof source,initial=false,depthScale?:number,photoPoints?:
       objectLog=e.data.log
       objectFailure=e.data.failed
       for(const mesh of e.data.hulls as Patch[]){
-        const change=replaceForeground(map,mesh,options.cell)
+        const change=replaceForeground(map,mesh,result?.cell??options.cell)
         if(!change)continue
         if(mesh.id===detailId)refinement=objectLog?.subject
         changed=true
@@ -591,7 +616,7 @@ function begin(type:typeof source,initial=false,depthScale?:number,photoPoints?:
     if(e.data.done){
       if(e.data.detail && result){
         const {mesh,step,photos}=e.data.detail
-        const change=replaceForeground(map,mesh,options.cell)
+        const change=replaceForeground(map,mesh,result.cell)
         if(change){
           result.triangles=change.triangles
           refinement={step,photos,appearance:e.data.detail.appearance,triangles:mesh.positions.length/9}
@@ -603,6 +628,7 @@ function begin(type:typeof source,initial=false,depthScale?:number,photoPoints?:
   active.onerror=e=>{if(worker===active)stop('Reconstruction failed. '+e.message)}
   source=type
   options={cell:initial ? .015 : Number(input('resolution').value),maxDepth:Number(input('distance').value),robust:input('algorithm').value!=='simple',consistency:input('algorithm').value==='robust',depthScale,photoPoints}
+  options.adaptive=type!=='demo'
   replayRange=undefined
   if(type!=='replay')worker.postMessage({start:options,live:type==='live'})
   closeUp=refining=objectsChecked=false
@@ -620,8 +646,8 @@ function begin(type:typeof source,initial=false,depthScale?:number,photoPoints?:
   first=samples=result=undefined
   frameIndex=lastSample=drops=captureFPS=fpsFrames=0
   lastPose=start=fpsTime=performance.now()
-  interrupted=paused=false
-  submitted=-1
+  interrupted=false
+  submitted=undefined
   latency=[]
   probes=[]
   sampling={compared:0,mismatches:0,maxDeltaM:0}
@@ -633,16 +659,18 @@ function begin(type:typeof source,initial=false,depthScale?:number,photoPoints?:
     capture=undefined
     input('loop').checked=false
   }
-  // Every scan records depth, poses and photos: the photos check the depth
-  // scale at the end (concluded) and the ZIP replays the scan.
-  if(type==='live'){
+  // Only multi-view Model needs temporary inputs for the second fusion
+  // pass. Test also records skipped frames and diagnostic metadata.
+  if(type==='live' && (purpose==='test' || purpose==='model' && options.consistency && camera?.available)){
+    const budget=replayBudget((navigator as Navigator & {deviceMemory?:number}).deviceMemory)
     capture=new Recording({options,build:buildId,version,previousPhotoPhase:previousPhase??undefined,created:new Date().toISOString(),browser:navigator.userAgent,
       depthType:(session as XRSession & {depthType?:string}).depthType,requestedDepthType:input('depthtype').value,requestedColor:true,
-      interruptions:[],truncated:false})
+      interruptions:[],truncated:false,budgetMiB:purpose==='test'?budget:Math.min(budget,128)},purpose==='model')
     if(camera){
-      const live=capture
+      const live=capture,modelOnly=purpose==='model'
       capture.info.photoPolicy='WebXR base layer, at most 4 JPEGs/s, 512 px long edge, one outstanding image'
       capture.onPhotoError=reason=>{
+        if(modelOnly){if(capture===live)capture=undefined;return}
         if(capture===live && source==='live')captureFailed(reason)
         else message('Previous photo recording failed',reason)
       }
@@ -666,10 +694,10 @@ function begin(type:typeof source,initial=false,depthScale?:number,photoPoints?:
     updateHud(start)
     promptTracking('Move slowly from side to side',true)
     text('snapshot','Mark pass')
-    $('show').setAttribute('aria-pressed','true')
     disable('snapshot')
-    text('show','Overlay on')
     viewer.setLive(true)
+    trianglesVisible=true
+    liveView(purpose==='game'?'lobby':'scanning')
     if(camera)viewer.renderer.xr.enabled=false
   }
 }
@@ -680,25 +708,29 @@ function xrFrame(time:number,frame:XRFrame,pose:XRViewerPose|null|undefined){
   if(now-fpsTime>1000){
     captureFPS=Math.round(fpsFrames*1000/(now-fpsTime));fpsFrames=0;fpsTime=now
   }
-  updateHud(now)
+  if(!games.current){
+    updateHud(now)
+    if($('overlay').classList.contains('lobby'))text('terrainStatus',lost?'Tracking lost · Return to a scanned area':
+      result?.triangles?'Scanning terrain · Choose a game':'Move slowly to scan your play area')
+  }
   if(session.visibilityState!=='visible'){interrupt('hidden');return}
   if(!pose || pose.emulatedPosition || !pose.views[0]){interrupt();return}
   if(now-lastSample<95)return
   lastSample=now
-  if(busy || paused){
+  if(busy){
     drops++
-    if(!capture || capture.info.truncated)return
+    if(purpose!=='test' || !capture || capture.info.truncated)return
   }
   const view=pose.views[0]
   const depth=frame.getDepthInformation(view)
   if(!depth){
     if(now-lastPose>800 && result?.triangles)interrupt('depth unavailable')
-    else if(!lost && !paused)promptTracking('Waiting for depth · Move sideways')
+    else if(!lost)promptTracking('Waiting for depth · Move sideways')
     return
   }
   lastPose=now
   const f=readFrame(time,view,depth,session.depthDataFormat)
-  if(frameIndex++%10===0 && typeof depth.getDepthInMeters==='function'){
+  if(purpose==='test' && frameIndex++%10===0 && typeof depth.getDepthInMeters==='function'){
     const check=checkSampling(f,depth)
     sampling.compared+=check.compared
     sampling.mismatches+=check.mismatches
@@ -709,20 +741,24 @@ function xrFrame(time:number,frame:XRFrame,pose:XRViewerPose|null|undefined){
   if(capture && !capture.info.truncated){
     const ready=!camera || f.depth.some(z=>z>0 && Number.isFinite(z))
     if(camera && !capture.images && ready)photoPhase('First camera image requested')
-    const shot=ready?camera?.capture(viewer.renderer,view,time):undefined
-    if(shot && !capture.images)photoPhase('First photo readback queued')
-    else if(camera && capture.length%20===0)photoPhase('Recording · '+status())
-    const index=capture.length
-    capture.append(f,depth.data,session.depthDataFormat??'luminance-alpha',depth.rawValueToMeters,
-      !busy&&!paused,shot?.photo,shot?.cameraSize,screen.orientation?.angle)
-    if(!busy && !paused)submitted=index<capture.length?index:-1
-    if(camera && capture.info.truncated){stop('Recording buffer full. Save your ZIP.');return}
-  }else if(!busy)submitted=-1
-  if(busy||paused)return
+    let shot:ReturnType<CameraRecorder['capture']>
+    try{if(ready)shot=camera?.capture(viewer.renderer,view,time)}
+    catch(e){
+      if(purpose==='test')throw e
+      capture=undefined
+    }
+    if(shot && !capture?.images)photoPhase('First photo readback queued')
+    else if(camera && capture && capture.length%20===0)photoPhase('Recording · '+status())
+    const entry=capture?.append(f,depth.data,session.depthDataFormat??'luminance-alpha',depth.rawValueToMeters,
+      !busy,shot?.photo,purpose==='test'?shot?.cameraSize:undefined,purpose==='test'?screen.orientation?.angle:undefined)
+    if(purpose==='model' && capture?.info.droppedFrames)capture=undefined
+    if(!busy)submitted=purpose==='test'?entry:undefined
+  }else if(!busy)submitted=undefined
+  if(busy)return
   currentTime=time
   busy=true
   sent=performance.now()
-  worker!.postMessage({frame:f},[f.depth.buffer])
+  worker!.postMessage({frame:f,rolling:purpose==='game',focus:games.current?.position()},[f.depth.buffer])
 }
 // Scans draw through the camera recorder's XRWebGLLayer and XR callback
 // (photoFrame); the page loop only draws the viewer outside AR.
@@ -730,17 +766,30 @@ viewer.renderer.setAnimationLoop(()=>{
   if(!camera)viewer.draw()
 })
 function photoFrame(time:number,frame:XRFrame){
-  if(!running||!session||!camera||!referenceSpace)return
+  if((!preview && !running)||!session||!camera||!referenceSpace)return
   try{
     const pose=frame.getViewerPose(referenceSpace)
+    if(preview){
+      const view=pose?.views[0]
+      if(view)camera.draw(viewer.renderer,emptyScene,view)
+      session.requestAnimationFrame(photoFrame)
+      return
+    }
     xrFrame(time,frame,pose)
     if(!running)return
-    if(pose?.views[0])camera.draw(viewer.renderer,viewer.scene,pose.views[0])
+    if(pose?.views[0]){
+      games.current?.frame(time,pose.views[0],map,result?.cell??options.cell,lost || !!pose.emulatedPosition || session.visibilityState!=='visible')
+      camera.draw(viewer.renderer,viewer.scene,pose.views[0])
+    }
     session.requestAnimationFrame(photoFrame)
-  }catch(e){captureFailed('Photo recording stopped. '+String(e))}
+  }catch(e){
+    if(preview){void session.end();message('AR preview failed',String(e))}
+    else captureFailed('Photo recording stopped. '+String(e))
+  }
 }
 viewer.renderer.domElement.addEventListener('webglcontextlost',()=>{
-  if(session && running)captureFailed('WebGL context lost during recording.')
+  if(preview)void session?.end()
+  else if(session && running)captureFailed('WebGL context lost during recording.')
 })
 async function record(){
   if(session)return
@@ -752,35 +801,58 @@ async function record(){
   photoPhase('Requesting camera and depth session')
   try{
     const xr=await navigator.xr.requestSession('immersive-ar',{
-      requiredFeatures:['depth-sensing','dom-overlay','camera-access'],
+      requiredFeatures:['depth-sensing','dom-overlay'],optionalFeatures:['camera-access'],
       domOverlay:{root:$('overlay')},
       // Raw depth skips the runtime's smoothing (WebXR Depth Sensing,
       // depthTypeRequest; Chrome for Android since 139). The session's
       // depthType says which one the runtime chose, null if it ignored it.
       depthSensing:{usagePreference:['cpu-optimized'],dataFormatPreference:['luminance-alpha','float32'],depthTypeRequest:[input('depthtype').value as XRDepthType]}
     })
-    $('overlay').hidden=false
+    if(running)finish()
     session=xr
     photoPhase('Preparing base layer')
     const gl=viewer.renderer.getContext()
     await gl.makeXRCompatible()
     referenceSpace=await xr.requestReferenceSpace('local')
     camera=new CameraRecorder(xr,gl)
-    photoPhase('Waiting for first depth frame')
     if(!referenceSpace || xr.depthUsage!=='cpu-optimized')throw Error('CPU depth is unavailable.')
     xr.addEventListener('end',()=>{
       session=undefined
       referenceSpace=undefined
+      $('overlay').hidden=true
+      clearTimeout(photoStartupTimer)
+      if(preview){
+        preview=false
+        camera?.dispose()
+        camera=undefined
+        photoPhase()
+        viewer.resize()
+        return
+      }
+      games.close()
+      if(purpose==='game'){
+        map.clear();pending.clear()
+        samples=result=first=undefined
+        viewer.clear()
+        finish(endMessage || 'Game ended')
+        text('title','XR Scanner')
+        text('info','Game terrain cleared. Start a new session to scan a model.')
+        return
+      }
+      showTriangles(true)
       const active=worker
       if(active && !refining)void flushMesh(active).then(()=>{if(worker===active)void refine(active)})
       else finish(endMessage)
     },{once:true})
-    referenceSpace.addEventListener('reset',()=>interrupt('reference space reset'))
-    xr.addEventListener('visibilitychange',()=>{if(xr.visibilityState!=='visible')interrupt('hidden')})
-    begin('live')
-    photoStartupTimer=window.setTimeout(()=>{
-      if(session===xr && running && !capture?.images)captureFailed('No camera and depth pair received within 12 seconds.')
-    },12000)
+    referenceSpace.addEventListener('reset',()=>{if(!preview)interrupt('reference space reset')})
+    xr.addEventListener('visibilitychange',()=>{if(!preview && xr.visibilityState!=='visible')interrupt('hidden')})
+    preview=true
+    photoPhase()
+    input('scanMode').checked=true
+    disable('testMode',!camera.available)
+    text('scanHelp',camera.available?'Scan a 3D model for GLB download. The grid adapts as the scan grows.':'Depth-only model. Test needs camera access.')
+    $('overlay').className='preview'
+    $('overlay').hidden=false
     xr.requestAnimationFrame(photoFrame)
   }catch(e){
     if(session)await session.end().catch(()=>{})
@@ -792,24 +864,58 @@ async function record(){
     viewer.renderer.xr.enabled=false
     $('overlay').hidden=true
     const denied=e instanceof DOMException && ['SecurityError','NotAllowedError'].includes(e.name)
-    const requirements='Scanning requires camera access, CPU depth and the AR overlay.'
+    const requirements='Scanning requires CPU depth and the AR overlay.'
     message(denied?'AR permission required':'Could not start AR',requirements+' '+String(e))
   }finally{disable('record',false)}
 }
 function replacing(fn:()=>void){
-  if(unsaved)message('Replace this scan?','This will discard the current scan and its measurements. Save the model and any test frames you want to keep first.',()=>{unsaved=false;fn()})
+  if(unsaved)message('Replace this scan?','This will discard the current scan and its measurements. Save the model and any test frames you want to keep first.',()=>{if(fn!==record)unsaved=false;fn()})
   else fn()
 }
 $('record').onclick=()=>replacing(record)
+$('cancelPreview').onclick=()=>{if(preview)void session?.end()}
+$('start').onclick=()=>{
+  if(!preview || !session)return
+  const xr=session
+  preview=false
+  unsaved=false
+  purpose=input('gameMode').checked?'game':input('testMode').checked?'test':'model'
+  if(purpose!=='game')photoPhase('Waiting for first depth frame')
+  begin('live')
+  if(purpose==='test')photoStartupTimer=window.setTimeout(()=>{
+    if(session===xr && running && !capture?.images)captureFailed('No camera and depth pair received within 12 seconds.')
+  },12000)
+}
 $('stop').onclick=()=>stop()
 $('overlay').addEventListener('beforexrselect',e=>e.preventDefault())
-$('show').onclick=()=>{
-  viewer.group.visible=!viewer.group.visible
-  $('show').setAttribute('aria-pressed',String(viewer.group.visible))
-  text('show',viewer.group.visible?'Overlay on':'Overlay off')
+function showTriangles(show:boolean){
+  if(show && !viewer.group.visible)viewer.replace(map.values(),samples)
+  if(!show && viewer.group.visible)viewer.clear()
+  viewer.group.visible=show
+  $('show').setAttribute('aria-pressed',String(show))
+  text('meshStatus',show?'On':'Off')
+  $('gameMesh').setAttribute('aria-pressed',String(show))
+  $('gameMesh').querySelector('span')!.textContent=show?'On':'Off'
 }
+function menu(open:boolean){
+  $('liveMenu').hidden=!open
+  $('menu').setAttribute('aria-expanded',String(open))
+}
+function liveView(state:'scanning'|'lobby'|'playing'){
+  $('overlay').className=state
+  $('overlay').classList.toggle('testing',purpose==='test')
+  $('overlay').classList.toggle('gameOnly',purpose==='game')
+  text('leaveGames',purpose==='game'?'End session':'Back to scan')
+  menu(false)
+  details(false)
+  showTriangles(state!=='playing' && trianglesVisible)
+}
+$('menu').onclick=()=>menu($('liveMenu').hidden)
+$('games').onclick=()=>liveView('lobby')
+$('leaveGames').onclick=()=>purpose==='game'?stop():liveView('scanning')
+$('show').onclick=$('gameMesh').onclick=()=>showTriangles(trianglesVisible=!trianglesVisible)
 $('options').onclick=()=>settings.showModal()
-$('demo').onclick=()=>{settings.close();replacing(()=>begin('demo'))}
+$('demo').onclick=()=>{settings.close();replacing(()=>{purpose='model';begin('demo')})}
 input('note').oninput=()=>{
   if(capture){capture.info.note=input('note').value;unsaved=true}
 }
@@ -837,6 +943,7 @@ input('file').onchange=()=>{
     saving=true;metrics();text('open','Loading…')
     try{
       const data=await Recording.open(file)
+      purpose='test'
       capture=data
       setSections(data)
       const {cell,maxDepth,robust}=data.info.options
@@ -870,7 +977,8 @@ $('subject').onclick=()=>{downloads.close();void download('subject')}
 $('scene').onclick=()=>{downloads.close();void download('scene')}
 function report(){
   return {source,build:buildId,version,options,resolution,replayRange,refinement,objects:objectLog,objectFailure,views:result?.views,triangles:result?.triangles,firstPassViews:first?.views,
-    lastRenderFPS:captureFPS,droppedFrames:drops,p95UpdateMs:p95(),frameHistoryCapped:!!capture?.info.truncated,
+    gridMeters:result?.cell,evictedBlocks:result?.evicted,discardedFrames:capture?.info.droppedFrames,
+    lastRenderFPS:captureFPS,droppedFrames:drops,p95UpdateMs:p95(),frameHistoryCapped:!!(capture?.info.truncated || capture?.info.droppedFrames),
     measurements:readings,centerDepthBeforeFusion:probes,webxrSamplingCheck:sampling,userAgent:navigator.userAgent}
 }
 $('report').onclick=()=>{

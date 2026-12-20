@@ -85,6 +85,7 @@ export class Viewer {
     }
   }
   setLive(live:boolean){
+    const rebuild=this.live && !live
     this.live=live
     this.renderer.xr.enabled=live
     this.controls.enabled=!live
@@ -94,6 +95,8 @@ export class Viewer {
     this.mat.needsUpdate=true
     this.group.visible=true
     if(!live){
+      // Only the review mesh needs measurement attributes and normals.
+      if(rebuild)this.replace(Array.from(this.buckets.values()).flatMap(bucket=>[...bucket.values()]),this.samplePoints)
       this.camera.near=.025
       this.camera.far=100
       this.camera.up.set(0,1,0)
@@ -132,6 +135,10 @@ export class Viewer {
       }
     }
     const d=Math.max(this.controls.minDistance,nearest+this.camera.near,(left+rightmost)/2,(top+bottom)/2)
+    // Long walking scans can exceed the old orbit and clip distances.
+    this.controls.maxDistance=Math.max(40,2*d)
+    this.camera.far=Math.max(100,this.controls.maxDistance+bounds.min.distanceTo(bounds.max))
+    this.camera.updateProjectionMatrix()
     center.addScaledVector(right,(rightmost-left)*horizontal/2)
     center.addScaledVector(up,(top-bottom)*vertical/2)
     this.grid.position.set(center.x,bounds.min.y-.012,center.z)
@@ -178,7 +185,7 @@ export class Viewer {
       }
       const parts=this.buckets.get(k)!
       if(!parts.size)continue
-      const geom=geometry(parts.values())
+      const geom=this.live?overlayGeometry(parts):geometry(parts.values())
       const mesh=new T.Mesh(geom,this.mat)
       this.group.add(mesh)
       this.groups.set(k,mesh)
@@ -233,4 +240,15 @@ export class Viewer {
     }
     this.needsDraw=true
   }
+}
+
+// Flat-shaded XR uses face derivatives, so skip the evidence copy and
+// normal generation on each display update. Review rebuilds from patches.
+function overlayGeometry(parts:Map<number,Patch>){
+  let length=0
+  for(const p of parts.values())length+=p.positions.length
+  const positions=new Float32Array(length)
+  let at=0
+  for(const p of parts.values()){positions.set(p.positions,at);at+=p.positions.length}
+  return new T.BufferGeometry().setAttribute('position',new T.BufferAttribute(positions,3))
 }

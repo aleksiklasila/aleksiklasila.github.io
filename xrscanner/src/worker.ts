@@ -20,7 +20,7 @@ const segmentModel=downloader(new URL('../models/memory_attention.onnx?v='+__SCA
 // it (2026-12-17). flush meshes the rest before the mesh is used.
 const meshPeriodMs=200
 let meshed=0
-self.onmessage=async({data}:{data:{start?:Options,live?:boolean,references?:Frame[],photos?:Reference[],refine?:boolean,scale?:Float32Array,objects?:Patch[],frame?:Frame,demo?:number,interrupt?:boolean,flush?:boolean}})=>{
+self.onmessage=async({data}:{data:{start?:Options,live?:boolean,references?:Frame[],photos?:Reference[],refine?:boolean,scale?:Float32Array,objects?:Patch[],frame?:Frame,demo?:number,interrupt?:boolean,flush?:boolean,rolling?:boolean,focus?:number[]}})=>{
   if(data.start){map=new Fusion(data.start,data.references,data.live,data.photos);return}
   if(data.refine){
     const detail=map.refine(data.photos)
@@ -42,6 +42,7 @@ self.onmessage=async({data}:{data:{start?:Options,live?:boolean,references?:Fram
     return
   }
   if(data.interrupt){map.interrupt();return}
+  if(data.rolling!==undefined)map.setFocus(data.rolling,data.focus)
   const now=performance.now()
   if(data.flush){meshed=now;post({...map.flush(),flushed:true});return}
   const frame=data.frame??demoFrame(data.demo!)
