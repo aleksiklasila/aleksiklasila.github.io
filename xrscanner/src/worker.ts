@@ -4,6 +4,7 @@ import {demoFrame} from './demo.ts'
 import type {Frame} from './frame.ts'
 import type {Reference} from './reference.ts'
 import {useHelpers} from './kernels.ts'
+import {GameScan} from './gameScan.ts'
 
 // Helper threads for the kernels, when the page is cross-origin isolated.
 // Leave cores for the page, the XR compositor and this worker.
@@ -11,6 +12,7 @@ useHelpers(()=>new Worker(new URL('./helper.js?v='+__SCANNER_BUILD__,import.meta
   Math.max(0,Math.min(4,(navigator.hardwareConcurrency||4)-3)))
 
 let map:Fusion
+let game:GameScan|undefined
 // SAM 2.1 and its runtime (models.ts), downloaded only when the object stage
 // runs.
 const segmentModel=downloader(new URL('../models/memory_attention.onnx?v='+__SCANNER_BUILD__,import.meta.url).href,
@@ -20,8 +22,19 @@ const segmentModel=downloader(new URL('../models/memory_attention.onnx?v='+__SCA
 // it (2026-12-17). flush meshes the rest before the mesh is used.
 const meshPeriodMs=200
 let meshed=0
-self.onmessage=async({data}:{data:{start?:Options,live?:boolean,references?:Frame[],photos?:Reference[],refine?:boolean,scale?:Float32Array,objects?:Patch[],frame?:Frame,demo?:number,interrupt?:boolean,flush?:boolean,rolling?:boolean,focus?:number[]}})=>{
-  if(data.start){map=new Fusion(data.start,data.references,data.live,data.photos);return}
+self.onmessage=async({data}:{data:{start?:Options,live?:boolean,references?:Frame[],photos?:Reference[],refine?:boolean,scale?:Float32Array,objects?:Patch[],frame?:Frame,demo?:number,interrupt?:boolean,flush?:boolean,game?:boolean,focus?:number[]}})=>{
+  if(data.start){
+    game=data.game?new GameScan():undefined
+    if(!game)map=new Fusion(data.start,data.references,data.live,data.photos)
+    return
+  }
+  if(game){
+    if(!data.frame)return
+    if(data.frame.restart)game=new GameScan()
+    const result=game.update(data.frame,data.focus)
+    self.postMessage({...result,build:__SCANNER_BUILD__},{transfer:[result.changes.tiles.buffer]})
+    return
+  }
   if(data.refine){
     const detail=map.refine(data.photos)
     const transfer=detail?[detail.mesh.positions.buffer,detail.mesh.stats.buffer]:[]
@@ -42,7 +55,6 @@ self.onmessage=async({data}:{data:{start?:Options,live?:boolean,references?:Fram
     return
   }
   if(data.interrupt){map.interrupt();return}
-  if(data.rolling!==undefined)map.setFocus(data.rolling,data.focus)
   const now=performance.now()
   if(data.flush){meshed=now;post({...map.flush(),flushed:true});return}
   const frame=data.frame??demoFrame(data.demo!)

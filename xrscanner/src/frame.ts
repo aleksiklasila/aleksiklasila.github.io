@@ -15,12 +15,18 @@ export interface Frame {
   restart?: boolean
 }
 
-export function readFrame(time:number, view:XRView, info:XRCPUDepthInformation, format?:XRDepthDataFormat):Frame {
-  const {width,height,rawValueToMeters:scale,data} = info
+export function readFrame(time:number, view:XRView, info:XRCPUDepthInformation, format?:XRDepthDataFormat,maxSamples=Infinity):Frame {
+  const {width:w,height:h,rawValueToMeters:scale,data} = info
   const buffer = format === 'float32' ? new Float32Array(data) : new Uint16Array(data)
-  if (buffer.length !== width*height || !(scale>0)) throw new Error('Unsupported depth format')
-  const depth = new Float32Array(buffer.length)
-  for(let i=0;i<depth.length;i++) depth[i] = buffer[i]*scale
+  if (buffer.length !== w*h || !(scale>0)) throw new Error('Unsupported depth format')
+  const ratio=Math.min(1,Math.sqrt(maxSamples/(w*h)))
+  const width=Math.floor(w*ratio),height=Math.floor(h*ratio)
+  const depth = new Float32Array(width*height)
+  if(ratio===1)for(let i=0;i<depth.length;i++)depth[i]=buffer[i]*scale
+  else for(let y=0;y<height;y++){
+    const row=Math.floor((y+.5)*h/height)*w
+    for(let x=0;x<width;x++)depth[y*width+x]=buffer[row+Math.floor((x+.5)*w/width)]*scale
+  }
   return {time,width,height,depth,pose:Array.from(view.transform.matrix),
     projection:Array.from(view.projectionMatrix),uv:Array.from(info.normDepthBufferFromNormView.matrix)}
 }

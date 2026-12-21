@@ -1,14 +1,15 @@
 import {Matrix4,Vector3,type Scene} from 'three'
-import type {Patch} from './fusion.ts'
+import type {World} from './ground.ts'
 import {TrailDrive} from './drive.ts'
 
-// Activities share the live world-space patches, never the recording or
-// export pipeline. Keep their meshes outside the scan's display group.
+// Standalone games use terrain columns. An activity launched inside a
+// model or test scan shares the existing world-space patches.
 interface Activity {
   setActive(on:boolean,standalone?:boolean,invite?:string):void
   trackingLost():void
   position():number[]|undefined
-  frame(time:number,view:GameView,map:Map<number,Patch>,cell:number):void
+  interests():number[]
+  frame(time:number,view:GameView,map:World,cell:number):void
 }
 
 export type GameView={transform:{matrix:ArrayLike<number>},tracked?:boolean}

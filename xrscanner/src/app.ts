@@ -1,6 +1,7 @@
 import {Viewer,type Pick} from './viewer.ts'
 import {Scene} from 'three'
 import {GameCamera,Games} from './games.ts'
+import {Ground,type Changes} from './ground.ts'
 import {invitation} from './room.ts'
 import {checkSampling,compare,readFrame} from './frame.ts'
 import type {Patch,Result,Options} from './fusion.ts'
@@ -96,6 +97,8 @@ const games=new Games(viewer.scene,playing=>liveView(playing?'playing':'lobby'),
 let invite=invitation(location.hash)
 if(invite)text('record','Join game in AR')
 let gameCamera=new GameCamera()
+let ground:Ground|undefined
+let gamePose:number[]|undefined
 // A renderer-process crash cannot be caught in JS. Leave only the last
 // phase and counts in session storage for the user to see on reload.
 const phaseKey='xrscanner.photoPhase'
@@ -319,6 +322,7 @@ function restartTracking(){
   menu(false)
   recoveryControls(false)
   if(purpose==='game'){
+    ground=new Ground()
     map.clear()
     pending.clear()
     viewer.clear()
@@ -337,8 +341,7 @@ function trackingLost(){
   if(restartPending)return
   lost=true
   if(purpose==='game'){
-    // Let fusion try to match the old map while playing on its last good
-    // patches. Only a lobby without an active game can start over here.
+    // Keep active game contacts. Only a lobby can start over here.
     restartTracking()
     return
   }
@@ -628,6 +631,18 @@ function begin(type:typeof source,initial=false,depthScale?:number,photoPoints?:
       else{stop(reason);message('Update required',reason)}
       return
     }
+    if(ground && 'changes' in e.data){
+      // Deltas may arrive during a tracking pause. Keep them unless this
+      // world was explicitly reset while the frame was in flight.
+      busy=false
+      if(!restartPending){
+        const {changes,...stats}=e.data as Result & {changes:Changes}
+        ground.apply(changes)
+        result=stats
+        if(!interrupted)lost=false
+      }
+      return
+    }
     if('download' in e.data){
       text('hint','Downloading the object model (first time only, '+Math.round(e.data.bytes/1e6)+' MB)… '+Math.floor(100*e.data.download)+' %')
       if(e.data.download>=1)text('hint','Checking objects against photos…')
@@ -688,8 +703,10 @@ function begin(type:typeof source,initial=false,depthScale?:number,photoPoints?:
   source=type
   options={cell:initial ? .015 : Number(input('resolution').value),maxDepth:Number(input('distance').value),robust:input('algorithm').value!=='simple',consistency:input('algorithm').value==='robust',depthScale,photoPoints}
   options.adaptive=type!=='demo'
+  ground=type==='live' && purpose==='game'?new Ground():undefined
+  gamePose=undefined
   replayRange=undefined
-  if(type!=='replay')worker.postMessage({start:options,live:type==='live'})
+  if(type!=='replay')worker.postMessage({start:options,live:type==='live',game:!!ground})
   closeUp=refining=objectsChecked=false
   photoObjects=0
   objectLog=undefined
@@ -757,7 +774,7 @@ function begin(type:typeof source,initial=false,depthScale?:number,photoPoints?:
     text('snapshot','Mark pass')
     disable('snapshot')
     viewer.setLive(true)
-    trianglesVisible=true
+    trianglesVisible=!ground
     liveView(purpose==='game'?'lobby':'scanning')
     if(camera)viewer.renderer.xr.enabled=false
   }
@@ -781,12 +798,20 @@ function xrFrame(time:number,frame:XRFrame,pose:XRViewerPose|null|undefined){
   if(!games.current){
     updateHud(now)
     if($('overlay').classList.contains('lobby'))text('terrainStatus',!worker?'Scanner offline · Playing on saved terrain':lost?'Waiting for tracking':
-      result?.triangles?'Scanning terrain · Choose a game':'Move slowly to scan your play area')
+      (ground?.size??result?.triangles)?'Scanning terrain · Choose a game':'Point at the ground and move sideways')
   }
   if(session.visibilityState!=='visible'){interrupt('hidden');return}
   if(purpose==='game' && !worker)return
   if(!pose || pose.emulatedPosition || !pose.views[0]){interrupt();return}
-  if(now-lastSample<95)return
+  if(ground){
+    if(busy || now-lastSample<48)return
+    const p=gameCamera.transform.matrix,q=gamePose
+    // Follow walking motion at up to 20 Hz. Back off when the phone
+    // settles, but keep sampling for dynamic objects and new contacts.
+    if(q && ground.size && now-lastSample<155 &&
+      (p[12]-q[12])**2+(p[13]-q[13])**2+(p[14]-q[14])**2<.018**2 &&
+      (p[8]-q[8])**2+(p[9]-q[9])**2+(p[10]-q[10])**2<.025**2)return
+  }else if(now-lastSample<95)return
   lastSample=now
   if(busy){
     drops++
@@ -801,8 +826,8 @@ function xrFrame(time:number,frame:XRFrame,pose:XRViewerPose|null|undefined){
     return
   }
   lastPose=now
-  const f=readFrame(time,view,depth,session.depthDataFormat)
-  if(purpose==='game')f.pose=gameCamera.transform.matrix.slice()
+  const f=readFrame(time,view,depth,session.depthDataFormat,ground?256*192:Infinity)
+  if(ground)gamePose=f.pose=gameCamera.transform.matrix.slice()
   if(purpose==='test' && frameIndex++%10===0 && typeof depth.getDepthInMeters==='function'){
     const check=checkSampling(f,depth)
     sampling.compared+=check.compared
@@ -835,7 +860,7 @@ function xrFrame(time:number,frame:XRFrame,pose:XRViewerPose|null|undefined){
   currentTime=time
   busy=true
   sent=performance.now()
-  worker!.postMessage({frame:f,rolling:purpose==='game',focus:games.current?.position()},[f.depth.buffer])
+  worker!.postMessage({frame:f,focus:ground?games.current?.interests():undefined},[f.depth.buffer])
 }
 // Scans draw through the camera recorder's XRWebGLLayer and XR callback
 // (photoFrame); the page loop only draws the viewer outside AR.
@@ -866,7 +891,8 @@ function photoFrame(time:number,frame:XRFrame){
     if(playing && session.visibilityState!=='hidden' && gameCamera.ready){
       // The game clock and controls depend on display frames, not on new
       // depth data or successful alignment with the previous scan.
-      active?.frame(time,gameCamera,map,result?.cell??options.cell)
+      active?.frame(time,gameCamera,ground??map,result?.cell??options.cell)
+      if(ground)viewer.drawGround(time,ground,gameCamera.transform.matrix)
       camera.draw(viewer.renderer,viewer.scene,tracked?view:undefined,gameCamera.transform.matrix)
     }else if(!playing && view){
       camera.draw(viewer.renderer,viewer.scene,view)
@@ -921,6 +947,7 @@ async function record(){
       }
       games.close()
       if(purpose==='game'){
+        ground=undefined
         map.clear();pending.clear()
         samples=result=first=undefined
         viewer.clear()
@@ -990,7 +1017,8 @@ function toggleState(id:string,on:boolean){
   $(id).querySelector('span')!.textContent=on?'On':'Off'
 }
 function showTriangles(show:boolean,occlude=false){
-  viewer.setTerrain(show,occlude,map.values(),samples)
+  if(ground)viewer.showGround(show,occlude)
+  else viewer.setTerrain(show,occlude,map.values(),samples)
   toggleState('driveDebug',!!games.current && show)
   toggleState('driveOcclusion',occlude)
   toggleState('show',trianglesVisible)
@@ -1001,6 +1029,8 @@ function menu(open:boolean){
   $('menu').setAttribute('aria-expanded',String(open))
 }
 function liveView(state:'scanning'|'lobby'|'playing'){
+  $('gameMesh').querySelector('bdi')!.textContent=ground?'Terrain points':'Triangles'
+  $('driveDebug').querySelector('bdi')!.textContent=ground?'Debug points':'Debug triangles'
   $('overlay').className=state
   $('overlay').classList.toggle('testing',purpose==='test')
   $('overlay').classList.toggle('gameOnly',purpose==='game')

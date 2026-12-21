@@ -4,7 +4,7 @@ import {coords,decodePose,encodePose,point,poseSize,type Pose} from './poses.ts'
 import {Room} from './room.ts'
 import {makeRide} from './rides.ts'
 import {terrain} from './terrain.ts'
-import type {Patch} from './fusion.ts'
+import {Ground,type World} from './ground.ts'
 import type {GameView} from './games.ts'
 import type {Ride} from './chassis.ts'
 import {validRound} from './round.ts'
@@ -313,13 +313,13 @@ export class Multiplayer {
       'P'+(this.slot+1)+' · '+this.bearing+(status.startsWith('Using last')?' · Last match':''):status
   }
   private pending?:Point[]
-  private align(map:Map<number,Patch>,center:Point){
+  private align(map:World,center:Point){
     if(this.trackingLost)return
     if(this.matching && performance.now()-this.matchTime>5000)this.resetWorker()
     const host=this.pending
     if(!host || this.matching || this.fixed)return
     this.pending=undefined
-    const local=features(map.values(),center)
+    const local=features(map instanceof Ground?map:map.values(),center)
     const anchor={x:center.x,y:center.y,z:center.z}
     try{
       const worker=this.worker??=new Worker(new URL('./matcher.js?v='+__SCANNER_BUILD__,import.meta.url),{type:'module'})
@@ -372,6 +372,9 @@ export class Multiplayer {
     if(index+5>=d.length || d[index+1]<0 || d[index+1]>1 || d[index+2]<-1 || d[index+2]>30)return
     const data=d.subarray(index+5)
     if(data.length===1?data[0]!==0:!validRound(data) || data[1]!==d[index+1])return
+    // Guest poses belong to the same round as the enclosing snapshot.
+    // Keep party and scan priorities in sync after a round change.
+    for(const remote of next.values())remote.revision=d[index]
     this.slot=d[1]
     this.lastState=now
     this.remotes=next
@@ -390,7 +393,7 @@ export class Multiplayer {
     this.lastSend.set(slot,{at:now,words})
     return true
   }
-  tick(dt:number,view:GameView,map:Map<number,Patch>,cell:number,pose:Pose|undefined,gun:number){
+  tick(dt:number,view:GameView,map:World,cell:number,pose:Pose|undefined,gun:number){
     const room=this.room
     if(!room)return
     const now=performance.now(),slots=room.slots
@@ -449,7 +452,7 @@ export class Multiplayer {
     if(room.host){
       if(!this.trackingLost && now-this.lastMap>=(this.remotes.size<slots.length?1400:3500)){
         this.lastMap=now
-        const packet=[edges,...features(map.values(),center).flatMap(coords)]
+        const packet=[edges,...features(map instanceof Ground?map:map.values(),center).flatMap(coords)]
         for(const i of slots){
           if(this.hostMarks.length)room.send(i,[marks,...this.hostMarks.flatMap(coords)])
           room.send(i,packet)

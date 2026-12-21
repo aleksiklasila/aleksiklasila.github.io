@@ -2,6 +2,7 @@ import * as T from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {geometry} from './model.ts'
 import type {Patch} from './fusion.ts'
+import type {Ground} from './ground.ts'
 
 export interface Pick {point:T.Vector3, views:number, spread:number}
 export class Viewer {
@@ -29,6 +30,9 @@ export class Viewer {
   private groups=new Map<number,T.Mesh>()
   private buckets=new Map<number,Map<number,Patch>>()
   private samplePoints?:Float32Array
+  private debug?:T.Points<T.BufferGeometry,T.PointsMaterial>
+  private depthPoints?:T.Points<T.BufferGeometry,T.PointsMaterial>
+  private nextPoints=0
 
   constructor(stage:HTMLElement){
     this.stage=stage
@@ -103,6 +107,12 @@ export class Viewer {
     this.group.visible=true
     this.occluders.visible=false
     if(!live){
+      this.debug?.removeFromParent()
+      this.depthPoints?.removeFromParent()
+      this.debug?.geometry.dispose()
+      this.debug?.material.dispose()
+      this.depthPoints?.material.dispose()
+      this.debug=this.depthPoints=undefined
       // Only the review mesh needs measurement attributes and normals.
       if(rebuild)this.replace(Array.from(this.buckets.values()).flatMap(bucket=>[...bucket.values()]),this.samplePoints)
       this.camera.near=.025
@@ -175,6 +185,39 @@ export class Viewer {
     this.update(patches,sample)
   }
   get terrainActive(){return this.group.visible || this.occluders.visible}
+  // Standalone play has no terrain geometry unless diagnostics are on.
+  // Reuse one local point buffer for both color and depth.
+  showGround(show:boolean,occlude:boolean){
+    this.group.visible=show
+    this.occluders.visible=occlude
+    this.nextPoints=0
+    if(this.debug)this.debug.visible=show
+    if(this.depthPoints)this.depthPoints.visible=occlude
+  }
+  drawGround(time:number,ground:Ground,pose:ArrayLike<number>){
+    if(!this.terrainActive || time<this.nextPoints)return
+    this.nextPoints=time+160
+    if(!this.debug){
+      const geometry=new T.BufferGeometry()
+      geometry.setAttribute('position',new T.BufferAttribute(new Float32Array(24000*3),3).setUsage(T.DynamicDrawUsage))
+      this.debug=new T.Points(geometry,new T.PointsMaterial({color:0x75d9bf,size:.022,transparent:true,opacity:.65}))
+      this.depthPoints=new T.Points(geometry,new T.PointsMaterial({size:.13,colorWrite:false}))
+      this.depthPoints.renderOrder=-1
+      this.depthPoints.frustumCulled=this.debug.frustumCulled=false
+      this.scene.add(this.debug,this.depthPoints)
+      this.debug.visible=this.group.visible
+      this.depthPoints.visible=this.occluders.visible
+    }
+    const g=this.debug.geometry,attr=g.getAttribute('position') as T.BufferAttribute
+    let n=0
+    const add=(x:number,y:number,z:number)=>{if(n<attr.count)attr.setXYZ(n++,x,y,z)}
+    ground.visit({x:pose[12],y:pose[13],z:pose[14]},3,add,(x,lo,hi,z)=>{
+      for(let y=lo;y<=hi && n<attr.count;y+=.05)add(x,y,z)
+    })
+    g.setDrawRange(0,n)
+    attr.clearUpdateRanges()
+    if(n){attr.addUpdateRange(0,n*3);attr.needsUpdate=true}
+  }
   setTerrain(show:boolean,occlude:boolean,patches:Iterable<Patch>,sample?:Float32Array){
     const active=this.terrainActive
     this.group.visible=show

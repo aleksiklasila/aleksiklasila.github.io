@@ -1,10 +1,11 @@
 import * as T from 'three'
-import type {Patch} from './fusion.ts'
+import {Ground,type World} from './ground.ts'
 import {axle,Chassis,crawlerNormal,groundNormal,rides,type Ride} from './chassis.ts'
 import {PlayMenu} from './play.ts'
 import {makeRide} from './rides.ts'
 import {landingFloor,terrain} from './terrain.ts'
 import type {GameView} from './games.ts'
+import {inverse,project} from './alignment.ts'
 
 const gravity=9.81
 const jumpSpeed=Math.sqrt(2*gravity*.34)
@@ -16,7 +17,7 @@ const normal=new T.Vector3()
 // One pass through nearby patches for the footprint and (on the crawler)
 // an extra row at the leading edge of each pair of tires.
 const rows=[-axle,0,axle,-axle-.06,axle+.06]
-function contacts(center:T.Vector3,yaw:number,map:Map<number,Patch>,cell:number,probes:T.Ray[],heights:Float64Array,kind:Ride,drop?:number){
+function contacts(center:T.Vector3,yaw:number,map:World,cell:number,probes:T.Ray[],heights:Float64Array,kind:Ride,drop?:number){
   heights.fill(NaN)
   const sin=Math.sin(yaw),cos=Math.cos(yaw)
   const {track}=rides[kind],crawler=kind==='crawler'
@@ -28,6 +29,15 @@ function contacts(center:T.Vector3,yaw:number,map:Map<number,Patch>,cell:number,
   for(let k=0;k<count;k++){
     const z=rows[Math.floor(k/3)],x=(k%3-1)*track
     probes[k].origin.set(center.x+cos*x+sin*z,center.y+step,center.z-sin*x+cos*z)
+  }
+  if(map instanceof Ground){
+    const lift=drop!==undefined?.025:crawler?.135:.09
+    const low=center.y-(drop!==undefined?drop+.025:crawler?.135:step)
+    for(let k=0;k<count;k++){
+      const {x,z}=probes[k].origin
+      heights[k]=map.height(x,z,low,center.y+lift,drop!==undefined?Infinity:center.y)??NaN
+    }
+    return heights
   }
   for(const {positions:v} of map.values()){
     if(!v.length || a.fromArray(v).distanceToSquared(center)>reach*reach)continue
@@ -114,7 +124,7 @@ function crawlerGround(h:Float64Array,plane:ReturnType<typeof groundPlane>){
 }
 
 const messages={
-  placing:'Point at a flat surface and move slowly to place your selection.',
+  placing:'Point at a flat surface and move sideways to place your selection.',
   ready:'Steer with the lower stick. In the air, push the upper stick sideways to roll or up and down to flip.',
   edge:'Scan more ground ahead or move back onto the scanned area.',
   lost:'Waiting for tracking to resume.'
@@ -259,6 +269,21 @@ export class TrailDrive {
     if(knob)knob.style.transform=''
   }
   position(){return this.car.root.visible?this.anchor.toArray():undefined}
+  interests(){
+    const points:number[]=[]
+    if(!this.car.root.visible)return points
+    const v=this.chassis.velocity,p=this.anchor
+    points.push(p.x,p.z)
+    if(v.lengthSq()>.09)points.push(p.x+.5*v.x,p.z+.5*v.z)
+    const net=this.play.shared
+    const local=net?.guest && net.transform?inverse(net.transform):undefined
+    if(net?.room && net.transform)for(const {position} of net.party){
+      const q=local?project(local,position):position
+      points.push(q.x,q.z)
+    }
+    if(!net?.guest || local)this.play.round?.interests(points,local)
+    return points
+  }
   private showDetails(open:boolean){
     this.hint.hidden=!open
     this.status.setAttribute('aria-expanded',String(open))
@@ -320,7 +345,7 @@ export class TrailDrive {
     this.showDetails(false)
     this.indicate('placing')
   }
-  private ground(center:T.Vector3,map:Map<number,Patch>,cell:number,drop?:number){
+  private ground(center:T.Vector3,map:World,cell:number,drop?:number){
     const {kind}=this.chassis
     const h=contacts(center,this.yaw,map,cell,this.probes,this.heights,kind,drop)
     const plane=groundPlane(h,cell,center.y,kind)
@@ -330,9 +355,24 @@ export class TrailDrive {
     if(drop!==undefined && !ground && Number.isFinite(h[4]))return {y:h[4],pitch:0,roll:0}
     return ground
   }
-  private surface(center:T.Vector3,map:Map<number,Patch>,cell:number,time:number){
+  private surface(center:T.Vector3,map:World,cell:number,time:number){
     const ground=this.ground(center,map,cell)
-    const floor=ground?.y??landingFloor(center,map,cell)
+    let floor=ground?.y??landingFloor(center,map,cell)
+    if(floor===undefined && map instanceof Ground){
+      // Bridge a hole when the route resumes ahead at the same level.
+      // Never use inferred support for placement or to invent a landing.
+      const v=this.chassis.velocity,speed=v.length()
+      if(speed>.02){
+        let hits=0
+        for(let i=1;i<=12;i++){
+          const d=i*.08/speed
+          if(map.height(center.x+d*v.x,center.z+d*v.z,center.y-.09,center.y+.09)!==undefined && ++hits>=2){
+            floor=center.y
+            break
+          }
+        }
+      }
+    }
     if(floor===undefined){
       // Unknown space isn't evidence of a drop. Allow a short approach
       // to the scan boundary without advancing the support reference.
@@ -388,7 +428,7 @@ export class TrailDrive {
       v.z-=excess*z/distance
     }
   }
-  frame(time:number,view:GameView,map:Map<number,Patch>,cell:number){
+  frame(time:number,view:GameView,map:World,cell:number){
     const dt=clamp((time-this.last)/1000,0,.06)
     const net=this.play.shared
     if(net?.room)net.tracking(view.tracked!==false,performance.now())
@@ -407,7 +447,7 @@ export class TrailDrive {
       if(!net.paused)this.play.round.renderGuest(dt)
     }
   }
-  private simulate(time:number,view:GameView,map:Map<number,Patch>,cell:number,dt:number){
+  private simulate(time:number,view:GameView,map:World,cell:number,dt:number){
     const {root,wheels,pivot}=this.car
     const {kind}=this.chassis
     const robot=kind==='robot',crawler=kind==='crawler'
@@ -415,7 +455,7 @@ export class TrailDrive {
     if(this.play.frozen && this.play.round && root.visible)return
     if(!root.visible){
       if(time<this.next)return
-      this.next=time+180
+      this.next=time+(map instanceof Ground?50:180)
       this.indicate('placing')
       this.pose.fromArray(view.transform.matrix)
       this.ray.origin.setFromMatrixPosition(this.pose)

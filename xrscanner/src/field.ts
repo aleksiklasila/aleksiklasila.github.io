@@ -1,7 +1,7 @@
 import * as T from 'three'
 import {flag,goal} from './pieces.ts'
 import type {Arena,Racer} from './arena.ts'
-import type {Patch} from './fusion.ts'
+import type {World} from './ground.ts'
 import {terrain} from './terrain.ts'
 
 export const teamColors=[0x31caff,0xff4961]
@@ -87,7 +87,7 @@ export class Field {
   }
   // Prefer a long, clear and level strip. The host can keep scanning
   // until at least one pair of opposing endpoints and a midpoint exist.
-  place(t:number,origin:T.Vector3,map:Map<number,Patch>,cell:number,sport:boolean){
+  place(t:number,origin:T.Vector3,map:World,cell:number,sport:boolean){
     if(this.placed || t<this.nextTry)return
     this.nextTry=t+600
     for(const half of [1.18,.88,.62])for(let i=0;i<8;i++){

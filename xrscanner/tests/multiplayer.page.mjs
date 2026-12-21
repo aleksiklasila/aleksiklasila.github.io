@@ -1,6 +1,8 @@
 import {Matrix4,Scene,Vector3} from 'three'
 import {TrailDrive} from '../src/drive.ts'
 import {invitation} from '../src/room.ts'
+import {Ground} from '../src/ground.ts'
+import {simulate} from '../src/demo.ts'
 
 // Only signaling is simulated. Run the shipped PeerJS bundle, local ICE,
 // ordered RTCDataChannels and alignment workers without an external service.
@@ -28,17 +30,26 @@ function signaling(){
   }
 }
 
-function area(dx){
-  const map=new Map()
-  for(let i=-12;i<12;i++)for(let j=-12;j<12;j++){
-    const x=i*.16+dx,z=j*.16
-    map.set(map.size,{positions:[x,0,z,x+.16,0,z,x+.16,0,z+.16,x,0,z,x,0,z+.16,x+.16,0,z+.16]})
-  }
-  for(let i=0;i<24;i++){
-    const x=1.6*Math.cos(2.4*i)+dx,z=1.6*Math.sin(1.7*i),y=.2+(i*7%11)*.064
-    map.set(map.size,{positions:Array(5).fill([x,y,z,x+.01,y,z,x,y-.18,z]).flat()})
-  }
-  return map
+async function area(dx){
+  const map=new Ground(),worker=new Worker('/worker.js',{type:'module'})
+  const boxes=[[-3,-.08,-3,3,0,3],[-1.2,0,-.8,-.72,.39,-.24],[.2,0,-1,.86,.54,-.58],
+    [.72,0,.39,1.14,.28,.96],[-.61,0,.42,-.45,.64,.78]]
+  try{
+    worker.postMessage({start:{cell:.02,robust:true,maxDepth:3},live:true,game:true})
+    for(let i=0;i<16;i++){
+      const a=i*.26
+      const frame=simulate([1.98*Math.sin(a),1.28+.18*Math.cos(2*a),1.98*Math.cos(a)],[0,.15,0],boxes,100*i,96,80,.008)
+      frame.pose[12]+=dx
+      const result=await new Promise((resolve,reject)=>{
+        worker.onmessage=e=>resolve(e.data)
+        worker.onerror=e=>reject(Error(e.message))
+        worker.postMessage({frame,focus:[dx,0]},[frame.depth.buffer])
+      })
+      if(result.triangles || !result.changes)throw Error('Missing game terrain update')
+      map.apply(result.changes)
+    }
+    return map
+  }finally{worker.terminate()}
 }
 export async function main(){
   signaling()
@@ -47,7 +58,7 @@ export async function main(){
   const style=document.createElement('style')
   style.textContent=await (await fetch('/file/style')).text()
   document.head.append(style)
-  const create=(dx,invite)=>{
+  const create=async(dx,invite)=>{
     const panel=new DOMParser().parseFromString(html,'text/html').getElementById('drive')
     document.body.append(panel)
     panel.hidden=false
@@ -61,9 +72,9 @@ export async function main(){
     drive.setActive(false)
     drive.setActive(true,true,invite)
     const matrix=new Matrix4().makeRotationX(-Math.PI/2).setPosition(dx,1,0).elements
-    const map=area(dx)
+    const map=await area(dx)
     const view={transform:{matrix},tracked:true}
-    const frame=()=>drive.frame(performance.now(),view,map,.02)
+    const frame=()=>drive.frame(performance.now(),view,map,.05)
     const mark=()=>{
       click('switchRide');click('alignRoom')
       frame();click('markSpot')
@@ -74,7 +85,7 @@ export async function main(){
     }
     return {drive,menu:drive.play,net:drive.play.shared,get,click,frame,mark,panel,view}
   }
-  const h=create(0)
+  const h=await create(0)
   let g
   const wait=async(check,label)=>{
     const until=performance.now()+12000
@@ -103,7 +114,7 @@ export async function main(){
     const key=invitation(new URL(url).hash)
     if(!key)throw Error('Invite')
     h.click('closeRides')
-    g=create(.65,key)
+    g=await create(.65,key)
     await wait(()=>h.net.party.length===1 && g.net.models.get(0)?.root.visible,'Free roam')
     if(h.net.party[0].position.distanceTo(new Vector3())>.05)throw Error('Misaligned')
     h.mark()
@@ -138,6 +149,7 @@ export async function main(){
     await wait(()=>g.net.phase===-1 && g.menu.ride==='robot','New round')
     g.click('playerReady')
     await wait(()=>g.menu.round?.armed && g.menu.round.enemies.some(e=>e.visible),'Survival')
+    if(h.drive.interests().length<6 || g.drive.interests().length<6)throw Error('Missing ride or zombie focus')
     g.menu.shoot(g.drive.anchor,0)
     await wait(()=>g.menu.round.ammo===7 && h.menu.round.ammo===7,'Shared shot')
     g.menu.shoot(g.drive.anchor,0,'trap')

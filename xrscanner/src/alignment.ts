@@ -1,3 +1,5 @@
+import {Ground} from './ground.ts'
+
 // Metric, gravity-aligned XR frames. A transform maps guest coordinates into
 // host space. Three.js positive yaw rotates +Z towards +X.
 export type Point={x:number,y:number,z:number}
@@ -76,9 +78,21 @@ export class Alignment {
 export const maxFeatures=48
 // Sample vertical relief only. Flat floor coverage and arbitrary scan edges
 // cannot constrain yaw. Reduce small columns to one upper edge each.
-export function features(patches:Iterable<{positions:Float32Array}>,center:Point){
+export function features(patches:Iterable<{positions:Float32Array}>|Ground,center:Point){
   const bins=new Map<number,Point & {low:number,n:number}>()
-  for(const {positions:p} of patches){
+  function add(u:number,low:number,high:number,v:number,weight=1){
+    const key=Math.floor(u/.13)*10000+Math.floor(v/.13)
+    let bin=bins.get(key)
+    if(!bin)bins.set(key,bin={x:0,y:high,z:0,low,n:0})
+    bin.low=Math.min(bin.low,low)
+    bin.y=Math.max(bin.y,high)
+    bin.x+=u*weight;bin.z+=v*weight;bin.n+=weight
+  }
+  if(patches instanceof Ground){
+    patches.visit(center,4,undefined,(x,lo,hi,z)=>{
+      if((x-center.x)**2+(z-center.z)**2<=16)add(x,lo,hi,z,3)
+    })
+  }else for(const {positions:p} of patches){
     if(!p.length || (p[0]-center.x)**2+(p[2]-center.z)**2>16)continue
     for(let i=0;i<p.length;i+=9){
       const x=p[i],y=p[i+1],z=p[i+2]
@@ -86,12 +100,7 @@ export function features(patches:Iterable<{positions:Float32Array}>,center:Point
       const bx=p[i+6]-x,by=p[i+7]-y,bz=p[i+8]-z
       if((ax*bz-az*bx)**2> .55*((ay*bz-az*by)**2+(ax*by-ay*bx)**2))continue
       const u=x+(ax+bx)/3,v=z+(az+bz)/3
-      const key=Math.floor(u/.13)*10000+Math.floor(v/.13)
-      let bin=bins.get(key)
-      if(!bin)bins.set(key,bin={x:0,y,z:0,low:y,n:0})
-      bin.low=Math.min(bin.low,y,y+ay,y+by)
-      bin.y=Math.max(bin.y,y,y+ay,y+by)
-      bin.x+=u;bin.z+=v;bin.n++
+      add(u,Math.min(y,y+ay,y+by),Math.max(y,y+ay,y+by),v)
     }
   }
   const points:Point[]=[]

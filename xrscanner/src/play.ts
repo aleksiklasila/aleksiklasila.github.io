@@ -1,5 +1,5 @@
 import type {Scene,Vector3} from 'three'
-import type {Patch} from './fusion.ts'
+import type {World} from './ground.ts'
 import type {Ride} from './chassis.ts'
 import {Round,competitive,modes,teamMode,validRound,type Mode} from './round.ts'
 import {teamNames} from './field.ts'
@@ -320,7 +320,7 @@ export class PlayMenu {
     this.text('roundNotice',notice)
     this.weapon()
   }
-  frame(time:number,player:Vector3,base:Vector3,map:Map<number,Patch>,cell:number,motion:Motion){
+  frame(time:number,player:Vector3,base:Vector3,map:World,cell:number,motion:Motion){
     const r=this.round
     if(!r)return
     if(!this.shared?.guest){

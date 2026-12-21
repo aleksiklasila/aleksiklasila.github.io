@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {equipment,sparks} from './pieces.ts'
-import type {Patch} from './fusion.ts'
+import type {World} from './ground.ts'
 import {terrain} from './terrain.ts'
 
 export type Action='fire'|'trap'|'grenade'|'pass'
@@ -28,7 +28,7 @@ export class Gear {
     this.exploded=-1
     for(const o of this.pieces)o.visible=false
   }
-  use(action:Action,now:number,p:T.Vector3,yaw:number,world:Map<number,Patch>,cell:number){
+  use(action:Action,now:number,p:T.Vector3,yaw:number,world:World,cell:number){
     if(action==='trap'){
       if(now<this.trapAt)return
       const trap=this.traps.find(t=>!t.visible)??this.traps[0]
@@ -53,7 +53,7 @@ export class Gear {
       this.grenadeAt=now+4
     }
   }
-  update(now:number,enemies:T.Object3D[],drivers:T.Vector3[],place:()=>boolean,world:Map<number,Patch>,cell:number){
+  update(now:number,enemies:T.Object3D[],drivers:T.Vector3[],place:()=>boolean,world:World,cell:number){
     let kills=0
     const blast=(o:T.Object3D,radius:number)=>{
       o.visible=false

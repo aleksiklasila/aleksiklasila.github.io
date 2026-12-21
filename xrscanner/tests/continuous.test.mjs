@@ -6,6 +6,8 @@ import {simulate} from '../src/demo.ts'
 import {Recording,replayBudget} from '../src/recording.ts'
 import {GameCamera} from '../src/games.ts'
 import {TrailDrive} from '../src/drive.ts'
+import {Ground} from '../src/ground.ts'
+import {GameScan} from '../src/gameScan.ts'
 
 function wall(i,start=0){
   const x=start+i*.13
@@ -164,6 +166,38 @@ function obstacle(z,height=1,slope=0){
   const c=[b[0],height,b[2]],d=[a[0],height,a[2]]
   return {positions:Float32Array.from([...a,...b,...c,...a,...c,...d])}
 }
+
+test('standalone rides bridge a scan gap, ignore airborne specks and stop at measured objects',()=>{
+  const floor=[-6,-.1,-6,6,0,3]
+  for(const barrier of [undefined,[-.3,0,-1.4,.3,.28,-1.15],[-3,0,-1.2,3,2,-1.15]]){
+    const scan=new GameScan(),world=new Ground()
+    for(let i=0;i<12;i++){
+      const x=.023*i
+      const f=simulate([x,1.3,1],[x,0,-1],barrier?[floor,barrier]:[floor],i*50,160,120,.008)
+      // Isolated and changing short returns and a one-frame phantom wall.
+      for(let j=i;j<f.depth.length;j+=29)f.depth[j]*=.65
+      if(i===4)f.depth.fill(1.25)
+      world.apply(scan.update(f,[0,0]).changes)
+    }
+    if(!barrier){
+      let walls=0
+      world.visit(new Vector3(),3,undefined,()=>walls++)
+      assert.equal(walls,0)
+      for(const {z,data} of world.near(0,-.8,1))if(z===-2)data.fill(NaN)
+    }
+    for(const kind of ['robot','crawler']){
+      const {drive,buttons,view}=driveFixture(kind)
+      drive.setActive(true,true)
+      drive.frame(0,view,world,.05)
+      assert.ok(drive.position())
+      buttons[kind==='robot'?6:3].onpointerdown({pointerId:1,clientX:100,clientY:55,preventDefault(){}})
+      for(let t=16;t<2200;t+=16)drive.frame(t,view,world,.05)
+      const [x,y,z]=drive.position()
+      assert.ok(Math.abs(y)<.025 && Math.abs(x)<.16,kind+' at '+[x,y,z])
+      assert.ok(barrier?z<-.93 && z> -1.14:z< -1.5,kind+' at '+[x,y,z])
+    }
+  }
+})
 
 test('default crawler rolls up a 12 cm ledge and stops at a wall',()=>{
   const {drive,buttons,view,map,panel}=driveFixture()

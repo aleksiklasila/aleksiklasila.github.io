@@ -1,5 +1,5 @@
 import {Box3,MathUtils,Quaternion,Triangle,Vector3} from 'three'
-import type {Patch} from './fusion.ts'
+import {Ground,stride,type World} from './ground.ts'
 
 // The suspension handles driveable faces. A compound of three overlapping
 // spheres handles chassis contacts, including corners and triangle edges.
@@ -20,6 +20,7 @@ export class Chassis {
   velocity=new Vector3()
   yawRate=0
   private nearby:Float32Array[]=[]
+  private walls:number[]=[]
   private box=new Box3()
   private centers=[new Vector3(),new Vector3(),new Vector3()]
   private axis=new Vector3()
@@ -72,11 +73,25 @@ export class Chassis {
 
   // Patches are replaced as the scan changes. Cache only their bounds so
   // discarded patches (including old game terrain) can be collected.
-  private collect(map:Map<number,Patch>,position:Vector3,y:number,travel:number){
+  private collect(map:World,position:Vector3,y:number,travel:number){
     const {radius,offset,height}=rides[this.kind]
     const r=radius+offset+travel
     this.box.min.set(position.x-r,y+height-r,position.z-r)
     this.box.max.set(position.x+r,y+height+r,position.z+r)
+    if(map instanceof Ground){
+      for(const {data:a} of map.near(position.x,position.z,r+.04)){
+        for(let i=2;i<a.length;i+=stride){
+          if(!Number.isFinite(a[i]) || a[i+1]<this.box.min.y || a[i]>this.box.max.y ||
+            Math.abs(a[i+2]-position.x)>r+.04 || Math.abs(a[i+3]-position.z)>r+.04)continue
+          // The normal stencil clips the top edge of a measured face.
+          // Recover at most half a cell when a box top confirms the lip.
+          const x=a[i+2],z=a[i+3],nx=a[i+4],nz=a[i+5],hi=a[i+1]
+          const lip=map.height(x+.065*nx,z+.065*nz,hi,hi+.06)??map.height(x-.065*nx,z-.065*nz,hi,hi+.06)
+          this.walls.push(a[i],lip===undefined?hi:Math.min(hi+.025,lip),x,z,nx,nz)
+        }
+      }
+      return
+    }
     for(const {positions} of map.values()){
       let box=bounds.get(positions)
       if(!box){
@@ -99,6 +114,24 @@ export class Chassis {
     for(let i=0;i<3;i++)centers[i].set(position.x+(i-1)*dx,y+height+(i-1)*dy,position.z+(i-1)*dz)
     const bottom=y+height-radius-Math.abs(dy),top=y+height+radius+Math.abs(dy)
     let best=radius*radius
+    // Closest point on a short upright strip per occupied column. Use
+    // the measured normal so glancing hits slide along a continuous wall.
+    const w=this.walls
+    for(let i=0;i<w.length;i+=6){
+      if(w[i]>top || w[i+1]<bottom)continue
+      const nx=w[i+4],nz=w[i+5]
+      for(let j=this.kind==='robot'?1:0;j<(this.kind==='robot'?2:3);j++){
+        const center=centers[j],x=center.x-w[i+2],z=center.z-w[i+3]
+        const tangent=MathUtils.clamp(x*nz-z*nx,-.036,.036)
+        const px=x-tangent*nz,pz=z+tangent*nx
+        const py=center.y-MathUtils.clamp(center.y,w[i],w[i+1])
+        const d=px*px+py*py+pz*pz
+        if(d>=best || d<1e-12 || py*py>=groundNormal*groundNormal*d)continue
+        best=d
+        normal.set(px,0,pz)
+        this.lever=(center.z-position.z)*px-(center.x-position.x)*pz
+      }
+    }
     for(const v of this.nearby){
       for(let i=0;i<v.length;i+=9){
         a.fromArray(v,i);b.fromArray(v,i+3);c.fromArray(v,i+6)
@@ -126,7 +159,7 @@ export class Chassis {
 
   // Horizontal motion is constrained by contacts. Substep translation,
   // steering and the jump arc so boost cannot tunnel through a thin mesh.
-  move(position:Vector3,yaw:number,turn:number,y0:number,y1:number,dt:number,map:Map<number,Patch>){
+  move(position:Vector3,yaw:number,turn:number,y0:number,y1:number,dt:number,map:World){
     const {velocity}=this
     const {radius,offset}=rides[this.kind]
     if(!dt || (velocity.lengthSq()<1e-10 && Math.abs(turn)<1e-6))return
@@ -136,7 +169,7 @@ export class Chassis {
     for(let i=1;i<=steps;i++){
       const startX=position.x,startZ=position.z
       position.addScaledVector(velocity,dt/steps)
-      if(!this.nearby.length)continue
+      if(!this.nearby.length && !this.walls.length)continue
       const dx=position.x-startX,dz=position.z-startZ
       const t=i/steps
       for(let pass=0;pass<3;pass++){
@@ -162,6 +195,7 @@ export class Chassis {
       }
     }
     this.nearby.length=0
+    this.walls.length=0
   }
   stop(){
     this.velocity.setScalar(0)

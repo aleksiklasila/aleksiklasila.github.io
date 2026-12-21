@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {Vector3,Quaternion,Scene,Matrix4} from 'three'
 import {simulate} from '../src/demo.ts'
 import {Fusion} from '../src/fusion.ts'
+import {GameScan} from '../src/gameScan.ts'
+import {Ground} from '../src/ground.ts'
 import {Round,modes,validRound} from '../src/round.ts'
 import {Alignment,angle,features,identity,inverse,manual,project} from '../src/alignment.ts'
 import {match} from '../src/match.ts'
@@ -12,16 +14,29 @@ import {invitation,roomKey,newer} from '../src/room.ts'
 
 const frame={x:1.75,y:-.74,z:-2.32,yaw:1.83}
 const boxes=[[-2,-.08,-2,2,0,2],[-1.2,0,-.8,-.72,.39,-.24],[.2,0,-1,.86,.54,-.58],[.72,0,.39,1.14,.28,.96],[-.61,0,.42,-.45,.64,.78]]
-const area=(frame,offset,n=16)=>{
+const area=(frame,offset,n=16,game=false)=>{
  const map=new Map(),fusion=new Fusion({cell:.025,maxDepth:4,robust:true,rolling:true})
  const t=new Matrix4().makeRotationY(frame.yaw).setPosition(frame.x,frame.y,frame.z)
+ const scan=game?new GameScan():undefined,ground=new Ground()
  for(let i=0;i<n;i++){
    const a=offset+i*.26,f=simulate([1.98*Math.sin(a),1.28+.18*Math.cos(2*a),1.98*Math.cos(a)],[0,.15,0],boxes,100*i+Math.round(offset*100),96,80,.008)
    f.pose=new Matrix4().fromArray(f.pose).premultiply(t).toArray()
-   for(const p of fusion.update(f).patches)map.set(p.id,p)
+   if(scan)ground.apply(scan.update(f,[frame.x,frame.z]).changes)
+   else for(const p of fusion.update(f).patches)map.set(p.id,p)
  }
- return features(map.values(),frame)
+ return features(game?ground:map.values(),frame)
 }
+
+test('standalone point columns align across independent guest scans without a mesh',()=>{
+  const host=area(identity,0,16,true).map(p=>vec(p).multiplyScalar(100).round().multiplyScalar(.01))
+  for(const [yaw,offset] of [[1.83,.42],[.25,1.15],[-1.1,2.4],[2.5,.15]]){
+    const guestFrame={...frame,yaw}
+    const f=match(area(guestFrame,offset,16,true),host)
+    assert.ok(f)
+    near(project(f,guestFrame),identity,.045)
+    assert.ok(Math.abs(angle(f.yaw+yaw))<.035)
+  }
+})
 
 test('independent rolling meshes from noisy depth agree across different camera paths and XR origins',()=>{
   const host=area(identity,0)

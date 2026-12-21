@@ -1,5 +1,5 @@
 import * as T from 'three'
-import type {Patch} from './fusion.ts'
+import {Ground,type World} from './ground.ts'
 import type {Ride} from './chassis.ts'
 import {gapFloor,terrain} from './terrain.ts'
 import {checkpoint,crate,guns,ladder,sparks,tracer,zombie,zombieCar} from './pieces.ts'
@@ -8,12 +8,12 @@ import {Gear,type Action} from './gear.ts'
 import {Arena} from './arena.ts'
 import {Rival,type Motion} from './derby.ts'
 import {coords,point,radians,type Pose} from './poses.ts'
+import {project,type Frame} from './alignment.ts'
 
 export const modes=['free','trial','survival','race','deathmatch','flag','gunGame','football'] as const
 export type Mode=typeof modes[number]
 export function teamMode(mode:Mode){return mode==='flag' || mode==='football'}
 export function competitive(mode:Mode){return mode==='race' || mode==='deathmatch' || mode==='gunGame' || teamMode(mode)}
-type World=Map<number,Patch>
 const down=new T.Ray(new T.Vector3(),new T.Vector3(0,-1,0))
 const path=new T.Ray()
 const cap=10
@@ -110,6 +110,13 @@ export class Round {
   private cars:T.Object3D[]=[]
   private rivals=Array.from({length:carCap},()=>new Rival())
   private get enemies(){return this.ride==='crawler'?this.cars:this.walkers}
+  interests(points:number[],local?:Frame){
+    if(this.mode!=='survival')return
+    for(const enemy of this.enemies)if(enemy.visible){
+      const p=local?project(local,enemy.position):enemy.position
+      points.push(p.x,p.z)
+    }
+  }
   private last?:number
   private activeMs=0
   private nextSpawn=0
@@ -430,8 +437,9 @@ export class Round {
         // Look just ahead of the feet. Climb the face before advancing
         // onto a raised top, or step down toward a lower scanned floor.
         const ahead=derby?(step<0?-.12:.12):Math.min(d,.075)
-        const hit=surface(map,cell,p.x+x*ahead,p.y,p.z+z*ahead,1.1,1.4)
-        this.heights[i]=hit?.y??gapFloor(p,map,cell)??p.y
+        const u=p.x+x*ahead,v=p.z+z*ahead
+        const y=map instanceof Ground?map.height(u,v,p.y-1.4,p.y+1.1,p.y):surface(map,cell,u,p.y,v,1.1,1.4)?.y
+        this.heights[i]=y??gapFloor(p,map,cell)??p.y
       }
       const y=this.heights[i]
       if(d>3.5){
