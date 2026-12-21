@@ -121,7 +121,7 @@ output{color:#e6edef;font-family:var(--mono)}
 #stop i{width:11px;height:11px;border-radius:2px;background:currentColor}
 #resumeHere{color:#ffdc91;border-color:#bf9753}
 #overlay:not(.scanning) :is(.capture,.live),#overlay:not(.preview) #ready,#overlay:not(.lobby) #lobby,
-#overlay.playing:not(:has(#driveStatus[data-state=placing])) .reticle{display:none}
+#overlay.playing:not(:has(#driveStatus[data-state=placing],#markPanel:not([hidden]))) .reticle{display:none}
 #overlay.preview,#overlay.lobby{justify-content:flex-end}
 #ready,#liveMenu,#lobby{background:#10181bf5;border:1px solid #485558;border-radius:18px;box-shadow:0 6px 24px #0005}
 #ready,#lobby{margin-bottom:12px;padding:12px 16px 16px;width:min(410px,94%);max-height:91%;overflow:auto}
@@ -210,6 +210,21 @@ output{color:#e6edef;font-family:var(--mono)}
 #driveMenu p:not(:empty){margin:8px 4px 0;color:#c0cece;line-height:1.4;overflow-wrap:anywhere}
 #shareStatus{user-select:text}
 .rideList{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+#multiplayer{background:#17282c;border:1px solid #375156;border-radius:14px;padding:8px 10px;margin-bottom:10px;font-size:13px}
+.roomLine,#roomActions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.roomLine{justify-content:space-between;color:var(--mint)}
+#roomHelp,#roomMessage:not(:empty){margin:5px 0;color:#ccdadc;line-height:1.35}
+#roomMessage{overflow-wrap:anywhere;user-select:text}
+#drive #multiplayer button{padding:0 12px;border-color:#53656a;border-radius:12px;font-size:13px}
+#drive #multiplayer :is(#hostRoom,#copyInvite){color:var(--mint);background:#193a32;border-color:#528578}
+#roomHud,#markPanel,#readyPanel{position:absolute;background:#091319ed;border-radius:16px;color:var(--mint);font-size:13px;text-align:center;padding:6px 10px}
+#roomHud{top:calc(100% + 6px);left:0;pointer-events:none}
+#roomHud:empty,#drive:has(#driveHint:not([hidden]),#roundNotice:not([hidden])) #roomHud{display:none}
+#markPanel,#readyPanel{left:50%;top:55%;transform:translateX(-50%);width:max-content;max-width:95%;z-index:1}
+#markInfo,#readyInfo{margin:4px 0 6px}
+#drive:has(#markPanel:not([hidden])) #readyPanel,#drive:has(:is(#markPanel,#readyPanel):not([hidden])) .drivePads{visibility:hidden}
+#drive #playerReady{background:var(--mint);color:#08241c;min-width:120px}
+#drive #rideMenu button:disabled{opacity:.66}
 #rideMenu [data-choice]{display:flex;flex-direction:column;gap:3px;background:#202c31;border-color:#425156;
   border-radius:12px;min-height:88px;padding:6px 2px;font-size:14px}
 #rideMenu h3{margin:14px 0 7px;font-size:13px;font-weight:600;color:#c0cece;letter-spacing:0}
@@ -260,6 +275,9 @@ output{color:#e6edef;font-family:var(--mono)}
   #roundLimits{grid-column:2;grid-row:3}
   #modeInfo{grid-column:1;grid-row:3/5}
   #startRound{grid-column:2;grid-row:4;margin-top:8px}
+  #multiplayer{grid-column:1;grid-row:2}
+  #rideMenu:has(#multiplayer:not([hidden])) .rideList{grid-row:3/5}
+  #rideMenu:has(#multiplayer:not([hidden])) #modeInfo{grid-column:2;grid-row:5}
 }
 @media(max-height:500px){
   #ready{padding-block:5px 10px}

@@ -9,9 +9,9 @@ const {outputFiles}=await build({
   minify:true,target:'es2022',outdir:'build',chunkNames:'shared-[name]',write:false,
   define:{__SCANNER_BUILD__:JSON.stringify('__XR_BUILD_ID__'),__SCANNER_VERSION__:JSON.stringify('__XR_VERSION__')}
 })
-// The fusion's helper threads need only the kernels: one file of their own.
+// Standalone workers and the opt-in networking library load independently.
 const helper=await build({
-  entryPoints:['src/helper.ts'],bundle:true,format:'esm',minify:true,target:'es2022',outdir:'build',write:false
+  entryPoints:['src/helper.ts','src/matcher.ts','src/peer.ts'],bundle:true,format:'esm',minify:true,target:'es2022',outdir:'build',write:false
 })
 outputFiles.push(...helper.outputFiles)
 const index=await readFile('index.html','utf8')

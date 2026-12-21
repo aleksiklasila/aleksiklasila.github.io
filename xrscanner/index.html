@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101416">
-  <title>XR Scanner v0.0.64</title>
+  <title>XR Scanner v0.0.65</title>
   <link rel="icon" href="data:,">
   <!-- Cross-origin isolation for shared memory between the fusion threads (GitHub Pages sets no headers). -->
   <script src="./coi-serviceworker.min.js"></script>
-  <link rel="stylesheet" href="./style.css?v=acc9a6f8d5">
-  <script type="module" src="./build/app.js?v=acc9a6f8d5"></script>
+  <link rel="stylesheet" href="./style.css?v=51c711560a">
+  <script type="module" src="./build/app.js?v=51c711560a"></script>
 </head>
 <body>
 <header>
@@ -185,6 +185,7 @@
       </div>
     </div>
     <div class="driveStatus">
+      <p id="roomHud" hidden></p>
       <div id="roundHud" hidden>
         <b id="roundClock"></b>
         <span id="roundScore"></span>
@@ -194,6 +195,15 @@
       <p id="driveHint" hidden></p>
       <button id="switchRide" class="square" aria-label="Game menu" aria-controls="rideMenu" aria-expanded="false" data-icon="games"></button>
       <button id="driveStatus" aria-label="Driving status" aria-controls="driveHint" aria-expanded="false">!</button>
+    </div>
+    <div id="readyPanel" hidden>
+      <p id="readyInfo" role="status"></p>
+      <button id="playerReady">Ready</button>
+    </div>
+    <div id="markPanel" hidden>
+      <p id="markInfo" role="status"></p>
+      <button id="markSpot">Mark A</button>
+      <button id="cancelMarks">Cancel</button>
     </div>
     <div class="drivePads">
       <div class="sticks">
@@ -238,6 +248,18 @@
     <div id="rideMenu" class="drivePopup" hidden>
       <div role="dialog" aria-modal="true" aria-label="Game menu">
         <div class="row"><strong>Game menu</strong><button id="closeRides" class="square" data-icon="close" aria-label="Close game menu"></button></div>
+        <section id="multiplayer" hidden>
+          <div class="roomLine"><b>Multiplayer</b><span id="roomStatus" role="status"></span><button id="hostRoom">Host</button></div>
+          <p id="roomHelp"></p>
+          <div id="roomActions" hidden>
+            <button id="copyInvite">Copy invite link</button>
+            <button id="shareInvite" data-icon="share">Share</button>
+            <button id="alignRoom">Mark A &amp; B</button>
+            <button id="autoAlign">Auto align</button>
+            <button id="leaveRoom">Leave room</button>
+          </div>
+          <p id="roomMessage" role="status"></p>
+        </section>
         <div class="rideList" role="group" aria-label="Ride">
           <button data-choice="crawler">
             <svg viewBox="0 0 64 36"><circle cx="13" cy="24" r="10"/><circle cx="51" cy="24" r="10"/><path d="M12 14V9h11l5-6h13l6 8h6v3M23 23h18M25 10h19M13 21v6m38-6v6"/></svg>
@@ -251,8 +273,11 @@
         <h3>Game</h3>
         <div class="modeList" role="group" aria-label="Game mode">
           <button data-mode="free" data-icon="car">Free roam</button>
-          <button data-mode="trial" data-icon="flag">Time trial</button>
+          <button data-mode="trial" data-icon="flag"><span id="trialLabel">Time trial</span></button>
+          <button data-mode="race" data-icon="flag" hidden>Time trial · PvP</button>
           <button data-mode="survival" data-icon="skull">Zombie survival</button>
+          <button data-mode="deathmatch" data-icon="skull" hidden>Deathmatch</button>
+          <button data-mode="flag" data-icon="flag" hidden>Capture the flag</button>
         </div>
         <div id="roundLimits" role="group" aria-label="Time limit" hidden>
           <button data-limit="30">30 s</button><button data-limit="60">60 s</button>
@@ -267,7 +292,7 @@
         <strong id="roundTitle"></strong>
         <p id="roundSummary"></p>
         <div class="actions">
-          <button id="retryRound" class="primary" data-icon="replay">Retry</button>
+          <button id="retryRound" class="primary" data-icon="replay"><span id="retryLabel">Retry</span></button>
           <button id="changeRound" data-icon="games">Game menu</button>
         </div>
       </div>

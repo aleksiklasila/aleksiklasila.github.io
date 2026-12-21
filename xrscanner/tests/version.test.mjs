@@ -13,6 +13,10 @@ test('the shipped page, app and worker use one release and shared module cache k
   assert.ok(html.includes('./style.css?v='+id))
   assert.ok(app.includes(version))
   assert.ok(app.includes('./worker.js?v='))
+  for(const name of ['peer','matcher']){
+    assert.ok(app.includes('./'+name+'.js?v='))
+    assert.ok((await read('build/'+name+'.js')).length>0)
+  }
   for(const entry of [app,worker]){
     assert.ok(entry.includes('./shared-chunk.js?v='+id))
     assert.ok(entry.includes('"'+id+'"'))

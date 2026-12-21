@@ -1,0 +1,426 @@
+import * as T from 'three'
+import {Alignment,baseline,features,identity,inverse,manual,maxFeatures,project,type Frame,type Point} from './alignment.ts'
+import {coords,decodePose,encodePose,point,poseSize,type Pose} from './poses.ts'
+import {Room} from './room.ts'
+import {makeRide} from './rides.ts'
+import {terrain} from './terrain.ts'
+import type {Patch} from './fusion.ts'
+import type {GameView} from './games.ts'
+import type {Ride} from './chassis.ts'
+
+type Remote={pose:Pose,at:number,revision:number,ready:boolean}
+type GameSync={
+  snapshot:()=>number[]
+  apply:(state:Int16Array)=>void
+  fire:(pose:Pose,slot:number)=>void
+  ride:()=>Ride
+  replaced:(slot:number)=>void
+  down:(slot:number)=>boolean
+  title:()=>string
+  busy:()=>boolean
+}
+const colors=[0xffad42,0x55e6ff,0xd78aff,0xff7294]
+const up=new T.Vector3(0,1,0)
+
+class Avatar {
+  models=new Map<string,ReturnType<typeof makeRide>>()
+  root=new T.Group()
+  marker:T.Mesh<T.OctahedronGeometry,T.MeshBasicMaterial>
+  private rotation=new T.Quaternion()
+  private angles=new T.Euler()
+  constructor(slot:number){
+    this.marker=new T.Mesh(new T.OctahedronGeometry(.034),new T.MeshBasicMaterial({color:colors[slot]}))
+    this.marker.position.y=.38
+    this.root.add(this.marker)
+    this.root.visible=false
+  }
+  show(p:Pose,dt:number,gun:number){
+    let model=this.models.get(p.ride)
+    if(!model){
+      model=makeRide(p.ride)
+      this.root.add(model.root)
+      this.models.set(p.ride,model)
+    }
+    for(const m of this.models.values())m.root.visible=m===model
+    const a=!this.root.visible || this.root.position.distanceToSquared(p.position)>1?1:1-Math.exp(-dt*20)
+    this.root.visible=true
+    this.root.position.lerp(p.position,a)
+    model.root.quaternion.slerp(this.rotation.setFromEuler(this.angles.set(p.pitch,p.yaw,p.roll,'YXZ')),a)
+    model.pivot.quaternion.slerp(p.pivot,a)
+    const v=p.motion.velocity
+    model.animate(dt,v.length(),p.airborne,gun)
+    for(const hub of model.wheels)hub.children[0].rotation.x+=(Math.sin(p.yaw)*v.x+Math.cos(p.yaw)*v.z)*dt/.075
+  }
+}
+
+// Wire messages (signed 16-bit words): upper edges, manual reference pair,
+// host snapshot and guest pose. Keep geometry out of the motion stream.
+const edges=1,marks=2,state=3,input=4,end=5
+export class Multiplayer {
+  room?:Room
+  revision=0
+  private game:GameSync
+  private world=new T.Group()
+  private models=new Map<number,Avatar>()
+  private remotes=new Map<number,Remote>()
+  private alignment=new Alignment()
+  private worker?:Worker
+  private matching=false
+  private hostMarks:Point[]=[]
+  private fixed?:Frame
+  private marking?:Point[]
+  private aim?:T.Vector3
+  private ray=new T.Ray()
+  private camera=new T.Matrix4()
+  private lastMap=-Infinity
+  private lastState=-Infinity
+  private nextSend=0
+  private lastSend=new Map<number,{at:number,words:number[]}>()
+  slot=0
+  // -1 waits for each current seat, positive values count down in tenths.
+  phase=0
+  private deadline=0
+  private ready=false
+  private readyMask=0
+  private roster=0
+  private nextHud=0
+  private bearing=''
+  private shoot=false
+  private shotTime=0
+  private ui:(id:string)=>HTMLElement
+  private elMessage=''
+  private guestState?:Int16Array
+  private lastUI=''
+  constructor(scene:T.Scene,el:(id:string)=>HTMLElement,game:GameSync,close:()=>void){
+    this.ui=el
+    this.game=game
+    scene.add(this.world)
+    el('playerReady').onclick=()=>{this.ready=true}
+    el('copyInvite').onclick=()=>void this.invite(false)
+    el('shareInvite').onclick=()=>void this.invite(true)
+    el('alignRoom').onclick=()=>{
+      this.marking=[]
+      this.aim=undefined
+      el('markPanel').hidden=false
+      el('markInfo').textContent='Aim at the first shared spot'
+      el('markSpot').textContent='Mark A'
+      close()
+    }
+    el('markSpot').onclick=()=>this.mark()
+    el('cancelMarks').onclick=()=>this.cancel()
+    el('autoAlign').onclick=()=>{
+      this.fixed=undefined
+      this.alignment=new Alignment()
+      this.elMessage=''
+    }
+  }
+  get guest(){return !!this.room && !this.room.host}
+  get transform(){return this.guest?this.fixed??this.alignment.frame:identity}
+  get paused(){return this.guest && (!this.transform || performance.now()-this.lastState>2000)}
+  get party(){
+    return [...this.remotes].filter(([,r])=>r.revision===this.revision && performance.now()-r.at<1200)
+      .map(([id,r])=>({...r.pose,id}))
+  }
+  prepare(wait:boolean){
+    this.phase=wait?-1:0
+    this.deadline=this.readyMask=this.roster=0
+    this.shoot=this.ready=false
+    this.ui('readyPanel').hidden=!wait
+  }
+  private barrier(now:number,slots:number[],placed:boolean){
+    if(!this.phase)return
+    if(!this.guest){
+      this.roster=1
+      this.readyMask=placed && !this.game.busy() && !this.marking?1:0
+      for(const i of slots){
+        this.roster|=1<<i
+        const r=this.remotes.get(i)
+        if(r?.ready && r.revision===this.revision && r.pose.ride===this.game.ride() && now-r.at<1200)this.readyMask|=1<<i
+      }
+      if(this.roster===1 || this.readyMask!==this.roster){
+        this.deadline=0
+        this.phase=-1
+      }else{
+        if(!this.deadline)this.deadline=now+3000
+        this.phase=Math.max(0,Math.ceil((this.deadline-now)/100))
+      }
+    }
+    const el=this.ui
+    el('readyPanel').hidden=!this.phase
+    const seats=[0,1,2,3].filter(i=>this.roster&(1<<i))
+    const label=this.phase>0?'Starting in '+Math.ceil(this.phase/10):
+      !placed?'Scan ground to place your ride':this.roster===1?'Waiting for guests':
+      seats.map(i=>'P'+(i+1)+(this.readyMask&(1<<i)?' ✓':' …')).join('  ')
+    const info=this.game.title()+' · '+label
+    if(el('readyInfo').textContent!==info)el('readyInfo').textContent=info
+    el('playerReady').hidden=!this.guest || this.ready || !placed || this.paused
+  }
+  start(key?:string){
+    this.leave()
+    this.room=new Room(key,{
+      opened:(slot,returning)=>{
+        this.lastMap=-Infinity
+        if(!this.guest && !returning)this.game.replaced(slot)
+      },
+      dropped:i=>{
+        if(this.guest){
+          this.remotes.clear()
+          this.guestState=undefined
+          this.lastState=-Infinity
+          this.shoot=false
+        }else this.remotes.delete(i)
+        this.lastSend.delete(i)
+      },
+      receive:(i,d)=>this.receive(i,d)
+    })
+    this.display()
+  }
+  leave(){
+    this.prepare(false)
+    if(this.room?.host)for(const slot of this.room.slots)this.room.send(slot,[end])
+    this.room?.close()
+    this.room=undefined
+    this.worker?.terminate()
+    this.worker=undefined
+    this.matching=false
+    this.alignment=new Alignment()
+    this.fixed=this.guestState=this.pending=undefined
+    this.hostMarks=[]
+    this.remotes.clear()
+    this.lastSend.clear()
+    this.lastState=this.lastMap=-Infinity
+    this.slot=this.revision=0
+    this.bearing=''
+    this.shoot=false
+    this.world.visible=false
+    for(const a of this.models.values())a.root.visible=false
+    this.cancel()
+    this.elMessage=this.lastUI=''
+    this.display()
+  }
+  private async invite(share:boolean){
+    const room=this.room
+    if(!room?.host)return
+    const url=location.origin+location.pathname+'#play='+room.key
+    try{
+      if(share && navigator.share)await navigator.share({title:'Join my XR Playground',url})
+      else await navigator.clipboard.writeText(url)
+      if(this.room===room)this.elMessage=share?'Invite shared':'Invite link copied'
+    }catch(e){
+      if(this.room===room && !(e instanceof DOMException && e.name==='AbortError'))this.elMessage=url
+    }
+  }
+  private cancel(){
+    this.marking=undefined
+    this.ui('markPanel').hidden=true
+  }
+  private mark(){
+    const pair=this.marking,room=this.room
+    if(!pair || !room)return
+    const say=(s:string)=>this.ui('markInfo').textContent=s
+    if(!this.aim)return say('Point at scanned ground')
+    if(!pair.length){
+      pair.push(this.aim.clone())
+      this.ui('markSpot').textContent='Mark B'
+      return say('Aim at B, ideally 1–2 m from A')
+    }
+    const points=[pair[0],this.aim.clone()]
+    if(baseline(points)<.6)return say('Choose B at least 60 cm from A')
+    if(room.host){
+      this.hostMarks=points
+      this.lastMap=-Infinity
+      this.elMessage='A and B set. Guests can mark the same spots in order.'
+    }else{
+      const frame=manual(points,this.hostMarks)
+      if(!frame){pair.length=0;this.ui('markSpot').textContent='Mark A';return say('Spots disagree. Start again at A.')}
+      this.fixed=frame
+      this.elMessage='Using marked spots'
+    }
+    this.cancel()
+  }
+  private display(){
+    const room=this.room,el=this.ui,now=performance.now()
+    const n=room?.slots.length??0,host=room?.host
+    const ready=!!host && !!room?.ready
+    const status=!room?'':room.error || (host?
+      ready?'Hosting · '+(n+1)+'/4 · '+this.remotes.size+' aligned':n?'Restoring invites…':'Opening room…':
+      !n?room.reconnecting?'Retrying · check host or room capacity':'Joining…':
+      now-this.lastState>2000?'Waiting for host…':!this.transform?'Scan the same objects as the host':
+      this.fixed?'Aligned by marks':now-this.alignment.confirmed>10000?'Using last match · rescan together':'Aligned')
+    const key=[status,this.slot,!!this.fixed,this.hostMarks.length,this.elMessage,this.bearing,!!this.marking].join('|')
+    if(key===this.lastUI)return
+    this.lastUI=key
+    el('hostRoom').hidden=!!room
+    el('roomActions').hidden=!room
+    el('leaveRoom').textContent=host?'End room':'Leave room'
+    el('copyInvite').hidden=!ready
+    el('shareInvite').hidden=!ready || !navigator.share
+    el('alignRoom').hidden=!room || (!host && !this.hostMarks.length)
+    el('autoAlign').hidden=!this.fixed
+    el('roomHelp').textContent=!room?'Share vehicle poses, game state and sparse landmarks with up to 3 guests.':
+      host?'Scan distinct objects together. On flat ground, mark two spots, then have guests mark them in the same order.':
+      this.hostMarks.length?'Mark the same A and B as the host to override automatic matching.':
+      'The host chooses rounds. For flat ground, ask the host to mark two spots.'
+    el('roomStatus').textContent=status
+    el('roomMessage').textContent=this.elMessage
+    el('roomHud').hidden=!room
+    el('roomHud').textContent=this.marking?'':this.bearing && this.transform && !this.paused?
+      'P'+(this.slot+1)+' · '+this.bearing+(status.startsWith('Using last')?' · Last match':''):status
+  }
+  private pending?:Point[]
+  private align(map:Map<number,Patch>,center:Point){
+    const host=this.pending
+    if(!host || this.matching || this.fixed)return
+    this.pending=undefined
+    const local=features(map.values(),center)
+    const anchor={x:center.x,y:center.y,z:center.z}
+    try{
+      const worker=this.worker??=new Worker(new URL('./matcher.js?v='+__SCANNER_BUILD__,import.meta.url),{type:'module'})
+      this.matching=true
+      worker.onmessage=({data})=>{
+        this.matching=false
+        if(!this.fixed)this.alignment.observe(data,anchor,performance.now())
+      }
+      worker.onerror=()=>{this.matching=false;this.elMessage='Automatic alignment failed. Use marked spots.'}
+      worker.postMessage({local,host})
+    }catch{this.matching=false;this.elMessage='Use marked spots to align.'}
+  }
+  private receive(slot:number,d:Int16Array){
+    const now=performance.now()
+    if(!this.guest){
+      if(d[0]!==input)return
+      if(d.length===2){this.remotes.delete(slot);return}
+      if(d.length!==3+poseSize)return
+      const pose=decodePose(d,3)
+      if(!pose)return
+      this.remotes.set(slot,{pose,at:now,revision:d[1],ready:!!(d[2]&2)})
+      if(!this.phase && (d[2]&1) && d[1]===this.revision && pose.ride==='robot')this.game.fire(pose,slot)
+      return
+    }
+    if(d[0]===end && d.length===1 && this.room){
+      this.room.error='Host ended the room'
+      this.room.close()
+      this.prepare(false)
+      return
+    }
+    if(d[0]===edges || d[0]===marks){
+      if((d.length-1)%3 || d.length>1+3*maxFeatures)return
+      const points=[]
+      for(let i=1;i<d.length;i+=3)points.push(point(d,i))
+      if(d[0]===edges)this.pending=points
+      else if(points.length===2)this.hostMarks=points
+      return
+    }
+    if(d[0]!==state || d.length<4 || d[1]<1 || d[1]>3 || d[2]<0 || d[2]>15)return
+    const next=new Map<number,Remote>()
+    let index=3
+    for(let i=0;i<4;i++)if(d[2]&(1<<i)){
+      const pose=decodePose(d,index)
+      if(!pose || i===d[1])return
+      next.set(i,{pose,at:now,revision:0,ready:false})
+      index+=poseSize
+    }
+    if(index+5>=d.length || d[index+1]<0 || d[index+1]>1 || d[index+2]<-1 || d[index+2]>30)return
+    this.slot=d[1]
+    this.lastState=now
+    this.remotes=next
+    this.guestState=d.subarray(index)
+  }
+  requestShot(){
+    if(this.paused)return
+    this.shoot=true
+    this.shotTime=performance.now()
+  }
+  private transmit(slot:number,words:number[],now:number){
+    const old=this.lastSend.get(slot)
+    if(old && now-old.at<700 && old.words.length===words.length && words.every((v,i)=>v===old.words[i]))return false
+    if(!this.room?.send(slot,words))return false
+    this.lastSend.set(slot,{at:now,words})
+    return true
+  }
+  tick(dt:number,view:GameView,map:Map<number,Patch>,cell:number,pose:Pose|undefined,gun:number){
+    const room=this.room
+    if(!room)return
+    const now=performance.now(),slots=room.slots
+    const camera=this.camera.fromArray(view.transform.matrix)
+    this.ray.origin.setFromMatrixPosition(camera)
+    this.ray.direction.set(0,0,-1).transformDirection(camera)
+    if(this.marking)this.aim=terrain(this.ray,map,cell,8)
+    const center=pose?.position??this.ray.origin
+    if(this.guest){
+      this.align(map,center)
+      if(this.transform && this.guestState){
+        const d=this.guestState
+        if(this.revision!==d[0])this.ready=this.shoot=false
+        this.phase=d[2]
+        this.readyMask=d[3]
+        this.roster=d[4]
+        this.ui('readyPanel').hidden=!this.phase
+        this.game.apply(d)
+        this.guestState=undefined
+      }
+    }
+    const f=this.transform
+    this.world.visible=!!f
+    if(f){
+      const local=inverse(f)
+      this.world.position.copy(local)
+      this.world.quaternion.setFromAxisAngle(up,local.yaw)
+    }
+    for(const [i,r] of this.remotes)if(now-r.at>1700)this.remotes.delete(i)
+    for(const [i,avatar] of this.models)if(!this.remotes.has(i))avatar.root.visible=false
+    if(f)for(const [i,r] of this.remotes){
+      let avatar=this.models.get(i)
+      if(!avatar){
+        avatar=new Avatar(i)
+        this.models.set(i,avatar)
+        this.world.add(avatar.root)
+      }
+      avatar.show(r.pose,dt,gun)
+      avatar.marker.material.color.setHex(this.game.down(i)?0xff3020:colors[i])
+    }
+    if(f && now>=this.nextHud){
+      this.nextHud=now+200
+      const m=view.transform.matrix,yaw=Math.atan2(-m[2],m[0])+f.yaw
+      const here=project(f,center)
+      this.bearing=[...this.remotes].map(([i,{pose}])=>{
+        const x=pose.position.x-here.x,z=pose.position.z-here.z
+        const dir=Math.round((Math.atan2(x,-z)+yaw)*4/Math.PI)&7
+        return 'P'+(i+1)+' '+'↑↗→↘↓↙←↖'[dir]+Math.hypot(x,z).toFixed(1)+'m'
+      }).join('  ')
+    }
+    this.barrier(now,slots,!!pose)
+    this.display()
+    if(!slots.length || now<this.nextSend)return
+    this.nextSend=now+95
+    if(room.host){
+      if(now-this.lastMap>=2600){
+        this.lastMap=now
+        const packet=[edges,...features(map.values(),center).flatMap(coords)]
+        for(const i of slots){
+          if(this.hostMarks.length)room.send(i,[marks,...this.hostMarks.flatMap(coords)])
+          room.send(i,packet)
+        }
+      }
+      const game=this.game.snapshot()
+      for(const i of slots){
+        const words=[state,i,0]
+        if(pose){words[2]=1;words.push(...encodePose(pose,identity))}
+        for(let j=1;j<=3;j++){
+          const remote=this.remotes.get(j)
+          if(j===i || !remote)continue
+          words[2]|=1<<j
+          words.push(...encodePose(remote.pose,identity))
+        }
+        words.push(this.revision,Number(this.game.ride()==='robot'),this.phase,this.readyMask,this.roster,...game)
+        this.transmit(i,words,now)
+      }
+    }else{
+      const words=[input,this.revision]
+      const ready=this.ready && !this.marking && !this.game.busy()
+      if(this.shoot && now-this.shotTime>300)this.shoot=false
+      if(pose && f && !this.paused)words.push(Number(this.shoot)+2*Number(ready),...encodePose(pose,f))
+      if(this.transmit(0,words,now))this.shoot=false
+    }
+  }
+}

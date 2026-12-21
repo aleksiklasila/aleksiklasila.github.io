@@ -41,6 +41,32 @@ Tap the gamepad icon to the left of the status button to open **Game menu**. Pic
 
 Scan a stretch of ground around your ride. The clock starts when the first ring or zombie appears. Opening the game menu or settings pauses the round. **Resign** replaces **Recenter** during a round. After resigning or finishing, **Retry** places the same ride at the reticle with a fresh clock and score. **Game menu** lets you change modes.
 
+### Play together in the same room
+
+1. On the host phone, choose **Enter AR → Game → Start → Playground**. Open the gamepad menu, tap **Host**, then **Copy invite link** or **Share**. Send it privately to up to three guests. Anyone with the link can join while the room is open. Model and Test stay single-player, including their in-scan Playground.
+2. Guests open the invite in Chrome, tap **Join game in AR**, grant AR access and tap **Start** with Game selected. The invite opens Playground directly. Each phone needs its own depth scan. Look at several of the same distinct objects around the play area from slightly different angles, including their sides and tops. Point at the ground to place your ride.
+3. Check alignment in free roam. Floating diamonds identify the other rides. The readout shows your player number, then directions relative to your view and distances from your ride. If the scene is flat, repetitive or looks wrong, agree on two physical spots on scanned ground 1–2 metres apart. The host chooses **Mark A & B** in the gamepad menu, aims the reticle at each spot and taps to mark it. Each guest then marks the same spots in the same order. This locks that guest's alignment until **Auto align** or a new pair of marks.
+4. The host picks everyone's ride, mode and timer. **Ready up** sends those settings. Each aligned guest taps **Ready** after placement. The host counts down three seconds when all connected players are ready. The host's menu pauses play for everyone. A guest's menu only stops that guest's controls. The host can resign, retry or switch modes for the group.
+
+| Mode | How to play |
+| --- | --- |
+| Free roam | Explore together as soon as the scans align. Each ride uses its own terrain for movement. |
+| Time trial · Team | Collect as many rings together as possible before time runs out. |
+| Time trial · PvP | Race for the same ring. One player gets each point. Attacks slow rivals down. |
+| Zombie survival | Defend a shared pool of three hearts. Share the score, health pickups and the bot's weapon and ammo. Enemies pursue the nearest player and spawn faster in larger groups. |
+| Deathmatch | Everyone fights everyone. Each knockdown scores one point. |
+| Capture the flag | Take the red flag to the gold ring for one point. A knockdown or disconnect drops the flag. Everyone uses the same goal. |
+
+Competitive rounds use the highest individual score when the timer expires. The bot has an unlimited pistol with a short cooldown. A crawler can ram twice in four seconds, boost into another ride or land on it. A hit disables driving and attacks for 1.5 seconds, followed by 1.5 seconds of protection while moving. The host's scan determines objective placement and shooting sight lines. Stay near the common play area and scan routes to the objectives on each phone.
+
+Guests can **Leave room**. The host can **End room** for everyone. Returning to Games or ending AR also disconnects that phone. A guest retries interrupted connections automatically. If the host has ended the session, leave and open a fresh invite. Connection setup requires internet access and some networks may block WebRTC. The settings menu's **Share app link** still sends only the site URL.
+
+#### Alignment and traffic
+
+The [WebXR reference space](https://www.w3.org/TR/webxr/#xrreferencespace-interface) supplies metric coordinates and a common up axis. The remaining unknowns are yaw and three offsets. The matcher uses the [coarse registration and local refinement](https://www.open3d.org/docs/release/tutorial/pipelines/global_registration.html) approach with a small geometric descriptor. Every 2.6 seconds the host sends at most 48 centimetre-quantized positions along the tops of steep surfaces, up to 290 payload bytes per guest. These reveal some room geometry. Photos, depth buffers and meshes stay local. A guest worker compares landmark pairs by distance and relative height, checks unique spatial matches, refits the transform and rejects narrow or ambiguous results. Two consistent fits acquire alignment. The last transform survives gaps in overlap, and three consistent fits can replace a displaced frame. A stale match can drift. Revisit shared features or use the two marks.
+
+[PeerJS Cloud](https://peerjs.com/client/faq) handles signaling. Game packets travel over WebRTC data channels, directly when possible or via TURN if available. A vehicle pose costs 26 bytes. The two-player free roam packets are 32 bytes toward the host and 44 bytes back before network overhead, at about ten updates per second while moving. Unchanged updates slow to a heartbeat. The host relays poses and sends the current round, scores and visible pieces. Guests do not simulate independent objectives. Round numbers separate retries, stale rides disappear, and reconnecting guests receive current snapshots. Rooms assume trusted friends. There is no host migration.
+
 ### Rides and controls
 
 - **Rock crawler** is the default. Large tires, high clearance and low gearing help it climb steps and steep slopes.

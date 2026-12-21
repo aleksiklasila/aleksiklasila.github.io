@@ -1,0 +1,157 @@
+import {Matrix4,Scene,Vector3} from 'three'
+import {TrailDrive} from '../src/drive.ts'
+import {invitation} from '../src/room.ts'
+
+// Only signaling is simulated. Run the shipped PeerJS bundle, local ICE,
+// ordered RTCDataChannels and alignment workers without an external service.
+function signaling(){
+  const sockets=new Map()
+  window.WebSocket=class {
+    constructor(url){
+      this.id=new URL(url).searchParams.get('id')
+      sockets.set(this.id,this)
+      setTimeout(()=>{
+        this.readyState=1
+        this.onopen?.()
+        this.onmessage?.({data:'{"type":"OPEN"}'})
+      })
+    }
+    send(text){
+      const msg=JSON.parse(text)
+      msg.src=this.id
+      setTimeout(()=>sockets.get(msg.dst)?.onmessage?.({data:JSON.stringify(msg)}))
+    }
+    close(){this.readyState=3;sockets.delete(this.id)}
+  }
+  window.RTCPeerConnection=class extends RTCPeerConnection {
+    constructor(config){super({...config,iceServers:[]})}
+  }
+}
+
+function area(dx){
+  const map=new Map()
+  for(let i=-12;i<12;i++)for(let j=-12;j<12;j++){
+    const x=i*.16+dx,z=j*.16
+    map.set(map.size,{positions:[x,0,z,x+.16,0,z,x+.16,0,z+.16,x,0,z,x,0,z+.16,x+.16,0,z+.16]})
+  }
+  for(let i=0;i<24;i++){
+    const x=1.6*Math.cos(2.4*i)+dx,z=1.6*Math.sin(1.7*i),y=.2+(i*7%11)*.064
+    map.set(map.size,{positions:Array(5).fill([x,y,z,x+.01,y,z,x,y-.18,z]).flat()})
+  }
+  return map
+}
+export async function main(){
+  signaling()
+  const html=await (await fetch('/file/index')).text()
+  const style=document.createElement('style')
+  style.textContent=await (await fetch('/file/style')).text()
+  document.head.append(style)
+  const create=(dx,invite)=>{
+    const panel=new DOMParser().parseFromString(html,'text/html').getElementById('drive')
+    document.body.append(panel)
+    panel.hidden=false
+    panel.style.width='360px'
+    panel.style.height='640px'
+    const drive=new TrailDrive(new Scene(),panel)
+    const get=id=>panel.querySelector('#'+id)
+    const click=id=>get(id).click()
+    drive.setActive(true,false)
+    if(!get('multiplayer').hidden)throw Error('Room controls in scan')
+    drive.setActive(false)
+    drive.setActive(true,true,invite)
+    const matrix=new Matrix4().makeRotationX(-Math.PI/2).setPosition(dx,1,0).elements
+    const map=area(dx)
+    const frame=()=>drive.frame(performance.now(),{transform:{matrix}},map,.02)
+    const mark=()=>{
+      click('switchRide');click('alignRoom')
+      frame();click('markSpot')
+      matrix[12]+=1
+      frame();click('markSpot')
+      matrix[12]-=1
+      if(!get('markPanel').hidden)throw Error(get('markInfo').textContent)
+    }
+    return {drive,menu:drive.play,net:drive.play.shared,get,click,frame,mark,panel}
+  }
+  const h=create(0)
+  let g
+  const wait=async(check,label)=>{
+    const until=performance.now()+12000
+    do{
+      h.frame();g?.frame()
+      if(check())return
+      await new Promise(resolve=>setTimeout(resolve,30))
+    }while(performance.now()<until)
+    throw Error(label+' '+h.get('roomStatus').textContent+' / '+g?.get('roomStatus').textContent+' '+g?.get('roomMessage').textContent)
+  }
+  try{
+    h.click('switchRide');h.click('hostRoom')
+    await wait(()=>!h.get('copyInvite').hidden,'Host')
+    for(const [w,height] of [[360,640],[740,360]]){
+      h.panel.style.width=w+'px'
+      h.panel.style.height=height+'px'
+      const menu=h.get('rideMenu').firstElementChild
+      if(menu.scrollWidth>menu.clientWidth+1 || menu.clientHeight>height)throw Error('Game menu overflows '+w)
+    }
+    let url
+    Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{url=text}}})
+    h.click('copyInvite')
+    const key=invitation(new URL(url).hash)
+    if(!key)throw Error('Invite')
+    h.click('closeRides')
+    g=create(.65,key)
+    await wait(()=>h.net.party.length===1 && g.net.models.get(0)?.root.visible,'Free roam')
+    if(h.net.party[0].position.distanceTo(new Vector3())>.05)throw Error('Misaligned')
+    h.mark()
+    await wait(()=>!g.get('alignRoom').hidden,'Reference pair')
+    g.mark()
+    if(Math.abs(g.net.fixed.x+.65)>.01)throw Error('Manual alignment')
+    h.click('switchRide');h.get('rideMenu').querySelector('[data-mode=trial]').click();h.click('startRound')
+    await wait(()=>g.net.phase===-1,'Waiting for readiness')
+    if(h.menu.round.target.visible || h.menu.round.elapsed)throw Error('Started too early')
+    g.click('playerReady')
+    await wait(()=>h.net.phase>0 && g.net.phase>0,'Synced countdown')
+    h.click('switchRide')
+    await wait(()=>h.net.phase===-1 && g.net.phase===-1,'Cancel countdown while host is in menu')
+    h.click('closeRides')
+    await wait(()=>g.menu.round?.target.visible,'Shared trial')
+    const checkpoint=h.menu.round.target.position.clone()
+    g.menu.round.root.updateMatrix()
+    const seen=g.menu.round.target.position.clone().applyMatrix4(g.menu.round.root.matrix)
+    if(seen.distanceTo(checkpoint.clone().add(new Vector3(.65,0,0)))>.05)throw Error('Guest ring')
+    g.drive.anchor.copy(seen)
+    await wait(()=>g.menu.round.points===1,'Guest collection')
+    h.click('resign')
+    await wait(()=>!g.get('roundResult').hidden,'Result')
+    h.click('changeRound')
+    h.get('rideMenu').querySelector('[data-choice=robot]').click()
+    h.get('rideMenu').querySelector('[data-mode=survival]').click()
+    h.click('startRound')
+    await wait(()=>g.net.phase===-1 && g.menu.ride==='robot','New round')
+    g.click('playerReady')
+    await wait(()=>g.menu.round?.armed && g.menu.round.enemies.some(e=>e.visible),'Survival')
+    g.menu.shoot(g.drive.anchor,0)
+    await wait(()=>g.menu.round.ammo===7 && h.menu.round.ammo===7,'Shared shot')
+    h.click('switchRide')
+    await wait(()=>g.menu.hostPaused,'Host pause')
+    g.net.room.links.get(0).channel.close()
+    await wait(()=>!g.net.room.slots.length,'Lost link')
+    await wait(()=>g.net.room.slots.length && h.net.party.length===1 && !g.net.paused,'Reconnect')
+    if(g.net.slot!==1)throw Error('Reconnected in a different seat')
+    h.get('rideMenu').querySelector('[data-mode=deathmatch]').click()
+    h.click('startRound')
+    await wait(()=>g.net.phase===-1 && g.menu.round.mode==='deathmatch','Competitive mode')
+    g.click('playerReady')
+    await wait(()=>g.net.phase===0 && g.menu.round.elapsed>0,'PvP clock')
+    g.drive.anchor.set(.65,0,-1)
+    await wait(()=>h.net.party[0]?.position.z<-.95 && Math.abs(h.net.party[0]?.position.x)<.05,'Aim')
+    h.menu.shoot(h.drive.anchor,0)
+    await wait(()=>g.menu.down && g.menu.round.arena.scores[0]===1,'Knockdown')
+    g.click('switchRide');g.click('leaveRoom')
+    await wait(()=>!h.net.room.slots.length,'Leave')
+    g.drive.setActive(false)
+    g.drive.setActive(true,false)
+    g.click('switchRide')
+    return !g.net.room && !g.menu.round && !g.net.world.visible && g.get('multiplayer').hidden &&
+      g.get('rideMenu').querySelector('[data-mode=deathmatch]').hidden
+  }finally{h.drive.setActive(false);g?.drive.setActive(false)}
+}

@@ -191,10 +191,10 @@ export class TrailDrive {
       button.oncontextmenu=e=>e.preventDefault()
       button.onpointerdown=e=>{
         e.preventDefault()
-        if(this.play.openPopup || button.classList.contains('held'))return
+        if(this.play.openPopup || (this.play.round && (this.play.down || this.play.frozen)) || button.classList.contains('held'))return
         if(!this.hint.hidden)this.showDetails(false)
         if(button.dataset.drive==='shoot'){
-          if(this.car.root.visible && this.status.dataset.state!=='lost')this.play.round?.shoot(this.car.root.position,this.yaw)
+          if(this.car.root.visible && this.status.dataset.state!=='lost')this.play.shoot(this.car.root.position,this.yaw)
           return
         }
         button.setPointerCapture(e.pointerId)
@@ -285,7 +285,8 @@ export class TrailDrive {
     this.releaseTouches()
     this.stopMotion()
   }
-  setActive(on:boolean){
+  setActive(on:boolean,standalone=false,invite?:string){
+    this.play.multiplayer(on && standalone,invite)
     this.play.stop()
     this.release()
     if(on)this.restart()
@@ -374,12 +375,22 @@ export class TrailDrive {
     }
   }
   frame(time:number,view:GameView,map:Map<number,Patch>,cell:number){
+    const dt=clamp((time-this.last)/1000,0,.06)
+    this.simulate(time,view,map,cell,dt)
+    const {root,pivot}=this.car
+    if(this.play.shared?.room)this.play.shared.tick(dt,view,map,cell,root.visible?{
+      ride:this.chassis.kind,position:root.position,yaw:this.yaw,pitch:root.rotation.x,roll:root.rotation.z,
+      pivot:pivot.quaternion,airborne:this.airborne,motion:{velocity:this.chassis.velocity,
+        boost:[...this.held.values()].some(k=>k.button.dataset.drive==='boost'),descending:this.airborne && this.verticalSpeed<0}
+    }:undefined,this.play.round?.armed?this.play.round.gun:-1)
+    if(this.play.shared?.guest && this.play.round)this.play.round.root.visible=!this.play.shared.paused
+  }
+  private simulate(time:number,view:GameView,map:Map<number,Patch>,cell:number,dt:number){
     const {root,wheels,pivot}=this.car
     const {kind}=this.chassis
     const robot=kind==='robot',crawler=kind==='crawler'
-    const dt=clamp((time-this.last)/1000,0,.06)
     this.last=time
-    if(this.play.openPopup && this.play.round)return
+    if(this.play.frozen && this.play.round && root.visible)return
     if(!root.visible){
       if(time<this.next)return
       this.next=time+180
@@ -401,6 +412,8 @@ export class TrailDrive {
       root.visible=true
       this.next=time+50
     }
+    if(this.play.frozen && this.play.round)return
+    if(this.play.down)this.release()
     let steer=0,roll=0,flip=0,gas=false,brake=false,boost=false,mx=0,my=0
     for(const key of this.held.values()){
       switch(key.button.dataset.drive){

@@ -32,21 +32,22 @@ const chrome=process.env.CHROME??({
 // start over once. The runs have no side effects.
 class Stuck extends Error{}
 const idleLimit=30000
-export async function inBrowser(entry,input={},files={}){
-  try{return await attempt(entry,input,files)}
+export async function inBrowser(entry,input={},files={},inPage=false){
+  try{return await attempt(entry,input,files,inPage)}
   catch(e){
     if(!(e instanceof Stuck))throw e
     console.error('[chrome]',e.message+', starting again')
-    return attempt(entry,input,files)
+    return attempt(entry,input,files,inPage)
   }
 }
-async function attempt(entry,input,files){
+async function attempt(entry,input,files,inPage){
   const {outputFiles}=await build({
     entryPoints:{main:resolve(root,entry),helper:join(root,'src/helper.ts')},bundle:true,format:'esm',platform:'browser',
     target:'es2022',write:false,outdir:'/out',sourcemap:'inline',logLevel:'error',
     define:{__SCANNER_BUILD__:'"browser-run"',__SCANNER_VERSION__:'"browser-run"'}
   })
   const scripts=new Map(outputFiles.map(f=>['/'+f.path.split(/[\\/]/).pop(),f.contents]))
+  if(inPage)for(const [name,path] of Object.entries(files))if(name.endsWith('.js'))scripts.set('/'+name,await readFile(path))
   // The entry runs in a module worker, like the app's fusion: the kernels
   // wait on their helper threads with Atomics.wait, which a page may not.
   scripts.set('/runner.js',`import {main} from '/main.js'
@@ -132,7 +133,8 @@ onmessage=async e=>{try{postMessage({value:await main(e.data)})}catch(err){postM
     })()
     await Promise.race([crashed,stuck,start])
     const reply=await Promise.race([crashed,stuck,send('Runtime.evaluate',{awaitPromise:true,returnByValue:true,
-      expression:`new Promise((ok,fail)=>{const w=new Worker('/runner.js',{type:'module'});w.onerror=e=>fail(new Error(e.message));w.onmessage=({data})=>data.log!==undefined?console.error(data.log):data.error?fail(new Error(data.error)):ok(data.value);w.postMessage(${JSON.stringify(input)})})`})])
+      expression:inPage?`import('/main.js').then(m=>m.main(${JSON.stringify(input)}))`:
+        `new Promise((ok,fail)=>{const w=new Worker('/runner.js',{type:'module'});w.onerror=e=>fail(new Error(e.message));w.onmessage=({data})=>data.log!==undefined?console.error(data.log):data.error?fail(new Error(data.error)):ok(data.value);w.postMessage(${JSON.stringify(input)})})`})])
     const details=reply.result?.exceptionDetails
     if(details)throw new Error(details.exception?.description??details.text)
     if(reply.error)throw new Error(reply.error.message)

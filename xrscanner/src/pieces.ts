@@ -139,6 +139,15 @@ export function checkpoint(){
   return root
 }
 
+export function flag(){
+  const {box,bake}=blocks()
+  box(0xe4f8ff,0,.2,0,.015,.4,.015)
+  box(0xff3262,.092,.335,0,.18,.115,.015)
+  box(0xffffff,.048,.335,0,.018,.115,.018)
+  box(0xffffff,0,.012,0,.1,.024,.1)
+  return bake()
+}
+
 export function tracer(){
   const beam=new T.Mesh(new T.BoxGeometry(.012,.012,1),new T.MeshBasicMaterial({color:0xffed86}))
   beam.visible=false

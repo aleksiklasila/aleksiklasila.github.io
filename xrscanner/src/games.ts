@@ -5,7 +5,7 @@ import {TrailDrive} from './drive.ts'
 // Activities share the live world-space patches, never the recording or
 // export pipeline. Keep their meshes outside the scan's display group.
 interface Activity {
-  setActive(on:boolean):void
+  setActive(on:boolean,standalone?:boolean,invite?:string):void
   trackingLost():void
   position():number[]|undefined
   frame(time:number,view:GameView,map:Map<number,Patch>,cell:number):void
@@ -62,7 +62,13 @@ export class GameCamera {
 export class Games {
   current?:Activity
   private panel?:HTMLElement
-  constructor(scene:Scene,onChange:(playing:boolean)=>void){
+  private invite?:string
+  join(key:string){
+    this.invite=key
+    document.getElementById('playground')!.click()
+    this.invite=undefined
+  }
+  constructor(scene:Scene,onChange:(playing:boolean)=>void,standalone:()=>boolean){
     const register=(choice:string,panel:string,exit:string,create:(el:HTMLElement)=>Activity)=>{
       const el=document.getElementById(panel)!
       let instance:Activity|undefined
@@ -71,7 +77,7 @@ export class Games {
         this.current=instance??=create(el)
         this.panel=el
         el.hidden=false
-        this.current.setActive(true)
+        this.current.setActive(true,standalone(),this.invite)
         onChange(true)
       }
       document.getElementById(exit)!.onclick=()=>{

@@ -1,0 +1,101 @@
+// Metric, gravity-aligned XR frames. A transform maps guest coordinates into
+// host space. Three.js positive yaw rotates +Z towards +X.
+export type Point={x:number,y:number,z:number}
+export type Frame=Point & {yaw:number}
+export const identity:Frame={x:0,y:0,z:0,yaw:0}
+export function project(f:Frame,p:Point){
+  const c=Math.cos(f.yaw),s=Math.sin(f.yaw)
+  return {x:f.x+c*p.x+s*p.z,y:f.y+p.y,z:f.z-s*p.x+c*p.z}
+}
+export function inverse(f:Frame){
+  const yaw=-f.yaw
+  return {...project({...identity,yaw},{x:-f.x,y:-f.y,z:-f.z}),yaw}
+}
+export function angle(a:number){return Math.atan2(Math.sin(a),Math.cos(a))}
+
+export function fit(a:Point[],b:Point[]):Frame{
+  let x=0,y=0,z=0,u=0,v=0,w=0
+  const n=a.length
+  for(let i=0;i<n;i++){
+    x+=a[i].x/n;y+=a[i].y/n;z+=a[i].z/n
+    u+=b[i].x/n;v+=b[i].y/n;w+=b[i].z/n
+  }
+  let dot=0,cross=0
+  for(let i=0;i<n;i++){
+    dot+=(a[i].x-x)*(b[i].x-u)+(a[i].z-z)*(b[i].z-w)
+    cross+=(a[i].z-z)*(b[i].x-u)-(a[i].x-x)*(b[i].z-w)
+  }
+  const yaw=Math.atan2(cross,dot),c=Math.cos(yaw),s=Math.sin(yaw)
+  return {yaw,x:u-c*x-s*z,y:v-y,z:w+s*x-c*z}
+}
+export function baseline([a,b]:Point[]){return Math.hypot(a.x-b.x,a.z-b.z)}
+export function manual(a:Point[],b:Point[]){
+  if(a.length!==2 || b.length!==2 || Math.min(baseline(a),baseline(b))<.6 ||
+    Math.abs(baseline(a)-baseline(b))>.1 || Math.abs(a[0].y-a[1].y-b[0].y+b[1].y)>.1)return
+  return fit(a,b)
+}
+
+export function agrees(a:Frame,b:Frame,center:Point){
+  const p=project(a,center),q=project(b,center)
+  return Math.hypot(p.x-q.x,p.y-q.y,p.z-q.z)<.15 && Math.abs(angle(a.yaw-b.yaw))<.13
+}
+
+// One bad fit must never teleport a player. Keep the last coordinate frame
+// through map eviction and require repeated evidence before a large rebase.
+export class Alignment {
+  frame?:Frame
+  private pending?:Frame
+  private count=0
+  confirmed=-Infinity
+  observe(next:Frame|undefined,center:Point,now:number){
+    const old=this.frame
+    if(!next){this.pending=undefined;this.count=0;return}
+    if(old && agrees(old,next,center)){
+      const yaw=old.yaw+.2*angle(next.yaw-old.yaw)
+      const p=project(old,center),q=project(next,center),r=project({...identity,yaw},center)
+      this.frame={yaw,x:p.x+.2*(q.x-p.x)-r.x,y:p.y+.2*(q.y-p.y)-r.y,z:p.z+.2*(q.z-p.z)-r.z}
+    }else{
+      if(!this.pending || !agrees(this.pending,next,center))this.count=0
+      this.pending=next
+      if(++this.count<(old?3:2))return
+      this.frame=next
+    }
+    this.confirmed=now
+    this.pending=undefined
+    this.count=0
+  }
+}
+
+export const maxFeatures=48
+// Sample vertical relief only. Flat floor coverage and arbitrary scan edges
+// cannot constrain yaw. Reduce small columns to one upper edge each.
+export function features(patches:Iterable<{positions:Float32Array}>,center:Point){
+  const bins=new Map<number,Point & {low:number,n:number}>()
+  for(const {positions:p} of patches){
+    if(!p.length || (p[0]-center.x)**2+(p[2]-center.z)**2>16)continue
+    for(let i=0;i<p.length;i+=9){
+      const x=p[i],y=p[i+1],z=p[i+2]
+      const ax=p[i+3]-x,ay=p[i+4]-y,az=p[i+5]-z
+      const bx=p[i+6]-x,by=p[i+7]-y,bz=p[i+8]-z
+      if((ax*bz-az*bx)**2> .55*((ay*bz-az*by)**2+(ax*by-ay*bx)**2))continue
+      const u=x+(ax+bx)/3,v=z+(az+bz)/3
+      const key=Math.floor(u/.13)*10000+Math.floor(v/.13)
+      let bin=bins.get(key)
+      if(!bin)bins.set(key,bin={x:0,y,z:0,low:y,n:0})
+      bin.low=Math.min(bin.low,y,y+ay,y+by)
+      bin.y=Math.max(bin.y,y,y+ay,y+by)
+      bin.x+=u;bin.z+=v;bin.n++
+    }
+  }
+  const points:Point[]=[]
+  for(const b of bins.values())if(b.n>=3 && b.y-b.low>.085)
+    points.push({x:b.x/b.n,y:b.y,z:b.z/b.n})
+  const distance=(p:Point)=>(p.x-center.x)**2+(p.z-center.z)**2
+  points.sort((a,b)=>distance(a)-distance(b))
+  const result:Point[]=[]
+  for(const p of points){
+    if(result.every(q=>(q.x-p.x)**2+(q.z-p.z)**2>.14**2))result.push(p)
+    if(result.length===maxFeatures)break
+  }
+  return result
+}

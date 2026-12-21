@@ -1,6 +1,7 @@
 import {Viewer,type Pick} from './viewer.ts'
 import {Scene} from 'three'
 import {GameCamera,Games} from './games.ts'
+import {invitation} from './room.ts'
 import {checkSampling,compare,readFrame} from './frame.ts'
 import type {Patch,Result,Options} from './fusion.ts'
 import {Recording,replayBudget} from './recording.ts'
@@ -91,7 +92,9 @@ let submitted:ReturnType<Recording['append']>
 let preview=false,trianglesVisible=true
 let purpose:'model'|'test'|'game'='model'
 const emptyScene=new Scene()
-const games=new Games(viewer.scene,playing=>liveView(playing?'playing':'lobby'))
+const games=new Games(viewer.scene,playing=>liveView(playing?'playing':'lobby'),()=>purpose==='game')
+let invite=invitation(location.hash)
+if(invite)text('record','Join game in AR')
 let gameCamera=new GameCamera()
 // A renderer-process crash cannot be caught in JS. Leave only the last
 // phase and counts in session storage for the user to see on reload.
@@ -934,7 +937,8 @@ async function record(){
     xr.addEventListener('visibilitychange',()=>{if(!preview && xr.visibilityState!=='visible')interrupt('hidden')})
     preview=true
     photoPhase()
-    input('scanMode').checked=true
+    input(invite?'gameMode':'scanMode').checked=true
+    text('driveHelp',invite?'Start to join the invited Playground. Share your vehicle pose and game actions with the room. Scan the same objects as the host.':'Scan a play area, then choose a game. No recording or export.')
     disable('testMode',!camera.available)
     text('scanHelp',camera.available?'Scan a 3D model for GLB download. The grid adapts as the scan grows.':'Depth-only model. Test needs camera access.')
     $('overlay').className='preview'
@@ -968,6 +972,12 @@ $('start').onclick=()=>{
   purpose=input('gameMode').checked?'game':input('testMode').checked?'test':'model'
   if(purpose!=='game')photoPhase('Waiting for first depth frame')
   begin('live')
+  if(purpose==='game' && invite){
+    games.join(invite)
+    invite=undefined
+    history.replaceState(null,'',location.pathname+location.search)
+    text('record','Enter AR')
+  }
   if(purpose==='test')photoStartupTimer=window.setTimeout(()=>{
     if(session===xr && running && !capture?.images)captureFailed('No camera and depth pair received within 12 seconds.')
   },12000)
