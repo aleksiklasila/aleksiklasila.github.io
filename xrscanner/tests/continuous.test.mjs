@@ -38,7 +38,7 @@ test('live block and triangle pressure preserves both ends of a wall in world sp
   }
 })
 
-test('rolling recycles the same voxel slots, protects jeep terrain and rebases across the old coordinate limit',()=>{
+test('rolling recycles the same voxel slots, protects crawler terrain and rebases across the old coordinate limit',()=>{
   const m=new Fusion({cell:.04,robust:false,maxDepth:3,maxBlocks:200,maxTriangles:14000},[],true)
   const map=new Map(),addresses=new Set()
   m.setFocus(true,[102.1,0,-1.9])
@@ -107,9 +107,9 @@ test('replay budget keeps both endpoints, handles late photos and round-trips th
   assert.ok(copy.packets.some(p=>Math.abs(p.entry.time-4000)<1000))
 })
 
-function driveFixture(kind='jeep'){
+function driveFixture(kind){
   const scene=new Scene()
-  const buttons=['steer','gas','brake','boost','jump','air','move'].map(drive=>{
+  const buttons=['steer','gas','brake','boost','jump','air','move','shoot'].map(drive=>{
     const classes=new Set()
     const knob=['steer','air','move'].includes(drive)?{offsetWidth:40,style:{}}:null
     return {
@@ -118,9 +118,14 @@ function driveFixture(kind='jeep'){
     }
   })
   const status={dataset:{},setAttribute(name,value){this[name]=value}},hint={}
-  const picker={hidden:true,querySelectorAll:()=>[]}
-  const panel={dataset:{},querySelector:id=>id==='#driveStatus'?status:id==='#driveHint'?hint:
-    id==='#rideMenu'?picker:{setAttribute(){}},querySelectorAll:()=>buttons}
+  const elements={'#driveStatus':status,'#driveHint':hint,'#boost':buttons[3],'#shoot':buttons[7]}
+  const options={'[data-drive]':buttons}
+  for(const [key,values] of Object.entries({choice:['crawler','robot'],mode:['free','trial','survival'],limit:['30','60','120','240']})){
+    options['[data-'+key+']']=values.map(value=>({dataset:{[key]:value},setAttribute(name,value){this[name]=value}}))
+  }
+  const panel={dataset:{},children:[],
+    querySelector:id=>elements[id]??={hidden:true,style:{},classList:{toggle(){}},focus(){},setAttribute(name,value){this[name]=value}},
+    querySelectorAll:selector=>options[selector]}
   globalThis.window={addEventListener(){}}
   const drive=new TrailDrive(scene,panel)
   if(kind)drive.select(kind)
@@ -144,30 +149,27 @@ function obstacle(z,height=1,slope=0){
   return {positions:Float32Array.from([...a,...b,...c,...a,...c,...d])}
 }
 
-test('default crawler rolls up a 12 cm ledge that stops the original jeep, and stops at a wall',()=>{
-  for(const kind of [null,'jeep']){
-    const {drive,buttons,view,map,panel}=driveFixture(kind)
-    if(!kind)assert.equal(panel.dataset.ride,'crawler')
-    drive.setActive(true)
-    drive.frame(0,view,map,.02,false)
-    for(const {positions:p} of map.values()){
-      if(p[2]<-.65)for(let i=1;i<p.length;i+=3)p[i]=.12
-    }
-    map.set(-1,obstacle(-.64,.12))
-    map.set(-2,obstacle(-1.43))
-    const original=structuredClone(map)
-    buttons[1].onpointerdown({pointerId:1,preventDefault(){}})
-    let pitched=false
-    for(let i=1;i<=180;i++){
-      drive.frame(i*16,view,map,.02,false)
-      if(drive.pitch>.25)pitched=true
-    }
-    const [x,y,z]=drive.position()
-    assert.ok(Math.abs(x)<.01)
-    if(kind)assert.ok(z>-.5 && Math.abs(y)<.001)
-    else assert.ok(pitched && Math.abs(y-.12)<.002 && z> -1.28 && z< -1.24)
-    assert.deepEqual(map,original)
+test('default crawler rolls up a 12 cm ledge and stops at a wall',()=>{
+  const {drive,buttons,view,map,panel}=driveFixture()
+  assert.equal(panel.dataset.ride,'crawler')
+  drive.setActive(true)
+  drive.frame(0,view,map,.02,false)
+  for(const {positions:p} of map.values()){
+    if(p[2]<-.65)for(let i=1;i<p.length;i+=3)p[i]=.12
   }
+  map.set(-1,obstacle(-.64,.12))
+  map.set(-2,obstacle(-1.43))
+  const original=structuredClone(map)
+  buttons[1].onpointerdown({pointerId:1,preventDefault(){}})
+  let pitched=false
+  for(let i=1;i<=180;i++){
+    drive.frame(i*16,view,map,.02,false)
+    if(drive.pitch>.25)pitched=true
+  }
+  const [x,y,z]=drive.position()
+  assert.ok(Math.abs(x)<.01)
+  assert.ok(pitched && Math.abs(y-.12)<.002 && z> -1.28 && z< -1.24)
+  assert.deepEqual(map,original)
 })
 
 test('crawler pulls away from rest on a 55 degree hill in either direction without boost',()=>{
@@ -215,8 +217,76 @@ test('opposing noisy contacts stay steady and let the crawler reverse out',()=>{
   assert.ok(drive.position()[2]>z+.2)
 })
 
+test('settings releases held controls, blocks new presses and closes on exit',()=>{
+  const {drive,buttons,panel}=driveFixture()
+  drive.setActive(true)
+  const settings=panel.querySelector('#driveSettings'),menu=panel.querySelector('#driveMenu')
+  const press=()=>buttons[1].onpointerdown({pointerId:1,preventDefault(){}})
+  press()
+  assert.equal(drive.held.size,1)
+  settings.onclick()
+  assert.equal(menu.hidden,false)
+  assert.equal(settings['aria-expanded'],'true')
+  press()
+  assert.equal(drive.held.size,0)
+  menu.onclick({target:menu})
+  assert.equal(menu.hidden,true)
+  press()
+  assert.equal(drive.held.size,1)
+  settings.onclick()
+  drive.setActive(false)
+  assert.equal(menu.hidden,true)
+  assert.equal(settings['aria-expanded'],'false')
+})
+
+test('game menu starts, pauses, retries and clears rounds while keeping the scan',()=>{
+  const {drive,scene,panel,view,map,buttons}=driveFixture()
+  const el=id=>panel.querySelector('#'+id)
+  const click=id=>el(id).onclick()
+  const choose=(key,i)=>panel.querySelectorAll('[data-'+key+']')[i].onclick()
+  const frame=t=>drive.frame(t,view,map,.02,false)
+  drive.setActive(true)
+  frame(10)
+  click('switchRide')
+  choose('mode',1)
+  choose('limit',0)
+  click('startRound')
+  frame(30)
+  assert.equal(el('roundClock').textContent,'0:30')
+  assert.ok(el('resetDrive').hidden && !el('resign').hidden)
+  frame(1030)
+  click('driveSettings')
+  frame(2000)
+  click('closeDriveMenu')
+  frame(9000)
+  assert.equal(el('roundClock').textContent,'0:29')
+  frame(38000)
+  assert.equal(el('roundResult').hidden,false)
+  click('retryRound')
+  frame(39000)
+  assert.equal(el('roundClock').textContent,'0:30')
+  click('resign')
+  assert.equal(el('roundResult').hidden,false)
+  click('changeRound')
+  choose('choice',1)
+  choose('mode',2)
+  click('startRound')
+  frame(40000)
+  assert.equal(panel.dataset.ride,'robot')
+  assert.equal(el('shoot').hidden,false)
+  buttons[7].onpointerdown({preventDefault(){}})
+  frame(40100)
+  assert.equal(el('shootLabel').textContent,'Shoot · 5')
+  click('switchRide')
+  choose('mode',0)
+  click('startRound')
+  assert.equal(scene.children.length,1)
+  assert.ok(!el('resetDrive').hidden && el('roundHud').hidden && el('shoot').hidden)
+  assert.equal(map.size,400)
+})
+
 test('switching in place preserves the scan, drops old input and uses the selected controls',()=>{
-  const {drive,scene,view,buttons,map,panel}=driveFixture(null)
+  const {drive,scene,view,buttons,map,panel}=driveFixture()
   const original=structuredClone(map)
   drive.setActive(true)
   let time=0
@@ -234,18 +304,13 @@ test('switching in place preserves the scan, drops old input and uses the select
   assert.ok(drive.position()[2]<here[2]-.1)
   down(4);step(16)
   assert.ok(scene.children[0].position.y>.3)
-  drive.select('plane')
-  down(1);step(50)
-  assert.ok(scene.children[0].position.y>.17)
-  down(2);step(65)
-  assert.ok(scene.children[0].position.y<.01)
-  for(const kind of ['rally','jeep','crawler','robot','plane','rally']){
+  for(const kind of ['crawler','robot','crawler']){
     drive.select(kind)
     assert.equal(panel.dataset.ride,kind)
     assert.equal(scene.children.length,1)
     assert.ok(scene.children[0].visible)
   }
-  assert.equal(drive.models.size,5)
+  assert.equal(drive.models.size,2)
   assert.deepEqual(map,original)
   drive.setActive(false)
   assert.ok(!scene.children.some(o=>o.visible))
@@ -277,13 +342,13 @@ test('the chassis stops on both sides of thin geometry at boost speed and can ba
   assert.ok(drive.position()[2]>.9,'removed patches stop colliding')
 })
 
-test('a wall reconstructed from depth stops the jeep even where the floor ends',()=>{
+test('a wall reconstructed from depth stops the crawler at the floor edge',()=>{
   const {drive,buttons,view,map}=driveFixture()
   const m=new Fusion({cell:.02,robust:true,maxDepth:3,maxBlocks:4800,maxTriangles:400000},[],true)
   const patches=new Map()
   for(let i=0;i<8;i++){
     const x=i*.03
-    const f=simulate([x,.2,0],[x,.2,-1],[[-1.2,-1,-1.92,1.2,1,-1.9]],i*100,80,54)
+    const f=simulate([x,.2,0],[x,.2,-1],[[-1.2,-1,-1.72,1.2,1,-1.7]],i*100,80,54)
     inspect(patches,m.update(f),4800,400000)
   }
   inspect(patches,m.flush(),4800,400000)
@@ -293,7 +358,7 @@ test('a wall reconstructed from depth stops the jeep even where the floor ends',
   buttons[3].onpointerdown({pointerId:3,preventDefault(){}})
   for(let i=1;i<=130;i++)drive.frame(i*16,view,map,.02,false)
   const [x,,z]=drive.position()
-  assert.ok(Math.abs(x)<.01 && Math.abs(z+1.734)<.01)
+  assert.ok(Math.abs(x)<.01 && Math.abs(z+1.529)<.01)
 })
 
 test('a glancing impact retains travel along the surface',()=>{
@@ -305,7 +370,7 @@ test('a glancing impact retains travel along the surface',()=>{
   for(let i=1;i<=125;i++){
     drive.frame(16*i,view,map,.02,false)
     const [x,,z]=drive.position()
-    const extent=.1+.066*Math.abs(Math.cos(drive.yaw+Math.PI/4))
+    const extent=.097+.074*Math.abs(Math.cos(drive.yaw+Math.PI/4))
     assert.ok((z-x+.65)/Math.SQRT2>=extent-1e-5,'rotated chassis stays on original side')
   }
   assert.ok(drive.position()[0]<-.2,'slides instead of sticking')
@@ -323,7 +388,7 @@ test('thumbsticks have a dead zone, proportional travel and independent pointer 
   assert.equal(drive.steer,0)
   steer.onpointermove(touch(2,-15,75))
   for(let i=2;i<=20;i++)drive.frame(i*16,view,map,.02,false)
-  assert.ok(drive.steer>.2 && drive.steer<.25,'half left even when the finger strays vertically')
+  assert.ok(drive.steer>.25 && drive.steer<.3,'half left even when the finger strays vertically')
   steer.onpointermove(touch(2,300,0))
   steer.onpointerdown(touch(3,-30,0))
   steer.onpointerup({pointerId:3})
@@ -374,12 +439,55 @@ test('jump clears a low obstacle but still collides with tall geometry in the ai
     drive.frame(0,view,map,.02,false)
     map.set(-1,obstacle(-1.1,height))
     buttons[3].onpointerdown({pointerId:3,preventDefault(){}})
-    for(let i=1;i<=70;i++){
+    for(let i=1;i<=78;i++){
       if(i===30)buttons[4].onpointerdown({pointerId:4,preventDefault(){}})
       drive.frame(16*i,view,map,.02,false)
     }
     const [,,z]=drive.position()
     assert.ok(height<.2?z< -1.7:z>-.95 && z<-.9,`height ${height} stopped at ${z}`)
+  }
+})
+
+test('driving or jumping off a table falls onto the scanned floor, even on slow frames',()=>{
+  for(const [ms,height,jump] of [[16,.76,false],[60,1.35,false],[32,.76,true]]){
+    const {drive,scene,view,buttons,map}=driveFixture()
+    // Keep the table and floor as separate patches, including directly under the table.
+    for(const {positions:p} of [...map.values()]){
+      if(p[2]>-.33)map.set(map.size,{positions:p.slice()})
+      for(let j=1;j<p.length;j+=3)p[j]=-height
+    }
+    drive.setActive(true)
+    drive.frame(0,view,map,.02,false)
+    const root=scene.children[0]
+    assert.ok(Math.abs(root.position.y)<.001)
+    const press=i=>buttons[i].onpointerdown({pointerId:i,preventDefault(){}})
+    press(1)
+    let midair=false
+    for(let time=ms;time<=1800;time+=ms){
+      if(jump && time===320)press(4)
+      drive.frame(time,view,map,.02,false)
+      if(root.position.y<-.1 && root.position.y>-.6)midair=true
+      assert.ok(root.position.y>=-height-.001,'no tunneling through the floor')
+    }
+    assert.ok(midair,'falls through intermediate heights')
+    assert.ok(root.position.z<-.9 && Math.abs(root.position.y+height)<.001)
+    assert.ok(Math.abs(drive.position()[1]+height)<.001)
+  }
+})
+
+test('a brief scan dropout is tolerated but missing terrain cannot support either ride indefinitely',()=>{
+  for(const kind of ['crawler','robot']){
+    const {drive,scene,view,map}=driveFixture(kind)
+    drive.setActive(true)
+    const gap=new Map()
+    drive.frame(0,view,map,.02,false)
+    drive.frame(60,view,gap,.02,false)
+    assert.ok(Math.abs(scene.children[0].position.y)<.001)
+    drive.frame(120,view,map,.02,false)
+    for(let t=180;t<=600;t+=60)drive.frame(t,view,gap,.02,false)
+    assert.ok(scene.children[0].position.y<-.4)
+    for(let t=660;t<=2000;t+=60)drive.frame(t,view,gap,.02,false)
+    assert.equal(drive.position(),undefined)
   }
 })
 
@@ -448,13 +556,13 @@ test('boost accelerates independently, reverses with brake, and a held pedal sur
   assert.ok(Math.abs(root.position.z)<.001)
 })
 
-test('sparse raised triangles do not tip the jeep, but real slopes still do',()=>{
+test('sparse raised triangles do not tip the crawler, but real slopes still do',()=>{
   const {scene,drive,view,map}=driveFixture()
   const root=scene.children[0]
   drive.setActive(true)
   drive.frame(16,view,map,.02,false)
   const rough=new Map()
-  for(const z of [-.098,0,.098])for(const x of [-.086,0,.086]){
+  for(const z of [-.098,0,.098])for(const x of [-.108,0,.108]){
     const y=x>0 && z!==0 ? .14 : 0
     rough.set(rough.size,{positions:Float32Array.from([x-.02,y,z-.02,x+.02,y,z-.02,x,y,z+.02])})
   }
@@ -470,7 +578,7 @@ test('sparse raised triangles do not tip the jeep, but real slopes still do',()=
   assert.ok(Math.abs(root.rotation.x-Math.atan(.3))<.01)
 })
 
-test('jeep places on the mesh, steers with gas held, brakes, reverses and leaves no game object in review',()=>{
+test('crawler places on the mesh, steers with gas held, brakes, reverses and leaves no game object in review',()=>{
   const {scene,buttons,status,hint,drive,view,map}=driveFixture()
   drive.setActive(true)
   assert.equal(status.dataset.state,'placing')
@@ -483,11 +591,11 @@ test('jeep places on the mesh, steers with gas held, brakes, reverses and leaves
   drive.frame(time+=80,view,new Map(),.02,false)
   assert.equal(status.dataset.state,'ready')
   drive.frame(time+=520,view,new Map(),.02,false)
-  assert.equal(status.dataset.state,'estimated')
+  assert.equal(status.dataset.state,'falling')
   assert.equal(hint.hidden,true)
   status.onclick()
   assert.equal(status['aria-expanded'],'true')
-  assert.match(hint.textContent,/estimated ground/)
+  assert.match(hint.textContent,/No ground detected/)
   status.onclick()
   drive.trackingLost()
   assert.equal(status.dataset.state,'lost')
@@ -511,15 +619,6 @@ test('jeep places on the mesh, steers with gas held, brakes, reverses and leaves
   step(1)
   const original=structuredClone(map)
   press(1)
-  const gap=new Map()
-  for(let i=0;i<60;i++)drive.frame(time+=16,view,gap,.02,false)
-  assert.equal(status.dataset.state,'estimated')
-  const across=drive.position()
-  assert.ok(across[2]<-.5 && Math.abs(across[1])<.001)
-  press(0)
-  for(let i=0;i<10;i++)drive.frame(time+=16,view,gap,.02,false)
-  assert.ok(drive.position()[0]<-.01 && drive.position()[2]<across[2])
-  assert.equal(gap.size,0)
   const raised=structuredClone(map)
   for(const {positions} of raised.values()){
     for(let i=1;i<positions.length;i+=3)positions[i]=.11

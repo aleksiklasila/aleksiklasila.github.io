@@ -147,7 +147,7 @@ export interface Options {
 const inside=(d:number,far:number)=>d>=.3 && d<=far
 // Distinct blocks one frame can touch, and the bits of its hash table.
 const blockHashBits=16,blockLimit=1<<15
-const focusRadius=.32 // one jeep length around its center
+const focusRadius=.32 // one vehicle length around its center
 
 // Reject isolated spikes and smooth only continuous regions (kernel
 // frame_smooth): the mean where all nine neighbors lie within 2.5 % of the

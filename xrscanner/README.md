@@ -30,21 +30,27 @@ Standalone Game automatically starts fresh terrain after tracking loss. The sele
 
 ## Playground
 
-Tap **Switch** above Boost to change vehicles or play as the robot. Your selection starts at the same spot on the ground, with the terrain intact.
+Tap **Game menu** above the pedals. Pick a ride at the top, then choose a game. **Free roam** is the default and keeps **Recenter** available.
+
+- **Time trial** gives you 30, 60, 120 or 240 seconds. Follow the arrow and distance to a gold ring. Each ring scores one point and places another on nearby scanned ground.
+- **Zombie survival** counts up until you run out of health. Zombies climb ledges and get faster and more frequent. You have three hearts. Green boxes restore one heart. Tap **Shoot** to hit the nearest zombie within 2.6 m. The robot starts with six shots and gets five more per gold box. Each gold box gives the crawler one shot in place of **Boost**, which returns after firing.
+
+Scan a stretch of ground around your ride. The clock starts when the first ring or zombie appears. Opening the game menu or settings pauses the round. **Resign** replaces **Recenter** during a round. After resigning or finishing, **Retry** places the same ride at the reticle with a fresh clock and score. **Game menu** lets you change modes.
+
+### Rides and controls
 
 - **Rock crawler** is the default. Large tires, high clearance and low gearing help it climb steps and steep slopes.
-- **Trail jeep** keeps the original handling.
-- **Rally car** is faster, with less sideways grip.
-- **Prop plane** takes off when you hold **Fly**. Steer sideways, push up to climb and down to dive. Release to glide or hold **Land** to descend and brake.
 - **Scout bot** uses one stick to walk relative to your view and **Jump** to hop.
 
-For cars, move the lower stick left or right to steer. Hold **Gas** to accelerate or **Brake / R** to reverse. Hold **Boost** for extra forward acceleration, or combine it with **Brake / R** to back out faster. Tap **Jump** to hop straight up while keeping your momentum.
+For the crawler, move the lower stick left or right to steer. Hold **Gas** to accelerate or **Brake / R** to reverse. Hold **Boost** for extra forward acceleration, or combine it with **Brake / R** to back out faster. Tap **Jump** to hop straight up while keeping your momentum.
 
 Use the **upper stick** during a jump. Push left or right for a barrel roll, up for a front flip, down for a backflip, or diagonally to combine them. Push farther for more torque. Releasing centers the stick and lets the car coast. Opposite input slows the spin. A rough landing costs speed and the car rights itself.
 
-The front and rear tires resist sideways sliding. A rounded chassis collides with the scanned triangles, so an angled impact can turn the vehicle and let it slide along an obstacle. **Debug** beside the status button shows the scanned terrain without changing collision behavior or the regular overlay preference. Surfaces missing from the scan cannot block the vehicle.
+The front and rear tires resist sideways sliding. A rounded chassis collides with the scanned triangles, so an angled impact can turn the vehicle and let it slide along an obstacle. Surfaces missing from the scan cannot block the vehicle.
 
-The crawler checks the leading edges of its tires as well as the ground under its axles. Separate axle heights let it tilt onto a ledge. Across gaps the game continues at the last known ground height and eases back onto measured terrain. This can carry a vehicle past a real ledge. Estimated ground never enters a scan or export.
+The crawler checks the leading edges of its tires as well as the ground under its axles. Separate axle heights let it tilt onto a ledge. Both rides bridge brief scan gaps, then fall under gravity until they hit scanned ground. Scan the floor below a ledge before driving off it. After an 8 m fall without a landing, placement restarts at the reticle.
+
+Open **Settings** to the left of **Recenter**. **Share app link** shares the page URL and keeps your scan local. **Debug triangles** shows the terrain without changing the regular scan overlay preference. **Occlusion** hides parts of either ride behind scanned surfaces, even when the triangles are invisible. Both toggles start off and leave collision behavior unchanged.
 
 ## First Galaxy S24+ check
 

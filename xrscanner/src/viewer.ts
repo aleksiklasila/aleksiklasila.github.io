@@ -10,6 +10,8 @@ export class Viewer {
   renderer=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:'high-performance'})
   controls:OrbitControls
   group=new T.Group()
+  occluders=new T.Group()
+  private depthMaterial=new T.MeshBasicMaterial({side:T.DoubleSide,colorWrite:false})
   guides=new T.Group()
   grid=new T.GridHelper(40,200,0x598589,0x537078)
   cloud=new T.Points(new T.BufferGeometry(),new T.PointsMaterial({color:0x8bf5d6,size:.008}))
@@ -49,6 +51,11 @@ export class Viewer {
     this.grid.material.depthWrite=false
     this.scene.fog=new T.FogExp2(0x111a20,.11)
     this.scene.add(this.group,this.fused,this.grid,this.cloud,this.guides,key,rim,new T.HemisphereLight(0xebffff,0x48677f,1.8))
+    // Draw the same live geometry into depth before opaque game pieces.
+    // The transparent debug overlay can still render separately afterwards.
+    this.occluders.visible=false
+    this.occluders.renderOrder=-1
+    this.scene.add(this.occluders)
     this.cloud.visible=false
     r.xr.setReferenceSpaceType('local')
     let down=new T.Vector2()
@@ -94,6 +101,7 @@ export class Viewer {
     this.mat.opacity=live?.38:1
     this.mat.needsUpdate=true
     this.group.visible=true
+    this.occluders.visible=false
     if(!live){
       // Only the review mesh needs measurement attributes and normals.
       if(rebuild)this.replace(Array.from(this.buckets.values()).flatMap(bucket=>[...bucket.values()]),this.samplePoints)
@@ -153,6 +161,7 @@ export class Viewer {
     this.fitted=false
     for(const mesh of this.groups.values())mesh.geometry.dispose()
     this.group.clear()
+    this.occluders.clear()
     this.fused.clear()
     this.groups.clear()
     this.buckets.clear()
@@ -164,6 +173,29 @@ export class Viewer {
   replace(patches:Iterable<Patch>,sample?:Float32Array){
     this.clear()
     this.update(patches,sample)
+  }
+  get terrainActive(){return this.group.visible || this.occluders.visible}
+  setTerrain(show:boolean,occlude:boolean,patches:Iterable<Patch>,sample?:Float32Array){
+    const active=this.terrainActive
+    this.group.visible=show
+    this.occluders.visible=occlude
+    if(!active && this.terrainActive)this.replace(patches,sample)
+    else if(active && !this.terrainActive)this.clear()
+    else this.syncOccluders()
+  }
+  private syncOccluders(){
+    // Reuse the depth meshes as live batches are replaced. Only the
+    // corresponding display meshes own and dispose the shared buffers.
+    const count=this.occluders.visible?this.groups.size:0
+    const children=this.occluders.children
+    while(children.length>count)this.occluders.remove(children[children.length-1])
+    if(!count)return
+    let i=0
+    for(const mesh of this.groups.values()){
+      const depth=children[i++] as T.Mesh|undefined
+      if(depth)depth.geometry=mesh.geometry
+      else this.occluders.add(new T.Mesh(mesh.geometry,this.depthMaterial))
+    }
   }
   update(patches:Iterable<Patch>,sample?:Float32Array){
     // Batch blocks into groups so a room doesn't require thousands of draw calls.
@@ -190,6 +222,7 @@ export class Viewer {
       this.group.add(mesh)
       this.groups.set(k,mesh)
     }
+    if(changed.size && this.occluders.visible)this.syncOccluders()
     this.samplePoints=sample??this.samplePoints
     this.display(this.mode)
   }

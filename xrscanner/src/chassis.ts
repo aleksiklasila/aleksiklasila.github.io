@@ -9,9 +9,6 @@ export const axle=.098
 // Collision dimensions and wheel contact positions, in meters.
 export const rides={
   crawler:{radius:.097,offset:.074,height:.192,track:.108,tire:.075},
-  jeep:   {radius:.100,offset:.066,height:.120,track:.086,tire:.042},
-  rally:  {radius:.088,offset:.078,height:.096,track:.084,tire:.036},
-  plane:  {radius:.061,offset:.109,height:.098,track:.069,tire:.025},
   robot:  {radius:.064,offset:0,   height:.105,track:.037,tire:0}
 }
 export type Ride=keyof typeof rides
@@ -22,8 +19,6 @@ export class Chassis {
   kind:Ride='crawler'
   velocity=new Vector3()
   yawRate=0
-  altitude=0
-  private climb=0
   private nearby:Float32Array[]=[]
   private box=new Box3()
   private centers=[new Vector3(),new Vector3(),new Vector3()]
@@ -32,12 +27,6 @@ export class Chassis {
   private point=new Vector3()
   private normal=new Vector3()
   private lever=0
-
-  stop(){
-    this.stopContact()
-    this.climb=0
-    this.altitude=0
-  }
 
   orient(rotation:Quaternion){
     this.axis.set(0,0,rides[this.kind].offset).applyQuaternion(rotation)
@@ -50,26 +39,17 @@ export class Chassis {
   drive(yaw:number,steer:number,gas:boolean,brake:boolean,boost:boolean,dt:number,pitch=0){
     const steps=Math.max(1,Math.ceil(dt*120)),h=dt/steps
     const c=Math.cos(steer),s=Math.sin(steer),v=this.velocity
-    const crawler=this.kind==='crawler',rally=this.kind==='rally'
-    const cruise=crawler?.72:rally?1.65:1.05
     // Low gearing supplies tractive force against gravity from a standstill.
     // The ground solver advances in XZ, so project tire speed onto that plane.
-    const grade=crawler?Math.sin(pitch):0
-    const gearing=crawler?Math.cos(pitch):1
-    const target=gearing*(brake?(boost?-1.25:-.55):boost?(crawler?1.55:rally?2.85:2.2):gas?cruise:0)
-    const grip=crawler?22:rally?12:16
+    const load=9.81*Math.sin(pitch),gearing=Math.cos(pitch)
+    const target=gearing*(brake?(boost?-1.25:-.55):boost?1.55:gas?.72:0)
+    const grip=22,torque=boost?17:12
     let turn=0
     for(let i=0;i<steps;i++){
       const sin=Math.sin(yaw+turn),cos=Math.cos(yaw+turn)
       const speed=-sin*v.x-cos*v.z,side=cos*v.x-sin*v.z
-      const power=boost?5:brake?(speed>0?3:1.1):gas?(crawler?2.6:rally?2.25:1.45):0
-      let drive=power?MathUtils.clamp((target-speed)/h,-(brake?power:3),power):-5*speed
-      if(crawler){
-        const load=9.81*grade
-        const torque=boost?17:12
-        const motor=MathUtils.clamp((target-speed)*10/gearing+load,-torque,torque)
-        drive=(motor-load)*gearing
-      }
+      const motor=MathUtils.clamp((target-speed)*10/gearing+load,-torque,torque)
+      const drive=(motor-load)*gearing
       const front=MathUtils.clamp(-grip*((side-axle*this.yawRate)*c+speed*s),-6,6)
       const rear=MathUtils.clamp(-grip*(side+axle*this.yawRate),-6,6)
       const lateral=front*c+rear,forward=drive+front*s
@@ -89,22 +69,6 @@ export class Chassis {
     const angle=Math.atan2(-dx,-dz)-yaw
     return x||y?Math.atan2(Math.sin(angle),Math.cos(angle))*(1-Math.exp(-14*dt)):0
   }
-
-  // Throttle provides lift. Releasing it glides back to the terrain.
-  fly(yaw:number,x:number,y:number,gas:boolean,boost:boolean,brake:boolean,dt:number){
-    const speed=this.velocity.length()
-    const target=brake?0:boost?2.45:gas?1.25:this.altitude>0?.6:0
-    const thrust=MathUtils.damp(speed,target,brake?6:3,dt)
-    this.yawRate=MathUtils.damp(this.yawRate,-x*2.7*Math.min(1,thrust*2),6,dt)
-    const turn=this.yawRate*dt
-    this.velocity.set(-Math.sin(yaw+turn)*thrust,0,-Math.cos(yaw+turn)*thrust)
-    const lift=brake?-.95:target<1?-.45:thrust<.7?0:Math.abs(y)>.05?-y:Math.max(0,.42-this.altitude)*2
-    this.climb=MathUtils.damp(this.climb,lift,7,dt)
-    this.altitude=MathUtils.clamp(this.altitude+this.climb*dt,0,4)
-    return turn
-  }
-
-  get flightPitch(){return this.altitude>0?this.climb*.45:0}
 
   // Patches are replaced as the scan changes. Cache only their bounds so
   // discarded patches (including old game terrain) can be collected.
@@ -193,13 +157,13 @@ export class Chassis {
         }
         if(pass===2 && (position.x-startX)*dx+(position.z-startZ)*dz<=0){
           position.x=startX;position.z=startZ
-          this.stopContact()
+          this.stop()
         }
       }
     }
     this.nearby.length=0
   }
-  private stopContact(){
+  stop(){
     this.velocity.setScalar(0)
     this.yawRate=0
   }

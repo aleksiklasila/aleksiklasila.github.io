@@ -30,6 +30,9 @@ const icons:Record<string,string>={
   zip:'M5 3h14v18H5zM11 3h2m-2 3h2m-2 3h2m-2 3h2v4h-2z',
   info:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 11v6M12 7v.5',
   settings:'M3 6h4m4 0h10M3 18h10m4 0h4M7 3v6h4V3zM13 15v6h4v-6z',
+  share:'M12 15V3m-5 5 5-5 5 5M6 11H3v10h18V11h-3',
+  flag:'M5 22V3q4-2 7 0t8 0v11q-5 2-8 0t-7 0',
+  skull:'M7 17a9 8 0 1 1 10 0v4H7zM8 11h2m4 0h2m-6 7v3m4-3v3',
   download:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
   mesh:'m12 2 9 5v10l-9 5-9-5V7zm-9 5 9 5 9-5m-9 5v10',
   points:'M5 5h.8M12 5h.8M19 5h.8M5 12h.8M12 12h.8M19 12h.8M5 19h.8M12 19h.8M19 19h.8',
@@ -425,7 +428,7 @@ function applyPatches(r:Result){
     if(patch.positions.length)map.set(patch.id,patch)
     else map.delete(patch.id)
   }
-  if((source!=='live' || viewer.group.visible) && (r.patches.length || r.points))viewer.update(r.patches,r.points)
+  if((source!=='live' || viewer.terrainActive) && (r.patches.length || r.points))viewer.update(r.patches,r.points)
   samples=r.points??samples
   if(result)Object.assign(result,{triangles:r.triangles,cell:r.cell,evicted:r.evicted,blocks:r.blocks,views:r.views})
   else result=r
@@ -931,15 +934,16 @@ $('start').onclick=()=>{
 }
 $('stop').onclick=()=>stop()
 $('overlay').addEventListener('beforexrselect',e=>e.preventDefault())
-function showTriangles(show:boolean){
-  if(show && !viewer.group.visible)viewer.replace(map.values(),samples)
-  if(!show && viewer.group.visible)viewer.clear()
-  viewer.group.visible=show
-  $('driveDebug').setAttribute('aria-pressed',String(show))
-  $('show').setAttribute('aria-pressed',String(show))
-  text('meshStatus',show?'On':'Off')
-  $('gameMesh').setAttribute('aria-pressed',String(show))
-  $('gameMesh').querySelector('span')!.textContent=show?'On':'Off'
+function toggleState(id:string,on:boolean){
+  $(id).setAttribute('aria-pressed',String(on))
+  $(id).querySelector('span')!.textContent=on?'On':'Off'
+}
+function showTriangles(show:boolean,occlude=false){
+  viewer.setTerrain(show,occlude,map.values(),samples)
+  toggleState('driveDebug',!!games.current && show)
+  toggleState('driveOcclusion',occlude)
+  toggleState('show',trianglesVisible)
+  toggleState('gameMesh',trianglesVisible)
 }
 function menu(open:boolean){
   $('liveMenu').hidden=!open
@@ -952,13 +956,33 @@ function liveView(state:'scanning'|'lobby'|'playing'){
   text('leaveGames',purpose==='game'?'End session':'Back to scan')
   menu(false)
   details(false)
+  text('shareStatus','')
   showTriangles(state!=='playing' && trianglesVisible)
 }
 $('menu').onclick=()=>menu($('liveMenu').hidden)
 $('games').onclick=()=>liveView('lobby')
 $('leaveGames').onclick=()=>purpose==='game'?stop():liveView('scanning')
 $('show').onclick=$('gameMesh').onclick=()=>showTriangles(trianglesVisible=!trianglesVisible)
-$('driveDebug').onclick=()=>showTriangles(!viewer.group.visible)
+$('driveDebug').onclick=()=>showTriangles(!viewer.group.visible,viewer.occluders.visible)
+$('driveOcclusion').onclick=()=>showTriangles(viewer.group.visible,!viewer.occluders.visible)
+$('driveShare').onclick=async()=>{
+  const url=location.origin+location.pathname
+  text('shareStatus','')
+  if(navigator.share){
+    try{
+      await navigator.share({title:'XR Scanner Playground',url})
+      return
+    }catch(error){
+      if(error instanceof DOMException && error.name==='AbortError')return
+    }
+  }
+  try{
+    await navigator.clipboard.writeText(url)
+    text('shareStatus','App link copied.')
+  }catch{
+    text('shareStatus',url)
+  }
+}
 $('options').onclick=()=>settings.showModal()
 $('demo').onclick=()=>{settings.close();replacing(()=>{purpose='model';begin('demo')})}
 input('note').oninput=()=>{
