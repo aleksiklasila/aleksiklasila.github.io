@@ -1,14 +1,16 @@
 import * as T from 'three'
 import type {Patch} from './fusion.ts'
 import type {Ride} from './chassis.ts'
-import {terrain} from './terrain.ts'
-import {checkpoint,crate,tracer,zombie} from './pieces.ts'
+import {gapFloor,terrain} from './terrain.ts'
+import {checkpoint,crate,guns,sparks,tracer,zombie,zombieCar} from './pieces.ts'
+import {Rival,type Motion} from './derby.ts'
 
 export type Mode='free'|'trial'|'survival'
 type World=Map<number,Patch>
 const down=new T.Ray(new T.Vector3(),new T.Vector3(0,-1,0))
 const path=new T.Ray()
 const cap=10
+const carCap=6
 
 function surface(map:World,cell:number,x:number,y:number,z:number,up:number,below:number){
   down.origin.set(x,y+up,z)
@@ -17,20 +19,42 @@ function surface(map:World,cell:number,x:number,y:number,z:number,up:number,belo
 
 // Try a ring of separated directions, then a smaller radius for small scans.
 // Require measured ground on the approach and reject walls across the route.
-function spawn(from:T.Vector3,map:World,cell:number,far:boolean,occupied:T.Object3D[]){
+function spawn(from:T.Vector3,map:World,cell:number,far:boolean,occupied:T.Object3D[],trail?:T.Vector3[]){
   const start=Math.random()*Math.PI*2
-  for(let i=0;i<12;i++){
+  let best:T.Vector3|undefined,score=-Infinity
+  for(let i=0;i<(trail?28:12);i++){
     const angle=start+2.4*i
-    const radius=(i<7?(far?1.05:.65):far?.55:.39)*(.94+Math.random()*.32)
+    const ring=trail?(i<10?1.45:i<20?.98:.52):i<7?(far?1.05:.65):far?.55:.39
+    const radius=ring*(.94+Math.random()*.32)
     const x=Math.sin(angle)*radius,z=Math.cos(angle)*radius
     const p=surface(map,cell,from.x+x,from.y,from.z+z,.17,.22)
     if(!p || occupied.some(o=>o.visible && o.position.distanceToSquared(p)<.29**2))continue
+    // Keep checkpoints on measured ground, but favor routes away from
+    // the whole trail, especially the last few turns. Prefer a scan edge
+    // on a tie, so following the ring brings new ground into view.
+    let value=0
+    if(trail){
+      let nearest=Infinity,recent=Infinity
+      for(let j=0;j<trail.length;j++){
+        const d=p.distanceToSquared(trail[j])
+        nearest=Math.min(nearest,d)
+        if(j>=trail.length-10)recent=Math.min(recent,d)
+      }
+      value=Math.sqrt(nearest)+.45*Math.sqrt(recent)+.18*radius
+      if(value+.22<=score)continue
+      if(!surface(map,cell,p.x+.32*x/radius,p.y,p.z+.32*z/radius,.17,.22))value+=.22
+      if(value<=score)continue
+    }
     if(!surface(map,cell,from.x+x*.5,from.y,from.z+z*.5,.17,.22))continue
     path.origin.copy(from)
     path.origin.y+=.16
     path.direction.set(x,p.y-from.y,z).normalize()
-    if(!terrain(path,map,cell,from.distanceTo(p),0))return p
+    if(terrain(path,map,cell,from.distanceTo(p),0))continue
+    if(!trail)return p
+    best=p
+    score=value
   }
+  return best
 }
 
 // The round owns only game pieces and the game clock. The scan is read-only.
@@ -44,11 +68,19 @@ export class Round {
   points=0
   health=3
   ammo=0
+  gun=0
   target=checkpoint()
-  supplies=crate(false)
+  private boxes=guns.map(g=>crate(false,g.color))
+  private nextGun=1
+  get supplies(){return this.boxes[this.nextGun]}
   medkit=crate(true)
-  private beam=tracer()
-  private enemies:ReturnType<typeof zombie>[]=[]
+  private beams=Array.from({length:5},tracer)
+  private impact=sparks()
+  private impactTime=0
+  private walkers:T.Object3D[]=[]
+  private cars:T.Object3D[]=[]
+  private rivals=Array.from({length:carCap},()=>new Rival())
+  private get enemies(){return this.ride==='crawler'?this.cars:this.walkers}
   private last?:number
   private activeMs=0
   private nextSpawn=0
@@ -57,6 +89,9 @@ export class Round {
   private nextHealth=0
   private nextCheck=0
   private shotUntil=0
+  private traceUntil=0
+  private world?:World
+  private cell=0
   private safeUntil=0
   private noticeUntil=0
   private notice=''
@@ -64,11 +99,13 @@ export class Round {
   private blocked=false
   private heights=new Float64Array(cap)
   private stalled=new Float64Array(cap)
+  private trail:T.Vector3[]=[]
 
   constructor(){
-    const first=zombie()
-    for(let i=0;i<cap;i++)this.enemies.push(i?first.clone():first)
-    this.root.add(this.target,this.supplies,this.medkit,this.beam,...this.enemies)
+    const first=zombie(),car=zombieCar()
+    for(let i=0;i<cap;i++)this.walkers.push(i?first.clone():first)
+    for(let i=0;i<carCap;i++)this.cars.push(i?car.clone():car)
+    this.root.add(this.target,...this.boxes,this.medkit,...this.beams,this.impact,...this.walkers,...this.cars)
     this.resetTerrain()
   }
   start(mode:Mode,ride:Ride,limit:number){
@@ -77,7 +114,9 @@ export class Round {
     this.limit=limit
     this.elapsed=this.points=this.safeUntil=this.noticeUntil=this.shotUntil=0
     this.health=3
-    this.ammo=ride==='robot'?6:0
+    this.gun=0
+    this.nextGun=1
+    this.ammo=this.armed?guns[this.gun].ammo:0
     this.resetTerrain()
   }
   resetTerrain(){
@@ -85,12 +124,14 @@ export class Round {
     this.started=false
     this.blocked=false
     this.activeMs=0
+    this.world=undefined
+    this.trail.length=0
     this.nextSpawn=this.nextSupply=this.nextHealth=this.nextCheck=this.nextProbe=0
     for(const o of this.root.children)o.visible=false
   }
   pause(){this.last=undefined}
   get finished(){return this.mode==='trial'?this.elapsed>=this.limit:this.health<=0}
-  get armed(){return this.mode==='survival' && (this.ride==='robot' || this.ammo>0)}
+  get armed(){return this.mode==='survival' && this.ride==='robot'}
   get hurt(){return this.safeUntil-this.elapsed>.7}
   get message(){
     if(this.blocked)return 'Scan more ground nearby'
@@ -102,7 +143,7 @@ export class Round {
   }
   // Real elapsed XR time drives the clock. Cap motion on slow frames, and
   // exclude placement, menus and tracking interruptions via pause().
-  update(timestamp:number,player:T.Vector3,base:T.Vector3,map:World,cell:number){
+  update(timestamp:number,player:T.Vector3,base:T.Vector3,map:World,cell:number,motion?:Motion){
     if(this.finished || this.mode==='free')return
     const delta=this.last===undefined?0:Math.max(0,timestamp-this.last)
     this.last=timestamp
@@ -112,7 +153,10 @@ export class Round {
     if(this.started)this.elapsed+=seconds
     if(this.mode==='trial'){
       if(this.finished){this.elapsed=this.limit;return}
+      const last=this.trail.at(-1)
+      if(!last || base.distanceToSquared(last)>.32**2)this.trail.push(base.clone())
       if(this.target.visible && this.near(player,this.target,.23)){
+        this.trail.push(this.target.position.clone())
         this.points++
         this.flash('+1 point')
         this.target.visible=false
@@ -131,7 +175,7 @@ export class Round {
         this.target.children[2].rotation.y=time*.003
       }
     }else{
-      this.survive(time,Math.min(seconds,.08),player,base,map,cell)
+      this.survive(time,Math.min(seconds,.08),player,base,map,cell,motion)
     }
     // A rolling scan can remove or refine the surface under a piece.
     if(time>=this.nextCheck){
@@ -146,7 +190,7 @@ export class Round {
     }
   }
   private place(o:T.Object3D,base:T.Vector3,map:World,cell:number,far:boolean){
-    const p=spawn(base,map,cell,far,this.root.children)
+    const p=spawn(base,map,cell,far,[...this.enemies,this.medkit,this.supplies],o===this.target?this.trail:undefined)
     if(!p)return false
     o.position.copy(p)
     o.visible=true
@@ -156,8 +200,17 @@ export class Round {
     const p=o.position
     return Math.abs(player.y-p.y)<.24 && (player.x-p.x)**2+(player.z-p.z)**2<radius**2
   }
-  private survive(time:number,dt:number,player:T.Vector3,base:T.Vector3,map:World,cell:number){
-    if(this.elapsed>=this.shotUntil)this.beam.visible=false
+  private survive(time:number,dt:number,player:T.Vector3,base:T.Vector3,map:World,cell:number,motion?:Motion){
+    const derby=this.ride==='crawler'
+    this.world=map
+    this.cell=cell
+    if(this.elapsed>=this.traceUntil)for(const beam of this.beams)beam.visible=false
+    if(this.impact.visible){
+      const t=(this.elapsed-this.impactTime)/.23
+      this.impact.visible=t<1
+      this.impact.scale.setScalar(.45+1.35*t)
+      this.impact.rotation.y=t*.4
+    }
     if(time>=this.nextSpawn){
       const i=this.enemies.findIndex(e=>!e.visible)
       if(i>=0 && this.place(this.enemies[i],base,map,cell,true)){
@@ -165,6 +218,7 @@ export class Round {
         this.blocked=false
         this.heights[i]=this.enemies[i].position.y
         this.stalled[i]=0
+        if(derby)this.rivals[i].start(this.enemies[i],player)
         this.nextSpawn=time+Math.max(900,3700-this.elapsed*38)
       }else{
         this.blocked=!this.started
@@ -172,7 +226,7 @@ export class Round {
       }
     }
     if(!this.started)return
-    if(!this.supplies.visible && time>=this.nextSupply){
+    if(!derby && !this.supplies.visible && time>=this.nextSupply){
       this.place(this.supplies,base,map,cell,false)
       this.nextSupply=time+500
     }
@@ -181,17 +235,19 @@ export class Round {
       this.nextHealth=time+600
     }
     this.supplies.rotation.y=this.medkit.rotation.y=time*.0015
-    if(this.supplies.visible && this.near(player,this.supplies,.19) && (this.ride==='robot'||!this.ammo)){
-      this.ammo=this.ride==='robot'?this.ammo+5:1
-      this.flash(this.ride==='robot'?'+5 ammo':'Gun ready')
+    if(this.supplies.visible && this.near(player,this.supplies,.19)){
       this.supplies.visible=false
-      this.nextSupply=time+(this.ride==='robot'?6000:2800)
+      this.gun=this.nextGun
+      this.nextGun=(this.gun+1)%guns.length
+      this.ammo=guns[this.gun].ammo
+      this.flash(guns[this.gun].name+' · '+this.ammo+' shots')
+      this.nextSupply=time+3500
     }
     if(this.medkit.visible && this.health<3 && this.near(player,this.medkit,.19)){
       this.health++
       this.flash('+1 health')
       this.medkit.visible=false
-      this.nextHealth=time+12000
+      this.nextHealth=time+(derby?6500:12000)
     }
     const probe=time>=this.nextProbe
     if(probe)this.nextProbe=time+110
@@ -200,14 +256,15 @@ export class Round {
       const e=this.enemies[i]
       if(!e.visible)continue
       const p=e.position,dx=player.x-p.x,dz=player.z-p.z
-      const d=Math.hypot(dx,dz),step=Math.min(d,speed*dt)
-      const x=dx/(d||1),z=dz/(d||1)
+      const d=Math.hypot(dx,dz)
+      const step=derby?this.rivals[i].steer(e,dx,dz,dt,this.elapsed):Math.min(d,speed*dt)
+      const x=derby?Math.sin(e.rotation.y):dx/(d||1),z=derby?Math.cos(e.rotation.y):dz/(d||1)
       if(probe){
         // Look just ahead of the feet. Climb the face before advancing
         // onto a raised top, or step down toward a lower scanned floor.
-        const ahead=Math.min(d,.075)
+        const ahead=derby?(step<0?-.12:.12):Math.min(d,.075)
         const hit=surface(map,cell,p.x+x*ahead,p.y,p.z+z*ahead,1.1,1.4)
-        this.heights[i]=hit?.y??NaN
+        this.heights[i]=hit?.y??gapFloor(p,map,cell)??NaN
       }
       const y=this.heights[i]
       if(!Number.isFinite(y) || d>3.5){
@@ -218,38 +275,94 @@ export class Round {
       this.stalled[i]=0
       p.y+=T.MathUtils.clamp(y-p.y,-dt*1.6,dt*.72)
       if(Math.abs(y-p.y)<.065){p.x+=x*step;p.z+=z*step}
-      const gait=Math.sin(this.elapsed*(6+speed*10)+i)
-      e.rotation.set(-.08,Math.atan2(dx,dz),gait*.08,'YXZ')
-      e.children[0].rotation.x=gait*.52
-      e.children[1].rotation.x=-gait*.52
-      if(this.elapsed>=this.safeUntil && this.near(player,e,.175)){
+      if(derby){
+        // Separate overlapping fenders so a pack cannot drive as a stack.
+        for(let j=0;j<i;j++){
+          const other=this.cars[j],q=other.position
+          if(!other.visible || Math.abs(q.y-p.y)>.16)continue
+          const x=p.x-q.x,z=p.z-q.z,d=Math.hypot(x,z)
+          if(d>=.27 || !d)continue
+          const push=Math.min(.27-d,dt*1.6)/(2*d)
+          p.x+=x*push;p.z+=z*push
+          q.x-=x*push;q.z-=z*push
+        }
+        if(!motion)continue
+        const impact=this.rivals[i].collide(e,player,motion)
+        if(!impact)continue
+        this.impact.visible=true
+        this.impactTime=this.elapsed
+        this.impact.position.lerpVectors(player,p,.65)
+        this.impact.position.y+=.11
+        this.impact.scale.setScalar(.45)
+        this.impact.material.color.setHex(impact==='hit'?0xff6242:0xffcb45)
+        if(impact==='ram'){this.flash('Ram! Hit it again');continue}
+        if(impact!=='hit'){
+          this.points++
+          this.flash(impact==='smash'?'Smash! +1 wreck':'+1 wreck')
+          e.visible=false
+          continue
+        }
+      }else{
+        const gait=Math.sin(this.elapsed*(6+speed*10)+i)
+        e.rotation.set(-.08,Math.atan2(dx,dz),gait*.08,'YXZ')
+        e.children[0].rotation.x=gait*.52
+        e.children[1].rotation.x=-gait*.52
+        if(!this.near(player,e,.175))continue
+      }
+      if(this.elapsed>=this.safeUntil){
         this.health--
         this.safeUntil=this.elapsed+1.15
         this.flash('Hit! −1 health')
-        e.visible=false
+        if(!derby)e.visible=false
       }
     }
   }
-  shoot(player:T.Vector3){
+  shoot(player:T.Vector3,yaw:number){
     if(!this.armed || this.finished || !this.ammo || this.elapsed<this.shotUntil)return
-    let victim:T.Object3D|undefined,best=2.6**2
-    for(const e of this.enemies){
-      if(!e.visible)continue
-      const d=player.distanceToSquared(e.position)
-      if(d<best){victim=e;best=d}
-    }
-    if(!victim){this.flash('No zombie in range');return}
+    const gun=guns[this.gun],shotgun=this.gun===1
     this.ammo--
-    this.points++
-    this.flash('Zombie down')
-    victim.visible=false
-    this.shotUntil=this.elapsed+.16
-    const from=player.clone(),to=victim.position.clone()
-    from.y+=.18
-    to.y+=.14
-    this.beam.visible=true
-    this.beam.position.lerpVectors(from,to,.5)
-    this.beam.scale.z=from.distanceTo(to)
-    this.beam.lookAt(to)
+    this.shotUntil=this.elapsed+gun.cooldown
+    this.traceUntil=this.elapsed+.12
+    const sin=Math.sin(yaw),cos=Math.cos(yaw)
+    const muzzle=player.clone().add(new T.Vector3(.052*cos-.15*sin,.19,-.052*sin-.15*cos))
+    // Test in the robot's local frame. The cone gives a little lateral
+    // tolerance, but a miss still costs a round and travels straight ahead.
+    const hits=this.enemies.filter(e=>{
+      if(!e.visible || Math.abs(e.position.y-player.y)>.3)return false
+      const x=e.position.x-player.x,z=e.position.z-player.z
+      const forward=-x*sin-z*cos,side=x*cos-z*sin
+      if(forward<=0 || x*x+z*z>gun.range**2 || Math.abs(side)>forward*Math.tan(gun.angle)+.035)return false
+      if(this.world){
+        path.origin.copy(muzzle)
+        path.direction.subVectors(e.position,muzzle)
+        path.direction.y+=.14
+        const range=path.direction.length()
+        path.direction.normalize()
+        if(terrain(path,this.world,this.cell,range,0))return false
+      }
+      return true
+    }).sort((a,b)=>a.position.distanceToSquared(player)-b.position.distanceToSquared(player))
+    if(this.gun===0 && hits.length>1)hits.length=1
+    for(const enemy of hits)enemy.visible=false
+    this.points+=hits.length
+    if(hits.length)this.flash(hits.length===1?'Zombie down':hits.length+' zombies down')
+    const count=shotgun?this.beams.length:1
+    for(let i=0;i<count;i++){
+      const angle=yaw+(shotgun?(i-2)*gun.angle/2:0)
+      const to=muzzle.clone().add(new T.Vector3(-Math.sin(angle),0,-Math.cos(angle)).multiplyScalar(gun.range))
+      if(this.gun===0 && hits.length)to.copy(hits[0].position).y+=.14
+      if(this.world){
+        path.origin.copy(muzzle)
+        path.direction.subVectors(to,muzzle).normalize()
+        const wall=terrain(path,this.world,this.cell,muzzle.distanceTo(to),0)
+        if(wall)to.copy(wall)
+      }
+      const beam=this.beams[i]
+      beam.visible=true
+      beam.material.color.setHex(gun.color)
+      beam.position.lerpVectors(muzzle,to,.5)
+      beam.scale.z=muzzle.distanceTo(to)
+      beam.lookAt(to)
+    }
   }
 }

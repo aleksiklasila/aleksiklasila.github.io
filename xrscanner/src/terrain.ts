@@ -27,3 +27,54 @@ export function terrain(ray:T.Ray,map:Map<number,Patch>,cell:number,range:number
   }
   return found?ray.at(distance,new T.Vector3()):undefined
 }
+
+// Only used when the footprint has lost contact. Sample wider rings
+// in one pass so a missing patch under the wheels doesn't look like a pit.
+const rings=[.19,.43,.68]
+const rays=Array.from({length:1+8*rings.length},()=>new T.Ray(new T.Vector3(),new T.Vector3(0,-1,0)))
+const levels=new Float64Array(rays.length)
+export function gapFloor(center:T.Vector3,map:Map<number,Patch>,cell:number){
+  const top=center.y+.075,bottom=center.y-2.5
+  const side=rings[rings.length-1]+8*cell*Math.sqrt(3)
+  levels.fill(-Infinity)
+  for(let i=0;i<rays.length;i++){
+    const r=i===0?0:rings[Math.floor((i-1)/8)],angle=i*Math.PI/4
+    rays[i].origin.set(center.x+r*Math.sin(angle),top,center.z+r*Math.cos(angle))
+  }
+  for(const {positions:v} of map.values()){
+    if(!v.length || Math.abs(v[0]-center.x)>side || Math.abs(v[2]-center.z)>side ||
+      v[1]>top+side || v[1]<bottom-side)continue
+    for(let i=0;i<v.length;i+=9){
+      a.fromArray(v,i);b.fromArray(v,i+3);c.fromArray(v,i+6)
+      const left=Math.min(a.x,b.x,c.x),right=Math.max(a.x,b.x,c.x)
+      const near=Math.min(a.z,b.z,c.z),far=Math.max(a.z,b.z,c.z)
+      if(Math.abs(T.Triangle.getNormal(a,b,c,normal).y)<groundNormal)continue
+      for(let j=0;j<rays.length;j++){
+        const ray=rays[j],{x,z}=ray.origin
+        if(x<left || x>right || z<near || z>far)continue
+        if(ray.intersectTriangle(a,b,c,false,p) && p.y>bottom && p.y>levels[j])levels[j]=p.y
+      }
+    }
+  }
+  // Require agreement in several directions. A single speck below a
+  // hole isn't a landing, and the table behind us can't outweigh a floor.
+  let same:number|undefined,lower:number|undefined
+  for(const y of levels){
+    if(!Number.isFinite(y))continue
+    let directions=0,count=0,sum=0,close=false
+    for(let j=0;j<levels.length;j++){
+      if(Math.abs(levels[j]-y)>.065)continue
+      if(j<=8)close=true
+      if(j)directions|=1<<(j%8)
+      sum+=levels[j]
+      count++
+    }
+    const across=(directions & (directions>>4))!==0
+    if(count<3 || (!close && !across) || (directions & (directions-1))===0)continue
+    const level=sum/count
+    if(level<center.y-.13){
+      if(lower===undefined || level>lower)lower=level
+    }else if(across || Math.abs(level-center.y)<.075)same=level
+  }
+  return lower??same
+}

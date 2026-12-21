@@ -178,18 +178,18 @@ output{color:#e6edef;font-family:var(--mono)}
 #drive .sticks .held{border-color:var(--mint)}
 #drive .sticks button.held .knob{background:var(--mint);border-color:#dcfff5;color:#09221b;transition:none}
 .pedals{display:grid;grid-template-columns:repeat(2,clamp(54px,21cqw,86px));grid-template-rows:auto clamp(76px,24cqw,100px);gap:clamp(4px,1.8cqw,14px)}
-#drive .pedals button:nth-child(-n+3){height:clamp(46px,6cqh,52px);border-radius:16px;flex-direction:column;gap:1px;font-weight:700;font-size:11px}
+#drive[data-ride=crawler] :is([data-drive=jump],[data-drive=boost]){height:clamp(46px,6cqh,52px);border-radius:16px;flex-direction:column;gap:1px;font-weight:700;font-size:11px}
 #drive [data-drive=jump]{color:#9be0ff;border-color:#76ccff;background:#0d2a44e6}
 #drive [data-drive=boost]{color:#ffd88a;border-color:#ffbe50;background:#452b0ee6}
 #drive [data-drive=shoot]{color:#ffebbb;border-color:#ffbe50;background:#8f4315ed}
 #drive .pedals svg{width:32px;height:32px;stroke-width:2.5}
-#drive .pedals button:nth-child(-n+3) svg{width:20px;height:20px}
+#drive[data-ride=crawler] :is([data-drive=jump],[data-drive=boost]) svg{width:20px;height:20px}
 #drive [data-drive=brake],#drive [data-drive=gas]{border-radius:18px;flex-direction:column;gap:4px;font-size:11px;font-weight:700;text-transform:uppercase}
 #drive [data-drive=brake]{height:100%;color:#ffb5a8;background:#3b1715da;border-color:#ff8475}
 #drive [data-drive=gas]{height:100%;color:var(--mint);background:#0b3028dd;border-color:var(--mint)}
 #drive .pedals .held{color:#10221f;background:var(--mint);transform:translateY(3px)}
 #drive [data-drive=brake].held{background:#ff8979}
-#drive :is([data-drive=boost],[data-drive=shoot]).held{background:#ffcb60}
+#drive [data-drive=boost].held,#drive [data-drive=shoot]:active:enabled{color:#10221f;background:#ffcb60}
 #drive [data-drive=jump].held{background:#9be0ff}
 .driveActions{display:grid;justify-items:end;gap:6px}
 #drive #switchRide{padding:0 10px;font-size:12px;gap:5px;border-radius:16px;background:#112023e8}
@@ -197,8 +197,10 @@ output{color:#e6edef;font-family:var(--mono)}
 #drive[data-ride=robot] :is([data-drive=steer],[data-drive=air]),
 #drive[data-ride=robot] .pedals button:not([data-drive=jump],[data-drive=shoot]){display:none}
 #drive [data-drive=move]{width:clamp(112px,36cqw,136px);aspect-ratio:1;font-size:11px}
-#drive[data-ride=robot] .pedals{display:flex;flex-direction:column-reverse}
-#drive[data-ride=robot] [data-drive=jump],#drive[data-ride=robot] [data-drive=shoot]{width:86px;height:86px;border-radius:50%}
+#drive[data-ride=robot] .pedals{display:flex;flex-direction:column-reverse;gap:12px}
+#drive[data-ride=robot] .pedals button{width:clamp(106px,31cqw,128px);height:clamp(72px,50cqh - 85px,108px);
+  flex-direction:column;gap:4px;border-radius:24px;font-size:14px;font-weight:700}
+#gunName{font-weight:550;font-size:11px}
 .drivePopup{position:absolute;inset:0;display:grid;place-items:center;background:#02060866;z-index:2;touch-action:pan-y}
 .drivePopup>div{background:#10181bfa;border:1px solid #485558;border-radius:20px;padding:8px 14px 14px;
   width:min(94%,380px);max-height:96%;overflow:auto;box-shadow:0 8px 32px #0005}
@@ -245,8 +247,11 @@ output{color:#e6edef;font-family:var(--mono)}
   .pedals{grid-template-rows:auto 68px}
   .drivePads{padding-bottom:0}
   #driveHint{top:0;right:144px;width:220px}
-  #drive[data-ride=robot] .pedals button{height:64px;width:68px}
   #roundNotice{left:50%;translate:-50% 0}
+}
+@container(min-width:480px) and (max-height:380px){
+  #drive[data-ride=robot] .driveActions{display:flex;align-items:flex-start;gap:12px}
+  #drive[data-ride=robot] .pedals button{height:clamp(72px,50cqh - 58px,108px)}
 }
 @container(min-width:560px) and (max-height:500px){
   #rideMenu>div{width:min(96%,680px);display:grid;grid-template-columns:1fr 1.15fr;column-gap:14px}

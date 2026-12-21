@@ -276,7 +276,8 @@ test('game menu starts, pauses, retries and clears rounds while keeping the scan
   assert.equal(el('shoot').hidden,false)
   buttons[7].onpointerdown({preventDefault(){}})
   frame(40100)
-  assert.equal(el('shootLabel').textContent,'Shoot · 5')
+  assert.equal(el('shootLabel').textContent,'Shoot · 7')
+  assert.equal(el('gunName').textContent,'Pistol')
   click('switchRide')
   choose('mode',0)
   click('startRound')
@@ -473,6 +474,48 @@ test('driving or jumping off a table falls onto the scanned floor, even on slow 
     assert.ok(root.position.z<-.9 && Math.abs(root.position.y+height)<.001)
     assert.ok(Math.abs(drive.position()[1]+height)<.001)
   }
+})
+
+test('both rides stay on a broken floor, including on landing, until a lower level is measured',()=>{
+  for(const kind of ['crawler','robot']){
+    const {drive,scene,view,buttons,map}=driveFixture(kind)
+    drive.setActive(true)
+    drive.frame(0,view,map,.02,false)
+    const root=scene.children[0]
+    // Leave a 64 cm square gap around the player.
+    const broken=new Map([...map].filter(([,p])=>Math.max(Math.abs(p.positions[0]+.08),Math.abs(p.positions[2]+.08))>.32))
+    for(let i=1;i<=80;i++){
+      if(i===28)buttons[4].onpointerdown({pointerId:1,preventDefault(){}})
+      drive.frame(i*16,view,broken,.02,false)
+      assert.ok(root.position.y>=-.001)
+    }
+    assert.ok(Math.abs(root.position.y)<.001)
+    for(const [id,p] of map){
+      if(broken.has(id))continue
+      const positions=p.positions.slice()
+      for(let j=1;j<positions.length;j+=3)positions[j]=-.76
+      broken.set(id,{positions})
+    }
+    for(let i=81;i<=130;i++)drive.frame(i*16,view,broken,.02,false)
+    assert.ok(Math.abs(root.position.y+.76)<.002)
+  }
+})
+
+test('a crawler dropping from a table lands even over a hole in the lower scan',()=>{
+  const {drive,scene,view,buttons,map}=driveFixture()
+  for(const [id,{positions:p}] of [...map]){
+    if(p[2]>-.33)map.set(id+1000,{positions:p.slice()})
+    if(Math.abs(p[0]+.08)<.32 && Math.abs(p[2]+.08+.64)<.32)map.delete(id)
+    else for(let j=1;j<p.length;j+=3)p[j]=-.76
+  }
+  drive.setActive(true)
+  drive.frame(0,view,map,.02,false)
+  buttons[1].onpointerdown({pointerId:1,preventDefault(){}})
+  for(let i=1;i<=100;i++){
+    drive.frame(i*16,view,map,.02,false)
+    assert.ok(scene.children[0].position.y>=-.761,'never tunnels through the gap')
+  }
+  assert.ok(Math.abs(scene.children[0].position.y+.76)<.002)
 })
 
 test('a brief scan dropout is tolerated but missing terrain cannot support either ride indefinitely',()=>{

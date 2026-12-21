@@ -3,7 +3,7 @@ import type {Patch} from './fusion.ts'
 import {axle,Chassis,crawlerNormal,groundNormal,rides,type Ride} from './chassis.ts'
 import {PlayMenu} from './play.ts'
 import {makeRide} from './rides.ts'
-import {terrain} from './terrain.ts'
+import {gapFloor,terrain} from './terrain.ts'
 
 const gravity=9.81
 const jumpSpeed=Math.sqrt(2*gravity*.34)
@@ -189,7 +189,7 @@ export class TrailDrive {
         if(this.play.openPopup || button.classList.contains('held'))return
         if(!this.hint.hidden)this.showDetails(false)
         if(button.dataset.drive==='shoot'){
-          if(this.car.root.visible && this.status.dataset.state!=='lost')this.play.round?.shoot(this.car.root.position)
+          if(this.car.root.visible && this.status.dataset.state!=='lost')this.play.round?.shoot(this.car.root.position,this.yaw)
           return
         }
         button.setPointerCapture(e.pointerId)
@@ -313,11 +313,15 @@ export class TrailDrive {
       this.lastContact=time
       this.supported.copy(center)
     }else if(time-this.lastContact>=90 || center.distanceToSquared(this.supported)>.06**2){
-      // Bridge only brief holes in the scan, never an indefinite shelf.
-      this.airborne=true
-      this.verticalSpeed=0
-      this.indicate('falling')
-      return
+      // A local hole can last indefinitely. Keep the last measured height
+      // only while the surrounding scan still supports it.
+      const floor=gapFloor(center,map,cell)
+      if(floor===undefined || floor<center.y-.13){
+        this.airborne=true
+        this.verticalSpeed=0
+        this.indicate('falling')
+        return
+      }
     }
     this.pitch=ground?.pitch??0
     this.roll=ground?.roll??0
@@ -359,7 +363,7 @@ export class TrailDrive {
         case 'move':mx=key.x;my=key.y;break
         case 'gas':gas=true;break
         case 'brake':brake=true;break
-        case 'boost':boost=!this.play.round?.armed;break
+        case 'boost':boost=true;break
         case 'air':roll=-key.x;flip=key.y;break
       }
     }
@@ -386,8 +390,12 @@ export class TrailDrive {
       this.verticalSpeed-=gravity*dt
       const probe=this.landingProbe.copy(this.anchor)
       probe.y=this.rideY
-      const ground=dy<0?this.ground(probe,map,cell,-dy):undefined
+      let ground=dy<0?this.ground(probe,map,cell,-dy):undefined
       this.rideY+=dy
+      if(!ground && dy<0 && this.rideY<=this.supported.y+.075){
+        const y=gapFloor(probe,map,cell)
+        if(y!==undefined)ground={y,pitch:0,roll:0}
+      }
       // Keep the rolling scan focused on the launch surface until we fall below it.
       this.anchor.y=Math.min(this.anchor.y,this.rideY)
       if(ground && ground.y>=this.rideY && ground.y<=probe.y+.025){
@@ -421,8 +429,9 @@ export class TrailDrive {
     const bank=level?0:this.roll
     root.rotation.set(T.MathUtils.damp(root.rotation.x,pitch,16,dt),this.yaw,
       T.MathUtils.damp(root.rotation.z,bank,16,dt),'YXZ')
-    this.car.animate(dt,v.length(),this.airborne)
-    this.play.frame(time,view,root.position,this.anchor,map,cell)
+    this.play.frame(time,view,root.position,this.anchor,map,cell,{velocity:v,boost,descending:dy<0})
+    const round=this.play.round
+    this.car.animate(dt,v.length(),this.airborne,round?.armed?round.gun:-1)
     for(const hub of wheels){
       hub.rotation.y=hub.position.z<0?this.steer:0
       hub.children[0].rotation.x=this.angle

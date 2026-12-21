@@ -46,39 +46,118 @@ test('trial waits for a measured target, awards one point per ring and excludes 
   }
 })
 
-test('robot ammo, one-shot crawler pickup, cooldown and retry use independent round state',()=>{
+test('time trial prefers new terrain over returning along the route',()=>{
   const game=new Round(),p=new Vector3(),world=floor()
-  const frame=t=>game.update(t,p,p,world,.02)
+  game.start('trial','crawler',60)
+  for(let i=0;i<5;i++){
+    p.x=-1.6+i*.32
+    game.update(i*100,p,p,world,.02)
+    game.target.position.set(0,0,-1.7)
+  }
+  game.target.position.copy(p)
+  game.update(600,p,p,world,.02)
+  assert.ok(game.target.visible)
+  for(let x=-1.6;x<=-.32;x+=.32)assert.ok(game.target.position.distanceTo(new Vector3(x,0,0))>1)
+  game.resetTerrain()
+  assert.equal(game.trail.length,0)
+})
+
+test('shooting follows robot yaw, spends ammo on misses and hits only the first target with a pistol',()=>{
+  const game=new Round(),p=new Vector3(),world=floor()
   game.start('survival','robot',60)
-  frame(0)
-  assert.ok(game.supplies.visible)
-  const first=game.enemies.find(e=>e.visible)
-  assert.ok(first)
-  p.copy(game.supplies.position)
-  frame(60)
-  assert.equal(game.ammo,11)
-  const close=game.enemies.find(e=>!e.visible)
-  close.visible=true
-  close.position.copy(p).add(new Vector3(.2,0,0))
-  game.shoot(p)
-  assert.ok(!close.visible && first.visible)
-  game.shoot(p)
-  assert.equal(game.points,1)
-  assert.equal(game.ammo,10)
-  p.setScalar(0)
-  game.start('survival','crawler',60)
-  frame(80)
-  assert.equal(game.armed,false)
-  p.copy(game.supplies.position)
-  frame(100)
-  assert.equal(game.armed,true)
-  game.shoot(p)
-  assert.equal(game.points,1)
-  assert.equal(game.armed,false)
-  assert.equal(game.ammo,0)
-  game.start('survival','robot',60)
+  game.update(0,p,p,world,.02)
+  const [back,front,far]=game.enemies
+  back.position.set(0,0,.4)
+  front.position.set(.03,0,-1)
+  far.position.set(0,0,-1.5)
+  front.visible=far.visible=true
+  game.shoot(p,0)
+  assert.ok(back.visible && !front.visible && far.visible)
+  game.shoot(p,0)
+  assert.equal(game.ammo,7,'cooldown')
+  game.update(300,p,p,world,.02)
+  game.shoot(p,Math.PI/2)
   assert.equal(game.ammo,6)
-  assert.ok(game.root.children.every(o=>!o.visible))
+  assert.ok(back.visible && far.visible)
+  game.update(600,p,p,world,.02)
+  game.shoot(p,Math.PI)
+  assert.ok(!back.visible && far.visible)
+  assert.equal(game.points,2)
+})
+
+test('weapon pickups provide a short spread and then a long piercing shot',()=>{
+  const game=new Round(),p=new Vector3(),world=floor()
+  game.start('survival','robot',60)
+  const frame=t=>game.update(t,p,p,world,.02)
+  frame(0)
+  game.supplies.position.copy(p)
+  frame(60)
+  assert.equal(game.gun,1)
+  assert.equal(game.ammo,4)
+  const [a,b,c]=game.enemies
+  b.visible=c.visible=true
+  a.position.set(-.3,0,-1)
+  b.position.set(.3,0,-1)
+  c.position.set(0,0,-2)
+  game.shoot(p,0)
+  assert.ok(!a.visible && !b.visible && c.visible)
+  frame(3600)
+  game.supplies.position.copy(p)
+  frame(3720)
+  assert.equal(game.gun,2)
+  assert.equal(game.ammo,6)
+  a.visible=b.visible=true
+  a.position.set(0,0,-1)
+  b.position.set(.45,0,-1)
+  game.shoot(p,0)
+  assert.ok(!a.visible && b.visible && !c.visible)
+  assert.equal(game.points,4)
+})
+
+test('a scanned wall blocks a shot even in the aim cone',()=>{
+  const game=new Round(),p=new Vector3(),world=floor()
+  game.start('survival','robot',60)
+  game.update(0,p,p,world,.02)
+  const e=game.enemies[0]
+  e.position.set(0,0,-1)
+  world.set(-1,{positions:Float32Array.from([-.1,.1,-.5,.1,.1,-.5,0,.3,-.5])})
+  game.shoot(p,0)
+  assert.ok(e.visible)
+})
+
+test('zombie derby rewards rams, boosted hits and jump landings, while enemy hits cost health',()=>{
+  for(const [speed,boost,landing] of [[0,false,false],[.72,false,false],[1.3,true,false],[0,false,true]]){
+    const game=new Round(),p=new Vector3(),world=floor()
+    game.start('survival','crawler',60)
+    const motion={velocity:new Vector3(0,0,-speed),boost,descending:landing}
+    const frame=t=>game.update(t,p,p,world,.02,motion)
+    frame(0)
+    assert.ok(!game.armed && !game.supplies.visible)
+    const enemy=game.enemies[0]
+    assert.ok(enemy.visible && game.cars.includes(enemy))
+    enemy.position.set(0,0,-.24)
+    if(landing)p.y=.14
+    frame(40)
+    if(boost || landing){
+      assert.ok(!enemy.visible)
+      assert.equal(game.points,1)
+    }else if(speed){
+      assert.equal(game.points,0)
+      assert.ok(enemy.visible)
+      for(let t=80;t<=840;t+=40)frame(t)
+      enemy.position.set(0,0,-.24)
+      motion.velocity.set(0,0,-.72)
+      frame(880)
+      assert.equal(game.points,1)
+    }else{
+      assert.equal(game.health,2)
+      frame(80)
+      assert.ok(game.medkit.visible)
+      game.medkit.position.copy(p)
+      frame(120)
+    }
+    assert.equal(game.health,3)
+  }
 })
 
 test('zombies climb a scanned ledge before reaching a player on top',()=>{

@@ -2,6 +2,8 @@ import type {Scene,Vector3} from 'three'
 import type {Patch} from './fusion.ts'
 import type {Ride} from './chassis.ts'
 import {Round,type Mode} from './round.ts'
+import {guns} from './pieces.ts'
+import type {Motion} from './derby.ts'
 
 function clock(seconds:number){
   return Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')
@@ -119,9 +121,9 @@ export class PlayMenu {
     }
     this.el('roundLimits').hidden=this.mode!=='trial'
     const help=this.mode==='free'?'Explore the scan at your own pace.':
-      this.mode==='trial'?'Follow the arrow to each gold ring. Collect as many as you can before time runs out.':
-      'Survive with three lives. Tap Shoot to hit the nearest zombie. Green boxes heal. '+
-        (this.chosen==='crawler'?'Gold boxes trade Boost for one shot.':'Gold boxes give five shots.')
+      this.mode==='trial'?'Follow the arrow to gold rings. Scan ahead to open new routes.':
+      this.chosen==='crawler'?'Wreck zombie cars. Ram twice, boost into them or land on top. Green boxes repair you.':
+      'Move to aim, then tap Shoot. Collect guns for spread or piercing shots. Green boxes heal.'
     this.text('modeInfo',help)
     this.text('startRound',this.sameGame()?'Resume':this.mode==='free'?'Play free roam':this.round?'Start new round':'Start')
   }
@@ -153,10 +155,10 @@ export class PlayMenu {
     this.chosen=r.ride
     this.mode=r.mode
     this.limit=r.limit
-    this.text('roundTitle',resigned?'Round resigned':r.mode==='trial'?'Time’s up':'Overrun')
+    this.text('roundTitle',resigned?'Round resigned':r.mode==='trial'?'Time’s up':r.armed?'Overrun':'Wrecked')
     const score=r.points+(r.points===1?' point':' points')
     this.text('roundSummary',r.mode==='trial'?score+' in '+clock(Math.floor(r.elapsed)):
-      'Survived '+clock(Math.floor(r.elapsed))+' · '+r.points+(r.points===1?' zombie':' zombies'))
+      'Survived '+clock(Math.floor(r.elapsed))+' · '+r.points+(r.armed?' zombie':' wreck')+(r.points===1?'':'s'))
     this.open('roundResult','switchRide','retryRound')
   }
   private weapon(){
@@ -167,13 +169,14 @@ export class PlayMenu {
     if(r?.armed){
       if(shoot.disabled!==!r.ammo)shoot.disabled=!r.ammo
       this.text('shootLabel',r.ammo?'Shoot · '+r.ammo:'Empty')
+      this.text('gunName',guns[r.gun].name)
     }
   }
   private hud(r:Round){
     const trial=r.mode==='trial'
     const seconds=trial?Math.ceil(r.limit-r.elapsed):Math.floor(r.elapsed)
     this.text('roundClock',clock(seconds))
-    this.text('roundScore',trial?r.points+(r.points===1?' pt':' pts'):'♥ '+r.health+' · '+r.points+' down')
+    this.text('roundScore',trial?r.points+(r.points===1?' pt':' pts'):'♥ '+r.health+' · '+r.points+(r.armed?' down':r.points===1?' wreck':' wrecks'))
     const hud=this.el('roundHud')
     hud.classList.toggle('urgent',trial && seconds<=10)
     hud.classList.toggle('hurt',r.hurt)
@@ -182,10 +185,10 @@ export class PlayMenu {
     this.text('roundNotice',r.message)
     this.weapon()
   }
-  frame(time:number,view:XRView,player:Vector3,base:Vector3,map:Map<number,Patch>,cell:number){
+  frame(time:number,view:XRView,player:Vector3,base:Vector3,map:Map<number,Patch>,cell:number,motion:Motion){
     const r=this.round
     if(!r)return
-    r.update(time,player,base,map,cell)
+    r.update(time,player,base,map,cell,motion)
     this.hud(r)
     if(r.finished){this.finish(false);return}
     if(r.target.visible){

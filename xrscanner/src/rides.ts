@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {axle,rides,type Ride} from './chassis.ts'
+import {guns,weapon} from './pieces.ts'
 
 // Toy dimensions in XR meters. Local forward is -Z.
 export function makeRide(kind:Ride){
@@ -29,7 +30,7 @@ export function makeRide(kind:Ride){
   body.position.y=-center
   root.add(pivot)
   pivot.add(body)
-  let animate=(_dt:number,_speed:number,_jumping:boolean)=>{}
+  let animate=(_dt:number,_speed:number,_jumping:boolean,_gun=-1)=>{}
 
   if(kind==='robot'){
     // Helmet, visor, backpack and hinged limbs.
@@ -59,16 +60,24 @@ export function makeRide(kind:Ride){
       body.add(leg,arm)
       legs.push(leg);arms.push(arm)
     }
+    const weapons=guns.map((_,i)=>weapon(i))
+    for(const gun of weapons){
+      gun.position.set(0,-.091,-.012)
+      gun.rotation.x=-Math.PI/2
+      gun.visible=false
+      arms[1].add(gun)
+    }
     let stride=0
-    animate=(dt,speed,jumping)=>{
+    animate=(dt,speed,jumping,gun=-1)=>{
       stride+=dt*speed*19
       const swing=Math.sin(stride)*Math.min(.78,speed)
       body.position.y=-center+(jumping?0:Math.abs(swing)*.014)
       for(let i=0;i<2;i++){
         const side=i===0?1:-1
         legs[i].rotation.x=side*(jumping?.36:swing)
-        arms[i].rotation.x=jumping?2.45:-side*swing
+        arms[i].rotation.x=gun>=0 && i===1?Math.PI/2:jumping?2.45:-side*swing
       }
+      for(let i=0;i<weapons.length;i++)weapons[i].visible=i===gun
     }
     return {root,pivot,wheels,animate}
   }

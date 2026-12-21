@@ -32,8 +32,10 @@ Standalone Game automatically starts fresh terrain after tracking loss. The sele
 
 Tap **Game menu** above the pedals. Pick a ride at the top, then choose a game. **Free roam** is the default and keeps **Recenter** available.
 
-- **Time trial** gives you 30, 60, 120 or 240 seconds. Follow the arrow and distance to a gold ring. Each ring scores one point and places another on nearby scanned ground.
-- **Zombie survival** counts up until you run out of health. Zombies climb ledges and get faster and more frequent. You have three hearts. Green boxes restore one heart. Tap **Shoot** to hit the nearest zombie within 2.6 m. The robot starts with six shots and gets five more per gold box. Each gold box gives the crawler one shot in place of **Boost**, which returns after firing.
+- **Time trial** gives you 30, 60, 120 or 240 seconds. Follow the arrow and distance to a gold ring. Each ring scores one point. New rings favor scanned ground away from your previous route and near the edge of the scan. Look ahead as you move to open new routes.
+- **Zombie survival** counts up until you lose your three hearts. Green boxes restore one heart. Enemies get faster and more frequent as the round goes on.
+  - **Scout bot** aims in the direction it faces. Move to turn, then tap **Shoot**. Misses cost ammo and scanned walls block shots. Start with an eight-shot pistol. Weapon boxes cycle through a short-range shotgun with four spread shots, a six-shot railgun that can pierce a line of zombies, and a fresh pistol.
+  - **Rock crawler** takes on zombie drivers in a demolition derby. Ram a rival twice to wreck it, or use one fast boosted hit or a jump landing. A rival that catches you stopped or hits your flank can cost you a heart. Each wreck scores one point.
 
 Scan a stretch of ground around your ride. The clock starts when the first ring or zombie appears. Opening the game menu or settings pauses the round. **Resign** replaces **Recenter** during a round. After resigning or finishing, **Retry** places the same ride at the reticle with a fresh clock and score. **Game menu** lets you change modes.
 
@@ -48,7 +50,7 @@ Use the **upper stick** during a jump. Push left or right for a barrel roll, up 
 
 The front and rear tires resist sideways sliding. A rounded chassis collides with the scanned triangles, so an angled impact can turn the vehicle and let it slide along an obstacle. Surfaces missing from the scan cannot block the vehicle.
 
-The crawler checks the leading edges of its tires as well as the ground under its axles. Separate axle heights let it tilt onto a ledge. Both rides bridge brief scan gaps, then fall under gravity until they hit scanned ground. Scan the floor below a ledge before driving off it. After an 8 m fall without a landing, placement restarts at the reticle.
+The crawler checks the leading edges of its tires as well as the ground under its axles. Separate axle heights let it tilt onto a ledge. If the wheels or feet lose contact, nearby triangles at the same height can support the ride across a hole. Evidence of a lower surface lets the ride fall and land even if that surface has small gaps. The estimate affects gameplay only. Scan the floor below a ledge before driving off it. After an 8 m fall without a landing, placement restarts at the reticle.
 
 Open **Settings** to the left of **Recenter**. **Share app link** shares the page URL and keeps your scan local. **Debug triangles** shows the terrain without changing the regular scan overlay preference. **Occlusion** hides parts of either ride behind scanned surfaces, even when the triangles are invisible. Both toggles start off and leave collision behavior unchanged.
 

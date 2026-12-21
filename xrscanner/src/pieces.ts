@@ -48,9 +48,67 @@ export function zombie(){
   return body
 }
 
-export function crate(medical:boolean){
+// Open cockpit, exposed wheels and a striped ram. Local +Z is the nose.
+export function zombieCar(){
   const {box,bake}=blocks()
-  const paint=medical?0x00b890:0xffae22,trim=0x172333,mark=medical?0xffffff:trim
+  const body=0xa42963,trim=0x251d31,steel=0xa5adbc
+  box(trim,0,.072,0,.18,.048,.29)
+  box(body,0,.106,.007,.176,.045,.244)
+  box(body,0,.135,.078,.147,.024,.094)
+  box(steel,0,.075,.153,.245,.042,.024)
+  box(trim,0,.106,.135,.083,.027,.014)
+  for(let i=-3;i<=3;i++)box(trim,i*.033,.075,.166,.014,.042,.003)
+  for(const s of [-1,1]){
+    box(0xffcc48,.061*s,.111,.134,.03,.021,.012)
+    box(0xff4a27,.057*s,.103,-.119,.042,.023,.014)
+    box(steel,.073*s,.157,-.08,.014,.077,.014)
+    box(trim,.06*s,.135,.008,.013,.013,.092)
+  }
+  box(trim,0,.196,-.08,.168,.013,.018)
+  const chassis=bake()
+  const driver=zombie()
+  driver.position.set(0,.026,-.036)
+  chassis.add(driver)
+  // Both wheels on an axle share one mesh.
+  const tire=new T.CylinderGeometry(.056,.056,.05,12).rotateZ(Math.PI/2)
+  const rubber=new T.MeshStandardMaterial({color:0x24222d,flatShading:true})
+  const wheel=new T.Mesh(mergeGeometries([tire.clone().translate(-.109,0,0),tire.translate(.109,0,0)]),rubber)
+  for(const s of [-1,1])box(steel,.136*s,0,0,.005,.017,.061)
+  wheel.add(bake())
+  for(const z of [-.094,.094]){
+    const axle=wheel.clone()
+    axle.position.set(0,.056,z)
+    chassis.add(axle)
+  }
+  return chassis
+}
+
+export const guns=[
+  {name:'Pistol',color:0xffae22,ammo:8,range:2.6,angle:.16,cooldown:.24},
+  {name:'Shotgun',color:0xff6242,ammo:4,range:1.55,angle:.4,cooldown:.55},
+  {name:'Railgun',color:0x55dbff,ammo:6,range:3.8,angle:.09,cooldown:.4}
+]
+
+// Held in the robot's right hand, local forward -Z.
+export function weapon(index:number){
+  const {box,bake}=blocks()
+  const color=guns[index].color,steel=0x283444
+  box(steel,0,-.013,0,.021,.045,.022)
+  box(color,0,.008,-.019,.034,.031,.069)
+  if(index===1){
+    for(const s of [-1,1])box(steel,s*.013,.008,-.077,.023,.025,.073)
+    box(color,0,-.008,-.067,.044,.014,.032)
+  }else if(index===2){
+    box(steel,0,.008,-.088,.025,.022,.113)
+    for(const s of [-1,1])box(color,.014*s,.01,-.081,.007,.012,.09)
+    box(steel,0,.031,-.018,.017,.016,.045)
+  }else box(steel,0,.008,-.056,.023,.02,.023)
+  return bake()
+}
+
+export function crate(medical:boolean,paint=medical?0x00b890:0xffae22){
+  const {box,bake}=blocks()
+  const trim=0x172333,mark=medical?0xffffff:trim
   box(trim,0,.047,0,.136,.094,.113)
   box(paint,0,.048,0,.122,.069,.118)
   box(paint,0,.096,0,.141,.014,.12)
@@ -85,4 +143,14 @@ export function tracer(){
   const beam=new T.Mesh(new T.BoxGeometry(.012,.012,1),new T.MeshBasicMaterial({color:0xffed86}))
   beam.visible=false
   return beam
+}
+
+export function sparks(){
+  const rays=[]
+  for(let i=0;i<12;i++){
+    const length=i%2?.055:.085
+    rays.push(new T.BoxGeometry(.012,.012,length).translate(0,0,.09)
+      .rotateX(-.2-(i%3)*.35).rotateY(i*Math.PI/6))
+  }
+  return new T.Mesh(mergeGeometries(rays),new T.MeshBasicMaterial({color:0xffcb45}))
 }
