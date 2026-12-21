@@ -4,6 +4,7 @@ import {axle,Chassis,crawlerNormal,groundNormal,rides,type Ride} from './chassis
 import {PlayMenu} from './play.ts'
 import {makeRide} from './rides.ts'
 import {gapFloor,terrain} from './terrain.ts'
+import type {GameView} from './games.ts'
 
 const gravity=9.81
 const jumpSpeed=Math.sqrt(2*gravity*.34)
@@ -115,7 +116,7 @@ function crawlerGround(h:Float64Array,plane:ReturnType<typeof groundPlane>){
 const messages={
   placing:'Point at a flat surface and move slowly to place your selection.',
   ready:'Steer with the lower stick. In the air, push the upper stick sideways to roll or up and down to flip.',
-  falling:'No ground detected. Scan below to find a landing.',
+  edge:'Scan more ground ahead or move back onto the scanned area.',
   lost:'Waiting for tracking to resume.'
 }
 
@@ -156,6 +157,10 @@ export class TrailDrive {
   private angle=0
   private airborne=false
   private verticalSpeed=0
+  private landingY=0
+  private edge=false
+  private pendingDrop?:number
+  private dropSince=0
   private landingProbe=new T.Vector3()
   private rideY=0
   private pitch=0
@@ -200,6 +205,8 @@ export class TrailDrive {
         if(button.dataset.drive==='jump' && this.car.root.visible && !this.airborne){
           this.airborne=true
           this.verticalSpeed=jumpSpeed
+          this.landingY=this.anchor.y
+          this.pendingDrop=undefined
         }
       }
       if(knob)button.onpointermove=e=>{
@@ -213,7 +220,7 @@ export class TrailDrive {
         this.unpress(key)
       }
     }
-    window.addEventListener('blur',()=>this.release())
+    window.addEventListener('blur',()=>this.releaseTouches())
   }
   select(kind:Ride){
     if(this.chassis.kind!==kind){
@@ -265,8 +272,9 @@ export class TrailDrive {
   }
   trackingLost(){
     this.play.round?.pause()
-    // Keep pointer capture so a pedal still held works on recovery.
-    this.stopMotion()
+    // Freeze a jump in place. Cancelling its arc here would pull the ride
+    // straight back to the launch height as soon as tracking returns.
+    if(!this.airborne)this.stopMotion()
     this.indicate('lost')
   }
   private releaseTouches(){
@@ -290,6 +298,8 @@ export class TrailDrive {
     this.play.round?.resetTerrain()
     this.stopMotion()
     this.pitch=this.roll=0
+    this.edge=false
+    this.pendingDrop=undefined
     this.next=this.last=0
     this.car.root.visible=false
     this.showDetails(false)
@@ -307,33 +317,69 @@ export class TrailDrive {
   }
   private surface(center:T.Vector3,map:Map<number,Patch>,cell:number,time:number){
     const ground=this.ground(center,map,cell)
-    if(ground){
+    if(ground && ground.y>=center.y-.13){
       const travel=this.chassis.kind==='crawler'?.105:.042
-      center.y+=clamp(ground.y-center.y,-travel,travel)
-      this.lastContact=time
-      this.supported.copy(center)
-    }else if(time-this.lastContact>=90 || center.distanceToSquared(this.supported)>.06**2){
-      // A local hole can last indefinitely. Keep the last measured height
-      // only while the surrounding scan still supports it.
-      const floor=gapFloor(center,map,cell)
-      if(floor===undefined || floor<center.y-.13){
+      const change=ground.y-center.y
+      // Ignore millimeter-scale changes to the mesh under a stationary ride.
+      if(Math.abs(change)>.006 || this.chassis.velocity.lengthSq()>.0025){
+        center.y+=clamp(change,-travel,travel)
+      }
+    }else{
+      const floor=ground?.y??gapFloor(center,map,cell)
+      if(floor===undefined){
+        // Unknown space isn't evidence of a drop. Allow a short approach
+        // to the scan boundary without advancing the support reference.
+        this.edge=true
+        this.pendingDrop=undefined
+        if(time-this.lastContact>180)this.indicate('edge')
+        return
+      }
+      if(floor<center.y-.13){
+        // A single replacement patch can briefly expose a lower layer.
+        // Confirm the landing height on the next independent probe.
+        if(this.pendingDrop===undefined || Math.abs(floor-this.pendingDrop)>.1){
+          this.pendingDrop=floor
+          this.dropSince=time
+          return
+        }
+        // At rest wait through a mesh refresh before trusting a sudden pit.
+        if(this.chassis.velocity.lengthSq()<.0025 && time-this.dropSince<240)return
+        this.landingY=floor
+        this.pendingDrop=undefined
+        this.edge=false
         this.airborne=true
         this.verticalSpeed=0
-        this.indicate('falling')
         return
       }
     }
+    this.pendingDrop=undefined
+    this.edge=false
+    this.lastContact=time
+    this.supported.copy(center)
     this.pitch=ground?.pitch??0
     this.roll=ground?.roll??0
     this.indicate('ready')
   }
-  frame(time:number,view:XRView,map:Map<number,Patch>,cell:number,lost:boolean){
+  private limitEdgeSpeed(){
+    // Ease to a stop within one vehicle length of the last support. Preserve
+    // motion back toward the scan and along its edge, even with input held.
+    const x=this.anchor.x-this.supported.x,z=this.anchor.z-this.supported.z
+    const distance=Math.hypot(x,z)
+    if(distance<1e-5)return
+    const v=this.chassis.velocity
+    const outward=(x*v.x+z*v.z)/distance
+    const excess=outward-Math.max(0,.3-distance)*10
+    if(excess>0){
+      v.x-=excess*x/distance
+      v.z-=excess*z/distance
+    }
+  }
+  frame(time:number,view:GameView,map:Map<number,Patch>,cell:number){
     const {root,wheels,pivot}=this.car
     const {kind}=this.chassis
     const robot=kind==='robot',crawler=kind==='crawler'
     const dt=clamp((time-this.last)/1000,0,.06)
     this.last=time
-    if(lost){this.trackingLost();return}
     if(this.play.openPopup && this.play.round)return
     if(!root.visible){
       if(time<this.next)return
@@ -381,6 +427,7 @@ export class TrailDrive {
     const q=pivot.quaternion
     // The nose or tail can touch down first during a flip.
     const clearance=this.chassis.orient(q)
+    if(this.edge && map.size)this.limitEdgeSpeed()
     this.chassis.move(this.anchor,this.yaw,turn,root.position.y,this.rideY+dy+clearance,dt,map)
     this.yaw+=turn
     const v=this.chassis.velocity
@@ -392,28 +439,33 @@ export class TrailDrive {
       probe.y=this.rideY
       let ground=dy<0?this.ground(probe,map,cell,-dy):undefined
       this.rideY+=dy
-      if(!ground && dy<0 && this.rideY<=this.supported.y+.075){
+      if(ground && (ground.y<this.rideY || ground.y>probe.y+.025))ground=undefined
+      if(ground)this.edge=false
+      else if(dy<0 && this.rideY<=this.landingY){
         const y=gapFloor(probe,map,cell)
-        if(y!==undefined)ground={y,pitch:0,roll:0}
+        // If a landing patch disappears mid-flight, finish the arc at its
+        // last known height. Keep the player and round in the same place.
+        const supported=y!==undefined && y<=probe.y+.025
+        if(supported)this.landingY=y
+        ground={y:Math.min(probe.y,this.landingY),pitch:0,roll:0}
+        this.edge=!supported
       }
       // Keep the rolling scan focused on the launch surface until we fall below it.
       this.anchor.y=Math.min(this.anchor.y,this.rideY)
-      if(ground && ground.y>=this.rideY && ground.y<=probe.y+.025){
+      if(ground && ground.y>=this.rideY){
         this.airborne=false
         this.verticalSpeed=0
         this.rideY=this.anchor.y=ground.y
         this.pitch=ground.pitch
         this.roll=ground.roll
-        this.supported.copy(this.anchor)
-        this.lastContact=time
+        if(!this.edge){
+          this.supported.copy(this.anchor)
+          this.lastContact=time
+        }
         this.indicate('ready')
         this.spin.setScalar(0)
         // A sideways or inverted touchdown scrubs speed before self-righting.
         v.multiplyScalar(1-.65*(q.x*q.x+q.z*q.z))
-      }else if(this.rideY<this.supported.y-8){
-        // Outside the placement range, reacquire terrain at the reticle.
-        this.restart()
-        return
       }
     }else{
       if(time>=this.next){
@@ -429,7 +481,7 @@ export class TrailDrive {
     const bank=level?0:this.roll
     root.rotation.set(T.MathUtils.damp(root.rotation.x,pitch,16,dt),this.yaw,
       T.MathUtils.damp(root.rotation.z,bank,16,dt),'YXZ')
-    this.play.frame(time,view,root.position,this.anchor,map,cell,{velocity:v,boost,descending:dy<0})
+    this.play.frame(time,root.position,this.anchor,map,cell,{velocity:v,boost,descending:dy<0})
     const round=this.play.round
     this.car.animate(dt,v.length(),this.airborne,round?.armed?round.gun:-1)
     for(const hub of wheels){

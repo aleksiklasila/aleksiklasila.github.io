@@ -1,6 +1,6 @@
 import {Viewer,type Pick} from './viewer.ts'
 import {Scene} from 'three'
-import {Games} from './games.ts'
+import {GameCamera,Games} from './games.ts'
 import {checkSampling,compare,readFrame} from './frame.ts'
 import type {Patch,Result,Options} from './fusion.ts'
 import {Recording,replayBudget} from './recording.ts'
@@ -92,6 +92,7 @@ let preview=false,trianglesVisible=true
 let purpose:'model'|'test'|'game'='model'
 const emptyScene=new Scene()
 const games=new Games(viewer.scene,playing=>liveView(playing?'playing':'lobby'))
+let gameCamera=new GameCamera()
 // A renderer-process crash cannot be caught in JS. Leave only the last
 // phase and counts in session storage for the user to see on reload.
 const phaseKey='xrscanner.photoPhase'
@@ -308,13 +309,13 @@ function recoveryControls(show:boolean){
 // a Test-only sample skipped by the worker.
 function restartTracking(){
   if(!running || !session || preview || restartPending)return
+  if(purpose==='game' && (games.current || !worker))return
   restartPending=true
   droppedPause=busy
   lost=true
   menu(false)
   recoveryControls(false)
   if(purpose==='game'){
-    games.current?.restart()
     map.clear()
     pending.clear()
     viewer.clear()
@@ -330,15 +331,20 @@ function recordInterruption(reason:string){
   capture?.info.interruptions.push({time:performance.now(),reason})
 }
 function trackingLost(){
-  if(purpose==='game'){restartTracking();return}
   if(restartPending)return
   lost=true
+  if(purpose==='game'){
+    // Let fusion try to match the old map while playing on its last good
+    // patches. Only a lobby without an active game can start over here.
+    restartTracking()
+    return
+  }
   recoveryControls(true)
   promptTracking('Checking alignment · Restart may shift the model',true)
 }
 function interrupt(reason='pose unavailable'){
   if(!running || source!=='live' || interrupted)return
-  games.current?.trackingLost()
+  if(session?.visibilityState==='hidden')games.current?.trackingLost()
   recordInterruption(reason)
   interrupted=true
   droppedPause=busy
@@ -578,7 +584,7 @@ function received(r:Result){
   }
   if(source==='live' && (droppedPause || r.state==='lost' || lost)){
     droppedPause=false
-    if(purpose!=='game')for(const patch of r.patches)pending.set(patch.id,patch)
+    if(purpose!=='game' || games.current)for(const patch of r.patches)pending.set(patch.id,patch)
     trackingLost()
     return
   }
@@ -665,7 +671,17 @@ function begin(type:typeof source,initial=false,depthScale?:number,photoPoints?:
       concluded(active)
     }else received(e.data)
   }
-  active.onerror=e=>{if(worker===active)stop('Reconstruction failed. '+e.message)}
+  active.onerror=e=>{
+    if(worker!==active)return
+    if(purpose==='game' && games.current?.position()){
+      // A stopped scanner can no longer extend the world. The existing
+      // terrain and XR rendering loop are independent of the worker.
+      active.terminate()
+      worker=undefined
+      busy=false
+      console.warn('Playing on the last known terrain.',e.message)
+    }else stop('Reconstruction failed. '+e.message)
+  }
   source=type
   options={cell:initial ? .015 : Number(input('resolution').value),maxDepth:Number(input('distance').value),robust:input('algorithm').value!=='simple',consistency:input('algorithm').value==='robust',depthScale,photoPoints}
   options.adaptive=type!=='demo'
@@ -687,6 +703,7 @@ function begin(type:typeof source,initial=false,depthScale?:number,photoPoints?:
   frameIndex=lastSample=drops=captureFPS=fpsFrames=0
   lastPose=start=fpsTime=performance.now()
   interrupted=restartPending=false
+  gameCamera=new GameCamera()
   recoveryControls(false)
   submitted=undefined
   latency=[]
@@ -742,6 +759,15 @@ function begin(type:typeof source,initial=false,depthScale?:number,photoPoints?:
     if(camera)viewer.renderer.xr.enabled=false
   }
 }
+// WebXR may temporarily deny access to a pose or depth buffer. Treat
+// that sample like a missing one during play, without masking other errors.
+function gameSample<T>(read:()=>T){
+  try{return read()}
+  catch(e){
+    if((purpose==='game' || games.current) && e instanceof DOMException && e.name==='InvalidStateError')return null
+    throw e
+  }
+}
 function xrFrame(time:number,frame:XRFrame,pose:XRViewerPose|null|undefined){
   if(!running||!session||!referenceSpace)return
   const now=performance.now()
@@ -751,10 +777,11 @@ function xrFrame(time:number,frame:XRFrame,pose:XRViewerPose|null|undefined){
   }
   if(!games.current){
     updateHud(now)
-    if($('overlay').classList.contains('lobby'))text('terrainStatus',lost?'Waiting for tracking':
+    if($('overlay').classList.contains('lobby'))text('terrainStatus',!worker?'Scanner offline · Playing on saved terrain':lost?'Waiting for tracking':
       result?.triangles?'Scanning terrain · Choose a game':'Move slowly to scan your play area')
   }
   if(session.visibilityState!=='visible'){interrupt('hidden');return}
+  if(purpose==='game' && !worker)return
   if(!pose || pose.emulatedPosition || !pose.views[0]){interrupt();return}
   if(now-lastSample<95)return
   lastSample=now
@@ -763,7 +790,7 @@ function xrFrame(time:number,frame:XRFrame,pose:XRViewerPose|null|undefined){
     if(purpose!=='test' || !capture || capture.info.truncated)return
   }
   const view=pose.views[0]
-  const depth=frame.getDepthInformation(view)
+  const depth=gameSample(()=>frame.getDepthInformation(view))
   if(!depth){
     if(purpose==='game' && games.current?.position())return
     if(now-lastPose>800 && result?.triangles)interrupt('depth unavailable')
@@ -772,6 +799,7 @@ function xrFrame(time:number,frame:XRFrame,pose:XRViewerPose|null|undefined){
   }
   lastPose=now
   const f=readFrame(time,view,depth,session.depthDataFormat)
+  if(purpose==='game')f.pose=gameCamera.transform.matrix.slice()
   if(purpose==='test' && frameIndex++%10===0 && typeof depth.getDepthInMeters==='function'){
     const check=checkSampling(f,depth)
     sampling.compared+=check.compared
@@ -814,18 +842,30 @@ viewer.renderer.setAnimationLoop(()=>{
 function photoFrame(time:number,frame:XRFrame){
   if((!preview && !running)||!session||!camera||!referenceSpace)return
   try{
-    const pose=frame.getViewerPose(referenceSpace)
+    const space=referenceSpace
+    const pose=gameSample(()=>frame.getViewerPose(space))
     if(preview){
       const view=pose?.views[0]
       if(view)camera.draw(viewer.renderer,emptyScene,view)
       session.requestAnimationFrame(photoFrame)
       return
     }
-    xrFrame(time,frame,pose)
+    const active=games.current,standalone=purpose==='game'
+    const visible=session.visibilityState==='visible'
+    const view=pose?.views[0]
+    const playing=standalone || !!active
+    const tracked=playing && visible && gameCamera.update(pose?.emulatedPosition?undefined:view,standalone)
+    // Never feed a held pose to fusion. Model and Test still record actual
+    // tracking interruptions, independently of the Playground display.
+    if(!standalone || tracked || !visible)xrFrame(time,frame,pose)
     if(!running)return
-    if(pose?.views[0]){
-      games.current?.frame(time,pose.views[0],map,result?.cell??options.cell,lost || !!pose.emulatedPosition || session.visibilityState!=='visible')
-      camera.draw(viewer.renderer,viewer.scene,pose.views[0])
+    if(playing && session.visibilityState!=='hidden' && gameCamera.ready){
+      // The game clock and controls depend on display frames, not on new
+      // depth data or successful alignment with the previous scan.
+      active?.frame(time,gameCamera,map,result?.cell??options.cell)
+      camera.draw(viewer.renderer,viewer.scene,tracked?view:undefined,gameCamera.transform.matrix)
+    }else if(!playing && view){
+      camera.draw(viewer.renderer,viewer.scene,view)
     }
     session.requestAnimationFrame(photoFrame)
   }catch(e){

@@ -142,7 +142,7 @@ export class Round {
     this.noticeUntil=this.elapsed+.85
   }
   // Real elapsed XR time drives the clock. Cap motion on slow frames, and
-  // exclude placement, menus and tracking interruptions via pause().
+  // exclude placement, menus and hidden sessions via pause().
   update(timestamp:number,player:T.Vector3,base:T.Vector3,map:World,cell:number,motion?:Motion){
     if(this.finished || this.mode==='free')return
     const delta=this.last===undefined?0:Math.max(0,timestamp-this.last)
@@ -185,7 +185,8 @@ export class Round {
         const {x,y,z}=o.position
         const p=surface(map,cell,x,y,z,.12,.12)
         if(p)o.position.copy(p)
-        else o.visible=false
+        // A missing patch alone should not erase a checkpoint or pickup.
+        else if((gapFloor(o.position,map,cell)??y)<y-.13 || base.distanceToSquared(o.position)>3.5**2)o.visible=false
       }
     }
   }
@@ -264,10 +265,10 @@ export class Round {
         // onto a raised top, or step down toward a lower scanned floor.
         const ahead=derby?(step<0?-.12:.12):Math.min(d,.075)
         const hit=surface(map,cell,p.x+x*ahead,p.y,p.z+z*ahead,1.1,1.4)
-        this.heights[i]=hit?.y??gapFloor(p,map,cell)??NaN
+        this.heights[i]=hit?.y??gapFloor(p,map,cell)??p.y
       }
       const y=this.heights[i]
-      if(!Number.isFinite(y) || d>3.5){
+      if(d>3.5){
         this.stalled[i]+=dt
         if(this.stalled[i]>1.2)e.visible=false
         continue

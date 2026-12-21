@@ -26,13 +26,15 @@ For capture, open the site over HTTPS in Android Chrome on a device with Google 
 
 During Model and Test, **Menu → Triangles** hides the overlay while fusion continues. **Menu → Games** opens the same picker inside the current scan. The original scan and its capture policy stay active. Return through **Games → Back to scan**. The vehicles and character never enter the GLB.
 
-Standalone Game automatically starts fresh terrain after tracking loss. The selected game stays open and your selection reappears when it finds a surface. Model and Test keep their mesh and try to resume automatically. If that stalls, tap **Resume here** or **Menu → Restart tracking** to accept the current pose. This keeps earlier geometry, but a shifted phone coordinate system can misalign the new section. Test marks the restart in its ZIP.
+During play, tracking gaps leave the terrain and round in place. If the phone temporarily loses its pose, the game keeps drawing from the last usable viewpoint. Controls, enemies and the clock keep running while WebXR supplies display frames. The view can drift relative to the room if you move the phone during a gap. Standalone Game can resume scanning a new area once successive depth readings agree. If the browser hides the session, the round pauses until it returns.
+
+Model and Test keep their mesh and try to resume automatically. If that stalls, tap **Resume here** or **Menu → Restart tracking** to accept the current pose. This keeps earlier geometry, but a shifted phone coordinate system can misalign the new section. Test marks the restart in its ZIP.
 
 ## Playground
 
-Tap **Game menu** above the pedals. Pick a ride at the top, then choose a game. **Free roam** is the default and keeps **Recenter** available.
+Tap the gamepad icon to the left of the status button to open **Game menu**. Pick a ride at the top, then choose a game. **Free roam** is the default and keeps **Recenter** available.
 
-- **Time trial** gives you 30, 60, 120 or 240 seconds. Follow the arrow and distance to a gold ring. Each ring scores one point. New rings favor scanned ground away from your previous route and near the edge of the scan. Look ahead as you move to open new routes.
+- **Time trial** gives you 30, 60, 120 or 240 seconds. Find the gold ring using the distance shown beside your score. Each ring scores one point. New rings favor scanned ground away from your previous route and near the edge of the scan. Look ahead as you move to open new routes.
 - **Zombie survival** counts up until you lose your three hearts. Green boxes restore one heart. Enemies get faster and more frequent as the round goes on.
   - **Scout bot** aims in the direction it faces. Move to turn, then tap **Shoot**. Misses cost ammo and scanned walls block shots. Start with an eight-shot pistol. Weapon boxes cycle through a short-range shotgun with four spread shots, a six-shot railgun that can pierce a line of zombies, and a fresh pistol.
   - **Rock crawler** takes on zombie drivers in a demolition derby. Ram a rival twice to wreck it, or use one fast boosted hit or a jump landing. A rival that catches you stopped or hits your flank can cost you a heart. Each wreck scores one point.
@@ -50,7 +52,7 @@ Use the **upper stick** during a jump. Push left or right for a barrel roll, up 
 
 The front and rear tires resist sideways sliding. A rounded chassis collides with the scanned triangles, so an angled impact can turn the vehicle and let it slide along an obstacle. Surfaces missing from the scan cannot block the vehicle.
 
-The crawler checks the leading edges of its tires as well as the ground under its axles. Separate axle heights let it tilt onto a ledge. If the wheels or feet lose contact, nearby triangles at the same height can support the ride across a hole. Evidence of a lower surface lets the ride fall and land even if that surface has small gaps. The estimate affects gameplay only. Scan the floor below a ledge before driving off it. After an 8 m fall without a landing, placement restarts at the reticle.
+The crawler checks the leading edges of its tires as well as the ground under its axles. Separate axle heights let it tilt onto a ledge. Both rides use nearby triangles and the last supported height to cross holes in the scan. At an unscanned edge, outward motion eases to a stop. You can turn back or scan more ground. Scan the floor below a ledge before driving off it. Once the ride detects a lower surface consistently, it falls and remembers the landing height even if the scan changes midair. These estimates affect gameplay only.
 
 Open **Settings** to the left of **Recenter**. **Share app link** shares the page URL and keeps your scan local. **Debug triangles** shows the terrain without changing the regular scan overlay preference. **Occlusion** hides parts of either ride behind scanned surfaces, even when the triangles are invisible. Both toggles start off and leave collision behavior unchanged.
 

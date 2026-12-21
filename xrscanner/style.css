@@ -158,8 +158,7 @@ output{color:#e6edef;font-family:var(--mono)}
 #roundClock{font-size:16px;color:var(--mint)}
 #roundHud.urgent #roundClock{color:#ff917c}
 #roundHud.hurt{background:#81251e}
-#roundGuide{display:flex;align-items:center;gap:4px;color:#ffcf61}
-#roundGuide svg{stroke-width:3}
+#roundDistance{color:#ffcf61}
 #roundNotice{position:absolute;top:calc(100% + 6px);left:0;padding:7px 11px;background:#091319eb;border-radius:16px;color:#ffe7a7;font-weight:600;pointer-events:none}
 #driveHint{position:absolute;top:calc(100% + 6px);right:0;max-width:240px;background:#091319ef;color:white;font-size:13px;border-radius:14px;padding:8px 12px;pointer-events:none}
 .drivePads{display:flex;align-items:flex-end;justify-content:space-between;padding-bottom:2cqh}
@@ -191,8 +190,7 @@ output{color:#e6edef;font-family:var(--mono)}
 #drive [data-drive=brake].held{background:#ff8979}
 #drive [data-drive=boost].held,#drive [data-drive=shoot]:active:enabled{color:#10221f;background:#ffcb60}
 #drive [data-drive=jump].held{background:#9be0ff}
-.driveActions{display:grid;justify-items:end;gap:6px}
-#drive #switchRide{padding:0 10px;font-size:12px;gap:5px;border-radius:16px;background:#112023e8}
+#switchRide svg{width:24px;height:24px}
 #drive:not([data-ride=robot]) [data-drive=move],
 #drive[data-ride=robot] :is([data-drive=steer],[data-drive=air]),
 #drive[data-ride=robot] .pedals button:not([data-drive=jump],[data-drive=shoot]){display:none}
@@ -235,6 +233,7 @@ output{color:#e6edef;font-family:var(--mono)}
   .rideList small{font-size:10px}
 }
 @container(max-width:305px){
+  #roundHud{padding-inline:8px;gap:7px}
   #drive>.row button:not(.square){padding-inline:7px;gap:4px}
   #drive>.row{gap:4px}
 }
@@ -250,7 +249,6 @@ output{color:#e6edef;font-family:var(--mono)}
   #roundNotice{left:50%;translate:-50% 0}
 }
 @container(min-width:480px) and (max-height:380px){
-  #drive[data-ride=robot] .driveActions{display:flex;align-items:flex-start;gap:12px}
   #drive[data-ride=robot] .pedals button{height:clamp(72px,50cqh - 58px,108px)}
 }
 @container(min-width:560px) and (max-height:500px){

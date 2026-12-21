@@ -56,25 +56,35 @@ export function gapFloor(center:T.Vector3,map:Map<number,Patch>,cell:number){
       }
     }
   }
-  // Require agreement in several directions. A single speck below a
-  // hole isn't a landing, and the table behind us can't outweigh a floor.
+  // Distinguish a hole surrounded by the current floor from open space
+  // beyond a ledge. Distant lower patches off to one side are not a pit.
   let same:number|undefined,lower:number|undefined
+  let sameVotes=0,lowerVotes=0,lowerNearby=false
   for(const y of levels){
     if(!Number.isFinite(y))continue
-    let directions=0,count=0,sum=0,close=false
+    let directions=0,count=0,sum=0,close=0
     for(let j=0;j<levels.length;j++){
       if(Math.abs(levels[j]-y)>.065)continue
-      if(j<=8)close=true
+      if(j<=8)close++
       if(j)directions|=1<<(j%8)
       sum+=levels[j]
       count++
     }
     const across=(directions & (directions>>4))!==0
-    if(count<3 || (!close && !across) || (directions & (directions-1))===0)continue
+    if(count<3 || (directions & (directions-1))===0)continue
     const level=sum/count
     if(level<center.y-.13){
-      if(lower===undefined || level>lower)lower=level
-    }else if(across || Math.abs(level-center.y)<.075)same=level
+      const nearby=close>=3 || (close>=2 && Math.abs(levels[0]-level)<.065)
+      const votes=count+close*3
+      if((nearby || across) && votes>lowerVotes){
+        lower=level
+        lowerVotes=votes
+        lowerNearby=nearby
+      }
+    }else if((across || close>=5) && count>sameVotes){
+      same=level
+      sameVotes=count
+    }
   }
-  return lower??same
+  return lowerNearby?lower:same??lower
 }

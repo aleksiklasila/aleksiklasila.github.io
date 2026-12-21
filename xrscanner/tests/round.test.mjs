@@ -46,6 +46,25 @@ test('trial waits for a measured target, awards one point per ring and excludes 
   }
 })
 
+test('missing terrain keeps the clock, checkpoint, pickups and pursuing enemies active',()=>{
+  const game=new Round(),p=new Vector3(),world=floor(),gap=new Map()
+  game.start('trial','robot',60)
+  game.update(0,p,p,world,.02)
+  const target=game.target.position.clone()
+  game.update(2000,p,p,gap,.02)
+  assert.ok(game.target.visible && game.target.position.equals(target))
+  assert.equal(game.elapsed,2)
+  for(const ride of ['robot','crawler']){
+    game.start('survival',ride,60)
+    game.update(0,p,p,world,.02)
+    const enemy=game.enemies[0],start=enemy.position.clone()
+    for(let t=40;t<=2000;t+=40)game.update(t,p,p,gap,.02)
+    assert.ok(enemy.visible && enemy.position.distanceTo(start)>.05)
+    if(ride==='robot')assert.ok(game.supplies.visible)
+    assert.ok(Math.abs(game.elapsed-2)<1e-6)
+  }
+})
+
 test('time trial prefers new terrain over returning along the route',()=>{
   const game=new Round(),p=new Vector3(),world=floor()
   game.start('trial','crawler',60)

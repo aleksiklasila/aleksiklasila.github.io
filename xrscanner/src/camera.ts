@@ -42,16 +42,21 @@ export class CameraRecorder {
     this.quad.frustumCulled=false
     this.scene.add(this.quad)
   }
-  draw(renderer:T.WebGLRenderer,scene:T.Scene,view:XRView){
-    const viewport=this.layer.getViewport(view)
-    if(!viewport)throw Error('XR overlay viewport unavailable')
+  draw(renderer:T.WebGLRenderer,scene:T.Scene,view?:XRView,pose?:ArrayLike<number>){
     const r=renderer as LayerRenderer
     const c=this.liveCamera
-    c.matrix.fromArray(view.transform.matrix)
-    c.matrixWorldNeedsUpdate=true
-    c.projectionMatrix.fromArray(view.projectionMatrix)
-    c.projectionMatrixInverse.copy(c.projectionMatrix).invert()
-    this.overlay.viewport.set(viewport.x,viewport.y,viewport.width,viewport.height)
+    // A visible XR frame can have no tracked view. Redraw the live game
+    // with the last viewport and matrices, never with an expired XRView.
+    if(view){
+      const viewport=this.layer.getViewport(view)
+      if(viewport){
+        c.matrix.fromArray(pose??view.transform.matrix)
+        c.matrixWorldNeedsUpdate=true
+        c.projectionMatrix.fromArray(view.projectionMatrix)
+        c.projectionMatrixInverse.copy(c.projectionMatrix).invert()
+        this.overlay.viewport.set(viewport.x,viewport.y,viewport.width,viewport.height)
+      }
+    }
     r.setRenderTargetFramebuffer(this.overlay,this.layer.framebuffer)
     r.setRenderTarget(this.overlay)
     try{r.render(scene,c)}finally{r.setRenderTarget(null)}

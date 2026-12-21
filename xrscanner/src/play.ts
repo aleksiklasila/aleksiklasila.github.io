@@ -121,7 +121,7 @@ export class PlayMenu {
     }
     this.el('roundLimits').hidden=this.mode!=='trial'
     const help=this.mode==='free'?'Explore the scan at your own pace.':
-      this.mode==='trial'?'Follow the arrow to gold rings. Scan ahead to open new routes.':
+      this.mode==='trial'?'Find the gold rings before time runs out. Scan ahead to open new routes.':
       this.chosen==='crawler'?'Wreck zombie cars. Ram twice, boost into them or land on top. Green boxes repair you.':
       'Move to aim, then tap Shoot. Collect guns for spread or piercing shots. Green boxes heal.'
     this.text('modeInfo',help)
@@ -180,23 +180,20 @@ export class PlayMenu {
     const hud=this.el('roundHud')
     hud.classList.toggle('urgent',trial && seconds<=10)
     hud.classList.toggle('hurt',r.hurt)
-    this.show('roundGuide',r.target.visible)
+    this.show('roundDistance',r.target.visible)
     this.show('roundNotice',!!r.message)
     this.text('roundNotice',r.message)
     this.weapon()
   }
-  frame(time:number,view:XRView,player:Vector3,base:Vector3,map:Map<number,Patch>,cell:number,motion:Motion){
+  frame(time:number,player:Vector3,base:Vector3,map:Map<number,Patch>,cell:number,motion:Motion){
     const r=this.round
     if(!r)return
     r.update(time,player,base,map,cell,motion)
     this.hud(r)
     if(r.finished){this.finish(false);return}
     if(r.target.visible){
-      const p=r.target.position,m=view.transform.matrix
-      const x=p.x-player.x,z=p.z-player.z
-      const angle=Math.atan2(x,-z)+Math.atan2(-m[2],m[0])
-      this.el('roundArrow').style.transform='rotate('+angle+'rad)'
-      this.text('roundDistance',Math.hypot(x,z).toFixed(1)+' m')
+      const {x,z}=r.target.position
+      this.text('roundDistance',Math.hypot(x-player.x,z-player.z).toFixed(1)+' m')
     }
   }
 }

@@ -250,6 +250,8 @@ export class Fusion {
   private candidate?:View
   private consistent=0
   private weakAlignment=0
+  private unaligned?:View
+  private steadyFrames=0
   private resumedAt=0
   private fingerprint?:number
   private lastInput?:number
@@ -334,18 +336,19 @@ export class Fusion {
       this.options.planes=undefined
     }
     this.history=[]
+    this.unaligned=undefined
+    this.steadyFrames=0
     this.candidate=undefined
     this.consistent=this.weakAlignment=0
     this.stable=0
     this.recovering=this.views>=2 && (this.triangles>0 || this.dirty.size>0)
   }
-  private restartTracking(){
+  private restartTracking(keepTerrain=false){
     this.interrupt()
     this.recovering=this.warming=false
     this.lastOrigin=this.lastInput=this.previous=this.fingerprint=undefined
-    if(this.options.rolling){
-      // Game terrain is disposable. Retire its patches, but reuse the same
-      // WASM heap and block slots across repeated losses.
+    if(this.options.rolling && !keepTerrain){
+      // Only a lobby restart retires the terrain and reuses its slots.
       for(const b of this.takeBlocks().values())this.freeBlocks.push(b.addr)
       this.focus=undefined
       this.noise.fill(0)
@@ -611,6 +614,15 @@ export class Fusion {
         // then check the next moving frame against the unchanged map.
         this.stable=0
         if(!this.recovering && ++this.weakAlignment<3)return result('unstable')
+        // After walking into an unscanned area we may never get enough
+        // overlap to relocalize. In an active game only, let successive
+        // consistent depth views seed new terrain alongside the old map.
+        if(rolling && this.focus){
+          const prev=this.unaligned
+          this.unaligned=view
+          this.steadyFrames=prev && f.time-prev.f.time<500 && steadyDepth(view,prev,maxDepth)?this.steadyFrames+1:0
+          if(this.steadyFrames>=8 && this.alignment(view).overlap<45)this.restartTracking(true)
+        }
         return result('lost')
       }
       // Require more consecutive matches after a pose interruption.
@@ -620,6 +632,8 @@ export class Fusion {
       }
     }
     this.weakAlignment=this.stable=0
+    this.unaligned=undefined
+    this.steadyFrames=0
     this.recovering=false
     this.candidate=undefined
     this.fingerprint=hash

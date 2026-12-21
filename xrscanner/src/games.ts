@@ -1,4 +1,4 @@
-import type {Scene} from 'three'
+import {Matrix4,Vector3,type Scene} from 'three'
 import type {Patch} from './fusion.ts'
 import {TrailDrive} from './drive.ts'
 
@@ -6,10 +6,58 @@ import {TrailDrive} from './drive.ts'
 // export pipeline. Keep their meshes outside the scan's display group.
 interface Activity {
   setActive(on:boolean):void
-  restart():void
   trackingLost():void
   position():number[]|undefined
-  frame(time:number,view:XRView,map:Map<number,Patch>,cell:number,lost:boolean):void
+  frame(time:number,view:GameView,map:Map<number,Patch>,cell:number):void
+}
+
+export type GameView={transform:{matrix:ArrayLike<number>}}
+
+// Keep only numbers from an XR frame. A lost or emulated pose must not
+// replace the camera with the origin, or get submitted as a depth sample.
+export class GameCamera {
+  private current=new Matrix4()
+  private next=new Matrix4()
+  private offset=new Matrix4()
+  private previous=new Vector3()
+  private position=new Vector3()
+  private pending=new Vector3()
+  private forward=new Vector3()
+  private previousForward=new Vector3()
+  private pendingForward=new Vector3()
+  private jumps=0
+  readonly transform={matrix:this.current.elements}
+  ready=false
+
+  update(view:GameView|undefined,standalone:boolean){
+    if(!view)return false
+    const m=this.next.fromArray(view.transform.matrix)
+    if(!m.elements.every(Number.isFinite) || Math.abs(m.determinant()-1)>.01)return false
+    if(standalone)m.premultiply(this.offset)
+    this.position.setFromMatrixPosition(m)
+    this.forward.setFromMatrixColumn(m,2)
+    if(standalone && this.ready &&
+      (this.position.distanceToSquared(this.previous)>.4**2 || this.forward.dot(this.previousForward)<.5)){
+      // Discard isolated outliers. For a sustained change of XR origin
+      // keep the game world fixed, including gravity, and rebase future
+      // poses and depth samples together. Never change a recorded scan.
+      if(this.pending.distanceToSquared(this.position)>.15**2 || this.pendingForward.dot(this.forward)<.9)this.jumps=0
+      this.pending.copy(this.position)
+      this.pendingForward.copy(this.forward)
+      if(++this.jumps<3)return false
+      const yaw=(a:number[])=>Math.atan2(-a[2],a[0])
+      const shift=new Matrix4().makeRotationY(yaw(this.current.elements)-yaw(m.elements))
+      shift.setPosition(this.previous.clone().sub(this.position.applyMatrix4(shift)))
+      this.offset.premultiply(shift)
+      m.premultiply(shift)
+    }
+    this.jumps=0
+    this.current.copy(m)
+    this.previous.setFromMatrixPosition(m)
+    this.previousForward.setFromMatrixColumn(m,2)
+    this.ready=true
+    return true
+  }
 }
 export class Games {
   current?:Activity
