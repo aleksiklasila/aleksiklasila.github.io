@@ -107,20 +107,23 @@ test('replay budget keeps both endpoints, handles late photos and round-trips th
   assert.ok(copy.packets.some(p=>Math.abs(p.entry.time-4000)<1000))
 })
 
-function driveFixture(){
+function driveFixture(kind='jeep'){
   const scene=new Scene()
-  const buttons=['steer','gas','brake','boost','jump','air'].map(drive=>{
+  const buttons=['steer','gas','brake','boost','jump','air','move'].map(drive=>{
     const classes=new Set()
-    const knob=drive==='steer'||drive==='air'?{offsetWidth:40,style:{}}:null
+    const knob=['steer','air','move'].includes(drive)?{offsetWidth:40,style:{}}:null
     return {
       dataset:{drive},classList:{add:s=>classes.add(s),remove:s=>classes.delete(s),contains:s=>classes.has(s)},
       querySelector:()=>knob,getBoundingClientRect:()=>({left:45,top:45,width:110,height:110}),setPointerCapture(){}
     }
   })
   const status={dataset:{},setAttribute(name,value){this[name]=value}},hint={}
-  const panel={querySelector:id=>id==='#driveStatus'?status:id==='#driveHint'?hint:{},querySelectorAll:()=>buttons}
+  const picker={hidden:true,querySelectorAll:()=>[]}
+  const panel={dataset:{},querySelector:id=>id==='#driveStatus'?status:id==='#driveHint'?hint:
+    id==='#rideMenu'?picker:{setAttribute(){}},querySelectorAll:()=>buttons}
   globalThis.window={addEventListener(){}}
   const drive=new TrailDrive(scene,panel)
+  if(kind)drive.select(kind)
   delete globalThis.window
   const camera=new PerspectiveCamera()
   camera.position.set(0,1,1)
@@ -132,7 +135,7 @@ function driveFixture(){
     const vertices=[x,0,z,x+1,0,z,x+1,0,z+1,x,0,z,x,0,z+1,x+1,0,z+1]
     map.set(map.size,{positions:Float32Array.from(vertices,v=>v*.16)})
   }
-  return {scene,buttons,status,hint,drive,view,map}
+  return {scene,buttons,status,hint,drive,view,map,panel}
 }
 
 function obstacle(z,height=1,slope=0){
@@ -140,6 +143,113 @@ function obstacle(z,height=1,slope=0){
   const c=[b[0],height,b[2]],d=[a[0],height,a[2]]
   return {positions:Float32Array.from([...a,...b,...c,...a,...c,...d])}
 }
+
+test('default crawler rolls up a 12 cm ledge that stops the original jeep, and stops at a wall',()=>{
+  for(const kind of [null,'jeep']){
+    const {drive,buttons,view,map,panel}=driveFixture(kind)
+    if(!kind)assert.equal(panel.dataset.ride,'crawler')
+    drive.setActive(true)
+    drive.frame(0,view,map,.02,false)
+    for(const {positions:p} of map.values()){
+      if(p[2]<-.65)for(let i=1;i<p.length;i+=3)p[i]=.12
+    }
+    map.set(-1,obstacle(-.64,.12))
+    map.set(-2,obstacle(-1.43))
+    const original=structuredClone(map)
+    buttons[1].onpointerdown({pointerId:1,preventDefault(){}})
+    let pitched=false
+    for(let i=1;i<=180;i++){
+      drive.frame(i*16,view,map,.02,false)
+      if(drive.pitch>.25)pitched=true
+    }
+    const [x,y,z]=drive.position()
+    assert.ok(Math.abs(x)<.01)
+    if(kind)assert.ok(z>-.5 && Math.abs(y)<.001)
+    else assert.ok(pitched && Math.abs(y-.12)<.002 && z> -1.28 && z< -1.24)
+    assert.deepEqual(map,original)
+  }
+})
+
+test('crawler pulls away from rest on a 55 degree hill in either direction without boost',()=>{
+  for(const dir of [-1,1]){
+    const {drive,buttons,view,map}=driveFixture('crawler')
+    drive.setActive(true)
+    drive.frame(0,view,map,.02,false)
+    const grade=Math.tan(55*Math.PI/180)
+    for(const {positions:p} of map.values()){
+      for(let i=1;i<p.length;i+=3)p[i]=dir*grade*p[i+1]
+    }
+    for(let i=1;i<=25;i++)drive.frame(i*16,view,map,.02,false)
+    const button=dir<0?1:2
+    buttons[button].onpointerdown({pointerId:1,preventDefault(){}})
+    for(let i=26;i<=112;i++)drive.frame(i*16,view,map,.02,false)
+    const [x,y,z]=drive.position()
+    assert.ok(Math.abs(x)<.01 && dir*z>.29 && y>.4 && Math.abs(y-dir*grade*z)<.05)
+  }
+})
+
+test('opposing noisy contacts stay steady and let the crawler reverse out',()=>{
+  const {drive,buttons,view,map}=driveFixture('crawler')
+  drive.setActive(true)
+  drive.frame(0,view,map,.02,false)
+  map.set(-1,obstacle(-.63))
+  buttons[1].onpointerdown({pointerId:1,preventDefault(){}})
+  let prev=0
+  for(let i=1;i<=150;i++){
+    for(const dir of [-1,1]){
+      const side=obstacle(dir*.075+(i%2?.005:-.005))
+      const p=side.positions
+      for(let j=0;j<p.length;j+=3)[p[j],p[j+2]]=[p[j+2],p[j]]
+      map.set(dir-3,side)
+    }
+    drive.frame(i*16,view,map,.02,false)
+    const [x]=drive.position()
+    assert.ok(Math.abs(x-prev)<.001 && Math.abs(x)<.01)
+    prev=x
+  }
+  const z=drive.position()[2]
+  assert.ok(z<-.42 && z>-.51)
+  buttons[1].onpointerup({pointerId:1})
+  buttons[2].onpointerdown({pointerId:2,preventDefault(){}})
+  for(let i=151;i<=190;i++)drive.frame(i*16,view,map,.02,false)
+  assert.ok(drive.position()[2]>z+.2)
+})
+
+test('switching in place preserves the scan, drops old input and uses the selected controls',()=>{
+  const {drive,scene,view,buttons,map,panel}=driveFixture(null)
+  const original=structuredClone(map)
+  drive.setActive(true)
+  let time=0
+  const step=n=>{while(n--)drive.frame(time+=16,view,map,.02,false)}
+  const down=i=>buttons[i].onpointerdown({pointerId:i,clientX:100,clientY:55,preventDefault(){}})
+  step(1)
+  down(1)
+  step(20)
+  const here=drive.position()
+  drive.select('robot')
+  step(5)
+  assert.deepEqual(drive.position(),here)
+  assert.ok(!buttons[1].classList.contains('held'))
+  down(6);step(20)
+  assert.ok(drive.position()[2]<here[2]-.1)
+  down(4);step(16)
+  assert.ok(scene.children[0].position.y>.3)
+  drive.select('plane')
+  down(1);step(50)
+  assert.ok(scene.children[0].position.y>.17)
+  down(2);step(65)
+  assert.ok(scene.children[0].position.y<.01)
+  for(const kind of ['rally','jeep','crawler','robot','plane','rally']){
+    drive.select(kind)
+    assert.equal(panel.dataset.ride,kind)
+    assert.equal(scene.children.length,1)
+    assert.ok(scene.children[0].visible)
+  }
+  assert.equal(drive.models.size,5)
+  assert.deepEqual(map,original)
+  drive.setActive(false)
+  assert.ok(!scene.children.some(o=>o.visible))
+})
 
 test('the chassis stops on both sides of thin geometry at boost speed and can back out',()=>{
   const {drive,buttons,view,map}=driveFixture()

@@ -18,29 +18,39 @@ For capture, open the site over HTTPS in Android Chrome on a device with Google 
 
 ## Choose a mode
 
-**Record** opens an AR preview. Choose a mode and tap **Start** to begin using depth. Closing the preview leaves the existing model alone.
+**Enter AR** opens an AR preview. Choose a mode and tap **Start** to begin using depth. Closing the preview leaves the existing model alone.
 
 - **Model** is the default. Use **Download** after Stop to keep the GLB. Multi-view reconstruction can temporarily keep the submitted depth and camera pairs it needs for photo correction. Those inputs are released after processing. If the camera is unavailable or the temporary correction data outgrows its budget, the depth mesh remains usable.
 - **Test** adds an optional replay ZIP with the original sensor samples, camera photos and diagnostics. Choose this for accuracy checks. It requires camera access.
-- **Game** scans a temporary play area. Point down and move sideways over a flat surface. Choose **Trail jeep** in Games to place the vehicle at the reticle. Move the lower stick left or right to steer while accelerating. Hold the brake to reverse. **Recenter** places the jeep again. **Games** returns to the picker with the terrain intact. **End session** clears it. No photos, ZIP or GLB are collected for a standalone game.
+- **Game** scans a temporary play area. Point down and move sideways over a flat surface. Choose **Playground** in Games to place the rock crawler at the reticle. **Recenter** places your selection again. **Games** returns to the lobby with the terrain intact. **End session** clears it. No photos, ZIP or GLB are collected for a standalone game.
 
-During Model and Test, **Menu → Triangles** hides the overlay while fusion continues. **Menu → Games** opens the same picker inside the current scan. The original scan and its capture policy stay active. Return through **Games → Back to scan**. The jeep itself never enters the GLB.
+During Model and Test, **Menu → Triangles** hides the overlay while fusion continues. **Menu → Games** opens the same picker inside the current scan. The original scan and its capture policy stay active. Return through **Games → Back to scan**. The vehicles and character never enter the GLB.
 
-Standalone Game automatically starts fresh terrain after tracking loss. The selected game stays open and the jeep places itself again when it finds a surface. Model and Test keep their mesh and try to resume automatically. If that stalls, tap **Resume here** or **Menu → Restart tracking** to accept the current pose. This keeps earlier geometry, but a shifted phone coordinate system can misalign the new section. Test marks the restart in its ZIP.
+Standalone Game automatically starts fresh terrain after tracking loss. The selected game stays open and your selection reappears when it finds a surface. Model and Test keep their mesh and try to resume automatically. If that stalls, tap **Resume here** or **Menu → Restart tracking** to accept the current pose. This keeps earlier geometry, but a shifted phone coordinate system can misalign the new section. Test marks the restart in its ZIP.
 
-Hold **Boost** for extra forward acceleration, or combine it with **Brake / R** to back out faster. Tap **Jump** above the brake to hop straight up. A moving jeep keeps its momentum in the air.
+## Playground
 
-Use the **upper stick** during a jump. Push left or right for a barrel roll, up for a front flip, down for a backflip, or diagonally to combine them. Push farther for more torque. Releasing centers the stick and lets the jeep coast. Opposite input slows the spin. A rough landing costs speed and the jeep rights itself.
+Tap **Switch** above Boost to change vehicles or play as the robot. Your selection starts at the same spot on the ground, with the terrain intact.
 
-The front and rear tires resist sideways sliding. A rounded chassis collides with the scanned triangles, so an angled impact can turn the jeep and let it slide along an obstacle. **Debug** beside the status button shows the scanned terrain without changing collision behavior or the regular overlay preference. Surfaces missing from the scan cannot block the jeep.
+- **Rock crawler** is the default. Large tires, high clearance and low gearing help it climb steps and steep slopes.
+- **Trail jeep** keeps the original handling.
+- **Rally car** is faster, with less sideways grip.
+- **Prop plane** takes off when you hold **Fly**. Steer sideways, push up to climb and down to dive. Release to glide or hold **Land** to descend and brake.
+- **Scout bot** uses one stick to walk relative to your view and **Jump** to hop.
 
-The jeep checks which ground slope best fits nine points under the wheels and chassis, ignoring stray triangles. Where the mesh has gaps, the jeep continues at the last known height, then eases back onto measured ground. This can carry it past a real ledge. The estimated ground is only used for driving and never enters a scan or export.
+For cars, move the lower stick left or right to steer. Hold **Gas** to accelerate or **Brake / R** to reverse. Hold **Boost** for extra forward acceleration, or combine it with **Brake / R** to back out faster. Tap **Jump** to hop straight up while keeping your momentum.
+
+Use the **upper stick** during a jump. Push left or right for a barrel roll, up for a front flip, down for a backflip, or diagonally to combine them. Push farther for more torque. Releasing centers the stick and lets the car coast. Opposite input slows the spin. A rough landing costs speed and the car rights itself.
+
+The front and rear tires resist sideways sliding. A rounded chassis collides with the scanned triangles, so an angled impact can turn the vehicle and let it slide along an obstacle. **Debug** beside the status button shows the scanned terrain without changing collision behavior or the regular overlay preference. Surfaces missing from the scan cannot block the vehicle.
+
+The crawler checks the leading edges of its tires as well as the ground under its axles. Separate axle heights let it tilt onto a ledge. Across gaps the game continues at the last known ground height and eases back onto measured terrain. This can carry a vehicle past a real ledge. Estimated ground never enters a scan or export.
 
 ## First Galaxy S24+ check
 
 1. Measure the width of a rigid box with a tape. Set it in front of a wall. Leave the floor out of view for the first pass. Add a chair and an open doorway to later trials.
 2. Keep the 20 mm grid and 3 m maximum depth for the first run.
-3. Tap **Record**, grant browser permissions, choose **Test** and tap **Start**. Move sideways slowly, about 1–2 m from the box. The recording bar shows elapsed time, center depth in meters, frames and storage. Tap the info icon for photo counts, mesh statistics, current grid spacing, sensor resolution and **Map**, which estimates the center distance from existing geometry before the latest observation is added. Neither number is an independent physical reference.
+3. Tap **Enter AR**, grant browser permissions, choose **Test** and tap **Start**. Move sideways slowly, about 1–2 m from the box. The recording bar shows elapsed time, center depth in meters, frames and storage. Tap the info icon for photo counts, mesh statistics, current grid spacing, sensor resolution and **Map**, which estimates the center distance from existing geometry before the latest observation is added. Neither number is an independent physical reference.
 4. Tap **Mark pass** after the first sweep. If you skip this, the app keeps an early snapshot automatically once it has at least eight accepted views and a mesh. Move around the box and back to the starting corner. Check whether the edge appears twice. Toggle the overlay to see the camera clearly.
 5. Tap **Stop**. In the viewer, choose **Measure**, zoom in and tap two identifiable corners. Enter the taped width in centimeters. Check the same span in **First pass** and **Latest**, picking the corners again. The reference value never calibrates or changes the model. Repeat each pick to estimate user placement error.
 6. **Points** shows the accumulated mesh vertices. **Raw** shows samples from the most recent integrated depth frame. **Support** colors the mesh by accumulated view count. A large count or small spread can coexist with a systematic error. Look for missing chair legs, closed gaps and false geometry as well as dimension errors.

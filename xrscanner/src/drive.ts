@@ -1,67 +1,11 @@
 import * as T from 'three'
-import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import type {Patch} from './fusion.ts'
-import {axle,Chassis,groundNormal} from './chassis.ts'
+import {axle,Chassis,crawlerNormal,groundNormal,rides,type Ride} from './chassis.ts'
+import {makeRide} from './rides.ts'
 
-// Toy dimensions in XR meters. Local forward is -Z.
-const track=.086,radius=.042,gravity=9.81
+const gravity=9.81
 const jumpSpeed=Math.sqrt(2*gravity*.34)
 const clamp=T.MathUtils.clamp
-function jeep(){
-  const body=new T.Group(),wheels:T.Group[]=[]
-  const amber=0xff9525,trim=0x20272b,steel=0xaac0c5,glass=0x173442
-  const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.72,flatShading:true})
-  // Bake the painted parts into one draw call per moving assembly.
-  const parts:T.BufferGeometry[]=[]
-  function part(geometry:T.BufferGeometry,color:number,x:number,y:number,z:number){
-    const g=geometry.index?geometry.toNonIndexed():geometry
-    const colors=new Float32Array(g.attributes.position.count*3),paint=new T.Color(color)
-    for(let i=0;i<colors.length;i+=3)paint.toArray(colors,i)
-    g.setAttribute('color',new T.BufferAttribute(colors,3))
-    parts.push(g.translate(x,y,z))
-  }
-  const box=(c:number,x:number,y:number,z:number,w:number,h:number,l:number)=>
-    part(new T.BoxGeometry(w,h,l),c,x,y,z)
-  function bake(){
-    return new T.Mesh(mergeGeometries(parts.splice(0)),material)
-  }
-  box(trim,0,.052,0,.148,.038,.297)
-  box(amber,0,.081,0,.164,.055,.28)
-  box(amber,0,.113,-.087,.133,.026,.105)
-  box(glass,0,.139,.043,.144,.069,.17)
-  box(0xffe6b3,0,.178,.043,.158,.014,.184)
-  box(trim,0,.089,-.142,.092,.049,.008)
-  for(let i=-3;i<=3;i++)box(steel,.012*i,.089,-.147,.004,.039,.004)
-  for(const s of [-1,1]){
-    box(trim,0,.054,.15*s,.197,.025,.026)
-    box(0xffefb5,.061*s,.093,-.145,.03,.026,.012)
-    box(0xed3526,.064*s,.091,.143,.022,.025,.008)
-    box(trim,.064*s,.192,.045,.009,.014,.145)
-    for(const z of [-.04,.043,.124])box(amber,.073*s,.139,z,.008,.072,.009)
-    for(const z of [-axle,axle])box(trim,.083*s,.093,z,.048,.013,.103)
-  }
-  part(new T.CylinderGeometry(radius,radius,.032,16).rotateX(Math.PI/2),trim,0,.112,.154)
-  part(new T.CylinderGeometry(.021,.021,.034,12).rotateX(Math.PI/2),steel,0,.112,.154)
-  body.add(bake())
-  part(new T.CylinderGeometry(radius,radius,.042,16).rotateZ(Math.PI/2),0x111518,0,0,0)
-  part(new T.CylinderGeometry(.024,.024,.044,12).rotateZ(Math.PI/2),steel,0,0,0)
-  part(new T.CylinderGeometry(.011,.011,.046,8).rotateZ(Math.PI/2),trim,0,0,0)
-  const tire=bake()
-  for(const z of [-axle,axle])for(const x of [-track,track]){
-    const hub=new T.Group()
-    hub.add(tire.clone())
-    hub.position.set(x,radius,z)
-    body.add(hub)
-    wheels.push(hub)
-  }
-  // Keep the ground reference at the tires, but spin about the body center.
-  const root=new T.Group(),pivot=new T.Group()
-  pivot.position.y=.1
-  body.position.y=-.1
-  root.add(pivot)
-  pivot.add(body)
-  return {root,pivot,wheels}
-}
 
 // Live patches each cover one 8³ block. Reject whole patches by the
 // distance to their first vertex before testing individual triangles.
@@ -89,17 +33,19 @@ export function terrain(ray:T.Ray,map:Map<number,Patch>,cell:number,range:number
   return found?ray.at(distance,new T.Vector3()):undefined
 }
 
-// Nine vertical probes across the footprint, in a single pass through the
-// nearby patches. Prefer the sheet closest to the previous ride height.
-// Only the jeep reads these samples. Never fill gaps in the scan itself.
-function contacts(center:T.Vector3,yaw:number,map:Map<number,Patch>,cell:number,probes:T.Ray[],heights:Float64Array){
+// One pass through nearby patches for the footprint and (on the crawler)
+// an extra row at the leading edge of each pair of tires.
+const rows=[-axle,0,axle,-axle-.06,axle+.06]
+function contacts(center:T.Vector3,yaw:number,map:Map<number,Patch>,cell:number,probes:T.Ray[],heights:Float64Array,kind:Ride){
   heights.fill(NaN)
   const sin=Math.sin(yaw),cos=Math.cos(yaw)
-  const width=Math.hypot(track,axle),step=2*axle
+  const {track}=rides[kind],crawler=kind==='crawler'
+  const count=crawler?15:9
+  const width=Math.hypot(track,crawler?rows[4]:axle),step=crawler?.32:2*axle
   const reach=8*cell*Math.sqrt(3)+Math.hypot(width,step)
-  let k=0
-  for(const z of [-axle,0,axle])for(const x of [-track,0,track]){
-    probes[k++].origin.set(center.x+cos*x+sin*z,center.y+step,center.z-sin*x+cos*z)
+  for(let k=0;k<count;k++){
+    const z=rows[Math.floor(k/3)],x=(k%3-1)*track
+    probes[k].origin.set(center.x+cos*x+sin*z,center.y+step,center.z-sin*x+cos*z)
   }
   for(const {positions:v} of map.values()){
     if(!v.length || a.fromArray(v).distanceToSquared(center)>reach*reach)continue
@@ -108,13 +54,19 @@ function contacts(center:T.Vector3,yaw:number,map:Map<number,Patch>,cell:number,
       const left=Math.min(a.x,b.x,c.x),right=Math.max(a.x,b.x,c.x)
       const near=Math.min(a.z,b.z,c.z),far=Math.max(a.z,b.z,c.z)
       if(left>center.x+width || right<center.x-width || near>center.z+width || far<center.z-width)continue
-      for(let j=0;j<9;j++){
+      for(let j=0;j<count;j++){
         const ray=probes[j],{x,z}=ray.origin
         if(x<left || x>right || z<near || z>far || !ray.intersectTriangle(a,b,c,false,p))continue
         const dy=Math.abs(p.y-center.y)
-        if(dy>step || dy>=Math.abs(heights[j]-center.y))continue
+        if(dy>step)continue
         T.Triangle.getNormal(a,b,c,normal)
-        if(Math.abs(normal.y)>=groundNormal)heights[j]=p.y
+        const up=Math.abs(normal.y)
+        if(crawler){
+          // A tread can reach a low shelf or a continuous incline. Do
+          // not pull the wheels onto a high horizontal surface overhead.
+          if(up<crawlerNormal || (dy>.135 && up>.85) || p.y<=heights[j])continue
+        }else if(up<groundNormal || dy>=Math.abs(heights[j]-center.y))continue
+        heights[j]=p.y
       }
     }
   }
@@ -124,8 +76,10 @@ function contacts(center:T.Vector3,yaw:number,map:Map<number,Patch>,cell:number,
 // Choose the plane supported by the most probes. There are just 84
 // possible triples. Ignore isolated spikes and near-vertical surfaces.
 // x and z are in half-track and half-wheelbase units respectively.
-function groundPlane(h:Float64Array,cell:number,lastY:number){
-  const tolerance=clamp(cell,radius/4,radius)
+function groundPlane(h:Float64Array,cell:number,lastY:number,kind:Ride){
+  const {track}=rides[kind]
+  const tolerance=clamp(cell,.0105,.042)
+  const limit=kind==='crawler'?1/crawlerNormal**2-1:1
   let best=4,cost=Infinity,plane
   for(let i=0;i<7;i++){
     if(!Number.isFinite(h[i]))continue
@@ -139,7 +93,7 @@ function groundPlane(h:Float64Array,cell:number,lastY:number){
         if(!det)continue
         const dx=((h[j]-h[i])*t-(h[k]-h[i])*v)/det
         const dz=(u*(h[k]-h[i])-s*(h[j]-h[i]))/det
-        if((dx/track)**2+(dz/axle)**2>1)continue
+        if((dx/track)**2+(dz/axle)**2>limit)continue
         const y=h[i]-dx*x-dz*z
         let matches=0,error=(y-lastY)**2
         for(let l=0;l<9;l++){
@@ -156,8 +110,27 @@ function groundPlane(h:Float64Array,cell:number,lastY:number){
   return plane
 }
 
+// On a step the axles sit on different planes. Use at least two contacts
+// per row so a single tall triangle can't lift the entire axle.
+function rowHeight(h:Float64Array,i:number){
+  const a=h[i],b=h[i+1],c=h[i+2]
+  if(!Number.isFinite(a))return (b+c)/2
+  if(!Number.isFinite(b))return (a+c)/2
+  if(!Number.isFinite(c))return (a+b)/2
+  return Math.max(Math.min(a,b),Math.min(Math.max(a,b),c))
+}
+function crawlerGround(h:Float64Array,plane:ReturnType<typeof groundPlane>){
+  // At 6 cm from the axle the rounded tread is 3 cm off the ground.
+  const front=rowHeight(h,0),rear=rowHeight(h,6)
+  if(!Number.isFinite(front+rear))return plane
+  const nose=rowHeight(h,9),tail=rowHeight(h,12)
+  const f=Number.isFinite(nose)?Math.max(front,nose-.03):front
+  const r=Number.isFinite(tail)?Math.max(rear,tail-.03):rear
+  return {y:(f+r)/2,pitch:Math.atan((f-r)/(2*axle)),roll:plane?.roll??0}
+}
+
 const messages={
-  placing:'Point at a flat surface and move slowly to place the jeep.',
+  placing:'Point at a flat surface and move slowly to place your selection.',
   ready:'Steer with the lower stick. In the air, push the upper stick sideways to roll or up and down to flip.',
   estimated:'Driving on estimated ground.',
   lost:'Waiting for tracking to resume.'
@@ -172,7 +145,7 @@ function moveStick(key:TouchControl,e:PointerEvent){
   const {left,top,width,height}=key.button.getBoundingClientRect()
   const travel=Math.max(1,(width-key.knob.offsetWidth)/2-5)
   const x=e.clientX-left-width/2
-  const y=key.button.dataset.drive==='air'?e.clientY-top-height/2:0
+  const y=key.button.dataset.drive==='steer'?0:e.clientY-top-height/2
   const distance=Math.hypot(x,y)
   const strength=clamp((distance/travel-.1)/.9,0,1)
   key.x=distance?x/distance*strength:0
@@ -181,8 +154,13 @@ function moveStick(key:TouchControl,e:PointerEvent){
 }
 
 export class TrailDrive {
-  private car=jeep()
+  private car=makeRide('crawler')
+  private models=new Map<Ride,ReturnType<typeof makeRide>>([['crawler',this.car]])
   private chassis=new Chassis()
+  private scene:T.Scene
+  private panel:HTMLElement
+  private picker:HTMLElement
+  private switcher:HTMLElement
   private held=new Map<number,TouchControl>()
   private spin=new T.Vector3()
   private spinAxis=new T.Vector3()
@@ -200,25 +178,36 @@ export class TrailDrive {
   private rideY=0
   private pitch=0
   private roll=0
-  private probes=Array.from({length:9},()=>new T.Ray(new T.Vector3(),new T.Vector3(0,-1,0)))
-  private heights=new Float64Array(9)
+  private probes=Array.from({length:15},()=>new T.Ray(new T.Vector3(),new T.Vector3(0,-1,0)))
+  private heights=new Float64Array(15)
   private lastContact=0
   private pose=new T.Matrix4()
   private ray=new T.Ray()
   private anchor=new T.Vector3()
   constructor(scene:T.Scene,panel:HTMLElement){
+    this.panel=panel
+    this.scene=scene
     scene.add(this.car.root)
     this.car.root.visible=false
     this.hint=panel.querySelector('#driveHint')!
     this.status=panel.querySelector('#driveStatus')!
     this.status.onclick=()=>this.showDetails(this.hint.hidden)
     panel.querySelector<HTMLElement>('#resetDrive')!.onclick=()=>this.restart()
+    this.picker=panel.querySelector('#rideMenu')!
+    this.switcher=panel.querySelector('#switchRide')!
+    this.switcher.onclick=()=>this.menu(true)
+    panel.querySelector<HTMLElement>('#closeRides')!.onclick=()=>this.menu(false)
+    this.picker.onclick=e=>{if(e.target===this.picker)this.menu(false)}
+    for(const choice of this.picker.querySelectorAll<HTMLElement>('[data-choice]')){
+      choice.onclick=()=>this.select(choice.dataset.choice as Ride)
+    }
+    this.select('crawler')
     for(const button of panel.querySelectorAll<HTMLElement>('[data-drive]')){
       const knob=button.querySelector<HTMLElement>('.knob')
       button.oncontextmenu=e=>e.preventDefault()
       button.onpointerdown=e=>{
         e.preventDefault()
-        if(button.classList.contains('held'))return
+        if(!this.picker.hidden || button.classList.contains('held'))return
         if(!this.hint.hidden)this.showDetails(false)
         button.setPointerCapture(e.pointerId)
         const key={button,knob,x:0,y:0}
@@ -244,6 +233,39 @@ export class TrailDrive {
     }
     window.addEventListener('blur',()=>this.release())
   }
+  private menu(open:boolean){
+    if(open){
+      this.showDetails(false)
+      this.releaseTouches()
+    }
+    this.picker.hidden=!open
+    this.switcher.setAttribute('aria-expanded',String(open))
+  }
+  select(kind:Ride){
+    this.menu(false)
+    if(this.chassis.kind!==kind){
+      const old=this.car.root
+      this.release()
+      this.scene.remove(old)
+      this.car=this.models.get(kind)??makeRide(kind)
+      this.models.set(kind,this.car)
+      const {root,pivot}=this.car
+      this.scene.add(root)
+      this.chassis.kind=kind
+      root.visible=old.visible
+      root.position.copy(this.anchor)
+      this.rideY=this.anchor.y
+      this.pitch=this.roll=this.angle=0
+      root.rotation.set(0,this.yaw,0,'YXZ')
+      pivot.quaternion.identity()
+      this.next=0
+    }
+    this.panel.dataset.ride=kind
+    for(const choice of this.picker.querySelectorAll<HTMLElement>('[data-choice]')){
+      choice.setAttribute('aria-pressed',String(choice.dataset.choice===kind))
+    }
+    this.indicate(this.car.root.visible?'ready':'placing',true)
+  }
   private unpress({button,knob}:TouchControl){
     button.classList.remove('held')
     if(knob)knob.style.transform=''
@@ -253,12 +275,15 @@ export class TrailDrive {
     this.hint.hidden=!open
     this.status.setAttribute('aria-expanded',String(open))
   }
-  private indicate(state:keyof typeof messages){
-    if(this.status.dataset.state===state)return
+  private indicate(state:keyof typeof messages,force=false){
+    if(!force && this.status.dataset.state===state)return
     this.status.dataset.state=state
     this.status.textContent=state==='ready'?'✓':'!'
-    this.status.setAttribute('aria-label','Driving status. '+messages[state])
-    this.hint.textContent=messages[state]
+    let message=messages[state]
+    if(state==='ready' && this.chassis.kind==='robot')message='Move with the stick relative to your view. Tap Jump to hop.'
+    if(state==='ready' && this.chassis.kind==='plane')message='Hold Fly to take off. Push up to climb, down to descend, left or right to bank. Hold Land to stop.'
+    this.status.setAttribute('aria-label','Playground status. '+message)
+    this.hint.textContent=message
   }
   private stopMotion(){
     this.chassis.stop()
@@ -272,12 +297,16 @@ export class TrailDrive {
     this.stopMotion()
     this.indicate('lost')
   }
-  release(){
+  private releaseTouches(){
     for(const key of this.held.values())this.unpress(key)
     this.held.clear()
+  }
+  release(){
+    this.releaseTouches()
     this.stopMotion()
   }
   setActive(on:boolean){
+    this.menu(false)
     this.release()
     if(on)this.restart()
     else{
@@ -294,13 +323,16 @@ export class TrailDrive {
     this.indicate('placing')
   }
   private surface(center:T.Vector3,yaw:number,map:Map<number,Patch>,cell:number,time:number){
-    const h=contacts(center,yaw,map,cell,this.probes,this.heights)
-    const ground=groundPlane(h,cell,center.y)
+    const {kind}=this.chassis
+    const h=contacts(center,yaw,map,cell,this.probes,this.heights,kind)
+    const plane=groundPlane(h,cell,center.y,kind)
+    const ground=kind==='crawler'?crawlerGround(h,plane):plane
     // Across an unmeasured gap, keep the last ride height and relax the
     // suspension to level. Steering and throttle are independent of contact.
     if(ground){
       // Bound suspension travel when the new surface comes back into view.
-      center.y+=clamp(ground.y-center.y,-radius,radius)
+      const travel=kind==='crawler'?.105:.042
+      center.y+=clamp(ground.y-center.y,-travel,travel)
       this.lastContact=time
     }
     this.pitch=ground?.pitch??0
@@ -309,6 +341,8 @@ export class TrailDrive {
   }
   frame(time:number,view:XRView,map:Map<number,Patch>,cell:number,lost:boolean){
     const {root,wheels,pivot}=this.car
+    const {kind}=this.chassis
+    const robot=kind==='robot',plane=kind==='plane',crawler=kind==='crawler'
     const dt=clamp((time-this.last)/1000,0,.06)
     this.last=time
     if(lost){this.trackingLost();return}
@@ -332,20 +366,28 @@ export class TrailDrive {
       root.visible=true
       this.next=time+50
     }
-    let steer=0,roll=0,flip=0,gas=false,brake=false,boost=false
+    let steer=0,roll=0,flip=0,gas=false,brake=false,boost=false,mx=0,my=0
     for(const key of this.held.values()){
       switch(key.button.dataset.drive){
         case 'steer':steer=-key.x;break
+        case 'move':mx=key.x;my=key.y;break
         case 'gas':gas=true;break
         case 'brake':brake=true;break
         case 'boost':boost=true;break
         case 'air':roll=-key.x;flip=key.y;break
       }
     }
-    this.steer=T.MathUtils.damp(this.steer,steer*.52,12,dt)
-    const turn=this.jumping?this.chassis.yawRate*dt:this.chassis.drive(this.yaw,this.steer,gas,brake,boost,dt)
+    this.steer=T.MathUtils.damp(this.steer,steer*(crawler?.62:.52),12,dt)
+    let turn=this.chassis.yawRate*dt
+    if(!this.jumping){
+      if(robot){
+        const m=view.transform.matrix
+        turn=this.chassis.walk(this.yaw,Math.atan2(m[8],m[10]),mx,my,dt)
+      }else if(plane)turn=this.chassis.fly(this.yaw,mx,my,gas,boost,brake,dt)
+      else turn=this.chassis.drive(this.yaw,this.steer,gas,brake,boost,dt,this.pitch)
+    }
     const t=this.jumpTime+dt
-    const jumpY=this.jumping?this.launchY+jumpSpeed*t-gravity*t*t/2:this.rideY
+    const jumpY=this.jumping?this.launchY+jumpSpeed*t-gravity*t*t/2:this.rideY+this.chassis.altitude
     if(this.jumping)this.airControl(roll,flip,dt)
     else pivot.quaternion.slerp(this.delta.identity(),1-Math.exp(-18*dt))
     const q=pivot.quaternion
@@ -354,14 +396,15 @@ export class TrailDrive {
     this.chassis.move(this.anchor,this.yaw,turn,root.position.y,Math.max(jumpY,this.rideY+clearance),dt,map)
     this.yaw+=turn
     const v=this.chassis.velocity
-    this.angle+=(Math.sin(this.yaw)*v.x+Math.cos(this.yaw)*v.z)*dt/radius
+    const {tire}=rides[kind]
+    if(wheels.length)this.angle+=(Math.sin(this.yaw)*v.x+Math.cos(this.yaw)*v.z)*dt/tire
     if(time>=this.next){
-      this.next=time+50
+      this.next=time+(crawler?32:50)
       this.surface(this.anchor,this.yaw,map,cell,time)
     }
     // Keep probes on the ground while the visible body follows its arc.
     this.rideY=T.MathUtils.damp(this.rideY,this.anchor.y,18,dt)
-    root.position.set(this.anchor.x,this.rideY+clearance,this.anchor.z)
+    root.position.set(this.anchor.x,this.rideY+clearance+this.chassis.altitude,this.anchor.z)
     if(this.jumping){
       this.jumpTime=t
       if(jumpY<=root.position.y && gravity*t>=jumpSpeed){
@@ -372,11 +415,22 @@ export class TrailDrive {
       }else root.position.y=Math.max(root.position.y,jumpY)
     }
     // Smooth suspension tilt without letting visible steering lag the chassis.
-    root.rotation.set(T.MathUtils.damp(root.rotation.x,this.jumping?0:this.pitch,16,dt),this.yaw,
-      T.MathUtils.damp(root.rotation.z,this.jumping?0:this.roll,16,dt),'YXZ')
+    const level=this.jumping || robot
+    const pitch=plane?this.chassis.flightPitch:level?0:this.pitch
+    const bank=plane?this.chassis.yawRate*.22:level?0:this.roll
+    root.rotation.set(T.MathUtils.damp(root.rotation.x,pitch,16,dt),this.yaw,
+      T.MathUtils.damp(root.rotation.z,bank,16,dt),'YXZ')
+    this.car.animate(dt,v.length(),this.jumping)
     for(const hub of wheels){
       hub.rotation.y=hub.position.z<0?this.steer:0
       hub.children[0].rotation.x=this.angle
+      if(crawler){
+        const {x,z}=hub.position
+        const y=this.heights[(z<0?0:6)+(x<0?0:2)]
+        const ground=this.anchor.y-z*Math.tan(this.pitch)+x*Math.tan(this.roll)
+        const compression=this.jumping || !Number.isFinite(y)?0:clamp(y-ground,-.024,.028)
+        hub.position.y=T.MathUtils.damp(hub.position.y,tire+compression,20,dt)
+      }
     }
   }
   private airControl(roll:number,flip:number,dt:number){

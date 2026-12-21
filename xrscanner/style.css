@@ -129,7 +129,7 @@ output{color:#e6edef;font-family:var(--mono)}
 #ready p,#lobby p{font-size:13px;margin-top:12px}
 #lobby .wide{justify-content:flex-start;min-height:48px;margin-top:9px}
 #lobby .wide span{margin-left:auto;color:var(--mint)}
-#lobby #jeep{background:#203e37;border-color:#528578}
+#lobby #playground{background:#203e37;border-color:#528578}
 #ready:not(:has(#scanMode:checked)) #scanHelp,#ready:not(:has(#testMode:checked)) #testHelp,#ready:not(:has(#gameMode:checked)) #driveHelp{display:none}
 #start{min-height:50px;font-size:16px}
 .modes{display:flex;gap:8px;margin-top:8px}
@@ -143,7 +143,7 @@ output{color:#e6edef;font-family:var(--mono)}
 #liveMenu button{border:none;background:transparent;justify-content:flex-start;width:100%;min-height:50px}
 #liveMenu span{margin-left:auto;color:var(--mint)}
 #menu[aria-expanded=true]{color:var(--mint)}
-#drive{display:flex;flex-direction:column;justify-content:space-between;width:100%;height:100%;container-type:size;padding:12px;user-select:none;touch-action:none;-webkit-tap-highlight-color:transparent}
+#drive{display:flex;position:relative;flex-direction:column;justify-content:space-between;width:100%;height:100%;container-type:size;padding:12px;user-select:none;touch-action:none;-webkit-tap-highlight-color:transparent}
 #drive button{color:white;background:#091319c9;border:1px solid #f0ffff61;box-shadow:0 2px 6px #0003;border-radius:24px;min-height:44px}
 #drive .dot{background:#ff7166;width:8px;height:8px}
 #overlay.gameOnly .dot{display:none}
@@ -162,7 +162,7 @@ output{color:#e6edef;font-family:var(--mono)}
 #drive [data-drive=steer]{width:clamp(116px,43cqw,158px);height:62px}
 #drive [data-drive=air]{width:clamp(98px,28cqw,114px);aspect-ratio:1;color:#c9e6ff;border-color:#96cfffad;font-size:11px}
 .sticks span{position:absolute;inset:7px 0 auto;text-align:center}
-.sticks span:last-of-type{inset:auto 0 7px}
+.sticks span:last-of-type,.sticks span:nth-last-of-type(2).walkLabel{inset:auto 0 7px}
 .knob{position:absolute;left:50%;top:50%;translate:-50% -50%;width:42px;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;
   background:#35434d;color:white;border:2px solid #d6e4ed;box-shadow:0 2px 6px #0007;transition:transform 90ms ease-out}
 #drive [data-drive=air] .knob{background:#204160;border-color:#9bd5ff}
@@ -181,10 +181,45 @@ output{color:#e6edef;font-family:var(--mono)}
 #drive [data-drive=brake].held{background:#ff8979}
 #drive [data-drive=boost].held{background:#ffcb60}
 #drive [data-drive=jump].held{background:#9be0ff}
+.driveActions{display:grid;justify-items:end;gap:6px}
+#drive #switchRide{padding:0 10px;font-size:12px;gap:5px;border-radius:16px;background:#112023e8}
+#drive:not([data-ride=robot]) .walkLabel,#drive:not([data-ride=plane]) .flyLabel,
+#drive:not([data-ride=robot],[data-ride=plane]) [data-drive=move],
+#drive:is([data-ride=robot],[data-ride=plane]) :is([data-drive=steer],[data-drive=air]),
+#drive[data-ride=robot] .pedals button:not([data-drive=jump]),
+#drive[data-ride=plane] :is([data-drive=jump],.carLabel){display:none}
+#drive [data-drive=move]{width:clamp(112px,36cqw,136px);aspect-ratio:1;font-size:11px}
+#drive[data-ride=robot] .pedals{display:block}
+#drive[data-ride=robot] [data-drive=jump]{width:86px;height:86px;border-radius:50%}
+#drive[data-ride=plane] [data-drive=boost]{grid-column:2}
+#rideMenu{position:absolute;inset:0;display:grid;place-items:center;background:#02060866;z-index:2;touch-action:pan-y}
+#rideMenu>div{background:#10181bfa;border:1px solid #485558;border-radius:20px;padding:8px 14px 14px;
+  width:min(94%,560px);max-height:96%;overflow:auto;box-shadow:0 8px 32px #0005}
+#rideMenu strong{font-size:17px}
+#rideMenu .row{margin-bottom:8px}
+.rideList{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+#rideMenu [data-choice]{display:flex;flex-direction:column;gap:3px;background:#202c31;border-color:#425156;
+  border-radius:12px;min-height:88px;padding:6px 2px;font-size:14px}
+#rideMenu [data-choice][aria-pressed=true]{border-color:var(--mint);background:#193a32;color:var(--mint)}
+.rideList small{font-size:11px;color:#c0cece;font-weight:450}
+.rideList svg{width:53px;height:30px;stroke-width:2.6;color:#bfea36}
+[data-choice=jeep] svg{color:#ffac59}
+[data-choice=rally] svg{color:#62ccff}
+[data-choice=plane] svg{color:#ff8078}
+[data-choice=robot] svg{color:#c3f5ff}
+@container(max-width:475px){
+  .rideList{grid-template-columns:repeat(2,1fr)}
+  .rideList small{font-size:10px}
+}
 @container(max-height:476px){
   .pedals{grid-template-rows:auto 86px;row-gap:6px}
   #drive [data-drive=air]{width:94px}
   #drive [data-drive=steer]{height:54px}
+}
+@container(max-height:314px){
+  .pedals{grid-template-rows:auto 68px}
+  .drivePads{padding-bottom:0}
+  #driveHint{top:0;right:144px;width:220px}
 }
 @media(max-height:500px){
   #ready{padding-block:5px 10px}
@@ -232,6 +267,7 @@ output{color:#e6edef;font-family:var(--mono)}
 }
 @media(max-width:370px){
   .logo{display:none}
+  #record svg{display:none}
   #record,#open,#export{padding-inline:8px}
   #options{width:34px}
   footer .actions button{font-size:10px;padding-inline:1px}

@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101416">
-  <title>XR Scanner v0.0.57</title>
+  <title>XR Scanner v0.0.58</title>
   <link rel="icon" href="data:,">
   <!-- Cross-origin isolation for shared memory between the fusion threads (GitHub Pages sets no headers). -->
   <script src="./coi-serviceworker.min.js"></script>
-  <link rel="stylesheet" href="./style.css?v=9a159444f5">
-  <script type="module" src="./build/app.js?v=9a159444f5"></script>
+  <link rel="stylesheet" href="./style.css?v=e235cabfe2">
+  <script type="module" src="./build/app.js?v=e235cabfe2"></script>
 </head>
 <body>
 <header>
@@ -19,7 +19,7 @@
     <input id="file" type="file" accept=".xrscan,.zip,application/zip" hidden>
     <button id="open" data-icon="folder">Open file</button>
     <button id="options" class="square" title="Settings &amp; scan details" aria-label="Settings &amp; scan details" data-icon="settings"></button>
-    <button id="record" class="primary"><i class="dot"></i>Record</button>
+    <button id="record" class="primary" data-icon="frame">Enter AR</button>
   </div>
 </header>
 <main>
@@ -172,7 +172,7 @@
   <div id="lobby">
     <div class="row"><strong>Games</strong><button id="leaveGames">End session</button></div>
     <p id="terrainStatus" role="status">Move slowly to scan your play area</p>
-    <button id="jeep" class="wide" data-icon="car">Trail jeep <span>Drive ›</span></button>
+    <button id="playground" class="wide" data-icon="games">Playground <span>Play ›</span></button>
     <button id="gameMesh" class="wide" data-icon="mesh" aria-pressed="true">Triangles <span>On</span></button>
   </div>
   <div id="drive" hidden>
@@ -187,6 +187,13 @@
     </div>
     <div class="drivePads">
       <div class="sticks">
+        <button data-drive="move" aria-label="Move in any direction">
+          <span class="walkLabel">Forward</span><span class="flyLabel">Climb</span>
+          <svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg>
+          <svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg>
+          <span class="walkLabel">Back</span><span class="flyLabel">Dive</span>
+          <b class="knob"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg></b>
+        </button>
         <button data-drive="air" aria-label="Air stick. Left or right to roll, up for front flip, down for backflip">
           <span>Front</span>
           <svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 2 8M4 4v6h6"/></svg>
@@ -200,11 +207,41 @@
           <b class="knob"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 11q9-3 18 0M12 10v11"/></svg></b>
         </button>
       </div>
-      <div class="pedals">
-        <button data-drive="jump" aria-label="Jump"><svg viewBox="0 0 24 24"><path d="M12 17V4m-6 6 6-6 6 6M4 20h16"/></svg>Jump</button>
-        <button data-drive="boost" aria-label="Hold to boost"><svg viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-13h-7z"/></svg>Boost</button>
-        <button data-drive="brake" aria-label="Brake and reverse"><svg viewBox="0 0 24 24"><path d="M5 8h14M5 12h14M5 16h14"/></svg><span>Brake / R</span></button>
-        <button data-drive="gas" aria-label="Accelerate"><svg viewBox="0 0 24 24"><path d="M8 5v14M12 5v14M16 5v14"/></svg><span>Gas</span></button>
+      <div class="driveActions">
+        <button id="switchRide" aria-controls="rideMenu" aria-expanded="false" data-icon="car">Switch</button>
+        <div class="pedals">
+          <button data-drive="jump" aria-label="Jump"><svg viewBox="0 0 24 24"><path d="M12 17V4m-6 6 6-6 6 6M4 20h16"/></svg>Jump</button>
+          <button data-drive="boost" aria-label="Hold to boost"><svg viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-13h-7z"/></svg>Boost</button>
+          <button data-drive="brake"><svg viewBox="0 0 24 24"><path d="M5 8h14M5 12h14M5 16h14"/></svg><span class="carLabel">Brake / R</span><span class="flyLabel">Land</span></button>
+          <button data-drive="gas"><svg viewBox="0 0 24 24"><path d="M8 5v14M12 5v14M16 5v14"/></svg><span class="carLabel">Gas</span><span class="flyLabel">Fly</span></button>
+        </div>
+      </div>
+    </div>
+    <div id="rideMenu" hidden>
+      <div role="group" aria-label="Choose a vehicle or character">
+        <div class="row"><strong>Playground</strong><button id="closeRides" class="square" data-icon="close" aria-label="Close picker"></button></div>
+        <div class="rideList">
+          <button data-choice="crawler">
+            <svg viewBox="0 0 64 36"><circle cx="13" cy="24" r="10"/><circle cx="51" cy="24" r="10"/><path d="M12 14V9h11l5-6h13l6 8h6v3M23 23h18M25 10h19M13 21v6m38-6v6"/></svg>
+            Rock crawler<small>Big tires · steep climbs</small>
+          </button>
+          <button data-choice="jeep">
+            <svg viewBox="0 0 64 36"><circle cx="15" cy="27" r="6"/><circle cx="48" cy="27" r="6"/><path d="M9 27H4V14h14l5-9h32v22h-1M21 27h21M17 15h37M34 5v10M58 10v10"/></svg>
+            Trail jeep<small>Original all-rounder</small>
+          </button>
+          <button data-choice="rally">
+            <svg viewBox="0 0 64 36"><circle cx="15" cy="27" r="6"/><circle cx="48" cy="27" r="6"/><path d="M9 27H3v-6l12-4 12-8h14l10 8h9v10h-6M21 27h21M15 17h36M34 9v8M56 17v-6m-5 0h10"/></svg>
+            Rally car<small>Fast · loose turns</small>
+          </button>
+          <button data-choice="plane">
+            <svg viewBox="0 0 64 36"><path d="M4 15q0-3 9-3h12L40 2h7l-8 10h12l7-6h3l-2 12H39l8 13h-7L25 18H13q-9 0-9-3Z"/></svg>
+            Prop plane<small>Hold Fly to take off</small>
+          </button>
+          <button data-choice="robot">
+            <svg viewBox="0 0 64 36"><rect x="21" y="2" width="22" height="14" rx="6"/><path d="M28 8v2m8-2v2M24 20h16v9H24zM18 20v7m28-7v7m-18 2v5m8-5v5"/></svg>
+            Scout bot<small>Walk and jump</small>
+          </button>
+        </div>
       </div>
     </div>
   </div>

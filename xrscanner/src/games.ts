@@ -31,7 +31,7 @@ export class Games {
         onChange(false)
       }
     }
-    register('jeep','drive','exitDrive',el=>new TrailDrive(scene,el))
+    register('playground','drive','exitDrive',el=>new TrailDrive(scene,el))
   }
   close(){
     this.current?.setActive(false)
