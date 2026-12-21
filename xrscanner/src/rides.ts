@@ -29,7 +29,25 @@ export function makeRide(kind:Ride){
   pivot.position.y=center
   body.position.y=-center
   root.add(pivot)
-  pivot.add(body)
+  // Keep the hit reaction separate from the physical pivot used by
+  // suspension, jump clearance and network poses.
+  const reaction=new T.Group()
+  pivot.add(reaction)
+  reaction.add(body)
+  let knocked=false,age=1,recoil=0
+  function react(dt:number,down:boolean,shot=false){
+    if(down!==knocked){age=0;knocked=down}
+    age+=dt
+    recoil=shot?1:recoil*Math.exp(-dt*17)
+    const fall=Math.min(1,age/(down?.32:.38))
+    const roll=down?1-(1-fall)**2:(1-fall)**2
+    const bounce=down && age>.32?.14*Math.sin((age-.32)*27)*Math.exp(-8*(age-.32)):0
+    reaction.rotation.z=(roll-bounce)*(kind==='robot'?1.5:Math.PI)
+    reaction.rotation.x=.14*recoil+.19*Math.sin(Math.PI*fall)
+    reaction.position.y=Math.sin(Math.PI*fall)*.086+(kind==='robot'?-.025:0)*roll
+    material.emissive.setHex(0xff581f)
+    material.emissiveIntensity=down?.5*Math.exp(-age*6)+.06*(1+Math.cos(14*age)):0
+  }
   let animate=(_dt:number,_speed:number,_jumping:boolean,_gun=-1)=>{}
 
   if(kind==='robot'){
@@ -75,11 +93,11 @@ export function makeRide(kind:Ride){
       for(let i=0;i<2;i++){
         const side=i===0?1:-1
         legs[i].rotation.x=side*(jumping?.36:swing)
-        arms[i].rotation.x=gun>=0 && i===1?Math.PI/2:jumping?2.45:-side*swing
+        arms[i].rotation.x=gun>=0 && i===1?Math.PI/2+(gun===5?-1:.32)*recoil:jumping?2.45:-side*swing
       }
       for(let i=0;i<weapons.length;i++)weapons[i].visible=i===gun
     }
-    return {root,pivot,wheels,animate}
+    return {root,pivot,wheels,animate,react}
   }
   // Short overhangs leave the tread out front. Exposed axle links, cage and roof lights.
   box(trim,0,.129,0,.126,.038,.213)
@@ -118,5 +136,5 @@ export function makeRide(kind:Ride){
     body.add(hub)
     wheels.push(hub)
   }
-  return {root,pivot,wheels,animate}
+  return {root,pivot,wheels,animate,react}
 }

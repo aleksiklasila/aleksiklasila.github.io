@@ -46,10 +46,17 @@ export class Alignment {
   frame?:Frame
   private pending?:Frame
   private count=0
+  private last=-Infinity
   confirmed=-Infinity
   observe(next:Frame|undefined,center:Point,now:number){
     const old=this.frame
-    if(!next){this.pending=undefined;this.count=0;return}
+    if(next && !Object.values(next).every(Number.isFinite))next=undefined
+    if(now-this.last>6500 || !next){
+      this.pending=undefined
+      this.count=0
+    }
+    this.last=now
+    if(!next)return
     if(old && agrees(old,next,center)){
       const yaw=old.yaw+.2*angle(next.yaw-old.yaw)
       const p=project(old,center),q=project(next,center),r=project({...identity,yaw},center)

@@ -164,6 +164,12 @@ output{color:#e6edef;font-family:var(--mono)}
 .drivePads{display:flex;align-items:flex-end;justify-content:space-between;padding-bottom:2cqh}
 #drive [data-drive]{padding:0;transition:none;touch-action:none}
 .sticks{display:flex;flex-direction:column;align-items:center;gap:clamp(7px,1.5cqh,12px)}
+.airRow{display:flex;gap:clamp(4px,2cqw,14px);align-items:center}
+#drive[data-ride=robot] .airRow,#drive[data-ride=crawler] .pedals [data-drive=jump]{display:none}
+#drive[data-ride=crawler] .pedals :is(#boost,#shoot){grid-column:span 2}
+#drive[data-ride=crawler] .airRow [data-drive=jump]{width:clamp(44px,15cqw,70px);height:clamp(56px,10cqh,78px);justify-content:center;padding:0;background:#0d2a44e6;border-color:#76ccff}
+#drive[data-ride=crawler] .airRow [data-drive=jump].held{background:#9be0ff;color:#09221b}
+#drive .airRow [data-drive=air]{width:clamp(80px,29cqw,114px)}
 #drive .sticks button{position:relative;justify-content:space-between;border-radius:60px;background:#091319d9;padding:0 6px}
 #drive .sticks button>*{pointer-events:none}
 #drive .sticks svg{width:20px;height:20px;stroke-width:2.2}
@@ -181,6 +187,18 @@ output{color:#e6edef;font-family:var(--mono)}
 #drive [data-drive=jump]{color:#9be0ff;border-color:#76ccff;background:#0d2a44e6}
 #drive [data-drive=boost]{color:#ffd88a;border-color:#ffbe50;background:#452b0ee6}
 #drive [data-drive=shoot]{color:#ffebbb;border-color:#ffbe50;background:#8f4315ed}
+#drive[data-ride=crawler] #shoot{height:50px}
+#drive[data-ride=crawler] #shoot svg{width:20px;height:20px}
+#gearPad{position:absolute;bottom:calc(2cqh + 14px + clamp(76px,24cqw,100px) + clamp(46px,6cqh,52px));right:12px;display:flex;gap:6px;justify-content:flex-end}
+#drive[data-ride=robot] #gearPad{bottom:calc(2cqh + 24px + 2 * clamp(72px,50cqh - 85px,108px))}
+#drive #gearPad button{padding:0 10px;border-color:#95e4ce;color:#b5ffe5;background:#0b3028eb;font-size:12px}
+#drive #gearPad button:active{background:var(--mint);color:#08241c}
+#drive:has(:is(#markPanel,#readyPanel):not([hidden])) #gearPad{display:none}
+@container(max-height:460px){
+  #drive #gearPad,#drive[data-ride=robot] #gearPad{bottom:calc(2cqh + 8px);right:calc(18px + max(46cqw,140px));flex-direction:column}
+  #drive[data-ride=robot] #gearPad{right:calc(22px + clamp(106px,31cqw,128px))}
+  #drive[data-ride=crawler] #gearPad{right:calc(30px + 2 * clamp(54px,21cqw,86px))}
+}
 #drive .pedals svg{width:32px;height:32px;stroke-width:2.5}
 #drive[data-ride=crawler] :is([data-drive=jump],[data-drive=boost]) svg{width:20px;height:20px}
 #drive [data-drive=brake],#drive [data-drive=gas]{border-radius:18px;flex-direction:column;gap:4px;font-size:11px;font-weight:700;text-transform:uppercase}
@@ -219,7 +237,8 @@ output{color:#e6edef;font-family:var(--mono)}
 #drive #multiplayer :is(#hostRoom,#copyInvite){color:var(--mint);background:#193a32;border-color:#528578}
 #roomHud,#markPanel,#readyPanel{position:absolute;background:#091319ed;border-radius:16px;color:var(--mint);font-size:13px;text-align:center;padding:6px 10px}
 #roomHud{top:calc(100% + 6px);left:0;pointer-events:none}
-#roomHud:empty,#drive:has(#driveHint:not([hidden]),#roundNotice:not([hidden])) #roomHud{display:none}
+#roomHud:empty,#drive:has(#driveHint:not([hidden]),#roundNotice:not([hidden])) #roomHud:not(.paused),
+#roomHud.paused~#roundNotice,#roomHud.paused~#driveHint{display:none}
 #markPanel,#readyPanel{left:50%;top:55%;transform:translateX(-50%);width:max-content;max-width:95%;z-index:1}
 #markInfo,#readyInfo{margin:4px 0 6px}
 #drive:has(#markPanel:not([hidden])) #readyPanel,#drive:has(:is(#markPanel,#readyPanel):not([hidden])) .drivePads{visibility:hidden}
@@ -229,6 +248,11 @@ output{color:#e6edef;font-family:var(--mono)}
   border-radius:12px;min-height:88px;padding:6px 2px;font-size:14px}
 #rideMenu h3{margin:14px 0 7px;font-size:13px;font-weight:600;color:#c0cece;letter-spacing:0}
 .modeList{display:grid;gap:5px}
+#rideMenu:has(#roomActions:not([hidden])) .modeList{grid-template-columns:repeat(2,minmax(0,1fr))}
+#drive #rideMenu:has(#roomActions:not([hidden])) .modeList button{padding:4px 8px;white-space:normal;text-align:left;gap:5px;font-size:12px}
+#drive #rideMenu .modeList svg{flex-shrink:0}
+#series{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-top:8px;grid-column:2}
+#drive #series button{padding:0 4px;font-size:12px;border-radius:10px}
 #rideMenu .modeList button{justify-content:flex-start;background:#202c31;border-color:#425156;border-radius:12px;gap:10px}
 #rideMenu .modeList button[aria-pressed=true]::after{content:"✓";margin-left:auto}
 #roundLimits{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-top:8px}
@@ -278,6 +302,8 @@ output{color:#e6edef;font-family:var(--mono)}
   #multiplayer{grid-column:1;grid-row:2}
   #rideMenu:has(#multiplayer:not([hidden])) .rideList{grid-row:3/5}
   #rideMenu:has(#multiplayer:not([hidden])) #modeInfo{grid-column:2;grid-row:5}
+  #rideMenu:has(#series:not([hidden])) #startRound{grid-row:6}
+  #series{grid-row:4}
 }
 @media(max-height:500px){
   #ready{padding-block:5px 10px}

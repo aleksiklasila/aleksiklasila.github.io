@@ -858,6 +858,7 @@ function photoFrame(time:number,frame:XRFrame){
     const view=pose?.views[0]
     const playing=standalone || !!active
     const tracked=playing && visible && gameCamera.update(pose?.emulatedPosition?undefined:view,standalone)
+    if(playing && !visible)gameCamera.tracked=false
     // Never feed a held pose to fusion. Model and Test still record actual
     // tracking interruptions, independently of the Playground display.
     if(!standalone || tracked || !visible)xrFrame(time,frame,pose)
@@ -937,7 +938,7 @@ async function record(){
     xr.addEventListener('visibilitychange',()=>{if(!preview && xr.visibilityState!=='visible')interrupt('hidden')})
     preview=true
     photoPhase()
-    input(invite?'gameMode':'scanMode').checked=true
+    input('gameMode').checked=true
     text('driveHelp',invite?'Start to join the invited Playground. Share your vehicle pose and game actions with the room. Scan the same objects as the host.':'Scan a play area, then choose a game. No recording or export.')
     disable('testMode',!camera.available)
     text('scanHelp',camera.available?'Scan a 3D model for GLB download. The grid adapts as the scan grows.':'Depth-only model. Test needs camera access.')

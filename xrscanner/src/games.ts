@@ -11,7 +11,7 @@ interface Activity {
   frame(time:number,view:GameView,map:Map<number,Patch>,cell:number):void
 }
 
-export type GameView={transform:{matrix:ArrayLike<number>}}
+export type GameView={transform:{matrix:ArrayLike<number>},tracked?:boolean}
 
 // Keep only numbers from an XR frame. A lost or emulated pose must not
 // replace the camera with the origin, or get submitted as a depth sample.
@@ -28,11 +28,13 @@ export class GameCamera {
   private jumps=0
   readonly transform={matrix:this.current.elements}
   ready=false
+  tracked=false
 
   update(view:GameView|undefined,standalone:boolean){
-    if(!view)return false
+    this.tracked=false
+    if(!view){this.jumps=0;return false}
     const m=this.next.fromArray(view.transform.matrix)
-    if(!m.elements.every(Number.isFinite) || Math.abs(m.determinant()-1)>.01)return false
+    if(!m.elements.every(Number.isFinite) || Math.abs(m.determinant()-1)>.01){this.jumps=0;return false}
     if(standalone)m.premultiply(this.offset)
     this.position.setFromMatrixPosition(m)
     this.forward.setFromMatrixColumn(m,2)
@@ -45,7 +47,11 @@ export class GameCamera {
       this.pending.copy(this.position)
       this.pendingForward.copy(this.forward)
       if(++this.jumps<3)return false
-      const yaw=(a:number[])=>Math.atan2(-a[2],a[0])
+      // The right axis is almost vertical in portrait. Use the stronger
+      // horizontal projection of the two screen axes for the yaw delta.
+      const prev=this.current.elements,next=m.elements
+      const i=Math.abs(prev[1])+Math.abs(next[1])<Math.abs(prev[5])+Math.abs(next[5])?0:4
+      const yaw=(a:number[])=>Math.atan2(-a[i+2],a[i])
       const shift=new Matrix4().makeRotationY(yaw(this.current.elements)-yaw(m.elements))
       shift.setPosition(this.previous.clone().sub(this.position.applyMatrix4(shift)))
       this.offset.premultiply(shift)
@@ -56,6 +62,7 @@ export class GameCamera {
     this.previous.setFromMatrixPosition(m)
     this.previousForward.setFromMatrixColumn(m,2)
     this.ready=true
+    this.tracked=true
     return true
   }
 }

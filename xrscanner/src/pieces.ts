@@ -86,13 +86,24 @@ export function zombieCar(){
 export const guns=[
   {name:'Pistol',color:0xffae22,ammo:8,range:2.6,angle:.16,cooldown:.24},
   {name:'Shotgun',color:0xff6242,ammo:4,range:1.55,angle:.4,cooldown:.55},
-  {name:'Railgun',color:0x55dbff,ammo:6,range:3.8,angle:.09,cooldown:.4}
+  {name:'Railgun',color:0x55dbff,ammo:6,range:3.8,angle:.09,cooldown:.4},
+  {name:'Flamethrower',color:0xff7629,ammo:32,range:1.05,angle:.52,cooldown:.14},
+  {name:'Repeater',color:0xa7fb55,ammo:20,range:2.9,angle:.14,cooldown:.17},
+  {name:'Knife',color:0xf7fbff,ammo:1,range:.36,angle:1.05,cooldown:.36}
 ]
+export const ladder=[0,4,1,3,2,5]
 
 // Held in the robot's right hand, local forward -Z.
 export function weapon(index:number){
   const {box,bake}=blocks()
   const color=guns[index].color,steel=0x283444
+  if(index===5){
+    box(steel,0,0,0,.022,.023,.06)
+    box(0xe4ab45,0,0,-.031,.055,.012,.008)
+    box(color,0,0,-.084,.022,.006,.1)
+    box(color,0,0,-.142,.011,.006,.017)
+    return bake()
+  }
   box(steel,0,-.013,0,.021,.045,.022)
   box(color,0,.008,-.019,.034,.031,.069)
   if(index===1){
@@ -102,6 +113,13 @@ export function weapon(index:number){
     box(steel,0,.008,-.088,.025,.022,.113)
     for(const s of [-1,1])box(color,.014*s,.01,-.081,.007,.012,.09)
     box(steel,0,.031,-.018,.017,.016,.045)
+  }else if(index===3){
+    box(color,0,.024,-.032,.047,.05,.062)
+    box(steel,0,.008,-.085,.024,.024,.076)
+    box(0xffcb35,0,.008,-.127,.04,.04,.015)
+  }else if(index===4){
+    box(steel,0,.011,-.069,.026,.023,.067)
+    box(color,0,-.014,-.044,.02,.046,.026)
   }else box(steel,0,.008,-.056,.023,.02,.023)
   return bake()
 }
@@ -139,12 +157,35 @@ export function checkpoint(){
   return root
 }
 
-export function flag(){
+export function flag(color=0xff3262){
   const {box,bake}=blocks()
   box(0xe4f8ff,0,.2,0,.015,.4,.015)
-  box(0xff3262,.092,.335,0,.18,.115,.015)
+  box(color,.092,.335,0,.18,.115,.015)
   box(0xffffff,.048,.335,0,.018,.115,.018)
   box(0xffffff,0,.012,0,.1,.024,.1)
+  return bake()
+}
+export function goal(color:number){
+  const {box,bake}=blocks()
+  for(const z of [-.32,.32]){
+    box(color,0,.185,z,.026,.37,.026)
+    box(color,-.13,.185,z,.015,.37,.015)
+    box(color,-.065,.36,z,.14,.02,.02)
+  }
+  box(color,0,.36,0,.026,.026,.66)
+  box(color,0,.009,0,.03,.015,.64)
+  for(let i=-5;i<=5;i++)box(0xbde6f0,-.13,.17,i*.055,.004,.34,.004)
+  for(let i=1;i<=6;i++)box(0xbde6f0,-.13,i*.05,0,.004,.004,.64)
+  return bake()
+}
+
+export function equipment(barrel:boolean){
+  const {box,bake}=blocks()
+  const h=barrel?.18:.034
+  box(0x263345,0,h/2,0,.12,h,.12)
+  box(barrel?0xe9342f:0x1deaae,0,h*.53,0,.124,h*.65,.124)
+  box(0xffcb39,0,h+.006,0,.066,.012,.066)
+  for(const z of [-.063,.063])box(0xffcb39,0,h*.5,z,.085,.018,.006)
   return bake()
 }
 

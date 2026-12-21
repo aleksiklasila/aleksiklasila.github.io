@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101416">
-  <title>XR Scanner v0.0.65</title>
+  <title>XR Scanner v0.0.67</title>
   <link rel="icon" href="data:,">
   <!-- Cross-origin isolation for shared memory between the fusion threads (GitHub Pages sets no headers). -->
   <script src="./coi-serviceworker.min.js"></script>
-  <link rel="stylesheet" href="./style.css?v=51c711560a">
-  <script type="module" src="./build/app.js?v=51c711560a"></script>
+  <link rel="stylesheet" href="./style.css?v=db5eb6c09d">
+  <script type="module" src="./build/app.js?v=db5eb6c09d"></script>
 </head>
 <body>
 <header>
@@ -128,9 +128,9 @@
   <div id="ready">
     <div class="row"><strong>Choose a mode</strong><button id="cancelPreview" class="square" aria-label="Exit preview" data-icon="close"></button></div>
     <div class="modes">
-      <label><input id="scanMode" type="radio" name="mode" checked><span data-icon="mesh">Model</span></label>
+      <label><input id="scanMode" type="radio" name="mode"><span data-icon="mesh">Model</span></label>
       <label><input id="testMode" type="radio" name="mode"><span data-icon="frames">Test</span></label>
-      <label><input id="gameMode" type="radio" name="mode"><span data-icon="games">Game</span></label>
+      <label><input id="gameMode" type="radio" name="mode" checked><span data-icon="games">Game</span></label>
     </div>
     <p id="scanHelp">Scan a 3D model for GLB download. The grid adapts as the scan grows.</p>
     <p id="testHelp">Build a model and keep a test ZIP with depth, poses and photos for replay.</p>
@@ -205,6 +205,11 @@
       <button id="markSpot">Mark A</button>
       <button id="cancelMarks">Cancel</button>
     </div>
+    <div id="gearPad" hidden>
+      <button id="trap" data-drive="trap" hidden>Trap</button>
+      <button id="grenade" data-drive="grenade" hidden>Grenade</button>
+      <button id="passBall" data-drive="pass" hidden>Pass</button>
+    </div>
     <div class="drivePads">
       <div class="sticks">
         <button data-drive="move" aria-label="Move in any direction">
@@ -214,6 +219,8 @@
           <span>Back</span>
           <b class="knob"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg></b>
         </button>
+        <div class="airRow">
+        <button data-drive="jump" aria-label="Jump"><svg viewBox="0 0 24 24"><path d="M12 17V4m-6 6 6-6 6 6M4 20h16"/></svg>Jump</button>
         <button data-drive="air" aria-label="Air stick. Left or right to roll, up for front flip, down for backflip">
           <span>Front</span>
           <svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 2 8M4 4v6h6"/></svg>
@@ -221,6 +228,7 @@
           <span>Back</span>
           <b class="knob">Roll</b>
         </button>
+        </div>
         <button data-drive="steer" aria-label="Steering stick. Move left or right to turn">
           <svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg>
           <svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg>
@@ -277,11 +285,16 @@
           <button data-mode="race" data-icon="flag" hidden>Time trial · PvP</button>
           <button data-mode="survival" data-icon="skull">Zombie survival</button>
           <button data-mode="deathmatch" data-icon="skull" hidden>Deathmatch</button>
+          <button data-mode="gunGame" data-icon="layers" hidden>Gun game</button>
           <button data-mode="flag" data-icon="flag" hidden>Capture the flag</button>
+          <button data-mode="football" data-icon="frame" hidden>Football</button>
         </div>
         <div id="roundLimits" role="group" aria-label="Time limit" hidden>
           <button data-limit="30">30 s</button><button data-limit="60">60 s</button>
           <button data-limit="120">120 s</button><button data-limit="240">240 s</button>
+        </div>
+        <div id="series" role="group" aria-label="Best of" hidden>
+          <button data-series="1">1 round</button><button data-series="3">Best of 3</button><button data-series="5">Best of 5</button>
         </div>
         <p id="modeInfo"></p>
         <button id="startRound" class="primary">Free roam</button>

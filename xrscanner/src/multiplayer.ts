@@ -7,12 +7,17 @@ import {terrain} from './terrain.ts'
 import type {Patch} from './fusion.ts'
 import type {GameView} from './games.ts'
 import type {Ride} from './chassis.ts'
+import {validRound} from './round.ts'
+import {actions,type Action} from './gear.ts'
+import {teamColors} from './field.ts'
 
 type Remote={pose:Pose,at:number,revision:number,ready:boolean}
 type GameSync={
   snapshot:()=>number[]
   apply:(state:Int16Array)=>void
-  fire:(pose:Pose,slot:number)=>void
+  fire:(pose:Pose,slot:number,action:Action)=>void
+  team:(slot:number)=>number
+  gun:(slot:number)=>number
   ride:()=>Ride
   replaced:(slot:number)=>void
   down:(slot:number)=>boolean
@@ -28,13 +33,14 @@ class Avatar {
   marker:T.Mesh<T.OctahedronGeometry,T.MeshBasicMaterial>
   private rotation=new T.Quaternion()
   private angles=new T.Euler()
+  private destination=new T.Vector3()
   constructor(slot:number){
     this.marker=new T.Mesh(new T.OctahedronGeometry(.034),new T.MeshBasicMaterial({color:colors[slot]}))
     this.marker.position.y=.38
     this.root.add(this.marker)
     this.root.visible=false
   }
-  show(p:Pose,dt:number,gun:number){
+  show(p:Pose,dt:number,gun:number,down:boolean,age:number){
     let model=this.models.get(p.ride)
     if(!model){
       model=makeRide(p.ride)
@@ -44,11 +50,14 @@ class Avatar {
     for(const m of this.models.values())m.root.visible=m===model
     const a=!this.root.visible || this.root.position.distanceToSquared(p.position)>1?1:1-Math.exp(-dt*20)
     this.root.visible=true
-    this.root.position.lerp(p.position,a)
+    this.destination.copy(p.position)
+    if(!down && !p.airborne && age<.22)this.destination.addScaledVector(p.motion.velocity,Math.min(.075,age))
+    this.root.position.lerp(this.destination,a)
     model.root.quaternion.slerp(this.rotation.setFromEuler(this.angles.set(p.pitch,p.yaw,p.roll,'YXZ')),a)
     model.pivot.quaternion.slerp(p.pivot,a)
     const v=p.motion.velocity
     model.animate(dt,v.length(),p.airborne,gun)
+    model.react(dt,down)
     for(const hub of model.wheels)hub.children[0].rotation.x+=(Math.sin(p.yaw)*v.x+Math.cos(p.yaw)*v.z)*dt/.075
   }
 }
@@ -66,6 +75,40 @@ export class Multiplayer {
   private alignment=new Alignment()
   private worker?:Worker
   private matching=false
+  private matchTime=0
+  private lostSince?:number
+  private restored=0
+  trackingLost=false
+  suspend(){
+    if(!this.room || this.trackingLost)return
+    this.trackingLost=true
+    this.restored=this.deadline=0
+    this.ready=this.shoot=false
+    this.aim=this.pending=undefined
+    this.resetWorker()
+    this.alignment.observe(undefined,identity,performance.now())
+    // Hidden XR sessions can stop delivering frames immediately.
+    if(this.guest)this.room.send(0,[input,this.revision])
+  }
+  tracking(ok:boolean,now:number){
+    if(!ok){
+      this.restored=0
+      this.lostSince??=now
+      if(now-this.lostSince>350)this.suspend()
+    }else{
+      this.lostSince=undefined
+      if(this.trackingLost && ++this.restored>=4){
+        this.trackingLost=false
+        this.lastMap=-Infinity
+        this.nextSend=0
+      }
+    }
+  }
+  private resetWorker(){
+    this.worker?.terminate()
+    this.worker=undefined
+    this.matching=false
+  }
   private hostMarks:Point[]=[]
   private fixed?:Frame
   private marking?:Point[]
@@ -87,6 +130,7 @@ export class Multiplayer {
   private bearing=''
   private shoot=false
   private shotTime=0
+  private action:Action='fire'
   private ui:(id:string)=>HTMLElement
   private elMessage=''
   private guestState?:Int16Array
@@ -116,7 +160,7 @@ export class Multiplayer {
   }
   get guest(){return !!this.room && !this.room.host}
   get transform(){return this.guest?this.fixed??this.alignment.frame:identity}
-  get paused(){return this.guest && (!this.transform || performance.now()-this.lastState>2000)}
+  get paused(){return this.trackingLost || this.guest && (!this.transform || performance.now()-this.lastState>2000)}
   get party(){
     return [...this.remotes].filter(([,r])=>r.revision===this.revision && performance.now()-r.at<1200)
       .map(([id,r])=>({...r.pose,id}))
@@ -180,9 +224,9 @@ export class Multiplayer {
     if(this.room?.host)for(const slot of this.room.slots)this.room.send(slot,[end])
     this.room?.close()
     this.room=undefined
-    this.worker?.terminate()
-    this.worker=undefined
-    this.matching=false
+    this.resetWorker()
+    this.trackingLost=false
+    this.lostSince=undefined
     this.alignment=new Alignment()
     this.fixed=this.guestState=this.pending=undefined
     this.hostMarks=[]
@@ -242,8 +286,8 @@ export class Multiplayer {
     const room=this.room,el=this.ui,now=performance.now()
     const n=room?.slots.length??0,host=room?.host
     const ready=!!host && !!room?.ready
-    const status=!room?'':room.error || (host?
-      ready?'Hosting · '+(n+1)+'/4 · '+this.remotes.size+' aligned':n?'Restoring invites…':'Opening room…':
+    const status=!room?'':room.error || (this.trackingLost?'Tracking paused · revisit scanned ground':host?
+      ready?'Hosting · '+(n+1)+'/4 · '+this.remotes.size+' aligned':n || room.reconnecting?'Restoring invites…':'Opening room…':
       !n?room.reconnecting?'Retrying · check host or room capacity':'Joining…':
       now-this.lastState>2000?'Waiting for host…':!this.transform?'Scan the same objects as the host':
       this.fixed?'Aligned by marks':now-this.alignment.confirmed>10000?'Using last match · rescan together':'Aligned')
@@ -264,11 +308,14 @@ export class Multiplayer {
     el('roomStatus').textContent=status
     el('roomMessage').textContent=this.elMessage
     el('roomHud').hidden=!room
+    el('roomHud').classList.toggle('paused',!!room && this.paused)
     el('roomHud').textContent=this.marking?'':this.bearing && this.transform && !this.paused?
       'P'+(this.slot+1)+' · '+this.bearing+(status.startsWith('Using last')?' · Last match':''):status
   }
   private pending?:Point[]
   private align(map:Map<number,Patch>,center:Point){
+    if(this.trackingLost)return
+    if(this.matching && performance.now()-this.matchTime>5000)this.resetWorker()
     const host=this.pending
     if(!host || this.matching || this.fixed)return
     this.pending=undefined
@@ -277,24 +324,26 @@ export class Multiplayer {
     try{
       const worker=this.worker??=new Worker(new URL('./matcher.js?v='+__SCANNER_BUILD__,import.meta.url),{type:'module'})
       this.matching=true
+      this.matchTime=performance.now()
       worker.onmessage=({data})=>{
+        if(this.worker!==worker)return
         this.matching=false
         if(!this.fixed)this.alignment.observe(data,anchor,performance.now())
       }
-      worker.onerror=()=>{this.matching=false;this.elMessage='Automatic alignment failed. Use marked spots.'}
+      worker.onerror=()=>{if(this.worker===worker){this.resetWorker();this.elMessage='Automatic alignment failed. Use marked spots.'}}
       worker.postMessage({local,host})
-    }catch{this.matching=false;this.elMessage='Use marked spots to align.'}
+    }catch{this.resetWorker();this.elMessage='Use marked spots to align.'}
   }
   private receive(slot:number,d:Int16Array){
     const now=performance.now()
     if(!this.guest){
-      if(d[0]!==input)return
+      if(d[0]!==input || d[1]!==this.revision)return
       if(d.length===2){this.remotes.delete(slot);return}
-      if(d.length!==3+poseSize)return
+      if(d.length!==3+poseSize || d[2]<0 || d[2]>15)return
       const pose=decodePose(d,3)
       if(!pose)return
       this.remotes.set(slot,{pose,at:now,revision:d[1],ready:!!(d[2]&2)})
-      if(!this.phase && (d[2]&1) && d[1]===this.revision && pose.ride==='robot')this.game.fire(pose,slot)
+      if(!this.phase && !this.paused && (d[2]&1) && pose.ride===this.game.ride())this.game.fire(pose,slot,actions[d[2]>>2])
       return
     }
     if(d[0]===end && d.length===1 && this.room){
@@ -321,19 +370,22 @@ export class Multiplayer {
       index+=poseSize
     }
     if(index+5>=d.length || d[index+1]<0 || d[index+1]>1 || d[index+2]<-1 || d[index+2]>30)return
+    const data=d.subarray(index+5)
+    if(data.length===1?data[0]!==0:!validRound(data) || data[1]!==d[index+1])return
     this.slot=d[1]
     this.lastState=now
     this.remotes=next
     this.guestState=d.subarray(index)
   }
-  requestShot(){
+  requestShot(action:Action='fire'){
     if(this.paused)return
     this.shoot=true
+    this.action=action
     this.shotTime=performance.now()
   }
   private transmit(slot:number,words:number[],now:number){
     const old=this.lastSend.get(slot)
-    if(old && now-old.at<700 && old.words.length===words.length && words.every((v,i)=>v===old.words[i]))return false
+    if(!this.shoot && old && now-old.at<700 && old.words.length===words.length && words.every((v,i)=>v===old.words[i]))return false
     if(!this.room?.send(slot,words))return false
     this.lastSend.set(slot,{at:now,words})
     return true
@@ -345,7 +397,8 @@ export class Multiplayer {
     const camera=this.camera.fromArray(view.transform.matrix)
     this.ray.origin.setFromMatrixPosition(camera)
     this.ray.direction.set(0,0,-1).transformDirection(camera)
-    if(this.marking)this.aim=terrain(this.ray,map,cell,8)
+    if(this.trackingLost)pose=undefined
+    if(this.marking && !this.trackingLost)this.aim=terrain(this.ray,map,cell,8)
     const center=pose?.position??this.ray.origin
     if(this.guest){
       this.align(map,center)
@@ -376,8 +429,8 @@ export class Multiplayer {
         this.models.set(i,avatar)
         this.world.add(avatar.root)
       }
-      avatar.show(r.pose,dt,gun)
-      avatar.marker.material.color.setHex(this.game.down(i)?0xff3020:colors[i])
+      avatar.show(r.pose,dt,this.game.gun?.(i)??gun,this.game.down(i),(now-r.at)/1000)
+      avatar.marker.material.color.setHex(this.game.down(i)?0xffcb25:teamColors[this.game.team?.(i)]??colors[i])
     }
     if(f && now>=this.nextHud){
       this.nextHud=now+200
@@ -394,7 +447,7 @@ export class Multiplayer {
     if(!slots.length || now<this.nextSend)return
     this.nextSend=now+95
     if(room.host){
-      if(now-this.lastMap>=2600){
+      if(!this.trackingLost && now-this.lastMap>=(this.remotes.size<slots.length?1400:3500)){
         this.lastMap=now
         const packet=[edges,...features(map.values(),center).flatMap(coords)]
         for(const i of slots){
@@ -419,7 +472,7 @@ export class Multiplayer {
       const words=[input,this.revision]
       const ready=this.ready && !this.marking && !this.game.busy()
       if(this.shoot && now-this.shotTime>300)this.shoot=false
-      if(pose && f && !this.paused)words.push(Number(this.shoot)+2*Number(ready),...encodePose(pose,f))
+      if(pose && f && !this.paused)words.push((this.shoot?1+4*actions.indexOf(this.action):0)+2*Number(ready),...encodePose(pose,f))
       if(this.transmit(0,words,now))this.shoot=false
     }
   }

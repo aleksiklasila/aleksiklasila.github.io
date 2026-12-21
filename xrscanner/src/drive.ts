@@ -151,6 +151,8 @@ export class TrailDrive {
   private hint:HTMLElement
   private status:HTMLButtonElement
   private last=0
+  private nextBurst=0
+  private fired=false
   private next=0
   private steer=0
   private yaw=0
@@ -193,9 +195,17 @@ export class TrailDrive {
         e.preventDefault()
         if(this.play.openPopup || (this.play.round && (this.play.down || this.play.frozen)) || button.classList.contains('held'))return
         if(!this.hint.hidden)this.showDetails(false)
-        if(button.dataset.drive==='shoot'){
-          if(this.car.root.visible && this.status.dataset.state!=='lost')this.play.shoot(this.car.root.position,this.yaw)
+        const action=button.dataset.drive
+        if(action==='trap' || action==='grenade' || action==='pass'){
+          if(this.car.root.visible)this.play.shoot(this.car.root.position,this.yaw,action)
           return
+        }
+        if(action==='shoot'){
+          if(!this.car.root.visible || this.status.dataset.state==='lost')return
+          this.play.shoot(this.car.root.position,this.yaw)
+          this.fired=true
+          if(![3,4].includes(this.play.localGun))return
+          this.nextBurst=this.last+180
         }
         button.setPointerCapture(e.pointerId)
         const key={button,knob,x:0,y:0}
@@ -271,6 +281,10 @@ export class TrailDrive {
     this.verticalSpeed=0
   }
   trackingLost(){
+    if(this.play.shared?.room){
+      this.play.shared.suspend()
+      this.releaseTouches()
+    }
     this.play.round?.pause()
     // Freeze a jump in place. Cancelling its arc here would pull the ride
     // straight back to the launch height as soon as tracking returns.
@@ -376,14 +390,22 @@ export class TrailDrive {
   }
   frame(time:number,view:GameView,map:Map<number,Patch>,cell:number){
     const dt=clamp((time-this.last)/1000,0,.06)
-    this.simulate(time,view,map,cell,dt)
+    const net=this.play.shared
+    if(net?.room)net.tracking(view.tracked!==false,performance.now())
+    if(net?.trackingLost){this.last=time;this.trackingLost()}
+    else this.simulate(time,view,map,cell,dt)
     const {root,pivot}=this.car
     if(this.play.shared?.room)this.play.shared.tick(dt,view,map,cell,root.visible?{
       ride:this.chassis.kind,position:root.position,yaw:this.yaw,pitch:root.rotation.x,roll:root.rotation.z,
       pivot:pivot.quaternion,airborne:this.airborne,motion:{velocity:this.chassis.velocity,
         boost:[...this.held.values()].some(k=>k.button.dataset.drive==='boost'),descending:this.airborne && this.verticalSpeed<0}
-    }:undefined,this.play.round?.armed?this.play.round.gun:-1)
-    if(this.play.shared?.guest && this.play.round)this.play.round.root.visible=!this.play.shared.paused
+    }:undefined,this.play.localGun)
+    this.car.react(dt,this.play.down,this.fired)
+    this.fired=false
+    if(net?.guest && this.play.round){
+      this.play.round.root.visible=!net.paused
+      if(!net.paused)this.play.round.renderGuest(dt)
+    }
   }
   private simulate(time:number,view:GameView,map:Map<number,Patch>,cell:number,dt:number){
     const {root,wheels,pivot}=this.car
@@ -417,6 +439,13 @@ export class TrailDrive {
     let steer=0,roll=0,flip=0,gas=false,brake=false,boost=false,mx=0,my=0
     for(const key of this.held.values()){
       switch(key.button.dataset.drive){
+        case 'shoot':
+          if(time>=this.nextBurst && [3,4].includes(this.play.localGun)){
+            this.nextBurst=time+(this.play.localGun===3?150:185)
+            this.play.shoot(root.position,this.yaw)
+            this.fired=true
+          }
+          break
         case 'steer':steer=-key.x;break
         case 'move':mx=key.x;my=key.y;break
         case 'gas':gas=true;break
@@ -494,8 +523,7 @@ export class TrailDrive {
     root.rotation.set(T.MathUtils.damp(root.rotation.x,pitch,16,dt),this.yaw,
       T.MathUtils.damp(root.rotation.z,bank,16,dt),'YXZ')
     this.play.frame(time,root.position,this.anchor,map,cell,{velocity:v,boost,descending:dy<0})
-    const round=this.play.round
-    this.car.animate(dt,v.length(),this.airborne,round?.armed?round.gun:-1)
+    this.car.animate(dt,v.length(),this.airborne,this.play.localGun)
     for(const hub of wheels){
       hub.rotation.y=hub.position.z<0?this.steer:0
       hub.children[0].rotation.x=this.angle

@@ -1,7 +1,9 @@
 import type {Scene,Vector3} from 'three'
 import type {Patch} from './fusion.ts'
 import type {Ride} from './chassis.ts'
-import {Round,competitive,modes,validRound,type Mode} from './round.ts'
+import {Round,competitive,modes,teamMode,validRound,type Mode} from './round.ts'
+import {teamNames} from './field.ts'
+import type {Action} from './gear.ts'
 import {inverse,project} from './alignment.ts'
 import {guns} from './pieces.ts'
 import type {Motion} from './derby.ts'
@@ -10,7 +12,7 @@ import {Multiplayer} from './multiplayer.ts'
 function clock(seconds:number){
   return Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')
 }
-const titles={free:'Free roam',trial:'Team time trial',survival:'Zombie survival',race:'PvP time trial',deathmatch:'Deathmatch',flag:'Capture the flag'}
+const titles={free:'Free roam',trial:'Team time trial',survival:'Zombie survival',race:'PvP time trial',deathmatch:'Deathmatch',flag:'Capture the flag',football:'Football',gunGame:'Gun game'}
 
 // A selection is a draft until Start. Closing the menu resumes the current
 // game without moving the player, spending ammo or resetting the clock.
@@ -19,6 +21,7 @@ export class PlayMenu {
   private chosen:Ride='crawler'
   private mode:Mode='free'
   private limit=60
+  private bestOf=1
   private panel:HTMLElement
   private elements=new Map<string,HTMLElement>()
   private scene:Scene
@@ -59,6 +62,7 @@ export class PlayMenu {
       this.chosen=this.ride
       this.mode=this.round?.mode??'free'
       this.limit=this.round?.limit??this.limit
+      this.bestOf=this.round?.field.bestOf??this.bestOf
       this.menu()
     }
     this.el('driveSettings').onclick=()=>this.open('driveMenu','driveSettings','closeDriveMenu')
@@ -84,6 +88,11 @@ export class PlayMenu {
     }
     for(const button of this.all('mode'))button.onclick=()=>{
       this.mode=button.dataset.mode as Mode
+      if(this.mode==='gunGame')this.chosen='robot'
+      this.options()
+    }
+    for(const button of this.all('series')??[])button.onclick=()=>{
+      this.bestOf=Number(button.dataset.series)
       this.options()
     }
     for(const button of this.all('limit'))button.onclick=()=>{
@@ -107,9 +116,11 @@ export class PlayMenu {
     this.show('multiplayer',enabled)
     if(!enabled)return
     this.shared??=new Multiplayer(this.scene,this.el,{
-      snapshot:()=>this.round?.snapshot(this.openPopup,this.ended)??[0],
+      snapshot:()=>this.round?.snapshot(this.openPopup || !!this.shared?.trackingLost,this.ended)??[0],
       apply:d=>this.follow(d),
-      fire:(p,id)=>{if(!this.openPopup && !this.ended)this.round?.shoot(p.position,p.yaw,id)},
+      fire:(p,id,action)=>{if(!this.frozen)this.round?.act(action,p.position,p.yaw,id)},
+      team:id=>this.round?.teams?this.round.arena.team(id):-1,
+      gun:id=>this.round?.gunFor(id)??-1,
       ride:()=>this.ride,
       busy:()=>this.openPopup,
       replaced:id=>this.round?.arena.reset(id),
@@ -119,10 +130,11 @@ export class PlayMenu {
     if(invite)this.shared.start(invite)
     else this.shared.leave()
   }
-  shoot(player:Vector3,yaw:number){
-    if(this.shared?.phase || this.down)return
-    if(this.shared?.guest){if(!this.hostPaused && !this.ended)this.shared.requestShot()}
-    else this.round?.shoot(player,yaw)
+  get localGun(){return this.round?.gunFor(this.shared?.slot??0)??-1}
+  shoot(player:Vector3,yaw:number,action:Action='fire'){
+    if(this.frozen || this.down)return
+    if(this.shared?.guest)this.shared.requestShot(action)
+    else this.round?.act(action,player,yaw)
   }
   private follow(packet:Int16Array){
     const shared=this.shared!,d=packet.subarray(5)
@@ -140,6 +152,7 @@ export class PlayMenu {
       this.chosen=ride
       this.mode=mode
       this.limit=d[2]
+      this.bestOf=d[21]
       this.start(false)
       shared.revision=packet[0]
     }
@@ -187,29 +200,32 @@ export class PlayMenu {
   }
   private sameGame(){
     return this.round && this.ride===this.chosen && this.round.mode===this.mode &&
-      (!this.round.timed || this.round.limit===this.limit)
+      (!this.round.timed || this.round.limit===this.limit) && (!this.round.teams || this.round.field.bestOf===this.bestOf)
   }
   private options(){
     const guest=!!this.shared?.guest
-    for(const key of ['choice','mode','limit']){
-      const value=key==='choice'?this.chosen:key==='mode'?this.mode:String(this.limit)
-      for(const b of this.all(key)){
+    for(const key of ['choice','mode','limit','series']){
+      const value=key==='choice'?this.chosen:key==='mode'?this.mode:String(key==='series'?this.bestOf:this.limit)
+      for(const b of this.all(key)??[]){
         b.setAttribute('aria-pressed',String(b.dataset[key]===value))
         const button=b as HTMLButtonElement
-        button.disabled=guest
+        button.disabled=guest || (key==='choice' && this.mode==='gunGame' && b.dataset.choice==='crawler')
         if(key==='mode' && competitive(b.dataset.mode as Mode))b.hidden=!this.shared?.room
       }
     }
-    this.el('roundLimits').hidden=this.mode==='survival' || this.mode==='free'
+    this.el('roundLimits').hidden=this.mode==='survival' || this.mode==='free' || this.mode==='gunGame'
+    this.show('series',teamMode(this.mode))
     this.text('trialLabel',this.shared?.room?'Time trial · Team':'Time trial')
     const help=this.mode==='free'?'Explore the scan at your own pace.':
-      this.mode==='trial'?'Find the gold rings before time runs out. Scan ahead to open new routes.':
-      this.chosen==='crawler'?'Wreck zombie cars. Ram twice, boost into them or land on top. Green boxes repair you.':
-      'Move to aim, then tap Shoot. Collect guns for spread or piercing shots. Green boxes heal.'
-    const goal=this.mode==='race'?'Race for the most rings.':this.mode==='flag'?'Bring the red flag to the gold ring. Hits drop the flag.':'Score a point for each knockdown.'
+      this.mode==='trial'?'Collect rings before time runs out. Every fifth ring is worth two points.':
+      this.chosen==='crawler'?'Ram zombie cars, lay traps or hit a red barrel to blast nearby rivals. Green boxes repair you.':
+      'Move to aim. Collect guns, hold Shoot for fire or bursts, drop traps or throw grenades. Green boxes heal.'
+    const goal=this.mode==='race'?'Every fifth ring scores double.':this.mode==='flag'?'Steal their flag and bring it to your base while your flag is home. Touch your dropped flag to return it.':'Score a point for each knockdown.'
     const action=this.chosen==='robot'?'Shoot to knock rivals down for 1.5 s. Unlimited ammo.':'Ram twice, boost or land on a rival to knock them down for 1.5 s.'
     const team=this.mode==='trial'?'Everyone collects rings for one score.':'Share health, pickups, ammo and score. Stay near the host.'
-    this.text('modeInfo',competitive(this.mode)?goal+' '+action:help+(this.shared?.room && this.mode!=='free'?' '+team:''))
+    this.text('modeInfo',this.mode==='gunGame'?'Scout bots only. Three knockdowns per weapon. Finish with one knife strike.':
+      this.mode==='football'?'Dribble into range, face the other goal and tap Kick. Pass targets the nearest teammate. Ties go to sudden death.':
+      competitive(this.mode)?goal+' '+action:help+(this.shared?.room && this.mode!=='free'?' '+team:''))
     this.text('startRound',guest?'Back to game':this.sameGame()?'Resume':this.mode==='free'?'Play free roam':this.shared?.room?'Ready up':this.round?'Start new round':'Start')
   }
   private start(retry:boolean){
@@ -219,7 +235,7 @@ export class PlayMenu {
     if(retry)this.restart()
     const r=this.pool??=new Round()
     this.round=r
-    r.start(this.mode,this.ride,this.limit)
+    r.start(this.mode,this.ride,this.limit,this.bestOf)
     if(this.shared?.room?.host)this.shared.prepare(true)
     this.scene.add(r.root)
     this.el('resign').hidden=!!this.shared?.guest
@@ -252,35 +268,54 @@ export class PlayMenu {
     this.chosen=r.ride
     this.mode=r.mode
     this.limit=r.limit
-    this.text('roundTitle',resigned?'Round resigned':r.timed?'Time’s up':r.armed?'Overrun':'Wrecked')
+    this.text('roundTitle',resigned?'Round resigned':r.teams?teamNames[r.field.winner]+' wins':
+      r.mode==='gunGame'?'P'+(r.arena.scores.indexOf(16)+1)+' wins':r.timed?'Time’s up':r.armed?'Overrun':'Wrecked')
     const score=r.points+(r.points===1?' point':' points')
-    this.text('roundSummary',r.pvp?r.arena.standings:r.timed?score+' in '+clock(Math.floor(r.elapsed)):
+    this.text('roundSummary',r.teams?'Blue '+r.field.wins[0]+' – '+r.field.wins[1]+' Red · Best of '+r.field.bestOf:r.pvp?r.arena.standings:r.timed?score+' in '+clock(Math.floor(r.elapsed)):
       'Survived '+clock(Math.floor(r.elapsed))+' · '+r.points+(r.armed?' zombie':' wreck')+(r.points===1?'':'s'))
     this.open('roundResult','switchRide','retryRound')
   }
   private weapon(){
     const shoot=this.el('shoot') as HTMLButtonElement
     const r=this.round
-    this.show('boost',!r?.armed)
-    this.show('shoot',!!r?.armed)
+    const survival=r?.mode==='survival'
+    this.show('gearPad',survival || !!r?.football)
+    this.show('passBall',!!r?.football)
+    this.show('trap',survival)
+    this.show('grenade',survival && !!r?.armed)
+    if(survival)for(const id of ['trap','grenade'] as const){
+      const remaining=Math.ceil(r.gear[id==='trap'?'trapAt':'grenadeAt']-r.elapsed)
+      this.text(id,(id==='trap'?'Trap':'Grenade')+(remaining>0?' '+remaining+'s':''))
+      ;(this.el(id) as HTMLButtonElement).disabled=remaining>0
+    }
+    this.show('boost',!r?.armed && !r?.football)
+    this.show('shoot',!!r?.armed || !!r?.football)
+    if(r?.football){
+      shoot.disabled=false
+      this.text('shootLabel','Kick')
+      this.text('gunName','')
+    }
     if(r?.armed){
       if(shoot.disabled!==!r.ammo)shoot.disabled=!r.ammo
-      this.text('shootLabel',r.pvp?'Shoot':r.ammo?'Shoot · '+r.ammo:'Empty')
-      this.text('gunName',guns[r.gun].name)
+      this.text('shootLabel',this.localGun===5?'Strike':r.pvp?'Shoot':r.ammo?'Shoot · '+r.ammo:'Empty')
+      this.text('gunName',guns[this.localGun].name)
     }
   }
   private hud(r:Round){
     const trial=r.timed
-    const seconds=trial?Math.ceil(r.limit-r.elapsed):Math.floor(r.elapsed)
+    const seconds=trial?Math.max(0,Math.ceil(r.limit+r.field.began-r.elapsed)):Math.floor(r.elapsed)
     this.text('roundClock',clock(seconds))
     const id=this.shared?.slot??0
-    this.text('roundScore',r.pvp?'P'+(id+1)+' · '+r.arena.scores[id]:trial?r.points+(r.points===1?' pt':' pts'):'♥ '+r.health+' · '+r.points+(r.armed?' down':r.points===1?' wreck':' wrecks'))
+    const team=r.arena.team(id)
+    this.text('roundScore',r.teams?teamNames[team]+' · '+r.field.score.join('–'):
+      r.mode==='gunGame'?'Stage '+(1+Math.min(5,Math.floor(r.arena.scores[id]/3)))+'/6':
+      r.pvp?'P'+(id+1)+' · '+r.arena.scores[id]:trial?r.points+(r.points===1?' pt':' pts'):'♥ '+r.health+' · '+r.points+(r.armed?' down':r.points===1?' wreck':' wrecks'))
     const hud=this.el('roundHud')
     hud.classList.toggle('urgent',trial && seconds<=10)
     hud.classList.toggle('hurt',r.hurt || this.down)
     this.show('roundDistance',r.target.visible)
-    const notice=this.hostPaused?'Host paused':this.down?'Knocked down':r.message || (r.mode==='flag'?
-      r.arena.carrier<0?'Find the red flag':r.arena.carrier===id?'Take the flag to the ring':'P'+(r.arena.carrier+1)+' has the flag':'')
+    const notice=this.hostPaused?'Host paused':this.down?'Knocked down':r.message || (r.teams?
+      r.field.hint(team,r.football,r.elapsed,r.limit):r.mode==='gunGame'?(this.localGun===5?'Finish with the knife':(3-r.arena.scores[id]%3)+' to next weapon'):'')
     this.show('roundNotice',!!notice)
     this.text('roundNotice',notice)
     this.weapon()

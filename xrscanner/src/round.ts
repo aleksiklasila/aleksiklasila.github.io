@@ -2,21 +2,25 @@ import * as T from 'three'
 import type {Patch} from './fusion.ts'
 import type {Ride} from './chassis.ts'
 import {gapFloor,terrain} from './terrain.ts'
-import {checkpoint,crate,flag,guns,sparks,tracer,zombie,zombieCar} from './pieces.ts'
+import {checkpoint,crate,guns,ladder,sparks,tracer,zombie,zombieCar} from './pieces.ts'
+import {Field} from './field.ts'
+import {Gear,type Action} from './gear.ts'
 import {Arena} from './arena.ts'
 import {Rival,type Motion} from './derby.ts'
 import {coords,point,radians,type Pose} from './poses.ts'
 
-export const modes=['free','trial','survival','race','deathmatch','flag'] as const
+export const modes=['free','trial','survival','race','deathmatch','flag','gunGame','football'] as const
 export type Mode=typeof modes[number]
-export function competitive(mode:Mode){return mode==='race' || mode==='deathmatch' || mode==='flag'}
+export function teamMode(mode:Mode){return mode==='flag' || mode==='football'}
+export function competitive(mode:Mode){return mode==='race' || mode==='deathmatch' || mode==='gunGame' || teamMode(mode)}
 type World=Map<number,Patch>
 const down=new T.Ray(new T.Vector3(),new T.Vector3(0,-1,0))
 const path=new T.Ray()
 const cap=10
 const carCap=6
-const header=18
-const pieceCount=1+guns.length+1+5+1+cap+carCap+1
+// 18 common words, team membership, shot style, ring count, field (14), gear (3)
+const header=38
+const pieceCount=1+guns.length+1+5+1+cap+carCap+8+5
 
 // Host snapshots contain only visible pieces, indexed by the bounded
 // pool below. Validate the entire packet before touching a guest scene.
@@ -24,8 +28,11 @@ export function validRound(d:Int16Array){
   if(d.length<header || (d.length-header)%5 || d.length>header+5*pieceCount ||
     d[0]<1 || d[0]>=modes.length || (d[1]!==0 && d[1]!==1) || ![30,60,120,240].includes(d[2]) ||
     d[3]<0 || d[4]<0 || d[4]>99 || d[5]<0 || d[6]<0 || d[6]>3 || d[7]<0 ||
-    !guns[d[8]] || !guns[d[9]] || d[10]<0 || d[10]>15 || d[13]<-1 || d[13]>3)return false
-  for(let i=header;i<d.length;i+=5)if(d[i]<0 || d[i]>=pieceCount)return false
+    !guns[d[8]] || !guns[d[9]] || d[10]<0 || d[10]>15 || d[11]<0 || d[11]>15 || d[12]<0 || d[12]>15 ||
+    d[18]<0 || d[18]>15 || !guns[d[19]] || ![1,3,5].includes(d[21]) || d[22]<1 || d[22]>d[21] ||
+    d[27]<-1 || d[27]>3 || d[28]<-1 || d[28]>3 || d[30]<-1 || d[30]>1)return false
+  for(let i=14;i<18;i++)if(d[i]<0)return false
+  for(let i=header;i<d.length;i+=5)if(d[i]<0 || d[i]>=pieceCount || i>header && d[i]<=d[i-5])return false
   return true
 }
 
@@ -87,7 +94,10 @@ export class Round {
   ammo=0
   gun=0
   target=checkpoint()
-  flag=flag()
+  field=new Field()
+  gear=new Gear()
+  rings=0
+  private traceGun=0
   arena=new Arena()
   private boxes=guns.map(g=>crate(false,g.color))
   private nextGun=1
@@ -119,20 +129,26 @@ export class Round {
   private heights=new Float64Array(cap)
   private stalled=new Float64Array(cap)
   private trail:T.Vector3[]=[]
+  private guestTargets=new Map<T.Object3D,T.Vector3>()
 
   constructor(){
     const first=zombie(),car=zombieCar()
     for(let i=0;i<cap;i++)this.walkers.push(i?first.clone():first)
     for(let i=0;i<carCap;i++)this.cars.push(i?car.clone():car)
-    this.root.add(this.target,...this.boxes,this.medkit,...this.beams,this.impact,...this.walkers,...this.cars,this.flag)
+    this.root.add(this.target,...this.boxes,this.medkit,...this.beams,this.impact,...this.walkers,...this.cars,...this.field.pieces,...this.gear.pieces)
     this.resetTerrain()
   }
-  start(mode:Mode,ride:Ride,limit:number){
+  start(mode:Mode,ride:Ride,limit:number,bestOf=1){
     this.root.visible=true
     this.mode=mode
-    this.ride=ride
+    this.ride=mode==='gunGame'?'robot':ride
     this.limit=limit
     this.arena=new Arena()
+    this.arena.teams=teamMode(mode)
+    this.field.reset(bestOf)
+    this.gear.reset()
+    this.rings=this.traceGun=this.traceUntil=0
+    this.target.scale.setScalar(1)
     this.elapsed=this.points=this.safeUntil=this.noticeUntil=this.shotUntil=0
     this.health=3
     this.gun=0
@@ -142,6 +158,7 @@ export class Round {
   }
   resetTerrain(){
     this.pause()
+    this.guestTargets.clear()
     this.started=false
     this.blocked=false
     this.activeMs=0
@@ -155,7 +172,8 @@ export class Round {
     const flags=Number(paused)+2*Number(ended)+4*Number(this.hurt)+8*Number(this.blocked)
     const d=[modes.indexOf(this.mode),Number(this.ride==='robot'),this.limit,Math.floor(this.elapsed),
       Math.floor((this.elapsed%1)*100),this.points,this.health,this.ammo,this.gun,this.nextGun,flags,
-      this.arena.joined,this.arena.down,this.arena.carrier,...this.arena.scores]
+      this.arena.joined,this.arena.down,Number(this.started),...this.arena.scores,
+      this.arena.red,this.traceGun,this.rings,...this.field.snapshot(),...this.gear.snapshot(this.elapsed)]
     this.root.children.forEach((o,i)=>{
       if(!o.visible)return
       // Tracers use a byte each for heading and length.
@@ -174,32 +192,57 @@ export class Round {
     this.points=d[5];this.health=d[6];this.ammo=d[7];this.gun=d[8];this.nextGun=d[9]
     this.safeUntil=d[10]&4?this.elapsed+1:0
     this.blocked=!!(d[10]&8)
-    this.arena.joined=d[11];this.arena.down=d[12];this.arena.carrier=d[13]
+    this.arena.joined=d[11];this.arena.down=d[12];this.started=!!d[13]
     this.arena.scores=Array.from(d.subarray(14,18))
+    this.arena.red=d[18];this.traceGun=d[19];this.rings=d[20]
+    this.field.present(d.subarray(21,35))
+    for(const o of this.guestTargets.keys())if(!o.visible)this.guestTargets.delete(o)
     for(const o of this.root.children)o.visible=false
     for(let i=header;i<d.length;i+=5){
       const o=this.root.children[d[i]],yaw=d[i+4]
       o.visible=true
-      o.position.copy(point(d,i+1))
+      const target=point(d,i+1)
+      if(o===this.field.ball || o===this.gear.bomb || this.field.flags.some(flag=>flag===o) || this.enemies.includes(o)){
+        if(!this.guestTargets.has(o) || o.position.distanceToSquared(target)>.55**2)o.position.copy(target)
+        this.guestTargets.set(o,target)
+      }else o.position.copy(target)
       const beam=this.beams.find(b=>b===o)
       if(beam){
         beam.rotation.set(0,(yaw>>8)*Math.PI/128,0)
         beam.scale.z=(yaw&255)/50
-        beam.material.color.setHex(guns[this.gun].color)
+        this.styleBeam(beam)
       }else o.rotation.set(0,yaw/1000,0,'YXZ')
     }
-    if(this.target.visible){
-      this.target.children[2].rotation.y=this.elapsed*3
-      this.target.children[2].position.y=.22+.035*Math.sin(this.elapsed*6)
-    }
+    this.gear.present(this.elapsed,d.subarray(35,38))
+    this.animate()
+    for(let i=0;i<cap;i++)if(this.walkers[i].visible)this.walk(this.walkers[i],i)
   }
-  get timed(){return this.mode!=='survival'}
+  // Smooth only moving pieces. Large corrections, respawns and score
+  // changes apply immediately and the host always uses measured positions.
+  renderGuest(dt:number){
+    const blend=1-Math.exp(-dt*26)
+    for(const [o,target] of this.guestTargets)if(o.visible)o.position.lerp(target,blend)
+    if(this.football)this.field.animate(this.elapsed)
+  }
+  get timed(){return this.mode!=='survival' && this.mode!=='gunGame'}
   get pvp(){return competitive(this.mode)}
-  get finished(){return this.timed?this.elapsed>=this.limit:this.health<=0}
-  get armed(){return (this.mode==='survival' || this.pvp) && this.ride==='robot'}
+  get teams(){return teamMode(this.mode)}
+  get football(){return this.mode==='football'}
+  get finished(){
+    if(this.teams)return this.field.winner>=0
+    if(this.mode==='gunGame')return this.arena.scores.some(n=>n>=16)
+    return this.timed?this.elapsed>=this.limit:this.health<=0
+  }
+  get armed(){return !this.football && (this.mode==='survival' || this.pvp) && this.ride==='robot'}
+  gunFor(id:number){
+    if(!this.armed)return -1
+    return this.mode==='gunGame'?ladder[Math.min(5,Math.floor(this.arena.scores[id]/3))]:this.gun
+  }
+  get bonus(){return this.rings%5===4}
   get hurt(){return this.safeUntil-this.elapsed>.7}
   get message(){
-    if(this.blocked)return 'Scan more ground nearby'
+    if(this.blocked)return this.teams?'Scan a clear strip across the pitch':'Scan more ground nearby'
+    if(this.target.visible && this.bonus)return 'Bonus ring · 2 points'
     return this.elapsed<this.noticeUntil?this.notice:''
   }
   private flash(text:string){
@@ -215,27 +258,34 @@ export class Round {
     this.activeMs+=delta
     const time=this.activeMs
     const seconds=delta/1000
-    if(this.started)this.elapsed+=seconds
-    if(this.timed && this.finished){this.elapsed=this.limit;return}
+    if(this.started && !this.field.waiting)this.elapsed+=seconds
+    if(!this.teams && this.timed && this.finished){this.elapsed=this.limit;return}
     this.world=map
     this.cell=cell
     if(this.elapsed>=this.traceUntil)for(const beam of this.beams)beam.visible=false
-    if(this.timed){
-      this.arena.update(this.elapsed,[{id:0,position:player,motion},...party],this.pvp && this.ride==='crawler',this.mode==='deathmatch')
+    if(this.mode!=='survival'){
+      this.arena.update(this.elapsed,[{id:0,position:player,motion},...party],this.pvp && !this.football &&
+        !this.field.breakUntil && this.ride==='crawler',this.mode==='deathmatch')
     }
-    if(this.mode==='deathmatch'){
+    if(this.mode==='deathmatch' || this.mode==='gunGame'){
       this.started=true
-    }else if(this.mode==='flag'){
-      this.capture(time,base,map,cell)
+    }else if(this.teams){
+      this.field.place(time,base,map,cell,this.football)
+      this.started=this.field.placed
+      this.blocked=!this.started
+      this.field.waiting=!party.some(p=>this.arena.team(p.id)!==this.arena.team(0))
+      this.field.update(this.elapsed,seconds,this.limit,this.arena,this.football)
     }else if(this.timed){
       const last=this.trail.at(-1)
       if(!last || base.distanceToSquared(last)>.32**2)this.trail.push(base.clone())
       const winner=this.target.visible?this.claim(this.target):undefined
       if(winner){
         this.trail.push(this.target.position.clone())
-        this.points++
-        this.arena.scores[winner.id]++
-        this.flash(this.pvp?'P'+(winner.id+1)+' scored':'+1 point')
+        const value=this.bonus?2:1
+        this.rings++
+        this.points+=value
+        this.arena.scores[winner.id]+=value
+        this.flash(this.pvp?'P'+(winner.id+1)+' scored':'+'+value+(value===1?' point':' points'))
         this.target.visible=false
         this.nextSpawn=0
       }
@@ -249,12 +299,11 @@ export class Round {
       this.blocked=!this.target.visible
       if(this.target.visible){
         this.started=true
-        this.target.children[2].position.y=.22+.035*Math.sin(time*.006)
-        this.target.children[2].rotation.y=time*.003
       }
     }else{
       this.survive(time,Math.min(seconds,.08),player,base,map,cell,motion,party)
     }
+    this.animate()
     // A rolling scan can remove or refine the surface under a piece.
     if(time>=this.nextCheck){
       this.nextCheck=time+500
@@ -272,28 +321,31 @@ export class Round {
     return this.arena.players.filter(p=>!this.arena.stunned(p.id) && this.near(p.position,o,.23))
       .sort((a,b)=>a.position.distanceToSquared(o.position)-b.position.distanceToSquared(o.position) || a.id-b.id)[0]
   }
-  private capture(time:number,base:T.Vector3,map:World,cell:number){
-    const {flag,target,arena}=this
-    if(!target.visible){target.position.copy(base);target.visible=true}
-    target.children[2].position.y=.22
-    if(!flag.visible && time>=this.nextSpawn){
-      this.place(flag,target.position,map,cell,true)
-      this.nextSpawn=time+350
+  private animate(){
+    if(this.teams)this.field.animate(this.elapsed)
+    if(this.target.visible){
+      this.target.scale.setScalar(this.bonus?1.12+.09*Math.sin(this.elapsed*9):1)
+      this.target.children[2].rotation.y=this.elapsed*3
+      this.target.children[2].position.y=.22+.035*Math.sin(this.elapsed*6)
     }
-    this.blocked=!flag.visible
-    if(!flag.visible)return
-    this.started=true
-    if(arena.carrier<0)arena.carrier=this.claim(flag)?.id??-1
-    const owner=arena.players.find(p=>p.id===arena.carrier)
-    if(!owner){arena.carrier=-1;return}
-    flag.position.copy(owner.position)
-    if(this.near(owner.position,target,.23)){
-      arena.scores[owner.id]++
-      this.flash('P'+(owner.id+1)+' captured the flag')
-      flag.visible=false
-      arena.carrier=-1
-      this.nextSpawn=time+650
-    }
+  }
+  private walk(e:T.Object3D,i:number){
+    const gait=Math.sin(this.elapsed*(6+Math.min(.57,.18+this.elapsed*.004)*10)+i)
+    e.rotation.order='YXZ'
+    e.rotation.x=-.08;e.rotation.z=gait*.08
+    e.children[0].rotation.x=gait*.52
+    e.children[1].rotation.x=-gait*.52
+  }
+  private styleBeam(beam:ReturnType<typeof tracer>){
+    beam.material.color.setHex(guns[this.traceGun].color)
+    const size=this.traceGun===3?4:this.traceGun===5?2:1
+    beam.scale.x=beam.scale.y=size
+  }
+  act(action:Action,player:T.Vector3,yaw:number,id=0){
+    if(this.finished || this.arena.stunned(id) || this.field.waiting || this.field.breakUntil)return
+    if(this.football && (action==='fire' || action==='pass'))this.field.kick(this.arena,id,player,yaw,action==='pass',this.elapsed)
+    else if(action==='fire')this.shoot(player,yaw,id)
+    else if(this.mode==='survival' && this.world)this.gear.use(action,this.elapsed,player,yaw,this.world,this.cell)
   }
   private place(o:T.Object3D,base:T.Vector3,map:World,cell:number,far:boolean){
     const p=spawn(base,map,cell,far,[...this.enemies,this.medkit,this.supplies],o===this.target?this.trail:undefined)
@@ -342,7 +394,7 @@ export class Round {
     if(this.supplies.visible && collected(this.supplies)){
       this.supplies.visible=false
       this.gun=this.nextGun
-      this.nextGun=(this.gun+1)%guns.length
+      this.nextGun=(this.gun+1)%(guns.length-1)
       this.ammo=guns[this.gun].ammo
       this.flash(guns[this.gun].name+' · '+this.ammo+' shots')
       this.nextSupply=time+3500
@@ -353,6 +405,9 @@ export class Round {
       this.medkit.visible=false
       this.nextHealth=time+(derby?6500:12000)
     }
+    const blasted=this.gear.update(this.elapsed,this.enemies,derby?[host,...party.map(p=>p.position)]:[],
+      ()=>this.place(this.gear.barrel,base,map,cell,false),map,cell)
+    if(blasted){this.points+=blasted;this.flash('Blast · +'+blasted)}
     const probe=time>=this.nextProbe
     if(probe)this.nextProbe=time+110
     const speed=Math.min(.57,.18+this.elapsed*.004)
@@ -415,10 +470,8 @@ export class Round {
           continue
         }
       }else{
-        const gait=Math.sin(this.elapsed*(6+speed*10)+i)
-        e.rotation.set(-.08,Math.atan2(dx,dz),gait*.08,'YXZ')
-        e.children[0].rotation.x=gait*.52
-        e.children[1].rotation.x=-gait*.52
+        e.rotation.y=Math.atan2(dx,dz)
+        this.walk(e,i)
         if(!this.near(player,e,.175))continue
       }
       if(this.elapsed>=this.safeUntil){
@@ -430,9 +483,10 @@ export class Round {
     }
   }
   shoot(player:T.Vector3,yaw:number,id=0){
-    if(!this.armed || this.finished || !this.ammo)return
-    if(this.pvp?!this.arena.canShoot(id):this.elapsed<this.shotUntil)return
-    const gun=guns[this.gun],shotgun=this.gun===1
+    if(!this.armed || this.finished || !this.ammo || this.field.breakUntil || this.field.waiting)return
+    const index=this.gunFor(id),gun=guns[index],spread=index===1 || index===3
+    if(this.pvp?!this.arena.canShoot(id,this.mode==='gunGame'?gun.cooldown:.45):this.elapsed<this.shotUntil)return
+    this.traceGun=index
     if(!this.pvp)this.ammo--
     this.shotUntil=this.elapsed+gun.cooldown
     this.traceUntil=this.elapsed+.12
@@ -440,7 +494,7 @@ export class Round {
     const muzzle=player.clone().add(new T.Vector3(.052*cos-.15*sin,.19,-.052*sin-.15*cos))
     // Test in the robot's local frame. The cone gives a little lateral
     // tolerance, but a miss still costs a round and travels straight ahead.
-    const candidates=this.pvp?this.arena.players.filter(p=>p.id!==id && !this.arena.stunned(p.id)):
+    const candidates=this.pvp?this.arena.players.filter(p=>p.id!==id && !this.arena.allies(id,p.id) && !this.arena.stunned(p.id)):
       this.enemies.flatMap((e,id)=>e.visible?[{id,position:e.position}]:[])
     const hits=candidates.filter(e=>{
       if(Math.abs(e.position.y-player.y)>.3)return false
@@ -457,19 +511,24 @@ export class Round {
       }
       return true
     }).sort((a,b)=>a.position.distanceToSquared(player)-b.position.distanceToSquared(player))
-    if(this.gun===0 && hits.length>1)hits.length=1
+    if(!spread && index!==2 && hits.length>1)hits.length=1
     if(this.pvp){
-      for(const hit of hits)this.arena.hit(id,hit.id,this.mode==='deathmatch')
+      for(const hit of hits){
+        this.arena.hit(id,hit.id,this.mode==='deathmatch' || this.mode==='gunGame')
+        // A piercing or spread shot cannot skip the knife stage.
+        if(this.mode==='gunGame' && (this.gunFor(id)!==index || this.finished))break
+      }
     }else{
       for(const enemy of hits)this.enemies[enemy.id].visible=false
       this.points+=hits.length
       if(hits.length)this.flash(hits.length===1?'Zombie down':hits.length+' zombies down')
     }
-    const count=shotgun?this.beams.length:1
-    for(let i=0;i<count;i++){
-      const angle=yaw+(shotgun?(i-2)*gun.angle/2:0)
+    const count=spread?this.beams.length:1
+    for(let i=0;i<this.beams.length;i++){
+      if(i>=count){this.beams[i].visible=false;continue}
+      const angle=yaw+(spread?(i-2)*gun.angle/2:0)
       const to=muzzle.clone().add(new T.Vector3(-Math.sin(angle),0,-Math.cos(angle)).multiplyScalar(gun.range))
-      if(this.gun===0 && hits.length)to.copy(hits[0].position).y+=.14
+      if(!spread && index!==2 && hits.length)to.copy(hits[0].position).y+=.14
       if(this.world){
         path.origin.copy(muzzle)
         path.direction.subVectors(to,muzzle).normalize()
@@ -478,7 +537,7 @@ export class Round {
       }
       const beam=this.beams[i]
       beam.visible=true
-      beam.material.color.setHex(gun.color)
+      this.styleBeam(beam)
       beam.position.lerpVectors(muzzle,to,.5)
       beam.scale.z=muzzle.distanceTo(to)
       beam.lookAt(to)

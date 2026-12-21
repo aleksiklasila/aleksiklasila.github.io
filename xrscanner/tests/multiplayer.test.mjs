@@ -8,7 +8,7 @@ import {Alignment,angle,features,identity,inverse,manual,project} from '../src/a
 import {match} from '../src/match.ts'
 import {decodePose,encodePose} from '../src/poses.ts'
 import {Multiplayer} from '../src/multiplayer.ts'
-import {invitation,roomKey} from '../src/room.ts'
+import {invitation,roomKey,newer} from '../src/room.ts'
 
 const frame={x:1.75,y:-.74,z:-2.32,yaw:1.83}
 const boxes=[[-2,-.08,-2,2,0,2],[-1.2,0,-.8,-.72,.39,-.24],[.2,0,-1,.86,.54,-.58],[.72,0,.39,1.14,.28,.96],[-.61,0,.42,-.45,.64,.78]]
@@ -109,7 +109,7 @@ test('two shared spots work on flat ground and reject baseline errors',()=>{
 
 function player(){
   const nodes=new Map()
-  const el=id=>{if(!nodes.has(id))nodes.set(id,{});return nodes.get(id)}
+  const el=id=>{if(!nodes.has(id))nodes.set(id,{classList:{toggle(){}}});return nodes.get(id)}
   return new Multiplayer(new Scene(),el,{snapshot:()=>[0],ride:()=>'crawler',down:()=>false,busy:()=>false,apply:()=>{},fire:()=>{}},()=>{})
 }
 test('free roam relays aligned rides through the host, never echoes self or sends terrain',()=>{
@@ -210,27 +210,144 @@ test('derby guest can ram twice, boost or land on a rival, without scoring repea
   }
 })
 
-test('flag follows a carrier, drops on a hit or lost guest and scores only at the goal',()=>{
-  const {r,host,guest,tick}=game('flag')
-  assert.ok(r.target.visible && r.flag.visible)
-  guest.position.copy(r.flag.position)
+test('two flags drop on a hit or lost guest, return on defense and score only with home flag safe',()=>{
+  const {r,guest,host,tick}=game('flag')
+  const {field,arena}=r
+  assert.ok(field.bases.every(o=>o.visible) && field.flags.every(o=>o.visible))
+  assert.equal(arena.team(1),1)
+  guest.position.copy(field.bases[0].position)
   tick(100)
-  assert.equal(r.arena.carrier,1)
+  assert.equal(field.owners[0],1)
+  guest.position.set(.4,0,-.55)
+  tick(150)
   tick(200,[])
-  assert.equal(r.arena.carrier,-1)
+  assert.equal(field.owners[0],-1)
+  assert.ok(field.dropped&1)
+  near(field.flags[0].position,guest.position)
+  guest.position.copy(field.bases[1].position)
+  host.copy(field.flags[0].position)
   tick(300)
-  const yaw=Math.atan2(-guest.position.x,-guest.position.z)
-  r.shoot(host,yaw)
-  assert.equal(r.arena.carrier,-1)
-  tick(2000)
-  guest.position.copy(r.target.position)
-  tick(2100)
-  assert.equal(r.arena.scores[1],1)
-  assert.ok(!r.flag.visible)
+  assert.equal(field.dropped,0)
+  host.set(0,0,0)
+  guest.position.copy(field.bases[0].position)
+  tick(350)
+  r.shoot(host,Math.PI)
+  tick(400)
+  assert.ok(arena.stunned(1) && (field.dropped&1))
+  tick(2200)
+  assert.equal(field.owners[0],1)
+  host.copy(field.bases[1].position)
+  tick(2300)
+  guest.position.copy(field.bases[1].position)
+  tick(2400)
+  assert.deepEqual(field.score,[0,0])
+  assert.equal(field.owners[1],0)
+  arena.hit(1,0,false)
+  tick(2500);tick(2600);tick(2700)
+  assert.deepEqual(field.score,[0,1])
+})
+
+test('football drops at midfield, passes to a teammate and scores into either goal',()=>{
+  for(const side of [0,1]){
+    const {r,host,guest,tick}=game('football')
+    const f=r.field,sidekick={...guest,id:2,position:new Vector3(.65,0,0)}
+    const party=[guest,sidekick]
+    assert.ok(f.ball.visible && f.ball.position.y>.4 && f.goals.every(g=>g.visible))
+    guest.position.set(-.6,0,.4)
+    host.set(0,0,.25)
+    for(let i=1;i<=60;i++)tick(i*20,party)
+    assert.equal(r.arena.team(2),0)
+    r.act('pass',host,0)
+    tick(1300,party)
+    assert.ok(f.ball.position.x>.07)
+    f.ball.position.set(0,.068,0)
+    tick(1500,party)
+    f.ball.position.set(0,.068,0)
+    const p=side?guest.position:host
+    p.set(0,0,side?-.22:.22)
+    if(side)host.set(.6,0,0)
+    r.act('fire',p,side?Math.PI:0,side)
+    for(let i=1;i<45;i++)tick(1500+i*20,party)
+    assert.equal(f.score[side],1)
+    assert.equal(f.score[1-side],0)
+  }
+})
+
+test('best of three pauses on missing opposition, breaks ties and ends after two wins',()=>{
+  const {r,tick}=game('football')
+  r.field.bestOf=3
+  tick(100,[])
+  const elapsed=r.elapsed
+  tick(11000,[])
+  assert.equal(r.elapsed,elapsed)
+  tick(11100)
+  tick(42000)
+  assert.equal(r.field.winner,-1)
+  assert.match(r.field.hint(0,true,r.elapsed,30),/Sudden death/)
+  r.field.score[0]++
+  tick(42100)
+  assert.deepEqual(r.field.wins,[1,0])
+  tick(45000)
+  assert.equal(r.field.round,2)
+  assert.deepEqual(r.field.score,[0,0])
+  r.field.score[0]++
+  tick(76000)
+  assert.equal(r.finished,true)
+  assert.equal(r.field.winner,0)
+})
+
+test('gun game awards three eliminations per stage then requires a close knife strike',()=>{
+  const {r,guest,host,tick}=game('gunGame')
+  guest.position.set(0,0,-.7)
+  const order=[0,4,1,3,2,5]
+  for(let n=0;n<15;n++){
+    tick(3200*(n+1))
+    assert.equal(r.gunFor(0),order[Math.floor(n/3)])
+    r.shoot(host,0)
+    assert.equal(r.arena.scores[0],n+1)
+    assert.equal(r.gunFor(1),0)
+  }
+  tick(51200)
+  r.shoot(host,0)
+  assert.equal(r.finished,false)
+  guest.position.z=-.26
+  tick(52000)
+  r.shoot(host,0)
+  assert.equal(r.finished,true)
+  assert.equal(r.arena.scores[0],16)
+})
+
+test('survival traps, timed grenade, flames and crawler barrels clear nearby enemies',()=>{
+  for(const action of ['trap','grenade','flame','barrel']){
+    const {r,host,tick}=game('survival',action==='barrel'?'crawler':'robot')
+    const enemy=r.enemies[0]
+    if(action==='trap'){
+      r.act('trap',host,0)
+      r.act('trap',host,0)
+      assert.equal(r.gear.traps.filter(o=>o.visible).length,1)
+      enemy.position.copy(host)
+    }else if(action==='grenade'){
+      r.act('grenade',host,0)
+      tick(360)
+      assert.ok(r.gear.bomb.position.y>.3)
+      enemy.position.set(0,0,-1)
+    }else if(action==='flame'){
+      r.gun=3
+      enemy.position.set(.25,0,-.68)
+      r.shoot(host,0)
+    }else{
+      r.gear.barrel.visible=true
+      r.gear.barrel.position.copy(host)
+      enemy.position.set(.45,0,0)
+    }
+    tick(760)
+    assert.equal(r.points,1,action)
+    assert.equal(enemy.visible,false)
+  }
 })
 
 test('full snapshots restore late joiners, including pickups, effects, flags and scores',()=>{
-  for(const mode of ['race','deathmatch','flag','trial','survival']){
+  for(const mode of modes.slice(1)){
     const {r,host,tick}=game(mode)
     tick(1200)
     r.shoot(host,0)
@@ -243,6 +360,9 @@ test('full snapshots restore late joiners, including pickups, effects, flags and
     assert.equal(guest.mode,mode)
     guest.present(d)
     assert.deepEqual(guest.arena.scores,r.arena.scores)
+    assert.deepEqual(guest.field.score,r.field.score)
+    assert.deepEqual(guest.field.owners,r.field.owners)
+    assert.equal(guest.arena.red,r.arena.red)
     assert.equal(guest.arena.down,r.arena.down)
     assert.equal(guest.ammo,r.ammo)
     r.root.children.forEach((obj,i)=>{
@@ -251,4 +371,38 @@ test('full snapshots restore late joiners, including pickups, effects, flags and
       if(obj.visible)near(copy.position,obj.position)
     })
   }
+})
+
+test('guest movement eases between snapshots but snaps on a reset',()=>{
+  const {r,tick}=game('football')
+  tick(1000)
+  const guest=new Round()
+  guest.start('football','robot',60)
+  const sync=()=>guest.present(Int16Array.from(r.snapshot(false,false)))
+  const ball=guest.field.ball.position
+  sync()
+  r.field.ball.position.x=.25
+  sync()
+  guest.renderGuest(.02)
+  assert.ok(ball.x>0 && ball.x<.25)
+  guest.renderGuest(.2)
+  near(ball,r.field.ball.position)
+  r.field.ball.position.x=-1
+  sync()
+  near(ball,r.field.ball.position)
+})
+
+test('ordering wraps correctly and brief tracking glitches do not release an alignment',()=>{
+  assert.ok(newer(0,32767) && !newer(32767,0) && !newer(10,10) && !newer(-1,5))
+  const p=player()
+  p.room={host:true}
+  p.fixed=frame
+  p.tracking(false,0);p.tracking(false,300)
+  assert.ok(!p.trackingLost)
+  p.tracking(false,400)
+  assert.ok(p.trackingLost)
+  for(let i=0;i<3;i++)p.tracking(true,450+i*20)
+  assert.ok(p.trackingLost)
+  p.tracking(true,520)
+  assert.ok(!p.trackingLost && p.fixed===frame)
 })

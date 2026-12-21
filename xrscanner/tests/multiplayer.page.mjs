@@ -43,6 +43,7 @@ function area(dx){
 export async function main(){
   signaling()
   const html=await (await fetch('/file/index')).text()
+  if(!new DOMParser().parseFromString(html,'text/html').getElementById('gameMode').checked)throw Error('AR default')
   const style=document.createElement('style')
   style.textContent=await (await fetch('/file/style')).text()
   document.head.append(style)
@@ -61,7 +62,8 @@ export async function main(){
     drive.setActive(true,true,invite)
     const matrix=new Matrix4().makeRotationX(-Math.PI/2).setPosition(dx,1,0).elements
     const map=area(dx)
-    const frame=()=>drive.frame(performance.now(),{transform:{matrix}},map,.02)
+    const view={transform:{matrix},tracked:true}
+    const frame=()=>drive.frame(performance.now(),view,map,.02)
     const mark=()=>{
       click('switchRide');click('alignRoom')
       frame();click('markSpot')
@@ -70,7 +72,7 @@ export async function main(){
       matrix[12]-=1
       if(!get('markPanel').hidden)throw Error(get('markInfo').textContent)
     }
-    return {drive,menu:drive.play,net:drive.play.shared,get,click,frame,mark,panel}
+    return {drive,menu:drive.play,net:drive.play.shared,get,click,frame,mark,panel,view}
   }
   const h=create(0)
   let g
@@ -86,11 +88,14 @@ export async function main(){
   try{
     h.click('switchRide');h.click('hostRoom')
     await wait(()=>!h.get('copyInvite').hidden,'Host')
-    for(const [w,height] of [[360,640],[740,360]]){
+    for(const [w,height] of [[320,568],[360,640],[740,360]]){
       h.panel.style.width=w+'px'
       h.panel.style.height=height+'px'
       const menu=h.get('rideMenu').firstElementChild
       if(menu.scrollWidth>menu.clientWidth+1 || menu.clientHeight>height)throw Error('Game menu overflows '+w)
+      const rect=sel=>h.panel.querySelector(sel).getBoundingClientRect()
+      if(rect('.airRow [data-drive=jump]').right>=rect('[data-drive=air]').left ||
+        rect('[data-drive=air]').right>rect('#boost').left || !rect('#boost').width)throw Error('Jump placement '+w)
     }
     let url
     Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{url=text}}})
@@ -105,6 +110,10 @@ export async function main(){
     await wait(()=>!g.get('alignRoom').hidden,'Reference pair')
     g.mark()
     if(Math.abs(g.net.fixed.x+.65)>.01)throw Error('Manual alignment')
+    g.view.tracked=false
+    await wait(()=>g.net.trackingLost && !h.net.party.length,'Withdraw stale ride')
+    g.view.tracked=true
+    await wait(()=>!g.net.trackingLost && h.net.party.length===1,'Tracking recovery')
     h.click('switchRide');h.get('rideMenu').querySelector('[data-mode=trial]').click();h.click('startRound')
     await wait(()=>g.net.phase===-1,'Waiting for readiness')
     if(h.menu.round.target.visible || h.menu.round.elapsed)throw Error('Started too early')
@@ -131,12 +140,18 @@ export async function main(){
     await wait(()=>g.menu.round?.armed && g.menu.round.enemies.some(e=>e.visible),'Survival')
     g.menu.shoot(g.drive.anchor,0)
     await wait(()=>g.menu.round.ammo===7 && h.menu.round.ammo===7,'Shared shot')
+    g.menu.shoot(g.drive.anchor,0,'trap')
+    await wait(()=>g.menu.round.gear.trapAt>0 && h.menu.round.gear.trapAt>0,'Trap')
     h.click('switchRide')
     await wait(()=>g.menu.hostPaused,'Host pause')
     g.net.room.links.get(0).channel.close()
     await wait(()=>!g.net.room.slots.length,'Lost link')
     await wait(()=>g.net.room.slots.length && h.net.party.length===1 && !g.net.paused,'Reconnect')
     if(g.net.slot!==1)throw Error('Reconnected in a different seat')
+    const previous=g.net.room.peer
+    previous.destroy()
+    await wait(()=>g.net.room.peer!==previous && g.net.room.slots.length && h.net.party.length===1 && !g.net.paused,'Peer restart')
+    if(g.net.slot!==1 || g.menu.round.ammo!==7 || !g.menu.hostPaused || g.menu.round.gear.trapAt<=0)throw Error('Lost seat or game state after restart')
     h.get('rideMenu').querySelector('[data-mode=deathmatch]').click()
     h.click('startRound')
     await wait(()=>g.net.phase===-1 && g.menu.round.mode==='deathmatch','Competitive mode')
@@ -146,6 +161,24 @@ export async function main(){
     await wait(()=>h.net.party[0]?.position.z<-.95 && Math.abs(h.net.party[0]?.position.x)<.05,'Aim')
     h.menu.shoot(h.drive.anchor,0)
     await wait(()=>g.menu.down && g.menu.round.arena.scores[0]===1,'Knockdown')
+    h.click('switchRide')
+    h.get('rideMenu').querySelector('[data-mode=football]').click()
+    h.get('rideMenu').querySelector('[data-series="3"]').click()
+    h.click('startRound')
+    await wait(()=>g.net.phase===-1 && g.menu.round.football,'Football settings')
+    if(g.menu.round.field.bestOf!==3 || g.get('shootLabel').textContent!=='Kick')throw Error('Kick control')
+    g.click('playerReady')
+    await wait(()=>g.menu.round.field.ball.visible && g.menu.round.elapsed>.6,'Kickoff')
+    if(g.menu.round.arena.team(1)===g.menu.round.arena.team(0))throw Error('Teams')
+    g.drive.anchor.set(.65,0,-.17)
+    g.drive.yaw=Math.PI
+    h.drive.anchor.set(.7,0,0)
+    await wait(()=>Math.abs(h.net.party[0]?.position.z+.17)<.04,'Kick pose')
+    const ball=h.menu.round.field.ball.position
+    ball.set(0,.068,0)
+    g.menu.shoot(g.drive.anchor,Math.PI)
+    await wait(()=>h.menu.round.field.velocity.z>1,'Guest kick')
+    await wait(()=>g.menu.round.field.score[1]===1,'Goal')
     g.click('switchRide');g.click('leaveRoom')
     await wait(()=>!h.net.room.slots.length,'Leave')
     g.drive.setActive(false)
