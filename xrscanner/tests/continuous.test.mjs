@@ -534,6 +534,63 @@ test('a crawler dropping from a table lands even over a hole in the lower scan',
   assert.ok(Math.abs(scene.children[0].position.y+.76)<.002)
 })
 
+test('both rides leave a ledge when the lower floor is scanned only beside the route',()=>{
+  for(const kind of ['crawler','robot'])for(const jump of [false,true]){
+    const {drive,scene,view,buttons,map}=driveFixture(kind)
+    // The scan stops at the table edge. A broad strip of floor is visible
+    // along the side of the room, outside all of the local probe rings.
+    for(const [id,{positions:p}] of map){
+      if(p[2]>-.33)continue
+      if(p[0]<.79)map.delete(id)
+      else for(let j=1;j<p.length;j+=3)p[j]=-.76
+    }
+    drive.setActive(true)
+    drive.frame(0,view,map,.02)
+    const root=scene.children[0]
+    const press=i=>buttons[i].onpointerdown({pointerId:i,clientX:100,clientY:55,preventDefault(){}})
+    press(kind==='robot'?6:1)
+    let falling=false
+    for(let i=1;i<=115;i++){
+      if(jump && i===20)press(4)
+      drive.frame(i*16,view,map,.02)
+      if(root.position.y<-.05 && root.position.y>-.74)falling=true
+      assert.ok(root.visible && root.position.y>=-.761)
+    }
+    assert.ok(falling && Math.abs(root.position.y+.76)<.002,kind+' at '+root.position.toArray())
+  }
+})
+
+test('a hole enclosed by the current floor wins over a lower surface elsewhere in the room',()=>{
+  for(const kind of ['crawler','robot'])for(const radius of [.32,.8]){
+    const {drive,view,map}=driveFixture(kind)
+    drive.setActive(true)
+    drive.frame(0,view,map,.02)
+    for(const [id,{positions:p}] of map){
+      if(Math.max(Math.abs(p[0]+.08),Math.abs(p[2]+.08))<radius)map.delete(id)
+      else if(p[0]>1.18)for(let j=1;j<p.length;j+=3)p[j]=-.76
+    }
+    for(let i=1;i<=110;i++)drive.frame(i*16,view,map,.02)
+    assert.ok(Math.abs(drive.position()[1])<.001)
+  }
+})
+
+test('a stray low triangle is not a landing, but a shallow measured step settles both rides',()=>{
+  for(const kind of ['crawler','robot']){
+    const {drive,view,map}=driveFixture(kind)
+    drive.setActive(true)
+    drive.frame(0,view,map,.02)
+    const speck=new Map([[0,{positions:new Float32Array([0,-.8,0,.03,-.8,0,0,-.8,.03])}]])
+    for(let i=1;i<=60;i++)drive.frame(i*16,view,speck,.02)
+    assert.ok(Math.abs(drive.position()[1])<.001)
+    for(const [id,{positions:p}] of map){
+      if(Math.max(Math.abs(p[0]+.08),Math.abs(p[2]+.08))<.32)map.delete(id)
+      else for(let j=1;j<p.length;j+=3)p[j]=-.09
+    }
+    for(let i=61;i<=110;i++)drive.frame(i*16,view,map,.02)
+    assert.ok(Math.abs(drive.position()[1]+.09)<.002)
+  }
+})
+
 test('both rides ease to the scan boundary and can return under their own control',()=>{
   for(const kind of ['crawler','robot']){
     const {drive,view,buttons,map}=driveFixture(kind)

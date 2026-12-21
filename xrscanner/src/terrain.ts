@@ -88,3 +88,70 @@ export function gapFloor(center:T.Vector3,map:Map<number,Patch>,cell:number){
   }
   return lowerNearby?lower:same??lower
 }
+
+// The live mesh replaces whole patches. Cache each patch's horizontal
+// surface area so a denser mesh doesn't get more votes for the same floor.
+const horizontal=new WeakMap<Float32Array,{x:number,y:number,z:number,area:number}>()
+function horizontalPatch(v:Float32Array){
+  const cached=horizontal.get(v)
+  if(cached)return cached
+  let x=0,y=0,z=0,area=0
+  for(let i=0;i<v.length;i+=9){
+    a.fromArray(v,i);b.fromArray(v,i+3);c.fromArray(v,i+6)
+    if(Math.abs(T.Triangle.getNormal(a,b,c,normal).y)<.85)continue
+    const weight=Math.abs((b.x-a.x)*(c.z-a.z)-(c.x-a.x)*(b.z-a.z))*.5
+    x+=(a.x+b.x+c.x)*weight
+    y+=(a.y+b.y+c.y)*weight
+    z+=(a.z+b.z+c.z)*weight
+    area+=weight
+  }
+  const scale=area?1/(3*area):0
+  const patch={x:x*scale,y:y*scale,z:z*scale,area}
+  horizontal.set(v,patch)
+  return patch
+}
+
+// Only the player needs this wider search, and only after losing both
+// footprint contact and local ring support. A strip of floor beside a
+// table can establish a landing even when every ray below the ride misses.
+export function landingFloor(center:T.Vector3,map:Map<number,Patch>,cell:number){
+  const local=gapFloor(center,map,cell)
+  if(local!==undefined)return local
+  const bands=new Map<number,{area:number,height:number,near:number}>()
+  const reach=2.4+8*cell*Math.sqrt(3)
+  const support=new Float64Array(8)
+  for(const {positions:v} of map.values()){
+    if(!v.length || Math.abs(v[0]-center.x)>reach || Math.abs(v[2]-center.z)>reach)continue
+    const {x,y,z,area}=horizontalPatch(v)
+    if(!area)continue
+    const dx=x-center.x,dz=z-center.z,d2=dx*dx+dz*dz,drop=center.y-y
+    if(d2>2.4**2 || drop>2.5 || drop<-.075)continue
+    if(drop<=.13){
+      if(d2<1.2**2)support[Math.round(Math.atan2(dx,dz)*4/Math.PI)&7]+=area
+      continue
+    }
+    // Overlapping height bands keep a noisy floor together at bin edges.
+    const bin=Math.floor(drop/.06)
+    for(let i=bin-1;i<=bin;i++){
+      let band=bands.get(i)
+      if(!band)bands.set(i,band={area:0,height:0,near:0})
+      band.area+=area
+      band.height+=area*y
+      if(d2<.35**2)band.near+=area
+    }
+  }
+  // A single opposite pair can come from the ends of the same long
+  // ledge behind us. A hole has support across more than one axis.
+  let across=0
+  for(let i=0;i<4;i++){
+    if(support[i]>.01 && support[i+4]>.01 && ++across>=2)return
+  }
+  let floor:number|undefined,best=0
+  for(const {area,height,near} of bands.values()){
+    // A distant surface needs more measured area than one under the ride.
+    if(near<.04 && area<.24)continue
+    const score=Math.min(area,1)+near*12
+    if(score>best){best=score;floor=height/area}
+  }
+  return floor
+}

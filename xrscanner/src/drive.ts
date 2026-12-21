@@ -3,7 +3,7 @@ import type {Patch} from './fusion.ts'
 import {axle,Chassis,crawlerNormal,groundNormal,rides,type Ride} from './chassis.ts'
 import {PlayMenu} from './play.ts'
 import {makeRide} from './rides.ts'
-import {gapFloor,terrain} from './terrain.ts'
+import {landingFloor,terrain} from './terrain.ts'
 import type {GameView} from './games.ts'
 
 const gravity=9.81
@@ -317,40 +317,39 @@ export class TrailDrive {
   }
   private surface(center:T.Vector3,map:Map<number,Patch>,cell:number,time:number){
     const ground=this.ground(center,map,cell)
-    if(ground && ground.y>=center.y-.13){
-      const travel=this.chassis.kind==='crawler'?.105:.042
-      const change=ground.y-center.y
-      // Ignore millimeter-scale changes to the mesh under a stationary ride.
-      if(Math.abs(change)>.006 || this.chassis.velocity.lengthSq()>.0025){
-        center.y+=clamp(change,-travel,travel)
-      }
-    }else{
-      const floor=ground?.y??gapFloor(center,map,cell)
-      if(floor===undefined){
-        // Unknown space isn't evidence of a drop. Allow a short approach
-        // to the scan boundary without advancing the support reference.
-        this.edge=true
-        this.pendingDrop=undefined
-        if(time-this.lastContact>180)this.indicate('edge')
+    const floor=ground?.y??landingFloor(center,map,cell)
+    if(floor===undefined){
+      // Unknown space isn't evidence of a drop. Allow a short approach
+      // to the scan boundary without advancing the support reference.
+      this.edge=true
+      this.pendingDrop=undefined
+      if(time-this.lastContact>180)this.indicate('edge')
+      return
+    }
+    if(floor<center.y-.13){
+      // A single replacement patch can briefly expose a lower layer.
+      // Confirm the landing height on the next independent probe.
+      if(this.pendingDrop===undefined || Math.abs(floor-this.pendingDrop)>.1){
+        this.pendingDrop=floor
+        this.dropSince=time
         return
       }
-      if(floor<center.y-.13){
-        // A single replacement patch can briefly expose a lower layer.
-        // Confirm the landing height on the next independent probe.
-        if(this.pendingDrop===undefined || Math.abs(floor-this.pendingDrop)>.1){
-          this.pendingDrop=floor
-          this.dropSince=time
-          return
-        }
-        // At rest wait through a mesh refresh before trusting a sudden pit.
-        if(this.chassis.velocity.lengthSq()<.0025 && time-this.dropSince<240)return
-        this.landingY=floor
-        this.pendingDrop=undefined
-        this.edge=false
-        this.airborne=true
-        this.verticalSpeed=0
-        return
-      }
+      // At rest wait through a mesh refresh before trusting a sudden pit.
+      if(this.chassis.velocity.lengthSq()<.0025 && time-this.dropSince<240)return
+      this.landingY=floor
+      this.pendingDrop=undefined
+      this.edge=false
+      this.airborne=true
+      this.verticalSpeed=0
+      return
+    }
+    // Follow small steps down even if only the surrounding mesh sees them.
+    // Only direct contact can lift the suspension.
+    const travel=this.chassis.kind==='crawler'?.105:.042
+    const change=floor-center.y
+    if(!ground)center.y+=clamp(change,-.02,0)
+    else if(Math.abs(change)>.006 || this.chassis.velocity.lengthSq()>.0025){
+      center.y+=clamp(change,-travel,travel)
     }
     this.pendingDrop=undefined
     this.edge=false
@@ -361,14 +360,14 @@ export class TrailDrive {
     this.indicate('ready')
   }
   private limitEdgeSpeed(){
-    // Ease to a stop within one vehicle length of the last support. Preserve
-    // motion back toward the scan and along its edge, even with input held.
+    // Ease to a stop near the last support. Preserve motion back toward
+    // the scan and along its edge, even with input held.
     const x=this.anchor.x-this.supported.x,z=this.anchor.z-this.supported.z
     const distance=Math.hypot(x,z)
     if(distance<1e-5)return
     const v=this.chassis.velocity
     const outward=(x*v.x+z*v.z)/distance
-    const excess=outward-Math.max(0,.3-distance)*10
+    const excess=outward-Math.max(0,.18-distance)*10
     if(excess>0){
       v.x-=excess*x/distance
       v.z-=excess*z/distance
@@ -442,7 +441,7 @@ export class TrailDrive {
       if(ground && (ground.y<this.rideY || ground.y>probe.y+.025))ground=undefined
       if(ground)this.edge=false
       else if(dy<0 && this.rideY<=this.landingY){
-        const y=gapFloor(probe,map,cell)
+        const y=landingFloor(probe,map,cell)
         // If a landing patch disappears mid-flight, finish the arc at its
         // last known height. Keep the player and round in the same place.
         const supported=y!==undefined && y<=probe.y+.025
