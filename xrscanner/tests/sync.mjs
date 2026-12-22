@@ -49,6 +49,8 @@ export async function measure(connection,{mode='deathmatch',ride='robot',players
     const join=time.now-began
     host.choose('choice',ride)
     if(mode!=='free'){
+      // Nobody walks home here. This is about presses and packets.
+      host.play.rules.base=false
       host.choose('mode',mode);host.choose('limit','240');host.click('startRound')
       host.click('closeRides')
       await until(()=>guests.every(p=>p.net.phase===-1),'round')
@@ -110,7 +112,7 @@ export async function measure(connection,{mode='deathmatch',ride='robot',players
           wobble.set(pair,{off,at:frames})
           // Sudden steps of a ride on screen, beyond what it could drive.
           const id=viewer.name+other.name,was=last.get(id)
-          if(was)jumps.push(was.distanceTo(shown))
+          if(was && t>1500)jumps.push(was.distanceTo(shown))
           last.set(id,shown.clone())
         }
         if(viewer===host || !viewer.play.round || !host.play.round)continue

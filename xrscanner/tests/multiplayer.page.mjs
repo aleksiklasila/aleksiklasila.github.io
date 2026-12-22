@@ -191,6 +191,7 @@ export async function main(){
     await wait(()=>g.net.phase===-1 && g.menu.round.mode==='deathmatch','Competitive mode')
     g.click('playerReady')
     await wait(()=>g.net.phase===0 && g.menu.round.elapsed>0,'PvP clock')
+    h.drive.anchor.set(0,0,0);h.drive.yaw=0
     g.drive.anchor.set(.65,0,-1)
     await wait(()=>h.net.party[0]?.position.z<-.95 && Math.abs(h.net.party[0]?.position.x)<.05,'Aim')
     h.menu.shoot(h.drive.anchor,0)

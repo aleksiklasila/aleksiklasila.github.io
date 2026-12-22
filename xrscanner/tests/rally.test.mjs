@@ -151,7 +151,7 @@ test('pieces, gates, stations and cows respect the real room',()=>{
   const r=new Round(),y=r.rally,put=(o,x,z,yaw=0)=>{o.position.set(x,0,z);o.rotation.y=yaw;o.visible=true}
   put(y.start,0,2);put(y.finish,0,-2)
   y.stage='build'
-  const spot=(kind,x,z)=>{y.cards=[obstacles.findIndex(o=>o.name===kind)];y.picks[0]=0;return y.offer(0,at(x,z),site)}
+  const spot=(kind,x,z)=>{y.cards=[obstacles.findIndex(o=>o.name===kind)];y.picks[0]=0;return y.fits(0,y.cards[0],at(x,z),site)}
   assert.equal(spot('Hammer',1.12,1.5).why,'Needs more room')
   assert.equal(spot('Spinner',-1,.33).why,'Needs more room')
   assert.ok(spot('Hammer',-1,.7).ok && spot('Spinner',-1,.7).ok && spot('Wall',0,0).ok)

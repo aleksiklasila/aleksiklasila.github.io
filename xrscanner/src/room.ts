@@ -3,7 +3,7 @@ import type {DataConnection,Peer} from 'peerjs'
 const prefix='xr-play-'
 // Raise with any change to the packets. Phones on different versions get
 // told so instead of misreading each other.
-export const protocol=20
+export const protocol=23
 const hex=(n:number)=>Array.from(crypto.getRandomValues(new Uint8Array(n)),v=>v.toString(16).padStart(2,'0')).join('')
 export function invitation(hash:string){return /^#play=([0-9a-f]{24})$/.exec(hash)?.[1]}
 export function roomKey(){return hex(12)}
@@ -365,4 +365,20 @@ export class Room {
     if(open.length)setTimeout(()=>peer?.destroy(),450)
     else peer?.destroy()
   }
+}
+
+// A round alone, for after a reload or when AR closed by accident.
+export type Solo={round:number[],at:number}
+const soloKey='xr-play-solo'
+export function savedSolo():Solo|undefined{
+  try{
+    const s=JSON.parse(sessionStorage.getItem(soloKey)??'null') as Solo & {protocol:number}|null
+    return s && s.protocol===protocol && Math.abs(Date.now()-s.at)<keep && Array.isArray(s.round) && s.round.every(Number.isInteger)?s:undefined
+  }catch{return}
+}
+export function saveSolo(round?:number[]){
+  try{
+    if(round)sessionStorage.setItem(soloKey,JSON.stringify({protocol,round,at:Date.now()}))
+    else sessionStorage.removeItem(soloKey)
+  }catch{/* Private browsing. */}
 }

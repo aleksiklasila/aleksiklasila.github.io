@@ -1,9 +1,11 @@
+import {aloft} from './derby.ts'
 import {MathUtils,Quaternion,Ray,Vector3} from 'three'
 import type {Racer} from './arena.ts'
 import {surface} from './round.ts'
 import {terrain} from './terrain.ts'
-import type {World} from './ground.ts'
+import {Ground,type World} from './ground.ts'
 import type {Solid} from './solids.ts'
+import {bed} from './builder.ts'
 import {hoop,hoopHeight,hoopRadius,ramp,wedge} from './toys.ts'
 
 export type Trick={id:number,flips:number,rolls:number,hoop:boolean,clean:boolean,points:number,dared:boolean}
@@ -40,7 +42,7 @@ class Judge {
   private before=new Vector3()
   // Returns the jump that just ended.
   watch({position:p,motion}:Racer,dt:number,hoops:{passed:(a:Vector3,b:Vector3)=>boolean}){
-    const pivot=motion?.pivot,airborne=!!motion?.airborne && motion.rescue!==2
+    const pivot=motion?.pivot,airborne=!!motion?.airborne && !aloft(motion)
     let done:{flips:number,rolls:number,hoop:boolean,clean:boolean,time:number}|undefined
     if(airborne && pivot){
       if(!this.air){this.air=true;this.time=this.flip=this.roll=0;this.hoop=false;this.last.identity();this.before.copy(p)}
@@ -69,6 +71,8 @@ class Kicker {
   hoop=hoop()
   dir=new Vector3()
   placedAt=0
+  // How often in a row the way over it wasn't free.
+  shut=0
 }
 // Ramps and hoops on the scanned floor. Tricks score more in a row.
 export class Stunts {
@@ -99,26 +103,32 @@ export class Stunts {
     return out
   }
   // Needs a level run-up and landing strip without a wall in between.
+  private strip(p:Vector3,dir:Vector3,map:World,cell:number,over=.17){
+    if([-.6,-.3,.35,.6,.95].some(d=>{
+      const q=surface(map,cell,p.x+d*dir.x,p.y,p.z+d*dir.z,.14,.2)
+      return !q || Math.abs(q.y-p.y)>.09
+    }))return false
+    ray.origin.copy(p).addScaledVector(dir,-.5).y+=over
+    ray.direction.copy(dir)
+    return !terrain(ray,map,cell,1.5,0)
+  }
   private place(k:Kicker,base:Vector3,map:World,cell:number,now:number){
     const start=Math.random()*Math.PI*2
     for(let i=0;i<14;i++){
       const a=start+2.4*i,r=i<8?.95:.6,heading=a+(i%2?.5:-.5)
       const p=surface(map,cell,base.x+r*Math.sin(a),base.y,base.z+r*Math.cos(a),.17,.22)
+      if(p && map instanceof Ground && map.reach && (!map.reach.near(p) || i<10 && map.reach.roundabout(p)))continue
       if(!p || this.kickers.some(o=>o!==k && o.ramp.visible && o.ramp.position.distanceTo(p)<1))continue
       k.dir.set(Math.sin(heading),0,Math.cos(heading))
-      if([-.6,-.3,.35,.6,.95].some(d=>{
-        const q=surface(map,cell,p.x+d*k.dir.x,p.y,p.z+d*k.dir.z,.14,.2)
-        return !q || Math.abs(q.y-p.y)>.09
-      }))continue
-      ray.origin.copy(p).addScaledVector(k.dir,-.5).y+=.17
-      ray.direction.copy(k.dir)
-      if(terrain(ray,map,cell,1.5,0))continue
+      if(!this.strip(p,k.dir,map,cell))continue
       k.ramp.position.copy(p)
+      k.ramp.position.y=bed(map,cell,p,Math.atan2(-k.dir.x,-k.dir.z),wedge,true)??p.y
       k.ramp.rotation.y=k.hoop.rotation.y=Math.atan2(-k.dir.x,-k.dir.z)
       k.hoop.position.copy(p).addScaledVector(k.dir,wedge.d+.37)
       k.hoop.position.y=surface(map,cell,k.hoop.position.x,p.y,k.hoop.position.z,.14,.2)?.y??p.y
       k.ramp.visible=k.hoop.visible=true
       k.placedAt=now
+      k.shut=0
       return true
     }
     return false
@@ -127,8 +137,10 @@ export class Stunts {
     if(now>=this.nextTry){
       this.nextTry=now+.5
       for(const k of this.kickers){
-        // Move on when nobody comes by, or the route leads elsewhere.
-        if(k.ramp.visible && now-k.placedAt<25 && base.distanceTo(k.ramp.position)<3)continue
+        // Move on when nobody comes by, or the route leads elsewhere, or a
+        // wall turned up across the way.
+        k.shut=!k.ramp.visible || this.strip(k.ramp.position,k.dir,map,cell,.05+wedge.h)?0:k.shut+1
+        if(k.ramp.visible && k.shut<5 && now-k.placedAt<25 && base.distanceTo(k.ramp.position)<3)continue
         if(k.ramp.visible && players.some(p=>p.position.distanceTo(k.ramp.position)<.6))continue
         k.ramp.visible=k.hoop.visible=false
         if(this.place(k,base,map,cell,now))break

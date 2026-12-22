@@ -34,7 +34,7 @@ export class Juice {
   private round?:Round
   private revision=0
   private watched:Watched[]=[]
-  private last={points:0,health:3,down:0,surge:0,serial:0,lives:0,rings:0,seconds:0,goals:0,mine:0,calm:false,beam:'',lava:'calm',armor:3,stage:'',mines:0,passed:false,horns:'',act:'walk',hp:0,thud:false,frenzy:false}
+  private last={points:0,health:3,down:0,out:0,surge:0,serial:0,lives:0,rings:0,seconds:0,goals:0,mine:0,calm:false,beam:'',lava:'calm',armor:3,stage:'',mines:0,passed:false,horns:'',act:'walk',hp:0,thud:false,frenzy:false}
   private frame?:Frame
   private seat=0
   private view=new Matrix4()
@@ -169,8 +169,11 @@ export class Juice {
   }
   private compare(r:Round,dt:number,mine:Vector3|undefined,where:(id:number)=>Vector3|undefined){
     const gained=r.points>this.last.points
-    for(const w of this.watched){
-      const {o,kind}=w
+    // Hundreds of pieces, and most of them stay hidden for the whole round.
+    const all=this.watched
+    for(let n=0;n<all.length;n++){
+      const w=all[n],{o,kind}=w
+      if(!o.visible && !w.seen)continue
       const moved=o.visible && w.seen && o.position.distanceToSquared(w.at)>.5**2
       if(w.seen && (!o.visible || moved)){
         const p=this.at(w.at),far=mine?mine.distanceTo(p):1
@@ -285,6 +288,14 @@ export class Juice {
       if(i===id){this.sound.play('down');this.flash('#ff4a3d')}
     }
     last.down=a.down
+    // Back in the game, for everybody to see.
+    const free=last.out&~a.out
+    for(let i=0;i<4;i++)if(free&(1<<i)){
+      const p=i===id?mine?.clone():play.where(i),tone=r.color(i)
+      if(p){const q=i===id?p:this.at(p).clone();this.fx.ring(q,tone,.4,.5);this.fx.burst(q.setY(q.y+.1),{color:tone,accent:0xffffff,count:12,speed:.7,up:1.3,size:.014,life:.6})}
+      if(i===id)this.sound.play('pickup')
+    }
+    last.out=a.out
     const own=a.scores[id]
     if(own>last.mine && r.pvp && r.mode!=='paint'){
       this.sound.play('score')
@@ -520,6 +531,9 @@ export class Juice {
   // What to walk toward, when it isn't in view.
   private goal(play:PlayMenu,r:Round,mine:Vector3){
     const near=(list:Object3D[])=>list.filter(o=>o.visible).sort((a,b)=>a.position.distanceToSquared(mine)-b.position.distanceToSquared(mine))[0]
+    const seat=play.shared?.slot??0,camp=r.arena.walking(seat) && r.camp(seat)
+    if(camp)return {p:camp,tone:'me'}
+    if(r.mode==='hill' && r.hill.placed && !(r.hill.inside&(1<<seat)))return {p:r.hill.castle.position,tone:'gold'}
     if(r.target.visible)return {p:r.target.position,tone:'gold'}
     if(r.mode==='survival'){
       const e=near([...r.bodies.walkers,...r.bodies.cars])
@@ -602,7 +616,7 @@ export class Juice {
       this.revision=play.revision
       this.watch(r)
       this.party={stage:'',out:0,holder:-1,seconds:0,gone:0,gold:0}
-      this.last={points:r.points,health:r.health,down:r.arena.down,surge:0,serial:r.stunts.serial,lives:r.siege.lives,rings:r.rings,seconds:0,
+      this.last={points:r.points,health:r.health,down:r.arena.down,out:r.arena.out,surge:0,serial:r.stunts.serial,lives:r.siege.lives,rings:r.rings,seconds:0,
         goals:r.field.score[0]*100+r.field.score[1],mine:r.arena.scores[play.shared?.slot??0],calm:true,beam:'',lava:'calm',armor:3,stage:'',mines:0,passed:false,horns:'',act:'walk',hp:0,thud:false,frenzy:r.frenzy}
     }
     if(!r)this.round=undefined

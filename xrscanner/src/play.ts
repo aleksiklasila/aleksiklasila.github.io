@@ -1,8 +1,8 @@
 import {colors} from './avatar.ts'
 import {Group,Vector3,type Scene} from 'three'
-import type {World} from './ground.ts'
+import {Ground,type World} from './ground.ts'
 import {rideNames,type Ride} from './chassis.ts'
-import {Round,competitive,garage,modes,surface,teamMode,validRound,type Mode} from './round.ts'
+import {Round,competitive,garage,header,modes,surface,teamMode,validRound,type Mode} from './round.ts'
 import {teamColors,teamNames} from './field.ts'
 import type {Action} from './gear.ts'
 import {inverse,project} from './alignment.ts'
@@ -11,20 +11,21 @@ import type {Motion} from './derby.ts'
 import {Multiplayer} from './multiplayer.ts'
 import {Bots} from './bots.ts'
 import type {Rescue} from './rescue.ts'
-import {saveRoom,type Saved} from './room.ts'
+import {savedSolo,saveRoom,saveSolo,type Saved,type Solo} from './room.ts'
 import {Arsenal} from './arsenal.ts'
 import {health,waves,type Offer} from './siege.ts'
 import {towerKinds} from './toys.ts'
 import {obstacles} from './obstacles.ts'
 import {boons,offers,power,speed} from './boons.ts'
-import {applies,fit,foes,levels,load,match,matches,medium,pack,save,type Rules} from './rules.ts'
+import {applies,fit,foes,levels,load,match,matches,medium,pack,save,type Rule,type Rules} from './rules.ts'
 import type {Load,Vitals} from './status.ts'
 import {wares} from './horde.ts'
-import {chance,club,dash,games,gold,potato} from './party.ts'
+import {chance,club,dash,games,gold,potato,storey} from './party.ts'
 import {Site} from './site.ts'
 import type {Spot} from './rally.ts'
 import {scoop,worth} from './railway.ts'
 import type {Solid} from './solids.ts'
+import {Builder,parts,remove} from './builder.ts'
 import type {Rope} from './rope.ts'
 import type {Sound} from './sound.ts'
 
@@ -33,11 +34,11 @@ function clock(seconds:number){
 }
 const titles={free:'Free roam',trial:'Team time trial',survival:'Zombie survival',race:'PvP time trial',deathmatch:'Deathmatch',flag:'Capture the flag',football:'Football',gunGame:'Gun game',stunt:'Stunt show',siege:'Tower defence',
   tron:'Light trails',tanks:'Tank battle',paint:'Paint the floor',lava:'The floor is lava',
-  rally:'Obstacle rally',train:'Steam trains',party:'Party mix',royale:'Last one standing'}
+  rally:'Obstacle rally',train:'Steam trains',party:'Party mix',royale:'Last one standing',hill:'King of the hill'}
 const up=new Vector3(0,1,0)
 // How the menu sorts the games. The first one of each is the suggestion.
 type Tab='free'|'action'|'race'|'party'
-const tabs:Record<Tab,Mode[]>={free:['free'],action:['royale','survival','siege','deathmatch','gunGame','flag','tanks'],
+const tabs:Record<Tab,Mode[]>={free:['free'],action:['royale','survival','siege','hill','deathmatch','gunGame','flag','tanks'],
   race:['rally','trial','race','tron','train'],party:['party','football','paint','lava','stunt']}
 const tabOf=(mode:Mode)=>(Object.keys(tabs) as Tab[]).find(t=>tabs[t].includes(mode))!
 // Played over a number of races or shows.
@@ -52,6 +53,8 @@ const toolIcons:Record<string,string>={
   Rope:'M4 20c5 0 4-6 8-7s3-6 8-6M15 3l5 4-5 4',
   'Let go':'M5 5l14 14m0-14L5 19',
   Ramp:'M3 19h18V7zM21 7v12M13 12v7',
+  Done:'M5 12l5 5L20 7',
+  Remove:'M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13',
   Brick:'M3 10h18v9H3zM6 10V7h4v3m4 0V7h4v3',
   Clear:'M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13',
   Wall:'M3 6h18v6H3zM3 12h18v6H3zM12 6v6M8 12v6m8-6v6',
@@ -77,6 +80,8 @@ const toolIcons:Record<string,string>={
   Horn:'M3 10v4h4l8 5V5l-8 5zM18 9q2 3 0 6M21 6q4 6 0 12',
   Pass:'M3 12h14m-5-5 5 5-5 5M20 5v14'
 }
+// What goes up at a tap in a fight.
+const builds=[{name:'Turret',icon:toolIcons.Turret,color:0x8fcfff},{name:'Wall',icon:toolIcons.Wall,color:0xff8a70},{name:'Ramp',icon:toolIcons.Ramp,color:0xffb347}]
 // Best results on this phone, per game, ride and length.
 const recordKey='xr-play-best',assistKey='xr-play-assist'
 function record(key:string,score:number){
@@ -113,8 +118,10 @@ export class PlayMenu {
     const room=this.shared?.room,taken=this.shared?.others.map(p=>p.id)??[]
     // A plane needs passengers. Three bots, until someone changes it.
     const full=!room && this.mode==='royale' && !this.picked
-    return [1,2,3].filter(i=>!taken.includes(i) && (this.bench.has(i) || full || !room && teamMode(this.mode)))
+    return [1,2,3].filter(i=>!taken.includes(i) && (this.bench.has(i) || full || !room && this.paired))
   }
+  // Two teams, always or by choice.
+  private get paired(){return teamMode(this.mode) || this.rules.teams && applies('teams',this.mode)}
   private asking=-1
   private nextList=0
   private last=0
@@ -132,10 +139,6 @@ export class PlayMenu {
   private select:(ride:Ride)=>void
   private restart:()=>void
   private sound?:Sound
-  // Bricks and ramps to play with alone in free roam.
-  private sandbox?:Arsenal
-  private sandboxRoot?:Group
-  private placed=0
   private offer?:Offer
   private el=(id:string)=>{
     let node=this.elements.get(id)
@@ -185,13 +188,15 @@ export class PlayMenu {
       this.options()
     }
     this.el('resumeRoom').onclick=()=>{
-      const saved=this.shared?.saved
+      const saved=this.shared?.saved,alone=savedSolo()
       // It may have expired while the panel was open.
       this.show('resumePanel',false)
       if(saved){this.stop();this.resume(saved)}
+      else if(alone)this.carryOn(alone)
     }
     this.el('forgetRoom').onclick=()=>{
-      saveRoom()
+      if(this.shared?.saved)saveRoom()
+      else saveSolo()
       this.show('resumePanel',false)
     }
     const leave=()=>{
@@ -222,8 +227,9 @@ export class PlayMenu {
       this.options()
     }
     for(const button of this.all('level')??[])button.onclick=()=>this.rule({level:Number(button.dataset.level)})
+    for(const button of this.all('side')??[])button.onclick=()=>this.rule({teams:button.dataset.side==='1'})
     for(const button of this.all('rule')??[])button.onclick=()=>{
-      const k=button.dataset.rule as 'boons'|'finish'|'front'
+      const k=button.dataset.rule as Rule
       this.rule({[k]:!this.rules[k]})
     }
     this.el('driveHelp').onclick=()=>{
@@ -238,7 +244,9 @@ export class PlayMenu {
     }
     for(let i=0;i<6;i++)this.el('card'+i).onclick=()=>{
       const r=this.round
+      if(this.building){this.builder.kind=i;this.sound?.play('tick');return}
       if(!r || this.frozen)return
+      if(r.equipped){this.take(i);return}
       if(this.shared?.guest)this.shared.requestShot(`pick${i as 0}`)
       else r.act(`pick${i as 0}`,r.root.position,0)
       this.sound?.play('tick')
@@ -275,7 +283,7 @@ export class PlayMenu {
       snapshot:()=>this.round?.snapshot(this.openPopup || !!this.shared?.trackingLost,this.ended)??[0],
       apply:(d,lag)=>this.follow(d,lag),
       fire:(p,id,action)=>{if(!this.frozen)this.round?.act(action,p.position,p.yaw,id,p.motion.aim)},
-      team:id=>this.round?.teams?this.round.arena.team(id):-1,
+      team:id=>this.round?.sided?this.round.arena.team(id):-1,
       gun:id=>this.round?.gunFor(id)??-1,
       ride:()=>this.ride,
       busy:()=>this.openPopup,
@@ -287,6 +295,8 @@ export class PlayMenu {
       replaced:id=>{this.bots?.remove(id);this.round?.vacate(id)},
       resume:saved=>{this.stop();this.resume(saved)},
       down:id=>!!this.round?.arena.knocked(id),
+      out:id=>!!this.round?.arena.walking(id),
+      adrift:()=>!!this.round?.adrift,
       ghost:id=>this.ghost(id),
       vitals:id=>this.round?.vitals(id),
       title:()=>this.round?titles[this.round.mode]+' · '+names[this.ride]:'Free roam'
@@ -300,8 +310,42 @@ export class PlayMenu {
       if(saved){
         this.text('resumeInfo',saved.host?'Your room is still open':'You can go back to your room')
         this.show('resumePanel',true)
+      }else{
+        const alone=savedSolo(),mode=alone && modes[alone.round[0]]
+        if(mode)this.text('resumeInfo',titles[mode]+' · '+clock(alone!.round[3])+' so far')
+        this.show('resumePanel',!!mode)
       }
     }
+  }
+  private nextKeep=0
+  // Remember a round alone while it runs, in case the page goes away.
+  keep(now=Infinity){
+    const r=this.round
+    if(!r || this.ended || !r.started || this.shared?.room || r.elapsed<3 || now<this.nextKeep)return
+    this.nextKeep=now===Infinity?0:now+1000
+    saveSolo(r.snapshot(false,false).slice(0,header))
+  }
+  // Scores, wave, clock and rewards go on. The pieces find new places, since
+  // the scan is a new one.
+  private carryOn(saved:Solo){
+    const r=this.pool??=new Round()
+    if(!r.restore(saved.round))return
+    this.stop()
+    this.chosen=r.ride
+    this.mode=r.mode
+    this.limit=r.limit
+    this.rounds=r.field.bestOf
+    const rules=this.rules
+    this.rules=r.rules
+    this.benches.alone=new Set([1,2,3].filter(i=>r.arena.bots&(1<<i)))
+    this.picked=true
+    this.start(false)
+    this.rules=rules
+    r.restore(saved.round)
+    r.arena.practice=true
+    r.arena.bots=r.pvp?this.bots!.seats:0
+    // Until it runs again.
+    saveSolo(saved.round)
   }
   // Continue with the same invite, seats and scores. Also used by a guest
   // who takes over from a lost host.
@@ -327,44 +371,47 @@ export class PlayMenu {
     }else shared.revision=(shared.revision+1)&32767
   }
   get localGun(){return this.round?.gunFor(this.shared?.slot??0)??-1}
-  shoot(player:Vector3,yaw:number,action:Action='fire',aim?:Vector3,world?:World,cell=0){
-    if(this.frozen || this.down)return
+  shoot(player:Vector3,yaw:number,action:Action='fire',aim?:Vector3){
+    if(this.frozen || this.down || this.out)return
     if(action==='fire' && this.ride==='tank' && this.round){
       if(performance.now()<this.loaded)return
       this.loaded=performance.now()+1000*guns[cannon].cooldown*(this.boosted(power)?.6:1)
     }
     if(this.shared?.guest)this.shared.requestShot(action)
     else if(this.round)this.round.act(action,player,yaw,0,aim)
-    else if(world && this.sandy)this.assemble(action,player,yaw,aim,world,cell)
+    else if(this.sandy)this.assemble(action)
   }
   // Free roam alone, with nothing on that others would miss.
   private get sandy(){return !this.round && !this.shared?.room}
-  private assemble(action:Action,player:Vector3,yaw:number,aim:Vector3|undefined,world:World,cell:number){
-    if(!this.sandbox){
-      this.sandbox=new Arsenal()
-      this.sandbox.reset()
-      this.sandboxRoot=new Group()
-      this.sandboxRoot.add(...this.sandbox.islands,...this.sandbox.ramps)
-    }
-    const box=this.sandbox,near=aim && aim.distanceTo(player)<3?aim:undefined
-    if(action==='pass'){this.tidy();this.sound?.play('crumble');return}
-    this.scene.add(this.sandboxRoot!)
-    if(action==='grenade')box.build(near??player.clone().set(player.x-.4*Math.sin(yaw),player.y,player.z-.4*Math.cos(yaw)),0,true)
-    else if(action==='trap'){
-      const heading=near && Math.hypot(near.x-player.x,near.z-player.z)>.2?Math.atan2(player.x-near.x,player.z-near.z):yaw
-      box.ready.fill(0)
-      if(box.wedge(this.placed,player,heading,world,cell,0,near))this.placed=(this.placed+1)%4
-    }
-    box.animate(0)
-    this.sound?.play('brick')
+  // Building there: Build opens the pieces, Place puts one down, Done is done.
+  building=false
+  private assemble(action:Action){
+    const b=this.builder
+    if(action==='pass'){
+      if(this.building)this.building=false
+      else{this.tidy();this.sound?.play('crumble')}
+      b.hide()
+    }else if(!this.building){if(action==='trap')this.building=true}
+    else if(action==='grenade'){b.turns=(b.turns+1)%8;this.sound?.play('tick')}
+    else if(action==='trap'){const gone=b.kind===remove;this.sound?.play(b.place()?gone?'crumble':'brick':'tick')}
+  }
+  private builder=new Builder()
+  // The plan under the reticle, each frame.
+  design(aim:Vector3|undefined,from:Vector3,ride:Vector3|undefined,world:World,cell:number){
+    const b=this.builder,on=this.sandy && (this.building || b.items.length>0)
+    if(!this.sandy)this.building=false
+    if(on && !b.root.parent)this.scene.add(b.root)
+    if(this.building && !this.openPopup)b.present(aim,from,ride,world,cell)
+    else if(b.plan)b.hide()
   }
   tidy(){
-    this.sandbox?.reset()
-    if(this.sandboxRoot)this.scene.remove(this.sandboxRoot)
+    this.building=false
+    this.builder.clear()
+    this.scene.remove(this.builder.root)
   }
-  solids():Solid[]{return this.round?.solids() ?? (this.sandy?this.sandbox?.solids():undefined) ?? []}
+  solids():Solid[]{return this.round?.solids() ?? (this.sandy?this.builder.solids():undefined) ?? []}
   // The spot under the reticle matters for these.
-  get aiming(){return this.round?.mode==='siege' || this.round?.mode==='rally' && this.round.rally.stage==='build' && !this.round.rally.done(this.shared?.slot??0) ||
+  get aiming(){return this.building || this.round?.mode==='siege' || this.round?.mode==='rally' && this.round.rally.stage==='build' && !this.round.rally.done(this.shared?.slot??0) ||
     this.round?.mode==='party' && this.round.party.haunts(this.shared?.slot??0) || this.round?.mode==='paint' || this.localGun===8 || this.localGun===11 || this.localGun===14 || this.ride==='tank' || this.ghost(this.shared?.slot??0)}
   get roped(){return !this.round?.football && this.round?.mode!=='tron' && this.round?.mode!=='rally' && this.round?.mode!=='party' && !(this.round?.mode==='royale' && (!this.round.royale.fights(this.shared?.slot??0) || this.gliding)) && this.ride!=='tank' && this.ride!=='train'}
   // Bikes in a trail race never stop.
@@ -423,29 +470,38 @@ export class PlayMenu {
     return true
   }
   // Whether someone to hit stands where the gun points. For the aim guide.
-  sights(p:Vector3,yaw:number){
+  // Who is in line of the gun on this phone, no farther than reach.
+  sights(p:Vector3,yaw:number,reach=Infinity):Vector3|undefined{
     const r=this.round,gun=guns[this.localGun],id=this.shared?.slot??0
-    if(!r || !gun)return false
+    if(!r || !gun)return
     const f=this.shared?.guest?this.shared.transform:undefined,q=f?project(f,p):p,a=yaw+(f?.yaw??0),sin=Math.sin(a),cos=Math.cos(a)
     const ahead=(o:{x:number,y:number,z:number})=>{
       const x=o.x-q.x,z=o.z-q.z,forward=-x*sin-z*cos
       return Math.abs(o.y-q.y)<.3 && forward>0 && x*x+z*z<gun.range**2 && Math.abs(x*cos-z*sin)<forward*Math.tan(gun.angle)+.035
     }
-    if(r.pvp)return [0,1,2,3].some(i=>{
-      const o=i!==id && !r.arena.allies(id,i) && !r.arena.knocked(i) && (r.mode!=='royale' || r.royale.fights(i)) && this.where(i)
-      return o && ahead(o)
-    })
-    return (r.mode==='siege'?r.siege.creeps:r.bodies.walkers).some(e=>e.visible && ahead(e.position))
+    let best:Vector3|undefined,d=reach
+    const take=(o:Vector3)=>{const n=Math.hypot(o.x-q.x,o.z-q.z);if(n<d && ahead(o)){d=n;best=o}}
+    if(r.pvp){for(let i=0;i<4;i++){
+      const o=i!==id && !r.arena.allies(id,i) && !r.arena.stunned(i) && (r.mode!=='royale' || r.royale.fights(i)) && this.where(i)
+      if(o)take(o)
+    }}else for(const e of r.mode==='siege'?r.siege.creeps:r.bodies.walkers)if(e.visible)take(e.position)
+    return best && f?best.clone().copy(project(inverse(f),best) as Vector3):best
   }
   // The color of this player among others. Alone a ride keeps its own.
   get coat(){
     const r=this.round,id=this.shared?.slot??0
-    return r?.teams?teamColors[r.arena.team(id)]:r?.pvp || this.shared?.room?colors[id]:undefined
+    return r?.sided?teamColors[r.arena.team(id)]:r?.pvp || this.shared?.room?colors[id]:undefined
   }
   get gliding(){const r=this.round;return r?.mode==='royale' && r.royale.has(r.royale.gliding,this.shared?.slot??0)}
   // Out of the round, and only there to watch and tease.
   ghost(id:number){return this.round?.mode==='royale' && this.round.royale.ghost(id)}
   get exact(){return this.round?.mode==='party' && this.round.party.exact}
+  // Up on them. Whoever fell off drives on the scanned floor again.
+  tiled(p:Vector3){
+    if(!this.exact)return false
+    const f=this.shared?.guest?this.shared.transform:undefined
+    return (f?project(f,p).y:p.y)>this.round!.party.center.y+.5*storey
+  }
   // No helicopter out of trouble in the games it would spoil.
   get grounded(){return this.round?.mode==='royale' && (this.round.royale.stage==='plane' || this.round.royale.stage==='setup') || this.round?.mode==='party' && (this.round.party.exact || this.round.party.stage==='ready' || this.round.party.game===club && this.round.party.live)}
   // How the floor of a rally treats the ride, in this phone's frame.
@@ -546,8 +602,33 @@ export class PlayMenu {
       this.close()
     }
   }
+  // What the host is told: the spot that the plan here has found, not the one
+  // under the reticle. It gets built where the player sees it.
+  intent(aim?:Vector3){
+    const r=this.round,at=r?.mode==='rally' && this.plop?.ok?this.plop.at:r?.mode==='siege' && this.offer?.kind==='build'?this.offer.at:undefined
+    if(!at || !aim)return aim
+    const f=this.shared?.guest?this.shared.transform:undefined
+    return f?at.clone().copy(project(inverse(f),at) as Vector3):at
+  }
+  // Where the others are, on this phone's own scan.
+  company():Vector3[]{
+    const me=this.shared?.slot??0,f=this.shared?.guest?this.shared.transform:undefined,local=f && inverse(f)
+    return [0,1,2,3].flatMap(i=>{
+      const p=i===me?undefined:this.where(i)
+      return p?[local?p.clone().copy(project(local,p) as Vector3):p]:[]
+    })
+  }
+  // Games that put everybody somewhere themselves.
+  get placesRides(){const m=this.round?.mode;return m==='royale' || m==='rally' || m==='party'}
+  get out(){return !!this.round?.arena.walking(this.shared?.slot??0)}
   get down(){return !!this.round?.arena.knocked(this.shared?.slot??0)}
   get frozen(){return this.openPopup || this.hostPaused || this.ended || this.shared?.paused || !!this.shared?.phase}
+  // The game waits for a phone, and this one is fine. Rides may roll around a
+  // little where they are, unless the game says where everybody stands.
+  get idling(){
+    const s=this.shared,m=this.round?.mode
+    return !!m && !!s && !this.openPopup && !this.ended && !this.down && !s.trackingLost && (this.hostPaused || s.paused || !!s.phase) && !this.placesRides && m!=='tron' && m!=='train'
+  }
   // A guest's own menu only blocks that guest's controls. The ride keeps
   // falling, landing or flying, since the round goes on without them.
   get halted(){return this.hostPaused || this.ended || !!this.shared?.paused || !!this.shared?.phase || (this.openPopup && !this.shared?.guest)}
@@ -560,6 +641,7 @@ export class PlayMenu {
     if(button.disabled!==disabled)button.disabled=disabled
     button.classList.toggle('suggest',stuck && !disabled)
     this.lift=rescue.phase
+    if(this.lift==='idle')this.sent=false
     if(!this.round && this.shared?.room){
       const note=this.rescueNote
       this.show('roundNotice',!!note)
@@ -567,8 +649,11 @@ export class PlayMenu {
     }
   }
   private lift:Rescue['phase']='idle'
+  private sent=false
+  // The helicopter came without a call.
+  fetched(){this.sent=true}
   private get rescueNote(){
-    return this.lift==='call'?'Helicopter inbound · Aim where to land':this.lift==='lift' || this.lift==='carry'?'Hooked · Aim where to land':
+    return this.sent && (this.lift==='call' || this.lift==='lift')?'Airlift! · Aim where to land':this.lift==='call'?'Helicopter inbound · Aim where to land':this.lift==='lift' || this.lift==='carry'?'Hooked · Aim where to land':
       this.lift==='lower'?'Setting you down':''
   }
   get openPopup(){return !!this.popup}
@@ -610,7 +695,7 @@ export class PlayMenu {
       return
     }
     const r=this.round,on=!this.crowd.includes(i)
-    if(!this.shared?.room && teamMode(this.mode))return
+    if(!this.shared?.room && this.paired)return
     if(!this.picked && !this.shared?.room && this.mode==='royale')for(const k of this.crowd)this.bench.add(k)
     this.picked=true
     if(on)this.bench.add(i);else this.bench.delete(i)
@@ -635,7 +720,7 @@ export class PlayMenu {
       this.text('seat'+i+'Info',p?this.asking===i?'Remove?':p.away?'Lost connection':p.ms?Math.round(p.ms)+' ms':'':'')
       this.text('seat'+i+'Mark',guest || mine || kind==='free' && !versus?'':kind==='free'?'+':'×')
       if(b.dataset && b.dataset.kind!==kind)b.dataset.kind=kind
-      const off=guest || mine || kind==='free' && !versus || !room && teamMode(this.mode)
+      const off=guest || mine || kind==='free' && !versus || !room && this.paired
       if(b.disabled!==off)b.disabled=off
     }
   }
@@ -678,7 +763,8 @@ export class PlayMenu {
       rally:'A start, a gate and a finish appear somewhere in the room. Before every race each player picks one obstacle, points the phone and plops it on the floor. Then you race through all of it. Points for the order at the finish, and one for everyone your obstacles knock over.',
       train:'Your train never stops and lays its own track. Drive over wagons to couple them, then through a station to deliver. The longer the train the more each wagon pays, but hitting any train, your own too, loses the lot. Hold Brake to stop and back up. Horn scares cows off the line, Boost sends them flying, and coal refills it.',
       tron:'Your bike never stops and draws a wall of light. Make others crash into it. Hop over walls with Jump, brake for tight turns, and ride close along a wall for extra speed.',
-      tanks:'Drive with the lower stick and pedals, aim with the phone. Three hits wreck a tank, a hit from behind counts double. Shells break the brick cover. Build your own with Wall.',
+      hill:'A castle rises in the room. Every second you are alive inside is a point, half that if a rival is in there too. It moves now and then.'+(this.chosen==='robot'?' Throw the others out with guns and turrets.':this.chosen==='tank'?' Three hits wreck a tank.':' Throw the others out by ramming them.'),
+      tanks:'Drive with the stick, aim with the phone. Three hits wreck a tank, a hit from behind counts double. Shells break the brick cover. Build your own with Wall.',
       paint:'Drive over the floor to paint it. The largest area wins. Splash throws paint where the phone points. Paint over the others.',
       lava:'Grab gold while it is calm, then get off the floor. Tables, books and the brick stacks are safe. Rope and Ramp help you up. The lava climbs higher every wave.'}
     const help=this.mode==='lava'?fresh.lava:this.mode==='free'?traits[this.chosen]+' '+'Explore the scan at your own pace. Alone you can also build ramps and bridges where the phone points.':
@@ -691,10 +777,10 @@ export class PlayMenu {
     const goal=this.mode==='race'?'Every fifth ring scores double.':this.mode==='flag'?'Steal their flag and bring it to your base while your flag is home. Touch your dropped flag to return it.':'Score a point for each knockdown.'
     const action=this.chosen==='tank'?'Three hits wreck a tank, hits from behind count double. Aim with the phone. Build walls and turrets.':this.chosen==='robot'?'Shoot to knock rivals down. Unlimited ammo.'+(this.mode==='race'?'':' Swap weapons, build with the brick gun, and stand on a turret to fire it.'):'Ram twice, boost or land on a rival to knock them down.'+(this.mode==='race'?'':' Drop ramps and turrets.')
     const team=this.mode==='stunt'?'Everyone’s tricks count for one score.':this.mode==='siege'?'Everyone builds from the same bricks.':this.mode==='lava'?'Everyone shares three hearts and the gold.':this.mode==='trial'?'Everyone collects rings for one score.':this.mode==='survival'?'Everyone has a gun of their own and shares hearts, rewards and score. Stay near the host.':'Share health, pickups and score. Stay near the host.'
-    const n=this.crowd.length,alone=!competitive(this.mode)?'':this.shared?.room?n?' '+['','One bot','Two bots','Three bots'][n]+(n>1?' take':' takes')+' empty seats.':'':n?' You play against '+(teamMode(this.mode)?'two bots with a bot on your team.':n===1?'a bot.':n===2?'two bots.':'three bots.'):' You play alone.'
+    const n=this.crowd.length,alone=!competitive(this.mode)?'':this.shared?.room?n?' '+['','One bot','Two bots','Three bots'][n]+(n>1?' take':' takes')+' empty seats.':'':n?' You play against '+(this.paired?'two bots with a bot on your team.':n===1?'a bot.':n===2?'two bots.':'three bots.'):' You play alone.'
     this.text('modeInfo',(this.mode==='gunGame'?'Scout bots only. Three knockdowns per weapon. Finish with one knife strike.':
       this.mode==='football'?'Dribble into range, face the other goal and tap Kick. Pass targets the nearest teammate. Ties go to sudden death.':
-      competitive(this.mode)?fresh[this.mode]??goal+' '+action:help+(this.shared?.room && this.mode!=='free'?' '+team:''))+(offers[this.mode] && this.rules.boons?' Grab the power-ups.':'')+alone)
+      competitive(this.mode)?fresh[this.mode]??goal+' '+action:help+(this.shared?.room && this.mode!=='free'?' '+team:''))+(this.rules.base && applies('base',this.mode)?' Knocked down? Walk back to your base before you can go on.':'')+(offers[this.mode] && this.rules.boons?' Grab the power-ups.':'')+alone)
     this.text('startRound',guest?'Back to game':this.sameGame()?'Resume':this.mode==='free'?'Play free roam':this.shared?.room?'Ready up':this.round?'Start new round':'Start')
   }
   // The rules the host can choose, as far as they matter in this game.
@@ -710,16 +796,23 @@ export class PlayMenu {
     }
     let any=false
     for(const b of this.all('rule')??[]){
-      const k=b.dataset.rule as 'boons'|'finish'|'front'
+      const k=b.dataset.rule as Rule
       b.setAttribute('aria-pressed',String(rules[k]))
       b.hidden=!applies(k,this.mode)
       any||=!b.hidden
       ;(b as HTMLButtonElement).disabled=guest
     }
     this.show('rules',any)
+    this.show('sides',applies('teams',this.mode))
+    for(const b of this.all('side')??[]){
+      b.setAttribute('aria-pressed',String((b.dataset.side==='1')===rules.teams))
+      ;(b as HTMLButtonElement).disabled=guest
+    }
   }
   private start(retry:boolean){
     this.stop()
+    saveSolo()
+    this.show('resumePanel',false)
     this.select(this.chosen)
     if(this.mode==='free')return
     this.tidy()
@@ -746,6 +839,7 @@ export class PlayMenu {
   }
   stop(){
     this.close()
+    this.piece=this.choosing=0
     this.offer=this.plop=undefined
     this.riding=false
     this.ended=this.hostPaused=false
@@ -773,15 +867,18 @@ export class PlayMenu {
     this.show('nextRound',!this.shared?.guest)
     this.text('nextLabel',titles[this.upNext])
   }
+  private sums(r:Round){const [a,b]=[0,1].map(t=>r.mode==='paint'?area(r.tally(t)):String(r.tally(t)));return 'Blue '+a+' – '+b+' Red'}
   private winner(r:Round){
     // Alone there is no one to beat.
     if(!(r.arena.joined&(r.arena.joined-1)))return r.arena.scores[0]+(r.arena.scores[0]===1?' point':' points')+(r.mode==='party'?' of '+5*r.party.total:'')
+    if(r.sided){const [a,b]=[r.tally(0),r.tally(1)];return a===b?'It’s a draw':teamNames[Number(b>a)]+' wins'}
     const top=Math.max(...r.arena.scores),ids=[0,1,2,3].filter(i=>(r.arena.joined&(1<<i)) && r.arena.scores[i]===top)
     if(ids.length!==1)return 'It’s a draw'
     return r.arena.name(ids[0])+(r.arena.practice && !ids[0]?' win':' wins')
   }
   private finish(resigned:boolean){
     const r=this.round!
+    saveSolo()
     this.close()
     this.ended=true
     if(this.shared?.room?.host)this.shared.prepare(false)
@@ -801,7 +898,7 @@ export class PlayMenu {
     if(best)this.text('roundBest',best.fresh?best.old?'New best':'First result':'Best · '+(r.mode==='siege'?best.old<1e4?'wave '+Math.floor(best.old/100):'wave '+Math.floor(best.old/1e4)+', '+best.old%1e4+' bugs':r.mode==='survival'?'wave '+Math.floor(best.old/1e5)+', '+best.old%1e5+' points':best.old))
     this.el('roundBest').classList.toggle('fresh',!!best?.fresh)
     this.sound?.play(r.mode==='siege'?r.siege.won?'goal':'over':r.finished && r.timed && !r.teams?'goal':'over')
-    this.text('roundSummary',r.teams?'Blue '+r.field.wins[0]+' – '+r.field.wins[1]+' Red · Best of '+r.field.bestOf:r.mode==='lava'?'Wave '+r.lava.wave+' · '+score+' · '+r.lava.coinsTaken+' gold':r.pvp?'':r.mode==='siege'?'Wave '+r.siege.wave+' · '+r.siege.kills+' bugs':r.timed?score+' in '+clock(Math.floor(r.elapsed)):
+    this.text('roundSummary',r.teams?'Blue '+r.field.wins[0]+' – '+r.field.wins[1]+' Red · Best of '+r.field.bestOf:r.sided?this.sums(r):r.mode==='lava'?'Wave '+r.lava.wave+' · '+score+' · '+r.lava.coinsTaken+' gold':r.pvp?'':r.mode==='siege'?'Wave '+r.siege.wave+' · '+r.siege.kills+' bugs':r.timed?score+' in '+clock(Math.floor(r.elapsed)):
       'Wave '+r.horde.wave+' · '+score+' in '+clock(Math.floor(r.elapsed)))
     if(foes(r.mode) && r.rules.level!==medium)this.text('roundSummary',this.el('roundSummary').textContent+' · '+(r.rules.level<medium?'Easy':'Hard'))
     this.ranks(r)
@@ -817,17 +914,17 @@ export class PlayMenu {
     const all=[0,1,2,3].filter(i=>r.arena.joined&(1<<i)).sort((a,b)=>r.arena.scores[b]-r.arena.scores[a])
     const on=all.length>1 && !r.teams && (r.pvp || r.mode==='survival'),me=this.shared?.slot??0
     this.show('ranks',on)
-    this.show('roundSummary',!(on && r.pvp))
+    this.show('roundSummary',!(on && r.pvp) || r.sided)
     if(!on)return
     for(let i=0;i<4;i++){
       const id=all[i],row=this.el('rank'+i)
       this.show('rank'+i,id!==undefined)
       if(id===undefined)continue
       const n=r.arena.scores[id]
-      this.text('rank'+i+'Name',r.arena.name(id)+(id===me && !r.arena.practice?' · You':''))
+      this.text('rank'+i+'Name',r.arena.name(id)+(id===me && !r.arena.practice?' · You':'')+(r.sided?' · '+teamNames[r.arena.team(id)]:''))
       this.text('rank'+i+'Score',r.mode==='paint'?area(n):n+(r.mode==='survival'?' down':''))
       row.classList.toggle('mine',id===me)
-      row.style?.setProperty('--tint','#'+colors[id].toString(16).padStart(6,'0'))
+      row.style?.setProperty('--tint','#'+r.color(id).toString(16).padStart(6,'0'))
     }
   }
   private weapon(){
@@ -887,9 +984,10 @@ export class PlayMenu {
     if(this.openPopup && performance.now()>this.nextList){this.nextList=performance.now()+500;this.players()}
     if(!r){
       const mine=this.sandy
-      this.tool('trap',mine?'Ramp':'')
-      this.tool('grenade',mine?'Brick':'')
-      this.tool('passBall',mine && this.solids().length?'Clear':'')
+      const on=this.building,plan=this.builder.plan
+      this.tool('trap',mine?on?this.builder.kind===remove?'Remove':'Place':'Build':'',{off:on && !plan?.ok,strong:on && !!plan?.ok})
+      this.tool('grenade',on && this.builder.kind!==remove?'Turn':'')
+      this.tool('passBall',on?'Done':mine && this.builder.items.length?'Clear':'')
       return
     }
     if(r.mode==='survival'){
@@ -901,7 +999,7 @@ export class PlayMenu {
       if(r.ride==='tank')this.tool('trap','Wall',{wait,of:9})
       else if(r.armed)this.tool('trap','Swap',{sub:guns[r.arsenal.gun(id)].name})
       else this.tool('trap','Ramp',{wait,of:7})
-      this.tool('grenade','Turret',{wait,of:26})
+      this.tool('grenade',builds[this.piece].name,{wait,of:26,sub:'Hold: more'})
       this.tool('passBall','')
     }else if(r.mode==='royale'){
       const y=r.royale,wait=r.arsenal.ready[id]-now,up=y.has(y.aboard,id),on=y.fights(id) && !y.has(y.gliding,id),other=y.other(id)
@@ -940,7 +1038,44 @@ export class PlayMenu {
     }
   }
   // One card for each obstacle on offer. Taken ones stay, crossed out.
+  // What Build puts up in a fight. Holding the button shows the others.
+  private piece=0
+  private choosing=0
+  get choice(){return !!this.round?.equipped && !this.frozen && !this.down && !this.out && this.lift==='idle'}
+  choose(){this.choosing=performance.now()+3500;this.sound?.play('tick')}
+  private take(i:number){
+    this.piece=i
+    this.choosing=0
+    const act=(a:Action)=>this.shared?.guest?this.shared.requestShot(a):this.handy?.(a)
+    act(`pick${i as 0}`);act('grenade')
+  }
+  // Runs an action with the ride where it is.
+  handy?:(a:Action)=>void
+  private shelf(ids:{name:string,icon:string,color:number}[],mine:number){
+    for(let i=0;i<6;i++){
+      const kind=ids[i],card=this.el('card'+i) as HTMLButtonElement
+      this.show('card'+i,!!kind)
+      if(!kind)continue
+      this.text('card'+i+'Name',kind.name);this.text('card'+i+'Info','');this.text('card'+i+'Votes','')
+      if(this.icons.get('card'+i)!==kind.icon){
+        this.icons.set('card'+i,kind.icon)
+        this.el('card'+i+'Icon').setAttribute('d',kind.icon)
+        card.style.setProperty('--tint','#'+kind.color.toString(16).padStart(6,'0'))
+      }
+      if(card.disabled)card.disabled=false
+      const on=String(i===mine)
+      if(card.dataset.mine!==on){card.dataset.mine=on;card.setAttribute('aria-pressed',on)}
+    }
+  }
   private cards(r:Round|undefined,id:number){
+    const shelf=this.openPopup || this.halted?undefined:this.building?parts:this.choosing>performance.now() && this.choice?builds:undefined
+    if(shelf){
+      this.show('cards',true)
+      const row=this.el('cards')
+      if(row.dataset && row.dataset.wide!=='false')row.dataset.wide='false'
+      this.shelf(shelf,this.building?this.builder.kind:this.piece)
+      return
+    }
     const y=r?.mode==='rally'?r.rally:undefined,vote=r?.mode==='party'?r.party:undefined,h=r?.mode==='survival'?r.horde:undefined
     const open=(!!h && h.calm && h.cards.length>0 && !(h.chosen&(1<<id)) || !!y && y.stage==='build' && !y.done(id) || vote?.stage==='vote') && !this.openPopup && !this.halted
     this.show('cards',open)
@@ -1030,6 +1165,7 @@ export class PlayMenu {
     const id=this.shared?.slot??0
     const team=r.arena.team(id)
     this.text('roundScore',r.teams?teamNames[team]+' · '+r.field.score.join('–'):
+      r.sided?teamNames[team]+' · '+(r.mode==='paint'?area(r.tally(team))+' – '+area(r.tally(1-team)):r.tally(team)+'–'+r.tally(1-team)):
       r.mode==='gunGame'?'Stage '+(1+Math.min(5,Math.floor(r.arena.scores[id]/3)))+'/6 · '+(this.localGun===5?'Knife':r.arena.scores[id]%3+'/3'):
       r.mode==='paint'?area(r.arena.scores[id])+' · '+this.place(r,id):
       r.mode==='royale' && r.royale.live?r.royale.left+' left · '+r.arena.scores[id]+(r.arena.scores[id]===1?' pt':' pts'):
@@ -1040,14 +1176,15 @@ export class PlayMenu {
     hud.classList.toggle('double',r.frenzy)
     hud.classList.toggle('hurt',r.hurt || this.down || siege && r.siege.lives<=health*.25)
     this.show('roundDistance',r.target.visible || !!r.course && r.rally.stage==='race')
-    const notice=this.hostPaused?'Host paused':this.down?'Knocked down':this.rescueNote || r.message || (r.teams?
+    const notice=this.hostPaused?'Host paused':this.down?'Knocked down':this.shared?.blind?'Out of sight · Point at the room again':this.rescueNote || (this.out?'Hands up · Back to your base':'') || r.message || (r.teams?
       r.field.hint(team,r.football,r.elapsed,r.limit):r.mode==='gunGame'?(this.localGun===5?'Finish with the knife':''):
-      siege?this.offer?.why && this.offer.why!=='Aim at the top of something'?this.offer.why:r.siege.nextAt?'Next wave in '+Math.max(0,Math.ceil(r.siege.nextAt-r.elapsed))+' s':r.siege.left+(r.siege.left===1?' bug left':' bugs left'):
+      siege?this.offer?.why && this.offer.why!=='Aim at the top of something' && this.offer.why!=='Too close to the crystal'?this.offer.why:r.siege.nextAt?'Next wave in '+Math.max(0,Math.ceil(r.siege.nextAt-r.elapsed))+' s':r.siege.left+(r.siege.left===1?' bug left':' bugs left'):
       r.mode==='lava'?r.lava.phase==='calm'?'Lava in '+Math.max(0,Math.ceil(r.lava.until-r.elapsed))+' s · '+Math.round(r.lava.crest*100)+' cm high':r.lava.danger?'Stay off the floor':'Cooling down':
       r.mode==='survival'?!r.started?'':r.horde.calm?(r.horde.chosen&(1<<id)?this.thinking(r) || 'Next wave in ':'Choose a reward · ')+Math.max(0,Math.ceil(r.horde.until-r.elapsed))+' s':'':
       r.mode==='rally'?this.stage(r,id):r.mode==='party'?this.program(r,id):r.mode==='royale'?this.drop(r,id):
       r.mode==='train'?r.railway.cars[id]?r.railway.cars[id]+(r.railway.cars[id]===1?' wagon':' wagons')+' · A station pays '+worth(r.railway.cars[id],r.railway.gold[id]):'Couple some wagons':
       r.mode==='tron'?r.elapsed<1.5?'Get ready':'':r.mode==='tanks'?'':
+      r.mode==='hill'?r.hill.placed?r.hill.inside&(1<<id)?'':'Get into the castle':'The castle moves':
       r.mode==='stunt'?r.stunts.combo[id]>1?'Combo ×'+r.stunts.combo[id]:'':'')
     this.show('roundNotice',!!notice)
     this.text('roundNotice',notice)
@@ -1056,7 +1193,7 @@ export class PlayMenu {
   // The parts of the round that lie on the floor of the scan.
   scenery(map:World,cell:number,dt:number,me:{position:Vector3,yaw:number,motion:Motion}|undefined){
     const r=this.round
-    if(!r || !['tron','paint','lava','train','rally','party','royale'].includes(r.mode) && !offers[r.mode])return
+    if(!r || !['tron','paint','lava','train','rally','party','royale','hill'].includes(r.mode) && !offers[r.mode])return
     const guest=this.shared?.guest?this.shared.transform:undefined
     if(guest && !this.halted){
       const all=this.shared!.party.map(p=>({...p}) as {id:number,position:Vector3,yaw?:number,motion?:Motion})
@@ -1070,11 +1207,12 @@ export class PlayMenu {
   frame(time:number,player:Vector3,base:Vector3,map:World,cell:number,motion:Motion){
     const r=this.round
     if(!r)return
+    this.keep(time)
     this.riding=r.armed && !!r.arsenal.mounted(this.shared?.transform?player.clone().copy(project(this.shared.transform,player) as Vector3):player)
     if(r.mode==='siege'){
       const guest=this.shared?.guest?this.shared.transform:undefined,aim=motion.aim
       const spot=aim && guest?aim.clone().copy(project(guest,aim) as Vector3):aim
-      this.offer=r.siege.present(this.shared?.slot??0,this.down || this.frozen?undefined:spot,guest?undefined:map,cell,r.elapsed)
+      this.offer=r.siege.present(this.shared?.slot??0,this.down || this.frozen?undefined:spot,map,cell,r.elapsed,guest?inverse(guest):undefined)
     }
     if(r.mode==='rally'){
       const guest=this.shared?.guest?this.shared.transform:undefined,aim=motion.aim
@@ -1088,6 +1226,13 @@ export class PlayMenu {
     if(!this.shared?.guest){
       const dt=Math.min(.06,Math.max(0,(time-this.last)/1000))
       this.last=time
+      // The game stays where people are, wherever one's own ride ended up.
+      // A spot inside furniture that wasn't scanned before is no place to
+      // start a search from.
+      if(map instanceof Ground && map.reach){
+        base=map.reach.snap(base)
+        if(map.reach.size>.5 && !surface(map,cell,base.x,base.y,base.z,.15,.3))base=map.reach.heart
+      }
       const party=this.shared?.room?this.shared.party.filter(p=>p.ride===r.ride):[]
       if(r.arena.bots && this.bots)party.push(...this.bots.update(dt,r,player,base,map,cell))
       r.update(time,player,base,map,cell,motion,party)

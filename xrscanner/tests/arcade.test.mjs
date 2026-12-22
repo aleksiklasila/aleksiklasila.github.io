@@ -137,6 +137,7 @@ test('rockets hit around their impact, bouncers go around corners and bricks sto
 
 test('a turret guards by itself and obeys whoever stands on it',()=>{
   const {r,host,guest,run}=arena()
+  r.rules.base=false
   r.act('grenade',host,0)
   const t=r.arsenal.turrets[0]
   assert.ok(t.visible && Math.abs(t.position.z+.3)<.01)
@@ -353,9 +354,17 @@ test('every ride survives the trip over the network and drives with its own temp
   const tank=new Chassis()
   tank.kind='tank'
   let yaw=0
-  for(let i=0;i<60;i++)yaw+=tank.crawl(yaw,1,false,false,.016)
-  assert.ok(yaw>1.8 && tank.velocity.length()<.01,'turns on the spot')
-  for(let i=0;i<60;i++)yaw+=tank.crawl(yaw,0,true,false,.016)
+  // The stick to the left: the hull comes around, then drives that way.
+  let far=0
+  for(let i=0;i<30;i++){yaw+=tank.crawl(yaw,0,-1,0,.016);far=Math.max(far,Math.abs(tank.velocity.z))}
+  assert.ok(yaw>.8 && far<.2,'turns more or less on the spot')
+  for(let i=0;i<60;i++)yaw+=tank.crawl(yaw,0,-1,0,.016)
+  assert.ok(Math.abs(yaw-Math.PI/2)<.08 && tank.velocity.x<-.5)
+  // Pulled back it reverses, with the front where it was.
+  const front=yaw
+  for(let i=0;i<60;i++)yaw+=tank.crawl(yaw,0,1,0,.016)
+  assert.ok(Math.abs(yaw-front)<.05 && tank.velocity.x>.35)
+  for(let i=0;i<90;i++)yaw+=tank.crawl(yaw,0,-1,0,.016)
   assert.ok(Math.abs(tank.velocity.length()-rides.tank.pace[0])<.03)
   for(const mode of modes)assert.ok(garage[mode].length)
 })
@@ -426,6 +435,7 @@ test('paint covers the floor once, changes hands and reaches a guest who joins l
 test('three shells wreck a tank, fewer from behind, and bricks take the hit instead',()=>{
   const {map}=arena(),r=new Round(),host=new Vector3(),guest={id:1,ride:'tank',yaw:Math.PI,position:new Vector3(0,0,-1.3),motion:still()},s=new Solids()
   map.solids=s
+  r.rules.base=false
   r.start('tanks','robot',120)
   let t=0
   const run=ms=>{for(const end=t+ms;t<end;){t+=25;s.set(r.solids());r.update(t,host,host,map,.02,still({yaw:0}),[guest])}}

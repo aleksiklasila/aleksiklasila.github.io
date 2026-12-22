@@ -275,7 +275,7 @@ export class Royale {
   private survey(base:T.Vector3,site:Site){
     if(!this.looked){
       const floor=site.floor(base.x,base.y,base.z,.15,1.2)
-      if(!floor)return 'Scan more floor'
+      if(!floor)return 'Walk around · Mapping the drop zone'
       this.origin.copy(floor)
       this.seen=[]
     }
@@ -284,11 +284,11 @@ export class Royale {
       const i=this.looked++,a=i*2.39996,d=farthest*Math.sqrt((i+.5)/samples)
       const p=site.floor(o.x+d*Math.sin(a),o.y,o.z+d*Math.cos(a),1.05,1.35)
       // Room to stand, not the edge of a shelf.
-      if(p && [[.07,0],[-.07,0],[0,.07],[0,-.07]].every(([x,z])=>site.floor(p.x+x,p.y,p.z+z,.05,.05)))seen.push(p)
+      if(p && site.open(p) && [[.07,0],[-.07,0],[0,.07],[0,-.07]].every(([x,z])=>site.floor(p.x+x,p.y,p.z+z,.05,.05)))seen.push(p)
     }
     if(this.looked<samples)return 'Looking around'
     this.looked=0
-    if(seen.length<12)return 'Scan more of the room'
+    if(seen.length<12)return 'Walk around · Mapping the drop zone'
     // The middle of what is known, and a circle around most of it.
     const c=seen.reduce((s,p)=>s.add(p),new T.Vector3()).divideScalar(seen.length)
     const far=seen.map(p=>Math.hypot(p.x-c.x,p.z-c.z)).sort((a,b)=>a-b)
@@ -307,7 +307,9 @@ export class Royale {
       used.push(p)
     }
   }
-  private circle(now:number,first:boolean){
+  private circle(now:number,first:boolean,site?:Site){
+    // The scan has learned since the start, and some of it was behind walls.
+    if(site){const good=this.spots.filter(p=>site.open(p));if(good.length>=6)this.spots=good}
     const phase=phases[this.phase]
     if(first)this.from={x:this.center.x,z:this.center.z,r:this.size*1.12}
     else this.from={...this.to}
@@ -329,6 +331,19 @@ export class Royale {
   outside(p:{x:number,z:number},c:Circle){return Math.hypot(p.x-c.x,p.z-c.z)-c.r}
   // The plane, and the seat below it. Only over the area.
   private get crossing(){return T.MathUtils.clamp(4+2*this.size,7,15)}
+  // A way over as much of the room as possible, and at the end as well,
+  // where whoever is still aboard has to get off.
+  private aim(){
+    let best=0,top=-1
+    for(let k=0,a=Math.random()*Math.PI*2;k<16;k++,a+=Math.PI/8){
+      const over=(s:number)=>{const x=this.center.x-Math.sin(a)*s,z=this.center.z-Math.cos(a)*s;return this.spots.some(p=>Math.hypot(p.x-x,p.z-z)<.3)}
+      let n=0
+      for(let i=-6;i<=6;i++)if(over(i/6*this.size*.85))n++
+      for(let i=0;i<4;i++)if(over(this.size*.85-.09*i))n+=2
+      if(n>top){top=n;best=a}
+    }
+    return best
+  }
   private way(now:number){
     const t=T.MathUtils.clamp(1-(this.until-now)/this.crossing,-.2,1.3)
     return (2*t-1)*(this.size+.15)
@@ -340,7 +355,9 @@ export class Royale {
   jump(id:number,now:number,site?:Site){
     if(this.stage!=='plane' && this.stage!=='play' || !this.has(this.aboard,id))return false
     const p=this.seat(id,now)
-    if(site && !site.floor(p.x,p.y,p.z,.05,altitude+.6))return false
+    // Not into a wall, or behind one.
+    const floor=site?.floor(p.x,p.y,p.z,.05,altitude+.6)
+    if(site && (!floor || !site.open(floor)))return false
     this.aboard&=~(1<<id)
     this.gliding|=1<<id
     this.jumped[id]=now
@@ -350,7 +367,7 @@ export class Royale {
   chill(id:number,now:number){this.struck[id]=now+1.2}
   // Returns whether that was the end.
   hurt(id:number,by:number,amount:number,arena:Arena,how='',through=false){
-    if(!this.fights(id) || amount<=0)return false
+    if(!this.fights(id) || amount<=0 || this.has(arena.blind,id))return false
     // Ghosts only tease.
     if(by>=0 && this.ghost(by))amount*=.4
     if(!through){
@@ -394,7 +411,7 @@ export class Royale {
         return this.need=need
       }
       this.playing=this.aboard=players.reduce((n,p)=>n|1<<p.id,0)
-      this.angle=Math.random()*Math.PI*2
+      this.angle=this.aim()
       this.stage='plane'
       this.until=now+this.crossing+1.2
       this.scatter()
@@ -432,10 +449,10 @@ export class Royale {
     const c=this.zone(now),cost=phases[this.phase].hurt
     if(now>=this.closed && this.phase<phases.length-1){
       this.phase++
-      this.circle(now,false)
+      this.circle(now,false,site)
       this.crate()
     }
-    if(this.stage==='play')for(const p of players)if(this.fights(p.id) && !this.has(this.gliding,p.id) && !this.has(arena.away,p.id) && this.outside(p.position,c)>0)
+    if(this.stage==='play')for(const p of players)if(this.fights(p.id) && !this.has(this.gliding,p.id) && !this.has(arena.away|arena.blind,p.id) && this.outside(p.position,c)>0)
       this.hurt(p.id,-1,cost*dt,arena,'outside the circle',true)
     const many=!!(this.playing&(this.playing-1))
     if(this.left<=(many?1:0))this.finish(now,arena,many)

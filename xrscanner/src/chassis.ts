@@ -75,12 +75,23 @@ export class Chassis {
     return turn
   }
 
-  // Tracks turn the hull on the spot and hardly slip sideways.
-  crawl(yaw:number,steer:number,gas:boolean,brake:boolean,dt:number,pitch=0){
-    const [cruise,,back]=rides.tank.pace,v=this.velocity
-    this.yawRate=MathUtils.damp(this.yawRate,steer*(brake && !gas?-1:1)*2.3,11,dt)
+  // A tank goes where the stick points, like the robot, but at its own pace:
+  // the hull has to come around first. Pulled back it reverses, which keeps
+  // the thick armor in front.
+  private reversing=false
+  crawl(yaw:number,cameraYaw:number,x:number,y:number,dt:number,pitch=0){
+    const [cruise,,back]=rides.tank.pace,v=this.velocity,s=Math.sin(cameraYaw),c=Math.cos(cameraYaw)
+    const dx=c*x+s*y,dz=c*y-s*x,push=Math.min(1,Math.hypot(dx,dz))
+    let off=0
+    if(push>.05){
+      off=Math.atan2(-dx,-dz)-yaw
+      off=Math.atan2(Math.sin(off),Math.cos(off))
+      this.reversing=Math.abs(off)>(this.reversing?1.3:2.2)
+      if(this.reversing)off-=Math.sign(off)*Math.PI
+    }else this.reversing=false
+    this.yawRate=MathUtils.damp(this.yawRate,push>.05?MathUtils.clamp(off*5,-2.6,2.6):0,12,dt)
     const turn=this.yawRate*dt,sin=Math.sin(yaw+turn),cos=Math.cos(yaw+turn)
-    const target=Math.cos(pitch)*(brake?back:gas?cruise*this.zip:0)
+    const target=Math.cos(pitch)*push*Math.max(0,Math.cos(off))*(this.reversing?back:cruise)*this.zip
     const speed=MathUtils.damp(-sin*v.x-cos*v.z,target,7,dt),side=(cos*v.x-sin*v.z)*Math.exp(-16*dt)
     v.x=-sin*speed+cos*side
     v.z=-cos*speed-sin*side

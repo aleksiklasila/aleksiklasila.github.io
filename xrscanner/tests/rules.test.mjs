@@ -20,17 +20,17 @@ const points=async(mode,ride,level,seconds=60)=>{
 }
 
 test('rules fit into the packet and only count where they mean something',()=>{
-  for(let n=0;n<32;n++)assert.equal(pack(unpack(n)),n)
-  const all={level:match,boons:false,finish:false,front:false}
+  for(let n=0;n<128;n++)assert.equal(pack(unpack(n)),n)
+  const all={level:match,boons:false,finish:false,front:false,base:false,teams:true}
   assert.deepEqual(fit(all,'survival'),standard,'no score to match, nothing to switch off')
   assert.deepEqual(fit(all,'deathmatch'),{...all,front:true})
-  assert.deepEqual(fit(all,'rally'),{level:match,boons:true,finish:true,front:false})
+  assert.deepEqual(fit(all,'rally'),{level:match,boons:true,finish:true,front:false,base:true,teams:false})
   assert.ok(modes.every(m=>!applies('front',m) || m==='rally' || m==='party'))
 })
 
 test('guests and restored rounds get the rules of the host',()=>{
   const host=new Round(),guest=new Round()
-  host.rules={level:hard,boons:false,finish:false,front:true}
+  host.rules={level:hard,boons:false,finish:false,front:true,base:false,teams:true}
   host.start('deathmatch','robot',120)
   host.arena.bots=6
   const d=Int16Array.from(host.snapshot(false,false))
@@ -100,7 +100,7 @@ test('the menu remembers the rules, a change asks for a new round and guests can
     p.get('seat1').onclick()
     assert.equal(level(),'0')
     assert.ok(!p.get('levels').hidden && !p.lists['[data-level]'][0].hidden)
-    assert.deepEqual(p.lists['[data-rule]'].map(b=>b.hidden),[false,false,true])
+    assert.deepEqual(p.lists['[data-rule]'].map(b=>b.hidden),[false,false,true,true])
     p.choose('rule','boons')
     assert.equal(new Pilot().drive.play.rules.boons,false)
     assert.equal(new Pilot().drive.play.rules.level,match)

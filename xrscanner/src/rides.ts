@@ -3,6 +3,7 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {axle,rides,type Ride} from './chassis.ts'
 import {guns,weapon} from './pieces.ts'
 import {shade} from './fx.ts'
+import {whiteFlag} from './camps.ts'
 
 const blob=new T.CircleGeometry(1,20).rotateX(-Math.PI/2),shadows=shade()
 // Toy dimensions in XR meters. Local forward is -Z.
@@ -74,6 +75,14 @@ export function makeRide(kind:Ride){
     pain*=Math.exp(-dt*7)
     material.emissiveIntensity=down?.5*Math.exp(-age*6)+.06*(1+Math.cos(14*age)):pain>.02?.85*pain:0
   }
+  // Hands up and a white flag, on the way back to base.
+  let white:ReturnType<typeof whiteFlag>|undefined,given=false,waved=0
+  let hold=(flag:T.Group)=>{flag.position.set(kind==='bike' || kind==='train'?.02:.06,kind==='tank'?.16:.12,kind==='tank'?.09:.1);body.add(flag)}
+  function surrender(on:boolean,dt=0){
+    given=on
+    if(on && !white){white=whiteFlag(kind==='robot'?1:1.25);hold(white.root)}
+    if(white){white.root.visible=on;waved+=dt;if(on)white.wave(waved)}
+  }
   let animate=(_dt:number,_speed:number,_jumping:boolean,_gun=-1)=>{}
   // Lights in the color of the player.
   const glow=new T.MeshBasicMaterial({color:0xffad42})
@@ -126,6 +135,8 @@ export function makeRide(kind:Ride){
       gun.visible=false
       arms[1].add(gun)
     }
+    // In a raised hand, which hangs down in its own frame.
+    hold=flag=>{flag.position.set(0,-.085,0);flag.rotation.x=Math.PI;arms[1].add(flag)}
     let stride=0
     animate=(dt,speed,jumping,gun=-1)=>{
       stride+=dt*speed*19
@@ -134,11 +145,12 @@ export function makeRide(kind:Ride){
       for(let i=0;i<2;i++){
         const side=i===0?1:-1
         legs[i].rotation.x=side*(jumping?.36:swing)
-        arms[i].rotation.x=gun>=0 && i===1?Math.PI/2+(gun===5?-1:.32)*recoil:jumping?2.45:-side*swing
+        arms[i].rotation.z=given?-side*(.35+.16*Math.sin(waved*6+i)):0
+        arms[i].rotation.x=given?Math.PI:gun>=0 && i===1?Math.PI/2+(gun===5?-1:.32)*recoil:jumping?2.45:-side*swing
       }
-      for(let i=0;i<weapons.length;i++)weapons[i].visible=i===gun
+      for(let i=0;i<weapons.length;i++)weapons[i].visible=i===gun && !given
     }
-    return {root,pivot,wheels,animate,react,cast,tint,wince}
+    return {root,pivot,wheels,animate,react,cast,tint,wince,surrender}
   }
   if(kind==='bike'){
     // Two hoops of light, a low shell between them and a rider lying flat.
@@ -172,7 +184,7 @@ export function makeRide(kind:Ride){
       body.add(hub)
       wheels.push(hub)
     }
-    return {root,pivot,wheels,animate,react,cast,tint,wince}
+    return {root,pivot,wheels,animate,react,cast,tint,wince,surrender}
   }
   if(kind==='train'){
     // A steam engine: boiler, cab, chimney and coupled wheels.
@@ -222,7 +234,7 @@ export function makeRide(kind:Ride){
       for(const rod of rods)rod.position.set(0,.031+.014*Math.cos(roll),-.014*Math.sin(roll))
       shake.position.y=.0015*Math.abs(Math.sin(roll*2))
     }
-    return {root,pivot,wheels,animate,react,cast,tint,wince}
+    return {root,pivot,wheels,animate,react,cast,tint,wince,surrender}
   }
   if(kind==='tank'){
     // The hull stays with the tracks. The turret turns with the pivot.
@@ -274,7 +286,7 @@ export function makeRide(kind:Ride){
       shake.rotation.z=reaction.rotation.z*.12
       shake.position.y=reaction.position.y
     }
-    return {root,pivot,wheels,animate,react,cast,tint,wince}
+    return {root,pivot,wheels,animate,react,cast,tint,wince,surrender}
   }
   // Short overhangs leave the tread out front. Exposed axle links, cage and roof lights.
   box(trim,0,.129,0,.126,.038,.213)
@@ -313,5 +325,5 @@ export function makeRide(kind:Ride){
     body.add(hub)
     wheels.push(hub)
   }
-  return {root,pivot,wheels,animate,react,cast,tint,wince}
+  return {root,pivot,wheels,animate,react,cast,tint,wince,surrender}
 }

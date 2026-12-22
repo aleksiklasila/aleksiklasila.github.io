@@ -52,7 +52,7 @@ export class Helicopter {
       if(!this.root.visible)this.last.copy(ride)
       this.root.visible=true
       this.away=T.MathUtils.damp(this.away,0,3.2,dt)
-      this.reach=T.MathUtils.damp(this.reach,rescue===2?1:Math.max(0,1-3*this.away),7,dt)
+      this.reach=T.MathUtils.damp(this.reach,rescue>1?1:Math.max(0,1-3*this.away),7,dt)
     }else{
       this.away=Math.min(1,this.away+dt*(.25+this.away*1.6))
       this.reach=T.MathUtils.damp(this.reach,0,8,dt)

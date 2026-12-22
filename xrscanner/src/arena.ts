@@ -3,6 +3,7 @@ import type {Motion} from './derby.ts'
 
 export type Racer={id:number,position:Vector3,motion?:Motion,yaw?:number}
 
+const patience=25
 // Only the host resolves attacks. Player numbers are transport seats, so
 // simultaneous claims have the same outcome on every phone.
 export class Arena {
@@ -11,6 +12,16 @@ export class Arena {
   joined=0
   down=0
   away=0
+  // On the way back to base after a knockdown, with a white flag. They can
+  // move, but nothing else, and nothing happens to them.
+  out=0
+  // Held up while their phone can't see. Nobody can hurt them.
+  blind=0
+  // Where that is. Nowhere means they are back in the game right away.
+  home:(id:number)=>Vector3|undefined=()=>undefined
+  // Who just got there.
+  back=0
+  private since=[0,0,0,0]
   red=0
   // Practice rounds have bots in the other seats.
   practice=false
@@ -34,12 +45,13 @@ export class Arena {
     this.joined&=~(1<<id)
     this.away&=~(1<<id)
     this.down&=~(1<<id)
+    this.out&=~(1<<id)
     this.red&=~(1<<id)
   }
   team(id:number){return (this.red>>id)&1}
   allies(a:number,b:number){return this.teams && this.team(a)===this.team(b)}
   revive(){
-    this.down=0
+    this.down=this.out=0
     this.until.fill(0);this.cooldown.fill(0);this.dent.fill(0)
   }
   get standings(){
@@ -52,39 +64,50 @@ export class Arena {
   // Out of the game for a moment without anyone's doing.
   crash(id:number){
     if(this.stunned(id) || this.shielded(id) || this.save(id))return false
+    this.fall(id)
+    return true
+  }
+  private fall(id:number){
     this.down|=1<<id
     this.until[id]=this.now+3
-    return true
+    if(!this.home(id))return
+    this.out|=1<<id
+    this.since[id]=this.now
   }
   private save(id:number){
     if(!this.guard(id))return false
     this.until[id]=this.now+1.2
     return true
   }
-  // Out of play: knocked down, or hanging from the rescue helicopter.
-  stunned(id:number){return !!((this.down|this.away)&(1<<id))}
+  // Out of play: knocked down, on the way back to base, or hanging from the
+  // rescue helicopter.
+  stunned(id:number){return !!((this.down|this.away|this.out)&(1<<id))}
+  walking(id:number){return !!(this.out&~this.down&(1<<id))}
   canShoot(id:number,delay=.45){
     if(this.stunned(id) || this.cooldown[id]>this.now)return false
     this.cooldown[id]=this.now+(this.strong(id)?delay/2:delay)
     return true
   }
   hit(attacker:number,victim:number,deathmatch:boolean){
-    if(attacker===victim || this.allies(attacker,victim) || this.stunned(attacker) || this.away&(1<<victim) || this.until[victim]>this.now || this.save(victim))return false
-    this.down|=1<<victim
-    this.until[victim]=this.now+3
+    if(attacker===victim || this.allies(attacker,victim) || this.stunned(attacker) || this.stunned(victim) || this.blind&(1<<victim) || this.until[victim]>this.now || this.save(victim))return false
+    this.fall(victim)
     if(deathmatch)this.scores[attacker]+=this.worth
     return true
   }
   update(now:number,players:Racer[],derby:boolean,deathmatch:boolean){
     this.now=now
     this.players=players
-    this.down=0
+    this.down=this.back=this.blind=0
     for(const p of players){
       if(this.teams && !(this.joined&(1<<p.id))){
         const present=players.filter(q=>this.joined&(1<<q.id))
         if(present.filter(q=>this.team(q.id)).length*2<present.length)this.red|=1<<p.id
       }
       this.joined|=1<<p.id
+      if(p.motion?.rescue===3){
+        this.blind|=1<<p.id
+        this.until[p.id]=Math.max(this.until[p.id],now+1)
+      }
       if(p.motion?.rescue===2)this.away|=1<<p.id
       else if(this.away&(1<<p.id)){
         // A moment to drive off before anyone can attack the drop zone.
@@ -93,10 +116,17 @@ export class Arena {
       }
       // Recover control halfway through the three-second protection period.
       if(this.until[p.id]>now+1.5)this.down|=1<<p.id
+      if(!(this.out&(1<<p.id)) || this.stunned(p.id) && !this.walking(p.id) || this.away&(1<<p.id))continue
+      const h=this.home(p.id),gone=now-this.since[p.id]
+      // Not everybody can get everywhere. After a long walk it's enough.
+      if(gone<3 || h && gone<patience && (Math.abs(h.y-p.position.y)>.3 || Math.hypot(h.x-p.position.x,h.z-p.position.z)>.24))continue
+      this.out&=~(1<<p.id)
+      this.back|=1<<p.id
+      this.until[p.id]=Math.max(this.until[p.id],now+1.5)
     }
     if(!derby)return
     for(const a of players)for(const b of players){
-      if(a.id===b.id || this.allies(a.id,b.id) || !a.motion || this.stunned(a.id) || this.away&(1<<b.id) || this.until[b.id]>now || this.cooldown[a.id]>now)continue
+      if(a.id===b.id || this.allies(a.id,b.id) || !a.motion || this.stunned(a.id) || this.stunned(b.id) || this.blind&(1<<b.id) || this.until[b.id]>now || this.cooldown[a.id]>now)continue
       const x=b.position.x-a.position.x,z=b.position.z-a.position.z,y=a.position.y-b.position.y
       const d=Math.hypot(x,z)
       if(d>.295 || Math.abs(y)>.19)continue

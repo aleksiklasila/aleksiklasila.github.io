@@ -4,8 +4,13 @@ import {MathUtils,Vector3,type Object3D,type Quaternion} from 'three'
 // the hook of the rope holds. aim: the spot the phone points at. pivot and
 // airborne: what the body does during a jump. rise: speed upward in a jump.
 // floor: ground height below it.
+// Out of reach of everything: on the hook of the helicopter (2), or held up
+// while its phone can't see the room (3). That one keeps what it carries.
+export const aloft=(m?:{rescue?:number})=>(m?.rescue ?? 0)>1
 export type Motion={velocity:Vector3,boost:boolean,descending:boolean,rescue?:number,rope?:Vector3,aim?:Vector3,
-  pivot?:Quaternion,airborne?:boolean,rise?:number,floor?:number,yaw?:number}
+  pivot?:Quaternion,airborne?:boolean,rise?:number,floor?:number,yaw?:number,
+  // Turning speed, worked out by whoever receives the poses.
+  spin?:number}
 export type Impact='wreck'|'ram'|'smash'|'hit'
 
 // Rival cars steer toward the player with a limited turning circle. After

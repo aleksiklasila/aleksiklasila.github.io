@@ -1,10 +1,11 @@
+import {lean} from './lean.ts'
 import {offers,speed} from './boons.ts'
 import {fit,match,medium} from './rules.ts'
 import {Group,MathUtils,Quaternion,Ray,Vector3} from 'three'
 import {Avatar,colors} from './avatar.ts'
+import type {Racer} from './arena.ts'
 import {Chassis,type Ride} from './chassis.ts'
 import {Explored} from './explored.ts'
-import {teamColors} from './field.ts'
 import {Ground,type World} from './ground.ts'
 import {guns} from './pieces.ts'
 import type {Pose} from './poses.ts'
@@ -66,8 +67,9 @@ class Bot {
 // Stand-ins for the other players, so the multiplayer modes can be played
 // and tested alone. They act through the same calls as a guest's packets
 // and respect the scan: walls, unknown space and their own cooldowns.
+type Plan={goal:Vector3,stop:number,attack:boolean,rival?:Racer,kick?:Vector3}
 export class Bots {
-  root=new Group()
+  root=lean(new Group())
   private bots:Bot[]=[]
   private time=0
   // The seats they take.
@@ -138,8 +140,14 @@ export class Bots {
     b.sized=1
     if(Math.random()>(.015+.003*(r.elapsed-party.began))*(1-.8*b.form)){b.rise=2.5;b.up=true}
   }
+  // Back to base with a white flag. Around the castle, if there is one.
+  private retreat(b:Bot,r:Round):Plan|undefined{
+    const home=r.camp(b.id)
+    if(!home)return
+    return {goal:r.mode==='hill'?r.hill.route(b.pose.position,home,b.wish??=new Vector3()):home,stop:0,attack:false}
+  }
   // Pick somewhere to go, and someone to attack on the way.
-  private plan(b:Bot,r:Round){
+  private plan(b:Bot,r:Round):Plan|undefined{
     const {arena,field}=r,p=b.pose.position,team=arena.team(b.id)
     const near=(a:{position:Vector3},c:{position:Vector3})=>a.position.distanceToSquared(p)-c.position.distanceToSquared(p)
     const rivals=arena.players.filter(q=>q.id!==b.id && !arena.allies(b.id,q.id) && !arena.stunned(q.id)).sort(near)
@@ -169,6 +177,15 @@ export class Bots {
         field.bases[team].position.clone().lerp(field.bases[1-team].position,.18),stop:.2,rival,attack:true}
       return {goal:field.owners[1-team]>=0?field.bases[1-team].position:field.flags[1-team].position,stop:.1,rival,attack:true}
     }
+    if(r.mode==='hill'){
+      const {hill}=r
+      if(!hill.placed)return rival && {goal:rival.position,stop:.6,rival,attack:true}
+      const c=hill.castle.position,within=hill.within(p),far=rival?rival.position.distanceTo(p):9
+      // Throw out whoever is inside. Alone in there, keep an eye on the gates.
+      if(within && rival && r.armed && hill.within(rival.position))return {goal:rival.position,stop:.3,rival,attack:true}
+      const a=this.time*.5+b.id*1.7,d=within?.45*hill.half:0,to=b.aim.set(c.x+d*Math.sin(a),c.y,c.z+d*Math.cos(a))
+      return {goal:hill.route(p,to,b.wish??=new Vector3()),stop:within?.05:0,rival:far<1.3?rival:undefined,attack:far<1.3}
+    }
     if(r.mode==='tron'){
       // Cut in ahead of a rival on the move, else keep roaming the room.
       const prey=rivals.find(q=>(q.motion?.velocity.lengthSq()??0)>.1),v=prey?.motion?.velocity
@@ -186,7 +203,7 @@ export class Bots {
     }
     if(r.mode==='paint'){
       if(!b.wish || this.time>b.wishAt || Math.hypot(b.wish.x-p.x,b.wish.z-p.z)<.14){
-        const q=r.turf.wish(b.id,p,b.pose.yaw)
+        const q=r.turf.wish(b.id,p,b.pose.yaw,[0,1,2,3].reduce((n,i)=>n|(i===b.id || arena.allies(i,b.id)?1<<i:0),0))
         b.wish=q && new Vector3(q.x,p.y,q.z)
         b.wishAt=this.time+3
       }
@@ -253,11 +270,11 @@ export class Bots {
     const {arena}=r,people=arena.players.filter(p=>!(arena.bots>>p.id&1)),{level}=fit(r.rules,r.mode)
     // The level is about the opponents. A bot on the side of the people stays
     // in the middle, or it would cancel out.
-    const ally=r.teams && people.length>0 && people.every(p=>arena.team(p.id)===arena.team(id))
+    const ally=r.sided && people.length>0 && people.every(p=>arena.team(p.id)===arena.team(id))
     if(level!==match)return [0,-.6,.4,1][ally?medium:level]
     if(!people.length)return 0
-    if(r.teams){
-      const side=arena.team(people[0].id),mine=arena.team(id),{score}=r.field
+    if(r.sided){
+      const side=arena.team(people[0].id),mine=arena.team(id),score=r.teams?r.field.score:[r.tally(0),r.tally(1)]
       if(people.some(p=>arena.team(p.id)!==side))return 0
       return (score[1-mine]-score[mine])/(score[0]+score[1]+1)
     }
@@ -388,10 +405,10 @@ export class Bots {
         b.nextShot=now+2+3*Math.random()
         r.act('pass',p,pose.yaw,b.id)
       }
-      const down=r.arena.stunned(b.id),plan=down || r.field.waiting || r.field.breakUntil?undefined:this.plan(b,r)
+      const out=r.arena.walking(b.id),down=r.arena.stunned(b.id) && !out,plan=down || r.field.waiting || r.field.breakUntil?undefined:out?this.retreat(b,r):this.plan(b,r)
       const armed=r.armed,gun=guns[Math.max(0,r.gunFor(b.id))]
       let wish:number|undefined,face:number|undefined
-      const extra=plan && this.detour(b,r)
+      const extra=plan && !out && this.detour(b,r)
       if(plan && extra){plan.goal=extra;plan.stop=0}
       if(plan){
         const dx=plan.goal.x-p.x,dz=plan.goal.z-p.z,d=Math.hypot(dx,dz)
@@ -516,10 +533,10 @@ export class Bots {
       }else p.y+=MathUtils.clamp(b.floor-p.y,-1.8*dt,.9*dt)
       pose.airborne=b.up
       party.push({...pose,id:b.id})
-      b.avatar.show(pose,dt,r.gunFor(b.id),r.arena.knocked(b.id),0)
-      const coat=r.teams?teamColors[r.arena.team(b.id)]:colors[b.id]
+      b.avatar.show(pose,dt,r.gunFor(b.id),r.arena.knocked(b.id),0,out)
+      const coat=r.color(b.id)
       b.avatar.status(r.vitals(b.id))
-      b.avatar.paint(coat,r.arena.knocked(b.id)?0xffcb25:coat)
+      b.avatar.paint(coat,r.arena.knocked(b.id)?0xffcb25:out?0xffffff:coat)
     }
     return party
   }

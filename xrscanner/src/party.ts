@@ -1,3 +1,4 @@
+import {aloft} from './derby.ts'
 import * as T from 'three'
 import type {Point} from './alignment.ts'
 import type {Arena,Racer} from './arena.ts'
@@ -23,7 +24,8 @@ export const chance=15
 const seats=[0,1,2,3],prizes=[5,3,2,1]
 const voting=12,settle=3.4,showing=5
 // The tower ------------------------------------------------------------
-const rings=3,storey=.3,thick=.028,crumble=.95
+export const storey=.3
+const rings=3,thick=.028,crumble=.95
 export const levels=3
 const cells:{u:number,v:number}[]=[]
 for(let v=-rings;v<=rings;v++)for(let u=-rings;u<=rings;u++)if(Math.abs(u+v)<=rings)cells.push({u,v})
@@ -248,7 +250,7 @@ export class Party {
     if(this.clock<this.nextTry)return this.need
     this.nextTry=this.clock+.35
     const p=site.floor(base.x,base.y,base.z,.15,1.2)
-    if(!p)return this.need='Scan more floor'
+    if(!p)return this.need='Walk around · Setting the stage'
     const high=this.game===tower,heights=high?[.36,.62,.95]:[.05,.14]
     let best:{p:T.Vector3,r:number}|undefined
     for(let i=0;i<14;i++){
@@ -441,7 +443,7 @@ export class Party {
       if(o && p){o.position.copy(p);o.visible=true}
     }
     for(const o of this.coins)if(o.visible){
-      const p=players.find(p=>p.motion?.rescue!==2 && Math.abs(p.position.y-o.position.y)<.2 && Math.hypot(p.position.x-o.position.x,p.position.z-o.position.z)<.17)
+      const p=players.find(p=>!aloft(p.motion) && Math.abs(p.position.y-o.position.y)<.2 && Math.hypot(p.position.x-o.position.x,p.position.z-o.position.z)<.17)
       if(p){o.visible=false;this.found[p.id]++}
     }
   }

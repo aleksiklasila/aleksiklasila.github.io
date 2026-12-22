@@ -943,7 +943,7 @@ test('rescue lifts a stuck ride to the aimed spot in a round, takes time and rec
       step(1);seconds+=.032
       peak=Math.max(peak,drive.car.root.position.y)
     }
-    assert.ok(seconds>4.5 && seconds<9 && peak>.3,'took '+seconds)
+    assert.ok(seconds>3.5 && seconds<7 && peak>.3,'took '+seconds)
     assert.ok(Math.abs(drive.position()[0]-start.x-.8)<.02 && Math.abs(drive.position()[1])<.001,'no driving during a rescue')
     const set=new Vector3().fromArray(drive.position())
     step(12)
@@ -955,6 +955,6 @@ test('rescue lifts a stuck ride to the aimed spot in a round, takes time and rec
     assert.ok(!drive.rescue.active)
     step(20)
     drive.setActive(false)
-    assert.ok(!drive.helicopter.root.visible && !drive.dropZone.visible)
+    assert.ok(!drive.helicopter.root.visible && !drive.pad.root.visible)
   }
 })

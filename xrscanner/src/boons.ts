@@ -18,7 +18,7 @@ const held=3
 // stronger shells or a wider brush. A shield also carries a bike through a
 // wall of light.
 export const offers:Record<string,number[]>={
-  deathmatch:[shield,speed,power,box,box],gunGame:[shield,speed,power],flag:[shield,speed,power,box],tanks:[shield,speed,power],
+  deathmatch:[shield,speed,power,box,box],gunGame:[shield,speed,power],flag:[shield,speed,power,box],tanks:[shield,speed,power],hill:[shield,speed,power,box],
   race:[shield,speed,power],tron:[shield,speed],paint:[speed,power],football:[speed]
 }
 const stay=22

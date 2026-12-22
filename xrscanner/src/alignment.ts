@@ -50,7 +50,15 @@ export class Alignment {
   private count=0
   private last=-Infinity
   confirmed=-Infinity
-  observe(next:Frame|undefined,center:Point,now:number){
+  // Found by the rough map of the room alone, good to about its cells.
+  rough=false
+  // It still fits.
+  confirm(now:number){
+    this.confirmed=now
+    this.pending=undefined
+    this.count=0
+  }
+  observe(next:Frame|undefined,center:Point,now:number,rough=false){
     const old=this.frame
     if(next && !Object.values(next).every(Number.isFinite))next=undefined
     if(now-this.last>6500 || !next){
@@ -59,15 +67,20 @@ export class Alignment {
     }
     this.last=now
     if(!next)return
-    if(old && agrees(old,next,center)){
+    // Corners are far more exact than that.
+    if(old && this.rough && agrees(old,next,center)){
+      this.frame=next
+      this.rough=rough
+    }else if(old && agrees(old,next,center)){
       const yaw=old.yaw+.2*angle(next.yaw-old.yaw)
       const p=project(old,center),q=project(next,center),r=project({...identity,yaw},center)
       this.frame={yaw,x:p.x+.2*(q.x-p.x)-r.x,y:p.y+.2*(q.y-p.y)-r.y,z:p.z+.2*(q.z-p.z)-r.z}
     }else{
       if(!this.pending || !agrees(this.pending,next,center))this.count=0
       this.pending=next
-      if(++this.count<(old?3:2))return
+      if(++this.count<(old && !this.rough?3:2))return
       this.frame=next
+      this.rough=rough
     }
     this.confirmed=now
     this.pending=undefined

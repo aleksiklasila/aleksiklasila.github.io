@@ -1,5 +1,8 @@
+import {aloft} from './derby.ts'
 import {Plate} from './status.ts'
 import * as T from 'three'
+import {project,type Frame} from './alignment.ts'
+import {Preview,Steady} from './steady.ts'
 import type {Racer} from './arena.ts'
 import {Nav} from './nav.ts'
 import {spawn,surface} from './round.ts'
@@ -21,7 +24,7 @@ const pools=[7,7,2,6]
 const bar=8
 const ray=new T.Ray(),a=new T.Vector3(),b=new T.Vector3()
 type Shell={o:T.Object3D,mortar:boolean,to:number,from:T.Vector3,at:T.Vector3,start:number,time:number,damage:number}
-type Bug={hp:number,full:number,slow:number,rammed:number,heading:number,lift:number}
+type Bug={hp:number,full:number,slow:number,rammed:number,dig:number,heading:number,lift:number}
 export type Offer={kind:'build'|'upgrade'|'repair'|'full'|'blocked',cost:number,at:T.Vector3,tower?:Toy,why?:string}
 
 // The room is the map. Bugs walk the shortest way over the scanned floor to
@@ -46,7 +49,7 @@ export class Siege {
   won=false
   kills=0
   left=0
-  private bugs:Bug[]=this.creeps.map(()=>({hp:0,full:1,slow:0,rammed:0,heading:0,lift:0}))
+  private bugs:Bug[]=this.creeps.map(()=>({hp:0,full:1,slow:0,rammed:0,dig:0,heading:0,lift:0}))
   private kind=pools.flatMap((n,k)=>Array.from({length:n},()=>k))
   private bars:T.Mesh[]
   private queue:number[]=[]
@@ -121,8 +124,9 @@ export class Siege {
     return towerKinds[kind].range*(1+.12*level)*(1+Math.max(0,Math.min(1,(y-this.core.position.y-.06)*1.1)))
   }
   // What a tap on Build would do at this spot.
-  // Guests ask without their map, since theirs has another origin.
-  offer(id:number,aim:T.Vector3|undefined,map:World|undefined,cell:number):Offer|undefined{
+  // The map of a guest has another origin. local takes the frame of the round
+  // to it.
+  offer(id:number,aim:T.Vector3|undefined,map:World|undefined,cell:number,local?:Frame):Offer|undefined{
     if(!aim || !this.placed)return
     const near=this.towers.flat().filter(o=>o.visible).sort((p,q)=>p.position.distanceToSquared(aim)-q.position.distanceToSquared(aim))[0]
     if(near && Math.hypot(near.position.x-aim.x,near.position.z-aim.z)<.13 && Math.abs(aim.y-near.position.y)<.3){
@@ -130,17 +134,29 @@ export class Siege {
       if(level>=2)return {kind:'full',cost:0,at:near.position,tower:near}
       return {kind:'upgrade',cost:Math.round(towerKinds[kind].cost*(level?1.6:1)),at:near.position,tower:near}
     }
-    const kind=this.pick[id],{cost}=towerKinds[kind],at=map?surface(map,cell,aim.x,aim.y,aim.z,.05,.05):aim
-    const no=(why:string):Offer=>({kind:'blocked',cost,at:at??aim,why})
-    if(!at)return no('Aim at the top of something')
-    const c=this.core.position
-    if(Math.hypot(at.x-c.x,at.z-c.z)<.24)
-      return this.lives<health?{kind:'repair',cost:20+5*this.wave,at:c}:no('Too close to the crystal')
-    if(Math.hypot(at.x-c.x,at.z-c.z)>2.6)return no('Too far from the crystal')
-    if(this.portals.some(p=>p.visible && p.position.distanceTo(at)<.28))return no('Too close to a portal')
-    if(near && Math.hypot(near.position.x-at.x,near.position.z-at.z)<.16 && Math.abs(near.position.y-at.y)<.1)return no('Too close to a tower')
+    const kind=this.pick[id],{cost}=towerKinds[kind],c=this.core.position
+    const no=(why:string,at=aim):Offer=>({kind:'blocked',cost,at,why})
+    if(Math.hypot(aim.x-c.x,aim.z-c.z)<.24 && this.lives<health)return {kind:'repair',cost:20+5*this.wave,at:c}
     if(this.towers[kind].every(o=>o.visible))return no('No '+towerKinds[kind].name+' left')
-    return {kind:'build',cost,at}
+    // Say what is wrong with the spot itself if there is none next to it.
+    let why=''
+    const others=this.towers.flat().filter(o=>o.visible)
+    const at=this.spots[id].find(aim,2*plinth.w,q=>{
+      const floor=this.floor(q,map,cell,local),fault=!floor?'Aim at the top of something':
+        Math.hypot(floor.x-c.x,floor.z-c.z)<.24?'Too close to the crystal':
+        Math.hypot(floor.x-c.x,floor.z-c.z)>2.6?'Too far from the crystal':
+        this.portals.some(p=>p.visible && p.position.distanceTo(floor)<.28)?'Too close to a portal':
+        others.some(o=>Math.hypot(o.position.x-floor.x,o.position.z-floor.z)<.16 && Math.abs(o.position.y-floor.y)<.1)?'Too close to a tower':''
+      if(!fault)return floor
+      why||=fault
+    })
+    return at?{kind:'build',cost,at}:no(why)
+  }
+  private spots=seats.map(()=>new Steady())
+  private floor(q:T.Vector3,map:World|undefined,cell:number,local?:Frame){
+    if(!map)return q.clone()
+    const p=local?project(local,q):q,hit=surface(map,cell,p.x,p.y,p.z,.05,.05)
+    return hit && q.clone().setY(hit.y-(local?.y??0))
   }
   build(id:number,aim:T.Vector3|undefined,map:World,cell:number){
     const o=this.offer(id,aim,map,cell)
@@ -219,6 +235,22 @@ export class Siege {
     if(!this.nextAt)this.nextAt=now+(this.wave?13:22)
     return true
   }
+  // The crystal stands somewhere else now, and the bugs start over from there.
+  moved(){
+    this.nav.begin(this.core.position)
+    for(const o of this.portals)o.visible=false
+    this.length=0
+  }
+  // A wall turned up between this portal and the crystal. The bugs dig another
+  // one, and those that are still far out come through it as well.
+  shift(o:T.Object3D,now:number){
+    o.visible=false
+    if(!this.open(now)){o.visible=true;return}
+    this.length=this.trace()
+    const long=Math.max(...this.paths.map(p=>p.length))
+    for(const [i,c] of this.creeps.entries())if(c.visible && this.kind[i]!==3 && !this.bugs[i].dig && !(this.nav.distance(c.position.x,c.position.z)<Infinity && this.nav.route(c.position).length<=long))this.bugs[i].dig=now
+    this.notice='The bugs dig a new way in'
+  }
   private trace(){
     this.paths=this.portals.filter(o=>o.visible).map(o=>this.nav.route(o.position))
     return this.paths.reduce((n,p)=>n+p.length,0)
@@ -227,7 +259,7 @@ export class Siege {
   update(now:number,dt:number,players:Racer[],base:T.Vector3,map:World,cell:number){
     if(!this.placed){
       const p=spawn(base,map,cell,false,[])
-      if(!p)return 'Scan more floor for the crystal'
+      if(!p)return 'Walk around · Finding a place for the crystal'
       this.core.position.copy(p)
       this.core.visible=true
       this.core.userData.variant=health
@@ -244,7 +276,7 @@ export class Siege {
       this.length=n
     }
     if(!this.portals[0].visible){
-      if(!this.nav.complete || !this.open(now))return 'Scan more floor so the bugs have a way in'
+      if(!this.nav.complete || !this.open(now))return 'Walk around · The bugs need a way in'
       this.length=this.trace()
     }
     if(this.nextAt && now>=this.nextAt)this.start(players.length-1)
@@ -264,7 +296,7 @@ export class Siege {
         o.position.copy(gate.position)
         o.position.x+=(Math.random()-.5)*.08;o.position.z+=(Math.random()-.5)*.08
         bug.hp=bug.full=creepKinds[kind].hp*this.strength
-        bug.slow=bug.rammed=0
+        bug.slow=bug.rammed=bug.dig=0
         bug.heading=gate.rotation.y
         o.visible=true
       }
@@ -281,7 +313,7 @@ export class Siege {
       const g=this.gold[i]
       if(!g.visible)continue
       if(now-this.dropped[i]>15)g.visible=false
-      else if(players.some(p=>p.motion?.rescue!==2 && Math.abs(p.position.y-g.position.y)<.25 && Math.hypot(p.position.x-g.position.x,p.position.z-g.position.z)<.21)){
+      else if(players.some(p=>!aloft(p.motion) && Math.abs(p.position.y-g.position.y)<.25 && Math.hypot(p.position.x-g.position.x,p.position.z-g.position.z)<.21)){
         g.visible=false
         this.money=Math.min(999,this.money+12)
         this.notice='+12 bricks'
@@ -306,6 +338,16 @@ export class Siege {
     for(let i=0;i<this.creeps.length;i++){
       const o=this.creeps[i],bug=this.bugs[i],kind=this.kind[i]
       if(!o.visible)continue
+      if(bug.dig){
+        o.position.y-=.2*dt
+        o.rotation.y=bug.heading+=9*dt
+        if(now>bug.dig+.6){
+          const gates=this.portals.filter(o=>o.visible),gate=gates[Math.floor(Math.random()*gates.length)]
+          if(gate){o.position.copy(gate.position);bug.heading=gate.rotation.y}
+          bug.dig=0
+        }
+        continue
+      }
       const p=o.position,spec=creepKinds[kind],flat=Math.hypot(c.x-p.x,c.z-p.z)
       if(flat<.17){
         this.lives=Math.max(0,this.lives-spec.hurts)
@@ -329,7 +371,7 @@ export class Siege {
         p.x+=x/d*dt*.09;p.z+=z/d*dt*.09
       }
       if(kind!==3)for(const {position:q,motion} of players){
-        if(!motion || motion.rescue===2 || now<bug.rammed || Math.abs(q.y-p.y)>.2 || Math.hypot(q.x-p.x,q.z-p.z)>.19)continue
+        if(!motion || aloft(motion) || now<bug.rammed || Math.abs(q.y-p.y)>.2 || Math.hypot(q.x-p.x,q.z-p.z)>.19)continue
         const speed=motion.velocity.length()
         if(speed<.32)continue
         bug.rammed=now+.45
@@ -426,8 +468,13 @@ export class Siege {
     }
   }
   // The plan under the reticle. The round itself is not touched.
-  present(id:number,aim:T.Vector3|undefined,map:World|undefined,cell:number,now:number){
-    const o=this.offer(id,aim,map,cell)
+  private preview=new Preview()
+  private recent?:{o:Offer,at:number}
+  present(id:number,aim:T.Vector3|undefined,map:World|undefined,cell:number,now:number,local?:Frame){
+    let o=this.offer(id,aim,map,cell,local)
+    // The ray misses the scan for a frame now and then.
+    if(o)this.recent={o,at:now}
+    else if(this.placed && this.recent && now-this.recent.at>=0 && now-this.recent.at<.2)o=this.recent.o
     this.hide()
     if(aim){
       const i=this.aimed(aim)
@@ -440,16 +487,13 @@ export class Siege {
     if(o){
       const kind=o.tower?this.towers.findIndex(t=>t.includes(o.tower!)):this.pick[id],good=o.kind!=='full' && o.kind!=='blocked'
       const r=this.range(kind,o.tower?o.tower.userData.variant+Number(o.kind==='upgrade'):0,o.at.y)
+      const g=this.ghost[kind],size=o.kind==='blocked'?.09:o.kind==='repair'?.2:r
+      this.reach.visible=true
+      this.preview.show(o.at,size,good && this.money>=o.cost,g,this.reach,o.kind==='full'?0xffd23f:undefined)
       if(!o.tower && o.kind==='build'){
-        const g=this.ghost[kind]
         g.visible=true
-        g.position.copy(o.at)
         for(const ring of g.userData.parts!)ring.visible=false
       }
-      this.reach.visible=true
-      this.reach.position.copy(o.at).y+=.02
-      this.reach.scale.setScalar(o.kind==='blocked'?.09:o.kind==='repair'?.2:r)
-      this.reach.material.color.setHex(good && this.money>=o.cost?0x72f1cd:o.kind==='full'?0xffd23f:0xff6b5e)
     }
     let n=0
     const m=new T.Matrix4()

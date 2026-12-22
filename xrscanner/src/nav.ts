@@ -229,7 +229,8 @@ export class Nav {
       if(d===Infinity)continue
       const u=i%n,x=(u-half)*size,z=((i-u)/n-half)*size,r=Math.hypot(x,z)
       if(r<.75 || r>reach)continue
-      let value=Math.min(d*size,3.2)+Math.random()*.25
+      // A long way is good, but not one that takes a lap around the house.
+      let value=Math.min(d*size,3.2)-Math.max(0,d*size-2*(Math.abs(x)+Math.abs(z)))+Math.random()*.25
       for(const p of apart)value+=Math.min(1.6,Math.hypot(x+this.core.x-p.x,z+this.core.z-p.z))
       if(value>score){score=value;best=i}
     }

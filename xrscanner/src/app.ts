@@ -45,6 +45,7 @@ const icons:Record<string,string>={
   replay:'M4 10a8 8 0 1 1 1 7M4 4v6h6',close:'M5 5l14 14m0-14L5 19',
   menu:'M4 6h16M4 12h16M4 18h16',back:'M20 12H4m7-7-7 7 7 7',
   games:'M6 6h12q3 0 4 11-1 4-6-1H8q-5 5-6 1Q3 6 6 6zm0 5h4M8 9v4m7-1h.1m2-2h.1',
+  castle:'M3 21V7h3v2h2V7h3v2h2V7h3v2h2V7h3v14h-7v-5a2 2 0 0 0-4 0v5zM12 7V2h5l-2 1.5L17 5h-5',
   tower:'M6 21l1-10h10l1 10zM5 11V5h3v2h3V5h2v2h3V5h3v6M12 15v6',
   ramp:'M3 19h18V8zM5 8q5-6 10-3m0 0-3-2m3 2-2 3',
   ball:'M12 3a9 9 0 1 0 .1 0M12 8l4 3-1.5 5h-5L8 11zM12 3v5m9 3-5 0m2 7-3.5-2M6 18l3.5-2M3 11h5',

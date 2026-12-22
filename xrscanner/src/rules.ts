@@ -4,21 +4,25 @@ import {offers} from './boons.ts'
 // are, so that getting better shows.
 export const levels=['match','easy','medium','hard'] as const
 export const [match,easy,medium,hard]=[0,1,2,3]
-export type Rules={level:number,boons:boolean,finish:boolean,front:boolean}
-export const standard:Rules={level:medium,boons:true,finish:true,front:true}
+// base: after a knockdown it's back to one's own base before the next shot.
+// teams: two against two in games that are otherwise everyone for themselves.
+export type Rules={level:number,boons:boolean,finish:boolean,front:boolean,base:boolean,teams:boolean}
+export const standard:Rules={level:medium,boons:true,finish:true,front:true,base:true,teams:false}
+export type Rule='boons'|'finish'|'front'|'base'|'teams'
 
 // Bugs, zombies and lava have no score to follow.
 export const foes=(mode:string)=>mode==='survival' || mode==='siege' || mode==='lava'
 export const matches=(mode:string)=>!foes(mode) && mode!=='royale'
-const doubles=['deathmatch','race','tron','tanks']
-const races=['rally','party']
-export const applies=(rule:'boons'|'finish'|'front',mode:string)=>rule==='boons'?!!offers[mode]:(rule==='finish'?doubles:races).includes(mode)
+const where={finish:['deathmatch','race','tron','tanks','hill'],front:['rally','party'],
+  base:['deathmatch','gunGame','flag','tanks','hill'],teams:['deathmatch','tanks','hill','race','paint']}
+export const applies=(rule:Rule,mode:string)=>rule==='boons'?!!offers[mode]:where[rule].includes(mode)
 // Leave out what means nothing in this game.
 export const fit=(r:Rules,mode:string):Rules=>({
   level:r.level===match && !matches(mode)?medium:r.level,
-  boons:r.boons || !applies('boons',mode),finish:r.finish || !applies('finish',mode),front:r.front || !applies('front',mode)})
-export const pack=(r:Rules)=>r.level|Number(r.boons)<<2|Number(r.finish)<<3|Number(r.front)<<4
-export const unpack=(n:number):Rules=>({level:n&3,boons:!!(n&4),finish:!!(n&8),front:!!(n&16)})
+  boons:r.boons || !applies('boons',mode),finish:r.finish || !applies('finish',mode),front:r.front || !applies('front',mode),
+  base:r.base || !applies('base',mode),teams:r.teams && applies('teams',mode)})
+export const pack=(r:Rules)=>r.level|Number(r.boons)<<2|Number(r.finish)<<3|Number(r.front)<<4|Number(!r.base)<<5|Number(r.teams)<<6
+export const unpack=(n:number):Rules=>({level:n&3,boons:!!(n&4),finish:!!(n&8),front:!!(n&16),base:!(n&32),teams:!!(n&64)})
 // What bugs and zombies can take and how soon they come.
 export const tough=(r:Rules)=>[1,.7,1,1.4][r.level]
 
@@ -26,7 +30,7 @@ const key='xr-play-rules'
 export function load():Rules{
   try{
     const n=Number(localStorage.getItem(key)??NaN)
-    return Number.isInteger(n) && n>=0 && n<32?unpack(n):{...standard}
+    return Number.isInteger(n) && n>=0 && n<128?unpack(n):{...standard}
   }catch{return {...standard}}
 }
 export function save(r:Rules){try{localStorage.setItem(key,String(pack(r)))}catch{}}

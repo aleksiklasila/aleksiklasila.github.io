@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101416">
-  <title>XR Scanner v0.0.100</title>
+  <title>XR Scanner v0.0.104</title>
   <link rel="icon" href="data:,">
   <!-- Cross-origin isolation for shared memory between the fusion threads (GitHub Pages sets no headers). -->
   <script src="./coi-serviceworker.min.js"></script>
-  <link rel="stylesheet" href="./style.css?v=0c886afbeb">
-  <script type="module" src="./build/app.js?v=0c886afbeb"></script>
+  <link rel="stylesheet" href="./style.css?v=1b64804fcd">
+  <script type="module" src="./build/app.js?v=1b64804fcd"></script>
 </head>
 <body>
 <header>
@@ -298,18 +298,19 @@
             <button data-mode="royale" data-icon="chute" class="big"><span>Last one standing<small>Jump off the plane, find guns, stay in the circle</small></span></button>
             <button data-mode="survival" data-icon="skull"><span>Zombie survival<small>Solo · co-op</small></span></button>
             <button data-mode="siege" data-icon="tower"><span>Tower defence<small>Solo · co-op</small></span></button>
-            <button data-mode="deathmatch" data-icon="target"><span>Deathmatch<small>Versus · bots</small></span></button>
+            <button data-mode="hill" data-icon="castle"><span>King of the hill<small>Versus · teams · bots</small></span></button>
+            <button data-mode="deathmatch" data-icon="target"><span>Deathmatch<small>Versus · teams · bots</small></span></button>
             <button data-mode="gunGame" data-icon="ladder"><span>Gun game<small>Versus · bots</small></span></button>
             <button data-mode="flag" data-icon="flag"><span>Capture the flag<small>Teams · bots</small></span></button>
-            <button data-mode="tanks" data-icon="tank"><span>Tank battle<small>Versus · bots</small></span></button>
+            <button data-mode="tanks" data-icon="tank"><span>Tank battle<small>Versus · teams · bots</small></span></button>
             <button data-mode="rally" data-icon="rally" class="big"><span>Obstacle rally<small>Build traps for each other, then race through them</small></span></button>
             <button data-mode="trial" data-icon="flag"><span><span id="trialLabel">Time trial</span><small>Solo · co-op</small></span></button>
-            <button data-mode="race" data-icon="flag"><span>Time trial · PvP<small>Versus · bots</small></span></button>
+            <button data-mode="race" data-icon="flag"><span>Time trial · PvP<small>Versus · teams · bots</small></span></button>
             <button data-mode="tron" data-icon="trail"><span>Light trails<small>Versus · bots</small></span></button>
             <button data-mode="train" data-icon="train"><span>Steam trains<small>Versus · bots</small></span></button>
             <button data-mode="party" data-icon="party" class="big"><span>Party mix<small>Five short games. Everybody votes for the next</small></span></button>
             <button data-mode="football" data-icon="ball"><span>Football<small>Teams · bots</small></span></button>
-            <button data-mode="paint" data-icon="paint"><span>Paint the floor<small>Versus · bots</small></span></button>
+            <button data-mode="paint" data-icon="paint"><span>Paint the floor<small>Versus · teams · bots</small></span></button>
             <button data-mode="lava" data-icon="lava"><span>Floor is lava<small>Solo · co-op</small></span></button>
             <button data-mode="stunt" data-icon="ramp"><span>Stunt show<small>Solo · co-op</small></span></button>
           </div>
@@ -344,12 +345,15 @@
         <div id="series" role="group" aria-label="Best of" hidden>
           <button data-series="1">1 round</button><button data-series="3">Best of 3</button><button data-series="5">Best of 5</button>
         </div>
+        <div id="sides" role="group" aria-label="Sides" hidden>
+          <button data-side="0">Everyone for themselves</button><button data-side="1">2 v 2</button>
+        </div>
         <div id="levels" role="group" aria-label="How strong the others are" hidden>
           <b id="levelLabel">Bots</b>
           <button data-level="0">Match me</button><button data-level="1">Easy</button><button data-level="2">Medium</button><button data-level="3">Hard</button>
         </div>
         <div id="rules" role="group" aria-label="House rules" hidden>
-          <button data-rule="boons">Power-ups</button><button data-rule="finish">Double finish</button><button data-rule="front">Last starts in front</button>
+          <button data-rule="base">Back to base</button><button data-rule="boons">Power-ups</button><button data-rule="finish">Double finish</button><button data-rule="front">Last starts in front</button>
         </div>
         <div id="players" role="group" aria-label="Players" hidden>
           <button id="seat0"><i></i><span><b id="seat0Name"></b><small id="seat0Info"></small></span><em id="seat0Mark"></em></button>

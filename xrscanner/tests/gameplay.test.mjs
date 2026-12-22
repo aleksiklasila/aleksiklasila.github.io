@@ -112,10 +112,13 @@ test('rescue takes longer than driving, stays on its leash and needs to recharge
     peak=Math.max(peak,r.height)
     assert.ok(time<12 && r.height>=-.001)
   }
-  assert.ok(time>1.5/.72+3,'took '+time)
+  assert.ok(time>1.5/.72+2 && time<9,'took '+time)
   assert.ok(peak>.3)
   assert.ok(r.ground.distanceTo(new Vector3(1.5,.3,0))<1e-6)
   assert.ok(!r.active && !r.call(from,1.5,20))
+  // Unless the game itself sends it.
+  assert.ok(r.call(from,1.5,20,true))
+  r.cancel()
   for(let t=0;t<20.1;t+=.05)r.update(.05)
   assert.ok(r.call(from,1.5,20))
 })
@@ -182,9 +185,9 @@ test('an unreachable ring moves and an unreachable ball returns to midfield',()=
   r.start('trial','crawler',60)
   r.update(0,p,p,map,.02)
   const ring=r.target.position.clone()
-  for(let t=100;t<=19900;t+=100)r.update(t,p,p,map,.02)
+  for(let t=100;t<=7900;t+=100)r.update(t,p,p,map,.02)
   assert.ok(r.target.position.distanceTo(ring)<.001)
-  for(let t=20000;t<=20200;t+=100)r.update(t,p,p,map,.02)
+  for(let t=8000;t<=12500;t+=100)r.update(t,p,p,map,.02)
   assert.ok(r.target.visible && r.target.position.distanceTo(ring)>.3)
   r.start('football','robot',60)
   const guest={id:1,ride:'robot',position:new Vector3(1,0,1),motion:still(0)}

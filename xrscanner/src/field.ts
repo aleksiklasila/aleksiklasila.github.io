@@ -1,7 +1,8 @@
+import {aloft} from './derby.ts'
 import * as T from 'three'
 import {flag,goal} from './pieces.ts'
 import type {Arena,Racer} from './arena.ts'
-import type {World} from './ground.ts'
+import {Ground,type World} from './ground.ts'
 import {terrain} from './terrain.ts'
 
 export const teamColors=[0x31caff,0xff4961]
@@ -77,6 +78,7 @@ export class Field {
   waiting=false
   get placed(){return this.half>0}
   reset(bestOf:number){
+    this.former=undefined
     this.half=this.began=this.breakUntil=this.nextTry=this.resetAt=this.noTouch=0
     this.winner=-1
     this.bestOf=bestOf
@@ -105,6 +107,7 @@ export class Field {
         ray.direction.copy(this.along).multiplyScalar(s)
         ray.origin.copy(origin);ray.origin.y+=.13
         if(terrain(ray,map,cell,half,0))break
+        if(map instanceof Ground && map.reach && !map.reach.near(hit,.2))break
         ends.push(hit)
       }
       if(ends.length!==2)continue
@@ -125,11 +128,23 @@ export class Field {
       return
     }
   }
+  // Whatever is on its way through the air can't be taken.
+  flying:(o:T.Object3D)=>boolean=()=>false
+  // Where the bases were before the pitch moved.
+  former?:T.Vector3[]
+  // Somewhere else, with the score as it is.
+  moveOut(){
+    this.former=this.bases.map(b=>b.position.clone())
+    this.half=this.nextTry=0
+    this.owners.fill(-1);this.dropped=0
+    for(const o of this.pieces)o.visible=false
+  }
   private home(i:number){
     this.owners[i]=-1
     this.dropped&=~(1<<i)
     this.flags[i].position.copy(this.bases[i].position)
   }
+  restart(now:number){this.kickoff(now,true)}
   private kickoff(now:number,sport:boolean){
     for(let i=0;i<2;i++){
       this.home(i)
@@ -150,6 +165,7 @@ export class Field {
   private capture(arena:Arena,now:number){
     for(let i=0;i<2;i++){
       const f=this.flags[i],id=this.owners[i]
+      if(this.flying(f)){this.returnAt[i]=Math.max(this.returnAt[i],now+8);continue}
       const holder=arena.players.find(p=>p.id===id && !arena.stunned(id))
       if(holder && !this.waiting){
         f.position.copy(holder.position)
@@ -192,7 +208,7 @@ export class Field {
   private physics(dt:number,players:Racer[],now:number){
     const p=this.ball.position,v=this.velocity
     if(now>=this.noTouch)for(const {position:q,motion} of players){
-      if(motion?.rescue===2 || !contact(q,p,.196))continue
+      if(aloft(motion) || !contact(q,p,.196))continue
       this.touched=now
       const normal=new T.Vector3().subVectors(p,q).setY(0)
       const len=normal.length()

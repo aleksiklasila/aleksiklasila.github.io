@@ -23,14 +23,19 @@ export class Site {
     const p=this.local?project(this.local,{x,y,z}):{x,y,z},q=surface(this.map,this.cell,p.x,p.y,p.z,up,down)
     return q && this.back?q.clone().copy(project(this.back,q) as Vector3):q
   }
+  // Whether anyone can get there.
+  open(p:Point){
+    const reach=this.map instanceof Ground?this.map.reach:undefined
+    return !reach || reach.holds(this.local?project(this.local,p):p)
+  }
   // Clear distance ahead (local -Z of something with this yaw), at a height
   // above the floor. Furniture, walls and steps all end it.
   free(p:Point,yaw:number,range:number,height:number){
     const o=this.local?project(this.local,p):p,a=yaw+(this.local?.yaw??0)
     ray.origin.set(o.x,o.y+height,o.z)
     ray.direction.set(-Math.sin(a),0,-Math.cos(a))
-    const hit=terrain(ray,this.map,this.cell,range,0)
-    return hit?hit.distanceTo(ray.origin):range
+    const hit=terrain(ray,this.map,this.cell,range,0),d=hit?hit.distanceTo(ray.origin):range
+    return this.map instanceof Ground && this.map.friends?this.map.friends.free(ray.origin,ray.direction.x,ray.direction.z,d):d
   }
   // The same for something as tall as the heights given.
   room(p:Point,yaw:number,range:number,heights:number[]){return Math.min(...heights.map(h=>this.free(p,yaw,range,h)))}
@@ -39,6 +44,8 @@ export class Site {
     const x=b.x-a.x,z=b.z-a.z,d=Math.hypot(x,z)
     return d>1e-3 && this.free(a,Math.atan2(-x,-z),d,height)<d-.02
   }
+  // Around so many corners that it may not even be there.
+  far(p:Point){return this.map instanceof Ground && !!this.map.reach?.roundabout(p)}
   // Looking around costs little in a column map, a lot in a scan mesh.
   get quick(){return this.map instanceof Ground}
 }

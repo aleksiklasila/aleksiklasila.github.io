@@ -5,7 +5,7 @@ import {simulate} from '../src/demo.ts'
 import {Fusion} from '../src/fusion.ts'
 import {GameScan} from '../src/gameScan.ts'
 import {Ground} from '../src/ground.ts'
-import {Round,modes,validRound} from '../src/round.ts'
+import {Round,header,modes,validRound} from '../src/round.ts'
 import {Alignment,angle,features,identity,inverse,manual,project} from '../src/alignment.ts'
 import {match} from '../src/match.ts'
 import {decodePose,encodePose} from '../src/poses.ts'
@@ -230,6 +230,7 @@ test('derby guest can ram twice, boost or land on a rival, without scoring repea
 test('two flags drop on a hit or lost guest, return on defense and score only with home flag safe',()=>{
   const {r,guest,host,tick}=game('flag')
   const {field,arena}=r
+  r.rules.base=false
   assert.ok(field.bases.every(o=>o.visible) && field.flags.every(o=>o.visible))
   assert.equal(arena.team(1),1)
   guest.position.copy(field.bases[0].position)
@@ -315,6 +316,7 @@ test('best of three pauses on missing opposition, breaks ties and ends after two
 
 test('gun game awards three eliminations per stage then requires a close knife strike',()=>{
   const {r,guest,host,tick}=game('gunGame')
+  r.rules.base=false
   guest.position.set(0,0,-.7)
   const order=[0,4,1,3,2,5]
   for(let n=0;n<15;n++){
@@ -371,7 +373,8 @@ test('full snapshots restore late joiners, including pickups, effects, flags and
     const d=Int16Array.from(r.snapshot(true,false))
     assert.ok(validRound(d))
     assert.ok(!validRound(d.slice(0,10)))
-    assert.ok(!validRound(Int16Array.from([...d,999,0,0,0,0])))
+    const end=d.length-(d[header-2]&63)
+    assert.ok(!validRound(Int16Array.from([...d.slice(0,end),999,0,0,0,0,...d.slice(end)])))
     const guest=new Round()
     guest.start(modes[d[0]],d[1]?'robot':'crawler',d[2])
     assert.equal(guest.mode,mode)
@@ -439,10 +442,18 @@ test('ordering wraps correctly and brief tracking glitches do not release an ali
   p.fixed=frame
   p.tracking(false,0);p.tracking(false,300)
   assert.ok(!p.trackingLost)
+  assert.ok(!p.blind)
+  // For a while the game goes on without it.
   p.tracking(false,400)
-  assert.ok(p.trackingLost)
+  assert.ok(p.blind && !p.trackingLost)
   for(let i=0;i<3;i++)p.tracking(true,450+i*20)
+  assert.ok(!p.blind)
+  p.tracking(false,1000);p.tracking(false,7900)
+  assert.ok(p.blind)
+  p.tracking(false,8100)
+  assert.ok(p.trackingLost && !p.blind)
+  for(let i=0;i<3;i++)p.tracking(true,8150+i*20)
   assert.ok(p.trackingLost)
-  p.tracking(true,520)
+  p.tracking(true,8220)
   assert.ok(!p.trackingLost && p.fixed===frame)
 })

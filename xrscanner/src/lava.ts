@@ -1,3 +1,4 @@
+import {aloft} from './derby.ts'
 import * as T from 'three'
 import type {Point} from './alignment.ts'
 import type {Racer} from './arena.ts'
@@ -139,7 +140,7 @@ void main(){
     let coins=0
     if(!this.placed){
       const at=surface(map,cell,p.x,p.y,p.z,.1,.1)
-      if(!at || !spawn(p,map,cell,false,[]))return {need:'Scan more floor around you',coins}
+      if(!at || !spawn(p,map,cell,false,[]))return {need:'Walk around · Finding safe ground',coins}
       this.base=at.y
       this.center={x:at.x,z:at.z}
       this.placed=true
@@ -163,7 +164,7 @@ void main(){
     for(const [i,o] of this.coins.entries())if(o.visible){
       const q=o.position
       if(q.y<this.base+this.level-.02 || q.distanceTo(p)>3.4){o.visible=false;continue}
-      if(!players.some(({position:s,motion})=>motion?.rescue!==2 && Math.abs(s.y-q.y)<.2 && Math.hypot(s.x-q.x,s.z-q.z)<.2))continue
+      if(!players.some(({position:s,motion})=>!aloft(motion) && Math.abs(s.y-q.y)<.2 && Math.hypot(s.x-q.x,s.z-q.z)<.2))continue
       o.visible=false
       this.coinsTaken++
       coins+=this.rich[i]?3:1

@@ -1,4 +1,6 @@
+import {aloft} from './derby.ts'
 import * as T from 'three'
+import {Preview,Steady} from './steady.ts'
 import type {Point} from './alignment.ts'
 import type {Arena,Racer} from './arena.ts'
 import {Nav} from './nav.ts'
@@ -84,6 +86,7 @@ export class Rally {
   constructor(){this.local.add(this.halo);this.halo.visible=false}
   reset(heats=5){
     this.nav.rest=this.detour.rest=.6
+    this.tight=false
     this.avoid=[]
     this.stage='plan'
     this.heat=1
@@ -105,6 +108,9 @@ export class Rally {
   private half(o:T.Object3D){return post*o.scale.x}
   hide(){for(const o of this.local.children)o.visible=false}
   placed=false
+  private closest=9
+  private tight=false
+  private closerAt=0
   get over(){return this.stage==='over'}
   // The gates in order.
   private get gates(){return this.ends.filter(o=>o.visible).map(o=>o.position)}
@@ -129,6 +135,12 @@ export class Rally {
     return 0
   }
   // The track changes only while people build.
+  // A gate stands somewhere else now.
+  moved(o:T.Object3D){
+    if(o===this.finish)this.nav.begin(o.position)
+    if(o===this.via)this.detour.begin(o.position)
+    this.replan()
+  }
   private replan(){
     this.avoid=this.slots.flatMap(({o})=>o.visible && [ramp,bumper,booster,gun].includes(kindOf(o))?[o.position.x,o.position.z,(obstacles[kindOf(o)].reach+.1)**2]:[])
     this.nav.again();this.detour.again()
@@ -156,7 +168,7 @@ export class Rally {
   // Draw the lots. The way must exist, so both come from what a search over
   // the scanned floor reached, and lie far apart for this room.
   private draw(now:number,dt:number,base:T.Vector3,site:Site){
-    const need='Scan more floor for a track'
+    const need='Walk around · Laying out the track'
     if(now<this.nextTry)return need
     const {nav}=this
     if(!this.step){
@@ -179,7 +191,17 @@ export class Rally {
         if(p && level(p,r) && like(p))return p
       }
     }
-    const spots=search.reached(),key=(p:Point)=>Math.round(p.x*10)+','+Math.round(p.z*10),again=()=>{this.step=0;this.nextTry=now+.5;return need}
+    let spots=search.reached()
+    // Rather not where only a long detour leads.
+    const plain=spots.filter(s=>!site.far(s.at))
+    if(plain.length>120)spots=plain
+    if(this.tight){
+      const far=spots.map(s=>Math.hypot(s.at.x-base.x,s.at.z-base.z)),half=[...far].sort((a,b)=>a-b)[far.length>>1]
+      const near=spots.filter((_,i)=>far[i]<=half)
+      // A small room needs all of it.
+      if(near.length>120)spots=near
+    }
+    const key=(p:Point)=>Math.round(p.x*10)+','+Math.round(p.z*10),again=()=>{this.tight=false;this.step=0;this.nextTry=now+.5;return need}
     if(this.step===1){
       // Room for the whole grid if there is some.
       const p=draw(spots,.45)??draw(spots,.27)
@@ -220,6 +242,18 @@ export class Rally {
     return 'Laying out the track'
   }
   // Turn the gates to face the way, and begin.
+  private redraw(now:number){
+    // Closer to where people are this time. That floor is surely there.
+    this.tight=true
+    this.stage='plan'
+    this.placed=false
+    this.step=0
+    this.nextTry=now
+    this.best=0
+    this.queue=[]
+    for(const o of [...this.ends,...this.slots.map(s=>s.o)])o.visible=false
+    this.notice='A new track!'
+  }
   private ready(site:Site){
     const w=this.route
     const face=(o:T.Object3D)=>{
@@ -292,6 +326,18 @@ export class Rally {
     if(this.stage!=='build' || this.done(id) || !aim)return
     const kind=this.cards[this.picks[id]]
     if(kind===undefined)return
+    // Somewhere close by is good enough, unless it is about what is there.
+    let first:Spot|undefined
+    const near=kind===wrecker?undefined:this.spots[id].find(aim,Math.min(.16,obstacles[kind].reach),q=>{
+      const s=this.fits(id,kind,q,site)
+      first??=s
+      return s.ok?s:undefined
+    })
+    return near??first??this.fits(id,kind,aim,site)
+  }
+  private spots=seats.map(()=>new Steady())
+  private hint=new Preview()
+  private fits(id:number,kind:number,aim:T.Vector3,site?:Site):Spot{
     // A cannon looks at who comes toward it, a fan blows across.
     const at=aim.clone(),yaw=this.heading(aim)+this.turns[id]*Math.PI/4+(kind===gun?Math.PI:kind===fan?Math.PI/2:0),{reach}=obstacles[kind]
     const no=(why:string)=>({kind,at,yaw,ok:false,why})
@@ -382,10 +428,21 @@ export class Rally {
     }else if(this.stage==='race'){
       const racers=players.filter(p=>this.racing&(1<<p.id))
       for(const p of racers)this.follow(p,now,arena,racers.length)
-      if(racers.every(p=>this.places[p.id]) || now>=this.until){this.stage='result';this.until=now+5}
+      // As long as someone gets closer there is hope. If not, the track itself
+      // must be wrong, as when a gate stands behind a wall.
+      const left=racers.filter(p=>!this.places[p.id])
+      const d=Math.min(18,...left.map(p=>this.goal(p.id).position.distanceTo(p.position)+(this.passed&(1<<p.id)?0:9)))
+      if(now-this.began<.1 || d<this.closest-.12){this.closest=d;this.closerAt=now}
+      const hopeless=!this.places.some(Boolean) && now-this.closerAt>16
+      if(racers.every(p=>this.places[p.id]) || now>=this.until || hopeless){this.stage='result';this.until=now+(hopeless?3:5)}
     }else if(this.stage==='result' && now>=this.until){
       if(this.heat>=this.heats)this.stage='over'
-      else{this.heat++;this.deal(now,players.length)}
+      else{
+        this.heat++
+        // Nobody got there: another track for everyone.
+        if(!this.auto && !this.places.some(Boolean))this.redraw(now)
+        else this.deal(now,players.length)
+      }
     }
   }
   // Below the banner, or close enough to have gone through between frames.
@@ -394,7 +451,7 @@ export class Rally {
     return Math.abs(u)<this.half(o)+.02 && Math.abs(v)<.18
   }
   private follow(p:Racer,now:number,arena:Arena,racers:number){
-    if(this.places[p.id] || p.motion?.rescue===2)return
+    if(this.places[p.id] || aloft(p.motion))return
     const q=p.position,goal=this.goal(p.id),f=goal.position
     if(!arena.stunned(p.id) && Math.abs(q.y-f.y)<.35 && this.under(goal,q)){
       if(goal===this.via){this.passed|=1<<p.id;return}
@@ -452,14 +509,11 @@ export class Rally {
     let g=this.ghosts.get(spot.kind)
     if(!g){this.ghosts.set(spot.kind,g=obstacle(spot.kind));this.local.add(g)}
     g.visible=true
-    g.position.copy(spot.at)
     g.rotation.y=spot.yaw
     const span=spanOf(spot.kind)
     animate(spot.kind,g,now,false,span && site.free(spot.at,spot.yaw,span,.075))
     this.halo.visible=true
-    this.halo.position.copy(spot.at).y+=.01
-    this.halo.scale.setScalar(spot.kind===wrecker?clears:obstacles[spot.kind].reach+.03)
-    this.halo.material.color.setHex(spot.ok?0x72f1cd:0xff6b5e)
+    this.hint.show(spot.at,spot.kind===wrecker?clears:obstacles[spot.kind].reach+.03,spot.ok,g,this.halo)
     return spot
   }
   animate(now:number){

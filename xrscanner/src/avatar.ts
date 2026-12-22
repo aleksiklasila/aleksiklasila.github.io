@@ -2,7 +2,8 @@ import * as T from 'three'
 import {Helicopter} from './helicopter.ts'
 import {makeRide} from './rides.ts'
 import type {Pose} from './poses.ts'
-import {predict} from './predict.ts'
+import {heading,predict,settle} from './predict.ts'
+import {angle} from './alignment.ts'
 import {Plate,type Vitals} from './status.ts'
 
 export const colors=[0xffad42,0x55e6ff,0xd78aff,0xff7294]
@@ -15,11 +16,15 @@ export class Avatar {
   helicopter=new Helicopter()
   private plate=new Plate()
   private sum=0
-  private rotation=new T.Quaternion()
   private angles=new T.Euler()
   private destination=new T.Vector3()
   private error=new T.Vector3()
+  // The way it turned off its course, like error.
+  private twist=0
+  private lean=new T.Vector2()
+  private was=new T.Vector3()
   private source?:Pose
+  private sourceAt=0
   private stopped=false
   constructor(slot:number){
     this.coat=colors[slot]
@@ -48,7 +53,7 @@ export class Avatar {
     if(v)this.plate.set(v)
     else this.plate.hide()
   }
-  show(p:Pose,dt:number,gun:number,down:boolean,age:number){
+  show(p:Pose,dt:number,gun:number,down:boolean,age:number,out=false){
     let model=this.models.get(p.ride)
     if(!model){
       model=makeRide(p.ride)
@@ -58,23 +63,35 @@ export class Avatar {
     }
     for(const m of this.models.values())m.root.visible=m===model
     const {destination,error}=this,fresh=!this.root.visible
+    const now=performance.now(),yaw=heading(p,down?0:age)
     predict(p,down?0:age,destination)
     // Follow the prediction itself. Smoothing it would leave the ride
     // trailing behind for good. Only the difference that a new packet makes
-    // is spread over a few frames.
+    // is spread over a few frames: where the last one would have it at this
+    // very moment against where the new one does. Comparing with the frame
+    // before instead would take a frame of driving for an error.
     if(p!==this.source || down!==this.stopped){
+      const old=this.source,since=this.stopped?0:(now-this.sourceAt)/1000
+      if(old && !fresh){
+        error.add(predict(old,since,this.was)).sub(destination)
+        this.twist=angle(this.twist+heading(old,since)-yaw)
+      }
+      if(fresh || error.lengthSq()>1){error.setScalar(0);this.twist=0}
       this.source=p
+      this.sourceAt=now-age*1000
       this.stopped=down
-      error.subVectors(this.root.position,destination)
-      if(fresh || error.lengthSq()>1)error.setScalar(0)
     }
-    error.multiplyScalar(Math.exp(-dt*14))
+    settle(error,dt)
+    this.twist*=Math.exp(-dt*18)
     this.root.position.addVectors(destination,error)
     const a=fresh?1:1-Math.exp(-dt*20)
     this.root.visible=true
-    model.root.quaternion.slerp(this.rotation.setFromEuler(this.angles.set(p.pitch,p.yaw,p.roll,'YXZ')),a)
+    this.lean.x+=(p.pitch-this.lean.x)*a
+    this.lean.y+=(p.roll-this.lean.y)*a
+    model.root.quaternion.setFromEuler(this.angles.set(this.lean.x,yaw+this.twist,this.lean.y,'YXZ'))
     model.pivot.quaternion.slerp(p.pivot,a)
     const v=p.motion.velocity
+    model.surrender(out && !down,dt)
     model.animate(dt,v.length(),p.airborne,gun)
     model.react(dt,down)
     this.helicopter.update(dt,p.motion.rescue??0,this.root.position)

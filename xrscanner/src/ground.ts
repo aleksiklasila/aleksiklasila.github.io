@@ -2,6 +2,8 @@ import {Vector3,type Ray} from 'three'
 import type {Patch} from './fusion.ts'
 import type {Point} from './alignment.ts'
 import type {Solids} from './solids.ts'
+import type {Reach} from './reach.ts'
+import type {Chart} from './chart.ts'
 
 // A column holds two independent ground levels (e.g. table and floor)
 // and an optional wall segment [bottom, top, x, z, nx, nz]. NaN = absent.
@@ -29,6 +31,10 @@ export class Ground {
   private tiles=new Map<number,Tile>()
   // Pieces built during a game. The scan itself never contains them.
   solids?:Solids
+  // What other phones know about places this one hasn't seen.
+  friends?:Chart
+  // Where people can get to, as far as that is known.
+  reach?:Reach
   get size(){return this.tiles.size}
   apply({tiles,removed}:Changes){
     for(const id of removed)this.tiles.delete(id)
@@ -67,6 +73,13 @@ export class Ground {
     if(q>=low && q<=high && (!(p>=low && p<=high) ||
       (closest===Infinity?q>p:Math.abs(q-closest)<Math.abs(p-closest))))return q
     if(p>=low && p<=high)return p
+  }
+  // Both levels and the wall segment of a column: low, high, foot, top.
+  column(x:number,z:number){
+    const u=Math.floor(x*scale),v=Math.floor(z*scale),a=this.tiles.get(key(u>>3,v>>3))?.data
+    if(!a)return
+    const i=offset(u,v)
+    return a[i]===a[i] || a[i+1]===a[i+1] || a[i+2]===a[i+2]?a.subarray(i,i+4):undefined
   }
   // What the scan says about driving into a column: the ground level to
   // continue at, Infinity at an upright face, or undefined if nothing was

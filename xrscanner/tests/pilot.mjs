@@ -5,6 +5,7 @@
 //   node --experimental-strip-types tests/pilot.mjs [modes] [rounds]
 //
 // LEVEL=0 to 3 sets how strong the others are: match, easy, medium, hard.
+// TEAMS=1 plays two against two where that is a choice.
 // TRACE=1 prints everything the screen says.
 import {Matrix4,Scene,Vector3} from 'three'
 import {TrailDrive} from '../src/drive.ts'
@@ -63,9 +64,10 @@ export class Pilot{
     if(key==='mode')for(const tab of this.lists['[data-tab]'])if(b.hidden)tab.onclick()
     b.onclick()
   }
-  start(mode,ride,{limit='120',series,level=process.env.LEVEL}={}){
+  start(mode,ride,{limit='120',series,level=process.env.LEVEL,teams=process.env.TEAMS}={}){
     this.get('switchRide').onclick()
     this.choose('mode',mode);this.choose('choice',ride);this.choose('limit',limit);if(series)this.choose('series',series);if(level)this.choose('level',level)
+    if(teams && !this.get('sides').hidden)this.choose('side','1')
     this.get('startRound').onclick()
     if(this.drive.play.openPopup)this.get('closeRides').onclick()
   }
@@ -98,7 +100,7 @@ export class Pilot{
       this.moved.copy(p);this.movedAt=this.time
     }
     const want=moving?Math.atan2(p.x-go.x,p.z-go.z):undefined,yaw=want===undefined?undefined:straight?want:this.clear(want)
-    if(kind==='robot'){
+    if(kind==='robot' || kind==='tank'){
       const a=yaw??face
       if(a===undefined){this.hold('move',false);return}
       const e=this.matrix.elements,c=Math.atan2(e[8],e[10]),s=Math.sin(c),k=Math.cos(c),speed=yaw===undefined?.13:Math.min(1,.35+far*2)
@@ -184,6 +186,10 @@ export class Pilot{
       const y=r.rally
       if(y.done(0))return {}
       if(y.picks[0]<0 && Math.random()<.02)this.get('card'+Math.floor(Math.random()*4)).onclick()
+      // It doesn't work out over there? Then closer to where one stands.
+      if(this.heat!==y.heat){this.heat=y.heat;this.since=this.time}
+      const here=this.time>this.since+5?y.route.filter(p=>this.site.floor(p.x,p.y,p.z,.1,.1) && Math.hypot(p.x-this.eye.x,p.z-this.eye.z)<1.2):[]
+      if(here.length && this.time>this.plotUntil){this.plot=here[Math.floor(here.length*Math.random())].clone();this.plotUntil=this.time+1.5}
       if(!this.plot || this.time>this.plotUntil){this.plot=y.route[Math.floor(y.route.length*(.2+.6*Math.random()))]?.clone();this.plotUntil=this.time+1.5}
       return {look:this.plot,trap:y.picks[0]>=0 && this.gaze.distanceTo(this.plot??me)<.05}
     }
@@ -195,6 +201,10 @@ export class Pilot{
       const y=r.royale
       if(y.has(y.aboard,0))return {jump:y.stage==='plane' && y.until-t<4.5}
       if(y.ghost(0)){const q=[1,2,3].filter(i=>y.fights(i)).map(i=>play.where(i))[0];return {look:q,trap:!!q && this.gaze.distanceTo(q)<.2}}
+    }
+    if(r.arena.walking(0)){
+      const home=r.camp(0)
+      return {go:home && (r.mode==='hill'?r.hill.route(me,home,new Vector3()):home),stop:.03}
     }
     // For the rest the bots know what to do.
     const bots=play.bots,plan=bots && bots.plan(mind,r)
@@ -224,6 +234,9 @@ export class Pilot{
       if(this.time>(this.lapAt??0)+1.6){this.lapAt=this.time;this.lap=this.me.clone()}
       if(act.rope && this.time>(this.roped??0)){this.roped=this.time+2;this.tap('rope')}
       for(const k of ['trap','grenade','pass'])if(act[k])this.tap(k)
+      // Ask for a lift like a person who is fed up.
+      const lift=this.get('resetDrive')
+      if((d.stuckFor>4 || d.strayed>6) && !lift.disabled && !lift.hidden)lift.onclick()
     }else for(const k of [...this.keys.keys()])this.hold(k,false)
     d.frame(this.time*1000,{transform:{matrix:this.matrix.elements},tracked:true},this.world,.05)
     for(const id of ['roundNotice','driveHint'])if(!this.get(id).hidden && this.get(id).textContent){
@@ -235,12 +248,12 @@ export class Pilot{
 }
 
 // One round. Returns what happened in it.
-export async function play(mode,ride,{seconds=300,limit,series,boxes,half,setup}={}){
+export async function play(mode,ride,{seconds=300,limit,series,boxes,half,teams,setup}={}){
   const time=virtualTime()
   try{
     const p=new Pilot({boxes,half}),out={mode,ride,events:0,gap:0,stuck:0}
     for(let i=0;i<120;i++){p.frame();await time.run(1000/60)}
-    p.start(mode,ride,{limit,series})
+    p.start(mode,ride,{limit,series,teams})
     setup?.(p)
     const r=p.r
     let key='',last=p.time,began=p.time

@@ -46,7 +46,8 @@ export function panelFor(){
     '[data-mode]':modes.map(mode=>node({mode})),
     '[data-tab]':['free','action','race','party'].map(tab=>node({tab})),
     '[data-level]':['0','1','2','3'].map(level=>node({level})),
-    '[data-rule]':['boons','finish','front'].map(rule=>node({rule})),
+    '[data-rule]':['boons','finish','front','base'].map(rule=>node({rule})),
+    '[data-side]':['0','1'].map(side=>node({side})),
     '[data-limit]':['30','60','120','240'].map(limit=>node({limit})),
     '[data-series]':['1','3','5'].map(series=>node({series}))
   }
@@ -206,7 +207,7 @@ export async function fuzz(seed,{seconds=70,trace=false,corrupt=0,count=2+seed%3
     const act=p=>{
       if(p.dead || !p.active || p.hidden)return
       const r=random()
-      if(r<.45)p.press(p.drive.chassis.kind==='robot'?'move':pick(['gas','boost','steer','brake']),pick([5,105]))
+      if(r<.45)p.press(['robot','tank'].includes(p.drive.chassis.kind)?'move':pick(['gas','boost','steer','brake']),pick([5,105]))
       else if(r<.62)p.press('shoot')
       else if(r<.68)p.press(pick(['trap','grenade','pass','jump']))
       else if(r<.7)p.click('card'+Math.floor(random()*6))

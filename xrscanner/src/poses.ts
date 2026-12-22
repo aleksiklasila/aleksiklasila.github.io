@@ -8,8 +8,11 @@ export type Pose={
   airborne:boolean,motion:Motion
 }
 export function cm(n:number){return Math.max(-32767,Math.min(32767,Math.round(n*100)))}
-export function coords(p:Point){return [cm(p.x),cm(p.y),cm(p.z)]}
-export function point(data:Int16Array,i:number){return new Vector3(data[i]/100,data[i+1]/100,data[i+2]/100)}
+// Places travel in steps of half a centimetre, which reaches 160 m far.
+export const grain=.005
+const steps=(n:number)=>Math.max(-32767,Math.min(32767,Math.round(n/grain)))
+export function coords(p:Point){return [steps(p.x),steps(p.y),steps(p.z)]}
+export function point(data:Int16Array,i:number){return new Vector3(data[i]*grain,data[i+1]*grain,data[i+2]*grain)}
 export function radians(a:number){return Math.round(angle(a)*1000)}
 export const poseSize=15
 
@@ -23,7 +26,7 @@ export function encodePose(p:Pose,f:Frame){
 }
 export function decodePose(data:Int16Array,i:number):Pose|undefined{
   const flags=data[i]
-  if(i+poseSize>data.length || flags<0 || flags>255 || !rideNames[(flags&1)|(flags>>5&6)] || (flags&48)===48 || Math.abs(data[i+11])>1000 || Math.abs(data[i+12])>1000 || Math.abs(data[i+13])>2000)return
+  if(i+poseSize>data.length || flags<0 || flags>255 || !rideNames[(flags&1)|(flags>>5&6)] || Math.abs(data[i+11])>1000 || Math.abs(data[i+12])>1000 || Math.abs(data[i+13])>2000)return
   const pivot=new Quaternion().fromArray(data,i+7)
   if(Math.abs(pivot.length()/10000-1)>.01)return
   return {ride:rideNames[(flags&1)|(flags>>5&6)],position:point(data,i+1),yaw:data[i+4]/1000,

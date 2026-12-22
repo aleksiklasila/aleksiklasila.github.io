@@ -7,13 +7,15 @@ import type {Vector3} from 'three'
 const braking=6 // m/s², the sideways grip limit of a tire in chassis.ts
 const step=.025 // half a terrain column
 const headings=16
-const bodies=Object.fromEntries(rideNames.map(kind=>{
+export const bodies=Object.fromEntries(rideNames.map(kind=>{
   const {radius,height,climbs}=rides[kind]
   // Anything lower than the chassis is up to the suspension. Obstacles stand
   // on the ground, so a clear lower half rules out taller ones.
   return [kind,{climb:climbs?.135:.09,low:height-radius,high:height}]
 })) as Record<Ride,Body>
 
+// Direction and speed limit of each heading. Used in every frame.
+const limits=new Float64Array(3*(headings+1))
 export class Explored {
   kind:Ride='crawler'
   // Heading of the unknown space that holds the ride back, if any.
@@ -60,26 +62,26 @@ export class Explored {
     const {x:x0,z:z0}=v,speed=Math.hypot(x0,z0)
     if(speed<.01)return
     const range=speed*speed/(2*braking)+.1
-    const limits:{x:number,z:number,cap:number}[]=[]
+    let n=0
     for(let k=0;k<=headings;k++){
       const a=k*2*Math.PI/headings
       const x=k<headings?Math.sin(a):x0/speed,z=k<headings?Math.cos(a):z0/speed
       if(x0*x+z0*z<.02)continue
       const d=this.room(map,p,yaw,x,z,range)
-      if(d<Infinity)limits.push({x,z,cap:Math.min(Math.sqrt(2*braking*d),10*d)})
+      if(d<Infinity){limits[n++]=x;limits[n++]=z;limits[n++]=Math.min(Math.sqrt(2*braking*d),10*d)}
     }
     // Apply the most violated limit first. In heading order, a head-on
     // approach would be deflected to one side.
     let stop=false
     for(let i=0;i<4;i++){
-      let worst:typeof limits[number]|undefined,most=.001
-      for(const l of limits){
-        const excess=v.x*l.x+v.z*l.z-l.cap
+      let worst=-1,most=.001
+      for(let l=0;l<n;l+=3){
+        const excess=v.x*limits[l]+v.z*limits[l+1]-limits[l+2]
         if(excess>most){most=excess;worst=l}
       }
-      if(!worst)break
-      v.x-=most*worst.x;v.z-=most*worst.z
-      if(worst.cap<.6)stop=true
+      if(worst<0)break
+      v.x-=most*limits[worst];v.z-=most*limits[worst+1]
+      if(limits[worst+2]<.6)stop=true
     }
     // Report where it wanted to go, unless it only brushes past.
     const x=x0-v.x,z=z0-v.z

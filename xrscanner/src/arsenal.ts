@@ -3,6 +3,7 @@ import type {Racer} from './arena.ts'
 import {guns,loadout,type Kind} from './pieces.ts'
 import type {Solid} from './solids.ts'
 import {terrain} from './terrain.ts'
+import {bed} from './builder.ts'
 import {ball,bolt,glob,hole,island,pellet,post,ramp,rocket,shell,slab,turret,wedge,type Toy} from './toys.ts'
 import type {World} from './ground.ts'
 
@@ -45,18 +46,20 @@ export class Arsenal {
   pieces:Object3D[]=[...this.shots.map(s=>s.o),...this.islands,...this.ramps,...this.turrets,...this.hooks,...this.holes.map(h=>h.o)]
   // Position in the loadout and when the next turret or ramp is ready.
   pick=[0,0,0,0]
+  // What Build puts up: a turret, a wall or a ramp.
+  piece=[0,0,0,0]
   ready=[0,0,0,0]
   now=0
   private until=new Map<Object3D,number>()
   private next=[0,0,0,0]
   reset(){
-    this.pick.fill(0);this.ready.fill(0);this.next.fill(0)
+    this.pick.fill(0);this.piece.fill(0);this.ready.fill(0);this.next.fill(0)
     this.now=0
     this.until.clear()
     for(const o of this.pieces)o.visible=false
   }
   // A player who left takes nothing along, but the seat starts fresh.
-  vacate(id:number){this.pick[id]=this.ready[id]=0;this.turrets[id].visible=this.hooks[id].visible=false}
+  vacate(id:number){this.pick[id]=this.piece[id]=this.ready[id]=0;this.turrets[id].visible=this.hooks[id].visible=false}
   gun(id:number){return loadout[this.pick[id]]}
   swap(id:number){this.pick[id]=(this.pick[id]+1)%loadout.length}
   solids(out:Solid[]=[]){
@@ -159,10 +162,12 @@ export class Arsenal {
   // Rises away from the ride. Placing it at an aimed spot works as well.
   wedge(id:number,p:Vector3,yaw:number,world:World,cell:number,now=this.now,aim?:Vector3){
     if(now<this.ready[id])return
-    const at=aim ?? this.ahead(p,yaw,.42,world,cell)
+    // With some room to get up to speed.
+    const at=aim ?? this.ahead(p,yaw,wedge.d+.34,world,cell)??this.ahead(p,yaw,wedge.d+.2,world,cell)
     if(!at)return
     const o=this.ramps[id]
     o.position.copy(at)
+    o.position.y=bed(world,cell,at,yaw,wedge,true)??at.y
     o.rotation.set(0,yaw,0)
     o.visible=true
     this.until.set(o,aim?Infinity:now+14)
@@ -190,6 +195,12 @@ export class Arsenal {
     o.visible=true
     this.until.set(o,now+fleeting)
     return o
+  }
+  // One tap for whatever is in hand.
+  raise(id:number,p:Vector3,yaw:number,world:World,cell:number,now=this.now){
+    if(this.piece[id]===1)this.wall(id,p,yaw,world,cell,now)
+    else if(this.piece[id]===2)this.wedge(id,p,yaw,world,cell,now)
+    else this.deploy(id,p,yaw,world,cell,now)
   }
   deploy(id:number,p:Vector3,yaw:number,world:World,cell:number,now=this.now){
     if(now<this.ready[id])return

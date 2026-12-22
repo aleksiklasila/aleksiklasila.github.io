@@ -93,8 +93,9 @@ export class Solids {
     for(const o of this.at(x,z)){
       const y=this.top(o,x,z)
       if(y===undefined || y<low || y>high)continue
-      // The scanned floor below a piece is still there, but covered.
-      if(best!==undefined && best<y && best>o.y-.04)best=y
+      // The scanned floor below a piece is still there, but covered. Where a
+      // bump sticks out of it, as at the foot of a ramp, that is the ground.
+      if(best!==undefined && best>o.y-.09 && best<Math.max(y,o.y+.05))best=Math.max(best,y)
       else if(best===undefined || (closest===Infinity?y>best:Math.abs(y-closest)<Math.abs(best-closest)))best=y
     }
     return best
@@ -115,7 +116,7 @@ export class Solids {
     for(const o of this.at(x,z)){
       if(!o.slope)continue
       const h=this.top(o,x,z)
-      if(h!==undefined && Math.abs(h-y)<.06)return {x:-o.s,z:-o.c,rise:(h-o.y)/o.h,drop:h-o.y}
+      if(h!==undefined && Math.abs(h-y)<.06)return {x:-o.s,z:-o.c,rise:(h-o.y)/o.h,drop:h-o.y,steep:o.h/(2*o.d)}
     }
   }
   hit({origin:p,direction:r}:Ray,range:number,walls:boolean){

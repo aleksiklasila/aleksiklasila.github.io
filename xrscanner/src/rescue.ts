@@ -1,11 +1,16 @@
 import {Vector3} from 'three'
 
 export type Phase='idle'|'call'|'lift'|'carry'|'lower'
-const wait=1.6,lift=1,hold=1.4,down=1
+const wait=1.2,lift=.8,hold=1,down=.8
+// Seconds until it can come again.
+export const rest=10
+// How far it takes someone.
+export const leash=5
 const height=.36
-// Slower than either ride under its own power, so being carried is never a
-// shortcut. The ride stays open to attack until it leaves the ground.
-const speed=.42
+// A short hop takes longer than driving there, so it is no shortcut, and a
+// long one doesn't take forever. The ride stays open to attack until it
+// leaves the ground.
+const slow=.5,longest=2.4
 
 // A stuck ride gets lifted out by helicopter. The player aims the phone at
 // the landing spot until the flight there begins.
@@ -21,14 +26,18 @@ export class Rescue {
   private time=0
   private start=0
   private rest=0
+  // Of the flight, fixed once the landing spot is.
+  private get speed(){return Math.max(slow,Math.max(this.span,this.distance)/longest)}
+  private span=0
   get active(){return this.phase!=='idle'}
   get hoisted(){return this.phase==='lift' || this.phase==='carry' || this.phase==='lower'}
   get steerable(){return this.phase==='call' || this.phase==='lift' || (this.phase==='carry' && this.time<hold)}
   get flag(){return this.phase==='idle'?0:this.hoisted?2:1}
-  call(from:Vector3,leash:number,rest:number){
-    if(this.active || this.cooldown>0)return false
+  // free: the game sends it, whether the last trip was just now or not.
+  call(from:Vector3,leash:number,rest:number,free=false){
+    if(this.active || this.cooldown>0 && !free)return false
     this.phase='call'
-    this.time=this.height=0
+    this.time=this.height=this.span=0
     this.ground.copy(from);this.goal.copy(from);this.origin.copy(from)
     this.leash=leash
     this.rest=rest
@@ -46,7 +55,7 @@ export class Rescue {
   }
   // Seconds until the wheels are back on the ground.
   get remaining(){
-    const travel=Math.max(this.phase==='carry'?hold-this.time:hold,this.distance/speed)
+    const travel=Math.max(this.phase==='carry'?hold-this.time:hold,this.distance/this.speed)
     switch(this.phase){
       case 'idle':return 0
       case 'call':return wait-this.time+lift+travel+down
@@ -70,7 +79,9 @@ export class Rescue {
       this.height=height*ease(Math.min(1,this.time/lift))
       if(this.time>=lift)next('carry')
     }else if(this.phase==='carry'){
-      const d=this.distance,move=Math.min(d,speed*dt)
+      const d=this.distance
+      if(this.steerable)this.span=Math.max(this.span,d)
+      const speed=this.speed,move=Math.min(d,speed*dt)
       if(d>1e-6){
         this.ground.lerp(this.goal,move/d)
       }

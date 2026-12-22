@@ -33,6 +33,12 @@ export class Turf {
     this.next=0
     for(let i=0;i<cells;i++)this.dirty.add(i)
   }
+  // In the colors of the players, or of their teams.
+  dress(colors:number[]){
+    if(this.colors.every((c,i)=>c.getHex()===colors[i]))return
+    colors.forEach((c,i)=>this.colors[i].setHex(c))
+    for(let i=0;i<cells;i++)if(this.owner[i])this.dirty.add(i)
+  }
   start(p:Point){
     this.center={x:Math.round(p.x/size)*size,y:p.y,z:Math.round(p.z/size)*size}
     this.placed=this.mesh.visible=true
@@ -64,11 +70,11 @@ export class Turf {
   }
   // Somewhere near that isn't painted in this color yet.
   // Mostly ahead, since not every ride can turn on the spot.
-  wish(id:number,p:Point,yaw=0,random=Math.random):Point|undefined{
+  wish(id:number,p:Point,yaw=0,mates=1<<id,random=Math.random):Point|undefined{
     let best:Point|undefined,score=-Infinity
     for(let i=0;i<36;i++){
       const a=random()*Math.PI*2,r=.4+random()*1.2,x=p.x+r*Math.sin(a),z=p.z+r*Math.cos(a),k=this.index(x,z)
-      if(k<0 || this.owner[k]===id+1)continue
+      if(k<0 || mates&(this.owner[k]?1<<(this.owner[k]-1):0))continue
       const value=(this.owner[k]?1.2:.8)-.5*r+.3*random()-.5*Math.cos(a-yaw)
       if(value>score){score=value;best={x,y:p.y,z}}
     }

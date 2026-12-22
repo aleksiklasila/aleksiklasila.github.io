@@ -38,8 +38,9 @@ export function island(i:number):Toy{
   root.add(body,bolts)
   return toy(root,undefined,[body,bolts])
 }
-export const wedge={w:.13,d:.19,h:.13}
-export function ramp(color=0xff9635){
+// Wider than any ride by half, so that it takes a sloppy approach.
+export const wedge={w:.19,d:.27,h:.16}
+export function ramp(color=0xff9635,wedge={w:.19,d:.27,h:.16}){
   const b=blocks(),n=6
   // Steps under a smooth deck.
   for(let i=0;i<n;i++){
@@ -48,7 +49,7 @@ export function ramp(color=0xff9635){
   }
   const tilt=Math.atan(wedge.h/(2*wedge.d)),length=2*Math.hypot(wedge.d,wedge.h/2)
   b.box(dark,0,wedge.h/2-.003,0,2*wedge.w,.008,length,tilt)
-  for(let i=-1;i<=1;i++)for(const s of [-1,1])b.box(0xfff4d0,s*.035,wedge.h/2+.003+.085*i*Math.sin(tilt),-.085*i,.075,.006,.02,tilt)
+  for(let i=-1;i<=1;i++)for(const s of [-1,1])b.box(0xfff4d0,s*.05,wedge.h/2+.003+.12*i*Math.sin(tilt),-.12*i*Math.cos(tilt),.105,.006,.026,tilt)
   const root=new T.Group()
   root.add(b.bake())
   return root
