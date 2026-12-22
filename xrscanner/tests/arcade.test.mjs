@@ -543,25 +543,29 @@ test('the siege goes on after the tenth wave, brings themed waves and lets brick
   assert.equal(s.offer(0,c.clone(),map,.02).kind,'blocked')
 })
 
-test('a time trial brings drifting rings and rushes against the clock',()=>{
-  const r=new Round(),map=room(),me=new Vector3(),notes=new Set()
-  r.start('trial','crawler',120)
-  let seed=99
-  const before=Math.random
-  Math.random=()=>(seed=seed*16807%2147483647)/2147483647
-  let drifted=0,rushes=0,last=new Vector3(),was=-1
-  for(let t=0;!r.finished;t+=33){
-    r.update(t,me,me,map,.02,still())
-    if(r.message){if(/Rush done/.test(r.message) && !notes.has(r.message))rushes++;notes.add(r.message)}
-    const o=r.target
-    if(!o.visible)continue
-    if(was===r.rings)drifted=Math.max(drifted,last.distanceTo(o.position))
-    last.copy(o.position);was=r.rings
-    // Walk there at the pace of a scout.
-    const d=o.position.clone().sub(me).setY(0)
-    me.add(d.clampLength(0,.028))
+test('a time trial brings drifting rings, and rushes that ask the same of everyone',()=>{
+  const run=pace=>{
+    const r=new Round(),map=room(),me=new Vector3(),notes=[],last=new Vector3()
+    let seed=99,drifted=0,was=-1
+    const before=Math.random
+    Math.random=()=>(seed=seed*16807%2147483647)/2147483647
+    r.start('trial','crawler',120)
+    for(let t=0;!r.finished;t+=33){
+      r.update(t,me,me,map,.02,still())
+      if(r.message && r.message!==notes.at(-1))notes.push(r.message)
+      const o=r.target
+      if(!o.visible)continue
+      if(was===r.rings)drifted=Math.max(drifted,last.distanceTo(o.position))
+      last.copy(o.position);was=r.rings
+      const d=o.position.clone().sub(me).setY(0)
+      me.add(d.clampLength(0,pace*.033))
+    }
+    Math.random=before
+    assert.ok(drifted>0 && drifted<.03,'glides '+drifted)
+    return [/Rush! 5 rings in \d+ s/,/Rush done/].map(x=>notes.filter(n=>x.test(n)).length)
   }
-  Math.random=before
-  assert.ok(drifted>0 && drifted<.03,'glides '+drifted)
-  assert.ok([...notes].some(n=>/Rush! 5 rings in \d+ s/.test(n)) && rushes>0,[...notes].join('|'))
+  // At a stroll nobody makes it. With boost, a good driver does.
+  const [slow,none]=run(.6),[fast,done]=run(1.45)
+  assert.ok(slow>0 && none===0,slow+' '+none)
+  assert.ok(fast>0 && done>=fast/2,fast+' '+done)
 })

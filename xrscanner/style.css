@@ -371,6 +371,13 @@ output{color:#e6edef;font-family:var(--mono)}
 #rideMenu #startRound{position:sticky;bottom:0;min-height:48px;font-size:15px;box-shadow:0 0 0 7px #10181b,0 16px 0 7px #10181b}
 #roundBest{color:#c9d6d7;margin-top:8px;font-weight:650}
 #roundBest.fresh{color:#ffd76a}
+#rideMenu .setup{margin-top:8px}
+#levels,#rules{display:flex;gap:5px;margin-top:8px;align-items:center;grid-column:2}
+#levels b{flex:none;min-width:52px;font-size:12px;color:#a9b8bb}
+#drive :is(#levels,#rules) button{flex:1;padding:0 4px;font-size:12px;border-radius:10px;min-height:36px;white-space:nowrap}
+#rules button::before{content:"○";margin-right:5px;opacity:.7}
+#rules button[aria-pressed=true]::before{content:"✓";opacity:1}
+#rules button[aria-pressed=false]{color:#a9b8bb}
 #roundLimits{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-top:8px}
 #roundLimits button{padding:0 4px;font-size:13px;border-radius:10px}
 #drive #rideMenu button[aria-pressed=true]{border-color:var(--mint);background:#193a32;color:var(--mint)}

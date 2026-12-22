@@ -3,7 +3,7 @@ import type {DataConnection,Peer} from 'peerjs'
 const prefix='xr-play-'
 // Raise with any change to the packets. Phones on different versions get
 // told so instead of misreading each other.
-export const protocol=19
+export const protocol=20
 const hex=(n:number)=>Array.from(crypto.getRandomValues(new Uint8Array(n)),v=>v.toString(16).padStart(2,'0')).join('')
 export function invitation(hash:string){return /^#play=([0-9a-f]{24})$/.exec(hash)?.[1]}
 export function roomKey(){return hex(12)}

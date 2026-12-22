@@ -4,6 +4,7 @@
 //
 //   node --experimental-strip-types tests/pilot.mjs [modes] [rounds]
 //
+// LEVEL=0 to 3 sets how strong the others are: match, easy, medium, hard.
 // TRACE=1 prints everything the screen says.
 import {Matrix4,Scene,Vector3} from 'three'
 import {TrailDrive} from '../src/drive.ts'
@@ -62,9 +63,9 @@ export class Pilot{
     if(key==='mode')for(const tab of this.lists['[data-tab]'])if(b.hidden)tab.onclick()
     b.onclick()
   }
-  start(mode,ride,{limit='120',series}={}){
+  start(mode,ride,{limit='120',series,level=process.env.LEVEL}={}){
     this.get('switchRide').onclick()
-    this.choose('mode',mode);this.choose('choice',ride);this.choose('limit',limit);if(series)this.choose('series',series)
+    this.choose('mode',mode);this.choose('choice',ride);this.choose('limit',limit);if(series)this.choose('series',series);if(level)this.choose('level',level)
     this.get('startRound').onclick()
     if(this.drive.play.openPopup)this.get('closeRides').onclick()
   }
@@ -128,7 +129,7 @@ export class Pilot{
       const help=near([r.medkit,...r.boons.orbs,...r.ride==='robot'?[r.supplies]:[]])[0],foe=foes[0]
       if(r.ride==='crawler')return {go:(r.medkit.visible && r.medkit.position) || help?.position || foe?.position,boost:!!foe}
       if(r.ride==='tank')return {go:foe && foe.position.distanceTo(me)<.8 && foe.userData.variant<2?{x:2*foe.position.x-me.x,z:2*foe.position.z-me.z}:help?.position,look:foe?.position,fire:!!foe && this.gaze.distanceTo(foe.position)<.12}
-      const away=foe && foe.position.distanceTo(me)<.55
+      const away=this.fled=!!foe && foe.position.distanceTo(me)<(this.fled?.75:.5)
       if(away){
         const q=foe.position,d=Math.hypot(me.x-q.x,me.z-q.z)||1
         if(foes.filter(e=>e.position.distanceTo(me)<1.1).length>1)this.tap('trap')

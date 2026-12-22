@@ -195,9 +195,11 @@ export class Siege {
     this.queue=q.filter(k=>k!==2).sort(()=>Math.random()-.5).concat(q.filter(k=>k===2))
     // Towers cost the same all along and three levels are all they have, so
     // sooner or later every fortress falls.
-    this.strength=1.22**(w-1)*(1+.35*party)
+    this.strength=1.22**(w-1)*(1+.35*party)*this.tough
   }
   private strength=1
+  // From the rules.
+  tough=1
   private open(now:number){
     // Keep the ways in that still work, so towers next to them stay useful.
     const spots=this.portals.filter(o=>o.visible && this.nav.distance(o.position.x,o.position.z)<Infinity).map(o=>o.position.clone())

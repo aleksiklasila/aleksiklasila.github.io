@@ -29,6 +29,8 @@ export class Lava {
   // Height of the surface and of this wave's crest, above the base.
   level=0
   crest=0
+  // How little time there is, from the rules.
+  tough=1
   placed=false
   coinsTaken=0
   private center={x:0,z:0}
@@ -121,7 +123,7 @@ void main(){
         if(!s.back)s.back=now+4
         else if(now>=s.back){s.back=0;for(const o of s.slabs)o.visible=false;this.raise(s,arsenal)}
       }else if(this.wave>=3 && this.danger && players.some(({position:q})=>Math.hypot(q.x-top.position.x,q.z-top.position.z)<.15 && Math.abs(q.y-top.position.y-slab.h)<.06))
-        arsenal.crack(top,Math.max(1.8,3.6-.2*this.wave))
+        arsenal.crack(top,Math.max(1.8,3.6-.2*this.wave)/this.tough)
     }
   }
   // Is there real furniture to climb? Then the lava may rise higher.
@@ -176,7 +178,7 @@ void main(){
     this.crest=Math.min(this.roomy?.3:.13,.05+.025*this.wave)
     const low=this.crest<=.18
     this.rafts(low?Math.min(5,1+players+Math.min(2,this.wave>>1)):2,p,map,cell,arsenal)
-    this.go('calm',now+Math.max(7,13-.6*this.wave))
+    this.go('calm',now+Math.max(7,13-.6*this.wave)/this.tough)
   }
   private drop(i:number,p:T.Vector3,map:World,cell:number){
     if(this.danger){

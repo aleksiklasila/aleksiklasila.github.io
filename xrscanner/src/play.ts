@@ -17,6 +17,7 @@ import {health,waves,type Offer} from './siege.ts'
 import {towerKinds} from './toys.ts'
 import {obstacles} from './obstacles.ts'
 import {boons,offers,power,speed} from './boons.ts'
+import {applies,fit,foes,levels,load,match,matches,medium,pack,save,type Rules} from './rules.ts'
 import type {Load,Vitals} from './status.ts'
 import {wares} from './horde.ts'
 import {chance,club,dash,games,gold,potato} from './party.ts'
@@ -77,7 +78,7 @@ const toolIcons:Record<string,string>={
   Pass:'M3 12h14m-5-5 5 5-5 5M20 5v14'
 }
 // Best results on this phone, per game, ride and length.
-const recordKey='xr-play-best'
+const recordKey='xr-play-best',assistKey='xr-play-assist'
 function record(key:string,score:number){
   try{
     const all=JSON.parse(localStorage.getItem(recordKey)??'{}') as Record<string,number>,old=all[key]??0
@@ -220,6 +221,17 @@ export class PlayMenu {
       if(!garage[this.mode].includes(this.chosen))this.chosen=garage[this.mode][0]
       this.options()
     }
+    for(const button of this.all('level')??[])button.onclick=()=>this.rule({level:Number(button.dataset.level)})
+    for(const button of this.all('rule')??[])button.onclick=()=>{
+      const k=button.dataset.rule as 'boons'|'finish'|'front'
+      this.rule({[k]:!this.rules[k]})
+    }
+    this.el('driveHelp').onclick=()=>{
+      this.assist=!this.assist
+      try{localStorage.setItem(assistKey,String(Number(this.assist)))}catch{}
+      this.showAssist()
+    }
+    this.showAssist()
     for(const button of this.all('series')??[])button.onclick=()=>{
       this.rounds=Number(button.dataset.series)
       this.options()
@@ -306,6 +318,7 @@ export class PlayMenu {
       this.limit=r.limit
       this.rounds=r.field.bestOf
       // Starts with a new revision and the ready check.
+      this.rules=r.rules
       // Bots stay in the seats they had.
       this.benches.room=new Set([1,2,3].filter(i=>r.arena.bots&(1<<i)))
       this.start(false)
@@ -453,7 +466,7 @@ export class PlayMenu {
   // the size of a hand from across the room without a little help.
   guide(p:Vector3,yaw:number){
     const r=this.round
-    if(r?.mode!=='stunt')return 0
+    if(r?.mode!=='stunt' || !this.assist)return 0
     const f=this.shared?.transform,q=f?project(f,p):p
     return r.stunts.guide(q,yaw+(f?.yaw??0))
   }
@@ -480,6 +493,19 @@ export class PlayMenu {
   revision=0
   // Where another player is, in the frame of the round.
   where(id:number){return (this.shared?.guest || !this.round?.pvp?this.shared?.room?this.shared.party:[]:this.round.arena.players).find(p=>p.id===id)?.position}
+  // Everyone decides for themselves how much the ride helps along.
+  assist=(()=>{try{return localStorage.getItem(assistKey)!=='0'}catch{return true}})()
+  private showAssist(){
+    this.el('driveHelp').setAttribute('aria-pressed',String(this.assist))
+    this.text('helpState',this.assist?'On':'Off')
+  }
+  private rules=load()
+  private rule(change:Partial<Rules>){
+    if(this.shared?.guest)return
+    this.rules={...this.rules,...change}
+    save(this.rules)
+    this.options()
+  }
   private showSound(){
     this.el('driveSound').setAttribute('aria-pressed',String(!!this.sound?.on))
     this.text('soundState',this.sound?.on?'On':'Off')
@@ -619,7 +645,8 @@ export class PlayMenu {
   }
   private sameGame(){
     return this.round && this.ride===this.chosen && this.round.mode===this.mode &&
-      (!this.round.timed || this.round.limit===this.limit) && (!this.round.teams && !counted(this.mode) || this.round.field.bestOf===this.rounds)
+      (!this.round.timed || this.round.limit===this.limit) && (!this.round.teams && !counted(this.mode) || this.round.field.bestOf===this.rounds) &&
+      pack(this.round.rules)===pack(fit(this.rules,this.mode))
   }
   private options(){
     const guest=!!this.shared?.guest,tab=tabOf(this.mode)
@@ -643,6 +670,7 @@ export class PlayMenu {
     this.el('roundLimits').hidden=this.mode==='survival' || this.mode==='free' || this.mode==='gunGame' || this.mode==='siege' || this.mode==='lava' || counted(this.mode)
     this.show('series',teamMode(this.mode) || counted(this.mode))
     this.players()
+    this.house(guest)
     this.text('trialLabel',this.shared?.room?'Time trial · Team':'Time trial')
     const fresh:Partial<Record<Mode,string>>={
       royale:'Jump off the plane with nothing but a knife. Grab guns, armor and first aid from the floor and furniture, and stay in the shrinking circle. Last one standing wins.',
@@ -666,8 +694,29 @@ export class PlayMenu {
     const n=this.crowd.length,alone=!competitive(this.mode)?'':this.shared?.room?n?' '+['','One bot','Two bots','Three bots'][n]+(n>1?' take':' takes')+' empty seats.':'':n?' You play against '+(teamMode(this.mode)?'two bots with a bot on your team.':n===1?'a bot.':n===2?'two bots.':'three bots.'):' You play alone.'
     this.text('modeInfo',(this.mode==='gunGame'?'Scout bots only. Three knockdowns per weapon. Finish with one knife strike.':
       this.mode==='football'?'Dribble into range, face the other goal and tap Kick. Pass targets the nearest teammate. Ties go to sudden death.':
-      competitive(this.mode)?fresh[this.mode]??goal+' '+action:help+(this.shared?.room && this.mode!=='free'?' '+team:''))+(offers[this.mode]?' Grab the power-ups.':'')+alone)
+      competitive(this.mode)?fresh[this.mode]??goal+' '+action:help+(this.shared?.room && this.mode!=='free'?' '+team:''))+(offers[this.mode] && this.rules.boons?' Grab the power-ups.':'')+alone)
     this.text('startRound',guest?'Back to game':this.sameGame()?'Resume':this.mode==='free'?'Play free roam':this.shared?.room?'Ready up':this.round?'Start new round':'Start')
+  }
+  // The rules the host can choose, as far as they matter in this game.
+  private house(guest:boolean){
+    const rules=guest && this.round?this.round.rules:fit(this.rules,this.mode),bots=competitive(this.mode) && (guest?!!this.round?.arena.bots:this.crowd.length>0)
+    this.show('levels',foes(this.mode) || bots)
+    this.text('levelLabel',bots?'Bots':this.mode==='survival'?'Zombies':this.mode==='siege'?'Bugs':'Lava')
+    for(const b of this.all('level')??[]){
+      const n=Number(b.dataset.level)
+      b.setAttribute('aria-pressed',String(n===rules.level))
+      b.hidden=n===match && !matches(this.mode)
+      ;(b as HTMLButtonElement).disabled=guest
+    }
+    let any=false
+    for(const b of this.all('rule')??[]){
+      const k=b.dataset.rule as 'boons'|'finish'|'front'
+      b.setAttribute('aria-pressed',String(rules[k]))
+      b.hidden=!applies(k,this.mode)
+      any||=!b.hidden
+      ;(b as HTMLButtonElement).disabled=guest
+    }
+    this.show('rules',any)
   }
   private start(retry:boolean){
     this.stop()
@@ -679,6 +728,7 @@ export class PlayMenu {
     this.round=r
     this.revision++
     r.seat=0
+    r.rules=fit(this.rules,this.mode)
     r.start(this.mode,this.ride,this.limit,this.rounds)
     if(r.pvp && !this.shared?.guest){
       r.arena.practice=!this.shared?.room
@@ -746,13 +796,14 @@ export class PlayMenu {
       r.mode==='gunGame'?r.arena.name(r.arena.scores.indexOf(16))+(r.arena.practice && r.arena.scores[0]===16?' win':' wins'):r.timed?'Time’s up':r.armed?'Overrun':'Wrecked')
     const score=r.points+(r.points===1?' point':' points')
     const alone=!r.pvp && !this.shared?.room,value=r.mode==='siege'?r.siege.wave*1e4+Math.min(9999,r.siege.kills):r.mode==='survival'?r.horde.wave*1e5+Math.min(99999,r.points):r.points
-    const best=alone && !resigned && value>0?record([r.mode==='survival'?'horde':r.mode,r.ride,r.timed?r.limit:0].join(),value):undefined
+    const best=alone && !resigned && value>0?record([r.mode==='survival'?'horde':r.mode,r.ride,r.timed?r.limit:0,...foes(r.mode) && r.rules.level!==medium?[levels[r.rules.level]]:[]].join(),value):undefined
     this.show('roundBest',!!best && (best.fresh || best.old>0))
     if(best)this.text('roundBest',best.fresh?best.old?'New best':'First result':'Best · '+(r.mode==='siege'?best.old<1e4?'wave '+Math.floor(best.old/100):'wave '+Math.floor(best.old/1e4)+', '+best.old%1e4+' bugs':r.mode==='survival'?'wave '+Math.floor(best.old/1e5)+', '+best.old%1e5+' points':best.old))
     this.el('roundBest').classList.toggle('fresh',!!best?.fresh)
     this.sound?.play(r.mode==='siege'?r.siege.won?'goal':'over':r.finished && r.timed && !r.teams?'goal':'over')
     this.text('roundSummary',r.teams?'Blue '+r.field.wins[0]+' – '+r.field.wins[1]+' Red · Best of '+r.field.bestOf:r.mode==='lava'?'Wave '+r.lava.wave+' · '+score+' · '+r.lava.coinsTaken+' gold':r.pvp?'':r.mode==='siege'?'Wave '+r.siege.wave+' · '+r.siege.kills+' bugs':r.timed?score+' in '+clock(Math.floor(r.elapsed)):
       'Wave '+r.horde.wave+' · '+score+' in '+clock(Math.floor(r.elapsed)))
+    if(foes(r.mode) && r.rules.level!==medium)this.text('roundSummary',this.el('roundSummary').textContent+' · '+(r.rules.level<medium?'Easy':'Hard'))
     this.ranks(r)
     this.open('roundResult','switchRide','retryRound')
   }

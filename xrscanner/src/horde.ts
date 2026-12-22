@@ -262,9 +262,11 @@ export class Horde {
   get haste(){return .78**this.perks.rapid}
   // Hearts to begin with. A tank can't get out of the way and takes more.
   base=3
+  // How strong they are, from the rules.
+  tough=1
   get most(){return this.base+this.perks.heart}
   // They get impatient when a wave takes long.
-  pace(seconds:number){return Math.min(.57,.2+.022*this.wave+.004*seconds)}
+  pace(seconds:number){return Math.min(.57,(.2+.022*this.wave+.004*seconds)*this.tough**.5)}
   // Who comes in this wave. Every fifth one brings a boss.
   plan(wave:number,players:number,wheels:boolean,jumps=true){
     const list=wheels?wrecks:zombies,known=list.map((k,i)=>({...k,i})).filter(k=>k.share && k.from<=wave)
@@ -312,7 +314,7 @@ export class Horde {
   hits(kind:number,players:number,wheels=false){
     const k=(wheels?wrecks:zombies)[kind],big=wheels?kind===king:isBoss(kind)
     // Rewards pile up, so everyone gets tougher after a while.
-    const tough=1+.09*Math.max(0,this.wave-7)
+    const tough=(1+.09*Math.max(0,this.wave-7))*(k.hp>2?this.tough:1)
     return Math.round(10*k.hp*tough*(big?1+.5*(players-1):1))/10
   }
   // Three rewards that make sense for this ride right now.

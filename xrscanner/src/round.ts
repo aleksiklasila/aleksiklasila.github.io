@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {Ground,type World} from './ground.ts'
-import {rideNames,type Ride} from './chassis.ts'
+import {rideNames,rides,type Ride} from './chassis.ts'
 import {colors} from './avatar.ts'
 import {Trails} from './trails.ts'
 import {Turf} from './turf.ts'
@@ -13,6 +13,7 @@ import {Royale,damage as sting} from './royale.ts'
 import {Railway} from './railway.ts'
 import {gapFloor,terrain} from './terrain.ts'
 import {cannon,checkpoint,crate,crates,guns,ladder,sparks,specials,tracer} from './pieces.ts'
+import {pack as packRules,standard,tough,unpack as unpackRules} from './rules.ts'
 import {Boons,ammo as refill,box,freeze,nuke,offers,power,shield,speed as dash} from './boons.ts'
 import {Label,type Vitals} from './status.ts'
 import * as horde from './horde.ts'
@@ -69,7 +70,7 @@ export function validRound(d:Int16Array){
     d[3]<0 || d[4]<0 || d[4]>99 || d[5]<0 || d[6]<0 || d[6]>(modes[d[0]]==='survival'?8:3) || d[7]<0 ||
     !guns[d[8]] || !guns[d[9]] || d[10]<0 || d[10]>15 || d[11]<0 || d[11]>15 || d[12]<0 || d[12]>15 ||
     d[18]<0 || d[18]>15 || !guns[d[19]] || ![1,3,5].includes(d[21]) || d[22]<1 || d[22]>d[21] ||
-    d[27]<-1 || d[27]>3 || d[28]<-1 || d[28]>3 || d[30]<-1 || d[30]>1 || d[botsAt]<0 || d[botsAt]>15)return false
+    d[27]<-1 || d[27]>3 || d[28]<-1 || d[28]>3 || d[30]<-1 || d[30]>1 || d[botsAt]<0 || d[botsAt]>511)return false
   for(let i=14;i<18;i++)if(d[i]<0)return false
   for(let i=arsenalAt;i<labAt;i++)if(d[i]<0)return false
   for(let i=header;i<end;i+=5)if(d[i]<0 || d[i]>=pieceCount || i>header && d[i]<=d[i-5])return false
@@ -173,15 +174,18 @@ export class Round {
   railway=new Railway(colors)
   party=new Party(this.rally)
   royale=new Royale()
+  // Set before the start. Guests get them from the host.
+  rules={...standard}
   // The track in use, if this is a race with obstacles.
   get course(){return this.mode==='rally' || this.mode==='party' && this.party.racing?this.rally:undefined}
   // Everyone stands at the start and waits for the lights.
   get lineup():((id:number)=>{at:T.Vector3,yaw:number})|undefined{
-    // In a race whoever has the fewest points starts in front. A new track
-    // decides between equals, in the same way on every phone.
+    // In a race whoever has the fewest points starts in front, unless the
+    // rules leave it to chance. A new track decides between equals, in the
+    // same way on every phone.
     const place=(id:number)=>{
       const {x,z}=this.rally.start.position,lot=Math.abs(Math.round(x*100)+Math.round(z*100)),{scores,joined}=this.arena
-      const key=(i:number)=>4*scores[i]+(i+lot)%4
+      const key=(i:number)=>(this.rules.front?4*scores[i]:0)+(i+lot+this.rally.heat)%4
       return [0,1,2,3].filter(i=>i!==id && joined&(1<<i) && key(i)<key(id)).length
     }
     return this.mode==='rally' && this.rally.stage==='ready'?id=>this.rally.grid(place(id)):
@@ -289,6 +293,7 @@ export class Round {
     this.mode=mode
     this.ride=garage[mode].includes(ride)?ride:garage[mode][0]
     this.limit=limit
+    this.horde.tough=this.siege.tough=this.lava.tough=tough(this.rules)
     this.arena=new Arena()
     this.arena.teams=teamMode(mode)
     this.arena.guard=id=>{
@@ -302,7 +307,7 @@ export class Round {
     this.rally.heats=bestOf
     this.gear.reset()
     this.streak=this.streakUntil=0
-    this.rings=this.traceGun=this.traceUntil=this.rush.left=0
+    this.rings=this.traceGun=this.traceUntil=this.rush.left=this.far=0
     this.drift.setScalar(0)
     this.target.scale.setScalar(1)
     this.elapsed=this.points=this.safeUntil=this.noticeUntil=0
@@ -354,7 +359,7 @@ export class Round {
       Math.floor((this.elapsed%1)*100),this.points,this.health,this.ammo,this.gun,this.nextGun,flags,
       this.arena.joined,this.arena.down,Number(this.started),...this.arena.scores,
       this.arena.red,this.traceGun,this.rings,...this.field.snapshot(),...this.gear.snapshot(this.elapsed),
-      ...this.arsenal.snapshot(this.elapsed),...this.stunts.snapshot(),...this.siege.snapshot(this.elapsed),...this.lab(),...this.boons.snapshot(this.elapsed),0,this.arena.bots]
+      ...this.arsenal.snapshot(this.elapsed),...this.stunts.snapshot(),...this.siege.snapshot(this.elapsed),...this.lab(),...this.boons.snapshot(this.elapsed),0,this.arena.bots|packRules(this.rules)<<4]
     this.pieces.forEach((o,i)=>{
       if(!o.visible)return
       if(this.coded.has(o)){d.push(i,...coords(o.position),pack(o as Toy));return}
@@ -383,6 +388,7 @@ export class Round {
     const d=Int16Array.from(saved.slice(0,header))
     if(d.length===header)d[noteAt]=0
     if(!validRound(d) || d[10]&2)return false
+    this.rules=unpackRules(d[botsAt]>>4)
     this.start(modes[d[0]],rideNames[d[1]],d[2],d[21])
     d[10]=d[12]=d[13]=0
     const plan=d.slice(labAt,noteAt),heat=d[labAt]>>3,show=d[labAt]>>7,drop=(d[labAt]>>3)&15
@@ -426,7 +432,8 @@ export class Round {
     this.held=!!(d[10]&3)
     this.arena.joined=d[11];this.arena.down=d[12];this.started=!!d[13]
     this.arena.scores=Array.from(d.subarray(14,18))
-    this.arena.bots=d[botsAt]
+    this.arena.bots=d[botsAt]&15
+    this.rules=unpackRules(d[botsAt]>>4)
     this.arena.red=d[18];this.traceGun=d[19];this.rings=d[20]
     this.field.present(d.subarray(21,35))
     for(const o of this.guestTargets.keys())if(!o.visible)this.guestTargets.delete(o)
@@ -501,7 +508,7 @@ export class Round {
   get pvp(){return competitive(this.mode)}
   // The end counts double, so nobody has won before it. Everything does,
   // except area and what is paid out as a whole.
-  get frenzy(){return this.pvp && this.timed && !this.teams && this.mode!=='paint' && this.mode!=='train' && this.limit>30 && this.elapsed>this.limit-30}
+  get frenzy(){return this.rules.finish && this.pvp && this.timed && !this.teams && this.mode!=='paint' && this.mode!=='train' && this.limit>30 && this.elapsed>this.limit-30}
   get teams(){return teamMode(this.mode)}
   get football(){return this.mode==='football'}
   get finished(){
@@ -622,7 +629,9 @@ export class Round {
     return this.mode==='gunGame'?ladder[Math.min(5,Math.floor(this.arena.scores[id]/3))]:this.equipped?this.special[id].ammo?this.special[id].gun:this.arsenal.gun(id):this.arms[this.mode==='survival'?id:0].gun
   }
   get bonus(){return this.rings%5===4}
-  // Now and then a few rings against the clock, a bit faster than so far.
+  // Now and then a few rings against the clock. The time comes from how far
+  // apart they are and how fast the ride is, not from how well it goes.
+  private far=0
   private rush={left:0,until:0}
   private hurry(){
     const {rush}=this,n=this.rings+1
@@ -632,7 +641,7 @@ export class Round {
       else{this.points+=10;return ' · Rush done! +10'}
     }
     if(n%12 || this.limit-this.elapsed<15)return ''
-    const seconds=Math.ceil(this.elapsed/n*4.5)
+    const seconds=Math.ceil(5*(this.far/n/rides[this.ride].pace[1]+.35))
     this.rush={left:5,until:this.elapsed+seconds}
     return ' · Rush! 5 rings in '+seconds+' s'
   }
@@ -825,7 +834,7 @@ export class Round {
       }
       if(!this.target.visible && time>=this.nextSpawn){
         const from=party.length && winner?this.trail.at(-1)!:base
-        if(this.place(this.target,from,map,cell,true)){this.placedAt=time;this.settle(map,cell,from)}
+        if(this.place(this.target,from,map,cell,true)){this.placedAt=time;this.far+=from.distanceTo(this.target.position);this.settle(map,cell,from)}
         this.nextSpawn=time+350
       }
       this.blocked=!this.target.visible
@@ -836,7 +845,7 @@ export class Round {
       this.survive(time,Math.min(seconds,.08),player,base,map,cell,motion,party)
     }
     if(this.mode==='survival')this.arena.players=[{id:0,position:player,motion},...party]
-    if(this.started && (offers[this.mode] || this.mode==='survival') && !this.field.waiting && !this.field.breakUntil){
+    if(this.started && (offers[this.mode] && this.rules.boons || this.mode==='survival') && !this.field.waiting && !this.field.breakUntil){
       const got=this.boons.update(this.elapsed,this.mode,this.arena.players,id=>this.arena.stunned(id),(o,near)=>this.place(o,near,map,cell,true))
       if(got)this.unpack(got.id,got.kind)
     }
@@ -1217,7 +1226,7 @@ export class Round {
         this.started=true
         this.blocked=false
         this.enlist(i,h.queue.shift()!)
-        this.nextSpawn=time+Math.max(750,2700-170*h.wave)/(1+.35*party.length)
+        this.nextSpawn=time+Math.max(750,2700-170*h.wave)/(1+.35*party.length)/h.tough
       }else{
         this.blocked=!this.started
         this.nextSpawn=time+400

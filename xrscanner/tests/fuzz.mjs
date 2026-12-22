@@ -45,6 +45,8 @@ export function panelFor(){
     '[data-choice]':rideNames.map(choice=>node({choice})),
     '[data-mode]':modes.map(mode=>node({mode})),
     '[data-tab]':['free','action','race','party'].map(tab=>node({tab})),
+    '[data-level]':['0','1','2','3'].map(level=>node({level})),
+    '[data-rule]':['boons','finish','front'].map(rule=>node({rule})),
     '[data-limit]':['30','60','120','240'].map(limit=>node({limit})),
     '[data-series]':['1','3','5'].map(series=>node({series}))
   }
@@ -215,7 +217,7 @@ export async function fuzz(seed,{seconds=70,trace=false,corrupt=0,count=2+seed%3
       else if(p.room?.host && r<.965){
         const mode=pick(modes)
         p.menu()
-        p.choose('choice',pick(rideNames));p.choose('mode',mode);p.choose('limit',pick(['30','60']));p.choose('series',pick(['1','3']));if(random()<.6)p.click('seat'+(1+Math.floor(random()*3)))
+        p.choose('choice',pick(rideNames));p.choose('mode',mode);p.choose('limit',pick(['30','60']));p.choose('series',pick(['1','3']));p.choose('level',pick(['0','1','2','3']));if(random()<.3)p.choose('rule',pick(['boons','finish','front']));if(random()<.6)p.click('seat'+(1+Math.floor(random()*3)))
         p.click('startRound')
         note(p.name+' starts '+mode+' rev '+p.net.revision)
       }else if(r<.98 && p.play.ended)p.click(pick(['retryRound','changeRound','nextRound']))

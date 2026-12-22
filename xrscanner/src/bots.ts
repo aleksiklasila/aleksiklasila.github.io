@@ -1,4 +1,5 @@
 import {offers,speed} from './boons.ts'
+import {fit,match,medium} from './rules.ts'
 import {Group,MathUtils,Quaternion,Ray,Vector3} from 'three'
 import {Avatar,colors} from './avatar.ts'
 import {Chassis,type Ride} from './chassis.ts'
@@ -43,6 +44,7 @@ class Bot {
   floor=0
   aimError=0
   form=0
+  far=9
   aim=new Vector3()
   turret=new Quaternion()
   wish?:Vector3
@@ -134,7 +136,7 @@ export class Bots {
     if(!soon){b.sized=-1;return}
     if(b.sized===1)return
     b.sized=1
-    if(Math.random()>.015+.003*(r.elapsed-party.began)){b.rise=2.5;b.up=true}
+    if(Math.random()>(.015+.003*(r.elapsed-party.began))*(1-.8*b.form)){b.rise=2.5;b.up=true}
   }
   // Pick somewhere to go, and someone to attack on the way.
   private plan(b:Bot,r:Round){
@@ -225,7 +227,7 @@ export class Bots {
   // Something to pick up on the way, unless there is a fight or a flag to
   // bring home. Not everyone cares every time.
   private detour(b:Bot,r:Round){
-    if(!offers[r.mode] || r.football || r.field.owners.includes(b.id) || Math.sin(this.time*.35+b.id*2.1)<-.35)return
+    if(!offers[r.mode] || !r.rules.boons || r.football || r.field.owners.includes(b.id) || Math.sin(this.time*.35+b.id*2.1)<-.35)return
     const p=b.pose.position,o=r.boons.orbs.filter(o=>o.visible).sort((a,c)=>a.position.distanceToSquared(p)-c.position.distanceToSquared(p))[0]
     return o && o.position.distanceTo(p)<1.2?o.position:undefined
   }
@@ -245,11 +247,15 @@ export class Bots {
     ray.direction.set(x,0,z)
     return !terrain(ray,map,cell,.3,0)
   }
-  // How hard a bot tries, from -1 to 1. It follows the score, so that the
-  // people it plays with always have someone close by.
+  // How hard a bot tries, from -1 to 1. Either the rules say so, or it
+  // follows the score, so that people always have someone close by.
   private form(id:number,r:Round){
-    const {arena}=r,people=arena.players.filter(p=>!(arena.bots>>p.id&1))
-    if(!people.length || r.mode==='royale' || r.mode==='party')return 0
+    const {arena}=r,people=arena.players.filter(p=>!(arena.bots>>p.id&1)),{level}=fit(r.rules,r.mode)
+    // The level is about the opponents. A bot on the side of the people stays
+    // in the middle, or it would cancel out.
+    const ally=r.teams && people.length>0 && people.every(p=>arena.team(p.id)===arena.team(id))
+    if(level!==match)return [0,-.6,.4,1][ally?medium:level]
+    if(!people.length)return 0
     if(r.teams){
       const side=arena.team(people[0].id),mine=arena.team(id),{score}=r.field
       if(people.some(p=>arena.team(p.id)!==side))return 0
@@ -294,7 +300,7 @@ export class Bots {
       if(ahead<0 || ahead>.36 || Math.abs(dx*z-dz*x)>reach)continue
       if(b.sized===i)return
       b.sized=i
-      if(Math.random()<.5){b.rise=2.5;b.up=true}
+      if(Math.random()<.5+.4*b.form){b.rise=2.5;b.up=true}
       return
     }
     b.sized=-1
@@ -412,7 +418,7 @@ export class Bots {
               }
             }else if(now>=b.nextShot && Math.abs(wrap(face-pose.yaw))<.1){
               r.act('fire',p,pose.yaw,b.id)
-              b.nextShot=now+(r.mode!=='royale'?Math.max(gun.cooldown,.9)+Math.random()*1.1*(1-.7*b.form):gun.cooldown<.2 && Math.random()>.14?gun.cooldown*1.2:Math.max(gun.cooldown,.5)+.8*Math.random())
+              b.nextShot=now+(r.mode!=='royale'?Math.max(gun.cooldown,.9)+Math.random()*1.1*(1-.7*b.form):gun.cooldown<.2 && Math.random()>.14?gun.cooldown*1.2:Math.max(gun.cooldown,.5)+.8*Math.random()*(1-.7*b.form))
               b.aimError=(Math.random()-.5)*(gun.angle+.22)*(1-.6*b.form)
             }
           }
@@ -420,11 +426,14 @@ export class Bots {
         if(plan.kick && now>=b.nextShot && r.field.ball.position.distanceTo(p)<.33){
           const aim=Math.atan2(p.x-plan.kick.x,p.z-plan.kick.z)
           if(Math.abs(wrap(aim-pose.yaw))<.6){
-            r.act('fire',p,aim+(Math.random()-.5)*.7,b.id)
-            b.nextShot=now+1.3+Math.random()*.8
+            r.act('fire',p,aim+(Math.random()-.5)*.7*(1-.6*b.form),b.id)
+            b.nextShot=now+1.3+Math.random()*.8*(1-.7*b.form)
           }
         }
-        if(!armed && plan.attack && rival && b.backing<=0 && rival.position.distanceTo(p)<.27)b.backing=.75
+        // Back off for another run at someone in front. In a race there are
+        // rings to get instead.
+        if(!armed && r.mode!=='race' && plan.attack && rival && b.backing<=0 && rival.position.distanceTo(p)<.27 &&
+          (p.x-rival.position.x)*Math.sin(pose.yaw)+(p.z-rival.position.z)*Math.cos(pose.yaw)>0)b.backing=.75
         // Something in a gap that is too narrow to go around: over it.
         if(r.course && now>b.lapAt+1.6){
           if(b.lap.distanceTo(p)<.3 && d>.3 && wish!==undefined && !b.up){
@@ -447,6 +456,7 @@ export class Bots {
         b.speed=free===undefined?0:pace[pose.ride]*(1+(b.form>0?.5:.35)*b.form)*(r.mode==='party' && r.party.live && r.party.holder===b.id?1.5:1)
         if(r.boons.has(b.id,speed,r.elapsed))b.speed*=1.35
         if(free!==undefined)b.heading=free
+        b.far=r.mode==='tron' || r.mode==='train' || !plan?9:Math.hypot(plan.goal.x-p.x,plan.goal.z-p.z)
       }
       if(pose.ride==='tank')pose.pivot.slerp(b.turret.setFromAxisAngle(up,wrap((face??pose.yaw)-pose.yaw)),1-Math.exp(-5*dt))
       b.backing=Math.max(0,b.backing-dt)
@@ -468,9 +478,11 @@ export class Bots {
         if(pose.ride==='bike')pose.roll=MathUtils.damp(pose.roll,MathUtils.clamp(turn/Math.max(dt,.001)*.16,-.5,.5),9,dt)
         const rival=plan?.rival,ram=pose.ride==='crawler' && !!rival && Math.abs(off)<.25 && rival.position.distanceTo(p)<.75 && Math.sin(now*.7+b.id*2.4)>.35
         // In a race they boost on the straights, once someone gets away.
-        const charge=ram || r.mode==='race' && b.form>.1 && Math.abs(off)<.3
+        const charge=ram || r.mode==='race' && b.form>.25 && Math.abs(off)<.3
         pose.motion.boost=charge
-        const speed=down?0:(feel?.drag?.4:1)*(b.backing>0?-.5:b.speed*(charge?1.75:Math.max(.35,Math.cos(off))))
+        // No faster than the turn to the goal allows, or it circles around it.
+        const most=(pose.ride==='bike'?3.6:2.6)*b.far/(2*Math.max(.05,Math.abs(off)<Math.PI/2?Math.abs(Math.sin(off)):1))
+        const speed=down?0:(feel?.drag?.4:1)*(b.backing>0?-.5:Math.max(.15,Math.min(most,b.speed*(charge?1.75:Math.max(.35,Math.cos(off))))))
         v.x+=(-Math.sin(pose.yaw)*speed-v.x)*rate
         v.z+=(-Math.cos(pose.yaw)*speed-v.z)*rate
       }

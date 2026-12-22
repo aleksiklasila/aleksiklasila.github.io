@@ -1026,8 +1026,19 @@ export class TrailDrive {
       if(s>.05 && !surface(map,cell,this.anchor.x+.12*v.x/s,this.rideY,this.anchor.z+.12*v.z/s,.05,2.6))v.setScalar(0)
       else if(dy<0)this.landingY=surface(map,cell,this.anchor.x,this.rideY,this.anchor.z,.05,2.6)?.y ?? this.landingY
     }else if(!exact && map instanceof Ground && this.rope.phase!=='reel')this.explored.limit(map,this.anchor,this.yaw,this.chassis.velocity)
+    const {x:fromX,z:fromZ}=this.anchor
     this.chassis.move(this.anchor,this.yaw,turn,root.position.y,this.rideY+dy+clearance,dt,map)
     this.yaw+=turn
+    // In the air just below an edge, a round body slips past it and into
+    // the furniture. It gets hold of the edge instead.
+    if(this.airborne && map instanceof Ground && !exact){
+      const {height,radius}=rides[kind],{x,z}=this.anchor,low=this.rideY+radius/3,high=this.rideY+height+radius
+      const top=map.height(x,z,low,high)
+      if(top!==undefined && map.height(fromX,fromZ,low,high)===undefined && map.height(x,z,this.landingY-radius,low)===undefined){
+        this.rideY=this.landingY=top
+        this.verticalSpeed=0
+      }
+    }
     const v=this.chassis.velocity
     const {tire}=rides[kind]
     if(wheels.length)this.angle+=(Math.sin(this.yaw)*v.x+Math.cos(this.yaw)*v.z)*dt/tire
@@ -1118,11 +1129,12 @@ export class TrailDrive {
   }
   private airControl(roll:number,flip:number,dt:number){
     // Torque builds angular speed, and opposite input actively brakes it.
-    // With the stick released the ride rights itself. Going by where it is
+    // With the stick released the ride rights itself, unless the player
+    // turned the help off. Going by where it is
     // about to be, letting go near halfway completes the flip.
     const {spin,spinAxis,delta}=this,q=this.car.pivot.quaternion
     spinAxis.copy(spin)
-    if(!roll && !flip){
+    if(!roll && !flip && this.play.assist){
       const s=Math.hypot(q.x,q.y,q.z),w=q.w-.05*(q.x*spin.x+q.y*spin.y+q.z*spin.z),way=w<0?-1:1
       const back=s>1e-4?-way*Math.min(13.5,18*Math.atan2(s,q.w*way))/s:0
       spin.lerp(this.level.set(q.x,q.y,q.z).multiplyScalar(back),1-Math.exp(-14*dt))
