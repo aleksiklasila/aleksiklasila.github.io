@@ -1,18 +1,90 @@
-import type {Scene,Vector3} from 'three'
+import {colors} from './avatar.ts'
+import {Group,Vector3,type Scene} from 'three'
 import type {World} from './ground.ts'
-import type {Ride} from './chassis.ts'
-import {Round,competitive,modes,teamMode,validRound,type Mode} from './round.ts'
-import {teamNames} from './field.ts'
+import {rideNames,type Ride} from './chassis.ts'
+import {Round,competitive,garage,modes,surface,teamMode,validRound,type Mode} from './round.ts'
+import {teamColors,teamNames} from './field.ts'
 import type {Action} from './gear.ts'
 import {inverse,project} from './alignment.ts'
-import {guns} from './pieces.ts'
+import {cannon,guns} from './pieces.ts'
 import type {Motion} from './derby.ts'
 import {Multiplayer} from './multiplayer.ts'
+import {Bots} from './bots.ts'
+import type {Rescue} from './rescue.ts'
+import {saveRoom,type Saved} from './room.ts'
+import {Arsenal} from './arsenal.ts'
+import {health,waves,type Offer} from './siege.ts'
+import {towerKinds} from './toys.ts'
+import {obstacles} from './obstacles.ts'
+import {boons,offers,power,speed} from './boons.ts'
+import type {Load,Vitals} from './status.ts'
+import {wares} from './horde.ts'
+import {chance,club,dash,games,gold,potato} from './party.ts'
+import {Site} from './site.ts'
+import type {Spot} from './rally.ts'
+import {scoop,worth} from './railway.ts'
+import type {Solid} from './solids.ts'
+import type {Rope} from './rope.ts'
+import type {Sound} from './sound.ts'
 
 function clock(seconds:number){
   return Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')
 }
-const titles={free:'Free roam',trial:'Team time trial',survival:'Zombie survival',race:'PvP time trial',deathmatch:'Deathmatch',flag:'Capture the flag',football:'Football',gunGame:'Gun game'}
+const titles={free:'Free roam',trial:'Team time trial',survival:'Zombie survival',race:'PvP time trial',deathmatch:'Deathmatch',flag:'Capture the flag',football:'Football',gunGame:'Gun game',stunt:'Stunt show',siege:'Tower defence',
+  tron:'Light trails',tanks:'Tank battle',paint:'Paint the floor',lava:'The floor is lava',
+  rally:'Obstacle rally',train:'Steam trains',party:'Party mix',royale:'Last one standing'}
+const up=new Vector3(0,1,0)
+// How the menu sorts the games. The first one of each is the suggestion.
+type Tab='free'|'action'|'race'|'party'
+const tabs:Record<Tab,Mode[]>={free:['free'],action:['royale','survival','siege','deathmatch','gunGame','flag','tanks'],
+  race:['rally','trial','race','tron','train'],party:['party','football','paint','lava','stunt']}
+const tabOf=(mode:Mode)=>(Object.keys(tabs) as Tab[]).find(t=>tabs[t].includes(mode))!
+// Played over a number of races or shows.
+const counted=(mode:Mode)=>mode==='rally' || mode==='party' || mode==='royale'
+const names:Record<Ride,string>={crawler:'Rock crawler',robot:'Scout bot',bike:'Light bike',tank:'Tank',train:'Steam engine'}
+const traits:Record<Ride,string>={crawler:'Big tires, climbs steep slopes and does tricks.',robot:'Walks where you push the stick and carries the guns.',
+  bike:'Fast and low. Leans into turns, flips off ramps.',tank:'Turns on the spot. The turret aims where the phone points.',
+  train:'A little steam engine. Wide turns, steady pull.'}
+const area=(cells:number)=>(cells/100).toFixed(1)+' m²'
+
+const toolIcons:Record<string,string>={
+  Rope:'M4 20c5 0 4-6 8-7s3-6 8-6M15 3l5 4-5 4',
+  'Let go':'M5 5l14 14m0-14L5 19',
+  Ramp:'M3 19h18V7zM21 7v12M13 12v7',
+  Brick:'M3 10h18v9H3zM6 10V7h4v3m4 0V7h4v3',
+  Clear:'M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13',
+  Wall:'M3 6h18v6H3zM3 12h18v6H3zM12 6v6M8 12v6m8-6v6',
+  Splash:'M12 3q6 8 6 12a6 6 0 0 1-12 0q0-4 6-12z',
+  Trap:'M4 15l4-7 4 7 4-7 4 7M3 19h18',
+  Bomb:'M12 9a6 6 0 1 0 .1 0M12 9V5h5l2 3',
+  'Jump out':'M3 11a9 8 0 0 1 18 0zM3 11l9 9 9-9M12 11v9',
+  Grenade:'M12 9a6 6 0 1 0 .1 0M12 9V5h5l2 3',
+  Swap:'M4 8h14l-4-4M20 16H6l4 4',
+  Turret:'M5 20h14l-2-6H7zM9 14V9h6v5M12 9V3',
+  Build:'M3 10h18v9H3zM6 10V7h4v3m4 0V7h4v3',
+  Repair:'M12 21C5 15 3 12 3 8.5a4.5 4.5 0 0 1 9-1 4.5 4.5 0 0 1 9 1C21 12 19 15 12 21M12 9v6M9 12h6',
+  Upgrade:'M12 20V6m-7 7 7-7 7 7M5 3h14',
+  'Top level':'m12 3 3 6 6 1-4.5 4 1 7-5.5-3-5.5 3 1-7-4.5-4 6-1z',
+  Blaster:'M12 3v5m0 8v5M3 12h5m8 0h5M12 9a3 3 0 1 0 .1 0',
+  Mortar:'M4 20h16M7 20l3-9 5 2-2 7M12 6c2-4 6-4 8 0',
+  Frost:'M12 2v20M3.5 7l17 10M20.5 7l-17 10',
+  'Start wave':'M6 4l13 8-13 8z',
+  Place:'M12 3v11m-5-5 5 5 5-5M4 19h16',
+  Turn:'M19 12a7 7 0 1 1-2-5m0-4v5h-5',
+  Shake:'M5 8h14v5H5zM3 17l2-1m14 0 2 1M8 17v3m8-3v3M4 4l2 1m14-1-2 1',
+  Skip:'M5 5l8 7-8 7zM18 5v14',
+  Horn:'M3 10v4h4l8 5V5l-8 5zM18 9q2 3 0 6M21 6q4 6 0 12',
+  Pass:'M3 12h14m-5-5 5 5-5 5M20 5v14'
+}
+// Best results on this phone, per game, ride and length.
+const recordKey='xr-play-best'
+function record(key:string,score:number){
+  try{
+    const all=JSON.parse(localStorage.getItem(recordKey)??'{}') as Record<string,number>,old=all[key]??0
+    if(score>old)localStorage.setItem(recordKey,JSON.stringify({...all,[key]:score}))
+    return {old,fresh:score>old}
+  }catch{return {old:0,fresh:false}}
+}
 
 // A selection is a draft until Start. Closing the menu resumes the current
 // game without moving the player, spending ammo or resetting the clock.
@@ -22,6 +94,29 @@ export class PlayMenu {
   private mode:Mode='free'
   private limit=60
   private bestOf=1
+  private heats=5
+  private drops=3
+  private get rounds(){return this.mode==='royale'?this.drops:counted(this.mode)?this.heats:this.bestOf}
+  private set rounds(n:number){if(this.mode==='royale')this.drops=n;else if(counted(this.mode))this.heats=n;else this.bestOf=n}
+  // What the reticle offers in the building phase of a rally.
+  private plop?:Spot
+  // The game last looked at in each part of the menu.
+  private recent:Partial<Record<Tab,Mode>>={}
+  private bots?:Bots
+  // The seats bots sit in: alone, and in a room with others.
+  private benches={alone:new Set([1,2]),room:new Set<number>()}
+  private get bench(){return this.shared?.room?this.benches.room:this.benches.alone}
+  // Two against two takes all four, also alone.
+  private picked=false
+  private get crowd(){
+    const room=this.shared?.room,taken=this.shared?.others.map(p=>p.id)??[]
+    // A plane needs passengers. Three bots, until someone changes it.
+    const full=!room && this.mode==='royale' && !this.picked
+    return [1,2,3].filter(i=>!taken.includes(i) && (this.bench.has(i) || full || !room && teamMode(this.mode)))
+  }
+  private asking=-1
+  private nextList=0
+  private last=0
   private panel:HTMLElement
   private elements=new Map<string,HTMLElement>()
   private scene:Scene
@@ -35,6 +130,12 @@ export class PlayMenu {
   private release:()=>void
   private select:(ride:Ride)=>void
   private restart:()=>void
+  private sound?:Sound
+  // Bricks and ramps to play with alone in free roam.
+  private sandbox?:Arsenal
+  private sandboxRoot?:Group
+  private placed=0
+  private offer?:Offer
   private el=(id:string)=>{
     let node=this.elements.get(id)
     if(!node){
@@ -52,29 +153,49 @@ export class PlayMenu {
     const el=this.el(id)
     if(el.hidden!==!visible)el.hidden=!visible
   }
-  constructor(panel:HTMLElement,scene:Scene,release:()=>void,select:(ride:Ride)=>void,restart:()=>void){
+  constructor(panel:HTMLElement,scene:Scene,release:()=>void,select:(ride:Ride)=>void,restart:()=>void,sound?:Sound){
     this.panel=panel
     this.scene=scene
     this.release=release
     this.select=select
     this.restart=restart
+    this.sound=sound
+    this.showSound()
+    this.el('driveSound').onclick=()=>{
+      this.sound?.toggle()
+      this.showSound()
+      this.sound?.play('score')
+    }
     this.el('switchRide').onclick=()=>{
       this.chosen=this.ride
       this.mode=this.round?.mode??'free'
       this.limit=this.round?.limit??this.limit
-      this.bestOf=this.round?.field.bestOf??this.bestOf
+      this.rounds=this.round?.field.bestOf??this.rounds
       this.menu()
     }
     this.el('driveSettings').onclick=()=>this.open('driveMenu','driveSettings','closeDriveMenu')
     this.el('hostRoom').onclick=()=>{
       if(this.el('multiplayer').hidden || !this.shared || this.shared.room)return
+      this.show('resumePanel',false)
       this.shared.start()
+      // Real players take the seats of the bots.
+      if(this.round?.arena.practice){this.stop();this.mode='free'}
       if(this.round)this.shared.prepare(true)
       this.options()
     }
+    this.el('resumeRoom').onclick=()=>{
+      const saved=this.shared?.saved
+      // It may have expired while the panel was open.
+      this.show('resumePanel',false)
+      if(saved){this.stop();this.resume(saved)}
+    }
+    this.el('forgetRoom').onclick=()=>{
+      saveRoom()
+      this.show('resumePanel',false)
+    }
     const leave=()=>{
       const guest=this.shared?.guest
-      this.shared?.leave()
+      this.shared?.leave(true)
       if(guest || this.round?.pvp){this.stop();this.mode='free';this.chosen=this.ride;this.menu()}
       else{
         if(competitive(this.mode))this.mode='free'
@@ -84,17 +205,33 @@ export class PlayMenu {
     this.el('leaveRoom').onclick=leave
     for(const button of this.all('choice'))button.onclick=()=>{
       this.chosen=button.dataset.choice as Ride
+      if(!garage[this.mode].includes(this.chosen))this.mode='free'
       this.options()
     }
     for(const button of this.all('mode'))button.onclick=()=>{
       this.mode=button.dataset.mode as Mode
-      if(this.mode==='gunGame')this.chosen='robot'
+      if(!garage[this.mode].includes(this.chosen))this.chosen=garage[this.mode][0]
+      this.options()
+    }
+    for(const button of this.all('tab')??[])button.onclick=()=>{
+      const tab=button.dataset.tab as Tab
+      if(tab===tabOf(this.mode))return
+      this.mode=this.recent[tab]??tabs[tab][0]
+      if(!garage[this.mode].includes(this.chosen))this.chosen=garage[this.mode][0]
       this.options()
     }
     for(const button of this.all('series')??[])button.onclick=()=>{
-      this.bestOf=Number(button.dataset.series)
+      this.rounds=Number(button.dataset.series)
       this.options()
     }
+    for(let i=0;i<6;i++)this.el('card'+i).onclick=()=>{
+      const r=this.round
+      if(!r || this.frozen)return
+      if(this.shared?.guest)this.shared.requestShot(`pick${i as 0}`)
+      else r.act(`pick${i as 0}`,r.root.position,0)
+      this.sound?.play('tick')
+    }
+    for(let i=1;i<4;i++)this.el('seat'+i).onclick=()=>this.seat(i)
     for(const button of this.all('limit'))button.onclick=()=>{
       this.limit=Number(button.dataset.limit)
       this.options()
@@ -105,6 +242,12 @@ export class PlayMenu {
     }
     this.el('resign').onclick=()=>this.finish(true)
     this.el('retryRound').onclick=()=>this.shared?.guest?leave():this.start(true)
+    this.el('nextRound').onclick=()=>{
+      if(this.shared?.guest || !this.upNext)return
+      this.mode=this.upNext
+      if(!garage[this.mode].includes(this.chosen))this.chosen=garage[this.mode][0]
+      this.start(false)
+    }
     this.el('changeRound').onclick=()=>{
       if(this.shared?.guest)this.close()
       else this.stop()
@@ -113,60 +256,295 @@ export class PlayMenu {
   }
   multiplayer(enabled:boolean,invite?:string){
     this.shared?.leave()
+    this.show('resumePanel',false)
     this.show('multiplayer',enabled)
     if(!enabled)return
     this.shared??=new Multiplayer(this.scene,this.el,{
       snapshot:()=>this.round?.snapshot(this.openPopup || !!this.shared?.trackingLost,this.ended)??[0],
-      apply:d=>this.follow(d),
-      fire:(p,id,action)=>{if(!this.frozen)this.round?.act(action,p.position,p.yaw,id)},
+      apply:(d,lag)=>this.follow(d,lag),
+      fire:(p,id,action)=>{if(!this.frozen)this.round?.act(action,p.position,p.yaw,id,p.motion.aim)},
       team:id=>this.round?.teams?this.round.arena.team(id):-1,
       gun:id=>this.round?.gunFor(id)??-1,
       ride:()=>this.ride,
       busy:()=>this.openPopup,
-      replaced:id=>this.round?.arena.reset(id),
-      down:id=>!!this.round?.arena.stunned(id),
-      title:()=>this.round?titles[this.round.mode]+' · '+(this.ride==='robot'?'Scout bot':'Crawler'):'Free roam'
+      bots:()=>this.round?.pvp && this.round.arena.bots && !this.ended?this.bots?.poses()??[]:[],
+      seated:id=>{
+        this.bots?.remove(id)
+        if(this.round)this.round.arena.bots&=~(1<<id)
+      },
+      replaced:id=>{this.bots?.remove(id);this.round?.vacate(id)},
+      resume:saved=>{this.stop();this.resume(saved)},
+      down:id=>!!this.round?.arena.knocked(id),
+      ghost:id=>this.ghost(id),
+      vitals:id=>this.round?.vitals(id),
+      title:()=>this.round?titles[this.round.mode]+' · '+names[this.ride]:'Free roam'
     },()=>this.close())
-    if(invite)this.shared.start(invite)
-    else this.shared.leave()
+    const saved=this.shared.saved
+    if(invite && !(saved?.host && saved.key===invite))this.shared.start(invite)
+    else if(invite)this.resume(saved!)
+    else{
+      this.shared.leave()
+      // Back after a reload, a crash or closing AR.
+      if(saved){
+        this.text('resumeInfo',saved.host?'Your room is still open':'You can go back to your room')
+        this.show('resumePanel',true)
+      }
+    }
+  }
+  // Continue with the same invite, seats and scores. Also used by a guest
+  // who takes over from a lost host.
+  private resume(saved:Saved){
+    const shared=this.shared!
+    this.mode='free'
+    this.show('resumePanel',false)
+    if(!saved.host){shared.start(saved.key,{token:saved.token,seat:()=>shared.slot||saved.former||-1});return}
+    shared.start(undefined,{resume:saved})
+    const r=this.pool??=new Round()
+    if(saved.round && r.restore(saved.round)){
+      this.chosen=r.ride
+      this.mode=r.mode
+      this.limit=r.limit
+      this.rounds=r.field.bestOf
+      // Starts with a new revision and the ready check.
+      // Bots stay in the seats they had.
+      this.benches.room=new Set([1,2,3].filter(i=>r.arena.bots&(1<<i)))
+      this.start(false)
+      r.restore(saved.round)
+      r.arena.bots=r.pvp?this.bots!.seats:0
+    }else shared.revision=(shared.revision+1)&32767
   }
   get localGun(){return this.round?.gunFor(this.shared?.slot??0)??-1}
-  shoot(player:Vector3,yaw:number,action:Action='fire'){
+  shoot(player:Vector3,yaw:number,action:Action='fire',aim?:Vector3,world?:World,cell=0){
     if(this.frozen || this.down)return
+    if(action==='fire' && this.ride==='tank' && this.round){
+      if(performance.now()<this.loaded)return
+      this.loaded=performance.now()+1000*guns[cannon].cooldown*(this.boosted(power)?.6:1)
+    }
     if(this.shared?.guest)this.shared.requestShot(action)
-    else this.round?.act(action,player,yaw)
+    else if(this.round)this.round.act(action,player,yaw,0,aim)
+    else if(world && this.sandy)this.assemble(action,player,yaw,aim,world,cell)
   }
-  private follow(packet:Int16Array){
+  // Free roam alone, with nothing on that others would miss.
+  private get sandy(){return !this.round && !this.shared?.room}
+  private assemble(action:Action,player:Vector3,yaw:number,aim:Vector3|undefined,world:World,cell:number){
+    if(!this.sandbox){
+      this.sandbox=new Arsenal()
+      this.sandbox.reset()
+      this.sandboxRoot=new Group()
+      this.sandboxRoot.add(...this.sandbox.islands,...this.sandbox.ramps)
+    }
+    const box=this.sandbox,near=aim && aim.distanceTo(player)<3?aim:undefined
+    if(action==='pass'){this.tidy();this.sound?.play('crumble');return}
+    this.scene.add(this.sandboxRoot!)
+    if(action==='grenade')box.build(near??player.clone().set(player.x-.4*Math.sin(yaw),player.y,player.z-.4*Math.cos(yaw)),0,true)
+    else if(action==='trap'){
+      const heading=near && Math.hypot(near.x-player.x,near.z-player.z)>.2?Math.atan2(player.x-near.x,player.z-near.z):yaw
+      box.ready.fill(0)
+      if(box.wedge(this.placed,player,heading,world,cell,0,near))this.placed=(this.placed+1)%4
+    }
+    box.animate(0)
+    this.sound?.play('brick')
+  }
+  tidy(){
+    this.sandbox?.reset()
+    if(this.sandboxRoot)this.scene.remove(this.sandboxRoot)
+  }
+  solids():Solid[]{return this.round?.solids() ?? (this.sandy?this.sandbox?.solids():undefined) ?? []}
+  // The spot under the reticle matters for these.
+  get aiming(){return this.round?.mode==='siege' || this.round?.mode==='rally' && this.round.rally.stage==='build' && !this.round.rally.done(this.shared?.slot??0) ||
+    this.round?.mode==='party' && this.round.party.haunts(this.shared?.slot??0) || this.round?.mode==='paint' || this.localGun===8 || this.localGun===11 || this.localGun===14 || this.ride==='tank' || this.ghost(this.shared?.slot??0)}
+  get roped(){return !this.round?.football && this.round?.mode!=='tron' && this.round?.mode!=='rally' && this.round?.mode!=='party' && !(this.round?.mode==='royale' && (!this.round.royale.fights(this.shared?.slot??0) || this.gliding)) && this.ride!=='tank' && this.ride!=='train'}
+  // Bikes in a trail race never stop.
+  get cruising(){return this.round?.mode==='tron' && !this.frozen && this.round.elapsed>1.2}
+  get chugging(){return this.round?.mode==='train' && !this.frozen && !this.down}
+  // A box of coal under the engine fills up the boost.
+  coal(p:Vector3){
+    const r=this.round,f=this.shared?.guest?this.shared.transform:undefined
+    if(r?.mode!=='train')return false
+    const q=f?project(f,p):p
+    return r.railway.coal.some(o=>o.visible && Math.abs(o.position.y-q.y)<.15 && Math.hypot(o.position.x-q.x,o.position.z-q.z)<scoop+.02)
+  }
+  // The place on the starting grid while the lights are on, on this phone's
+  // own scan. A new key means a new race.
+  grid(map:World,cell:number){
+    const r=this.round
+    if(!r?.lineup || this.frozen)return
+    const f=this.shared?.guest?this.shared.transform:undefined,local=f && inverse(f)
+    const find=(p:{x:number,y:number,z:number})=>{const q=local?project(local,p):p;return surface(map,cell,q.x,q.y,q.z,.15,.15)}
+    const {at,yaw}=r.lineup(this.shared?.slot??0)
+    const position=find(at)??(r.course && find(r.rally.start.position))??at.clone().copy((local?project(local,at):at) as Vector3)
+    return {key:this.revision*100+(r.mode==='party'?r.party.no:r.rally.heat),position,yaw:yaw+(local?.yaw??0)}
+  }
+  // Platforms are exact, so there are no holes in a scan to fill.
+  // A place in the plane, on this phone's own scan.
+  berth(){
+    const r=this.round,id=this.shared?.slot??0
+    if(r?.mode!=='royale' || !r.royale.has(r.royale.aboard,id))return
+    const f=this.shared?.guest?this.shared.transform:undefined,p=r.royale.seat(id,r.elapsed)
+    return f?p.copy(project(inverse(f),p) as Vector3):p
+  }
+  // What the ring around this ride shows.
+  get state():{vitals?:Vitals,load?:Load,boon?:{left:number,color:number}}{
+    const r=this.round,id=this.shared?.slot??0
+    if(!r || !r.started || this.ended || this.down || this.ghost(id) || this.berth())return {}
+    const kind=r.boons.kind[id],rest=r.boons.left(id,r.elapsed),boon=rest>0?{left:rest/boons[kind].seconds,color:boons[kind].color}:undefined
+    let load:Load|undefined
+    if(r.armed && !this.riding){
+      const gun=guns[this.localGun],special=r.special[id].ammo,mine=(ammo:number,of:number)=>({left:ammo,of,color:gun.color,count:ammo})
+      if(r.ride==='tank'){
+        const whole=1000*guns[cannon].cooldown*(this.boosted(power)?.6:1)
+        load={left:1-Math.min(1,Math.max(0,this.loaded-performance.now())/whole),of:1,color:gun.color}
+      }else if(special)load=mine(special,Math.max(3,Math.ceil(gun.ammo*.6)))
+      else if(r.mode==='royale' && this.localGun!==5)load=mine(r.royale.ammo(id),gun.ammo)
+      else if(r.mode==='survival')load=mine(r.ammoFor(id),Math.max(r.ammoFor(id),Math.round(gun.ammo*(1+.5*r.horde.perks.pockets))))
+    }
+    return {vitals:r.vitals(id,true),load,boon}
+  }
+  // Which way a black hole drags this ride, in the frame of the scan.
+  tug(p:Vector3,out:Vector3){
+    const r=this.round
+    if(!r || r.mode==='siege')return false
+    const f=this.shared?.guest?this.shared.transform:undefined
+    if(!r.arsenal.pull(f?project(f,p):p,out))return false
+    if(f)out.applyAxisAngle(up,-f.yaw)
+    return true
+  }
+  // Whether someone to hit stands where the gun points. For the aim guide.
+  sights(p:Vector3,yaw:number){
+    const r=this.round,gun=guns[this.localGun],id=this.shared?.slot??0
+    if(!r || !gun)return false
+    const f=this.shared?.guest?this.shared.transform:undefined,q=f?project(f,p):p,a=yaw+(f?.yaw??0),sin=Math.sin(a),cos=Math.cos(a)
+    const ahead=(o:{x:number,y:number,z:number})=>{
+      const x=o.x-q.x,z=o.z-q.z,forward=-x*sin-z*cos
+      return Math.abs(o.y-q.y)<.3 && forward>0 && x*x+z*z<gun.range**2 && Math.abs(x*cos-z*sin)<forward*Math.tan(gun.angle)+.035
+    }
+    if(r.pvp)return [0,1,2,3].some(i=>{
+      const o=i!==id && !r.arena.allies(id,i) && !r.arena.knocked(i) && (r.mode!=='royale' || r.royale.fights(i)) && this.where(i)
+      return o && ahead(o)
+    })
+    return (r.mode==='siege'?r.siege.creeps:r.bodies.walkers).some(e=>e.visible && ahead(e.position))
+  }
+  // The color of this player among others. Alone a ride keeps its own.
+  get coat(){
+    const r=this.round,id=this.shared?.slot??0
+    return r?.teams?teamColors[r.arena.team(id)]:r?.pvp || this.shared?.room?colors[id]:undefined
+  }
+  get gliding(){const r=this.round;return r?.mode==='royale' && r.royale.has(r.royale.gliding,this.shared?.slot??0)}
+  // Out of the round, and only there to watch and tease.
+  ghost(id:number){return this.round?.mode==='royale' && this.round.royale.ghost(id)}
+  get exact(){return this.round?.mode==='party' && this.round.party.exact}
+  // No helicopter out of trouble in the games it would spoil.
+  get grounded(){return this.round?.mode==='royale' && (this.round.royale.stage==='plane' || this.round.royale.stage==='setup') || this.round?.mode==='party' && (this.round.party.exact || this.round.party.stage==='ready' || this.round.party.game===club && this.round.party.live)}
+  // How the floor of a rally treats the ride, in this phone's frame.
+  feel(p:Vector3){
+    const r=this.round
+    // Lava throws everyone up again. Steer to something dry on the way down.
+    if(r?.mode==='lava'){
+      const f=this.shared?.guest?this.shared.transform:undefined
+      return r.started && r.lava.burns(f?project(f,p):p)?{grip:1,drag:0,push:undefined,bounce:undefined,launch:true,hot:true}:undefined
+    }
+    if(!r?.course || r.rally.stage==='plan')return
+    const f=this.shared?.guest?this.shared.transform:undefined,out=r.rally.feel(f?project(f,p):p)
+    if(!f)return {...out,hot:false}
+    const local=inverse(f)
+    return {...out,hot:false,push:out.push && {...out.push,yaw:out.push.yaw+local.yaw},bounce:out.bounce && out.bounce.clone().copy(project(local,out.bounce) as Vector3)}
+  }
+  // How much to turn to meet the ramp ahead straight on. Nobody hits a ramp
+  // the size of a hand from across the room without a little help.
+  guide(p:Vector3,yaw:number){
+    const r=this.round
+    if(r?.mode!=='stunt')return 0
+    const f=this.shared?.transform,q=f?project(f,p):p
+    return r.stunts.guide(q,yaw+(f?.yaw??0))
+  }
+  // Extra speed from riding along a wall of light, zero to one.
+  slip(p:Vector3,yaw:number){
+    const r=this.round,f=this.shared?.transform
+    return r?.mode==='tron'?r.trails.slip(f?project(f,p):p,yaw+(f?.yaw??0),this.shared?.slot??0):0
+  }
+  // Until the cannon is loaded again, on this phone's clock.
+  private loaded=0
+  private boosted(kind:number){const r=this.round;return !!r && r.boons.has(this.shared?.slot??0,kind,r.elapsed)}
+  // How much faster this ride goes right now.
+  get zip(){const r=this.round;return this.boosted(speed)?1.35:r?.mode==='royale' && r.royale.slowed(this.shared?.slot??0,r.elapsed)?.5:1}
+  // Hold to keep firing, as fast as the gun goes. Undefined for what should
+  // happen once per touch. In milliseconds.
+  get burst(){
+    if(this.riding)return 185
+    const r=this.round,gun=guns[this.localGun]
+    if(!r || !gun || this.localGun===5 || this.localGun===8)return
+    return 1000*(this.boosted(power) && r.mode!=='survival'?this.ride==='tank'?.6:.5:1)*(r.pvp && this.ride!=='tank' && r.mode!=='royale' && !r.special[this.shared?.slot??0].ammo?Math.max(r.mode==='gunGame'?gun.cooldown:.45,gun.cooldown):gun.cooldown*(r.mode==='survival'?r.horde.haste:1))
+  }
+  riding=false
+  // Counts the rounds that started here, retries too.
+  revision=0
+  // Where another player is, in the frame of the round.
+  where(id:number){return (this.shared?.guest || !this.round?.pvp?this.shared?.room?this.shared.party:[]:this.round.arena.players).find(p=>p.id===id)?.position}
+  private showSound(){
+    this.el('driveSound').setAttribute('aria-pressed',String(!!this.sound?.on))
+    this.text('soundState',this.sound?.on?'On':'Off')
+  }
+  private follow(packet:Int16Array,lag=0){
     const shared=this.shared!,d=packet.subarray(5)
     if(d.length===1 && d[0]===0){
       if(this.round)this.stop()
-      const ride=packet[1]?'robot':'crawler'
+      const ride=rideNames[packet[1]]
       if(this.ride!==ride){this.select(ride);this.chosen=ride;if(this.openPopup)this.options()}
       shared.revision=packet[0]
       return
     }
     if(!validRound(d))return
-    const mode=modes[d[0]],ride=d[1]?'robot':'crawler'
+    const mode=modes[d[0]],ride=rideNames[d[1]]
     if(!this.round || shared.revision!==packet[0] || this.round.mode!==mode || this.ride!==ride){
       this.release()
       this.chosen=ride
       this.mode=mode
       this.limit=d[2]
-      this.bestOf=d[21]
+      this.rounds=d[21]
       this.start(false)
       shared.revision=packet[0]
     }
     const r=this.round!,local=inverse(shared.transform!)
+    r.strings(shared.slot,id=>shared.party.find(p=>p.id===id)?.position)
     r.root.position.copy(local)
     r.root.rotation.y=local.yaw
-    r.present(d)
+    r.seat=shared.slot
+    r.present(d,lag)
     if((d[10]&1) && !this.hostPaused)this.release()
     this.hostPaused=!!(d[10]&1)
     this.hud(r)
     if(!this.ended && (d[10]&2))this.finish(!r.finished)
+    else if(this.ended && !(d[10]&2)){
+      // The host plays on, so the result shown here was wrong.
+      this.ended=false
+      this.close()
+    }
   }
-  get down(){return !!this.round?.arena.stunned(this.shared?.slot??0)}
+  get down(){return !!this.round?.arena.knocked(this.shared?.slot??0)}
   get frozen(){return this.openPopup || this.hostPaused || this.ended || this.shared?.paused || !!this.shared?.phase}
+  // A guest's own menu only blocks that guest's controls. The ride keeps
+  // falling, landing or flying, since the round goes on without them.
+  get halted(){return this.hostPaused || this.ended || !!this.shared?.paused || !!this.shared?.phase || (this.openPopup && !this.shared?.guest)}
+  recovery(rescue:Rescue,stuck:boolean){
+    const instant=!this.round && !this.shared?.room,button=this.el('resetDrive') as HTMLButtonElement
+    const left=Math.ceil(rescue.active?rescue.remaining:rescue.cooldown)
+    const label=instant?'Recenter':rescue.active?'Landing '+left+'s':'Rescue'+(left>0?' '+left+'s':'')
+    this.text('rescueLabel',label)
+    const disabled=!instant && (rescue.active || left>0 || this.down || !!this.halted)
+    if(button.disabled!==disabled)button.disabled=disabled
+    button.classList.toggle('suggest',stuck && !disabled)
+    this.lift=rescue.phase
+    if(!this.round && this.shared?.room){
+      const note=this.rescueNote
+      this.show('roundNotice',!!note)
+      this.text('roundNotice',note)
+    }
+  }
+  private lift:Rescue['phase']='idle'
+  private get rescueNote(){
+    return this.lift==='call'?'Helicopter inbound · Aim where to land':this.lift==='lift' || this.lift==='carry'?'Hooked · Aim where to land':
+      this.lift==='lower'?'Setting you down':''
+  }
   get openPopup(){return !!this.popup}
   private open(id:string,trigger:string,focus:string){
     this.release()
@@ -194,70 +572,163 @@ export class PlayMenu {
     this.trigger?.focus()
     this.trigger=undefined
   }
+  // Tap a free seat to add a bot, a bot to take it out, and a guest twice to
+  // send them away. Works in the middle of a round as well.
+  private seat(i:number){
+    if(this.shared?.guest)return
+    const other=this.shared?.others.find(p=>p.id===i)
+    if(other){
+      if(this.asking!==i){this.asking=i;setTimeout(()=>{if(this.asking===i){this.asking=-1;this.players()}},3000)}
+      else{this.asking=-1;this.shared!.kick(i)}
+      this.players()
+      return
+    }
+    const r=this.round,on=!this.crowd.includes(i)
+    if(!this.shared?.room && teamMode(this.mode))return
+    if(!this.picked && !this.shared?.room && this.mode==='royale')for(const k of this.crowd)this.bench.add(k)
+    this.picked=true
+    if(on)this.bench.add(i);else this.bench.delete(i)
+    if(r?.pvp && !this.ended && this.bots && r.mode===this.mode){
+      if(on)this.bots.add(i,r.ride)
+      else{this.bots.remove(i);r.vacate(i)}
+      r.arena.bots=this.bots.seats
+    }
+    this.sound?.play(on?'pickup':'tick')
+    this.options()
+  }
+  private players(){
+    const net=this.shared,room=net?.room,guest=!!net?.guest,me=net?.slot??0,versus=competitive(this.mode)
+    this.show('players',!!room || versus)
+    if(!room && !versus)return
+    const others=net?.others??[],bots=guest?this.round?.arena.bots??0:versus?this.crowd.reduce((n,i)=>n|1<<i,0):0
+    for(let i=0;i<4;i++){
+      const p=others.find(p=>p.id===i),bot=!!(bots&(1<<i)),mine=i===me,b=this.el('seat'+i) as HTMLButtonElement
+      const kind=mine?'me':p?p.away?'away':'guest':bot?'bot':'free'
+      const name=mine?room?'You · P'+(i+1):'You':p?'P'+(i+1)+(i===0?' · Host':''):bot?'Bot '+(room?i+1:i):versus && !guest?'Add bot':'Free'
+      this.text('seat'+i+'Name',name)
+      this.text('seat'+i+'Info',p?this.asking===i?'Remove?':p.away?'Lost connection':p.ms?Math.round(p.ms)+' ms':'':'')
+      this.text('seat'+i+'Mark',guest || mine || kind==='free' && !versus?'':kind==='free'?'+':'×')
+      if(b.dataset && b.dataset.kind!==kind)b.dataset.kind=kind
+      const off=guest || mine || kind==='free' && !versus || !room && teamMode(this.mode)
+      if(b.disabled!==off)b.disabled=off
+    }
+  }
   private menu(){
     this.options()
     this.open('rideMenu','switchRide','closeRides')
   }
   private sameGame(){
     return this.round && this.ride===this.chosen && this.round.mode===this.mode &&
-      (!this.round.timed || this.round.limit===this.limit) && (!this.round.teams || this.round.field.bestOf===this.bestOf)
+      (!this.round.timed || this.round.limit===this.limit) && (!this.round.teams && !counted(this.mode) || this.round.field.bestOf===this.rounds)
   }
   private options(){
-    const guest=!!this.shared?.guest
+    const guest=!!this.shared?.guest,tab=tabOf(this.mode)
+    this.recent[tab]=this.mode
+    for(const b of this.all('tab')??[]){
+      b.setAttribute('aria-pressed',String(b.dataset.tab===tab))
+      ;(b as HTMLButtonElement).disabled=guest
+    }
     for(const key of ['choice','mode','limit','series']){
-      const value=key==='choice'?this.chosen:key==='mode'?this.mode:String(key==='series'?this.bestOf:this.limit)
+      const value=key==='choice'?this.chosen:key==='mode'?this.mode:String(key==='series'?this.rounds:this.limit)
       for(const b of this.all(key)??[]){
         b.setAttribute('aria-pressed',String(b.dataset[key]===value))
         const button=b as HTMLButtonElement
-        button.disabled=guest || (key==='choice' && this.mode==='gunGame' && b.dataset.choice==='crawler')
-        if(key==='mode' && competitive(b.dataset.mode as Mode))b.hidden=!this.shared?.room
+        button.disabled=guest
+        // Only the rides that fit, and none if there is no choice.
+        if(key==='choice')b.hidden=!garage[this.mode].includes(b.dataset.choice as Ride) || garage[this.mode].length<2
+        if(key==='series')b.textContent=(counted(this.mode)?'':Number(b.dataset.series)>1?'Best of ':'')+b.dataset.series+(counted(this.mode)?Number(b.dataset.series)>1?' rounds':' round':Number(b.dataset.series)>1?'':' round')
+        if(key==='mode' && !b.dataset.tab)b.hidden=!tabs[tab].includes(b.dataset.mode as Mode)
       }
     }
-    this.el('roundLimits').hidden=this.mode==='survival' || this.mode==='free' || this.mode==='gunGame'
-    this.show('series',teamMode(this.mode))
+    this.el('roundLimits').hidden=this.mode==='survival' || this.mode==='free' || this.mode==='gunGame' || this.mode==='siege' || this.mode==='lava' || counted(this.mode)
+    this.show('series',teamMode(this.mode) || counted(this.mode))
+    this.players()
     this.text('trialLabel',this.shared?.room?'Time trial · Team':'Time trial')
-    const help=this.mode==='free'?'Explore the scan at your own pace.':
-      this.mode==='trial'?'Collect rings before time runs out. Every fifth ring is worth two points.':
-      this.chosen==='crawler'?'Ram zombie cars, lay traps or hit a red barrel to blast nearby rivals. Green boxes repair you.':
-      'Move to aim. Collect guns, hold Shoot for fire or bursts, drop traps or throw grenades. Green boxes heal.'
+    const fresh:Partial<Record<Mode,string>>={
+      royale:'Jump off the plane with nothing but a knife. Grab guns, armor and first aid from the floor and furniture, and stay in the shrinking circle. Last one standing wins.',
+      party:'Short games one after the other: keep your feet on a tower that falls apart, dash through obstacles, jump the bars, pass on the bomb, grab the gold. After each one everybody votes for the next. Most points win.',
+      rally:'A start, a gate and a finish appear somewhere in the room. Before every race each player picks one obstacle, points the phone and plops it on the floor. Then you race through all of it. Points for the order at the finish, and one for everyone your obstacles knock over.',
+      train:'Your train never stops and lays its own track. Drive over wagons to couple them, then through a station to deliver. The longer the train the more each wagon pays, but hitting any train, your own too, loses the lot. Hold Brake to stop and back up. Horn scares cows off the line, Boost sends them flying, and coal refills it.',
+      tron:'Your bike never stops and draws a wall of light. Make others crash into it. Hop over walls with Jump, brake for tight turns, and ride close along a wall for extra speed.',
+      tanks:'Drive with the lower stick and pedals, aim with the phone. Three hits wreck a tank, a hit from behind counts double. Shells break the brick cover. Build your own with Wall.',
+      paint:'Drive over the floor to paint it. The largest area wins. Splash throws paint where the phone points. Paint over the others.',
+      lava:'Grab gold while it is calm, then get off the floor. Tables, books and the brick stacks are safe. Rope and Ramp help you up. The lava climbs higher every wave.'}
+    const help=this.mode==='lava'?fresh.lava:this.mode==='free'?traits[this.chosen]+' '+'Explore the scan at your own pace. Alone you can also build ramps and bridges where the phone points.':
+      this.mode==='trial'?'Collect rings before time runs out. Every fifth ring is worth two points. Jump through a ring or keep a streak going for extra points.':
+      this.mode==='stunt'?'Hit the ramps with Boost, then flip or roll with the upper stick. Fly through the hoop and land on your wheels. Clean landings in a row multiply the score, new tricks earn the most, and the board above the hoops asks for one worth extra.':
+      this.mode==='siege'?'Your room is the map. Point the phone at a floor, table or shelf and tap Build. Higher towers see farther. Bugs you point at take more damage. Put a real box in their way and they have to go around it.':
+      this.chosen==='tank'?'Shell zombies where the phone points or roll over them. Choose a reward after every wave. Every fifth wave brings a boss.':
+      this.chosen==='crawler'?'Ram zombie cars, lay traps or hit a red barrel to blast nearby rivals. Choose a reward after every wave. Every fifth wave brings the Road king.':
+      'Move to aim, hold Shoot. Collect guns, drop traps and throw grenades. Choose a turret, a gun or a boost after every wave. Every fifth wave brings a boss.'
     const goal=this.mode==='race'?'Every fifth ring scores double.':this.mode==='flag'?'Steal their flag and bring it to your base while your flag is home. Touch your dropped flag to return it.':'Score a point for each knockdown.'
-    const action=this.chosen==='robot'?'Shoot to knock rivals down for 1.5 s. Unlimited ammo.':'Ram twice, boost or land on a rival to knock them down for 1.5 s.'
-    const team=this.mode==='trial'?'Everyone collects rings for one score.':'Share health, pickups, ammo and score. Stay near the host.'
-    this.text('modeInfo',this.mode==='gunGame'?'Scout bots only. Three knockdowns per weapon. Finish with one knife strike.':
+    const action=this.chosen==='tank'?'Three hits wreck a tank, hits from behind count double. Aim with the phone. Build walls and turrets.':this.chosen==='robot'?'Shoot to knock rivals down. Unlimited ammo.'+(this.mode==='race'?'':' Swap weapons, build with the brick gun, and stand on a turret to fire it.'):'Ram twice, boost or land on a rival to knock them down.'+(this.mode==='race'?'':' Drop ramps and turrets.')
+    const team=this.mode==='stunt'?'Everyone’s tricks count for one score.':this.mode==='siege'?'Everyone builds from the same bricks.':this.mode==='lava'?'Everyone shares three hearts and the gold.':this.mode==='trial'?'Everyone collects rings for one score.':this.mode==='survival'?'Everyone has a gun of their own and shares hearts, rewards and score. Stay near the host.':'Share health, pickups and score. Stay near the host.'
+    const n=this.crowd.length,alone=!competitive(this.mode)?'':this.shared?.room?n?' '+['','One bot','Two bots','Three bots'][n]+(n>1?' take':' takes')+' empty seats.':'':n?' You play against '+(teamMode(this.mode)?'two bots with a bot on your team.':n===1?'a bot.':n===2?'two bots.':'three bots.'):' You play alone.'
+    this.text('modeInfo',(this.mode==='gunGame'?'Scout bots only. Three knockdowns per weapon. Finish with one knife strike.':
       this.mode==='football'?'Dribble into range, face the other goal and tap Kick. Pass targets the nearest teammate. Ties go to sudden death.':
-      competitive(this.mode)?goal+' '+action:help+(this.shared?.room && this.mode!=='free'?' '+team:''))
+      competitive(this.mode)?fresh[this.mode]??goal+' '+action:help+(this.shared?.room && this.mode!=='free'?' '+team:''))+(offers[this.mode]?' Grab the power-ups.':'')+alone)
     this.text('startRound',guest?'Back to game':this.sameGame()?'Resume':this.mode==='free'?'Play free roam':this.shared?.room?'Ready up':this.round?'Start new round':'Start')
   }
   private start(retry:boolean){
     this.stop()
     this.select(this.chosen)
     if(this.mode==='free')return
+    this.tidy()
     if(retry)this.restart()
     const r=this.pool??=new Round()
     this.round=r
-    r.start(this.mode,this.ride,this.limit,this.bestOf)
+    this.revision++
+    r.seat=0
+    r.start(this.mode,this.ride,this.limit,this.rounds)
+    if(r.pvp && !this.shared?.guest){
+      r.arena.practice=!this.shared?.room
+      this.bots??=new Bots()
+      this.bots.start(this.crowd,r.ride)
+      r.arena.bots=this.bots.seats
+      this.scene.add(this.bots.root)
+    }
     if(this.shared?.room?.host)this.shared.prepare(true)
     this.scene.add(r.root)
+    this.scene.userData?.warm?.([r.root,...(r.mode==='rally' || r.mode==='party'?r.rally.samples():r.mode==='survival'?r.horde.samples():[]),...(this.bots?[this.bots.root]:[])])
     this.el('resign').hidden=!!this.shared?.guest
-    this.el('resetDrive').hidden=true
     this.el('roundHud').hidden=false
     this.hud(r)
   }
   stop(){
     this.close()
+    this.offer=this.plop=undefined
+    this.riding=false
     this.ended=this.hostPaused=false
+    this.loaded=0
     if(this.shared?.room?.host){
       this.shared.revision=(this.shared.revision+1)&32767
       this.shared.prepare(false)
     }
+    if(this.bots)this.scene.remove(this.bots.root)
     if(!this.round)return
     this.scene.remove(this.round.root)
     this.round.root.position.setScalar(0)
     this.round.root.rotation.set(0,0,0)
     this.round=undefined
     this.el('resign').hidden=this.el('roundHud').hidden=this.el('roundNotice').hidden=true
-    this.el('resetDrive').hidden=false
     this.weapon()
+  }
+  // Always another game to go to: one that wasn't on for the longest time.
+  private upNext?:Mode
+  private played:Mode[]=[]
+  private propose(mode:Mode){
+    this.played=[...this.played.filter(m=>m!==mode),mode]
+    const all=modes.slice(1),fresh=all.filter(m=>!this.played.includes(m))
+    this.upNext=fresh.length?fresh[Math.floor(Math.random()*fresh.length)]:this.played[Math.floor(Math.random()*all.length/2)]
+    this.show('nextRound',!this.shared?.guest)
+    this.text('nextLabel',titles[this.upNext])
+  }
+  private winner(r:Round){
+    // Alone there is no one to beat.
+    if(!(r.arena.joined&(r.arena.joined-1)))return r.arena.scores[0]+(r.arena.scores[0]===1?' point':' points')+(r.mode==='party'?' of '+5*r.party.total:'')
+    const top=Math.max(...r.arena.scores),ids=[0,1,2,3].filter(i=>(r.arena.joined&(1<<i)) && r.arena.scores[i]===top)
+    if(ids.length!==1)return 'It’s a draw'
+    return r.arena.name(ids[0])+(r.arena.practice && !ids[0]?' win':' wins')
   }
   private finish(resigned:boolean){
     const r=this.round!
@@ -265,71 +736,317 @@ export class PlayMenu {
     this.ended=true
     if(this.shared?.room?.host)this.shared.prepare(false)
     this.text('retryLabel',this.shared?.guest?'Leave room':'Retry')
+    this.propose(r.mode)
     this.chosen=r.ride
     this.mode=r.mode
     this.limit=r.limit
     this.text('roundTitle',resigned?'Round resigned':r.teams?teamNames[r.field.winner]+' wins':
-      r.mode==='gunGame'?'P'+(r.arena.scores.indexOf(16)+1)+' wins':r.timed?'Time’s up':r.armed?'Overrun':'Wrecked')
+      r.mode==='siege'?r.siege.won?'It held for '+r.siege.wave+' waves':'The crystal broke':
+      r.mode==='lava'?'Too hot':r.pvp && r.mode!=='gunGame' && !resigned?this.winner(r):
+      r.mode==='gunGame'?r.arena.name(r.arena.scores.indexOf(16))+(r.arena.practice && r.arena.scores[0]===16?' win':' wins'):r.timed?'Time’s up':r.armed?'Overrun':'Wrecked')
     const score=r.points+(r.points===1?' point':' points')
-    this.text('roundSummary',r.teams?'Blue '+r.field.wins[0]+' – '+r.field.wins[1]+' Red · Best of '+r.field.bestOf:r.pvp?r.arena.standings:r.timed?score+' in '+clock(Math.floor(r.elapsed)):
-      'Survived '+clock(Math.floor(r.elapsed))+' · '+r.points+(r.armed?' zombie':' wreck')+(r.points===1?'':'s'))
+    const alone=!r.pvp && !this.shared?.room,value=r.mode==='siege'?r.siege.wave*1e4+Math.min(9999,r.siege.kills):r.mode==='survival'?r.horde.wave*1e5+Math.min(99999,r.points):r.points
+    const best=alone && !resigned && value>0?record([r.mode==='survival'?'horde':r.mode,r.ride,r.timed?r.limit:0].join(),value):undefined
+    this.show('roundBest',!!best && (best.fresh || best.old>0))
+    if(best)this.text('roundBest',best.fresh?best.old?'New best':'First result':'Best · '+(r.mode==='siege'?best.old<1e4?'wave '+Math.floor(best.old/100):'wave '+Math.floor(best.old/1e4)+', '+best.old%1e4+' bugs':r.mode==='survival'?'wave '+Math.floor(best.old/1e5)+', '+best.old%1e5+' points':best.old))
+    this.el('roundBest').classList.toggle('fresh',!!best?.fresh)
+    this.sound?.play(r.mode==='siege'?r.siege.won?'goal':'over':r.finished && r.timed && !r.teams?'goal':'over')
+    this.text('roundSummary',r.teams?'Blue '+r.field.wins[0]+' – '+r.field.wins[1]+' Red · Best of '+r.field.bestOf:r.mode==='lava'?'Wave '+r.lava.wave+' · '+score+' · '+r.lava.coinsTaken+' gold':r.pvp?'':r.mode==='siege'?'Wave '+r.siege.wave+' · '+r.siege.kills+' bugs':r.timed?score+' in '+clock(Math.floor(r.elapsed)):
+      'Wave '+r.horde.wave+' · '+score+' in '+clock(Math.floor(r.elapsed)))
+    this.ranks(r)
     this.open('roundResult','switchRide','retryRound')
+  }
+  // Who still has to choose a reward.
+  private thinking(r:Round){
+    const left=[0,1,2,3].filter(i=>r.arena.joined&(1<<i) && !(r.horde.chosen&(1<<i)))
+    return this.shared?.room && left.length?left.map(i=>r.arena.name(i)).join(', ')+(left.length>1?' choose · ':' chooses · '):''
+  }
+  // One line for each player, the best first.
+  private ranks(r:Round){
+    const all=[0,1,2,3].filter(i=>r.arena.joined&(1<<i)).sort((a,b)=>r.arena.scores[b]-r.arena.scores[a])
+    const on=all.length>1 && !r.teams && (r.pvp || r.mode==='survival'),me=this.shared?.slot??0
+    this.show('ranks',on)
+    this.show('roundSummary',!(on && r.pvp))
+    if(!on)return
+    for(let i=0;i<4;i++){
+      const id=all[i],row=this.el('rank'+i)
+      this.show('rank'+i,id!==undefined)
+      if(id===undefined)continue
+      const n=r.arena.scores[id]
+      this.text('rank'+i+'Name',r.arena.name(id)+(id===me && !r.arena.practice?' · You':''))
+      this.text('rank'+i+'Score',r.mode==='paint'?area(n):n+(r.mode==='survival'?' down':''))
+      row.classList.toggle('mine',id===me)
+      row.style?.setProperty('--tint','#'+colors[id].toString(16).padStart(6,'0'))
+    }
   }
   private weapon(){
     const shoot=this.el('shoot') as HTMLButtonElement
     const r=this.round
-    const survival=r?.mode==='survival'
-    this.show('gearPad',survival || !!r?.football)
-    this.show('passBall',!!r?.football)
-    this.show('trap',survival)
-    this.show('grenade',survival && !!r?.armed)
-    if(survival)for(const id of ['trap','grenade'] as const){
-      const remaining=Math.ceil(r.gear[id==='trap'?'trapAt':'grenadeAt']-r.elapsed)
-      this.text(id,(id==='trap'?'Trap':'Grenade')+(remaining>0?' '+remaining+'s':''))
-      ;(this.el(id) as HTMLButtonElement).disabled=remaining>0
-    }
-    this.show('boost',!r?.armed && !r?.football)
+    this.show('boost',!r?.armed && !r?.football && this.ride!=='tank')
     this.show('shoot',!!r?.armed || !!r?.football)
     if(r?.football){
-      shoot.disabled=false
+      shoot.classList.remove('empty')
+      // The tank before may have left it half loaded.
+      if(shoot.dataset && shoot.dataset.wait!=='0%'){shoot.dataset.wait='0%';shoot.style?.setProperty('--wait','0%')}
       this.text('shootLabel','Kick')
       this.text('gunName','')
     }
     if(r?.armed){
-      if(shoot.disabled!==!r.ammo)shoot.disabled=!r.ammo
-      this.text('shootLabel',this.localGun===5?'Strike':r.pvp?'Shoot':r.ammo?'Shoot · '+r.ammo:'Empty')
-      this.text('gunName',guns[this.localGun].name)
+      const tank=r.ride==='tank',wait=Math.max(0,this.loaded-performance.now()),load=tank?Math.round(wait/10/guns[cannon].cooldown/5)*5+'%':'0%'
+      if(shoot.dataset && shoot.dataset.wait!==load){shoot.dataset.wait=load;shoot.style?.setProperty('--wait',load)}
+      const free=r.pvp && r.mode!=='royale' || r.mode==='siege' || tank
+      const ammo=r.mode==='royale'?r.royale.fights(this.shared?.slot??0)?r.royale.ammo(this.shared?.slot??0):0:r.ammoFor(this.shared?.slot??0),empty=!ammo && !this.riding
+      // A disabled button would lose the finger that waits on it for more.
+      shoot.classList.toggle('empty',empty)
+      this.text('shootLabel',this.riding?'Fire':this.localGun===5?'Strike':this.localGun===8?'Build':tank?wait?'Loading':'Fire':free && !r.special[this.shared?.slot??0].ammo?'Shoot':ammo?'Shoot · '+ammo:'Empty')
+      this.text('gunName',this.riding?'Turret':guns[this.localGun].name)
     }
   }
+  private icons=new Map<string,string>()
+  private tool(id:string,label:string,{sub='',wait=0,of=1,off=false,strong=false}:{sub?:string,wait?:number,of?:number,off?:boolean,strong?:boolean}={}){
+    const button=this.el(id) as HTMLButtonElement
+    this.show(id,!!label)
+    if(!label)return
+    this.text(id+'Label',label)
+    const icon=toolIcons[label]??toolIcons.Build
+    if(this.icons.get(id)!==icon){this.icons.set(id,icon);this.el(id+'Icon').setAttribute('d',icon)}
+    this.text(id+'Info',wait>0?Math.ceil(wait)+' s':sub)
+    const disabled=wait>0 || off
+    if(button.disabled!==disabled)button.disabled=disabled
+    const left=String(Math.round(100*Math.min(1,Math.max(0,wait/of))))
+    if(button.dataset && button.dataset.wait!==left){
+      button.dataset.wait=left
+      button.style.setProperty('--wait',left+'%')
+    }
+    button.classList.toggle('strong',strong)
+  }
+  // The row of extra actions. What they do depends on the game.
+  tools(rope:Rope,energy=1){
+    const r=this.round,id=this.shared?.slot??0,now=r?.elapsed??0
+    const aim=String(this.aiming && !this.openPopup)
+    if(this.panel.dataset.aim!==aim)this.panel.dataset.aim=aim
+    const game=r?.mode??'free',boost=this.el('boost'),spent=game==='tron' || game==='train'?Math.round((1-energy)*50)*2+'%':'0%'
+    if(this.panel.dataset.game!==game)this.panel.dataset.game=game
+    if(boost.dataset && boost.dataset.wait!==spent){boost.dataset.wait=spent;boost.style?.setProperty('--wait',spent)}
+    const roped=this.roped && !this.openPopup
+    this.show('gearPad',true)
+    this.tool('rope',roped?rope.active?'Let go':'Rope':'',{off:!rope.active && rope.cooldown>0})
+    this.cards(r,id)
+    // People come and go while the menu is open.
+    if(this.openPopup && performance.now()>this.nextList){this.nextList=performance.now()+500;this.players()}
+    if(!r){
+      const mine=this.sandy
+      this.tool('trap',mine?'Ramp':'')
+      this.tool('grenade',mine?'Brick':'')
+      this.tool('passBall',mine && this.solids().length?'Clear':'')
+      return
+    }
+    if(r.mode==='survival'){
+      this.tool('trap','Trap',{wait:r.gear.trapAt-now,of:6*r.gear.haste})
+      this.tool('grenade',r.armed?'Grenade':'',{wait:r.gear.grenadeAt-now,of:4*r.gear.haste})
+      this.tool('passBall','')
+    }else if(r.equipped){
+      const wait=r.arsenal.ready[id]-now
+      if(r.ride==='tank')this.tool('trap','Wall',{wait,of:9})
+      else if(r.armed)this.tool('trap','Swap',{sub:guns[r.arsenal.gun(id)].name})
+      else this.tool('trap','Ramp',{wait,of:7})
+      this.tool('grenade','Turret',{wait,of:26})
+      this.tool('passBall','')
+    }else if(r.mode==='royale'){
+      const y=r.royale,wait=r.arsenal.ready[id]-now,up=y.has(y.aboard,id),on=y.fights(id) && !y.has(y.gliding,id),other=y.other(id)
+      const ghost=y.ghost(id) && y.live
+      this.tool('trap',ghost?'Bomb':on?'Wall':'',{wait,of:ghost?7:9,strong:ghost && wait<=0})
+      this.tool('grenade',on && (other>=0 || y.gun(id)!==5)?'Swap':'',{sub:guns[other<0?5:other].name})
+      this.tool('passBall',up?'Jump out':'',{strong:true})
+    }else if(r.mode==='party'){
+      this.tool('trap',r.party.haunts(id)?'Shake':'',{wait:r.arsenal.ready[id]-now,of:4,strong:r.arsenal.ready[id]<=now})
+      this.tool('grenade','')
+      this.tool('passBall','')
+    }else if(r.mode==='rally'){
+      const busy=r.rally.stage==='build' && !r.rally.done(id)
+      this.tool('trap',busy?'Place':'',{off:!this.plop?.ok,strong:!!this.plop?.ok})
+      this.tool('grenade',busy?'Turn':'')
+      this.tool('passBall',busy?'Skip':'')
+    }else if(r.mode==='train'){
+      this.tool('trap','')
+      this.tool('grenade','')
+      this.tool('passBall','Horn')
+    }else if(r.mode==='siege'){
+      const o=this.offer,kind=towerKinds[r.siege.pick[id]],calm=r.siege.nextAt>0
+      this.tool('trap',o?.kind==='upgrade'?'Upgrade':o?.kind==='repair'?'Repair':o?.kind==='full'?'Top level':'Build',
+        {sub:o?.kind==='full'?'':(o?.cost??kind.cost)+' bricks',off:!o || o.kind==='full' || o.kind==='blocked' || o.cost>r.siege.money,strong:!!o && o.kind!=='full' && o.kind!=='blocked'})
+      this.tool('grenade',kind.name,{sub:'Change'})
+      this.tool('passBall',calm?'Start wave':'',{sub:'+'+Math.max(0,Math.floor(r.siege.nextAt-now))})
+    }else if(r.mode==='paint' || r.mode==='lava'){
+      const wait=r.arsenal.ready[id]-now
+      this.tool('trap',r.mode==='lava'?'Ramp':'',{wait,of:7})
+      this.tool('grenade',r.mode==='paint'?'Splash':'',{wait,of:6})
+      this.tool('passBall','')
+    }else{
+      this.tool('trap','')
+      this.tool('grenade','')
+      this.tool('passBall',r.football?'Pass':'')
+    }
+  }
+  // One card for each obstacle on offer. Taken ones stay, crossed out.
+  private cards(r:Round|undefined,id:number){
+    const y=r?.mode==='rally'?r.rally:undefined,vote=r?.mode==='party'?r.party:undefined,h=r?.mode==='survival'?r.horde:undefined
+    const open=(!!h && h.calm && h.cards.length>0 && !(h.chosen&(1<<id)) || !!y && y.stage==='build' && !y.done(id) || vote?.stage==='vote') && !this.openPopup && !this.halted
+    this.show('cards',open)
+    if(!open)return
+    const wide=String(!!h),row=this.el('cards')
+    if(row.dataset && row.dataset.wide!==wide)row.dataset.wide=wide
+    for(let i=0;i<6;i++){
+      const ware=h && wares[h.cards[i]]
+      const kind=h?ware:vote?vote.options[i]===chance?{name:'Surprise',icon:'M8 9a4 4 0 1 1 5.5 3.7Q12 13.4 12 15.5M12 19.5h.1',color:0xffffff}:games[vote.options[i]]:obstacles[y!.cards[i]],card=this.el('card'+i) as HTMLButtonElement
+      this.show('card'+i,!!kind)
+      if(!kind)continue
+      this.text('card'+i+'Name',kind.name)
+      this.text('card'+i+'Info',ware?ware.info:'')
+      if(this.icons.get('card'+i)!==kind.icon){
+        this.icons.set('card'+i,kind.icon)
+        this.el('card'+i+'Icon').setAttribute('d',kind.icon)
+        card.style.setProperty('--tint','#'+kind.color.toString(16).padStart(6,'0'))
+      }
+      const taken=!!y && !!(y.taken&(1<<i)),mine=vote?vote.votes[id]===i+1:!!y && y.picks[id]===i,n=vote?.tally(i)??0
+      this.text('card'+i+'Votes',n?'●'.repeat(n):'')
+      if(card.disabled!==taken)card.disabled=taken
+      if(card.dataset.mine!==String(mine)){card.dataset.mine=String(mine);card.setAttribute('aria-pressed',String(mine))}
+    }
+  }
+  private drop(r:Round,id:number){
+    const y=r.royale,now=r.elapsed,wait=Math.ceil(y.closes-now),place=['','1st','2nd','3rd','4th'][y.places[id]]
+    if(y.stage==='setup')return 'Getting the plane ready'
+    if(y.stage==='result')return place?'You came '+place:''
+    if(!y.live)return ''
+    if(!y.has(y.playing,id))return 'You join in the next round'
+    if(y.ghost(id))return 'You’re out. Aim and drop bombs · '+y.left+' left'
+    if(y.has(y.aboard,id))return 'Tap Jump when you like the spot'
+    if(y.has(y.gliding,id))return 'Steer to where the loot is'
+    const p=this.spot,away=p?y.outside(p,y.zone(now)):-1,next=p?y.outside(p,y.to):-1
+    if(away>0)return 'Outside! '+Math.round(away*100)+' cm to the circle'
+    // The countdown and the way there show in the room. Only what is urgent
+    // needs words.
+    if(next>0 && wait<6 && now<y.closed)return wait>0?'Get to the next circle · '+wait+' s':'The circle is closing · '+Math.round(next*100)+' cm to go'
+    return y.gun(id)===5 && y.other(id)<0?'Find a gun':''
+  }
+  // Where this player is, in the frame of the round.
+  private spot?:Vector3
+  private program(r:Round,id:number){
+    const y=r.party,left=Math.max(0,Math.ceil(y.until-r.elapsed)),game=games[y.game],place=['','1st','2nd','3rd','4th'][y.places[id]]
+    if(y.stage==='vote'){
+      const mine=y.options[y.votes[id]-1]
+      return mine===undefined?'Vote for the next game':mine===chance?'A surprise it is':games[mine].info
+    }
+    if(y.stage==='setup')return game.name+' · Getting ready'
+    if(y.stage==='ready')return game.name+' · '+game.goal
+    if(y.stage==='play'){
+      if(!(y.playing&(1<<id)))return 'You join in the next game'
+      if(y.game===dash)return this.stage(r,id)
+      if(y.haunts(id))return 'You’re out. Aim at a tile and shake it'
+      if(y.out&(1<<id))return 'You came '+place+' · '+y.left+' left'
+      if(y.game===gold)return y.found[id]+' gold · '+left+' s'
+      if(y.game===potato)return y.holder===id?'You have it! Tag someone':r.arena.name(y.holder)+' has it. Keep away'
+      if(y.game===club && y.lives[id]<2)return 'One try left'+(y.left>1?' · '+y.left+' left':'')
+      return game.goal+(y.left>1?' · '+y.left+' left':'')
+    }
+    // Nobody to come first against.
+    if(y.stage==='result' && !(y.playing&(y.playing-1)))return y.game===dash?place?'You made it in '+r.rally.time.toFixed(1)+' s':'Not this time':y.earned?'+'+y.earned+(y.earned===1?' point':' points'):'Try to last longer'
+    return y.stage==='result'?place?'You came '+place:'':''
+  }
+  private stage(r:Round,id:number){
+    const y=r.rally,left=Math.max(0,Math.ceil(y.until-r.elapsed)),place=['','1st','2nd','3rd','4th'][y.places[id]]
+    if(y.stage==='build'){
+      const waiting=[0,1,2,3].filter(i=>(r.arena.joined&(1<<i)) && !y.done(i)).length
+      if(y.done(id))return 'Waiting for '+waiting+(waiting===1?' player':' players')+' · '+left+' s'
+      const kind=obstacles[y.cards[y.picks[id]]]
+      return this.plop?.why || (kind?kind.name+' · '+kind.info:'Pick an obstacle')
+    }
+    if(y.stage==='ready')return 'Get ready · '+left
+    if(y.stage==='race')return y.places[id]?'You finished '+place+' · '+left+' s left':y.places.some(Boolean)?'Hurry! '+left+' s left':y.racing&(1<<id)?y.goal(id)===y.via?'Through the blue gate first':'Now to the finish':'You join in the next race'
+    return y.stage==='result'?y.places.some(Boolean)?place?'You finished '+place:'Not this time':'Nobody made it':''
+  }
+  private place(r:Round,id:number){
+    const n=1+r.arena.scores.filter((s,i)=>i!==id && (r.arena.joined&(1<<i)) && s>r.arena.scores[id]).length
+    return ['1st','2nd','3rd','4th'][n-1]
+  }
   private hud(r:Round){
-    const trial=r.timed
+    const trial=r.timed,siege=r.mode==='siege'
     const seconds=trial?Math.max(0,Math.ceil(r.limit+r.field.began-r.elapsed)):Math.floor(r.elapsed)
-    this.text('roundClock',clock(seconds))
+    this.text('roundClock',siege?'Wave '+Math.max(1,r.siege.wave+Number(r.siege.nextAt>0))+(r.siege.won?'':'/'+waves):r.mode==='lava'?'Wave '+Math.max(1,r.lava.wave):r.mode==='survival'?'Wave '+r.horde.wave:
+      r.mode==='royale'?r.royale.no+'/'+r.royale.total:r.mode==='party'?r.party.no+'/'+r.party.total+(r.party.stage==='play' || r.party.stage==='vote'?' · '+clock(Math.max(0,Math.ceil(r.party.until-r.elapsed))):''):
+      r.mode==='rally'?r.rally.heat+'/'+r.rally.heats+(r.rally.stage==='build' || r.rally.stage==='race'?' · '+clock(Math.max(0,Math.ceil(r.rally.until-r.elapsed))):''):clock(seconds))
     const id=this.shared?.slot??0
     const team=r.arena.team(id)
     this.text('roundScore',r.teams?teamNames[team]+' · '+r.field.score.join('–'):
-      r.mode==='gunGame'?'Stage '+(1+Math.min(5,Math.floor(r.arena.scores[id]/3)))+'/6':
-      r.pvp?'P'+(id+1)+' · '+r.arena.scores[id]:trial?r.points+(r.points===1?' pt':' pts'):'♥ '+r.health+' · '+r.points+(r.armed?' down':r.points===1?' wreck':' wrecks'))
+      r.mode==='gunGame'?'Stage '+(1+Math.min(5,Math.floor(r.arena.scores[id]/3)))+'/6 · '+(this.localGun===5?'Knife':r.arena.scores[id]%3+'/3'):
+      r.mode==='paint'?area(r.arena.scores[id])+' · '+this.place(r,id):
+      r.mode==='royale' && r.royale.live?r.royale.left+' left · '+r.arena.scores[id]+(r.arena.scores[id]===1?' pt':' pts'):
+      r.mode==='rally' || r.mode==='train' || r.mode==='party' || r.mode==='royale'?r.arena.name(id)+' · '+r.arena.scores[id]+' · '+this.place(r,id):
+      r.pvp?r.arena.name(id)+' · '+r.arena.scores[id]:r.mode==='lava'?r.points+(r.points===1?' pt':' pts'):siege?r.siege.money+' bricks':trial?r.points+(r.points===1?' pt':' pts'):(r.horde.calm || r.horde.boss>=0?'':r.horde.left+' left · ')+r.points+(r.points===1?' pt':' pts'))
     const hud=this.el('roundHud')
     hud.classList.toggle('urgent',trial && seconds<=10)
-    hud.classList.toggle('hurt',r.hurt || this.down)
-    this.show('roundDistance',r.target.visible)
-    const notice=this.hostPaused?'Host paused':this.down?'Knocked down':r.message || (r.teams?
-      r.field.hint(team,r.football,r.elapsed,r.limit):r.mode==='gunGame'?(this.localGun===5?'Finish with the knife':(3-r.arena.scores[id]%3)+' to next weapon'):'')
+    hud.classList.toggle('double',r.frenzy)
+    hud.classList.toggle('hurt',r.hurt || this.down || siege && r.siege.lives<=health*.25)
+    this.show('roundDistance',r.target.visible || !!r.course && r.rally.stage==='race')
+    const notice=this.hostPaused?'Host paused':this.down?'Knocked down':this.rescueNote || r.message || (r.teams?
+      r.field.hint(team,r.football,r.elapsed,r.limit):r.mode==='gunGame'?(this.localGun===5?'Finish with the knife':''):
+      siege?this.offer?.why && this.offer.why!=='Aim at the top of something'?this.offer.why:r.siege.nextAt?'Next wave in '+Math.max(0,Math.ceil(r.siege.nextAt-r.elapsed))+' s':r.siege.left+(r.siege.left===1?' bug left':' bugs left'):
+      r.mode==='lava'?r.lava.phase==='calm'?'Lava in '+Math.max(0,Math.ceil(r.lava.until-r.elapsed))+' s · '+Math.round(r.lava.crest*100)+' cm high':r.lava.danger?'Stay off the floor':'Cooling down':
+      r.mode==='survival'?!r.started?'':r.horde.calm?(r.horde.chosen&(1<<id)?this.thinking(r) || 'Next wave in ':'Choose a reward · ')+Math.max(0,Math.ceil(r.horde.until-r.elapsed))+' s':'':
+      r.mode==='rally'?this.stage(r,id):r.mode==='party'?this.program(r,id):r.mode==='royale'?this.drop(r,id):
+      r.mode==='train'?r.railway.cars[id]?r.railway.cars[id]+(r.railway.cars[id]===1?' wagon':' wagons')+' · A station pays '+worth(r.railway.cars[id],r.railway.gold[id]):'Couple some wagons':
+      r.mode==='tron'?r.elapsed<1.5?'Get ready':'':r.mode==='tanks'?'':
+      r.mode==='stunt'?r.stunts.combo[id]>1?'Combo ×'+r.stunts.combo[id]:'':'')
     this.show('roundNotice',!!notice)
     this.text('roundNotice',notice)
     this.weapon()
   }
+  // The parts of the round that lie on the floor of the scan.
+  scenery(map:World,cell:number,dt:number,me:{position:Vector3,yaw:number,motion:Motion}|undefined){
+    const r=this.round
+    if(!r || !['tron','paint','lava','train','rally','party','royale'].includes(r.mode) && !offers[r.mode])return
+    const guest=this.shared?.guest?this.shared.transform:undefined
+    if(guest && !this.halted){
+      const all=this.shared!.party.map(p=>({...p}) as {id:number,position:Vector3,yaw?:number,motion?:Motion})
+      if(me)all.push({id:this.shared!.slot,position:me.position.clone().copy(project(guest,me.position) as Vector3),yaw:me.yaw+guest.yaw,motion:me.motion})
+      r.trace(all)
+    }
+    const mine=this.shared?.slot??0,here=me && (guest?project(guest,me.position) as Vector3:me.position)
+    this.spot=here
+    r.scenery(map,cell,guest?inverse(guest):undefined,id=>id===mine?here:this.where(id))
+  }
   frame(time:number,player:Vector3,base:Vector3,map:World,cell:number,motion:Motion){
     const r=this.round
     if(!r)return
+    this.riding=r.armed && !!r.arsenal.mounted(this.shared?.transform?player.clone().copy(project(this.shared.transform,player) as Vector3):player)
+    if(r.mode==='siege'){
+      const guest=this.shared?.guest?this.shared.transform:undefined,aim=motion.aim
+      const spot=aim && guest?aim.clone().copy(project(guest,aim) as Vector3):aim
+      this.offer=r.siege.present(this.shared?.slot??0,this.down || this.frozen?undefined:spot,guest?undefined:map,cell,r.elapsed)
+    }
+    if(r.mode==='rally'){
+      const guest=this.shared?.guest?this.shared.transform:undefined,aim=motion.aim
+      // Guests check the piece against their own scan.
+      this.plop=r.rally.preview(this.shared?.slot??0,this.frozen?undefined:aim && guest?aim.clone().copy(project(guest,aim) as Vector3):aim,new Site(map,cell,guest && inverse(guest)),r.elapsed)
+    }
+    if(r.mode==='party'){
+      const guest=this.shared?.guest?this.shared.transform:undefined,aim=motion.aim
+      r.party.aimed=aim && r.party.haunts(this.shared?.slot??0)?r.party.under(guest?project(guest,aim):aim):-1
+    }
     if(!this.shared?.guest){
-      r.update(time,player,base,map,cell,motion,this.shared?.room?this.shared.party.filter(p=>p.ride===r.ride):[])
+      const dt=Math.min(.06,Math.max(0,(time-this.last)/1000))
+      this.last=time
+      const party=this.shared?.room?this.shared.party.filter(p=>p.ride===r.ride):[]
+      if(r.arena.bots && this.bots)party.push(...this.bots.update(dt,r,player,base,map,cell))
+      r.update(time,player,base,map,cell,motion,party)
+      r.strings(0,id=>party.find(p=>p.id===id)?.position)
       this.hud(r)
       if(r.finished){this.finish(false);return}
     }
-    if(r.target.visible){
-      const {x,z}=r.target.position
+    const goal=r.target.visible?r.target:r.course && r.rally.stage==='race'?r.rally.goal(this.shared?.slot??0):undefined
+    if(goal){
+      const {x,z}=goal.position
       const p=this.shared?.transform?project(this.shared.transform,player):player
       this.text('roundDistance',Math.hypot(x-p.x,z-p.z).toFixed(1)+' m')
     }

@@ -63,6 +63,7 @@ export class Field {
   private center=new T.Vector3()
   private half=0
   private noTouch=0
+  private touched=0
   private resetAt=0
   private lastBall=new T.Vector3()
   private nextTry=0
@@ -139,6 +140,7 @@ export class Field {
     this.lastBall.copy(this.ball.position)
     this.velocity.setScalar(0)
     this.noTouch=now+.34
+    this.touched=now
     this.resetAt=0
   }
   private point(team:number,now:number){
@@ -175,7 +177,7 @@ export class Field {
     const direction=new T.Vector3(-Math.sin(yaw),0,-Math.cos(yaw))
     let speed=2.9
     if(pass){
-      const team=arena.players.filter(p=>p.id!==id && arena.team(p.id)===arena.team(id))
+      const team=arena.players.filter(p=>p.id!==id && arena.team(p.id)===arena.team(id) && !arena.stunned(p.id))
       const mate=team.sort((a,b)=>a.position.distanceToSquared(player)-b.position.distanceToSquared(player))[0]
       if(!mate)return
       direction.subVectors(mate.position,this.ball.position).setY(0)
@@ -185,11 +187,13 @@ export class Field {
     this.velocity.copy(direction).multiplyScalar(speed)
     this.velocity.y=pass?.38:.93
     this.noTouch=now+.15
+    this.touched=now
   }
   private physics(dt:number,players:Racer[],now:number){
     const p=this.ball.position,v=this.velocity
     if(now>=this.noTouch)for(const {position:q,motion} of players){
-      if(!contact(q,p,.196))continue
+      if(motion?.rescue===2 || !contact(q,p,.196))continue
+      this.touched=now
       const normal=new T.Vector3().subVectors(p,q).setY(0)
       const len=normal.length()
       if(len<.001)normal.copy(this.along)
@@ -238,6 +242,9 @@ export class Field {
       arena.revive()
     }
     if(this.resetAt && now>=this.resetAt)this.kickoff(now,sport)
+    // The pitch is ideal but the room isn't: the ball can end up where no
+    // ride gets to it. Drop it at midfield again.
+    if(sport && !this.resetAt && now-this.touched>10)this.kickoff(now,sport)
     if(!this.resetAt){
       if(sport)this.physics(dt,arena.players,now)
       else this.capture(arena,now)

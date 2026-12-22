@@ -3,8 +3,8 @@ import {equipment,sparks} from './pieces.ts'
 import type {World} from './ground.ts'
 import {terrain} from './terrain.ts'
 
-export type Action='fire'|'trap'|'grenade'|'pass'
-export const actions:Action[]=['fire','trap','grenade','pass']
+export type Action='fire'|'trap'|'grenade'|'pass'|`pick${0|1|2|3|4|5}`
+export const actions:Action[]=['fire','trap','grenade','pass','pick0','pick1','pick2','pick3','pick4','pick5']
 
 // All collision and cooldown decisions happen on the host. Clients animate
 // the same bounded set of visible effects from the round clock.
@@ -14,6 +14,8 @@ export class Gear {
   bomb=new T.Mesh(new T.IcosahedronGeometry(.043,1),new T.MeshStandardMaterial({color:0x493723,emissive:0xff5500}))
   burst=sparks()
   pieces=[...this.traps,this.barrel,this.bomb,this.burst]
+  // Who used it last.
+  by=0
   trapAt=0
   grenadeAt=0
   private barrelAt=0
@@ -22,13 +24,22 @@ export class Gear {
   private start=new T.Vector3()
   private end=new T.Vector3()
   private ray=new T.Ray()
+  // Shorter waits, from a reward.
+  haste=1
+  // Something else blew up.
+  boom(p:T.Vector3,now:number){
+    this.exploded=now
+    this.burst.visible=true
+    this.burst.position.copy(p);this.burst.position.y+=.08
+  }
   reset(){
+    this.haste=1
     this.trapAt=this.grenadeAt=0
     this.barrelAt=1.5
     this.exploded=-1
     for(const o of this.pieces)o.visible=false
   }
-  use(action:Action,now:number,p:T.Vector3,yaw:number,world:World,cell:number){
+  use(action:Action,now:number,p:T.Vector3,yaw:number,world:World,cell:number,id=0){
     if(action==='trap'){
       if(now<this.trapAt)return
       const trap=this.traps.find(t=>!t.visible)??this.traps[0]
@@ -38,7 +49,8 @@ export class Gear {
       this.ray.direction.set(0,-1,0)
       trap.position.copy(terrain(this.ray,world,cell,1.2)??p)
       trap.visible=true
-      this.trapAt=now+6
+      this.by=id
+      this.trapAt=now+6*this.haste
     }else if(action==='grenade' && now>=this.grenadeAt){
       this.start.copy(p);this.start.y+=.21
       this.end.copy(p).add(new T.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)).multiplyScalar(1.05))
@@ -49,25 +61,23 @@ export class Gear {
       this.end.y+=.045
       this.bomb.position.copy(this.start)
       this.bomb.visible=true
+      this.by=id
       this.tossed=now
-      this.grenadeAt=now+4
+      this.grenadeAt=now+4*this.haste
     }
   }
-  update(now:number,enemies:T.Object3D[],drivers:T.Vector3[],place:()=>boolean,world:World,cell:number){
-    let kills=0
+  update(now:number,enemies:T.Object3D[],drivers:T.Vector3[],place:()=>boolean,world:World,cell:number,
+    hurt:(i:number,from:T.Vector3)=>void){
     const blast=(o:T.Object3D,radius:number)=>{
       o.visible=false
-      this.exploded=now
-      this.burst.visible=true
-      this.burst.position.copy(o.position);this.burst.position.y+=.08
-      for(const enemy of enemies)if(enemy.visible && o.position.distanceToSquared(enemy.position)<radius*radius){
+      this.boom(o.position,now)
+      for(const [i,enemy] of enemies.entries())if(enemy.visible && o.position.distanceToSquared(enemy.position)<radius*radius){
         this.ray.origin.copy(this.burst.position)
         this.ray.direction.subVectors(enemy.position,this.ray.origin);this.ray.direction.y+=.1
         const range=this.ray.direction.length()
         this.ray.direction.normalize()
         if(terrain(this.ray,world,cell,range,0))continue
-        enemy.visible=false
-        kills++
+        hurt(i,o.position)
       }
     }
     if(this.bomb.visible){
@@ -92,7 +102,6 @@ export class Gear {
     }
     if(now-this.exploded>.38)this.burst.visible=false
     this.animate(now)
-    return kills
   }
   animate(now:number){
     if(this.burst.visible){

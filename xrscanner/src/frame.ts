@@ -15,13 +15,14 @@ export interface Frame {
   restart?: boolean
 }
 
-export function readFrame(time:number, view:XRView, info:XRCPUDepthInformation, format?:XRDepthDataFormat,maxSamples=Infinity):Frame {
+export function readFrame(time:number, view:XRView, info:XRCPUDepthInformation, format?:XRDepthDataFormat,maxSamples=Infinity,reuse?:ArrayBuffer):Frame {
   const {width:w,height:h,rawValueToMeters:scale,data} = info
   const buffer = format === 'float32' ? new Float32Array(data) : new Uint16Array(data)
   if (buffer.length !== w*h || !(scale>0)) throw new Error('Unsupported depth format')
   const ratio=Math.min(1,Math.sqrt(maxSamples/(w*h)))
   const width=Math.floor(w*ratio),height=Math.floor(h*ratio)
-  const depth = new Float32Array(width*height)
+  // A buffer the worker is done with, so play leaves no garbage behind.
+  const depth=reuse?.byteLength===4*width*height?new Float32Array(reuse):new Float32Array(width*height)
   if(ratio===1)for(let i=0;i<depth.length;i++)depth[i]=buffer[i]*scale
   else for(let y=0;y<height;y++){
     const row=Math.floor((y+.5)*h/height)*w

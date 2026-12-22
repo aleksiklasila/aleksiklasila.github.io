@@ -1,7 +1,7 @@
 import {Vector3} from 'three'
 import {View,validFrame,type Frame} from './frame.ts'
 import {Heap} from './kernels.ts'
-import {key,offset,scale,side,stride,tileLength,tileWidth,type Changes} from './ground.ts'
+import {key,layers,offset,scale,side,stride,tileLength,tileWidth,type Changes} from './ground.ts'
 
 // Bound work per sensor frame independently of walk length. Clock
 // eviction reuses old arrays without sorting or rebuilding the map.
@@ -31,6 +31,10 @@ class Block {
   candidate=new Float32Array(cells*2)
   wallRange=new Float32Array(cells*2)
   misses=new Uint8Array(cells*3)
+  // Height layers crossed by sight lines: this frame, and in a recent one.
+  air=new Uint32Array(cells)
+  crossed=new Uint32Array(cells)
+  airView=0
   reset(x:number,z:number){
     this.x=x;this.z=z;this.id=key(x,z)
     this.seen=this.protectedUntil=0
@@ -39,6 +43,9 @@ class Block {
     this.votes.fill(0)
     this.last.fill(0)
     this.misses.fill(0)
+    this.air.fill(0)
+    this.crossed.fill(0)
+    this.airView=0
   }
   begin(frame:number){
     this.seen=frame
@@ -70,6 +77,7 @@ export class GameScan {
   private slots:Block[]=[]
   private clock=0
   private touched:Block[]=[]
+  private aired:Block[]=[]
   private queue=new Set<Block>()
   private removed:number[]=[]
   private views=0
@@ -177,6 +185,10 @@ export class GameScan {
     // At a box edge the normal stencil loses the first and last row.
     // Allow a short face only with dense support on that face.
     if(hi-lo<.065 || (hi-lo<.1 && n<5) || len<.75*n || !this.supported(b,c,(lo+hi)*.5,true))return
+    // Something stands where an earlier sight line passed.
+    const bits=layers(lo,hi),free=c*stride+8
+    b.crossed[c]&=~bits
+    if(b.data[free]&bits){b.data[free]&=~bits;b.dirty=true}
     // Returns at unrelated heights must not confirm each other.
     if(this.views-b.last[j]>4 || lo>b.wallRange[k+1] || hi<b.wallRange[k])b.votes[j]=0
     b.wallRange[k]=lo;b.wallRange[k+1]=hi
@@ -217,6 +229,35 @@ export class GameScan {
     b.votes[j]=0
     b.dirty=true
   }
+  // Follow a sight line back from its return and note the height layers it
+  // crosses near this player's ride. Occluded columns get no evidence.
+  private carve(o:Vector3,x:number,y:number,z:number,d:number){
+    const dx=x-o.x,dy=y-o.y,dz=z-o.z,flat=Math.hypot(dx,dz)
+    if(flat<.05)return
+    const step=.8/scale/flat,focus=this.focus,n=Math.min(4,focus.length)
+    // Stop short of the return by more than its depth noise.
+    let f=1-(.04+.03*d)/Math.hypot(flat,dy),last=y+(f-1)*dy
+    let b:Block|undefined
+    for(;f>0 && (1-f)*flat<1.5;f-=step){
+      const h=o.y+f*dy,u=o.x+f*dx,v=o.z+f*dz,from=last
+      if(h>y+.6)return
+      last=h
+      let near=false
+      for(let i=0;i<n;i+=2)if((u-focus[i])**2+(v-focus[i+1])**2<1.05**2)near=true
+      if(!near)continue
+      const gx=Math.floor(u*scale),gz=Math.floor(v*scale),id=key(gx>>3,gz>>3)
+      if(!b || b.id!==id){
+        b=this.blocks.get(id)??this.acquire(gx>>3,gz>>3)
+        if(!b)continue
+        if(b.airView!==this.views){
+          if(this.views-b.airView>5)b.crossed.fill(0)
+          b.airView=this.views
+          this.aired.push(b)
+        }
+      }
+      b.air[offset(gx,gz)/stride]|=layers(Math.min(from,h),Math.max(from,h))
+    }
+  }
   private integrate(view:View){
     const {width:w,height:h,depth}=view.f,heap=this.heap,n=w*h
     const D=heap.space('raw',n*4),S=heap.space('smooth',n*4)
@@ -226,7 +267,7 @@ export class GameScan {
     view.pointsInto(heap,S,X,Y,Z)
     const xs=new Float32Array(heap.buffer,X,n),ys=new Float32Array(heap.buffer,Y,n)
     const zs=new Float32Array(heap.buffer,Z,n),ds=new Float32Array(heap.buffer,S,n)
-    this.touched.length=0
+    this.touched.length=this.aired.length=0
     // Central differences on the smoothed cloud. Never span a depth edge.
     const r=Math.max(1,Math.floor(Math.min(w,h)/80)),row=w*r
     let b:Block|undefined
@@ -269,6 +310,24 @@ export class GameScan {
         const len=Math.sqrt(horizontal)
         b.upright(c,x,y,z,nx/len,nz/len)
       }
+    }
+    // A separate pass keeps the tile lookups of both walks coherent.
+    for(let v=r+((r^this.views)&1);v<h-r;v+=2)for(let u=r+2*(this.views&1);u<w-r;u+=4){
+      const i=v*w+u,d=ds[i],limit=.06+d*.06
+      if(d>=.25 && d<=gameRange && Math.abs(ds[i-r]-d)<limit && Math.abs(ds[i+r]-d)<limit &&
+        Math.abs(ds[i-row]-d)<limit && Math.abs(ds[i+row]-d)<limit)this.carve(view.origin,xs[i],ys[i],zs[i],d)
+    }
+    // Two frames have to agree before a column counts as clear.
+    for(const block of this.aired){
+      for(let c=0;c<cells;c++){
+        const now=block.air[c],m=c*stride+8
+        if(!now)continue
+        const fresh=now&block.crossed[c]&~block.data[m]
+        if(fresh){block.data[m]|=fresh;block.dirty=true}
+        block.crossed[c]|=now
+        block.air[c]=0
+      }
+      if(block.dirty)this.queue.add(block)
     }
     for(const block of this.touched){
       for(let c=0;c<cells;c++){

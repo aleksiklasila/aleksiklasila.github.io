@@ -1,0 +1,289 @@
+/* ---------- TOUCH INTERFACE (src/audio_visual/mobile_ui.js) ----------
+   Everything here is under body.mui (on a touch screen, or set in Settings): the desktop page is not affected. */
+#mui { display: none; }
+body.mui.mui-play #mui { display: block; }
+#mui [hidden] { display: none !important; }
+
+/* The game view: the whole screen. */
+body.mui { height: 100vh; height: 100dvh; overscroll-behavior: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+body.mui #bottom-bar, body.mui #left-panel, body.mui .panel-resizer { display: none; }
+body.mui #game-area { border: 0; touch-action: none; }
+
+#mui, #mui-over {
+    --l: env(safe-area-inset-left, 0px); --r: env(safe-area-inset-right, 0px); --t: env(safe-area-inset-top, 0px); --b: env(safe-area-inset-bottom, 0px);
+    --bg: rgba(10, 14, 19, .82); --line: #35475a; --hot: #4aa8ff;
+    position: fixed; inset: 0; z-index: 60; pointer-events: none; font: 12px/1.2 system-ui, sans-serif; color: #dbe6f0;
+}
+#mui-over { display: none; } body.mui #mui-over { display: block; z-index: 12000; }
+#mui-over [hidden] { display: none !important; }
+#mui button, #mui-over button { font: inherit; color: inherit; cursor: pointer; pointer-events: auto; touch-action: manipulation; }
+#mui svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; display: block; }
+
+/* Resources: one line, seen through. */
+#mui-top {
+    position: absolute; left: calc(var(--l) + 4px); top: calc(var(--t) + 3px); max-width: calc(100% - 56px - var(--l) - var(--r));
+    display: flex; align-items: center; gap: 4px 11px; height: 24px; padding: 0 9px; border: 0; border-radius: 7px; background: rgba(8, 11, 15, .66);
+    font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden;
+}
+.mui-r i { font-style: normal; margin-right: 3px; opacity: .9; }
+.mui-r small { font-size: 10px; margin-left: 4px; font-weight: 600; }
+.mui-r .warn { color: #ff8a6a; }
+#mui-menu {
+    position: absolute; right: calc(var(--r) + 4px); top: calc(var(--t) + 3px); width: 42px; height: 38px; display: grid; place-items: center;
+    border: 1px solid var(--line); border-radius: 9px; background: var(--bg);
+}
+
+/* Minimap: small, large, folded. */
+#mui-map { position: absolute; left: calc(var(--l) + 4px); top: calc(var(--t) + 31px); pointer-events: auto; line-height: 0; }
+body.mui #minimap-wrap { padding: 0; border: 0; }
+body.mui #minimap-wrap > div:first-child, body.mui #shop-stats-container { display: none !important; }
+body.mui #minimap-container { display: block !important; }
+body.mui #minimapCanvas { width: var(--map, 104px) !important; height: var(--map, 104px) !important; border: 1px solid var(--line, #35475a); border-radius: 5px; opacity: .9; touch-action: none; margin: 0; }
+#mui[data-map="large"] { --map: min(62vh, 62vw, 340px); }
+#mui[data-map="off"] #minimap-wrap { display: none; }
+#mui-map-size { position: absolute; left: 100%; top: 0; width: 34px; height: 34px; display: grid; place-items: center; border: 0; background: none; opacity: .75; }
+#mui-map-size svg { width: 15px; height: 15px; filter: drop-shadow(0 0 2px #000); }
+#mui[data-map="off"] #mui-map-size { position: static; width: 38px; background: var(--bg); border-radius: 7px; }
+
+/* Control groups: down the left edge, under the map. */
+#mui-groups { position: absolute; left: calc(var(--l) + 4px); top: calc(var(--t) + 142px); display: flex; flex-direction: column; gap: 4px; }
+#mui[data-map="large"] #mui-groups { display: none; }
+.mui-group { position: relative; visibility: hidden; width: 38px; height: 34px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); display: grid; place-items: center; }
+#mui .mui-group.full { visibility: visible; }
+#mui .mui-group.free { visibility: visible; border-style: dashed; opacity: .5; }
+.mui-group i { position: absolute; left: 4px; top: 2px; font-style: normal; font-size: 9px; color: #9fb3c6; }
+.mui-group.free i { position: static; font-size: 13px; }
+.mui-group img { width: 20px; height: 20px; }
+.mui-group b { position: absolute; right: 3px; bottom: 1px; font-size: 9px; text-shadow: 0 0 2px #000, 0 0 2px #000; }
+
+/* The bottom: the sheet, then the dock with the selection's orders between its halves. */
+#mui-bottom { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 calc(var(--r) + 4px) calc(var(--b) + 4px) calc(var(--l) + 4px); display: flex; flex-direction: column; gap: 5px; max-height: calc(100% - 34px - var(--t)); }
+.mui-row { display: flex; align-items: flex-end; gap: 8px; flex: 0 0 auto; }
+.mui-dock { display: flex; gap: 4px; flex: 0 0 auto; }
+.mui-btn {
+    position: relative; flex: 0 0 auto; width: 50px; height: 48px; padding: 3px 0 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--bg); touch-action: none !important;
+}
+.mui-l { font-size: 9.5px; line-height: 12px; color: #a9bccd; white-space: nowrap; }
+.mui-n { position: absolute; right: -3px; top: -6px; z-index: 1; min-width: 16px; padding: 1px 4px; border-radius: 8px; background: #d9822b; color: #fff; font-size: 10px; line-height: 13px; }
+#mui .mui-btn.on { border-color: var(--hot); background: rgba(22, 62, 100, .92); color: #fff; }
+#mui .mui-btn.on .mui-l { color: #cfe6ff; }
+#mui .down, #mui-over .down { filter: brightness(1.55); }
+.mui-dock-r { margin-left: auto; }
+.mui-dock-r .mui-btn { width: 56px; }
+
+#mui-ctx { flex: 1 1 auto; min-width: 0; display: none; flex-direction: column; gap: 4px; }
+#mui-ctx.open { display: flex; }
+.mui-acts, .mui-build, .mui-chips, .mui-recent { display: flex; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.mui-acts, .mui-chips, .mui-recent { pointer-events: auto; }
+.mui-acts::-webkit-scrollbar, .mui-chips::-webkit-scrollbar, .mui-recent::-webkit-scrollbar { display: none; }
+.mui-acts .mui-btn { width: 46px; touch-action: pan-x !important; }
+#mui [data-mui="clear"], #mui [data-mui="done"] { color: #ffb0a0; }
+.mui-chips { max-width: max-content; }
+.mui-chip { flex: 0 0 auto; display: flex; align-items: center; gap: 5px; height: 30px; padding: 0 9px 0 5px; border: 1px solid var(--line); border-radius: 15px; background: var(--bg); touch-action: pan-x !important; }
+.mui-chip img { width: 20px; height: 20px; }
+.mui-chip span { color: #a9bccd; }
+.mui-build .mui-btn { width: 48px; }
+.mui-recent { position: relative; flex: 1 1 auto; padding-left: 4px; }
+.mui-recent .mui-tile { width: 46px; height: 48px; flex: 0 0 auto; touch-action: pan-x !important; }
+
+/* Sheets. */
+#mui-sheet { align-self: flex-start; display: flex; flex-direction: column; min-height: 0; flex: 0 1 auto; width: min(636px, 100%); pointer-events: auto; border: 1px solid var(--line); border-radius: 12px; background: rgba(9, 13, 18, .93); overflow: hidden; }
+#mui-sheet[data-sheet="build"], #mui-sheet[data-sheet="research"], #mui-sheet[data-sheet="menu"], #mui-sheet[data-sheet="info"], #mui-sheet[data-sheet="detail"] { align-self: flex-end; }
+#mui-sheet[data-sheet="research"] { width: min(680px, 100%); }
+#mui-sheet[data-sheet="info"], #mui-sheet[data-sheet="detail"] { width: min(360px, 100%); }
+.mui-head { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; padding: 5px 6px; border-bottom: 1px solid #22303e; }
+.mui-head button { height: 34px; padding: 0 11px; border: 1px solid var(--line); border-radius: 8px; background: #131b24; white-space: nowrap; }
+#mui .mui-head button.on { background: #173f66; border-color: var(--hot); color: #fff; }
+.mui-seg { display: flex; }
+.mui-seg button { border-radius: 0; margin-left: -1px; }
+.mui-seg button:first-child { border-radius: 8px 0 0 8px; margin: 0; } .mui-seg button:last-child { border-radius: 0 8px 8px 0; }
+.mui-title { font-size: 14px; font-weight: 700; padding-left: 4px; } .mui-title .r-res { margin-left: 8px; }
+.mui-head .mui-close { margin-left: auto; width: 42px; padding: 0; }
+.mui-body { display: flex; min-height: 0; flex: 1 1 auto; }
+.mui-grid { flex: 1 1 0; min-width: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); grid-auto-rows: 50px; gap: 4px; padding: 6px; scrollbar-width: none; }
+.mui-tile { position: relative; padding: 0 0 11px; border: 1px solid color-mix(in srgb, var(--cat, #789) 45%, #1b2530); border-radius: 9px; background: #131b24; display: grid; place-items: center; overflow: hidden; touch-action: pan-y !important; }
+.mui-tile img { width: 30px; height: 30px; pointer-events: none; }
+.mui-tile b { position: absolute; right: 3px; top: 1px; font-size: 11px; line-height: 13px; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 3px #000; pointer-events: none; font-variant-numeric: tabular-nums; }
+.mui-tile i { position: absolute; left: 1px; right: 1px; bottom: 1px; font-style: normal; font-size: 8.5px; line-height: 11px; color: #9db0c2; text-align: center; white-space: nowrap; overflow: hidden; pointer-events: none; }
+#mui .mui-tile.have { background: #1a3323; border-color: #59a96e; } #mui .mui-tile.have b { font-size: 13px; }
+#mui .mui-tile.dim { opacity: .55; } #mui .mui-tile.none { opacity: .3; }
+#mui .mui-tile.sel { border-color: var(--hot); background: #173f66; opacity: 1; }
+#mui .mui-tile.can b { color: #7dffa2; }
+
+/* Research: the kinds, then the picked one's stats. */
+#mui-sheet[data-sheet="research"] .mui-grid { flex: 1 1 52%; }
+.mui-rs { flex: 1 1 48%; min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px; border-left: 1px solid #22303e; display: flex; flex-direction: column; gap: 4px; scrollbar-width: none; }
+.mui-rs p { padding: 6px; line-height: 1.45; color: #a9bccd; }
+.mui-rs-row { display: flex; align-items: stretch; gap: 6px; flex: 0 0 auto; }
+.mui-rs-row > div { flex: 1 1 auto; min-width: 0; }
+.mui-rs-row > div > span:first-child { display: flex; align-items: baseline; gap: 7px; height: 17px; }
+.mui-rs-row b { font-size: 12.5px; white-space: nowrap; flex: 0 0 auto; }
+.mui-rs-row > div > span small { font-size: 11px; color: #a9bccd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mui-rs-all { padding-bottom: 6px; margin-bottom: 1px; border-bottom: 1px solid #22303e; }
+.mui-buy { flex: 0 0 auto; width: 54px; min-height: 46px; border: 1px solid #33414f; border-radius: 9px; background: #131b24; font-weight: 700; opacity: .5; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+#mui .mui-buy.can { opacity: 1; background: #17402a; border-color: #4fae72; }
+.mui-buy small { font-size: 10px; font-weight: 500; color: inherit; }
+.mui-rs-row > .mui-done { flex: 0 0 54px; align-self: center; text-align: center; color: #8fd0a3; }
+.mui-wide { flex: 0 0 auto; height: 40px; border: 1px solid var(--line); border-radius: 9px; background: #16222e; }
+
+/* Sliders: the desktop's, a finger tall; the finger is on the bar, not its input (mobile_ui.js _muiSliders). */
+body.mui :is(#mui, #starting-resources-popup) .count-control { height: 30px; font-size: 13px; line-height: 30px; border-radius: 5px; overflow: hidden; touch-action: pan-y; pointer-events: auto; }
+body.mui :is(#mui, #starting-resources-popup) .count-control > input.count-slider { height: 30px; pointer-events: none; }
+body.mui :is(#mui, #starting-resources-popup) input.count-slider::-webkit-slider-runnable-track { height: 30px; }
+body.mui :is(#mui, #starting-resources-popup) input.count-slider::-webkit-slider-thumb { width: 6px; height: 30px; }
+body.mui :is(#mui, #starting-resources-popup) input.count-slider::-moz-range-track, body.mui :is(#mui, #starting-resources-popup) input.count-slider::-moz-range-thumb { height: 30px; }
+body.mui :is(#mui, #starting-resources-popup) .compact-research-row { height: 32px; } body.mui :is(#mui, #starting-resources-popup) .info-queue-row { min-height: 32px; }
+.mui-lines, .mui-level { display: flex; flex-direction: column; gap: 4px; max-width: 460px; }
+.mui-line { display: flex; align-items: center; gap: 6px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); pointer-events: auto; }
+.mui-line > i { font-style: normal; font-size: 11px; color: #a9bccd; padding-left: 5px; }
+#mui .mui-line .count-control, #mui .mui-level .count-control { height: 36px; line-height: 36px; touch-action: none; }
+#mui .mui-line .count-slider, #mui .mui-level .count-slider { height: 36px; }
+#mui .mui-line .count-slider::-webkit-slider-runnable-track, #mui .mui-line .count-slider::-webkit-slider-thumb, #mui .mui-level .count-slider::-webkit-slider-runnable-track, #mui .mui-level .count-slider::-webkit-slider-thumb { height: 36px; }
+.mui-step { flex: 0 0 auto; min-width: 56px; height: 36px; padding: 0 8px; border: 1px solid #4fae72; border-radius: 8px; background: #17402a; font-size: 15px !important; font-weight: 700 !important; touch-action: none !important; }
+#mui-read { position: absolute; transform: translateX(-50%); padding: 6px 12px; border-radius: 9px; border: 1px solid var(--hot); background: #0b1117f5; font-size: 16px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#mui-read small { font-size: 12px; color: #a9bccd; } #mui-read small.over { color: #ff8f8f; }
+
+/* The number pad. */
+#mui-pad { position: absolute; inset: 0; pointer-events: auto; touch-action: none; background: #0005; display: flex; align-items: flex-end; justify-content: center; padding-bottom: calc(var(--b) + 6px); }
+.mui-pad { width: min(400px, calc(100% - 12px)); max-height: calc(100% - 8px); overflow-y: auto; padding: 7px; border: 1px solid var(--hot); border-radius: 14px; background: #0b1117; }
+.mui-pad button { height: 46px; border: 1px solid var(--line); border-radius: 9px; background: #18222d; font-size: 18px !important; touch-action: manipulation; }
+.mui-pad-head { display: flex; align-items: center; gap: 8px; padding: 0 0 6px 6px; } .mui-pad-head b { margin-left: auto; font-size: 20px; font-variant-numeric: tabular-nums; } .mui-pad-head small { color: #a9bccd; }
+.mui-pad-head button { width: 46px; height: 36px; font-size: 13px !important; }
+.mui-pad-keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; } .mui-pad-keys.wide { grid-template-columns: repeat(4, 1fr) 1.15fr 1.15fr; }
+.mui-pad-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 5px; } .mui-pad-list small { display: block; font-size: 11px; color: #a9bccd; }
+#mui-over .mui-pad .fn { background: #101820; font-size: 15px !important; } #mui-over .mui-pad .go { background: #17402a; border-color: #4fae72; font-weight: 700; } #mui-over .mui-pad .full { grid-column: 1 / -1; }
+#mui-over .mui-pad .on { border-color: var(--hot); background: #173f66; } #mui-over .mui-pad .dim { opacity: .45; }
+
+/* The borrowed desktop parts, sized for a finger. */
+.mui-page { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+body.mui #right-panel { width: 100% !important; zoom: 1; border: 0; background: none; display: block; will-change: auto; font-family: 'Courier New', monospace; }
+body.mui #bb-menu-host { zoom: 1.2; border: 0; background: none; font-family: 'Courier New', monospace; } body.mui #bb-menu-host .bb-boost-row { height: 24px; }
+body.mui #build-selected-desc.empty { display: none; }
+body.mui #hud { display: flex; flex-wrap: wrap; height: auto; gap: 8px; padding: 8px; border: 0; background: none; will-change: auto; }
+body.mui #hud > div { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; justify-content: flex-start; zoom: 1; }
+body.mui #hud .hud-sep, body.mui #camera-speed-control, body.mui #hud-time, body.mui #ui-zoom-control { display: none; }
+body.mui #hud .hud-fps { width: 100%; }
+body.mui #hud button { height: 40px; min-width: 44px; padding: 0 12px !important; font-size: 13px !important; }
+body.mui #brightness-control { flex: 1 1 160px; margin: 0; }
+body.mui #left-footer { height: auto; margin: 0; border-top: 1px solid #22303e; padding: 6px 4px; zoom: 1.1; }
+body.mui .lf-drain-btn { min-width: 34px; height: 26px; }
+
+#mui-rect { position: absolute; border: 2px solid var(--hot); background: rgba(74, 168, 255, .16); border-radius: 3px; }
+#mui-rect span { position: absolute; left: 50%; top: -24px; transform: translateX(-50%); padding: 2px 7px; border-radius: 6px; background: #0b1117e0; font-weight: 700; white-space: nowrap; }
+#mui-ring { position: absolute; left: -26px; top: -26px; width: 52px; height: 52px; border: 3px solid var(--hot); border-radius: 50%; }
+#mui-toast { position: absolute; left: 50%; top: calc(var(--t) + 34px); transform: translateX(-50%); max-width: 70%; padding: 5px 12px; border-radius: 14px; background: #0b1117e6; border: 1px solid var(--line); opacity: 0; transition: opacity 140ms; }
+#mui-toast.on { opacity: 1; }
+
+/* Defeated or over: watching only. */
+#mui.watch .mui-row, #mui.watch #mui-groups { display: none; }
+
+/* Upright: the orders over the dock, the dock over the whole width. */
+@media (orientation: portrait) {
+    .mui-row { flex-wrap: wrap; gap: 5px; }
+    #mui-ctx { order: -1; flex: 1 1 100%; }
+    .mui-dock-l { flex: 4 1 0; } .mui-dock-r { flex: 2 1 0; }
+    .mui-dock .mui-btn { flex: 1 1 0; width: auto; min-width: 0; height: 54px; }
+    #mui-top { height: 24px; gap: 4px 8px; font-size: 11.5px; }
+    #mui-sheet { width: 100% !important; }
+    #mui-bottom > #mui-sheet { max-height: 56vh; } #mui-bottom > #mui-sheet[data-sheet="research"] { max-height: 70vh; }
+    #mui-sheet[data-sheet="research"] .mui-body { flex-direction: column; }
+    #mui-sheet[data-sheet="research"] .mui-grid { flex: 0 1 auto; max-height: 26vh; } #mui-sheet[data-sheet="research"] .mui-rs { flex: 1 1 auto; border-left: 0; border-top: 1px solid #22303e; }
+}
+/* (Narrow: how full the structures are only when it matters, the clock always whole.) */
+@media (orientation: portrait) and (max-width: 430px) { .mui-r[data-r="b"]:not(.near), .mui-r[data-r="a"] small { display: none; } }
+
+/* Settings and other popups on a phone. */
+body.mui #help-popup-card { max-height: calc(100dvh - 16px); }
+
+/* The main menu: Play always in reach. */
+body.mui #lobby { justify-content: flex-start; padding: 8px 8px 0; overflow-y: auto; }
+body.mui #lobby h1 { font-size: 20px; margin-bottom: 6px; }
+body.mui #lobby-buttons { position: sticky; bottom: 0; width: 100%; margin-top: 8px !important; padding: 8px 0 calc(8px + env(safe-area-inset-bottom, 0px)); background: linear-gradient(#1110, #111 30%); z-index: 5; }
+body.mui #lobby-waiting { min-width: 0 !important; width: 100%; }
+body.mui #bb-menu-host .info-research-stat-matrix-btn { background: #182636; color: #9fc4e6; border: 1px solid #34495c; border-radius: 3px; }
+.mui-level { padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+#mui-over .mui-pad-head .r-res { margin-left: 8px; }
+/* (The borrowed panels' own layers stay under the pad and the readout.) */
+#mui-bottom { isolation: isolate; } #mui-toast { z-index: 21; }
+#mui-full { position: absolute; right: calc(var(--r) + 50px); top: calc(var(--t) + 3px); width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); opacity: .85; }
+#mui-full svg { width: 18px; height: 18px; }
+#mui-top { max-width: calc(100% - 98px - var(--l) - var(--r)); }
+#mui .mui-btn.lock::after { content: ''; position: absolute; left: 6px; right: 6px; bottom: 2px; height: 2px; border-radius: 1px; background: #ff7a6a; }
+#mui [data-mui="attack"].on { background: #6a2420; border-color: #ff7a6a; } #mui [data-mui="salvage"].on { background: #6a2420; border-color: #ff7a6a; }
+#mui-tip { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -60%); z-index: 22; pointer-events: auto; display: flex; flex-direction: column; gap: 6px; padding: 12px 16px; border: 1px solid var(--hot); border-radius: 14px; background: #0b1117f5; font-size: 14px; white-space: nowrap; }
+#mui-tip > b { font-size: 15px; } #mui-tip span { color: #a9bccd; } #mui-tip span b { color: #fff; }
+#mui-tip button { margin-top: 4px; height: 40px; border: 1px solid #4fae72; border-radius: 9px; background: #17402a; font-weight: 700; }
+/* (What changes in it five times a second lays out nothing outside it.) */
+#mui, #mui-over { contain: layout style; }
+/* Upright: every order in one row, whatever is selected; the kinds to build in a row of their own over the tools. */
+@media (orientation: portrait) {
+    .mui-acts .mui-btn { flex: 1 1 0; width: auto; min-width: 34px; max-width: 70px; }
+    .mui-build { flex-wrap: wrap; } .mui-build .mui-btn { flex: 1 1 0; width: auto; min-width: 0; }
+    .mui-build .mui-recent { order: -1; flex: 1 1 100%; padding-left: 0; }
+    .mui-head { gap: 5px; } .mui-head button { padding: 0 9px; }
+}
+.mui-head .mui-close { flex: 0 0 42px; padding: 0; }
+/* (Online the clock has the delay after it: narrow, only a long one, and the energy's rate goes for it.) */
+@media (orientation: portrait) and (max-width: 430px) {
+    .mui-r[data-r="t"] small:not(.warn), #mui-top:has([data-r="t"] .warn) [data-r="e"] small { display: none; }
+}
+@media (orientation: portrait) and (max-width: 385px) { #mui-top { gap: 4px 6px; padding: 0 6px; font-size: 11px; } .mui-r i { margin-right: 1px; } .mui-r small { margin-left: 2px; } }
+@media (orientation: portrait) and (max-width: 345px) { .mui-r[data-r="e"] small { display: none; } .mui-acts .mui-btn { min-width: 29px; } .mui-acts .mui-l { font-size: 8.5px; } #mui .mui-head button { padding: 0 4px; } .mui-head .mui-close { flex-basis: 32px; } }
+@media (max-height: 345px) { .mui-group { height: 27px; } #mui-groups { gap: 2px; } }
+@media (max-width: 385px) { .mui-head { gap: 4px; } .mui-head button { padding: 0 6px; } .mui-head .mui-close { flex-basis: 38px; } }
+/* A small phone on its side: narrower buttons, so that all the orders fit between the docks; what to build over the tools. */
+@media (orientation: landscape) and (max-width: 790px) {
+    #mui-top { gap: 4px 9px; }
+    .mui-dock { gap: 3px; } .mui-dock .mui-btn { width: 43px; } .mui-dock-r .mui-btn { width: 47px; }
+    .mui-row { gap: 6px; }
+    .mui-acts { gap: 3px; } .mui-acts .mui-btn { flex: 1 1 0; width: auto; min-width: 29px; max-width: 50px; } .mui-acts .mui-l { font-size: 9px; }
+    .mui-build { flex-wrap: wrap; } .mui-build .mui-btn { flex: 1 1 0; width: auto; min-width: 0; }
+    .mui-build .mui-recent { order: -1; flex: 1 1 100%; padding-left: 0; }
+}
+/* The main menu's own buttons, and who is there while hosting or joining: first, over the settings. */
+body.mui #lobby h1 { order: -2; } body.mui #lobby-waiting { order: -1; margin: 0 0 8px !important; }
+body.mui #lobby-waiting button { min-height: 40px; padding: 0 14px; font-size: 14px; }
+body.mui .lobby-nav-btn { color: #d8ecff; min-height: 36px; }
+body.mui #menu-action-popover button { min-height: 44px; min-width: 110px; padding: 0 18px; font-size: 16px; }
+body.mui #game-over button { min-height: 42px; padding: 0 16px; }
+body.mui :is(#help-popup, #starting-resources-popup, #research-matrix-popup, #config-popup, #optimization-popup, #statsmap-popup) .help-title-row button { min-height: 38px; min-width: 64px; }
+body.mui .help-tab-btn { min-height: 36px; }
+/* Under attack, out of view: beside the minimap. */
+#mui-alert { position: absolute; left: calc(100% + 0px); top: 0; width: 44px; height: 40px; display: grid; place-items: center; border: 1px solid #ff9a5c; border-radius: 9px; background: #5a2410e6; color: #ffd0a8; }
+#mui > #mui-alert { left: calc(var(--l) + 112px); top: calc(var(--t) + 68px); }
+#mui[data-map="large"] > #mui-alert { left: calc(var(--l) + 10px + min(62vh, 62vw, 340px)); } #mui[data-map="off"] > #mui-alert { left: calc(var(--l) + 48px); top: calc(var(--t) + 31px); }
+#mui-alert.king { background: #7a1010f2; border-color: #ff5a5a; color: #fff; }
+#mui .mui-group.hit { border-color: #ff7a4a; box-shadow: 0 0 0 2px #ff7a4a88; }
+#mui [data-mui="undo"].none { opacity: .45; }
+#mui #mui-quad { position: absolute; inset: 0; width: 100%; height: 100%; } #mui #mui-quad polygon { fill: rgba(74, 168, 255, .2); stroke: #4aa8ff; stroke-width: 2; }
+#mui-rect.bare { border-color: transparent; background: none; }
+/* The selection's panel for a finger: the groups' and its own buttons; not the row of the desktop's floating panels. */
+body.mui #control-group-bar .popup-row { display: none; }
+body.mui #control-group-bar { min-height: 0; } body.mui #control-group-bar .control-group-btn { height: 32px; font-size: 13px; border-radius: 6px; }
+body.mui #info-panel .subgroup-all { display: inline-block; min-width: 46px; padding: 7px 8px !important; margin: 2px 0; font-size: 12px !important; text-align: center; }
+body.mui #info-panel .info-btn-row { flex-wrap: wrap; margin: 4px 0; } body.mui #info-panel .info-btn-row > div { flex-wrap: wrap; gap: 6px !important; }
+body.mui #info-panel .info-btn-row > div > span[class] { padding: 8px 11px !important; font-size: 12px !important; border-radius: 6px !important; }
+/* (P and M: the name beside them is part of the button.) */
+body.mui #info-panel .info-label-btn { position: relative; } body.mui #info-panel .info-label-btn::after { content: ''; position: absolute; inset: -3px -96px -3px -10px; }
+body.mui #info-panel .info-subgroup-research-btn { padding: 4px 9px; } body.mui #info-panel .info-subgroup-research-btn::after { inset: -4px -6px; }
+body.mui #info-panel :has(> .subgroup-all) { flex-direction: row !important; gap: 6px !important; }
+/* On its side: an open list or panel gets the room of the queues and the kinds. */
+@media (orientation: landscape) { #mui-sheet:not([hidden]) ~ .mui-row :is(.mui-chips, .mui-lines) { display: none; } }
+/* The help window: the touch controls. */
+body.mui [data-tab-panel="keybinds"]:not(.pc) > .help-keys { display: none; }
+.mui-keys { width: 100%; border-collapse: collapse; font: 13px/1.4 system-ui, sans-serif; margin-bottom: 10px; }
+.mui-keys td { padding: 7px 8px; border-bottom: 1px solid #24303c; vertical-align: top; color: #b9c8d6; } .mui-keys td:first-child { width: 34%; color: #e8f1fa; }
+.mui-keys td span { display: flex; align-items: center; gap: 7px; font-weight: 700; } .mui-keys svg { flex: 0 0 auto; width: 19px; height: 19px; fill: none; stroke: #7fc0ff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.mui-pc { width: 100%; min-height: 40px; margin: 4px 0 12px; border: 1px solid #35475a; border-radius: 8px; background: #16222e; color: #cfe0f0; font-size: 13px; }
+.mui-keys-open { display: block; width: calc(100% - 16px); margin: 8px; }
+/* The desktop's top bar in the menu: what its signs mean is in their hover texts there, here beside them. */
+body.mui #hud #jukebox-open::after { content: ' Music'; } body.mui #hud #btn-help::after { content: ' Settings'; } body.mui #hud #btn-resign::after { content: ' Resign'; }
+body.mui #hud #btn-fullscreen { font-size: 0 !important; } body.mui #hud #btn-fullscreen::after { content: '\26F6  Full screen'; font-size: 13px; }
+body.mui #hud :is(#btn-default-build, #btn-default-auto-upgrade) { height: 46px; } body.mui #hud :is(#btn-default-build, #btn-default-auto-upgrade)::after { display: block; margin-top: 2px; font-size: 10.5px; font-weight: 400; color: #a9bccd; }
+body.mui #hud #btn-default-build::after { content: 'Start new sites at once'; } body.mui #hud #btn-default-auto-upgrade::after { content: 'Upgrade new buildings'; }
+body.mui #hud > div > #btn-export-snapshot { order: 9; } body.mui #hud > div > #btn-resign { order: 8; }
+/* The main menu's and the settings' own fields, for a finger. */
+body.mui :is(#lobby, #help-popup .settings-row) :is(select, button:not(.lobby-ind-dot), input[type="number"], input[type="text"]) { min-height: 34px; }
+body.mui #lobby-settings { --lobby-panel-height: 462px; }
+body.mui :is(#lobby, #help-popup) input[type="checkbox"] { width: 22px; height: 22px; }

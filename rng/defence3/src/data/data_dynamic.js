@@ -1302,7 +1302,7 @@ async function importMainMenuSettingsFromFile(file) {
     }
 }
 function getGameModeLabel(mode = gameMode) {
-    return mode === 'killking' ? 'Kill King' : 'Destroy Base';
+    return mode === 'killking' ? 'Kill King' : 'Destroy Everything';
 }
 
 function getTeamDisplayColor(pid) {

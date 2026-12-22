@@ -2096,6 +2096,7 @@ function initInput() {
         const tick = queueAction({ action: 'place', gx, gy, itemType: selectedBuildItem, autoUpgradeEnabled: defaultAutoUpgradeEnabled, buildEnabled: defaultAutoBuildEnabled, count: purchaseCount });
         // (Shown at once on the tile: the order takes a few ticks to come back
         // as a building; until the simulation has run its tick.)
+        if (typeof mobileNotePlaced === 'function') mobileNotePlaced(gx, gy);
         if (typeof notePendingBuildGhost === 'function') notePendingBuildGhost(gx, gy, selectedBuildItem, tick);
         requestBuildMenuRefresh();
         return true;
@@ -2677,19 +2678,36 @@ function initInput() {
             return;
         }
 
-        // Left click centers camera
-        camera.x = (mx / scale) * TILE - viewW / camera.zoom / 2;
-        camera.y = (my / scale) * TILE - viewH / camera.zoom / 2;
-        clampCamera();
+        // Left click centers camera; held, the camera follows the pointer (listened to only then).
+        if (e.button !== 0) return;
+        const center = ev => {
+            const r = minimapCanvas.getBoundingClientRect();
+            camera.x = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * GRID_W * TILE - viewW / camera.zoom / 2;
+            camera.y = Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height)) * GRID_H * TILE - viewH / camera.zoom / 2;
+            clampCamera();
+        };
+        const move = ev => { if (ev.buttons & 1) center(ev); else end(); };
+        const end = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', end); };
+        center(e);
+        window.addEventListener('mousemove', move);
+        window.addEventListener('mouseup', end);
     });
 
     // Keyboard
     // Space: short press team colours, held 2D <-> 3D (at once when held
     // long enough, not at the release).
     let spaceTimer = 0, spaceLong = false, spaceDown = false;
-    const typingTarget = t => t instanceof Element && !!t.closest('input, textarea, select, [contenteditable="true"]');
+    // (A slider or a checkbox keeps the focus after a click: no text goes there, the keys are the game's.)
+    const typingTarget = t => t instanceof Element && !!t.closest('input:not([type="range"], [type="checkbox"], [type="radio"], [type="button"]), textarea, select, [contenteditable="true"]');
     document.addEventListener('keydown', (e) => {
-        if (e.code === 'Space' && gameStarted && !typingTarget(e.target) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const typing = typingTarget(e.target);
+        // The popups that open over the main menu too: closed by Esc there as in a match. (In a text field first out of it.)
+        if ((e.key === 'Escape' || (e.key === '§' && !typing)) && !e.defaultPrevented) {
+            if (typing && e.target.closest('#config-popup, #optimization-popup, #starting-resources-popup')) { e.target.blur(); return; }
+            if (setStatsMapPopupOpen(false) || setConfigPopupOpen(false) || setOptimizationPopupOpen(false)) return;
+            if (!gameStarted) { if (!setResearchStatMatrixPopupOpen(false) && !setStartingResourcesPopupOpen(false)) setHelpPopupOpen(false); return; }
+        }
+        if (e.code === 'Space' && gameStarted && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
             // (Not a focused button's click either.)
             e.preventDefault();
             if (e.repeat || spaceDown) return;
@@ -2698,12 +2716,16 @@ function initInput() {
             spaceTimer = setTimeout(() => { if (spaceDown) { spaceLong = true; toggleRenderDimension(); } }, 400);
             return;
         }
+        // (What is typed in a field is not the game's.)
+        if (typing && e.key !== 'Escape') return;
+        // (The arrows move the camera, not the slider clicked last.)
+        if (gameStarted && e.key.startsWith('Arrow') && e.target instanceof HTMLInputElement) { e.preventDefault(); e.target.blur(); }
         let wasDown = !!keysDown[e.key.toLowerCase()];
         keysDown[e.key.toLowerCase()] = true;
         if (!wasDown) noteCameraPanInput(e.timeStamp);
         if (!gameStarted) return;
         // § is an alias for Esc that never leaves fullscreen (except while typing).
-        let escAlias = e.key === '§' && !(e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable="true"]'));
+        let escAlias = e.key === '§';
         if (escAlias) {
             e.preventDefault();
             let jukebox = document.getElementById('jukebox-panel');
@@ -2724,13 +2746,17 @@ function initInput() {
             // One layer at a time: the left panel's thing (its menu and the building picked to place), then the
             // selection.
             const hadThing = typeof closeBottomBarMenus === 'function' && closeBottomBarMenus();
-            if (hadThing || selectedBuildItem) { stopBuildPlacementDrag(); selectedBuildItem = null; requestBuildMenuRefresh(); return; }
+            if (hadThing || selectedBuildItem) { stopBuildPlacementDrag(); selectedBuildItem = null; updateSelectedBuildDescription(); requestBuildMenuRefresh(); return; }
             stopBuildPlacementDrag();
-            selectedUnits = []; selectedEntities = []; activeSubGroups = {}; attackMoveMode = false; requestBuildMenuRefresh(); updateInfoPanel();
+            if (attackMoveMode) { attackMoveMode = false; return; }
+            selectedUnits = []; selectedEntities = []; activeSubGroups = {}; requestBuildMenuRefresh(); updateInfoPanel();
+            return;
         }
+        // (Ctrl+C, Ctrl+F and the like are the browser's.)
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
 
         let popupGroupKey = String(e.key || '').toLowerCase();
-        if (!e.ctrlKey && !e.metaKey && !e.altKey && POPUP_CONTROL_GROUP_KEYS.includes(popupGroupKey)) {
+        if (POPUP_CONTROL_GROUP_KEYS.includes(popupGroupKey)) {
             handlePopupControlGroupKey(popupGroupKey, !!e.shiftKey);
             return;
         }
@@ -3296,7 +3322,34 @@ function initInput() {
     let touchStartX = 0;
     let touchStartY = 0;
 
+    // What the touch interface (audio_visual/mobile_ui.js) asks of the game view: a point on the screen, as a click there.
+    // With it on, it has the view's touches; without it, those below (a finger as the mouse).
+    const mobileClickAt = (cx, cy) => { const r = gameArea.getBoundingClientRect(), w = screenToWorld(cx, cy); return [w.x, w.y, cx - r.left, cy - r.top]; };
+    globalThis.mobileInput = {
+        ownHit: (cx, cy) => { const h = findNearestOwnedSelectableClickTarget(...mobileClickAt(cx, cy)); if (h && h.post) h.post(); return h || null; },
+        enemyHit: (cx, cy) => {
+            const [x, y, sx, sy] = mobileClickAt(cx, cy);
+            return isGameplayTargetVisibleToPlayer(localPlayerId, Math.floor(x / TILE), Math.floor(y / TILE))
+                ? pickNearestHitCandidate(collectEnemyClickTargetCandidates(x, y, true), x, y, sx, sy) || null : null;
+        },
+        selectKindInView: toggleVisibleSameTypeSelectionFromHit,
+        canRally: ents => ents.some(isRallyCapableEntity),
+        canOrder: ents => ents.some(e => isRallyCapableEntity(e) || (e instanceof Tower && !e.dead && e.owner === localPlayerId)),
+        // Whether a right click there gives the selected workers work.
+        isWork: (cx, cy, SC) => {
+            const [x, y] = mobileClickAt(cx, cy), gx = Math.floor(x / TILE), gy = Math.floor(y / TILE);
+            if (SC.of('builder').length && _getBuilderWorkTargetNear(x, y, localPlayerId, 22, true)) return true;
+            if (SC.of('healer').length && _getHealerQueueTargetNear(x, y, localPlayerId, 22, false)) return true;
+            if (RESOURCE_TYPE_LIST.some(c => c && SC.of(c.collectorUnitKey).length && _getGatherTargetAtForCollectorWorkerType(c.collectorUnitKey, gx, gy, localPlayerId))) return true;
+            return SC.of('researcher').length > 0 && collectorSpawners.some(s => detHypot(s.x - x, s.y - y) <= 22 && _isResearcherTargetBuilding(s, localPlayerId, true));
+        },
+        place: tryPlaceSelectedBuildAt,
+        stopPlacing: stopBuildPlacementDrag,
+    };
+    const mobileHasTouches = () => typeof mobileUiOn === 'function' && mobileUiOn();
+
     gameArea.addEventListener('touchstart', (e) => {
+        if (mobileHasTouches()) return;
         e.preventDefault();
         for (let i = 0; i < e.changedTouches.length; i++) {
             activeTouches[e.changedTouches[i].identifier] = e.changedTouches[i];
@@ -3339,6 +3392,7 @@ function initInput() {
     }, { passive: false });
 
     gameArea.addEventListener('touchmove', (e) => {
+        if (mobileHasTouches()) return;
         e.preventDefault();
         for (let i = 0; i < e.changedTouches.length; i++) {
             activeTouches[e.changedTouches[i].identifier] = e.changedTouches[i];
@@ -3390,6 +3444,7 @@ function initInput() {
     }, { passive: false });
 
     gameArea.addEventListener('touchend', (e) => {
+        if (mobileHasTouches()) return;
         e.preventDefault();
         for (let i = 0; i < e.changedTouches.length; i++) {
             delete activeTouches[e.changedTouches[i].identifier];
@@ -3412,6 +3467,7 @@ function initInput() {
     }, { passive: false });
 
     gameArea.addEventListener('touchcancel', (e) => {
+        if (mobileHasTouches()) return;
         e.preventDefault();
         for (let i = 0; i < e.changedTouches.length; i++) {
             delete activeTouches[e.changedTouches[i].identifier];
@@ -6085,8 +6141,15 @@ function initBrightnessControl() {
 let uiZoom = 1;
 const UI_ZOOM_STEPS = [0.5, 0.65, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5];
 let _uiZoomRaf = 0, _uiZoomShow = null;
+// (The top bar's own: no larger than its parts fit beside each other in the window: its right half is 527px, and beside
+// it the clock's half and the zoom slider.)
+function _applyHudZoom() {
+    const z = String(Math.round(Math.max(0.5, Math.min(uiZoom, (window.innerWidth / 2 - 139) / 527)) * 1000) / 1000), s = document.documentElement.style;
+    if (s.getPropertyValue('--hud-zoom') !== z) s.setProperty('--hud-zoom', z);
+}
 function _applyUiZoom() {
     document.documentElement.style.setProperty('--ui-zoom', String(uiZoom));
+    _applyHudZoom();
     // (The game view's size changed with the panels: the canvases follow, as after a window resize; once a frame.)
     if (!_uiZoomRaf) _uiZoomRaf = requestAnimationFrame(() => { _uiZoomRaf = 0; window.dispatchEvent(new Event('resize')); });
 }
@@ -6119,7 +6182,8 @@ function initUiZoomControl() {
     const read = () => { const v = Number(input.value); return Number.isFinite(v) ? v : uiZoom; };
     _uiZoomShow = show;
     show(uiZoom);
-    if (uiZoom !== 1) _applyUiZoom();
+    if (uiZoom !== 1) _applyUiZoom(); else _applyHudZoom();
+    window.addEventListener('resize', _applyHudZoom);
     input.addEventListener('input', () => setUiZoom(read(), false));
     input.addEventListener('change', () => { setUiZoom(read(), false); saveUiSettingsToStorage(); });
     input.addEventListener('dblclick', () => setUiZoom(1));

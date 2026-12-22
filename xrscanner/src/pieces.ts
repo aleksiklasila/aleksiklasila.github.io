@@ -3,7 +3,10 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 
 // Small, high-contrast toys. Bake static details so clones share a single
 // geometry and material per moving part, even in a full wave.
-function blocks(){
+// One material for all of them saves shader switches, and matte paint needs
+// no costly specular term.
+const paint=new T.MeshLambertMaterial({vertexColors:true})
+export function blocks(){
   const parts:T.BufferGeometry[]=[]
   return {
     box(color:number,x:number,y:number,z:number,w:number,h:number,d:number,tilt=0){
@@ -13,8 +16,16 @@ function blocks(){
       shape.setAttribute('color',new T.BufferAttribute(colors,3))
       parts.push(shape)
     },
-    bake(){
-      return new T.Mesh(mergeGeometries(parts.splice(0)),new T.MeshStandardMaterial({vertexColors:true,roughness:.8}))
+    // A round part along Y, tapered from r to top.
+    tube(color:number,x:number,y:number,z:number,r:number,h:number,top=r,sides=8,tilt=0){
+      const shape=new T.CylinderGeometry(top,r,h,sides).rotateX(tilt).translate(x,y,z)
+      const rgb=new T.Color(color),colors=new Float32Array(shape.attributes.position.count*3)
+      for(let i=0;i<colors.length;i+=3)rgb.toArray(colors,i)
+      shape.setAttribute('color',new T.BufferAttribute(colors,3))
+      parts.push(shape)
+    },
+    bake(material:T.Material=paint){
+      return new T.Mesh(mergeGeometries(parts.splice(0)),material)
     }
   }
 }
@@ -49,9 +60,10 @@ export function zombie(){
 }
 
 // Open cockpit, exposed wheels and a striped ram. Local +Z is the nose.
-export function zombieCar(){
+// 0 is the usual one, then a racer, a truck and the boss.
+export function zombieCar(kind=0){
   const {box,bake}=blocks()
-  const body=0xa42963,trim=0x251d31,steel=0xa5adbc
+  const body=[0xa42963,0xffb347,0x6b7f95,0xd22f2f][kind],trim=0x251d31,steel=0xa5adbc
   box(trim,0,.072,0,.18,.048,.29)
   box(body,0,.106,.007,.176,.045,.244)
   box(body,0,.135,.078,.147,.024,.094)
@@ -65,6 +77,11 @@ export function zombieCar(){
     box(trim,.06*s,.135,.008,.013,.013,.092)
   }
   box(trim,0,.196,-.08,.168,.013,.018)
+  if(kind===2)for(let i=0;i<3;i++)box(i%2?0x8a5a2b:0x9c6b38,0,.135+i*.024,-.085,.15,.022,.09)
+  if(kind===3){
+    for(const x of [-.09,-.045,0,.045,.09])box(0xfff4d0,x,.085,.19,.014,.014,.05)
+    for(const s of [-1,1]){box(0xffcc48,.095*s,.13,-.02,.012,.05,.16);box(steel,.05*s,.2,-.12,.02,.1,.02)}
+  }
   const chassis=bake()
   const driver=zombie()
   driver.position.set(0,.026,-.036)
@@ -83,14 +100,35 @@ export function zombieCar(){
   return chassis
 }
 
-export const guns=[
+// Guns with a kind launch something that flies (arsenal.ts). The others hit
+// at once along a line.
+export type Kind='rocket'|'ball'|'glob'|'shell'|'grenade'|'hole'
+export const guns:{name:string,color:number,ammo:number,range:number,angle:number,cooldown:number,kind?:Kind,
+  // What a hit takes in Zombie survival. Without a value it is 1.
+  power?:number}[]=[
   {name:'Pistol',color:0xffae22,ammo:8,range:2.6,angle:.16,cooldown:.24},
-  {name:'Shotgun',color:0xff6242,ammo:4,range:1.55,angle:.4,cooldown:.55},
-  {name:'Railgun',color:0x55dbff,ammo:6,range:3.8,angle:.09,cooldown:.4},
+  {name:'Shotgun',color:0xff6242,ammo:4,range:1.55,angle:.4,cooldown:.55,power:1.5},
+  {name:'Railgun',color:0x55dbff,ammo:6,range:3.8,angle:.09,cooldown:.4,power:3},
   {name:'Flamethrower',color:0xff7629,ammo:32,range:1.05,angle:.52,cooldown:.14},
   {name:'Repeater',color:0xa7fb55,ammo:20,range:2.9,angle:.14,cooldown:.17},
-  {name:'Knife',color:0xf7fbff,ammo:1,range:.36,angle:1.05,cooldown:.36}
+  {name:'Knife',color:0xf7fbff,ammo:1,range:.36,angle:1.05,cooldown:.36},
+  {name:'Rocket',color:0xff4f6d,ammo:5,range:3.2,angle:.12,cooldown:1.05,kind:'rocket'},
+  {name:'Bouncer',color:0xd77bff,ammo:12,range:2.4,angle:.2,cooldown:.42,kind:'ball'},
+  {name:'Brick gun',color:0x4fd1ff,ammo:12,range:1.7,angle:.3,cooldown:.5,kind:'glob'},
+  {name:'Cannon',color:0xffc46b,ammo:1,range:3,angle:.2,cooldown:1.5,kind:'shell'},
+  {name:'Minigun',color:0xffd23f,ammo:70,range:2.5,angle:.15,cooldown:.09,power:.6},
+  {name:'Launcher',color:0x7ddc5a,ammo:9,range:2.3,angle:.2,cooldown:.7,kind:'grenade'},
+  {name:'Frost ray',color:0x9fe8ff,ammo:34,range:1.8,angle:.3,cooldown:.18,power:.35},
+  {name:'Lightning',color:0xb9a4ff,ammo:14,range:2.3,angle:.26,cooldown:.5,power:1.6},
+  {name:'Black hole',color:0x9b5cff,ammo:4,range:2.4,angle:.2,cooldown:1.4,kind:'hole'}
 ]
+export const cannon=9
+// Crates in Zombie survival, and what everyone carries in Deathmatch and
+// Capture the flag.
+export const crates=[0,1,2,3,4,6,7,10,11,12,13,14]
+// What a gun box holds in the games where everyone brings their own.
+export const specials=[2,3,4,10,11,13,14]
+export const loadout=[0,1,6,7,8]
 export const ladder=[0,4,1,3,2,5]
 
 // Held in the robot's right hand, local forward -Z.
@@ -120,6 +158,39 @@ export function weapon(index:number){
   }else if(index===4){
     box(steel,0,.011,-.069,.026,.023,.067)
     box(color,0,-.014,-.044,.02,.046,.026)
+  }else if(index===6){
+    box(steel,0,.018,-.05,.045,.045,.13)
+    box(color,0,.018,-.12,.034,.034,.03)
+    box(0xffffff,0,.018,-.14,.016,.016,.016)
+  }else if(index===7){
+    box(steel,0,.008,-.066,.03,.03,.05)
+    box(color,0,.012,-.1,.05,.05,.024)
+    box(color,0,.045,-.02,.036,.036,.036)
+  }else if(index===8){
+    box(steel,0,.008,-.066,.04,.03,.05)
+    box(0xffd23f,0,.034,-.03,.044,.02,.044)
+    box(0xff5a52,0,.056,-.03,.044,.02,.044)
+    box(color,0,.01,-.1,.054,.042,.02)
+  }else if(index===10){
+    for(let i=0;i<4;i++)box(steel,(i%2?.011:-.011),.008+(i<2?.011:-.011),-.09,.012,.012,.1)
+    box(color,0,.008,-.075,.044,.044,.014)
+    box(0x8a5a2b,-.035,-.004,-.02,.03,.04,.04)
+  }else if(index===11){
+    box(steel,0,.012,-.08,.04,.04,.09)
+    box(color,0,-.004,-.05,.056,.05,.044)
+    box(0x1d2a18,0,.012,-.126,.028,.028,.006)
+  }else if(index===12){
+    box(0xffffff,0,.03,-.03,.04,.026,.05)
+    box(steel,0,.008,-.08,.022,.022,.08)
+    for(const s of [-1,1])box(color,s*.02,.008,-.115,.01,.04,.012)
+  }else if(index===13){
+    box(steel,0,.008,-.075,.018,.018,.08)
+    for(const z of [-.06,-.08,-.1])box(color,0,.008,z,.042,.042,.007)
+    box(0xffffff,0,.008,-.125,.02,.02,.02)
+  }else if(index===14){
+    box(steel,0,.01,-.06,.046,.05,.06)
+    for(const s of [-1,1]){box(color,s*.026,.01,-.105,.01,.05,.05);box(color,0,.01+s*.026,-.105,.05,.01,.05)}
+    box(0x12081f,0,.01,-.1,.03,.03,.03)
   }else box(steel,0,.008,-.056,.023,.02,.023)
   return bake()
 }

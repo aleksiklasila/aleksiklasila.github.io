@@ -11,10 +11,12 @@ function signaling(){
   window.WebSocket=class {
     constructor(url){
       this.id=new URL(url).searchParams.get('id')
-      sockets.set(this.id,this)
       setTimeout(()=>{
         this.readyState=1
         this.onopen?.()
+        // Like PeerServer: a name belongs to one socket until it closes.
+        if(sockets.has(this.id)){this.onmessage?.({data:'{"type":"ID-TAKEN","payload":{"msg":"taken"}}'});return}
+        sockets.set(this.id,this)
         this.onmessage?.({data:'{"type":"OPEN"}'})
       })
     }
@@ -23,7 +25,7 @@ function signaling(){
       msg.src=this.id
       setTimeout(()=>sockets.get(msg.dst)?.onmessage?.({data:JSON.stringify(msg)}))
     }
-    close(){this.readyState=3;sockets.delete(this.id)}
+    close(){this.readyState=3;if(sockets.get(this.id)===this)sockets.delete(this.id)}
   }
   window.RTCPeerConnection=class extends RTCPeerConnection {
     constructor(config){super({...config,iceServers:[]})}
@@ -58,7 +60,15 @@ export async function main(){
   const style=document.createElement('style')
   style.textContent=await (await fetch('/file/style')).text()
   document.head.append(style)
+  // Both phones share this tab. Keep their storage apart.
+  const stores=[],empty=new Map()
+  let who
+  const wrap=m=>({getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)})
+  Object.defineProperty(window,'sessionStorage',{get:()=>wrap(who??empty)})
   const create=async(dx,invite)=>{
+    const store=new Map()
+    stores.push(store)
+    who=store
     const panel=new DOMParser().parseFromString(html,'text/html').getElementById('drive')
     document.body.append(panel)
     panel.hidden=false
@@ -66,7 +76,7 @@ export async function main(){
     panel.style.height='640px'
     const drive=new TrailDrive(new Scene(),panel)
     const get=id=>panel.querySelector('#'+id)
-    const click=id=>get(id).click()
+    const click=id=>{who=store;get(id).click()}
     drive.setActive(true,false)
     if(!get('multiplayer').hidden)throw Error('Room controls in scan')
     drive.setActive(false)
@@ -74,7 +84,7 @@ export async function main(){
     const matrix=new Matrix4().makeRotationX(-Math.PI/2).setPosition(dx,1,0).elements
     const map=await area(dx)
     const view={transform:{matrix},tracked:true}
-    const frame=()=>drive.frame(performance.now(),view,map,.05)
+    const frame=()=>{who=store;drive.frame(performance.now(),view,map,.05)}
     const mark=()=>{
       click('switchRide');click('alignRoom')
       frame();click('markSpot')
@@ -83,7 +93,8 @@ export async function main(){
       matrix[12]-=1
       if(!get('markPanel').hidden)throw Error(get('markInfo').textContent)
     }
-    return {drive,menu:drive.play,net:drive.play.shared,get,click,frame,mark,panel,view}
+    const active=(...a)=>{who=store;drive.setActive(...a)}
+    return {active,drive,menu:drive.play,net:drive.play.shared,get,click,frame,mark,panel,view}
   }
   const h=await create(0)
   let g
@@ -149,9 +160,20 @@ export async function main(){
     await wait(()=>g.net.phase===-1 && g.menu.ride==='robot','New round')
     g.click('playerReady')
     await wait(()=>g.menu.round?.armed && g.menu.round.enemies.some(e=>e.visible),'Survival')
+    await wait(()=>!g.get('resetDrive').disabled,'Rescue available')
+    g.click('resetDrive')
+    await wait(()=>h.net.party[0]?.motion.rescue===2 && h.net.party[0].position.y>.1 &&
+      h.net.models.get(1).helicopter.root.visible && !h.menu.halted,'Rescue seen by the host')
+    // The guest's own menu must not keep the ride hanging out of reach.
+    g.click('switchRide')
+    await wait(()=>!g.drive.rescue.active && h.net.party[0]?.motion.rescue===0,'Rescue lands')
+    g.click('closeRides')
+    if(!g.get('resetDrive').disabled || !g.drive.rescue.cooldown)throw Error('Rescue cooldown')
     if(h.drive.interests().length<6 || g.drive.interests().length<6)throw Error('Missing ride or zombie focus')
+    const ammo=g.menu.round.ammoFor(1)
+    if(ammo!==8)throw Error('Ammo '+ammo)
     g.menu.shoot(g.drive.anchor,0)
-    await wait(()=>g.menu.round.ammo===7 && h.menu.round.ammo===7,'Shared shot')
+    await wait(()=>g.menu.round.ammoFor(1)<ammo && h.menu.round.ammoFor(1)<ammo && h.menu.round.ammo===8,'Own shot')
     g.menu.shoot(g.drive.anchor,0,'trap')
     await wait(()=>g.menu.round.gear.trapAt>0 && h.menu.round.gear.trapAt>0,'Trap')
     h.click('switchRide')
@@ -163,7 +185,7 @@ export async function main(){
     const previous=g.net.room.peer
     previous.destroy()
     await wait(()=>g.net.room.peer!==previous && g.net.room.slots.length && h.net.party.length===1 && !g.net.paused,'Peer restart')
-    if(g.net.slot!==1 || g.menu.round.ammo!==7 || !g.menu.hostPaused || g.menu.round.gear.trapAt<=0)throw Error('Lost seat or game state after restart')
+    if(g.net.slot!==1 || !g.menu.hostPaused || g.menu.round.gear.trapAt<=0)throw Error('Lost seat or game state after restart')
     h.get('rideMenu').querySelector('[data-mode=deathmatch]').click()
     h.click('startRound')
     await wait(()=>g.net.phase===-1 && g.menu.round.mode==='deathmatch','Competitive mode')
@@ -191,10 +213,22 @@ export async function main(){
     g.menu.shoot(g.drive.anchor,Math.PI)
     await wait(()=>h.menu.round.field.velocity.z>1,'Guest kick')
     await wait(()=>g.menu.round.field.score[1]===1,'Goal')
+    // The host closes AR and comes back. Same invite, seats and score.
+    const goals=[...h.menu.round.field.score],origin=g.net.hostFrame
+    h.active(false)
+    await wait(()=>g.net.hostAway || !g.net.room.slots.length,'Host away')
+    h.active(true,true)
+    if(h.get('resumePanel').hidden || h.net.room)throw Error('Resume offer')
+    h.click('resumeRoom')
+    if(!h.get('resumePanel').hidden || h.net.room.key!==key)throw Error('Resumed another room')
+    await wait(()=>g.net.hostFrame!==origin && h.net.party.length===1 && g.net.phase===-1 && g.menu.round?.football,'Resume')
+    if(h.menu.round.field.score.join()!==goals.join() || g.net.slot!==1)throw Error('Lost the score')
+    g.click('playerReady')
+    await wait(()=>h.net.phase===0 && h.menu.round.field.placed && g.menu.round.field.ball.visible,'Play on')
     g.click('switchRide');g.click('leaveRoom')
     await wait(()=>!h.net.room.slots.length,'Leave')
-    g.drive.setActive(false)
-    g.drive.setActive(true,false)
+    g.active(false)
+    g.active(true,false)
     g.click('switchRide')
     return !g.net.room && !g.menu.round && !g.net.world.visible && g.get('multiplayer').hidden &&
       g.get('rideMenu').querySelector('[data-mode=deathmatch]').hidden

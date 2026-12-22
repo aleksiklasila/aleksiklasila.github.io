@@ -3,14 +3,14 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>RTS Defence</title>
     <!-- Cross-origin isolation (COOP/COEP headers from a service worker, which
          GitHub Pages cannot send itself): SharedArrayBuffer for the simulation
          workers. The first visit reloads once. Must be the first script. -->
     <script src="./coi-serviceworker.min.js"></script>
-    <link rel="stylesheet" href="./style/style.css?v=20261213-pw">
-    <link rel="stylesheet" href="./style/bottom_bar.css?v=20261213-contain">
+    <link rel="stylesheet" href="./style/style.css?v=20261222-polish2">
+    <link rel="stylesheet" href="./style/bottom_bar.css?v=20261222-polish1">
     <link rel="stylesheet" href="./style/scrollbars.css?v=20261025-st1">
 </head>
 
@@ -65,13 +65,13 @@
                     <div class="lobby-setting-row">
                         <label>Map Size</label>
                         <select id="cfg-mapsize">
-                            <option value="16">Tiny (16x16)</option>
-                            <option value="32">Small (32x32)</option>
-                            <option value="64">Medium (64x64)</option>
-                            <option value="128" selected>Large (128x128)</option>
-                            <option value="256">Huge (256x256)</option>
-                            <option value="512">Giant (512x512)</option>
-                            <option value="1024">Colossal (1024x1024)</option>
+                            <option value="16">Tiny (16×16)</option>
+                            <option value="32">Small (32×32)</option>
+                            <option value="64">Medium (64×64)</option>
+                            <option value="128" selected>Large (128×128)</option>
+                            <option value="256">Huge (256×256)</option>
+                            <option value="512">Giant (512×512)</option>
+                            <option value="1024">Colossal (1024×1024)</option>
                         </select>
                     </div>
                     <div class="lobby-setting-row">
@@ -126,7 +126,7 @@
                         <input id="cfg-max-thing-level" type="number" min="1" max="100" step="1" value="20" style="width:72px">
                     </div>
                     <div class="lobby-setting-row">
-                        <label for="cfg-full-vis">Map visibility</label>
+                        <label for="cfg-full-vis">Map Visibility</label>
                         <select id="cfg-full-vis"><option value="full">Full visibility</option><option value="team">Team</option><option value="history" selected>Team + history</option></select>
                     </div>
                     <div class="lobby-setting-row compact" style="gap:6px;justify-content:flex-start;">
@@ -143,7 +143,7 @@
                 <div class="lobby-column" data-lobby-column="2">
                     <div class="lobby-column-title">Resources & Research</div>
                     <div class="lobby-setting-row compact">
-                        <label for="cfg-void-density">Void density</label>
+                        <label for="cfg-void-density">Void Density</label>
                         <select id="cfg-void-density" style="width:72px" title="Target percentage of map tiles laid out as void, in the map type's shape. Ground units go around void, flying units over it; nothing is built on it. Mine density counts the tiles left.">
                             <option value="0">0%</option>
                             <option value="5">5%</option>
@@ -159,7 +159,7 @@
                         </select>
                     </div>
                     <div class="lobby-setting-row compact">
-                        <label for="cfg-mine-density">Mine density</label>
+                        <label for="cfg-mine-density">Mine Density</label>
                         <select id="cfg-mine-density" style="width:72px" title="Target percentage of the map's tiles left after void used by mines, shared between energy and ★. Terrain, spawn clearances and match capacity can reduce coverage.">
                             <option value="0">0%</option>
                             <option value="5">5%</option>
@@ -184,7 +184,7 @@
                         </select>
                     </div>
                     <div class="lobby-setting-row resource-abundance-row">
-                        <label for="cfg-gold-abundance">&#9889; per mine</label>
+                        <label for="cfg-gold-abundance">&#9889; per Mine</label>
                         <select id="cfg-gold-abundance" class="resource-abundance-select">
                             <option value="0">0</option>
                             <option value="1000">1K</option>
@@ -227,7 +227,7 @@
                         </select>
                     </div>
                     <div class="lobby-setting-row resource-abundance-row">
-                        <label for="cfg-astar-abundance">★ per mine</label>
+                        <label for="cfg-astar-abundance">★ per Mine</label>
                         <select id="cfg-astar-abundance" class="resource-abundance-select">
                             <option value="0">0</option>
                             <option value="1000">1K</option>
@@ -282,7 +282,7 @@
                         <input id="cfg-shrines" type="checkbox" checked title="&#128128; is damage taken: the energy your units and buildings lose to damage goes to your shrine and drains passively into &#9889; and &#9733; (multiplier and drain rate are researched). Off: the shrine still counts damage taken, but nothing drains from it.">
                     </div>
                     <div class="lobby-setting-row compact">
-                        <label for="cfg-manual-stacking" title="On: the build level slider above the shop orders a structure with that level's stacks (building on one stacks it up to them). Off: every build is L1 and structures grow only by their groups (adjacency, areas) and upgrades.">Manual stacking</label>
+                        <label for="cfg-manual-stacking" title="On: the build level slider above the shop orders a structure with that level's stacks (building on one stacks it up to them). Off: every build is L1 and structures grow only by their groups (adjacency, areas) and upgrades.">Manual Stacking</label>
                         <input id="cfg-manual-stacking" type="checkbox" title="On: the build level slider above the shop orders a structure with that level's stacks (building on one stacks it up to them). Off: every build is L1 and structures grow only by their groups (adjacency, areas) and upgrades.">
                     </div>
                     <div class="lobby-setting-row compact">
@@ -333,7 +333,7 @@
             </span>
         </div>
         <div class="hud-center">
-            <span class="hud-time" id="hud-time">0:00</span>
+            <span class="hud-time" id="hud-time" title="Match time">0:00</span>
             <span id="ui-zoom-control" class="count-control" title="Zoom: the top bar and the side and bottom panels; Ctrl + mouse wheel over them, Ctrl + / Ctrl - / Ctrl 0 do the same (the game view keeps its size). Double click: 100%." data-label-side="before" style="--position:50%">
                 <input id="ui-zoom" class="count-slider" type="range" min="0.5" max="1.5" step="0.05" value="1" aria-label="Zoom" aria-valuetext="100%">
                 <span class="count-min">50%</span><output for="ui-zoom">100% 🔍</output><span class="count-max">150%</span>
@@ -342,15 +342,15 @@
         <div class="hud-right">
             <button id="jukebox-open" type="button" aria-label="Open music and sound settings" title="Music and sound">&#9835;</button>
             <span id="view-mode-toggle" class="hud-render-toggle" aria-label="Render mode toggle">
-                <button id="btn-view-2d" type="button" data-view-mode="2d" class="active" title="2D view (Space: team colours, hold Space: 3D)">2D</button>
-                <button id="btn-view-2d5" type="button" data-view-mode="2.5d" title="2D view in team colours only (Space)">2.5D</button>
-                <button id="btn-view-3d" type="button" data-view-mode="3d" title="3D view (Space: team colours, hold Space: 2D)">3D</button>
-                <button id="btn-view-3d5" type="button" data-view-mode="3.5d" title="3D view in team colours only (Space)">3.5D</button>
+                <button id="btn-view-2d" type="button" data-view-mode="2d" class="active" title="2D view (Space: team colors, hold Space: 3D)">2D</button>
+                <button id="btn-view-2d5" type="button" data-view-mode="2.5d" title="2D view in team colors only (Space)">2.5D</button>
+                <button id="btn-view-3d" type="button" data-view-mode="3d" title="3D view (Space: team colors, hold Space: 2D)">3D</button>
+                <button id="btn-view-3d5" type="button" data-view-mode="3.5d" title="3D view in team colors only (Space)">3.5D</button>
             </span>
             <span class="hud-sep" aria-hidden="true"></span>
             <button id="btn-fullscreen" class="hud-btn">&#x26F6; FS</button>
-            <button id="btn-default-build" class="hud-btn">&#x1F528; New: ON</button>
-            <button id="btn-default-auto-upgrade" class="hud-btn">L+New: ON</button>
+            <button id="btn-default-build" class="hud-btn" title="New sites: ON, builders start on them at once; OFF, they are placed paused">&#x1F528; New: ON</button>
+            <button id="btn-default-auto-upgrade" class="hud-btn" title="New buildings: ON, they upgrade automatically when affordable; OFF, only when you say so">L+New: ON</button>
             <button id="btn-help" class="hud-btn" title="Controls &amp; settings">&#9881;</button>
             <span style="display:none; align-items:center;">
                 <input type="checkbox" id="setting-long-press" style="margin-right:2px; cursor:pointer;">
@@ -440,11 +440,11 @@
                 <h3 id="config-title" style="color:#8dc6ff; font-size:18px; margin:0">Runtime Config Editor</h3>
                 <div style="display:flex;align-items:center;gap:8px">
                     <button id="btn-config-apply" style="background:#1b2a35; border:1px solid #4a89c7; color:#d8ecff; cursor:pointer; font-size:12px; padding:4px 8px; border-radius:4px;">Apply</button>
-                    <button id="btn-config-reset" style="background:#2c2620; border:1px solid #7a6650; color:#ffe0c7; cursor:pointer; font-size:12px; padding:4px 8px; border-radius:4px;">Reset To Defaults</button>
+                    <button id="btn-config-reset" style="background:#2c2620; border:1px solid #7a6650; color:#ffe0c7; cursor:pointer; font-size:12px; padding:4px 8px; border-radius:4px;">Reset to Defaults</button>
                     <button id="btn-config-close" style="background:#252525; border:1px solid #555; color:#ddd; cursor:pointer; font-size:12px; padding:4px 8px; border-radius:4px;">Close</button>
                 </div>
             </div>
-            <div class="help-mode">Edit JS object literal. Host applied config is shared to all clients at match start.</div>
+            <div class="help-mode">Edit the settings as a JS object. The config the host applies is shared with everyone at match start.</div>
             <textarea id="config-editor-text" spellcheck="false"></textarea>
         </div>
     </div>
@@ -488,7 +488,7 @@
                 <button id="btn-help-close"
                     style="background:#252525; border:1px solid #555; color:#ddd; cursor:pointer; font-size:12px; padding:4px 8px; border-radius:4px;">Close</button>
             </div>
-            <div class="help-mode">Current mode: <strong id="help-game-mode">Destroy Base</strong></div>
+            <div class="help-mode">Current mode: <strong id="help-game-mode">Destroy Everything</strong></div>
             <div class="help-tabs">
                 <button class="help-tab-btn active" data-tab="keybinds">Keybinds</button>
                 <button class="help-tab-btn" data-tab="settings">Settings</button>
@@ -528,7 +528,7 @@
                         </tr>
                         <tr>
                             <td><span class="kbd">Z</span></td>
-                            <td>Attack-move mode for selected units</td>
+                            <td>Attack-move: the next right click sends the selected units there, attacking what they meet (<span class="kbd">Esc</span> cancels)</td>
                         </tr>
                         <tr>
                             <td><span class="kbd">X</span></td>
@@ -540,27 +540,39 @@
                         </tr>
                         <tr>
                             <td><span class="kbd">F</span></td>
-                            <td>Cycle level visibility (Everything -> Buildings -> Off)</td>
+                            <td>Cycle level visibility (Everything → Buildings → Off)</td>
                         </tr>
                         <tr>
                             <td><span class="kbd">Space</span> (short press)</td>
-                            <td>Team colours on/off: 2D &lt;-&gt; 2.5D, 3D &lt;-&gt; 3.5D</td>
+                            <td>Team colors on/off: 2D ↔ 2.5D, 3D ↔ 3.5D</td>
                         </tr>
                         <tr>
                             <td><span class="kbd">Space</span> (hold)</td>
-                            <td>Switch 2D &lt;-&gt; 3D (team colours kept)</td>
+                            <td>Switch 2D ↔ 3D (team colors kept)</td>
+                        </tr>
+                        <tr>
+                            <td><span class="kbd">W</span><span class="kbd">A</span><span class="kbd">S</span><span class="kbd">D</span> / arrow keys</td>
+                            <td>Move the camera (its speed: the slider in the top bar)</td>
                         </tr>
                         <tr>
                             <td><span class="kbd">Mouse Wheel</span></td>
                             <td>Zoom camera in/out around cursor position</td>
                         </tr>
                         <tr>
-                            <td><span class="kbd">Minimap Left Click</span></td>
-                            <td>Center camera on clicked minimap location</td>
+                            <td><span class="kbd">Middle Button</span> + drag</td>
+                            <td>Turn the 3D view</td>
+                        </tr>
+                        <tr>
+                            <td><span class="kbd">Ctrl</span> + <span class="kbd">Mouse Wheel</span></td>
+                            <td>Over the top bar or a panel: the panels' size</td>
+                        </tr>
+                        <tr>
+                            <td><span class="kbd">Minimap Left Click</span> / Drag</td>
+                            <td>Center the camera there; held, it follows the pointer</td>
                         </tr>
                         <tr>
                             <td><span class="kbd">Minimap Right Click</span></td>
-                            <td>Issue move/rally/attack-move commands from minimap (supports multi-point with <span class="kbd">Shift</span>/<span class="kbd">Ctrl</span>)</td>
+                            <td>Issue move/rally/attack-move commands from minimap (supports multi-point with <span class="kbd">Shift</span> or <span class="kbd">Ctrl</span>)</td>
                         </tr>
                         <tr>
                             <td><span class="kbd">1..9</span></td>
@@ -572,7 +584,7 @@
                         </tr>
                         <tr>
                             <td><span class="kbd">Esc</span> / <span class="kbd">§</span></td>
-                            <td>Close this help popup (if open), otherwise clear selection/build mode. In fullscreen, Esc works normally in Chrome/Edge (hold Esc to leave fullscreen); § does the same without ever leaving fullscreen</td>
+                            <td>Close the open popup; else cancel the building to place or the attack-move; else clear the selection. In fullscreen, Esc works normally in Chrome/Edge (hold Esc to leave fullscreen); § does the same without ever leaving fullscreen</td>
                         </tr>
                         <tr>
                             <td><span class="kbd">R/T/Y/U/I/O/P</span></td>
@@ -583,8 +595,8 @@
                             <td>Assign current selected subgroups to popup control group</td>
                         </tr>
                         <tr>
-                            <td><span class="kbd">Long Press</span> (touch)</td>
-                            <td>Simulate right-click for rally/commands when enabled</td>
+                            <td><span class="kbd">Touch</span></td>
+                            <td>Tap: select, or order the selection. Drag: move the camera. Hold and drag: box select. The rest is in the touch layout's menu (&#9776;); on or off in Settings &gt; Touch controls</td>
                         </tr>
                         <tr>
                             <td><span class="kbd">Ctrl</span> or <span class="kbd">Shift</span> + hover</td>
@@ -618,6 +630,10 @@
                 <div class="help-mode">Gameplay and rendering options</div>
                 <div class="settings-section-title">Gameplay</div>
                 <div class="settings-list">
+                    <div class="settings-row">
+                        <label for="setting-mobile-ui">Touch controls</label>
+                        <select id="setting-mobile-ui" style="width:196px" title="The phone and tablet layout: full-screen game, buttons under the thumbs"><option value="auto">Auto (touch screens)</option><option value="on">On</option><option value="off">Off</option></select>
+                    </div>
                     <div class="settings-row">
                         <label for="btn-show-statsmap">Precomputed Stats Map</label>
                         <button id="btn-show-statsmap"
@@ -745,16 +761,16 @@
             <div class="help-tab-panel" data-tab-panel="gameplay">
                 <div class="help-subtitle">Leveling & stacks</div>
                 <ul class="help-list">
-                    <li>Most buildings/items scale with <strong>stacks</strong>. Displayed level is based on stacks (roughly $L=\lfloor\log_2(\text{stacks})\rfloor+1$).</li>
-                    <li><strong>Manual stacking</strong> (menu, Resources &amp; Research; off by default; <span id="help-manual-stacking-state">this game: off</span>): on, the build level slider above the shop picks a level; a new structure is ordered with that level's stacks ($2^{L-1}$), and building on one of yours stacks it <strong>up to</strong> them (never down: L10 on an L12 stays L12). Off: the slider is hidden and every build is L1; structures grow by their groups (adjacency, areas) and upgrades.</li>
+                    <li>Most buildings/items scale with <strong>stacks</strong>. Displayed level is based on stacks (1 stack is L1, 2 are L2, 4 are L3, 8 are L4: each level takes twice the stacks).</li>
+                    <li><strong>Manual stacking</strong> (menu, Resources &amp; Research; off by default; <span id="help-manual-stacking-state">this game: off</span>): on, the build level slider above the shop picks a level; a new structure is ordered with that level's stacks (L1: 1, L2: 2, L3: 4), and building on one of yours stacks it <strong>up to</strong> them (never down: L10 on an L12 stays L12). Off: the slider is hidden and every build is L1; structures grow by their groups (adjacency, areas) and upgrades.</li>
                     <li>Ordered stacks are <strong>queued</strong>: menu/info stack text is shown as <strong>stacked/manual</strong> (for example <code>8/12</code>).</li>
                     <li>Queued stacks use the <strong>Stacking</strong> state and are built by builders; each completed stack costs base energy (level-1 energy) of that thing.</li>
                     <li>A secondary stacking progress bar is shown directly above the energy bar while queued stacks remain.</li>
                     <li>When both are possible, buildings prioritize <strong>level-up/upgrading before stacking</strong>.</li>
                     <li>You may see base vs effective values in the right panel; effective values include adjacency/group/area bonuses.</li>
-                    <li>Units also show their own level (for example `L1`, `L2`) and subgroup toggles are level-aware.</li>
+                    <li>Units also show their own level (for example <code>L1</code>, <code>L2</code>) and subgroup toggles are level-aware.</li>
                 </ul>
-                <div class="help-subtitle">Areas & adjacency</div>
+                <div class="help-subtitle">Areas &amp; adjacency</div>
                 <ul class="help-list">
                     <li>Connected structures/items form groups; bigger connected groups can increase effective power.</li>
                     <li>Each tile belongs to an area. Area-level multipliers (M0..M5) increase output for objects inside that area.</li>
@@ -789,8 +805,8 @@
             <div class="help-tab-panel" data-tab-panel="objectives">
                 <div class="help-subtitle">Win conditions</div>
                 <ul class="help-list">
-                    <li><strong>Destroy Base</strong>: eliminate enemy core/base structures.</li>
-                    <li><strong>Kill King</strong>: defeat the enemy king unit to win.</li>
+                    <li><strong>Destroy Everything</strong>: destroy every enemy building. A team without buildings is out.</li>
+                    <li><strong>Kill King</strong>: kill the enemy king. A team whose king dies loses.</li>
                 </ul>
                 <div class="help-subtitle">Useful strategic notes</div>
                 <ul class="help-list">
@@ -837,7 +853,7 @@
             <div id="minimap-wrap">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 2px;">
                     <span id="minimap-title" style="font-size:10px; color:#888;">Map</span>
-                    <button id="btn-minimap"
+                    <button id="btn-minimap" title="Fold or unfold the map"
                         style="background:transparent; border:1px solid #444; color:#ddd; cursor:pointer; font-size:9px; padding:1px 4px; border-radius:2px;">&#9660;</button>
                 </div>
                 <div id="minimap-container">
@@ -925,8 +941,8 @@
     <script src="./src/utils/id_codec.js?v=20261116-enc"></script>
     <script src="./src/utils/utils_file_io.js?v=20261025-st1"></script>
     <script src="./src/audio_visual/menu_actions.js?v=20261025-st1"></script>
-    <script src="./src/utils/utils_net_quality.js?v=20261025-st1"></script>
-    <script src="./src/utils/utils_networking.js?v=20261218-newgame6"></script>
+    <script src="./src/utils/utils_net_quality.js?v=20261222-touch2"></script>
+    <script src="./src/utils/utils_networking.js?v=20261222-polish2"></script>
     <script src="./src/utils/utils_snapshot.js?v=20261219-clouds"></script>
     <script src="./src/utils/utils_snapblock.js?v=20261119-ub1"></script>
     <script src="./src/utils/utils_resync.js?v=20261120-ck1"></script>
@@ -934,8 +950,8 @@
     <script src="./src/utils/utils_host_migration.js?v=20261025-st1"></script>
     <script src="./src/utils/utils_storage.js?v=20261204-br"></script>
 
-    <script src="./src/data/data_static.js?v=20261219-clouds"></script>
-    <script src="./src/data/data_dynamic.js?v=20261218-newgame"></script>
+    <script src="./src/data/data_static.js?v=20261222-polish1"></script>
+    <script src="./src/data/data_dynamic.js?v=20261222-polish1"></script>
     <script src="./src/data/data_state.js?v=20261219-clouds"></script>
 
     <script src="./src/audio_visual/visibility_history.js?v=20261218-newgame"></script>
@@ -947,16 +963,52 @@
     <script src="./src/audio_visual/side_visualizations.js?v=20261025-st1"></script>
     <script src="./src/audio_visual/effects3d.js?v=20261218-newgame"></script>
     <script src="./src/audio_visual/renderer.js?v=20261218-void1"></script>
-    <script src="./src/audio_visual/audio.js?v=20261218-newgame"></script>
+    <script src="./src/audio_visual/audio.js?v=20261222-polish1"></script>
     <script src="./src/audio_visual/jukebox.js?v=20261213-music4"></script>
     <script src="./src/audio_visual/page_guards.js?v=20261025-st1"></script>
     <script src="./src/audio_visual/hover_text.js?v=20261025-st1"></script>
-    <script src="./src/audio_visual/count_bars.js?v=20261218-newgame"></script>
-    <script src="./src/audio_visual/hud.js?v=20261218-newgame"></script>
+    <script src="./src/audio_visual/count_bars.js?v=20261222-polish2"></script>
+    <script src="./src/audio_visual/hud.js?v=20261222-polish2"></script>
     <script src="./src/audio_visual/info_pack_fields.js?v=20261204-ui"></script>
-    <script src="./src/audio_visual/info_panel_static.js?v=20261218-newgame"></script>
-    <script src="./src/audio_visual/info_research_static.js?v=20261212-rp2"></script>
-    <script src="./src/audio_visual/bottom_bar.js?v=20261218-newgame2"></script>
+    <script src="./src/audio_visual/info_panel_static.js?v=20261222-polish1"></script>
+    <script src="./src/audio_visual/info_research_static.js?v=20261222-polish1"></script>
+    <script src="./src/audio_visual/bottom_bar.js?v=20261222-polish2"></script>
+    <script>
+        // The touch interface (src/audio_visual/mobile_ui.js, style/mobile_ui.css): fetched and run only where it is
+        // wanted, on phones and tablets or with Settings > Touch controls on (?mobile=1 / ?mobile=0). A PC has only this.
+        const touchUi = {
+            mode: 'auto', loaded: false,
+            wanted() {
+                const q = new URLSearchParams(location.search).get('mobile');
+                if (q === '1' || q === '0') return q === '1';
+                // (A laptop with a touch screen has a mouse as its first pointer: the desktop's.)
+                return this.mode === 'auto' ? matchMedia('(pointer: coarse)').matches && matchMedia('(hover: none)').matches : this.mode === 'on';
+            },
+            set(mode) {
+                this.mode = mode === 'on' || mode === 'off' ? mode : 'auto';
+                try { localStorage.setItem('defence3.mobileUi', this.mode); } catch (_) { }
+            },
+            apply() {
+                if (this.loaded) { if (typeof mobileUiApply === 'function') mobileUiApply(); return; }
+                if (!this.wanted()) return;
+                this.loaded = true;
+                const v = '?v=20261222-touch7', done = el => new Promise(r => { el.onload = el.onerror = r; document.head.appendChild(el); });
+                const css = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: './style/mobile_ui.css' + v });
+                const js = Object.assign(document.createElement('script'), { src: './src/audio_visual/mobile_ui.js' + v });
+                const page = document.readyState === 'complete' ? null : new Promise(r => addEventListener('load', r, { once: true }));
+                const ran = done(js);
+                // (Its tag goes at once, it runs all the same: the simulation's workers run every script the page has, sim_client.js.)
+                js.remove();
+                Promise.all([done(css), ran, page]).then(() => mobileUiApply());
+            },
+        };
+        try { touchUi.set(localStorage.getItem('defence3.mobileUi')); } catch (_) { }
+        document.getElementById('setting-mobile-ui').value = touchUi.mode;
+        document.getElementById('setting-mobile-ui').addEventListener('change', ev => { touchUi.set(ev.target.value); touchUi.apply(); });
+        // (A tablet taken off its keyboard: fires only then.)
+        matchMedia('(pointer: coarse)').addEventListener('change', () => touchUi.apply());
+        touchUi.apply();
+    </script>
 
     <script src="./src/game/chunk.js?v=20261204-ui"></script>
     <script src="./src/game/map.js?v=20261213-ow"></script>
@@ -969,10 +1021,10 @@
     <script src="./src/things/worker.js?v=20261214-music"></script>
     <script src="./src/things/particle.js?v=20261123-a"></script>
     <script src="./src/things/projectile.js?v=20261214-music"></script>
-    <script src="./src/things/things_utils.js?v=20261219-clouds"></script>
+    <script src="./src/things/things_utils.js?v=20261222-touch"></script>
     <script src="./src/things/tower.js?v=20261214-music"></script>
 
-    <script src="./src/main.js?v=20261219-clouds"></script>
+    <script src="./src/main.js?v=20261222-polish2"></script>
     <script src="./src/utils/utils_solo_snapshot.js?v=20261218-newgame"></script>
 
     <script src="./src/sim/sim_frame.js?v=20261218-newgame"></script>

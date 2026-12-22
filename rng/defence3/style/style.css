@@ -116,7 +116,7 @@
 
         #lobby-settings {
             --lobby-gap: 10px;
-            --lobby-panel-height: 332px;
+            --lobby-panel-height: 340px;
             display: flex;
             gap: var(--lobby-gap);
             overflow-x: hidden;
@@ -178,8 +178,7 @@
         }
 
         .lobby-setting-row.compact label {
-            font-size: 11px;
-            color: #bbb;
+            font-size: inherit;
         }
 
         .lobby-setting-row .range-sep {
@@ -237,11 +236,15 @@
         /* The clock in the middle, the zoom slider right of it. Neither zoomed: the slider stays put under the pointer
            while it zooms the rest. */
         .hud-center { position: relative; }
-        #ui-zoom-control { position: absolute; left: 100%; top: 50%; transform: translateY(-50%); width: 176px; margin-left: 10px; }
+        #ui-zoom-control { position: absolute; left: 100%; top: 50%; transform: translateY(-50%); margin-left: 10px;
+            /* (As wide as the controls right of it leave: they are 527px, zoomed.) */
+            width: clamp(64px, calc(50vw - 55px - 527px * var(--hud-zoom, 1)), 176px); min-width: 0; container-type: inline-size; }
+        @container (max-width: 140px) { #ui-zoom-control > :is(.count-min, .count-max) { display: none; } }
         /* The zoom (main.js initUiZoomControl): a page cannot set the browser's own zoom; Ctrl + wheel and Ctrl + / - / 0
            drive this one instead. */
-        #hud { height: calc(40px * var(--ui-zoom, 1)); }
-        #hud > .hud-left, #hud > .hud-right, #left-panel, #right-panel, #bottom-bar { zoom: var(--ui-zoom, 1); }
+        #hud { height: calc(40px * var(--hud-zoom, 1)); }
+        #hud > .hud-left, #hud > .hud-right { zoom: var(--hud-zoom, 1); }
+        #left-panel, #right-panel, #bottom-bar { zoom: var(--ui-zoom, 1); }
         /* Panel edges to drag (main.js initPanelResizers). */
         #left-panel, #right-panel { position: relative; }
         .panel-resizer { position: absolute; z-index: 30; background: transparent; touch-action: none; }
@@ -1099,7 +1102,7 @@
         }
 
         #info-panel .info-title,
-        #research-popup-info-panel .info-title,
+        :is(#research-popup-info-panel, #research-popup-groups) .info-title,
         #starting-resources-content .info-title {
             color: #4af;
             font-size: 13px;
@@ -1108,7 +1111,7 @@
         }
 
         #info-panel .info-row,
-        #research-popup-info-panel .info-row,
+        :is(#research-popup-info-panel, #research-popup-groups) .info-row,
         #starting-resources-content .info-row {
             display: flex;
             padding: 1px 0;
@@ -1118,7 +1121,7 @@
         }
 
         #info-panel .info-label,
-        #research-popup-info-panel .info-label,
+        :is(#research-popup-info-panel, #research-popup-groups) .info-label,
         #starting-resources-content .info-label {
             color: #888;
             flex: 1;
@@ -1128,7 +1131,7 @@
         }
 
         #info-panel .info-base,
-        #research-popup-info-panel .info-base,
+        :is(#research-popup-info-panel, #research-popup-groups) .info-base,
         #starting-resources-content .info-base {
             color: #fd0;
             flex: 0 0 50px;
@@ -1136,7 +1139,7 @@
         }
 
         #info-panel .info-eff,
-        #research-popup-info-panel .info-eff,
+        :is(#research-popup-info-panel, #research-popup-groups) .info-eff,
         #starting-resources-content .info-eff {
             color: #4f4;
             flex: 0 0 50px;
@@ -1144,7 +1147,7 @@
         }
 
         #info-panel .info-value,
-        #research-popup-info-panel .info-value,
+        :is(#research-popup-info-panel, #research-popup-groups) .info-value,
         #starting-resources-content .info-value {
             color: #fff;
             flex: 0 0 100px;
@@ -1156,7 +1159,7 @@
         /* Stat rows: one grid for every row so values line up down the panel.
            label | base | effective; a single value spans both value columns. */
         #info-panel .info-row.info-stat,
-        #research-popup-info-panel .info-row.info-stat,
+        :is(#research-popup-info-panel, #research-popup-groups) .info-row.info-stat,
         #starting-resources-content .info-row.info-stat {
             display: grid;
             --info-col: clamp(60px, 25%, 80px);
@@ -1168,7 +1171,7 @@
         }
 
         #info-panel .info-stat > .info-label,
-        #research-popup-info-panel .info-stat > .info-label,
+        :is(#research-popup-info-panel, #research-popup-groups) .info-stat > .info-label,
         #starting-resources-content .info-stat > .info-label {
             grid-column: 1;
             min-width: 0;
@@ -1179,9 +1182,9 @@
         #info-panel .info-stat > .info-base,
         #info-panel .info-stat > .info-eff,
         #info-panel .info-stat > .info-value,
-        #research-popup-info-panel .info-stat > .info-base,
-        #research-popup-info-panel .info-stat > .info-eff,
-        #research-popup-info-panel .info-stat > .info-value,
+        :is(#research-popup-info-panel, #research-popup-groups) .info-stat > .info-base,
+        :is(#research-popup-info-panel, #research-popup-groups) .info-stat > .info-eff,
+        :is(#research-popup-info-panel, #research-popup-groups) .info-stat > .info-value,
         #starting-resources-content .info-stat > .info-base,
         #starting-resources-content .info-stat > .info-eff,
         #starting-resources-content .info-stat > .info-value {
@@ -1202,15 +1205,15 @@
         }
 
         #info-panel .info-stat > .info-base,
-        #research-popup-info-panel .info-stat > .info-base,
+        :is(#research-popup-info-panel, #research-popup-groups) .info-stat > .info-base,
         #starting-resources-content .info-stat > .info-base { grid-column: 2; }
 
         #info-panel .info-stat > .info-eff,
-        #research-popup-info-panel .info-stat > .info-eff,
+        :is(#research-popup-info-panel, #research-popup-groups) .info-stat > .info-eff,
         #starting-resources-content .info-stat > .info-eff { grid-column: 3; }
 
         #info-panel .info-stat > .info-value,
-        #research-popup-info-panel .info-stat > .info-value,
+        :is(#research-popup-info-panel, #research-popup-groups) .info-stat > .info-value,
         #starting-resources-content .info-stat > .info-value { grid-column: 2 / 4; }
 
         /* Sections contain their margins, so a section's measured height is
@@ -1280,6 +1283,8 @@
         .ips[hidden], .ips [hidden], #info-panel > [hidden], #subgroup-bar > [hidden] { display: none !important; }
         /* (The research block's rows and thumbs, in the info panel and the research popup: their display rules beat [hidden].) */
         .ipr [hidden], #research-popup-static[hidden], #research-popup-info-panel[hidden], #research-popup-groups[hidden], #research-popup-groups > [hidden] { display: none !important; }
+        /* (The player's status, nothing selected: the rows of what there is none of.) */
+        .ipst-r[hidden], .ipst-body[hidden] { display: none !important; }
         /* (The popup's own group sections: no popup button in the popup.) */
         #research-popup-groups .info-subgroup-research-btn { display: none; }
         /* A group's section: laid out only while in the panel's view (its last
@@ -1293,11 +1298,11 @@
 
         .info-label-plain {
             display: inline-block;
-            padding-left: 21px;
+            padding-left: 22px;
         }
 
         #info-panel .info-queue-row,
-        #research-popup-info-panel .info-queue-row {
+        :is(#research-popup-info-panel, #research-popup-groups) .info-queue-row {
             margin-top: 3px;
             padding-top: 3px;
             border-top: 1px solid #262626;
@@ -1338,23 +1343,23 @@
         #info-panel .info-hold-group-btn,
         #info-panel .info-scale-group-btn,
         #info-panel .info-btn-help-btn,
-        #research-popup-info-panel .info-salvage-btn,
-        #research-popup-info-panel .info-salvage-group-btn,
-        #research-popup-info-panel .info-auto-upgrade-btn,
-        #research-popup-info-panel .info-auto-upgrade-group-btn,
-        #research-popup-info-panel .info-auto-research-btn,
-        #research-popup-info-panel .info-auto-research-group-btn,
-        #research-popup-info-panel .info-auto-stack-btn,
-        #research-popup-info-panel .info-auto-stack-group-btn,
-        #research-popup-info-panel .info-build-toggle-btn,
-        #research-popup-info-panel .info-build-toggle-group-btn,
-        #research-popup-info-panel .info-queue-toggle-btn,
-        #research-popup-info-panel .info-queue-toggle-group-btn,
-        #research-popup-info-panel .info-disabled-pill,
-        #research-popup-info-panel .info-kill-group-btn,
-        #research-popup-info-panel .info-hold-group-btn,
-        #research-popup-info-panel .info-scale-group-btn,
-        #research-popup-info-panel .info-btn-help-btn {
+        :is(#research-popup-info-panel, #research-popup-groups) .info-salvage-btn,
+        :is(#research-popup-info-panel, #research-popup-groups) .info-salvage-group-btn,
+        :is(#research-popup-info-panel, #research-popup-groups) .info-auto-upgrade-btn,
+        :is(#research-popup-info-panel, #research-popup-groups) .info-auto-upgrade-group-btn,
+        :is(#research-popup-info-panel, #research-popup-groups) .info-auto-research-btn,
+        :is(#research-popup-info-panel, #research-popup-groups) .info-auto-research-group-btn,
+        :is(#research-popup-info-panel, #research-popup-groups) .info-auto-stack-btn,
+        :is(#research-popup-info-panel, #research-popup-groups) .info-auto-stack-group-btn,
+        :is(#research-popup-info-panel, #research-popup-groups) .info-build-toggle-btn,
+        :is(#research-popup-info-panel, #research-popup-groups) .info-build-toggle-group-btn,
+        :is(#research-popup-info-panel, #research-popup-groups) .info-queue-toggle-btn,
+        :is(#research-popup-info-panel, #research-popup-groups) .info-queue-toggle-group-btn,
+        :is(#research-popup-info-panel, #research-popup-groups) .info-disabled-pill,
+        :is(#research-popup-info-panel, #research-popup-groups) .info-kill-group-btn,
+        :is(#research-popup-info-panel, #research-popup-groups) .info-hold-group-btn,
+        :is(#research-popup-info-panel, #research-popup-groups) .info-scale-group-btn,
+        :is(#research-popup-info-panel, #research-popup-groups) .info-btn-help-btn {
             padding: 1px 5px !important;
             font-size: 8px !important;
             line-height: 1.05 !important;
@@ -1860,9 +1865,9 @@ input.count-slider:disabled { opacity:.4; cursor:default; }
     inset: auto;
     margin: 0;
     padding: 0;
-    color: #111;
-    background: #fff;
-    border: 1px solid #aaa;
+    color: #d8ecff;
+    background: #18222d;
+    border: 1px solid #4a6580;
     border-radius: 3px;
 }
 #menu-action-popover:popover-open { display: flex; flex-direction: column; }
@@ -1876,4 +1881,35 @@ input.count-slider:disabled { opacity:.4; cursor:default; }
     text-align: left;
     font-size: 12px;
 }
-#menu-action-popover button:hover, #menu-action-popover button:focus-visible { background: #e8e8e8; }
+#menu-action-popover button:hover, #menu-action-popover button:focus-visible { background: #2a4560; }
+
+/* ---------- the menus' and the popups' own fields and buttons: dark, as the rest ---------- */
+:is(#lobby, #help-popup, #starting-resources-popup, #optimization-popup, #config-popup, #statsmap-popup, #research-popup) { color-scheme: dark; }
+#lobby button:not(.lobby-ind-dot, .lobby-nav-btn), #btn-startres-reset-selected, #btn-startres-reset-all, #menu-action-popover {
+    background: #1b2733; color: #d8ecff; border: 1px solid #3f5875; border-radius: 5px; cursor: pointer;
+}
+#lobby button:not(.lobby-ind-dot):hover { background: #28415a; }
+#lobby #btn-play-offline, #lobby #btn-online, #lobby #btn-start-online { background: #1d3a57; border-color: #4a89c7; border-radius: 7px; color: #fff; }
+#lobby :is(#btn-play-offline, #btn-online, #btn-start-online):hover { background: #28527a; }
+#optimization-popup input, #help-popup .settings-row :is(select, input[type="number"]) {
+    background: #1d1d1d; color: #e6eef6; border: 1px solid #444; border-radius: 4px; padding: 3px 6px; font: 12px 'Courier New', monospace;
+}
+#optimization-popup .lobby-setting-row label { font-size: 12px; }
+#starting-resources-content, #research-popup-static { font-size: 12px; }
+.info-research-stat-matrix-btn { background: #182636; color: #9fc4e6; border: 1px solid #34495c; border-radius: 3px; cursor: pointer; }
+:is(#btn-startres-reset-selected, #btn-startres-reset-all):hover { background: #28415a; }
+/* The control groups' popup (R, T, Y ...): its text as in the side panel. */
+#research-popup-groups { font-size: 11px; overflow-y: auto; padding-right: 4px; }
+#research-popup-groups .info-stat { max-width: 440px; }
+#research-popup-groups .info-title { color: #4af; font-size: 13px; font-weight: bold; margin-bottom: 4px; }
+/* (The energy's fractions, "3.6K/921.6K", on one line in their column: drawn a little closer.) */
+.info-stat[data-r="energy"] > :is(.info-base, .info-eff) { font-size: 10.5px; letter-spacing: -0.65px; }
+.subgroup-all { text-align: center; }
+#research-popup .help-title-row { justify-content: flex-end; }
+/* (Its rows' values under the title's.) */
+.ipst-r > .ipst-v, .ipst-r .info-value { margin-left: auto; }
+/* (The online lobby's.) */
+#lobby #lobby-waiting button { padding: 5px 12px; font-size: 12px; white-space: nowrap; }
+#lobby button:disabled { opacity: 0.45; cursor: default; }
+#lobby #lobby-waiting :is(input, select) { font: 12px 'Courier New', monospace; }
+.go-graph-metric.on { background: #1a3550 !important; border-color: #4a89c7 !important; color: #fff !important; }

@@ -253,18 +253,19 @@ function _ipsRowsOf(g) {
     const R = [];
     const ctx = g.kind === 'unit' ? { kind: 'unit', key: g.type, unitType: g.type }
         : { kind: 'building', key: g.kind === 'barrack' ? g.key : g.type, unitType: g.kind === 'barrack' ? g.utype : (g.workerType || '') };
+    const nameOf = (kind, key) => kind === 'unit' ? getUnitDisplayName(key) : g.label;
     const add = (id, l, two = false, m = null, unit = false) => {
-        if (!m && g.kind !== 'mine') { const st = statOfLabel(l, ctx); if (st) m = { title: `${st.key} / ${l}`, kind: st.kind, key: st.key, statKey: st.statKey }; }
+        if (!m && g.kind !== 'mine') { const st = statOfLabel(l, ctx); if (st) m = { title: `${nameOf(st.kind, st.key)} / ${l}`, kind: st.kind, key: st.key, statKey: st.statKey }; }
         R.push({ id, l, two, m, unit });
     };
-    const dps = (kind, key) => ({ title: `${key} / DPS`, getValue: statDpsMatrixValue(kind, key) });
+    const dps = (kind, key) => ({ title: `${nameOf(kind, key)} / DPS`, getValue: statDpsMatrixValue(kind, key) });
     add('count', 'Count');
     add('status', 'Status');
     if (g.kind === 'mine') { add('amount', g.gold ? 'Energy' : '★'); add('remaining', 'Remaining'); return R; }
     if (g.kind === 'unit') {
         const t = g.type;
         add('uenergy', 'Energy'); add('ulevel', 'Level', true); add('ustacks', 'Stacks', true);
-        add('uupkeep', 'UpKeep', false, null, true);
+        add('uupkeep', 'Upkeep', false, null, true);
         add('urange', 'Range', true); add('uvis', 'Visibility', true);
         if (t === 'scout') add('uwatch', 'Watch Duration', true);
         add('uwork', 'Work Speed', true); add('usalv', 'Salvage Yield', true);
@@ -277,13 +278,13 @@ function _ipsRowsOf(g) {
     }
     const t = g.type, mk = ctx.key;
     add('energy', 'Energy', true);
-    add('level', 'Level', true, { title: `${mk} / Level`, getValue: (thingLevel, researchLevel) => { const v = _ipsRepView(g.i, _ipk.rows) || _ipsRepView(g.i, _ipk.pop.rows); return v ? getInfoPanelLevelMatrixEnergyText(v, thingLevel, researchLevel) : ''; } });
+    add('level', 'Level', true, { title: `${g.label} / Level`, getValue: (thingLevel, researchLevel) => { const v = _ipsRepView(g.i, _ipk.rows) || _ipsRepView(g.i, _ipk.pop.rows); return v ? getInfoPanelLevelMatrixEnergyText(v, thingLevel, researchLevel) : ''; } });
     add('maxlevel', 'Max Level');
     add('stacks', 'Stacks', true);
     if (g.kind !== 'tower') add('vis', 'Visibility', true);
-    add('upkeep', 'UpKeep', true, null, true);
+    add('upkeep', 'Upkeep', true, null, true);
     if (g.kind === 'barrack') {
-        add('uen', 'Unit Energy'); add('uup', 'Unit UpKeep', false, null, true);
+        add('uen', 'Unit Energy'); add('uup', 'Unit Upkeep', false, null, true);
         add('uatk1', 'Unit Damage'); add('urng1', 'Unit Range'); add('uspd1', 'Unit Speed'); add('rally', 'Rally');
     } else if (g.kind === 'tower') {
         // (Only the stats it has: the clouds have no damage, reach or cooldown.)
@@ -298,7 +299,7 @@ function _ipsRowsOf(g) {
         if (g.fx) for (const f of g.fx) add('fx_' + f, statLabel(f));
         add('value', 'Value'); add('rally', 'Rally');
     } else if (g.kind === 'spawner' || g.kind === 'research') {
-        add('wup', 'Unit UpKeep', true, null, true);
+        add('wup', 'Unit Upkeep', true, null, true);
         if (g.kind === 'spawner') { add('owner', 'Owner'); add('value', 'Value'); } else add('rally', 'Rally');
     } else {
         if (g.fx && t !== 'mine') { add('fdps', statLabel(g.fx[0]), true); if (g.fx[1]) add('fdur', statLabel(g.fx[1]), true); }

@@ -1,0 +1,514 @@
+import {offers,speed} from './boons.ts'
+import {Group,MathUtils,Quaternion,Ray,Vector3} from 'three'
+import {Avatar,colors} from './avatar.ts'
+import {Chassis,type Ride} from './chassis.ts'
+import {Explored} from './explored.ts'
+import {teamColors} from './field.ts'
+import {Ground,type World} from './ground.ts'
+import {guns} from './pieces.ts'
+import type {Pose} from './poses.ts'
+import {spawn,surface,type Round} from './round.ts'
+import {terrain} from './terrain.ts'
+import {club,potato,tower} from './party.ts'
+import {sink} from './royale.ts'
+import {kindOf,laser,mine,obstacles,spinner} from './obstacles.ts'
+
+const wrap=(a:number)=>Math.atan2(Math.sin(a),Math.cos(a))
+const detours=[0,.5,-.5,1,-1,1.6,-1.6,2.4,-2.4]
+const ray=new Ray(),tug=new Vector3()
+// A little slower than a player with the stick at the end of its travel.
+const pace={robot:.56,crawler:.62,bike:.92,tank:.45,train:.56}
+const up=new Vector3(0,1,0)
+
+class Bot {
+  id:number
+  pose:Pose
+  avatar:Avatar
+  chassis=new Chassis()
+  explored=new Explored()
+  placed=false
+  nextTry=0
+  nextThink=0
+  nextShot=0
+  nextSwap=0
+  nextTurret=0
+  heading=0
+  side=1
+  speed=0
+  backing=0
+  moved=new Vector3()
+  movedAt=0
+  lap=new Vector3()
+  lapAt=0
+  floor=0
+  aimError=0
+  form=0
+  aim=new Vector3()
+  turret=new Quaternion()
+  wish?:Vector3
+  wishAt=0
+  heat=0
+  tries=0
+  rise=0
+  up=false
+  sized=-1
+  constructor(id:number,ride:Ride){
+    this.id=id
+    this.avatar=new Avatar(id)
+    this.chassis.kind=this.explored.kind=ride
+    this.pose={ride,position:new Vector3(),yaw:0,pitch:0,roll:0,pivot:new Quaternion(),airborne:false,
+      motion:{velocity:this.chassis.velocity,boost:false,descending:false}}
+  }
+}
+
+// Stand-ins for the other players, so the multiplayer modes can be played
+// and tested alone. They act through the same calls as a guest's packets
+// and respect the scan: walls, unknown space and their own cooldowns.
+export class Bots {
+  root=new Group()
+  private bots:Bot[]=[]
+  private time=0
+  // The seats they take.
+  start(ids:number[],ride:Ride){
+    this.root.clear()
+    this.time=0
+    this.bots=ids.map(id=>new Bot(id,ride))
+    for(const {avatar} of this.bots)this.root.add(avatar.root,avatar.helicopter.root)
+  }
+  add(id:number,ride:Ride){
+    if(this.bots.some(b=>b.id===id))return
+    const b=new Bot(id,ride)
+    this.bots.push(b)
+    this.root.add(b.avatar.root,b.avatar.helicopter.root)
+  }
+  // Someone real sits down there.
+  remove(id:number){
+    for(const b of this.bots)if(b.id===id)this.root.remove(b.avatar.root,b.avatar.helicopter.root)
+    this.bots=this.bots.filter(b=>b.id!==id)
+  }
+  // The seats in use, as bits.
+  get seats(){return this.bots.reduce((n,b)=>n|1<<b.id,0)}
+  poses(){return this.bots.filter(b=>b.placed).map(b=>({id:b.id,pose:b.pose}))}
+  // The games of a party.
+  private play(b:Bot,r:Round):{goal:Vector3,stop:number,attack:boolean,rival?:undefined,kick?:undefined}|undefined{
+    const {party,arena}=r,p=b.pose.position
+    if(party.haunts(b.id) && this.time>=b.nextShot){
+      // Out, and in the mood for mischief.
+      b.nextShot=this.time+5+5*Math.random()
+      const up=arena.players.filter(q=>party.alive(q.id)),q=up[Math.floor(Math.random()*up.length)]
+      if(q)r.act('trap',p,0,b.id,b.aim.copy(q.position).setY(q.position.y))
+    }
+    if(!party.live || !party.alive(b.id))return
+    b.wish??=new Vector3()
+    if(party.game===tower){
+      // Move on before the tile gives way, sometimes a little late.
+      if(this.time>b.wishAt){
+        if(!party.escape(p,b.wish))return
+        b.wishAt=this.time+.6+.3*Math.random()
+      }
+      return {goal:b.wish,stop:.03,attack:false}
+    }
+    const c=party.center,x=p.x-c.x,z=p.z-c.z,d=Math.hypot(x,z)||1
+    if(party.game===club){
+      b.wish.set(c.x+x/d*.6*party.size,p.y,c.z+z/d*.6*party.size)
+      return {goal:b.wish,stop:.05,attack:false}
+    }
+    const rivals=arena.players.filter(q=>q.id!==b.id && party.alive(q.id)).sort((a,c)=>a.position.distanceToSquared(p)-c.position.distanceToSquared(p))
+    if(party.game===potato){
+      if(party.holder===b.id)return rivals[0] && {goal:rivals[0].position,stop:0,attack:false}
+      const it=arena.players.find(q=>q.id===party.holder)
+      if(!it || it.position.distanceTo(p)>1.1)return
+      // Away from it, but not out of the room.
+      const u=p.x-it.position.x,v=p.z-it.position.z,l=Math.hypot(u,v)||1,home=Math.max(0,d-.7)
+      b.wish.set(p.x+.5*u/l-.4*b.side*v/l-home*x/d,p.y,p.z+.5*v/l+.4*b.side*u/l-home*z/d)
+      return {goal:b.wish,stop:0,attack:false}
+    }
+    const o=party.coins.filter(o=>o.visible).sort((a,c)=>a.position.distanceToSquared(p)-c.position.distanceToSquared(p))[0]
+    return o && {goal:o.position,stop:0,attack:false}
+  }
+  // Jump the bar when it comes close. The faster it turns the more go wrong.
+  private skip(b:Bot,r:Round){
+    const {party}=r
+    if(b.up || !party.live || party.game!==club || !party.alive(b.id))return
+    const p=b.pose.position,soon=party.hits(p,r.elapsed+.1,.07)
+    if(!soon){b.sized=-1;return}
+    if(b.sized===1)return
+    b.sized=1
+    if(Math.random()>.015+.003*(r.elapsed-party.began)){b.rise=2.5;b.up=true}
+  }
+  // Pick somewhere to go, and someone to attack on the way.
+  private plan(b:Bot,r:Round){
+    const {arena,field}=r,p=b.pose.position,team=arena.team(b.id)
+    const near=(a:{position:Vector3},c:{position:Vector3})=>a.position.distanceToSquared(p)-c.position.distanceToSquared(p)
+    const rivals=arena.players.filter(q=>q.id!==b.id && !arena.allies(b.id,q.id) && !arena.stunned(q.id)).sort(near)
+    const rival=rivals[0]
+    if(r.football){
+      const goal=field.bases[1-team].position,ball=field.ball.position
+      const mates=arena.players.filter(q=>arena.team(q.id)===team && !arena.stunned(q.id))
+      const chasing=mates.sort((a,c)=>a.position.distanceToSquared(ball)-c.position.distanceToSquared(ball))[0]?.id===b.id
+      // Get behind the ball first. The other one stays back to defend.
+      const to=new Vector3().subVectors(goal,ball).setY(0).normalize()
+      if(!chasing)return {goal:ball.clone().lerp(field.bases[team].position,.55),stop:.12,attack:false}
+      const behind=new Vector3().subVectors(ball,p).setY(0).normalize().dot(to)
+      if(behind>.55)return {goal:ball.clone(),stop:0,attack:false,kick:goal}
+      const around=ball.clone().addScaledVector(to,-.33)
+      if(behind<-.2)around.add(new Vector3(-to.z,0,to.x).multiplyScalar(b.side*.3))
+      return {goal:around,stop:.04,attack:false}
+    }
+    if(r.mode==='flag'){
+      const own=field.flags[team],lost=field.owners[team]>=0 || !!(field.dropped&(1<<team))
+      if(field.owners[1-team]===b.id)return {goal:field.bases[team].position,stop:0,rival,attack:true}
+      if(lost)return {goal:own.position,stop:0,rival,attack:true}
+      // One of a team goes for the flag. The other one stays back most of the
+      // time, whoever is closer to home, and joins in now and then.
+      const theirs=field.bases[1-team].position,mate=arena.players.find(q=>q.id!==b.id && arena.team(q.id)===team && !arena.stunned(q.id))
+      const ahead=mate && mate.position.distanceTo(theirs)+.1*Math.sign(mate.id-b.id)<p.distanceTo(theirs)
+      if(ahead && Math.sin(this.time*.45+b.id)>-.6)return {goal:rival && rival.position.distanceTo(field.bases[team].position)<.9?rival.position:
+        field.bases[team].position.clone().lerp(field.bases[1-team].position,.18),stop:.2,rival,attack:true}
+      return {goal:field.owners[1-team]>=0?field.bases[1-team].position:field.flags[1-team].position,stop:.1,rival,attack:true}
+    }
+    if(r.mode==='tron'){
+      // Cut in ahead of a rival on the move, else keep roaming the room.
+      const prey=rivals.find(q=>(q.motion?.velocity.lengthSq()??0)>.1),v=prey?.motion?.velocity
+      if(!prey || !v || Math.sin(this.time*.5+b.id*2)<-.3 || prey.position.distanceTo(p)>2.2){
+        if(!b.wish || this.time>b.wishAt || Math.hypot(b.wish.x-p.x,b.wish.z-p.z)<.35){
+          const a=b.pose.yaw+Math.PI+(Math.random()-.5)*2.6,far=.9+Math.random()*1.1
+          b.wish=new Vector3(p.x+far*Math.sin(a),p.y,p.z+far*Math.cos(a))
+          b.wishAt=this.time+2.4
+        }
+        return {goal:b.wish,stop:0,attack:false}
+      }
+      const lead=v.clone().multiplyScalar(.75)
+      const side=new Vector3(lead.z,0,-lead.x).multiplyScalar(b.side*.35)
+      return {goal:prey.position.clone().add(lead).add(side),stop:0,attack:false}
+    }
+    if(r.mode==='paint'){
+      if(!b.wish || this.time>b.wishAt || Math.hypot(b.wish.x-p.x,b.wish.z-p.z)<.14){
+        const q=r.turf.wish(b.id,p,b.pose.yaw)
+        b.wish=q && new Vector3(q.x,p.y,q.z)
+        b.wishAt=this.time+3
+      }
+      return {goal:b.wish??(rival?rival.position:p),stop:0,attack:false}
+    }
+    if(r.mode==='party' && !r.course)return this.play(b,r)
+    if(r.mode==='royale'){
+      const y=r.royale
+      if(!y.fights(b.id))return
+      b.wish??=new Vector3()
+      const goal=y.goal(b.id,p,r.elapsed,b.wish),foe=rivals.find(q=>y.fights(q.id) && !y.has(y.gliding,q.id)),far=foe?foe.position.distanceTo(p):9
+      const reach=Math.min(.95,guns[y.gun(b.id)].range*.62),armed=y.gun(b.id)!==5
+      const rival=foe && far<1.7 && Math.abs(foe.position.y-p.y)<.3?foe:undefined
+      // Hold on to a fight, but not outside the circle or with a knife.
+      // Better loot comes before a fight that isn't close yet.
+      if(goal && far>.8)return {goal,stop:0,rival:far<1.1?rival:undefined,attack:far<1.1}
+      if(rival && armed && y.outside(p,y.zone(r.elapsed))<-.08)return {goal:rival.position,stop:reach,rival,attack:true}
+      if(goal)return {goal,stop:0,rival,attack:!!rival}
+      return foe && {goal:foe.position,stop:armed?reach:.2,rival,attack:true}
+    }
+    if(r.course){
+      if(r.rally.stage!=='race' || r.rally.places[b.id])return
+      b.wish??=new Vector3()
+      const next=r.rally.goal(b.id).position
+      return {goal:next.distanceTo(p)>.4 && r.rally.toward(b.id,p,b.wish)?b.wish:next,stop:0,attack:false}
+    }
+    if(r.mode==='train'){
+      // Some bots cash in early, others risk a long train.
+      const {railway}=r,open=(list:{visible:boolean,position:Vector3}[])=>list.filter(o=>o.visible).sort(near)[0]
+      const stop=railway.cars[b.id]>1+b.id?open(railway.stations):undefined,goal=stop??open(railway.loose)??open(railway.stations)
+      return goal && {goal:goal.position,stop:0,attack:false}
+    }
+    if(r.mode==='race' && r.target.visible)return {goal:r.target.position,stop:0,rival,attack:true}
+    if(!rival)return
+    const reach=r.armed?Math.min(.95,guns[r.gunFor(b.id)].range*.62):0
+    return {goal:rival.position,stop:reach,rival,attack:true}
+  }
+  // Something to pick up on the way, unless there is a fight or a flag to
+  // bring home. Not everyone cares every time.
+  private detour(b:Bot,r:Round){
+    if(!offers[r.mode] || r.football || r.field.owners.includes(b.id) || Math.sin(this.time*.35+b.id*2.1)<-.35)return
+    const p=b.pose.position,o=r.boons.orbs.filter(o=>o.visible).sort((a,c)=>a.position.distanceToSquared(p)-c.position.distanceToSquared(p))[0]
+    return o && o.position.distanceTo(p)<1.2?o.position:undefined
+  }
+  private open(b:Bot,map:World,cell:number,angle:number,r:Round){
+    const p=b.pose.position,x=Math.sin(angle),z=Math.cos(angle)
+    // A wall of light a bike's turn ahead counts as a wall.
+    if(r.mode==='tron' && r.trails.hit(p,{x:p.x+.62*x,y:p.y,z:p.z+.62*z},b.id)>=0)return false
+    if(r.mode==='train' && [.2,.32,.44].some(d=>r.railway.touches({x:p.x+d*x,y:p.y,z:p.z+d*z},b.id,.11)>=0))return false
+    if(r.mode==='train' && [.2,.32].some(d=>r.railway.meets({x:p.x+d*x,y:p.y,z:p.z+d*z})))return false
+    let y=p.y
+    for(const d of [.14,.28]){
+      const hit=surface(map,cell,p.x+x*d,y,p.z+z*d,.13,.17)
+      if(!hit)return false
+      y=hit.y
+    }
+    ray.origin.copy(p).y+=.12
+    ray.direction.set(x,0,z)
+    return !terrain(ray,map,cell,.3,0)
+  }
+  // How hard a bot tries, from -1 to 1. It follows the score, so that the
+  // people it plays with always have someone close by.
+  private form(id:number,r:Round){
+    const {arena}=r,people=arena.players.filter(p=>!(arena.bots>>p.id&1))
+    if(!people.length || r.mode==='royale' || r.mode==='party')return 0
+    if(r.teams){
+      const side=arena.team(people[0].id),mine=arena.team(id),{score}=r.field
+      if(people.some(p=>arena.team(p.id)!==side))return 0
+      return (score[1-mine]-score[mine])/(score[0]+score[1]+1)
+    }
+    const points=r.mode==='paint'?r.turf.counts:arena.scores,own=points[id]
+    const theirs=people.reduce((n,p)=>n+points[p.id],0)/people.length
+    return (theirs-own)/(theirs+own+(r.mode==='paint'?80:8))
+  }
+  private steer(b:Bot,map:World,cell:number,wish:number,r:Round){
+    for(const turn of detours){
+      const angle=wish+turn*b.side
+      if(!this.open(b,map,cell,angle,r))continue
+      // Keep going around an obstacle on the side that worked.
+      if(turn<0)b.side=-b.side
+      return angle
+    }
+  }
+  // Take a card and put it somewhere along the way.
+  private build(b:Bot,r:Round,map:World,cell:number){
+    const {rally}=r
+    if(rally.stage!=='build' || rally.done(b.id) || this.time<b.nextTry)return
+    if(b.heat!==rally.heat){b.heat=rally.heat;b.tries=0;b.nextTry=this.time+1.5+2.5*Math.random();return}
+    b.nextTry=this.time+.15
+    if(++b.tries>40){rally.skip(b.id);return}
+    const left=rally.cards.flatMap((_,i)=>rally.taken&(1<<i)?[]:[i]),way=rally.route
+    if(!left.length || !way.length){rally.skip(b.id);return}
+    r.act(`pick${left[Math.floor(Math.random()*left.length)] as 0}`,b.pose.position,0,b.id)
+    if(Math.random()<.5)r.act('grenade',b.pose.position,0,b.id)
+    const kind=rally.cards[rally.picks[b.id]],old=rally.slots.filter(s=>s.o.visible)
+    b.aim.copy(obstacles[kind].reach || !old.length?way[Math.floor(way.length*(.15+.7*Math.random()))]:old[Math.floor(Math.random()*old.length)].o.position)
+    b.aim.x+=(Math.random()-.5)*.2;b.aim.z+=(Math.random()-.5)*.2
+    r.act('trap',b.pose.position,0,b.id,b.aim)
+  }
+  // Hop over what can be hopped over. Not always, that would be dull.
+  private hop(b:Bot,r:Round){
+    if(b.up || r.rally.stage!=='race' || b.speed<=0)return
+    const p=b.pose.position,x=Math.sin(b.heading),z=Math.cos(b.heading)
+    for(const [i,{o}] of r.rally.slots.entries()){
+      if(!o.visible || ![spinner,mine,laser].includes(kindOf(o)))continue
+      const dx=o.position.x-p.x,dz=o.position.z-p.z,ahead=dx*x+dz*z,{reach}=obstacles[kindOf(o)]
+      if(ahead<0 || ahead>.36 || Math.abs(dx*z-dz*x)>reach)continue
+      if(b.sized===i)return
+      b.sized=i
+      if(Math.random()<.5){b.rise=2.5;b.up=true}
+      return
+    }
+    b.sized=-1
+  }
+  update(dt:number,r:Round,player:Vector3,base:Vector3,map:World,cell:number){
+    this.time+=dt
+    const now=this.time,party:(Pose&{id:number})[]=[]
+    for(const b of this.bots){
+      const {pose,chassis}=b,p=pose.position,v=chassis.velocity
+      if(!b.placed){
+        if(now>=b.nextTry){
+          b.nextTry=now+.4
+          const spot=spawn(base,map,cell,true,this.bots.filter(o=>o.placed).map(o=>o.avatar.root))
+          if(spot){
+            p.copy(spot)
+            b.floor=spot.y
+            b.placed=true
+            b.moved.copy(p)
+            b.movedAt=now
+            // Give the player a moment before the first shot.
+            b.nextShot=now+3+Math.random()
+            b.nextSwap=now+5+6*Math.random()
+            b.nextTurret=now+9+12*Math.random()
+            b.side=Math.random()<.5?-1:1
+            pose.yaw=b.heading=Math.atan2(p.x-player.x,p.z-player.z)
+            b.explored.reset()
+            b.explored.visit(p)
+            v.setScalar(0)
+          }
+        }
+        if(!b.placed){b.avatar.hide();continue}
+      }
+      if(r.mode==='party' && r.party.stage==='vote' && !r.party.votes[b.id] && now>=b.nextTry){
+        if(b.tries!==-r.party.no){b.tries=-r.party.no;b.nextTry=now+1+3*Math.random()}
+        else r.act(`pick${Math.floor(Math.random()*4) as 0}`,p,0,b.id)
+      }
+      if(r.mode==='rally' || r.lineup){
+        if(r.mode==='rally')this.build(b,r,map,cell)
+        if(r.lineup){
+          const {at,yaw}=r.lineup(b.id)
+          p.copy(surface(map,cell,at.x,at.y,at.z,.12,.12)??at)
+          b.floor=p.y
+          pose.yaw=yaw
+          b.heading=yaw+Math.PI
+          v.setScalar(0)
+          b.explored.visit(p)
+          b.moved.copy(p)
+          b.movedAt=now
+          b.up=false
+        }
+      }
+      if(r.mode==='royale'){
+        const y=r.royale
+        if(y.ghost(b.id)){
+          b.avatar.hide()
+          b.up=false
+          if(now>=b.nextTurret){
+            b.nextTurret=now+9+9*Math.random()
+            const up=r.arena.players.filter(q=>y.fights(q.id)),q=up[Math.floor(Math.random()*up.length)]
+            if(q)r.act('trap',p,0,b.id,b.aim.copy(q.position).add(new Vector3(Math.random()-.5,0,Math.random()-.5).multiplyScalar(.7)))
+          }
+          party.push({...pose,id:b.id})
+          continue
+        }
+        if(y.stage==='setup')b.heat=0
+        if(y.has(y.aboard,b.id)){
+          y.seat(b.id,r.elapsed,p)
+          v.setScalar(0)
+          pose.airborne=b.up=true
+          pose.yaw=y.angle
+          // Everyone has their own idea of a good spot.
+          if(b.heat!==y.no){b.heat=y.no;b.wishAt=y.until-1-5.5*Math.random()}
+          if(y.stage==='plane' && r.elapsed>=b.wishAt)r.act('pass',p,0,b.id)
+          b.rise=-.1
+          b.moved.copy(p);b.movedAt=now
+          party.push({...pose,id:b.id})
+          b.avatar.show(pose,dt,-1,false,0)
+          // The next shot waits until the feet are on the ground.
+          b.nextShot=now+2.5
+          continue
+        }
+      }
+      const gliding=r.mode==='royale' && b.up && r.royale.has(r.royale.gliding,b.id)
+      if(r.mode==='train' && now>=b.nextShot && r.railway.meets({x:p.x+.4*Math.sin(b.heading),y:p.y,z:p.z+.4*Math.cos(b.heading)},.3)){
+        b.nextShot=now+2+3*Math.random()
+        r.act('pass',p,pose.yaw,b.id)
+      }
+      const down=r.arena.stunned(b.id),plan=down || r.field.waiting || r.field.breakUntil?undefined:this.plan(b,r)
+      const armed=r.armed,gun=guns[Math.max(0,r.gunFor(b.id))]
+      let wish:number|undefined,face:number|undefined
+      const extra=plan && this.detour(b,r)
+      if(plan && extra){plan.goal=extra;plan.stop=0}
+      if(plan){
+        const dx=plan.goal.x-p.x,dz=plan.goal.z-p.z,d=Math.hypot(dx,dz)
+        if(d>plan.stop+.03)wish=Math.atan2(dx,dz)
+        else if(plan.attack && armed && plan.stop)wish=Math.atan2(dx,dz)+Math.PI/2*Math.sign(Math.sin(now*1.1+b.id*2))
+        const {rival}=plan
+        if(r.equipped && rival){
+          // Try the whole loadout, and hold ground with a turret now and then.
+          if(armed && now>=b.nextSwap){b.nextSwap=now+7+8*Math.random();r.act('trap',p,pose.yaw,b.id)}
+          if(now>=b.nextTurret && rival.position.distanceTo(p)<1.3){b.nextTurret=now+30+20*Math.random();r.act('grenade',p,pose.yaw,b.id)}
+        }
+        if(armed && rival){
+          const x=rival.position.x-p.x,z=rival.position.z-p.z
+          if(Math.hypot(x,z)<gun.range*.85){
+            // Yaw points along -Z. Aim roughly, so running helps.
+            face=Math.atan2(-x,-z)+b.aimError
+            if(pose.ride==='tank'){
+              // Only the turret follows. The hull keeps driving.
+              b.aim.copy(rival.position).add(new Vector3(Math.sin(b.aimError*9),0,Math.cos(b.aimError*9)).multiplyScalar(.12+.3*Math.abs(b.aimError)))
+              if(now>=b.nextShot){
+                r.act('fire',p,pose.yaw,b.id,b.aim)
+                b.nextShot=now+gun.cooldown+(.5+Math.random()*1.4)*(1-.7*b.form)
+                b.aimError=(Math.random()-.5)*(gun.angle+.5)*(1-.6*b.form)
+              }
+            }else if(now>=b.nextShot && Math.abs(wrap(face-pose.yaw))<.1){
+              r.act('fire',p,pose.yaw,b.id)
+              b.nextShot=now+(r.mode!=='royale'?Math.max(gun.cooldown,.9)+Math.random()*1.1*(1-.7*b.form):gun.cooldown<.2 && Math.random()>.14?gun.cooldown*1.2:Math.max(gun.cooldown,.5)+.8*Math.random())
+              b.aimError=(Math.random()-.5)*(gun.angle+.22)*(1-.6*b.form)
+            }
+          }
+        }
+        if(plan.kick && now>=b.nextShot && r.field.ball.position.distanceTo(p)<.33){
+          const aim=Math.atan2(p.x-plan.kick.x,p.z-plan.kick.z)
+          if(Math.abs(wrap(aim-pose.yaw))<.6){
+            r.act('fire',p,aim+(Math.random()-.5)*.7,b.id)
+            b.nextShot=now+1.3+Math.random()*.8
+          }
+        }
+        if(!armed && plan.attack && rival && b.backing<=0 && rival.position.distanceTo(p)<.27)b.backing=.75
+        // Something in a gap that is too narrow to go around: over it.
+        if(r.course && now>b.lapAt+1.6){
+          if(b.lap.distanceTo(p)<.3 && d>.3 && wish!==undefined && !b.up){
+            b.rise=2.5;b.up=true
+            b.heading=wish
+            b.speed=pace[pose.ride]
+            b.nextThink=now+.55
+          }
+          b.lap.copy(p);b.lapAt=now
+        }
+        // Make no progress for a while and start over somewhere else.
+        if(p.distanceToSquared(b.moved)>.12**2 || d<plan.stop+.15){b.moved.copy(p);b.movedAt=now}
+        else if(now-b.movedAt>3.5 && (r.course || r.mode==='party' || r.mode==='royale')){b.moved.copy(p);b.movedAt=now;b.side=-b.side;if(Math.random()<.5)b.backing=.8;else if(!b.up){b.rise=2.5;b.up=true}}
+        else if(now-b.movedAt>3.5){b.placed=false;b.nextTry=now;continue}
+      }else b.movedAt=now
+      if(now>=b.nextThink){
+        b.nextThink=now+.12
+        const free=wish===undefined || gliding?wish:this.steer(b,map,cell,wish,r)
+        b.form=this.form(b.id,r)
+        b.speed=free===undefined?0:pace[pose.ride]*(1+(b.form>0?.5:.35)*b.form)*(r.mode==='party' && r.party.live && r.party.holder===b.id?1.5:1)
+        if(r.boons.has(b.id,speed,r.elapsed))b.speed*=1.35
+        if(free!==undefined)b.heading=free
+      }
+      if(pose.ride==='tank')pose.pivot.slerp(b.turret.setFromAxisAngle(up,wrap((face??pose.yaw)-pose.yaw)),1-Math.exp(-5*dt))
+      b.backing=Math.max(0,b.backing-dt)
+      const feel=r.course && !b.up?r.rally.feel(p):undefined
+      const rate=(1-Math.exp(-9*dt))*(b.up && !gliding?.15:Math.max(.1,feel?.grip??1))
+      if(r.course && !down)this.hop(b,r)
+      if(r.mode==='party')this.skip(b,r)
+      if(feel?.bounce && b.backing<=0)b.backing=.4
+      if(feel?.launch && !down){b.rise=3.4;b.up=true}
+      let turn:number
+      if(pose.ride==='robot'){
+        const speed=down?0:b.backing>0?-b.speed:b.speed
+        v.x+=(Math.sin(b.heading)*speed-v.x)*rate
+        v.z+=(Math.cos(b.heading)*speed-v.z)*rate
+        turn=down || (face===undefined && !speed)?0:wrap((face??b.heading+Math.PI)-pose.yaw)*rate
+      }else{
+        const off=wrap(b.heading+Math.PI-pose.yaw)
+        turn=down?0:MathUtils.clamp(off,-(pose.ride==='bike'?3.6:2.6)*dt,(pose.ride==='bike'?3.6:2.6)*dt)
+        if(pose.ride==='bike')pose.roll=MathUtils.damp(pose.roll,MathUtils.clamp(turn/Math.max(dt,.001)*.16,-.5,.5),9,dt)
+        const rival=plan?.rival,ram=pose.ride==='crawler' && !!rival && Math.abs(off)<.25 && rival.position.distanceTo(p)<.75 && Math.sin(now*.7+b.id*2.4)>.35
+        // In a race they boost on the straights, once someone gets away.
+        const charge=ram || r.mode==='race' && b.form>.1 && Math.abs(off)<.3
+        pose.motion.boost=charge
+        const speed=down?0:(feel?.drag?.4:1)*(b.backing>0?-.5:b.speed*(charge?1.75:Math.max(.35,Math.cos(off))))
+        v.x+=(-Math.sin(pose.yaw)*speed-v.x)*rate
+        v.z+=(-Math.cos(pose.yaw)*speed-v.z)*rate
+      }
+      if(r.arsenal.pull(p,tug))v.addScaledVector(tug,6*dt)
+      if(feel?.push && !down){
+        v.x-=Math.sin(feel.push.yaw)*feel.push.force*dt
+        v.z-=Math.cos(feel.push.yaw)*feel.push.force*dt
+      }
+      if(r.mode==='party' && r.party.exact){/* The tiles are all there is. */}
+      else if(gliding){
+        const s=v.length()
+        if(s>.05 && !surface(map,cell,p.x+.14*v.x/s,p.y,p.z+.14*v.z/s,.05,1.8))v.setScalar(0)
+      }
+      else if(map instanceof Ground)b.explored.limit(map,p,pose.yaw,v)
+      else{
+        // A mesh doesn't tell unknown space apart. Stay above its triangles,
+        // also when backing off or charging.
+        const speed=v.length()
+        if(speed>.05 && !surface(map,cell,p.x+.14*v.x/speed,p.y,p.z+.14*v.z/speed,.15,1.4))v.setScalar(0)
+      }
+      chassis.move(p,pose.yaw,turn,p.y,p.y,dt,map)
+      chassis.yawRate=0
+      pose.yaw=wrap(pose.yaw+turn)
+      const hit=surface(map,cell,p.x,p.y,p.z,.15,gliding?2:1.4)
+      if(hit){b.floor=hit.y;b.explored.visit(gliding?hit:p)}
+      if(b.up){
+        p.y+=b.rise*dt
+        b.rise-=9.81*dt
+        if(gliding)b.rise=Math.max(-sink,b.rise)
+        if(b.rise<0 && p.y<=b.floor){p.y=b.floor;b.up=false}
+      }else p.y+=MathUtils.clamp(b.floor-p.y,-1.8*dt,.9*dt)
+      pose.airborne=b.up
+      party.push({...pose,id:b.id})
+      b.avatar.show(pose,dt,r.gunFor(b.id),r.arena.knocked(b.id),0)
+      const coat=r.teams?teamColors[r.arena.team(b.id)]:colors[b.id]
+      b.avatar.status(r.vitals(b.id))
+      b.avatar.paint(coat,r.arena.knocked(b.id)?0xffcb25:coat)
+    }
+    return party
+  }
+}

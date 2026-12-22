@@ -6,12 +6,20 @@ import {Ground,stride,type World} from './ground.ts'
 export const groundNormal=.65
 export const crawlerNormal=.49 // a little over 60 degrees
 export const axle=.098
-// Collision dimensions and wheel contact positions, in meters.
+// Collision dimensions and wheel contact positions, in meters. Rides that
+// climb get the long-travel suspension. pace is the speed with gas, boost
+// and in reverse, in m/s.
+type Spec={radius:number,offset:number,height:number,track:number,tire:number,climbs:boolean,pace:number[]}
 export const rides={
-  crawler:{radius:.097,offset:.074,height:.192,track:.108,tire:.075},
-  robot:  {radius:.064,offset:0,   height:.105,track:.037,tire:0}
-}
+  crawler:{radius:.097,offset:.074,height:.192,track:.108,tire:.075,climbs:true,pace:[.72,1.55,-.55]},
+  robot:  {radius:.064,offset:0,   height:.105,track:.037,tire:0,climbs:false,pace:[.85,.85,-.85]},
+  bike:   {radius:.055,offset:.105,height:.11,track:.026,tire:.062,climbs:false,pace:[1,1.75,-.4]},
+  tank:   {radius:.1,offset:.06,height:.19,track:.098,tire:.03,climbs:true,pace:[.55,.55,-.42]},
+  train:  {radius:.055,offset:.085,height:.11,track:.036,tire:.03,climbs:false,pace:[.6,1.05,-.32]}
+} satisfies Record<string,Spec>
 export type Ride=keyof typeof rides
+// Their numbers on the wire.
+export const rideNames=Object.keys(rides) as Ride[]
 const inertia=(.32**2+.21**2)/12
 const bounds=new WeakMap<Float32Array,Box3>()
 
@@ -19,6 +27,10 @@ export class Chassis {
   kind:Ride='crawler'
   velocity=new Vector3()
   yawRate=0
+  // More than one with a speed boost.
+  zip=1
+  // Less than one on slippery ground.
+  hold=1
   private nearby:Float32Array[]=[]
   private walls:number[]=[]
   private box=new Box3()
@@ -37,22 +49,23 @@ export class Chassis {
   // Two-axle bicycle model. Forces are per unit mass. Each axle resists
   // sideways slip at its own contact point, limited by available grip.
   // Integrate in short steps so tire forces stay stable on slow frames.
-  drive(yaw:number,steer:number,gas:boolean,brake:boolean,boost:boolean,dt:number,pitch=0){
+  drive(yaw:number,steer:number,gas:boolean,brake:boolean,boost:boolean,dt:number,pitch=0,ease=1){
     const steps=Math.max(1,Math.ceil(dt*120)),h=dt/steps
     const c=Math.cos(steer),s=Math.sin(steer),v=this.velocity
     // Low gearing supplies tractive force against gravity from a standstill.
     // The ground solver advances in XZ, so project tire speed onto that plane.
     const load=9.81*Math.sin(pitch),gearing=Math.cos(pitch)
-    const target=gearing*(brake?(boost?-1.25:-.55):boost?1.55:gas?.72:0)
-    const grip=22,torque=boost?17:12
+    const [cruise,sprint,back]=rides[this.kind].pace
+    const target=gearing*(brake?(boost?-1.25:back):this.zip*ease*(boost?sprint:gas?cruise:0))
+    const grip=22*this.hold,most=6*this.hold,torque=(boost?17:12)*Math.sqrt(this.hold)
     let turn=0
     for(let i=0;i<steps;i++){
       const sin=Math.sin(yaw+turn),cos=Math.cos(yaw+turn)
       const speed=-sin*v.x-cos*v.z,side=cos*v.x-sin*v.z
       const motor=MathUtils.clamp((target-speed)*10/gearing+load,-torque,torque)
       const drive=(motor-load)*gearing
-      const front=MathUtils.clamp(-grip*((side-axle*this.yawRate)*c+speed*s),-6,6)
-      const rear=MathUtils.clamp(-grip*(side+axle*this.yawRate),-6,6)
+      const front=MathUtils.clamp(-grip*((side-axle*this.yawRate)*c+speed*s),-most,most)
+      const rear=MathUtils.clamp(-grip*(side+axle*this.yawRate),-most,most)
       const lateral=front*c+rear,forward=drive+front*s
       v.x+=(cos*lateral-sin*forward)*h
       v.z-=(sin*lateral+cos*forward)*h
@@ -62,11 +75,23 @@ export class Chassis {
     return turn
   }
 
+  // Tracks turn the hull on the spot and hardly slip sideways.
+  crawl(yaw:number,steer:number,gas:boolean,brake:boolean,dt:number,pitch=0){
+    const [cruise,,back]=rides.tank.pace,v=this.velocity
+    this.yawRate=MathUtils.damp(this.yawRate,steer*(brake && !gas?-1:1)*2.3,11,dt)
+    const turn=this.yawRate*dt,sin=Math.sin(yaw+turn),cos=Math.cos(yaw+turn)
+    const target=Math.cos(pitch)*(brake?back:gas?cruise*this.zip:0)
+    const speed=MathUtils.damp(-sin*v.x-cos*v.z,target,7,dt),side=(cos*v.x-sin*v.z)*Math.exp(-16*dt)
+    v.x=-sin*speed+cos*side
+    v.z=-cos*speed-sin*side
+    return turn
+  }
+
   walk(yaw:number,cameraYaw:number,x:number,y:number,dt:number){
     const s=Math.sin(cameraYaw),c=Math.cos(cameraYaw)
     const dx=c*x+s*y,dz=c*y-s*x
-    this.velocity.x=MathUtils.damp(this.velocity.x,dx*.85,14,dt)
-    this.velocity.z=MathUtils.damp(this.velocity.z,dz*.85,14,dt)
+    this.velocity.x=MathUtils.damp(this.velocity.x,dx*.85*this.zip,14*this.hold,dt)
+    this.velocity.z=MathUtils.damp(this.velocity.z,dz*.85*this.zip,14*this.hold,dt)
     const angle=Math.atan2(-dx,-dz)-yaw
     return x||y?Math.atan2(Math.sin(angle),Math.cos(angle))*(1-Math.exp(-14*dt)):0
   }
@@ -136,7 +161,7 @@ export class Chassis {
       for(let i=0;i<v.length;i+=9){
         a.fromArray(v,i);b.fromArray(v,i+3);c.fromArray(v,i+6)
         if(Math.max(a.y,b.y,c.y)<bottom || Math.min(a.y,b.y,c.y)>top)continue
-        if(Math.abs(triangle.getNormal(point).y)>=(this.kind==='crawler'?crawlerNormal:groundNormal))continue
+        if(Math.abs(triangle.getNormal(point).y)>=(rides[this.kind].climbs?crawlerNormal:groundNormal))continue
         for(const center of centers){
           triangle.closestPointToPoint(center,point)
           const d=center.distanceToSquared(point)
@@ -196,6 +221,16 @@ export class Chassis {
     }
     this.nearby.length=0
     this.walls.length=0
+  }
+  // Whether the body fits upright at a landing spot without touching a wall.
+  fits(position:Vector3,yaw:number,map:World){
+    const {offset}=rides[this.kind]
+    this.axis.set(0,0,offset)
+    this.collect(map,position,position.y,0)
+    const free=this.contact(position,position.y,yaw)<1e-6
+    this.nearby.length=0
+    this.walls.length=0
+    return free
   }
   stop(){
     this.velocity.setScalar(0)

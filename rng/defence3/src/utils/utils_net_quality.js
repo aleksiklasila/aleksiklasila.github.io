@@ -362,8 +362,9 @@ function netHostUpdateMatchInputDelay(now = performance.now()) {
 
 // Ticks between issuing a command and the tick it runs on.
 function netCommandLeadTicks() {
+    // (Alone there is nobody to wait for: the next tick, on a touch screen too, whose INPUT_DELAY is for the network.)
+    if (!isMultiplayer || !gameStarted) return 0;
     let lead = Math.max(0, Math.floor(INPUT_DELAY || 0));
-    if (!isMultiplayer || !gameStarted) return lead;
     if (!isHost) {
         let baseTick = netCompletedSimulationTick();
         lead = Math.max(lead, Math.max(0, Math.floor(LOCKSTEP_PIPELINE_TICKS || 0)) + 1,

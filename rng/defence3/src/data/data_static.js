@@ -898,7 +898,7 @@ const THING_STATS = {
             price: {base: 25, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
     },
-    sand: { kind: "building", name: "Sand", icon: "⌛", color: "#c96", target: "floor", description: "Slows enemies walking over it. Fast to build. Strong agains moles. Low health.", strength: "Ground area denial", weakness: "Immobile; flying units bypass it",
+    sand: { kind: "building", name: "Sand", icon: "⌛", color: "#c96", target: "floor", description: "Slows enemies walking over it. Fast to build. Strong against moles. Low Energy.", strength: "Ground area denial", weakness: "Immobile; flying units bypass it",
         stats: {
             maxEnergy: {base: 30, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             damage: {base: 0.05, level: {factor: 1.6}, researchable: false, research: {factor: 1.25, direction: "increase"}, softCap: null},
@@ -909,7 +909,7 @@ const THING_STATS = {
             price: {base: 30, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
     },
-    lava: { kind: "building", name: "Lava", icon: "🌋", color: "#d22", target: "floor", description: "Burns enemies walking over it. Fast to build. Strong agains moles. Low health.", strength: "Ground area denial", weakness: "Immobile; flying units bypass it",
+    lava: { kind: "building", name: "Lava", icon: "🌋", color: "#d22", target: "floor", description: "Burns enemies walking over it. Fast to build. Strong against moles. Low Energy.", strength: "Ground area denial", weakness: "Immobile; flying units bypass it",
         stats: {
             maxEnergy: {base: 30, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             damage: {base: 1, level: {factor: 1.6}, researchable: false, research: {factor: 1.25, direction: "increase"}, softCap: null},
@@ -921,7 +921,7 @@ const THING_STATS = {
             price: {base: 50, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
     },
-    poison_puddle: { kind: "building", name: "Poison Puddle", icon: "☠️", color: "#2d2", target: "floor", description: "Poisons enemies walking over it. Fast to build. Strong agains moles. Low health.", strength: "Ground area denial", weakness: "Immobile; flying units bypass it",
+    poison_puddle: { kind: "building", name: "Poison Puddle", icon: "☠️", color: "#2d2", target: "floor", description: "Poisons enemies walking over it. Fast to build. Strong against moles. Low Energy.", strength: "Ground area denial", weakness: "Immobile; flying units bypass it",
         stats: {
             maxEnergy: {base: 30, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             damage: {base: 1, level: {factor: 1.6}, researchable: false, research: {factor: 1.25, direction: "increase"}, softCap: null},
@@ -933,7 +933,7 @@ const THING_STATS = {
             price: {base: 90, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
     },
-    ice_patch: { kind: "building", name: "Ice Patch", icon: "❄️", color: "#afe", target: "floor", description: "Freezes enemies walking over it. Fast to build. Strong agains moles. Low health.", strength: "Ground area denial", weakness: "Immobile; flying units bypass it",
+    ice_patch: { kind: "building", name: "Ice Patch", icon: "❄️", color: "#afe", target: "floor", description: "Freezes enemies walking over it. Fast to build. Strong against moles. Low Energy.", strength: "Ground area denial", weakness: "Immobile; flying units bypass it",
         stats: {
             maxEnergy: {base: 30, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             damage: {base: 1, level: {factor: 1.6}, researchable: false, research: {factor: 1.25, direction: "increase"}, softCap: null},
@@ -945,7 +945,7 @@ const THING_STATS = {
             price: {base: 60, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
     },
-    water_puddle: { kind: "building", name: "Water Puddle", icon: "💧", color: "#4af", target: "floor", description: "Soaks enemies walking over it. Fast to build. Strong agains moles. Low health.", strength: "Ground area denial", weakness: "Immobile; flying units bypass it",
+    water_puddle: { kind: "building", name: "Water Puddle", icon: "💧", color: "#4af", target: "floor", description: "Soaks enemies walking over it. Fast to build. Strong against moles. Low Energy.", strength: "Ground area denial", weakness: "Immobile; flying units bypass it",
         stats: {
             maxEnergy: {base: 30, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             visionRange: {base: 0, level: {}, researchable: false, research: {factor: 1.06, direction: "increase"}, softCap: 32},
@@ -955,7 +955,7 @@ const THING_STATS = {
             price: {base: 50, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
     },
-    mine: { kind: "building", name: "Mine", icon: "💣", color: "#666", target: "floor", description: "Explodes once when an enemy walks over it. Fast to build. Strong agains moles. Low health.", strength: "Ground area denial", weakness: "Immobile; flying units bypass it",
+    mine: { kind: "building", name: "Mine", icon: "💣", color: "#666", target: "floor", description: "Explodes once when an enemy walks over it. Fast to build. Strong against moles. Low Energy.", strength: "Ground area denial", weakness: "Immobile; flying units bypass it",
         stats: {
             maxEnergy: {base: 30, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             damage: {base: 135, level: {factor: 1.6, round: "floor"}, researchable: false, research: {factor: 1.25, direction: "increase"}, softCap: null},
@@ -1054,7 +1054,7 @@ const THING_STATS = {
             price: {base: 260, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
     },
-    house: { kind: "building", name: "House", icon: "🏠", color: "#c95", target: "floor", description: "Raises max population by 1.6^{level} while operational.", strength: "Raises population capacity", weakness: "No direct combat power; vulnerable infrastructure",
+    house: { kind: "building", name: "House", icon: "🏠", color: "#c95", target: "floor", description: "Raises max population by 1.6^level while operational.", strength: "Raises population capacity", weakness: "No direct combat power; vulnerable infrastructure",
         stats: {
             maxEnergy: {base: 30, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             popCap: {base: 1, level: {model: "population", factor: 1.6}, researchable: true, research: {factor: 1.5, direction: "increase"}, softCap: {model: "populationLimit"}},
@@ -1430,7 +1430,7 @@ const RESEARCH_STAT_LABELS = {
     builderDps: 'Work Speed',
     healerDps: 'Work Speed',
     researcherDps: 'Work Speed',
-    upKeep: 'UpKeep',
+    upKeep: 'Upkeep',
     unitPrice: 'Unit Cost'
 };
 function statLabel(statKey, ofUnit = false) {

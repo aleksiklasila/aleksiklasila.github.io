@@ -32,7 +32,8 @@ self.onmessage=async({data}:{data:{start?:Options,live?:boolean,references?:Fram
     if(!data.frame)return
     if(data.frame.restart)game=new GameScan()
     const result=game.update(data.frame,data.focus)
-    self.postMessage({...result,build:__SCANNER_BUILD__},{transfer:[result.changes.tiles.buffer]})
+    const spare=data.frame.depth.buffer as ArrayBuffer
+    self.postMessage({...result,spare,build:__SCANNER_BUILD__},{transfer:[result.changes.tiles.buffer as ArrayBuffer,spare]})
     return
   }
   if(data.refine){

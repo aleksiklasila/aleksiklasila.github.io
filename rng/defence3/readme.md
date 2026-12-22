@@ -18,3 +18,8 @@
 
 # Perf fuzzer (slowdowns and leaks)
 * `node tests/perf-fuzz.cjs [fixture] --hours=8` plays random UI and in-game actions in real Edge against a big match and records FPS, TPS, wasm heap, JS heaps, browser/GPU memory and more; the report names what each action costs and what leaks. Usage, metrics and options: [tests/perf-fuzz/README.md](tests/perf-fuzz/README.md); working log: [PERF_FUZZ_PROGRESS.md](PERF_FUZZ_PROGRESS.md).
+
+# Touch interface (phones, tablets)
+* On by itself on touch screens; **Settings > Touch controls**, or `?mobile=1` / `?mobile=0` in the address. Code: `src/audio_visual/mobile_ui.js`, `style/mobile_ui.css`; it uses the desktop page's own elements (minimap, thing menu, top bar, info panel) and gives them back when off. Loaded only when wanted (`touchUi` in `index.html`): a PC fetches no script or style of it and has no listener or timer of it.
+* Tap: select, or order the selection. Drag: move the camera. Hold and drag: box select. Double tap: all of that kind in view. Two fingers: zoom and move, also while building. The rest is listed in the help window (menu > Touch controls).
+* Test: `node tests/touch-ui.test.cjs` (Edge, a phone screen and real touches; `FUZZ=120` for two minutes of random ones).

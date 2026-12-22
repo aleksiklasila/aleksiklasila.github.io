@@ -93,7 +93,7 @@ if (typeof document !== 'undefined' && document.addEventListener) {
 }
 
 function countBarLabel(value, prefix) {
-    return prefix === 'L' ? `L${value} · ${formatBigNumber(2 ** (value - 1))}` : `${prefix || ''}${value}`;
+    return prefix === 'L' ? `L${value} · ${formatBigNumber(2 ** (value - 1), 0)}×` : `${prefix || ''}${value}`;
 }
 
 function countBarHtml(value, min, max, spec, label, prefix = '', disabled = false, others = []) {

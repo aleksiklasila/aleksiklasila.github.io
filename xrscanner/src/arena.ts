@@ -1,7 +1,7 @@
 import type {Vector3} from 'three'
 import type {Motion} from './derby.ts'
 
-export type Racer={id:number,position:Vector3,motion?:Motion}
+export type Racer={id:number,position:Vector3,motion?:Motion,yaw?:number}
 
 // Only the host resolves attacks. Player numbers are transport seats, so
 // simultaneous claims have the same outcome on every phone.
@@ -10,15 +10,29 @@ export class Arena {
   scores=[0,0,0,0]
   joined=0
   down=0
+  away=0
   red=0
+  // Practice rounds have bots in the other seats.
+  practice=false
+  // What a knockdown is worth right now.
+  worth=1
+  // Seats that bots fill, alone or in a room.
+  bots=0
+  name(id:number){return this.practice?id?'Bot '+id:'You':(this.bots&(1<<id)?'Bot ':'P')+(id+1)}
   teams=false
+  // Asked before a hit counts. Takes the hit instead if there is a shield.
+  guard:(id:number)=>boolean=()=>false
+  // Who rams at full strength and shoots twice as fast.
+  strong:(id:number)=>boolean=()=>false
   private until=[0,0,0,0]
   private dent=[0,0,0,0]
   private cooldown=[0,0,0,0]
   private now=0
   reset(id:number){
     this.scores[id]=this.until[id]=this.dent[id]=this.cooldown[id]=0
+    this.bots&=~(1<<id)
     this.joined&=~(1<<id)
+    this.away&=~(1<<id)
     this.down&=~(1<<id)
     this.red&=~(1<<id)
   }
@@ -30,19 +44,35 @@ export class Arena {
   }
   get standings(){
     return this.scores.map((n,id)=>({n,id})).filter(p=>this.joined&(1<<p.id))
-      .sort((a,b)=>b.n-a.n).map(p=>'P'+(p.id+1)+' · '+p.n).join('   ')
+      .sort((a,b)=>b.n-a.n).map(p=>this.name(p.id)+' · '+p.n).join('   ')
   }
-  stunned(id:number){return !!(this.down&(1<<id))}
+  knocked(id:number){return !!(this.down&(1<<id))}
+  // Just hit or set down, and safe for the moment.
+  shielded(id:number){return this.until[id]>this.now}
+  // Out of the game for a moment without anyone's doing.
+  crash(id:number){
+    if(this.stunned(id) || this.shielded(id) || this.save(id))return false
+    this.down|=1<<id
+    this.until[id]=this.now+3
+    return true
+  }
+  private save(id:number){
+    if(!this.guard(id))return false
+    this.until[id]=this.now+1.2
+    return true
+  }
+  // Out of play: knocked down, or hanging from the rescue helicopter.
+  stunned(id:number){return !!((this.down|this.away)&(1<<id))}
   canShoot(id:number,delay=.45){
     if(this.stunned(id) || this.cooldown[id]>this.now)return false
-    this.cooldown[id]=this.now+delay
+    this.cooldown[id]=this.now+(this.strong(id)?delay/2:delay)
     return true
   }
   hit(attacker:number,victim:number,deathmatch:boolean){
-    if(attacker===victim || this.allies(attacker,victim) || this.stunned(attacker) || this.until[victim]>this.now)return false
+    if(attacker===victim || this.allies(attacker,victim) || this.stunned(attacker) || this.away&(1<<victim) || this.until[victim]>this.now || this.save(victim))return false
     this.down|=1<<victim
     this.until[victim]=this.now+3
-    if(deathmatch)this.scores[attacker]++
+    if(deathmatch)this.scores[attacker]+=this.worth
     return true
   }
   update(now:number,players:Racer[],derby:boolean,deathmatch:boolean){
@@ -55,12 +85,18 @@ export class Arena {
         if(present.filter(q=>this.team(q.id)).length*2<present.length)this.red|=1<<p.id
       }
       this.joined|=1<<p.id
+      if(p.motion?.rescue===2)this.away|=1<<p.id
+      else if(this.away&(1<<p.id)){
+        // A moment to drive off before anyone can attack the drop zone.
+        this.away&=~(1<<p.id)
+        this.until[p.id]=Math.max(this.until[p.id],now+1)
+      }
       // Recover control halfway through the three-second protection period.
       if(this.until[p.id]>now+1.5)this.down|=1<<p.id
     }
     if(!derby)return
     for(const a of players)for(const b of players){
-      if(a.id===b.id || this.allies(a.id,b.id) || !a.motion || this.stunned(a.id) || this.until[b.id]>now || this.cooldown[a.id]>now)continue
+      if(a.id===b.id || this.allies(a.id,b.id) || !a.motion || this.stunned(a.id) || this.away&(1<<b.id) || this.until[b.id]>now || this.cooldown[a.id]>now)continue
       const x=b.position.x-a.position.x,z=b.position.z-a.position.z,y=a.position.y-b.position.y
       const d=Math.hypot(x,z)
       if(d>.295 || Math.abs(y)>.19)continue
@@ -69,7 +105,7 @@ export class Arena {
       const smash=(descending && y>.055) || (boost && speed>.72)
       if(!smash && speed<.38)continue
       this.cooldown[a.id]=now+.65
-      if(smash || this.dent[b.id]>now)this.hit(a.id,b.id,deathmatch)
+      if(smash || this.strong(a.id) || this.dent[b.id]>now)this.hit(a.id,b.id,deathmatch)
       this.dent[b.id]=now+4
     }
   }

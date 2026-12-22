@@ -42,6 +42,12 @@ export class CameraRecorder {
     this.quad.frustumCulled=false
     this.scene.add(this.quad)
   }
+  // Compile what these need before it shows up in the middle of a game. The
+  // shaders depend on the target they draw to.
+  warm(renderer:T.WebGLRenderer,scene:T.Scene,list:T.Object3D[]){
+    renderer.setRenderTarget(this.overlay)
+    try{for(const o of list)renderer.compile(o,this.liveCamera,scene)}finally{renderer.setRenderTarget(null)}
+  }
   draw(renderer:T.WebGLRenderer,scene:T.Scene,view?:XRView,pose?:ArrayLike<number>){
     const r=renderer as LayerRenderer
     const c=this.liveCamera

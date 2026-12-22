@@ -59,7 +59,7 @@ const pose={ride:'crawler',position:new Vector3(.3,1,.12),yaw:-2.5,pitch:.1,roll
 
 test('compact poses rotate velocity and orientation, preserve jumps, and reject malformed input',()=>{
   const words=Int16Array.from(encodePose(pose,frame))
-  assert.equal(words.byteLength,26)
+  assert.equal(words.byteLength,30)
   const p=decodePose(words,0)
   near(p.position,project(frame,pose.position))
   near(project(inverse(frame),p.position),pose.position)
@@ -125,7 +125,7 @@ test('two shared spots work on flat ground and reject baseline errors',()=>{
 function player(){
   const nodes=new Map()
   const el=id=>{if(!nodes.has(id))nodes.set(id,{classList:{toggle(){}}});return nodes.get(id)}
-  return new Multiplayer(new Scene(),el,{snapshot:()=>[0],ride:()=>'crawler',down:()=>false,busy:()=>false,apply:()=>{},fire:()=>{}},()=>{})
+  return new Multiplayer(new Scene(),el,{title:()=>'',snapshot:()=>[0],ride:()=>'crawler',down:()=>false,busy:()=>false,apply:()=>{},fire:()=>{}},()=>{})
 }
 test('free roam relays aligned rides through the host, never echoes self or sends terrain',()=>{
   const host=player(),a=player(),b=player(),packets=[]
@@ -134,9 +134,11 @@ test('free roam relays aligned rides through the host, never echoes self or send
     to[slot].receive(from,Int16Array.from(words))
     return true
   }
-  host.room={host:true,slots:[1,2],send:wire({1:a,2:b},0)}
-  a.room={host:false,slots:[0],send:wire([host],1)}
-  b.room={host:false,slots:[0],send:wire([host],2)}
+  const extra={missing:[],rtt:()=>0,age:()=>0}
+  host.hostFrame=1
+  host.room={...extra,host:true,slots:[1,2],send:wire({1:a,2:b},0)}
+  a.room={...extra,host:false,slots:[0],send:wire([host],1)}
+  b.room={...extra,host:false,slots:[0],send:wire([host],2)}
   const tick=(p,r)=>{p.nextSend=0;p.tick(.03,{transform:{matrix:new Array(16).fill(0)}},new Map(),.02,r,-1)}
   tick(host,pose)
   tick(a,pose)
@@ -146,16 +148,16 @@ test('free roam relays aligned rides through the host, never echoes self or send
   tick(b,{...pose,ride:'robot'})
   tick(host,pose)
   assert.equal(host.party.length,2)
-  near(host.party[0].position,project(frame,pose.position))
+  near(host.party[0].position,project(frame,pose.position),.08)
   assert.deepEqual([...a.remotes.keys()],[0,2])
   assert.deepEqual([...b.remotes.keys()],[0,1])
   assert.equal(a.remotes.get(2).pose.ride,'robot')
   near(b.remotes.get(1).pose.position,project(frame,pose.position))
-  assert.ok(packets.every(p=>p.length<=35))
+  assert.ok(packets.every(p=>p.length<=50))
   const n=packets.length
   tick(host,pose)
   assert.equal(packets.length,n,'stationary suppression')
-  for(const r of host.remotes.values())r.at=-5000
+  for(const r of host.remotes.values())r.at=-9000
   tick(host,pose)
   assert.equal(host.party.length,0)
   assert.ok([...host.models.values()].every(m=>!m.root.visible))
@@ -369,7 +371,7 @@ test('full snapshots restore late joiners, including pickups, effects, flags and
     const d=Int16Array.from(r.snapshot(true,false))
     assert.ok(validRound(d))
     assert.ok(!validRound(d.slice(0,10)))
-    assert.ok(!validRound(Int16Array.from([...d,99,0,0,0,0])))
+    assert.ok(!validRound(Int16Array.from([...d,999,0,0,0,0])))
     const guest=new Round()
     guest.start(modes[d[0]],d[1]?'robot':'crawler',d[2])
     assert.equal(guest.mode,mode)
@@ -407,10 +409,33 @@ test('guest movement eases between snapshots but snaps on a reset',()=>{
   near(ball,r.field.ball.position)
 })
 
+test('the host can start without a guest who never gets ready, but not alone',()=>{
+  const p=player()
+  p.room={host:true,slots:[1,2]}
+  p.prepare(true)
+  const button=p.ui('playerReady'),remote=(id,ready)=>p.remotes.set(id,{pose,at:0,revision:0,ready})
+  p.barrier(0,[1,2],true)
+  p.barrier(7000,[1,2],true)
+  assert.ok(button.hidden,'nobody else is ready')
+  remote(1,true);remote(2,false)
+  p.remotes.get(1).at=p.remotes.get(2).at=7000
+  p.barrier(7100,[1,2],true)
+  assert.ok(button.hidden)
+  const later=t=>{for(const r of p.remotes.values())r.at=t;p.barrier(t,[1,2],true)}
+  later(13200)
+  assert.ok(!button.hidden && button.textContent==='Start now')
+  assert.equal(p.phase,-1)
+  button.onclick()
+  later(13300)
+  assert.equal(p.phase,30)
+  later(16300)
+  assert.equal(p.phase,0)
+})
+
 test('ordering wraps correctly and brief tracking glitches do not release an alignment',()=>{
   assert.ok(newer(0,32767) && !newer(32767,0) && !newer(10,10) && !newer(-1,5))
   const p=player()
-  p.room={host:true}
+  p.room={host:true,slots:[]}
   p.fixed=frame
   p.tracking(false,0);p.tracking(false,300)
   assert.ok(!p.trackingLost)

@@ -192,7 +192,7 @@ function _renderHudResource(el, cacheKey, owner, resourceKey, glyph, glyphColor,
     }
     const S = el._resState;
     const valueColor = _getHudResourceValueColor(owner, resourceKey, flooredValue);
-    if (S.v !== flooredValue) { S.v = flooredValue; el._resValue.firstChild.nodeValue = formatCompactNumber(flooredValue); el._resValue.title = formatBigNumber(flooredValue); }
+    if (S.v !== flooredValue) { S.v = flooredValue; el._resValue.firstChild.nodeValue = formatCompactNumber(flooredValue); el._resValue.title = formatBigNumber(flooredValue, 0); }
     if (S.col !== valueColor) { S.col = valueColor; el._resValue.style.color = valueColor; }
     const hasRate = rate !== null && typeof _bbFmtRateShort === 'function';
     const rtxt = hasRate ? _bbFmtRateShort(rate) : '', rcls = hasRate ? 'bb-lv ' + _bbRateClass(rate) : 'bb-lv';
@@ -332,9 +332,9 @@ function _buildCollapsibleInfoSectionTitle(sectionKey, title, rightHtml = '', se
         let safeFilter = _escapeHtml(String(selectCfg.filterKey || 'total'));
         let safeMode = _escapeHtml(String(selectCfg.mode || 'all'));
         let safeTitle = _escapeHtml(String(selectCfg.title || title || 'Select'));
-        titleHtml = `<button type="button" class="info-title info-player-status-select-btn" data-domain="${safeDomain}" data-filter="${safeFilter}" data-mode="${safeMode}" title="${safeTitle}" style="cursor:pointer;user-select:none;flex:0 0 56px;min-width:56px;max-width:56px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;background:#1a1f26;border:1px solid #354453;border-radius:4px;padding:1px 6px;color:#dce9f7;font:inherit;line-height:1.2">${_escapeHtml(String(title || ''))}</button>`;
+        titleHtml = `<button type="button" class="info-title info-player-status-select-btn" data-domain="${safeDomain}" data-filter="${safeFilter}" data-mode="${safeMode}" title="${safeTitle}" style="cursor:pointer;user-select:none;flex:0 0 72px;min-width:72px;max-width:72px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;background:#1a1f26;border:1px solid #354453;border-radius:4px;padding:1px 6px;color:#dce9f7;font:inherit;line-height:1.2">${_escapeHtml(String(title || ''))}</button>`;
     } else {
-        titleHtml = `<div class="info-title info-section-toggle" data-section-key="${sectionKey}" style="cursor:pointer;user-select:none;flex:0 0 56px;min-width:56px;max-width:56px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${_escapeHtml(String(title || ''))}</div>`;
+        titleHtml = `<div class="info-title info-section-toggle" data-section-key="${sectionKey}" style="cursor:pointer;user-select:none;flex:0 0 72px;min-width:72px;max-width:72px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${_escapeHtml(String(title || ''))}</div>`;
     }
     return `<div style="display:flex;align-items:center;justify-content:flex-start;gap:4px;margin-bottom:2px">`
         + `<button type="button" class="info-section-toggle" data-section-key="${sectionKey}" title="${collapsed ? 'Expand' : 'Collapse'} ${_escapeHtml(String(title || 'section'))}" style="cursor:pointer;user-select:none;flex:0 0 auto;width:18px;min-width:18px;height:18px;line-height:1;background:transparent;border:0;padding:0;color:#ddd;font:inherit;text-align:center">${arrow}</button>`
@@ -498,7 +498,7 @@ function buildInfoPanelEnergyDeltaHtml(owner) {
         return `<div class="info-row" style="margin:0;gap:6px;align-items:center">`
             + `<button class="info-energy-delta-window-btn" data-metric="${metric}" title="Window: ${sec}s (click to cycle 1s/10s/30s/60s)" style="cursor:pointer;background:#1b1b1b;color:#9dd;border:1px solid #3b4a52;border-radius:3px;font-size:10px;line-height:1;padding:1px 5px;min-width:34px;text-align:center">${sec}s</button>`
             + thingHtml
-            + `<span class="info-value" style="color:${color(value)};flex:0 0 84px;min-width:84px;padding-left:4px;text-align:right;font-variant-numeric:tabular-nums">${(fine ? fmtFine : fmt)(value)} ⚡/ s</span>`
+            + `<span class="info-value" style="color:${color(value)};flex:0 0 84px;min-width:84px;padding-left:4px;text-align:right;font-variant-numeric:tabular-nums">${(fine ? fmtFine : fmt)(value)} ⚡/s</span>`
             + `</div>`;
     };
 
@@ -506,8 +506,8 @@ function buildInfoPanelEnergyDeltaHtml(owner) {
     let totalValue = getPlayerEnergyDeltaRate(owner, '', totalSec) - getUpkeepForMetric('total');
     let energyDeltaHeaderControls = _buildInfoPanelRosterModeButtonHtml('all-owned', 'total', 'all', 'All', 'Select all owned units and buildings', 28)
         + `<button class="info-energy-delta-window-btn" data-metric="total" title="Window: ${totalSec}s (click to cycle 1s/10s/30s/60s)" style="cursor:pointer;background:#1b1b1b;color:#9dd;border:1px solid #3b4a52;border-radius:3px;font-size:10px;line-height:1;padding:1px 5px;min-width:34px;text-align:center">${totalSec}s</button>`
-        + `<span class="info-value" style="color:${color(totalValue)};flex:0 0 84px;min-width:84px;padding-left:4px;text-align:right;font-variant-numeric:tabular-nums">${fmt(totalValue)} ⚡/ s</span>`;
-    let html = _buildCollapsibleInfoSectionTitle('energyDelta', '⚡/ s', energyDeltaHeaderControls);
+        + `<span class="info-value" style="color:${color(totalValue)};flex:0 0 84px;min-width:84px;padding-left:4px;text-align:right;font-variant-numeric:tabular-nums">${fmt(totalValue)} ⚡/s</span>`;
+    let html = _buildCollapsibleInfoSectionTitle('energyDelta', '⚡/s', energyDeltaHeaderControls);
     if (!_isInfoSectionCollapsed('energyDelta')) {
         html += row('collect', 'collect', { thumbKey: 'collector', isUnit: true }, '', 'collector', 'units');
         html += row('salvage', 'salvage', { thumbKey: 'salvager_unit', isUnit: true }, '', 'salvager_unit', 'units');
@@ -532,7 +532,7 @@ function buildInfoPanelEnergyDeltaHtml(owner) {
                 html += `<div class="info-row" style="margin:0;gap:6px;align-items:center">`
                     + `<button class="info-energy-delta-window-btn" data-metric="unit_${unitType}" title="Window: ${sec}s (click to cycle 1s/10s/30s/60s)" style="cursor:pointer;background:#1b1b1b;color:#9dd;border:1px solid #3b4a52;border-radius:3px;font-size:10px;line-height:1;padding:1px 5px;min-width:34px;text-align:center">${sec}s</button>`
                     + thingHtml
-                    + `<span class="info-value" style="color:${color(unitValue)};flex:0 0 84px;min-width:84px;padding-left:4px;text-align:right;font-variant-numeric:tabular-nums">${fmt(unitValue)} ⚡/ s</span>`
+                    + `<span class="info-value" style="color:${color(unitValue)};flex:0 0 84px;min-width:84px;padding-left:4px;text-align:right;font-variant-numeric:tabular-nums">${fmt(unitValue)} ⚡/s</span>`
                     + `</div>`;
             }
         }
@@ -548,7 +548,7 @@ function buildInfoPanelEnergyDeltaHtml(owner) {
                 html += `<div class="info-row" style="margin:0;gap:6px;align-items:center">`
                     + `<button class="info-energy-delta-window-btn" data-metric="building_${buildingType}" title="Window: ${sec}s (click to cycle 1s/10s/30s/60s)" style="cursor:pointer;background:#1b1b1b;color:#9dd;border:1px solid #3b4a52;border-radius:3px;font-size:10px;line-height:1;padding:1px 5px;min-width:34px;text-align:center">${sec}s</button>`
                     + thingHtml
-                    + `<span class="info-value" style="color:${color(buildingValue)};flex:0 0 84px;min-width:84px;padding-left:4px;text-align:right;font-variant-numeric:tabular-nums">${fmt(buildingValue)} ⚡/ s</span>`
+                    + `<span class="info-value" style="color:${color(buildingValue)};flex:0 0 84px;min-width:84px;padding-left:4px;text-align:right;font-variant-numeric:tabular-nums">${fmt(buildingValue)} ⚡/s</span>`
                     + `</div>`;
             }
         }
@@ -663,7 +663,7 @@ function buildInfoPanelAstarBudgetHtml(owner) {
         return `<div class="info-row" style="margin:0;gap:6px;align-items:center">`
             + secBtn(metric, sec)
             + thingHtml
-            + `<span class="info-value" style="color:${colorDelta(value)};flex:0 0 84px;min-width:84px;padding-left:4px;text-align:right;font-variant-numeric:tabular-nums">${(fine ? fmtFine : fmtDelta)(value)} ★ / s</span>`
+            + `<span class="info-value" style="color:${colorDelta(value)};flex:0 0 84px;min-width:84px;padding-left:4px;text-align:right;font-variant-numeric:tabular-nums">${(fine ? fmtFine : fmtDelta)(value)} ★/s</span>`
             + `</div>`;
     };
 
@@ -671,8 +671,8 @@ function buildInfoPanelAstarBudgetHtml(owner) {
     let totalValue = _getPlayerAstarDeltaRate(owner, totalSec, null);
     let astarHeaderControls = _buildInfoPanelRosterModeButtonHtml('all-owned', 'total', 'all', 'All', 'Select all owned units and buildings', 28)
         + `<button class="info-astar-window-btn" data-metric="total" title="Window: ${totalSec}s (click to cycle 1s/10s/30s/60s)" style="cursor:pointer;background:#1b1b1b;color:#9dd;border:1px solid #3b4a52;border-radius:3px;font-size:10px;line-height:1;padding:1px 5px;min-width:34px;text-align:center">${totalSec}s</button>`
-        + `<span class="info-value" style="color:${colorDelta(totalValue)};flex:0 0 84px;min-width:84px;padding-left:4px;text-align:right;font-variant-numeric:tabular-nums">${fmtDelta(totalValue)} ★ / s</span>`;
-    let html = _buildCollapsibleInfoSectionTitle('astarDelta', '★ / s', astarHeaderControls);
+        + `<span class="info-value" style="color:${colorDelta(totalValue)};flex:0 0 84px;min-width:84px;padding-left:4px;text-align:right;font-variant-numeric:tabular-nums">${fmtDelta(totalValue)} ★/s</span>`;
+    let html = _buildCollapsibleInfoSectionTitle('astarDelta', '★/s', astarHeaderControls);
     if (!_isInfoSectionCollapsed('astarDelta')) {
         html += deltaRow('astarCollector', ev => ev.unitType === 'astar_collector', { thumbKey: 'astar_collector', isUnit: true }, '', 'astar_collector', 'units');
         html += deltaRow('king', ev => ev.unitMetric === 'king', { thumbKey: 'king', isUnit: true }, '', 'king', 'units');
@@ -1852,10 +1852,10 @@ function renderBuildItemDetailedStats(key) {
         let buildingVisibility = getBuildingStatForOwner(localPlayerId, key, level, 'visionRange');
         if (!Number.isFinite(buildingVisibility)) buildingVisibility = Number((BASE_CARD_TYPES[key] || {}).visionRange);
         addRow('Energy', `${fmt(bStats.maxEnergy)}/${fmt(bStats.maxEnergy)}`, { kind: 'building', key, statKey: 'maxEnergy' });
-        if (Number.isFinite(buildingUpKeep)) addRow('UpKeep', formatInfoRate(buildingUpKeep), { kind: 'building', key, statKey: 'upKeep' });
+        if (Number.isFinite(buildingUpKeep)) addRow('Upkeep', formatInfoRate(buildingUpKeep), { kind: 'building', key, statKey: 'upKeep' });
         if (Number.isFinite(buildingVisibility)) addRow('Visibility', formatAreaDistanceStat(buildingVisibility), { kind: 'building', key, statKey: 'visionRange' });
         addRow('Unit Energy', fmt(up.energy), { kind: 'unit', key: unitType, statKey: 'energy' });
-        addRow('Unit UpKeep', formatInfoRate(up.upKeep), { kind: 'unit', key: unitType, statKey: 'upKeep' });
+        addRow('Unit Upkeep', formatInfoRate(up.upKeep), { kind: 'unit', key: unitType, statKey: 'upKeep' });
         if (unitType === 'builder_unit') addRow('Unit Work Speed', `${fmt(up.builderDps, 1)}\u26A1`, { kind: 'unit', key: unitType, statKey: 'builderDps' });
         else if (unitType === 'healer_unit') addRow('Unit Work Speed', `${fmt(up.healerDps, 1)}\u26A1`, { kind: 'unit', key: unitType, statKey: 'healerDps' });
         else if (unitType === 'collector') addRow('Unit Work Speed', `${fmt(up.gatherPerTrip, 1)}\u26A1`, { kind: 'unit', key: unitType, statKey: 'gatherPerTrip' });
@@ -1888,9 +1888,9 @@ function renderBuildItemDetailedStats(key) {
         let buildingUpKeep = getBuildingStatForOwner(localPlayerId, key, level, 'upKeep');
         let up = getUnitPreview(workerType, level);
         addRow('Energy', `${fmt(stats.maxEnergy)}/${fmt(stats.maxEnergy)}`, { kind: 'building', key, statKey: 'maxEnergy' });
-        if (Number.isFinite(buildingUpKeep)) addRow('UpKeep', formatInfoRate(buildingUpKeep), { kind: 'building', key, statKey: 'upKeep' });
+        if (Number.isFinite(buildingUpKeep)) addRow('Upkeep', formatInfoRate(buildingUpKeep), { kind: 'building', key, statKey: 'upKeep' });
         addRow('Unit Energy', fmt(up.energy), { kind: 'unit', key: workerType, statKey: 'energy' });
-        addRow('Unit UpKeep', formatInfoRate(up.upKeep), { kind: 'unit', key: workerType, statKey: 'upKeep' });
+        addRow('Unit Upkeep', formatInfoRate(up.upKeep), { kind: 'unit', key: workerType, statKey: 'upKeep' });
         if (workerType === 'builder_unit') addRow('Unit Work Speed', `${fmt(up.builderDps, 1)}\u26A1`, { kind: 'unit', key: workerType, statKey: 'builderDps' });
         else if (workerType === 'healer_unit') addRow('Unit Work Speed', `${fmt(up.healerDps, 1)}\u26A1`, { kind: 'unit', key: workerType, statKey: 'healerDps' });
         else if (workerType === 'researcher_unit') addRow('Unit Work Speed', `${fmt(up.researcherDps, 1)}\u26A1`, { kind: 'unit', key: workerType, statKey: 'researcherDps' });
@@ -1920,7 +1920,7 @@ function renderBuildItemDetailedStats(key) {
         if (!Number.isFinite(cd)) cd = def.cd;
         if (!Number.isFinite(vision)) vision = def.visionRange;
         if (energy > 0) addRow('Energy', `${fmt(energy)}/${fmt(energy)}`, { kind: 'building', key, statKey: 'maxEnergy' });
-        if (Number.isFinite(upKeep)) addRow('UpKeep', formatInfoRate(upKeep), { kind: 'building', key, statKey: 'upKeep' });
+        if (Number.isFinite(upKeep)) addRow('Upkeep', formatInfoRate(upKeep), { kind: 'building', key, statKey: 'upKeep' });
         if (dmg !== null) addRow('Damage', fmt(dmg, 1), { kind: 'building', key, statKey: 'damage' });
         if (cd) {
             addRow('Cooldown', `${cd.toFixed(2)}s`, { kind: 'building', key, statKey: 'cd' });
@@ -1990,7 +1990,7 @@ function renderBuildItemDetailedStats(key) {
         let stats = calculateItemStats(key, level, localPlayerId);
         let upKeep = getBuildingStatForOwner(localPlayerId, key, level, 'upKeep');
         if (stats.maxEnergy > 0) addRow('Energy', `${fmt(stats.maxEnergy)}/${fmt(stats.maxEnergy)}`, { kind: 'building', key, statKey: 'maxEnergy' });
-        if (Number.isFinite(upKeep)) addRow('UpKeep', formatInfoRate(upKeep), { kind: 'building', key, statKey: 'upKeep' });
+        if (Number.isFinite(upKeep)) addRow('Upkeep', formatInfoRate(upKeep), { kind: 'building', key, statKey: 'upKeep' });
             if (key === 'farm' || key === 'astar_farm') {
                 let multiplier = Number.isFinite(stats.multiplier) ? stats.multiplier : level;
                 let gatherLabel = 'x Work Speed';
@@ -2596,7 +2596,8 @@ function renderInfoButtonHelpPopup() {
     let row = getInfoButtonHelpRow();
     let body = document.getElementById('unit-state-help-body');
     if (!row || !body) { setUnitStateHelpPopupOpen(false); return; }
-    let buttons = Array.from(row.querySelectorAll('span[class^="info-"]')).filter(el => getInfoButtonHelpEntry(el));
+    // (Those the group has: the others are there, hidden.)
+    let buttons = Array.from(row.querySelectorAll('span[class^="info-"]')).filter(el => !el.hidden && getInfoButtonHelpEntry(el));
     body.innerHTML = '';
     body.style.whiteSpace = 'normal';
     buttons.forEach(original => {
@@ -3939,12 +3940,12 @@ function renderBarrackInfo(e) {
     html += infoRowStacks(e.stacks, e.level, e.effectiveStacks, e.effectiveLevel, getThingManualStacks(e));
     html += infoRow('Visibility', formatRangeStatTiles(baseVisTiles), formatRangeStatTiles(effVisTiles));
     if (Number.isFinite(baseBuildingUpKeep)) {
-        html += infoRow(withInfoPanelStatMatrixButton('UpKeep', { title: `${e.type} / UpKeep`, kind: 'building', key: e.type, statKey: 'upKeep' }), formatInfoRate(baseBuildingUpKeep), Number.isFinite(effBuildingUpKeep) ? formatInfoRate(effBuildingUpKeep) : formatInfoRate(baseBuildingUpKeep));
+        html += infoRow(withInfoPanelStatMatrixButton('Upkeep', { title: `${e.type} / Upkeep`, kind: 'building', key: e.type, statKey: 'upKeep' }), formatInfoRate(baseBuildingUpKeep), Number.isFinite(effBuildingUpKeep) ? formatInfoRate(effBuildingUpKeep) : formatInfoRate(baseBuildingUpKeep));
     }
     // // html += infoRow('Upgrade', `${upg.goldCost}g, ENERGY ${upg.energyNow}->${upg.energyNext}`);
     html += infoRow('Unit Energy', Number.isFinite(uEnergy) ? Math.floor(uEnergy) : '?');
     if (Number.isFinite(baseUnitUpKeep)) {
-        html += infoRow(withInfoPanelStatMatrixButton('Unit UpKeep', { title: `${e.unitType} / UpKeep`, kind: 'unit', key: e.unitType, statKey: 'upKeep' }), formatInfoRate(baseUnitUpKeep));
+        html += infoRow(withInfoPanelStatMatrixButton('Unit Upkeep', { title: `${e.unitType} / Upkeep`, kind: 'unit', key: e.unitType, statKey: 'upKeep' }), formatInfoRate(baseUnitUpKeep));
     }
     html += infoRow('Unit Damage', Number.isFinite(uAtk) ? Math.floor(uAtk) : '?');
     html += infoRow('Unit Range', formatAreaDistanceStat(Number(uRange) || 0));
@@ -4015,9 +4016,9 @@ function renderBarrackGroupInfo(group) {
     let avgBaseVis = infoGroupLen(group) > 0 ? totalBaseVis / infoGroupLen(group) : 0;
     let avgEffVis = infoGroupLen(group) > 0 ? totalEffVis / infoGroupLen(group) : 0;
     html += infoRow('Visibility', `${formatRangeStatTiles(avgBaseVis)} avg`, `${formatRangeStatTiles(avgEffVis)} avg`);
-    html += infoRow(withInfoPanelStatMatrixButton('UpKeep', { title: `${e.type} / UpKeep`, kind: 'building', key: e.type, statKey: 'upKeep' }), formatInfoRate(totalBaseUpKeep), formatInfoRate(totalEffUpKeep));
+    html += infoRow(withInfoPanelStatMatrixButton('Upkeep', { title: `${e.type} / Upkeep`, kind: 'building', key: e.type, statKey: 'upKeep' }), formatInfoRate(totalBaseUpKeep), formatInfoRate(totalEffUpKeep));
     html += infoRow('Unit Energy', Number.isFinite(uEnergy) ? Math.floor(uEnergy) : '?');
-    html += infoRow(withInfoPanelStatMatrixButton('Unit UpKeep', { title: `${e.unitType} / UpKeep`, kind: 'unit', key: e.unitType, statKey: 'upKeep' }), formatInfoRate(totalBaseUnitUpKeep));
+    html += infoRow(withInfoPanelStatMatrixButton('Unit Upkeep', { title: `${e.unitType} / Upkeep`, kind: 'unit', key: e.unitType, statKey: 'upKeep' }), formatInfoRate(totalBaseUnitUpKeep));
     html += infoRow('Unit Damage', Number.isFinite(uAtk) ? Math.floor(uAtk) : '?');
     html += infoRow('Unit Range', formatAreaDistanceStat(Number(uRange) || 0));
     html += infoRow('Unit Speed', Number.isFinite(uSpeed) ? uSpeed.toFixed(2) : '?');
@@ -4095,7 +4096,7 @@ function renderTowerInfo(e) {
     html += infoRow(withInfoPanelStatMatrixButton('Max Level', { title: `${e.type} / Max Level`, kind: 'building', key: e.type, statKey: 'maxLevel' }), `L${getThingResearchedMaxLevel(e)}`);
     html += infoRowStacks(e.stacks, e.level, e.effectiveStacks, e.effectiveLevel, getThingManualStacks(e));
     if (Number.isFinite(baseUpKeep)) {
-        html += infoRow(withInfoPanelStatMatrixButton('UpKeep', { title: `${e.type} / UpKeep`, kind: 'building', key: e.type, statKey: 'upKeep' }), formatInfoRate(baseUpKeep), Number.isFinite(effUpKeep) ? formatInfoRate(effUpKeep) : formatInfoRate(baseUpKeep));
+        html += infoRow(withInfoPanelStatMatrixButton('Upkeep', { title: `${e.type} / Upkeep`, kind: 'building', key: e.type, statKey: 'upKeep' }), formatInfoRate(baseUpKeep), Number.isFinite(effUpKeep) ? formatInfoRate(effUpKeep) : formatInfoRate(baseUpKeep));
     }
     html += towerCombatRowsHtml(e, s, bs, baseVis, effVis);
     if (e.type === 'laser') {
@@ -4173,7 +4174,7 @@ function renderTowerGroupInfo(group) {
     html += infoRowLevel('Level', e);
     html += infoRow(withInfoPanelStatMatrixButton('Max Level', { title: `${e.type} / Max Level`, kind: 'building', key: e.type, statKey: 'maxLevel' }), `L${getThingResearchedMaxLevel(e)}`);
     html += infoRowStacks(e.stacks, e.level, e.effectiveStacks, e.effectiveLevel, getThingManualStacks(e));
-    html += infoRow(withInfoPanelStatMatrixButton('UpKeep', { title: `${e.type} / UpKeep`, kind: 'building', key: e.type, statKey: 'upKeep' }), formatInfoRate(totalBaseUpKeep), formatInfoRate(totalEffUpKeep));
+    html += infoRow(withInfoPanelStatMatrixButton('Upkeep', { title: `${e.type} / Upkeep`, kind: 'building', key: e.type, statKey: 'upKeep' }), formatInfoRate(totalBaseUpKeep), formatInfoRate(totalEffUpKeep));
     html += towerCombatRowsHtml(e, s, bs, baseVis, effVis);
     if (e.type === 'fire') {
         let burnDps = getBuildingStatForOwner(e.owner, e.type, effLevel, 'burnDps');
@@ -4252,10 +4253,10 @@ function renderSpawnerInfo(e) {
     html += infoRowStacks(baseStacks, sLevel, effStacks, effLevel, getThingManualStacks(e));
     html += infoRow('Visibility', formatRangeStatTiles(baseVisTiles), formatRangeStatTiles(effVisTiles));
     if (Number.isFinite(baseUpKeep)) {
-        html += infoRow(withInfoPanelStatMatrixButton('UpKeep', { title: `${e.type} / UpKeep`, kind: 'building', key: e.type, statKey: 'upKeep' }), formatInfoRate(baseUpKeep), Number.isFinite(effUpKeep) ? formatInfoRate(effUpKeep) : formatInfoRate(baseUpKeep));
+        html += infoRow(withInfoPanelStatMatrixButton('Upkeep', { title: `${e.type} / Upkeep`, kind: 'building', key: e.type, statKey: 'upKeep' }), formatInfoRate(baseUpKeep), Number.isFinite(effUpKeep) ? formatInfoRate(effUpKeep) : formatInfoRate(baseUpKeep));
     }
     if (Number.isFinite(baseWorkerUpKeep)) {
-        html += infoRow(withInfoPanelStatMatrixButton('Unit UpKeep', { title: `${workerUnitType} / UpKeep`, kind: 'unit', key: workerUnitType, statKey: 'upKeep' }), formatInfoRate(baseWorkerUpKeep), formatInfoRate(Number.isFinite(effWorkerUpKeep) ? effWorkerUpKeep : baseWorkerUpKeep));
+        html += infoRow(withInfoPanelStatMatrixButton('Unit Upkeep', { title: `${workerUnitType} / Upkeep`, kind: 'unit', key: workerUnitType, statKey: 'upKeep' }), formatInfoRate(baseWorkerUpKeep), formatInfoRate(Number.isFinite(effWorkerUpKeep) ? effWorkerUpKeep : baseWorkerUpKeep));
     }
     let baseWorkerSearchDistance = getUnitStatForOwner(e.owner, workerUnitType, sLevel, 'attackRange');
     let effWorkerSearchDistance = getUnitStatForOwner(e.owner, workerUnitType, effLevel, 'attackRange');
@@ -4311,7 +4312,7 @@ function renderFloorItemInfo(e) {
     html += infoRowStacks(baseStacks, baseLevel, effStacks, effLevel, getThingManualStacks(e));
     html += infoRow('Visibility', formatRangeStatTiles(baseVisTiles), formatRangeStatTiles(effVisTiles));
     if (Number.isFinite(baseUpKeep)) {
-        html += infoRow(withInfoPanelStatMatrixButton('UpKeep', { title: `${e.type} / UpKeep`, kind: 'building', key: e.type, statKey: 'upKeep' }), formatInfoRate(baseUpKeep), Number.isFinite(effUpKeep) ? formatInfoRate(effUpKeep) : formatInfoRate(baseUpKeep));
+        html += infoRow(withInfoPanelStatMatrixButton('Upkeep', { title: `${e.type} / Upkeep`, kind: 'building', key: e.type, statKey: 'upKeep' }), formatInfoRate(baseUpKeep), Number.isFinite(effUpKeep) ? formatInfoRate(effUpKeep) : formatInfoRate(baseUpKeep));
     }
     if (effStats.damage > 0) {
         let baseDmg = baseStats.damage, effDmg = effStats.damage;
@@ -4430,7 +4431,7 @@ function renderUnitInfo(u) {
     html += infoRow('Level', `L${lvl}`, `L${effLvl}`);
     html += infoRowStacks(stacks, lvl, effStacks, effLvl, stacks);
     if (Number.isFinite(baseUpKeep)) {
-        html += infoRow(withInfoPanelStatMatrixButton('UpKeep', { title: `${u.unitType} / UpKeep`, kind: 'unit', key: u.unitType, statKey: 'upKeep' }), formatInfoRate(baseUpKeep));
+        html += infoRow(withInfoPanelStatMatrixButton('Upkeep', { title: `${u.unitType} / Upkeep`, kind: 'unit', key: u.unitType, statKey: 'upKeep' }), formatInfoRate(baseUpKeep));
     }
     html += infoRow(withInfoPanelStatMatrixButton('Range', { title: `${u.unitType} / Range`, kind: 'unit', key: u.unitType, statKey: 'attackRange' }), formatAreaDistanceStat(baseAttackRange), formatAreaDistanceStat(effAttackRange));
     html += infoRow(withInfoPanelStatMatrixButton('Visibility', { title: `${u.unitType} / Visibility`, kind: 'unit', key: u.unitType, statKey: 'visionRange' }), formatAreaDistanceStat(baseVisionRange), formatAreaDistanceStat(effVisionRange));
@@ -4637,7 +4638,7 @@ function renderUnitGroupInfo(group, big = null) {
     html += infoRow('Energy', formatInfoFraction(Math.floor(totalbaseEnergy), totalBasemaxEnergy));
     html += infoRow('Level', levelSummary, effLevelSummary);
     html += infoRow('Stacks', formatStacksValueText(totalStacks), formatStacksValueText(totalEffStacks));
-    html += infoRow(withInfoPanelStatMatrixButton('UpKeep', { title: `${u0.unitType} / UpKeep`, kind: 'unit', key: u0.unitType, statKey: 'upKeep' }), formatInfoRate(totalBaseUpKeep));
+    html += infoRow(withInfoPanelStatMatrixButton('Upkeep', { title: `${u0.unitType} / Upkeep`, kind: 'unit', key: u0.unitType, statKey: 'upKeep' }), formatInfoRate(totalBaseUpKeep));
     let avgBaseRange = totalBaseRange / Math.max(1, groupCount);
     let avgEffRange = totalEffRange / Math.max(1, groupCount);
     let avgBaseVision = totalBaseVision / Math.max(1, groupCount);
@@ -4804,8 +4805,8 @@ function renderSpawnerGroupInfo(group) {
     let avgBaseVis = infoGroupLen(group) > 0 ? totalBaseVis / infoGroupLen(group) : 0;
     let avgEffVis = infoGroupLen(group) > 0 ? totalEffVis / infoGroupLen(group) : 0;
     html += infoRow('Visibility', `${formatRangeStatTiles(avgBaseVis)} avg`, `${formatRangeStatTiles(avgEffVis)} avg`);
-    html += infoRow(withInfoPanelStatMatrixButton('UpKeep', { title: `${e.type} / UpKeep`, kind: 'building', key: e.type, statKey: 'upKeep' }), formatInfoRate(totalBaseUpKeep), formatInfoRate(totalEffUpKeep));
-    html += infoRow(withInfoPanelStatMatrixButton('Unit UpKeep', { title: `${workerUnitType} / UpKeep`, kind: 'unit', key: workerUnitType, statKey: 'upKeep' }), formatInfoRate(totalBaseWorkerUpKeep), formatInfoRate(totalEffWorkerUpKeep));
+    html += infoRow(withInfoPanelStatMatrixButton('Upkeep', { title: `${e.type} / Upkeep`, kind: 'building', key: e.type, statKey: 'upKeep' }), formatInfoRate(totalBaseUpKeep), formatInfoRate(totalEffUpKeep));
+    html += infoRow(withInfoPanelStatMatrixButton('Unit Upkeep', { title: `${workerUnitType} / Upkeep`, kind: 'unit', key: workerUnitType, statKey: 'upKeep' }), formatInfoRate(totalBaseWorkerUpKeep), formatInfoRate(totalEffWorkerUpKeep));
     html += infoRow('Owner', e.owner === localPlayerId ? 'You' : 'Enemy');
     html += infoRow('Value', `⚡${formatBigNumber((BASE_CARD_TYPES[e.type] || {}).price || '?')}`);
     if (e.owner === localPlayerId) {
@@ -5204,10 +5205,10 @@ function renderResearchInfo(e) {
     html += infoRowStacks(e.stacks, e.level, e.effectiveStacks, e.effectiveLevel, getThingManualStacks(e));
     html += infoRow('Visibility', formatRangeStatTiles(baseVisTiles), formatRangeStatTiles(effVisTiles));
     if (Number.isFinite(baseUpKeep)) {
-        html += infoRow(withInfoPanelStatMatrixButton('UpKeep', { title: `${e.type} / UpKeep`, kind: 'building', key: e.type, statKey: 'upKeep' }), formatInfoRate(baseUpKeep), Number.isFinite(effUpKeep) ? formatInfoRate(effUpKeep) : formatInfoRate(baseUpKeep));
+        html += infoRow(withInfoPanelStatMatrixButton('Upkeep', { title: `${e.type} / Upkeep`, kind: 'building', key: e.type, statKey: 'upKeep' }), formatInfoRate(baseUpKeep), Number.isFinite(effUpKeep) ? formatInfoRate(effUpKeep) : formatInfoRate(baseUpKeep));
     }
     if (Number.isFinite(baseResearcherUpKeep)) {
-        html += infoRow(withInfoPanelStatMatrixButton('Unit UpKeep', { title: `researcher_unit / UpKeep`, kind: 'unit', key: 'researcher_unit', statKey: 'upKeep' }), formatInfoRate(baseResearcherUpKeep), Number.isFinite(effResearcherUpKeep) ? formatInfoRate(effResearcherUpKeep) : formatInfoRate(baseResearcherUpKeep));
+        html += infoRow(withInfoPanelStatMatrixButton('Unit Upkeep', { title: `researcher_unit / Upkeep`, kind: 'unit', key: 'researcher_unit', statKey: 'upKeep' }), formatInfoRate(baseResearcherUpKeep), Number.isFinite(effResearcherUpKeep) ? formatInfoRate(effResearcherUpKeep) : formatInfoRate(baseResearcherUpKeep));
     }
     let baseWorkerSearchDistance = getUnitStatForOwner(e.owner, 'researcher_unit', e.level || 1, 'attackRange');
     let effWorkerSearchDistance = getUnitStatForOwner(e.owner, 'researcher_unit', getThingEffectiveLevel(e), 'attackRange');
@@ -5284,8 +5285,8 @@ function renderResearchGroupInfo(group) {
     let avgBaseVis = infoGroupLen(group) > 0 ? totalBaseVis / infoGroupLen(group) : 0;
     let avgEffVis = infoGroupLen(group) > 0 ? totalEffVis / infoGroupLen(group) : 0;
     html += infoRow('Visibility', `${formatRangeStatTiles(avgBaseVis)} avg`, `${formatRangeStatTiles(avgEffVis)} avg`);
-    html += infoRow(withInfoPanelStatMatrixButton('UpKeep', { title: `${e.type} / UpKeep`, kind: 'building', key: e.type, statKey: 'upKeep' }), formatInfoRate(totalBaseUpKeep), formatInfoRate(totalEffUpKeep));
-    html += infoRow(withInfoPanelStatMatrixButton('Unit UpKeep', { title: `researcher_unit / UpKeep`, kind: 'unit', key: 'researcher_unit', statKey: 'upKeep' }), formatInfoRate(totalBaseResearcherUpKeep), formatInfoRate(totalEffResearcherUpKeep));
+    html += infoRow(withInfoPanelStatMatrixButton('Upkeep', { title: `${e.type} / Upkeep`, kind: 'building', key: e.type, statKey: 'upKeep' }), formatInfoRate(totalBaseUpKeep), formatInfoRate(totalEffUpKeep));
+    html += infoRow(withInfoPanelStatMatrixButton('Unit Upkeep', { title: `researcher_unit / Upkeep`, kind: 'unit', key: 'researcher_unit', statKey: 'upKeep' }), formatInfoRate(totalBaseResearcherUpKeep), formatInfoRate(totalEffResearcherUpKeep));
     if (e.owner === localPlayerId) {
         let rallyTokens = new Set(group.map(r => (Number.isFinite(r.rallyX) && Number.isFinite(r.rallyY))
             ? `${Math.floor(r.rallyX / TILE)},${Math.floor(r.rallyY / TILE)}`
@@ -5450,7 +5451,7 @@ function renderFloorItemGroupInfo(group) {
     let avgBaseVis = infoGroupLen(group) > 0 ? totalBaseVis / infoGroupLen(group) : 0;
     let avgEffVis = infoGroupLen(group) > 0 ? totalEffVis / infoGroupLen(group) : 0;
     html += infoRow('Visibility', `${formatRangeStatTiles(avgBaseVis)} avg`, `${formatRangeStatTiles(avgEffVis)} avg`);
-    html += infoRow(withInfoPanelStatMatrixButton('UpKeep', { title: `${e.type} / UpKeep`, kind: 'building', key: e.type, statKey: 'upKeep' }), formatInfoRate(totalBaseUpKeep), formatInfoRate(totalEffUpKeep));
+    html += infoRow(withInfoPanelStatMatrixButton('Upkeep', { title: `${e.type} / Upkeep`, kind: 'building', key: e.type, statKey: 'upKeep' }), formatInfoRate(totalBaseUpKeep), formatInfoRate(totalEffUpKeep));
     if (effStats.damage > 0) {
         let baseDmg = baseStats.damage, effDmg = effStats.damage;
         if (e.type === 'mine') html += infoRow('Damage', Math.floor(baseDmg), baseDmg !== effDmg ? Math.floor(effDmg) : undefined);
@@ -6310,7 +6311,7 @@ function showGameOver() {
     document.getElementById('go-title').textContent = winner === localPlayerId ? 'VICTORY' : 'DEFEAT';
     document.getElementById('go-title').style.color = winner === localPlayerId ? '#4f4' : '#f44';
     let secs = Math.floor(gameTime / TICK_RATE);
-    document.getElementById('go-stats').textContent = `Game lasted ${Math.floor(secs / 60)}m ${secs % 60}s`;
+    document.getElementById('go-stats').textContent = `Game lasted ${secs >= 3600 ? Math.floor(secs / 3600) + 'h ' : ''}${secs >= 60 ? Math.floor(secs / 60) % 60 + 'm ' : ''}${secs % 60}s`;
     let graphWrap = document.getElementById('go-graph-wrap');
     if (graphWrap) graphWrap.style.display = 'none';
     let btnPlayAgain = document.getElementById('go-btn-play-again');
@@ -6842,19 +6843,20 @@ function _plotlyReady(then) {
 
 function renderGameGraph(metric = graphMetric) {
     let metricDefs = {
-        units: { title: 'Units', yTitle: 'UNITS' },
-        workers: { title: 'Workers', yTitle: 'WORKERS' },
-        combat: { title: 'Combat Units', yTitle: 'COMBAT UNITS' },
-        idleWorkers: { title: 'Idle Workers', yTitle: 'IDLE WORKERS' },
-        structures: { title: 'Structures', yTitle: 'STRUCTURES' },
-        pop: { title: 'Population', yTitle: 'POPULATION' },
-        energy: { title: 'Energy', yTitle: 'ENERGY' },
-        astar: { title: '★', yTitle: '★' },
-        shrine: { title: '💀 Shrine (damage taken, not yet drained)', yTitle: '💀' }
+        units: { title: 'Units' },
+        workers: { title: 'Workers' },
+        combat: { title: 'Combat Units' },
+        idleWorkers: { title: 'Idle Workers' },
+        structures: { title: 'Structures' },
+        pop: { title: 'Population' },
+        energy: { title: 'Energy' },
+        astar: { title: '★' },
+        shrine: { title: '💀 Shrine (damage taken, not yet drained)' }
     };
     metric = metricDefs[metric] ? metric : 'units';
     graphMetric = metric;
     let metricDef = metricDefs[metric];
+    for (const b of document.querySelectorAll('.go-graph-metric')) b.classList.toggle('on', b.dataset.metric === metric);
     let plotEl = document.getElementById('go-graph-plot');
     if (!plotEl || !_plotlyReady(() => renderGameGraph(graphMetric))) return;
     let samples = gameStatsHistory;
@@ -6876,7 +6878,7 @@ function renderGameGraph(metric = graphMetric) {
         x: samples.map(s => (s.tick || 0) / TICK_RATE),
         y: samples.map(s => (s[metric] && s[metric][pid]) || 0),
         mode: 'lines',
-        name: `P${pid + 1}`,
+        name: pid === localPlayerId ? 'You' : `P${pid + 1}`,
         line: { color: getTeamDisplayColor(pid), width: 2 }
     }));
 
@@ -6894,7 +6896,6 @@ function renderGameGraph(metric = graphMetric) {
             zerolinecolor: '#333'
         },
         yaxis: {
-            title: metricDef.yTitle,
             rangemode: 'normal',
             gridcolor: '#2a2a2a',
             zerolinecolor: '#333'

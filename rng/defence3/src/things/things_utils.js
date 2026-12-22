@@ -1780,11 +1780,14 @@ function cycleBuildPlacementMode() {
 }
 
 function shouldShiftDragBuildPlace(shiftHeld) {
+    // (The touch interface: a finger always draws a row, the building stays picked until Done.)
+    if (typeof mobileUiOn === 'function' && mobileUiOn()) return true;
     if (!shiftHeld) return false;
     return buildPlacementMode === BUILD_PLACE_MODE_DRAG_KEEP || buildPlacementMode === BUILD_PLACE_MODE_SHIFT_DRAG;
 }
 
 function shouldKeepBuildSelectionAfterLeftClick(shiftHeld) {
+    if (typeof mobileUiOn === 'function' && mobileUiOn()) return true;
     if (buildPlacementMode === BUILD_PLACE_MODE_DRAG_KEEP) return true;
     if (!shiftHeld) return false;
     return buildPlacementMode === BUILD_PLACE_MODE_SHIFT_KEEP || buildPlacementMode === BUILD_PLACE_MODE_SHIFT_DRAG;

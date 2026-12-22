@@ -127,7 +127,7 @@ body.bb-dragging, body.bb-dragging * { cursor: grabbing !important; }
 .bb-menu-icon.bb-unit, .bb-menu-icon.bb-unit img { border-radius: 50%; }
 .bb-menu-title { color: #8dc6ff; font-size: 13px; font-weight: bold; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bb-menu-sub { color: #fd0; font-weight: bold; }
-.bb-menu-stats { display: flex; justify-content: space-between; gap: 8px; padding: 3px 6px; background: #0b1117; border: 1px solid #1f2d3a; border-radius: 4px; font-variant-numeric: tabular-nums; }
+.bb-menu-stats { display: flex; justify-content: space-between; gap: 5px; padding: 3px 5px; background: #0b1117; border: 1px solid #1f2d3a; border-radius: 4px; font-size: 10px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .bb-menu-stats b { color: #fff; }
 .bb-muted { color: #778; font-weight: normal; }
 .bb-menu-upgrades { flex: 0 0 auto; }

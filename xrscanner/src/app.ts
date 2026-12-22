@@ -1,6 +1,7 @@
 import {Viewer,type Pick} from './viewer.ts'
-import {Scene} from 'three'
+import {Scene,type Object3D} from 'three'
 import {GameCamera,Games} from './games.ts'
+import {settle} from './relocate.ts'
 import {Ground,type Changes} from './ground.ts'
 import {invitation} from './room.ts'
 import {checkSampling,compare,readFrame} from './frame.ts'
@@ -44,6 +45,20 @@ const icons:Record<string,string>={
   replay:'M4 10a8 8 0 1 1 1 7M4 4v6h6',close:'M5 5l14 14m0-14L5 19',
   menu:'M4 6h16M4 12h16M4 18h16',back:'M20 12H4m7-7-7 7 7 7',
   games:'M6 6h12q3 0 4 11-1 4-6-1H8q-5 5-6 1Q3 6 6 6zm0 5h4M8 9v4m7-1h.1m2-2h.1',
+  tower:'M6 21l1-10h10l1 10zM5 11V5h3v2h3V5h2v2h3V5h3v6M12 15v6',
+  ramp:'M3 19h18V8zM5 8q5-6 10-3m0 0-3-2m3 2-2 3',
+  ball:'M12 3a9 9 0 1 0 .1 0M12 8l4 3-1.5 5h-5L8 11zM12 3v5m9 3-5 0m2 7-3.5-2M6 18l3.5-2M3 11h5',
+  target:'M12 4a8 8 0 1 0 .1 0M12 9a3 3 0 1 0 .1 0M12 1v5m0 12v5M1 12h5m12 0h5',
+  ladder:'M4 20h5v-5h5v-5h5V5',
+  sound:'M4 9v6h4l5 4V5L8 9zM16 9q2 3 0 6M19 6q4 6 0 12',
+  trail:'M3 18h7l4-9h7M3 13h4l4-9h10M18 16a3 3 0 1 0 .1 0',
+  tank:'M4 14h16l1 4-2 2H5l-2-2zM8 14V9h7v5M15 11h7',
+  paint:'M4 4h13v5H4zM17 6h3v6h-9v3M9 15h4v6H9z',
+  lava:'M2 18q2.5-3 5 0t5 0 5 0 5 0M12 3q5 5 3 8a3.5 3.5 0 0 1-6 0q-1-2 1-4 1 1 2 1 1-2 0-5',
+  rally:'M5 21V4m0 1h14l-3 4 3 4H5M9 5v8m5-8v8',
+  chute:'M3 11a9 8 0 0 1 18 0q-1.500-1.500-3 0-1.500-1.500-3 0-1.500-1.500-3 0-1.500-1.500-3 0-1.500-1.500-3 0-1.500-1.500-3 0M3 11l9 9 9-9M9 11l3 9 3-9',
+  party:'M12 3l2.5 5.5 6 .6-4.5 4 1.300 5.900-5.300-3.100-5.300 3.100 1.300-5.900-4.500-4 6-.6z',
+  train:'M4 16V8h9v8M13 5h7v11M4 16h16M6 8V4h3v4M7 16a2 2 0 1 0 .1 0M13 16a2 2 0 1 0 .1 0M18 16a2 2 0 1 0 .1 0',
   car:'M3 17V9h18v8zM5 9l2-5h10l2 5M5 17v3h2v-3m10 0v3h2v-3M6 13h1m10 0h1m-8-1v2m4-2v2'
 }
 const icon=(key:string)=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+icons[key]+'"/></svg>'
@@ -93,12 +108,16 @@ let submitted:ReturnType<Recording['append']>
 let preview=false,trianglesVisible=true
 let purpose:'model'|'test'|'game'='model'
 const emptyScene=new Scene()
+// Games ask for their shaders when they start, not when a piece appears.
+viewer.scene.userData.warm=(list:Object3D[])=>camera?.warm(viewer.renderer,viewer.scene,list)
 const games=new Games(viewer.scene,playing=>liveView(playing?'playing':'lobby'),()=>purpose==='game')
 let invite=invitation(location.hash)
 if(invite)text('record','Join game in AR')
 let gameCamera=new GameCamera()
 let ground:Ground|undefined
 let gamePose:number[]|undefined
+let stillSince=0
+let spareDepth:ArrayBuffer|undefined
 // A renderer-process crash cannot be caught in JS. Leave only the last
 // phase and counts in session storage for the user to see on reload.
 const phaseKey='xrscanner.photoPhase'
@@ -632,6 +651,7 @@ function begin(type:typeof source,initial=false,depthScale?:number,photoPoints?:
       return
     }
     if(ground && 'changes' in e.data){
+      spareDepth=e.data.spare
       // Deltas may arrive during a tracking pause. Keep them unless this
       // world was explicitly reset while the frame was in flight.
       busy=false
@@ -808,9 +828,13 @@ function xrFrame(time:number,frame:XRFrame,pose:XRViewerPose|null|undefined){
     const p=gameCamera.transform.matrix,q=gamePose
     // Follow walking motion at up to 20 Hz. Back off when the phone
     // settles, but keep sampling for dynamic objects and new contacts.
-    if(q && ground.size && now-lastSample<155 &&
-      (p[12]-q[12])**2+(p[13]-q[13])**2+(p[14]-q[14])**2<.018**2 &&
-      (p[8]-q[8])**2+(p[9]-q[9])**2+(p[10]-q[10])**2<.025**2)return
+    if(q && ground.size && (p[12]-q[12])**2+(p[13]-q[13])**2+(p[14]-q[14])**2<.018**2 &&
+      (p[8]-q[8])**2+(p[9]-q[9])**2+(p[10]-q[10])**2<.025**2){
+      // Held still for a while there is little new to see, and in a menu
+      // nothing depends on it. Depth costs battery and heat.
+      stillSince||=now
+      if(now-lastSample<(games.current?.resting()?600:now-stillSince>4000?300:155))return
+    }else stillSince=0
   }else if(now-lastSample<95)return
   lastSample=now
   if(busy){
@@ -826,7 +850,8 @@ function xrFrame(time:number,frame:XRFrame,pose:XRViewerPose|null|undefined){
     return
   }
   lastPose=now
-  const f=readFrame(time,view,depth,session.depthDataFormat,ground?256*192:Infinity)
+  const f=readFrame(time,view,depth,session.depthDataFormat,ground?256*192:Infinity,ground?spareDepth:undefined)
+  spareDepth=undefined
   if(ground)gamePose=f.pose=gameCamera.transform.matrix.slice()
   if(purpose==='test' && frameIndex++%10===0 && typeof depth.getDepthInMeters==='function'){
     const check=checkSampling(f,depth)
@@ -882,7 +907,11 @@ function photoFrame(time:number,frame:XRFrame){
     const visible=session.visibilityState==='visible'
     const view=pose?.views[0]
     const playing=standalone || !!active
-    const tracked=playing && visible && gameCamera.update(pose?.emulatedPosition?undefined:view,standalone)
+    const tracked=playing && visible && gameCamera.update(pose?.emulatedPosition?undefined:view,standalone,view && ((moved,held,gap)=>{
+      if(!ground?.size)return
+      const depth=gameSample(()=>frame.getDepthInformation(view))
+      return depth?settle(readFrame(time,view,depth,session!.depthDataFormat,64*48),ground,moved,held,gap):undefined
+    }))
     if(playing && !visible)gameCamera.tracked=false
     // Never feed a held pose to fusion. Model and Test still record actual
     // tracking interruptions, independently of the Playground display.

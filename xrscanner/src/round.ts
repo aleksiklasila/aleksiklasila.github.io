@@ -1,49 +1,106 @@
 import * as T from 'three'
 import {Ground,type World} from './ground.ts'
-import type {Ride} from './chassis.ts'
+import {rideNames,type Ride} from './chassis.ts'
+import {colors} from './avatar.ts'
+import {Trails} from './trails.ts'
+import {Turf} from './turf.ts'
+import {Lava} from './lava.ts'
+import {Nav} from './nav.ts'
+import {Site} from './site.ts'
+import {Rally} from './rally.ts'
+import {Party,club} from './party.ts'
+import {Royale,damage as sting} from './royale.ts'
+import {Railway} from './railway.ts'
 import {gapFloor,terrain} from './terrain.ts'
-import {checkpoint,crate,guns,ladder,sparks,tracer,zombie,zombieCar} from './pieces.ts'
+import {cannon,checkpoint,crate,crates,guns,ladder,sparks,specials,tracer} from './pieces.ts'
+import {Boons,ammo as refill,box,freeze,nuke,offers,power,shield,speed as dash} from './boons.ts'
+import {Label,type Vitals} from './status.ts'
+import * as horde from './horde.ts'
 import {Field} from './field.ts'
 import {Gear,type Action} from './gear.ts'
 import {Arena} from './arena.ts'
 import {Rival,type Motion} from './derby.ts'
 import {coords,point,radians,type Pose} from './poses.ts'
 import {project,type Frame} from './alignment.ts'
+import {Arsenal,type Fight} from './arsenal.ts'
+import {dares,Stunts,trickName} from './stunts.ts'
+import {Siege} from './siege.ts'
+import {ropeLine,stretch} from './rope.ts'
+import {hoopHeight,hoopRadius,pack,unpack,type Toy} from './toys.ts'
+import type {Solid} from './solids.ts'
 
-export const modes=['free','trial','survival','race','deathmatch','flag','gunGame','football'] as const
+export const modes=['free','trial','survival','race','deathmatch','flag','gunGame','football','stunt','siege','tron','tanks','paint','lava','rally','train','party','royale'] as const
 export type Mode=typeof modes[number]
+// Who can play what. The first one is the default.
+export const garage:Record<Mode,Ride[]>={
+  free:['crawler','robot','bike','tank','train'],trial:['crawler','robot','bike'],race:['crawler','robot','bike'],
+  survival:['robot','crawler','tank'],siege:['robot','crawler','tank'],stunt:['crawler','bike'],lava:['robot','crawler'],
+  deathmatch:['robot','crawler','tank'],flag:['robot','crawler','tank'],gunGame:['robot'],football:['crawler','robot'],
+  tron:['bike'],tanks:['tank'],paint:['crawler','robot','bike','tank'],rally:['crawler','bike','robot'],train:['train'],party:['robot','crawler'],royale:['robot']
+}
 export function teamMode(mode:Mode){return mode==='flag' || mode==='football'}
-export function competitive(mode:Mode){return mode==='race' || mode==='deathmatch' || mode==='gunGame' || teamMode(mode)}
+export function competitive(mode:Mode){return mode==='race' || mode==='deathmatch' || mode==='gunGame' || mode==='tron' || mode==='tanks' || mode==='paint' || mode==='rally' || mode==='train' || mode==='party' || mode==='royale' || teamMode(mode)}
 const down=new T.Ray(new T.Vector3(),new T.Vector3(0,-1,0))
-const path=new T.Ray()
-const cap=10
+const path=new T.Ray(),motion=new T.Vector3()
+const cap=14
 const carCap=6
-// 18 common words, team membership, shot style, ring count, field (14), gear (3)
-const header=38
-const pieceCount=1+guns.length+1+5+1+cap+carCap+8+5
+const lightning=13,frost=12
+// 18 common words, team membership, shot style, ring count, field (14), gear (3),
+// arsenal (5), stunts (4), siege (7), 31 that belong to the
+// current mode, what players picked up (4), a note and the seats of bots
+export const header=91
+const boonAt=header-6
+const arsenalAt=38,stuntsAt=43,siegeAt=47,labAt=54,noteAt=header-2,botsAt=header-1
+// The text of a note follows the pieces, one word for each character.
+const longest=48
+// Where the guns of the other seats are in the words of Zombie survival.
+const armsAt=labAt+16
+const plating=3
+// Damage of what flies, in Zombie survival. A walker takes 1.
+const punch={rocket:5,ball:2,glob:0,bolt:1,shell:3,grenade:4,hole:6}
+const pieceCount=1+guns.length+1+5+1+cap+carCap+8+5+72+4+54+7+23+20+10+10+3+30
 
 // Host snapshots contain only visible pieces, indexed by the bounded
 // pool below. Validate the entire packet before touching a guest scene.
 export function validRound(d:Int16Array){
-  if(d.length<header || (d.length-header)%5 || d.length>header+5*pieceCount ||
-    d[0]<1 || d[0]>=modes.length || (d[1]!==0 && d[1]!==1) || ![30,60,120,240].includes(d[2]) ||
-    d[3]<0 || d[4]<0 || d[4]>99 || d[5]<0 || d[6]<0 || d[6]>3 || d[7]<0 ||
+  const text=d[noteAt]&63,end=d.length-text
+  if(d[noteAt]<0 || text>longest || end<header || (end-header)%5 || end>header+5*pieceCount ||
+    d[0]<1 || d[0]>=modes.length || !rideNames[d[1]] || ![30,60,120,240].includes(d[2]) ||
+    d[3]<0 || d[4]<0 || d[4]>99 || d[5]<0 || d[6]<0 || d[6]>(modes[d[0]]==='survival'?8:3) || d[7]<0 ||
     !guns[d[8]] || !guns[d[9]] || d[10]<0 || d[10]>15 || d[11]<0 || d[11]>15 || d[12]<0 || d[12]>15 ||
     d[18]<0 || d[18]>15 || !guns[d[19]] || ![1,3,5].includes(d[21]) || d[22]<1 || d[22]>d[21] ||
-    d[27]<-1 || d[27]>3 || d[28]<-1 || d[28]>3 || d[30]<-1 || d[30]>1)return false
+    d[27]<-1 || d[27]>3 || d[28]<-1 || d[28]>3 || d[30]<-1 || d[30]>1 || d[botsAt]<0 || d[botsAt]>15)return false
   for(let i=14;i<18;i++)if(d[i]<0)return false
-  for(let i=header;i<d.length;i+=5)if(d[i]<0 || d[i]>=pieceCount || i>header && d[i]<=d[i-5])return false
+  for(let i=arsenalAt;i<labAt;i++)if(d[i]<0)return false
+  for(let i=header;i<end;i+=5)if(d[i]<0 || d[i]>=pieceCount || i>header && d[i]<=d[i-5])return false
   return true
 }
 
-function surface(map:World,cell:number,x:number,y:number,z:number,up:number,below:number){
+// Seats swap when a guest takes over as host, since the host is always
+// player 1. Exchange the scores and the bits of the player sets.
+export function swapSeats(saved:number[],seat:number){
+  const d=saved.slice(0,header)
+  for(const i of [11,12,18,botsAt])if((d[i]&1)!==((d[i]>>seat)&1))d[i]^=1|1<<seat
+  const host=d[14]
+  d[14]=d[14+seat]
+  d[14+seat]=host
+  if(modes[d[0]]==='survival'){
+    const own=d[8]|d[7]<<4,other=d[armsAt+seat-1]
+    d[8]=other&15;d[7]=other>>4
+    d[armsAt+seat-1]=own
+  }
+  d[noteAt]=0
+  return d
+}
+
+export function surface(map:World,cell:number,x:number,y:number,z:number,up:number,below:number){
   down.origin.set(x,y+up,z)
   return terrain(down,map,cell,up+below)
 }
 
 // Try a ring of separated directions, then a smaller radius for small scans.
 // Require measured ground on the approach and reject walls across the route.
-function spawn(from:T.Vector3,map:World,cell:number,far:boolean,occupied:T.Object3D[],trail?:T.Vector3[]){
+export function spawn(from:T.Vector3,map:World,cell:number,far:boolean,occupied:T.Object3D[],trail?:T.Vector3[]){
   const start=Math.random()*Math.PI*2
   let best:T.Vector3|undefined,score=-Infinity
   for(let i=0;i<(trail?28:12);i++){
@@ -91,28 +148,98 @@ export class Round {
   elapsed=0
   points=0
   health=3
-  ammo=0
-  gun=0
+  // In Zombie survival everyone carries a gun of their own. Seat 0 counts
+  // where all share one or ammunition does not matter.
+  arms=[0,1,2,3].map(()=>({gun:0,ammo:0,shot:0,reload:0}))
+  get gun(){return this.arms[0].gun}
+  set gun(n){this.arms[0].gun=n}
+  get ammo(){return this.arms[0].ammo}
+  set ammo(n){this.arms[0].ammo=n}
+  // A gun out of a box, until it is empty.
+  special=[0,1,2,3].map(()=>({gun:0,ammo:0}))
+  ammoFor(id:number){return this.special[id].ammo || this.arms[this.mode==='survival' && this.ride!=='tank'?id:0].ammo}
   target=checkpoint()
   field=new Field()
   gear=new Gear()
+  arsenal=new Arsenal()
+  stunts=new Stunts()
+  siege=new Siege()
+  horde=new horde.Horde(cap,carCap)
+  boons=new Boons()
+  trails=new Trails(colors)
+  turf=new Turf(colors)
+  lava=new Lava()
+  rally=new Rally()
+  railway=new Railway(colors)
+  party=new Party(this.rally)
+  royale=new Royale()
+  // The track in use, if this is a race with obstacles.
+  get course(){return this.mode==='rally' || this.mode==='party' && this.party.racing?this.rally:undefined}
+  // Everyone stands at the start and waits for the lights.
+  get lineup():((id:number)=>{at:T.Vector3,yaw:number})|undefined{
+    // In a race whoever has the fewest points starts in front. A new track
+    // decides between equals, in the same way on every phone.
+    const place=(id:number)=>{
+      const {x,z}=this.rally.start.position,lot=Math.abs(Math.round(x*100)+Math.round(z*100)),{scores,joined}=this.arena
+      const key=(i:number)=>4*scores[i]+(i+lot)%4
+      return [0,1,2,3].filter(i=>i!==id && joined&(1<<i) && key(i)<key(id)).length
+    }
+    return this.mode==='rally' && this.rally.stage==='ready'?id=>this.rally.grid(place(id)):
+      this.mode==='party' && this.party.stage==='ready'?id=>this.party.grid(this.party.racing?place(id):id):undefined
+  }
+  // Hits a tank still takes.
+  armor=[plating,plating,plating,plating]
+  private loaded=[0,0,0,0]
+  private before:(T.Vector3|undefined)[]=[]
+  // Snapshots number the pieces in this order. The overlay is local.
+  private pieces:T.Object3D[]
+  private overlay=new T.Group()
+  private coded:Set<T.Object3D>
+  private moving:Set<T.Object3D>
+  // Those that turn by themselves, and not just their head.
+  private turning:Set<T.Object3D>
+  private ropes=[0,1,2,3].map(ropeLine)
+  private toughness=new Float64Array(cap)
+  private sound=new Float64Array(cap).fill(1)
+  // The score hangs above the goals and bases.
+  private boards=[new Label(.12),new Label(.12)]
+  private signs=[new Label(.05),new Label(.05)]
+  private streak=0
+  private streakUntil=0
   rings=0
   private traceGun=0
   arena=new Arena()
   private boxes=guns.map(g=>crate(false,g.color))
+  get crates():T.Object3D[]{return this.boxes}
   private nextGun=1
   get supplies(){return this.boxes[this.nextGun]}
   medkit=crate(true)
   private beams=Array.from({length:5},tracer)
   private impact=sparks()
   private impactTime=0
-  private walkers:T.Object3D[]=[]
-  private cars:T.Object3D[]=[]
+  private walkers:T.Object3D[]=this.horde.bodies.map(b=>b.o)
+  private cars:T.Object3D[]=this.horde.cars.map(c=>c.o)
+  get bodies(){return {walkers:this.walkers,cars:this.cars}}
+  // The latest shot of a gun that hits at once, for its flash and sound.
+  get shot(){
+    const b=this.beams[0]
+    if(!b.visible)return
+    const from=new T.Vector3(0,0,-b.scale.z/2).applyQuaternion(b.quaternion).add(b.position)
+    return {gun:this.traceGun,from,key:[b.position.x,b.position.z,b.scale.z,this.traceUntil].map(n=>n.toFixed(2)).join()}
+  }
   private rivals=Array.from({length:carCap},()=>new Rival())
-  private get enemies(){return this.ride==='crawler'?this.cars:this.walkers}
+  private get enemies():T.Object3D[]{return this.mode==='siege'?this.siege.creeps:this.ride==='crawler'?this.cars:this.walkers}
   interests(points:number[],local?:Frame){
-    if(this.mode!=='survival')return
-    for(const enemy of this.enemies)if(enemy.visible){
+    if(this.course && this.rally.placed)for(const o of [this.rally.start,this.rally.via,this.rally.finish])if(o.visible){
+      const p=local?project(local,o.position):o.position
+      points.push(p.x,p.z)
+    }
+    if(this.mode==='siege' && this.siege.placed){
+      const p=local?project(local,this.siege.core.position):this.siege.core.position
+      points.push(p.x,p.z)
+    }
+    if(this.mode!=='survival' && this.mode!=='siege')return
+    for(const enemy of this.enemies)if(enemy.visible && points.length<32){
       const p=local?project(local,enemy.position):enemy.position
       points.push(p.x,p.z)
     }
@@ -124,65 +251,113 @@ export class Round {
   private nextSupply=0
   private nextHealth=0
   private nextCheck=0
-  private shotUntil=0
+  private placedAt=0
   private traceUntil=0
   private world?:World
   private cell=0
   private safeUntil=0
   private noticeUntil=0
   private notice=''
-  private started=false
+  started=false
   private blocked=false
   private heights=new Float64Array(cap)
   private stalled=new Float64Array(cap)
+  // Ways around walls and furniture, to whoever is closest.
+  private nav=new Nav()
+  private headings=new Float64Array(cap)
+  private stopped=new Uint8Array(cap)
   private trail:T.Vector3[]=[]
-  private guestTargets=new Map<T.Object3D,T.Vector3>()
+  // Paused or over on the host, so a guest's clock stands too.
+  private held=false
+  private guestTargets=new Map<T.Object3D,{at:T.Vector3,v:T.Vector3,yaw?:number}>()
+  private sentAt=0
+  private lag=0
 
   constructor(){
-    const first=zombie(),car=zombieCar()
-    for(let i=0;i<cap;i++)this.walkers.push(i?first.clone():first)
-    for(let i=0;i<carCap;i++)this.cars.push(i?car.clone():car)
-    this.root.add(this.target,...this.boxes,this.medkit,...this.beams,this.impact,...this.walkers,...this.cars,...this.field.pieces,...this.gear.pieces)
+    this.pieces=[this.target,...this.boxes,this.medkit,...this.beams,this.impact,...this.walkers,...this.cars,...this.field.pieces,...this.gear.pieces,
+      ...this.arsenal.pieces,...this.stunts.pieces,...this.siege.pieces,...this.lava.coins,...this.rally.pieces,...this.railway.pieces,...this.party.coins,...this.horde.pieces,...this.boons.orbs,...this.royale.loot.map(l=>l.o)]
+    this.coded=new Set<T.Object3D>([...this.arsenal.islands,...this.arsenal.turrets,...this.siege.coded,...this.rally.slots.map(s=>s.o),...this.railway.loose,...this.walkers,...this.cars,...this.horde.burners,...this.boons.orbs,...this.royale.loot.map(l=>l.o)])
+    this.moving=new Set<T.Object3D>([this.target,this.field.ball,this.gear.bomb,...this.field.flags,...this.walkers,...this.cars,
+      ...this.arsenal.shots.map(s=>s.o),...this.siege.creeps,...this.siege.shells.map(s=>s.o),...this.railway.cows,...this.horde.acid,...this.royale.loot.map(l=>l.o)])
+    this.turning=new Set<T.Object3D>([...this.walkers,...this.cars,...this.siege.creeps,...this.railway.cows])
+    this.overlay.add(this.siege.local,this.trails.root,this.turf.mesh,this.lava.mesh,this.rally.local,this.railway.local,this.party.local,this.horde.local,this.boons.local,this.royale.local,...[...this.boards,...this.signs].map(b=>b.o),...this.ropes)
+    this.root.add(...this.pieces,this.overlay)
     this.resetTerrain()
   }
   start(mode:Mode,ride:Ride,limit:number,bestOf=1){
     this.root.visible=true
     this.mode=mode
-    this.ride=mode==='gunGame'?'robot':ride
+    this.ride=garage[mode].includes(ride)?ride:garage[mode][0]
     this.limit=limit
     this.arena=new Arena()
     this.arena.teams=teamMode(mode)
+    this.arena.guard=id=>{
+      if(!this.boons.has(id,shield,this.elapsed))return false
+      this.boons.drop(id)
+      this.flash(this.arena.name(id)+' · Shield held',1.2)
+      return true
+    }
+    this.arena.strong=id=>this.boons.has(id,power,this.elapsed)
     this.field.reset(bestOf)
+    this.rally.heats=bestOf
     this.gear.reset()
-    this.rings=this.traceGun=this.traceUntil=0
+    this.streak=this.streakUntil=0
+    this.rings=this.traceGun=this.traceUntil=this.rush.left=0
+    this.drift.setScalar(0)
     this.target.scale.setScalar(1)
-    this.elapsed=this.points=this.safeUntil=this.noticeUntil=this.shotUntil=0
-    this.health=3
-    this.gun=0
+    this.elapsed=this.points=this.safeUntil=this.noticeUntil=0
+    this.health=this.lit=3
     this.nextGun=1
-    this.ammo=this.armed?guns[this.gun].ammo:0
+    this.by=-1
+    for(const s of this.special)s.ammo=0
+    for(const a of this.arms){a.gun=a.shot=a.reload=0;a.ammo=this.armed?this.ride==='tank'?1:guns[0].ammo:0}
     this.resetTerrain()
+    this.horde.reset()
+    this.horde.base=this.ride==='tank'?5:3
+    if(this.mode==='survival')this.health=this.horde.base
   }
   resetTerrain(){
+    this.regroup()
     this.pause()
     this.guestTargets.clear()
+    this.held=false
     this.started=false
     this.blocked=false
     this.activeMs=0
     this.world=undefined
+    this.nav.chase([])
     this.trail.length=0
     this.nextSpawn=this.nextSupply=this.nextHealth=this.nextCheck=this.nextProbe=0
-    for(const o of this.root.children)o.visible=false
+    for(const o of this.pieces)o.visible=false
+    this.arsenal.reset()
+    this.stunts.reset()
+    this.siege.reset()
+    this.trails.clear()
+    this.trails.reach=2.2
+    this.turf.reset()
+    this.lava.reset()
+    this.rally.reset(this.field.bestOf)
+    this.railway.reset()
+    this.rally.auto=0
+    this.party.reset(this.field.bestOf)
+    this.boons.reset()
+    this.royale.reset(this.field.bestOf)
+    this.armor.fill(plating)
+    this.loaded.fill(0)
+    this.before=[]
+    for(const line of this.ropes)line.visible=false
   }
   pause(){this.last=undefined}
   snapshot(paused:boolean,ended:boolean){
     const flags=Number(paused)+2*Number(ended)+4*Number(this.hurt)+8*Number(this.blocked)
-    const d=[modes.indexOf(this.mode),Number(this.ride==='robot'),this.limit,Math.floor(this.elapsed),
+    const d=[modes.indexOf(this.mode),rideNames.indexOf(this.ride),this.limit,Math.floor(this.elapsed),
       Math.floor((this.elapsed%1)*100),this.points,this.health,this.ammo,this.gun,this.nextGun,flags,
       this.arena.joined,this.arena.down,Number(this.started),...this.arena.scores,
-      this.arena.red,this.traceGun,this.rings,...this.field.snapshot(),...this.gear.snapshot(this.elapsed)]
-    this.root.children.forEach((o,i)=>{
+      this.arena.red,this.traceGun,this.rings,...this.field.snapshot(),...this.gear.snapshot(this.elapsed),
+      ...this.arsenal.snapshot(this.elapsed),...this.stunts.snapshot(),...this.siege.snapshot(this.elapsed),...this.lab(),...this.boons.snapshot(this.elapsed),0,this.arena.bots]
+    this.pieces.forEach((o,i)=>{
       if(!o.visible)return
+      if(this.coded.has(o)){d.push(i,...coords(o.position),pack(o as Toy));return}
       // Tracers use a byte each for heading and length.
       const beam=this.beams.some(b=>b===o)
       const direction=beam?new T.Vector3(0,0,1).applyQuaternion(o.quaternion):undefined
@@ -190,76 +365,328 @@ export class Round {
         Math.min(255,Math.round(o.scale.z*50)):radians(o.rotation.y)
       d.push(i,...coords(o.position),yaw)
     })
+    const text=this.elapsed<this.noticeUntil?this.notice.slice(0,longest):''
+    d[noteAt]=text.length|(this.noticeFor+1)<<6
+    for(let i=0;i<text.length;i++)d.push(text.charCodeAt(i)<<16>>16)
     return d
+  }
+  private lab(){
+    const words=this.mode==='paint'?this.turf.snapshot():this.mode==='lava'?this.lava.snapshot(this.elapsed):
+      this.mode==='rally'?this.rally.snapshot(this.elapsed):this.mode==='train'?this.railway.snapshot():
+      this.mode==='party'?this.party.snapshot(this.elapsed):this.mode==='royale'?this.royale.snapshot(this.elapsed):this.mode==='survival'?[...this.horde.snapshot(this.elapsed),...this.arms.slice(1).map(a=>a.gun|Math.min(2047,a.ammo)<<4)]:[...this.armor,...this.special.map(s=>s.gun|s.ammo<<4)]
+    return Array.from({length:boonAt-labAt},(_,i)=>words[i]??0)
+  }
+  // Continue a round after the host's page restarted. The room has a new
+  // origin then, so scores, clock and settings survive and the pieces are
+  // placed again on the new scan.
+  restore(saved:number[]){
+    const d=Int16Array.from(saved.slice(0,header))
+    if(d.length===header)d[noteAt]=0
+    if(!validRound(d) || d[10]&2)return false
+    this.start(modes[d[0]],rideNames[d[1]],d[2],d[21])
+    d[10]=d[12]=d[13]=0
+    const plan=d.slice(labAt,noteAt),heat=d[labAt]>>3,show=d[labAt]>>7,drop=(d[labAt]>>3)&15
+    // Cooldowns and combos belong to a moment that has passed.
+    for(let i=arsenalAt;i<siegeAt;i++)d[i]=0
+    d.fill(0,labAt,noteAt)
+    this.present(d)
+    this.siege.resume()
+    if(this.mode==='survival'){this.horde.recall(plan);this.equip(plan);this.gear.haste=.5**this.horde.perks.hands}
+    this.armor.fill(plating)
+    if(this.mode==='paint')this.arena.scores.fill(0)
+    // The new scan gets a new track, but the races so far count.
+    this.rally.reset(d[21])
+    if(this.mode==='rally')this.rally.heat=T.MathUtils.clamp(heat,1,d[21])
+    this.railway.reset()
+    this.party.reset(d[21])
+    this.royale.reset(d[21])
+    if(this.mode==='royale')this.royale.no=T.MathUtils.clamp(drop,1,d[21])
+    if(this.mode==='party')this.party.no=T.MathUtils.clamp(show,1,d[21])
+    this.field.owners.fill(-1)
+    this.field.dropped=0
+    this.nextSpawn=this.nextSupply=0
+    return true
   }
   // The host simulates all contacts. Guest games only present snapshots,
   // even when a local patch is missing or disagrees about a pickup.
-  present(d:Int16Array){
-    this.elapsed=d[3]+d[4]/100
+  present(d:Int16Array,lag=0){
+    // The clock of a guest shows the time it is on the host now, not when the
+    // packet left. The host in turn judges a guest where it is by now, so a
+    // hammer swings in the same place for both. Ease small differences in, so
+    // animations don't stutter with the network.
+    const time=d[3]+d[4]/100,runs=!!d[13] && !(d[10]&3) && !(teamMode(modes[d[0]]) && this.field.waiting)
+    const off=time+(runs?lag:0)-this.elapsed
+    this.elapsed=this.started && Math.abs(off)<.25?this.elapsed+.2*off:this.elapsed+off
+    const since=time-this.sentAt
+    this.sentAt=time
+    this.lag=runs?lag:0
     this.points=d[5];this.health=d[6];this.ammo=d[7];this.gun=d[8];this.nextGun=d[9]
     this.safeUntil=d[10]&4?this.elapsed+1:0
     this.blocked=!!(d[10]&8)
+    this.held=!!(d[10]&3)
     this.arena.joined=d[11];this.arena.down=d[12];this.started=!!d[13]
     this.arena.scores=Array.from(d.subarray(14,18))
+    this.arena.bots=d[botsAt]
     this.arena.red=d[18];this.traceGun=d[19];this.rings=d[20]
     this.field.present(d.subarray(21,35))
     for(const o of this.guestTargets.keys())if(!o.visible)this.guestTargets.delete(o)
-    for(const o of this.root.children)o.visible=false
-    for(let i=header;i<d.length;i+=5){
-      const o=this.root.children[d[i]],yaw=d[i+4]
+    for(const o of this.pieces)o.visible=false
+    const end=d.length-(d[noteAt]&63)
+    this.notice=String.fromCharCode(...d.subarray(end))
+    this.noticeUntil=this.notice?Infinity:0
+    this.noticeFor=((d[noteAt]>>6)&7)-1
+    for(let i=header;i<end;i+=5){
+      const o=this.pieces[d[i]],yaw=d[i+4]
       o.visible=true
       const target=point(d,i+1)
-      if(o===this.field.ball || o===this.gear.bomb || this.field.flags.some(flag=>flag===o) || this.enemies.includes(o)){
-        if(!this.guestTargets.has(o) || o.position.distanceToSquared(target)>.55**2)o.position.copy(target)
-        this.guestTargets.set(o,target)
+      if(this.moving.has(o)){
+        const old=this.guestTargets.get(o)
+        if(!old || o.position.distanceToSquared(target)>.55**2){
+          o.position.copy(target)
+          this.guestTargets.set(o,{at:target,v:new T.Vector3()})
+        }else{
+          // Positions come in centimetres. Average the speed over a few.
+          if(since>.01 && since<.5)old.v.lerp(motion.subVectors(target,old.at).divideScalar(since),1-Math.exp(-since/.09)).clampLength(0,4)
+          old.at.copy(target)
+        }
       }else o.position.copy(target)
-      const beam=this.beams.find(b=>b===o)
-      if(beam){
+      const beam=this.beams.find(b=>b===o),known=this.guestTargets.get(o)
+      if(known?.yaw!==undefined){
+        // Turn there over the next frames instead of all at once.
+        const turned=o.rotation.y
+        if(this.coded.has(o)){unpack(o as Toy,yaw);known.yaw=o.rotation.y}
+        else known.yaw=yaw/1000
+        o.rotation.y=turned
+      }else if(this.coded.has(o))unpack(o as Toy,yaw)
+      else if(beam){
         beam.rotation.set(0,(yaw>>8)*Math.PI/128,0)
         beam.scale.z=(yaw&255)/50
         this.styleBeam(beam)
       }else o.rotation.set(0,yaw/1000,0,'YXZ')
+      if(known && known.yaw===undefined && this.turning.has(o))known.yaw=o.rotation.y
     }
-    this.gear.present(this.elapsed,d.subarray(35,38))
+    this.gear.present(time,d.subarray(35,38))
+    this.boons.present(time,d.subarray(boonAt,noteAt))
+    this.arsenal.present(time,d.subarray(arsenalAt,stuntsAt))
+    this.stunts.present(d.subarray(stuntsAt,siegeAt))
+    this.siege.follow(time,d.subarray(siegeAt,labAt))
+    const lab=d.subarray(labAt,noteAt)
+    if(this.mode==='paint')this.turf.present(lab)
+    else if(this.mode==='lava')this.lava.present(time,lab)
+    else if(this.mode==='rally')this.rally.present(time,lab)
+    else if(this.mode==='train')this.railway.present(lab)
+    else if(this.mode==='party')this.party.present(time,lab)
+    else if(this.mode==='royale')this.royale.present(time,lab)
+    else if(this.mode==='survival'){this.horde.present(time,lab);this.equip(lab)}
+    else{
+      this.armor=Array.from(lab.subarray(0,4),n=>T.MathUtils.clamp(n,0,plating))
+      this.special=[4,5,6,7].map(i=>{const n=Math.max(0,lab[i]);return {gun:Math.min(guns.length-1,n&15),ammo:n>>4}})
+    }
     this.animate()
-    for(let i=0;i<cap;i++)if(this.walkers[i].visible)this.walk(this.walkers[i],i)
   }
   // Smooth only moving pieces. Large corrections, respawns and score
   // changes apply immediately and the host always uses measured positions.
   renderGuest(dt:number){
     const blend=1-Math.exp(-dt*26)
-    for(const [o,target] of this.guestTargets)if(o.visible)o.position.lerp(target,blend)
-    if(this.football)this.field.animate(this.elapsed)
+    // Carry on along their way for as long as the packet took.
+    if(!this.held)this.lag+=dt
+    for(const [o,{at,v,yaw}] of this.guestTargets)if(o.visible){
+      if(yaw!==undefined){const off=yaw-o.rotation.y;o.rotation.y+=Math.atan2(Math.sin(off),Math.cos(off))*(1-Math.exp(-dt*16))}
+      o.position.lerp(motion.copy(at).addScaledVector(v,Math.min(.2,this.lag)),blend)
+    }
+    if(this.started && !this.held && !this.finished && !this.field.waiting)this.elapsed+=dt
+    this.animate()
   }
-  get timed(){return this.mode!=='survival' && this.mode!=='gunGame'}
+  get timed(){return this.mode!=='survival' && this.mode!=='gunGame' && this.mode!=='siege' && this.mode!=='lava' && this.mode!=='rally' && this.mode!=='party' && this.mode!=='royale'}
   get pvp(){return competitive(this.mode)}
+  // The end counts double, so nobody has won before it. Everything does,
+  // except area and what is paid out as a whole.
+  get frenzy(){return this.pvp && this.timed && !this.teams && this.mode!=='paint' && this.mode!=='train' && this.limit>30 && this.elapsed>this.limit-30}
   get teams(){return teamMode(this.mode)}
   get football(){return this.mode==='football'}
   get finished(){
     if(this.teams)return this.field.winner>=0
     if(this.mode==='gunGame')return this.arena.scores.some(n=>n>=16)
+    if(this.mode==='siege')return this.siege.over
+    if(this.mode==='lava')return this.health<=0
+    if(this.mode==='rally')return this.rally.over
+    if(this.mode==='party')return this.party.over
+    if(this.mode==='royale')return this.royale.over
     return this.timed?this.elapsed>=this.limit:this.health<=0
   }
-  get armed(){return !this.football && (this.mode==='survival' || this.pvp) && this.ride==='robot'}
+  get armed(){return !this.football && this.mode!=='tron' && this.mode!=='paint' && this.mode!=='rally' && this.mode!=='party' && (this.mode==='survival' || this.mode==='siege' || this.pvp) &&
+    (this.ride==='robot' || this.ride==='tank')}
+  // Everyone picks a weapon and can build.
+  get equipped(){return this.mode==='deathmatch' || this.mode==='flag' || this.mode==='tanks'}
+  // Waves, for the announcements.
+  get surge(){return this.mode==='survival'?this.horde.wave:this.mode==='siege'?this.siege.wave:this.mode==='lava'?this.lava.wave:0}
+  // How someone is doing, for the bars and rings. own is for things that all
+  // share, which only show around one's own ride.
+  vitals(id:number,own=false):Vitals|undefined{
+    if(this.arena.stunned(id))return
+    if(this.mode==='royale'){
+      const y=this.royale
+      return y.live && y.alive(id)?{health:y.hp[id]/100,armor:y.armor[id]/100}:undefined
+    }
+    if(this.ride==='tank' && this.pvp)return {health:this.armor[id]/plating,parts:plating}
+    if(this.mode==='party')return this.party.game===club && this.party.live && this.party.alive(id)?{health:this.party.lives[id]/2,parts:2}:undefined
+    if(own && this.mode==='survival')return {health:this.health/this.horde.most,parts:this.horde.most}
+    if(own && this.mode==='lava')return {health:this.health/3,parts:3}
+  }
+  // What rides can stand on besides the scan, in the frame of the round.
+  solids(){
+    const out:Solid[]=[]
+    this.arsenal.solids(out)
+    if(this.mode==='stunt')this.stunts.solids(out)
+    if(this.mode==='siege')this.siege.solids(out)
+    if(this.course)this.rally.solids(out)
+    if(this.mode==='party')this.party.solids(out)
+    return out
+  }
+  // Ropes of the others. Each phone draws its own from the actual ride.
+  strings(own:number,where:(id:number)=>T.Vector3|undefined){
+    this.ropes.forEach((line,i)=>{
+      const hook=this.arsenal.hooks[i]
+      stretch(line,i!==own && hook.visible?where(i):undefined,hook.visible?hook.position:undefined)
+    })
+  }
+  // Trails, paint and lava, on this phone's own scan. local takes the frame
+  // of the round to the one of the map.
+  scenery(map:World,cell:number,local?:Frame,where:(id:number)=>T.Vector3|undefined=id=>this.arena.players.find(p=>p.id===id)?.position){
+    if(this.mode==='party')this.party.draw(this.elapsed,where)
+    if(this.mode==='royale')this.royale.draw(this.elapsed,where)
+    if(offers[this.mode])this.boons.draw(this.elapsed,where)
+    if(this.mode==='tron')this.trails.draw()
+    if(this.mode==='train')this.railway.draw(this.elapsed)
+    // The host has looked already.
+    if(this.course && local)this.rally.survey(new Site(map,cell,local))
+    const floor=(x:number,y:number,z:number,up:number,down:number)=>{
+      const p=local?project(local,{x,y,z}):{x,y,z},h=surface(map,cell,p.x,p.y,p.z,up,down)?.y
+      return h===undefined?undefined:h-(local?.y??0)
+    }
+    if(this.mode==='paint')this.turf.draw((x,y,z)=>floor(x,y,z,.12,.5))
+    if(this.mode==='lava')this.lava.draw(this.elapsed,(x,y,z,down)=>floor(x,y,z,0,down),map instanceof Ground?450:45)
+  }
+  private spot?:Site
+  private site(map:World,cell:number){return this.spot?.map===map && this.spot.cell===cell?this.spot:this.spot=new Site(map,cell)}
+  // What rides leave behind. Guests run this on the rides they see.
+  trace(players:{id:number,position:T.Vector3,yaw?:number,motion?:Motion}[]){
+    for(const p of players){
+      const gone=this.arena.stunned(p.id) || p.motion?.rescue===2
+      if(this.mode==='tron'){
+        if(gone)this.trails.clear(p.id)
+        else if(this.elapsed>1.5 && p.yaw!==undefined)this.trails.follow(p.id,p.position,p.yaw,this.elapsed)
+      }else if(this.mode==='train'){
+        if(p.motion?.rescue===2)this.railway.clear(p.id)
+        else if(p.yaw!==undefined)this.railway.follow(p.id,p.position,p.yaw)
+      }else if(this.mode==='paint' && !gone && !p.motion?.airborne)this.turf.paint(p.id,p.position,(this.boons.has(p.id,power,this.elapsed)?1.7:1)*(this.ride==='robot'?.13:this.ride==='bike'?.11:.15))
+    }
+  }
+  private lightTrails(){
+    this.trails.reach=Math.min(7,2.4+this.elapsed*.09)
+    this.trace(this.arena.players)
+    for(const p of this.arena.players){
+      const yaw=p.yaw??0,nose=p.position.clone().add(new T.Vector3(-.14*Math.sin(yaw),0,-.14*Math.cos(yaw))),from=this.before[p.id]
+      this.before[p.id]=nose
+      if(!from || from.distanceToSquared(nose)>.3**2 || this.arena.stunned(p.id) || this.arena.shielded(p.id))continue
+      const owner=this.trails.hit(from,nose,p.id)
+      if(owner<0 || !this.arena.crash(p.id))continue
+      this.trails.clear(p.id)
+      const you=this.arena.practice,name=this.arena.name(p.id)
+      if(owner===p.id){
+        this.arena.scores[p.id]=Math.max(0,this.arena.scores[p.id]-1)
+        this.flash(name+(you && !p.id?' hit your own wall':' hit their own wall'))
+      }else{
+        this.arena.scores[owner]+=this.arena.worth
+        this.flash(name+' hit '+(you && !owner?'your':this.arena.name(owner)+'’s')+' wall')
+      }
+    }
+  }
+  // Some cover for tanks. Shells take it apart.
+  private cover(base:T.Vector3,map:World,cell:number){
+    const taken:T.Object3D[]=[]
+    for(let i=0;i<6;i++){
+      const p=spawn(base,map,cell,i%2===0,taken)
+      if(!p)continue
+      const mark=new T.Object3D()
+      mark.position.copy(p)
+      taken.push(mark)
+      for(let k=0,top=p.clone();k<(i%3?2:3);k++){const o=this.arsenal.build(top,0,true);top=o.position.clone();top.y+=.05}
+    }
+    return taken.length
+  }
   gunFor(id:number){
     if(!this.armed)return -1
-    return this.mode==='gunGame'?ladder[Math.min(5,Math.floor(this.arena.scores[id]/3))]:this.gun
+    if(this.ride==='tank')return cannon
+    if(this.mode==='royale')return this.royale.gun(id)
+    return this.mode==='gunGame'?ladder[Math.min(5,Math.floor(this.arena.scores[id]/3))]:this.equipped?this.special[id].ammo?this.special[id].gun:this.arsenal.gun(id):this.arms[this.mode==='survival'?id:0].gun
   }
   get bonus(){return this.rings%5===4}
+  // Now and then a few rings against the clock, a bit faster than so far.
+  private rush={left:0,until:0}
+  private hurry(){
+    const {rush}=this,n=this.rings+1
+    if(rush.left){
+      if(this.elapsed>rush.until)rush.left=0
+      else if(--rush.left)return ' · '+rush.left+' to go'
+      else{this.points+=10;return ' · Rush done! +10'}
+    }
+    if(n%12 || this.limit-this.elapsed<15)return ''
+    const seconds=Math.ceil(this.elapsed/n*4.5)
+    this.rush={left:5,until:this.elapsed+seconds}
+    return ' · Rush! 5 rings in '+seconds+' s'
+  }
+  // Every third ring drifts from side to side once the first few are in.
+  private drift=new T.Vector3()
+  private home=new T.Vector3()
+  private driftFrom=0
+  private settle(map:World,cell:number,base:T.Vector3){
+    const p=this.target.position,{drift}=this
+    this.home.copy(p)
+    this.driftFrom=this.elapsed
+    drift.set(p.z-base.z,0,base.x-p.x).setLength(.27)
+    const level=[-1,-.5,.5,1].every(s=>{const q=surface(map,cell,p.x+1.3*s*drift.x,p.y,p.z+1.3*s*drift.z,.08,.08);return q && Math.abs(q.y-p.y)<.05})
+    if(this.rings<6 || this.rings%3 || !level)drift.setScalar(0)
+  }
   get hurt(){return this.safeUntil-this.elapsed>.7}
   get message(){
-    if(this.blocked)return this.teams?'Scan a clear strip across the pitch':'Scan more ground nearby'
+    if(this.blocked)return this.teams?'Scan a clear strip across the pitch':this.mode==='siege'?this.need:
+      this.mode==='stunt'?'Scan a longer strip of floor for the ramp':this.mode==='lava' || this.mode==='rally' || this.mode==='party' || this.mode==='royale'?this.need:'Scan more ground nearby'
     if(this.target.visible && this.bonus)return 'Bonus ring · 2 points'
-    return this.elapsed<this.noticeUntil?this.notice:''
+    return this.elapsed<this.noticeUntil && (this.noticeFor<0 || this.noticeFor===this.seat)?this.notice:''
   }
-  private flash(text:string){
+  // Whose phone this is, and who the note is for. -1 is everyone.
+  seat=0
+  private noticeFor=-1
+  private need='Scan more ground nearby'
+  private equip(lab:Int16Array){
+    for(const i of [1,2,3]){
+      const word=Math.max(0,lab[armsAt-labAt+i-1])
+      this.arms[i].gun=Math.min(guns.length-1,word&15)
+      this.arms[i].ammo=word>>4
+    }
+  }
+  // Somebody else sits here now.
+  vacate(id:number){
+    this.arena.reset(id)
+    this.arsenal.vacate(id)
+    this.boons.drop(id)
+    this.special[id].ammo=0
+    if(this.mode==='survival'){this.arms[id].gun=0;this.arms[id].ammo=this.armed?guns[0].ammo:0}
+  }
+  private flash(text:string,seconds=.85,to=-1){
+    // Something small for one player doesn't hide the news for everybody.
+    if(to>=0 && this.noticeFor<0 && this.noticeUntil-this.elapsed>.5)return
+    this.noticeFor=to
     this.notice=text
-    this.noticeUntil=this.elapsed+.85
+    this.noticeUntil=this.elapsed+seconds
   }
   // Real elapsed XR time drives the clock. Cap motion on slow frames, and
   // exclude placement, menus and hidden sessions via pause().
   update(timestamp:number,player:T.Vector3,base:T.Vector3,map:World,cell:number,motion?:Motion,party:(Pose & {id:number})[]=[]){
     if(this.finished || this.mode==='free')return
+    // Whether a ride is in the air, and how it is turned, comes with its pose.
+    for(const p of party)if(p.motion){p.motion.airborne=!!p.airborne;p.motion.pivot=p.pivot}
     const delta=this.last===undefined?0:Math.max(0,timestamp-this.last)
     this.last=timestamp
     this.activeMs+=delta
@@ -269,13 +696,93 @@ export class Round {
     if(!this.teams && this.timed && this.finished){this.elapsed=this.limit;return}
     this.world=map
     this.cell=cell
+    this.arena.worth=this.frenzy?2:1
     if(this.elapsed>=this.traceUntil)for(const beam of this.beams)beam.visible=false
     if(this.mode!=='survival'){
-      this.arena.update(this.elapsed,[{id:0,position:player,motion},...party],this.pvp && !this.football &&
+      this.arena.update(this.elapsed,[{id:0,position:player,motion,yaw:motion?.yaw},...party],this.pvp && !this.football && this.mode!=='paint' && this.mode!=='rally' && this.mode!=='party' &&
         !this.field.breakUntil && this.ride==='crawler',this.mode==='deathmatch')
     }
     if(this.mode==='deathmatch' || this.mode==='gunGame'){
       this.started=true
+    }else if(this.mode==='tanks'){
+      if(!this.started && time>=this.nextSpawn){this.nextSpawn=time+500;this.started=this.cover(base,map,cell)>0}
+      this.blocked=!this.started
+    }else if(this.mode==='tron'){
+      this.started=true
+      this.lightTrails()
+    }else if(this.mode==='paint'){
+      if(!this.turf.placed)this.turf.start(base)
+      this.started=true
+      this.trace(this.arena.players)
+      this.arena.scores=[...this.turf.counts]
+    }else if(this.mode==='rally'){
+      const need=this.rally.update(this.elapsed+(this.started?0:time/1000),Math.min(seconds,.08),this.arena,base,this.site(map,cell))
+      this.blocked=!!need
+      if(need)this.need=need
+      this.started||=this.rally.placed
+      if(this.rally.notice){this.flash(this.rally.notice,2.2);this.rally.notice=''}
+    }else if(this.mode==='party'){
+      this.started=true
+      const need=this.party.update(this.elapsed,Math.min(seconds,.08),this.arena,base,this.site(map,cell))
+      this.blocked=!!need
+      if(need)this.need=need
+      if(this.party.notice){this.flash(this.party.notice,2.2);this.party.notice=''}
+    }else if(this.mode==='royale'){
+      const y=this.royale,need=y.update(this.elapsed+(this.started?0:time/1000),Math.min(seconds,.08),this.arena,base,this.site(map,cell))
+      this.blocked=!!need
+      if(need)this.need=need
+      if(!this.started && y.stage!=='setup'){
+        // The clock starts with the plane.
+        this.started=true
+        this.elapsed=time/1000
+      }
+      if(y.got){this.flash(y.got.text,1.1,y.got.id);y.got=undefined}
+      if(y.notice){this.flash(y.notice,2);y.notice=''}
+    }else if(this.mode==='train'){
+      this.trace(this.arena.players)
+      this.railway.update(time/1000,Math.min(seconds,.08),this.arena,base,this.site(map,cell))
+      this.started||=this.railway.placed
+      this.blocked=!this.started
+      if(this.railway.notice){this.flash(this.railway.notice,1.8);this.railway.notice=''}
+    }else if(this.mode==='lava'){
+      const {need,coins,wave}=this.lava.update(this.elapsed,Math.min(seconds,.08),this.arena.players,base,map,cell,this.arsenal)
+      this.started=this.lava.placed
+      this.blocked=!!need
+      if(need)this.need=need
+      if(coins){this.points+=coins;this.flash('+'+coins+(coins===1?' coin':' coins'))}
+      if(wave){
+        // Without a burn it mends a heart.
+        const mend=this.health<3 && this.health>=this.lit
+        this.points+=5
+        if(mend)this.health++
+        this.lit=this.health
+        this.flash('Wave survived · +5'+(mend?' · +1 health':''))
+      }
+      const burned=this.arena.players.find(p=>p.motion?.rescue!==2 && this.lava.burns(p.position))
+      if(burned && this.elapsed>=this.safeUntil){
+        this.health--
+        this.safeUntil=this.elapsed+4
+        this.flash('Hot! −1 health')
+      }
+    }else if(this.mode==='stunt'){
+      const players=this.arena.players
+      this.stunts.update(time/1000,Math.min(seconds,.08),players,base,map,cell,t=>{
+        this.points+=t.points
+        this.arena.scores[t.id]+=t.points
+        this.flash((t.id?this.arena.name(t.id)+' · ':'')+(t.dared?'Dare done! ':'')+trickName(t)+(t.points?' · +'+t.points:''))
+      })
+      this.started||=this.stunts.placed
+      this.blocked=!this.started
+    }else if(this.mode==='siege'){
+      if(this.siege.placed || time>=this.nextSpawn){
+        if(!this.siege.placed)this.nextSpawn=time+300
+        const need=this.siege.update(this.elapsed,Math.min(seconds,.08),this.arena.players,base,map,cell)
+        this.started||=!need
+        this.blocked=!!need
+        if(need)this.need=need
+        this.points=this.siege.kills
+        if(this.siege.notice){this.flash(this.siege.notice);this.siege.notice=''}
+      }else this.blocked=true
     }else if(this.teams){
       this.field.place(time,base,map,cell,this.football)
       this.started=this.field.placed
@@ -285,22 +792,40 @@ export class Round {
     }else if(this.timed){
       const last=this.trail.at(-1)
       if(!last || base.distanceToSquared(last)>.32**2)this.trail.push(base.clone())
+      if(this.target.visible && this.drift.x+this.drift.z)this.target.position.copy(this.home).addScaledVector(this.drift,Math.sin((this.elapsed-this.driftFrom)*1.7))
       const winner=this.target.visible?this.claim(this.target):undefined
       if(winner){
         this.trail.push(this.target.position.clone())
-        const value=this.bonus?2:1
+        let value=this.bonus?2:1,extra=''
+        if(this.mode==='trial'){
+          // Style points for flying through and for keeping up the pace.
+          this.streak=this.elapsed<this.streakUntil?this.streak+1:1
+          this.streakUntil=this.elapsed+8
+          if(winner.position.y-this.target.position.y>.09){value++;extra=' · Airborne'}
+          if(this.streak>=3){value++;extra+=' · Streak ×'+this.streak}
+          extra+=this.hurry()
+        }
+        value*=this.arena.worth
         this.rings++
         this.points+=value
         this.arena.scores[winner.id]+=value
-        this.flash(this.pvp?'P'+(winner.id+1)+' scored':'+'+value+(value===1?' point':' points'))
+        this.flash(this.pvp?this.arena.practice && !winner.id?'You scored':this.arena.name(winner.id)+' scored':'+'+value+(value===1?' point':' points')+extra,extra.includes('Rush')?2.4:undefined)
         this.target.visible=false
         this.nextSpawn=0
       }
       // After a drop, do not strand the next ring on the tabletop.
       if(this.target.visible && this.target.position.y-base.y>.45)this.target.visible=false
+      // Nobody could get to it, perhaps because of furniture or a hole in
+      // the scan. Offer another one instead of letting the clock run out.
+      if(this.target.visible && time-this.placedAt>20000){
+        this.placedAt=time
+        const old=this.target.position.clone()
+        this.trail.push(old)
+        if(this.place(this.target,base,map,cell,true)){this.settle(map,cell,base);if(old.distanceToSquared(this.target.position)>.1)this.flash('Ring moved')}
+      }
       if(!this.target.visible && time>=this.nextSpawn){
         const from=party.length && winner?this.trail.at(-1)!:base
-        this.place(this.target,from,map,cell,true)
+        if(this.place(this.target,from,map,cell,true)){this.placedAt=time;this.settle(map,cell,from)}
         this.nextSpawn=time+350
       }
       this.blocked=!this.target.visible
@@ -310,6 +835,12 @@ export class Round {
     }else{
       this.survive(time,Math.min(seconds,.08),player,base,map,cell,motion,party)
     }
+    if(this.mode==='survival')this.arena.players=[{id:0,position:player,motion},...party]
+    if(this.started && (offers[this.mode] || this.mode==='survival') && !this.field.waiting && !this.field.breakUntil){
+      const got=this.boons.update(this.elapsed,this.mode,this.arena.players,id=>this.arena.stunned(id),(o,near)=>this.place(o,near,map,cell,true))
+      if(got)this.unpack(got.id,got.kind)
+    }
+    this.arsenal.update(this.elapsed,Math.min(seconds,.08),this.fight(map,cell))
     this.animate()
     // A rolling scan can remove or refine the surface under a piece.
     if(time>=this.nextCheck){
@@ -328,31 +859,141 @@ export class Round {
     return this.arena.players.filter(p=>!this.arena.stunned(p.id) && this.near(p.position,o,.23))
       .sort((a,b)=>a.position.distanceToSquared(o.position)-b.position.distanceToSquared(o.position) || a.id-b.id)[0]
   }
+  private fight(world:World,cell:number):Fight{
+    return {world,cell,players:this.arena.players,
+      targets:owner=>this.mode==='royale'?this.arena.players.filter(p=>p.id!==owner && this.royale.fights(p.id) && !this.arena.stunned(p.id)):this.pvp?this.arena.players.filter(p=>p.id!==owner && !this.arena.allies(owner,p.id) && !this.arena.stunned(p.id)):
+        this.enemies.flatMap((e,id)=>e.visible?[{id,position:e.position,size:this.bulk(id)}]:[]),
+      strike:(owner,id,from,kind)=>{
+        if(this.mode==='royale'){this.royale.strike(id,owner,kind,this.arena);return}
+        if(this.pvp){
+          if(this.ride==='tank' && !this.pierce(owner,id,from))return
+          this.arena.hit(owner,id,this.mode==='deathmatch' || this.mode==='tanks')
+        }else if(this.mode==='siege')this.wound(id,3)
+        else if(kind==='bolt')this.wound(id,punch.bolt,from)
+        else{this.by=owner;this.wound(id,punch[kind],from,kind!=='ball');this.by=-1}
+      }}
+  }
+  // Armor is thinnest at the back. Returns whether it is gone.
+  private pierce(owner:number,id:number,from:T.Vector3){
+    const p=this.arena.players.find(p=>p.id===id)
+    if(!p || this.arena.shielded(id) || this.arena.stunned(id))return false
+    const yaw=p.yaw??0,x=from.x-p.position.x,z=from.z-p.position.z,d=Math.hypot(x,z)
+    const rear=d>.02 && (x*Math.sin(yaw)+z*Math.cos(yaw))/d>.6
+    if(this.arena.guard(id))return false
+    this.armor[id]-=(rear?2:1)+Number(this.boons.has(owner,power,this.elapsed))
+    if(this.armor[id]>0){
+      this.flash(rear?'Rear hit!':'Hit',.85,owner)
+      return false
+    }
+    this.armor[id]=plating
+    return true
+  }
+  // Returns whether that was the end of it.
+  private wound(i:number,damage=1,from?:T.Vector3,heavy=false){
+    const e=this.enemies[i]
+    if(!e.visible)return false
+    if(this.mode==='siege')return this.siege.hurt(i,1.5*damage,this.elapsed)
+    return this.harm(i,damage,from,heavy)
+  }
   private animate(){
     if(this.teams)this.field.animate(this.elapsed)
+    for(const [i,b] of this.boards.entries()){
+      const {hoop}=this.stunts.kickers[i],sign=this.signs[i]
+      sign.set(this.mode==='stunt' && hoop.visible?dares[this.stunts.dare].text:'','#ffd76a')
+      sign.o.position.copy(hoop.position).y+=hoopHeight+hoopRadius+.05
+      if(!this.teams || !this.field.placed){b.hide();continue}
+      b.set(String(this.field.score[i]),i?'#ff8a98':'#7fdcff')
+      b.o.position.copy(this.field.bases[i].position).y+=.54
+    }
+    this.arsenal.animate(this.elapsed)
+    this.boons.animate(this.elapsed)
+    if(this.mode==='stunt')this.stunts.animate(this.elapsed)
+    if(this.mode==='siege')this.siege.animate(this.elapsed)
+    if(this.mode==='survival'){this.horde.animate(this.elapsed);this.horde.bars(this.ride==='crawler')}
+    if(this.mode==='lava')this.lava.animate(this.elapsed)
+    if(this.course)this.rally.animate(this.elapsed)
+    else if(this.mode==='party')this.rally.hide()
+    if(this.mode==='train')this.railway.animate(this.elapsed)
+    if(this.mode==='royale')this.royale.animate(this.elapsed)
     if(this.target.visible){
       this.target.scale.setScalar(this.bonus?1.12+.09*Math.sin(this.elapsed*9):1)
       this.target.children[2].rotation.y=this.elapsed*3
       this.target.children[2].position.y=.22+.035*Math.sin(this.elapsed*6)
     }
   }
-  private walk(e:T.Object3D,i:number){
-    const gait=Math.sin(this.elapsed*(6+Math.min(.57,.18+this.elapsed*.004)*10)+i)
-    e.rotation.order='YXZ'
-    e.rotation.x=-.08;e.rotation.z=gait*.08
-    e.children[0].rotation.x=gait*.52
-    e.children[1].rotation.x=-gait*.52
-  }
   private styleBeam(beam:ReturnType<typeof tracer>){
     beam.material.color.setHex(guns[this.traceGun].color)
     const size=this.traceGun===3?4:this.traceGun===5?2:1
     beam.scale.x=beam.scale.y=size
   }
-  act(action:Action,player:T.Vector3,yaw:number,id=0){
+  act(action:Action,player:T.Vector3,yaw:number,id=0,aim?:T.Vector3){
     if(this.finished || this.arena.stunned(id) || this.field.waiting || this.field.breakUntil)return
-    if(this.football && (action==='fire' || action==='pass'))this.field.kick(this.arena,id,player,yaw,action==='pass',this.elapsed)
-    else if(action==='fire')this.shoot(player,yaw,id)
-    else if(this.mode==='survival' && this.world)this.gear.use(action,this.elapsed,player,yaw,this.world,this.cell)
+    if(this.mode==='royale'){
+      const y=this.royale
+      if(action==='pass'){
+        if(this.world && !y.jump(id,this.elapsed,this.site(this.world,this.cell)))this.flash('Not here · wait a moment',.8,id)
+      }else if(y.ghost(id)){
+        // Out, but not without a say.
+        if((action==='trap' || action==='fire') && y.live && aim && this.world && this.elapsed>=this.arsenal.ready[id]){
+          this.arsenal.ready[id]=this.elapsed+7
+          this.arsenal.shoot(11,aim.clone().add(new T.Vector3(0,1.3,0)),0,id,this.fight(this.world,this.cell),aim)
+        }
+      }else if(!y.fights(id) || y.has(y.gliding,id))return
+      else if(action==='fire')this.shoot(player,yaw,id,aim)
+      else if(action==='grenade')y.swap(id)
+      else if(action==='trap' && this.world)this.arsenal.wall(id,player,yaw,this.world,this.cell,this.elapsed)
+      return
+    }
+    if(this.mode==='party'){
+      if(action.startsWith('pick'))this.party.vote(id,Number(action[4]))
+      else if(action==='trap' && this.party.haunts(id) && this.elapsed>=this.arsenal.ready[id] && this.party.haunt(aim,this.elapsed))this.arsenal.ready[id]=this.elapsed+4
+    }else if(this.mode==='rally'){
+      const {rally}=this
+      if(action==='trap'){
+        // A guest looks at the floor through its own scan.
+        const local=!id || !!(this.arena.bots&(1<<id)) || !!aim && !!this.world && !!surface(this.world,this.cell,aim.x,aim.y,aim.z,.06,.06)
+        rally.place(id,aim,local && this.world?this.site(this.world,this.cell):undefined)
+      }else if(action==='grenade')rally.rotate(id)
+      else if(action==='pass')rally.skip(id)
+      else if(action.startsWith('pick'))rally.pick(id,Number(action[4]))
+    }else if(this.mode==='train'){
+      if(action==='pass')this.railway.honk(id,player,this.activeMs/1000)
+    }else if(this.football && (action==='fire' || action==='pass'))this.field.kick(this.arena,id,player,yaw,action==='pass',this.elapsed)
+    else if(action==='fire')this.shoot(player,yaw,id,aim)
+    else if(this.equipped){
+      if(action==='trap' && this.ride==='robot'){
+        if(this.special[id].ammo)this.special[id].ammo=0
+        else this.arsenal.swap(id)
+      }
+      else if(!this.world)return
+      else if(action==='trap' && this.ride==='tank')this.arsenal.wall(id,player,yaw,this.world,this.cell,this.elapsed)
+      else if(action==='trap')this.arsenal.wedge(id,player,yaw,this.world,this.cell,this.elapsed)
+      else if(action==='grenade')this.arsenal.deploy(id,player,yaw,this.world,this.cell,this.elapsed)
+    }else if(this.mode==='paint'){
+      if(action==='grenade' && this.elapsed>=this.arsenal.ready[id]){
+        const at=aim && aim.distanceTo(player)<1.7?aim:player.clone().add(new T.Vector3(-.6*Math.sin(yaw),0,-.6*Math.cos(yaw)))
+        this.turf.paint(id,at,.36)
+        this.arsenal.ready[id]=this.elapsed+6
+      }
+    }else if(this.mode==='lava'){
+      if(action==='trap' && this.world)this.arsenal.wedge(id,player,yaw,this.world,this.cell,this.elapsed)
+    }else if(this.mode==='siege'){
+      if(action==='trap' && this.world)this.siege.build(id,aim,this.world,this.cell)
+      else if(action==='grenade')this.siege.cycle(id)
+      else if(action==='pass')this.siege.early(this.elapsed)
+    }
+    else if(this.mode==='survival' && action.startsWith('pick'))this.choose(id,Number(action[4]))
+    else if(this.mode==='survival' && this.world)this.gear.use(action,this.elapsed,player,yaw,this.world,this.cell,id)
+  }
+  // On to others close to the last one, three at most.
+  private leap<P extends {id:number,position:T.Vector3}>(hits:P[],all:P[]){
+    while(hits.length && hits.length<4){
+      const last=hits.at(-1)!.position
+      const next=all.filter(e=>!hits.some(h=>h.id===e.id) && e.position.distanceTo(last)<.8)
+        .sort((a,b)=>a.position.distanceToSquared(last)-b.position.distanceToSquared(last))[0]
+      if(!next)return
+      hits.push(next)
+    }
   }
   private place(o:T.Object3D,base:T.Vector3,map:World,cell:number,far:boolean){
     const p=spawn(base,map,cell,far,[...this.enemies,this.medkit,this.supplies],o===this.target?this.trail:undefined)
@@ -365,89 +1006,332 @@ export class Round {
     const p=o.position
     return Math.abs(player.y-p.y)<.24 && (player.x-p.x)**2+(player.z-p.z)**2<radius**2
   }
-  private survive(time:number,dt:number,host:T.Vector3,base:T.Vector3,map:World,cell:number,drive:Motion|undefined,party:Pose[]){
-    const derby=this.ride==='crawler'
+  private tug=new T.Vector3()
+  private kills=0
+  // Who gets the credit, or -1 for a turret.
+  private by=-1
+  private pulse=0
+  private burned=0
+  // Health at the start of the wave of lava.
+  private lit=3
+  private progress=0
+  private began=0
+  private dazed=new Float64Array(cap)
+  private shields=new Float64Array(cap)
+  private bossRest=0
+  private bulk(i:number){
+    return this.mode==='siege'?1:this.ride==='crawler'?horde.wrecks[this.horde.cars[i].kind].size:horde.zombies[this.horde.bodies[i].kind].size
+  }
+  private kindOf(i:number){return this.ride==='crawler'?this.horde.cars[i].kind:this.horde.bodies[i].kind}
+  // Whoever has lost track or can't be placed anymore comes back later.
+  private regroup(){
+    if(this.mode!=='survival')return
+    const back=this.enemies.flatMap((e,i)=>e.visible?[this.kindOf(i)]:[])
+    this.horde.queue.unshift(...back)
+    this.horde.boss=-1
+    this.horde.act='walk'
+  }
+  // Returns whether it is gone for good.
+  private harm(i:number,damage:number,from?:T.Vector3,heavy=false){
+    const {horde:h}=this,e=this.enemies[i],p=e.position,wheels=this.ride==='crawler',kind=this.kindOf(i)
+    if(!wheels && kind===horde.riot && this.shields[i]>0 && from){
+      const x=from.x-p.x,z=from.z-p.z,d=Math.hypot(x,z)
+      if(heavy){this.shields[i]=0;h.bare|=1<<i}
+      else if(d<.05 || (x*Math.sin(e.rotation.y)+z*Math.cos(e.rotation.y))/d>.35){
+        this.shields[i]-=damage
+        if(this.shields[i]<=0){h.bare|=1<<i;this.flash('Shield broken',.85,this.by)}
+        else this.flash('Blocked · get around it',.85,this.by)
+        return false
+      }
+    }
+    damage*=h.damage*(this.by>=0 && this.boons.has(this.by,power,this.elapsed)?2:1)
+    const left=wheels?this.rivals[i].durability-=damage:this.toughness[i]-=damage
+    this.progress=this.elapsed
+    this.wear(i,left)
+    if(i===h.boss)h.hp=Math.max(0,left)
+    if(left>0){
+      if(i!==h.boss && kind===horde.brute && !wheels)this.flash('Brute · keep shooting',.85,this.by)
+      return false
+    }
+    this.fall(i)
+    return true
+  }
+  private wear(i:number,left:number){this.horde.wear[i]=left>=this.sound[i]?0:T.MathUtils.clamp(Math.round(8*(1-left/this.sound[i])),1,7)}
+  private fall(i:number){
+    const {horde:h}=this,e=this.enemies[i],p=e.position,wheels=this.ride==='crawler',kind=this.kindOf(i)
+    e.visible=false
+    this.kills++
+    if(this.by>=0)this.arena.scores[this.by]++
+    this.progress=this.elapsed
+    this.leavings(p)
+    this.points+=(wheels?horde.wrecks:horde.zombies)[kind].points
+    if(i===h.boss){
+      h.boss=-1
+      h.act='walk'
+      this.flash((wheels?horde.wrecks:horde.zombies)[kind].name+' defeated!',2.4)
+    }
+    if(wheels)return
+    if(kind===horde.splitter)for(const s of [-1,1]){
+      const to=p.clone().add(new T.Vector3(s*.09*Math.cos(e.rotation.y),0,-s*.09*Math.sin(e.rotation.y)))
+      if(!this.join(horde.runner,to,.35))h.queue.push(horde.runner)
+    }
+    if(kind===horde.bomber)this.burst(p.clone(),false)
+  }
+  // Every so often something useful stays behind. The longer it takes, the
+  // more likely it gets.
+  private luck=0
+  private leavings(p:T.Vector3){
+    if(this.horde.calm || Math.random()>.02+.012*this.luck++)return
+    const kinds=[nuke,freeze,power,dash,...this.armed && this.ride!=='tank'?[refill,refill]:[]]
+    this.luck=0
+    this.boons.leave(kinds[Math.floor(Math.random()*kinds.length)],p,this.elapsed)
+  }
+  private unpack(id:number,kind:number){
+    const who=this.arena.practice && !id || this.mode==='survival' && !this.crew?'':this.arena.name(id)+' · '
+    if(kind===box){
+      const s=this.special[id]
+      s.gun=specials[Math.floor(Math.random()*specials.length)]
+      s.ammo=Math.max(3,Math.ceil(guns[s.gun].ammo*.6))
+      this.flash(guns[s.gun].name+'!',1.4,id)
+    }else if(kind===nuke){
+      this.flash(who+'Nuke!',1.6)
+      this.by=id
+      for(const [i,e] of this.enemies.entries())if(e.visible)this.wound(i,i===this.horde.boss?6:99,undefined,true)
+      this.by=-1
+    }else if(kind===freeze){
+      this.flash(who+'Frozen!',1.6)
+      for(const [i,e] of this.enemies.entries())if(e.visible){
+        this.horde.chill(i,this.elapsed+7)
+        if(i!==this.horde.boss)this.dazed[i]=Math.max(this.dazed[i],this.elapsed+3.5)
+      }
+    }else if(kind===refill){
+      for(const a of this.arms)a.ammo=Math.max(a.ammo,Math.round(guns[a.gun].ammo*(1+.5*this.horde.perks.pockets)))
+      this.flash('Full ammo for everyone',1.4)
+    }
+  }
+  // Into the game, right here. False if the pool is full.
+  private join(kind:number,at:T.Vector3,wait=0){
+    const i=this.enemies.findIndex(e=>!e.visible)
+    if(i<0)return false
+    this.enemies[i].position.copy(at)
+    this.enemies[i].visible=true
+    this.enlist(i,kind)
+    this.dazed[i]=this.elapsed+wait
+    return true
+  }
+  private enlist(i:number,kind:number){
+    const {horde:h}=this,wheels=this.ride==='crawler',e=this.enemies[i],crew=1+this.crew
+    ;(e as Toy).userData.variant=kind
+    this.heights[i]=e.position.y
+    this.stalled[i]=this.stopped[i]=0
+    this.dazed[i]=this.fuse[i]=h.chilled[i]=0
+    this.reach[i]=this.elapsed+1.5+Math.random()
+    h.lit&=~(1<<i);h.bare&=~(1<<i)
+    this.shields[i]=kind===horde.riot?3:0
+    let hits=h.hits(kind,crew,wheels)*(this.ride==='tank' && this.horde.wave>3?1.3:1)
+    if(wheels?kind===horde.king:horde.isBoss(kind)){
+      // One that got lost comes back with its wounds.
+      h.full=hits
+      if(h.hp>0)hits=Math.min(h.hp,hits)
+      h.hp=hits
+      h.boss=i
+      h.begin('walk',this.elapsed)
+      this.bossRest=this.elapsed+3
+    }
+    this.toughness[i]=this.sound[i]=hits
+    h.wear[i]=0
+    if(wheels){
+      this.horde.cars[i].dress()
+      this.rivals[i].start(e,this.playing[0]?.position??e.position,hits)
+    }
+  }
+  private crew=0
+  private team:{id:number,position:T.Vector3,yaw:number}[]=[]
+  private playing:{id:number,position:T.Vector3,motion?:Motion}[]=[]
+  private fuse=new Float64Array(cap)
+  private reach=new Float64Array(cap)
+  private lobs=this.horde.acid.map(o=>({o,v:new T.Vector3()}))
+  private ouch(text:string){
+    if(this.elapsed<this.safeUntil || this.finished)return false
+    this.health--
+    // Time to turn around for the crawler, to step aside on foot.
+    this.safeUntil=this.elapsed+(this.ride==='crawler'?2.2:1.15)
+    this.flash(text+' −1 health')
+    return true
+  }
+  // A bomber. It hurts everyone around, but one shot in time only others.
+  private burst(p:T.Vector3,players:boolean){
+    this.gear.boom(p,this.elapsed)
+    for(const [i,e] of this.enemies.entries())if(e.visible && e.position.distanceTo(p)<.45)this.wound(i,4,p,true)
+    if(players && this.playing.some(q=>q.position.distanceTo(p)<.38))this.ouch('Boom!')
+  }
+  // One reward each, between two waves.
+  private choose(id:number,n:number){
+    const {horde:h}=this,card=h.cards[n],who=this.team.find(p=>p.id===id)
+    if(!who || !h.calm || card===undefined || h.chosen&(1<<id))return
+    const {name,gun}=horde.wares[card],{position:player,yaw}=who
+    if(card===horde.sentry){
+      if(!this.world || !this.arsenal.sentry(player,yaw,this.world,this.cell,75)){this.flash('No room here · turn around',1.2,id);return}
+    }else if(card===horde.coil || card===horde.burner){
+      const pool=card===horde.coil?h.coils:h.burners,at=this.world && surface(this.world,this.cell,player.x-.3*Math.sin(yaw),player.y,player.z-.3*Math.cos(yaw),.16,.4)
+      if(!at){this.flash('No room here · turn around',1.2,id);return}
+      const o=pool.find(o=>!o.visible)??[...pool].sort((a,b)=>h.posts.get(a)!-h.posts.get(b)!)[0]
+      o.position.copy(at)
+      o.visible=true
+      h.posts.set(o,this.elapsed+75)
+    }else if(gun!==undefined)this.arm(id,gun)
+    else if(card===horde.aid)this.health=h.most
+    else h.gain(card)
+    if(card===horde.heart)this.health++
+    if(card===horde.hands)this.gear.haste=.5**h.perks.hands
+    h.chosen|=1<<id
+    this.flash((id?this.arena.name(id)+' · ':'')+name,1.6)
+  }
+  private arm(id:number,gun:number){
+    this.arms[id].gun=gun
+    this.arms[id].ammo=Math.round(guns[gun].ammo*(1+.5*this.horde.perks.pockets))
+  }
+  private survive(time:number,dt:number,host:T.Vector3,base:T.Vector3,map:World,cell:number,drive:Motion|undefined,party:(Pose & {id:number})[]){
+    const derby=this.ride==='crawler',{horde:h}=this
+    this.crew=party.length
+    this.arena.joined=1
+    for(const p of party)this.arena.joined|=1<<p.id
+    this.team=[{id:0,position:host,yaw:drive?.yaw??0},...party.map(p=>({id:p.id,position:p.position,yaw:p.yaw??0}))]
+    // A ride on the rescue hook can't collect anything or be hit.
+    const playing=this.playing=[{id:0,position:host,motion:drive},...party].filter(p=>p.motion?.rescue!==2)
     if(this.impact.visible){
       const t=(this.elapsed-this.impactTime)/.23
       this.impact.visible=t<1
       this.impact.scale.setScalar(.45+1.35*t)
       this.impact.rotation.y=t*.4
     }
-    if(time>=this.nextSpawn){
+    if(!h.calm && h.planned!==h.wave){
+      this.began=this.elapsed
+      h.plan(h.wave,1+party.length,derby,this.ride!=='tank')
+      this.progress=this.elapsed
+    }
+    const alive=()=>this.enemies.reduce((n,e)=>n+Number(e.visible),0)
+    if(!h.calm && h.queue.length && time>=this.nextSpawn && (this.started?alive()<Math.min(this.enemies.length-2,derby?1+Math.ceil(h.wave/2):3+h.wave+party.length):true)){
       const i=this.enemies.findIndex(e=>!e.visible)
       if(i>=0 && this.place(this.enemies[i],base,map,cell,true)){
         this.started=true
         this.blocked=false
-        this.heights[i]=this.enemies[i].position.y
-        this.stalled[i]=0
-        if(derby)this.rivals[i].start(this.enemies[i],host)
-        this.nextSpawn=time+Math.max(900,3700-this.elapsed*38)/(1+.35*party.length)
+        this.enlist(i,h.queue.shift()!)
+        this.nextSpawn=time+Math.max(750,2700-170*h.wave)/(1+.35*party.length)
       }else{
         this.blocked=!this.started
         this.nextSpawn=time+400
       }
     }
     if(!this.started)return
-    if(!derby && !this.supplies.visible && time>=this.nextSupply){
+    this.between(time,alive)
+    // The pistol never runs dry for good.
+    if(this.armed && this.ride!=='tank')for(const a of this.arms){
+      if(this.elapsed<a.reload)continue
+      if(!a.ammo){a.gun=0;a.ammo=4}
+      else if(!a.gun && a.ammo<guns[0].ammo)a.ammo++
+      a.reload=this.elapsed+.8
+    }
+    if(!derby && this.ride!=='tank' && !this.supplies.visible && time>=this.nextSupply){
       this.place(this.supplies,base,map,cell,false)
       this.nextSupply=time+500
     }
-    if(this.health<3 && !this.medkit.visible && time>=this.nextHealth){
+    if(this.health<h.most && !this.medkit.visible && time>=this.nextHealth){
       this.place(this.medkit,base,map,cell,false)
       this.nextHealth=time+600
     }
     this.supplies.rotation.y=this.medkit.rotation.y=time*.0015
-    const collected=(o:T.Object3D)=>this.near(host,o,.19) || party.some(p=>this.near(p.position,o,.19))
-    if(this.supplies.visible && collected(this.supplies)){
+    const collected=(o:T.Object3D)=>playing.find(p=>this.near(p.position,o,.19))
+    const taker=this.supplies.visible?collected(this.supplies)?.id:undefined
+    if(taker!==undefined){
+      const got=this.nextGun
       this.supplies.visible=false
-      this.gun=this.nextGun
-      this.nextGun=(this.gun+1)%(guns.length-1)
-      this.ammo=guns[this.gun].ammo
-      this.flash(guns[this.gun].name+' · '+this.ammo+' shots')
-      this.nextSupply=time+3500
+      this.arm(taker,got)
+      // The first two in turn, then whatever is in the box.
+      const others=crates.filter(g=>g && g!==got)
+      this.nextGun=h.wave<3?crates[(crates.indexOf(got)+1)%crates.length]:others[Math.floor(Math.random()*others.length)]
+      this.flash(guns[got].name+' · '+this.arms[taker].ammo+' shots',.85,taker)
+      // A box for each player in the same time.
+      this.nextSupply=time+3500/(1+party.length)
     }
-    if(this.medkit.visible && this.health<3 && collected(this.medkit)){
+    if(this.medkit.visible && this.health<h.most && collected(this.medkit)){
       this.health++
       this.flash('+1 health')
       this.medkit.visible=false
       this.nextHealth=time+(derby?6500:12000)
     }
-    const blasted=this.gear.update(this.elapsed,this.enemies,derby?[host,...party.map(p=>p.position)]:[],
-      ()=>this.place(this.gear.barrel,base,map,cell,false),map,cell)
-    if(blasted){this.points+=blasted;this.flash('Blast · +'+blasted)}
+    const before=this.kills
+    this.by=this.gear.by
+    this.gear.update(this.elapsed,this.enemies,derby?playing.map(p=>p.position):[],
+      ()=>this.place(this.gear.barrel,base,map,cell,false),map,cell,(i,from)=>this.wound(i,5,from,true))
+    if(this.kills>before)this.flash('Blast · '+(this.kills-before)+' down')
+    this.by=-1
+    this.guard(dt)
     const probe=time>=this.nextProbe
     if(probe)this.nextProbe=time+110
-    const speed=Math.min(.57,.18+this.elapsed*.004)
+    this.nav.chase([base,...party.map(p=>p.position)])
+    this.nav.update(dt,map,()=>0)
+    // The last few don't keep anyone waiting.
+    const pace=h.pace(this.elapsed-this.began)*(!h.queue.length && alive()<3?1.3:1)
+    // Stuck somewhere out of reach. Try from another side.
+    const lost=!h.calm && !h.queue.length && this.elapsed-this.progress>22
+    if(lost)this.progress=this.elapsed
+    h.cold=0
     for(let i=0;i<this.enemies.length;i++){
       const e=this.enemies[i]
       if(!e.visible)continue
-      let player=host,motion=drive
-      const p=e.position
-      for(const guest of party)if(guest.position.distanceToSquared(p)<player.distanceToSquared(p)){
-        player=guest.position
-        // The remote drive owns its velocity. Do not accumulate local
-        // collision impulses into a cached network sample.
-        motion={...guest.motion,velocity:guest.motion.velocity.clone()}
+      const p=e.position,kind=this.kindOf(i),info=(derby?horde.wrecks:horde.zombies)[kind]
+      this.by=-1
+      const cold=h.chilled[i]>this.elapsed
+      if(cold)h.cold|=1<<i
+      const speed=pace*info.speed*(cold?.4:1)
+      let player=playing[0]?.position??host,motion=playing[0]?.motion,who=playing[0]?.id ?? -1
+      for(const other of playing)if(other.position.distanceToSquared(p)<player.distanceToSquared(p)){
+        player=other.position
+        who=other.id
+        motion=other.motion
       }
+      // The remote drive owns its velocity. Do not accumulate local
+      // collision impulses into a cached network sample.
+      if(player!==host && motion)motion={...motion,velocity:motion.velocity.clone()}
       const dx=player.x-p.x,dz=player.z-p.z
       const d=Math.hypot(dx,dz)
-      const step=derby?this.rivals[i].steer(e,dx,dz,dt,this.elapsed):Math.min(d,speed*dt)
-      const x=derby?Math.sin(e.rotation.y):dx/(d||1),z=derby?Math.cos(e.rotation.y):dz/(d||1)
+      if(probe)this.look(i,p,player,d,derby?e.rotation.y:undefined,this.site(map,cell),speed)
+      const way=this.headings[i],blocked=!!this.stopped[i]
+      const from=derby?{x:p.x,z:p.z}:undefined
+      let step=derby?this.rivals[i].steer(e,Math.sin(way),Math.cos(way),dt,h.wave*5,info.speed*(cold?.4:1)):Math.min(d,speed*dt),facing=way
+      if(!derby){
+        const act=this.behave(i,kind,p,player,d,dt,pace,this.site(map,cell),probe)
+        if(!e.visible)continue
+        if(act){step=act.step??step;facing=act.yaw??facing}
+        if(this.elapsed<this.dazed[i])step=0
+      }
+      if(blocked && step>0 && !(i===h.boss && h.act==='charge')){step=0;if(derby)this.rivals[i].back()}
+      const x=Math.sin(derby?e.rotation.y:facing),z=Math.cos(derby?e.rotation.y:facing)
       if(probe){
         // Look just ahead of the feet. Climb the face before advancing
         // onto a raised top, or step down toward a lower scanned floor.
-        const ahead=derby?(step<0?-.12:.12):Math.min(d,.075)
+        const ahead=derby?(step<0?-.12:.12):Math.min(d,.075)*(step<0?-1:1)
         const u=p.x+x*ahead,v=p.z+z*ahead
         const y=map instanceof Ground?map.height(u,v,p.y-1.4,p.y+1.1,p.y):surface(map,cell,u,p.y,v,1.1,1.4)?.y
         this.heights[i]=y??gapFloor(p,map,cell)??p.y
       }
       const y=this.heights[i]
-      if(d>3.5){
-        this.stalled[i]+=dt
-        if(this.stalled[i]>1.2)e.visible=false
+      if(lost || d>3.5 && (this.stalled[i]+=dt)>1.2){
+        e.visible=false
+        h.queue.push(kind)
+        if(i===h.boss){h.boss=-1;h.act='walk'}
         continue
       }
+      if(d>3.5)continue
       this.stalled[i]=0
+      if(this.arsenal.pull(p,this.tug)){
+        // Into the black hole. Bosses hardly notice.
+        const v=dt*1.3*(i===h.boss?.15:1),was={x:p.x,z:p.z}
+        p.x+=this.tug.x*v;p.z+=this.tug.z*v
+        this.keepOut(p,was,this.site(map,cell))
+        if(i!==h.boss)step*=.15
+      }
       p.y+=T.MathUtils.clamp(y-p.y,-dt*1.6,dt*.72)
       if(Math.abs(y-p.y)<.065){p.x+=x*step;p.z+=z*step}
       if(derby){
@@ -461,7 +1345,9 @@ export class Round {
           p.x+=x*push;p.z+=z*push
           q.x-=x*push;q.z-=z*push
         }
-        if(!motion)continue
+        if(from)this.keepOut(p,from,this.site(map,cell))
+        if(!motion || !playing.length)continue
+        const had=this.rivals[i].durability
         const impact=this.rivals[i].collide(e,player,motion)
         if(!impact)continue
         this.impact.visible=true
@@ -470,45 +1356,255 @@ export class Round {
         this.impact.position.y+=.11
         this.impact.scale.setScalar(.45)
         this.impact.material.color.setHex(impact==='hit'?0xff6242:0xffcb45)
-        if(impact==='ram'){this.flash('Ram! Hit it again');continue}
         if(impact!=='hit'){
-          this.points++
-          this.flash(impact==='smash'?'Smash! +1 wreck':'+1 wreck')
-          e.visible=false
+          // Rewards count for rams as well.
+          this.rivals[i].durability-=(had-this.rivals[i].durability)*(h.damage-1)
+          this.progress=this.elapsed
+          if(i===h.boss)h.hp=Math.max(0,this.rivals[i].durability)
+          this.wear(i,this.rivals[i].durability)
+          if(this.rivals[i].durability>0){this.flash('Ram! Hit it again');continue}
+          this.flash(impact==='smash'?'Smash! '+info.name+' wrecked':info.name+' wrecked')
+          this.by=who
+          this.fall(i)
           continue
         }
-      }else{
-        e.rotation.y=Math.atan2(dx,dz)
-        this.walk(e,i)
-        if(!this.near(player,e,.175))continue
+        this.ouch('Hit!')
+        continue
       }
-      if(this.elapsed>=this.safeUntil){
-        this.health--
-        this.safeUntil=this.elapsed+1.15
-        this.flash('Hit! −1 health')
-        if(!derby)e.visible=false
+      e.rotation.y=facing
+      if(!playing.length || this.elapsed<this.dazed[i] || !this.near(player,e,(this.ride==='tank'?.2:.175)+.07*(info.size-1)))continue
+      // Tracks roll over whatever is in front of them.
+      if(this.ride==='tank' && motion && motion.velocity.lengthSq()>.28**2){
+        this.by=who
+        if(this.wound(i,3,player,true))this.flash('Flattened',.85,who)
+        else this.dazed[i]=this.elapsed+.5
+        continue
+      }
+      if(this.ouch('Hit!')){
+        // Small ones are gone after that, big ones catch their breath.
+        if(horde.isBoss(kind) || kind===horde.brute || kind===horde.riot)this.dazed[i]=this.elapsed+1.4
+        else if(kind===horde.bomber)this.fall(i)
+        else{e.visible=false;this.progress=this.elapsed}
       }
     }
+    this.spit(dt,map,cell)
   }
-  shoot(player:T.Vector3,yaw:number,id=0){
-    if(!this.armed || this.finished || !this.ammo || this.field.breakUntil || this.field.waiting)return
-    const index=this.gunFor(id),gun=guns[index],spread=index===1 || index===3
-    if(this.pvp?!this.arena.canShoot(id,this.mode==='gunGame'?gun.cooldown:.45):this.elapsed<this.shotUntil)return
-    this.traceGun=index
-    if(!this.pvp)this.ammo--
-    this.shotUntil=this.elapsed+gun.cooldown
-    this.traceUntil=this.elapsed+.12
+  // Counts down the wave, deals the rewards and starts the next one.
+  private between(time:number,alive:()=>number){
+    const {horde:h,team:players}=this
+    h.left=h.queue.length+alive()
+    if(!h.calm){
+      if(h.left)return
+      h.calm=true
+      h.until=this.elapsed+14
+      h.hp=0
+      h.deal(this.ride,this.health)
+      const bonus=h.wave%5===0?10:3
+      this.points+=bonus
+      // No guns, so a bit of help.
+      if(this.ride==='crawler' && this.health<h.most)this.health++
+      this.flash('Wave '+h.wave+' cleared · +'+bonus,2)
+      return
+    }
+    // Nobody waits for the last tap.
+    if(players.every(p=>h.chosen&(1<<p.id)))h.until=Math.min(h.until,this.elapsed+2)
+    if(this.elapsed<h.until)return
+    // Whoever hasn't chosen gets something all the same.
+    for(const p of players)for(let k=0;k<3 && !(h.chosen&(1<<p.id));k++)this.choose(p.id,k)
+    h.calm=false
+    h.cards=[]
+    h.wave++
+    this.nextSpawn=time+600
+  }
+  // What stands around and helps.
+  private guard(dt:number){
+    const {horde:h}=this
+    for(const [o,until] of h.posts)if(this.elapsed>=until){o.visible=false;h.posts.delete(o)}
+    const pulse=Math.floor(this.elapsed/horde.coilEvery)
+    if(pulse!==this.pulse){
+      this.pulse=pulse
+      for(const c of h.coils)if(c.visible)for(const [i,e] of this.enemies.entries())if(e.visible && e.position.distanceTo(c.position)<horde.coilReach){
+        h.chill(i,this.elapsed+.5)
+        this.wound(i,1,c.position,true)
+      }
+    }
+    const burn=this.elapsed-this.burned>.5
+    if(burn)this.burned=this.elapsed
+    for(const b of h.burners)if(b.visible){
+      const near=this.enemies.map((e,i)=>({e,i,d:e.position.distanceTo(b.position)})).filter(n=>n.e.visible && n.d<horde.burnReach).sort((a,b)=>a.d-b.d)
+      const head=b.userData.head!
+      if(!near.length){head.rotation.y+=dt*.6;continue}
+      const q=near[0].e.position,wish=Math.atan2(b.position.x-q.x,b.position.z-q.z),off=Math.atan2(Math.sin(wish-head.rotation.y),Math.cos(wish-head.rotation.y))
+      head.rotation.y+=T.MathUtils.clamp(off,-6*dt,6*dt)
+      if(burn && Math.abs(off)<.5)for(const {i} of near.slice(0,3))this.wound(i,1,b.position,true)
+    }
+  }
+  // What a kind does besides walking up to someone. step is along yaw.
+  private behave(i:number,kind:number,p:T.Vector3,player:T.Vector3,d:number,dt:number,pace:number,site:Site,probe:boolean):{step?:number,yaw?:number}|undefined{
+    const {horde:h}=this,now=this.elapsed,direct=Math.atan2(player.x-p.x,player.z-p.z)
+    const sees=()=>Math.abs(player.y-p.y)<.45 && site.free(p,direct+Math.PI,d,.02)>=d-.06
+    if(!this.playing.length)return
+    if(kind===horde.spitter){
+      if(probe){this.sight[i]=Number(d<1.5 && sees());this.backed[i]=Number(d<.65 && site.free(p,direct,.2,.11)<.2)}
+      if(!this.sight[i])return
+      if(now>=this.reach[i]){
+        this.reach[i]=now+2.8+Math.random()
+        this.lob(p,player)
+      }
+      return d>1.15?undefined:{step:d>.65 || this.backed[i]?0:-pace*.7*dt,yaw:direct}
+    }
+    if(kind===horde.bomber){
+      if(!this.fuse[i] && d<.34 && Math.abs(player.y-p.y)<.25){this.fuse[i]=now+.6;h.lit|=1<<i}
+      if(!this.fuse[i])return
+      if(now>=this.fuse[i]){
+        this.enemies[i].visible=false
+        h.lit&=~(1<<i)
+        this.progress=now
+        this.burst(p.clone(),true)
+      }
+      return {step:0}
+    }
+    if(i!==h.boss)return
+    const t=now-h.since,yaw=this.enemies[i].rotation.y
+    if(kind===horde.butcher){
+      if(h.act==='walk'){
+        if(now>=this.bossRest && d<1.6 && d>.3 && sees())h.begin('aim',now)
+        return
+      }
+      if(h.act==='aim'){
+        // Follows for a moment and then commits.
+        if(t>=.95)h.begin('charge',now)
+        return {step:0,yaw:t<.55?direct:yaw}
+      }
+      const wall=site.free(p,yaw+Math.PI,.2,.11)<.14
+      if(wall || t>.95){
+        h.begin('walk',now)
+        this.bossRest=now+3.2
+        this.dazed[i]=now+(wall?2.2:1)
+        if(wall){this.flash('It ran into the wall!',1.4);this.wound(i,2,p,true)}
+        return {step:0,yaw}
+      }
+      return {step:1.5*dt,yaw}
+    }
+    if(kind===horde.brood){
+      if(h.act==='walk'){
+        if(now>=this.bossRest)h.begin('call',now)
+        return
+      }
+      if(t>=.8){
+        h.begin('walk',now)
+        this.bossRest=now+6.5
+        for(const s of [-1,1])if(this.enemies.filter(e=>e.visible).length<cap-3)
+          this.join(Math.random()<.2?horde.bomber:horde.runner,p.clone().add(new T.Vector3(s*.16*Math.cos(yaw),0,-s*.16*Math.sin(yaw))),.4)
+      }
+      return {step:0}
+    }
+    if(h.act==='walk'){
+      if(now>=this.bossRest && d<.95)h.begin('stomp',now)
+      return
+    }
+    if(t>horde.quake.wait+horde.quake.time){h.begin('walk',now);this.bossRest=now+3.5}
+    else if(this.playing.some(q=>h.shakes(p,q.position,now)))this.ouch('Shaken! Jump over the wave ·')
+    return {step:0,yaw}
+  }
+  private sight=new Uint8Array(cap)
+  private backed=new Uint8Array(cap)
+  private lob(p:T.Vector3,player:T.Vector3){
+    const lob=this.lobs.find(l=>!l.o.visible)
+    if(!lob)return
+    lob.o.position.copy(p).y+=.17
+    lob.o.visible=true
+    // Slow enough to drive out of the way.
+    const t=.55+.35*Math.min(1.5,p.distanceTo(player))
+    lob.v.subVectors(player,lob.o.position).divideScalar(t)
+    lob.v.y+=2.4*t/2+.05/t
+  }
+  private spit(dt:number,map:World,cell:number){
+    for(const {o,v} of this.lobs){
+      if(!o.visible)continue
+      v.y-=2.4*dt
+      motion.copy(v).multiplyScalar(dt)
+      const d=motion.length()
+      path.origin.copy(o.position)
+      path.direction.copy(motion).normalize()
+      const hit=terrain(path,map,cell,d+.01,0)
+      o.position.add(motion)
+      const who=this.playing.find(q=>Math.hypot(q.position.x-o.position.x,q.position.z-o.position.z)<.13 && o.position.y-q.position.y<.2 && o.position.y-q.position.y>-.05)
+      if(who)this.ouch('Acid!')
+      if(who || hit || o.position.y<Math.min(...this.playing.map(q=>q.position.y),o.position.y)-1.5)o.visible=false
+    }
+  }
+  // Straight at a player in sight, else along the way around. Furniture with
+  // a scanned top can be climbed, a wall can't.
+  private look(i:number,p:T.Vector3,player:T.Vector3,d:number,facing:number|undefined,site:Site,speed=0){
+    const direct=Math.atan2(player.x-p.x,player.z-p.z)
+    let way=direct
+    if(d>.2 && site.free(p,direct+Math.PI,d,.11)<d-.06 && this.nav.toward(p,down.origin,3)){
+      const x=down.origin.x-p.x,z=down.origin.z-p.z
+      if(Math.hypot(x,z)>.03)way=Math.atan2(x,z)
+    }
+    // Walkers keep some room between them.
+    if(facing===undefined && d>.3){
+      let x=Math.sin(way),z=Math.cos(way)
+      for(const [j,e] of this.walkers.entries()){
+        if(j===i || !e.visible)continue
+        const u=p.x-e.position.x,v=p.z-e.position.z,gap=Math.hypot(u,v),room=.1*(this.bulk(i)+this.bulk(j))
+        if(gap<room && gap>1e-4){const push=1.2*(1-gap/room)/gap;x+=u*push;z+=v*push}
+      }
+      way=Math.atan2(x,z)
+    }
+    this.headings[i]=way
+    const ahead=facing??way,reach=facing===undefined?Math.max(.11,.05+.14*speed):.19,near=site.free(p,ahead+Math.PI,reach,.11)
+    this.stopped[i]=near<reach && !site.floor(p.x+(near+.06)*Math.sin(ahead),p.y,p.z+(near+.06)*Math.cos(ahead),1.1,0)?1:0
+  }
+  // Knocked back or in reverse, a car still can't enter a wall.
+  private keepOut(p:T.Vector3,from:{x:number,z:number},site:Site){
+    const x=p.x-from.x,z=p.z-from.z,d=Math.hypot(x,z)
+    if(d<1e-5)return
+    const o={x:from.x,y:p.y,z:from.z},near=site.free(o,Math.atan2(-x,-z),d+.1,.11)
+    if(near<d+.1 && !site.floor(o.x+(near+.06)*x/d,p.y,o.z+(near+.06)*z/d,1.1,0)){p.x=from.x;p.z=from.z}
+  }
+  shoot(player:T.Vector3,yaw:number,id=0,aim?:T.Vector3){
+    if(!this.armed || this.finished || this.field.breakUntil || this.field.waiting)return
+    const post=this.world && !this.arena.stunned(id)?this.arsenal.mounted(player):undefined
+    if(post && this.world){
+      this.arsenal.volley(post,yaw,id,this.fight(this.world,this.cell))
+      return
+    }
+    const index=this.gunFor(id),gun=guns[index],spread=index===1 || index===3 || index===frost,survival=this.mode==='survival',royale=this.mode==='royale',arm=this.arms[survival || royale?id:0]
+    if(royale?!this.royale.ammo(id):!arm.ammo)return
+    const cooldown=gun.cooldown*(survival?this.horde.haste:1)
+    if(this.ride==='tank'){
+      if(this.arena.stunned(id) || this.elapsed<this.loaded[id])return
+      this.loaded[id]=this.elapsed+cooldown*(this.boons.has(id,power,this.elapsed)?.6:1)
+    }else if(this.pvp && !royale?!this.arena.canShoot(id,this.mode==='gunGame' || this.special[id].ammo?gun.cooldown:Math.max(.45,gun.cooldown)):
+      // Packets bunch up. One that comes a little early counts, and the next
+      // one waits for it.
+      this.elapsed<this.arms[id].shot-.05)return
+    if(royale)this.royale.spend(id)
+    if(this.special[id].ammo)this.special[id].ammo--
+    if(survival && this.ride!=='tank')arm.ammo--
+    this.arms[id].shot=Math.max(this.elapsed,this.arms[id].shot)+cooldown
+    arm.reload=this.elapsed+1.6
+    // A turret turns to where the phone points, whatever way the hull faces.
+    if(this.ride==='tank' && aim)yaw=Math.atan2(player.x-aim.x,player.z-aim.z)
     const sin=Math.sin(yaw),cos=Math.cos(yaw)
-    const muzzle=player.clone().add(new T.Vector3(.052*cos-.15*sin,.19,-.052*sin-.15*cos))
+    const muzzle=this.ride==='tank'?player.clone().add(new T.Vector3(-.2*sin,.15,-.2*cos)):player.clone().add(new T.Vector3(.052*cos-.15*sin,.19,-.052*sin-.15*cos))
+    if(gun.kind){
+      if(this.world)this.arsenal.shoot(index,muzzle,yaw,id,this.fight(this.world,this.cell),aim)
+      return
+    }
+    this.traceGun=index
+    this.traceUntil=this.elapsed+.12
     // Test in the robot's local frame. The cone gives a little lateral
     // tolerance, but a miss still costs a round and travels straight ahead.
-    const candidates=this.pvp?this.arena.players.filter(p=>p.id!==id && !this.arena.allies(id,p.id) && !this.arena.stunned(p.id)):
-      this.enemies.flatMap((e,id)=>e.visible?[{id,position:e.position}]:[])
+    const candidates=royale?this.fight(this.world!,this.cell).targets(id):this.pvp?this.arena.players.filter(p=>p.id!==id && !this.arena.allies(id,p.id) && !this.arena.stunned(p.id)):
+      this.enemies.flatMap((e,id)=>e.visible?[{id,position:e.position,size:this.bulk(id)}]:[])
     const hits=candidates.filter(e=>{
       if(Math.abs(e.position.y-player.y)>.3)return false
       const x=e.position.x-player.x,z=e.position.z-player.z
       const forward=-x*sin-z*cos,side=x*cos-z*sin
-      if(forward<=0 || x*x+z*z>gun.range**2 || Math.abs(side)>forward*Math.tan(gun.angle)+.035)return false
+      if(forward<=0 || x*x+z*z>gun.range**2 || Math.abs(side)>forward*Math.tan(gun.angle)+.035*('size' in e?e.size ?? 1:1))return false
       if(this.world){
         path.origin.copy(muzzle)
         path.direction.subVectors(e.position,muzzle)
@@ -520,35 +1616,51 @@ export class Round {
       return true
     }).sort((a,b)=>a.position.distanceToSquared(player)-b.position.distanceToSquared(player))
     if(!spread && index!==2 && hits.length>1)hits.length=1
-    if(this.pvp){
+    if(index===lightning)this.leap(hits,candidates)
+    if(royale){
+      for(const hit of hits){
+        this.royale.hurt(hit.id,id,sting(index),this.arena)
+        if(index===frost)this.royale.chill(hit.id,this.elapsed)
+      }
+    }else if(this.pvp){
       for(const hit of hits){
         this.arena.hit(id,hit.id,this.mode==='deathmatch' || this.mode==='gunGame')
         // A piercing or spread shot cannot skip the knife stage.
         if(this.mode==='gunGame' && (this.gunFor(id)!==index || this.finished))break
       }
-    }else{
-      for(const enemy of hits)this.enemies[enemy.id].visible=false
-      this.points+=hits.length
-      if(hits.length)this.flash(hits.length===1?'Zombie down':hits.length+' zombies down')
-    }
-    const count=spread?this.beams.length:1
+    }else if(survival){
+      this.by=id
+      const before=this.kills,pierce=index===2 || index===3 || index===frost || index===lightning
+      for(const {id} of hits){
+        // Only the ones that burst can be gone before their turn.
+        if(index===frost && this.enemies[id].visible)this.horde.chill(id,this.elapsed+2.5)
+        this.wound(id,gun.power??1,player,pierce)
+      }
+      const downed=this.kills-before
+      this.by=-1
+      if(downed>1)this.flash(downed+' zombies down',.85,id)
+    }else for(const {id} of hits)this.wound(id)
+    const count=spread?this.beams.length:index===lightning?Math.max(1,hits.length):1
+    const from=muzzle.clone()
     for(let i=0;i<this.beams.length;i++){
       if(i>=count){this.beams[i].visible=false;continue}
       const angle=yaw+(spread?(i-2)*gun.angle/2:0)
       const to=muzzle.clone().add(new T.Vector3(-Math.sin(angle),0,-Math.cos(angle)).multiplyScalar(gun.range))
-      if(!spread && index!==2 && hits.length)to.copy(hits[0].position).y+=.14
+      if(!spread && index!==2 && hits.length)to.copy(hits[i].position).y+=.14
       if(this.world){
-        path.origin.copy(muzzle)
-        path.direction.subVectors(to,muzzle).normalize()
-        const wall=terrain(path,this.world,this.cell,muzzle.distanceTo(to),0)
+        path.origin.copy(from)
+        path.direction.subVectors(to,from).normalize()
+        const wall=terrain(path,this.world,this.cell,from.distanceTo(to),0)
         if(wall)to.copy(wall)
       }
       const beam=this.beams[i]
       beam.visible=true
       this.styleBeam(beam)
-      beam.position.lerpVectors(muzzle,to,.5)
-      beam.scale.z=muzzle.distanceTo(to)
+      beam.position.lerpVectors(from,to,.5)
+      beam.scale.z=from.distanceTo(to)
       beam.lookAt(to)
+      // Lightning goes on from the one it hit.
+      if(index===lightning)from.copy(to)
     }
   }
 }

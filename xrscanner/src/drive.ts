@@ -1,15 +1,27 @@
+import {Halo} from './status.ts'
+import {guns} from './pieces.ts'
+import {sink} from './royale.ts'
 import * as T from 'three'
 import {Ground,type World} from './ground.ts'
 import {axle,Chassis,crawlerNormal,groundNormal,rides,type Ride} from './chassis.ts'
 import {PlayMenu} from './play.ts'
 import {makeRide} from './rides.ts'
 import {landingFloor,terrain} from './terrain.ts'
+import {surface} from './round.ts'
 import type {GameView} from './games.ts'
 import {inverse,project} from './alignment.ts'
+import {Explored} from './explored.ts'
+import {Helicopter} from './helicopter.ts'
+import {Rescue} from './rescue.ts'
+import {Layered,Solids} from './solids.ts'
+import {Rope,ropeLine,stretch} from './rope.ts'
+import {Juice} from './juice.ts'
+import {colors} from './avatar.ts'
 
 const gravity=9.81
 const jumpSpeed=Math.sqrt(2*gravity*.34)
 const clamp=T.MathUtils.clamp
+const rest=new T.Vector3()
 
 const a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3(),p=new T.Vector3()
 const normal=new T.Vector3()
@@ -20,7 +32,7 @@ const rows=[-axle,0,axle,-axle-.06,axle+.06]
 function contacts(center:T.Vector3,yaw:number,map:World,cell:number,probes:T.Ray[],heights:Float64Array,kind:Ride,drop?:number){
   heights.fill(NaN)
   const sin=Math.sin(yaw),cos=Math.cos(yaw)
-  const {track}=rides[kind],crawler=kind==='crawler'
+  const {track,climbs:crawler}=rides[kind]
   const count=crawler?15:9
   const width=Math.hypot(track,crawler?rows[4]:axle),step=crawler?.32:2*axle
   // When descending, sweep the full frame even if it exceeds suspension
@@ -64,6 +76,10 @@ function contacts(center:T.Vector3,yaw:number,map:World,cell:number,probes:T.Ray
       }
     }
   }
+  if(map instanceof Layered && drop===undefined)for(let k=0;k<count;k++){
+    const {x,z}=probes[k].origin,y=heights[k]
+    heights[k]=map.solids.height(x,z,center.y-step,center.y+(crawler?.135:step),center.y,Number.isFinite(y)?y:undefined)??NaN
+  }
   return heights
 }
 
@@ -73,7 +89,7 @@ function contacts(center:T.Vector3,yaw:number,map:World,cell:number,probes:T.Ray
 function groundPlane(h:Float64Array,cell:number,lastY:number,kind:Ride){
   const {track}=rides[kind]
   const tolerance=clamp(cell,.0105,.042)
-  const limit=kind==='crawler'?1/crawlerNormal**2-1:1
+  const limit=rides[kind].climbs?1/crawlerNormal**2-1:1
   let best=4,cost=Infinity,plane
   for(let i=0;i<7;i++){
     if(!Number.isFinite(h[i]))continue
@@ -126,10 +142,12 @@ function crawlerGround(h:Float64Array,plane:ReturnType<typeof groundPlane>){
 const messages={
   placing:'Point at a flat surface and move sideways to place your selection.',
   ready:'Steer with the lower stick. In the air, push the upper stick sideways to roll or up and down to flip.',
-  edge:'Scan more ground ahead or move back onto the scanned area.',
+  edge:'Not scanned yet. Scan more ground ahead with the phone or drive another way.',
   lost:'Waiting for tracking to resume.'
 }
 
+// Controls that work for as long as they are held.
+const steady=new Set(['steer','move','gas','brake','boost','air'])
 type TouchControl={button:HTMLElement,knob:HTMLElement|null,x:number,y:number}
 
 // The steering stick travels along a rail. The air stick uses a circular
@@ -147,6 +165,8 @@ function moveStick(key:TouchControl,e:PointerEvent){
   key.knob.style.transform=`translate(${key.x*travel}px,${key.y*travel}px)`
 }
 
+// How wide the ring around each ride is.
+const sizes={robot:.2,crawler:.27,tank:.27,bike:.21,train:.21}
 export class TrailDrive {
   private car=makeRide('crawler')
   private models=new Map<Ride,ReturnType<typeof makeRide>>([['crawler',this.car]])
@@ -157,6 +177,7 @@ export class TrailDrive {
   private held=new Map<number,TouchControl>()
   private spin=new T.Vector3()
   private spinAxis=new T.Vector3()
+  private level=new T.Vector3()
   private delta=new T.Quaternion()
   private hint:HTMLElement
   private status:HTMLButtonElement
@@ -168,6 +189,17 @@ export class TrailDrive {
   private yaw=0
   private angle=0
   private airborne=false
+  private aboard=false
+  private gliding=false
+  private probe=new T.Vector3()
+  private drag=new T.Vector3()
+  // A faint fan on the floor: how far and how wide the gun in hand reaches.
+  private guide=new T.Mesh<T.BufferGeometry,T.MeshBasicMaterial>(new T.BufferGeometry(),new T.MeshBasicMaterial({transparent:true,depthWrite:false,side:T.DoubleSide}))
+  private guided=-1
+  private halo=new Halo()
+  private sum=0
+  private nextSmoke=0
+  private nextGuide=0
   private verticalSpeed=0
   private landingY=0
   private edge=false
@@ -184,47 +216,97 @@ export class TrailDrive {
   private pose=new T.Matrix4()
   private ray=new T.Ray()
   private anchor=new T.Vector3()
+  // What lies ahead may be unknown even where the ground continues.
+  private explored=new Explored()
+  private frontier=new T.Mesh(new T.RingGeometry(.3,.34,20,1,Math.PI/2-.7,1.4).rotateX(-Math.PI/2),
+    new T.MeshBasicMaterial({color:0xffc04d,transparent:true,side:T.DoubleSide,depthWrite:false}))
+  private rescue=new Rescue()
+  private helicopter=new Helicopter()
+  private dropZone=new T.Mesh(new T.RingGeometry(.15,.18,32).rotateX(-Math.PI/2),
+    new T.MeshBasicMaterial({transparent:true,side:T.DoubleSide,depthWrite:false}))
+  private effects=new T.Group()
+  private aim=new T.Vector3()
+  private nextAim=0
+  // Recent places with measured ground, a fallback for the landing.
+  private safe:T.Vector3[]=[]
+  private stuckAt=new T.Vector3()
+  private stuckFor=0
+  private heldBack=0
+  private tip=''
+  private message=''
+  private seekGoal=false
+  private solids=new Solids()
+  private rope=new Rope()
+  private line=ropeLine()
+  private juice:Juice
+  // The spot under the reticle, scanned or built, and what it was looked up in.
+  private target?:T.Vector3
+  private nextTarget=0
+  private world?:World
+  private cell=0
+  private nextDust=0
+  private turret=0
+  private slip=0
+  private energy=.6
+  private raceKey=0
+  // Whether the boost button does anything right now.
+  private boosted=false
+  private lined=false
+  private yawTurn=new T.Quaternion()
   constructor(scene:T.Scene,panel:HTMLElement){
     this.panel=panel
     this.scene=scene
     scene.add(this.car.root)
-    this.car.root.visible=false
+    this.effects.name='effects'
+    this.effects.add(this.helicopter.root,this.frontier,this.dropZone,this.line,this.guide,this.halo.root)
+    this.guide.visible=false
+    this.juice=new Juice(scene,panel,(p,radius)=>this.blown(p,radius))
+    this.car.root.visible=this.frontier.visible=this.dropZone.visible=false
     this.hint=panel.querySelector('#driveHint')!
     this.status=panel.querySelector('#driveStatus')!
     this.status.onclick=()=>this.showDetails(this.hint.hidden)
-    panel.querySelector<HTMLElement>('#resetDrive')!.onclick=()=>this.restart()
+    panel.querySelector<HTMLElement>('#resetDrive')!.onclick=()=>this.recover()
     this.play=new PlayMenu(panel,scene,()=>{
       this.showDetails(false)
       this.releaseTouches()
-    },ride=>this.select(ride),()=>this.restart())
+    },ride=>this.select(ride),()=>this.restart(),this.juice.sound)
     this.select('crawler')
     for(const button of panel.querySelectorAll<HTMLElement>('[data-drive]')){
       const knob=button.querySelector<HTMLElement>('.knob')
       button.oncontextmenu=e=>e.preventDefault()
       button.onpointerdown=e=>{
         e.preventDefault()
-        if(this.play.openPopup || (this.play.round && (this.play.down || this.play.frozen)) || button.classList.contains('held'))return
-        if(!this.hint.hidden)this.showDetails(false)
+        this.juice.sound.unlock()
+        if(this.play.openPopup || button.classList.contains('held'))return
         const action=button.dataset.drive
+        // A stick or pedal held down while nothing moves counts as soon as
+        // the ride is back.
+        if((this.rescue.active || this.play.round && (this.play.down || this.play.frozen)) && !steady.has(action!))return
+        if(!this.hint.hidden)this.showDetails(false)
         if(action==='trap' || action==='grenade' || action==='pass'){
-          if(this.car.root.visible)this.play.shoot(this.car.root.position,this.yaw,action)
+          this.look()
+          if(this.car.root.visible)this.play.shoot(this.car.root.position,this.yaw,action,this.target,this.world,this.cell)
           return
         }
+        if(action==='rope'){this.throwRope();return}
         if(action==='shoot'){
           if(!this.car.root.visible || this.status.dataset.state==='lost')return
-          this.play.shoot(this.car.root.position,this.yaw)
+          this.look()
+          this.play.shoot(this.car.root.position,this.yaw,'fire',this.target)
           this.fired=true
-          if(![3,4].includes(this.play.localGun))return
-          this.nextBurst=this.last+180
+          if(!this.play.burst)return
+          this.nextBurst=this.last+this.play.burst
         }
         button.setPointerCapture(e.pointerId)
         const key={button,knob,x:0,y:0}
         this.held.set(e.pointerId,key)
         button.classList.add('held')
         moveStick(key,e)
-        if(button.dataset.drive==='jump' && this.car.root.visible && !this.airborne){
+        if(button.dataset.drive==='jump' && this.aboard){this.play.shoot(this.car.root.position,this.yaw,'pass');return}
+        if(button.dataset.drive==='jump' && this.car.root.visible && !this.airborne && !this.lined && this.chassis.kind!=='tank' && !this.play.chugging){
           this.airborne=true
           this.verticalSpeed=jumpSpeed
+          this.juice.jump(this.car.root.position)
           this.landingY=this.anchor.y
           this.pendingDrop=undefined
         }
@@ -251,7 +333,7 @@ export class TrailDrive {
       this.models.set(kind,this.car)
       const {root,pivot}=this.car
       this.scene.add(root)
-      this.chassis.kind=kind
+      this.chassis.kind=this.explored.kind=kind
       root.visible=old.visible
       root.position.copy(this.anchor)
       this.rideY=this.anchor.y
@@ -269,6 +351,7 @@ export class TrailDrive {
     if(knob)knob.style.transform=''
   }
   position(){return this.car.root.visible?this.anchor.toArray():undefined}
+  resting(){return this.play.openPopup || !!this.play.round && !!this.play.halted}
   interests(){
     const points:number[]=[]
     if(!this.car.root.visible)return points
@@ -285,6 +368,8 @@ export class TrailDrive {
     return points
   }
   private showDetails(open:boolean){
+    this.tip=''
+    if(open)this.hint.textContent=this.message
     this.hint.hidden=!open
     this.status.setAttribute('aria-expanded',String(open))
   }
@@ -294,10 +379,79 @@ export class TrailDrive {
     this.status.textContent=state==='ready'?'✓':'!'
     let message=messages[state]
     if(state==='ready' && this.chassis.kind==='robot')message='Move with the stick relative to your view. Tap Jump to hop.'
+    if(state==='ready' && this.chassis.kind==='tank')message='Turn with the lower stick, on the spot as well. The turret follows the phone.'
     this.status.setAttribute('aria-label','Playground status. '+message)
-    this.hint.textContent=message
+    this.message=message
+    if(!this.tip)this.hint.textContent=message
+  }
+  // The reticle moves with the phone. Look it up when something needs it.
+  private look(){
+    this.target=undefined
+    if(!this.world)return
+    this.sight()
+    const hit=terrain(this.ray,this.world,this.cell,6,0)
+    if(hit)this.target=hit
+  }
+  private sight(){
+    this.ray.origin.setFromMatrixPosition(this.pose)
+    this.ray.direction.set(0,0,-1).transformDirection(this.pose)
+  }
+  private throwRope(){
+    if(this.rope.active){this.rope.release();return}
+    if(!this.car.root.visible || !this.world || !this.play.roped)return
+    this.look()
+    if(this.rope.shoot(this.car.root.position,this.yaw,this.target,this.world,this.cell))this.juice.sound.play('rope')
+  }
+  // A nearby explosion throws the ride away from it, its own as well.
+  private blown(p:T.Vector3,radius:number){
+    const q=this.car.root.position,d=q.distanceTo(p),reach=radius*1.25
+    if(!this.car.root.visible || this.rescue.active || d>reach)return
+    const force=1-.6*d/reach,x=q.x-p.x,z=q.z-p.z,flat=Math.hypot(x,z)||1
+    this.chassis.velocity.x+=1.5*force*x/flat
+    this.chassis.velocity.z+=1.5*force*z/flat
+    if(!this.airborne)this.landingY=this.anchor.y
+    this.airborne=true
+    this.pendingDrop=undefined
+    this.verticalSpeed=Math.max(this.verticalSpeed,2.5*force)
+  }
+  // Off a bumper, faster than it came.
+  private rebound(p:T.Vector3){
+    const v=this.chassis.velocity,x=this.anchor.x-p.x,z=this.anchor.z-p.z,d=Math.hypot(x,z)||1,out=(v.x*x+v.z*z)/d
+    if(out>.6)return
+    const kick=Math.max(1.3,.6-out)-out
+    v.x+=kick*x/d;v.z+=kick*z/d
+    this.juice.boing(p)
+  }
+  // Thrown up by lava. The only jump that can be steered.
+  private scalded=false
+  private pinned=0
+  private peelTo=1
+  // A bike or train that never stops can't steer while something holds it. It
+  // peels off along the obstacle, toward the side with more room.
+  private peel(map:World,cell:number,steer:number,dt:number){
+    const {ray}=this,{velocity:v}=this.chassis,p=this.anchor
+    if(-Math.sin(this.yaw)*v.x-Math.cos(this.yaw)*v.z>.3){this.pinned=0;return 0}
+    // Look again now and then, since the first choice may lead into a corner.
+    if(!this.pinned || Math.floor(this.pinned/.4)<Math.floor((this.pinned+dt)/.4)){
+      const room=(yaw:number)=>{
+        const x=-Math.sin(yaw),z=-Math.cos(yaw)
+        ray.origin.set(p.x,p.y+.09,p.z)
+        ray.direction.set(x,0,z)
+        const free=terrain(ray,map,cell,1,0)?.distanceTo(ray.origin)??1
+        let far=0
+        while(far<free && surface(map,cell,p.x+(far+.15)*x,p.y,p.z+(far+.15)*z,.12,.25))far+=.15
+        return Math.min(far,free)
+      }
+      const [left,right]=[1,-1].map(s=>room(this.yaw+.9*s)+room(this.yaw+1.6*s)),wish=Math.sign(steer)
+      this.peelTo=Math.abs(steer)>.3 && (wish>0?left:right)>.6?wish:left<right?-1:1
+    }
+    this.pinned+=dt
+    if(this.pinned<.15)return 0
+    this.chassis.yawRate=0
+    return this.peelTo*3.4*dt
   }
   private stopMotion(){
+    this.rope.release()
     this.chassis.stop()
     this.spin.setScalar(0)
     this.car.pivot.quaternion.identity()
@@ -306,10 +460,7 @@ export class TrailDrive {
     this.verticalSpeed=0
   }
   trackingLost(){
-    if(this.play.shared?.room){
-      this.play.shared.suspend()
-      this.releaseTouches()
-    }
+    if(this.play.shared?.room)this.play.shared.suspend()
     this.play.round?.pause()
     // Freeze a jump in place. Cancelling its arc here would pull the ride
     // straight back to the launch height as soon as tracking returns.
@@ -325,20 +476,142 @@ export class TrailDrive {
     this.stopMotion()
   }
   setActive(on:boolean,standalone=false,invite?:string){
-    this.play.multiplayer(on && standalone,invite)
+    // A room saves its round on the way out and restores it on the way in.
+    if(!on)this.play.multiplayer(false)
     this.play.stop()
+    if(on)this.play.multiplayer(standalone,invite)
     this.release()
-    if(on)this.restart()
-    else{
+    if(on){
+      this.scene.userData?.warm?.([this.effects,this.juice.fx.root,this.car.root])
+      this.restart()
+    }else{
+      this.helicopter.hide()
+      this.rescue.cancel()
+      this.solids.set([])
+      this.line.visible=false
+      this.juice.clear()
+      this.frontier.visible=this.dropZone.visible=false
       this.car.root.visible=false
       this.showDetails(false)
+    }
+  }
+  // Alone in free roam the ride can be put down anywhere at once. In a
+  // round or a room it takes the helicopter, which costs time and has to
+  // come back from its last trip first.
+  private recover(){
+    const {round,shared}=this.play
+    if((!round && !shared?.room) || !this.car.root.visible){this.restart();return}
+    if(this.play.halted || this.play.down || this.play.grounded || shared?.trackingLost || this.airborne)return
+    const pvp=!!round?.pvp
+    if(!this.rescue.call(this.anchor,pvp?1.5:3,pvp?20:10))return
+    this.stopMotion()
+    this.showDetails(false)
+    this.seekGoal=true
+    this.nextAim=0
+    this.scene.add(this.effects)
+  }
+  // One of the measured spots near the aimed point, or undefined.
+  private landing(map:World,cell:number){
+    this.rescue.reach(this.aim)
+    const y=map instanceof Ground?map.height(this.aim.x,this.aim.z,this.aim.y-.35,this.aim.y+.35,this.aim.y):this.aim.y
+    if(y===undefined)return
+    this.aim.y=y
+    const ground=this.ground(this.aim,map,cell)
+    if(!ground || Math.abs(ground.y-y)>.1)return
+    this.aim.y=ground.y
+    return this.chassis.fits(this.aim,this.yaw,map)?this.aim:undefined
+  }
+  private hoist(time:number,view:GameView,map:World,cell:number,dt:number){
+    const r=this.rescue,{root,pivot}=this.car
+    if(this.seekGoal){
+      // Without a better spot in view, go back along the route.
+      this.seekGoal=false
+      for(let i=this.safe.length-1;i>=0;i--){
+        const d=this.safe[i].distanceTo(this.anchor)
+        if(d<.4 || d>r.leash)continue
+        this.aim.copy(this.safe[i])
+        const spot=this.landing(map,cell)
+        if(spot){r.goal.copy(spot);break}
+      }
+    }
+    if(r.steerable && time>=this.nextAim){
+      this.nextAim=time+80
+      this.sight()
+      const hit=terrain(this.ray,map,cell,8)
+      const spot=hit && (this.aim.copy(hit),this.landing(map,cell))
+      if(spot)r.goal.copy(spot)
+      this.dropZone.material.color.setHex(spot?0x70edaa:0xffb14d)
+    }
+    const landed=r.update(dt,this.play.down)
+    this.anchor.copy(r.ground)
+    this.rideY=this.anchor.y+r.height
+    // The ride dangles, more so while it travels.
+    const sway=Math.min(1,r.height*4),t=time*.001
+    pivot.quaternion.slerp(this.delta.setFromEuler(new T.Euler(.16*sway*Math.sin(t*3.1),0,.2*sway*Math.sin(t*2.3))),1-Math.exp(-9*dt))
+    root.position.set(this.anchor.x,this.rideY,this.anchor.z)
+    if(r.hoisted)root.rotation.set(0,this.yaw,0,'YXZ')
+    this.dropZone.visible=r.active
+    this.dropZone.position.copy(r.goal).y+=.012
+    this.dropZone.scale.setScalar(1+.08*Math.sin(t*7))
+    if(landed){
+      this.supported.copy(this.anchor)
+      this.lastContact=time
+      this.landingY=this.anchor.y
+      this.edge=false
+      this.pendingDrop=undefined
+      this.next=0
+      this.explored.visit(this.anchor)
+      this.stuckFor=0
+      this.stuckAt.copy(this.anchor)
+    }
+    this.chassis.velocity.setScalar(0)
+    this.play.frame(time,root.position,this.anchor,map,cell,{velocity:this.chassis.velocity,boost:false,descending:false,rescue:r.flag,pivot:pivot.quaternion,yaw:this.yaw})
+    this.car.animate(dt,0,r.hoisted,this.play.localGun)
+  }
+  // Say why the ride isn't moving while the player asks it to.
+  private advise(time:number,dt:number){
+    let pushing=false
+    for(const {button,x,y} of this.held.values()){
+      const action=button.dataset.drive
+      if(action==='gas' || action==='brake' || action==='boost' || (action==='move' && Math.hypot(x,y)>.3))pushing=true
+    }
+    const blocked=pushing && this.explored.heading!==undefined
+    this.heldBack=blocked?Math.min(.6,this.heldBack+dt):Math.max(0,this.heldBack-2*dt)
+    this.frontier.visible=this.heldBack>.05
+    if(this.frontier.visible && !this.effects.parent)this.scene.add(this.effects)
+    if(blocked && this.explored.heading!==undefined){
+      this.frontier.position.copy(this.anchor).y+=.02
+      this.frontier.rotation.y=this.explored.heading+Math.PI
+    }
+    this.frontier.material.opacity=Math.min(1,this.heldBack*3)*(.65+.35*Math.sin(time*.008))
+    if(!pushing || this.airborne || this.anchor.distanceToSquared(this.stuckAt)>.06**2){
+      this.stuckAt.copy(this.anchor)
+      this.stuckFor=0
+    }else this.stuckFor+=dt
+    const shared=!!this.play.round || !!this.play.shared?.room
+    const tip=this.stuckFor>2.5?(shared?this.rescue.cooldown?'Stuck? The helicopter is back in '+Math.ceil(this.rescue.cooldown)+' s.':
+      'Stuck? Tap Rescue for a lift.':'Stuck? Tap Recenter.'):this.heldBack>.35?'Not scanned yet. Point the phone there to open the way.':''
+    if(tip===this.tip || (!tip && this.heldBack>0))return
+    if(!tip)this.showDetails(false)
+    else if(this.hint.hidden || this.tip){
+      this.hint.hidden=false
+      this.hint.textContent=tip
+      this.tip=tip
     }
   }
   restart(){
     this.play.round?.resetTerrain()
     this.stopMotion()
+    this.juice.clear()
+    this.rescue.cancel()
+    this.explored.reset()
+    this.safe.length=0
+    this.frontier.visible=this.dropZone.visible=false
+    this.heldBack=this.stuckFor=0
     this.pitch=this.roll=0
     this.edge=false
+    this.energy=.6
+    this.slip=0
     this.pendingDrop=undefined
     this.next=this.last=0
     this.car.root.visible=false
@@ -349,13 +622,35 @@ export class TrailDrive {
     const {kind}=this.chassis
     const h=contacts(center,this.yaw,map,cell,this.probes,this.heights,kind,drop)
     const plane=groundPlane(h,cell,center.y,kind)
-    const ground=kind==='crawler'?crawlerGround(h,plane):plane
+    const ground=rides[kind].climbs?crawlerGround(h,plane):plane
     // A slope may cross the falling body one row at a time. Catch the
     // center crossing, then let the full suspension solve the tilt.
     if(drop!==undefined && !ground && Number.isFinite(h[4]))return {y:h[4],pitch:0,roll:0}
     return ground
   }
+  // The platform or floor below the body, nothing guessed.
+  private below(p:T.Vector3,map:World,cell:number,up:number){
+    let best:number|undefined
+    for(let i=0;i<5;i++){
+      const y=surface(map,cell,p.x+(i===1?.03:i===2?-.03:0),p.y,p.z+(i===3?.03:i===4?-.03:0),up,2.5)?.y
+      if(y!==undefined && (best===undefined || y>best))best=y
+    }
+    return best
+  }
   private surface(center:T.Vector3,map:World,cell:number,time:number){
+    if(this.play.exact){
+      const y=this.below(center,map,cell,.06)
+      this.edge=false
+      this.pendingDrop=undefined
+      this.pitch=this.roll=0
+      this.lastContact=time
+      this.supported.copy(center)
+      if(y===undefined)return
+      if(y<center.y-.06){this.landingY=y;this.airborne=true;this.verticalSpeed=0}
+      else center.y=y
+      this.indicate('ready')
+      return
+    }
     const ground=this.ground(center,map,cell)
     let floor=ground?.y??landingFloor(center,map,cell)
     if(floor===undefined && map instanceof Ground){
@@ -395,12 +690,14 @@ export class TrailDrive {
       this.pendingDrop=undefined
       this.edge=false
       this.airborne=true
-      this.verticalSpeed=0
+      // Keep climbing for a moment off the end of a slope.
+      const v=this.chassis.velocity,along=-Math.sin(this.yaw)*v.x-Math.cos(this.yaw)*v.z
+      this.verticalSpeed=this.pitch>.12?clamp(along*Math.tan(this.pitch),0,1.4):0
       return
     }
     // Follow small steps down even if only the surrounding mesh sees them.
     // Only direct contact can lift the suspension.
-    const travel=this.chassis.kind==='crawler'?.105:.042
+    const travel=rides[this.chassis.kind].climbs?.105:.042
     const change=floor-center.y
     if(!ground)center.y+=clamp(change,-.02,0)
     else if(Math.abs(change)>.006 || this.chassis.velocity.lengthSq()>.0025){
@@ -412,7 +709,13 @@ export class TrailDrive {
     this.supported.copy(center)
     this.pitch=ground?.pitch??0
     this.roll=ground?.roll??0
-    this.indicate('ready')
+    this.explored.visit(center)
+    const last=this.safe.at(-1)
+    if(ground && (!last || last.distanceToSquared(center)>.15**2)){
+      this.safe.push(center.clone())
+      if(this.safe.length>24)this.safe.shift()
+    }
+    this.indicate(this.explored.heading===undefined?'ready':'edge')
   }
   private limitEdgeSpeed(){
     // Ease to a stop near the last support. Preserve motion back toward
@@ -431,35 +734,128 @@ export class TrailDrive {
   frame(time:number,view:GameView,map:World,cell:number){
     const dt=clamp((time-this.last)/1000,0,.06)
     const net=this.play.shared
+    this.pose.fromArray(view.transform.matrix)
+    // Pieces built in the round join the scan for everything that moves.
+    this.solids.set(this.play.solids(),net?.guest && net.transform?inverse(net.transform):undefined)
+    if(map instanceof Ground)map.solids=this.solids
+    const world=map instanceof Ground?map:this.solids.over(map)
+    this.world=world
+    this.cell=cell
+    if(time>=this.nextTarget){
+      this.nextTarget=time+45
+      if(this.play.aiming)this.look()
+      else this.target=undefined
+    }
     if(net?.room)net.tracking(view.tracked!==false,performance.now())
     if(net?.trackingLost){this.last=time;this.trackingLost()}
-    else this.simulate(time,view,map,cell,dt)
+    else this.simulate(time,view,world,cell,dt)
     const {root,pivot}=this.car
+    const {rescue}=this
+    // While play is paused the ride keeps its speed for later. The others
+    // must not see it move on.
+    const standing=this.play.halted && !!this.play.round
+    // A rope pulls where gravity alone would not.
+    const ballistic=this.airborne && !this.gliding && !standing && this.rope.phase!=='reel'
+    if(!net?.trackingLost && !(this.play.halted && this.play.round) && !rescue.active)rescue.update(dt)
+    this.helicopter.update(dt,root.visible?rescue.flag:0,root.position)
+    if(!rescue.active || !root.visible)this.dropZone.visible=false
+    if(!root.visible)this.frontier.visible=false
+    this.play.recovery(rescue,this.stuckFor>2.5)
     if(this.play.shared?.room)this.play.shared.tick(dt,view,map,cell,root.visible?{
       ride:this.chassis.kind,position:root.position,yaw:this.yaw,pitch:root.rotation.x,roll:root.rotation.z,
-      pivot:pivot.quaternion,airborne:this.airborne,motion:{velocity:this.chassis.velocity,
-        boost:[...this.held.values()].some(k=>k.button.dataset.drive==='boost'),descending:this.airborne && this.verticalSpeed<0}
+      pivot:pivot.quaternion,airborne:this.airborne || this.aboard || rescue.hoisted,motion:{velocity:standing?rest:this.chassis.velocity,
+        boost:this.play.chugging?this.boosted:[...this.held.values()].some(k=>k.button.dataset.drive==='boost'),descending:this.airborne && this.verticalSpeed<0,rescue:rescue.flag,
+        rise:ballistic?this.verticalSpeed:0,floor:standing || this.aboard || this.airborne && !ballistic?root.position.y:this.anchor.y,
+        rope:this.rope.phase==='reel'?this.rope.hook:undefined,aim:this.target}
     }:undefined,this.play.localGun)
-    this.car.react(dt,this.play.down,this.fired)
+    this.pointGun(time)
+    const state=root.visible && !rescue.active?this.play.state:{},m=view.transform.matrix
+    this.halo.show({x:root.position.x,y:this.anchor.y,z:root.position.z},Math.atan2(m[8],m[10]),sizes[this.chassis.kind],dt,state.vitals,state.load,state.boon)
+    if(this.halo.root.visible && !this.effects.parent)this.scene.add(this.effects)
+    const v=state.vitals,sum=v?v.health+(v.armor??0):0
+    if(v && sum<this.sum-.004)this.car.wince()
+    this.sum=sum
+    // Not much left. Smoke tells it better than a number.
+    if(v && v.health<=.34 && time>=this.nextSmoke){this.nextSmoke=time+230;this.juice.smoke(root.position,this.yaw)}
+    if(this.line.visible=root.visible && this.rope.active){
+      stretch(this.line,root.position,this.rope.end)
+      if(!this.effects.parent)this.scene.add(this.effects)
+    }
+    this.car.react(dt,this.play.down && !rescue.hoisted,this.fired)
+    this.car.cast(Math.min(0,this.anchor.y-root.position.y))
     this.fired=false
     if(net?.guest && this.play.round){
       this.play.round.root.visible=!net.paused
       if(!net.paused)this.play.round.renderGuest(dt)
     }
+    this.play.scenery(world,cell,dt,root.visible?{position:root.position,yaw:this.yaw,motion:{velocity:this.chassis.velocity,boost:false,descending:false,rescue:rescue.flag,airborne:this.airborne}}:undefined)
+    this.play.tools(this.rope,this.energy)
+    this.juice.update(dt,this.play,view.transform.matrix,root.visible?{position:root.position}:undefined,world,
+      net?.guest && net.transform?inverse(net.transform):undefined)
+  }
+  // A race begins with everyone on the grid, wherever they were.
+  private pointGun(time:number){
+    const {guide,play}=this,gun=play.localGun,{root}=this.car
+    const on=root.visible && gun>=0 && this.chassis.kind==='robot' && !play.halted && !play.down && !this.aboard && !this.gliding && !play.riding && !play.ghost(play.shared?.slot??0)
+    guide.visible=on
+    if(!on)return
+    if(!this.effects.parent)this.scene.add(this.effects)
+    if(gun!==this.guided){
+      this.guided=gun
+      const {range,angle}=guns[gun],half=Math.min(.6,angle),near=.13
+      guide.geometry.dispose()
+      // Fades out with the distance. -Z is ahead.
+      const g=new T.RingGeometry(near,range,20,8,Math.PI/2-half,2*half).rotateX(-Math.PI/2),p=g.attributes.position,shade=new Float32Array(p.count*4)
+      for(let i=0;i<p.count;i++){const d=Math.hypot(p.getX(i),p.getZ(i));shade.set([1,1,1,1-.85*(d-near)/(range-near)],4*i)}
+      g.setAttribute('color',new T.BufferAttribute(shade,4))
+      guide.geometry=g
+      guide.material.vertexColors=true
+      guide.material.needsUpdate=true
+    }
+    guide.position.set(root.position.x,this.anchor.y+.012,root.position.z)
+    guide.rotation.y=this.yaw
+    if(time<this.nextGuide)return
+    this.nextGuide=time+60
+    const hit=play.sights(root.position,this.yaw)
+    guide.material.color.setHex(hit?0xff5a3d:0xffffff)
+    guide.material.opacity=hit?.42:.17
+  }
+  private lineUp({key,position,yaw}:{key:number,position:T.Vector3,yaw:number},time:number){
+    if(this.raceKey===key && this.car.root.visible)return
+    this.raceKey=key
+    this.rescue.cancel()
+    this.stopMotion()
+    this.explored.reset()
+    this.anchor.copy(position)
+    this.supported.copy(position)
+    this.stuckAt.copy(position)
+    this.explored.visit(position)
+    this.yaw=yaw
+    this.rideY=this.landingY=position.y
+    this.pitch=this.roll=this.stuckFor=this.next=0
+    this.edge=false
+    this.pendingDrop=undefined
+    this.lastContact=time
+    const {root}=this.car
+    root.position.copy(position)
+    root.rotation.set(0,yaw,0,'YXZ')
+    root.visible=true
+    this.juice.lift(position)
   }
   private simulate(time:number,view:GameView,map:World,cell:number,dt:number){
     const {root,wheels,pivot}=this.car
     const {kind}=this.chassis
     const robot=kind==='robot',crawler=kind==='crawler'
     this.last=time
-    if(this.play.frozen && this.play.round && root.visible)return
+    if(this.play.halted && this.play.round && root.visible)return
+    const grid=this.play.grid(map,cell)
+    this.lined=!!grid
+    if(grid)this.lineUp(grid,time)
     if(!root.visible){
       if(time<this.next)return
       this.next=time+(map instanceof Ground?50:180)
       this.indicate('placing')
-      this.pose.fromArray(view.transform.matrix)
-      this.ray.origin.setFromMatrixPosition(this.pose)
-      this.ray.direction.set(0,0,-1).transformDirection(this.pose)
+      this.sight()
       const hit=terrain(this.ray,map,cell,8)
       if(!hit)return
       const dir=this.ray.direction
@@ -474,15 +870,53 @@ export class TrailDrive {
       root.visible=true
       this.next=time+50
     }
-    if(this.play.frozen && this.play.round)return
-    if(this.play.down)this.release()
+    if(this.play.halted && this.play.round)return
+    if(this.rescue.active){
+      this.hoist(time,view,map,cell,dt)
+      return
+    }
+    const coat=this.play.coat
+    this.car.tint(coat??colors[0],coat!==undefined)
+    const seat=this.play.berth()
+    if(seat){
+      // Along for the ride, until it is time to jump.
+      this.aboard=true
+      this.rope.release()
+      this.anchor.copy(seat)
+      this.rideY=this.landingY=seat.y
+      this.airborne=this.edge=false
+      this.verticalSpeed=0
+      this.chassis.velocity.setScalar(0)
+      root.position.copy(seat)
+      root.rotation.set(0,this.yaw,0,'YXZ')
+      this.play.frame(time,root.position,this.anchor,map,cell,{velocity:this.chassis.velocity,boost:false,descending:false,airborne:true,pivot:pivot.quaternion,yaw:this.yaw})
+      this.car.animate(dt,0,true,-1)
+      return
+    }
+    if(this.aboard){
+      this.aboard=false
+      this.airborne=true
+      this.verticalSpeed=-.1
+      this.pendingDrop=undefined
+      this.landingY=surface(map,cell,this.anchor.x,this.anchor.y,this.anchor.z,.05,3)?.y ?? this.anchor.y-1.2
+      this.explored.reset()
+      this.explored.visit(this.probe.set(this.anchor.x,this.landingY,this.anchor.z))
+      this.supported.copy(this.probe)
+      this.lastContact=time
+      this.juice.jump(root.position)
+    }
+    const gliding=this.airborne && this.play.gliding
+    this.gliding=gliding
+    if(this.play.down)this.stopMotion()
+    if(!this.play.roped)this.rope.release()
     let steer=0,roll=0,flip=0,gas=false,brake=false,boost=false,mx=0,my=0
-    for(const key of this.held.values()){
+    if(!this.play.down)for(const key of this.held.values()){
       switch(key.button.dataset.drive){
         case 'shoot':
-          if(time>=this.nextBurst && [3,4].includes(this.play.localGun)){
-            this.nextBurst=time+(this.play.localGun===3?150:185)
-            this.play.shoot(root.position,this.yaw)
+          if(time>=this.nextBurst && this.play.burst){
+            // Keep the beat, whatever the frame rate.
+            this.nextBurst=Math.max(time-30,this.nextBurst)+this.play.burst
+            this.play.shoot(root.position,this.yaw,'fire',this.target)
             this.fired=true
           }
           break
@@ -494,21 +928,104 @@ export class TrailDrive {
         case 'air':roll=-key.x;flip=key.y;break
       }
     }
+    if(grid){gas=brake=boost=false;mx=my=0;this.chassis.velocity.setScalar(0)}
+    if(!this.airborne)this.scalded=false
+    const feel=this.airborne?undefined:this.play.feel(root.position)
+    this.chassis.hold=feel?.grip??1
+    this.chassis.zip=this.play.zip
     this.steer=T.MathUtils.damp(this.steer,steer*.62,12,dt)
     let turn=this.chassis.yawRate*dt
-    if(!this.airborne){
+    if(!this.airborne || gliding || this.scalded){
       if(robot){
         const m=view.transform.matrix
         turn=this.chassis.walk(this.yaw,Math.atan2(m[8],m[10]),mx,my,dt)
-      }else turn=this.chassis.drive(this.yaw,this.steer,gas,brake,boost,dt,this.pitch)
+      }else if(kind==='tank')turn=this.chassis.crawl(this.yaw,steer,gas,brake,dt,this.pitch)
+      else{
+        const cruising=this.play.cruising && !this.play.down,racing=this.play.round?.mode==='tron' || this.play.chugging
+        if(this.play.coal(root.position) && !this.play.down){
+          if(this.energy<.98)this.juice.stoke(root.position)
+          this.energy=1
+        }
+        // In a trail race speed is earned next to the walls.
+        if(racing){
+          boost&&=this.energy>.02 && !brake
+          this.energy=clamp(this.energy+dt*(boost?-.42:(this.play.chugging?.14:.05)+.6*this.slip),0,1)
+        }
+        if(cruising)gas=true
+        // The throttle of a train stays open.
+        if(this.play.chugging)gas=!brake
+        turn=this.chassis.drive(this.yaw,this.steer,gas,brake && !cruising,boost,dt,this.pitch,cruising && brake?.5:1)
+        if((gas || boost) && !brake && !this.airborne)turn+=clamp(this.play.guide(root.position,this.yaw)*6,-2.2,2.2)*(1-.7*Math.abs(steer))*dt
+        if((cruising || this.play.chugging && !brake) && !this.airborne && !this.play.down)turn+=this.peel(map,cell,steer,dt)
+        // Riding the slipstream of a wall.
+        this.slip=T.MathUtils.damp(this.slip,this.play.slip(root.position,this.yaw),6,dt)
+        if(this.slip>.05){
+          const push=2.6*this.slip*dt
+          this.chassis.velocity.x-=Math.sin(this.yaw)*push
+          this.chassis.velocity.z-=Math.cos(this.yaw)*push
+        }
+      }
+    }
+    if(feel && !grid){
+      const v=this.chassis.velocity
+      if(feel.drag)v.multiplyScalar(Math.exp(-feel.drag*dt))
+      if(feel.push){
+        v.x-=Math.sin(feel.push.yaw)*feel.push.force*dt
+        v.z-=Math.cos(feel.push.yaw)*feel.push.force*dt
+        this.juice.sparks(root.position)
+      }
+      if(feel.bounce)this.rebound(feel.bounce)
+    }
+    if(!grid && this.play.tug(root.position,this.drag)){
+      this.chassis.velocity.addScaledVector(this.drag,(robot?6:3)*dt)
+      this.juice.sparks(root.position)
+    }
+    const pulled=this.rope.update(dt,root.position,this.chassis.velocity,this.airborne?this.verticalSpeed:0)
+    if(pulled){
+      if(!this.airborne)this.landingY=this.anchor.y
+      this.airborne=true
+      this.edge=false
+      this.pendingDrop=undefined
+      this.verticalSpeed=pulled.vertical
+    }
+    // A built ramp has a spring under its lip.
+    const lip=!this.airborne && this.solids.size?this.solids.ramp(this.anchor.x,this.anchor.y,this.anchor.z):undefined
+    if(lip && lip.rise>.7 && lip.x*this.chassis.velocity.x+lip.z*this.chassis.velocity.z>.35){
+      this.landingY=this.anchor.y-lip.drop
+      this.airborne=true
+      this.pendingDrop=undefined
+      this.verticalSpeed=3
+      this.juice.jump(root.position,true)
+    }
+    if(feel?.launch && !this.airborne && !grid){
+      this.landingY=this.anchor.y
+      this.airborne=true
+      this.pendingDrop=undefined
+      this.verticalSpeed=3.6
+      this.scalded=feel.hot
+      this.juice.jump(root.position,true)
     }
     const dy=this.airborne?(this.verticalSpeed-gravity*dt/2)*dt:0
-    if(this.airborne)this.airControl(roll,flip,dt)
+    if(kind==='tank'){
+      const aim=this.target
+      if(aim){
+        const want=Math.atan2(root.position.x-aim.x,root.position.z-aim.z)-this.yaw
+        this.turret+=clamp(Math.atan2(Math.sin(want-this.turret),Math.cos(want-this.turret)),-4.5*dt,4.5*dt)
+      }
+      pivot.quaternion.copy(this.yawTurn.setFromAxisAngle(root.up,this.turret))
+    }else if(this.airborne)this.airControl(roll,flip,dt)
     else pivot.quaternion.slerp(this.delta.identity(),1-Math.exp(-18*dt))
     const q=pivot.quaternion
     // The nose or tail can touch down first during a flip.
-    const clearance=this.chassis.orient(q)
-    if(this.edge && map.size)this.limitEdgeSpeed()
+    const clearance=this.chassis.orient(kind==='tank'?this.delta.identity():q)
+    const exact=this.play.exact
+    if(this.edge && map.size && !exact)this.limitEdgeSpeed()
+    if(gliding){
+      // Below a parachute there has to be ground. Stay above what is known.
+      const v=this.chassis.velocity,s=v.length()
+      if(s>.05 && !surface(map,cell,this.anchor.x+.12*v.x/s,this.rideY,this.anchor.z+.12*v.z/s,.05,2.6))v.setScalar(0)
+      else if(dy<0)this.landingY=surface(map,cell,this.anchor.x,this.rideY,this.anchor.z,.05,2.6)?.y ?? this.landingY
+    }else if(!exact && map instanceof Ground && this.rope.phase!=='reel')this.explored.limit(map,this.anchor,this.yaw,this.chassis.velocity)
     this.chassis.move(this.anchor,this.yaw,turn,root.position.y,this.rideY+dy+clearance,dt,map)
     this.yaw+=turn
     const v=this.chassis.velocity
@@ -516,13 +1033,20 @@ export class TrailDrive {
     if(wheels.length)this.angle+=(Math.sin(this.yaw)*v.x+Math.cos(this.yaw)*v.z)*dt/tire
     if(this.airborne){
       this.verticalSpeed-=gravity*dt
+      if(gliding)this.verticalSpeed=Math.max(-sink,this.verticalSpeed)
       const probe=this.landingProbe.copy(this.anchor)
       probe.y=this.rideY
       let ground=dy<0?this.ground(probe,map,cell,-dy):undefined
       this.rideY+=dy
       if(ground && (ground.y<this.rideY || ground.y>probe.y+.025))ground=undefined
+      if(this.play.exact){
+        // What was there at the start of the fall may be gone by now.
+        const y=dy<0?this.below(probe,map,cell,.025):undefined
+        if(y!==undefined)this.landingY=y
+        ground=y!==undefined && this.rideY<=y?{y,pitch:0,roll:0}:undefined
+      }
       if(ground)this.edge=false
-      else if(dy<0 && this.rideY<=this.landingY){
+      else if(dy<0 && this.rideY<=this.landingY && !this.play.exact){
         const y=landingFloor(probe,map,cell)
         // If a landing patch disappears mid-flight, finish the arc at its
         // last known height. Keep the player and round in the same place.
@@ -534,6 +1058,7 @@ export class TrailDrive {
       // Keep the rolling scan focused on the launch surface until we fall below it.
       this.anchor.y=Math.min(this.anchor.y,this.rideY)
       if(ground && ground.y>=this.rideY){
+        this.juice.land(root.position,-this.verticalSpeed)
         this.airborne=false
         this.verticalSpeed=0
         this.rideY=this.anchor.y=ground.y
@@ -559,10 +1084,25 @@ export class TrailDrive {
     // Smooth suspension tilt without letting visible steering lag the chassis.
     const level=this.airborne || robot
     const pitch=level?0:this.pitch
-    const bank=level?0:this.roll
+    // A bike leans into its turn, the faster the more.
+    const lean=kind==='bike' && !this.airborne?clamp(this.chassis.yawRate*this.chassis.velocity.length()*.17,-.62,.62):0
+    const bank=(level?0:this.roll)+lean
     root.rotation.set(T.MathUtils.damp(root.rotation.x,pitch,16,dt),this.yaw,
       T.MathUtils.damp(root.rotation.z,bank,16,dt),'YXZ')
-    this.play.frame(time,root.position,this.anchor,map,cell,{velocity:v,boost,descending:dy<0})
+    this.boosted=boost
+    this.play.frame(time,root.position,this.anchor,map,cell,{velocity:v,boost,descending:dy<0,pivot:pivot.quaternion,airborne:this.airborne,yaw:this.yaw,
+      rope:this.rope.phase==='reel'?this.rope.hook:undefined,aim:this.target})
+    if(this.slip>.3 && !this.airborne && time>=this.nextDust){
+      this.nextDust=time+40
+      this.juice.sparks(root.position)
+    }else if(kind==='train' && time>=this.nextDust && v.length()>.12){
+      this.nextDust=time+170
+      this.juice.smoke(root.position,this.yaw)
+    }else if((crawler || kind==='bike') && !this.airborne && time>=this.nextDust && v.length()>(boost?.55:.68)){
+      this.nextDust=time+(boost?45:110)
+      this.juice.dust(root.position,this.yaw,boost)
+    }
+    this.advise(time,dt)
     this.car.animate(dt,v.length(),this.airborne,this.play.localGun)
     for(const hub of wheels){
       hub.rotation.y=hub.position.z<0?this.steer:0
@@ -577,10 +1117,16 @@ export class TrailDrive {
     }
   }
   private airControl(roll:number,flip:number,dt:number){
-    // Torque builds angular speed. Releasing allows the body to coast,
-    // and opposite input actively brakes it.
-    const {spin,spinAxis,delta}=this
+    // Torque builds angular speed, and opposite input actively brakes it.
+    // With the stick released the ride rights itself. Going by where it is
+    // about to be, letting go near halfway completes the flip.
+    const {spin,spinAxis,delta}=this,q=this.car.pivot.quaternion
     spinAxis.copy(spin)
+    if(!roll && !flip){
+      const s=Math.hypot(q.x,q.y,q.z),w=q.w-.05*(q.x*spin.x+q.y*spin.y+q.z*spin.z),way=w<0?-1:1
+      const back=s>1e-4?-way*Math.min(13.5,18*Math.atan2(s,q.w*way))/s:0
+      spin.lerp(this.level.set(q.x,q.y,q.z).multiplyScalar(back),1-Math.exp(-14*dt))
+    }
     spin.x+=flip*125*dt
     spin.z+=roll*125*dt
     spin.multiplyScalar(Math.exp(-1.5*dt)).clampLength(0,13.5)

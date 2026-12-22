@@ -2532,6 +2532,7 @@ function renderLobbyNetEstimate() {
         : '';
 }
 
+const TEAM_COLOR_NAMES = ['Red', 'Blue', 'Green', 'Yellow', 'Purple', 'Orange', 'Cyan', 'Pink']; // (as TEAM_PRESET_COLORS)
 function renderOnlineLobby() {
     renderLobbyNetEstimate();
     dedupeLobbyPlayers();
@@ -2541,7 +2542,7 @@ function renderOnlineLobby() {
     for (let lp of lobbyPlayers) {
         let isSelf = lp.peerId === myPeerId;
         let teamId = TEAM_PRESET_COLORS.indexOf(normalizeLobbyColor(lp.color));
-        let colorOpts = TEAM_PRESET_COLORS.map(c => `<option value="${c}" ${c === normalizeLobbyColor(lp.color) ? 'selected' : ''}>${c.toUpperCase()}</option>`).join('');
+        let colorOpts = TEAM_PRESET_COLORS.map(c => `<option value="${c}" ${c === normalizeLobbyColor(lp.color) ? 'selected' : ''}>${TEAM_COLOR_NAMES[TEAM_PRESET_COLORS.indexOf(c)] || c}</option>`).join('');
         let latencyLabel = getPeerLatencyLabel(lp.peerId);
         rows += `<div style="display:flex;align-items:center;gap:8px;border:1px solid #2b2b2b;background:#141414;padding:6px;border-radius:4px;">
                     <div style="width:14px;height:14px;border-radius:50%;background:${normalizeLobbyColor(lp.color)};border:1px solid #666"></div>

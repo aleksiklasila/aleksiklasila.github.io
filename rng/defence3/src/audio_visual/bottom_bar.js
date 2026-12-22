@@ -123,7 +123,7 @@ function _bbDefaultIds() {
 }
 // The grid: fixed cells, as many columns as fit the bar's width (never wider: no horizontal scroll bar); rows: as
 // many as fit its height when the player sized it, more (a vertical scroll bar) only when the things do not fit
-// in those; else as many as the layout takes. Each thing wants its saved cell (the player's, localStorage) or its
+// in those; else as many as the things and the cells they want take. Each thing wants its saved cell (the player's, localStorage) or its
 // default one (the default order, row by row in BB_DEFAULT_ROWS rows: the same at any bar size): there when that
 // cell is in the grid and free, else at the free cell nearest to it (the things that wanted higher rows first), so
 // they fill the room and stay about where the player put them. (bb.fitCols / fitRows: from a ResizeObserver on the
@@ -139,23 +139,22 @@ function _bbLayout() {
     const ids = _bbDefaultIds();
     for (const id of bb.things.keys()) if (!ids.includes(id)) ids.push(id);
     const n = ids.length, C = Math.max(1, bb.fitCols || 19), saved = bb.saved || {}, D = Math.ceil(n / BB_DEFAULT_ROWS);
-    // (Rows the things may take: those that fit the sized bar, or as many as the things need there; 0: no limit.)
-    const R = bb.fitRows > 0 ? Math.max(bb.fitRows, Math.ceil(n / C)) : 0;
     const want = ids.map((id, k) => { const p = saved[id]; return Array.isArray(p) && Number.isInteger(p[0]) && Number.isInteger(p[1]) && p[0] >= 0 && p[1] >= 0 && p[1] < 256 && p[0] < 4096 ? p : [k % D, Math.floor(k / D)]; });
+    // (Rows the things may take: those that fit the sized bar, else those of the cells wanted that are in the grid; as
+    // many as the things need at least. No more: at a narrow window those without a cell made row upon row of a few.)
+    const R = Math.max(bb.fitRows > 0 ? bb.fitRows : want.reduce((m, p) => p[0] < C ? Math.max(m, p[1] + 1) : m, 1), Math.ceil(n / C));
     bb.cols = C;
     bb.cell = new Map();
     const taken = new Set(), left = [];
     ids.forEach((id, k) => {
         const [c, r] = want[k], i = r * C + c;
-        if (c < C && (R === 0 || r < R) && !taken.has(i)) { taken.add(i); bb.cell.set(id, i); } else left.push(k);
+        if (c < C && r < R && !taken.has(i)) { taken.add(i); bb.cell.set(id, i); } else left.push(k);
     });
     left.sort((x, y) => want[x][1] - want[y][1] || want[x][0] - want[y][0] || x - y);
     for (const k of left) {
-        const c = Math.min(want[k][0], C - 1), r = R > 0 ? Math.min(want[k][1], R - 1) : want[k][1];
-        let rows = R;
-        if (rows === 0) { rows = Math.ceil(n / C) + 1; for (const i of taken) rows = Math.max(rows, Math.floor(i / C) + 2); }
+        const c = Math.min(want[k][0], C - 1), r = Math.min(want[k][1], R - 1);
         let best = -1, bd = Infinity;
-        for (let i = 0; i < rows * C; i++) {
+        for (let i = 0; i < R * C; i++) {
             if (taken.has(i)) continue;
             const dc = i % C - c, dr = Math.floor(i / C) - r, d = dc * dc + dr * dr;
             if (d < bd) { bd = d; best = i; }
@@ -404,7 +403,8 @@ function updateBottomBar(now, busy = false) {
     _bbRenderResearchLabel();
 
     // Never swap the DOM under a press: the press may still become a click or drag.
-    if (!bb.press) {
+    // (Nor with the touch interface: the bar is not shown.)
+    if (!bb.press && !(typeof mobileUiOn === 'function' && mobileUiOn())) {
         _bbRenderThings();
     }
     if (bb.menu) _bbRenderMenu();

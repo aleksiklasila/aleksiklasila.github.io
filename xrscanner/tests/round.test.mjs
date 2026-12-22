@@ -235,9 +235,11 @@ test('survival escalates, caps enemies, and discards stale placements on a track
   assert.equal(count(),1)
   frame(85000)
   frame(86000)
-  assert.equal(count(),3)
+  assert.equal(count(),2)
+  game.horde.wave=8
+  game.health=99
   for(let t=87000;t<105000;t+=1000)frame(t)
-  assert.ok(count()<=10 && count()>=5)
+  assert.ok(count()<=6 && count()>=4)
   game.resetTerrain()
   assert.equal(count(),0)
   frame(110000)

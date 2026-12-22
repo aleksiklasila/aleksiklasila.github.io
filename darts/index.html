@@ -3,7 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <title>Darts Scorer Pro</title>
+    <title>Darts</title>
+    <meta name="description" content="Score darts together, on one device or online.">
+    <meta property="og:title" content="Darts">
+    <meta property="og:description" content="Score darts together, on one device or online.">
+    <meta name="theme-color" content="#1c1c1e">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23222'/%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%23388e3c' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%23d32f2f'/%3E%3C/svg%3E">
     <style>
         :root {
             color-scheme: dark;
@@ -83,11 +88,10 @@
         button.icon-btn svg { width: 18px; height: 18px; fill: currentColor; }
 
         button.btn-new {
-            background: rgba(255, 82, 82, 0.14); color: #ff7b7b;
-            border: 1px solid rgba(255, 82, 82, 0.4);
+            background: var(--surface-2); color: #fff; border: 1px solid var(--border-color);
             height: 34px; padding: 0 12px; font-size: 0.82rem;
         }
-        button.btn-new:hover { background: rgba(255, 82, 82, 0.24); color: #fff; }
+        button.btn-new:hover { background: #303035; }
         button.danger { background: var(--danger); color: white; }
         button.secondary { background: var(--surface-2); color: var(--text-color); border: 1px solid var(--border-color); }
 
@@ -111,10 +115,6 @@
             cursor: pointer;
         }
         .current-score:active { transform: scale(0.95); color: #ccc; }
-
-        .projected-row { margin-top: 4px; font-size: 0.75rem; color: #888; display: flex; justify-content: center; gap: 4px; }
-        .next-score { color: var(--accent); font-weight: bold; }
-        .next-score.bust { color: var(--danger); text-decoration: line-through; }
 
         /* --- View Slider --- */
         #view-slider {
@@ -141,52 +141,11 @@
         }
 
         #dartboard-container {
-            width: min(90cqw, 420px, 100cqh); flex: 0 0 auto;
-            margin-bottom: clamp(0px, calc(100cqh - min(90cqw, 420px)), 140px); aspect-ratio: 1/1; position: relative;
+            width: min(96cqw, 680px, 100cqh); flex: 0 0 auto;
+            margin-bottom: clamp(0px, calc(100cqh - min(96cqw, 680px)), 110px); aspect-ratio: 1/1; position: relative;
             filter: drop-shadow(0px 10px 20px rgba(0,0,0,0.6));
         }
         svg { width: 100%; height: 100%; }
-
-        .view-footer { flex: 0 0 auto; width: 100%; height: 60px; pointer-events: none; }
-
-        /* --- View 2: Grid --- */
-        #grid-content-wrapper {
-            flex: 1; display: flex; flex-direction: column;
-            background: #121212; padding: 10px 10px 0 10px;
-            overflow: hidden;
-        }
-        #grid-tabs { display: flex; gap: 6px; margin-bottom: 10px; flex: 0 0 auto; }
-        .grid-tab {
-            flex: 1; background: var(--surface-2); padding: 10px; border-radius: 8px;
-            text-align: center; border: 1px solid var(--border-color); cursor: pointer; transition: 0.2s;
-        }
-        .grid-tab.active { background: var(--accent-dim); border-color: var(--accent); color: white; }
-        .grid-tab-label { font-size: 0.75rem; font-weight: bold; color: #aaa; display: block; margin-bottom: 2px;}
-        .grid-tab.active .grid-tab-label { color: rgba(255,255,255,0.85); }
-        .grid-tab-val { font-size: 1.1rem; font-weight: 800; color: white; }
-
-        #grid-body-container {
-            flex: 1; overflow-y: auto; background: #181818; border-radius: 8px; padding: 6px;
-            position: relative; touch-action: pan-y; -webkit-overflow-scrolling: touch;
-        }
-        .grid-page { display: none; padding-bottom: 10px; }
-        .grid-page.active { display: block; }
-        .grid-matrix { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
-        .g-btn {
-            padding: 12px 2px; text-align: center; background: #333; border-radius: 4px;
-            font-size: 0.8rem; font-weight: bold; color: #ddd; cursor: pointer;
-            border: 1px solid #444; user-select: none;
-            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-        }
-        .g-btn:active { background: #555; transform: scale(0.98); }
-        .g-single { background: #222; }
-        .g-double { background: #388e3c; color: white; border-color: #388e3c; }
-        .g-triple { background: #d32f2f; color: white; border-color: #d32f2f; }
-        .g-bull { grid-column: span 3; background: #d32f2f; color: white; margin-top: 5px; font-size: 0.9rem; }
-        .g-miss { grid-column: span 3; background: #333; color: #888; margin-top: 5px; font-size: 0.9rem; }
-
-        .grid-dim-text { color: #777; font-size: 0.75em; font-weight: 500; margin-left: 4px; }
-        .g-double .grid-dim-text, .g-triple .grid-dim-text { color: rgba(255,255,255,0.65); }
 
         /* --- Darts --- */
         .dart-obj {
@@ -236,22 +195,6 @@
         .btn-prev { width: 30%; background: var(--surface-2); color: #ccc; border: 1px solid var(--border-color); }
         .btn-next { flex: 1; background: var(--accent); color: #000; box-shadow: 0 4px 12px rgba(0, 230, 118, 0.25); }
         .action-btn.game-over { background: var(--gold); color: #000; box-shadow: none; }
-
-        /* --- Tutorials --- */
-        .tutorial-overlay {
-            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
-            pointer-events: none; z-index: 1500; display: none;
-            justify-content: center; align-items: center;
-        }
-        .tut-text {
-            position: absolute; text-align: center; color: white; font-weight: bold; font-size: 1.2rem;
-            text-shadow: 0 3px 6px black; white-space: nowrap; transform: translateY(-50px);
-        }
-        .hand-emoji { font-size: 3rem; filter: drop-shadow(0 5px 10px rgba(0,0,0,0.8)); }
-        #tut-drag .tut-wrapper { position: absolute; bottom: 120px; right: 60px; animation: dragToBoard 2s infinite ease-in-out; opacity: 0; }
-        @keyframes dragToBoard { 0% { transform: translate(0, 0); opacity: 0; } 20% { opacity: 1; } 60% { transform: translate(-150px, -250px); opacity: 1; } 80% { opacity: 0; } 100% { opacity: 0; } }
-        #tut-swipe .tut-wrapper { position: absolute; top: 50%; right: 20%; animation: swipeLeft 2s infinite ease-in-out; opacity: 0; }
-        @keyframes swipeLeft { 0% { right: 10%; opacity: 0; transform: rotate(10deg); } 20% { opacity: 1; } 60% { right: 80%; opacity: 1; transform: rotate(-10deg); } 80% { opacity: 0; } 100% { opacity: 0; } }
 
         /* --- Modals (Mobile-first sheets & Desktop dialogs) --- */
         .modal-overlay {
@@ -315,24 +258,6 @@
             outline: none; border-color: var(--accent);
         }
         .add-player-row button { padding: 0 16px; white-space: nowrap; background: var(--surface-2); color: white; border: 1px solid var(--border-color); }
-
-        .quick-add-container {
-            display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 14px;
-            max-height: 110px; overflow-y: auto; touch-action: pan-y;
-        }
-        .quick-add-chip {
-            background: var(--surface-2); border: 1px solid var(--border-color); color: #ddd;
-            padding: 6px 10px; border-radius: 20px; font-size: 0.84rem;
-            cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-weight: 600;
-            transition: all 0.15s;
-        }
-        .quick-add-chip.selected {
-            background: rgba(0, 230, 118, 0.16); border-color: var(--accent); color: var(--accent);
-        }
-        .chip-del {
-            font-weight: bold; color: #777; padding: 0 3px; font-size: 1rem; line-height: 1;
-        }
-        .chip-del:hover { color: var(--danger); }
 
         .tag-container { display: flex; flex-wrap: wrap; margin-bottom: 14px; gap: 7px; min-height: 36px; }
         .player-tag {
@@ -425,26 +350,12 @@
         .hist-sub-line { font-size: 0.8rem; color: var(--text-muted); margin-top: 3px; line-height: 1.35; }
 
         /* Checkout & Mode Sub-indicators */
-        .checkout-hint {
-            margin-top: 2px; font-size: 0.68rem; font-weight: 700; color: var(--gold);
-            background: rgba(255, 215, 0, 0.1); border: 1px solid rgba(255, 215, 0, 0.25);
-            padding: 1px 6px; border-radius: 6px; white-space: nowrap; max-width: 100%;
-            overflow: hidden; text-overflow: ellipsis;
-        }
-        .mode-sub-badge {
-            font-size: 0.68rem; color: var(--text-muted); margin-top: 2px; font-weight: 600;
-        }
         .mode-pills-row { display: flex; gap: 6px; margin-bottom: 12px; }
         .mode-pill {
             flex: 1; background: var(--surface-2); color: var(--text-muted); border: 1px solid var(--border-color);
             padding: 9px 6px; border-radius: 10px; font-size: 0.84rem; font-weight: 700; text-align: center;
         }
         .mode-pill.active { background: rgba(0, 230, 118, 0.16); border-color: var(--accent); color: var(--accent); }
-        .mode-desc-box {
-            background: #141416; border: 1px solid var(--border-color); border-radius: 10px;
-            padding: 10px 12px; font-size: 0.82rem; color: var(--text-muted); margin-bottom: 14px; line-height: 1.4;
-        }
-
         /* Sub-view header (Game Detail / Player Profile) */
         .subview-bar {
             display: flex; align-items: center; justify-content: space-between; gap: 8px;
@@ -624,13 +535,12 @@
 
         /* Cricket marks */
         #scoreboard.cricket { flex-basis: 136px; }
-        .cricket-marks { display: grid; grid-template-columns: repeat(7, 1fr); gap: 1px; width: 100%; max-width: 190px; margin-top: 4px; }
+        #scoreboard.cricket .player-column { min-width: 148px; }
+        .cricket-marks { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; width: 100%; max-width: 190px; margin-top: 4px; }
         .cm-cell { display: flex; flex-direction: column; align-items: center; line-height: 1.15; font-size: 0.6rem; color: #888; }
         .cm-cell b { font-size: 0.82rem; color: #fff; min-height: 1em; }
         .cm-cell.closed b { color: var(--accent); }
         .cm-cell.dead { opacity: 0.3; }
-        .g-btn.g-dim { opacity: 0.32; }
-        .g-btn.g-target { box-shadow: inset 0 0 0 2px var(--gold); }
         .mode-pills-row.wrap { flex-wrap: wrap; }
         .mode-pills-row.wrap .mode-pill { flex: 1 1 28%; }
 
@@ -642,6 +552,7 @@
         .heatmap-scale-bar.diff { background: linear-gradient(90deg, #2f8fff 0%, #24242b 50%, #ff3d57 100%); }
         .data-tools { display: flex; gap: 8px; margin-top: 14px; }
         .data-tools button { flex: 1; }
+        .data-tools .delete { color: #ff8080; }
 
         /* Scorecard */
         .scorecard { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
@@ -671,18 +582,166 @@
         .dialog-actions button { flex: 1; padding: 11px; }
 
 
+        /* --- Scores and the running turn --- */
+        .player-name { display: flex; align-items: center; justify-content: center; gap: 5px; }
+        .turn-hint { font-size: 0.74rem; font-weight: 800; color: #ccc; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; margin-top: 3px; }
+        .turn-hint:empty { display: none; }
+        .turn-hint.win { color: var(--gold); }
+        .turn-hint.bust { color: var(--danger); }
+        .stat-line { font-size: 0.7rem; color: var(--text-muted); margin-top: 3px; font-weight: 600; white-space: nowrap; }
+        .stat-line:empty { display: none; }
+        .stat-line { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 7px; }
+        .player-column.out { opacity: 0.4; }
+        .name-text { overflow: hidden; text-overflow: ellipsis; }
+        .player-name .net-dot:not(.remote):not(.offline) { display: none; }
+        .wins {
+            flex: 0 0 auto; min-width: 17px; padding: 0 5px; border-radius: 9px; line-height: 17px; text-align: center;
+            background: var(--gold); color: #000; font-size: 0.7rem; font-weight: 800;
+        }
+
+        #turn-bar { flex: 0 0 auto; display: flex; gap: 6px; padding: 8px; background: #121212; }
+        .turn-slot, .turn-total {
+            flex: 1; min-width: 0; height: 40px; border-radius: 9px; font-weight: 800; font-size: 1.05rem;
+            display: flex; align-items: center; justify-content: center; padding: 0 4px;
+        }
+        .turn-slot { background: #19191b; color: #55555c; border: 1px solid var(--border-color); cursor: default; }
+        .turn-slot.filled { background: var(--surface-2); color: #fff; cursor: pointer; }
+        .turn-slot.active { border-color: var(--accent); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+        .turn-total { flex: 1.25; gap: 7px; color: #fff; white-space: nowrap; }
+        .turn-total span { font-size: 0.72rem; font-weight: 700; color: var(--text-muted); }
+
+        #board-hint {
+            position: absolute; left: 14px; bottom: 14px; display: none; pointer-events: none;
+            font-size: 0.88rem; line-height: 1.4; color: #ddd; z-index: 400;
+            background: rgba(24, 24, 27, 0.88); padding: 7px 12px; border-radius: 9px;
+        }
+
+        /* --- Grid: every field on one screen --- */
+        #grid-content-wrapper { flex: 1; min-height: 0; padding: 0 8px 8px; container-type: size; }
+        #grid-body-container { height: 100%; display: flex; flex-direction: column; gap: 5px; }
+        .g-rows {
+            flex: 10 1 0; min-height: 0; display: grid; grid-auto-flow: column; gap: 5px 12px;
+            grid-template-rows: repeat(10, minmax(0, 1fr)); grid-auto-columns: minmax(0, 1fr);
+        }
+        .g-row, .g-extra { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; min-height: 0; }
+        .g-extra { flex: 1 1 0; }
+        .g-btn {
+            padding: 0; min-width: 0; border-radius: 7px; font-size: 0.98rem; font-weight: 800; color: #eee;
+            background: #2a2a2e; touch-action: manipulation; max-height: 64px; height: 100%;
+        }
+        .g-btn:active { filter: brightness(1.35); }
+        .g-double { background: #23692a; }
+        .g-triple { background: #a82727; }
+        .g-miss { color: #aaa; }
+        .g-btn.g-dim { opacity: 0.28; }
+        .g-btn.g-target { box-shadow: inset 0 0 0 2px var(--gold); }
+        /* Low and wide: four blocks of five instead of two of ten */
+        @container (max-height: 380px) and (min-width: 440px) {
+            .g-rows { grid-template-rows: repeat(5, minmax(0, 1fr)); flex-grow: 5; gap: 4px 9px; }
+            .g-btn { font-size: 0.86rem; }
+        }
+
+        #dartboard-container { touch-action: none; cursor: crosshair; }
+        .dart-obj svg { pointer-events: none; }
+        .dart-obj.on-board { pointer-events: none; }
+        .adjustable .dart-obj.on-board { pointer-events: auto; }
+        .dart-obj.missed { opacity: 0.35; }
+        .dart-obj.dragging { z-index: 9999 !important; cursor: grabbing; }
+        .dart-badge:empty { display: none; }
+        #magnifier.right { left: auto; right: 20px; }
+
+        .action-btn { min-width: 0; white-space: nowrap; overflow: hidden; }
+        .btn-next { display: block; text-overflow: ellipsis; text-align: center; }
+        .btn-next.early { background: var(--accent-dim); box-shadow: none; }
+        .btn-next:disabled { background: var(--surface-2); color: var(--text-muted); box-shadow: none; opacity: 1; }
+        .btn-next.nudge { animation: nudge 0.35s ease-out; }
+        @keyframes nudge { 30% { transform: scale(1.04); filter: brightness(1.3); } }
+
+        #toast {
+            position: fixed; left: 50%; top: calc(8px + env(safe-area-inset-top)); z-index: 4000;
+            transform: translate(-50%, -12px); opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s;
+            background: #2f2f35; color: #fff; border: 1px solid #4a4a52; border-radius: 10px; padding: 10px 16px;
+            font-size: 0.9rem; font-weight: 600; width: max-content; max-width: calc(100vw - 32px); text-align: center;
+        }
+        #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+        /* --- Setup --- */
+        .setup-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; min-height: 36px; }
+        .setup-head h2 { margin: 0; font-size: 1.2rem; }
+        #btn-resume-setup { padding: 8px 12px; }
+        .section-label { text-transform: none; letter-spacing: 0; font-size: 0.86rem; }
+        .section-label strong { color: #fff; font-size: 0.95rem; }
+        button.mini { padding: 4px 9px; font-size: 0.76rem; background: transparent; color: var(--text-muted); border: 1px solid var(--border-color); }
+        .list-empty { color: var(--text-muted); font-size: 0.88rem; padding: 7px 0; }
+        .tag-container { margin-bottom: 10px; }
+        .player-tag { font-size: 0.92rem; padding: 7px 11px; }
+        .player-tag.offline { opacity: 0.55; }
+        .add-player-row { margin-bottom: 10px; }
+        .add-player-row input { font-size: 1rem; }
+        .quick-add-container {
+            display: flex; flex-wrap: wrap; gap: 7px; max-height: 118px; overflow-y: auto; touch-action: pan-y; margin-bottom: 14px;
+        }
+        .quick-add-container:empty { display: none; }
+        .quick-add-chip {
+            background: transparent; border: 1px solid var(--border-color); color: #ccc; padding: 6px 10px; border-radius: 20px;
+            font-size: 0.86rem; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-weight: 600;
+        }
+        .quick-add-chip:hover { border-color: #5a5a62; color: #fff; }
+        .chip-del { color: #777; padding: 0 3px; font-size: 1rem; line-height: 1; }
+        .tag-remove, .chip-del { padding: 9px 7px !important; margin: -9px -5px; } /* easier to hit with a finger */
+        .chip-del:hover { color: var(--danger); }
+        .mode-desc { margin: 0 0 12px; font-size: 0.84rem; line-height: 1.45; color: var(--text-muted); }
+        .mode-desc strong { color: #ccc; }
+        #btn-start-game { width: 100%; padding: 14px; font-size: 1.02rem; }
+        .setup-actions { margin-top: 4px; }
+        #setup-modal:not(.guest) .guest-only, #setup-modal.guest .host-only { display: none; }
+
+        /* --- Online --- */
+        .net-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--blue); flex: 0 0 auto; display: inline-block; }
+        .net-dot.offline { background: #ff9100; animation: blink 1.4s infinite; }
+        @keyframes blink { 50% { opacity: 0.3; } }
+        #room-pill { gap: 6px; padding: 0 9px; font-size: 0.8rem; letter-spacing: 0.5px; }
+        @media (max-width: 480px) { body.online h1 { display: none; } }
+        .invite-btn {
+            width: 100%; background: rgba(64, 196, 255, 0.08); border: 1px solid rgba(64, 196, 255, 0.35); color: #fff;
+            padding: 11px 13px; margin-bottom: 16px; text-align: left; display: flex; flex-direction: column; gap: 2px;
+        }
+        .invite-btn strong { color: var(--blue); font-size: 0.95rem; }
+        .invite-btn span { font-weight: 500; font-size: 0.82rem; color: var(--text-muted); }
+        .room-card { background: rgba(64, 196, 255, 0.08); border: 1px solid rgba(64, 196, 255, 0.35); border-radius: 10px; padding: 11px 13px; margin-bottom: 16px; }
+        .room-line { display: flex; align-items: center; gap: 8px; }
+        .room-status { font-size: 0.88rem; font-weight: 600; flex: 1; min-width: 0; }
+        .room-code { font-weight: 800; font-size: 1.1rem; letter-spacing: 2px; user-select: text; }
+        .room-actions { display: flex; gap: 8px; margin: 11px 0 0; }
+        .room-actions button { flex: 1; padding: 10px; }
+        .room-content { max-width: 380px; }
+        #room-body { overflow-y: auto; touch-action: pan-y; }
+        #room-body .detail-standings { margin: 16px 0; }
+        .room-row-actions { display: flex; gap: 6px; white-space: nowrap; }
+        .room-note { font-size: 0.85rem; color: var(--text-muted); margin-bottom: 14px; }
+        .room-leave { width: 100%; padding: 11px; }
+
+        /* Big screens: board and grid side by side */
+        @media (min-width: 900px) and (min-height: 620px) {
+            header .view-toggle { display: none; }
+            #view-slider { overflow: hidden; }
+            #view-slider .view-section { flex: 1 1 50%; width: 50%; }
+            #section-grid { justify-content: center; }
+            #grid-content-wrapper { max-width: 640px; max-height: 720px; padding: 12px 24px 20px; }
+            #turn-bar, #footer-fixed { padding-left: max(14px, calc(50% - 480px)); padding-right: max(14px, calc(50% - 480px)); }
+        }
+
         /* Wide windows: nothing needs to be reserved under the board */
         @media (orientation: landscape) {
             #board-content-wrapper { padding: 4px; justify-content: center; }
             #dartboard-container { width: min(84cqw, 100cqh); margin-bottom: 0; }
-            .view-footer { display: none; }
         }
 
         /* Short wide windows and phones on their side: players and buttons left, board right */
         @media (max-height: 700px) and (min-width: 560px) and (orientation: landscape) {
             body {
                 display: grid; grid-template-columns: minmax(190px, 30%) minmax(0, 1fr);
-                grid-template-rows: auto minmax(0, 1fr) auto;
+                grid-template-rows: auto minmax(0, 1fr) auto auto;
             }
             header { grid-column: 1 / -1; min-height: 40px; padding-top: max(3px, env(safe-area-inset-top)); padding-bottom: 3px; }
             #scoreboard, #scoreboard.cricket {
@@ -690,9 +749,10 @@
                 touch-action: pan-y; padding: 6px; gap: 6px; border-bottom: none; min-height: 0;
             }
             .player-column { flex: 0 0 auto; }
-            #footer-fixed { grid-column: 1; grid-row: 3; padding: 6px; gap: 6px; }
-            .action-btn { padding: 10px; }
-            #view-slider { grid-column: 2; grid-row: 2 / 4; min-height: 0; }
+            #turn-bar { grid-column: 1; grid-row: 3; padding: 6px 6px 0; gap: 4px; }
+            #footer-fixed { grid-column: 1; grid-row: 4; padding: 6px; gap: 6px; }
+            .action-btn { padding: 10px; font-size: 0.92rem; }
+            #view-slider { grid-column: 2; grid-row: 2 / 5; min-height: 0; }
             #board-content-wrapper { padding: 4px; }
             #setup-modal .modal-content { max-width: 620px; max-height: 96dvh; padding: 12px 16px; }
             #setup-modal .setup-scroll { flex: 1; min-height: 0; }
@@ -706,33 +766,28 @@
 
 <div id="setup-modal" class="modal-overlay" style="display:flex;">
     <div class="modal-content">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-            <h2 id="modal-title" style="margin:0; font-size:1.15rem;">New Game</h2>
-            <button type="button" id="btn-resume-setup" class="secondary" onclick="cancelSetupModal()" style="display:none; padding:6px 10px; font-size:0.8rem;">Resume Current</button>
+        <div class="setup-head">
+            <h2 id="modal-title">New game</h2>
+            <button type="button" id="btn-resume-setup" class="secondary" onclick="cancelSetupModal()" style="display:none;">Resume</button>
         </div>
 
         <div class="setup-scroll">
             <div class="section-label">
-                <span>Quick Pick Players</span>
-                <span style="font-weight:500; text-transform:none;">Tap to toggle</span>
-            </div>
-            <div class="quick-add-container" id="quick-add-area"></div>
-
-            <div class="add-player-row">
-                <input type="text" id="new-player-input" placeholder="New player name..." maxlength="12">
-                <button type="button" onclick="addPlayer()">+ Add</button>
-            </div>
-
-            <div class="section-label">
-                <span>Playing Order</span>
-                <span style="display:inline-flex; gap:8px; align-items:center;">
-                    <button type="button" class="secondary" style="padding:3px 8px; font-size:0.72rem;" onclick="shuffleSetupPlayers()">Shuffle</button>
-                    <span id="player-count-hint" style="font-weight:500; text-transform:none;">0 selected</span>
-                </span>
+                <span>Players</span>
+                <button type="button" id="btn-shuffle" class="mini" onclick="shuffleSetupPlayers()">Shuffle order</button>
             </div>
             <div class="tag-container" id="player-list-display"></div>
+            <div class="add-player-row">
+                <input type="text" id="new-player-input" placeholder="Player name" maxlength="12" autocomplete="off" enterkeyhint="done">
+                <button type="button" onclick="addPlayer()">Add</button>
+            </div>
+            <div class="quick-add-container" id="quick-add-area"></div>
+            <div id="room-box"></div>
+            <div id="claim-box"></div>
+            <div class="guest-only section-label"><span>Next game</span><strong id="guest-mode"></strong></div>
 
-            <div class="section-label"><span>Game Mode</span></div>
+            <div class="host-only">
+            <div class="section-label"><span>Game</span></div>
             <div class="mode-pills-row wrap">
                 <button type="button" class="mode-pill active" data-mode="x01" onclick="selectGameMode('x01'); showModeOptions()">X01</button>
                 <button type="button" class="mode-pill" data-mode="countup" onclick="selectGameMode('countup'); showModeOptions()">Count-Up</button>
@@ -742,28 +797,24 @@
             </div>
 
             <div id="setup-opts-x01">
-                <div class="mode-desc-box">
-                    Count down from the starting score to exactly <strong>zero</strong>. <strong>Double Out</strong>: the last dart must be a double or the bull (50). <strong>Straight Out</strong>: any dart can finish. Going below zero (or to 1 with Double Out) is a <strong>bust</strong> and the turn doesn't count.
-                </div>
-                <div class="section-label"><span>Starting Score</span></div>
+                <p class="mode-desc">Count down to exactly zero. <span id="x01-out-text"></span> Going past it is a bust.</p>
+                <div class="section-label"><span>Starting score</span></div>
                 <div class="score-pills-row" style="margin-bottom:10px;">
                     <button type="button" class="score-pill" data-score="301" onclick="selectStartScore(301)">301</button>
                     <button type="button" class="score-pill active" data-score="501" onclick="selectStartScore(501)">501</button>
                     <button type="button" class="score-pill" data-score="701" onclick="selectStartScore(701)">701</button>
                     <select id="start-score-select" class="score-select-inline" onchange="selectStartScore(this.value)" aria-label="Custom starting score">
+                        <option value="" hidden>Other</option>
                         <option value="101">101</option>
                         <option value="201">201</option>
-                        <option value="301">301</option>
                         <option value="401">401</option>
-                        <option value="501" selected>501</option>
                         <option value="601">601</option>
-                        <option value="701">701</option>
                         <option value="801">801</option>
                         <option value="901">901</option>
                         <option value="1001">1001</option>
                     </select>
                 </div>
-                <div class="section-label"><span>Finish Rule</span></div>
+                <div class="section-label"><span>Finish</span></div>
                 <div class="mode-pills-row">
                     <button type="button" class="mode-pill active" data-checkout="double" onclick="selectCheckoutRule('double')">Double Out</button>
                     <button type="button" class="mode-pill" data-checkout="straight" onclick="selectCheckoutRule('straight')">Straight Out</button>
@@ -771,10 +822,8 @@
             </div>
 
             <div id="setup-opts-countup" style="display:none;">
-                <div class="mode-desc-box">
-                    Every dart adds to your total. After the chosen number of rounds (three darts each), the <strong>highest score</strong> wins.
-                </div>
-                <div class="section-label"><span>Rounds (High Score)</span></div>
+                <p class="mode-desc">Every dart adds to your total. After the chosen number of rounds (three darts each), the <strong>highest score</strong> wins.</p>
+                <div class="section-label"><span>Rounds</span></div>
                 <div class="score-pills-row">
                     <button type="button" class="score-pill round-pill" data-rounds="5" onclick="selectCountupRounds(5)">5 Rds</button>
                     <button type="button" class="score-pill round-pill active" data-rounds="8" onclick="selectCountupRounds(8)">8 Rds</button>
@@ -784,37 +833,45 @@
             </div>
 
             <div id="setup-opts-cricket" style="display:none;">
-                <div class="mode-desc-box">
-                    Close <strong>15–20 and Bull</strong> with three marks each (double = 2, triple = 3). Extra hits score points while an opponent is still open. Close all and lead on points to win.
-                </div>
+                <p class="mode-desc">Close <strong>15–20 and Bull</strong> with three marks each (double = 2, triple = 3). Extra hits score points while an opponent is still open. Close all and lead on points to win.</p>
             </div>
 
             <div id="setup-opts-shanghai" style="display:none;">
-                <div class="mode-desc-box">
-                    Seven rounds: in round <strong>N</strong> only number <strong>N</strong> scores. Highest total wins. Hit single, double and triple in one turn (<strong>Shanghai</strong>) to win instantly.
-                </div>
+                <p class="mode-desc">Seven rounds: in round <strong>N</strong> only number <strong>N</strong> scores. Highest total wins. Hit single, double and triple in one turn (<strong>Shanghai</strong>) to win instantly.</p>
             </div>
 
             <div id="setup-opts-clock" style="display:none;">
-                <div class="mode-desc-box">
-                    Hit numbers <strong>1 → 20 → Bull</strong> in order. Any ring (single, double, triple) advances the target; 25 or 50 finishes Bull.
-                </div>
+                <p class="mode-desc">Hit numbers <strong>1 → 20 → Bull</strong> in order. Any ring (single, double, triple) advances the target; 25 or 50 finishes Bull.</p>
+            </div>
             </div>
         </div>
 
         <div class="setup-actions">
-            <button type="button" id="btn-start-game" onclick="startGame()" style="width:100%; padding: 13px; font-size:1rem;">Start Game</button>
+            <button type="button" id="btn-start-game" onclick="setupPrimary()">Start game</button>
             <div class="setup-secondary-row">
-                <button type="button" class="secondary" onclick="openHistoryFromSetup()">History, Compare &amp; Stats</button>
+                <button type="button" class="secondary" onclick="openHistoryFromSetup()">History &amp; stats</button>
+                <button type="button" class="secondary" id="setup-extra-btn" onclick="Online.setupExtra()">Join a room</button>
             </div>
         </div>
     </div>
 </div>
 
+<div id="room-modal" class="modal-overlay" onclick="handleBackdropClose(event, 'room-modal', Online.toggleRoom)">
+    <div class="modal-content room-content">
+        <div class="setup-head">
+            <h2 id="room-title">Room</h2>
+            <button type="button" class="modal-close-btn" onclick="Online.toggleRoom()" aria-label="Close">&times;</button>
+        </div>
+        <div id="room-body"></div>
+    </div>
+</div>
+
+<div id="toast" role="status"></div>
+
 <div id="graph-modal" class="modal-overlay sheet-mobile" onclick="handleBackdropClose(event, 'graph-modal', toggleGraph)">
     <div class="modal-content modal-wide">
         <div class="modal-header">
-            <h3>Game Stats</h3>
+            <h3>Stats</h3>
             <div class="view-toggle" style="margin-left:auto; margin-right:8px;">
                 <button type="button" class="view-toggle-btn active" id="gm-tab-timeline" onclick="switchGraphModalView('timeline')">Timeline</button>
                 <button type="button" class="view-toggle-btn" id="gm-tab-heatmap" onclick="switchGraphModalView('heatmap')">Heatmap</button>
@@ -874,10 +931,13 @@
         </div>
     </div>
     <div class="header-controls">
+        <button type="button" id="room-pill" class="icon-btn" onclick="Online.toggleRoom()" style="display:none;" title="Room" aria-label="Room">
+            <span class="net-dot"></span><span id="room-pill-code"></span>
+        </button>
         <button type="button" onclick="toggleHistory()" class="icon-btn" title="History &amp; Stats" aria-label="History and Stats">
             <svg viewBox="0 0 24 24"><path d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/></svg>
         </button>
-        <button type="button" onclick="toggleGraph()" class="icon-btn" title="Timeline" aria-label="Timeline">
+        <button type="button" onclick="toggleGraph()" class="icon-btn" title="This game" aria-label="Stats of this game">
             <svg viewBox="0 0 24 24"><path d="M16 6l2.29 2.29-4.88 4.88-4-4L2 16.59 3.41 18l6-6 4 4 6.3-6.29L22 12V6z"/></svg>
         </button>
         <button type="button" onclick="retryGame()" class="btn-new" id="btn-retry">New</button>
@@ -885,6 +945,13 @@
 </header>
 
 <div id="scoreboard"></div>
+
+<div id="turn-bar">
+    <button type="button" class="turn-slot" id="slot-0" onclick="selectSlot(0)" title="Tap to correct">1</button>
+    <button type="button" class="turn-slot" id="slot-1" onclick="selectSlot(1)" title="Tap to correct">2</button>
+    <button type="button" class="turn-slot" id="slot-2" onclick="selectSlot(2)" title="Tap to correct">3</button>
+    <div class="turn-total"><span id="turn-label">Turn</span><strong id="turn-total">0</strong></div>
+</div>
 
 <div id="view-slider">
     
@@ -896,31 +963,12 @@
             </div>
             <div id="dartboard-container"></div>
          
-            <div id="tut-drag" class="tutorial-overlay">
-                <div class="tut-wrapper">
-                    <div class="tut-text">Drag to Throw</div>
-                    <div class="hand-emoji">👆</div>
-                </div>
-            </div>
-            <div id="tut-swipe" class="tutorial-overlay">
-                <div class="tut-wrapper">
-                    <div class="tut-text">Swipe for Grid</div>
-                    <div class="hand-emoji">👆</div>
-                </div>
-            </div>
         </div>
-        
-        <div class="view-footer">
-        </div>
+        <div id="board-hint">Tap where the dart landed.<br>Outside the rings is a miss.</div>
     </div>
 
     <div class="view-section" id="section-grid">
         <div id="grid-content-wrapper">
-            <div id="grid-tabs">
-                <div class="grid-tab active" onclick="switchGridTab(0)" id="tab-0"><span class="grid-tab-label">1st</span><span class="grid-tab-val" id="grid-val-0">0</span></div>
-                <div class="grid-tab" onclick="switchGridTab(1)" id="tab-1"><span class="grid-tab-label">2nd</span><span class="grid-tab-val" id="grid-val-1">0</span></div>
-                <div class="grid-tab" onclick="switchGridTab(2)" id="tab-2"><span class="grid-tab-label">3rd</span><span class="grid-tab-val" id="grid-val-2">0</span></div>
-            </div>
             <div id="grid-body-container"></div>
         </div>
     </div>
@@ -928,17 +976,13 @@
 </div>
 
 <div id="footer-fixed">
-    <button onclick="manualPrev()" class="action-btn btn-prev" id="btn-prev">Prev</button>
+    <button onclick="manualPrev()" class="action-btn btn-prev" id="btn-prev">Undo</button>
     <button onclick="manualNext()" class="action-btn btn-next" id="btn-next">Next</button>
 </div>
 
+<script src="online.js?v=3"></script>
 <script>
-    const i18n = {
-        en: { next: "Rem: ", bust: "BUST", win: "Wins!", confirm: "End current game?", miss: "Miss", retry: "New", gameOver: "GAME OVER" },
-        fi: { next: "Jäljellä: ", bust: "YLILYÖNTI", win: "Voitti!", confirm: "Lopeta peli?", miss: "Ohi", retry: "Uusi", gameOver: "PELI OHI" }
-    };
-    const userLang = navigator.language.startsWith('fi') ? 'fi' : 'en';
-    const txt = i18n[userLang];
+    const txt = { bust: 'BUST', win: 'Wins!' };
 
     // -- State --
     let players = [];
@@ -948,10 +992,14 @@
     let gameMode = 'x01'; // 'x01' | 'countup' | 'clock'
     let checkoutRule = 'double'; // 'double' | 'straight'
     let maxRounds = 8; // for 'countup'
+    // {val, mult, missed, x?, y?}: x and y are where on the board it landed (board units)
     let dartState = [ {val:0, mult:1, missed:false}, {val:0, mult:1, missed:false}, {val:0, mult:1, missed:false} ];
     let currentGameId = Date.now();
     let knownPlayers = [];
     let undoStack = []; // one entry per committed turn of the current game
+    let series = {}; // player name -> games won so far in this run of rematches
+    let gameRev = 0; // changes with every committed step, so late messages can be told apart
+    let selectedSlot = null; // a dart of this turn picked for correction
     let statsMode = 'all'; // game mode the Players/Compare stats are limited to
     let compareViewMode = 'table'; // 'table' | 'bars'
     let compareHeatmapDiff = false;
@@ -984,11 +1032,6 @@
     let liveHeatmapPlayer = 'ALL';
     let playerTrendMetric = 'darts'; // 'darts' | 'avg'
     let activeDialogConfirm = null;
-
-    // Tutorial Logic
-    let tutorialInterval = null;
-    let tutorialsActive = false;
-    let currentGridTab = 0;
 
     const boardNumbers = [20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5];
     const playerColors = ["#00e676", "#40c4ff", "#ff4081", "#ff9100", "#e040fb", "#00bcd4", "#ffeb3b", "#ff5252"];
@@ -1082,6 +1125,7 @@
 
     // --- PERSISTENCE ---
     let storageWarned = false;
+    let historySavedAt = '';
     function store(key, value) {
         try {
             localStorage.setItem(key, value);
@@ -1102,7 +1146,7 @@
         if(players.length === 0) return;
         const state = {
             players, currentPlayerIndex, gameActive, startScoreVal,
-            gameMode, checkoutRule, maxRounds, dartState, currentGameId, undoStack
+            gameMode, checkoutRule, maxRounds, dartState, currentGameId, undoStack, gameRev, series
         };
         store('darts_pro_save', JSON.stringify(state));
 
@@ -1117,9 +1161,15 @@
                 gameHistory[idx].checkoutRule = checkoutRule;
                 gameHistory[idx].maxRounds = maxRounds;
                 gameHistory[idx].finished = anyWon;
-                store('darts_pro_history_games', JSON.stringify(gameHistory));
+                // The history can be big: write it once a turn, not for every dart.
+                const step = `${currentGameId}:${gameRev}`;
+                if(step !== historySavedAt) {
+                    historySavedAt = step;
+                    store('darts_pro_history_games', JSON.stringify(gameHistory));
+                }
             }
         }
+        Online.sync();
     }
 
     function loadGame() {
@@ -1165,40 +1215,17 @@
 
         currentGameId = s.currentGameId || Date.now();
         undoStack = Array.isArray(s.undoStack) ? s.undoStack : [];
+        gameRev = s.gameRev || gameRev + 1;
+        series = s.series || {};
         gameActive = !isGameOver(gameMode, players);
-
-        document.getElementById('setup-modal').style.display = 'none';
-        document.body.classList.remove('modal-open');
-
-        updateNextButton();
-        updateGridHints();
-        renderScoreboard();
-
-        setTimeout(showDartState, 50);
-
-        updateGameState();
-    }
-
-    function showDartState() {
-        resetDartsPosition();
-        let thrownCount = 0;
-        dartState.forEach((d, i) => {
-            if(d.val !== 0 || d.missed) {
-                thrownCount++;
-                updateDartVisuals(i, d.val, d.mult);
-                if(!d.missed) moveDartToBoardLocation(i, d.val, d.mult);
-            } else {
-                document.getElementById(`grid-val-${i}`).innerText = '0';
-            }
-        });
-        switchGridTab(Math.min(2, thrownCount));
+        showGame();
     }
 
     function isGameOver(mode, list) {
         if(!list || !list.length) return false;
-        if(mode === 'cricket') return list.some(p => p.finished);
+        if(mode === 'cricket' && list.some(p => p.finished)) return true;
         if(mode === 'shanghai' && list.some(p => p.shanghai)) return true;
-        return list.every(p => p.finished);
+        return list.every(p => p.finished || p.out);
     }
 
     // A game has a meaningful winner (points modes need everyone to have played out).
@@ -1208,16 +1235,10 @@
         return g.players.some(p => p.finished);
     }
 
-    function updateNextButton() {
-        const btn = document.getElementById('btn-next');
-        btn.classList.toggle('game-over', !gameActive);
-        btn.innerText = gameActive ? "Next" : "Rematch ↻";
-    }
-
-    function recordGameStart() {
+    function recordGameStart(date = new Date().toISOString()) {
         const newGame = {
             id: currentGameId,
-            date: new Date().toISOString(),
+            date,
             gameMode,
             checkoutRule,
             maxRounds,
@@ -1242,6 +1263,7 @@
         ['clock', 'cricket', 'shanghai'].forEach(m => {
             document.getElementById(`setup-opts-${m}`).style.display = (mode === m) ? 'block' : 'none';
         });
+        Online.lobbyChanged();
     }
 
     function showModeOptions() {
@@ -1260,6 +1282,8 @@
         document.querySelectorAll('.mode-pill[data-checkout]').forEach(p => {
             p.classList.toggle('active', p.dataset.checkout === rule);
         });
+        document.getElementById('x01-out-text').textContent = rule === 'double' ? 'The last dart must be a double or the bull.' : 'Any dart can finish.';
+        Online.lobbyChanged();
     }
 
     function selectCountupRounds(rounds) {
@@ -1267,44 +1291,121 @@
         document.querySelectorAll('.round-pill').forEach(p => {
             p.classList.toggle('active', parseInt(p.dataset.rounds, 10) === setupMaxRounds);
         });
+        Online.lobbyChanged();
     }
 
     function selectStartScore(val) {
         const num = parseInt(val, 10) || 501;
         setupStartScore = num;
-        document.getElementById('start-score-select').value = String(num);
+        document.getElementById('start-score-select').value = [301, 501, 701].includes(num) ? '' : String(num);
         document.querySelectorAll('.score-pill[data-score]').forEach(pill => {
             pill.classList.toggle('active', parseInt(pill.dataset.score, 10) === num);
         });
         const sel = document.getElementById('start-score-select');
         sel.classList.toggle('active', ![301, 501, 701].includes(num));
+        Online.lobbyChanged();
     }
 
+    // Known players that are not in the game yet.
     function renderQuickAdd() {
         const area = document.getElementById('quick-add-area');
-        if(knownPlayers.length === 0) {
-            area.innerHTML = '<span style="color:var(--text-muted); font-size:0.82rem; padding:4px 0;">Type a name below to save your first player</span>';
-            return;
-        }
-        area.innerHTML = knownPlayers.map((name, idx) => {
-            const isSelected = setupPlayers.includes(name);
-            return `
-                <div class="quick-add-chip ${isSelected ? 'selected' : ''}" onclick="toggleSetupPlayer(${idx})">
-                    <span>${isSelected ? '✓ ' : ''}${escapeHtml(name)}</span>
-                    <span class="chip-del" title="Remove shortcut" onclick="deleteQuickAdd(${idx}, event)">&times;</span>
-                </div>
-            `;
-        }).join('');
+        area.innerHTML = knownPlayers.map((name, idx) => setupPlayers.some(n => sameName(n, name)) ? '' : `
+            <div class="quick-add-chip" onclick="toggleSetupPlayer(${idx})">
+                <span>+ ${escapeHtml(name)}</span>
+                <span class="chip-del" title="Remove from this list" onclick="deleteQuickAdd(${idx}, event)">&times;</span>
+            </div>`).join('');
     }
 
+    const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
+
     function toggleSetupPlayer(knownIdx) {
-        const name = knownPlayers[knownIdx];
-        if(!name) return;
-        const pos = setupPlayers.indexOf(name);
-        if(pos === -1) setupPlayers.push(name);
-        else setupPlayers.splice(pos, 1);
+        if(knownPlayers[knownIdx]) addSetupPlayer(knownPlayers[knownIdx]);
+    }
+
+    function addSetupPlayer(name) {
+        if(setupPlayers.some(n => sameName(n, name))) return;
+        if(Online.isGuest()) { Online.setMyNames([...Online.myNames(), name]); return; }
+        setupPlayers.push(name);
+        renderSetupPlayers();
+    }
+
+    function renderSetupPlayers() {
         renderList();
         renderQuickAdd();
+        Online.lobbyChanged();
+    }
+
+    function addPlayer() {
+        const inp = document.getElementById('new-player-input');
+        const name = inp.value.trim();
+        if(!name) return;
+        inp.value = '';
+        if(setupPlayers.some(n => sameName(n, name))) {
+            toast(`“${name}” is already playing`);
+            renderList();
+            return;
+        }
+        if(!knownPlayers.some(n => sameName(n, name))) {
+            knownPlayers.push(name);
+            store('darts_pro_known_players', JSON.stringify(knownPlayers));
+        }
+        addSetupPlayer(name);
+        renderQuickAdd();
+        inp.focus();
+    }
+
+    function moveSetupPlayer(idx, delta) {
+        const target = idx + delta;
+        if(target < 0 || target >= setupPlayers.length) return;
+        [setupPlayers[idx], setupPlayers[target]] = [setupPlayers[target], setupPlayers[idx]];
+        renderSetupPlayers();
+    }
+
+    function shuffleSetupPlayers() {
+        for(let i = setupPlayers.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [setupPlayers[i], setupPlayers[j]] = [setupPlayers[j], setupPlayers[i]];
+        }
+        renderSetupPlayers();
+    }
+
+    function removeSetupPlayer(idx) {
+        const name = setupPlayers[idx];
+        if(Online.isGuest()) { Online.setMyNames(Online.myNames().filter(n => n !== name)); return; }
+        setupPlayers.splice(idx, 1);
+        Online.removeRemoteName(name);
+        renderSetupPlayers();
+    }
+
+    function renderList() {
+        const container = document.getElementById('player-list-display');
+        const guest = Online.isGuest();
+        const startBtn = document.getElementById('btn-start-game');
+        const typed = document.getElementById('new-player-input').value.trim();
+        startBtn.disabled = guest ? (!typed || !Online.isConnected()) : (setupPlayers.length === 0 && !typed);
+        // A guest who typed a name still has to join; one who has joined waits.
+        startBtn.textContent = !guest ? 'Start game'
+            : typed ? `Join as ${typed}`
+            : !Online.myNames().length ? 'Add your name to join'
+            : gameActive ? 'Waiting for the next game…' : 'Waiting for the host to start…';
+        document.getElementById('btn-shuffle').style.visibility = (!guest && setupPlayers.length > 1) ? 'visible' : 'hidden';
+
+        if(setupPlayers.length === 0) {
+            container.innerHTML = `<span class="list-empty">${guest ? 'Add your name below to play.' : 'Add who is playing.'}</span>`;
+            return;
+        }
+        container.innerHTML = setupPlayers.map((name, i) => {
+            const where = Online.lobbyPlace(name); // 'here' | 'remote' | 'offline'
+            const mayRemove = !guest || where === 'here';
+            return `
+            <div class="player-tag ${where}" ${where === 'offline' ? 'title="Disconnected"' : ''}>
+                ${!guest && i > 0 ? `<span class="tag-remove" onclick="moveSetupPlayer(${i}, -1)" title="Move earlier">◀</span>` : ''}
+                <span class="order-num">${i + 1}</span>
+                <span>${escapeHtml(name)}</span>
+                ${where !== 'here' ? '<span class="net-dot"></span>' : ''}
+                ${mayRemove ? `<span class="tag-remove" onclick="removeSetupPlayer(${i})" title="Remove">&times;</span>` : ''}
+            </div>`;
+        }).join('');
     }
 
     function deleteQuickAdd(knownIdx, e) {
@@ -1312,8 +1413,8 @@
         const name = knownPlayers[knownIdx];
         if(!name) return;
         showConfirm({
-            title: 'Remove Shortcut',
-            message: `Remove "${name}" from quick pick shortcuts? Their game history will stay intact.`,
+            title: 'Remove name',
+            message: `Take "${name}" off this list? Their games stay in the history.`,
             confirmText: 'Remove',
             danger: true,
             onConfirm: () => {
@@ -1343,23 +1444,6 @@
         return {x: (r * Math.cos(angleRad)), y: (r * Math.sin(angleRad))};
     }
 
-    function formatScore(val, mult, style) {
-        const total = val * mult;
-     
-        if(style === 'button') {
-            if (val === 0) return `0`;
-            if (val === 25) return `1x25 <span class="grid-dim-text">(${total})</span>`;
-            if (val === 50) return `1x50 <span class="grid-dim-text">(${total})</span>`;
-            return `${mult}x${val} <span class="grid-dim-text">(${total})</span>`; 
-        }
-
-        if (val === 0) return "0";
-        if (val === 25) return "1x25 (25)";
-        if (val === 50) return "1x50 (50)";
-     
-        return `${mult}x${val} (${total})`;
-    }
-
     const NS = "http://www.w3.org/2000/svg";
 
     function createDartSVG(id, number) {
@@ -1378,7 +1462,7 @@
         tip.setAttribute("d", "M19,100 L21,100 L20,120 Z"); tip.setAttribute("fill", "var(--dart-tip)"); svg.appendChild(tip);
         div.appendChild(svg);
         const badge = document.createElement('div'); 
-        badge.className = 'dart-badge'; badge.id = `badge-${id}`; badge.innerText = "0"; 
+        badge.className = 'dart-badge'; badge.id = `badge-${id}`;
         div.appendChild(badge);
         return div;
     }
@@ -1429,18 +1513,17 @@
         const visSection = document.getElementById('section-visual');
         [1,2,3].forEach(i => visSection.appendChild(createDartSVG(`dart-${i}`, i)));
 
-        document.getElementById('btn-next').innerText = "Next";
         document.getElementById('import-file').addEventListener('change', (e) => {
             if(e.target.files[0]) importData(e.target.files[0]);
             e.target.value = '';
         });
         // Keyboard: Enter commits the turn, Backspace takes it back.
         document.addEventListener('keydown', (e) => {
-            if(document.body.classList.contains('modal-open') || document.getElementById('dialog-modal').style.display === 'flex' || /INPUT|SELECT|BUTTON/.test(e.target.tagName)) return;
+            if(document.body.classList.contains('modal-open') || isOpen('dialog-modal') || /INPUT|SELECT/.test(e.target.tagName)) return;
+            if(e.target.tagName === 'BUTTON' && e.key === 'Enter') return; // the button does its own thing
             if(e.key === 'Enter') manualNext();
             else if(e.key === 'Backspace') manualPrev();
         });
-        document.getElementById('btn-retry').innerText = txt.retry;
         // Keep the screen on while scoring (where the browser supports it).
         let wakeLock = null;
         const keepAwake = async () => {
@@ -1450,6 +1533,7 @@
         document.addEventListener('pointerdown', keepAwake);
         document.addEventListener('visibilitychange', keepAwake);
         document.getElementById('new-player-input').addEventListener('keydown', (e)=>{ if(e.key==='Enter') addPlayer(); });
+        document.getElementById('new-player-input').addEventListener('input', renderList);
         document.getElementById('dialog-input').addEventListener('keydown', (e)=>{
             if(e.key==='Enter' && activeDialogConfirm) activeDialogConfirm();
         });
@@ -1458,14 +1542,18 @@
             if(document.getElementById('dialog-modal').style.display === 'flex') closeDialog();
             else if(document.getElementById('history-modal').style.display === 'flex') toggleHistory();
             else if(document.getElementById('graph-modal').style.display === 'flex') toggleGraph();
+            else if(isOpen('room-modal')) Online.toggleRoom();
+            else if(isOpen('setup-modal')) cancelSetupModal();
         });
         window.addEventListener('resize', handleAppResize);
 
-        setupDragAndDrop();
+        setupThrowing();
         setupSwipeObserver();
         buildGridInterface();
 
         loadGame();
+        Online.boot();
+        try { if(localStorage.getItem('darts_pro_view') === '1') setTimeout(() => switchMainView(1, 'auto'), 0); } catch(e) {}
     }
 
     function handleAppResize() {
@@ -1473,12 +1561,7 @@
         if(slider && slider.offsetWidth > 0) {
             slider.scrollLeft = currentMainView * slider.offsetWidth;
         }
-        if(players.length > 0 && !document.body.classList.contains('modal-open')) {
-            dartState.forEach((d, i) => {
-                if(d.val !== 0 && !d.missed) moveDartToBoardLocation(i, d.val, d.mult);
-                else resetSingleDart(i);
-            });
-        }
+        renderDarts();
         if(document.getElementById('graph-modal').style.display === 'flex') {
             requestAnimationFrame(drawGraph);
         }
@@ -1488,12 +1571,12 @@
         }
     }
 
-    function switchMainView(idx) {
+    function switchMainView(idx, behavior = 'smooth') {
         currentMainView = idx;
         const slider = document.getElementById('view-slider');
-        slider.scrollTo({ left: idx * slider.clientWidth, behavior: 'smooth' });
+        slider.scrollTo({ left: idx * slider.clientWidth, behavior });
         updateViewToggleUI(idx);
-        if(idx > 0) endTutorials();
+        store('darts_pro_view', String(idx));
     }
 
     function updateViewToggleUI(idx) {
@@ -1503,147 +1586,401 @@
         if(vg) vg.classList.toggle('active', idx === 1);
     }
 
-    function buildGridInterface() {
-        const container = document.getElementById('grid-body-container');
-        container.innerHTML = '';
-      
-        [0, 1, 2].forEach(dartIdx => {
-            const page = document.createElement('div');
-            page.className = 'grid-page';
-            page.id = `grid-page-${dartIdx}`;
-          
-            const grid = document.createElement('div');
-            grid.className = 'grid-matrix';
-          
-            for(let i=20; i>=1; i--) {
-                grid.innerHTML += `
-                    <div class="g-btn g-single" data-num="${i}" onclick="gridInput(${dartIdx}, ${i}, 1)">${formatScore(i,1,'button')}</div>
-                    <div class="g-btn g-double" data-num="${i}" onclick="gridInput(${dartIdx}, ${i}, 2)">${formatScore(i,2,'button')}</div>
-                    <div class="g-btn g-triple" data-num="${i}" onclick="gridInput(${dartIdx}, ${i}, 3)">${formatScore(i,3,'button')}</div>
-                `;
-            }
-            grid.innerHTML += `
-                <div class="g-btn g-bull" data-num="25" onclick="gridInput(${dartIdx}, 50, 1)">1x50 <span class="grid-dim-text">(50)</span></div>
-                <div class="g-btn g-bull" data-num="25" onclick="gridInput(${dartIdx}, 25, 1)">1x25 <span class="grid-dim-text">(25)</span></div>
-                <div class="g-btn g-miss" onclick="gridInput(${dartIdx}, 0, 1)">0</div>
-            `;
-            page.appendChild(grid);
-            container.appendChild(page);
-        });
-        switchGridTab(0);
+    // --- ONE-LINE HELPERS ---
+    const byId = (id) => document.getElementById(id);
+    const isOpen = (id) => byId(id).style.display === 'flex';
+
+    // The darts and keyboard shortcuts are off while any sheet covers the board.
+    function refreshModalState() {
+        document.body.classList.toggle('modal-open', ['setup-modal', 'graph-modal', 'history-modal', 'room-modal'].some(isOpen));
     }
 
-    // Dim numbers that cannot matter in the current mode.
-    function updateGridHints() {
+    let toastTimer = null;
+    function toast(text, ms = 2600) {
+        const el = byId('toast');
+        el.textContent = text;
+        el.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove('show'), ms);
+    }
+
+    // --- TURN STATE ---
+    const isThrown = (d) => d.val !== 0 || d.missed;
+
+    // Nothing after this dart can count: the turn is bust or the game is won.
+    function isTurnOver() {
+        const p = players[currentPlayerIndex];
+        if(!p) return true;
+        if(dartState.every(isThrown)) return true;
+        if(gameMode === 'countup' || gameMode === 'shanghai') return false;
+        const res = calculateScore(p.score, p);
+        return res.isBust || res.isWin;
+    }
+
+    // The slot the next input goes to: one the user picked to correct, else the first empty one.
+    function activeDartIndex() {
+        if(selectedSlot !== null) return selectedSlot;
+        return isTurnOver() ? -1 : dartState.findIndex(d => !isThrown(d));
+    }
+
+    function canThrow() {
+        return gameActive && players.length > 0 && Online.controls(currentPlayerIndex) && !Online.isPending();
+    }
+
+    function throwDart(idx, val, mult, x = null, y = null) {
+        if(!canThrow()) return;
+        if(idx < 0) { nudgeNext(); return; }
+        dartState[idx] = { val, mult, missed: val === 0 };
+        if(val !== 0 && x !== null) Object.assign(dartState[idx], { x: Math.round(x), y: Math.round(y) });
+        selectedSlot = null;
+        hideHint();
+        afterDartsChanged();
+    }
+
+    function afterDartsChanged() {
+        renderDarts();
+        updateGameState();
+        saveGame();
+        Online.dartsChanged();
+    }
+
+    // All darts are in: an extra tap means "next", so point there instead of overwriting a dart.
+    function nudgeNext() {
+        const btn = byId('btn-next');
+        btn.classList.remove('nudge');
+        void btn.offsetWidth;
+        btn.classList.add('nudge');
+    }
+
+    function selectSlot(idx) {
+        if(!canThrow() || !isThrown(dartState[idx])) return;
+        selectedSlot = selectedSlot === idx ? null : idx;
+        updateGameState();
+    }
+
+    function gridInput(val, mult) {
+        throwDart(activeDartIndex(), val, mult);
+    }
+
+    // --- DARTS ON THE BOARD ---
+    let draggedDart = -1;
+
+    // Places every dart from the state: on the board, or in the tray at the bottom right.
+    function renderDarts() {
+        const section = byId('section-visual').getBoundingClientRect();
+        const board = byId('dartboard-container').getBoundingClientRect();
+        if(!section.width || !board.width) return;
+        dartState.forEach((d, i) => {
+            if(i === draggedDart) return;
+            const el = byId(`dart-${i + 1}`);
+            const onBoard = d.val !== 0;
+            let left = section.width - 60 - i * 15, top = section.height - 100 + i * 5;
+            if(onBoard) {
+                const c = d.x !== undefined ? d : getBoardCoordinates(d.val, d.mult);
+                // Grid entries share one spot per field: fan them out a little.
+                const fan = d.x !== undefined ? 0 : (i - 1) * 5;
+                const scale = board.width / 410;
+                left = (c.x + fan) * scale + board.left - section.left + board.width / 2 - 20;
+                top = c.y * scale + board.top - section.top + board.width / 2 - 120;
+            }
+            el.style.transition = 'left 0.3s ease-out, top 0.3s ease-out, transform 0.2s';
+            el.style.left = left + 'px';
+            el.style.top = top + 'px';
+            el.style.zIndex = 1000 + i;
+            el.style.transform = onBoard ? 'scale(0.8)' : 'rotate(10deg)';
+            el.classList.toggle('on-board', onBoard);
+            el.classList.toggle('missed', !!d.missed);
+            byId(`badge-dart-${i + 1}`).textContent = isThrown(d) ? dartLabel({ v: d.val, m: d.mult }) : '';
+        });
+    }
+
+    // Board units (the SVG is 410 wide, centre 0,0) to a field.
+    function fieldAt(x, y) {
+        const r = Math.hypot(x, y);
+        if(r <= 12.7) return { val: 50, mult: 1 };
+        if(r <= 31.8) return { val: 25, mult: 1 };
+        if(r > 172) return { val: 0, mult: 1 };
+        const deg = (Math.atan2(x, -y) * 180 / Math.PI + 360) % 360;
+        const val = boardNumbers[Math.round(deg / 18) % 20];
+        return { val, mult: r >= 162 ? 2 : (r >= 99 && r <= 109 ? 3 : 1) };
+    }
+
+    // Press anywhere on the board (or pick up a dart), adjust under the magnifier, let go.
+    function setupThrowing() {
+        const magnifier = byId('magnifier'), magSVG = byId('mag-svg'), magScore = byId('magnifier-score');
+        const board = byId('dartboard-container'), slider = byId('view-slider');
+
+        // (dx, dy: from the pointer to the tip, for a dart picked up by its flight.)
+        const begin = (e, idx, dx = 0, dy = 0) => {
+            if(e.button > 0 || draggedDart !== -1) return;
+            if(!canThrow()) return;
+            e.preventDefault();
+            if(idx < 0) { nudgeNext(); return; }
+            const dart = byId(`dart-${idx + 1}`);
+            const pointer = e.pointerId;
+            draggedDart = idx;
+            slider.style.overflow = 'hidden';
+            dart.classList.add('dragging');
+            magnifier.style.display = 'block';
+            let hit = null;
+
+            const move = (px, py) => {
+                const mx = px + dx, my = py + dy;
+                const rect = board.getBoundingClientRect(), sec = byId('section-visual').getBoundingClientRect();
+                const x = (mx - rect.left - rect.width / 2) * 410 / rect.width;
+                const y = (my - rect.top - rect.height / 2) * 410 / rect.width;
+                hit = { ...fieldAt(x, y), x, y };
+                dart.style.left = (mx - sec.left - 20) + 'px';
+                dart.style.top = (my - sec.top - 120) + 'px';
+                magSVG.setAttribute('viewBox', `${x - 20} ${y - 20} 40 40`);
+                magScore.textContent = hit.val ? dartLabel({ v: hit.val, m: hit.mult }) : 'Miss';
+                // Keep the magnifier out from under the hand.
+                magnifier.classList.toggle('right', mx - sec.left < sec.width / 2);
+            };
+            const onMove = (ev) => { if(ev.pointerId === pointer) { ev.preventDefault(); move(ev.clientX, ev.clientY); } };
+            const finish = (ev) => {
+                if(ev.pointerId !== pointer) return;
+                document.removeEventListener('pointermove', onMove);
+                document.removeEventListener('pointerup', finish);
+                document.removeEventListener('pointercancel', finish);
+                magnifier.style.display = 'none';
+                slider.style.overflow = '';
+                dart.classList.remove('dragging');
+                draggedDart = -1;
+                // The turn may have moved on meanwhile (online play).
+                if(ev.type === 'pointerup' && canThrow()) throwDart(idx, hit.val, hit.mult, hit.x, hit.y);
+                else renderDarts();
+            };
+            dart.style.transition = 'none';
+            dart.style.transform = 'scale(1.1) rotate(-6deg)';
+            move(e.clientX, e.clientY);
+            document.addEventListener('pointermove', onMove, { passive: false });
+            document.addEventListener('pointerup', finish);
+            document.addEventListener('pointercancel', finish);
+        };
+
+        board.addEventListener('pointerdown', (e) => begin(e, activeDartIndex()));
+        [0, 1, 2].forEach(i => byId(`dart-${i + 1}`).addEventListener('pointerdown', (e) => {
+            const onBoard = e.currentTarget.classList.contains('on-board');
+            if(!onBoard) { begin(e, activeDartIndex()); return; }
+            const el = e.currentTarget, sec = byId('section-visual').getBoundingClientRect();
+            begin(e, i, parseFloat(el.style.left) + 20 + sec.left - e.clientX, parseFloat(el.style.top) + 120 + sec.top - e.clientY);
+        }));
+    }
+
+    // Shown until the first dart is ever placed on this device.
+    function showHint() {
+        let seen = true;
+        try { seen = !!localStorage.getItem('darts_pro_hint_seen'); } catch(e) {}
+        byId('board-hint').style.display = seen ? 'none' : 'block';
+    }
+
+    function hideHint() {
+        if(byId('board-hint').style.display === 'none') return;
+        byId('board-hint').style.display = 'none';
+        store('darts_pro_hint_seen', '1');
+    }
+
+    // --- GRID INPUT ---
+    function buildGridInterface() {
+        const cell = (cls, num, val, mult, label) =>
+            `<button type="button" class="g-btn ${cls}" data-num="${num}" onclick="gridInput(${val}, ${mult})">${label}</button>`;
+        const rows = [];
+        for(let n = 20; n >= 1; n--) {
+            rows.push(`<div class="g-row">${cell('g-single', n, n, 1, n)}${cell('g-double', n, n, 2, `D${n}`)}${cell('g-triple', n, n, 3, `T${n}`)}</div>`);
+        }
+        byId('grid-body-container').innerHTML = `
+            <div class="g-rows">${rows.join('')}</div>
+            <div class="g-extra">
+                <button type="button" class="g-btn g-miss" onclick="gridInput(0, 1)">Miss</button>
+                ${cell('g-double', 25, 25, 1, '25')}${cell('g-triple', 25, 50, 1, 'Bull')}
+            </div>`;
+    }
+
+    // Dim numbers that cannot matter in the current mode, mark the one to aim at.
+    function updateGridHints(res) {
         const p = players[currentPlayerIndex];
         const round = p && p.history ? p.history.length : 1;
+        const clockTarget = gameMode === 'clock' && p ? (res ? res.nextTarget : p.score) : 0;
         document.querySelectorAll('.g-btn[data-num]').forEach(btn => {
             const n = Number(btn.dataset.num);
             let dim = false, target = false;
-            if(gameMode === 'cricket') dim = !CRICKET_NUMBERS.includes(n);
+            if(gameMode === 'cricket') dim = !CRICKET_NUMBERS.includes(n) || players.every(o => ((o.marks || {})[n] || 0) >= 3);
             else if(gameMode === 'shanghai') { target = n === round; dim = !target; }
-            else if(gameMode === 'clock' && p) { target = n === (p.score === 21 ? 25 : p.score); }
+            else if(gameMode === 'clock') target = n === (clockTarget === 21 ? 25 : clockTarget);
             btn.classList.toggle('g-dim', dim);
             btn.classList.toggle('g-target', target);
         });
-        scrollGridToTarget();
     }
 
-    // Keep the number to aim at in view (Shanghai, Clock).
-    function scrollGridToTarget() {
-        const box = document.getElementById('grid-body-container');
-        const target = box.querySelector('.grid-page.active .g-target');
-        if(target) box.scrollTop = target.offsetTop - box.clientHeight / 2;
-    }
+    // --- LIVE TURN DISPLAY ---
+    function updateGameState() {
+        const p = players[currentPlayerIndex];
+        if(!p) return;
+        const res = calculateScore(p.score, p);
+        const col = byId(`p-col-${currentPlayerIndex}`);
 
-    function switchGridTab(idx) {
-        currentGridTab = idx;
-        [0,1,2].forEach(i => {
-            document.getElementById(`tab-${i}`).classList.toggle('active', i===idx);
-            document.getElementById(`grid-page-${i}`).classList.toggle('active', i===idx);
-        });
-        scrollGridToTarget();
-    }
+        if(col && gameActive) {
+            const scoreEl = col.querySelector('.current-score');
+            const hintEl = col.querySelector('.turn-hint');
+            const live = gameMode === 'clock' ? (res.isWin ? '✓' : (res.nextTarget === 21 ? 'BULL' : res.nextTarget)) : res.rem;
+            scoreEl.textContent = live;
 
-    function gridInput(dartIdx, score, mult) {
-        if(!gameActive) return;
-        endTutorials();
-
-        dartState[dartIdx] = { val: score, mult: mult, missed: (score===0) };
-      
-        if(score === 0) {
-            resetSingleDart(dartIdx);
-        } else {
-            moveDartToBoardLocation(dartIdx, score, mult);
-        }
-      
-        updateDartVisuals(dartIdx, score, mult);
-        updateGameState();
-        saveGame();
-      
-        if(dartIdx < 2) switchGridTab(dartIdx + 1);
-    }
-
-    function moveDartToBoardLocation(dartIdx, score, mult) {
-        const d = document.getElementById(`dart-${dartIdx+1}`);
-        const container = document.getElementById('dartboard-container');
-        const boardRect = container.getBoundingClientRect();
-        const sectionRect = document.getElementById('section-visual').getBoundingClientRect();
-      
-        const relativeLeft = boardRect.left - sectionRect.left;
-        const relativeTop = boardRect.top - sectionRect.top;
-        const boardW = boardRect.width;
-
-        const coords = getBoardCoordinates(score, mult);
-        const scale = boardW / 410; 
-      
-        const pixelX = (coords.x * scale) + (relativeLeft + boardW/2);
-        const pixelY = (coords.y * scale) + (relativeTop + boardW/2);
-
-        d.style.transition = 'all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275)';
-        d.style.left = (pixelX - 20) + 'px'; 
-        d.style.top = (pixelY - 120) + 'px';
-        d.style.transform = 'scale(0.8) rotate(0deg)';
-        d.style.zIndex = 1000 + dartIdx;
-    }
-
-    function updateDartVisuals(idx, score, mult) {
-        document.getElementById(`grid-val-${idx}`).innerText = formatScore(score, mult, 'display');
-        const badge = document.getElementById(`badge-dart-${idx+1}`);
-        if(badge) badge.innerText = formatScore(score, mult, 'display');
-    }
-
-    function startTutorialLoop() {
-        tutorialsActive = true;
-        let phase = 0; 
-        const drag = document.getElementById('tut-drag');
-        const swipe = document.getElementById('tut-swipe');
-      
-        drag.style.display = 'flex';
-        swipe.style.display = 'none';
-
-        if(tutorialInterval) clearInterval(tutorialInterval);
-      
-        tutorialInterval = setInterval(() => {
-            if(!tutorialsActive) return;
-            if(phase === 0) {
-                drag.style.display = 'none';
-                swipe.style.display = 'flex';
-                phase = 1;
-            } else {
-                swipe.style.display = 'none';
-                drag.style.display = 'flex';
-                phase = 0;
+            let hint = '', cls = '';
+            if(res.isBust) { hint = txt.bust; cls = 'bust'; }
+            else if(res.isShanghai) { hint = 'SHANGHAI!'; cls = 'win'; }
+            else if(gameMode === 'shanghai') hint = `Hit ${p.history.length}`;
+            else if(res.isWin && gameMode !== 'countup') { hint = txt.win; cls = 'win'; }
+            else if(gameMode === 'x01') {
+                const left = dartState.filter(d => !isThrown(d)).length || 3;
+                const way = getCheckoutHint(res.rem, left, checkoutRule);
+                if(way) { hint = way.join(' · '); cls = 'win'; }
             }
-        }, 3000);
+            hintEl.textContent = hint;
+            hintEl.className = `turn-hint ${cls}`;
+            if(gameMode === 'cricket') col.querySelector('.cricket-marks').outerHTML = cricketMarksHtml(res.marks);
+        }
+
+        const active = canThrow() ? activeDartIndex() : -1;
+        // Thrown darts can be moved once they no longer cover fields still to be tapped.
+        byId('section-visual').classList.toggle('adjustable', canThrow() && active === -1);
+        [0, 1, 2].forEach(i => {
+            const slot = byId(`slot-${i}`), d = dartState[i];
+            slot.classList.toggle('active', i === active);
+            slot.classList.toggle('filled', isThrown(d));
+            slot.textContent = isThrown(d) ? (d.missed ? 'Miss' : dartLabel({ v: d.val, m: d.mult })) : `${i + 1}`;
+        });
+        let total = dartState.reduce((a, d) => a + d.val * d.mult, 0);
+        if(gameMode === 'cricket') total = res.turnMarks;
+        else if(gameMode === 'shanghai') total = res.turnPts;
+        else if(gameMode === 'clock') total = `+${res.nextTarget - p.score}`;
+        byId('turn-total').textContent = total;
+        byId('turn-label').textContent = gameMode === 'cricket' ? 'Marks' : 'Turn';
+
+        updateGridHints(res);
+        updateActionButtons(res);
+        Online.updateTitle();
     }
 
-    function endTutorials() {
-        if(!tutorialsActive) return;
-        tutorialsActive = false;
-        if(tutorialInterval) clearInterval(tutorialInterval);
-        document.getElementById('tut-drag').style.display = 'none';
-        document.getElementById('tut-swipe').style.display = 'none';
+    function updateActionButtons(res) {
+        const next = byId('btn-next'), undo = byId('btn-prev');
+        const mine = Online.controls(currentPlayerIndex);
+        let label, disabled = false, ready = true;
+        if(Online.isPending()) { label = Online.isConnected() ? 'Sending…' : 'Reconnecting…'; disabled = true; }
+        else if(!gameActive) label = 'Rematch ↻';
+        else if(!mine) { label = Online.isConnected() ? `${players[currentPlayerIndex].name}’s turn` : 'Reconnecting…'; disabled = true; }
+        else {
+            const n = nextPlayerIndex();
+            const after = n !== currentPlayerIndex ? `Next: ${players[n].name}` : 'Next';
+            const wins = res.isWin && (gameMode === 'x01' || gameMode === 'clock' || gameMode === 'cricket' || res.isShanghai);
+            label = wins ? 'Finish 🎯' : (res.isBust ? `Bust · ${after}` : after);
+            ready = isTurnOver();
+        }
+        next.textContent = label;
+        next.disabled = disabled;
+        next.classList.toggle('game-over', !gameActive && !disabled);
+        next.classList.toggle('early', !ready);
+        undo.disabled = !canUndo();
+    }
+
+    // Who throws after the current player.
+    function nextPlayerIndex() {
+        for(let k = 1; k <= players.length; k++) {
+            const i = (currentPlayerIndex + k) % players.length;
+            if(!players[i].finished && !players[i].out) return i;
+        }
+        return currentPlayerIndex;
+    }
+
+    // --- UNDO: the last dart, then the turn before it ---
+    function undoTarget() {
+        const top = undoStack[undoStack.length - 1];
+        if(top) return players[top.idx] ? top.idx : -1;
+        if(Online.isGuest()) return Online.undoIndex();
+        // Game opened from history: no undo data, the previous turn can still be dropped.
+        if(!gameActive) return -1;
+        const rounds = players[currentPlayerIndex] ? players[currentPlayerIndex].history.length : 0;
+        for(let k = 1; k <= players.length; k++) {
+            const i = (currentPlayerIndex - k + players.length) % players.length, p = players[i];
+            if(p.history.length > 1 && !p.out && (!p.finished || p.history.length >= rounds)) return i;
+        }
+        return -1;
+    }
+
+    function canUndo() {
+        if(!players.length || Online.isPending()) return false;
+        if(gameActive && dartState.some(isThrown)) return Online.controls(currentPlayerIndex);
+        const t = undoTarget();
+        return t !== -1 && Online.controls(t);
+    }
+
+    function manualPrev() {
+        if(!canUndo()) return;
+        selectedSlot = null;
+        if(gameActive && dartState.some(isThrown)) {
+            const last = dartState.map(isThrown).lastIndexOf(true);
+            dartState[last] = { val: 0, mult: 1, missed: false };
+            afterDartsChanged();
+        } else if(Online.isGuest()) Online.act('undo');
+        else undoTurn();
+    }
+
+    function takeBackTurn(p, prev) {
+        p.history.pop();
+        if(Array.isArray(p.turnLogs)) p.turnLogs.pop();
+        p.score = prev.score;
+        if(prev.marks) p.marks = prev.marks;
+        p.finished = false;
+        ['shanghai', 'dartsThrown', 'finishTime'].forEach(k => delete p[k]);
+    }
+
+    function undoTurn() {
+        const target = undoTarget();
+        if(target === -1) return;
+        const entry = undoStack.pop();
+        if(entry && entry.outs) {
+            entry.outs.forEach(i => { if(players[i]) delete players[i].out; });
+            currentPlayerIndex = entry.idx;
+        } else if(entry) {
+            if(entry.player) players[entry.idx] = entry.player; // saved by an older version
+            else takeBackTurn(players[entry.idx], entry.prev);
+            currentPlayerIndex = entry.idx;
+            dartState = entry.darts;
+        } else {
+            const p = players[target], before = p.history[p.history.length - 2] || 0;
+            currentPlayerIndex = target;
+            takeBackTurn(p, {
+                score: gameMode === 'clock' ? before + 1 : before,
+                marks: gameMode === 'cricket' ? cricketMarksFromLogs((p.turnLogs || []).slice(0, -1)) : undefined
+            });
+            dartState = emptyDarts();
+        }
+        gameRev++;
+        gameActive = true;
+        if(byId('dialog-modal').style.display === 'flex') closeDialog();
+        renderGame();
+        saveGame();
+    }
+
+    function renderGame() {
+        selectedSlot = null;
+        renderScoreboard();
+        updateGameState();
+        renderDarts();
+    }
+
+    // --- END OF A TURN ---
+    function manualNext() {
+        if(!players.length || Online.isPending()) return;
+        if(!gameActive) {
+            if(Online.isGuest()) Online.act('rematch');
+            else rematchCurrent();
+            return;
+        }
+        if(!Online.controls(currentPlayerIndex)) return;
+        selectedSlot = null;
+        if(Online.isGuest()) Online.act('next', { darts: dartState });
+        else commitTurn();
     }
 
     function setupSwipeObserver() {
@@ -1659,121 +1996,6 @@
                 if(index > 0) d.classList.add('hidden-in-grid');
                 else d.classList.remove('hidden-in-grid');
             });
-
-            if(slider.scrollLeft > 10) endTutorials();
-        });
-    }
-
-    function setupDragAndDrop() {
-        const darts = [1,2,3].map(i => document.getElementById(`dart-${i}`));
-        const magnifier = document.getElementById('magnifier');
-        const magSVG = document.getElementById('mag-svg');
-        const magScore = document.getElementById('magnifier-score');
-        const mainSVG = document.getElementById('main-svg');
-        const visualSection = document.getElementById('section-visual');
-        const slider = document.getElementById('view-slider');
-
-        darts.forEach((dart, idx) => {
-            const onStart = (e) => {
-                if(!gameActive) return;
-                // If we are already scrolled to grid, don't grab dart
-                if(slider.scrollLeft > 100) return;
-
-                endTutorials();
-                
-                // --- DISABLE SWIPE ---
-                // Reset scroll to 0 (revert swipe if slightly started)
-                slider.scrollLeft = 0;
-                // Lock horizontal scroll
-                slider.style.overflow = 'hidden';
-
-                e.preventDefault();
-                const cx = e.touches ? e.touches[0].clientX : e.clientX;
-                const cy = e.touches ? e.touches[0].clientY : e.clientY;
-
-                dart.style.position = 'fixed'; 
-                dart.style.zIndex = 9999; 
-                dart.style.transition = 'none';
-                dart.style.transform = 'scale(1.2) rotate(-10deg)'; 
-                darts.forEach(d => d.style.pointerEvents = 'none');
-                magnifier.style.display = 'block';
-
-                const updatePos = (mx, my) => {
-                    dart.style.left = (mx - 20) + 'px'; 
-                    dart.style.top = (my - 120) + 'px';
-                  
-                    const hit = document.elementFromPoint(mx, my);
-                  
-                    const container = document.getElementById('dartboard-container');
-                    const rect = container.getBoundingClientRect();
-                    const scale = 410 / rect.width;
-                    const svgX = (mx - (rect.left + rect.width/2)) * scale;
-                    const svgY = (my - (rect.top + rect.height/2)) * scale;
-                    magSVG.setAttribute("viewBox", `${svgX - 20} ${svgY - 20} 40 40`);
-
-                    if(hit && hit.classList.contains('board-segment')) {
-                        const s = parseInt(hit.getAttribute('data-s')), m = parseInt(hit.getAttribute('data-m'));
-                        magScore.innerText = formatScore(s, m, 'display');
-                        magScore.style.color = (m===3?'#00e676':(m===2?'#ff4081':'white'));
-                    } else {
-                        magScore.innerText = "0"; 
-                        magScore.style.color = '#aaa';
-                    }
-                };
-                updatePos(cx, cy);
-
-                const onMove = (em) => { 
-                    em.preventDefault(); 
-                    updatePos(em.touches?em.touches[0].clientX:em.clientX, em.touches?em.touches[0].clientY:em.clientY); 
-                };
-                
-                const onEnd = (ee) => {
-                    document.removeEventListener('touchmove', onMove); document.removeEventListener('touchend', onEnd);
-                    document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onEnd);
-                    magnifier.style.display = 'none';
-                    
-                    // --- RE-ENABLE SWIPE ---
-                    slider.style.overflowX = 'auto';
-                    slider.style.overflowY = 'hidden';
-                  
-                    const mx = ee.changedTouches?ee.changedTouches[0].clientX:ee.clientX;
-                    const my = ee.changedTouches?ee.changedTouches[0].clientY:ee.clientY;
-                  
-                    dart.hidden = true; let el = document.elementFromPoint(mx, my); dart.hidden = false;
-                    darts.forEach(d => d.style.pointerEvents = 'auto');
-
-                    const sectionRect = visualSection.getBoundingClientRect();
-                    const finalRelLeft = (mx - 20) - sectionRect.left;
-                    const finalRelTop = (my - 120) - sectionRect.top;
-
-                    dart.style.position = 'absolute';
-                    dart.style.left = finalRelLeft + 'px';
-                    dart.style.top = finalRelTop + 'px';
-
-                    if(el && el.classList.contains('board-segment')) {
-                        const s = parseInt(el.getAttribute('data-s')), m = parseInt(el.getAttribute('data-m'));
-                      
-                        requestAnimationFrame(() => {
-                            dart.style.transition = 'transform 0.1s ease-out';
-                            dart.style.transform = 'scale(0.8) rotate(0deg)';
-                        });
-
-                        dartState[idx] = { val: s, mult: m, missed: false };
-                        updateDartVisuals(idx, s, m);
-                        updateGameState();
-                        saveGame();
-                    } else {
-                        resetSingleDart(idx); 
-                        dartState[idx] = { val: 0, mult: 1, missed: true };
-                        updateDartVisuals(idx, 0, 1);
-                        updateGameState();
-                        saveGame();
-                    }
-                };
-                document.addEventListener('touchmove', onMove, {passive:false}); document.addEventListener('touchend', onEnd);
-                document.addEventListener('mousemove', onMove); document.addEventListener('mouseup', onEnd);
-            };
-            dart.addEventListener('touchstart', onStart, {passive:false}); dart.addEventListener('mousedown', onStart);
         });
     }
 
@@ -1853,62 +2075,6 @@
         }
         checkoutCache.set(key, result);
         return result;
-    }
-
-    function updateGameState() {
-        const p = players[currentPlayerIndex];
-        if(!p) return;
-        const res = calculateScore(p.score, p);
-        const projEl = document.getElementById(`proj-score-${currentPlayerIndex}`);
-        const hintEl = document.getElementById(`checkout-hint-${currentPlayerIndex}`);
-
-        if(projEl) {
-            if(gameMode === 'clock') {
-                if(res.isWin) projEl.innerHTML = `<span class="next-score" style="color:gold">${txt.win}</span>`;
-                else {
-                    const lbl = res.nextTarget === 21 ? 'BULL' : res.nextTarget;
-                    projEl.innerHTML = `<span>Next:</span> <span class="next-score">${lbl}</span>`;
-                }
-            } else if(gameMode === 'cricket') {
-                projEl.innerHTML = res.isWin
-                    ? `<span class="next-score" style="color:gold">${txt.win}</span>`
-                    : `<span>Marks ${res.turnMarks}</span> <span class="next-score">${res.rem > p.score ? `+${res.rem - p.score}` : ''}</span>`;
-                const marksEl = document.querySelector(`#p-col-${currentPlayerIndex} .cricket-marks`);
-                if(marksEl) marksEl.outerHTML = cricketMarksHtml(res.marks);
-            } else if(gameMode === 'shanghai') {
-                const rd = Math.min(SHANGHAI_ROUNDS, p.history ? p.history.length : 1);
-                projEl.innerHTML = res.isShanghai
-                    ? '<span class="next-score" style="color:gold">SHANGHAI!</span>'
-                    : `<span>R${rd}: hit ${rd}</span> <span class="next-score">${res.turnPts > 0 ? `+${res.turnPts}` : ''}</span>`;
-            } else if(gameMode === 'countup') {
-                const rd = Math.min(maxRounds, (p.history ? p.history.length : 1));
-                projEl.innerHTML = `<span>R${rd}/${maxRounds}</span> <span class="next-score">${res.turnPts > 0 ? `+${res.turnPts} → ` : ''}${res.rem}</span>`;
-            } else {
-                if(res.isBust) projEl.innerHTML = `<span class="next-score bust">${txt.bust}</span>`;
-                else if(res.isWin) projEl.innerHTML = `<span class="next-score" style="color:gold">${txt.win}</span>`;
-                else {
-                    const minLeft = checkoutRule === 'double' ? 1 : 0;
-                    const w = (res.rem <= minLeft && res.rem !== 0) ? `(${txt.bust})` : '';
-                    projEl.innerHTML = `<span>${txt.next}</span> <span class="next-score">${res.rem} ${w}</span>`;
-                }
-            }
-        }
-
-        if(hintEl) {
-            if(gameMode === 'x01' && !res.isBust && !res.isWin) {
-                const thrownCount = dartState.filter(d => d.val !== 0 || d.missed).length;
-                const dartsLeft = thrownCount < 3 ? (3 - thrownCount) : 0;
-                const hint = dartsLeft > 0 ? getCheckoutHint(res.rem, dartsLeft, checkoutRule) : null;
-                if(hint) {
-                    hintEl.style.display = 'inline-block';
-                    hintEl.textContent = hint.join(' · ');
-                } else {
-                    hintEl.style.display = 'none';
-                }
-            } else {
-                hintEl.style.display = 'none';
-            }
-        }
     }
 
     function calculateScore(currentScore, playerObj = null) {
@@ -2013,63 +2179,27 @@
 
     // --- MANUAL EDIT ---
     function editPlayerScore(idx) {
-        if(!gameActive) return;
+        if(!gameActive || !Online.controls(idx) || Online.isPending()) return;
         const p = players[idx];
         showNumberPrompt({
-            title: `Edit Score`,
-            message: gameMode === 'clock' ? `Set target (1-21) for ${p.name}:` : `Set score for ${p.name}:`,
+            title: `Correct score`,
+            message: gameMode === 'clock' ? `Target (1–21) for ${p.name}:` : `Score for ${p.name}:`,
             value: p.score,
             confirmText: 'Update',
-            onConfirm: (parsed) => {
-                if(gameMode === 'clock') {
-                    p.score = Math.max(1, Math.min(21, parsed));
-                    if(p.history.length > 0) p.history[p.history.length - 1] = p.score - 1;
-                    else p.history = [p.score - 1];
-                } else {
-                    p.score = Math.max(0, parsed);
-                    if(p.history.length > 0) p.history[p.history.length-1] = p.score;
-                    else p.history = [p.score];
-                }
-                renderScoreboard();
-                updateGameState();
-                saveGame();
+            onConfirm: (score) => {
+                if(Online.isGuest()) Online.act('edit', { name: p.name, score });
+                else setPlayerScore(players.indexOf(p), score);
             }
         });
     }
 
-    function manualPrev() {
-        if(!players.length) return;
-        const entry = undoStack.pop();
-
-        if(entry && players[entry.idx]) {
-            players[entry.idx] = entry.player;
-            currentPlayerIndex = entry.idx;
-            dartState = entry.darts;
-        } else {
-            // Game loaded from history: no undo data, drop the previous turn.
-            if(!gameActive) return;
-            let prevIndex = currentPlayerIndex - 1;
-            if(prevIndex < 0) prevIndex = players.length - 1;
-            const p = players[prevIndex];
-            if(p.history.length <= 1) return;
-            currentPlayerIndex = prevIndex;
-            p.finished = false;
-            delete p.shanghai;
-            p.history.pop();
-            if(Array.isArray(p.turnLogs) && p.turnLogs.length > 0) p.turnLogs.pop();
-            p.score = gameMode === 'clock' ? (p.history[p.history.length - 1] || 0) + 1 : p.history[p.history.length - 1];
-            if(gameMode === 'cricket') p.marks = cricketMarksFromLogs(p.turnLogs);
-            dartState = emptyDarts();
-        }
-
-        gameActive = true;
-        updateNextButton();
-        clearDartLabels();
-        endTutorials();
-        renderScoreboard();
-        updateGameState();
-        updateGridHints();
-        showDartState();
+    function setPlayerScore(idx, score) {
+        const p = players[idx];
+        if(!p || !gameActive) return;
+        p.score = gameMode === 'clock' ? Math.max(1, Math.min(21, score)) : Math.max(0, Math.min(9999, score));
+        p.history[Math.max(0, p.history.length - 1)] = gameMode === 'clock' ? p.score - 1 : p.score;
+        gameRev++;
+        renderGame();
         saveGame();
     }
 
@@ -2084,44 +2214,87 @@
         return marks;
     }
 
-    function clearDartLabels() {
-        [0,1,2].forEach(i => {
-            document.getElementById(`grid-val-${i}`).innerText = '0';
-            const badge = document.getElementById(`badge-dart-${i+1}`);
-            if(badge) badge.innerText = "0";
+    // A player is done while others still play: go on for places, or stop here.
+    function askEndGame(p) {
+        const place = players.filter(o => o.finished).length;
+        document.getElementById('dialog-cancel-btn').textContent = 'Play on';
+        showConfirm({
+            title: place === 1 ? `🏆 ${p.name} wins!` : `${p.name} is #${place}`,
+            message: 'Play on, or end the game here?',
+            confirmText: 'End game',
+            onConfirm: () => { if(Online.isGuest()) Online.act('end'); else endGameNow(); }
         });
+    }
+
+    function endGameNow() {
+        if(!gameActive || !players.some(p => p.finished)) return;
+        const outs = players.map((p, i) => (!p.finished && !p.out) ? i : -1).filter(i => i !== -1);
+        undoStack.push({ idx: currentPlayerIndex, outs });
+        outs.forEach(i => { players[i].out = true; });
+        dartState = emptyDarts();
+        gameActive = false;
+        gameRev++;
+        renderGame();
+        saveGame();
+        announceWinner();
     }
 
     function announceWinner() {
         const g = { gameMode, startScore: startScoreVal, players };
         const ordered = getGameWinnerOrder(g);
-        if(!ordered.length || players.length < 2) return;
+        if(!ordered.length) return;
+        const wins = seriesWins(), total = Object.values(wins).reduce((a, b) => a + b, 0);
         document.getElementById('dialog-cancel-btn').textContent = 'Close';
         showConfirm({
-            title: `🏆 ${ordered[0].name} wins!`,
+            title: players.length > 1 ? `🏆 ${ordered[0].name} wins!` : '🎯 Finished!',
             message: '',
             confirmText: 'Rematch',
-            onConfirm: rematchCurrent
+            onConfirm: manualNext
         });
-        document.getElementById('dialog-message').innerHTML =
-            ordered.map((p, i) => `${i + 1}. ${escapeHtml(p.name)} — ${escapeHtml(resultText(g, p))}`).join('<br>');
+        document.getElementById('dialog-message').innerHTML = ordered.map((p, i) => {
+            const avg = computePlayerGameStats(g, p.name).threeDartAvg;
+            const extra = (gameMode === 'x01' || gameMode === 'countup') ? ` · avg ${avg.toFixed(1)}` : '';
+            return `${players.length > 1 ? `${i + 1}. ` : ''}${escapeHtml(p.name)} — ${escapeHtml(resultText(g, p))}${extra}`;
+        }).join('<br>') + (total > 1 ? `<br><br>Games won: ${players.map(p => `${escapeHtml(p.name)} ${wins[p.name] || 0}`).join(' · ')}` : '');
+    }
+
+    // Games won in this run of rematches, the one just finished included.
+    function seriesWins() {
+        const wins = { ...series };
+        if(players.length > 1 && !gameActive && isGameOver(gameMode, players)) {
+            const w = getGameWinnerOrder({ gameMode, players })[0].name;
+            wins[w] = (wins[w] || 0) + 1;
+        }
+        return wins;
+    }
+
+    // One finished turn in words: "Mika: T20 · 20 · 5 = 85"
+    function turnSummary(p) {
+        const h = p.history, darts = (p.turnLogs[p.turnLogs.length - 1] || []);
+        const list = darts.map(d => d.v ? dartLabel(d) : 'miss').join(' · ');
+        if(gameMode !== 'x01' && gameMode !== 'countup') return `${p.name}: ${list}`;
+        const scored = Math.abs(h[h.length - 1] - h[h.length - 2]), thrown = darts.reduce((a, d) => a + d.v * d.m, 0);
+        return `${p.name}: ${list} = ${gameMode === 'x01' && !scored && thrown ? 'bust' : scored}`;
     }
 
     function rematchCurrent() {
-        setupPlayers = players.map(p => p.name);
+        const wins = seriesWins();
+        setupPlayers = Online.stillHere(players.map(p => p.name));
+        if(!setupPlayers.length) { openSetupModal(); return; }
         // Rotate the throwing order so someone else starts.
         setupPlayers.push(setupPlayers.shift());
         setupGameMode = gameMode;
         setupCheckoutRule = checkoutRule;
         setupMaxRounds = maxRounds;
         setupStartScore = startScoreVal;
+        Online.mergeLobby();
+        series = wins;
         startGame(true);
     }
 
-    function manualNext() {
-        if(!gameActive) { if(players.length) rematchCurrent(); return; }
+    function commitTurn() {
         const p = players[currentPlayerIndex];
-        undoStack.push({ idx: currentPlayerIndex, player: JSON.parse(JSON.stringify(p)), darts: JSON.parse(JSON.stringify(dartState)) });
+        undoStack.push({ idx: currentPlayerIndex, prev: { score: p.score, marks: p.marks && { ...p.marks } }, darts: dartState });
         const res = calculateScore(p.score, p);
 
         if(!Array.isArray(p.turnLogs)) p.turnLogs = [];
@@ -2184,28 +2357,13 @@
         }
 
         dartState = emptyDarts();
-        clearDartLabels();
-        switchGridTab(0);
-        endTutorials();
-
-        if(isGameOver(gameMode, players)) {
-            gameActive = false;
-            updateNextButton();
-            renderScoreboard();
-            resetDartsPosition();
-            saveGame();
-            announceWinner();
-            return;
-        }
-
-        let loop = 0;
-        do { currentPlayerIndex = (currentPlayerIndex + 1) % players.length; loop++; } while(players[currentPlayerIndex].finished && loop < players.length);
-
-        renderScoreboard();
-        updateGameState();
-        updateGridHints();
-        resetDartsPosition();
+        gameRev++;
+        gameActive = !isGameOver(gameMode, players);
+        if(gameActive) currentPlayerIndex = nextPlayerIndex();
+        renderGame();
         saveGame();
+        if(!gameActive) announceWinner();
+        else if(p.finished && (gameMode === 'x01' || gameMode === 'clock')) askEndGame(p);
     }
 
     // --- SHARED CHARTS & HEATMAP ---
@@ -2213,10 +2371,11 @@
         const modal = document.getElementById('graph-modal');
         if(modal.style.display === 'flex') {
             modal.style.display = 'none';
-            document.body.classList.remove('modal-open');
+            refreshModalState();
+            renderDarts();
         } else {
             modal.style.display = 'flex';
-            document.body.classList.add('modal-open');
+            refreshModalState();
             requestAnimationFrame(drawGraph);
         }
     }
@@ -2281,9 +2440,9 @@
 
     function renderGameTimelineChart(container, legend, gamePlayers, startScore, mode = 'x01') {
         if(!container) return;
-        const w = container.clientWidth;
-        const h = container.clientHeight;
-        if(w === 0 || h === 0) return;
+        const w = container.clientWidth - 12; // inside the padding of .chart-box
+        const h = container.clientHeight - 12;
+        if(w <= 0 || h <= 0) return;
 
         container.innerHTML = '';
         let yMax = startScore || 501;
@@ -2400,8 +2559,8 @@
             return;
         }
 
-        const w = container.clientWidth;
-        const h = container.clientHeight;
+        const w = container.clientWidth - 12; // inside the padding of .chart-box
+        const h = container.clientHeight - 12;
         if(w === 0 || h === 0) return;
 
         const sorted = [...finishedGames].sort((a,b) => new Date(a.date) - new Date(b.date));
@@ -3095,16 +3254,17 @@
         if(modal.style.display === 'flex') {
             modal.style.display = 'none';
             if(historyOpenedFromSetup || players.length === 0) {
+                const keep = historyOpenedFromSetup;
                 historyOpenedFromSetup = false;
-                openSetupModal(false);
+                openSetupModal(players.length > 0, keep);
             } else {
-                document.body.classList.remove('modal-open');
+                refreshModalState();
             }
         } else {
             selectedGameDetailId = null;
             selectedPlayerProfile = null;
             modal.style.display = 'flex';
-            document.body.classList.add('modal-open');
+            refreshModalState();
             renderHistoryModal();
         }
     }
@@ -3113,7 +3273,7 @@
         historyOpenedFromSetup = true;
         document.getElementById('setup-modal').style.display = 'none';
         document.getElementById('history-modal').style.display = 'flex';
-        document.body.classList.add('modal-open');
+        refreshModalState();
         selectedGameDetailId = null;
         selectedPlayerProfile = null;
         renderHistoryModal();
@@ -3408,7 +3568,7 @@
 
     function renamePlayer(oldName, rawName) {
         const name = rawName.trim().slice(0, 12);
-        if(!name || name === oldName) return;
+        if(!name || name === oldName || inUseOnline(players.some(p => p.name === oldName))) return;
         const together = gameHistory.some(g => g.players.some(p => p.name === oldName) && g.players.some(p => p.name === name));
         if(together) {
             showConfirm({ title: 'Cannot merge', message: `"${oldName}" and "${name}" have played in the same game, so they cannot be one player.`, confirmText: 'OK' });
@@ -3418,7 +3578,9 @@
             const swap = (p) => { if(p.name === oldName) p.name = name; };
             gameHistory.forEach(g => g.players.forEach(swap));
             players.forEach(swap);
-            undoStack.forEach(e => swap(e.player));
+            setupPlayers = [...new Set(setupPlayers.map(n => n === oldName ? name : n))];
+            if(series[oldName]) { series[name] = series[oldName]; delete series[oldName]; }
+            undoStack.forEach(e => { if(e.player) swap(e.player); });
             knownPlayers = [...new Set(knownPlayers.map(n => n === oldName ? name : n))];
             compareSelectedPlayers = [...new Set(compareSelectedPlayers.map(n => n === oldName ? name : n))];
             if(liveHeatmapPlayer === oldName) liveHeatmapPlayer = name;
@@ -3571,9 +3733,7 @@
             <div class="subview-bar">
                 <button type="button" class="back-btn" onclick="closePlayerProfile()">← Players</button>
                 <div class="subview-title">${escapeHtml(name)}</div>
-                <button type="button" class="secondary" id="btn-profile-rename" style="padding:6px 10px; font-size:0.8rem;">Rename</button>
                 <button type="button" class="secondary" id="btn-profile-vs" style="padding:6px 10px; font-size:0.8rem;">Compare</button>
-                <button type="button" class="danger" id="btn-profile-del" style="padding:6px 10px; font-size:0.8rem;">Delete</button>
             </div>
 
             ${statsModeFilterHtml()}
@@ -3613,6 +3773,10 @@
 
             <div class="section-label"><span>Recent Games</span></div>
             ${recentHtml || '<div class="empty-state">No completed turns recorded for this player yet.</div>'}
+            <div class="data-tools">
+                <button type="button" class="secondary" id="btn-profile-rename">Rename</button>
+                <button type="button" class="secondary delete" id="btn-profile-del">Delete player</button>
+            </div>
         `;
 
         document.getElementById('btn-profile-vs').onclick = () => {
@@ -3975,6 +4139,7 @@
     function loadHistoryGame(id) {
         const game = gameHistory.find(g => g.id === id);
         if(!game) return;
+        if(id !== currentGameId && hostOnly()) return;
         if(id === currentGameId && players.length > 0 && !historyOpenedFromSetup) {
             toggleHistory();
             return;
@@ -3990,15 +4155,15 @@
             dartState: [{val:0, mult:1, missed:false},{val:0, mult:1, missed:false},{val:0, mult:1, missed:false}],
             currentGameId: game.id
         };
-        document.getElementById('setup-modal').style.display = 'none';
         restoreGameState(state);
+        Online.assignOwners();
         toggleHistory();
         saveGame();
     }
 
     function rematchFromGame(id) {
         const game = gameHistory.find(g => g.id === id);
-        if(!game || !game.players || game.players.length === 0) return;
+        if(!game || !game.players || game.players.length === 0 || hostOnly()) return;
         historyOpenedFromSetup = false;
         setupPlayers = game.players.map(p => p.name);
         setupGameMode = game.gameMode || 'x01';
@@ -4006,11 +4171,26 @@
         setupMaxRounds = game.maxRounds || 8;
         setupStartScore = game.startScore ?? 501;
         document.getElementById('history-modal').style.display = 'none';
+        series = {};
+        Online.mergeLobby();
         startGame(true);
+    }
+
+    // In a room only the host picks the game.
+    function hostOnly() {
+        if(Online.isGuest()) toast('Only the host can start a game');
+        return Online.isGuest();
+    }
+
+    // The game on screen belongs to everyone in the room.
+    function inUseOnline(used) {
+        if(used && Online.inRoom()) toast('Leave the room first: this game is being played');
+        return used && Online.inRoom();
     }
 
     function deleteGame(id, event) {
         if(event) event.stopPropagation();
+        if(inUseOnline(id === currentGameId)) return;
         showConfirm({
             title: 'Delete Game',
             message: 'Permanently delete this game from history?',
@@ -4035,9 +4215,10 @@
 
     function deletePlayerFromHistory(name, event) {
         if(event) event.stopPropagation();
+        if(inUseOnline(players.some(p => p.name === name))) return;
         showConfirm({
             title: `Delete "${name}"`,
-            message: `Remove "${name}" from quick pick shortcuts AND all past game records? This cannot be undone.`,
+            message: `Remove "${name}" from the player list AND all past game records? This cannot be undone.`,
             confirmText: 'Delete Player',
             danger: true,
             onConfirm: () => {
@@ -4089,6 +4270,10 @@
                 ...p,
                 name: String(p.name),
                 score: num(p.score),
+                finished: p.finished === true,
+                ...(p.dartsThrown !== undefined && { dartsThrown: num(p.dartsThrown) }),
+                ...(p.finishTime !== undefined && { finishTime: num(p.finishTime) }),
+                ...(p.marks && { marks: Object.fromEntries(CRICKET_NUMBERS.map(n => [n, Math.min(3, Math.max(0, num(p.marks[n])))])) }),
                 history: (Array.isArray(p.history) ? p.history : []).map(v => num(v)),
                 turnLogs: (Array.isArray(p.turnLogs) ? p.turnLogs : []).map(t => (Array.isArray(t) ? t : []).map(d => ({ v: num(d.v), m: num(d.m, 1) })))
             }))
@@ -4122,25 +4307,38 @@
     }
 
     // --- SETUP & BOARD LIFECYCLE ---
-    function openSetupModal(allowResume = true) {
-        setupPlayers = players.map(p => p.name).filter((n, idx, arr) => arr.indexOf(n) === idx);
-        setupGameMode = gameMode || 'x01';
-        setupCheckoutRule = checkoutRule || 'double';
-        setupMaxRounds = maxRounds || 8;
-        setupStartScore = (setupGameMode === 'x01' ? startScoreVal : 501) || 501;
+    // keep: come back to the choices already made here instead of starting from the last game.
+    function openSetupModal(allowResume = true, keep = false) {
+        if(!Online.isGuest() && !keep) {
+            setupPlayers = players.map(p => p.name).filter((n, idx, arr) => arr.indexOf(n) === idx);
+            setupGameMode = gameMode || 'x01';
+            setupCheckoutRule = checkoutRule || 'double';
+            setupMaxRounds = maxRounds || 8;
+            setupStartScore = (setupGameMode === 'x01' ? startScoreVal : 501) || 501;
 
-        selectGameMode(setupGameMode);
-        selectCheckoutRule(setupCheckoutRule);
-        selectCountupRounds(setupMaxRounds);
-        selectStartScore(setupStartScore);
+            selectGameMode(setupGameMode);
+            selectCheckoutRule(setupCheckoutRule);
+            selectCountupRounds(setupMaxRounds);
+            selectStartScore(setupStartScore);
+            Online.mergeLobby();
+        }
+        document.getElementById('setup-modal').style.display = 'flex';
+        refreshModalState();
+        renderSetup(allowResume);
+    }
 
+    // The same sheet serves the host, a local game and someone who joined a room.
+    function renderSetup(allowResume = players.length > 0) {
+        const guest = Online.isGuest();
+        document.getElementById('setup-modal').classList.toggle('guest', guest);
+        document.getElementById('modal-title').textContent = guest ? 'Join game' : 'New game';
+        document.getElementById('new-player-input').placeholder = guest ? 'Your name' : 'Player name';
         const resumeBtn = document.getElementById('btn-resume-setup');
         resumeBtn.style.display = (allowResume && players.length > 0) ? 'inline-block' : 'none';
-
-        document.getElementById('setup-modal').style.display = 'flex';
-        document.body.classList.add('modal-open');
+        resumeBtn.textContent = guest ? 'Watch game' : (gameActive ? 'Resume' : 'Back');
         renderList();
         renderQuickAdd();
+        Online.renderSetup();
     }
 
     function retryGame() {
@@ -4150,156 +4348,74 @@
     function cancelSetupModal() {
         if(players.length === 0) return;
         document.getElementById('setup-modal').style.display = 'none';
-        document.body.classList.remove('modal-open');
+        refreshModalState();
+        renderDarts();
     }
 
-    function resetDartsPosition() {
-        const section = document.getElementById('section-visual');
-        const rect = section.getBoundingClientRect();
-      
-        const startX = rect.width - 60; 
-        const startY = rect.height - 100;
-
-        [0,1,2].forEach(i => {
-            const d = document.getElementById(`dart-${i+1}`);
-            d.style.position = 'absolute'; 
-            d.style.transition = 'all 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275)';
-            d.style.left = (startX - (i*15)) + 'px'; 
-            d.style.top = (startY + (i*5)) + 'px';
-            d.style.transform = 'rotate(10deg)'; 
-            d.style.zIndex = 1000 + i;
-        });
-    }
-
-    function resetSingleDart(i) {
-        const section = document.getElementById('section-visual');
-        const rect = section.getBoundingClientRect();
-        const startX = rect.width - 60; 
-        const startY = rect.height - 100;
-
-        const d = document.getElementById(`dart-${i+1}`);
-        d.style.transition = 'all 0.4s ease-out';
-        d.style.left = (startX - (i*15)) + 'px'; 
-        d.style.top = (startY + (i*5)) + 'px';
-        d.style.transform = 'rotate(10deg)';
-    }
-
-    function addPlayer() {
-        const inp = document.getElementById('new-player-input');
-        const name = inp.value.trim();
-        if(!name) return;
-
-        if(!setupPlayers.includes(name)) {
-            setupPlayers.push(name);
-        }
-        if(!knownPlayers.includes(name)) {
-            knownPlayers.push(name);
-            store('darts_pro_known_players', JSON.stringify(knownPlayers));
-        }
-
-        inp.value = "";
-        renderList();
-        renderQuickAdd();
-        inp.focus();
-    }
-
-    function moveSetupPlayer(idx, delta) {
-        const target = idx + delta;
-        if(target < 0 || target >= setupPlayers.length) return;
-        const tmp = setupPlayers[idx];
-        setupPlayers[idx] = setupPlayers[target];
-        setupPlayers[target] = tmp;
-        renderList();
-    }
-
-    function shuffleSetupPlayers() {
-        for(let i = setupPlayers.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [setupPlayers[i], setupPlayers[j]] = [setupPlayers[j], setupPlayers[i]];
-        }
-        renderList();
-    }
-
-    function removeSetupPlayer(idx) {
-        setupPlayers.splice(idx, 1);
-        renderList();
-        renderQuickAdd();
-    }
-
-    function renderList() {
-        const container = document.getElementById('player-list-display');
-        const hint = document.getElementById('player-count-hint');
-        const startBtn = document.getElementById('btn-start-game');
-
-        hint.textContent = `${setupPlayers.length} selected`;
-        startBtn.disabled = setupPlayers.length === 0;
-
-        if(setupPlayers.length === 0) {
-            container.innerHTML = '<span style="color:var(--text-muted); font-size:0.84rem; padding:4px 0;">Pick players above or type a name to begin.</span>';
-            return;
-        }
-
-        container.innerHTML = setupPlayers.map((name, i) => `
-            <div class="player-tag">
-                ${i > 0 ? `<span class="tag-remove" onclick="moveSetupPlayer(${i}, -1)" title="Move earlier">◀</span>` : ''}
-                <span class="order-num">${i + 1}</span>
-                <span>${escapeHtml(name)}</span>
-                <span class="tag-remove" onclick="removeSetupPlayer(${i})" title="Remove">&times;</span>
-            </div>
-        `).join('');
+    function setupPrimary() {
+        if(Online.isGuest()) addPlayerSilently();
+        else startGame();
     }
 
     function startGame(fromRematch = false) {
+        if(Online.isGuest()) return;
+        // A name typed but not added yet is meant to play too.
+        if(!fromRematch) { addPlayerSilently(); series = {}; }
         if(setupPlayers.length === 0) return;
         gameMode = setupGameMode || 'x01';
         checkoutRule = setupCheckoutRule || 'double';
         maxRounds = setupMaxRounds || 8;
 
-        let initScore = 501;
-        let initHist = 501;
-        if(gameMode === 'x01') {
-            initScore = fromRematch ? setupStartScore : (parseInt(document.getElementById('start-score-select').value, 10) || setupStartScore || 501);
-            initHist = initScore;
-        } else if(gameMode === 'countup' || gameMode === 'cricket' || gameMode === 'shanghai') {
-            initScore = 0;
-            initHist = 0;
-        } else if(gameMode === 'clock') {
-            initScore = 1;
-            initHist = 0;
-        }
+        const startScore = gameMode === 'x01' ? (setupStartScore || 501) : (gameMode === 'clock' ? 1 : 0);
+        startScoreVal = startScore;
 
-        startScoreVal = initScore;
+        // A game nobody threw a dart in is not worth keeping in the history.
+        gameHistory = gameHistory.filter(g => g.id !== currentGameId || g.players.some(p => p.history.length > 1));
         currentGameId = Date.now();
         players = setupPlayers.map(name => ({
             name,
-            score: initScore,
+            score: startScore,
             finished: false,
-            history: [initHist],
+            history: [gameMode === 'clock' ? 0 : startScore],
             turnLogs: []
         }));
         if(gameMode === 'cricket') players.forEach(p => { p.marks = {}; });
         dartState = emptyDarts();
         undoStack = [];
+        gameRev++;
         gameActive = true;
         currentPlayerIndex = 0;
-
-        document.getElementById('setup-modal').style.display = 'none';
-        document.body.classList.remove('modal-open');
-
-        updateNextButton();
-        clearDartLabels();
-        switchGridTab(0);
-        updateGridHints();
-
+        Online.assignOwners();
         recordGameStart();
-        renderScoreboard();
-        updateGameState();
-
-        setTimeout(() => {
-            resetDartsPosition();
-            if(!fromRematch) startTutorialLoop();
-        }, 100);
+        showGame();
         saveGame();
+    }
+
+    function addPlayerSilently() {
+        if(document.getElementById('new-player-input').value.trim()) addPlayer();
+        document.getElementById('new-player-input').blur();
+    }
+
+    // Leaves the setup sheet and draws the running game.
+    function showGame() {
+        document.getElementById('setup-modal').style.display = 'none';
+        if(isOpen('dialog-modal')) closeDialog();
+        refreshModalState();
+        showHint();
+        renderGame();
+        requestAnimationFrame(renderDarts);
+    }
+
+    // One small line under each score: average, marks or progress.
+    function statLine(p, active) {
+        if(p.out) return 'out';
+        const st = computePlayerGameStats({ gameMode, startScore: startScoreVal, players }, p.name);
+        if(gameMode === 'clock') return `${Math.min(21, Math.max(0, (p.score || 1) - 1))}/21`;
+        if(gameMode === 'countup') return `${st.turns}/${maxRounds}${st.turns ? ` · avg ${st.threeDartAvg.toFixed(1)}` : ''}`;
+        const h = p.history, last = h.length > 1 && !active && !p.finished ? `<span>last ${Math.abs(h[h.length - 2] - h[h.length - 1])}</span>` : '';
+        if(gameMode === 'shanghai') return `Round ${Math.min(SHANGHAI_ROUNDS, p.history.length)}/${SHANGHAI_ROUNDS}`;
+        if(gameMode === 'cricket') return st.turns ? `${st.mpr.toFixed(2)} MPR` : '';
+        return st.turns ? `${last}<span>avg ${st.threeDartAvg.toFixed(1)}</span>` : '';
     }
 
     function cricketMarksHtml(marks) {
@@ -4320,9 +4436,11 @@
     }
 
     function renderScoreboard() {
-        document.getElementById('scoreboard').classList.toggle('cricket', gameMode === 'cricket');
-        document.getElementById('scoreboard').innerHTML = players.map((p,i) => {
-            const active = (i===currentPlayerIndex && !p.finished);
+        const board = document.getElementById('scoreboard');
+        board.classList.toggle('cricket', gameMode === 'cricket');
+        const wins = seriesWins();
+        board.innerHTML = players.map((p, i) => {
+            const active = gameActive && i === currentPlayerIndex;
             let displayVal = p.score;
             if(p.finished && (gameMode === 'x01' || gameMode === 'clock' || gameMode === 'cricket')) {
                 // Later finishers show their place instead of also claiming the win.
@@ -4330,23 +4448,14 @@
                 displayVal = place === 1 ? txt.win : `#${place}`;
             }
             else if(gameMode === 'clock') displayVal = (p.score === 21 ? 'BULL' : p.score);
-
-            let subInfo = '';
-            if(active) {
-                subInfo = `<div class="projected-row" id="proj-score-${i}"><span>${txt.next}</span> <span class="next-score">${displayVal}</span></div>`;
-                if(gameMode === 'x01') subInfo += `<div class="checkout-hint" id="checkout-hint-${i}" style="display:none;"></div>`;
-            } else if(gameMode === 'countup' && !p.finished) {
-                const rds = Math.max(0, (p.history ? p.history.length - 1 : 0));
-                subInfo = `<div class="mode-sub-badge">${rds}/${maxRounds} rds</div>`;
-            } else if(gameMode === 'clock' && !p.finished) {
-                const done = Math.max(0, (p.score || 1) - 1);
-                subInfo = `<div class="mode-sub-badge">${done}/21</div>`;
-            }
-            if(gameMode === 'cricket') subInfo += cricketMarksHtml(p.marks);
-
-            return `<div class="player-column ${active?'active':''} ${p.finished?'finished':''}" id="p-col-${i}"><div class="player-name">${escapeHtml(p.name)}</div><div class="current-score" ondblclick="editPlayerScore(${i})">${displayVal}</div>${subInfo}</div>`;
+            const place = Online.playerPlace(i);
+            return `<div class="player-column ${active ? 'active' : ''} ${p.finished ? 'finished' : ''} ${p.out ? 'out' : ''}" id="p-col-${i}">
+                <div class="player-name"><span class="net-dot ${place}"></span><span class="name-text">${escapeHtml(p.name)}</span>${wins[p.name] ? `<span class="wins" title="Games won">${wins[p.name]}</span>` : ''}</div>
+                <div class="current-score" ondblclick="editPlayerScore(${i})" title="Double-tap to correct">${displayVal}</div>
+                ${active ? '<div class="turn-hint"></div>' : ''}
+                <div class="stat-line">${statLine(p, active)}</div>
+                ${gameMode === 'cricket' ? cricketMarksHtml(p.marks) : ''}</div>`;
         }).join('');
-
         scrollToActivePlayer();
     }
 

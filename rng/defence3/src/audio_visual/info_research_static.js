@@ -178,7 +178,7 @@ function _ipstStatusMarkup() {
     const byLabel = f => (a, b) => f(a).localeCompare(f(b));
     let h = '';
     // Energy rates.
-    h += _ipstTitle('energyDelta', '⚡/ s', _buildInfoPanelRosterModeButtonHtml('all-owned', 'total', 'all', 'All', 'Select all owned units and buildings', 28) + _ipstWinBtn('info-energy-delta-window-btn', 'total') + _ipstVal(84));
+    h += _ipstTitle('energyDelta', '⚡/s', _buildInfoPanelRosterModeButtonHtml('all-owned', 'total', 'all', 'All', 'Select all owned units and buildings', 28) + _ipstWinBtn('info-energy-delta-window-btn', 'total') + _ipstVal(84));
     h += '<div class="ipst-body" data-k="energyDelta">';
     const eFixed = [['collect', 'collector'], ['salvage', 'salvager_unit'], ['research', 'researcher_unit'], ['builder', 'builder_unit'], ['healer', 'healer_unit']];
     for (const [m, u] of eFixed) { P.e.push({ kind: 'fixed', metric: m, src: m, upkeep: m }); h += _ipstRateRow('info-energy-delta-window-btn', m, 'units', u, { thumbKey: u, isUnit: true }, `Select all ${_infoPanelFilterName('units', u)}`); }
@@ -190,7 +190,7 @@ function _ipstStatusMarkup() {
     for (const b of cards.slice().sort(byLabel(_prettyBuildingTypeLabel))) { P.e.push({ kind: 'building', type: b, metric: 'building_' + b }); h += _ipstRateRow('info-energy-delta-window-btn', 'building_' + b, 'buildings', b, { thumbKey: b, isUnit: false }, `Select all ${_prettyBuildingTypeLabel(b)}`); }
     h += '</div>' + _IPST_SEP;
     // ★ rates.
-    h += _ipstTitle('astarDelta', '★ / s', _buildInfoPanelRosterModeButtonHtml('all-owned', 'total', 'all', 'All', 'Select all owned units and buildings', 28) + _ipstWinBtn('info-astar-window-btn', 'total') + _ipstVal(84));
+    h += _ipstTitle('astarDelta', '★/s', _buildInfoPanelRosterModeButtonHtml('all-owned', 'total', 'all', 'All', 'Select all owned units and buildings', 28) + _ipstWinBtn('info-astar-window-btn', 'total') + _ipstVal(84));
     h += '<div class="ipst-body" data-k="astarDelta">';
     const aFixed = [['astarCollector', 'astar_collector', ev => ev.unitType === 'astar_collector'], ['king', 'king', ev => ev.unitMetric === 'king'], ['collector', 'collector', ev => ev.unitMetric === 'collector'],
         ['salvager', 'salvager_unit', ev => ev.unitMetric === 'salvager'], ['builder', 'builder_unit', ev => ev.unitMetric === 'builder'], ['healer', 'healer_unit', ev => ev.unitMetric === 'healer'], ['researcher', 'researcher_unit', ev => ev.unitMetric === 'researcher']];
@@ -288,7 +288,7 @@ function infoStatusStaticWrite() {
     const color = v => getDeltaRateColor(v, 'energy', owner);
     const totalSec = getEnergyDeltaWindowSeconds('total'), total = getPlayerEnergyDeltaRate(owner, '', totalSec) - upOf('total');
     _ipstWin(_ipst.sec.energyDelta.win, totalSec);
-    if (_ipstSection('energyDelta', _ipstFmt(total) + ' ⚡/ s', color(total))) {
+    if (_ipstSection('energyDelta', _ipstFmt(total) + ' ⚡/s', color(total))) {
         let anyU = false, anyB = false;
         for (let i = 0; i < P.e.length; i++) {
             const p = P.e[i], r = R.e[i];
@@ -299,14 +299,14 @@ function infoStatusStaticWrite() {
             else { const k = Math.max(0, Number(bT[p.type]) || 0); show = k > 0; if (show) { anyB = true; sec = totalSec; value = -k; } }
             _ipsShow(r.el, show);
             if (!show) continue;
-            _ipstWin(r.win, sec); _ipsText(r.v, (p.fine ? _ipstFine : _ipstFmt)(value) + ' ⚡/ s'); _ipsColor(r.v, color(value));
+            _ipstWin(r.win, sec); _ipsText(r.v, (p.fine ? _ipstFine : _ipstFmt)(value) + ' ⚡/s'); _ipsColor(r.v, color(value));
         }
         for (let i = 0; i < P.e.length; i++) if (P.e[i].kind === 'sep') _ipsShow(R.e[i].el, P.e[i].group === 'u' ? anyU : anyB);
     }
     // ★.
     const rates = _ipstAstarRates(owner, P.a), aColor = v => getDeltaRateColor(v, 'astar', owner), aTotal = rates[P.a.length];
     _ipstWin(_ipst.sec.astarDelta.win, getAstarWindowSeconds('total'));
-    if (_ipstSection('astarDelta', _ipstFmt(aTotal) + ' ★ / s', aColor(aTotal))) {
+    if (_ipstSection('astarDelta', _ipstFmt(aTotal) + ' ★/s', aColor(aTotal))) {
         const summary = typeof getFrameUnitSummary === 'function' ? getFrameUnitSummary(owner) : null;
         let anyB = false;
         for (let i = 0; i < P.a.length; i++) {
@@ -318,7 +318,7 @@ function infoStatusStaticWrite() {
             _ipsShow(r.el, show);
             if (!show) continue;
             const v = p.kind === 'building' ? 0 : rates[i];
-            _ipstWin(r.win, getAstarWindowSeconds(p.metric)); _ipsText(r.v, (p.fine ? _ipstFine : _ipstFmt)(v) + ' ★ / s'); _ipsColor(r.v, aColor(v));
+            _ipstWin(r.win, getAstarWindowSeconds(p.metric)); _ipsText(r.v, (p.fine ? _ipstFine : _ipstFmt)(v) + ' ★/s'); _ipsColor(r.v, aColor(v));
         }
         for (let i = 0; i < P.a.length; i++) if (P.a[i].kind === 'sep') _ipsShow(R.a[i].el, anyB);
     }

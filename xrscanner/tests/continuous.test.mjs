@@ -6,7 +6,8 @@ import {simulate} from '../src/demo.ts'
 import {Recording,replayBudget} from '../src/recording.ts'
 import {GameCamera} from '../src/games.ts'
 import {TrailDrive} from '../src/drive.ts'
-import {Ground} from '../src/ground.ts'
+import {garage,modes} from '../src/round.ts'
+import {Ground,stride} from '../src/ground.ts'
 import {GameScan} from '../src/gameScan.ts'
 
 function wall(i,start=0){
@@ -131,18 +132,18 @@ function driveFixture(kind){
     const classes=new Set()
     const knob=['steer','air','move'].includes(drive)?{offsetWidth:40,style:{}}:null
     return {
-      dataset:{drive},classList:{add:s=>classes.add(s),remove:s=>classes.delete(s),contains:s=>classes.has(s)},
+      dataset:{drive},classList:{add:s=>classes.add(s),remove:s=>classes.delete(s),contains:s=>classes.has(s),toggle:(s,on)=>on?classes.add(s):classes.delete(s)},
       querySelector:()=>knob,getBoundingClientRect:()=>({left:45,top:45,width:110,height:110}),setPointerCapture(){}
     }
   })
   const status={dataset:{},setAttribute(name,value){this[name]=value}},hint={}
   const elements={'#driveStatus':status,'#driveHint':hint,'#boost':buttons[3],'#shoot':buttons[7]}
   const options={'[data-drive]':buttons}
-  for(const [key,values] of Object.entries({choice:['crawler','robot'],mode:['free','trial','survival'],limit:['30','60','120','240']})){
+  for(const [key,values] of Object.entries({choice:['crawler','robot'],mode:['free','trial','survival','deathmatch','flag'],limit:['30','60','120','240']})){
     options['[data-'+key+']']=values.map(value=>({dataset:{[key]:value},setAttribute(name,value){this[name]=value}}))
   }
   const panel={dataset:{},children:[],
-    querySelector:id=>elements[id]??={hidden:true,style:{},classList:{toggle(){}},focus(){},setAttribute(name,value){this[name]=value}},
+    querySelector:id=>elements[id]??={hidden:true,dataset:{},style:{setProperty(){}},classList:{toggle(){}},focus(){},setAttribute(name,value){this[name]=value}},
     querySelectorAll:selector=>options[selector]}
   globalThis.window={addEventListener(){}}
   const drive=new TrailDrive(scene,panel)
@@ -183,7 +184,7 @@ test('standalone rides bridge a scan gap, ignore airborne specks and stop at mea
       let walls=0
       world.visit(new Vector3(),3,undefined,()=>walls++)
       assert.equal(walls,0)
-      for(const {z,data} of world.near(0,-.8,1))if(z===-2)data.fill(NaN)
+      for(const {z,data} of world.near(0,-.8,1))if(z===-2)for(let i=0;i<data.length;i++)if(i%stride<8)data[i]=NaN
     }
     for(const kind of ['robot','crawler']){
       const {drive,buttons,view}=driveFixture(kind)
@@ -303,7 +304,8 @@ test('game menu starts, pauses, retries and clears rounds while keeping the scan
   click('startRound')
   frame(30)
   assert.equal(el('roundClock').textContent,'0:30')
-  assert.ok(el('resetDrive').hidden && !el('resign').hidden)
+  assert.equal(el('rescueLabel').textContent,'Rescue')
+  assert.ok(!el('resign').hidden)
   frame(1030)
   click('driveSettings')
   frame(2000)
@@ -331,9 +333,32 @@ test('game menu starts, pauses, retries and clears rounds while keeping the scan
   click('switchRide')
   choose('mode',0)
   click('startRound')
-  assert.equal(scene.children.length,1)
-  assert.ok(!el('resetDrive').hidden && el('roundHud').hidden && el('shoot').hidden)
+  assert.equal(scene.children.filter(o=>o.name!=='effects').length,1)
+  frame(40200)
+  assert.equal(el('rescueLabel').textContent,'Recenter')
+  assert.ok(el('roundHud').hidden && el('shoot').hidden)
   assert.equal(map.size,400)
+})
+
+test('the next game after each round is one that was not on yet',()=>{
+  const {drive,panel,view,map}=driveFixture()
+  const el=id=>panel.querySelector('#'+id),seen=new Set()
+  drive.setActive(true)
+  drive.frame(10,view,map,.02)
+  el('switchRide').onclick()
+  panel.querySelectorAll('[data-mode]')[1].onclick()
+  el('startRound').onclick()
+  let t=10
+  for(let i=1;i<modes.length;i++){
+    assert.ok(!seen.has(drive.play.round.mode))
+    seen.add(drive.play.round.mode)
+    drive.frame(t+=30,view,map,.02)
+    el('resign').onclick()
+    assert.ok(el('nextLabel').textContent)
+    el('nextRound').onclick()
+  }
+  assert.equal(seen.size,modes.length-1)
+  assert.ok(garage[drive.play.round.mode].includes(drive.play.ride))
 })
 
 test('switching in place preserves the scan, drops old input and uses the selected controls',()=>{
@@ -358,7 +383,7 @@ test('switching in place preserves the scan, drops old input and uses the select
   for(const kind of ['crawler','robot','crawler']){
     drive.select(kind)
     assert.equal(panel.dataset.ride,kind)
-    assert.equal(scene.children.length,1)
+    assert.equal(scene.children.filter(o=>o.name!=='effects').length,1)
     assert.ok(scene.children[0].visible)
   }
   assert.equal(drive.models.size,2)
@@ -455,7 +480,7 @@ test('thumbsticks have a dead zone, proportional travel and independent pointer 
   assert.ok(!gas.classList.contains('held'))
 })
 
-test('air controls apply torque about the center, coast on release and settle on landing',()=>{
+test('air controls apply torque about the center, right the ride on release and settle on landing',()=>{
   for(const [x,y,axis,sign] of [[-30,0,'z',1],[30,0,'z',-1],[0,-30,'x',-1],[0,30,'x',1]]){
     const {drive,scene,view,buttons,map}=driveFixture()
     const root=scene.children[0],pivot=root.children[0]
@@ -472,12 +497,12 @@ test('air controls apply torque about the center, coast on release and settle on
     press(4)
     step(10)
     assert.ok(sign*pivot.quaternion[axis]>.5)
-    const spinning=pivot.quaternion.clone()
+    const tilt=()=>2*Math.acos(Math.min(1,Math.abs(pivot.quaternion.w))),before=tilt()
     buttons[5].onpointercancel({pointerId:5})
     assert.equal(buttons[5].querySelector().style.transform,'')
-    step(4)
-    assert.ok(pivot.quaternion.angleTo(spinning)>.45,'keeps angular momentum')
-    step(48)
+    step(16)
+    assert.ok(tilt()<before && Math.abs(root.position.y)>.1,'rights itself in the air')
+    step(36)
     assert.ok(Math.abs(pivot.quaternion.w)>.999 && Math.abs(root.position.y)<.001)
     assert.ok(root.position.z<-.2,'held throttle still works after landing')
   }
@@ -854,4 +879,82 @@ test('crawler places on the mesh, steers with gas held, brakes, reverses and lea
   drive.setActive(false)
   assert.equal(drive.position(),undefined)
   assert.ok(!scene.children.some(o=>o.visible))
+})
+
+test('a wall that is scanned late appears in front of the ride, never around or behind it',()=>{
+  const floor=[-6,-.1,-6,6,0,3],barrier=[-3,0,-1.5,3,2,-1.4]
+  for(const kind of ['robot','crawler']){
+    const {drive,buttons,view,hint}=driveFixture(kind)
+    const scan=new GameScan(),world=new Ground()
+    let n=0
+    // The phone looks down at the ride first. The wall is out of view.
+    const see=(z,count)=>{
+      for(let i=0;i<count;i++,n++){
+        const x=.023*(n%12)
+        world.apply(scan.update(simulate([x,1.1,.5],[x,0,z],[floor,barrier],n*50,160,120,.008),drive.interests()).changes)
+      }
+    }
+    see(.2,12)
+    drive.setActive(true,true)
+    view.transform.matrix=new Matrix4().makeRotationX(-Math.PI/2).setPosition(0,1,.2).elements
+    drive.frame(0,view,world,.05)
+    assert.ok(drive.position())
+    const button=buttons[kind==='robot'?6:3]
+    const forward=new Matrix4().makeRotationX(-.8).setPosition(0,1,.5).elements
+    view.transform.matrix=forward
+    button.onpointerdown({pointerId:1,clientX:100,clientY:55,preventDefault(){}})
+    let t=16
+    for(;t<2500;t+=16)drive.frame(t,view,world,.05)
+    const waiting=drive.position()[2]
+    assert.ok(waiting>-1.2,kind+' waits at '+waiting)
+    assert.equal(hint.hidden,false)
+    assert.match(hint.textContent,/Not scanned yet/)
+    see(-1,12)
+    for(;t<6000;t+=16)drive.frame(t,view,world,.05)
+    const z=drive.position()[2]
+    assert.ok(z<waiting-.02 && z>-1.36,kind+' went from '+waiting+' to '+z)
+  }
+})
+
+test('rescue lifts a stuck ride to the aimed spot in a round, takes time and recharges',()=>{
+  for(const mode of [1,3]){
+    const {drive,panel,view,map,buttons,scene}=driveFixture('robot')
+    const el=id=>panel.querySelector('#'+id)
+    let time=0
+    const step=(n,ms=32)=>{while(n--)drive.frame(time+=ms,view,map,.02)}
+    drive.setActive(true)
+    step(1)
+    el('resetDrive').onclick()
+    assert.equal(drive.position(),undefined,'instant when alone in free roam')
+    step(1)
+    el('switchRide').onclick()
+    panel.querySelectorAll('[data-choice]')[1].onclick()
+    panel.querySelectorAll('[data-mode]')[mode].onclick()
+    el('startRound').onclick()
+    if(mode===3)assert.equal(drive.play.bots.bots.length,2)
+    step(2)
+    const start=new Vector3().fromArray(drive.position())
+    buttons[6].onpointerdown({pointerId:1,clientX:100,clientY:55,preventDefault(){}})
+    // Look at a spot 80 cm to the side.
+    view.transform.matrix=new Matrix4().makeRotationX(-Math.PI/2).setPosition(start.x+.8,1,start.z).elements
+    el('resetDrive').onclick()
+    let peak=0,seconds=0
+    while(drive.rescue.active && seconds<20){
+      step(1);seconds+=.032
+      peak=Math.max(peak,drive.car.root.position.y)
+    }
+    assert.ok(seconds>4.5 && seconds<9 && peak>.3,'took '+seconds)
+    assert.ok(Math.abs(drive.position()[0]-start.x-.8)<.02 && Math.abs(drive.position()[1])<.001,'no driving during a rescue')
+    const set=new Vector3().fromArray(drive.position())
+    step(12)
+    assert.ok(set.distanceTo(new Vector3().fromArray(drive.position()))>.05,'a stick held all along drives on')
+    buttons[6].onpointerup({pointerId:1})
+    assert.match(el('rescueLabel').textContent,/^Rescue \d+s$/)
+    assert.ok(el('resetDrive').disabled)
+    el('resetDrive').onclick()
+    assert.ok(!drive.rescue.active)
+    step(20)
+    drive.setActive(false)
+    assert.ok(!drive.helicopter.root.visible && !drive.dropZone.visible)
+  }
 })

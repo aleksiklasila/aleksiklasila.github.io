@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101416">
-  <title>XR Scanner v0.0.69</title>
+  <title>XR Scanner v0.0.99</title>
   <link rel="icon" href="data:,">
   <!-- Cross-origin isolation for shared memory between the fusion threads (GitHub Pages sets no headers). -->
   <script src="./coi-serviceworker.min.js"></script>
-  <link rel="stylesheet" href="./style.css?v=d42f08ed55">
-  <script type="module" src="./build/app.js?v=d42f08ed55"></script>
+  <link rel="stylesheet" href="./style.css?v=05e56f4f74">
+  <script type="module" src="./build/app.js?v=05e56f4f74"></script>
 </head>
 <body>
 <header>
@@ -180,7 +180,7 @@
       <button id="exitDrive" data-icon="back"><i class="dot"></i> Games</button>
       <div class="actions">
         <button id="driveSettings" class="square" data-icon="settings" aria-label="Playground settings" aria-controls="driveMenu" aria-expanded="false"></button>
-        <button id="resetDrive" data-icon="frame">Recenter</button>
+        <button id="resetDrive" data-icon="frame"><span id="rescueLabel">Recenter</span></button>
         <button id="resign" data-icon="flag" hidden>Resign</button>
       </div>
     </div>
@@ -200,15 +200,34 @@
       <p id="readyInfo" role="status"></p>
       <button id="playerReady">Ready</button>
     </div>
+    <div id="resumePanel" hidden>
+      <p id="resumeInfo" role="status"></p>
+      <button id="resumeRoom">Resume</button>
+      <button id="forgetRoom">Not now</button>
+    </div>
     <div id="markPanel" hidden>
       <p id="markInfo" role="status"></p>
       <button id="markSpot">Mark A</button>
       <button id="cancelMarks">Cancel</button>
     </div>
+    <div id="vignette" class="juice" aria-hidden="true"></div>
+    <div id="pointer" class="juice" aria-hidden="true" hidden><svg viewBox="0 0 24 24"><path d="M7 4l10 8-10 8z"/></svg><b>You</b></div>
+    <div id="pop" class="juice" aria-hidden="true"></div>
+    <div id="mark0" class="juice mark" aria-hidden="true"></div><div id="mark1" class="juice mark" aria-hidden="true"></div><div id="mark2" class="juice mark" aria-hidden="true"></div><div id="mark3" class="juice mark" aria-hidden="true"></div><div id="mark4" class="juice mark" aria-hidden="true"></div><div id="mark5" class="juice mark" aria-hidden="true"></div>
+    <div id="banner" class="juice" role="status"><b></b><span></span></div>
+    <div id="cards" role="group" aria-label="Cards to choose from" hidden>
+      <button id="card0" hidden><svg viewBox="0 0 24 24"><path id="card0Icon"/></svg><b id="card0Name"></b><small id="card0Info"></small><i id="card0Votes"></i></button>
+      <button id="card1" hidden><svg viewBox="0 0 24 24"><path id="card1Icon"/></svg><b id="card1Name"></b><small id="card1Info"></small><i id="card1Votes"></i></button>
+      <button id="card2" hidden><svg viewBox="0 0 24 24"><path id="card2Icon"/></svg><b id="card2Name"></b><small id="card2Info"></small><i id="card2Votes"></i></button>
+      <button id="card3" hidden><svg viewBox="0 0 24 24"><path id="card3Icon"/></svg><b id="card3Name"></b><small id="card3Info"></small><i id="card3Votes"></i></button>
+      <button id="card4" hidden><svg viewBox="0 0 24 24"><path id="card4Icon"/></svg><b id="card4Name"></b><small id="card4Info"></small><i id="card4Votes"></i></button>
+      <button id="card5" hidden><svg viewBox="0 0 24 24"><path id="card5Icon"/></svg><b id="card5Name"></b><small id="card5Info"></small><i id="card5Votes"></i></button>
+    </div>
     <div id="gearPad" hidden>
-      <button id="trap" data-drive="trap" hidden>Trap</button>
-      <button id="grenade" data-drive="grenade" hidden>Grenade</button>
-      <button id="passBall" data-drive="pass" hidden>Pass</button>
+      <button id="rope" data-drive="rope" hidden><svg viewBox="0 0 24 24"><path id="ropeIcon"/></svg><b id="ropeLabel">Rope</b><small id="ropeInfo"></small></button>
+      <button id="grenade" data-drive="grenade" hidden><svg viewBox="0 0 24 24"><path id="grenadeIcon"/></svg><b id="grenadeLabel">Grenade</b><small id="grenadeInfo"></small></button>
+      <button id="trap" data-drive="trap" hidden><svg viewBox="0 0 24 24"><path id="trapIcon"/></svg><b id="trapLabel">Trap</b><small id="trapInfo"></small></button>
+      <button id="passBall" data-drive="pass" hidden><svg viewBox="0 0 24 24"><path id="passBallIcon"/></svg><b id="passBallLabel">Pass</b><small id="passBallInfo"></small></button>
     </div>
     <div class="drivePads">
       <div class="sticks">
@@ -248,6 +267,7 @@
         <div class="row"><strong>Settings</strong><button id="closeDriveMenu" class="square" data-icon="close" aria-label="Close settings"></button></div>
         <button id="driveShare" data-icon="share">Share app link</button>
         <p id="shareStatus" role="status"></p>
+        <button id="driveSound" data-icon="sound" aria-pressed="true">Sound &amp; vibration <span id="soundState">On</span></button>
         <button id="driveDebug" data-icon="mesh" aria-pressed="false"><bdi>Debug points</bdi> <span>Off</span></button>
         <button id="driveOcclusion" data-icon="layers" aria-pressed="false">Occlusion <span>Off</span></button>
         <p>Occlusion hides parts of the crawler or robot behind scanned surfaces.</p>
@@ -268,26 +288,52 @@
           </div>
           <p id="roomMessage" role="status"></p>
         </section>
+        <div class="games">
+          <div class="tabs" role="group" aria-label="Kind of game">
+            <button data-tab="free" data-mode="free">Free roam</button><button data-tab="action">Action</button><button data-tab="race">Race</button><button data-tab="party">Party</button>
+          </div>
+          <div class="modeList" role="group" aria-label="Game mode">
+            <button data-mode="royale" data-icon="chute" class="big"><span>Last one standing<small>Jump off the plane, find guns, stay in the circle</small></span></button>
+            <button data-mode="survival" data-icon="skull"><span>Zombie survival<small>Solo · co-op</small></span></button>
+            <button data-mode="siege" data-icon="tower"><span>Tower defence<small>Solo · co-op</small></span></button>
+            <button data-mode="deathmatch" data-icon="target"><span>Deathmatch<small>Versus · bots</small></span></button>
+            <button data-mode="gunGame" data-icon="ladder"><span>Gun game<small>Versus · bots</small></span></button>
+            <button data-mode="flag" data-icon="flag"><span>Capture the flag<small>Teams · bots</small></span></button>
+            <button data-mode="tanks" data-icon="tank"><span>Tank battle<small>Versus · bots</small></span></button>
+            <button data-mode="rally" data-icon="rally" class="big"><span>Obstacle rally<small>Build traps for each other, then race through them</small></span></button>
+            <button data-mode="trial" data-icon="flag"><span><span id="trialLabel">Time trial</span><small>Solo · co-op</small></span></button>
+            <button data-mode="race" data-icon="flag"><span>Time trial · PvP<small>Versus · bots</small></span></button>
+            <button data-mode="tron" data-icon="trail"><span>Light trails<small>Versus · bots</small></span></button>
+            <button data-mode="train" data-icon="train"><span>Steam trains<small>Versus · bots</small></span></button>
+            <button data-mode="party" data-icon="party" class="big"><span>Party mix<small>Five short games. Everybody votes for the next</small></span></button>
+            <button data-mode="football" data-icon="ball"><span>Football<small>Teams · bots</small></span></button>
+            <button data-mode="paint" data-icon="paint"><span>Paint the floor<small>Versus · bots</small></span></button>
+            <button data-mode="lava" data-icon="lava"><span>Floor is lava<small>Solo · co-op</small></span></button>
+            <button data-mode="stunt" data-icon="ramp"><span>Stunt show<small>Solo · co-op</small></span></button>
+          </div>
+        </div>
+        <div class="setup">
         <div class="rideList" role="group" aria-label="Ride">
           <button data-choice="crawler">
             <svg viewBox="0 0 64 36"><circle cx="13" cy="24" r="10"/><circle cx="51" cy="24" r="10"/><path d="M12 14V9h11l5-6h13l6 8h6v3M23 23h18M25 10h19M13 21v6m38-6v6"/></svg>
-            Rock crawler<small>Big tires · steep climbs</small>
+            Crawler<small>Big tires · steep climbs</small>
           </button>
           <button data-choice="robot">
             <svg viewBox="0 0 64 36"><rect x="21" y="2" width="22" height="14" rx="6"/><path d="M28 8v2m8-2v2M24 20h16v9H24zM18 20v7m28-7v7m-18 2v5m8-5v5"/></svg>
             Scout bot<small>Walk and jump</small>
           </button>
-        </div>
-        <h3>Game</h3>
-        <div class="modeList" role="group" aria-label="Game mode">
-          <button data-mode="free" data-icon="car">Free roam</button>
-          <button data-mode="trial" data-icon="flag"><span id="trialLabel">Time trial</span></button>
-          <button data-mode="race" data-icon="flag" hidden>Time trial · PvP</button>
-          <button data-mode="survival" data-icon="skull">Zombie survival</button>
-          <button data-mode="deathmatch" data-icon="skull" hidden>Deathmatch</button>
-          <button data-mode="gunGame" data-icon="layers" hidden>Gun game</button>
-          <button data-mode="flag" data-icon="flag" hidden>Capture the flag</button>
-          <button data-mode="football" data-icon="frame" hidden>Football</button>
+          <button data-choice="bike">
+            <svg viewBox="0 0 64 36"><circle cx="13" cy="25" r="9"/><circle cx="51" cy="25" r="9"/><circle cx="13" cy="25" r="3"/><circle cx="51" cy="25" r="3"/><path d="M14 16h12l8-6h9l8 7M22 25h20l4-8M32 10l-4 8"/></svg>
+            Light bike<small>Fast · leans</small>
+          </button>
+          <button data-choice="tank">
+            <svg viewBox="0 0 64 36"><path d="M8 20h46l4 7-6 6H12l-7-6zM20 20v-9h22v9M42 14h20M27 11V7h7v4"/><path d="M16 27h.1M26 27h.1M36 27h.1M46 27h.1"/></svg>
+            Tank<small>Aims with the phone</small>
+          </button>
+          <button data-choice="train">
+            <svg viewBox="0 0 64 36"><path d="M10 24V13h28v11M38 24V5h16v19M8 24h50M15 13V4h7v9M34 5h24M44 10h5"/><circle cx="17" cy="28" r="5"/><circle cx="33" cy="28" r="5"/><circle cx="49" cy="28" r="5"/></svg>
+            Train<small>Pulls wagons</small>
+          </button>
         </div>
         <div id="roundLimits" role="group" aria-label="Time limit" hidden>
           <button data-limit="30">30 s</button><button data-limit="60">60 s</button>
@@ -296,6 +342,13 @@
         <div id="series" role="group" aria-label="Best of" hidden>
           <button data-series="1">1 round</button><button data-series="3">Best of 3</button><button data-series="5">Best of 5</button>
         </div>
+        <div id="players" role="group" aria-label="Players" hidden>
+          <button id="seat0"><i></i><span><b id="seat0Name"></b><small id="seat0Info"></small></span><em id="seat0Mark"></em></button>
+          <button id="seat1"><i></i><span><b id="seat1Name"></b><small id="seat1Info"></small></span><em id="seat1Mark"></em></button>
+          <button id="seat2"><i></i><span><b id="seat2Name"></b><small id="seat2Info"></small></span><em id="seat2Mark"></em></button>
+          <button id="seat3"><i></i><span><b id="seat3Name"></b><small id="seat3Info"></small></span><em id="seat3Mark"></em></button>
+        </div>
+        </div>
         <p id="modeInfo"></p>
         <button id="startRound" class="primary">Free roam</button>
       </div>
@@ -303,11 +356,14 @@
     <div id="roundResult" class="drivePopup" hidden>
       <div role="dialog" aria-modal="true" aria-labelledby="roundTitle">
         <strong id="roundTitle"></strong>
+        <p id="roundBest" hidden></p>
         <p id="roundSummary"></p>
+        <ol id="ranks" hidden><li id="rank0" hidden><b id="rank0Name"></b><span id="rank0Score"></span></li><li id="rank1" hidden><b id="rank1Name"></b><span id="rank1Score"></span></li><li id="rank2" hidden><b id="rank2Name"></b><span id="rank2Score"></span></li><li id="rank3" hidden><b id="rank3Name"></b><span id="rank3Score"></span></li></ol>
         <div class="actions">
           <button id="retryRound" class="primary" data-icon="replay"><span id="retryLabel">Retry</span></button>
           <button id="changeRound" data-icon="games">Game menu</button>
         </div>
+        <button id="nextRound"><small>Next up</small><span id="nextLabel"></span></button>
       </div>
     </div>
   </div>

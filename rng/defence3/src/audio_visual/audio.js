@@ -376,7 +376,7 @@ function updateControlGroupBar() {
         _cgMark(btn, 'king-damaged', hasKingDamage);
         // (A title written only when it changes: the same one written 4 times a second was ~60 attribute changes a second.)
         const tip = hasKingDamage ? 2 : hasDamage ? 1 : hasAssigned ? count + 3 : 0;
-        if (btn._cgTip !== tip) { btn._cgTip = tip; btn.title = hasKingDamage ? `Group ${key}: king under attack` : hasDamage ? `Group ${key}: taking damage` : hasAssigned ? `Group ${key}: ${count} item(s)` : `Group ${key}: empty`; }
+        if (btn._cgTip !== tip) { btn._cgTip = tip; btn.title = hasKingDamage ? `Group ${key}: king under attack` : hasDamage ? `Group ${key}: taking damage` : hasAssigned ? `Group ${key}: ${count.toLocaleString('en-US')} ${count === 1 ? 'thing' : 'things'}` : `Group ${key}: empty`; }
     }
 
     for (let key of POPUP_CONTROL_GROUP_KEYS) {
@@ -392,7 +392,7 @@ function updateControlGroupBar() {
         if (btn._cgTip !== count) {
             btn._cgTip = count;
             btn.title = hasAssigned
-                ? `Popup group ${key.toUpperCase()}: ${count} item(s)`
+                ? `Popup group ${key.toUpperCase()}: ${count.toLocaleString('en-US')} ${count === 1 ? 'thing' : 'things'}`
                 : `Popup group ${key.toUpperCase()}: empty`;
         }
     }
