@@ -9,6 +9,7 @@
 // TRACE=1 prints everything the screen says.
 import {Matrix4,Scene,Vector3} from 'three'
 import {TrailDrive} from '../src/drive.ts'
+import {rides} from '../src/chassis.ts'
 import {Site} from '../src/site.ts'
 import {garage,modes} from '../src/round.ts'
 import {guns} from '../src/pieces.ts'
@@ -22,7 +23,7 @@ const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
 export const home=[[-2.4,.8,-1.7,2,.42],[.5,-1.9,1.5,-1.3,.72],[1.5,.9,1.9,1.3,.3],[-.6,-2.5,.2,-2.1,1.7]]
 
 export class Pilot{
-  constructor({boxes=home,half=2.5,world=room(half,boxes)}={}){
+  constructor({boxes=home,half=2.5,world=room(half,boxes),eye,gaze}={}){
     const {panel,lists}=panelFor()
     panel.clientWidth=360;panel.clientHeight=740
     this.panel=panel;this.lists=lists
@@ -34,6 +35,7 @@ export class Pilot{
     this.site=new Site(this.world,.05)
     this.drive.setActive(true,true)
     this.eye=new Vector3(0,1.45,1);this.gaze=new Vector3(0,0,0)
+    if(eye){this.eye.copy(eye);this.gaze.copy(gaze)}
     this.matrix=new Matrix4()
     this.keys=new Map();this.pointer=1
     this.time=0
@@ -92,6 +94,56 @@ export class Pilot{
     }
     return yaw+Math.PI
   }
+  // The way to a place as someone sees it who looks at the room: around
+  // whatever the body would run into. Returns the furthest point of it that
+  // one can head for directly.
+  way(go){
+    const map=this.site.map,p=this.me,n=61,h=30,{radius,height}=rides[this.drive.chassis.kind],climb=.12
+    if(!map?.column || !map.size)return go
+    const near=this.seen
+    if(near && this.time<near.until && Math.hypot(near.go.x-go.x,near.go.z-go.z)<.15 && Math.hypot(near.at.x-p.x,near.at.z-p.z)>.12)return near.at
+    const blocked=(x,z,y)=>{
+      for(const [a,b] of [[0,0],[1,0],[-1,0],[0,1],[0,-1]]){
+        const c=map.column(x+a*radius,z+b*radius)
+        if(c && c[2]<=y+height+.65*radius && c[3]>=y+height-radius)return true
+      }
+      return false
+    }
+    const from=new Int32Array(n*n).fill(-1),level=new Float32Array(n*n),queue=[h*n+h],at=c=>({x:p.x+(c%n-h)*.1,z:p.z+(Math.floor(c/n)-h)*.1})
+    from[queue[0]]=queue[0];level[queue[0]]=p.y
+    let best=queue[0],least=Infinity
+    for(let k=0;k<queue.length;k++){
+      const c=queue[k],q=at(c),d=Math.hypot(q.x-go.x,q.z-go.z)
+      if(d<least-1e-6){least=d;best=c}
+      if(d<.08)break
+      for(const [a,b] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]){
+        const u=c%n+a,v=Math.floor(c/n)+b,j=v*n+u
+        if(u<0 || v<0 || u>=n || v>=n || from[j]>=0)continue
+        const o=at(j),y=map.height(o.x,o.z,level[c]-.3,level[c]+climb,level[c])
+        if(y===undefined || blocked(o.x,o.z,y))continue
+        from[j]=c;level[j]=y;queue.push(j)
+      }
+    }
+    if(best===queue[0])return go
+    const list=[]
+    for(let c=best;c!==queue[0];c=from[c])list.push(c)
+    // As far ahead as the straight line there stays clear.
+    let to=at(list.at(-1))
+    for(const c of list){
+      const q=at(c),d=Math.hypot(q.x-p.x,q.z-p.z)
+      let y=p.y,ok=true
+      for(let s=.05;s<d && ok;s+=.05){
+        const x=p.x+(q.x-p.x)*s/d,z=p.z+(q.z-p.z)*s/d
+        const f=map.height(x,z,y-.3,y+climb,y)
+        ok=f!==undefined && !blocked(x,z,f)
+        y=f
+      }
+      if(ok){to=q;break}
+    }
+    if(Math.hypot(to.x-go.x,to.z-go.z)<.12)to=go
+    this.seen={go:{x:go.x,z:go.z},at:to,until:this.time+.35}
+    return to
+  }
   // go: where to, stop: how close. face: a yaw to hold with a robot.
   steer({go,stop=.04,face,boost=false,straight=false},dt){
     const p=this.me,{kind}=this.drive.chassis,far=go?Math.hypot(go.x-p.x,go.z-p.z):0,moving=go && far>stop
@@ -99,7 +151,8 @@ export class Pilot{
       if(moving && this.moved.distanceTo(p)<.07)this.stuck+=3
       this.moved.copy(p);this.movedAt=this.time
     }
-    const want=moving?Math.atan2(p.x-go.x,p.z-go.z):undefined,yaw=want===undefined?undefined:straight?want:this.clear(want)
+    const to=moving && !straight && !this.r.exact?this.way(go):go
+    const want=moving?Math.atan2(p.x-to.x,p.z-to.z):undefined,yaw=want===undefined?undefined:straight?want:to===go?this.clear(want):want
     if(kind==='robot' || kind==='tank'){
       const a=yaw??face
       if(a===undefined){this.hold('move',false);return}
@@ -112,7 +165,10 @@ export class Pilot{
     // Against something? Then the other way for a moment.
     this.still=v<.05?(this.still??0)+dt:0
     if(this.still>.7){this.still=0;this.other=this.time+.8;this.otherWay=!this.backing}
-    const back=this.backing=this.time<(this.other??0)?this.otherWay:Math.abs(off)>(this.backing?.5:far<.8?1.1:2.2)
+    // Nobody shifts gears several times a second.
+    const before=this.backing
+    const back=this.backing=this.time<(this.shifted??0)+.4 && !(this.time<(this.other??0))?this.backing:this.time<(this.other??0)?this.otherWay:Math.abs(off)>(this.backing?.5:far<.8?1.1:2.2)
+    if(before!==back)this.shifted=this.time
     if(yaw===undefined){this.hold('gas',false);this.hold('steer',false);this.hold('boost',false);return}
     this.hold('steer',true,-Math.max(-1,Math.min(1,off*1.6))*(back?-1:1))
     this.hold('gas',!back);this.hold('brake',back)
@@ -171,6 +227,10 @@ export class Pilot{
     }
     if(r.mode==='brawl'){
       const y=r.brawl,mine=this.brain??={next:0,wish:new Vector3(),jump:false,face:0,shot:0,until:0}
+      if(y.live && y.ghost(0)){
+        const q=[1,2,3].filter(i=>y.fights(i)).map(i=>play.where(i))[0]
+        return {look:q,trap:!!q && this.gaze.distanceTo(q)<.1}
+      }
       if(!y.live || !y.fights(0))return {look:y.placed?y.center:undefined}
       if(y.holder[0]>=0){const pass=this.time>mine.shot;if(pass){mine.shot=this.time+.3;this.drive.play.shoot(me,0,'pass')};return {look:y.center}}
       const foe=near([1,2,3].filter(i=>y.fights(i) && y.holder[i]<0).map(i=>({visible:true,position:play.where(i)??y.center})))[0]
@@ -254,10 +314,10 @@ export class Pilot{
 }
 
 // One round. Returns what happened in it.
-export async function play(mode,ride,{seconds=300,limit,series,boxes,half,world,teams,setup}={}){
+export async function play(mode,ride,{seconds=300,limit,series,boxes,half,world,eye,gaze,teams,setup}={}){
   const time=virtualTime()
   try{
-    const p=new Pilot({boxes,half,world}),out={mode,ride,events:0,gap:0,stuck:0}
+    const p=new Pilot({boxes,half,world,eye,gaze}),out={mode,ride,events:0,gap:0,stuck:0}
     for(let i=0;i<120;i++){p.frame();await time.run(1000/60)}
     p.start(mode,ride,{limit,series,teams})
     setup?.(p)

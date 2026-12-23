@@ -6,7 +6,7 @@ import {Preview,Steady} from './steady.ts'
 import type {Racer} from './arena.ts'
 import {Nav} from './nav.ts'
 import {Spring} from './spring.ts'
-import {spawn,surface} from './round.ts'
+import {anywhere,spawn,surface} from './round.ts'
 import {terrain} from './terrain.ts'
 import type {World} from './ground.ts'
 import type {Solid} from './solids.ts'
@@ -97,6 +97,7 @@ export class Siege {
   reset(){
     this.wave=this.nextAt=this.kills=this.left=this.nextBug=this.length=0
     this.lives=health
+    this.sought=0
     this.money=70
     this.pick.fill(0)
     this.won=false
@@ -249,6 +250,7 @@ export class Siege {
   private strength=1
   // From the rules.
   tough=1
+  private sought=0
   private open(now:number){
     // Keep the ways in that still work, so towers next to them stay useful.
     const spots=this.portals.filter(o=>(o.visible || this.known.includes(o)) && this.nav.distance(o.position.x,o.position.z)<Infinity).map(o=>o.position.clone())
@@ -266,7 +268,7 @@ export class Siege {
       if(this.nav.toward(spots[i],a,4))o.rotation.y=Math.atan2(a.x-o.position.x,a.z-o.position.z)
     })
     this.trace()
-    if(!this.nextAt)this.nextAt=now+(this.wave?13:22)
+    if(!this.nextAt)this.nextAt=now+(this.wave?9:14)
     return true
   }
   // The crystal stands somewhere else now, and the bugs start over from there.
@@ -292,7 +294,7 @@ export class Siege {
   // Returns what is missing, if anything.
   update(now:number,dt:number,players:Racer[],base:T.Vector3,map:World,cell:number){
     if(!this.placed){
-      const p=spawn(base,map,cell,false,[])
+      const p=spawn(base,map,cell,false,[])??(++this.sought>1?anywhere(base,map,cell,false,[]):undefined)
       if(!p)return 'Walk around · Finding a place for the crystal'
       this.core.position.copy(p)
       this.core.visible=true
@@ -319,7 +321,7 @@ export class Siege {
     else if(this.running && !this.queue.length && !this.creeps.some(o=>o.visible)){
       if(this.wave>=waves)this.won=true
       this.money=Math.min(999,this.money+14+2*this.wave)
-      if(!this.open(now))this.nextAt=now+13
+      if(!this.open(now))this.nextAt=now+9
       this.length=this.trace()
       this.notice=this.wave===waves?'The crystal is safe · How long can it hold?':'Wave cleared'
     }

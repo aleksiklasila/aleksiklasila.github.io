@@ -1,11 +1,12 @@
 import * as T from 'three'
 import {Alignment,angle,baseline,features,identity,inverse,manual,maxFeatures,project,type Frame,type Point} from './alignment.ts'
 import {coords,decodePose,encodePose,point,poseSize,radians,type Pose} from './poses.ts'
-import {newer,Room,savedRoom,saveRoom,type RoomOptions,type Saved} from './room.ts'
+import {newer,Room,savedRoom,saveRoom,type RoomOptions,type Saved,type Line} from './room.ts'
 import {Avatar,colors} from './avatar.ts'
 import {terrain} from './terrain.ts'
 import {lean} from './lean.ts'
 import {heading,predict,spin} from './predict.ts'
+import {Spring} from './spring.ts'
 import {Ground,type World} from './ground.ts'
 import type {GameView} from './games.ts'
 import {rideNames,type Ride} from './chassis.ts'
@@ -14,7 +15,10 @@ import type {Vitals} from './status.ts'
 import {actions,type Action} from './gear.ts'
 import {teamColors} from './field.ts'
 import {Brawl} from './brawl.ts'
-import {Chart,chartWords,outline,squeeze,survey,tileSpan} from './chart.ts'
+import {Sight,type Picture} from './sight.ts'
+import type {Frame as Shot} from './frame.ts'
+import {clarity,likely,type Match} from './landmarks.ts'
+import {Chart,chartWords,outline,squeeze,survey,tileSpan,type Place} from './chart.ts'
 
 const guess=new T.Vector3()
 // at is when the pose was current on the other phone, in local time.
@@ -40,6 +44,8 @@ type GameSync={
   apply:(state:Int16Array,lag:number)=>void
   fire:(pose:Pose,slot:number,action:Action)=>void
   ghost?:(id:number)=>boolean
+  // Everyone stands on pieces of the game, which are the same for all.
+  exact?:()=>boolean
   // Punches thrown, and who carries whom.
   jabs?:(id:number)=>number|undefined
   holder?:(id:number)=>number
@@ -66,17 +72,25 @@ const up=new T.Vector3(0,1,0)
 // host snapshot, guest pose and goodbyes. Keep geometry out of the motion
 // stream. 6 is refuse in room.ts. After end a room is gone. After away its
 // host may come back, and a guest who says bye gives up the seat.
-const edges=1,marks=2,state=3,input=4,end=5,bye=8,tile=9,poll=10,link=11,wish=12
+const edges=1,marks=2,state=3,input=4,end=5,bye=8,tile=9,poll=10,link=11,wish=12,views=13,found=14
 // Not a card, but the wish for a vote.
 export const call=9
 // A guest's pose can carry one more spot: where its rope holds, or where
 // the phone points while that matters.
 const spotSize=4
 const stale=1500,lost=2600
+// How far the floors of two scans may be apart at the same place, a bit more
+// than half a stair.
+const uneven=.2
 // Ages of relayed poses travel in steps of this many milliseconds.
 const ageStep=5
 const blackout=7000
 // Tiles of the chart, from the middle outward.
+// By how much the best place in the room has to beat all others to count
+// when it comes up twice in a row. Twice that will do at once.
+const doubt=20
+// How long a guest looks for its place before it starts without it.
+const patience=1200
 const spiral=Array.from({length:25},(_,i)=>[i%5-2,Math.floor(i/5)-2]).sort((a,b)=>Math.hypot(...a)-Math.hypot(...b))
 export class Multiplayer {
   room?:Room
@@ -179,6 +193,8 @@ export class Multiplayer {
   private handled=new Map<number,number>()
   // Changes with the host's coordinate system. Alignments don't outlive it.
   private hostFrame=0
+  // Finds the place of this phone by what the room looks like.
+  readonly sight=new Sight()
   // What the others know about the room, in its coordinates.
   readonly chart=new Chart()
   // When each tile of the own scan went out, and what it said.
@@ -192,6 +208,9 @@ export class Multiplayer {
   private poor=0
   // Tries to line up by corners that found none in common.
   private cornerless=0
+  private nextSearch=0
+  private searches=0
+  private trusted=0
   private linked=-1
   private toast=''
   private toastUntil=0
@@ -211,6 +230,7 @@ export class Multiplayer {
     this.ui=el
     this.game=game
     scene.add(this.world)
+    this.sight.found=(by,m)=>this.spot(by,m)
     el('playerReady').onclick=()=>{
       if(this.guest)this.ready=true
       else this.force=true
@@ -234,18 +254,42 @@ export class Multiplayer {
     }
   }
   get guest(){return !!this.room && !this.room.host}
-  get transform(){return this.guest?this.fixed??this.eased??this.alignment.frame:identity}
+  get transform(){return this.guest?this.fixed??this.eased??this.alignment.frame??this.guess:identity}
+  // Where it really is, not where it shows itself on the way there. Only this
+  // is for the others.
+  private get known(){return this.fixed??(this.tentative?undefined:this.alignment.frame)}
+  private tentative=false
   // A better alignment moves everything the others do. Let it glide over
   // rather than jump.
   private eased?:Frame
+  // Nobody waits for that. Until a phone knows where it is, it plays as if it
+  // stood with the others, and everything moves to its place later on.
+  private guess?:Frame
+  private lostAt=0
+  private rough?:Frame
+  private get guessing(){return !this.known}
+  private suppose(map:World,center:Point,now:number){
+    if(this.alignment.frame || this.fixed || !this.guestState && !this.mayHost){this.lostAt=0;return}
+    this.lostAt||=now
+    const floor=map instanceof Ground?map.floor:center.y
+    if(this.guess || now-this.lostAt<patience || Number.isNaN(floor))return
+    // The best place by shape makes most of the floor and the furniture fit,
+    // even if it may be the wrong one.
+    if(this.rough){this.guess=this.rough;return}
+    const all=[...this.remotes.values()].map(r=>r.pose.position),n=all.length,known=this.chart.size>0
+    if(!n && !known)return
+    const at=n?{x:all.reduce((s,p)=>s+p.x,0)/n,y:Math.min(...all.map(p=>p.y)),z:all.reduce((s,p)=>s+p.z,0)/n}:this.chart.middle()
+    const a=this.slot*2.1
+    this.guess={x:at.x+.5*Math.sin(a)-center.x,y:(known?this.chart.middle().y:at.y)-floor,z:at.z+.5*Math.cos(a)-center.z,yaw:0}
+  }
   private ease(dt:number,center:Point){
-    const to=this.alignment.frame,from=this.eased
-    if(!to || this.fixed){this.eased=undefined;return}
+    const to=this.alignment.frame,from=this.eased??this.guess,guessed=!!this.guess
+    if(!to || this.fixed){this.eased=undefined;if(this.fixed)this.guess=undefined;return}
     if(!from){this.eased=to;return}
     if(from===to)return
     const p=project(from,center),q=project(to,center),turn=angle(to.yaw-from.yaw),far=Math.hypot(p.x-q.x,p.y-q.y,p.z-q.z)
-    if(far>1.5 || Math.abs(turn)>1 || far<.002 && Math.abs(turn)<.002){this.eased=to;return}
-    const k=1-Math.exp(-3.5*dt),yaw=from.yaw+k*turn,c=Math.cos(yaw),s=Math.sin(yaw)
+    if(!guessed && (far>1.5 || Math.abs(turn)>1) || far<.002 && Math.abs(turn)<.002){this.eased=to;this.guess=undefined;return}
+    const k=1-Math.exp(-(guessed?6:3.5)*dt),yaw=from.yaw+k*turn,c=Math.cos(yaw),s=Math.sin(yaw)
     this.eased={yaw,x:p.x+k*(q.x-p.x)-c*center.x-s*center.z,y:from.y+k*(to.y-from.y),z:p.z+k*(q.z-p.z)+s*center.x-c*center.z}
   }
   // Nothing has come in for a while, but the game is known well enough to
@@ -263,7 +307,40 @@ export class Multiplayer {
   get paused(){return this.trackingLost || this.guest && (!this.transform || performance.now()-this.lastState>2000)}
   get party(){
     return [...this.remotes].filter(([,r])=>r.revision===this.revision && performance.now()-r.at<stale)
-      .map(([id,r])=>({...current(r,performance.now()),id}))
+      .map(([id,r])=>({...this.lifted(id,r,performance.now()),id}))
+  }
+  // By how much the floor here is higher than something of the round that lies
+  // on it for the host.
+  uneven(map:World,p:Point){
+    const f=this.transform
+    if(!f || !(map instanceof Ground))return
+    const q=project(inverse(f),p),y=map.height(q.x,q.z,q.y-uneven,q.y+uneven,q.y)
+    return y===undefined?undefined:y-q.y
+  }
+  private lifted(id:number,r:Remote,now:number){
+    const p=current(r,now)
+    p.position.y+=this.lifts.get(id)??0
+    return p
+  }
+  // Every scan has bumps of its own, so a ride that stands on the floor of
+  // one phone floats above that of another or sinks into it. Everybody puts
+  // the others on their own floor. In the air, and where there is no floor
+  // yet, the last difference still holds.
+  private lifts=new Map<number,number>()
+  private springs=[0,1,2,3].map(()=>new Spring())
+  private level(map:World,f:Frame,now:number,dt:number){
+    const local=inverse(f)
+    for(const [i,r] of this.remotes){
+      const {pose}=r,old=this.lifts.get(i)
+      let to=old??0
+      if(this.game.exact?.())to=0
+      else if(map instanceof Ground && !pose.airborne && !pose.motion.rescue){
+        const q=project(local,predict(pose,(now-r.at)/1000,guess)),y=map.height(q.x,q.z,q.y-uneven,q.y+uneven,q.y+to)
+        if(y!==undefined)to=y-q.y
+      }
+      if(old===undefined)this.springs[i].speed=0
+      this.lifts.set(i,old===undefined?to:this.springs[i].to(old,to,14,dt))
+    }
   }
   prepare(wait:boolean){
     this.phase=wait?-1:0
@@ -290,7 +367,7 @@ export class Multiplayer {
         this.deadline=0
         this.phase=-1
       }else{
-        if(!this.deadline)this.deadline=now+3000
+        if(!this.deadline)this.deadline=now+1800
         this.phase=Math.max(0,Math.ceil((this.deadline-now)/100))
       }
     }
@@ -413,13 +490,14 @@ export class Multiplayer {
     }
     this.room=this.going=undefined
     this.resetWorker()
+    this.sight.stop()
     this.trackingLost=this.blind=false
     this.eased=undefined
     this.lostSince=undefined
     this.alignment=new Alignment()
     this.fixed=this.guestState=this.pending=undefined
     this.hostMarks=[]
-    this.forget()
+    this.forget(this.staying)
     this.remotes.clear()
     this.lastSend.clear()
     this.handled.clear()
@@ -486,26 +564,31 @@ export class Multiplayer {
   private going?:number
   private unclaim(){this.claim?.close();this.claim=undefined}
   private takeOver(basis:Saved){
-    const now=performance.now(),seat=this.slot,round=this.lastRound,f=this.transform,toast=this.heir?this.toast:this.who(0)+' lost connection',faces=[...this.faces]
+    const now=performance.now(),seat=this.slot,round=this.lastRound,f=this.known??this.transform,toast=this.heir?this.toast:this.who(0)+' lost connection',faces=[...this.faces]
     ;[faces[0],faces[seat]]=[faces[seat],faces[0]]
+    this.staying=true
     this.game.resume({...basis,faces,revision:this.revision,former:seat,
-      round:round && swapSeats(round,seat),line:f && this.hostFrame?{frame:this.hostFrame,f}:undefined})
+      round:round && swapSeats(round,seat),line:f && this.hostFrame?{frame:this.hostFrame,f,guess:this.guessing}:undefined})
+    this.staying=false
     this.toast=toast
     this.toastUntil=now+2500
     this.eager=this.carrying=now+25000
   }
   // How this phone was lined up with the host before. Whoever takes over sends
   // the same, so the others know right away where they are in the new room.
-  private line?:{frame:number,f:Frame}
+  private line?:Line
   private relink(d:Int16Array){
     const {line}=this,from=point(d,3)
     if(!line || line.frame!==d[2] || d[1]!==this.hostFrame || this.fixed || this.alignment.frame && !this.alignment.rough)return
-    const heir={...from,yaw:d[6]/1000},p=project(inverse(heir),line.f)
-    this.alignment.adopt({x:p.x,y:p.y,z:p.z,yaw:angle(line.f.yaw-heir.yaw)},performance.now())
+    const heir={...from,yaw:d[6]/1000},p=project(inverse(heir),line.f),f={x:p.x,y:p.y,z:p.z,yaw:angle(line.f.yaw-heir.yaw)}
+    // If either of them only guessed where it stands, this is a guess too.
+    // Good enough to go on with, but still to be found out.
+    if(line.guess || d[7])this.guess??=f
+    else this.alignment.adopt(f,performance.now())
     this.line=undefined
     this.toastUntil=0
   }
-  private bridge(line:{frame:number,f:Frame}){return signed([link,this.hostFrame,line.frame,...coords(line.f),radians(line.f.yaw)])}
+  private bridge(line:Line){return signed([link,this.hostFrame,line.frame,...coords(line.f),radians(line.f.yaw),line.guess?1:0])}
   // Whoever just came in gets it a few times, in case one gets lost.
   private greet=0
   private nextGreet=0
@@ -522,11 +605,11 @@ export class Multiplayer {
   }
   private rebase(frame:number){
     if(frame===this.hostFrame)return
-    const f=this.transform
-    if(this.hostFrame && f && !this.room?.host)this.line={frame:this.hostFrame,f}
+    const f=this.known??this.transform
+    if(this.hostFrame && f && !this.room?.host)this.line={frame:this.hostFrame,f,guess:this.guessing}
     const again=!!this.hostFrame
     this.hostFrame=frame
-    this.forget()
+    this.forget(again && !!this.line && this.line.f===f && !this.guessing)
     if(!again)return
     this.resetWorker()
     this.alignment=new Alignment()
@@ -535,18 +618,31 @@ export class Multiplayer {
     this.toast='Aligning again'
     this.toastUntil=performance.now()+2500
   }
-  private forget(){
+  // The scan with floor of the others in it.
+  private lender?:Ground
+  // When another phone takes over, that floor is still where it was. Only what
+  // the new one says differently changes, for a while.
+  private keep=0
+  private staying=false
+  private forget(handover=false){
+    if(handover)this.keep=performance.now()+12000
+    else{this.lender?.giveBack();this.lender=undefined}
+    this.sight.sure=-Infinity
+    this.surest=0
+    this.tentative=false
+    this.guess=this.rough=undefined
+    this.lostAt=0
     this.chart.clear()
     this.charted.clear()
     this.quality=undefined
     this.poor=0
-    this.nextTile=this.around=this.nextCompare=this.cornerless=0
+    this.nextTile=this.around=this.nextCompare=this.cornerless=this.nextSearch=this.searches=this.trusted=0
   }
   // Pass on what this phone has scanned, one small tile after another, those
   // close by first, and only what is new.
   private spread(map:World,center:Point,now:number){
-    const room=this.room!,f=this.transform,floor=map instanceof Ground?map.reach?.ready && map.reach.size>.5?map.reach.heart.y:undefined:undefined
-    if(!(map instanceof Ground) || floor===undefined || !f || !room.slots.length || now<this.nextTile)return
+    const room=this.room!,f=this.guest?this.known:identity,floor=map instanceof Ground?map.reach?.ready && map.reach.size>.5?map.floor:undefined:undefined
+    if(!(map instanceof Ground) || floor===undefined || Number.isNaN(floor) || !f || !room.slots.length || now<this.nextTile)return
     // Someone who is out of line would only confuse the others.
     if(this.guest && (now-Math.max(this.alignment.confirmed,this.fixed?now:0)>8000 || this.game.adrift?.()))return
     this.nextTile=now+110
@@ -554,9 +650,8 @@ export class Multiplayer {
     for(let tries=0;tries<2;tries++){
       const [a,b]=spiral[this.around++%spiral.length],u=Math.floor(at.x/tileSpan)+a,v=Math.floor(at.z/tileSpan)+b
       const {data,known}=survey(map,u,v,base,frame)
-      if(known<8)continue
       // With several guests the host knows more than it has seen itself.
-      if(room.host && room.slots.length>1)this.chart.fill(data,u,v,base)
+      if(known+(room.host && room.slots.length>1?this.chart.fill(data,u,v,base):0)<8)continue
       const words=squeeze(data),sum=words.reduce((n,w)=>(n*31+w)|0,known),k=u+','+v,old=this.charted.get(k)
       if(old && now-old.at<(old.sum===sum?15000:1500))continue
       this.charted.set(k,{at:now,sum})
@@ -618,7 +713,7 @@ export class Multiplayer {
       ready?(n+1)+'/4 in the room'+(n?' · '+this.remotes.size+' aligned':''):n || room.reconnecting?'Restoring invites…':'Opening room…':
       !n?this.heir?'Carrying on…':room.notice?room.notice+' · Retrying':
         !room.reconnecting?'Joining…':this.linked<0?'Nobody there yet · Retrying':'Connection lost · Retrying':
-      now-this.lastState>2000?'Waiting for the others…':!this.transform?'Joining the others · Look at the same furniture':
+      now-this.lastState>2000?'Waiting for the others…':!this.transform?'Joining the others…':this.lost && !this.alignment.frame?'Finding your spot · Look around the room':
       this.fixed?'Aligned by marks':now-this.alignment.confirmed>10000?'Using last match · rescan together':'Aligned')
     const toast=now<this.toastUntil?this.toast:'',held=host?room!.missing.map(i=>this.who(i)).join(', '):''
     const weak=!!room && room.slots.some(i=>room.rtt(i)>350)
@@ -646,26 +741,48 @@ export class Multiplayer {
   // The rough maps of the room tell whether both scans still lie on top of
   // each other, more often and with less to go by than corners do.
   private compare(map:World,center:Point){
-    const now=performance.now(),{frame}=this.alignment,floor=map instanceof Ground && map.reach?.ready?map.reach.heart.y:undefined
+    const now=performance.now(),{frame}=this.alignment,floor=map instanceof Ground && map.reach?.ready?map.floor:undefined
     // Corners are more exact, so they get the first try.
-    if(this.fixed || this.matching || this.chart.size<2 || !frame && !this.cornerless || floor===undefined || !(map instanceof Ground) || now<this.nextCompare)return false
+    if(this.fixed || this.matching || this.chart.size<2 || !frame && !this.cornerless || floor===undefined || Number.isNaN(floor) || !(map instanceof Ground) || now<this.nextCompare)return false
     this.nextCompare=now+(frame?2100:1700)
     const own=outline(map,center,floor),anchor={x:center.x,y:center.y,z:center.z}
     if(own.length<4*60)return false
-    const heart=this.chart.middle(),astray=this.poor>2
+    // Now and then look everywhere again, more often in the beginning. The
+    // first place was found with little to go by.
+    const y=this.chart.middle().y-floor,astray=this.poor>2,search=!frame || astray || now>=this.nextSearch
     try{
       const worker=this.worker??=new Worker(new URL('./matcher.js?v='+__SCANNER_BUILD__,import.meta.url),{type:'module'})
       this.matching=true
       this.matchTime=now
-      worker.onmessage=({data}:{data:{frame?:Frame,score?:number,relief?:number,gain?:number,shift?:number,turn?:number}})=>{
+      worker.onmessage=({data}:{data:{place?:Place,frame?:Frame,score?:number,relief?:number,gain?:number,shift?:number,turn?:number}})=>{
         if(this.worker!==worker)return
         this.matching=false
-        const t=performance.now(),{frame:next,score=-1,relief=0,gain=0,shift=0,turn=0}=data
+        const t=performance.now(),seen=t-this.sight.sure<40000,{place,frame:next,score=-1,relief=0,gain=0,shift=0,turn=0}=data
+        if(place)this.rough=place.frame
         if(this.fixed)return
-        if(!frame || astray){
-          if(next)this.alignment.observe({...next,y:frame?.y??next.y},anchor,t,true)
+        if(seen){
+          this.nextSearch=t+20000
+          if(!search && relief>=25){this.quality=score;this.alignment.confirm(t)}
+          return
+        }
+        if(search){
+          // The evidence is in natural logarithms, but neighboring cells say
+          // much the same.
+          const at=place && project(place.frame,anchor),was=frame && project(frame,anchor)
+          const near=!!at && !!was && Math.hypot(at.x-was.x,at.z-was.z)<.3 && Math.abs(angle(place!.frame.yaw-frame!.yaw))<.24
+          const least=doubt*this.sight.doubts(t),clear=!!place && !near && place.gap>least && place.lead>least
+          // Noise makes a good place look poor from close by.
+          if(near && place!.gap>doubt/2){this.poor=0;this.trusted=t+25000}
+          if(near && this.alignment.rough && place!.gap>doubt/2)this.alignment.blend(place!.frame,anchor,1/(2+Math.min(3,this.searches)),t)
+          else if(clear && !frame && place!.gap>2*least)this.alignment.adopt(place!.frame,t)
+          else if(clear)this.alignment.observe(place!.frame,anchor,t,true)
           // Look close by again in between.
-          if(astray && !next)this.poor=1
+          else if(astray)this.poor=1
+          this.alignment.settle(y)
+          // Has it another place in mind, then ask again soon.
+          const waits=clear && !!frame && this.alignment.frame?.x===frame.x
+          if(!waits)this.searches++
+          this.nextSearch=waits?t:t+(this.searches<8?6000:20000)
           return
         }
         if(relief<25 || this.alignment.frame!==frame)return
@@ -673,14 +790,62 @@ export class Multiplayer {
         this.poor=this.quality<.12 && relief>50?this.poor+1:0
         // Clearly better somewhere else, or fine where it is.
         const rough=this.alignment.rough
-        if(next && score+gain>.35 && (rough?gain>.02:gain>.1 && (shift>.08 || turn>.04)))this.alignment.observe({...next,y:frame.y},anchor,t,true)
-        else if(score>.35)this.alignment.confirm(t)
+        if(next && score+gain>.35 && (rough?gain>.02:gain>.1 && (shift>.08 || turn>.04)))this.alignment.observe({...next,y},anchor,t,true)
+        else if(score>.35 || t<this.trusted && score>0)this.alignment.confirm(t)
+        this.alignment.settle(y)
       }
       worker.onerror=()=>{if(this.worker===worker)this.resetWorker()}
-      worker.postMessage({tiles:this.chart.export(),own,center:anchor,frame:astray?undefined:frame,middle:heart,y:heart.y-floor})
+      worker.postMessage({tiles:this.chart.export(),own,center:anchor,frame,search,y})
       return true
     }catch{this.resetWorker();return false}
   }
+  // Whether to take a picture for that now.
+  // Alone they only serve to find back after the phone lost track of itself.
+  glance(now:number,astray=false){
+    const room=this.room
+    if(astray || !room)return this.sight.wants(now,false,false,false,astray)
+    return !this.trackingLost && !this.blind && this.sight.wants(now,this.lost,!this.guest && this.remotes.size<room.slots.length,!room.slots.length)
+  }
+  private get lost(){return this.guest && !this.fixed && this.sight.sure===-Infinity}
+  see(picture:Picture,shot:Shot,astray=false){this.sight.see(picture,shot,this.guest && !this.fixed && !!this.room?.slots.length,this.lost,astray)}
+  // Around where this phone is, in its own coordinates.
+  private last:Point=identity
+  // This phone knows where someone else stands. They are told, in the
+  // coordinates of the room.
+  private spot(by:number,m:Match){
+    const room=this.room,f=this.guest?this.known:identity
+    if(!room || !f || this.guest && this.sight.sure===-Infinity && !this.fixed || !likely(m))return
+    const p=project(f,m.frame),words=[found,by,this.hostFrame,Math.min(999,m.count),Math.min(999,m.other),...coords(p),radians(angle(f.yaw+m.frame.yaw))]
+    // Once more in case it gets lost.
+    room.send(this.guest?0:by,words)
+  }
+  // What looks the same lies in the same place. That says more than heights
+  // and corners, so while it holds those only watch.
+  private sighted(m:Match,center:Point,now:number){
+    if(!this.guest || this.fixed || this.trackingLost)return
+    const near=(a:Frame,b:Frame)=>{const p=project(a,center),q=project(b,center);return Math.hypot(p.x-q.x,p.y-q.y,p.z-q.z)<.45 && Math.abs(angle(a.yaw-b.yaw))<.35}
+    // The clearest one of the last minute counts, whoever it came from.
+    const old=this.alignment.frame,z=clarity(m)
+    if(!z){
+      // It keeps looking, but whoever has no place yet stands there meanwhile.
+      const maybe=likely(m)
+      if(this.sight.sure===-Infinity && (!old || this.tentative) && maybe>this.surest){
+        if(old && near(old,m.frame))this.alignment.blend(m.frame,center,.5,now)
+        else this.alignment.adopt(m.frame,now)
+        this.surest=maybe
+        this.tentative=true
+      }
+      return
+    }
+    if(old && near(old,m.frame))this.alignment.blend(m.frame,center,this.sight.sure>0?.3:.6,now)
+    else if(!old || this.sight.sure===-Infinity || now-this.sight.sure>60000 || z>this.surest){this.alignment.adopt(m.frame,now);this.surest=0}
+    else return
+    this.surest=Math.max(this.surest,z)
+    this.tentative=false
+    this.sight.sure=now
+  }
+  // How clear the present place was.
+  private surest=0
   private align(map:World,center:Point){
     if(this.trackingLost)return
     if(this.matching && performance.now()-this.matchTime>5000)this.resetWorker()
@@ -699,7 +864,7 @@ export class Multiplayer {
         this.matching=false
         if(!data)this.cornerless++
         // No corners in common is no news while the charts are at it.
-        if(!this.fixed && (data || this.chart.size<2))this.alignment.observe(data,anchor,performance.now())
+        if(!this.fixed && performance.now()-this.sight.sure>40000 && this.sight.doubts(performance.now())===1 && (data || this.chart.size<2))this.alignment.observe(data,anchor,performance.now())
       }
       worker.onerror=()=>{if(this.worker===worker){this.resetWorker();this.elMessage='Automatic alignment failed. Use marked spots.'}}
       worker.postMessage({local,host})
@@ -712,6 +877,22 @@ export class Multiplayer {
     if(d[0]===tile){
       if(this.guest)this.rebase(d[1])
       if(d[1]===this.hostFrame)this.hear(d,now)
+      return
+    }
+    if(d[0]===views){
+      // A guest's picture reaches the other guests through the host.
+      const by=this.guest?d[1]:slot
+      if(d.length<3 || by<1 || by>3 || by===this.slot)return
+      this.sight.ask(by,d.subarray(2))
+      if(!this.guest)for(const i of room.slots)if(i!==slot && this.remotes.has(i))room.send(i,[views,slot,...d.subarray(2)])
+      return
+    }
+    if(d[0]===found){
+      if(d.length!==9 || !this.hostFrame && !this.guest)return
+      if(!this.guest){if(d[2]===this.hostFrame && room.slots.includes(d[1]) && d[1]!==slot)room.send(d[1],[...d]);return}
+      if(d[1]!==this.slot)return
+      this.rebase(d[2])
+      if(d[2]===this.hostFrame)this.sighted({count:d[3],other:d[4],frame:{...point(d,5),yaw:d[8]/1000}},this.last,now)
       return
     }
     if(d[0]===poll){
@@ -746,7 +927,7 @@ export class Multiplayer {
         if(!newer(id,this.handled.get(slot)??-1))continue
         this.handled.set(slot,id)
         this.hurry(now)
-        if(!this.phase && !this.paused && pose.ride===this.game.ride())this.game.fire(current(remote,now),slot,actions[(d[4]>>4*i)&15]??'fire')
+        if(!this.phase && !this.paused && pose.ride===this.game.ride())this.game.fire(this.lifted(slot,remote,now),slot,actions[(d[4]>>4*i)&15]??'fire')
       }
       return
     }
@@ -767,7 +948,7 @@ export class Multiplayer {
       return
     }
     if(d[0]===link){
-      if(d.length!==8 || d[1]<1 || signed([...d.subarray(0,7)])[7]!==d[7])return
+      if(d.length!==9 || d[1]<1 || signed([...d.subarray(0,8)])[8]!==d[8])return
       // Made for the coordinates this phone still has.
       if(this.hostFrame?d[2]===this.hostFrame && this.transform:d[2]===this.line?.frame)this.rebase(d[1])
       this.relink(d)
@@ -921,10 +1102,21 @@ export class Multiplayer {
     if(this.trackingLost)pose=undefined
     if(this.marking && !this.trackingLost)this.aim=terrain(this.ray,map,cell,8)
     const center=pose?.position??this.ray.origin
-    if(map instanceof Ground)map.friends=room.host && this.chart.size?this.chart:undefined
+    if(map instanceof Ground){
+      map.friends=room.host && this.chart.size?this.chart:undefined
+      const f=this.guest?this.known:identity
+      if(f && this.chart.size && !this.trackingLost){
+        this.lender=map
+        const c=Math.cos(f.yaw),s=Math.sin(f.yaw),{chart}=this
+        map.borrow((x,z)=>{const y=chart.height(f.x+c*x+s*z,f.z-s*x+c*z);return y===undefined?y:y-f.y},pose?.position??this.ray.origin,now<this.keep)
+      }
+    }
     if(!this.trackingLost && !this.blind)this.spread(map,this.ray.origin,now)
+    this.last=center
+    this.sight.flush(words=>room.slots.includes(0) && room.send(0,[views,this.slot,...words]))
     if(this.guest){
       if(!this.blind)this.align(map,center)
+      this.suppose(map,center,now)
       this.ease(dt,center)
       if(this.transform && this.guestState){
         const d=this.guestState
@@ -943,9 +1135,10 @@ export class Multiplayer {
       const local=inverse(f)
       this.world.position.copy(local)
       this.world.quaternion.setFromAxisAngle(up,local.yaw)
+      this.level(map,f,now,dt)
     }
     for(const [i,r] of this.remotes)if(now-r.at>(this.guest && this.cut?20000:lost))this.remotes.delete(i)
-    for(const [i,avatar] of this.models)if(!this.remotes.has(i))avatar.hide()
+    for(const [i,avatar] of this.models)if(!this.remotes.has(i)){avatar.hide();this.lifts.delete(i)}
     if(f)for(const [i,r] of this.remotes){
       let avatar=this.models.get(i)
       if(!avatar){
@@ -954,7 +1147,7 @@ export class Multiplayer {
         this.world.add(avatar.root,avatar.helicopter.root)
       }
       if(this.game.ghost?.(i)){avatar.hide();continue}
-      avatar.show(r.pose,dt,this.game.gun?.(i)??gun,this.game.down(i),(now-r.at)/1000,this.game.out?.(i))
+      avatar.show(r.pose,dt,this.game.gun?.(i)??gun,this.game.down(i),(now-r.at)/1000,this.game.out?.(i),this.lifts.get(i))
       // Gray while nothing new arrives.
       const coat=teamColors[this.game.team?.(i)]??colors[this.faces[i]]
       avatar.box(this.game.jabs?.(i))
@@ -1019,7 +1212,7 @@ export class Multiplayer {
       // A ride that stands there, with nobody in a menu, is as ready as it gets.
       // The button only saves the wait.
       if(this.phase!==-1 || !pose || !f || this.paused || this.marking || this.game.busy())this.standing=now
-      else if(now-this.standing>2500)this.ready=true
+      else if(now-this.standing>1000)this.ready=true
       const ready=this.ready && !this.marking && !this.game.busy()
       if(pose && f && !this.paused){
         const packed=this.actions.reduce((n,a,i)=>n|actions.indexOf(a.action)<<4*i,this.actions.length<<12)

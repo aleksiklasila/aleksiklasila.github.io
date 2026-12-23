@@ -1,4 +1,7 @@
+import type {Picture} from './sight.ts'
+import type {Frame as Shot} from './frame.ts'
 import {Matrix4,Vector3,type Scene} from 'three'
+import {angle,project,type Frame} from './alignment.ts'
 import type {World} from './ground.ts'
 import {TrailDrive} from './drive.ts'
 
@@ -11,6 +14,13 @@ interface Activity {
   // Nothing moves right now, as in a menu.
   resting():boolean
   interests():number[]
+  // astray: the poses jumped, and only what the room looks like can tell where
+  // the phone really is.
+  glance(now:number,astray:boolean):boolean
+  see(picture:Picture,shot:Shot,astray:boolean):void
+  // What came of that: from where the phone took itself to be to where it is,
+  // undefined if there is no telling, false if another look may help.
+  recalled?:(f:Frame|undefined|false)=>void
   frame(time:number,view:GameView,map:World,cell:number):void
 }
 
@@ -33,6 +43,34 @@ export class GameCamera {
   ready=false
   tracked=false
 
+  // Since when it isn't sure where it is, 0 if it is. Depth only gave a guess.
+  astray=0
+  // Counts the jumps.
+  epoch=0
+  // What is still to come of a correction, which glides rather than jumps.
+  private pull?:Matrix4
+  private pulledAt=0
+  get gliding(){return !!this.pull}
+  // Where this phone is instead of where it takes itself to be.
+  correct(f:Frame){
+    this.astray=0
+    const p=new Vector3().setFromMatrixPosition(this.current),q=project(f,p)
+    // Looks are good to a few centimetres and a degree.
+    if(Math.hypot(p.x-q.x,p.y-q.y,p.z-q.z)<.12 && Math.abs(angle(f.yaw))<.05)return
+    this.pull=new Matrix4().makeRotationY(f.yaw).setPosition(f.x,f.y,f.z)
+    this.pulledAt=performance.now()
+  }
+  private glide(m:Matrix4){
+    const now=performance.now(),k=1-Math.exp(-Math.min(.1,(now-this.pulledAt)/1000)*8),e=this.pull!.elements
+    this.pulledAt=now
+    const p=this.position.setFromMatrixPosition(m),q=this.pending.copy(p).applyMatrix4(this.pull!).sub(p),yaw=Math.atan2(e[8],e[0])
+    const all=q.length()<.004 && Math.abs(yaw)<.003?1:k
+    const step=new Matrix4().makeRotationY(yaw*all).setPosition(q.multiplyScalar(all).add(p)).multiply(new Matrix4().makeTranslation(-p.x,-p.y,-p.z))
+    this.offset.premultiply(step)
+    m.premultiply(step)
+    if(all===1)this.pull=undefined
+    else this.pull!.multiply(step.invert())
+  }
   // Poses were missing or unusable since the last good one.
   private gap=false
   // judge decides from depth which camera pose is right after a jump: the one
@@ -69,7 +107,11 @@ export class GameCamera {
       else if(right && right!==held)shift.copy(right).multiply(moved.invert())
       this.offset.premultiply(shift)
       m.premultiply(shift)
+      this.pull=undefined
+      this.epoch++
+      this.astray=performance.now()
     }
+    if(this.pull)this.glide(m)
     this.jumps=0
     this.gap=false
     this.current.copy(m)

@@ -6,7 +6,7 @@ import {Ground,type World} from './ground.ts'
 const n=57,size=.1,half=(n-1)/2,cells=n*n
 // What a brick bug can walk over, and the space it needs above the ground.
 const climb=.12,drop=.35
-const body={climb:drop,low:.06,high:.13}
+const body={climb:drop,low:.06,high:.13,top:.13}
 const around=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]
 const du=Int8Array.from(around,a=>a[0]),dv=Int8Array.from(around,a=>a[1])
 // The neighbors a step can reach: cell, height and length.

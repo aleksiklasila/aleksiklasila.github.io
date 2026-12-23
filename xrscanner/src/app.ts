@@ -813,6 +813,7 @@ function gameSample<T>(read:()=>T){
     throw e
   }
 }
+let blindfold=false,failedGlimpses=0
 function xrFrame(time:number,frame:XRFrame,pose:XRViewerPose|null|undefined){
   if(!running||!session||!referenceSpace)return
   const now=performance.now()
@@ -828,12 +829,16 @@ function xrFrame(time:number,frame:XRFrame,pose:XRViewerPose|null|undefined){
   if(session.visibilityState!=='visible'){interrupt('hidden');return}
   if(purpose==='game' && !worker)return
   if(!pose || pose.emulatedPosition || !pose.views[0]){interrupt();return}
+  // Just after a jump only a guess says where the phone is. A look around takes
+  // a moment, and without one it has to do.
+  if(gameCamera.astray && (now-gameCamera.astray>4000 || !ground || !camera?.available || blindfold || !games.current))gameCamera.astray=0
+  const astray=gameCamera.astray>0
   if(ground){
     if(busy || now-lastSample<48)return
     const p=gameCamera.transform.matrix,q=gamePose
     // Follow walking motion at up to 20 Hz. Back off when the phone
     // settles, but keep sampling for dynamic objects and new contacts.
-    if(q && ground.size && (p[12]-q[12])**2+(p[13]-q[13])**2+(p[14]-q[14])**2<.018**2 &&
+    if(!astray && q && ground.size && (p[12]-q[12])**2+(p[13]-q[13])**2+(p[14]-q[14])**2<.018**2 &&
       (p[8]-q[8])**2+(p[9]-q[9])**2+(p[10]-q[10])**2<.025**2){
       // Held still for a while there is little new to see, and in a menu
       // nothing depends on it. Depth costs battery and heat.
@@ -865,6 +870,21 @@ function xrFrame(time:number,frame:XRFrame,pose:XRViewerPose|null|undefined){
     sampling.maxDeltaM=Math.max(sampling.maxDeltaM,check.maxDeltaM)
   }
   resolution=f.width+'×'+f.height
+  if(astray && games.current?.glance(now,true) || ground && camera?.available && !blindfold && !astray && games.current?.glance(now,false)){
+    // Phones know a room by what it looks like, each other's place in it and
+    // their own after a jump. Without camera access they go by its shape alone.
+    const playing=games.current!,shot={...f,depth:f.depth.slice()},{epoch}=gameCamera
+    playing.recalled=at=>{
+      if(epoch!==gameCamera.epoch || !gameCamera.astray)return
+      if(at)gameCamera.correct(at)
+      else if(at===false)gameCamera.astray=0
+    }
+    try{
+      camera!.glimpse(viewer.renderer,view)?.then(p=>playing.see(p,shot,astray)).catch(()=>{if(++failedGlimpses>4)blindfold=true})
+    }catch{blindfold=true}
+  }
+  // What depth says from a wrong place would only smear the scan.
+  if(astray && now-gameCamera.astray<1500 || gameCamera.gliding)return
   if(interrupted){f.interrupted=true;interrupted=false}
   if(restartPending && !busy){
     f.restart=f.interrupted=true

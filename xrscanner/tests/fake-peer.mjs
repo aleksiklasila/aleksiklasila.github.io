@@ -5,7 +5,7 @@ export function network({latency=20,jitter=0,loss=0,random}={}){
   let seed=7
   random??=()=>(seed=seed*16807%2147483647)/2147483647
   // hold: how long the server keeps the name of a phone that went silent.
-  const net={latency,jitter,loss,corrupt:0,hold:0,peers:new Map(),sent:0,largest:0,lost:0,corrupted:0}
+  const net={latency,jitter,loss,corrupt:0,hold:0,peers:new Map(),sent:0,bytes:0,largest:0,lost:0,corrupted:0}
   class Emitter{
     handlers={}
     on(name,f){
@@ -34,6 +34,8 @@ export function network({latency=20,jitter=0,loss=0,random}={}){
     send(data){
       if(!this.open)throw Error('closed')
       net.sent++
+      const size=data?.byteLength??String(data).length
+      net.bytes+=data.byteLength
       net.largest=Math.max(net.largest,data.byteLength)
       let copy=data.slice(0),wait=net.latency+random()*net.jitter
       if(random()<net.loss){net.lost++;wait+=250+random()*300}

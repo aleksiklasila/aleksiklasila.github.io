@@ -60,7 +60,7 @@ export class Avatar {
     if(v)this.plate.set(v)
     else this.plate.hide()
   }
-  show(p:Pose,dt:number,gun:number,down:boolean,age:number,out=false){
+  show(p:Pose,dt:number,gun:number,down:boolean,age:number,out=false,lift=0){
     let model=this.models.get(p.ride)
     if(!model){
       model=makeRide(p.ride)
@@ -91,6 +91,7 @@ export class Avatar {
     settle(error,dt)
     this.twist*=Math.exp(-dt*18)
     this.root.position.addVectors(destination,error)
+    this.root.position.y+=lift
     const a=fresh?1:1-Math.exp(-dt*20)
     this.root.visible=true
     this.lean.x+=(p.pitch-this.lean.x)*a

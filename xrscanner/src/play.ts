@@ -328,6 +328,7 @@ export class PlayMenu {
       out:id=>!!this.round?.arena.walking(id),
       adrift:()=>!!this.round?.adrift,
       ghost:id=>this.ghost(id),
+      exact:()=>this.exact,
       vitals:id=>this.round?.vitals(id),
       jabs:id=>this.round?.mode==='brawl'?this.round.brawl.jabs[id]:undefined,
       holder:id=>this.round?.mode==='brawl' && this.round.brawl.live?this.round.brawl.holder[id]:-1,
@@ -476,7 +477,11 @@ export class PlayMenu {
     if(!r?.lineup || this.halted)return
     const f=this.shared?.guest?this.shared.transform:undefined,local=f && inverse(f)
     const find=(p:{x:number,y:number,z:number})=>{const q=local?project(local,p):p;return surface(map,cell,q.x,q.y,q.z,.15,.15)}
-    const {at,yaw}=r.lineup(this.shared?.slot??0)
+    const id=this.shared?.slot??0,place=r.lineup(id)
+    if(!place)return
+    const {at,yaw}=place
+    // Back in the ring, from above.
+    if(r.mode==='brawl' && r.brawl.live)return {key:this.revision+' back '+r.brawl.no,position:at.clone().copy((local?project(local,at):at) as Vector3).add(new Vector3(0,.45,0)),yaw:yaw+(local?.yaw??0)}
     const position=find(at)??(r.course && find(r.rally.start.position))??at.clone().copy((local?project(local,at):at) as Vector3)
     // A new track for the same race starts elsewhere.
     const {x,z}=r.rally.start.position,race=r.course?r.rally.heat+' '+Math.round(x*50)+' '+Math.round(z*50):''
@@ -1243,7 +1248,7 @@ export class PlayMenu {
       this.tool('passBall',calm?'Start wave':'',{sub:'+'+Math.max(0,Math.floor(r.siege.nextAt-now))})
     }else if(r.mode==='brawl'){
       const y=r.brawl,rest=y.ready(id,now),held=y.holder[id]>=0,ghost=y.ghost(id) && y.live
-      this.tool('trap',ghost?'Bomb':!y.live || !y.fights(id)?'':held?'Wriggle':y.carries(id)>=0?'Throw':'Grab',{wait:ghost?r.arsenal.ready[id]-now:held || rest<.6?0:rest,of:ghost?7:1,strong:held || y.carries(id)>=0 || ghost})
+      this.tool('trap',ghost?'Bomb':!y.live || !y.fights(id)?'':held?'Wriggle':y.carries(id)>=0?'Throw':'Grab',{wait:ghost?r.arsenal.ready[id]-now:held || rest<.6?0:rest,of:ghost?3:1,strong:held || y.carries(id)>=0 || ghost})
       this.tool('grenade','')
       this.tool('passBall','')
     }else if(r.mode==='paint'){
@@ -1369,7 +1374,7 @@ export class PlayMenu {
     if(y.stage==='ready')return name+' · '+info
     if(y.stage==='play'){
       if(!y.has(id))return 'You join in the next round'
-      if(!y.fights(id))return 'You’re out. Aim and drop bombs · '+y.left+' left'
+      if(!y.fights(id))return y.used&(1<<id)?'You’re out. Aim and drop bombs · '+y.left+' left':'Hit someone with a bomb to get back in'
       return y.holder[id]>=0?'Wriggle! Tap Jump, quick':y.carries(id)>=0?'Turn to the edge and throw':''
     }
     if(y.stage!=='result')return ''

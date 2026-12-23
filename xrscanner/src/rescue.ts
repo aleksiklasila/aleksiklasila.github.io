@@ -44,6 +44,8 @@ export class Rescue {
     return true
   }
   cancel(){this.phase='idle';this.height=0}
+  // Far enough from the pickup to be of any help.
+  helps(p:Vector3){return Math.hypot(p.x-this.origin.x,p.z-this.origin.z)>.3}
   // Keep the aimed spot within reach of the pickup.
   reach(p:Vector3){
     const dx=p.x-this.origin.x,dz=p.z-this.origin.z,d=Math.hypot(dx,dz)

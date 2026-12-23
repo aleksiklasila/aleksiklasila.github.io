@@ -16,6 +16,16 @@ export interface Exports {
     positions:number,stats:number):number
   points(view:number,depth:number,out:number):void
   frame_points(record:number,depth:number,x:number,y:number,z:number,from:number,to:number):void
+  chart_search(map:number,width:number,height:number,u:number,v:number,levels:number,n:number,evidence:number,turns:number,stride:number,step:number,keep:number,given:number,scratch:number,out:number):number
+  chart_fit(map:number,heights:number,width:number,height:number,left:number,near:number,pitch:number,own:number,n:number,x:number,y:number,z:number,cos:number,sin:number,out:number):void
+  alike(a:number,na:number,b:number,nb:number,to:number,first:number,from:number,low:number):void
+  look_gray(rgba:number,pixels:number,out:number):void
+  look_corners(gray:number,width:number,height:number,cell:number,scratch:number,out:number):number
+  look_sums(gray:number,width:number,height:number,out:number):void
+  look_code(sums:number,width:number,height:number,pattern:number,x:number,y:number,ux:number,uy:number,r:number,code:number):number
+  game_columns(depth:number,x:number,y:number,z:number,width:number,height:number,r:number,view:number,range:number,keys:number,hash:number,out:number,most:number):number
+  game_air(depth:number,x:number,y:number,z:number,width:number,height:number,r:number,view:number,range:number,
+    ox:number,oy:number,oz:number,focus:number,nfocus:number,keys:number,hash:number,out:number,most:number):number
   frame_smooth(source:number,out:number,width:number,height:number,from:number,to:number):void
   frame_incidence(record:number,from:number,to:number):void
   frame_blocks(record:number):number

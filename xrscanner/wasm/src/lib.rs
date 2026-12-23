@@ -47,6 +47,10 @@ fn abs(x: f64) -> f64 {
     f64::from_bits(x.to_bits() & !(1u64 << 63))
 }
 #[inline(always)]
+fn abs32(x: f32) -> f32 {
+    f32::from_bits(x.to_bits() & 0x7fff_ffff)
+}
+#[inline(always)]
 fn floor(x: f64) -> f64 {
     f64x2_extract_lane::<0>(f64x2_floor(f64x2_splat(x)))
 }
@@ -1383,7 +1387,7 @@ unsafe fn smooth_px(src: usize, dst: usize, i: usize, w: usize) {
     for j in [i - w, i, i + w] {
         for k in [j - 1, j, j + 1] {
             let x = ld::<f32>(src + 4 * k);
-            if (x - d).abs() < tol {
+            if abs32(x - d) < tol {
                 sum += x;
                 n += 1;
             }
@@ -2554,4 +2558,722 @@ pub unsafe extern "C" fn hollow_field(field: usize, distance: usize, nx: usize, 
             }
         }
     }
+}
+
+// The scan of the games (src/gameScan.ts) ------------------------------------
+//
+// A frame touches a few hundred tiles of 8 x 8 columns. Both walks over a
+// frame gather what they find in accumulators of their own, one per tile in
+// the order the tiles come up, and the map takes them over afterwards.
+
+const COLUMNS: f32 = 20.0; // per metre
+const TILE_HASH: usize = 4096;
+
+/// The accumulators of a frame: tile coordinates (i32 pairs) at `keys`, a hash
+/// of `TILE_HASH` u32 at `hash`, and `size` bytes a tile at `out`.
+struct Tiles {
+    keys: usize,
+    hash: usize,
+    out: usize,
+    size: usize,
+    n: usize,
+    most: usize,
+    x: i32,
+    z: i32,
+    last: usize,
+}
+impl Tiles {
+    unsafe fn new(keys: usize, hash: usize, out: usize, size: usize, most: usize) -> Tiles {
+        core::ptr::write_bytes(hash as *mut u32, 0, TILE_HASH);
+        Tiles { keys, hash, out, size, n: 0, most, x: 0, z: 0, last: 0 }
+    }
+    /// The accumulator of this tile, 0 if there are too many.
+    #[inline(always)]
+    unsafe fn get(&mut self, x: i32, z: i32) -> usize {
+        if self.last != 0 && x == self.x && z == self.z {
+            return self.last;
+        }
+        self.find(x, z)
+    }
+    unsafe fn find(&mut self, x: i32, z: i32) -> usize {
+        let mut i = ((x as u32).wrapping_mul(73856093) ^ (z as u32).wrapping_mul(19349663)) as usize;
+        i = (i ^ i >> 12) & (TILE_HASH - 1);
+        loop {
+            let k = ld::<u32>(self.hash + 4 * i) as usize;
+            if k == 0 {
+                if self.n == self.most {
+                    return 0;
+                }
+                let k = self.n;
+                self.n += 1;
+                st::<u32>(self.hash + 4 * i, self.n as u32);
+                st::<i32>(self.keys + 8 * k, x);
+                st::<i32>(self.keys + 8 * k + 4, z);
+                self.last = self.out + self.size * k;
+                core::ptr::write_bytes(self.last as *mut u8, 0, self.size);
+                break;
+            }
+            if ld::<i32>(self.keys + 8 * k - 8) == x && ld::<i32>(self.keys + 8 * k - 4) == z {
+                self.last = self.out + self.size * (k - 1);
+                break;
+            }
+            i = (i + 1) & (TILE_HASH - 1);
+        }
+        self.x = x;
+        self.z = z;
+        self.last
+    }
+}
+
+/// Which of four pixels lie on something continuous: in range, and no depth
+/// edge to the neighbors r pixels away.
+#[inline(always)]
+unsafe fn unbroken(p: usize, r: usize, row: usize, range: f32) -> v128 {
+    let d = v128_load(p as *const v128);
+    let limit = f32x4_add(f32x4_splat(0.06), f32x4_mul(d, f32x4_splat(0.06)));
+    let near = |q: usize| f32x4_lt(f32x4_abs(f32x4_sub(v128_load(q as *const v128), d)), limit);
+    v128_and(
+        v128_and(f32x4_ge(d, f32x4_splat(0.25)), f32x4_le(d, f32x4_splat(range))),
+        v128_and(v128_and(near(p - r), near(p + r)), v128_and(near(p - row), near(p + row))),
+    )
+}
+
+/// Sorts the points of a frame (depth, x, y, z: f32 images) into columns, by
+/// the normal from central differences r pixels apart: ground, or something
+/// upright. A tile takes 2048 bytes: the sum of the heights f32[64], how many
+/// u16[64], how many upright u16[64], and for those lowest, highest and the
+/// sums of x, z, nx, nz f32[6][64]. Returns the number of tiles.
+#[no_mangle]
+pub unsafe extern "C" fn game_columns(depth: usize, xs: usize, ys: usize, zs: usize, w: usize, h: usize, r: usize, view: u32, range: f32,
+    keys: usize, hash: usize, out: usize, most: usize) -> usize {
+    let mut tiles = Tiles::new(keys, hash, out, 2048, most);
+    let (near, row) = (4 * r, 4 * r * w);
+    let thin = h >= 120;
+    let mut lanes = [0f32; 28];
+    let l = lanes.as_mut_ptr() as usize;
+    for v in r..h - r {
+        let mut u = r;
+        while u < w - r {
+            // The last group of a row overlaps the one before.
+            let left = w - r - u;
+            let (from, skip) = if left >= 4 { (u, 0) } else { (w - r - 4, 4 - left) };
+            u += 4;
+            let i = 4 * (v * w + from);
+            let d = v128_load((depth + i) as *const v128);
+            let mut mask = unbroken(depth + i, near, row, range);
+            if thin {
+                // Close by, every other pixel is plenty.
+                let odd = ((from as u32 ^ v as u32 ^ view) & 1) as i32;
+                let some = i32x4(odd, 1 - odd, odd, 1 - odd);
+                mask = v128_andnot(mask, v128_and(f32x4_lt(d, f32x4_splat(1.8)), i32x4_ne(some, i32x4_splat(0))));
+            }
+            let mut bits = i32x4_bitmask(mask) as u32 & (0xf << skip);
+            if bits == 0 {
+                continue;
+            }
+            let along = |a: usize| f32x4_sub(v128_load((a + i + near) as *const v128), v128_load((a + i - near) as *const v128));
+            let down = |a: usize| f32x4_sub(v128_load((a + i + row) as *const v128), v128_load((a + i - row) as *const v128));
+            let (ax, ay, az) = (along(xs), along(ys), along(zs));
+            let (bx, by, bz) = (down(xs), down(ys), down(zs));
+            let nx = f32x4_sub(f32x4_mul(ay, bz), f32x4_mul(az, by));
+            let ny = f32x4_sub(f32x4_mul(az, bx), f32x4_mul(ax, bz));
+            let nz = f32x4_sub(f32x4_mul(ax, by), f32x4_mul(ay, bx));
+            let flat = f32x4_add(f32x4_mul(nx, nx), f32x4_mul(nz, nz));
+            let up = f32x4_mul(ny, ny);
+            bits &= i32x4_bitmask(f32x4_gt(f32x4_add(flat, up), f32x4_splat(1e-14))) as u32;
+            let ground = i32x4_bitmask(f32x4_ge(up, f32x4_mul(flat, f32x4_splat(0.32)))) as u32;
+            let upright = i32x4_bitmask(f32x4_lt(up, f32x4_mul(flat, f32x4_splat(0.16)))) as u32;
+            let len = f32x4_sqrt(flat);
+            let (x, y, z) = (v128_load((xs + i) as *const v128), v128_load((ys + i) as *const v128), v128_load((zs + i) as *const v128));
+            let cell = |a: v128| i32x4_trunc_sat_f32x4(f32x4_floor(f32x4_mul(a, f32x4_splat(COLUMNS))));
+            v128_store(l as *mut v128, x);
+            v128_store((l + 16) as *mut v128, y);
+            v128_store((l + 32) as *mut v128, z);
+            v128_store((l + 48) as *mut v128, f32x4_div(nx, len));
+            v128_store((l + 64) as *mut v128, f32x4_div(nz, len));
+            v128_store((l + 80) as *mut v128, cell(x));
+            v128_store((l + 96) as *mut v128, cell(z));
+            while bits != 0 {
+                let k = 4 * bits.trailing_zeros() as usize;
+                let bit = bits & bits.wrapping_neg();
+                bits ^= bit;
+                let (gx, gz) = (ld::<i32>(l + 80 + k), ld::<i32>(l + 96 + k));
+                let t = tiles.get(gx >> 3, gz >> 3);
+                if t == 0 {
+                    continue;
+                }
+                let c = ((gz & 7) * 8 + (gx & 7)) as usize;
+                let y = ld::<f32>(l + 16 + k);
+                if ground & bit != 0 {
+                    let (s, m) = (t + 4 * c, t + 256 + 2 * c);
+                    let n = ld::<u16>(m);
+                    if n == 0 {
+                        st::<f32>(s, y);
+                    } else if abs32(y - ld::<f32>(s) / n as f32) < 0.055 {
+                        st::<f32>(s, ld::<f32>(s) + y);
+                    } else {
+                        continue;
+                    }
+                    st::<u16>(m, n + 1);
+                } else if upright & bit != 0 {
+                    let (m, s) = (t + 384 + 2 * c, t + 512 + 24 * c);
+                    let n = ld::<u16>(m);
+                    if n == 0 {
+                        st::<f32>(s, y);
+                        st::<f32>(s + 4, y);
+                    } else {
+                        if y < ld::<f32>(s) {
+                            st::<f32>(s, y);
+                        }
+                        if y > ld::<f32>(s + 4) {
+                            st::<f32>(s + 4, y);
+                        }
+                    }
+                    for (o, a) in [(8, 0), (12, 32), (16, 48), (20, 64)] {
+                        st::<f32>(s + o, ld::<f32>(s + o) + ld::<f32>(l + a + k));
+                    }
+                    st::<u16>(m, n + 1);
+                }
+            }
+        }
+    }
+    tiles.n
+}
+
+/// Height layers of 8 cm repeat every 24 as bits. Counted from far below.
+const LAYER: f32 = 0.08;
+const BELOW: i32 = 24 * 1000;
+#[inline(always)]
+fn layers(a: i32, b: i32) -> u32 {
+    let (low, high) = if a < b { (a, b) } else { (b, a) };
+    let n = (high - low) as u32;
+    if n > 22 {
+        return 0xff_ffff;
+    }
+    // A run of bits, and what goes past the last one comes in again below.
+    let bits = ((2u64 << n) - 1) << (low as u32 % 24);
+    (bits | bits >> 24) as u32 & 0xff_ffff
+}
+
+/// Follows sight lines back from where they ended and notes which layers of
+/// each column they crossed, up to 1.5 m back and within 1.05 m of one of the
+/// `nf` places at `focus` (x, z: f32). A tile takes 256 bytes, u32[64].
+#[no_mangle]
+pub unsafe extern "C" fn game_air(depth: usize, xs: usize, ys: usize, zs: usize, w: usize, h: usize, r: usize, view: u32, range: f32,
+    ox: f32, oy: f32, oz: f32, focus: usize, nf: usize, keys: usize, hash: usize, out: usize, most: usize) -> usize {
+    let mut tiles = Tiles::new(keys, hash, out, 256, most);
+    let mut lanes = [0i32; 12];
+    let l = lanes.as_mut_ptr() as usize;
+    let size = f32x4_splat(COLUMNS);
+    let mut v = r + ((r as u32 ^ view) & 1) as usize;
+    while v < h - r {
+        let mut u = r + 2 * (view & 1) as usize;
+        while u < w - r {
+            let i = 4 * (v * w + u);
+            u += 4;
+            let d = ld::<f32>(depth + i);
+            if !(d >= 0.25 && d <= range) || i32x4_bitmask(unbroken(depth + i, 4 * r, 4 * r * w, range)) & 1 == 0 {
+                continue;
+            }
+            let (y, dx, dy, dz) = (ld::<f32>(ys + i), ld::<f32>(xs + i) - ox, ld::<f32>(ys + i) - oy, ld::<f32>(zs + i) - oz);
+            let root = f32x4_sqrt(f32x4(dx * dx + dz * dz, dx * dx + dy * dy + dz * dz, 0.0, 0.0));
+            let flat = f32x4_extract_lane::<0>(root);
+            if flat < 0.05 {
+                continue;
+            }
+            // Stop short of the end by more than its depth noise.
+            let step = 0.8 / COLUMNS / flat;
+            let f0 = 1.0 - (0.04 + 0.03 * d) / f32x4_extract_lane::<1>(root);
+            let back = 1.0 - 1.5 / flat;
+            let mut least = if back > 0.0 { back } else { 0.0 };
+            // The stretch of it that is close to any of the places.
+            let (mut lo, mut hi) = (f32::INFINITY, f32::NEG_INFINITY);
+            for k in 0..nf {
+                let (a, b) = (ox - ld::<f32>(focus + 8 * k), oz - ld::<f32>(focus + 8 * k + 4));
+                let along = a * dx + b * dz;
+                let across = along * along - flat * flat * (a * a + b * b - 1.05 * 1.05);
+                if across > 0.0 {
+                    let half = f32x4_extract_lane::<0>(f32x4_sqrt(f32x4_splat(across)));
+                    let (p, q) = ((-along - half) / (flat * flat), (-along + half) / (flat * flat));
+                    lo = if p < lo { p } else { lo };
+                    hi = if q > hi { q } else { hi };
+                }
+            }
+            if hi <= least || lo >= f0 {
+                continue;
+            }
+            least = if lo > least { lo } else { least };
+            let ahead = if f0 > hi { ((f0 - hi) / step) as u32 as f32 } else { 0.0 };
+            let f1 = f0 - ahead * step;
+            let mut f = f32x4_sub(f32x4_splat(f1), f32x4_mul(f32x4_splat(step), f32x4(0.0, 1.0, 2.0, 3.0)));
+            let four = f32x4_splat(4.0 * step);
+            let start = (oy + (if ahead > 0.0 { f1 + step } else { f1 }) * dy) / LAYER;
+            let mut last = BELOW + i32x4_extract_lane::<0>(i32x4_trunc_sat_f32x4(f32x4_floor(f32x4_splat(start))));
+            loop {
+                let hs = f32x4_add(f32x4_splat(oy), f32x4_mul(f, f32x4_splat(dy)));
+                let us = f32x4_add(f32x4_splat(ox), f32x4_mul(f, f32x4_splat(dx)));
+                let vs = f32x4_add(f32x4_splat(oz), f32x4_mul(f, f32x4_splat(dz)));
+                let going = i32x4_bitmask(v128_and(f32x4_gt(f, f32x4_splat(least)), f32x4_le(hs, f32x4_splat(y + 0.6)))) as u32;
+                // Up to the first one that is over the limit.
+                let count = (!going).trailing_zeros().min(4);
+                let level = i32x4_add(i32x4_trunc_sat_f32x4(f32x4_floor(f32x4_mul(hs, f32x4_splat(1.0 / LAYER)))), i32x4_splat(BELOW));
+                let mut close = i32x4_splat(0);
+                for k in 0..nf {
+                    let a = f32x4_sub(us, f32x4_splat(ld::<f32>(focus + 8 * k)));
+                    let b = f32x4_sub(vs, f32x4_splat(ld::<f32>(focus + 8 * k + 4)));
+                    close = v128_or(close, f32x4_lt(f32x4_add(f32x4_mul(a, a), f32x4_mul(b, b)), f32x4_splat(1.05 * 1.05)));
+                }
+                let close = i32x4_bitmask(close) as u32 & ((1u32 << count) - 1);
+                if close != 0 {
+                    v128_store(l as *mut v128, level);
+                    v128_store((l + 16) as *mut v128, i32x4_trunc_sat_f32x4(f32x4_floor(f32x4_mul(us, size))));
+                    v128_store((l + 32) as *mut v128, i32x4_trunc_sat_f32x4(f32x4_floor(f32x4_mul(vs, size))));
+                    let mut from = last;
+                    for k in 0..count as usize {
+                        let high = ld::<i32>(l + 4 * k);
+                        if close & 1 << k != 0 {
+                            let (gx, gz) = (ld::<i32>(l + 16 + 4 * k), ld::<i32>(l + 32 + 4 * k));
+                            let t = tiles.get(gx >> 3, gz >> 3);
+                            if t != 0 {
+                                let c = t + 4 * ((gz & 7) * 8 + (gx & 7)) as usize;
+                                st::<u32>(c, ld::<u32>(c) | layers(from, high));
+                            }
+                        }
+                        from = high;
+                    }
+                }
+                if count < 4 {
+                    break;
+                }
+                last = i32x4_extract_lane::<3>(level);
+                f = f32x4_sub(f, four);
+            }
+        }
+        v += 2;
+    }
+    tiles.n
+}
+
+// Finding each other by sight (src/landmarks.ts) and by shape (src/chart.ts) ----
+
+#[inline(always)]
+unsafe fn quad(addr: usize, i: usize) -> *const v128 {
+    (addr as *const v128).add(i)
+}
+
+/// `a` holds `na` codes of four words each. `b` holds its codes by word: `n4`
+/// groups of four for the first word, then for the second, and so on. Only `nb`
+/// of them are real, the rest pads the last group. Writes the best partner and
+/// its distance for each code of `a` to `to` and `first`, and for each code of
+/// `b` to `from` and `low`. Of equals the first one wins.
+#[no_mangle]
+pub unsafe extern "C" fn alike(
+    a: usize, na: usize, b: usize, nb: usize, to: usize, first: usize, from: usize, low: usize,
+) {
+    let n4 = (nb + 3) / 4;
+    let far = i32x4_splat(129);
+    let end = i32x4_splat(nb as i32);
+    for j in 0..n4 {
+        v128_store((low as *mut v128).add(j), far);
+        v128_store((from as *mut v128).add(j), i32x4_splat(-1));
+    }
+    let four = i32x4_splat(4);
+    for i in 0..na {
+        let code = v128_load(quad(a, i));
+        let w0 = i32x4_shuffle::<0, 0, 0, 0>(code, code);
+        let w1 = i32x4_shuffle::<1, 1, 1, 1>(code, code);
+        let w2 = i32x4_shuffle::<2, 2, 2, 2>(code, code);
+        let w3 = i32x4_shuffle::<3, 3, 3, 3>(code, code);
+        let me = i32x4_splat(i as i32);
+        let mut best = far;
+        let mut who = i32x4_splat(-1);
+        let mut j4 = i32x4(0, 1, 2, 3);
+        for j in 0..n4 {
+            // Bits that differ, by byte. Four words add up to 32 at most.
+            let n = i8x16_add(
+                i8x16_add(
+                    i8x16_popcnt(v128_xor(w0, v128_load(quad(b, j)))),
+                    i8x16_popcnt(v128_xor(w1, v128_load(quad(b, n4 + j)))),
+                ),
+                i8x16_add(
+                    i8x16_popcnt(v128_xor(w2, v128_load(quad(b, 2 * n4 + j)))),
+                    i8x16_popcnt(v128_xor(w3, v128_load(quad(b, 3 * n4 + j)))),
+                ),
+            );
+            let n = u32x4_extadd_pairwise_u16x8(u16x8_extadd_pairwise_u8x16(n));
+            let d = v128_bitselect(n, far, i32x4_lt(j4, end));
+            let better = i32x4_lt(d, best);
+            best = v128_bitselect(d, best, better);
+            who = v128_bitselect(j4, who, better);
+            let l = v128_load(quad(low, j));
+            let lower = i32x4_lt(d, l);
+            if v128_any_true(lower) {
+                v128_store((low as *mut v128).add(j), v128_bitselect(d, l, lower));
+                let f = (from as *mut v128).add(j);
+                v128_store(f, v128_bitselect(me, v128_load(f), lower));
+            }
+            j4 = i32x4_add(j4, four);
+        }
+        let d = [
+            i32x4_extract_lane::<0>(best), i32x4_extract_lane::<1>(best),
+            i32x4_extract_lane::<2>(best), i32x4_extract_lane::<3>(best),
+        ];
+        let w = [
+            i32x4_extract_lane::<0>(who), i32x4_extract_lane::<1>(who),
+            i32x4_extract_lane::<2>(who), i32x4_extract_lane::<3>(who),
+        ];
+        let mut k = 0;
+        for m in 1..4 {
+            if d[m] < d[k] || d[m] == d[k] && w[m] < w[k] {
+                k = m;
+            }
+        }
+        *(to as *mut i32).add(i) = w[k];
+        *(first as *mut i32).add(i) = d[k];
+    }
+}
+
+/// A picture in RGBA to gray, by the usual weights. n is a multiple of 4.
+#[no_mangle]
+pub unsafe extern "C" fn look_gray(rgba: usize, n: usize, out: usize) {
+    let low = i32x4_splat(255);
+    for i in (0..n).step_by(4) {
+        let p = v128_load((rgba + 4 * i) as *const v128);
+        let r = i32x4_mul(v128_and(p, low), i32x4_splat(77));
+        let g = i32x4_mul(v128_and(u32x4_shr(p, 8), low), i32x4_splat(150));
+        let b = i32x4_mul(v128_and(u32x4_shr(p, 16), low), i32x4_splat(29));
+        let v = u32x4_shr(i32x4_add(i32x4_add(r, g), b), 8);
+        let v = u8x16_narrow_i16x8(i16x8_narrow_i32x4(v, v), v);
+        st::<u32>(out + i, u32x4_extract_lane::<0>(v));
+    }
+}
+
+/// The best corner of each square of `cell` pixels, 4 pixels off the border:
+/// the smaller eigenvalue of the gradients nearby (Shi and Tomasi 1994). Writes
+/// pixel index and score (u32, f32) of those that have one, and returns how
+/// many. `scratch` takes 28 w bytes and 64 more.
+#[no_mangle]
+pub unsafe extern "C" fn look_corners(gray: usize, w: usize, h: usize, cell: usize, scratch: usize, out: usize) -> usize {
+    let (cols, rows) = ((w - 8) / cell, (h - 8) / cell);
+    let wide = cols * cell;
+    // Sums over three rows of xx, yy and xy, then the scores of a row. A border
+    // of 4 on the left leaves room for the neighbors.
+    let (xx, yy, xy, score) = (scratch, scratch + 4 * w + 16, scratch + 8 * w + 32, scratch + 12 * w + 48);
+    let wider = |p: usize| i16x8_load_extend_u8x8(p as *const u8);
+    let mut n = 0;
+    for b in 0..rows {
+        let first = out + 8 * n;
+        for a in 0..cols {
+            st::<u32>(first + 8 * a, 0);
+            st::<f32>(first + 8 * a + 4, 0.0);
+        }
+        for y in 4 + b * cell..4 + (b + 1) * cell {
+            let mut x = 3;
+            while x < 5 + wide {
+                let (mut sx, mut sy, mut sm) = ([i32x4_splat(0); 2], [i32x4_splat(0); 2], [i32x4_splat(0); 2]);
+                for j in 0..3 {
+                    let p = gray + (y + j - 1) * w + x;
+                    let gx = i16x8_sub(wider(p + 1), wider(p - 1));
+                    let gy = i16x8_sub(wider(p + w), wider(p - w));
+                    sx = [i32x4_add(sx[0], i32x4_extmul_low_i16x8(gx, gx)), i32x4_add(sx[1], i32x4_extmul_high_i16x8(gx, gx))];
+                    sy = [i32x4_add(sy[0], i32x4_extmul_low_i16x8(gy, gy)), i32x4_add(sy[1], i32x4_extmul_high_i16x8(gy, gy))];
+                    sm = [i32x4_add(sm[0], i32x4_extmul_low_i16x8(gx, gy)), i32x4_add(sm[1], i32x4_extmul_high_i16x8(gx, gy))];
+                }
+                for (p, s) in [(xx, sx), (yy, sy), (xy, sm)] {
+                    v128_store((p + 4 * x) as *mut v128, s[0]);
+                    v128_store((p + 4 * x + 16) as *mut v128, s[1]);
+                }
+                // Eight pixels, but not past the end of the buffers.
+                x += 8;
+                if x < 5 + wide && x + 8 > w {
+                    x = w - 8;
+                }
+            }
+            let mut x = 4;
+            while x < 4 + wide {
+                let three = |p: usize| {
+                    let p = p + 4 * x;
+                    f32x4_convert_i32x4(i32x4_add(i32x4_add(v128_load((p - 4) as *const v128), v128_load(p as *const v128)), v128_load((p + 4) as *const v128)))
+                };
+                let (a, b, c) = (three(xx), three(yy), three(xy));
+                let d = f32x4_sub(a, b);
+                let e = f32x4_add(c, c);
+                let s = f32x4_sub(f32x4_add(a, b), f32x4_sqrt(f32x4_add(f32x4_mul(d, d), f32x4_mul(e, e))));
+                v128_store((score + 4 * x) as *mut v128, s);
+                x += 4;
+            }
+            for a in 0..cols {
+                let q = first + 8 * a;
+                let mut best = ld::<f32>(q + 4);
+                for x in 4 + a * cell..4 + (a + 1) * cell {
+                    let s = ld::<f32>(score + 4 * x);
+                    if s > best {
+                        best = s;
+                        st::<u32>(q, (y * w + x) as u32);
+                        st::<f32>(q + 4, s);
+                    }
+                }
+            }
+        }
+        // Those without any texture at all go.
+        let mut k = n;
+        for a in 0..cols {
+            let q = first + 8 * a;
+            if ld::<f32>(q + 4) > 0.0 {
+                let (i, s) = (ld::<u32>(q), ld::<f32>(q + 4));
+                st::<u32>(out + 8 * k, i);
+                st::<f32>(out + 8 * k + 4, s);
+                k += 1;
+            }
+        }
+        n = k;
+    }
+    n
+}
+
+/// Sums of a picture over every rectangle from its corner, (w + 1)(h + 1) u32.
+#[no_mangle]
+pub unsafe extern "C" fn look_sums(gray: usize, w: usize, h: usize, out: usize) {
+    core::ptr::write_bytes(out as *mut u32, 0, w + 1);
+    for y in 0..h {
+        let line = out + 4 * (y + 1) * (w + 1);
+        st::<u32>(line, 0);
+        let mut sum = 0u32;
+        for x in 0..w {
+            sum += ld::<u8>(gray + y * w + x) as u32;
+            st::<u32>(line + 4 * x + 4, sum + ld::<u32>(line + 4 * x + 4 - 4 * (w + 1)));
+        }
+    }
+}
+
+/// What a spot at x, y looks like: 128 pairs of small patches of radius r around
+/// it, a bit for each whether the first is darker. (ux, uy) is the way down at the size of
+/// the whole. Returns 0 if part of it lies outside or nothing is there to see.
+#[no_mangle]
+pub unsafe extern "C" fn look_code(sums: usize, w: usize, h: usize, pattern: usize, x: f32, y: f32, ux: f32, uy: f32, r: f32, code: usize) -> u32 {
+    let most = i32x4(w as i32, h as i32, w as i32, h as i32);
+    let reach = f32x4(0.5 - r, 0.5 - r, 1.5 + r, 1.5 + r);
+    let (mut all, mut squares, mut bits) = (0f32, 0f32, 0u32);
+    let mut before = 0f32;
+    for i in 0..256usize {
+        let (p, q) = (ld::<f32>(pattern + 8 * i), ld::<f32>(pattern + 8 * i + 4));
+        let (sx, sy) = (x + p * uy + q * ux, y - p * ux + q * uy);
+        if !(sx >= 0.0 && sy >= 0.0 && sx < w as f32 && sy < h as f32) {
+            return 0;
+        }
+        let c = i32x4_trunc_sat_f32x4(f32x4_floor(f32x4_add(f32x4(sx, sy, sx, sy), reach)));
+        let c = i32x4_min(i32x4_max(c, i32x4_splat(0)), most);
+        let (a, b, c, d) = (i32x4_extract_lane::<0>(c), i32x4_extract_lane::<1>(c), i32x4_extract_lane::<2>(c), i32x4_extract_lane::<3>(c));
+        let at = |x: i32, y: i32| ld::<u32>(sums + 4 * (y as usize * (w + 1) + x as usize));
+        let sum = at(c, d).wrapping_sub(at(c, b)).wrapping_sub(at(a, d)).wrapping_add(at(a, b));
+        let m = sum as f32 / ((c - a) * (d - b)) as f32;
+        all += m;
+        squares += m * m;
+        if i & 1 == 0 {
+            before = m;
+        } else {
+            let k = i >> 1;
+            bits |= ((before < m) as u32) << (k & 31);
+            if k & 31 == 31 {
+                st::<u32>(code + 4 * (k >> 5), bits);
+                bits = 0;
+            }
+        }
+    }
+    all /= 256.0;
+    (squares / 256.0 - all * all >= 36.0) as u32
+}
+
+/// The sum of the evidence of n points (x, z in cells around the place, f32,
+/// already turned, and a height level each, u8) with the phone at u, v.
+#[inline(always)]
+unsafe fn chart_sum(map: usize, width: i32, height: i32, xs: usize, zs: usize, levels: usize, n: usize, u: f32, v: f32, evidence: usize) -> i32 {
+    let (uu, vv) = (f32x4_splat(u), f32x4_splat(v));
+    let (w, h, zero) = (i32x4_splat(width), i32x4_splat(height), i32x4_splat(0));
+    let mut sum = 0i32;
+    let mut i = 0;
+    // The arrays are padded to whole lanes with points that lie nowhere.
+    while i < n {
+        let a = i32x4_trunc_sat_f32x4(f32x4_floor(f32x4_add(uu, ld::<v128>(xs + 4 * i))));
+        let b = i32x4_trunc_sat_f32x4(f32x4_floor(f32x4_add(vv, ld::<v128>(zs + 4 * i))));
+        let inside = v128_and(v128_and(i32x4_ge(a, zero), i32x4_lt(a, w)), v128_and(i32x4_ge(b, zero), i32x4_lt(b, h)));
+        // Cell 0 is one nobody has seen, so points outside read that.
+        let at = v128_and(i32x4_add(i32x4_mul(b, w), a), inside);
+        let ok = i32x4_bitmask(inside);
+        if ok != 0 {
+            macro_rules! add {
+                ($k:literal) => {
+                    if ok & (1 << $k) != 0 {
+                        let l = ld::<u8>(map + i32x4_extract_lane::<$k>(at) as usize) as usize;
+                        sum += ld::<i8>(evidence + ld::<u8>(levels + i + $k) as usize * 16 + l) as i32;
+                    }
+                };
+            }
+            add!(0);
+            add!(1);
+            add!(2);
+            add!(3);
+        }
+        i += 4;
+    }
+    sum
+}
+
+/// Turns every `step`-th point of n into xs, zs, padded to whole lanes.
+/// Returns how many there are, padding included.
+unsafe fn chart_turn(us: usize, vs: usize, levels: usize, n: usize, step: usize, yaw: f32, xs: usize, zs: usize, ls: usize) -> usize {
+    let (s, c) = sin_cos(yaw);
+    let (mut i, mut m) = (0, 0);
+    while i < n {
+        let (x, z) = (ld::<f32>(us + 4 * i), ld::<f32>(vs + 4 * i));
+        st::<f32>(xs + 4 * m, c * x + s * z);
+        st::<f32>(zs + 4 * m, c * z - s * x);
+        st::<u8>(ls + m, ld::<u8>(levels + i));
+        m += 1;
+        i += step;
+    }
+    while m % 4 != 0 {
+        st::<f32>(xs + 4 * m, -1e9);
+        st::<f32>(zs + 4 * m, -1e9);
+        st::<u8>(ls + m, 0);
+        m += 1;
+    }
+    m
+}
+
+/// Sine and cosine of an angle within a few turns (Taylor after folding to a
+/// quarter turn; there is no libm here).
+fn sin_cos(a: f32) -> (f32, f32) {
+    let q = a * core::f32::consts::FRAC_2_PI;
+    let k = (q + if q < 0.0 { -0.5 } else { 0.5 }) as i32;
+    let r = a - k as f32 * core::f32::consts::FRAC_PI_2;
+    let t = r * r;
+    let s = r * (1.0 - t / 6.0 * (1.0 - t / 20.0 * (1.0 - t / 42.0 * (1.0 - t / 72.0))));
+    let c = 1.0 - t / 2.0 * (1.0 - t / 12.0 * (1.0 - t / 30.0 * (1.0 - t / 56.0)));
+    match k & 3 {
+        0 => (s, c),
+        1 => (c, -s),
+        2 => (-s, -c),
+        _ => (-c, s),
+    }
+}
+
+/// Climbs from a place (yaw, u, v, sum as f32) to the best one near it.
+unsafe fn chart_climb(map: usize, width: i32, height: i32, us: usize, vs: usize, levels: usize, n: usize, evidence: usize, scratch: usize, spot: usize) {
+    let (xs, zs, ls) = (scratch, scratch + 4 * n + 16, scratch + 8 * n + 32);
+    let turn = |yaw: f32| chart_turn(us, vs, levels, n, 1, yaw, xs, zs, ls);
+    let (mut yaw, mut u, mut v) = (ld::<f32>(spot), ld::<f32>(spot + 4), ld::<f32>(spot + 8));
+    let m = turn(yaw);
+    let mut best = chart_sum(map, width, height, xs, zs, ls, m, u, v, evidence);
+    let (mut d, mut e) = (1f32, 0.09f32);
+    for _ in 0..5 {
+        for _ in 0..4 {
+            let (y0, u0, v0, before) = (yaw, u, v, best);
+            for side in 0..3 {
+                let y = y0 + if side == 1 { e } else if side == 2 { -e } else { 0.0 };
+                turn(y);
+                for (x, z) in [(0.0, 0.0), (d, 0.0), (-d, 0.0), (0.0, d), (0.0, -d)] {
+                    let sum = chart_sum(map, width, height, xs, zs, ls, m, u0 + x, v0 + z, evidence);
+                    if sum > best {
+                        best = sum;
+                        yaw = y;
+                        u = u0 + x;
+                        v = v0 + z;
+                    }
+                }
+            }
+            if best == before {
+                break;
+            }
+        }
+        d /= 1.8;
+        e /= 1.8;
+    }
+    st::<f32>(spot, yaw);
+    st::<f32>(spot + 4, u);
+    st::<f32>(spot + 8, v);
+    st::<f32>(spot + 12, best as f32);
+}
+
+/// Searches a chart for the places a phone's own outline fits best. The
+/// points lie at us, vs (f32) around the phone, in cells, with a height level
+/// each (u8). `evidence` has 16 values (i8) per own level, by the chart's
+/// level. Tries `turns` directions at places `stride` cells apart with every
+/// `step`-th point, then climbs from the best `keep` with all of them. Writes
+/// yaw, u, v, sum (f32) of each to `out`, which starts with `given` places to
+/// climb from as well. Returns how many there are.
+#[no_mangle]
+pub unsafe extern "C" fn chart_search(map: usize, width: i32, height: i32, us: usize, vs: usize, levels: usize, n: usize, evidence: usize, turns: usize, stride: f32, step: usize, keep: usize, given: usize, scratch: usize, out: usize) -> usize {
+    let (xs, zs, ls) = (scratch, scratch + 4 * n + 16, scratch + 8 * n + 32);
+    let list = out + 16 * given;
+    let mut found = 0;
+    for a in 0..turns {
+        let yaw = a as f32 * core::f32::consts::TAU / turns as f32;
+        let m = chart_turn(us, vs, levels, n, step, yaw, xs, zs, ls);
+        let mut u = 0f32;
+        while u <= width as f32 {
+            let mut v = 0f32;
+            while v <= height as f32 {
+                let sum = chart_sum(map, width, height, xs, zs, ls, m, u, v, evidence) as f32;
+                if found < keep || sum > ld::<f32>(list + 16 * (found - 1) + 12) {
+                    if found < keep {
+                        found += 1;
+                    }
+                    let mut i = found - 1;
+                    while i > 0 && ld::<f32>(list + 16 * (i - 1) + 12) < sum {
+                        st::<v128>(list + 16 * i, ld::<v128>(list + 16 * (i - 1)));
+                        i -= 1;
+                    }
+                    st::<v128>(list + 16 * i, f32x4(yaw, u, v, sum));
+                }
+                v += stride;
+            }
+            u += stride;
+        }
+    }
+    for i in 0..given + found {
+        chart_climb(map, width, height, us, vs, levels, n, evidence, scratch, out + 16 * i);
+    }
+    given + found
+}
+
+/// The share of an outline (x, y, z and how high above the floor, f32) that
+/// agrees with a chart under a frame, minus what contradicts it. `map` has the
+/// level of each cell and `ys` its height. Writes the score, how many points
+/// say more than bare floor does, and how many of those stand up (f32).
+#[no_mangle]
+pub unsafe extern "C" fn chart_fit(map: usize, ys: usize, width: i32, height: i32, left: f32, near: f32, pitch: f32, own: usize, n: usize, x: f32, y: f32, z: f32, c: f32, s: f32, out: usize) {
+    let (mut sum, mut weight, mut relief, mut standing) = (0f32, 0f32, 0f32, 0f32);
+    for i in 0..n {
+        let p = own + 16 * i;
+        let (px, py, pz, raised) = (ld::<f32>(p), ld::<f32>(p + 4), ld::<f32>(p + 8), ld::<f32>(p + 12));
+        let q = f32x4((x + c * px + s * pz - left) / pitch, (z - s * px + c * pz - near) / pitch, 0.0, 0.0);
+        let q = i32x4_trunc_sat_f32x4(f32x4_floor(q));
+        let (a, b) = (i32x4_extract_lane::<0>(q), i32x4_extract_lane::<1>(q));
+        if a as u32 >= width as u32 || b as u32 >= height as u32 {
+            continue;
+        }
+        let k = (b * width + a) as usize;
+        let l = ld::<u8>(map + k);
+        if l == 0 {
+            continue;
+        }
+        let w = if raised != 0.0 || l > 7 { 1.0 } else { 0.12 };
+        weight += w;
+        if w == 1.0 {
+            relief += 1.0;
+        }
+        if raised != 0.0 {
+            standing += 1.0;
+        }
+        let off = if l == 15 {
+            if raised > 1.0 { 0.0 } else { 1.0 }
+        } else {
+            abs32(ld::<f32>(ys + 4 * k) - py - y) / (0.06 + 0.35 * if raised > 0.0 { raised } else { 0.0 })
+        };
+        sum += w * (1.0 - 2.0 * if off < 1.0 { off } else { 1.0 });
+    }
+    st::<f32>(out, if weight > 0.0 { sum / weight } else { -1.0 });
+    st::<f32>(out + 4, relief);
+    st::<f32>(out + 8, standing);
 }

@@ -127,7 +127,10 @@ function player(){
   const el=id=>{if(!nodes.has(id))nodes.set(id,{classList:{toggle(){}}});return nodes.get(id)}
   return new Multiplayer(new Scene(),el,{title:()=>'',snapshot:()=>[0],ride:()=>'crawler',down:()=>false,busy:()=>false,apply:()=>{},fire:()=>{}},()=>{})
 }
-test('free roam relays aligned rides through the host, never echoes self or sends terrain',()=>{
+test('free roam relays aligned rides through the host, never echoes self or sends terrain',t=>{
+  // A busy computer must not make anyone's pose look old.
+  let clock=20000
+  t.mock.method(performance,'now',()=>clock+=.5)
   const host=player(),a=player(),b=player(),packets=[]
   const wire=(to,from)=> (slot,words)=>{
     packets.push(words)
@@ -455,8 +458,8 @@ test('the host can start without a guest who never gets ready, but not alone',()
   assert.equal(p.phase,-1)
   button.onclick()
   later(13300)
-  assert.equal(p.phase,30)
-  later(16300)
+  assert.equal(p.phase,18)
+  later(15100)
   assert.equal(p.phase,0)
 })
 
@@ -481,4 +484,28 @@ test('ordering wraps correctly and brief tracking glitches do not release an ali
   assert.ok(p.trackingLost)
   p.tracking(true,8220)
   assert.ok(!p.trackingLost && p.fixed===frame)
+})
+
+test('a guess stays a guess when another phone takes over',()=>{
+  const near=(a,b)=>['x','y','z','yaw'].every(k=>Math.abs(a[k]-b[k])<.01)
+  // What the new host says about itself, for a phone that is sure of its
+  // place or not. The coordinates of the new host turn around those of the old.
+  const run=(own,heir)=>{
+    const g=player(),h=player(),old={x:.4,y:0,z:-1.1,yaw:.7}
+    const extra={missing:[],rtt:()=>0,age:()=>0,slots:[0],host:false,send:()=>true}
+    g.room={...extra};h.room={...extra}
+    for(const p of [g,h])p.hostFrame=7
+    if(own)g.guess=frame;else g.fixed=frame
+    if(heir)h.guess=old;else h.fixed=old
+    h.rebase(9)
+    g.receive(0,Int16Array.from(h.bridge(h.line)))
+    assert.equal(g.hostFrame,9)
+    // Either way the game goes on where it was.
+    const p=project(inverse(old),frame)
+    assert.ok(near(g.transform,{...p,yaw:angle(frame.yaw-old.yaw)}),JSON.stringify(g.transform))
+    return !!g.alignment.frame
+  }
+  assert.ok(run(false,false))
+  assert.ok(!run(true,false))
+  assert.ok(!run(false,true))
 })

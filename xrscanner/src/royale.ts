@@ -1,5 +1,6 @@
 import * as T from 'three'
 import type {Arena,Racer} from './arena.ts'
+import {Ground} from './ground.ts'
 import {blocks,crate,guns,weapon} from './pieces.ts'
 import type {Site} from './site.ts'
 import {Label} from './status.ts'
@@ -11,7 +12,7 @@ const seats=[0,1,2,3],prizes=[5,3,1,0]
 export const knife=5,full=100
 // Armor from the start, so the first shots don't decide it.
 const padding=50
-const showing=4.5
+const showing=3
 // How fast a parachute sinks, and how high the plane flies.
 export const sink=.42,altitude=1.22
 // What a hit takes from a hundred. Guns that hit at once by index, what
@@ -188,6 +189,8 @@ export class Royale {
   }
   reset(total=1){
     this.no=1
+    this.spots=[]
+    this.failed=0
     this.total=total
     this.notice=''
     this.clock=this.nextTry=0
@@ -200,6 +203,8 @@ export class Royale {
     this.until=this.playing=this.out=this.aboard=this.gliding=this.phase=this.began=0
     this.places.fill(0);this.hp.fill(full);this.armor.fill(padding);this.struck.fill(0)
     this.kits=seats.map(empty)
+    if(this.spots.length)this.former=this.spots
+    else this.former=[]
     this.spots=[]
     this.looked=0
     for(const l of this.loot)l.o.visible=false
@@ -274,7 +279,23 @@ export class Royale {
   private looked=0
   private span=farthest
   private origin=new T.Vector3()
+  // Where the last round was, and how often nothing was found since.
+  private former:T.Vector3[]=[]
+  private failed=0
+  // Around the players or around where the most room is, by turns. Before
+  // anybody has to wait, the last round's place is good enough.
   private survey(base:T.Vector3,site:Site){
+    const {map}=site,reach=map instanceof Ground?map.reach:undefined
+    if(this.failed%2 && reach?.ready && reach.size>1)base=reach.heart
+    const need=this.look(base,site)
+    if(!need){this.failed=0;return}
+    if(this.looked)return need
+    if(++this.failed<2 || this.former.length<6)return need
+    const good=this.former.filter(p=>site.open(p))
+    this.settle(good.length<6?this.former:good,this.center.y)
+    this.failed=0
+  }
+  private look(base:T.Vector3,site:Site){
     if(!this.looked){
       const floor=site.floor(base.x,base.y,base.z,.15,1.2)
       if(!floor)return 'Walk around · Mapping the drop zone'
@@ -295,10 +316,13 @@ export class Royale {
       this.span=this.span>1?.6*this.span:farthest
       return 'Walk around · Mapping the drop zone'
     }
+    this.settle(seen,o.y)
+  }
+  private settle(seen:T.Vector3[],y:number){
     // The middle of what is known, and a circle around most of it.
     const c=seen.reduce((s,p)=>s.add(p),new T.Vector3()).divideScalar(seen.length)
     const far=seen.map(p=>Math.hypot(p.x-c.x,p.z-c.z)).sort((a,b)=>a-b)
-    this.center.set(c.x,o.y,c.z)
+    this.center.set(c.x,y,c.z)
     this.size=Math.max(.7,far[Math.floor(far.length*.95)]+.15)
     this.spots=seen.filter(p=>Math.hypot(p.x-c.x,p.z-c.z)<this.size)
   }

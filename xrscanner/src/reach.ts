@@ -72,14 +72,18 @@ export class Reach {
     this.ending=undefined
     this.ready=this.penned=this.apart=false
     this.levels.fill(NaN)
+    this.margins.fill(0)
     this.edges=[]
   }
   private index(x:number,z:number,x0=this.x0,z0=this.z0){
     const u=Math.floor((x-x0)/pitch),v=Math.floor((z-z0)/pitch)
     return u<0 || v<0 || u>=n || v>=n?-1:v*n+u
   }
+  // From the middle of the ride to its nose.
+  private length=0
   // ray is where the phone looks. dt in seconds.
   update(dt:number,map:Ground,ray:Ray,ride:Vector3|undefined,kind:Ride){
+    this.length=rides[kind].radius+rides[kind].offset
     if(this.at<0){
       if((this.rest-=dt)>0)return
       this.begin(map,ray,ride)
@@ -122,6 +126,9 @@ export class Reach {
       const y=map.height(o.x+s*x,o.z+s*z,o.y-2.3,o.y-up)
       if(y!==undefined)this.seeds.push(new Vector3(o.x+s*x,y,o.z+s*z))
     }
+    // Nothing known in front of the player: where the most room was before is
+    // still a place to go, while a ride hangs below the helicopter as well.
+    if(!this.seeds.length && this.ready && this.size>.5)this.seeds.push(this.heart.clone())
     if(ride)this.seeds.push(ride.clone())
     this.own=ride?this.seeds.length:0
     this.at=this.head=this.tail=0
@@ -131,7 +138,8 @@ export class Reach {
       const k=++this.at,p=this.seeds[k-1],i=this.index(p.x,p.z,this.u0,this.v0)
       this.sizes[k]=0
       if(i<0)continue
-      if(this.label[i]){this.sizes[k]=-this.label[i];continue}
+      // The floor above it is another place. Down from a table one gets.
+      if(this.label[i]){if(this.next[i]-p.y<.3)this.sizes[k]=-this.label[i];continue}
       // The walls of others are drawn with a broad brush, so a ride next to
       // one can be in it. It belongs to the floor beside it.
       if(map.friends?.wall(p.x,p.z)){
@@ -207,7 +215,11 @@ export class Reach {
       ;[this.bent,this.backBent]=[this.backBent,this.bent]
       this.from=this.starts[best]
       if(this.top>=0)this.heart.copy(this.top3)
-    }else this.levels.fill(NaN)
+    }else{
+      // Both, or a lift would pick a spot without a height.
+      this.levels.fill(NaN)
+      this.margins.fill(0)
+    }
     this.edges=edges
     this.at=-1
     this.rest=this.ready?.7:.15
@@ -274,6 +286,11 @@ export class Reach {
       if(i>=0 && Math.abs(this.levels[i]-p.y)<rise)return true
     }
     return false
+  }
+  // Whether a ride fits there with its nose toward the wall and can turn.
+  roomy(p:Point){
+    const i=this.index(p.x,p.z)
+    return !this.ready || i>=0 && this.margins[i]*pitch>=this.length && Math.abs(this.levels[i]-p.y)<.15
   }
   // The same for something to put there, which may be on furniture that
   // stands at the edge of the floor.

@@ -2,6 +2,11 @@
 
 Defaults picked while working without asking. Newest first. Change any of them.
 
+- **No perfect place** (2026-12-23): the castle, the rally track and the pitch look around the room once and then take the best place there is, also on rough ground or with a gate that leads nowhere. A castle always has at least two gates one can use.
+- **Hollows in the scan**: spots more than 8 cm below the floor with floor around them (within 45 cm, on five sides of eight or more, and not leading down on any) are filled. Steps down, stairs and lower parts of a room stay as they are. A real hole in the floor that small would get filled as well.
+- **Nobody waits long** (2026-12-23): results stay for 2 s (3 s in Last one standing), a round starts 1.8 s after everybody is in place. The vote inside Party mix closes after 8 s or 0.7 s after the last vote, and so does the one on the next game, counted from the first vote.
+- **Obstacle rally**: 15 s to build instead of 30. After the first ride is home the others get 8 s, or 2 s when only bots are still out.
+- **A guess stays a guess**: a phone that only assumes where it stands says so when it takes over the counting, and the others then look for their places again while they play on.
 - **Someone leaves or drops out** (2026-12-23): in games against each other a bot takes the seat after 2.5 s, with the same points and team. In games everyone plays together nobody replaces them. Until the bot comes the ride hangs in the air and can't be hit.
 - **Coming back**: the seat is yours again, with whatever points the bot made or lost meanwhile. Someone new who gets that seat also takes over its points.
 - **Player numbers and colors** stay with the people, also when another phone takes over the counting. A newcomer gets the number of the seat.
@@ -10,16 +15,18 @@ Defaults picked while working without asking. Newest first. Change any of them.
 - **Lost connection**: noticed after 4 s without a sign of life. Another phone takes over after about 8.5 s in all. Until then you keep driving, and the others stand where you last saw them.
 - **Menus**: opening a menu never pauses the others any more. It only pauses when you are alone.
 - **Votes**: anyone can call one, also in the middle of a round. The result ends that round.
-- **Pauses between rounds**: results stay for about 3 s (4.5 s in Last one standing), so more of the time is play.
-- **Tower defense**: when nobody can afford anything the next wave comes after 3.5 s instead of 13.
+- **Tower defense**: when nobody can afford anything the next wave comes after 3.5 s. Otherwise there are 14 s before the first wave and 9 s between waves, and calling one early still pays.
 - **Tables**: a ride can roll off one but not back up, so games are laid out on the floor and rides start there.
+- **Back into Rumble**: hitting anyone with a bomb brings whoever is out back in, once a bout, bots as well. They keep one catch at the edge and can't be hurt for 1.8 s. With no person left in the ring a bout ends after 12 s, or 4 s once everybody has used the way back.
+- **Only bots left in a party game**: over after 4 s.
+- **Rescue**: aiming at the ride itself or within 30 cm of it counts as no wish, so it goes to a good spot near you. The ride also has to be able to turn around where it comes down.
 - **Rumble**: 12 arenas in random order, five bouts, four hits knock out, three catches at the edge. The robot is the only ride.
-- **Ready** comes by itself after 2.5 s with the ride in place and no menu open.
+- **Ready** comes by itself after 1 s with the ride in place and no menu open.
 - **Starting a game**: anyone can while none is on. During a game it takes a vote. Bots can be added and removed by anyone at any time. Sending someone away is up to the phone that counts.
 - **Party mix**: seven games. Last spot gives two tries, Red light takes 2 gold for moving on red, with a 0.7 s warning and 0.45 s of grace.
 - **Last one standing**: the flight takes 5.5 to 13 s depending on the room and ends once everybody has jumped. Bots jump soon after the last person. With only bots left, damage counts 2.5 times, so the round ends within seconds.
 - **Zombie survival**: the first enemy waits for a moment (1.2 s, a car 2.5 s). When a car hits you, the others nearby back off so you can turn around.
-- **Knockdowns**: down for 1.3 s, then back to base 1.6 times as fast as usual. More of the round is play.
+- **Knockdowns**: down for 1 s, then back to base 1.6 times as fast as usual. Back in the game at the base, or wherever one is 4.5 s after the knockdown.
 - **Tower defence**: a tower at the top level can be powered up for bricks, twice as fast for 15 s, so there is something to buy in the late waves. When a kind of tower runs out, Build moves on to the next kind.
 - **Stars** next to a name are games won since the room opened. They follow the player when another phone takes over, survive a reload of the counting phone, and a new player starts without any.
 - **Stunt show**: ramps go where the free run-up is longest, also toward the middle of the floor, and move on after 14 s instead of 25 where it is short. Gold bricks lie along the line, are worth the multiplier each, and come back after 7 s.
@@ -28,7 +35,23 @@ Defaults picked while working without asking. Newest first. Change any of them.
 - **Game log**: kept on the phone (about 20 minutes, under 200 kB), saved only with the button, never sent.
 - **Walls**: rides with wheels turn along a wall and along the edge of the scan by themselves at 3.4 rad/s unless they hit it within 20 degrees of head-on, in reverse as well. Steering away from a wall moves the tail off it. It is always on, so it is the same for everyone.
 - **Suspension**: rides, bots, zombies and bugs swallow bumps of the scan and are at the new height after about 0.07 s. Ramps and steps are followed as closely as before.
+- **Finding each other by sight**: about 4 small pictures a second while a phone looks for its place, then one every 3 s. Only codes of single spots go to the others in the room, no pictures. All pictures of the last 12 s count together. A likely place is used right away, but others only rely on it once it is certain. A guest that hasn't found any place after 1.2 s starts to play from a guess.
+- **When a phone loses track of itself** (a hand over the camera, or its coordinates jump) the game goes on from the best guess by depth. For up to 4 s it then compares camera pictures with what it remembers of the room, and glides to the right place. For the first 1.5 s nothing is added to the scan. Alone, one small picture every 3 s keeps that memory fresh. They never leave the phone.
+- **On a staircase** phones don't find each other by themselves yet: blank floors, speckled stone and glass look alike everywhere. The game goes on from a guess, and marking two spots by hand lines everybody up.
+- **Finding each other by shape**, where the camera can't be used or for the first guess: a phone takes the place that fits best once it beats all others by a clear margin, or twice in a row by half of that. It looks again every 6 s at first and every 20 s later. In a room that looks the same from two sides it can still be wrong for a while. Marking two spots by hand always wins.
 - **Built on top of someone**: when a turret or a wall goes up right where a ride stands, the ride slides out at 1 m/s to the closest spot with room, within 0.6 m. Bots as well.
 - **Uneven scans**: how level the floor has to be for the castle depends on how noisy the scan is, up to 7.5 cm. Before it was 3.5 cm for everyone.
 - **Bumpers in the Obstacle rally** can only go where there is a way past them.
 - **Edge of the scan**: one direction is worked out for the edge, and only movement toward it is held back. The robot and the tank keep moving along it at the speed the stick asks for.
+- **Where rings and pickups go**: on ground the ride can get to, at least as far from its edge as from the middle of the ride to its nose (17 cm for the crawler). A ring nobody gets closer to moves on after 5 s (before: 8 s).
+- **Robots hop onto low ledges** by themselves after pushing against one for 0.2 s, up to 18 cm, twice the height of a step. Not in arenas with a measured shape (party games, Rumble), where a hop would throw someone off. A jump from a standstill goes where the stick points.
+- **Sunk into the floor**: when the scan shows floor right through the body of a ride, under nearly all of it for about 0.2 s, the ride comes up onto it.
+- **The helicopter** doesn't put anyone down again near one of the last six places where they got stuck.
+- **No room for zombies, bots or pickups** around the players five times in a row (bots: three), like on a narrow stair: they come where the most room is, or anywhere with a way there at least 50 cm from the players.
+- **Last one standing** plays its next round where the last one was if it finds no better drop zone within two tries.
+- **Party mix without room**: it looks around the players, where the most room is and where the others are. After a second it takes a stage of 64 cm instead of 76 cm, after 1.5 s another game, and after about 3 s the tower, which hangs in the air and brings a floor of its own.
+- **Everyone puts the others on their own floor**: two scans of one room differ by up to 20 cm in height at the same place. Rides, zombies, rings, flags and pickups are shown on the floor of the phone that shows them, and the host counts guests as standing on its floor. In the air and where nothing is scanned the last difference holds. Not on pieces of the game (towers, arenas), which are the same for all.
+- **Fair places**: with others in the room, rings and pickups go where every side knows the floor all around (30 cm), and pitches where everybody has floor at both ends. Only when alone do rings lead toward the edge of the scan. Without such a place it takes the next best one at once, a pitch after about a second.
+- **Lent floor**: where a phone has no floor of its own within 3 m, its ride drives on what the others have scanned, from the rough map they share (10 cm cells). Heights are matched where both know the floor. One's own scan always wins, walls are not lent (the ride still stops there), and lent floor is never passed on or used to find out where the phone is. Only once the phone is sure of its place. When another phone takes over the game it stays for 12 s, until the new host has sent its map.
+- **Tower defence and Tanks** take the roomiest place after half a second without a spot next to the host.
+- **The castle** rises where the others have floor as well, if there is such a place.

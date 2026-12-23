@@ -135,7 +135,30 @@ export async function main(){
     h.click('closeRides')
     g=await create(.65,key)
     await wait(()=>h.net.party.length===1 && g.net.models.get(0)?.root.visible,'Free roam')
+    // It plays from a guess at first.
+    await wait(()=>g.net.alignment.frame && !g.net.guess,'Alignment')
+    await wait(()=>h.net.party[0]?.position.distanceTo(new Vector3())<.05,'Glide over')
     if(h.net.party[0].position.distanceTo(new Vector3())>.05)throw Error('Misaligned')
+    // Pictures go through the real worker and over the real connection: both
+    // look at the same made-up wall from different places.
+    const glance=(p,x)=>{
+      const shot=simulate([x,1.4,1],[x,.6,-1.2],[[-3,-.1,-1.3,3,3,-1.2],[-3,-.1,-3,3,0,3]],performance.now(),160,120,0),w=384,h=288,pixels=new Uint8Array(w*h*4)
+      const back=new Matrix4().fromArray(shot.pose),P=shot.projection,v=new Vector3(),eye=new Vector3(x,1.4,1)
+      for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+        v.set((2*(i+.5)/w-1)/P[0],(1-2*(j+.5)/h)/P[5],-1).transformDirection(back)
+        // Tiles of 6 cm in random grays.
+        const t=Math.min(v.z<0?(-1.2-eye.z)/v.z:Infinity,v.y<0?-eye.y/v.y:Infinity),a=Math.floor((eye.x+t*v.x)/.06),b=Math.floor((eye.y+t*v.y)/.06),c=Math.floor((eye.z+t*v.z)/.06)
+        const s=Math.sin(a*127.1+b*311.7+c*74.7)*43758.5453,k=(j*w+i)*4
+        pixels[k]=pixels[k+1]=pixels[k+2]=255*(s-Math.floor(s))
+      }
+      // This phone's own coordinates.
+      shot.pose[12]-=p===g?.65:0
+      p.net.see({pixels,w,h},shot)
+    }
+    glance(h,0)
+    await wait(()=>h.net.sight.own>60,'The worker sees')
+    glance(g,.3)
+    await wait(()=>g.net.sight.sure>0,'Found by sight')
     h.mark()
     await wait(()=>!g.get('alignRoom').hidden,'Reference pair')
     g.mark()

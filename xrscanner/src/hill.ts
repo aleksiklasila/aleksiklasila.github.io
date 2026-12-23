@@ -51,6 +51,7 @@ export class Hill {
   notice=''
   private time=[0,0,0,0]
   private tries=0
+  private best?:{c:T.Vector3,half:number,yaw:number,off:number}
   private last=''
   private lastFor=0
   private old?:T.Vector3
@@ -65,7 +66,7 @@ export class Hill {
   reset(){
     this.half=this.inside=this.rose=this.moves=this.tries=this.lastFor=0
     this.notice=this.last=''
-    this.old=undefined
+    this.old=this.best=undefined
     this.time.fill(0)
     this.castle.visible=false
   }
@@ -125,27 +126,36 @@ export class Hill {
     return this.world(gu*d,gv*d,out)
   }
   // Level ground with a way around it, away from whatever should stay clear.
+  // A real room often has no such place. off tells what is wrong with this
+  // one, as long as one can still play there: floor inside, and two gates that
+  // lead somewhere.
   private find(base:T.Vector3,site:Site,busy:T.Vector3[]){
     const k=this.tries++,half=sizes[Math.floor(k/spots)%sizes.length],i=k%spots,a=i*2.4,d=1.5*Math.sqrt(i/spots)
     const c=site.floor(base.x+d*Math.sin(a),base.y,base.z+d*Math.cos(a),.15,.25)
     const flat=(p:T.Vector3)=>c?Math.hypot(p.x-c.x,p.z-c.z):0
-    if(!c || !site.open(c) || k<2*spots*sizes.length && site.far(c) || busy.some(p=>flat(p)<half*1.42+.2) || this.old && flat(this.old)<half)return
+    if(!c || !site.open(c) || k<spots*sizes.length && site.far(c) || busy.some(p=>flat(p)<half*1.42+.2) || this.old && flat(this.old)<half)return
     const yaw=k*1.1,reach=half*1.42,seen=[c.y]
+    let off=0,holes=0,gates=0
     for(let j=0;j<12;j++){
       const b=yaw+j*Math.PI/6,x=Math.sin(b),z=Math.cos(b)
-      for(const r of [half*.6,j%3?half:reach]){
-        const q=site.floor(c.x+r*x,c.y,c.z+r*z,.15,.15)
-        if(!q)return
-        seen.push(q.y)
-      }
-      if(site.free(c,b,reach+.12,.1)<half+.14)return
+      const [q,o]=[half*.6,j%3?half:reach].map(r=>site.floor(c.x+r*x,c.y,c.z+r*z,.15,.15)),free=site.free(c,b,reach+.12,.1)>=half+.14
+      if(q)seen.push(q.y);else holes++
+      if(o)seen.push(o.y);else off++
+      for(const p of [q,o])if(p && !site.shared(p))off+=2
+      if(!free)off++
+      if(!(j%3) && q && o && free)gates++
     }
+    // Less will do with every time around.
+    const again=Math.floor(k/(spots*sizes.length))
+    if(holes>2+2*again || gates<(again?1:2))return
+    off+=2*holes
     // It stands at the usual height, whatever the noise says in the middle.
     seen.sort((a,b)=>a-b)
     c.y=seen[seen.length>>1]
-    const most=site.level(.035)
-    if(c.y-seen[0]>most || seen[seen.length-1]-c.y>most)return
-    return {c,half,yaw}
+    const most=site.level(.035),uneven=Math.max(c.y-seen[0],seen[seen.length-1]-c.y)/most
+    if(uneven>2.5+2*again)return
+    if(uneven>1)off+=4*uneven
+    return {c,half,yaw,off}
   }
   // Returns what is missing before the game can begin.
   update(now:number,dt:number,arena:Arena,base:T.Vector3,site:Site,camps:T.Vector3[],stay:number):string|undefined{
@@ -153,7 +163,10 @@ export class Hill {
       const busy=[...camps,...arena.players.map(p=>p.position)]
       for(let n=site.quick?3:1;n--;){
         // Players run around. Rather in their midst than nowhere.
-        const at=this.find(base,site,this.tries<2*spots*sizes.length?busy:camps)
+        const found=this.find(base,site,this.tries<spots*sizes.length?busy:camps),round=this.tries%(spots*sizes.length)===0
+        if(found && found.off<(this.best?.off??Infinity))this.best=found
+        // Nobody waits for a perfect place. Once around, the best one it is.
+        const at=found?.off===0?found:round?this.best:undefined
         if(!at)continue
         const o=this.castle
         o.position.copy(at.c)
@@ -163,11 +176,12 @@ export class Hill {
         this.rose=now
         this.moves=now+rising+stay
         this.tries=0
+        this.best=undefined
         this.inside=0
         this.notice=this.old?'The castle rises somewhere else':''
         return
       }
-      if(this.old && this.tries>2*spots*sizes.length)this.old=undefined
+      if(this.old && this.tries>=spots*sizes.length)this.old=undefined
       return 'Walk around · The castle needs open floor'
     }
     this.inside=0

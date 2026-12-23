@@ -21,18 +21,18 @@ test('the majority decides, ties and surprises are drawn, and games that were on
   assert.ok(!b.open)
   // Time runs out with one vote missing, and someone who left doesn't count.
   b.deal(all,pick);b.vote(0,3,0);b.vote(1,0,0)
-  assert.equal(b.update(14,[0,2]),undefined)
+  assert.equal(b.update(7,[0,2]),undefined)
   assert.equal(b.votes[1],0)
-  const got=b.update(15.1,[0,2])
+  const got=b.update(8.1,[0,2])
   assert.ok(all.includes(got) && !b.options.includes(got),'something that was not on offer')
   const seen=new Set()
-  for(let i=0,last=0;i<6;i++){b.deal(all,last);last=b.options[0];assert.ok(!seen.has(last) || i>3);seen.add(last)}
+  for(let i=0,last=0;i<6;i++){b.deal(all,last);last=b.options[0];assert.ok(!seen.has(last) || i>2);seen.add(last)}
   // The wire.
   const g=new Ballot()
   b.deal(all,1,true);b.vote(2,1,50);b.wins[1]=2
   const w=Int16Array.from(b.words(52))
   assert.ok(g.read(w,9,modes.length) && g.called)
-  assert.deepEqual([g.options,g.votes,g.wins,Math.round(g.until)],[b.options,b.votes,b.wins,22])
+  assert.deepEqual([g.options,g.votes,g.wins,Math.round(g.until)],[b.options,b.votes,b.wins,15])
   for(const [i,v] of [[2,99],[6,5],[0,9],[10,-1]]){const x=w.slice();x[i]=v;assert.ok(!g.read(x,9,modes.length))}
 })
 

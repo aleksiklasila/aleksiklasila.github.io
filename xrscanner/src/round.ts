@@ -119,6 +119,7 @@ export function surface(map:World,cell:number,x:number,y:number,z:number,up:numb
 // Try a ring of separated directions, then a smaller radius for small scans.
 // Require measured ground on the approach and reject walls across the route.
 export function spawn(from:T.Vector3,map:World,cell:number,far:boolean,occupied:T.Object3D[],trail?:T.Vector3[],ground=false){
+  const reach=map instanceof Ground?map.reach:undefined,friends=map instanceof Ground && map.friends?.size?map.friends:undefined
   const start=Math.random()*Math.PI*2
   let best:T.Vector3|undefined,score=-Infinity
   for(let i=0;i<(trail?28:12);i++){
@@ -127,10 +128,12 @@ export function spawn(from:T.Vector3,map:World,cell:number,far:boolean,occupied:
     const radius=ring*(.94+Math.random()*.32)
     const x=Math.sin(angle)*radius,z=Math.cos(angle)*radius
     const p=surface(map,cell,from.x+x,from.y,from.z+z,.17,.22)
-    if(!p || map instanceof Ground && map.reach && !(ground?map.reach.near(p,.1,.15):map.reach.holds(p)) || occupied.some(o=>o.visible && o.position.distanceToSquared(p)<.29**2))continue
+    if(!p || reach && !(ground?reach.near(p,.1,.15):reach.holds(p)) || occupied.some(o=>o.visible && o.position.distanceToSquared(p)<.29**2))continue
     // Keep checkpoints on measured ground, but favor routes away from
     // the whole trail, especially the last few turns. Prefer a scan edge
-    // on a tie, so following the ring brings new ground into view.
+    // on a tie, so following the ring brings new ground into view. Not with
+    // others around: it would be the edge of one phone only, which has to slow
+    // down there.
     let value=0
     if(trail){
       let nearest=Infinity,recent=Infinity
@@ -141,7 +144,7 @@ export function spawn(from:T.Vector3,map:World,cell:number,far:boolean,occupied:
       }
       value=Math.sqrt(nearest)+.45*Math.sqrt(recent)+.18*radius
       if(value+.22<=score)continue
-      if(!surface(map,cell,p.x+.32*x/radius,p.y,p.z+.32*z/radius,.17,.22))value+=.22
+      if(!surface(map,cell,p.x+.32*x/radius,p.y,p.z+.32*z/radius,.17,.22))value+=friends?-.22:.22
       if(value<=score)continue
     }
     if(!surface(map,cell,from.x+x*.5,from.y,from.z+z*.5,.17,.22))continue
@@ -149,17 +152,42 @@ export function spawn(from:T.Vector3,map:World,cell:number,far:boolean,occupied:
     path.origin.y+=.16
     path.direction.set(x,p.y-from.y,z).normalize()
     if(terrain(path,map,cell,from.distanceTo(p),0) || map instanceof Ground && map.friends && map.friends.free(path.origin,x/radius,z/radius,radius)<radius)continue
-    // Where only a long detour leads, just if there is nothing else.
-    if(map instanceof Ground && map.reach?.roundabout(p)){
-      if(!trail){best??=p;continue}
-      value-=2
-      if(value<=score)continue
+    // Where only a long detour leads, up on furniture that nothing on wheels
+    // climbs, wedged in a corner, or where none of the others has looked yet,
+    // just if there is nothing else. Each of them counts, or a place that is
+    // bad for one phone would do as well as one that is bad for none.
+    const bad=reach?Number(reach.roundabout(p))+Number(!reach.roomy(p))+Number(!!friends && friends.floor(p.x,p.z,p.y-.2,p.y+.2)===undefined):0
+    let open=true
+    value-=2*bad
+    if(friends && map instanceof Ground){
+      // Fair to all: known all around by the one who knows it least. A ride
+      // slows down next to what its phone hasn't seen.
+      let mine=0,theirs=0
+      for(let k=0;k<8;k++){
+        const u=p.x+.3*Math.sin(k*Math.PI/4),v=p.z+.3*Math.cos(k*Math.PI/4)
+        const c=map.own(u,v)
+        if(c && (Math.abs(c[0]-p.y)<.2 || Math.abs(c[1]-p.y)<.2))mine++
+        if(friends.floor(u,v,p.y-.2,p.y+.2)!==undefined)theirs++
+      }
+      const both=Math.min(mine,theirs)
+      value-=.2*(8-both)+(both<7?2:0)
+      open=both>6
     }
-    if(!trail)return p
+    if(!trail && !bad && open)return p
+    if(value<=score)continue
     best=p
     score=value
   }
   return best
+}
+
+// For when there is no such spot around the players, like on a narrow stair:
+// where the most room is, or any place that has a way there.
+export function anywhere(from:T.Vector3,map:World,cell:number,far:boolean,occupied:T.Object3D[],trail?:T.Vector3[],ground=false){
+  const reach=map instanceof Ground?map.reach:undefined
+  if(!reach?.ready)return
+  return spawn(reach.heart,map,cell,far,occupied,trail,ground)??
+    reach.pick(from,{least:.5,ideal:far?1.1:.7,open:2,avoid:occupied.filter(o=>o.visible).map(o=>o.position)})
 }
 
 // The round owns only game pieces and the game clock. The scan is read-only.
@@ -202,7 +230,7 @@ export class Round {
   // The track in use, if this is a race with obstacles.
   get course(){return this.mode==='rally' || this.mode==='party' && this.party.racing?this.rally:undefined}
   // Everyone stands at the start and waits for the lights.
-  get lineup():((id:number)=>{at:T.Vector3,yaw:number})|undefined{
+  get lineup():((id:number)=>{at:T.Vector3,yaw:number}|undefined)|undefined{
     // In a race whoever has the fewest points starts in front, unless the
     // rules leave it to chance. A new track decides between equals, in the
     // same way on every phone.
@@ -213,7 +241,7 @@ export class Round {
     }
     return this.mode==='rally' && this.rally.stage==='ready'?id=>this.rally.grid(place(id)):
       this.mode==='party' && this.party.stage==='ready'?id=>this.party.grid(this.party.racing?place(id):id):
-      this.mode==='brawl' && this.brawl.stage==='ready'?id=>this.brawl.grid(id):undefined
+      this.mode==='brawl'?this.brawl.stage==='ready'?id=>this.brawl.grid(id):this.brawl.live?id=>this.brawl.enters(id,this.elapsed)?this.brawl.entry(id,this.elapsed):undefined:undefined:undefined
   }
   // Hits a tank still takes.
   armor=[plating,plating,plating,plating]
@@ -599,9 +627,30 @@ export class Round {
     }
     this.animate()
   }
+  // What lies or walks on the floor. A guest shows it on its own, which has
+  // other bumps than the one of the host.
+  private grounded=new Set<T.Object3D>()
+  private fits=new WeakMap<T.Object3D,{y:number,lift:number}>()
+  private fit(dt:number,floor:(p:T.Vector3)=>number|undefined){
+    if(!this.grounded.size)for(const o of [...this.walkers,...this.cars,this.target,this.medkit,this.supplies,...this.field.bases,...this.field.goals,...this.field.flags])this.grounded.add(o)
+    for(const o of this.grounded){
+      if(!o.visible)continue
+      const moves=this.guestTargets.has(o),i=this.field.flags.indexOf(o as never)
+      let f=this.fits.get(o)
+      // A fresh packet has put it back to where the host has it.
+      const y=moves || !f || o.position.y!==f.y+f.lift?o.position.y:f.y
+      if(i>=0 && this.field.owners[i]>=0)continue
+      o.position.y=y
+      const to=floor(o.position)
+      if(!f || Math.abs(f.y-y)>.4)this.fits.set(o,f={y,lift:to??0})
+      f.y=y
+      f.lift+=((to??f.lift)-f.lift)*(1-Math.exp(-dt*10))
+      o.position.y=y+f.lift
+    }
+  }
   // Smooth only moving pieces. Large corrections, respawns and score
   // changes apply immediately and the host always uses measured positions.
-  renderGuest(dt:number){
+  renderGuest(dt:number,floor?:(p:T.Vector3)=>number|undefined){
     // Carry on along their way for as long as the packet took.
     if(!this.held)this.lag+=dt
     this.framed=dt
@@ -609,6 +658,7 @@ export class Round {
       if(yaw!==undefined){const turn=yaw-o.rotation.y;o.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-dt*16))}
       o.position.copy(at).addScaledVector(v,Math.min(.2,this.lag)).add(settle(off,dt,26))
     }
+    if(floor)this.fit(dt,floor)
     if(this.started && !this.held && !this.finished && !this.field.waiting)this.elapsed+=dt
     this.animate()
   }
@@ -743,7 +793,7 @@ export class Round {
   private cover(base:T.Vector3,map:World,cell:number){
     const taken:T.Object3D[]=[]
     for(let i=0;i<6;i++){
-      const p=spawn(base,map,cell,i%2===0,taken)
+      const p=spawn(base,map,cell,i%2===0,taken)??anywhere(base,map,cell,i%2===0,taken)
       if(!p)continue
       const mark=new T.Object3D()
       mark.position.copy(p)
@@ -832,7 +882,7 @@ export class Round {
   scouting=''
   private scout(map:World,players:number){
     const reach=map instanceof Ground?map.reach:undefined,{radius,offset}=rides[this.ride]
-    if(!reach || this.started || this.activeMs>6000)return ''
+    if(!reach || this.started || this.activeMs>2700)return ''
     // Every ride needs a few lengths of its own.
     const want=Math.max(1,players*(6*(radius+offset))**2)
     if(reach.ready && reach.size>=want)return ''
@@ -1079,7 +1129,8 @@ export class Round {
       const reach=map instanceof Ground?map.reach:undefined
       if(party.length && reach?.ready && reach.size>1 && base.y>reach.heart.y+.25)base=reach.heart
       const last=this.trail.at(-1)
-      if(!last || base.distanceToSquared(last)>.32**2)this.trail.push(base.clone())
+      // With others around it isn't about where one of them has been.
+      if(!party.length && (!last || base.distanceToSquared(last)>.32**2))this.trail.push(base.clone())
       if(this.target.visible && this.drift.x+this.drift.z)this.target.position.copy(this.home).addScaledVector(this.drift,Math.sin((this.elapsed-this.driftFrom)*1.7))
       const winner=this.target.visible && !this.ferry.busy(this.target)?this.claim(this.target):undefined
       if(winner){
@@ -1110,7 +1161,7 @@ export class Round {
         const d=Math.min(...this.arena.players.map(p=>p.position.distanceTo(this.target.position)))
         if(time-this.placedAt<100 || d<this.closest-.1){this.closest=d;this.closerAt=time}
       }
-      if(this.target.visible && !this.ferry.busy(this.target) && (time-this.closerAt>8000 || time-this.placedAt>20000)){
+      if(this.target.visible && !this.ferry.busy(this.target) && (time-this.closerAt>5000 || time-this.placedAt>20000)){
         this.placedAt=this.closerAt=time
         this.closest=Infinity
         this.hop(base,map,cell)
@@ -1251,7 +1302,7 @@ export class Round {
     }
     if(this.mode==='brawl'){
       const y=this.brawl
-      if(y.ghost(id))this.bomb(id,action,aim,7)
+      if(y.ghost(id))this.bomb(id,action,aim,3)
       else if(action==='fire')y.punch(id,player,yaw,this.elapsed,this.arena)
       else if(action==='trap')y.grab(id,player,yaw,this.elapsed,this.arena)
       else if(action==='pass')y.wriggle(id)
@@ -1315,8 +1366,13 @@ export class Round {
       hits.push(next)
     }
   }
+  // How often in a row there was no spot around the players.
+  private cramped=0
   private place(o:T.Object3D,base:T.Vector3,map:World,cell:number,far:boolean){
-    const p=spawn(base,map,cell,far,[...this.enemies,this.medkit,this.supplies],o===this.target?this.trail:undefined)
+    const taken=[...this.enemies,this.medkit,this.supplies],trail=o===this.target?this.trail:undefined
+    let p=spawn(base,map,cell,far,taken,trail)
+    if(p)this.cramped=0
+    else if(++this.cramped>4)p=anywhere(base,map,cell,far,taken,trail)
     if(!p)return false
     o.position.copy(p)
     o.visible=true

@@ -15,7 +15,7 @@ const stages:Stage[]=['plan','build','ready','race','result','over']
 const seats=[0,1,2,3],prizes=[5,3,2,1]
 // Room to line up, and to get off the line.
 const pit=.4,room=.05,post=.27
-const planning=30,settle=2.8,late=12
+const planning=15,settle=1.8,late=8
 export type Spot={kind:number,at:T.Vector3,yaw:number,ok:boolean,why:string}
 
 function gate(color:number,post=color){
@@ -113,6 +113,7 @@ export class Rally {
   placed=false
   private closest=9
   private tight=false
+  private failed=0
   private closerAt=0
   get over(){return this.stage==='over'}
   // Before the race it is not too late for another track.
@@ -184,10 +185,13 @@ export class Rally {
     }
     const search=this.step===4?this.detour:nav
     if(!search.update(dt,site.map,()=>0))return this.step>1?'Laying out the track':need
-    const level=(p:Point,r:number)=>[[r,0],[-r,0],[0,r],[0,-r],[.7*r,.7*r],[-.7*r,.7*r],[.7*r,-.7*r],[-.7*r,-.7*r]].every(([x,z])=>{
+    // The more often it didn't work out, the less it takes. A short track on
+    // rough ground is better than none.
+    const flat=site.level(room),spare=Math.min(3,this.failed>>1)
+    const level=(p:Point,r:number)=>[[r,0],[-r,0],[0,r],[0,-r],[.7*r,.7*r],[-.7*r,.7*r],[.7*r,-.7*r],[-.7*r,-.7*r]].filter(([x,z])=>{
       const q=site.floor(p.x+x,p.y,p.z+z,.12,.12)
-      return q && Math.abs(q.y-p.y)<room
-    })
+      return !q || Math.abs(q.y-p.y)>=flat
+    }).length<=spare
     const draw=(from:{at:T.Vector3,steps:number}[],r:number,like=(_:T.Vector3)=>true)=>{
       const list=[...from]
       for(let i=0;i<60 && list.length;i++){
@@ -206,7 +210,7 @@ export class Rally {
       // A small room needs all of it.
       if(near.length>120)spots=near
     }
-    const key=(p:Point)=>Math.round(p.x*10)+','+Math.round(p.z*10),again=()=>{this.tight=false;this.step=0;this.nextTry=now+.5;return need}
+    const key=(p:Point)=>Math.round(p.x*10)+','+Math.round(p.z*10),again=()=>{this.tight=false;this.step=0;this.failed++;this.nextTry=now+.1;return need}
     if(this.step===1){
       // Room for the whole grid if there is some.
       const p=draw(spots,.45)??draw(spots,.27)
@@ -224,6 +228,7 @@ export class Rally {
       // Best behind something real, so that the way leads around it.
       const p=long>1.25*direct?draw(fit,.2,p=>site.hidden(a,p) || site.hidden(p,b))??draw(fit,.2):undefined
       this.route=nav.route(this.start.position)
+      if(this.route.length<3)return again()
       if(!p){this.ready(site);return}
       this.via.position.copy(p)
       this.via.visible=true
@@ -238,7 +243,7 @@ export class Rally {
     }
     const far=Math.max(...spots.map(s=>s.steps))
     const away=spots.filter(s=>s.steps>.6*far),from=this.start.position
-    const p=far>=13?draw(away,.2,p=>site.hidden(from,p))??draw(away,.2):undefined
+    const p=far>=Math.max(6,13-this.failed)?draw(away,.2,p=>site.hidden(from,p))??draw(away,.2):undefined
     if(!p)return again()
     this.away=new Map(spots.map(s=>[key(s.at),s.steps]))
     this.finish.position.copy(p)
@@ -274,6 +279,7 @@ export class Rally {
     }
     this.fit()
     this.start.visible=this.finish.visible=this.placed=true
+    this.failed=0
     this.nav.rest=this.detour.rest=2.5
     this.away.clear()
   }
@@ -444,8 +450,10 @@ export class Rally {
       const left=racers.filter(p=>!this.places[p.id])
       const d=Math.min(18,...left.map(p=>this.goal(p.id).position.distanceTo(p.position)+(this.passed&(1<<p.id)?0:9)))
       if(now-this.began<.1 || d<this.closest-.12){this.closest=d;this.closerAt=now}
-      const hopeless=!this.places.some(Boolean) && now-this.closerAt>16
-      if(racers.every(p=>this.places[p.id]) || now>=this.until || hopeless){this.stage='result';this.until=now+(hopeless?2.5:3.2)}
+      const hopeless=!this.places.some(Boolean) && now-this.closerAt>12
+      // Once all the people are there, nobody wants to watch the bots.
+      if(left.length<racers.length && left.every(p=>arena.bots&(1<<p.id)))this.until=Math.min(this.until,now+2)
+      if(racers.every(p=>this.places[p.id]) || now>=this.until || hopeless){this.stage='result';this.until=now+2}
     }else if(this.stage==='result' && now>=this.until){
       if(this.heat>=this.heats)this.stage='over'
       else{

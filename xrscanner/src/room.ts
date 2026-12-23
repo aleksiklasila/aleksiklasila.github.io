@@ -4,12 +4,14 @@ import type {Frame} from './alignment.ts'
 const prefix='xr-play-'
 // Raise with any change to the packets. Phones on different versions get
 // told so instead of misreading each other.
-export const protocol=26
+export const protocol=29
 const hex=(n:number)=>Array.from(crypto.getRandomValues(new Uint8Array(n)),v=>v.toString(16).padStart(2,'0')).join('')
 export function invitation(hash:string){return /^#play=([0-9a-f]{24})$/.exec(hash)?.[1]}
 export function roomKey(){return hex(12)}
 const validKey=(key:unknown):key is string=>typeof key==='string' && /^[0-9a-f]{24}$/.test(key)
 
+// How this phone lay in other coordinates before, or its guess at that.
+export type Line={frame:number,f:Frame,guess?:boolean}
 // What a phone needs to return to its room after a reload, a crash or a
 // visit to another page. Session storage belongs to one tab.
 export type Saved={key:string,host:boolean,token:string,at:number,revision:number,seats:[number,string][],round?:number[],
@@ -18,7 +20,7 @@ export type Saved={key:string,host:boolean,token:string,at:number,revision:numbe
   // Whether it ever was in the room, and could carry it on.
   member?:boolean,
   // On taking over: how this phone was lined up with the host before.
-  line?:{frame:number,f:Frame},
+  line?:Line,
   // Left on purpose. Nothing offers to go back, but who does gets the same
   // seat and points.
   left?:boolean,gen?:number,faces?:number[],

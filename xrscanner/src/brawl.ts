@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {Ground} from './ground.ts'
 import type {Point} from './alignment.ts'
 import {arenas,deck,Scene} from './arenas.ts'
 import type {Arena as Fighters,Racer} from './arena.ts'
@@ -9,7 +10,9 @@ import type {Solid} from './solids.ts'
 export type Bout='setup'|'ready'|'play'|'result'|'over'
 const bouts:Bout[]=['setup','ready','play','result','over']
 const seats=[0,1,2,3],prizes=[5,3,2,1]
-const settle=3.2,showing=3.2,longest=80
+// How long whoever comes back hangs in the air.
+const falling=.5
+const settle=1.8,showing=2,longest=80
 // Alone the clock decides: seconds for 1, 3 and 5 points.
 const marks=[12,26,45]
 const catches=3,within=.36,tough=4
@@ -104,7 +107,7 @@ void main(){
     this.stage='setup'
     this.no=1
     this.total=total
-    this.until=this.began=this.playing=this.out=this.nextTry=this.waited=this.earned=0
+    this.until=this.began=this.playing=this.used=this.out=this.nextTry=this.waited=this.earned=0
     this.placed=false
     this.order=[]
     this.ground=undefined
@@ -120,6 +123,47 @@ void main(){
   get exact(){return this.placed && (this.stage==='ready' || this.stage==='play' || this.stage==='result')}
   has(id:number){return !!(this.playing&(1<<id))}
   fights(id:number){return this.has(id) && !(this.out&(1<<id))}
+  // Whoever is out and hits someone with a bomb drops back in, once a bout.
+  // Until entering is over they hang above their spot.
+  used=0
+  private watching=0
+  private entering=[0,0,0,0]
+  private door=[0,0,0,0]
+  private returned=-1
+  enters(id:number,now:number){return this.live && this.fights(id) && now<this.entering[id]}
+  private comeback(id:number,now:number){
+    if(!this.live || !this.ghost(id) || this.used&(1<<id))return
+    this.used|=1<<id
+    // Those who went out later move back one.
+    for(const i of seats)if(!this.fights(i) && i!==id && this.places[i]<this.places[id])this.places[i]++
+    this.places[id]=0
+    this.out&=~(1<<id)
+    // The spot with solid ground now and in a moment, farthest from trouble.
+    const here=this.now(now),{ahead}=this
+    let best=-Infinity
+    this.aheadAt=now
+    ahead.at(this.level,this.R,this.time(now)+1,this.seed)
+    for(let k=0;k<8;k++){
+      const {x,z}=this.entrance(k),top=ahead.top(x,z)
+      let n=(here.top(x,z)===undefined?-4:0)+(top===undefined?-4:top)
+      for(let i=0;i<ahead.threats;i++)n-=Math.max(0,.3-ahead.near(ahead.dangers[i],x,z))
+      if(n>best){best=n;this.door[id]=k}
+    }
+    this.entering[id]=now+falling
+    // A guest hears about it a moment later.
+    this.leap[id]=now+1.6
+    this.safe[id]=now+1.8
+    this.hurt[id]=0
+    this.saves[id]=1
+    this.holder[id]=-1
+    this.by[id]={id:-1,at:-9}
+    this.returned=id
+  }
+  private entrance(k:number){const a=k*Math.PI/4;return {x:.5*this.R*Math.sin(a),z:.5*this.R*Math.cos(a)}}
+  entry(id:number,now:number){
+    const {x,z}=this.entrance(this.door[id]),at=new T.Vector3(this.center.x+x,this.center.y+(this.now(now).top(x,z)??deck),this.center.z+z)
+    return {at,yaw:Math.atan2(x,z)}
+  }
   ghost(id:number){return this.has(id) && !this.fights(id) && this.placed && this.stage!=='ready'}
   carries(id:number){return this.holder.indexOf(id)}
   get left(){return seats.filter(i=>this.fights(i)).length}
@@ -161,16 +205,19 @@ void main(){
     this.level=this.order.pop()!
     this.seed=Math.floor(Math.random()*30000)
     this.playing=fighters.players.reduce((n,p)=>n|1<<p.id,0)
-    this.out=0
+    this.out=this.used=this.watching=0
+    this.entering.fill(0)
     this.places.fill(0);this.holder.fill(-1);this.hurt.fill(0);this.free.fill(0);this.safe.fill(0);this.leap.fill(0);this.limp.fill(false)
     this.nextJab.fill(0);this.nextGrab.fill(0);this.saves.fill(catches)
     for(const b of this.by){b.id=-1;b.at=-9}
   }
   // A clear spot for all of it. It need not be flat, only free.
+  private tries=0
   private place(base:T.Vector3,site:Site){
     if(this.clock<this.nextTry)return
-    this.nextTry=this.clock+.3
-    const from=this.ground??base,p=site.floor(from.x,from.y,from.z,.15,1.2)
+    this.nextTry=this.clock+.15
+    const {map}=site,reach=map instanceof Ground && map.reach?.ready && map.reach.size>.5?map.reach:undefined
+    const from=this.ground??(reach && this.tries++%2?reach.heart:base),p=site.floor(from.x,from.y,from.z,.15,1.2)
     if(!p){this.ground=undefined;return}
     let best:{p:T.Vector3,r:number}|undefined
     for(let i=0;i<20;i++){
@@ -182,7 +229,7 @@ void main(){
       if(best.r>.78)break
     }
     // Rather a small one, or one with a table leg in it, than none at all.
-    const least=this.waited>7?0:.46
+    const least=this.waited>2?0:.46
     if(!best || best.r<least){this.need='Needs a clear spot about a metre wide';this.ground=undefined;return}
     this.center.copy(best.p)
     this.R=Math.round(100*T.MathUtils.clamp(best.r-.1,.38,.58))/100
@@ -210,6 +257,14 @@ void main(){
     if(this.stage==='play'){
       this.fight(now,fighters)
       const first=seats.filter(i=>this.has(i)).length
+      // Nobody wants to watch the bots for long. A chance to get back in is
+      // worth a few more seconds.
+      const people=seats.filter(i=>this.has(i) && !(fighters.bots&(1<<i)))
+      if(!people.some(i=>this.fights(i)) && people.length){
+        const wait=people.some(i=>!(this.used&(1<<i)))?12:4
+        this.watching||=now
+        this.until=Math.min(this.until,Math.max(now,this.watching+wait))
+      }else if(this.watching){this.watching=0;this.until=this.began+longest}
       if(this.left<=(first>1?1:0) || now>=this.until)this.finish(now,fighters)
       return
     }
@@ -221,6 +276,7 @@ void main(){
   private fight(now:number,fighters:Fighters){
     const s=this.now(now),{players}=fighters,c=this.center,you=(i:number)=>fighters.practice && !i
     for(const i of seats)if(this.fights(i) && !players.some(p=>p.id===i)){this.places[i]=this.left;this.out|=1<<i;this.drop(i)}
+    if(this.returned>=0){this.notice=(you(this.returned)?'You are':fighters.name(this.returned)+' is')+' back in!';this.returned=-1}
     for(const p of players){
       if(!this.fights(p.id))continue
       const held=this.holder[p.id]
@@ -369,6 +425,7 @@ void main(){
     this.shove(id,d>.01?x/d:1,d>.01?z/d:0,1.5,1.6,now)
     this.safe[id]=now+.7
     this.by[id]={id:by,at:now-3}
+    this.comeback(by,now)
   }
   // For bots -----------------------------------------------------------------
   // Somewhere to be in a moment: on solid ground, clear of what comes, and
@@ -442,9 +499,9 @@ void main(){
     const {center:c}=this,three=(a:number[],plus=0)=>a.reduce((n,v,i)=>n|(v+plus&7)<<3*i,0)
     const cm=(v:number)=>Math.round(v*100)
     return [bouts.indexOf(this.stage)|this.no<<3|this.level<<7|Number(this.placed)<<12,this.seed,Math.round(Math.max(0,this.until-now)*10),cm(c.x),cm(c.y),cm(c.z),cm(this.R),
-      this.playing|this.out<<4,three(this.places),Math.round(T.MathUtils.clamp(now-this.began,-300,300)*100),three(this.holder,1),
+      this.playing|this.out<<4|this.used<<8|seats.reduce((n,i)=>n|Number(this.enters(i,now))<<i,0)<<12,three(this.places),Math.round(T.MathUtils.clamp(now-this.began,-300,300)*100),three(this.holder,1),
       ...this.shoves.map(s=>s.serial<<12|Math.round(s.up/lifts)<<10|Math.round(Math.hypot(s.x,s.z)/speeds)<<6|Math.round(Math.atan2(s.x,s.z)*32/Math.PI)&63),
-      three(this.jabs),three(this.hurt),this.earned,...seats.map(i=>Math.round(10*Math.min(3,this.ready(i,now)))).reduce((n,v,i)=>{n[i>>1]|=v<<8*(i&1);return n},[0,0]),three(this.saves)]
+      three(this.jabs),three(this.hurt),this.earned|three(this.door)<<3,...seats.map(i=>Math.round(10*Math.min(3,this.ready(i,now)))).reduce((n,v,i)=>{n[i>>1]|=v<<8*(i&1);return n},[0,0]),three(this.saves)]
   }
   present(now:number,d:ArrayLike<number>){
     const stage=bouts[d[0]&7]??'setup',level=Math.min(arenas.length-1,(d[0]>>7)&31),read=(w:number,i:number)=>(w>>3*i)&7
@@ -456,19 +513,21 @@ void main(){
     this.until=now+d[2]/10
     this.center.set(d[3]/100,d[4]/100,d[5]/100)
     this.R=T.MathUtils.clamp(d[6]/100,.3,.7)
-    this.playing=d[7]&15;this.out=(d[7]>>4)&15
+    this.playing=d[7]&15;this.out=(d[7]>>4)&15;this.used=(d[7]>>8)&15
     const began=now-d[9]/100
     // The clocks differ by a hair from packet to packet.
     if(Math.abs(began-this.began)>.06)this.began=began
     for(const i of seats){
       this.places[i]=Math.min(4,read(d[8],i))
+      this.door[i]=read(d[17]>>3,i)
+      this.entering[i]=d[7]>>12&(1<<i)?now+.15:0
       this.holder[i]=Math.min(3,read(d[10],i)-1)
       const w=d[11+i],a=(w&63)*Math.PI/32,f=((w>>6)&15)*speeds,s=this.shoves[i]
       s.serial=(w>>12)&7;s.x=f*Math.sin(a);s.z=f*Math.cos(a);s.up=((w>>10)&3)*lifts
       this.jabs[i]=read(d[15],i);this.hurt[i]=read(d[16],i)
       this.nextGrab[i]=now+((d[18+(i>>1)]>>8*(i&1))&255)/10
     }
-    this.earned=d[17]
+    this.earned=Math.min(5,d[17]&7)
     for(const i of seats)this.saves[i]=read(d[20],i)
   }
   // How high above whoever carries it a player hangs.

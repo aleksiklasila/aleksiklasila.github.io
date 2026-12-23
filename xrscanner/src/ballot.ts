@@ -1,7 +1,7 @@
 // The vote on the next game, after a round or whenever someone calls one. The
 // host counts. Bots have no say.
 export const surprise=0
-const patience=15,moment=1.2
+const patience=8,moment=.7
 export type News={called:boolean,left:number,options:number[],votes:number[],wins:number[]}
 export class Ballot {
   open=false

@@ -189,9 +189,9 @@ test('an unreachable ring moves and an unreachable ball returns to midfield',()=
   r.start('trial','crawler',60)
   r.update(0,p,p,map,.02)
   const ring=r.target.position.clone()
-  for(let t=100;t<=7900;t+=100)r.update(t,p,p,map,.02)
+  for(let t=100;t<=4900;t+=100)r.update(t,p,p,map,.02)
   assert.ok(r.target.position.distanceTo(ring)<.001)
-  for(let t=8000;t<=12500;t+=100)r.update(t,p,p,map,.02)
+  for(let t=5000;t<=9500;t+=100)r.update(t,p,p,map,.02)
   assert.ok(r.target.visible && r.target.position.distanceTo(ring)>.3)
   r.start('football','robot',60)
   const guest={id:1,ride:'robot',position:new Vector3(1,0,1),motion:still(0)}

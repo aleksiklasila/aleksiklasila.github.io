@@ -264,3 +264,16 @@ test('all of what lies behind a wall counts as a detour, not only the part next 
   const at=reach.middle(new Vector3(-1.4,0,1))
   assert.ok(at.x>-.5,'goes on at '+at.x)
 })
+
+test('a lift never brings a ride back to where it got stuck',()=>phone(async p=>{
+  await p.step(60)
+  p.start('deathmatch','robot')
+  await p.step(120)
+  const d=p.drive,from=d.anchor.clone()
+  // The phone looks at the ride the whole time.
+  p.gaze.copy(from)
+  p.get('resetDrive').onclick()
+  assert.ok(d.rescue.active)
+  for(let i=0;i<900 && d.rescue.active;i++)await p.step(1,()=>p.gaze.copy(d.anchor))
+  assert.ok(!d.rescue.active && d.anchor.distanceTo(from)>.3,'moved '+d.anchor.distanceTo(from))
+}))

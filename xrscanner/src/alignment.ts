@@ -59,6 +59,18 @@ export class Alignment {
     this.rough=true
     this.confirm(now)
   }
+  // Another estimate of about the same place. Each comes from a bit more of
+  // the room, so their average is better than the last one.
+  blend(next:Frame,center:Point,share:number,now:number){
+    const old=this.frame!,yaw=old.yaw+share*angle(next.yaw-old.yaw)
+    const p=project(old,center),q=project(next,center),r=project({...identity,yaw},center)
+    this.frame={yaw,x:p.x+share*(q.x-p.x)-r.x,y:p.y+share*(q.y-p.y)-r.y,z:p.z+share*(q.z-p.z)-r.z}
+    this.confirm(now)
+  }
+  // Both know the floor well, so its height doesn't depend on the rest.
+  settle(y:number){
+    if(this.frame && Math.abs(this.frame.y-y)>.004)this.frame={...this.frame,y}
+  }
   // It still fits.
   confirm(now:number){
     this.confirmed=now
@@ -79,9 +91,7 @@ export class Alignment {
       this.frame=next
       this.rough=rough
     }else if(old && agrees(old,next,center)){
-      const yaw=old.yaw+.2*angle(next.yaw-old.yaw)
-      const p=project(old,center),q=project(next,center),r=project({...identity,yaw},center)
-      this.frame={yaw,x:p.x+.2*(q.x-p.x)-r.x,y:p.y+.2*(q.y-p.y)-r.y,z:p.z+.2*(q.z-p.z)-r.z}
+      this.blend(next,center,.2,now)
     }else{
       if(!this.pending || !agrees(this.pending,next,center))this.count=0
       this.pending=next

@@ -134,7 +134,7 @@ export class Phone{
     this.act(()=>{
       // Depth matching has its own tests. Here an alignment comes up a while
       // after there is a host frame to align to, and it is the right one.
-      if(net.guest && !net.transform && net.hostFrame && this.tracked){
+      if(net.guest && !net.fixed && !net.alignment.frame && net.hostFrame && this.tracked){
         if((this.aligning??=t)+400<t){
           const host=this.sim.phones.find(p=>p.room?.host && p.net.hostFrame===net.hostFrame)
           if(host)net.fixed=relative(this.frame,host.frame)

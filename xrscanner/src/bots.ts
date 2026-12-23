@@ -10,7 +10,7 @@ import {Ground,type World} from './ground.ts'
 import {guns} from './pieces.ts'
 import type {Pose} from './poses.ts'
 import {Brawl} from './brawl.ts'
-import {spawn,surface,type Round} from './round.ts'
+import {anywhere,spawn,surface,type Round} from './round.ts'
 import {terrain} from './terrain.ts'
 import {Spring} from './spring.ts'
 import {Squeeze} from './squeeze.ts'
@@ -44,6 +44,8 @@ class Bot {
   moved=new Vector3()
   movedAt=0
   fineAt=0
+  // How often there was no spot to come back at.
+  lost=0
   late=0
   lap=new Vector3()
   lapAt=0
@@ -395,7 +397,7 @@ export class Bots {
   private build(b:Bot,r:Round,map:World,cell:number){
     const {rally}=r
     if(rally.stage!=='build' || rally.done(b.id) || this.time<b.nextTry)return
-    if(b.heat!==rally.heat){b.heat=rally.heat;b.tries=0;b.nextTry=this.time+1.5+2.5*Math.random();return}
+    if(b.heat!==rally.heat){b.heat=rally.heat;b.tries=0;b.nextTry=this.time+.6+1.2*Math.random();return}
     b.nextTry=this.time+.15
     if(++b.tries>40){rally.skip(b.id);return}
     const left=rally.cards.flatMap((_,i)=>rally.taken&(1<<i)?[]:[i]),way=rally.route
@@ -435,11 +437,13 @@ export class Bots {
       if(!b.placed){
         if(now>=b.nextTry && (!reach || reach.ready)){
           b.nextTry=now+.4
-          const spot=spawn(base,map,cell,true,this.bots.filter(o=>o.placed).map(o=>o.avatar.root),undefined,true)
+          const taken=this.bots.filter(o=>o.placed).map(o=>o.avatar.root)
+          const spot=spawn(base,map,cell,true,taken,undefined,true)??(++b.lost>2?anywhere(base,map,cell,true,taken,undefined,true):undefined)
           if(spot){
             p.copy(spot)
             b.floor=spot.y
             b.placed=true
+            b.lost=0
             b.moved.copy(p)
             b.movedAt=now
             // Give the player a moment before the first shot.
@@ -456,13 +460,14 @@ export class Bots {
         if(!b.placed){b.avatar.hide();continue}
       }
       if(r.mode==='party' && r.party.stage==='vote' && !r.party.votes[b.id] && now>=b.nextTry){
-        if(b.tries!==-r.party.no){b.tries=-r.party.no;b.nextTry=now+1+3*Math.random()}
+        if(b.tries!==-r.party.no){b.tries=-r.party.no;b.nextTry=now+.5+1.5*Math.random()}
         else r.act(`pick${Math.floor(Math.random()*4) as 0}`,p,0,b.id)
       }
       if(r.mode==='rally' || r.lineup){
         if(r.mode==='rally')this.build(b,r,map,cell)
-        if(r.lineup){
-          const {at,yaw}=r.lineup(b.id)
+        const place=r.lineup?.(b.id)
+        if(place){
+          const {at,yaw}=place
           p.copy(surface(map,cell,at.x,at.y,at.z,.12,.12)??at)
           b.floor=p.y
           pose.yaw=yaw

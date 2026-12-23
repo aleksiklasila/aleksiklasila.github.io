@@ -20,7 +20,8 @@ function bout(level,n=2){
   let t=0
   const step=()=>r.update(t+=20,at[0],new Vector3(),map,.05,still({yaw:yaw[0]}),Array.from({length:n-1},(_,i)=>({id:i+1,ride:'robot',position:at[i+1],yaw:yaw[i+1],motion:still({yaw:yaw[i+1]})})))
   const run=(s,each)=>{for(let i=0;i<s*50;i++){step();each?.()}}
-  run(3);assert.equal(b.stage,'ready')
+  for(let i=0;i<500 && b.stage!=='ready';i++)step()
+  assert.equal(b.stage,'ready')
   for(let i=0;i<n;i++)at[i].copy(b.grid(i).at)
   while(b.stage==='ready')step()
   assert.equal(b.stage,'play')
@@ -240,4 +241,40 @@ test('a bout count survives a change of host',()=>{
   assert.ok(next.restore(r.snapshot(false,false).slice(0,header)))
   assert.deepEqual([next.mode,next.brawl.no,next.brawl.stage,next.brawl.placed],['brawl',3,'setup',false])
   assert.deepEqual(next.arena.scores,[2,1,0,0])
+})
+
+test('whoever is out gets back in by hitting someone, once, and the places still add up',()=>{
+  const {r,b,at,run,put}=bout(0,4)
+  put(0,0,0);put(1,.2,.2);put(2,-.2,.2);put(3,.2,-.2)
+  run(.6)
+  const over=i=>{b.saves[i]=0;put(i,-.9,0,.05);run(.1)}
+  over(3);over(2)
+  assert.deepEqual([b.places[3],b.places[2],b.left],[4,3,2])
+  // Next to everyone hits nobody.
+  r.act('trap',at[3],0,3,at[0].clone().setX(at[0].x+3));run(1.5)
+  assert.ok(b.ghost(3))
+  run(2)
+  r.act('trap',at[3],0,3,at[0].clone())
+  for(let i=0;i<100 && b.ghost(3);i++)run(.02)
+  assert.ok(b.fights(3) && b.left===3)
+  // The other one moves back a place.
+  assert.deepEqual([b.places[3],b.places[2]],[0,4])
+  run(.04)
+  assert.match(r.message,/back in/)
+  const g=new Round();g.start('brawl','robot',60,1);g.present(Int16Array.from(r.snapshot(false,false)))
+  const e=r.lineup(3),f=g.lineup(3)
+  assert.ok(e && f && e.at.distanceTo(f.at)<.03 && !r.lineup(0) && !g.lineup(0))
+  assert.ok(b.scene.top(e.at.x-b.center.x,e.at.z-b.center.z)!==undefined,'on solid ground')
+  // It is on its way for a while, on a slow connection.
+  run(1)
+  assert.ok(b.fights(3))
+  at[3].copy(e.at);run(1)
+  over(3)
+  assert.equal(b.places[3],3)
+  run(3)
+  put(0,0,0)
+  r.act('trap',at[3],0,3,at[0].clone());run(1.6)
+  assert.ok(b.ghost(3),'only once')
+  put(0,0,0);over(1)
+  assert.deepEqual(b.places,[1,2,4,3])
 })

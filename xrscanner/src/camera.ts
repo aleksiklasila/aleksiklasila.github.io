@@ -67,8 +67,9 @@ export class CameraRecorder {
     r.setRenderTarget(this.overlay)
     try{r.render(scene,c)}finally{r.setRenderTarget(null)}
   }
-  capture(r:T.WebGLRenderer,view:XRView,time:number){
-    if(!this.binding || this.pending || time<this.next)return
+  // The camera image of this frame in a smaller size, once it is read back.
+  private read(r:T.WebGLRenderer,view:XRView){
+    if(!this.binding || this.pending)return
     const c=(view as XRView & {camera?:CameraInfo}).camera
     if(!c?.width || !c.height)throw Error('XR view did not provide a camera')
     r.state.unbindTexture()
@@ -100,18 +101,31 @@ export class CameraRecorder {
       r.state.unbindTexture()
       r.setRenderTarget(original)
     }
+    return {w,h,size:[c.width,c.height],ready:pixels.then(data=>{
+      if(!data)throw Error('Camera readback returned no data')
+      if(gl.isContextLost())throw Error('WebGL context lost during readback')
+    })}
+  }
+  // Holds the pixels until work with them is done.
+  private keep<X>(work:Promise<X>){
     this.pending=true
-    this.next=time+250
     let timer:number
     const timeout=new Promise<never>((_,reject)=>{
       timer=window.setTimeout(()=>reject(Error('Photo readback or JPEG encoding timed out')),3000)
     })
-    const photo=Promise.race([pixels.then(data=>{
-      if(!data)throw Error('Camera readback returned no data')
-      if(gl.isContextLost())throw Error('WebGL context lost during readback')
-      return this.encode(w,h)
-    }),timeout]).finally(()=>{clearTimeout(timer);this.pending=false})
-    return {photo,cameraSize:[c.width,c.height]}
+    return Promise.race([work,timeout]).finally(()=>{clearTimeout(timer);this.pending=false})
+  }
+  capture(r:T.WebGLRenderer,view:XRView,time:number){
+    if(time<this.next)return
+    const p=this.read(r,view)
+    if(!p)return
+    this.next=time+250
+    return {photo:this.keep(p.ready.then(()=>this.encode(p.w,p.h))),cameraSize:p.size}
+  }
+  // The bare pixels, for a game.
+  glimpse(r:T.WebGLRenderer,view:XRView){
+    const p=this.read(r,view)
+    return p && this.keep(p.ready.then(()=>({pixels:this.pixels.slice(),w:p.w,h:p.h})))
   }
   private encode(w:number,h:number){
     // A black readback usually means the runtime withheld the texture.

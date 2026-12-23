@@ -8,6 +8,8 @@ import {key,layers,offset,scale,side,stride,tileLength,tileWidth,type Changes} f
 export const gameRange=6
 const capacity=1536,maxSent=64
 const cells=side*side
+// Tiles one frame can touch. All of them within range are fewer.
+const most=1024
 class Block {
   x=0
   z=0
@@ -46,28 +48,6 @@ class Block {
     this.air.fill(0)
     this.crossed.fill(0)
     this.airView=0
-  }
-  begin(frame:number){
-    this.seen=frame
-    this.count.fill(0)
-    this.wallCount.fill(0)
-  }
-  surface(c:number,y:number){
-    if(!this.count[c])this.sum[c]=y
-    else if(Math.abs(y-this.sum[c]/this.count[c])<.055)this.sum[c]+=y
-    else return
-    this.count[c]++
-  }
-  upright(c:number,x:number,y:number,z:number,nx:number,nz:number){
-    const i=c*6,w=this.walls
-    if(!this.wallCount[c]){
-      w[i]=w[i+1]=y
-      w[i+2]=x;w[i+3]=z;w[i+4]=nx;w[i+5]=nz
-    }else{
-      w[i]=Math.min(y,w[i]);w[i+1]=Math.max(y,w[i+1])
-      w[i+2]+=x;w[i+3]+=z;w[i+4]+=nx;w[i+5]+=nz
-    }
-    this.wallCount[c]++
   }
 }
 
@@ -229,35 +209,6 @@ export class GameScan {
     b.votes[j]=0
     b.dirty=true
   }
-  // Follow a sight line back from its return and note the height layers it
-  // crosses near this player's ride. Occluded columns get no evidence.
-  private carve(o:Vector3,x:number,y:number,z:number,d:number){
-    const dx=x-o.x,dy=y-o.y,dz=z-o.z,flat=Math.hypot(dx,dz)
-    if(flat<.05)return
-    const step=.8/scale/flat,focus=this.focus,n=Math.min(4,focus.length)
-    // Stop short of the return by more than its depth noise.
-    let f=1-(.04+.03*d)/Math.hypot(flat,dy),last=y+(f-1)*dy
-    let b:Block|undefined
-    for(;f>0 && (1-f)*flat<1.5;f-=step){
-      const h=o.y+f*dy,u=o.x+f*dx,v=o.z+f*dz,from=last
-      if(h>y+.6)return
-      last=h
-      let near=false
-      for(let i=0;i<n;i+=2)if((u-focus[i])**2+(v-focus[i+1])**2<1.05**2)near=true
-      if(!near)continue
-      const gx=Math.floor(u*scale),gz=Math.floor(v*scale),id=key(gx>>3,gz>>3)
-      if(!b || b.id!==id){
-        b=this.blocks.get(id)??this.acquire(gx>>3,gz>>3)
-        if(!b)continue
-        if(b.airView!==this.views){
-          if(this.views-b.airView>5)b.crossed.fill(0)
-          b.airView=this.views
-          this.aired.push(b)
-        }
-      }
-      b.air[offset(gx,gz)/stride]|=layers(Math.min(from,h),Math.max(from,h))
-    }
-  }
   private integrate(view:View){
     const {width:w,height:h,depth}=view.f,heap=this.heap,n=w*h
     const D=heap.space('raw',n*4),S=heap.space('smooth',n*4)
@@ -265,57 +216,47 @@ export class GameScan {
     new Float32Array(heap.buffer,D,n).set(depth)
     heap.kernels.frame_smooth(D,S,w,h,0,h)
     view.pointsInto(heap,S,X,Y,Z)
-    const xs=new Float32Array(heap.buffer,X,n),ys=new Float32Array(heap.buffer,Y,n)
-    const zs=new Float32Array(heap.buffer,Z,n),ds=new Float32Array(heap.buffer,S,n)
+    const r=Math.max(1,Math.floor(Math.min(w,h)/80)),o=view.origin,nf=Math.min(4,this.focus.length)>>1
+    const keys=heap.space('keys',most*8),hash=heap.space('hash',4096*4),out=heap.space('tiles',most*2048),F=heap.space('focus',16)
     this.touched.length=this.aired.length=0
-    // Central differences on the smoothed cloud. Never span a depth edge.
-    const r=Math.max(1,Math.floor(Math.min(w,h)/80)),row=w*r
-    let b:Block|undefined
-    for(let v=r;v<h-r;v++)for(let u=r;u<w-r;u++){
-      const i=v*w+u,d=ds[i]
-      if(!(d>=.25 && d<=gameRange))continue
-      // Thin oversampled near pixels. Keep distant returns where adjacent
-      // sensor rays already span several centimetres.
-      if(d<1.8 && h>=120 && ((u^v^this.views)&1))continue
-      const l=i-r,t=i-row,a=i+r,f=i+row,limit=.06+d*.06
-      if(!(Math.abs(ds[l]-d)<limit && Math.abs(ds[a]-d)<limit &&
-        Math.abs(ds[t]-d)<limit && Math.abs(ds[f]-d)<limit))continue
-      const ax=xs[a]-xs[l],ay=ys[a]-ys[l],az=zs[a]-zs[l]
-      const bx=xs[f]-xs[t],by=ys[f]-ys[t],bz=zs[f]-zs[t]
-      const nx=ay*bz-az*by,ny=az*bx-ax*bz,nz=ax*by-ay*bx
-      const horizontal=nx*nx+nz*nz
-      if(!(horizontal+ny*ny>1e-14))continue
-      const x=xs[i],y=ys[i],z=zs[i],gx=Math.floor(x*scale),gz=Math.floor(z*scale)
-      const id=key(gx>>3,gz>>3)
-      if(!b || b.id!==id){
-        b=this.blocks.get(id)??this.acquire(gx>>3,gz>>3)
-        if(!b)continue
-        if(b.seen!==this.views){
-          b.begin(this.views)
-          const cx=(b.x+.5)*tileWidth,cz=(b.z+.5)*tileWidth
-          const distance=(cx-view.origin.x)**2+(cz-view.origin.z)**2
-          b.distant=distance>2.8**2
-          b.active=distance<1.25**2 || this.important(cx,cz)
-          // Stagger refinements beyond the play area. Always seed new
-          // tiles immediately and keep full cadence around active actors.
-          b.refresh=!b.sent || b.active || !b.distant || ((b.x+b.z+this.views)&1)===0
-          if(b.active)b.protectedUntil=this.views+3
-          if(b.refresh)this.touched.push(b)
-        }
-      }
-      if(!b.refresh)continue
-      const c=offset(gx,gz)/stride
-      if(ny*ny>=horizontal*.32)b.surface(c,y)
-      else if(ny*ny<horizontal*.16){
-        const len=Math.sqrt(horizontal)
-        b.upright(c,x,y,z,nx/len,nz/len)
-      }
+    // What the points say about the columns they lie in. Ground and upright
+    // faces are told apart by normals from central differences on the
+    // smoothed cloud, which never span a depth edge.
+    let count=heap.kernels.game_columns(S,X,Y,Z,w,h,r,this.views,gameRange,keys,hash,out,most)
+    let tiles=new Int32Array(heap.buffer,keys,2*count)
+    for(let k=0;k<count;k++){
+      const x=tiles[2*k],z=tiles[2*k+1],b=this.blocks.get(key(x,z))??this.acquire(x,z)
+      if(!b)continue
+      b.seen=this.views
+      const cx=(b.x+.5)*tileWidth,cz=(b.z+.5)*tileWidth
+      const distance=(cx-o.x)**2+(cz-o.z)**2
+      b.distant=distance>2.8**2
+      b.active=distance<1.25**2 || this.important(cx,cz)
+      // Stagger refinements beyond the play area. Always seed new
+      // tiles immediately and keep full cadence around active actors.
+      b.refresh=!b.sent || b.active || !b.distant || ((b.x+b.z+this.views)&1)===0
+      if(b.active)b.protectedUntil=this.views+3
+      if(!b.refresh){b.count.fill(0);b.wallCount.fill(0);continue}
+      const at=out+2048*k
+      b.sum.set(new Float32Array(heap.buffer,at,cells))
+      b.count.set(new Uint16Array(heap.buffer,at+256,cells))
+      b.wallCount.set(new Uint16Array(heap.buffer,at+384,cells))
+      b.walls.set(new Float32Array(heap.buffer,at+512,cells*6))
+      this.touched.push(b)
     }
-    // A separate pass keeps the tile lookups of both walks coherent.
-    for(let v=r+((r^this.views)&1);v<h-r;v+=2)for(let u=r+2*(this.views&1);u<w-r;u+=4){
-      const i=v*w+u,d=ds[i],limit=.06+d*.06
-      if(d>=.25 && d<=gameRange && Math.abs(ds[i-r]-d)<limit && Math.abs(ds[i+r]-d)<limit &&
-        Math.abs(ds[i-row]-d)<limit && Math.abs(ds[i+row]-d)<limit)this.carve(view.origin,xs[i],ys[i],zs[i],d)
+    // And which layers of the columns near the rides sight lines crossed.
+    if(nf){
+      new Float32Array(heap.buffer,F,2*nf).set(this.focus.slice(0,2*nf))
+      count=heap.kernels.game_air(S,X,Y,Z,w,h,r,this.views,gameRange,o.x,o.y,o.z,F,nf,keys,hash,out,most)
+      tiles=new Int32Array(heap.buffer,keys,2*count)
+      for(let k=0;k<count;k++){
+        const x=tiles[2*k],z=tiles[2*k+1],b=this.blocks.get(key(x,z))??this.acquire(x,z)
+        if(!b)continue
+        if(this.views-b.airView>5)b.crossed.fill(0)
+        b.airView=this.views
+        b.air.set(new Uint32Array(heap.buffer,out+256*k,cells))
+        this.aired.push(b)
+      }
     }
     // Two frames have to agree before a column counts as clear.
     for(const block of this.aired){

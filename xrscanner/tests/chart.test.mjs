@@ -8,7 +8,7 @@ import {room} from './room.mjs'
 import {virtualTime} from './virtual.mjs'
 import {Alignment,inverse,project} from '../src/alignment.ts'
 import {Chart,chartWords,locate,outline,realign,squeeze,survey,tall} from '../src/chart.ts'
-import {Ground,scale} from '../src/ground.ts'
+import {Ground,scale,tileLength} from '../src/ground.ts'
 import {match} from '../src/match.ts'
 import {Reach} from '../src/reach.ts'
 import {spawn} from '../src/round.ts'
@@ -81,8 +81,8 @@ test('a phone that joins finds its place from the charts alone, and rather none 
     const truth={x:rnd()*4-2,y:rnd()-.5,z:rnd()*4-2,yaw:rnd()*6-3},chart=new Chart()
     fill(chart,scan({x:0,y:0,z:0,yaw:0},{at:{x:-.3,z:-.1},r:2.3}))
     const at={x:rnd()*1.4-.7,y:0,z:rnd()*1.4-.7},me=project(inverse(truth),at),own=outline(scan(truth,{at,r:2.3}),me,-truth.y)
-    const r=locate(chart,own,me,chart.middle(),truth.y)
-    if(!r)continue
+    const place=locate(chart,own,me,truth.y),r=place?.frame
+    if(!r || place.gap<20)continue
     found++
     assert.ok(off(r,truth,me)<.12 && Math.abs(Math.sin((r.yaw-truth.yaw)/2))<.05,'off by '+off(r,truth,me))
   }
@@ -90,10 +90,11 @@ test('a phone that joins finds its place from the charts alone, and rather none 
   // Another room, and one that looks the same from both ends.
   const elsewhere=scan({x:0,y:0,z:0,yaw:.4},{boxes:[[-1.5,-.2,-.4,.9,.7],[.9,-1.6,1.3,-.3,.3],[.2,1.2,1.8,1.6,1.7]]}),chart=new Chart()
   fill(chart,scan({x:0,y:0,z:0,yaw:0}))
-  assert.equal(locate(chart,outline(elsewhere,{x:0,y:0,z:0},0),{x:0,y:0,z:0},chart.middle(),0),undefined)
+  const gap=(chart,map)=>locate(chart,outline(map,{x:0,y:0,z:0},0),{x:0,y:0,z:0},0)?.gap ?? 0
+  assert.ok(gap(chart,elsewhere)<20,'another room '+gap(chart,elsewhere))
   const twin=[[-1.8,-.4,-1.1,.4,.5],[1.1,-.4,1.8,.4,.5]],c=new Chart()
   fill(c,scan({x:0,y:0,z:0,yaw:0},{boxes:twin}))
-  assert.equal(locate(c,outline(scan({x:.3,y:0,z:0,yaw:1},{boxes:twin}),{x:0,y:0,z:0},0),{x:0,y:0,z:0},c.middle(),0),undefined)
+  assert.ok(gap(c,scan({x:.3,y:0,z:0,yaw:1},{boxes:twin}))<20,'twins')
 })
 
 test('the host plays where only its guests have scanned',()=>{
@@ -108,9 +109,10 @@ test('the host plays where only its guests have scanned',()=>{
   // Not into the furniture there.
   assert.ok(!after.near({x:1.7,y:0,z:1.1},.1,.1))
   host.reach=after
-  let there=0
-  for(let i=0;i<200;i++){const p=spawn(new Vector3(.3,0,0),host,.05,true,[]);if(p && p.x>.6)there++}
-  assert.ok(there>10,there+' over there')
+  // Best where both have looked, but without such a place over there as well.
+  const there=(x,n=200)=>{let k=0;for(let i=0;i<n;i++){const p=spawn(new Vector3(x,0,0),host,.05,true,[]);if(p && p.x>.6)k++}return k}
+  assert.ok(there(1.7)>100,there(1.7)+' over there')
+  assert.ok(there(-.6)<20,there(-.6)+' far from the host')
 })
 
 // Matching for real, on the main thread.
@@ -120,7 +122,7 @@ class Matcher {
       if(this.gone)return
       if(!data.tiles){this.onmessage({data:Matcher.corners?match(data.local,data.host):undefined});return}
       const chart=Chart.from(data.tiles)
-      this.onmessage({data:data.frame?realign(chart,data.own,data.center,data.frame):{frame:locate(chart,data.own,data.center,data.middle,data.y)}})
+      this.onmessage({data:data.search || !data.frame?{place:locate(chart,data.own,data.center,data.y,data.frame)}:realign(chart,data.own,data.center,data.frame)})
     },60)
   }
   terminate(){this.gone=true}
@@ -161,8 +163,8 @@ test('phones line up by themselves, share what they see and find back together a
     guest.look({x:.5,z:.2})
     // They see more as they look around.
     setTimeout(()=>{host.look({x:-.4,z:.1},2.9);guest.look({x:.4,z:.1},2.9)},5000)
-    const truth=()=>relative(guest.frame,host.frame),error=()=>guest.net.transform?off(guest.net.transform,truth(),project(inverse(guest.frame),{x:.5,y:0,z:.2})):9
-    const joined=await until(()=>guest.net.transform,'alignment')
+    const truth=()=>relative(guest.frame,host.frame),error=()=>guest.net.alignment.frame?off(guest.net.alignment.frame,truth(),project(inverse(guest.frame),{x:.5,y:0,z:.2})):9
+    const joined=await until(()=>guest.net.alignment.frame,'alignment')
     assert.ok(error()<.12,'joined off by '+error())
     await until(()=>host.net.chart.size>3 && guest.net.quality>.35,'charts')
     // The host now has floor on the far side, where only the guest stands.
@@ -209,4 +211,28 @@ test('the first corners replace a place found by the rough map alone',()=>{
   // From there on one result moves it only a little.
   a.observe(frame(.1,0),center,3000)
   assert.ok(a.frame.x<.03)
+})
+
+test('floor that only others have seen is lent, and never passed on',()=>{
+  const own=scan({x:0,y:0,z:0,yaw:0},{at:{x:-1.2,z:0},r:1.1}),chart=new Chart(),body={climb:.135,low:.1,high:.19,top:.25}
+  // Their floor seems 4 cm higher from here.
+  fill(chart,scan({x:0,y:0,z:0,yaw:0},{at:{x:.4,z:0},r:1.8}))
+  const seen=(x,z)=>{const y=chart.height(x,z);return y===undefined?y:y+.04},size=own.size
+  const spot=(x,z)=>own.probe(x,z,0,0,body),before=spot(-1.2,.1),told=JSON.stringify([...survey(own,0,0,0).data]),level=own.floor
+  assert.equal(spot(.8,.2),undefined)
+  for(let i=0;i<200;i++)own.borrow(seen,{x:0,y:0,z:0})
+  assert.ok(Math.abs(spot(.8,.2))<.02,'lent at '+spot(.8,.2))
+  assert.equal(spot(-1.2,.1),before)
+  // This phone still only tells what it has seen itself.
+  assert.equal(own.own(.8,.2),undefined)
+  assert.equal(JSON.stringify([...survey(own,0,0,0).data]),told)
+  assert.equal(own.explains(.8,0,.2),0)
+  assert.ok(Math.abs(own.floor-level)<.01)
+  // News of its own wins, and leaves the rest as it is.
+  const tiles=new Float32Array(tileLength+2).fill(NaN);tiles[0]=2;tiles[1]=0;for(let i=0;i<64;i++)tiles[2+9*i+8]=0
+  tiles[2]=.02
+  own.apply({tiles,removed:[]})
+  assert.ok(Math.abs(own.own(.82,.02)[0]-.02)<1e-6 && own.own(.98,.18)===undefined && spot(.98,.18)!==undefined)
+  own.giveBack()
+  assert.ok(spot(1.3,.2)===undefined && Math.abs(spot(.82,.02)-.02)<1e-6 && spot(-1.2,.1)===before && own.size<=size+1)
 })

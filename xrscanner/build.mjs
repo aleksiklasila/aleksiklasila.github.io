@@ -11,7 +11,7 @@ const {outputFiles}=await build({
 })
 // Standalone workers and the opt-in networking library load independently.
 const helper=await build({
-  entryPoints:['src/helper.ts','src/matcher.ts','src/peer.ts'],bundle:true,format:'esm',minify:true,target:'es2022',outdir:'build',write:false
+  entryPoints:['src/helper.ts','src/matcher.ts','src/eyes.ts','src/peer.ts'],bundle:true,format:'esm',minify:true,target:'es2022',outdir:'build',write:false
 })
 outputFiles.push(...helper.outputFiles)
 const index=await readFile('index.html','utf8')

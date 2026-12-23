@@ -1,5 +1,6 @@
 import {aloft} from './derby.ts'
 import * as T from 'three'
+import {Ground} from './ground.ts'
 import type {Point} from './alignment.ts'
 import type {Arena,Racer} from './arena.ts'
 import {blocks} from './pieces.ts'
@@ -24,9 +25,12 @@ export const [tower,dash,club,potato,gold,spots,freeze]=games.map((_,i)=>i)
 // The card that leaves it to chance.
 export const chance=15
 const seats=[0,1,2,3],prizes=[5,3,2,1]
-const voting=12,settle=3,showing=3.5
+const voting=8,settle=1.8,showing=2
 // The tower ------------------------------------------------------------
 export const storey=.3
+// Seconds of looking for room. After that it is the tower wherever there is
+// the most: it hangs in the air and brings a floor of its own.
+const patience=2.5
 const rings=3,thick=.028,crumble=.95
 export const levels=3
 const cells:{u:number,v:number}[]=[]
@@ -108,6 +112,7 @@ export class Party {
   // How many times the spots have lit up, how many there are, and when.
   beat=0
   count=0
+  private watching=0
   opens=0
   // The spots somebody stands on, for everyone to see.
   taken=0
@@ -231,7 +236,7 @@ export class Party {
   }
   // Spots --------------------------------------------------------------
   get closes(){return this.opens+window(this.beat,this.size)}
-  lit(now:number){return this.live && this.game===spots && now>=this.opens && now<this.closes}
+  lit(now:number){return this.live && this.game===spots && this.count>0 && now>=this.opens && now<this.closes}
   // Everyone works out the same places.
   spot(i:number,out=new T.Vector3()){
     const seed=Math.round(this.center.x*100)*7+Math.round(this.center.z*100)*13+this.beat*31
@@ -318,7 +323,7 @@ export class Party {
   }
   vote(id:number,card:number){if(this.stage==='vote' && card<this.options.length)this.votes[id]=card+1}
   tally(card:number){return this.votes.filter(v=>v===card+1).length}
-  private choose(arena:Arena){
+  private choose(arena:Arena,only?:number){
     const most=Math.max(...this.options.map((_,i)=>this.tally(i)))
     const tied=this.options.filter((_,i)=>this.tally(i)===most)
     let pick=most?tied[Math.floor(Math.random()*tied.length)]:chance
@@ -327,6 +332,7 @@ export class Party {
       const any=this.deck
       pick=any[Math.floor(Math.random()*any.length)]
     }
+    if(only!==undefined)pick=only
     this.game=pick
     this.stage='setup'
     this.placed=false
@@ -349,7 +355,8 @@ export class Party {
       return
     }
     if(this.clock<this.nextTry)return this.need
-    this.nextTry=this.clock+.35
+    this.nextTry=this.clock+.15
+    this.tries++
     const p=site.floor(base.x,base.y,base.z,.15,1.2)
     if(!p)return this.need='Walk around · Setting the stage'
     const high=this.game===tower,heights=high?[.36,.62,.95]:[.05,.14]
@@ -367,17 +374,20 @@ export class Party {
       }
       if(!best || r>best.r+.03)best={p:q,r}
     }
-    const least=high?.5:.38
+    // Rather a bit smaller than waiting.
+    const least=high?this.waited>patience?0:this.waited>1?.15*(rings+.6):.5:this.waited>1?.32:.38
     if(!best || best.r<least)return this.need='Needs a clear spot '+Math.round(200*least)+' cm wide'
     this.center.copy(best.p)
     this.size=high?T.MathUtils.clamp(best.r/(rings+.6),.15,.2):T.MathUtils.clamp(best.r-.06,.32,.7)
     this.placed=true
   }
   // The host may sit on a cupboard or in a corner. Then it goes where there
-  // was room before, or where somebody else is.
-  private elsewhere(arena:Arena,base:T.Vector3){
-    const spots=[...this.ground?[this.ground]:[],...arena.players.filter(p=>p.id).map(p=>p.position)]
-    return spots[Math.floor(this.waited/2)%(spots.length+1)]??base
+  // was room before, where the most room is, or where somebody else is.
+  private tries=0
+  private elsewhere(arena:Arena,base:T.Vector3,{map}:Site){
+    const reach=map instanceof Ground && map.reach?.ready && map.reach.size>.5?map.reach:undefined
+    const spots=[...this.ground?[this.ground]:[],...reach?[reach.heart,reach.pick(base,{ideal:.8})??reach.heart]:[],...arena.players.filter(p=>p.id).map(p=>p.position)]
+    return spots[this.tries%(spots.length+1)]??base
   }
   private waited=0
   private ground?:T.Vector3
@@ -392,11 +402,11 @@ export class Party {
       if(!this.options.length){this.deal(now);return}
       const in4=players.every(p=>this.votes[p.id])
       // Everyone has voted. A moment to see the result.
-      if(in4 && this.until>now+1.2)this.until=now+1.2
+      if(in4 && this.until>now+.7)this.until=now+.7
       if(now>=this.until){this.choose(arena);this.failed=0}
     }else if(this.stage==='setup'){
       this.waited+=dt
-      const need=this.place(now,dt,arena,this.waited>2?this.elsewhere(arena,base):base,site)
+      const need=this.place(now,dt,arena,this.waited>.2?this.elsewhere(arena,base,site):base,site)
       if(this.placed){
         this.waited=0
         this.ground=(this.game===dash?this.course.start.position:this.center).clone()
@@ -407,7 +417,7 @@ export class Party {
         return
       }
       // No room for this one here. Take another rather than wait forever.
-      if((this.failed+=dt)>5 && this.no){this.last=this.game;this.choose(arena);this.failed=0;this.notice='No room for that · '+games[this.game].name+' instead'}
+      if((this.failed+=dt)>1.5){this.last=this.game;this.choose(arena,this.waited>patience?tower:undefined);this.failed=0;this.notice='No room for that · '+games[this.game].name+' instead'}
       return need
     }else if(this.stage==='ready'){
       if(this.game===dash)this.course.update(now,dt,arena,base,site)
@@ -438,6 +448,9 @@ export class Party {
         this.collect(now,still,base,site)
         if(this.game===freeze)this.still(now,still,arena)
       }
+      // With only bots left it is over soon.
+      if(this.playing&~arena.bots && !(this.playing&~this.out&~arena.bots))this.until=Math.min(this.until,Math.max(now,(this.watching||=now)+4))
+      else this.watching=0
       const first=seats.filter(i=>this.playing&(1<<i)).length,done=this.golden?false:this.left<=(first>1?1:0)
       if(done || now>=this.until)this.finish(now,arena,false)
     }else if(this.stage==='result' && now>=this.until){

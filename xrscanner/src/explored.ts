@@ -1,5 +1,5 @@
 import {Ground,type Body} from './ground.ts'
-import {rideNames,rides,type Ride} from './chassis.ts'
+import {groundNormal,rideNames,rides,type Ride} from './chassis.ts'
 import type {Vector3} from 'three'
 
 // Unmeasured space may hold a wall that depth has not confirmed yet. Slow
@@ -10,8 +10,9 @@ const headings=16
 export const bodies=Object.fromEntries(rideNames.map(kind=>{
   const {radius,height,climbs}=rides[kind]
   // Anything lower than the chassis is up to the suspension. Obstacles stand
-  // on the ground, so a clear lower half rules out taller ones.
-  return [kind,{climb:climbs?.135:.09,low:height-radius,high:height}]
+  // on the ground, so a clear lower half rules out taller ones. What hangs
+  // stops the round body wherever the chassis would call it a wall.
+  return [kind,{climb:climbs?.135:.09,low:height-radius,high:height,top:height+groundNormal*radius}]
 })) as Record<Ride,Body>
 
 const compass=Array.from({length:headings},(_,k)=>[Math.sin(k*2*Math.PI/headings),Math.cos(k*2*Math.PI/headings)])

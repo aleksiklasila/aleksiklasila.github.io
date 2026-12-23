@@ -5,9 +5,11 @@ export type Racer={id:number,position:Vector3,motion?:Motion,yaw?:number}
 
 // How much faster a ride goes on the way back to its base.
 export const hurry=1.6
-const patience=20
+// Counted from the knockdown. Close to the base one is back sooner, but nobody
+// is out of the game for longer than this.
+const patience=4.5
 // Down for half of it, and safe for all of it.
-const knocked=2.6
+const knocked=2
 // Only the host resolves attacks. Player numbers are transport seats, so
 // simultaneous claims have the same outcome on every phone.
 export class Arena {
@@ -127,7 +129,7 @@ export class Arena {
       if(this.until[p.id]>now+knocked/2)this.down|=1<<p.id
       if(!(this.out&(1<<p.id)) || this.stunned(p.id) && !this.walking(p.id) || this.away&(1<<p.id))continue
       const h=this.home(p.id),gone=now-this.since[p.id]
-      // Not everybody can get everywhere. After a long walk it's enough.
+      // Not everybody can get everywhere, so after a while it's enough.
       if(gone<knocked*.75 || h && gone<patience && (Math.abs(h.y-p.position.y)>.3 || Math.hypot(h.x-p.position.x,h.z-p.position.z)>.24))continue
       this.out&=~(1<<p.id)
       this.back|=1<<p.id

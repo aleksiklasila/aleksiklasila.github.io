@@ -68,6 +68,7 @@ export class Field {
   private resetAt=0
   private lastBall=new T.Vector3()
   private nextTry=0
+  private tries=0
   score=[0,0]
   wins=[0,0]
   bestOf=1
@@ -79,7 +80,7 @@ export class Field {
   get placed(){return this.half>0}
   reset(bestOf:number){
     this.former=undefined
-    this.half=this.began=this.breakUntil=this.nextTry=this.resetAt=this.noTouch=0
+    this.tries=this.half=this.began=this.breakUntil=this.nextTry=this.resetAt=this.noTouch=0
     this.winner=-1
     this.bestOf=bestOf
     this.round=1
@@ -92,7 +93,20 @@ export class Field {
   // until at least one pair of opposing endpoints and a midpoint exist.
   place(t:number,origin:T.Vector3,map:World,cell:number,sport:boolean){
     if(this.placed || t<this.nextTry)return
-    this.nextTry=t+600
+    this.nextTry=t+80
+    // Where everybody has floor, unless there is no such place.
+    const friends=map instanceof Ground && map.friends?.size && this.tries<15?map.friends:undefined
+    const known=(p:T.Vector3)=>!friends || friends.floor(p.x,p.z,p.y-.2,p.y+.2)!==undefined
+    // Not here, then where most of the open floor is.
+    const n=this.tries++,k=n%30,d=1.3*Math.sqrt(k/30),level=Math.min(.16,(map instanceof Ground?Math.max(.065,Math.min(.1,2.6*map.rough)):.065)*(1+Math.floor(n/16)*.25))
+    if(k%2 && map instanceof Ground && map.reach?.ready)origin=map.reach.heart
+    if(k){
+      ray.direction.set(0,-1,0)
+      ray.origin.set(origin.x+d*Math.sin(k*2.4),origin.y+.15,origin.z+d*Math.cos(k*2.4))
+      const hit=terrain(ray,map,cell,.4)
+      if(!hit || map instanceof Ground && map.reach && !map.reach.near(hit,.2))return
+      origin=hit.clone()
+    }
     for(const half of [1.18,.88,.62])for(let i=0;i<8;i++){
       const a=i*Math.PI/8
       this.along.set(Math.sin(a),0,-Math.cos(a))
@@ -103,11 +117,11 @@ export class Field {
         ray.origin.copy(origin).addScaledVector(this.along,s*half)
         ray.origin.y+=.13
         const hit=terrain(ray,map,cell,.26)
-        if(!hit || Math.abs(hit.y-origin.y)>(sport?.065:.12))break
+        if(!hit || Math.abs(hit.y-origin.y)>(sport?level:Math.max(.12,level)))break
         ray.direction.copy(this.along).multiplyScalar(s)
         ray.origin.copy(origin);ray.origin.y+=.13
         if(terrain(ray,map,cell,half,0))break
-        if(map instanceof Ground && map.reach && !map.reach.near(hit,.2))break
+        if(map instanceof Ground && map.reach && !map.reach.near(hit,.2) || !known(hit))break
         ends.push(hit)
       }
       if(ends.length!==2)continue
@@ -117,6 +131,7 @@ export class Field {
   }
   private lay(origin:T.Vector3,ends:T.Vector3[],half:number,sport:boolean){
     this.half=half
+    this.tries=0
     this.center.copy(origin)
     this.lines.visible=sport
     this.lines.position.copy(origin);this.lines.position.y+=.012
