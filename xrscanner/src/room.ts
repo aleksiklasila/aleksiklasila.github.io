@@ -4,7 +4,7 @@ import type {Frame} from './alignment.ts'
 const prefix='xr-play-'
 // Raise with any change to the packets. Phones on different versions get
 // told so instead of misreading each other.
-export const protocol=29
+export const protocol=30
 const hex=(n:number)=>Array.from(crypto.getRandomValues(new Uint8Array(n)),v=>v.toString(16).padStart(2,'0')).join('')
 export function invitation(hash:string){return /^#play=([0-9a-f]{24})$/.exec(hash)?.[1]}
 export function roomKey(){return hex(12)}
@@ -13,7 +13,8 @@ const validKey=(key:unknown):key is string=>typeof key==='string' && /^[0-9a-f]{
 // How this phone lay in other coordinates before, or its guess at that.
 export type Line={frame:number,f:Frame,guess?:boolean}
 // What a phone needs to return to its room after a reload, a crash or a
-// visit to another page. Session storage belongs to one tab.
+// visit to another page. Session storage belongs to one tab, and is gone when
+// the app gets closed. Then the copy counts, unless another tab is using it.
 export type Saved={key:string,host:boolean,token:string,at:number,revision:number,seats:[number,string][],round?:number[],
   // The seat this phone had as a guest, before it took over as host.
   former?:number,
@@ -29,7 +30,8 @@ export type Saved={key:string,host:boolean,token:string,at:number,revision:numbe
 const storageKey='xr-play-room',keep=30*60000
 export function savedRoom():Saved|undefined{
   try{
-    const s=JSON.parse(sessionStorage.getItem(storageKey)??'null') as Saved|null
+    const mine=sessionStorage.getItem(storageKey),s=JSON.parse(mine??localStorage.getItem(storageKey)??'null') as Saved|null
+    if(!mine && s && Math.abs(Date.now()-s.at)<3000)return
     if(!s || !validKey(s.key) || !validKey(s.token) || !(Math.abs(Date.now()-s.at)<keep) || s.faces && String([...s.faces].sort())!=='0,1,2,3' || !Array.isArray(s.seats) ||
       !Number.isInteger(s.revision) || s.gen!==undefined && !(Number.isInteger(s.gen) && s.gen>=0) || !s.seats.every(([i,t])=>[1,2,3].includes(i) && validKey(t)))return
     if(s.wins && !(Array.isArray(s.wins) && s.wins.length===4 && s.wins.every(n=>Number.isInteger(n) && n>=0 && n<1000)))delete s.wins
@@ -38,8 +40,9 @@ export function savedRoom():Saved|undefined{
 }
 export function saveRoom(room?:Saved){
   try{
-    if(room)sessionStorage.setItem(storageKey,JSON.stringify(room))
-    else sessionStorage.removeItem(storageKey)
+    const mine=sessionStorage.getItem(storageKey)
+    if(room){const s=JSON.stringify(room);sessionStorage.setItem(storageKey,s);localStorage.setItem(storageKey,s)}
+    else{sessionStorage.removeItem(storageKey);if(localStorage.getItem(storageKey)===mine)localStorage.removeItem(storageKey)}
   }catch{/* Private browsing. The room works, but can't be resumed. */}
 }
 
@@ -489,18 +492,19 @@ export class Room {
   }
 }
 
-// A round alone, for after a reload or when AR closed by accident.
+// A round alone, for after a reload or when AR closed by accident. Closing
+// the whole app shouldn't lose it either.
 export type Solo={round:number[],at:number}
 const soloKey='xr-play-solo'
 export function savedSolo():Solo|undefined{
   try{
-    const s=JSON.parse(sessionStorage.getItem(soloKey)??'null') as Solo & {protocol:number}|null
+    const s=JSON.parse(localStorage.getItem(soloKey)??'null') as Solo & {protocol:number}|null
     return s && s.protocol===protocol && Math.abs(Date.now()-s.at)<keep && Array.isArray(s.round) && s.round.every(Number.isInteger)?s:undefined
   }catch{return}
 }
 export function saveSolo(round?:number[]){
   try{
-    if(round)sessionStorage.setItem(soloKey,JSON.stringify({protocol,round,at:Date.now()}))
-    else sessionStorage.removeItem(soloKey)
+    if(round)localStorage.setItem(soloKey,JSON.stringify({protocol,round,at:Date.now()}))
+    else localStorage.removeItem(soloKey)
   }catch{/* Private browsing. */}
 }

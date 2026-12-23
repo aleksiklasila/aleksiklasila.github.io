@@ -27,7 +27,8 @@ const empty=(a:Float32Array,i:number)=>a[i]!==a[i] && a[i+1]!==a[i+1] && a[i+2]!
 // The eight directions around a cell. z is x two steps on.
 const ring=[0,1,1,1,0,-1,-1,-1,0,1]
 export type Body={climb:number,low:number,high:number,top:number}
-export type Changes={tiles:Float32Array,removed:number[]}
+// fresh: all that was known before turned out to be wrong.
+export type Changes={tiles:Float32Array,removed:number[],fresh?:boolean}
 export type World=Map<number,Patch>|Ground
 // raw has what was measured, two levels a column, once some of them were
 // raised to the floor around them. lent marks columns with a floor that only
@@ -44,6 +45,8 @@ export class Ground {
   reach?:Reach
   get size(){return this.tiles.size}
   private changes=0
+  // Goes up when the map starts over.
+  era=0
   private measuredAt=-Infinity
   private noise=0
   // How uneven the scan of the ground is: the robust deviation of a height
@@ -93,7 +96,8 @@ export class Ground {
     for(let n=i;n<all.length && all[n]<all[i]+.12;n++)if(count[n]>count[k])k=n
     return this.flat=all[k+(count[k]>>1)]
   }
-  apply({tiles,removed}:Changes){
+  apply({tiles,removed,fresh:over}:Changes){
+    if(over)this.era++
     if(tiles.length || removed.length)this.changes++
     const fresh:number[]=[]
     for(const id of removed)this.tiles.delete(id)
@@ -130,6 +134,84 @@ export class Ground {
     for(const id of this.hollows)if(late.push(id)>=24)break
     for(const id of late)this.mend(id,f)
     for(const id of fresh)this.mend(id,f)
+  }
+  // The same room for rides n times as large: everything is that much smaller,
+  // so n by n measured columns make one here. What they agree on counts, and
+  // that leaves less noise than a scan with coarser columns would.
+  shrink(from:Ground,n:number,{tiles,removed,fresh}:Changes){
+    const ids=new Set<number>(),mark=(x:number,z:number)=>ids.add(key(Math.floor(x/n),Math.floor(z/n)))
+    for(let i=0;i<tiles.length;i+=tileLength+2)mark(tiles[i],tiles[i+1])
+    for(const id of removed){const x=Math.round(id/16777216);mark(x,id-x*16777216)}
+    const out=new Float32Array(ids.size*(tileLength+2)),gone:number[]=[]
+    let at=0
+    for(const id of ids){
+      const x=Math.round(id/16777216),z=id-x*16777216
+      if(from.block(x,z,n,out.subarray(at+2,at+2+tileLength))){out[at]=x;out[at+1]=z;at+=tileLength+2}
+      else if(this.tiles.has(id))gone.push(id)
+    }
+    this.apply({tiles:out.subarray(0,at),removed:gone,...fresh && {fresh}})
+  }
+  // All of it, for a new size.
+  shrunk(n:number){
+    const g=new Ground(),tiles=new Float32Array(this.tiles.size*(tileLength+2))
+    let i=0
+    for(const {x,z} of this.tiles.values()){tiles[i]=x;tiles[i+1]=z;i+=tileLength+2}
+    g.shrink(this,n,{tiles,removed:[]})
+    return g
+  }
+  private heights:number[]=[]
+  private block(x:number,z:number,n:number,out:Float32Array){
+    const h=this.heights,own=new Array<Float32Array|undefined>(n*n)
+    let any=false
+    for(let i=0;i<n*n;i++)any=!!(own[i]=this.tiles.get(key(x*n+i%n,z*n+Math.floor(i/n)))?.data) || any
+    if(!any)return false
+    out.fill(NaN)
+    any=false
+    // Two floors are further apart than the noise of one.
+    const apart=.07,least=Math.max(1,Math.floor(n*n/4))
+    for(let c=0;c<side*side;c++){
+      const u=(c%side)*n,v=(c>>3)*n,o=c*stride
+      let foot=Infinity,top=-Infinity,walls=0,wx=0,wz=0,nx=0,nz=0
+      h.length=0
+      for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+        const p=u+i,q=v+j,a=own[Math.floor(q/side)*n+Math.floor(p/side)]
+        if(!a)continue
+        const k=((q&7)*side+(p&7))*stride
+        if(a[k]===a[k])h.push(a[k])
+        if(a[k+1]===a[k+1])h.push(a[k+1])
+        if(a[k+2]===a[k+2]){
+          // Of several above each other the lowest is in the way.
+          if(walls && (a[k+2]>top+apart || a[k+3]<foot-apart)){
+            if(a[k+2]>foot)continue
+            foot=Infinity;top=-Infinity;walls=wx=wz=nx=nz=0
+          }
+          foot=Math.min(foot,a[k+2]);top=Math.max(top,a[k+3])
+          wx+=a[k+4];wz+=a[k+5];nx+=a[k+6];nz+=a[k+7];walls++
+        }
+      }
+      out[o+8]=0
+      // A face runs through at least half of a column. Less is a speck.
+      if(walls>=n/2){
+        const l=Math.hypot(nx,nz)
+        out[o+2]=foot/n;out[o+3]=top/n;out[o+4]=wx/walls/n;out[o+5]=wz/walls/n
+        out[o+6]=l>.01?nx/l:1;out[o+7]=l>.01?nz/l:0
+        any=true
+      }
+      // The two levels most of them are at.
+      h.sort((a,b)=>a-b)
+      let first=0,second=0,y=0,w=0
+      for(let i=0;i<h.length;){
+        let j=i+1
+        while(j<h.length && h[j]-h[j-1]<apart)j++
+        const m=j-i,mid=h[(i+j)>>1]
+        if(m>first){second=first;w=y;first=m;y=mid}
+        else if(m>second){second=m;w=mid}
+        i=j
+      }
+      if(first>=least){out[o]=y/n;any=true}
+      if(second>=least)out[o+1]=w/n
+    }
+    return any
   }
   // Floor that others have seen and this phone hasn't, or its ride would stop
   // where theirs drive on. seen gives the height there, Infinity for a wall,

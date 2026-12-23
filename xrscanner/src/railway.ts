@@ -1,6 +1,7 @@
 import * as T from 'three'
 import type {Point} from './alignment.ts'
 import type {Arena,Racer} from './arena.ts'
+import {hitch} from './chassis.ts'
 import type {Site} from './site.ts'
 import {blocks} from './pieces.ts'
 import {spawn} from './round.ts'
@@ -9,8 +10,8 @@ import {brickColors,toy,type Toy} from './toys.ts'
 type Spot={x:number,y:number,z:number}
 export type Wagon=Spot&{yaw:number}
 const seats=[0,1,2,3],spacing=.05,most=60
-// From the middle of the engine to its first wagon, and from one to the next.
-const hitch=.215,pitch=.145,nose=.13
+// From one wagon to the next.
+const pitch=.145,nose=.13
 export const longest=9
 const reach=.19,platform=.24,golden=4
 
@@ -155,6 +156,8 @@ export class Railway {
   train(id:number){return this.trains[id]}
   // Lay track under the engine, and take it up again when it backs off.
   follow(id:number,p:Point,yaw:number){
+    const was=this.heads[id],end=this.trains[id].at(-1)
+    if(was && end && Math.cos(yaw-end.yaw)<0 && Math.hypot(p.x-end.x,p.z-end.z)<Math.hypot(p.x-was.x,p.z-was.z))this.reverse(id,was,end)
     const t=this.tracks[id],ahead={x:-Math.sin(yaw),z:-Math.cos(yaw)}
     let last=t.at(-1)
     if(last && Math.hypot(p.x-last.x,p.z-last.z)>.45){t.length=0;last=undefined}
@@ -173,6 +176,25 @@ export class Railway {
     if(t.length>keep)t.splice(0,t.length-keep)
     this.heads[id]={x:p.x,y:p.y,z:p.z,yaw}
     this.couple(id)
+  }
+  // The engine went from one end of its train to the other. The same track then
+  // runs the other way.
+  private reverse(id:number,head:Spot,end:Spot){
+    const spot=({x,y,z}:Spot)=>({x,y,z}),out=[spot(head)]
+    let left=hitch+pitch*(this.cars[id]-1),a=head
+    for(const b of [...this.tracks[id]].reverse()){
+      const l=Math.hypot(a.x-b.x,a.z-b.z)
+      if(l>=left)break
+      if(l>1e-6)out.push(spot(b))
+      left-=l
+      a=b
+    }
+    this.tracks[id]=[...out,spot(end)]
+  }
+  // Where the engine goes when the train turns around: the last wagon's place.
+  tail(id:number){
+    const h=this.heads[id],w=this.trains[id].at(-1)??h
+    return w && {position:new T.Vector3(w.x,w.y,w.z),yaw:w.yaw+Math.PI}
   }
   // Places of the wagons by the length of track behind the engine.
   private couple(id:number){

@@ -60,15 +60,20 @@ export function turret(color:number):Toy{
   b.box(dark,0,.02,0,.19,.04,.19)
   b.box(0xffd23f,0,.06,0,.13,.04,.13)
   b.box(color,0,.1,0,.13,.04,.13)
-  b.box(steel,0,.138,0,.19,.024,.19)
+  // Phones look down on it: the owner's color goes on top, in a dark frame.
+  b.box(dark,0,.134,0,.19,.02,.19)
+  b.box(color,0,.146,0,.16,.008,.16)
+  b.tube(steel,0,.1505,0,.05,.05,.003,16)
   const root=new T.Group()
   root.add(b.bake())
   // The gun hangs in front, so there is room on top for a rider.
   const head=new T.Group()
-  b.box(dark,0,.1,-.115,.12,.05,.045)
+  b.box(steel,0,.1,-.118,.13,.054,.05)
+  b.box(color,0,.13,-.122,.03,.012,.03)
   for(const s of [-1,1]){
-    b.box(steel,s*.036,.102,-.17,.026,.026,.1)
-    b.box(color,s*.036,.102,-.222,.034,.034,.014)
+    b.box(dark,s*.036,.102,-.18,.024,.024,.11)
+    b.box(steel,s*.036,.102,-.16,.034,.034,.03)
+    b.box(dark,s*.036,.102,-.236,.036,.036,.02)
   }
   head.add(b.bake())
   root.add(head)

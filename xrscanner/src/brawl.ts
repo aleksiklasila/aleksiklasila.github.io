@@ -130,6 +130,8 @@ void main(){
   private entering=[0,0,0,0]
   private door=[0,0,0,0]
   private returned=-1
+  private fresh=false
+  private kept=0
   enters(id:number,now:number){return this.live && this.fights(id) && now<this.entering[id]}
   private comeback(id:number,now:number){
     if(!this.live || !this.ghost(id) || this.used&(1<<id))return
@@ -138,6 +140,14 @@ void main(){
     for(const i of seats)if(!this.fights(i) && i!==id && this.places[i]<this.places[id])this.places[i]++
     this.places[id]=0
     this.out&=~(1<<id)
+    this.land(id,now)
+    this.hurt[id]=0
+    this.saves[id]=1
+    this.by[id]={id:-1,at:-9}
+    this.returned=id
+    this.fresh=false
+  }
+  private land(id:number,now:number){
     // The spot with solid ground now and in a moment, farthest from trouble.
     const here=this.now(now),{ahead}=this
     let best=-Infinity
@@ -153,11 +163,16 @@ void main(){
     // A guest hears about it a moment later.
     this.leap[id]=now+1.6
     this.safe[id]=now+1.8
-    this.hurt[id]=0
-    this.saves[id]=1
     this.holder[id]=-1
-    this.by[id]={id:-1,at:-9}
-    this.returned=id
+  }
+  // Whoever comes along in the middle of it drops in as well. That is their
+  // way back in used up.
+  private enter(id:number,now:number){
+    this.playing|=1<<id;this.out|=1<<id;this.used&=~(1<<id)
+    this.places[id]=this.left+1
+    this.comeback(id,now)
+    this.fresh=true
+    this.nextJab[id]=this.nextGrab[id]=this.free[id]=0;this.limp[id]=false
   }
   private entrance(k:number){const a=k*Math.PI/4;return {x:.5*this.R*Math.sin(a),z:.5*this.R*Math.cos(a)}}
   entry(id:number,now:number){
@@ -255,6 +270,14 @@ void main(){
       return
     }
     if(this.stage==='play'){
+      const {bots}=fighters
+      for(const p of players){
+        const {x,y,z}=p.position,c=this.center
+        if(!this.has(p.id))this.enter(p.id,now)
+        // Back in the seat a bot has kept warm, but not on the stage.
+        else if(this.fights(p.id) && this.kept&~bots&(1<<p.id) && (!this.above(y) || Math.hypot(x-c.x,z-c.z)>this.R))this.land(p.id,now)
+      }
+      this.kept=bots
       this.fight(now,fighters)
       const first=seats.filter(i=>this.has(i)).length
       // Nobody wants to watch the bots for long. A chance to get back in is
@@ -276,12 +299,12 @@ void main(){
   private fight(now:number,fighters:Fighters){
     const s=this.now(now),{players}=fighters,c=this.center,you=(i:number)=>fighters.practice && !i
     for(const i of seats)if(this.fights(i) && !players.some(p=>p.id===i)){this.places[i]=this.left;this.out|=1<<i;this.drop(i)}
-    if(this.returned>=0){this.notice=(you(this.returned)?'You are':fighters.name(this.returned)+' is')+' back in!';this.returned=-1}
+    if(this.returned>=0){this.notice=you(this.returned)?this.fresh?'Welcome! Go':'You are back in!':fighters.name(this.returned)+(this.fresh?' drops in':' is back in!');this.returned=-1}
     for(const p of players){
       if(!this.fights(p.id))continue
       const held=this.holder[p.id]
       if(held>=0){
-        if(!this.fights(held) || fighters.stunned(held) || aloft(p.motion))this.release(p.id)
+        if(!this.fights(held) || !players.some(q=>q.id===held) || fighters.stunned(held) || aloft(p.motion))this.release(p.id)
         else if(now>this.free[p.id]){
           // Wriggled out, and the other one stumbles.
           this.release(p.id)

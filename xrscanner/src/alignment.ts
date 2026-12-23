@@ -13,6 +13,7 @@ export function inverse(f:Frame){
   const yaw=-f.yaw
   return {...project({...identity,yaw},{x:-f.x,y:-f.y,z:-f.z}),yaw}
 }
+export const scaled=(f:Frame,k:number):Frame=>({x:f.x*k,y:f.y*k,z:f.z*k,yaw:f.yaw})
 export function angle(a:number){return Math.atan2(Math.sin(a),Math.cos(a))}
 
 export function fit(a:Point[],b:Point[]):Frame{
@@ -66,6 +67,12 @@ export class Alignment {
     const p=project(old,center),q=project(next,center),r=project({...identity,yaw},center)
     this.frame={yaw,x:p.x+share*(q.x-p.x)-r.x,y:p.y+share*(q.y-p.y)-r.y,z:p.z+share*(q.z-p.z)-r.z}
     this.confirm(now)
+  }
+  // The same place in larger or smaller coordinates.
+  scale(k:number){
+    if(this.frame)this.frame=scaled(this.frame,k)
+    this.pending=undefined
+    this.count=0
   }
   // Both know the floor well, so its height doesn't depend on the rest.
   settle(y:number){

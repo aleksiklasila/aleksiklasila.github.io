@@ -42,12 +42,15 @@ export class Explored {
   }
   // Room ahead of the body before it would enter unknown space. Holes
   // narrower than the body and gaps in front of a measured wall are ignored.
+  // How far it may go into it. Where the phone looks the scan is about to
+  // catch up, and stopping for that is no fun.
+  private trust=0
   room(map:Ground,p:Vector3,yaw:number,x:number,z:number,range:number){
     const {radius,offset}=rides[this.kind],body=bodies[this.kind]
     const extent=radius+offset*Math.abs(Math.sin(yaw)*x+Math.cos(yaw)*z)
     const side=radius*.75
     let level=p.y,gap=-1
-    for(let s=0;s<=extent+range+radius;s+=step){
+    for(let s=0;s<=extent+range+radius+this.trust;s+=step){
       const u=p.x+s*x,v=p.z+s*z
       const y=map.probe(u,v,level,p.y,body)
       if(y===Infinity)return Infinity
@@ -56,14 +59,15 @@ export class Explored {
         map.probe(u-side*z,v+side*x,level,p.y,body)!==undefined))gap=-1
       else{
         if(gap<0)gap=s
-        if(s-gap>=radius)return Math.max(0,gap-step-extent)
+        if(s-gap>=radius+this.trust)return Math.max(0,gap-step-extent+this.trust)
       }
     }
     return Infinity
   }
   // Limit only the part of the velocity that heads into the unknown, so the
   // ride can follow the edge of a scan at full speed.
-  limit(map:Ground,p:Vector3,yaw:number,v:Vector3){
+  limit(map:Ground,p:Vector3,yaw:number,v:Vector3,trust=0){
+    this.trust=trust
     this.heading=undefined
     if(++this.since>8)this.edge=undefined
     const {x:x0,z:z0}=v,speed=Math.hypot(x0,z0)

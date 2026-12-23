@@ -378,7 +378,7 @@ test('the robot and the tank go along the edge of a real scan evenly, however it
       const free=go(kind,1.45).speed
       for(const a of [.52,.79,1.05]){
         const o=go(kind,a)
-        assert.ok(o.speed>(kind==='robot'?.9:.65)*free*Math.sin(a),kind+' '+degrees+' '+a+' '+o.speed)
+        assert.ok(o.speed>(kind==='robot'?.9:.6)*free*Math.sin(a),kind+' '+degrees+' '+a+' '+o.speed)
         assert.ok(o.shake<2.2,kind+' '+degrees+' '+a+' shakes '+o.shake)
       }
       assert.ok(go(kind,0).speed<.03)

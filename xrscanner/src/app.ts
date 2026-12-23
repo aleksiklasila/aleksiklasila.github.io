@@ -33,6 +33,7 @@ const icons:Record<string,string>={
   report:'M5 3h10l4 4v14H5zM14 3v5h5M9 12h6m-6 4h6',
   zip:'M5 3h14v18H5zM11 3h2m-2 3h2m-2 3h2m-2 3h2v4h-2z',
   info:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 11v6M12 7v.5',
+  help:'M8.500 9a3.500 3.500 0 1 1 5.200 3Q12 13 12 15M12 18.500v.5',
   settings:'M3 6h4m4 0h10M3 18h10m4 0h4M7 3v6h4V3zM13 15v6h4v-6z',
   share:'M12 15V3m-5 5 5-5 5 5M6 11H3v10h18V11h-3',
   flag:'M5 22V3q4-2 7 0t8 0v11q-5 2-8 0t-7 0',
@@ -41,6 +42,7 @@ const icons:Record<string,string>={
   mesh:'m12 2 9 5v10l-9 5-9-5V7zm-9 5 9 5 9-5m-9 5v10',
   points:'M5 5h.8M12 5h.8M19 5h.8M5 12h.8M12 12h.8M19 12h.8M5 19h.8M12 19h.8M19 19h.8',
   layers:'m12 3 10 5-10 5L2 8zm-10 9 10 5 10-5M2 16l10 5 10-5',
+  lift:'M3 4h18M12 4v5M7 9h10l-2 5H9zM12 14v3a2.500 2.500 0 1 1-2.500 2.500',
   frame:'M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6',
   ruler:'M2 16 16 2l6 6L8 22zM6 12l3 3m0-6 2 2m1-5 3 3',
   replay:'M4 10a8 8 0 1 1 1 7M4 4v6h6',close:'M5 5l14 14m0-14L5 19',
@@ -663,6 +665,7 @@ function begin(type:typeof source,initial=false,depthScale?:number,photoPoints?:
       if(!restartPending){
         const {changes,...stats}=e.data as Result & {changes:Changes}
         ground.apply(changes)
+        games.learn(ground,changes)
         result=stats
         if(!interrupted)lost=false
       }
@@ -910,7 +913,7 @@ function xrFrame(time:number,frame:XRFrame,pose:XRViewerPose|null|undefined){
   currentTime=time
   busy=true
   sent=performance.now()
-  worker!.postMessage({frame:f,focus:ground?games.current?.interests():undefined},[f.depth.buffer])
+  worker!.postMessage({frame:f,focus:ground?games.interests():undefined},[f.depth.buffer])
 }
 // Scans draw through the camera recorder's XRWebGLLayer and XR callback
 // (photoFrame); the page loop only draws the viewer outside AR.
@@ -945,7 +948,7 @@ function photoFrame(time:number,frame:XRFrame){
     if(playing && session.visibilityState!=='hidden' && gameCamera.ready){
       // The game clock and controls depend on display frames, not on new
       // depth data or successful alignment with the previous scan.
-      active?.frame(time,gameCamera,ground??map,result?.cell??options.cell)
+      if(active)games.frame(time,gameCamera,ground??map,result?.cell??options.cell)
       if(ground)viewer.drawGround(time,ground,gameCamera.transform.matrix)
       camera.draw(viewer.renderer,viewer.scene,tracked?view:undefined,gameCamera.transform.matrix)
     }else if(!playing && view){

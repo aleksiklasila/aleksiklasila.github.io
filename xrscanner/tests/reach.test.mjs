@@ -54,6 +54,31 @@ test('only what people can get to counts, not the floor behind a wall',()=>{
   assert.ok(!away.near({x:0,y:0,z:-1.6}) && away.snap(new Vector3(0,0,-1.6)).z>-.9)
 })
 
+test('someone who faces a cupboard gets the floor beside them',()=>{
+  const map=room(2.5,[[-1,.3,1,.6,2]])
+  // Where they stand hasn't been seen.
+  for(const {x,z,data} of map.tiles.values())for(let i=0;i<64;i++)if(Math.hypot((x*8+i%8+.5)/20,(z*8+(i>>3)+.5)/20-1.2)<.7)data.fill(NaN,i*9,i*9+9)
+  const r=look(map,undefined,new Ray(new Vector3(0,1.5,1.2),new Vector3(0,-.4,-.92)))
+  assert.ok(r.size>8,'size '+r.size)
+  assert.ok(r.pick(new Vector3(0,1.5,1.2),{ideal:.95}).distanceTo(new Vector3(0,0,1.2))<1.4)
+})
+test('a tank shoots at whom the phone points at, over a table as well',()=>phone(async p=>{
+  await p.start('tanks','tank')
+  await p.step(200)
+  const {drive:d}=p,rival=p.r.arena.players.find(q=>q.id===1)
+  // From above the table the view of the far side goes through it.
+  p.eye.set(.95,1.5,1.2)
+  let over=0
+  for(let i=0;i<60;i++){
+    rival.position.set(.95,0,-.75)
+    p.gaze.copy(rival.position).x+=.08
+    await p.step(1)
+    const q=p.r.arena.players.find(q=>q.id===1).position
+    if(d.target && d.target.distanceTo(q)<.35)over++
+    else if(d.target)assert.ok(d.target.y<.1 || q.distanceTo(p.gaze)>.3,'at the table '+d.target.toArray())
+  }
+  assert.ok(over>40,over+' of 60')
+}))
 test('a ride in a pocket gets fetched without a call, right after another trip as well',()=>phone(async p=>{
   const pocket=[[-3,-1.05,3,-.95,1.9],[-.6,-2.5,-.5,-1,1.9],[.5,-2.5,.6,-1,1.9],[-.6,-1.9,.6,-1.8,1.9]]
   p.world=room(2.5,pocket)

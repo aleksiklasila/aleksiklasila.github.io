@@ -10,7 +10,8 @@
 import {Matrix4,Scene,Vector3} from 'three'
 import {TrailDrive} from '../src/drive.ts'
 import {Ground,side,stride,tileLength} from '../src/ground.ts'
-import {angle,inverse,project} from '../src/alignment.ts'
+import {angle,inverse,project,scaled} from '../src/alignment.ts'
+import {Stage} from '../src/games.ts'
 import {modes} from '../src/round.ts'
 import {rideNames} from '../src/chassis.ts'
 import {network} from './fake-peer.mjs'
@@ -41,7 +42,7 @@ export function panelFor(){
       getBoundingClientRect:()=>({left:0,top:0,width:110,height:110}),setPointerCapture(){}}
   }
   const ids=new Map(),lists={
-    '[data-drive]':['steer','gas','brake','boost','jump','air','move','shoot','trap','grenade','pass','rope'].map(drive=>node({drive})),
+    '[data-drive]':['steer','gas','brake','boost','jump','air','move','shoot','second','rope'].map(drive=>node({drive})),
     '[data-choice]':rideNames.map(choice=>node({choice})),
     '[data-mode]':modes.map(mode=>node({mode})),
     '[data-tab]':['free','action','race','party'].map(tab=>node({tab})),
@@ -49,6 +50,7 @@ export function panelFor(){
     '[data-rule]':['boons','finish','front','base'].map(rule=>node({rule})),
     '[data-side]':['0','1'].map(side=>node({side})),
     '[data-limit]':['30','60','120','240'].map(limit=>node({limit})),
+    '[data-size]':['1','2','3','4','5'].map(size=>node({size})),
     '[data-series]':['1','3','5'].map(series=>node({series}))
   }
   const panel={dataset:{},children:[],querySelectorAll:s=>lists[s],
@@ -75,6 +77,7 @@ export class Phone{
     globalThis.window={addEventListener(){}}
     this.drive=new TrailDrive(new Scene(),panel)
     delete globalThis.window
+    this.stage=new Stage()
     this.enter()
   }
   // Every AR session has its own origin and heading.
@@ -137,12 +140,12 @@ export class Phone{
       if(net.guest && !net.fixed && !net.alignment.frame && net.hostFrame && this.tracked){
         if((this.aligning??=t)+400<t){
           const host=this.sim.phones.find(p=>p.room?.host && p.net.hostFrame===net.hostFrame)
-          if(host)net.fixed=relative(this.frame,host.frame)
+          if(host)net.fixed=scaled(relative(this.frame,host.frame),1/net.size)
           this.aligning=undefined
         }
       }else this.aligning=undefined
       down.forward.setPosition(this.spot)
-      this.drive.frame(t,{transform:{matrix:down.forward.elements},tracked:this.tracked},world,.05)
+      this.stage.frame(this.drive,t,{transform:{matrix:down.forward.elements},tracked:this.tracked},world,.05)
     })
   }
   die(){
@@ -234,8 +237,8 @@ export async function fuzz(seed,{seconds=70,trace=false,corrupt=0,count=2+seed%3
       const r=random()
       if(r<.45)p.press(['robot','tank'].includes(p.drive.chassis.kind)?'move':pick(['gas','boost','steer','brake']),pick([5,105]))
       else if(r<.62)p.press('shoot')
-      else if(r<.68)p.press(pick(['trap','grenade','pass','jump']))
-      else if(r<.7)p.click('card'+Math.floor(random()*6))
+      else if(r<.68)p.press(pick(['second','second','rope','jump']))
+      else if(r<.7)p.act(()=>p.play.pick(Math.floor(random()*6)))
       else if(r<.72)p.click('resetDrive')
       else if(r<.78){if(p.play.openPopup){p.click('closeRides');p.click('closeDriveMenu')}else p.click(pick(['switchRide','driveSettings']))}
       else if(r<.9)p.click('playerReady')
@@ -244,8 +247,9 @@ export async function fuzz(seed,{seconds=70,trace=false,corrupt=0,count=2+seed%3
         const mode=pick(modes)
         p.menu()
         p.choose('choice',pick(rideNames));p.choose('mode',mode);p.choose('limit',pick(['30','60']));p.choose('series',pick(['1','3']));p.choose('level',pick(['0','1','2','3']));if(random()<.3)p.choose('rule',pick(['boons','finish','front']));if(random()<.6)p.click('seat'+(1+Math.floor(random()*3)))
+        if(random()<.4)p.choose('size',pick(['1','2','3','5']))
         p.click('startRound')
-        note(p.name+' starts '+mode+' rev '+p.net.revision)
+        note(p.name+' starts '+mode+' at size '+p.play.size+' rev '+p.net.revision)
       }else if(r<.98 && p.play.ended)p.click(pick(['retryRound','changeRound','ballot0','ballot1','ballot3']))
       else p.spot.set(random()*3-1.5,1,random()*3-1.5)
     }
@@ -267,7 +271,7 @@ export async function fuzz(seed,{seconds=70,trace=false,corrupt=0,count=2+seed%3
     let nextFault=8000
     for(let t=0;t<seconds*1000;t+=250){
       await time.run(250)
-      if(failure)throw failure
+    if(failure)throw failure
       guard(()=>{for(const p of phones)if(random()<.25)act(p)})()
       if(t>nextFault && t<seconds*1000-3000){
         nextFault=t+random()*9000
@@ -276,7 +280,7 @@ export async function fuzz(seed,{seconds=70,trace=false,corrupt=0,count=2+seed%3
           if(!p.dead && p.active && !p.hidden && p.device.up)faults[kind](p)
         })()
       }
-      if(failure)throw failure
+    if(failure)throw failure
       sane()
     }
     // Everything works again and everyone wants to play.
@@ -294,6 +298,7 @@ export async function fuzz(seed,{seconds=70,trace=false,corrupt=0,count=2+seed%3
       if(new Set(seats).size!==count)return 'seats '+seats
       for(const p of phones){
         if(p.net.paused)return p.name+' paused'
+        if(p.play.size!==h.play.size || p.net.size!==h.net.size || p.net.size!==p.play.size)return p.name+' size'
         if(p.net.revision!==h.net.revision)return p.name+' revision'
         if(p.play.round?.mode!==h.play.round?.mode || p.play.ride!==h.play.ride)return p.name+' mode'
         if(p.net.phase)return p.name+' phase '+p.net.phase
@@ -323,7 +328,7 @@ export async function fuzz(seed,{seconds=70,trace=false,corrupt=0,count=2+seed%3
         }
       })()
       await time.run(500)
-      if(failure)throw failure
+    if(failure)throw failure
       sane()
       why=settled()
       calm=why?0:calm+1
@@ -342,10 +347,10 @@ export async function fuzz(seed,{seconds=70,trace=false,corrupt=0,count=2+seed%3
       // A point made this very moment is still on its way.
       check(r.arena.scores.every((n,i)=>Math.abs(n-h.play.round.arena.scores[i])<=6),p.name+' scores '+r.arena.scores+' / '+h.play.round.arena.scores)
       check(Math.abs(r.elapsed-h.play.round.elapsed)<.6,p.name+' clock '+r.elapsed+' / '+h.play.round.elapsed)
-      const off=()=>{const seen=h.net.remotes.get(p.net.slot).pose.position,real=project(relative(p.frame,h.frame),p.drive.car.root.position);return Math.hypot(seen.x-real.x,seen.z-real.z)}
+      const off=()=>{const seen=h.net.remotes.get(p.net.slot).pose.position,real=project(scaled(relative(p.frame,h.frame),1/h.net.size),p.drive.car.root.position);return Math.hypot(seen.x-real.x,seen.z-real.z)}
       // A game may put everyone on the grid this very moment.
       for(let k=0;k<4 && off()>=.45;k++)await time.run(250)
-      if(failure)throw failure
+    if(failure)throw failure
       check(off()<.45,p.name+' stands elsewhere by '+off())
     }
     return {seed,sent:net.sent,lost:net.lost,corrupted:net.corrupted,events:log.length}

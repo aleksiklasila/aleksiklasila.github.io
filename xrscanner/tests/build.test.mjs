@@ -6,6 +6,7 @@ import {room} from './room.mjs'
 import {virtualTime} from './virtual.mjs'
 import {Builder,parts,remove} from '../src/builder.ts'
 import {Solids} from '../src/solids.ts'
+import {toolAt} from '../src/finds.ts'
 
 async function phone(run,options={boxes:[],half:3}){
   const time=virtualTime(),before=Math.random
@@ -42,10 +43,10 @@ test('a ramp takes every ride up and off, on rough ground and at an angle',()=>p
   rough(p.world,.022)
   await p.step(30)
   const b=p.drive.play.builder,play=p.drive.play
-  play.assemble('trap')
+  play.piece=0;b.kind=0
   b.plan=b.look(at(0,0,0),eye,undefined,p.world,.05)
   assert.ok(b.plan.ok && b.place())
-  play.assemble('pass')
+  play.piece=-1
   for(const ride of ['crawler','bike','robot','tank'])for(const [off,angle] of [[-.08,.1],[0,0],[.08,-.18]]){
     p.drive.select(ride)
     p.put(off+1.1*Math.sin(angle),1.1,angle)
@@ -107,62 +108,243 @@ test('a ramp, two blocks and a bridge line up into a road',()=>phone(async p=>{
   assert.equal(b.items.length,2)
 }))
 
-test('Build opens the pieces, Place puts them where the phone points, Done puts the tools away',()=>phone(async p=>{
-  const {play}=p.drive,text=id=>p.get(id+'Label').textContent,b=play.builder
+test('the second hand holds the rope or a piece, and nothing else shows up on the screen',()=>phone(async p=>{
+  const {play}=p.drive,b=play.builder,hand=()=>play.second?.label
+  const next=async()=>{p.hold('second',true);await p.step(22);p.hold('second',false);await p.step(3)}
   p.gaze.set(.2,0,-.2)
   await p.step(60)
   p.put(-1,.8)
   await p.step(3)
-  assert.equal(text('trap'),'Build')
-  assert.ok(p.get('grenade').hidden && p.get('passBall').hidden && p.get('cards').hidden)
-  p.tap('trap')
-  await p.step(5)
-  assert.ok(!p.get('cards').hidden && p.get('card1Name').textContent==='Block')
-  assert.ok(b.plan?.ok && text('trap')==='Place' && text('passBall')==='Done')
-  p.get('card1').onclick()
-  await p.step(3)
-  assert.equal(b.kind,1)
-  const yaw=b.plan.yaw
-  p.tap('grenade')
-  await p.step(3)
-  assert.ok(Math.abs(b.plan.yaw-yaw-Math.PI/4)<1e-6)
+  assert.equal(hand(),'Slam')
+  assert.ok(p.get('shoot').hidden && !b.plan)
+  // A finger that stays there takes the next thing.
+  await next()
+  assert.equal(hand(),'Ramp')
+  await next()
+  assert.equal(hand(),'Block')
+  assert.ok(b.plan?.ok)
   p.tap('trap')
   await p.step(3)
   assert.equal(b.items.length,1)
   assert.ok(Math.hypot(b.items[0].o.position.x-.2,b.items[0].o.position.z+.2)<.05)
   assert.ok(p.drive.solids.size===1)
-  p.tap('pass')
-  await p.step(3)
-  assert.ok(p.get('cards').hidden && !b.plan && text('passBall')==='Clear')
-  p.tap('pass')
-  await p.step(3)
-  assert.equal(b.items.length,0)
+  for(let i=0;i<5;i++)await next()
+  assert.equal(hand(),'Slam')
+  assert.ok(!b.plan && b.items.length===1)
   // A game clears the floor.
-  p.tap('trap');await p.step(3);p.tap('trap');await p.step(3)
-  assert.equal(b.items.length,1)
   p.start('trial','crawler')
   await p.step(3)
-  assert.ok(!b.items.length && !play.building && p.get('cards').hidden)
+  assert.ok(!b.items.length && hand()==='Slam')
 }))
 
-test('in a fight a tap builds at once and holding offers the rest',()=>phone(async p=>{
+test('in a fight tools and guns lie around, and driving over one takes it into its hand',()=>phone(async p=>{
   await p.step(30)
   p.start('deathmatch','robot',{limit:'240'})
   p.r.arena.hit=()=>false
+  p.think=()=>({});p.steer=()=>{}
+  await p.step(200)
+  const {r}=p,{arsenal}=r,{play}=p.drive,lying=()=>r.royale.loot.filter(l=>l.o.visible)
+  assert.ok(lying().length>=3,lying().length+' things')
+  assert.equal(play.second.label,'Turret')
+  assert.equal(play.line.label,'Rope')
+  const take=async kind=>{
+    const l=r.royale.loot[0]
+    for(const o of r.royale.loot)o.o.visible=false
+    l.o.userData.variant=kind;l.o.position.set(.6,0,.4);l.o.visible=true
+    p.put(.6,.4)
+    await p.step(4)
+    assert.ok(!l.o.visible || l.kind!==kind,'taken')
+  }
+  await take(toolAt+1)
+  assert.equal(play.second.label,'Missile')
+  await take(toolAt)
+  assert.equal(play.second.label,'Turret')
+  p.tap('grenade')
+  await p.step(3)
+  assert.ok(arsenal.turrets[0].visible)
+  assert.ok(play.second.wait>20,'takes a while until the next one')
+  await take(toolAt+2)
+  assert.equal(play.second.label,'Ramp')
+  await take(6)
+  assert.equal(arsenal.gun(0),6)
+  assert.equal(play.second.label,'Ramp','the other hand keeps what it has')
+}))
+
+test('one stick: a short tap on its middle jumps, a drag steers, and in the air it does the tricks',()=>phone(async p=>{
   await p.step(60)
-  const a=p.r.arsenal
-  assert.equal(p.get('grenadeLabel').textContent,'Turret')
+  const {drive}=p,b=p.button('move'),at=(x,y)=>({pointerId:91,clientX:55+x,clientY:55+y,preventDefault(){}})
+  for(const ride of ['crawler','robot','bike']){
+    drive.select(ride)
+    p.put(0,.8)
+    await p.step(5)
+    // Not quite still, as thumbs are.
+    b.onpointerdown(at(4,-3));await p.step(5);b.onpointermove(at(8,0));await p.step(4)
+    assert.ok(!drive.airborne)
+    b.onpointerup({pointerId:91,type:'pointerup'})
+    assert.ok(drive.airborne,ride+' jumps')
+    await p.step(90)
+    assert.ok(!drive.airborne)
+    // Held for longer, or dragged, it is no jump.
+    b.onpointerdown(at(0,0));await p.step(30);b.onpointerup({pointerId:91,type:'pointerup'})
+    assert.ok(!drive.airborne,ride+' held')
+    b.onpointerdown(at(0,0));await p.step(4);b.onpointermove(at(30,0));await p.step(4);b.onpointerup({pointerId:91,type:'pointerup'})
+    assert.ok(!drive.airborne,ride+' dragged')
+  }
+  // Steering.
+  drive.select('crawler');p.put(0,.8);await p.step(5)
+  const yaw=drive.yaw
+  b.onpointerdown(at(0,0));b.onpointermove(at(32,0));p.hold('gas',true)
+  await p.step(40)
+  assert.ok(drive.yaw<yaw-.3,'to the right')
+  // The turn from the ground doesn't roll it, moving the finger does.
+  p.tap('jump')
+  await p.step(8)
+  assert.ok(drive.airborne && drive.spin.length()<.5,'spin '+drive.spin.length())
+  b.onpointermove(at(0,-34))
+  await p.step(6)
+  assert.ok(Math.abs(drive.spin.x)>1,'flips '+drive.spin.x)
+}))
+
+test('the shield of a tank keeps hits off for a while and has to charge again',()=>phone(async p=>{
+  await p.step(30)
+  p.start('tanks','tank',{limit:'240'})
+  p.think=()=>({});p.steer=()=>{}
+  await p.step(150)
+  const {r}=p,{play}=p.drive
+  assert.equal(play.line.label,'Shield')
+  assert.ok(p.tap('power'))
+  await p.step(3)
+  assert.ok(r.boons.auras[0].visible)
+  for(let i=0;i<4;i++)assert.ok(!r.arena.hit(1,0,false))
+  assert.ok(play.line.wait>13 && !p.tap('power'))
+  await p.step(270)
+  assert.ok(!r.boons.has(0,0,r.elapsed))
+  await p.step(60*10)
+  assert.ok(play.line.wait<=0)
+}))
+
+test('a car slams down on whoever is close, and a missile finds its way',()=>phone(async p=>{
+  await p.step(30)
+  p.start('deathmatch','crawler',{limit:'240'})
+  p.think=()=>({});p.steer=()=>{}
+  // Nothing else to pick up.
+  p.r.finds.update=()=>undefined
+  const {drive}=p,{play}=drive,by=[],{hit}=p.r.arena
+  p.r.arena.hit=(a,b)=>{if(!a)by.push(b);return false}
+  await p.step(260)
+  const near=drive.anchor.clone().add(new Vector3(.3,0,0))
+  assert.equal(play.second.label,'Slam')
+  drive.play.bots.poses().forEach(b=>b.pose.position.copy(near))
+  assert.ok(p.tap('power') && drive.airborne)
+  for(let i=0;i<120 && drive.airborne;i++){drive.play.bots.poses().forEach(b=>b.pose.position.copy(near));await p.step(1)}
+  await p.step(2)
+  assert.ok(by.length>0,'someone fell over')
+  assert.ok(play.second.wait>4)
+  // Picked up, used once, and the slam is back.
+  p.r.arsenal.piece[0]=1;p.r.arsenal.ready[0]=0
+  await p.step(2)
+  assert.equal(play.second.label,'Missile')
+  by.length=0
   p.tap('grenade')
   await p.step(2)
-  assert.ok(a.turrets[0].visible && p.get('cards').hidden)
-  a.ready[0]=0
-  await p.step(2)
-  p.hold('grenade',true)
-  await p.step(30)
-  assert.ok(!p.get('cards').hidden && !a.ramps[0].visible)
-  p.hold('grenade',false)
-  p.get('card2').onclick()
-  await p.step(3)
-  assert.ok(a.ramps[0].visible && p.get('cards').hidden)
-  assert.equal(p.get('grenadeLabel').textContent,'Ramp')
+  assert.equal(play.second.label,'Slam')
+  const s=p.r.arsenal.shots.find(s=>s.o.visible && s.kind==='rocket')
+  assert.ok(s && s.prey>0)
+  for(let i=0;i<260 && !by.length;i++)await p.step(1)
+  assert.ok(by.length,'it got someone')
+  p.r.arena.hit=hit
 }))
+
+test('a ghost leaves a gap in its light trail and nothing touches it',()=>phone(async p=>{
+  await p.step(30)
+  p.start('tron','bike')
+  p.think=()=>({});p.steer=()=>{}
+  await p.step(170)
+  const {drive}=p,{play}=drive,track=()=>p.r.trails.get(0)
+  assert.equal(play.second.label,'Ghost')
+  assert.ok(p.tap('power'))
+  await p.step(20)
+  assert.ok(track().some(s=>s.gone))
+  assert.ok(!p.r.arena.hit(1,0,false))
+  await p.step(120)
+  assert.ok(!track().at(-1)?.gone && play.second.wait>5)
+}))
+
+test('a train turns around: its last wagon becomes the engine, on the same track',()=>phone(async p=>{
+  await p.step(30)
+  p.start('train','train',{limit:'240'})
+  p.think=()=>({});p.steer=()=>{}
+  await p.step(230)
+  const {drive}=p,{play}=drive,w=p.r.railway
+  w.cars[0]=4
+  // Bent, so that the ends don't simply point away from each other.
+  p.hold('move',true,1,0)
+  await p.step(100)
+  assert.equal(w.train(0).length,4)
+  const head=p.me.clone(),before=w.train(0).map(c=>({...c})),end=before.at(-1)
+  assert.equal(play.second.label,'Turn around')
+  assert.ok(p.tap('power'))
+  assert.ok(Math.hypot(p.me.x-end.x,p.me.z-end.z)<.02)
+  await p.step(1)
+  const after=w.train(0),off=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
+  assert.equal(after.length,4)
+  assert.ok(off(after[3],head)<.05,'the engine is the last wagon now')
+  for(let i=0;i<3;i++)assert.ok(off(after[i],before[2-i])<.09,'wagon '+i+' stays about where it was')
+  await p.step(20)
+  assert.ok(!p.r.arena.stunned(0) && drive.chassis.velocity.length()>.2)
+  assert.ok(play.second.wait>9 && !p.tap('power'))
+}))
+
+test('the rope charges like every other ability, but only once it held on to something',()=>phone(async p=>{
+  await p.step(30)
+  const {drive}=p,{play}=drive
+  play.ride=drive.chassis.kind='robot'
+  p.start('deathmatch','robot',{limit:'240'})
+  p.think=()=>({});p.steer=()=>{}
+  await p.step(260)
+  p.r.arena.hit=()=>false
+  assert.equal(play.line.label,'Rope')
+  // Up at the sky: nothing there, nothing spent.
+  assert.ok(p.tap('power'))
+  await p.step(40)
+  assert.ok(!(play.line.wait>0))
+  p.gaze.copy(p.me).add(new Vector3(0,0,-.8))
+  await p.step(5)
+  assert.ok(p.tap('power') && drive.rope.active)
+  for(let i=0;i<300 && drive.rope.active;i++){await p.step(1)}
+  await p.step(1)
+  assert.equal(play.line.label,'Rope')
+  assert.ok(play.line.wait>8 && play.line.of===10)
+}))
+
+test('the sign at the top says what is wrong, and nothing when all is well',()=>phone(async p=>{
+  await p.step(30)
+  const {drive}=p,{play}=drive
+  assert.deepEqual(play.news([]).map(n=>n.kind),['ok'])
+  assert.equal(play.news([{kind:'scan',text:'x'}])[0].kind,'scan')
+  p.start('deathmatch','robot')
+  await p.step(60)
+  assert.equal(drive.shown,'ok')
+  let stuck=3
+  Object.defineProperty(drive,'stuckFor',{get:()=>stuck,set(){}})
+  drive.report()
+  assert.equal(drive.shown,'ok','not for a moment only')
+  await p.step(60)
+  assert.equal(drive.shown,'lift')
+  p.get('driveStatus').onclick()
+  assert.match(p.get('driveHint').textContent,/helicopter/)
+  stuck=0
+  await p.step(90)
+  assert.equal(drive.shown,'ok')
+  assert.ok(p.get('driveNote').hidden,'the note goes when it is over')
+}))
+
+test('every game has a line about it, and every button a word on what it does',async()=>{
+  const {goals,hints,does,what}=await import('../src/help.ts'),{modes}=await import('../src/round.ts')
+  for(const m of ['free',...modes]){
+    assert.ok(goals[m]?.length>10 && goals[m].length<75,m)
+    assert.ok((hints[m]??[]).length<3)
+  }
+  for(const [k,v] of Object.entries(does))assert.ok(v.length<50,k)
+  assert.ok(what('Blaster','siege') && what('Hammer','rally'))
+})

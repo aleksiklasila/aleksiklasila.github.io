@@ -240,7 +240,7 @@ test('a real ride stands on the tower, falls through a gap and lands on the stor
     const y=round(host).party
     await wait(()=>y.options.length,'vote')
     y.options=[tower,tower,tower,15]
-    await wait(()=>y.stage==='ready','setup',()=>phones.forEach(p=>p.click('card0')))
+    await wait(()=>y.stage==='ready','setup',()=>phones.forEach(p=>p.play.pick(0)))
     await wait(()=>phones.every(p=>round(p).party.stage==='play'),'play')
     const high=p=>shared(p,p.drive.car.root.position).y-y.center.y
     for(const p of phones)assert.ok(Math.abs(high(p)-.9)<.03,p.name+' stands at '+high(p))
@@ -261,7 +261,7 @@ test('a real ride stands on the tower, falls through a gap and lands on the stor
 test('bots take the empty seats of a room when asked to, and give them up',async()=>{
   await party('rally','crawler',async({phones,host,guests,wait,round,sim,net})=>{
       assert.equal(round(host).arena.bots,0b1000)
-    await wait(()=>phones.every(p=>round(p).rally.stage==='race'),'race',()=>phones.forEach(p=>round(p)?.rally.stage==='build' && p.press('pass')))
+    await wait(()=>phones.every(p=>round(p).rally.stage==='race'),'race',()=>phones.forEach(p=>round(p)?.rally.stage==='build' && p.act(()=>p.play.shoot(p.drive.anchor,0,'pass'))))
     for(const p of guests){
       assert.equal(round(p).arena.name(3),'Bot 4')
       assert.ok(p.net.party.some(q=>q.id===3),'a guest sees the bot')
@@ -337,7 +337,7 @@ test('a party goes on under a new host, with the scores and the number of games 
     const other=guests.find(p=>p!==heir)
     await wait(()=>round(other).party.no===3 && round(other).arena.scores[0]===9,'the other one')
     // And it can be played on.
-    await wait(()=>round(heir).party.stage==='play','play',()=>guests.forEach(p=>p.click('card3')))
+    await wait(()=>round(heir).party.stage==='play','play',()=>guests.forEach(p=>p.play.pick(3)))
   })
 })
 
@@ -394,4 +394,27 @@ test('on red whoever moves is knocked down and loses gold, on green nobody is',(
   }
   assert.equal(caught,1)
   assert.ok(safe>30 && y.found[0]>=3)
+})
+test('someone whose phone restarts gets back onto the tower and into the club, right where the game is',async()=>{
+  for(const which of [tower,club])await party('party','robot',async({host,guests,wait,round})=>{
+    const y=round(host).party,[p,q]=guests
+    await wait(()=>y.options.length,'vote')
+    y.options=[which,which,which,15];y.votes=[1,1,1,0]
+    await wait(()=>y.stage==='play','play')
+    const key=host.room.key,seat=q.net.slot
+    // Everybody else hovers where nothing can happen to them, and the bars rest.
+    y.spin=()=>{};y.drop=()=>{}
+    q.die()
+    await wait(()=>round(host).arena.bots&(1<<seat),'bot')
+    assert.ok(y.alive(seat) && y.stage==='play','the bot plays on')
+    q.boot();q.enter(key)
+    await wait(()=>!(round(host).arena.bots&(1<<seat)) && q.net?.transform && round(q)?.started && !q.net.phase,'back')
+    let on=false
+    await wait(()=>{
+      const c=round(host).party.center,at=round(host).arena.players.find(p=>p.id===q.net.slot)?.position
+      on=!!at && (which===tower?at.y>c.y+.3:Math.hypot(at.x-c.x,at.z-c.z)<y.size)
+      return on || y.stage!=='play'
+    },'stage')
+    assert.ok(on && y.alive(q.net.slot),games[which].name)
+  })
 })

@@ -1,16 +1,19 @@
 import type {Picture} from './sight.ts'
 import type {Frame as Shot} from './frame.ts'
-import {Matrix4,Vector3,type Scene} from 'three'
+import {Group,Matrix4,Vector3,type Scene} from 'three'
 import {angle,project,type Frame} from './alignment.ts'
-import type {World} from './ground.ts'
+import {Ground,type Changes,type World} from './ground.ts'
 import {TrailDrive} from './drive.ts'
 
 // Standalone games use terrain columns. An activity launched inside a
 // model or test scan shares the existing world-space patches.
-interface Activity {
+export interface Activity {
   setActive(on:boolean,standalone?:boolean,invite?:string):void
   trackingLost():void
   position():number[]|undefined
+  // How large everything is, and that it has changed by this factor.
+  size:number
+  resized(k:number):void
   // Nothing moves right now, as in a menu.
   resting():boolean
   interests():number[]
@@ -122,8 +125,47 @@ export class GameCamera {
     return true
   }
 }
+// A game plays in a world of its own where a robot is always as tall as a
+// hand. To make it larger the world around it shrinks: what is measured on the
+// way in, and what it draws grows by the same on the way out. So every speed,
+// distance and size in every game fits by itself.
+export class Stage {
+  readonly root=new Group()
+  private size=1
+  private small?:Ground
+  private source?:World
+  private eye={transform:{matrix:new Float64Array(16)},tracked:true}
+  private rescale(a:Activity,map:World){
+    const n=map instanceof Ground?a.size:1
+    if(n===this.size && map===this.source)return
+    this.small=map instanceof Ground && n>1?map.shrunk(n):undefined
+    if(n!==this.size){
+      a.resized(this.size/n)
+      this.size=n
+      this.root.scale.setScalar(n)
+    }
+    this.source=map
+  }
+  learn(map:Ground,changes:Changes){
+    if(this.small && map===this.source)this.small.shrink(map,this.size,changes)
+  }
+  frame(a:Activity,time:number,view:GameView,map:World,cell:number){
+    this.rescale(a,map)
+    if(this.size===1){a.frame(time,view,map,cell);return}
+    const m=this.eye.transform.matrix
+    m.set(view.transform.matrix)
+    for(let i=12;i<15;i++)m[i]/=this.size
+    this.eye.tracked=view.tracked!==false
+    a.frame(time,this.eye,this.small??map,cell)
+  }
+  interests(a:Activity){return a.interests().map(v=>v*this.size)}
+}
 export class Games {
   current?:Activity
+  private stage=new Stage()
+  learn(map:Ground,changes:Changes){this.stage.learn(map,changes)}
+  frame(time:number,view:GameView,map:World,cell:number){if(this.current)this.stage.frame(this.current,time,view,map,cell)}
+  interests(){return this.current && this.stage.interests(this.current)}
   private panel?:HTMLElement
   private invite?:string
   join(key:string){
@@ -131,7 +173,10 @@ export class Games {
     document.getElementById('playground')!.click()
     this.invite=undefined
   }
-  constructor(scene:Scene,onChange:(playing:boolean)=>void,standalone:()=>boolean){
+  constructor(root:Scene,onChange:(playing:boolean)=>void,standalone:()=>boolean){
+    const scene=this.stage.root
+    scene.userData=root.userData
+    root.add(scene)
     const register=(choice:string,panel:string,exit:string,create:(el:HTMLElement)=>Activity)=>{
       const el=document.getElementById(panel)!
       let instance:Activity|undefined

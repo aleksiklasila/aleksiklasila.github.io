@@ -189,6 +189,7 @@ export class Hill {
     let sides=0
     for(const p of arena.players)if(!arena.stunned(p.id) && this.within(p.position)){
       this.inside|=1<<p.id
+      arena.engage(p.id)
       sides|=1<<(arena.teams?arena.team(p.id):p.id)
     }
     const alone=sides && !(sides&(sides-1))

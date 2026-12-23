@@ -1,22 +1,13 @@
 import * as T from 'three'
-import {blocks} from './pieces.ts'
 
 // Where players go back to after a knockdown, before they are in again.
 export const campRadius=.24
-const plain=new T.MeshStandardMaterial({color:0xffffff,roughness:.8,flatShading:true})
-
 function camp(){
-  const root=new T.Group(),glow=new T.MeshBasicMaterial(),{box,bake}=blocks()
+  const root=new T.Group(),glow=new T.MeshBasicMaterial()
   const ring=new T.Mesh(new T.TorusGeometry(campRadius-.02,.011,6,36).rotateX(Math.PI/2).translate(0,.012,0),glow)
-  // A pole with a pennant, off to the side so that it is never in the way.
-  box(0xe4f8ff,0,.17,0,.012,.34,.012)
-  box(0xffffff,0,.01,0,.07,.02,.07)
-  const pole=bake(),cloth=new T.Mesh(new T.ConeGeometry(.052,.15,3,1).rotateZ(-Math.PI/2).scale(1,1,.12).translate(.08,.285,0),glow)
-  pole.add(cloth)
-  pole.position.set(campRadius-.02,0,0)
-  root.add(ring,pole)
+  root.add(ring)
   root.visible=false
-  return {root,glow,cloth}
+  return {root,glow}
 }
 // Fades out toward the top.
 function column(){
@@ -60,10 +51,7 @@ export class Camps {
     this.pieces[i].visible=true
   }
   animate(now:number,colors:number[],home?:T.Vector3,color=0xffffff){
-    for(const [i,c] of this.all.entries())if(c.root.visible){
-      c.glow.color.setHex(colors[i])
-      c.cloth.rotation.y=.35*Math.sin(now*3+i)
-    }
+    for(const [i,c] of this.all.entries())if(c.root.visible)c.glow.color.setHex(colors[i])
     const b=this.beacon
     b.visible=!!home
     if(!home)return
@@ -71,14 +59,4 @@ export class Camps {
     b.material.color.setHex(color)
     b.scale.set(1+.06*Math.sin(now*5),.45,1+.06*Math.sin(now*5))
   }
-}
-
-// What everybody sees of a player who is on the way back.
-export function whiteFlag(size=1){
-  const {box,bake}=blocks(),root=new T.Group()
-  box(0x9aa7ad,0,.1*size,0,.008,.2*size,.008)
-  const cloth=new T.Mesh(new T.BoxGeometry(.11*size,.075*size,.004).translate(.058*size,.16*size,0),plain)
-  root.add(bake(),cloth)
-  root.visible=false
-  return {root,wave(t:number){cloth.rotation.y=.3*Math.sin(t*6)}}
 }

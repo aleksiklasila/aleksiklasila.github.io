@@ -78,6 +78,8 @@ export class Field {
   breakUntil=0
   waiting=false
   get placed(){return this.half>0}
+  // The same for a guest, who only gets to see the pieces.
+  get stands(){return this.placed || this.bases[0].visible || this.goals[0].visible}
   reset(bestOf:number){
     this.former=undefined
     this.tries=this.half=this.began=this.breakUntil=this.nextTry=this.resetAt=this.noTouch=0
@@ -226,7 +228,7 @@ export class Field {
         const close=arena.players.filter(p=>!arena.stunned(p.id) && contact(p.position,f.position))
         if(loose && (now>=this.returnAt[i] || close.some(p=>arena.team(p.id)===i))){this.home(i);continue}
         const thief=close.find(p=>arena.team(p.id)!==i)
-        if(thief){this.owners[i]=thief.id;this.dropped&=~(1<<i)}
+        if(thief){arena.engage(thief.id);this.owners[i]=thief.id;this.dropped&=~(1<<i)}
       }
     }
   }

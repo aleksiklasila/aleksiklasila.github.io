@@ -494,12 +494,12 @@ test('a guess stays a guess when another phone takes over',()=>{
     const g=player(),h=player(),old={x:.4,y:0,z:-1.1,yaw:.7}
     const extra={missing:[],rtt:()=>0,age:()=>0,slots:[0],host:false,send:()=>true}
     g.room={...extra};h.room={...extra}
-    for(const p of [g,h])p.hostFrame=7
+    for(const p of [g,h])p.hostFrame=35
     if(own)g.guess=frame;else g.fixed=frame
     if(heir)h.guess=old;else h.fixed=old
-    h.rebase(9)
+    h.rebase(45)
     g.receive(0,Int16Array.from(h.bridge(h.line)))
-    assert.equal(g.hostFrame,9)
+    assert.equal(g.hostFrame,45)
     // Either way the game goes on where it was.
     const p=project(inverse(old),frame)
     assert.ok(near(g.transform,{...p,yaw:angle(frame.yaw-old.yaw)}),JSON.stringify(g.transform))

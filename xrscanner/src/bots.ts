@@ -10,7 +10,7 @@ import {Ground,type World} from './ground.ts'
 import {guns} from './pieces.ts'
 import type {Pose} from './poses.ts'
 import {Brawl} from './brawl.ts'
-import {anywhere,spawn,surface,type Round} from './round.ts'
+import {anywhere,domed,rest,spawn,surface,type Round} from './round.ts'
 import {terrain} from './terrain.ts'
 import {Spring} from './spring.ts'
 import {Squeeze} from './squeeze.ts'
@@ -72,6 +72,10 @@ class Bot {
   rise=0
   up=false
   sized=-1
+  // What its ride can do: when again, and until when it lasts.
+  powerAt=0
+  ghostUntil=0
+  slamming=false
   constructor(id:number,ride:Ride){
     this.id=id
     this.avatar=new Avatar(id)
@@ -86,6 +90,8 @@ class Bot {
 // and respect the scan: walls, unknown space and their own cooldowns.
 type Plan={goal:Vector3,stop:number,attack:boolean,rival?:Racer,kick?:Vector3}
 export class Bots {
+  // One came down hard.
+  struck?:(p:Vector3)=>void
   root=lean(new Group())
   private bots:Bot[]=[]
   private time=0
@@ -96,12 +102,32 @@ export class Bots {
     this.bots=ids.map(id=>new Bot(id,ride))
     for(const {avatar} of this.bots)this.root.add(avatar.root,avatar.helicopter.root)
   }
-  add(id:number,ride:Ride){
+  // at: where whoever sat there was.
+  add(id:number,ride:Ride,at?:{position:Vector3,yaw?:number}){
     if(this.bots.some(b=>b.id===id))return
     const b=new Bot(id,ride)
     this.bots.push(b)
+    if(at)this.put(b,at.position,at.yaw??0)
     this.root.add(b.avatar.root,b.avatar.helicopter.root)
   }
+  private put(b:Bot,p:Vector3,yaw:number){
+    const {pose,chassis}=b,now=this.time
+    pose.position.copy(p)
+    b.floor=p.y
+    b.placed=true
+    b.lost=0
+    b.moved.copy(p)
+    b.movedAt=now
+    b.nextSwap=now+5+6*Math.random()
+    b.nextTurret=now+9+12*Math.random()
+    b.side=Math.random()<.5?-1:1
+    pose.yaw=b.heading=yaw
+    b.explored.reset()
+    b.explored.visit(p)
+    chassis.velocity.setScalar(0)
+  }
+  // Everyone comes in anew.
+  scatter(){for(const b of this.bots){b.placed=false;b.nextTry=0}}
   // Someone real sits down there.
   remove(id:number){
     for(const b of this.bots)if(b.id===id)this.root.remove(b.avatar.root,b.avatar.helicopter.root)
@@ -246,7 +272,8 @@ export class Bots {
     const {arena,field}=r,p=b.pose.position,team=arena.team(b.id)
     const near=(a:{position:Vector3},c:{position:Vector3})=>a.position.distanceToSquared(p)-c.position.distanceToSquared(p)
     const rivals=arena.players.filter(q=>q.id!==b.id && !arena.allies(b.id,q.id) && !arena.stunned(q.id)).sort(near)
-    const rival=rivals[0]
+    // Nothing hits those who are just back.
+    const rival=rivals.find(q=>!arena.shielded(q.id))??rivals[0]
     if(r.football){
       const goal=field.bases[1-team].position,ball=field.ball.position
       const mates=arena.players.filter(q=>arena.team(q.id)===team && !arena.stunned(q.id))
@@ -353,8 +380,13 @@ export class Bots {
   private open(b:Bot,map:World,cell:number,angle:number,r:Round){
     const p=b.pose.position,x=Math.sin(angle),z=Math.cos(angle)
     // A wall of light a bike's turn ahead counts as a wall.
-    if(r.mode==='tron' && r.trails.hit(p,{x:p.x+.62*x,y:p.y,z:p.z+.62*z},b.id)>=0)return false
+    if(r.mode==='tron' && this.time>=b.ghostUntil && r.trails.hit(p,{x:p.x+.62*x,y:p.y,z:p.z+.62*z},b.id)>=0)return false
     if(r.mode==='train' && [.2,.32,.44].some(d=>r.railway.touches({x:p.x+d*x,y:p.y,z:p.z+d*z},b.id,.11)>=0))return false
+    // Another engine: where it will be when this one gets there.
+    if(r.mode==='train' && r.arena.players.some(q=>q.id!==b.id && !r.arena.stunned(q.id) && [.2,.34,.48].some(d=>{
+      const v=q.motion?.velocity,t=d/pace.train
+      return Math.hypot(p.x+d*x-q.position.x-t*(v?.x??0),p.z+d*z-q.position.z-t*(v?.z??0))<.17
+    })))return false
     if(r.mode==='train' && [.2,.32].some(d=>r.railway.meets({x:p.x+d*x,y:p.y,z:p.z+d*z})))return false
     let y=p.y
     for(const d of [.14,.28]){
@@ -383,6 +415,35 @@ export class Bots {
     const points=r.mode==='paint'?r.turf.counts:arena.scores,own=points[id]
     const theirs=people.reduce((n,p)=>n+points[p.id],0)/people.length
     return (theirs-own)/(theirs+own+(r.mode==='paint'?80:8))
+  }
+  private around(b:Bot,map:World,cell:number,wish:number,r:Round){
+    const way=this.steer(b,map,cell,wish,r)
+    // No way but back.
+    return way===undefined || Math.cos(way-b.pose.yaw)>0 && !this.open(b,map,cell,b.pose.yaw+Math.PI,r)?this.escape(b,map,cell,wish,r)??way:way
+  }
+  // Cornered: a bike goes through, a train leaves by its other end.
+  private escape(b:Bot,map:World,cell:number,wish:number,r:Round){
+    const now=this.time,{pose}=b
+    if(now<b.powerAt || r.elapsed<4)return
+    if(r.mode==='tron'){
+      b.ghostUntil=now+2
+      const way=this.steer(b,map,cell,wish,r)
+      if(way===undefined)b.ghostUntil=0
+      else b.powerAt=now+2+rest
+      return way
+    }
+    const to=r.mode==='train' && r.railway.train(b.id).length>1 && r.railway.tail(b.id)
+    if(!to)return
+    const from=pose.position.clone()
+    pose.position.copy(to.position)
+    if(!this.open(b,map,cell,to.yaw+Math.PI,r)){pose.position.copy(from);return}
+    b.powerAt=now+rest
+    b.floor=to.position.y
+    pose.yaw=wrap(to.yaw)
+    b.moved.copy(to.position);b.movedAt=now
+    b.explored.visit(to.position)
+    b.chassis.velocity.set(-Math.sin(pose.yaw),0,-Math.cos(pose.yaw)).multiplyScalar(b.speed)
+    return pose.yaw+Math.PI
   }
   private steer(b:Bot,map:World,cell:number,wish:number,r:Round){
     for(const turn of detours){
@@ -440,21 +501,9 @@ export class Bots {
           const taken=this.bots.filter(o=>o.placed).map(o=>o.avatar.root)
           const spot=spawn(base,map,cell,true,taken,undefined,true)??(++b.lost>2?anywhere(base,map,cell,true,taken,undefined,true):undefined)
           if(spot){
-            p.copy(spot)
-            b.floor=spot.y
-            b.placed=true
-            b.lost=0
-            b.moved.copy(p)
-            b.movedAt=now
+            this.put(b,spot,Math.atan2(spot.x-player.x,spot.z-player.z))
             // Give the player a moment before the first shot.
             b.nextShot=now+3+Math.random()
-            b.nextSwap=now+5+6*Math.random()
-            b.nextTurret=now+9+12*Math.random()
-            b.side=Math.random()<.5?-1:1
-            pose.yaw=b.heading=Math.atan2(p.x-player.x,p.z-player.z)
-            b.explored.reset()
-            b.explored.visit(p)
-            v.setScalar(0)
           }
         }
         if(!b.placed){b.avatar.hide();continue}
@@ -534,7 +583,7 @@ export class Bots {
           pose.yaw=y.angle
           // Everyone has their own idea of a good spot.
           if(b.heat!==y.no){b.heat=y.no;b.wishAt=y.until-1-4.5*Math.random()}
-          if(y.stage==='plane' && (r.elapsed>=b.wishAt || !(y.aboard&~r.arena.bots) && Math.random()<2*dt))r.act('pass',p,0,b.id)
+          if((r.elapsed>=b.wishAt || !(y.aboard&~r.arena.bots) && Math.random()<2*dt))r.act('pass',p,0,b.id)
           b.rise=-.1
           b.moved.copy(p);b.movedAt=now
           party.push({...pose,id:b.id})
@@ -563,6 +612,15 @@ export class Bots {
           // Try the whole loadout, and hold ground with a turret now and then.
           if(armed && now>=b.nextSwap){b.nextSwap=now+7+8*Math.random();r.act('trap',p,pose.yaw,b.id)}
           if(now>=b.nextTurret && rival.position.distanceTo(p)<1.3){b.nextTurret=now+30+20*Math.random();r.act('grenade',p,pose.yaw,b.id)}
+        }
+        // What only this ride can do, not every time that it could.
+        if(rival && now>=b.powerAt && !b.up && r.pvp && (pose.ride==='tank' || pose.ride==='crawler')){
+          const far=rival.position.distanceTo(p),tank=pose.ride==='tank'
+          if(far<(tank?1.1:.45)){
+            b.powerAt=now+rest+(tank?domed:0)+(3+9*Math.random())*(1-.6*b.form)
+            if(tank)r.act('power',p,pose.yaw,b.id)
+            else{b.rise=2.7;b.up=b.slamming=true}
+          }
         }
         if(armed && rival){
           const x=rival.position.x-p.x,z=rival.position.z-p.z
@@ -612,7 +670,7 @@ export class Bots {
       }else b.movedAt=now
       if(now>=b.nextThink){
         b.nextThink=now+.12
-        const free=wish===undefined || gliding || r.mode==='brawl'?wish:this.steer(b,map,cell,wish,r)
+        const free=wish===undefined || gliding || r.mode==='brawl'?wish:this.around(b,map,cell,wish,r)
         b.form=this.form(b.id,r)
         b.speed=free===undefined?0:(r.mode==='brawl' && r.brawl.carries(b.id)>=0?.65:1)*(r.mode==='paint' && r.turf.whose(p)>=0?r.arena.allies(r.turf.whose(p),b.id) || r.turf.whose(p)===b.id?1.18:.72:1)*pace[pose.ride]*(1+(b.form>0?.5:.35)*b.form)*(r.mode==='party' && r.party.live && r.party.holder===b.id?1.5:1)
         if(out)b.speed=Math.max(b.speed,hurry*pace[pose.ride])
@@ -688,11 +746,16 @@ export class Bots {
         p.y+=b.rise*dt
         b.rise-=9.81*dt
         if(gliding)b.rise=Math.max(-sink,b.rise)
-        if(b.rise<0 && p.y<=b.floor){p.y=b.floor;b.up=false}
+        if(b.slamming && b.rise<.3)b.rise=Math.min(-3.6,b.rise)
+        if(b.rise<0 && p.y<=b.floor){
+          p.y=b.floor;b.up=false
+          if(b.slamming){b.slamming=false;this.struck?.(p);r.act('power',p,pose.yaw,b.id)}
+        }
       }else p.y=b.heave.stand(p.y,b.floor,.9,1.8,dt)
       if(b.up)b.heave.speed=0
       pose.pitch=b.nod.to(pose.pitch,b.up?0:b.slope,27,dt)
       pose.airborne=b.up
+      pose.motion.ghost=now<b.ghostUntil
       party.push({...pose,id:b.id})
       b.avatar.show(pose,dt,r.gunFor(b.id),r.arena.knocked(b.id),0,out)
       const coat=r.color(b.id)

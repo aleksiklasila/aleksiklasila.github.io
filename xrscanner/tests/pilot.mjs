@@ -56,8 +56,13 @@ export class Pilot{
     else if(id!==undefined){this.keys.delete(drive);b.onpointerup({pointerId:id})}
   }
   tap(drive){
-    const id=drive==='pass'?'passBall':drive,b=this.get(id)
-    if((drive==='trap' || drive==='grenade' || drive==='pass') && (b.hidden || b.disabled))return false
+    // Whichever hand has that at the moment.
+    if(['trap','grenade','pass','rope','power'].includes(drive)){
+      const {first,second,line}=this.drive.play,does=h=>h && !h.off && !(h.wait>0) && (drive==='power'?h.own:drive==='rope'?h.own && /Rope|Let go/.test(h.label):h.action===drive)
+      const own=['robot','tank'].includes(this.drive.chassis.kind) && does(line)
+      if(!own && !does(first) && !does(second))return false
+      drive=own?'rope':does(first)?'shoot':'second'
+    }
     this.hold(drive,true);this.hold(drive,false)
     return true
   }
@@ -183,7 +188,7 @@ export class Pilot{
     if(r.mode==='trial')return {go:r.target.visible?r.target.position:undefined,boost:true}
     if(r.mode==='survival'){
       const h=r.horde,foes=near(r.enemies)
-      if(h.calm && !(h.chosen&1) && Math.random()<.03)this.get('card'+Math.floor(Math.random()*3)).onclick()
+      if(h.calm && !(h.chosen&1) && Math.random()<.03)play.pick(Math.floor(Math.random()*3))
       const help=near([r.medkit,...r.boons.orbs,...r.ride==='robot'?[r.supplies]:[]])[0],foe=foes[0]
       if(r.ride==='crawler')return {go:(r.medkit.visible && r.medkit.position) || help?.position || foe?.position,boost:!!foe}
       if(r.ride==='tank')return {go:foe && foe.position.distanceTo(me)<.8 && foe.userData.variant<2?{x:2*foe.position.x-me.x,z:2*foe.position.z-me.z}:help?.position,look:foe?.position,fire:!!foe && this.gaze.distanceTo(foe.position)<.12}
@@ -203,7 +208,7 @@ export class Pilot{
         const a=Math.random()*7,d=.55+.7*Math.random(),c=s.core.position,q=this.site.floor(c.x+d*Math.sin(a),c.y,c.z+d*Math.cos(a),1,.5)
         this.plot=q;this.plotUntil=this.time+1.6
       }else if(this.time>this.plotUntil)this.plot=undefined
-      return {look:this.plot??bug?.position??s.core.position,trap:!!this.plot && (o?.kind==='build' || o?.kind==='upgrade') && this.gaze.distanceTo(this.plot)<.05,
+      return {look:this.plot??bug?.position??s.core.position,trap:!!this.plot && (!play.planning && !o || o?.kind==='build' || o?.kind==='upgrade') && (!play.planning && !o || this.gaze.distanceTo(this.plot)<.05),
         grenade:Math.random()<.004,face:bug && toward(bug.position),fire:r.armed && !!bug && aimed(bug.position),go:bug && r.ride!=='robot'?bug.position:bug && bug.position.distanceTo(me)>1.4?bug.position:undefined,boost:true}
     }
     if(r.mode==='stunt'){
@@ -251,7 +256,7 @@ export class Pilot{
     if(r.mode==='rally' && r.rally.stage==='build'){
       const y=r.rally
       if(y.done(0))return {}
-      if(y.picks[0]<0 && Math.random()<.02)this.get('card'+Math.floor(Math.random()*4)).onclick()
+      if(y.picks[0]<0 && Math.random()<.02)play.pick(Math.floor(Math.random()*4))
       // It doesn't work out over there? Then closer to where one stands.
       if(this.heat!==y.heat){this.heat=y.heat;this.since=this.time}
       const here=this.time>this.since+5?y.route.filter(p=>this.site.floor(p.x,p.y,p.z,.1,.1) && Math.hypot(p.x-this.eye.x,p.z-this.eye.z)<1.2):[]
@@ -260,7 +265,7 @@ export class Pilot{
       return {look:this.plot,trap:y.picks[0]>=0 && this.gaze.distanceTo(this.plot??me)<.05}
     }
     if(r.mode==='party' && r.party.stage==='vote'){
-      if(!r.party.votes[0] && Math.random()<.02)this.get('card'+Math.floor(Math.random()*4)).onclick()
+      if(!r.party.votes[0] && Math.random()<.02)play.pick(Math.floor(Math.random()*4))
       return {}
     }
     if(r.mode==='royale'){

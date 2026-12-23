@@ -129,9 +129,21 @@ export class Reach {
     // Nothing known in front of the player: where the most room was before is
     // still a place to go, while a ride hangs below the helicopter as well.
     if(!this.seeds.length && this.ready && this.size>.5)this.seeds.push(this.heart.clone())
+    if(!this.seeds.length && !ride)this.about(map,o)
     if(ride)this.seeds.push(ride.clone())
     this.own=ride?this.seeds.length:0
     this.at=this.head=this.tail=0
+  }
+  // Someone who faces a cupboard still has a floor beside them. The closest in
+  // plain view in every direction, since any one of them may be a speck.
+  private about(map:Ground,o:Vector3){
+    for(let a=0;a<2*Math.PI;a+=Math.PI/6)for(let far=.5;far<n*pitch/2;far+=.3){
+      const x=o.x+far*Math.cos(a),z=o.z+far*Math.sin(a),y=map.height(x,z,o.y-2.3,o.y-up)
+      if(y===undefined)continue
+      const p=new Vector3(x,y,z)
+      if(this.sees(map,p))this.seeds.push(p)
+      break
+    }
   }
   private sow(map:Ground,kind:Ride){
     while(this.at<this.seeds.length){

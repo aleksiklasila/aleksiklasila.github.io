@@ -200,3 +200,24 @@ test('the host sees when a guest is in the air: tricks count and paint waits',()
   step()
   assert.ok(r.arena.scores[1]>0,'a flip of a guest scores')
 })
+test('a short dropout is no defeat, and a latecomer gets a plane',()=>{
+  const {r,y,me,foe,step,land}=game(),third={id:2,ride:'robot',position:new Vector3(.6,0,.6),yaw:0,motion:still()}
+  land()
+  let t=r.elapsed*1000+1000,who=[]
+  const run=(s,after)=>{for(let i=0;i<s*30;i++){r.update(t+=33,me,new Vector3(),map,.05,still(),who);after?.()}}
+  who=[foe];run(.2)
+  who=[];run(3.5)
+  assert.ok(y.fights(1) && y.stage==='play')
+  who=[foe,third];run(.1)
+  assert.ok(y.alive(2) && y.has(y.aboard,2) && y.stage==='play' && !y.has(y.aboard,0))
+  assert.ok(y.loot.some(l=>l.falling),'supplies')
+  // It carries them over the room, and out at the end.
+  let top=0
+  run(y.crossing+3,()=>{if(y.has(y.aboard,2)){top=Math.max(top,y.seat(2,r.elapsed).y);y.seat(2,r.elapsed,third.position)}else third.motion=still({airborne:false})})
+  assert.ok(top>=altitude && !y.has(y.aboard,2) && y.fights(2))
+  assert.ok(validRound(Int16Array.from(r.snapshot(false,false))))
+  // Near the end there is nothing left to win.
+  y.playing&=~4;y.phase=3
+  run(.1)
+  assert.ok(!y.alive(2))
+})

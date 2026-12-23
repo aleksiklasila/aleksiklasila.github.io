@@ -46,6 +46,16 @@ test('after a knockdown it is back to base before anything else',()=>{
   step(.1)
   assert.ok(!a.stunned(1) && a.shielded(1),'back, and safe for a moment')
   step(2)
+  assert.ok(!a.hit(0,1,true))
+  const now=Int16Array.from(r.snapshot(false,false))
+  assert.ok(validRound(now))
+  guest.present(now)
+  assert.equal(guest.boons.safe,2,'and everybody sees it')
+  assert.ok(guest.boons.kind[1]<0 && !guest.boons.left(1,guest.elapsed))
+  // Whoever attacks can be attacked.
+  assert.ok(a.canShoot(1) && !a.fresh(1))
+  step(1.1)
+  assert.equal(r.boons.safe,0)
   assert.ok(a.hit(0,1,true))
   // Nobody waits for ever for a base that can't be reached.
   at(1).copy(from)

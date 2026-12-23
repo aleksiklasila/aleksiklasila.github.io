@@ -22,6 +22,8 @@ export const offers:Record<string,number[]>={
   race:[shield,speed,power],tron:[shield,speed],paint:[speed,power],football:[speed]
 }
 const stay=22
+// Where that bit is in what the host sends.
+const flag=1<<12
 
 function orb():Toy{
   const root=new T.Group(),core=new T.Group()
@@ -64,6 +66,8 @@ export class Boons {
   // What each seat has and until when.
   kind=[-1,-1,-1,-1]
   until=[0,0,0,0]
+  // Who is just back in the game and can't be hurt yet, one bit each.
+  safe=0
   private nextAt=0
   private gone=new Map<Toy,number>()
   private auras=[0,1,2,3].map(()=>{
@@ -75,7 +79,7 @@ export class Boons {
   })
   constructor(){this.local.add(...this.auras)}
   reset(){
-    this.kind.fill(-1);this.until.fill(0)
+    this.kind.fill(-1);this.until.fill(0);this.safe=0
     this.nextAt=7
     this.gone.clear()
     for(const o of [...this.orbs,...this.auras])o.visible=false
@@ -135,21 +139,24 @@ export class Boons {
   }
   draw(now:number,where:(id:number)=>T.Vector3|undefined){
     for(const [i,o] of this.auras.entries()){
-      const left=this.left(i,now),p=left?where(i):undefined
+      const left=this.left(i,now),safe=!!(this.safe&(1<<i)),p=left || safe?where(i):undefined
       // Blinks before it runs out.
-      o.visible=!!p && (left>2 || Math.sin(now*18)>-.3)
+      o.visible=!!p && (safe || left>2 || Math.sin(now*18)>-.3)
       if(!p)continue
       o.position.copy(p).y+=.025
-      o.material.color.setHex(boons[this.kind[i]].color)
+      const dome=o.children[0] as T.Mesh<T.BufferGeometry,T.MeshBasicMaterial>
+      o.material.color.setHex(left?boons[this.kind[i]].color:0xffffff)
+      dome.material.color.setHex(left?boons[shield].color:0xffffff)
       o.scale.setScalar(1+.06*Math.sin(now*6))
-      o.children[0].visible=this.kind[i]===shield
+      dome.visible=safe || this.kind[i]===shield
     }
   }
-  snapshot(now:number){return this.kind.map((k,i)=>k<0?0:k+1|Math.max(1,Math.round((this.until[i]-now)*20))<<2)}
+  snapshot(now:number){return this.kind.map((k,i)=>(k<0?0:k+1|Math.max(1,Math.round((this.until[i]-now)*20))<<2)|(this.safe&(1<<i)?flag:0))}
   present(now:number,d:Int16Array){
     for(let i=0;i<4;i++){
       this.kind[i]=Math.min(held,d[i]&3)-1
-      this.until[i]=this.kind[i]<0?0:now+(Math.max(0,d[i])>>2)/20
+      this.until[i]=this.kind[i]<0?0:now+((Math.max(0,d[i])&flag-1)>>2)/20
+      this.safe=this.safe&~(1<<i)|(d[i]&flag?1<<i:0)
     }
   }
 }

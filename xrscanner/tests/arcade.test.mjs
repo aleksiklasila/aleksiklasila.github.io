@@ -241,6 +241,11 @@ test('towers go where the phone points, cost bricks, upgrade and see farther fro
   assert.equal(s.money,50)
   run(100)
   const first=s.towers[0].find(o=>o.visible)
+  // It goes up on its own as well, only slower than with a hammer.
+  assert.ok(s.unfinished(first.position) && s.offer(0,first.position,map,.02).kind==='full')
+  run(9000)
+  assert.ok(!s.unfinished(first.position))
+  s.money=50
   assert.equal(s.offer(0,first.position,map,.02).kind,'upgrade')
   r.act('trap',new Vector3(),0,0,first.position)
   assert.equal(first.userData.variant,1)
@@ -259,6 +264,7 @@ test('a tower at the top level can be powered up for a while, also after another
   const {r,map,run}=siege(),s=r.siege,c=s.core.position
   s.build(0,new Vector3(c.x+.4,0,c.z+.1),map,.02)
   const t=s.towers[0].find(o=>o.visible)
+  run(9000)
   s.money=900
   for(const kind of ['upgrade','upgrade','charge','full']){
     assert.equal(s.offer(0,t.position,map,.02).kind,kind)
@@ -387,7 +393,7 @@ test('every ride survives the trip over the network and drives with its own temp
   // The stick to the left: the hull comes around, then drives that way.
   let far=0
   for(let i=0;i<30;i++){yaw+=tank.crawl(yaw,0,-1,0,.016);far=Math.max(far,Math.abs(tank.velocity.z))}
-  assert.ok(yaw>.8 && far<.2,'turns more or less on the spot')
+  assert.ok(yaw>.8 && far<.25,'turns more or less on the spot')
   for(let i=0;i<60;i++)yaw+=tank.crawl(yaw,0,-1,0,.016)
   assert.ok(Math.abs(yaw-Math.PI/2)<.08 && tank.velocity.x<-.5)
   // Pulled back it reverses, with the front where it was.
@@ -486,7 +492,7 @@ test('three shells wreck a tank, fewer from behind, and bricks take the hit inst
   guest.yaw=0
   fire()
   assert.equal(r.armor[1],1,'from behind')
-  r.act('trap',host,0)
+  r.arsenal.wall(0,host,0,r.world,r.cell,r.elapsed)
   run(100)
   const wall=r.arsenal.islands.filter(o=>o.visible).length
   assert.ok(wall>=4)

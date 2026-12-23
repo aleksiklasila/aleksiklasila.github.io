@@ -1,4 +1,4 @@
-import {Matrix4,Vector3,type Object3D,type Scene} from 'three'
+import {Matrix4,Vector3,type Object3D} from 'three'
 import {inverse,project,type Frame} from './alignment.ts'
 import {Effects} from './fx.ts'
 import {teamColors} from './field.ts'
@@ -11,6 +11,7 @@ import {amber,club,dash,freeze as redLight,games,potato,red,spots,tower} from '.
 import type {Round} from './round.ts'
 import {Sound,type SoundName} from './sound.ts'
 import {medkit} from './royale.ts'
+import {crown,Way} from './way.ts'
 import {news} from './siege.ts'
 import {trickName} from './stunts.ts'
 import {brickColors,creepKinds} from './toys.ts'
@@ -28,7 +29,7 @@ const solid=new Set<Kind>(['island','turret','ramp','tower'])
 export class Juice {
   fx=new Effects()
   sound=new Sound()
-  private scene:Scene
+  private scene:Object3D
   private panel:HTMLElement
   private blown:(p:Vector3,radius:number)=>void
   private round?:Round
@@ -41,7 +42,7 @@ export class Juice {
   private spot=new Vector3()
   private nodes=new Map<string,HTMLElement>()
   private nextPointer=0
-  constructor(scene:Scene,panel:HTMLElement,blown:(p:Vector3,radius:number)=>void){
+  constructor(scene:Object3D,panel:HTMLElement,blown:(p:Vector3,radius:number)=>void){
     this.scene=scene
     this.panel=panel
     this.blown=blown
@@ -60,15 +61,14 @@ export class Juice {
     this.scene.remove(this.fx.root)
     this.round=undefined
     this.show('pointer',false)
+    this.way.hide()
+    this.scene.remove(this.way.root,...this.crowns)
   }
-  // Floats up from the middle, for points and tricks.
+  // No words in a game. The score jumps, and what happened shows in the room.
   pop(text:string,tone=''){
-    const e=this.el('pop')
+    const e=this.el('roundHud')
     if(!e?.animate)return
-    e.textContent=text
-    e.dataset.tone=tone
-    e.animate([{opacity:0,transform:'translate(-50%,40%) scale(.6)'},{opacity:1,transform:'translate(-50%,-10%) scale(1.12)',offset:.15},
-      {opacity:1,transform:'translate(-50%,-20%) scale(1)',offset:.7},{opacity:0,transform:'translate(-50%,-90%) scale(.95)'}],{duration:1250,easing:'ease-out'})
+    e.animate([{transform:'scale(1)',boxShadow:'0 0 0 0 transparent'},{transform:'scale(1.13)',boxShadow:'0 0 0 5px '+(tone==='bad'?'#ff938388':'#ffd76a88'),offset:.25},{transform:'scale(1)',boxShadow:'0 0 0 14px transparent'}],{duration:480,easing:'ease-out'})
   }
   // Floats up from whatever was hit. p is where, in the scan.
   private marks=0
@@ -83,13 +83,10 @@ export class Juice {
     e.dataset.tone=tone
     e.animate([{opacity:0,transform:at+' scale(.5)'},{opacity:1,transform:at+' translateY(-12px) scale(1.15)',offset:.18},{opacity:0,transform:at+' translateY(-46px) scale(.9)'}],{duration:760,easing:'ease-out'})
   }
+  // Only for those who have the screen read to them.
   banner(text:string,sub=''){
     const e=this.el('banner')
-    if(!e?.animate)return
-    e.children[0].textContent=text
-    e.children[1].textContent=sub
-    e.animate([{opacity:0,transform:'translateX(-50%) scaleX(.4)'},{opacity:1,transform:'translateX(-50%) scaleX(1)',offset:.12},
-      {opacity:1,transform:'translateX(-50%) scaleX(1)',offset:.8},{opacity:0,transform:'translateX(-50%) scaleX(1.1)'}],{duration:1900,easing:'cubic-bezier(.2,.9,.3,1)'})
+    if(e?.dataset)e.textContent=text+(sub?'. '+sub:'')
   }
   private flash(color:string){
     const e=this.el('vignette')
@@ -109,6 +106,22 @@ export class Juice {
     this.sound.play('land')
     this.fx.ring(p,0xdfeaf0,Math.min(.34,.1+.08*speed),.35)
     this.fx.burst(p,{color:0xd7e4ea,accent:0x8c9aa5,count:8,speed:.6,up:.2,size:.012,life:.3})
+  }
+  shell(p:Vector3){
+    this.attach()
+    this.sound.play('bonus')
+    this.fx.ring(p,0x8fdcff,.3,.4)
+  }
+  steam(p:Vector3){
+    this.attach()
+    this.fx.burst(p,{color:0xffffff,accent:0xd7e2ea,count:18,speed:.7,up:.9,size:.03,life:.6})
+  }
+  slam(p:Vector3){
+    this.attach()
+    this.sound.play('heavy')
+    this.fx.ring(p,0xffd23f,.55,.4)
+    this.fx.ring(p,0xffffff,.38,.3)
+    this.fx.burst(p,{color:0xd7c7a4,accent:0xffb347,count:26,speed:1.5,up:.6,size:.018,life:.5})
   }
   dust(p:Vector3,yaw:number,boost:boolean){
     this.attach()
@@ -336,7 +349,7 @@ export class Juice {
       }
       last.passed=!!(y.passed&(1<<id))
       if(y.stage!==last.stage && r.mode==='rally'){
-        if(y.stage==='build'){this.sound.play('wave');this.banner(y.heat===y.heats && y.heats>1?'Last round':'Round '+y.heat,'Pick an obstacle and plop it down')}
+        if(y.stage==='build'){this.sound.play('wave')}
         else if(y.stage==='race'){this.sound.play('bonus');this.banner('Go!')}
         else if(y.stage==='result'){
           const first=y.places.indexOf(1)
@@ -373,7 +386,7 @@ export class Juice {
       }
       last.lives=s.lives
       const calm=s.nextAt>0
-      if(calm && !last.calm && s.wave){this.sound.play('bonus');this.banner('Wave '+s.wave+' cleared','Build before the next one')}
+      if(calm && !last.calm && s.wave){this.sound.play('bonus')}
       last.calm=calm
     }
     if(r.frenzy && !last.frenzy && !r.finished){this.sound.play('wave');this.banner('Last 30 seconds','Everything counts double')}
@@ -442,7 +455,7 @@ export class Juice {
       if(y.jabs[i]!==last.jabs[i])this.sound.play('jump',mine && i!==id?mine.distanceTo(p):0,1.5)
       if(y.holder[i]>=0 && last.holder[i]!==y.holder[i]){
         this.sound.play('pickup',mine && i!==id?mine.distanceTo(p):0,i===id?.7:1)
-        if(i===id)this.pop('Wriggle!','bad')
+        if(i===id)this.flash('#ff4a3d')
       }
     }
     last.out=y.out
@@ -454,7 +467,7 @@ export class Juice {
   private program(play:PlayMenu,r:Round,mine:Vector3|undefined){
     const y=r.party,last=this.party,id=play.shared?.slot??0,a=r.arena,left=Math.ceil(y.until-r.elapsed)
     if(y.stage!==last.stage){
-      if(y.stage==='vote'){this.sound.play('wave');this.banner(y.no===y.total && y.total>1?'Last game':'Game '+y.no,'Vote for what comes next')}
+      if(y.stage==='vote'){this.sound.play('wave')}
       else if(y.stage==='ready')this.banner(games[y.game].name,games[y.game].info)
       else if(y.stage==='play'){this.sound.play('bonus');this.banner('Go!');this.was=r.arena.scores[id]}
       else if(y.stage==='result'){
@@ -484,7 +497,7 @@ export class Juice {
     }
     last.out=y.out
     if(y.holder!==last.holder){
-      if(y.holder===id){this.sound.play('hurt');this.pop('You have it!','bad')}
+      if(y.holder===id){this.sound.play('hurt');this.flash('#ff4a3d')}
       else if(last.holder===id && y.holder>=0){this.sound.play('score');this.pop('Passed on!','gold')}
       last.holder=y.holder
     }
@@ -547,7 +560,7 @@ export class Juice {
   // Bosses, fire and frost.
   private horde(r:Round,mine:Vector3|undefined){
     const {horde:h}=r,{last}=this,boss=h.boss<0?undefined:r.ride==='crawler'?h.cars[h.boss].o:h.bodies[h.boss].o
-    if(h.calm && !last.calm){this.sound.play('bonus');this.banner('Wave '+h.wave+' cleared','Choose a reward')}
+    if(h.calm && !last.calm){this.sound.play('bonus')}
     last.calm=h.calm
     const far=boss && mine?mine.distanceTo(this.at(boss.position)):1
     const act=h.boss<0?'walk':h.act
@@ -578,6 +591,40 @@ export class Juice {
     if(h.cold)for(const [i,o] of foes.entries())if(o.visible && h.cold&(1<<i) && Math.random()<.25){
       const p=this.at(o.position)
       this.fx.burst({x:p.x,y:p.y+.12,z:p.z},{color:0xdff6ff,accent:0x8fe9ff,count:1,speed:.2,up:.2,size:.012,life:.5,gravity:.3,spread:.1})
+    }
+  }
+  private way=new Way()
+  private crowns=[0,1,2,3].map(crown)
+  // Where to go right now, if there is one place. The rest is up to everyone.
+  private duty(play:PlayMenu,r:Round,mine:Vector3):Vector3|undefined{
+    const id=play.shared?.slot??0
+    if(play.down || play.halted || r.finished || !r.started)return
+    if(r.arena.walking(id))return r.camp(id)
+    if(r.mode==='hill' || r.mode==='trial' || r.mode==='race')return this.goal(play,r,mine)?.p
+    if(r.course)return this.goal(play,r,mine)?.p
+    if(r.mode==='flag' && r.field.stands)return this.goal(play,r,mine)?.p
+    if(r.mode==='party' && r.party.game===spots)return this.goal(play,r,mine)?.p
+    if(r.mode==='royale'){const g=this.goal(play,r,mine);return g && g.tone!=='bad' && !r.royale.has(r.royale.gliding|r.royale.aboard,id)?g.p:undefined}
+    if(r.mode==='train' && r.railway.cars[id]>2)return this.goal(play,r,mine)?.p
+    if(r.mode==='survival' && r.health<=1 && r.medkit.visible)return r.medkit.position
+    if(r.mode==='stunt' && !r.points)return this.goal(play,r,mine)?.p
+  }
+  private lead(dt:number,play:PlayMenu,ride:Vector3,map:World){
+    const r=this.round!,own=this.frame?ride.clone().copy(project(inverse(this.frame),ride) as Vector3):ride,to=this.duty(play,r,own)
+    if(to && !this.way.root.parent)this.scene.add(this.way.root)
+    this.way.show(dt,performance.now()/1000,ride,to && this.at(to).clone(),map,r.arena.walking(play.shared?.slot??0)?.24:.35)
+  }
+  // Whoever leads wears a crown, and so does whoever has won.
+  private honor(play:PlayMenu,r:Round,mine:Vector3|undefined){
+    const id=play.shared?.slot??0,s=r.arena.scores,top=Math.max(...s),first=s.filter(n=>n===top).length===1 && top>0 && r.pvp && !r.sided && !r.teams?s.indexOf(top):-1
+    const stage=r.mode==='party'?r.party:r.mode==='brawl'?r.brawl:r.mode==='royale'?r.royale:r.mode==='rally'?r.rally:undefined
+    for(const [i,o] of this.crowns.entries()){
+      const on=stage?.stage==='result'?stage.places[i]===1:i===first,q=on?i===id?mine:play.where(i):undefined
+      o.visible=!!q
+      if(!q)continue
+      if(!o.parent)this.scene.add(o)
+      o.position.copy(i===id?q:this.at(q)).y+=(r.ride==='robot'?.33:.27)+.01*Math.sin(r.elapsed*4)
+      o.rotation.y=r.elapsed*1.5
     }
   }
   // What to walk toward, when it isn't in view.
@@ -627,7 +674,7 @@ export class Juice {
     if(r.mode==='brawl')return
     if(r.mode==='stunt'){const k=near(r.stunts.kickers.map(k=>k.ramp));return k && {p:k.position,tone:'gold'}}
     if(r.football)return r.field.ball.visible?{p:r.field.ball.position,tone:'mint'}:undefined
-    if(r.mode==='flag' && r.field.placed){
+    if(r.mode==='flag' && r.field.stands){
       const id=play.shared?.slot??0,team=r.arena.team(id),mineToo=r.field.owners[1-team]===id
       return {p:mineToo?r.field.bases[team].position:r.field.flags[1-team].position,tone:'mint'}
     }
@@ -652,7 +699,8 @@ export class Juice {
     let seen=look(mine),tone='me'
     if(seen.inside){
       // Everything in the round is in its own frame, for a guest as well.
-      const goal=r && r.started && this.goal(play,r,this.frame?mine.clone().copy(project(inverse(this.frame),mine) as Vector3):mine)
+      // The arrows on the floor lead there already.
+      const goal=r && r.started && !this.way.root.visible && this.goal(play,r,this.frame?mine.clone().copy(project(inverse(this.frame),mine) as Vector3):mine)
       if(goal){seen=look(this.at(goal.p).clone());tone=goal.tone}
     }
     this.show('pointer',!seen.inside)
@@ -679,7 +727,10 @@ export class Juice {
       this.seat=play.shared?.slot??0
       this.compare(r,dt,ride?.position,id=>play.where(id))
       this.events(play,r,ride?.position)
-    }
+      this.honor(play,r,ride?.position)
+    }else for(const o of this.crowns)o.visible=false
+    if(r && ride && !play.openPopup)this.lead(dt,play,ride.position,map)
+    else this.way.hide()
     const now=performance.now()
     if(now>=this.nextPointer){
       this.nextPointer=now+50
@@ -694,7 +745,7 @@ export class Juice {
     if(ride && r){
       // A shadow tells where something in the air comes down.
       for(const o of [...r.horde.acid,r.gear.bomb])if(o.visible)drop(this.at(o.position),.06)
-      for(const o of [...r.bodies.walkers,...r.bodies.cars])if(o.visible)drop(this.at(o.position),.11*(r.ride==='crawler'?wrecks:zombies)[o.userData.variant ?? 0].size+.03)
+      for(const o of [...r.bodies.walkers,...r.bodies.cars])if(o.visible)drop(this.at(o.position),.11*((r.ride==='crawler'?wrecks:zombies)[o.userData.variant ?? 0]?.size??1)+.03)
       if(r.mode==='siege')for(const [i,o] of r.siege.creeps.entries())if(o.visible)drop(this.at(r.siege.kindOf(i)===3?{...o.position,y:o.position.y+.05}:o.position),.085*o.scale.x)
       if(r.field.ball.visible)drop(this.at(r.field.ball.position),.09)
     }

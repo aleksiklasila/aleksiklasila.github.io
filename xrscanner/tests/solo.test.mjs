@@ -14,13 +14,13 @@ async function phone(run){
     const kept=new Map(),storage={getItem:k=>kept.get(k)??null,setItem:(k,v)=>kept.set(k,String(v)),removeItem:k=>kept.delete(k)}
     const boot=()=>{
       const p=new Pilot()
-      globalThis.sessionStorage=storage
+      globalThis.sessionStorage=globalThis.localStorage=storage
       p.drive.setActive(true,true)
       p.step=async n=>{while(n--){p.frame();await time.run(1000/60)}}
       return p
     }
     await run(boot,kept)
-  }finally{Math.random=before;time.restore();delete globalThis.sessionStorage}
+  }finally{Math.random=before;time.restore();delete globalThis.sessionStorage;delete globalThis.localStorage}
 }
 
 test('a round alone goes on after a reload, in every game',()=>phone(async(boot,kept)=>{
@@ -53,6 +53,7 @@ test('a round alone goes on after a reload, in every game',()=>phone(async(boot,
   }
 }))
 
+const solo=kept=>kept.has('xr-play-solo')
 test('closing AR keeps the round, giving up or starting another one does not',()=>phone(async(boot,kept)=>{
   const p=boot()
   await p.step(120)
@@ -63,12 +64,12 @@ test('closing AR keeps the round, giving up or starting another one does not',()
   p.drive.setActive(true,true)
   assert.match(p.get('resumeInfo').textContent,/survival/i)
   p.get('forgetRoom').onclick()
-  assert.ok(p.get('resumePanel').hidden && !kept.size)
+  assert.ok(p.get('resumePanel').hidden && !solo(kept) && !p.get('rideMenu').hidden)
   p.start('race','robot')
   await p.step(400)
-  assert.equal(kept.size,1)
+  assert.ok(solo(kept))
   p.get('resign').onclick()
-  assert.equal(kept.size,0)
+  assert.ok(!solo(kept))
   // Something from another version is no use.
   kept.set('xr-play-solo',JSON.stringify({protocol:1,round:[1,2],at:Date.now()}))
   p.drive.setActive(false);p.drive.setActive(true,true)

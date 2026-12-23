@@ -109,6 +109,11 @@ export class Party {
   private tagged=0
   // When each player last had a tile below.
   private stood=[0,0,0,0]
+  // Who gets put on the tower or into the club right now, in the middle of a
+  // game, one bit each. And until when.
+  landing=0
+  private arrive=[0,0,0,0]
+  private kept=0
   // How many times the spots have lit up, how many there are, and when.
   beat=0
   count=0
@@ -309,6 +314,29 @@ export class Party {
     // Facing the middle.
     return {at,yaw:Math.atan2(at.x-this.center.x,at.z-this.center.z)}
   }
+  private join(id:number,now:number,arena:Arena){
+    this.arrive[id]=now+.7
+    this.stood[id]=now+.7
+    arena.settle(id)
+  }
+  // For whoever comes in late: a tile of the highest storey that has any left,
+  // the closest to where they would have started.
+  entry(id:number){
+    const start=this.grid(id)
+    if(this.game!==tower)return start
+    for(let n=levels-1;n>=0;n--){
+      let best=-1,least=Infinity
+      for(let k=0;k<cells.length;k++){
+        const i=n*cells.length+k
+        if(this.tile[i])continue
+        this.tileAt(i,this.at)
+        const d=Math.hypot(this.at.x-start.at.x,this.at.z-start.at.z)
+        if(d<least){least=d;best=i}
+      }
+      if(best>=0){this.tileAt(best,start.at);break}
+    }
+    return start
+  }
   // The vote -----------------------------------------------------------
   private get deck(){return games.map((_,i)=>i).filter(i=>i!==this.last && (i!==potato || this.crowd>1))}
   private crowd=0
@@ -440,6 +468,18 @@ export class Party {
       }
       // Whoever leaves the room is out.
       for(const i of seats)if(this.alive(i) && !players.some(p=>p.id===i))this.out|=1<<i
+      // One can join in at any time, or take over from a bot.
+      const {bots}=arena,staged=this.game===tower || this.game===club
+      this.landing=0
+      for(const {id,position:p} of players){
+        const fresh=!(this.playing&(1<<id))
+        if(fresh){this.playing|=1<<id;this.found[id]=0;this.lives[id]=chances}
+        if(!staged || !this.alive(id))continue
+        const off=this.game===tower?p.y<this.center.y+storey*.45:Math.hypot(p.x-this.center.x,p.z-this.center.z)>this.size
+        if(fresh || this.kept&~bots&(1<<id) && off)this.join(id,now,arena)
+        if(now<this.arrive[id])this.landing|=1<<id
+      }
+      this.kept=bots
       if(this.game===tower)this.drop(now,still,arena)
       else if(this.game===club)this.spin(now,still,arena)
       else if(this.game===potato)this.pass(now,still,arena)
@@ -488,6 +528,7 @@ export class Party {
   }
   private drop(now:number,players:Racer[],arena:Arena){
     for(const p of players){
+      if(this.landing&(1<<p.id))continue
       const i=this.under(p.position)
       if(i>=0)this.stood[p.id]=now
       // Furniture beside the tower doesn't save anyone either.
@@ -526,6 +567,7 @@ export class Party {
   }
   private spin(now:number,players:Racer[],arena:Arena){
     for(const p of players){
+      if(this.landing&(1<<p.id))continue
       if(this.hits(p.position,now) && !arena.stunned(p.id) && !arena.shielded(p.id)){
         if(--this.lives[p.id]<=0)this.lose(p.id,arena,'didn’t jump')
         else if(arena.crash(p.id))this.notice=this.name(arena,p.id)+(arena.practice && !p.id?' have':' has')+' one try left'
@@ -626,7 +668,7 @@ export class Party {
   snapshot(now:number){
     const pack=(list:number[],bits:number)=>list.reduce((n,v,i)=>n|v<<bits*i,0),cm=(v:number)=>Math.round(v*100)
     const words=[shows.indexOf(this.stage)|this.game<<3|this.no<<7,Math.max(0,Math.round((this.until-now)*10)),
-      pack(this.options.slice(0,3),4),pack(this.votes,3),this.playing|this.out<<4|(this.holder+1)<<8,pack(this.places,3)]
+      pack(this.options.slice(0,3),4),pack(this.votes,3),this.playing|this.out<<4|(this.holder+1)<<8|(this.live?this.landing:0)<<11,pack(this.places,3)]
     if(this.racing)return words.concat(this.course.snapshot(now))
     // The rest of the words depend on the game.
     words.push(cm(this.center.x),cm(this.center.y),cm(this.center.z),Math.round(this.size*1000),Math.max(0,Math.min(32767,Math.round((now-this.began)*100))))
@@ -652,7 +694,7 @@ export class Party {
     this.until=now+Math.max(0,d[1])/10
     this.options=list(d[2],4,3).map(i=>Math.min(i,games.length-1)).concat(chance)
     this.votes=list(d[3],3,4)
-    this.playing=d[4]&15;this.out=(d[4]>>4)&15;this.holder=((d[4]>>8)&7)-1
+    this.playing=d[4]&15;this.out=(d[4]>>4)&15;this.holder=((d[4]>>8)&7)-1;this.landing=(d[4]>>11)&15
     this.places=list(d[5],3,4)
     this.earned=(d[5]>>12)&7
     this.placed=this.stage!=='setup' && this.stage!=='vote'

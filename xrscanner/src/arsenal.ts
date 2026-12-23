@@ -1,5 +1,6 @@
 import {Group,Ray,Vector3,type Object3D} from 'three'
 import type {Racer} from './arena.ts'
+import {ownTool} from './finds.ts'
 import {guns,loadout,type Kind} from './pieces.ts'
 import type {Solid} from './solids.ts'
 import {terrain} from './terrain.ts'
@@ -14,7 +15,7 @@ export type Fight={
   targets:(owner:number)=>Target[]
   strike:(owner:number,id:number,from:Vector3,kind:Shot['kind'])=>void
 }
-type Shot={o:Object3D,kind:Kind|'bolt',owner:number,v:Vector3,born:number}
+type Shot={o:Object3D,kind:Kind|'bolt',owner:number,v:Vector3,born:number,prey:number}
 const flight={
   rocket:{speed:2.1,gravity:0,life:2.2,radius:.36},
   ball:{speed:2.3,gravity:4.2,life:2.6,radius:0},
@@ -35,9 +36,11 @@ const seatColors=[0xffad42,0x55e6ff,0xd78aff,0xff7294]
 
 // Everything that flies, gets built or shoots by itself. Only the host
 // simulates it. The pieces travel in the snapshot of the round.
+// A shell at a spot this close to someone is meant for them.
+export const snap=.3
 export class Arsenal {
   shots:Shot[]=(['rocket','ball','glob','bolt','shell','grenade','hole'] as const).flatMap(kind=>Array.from({length:pools[kind]},()=>
-    ({o:kind==='rocket'?rocket():kind==='ball'?ball():kind==='glob'?glob():kind==='shell'?shell():kind==='grenade' || kind==='hole'?pellet():bolt(),kind,owner:0,v:new Vector3(),born:0})))
+    ({o:kind==='rocket'?rocket():kind==='ball'?ball():kind==='glob'?glob():kind==='shell'?shell():kind==='grenade' || kind==='hole'?pellet():bolt(),kind,owner:0,v:new Vector3(),born:0,prey:-1})))
   islands=Array.from({length:24},(_,i)=>island(i))
   ramps=seats.map(()=>ramp())
   turrets=seats.map(i=>turret(seatColors[i]))
@@ -51,7 +54,7 @@ export class Arsenal {
   pieces:Object3D[]=[...this.shots.map(s=>s.o),...this.islands,...this.ramps,...this.turrets,...this.hooks,...this.holes.map(h=>h.o)]
   // Position in the loadout and when the next turret or ramp is ready.
   pick=[0,0,0,0]
-  // What Build puts up: a turret, a wall or a ramp.
+  // What each has in the second hand, one of the tools in finds.ts.
   piece=[0,0,0,0]
   ready=[0,0,0,0]
   now=0
@@ -64,7 +67,7 @@ export class Arsenal {
     for(const o of this.pieces)o.visible=false
   }
   // A player who left takes nothing along, but the seat starts fresh.
-  vacate(id:number){this.pick[id]=this.piece[id]=this.ready[id]=0;this.turrets[id].visible=this.hooks[id].visible=false}
+  vacate(id:number,tool=0){this.piece[id]=tool;this.pick[id]=this.ready[id]=0;this.turrets[id].visible=this.hooks[id].visible=false}
   gun(id:number){return loadout[this.pick[id]]}
   swap(id:number){this.pick[id]=(this.pick[id]+1)%loadout.length}
   solids(out:Solid[]=[]){
@@ -87,9 +90,11 @@ export class Arsenal {
     s.owner=owner
     s.born=this.now
     s.v.copy(v)
+    s.prey=-1
     s.o.position.copy(p)
     s.o.rotation.set(0,Math.atan2(-v.x,-v.z),0)
     s.o.visible=true
+    return s
   }
   // Rides aim with their heading only. Tilt a shot toward a target close to
   // that line, so a rival on a table or below one can be hit.
@@ -108,7 +113,7 @@ export class Arsenal {
     if(kind==='shell' || kind==='grenade' || kind==='hole'){
       // A low arc to the spot in the sights, or to a rival right next to it.
       const to=aim?aim.clone():muzzle.clone().addScaledVector(v,1.5).setY(muzzle.y-.14)
-      const rival=aim && fight.targets(owner).map(t=>t.position).filter(q=>q.distanceTo(to)<.3).sort((a,b)=>a.distanceToSquared(to)-b.distanceToSquared(to))[0]
+      const rival=aim && fight.targets(owner).map(t=>t.position).filter(q=>q.distanceTo(to)<snap).sort((a,b)=>a.distanceToSquared(to)-b.distanceToSquared(to))[0]
       if(rival)to.copy(rival).y+=.07
       const far=to.distanceTo(muzzle),range=guns[index].range
       if(far>range)to.lerp(muzzle,1-range/far)
@@ -204,8 +209,19 @@ export class Arsenal {
     return o
   }
   // One tap for whatever is in hand.
-  raise(id:number,p:Vector3,yaw:number,world:World,cell:number,now=this.now){
-    if(this.piece[id]===1)this.wall(id,p,yaw,world,cell,now)
+  // Goes up first, then after whoever is in front, as well as it can turn. One
+  // can shake it off around a corner.
+  private seeker(id:number,p:Vector3,yaw:number,fight:Fight,now=this.now){
+    if(now<this.ready[id])return
+    const sin=Math.sin(yaw),cos=Math.cos(yaw)
+    const prey=fight.targets(id).map(t=>{const x=t.position.x-p.x,z=t.position.z-p.z,d=Math.hypot(x,z)||1;return {id:t.id,d:d*(1.6-(-x*sin-z*cos)/d),far:d}}).filter(t=>t.far<5).sort((a,b)=>a.d-b.d)[0]
+    const s=this.launch('rocket',new Vector3(p.x-.08*sin,p.y+.24,p.z-.08*cos),new Vector3(-.35*sin,1.1,-.35*cos),id)
+    if(prey)s.prey=prey.id
+    else s.v.set(-1.5*sin,0,-1.5*cos)
+    this.ready[id]=now+14
+  }
+  raise(id:number,p:Vector3,yaw:number,world:World,cell:number,fight:Fight,now=this.now){
+    if(this.piece[id]===1)this.seeker(id,p,yaw,fight,now)
     else if(this.piece[id]===2)this.wedge(id,p,yaw,world,cell,now)
     else this.deploy(id,p,yaw,world,cell,now)
   }
@@ -302,7 +318,16 @@ export class Arsenal {
       ray.direction.set(x/d,y/d,z/d)
       return terrain(ray,world,cell,d+.02,0)
     }
-    if(this.now-s.born>f.life){this.land(s,p.clone(),fight);return}
+    const age=this.now-s.born
+    if(s.prey>=0 && age>.32){
+      const all=fight.targets(s.owner),q=(all.find(t=>t.id===s.prey) ?? all.map(t=>({t,d:t.position.distanceTo(p)})).filter(t=>t.d<1.5).sort((a,b)=>a.d-b.d)[0]?.t)?.position
+      if(q){
+        const want=step.set(q.x-p.x,q.y+.1-p.y,q.z-p.z).normalize(),way=s.v.clone().normalize(),off=way.angleTo(want)
+        way.lerp(want,Math.min(1,3.6*dt/Math.max(.05,off))).normalize()
+        s.v.copy(way.multiplyScalar(1.45))
+      }
+    }
+    if(age>(s.prey>=0?4.2:f.life)){this.land(s,p.clone(),fight);return}
     const n=Math.max(1,Math.ceil(s.v.length()*dt/.06)),h=dt/n
     for(let i=0;i<n;i++){
       s.v.y-=f.gravity*h
@@ -375,11 +400,12 @@ export class Arsenal {
     }
   }
   snapshot(now:number){
-    return [this.pick.reduce((n,p,i)=>n|p<<3*i,0),...this.ready.map(t=>Math.max(0,Math.min(3000,Math.round((t-now)*10))))]
+    return [this.pick.reduce((n,p,i)=>n|p<<3*i,0),...this.ready.map((t,i)=>Math.max(0,Math.min(3000,Math.round((t-now)*10)))|this.piece[i]<<12)]
   }
   present(now:number,d:Int16Array){
     this.pick=seats.map(i=>Math.min(loadout.length-1,(d[0]>>3*i)&7))
-    this.ready=seats.map(i=>now+d[1+i]/10)
+    this.ready=seats.map(i=>now+(d[1+i]&4095)/10)
+    this.piece=seats.map(i=>Math.min(ownTool,Math.max(0,d[1+i])>>12))
     this.now=now
   }
 }

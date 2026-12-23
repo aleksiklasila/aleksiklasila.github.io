@@ -328,15 +328,18 @@ test('game menu starts, pauses, retries and clears rounds while keeping the scan
   assert.equal(el('shoot').hidden,false)
   buttons[7].onpointerdown({preventDefault(){}})
   frame(40100)
-  assert.equal(el('shootLabel').textContent,'Shoot · 7')
-  assert.equal(el('gunName').textContent,'Pistol')
+  assert.equal(el('shootLabel').textContent,'Shoot')
+  assert.equal(el('gunName').textContent,'7')
   click('switchRide')
   choose('mode',0)
   click('startRound')
   assert.equal(scene.children.filter(o=>o.name!=='effects').length,1)
   frame(40200)
   assert.equal(el('rescueLabel').textContent,'Recenter')
-  assert.ok(el('roundHud').hidden && el('shoot').hidden)
+  // The same bar as in a game.
+  assert.match(el('roundScore').textContent,/^\d+ m$/)
+  // Nothing to shoot at in free roam, so there it builds.
+  assert.equal(el('shootLabel').textContent,'Place')
   assert.equal(map.size,400)
 })
 
@@ -838,31 +841,35 @@ test('crawler places on the mesh, steers with gas held, brakes, reverses and lea
   const {scene,buttons,status,hint,drive,view,map}=driveFixture()
   drive.setActive(true)
   assert.equal(status.dataset.state,'placing')
-  assert.equal(hint.hidden,true)
+  const note=drive.note
   let time=0
   function step(n){while(n--)drive.frame(time+=16,view,map,.02)}
   step(1)
   assert.equal(status.dataset.state,'ready')
-  assert.equal(hint.hidden,true)
+  assert.equal(note.hidden,true)
   drive.frame(time+=80,view,new Map(),.02)
   assert.equal(status.dataset.state,'ready')
   drive.frame(time+=520,view,new Map(),.02)
   assert.equal(status.dataset.state,'edge')
-  assert.equal(hint.hidden,true)
+  assert.equal(note.hidden,true)
+  // The sign changes, and what it means comes with a tap.
+  drive.heldBack=.6;drive.report();drive.pending.at=-1e9;drive.report()
+  assert.equal(drive.shown,'scan')
   status.onclick()
   assert.equal(status['aria-expanded'],'true')
-  assert.match(hint.textContent,/Scan more ground/)
+  assert.match(hint.textContent,/Point the phone/)
   status.onclick()
+  drive.heldBack=0
   drive.trackingLost()
   assert.equal(status.dataset.state,'lost')
-  assert.equal(hint.hidden,true)
+  assert.equal(note.hidden,true)
   step(5)
   assert.equal(status.dataset.state,'ready')
   assert.ok(Math.abs(drive.position()[2])<.001)
   const press=i=>buttons[i].onpointerdown({pointerId:i,clientX:70,clientY:100,preventDefault(){}})
-  status.onclick()
+  drive.showDetails(true)
   press(0);press(1)
-  assert.equal(hint.hidden,true)
+  assert.equal(note.hidden,true)
   step(28)
   const [x,,z]=drive.position()
   assert.ok(x<0 && z<-.05)
@@ -893,8 +900,8 @@ test('crawler places on the mesh, steers with gas held, brakes, reverses and lea
 test('a wall that is scanned late appears in front of the ride, never around or behind it',()=>{
   const floor=[-6,-.1,-6,6,0,3],barrier=[-3,0,-1.5,3,2,-1.4]
   for(const kind of ['robot','crawler']){
-    const {drive,buttons,view,hint}=driveFixture(kind)
-    const scan=new GameScan(),world=new Ground()
+    const {drive,buttons,view,panel}=driveFixture(kind)
+    const cue=panel.querySelector('#scanCue'),scan=new GameScan(),world=new Ground()
     let n=0
     // The phone looks down at the ride first. The wall is out of view.
     const see=(z,count)=>{
@@ -916,8 +923,7 @@ test('a wall that is scanned late appears in front of the ride, never around or 
     for(;t<2500;t+=16)drive.frame(t,view,world,.05)
     const waiting=drive.position()[2]
     assert.ok(waiting>-1.2,kind+' waits at '+waiting)
-    assert.equal(hint.hidden,false)
-    assert.match(hint.textContent,/Not scanned yet/)
+    assert.equal(cue.dataset.on,'true','asks to look there')
     see(-1,12)
     for(;t<6000;t+=16)drive.frame(t,view,world,.05)
     const z=drive.position()[2]

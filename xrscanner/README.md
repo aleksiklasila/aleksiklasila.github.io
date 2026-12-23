@@ -32,19 +32,19 @@ Model and Test keep their mesh and try to resume automatically. If that stalls, 
 
 ## Playground
 
-Tap the gamepad icon to the left of the status button to open **Game menu**. Pick a ride at the top, then choose a game. **Free roam** is the default and keeps **Recenter** available.
+Tap the gamepad icon at the top left to open **Game menu**. **Leave the playground** is at its end. Pick a ride at the top, then choose a game. **Free roam** is the default and keeps **Recenter** available.
 
-- **Tower defence** makes your room the map. A crystal stands on the scanned floor, and bugs walk the shortest way to it around your furniture. Point the phone at a floor, table or shelf and tap **Build**. The ring shows the reach. The plan of the tower takes the closest good spot if the one under the reticle is a little off. A tower goes up two levels. On one at the top level **Power up** makes it fire twice as fast for 15 seconds.
-  - Towers stand on anything you scanned. The higher they are above the crystal, the farther they see, up to twice as far. The Blaster needs a clear line of sight. The Mortar lobs over furniture but can't hit flyers. Frost slows everything near it. Aim at a tower and tap **Upgrade** for two more levels.
+- **Tower defence** makes your room the map. A crystal stands on the scanned floor, and bugs walk the shortest way to it around your furniture. Point the phone at a floor, table or shelf and tap the tool button to take out a tower, then the gun button to place it. A further tap on the tool button takes the next kind, holding it puts the plan away. Your robot walks there and builds it. The ring shows the reach. The plan of the tower takes the closest good spot if the one under the reticle is a little off. A tower goes up two levels. On one at the top level the tool button makes it fire twice as fast for 15 seconds.
+  - Towers stand on anything you scanned. The higher they are above the crystal, the farther they see, up to twice as far. The Blaster needs a clear line of sight. The Mortar lobs over furniture but can't hit flyers. Frost slows everything near it. Aim at a tower and tap the tool button for two more levels. Holding it calls the next wave early.
   - Put a real box in the way. Once the scan has it, the bugs look for another route. Steps up to 12 cm don't stop them.
   - The bug under the reticle takes 60 % more damage and towers shoot it first. Ram bugs with the crawler or shoot them with the bot. Drive over dropped gold bricks for extra bricks.
   - Hold out for ten waves, then see how long the crystal lasts, since they never stop and get tougher each time. **Start wave** calls the next one early for a bonus.
   - Every fifth wave brings brutes. Others are a swarm of runners or all flyers, so mix your towers.
-  - Point at a damaged crystal and tap **Repair** to turn bricks into four lives. It costs more with every wave.
+  - Point at a damaged crystal and tap the tool button to turn bricks into four lives. It costs more with every wave.
 - **Rumble** is a brawl on a small platform that stands on your real floor. **Punch** pushes someone back, and the fourth hit knocks them out for a moment. **Grab** lifts whoever is in front of you over your head, **Throw** sends them where you look. Tap **Jump** to wriggle free, which doesn't work while you are out cold. If you fall off close to the edge you catch it, three times a round, but not when you were thrown while out cold. Last one standing wins the round. Rounds pay 5, 3, 2 and 1 points by place, and throwing someone out is worth another one. Whoever is out aims with the phone and drops bombs, one every 3 seconds. The first one that hits someone brings you back in, once a round. Once only bots are left the round is over within seconds.
   - Twelve arenas come up in random order, none twice until all were on: a wrestling ring whose ropes hold walkers but not those who fly, a high-rise in rising lava, a meteor shower, a boat that breaks up among sharks, logs on a river, a street with trucks, a turntable with a bar to jump, melting ice, conveyor belts with a press, a wrecking ball, pinball bumpers and the roof of a train.
   - It needs a clear spot about a metre wide and fits itself to it. Furniture doesn't matter otherwise, so you can stay where you are and look down on it. Play 1, 3 or 5 rounds. Alone, points depend on how long you last.
-- **Party mix** strings short games together. Before each one everybody votes: three cards with a game each, and **Surprise**, which leaves it to chance. The most votes win, a tie is drawn by lot, and no game comes twice in a row. Every game pays 5, 3, 2 and 1 points by place, and the most points after 1, 3 or 5 games win.
+- **Party mix** strings short games together. Before each one everybody votes: three signs with a game each stand around you, and one with a question mark, which leaves it to chance. Drive onto one. The most votes win, a tie is drawn by lot, and no game comes twice in a row. Every game pays 5, 3, 2 and 1 points by place, and the most points after 1, 3 or 5 games win.
   - **Drop tower:** you start on top of three storeys of tiles. A tile falls about a second after you step on it. Whoever reaches the floor is out, the last one up wins. After 25 seconds tiles go on their own as well. Once you are out, aim at a tile and tap **Shake** to bring it down under the others, every four seconds.
   - **Dash:** a ready-made obstacle track. First to the finish.
   - **Jump club:** jump the turning bars and stay in the ring. They speed up, and after 12 seconds a second one turns the other way. The first knock leaves you another try.
@@ -54,26 +54,26 @@ Tap the gamepad icon to the left of the status button to open **Game menu**. Pic
   - **Red light:** collect gold on green and stand still on red. Yellow warns 0.7 seconds before. Whoever moves on red falls over and loses 2 gold. The game takes 40 seconds.
   - Alone, points depend on how long you last, how fast you are or how much gold you find, up to five a game. Hot potato needs company and stays out of the deck.
   - Each game looks for a spot clear of furniture and walls and fits itself to it. If your room has none for it, another game is picked.
-- **Obstacle rally** draws a start, a blue gate on the way and a finish somewhere on your scan, and they stay for the whole game. Before every race the players get a shared hand of obstacles. Tap a card, point the phone at the floor, **Turn** the piece if you like and tap **Place**. A card is gone once someone uses it. Everyone is then set on the starting grid and races through the blue gate to the finish. The pieces stay, so each round gets harder.
+- **Obstacle rally** draws a start, a blue gate on the way and a finish somewhere on your scan, and they stay for the whole game. Before every race the players get a shared hand of obstacles. The tool button takes the next piece, and holding it turns the piece. Point the phone at the floor and place it with the gun button. A piece is gone once someone uses it. Everyone is then set on the starting grid and races through the blue gate to the finish. The pieces stay, so each round gets harder.
   - The room is part of the track. The gate prefers a spot behind furniture, so the way leads around it, and in a doorway or another gap a gate stretches from side to side. Cannonballs and wind stop at real things, and a hammer, spinner or laser needs room to move.
   - Walls, ramps, spinners, hammers, cannons, mines, ice, mud, boosters, bumpers, springs, fans and lasers are in the deck, and a wrecker that clears the pieces near it. Jump over walls and spinners, time the hammer and the laser. Turn a booster around and it becomes a trap. A bumper needs room to get past it.
   - Finishing pays 5, 3 and 2 points, coming in last 1. You also get a point when a rival is knocked over by one of your obstacles. Once the first ride is home the others have 8 seconds, or 2 if only bots are left. Play 1, 3 or 5 rounds.
 - **Steam trains** put you in an engine that never stops and lays its own track. Drive over wagons to couple them and through a green station ring to deliver. One wagon pays 1 point, two pay 3, three pay 6, four pay 10 and so on, and a golden wagon adds 3. The station then moves. Running into any train, your own included, costs you all your wagons and gives the owner a point. **Brake** stops the train and backs it up, **Boost** recharges as you drive.
   - Stations put their back to a wall or furniture where they can, and every other wagon waits in a nook.
   - Cows wander onto the line. Bumping into one costs your last wagon. **Horn** chases them off, also toward a rival, and at full steam a cow flies for 2 points. A box of coal fills up **Boost** at once.
-- **Stunt show** puts ramps and hoops on the floor. Go up a ramp with **Boost**, turn with the upper stick, fly through the hoop and land on your wheels. Let go of the stick a bit past halfway and the ride finishes the turn and rights itself. Close to a ramp it lines itself up. Off a ramp a flip is worth 10 points and a roll 8, on the spot half of that, and the hoop adds 6. Every ramp raises the multiplier up to ×5, hops in between keep it going, and a crash resets it. A trick loses half its points for each time you did it among your last four. The sign above the hoops asks for one trick that pays 15 extra, and the wishes get harder. A cleared ramp moves somewhere else, to where there is room for a run-up. Gold bricks lie on the way to each ramp and behind the hoop. One is worth as many points as your multiplier and gives you another 6 seconds to keep it.
+- **Stunt show** puts ramps and hoops on the floor. Go up a ramp with **Boost**, turn with the stick, fly through the hoop and land on your wheels. Let go of the stick a bit past halfway and the ride finishes the turn and rights itself. Close to a ramp it lines itself up. Off a ramp a flip is worth 10 points and a roll 8, on the spot half of that, and the hoop adds 6. Every ramp raises the multiplier up to ×5, hops in between keep it going, and a crash resets it. A trick loses half its points for each time you did it among your last four. The sign above the hoops asks for one trick that pays 15 extra, and the wishes get harder. A cleared ramp moves somewhere else, to where there is room for a run-up. Gold bricks lie on the way to each ramp and behind the hoop. One is worth as many points as your multiplier and gives you another 6 seconds to keep it.
 - **Time trial** gives you 30, 60, 120 or 240 seconds. Taking a ring in the air and every ring from the third in a quick row score an extra point each. Find the gold ring using the distance shown beside your score. Every fifth ring pulses and scores two points. Other rings score one. After the first few, every third ring drifts from side to side. Every twelfth ring starts a rush: five rings against the clock for 10 points. The time comes from how far apart the rings are and how fast the ride is, so it asks the same of everyone. New rings favor scanned ground away from your previous route and near the edge of the scan, with room for the whole ride. They only go up on furniture or into a tight corner when there is nowhere else. If nobody gets any closer to a ring for five seconds, it moves on. Look ahead as you move to open new routes.
-- **Last one standing** starts in a plane with nothing but a knife. Tap **Jump** when you like the spot and steer the parachute. The flight ends once everybody has jumped. Guns, armor and first aid lie on the floor and on furniture with a scanned top. Drive over them to take what helps you. You carry two guns, **Swap** changes between them, and **Wall** puts up bricks for cover. A circle on the floor as wide as the scanned room closes in five times. The more you scan before the start, the bigger the area. Outside it you lose health, and armor does not help. Each new circle brings supplies on a parachute. Everybody starts with some armor. Whoever is out can still drop bombs where the phone points. A knockdown scores one point, the places five, three and one.
+- **Last one standing** starts in a plane with nothing but a knife. Tap **Jump** when you like the spot and steer the parachute. The flight ends once everybody has jumped. Guns, armor and first aid lie on the floor and on furniture with a scanned top. Drive over them to take what helps you. You carry two guns, and the tool button changes between them. Holding it puts up bricks for cover. A circle on the floor as wide as the scanned room closes in five times. The more you scan before the start, the bigger the area. Outside it you lose health, and armor does not help. Each new circle brings supplies on a parachute. Everybody starts with some armor. Whoever is out can still drop bombs where the phone points. A knockdown scores one point, the places five, three and one.
 - **Zombie survival** comes in waves until you lose your three hearts, or five in a tank. Green boxes restore one heart. Zombies walk around walls and furniture to reach you, so a real cupboard buys you time. They can climb what has a scanned top. All rides can drop **Traps**. Keep up to two active and wait six seconds between uses.
   - **Zombies.** Runners join in wave 2, brutes in wave 3, spitters that lob acid from a distance in wave 4, bombers in wave 5, riot zombies with a shield in wave 6 and splitters that become two in wave 7. Bombers take their neighbors along when shot. A shield stops bullets from the front, not from behind, and no explosion or piercing shot.
   - **Bosses** lead every fifth wave. The Butcher lowers its head, shows its path on the floor and charges. If it hits a real wall, it is stunned. The Broodmother keeps calling runners. The Colossus stomps, so jump over the shock wave.
-  - **Rewards.** After each wave everybody picks one of three cards: a sentry, a coil that shocks and slows, or a burner for 75 seconds, a gun, more power, faster fire, an extra heart, more ammo, or faster traps and grenades. They go to the whole team, except a gun, which is for whoever picks it. Whoever does not choose gets one at the end of the break.
+  - **Rewards.** After each wave three rewards stand around you, and driving onto one takes it: a sentry, a coil that shocks and slows, or a burner for 75 seconds, a gun, more power, faster fire, an extra heart, more ammo, or faster traps and grenades. They go to the whole team, except a gun, which is for whoever picks it. Whoever does not choose gets one at the end of the break.
   - **Leftovers.** Now and then a zombie leaves something behind for 15 seconds: a nuke, a freeze, full ammo for everyone, double damage or speed for whoever takes it.
-  - **Scout bot** aims in the direction it faces. Move to turn, then tap **Shoot**. Misses cost ammo and scanned walls block shots. Start with an eight-shot pistol. Collect boxes to cycle through a shotgun, a piercing railgun, a flamethrower, a repeater, a rocket launcher, a bouncer and a fresh pistol. The black hole pulls in everything within 85 cm, you too, and then collapses. A faint fan on the floor shows how far and how wide a gun reaches. It turns red when someone stands in it. A gun that runs out gives way to the pistol, which refills by itself. Hold **Shoot** to keep firing. **Grenade** throws an explosive ahead of you and recharges in four seconds.
+  - **Scout bot** aims in the direction it faces. Move to turn, then tap **Shoot**. Misses cost ammo and scanned walls block shots. Start with an eight-shot pistol. Collect boxes to cycle through a shotgun, a piercing railgun, a flamethrower, a repeater, a rocket launcher, a bouncer and a fresh pistol. The black hole pulls in everything within 85 cm, you too, and then collapses. A faint fan on the floor shows how far and how wide a gun reaches. It turns red when someone stands in it. A gun that runs out gives way to the pistol, which refills by itself. Hold **Shoot** to keep firing. The tool button throws a grenade, which recharges in four seconds. Traps lie on the floor for whoever would rather have those.
   - **Rock crawler** takes on zombie drivers in a demolition derby. Ram a rival twice to wreck it, or use one fast boosted hit or a jump landing. A rival that catches you stopped or hits your flank can cost you a heart. Drive into a red barrel to blast nearby rivals. Racers wreck in one hit, trucks take several, and the Road king leads every fifth wave. A cleared wave restores one heart.
 
 
-A round alone survives a reload, a crash or closing AR by accident. Open Playground again in the same tab within 30 minutes and tap **Resume**: score, clock, wave and rewards go on, and the pieces find new places on the new scan.
+A round alone survives a reload, a crash or closing AR by accident. Open Playground again within 30 minutes, also after closing the app, and it asks whether to **Continue** or start a **New game**: score, clock, wave and rewards go on, and the pieces find new places on the new scan.
 Scan a stretch of ground around your ride. The clock starts when the first ring or zombie appears. A ring that nobody gets any closer to for 8 seconds moves on, and one that turns out to be behind a wall does so after a few. See [Getting going](#getting-going). Opening the game menu or settings pauses the round. **Resign** ends it. After resigning or finishing, **Retry** places the same ride at the reticle with a fresh clock and score, **Next up** starts a game you have not played yet, and **Game menu** lets you change modes. You can keep a finger on the stick or a pedal through a knockdown, a rescue or a break. It counts again as soon as the ride is back.
 
 ### Rides
@@ -83,8 +83,20 @@ Scan a stretch of ground around your ride. The clock starts when the first ring 
 | Crawler | Big tires, climbs steep slopes, flips and rolls. | All but Gun Game, Light trails, Tank battle and Steam trains |
 | Scout bot | Walks relative to your view and carries the guns. | All but Stunt show, Light trails, Tank battle and Steam trains |
 | Light bike | The fastest. Leans into its turns, flips off ramps. | Free roam, both time trials, Stunt show, Light trails, Paint the floor, Obstacle rally |
-| Tank | Turns on the spot. The turret and the shells go where the phone points. It has no jump and no rope. | Free roam, Tower defence, Zombie survival, Deathmatch, King of the hill, Capture the flag, Tank battle, Paint the floor |
-| Train | A steam engine with wide turns. It has no rope. | Free roam, Steam trains |
+| Tank | Turns on the spot. The turret and the shells go where the phone points. It has no jump. | Free roam, Tower defence, Zombie survival, Deathmatch, King of the hill, Capture the flag, Tank battle, Paint the floor |
+| Train | A steam engine with wide turns. | Free roam, Steam trains |
+
+Each ride can do one thing that no other can. Every one of them takes the same 10 seconds to charge once it is over.
+
+| Ride | Ability | What it does |
+| --- | --- | --- |
+| Scout bot | Rope | Throws a hook where the phone points, up to 1.9 m away, and reels the bot in. It holds on to anything scanned or built, so a tabletop is one throw away from the floor. **Let go** swings off. A throw that misses costs nothing. |
+| Crawler | Slam | Leaps up and crashes down. Whoever is within half a metre falls over, zombies get hurt. |
+| Light bike | Ghost | For 2 seconds nothing touches it and it leaves no trail, so it rides through walls of light and leaves a gap in its own. |
+| Tank | Shield | Keeps every hit off for 4 seconds. |
+| Train | Turn around | The last wagon becomes the engine and drives off the other way. |
+
+Bots use them as well. In Football nobody does.
 
 Choosing a game picks a ride that fits. Rides that don't fit are dimmed, and tapping one goes back to Free roam.
 
@@ -97,7 +109,7 @@ In Deathmatch, Gun game, Capture the flag, Tank battle, King of the hill, the Pv
 | Shield | Takes one hit within 12 seconds. A light bike rides through a wall with it. |
 | Speed | A third faster for 7 seconds. |
 | Power | For 8 seconds guns fire twice as fast, a single ram knocks down, shells do more damage, or the brush is wider. |
-| Gun box | In Deathmatch and Capture the flag. A railgun, flamethrower, repeater, minigun, launcher, lightning gun or black hole for a few shots. **Swap** throws it away. |
+| Gun box | In Deathmatch and Capture the flag. A railgun, flamethrower, repeater, minigun, launcher, lightning gun or black hole for a few shots. While it lasts, the other guns on the floor stay where they are. |
 
 In Deathmatch, Light trails, Tank battle, King of the hill and the PvP time trial everything counts double in the last 30 seconds, unless **Double finish** is off.
 
@@ -105,15 +117,13 @@ What you need to know shows in the room. The ring around your ride has health an
 
 Among others every ride wears the color of its player, or of its team in Football and Capture the flag. An arrow marked **You** leads back to your own ride when it is out of view.
 
-### Rope, building and turrets
+### Building, guns and tools
 
-**Rope** throws a hook at the spot the phone points at, up to 1.9 m away, and reels the ride in. It holds on to anything scanned or built, so a tabletop is one throw away from the floor. Tap **Let go** to swing off. It works in every game except Football and Light trails.
-
-Alone in free roam, **Build** opens a row of pieces: ramp, block, bridge, wall, a steeper ramp for big jumps, and **Remove**. Pick one, point the phone and tap **Place**. **Turn** turns it, **Done** puts the tools away and **Clear** takes everything down. Pieces snap to each other edge to edge or on top, and a ramp is as high as a block, so ramp, block and bridge make a road, also between tables. If the spot is not quite right the piece goes to the closest one that is. A ramp settles into bumpy ground, so that it starts without a step. The rides drive on everything built, and nothing of it gets into a scan.
+Alone in free roam you can build. On wheels hold the top left button, with the robot and the tank tap the tool button, to go through the pieces: ramp, block, bridge, wall, a steeper ramp for big jumps, and an eraser. A plan shows where the phone points, and a tap on the top left button puts the piece there. Pieces snap to each other edge to edge or on top, and a ramp is as high as a block, so ramp, block and bridge make a road, also between tables. If the spot is not quite right the piece goes to the closest one that is. A ramp settles into bumpy ground, so that it starts without a step. The rides drive on everything built, and nothing of it gets into a scan.
 
 A gun that hits one spot, such as the pistol or the railgun, shows a faint line up to whatever it would hit, and brackets around a rival in line. The line ends at walls. It doesn't turn the bot for you.
 
-In Deathmatch, King of the hill and Capture the flag everyone carries the whole arsenal. **Swap** changes the weapon of the bot:
+In Deathmatch, King of the hill and Capture the flag everyone starts with a pistol and a turret. Other guns and tools lie around, each on a ring. Driving over one takes it: a gun onto the gun button, a turret, a missile or a ramp onto the tool button. New ones keep turning up. On a crawler what it finds takes the place of the slam until it has been used.
 
 | Weapon | |
 | --- | --- |
@@ -122,9 +132,9 @@ In Deathmatch, King of the hill and Capture the flag everyone carries the whole 
 | Bouncer | Bounces off the scanned floor and walls, so it reaches around corners. |
 | Brick gun | Builds a slab where the phone points, as cover, step or bridge. It crumbles after 35 seconds. A second hit on the same spot bolts it down for good, until a rocket loosens it. |
 
-**Turret** builds a brick turret in front of you that shoots at rivals for 18 seconds. Jump on top of any turret to fire it yourself. Hold the button for a moment to choose a wall or a ramp instead. From then on a tap builds that. The crawler also has a **Ramp** in place of a weapon.
+A turret shoots at rivals for 18 seconds. Jump on top of any turret to fire it yourself. A missile goes up, picks the closest rival ahead and curves after it. Bricks and walls stop it.
 
-The arrow in the middle points to what matters next when it is out of view. **Settings → Sound & vibration** turns both off. Your best results are kept on the phone.
+White arrows on the floor mean: go there now. They lead around furniture, back to your base, to the next ring or gate, to the flag, the castle or into the circle. A small arrow in the middle points to your ride or a rival out of view. Whoever leads wears a crown, and so does the winner of a round. There are no messages on the screen during a game. The bar on top is the same in and outside of games, with the game menu and **?** on the left, the helicopter and the settings on the right. In the middle it has the clock, a dot in your color and your points, and in games where people drop out a dot for each player. **Settings → Sound & vibration** turns both off. Your best results are kept on the phone.
 
 ### Getting going
 
@@ -150,13 +160,13 @@ The lift is meant for getting unstuck. It takes about four to six seconds, longe
 
 ### Back to base
 
-In Deathmatch, Gun game, Capture the flag, Tank battle and King of the hill a knockdown sends you home. You get up with your hands in the air and a white flag. You can drive, 1.6 times as fast as usual, but not shoot, score, take a flag or be hit until you touch your own base, a ring with a pennant in your color. A column of light and the arrow show the way. Back there you are safe for another moment. In a team both share a base, in Capture the flag it is the one with the flag. Wherever you are by then, 4.5 seconds after the knockdown you are back in the game. Without the rule everyone gets up on the spot after a second.
+In Deathmatch, Gun game, Capture the flag, Tank battle and King of the hill a knockdown sends you home. You get up without a gun and arrows on the floor lead you there. You can drive, 1.6 times as fast as usual, but not shoot, score, take a flag or be hit until you touch your own base, a ring in your color with a column of light on it. Back there a pale dome covers you for up to 3 seconds. It is gone with your first shot, when you take a flag or enter the castle. In a team both share a base, in Capture the flag it is the one with the flag. Wherever you are by then, 4.5 seconds after the knockdown you are back in the game. Without the rule everyone gets up on the spot after a second.
 
 ### Practice against bots
 
 The game menu sorts the games into **Free roam**, **Action**, **Race** and **Party**, and shows only the rides that fit. Each game says whether you play it alone or together, or against others. Without a room, bots take the other seats. Last one standing adds three. Deathmatch, King of the hill, Gun game, Light trails, Tank battle, Paint the floor and the PvP time trial add two rivals. Capture the flag and Football add two opponents and a teammate. The list of players in the game menu shows who takes part. Tap **Add bot** on a free seat or a bot to take it out, also in the middle of a game. Without bots you play some games against the clock. Bots follow the same rules as a guest. They respect scanned walls and stop at unscanned space. Tapping **Host** ends the practice round and frees their seats.
 
-After every round there is a vote on the next game, out of all of them: three cards and **Surprise**. In a room everyone votes with a tap. It closes 8 seconds after the first vote, or as soon as everyone has voted, and whoever has voted doesn't have to tap **Ready**. Games that were on lately come up last. Stars next to the names count the rounds won. Anyone can call a vote at any time with **Let everyone vote** at the bottom of the game menu. Alone the same button suggests a game. The result also shows a star for every game someone has won since the room opened. The stars stay with the player, also when another phone takes over the room.
+After every round there is a vote on the next game, out of all of them: three games and **Surprise**. In a room everyone votes with a tap. It closes 8 seconds after the first vote, or as soon as everyone has voted, and whoever has voted doesn't have to tap **Ready**. Games that were on lately come up last. Stars next to the names count the rounds won. Anyone can call a vote at any time with **Let everyone vote** at the bottom of the game menu. Alone the same button suggests a game. The result also shows a star for every game someone has won since the room opened. The stars stay with the player, also when another phone takes over the room.
 
 The game menu also says how the others play. The phone remembers it, and in a room the host decides for everyone.
 
@@ -187,9 +197,9 @@ The game menu also says how the others play. The phone remembers it, and in a ro
 | Zombie survival | Defend a shared pool of three hearts. Share the score and health pickups. Everybody has a gun and ammo of their own, and the result shows who took down how many. Traps and grenades have team cooldowns. Enemies pursue the nearest player, and waves and bosses grow with the group. Everybody picks a reward after each wave. |
 | Deathmatch | Everyone fights everyone. Each knockdown scores one point. |
 | Gun Game | Scout bots start with a pistol. Every three knockdowns unlock the next weapon in order, from repeater to shotgun, flamethrower, railgun and knife. Finish with one close-range knife strike to win. |
-| Light trails | Your bike never stops and draws a wall of light. Whoever crashes into your wall gives you a point, your own wall costs you one. Walls grow longer during the round. Hop over them with **Jump**, brake for tight turns. If something real holds the bike up, it turns off along it. Riding close along a wall gives speed and recharges **Boost**. |
-| King of the hill | A castle with four gates rises in the room. Every second you are alive inside is a point, half of that while a rival is in there as well. It moves now and then, and the last 30 seconds count double. Turrets, walls and ramps help to hold it. Smaller rooms get a smaller castle. |
-| Tank battle | Three hits wreck a tank, a hit from behind counts double. Each wreck scores a point. Shells break the brick cover. **Wall** builds your own, **Turret** guards a spot. |
+| Light trails | Your bike never stops and draws a wall of light. Whoever crashes into your wall gives you a point, your own wall costs you one. Walls grow longer during the round. Hop over them, ride through them with **Ghost**, brake for tight turns. If something real holds the bike up, it turns off along it. Riding close along a wall gives speed and recharges **Boost**. |
+| King of the hill | A castle with four gates rises in the room. Every second you are alive inside is a point, half of that while a rival is in there as well. It moves now and then, and the last 30 seconds count double. Turrets, missiles and ramps help to hold it. Smaller rooms get a smaller castle. |
+| Tank battle | Three hits wreck a tank, a hit from behind counts double. Each wreck scores a point. Shells break the brick cover. **Shield** keeps shells off for a moment, and the missile finds its own way. |
 | Last one standing | Everybody jumps off the same plane. The host decides about hits, loot and the circle. Whoever joins during a round flies along in the next one. |
 | Paint the floor | Drive over the floor to paint it. The largest area in m² wins when time runs out. Your own paint is slick and makes you faster, that of the others slows you down. Ram a rival twice, or once with **Boost**, or hit them with **Splash**, and they go down in a big blot of your color. |
 | Rumble | Punch, grab and throw. Last one on the platform wins the round. |
@@ -203,12 +213,12 @@ The highest individual score wins Deathmatch and PvP time trials when time expir
 
 For Capture the flag and Football, the host assigns players to Blue and Red. Scan a flat strip of ground on both sides of the host's ride for the bases. Choose a single round, best of three or best of five. Each round has its own timer. A tie goes to sudden death and the clock pauses if a team is absent. The host's scan determines objective placement and shooting sight lines. Stay near the common play area and scan routes to the objectives on each phone.
 
-In a room, bots are off until someone adds them. Anyone can, from the list of players in the game menu, also in the middle of a game. They sit in free seats and make way when someone joins. The phone that counts the points can also send someone away there, with two taps. Anyone can **Leave room**, and it makes no difference who does. The game goes on, and in games against each other a bot takes the seat with its points and team. Whoever comes back, through **Resume** or the same invite, sits down there again and goes on with those points. Returning to Games or ending AR also disconnects that phone. Keep everyone on the same release. A phone with another version gets told so.
+In a room, bots are off until someone adds them. Anyone can, from the list of players in the game menu, also in the middle of a game. They sit in free seats and make way when someone joins. The phone that counts the points can also send someone away there, with two taps. Anyone can **Leave room**, and it makes no difference who does. The game goes on, and in games against each other a bot takes the seat with its points and team and carries on where that player was. Whoever comes back, through **Continue** or the same invite, sits down there again and goes on with those points. Latecomers drop right into a Rumble, get a plane of their own in Last one standing unless the end is near, and join any game of the Party mix but the race. Returning to Games or ending AR also disconnects that phone. Keep everyone on the same release. A phone with another version gets told so.
 
 #### Lost connections
 
 - **Interruptions** reconnect on their own. The invite, your seat and your score stay. Everyone sees who dropped out and who is back. A seat goes to someone new only when the room is full and its owner has been gone for 15 seconds.
-- **Closing AR, reloading or a crash:** open Playground again in the same tab and tap **Resume**. You get your seat and points back while the game is still going. This works for 30 minutes.
+- **Closing AR, reloading or a crash:** open Playground again, also after closing the app, and tap **Continue**. You get your seat and points back while the game is still going. This works for 30 minutes.
 - **How rides move on other phones:** poses travel up to 20 times a second in steps of half a centimeter. In between, each phone carries a ride on along its way, curves included. When a new pose disagrees, only the difference is blended in, large ones fast and rounding slowly.
 - **No phone is special:** one of them counts the points, and when it leaves another one takes over within a second, or about six after a lost connection. The round runs on with the scores it had. Bases, goals, towers, walls, the castle and paint on the floor stay where they are. The phones stay lined up: the new one tells the others how it stood to the old one, and corners of the room refine that. Nobody has to tap Ready again. If a phone died without signing off, the signaling server can hold the name of the room for up to a minute. The others then meet under the next one after about nine seconds, and the invite still leads there. When two parts of a group lost each other, the smaller one joins the larger one again.
 - Connection setup requires internet access and some networks may block WebRTC. The settings menu's **Share app link** still sends only the site URL.
@@ -222,15 +232,36 @@ The [WebXR reference space](https://www.w3.org/TR/webxr/#xrreferencespace-interf
 ### Rides and controls
 
 - **Rock crawler** is the default. Large tires, high clearance and low gearing help it climb steps and steep slopes.
-- **Scout bot** uses one stick to walk relative to your view and **Jump** to hop.
+All rides share one layout. On the left is a stick: drag it to steer or walk, and tap its middle briefly to jump. In the air the same stick does tricks, up and down for flips, sideways for rolls. A turn that you still hold from the ground doesn't roll the ride.
+
+On the right are four buttons. Each place has its color, whatever the button there does.
+
+| | Top left, blue | Top right, yellow | Bottom left, red | Bottom right, green |
+| --- | --- | --- | --- | --- |
+| Scout bot | Gun | Tool | Rope | Jump |
+| Tank | Gun | Boost | Shield | Tool |
+| Crawler, bike | Slam or Ghost, or a tool | Boost | Brake | Gas, in Light trails Jump |
+| Train | Turn around | Boost | Brake | Horn |
+
+What a button does shows on it, and it fills up while it recharges.
+
+**?** explains the game in a sentence and says what each button does right now. When something is wrong, it turns into a sign for that: the scan ends here, the phone lost its place, the connection hangs, or the game finds no room. Tap it to read more. The first time a game comes up, the **?** glows for a moment.
+
+Turn the phone at any time, also in the middle of a game. The controls turn with it.
+
+The game menu has five **sizes**. At 1× a robot is as tall as a hand, at 5× it is 1.3 m, and everything else grows with it. In a room the host's size counts for everyone. The larger, the more space it takes. If a game finds no room, it goes down a size by itself.
+
+A game that takes another vehicle than yours says which one on its button. Yours comes back afterwards.
+
+- **Scout bot** uses one stick to walk relative to your view.
 - **Light bike** has the controls of the crawler.
 - Rides with wheels turn along a wall or the edge of the scanned floor when they meet it at an angle, and keep their speed. Head-on they stop, and turn to the side you steer to.
 - A turret or a wall that goes up right on top of a ride pushes it out to the closest free spot.
-- **Tank** goes where the stick points, relative to your view, like the scout bot. The hull has to come around first, and pulled straight back it reverses. Point the phone to aim and tap **Fire**.
+- **Tank** goes where the stick points, relative to your view, like the scout bot. The hull has to come around first, and pulled straight back it reverses. Point the phone to aim.
 
-For the crawler, move the lower stick left or right to steer. Hold **Gas** to accelerate or **Brake / R** to reverse. Hold **Boost** for extra forward acceleration, or combine it with **Brake / R** to back out faster. Tap **Jump**, to the left of the **Roll** stick, to hop while keeping your momentum. You can hold **Boost** with your other thumb.
+Drag the stick left or right to steer the crawler. Hold **Gas** to accelerate or **Brake** to reverse. Hold **Boost** for extra forward acceleration, or combine it with **Brake** to back out faster. Tap the middle of the stick to hop while keeping your momentum.
 
-Use the **upper stick** during a jump. Push left or right for a barrel roll, up for a front flip, down for a backflip, or diagonally to combine them. Push farther for more torque. Releasing centers the stick and lets the car coast. Opposite input slows the spin. A rough landing costs speed and the car rights itself.
+The stick does the tricks during a jump. Push left or right for a barrel roll, up for a front flip, down for a backflip, or diagonally to combine them. Push farther for more torque. Releasing centers the stick and lets the car coast. Opposite input slows the spin. A rough landing costs speed and the car rights itself.
 
 The front and rear tires resist sideways sliding. A rounded chassis checks nearby upright surfaces, so an angled impact can turn the vehicle and let it slide along an obstacle. Standalone Game uses depth points directly. It accepts readings out to 6 m when the phone supplies them. The grid spacing, maximum depth and fusion method in Capture & replay apply to Model and Test. Very small, thin or poorly observed obstacles can be missed.
 

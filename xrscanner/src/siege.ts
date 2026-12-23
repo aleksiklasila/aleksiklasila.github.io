@@ -28,6 +28,10 @@ type Shell={o:T.Object3D,mortar:boolean,to:number,from:T.Vector3,at:T.Vector3,st
 type Bug={hp:number,full:number,slow:number,rammed:number,dig:number,heading:number,lift:number,legs:Spring}
 // A tower past the top level is overcharged for so many seconds.
 const hot=3,charged=15
+// From here on it is still being built, in so many steps. Whoever stands next
+// to it does it in a moment. If nobody comes the bricks fly in by themselves.
+export const site=4
+const steps=4,byHand=1.1,byAir=2.2,patience=3.5,arm=.42
 export type Offer={kind:'build'|'upgrade'|'charge'|'repair'|'full'|'blocked',cost:number,at:T.Vector3,tower?:Toy,why?:string}
 
 // The room is the map. Bugs walk the shortest way over the scanned floor to
@@ -106,6 +110,7 @@ export class Siege {
     this.known=[]
     this.reload.clear()
     this.cools.clear()
+    this.jobs.clear()
     this.marks.clear()
     this.notice=''
     for(const o of this.pieces)o.visible=false
@@ -158,6 +163,7 @@ export class Siege {
     const near=this.towers.flat().filter(o=>o.visible).sort((p,q)=>p.position.distanceToSquared(aim)-q.position.distanceToSquared(aim))[0]
     if(near && Math.hypot(near.position.x-aim.x,near.position.z-aim.z)<.13 && Math.abs(aim.y-near.position.y)<.3){
       const level=near.userData.variant,kind=this.towers.findIndex(t=>t.includes(near))
+      if(level>=site)return {kind:'full',cost:0,at:near.position,tower:near}
       if(level===2)return {kind:'charge',cost:30+2*this.wave,at:near.position,tower:near}
       if(level>2)return {kind:'full',cost:0,at:near.position,tower:near}
       return {kind:'upgrade',cost:Math.round(towerKinds[kind].cost*(level?1.6:1)),at:near.position,tower:near}
@@ -199,13 +205,29 @@ export class Siege {
     }
     const t=this.towers[this.pick[id]].find(t=>!t.visible)!
     t.position.copy(o.at)
-    t.userData.variant=0
+    t.userData.variant=site
+    this.jobs.set(t,{done:0,since:this.now})
     t.visible=true
     // The last one of its kind.
     if(this.towers[this.pick[id]].every(t=>t.visible))for(const [i,k] of this.pick.entries())if(k===this.pick[id] && i!==id)this.cycle(i)
     if(this.towers[this.pick[id]].every(t=>t.visible))this.cycle(id)
     return true
   }
+  private jobs=new Map<Toy,{done:number,since:number}>()
+  private work(now:number,dt:number,players:Racer[]){
+    for(const t of this.towers.flat())if(t.visible && t.userData.variant>=site){
+      let job=this.jobs.get(t)
+      // Whoever takes over sees how far it is.
+      if(!job)this.jobs.set(t,job={done:(t.userData.variant-site)/steps,since:now})
+      const {x,y,z}=t.position,near=players.some(p=>Math.hypot(p.position.x-x,p.position.z-z)<arm && Math.abs(p.position.y-y)<1.2)
+      job.done+=near?dt/byHand:now-job.since>patience?dt/byAir:0
+      t.userData.variant=job.done>=1?0:site+Math.floor(job.done*steps)
+      if(job.done>=1)this.jobs.delete(t)
+    }
+  }
+  // The closest one of those around a spot that still needs hands.
+  unfinished(at:{x:number,z:number}){return this.towers.flat().find(t=>t.visible && t.userData.variant>=site && Math.hypot(t.position.x-at.x,t.position.z-at.z)<.05)}
+  choose(id:number,kind:number){if(this.towers[kind]?.some(o=>!o.visible))this.pick[id]=kind}
   early(now:number){
     if(!this.nextAt || this.over || !this.portals[0].visible || this.nextAt-now<1.2)return
     this.money=Math.min(999,this.money+Math.floor(this.nextAt-now))
@@ -346,6 +368,8 @@ export class Siege {
       if(i>=0)this.marks.add(i)
     }
     this.walk(now,dt,players)
+    this.now=now
+    this.work(now,dt,players)
     this.shootAll(now,dt,map,cell)
     for(let i=0;i<this.gold.length;i++){
       const g=this.gold[i]
@@ -422,7 +446,7 @@ export class Siege {
   private shootAll(now:number,dt:number,map:World,cell:number){
     this.now=now
     for(let kind=0;kind<towerKinds.length;kind++)for(const t of this.towers[kind]){
-      if(!t.visible)continue
+      if(!t.visible || t.userData.variant>=site)continue
       if(t.userData.variant===hot){
         // Whoever takes over only knows that it is.
         if(!this.cools.has(t))this.cools.set(t,now+charged/2)
@@ -496,8 +520,14 @@ export class Siege {
     gem.scale.setScalar(.7+.3*this.core.userData.variant/health)
     for(const o of this.portals)if(o.visible){o.children[2].rotation.z=-now*3;o.children[0].rotation.z=now*.8}
     for(const o of this.gold)if(o.visible){o.rotation.y=now*2.4;o.scale.setScalar(1+.1*Math.sin(now*7))}
+    for(const t of this.towers.flat())if(t.visible){
+      // It grows out of the floor, brick by brick.
+      const n=t.userData.variant-site,want=n<0?1:.16+.2*n+.02*Math.sin(now*38)
+      t.scale.y+=(want-t.scale.y)*.3
+      t.userData.head!.visible=n<0 || n>1
+    }else t.scale.y=.1
     for(const t of this.towers.flat())if(t.visible)t.userData.parts!.forEach((ring,i)=>{
-      ring.visible=t.userData.variant>i
+      ring.visible=t.userData.variant>i && t.userData.variant<site
       const k=t.userData.variant===hot?1.16+.09*Math.sin(now*11+i*2):1
       ring.scale.set(k,1,k)
     })
@@ -518,12 +548,14 @@ export class Siege {
   // The plan under the reticle. The round itself is not touched.
   private preview=new Preview()
   private recent?:{o:Offer,at:number}
-  present(id:number,aim:T.Vector3|undefined,map:World|undefined,cell:number,now:number,local?:Frame){
+  present(id:number,aim:T.Vector3|undefined,map:World|undefined,cell:number,now:number,local?:Frame,planning=true){
     let o=this.offer(id,aim,map,cell,local)
     // The ray misses the scan for a frame now and then.
     if(o)this.recent={o,at:now}
     else if(this.placed && this.recent && now-this.recent.at>=0 && now-this.recent.at<.2)o=this.recent.o
     this.hide()
+    // Without the plan out only what already stands is of interest.
+    if(!planning && !o?.tower && o?.kind!=='repair')o=undefined
     if(aim){
       const i=this.aimed(aim)
       if(i>=0){
@@ -535,7 +567,7 @@ export class Siege {
     if(o){
       const kind=o.tower?this.towers.findIndex(t=>t.includes(o.tower!)):this.pick[id],good=o.kind!=='full' && o.kind!=='blocked'
       const r=this.range(kind,o.tower?Math.min(2,o.tower.userData.variant+Number(o.kind==='upgrade')):0,o.at.y)
-      const g=this.ghost[kind],size=o.kind==='blocked'?.09:o.kind==='repair'?.2:r
+      const g=this.ghost[kind],size=o.kind==='blocked'?.09:o.kind==='repair'?.2:planning?r:.13
       this.reach.visible=true
       this.preview.show(o.at,size,good && this.money>=o.cost,g,this.reach,o.kind==='full'?0xffd23f:undefined)
       if(!o.tower && o.kind==='build'){

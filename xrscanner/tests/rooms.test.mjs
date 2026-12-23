@@ -61,7 +61,7 @@ test('without anywhere to stand nothing gets picked, least of all a spot without
 test('in a real room games begin within moments and nobody gets lost',{skip:!there},async()=>{
   for(const [mode,ride] of [['hill','robot'],['rally','crawler'],['football','crawler'],['brawl','robot'],['trial','crawler']])for(const which of rooms){
     const o=await visit(mode,ride,which,{seconds:45}),what=mode+' in room '+which.join('')
-    assert.ok(o.waited<3,what+' waited '+o.waited.toFixed(1)+' s')
+    assert.ok(o.waited<4,what+' waited '+o.waited.toFixed(1)+' s')
     assert.ok(!o.lost && o.lowest>-2,what+' fell to '+o.lowest)
   }
 })

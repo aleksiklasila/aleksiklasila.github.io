@@ -1,7 +1,7 @@
 import * as T from 'three'
 import type {Point} from './alignment.ts'
 
-type Spot={x:number,y:number,z:number,at:number}
+type Spot={x:number,y:number,z:number,at:number,gone?:boolean}
 const spacing=.05,most=150,tall=.085,behind=.13
 // Walls of light behind the bikes. Every phone draws them from the rides it
 // sees, so they cost no traffic. Only the host decides who ran into one.
@@ -39,7 +39,8 @@ export class Trails {
   length(id:number){return this.tracks[id].length*spacing}
   get(id:number){return this.tracks[id]}
   // Extend one wall to the tail of its bike and let the far end fade.
-  follow(id:number,p:Point,yaw:number,now:number){
+  // gone: it drives on without leaving anything, so there is a way through.
+  follow(id:number,p:Point,yaw:number,now:number,gone=false){
     const track=this.tracks[id],x=p.x+behind*Math.sin(yaw),z=p.z+behind*Math.cos(yaw),last=track.at(-1)
     const d=last?Math.hypot(x-last.x,z-last.z):Infinity
     // A gap in the poses or a rescue lift must not draw a line through the room.
@@ -48,7 +49,7 @@ export class Trails {
       const n=last && d<=.45?Math.max(1,Math.round(d/spacing)):1
       for(let i=1;i<=n;i++){
         const t=i/n
-        track.push(last && d<=.45?{x:last.x+(x-last.x)*t,y:last.y+(p.y-last.y)*t,z:last.z+(z-last.z)*t,at:now}:{x,y:p.y,z,at:now})
+        track.push(last && d<=.45?{x:last.x+(x-last.x)*t,y:last.y+(p.y-last.y)*t,z:last.z+(z-last.z)*t,at:now,gone}:{x,y:p.y,z,at:now,gone})
       }
       this.dirty[id]=true
     }
@@ -61,6 +62,7 @@ export class Trails {
       const t=this.tracks[k],end=t.length-(k===id?Math.ceil(.3/spacing):0)
       for(let i=1;i<end;i++){
         const p=t[i-1],q=t[i]
+        if(p.gone || q.gone)continue
         if(Math.abs(p.x-a.x)>.8 || Math.abs(p.z-a.z)>.8)continue
         const rx=b.x-a.x,rz=b.z-a.z,sx=q.x-p.x,sz=q.z-p.z,det=rx*sz-rz*sx
         if(Math.abs(det)<1e-9)continue
@@ -80,7 +82,7 @@ export class Trails {
       const t=this.tracks[k],end=t.length-(k===id?14:0)
       for(let i=2;i<end;i+=2){
         const q=t[i],x=q.x-p.x,z=q.z-p.z,d=Math.abs(x*dz-z*dx)
-        if(d<.03 || d>.17 || Math.abs(x*dx+z*dz)>.1 || Math.abs(q.y-p.y)>.1)continue
+        if(q.gone || d<.03 || d>.17 || Math.abs(x*dx+z*dz)>.1 || Math.abs(q.y-p.y)>.1)continue
         const o=t[i-2],l=Math.hypot(q.x-o.x,q.z-o.z)
         if(l && Math.abs((q.x-o.x)*dx+(q.z-o.z)*dz)/l>.85)best=Math.max(best,1-Math.max(0,d-.07)/.1)
       }
@@ -93,7 +95,7 @@ export class Trails {
       this.dirty[id]=false
       const t=this.tracks[id],g=this.meshes[id].geometry,p=g.attributes.position as T.BufferAttribute,a=p.array as Float32Array
       for(let i=0;i<t.length;i++){
-        const {x,y,z}=t[i],h=tall*Math.min(1,(i+1)/8)
+        const {x,y,z,gone}=t[i],h=gone?0:tall*Math.min(1,(i+1)/8)
         a.set([x,y+.004,z,x,y+h*.84,z,x,y+h,z],9*i)
       }
       p.needsUpdate=true

@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {Alignment,angle,baseline,features,identity,inverse,manual,maxFeatures,project,type Frame,type Point} from './alignment.ts'
+import {Alignment,angle,baseline,features,identity,inverse,manual,maxFeatures,project,scaled,type Frame,type Point} from './alignment.ts'
 import {coords,decodePose,encodePose,point,poseSize,radians,type Pose} from './poses.ts'
 import {newer,Room,savedRoom,saveRoom,type RoomOptions,type Saved,type Line} from './room.ts'
 import {Avatar,colors} from './avatar.ts'
@@ -42,7 +42,8 @@ type GameSync={
   snapshot:()=>number[]
   // lag is how long ago that was, in seconds.
   apply:(state:Int16Array,lag:number)=>void
-  fire:(pose:Pose,slot:number,action:Action)=>void
+  // then: the pose at the press of the button, and how long ago that was.
+  fire:(pose:Pose,slot:number,action:Action,then:{pose:Pose,age:number})=>void
   ghost?:(id:number)=>boolean
   // Everyone stands on pieces of the game, which are the same for all.
   exact?:()=>boolean
@@ -50,10 +51,15 @@ type GameSync={
   jabs?:(id:number)=>number|undefined
   holder?:(id:number)=>number
   vitals?:(id:number)=>Vitals|undefined
-  // On the way back to base with a white flag.
+  // On the way back to base.
   out?:(slot:number)=>boolean
   // Whether a guest seems to be in the wrong place on the scan of the host.
   adrift?:()=>boolean
+  // How large everything is here, and that the host wants it otherwise.
+  size?:()=>number
+  // A crawler of someone else came down hard there, in the frame of the scan.
+  slam?:(p:T.Vector3)=>void
+  sized?:(n:number)=>void
   team:(slot:number)=>number
   gun:(slot:number)=>number
   ride:()=>Ride
@@ -92,6 +98,9 @@ const doubt=20
 // How long a guest looks for its place before it starts without it.
 const patience=1200
 const spiral=Array.from({length:25},(_,i)=>[i%5-2,Math.floor(i/5)-2]).sort((a,b)=>Math.hypot(...a)-Math.hypot(...b))
+const sizes=5
+const sizeOf=(frame:number)=>(frame%sizes+sizes)%sizes+1
+const sameFrame=(a:number,b:number)=>!!b && Math.floor(a/sizes)===Math.floor(b/sizes)
 export class Multiplayer {
   room?:Room
   revision=0
@@ -193,6 +202,35 @@ export class Multiplayer {
   private handled=new Map<number,number>()
   // Changes with the host's coordinate system. Alignments don't outlive it.
   private hostFrame=0
+  // How large rides are in the room. It is part of the number of the host's
+  // coordinates, so nothing in other units is ever mistaken for the present.
+  size=1
+  // The host wants another size.
+  resize(n:number){
+    if(this.room?.host){
+      this.hostFrame+=n-sizeOf(this.hostFrame)
+      this.revision=(this.revision+1)&32767
+      this.lastMap=-Infinity
+    }
+    this.scale(n)
+  }
+  private scale(n:number){
+    const k=this.size/n
+    if(k===1)return
+    this.size=n
+    this.alignment.scale(k)
+    for(const f of ['eased','fixed','guess','rough'] as const)if(this[f])this[f]=scaled(this[f]!,k)
+    if(this.line)this.line={...this.line,f:scaled(this.line.f,k)}
+    this.hostMarks=this.hostMarks.map(p=>({x:p.x*k,y:p.y*k,z:p.z*k}))
+    for(const r of this.remotes.values()){r.pose.position.multiplyScalar(k);r.pose.motion.velocity.multiplyScalar(k)}
+    this.pending=this.lender=this.told=undefined
+    this.lifts.clear()
+    this.chart.clear()
+    this.charted.clear()
+    this.resetWorker()
+    this.cancel()
+    this.game.sized?.(n)
+  }
   // Finds the place of this phone by what the room looks like.
   readonly sight=new Sight()
   // What the others know about the room, in its coordinates.
@@ -226,7 +264,7 @@ export class Multiplayer {
   private guestState?:Int16Array
   private guestAt=0
   private lastUI=''
-  constructor(scene:T.Scene,el:(id:string)=>HTMLElement,game:GameSync,close:()=>void){
+  constructor(scene:T.Object3D,el:(id:string)=>HTMLElement,game:GameSync,close:()=>void){
     this.ui=el
     this.game=game
     scene.add(this.world)
@@ -328,8 +366,16 @@ export class Multiplayer {
   // yet, the last difference still holds.
   private lifts=new Map<number,number>()
   private springs=[0,1,2,3].map(()=>new Spring())
+  // The same for a spot that a guest points at on its own floor.
+  private landed(p:T.Vector3){
+    const map=this.map
+    if(map instanceof Ground && !this.game.exact?.())p.y=map.height(p.x,p.z,p.y-uneven,p.y+uneven,p.y)??p.y
+    return p
+  }
+  private map?:World
   private level(map:World,f:Frame,now:number,dt:number){
     const local=inverse(f)
+    this.map=map
     for(const [i,r] of this.remotes){
       const {pose}=r,old=this.lifts.get(i)
       let to=old??0
@@ -454,10 +500,11 @@ export class Multiplayer {
         this.save()
       }
     }
+    this.size=this.game.size?.()??1
     const room=this.room=own??new Room(key,listener,{seat:()=>this.slot||-1,load:this.load,...options})
     own?.listen(listener)
     if(room.host){
-      this.hostFrame=1+Math.floor(Math.random()*32000)
+      this.hostFrame=sizes*(1+Math.floor(Math.random()*6400))+this.size-1
       if(options.resume){this.revision=options.resume.revision;this.line=options.resume.line;this.faces=options.resume.faces??[0,1,2,3]}
     }else if(before?.member){
       // The host may be gone by now, and the others may have reloaded as
@@ -598,13 +645,16 @@ export class Multiplayer {
   // on with what it has instead of showing nothing.
   private next={frame:0,at:0}
   private early(frame:number){
-    if(frame===this.hostFrame || !this.hostFrame || !this.transform || !this.mayHost)return false
+    if(frame===this.hostFrame || sameFrame(frame,this.hostFrame) || !this.hostFrame || !this.transform || !this.mayHost)return false
     const now=performance.now()
     if(this.next.frame!==frame)this.next={frame,at:now}
     return now-this.next.at<1500
   }
   private rebase(frame:number){
-    if(frame===this.hostFrame)return
+    if(frame===this.hostFrame || !(frame>0))return
+    const same=sameFrame(frame,this.hostFrame)
+    this.scale(sizeOf(frame))
+    if(same){this.hostFrame=frame;return}
     const f=this.known??this.transform
     if(this.hostFrame && f && !this.room?.host)this.line={frame:this.hostFrame,f,guess:this.guessing}
     const again=!!this.hostFrame
@@ -705,6 +755,9 @@ export class Multiplayer {
     }
     this.cancel()
   }
+  // How the room is doing, and whether that is as it should be.
+  mood=''
+  fine=true
   private display(){
     const room=this.room,el=this.ui,now=performance.now()
     const n=room?.slots.length??0,host=room?.host
@@ -726,16 +779,12 @@ export class Multiplayer {
     el('shareInvite').hidden=!ready || !navigator.share
     el('alignRoom').hidden=!room || (!host && !this.hostMarks.length)
     el('autoAlign').hidden=!this.fixed
-    el('roomHelp').textContent=!room?'Invite up to 3 friends in the room.':
-      host?'Scan distinct objects together. On flat ground, mark two spots, then have guests mark them in the same order.':
-      this.hostMarks.length?'Mark the same A and B as the host to override automatic matching.':
-      'The host chooses rounds. For flat ground, ask the host to mark two spots.'
+    el('roomHelp').textContent=!room?'Invite up to 3 friends.':!host && this.hostMarks.length?'Mark the same two spots as the host.':''
     el('roomStatus').textContent=status
     el('roomMessage').textContent=this.elMessage || (held?'Holding a seat for '+held+'.':weak?'The connection is slow. Rides may lag behind.':'')
-    el('roomHud').hidden=!room
-    el('roomHud').classList.toggle('paused',!!room && this.paused)
-    el('roomHud').textContent=this.marking?'':toast && !this.paused?toast:this.bearing && this.transform && !this.paused?
-      this.who(this.slot)+' · '+this.bearing+(status.startsWith('Using last')?' · Last match':'')+(weak?' · Slow connection':''):status
+    this.fine=!room || host && ready || /^(Aligned|Using)/.test(status)
+    this.mood=!room?'':toast && !this.paused?toast:!this.fine?status:weak?'The connection is slow. Rides may lag behind.':host?status:'In the room · '+(room.slots.length+1)+' phones'
+    this.fine&&=!weak
   }
   private pending?:Point[]
   // The rough maps of the room tell whether both scans still lie on top of
@@ -807,6 +856,7 @@ export class Multiplayer {
     return !this.trackingLost && !this.blind && this.sight.wants(now,this.lost,!this.guest && this.remotes.size<room.slots.length,!room.slots.length)
   }
   private get lost(){return this.guest && !this.fixed && this.sight.sure===-Infinity}
+  // Pictures and what is known from them stay in metres.
   see(picture:Picture,shot:Shot,astray=false){this.sight.see(picture,shot,this.guest && !this.fixed && !!this.room?.slots.length,this.lost,astray)}
   // Around where this phone is, in its own coordinates.
   private last:Point=identity
@@ -815,7 +865,7 @@ export class Multiplayer {
   private spot(by:number,m:Match){
     const room=this.room,f=this.guest?this.known:identity
     if(!room || !f || this.guest && this.sight.sure===-Infinity && !this.fixed || !likely(m))return
-    const p=project(f,m.frame),words=[found,by,this.hostFrame,Math.min(999,m.count),Math.min(999,m.other),...coords(p),radians(angle(f.yaw+m.frame.yaw))]
+    const p=project(f,scaled(m.frame,1/this.size)),words=[found,by,this.hostFrame,Math.min(999,m.count),Math.min(999,m.other),...coords(p),radians(angle(f.yaw+m.frame.yaw))]
     // Once more in case it gets lost.
     room.send(this.guest?0:by,words)
   }
@@ -914,7 +964,8 @@ export class Multiplayer {
       if((d.length!==5+poseSize && !spot) || d[2]<0 || d[2]>1 || d[3]<0 || d[4]<0)return
       const pose=decodePose(d,5)
       if(!pose)return
-      if(spot)pose.motion[d[5+poseSize]===1?'rope':'aim']=point(d,6+poseSize)
+      if(spot)if(d[5+poseSize]===1)pose.motion.rope=point(d,6+poseSize)
+      else pose.motion.aim=this.landed(point(d,6+poseSize))
       const remote={pose,at:sent,revision:d[1],ready:!!d[2]},before=this.remotes.get(slot)
       pose.motion.spin=spin(before?.pose,pose,before?(sent-before.at)/1000:1)
       // Pass on a change of course right away.
@@ -927,7 +978,7 @@ export class Multiplayer {
         if(!newer(id,this.handled.get(slot)??-1))continue
         this.handled.set(slot,id)
         this.hurry(now)
-        if(!this.phase && !this.paused && pose.ride===this.game.ride())this.game.fire(this.lifted(slot,remote,now),slot,actions[(d[4]>>4*i)&15]??'fire')
+        if(!this.phase && !this.paused && pose.ride===this.game.ride())this.game.fire(this.lifted(slot,remote,now),slot,actions[(d[4]>>4*i)&15]??'fire',{pose:this.lifted(slot,remote,sent),age:Math.max(0,now-sent)/1000})
       }
       return
     }
@@ -1143,6 +1194,7 @@ export class Multiplayer {
       let avatar=this.models.get(i)
       if(!avatar){
         avatar=new Avatar(i)
+        avatar.slam=p=>{const f=this.transform;if(f)this.game.slam?.(p.clone().copy(project(inverse(f),p) as T.Vector3))}
         this.models.set(i,avatar)
         this.world.add(avatar.root,avatar.helicopter.root)
       }

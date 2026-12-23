@@ -10,7 +10,9 @@ export const aloft=(m?:{rescue?:number})=>(m?.rescue ?? 0)>1
 export type Motion={velocity:Vector3,boost:boolean,descending:boolean,rescue?:number,rope?:Vector3,aim?:Vector3,
   pivot?:Quaternion,airborne?:boolean,rise?:number,floor?:number,yaw?:number,
   // Turning speed, worked out by whoever receives the poses.
-  spin?:number}
+  spin?:number,
+  // Not really there for a moment: nothing touches it, and it leaves no trail.
+  ghost?:boolean}
 export type Impact='wreck'|'ram'|'smash'|'hit'
 
 // Rival cars steer toward the player with a limited turning circle. After

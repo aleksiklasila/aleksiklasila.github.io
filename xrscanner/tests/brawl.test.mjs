@@ -18,7 +18,8 @@ function bout(level,n=2){
   const next=b.next.bind(b)
   b.next=f=>{b.order=[level];next(f)}
   let t=0
-  const step=()=>r.update(t+=20,at[0],new Vector3(),map,.05,still({yaw:yaw[0]}),Array.from({length:n-1},(_,i)=>({id:i+1,ride:'robot',position:at[i+1],yaw:yaw[i+1],motion:still({yaw:yaw[i+1]})})))
+  let away=0
+  const step=()=>r.update(t+=20,at[0],new Vector3(),map,.05,still({yaw:yaw[0]}),Array.from({length:n-1},(_,i)=>({id:i+1,ride:'robot',position:at[i+1],yaw:yaw[i+1],motion:still({yaw:yaw[i+1]})})).filter(p=>!(away&(1<<p.id))))
   const run=(s,each)=>{for(let i=0;i<s*50;i++){step();each?.()}}
   for(let i=0;i<500 && b.stage!=='ready';i++)step()
   assert.equal(b.stage,'ready')
@@ -26,7 +27,7 @@ function bout(level,n=2){
   while(b.stage==='ready')step()
   assert.equal(b.stage,'play')
   const c=b.center,put=(i,x,z,y=deck)=>at[i].set(c.x+x,c.y+y,c.z+z)
-  return {r,b,at,yaw,run,step,put}
+  return {r,b,at,yaw,run,step,put,leave:bits=>{away=bits}}
 }
 
 test('every arena has room to start in, is the same on every phone and never lasts',()=>{
@@ -277,4 +278,32 @@ test('whoever is out gets back in by hitting someone, once, and the places still
   assert.ok(b.ghost(3),'only once')
   put(0,0,0);over(1)
   assert.deepEqual(b.places,[1,2,4,3])
+})
+test('a short dropout costs nobody the bout, and whoever comes along drops in at once',()=>{
+  const {r,b,at,run,put,leave}=bout(0,4)
+  for(const i of [0,1,2,3])put(i,...[[-.25,-.25],[.25,-.25],[.25,.25],[-.25,.25]][i])
+  leave(2)
+  run(3)
+  assert.ok(b.fights(1),'three seconds without a word')
+  leave(0);run(.1)
+  assert.ok(b.fights(1))
+  // For good, and with nobody to stand in.
+  leave(2);run(4.3)
+  assert.ok(!b.fights(1) && b.live)
+  // Someone new.
+  b.playing&=~8
+  put(3,2,2,0)
+  run(.1)
+  assert.ok(b.fights(3) && b.enters(3,r.elapsed) && r.lineup(3).at.y>b.center.y)
+  put(3,.1,.1)
+  run(2)
+  assert.ok(b.fights(3))
+  // A player takes over from the bot that stood in, on the floor beside it.
+  r.arena.bots=8;run(.1)
+  put(3,1.2,1.2,0)
+  r.arena.bots=0;run(.04)
+  assert.ok(b.fights(3) && b.enters(3,r.elapsed))
+  at[3].copy(b.entry(3,r.elapsed).at)
+  run(1)
+  assert.ok(b.fights(3))
 })

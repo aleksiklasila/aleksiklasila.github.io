@@ -3,7 +3,6 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {axle,rides,type Ride} from './chassis.ts'
 import {guns,weapon} from './pieces.ts'
 import {shade} from './fx.ts'
-import {whiteFlag} from './camps.ts'
 
 const blob=new T.CircleGeometry(1,20).rotateX(-Math.PI/2),shadows=shade()
 // Toy dimensions in XR meters. Local forward is -Z.
@@ -75,14 +74,9 @@ export function makeRide(kind:Ride){
     pain*=Math.exp(-dt*7)
     material.emissiveIntensity=down?.5*Math.exp(-age*6)+.06*(1+Math.cos(14*age)):pain>.02?.85*pain:0
   }
-  // Hands up and a white flag, on the way back to base.
-  let white:ReturnType<typeof whiteFlag>|undefined,given=false,waved=0
-  let hold=(flag:T.Group)=>{flag.position.set(kind==='bike' || kind==='train'?.02:.06,kind==='tank'?.16:.12,kind==='tank'?.09:.1);body.add(flag)}
-  function surrender(on:boolean,dt=0){
-    given=on
-    if(on && !white){white=whiteFlag(kind==='robot'?1:1.25);hold(white.root)}
-    if(white){white.root.visible=on;waved+=dt;if(on)white.wave(waved)}
-  }
+  // On the way back to base nobody carries a gun.
+  let given=false
+  function surrender(on:boolean){given=on}
   let swing=()=>{}
   let animate=(_dt:number,_speed:number,_jumping:boolean,_gun=-1)=>{}
   // Lights in the color of the player.
@@ -137,7 +131,6 @@ export function makeRide(kind:Ride){
       arms[1].add(gun)
     }
     // In a raised hand, which hangs down in its own frame.
-    hold=flag=>{flag.position.set(0,-.085,0);flag.rotation.x=Math.PI;arms[1].add(flag)}
     // Boxing gloves for a brawl, in the color of the player.
     let gloves:T.Mesh[]|undefined,hit=0,hand=0
     const dress=(on:boolean)=>{
@@ -160,8 +153,8 @@ export function makeRide(kind:Ride){
       for(let i=0;i<2;i++){
         const side=i===0?1:-1
         legs[i].rotation.x=side*(jumping?.36:swing)
-        arms[i].rotation.z=given?-side*(.35+.16*Math.sin(waved*6+i)):0
-        arms[i].rotation.x=given?Math.PI:gun>=0 && i===1?Math.PI/2+(gun===5?-1:.32)*recoil:jumping?2.45:-side*swing
+        arms[i].rotation.z=0
+        arms[i].rotation.x=gun>=0 && !given && i===1?Math.PI/2+(gun===5?-1:.32)*recoil:jumping?2.45:-side*swing
         // Fists up, or someone in the air above.
         const jab=i===hand?hit:0
         if(gun<-1){arms[i].rotation.x=gun<-2?Math.PI:jumping?2.45:1.05-.12*side*swing+.55*jab;arms[i].rotation.z=gun<-2?0:-side*(.2-.35*jab)}
@@ -202,6 +195,24 @@ export function makeRide(kind:Ride){
       hub.position.set(0,radius,z)
       body.add(hub)
       wheels.push(hub)
+    }
+    // Not quite there, for a while.
+    const faces=new Map<T.Mesh,[T.Material,T.Material]>()
+    let faded=false
+    root.userData.fade=(on:boolean)=>{
+      if(on===faded)return
+      faded=on
+      pivot.traverse(o=>{
+        const m=o as T.Mesh<T.BufferGeometry,T.Material>
+        if(!m.isMesh)return
+        let pair=faces.get(m)
+        if(!pair){
+          const thin=m.material.clone()
+          thin.transparent=true;thin.opacity=.2;thin.depthWrite=false
+          faces.set(m,pair=[m.material,thin])
+        }
+        m.material=pair[Number(on)]
+      })
     }
     return {root,pivot,wheels,animate,react,cast,tint,wince,surrender,punch:()=>swing()}
   }

@@ -4,7 +4,7 @@ import {Ground} from './ground.ts'
 import {blocks,crate,guns,weapon} from './pieces.ts'
 import type {Site} from './site.ts'
 import {Label} from './status.ts'
-import {toy,type Toy} from './toys.ts'
+import {ramp,rocket,toy,turret,type Toy} from './toys.ts'
 
 export type Scene='setup'|'plane'|'play'|'result'|'over'
 const scenes:Scene[]=['setup','plane','play','result','over']
@@ -23,7 +23,7 @@ export const damage=(gun:number)=>direct[gun]??10
 // Loot ------------------------------------------------------------------
 // The variants 0 to 14 are guns. More on top of that comes down on a
 // parachute.
-export const medkit=15,plates=16,chuted=20
+export const medkit=15,plates=16,chuted=24
 const tier=[1,2,3,2,2,0,3,2,0,0,3,3,2,3,3]
 export const worth=(gun:number)=>tier[gun]??0
 const deck:[number,number][]=[[0,4],[1,4],[4,4],[2,1.5],[3,2],[7,2],[6,1],[11,1.5],[10,1],[12,1],[13,1.5],[14,1],[medkit,4],[plates,5]]
@@ -90,12 +90,37 @@ function vest(){
   for(const s of [-1,1])b.box(0x2f6fb0,s*.036,.1,0,.022,.03,.045)
   return b.bake()
 }
+// Small ones of what they turn into: turret, wall, ramp, rope, trap, grenade.
+function tool(n:number){
+  const root=new T.Group(),b=blocks()
+  if(n<3){
+    const o=n===0?turret(0x8fcfff):n===1?rocket():ramp()
+    o.visible=true
+    if(n===1){o.position.y=.05;o.rotation.x=.5}
+    o.scale.setScalar(n===0?.5:n===1?1.5:.42)
+    root.add(o)
+  }else if(n===3){
+    const coil=new T.Mesh(new T.TorusGeometry(.036,.011,6,16),new T.MeshLambertMaterial({color:0xd9a45a}))
+    coil.position.y=.055
+    b.box(0x9fb2c0,.03,.095,0,.012,.05,.012);b.box(0x9fb2c0,.045,.118,0,.034,.012,.012);b.box(0x9fb2c0,.06,.104,0,.01,.026,.012)
+    root.add(coil,b.bake())
+  }else if(n===4){
+    b.tube(0x232b38,0,.012,0,.055,.024,.05,10);b.tube(0xff4a3d,0,.03,0,.02,.014,.016,8)
+    for(let i=0;i<5;i++)b.tube(0xffcb35,.045*Math.sin(i*1.257),.034,.045*Math.cos(i*1.257),.008,.022,.001,5)
+    root.add(b.bake())
+  }else{
+    b.tube(0x4f7f5c,0,.045,0,.034,.06,.028,8);b.tube(0x232b38,0,.082,0,.014,.018,.014,6);b.box(0xffcb35,.022,.082,0,.03,.008,.012)
+    root.add(b.bake())
+  }
+  return root
+}
 const models=new Map<number,T.Object3D>()
 function good(kind:number){
   let m=models.get(kind)
   if(!m){
-    const inner=kind===medkit?crate(true):kind===plates?vest():weapon(kind)
-    if(kind<medkit){inner.scale.setScalar(1.35);inner.position.set(0,.05,.06)}
+    const inner=kind===medkit?crate(true):kind===plates?vest():kind>plates?tool(kind-plates-1):weapon(kind)
+    if(kind>plates){}
+    else if(kind<medkit){inner.scale.setScalar(1.35);inner.position.set(0,.05,.06)}
     else if(kind===medkit)inner.scale.setScalar(.75)
     m=new T.Group()
     m.add(inner)
@@ -113,7 +138,7 @@ export class Loot {
   private canopy=chute(0xff6242,.7)
   private item?:T.Object3D
   constructor(){this.ring.position.y=.008;this.o.add(this.ring,this.canopy)}
-  get kind(){return Math.min(plates,this.o.userData.variant%chuted)}
+  get kind(){return Math.min(chuted-2,this.o.userData.variant%chuted)}
   get falling(){return this.o.userData.variant>=chuted}
   dress(now:number,i:number){
     const {kind}=this
@@ -121,12 +146,12 @@ export class Loot {
       if(this.item)this.o.remove(this.item)
       this.worn=kind
       this.o.add(this.item=good(kind))
-      this.ring.material.color.setHex(kind===medkit?0x35e2ae:kind===plates?0x5fd6ff:shine[worth(kind)])
+      this.ring.material.color.setHex(kind===medkit?0x35e2ae:kind===plates?0x5fd6ff:kind>plates?0xffd98a:shine[worth(kind)])
     }
     this.canopy.visible=this.falling
     this.ring.visible=!this.falling
     this.item!.rotation.y=now*1.6+i
-    this.item!.position.y=kind<medkit?.05+.012*Math.sin(now*3+i):0
+    this.item!.position.y=kind<medkit || kind>plates?.05+.012*Math.sin(now*3+i):0
   }
 }
 
@@ -463,8 +488,9 @@ export class Royale {
       this.out|=1<<i
       this.aboard&=~(1<<i);this.gliding&=~(1<<i)
     }
+    this.board(now,players)
+    if(now>=this.until-.5)for(const i of seats)if(this.has(this.aboard,i) && !this.jump(i,now,site) && now>=this.until+2)this.jump(i,now)
     if(this.stage==='plane'){
-      if(now>=this.until-.5)for(const i of seats)if(this.has(this.aboard,i) && !this.jump(i,now,site) && now>=this.until+2)this.jump(i,now)
       // No need to wait for an empty plane.
       if(!this.aboard){
         this.stage='play'
@@ -490,6 +516,20 @@ export class Royale {
       this.hurt(p.id,-1,cost*dt,arena,'outside the circle',true)
     const many=!!(this.playing&(this.playing-1))
     if(this.left<=(many?1:0))this.finish(now,arena,many)
+  }
+  // Whoever comes along while there is still something to win gets a plane of
+  // their own, with supplies.
+  private board(now:number,players:Racer[]){
+    if(this.stage!=='play' || this.phase>phases.length-3)return
+    const late=players.filter(p=>!this.has(this.playing,p.id))
+    if(!late.length)return
+    for(const {id} of late){
+      this.playing|=1<<id;this.aboard|=1<<id;this.out&=~(1<<id)
+      this.hp[id]=full;this.armor[id]=padding;this.kits[id]=empty();this.places[id]=0
+    }
+    this.angle=this.aim()
+    this.until=now+this.crossing+1.2
+    this.crate()
   }
   private haste=1
   private need='Looking around'
@@ -576,7 +616,7 @@ export class Royale {
     this.next.visible=this.wall.visible && now<this.closed
     this.next.position.set(this.to.x,y,this.to.z)
     this.next.scale.setScalar(this.to.r)
-    this.timer.set(this.next.visible && this.stage==='play'?now<this.closes?Math.ceil(this.closes-now)+' s':'Closing in':'',now<this.closes?'#fff':'#ffcb60')
+    this.timer.set(this.next.visible && this.stage==='play'?now<this.closes?String(Math.ceil(this.closes-now)):'':'',now<this.closes?'#fff':'#ffcb60')
     this.timer.o.position.set(this.to.x,y+.5,this.to.z)
   }
   draw(now:number,where:(id:number)=>T.Vector3|undefined,faces=seats){

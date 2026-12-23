@@ -5,6 +5,8 @@ import {Ground,stride,type World} from './ground.ts'
 // spheres handles chassis contacts, including corners and triangle edges.
 export const groundNormal=.65
 export const crawlerNormal=.49 // a little over 60 degrees
+// From the middle of an engine to its first wagon.
+export const hitch=.215
 export const axle=.098
 // Collision dimensions and wheel contact positions, in meters. Rides that
 // climb get the long-travel suspension. pace is the speed with gas, boost
@@ -14,12 +16,14 @@ export const rides={
   crawler:{radius:.097,offset:.074,height:.192,track:.108,tire:.075,climbs:true,pace:[.72,1.55,-.55]},
   robot:  {radius:.064,offset:0,   height:.105,track:.037,tire:0,climbs:false,pace:[.85,.85,-.85]},
   bike:   {radius:.055,offset:.105,height:.11,track:.026,tire:.062,climbs:false,pace:[1,1.75,-.4]},
-  tank:   {radius:.1,offset:.06,height:.19,track:.098,tire:.03,climbs:true,pace:[.55,.55,-.42]},
+  tank:   {radius:.1,offset:.06,height:.19,track:.098,tire:.03,climbs:true,pace:[.6,1.15,-.5]},
   train:  {radius:.055,offset:.085,height:.11,track:.036,tire:.03,climbs:false,pace:[.6,1.05,-.32]}
 } satisfies Record<string,Spec>
 export type Ride=keyof typeof rides
 // Their numbers on the wire.
 export const rideNames=Object.keys(rides) as Ride[]
+// How fast it loses speed on its own with the gas down, and without.
+const roughly=.9,coast=1.8
 const inertia=(.32**2+.21**2)/12
 const bounds=new WeakMap<Float32Array,Box3>()
 
@@ -58,11 +62,14 @@ export class Chassis {
     const [cruise,sprint,back]=rides[this.kind].pace
     const target=gearing*(brake?(boost?-1.25:back):this.zip*ease*(boost?sprint:gas?cruise:0))
     const grip=22*this.hold,most=6*this.hold,torque=(boost?17:12)*Math.sqrt(this.hold)
+    // Without the brake it only rolls to a slower pace, and a corner costs
+    // no speed: more fun than a real car.
+    const roll=brake || ease<1?torque:gas || boost?roughly:coast,before=Math.hypot(v.x,v.z)
     let turn=0
     for(let i=0;i<steps;i++){
       const sin=Math.sin(yaw+turn),cos=Math.cos(yaw+turn)
       const speed=-sin*v.x-cos*v.z,side=cos*v.x-sin*v.z
-      const motor=MathUtils.clamp((target-speed)*10/gearing+load,-torque,torque)
+      const motor=MathUtils.clamp((target-speed)*10/gearing+load,speed>target?Math.min(load,0)-roll:-torque,torque)
       const drive=(motor-load)*gearing
       const front=MathUtils.clamp(-grip*((side-axle*this.yawRate)*c+speed*s),-most,most)
       const rear=MathUtils.clamp(-grip*(side+axle*this.yawRate),-most,most)
@@ -72,6 +79,13 @@ export class Chassis {
       this.yawRate+=(rear-front*c)*axle/inertia*h
       turn+=this.yawRate*h
     }
+    // What the tires take in a corner goes into the way ahead, not into the
+    // slide, or it would only swing wider.
+    const sin=Math.sin(yaw+turn),cos=Math.cos(yaw+turn),ahead=-sin*v.x-cos*v.z,side=cos*v.x-sin*v.z,keep=Math.min(before,Math.abs(target))
+    if((gas || boost) && !brake && ahead>.05){
+      const more=Math.sqrt(Math.max(0,keep*keep-side*side))-ahead
+      if(more>0){v.x-=sin*more;v.z-=cos*more}
+    }
     return turn
   }
 
@@ -79,8 +93,8 @@ export class Chassis {
   // the hull has to come around first. Pulled back it reverses, which keeps
   // the thick armor in front.
   private reversing=false
-  crawl(yaw:number,cameraYaw:number,x:number,y:number,dt:number,pitch=0,edge?:{x:number,z:number}){
-    const [cruise,,back]=rides.tank.pace,v=this.velocity,s=Math.sin(cameraYaw),c=Math.cos(cameraYaw)
+  crawl(yaw:number,cameraYaw:number,x:number,y:number,dt:number,pitch=0,edge?:{x:number,z:number},boost=false){
+    const [cruise,sprint,back]=rides.tank.pace,v=this.velocity,s=Math.sin(cameraYaw),c=Math.cos(cameraYaw)
     let dx=c*x+s*y,dz=c*y-s*x
     // Up against something the hull goes along it, not into it, unless the
     // stick points almost straight there.
@@ -96,8 +110,9 @@ export class Chassis {
     }else this.reversing=false
     this.yawRate=MathUtils.damp(this.yawRate,push>.05?MathUtils.clamp(off*5,-2.6,2.6):0,12,dt)
     const turn=this.yawRate*dt,sin=Math.sin(yaw+turn),cos=Math.cos(yaw+turn)
-    const target=Math.cos(pitch)*push*Math.max(0,Math.cos(off))*(this.reversing?back:cruise)*this.zip
-    const speed=MathUtils.damp(-sin*v.x-cos*v.z,target,7,dt),side=(cos*v.x-sin*v.z)*Math.exp(-16*dt)
+    const target=Math.cos(pitch)*push*Math.max(0,Math.cos(off))*(this.reversing?back:boost?sprint:cruise)*this.zip
+    // Up to speed quickly, and it rolls on for a while.
+    const old=-sin*v.x-cos*v.z,speed=MathUtils.damp(old,target,Math.abs(target)>=Math.abs(old)?7:push>.05?2:4.5,dt),side=(cos*v.x-sin*v.z)*Math.exp(-16*dt)
     v.x=-sin*speed+cos*side
     v.z=-cos*speed-sin*side
     return turn

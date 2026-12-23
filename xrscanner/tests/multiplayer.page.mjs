@@ -124,8 +124,9 @@ export async function main(){
       const menu=h.get('rideMenu').firstElementChild
       if(menu.scrollWidth>menu.clientWidth+1 || menu.clientHeight>height)throw Error('Game menu overflows '+w)
       const rect=sel=>h.panel.querySelector(sel).getBoundingClientRect()
-      if(rect('.airRow [data-drive=jump]').right>=rect('[data-drive=air]').left ||
-        rect('[data-drive=air]').right>rect('#boost').left || !rect('#boost').width)throw Error('Jump placement '+w)
+      const boost=rect('#boost'),gas=rect('[data-drive=gas]'),brake=rect('[data-drive=brake]'),bar=rect('#roundHud'),all=h.panel.getBoundingClientRect()
+      if(!boost.width || Math.abs(boost.left-gas.left)>1 || boost.bottom>gas.top || brake.right>gas.left || rect('[data-drive=move]').right>brake.left)throw Error('Button places '+w)
+      if(Math.abs(bar.left+bar.right-all.left-all.right)>4 || rect('#switchRide').left<all.left || rect('#driveSettings').right>all.right || rect('#driveStatus').right>bar.left || rect('#resetDrive').left<bar.right)throw Error('Top bar '+[w,...[all,rect('#switchRide'),rect('#driveStatus'),bar,rect('#resetDrive'),rect('#driveSettings')].map(r=>Math.round(r.left)+'-'+Math.round(r.right))].join(' '))
     }
     let url
     Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{url=text}}})

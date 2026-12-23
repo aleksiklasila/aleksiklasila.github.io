@@ -3,8 +3,9 @@ import {equipment,sparks} from './pieces.ts'
 import type {World} from './ground.ts'
 import {terrain} from './terrain.ts'
 
-export type Action='fire'|'trap'|'grenade'|'pass'|`pick${0|1|2|3|4|5}`
-export const actions:Action[]=['fire','trap','grenade','pass','pick0','pick1','pick2','pick3','pick4','pick5']
+// power is what only one kind of ride can do.
+export type Action='fire'|'trap'|'grenade'|'pass'|'power'|`pick${0|1|2|3|4|5}`
+export const actions:Action[]=['fire','trap','grenade','pass','pick0','pick1','pick2','pick3','pick4','pick5','power']
 
 // All collision and cooldown decisions happen on the host. Clients animate
 // the same bounded set of visible effects from the round clock.

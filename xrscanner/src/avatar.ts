@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {Helicopter} from './helicopter.ts'
 import {makeRide} from './rides.ts'
+import {hitch} from './chassis.ts'
 import type {Pose} from './poses.ts'
 import {heading,predict,settle} from './predict.ts'
 import {angle} from './alignment.ts'
@@ -16,6 +17,10 @@ export class Avatar {
   helicopter=new Helicopter()
   private plate=new Plate()
   private sum=0
+  private high=0
+  private fell=0
+  private flew=false
+  slam?:(p:T.Vector3)=>void
   private angles=new T.Euler()
   private destination=new T.Vector3()
   private error=new T.Vector3()
@@ -83,7 +88,8 @@ export class Avatar {
         error.add(predict(old,since,this.was)).sub(destination)
         this.twist=angle(this.twist+heading(old,since)-yaw)
       }
-      if(fresh || error.lengthSq()>1){error.setScalar(0);this.twist=0}
+      // A train that turns around is at its other end from one moment to the next.
+      if(fresh || error.lengthSq()>1 || p.ride==='train' && (Math.abs(this.twist)>Math.PI/2 || error.length()>.9*hitch)){error.setScalar(0);this.twist=0}
       this.source=p
       this.sourceAt=now-age*1000
       this.stopped=down
@@ -99,9 +105,16 @@ export class Avatar {
     model.root.quaternion.setFromEuler(this.angles.set(this.lean.x,yaw+this.twist,this.lean.y,'YXZ'))
     model.pivot.quaternion.slerp(p.pivot,a)
     const v=p.motion.velocity
-    model.surrender(out && !down,dt)
+    model.surrender(!!out && !down)
     model.animate(dt,v.length(),p.airborne,gun)
     model.react(dt,down)
+    model.root.userData.fade?.(!!p.motion.ghost)
+    // Came down hard: a slam, for everyone to see.
+    const fall=this.root.position.y-this.high
+    if(p.ride==='crawler' && !p.airborne && this.flew && this.fell<-2.4)this.slam?.(this.root.position)
+    this.fell=dt>0?fall/dt:0
+    this.high=this.root.position.y
+    this.flew=p.airborne
     this.helicopter.update(dt,p.motion.rescue??0,this.root.position)
     for(const hub of model.wheels)hub.children[0].rotation.x+=(Math.sin(p.yaw)*v.x+Math.cos(p.yaw)*v.z)*dt/.075
   }

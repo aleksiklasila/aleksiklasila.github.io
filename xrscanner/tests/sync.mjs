@@ -75,10 +75,10 @@ export async function measure(connection,{mode='deathmatch',ride='robot',players
     }
     // Presses are timed on their way into the host's round.
     const {fire}=host.net.game,pending=new Map()
-    host.net.game.fire=(pose,slot,action)=>{
+    host.net.game.fire=(pose,slot,action,then)=>{
       const queue=pending.get(slot)
       if(queue?.length)presses.push(time.now-queue.shift())
-      fire(pose,slot,action)
+      fire(pose,slot,action,then)
     }
     for(let t=0;t<seconds*1000;t+=1000/60){
       if(Math.floor(t/400)!==Math.floor((t-1000/60)/400))guard(()=>{

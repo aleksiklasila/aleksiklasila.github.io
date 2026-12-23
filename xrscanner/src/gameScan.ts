@@ -8,6 +8,19 @@ import {key,layers,offset,scale,side,stride,tileLength,tileWidth,type Changes} f
 export const gameRange=6
 const capacity=1536,maxSent=64
 const cells=side*side
+// Depth comes from the motion of the phone. In the first seconds, and now and
+// then later, all of it reads up to half again as far, and the floor ends up a
+// metre too low. So what contradicts itself is weighed: by the number of
+// views on either side, no more than two seconds of them.
+const sure=40
+// Nobody holds a phone this high above the floor they stand on. What lies
+// deeper has to be seen for as long as that, next to a floor that doesn't.
+const tall=2.3
+// By how much a whole view may be off from the map, as a share of the
+// distance. The usual noise of a median is half of that.
+const off=.1
+// How far apart two floors are at least.
+const gap=.1
 // Tiles one frame can touch. All of them within range are fewer.
 const most=1024
 class Block {
@@ -33,6 +46,10 @@ class Block {
   candidate=new Float32Array(cells*2)
   wallRange=new Float32Array(cells*2)
   misses=new Uint8Array(cells*3)
+  // In how many views it was there, up to a point, and from where the last
+  // one looked. For the two floors.
+  proof=new Uint8Array(cells*3)
+  from=new Float32Array(cells*6)
   // Height layers crossed by sight lines: this frame, and in a recent one.
   air=new Uint32Array(cells)
   crossed=new Uint32Array(cells)
@@ -45,6 +62,7 @@ class Block {
     this.votes.fill(0)
     this.last.fill(0)
     this.misses.fill(0)
+    this.proof.fill(0)
     this.air.fill(0)
     this.crossed.fill(0)
     this.airView=0
@@ -131,7 +149,97 @@ export class GameScan {
     }
     return false
   }
-  private floor(b:Block,c:number){
+  private level(x:number,z:number,y:number,least:number){
+    const b=this.blocks.get(key(x>>3,z>>3))
+    if(!b)return false
+    const c=offset(x,z)/stride,d=b.data
+    for(let k=0;k<2;k++)if(Math.abs(d[c*stride+k]-y)<.07 && b.proof[3*c+k]>=least)return true
+    return false
+  }
+  // Whether the line of sight to a floor goes through another one that is
+  // known at least as well. Then this one can't be there. Edges are left
+  // alone: right next to them one does look past.
+  private behind(b:Block,c:number,k:number){
+    const y=b.data[c*stride+k],j=6*c+3*k,x=(b.x*side+c%side+.5)/scale,z=(b.z*side+(c>>3)+.5)/scale
+    return this.crosses(x,y,z,b.from[j],b.from[j+1],b.from[j+2],Math.max(3,b.proof[3*c+k]))
+  }
+  private crosses(x:number,y:number,z:number,ox:number,oy:number,oz:number,least:number){
+    const rise=oy-y,far=Math.hypot(ox-x,oz-z)
+    if(rise<gap)return false
+    // Steps of one column, or of the gap on a steep line.
+    const n=Math.min(160,Math.ceil(Math.max(far*scale,rise/gap)))
+    for(let i=1;i<n;i++){
+      const t=i/n,h=y+t*rise
+      if(h>oy-.3)return false
+      if(h<y+gap)continue
+      const u=Math.floor((x+t*(ox-x))*scale),v=Math.floor((z+t*(oz-z))*scale),b=this.blocks.get(key(u>>3,v>>3))
+      if(!b)continue
+      const c=offset(u,v),half=.5*rise/n+.01
+      for(let k=0;k<2;k++){
+        const f=b.data[c+k]
+        if(!(Math.abs(f-h)<=half) || b.proof[3*c/stride+k]<least)continue
+        if(this.level(u+1,v,f,least) && this.level(u-1,v,f,least) && this.level(u,v+1,f,least) && this.level(u,v-1,f,least))return true
+      }
+    }
+    return false
+  }
+  // The first views build a map, and later ones agree with it or not. If they
+  // don't, the map was made while depth was still wrong, and goes. Once it has
+  // proved itself it is the views that are wrong, for as long as it took.
+  private trust=0
+  private against=0
+  private proven=false
+  private believe(view:View){
+    const list:number[]=[],{f,origin:o}=view,p=this.point,each=Math.max(1,Math.ceil(160/(this.slots.length||1)))
+    for(const [n,b] of this.slots.entries()){
+      if(this.blocks.get(b.id)!==b || (b.x+.5)*tileWidth-o.x>3.5 || o.x-(b.x+.5)*tileWidth>3.5 || Math.abs((b.z+.5)*tileWidth-o.z)>3.5)continue
+      for(let e=0;e<each;e++){
+        const c=(this.views*29+n*13+e*37)%cells,y=b.data[c*stride]
+        if(!Number.isFinite(y))continue
+        p.set((b.x*side+c%side+.5)/scale,y,(b.z*side+(c>>3)+.5)/scale).applyMatrix4(view.toCamera)
+        if(p.z>-.25)continue
+        const at=view.pixel(p.x,p.y,p.z),d=at<0?NaN:f.depth[at]/-p.z
+        // Nearer than this it is something in front.
+        if(d>.55 && d<2.2)list.push(d)
+      }
+    }
+    if(list.length<24)return true
+    list.sort((a,b)=>a-b)
+    const ratio=list[list.length>>1]
+    if(Math.abs(ratio-1)<off){
+      this.against=0
+      if(++this.trust>=sure)this.proven=true
+      return true
+    }
+    this.against++
+    if(this.proven)return this.against>sure
+    if(this.against>=Math.max(4,this.trust))this.forget()
+    return true
+  }
+  private fresh=false
+  private forget(){
+    this.fresh=true
+    for(const b of this.blocks.values())if(b.sent)this.removed.push(b.id)
+    this.blocks.clear();this.queue.clear()
+    this.slots=[]
+    this.clock=this.turn=this.trust=this.against=0
+  }
+  // A few of the known floors at a time, over and over.
+  private turn=0
+  private weigh(){
+    for(let n=0;n<Math.min(6,this.slots.length);n++){
+      const b=this.slots[this.turn=(this.turn+1)%this.slots.length]
+      if(!this.blocks.has(b.id) || this.blocks.get(b.id)!==b)continue
+      for(let c=0;c<cells;c++)for(let k=0;k<2;k++){
+        if(!Number.isFinite(b.data[c*stride+k]) || !this.behind(b,c,k))continue
+        b.data[c*stride+k]=NaN
+        b.votes[3*c+k]=b.proof[3*c+k]=0
+        b.dirty=true
+      }
+      if(b.dirty)this.queue.add(b)
+    }
+  }
+  private floor(b:Block,c:number,o:Vector3){
     const y=b.sum[c]/b.count[c],i=c*stride
     let layer=-1,best=.062
     for(let k=0;k<2;k++){
@@ -142,19 +250,22 @@ export class GameScan {
     if(layer<0){
       layer=b.votes[3*c]>b.votes[3*c+1]?1:0
       if(Number.isFinite(b.data[i+layer]))return
-      b.votes[3*c+layer]=0
+      b.votes[3*c+layer]=b.proof[3*c+layer]=0
     }
     const j=c*3+layer,k=c*2+layer
-    if(this.views-b.last[j]>5 && !Number.isFinite(b.data[i+layer]))b.votes[j]=0
+    if(this.views-b.last[j]>5 && !Number.isFinite(b.data[i+layer]))b.votes[j]=b.proof[j]=0
     b.last[j]=this.views
     b.misses[j]=0
+    if(b.proof[j]<sure)b.proof[j]++
+    const at=6*c+3*layer
+    b.from[at]=o.x;b.from[at+1]=o.y;b.from[at+2]=o.z
     const n=b.votes[j]=Math.min(5,b.votes[j]+1)
     b.candidate[k]=n===1?y:b.candidate[k]+(y-b.candidate[k])/n
     if(n<2)return
     const prev=b.data[i+layer]
     if(Number.isFinite(prev)){
       if(Math.abs(prev-b.candidate[k])<(b.active?.006:.015))return
-    }else if(!this.supported(b,c,y,false))return
+    }else if(!this.supported(b,c,y,false) || o.y-y>tall && b.proof[j]<sure || this.crosses((b.x*side+c%side+.5)/scale,y,(b.z*side+(c>>3)+.5)/scale,o.x,o.y,o.z,Math.max(3,b.proof[j])))return
     b.data[i+layer]=b.candidate[k]
     b.dirty=true
   }
@@ -204,9 +315,9 @@ export class GameScan {
     if(!Number.isFinite(y) || b.last[j]===this.views)return
     const clear=k===2?this.seesThrough(view,b.data[i+2],(y+b.data[i+1])*.5,b.data[i+3]):
       this.seesThrough(view,(b.x*side+c%side+.5)/scale,y,(b.z*side+(c>>3)+.5)/scale)
-    if(!clear || ++b.misses[j]<3)return
+    if(!clear || ++b.misses[j]<Math.max(3,b.proof[j]))return
     b.data[i]=NaN
-    b.votes[j]=0
+    b.votes[j]=b.proof[j]=0
     b.dirty=true
   }
   private integrate(view:View){
@@ -272,7 +383,7 @@ export class GameScan {
     }
     for(const block of this.touched){
       for(let c=0;c<cells;c++){
-        if(block.count[c])this.floor(block,c)
+        if(block.count[c])this.floor(block,c,o)
         if(block.wallCount[c]>=3)this.wall(block,c,view)
         if(block.sent && (block.active || (this.views+c)%3===0)){
           this.clear(block,c,0,view)
@@ -298,7 +409,9 @@ export class GameScan {
     }
     const removed=this.removed
     this.removed=[]
-    return {tiles,removed}
+    const {fresh}=this
+    this.fresh=false
+    return {tiles,removed,...fresh && {fresh}}
   }
   update(f:Frame,focus:number[]=[]){
     let center=0
@@ -316,7 +429,10 @@ export class GameScan {
           this.aim.set(0,0,-center).applyMatrix4(view.toWorld)
           this.focus=[this.aim.x,this.aim.z]
         }
-        this.integrate(view)
+        if(this.believe(view)){
+          this.integrate(view)
+          this.weigh()
+        }
         this.protect(view.origin.x,view.origin.z,2,view)
         for(let i=0;i<focus.length;i+=2)this.protect(focus[i],focus[i+1],2,view)
       }

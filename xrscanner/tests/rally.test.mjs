@@ -313,9 +313,9 @@ test('everyone in a room picks and places an obstacle, starts on the grid and se
         for(const p of phones){
           const y=round(p).rally
           if(y.stage!=='build' || y.done(p.net.slot))continue
-          if(p.get('cards').hidden)continue
-          if(p.play.plop?.ok){p.press('trap');continue}
-          p.click('card'+Math.floor(random()*5))
+          if(!p.play.second)continue
+          if(p.play.plop?.ok){assert.equal(p.get('shootLabel').textContent,'Place');p.press('shoot');continue}
+          p.press('second')
           const q=mine(p,rally.route[Math.floor(random()*rally.route.length)])
           p.spot.set(q.x+(random()-.5)*.5,1,q.z+(random()-.5)*.5)
         }
@@ -332,7 +332,7 @@ test('everyone in a room picks and places an obstacle, starts on the grid and se
         assert.deepEqual(round(p).rally.slots.map(s=>s.o.visible && s.o.userData.variant),rally.slots.map(s=>s.o.visible && s.o.userData.variant))
         assert.deepEqual(round(p).rally.slots.map(s=>s.o.visible && s.owner),rally.slots.map(s=>s.o.visible && s.owner))
         assert.equal(p.drive.solids.size,round(host).solids().length)
-        assert.equal(p.get('cards').hidden,true)
+        assert.ok(p.get('shoot').hidden)
       }
       // The guests are carried through the gates, the host stays behind.
       const carry=o=>{for(const p of phones.slice(1)){const q=mine(p,o.position);p.drive.anchor.set(q.x,q.y,q.z);p.drive.supported.copy(p.drive.anchor)}}
