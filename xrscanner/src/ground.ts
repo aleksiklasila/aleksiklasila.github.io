@@ -36,7 +36,29 @@ export class Ground {
   // Where people can get to, as far as that is known.
   reach?:Reach
   get size(){return this.tiles.size}
+  private changes=0
+  private measuredAt=-Infinity
+  private noise=0
+  // How uneven the scan of the ground is: the robust deviation of a height
+  // from its surroundings, in metres. Most of a room is flat, so the median
+  // difference between spots 20 cm apart tells the noise, not the furniture.
+  get rough(){
+    if(this.changes-this.measuredAt<40)return this.noise
+    this.measuredAt=this.changes
+    const all:number[]=[],skip=Math.ceil(this.tiles.size/60)
+    let k=0
+    for(const {data:a} of this.tiles.values()){
+      if(k++%skip)continue
+      for(let i=0;i<side*side;i+=5){
+        const j=i%side<side/2?i+side/2:i-side/2,d=Math.abs(a[i*stride]-a[j*stride])
+        if(d<.3)all.push(d)
+      }
+    }
+    if(all.length>=30){all.sort((a,b)=>a-b);this.noise=all[all.length>>1]*1.4826/Math.SQRT2}
+    return this.noise
+  }
   apply({tiles,removed}:Changes){
+    if(tiles.length || removed.length)this.changes++
     for(const id of removed)this.tiles.delete(id)
     for(let i=0;i<tiles.length;i+=tileLength+2){
       const x=tiles[i],z=tiles[i+1],id=key(x,z)

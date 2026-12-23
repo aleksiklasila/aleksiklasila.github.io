@@ -793,7 +793,7 @@ function getCurrentBuildPreviewData() {
         preview.areaCenterY = areaCells.reduce((sum, cell) => sum + cell.y + 0.5, 0) / Math.max(1, areaCells.length);
         preview.canBuild = buildTileVisible && !areaContested && filledCount === areaCells.length && preview.areaMultiplierLevel < 5;
     } else {
-        preview.canBuild = buildTileVisible && (canBuildAt(gx, gy, localPlayerId) || canStackAt(gx, gy, selectedBuildItem, localPlayerId));
+        preview.canBuild = buildTileVisible && (canBuildAt(gx, gy, localPlayerId, selectedBuildItem) || canStackAt(gx, gy, selectedBuildItem, localPlayerId));
     }
 
     let def = BASE_CARD_TYPES[selectedBuildItem];
@@ -953,7 +953,7 @@ function commitStaticCaches(force = false, scope = 'all') {
     }
 
     if (shouldCommitMinimap) {
-        let scale = MINIMAP_SIZE / GRID_W;
+        let scale = minimapScale();
         let tilePx = Math.max(1, scale);
         if (_minimapStaticDirty || !_minimapStaticCanvas || _minimapStaticScale !== scale || _minimapStaticTilePx !== tilePx) {
             rebuildMinimapStaticLayer(scale, tilePx);

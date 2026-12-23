@@ -438,8 +438,11 @@ function fmt(n, d = 1, suffixStart = 1000) {
     if (n == null) return '...';
     if (typeof n === 'string') return n;
     if (!Number.isFinite(n)) return '' + n;
-    const decimals = Math.max(1, Math.floor(Number.isFinite(d) ? d : 1)), sign = n < 0 ? '-' : '', abs = Math.abs(n);
+    // (d = 0: whole numbers below the suffixes, "60"; with a suffix a decimal at least, as utils_common.js formatBigNumber.)
+    let decimals = Math.max(0, Math.floor(Number.isFinite(d) ? d : 1));
+    const sign = n < 0 ? '-' : '', abs = Math.abs(n);
     if (abs < suffixStart) return sign + abs.toFixed(decimals);
+    decimals = Math.max(1, decimals);
     let tier = Math.floor(Math.log10(abs) / 3);
     if (tier >= IPS_SUFFIXES.length) return sign + 'e' + Math.floor(Math.log10(abs));
     let scaled = abs / Math.pow(1000, tier), rounded = Number(scaled.toFixed(decimals));
@@ -481,7 +484,7 @@ function groupText(g, R) {
         row('usalv', salv, '10% x SumL' + Math.round(f('uSl')), '10% x SumL' + Math.round(f('uEsl')));
         row('utcd', work || salv, (f('uTcd') / c).toFixed(2) + 's avg', (f('uEtcd') / c).toFixed(2) + 's avg');
         row('uatk', !work && !salv, fmt(f('uBa'), 1), fmt(f('uEa'), 1));
-        row('udps', !work && !salv, f('uBd').toFixed(1), f('uEd').toFixed(1));
+        row('udps', !work && !salv, fmt(f('uBd'), 1), fmt(f('uEd'), 1));
         row('uspd', true, (f('uBs') / c).toFixed(1) + ' avg', (f('uEs') / c).toFixed(1) + ' avg');
         row('umixed', emin !== emax, 'Mixed (L' + emin + '-L' + emax + ')');
         row('immune', true, grp.immune || '');
@@ -509,9 +512,9 @@ function groupText(g, R) {
         row('upkeep', true, fmt(f('upB'), 2), fmt(f('upE'), 2));
         const local = f('local') > 0;
         if (grp.kind === 'barrack') {
-            row('uen', true, Number.isFinite(f('uEnergy')) ? Math.floor(f('uEnergy')) : '?');
+            row('uen', true, Number.isFinite(f('uEnergy')) ? fmt(Math.floor(f('uEnergy')), 0) : '?');
             row('uup', true, fmt(f('uupB'), 2));
-            row('uatk1', true, Number.isFinite(f('uAtk')) ? Math.floor(f('uAtk')) : '?');
+            row('uatk1', true, Number.isFinite(f('uAtk')) ? fmt(Math.floor(f('uAtk')), 0) : '?');
             row('urng1', true, fmtArea(Number(f('uRange')) || 0));
             row('uspd1', true, Number.isFinite(f('uSpd')) ? f('uSpd').toFixed(2) : '?');
             const rk = f('repRally');
@@ -521,28 +524,28 @@ function groupText(g, R) {
             row('damage', true, fmt(Number.isFinite(dB) ? dB : dE, 1), fmt(dE, 1));
             row('range', true, fmtArea(f('rangeB')), fmtArea(f('rangeE')));
             row('cooldown', true, (cB || 0).toFixed(2) + 's', (cE || 0).toFixed(2) + 's');
-            row('dps', true, cB > 0 ? (dB / cB).toFixed(1) : '0', cE > 0 ? (dE / cE).toFixed(1) : '0');
-            row('ldps', true, ((dE || 0) / 60 * cat.tickRate).toFixed(1) + '/s');
-            if (grp.fx) grp.fx.forEach((fx, k) => { const v = f(k === 0 ? 'x2' : 'x4'); row('fx_' + fx, Number.isFinite(v), /Dps$/.test(fx) ? (v * cat.tickRate).toFixed(2) + '/s' : (v || 0).toFixed(1) + 's'); });
-            row('value', true, '⚡' + fmt(grp.price || '?'));
+            row('dps', true, cB > 0 ? fmt(dB / cB, 1) : '0', cE > 0 ? fmt(dE / cE, 1) : '0');
+            row('ldps', true, fmt((dE || 0) / 60 * cat.tickRate, 1) + '/s');
+            if (grp.fx) grp.fx.forEach((fx, k) => { const v = f(k === 0 ? 'x2' : 'x4'); row('fx_' + fx, Number.isFinite(v), /Dps$/.test(fx) ? fmt(v * cat.tickRate, 2) + '/s' : (v || 0).toFixed(1) + 's'); });
+            row('value', true, '⚡' + fmt(grp.price || '?', 0));
         } else if (grp.kind === 'spawner' || grp.kind === 'research') {
             row('wup', true, fmt(f('uupB'), 2), fmt(f('uupE'), 2));
             row('owner', true, local ? 'You' : 'Enemy');
-            row('value', true, '⚡' + fmt(grp.price || '?'));
+            row('value', true, '⚡' + fmt(grp.price || '?', 0));
             const rmin = f('rallyMin'), rmax = f('rallyMax');
             row('rally', local, rmin !== rmax ? 'Mixed' : rmin < 0 || rmin >= 1e18 ? 'None' : '(' + Math.floor(rmin / 65536) + ',' + (rmin % 65536) + ')');
         } else {
             const dB = f('dmgB'), dE = f('dmgE');
-            if (grp.type === 'mine') row('fdmg', dE > 0, Math.floor(dB), Math.floor(dE));
+            if (grp.type === 'mine') row('fdmg', dE > 0, fmt(Math.floor(dB), 0), fmt(Math.floor(dE), 0));
             else if (grp.fx) {
                 const b1 = f('x1'), e1 = f('x2'), b2 = f('x3'), e2 = f('x4');
-                row('fdps', dE > 0, ((Number.isFinite(b1) ? b1 : dB) * cat.tickRate).toFixed(2) + '/s', ((Number.isFinite(e1) ? e1 : dE) * cat.tickRate).toFixed(2) + '/s');
+                row('fdps', dE > 0, fmt((Number.isFinite(b1) ? b1 : dB) * cat.tickRate, 2) + '/s', fmt((Number.isFinite(e1) ? e1 : dE) * cat.tickRate, 2) + '/s');
                 row('fdur', dE > 0 && (Number.isFinite(b2) || Number.isFinite(e2)), (b2 || 0).toFixed(1) + 's', (e2 || 0).toFixed(1) + 's');
-            } else row('fdmg', dE > 0, (dB || 0).toFixed(2), (dE || 0).toFixed(2));
+            } else row('fdmg', dE > 0, fmt(dB || 0, 2), fmt(dE || 0, 2));
             row('effect', true, { sand: '50% slow', ice_patch: '50% slow + freeze', water_puddle: 'Soak (ice combo)' }[grp.type] || '');
             row('mult', true, (f('multB') / n).toFixed(2) + 'x Work Speed', (f('multE') / n).toFixed(2) + 'x Work Speed');
-            row('pop', true, '+' + fmt(Math.round(f('popB'))), '+' + fmt(Math.round(f('popE'))));
-            row('value', true, '⚡' + fmt(grp.price || '?'));
+            row('pop', true, '+' + fmt(Math.round(f('popB')), 0), '+' + fmt(Math.round(f('popE')), 0));
+            row('value', true, '⚡' + fmt(grp.price || '?', 0));
         }
         if (local && (grp.kind === 'barrack' || grp.kind === 'spawner' || grp.kind === 'research')) {
             out.qcost = '≈⚡' + fmt(f('qcost'), 0);

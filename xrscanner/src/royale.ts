@@ -11,7 +11,7 @@ const seats=[0,1,2,3],prizes=[5,3,1,0]
 export const knife=5,full=100
 // Armor from the start, so the first shots don't decide it.
 const padding=50
-const showing=7
+const showing=4.5
 // How fast a parachute sinks, and how high the plane flies.
 export const sink=.42,altitude=1.22
 // What a hit takes from a hundred. Guns that hit at once by index, what
@@ -196,6 +196,7 @@ export class Royale {
   // The next round, with everything back in the plane.
   private again(){
     this.stage='setup'
+    this.haste=1
     this.until=this.playing=this.out=this.aboard=this.gliding=this.phase=this.began=0
     this.places.fill(0);this.hp.fill(full);this.armor.fill(padding);this.struck.fill(0)
     this.kits=seats.map(empty)
@@ -271,6 +272,7 @@ export class Royale {
   // room has been scanned. A part of it each frame.
   private seen:T.Vector3[]=[]
   private looked=0
+  private span=farthest
   private origin=new T.Vector3()
   private survey(base:T.Vector3,site:Site){
     if(!this.looked){
@@ -281,14 +283,18 @@ export class Royale {
     }
     const {origin:o,seen}=this
     for(let k=0;k<40 && this.looked<samples;k++){
-      const i=this.looked++,a=i*2.39996,d=farthest*Math.sqrt((i+.5)/samples)
+      const i=this.looked++,a=i*2.39996,d=this.span*Math.sqrt((i+.5)/samples)
       const p=site.floor(o.x+d*Math.sin(a),o.y,o.z+d*Math.cos(a),1.05,1.35)
       // Room to stand, not the edge of a shelf.
       if(p && site.open(p) && [[.07,0],[-.07,0],[0,.07],[0,-.07]].every(([x,z])=>site.floor(p.x+x,p.y,p.z+z,.05,.05)))seen.push(p)
     }
     if(this.looked<samples)return 'Looking around'
     this.looked=0
-    if(seen.length<12)return 'Walk around · Mapping the drop zone'
+    if(seen.length<12){
+      // Most of them fell outside of a small room. Look closer by next time.
+      this.span=this.span>1?.6*this.span:farthest
+      return 'Walk around · Mapping the drop zone'
+    }
     // The middle of what is known, and a circle around most of it.
     const c=seen.reduce((s,p)=>s.add(p),new T.Vector3()).divideScalar(seen.length)
     const far=seen.map(p=>Math.hypot(p.x-c.x,p.z-c.z)).sort((a,b)=>a-b)
@@ -330,7 +336,7 @@ export class Royale {
   // Positive outside.
   outside(p:{x:number,z:number},c:Circle){return Math.hypot(p.x-c.x,p.z-c.z)-c.r}
   // The plane, and the seat below it. Only over the area.
-  private get crossing(){return T.MathUtils.clamp(4+2*this.size,7,15)}
+  private get crossing(){return T.MathUtils.clamp(3+2*this.size,5.5,13)}
   // A way over as much of the room as possible, and at the end as well,
   // where whoever is still aboard has to get off.
   private aim(){
@@ -370,6 +376,7 @@ export class Royale {
     if(!this.fights(id) || amount<=0 || this.has(arena.blind,id))return false
     // Ghosts only tease.
     if(by>=0 && this.ghost(by))amount*=.4
+    else amount*=this.haste
     if(!through){
       const held=Math.min(this.armor[id],amount*.75)
       this.armor[id]-=held
@@ -434,7 +441,8 @@ export class Royale {
     }
     if(this.stage==='plane'){
       if(now>=this.until-.5)for(const i of seats)if(this.has(this.aboard,i) && !this.jump(i,now,site) && now>=this.until+2)this.jump(i,now)
-      if(!this.aboard && now>=this.until-.5){
+      // No need to wait for an empty plane.
+      if(!this.aboard){
         this.stage='play'
         this.began=now
       }
@@ -446,6 +454,8 @@ export class Royale {
     }
     this.fallen=[]
     this.supply(now,dt,players,site)
+    // Only bots left: they get it over with, so nobody waits for long.
+    this.haste=seats.some(i=>this.fights(i) && !(arena.bots&(1<<i)))?1:2.5
     const c=this.zone(now),cost=phases[this.phase].hurt
     if(now>=this.closed && this.phase<phases.length-1){
       this.phase++
@@ -457,6 +467,7 @@ export class Royale {
     const many=!!(this.playing&(this.playing-1))
     if(this.left<=(many?1:0))this.finish(now,arena,many)
   }
+  private haste=1
   private need='Looking around'
   // Loot on the ground and on its way down.
   private supply(now:number,dt:number,players:Racer[],site:Site){
@@ -544,9 +555,9 @@ export class Royale {
     this.timer.set(this.next.visible && this.stage==='play'?now<this.closes?Math.ceil(this.closes-now)+' s':'Closing in':'',now<this.closes?'#fff':'#ffcb60')
     this.timer.o.position.set(this.to.x,y+.5,this.to.z)
   }
-  draw(now:number,where:(id:number)=>T.Vector3|undefined){
+  draw(now:number,where:(id:number)=>T.Vector3|undefined,faces=seats){
     for(const i of seats){
-      const o=this.chutes[i],p=this.has(this.gliding,i)?where(i):undefined
+      const o=this.chutes[faces[i]],p=this.has(this.gliding,i)?where(i):undefined
       o.visible=!!p
       if(!p)continue
       o.position.copy(p)

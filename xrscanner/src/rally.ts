@@ -15,7 +15,7 @@ const stages:Stage[]=['plan','build','ready','race','result','over']
 const seats=[0,1,2,3],prizes=[5,3,2,1]
 // Room to line up, and to get off the line.
 const pit=.4,room=.05,post=.27
-const planning=30,settle=3.4,late=12
+const planning=30,settle=2.8,late=12
 export type Spot={kind:number,at:T.Vector3,yaw:number,ok:boolean,why:string}
 
 function gate(color:number,post=color){
@@ -35,6 +35,9 @@ function gate(color:number,post=color){
 // Build a track, then race it. The start and the finish are drawn by lot once
 // and stay for the whole game. Before every race each player adds one
 // obstacle, so the way between them gets worse and worse.
+// Bots take a detour of so many steps of 10 cm around a bumper. Room for a
+// ride next to one, from its middle.
+const stubborn=25,past=.34
 export class Rally {
   slots=Array.from({length:20},()=>new Slot())
   start=gate(0x37c978)
@@ -112,6 +115,8 @@ export class Rally {
   private tight=false
   private closerAt=0
   get over(){return this.stage==='over'}
+  // Before the race it is not too late for another track.
+  get waits(){return this.stage==='build' || this.stage==='ready'}
   // The gates in order.
   private get gates(){return this.ends.filter(o=>o.visible).map(o=>o.position)}
   // Along the nearest leg of the track, the way pieces face at first.
@@ -127,11 +132,11 @@ export class Rally {
   }
   // Where this player has to go next.
   goal(id:number){return this.via.visible && !(this.passed&(1<<id))?this.via:this.finish}
-  // Spots to go around: x, z and the radius squared of each.
+  // Spots to go around: x, z, the radius squared and what it is worth.
   private avoid:number[]=[]
   private shun=(x:number,z:number)=>{
     const a=this.avoid
-    for(let i=0;i<a.length;i+=3)if((x-a[i])*(x-a[i])+(z-a[i+1])*(z-a[i+1])<a[i+2])return 4
+    for(let i=0;i<a.length;i+=4)if((x-a[i])*(x-a[i])+(z-a[i+1])*(z-a[i+1])<a[i+2])return a[i+3]
     return 0
   }
   // The track changes only while people build.
@@ -142,7 +147,7 @@ export class Rally {
     this.replan()
   }
   private replan(){
-    this.avoid=this.slots.flatMap(({o})=>o.visible && [ramp,bumper,booster,gun].includes(kindOf(o))?[o.position.x,o.position.z,(obstacles[kindOf(o)].reach+.1)**2]:[])
+    this.avoid=this.slots.flatMap(({o})=>o.visible && [ramp,bumper,booster,gun].includes(kindOf(o))?[o.position.x,o.position.z,(obstacles[kindOf(o)].reach+.1)**2,kindOf(o)===bumper?stubborn:4]:[])
     this.nav.again();this.detour.again()
   }
   // The next stretch of the way there, for bots.
@@ -242,7 +247,7 @@ export class Rally {
     return 'Laying out the track'
   }
   // Turn the gates to face the way, and begin.
-  private redraw(now:number){
+  redraw(now:number){
     // Closer to where people are this time. That floor is surely there.
     this.tight=true
     this.stage='plan'
@@ -352,6 +357,12 @@ export class Rally {
       }))return no('Needs level ground')
       const n=needs(kind)
       if(n && (n.round?[0,1,2,3,4,5,6,7]:[2,6]).some(i=>site.room(at,yaw+i*Math.PI/4,n.r,n.at)<n.r))return no('Needs more room')
+      // It throws back whoever comes, so there has to be a way past.
+      const way=this.heading(aim)
+      if(kind===bumper && [-1,1].every(s=>{
+        const a=way+s*Math.PI/2
+        return site.free(at,a,past,.075)<past || !site.floor(at.x-past*Math.sin(a),at.y,at.z-past*Math.cos(a),.12,.12)
+      }))return no('Leave a way past it')
     }
     const flat=(p:Point)=>Math.hypot(p.x-at.x,p.z-at.z)
     if(kind===wrecker)return this.slots.some(s=>s.o.visible && flat(s.o.position)<clears)?{kind,at,yaw,ok:true,why:''}:no('Aim at the obstacles')
@@ -434,7 +445,7 @@ export class Rally {
       const d=Math.min(18,...left.map(p=>this.goal(p.id).position.distanceTo(p.position)+(this.passed&(1<<p.id)?0:9)))
       if(now-this.began<.1 || d<this.closest-.12){this.closest=d;this.closerAt=now}
       const hopeless=!this.places.some(Boolean) && now-this.closerAt>16
-      if(racers.every(p=>this.places[p.id]) || now>=this.until || hopeless){this.stage='result';this.until=now+(hopeless?3:5)}
+      if(racers.every(p=>this.places[p.id]) || now>=this.until || hopeless){this.stage='result';this.until=now+(hopeless?2.5:3.2)}
     }else if(this.stage==='result' && now>=this.until){
       if(this.heat>=this.heats)this.stage='over'
       else{

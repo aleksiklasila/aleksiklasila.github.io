@@ -37,6 +37,18 @@ function buildStackCount() {
     return MANUAL_STACKING_ENABLED ? Math.max(1, Math.floor(buildPurchaseMultiplier || 1)) : 1;
 }
 let MAP_TYPE = 'islands';
+// A map drawn in the map editor (custom_map.js), what MAP_TYPE 'custom' plays on: { name, w, h, cells, spawns }.
+let CUSTOM_MAP = null;
+// The menu's "Enable experimental features": the modes of match_modes.js, bans and drawn maps; off, none of them.
+let EXPERIMENTAL_ON = false;
+// What is random or voted on before a match, by the menu (match_bans.js votesNormal); MATCH_BANS: the groups of things
+// that are out of the running match.
+let VOTES = { seconds: 20, out: [], items: {} };
+let MATCH_BANS = [];
+// Where a building may go: anywhere in sight ('visible'), only beside one's own ('connected'), or that with clouds
+// (portals) anywhere in sight ('clouds'): things_utils.js buildModeAllows.
+const BUILD_MODES = ['visible', 'connected', 'clouds'];
+let BUILD_MODE = 'visible';
 // Void (menu, Map): the share of the map's tiles, in percent, each map type
 // lays out as void (map.js generateVoid). Void is a tile type of its own:
 // ground units go around it (a wall for the walk tables), flying ones over;

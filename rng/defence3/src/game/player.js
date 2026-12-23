@@ -27,6 +27,7 @@ function enterSpectateMode(mode = 'defeated', opts = null) {
     selectedEntities = [];
     activeSubGroups = {};
     attackMoveMode = false;
+    if (typeof closeMatchWindows === 'function') closeMatchWindows();
     // (Roles: a defeat the host's own state found is the team's; one this
     // player chose (a resign, its team resigned) is this player's: its team
     // plays on while a teammate does (hostPeerStopsPlaying). It set the whole
@@ -47,6 +48,7 @@ function enterSpectateMode(mode = 'defeated', opts = null) {
 
 // Whether a team is in the match by the state here (the win check's test).
 function isTeamAliveNow(pid) {
+    if (MODE) return !modeTeamOut(pid);
     if (gameMode === 'killking') return !resignedTeams.has(pid) && units.some(u => u.owner === pid && u.isKing && !u.dead);
     return isTeamAliveByAssets(pid);
 }
@@ -85,7 +87,8 @@ function matchOverShow() {
 function checkWinCondition() {
     let teams = (activeTeamIds && activeTeamIds.length > 0) ? activeTeamIds : [0, 1];
     let alive = [];
-    if (gameMode === 'killking') {
+    if (MODE) alive = teams.filter(pid => !modeTeamOut(pid));
+    else if (gameMode === 'killking') {
         alive = teams.filter(pid => !resignedTeams.has(pid) && units.some(u => u.owner === pid && u.isKing && !u.dead));
     } else {
         for (let pid of teams) {

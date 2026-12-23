@@ -238,6 +238,8 @@ test('two flags drop on a hit or lost guest, return on defense and score only wi
   assert.equal(field.owners[0],1)
   guest.position.set(.4,0,-.55)
   tick(150)
+  // Gone for good, not just for a moment.
+  r.seen.clear()
   tick(200,[])
   assert.equal(field.owners[0],-1)
   assert.ok(field.dropped&1)
@@ -291,9 +293,28 @@ test('football drops at midfield, passes to a teammate and scores into either go
   }
 })
 
+test('who drops out hangs in the air for a moment, keeps the flag and can not be hit',()=>{
+  const {r,guest,tick}=game('flag'),{field,arena}=r
+  r.rules.base=false
+  guest.position.copy(field.bases[0].position)
+  tick(100)
+  guest.position.set(.4,0,-.55)
+  tick(150)
+  for(let t=200;t<3900;t+=100)tick(t,[])
+  assert.equal(field.owners[0],1)
+  assert.ok(!arena.hit(0,1,true) && !arena.stunned(1))
+  for(let t=3900;t<4600;t+=100)tick(t,[])
+  assert.equal(field.owners[0],-1)
+  // Another one knows nothing of that.
+  r.start('flag','robot',60)
+  tick(5000,[])
+  assert.ok(!arena.players.some(p=>p.id===1))
+})
+
 test('best of three pauses on missing opposition, breaks ties and ends after two wins',()=>{
   const {r,tick}=game('football')
   r.field.bestOf=3
+  r.seen.clear()
   tick(100,[])
   const elapsed=r.elapsed
   tick(11000,[])
@@ -340,6 +361,10 @@ test('survival traps, timed grenade, flames and crawler barrels clear nearby ene
   for(const action of ['trap','grenade','flame','barrel']){
     const {r,host,tick}=game('survival',action==='barrel'?'crawler':'robot')
     const enemy=r.enemies[0]
+    // It takes a few tries to find a place now and then.
+    let from=0
+    while(!enemy.visible && from<9000)tick(from+=50)
+    assert.ok(enemy.visible)
     if(action==='trap'){
       r.act('trap',host,0)
       r.act('trap',host,0)
@@ -347,7 +372,7 @@ test('survival traps, timed grenade, flames and crawler barrels clear nearby ene
       enemy.position.copy(host)
     }else if(action==='grenade'){
       r.act('grenade',host,0)
-      tick(360)
+      tick(from+360)
       assert.ok(r.gear.bomb.position.y>.3)
       enemy.position.set(0,0,-1)
     }else if(action==='flame'){
@@ -359,7 +384,7 @@ test('survival traps, timed grenade, flames and crawler barrels clear nearby ene
       r.gear.barrel.position.copy(host)
       enemy.position.set(.45,0,0)
     }
-    tick(760)
+    tick(from+760)
     assert.equal(r.points,1,action)
     assert.equal(enemy.visible,false)
   }

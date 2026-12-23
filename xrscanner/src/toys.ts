@@ -74,6 +74,16 @@ export function turret(color:number):Toy{
   root.add(head)
   return toy(root,head)
 }
+// Another color for the parts of a baked piece that have one.
+export function repaint(root:T.Object3D,from:number,to:number){
+  const a=new T.Color(from).toArray(),b=new T.Color(to),same=(x:number,y:number)=>Math.abs(x-y)<1e-4
+  root.traverse(o=>{
+    const c=(o as T.Mesh).geometry?.getAttribute('color') as T.BufferAttribute|undefined
+    if(!c)return
+    for(let i=0;i<c.count;i++)if(same(c.getX(i),a[0]) && same(c.getY(i),a[1]) && same(c.getZ(i),a[2]))c.setXYZ(i,b.r,b.g,b.b)
+    c.needsUpdate=true
+  })
+}
 export function rocket(){
   const b=blocks()
   b.box(0xf4f7fa,0,0,0,.026,.026,.07)

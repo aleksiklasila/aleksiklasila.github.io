@@ -3,7 +3,7 @@
 // Bottom bar between the side panels: every thing type as a tile in a grid
 // of fixed cells (all shown, no scrolling), each at the same cell from match
 // to match: a fixed layout, the player's own once they drag a tile to another
-// cell (kept in localStorage; a free cell takes it, a taken one swaps). Things
+// cell in the layout mode (F2, layout_edit.js; kept in localStorage; a free cell takes it, a taken one swaps). Things
 // the player has: a green border; none: grey. Click: its menu in the left
 // panel (rates, production queue, upgrades bought with R, selection, boosts)
 // with its stats, and its building (a unit's spawner) picked to place. Right
@@ -28,7 +28,7 @@ perMatch(() => Object.assign(bb, {
     rates: null,            // per-thing and total ⚡/s and ★/s, refreshed with the bar
     owner: -1,
     lastGameTime: -1,
-    lastRefresh: 0,
+    lastRefresh: 0, waits: 0,
     things: new Map(),      // id -> { id, kind, key, isUnit, count, idle }
     thingsSig: '',
     rLabelR: NaN, rLabelRate: '',
@@ -139,28 +139,12 @@ function _bbLayout() {
     const ids = _bbDefaultIds();
     for (const id of bb.things.keys()) if (!ids.includes(id)) ids.push(id);
     const n = ids.length, C = Math.max(1, bb.fitCols || 19), saved = bb.saved || {}, D = Math.ceil(n / BB_DEFAULT_ROWS);
-    const want = ids.map((id, k) => { const p = saved[id]; return Array.isArray(p) && Number.isInteger(p[0]) && Number.isInteger(p[1]) && p[0] >= 0 && p[1] >= 0 && p[1] < 256 && p[0] < 4096 ? p : [k % D, Math.floor(k / D)]; });
+    const want = ids.map((id, k) => gridCellSaved(saved[id]) ? saved[id] : [k % D, Math.floor(k / D)]);
     // (Rows the things may take: those that fit the sized bar, else those of the cells wanted that are in the grid; as
     // many as the things need at least. No more: at a narrow window those without a cell made row upon row of a few.)
     const R = Math.max(bb.fitRows > 0 ? bb.fitRows : want.reduce((m, p) => p[0] < C ? Math.max(m, p[1] + 1) : m, 1), Math.ceil(n / C));
     bb.cols = C;
-    bb.cell = new Map();
-    const taken = new Set(), left = [];
-    ids.forEach((id, k) => {
-        const [c, r] = want[k], i = r * C + c;
-        if (c < C && r < R && !taken.has(i)) { taken.add(i); bb.cell.set(id, i); } else left.push(k);
-    });
-    left.sort((x, y) => want[x][1] - want[y][1] || want[x][0] - want[y][0] || x - y);
-    for (const k of left) {
-        const c = Math.min(want[k][0], C - 1), r = Math.min(want[k][1], R - 1);
-        let best = -1, bd = Infinity;
-        for (let i = 0; i < R * C; i++) {
-            if (taken.has(i)) continue;
-            const dc = i % C - c, dr = Math.floor(i / C) - r, d = dc * dc + dr * dr;
-            if (d < bd) { bd = d; best = i; }
-        }
-        taken.add(best); bb.cell.set(ids[k], best);
-    }
+    bb.cell = gridPlaceTiles(ids, want, C, R);
     _bbLayoutDerive();
 }
 function _bbLayoutDerive() {
@@ -171,19 +155,17 @@ function _bbLayoutDerive() {
     bb.layoutVer++;
 }
 // The things the player moved (and any never saved, at their cells now) kept for later matches.
-// After a drop (bb.cell as it is now): the things moved saved at their cells, and so is any thing never saved or whose
-// saved cell another thing has now (it gave that cell up). The rest keep their saved cells (a thing moved aside by a
-// smaller bar comes back when it grows). Laid out again from that at once: what shows is what a reload lays out.
+// After a drop (bb.cell as it is now), layout_edit.js gridSaveTiles. Laid out again from that at once: what shows is
+// what a reload lays out.
 function _bbLayoutSave(moved) {
-    const S = bb.saved || (bb.saved = {}), C = bb.cols, holder = new Map();
-    for (const [id, i] of bb.cell) holder.set(i, id);
-    for (const [id, i] of bb.cell) {
-        const p = S[id], ok = Array.isArray(p) && Number.isInteger(p[0]) && Number.isInteger(p[1]) && p[0] >= 0 && p[1] >= 0;
-        const lost = ok && p[0] < C && holder.has(p[1] * C + p[0]) && holder.get(p[1] * C + p[0]) !== id;
-        if (moved.includes(id) || !ok || lost) S[id] = [i % C, Math.floor(i / C)];
-    }
-    try { localStorage.setItem(BB_LAYOUT_STORE, JSON.stringify(S)); } catch (_) { }
+    gridSaveTiles(bb.saved || (bb.saved = {}), bb.cell, bb.cols, moved);
+    bottomBarLayoutSet(bb.saved);
+}
+function bottomBarLayoutSet(saved) {
+    bb.saved = saved;
+    try { localStorage.setItem(BB_LAYOUT_STORE, JSON.stringify(saved)); } catch (_) { }
     _bbLayout();
+    _bbForceRerender();
 }
 // A thing outside the defaults (not expected): laid out again with it.
 function _bbSyncOrder(map) {
@@ -376,7 +358,8 @@ function _bbResetForNewMatch() {
     closeBottomBarMenus();
 }
 
-// (busy: another UI write had this frame: the refresh waits for the next one. Returns whether it refreshed.)
+// (busy: another UI write had this frame: the refresh waits for the next one, two at most: at a few frames a second
+// every frame had one, and the bar stayed empty. Returns whether it refreshed.)
 function updateBottomBar(now, busy = false) {
     let els = _bbEnsureDom();
     if (!els) return;
@@ -387,7 +370,9 @@ function updateBottomBar(now, busy = false) {
     }
     bb.lastGameTime = gameTime;
 
-    if (now - bb.lastRefresh < BB_REFRESH_MS || busy) return false;
+    if (now - bb.lastRefresh < BB_REFRESH_MS) return false;
+    if (busy && ++bb.waits < 3) return false;
+    bb.waits = 0;
     bb.lastRefresh = now;
 
     // (The counts walk every unit and building: twice a second at most, and
@@ -522,7 +507,7 @@ function _bbThingTitle(info, rates, energyText, astarText) {
     const cat = BB_CATEGORY[_bbThingCategory(info.kind, info.key)].label;
     return `${_bbThingLabel(info.kind, info.key)} (${cat}): ${info.count > 0 ? `${info.count}, ${info.idle} idle` : 'none owned'}\n`
         + `⚡ ${energyText}/s · ★ ${astarText}/s (last ${rates.sec}s)\n`
-        + 'Click: menu (upgrades, boosts) and place · Right click: select all · Hold + drag: move it (kept for later matches)';
+        + 'Click: menu (upgrades, boosts) and place · Right click: select all (Shift or Ctrl: add) · F2, then drag: move it (kept for later matches)';
 }
 // A whole tile's markup (the grid laid out anew).
 function _bbThingHtml(id) {
@@ -644,7 +629,7 @@ function _bbOnPointerDown(ev) {
     // (Right: every one of it selected, at the press.)
     if (ev.button === 2) {
         const tile = ev.target instanceof Element ? ev.target.closest('.bb-thing') : null;
-        if (tile) { ev.preventDefault(); _bbSelect(_bbThingInfo(tile.dataset.id), 'all'); }
+        if (tile) { ev.preventDefault(); _bbSelect(_bbThingInfo(tile.dataset.id), 'all', ev.shiftKey || ev.ctrlKey || ev.metaKey, true); }
         return;
     }
     if (ev.button !== 0) return;
@@ -669,6 +654,7 @@ function _bbOnPointerDown(ev) {
     document.addEventListener('pointermove', _bbOnPointerMove, true);
     document.addEventListener('pointerup', _bbOnPointerUp, true);
     document.addEventListener('pointercancel', _bbOnPointerCancel, true);
+    window.addEventListener('keydown', _bbOnPressKey, true);
 }
 
 function _bbOnPointerMove(ev) {
@@ -677,7 +663,10 @@ function _bbOnPointerMove(ev) {
     press.x = ev.clientX;
     press.y = ev.clientY;
     if (!press.dragging) {
-        if (Math.hypot(ev.clientX - press.startX, ev.clientY - press.startY) < BB_DRAG_THRESHOLD_PX) return;
+        const d = Math.hypot(ev.clientX - press.startX, ev.clientY - press.startY);
+        // (Moved only in the layout mode, layout_edit.js: a press that slid is a click, below.)
+        if (!layoutEditOn) { if (d > 30) layoutLockedNotice(); return; }
+        if (d < BB_DRAG_THRESHOLD_PX) return;
         _bbStartDrag();
     }
     ev.preventDefault();
@@ -735,6 +724,7 @@ function _bbEndPress() {
     document.removeEventListener('pointermove', _bbOnPointerMove, true);
     document.removeEventListener('pointerup', _bbOnPointerUp, true);
     document.removeEventListener('pointercancel', _bbOnPointerCancel, true);
+    window.removeEventListener('keydown', _bbOnPressKey, true);
     document.body.classList.remove('bb-dragging');
     let press = bb.press;
     bb.press = null;
@@ -750,6 +740,13 @@ function _bbOnPointerCancel() {
     if (press && press.dragging) _bbForceRerender();
 }
 
+// (Esc while a tile is dragged: back to its cell.)
+function _bbOnPressKey(ev) {
+    if (ev.key !== 'Escape' || !bb.press || !bb.press.dragging) return;
+    ev.preventDefault(); ev.stopPropagation();
+    _bbOnPointerCancel();
+}
+
 function _bbForceRerender() {
     bb.thingsSig = '';
     bb.lastRefresh = 0;
@@ -760,21 +757,18 @@ function _bbOnPointerUp(ev) {
     if (!press || ev.pointerId !== press.pointerId) return;
     ev.preventDefault();
     if (!press.dragging) {
-        // A click: the thing's menu in the left panel (again: closed).
+        // A click: the thing's menu in the left panel (again: closed). (Let go off its tile: nothing.)
+        const r = press.src.getBoundingClientRect(), on = ev.clientX >= r.left && ev.clientX < r.right && ev.clientY >= r.top && ev.clientY < r.bottom;
         _bbEndPress();
+        if (!on) return;
         _bbToggleClickMenu(press);
         return;
     }
     const cell = press.dropCell;
     _bbEndPress();
     // Dropped on a cell: moved there (a free one) or swapped with the thing there.
-    const from = bb.cell.get(press.id);
-    if (Number.isInteger(cell) && cell >= 0 && from !== undefined && cell !== from) {
-        const moved = [press.id];
-        for (const [id, i] of bb.cell) if (i === cell) { bb.cell.set(id, from); moved.push(id); break; }
-        bb.cell.set(press.id, cell);
-        _bbLayoutSave(moved);
-    }
+    const moved = Number.isInteger(cell) ? gridDropTile(bb.cell, press.id, cell) : null;
+    if (moved) _bbLayoutSave(moved);
     _bbForceRerender();
 }
 
@@ -792,14 +786,15 @@ function _bbToggleClickMenu(press) {
 
 // ---------------------------------------------------------------- selection / shop
 
-function _bbSelect(info, mode) {
+function _bbSelect(info, mode, additive = false, afterFrame = false) {
     if (!info) return false;
-    return selectInfoPanelPlayerRoster(info.isUnit ? 'units' : 'buildings', info.key, mode, localPlayerId);
+    return selectInfoPanelPlayerRoster(info.isUnit ? 'units' : 'buildings', info.key, mode, localPlayerId, additive, afterFrame);
 }
 
 // The building to place (null: none, as for a thing nothing in the shop makes).
 function _bbSelectInShop(key) {
     if (typeof stopBuildPlacementDrag === 'function') stopBuildPlacementDrag();
+    if (key && thingBanned('building', key)) uiNotice(getBuildingDisplayName(key) + ' is banned in this match.');
     selectedBuildItem = key && isBuildItemAvailable(key) ? key : null;
     updateBuildMenu();
     return !!selectedBuildItem;

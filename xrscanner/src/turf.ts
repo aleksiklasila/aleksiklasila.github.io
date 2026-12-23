@@ -3,6 +3,7 @@ import type {Point} from './alignment.ts'
 
 const n=44,size=.1,cells=n*n
 const share=5,chunk=8
+export type Wet={owner:Uint8Array,height:Float32Array,center:Point}
 // The share of the floor each player has painted. The host counts. Guests
 // paint along from the poses they see, and every packet carries a part of
 // the true picture, which repeats about every two seconds.
@@ -48,6 +49,21 @@ export class Turf {
     return u<0 || v<0 || u>=n || v>=n?-1:v*n+u
   }
   private spot(i:number){return {x:this.center.x+(i%n-n/2+.5)*size,z:this.center.z+(Math.floor(i/n)-n/2+.5)*size}}
+  // All of it, for a phone that takes over.
+  get wet():Wet|undefined{return this.placed?{owner:this.owner.slice(),height:this.height.slice(),center:{...this.center}}:undefined}
+  // Goes on with it in another frame: back tells where a spot was in the old
+  // one, up how much lower that was. Two players swap seats.
+  soak({owner,height,center}:Wet,at:Point,back:(p:Point)=>Point,up:number,seat:number){
+    this.reset()
+    this.start(at)
+    for(let i=0;i<cells;i++){
+      const {x,z}=this.spot(i),p=back({x,y:0,z}),u=Math.floor((p.x-center.x)/size)+n/2,v=Math.floor((p.z-center.z)/size)+n/2
+      if(u<0 || v<0 || u>=n || v>=n)continue
+      const k=v*n+u,o=owner[k]
+      this.height[i]=height[k]+up
+      this.set(i,o===1?seat+1:o===seat+1?1:o)
+    }
+  }
   private set(i:number,o:number){
     const old=this.owner[i]
     if(old===o)return
@@ -68,6 +84,8 @@ export class Turf {
       this.set(k,id+1)
     }
   }
+  // Whose paint is there, -1 for nobody's.
+  whose(p:Point){const k=this.index(p.x,p.z);return k<0?-1:this.owner[k]-1}
   // Somewhere near that isn't painted in this color yet.
   // Mostly ahead, since not every ride can turn on the spot.
   wish(id:number,p:Point,yaw=0,mates=1<<id,random=Math.random):Point|undefined{

@@ -64,6 +64,7 @@ export class Phone{
     const store=new Map()
     this.storage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)}
     this.device=sim.net.device()
+    this.device.run=f=>{this.act(f);return true}
     this.held=[]
     this.boot()
   }
@@ -93,7 +94,11 @@ export class Phone{
   get net(){return this.play.shared}
   get room(){return this.net?.room}
   get(id){return this.panel.querySelector('#'+id)}
-  act(f){globalThis.sessionStorage=this.storage;return f()}
+  act(f){
+    const before=globalThis.sessionStorage
+    globalThis.sessionStorage=this.storage
+    try{return f()}finally{if(before)globalThis.sessionStorage=before}
+  }
   // Buttons a person could reach.
   click(id){
     const b=this.get(id)
@@ -101,7 +106,7 @@ export class Phone{
     // Their parents are hidden instead.
     if(['startRound','closeRides','leaveRoom','hostRoom'].includes(id) && this.get('rideMenu').hidden)return false
     if(id==='leaveRoom' && this.get('roomActions').hidden)return false
-    if(['retryRound','changeRound','nextRound'].includes(id) && this.get('roundResult').hidden)return false
+    if(['retryRound','changeRound','ballot0','ballot1','ballot2','ballot3'].includes(id) && this.get('roundResult').hidden)return false
     if(id==='closeDriveMenu' && this.get('driveMenu').hidden)return false
     this.act(()=>b.onclick())
     return true
@@ -141,12 +146,31 @@ export class Phone{
     })
   }
   die(){
+    this.thaw?.()
     for(const p of this.device.peers)p.die()
     // Nothing on this page runs again.
     const room=this.room
-    if(room){clearInterval(room.timer);room.stopped=true}
+    for(const r of [room,this.net?.claim])if(r){clearInterval(r.timer);r.stopped=true}
     this.dead=true
     this.device=this.sim.net.device()
+    this.device.run=f=>{this.act(f);return true}
+  }
+  // The system stops the page without a word. Whatever arrives has to wait.
+  freeze(){
+    if(this.dead || this.device.frozen)return
+    const queue=[],{device}=this,rooms=[this.room,this.net?.claim].filter(Boolean)
+    device.frozen=this.hidden=true
+    device.run=f=>{queue.push(f);return true}
+    for(const r of rooms)r.maintain=()=>{}
+    this.thaw=()=>{
+      this.thaw=undefined
+      device.frozen=false
+      for(const r of rooms)delete r.maintain
+      if(device!==this.device)return
+      device.run=f=>{this.act(f);return true}
+      this.hidden=false
+      for(const f of queue)this.act(f)
+    }
   }
   leaveAR(){this.active=false;this.act(()=>this.drive.setActive(false))}
 }
@@ -188,8 +212,9 @@ export async function fuzz(seed,{seconds=70,trace=false,corrupt=0,count=2+seed%3
       crash:p=>{note(p.name+' crashes');p.die();setTimeout(guard(()=>{note(p.name+' reloads');p.boot()}),500+random()*25000)},
       out:p=>{note(p.name+' closes AR');p.leaveAR();setTimeout(guard(()=>{if(p.dead)return;note(p.name+' enters AR');p.enter()}),300+random()*20000)},
       hide:p=>{note(p.name+' hides the page');p.act(()=>p.drive.trackingLost());p.hidden=true;setTimeout(()=>{p.hidden=false},500+random()*15000)},
+      freeze:p=>{note(p.name+' freezes');p.freeze();const {thaw}=p;setTimeout(guard(()=>{if(p.thaw===thaw){note(p.name+' wakes up');thaw?.()}}),pick([2000,8000,20000,40000])*(.5+random()))},
       blind:p=>{note(p.name+' loses tracking');p.tracked=false;setTimeout(()=>{p.tracked=true},200+random()*5000)},
-      leave:p=>{if(!p.room?.host){note(p.name+' leaves');p.menu();p.click('leaveRoom');p.click('closeRides')}},
+      leave:p=>{if(!p.room?.host || p.room.slots.length){note(p.name+' leaves');p.menu();p.click('leaveRoom');p.click('closeRides')}},
       weather:()=>{net.latency=pick([5,30,80,200,450]);net.jitter=random()*150;net.loss=random()*random()*.4;note('latency '+net.latency+' loss '+net.loss.toFixed(2))},
       damage:()=>{net.corrupt=.05;note('damaged packets');setTimeout(()=>{if(!peace)net.corrupt=corrupt},4000)}
     }
@@ -215,13 +240,13 @@ export async function fuzz(seed,{seconds=70,trace=false,corrupt=0,count=2+seed%3
       else if(r<.78){if(p.play.openPopup){p.click('closeRides');p.click('closeDriveMenu')}else p.click(pick(['switchRide','driveSettings']))}
       else if(r<.9)p.click('playerReady')
       else if(r<.93)back(p)
-      else if(p.room?.host && r<.965){
+      else if(p.room && r<(p.room.host?.965:.945)){
         const mode=pick(modes)
         p.menu()
         p.choose('choice',pick(rideNames));p.choose('mode',mode);p.choose('limit',pick(['30','60']));p.choose('series',pick(['1','3']));p.choose('level',pick(['0','1','2','3']));if(random()<.3)p.choose('rule',pick(['boons','finish','front']));if(random()<.6)p.click('seat'+(1+Math.floor(random()*3)))
         p.click('startRound')
         note(p.name+' starts '+mode+' rev '+p.net.revision)
-      }else if(r<.98 && p.play.ended)p.click(pick(['retryRound','changeRound','nextRound']))
+      }else if(r<.98 && p.play.ended)p.click(pick(['retryRound','changeRound','ballot0','ballot1','ballot3']))
       else p.spot.set(random()*3-1.5,1,random()*3-1.5)
     }
     const kinds=Object.keys(faults)
@@ -259,7 +284,7 @@ export async function fuzz(seed,{seconds=70,trace=false,corrupt=0,count=2+seed%3
     peace=true
     net.latency=30;net.jitter=20;net.loss=.01;net.corrupt=0
     await time.run(46000)
-    for(const p of phones){net.heal(p.device);p.hidden=false;p.tracked=true}
+    for(const p of phones){p.thaw?.();net.heal(p.device);p.hidden=false;p.tracked=true}
     const settled=()=>{
       const hosts=phones.filter(p=>p.room?.host)
       if(hosts.length!==1)return hosts.length+' hosts'
@@ -286,6 +311,7 @@ export async function fuzz(seed,{seconds=70,trace=false,corrupt=0,count=2+seed%3
         for(const p of phones){
           if(p.dead || !p.active)continue
           if(p.play.ended && p.room?.host){p.click('changeRound');p.click('closeRides')}
+          if(p.play.ballot.open && !p.play.ended)p.click('changeRound')
           if(p.play.openPopup && !p.play.ended){p.click('closeRides');p.click('closeDriveMenu')}
           back(p)
           if(!p.drive.position())p.spot.set(random()*2-1,1,random()*2-1)
@@ -316,8 +342,11 @@ export async function fuzz(seed,{seconds=70,trace=false,corrupt=0,count=2+seed%3
       // A point made this very moment is still on its way.
       check(r.arena.scores.every((n,i)=>Math.abs(n-h.play.round.arena.scores[i])<=6),p.name+' scores '+r.arena.scores+' / '+h.play.round.arena.scores)
       check(Math.abs(r.elapsed-h.play.round.elapsed)<.6,p.name+' clock '+r.elapsed+' / '+h.play.round.elapsed)
-      const seen=h.net.remotes.get(p.net.slot).pose.position,real=project(relative(p.frame,h.frame),p.drive.car.root.position)
-      check(Math.hypot(seen.x-real.x,seen.z-real.z)<.45,p.name+' stands elsewhere by '+Math.hypot(seen.x-real.x,seen.z-real.z))
+      const off=()=>{const seen=h.net.remotes.get(p.net.slot).pose.position,real=project(relative(p.frame,h.frame),p.drive.car.root.position);return Math.hypot(seen.x-real.x,seen.z-real.z)}
+      // A game may put everyone on the grid this very moment.
+      for(let k=0;k<4 && off()>=.45;k++)await time.run(250)
+      if(failure)throw failure
+      check(off()<.45,p.name+' stands elsewhere by '+off())
     }
     return {seed,sent:net.sent,lost:net.lost,corrupted:net.corrupted,events:log.length}
   }catch(e){

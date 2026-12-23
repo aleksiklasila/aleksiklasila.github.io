@@ -148,6 +148,16 @@ export class Solids {
     }
     return found?best:undefined
   }
+  // Whether something of radius r would be in one of them, from low to high.
+  holds(x:number,z:number,r:number,low:number,high:number){
+    for(const o of this.entries){
+      const dx=x-o.x,dz=z-o.z
+      if(o.thin || Math.abs(dx)>o.reach+r || Math.abs(dz)>o.reach+r || o.y>high)continue
+      const u=o.c*dx-o.s*dz,v=o.s*dx+o.c*dz,a=Math.max(-o.w,Math.min(o.w,u)),b=Math.max(-o.d,Math.min(o.d,v))
+      if((u-a)**2+(v-b)**2<r*r && o.y+(o.slope?o.h*(o.d-b)/(2*o.d):o.h)>low)return true
+    }
+    return false
+  }
   *near(x:number,z:number,r:number){
     for(const o of this.entries)if(!o.thin && Math.hypot(x-o.x,z-o.z)<r+o.reach)yield o.sides??=sides(o,o.c,o.s)
   }

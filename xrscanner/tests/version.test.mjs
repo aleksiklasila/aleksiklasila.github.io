@@ -23,3 +23,9 @@ test('the shipped page, app and worker use one release and shared module cache k
     assert.ok(!entry.includes('__XR_BUILD_ID__'))
   }
 })
+
+test('PeerJS still has what a phone needs to notice that the server took it back',async()=>{
+  // Room.greet in src/room.ts. The server says nothing in that case.
+  const peer=await readFile(new URL('../build/peer.js',import.meta.url),'utf8')
+  for(const name of ['get socket()','_handleMessage(','this._socket=','"OPEN"'])assert.ok(peer.replace(/\s/g,'').includes(name.replace(/\s/g,'')),name)
+})

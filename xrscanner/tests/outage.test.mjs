@@ -56,24 +56,21 @@ test('a hand over the camera of the host stops nobody, and nobody can hit what h
   await step(1500)
   assert.ok(!host.net.blind && host.drive.car.root.position.y<host.drive.anchor.y+.05)
   assert.equal(r.field.owners[1-mine],0)
-  // For longer than that the room has to wait.
+  // For longer than that someone else takes over, and nobody has to wait.
   host.tracked=false
-  await step(9000)
-  assert.ok(host.net.trackingLost && g.play.hostPaused)
+  await wait(()=>host.net.trackingLost,'blackout',12)
   const held=clock()
-  // Waiting isn't dead time. One can still roll around on the spot.
-  const spot=g.drive.anchor.clone(),lengths=4*(rides[g.drive.chassis.kind].radius+rides[g.drive.chassis.kind].offset)
-  let way=0,far=0,last=spot.clone()
-  for(let i=0;i<25;i++){
-    if(i%5===0)g.press('move',5)
-    await step(100)
-    way+=g.drive.anchor.distanceTo(last);last.copy(g.drive.anchor)
-    far=Math.max(far,Math.hypot(last.x-spot.x,last.z-spot.z))
-  }
-  assert.ok(way>.1 && far<lengths+.05,'moves '+way.toFixed(2)+' m, up to '+far.toFixed(2)+' away')
-  assert.ok(clock()-held<.2)
+  await step(6000)
+  const heir=guests.find(p=>p.room?.host)
+  assert.ok(heir && host.net.guest && !guests.some(p=>p.net.paused || p.play.hostPaused))
+  assert.ok(clock()-held>3.5,'the game goes on: '+(clock()-held))
+  // A bot plays for the one who can't see.
+  await step(2500)
+  assert.equal([...Array(4).keys()].filter(i=>heir.play.round.arena.bots&(1<<i)).length,1)
   host.tracked=true
-  await wait(()=>!host.net.trackingLost && !g.play.hostPaused,'return')
+  await wait(()=>!host.net.paused && heir.net.party.length===2,'return')
+  await step(200)
+  assert.equal(heir.play.round.arena.bots,0)
 }))
 
 test('a guest who sees nothing stays in the game and in its seat',()=>party('deathmatch',2,async({host,guests:[g],wait,step})=>{

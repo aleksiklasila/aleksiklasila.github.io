@@ -2816,6 +2816,8 @@ function _queueLocalAction(action) {
     }
     delete finalAction._uidzMade;
     localInputBuffer[tick].push(finalAction);
+    // (The worker leaves the tick to this page from now on: main.js _lockstepOwnOrderTick.)
+    if ((!isMultiplayer || isHost) && typeof simClientAutoBarrier === 'function') simClientAutoBarrier(tick);
     lastLocalOrderTick = tick;
 
     // The tick is unsent (guest) or unsealed (host): rebuild its packet.

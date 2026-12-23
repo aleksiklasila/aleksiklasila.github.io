@@ -7,7 +7,7 @@ import {boons,freeze,nuke} from './boons.ts'
 import {burnReach,bomber,quake,wrecks,zombies} from './horde.ts'
 import {guns} from './pieces.ts'
 import type {PlayMenu} from './play.ts'
-import {club,dash,games,gold,potato,tower} from './party.ts'
+import {amber,club,dash,freeze as redLight,games,potato,red,spots,tower} from './party.ts'
 import type {Round} from './round.ts'
 import {Sound,type SoundName} from './sound.ts'
 import {medkit} from './royale.ts'
@@ -34,7 +34,7 @@ export class Juice {
   private round?:Round
   private revision=0
   private watched:Watched[]=[]
-  private last={points:0,health:3,down:0,out:0,surge:0,serial:0,lives:0,rings:0,seconds:0,goals:0,mine:0,calm:false,beam:'',lava:'calm',armor:3,stage:'',mines:0,passed:false,horns:'',act:'walk',hp:0,thud:false,frenzy:false}
+  private last={points:0,health:3,down:0,out:0,surge:0,serial:0,lives:0,rings:0,seconds:0,goals:0,mine:0,calm:false,beam:'',armor:3,stage:'',mines:0,passed:false,horns:'',act:'walk',hp:0,thud:false,frenzy:false}
   private frame?:Frame
   private seat=0
   private view=new Matrix4()
@@ -164,7 +164,8 @@ export class Juice {
     for(const kind of ['rocket','ball','glob','bolt','shell','grenade','hole'] as const)add(kind,a.shots.filter(s=>s.kind===kind).map(s=>s.o))
     add('island',a.islands);add('turret',[...a.turrets,...r.horde.coils,...r.horde.burners]);add('acid',r.horde.acid);add('ramp',[...a.ramps,...r.stunts.kickers.map(k=>k.ramp)])
     add('tower',s.towers.flat());add('creep',s.creeps);add('gold',s.gold);add('portal',s.portals)
-    add('dart',s.shells.map(s=>s.o));add('gold',r.lava.coins)
+    add('dart',s.shells.map(s=>s.o))
+    if(r.mode==='stunt')add('gold',r.stunts.bricks)
     add('gold',r.railway.loose);add('portal',r.railway.stations);add('cow',r.railway.cows);add('tower',r.rally.slots.map(s=>s.o))
   }
   private compare(r:Round,dt:number,mine:Vector3|undefined,where:(id:number)=>Vector3|undefined){
@@ -285,6 +286,13 @@ export class Juice {
         this.fx.burst(q.setY(q.y+.12),{color:0xffcb45,accent:0xff6242,count:20,speed:1.1,up:1.2})
         this.fx.ring(q.setY(q.y-.12),0xffcb45,.35)
       }
+      if(p && r.mode==='paint'){
+        const by=r.turf.whose(i===id && this.frame?project(inverse(this.frame),p):p)
+        if(by>=0){
+          this.fx.burst(i===id?p:this.at(p).clone(),{color:r.color(by),accent:0xffffff,count:40,speed:1.2,up:1.7,size:.024,life:.7})
+          this.sound.play('splat',mine && i!==id?mine.distanceTo(this.at(p)):0)
+        }
+      }
       if(i===id){this.sound.play('down');this.flash('#ff4a3d')}
     }
     last.down=a.down
@@ -311,18 +319,7 @@ export class Juice {
       this.banner(r.football?'Goal!':'Captured!',r.field.score.join(' – '))
     }
     last.goals=goals
-    if(r.mode==='lava' && r.health<last.health){
-      this.sound.play('hurt');this.flash('#ff6a1f')
-      // It throws you up, which is the chance to get away.
-      if(mine && r.lava.burns(this.frame?{...mine,y:mine.y-this.frame.y}:mine)){
-        this.blown(new Vector3(mine.x+.01,mine.y-.04,mine.z),.5)
-        this.fx.burst(mine,{color:0xff7a1f,accent:0xffd23f,count:22,speed:.9,up:1.8,size:.02})
-      }
-    }
-    if(r.mode==='lava' && r.lava.phase!==last.lava){
-      if(r.lava.phase==='rise'){this.sound.play('wave');this.banner('Lava!','Get above '+Math.round(r.lava.crest*100)+' cm')}
-      last.lava=r.lava.phase
-    }
+    if(r.mode==='brawl')this.bout(play,r,mine)
     if(r.mode==='party')this.program(play,r,mine)
     if(r.mode==='royale')this.drop(play,r,mine)
     if(r.course){
@@ -382,7 +379,7 @@ export class Juice {
     if(r.frenzy && !last.frenzy && !r.finished){this.sound.play('wave');this.banner('Last 30 seconds','Everything counts double')}
     last.frenzy=r.frenzy
     const surge=r.surge
-    if(surge>last.surge && r.started && r.mode!=='lava'){
+    if(surge>last.surge && r.started){
       this.sound.play('wave')
       this.banner('Wave '+surge,r.mode==='siege'?news(surge):r.horde.news(r.ride==='crawler',r.ride!=='tank')??'')
     }
@@ -403,9 +400,57 @@ export class Juice {
     }
     last.points=r.points
   }
+  // A blow that landed on this ride.
+  thump(p:Vector3,force:number){
+    this.attach()
+    this.sound.play(force>1.4?'heavy':'hit')
+    this.flash(force>1.4?'#ff4a3d':'#ffb347')
+    this.fx.burst({x:p.x,y:p.y+.16,z:p.z},{color:0xffe08a,accent:0xffffff,count:force>1.4?22:9,speed:1,up:.8,size:.016,life:.35,gravity:1.5})
+  }
+  private bouts={stage:'',no:0,out:0,shoves:[0,0,0,0],holder:[-1,-1,-1,-1],jabs:[0,0,0,0],seconds:0}
+  private bout(play:PlayMenu,r:Round,mine:Vector3|undefined){
+    const y=r.brawl,last=this.bouts,id=play.shared?.slot??0,a=r.arena,left=Math.ceil(y.until-r.elapsed)
+    const spot=(i:number)=>{const p=i===id?mine:play.where(i);return p && (i===id?p.clone():this.at(p).clone())}
+    if(y.stage!==last.stage || y.no!==last.no){
+      if(y.stage==='ready'){this.sound.play('wave');this.banner(y.arena.name,y.no===y.total && y.total>1?'Last round':'Round '+y.no)}
+      else if(y.stage==='play'){this.sound.play('bonus');this.banner('Fight!')}
+      else if(y.stage==='result'){
+        const alone=!(y.playing&(y.playing-1)),first=[0,1,2,3].filter(i=>y.places[i]===1),won=alone?y.earned>0:y.places[id]===1
+        this.sound.play(won?'goal':'over')
+        this.banner(alone?y.earned>4?'Perfect!':y.earned?'Well done':'Try again':first.length!==1?'A draw':won?a.practice?'You win!':'Last one standing!':a.name(first[0])+' wins!',alone?'+'+y.earned:a.standings)
+        if(won && mine)this.fx.burst({x:mine.x,y:mine.y+.25,z:mine.z},{color:0xffd23f,accent:0xffffff,count:50,speed:1.2,up:2,size:.018,life:1.2})
+      }
+      Object.assign(last,{stage:y.stage,no:y.no,out:y.out,shoves:y.shoves.map(s=>s.serial),holder:[...y.holder],jabs:[...y.jabs]})
+    }
+    if(y.stage==='ready' && left!==last.seconds && left>0)this.sound.play('tick')
+    last.seconds=left
+    if(y.stage==='play' || y.out!==last.out)for(let i=0;i<4;i++){
+      const p=spot(i)
+      if(y.out&~last.out&(1<<i)){
+        const q=p??this.at(y.center).clone(),wet=y.arena.sea==='water',hot=y.arena.sea==='lava'
+        this.fx.burst(q,{color:wet?0xd9f4ff:hot?0xff7a1f:0xffcb45,accent:wet?0x3fa7ff:hot?0xffd23f:0xff6242,count:34,speed:.9,up:2.2,size:.02,life:.8})
+        this.fx.ring(q,wet?0xd9f4ff:hot?0xffa531:0xffcb45,.45,.5)
+        this.sound.play(i===id?'down':wet?'land':'crumble',i===id || !mine?0:mine.distanceTo(q))
+        if(i===id)this.flash('#ff4a3d')
+      }
+      if(!p || i===id && y.shoves[i].serial!==last.shoves[i])continue
+      if(y.shoves[i].serial!==last.shoves[i]){
+        const f=Math.hypot(y.shoves[i].x,y.shoves[i].z)
+        this.sound.play(f>1.4?'heavy':'hit',mine?mine.distanceTo(p):1)
+        this.fx.burst(p.setY(p.y+.16),{color:0xffe08a,accent:0xffffff,count:f>1.4?18:8,speed:.9,up:.7,size:.015,life:.3,gravity:1.5})
+      }
+      if(y.jabs[i]!==last.jabs[i])this.sound.play('jump',mine && i!==id?mine.distanceTo(p):0,1.5)
+      if(y.holder[i]>=0 && last.holder[i]!==y.holder[i]){
+        this.sound.play('pickup',mine && i!==id?mine.distanceTo(p):0,i===id?.7:1)
+        if(i===id)this.pop('Wriggle!','bad')
+      }
+    }
+    last.out=y.out
+    last.shoves=y.shoves.map(s=>s.serial);last.holder=[...y.holder];last.jabs=[...y.jabs]
+  }
   // Points before this game.
   private was=0
-  private party={stage:'',out:0,holder:-1,seconds:0,gone:0,gold:0}
+  private party={stage:'',out:0,holder:-1,seconds:0,gone:0,gold:0,cue:0}
   private program(play:PlayMenu,r:Round,mine:Vector3|undefined){
     const y=r.party,last=this.party,id=play.shared?.slot??0,a=r.arena,left=Math.ceil(y.until-r.elapsed)
     if(y.stage!==last.stage){
@@ -449,6 +494,13 @@ export class Juice {
       if(gone>last.gone)this.sound.play('crumble',.8,1.1+.3*Math.random())
       last.gone=gone
     }
+    const cue=y.game===spots?Number(y.lit(r.elapsed)):y.game===redLight?y.signal(r.elapsed):0
+    if(cue!==last.cue){
+      if(y.game===spots && cue)this.sound.play('bonus')
+      if(y.game===redLight)this.sound.play(cue===red?'down':cue===amber?'tick':'pickup')
+      last.cue=cue
+    }
+    if(y.found[id]<last.gold)this.pop('−'+(last.gold-y.found[id]),'bad')
     if(y.found[id]>last.gold){this.sound.play('pickup');this.pop('+'+(y.found[id]-last.gold),'gold')}
     last.gold=y.found[id]
   }
@@ -547,7 +599,12 @@ export class Juice {
     if(r.mode==='party' && !r.course){
       const y=r.party,id=play.shared?.slot??0
       if(y.stage!=='play' || !y.alive(id))return
-      if(y.game===gold){const o=near(y.coins);return o && {p:o.position,tone:'gold'}}
+      if(y.golden){const o=near(y.coins);return o && {p:o.position,tone:'gold'}}
+      if(y.game===spots){
+        const free=[0,1,2].filter(i=>i<y.count && !(y.taken&(1<<i))).map(i=>y.spot(i))
+        const p=y.lit(r.elapsed)?free.sort((a,b)=>a.distanceToSquared(mine)-b.distanceToSquared(mine))[0]:undefined
+        return p && {p,tone:'gold'}
+      }
       if(y.game===club)return {p:y.center,tone:'mint'}
       if(y.game!==potato)return
       const them=y.holder===id?[0,1,2,3].filter(i=>i!==id && y.alive(i)):[y.holder]
@@ -567,10 +624,7 @@ export class Juice {
       const full=r.railway.cars[play.shared?.slot??0]>2,o=near(full?r.railway.stations:r.railway.loose)??near(r.railway.stations)
       return o && {p:o.position,tone:full?'mint':'gold'}
     }
-    if(r.mode==='lava'){
-      const c=near(r.lava.danger || r.lava.until-r.elapsed<4?r.arsenal.islands.filter(o=>o.position.y+.05>r.lava.base+r.lava.crest):r.lava.coins)
-      return c && {p:c.position,tone:r.lava.danger?'mint':'gold'}
-    }
+    if(r.mode==='brawl')return
     if(r.mode==='stunt'){const k=near(r.stunts.kickers.map(k=>k.ramp));return k && {p:k.position,tone:'gold'}}
     if(r.football)return r.field.ball.visible?{p:r.field.ball.position,tone:'mint'}:undefined
     if(r.mode==='flag' && r.field.placed){
@@ -615,9 +669,9 @@ export class Juice {
     if(r && (r!==this.round || play.revision!==this.revision)){
       this.revision=play.revision
       this.watch(r)
-      this.party={stage:'',out:0,holder:-1,seconds:0,gone:0,gold:0}
+      this.party={stage:'',out:0,holder:-1,seconds:0,gone:0,gold:0,cue:0}
       this.last={points:r.points,health:r.health,down:r.arena.down,out:r.arena.out,surge:0,serial:r.stunts.serial,lives:r.siege.lives,rings:r.rings,seconds:0,
-        goals:r.field.score[0]*100+r.field.score[1],mine:r.arena.scores[play.shared?.slot??0],calm:true,beam:'',lava:'calm',armor:3,stage:'',mines:0,passed:false,horns:'',act:'walk',hp:0,thud:false,frenzy:r.frenzy}
+        goals:r.field.score[0]*100+r.field.score[1],mine:r.arena.scores[play.shared?.slot??0],calm:true,beam:'',armor:3,stage:'',mines:0,passed:false,horns:'',act:'walk',hp:0,thud:false,frenzy:r.frenzy}
     }
     if(!r)this.round=undefined
     if(r){

@@ -111,22 +111,35 @@ export class Field {
         ends.push(hit)
       }
       if(ends.length!==2)continue
-      this.half=half
-      this.center.copy(origin)
-      this.lines.visible=sport
-      this.lines.position.copy(origin);this.lines.position.y+=.012
-      this.lines.rotation.y=Math.atan2(-this.along.z,this.along.x)
-      for(let j=0;j<2;j++){
-        this.bases[j].position.copy(ends[j])
-        this.bases[j].visible=true
-        this.goals[j].visible=sport
-        this.goals[j].position.copy(ends[j])
-        this.goals[j].rotation.y=Math.atan2(-this.along.z,this.along.x)+j*Math.PI
-      }
-      this.sizeLines()
-      this.kickoff(0,sport)
+      this.lay(origin,ends,half,sport)
       return
     }
+  }
+  private lay(origin:T.Vector3,ends:T.Vector3[],half:number,sport:boolean){
+    this.half=half
+    this.center.copy(origin)
+    this.lines.visible=sport
+    this.lines.position.copy(origin);this.lines.position.y+=.012
+    this.lines.rotation.y=Math.atan2(-this.along.z,this.along.x)
+    for(let j=0;j<2;j++){
+      this.bases[j].position.copy(ends[j])
+      this.bases[j].visible=true
+      this.goals[j].visible=sport
+      this.goals[j].position.copy(ends[j])
+      this.goals[j].rotation.y=Math.atan2(-this.along.z,this.along.x)+j*Math.PI
+    }
+    this.sizeLines()
+    this.kickoff(0,sport)
+  }
+  // Goes on between the bases of the host before.
+  stand(sport:boolean){
+    const [a,b]=this.bases.map(o=>o.position.clone())
+    this.along.subVectors(b,a).setY(0)
+    const half=this.along.length()/2
+    if(!(half>.3)){for(const o of this.bases)o.visible=false;return}
+    this.along.normalize()
+    this.across.set(-this.along.z,0,this.along.x)
+    this.lay(a.clone().add(b).multiplyScalar(.5),[a,b],half,sport)
   }
   // Whatever is on its way through the air can't be taken.
   flying:(o:T.Object3D)=>boolean=()=>false
@@ -156,10 +169,25 @@ export class Field {
     this.velocity.setScalar(0)
     this.noTouch=now+.34
     this.touched=now
+    this.touches=[{id:-1,at:0},{id:-1,at:0}]
     this.resetAt=0
   }
-  private point(team:number,now:number){
+  // Who had the ball last, and what to tell everyone.
+  private touches=[{id:-1,at:0},{id:-1,at:0}]
+  private touch(id:number,arena:Arena,now:number){this.touched=now;this.touches[arena.team(id)]={id,at:now}}
+  // A shot that comes off a defender still belongs to whoever took it.
+  private scorer(team:number,now:number){
+    const [mine,theirs]=[this.touches[team],this.touches[1-team]]
+    return mine.id>=0 && (mine.at>=theirs.at || now-mine.at<2.5)?mine.id:theirs.id
+  }
+  notice=''
+  private point(team:number,now:number,arena:Arena,id:number,sport:boolean){
     this.score[team]++
+    if(id>=0){
+      const own=arena.team(id)!==team,you=arena.practice && !id
+      if(!own)arena.scores[id]++
+      this.notice=own?you?'Own goal!':'Own goal by '+arena.name(id):arena.name(id)+(sport?' scored':' brought it home')
+    }
     this.resetAt=now+1.25
   }
   private capture(arena:Arena,now:number){
@@ -170,7 +198,7 @@ export class Field {
       if(holder && !this.waiting){
         f.position.copy(holder.position)
         if(contact(holder.position,this.bases[1-i].position) && this.owners[1-i]<0 && !(this.dropped&(1<<(1-i)))){
-          this.point(1-i,now)
+          this.point(1-i,now,arena,holder.id,false)
           return
         }
       }else if(!holder && id>=0){
@@ -203,13 +231,13 @@ export class Field {
     this.velocity.copy(direction).multiplyScalar(speed)
     this.velocity.y=pass?.38:.93
     this.noTouch=now+.15
-    this.touched=now
+    this.touch(id,arena,now)
   }
-  private physics(dt:number,players:Racer[],now:number){
-    const p=this.ball.position,v=this.velocity
-    if(now>=this.noTouch)for(const {position:q,motion} of players){
+  private physics(dt:number,arena:Arena,now:number){
+    const {players}=arena,p=this.ball.position,v=this.velocity
+    if(now>=this.noTouch)for(const {id,position:q,motion} of players){
       if(aloft(motion) || !contact(q,p,.196))continue
-      this.touched=now
+      this.touch(id,arena,now)
       const normal=new T.Vector3().subVectors(p,q).setY(0)
       const len=normal.length()
       if(len<.001)normal.copy(this.along)
@@ -236,7 +264,7 @@ export class Field {
         const d=dx*axis.x+dz*axis.z
         if(Math.abs(d)<limit)continue
         if(end && Math.abs(dx*this.across.x+dz*this.across.z)<.29 && p.y<floor+.245){
-          this.point(d>0?0:1,now)
+          this.point(d>0?0:1,now,arena,this.scorer(d>0?0:1,now),true)
           return
         }
         p.addScaledVector(axis,Math.sign(d)*limit-d)
@@ -262,7 +290,7 @@ export class Field {
     // ride gets to it. Drop it at midfield again.
     if(sport && !this.resetAt && now-this.touched>10)this.kickoff(now,sport)
     if(!this.resetAt){
-      if(sport)this.physics(dt,arena.players,now)
+      if(sport)this.physics(dt,arena,now)
       else this.capture(arena,now)
     }
     if(now-this.began>=limit && this.score[0]!==this.score[1]){

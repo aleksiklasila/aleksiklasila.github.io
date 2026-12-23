@@ -197,7 +197,7 @@ function _renderHudResource(el, cacheKey, owner, resourceKey, glyph, glyphColor,
     const hasRate = rate !== null && typeof _bbFmtRateShort === 'function';
     const rtxt = hasRate ? _bbFmtRateShort(rate) : '', rcls = hasRate ? 'bb-lv ' + _bbRateClass(rate) : 'bb-lv';
     const rcol = hasRate && resourceKey !== 'shrine' ? getDeltaRateColor(rate, resourceKey) : '';
-    if (S.rtxt !== rtxt) { S.rtxt = rtxt; el._resRate.firstChild.nodeValue = rtxt; el._resRatePer.firstChild.nodeValue = hasRate ? '/s' : ''; }
+    if (S.rtxt !== rtxt) { S.rtxt = rtxt; el._resRate.style.fontSize = rtxt.length > 6 ? '12px' : ''; el._resRate.firstChild.nodeValue = rtxt; el._resRatePer.firstChild.nodeValue = hasRate ? '/s' : ''; }
     if (S.rcls !== rcls) { S.rcls = rcls; el._resRate.className = rcls; }
     if (S.rcol !== rcol) { S.rcol = rcol; el._resRate.style.color = rcol; }
 }
@@ -849,9 +849,12 @@ function _frameSummarySlice(F, counts, strings, idleCode, from, to) {
         if ((FL[s] & 8) || (W[s] ? WS[s] === idleCode : CM[s] === CMD_IDLE)) counts[k + 1]++;
     }
 }
+const _noUnits = new Map();
 function getFrameUnitSummary(owner) {
     const F = typeof simClientCurrentUnitVis === 'function' ? simClientCurrentUnitVis() : null;
     if (!F) return null;
+    // (Not a unit in the match, between two rounds of the arena: the packer still finds the last ones' slots.)
+    if (F.count === 0) return _noUnits;
     // (Beside the simulation worker: the packer thread's counts.)
     const packed = typeof infoPackUnitSummary === 'function' ? infoPackUnitSummary(owner) : null;
     if (packed) return packed;
@@ -994,7 +997,9 @@ function _buildInfoPanelRosterRow(domain, filterKey, label, idleValue, totalValu
         + `</div>`;
 }
 
-function selectInfoPanelPlayerRoster(domain, filterKey, mode, owner = localPlayerId) {
+// (additive: Shift or Ctrl held: added to the selection, or taken from it when all of them are in it already.
+// afterFrame: a press: the panel made after the frame that shows the new selection, as after a box.)
+function selectInfoPanelPlayerRoster(domain, filterKey, mode, owner = localPlayerId, additive = false, afterFrame = false) {
     let which = String(domain || '').toLowerCase();
     let filter = String(filterKey || 'total').toLowerCase();
     let selectMode = String(mode || 'all').toLowerCase();
@@ -1037,10 +1042,19 @@ function selectInfoPanelPlayerRoster(domain, filterKey, mode, owner = localPlaye
     }
 
     if (nextUnits.length <= 0 && nextEntities.length <= 0 && selectMode !== 'idle') return false;
+    if (additive) {
+        const U = new Set(selectedUnits), E = new Set(selectedEntities);
+        if (nextUnits.every(u => U.has(u)) && nextEntities.every(e => E.has(e))) {
+            const dropU = new Set(nextUnits), dropE = new Set(nextEntities);
+            nextUnits = selectedUnits.filter(u => !dropU.has(u)); nextEntities = selectedEntities.filter(e => !dropE.has(e));
+        } else {
+            nextUnits = selectedUnits.concat(nextUnits.filter(u => !U.has(u))); nextEntities = selectedEntities.concat(nextEntities.filter(e => !E.has(e)));
+        }
+    }
     selectedUnits = nextUnits;
     selectedEntities = nextEntities;
     activeSubGroups = {};
-    updateInfoPanel();
+    if (afterFrame) requestInfoPanelRefreshAfterFrame(); else updateInfoPanel();
     return true;
 }
 
@@ -1504,6 +1518,7 @@ function updateHUD() {
     _renderHudPop(p.popCount, playerCap, cfgCap);
     if (_hudEls.builds && typeof playerStructureCount === 'function') _renderHudBuilds(playerStructureCount(localPlayerId), getPlayerStructureLimit());
     let secs = Math.floor(gameTime / TICK_RATE);
+    if (modeState !== null) modeHudUpdate();
     if (_hudCache.time !== secs) { _hudCache.time = secs; let m = Math.floor(secs / 60), s = secs % 60; _hudEls.time.textContent = `${m}:${s.toString().padStart(2, '0')}`; }
     let netText = _hudNetText();
     if (_hudCache.fps !== _fpsDisplay || _hudCache.tps !== _tpsDisplay || _hudCache.net !== netText) {
@@ -2048,6 +2063,7 @@ function renderBuildItemDetailedStats(key) {
 }
 
 function isBuildItemAvailable(key, playerId = localPlayerId) {
+    if (thingBanned('building', key)) return false;
     if (key.startsWith('cloud_')) {
         return !towers.some(t => t.owner === playerId && t.type === key && t.energy > 0);
     }
@@ -4062,12 +4078,12 @@ function towerCombatRowsHtml(e, s, bs, baseVis, effVis) {
     const b = bs || s;
     let html = '';
     if (has('damage')) html += infoRow('Damage', formatBigNumber(b.damage, 1), formatBigNumber(s.damage, 1));
-    if (e.type === 'laser') html += infoRow('DPS', `${(s.damage / 60 * TICK_RATE).toFixed(1)}/s`);
+    if (e.type === 'laser') html += infoRow('DPS', `${formatBigNumber(s.damage / 60 * TICK_RATE, 1)}/s`);
     else {
         if (has('attackRange')) html += infoRow(withInfoPanelStatMatrixButton('Range', { title: `${e.type} / Range`, kind: 'building', key: e.type, statKey: 'attackRange' }), formatAreaDistanceStat(getStatAttackRangeArea(b)), formatAreaDistanceStat(getStatAttackRangeArea(s)));
         if (has('cd')) {
             html += infoRow('Cooldown', `${(b.cd || 0).toFixed(2)}s`, `${(s.cd || 0).toFixed(2)}s`);
-            html += infoRow('DPS', b.cd > 0 ? (b.damage / b.cd).toFixed(1) : '0', s.cd > 0 ? (s.damage / s.cd).toFixed(1) : '0');
+            html += infoRow('DPS', b.cd > 0 ? formatBigNumber(b.damage / b.cd, 1) : '0', s.cd > 0 ? formatBigNumber(s.damage / s.cd, 1) : '0');
         }
     }
     return html + infoRow('Visibility', formatRangeStatTiles(baseVis), formatRangeStatTiles(effVis));
@@ -4412,8 +4428,8 @@ function renderUnitInfo(u) {
     let baseCd = Math.max(1, Number(baseStats.attackCooldown) || 1);
     let effAtk = Math.max(0, Number(effStats.attackDamage) || 0);
     let effCd = Math.max(1, Number(effStats.attackCooldown) || 1);
-    let baseDps = baseCd > 0 ? (baseAtk / baseCd * TICK_RATE).toFixed(1) : '0';
-    let effDps = effCd > 0 ? (effAtk / effCd * TICK_RATE).toFixed(1) : '0';
+    let baseDps = baseCd > 0 ? formatBigNumber(baseAtk / baseCd * TICK_RATE, 1) : '0';
+    let effDps = effCd > 0 ? formatBigNumber(effAtk / effCd * TICK_RATE, 1) : '0';
 
     let slowMul = 1;
     if (u.frozen > 0) slowMul *= 0.5;
@@ -4674,7 +4690,7 @@ function renderUnitGroupInfo(group, big = null) {
                 if (!Number.isFinite(atk) || !Number.isFinite(cd) || cd <= 0) return '0';
                 return formatBigNumber(atk / cd * TICK_RATE, 1);
             }
-        }), totalBaseDps.toFixed(1), totalEffDps.toFixed(1));
+        }), formatBigNumber(totalBaseDps, 1), formatBigNumber(totalEffDps, 1));
     }
     let avgBaseSpeed = totalBaseSpeed / Math.max(1, groupCount);
     let avgEffSpeed = totalEffSpeed / Math.max(1, groupCount);
@@ -5820,7 +5836,7 @@ function updateInfoPanel(panelOverride = null, opts = {}) {
         if (frameUnitGroups) { totalEnergy += frameUnitGroups.totalEnergy; totalmaxEnergy += frameUnitGroups.totalMax; }
         else for (let u of selectedUnits) { totalEnergy += u.energy; totalmaxEnergy += u.maxEnergy; }
         html += `<div class="info-title">${totalSel} selected</div>`;
-        html += infoRow('Total Energy', `${Math.floor(totalEnergy)}/${Math.floor(totalmaxEnergy)}`);
+        html += infoRow('Total Energy', formatInfoFraction(Math.floor(totalEnergy), Math.floor(totalmaxEnergy), 0));
         html += `<div style="border-bottom:1px solid #333;margin:4px 0"></div>`;
     }
 
@@ -6075,8 +6091,8 @@ function updateInfoPanel(panelOverride = null, opts = {}) {
     });
 
     panel.querySelectorAll('.info-player-status-select-btn').forEach(btn => {
-        bindInstantPress(btn, () => {
-            selectInfoPanelPlayerRoster(btn.dataset.domain, btn.dataset.filter, btn.dataset.mode || 'all', localPlayerId);
+        bindInstantPress(btn, ev => {
+            selectInfoPanelPlayerRoster(btn.dataset.domain, btn.dataset.filter, btn.dataset.mode || 'all', localPlayerId, !!(ev && (ev.shiftKey || ev.ctrlKey || ev.metaKey)), true);
         });
     });
 
@@ -6150,6 +6166,7 @@ function updateInfoPanel(panelOverride = null, opts = {}) {
     panel.querySelectorAll('.info-salvage-btn').forEach(btn => {
         bindInstantPress(btn, () => {
             if (btn.dataset.unitId) {
+                if (!pressAsksTwice(btn, 'Kill?')) return;
                 queueAction({ action: 'killUnit', unitId: parseInt(btn.dataset.unitId) });
             } else {
                 let gx = parseInt(btn.dataset.gx), gy = parseInt(btn.dataset.gy);
@@ -6268,6 +6285,7 @@ function updateInfoPanel(panelOverride = null, opts = {}) {
     // Wire up kill group buttons (units)
     panel.querySelectorAll('.info-kill-group-btn').forEach(btn => {
         bindInstantPress(btn, () => {
+            if (!pressAsksTwice(btn, 'Kill?')) return;
             // (One order for the group.)
             let ids = infoPanelUnitIds(btn.dataset.ids);
             if (ids.length) queueAction({ action: 'killUnit', unitIds: ids });
@@ -6305,6 +6323,8 @@ function updateInfoPanel(panelOverride = null, opts = {}) {
 }
 
 function showGameOver() {
+    closeMatchWindows();
+    if (MODE !== null && arenaRoundOver()) return;
     let el = document.getElementById('game-over');
     el.style.display = 'flex';
     fullVisibility = true;
@@ -6312,6 +6332,7 @@ function showGameOver() {
     document.getElementById('go-title').style.color = winner === localPlayerId ? '#4f4' : '#f44';
     let secs = Math.floor(gameTime / TICK_RATE);
     document.getElementById('go-stats').textContent = `Game lasted ${secs >= 3600 ? Math.floor(secs / 3600) + 'h ' : ''}${secs >= 60 ? Math.floor(secs / 60) % 60 + 'm ' : ''}${secs % 60}s`;
+    if (MODE !== null) document.getElementById('go-stats').innerHTML = arenaScoreHtml();
     let graphWrap = document.getElementById('go-graph-wrap');
     if (graphWrap) graphWrap.style.display = 'none';
     let btnPlayAgain = document.getElementById('go-btn-play-again');
@@ -6669,7 +6690,7 @@ function renderStartingResourcesThingRowsForPanel() {
     const ids = startingResourcesSelectedThingIds;
     const things = ids.map(id => RESEARCH_THINGS_BY_ID[id]).filter(Boolean);
     if (!things.length) return '<div style="font-size:11px;color:#777">No thing selected.</div>';
-    const locked = isMultiplayer && !isHost;
+    const locked = isMultiplayer && !isHost, arena = menuArenaResearch();
     let html = renderResearchThingSelectorButtons(localPlayerId, 'startres', ids[0], { selectedThingIds: ids, btnClass: 'info-startres-thing-btn' });
 
     html += `<div style="margin-top:4px;border:1px solid #2f2f2f;border-radius:4px;padding:4px;background:#121212">`;
@@ -6682,6 +6703,7 @@ function renderStartingResourcesThingRowsForPanel() {
     if (things.length === 1) {
         const thing = things[0];
         for (const stat of thing.stats || []) {
+            if (arena && stat.statKey === 'energy') continue;
             const level = getStartingResearchLevel(ids[0], stat.statKey);
             html += `<div class="compact-research-row"><span class="compact-research-name">${stat.label}</span>`;
             html += `<button type="button" class="info-research-stat-matrix-btn" data-kind="${thing.kind}" data-key="${thing.key}" data-stat-key="${stat.statKey}" data-from-level="${level}" data-to-level="${level}" style="padding:0 3px;height:16px;line-height:14px;font-size:10px">M</button>`;
@@ -6689,12 +6711,14 @@ function renderStartingResourcesThingRowsForPanel() {
         }
     } else {
         for (const entry of _buildResearchMultiStatEntries(things)) {
-            const stats = entry.items.map(item => ({ kind: item.thing.kind, key: item.thing.key, statKey: item.stat.statKey }));
+            const stats = entry.items.map(item => ({ kind: item.thing.kind, key: item.thing.key, statKey: item.stat.statKey })).filter(s => !arena || s.statKey !== 'energy');
+            if (!stats.length) continue;
             html += `<div class="compact-research-row"><span class="compact-research-name">${entry.label}</span>${presetBar(stats, entry.label)}</div>`;
         }
     }
 
-    const placed = ids.filter(startingThingSpawnable);
+    // (The arena's: no counts, an army is bought.)
+    const placed = arena ? [] : ids.filter(startingThingSpawnable);
     if (placed.length) {
         html += `<div style="margin-top:4px;padding-top:4px;border-top:1px solid #2c2c2c">`;
         html += `<div style="font-size:10px;color:#8cf;margin-bottom:3px">Starting Spawn Counts (Per Level${placed.length > 1 ? ', Each Selected' : ''})</div>`;
@@ -6716,14 +6740,21 @@ function renderStartingResourcesThingRowsForPanel() {
 function renderStartingResourcesPopupContent() {
     let holder = document.getElementById('starting-resources-content');
     if (!holder || countBarBusy(holder)) return;
+    const arena = menuArenaResearch();
+    if (arena && !startingResourcesSelectedThingIds.every(id => id.startsWith('unit:'))) startingResourcesSelectedThingIds = [getStartingThingId('unit', 'norm')];
+    holder.classList.toggle('units-only', arena);
+    document.getElementById('starting-resources-title').textContent = arena ? 'Unit Research' : 'Starting Units & Research';
     holder.innerHTML = `
         <div id="starting-resources-panel" style="display:block">${renderStartingResourcesThingRowsForPanel()}</div>
         <div class="info-row" style="justify-content:flex-end;gap:8px;margin-top:6px;border-top:1px solid #2b2b2b;padding-top:6px;">
+            ${menuExperimentalOn() ? '<button id="btn-startres-random" type="button" style="font-size:11px;padding:3px 8px;margin-right:auto;" title="Every fighting unit\'s attack, cooldown and speed at random, up to R3">Randomize Research</button>' : ''}
             <button id="btn-startres-reset-selected" type="button" style="font-size:11px;padding:3px 8px;">Reset Selected</button>
             <button id="btn-startres-reset-all" type="button" style="font-size:11px;padding:3px 8px;">Reset All</button>
         </div>
     `;
 
+    const randomize = document.getElementById('btn-startres-random');
+    if (randomize) bindInstantPress(randomize, () => { randomizeStartingResearch(); renderStartingResourcesPopupContent(); });
     let resetSelected = document.getElementById('btn-startres-reset-selected');
     if (resetSelected) {
         bindInstantPress(resetSelected, () => {
@@ -6746,6 +6777,10 @@ function renderStartingResourcesPopupContent() {
     }
 
     holder.querySelectorAll('.info-startres-thing-btn').forEach(btn => {
+        // (A dot on the things that the match starts with some of, or researched.)
+        const id = String(btn.dataset.thingId || ''), thing = RESEARCH_THINGS_BY_ID[id], counts = (!arena && startingResourcesConfig.spawnCounts[id]) || {};
+        if (arena && !arenaUnits(true).includes(id.slice(5))) { btn.style.display = 'none'; return; }
+        btn.classList.toggle('startres-set', Object.values(counts).some(n => n > 0) || !!thing && (thing.stats || []).some(s => getStartingResearchLevel(id, s.statKey) > 0));
         bindInstantPress(btn, ev => {
             selectStartingResourcesThing(String(btn.dataset.thingId || ''), ev);
             renderStartingResourcesPopupContent();
@@ -6764,6 +6799,7 @@ function setStartingResourcesPopupOpen(open) {
     let wasOpen = !popup.classList.contains('hidden');
     popup.classList.toggle('hidden', !open);
     if (open) renderStartingResourcesPopupContent();
+    else if (wasOpen) menuChanged(true);
     return wasOpen !== open;
 }
 

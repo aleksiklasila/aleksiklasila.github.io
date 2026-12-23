@@ -9,8 +9,8 @@
          GitHub Pages cannot send itself): SharedArrayBuffer for the simulation
          workers. The first visit reloads once. Must be the first script. -->
     <script src="./coi-serviceworker.min.js"></script>
-    <link rel="stylesheet" href="./style/style.css?v=20261222-polish2">
-    <link rel="stylesheet" href="./style/bottom_bar.css?v=20261222-polish1">
+    <link rel="stylesheet" href="./style/style.css?v=20261223-arena2">
+    <link rel="stylesheet" href="./style/bottom_bar.css?v=20261222-polish3">
     <link rel="stylesheet" href="./style/scrollbars.css?v=20261025-st1">
 </head>
 
@@ -24,10 +24,14 @@
     <div id="lobby">
         <h1>RTS Defence</h1>
         <div id="lobby-settings-shell">
+            <div id="lobby-experimental">
+                <label><input id="cfg-experimental" type="checkbox"> Enable experimental features</label>
+                <span id="exp-note">A new game mode, votes, a map editor. Not tested in detail yet.</span>
+            </div>
             <div id="lobby-settings-nav">
                 <button id="btn-lobby-prev" class="lobby-nav-btn" type="button">&#9664; Prev</button>
                 <div id="lobby-settings-indicator">
-                    <button type="button" class="lobby-ind-dot" data-lobby-slide="0" aria-label="Network settings"></button>
+                    <button type="button" class="lobby-ind-dot" data-lobby-slide="0" aria-label="Saved settings and network"></button>
                     <button type="button" class="lobby-ind-dot active" data-lobby-slide="1" aria-label="Game settings"></button>
                     <button type="button" class="lobby-ind-dot" data-lobby-slide="2" aria-label="Resources and research settings"></button>
                 </div>
@@ -36,6 +40,22 @@
 
             <div id="lobby-settings">
                 <div class="lobby-column" data-lobby-column="0">
+                    <div class="lobby-column-title">Saved Settings</div>
+                    <div class="lobby-setting-row">
+                        <select id="saved-settings" aria-label="Saved settings: choose one to load it"><option value="defaults">Defaults</option></select>
+                        <button id="btn-save-settings" type="button" title="Save the settings as they are, under a name, in this browser">Save</button>
+                        <button id="btn-delete-settings" type="button" title="Delete the chosen saved settings" disabled>Delete</button>
+                    </div>
+                    <form id="save-settings-form" class="lobby-setting-row" hidden>
+                        <input id="save-settings-name" type="text" maxlength="32" placeholder="Name" aria-label="Name of the saved settings" autocomplete="off">
+                        <button type="submit">Save</button>
+                        <button id="btn-save-settings-cancel" type="button">Cancel</button>
+                    </form>
+                    <div class="lobby-setting-row lobby-btns">
+                        <button id="btn-export-settings" type="button" title="Download the settings as a file">Export File</button>
+                        <button id="btn-import-settings" type="button" title="Load settings from a file">Import File</button>
+                        <input id="input-import-settings" type="file" accept="application/json,application/gzip,application/x-gzip,.json,.gz" tabindex="-1" aria-hidden="true" style="position:absolute;left:-9999px;top:auto;width:1px;height:1px;opacity:0;pointer-events:none;">
+                    </div>
                     <div class="lobby-column-title">Network</div>
                     <div class="lobby-setting-row" style="display:none">
                         <label for="cfg-tick-rate">Game Ticks Per Second</label>
@@ -56,28 +76,59 @@
                 <div class="lobby-column" data-lobby-column="1">
                     <div class="lobby-column-title">Game</div>
                     <div class="lobby-setting-row">
-                        <label>Game Mode</label>
+                        <label for="cfg-gamemode">Game Mode</label>
                         <select id="cfg-gamemode">
                             <option value="destroy" selected>Destroy Everything</option>
                             <option value="killking">Kill King</option>
+                            <optgroup id="cfg-gamemode-exp" label="Experimental" hidden disabled><option value="arena">Arena</option></optgroup>
                         </select>
                     </div>
-                    <div class="lobby-setting-row">
-                        <label>Map Size</label>
-                        <select id="cfg-mapsize">
-                            <option value="16">Tiny (16×16)</option>
-                            <option value="32">Small (32×32)</option>
-                            <option value="64">Medium (64×64)</option>
-                            <option value="128" selected>Large (128×128)</option>
-                            <option value="256">Huge (256×256)</option>
-                            <option value="512">Giant (512×512)</option>
-                            <option value="1024">Colossal (1024×1024)</option>
-                        </select>
+                    <div id="mode-line" class="exp" data-mode="arena"></div>
+                    <div class="lobby-setting-row exp" data-mode="arena">
+                        <label for="cfg-arena-wins">Rounds to Win</label>
+                        <select id="cfg-arena-wins"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="5">5</option></select>
+                    </div>
+                    <div class="lobby-setting-row exp" data-mode="arena" title="What everyone gets a round, as so many Norms.">
+                        <label for="cfg-arena-size">Army Size</label>
+                        <select id="cfg-arena-size"><option value="50">50</option><option value="200">200</option><option value="500">500</option><option value="1000">1,000</option><option value="2000">2,000</option><option value="5000" selected>5,000</option><option value="10000">10,000</option><option value="20000">20,000</option><option value="50000">50,000</option></select>
+                    </div>
+                    <div class="lobby-setting-row exp" data-mode="arena" title="The map is made as large as the armies need: this much of its floor is under units.">
+                        <label for="cfg-arena-density">Unit Density</label>
+                        <select id="cfg-arena-density"><option value="5">5%</option><option value="10">10%</option><option value="15">15%</option><option value="20">20%</option><option value="30" selected>30%</option><option value="40">40%</option><option value="50">50%</option></select>
+                    </div>
+                    <div class="lobby-setting-row exp" data-mode="arena" title="The map closes in to a small circle in every fight, on a large map later. Outside it units burn.">
+                        <label for="cfg-arena-zone">Closing Zone</label>
+                        <select id="cfg-arena-zone"><option value="0">Off</option><option value="1">1 min</option><option value="2" selected>2 min</option><option value="3">3 min</option><option value="5">5 min</option><option value="10">10 min</option></select>
+                    </div>
+                    <div data-not-mode="arena" class="lobby-setting-row">
+                        <label for="cfg-mapsize">Map Size</label>
+                        <span class="lobby-pair" title="The map's width × height in tiles">
+                            <select id="cfg-mapsize" aria-label="Map width in tiles">
+                                <option value="16">16</option>
+                                <option value="32">32</option>
+                                <option value="64">64</option>
+                                <option value="128" selected>128</option>
+                                <option value="256">256</option>
+                                <option value="512">512</option>
+                                <option value="1024">1024</option>
+                            </select>
+                            <span aria-hidden="true">×</span>
+                            <select id="cfg-mapheight" aria-label="Map height in tiles">
+                                <option value="0" selected>Square</option>
+                                <option value="16">16</option>
+                                <option value="32">32</option>
+                                <option value="64">64</option>
+                                <option value="128">128</option>
+                                <option value="256">256</option>
+                                <option value="512">512</option>
+                                <option value="1024">1024</option>
+                            </select>
+                        </span>
                     </div>
                     <div class="lobby-setting-row">
-                        <label>Map Type</label>
+                        <label for="cfg-map-type">Map Type</label>
                         <select id="cfg-map-type">
-                            <option value="random">Random</option>
+                            <option value="random">Random Walls</option>
                             <option value="arena">Arena</option>
                             <option value="island">Island</option>
                             <option value="islands" selected>Islands</option>
@@ -86,10 +137,27 @@
                             <option value="circle">Circle Arena</option>
                             <option value="maze">Maze</option>
                             <option value="rivers">Rivers</option>
+                            <optgroup id="cfg-map-type-mine" label="My maps" hidden></optgroup>
                         </select>
                     </div>
                     <div class="lobby-setting-row">
-                        <label>Max Population</label>
+                        <label for="cfg-void-density">Void Density</label>
+                        <select id="cfg-void-density" title="Target percentage of map tiles laid out as void, in the map type's shape. Ground units go around void, flying units over it; nothing is built on it. Mine density counts the tiles left.">
+                            <option value="0">0%</option>
+                            <option value="5">5%</option>
+                            <option value="10">10%</option>
+                            <option value="15">15%</option>
+                            <option value="20">20%</option>
+                            <option value="25">25%</option>
+                            <option value="30">30%</option>
+                            <option value="35">35%</option>
+                            <option value="40" selected>40%</option>
+                            <option value="50">50%</option>
+                            <option value="60">60%</option>
+                        </select>
+                    </div>
+                    <div data-not-mode="arena" class="lobby-setting-row">
+                        <label for="cfg-max-pop">Max Population</label>
                         <!-- Per player, powers of two. The building limit and the memory reserved follow
                              from it, the map and the teams at the match's start (data_static.js memory budget). -->
                         <select id="cfg-max-pop" title="Population per player. The building limit is what the 4 GB memory budget leaves beside it on the map.">
@@ -114,51 +182,39 @@
                         </select>
                     </div>
                     <div class="lobby-setting-row">
-                        <label>Starting Energy</label>
-                        <input id="cfg-starting-energy" type="number" min="0" max="100000000000000000" value="10000" style="width:90px">
-                    </div>
-                    <div class="lobby-setting-row">
-                        <label>Starting ★</label>
-                        <input id="cfg-starting-astar" type="number" min="0" max="100000000000000000" value="10000" style="width:90px">
-                    </div>
-                    <div class="lobby-setting-row compact">
-                        <label>Max Level</label>
-                        <input id="cfg-max-thing-level" type="number" min="1" max="100" step="1" value="20" style="width:72px">
-                    </div>
-                    <div class="lobby-setting-row">
                         <label for="cfg-full-vis">Map Visibility</label>
                         <select id="cfg-full-vis"><option value="full">Full visibility</option><option value="team">Team</option><option value="history" selected>Team + history</option></select>
                     </div>
-                    <div class="lobby-setting-row compact" style="gap:6px;justify-content:flex-start;">
-                        <button id="btn-open-optimization" type="button" style="font-size:11px;padding:4px 8px">Optimization</button>
-                        <button id="btn-open-config" type="button" style="font-size:11px;padding:4px 8px">Config</button>
+                    <div data-not-mode="arena" class="lobby-setting-row exp" title="Where a building may go. In sight: anywhere you see. Connected: beside a finished building of yours. Clouds: connected, but clouds anywhere in sight.">
+                        <label for="cfg-build-mode">Build Mode</label>
+                        <select id="cfg-build-mode"><option value="visible" selected>In sight</option><option value="connected">Connected</option><option value="clouds">Connected + clouds</option></select>
                     </div>
-                    <div class="lobby-setting-row compact" style="gap:6px;justify-content:flex-start;flex-wrap:wrap;">
-                        <button id="btn-export-settings" type="button" style="font-size:11px;padding:4px 8px">Export Settings</button>
-                        <button id="btn-import-settings" type="button" style="font-size:11px;padding:4px 8px">Import Settings</button>
-                        <input id="input-import-settings" type="file" accept="application/json,application/gzip,application/x-gzip,.json,.gz" tabindex="-1" aria-hidden="true" style="position:absolute;left:-9999px;top:auto;width:1px;height:1px;opacity:0;pointer-events:none;">
+                    <div class="lobby-setting-row exp"><label for="cfg-how-units">Units</label><button id="btn-choose-units" class="lobby-choose" type="button">Choose</button></div>
+                    <div data-not-mode="arena" class="lobby-setting-row exp"><label for="cfg-how-turrets">Turrets</label><button id="btn-choose-turrets" class="lobby-choose" type="button">Choose</button></div>
+                    <div data-not-mode="arena" class="lobby-setting-row exp"><label for="cfg-how-other">Economy</label><button id="btn-choose-other" class="lobby-choose" type="button">Choose</button></div>
+                    <div id="vote-seconds-row" class="lobby-setting-row"><label for="cfg-vote-seconds" class="exp-label">Seconds a Turn</label><input id="cfg-vote-seconds" type="number" min="5" max="120" step="1" value="20"></div>
+                    <div class="lobby-setting-row lobby-btns">
+                        <button id="btn-open-map-editor" class="exp" type="button" title="Draw a map of your own; it is then one of the map types">Map Editor</button>
+                        <button id="btn-open-optimization" type="button">Optimization</button>
+                        <button id="btn-open-config" type="button">Config</button>
                     </div>
                 </div>
 
                 <div class="lobby-column" data-lobby-column="2">
                     <div class="lobby-column-title">Resources & Research</div>
-                    <div class="lobby-setting-row compact">
-                        <label for="cfg-void-density">Void Density</label>
-                        <select id="cfg-void-density" style="width:72px" title="Target percentage of map tiles laid out as void, in the map type's shape. Ground units go around void, flying units over it; nothing is built on it. Mine density counts the tiles left.">
-                            <option value="0">0%</option>
-                            <option value="5">5%</option>
-                            <option value="10">10%</option>
-                            <option value="15">15%</option>
-                            <option value="20">20%</option>
-                            <option value="25">25%</option>
-                            <option value="30">30%</option>
-                            <option value="35">35%</option>
-                            <option value="40" selected>40%</option>
-                            <option value="50">50%</option>
-                            <option value="60">60%</option>
-                        </select>
+                    <div class="lobby-setting-row exp" data-mode="arena" title="Buy: everyone buys their own. Else all get the same.">
+                        <label for="cfg-arena-army">Army</label>
+                        <select id="cfg-arena-army"><option value="buy" selected>Buy</option><option value="same">Random unit</option><option value="mix">Random mix</option></select>
                     </div>
-                    <div class="lobby-setting-row compact">
+                    <div class="lobby-setting-row exp" data-mode="arena" title="Every unit is of this level.">
+                        <label for="cfg-unit-level">Unit Level</label>
+                        <select id="cfg-unit-level"></select>
+                    </div>
+                    <div class="lobby-setting-row exp" data-mode="arena" title="Every unit's attack, cooldown and speed. Random: other levels every round, the same for everyone. What a unit costs follows from it.">
+                        <label for="cfg-arena-research">Research</label>
+                        <select id="cfg-arena-research"><option value="0">None</option><option value="1">Random to R1</option><option value="2">Random to R2</option><option value="3" selected>Random to R3</option><option value="5">Random to R5</option><option value="10">Random to R10</option><option value="set">As set</option></select>
+                    </div>
+                    <div data-not-mode="arena" class="lobby-setting-row compact">
                         <label for="cfg-mine-density">Mine Density</label>
                         <select id="cfg-mine-density" style="width:72px" title="Target percentage of the map's tiles left after void used by mines, shared between energy and ★. Terrain, spawn clearances and match capacity can reduce coverage.">
                             <option value="0">0%</option>
@@ -183,7 +239,7 @@
                             <option value="95">95%</option>
                         </select>
                     </div>
-                    <div class="lobby-setting-row resource-abundance-row">
+                    <div data-not-mode="arena" class="lobby-setting-row resource-abundance-row">
                         <label for="cfg-gold-abundance">&#9889; per Mine</label>
                         <select id="cfg-gold-abundance" class="resource-abundance-select">
                             <option value="0">0</option>
@@ -226,7 +282,7 @@
                             <option value="custom" hidden>Custom</option>
                         </select>
                     </div>
-                    <div class="lobby-setting-row resource-abundance-row">
+                    <div data-not-mode="arena" class="lobby-setting-row resource-abundance-row">
                         <label for="cfg-astar-abundance">★ per Mine</label>
                         <select id="cfg-astar-abundance" class="resource-abundance-select">
                             <option value="0">0</option>
@@ -269,6 +325,18 @@
                             <option value="custom" hidden>Custom</option>
                         </select>
                     </div>
+                    <div data-not-mode="arena" class="lobby-setting-row">
+                        <label for="cfg-starting-energy">Starting &#9889;</label>
+                        <input id="cfg-starting-energy" type="number" min="0" max="100000000000000000" value="10000" title="Energy every player starts with">
+                    </div>
+                    <div data-not-mode="arena" class="lobby-setting-row">
+                        <label for="cfg-starting-astar">Starting ★</label>
+                        <input id="cfg-starting-astar" type="number" min="0" max="100000000000000000" value="10000" title="★ every player starts with">
+                    </div>
+                    <div id="starting-things-row" class="lobby-setting-row">
+                        <label id="starting-things-label" for="btn-open-starting-resources">Starting Units &amp; Research</label>
+                        <button id="btn-open-starting-resources" class="lobby-wide-btn" type="button" title="Units, buildings and research levels every player starts with">None</button>
+                    </div>
                     <div hidden>
                         <input id="cfg-gold-count" type="number" min="0" value="180">
                         <input id="cfg-gold-min" type="number" min="0" value="8000">
@@ -281,17 +349,17 @@
                         <label for="cfg-shrines" title="&#128128; is damage taken: the energy your units and buildings lose to damage goes to your shrine and drains passively into &#9889; and &#9733; (multiplier and drain rate are researched). Off: the shrine still counts damage taken, but nothing drains from it.">&#128128; Shrines</label>
                         <input id="cfg-shrines" type="checkbox" checked title="&#128128; is damage taken: the energy your units and buildings lose to damage goes to your shrine and drains passively into &#9889; and &#9733; (multiplier and drain rate are researched). Off: the shrine still counts damage taken, but nothing drains from it.">
                     </div>
-                    <div class="lobby-setting-row compact">
+                    <div data-not-mode="arena" class="lobby-setting-row compact">
                         <label for="cfg-manual-stacking" title="On: the build level slider above the shop orders a structure with that level's stacks (building on one stacks it up to them). Off: every build is L1 and structures grow only by their groups (adjacency, areas) and upgrades.">Manual Stacking</label>
                         <input id="cfg-manual-stacking" type="checkbox" title="On: the build level slider above the shop orders a structure with that level's stacks (building on one stacks it up to them). Off: every build is L1 and structures grow only by their groups (adjacency, areas) and upgrades.">
                     </div>
-                    <div class="lobby-setting-row compact">
-                        <label>Max Research Level</label>
-                        <input id="cfg-max-research-level" type="number" min="1" max="100" step="1" value="10" style="width:72px">
+                    <div class="lobby-setting-row">
+                        <label for="cfg-max-thing-level">Max Level <small>1–63</small></label>
+                        <input id="cfg-max-thing-level" type="number" min="1" max="63" step="1" value="20" title="The highest level of units and buildings">
                     </div>
-                    <div class="lobby-setting-row compact">
-                        <label>Starting Resources</label>
-                        <button id="btn-open-starting-resources" type="button" style="font-size:11px;padding:3px 8px;">Open</button>
+                    <div class="lobby-setting-row">
+                        <label for="cfg-max-research-level">Max Research Level <small id="cfg-max-research-range">1–91</small></label>
+                        <input id="cfg-max-research-level" type="number" min="1" max="100" step="1" value="10">
                     </div>
                 </div>
             </div>
@@ -313,6 +381,7 @@
                 </div>
             </div>
             <div id="lobby-players" style="margin-top:10px;display:flex;flex-direction:column;gap:6px"></div>
+            <div id="lobby-rules" hidden></div>
             <div id="invite-msg" style="display:none;color:#4f4;font-size:12px;margin-top:8px">Link copied!</div>
         </div>
     </div>
@@ -395,14 +464,33 @@
         </div>
     </div>
 
+    <dialog id="choose-popup" class="menu-dialog" aria-labelledby="choose-title">
+        <div class="help-title-row"><h3 id="choose-title">Units</h3><button id="btn-choose-close" type="button">Close</button></div>
+        <div id="choose-things" class="bans-grid"></div>
+    </dialog>
+    <dialog id="shop-popup" class="menu-dialog" aria-labelledby="shop-title">
+        <div class="shop-top"><h3 id="shop-title">Buy an army</h3><span id="shop-teams"></span><b id="shop-money" class="shop-money" title="Energy. What you do not spend you start the fight with."></b><b id="shop-clock" class="draft-clock"></b></div>
+        <div id="shop-units"></div>
+        <div class="bans-foot"><span></span><button id="btn-shop-leave" type="button">Leave</button><button id="btn-shop-random" type="button" title="A random army for all of it">Random</button><button id="btn-shop-ready" type="button" aria-pressed="false">Ready</button></div>
+    </dialog>
+    <dialog id="map-editor" aria-labelledby="med-title"></dialog>
+
+    <dialog id="draft-popup" class="menu-dialog" aria-labelledby="draft-title">
+        <div class="help-title-row"><h3 id="draft-title">Bans</h3><b id="draft-clock" class="draft-clock"></b></div>
+        <div id="draft-turns"></div>
+        <div id="draft-text" class="help-mode" role="status"></div>
+        <div id="draft-things" class="bans-grid"></div>
+        <div class="bans-foot"><span></span><button id="btn-draft-leave" type="button">Leave</button><button id="btn-draft-take" type="button" disabled>Ban …</button></div>
+    </dialog>
+
     <div id="starting-resources-popup" class="hidden" role="dialog" aria-modal="true" aria-labelledby="starting-resources-title">
         <div id="starting-resources-popup-card">
             <div class="help-title-row">
-                <h3 id="starting-resources-title" style="color:#8dc6ff; font-size:18px; margin:0">Starting Resources</h3>
+                <h3 id="starting-resources-title" style="color:#8dc6ff; font-size:18px; margin:0">Starting Units &amp; Research</h3>
                 <button id="btn-starting-resources-close"
                     style="background:#252525; border:1px solid #555; color:#ddd; cursor:pointer; font-size:12px; padding:4px 8px; border-radius:4px;">Close</button>
             </div>
-            <div class="help-mode">Set starting research levels and per-level spawn counts for each thing.</div>
+            <div class="help-mode">What every player starts with: research levels, and how many of each unit and building per level.</div>
             <div id="starting-resources-content"></div>
         </div>
     </div>
@@ -440,6 +528,7 @@
                 <h3 id="config-title" style="color:#8dc6ff; font-size:18px; margin:0">Runtime Config Editor</h3>
                 <div style="display:flex;align-items:center;gap:8px">
                     <button id="btn-config-apply" style="background:#1b2a35; border:1px solid #4a89c7; color:#d8ecff; cursor:pointer; font-size:12px; padding:4px 8px; border-radius:4px;">Apply</button>
+                    <button id="btn-config-discard" hidden title="Back to the settings as they are, without the changes typed here" style="background:#252525; border:1px solid #555; color:#ddd; cursor:pointer; font-size:12px; padding:4px 8px; border-radius:4px;">Discard edit</button>
                     <button id="btn-config-reset" style="background:#2c2620; border:1px solid #7a6650; color:#ffe0c7; cursor:pointer; font-size:12px; padding:4px 8px; border-radius:4px;">Reset to Defaults</button>
                     <button id="btn-config-close" style="background:#252525; border:1px solid #555; color:#ddd; cursor:pointer; font-size:12px; padding:4px 8px; border-radius:4px;">Close</button>
                 </div>
@@ -471,7 +560,7 @@
                 </div>
                 <div class="lobby-setting-row" style="margin:0;">
                     <label for="cfg-astar-iter-budget-per-player">A* Iter Budget / Player / Tick</label>
-                    <input id="cfg-astar-iter-budget-per-player" type="number" min="256" max="10000000" value="100000" style="width:90px" title="Internal A* node-expansion budget available to each player every tick">
+                    <input id="cfg-astar-iter-budget-per-player" type="number" min="256" max="500000" value="100000" style="width:90px" title="Internal A* node-expansion budget available to each player every tick">
                 </div>
                 <div class="lobby-setting-row" style="margin:0;">
                     <label for="cfg-worker-ai-tick-delay">Worker AI Tick Delay</label>
@@ -515,6 +604,14 @@
                             <td>Add/remove clicked unit or building from current selection</td>
                         </tr>
                         <tr>
+                            <td><span class="kbd">Shift</span> or <span class="kbd">Ctrl</span> + drag</td>
+                            <td>Add what is in the box to the selection</td>
+                        </tr>
+                        <tr>
+                            <td><span class="kbd">Shift</span> or <span class="kbd">Ctrl</span> + a select button</td>
+                            <td>Add all of them to the selection, or take them out of it: right click on a bottom bar tile; All and Idle in the right panel</td>
+                        </tr>
+                        <tr>
                             <td><span class="kbd">Ctrl</span> / <span class="kbd">Cmd</span> + <span class="kbd">Left Click</span></td>
                             <td>Toggle selection for all visible units/buildings of the clicked type (select all of type)</td>
                         </tr>
@@ -528,7 +625,7 @@
                         </tr>
                         <tr>
                             <td><span class="kbd">Z</span></td>
-                            <td>Attack-move: the next right click sends the selected units there, attacking what they meet (<span class="kbd">Esc</span> cancels)</td>
+                            <td>Attack-move: the next right click sends the selected units there, attacking what they meet; <span class="kbd">Shift</span> or <span class="kbd">Ctrl</span> adds more points to it (<span class="kbd">Esc</span> cancels)</td>
                         </tr>
                         <tr>
                             <td><span class="kbd">X</span></td>
@@ -576,11 +673,11 @@
                         </tr>
                         <tr>
                             <td><span class="kbd">1..9</span></td>
-                            <td>Select control group</td>
+                            <td>Select control group; pressed twice: the camera goes to it</td>
                         </tr>
                         <tr>
-                            <td><span class="kbd">Shift</span> + <span class="kbd">1..9</span></td>
-                            <td>Assign selected units to control group</td>
+                            <td><span class="kbd">Shift</span> or <span class="kbd">Ctrl</span> + <span class="kbd">1..9</span></td>
+                            <td>Save the selection as that control group (also with a click on its button)</td>
                         </tr>
                         <tr>
                             <td><span class="kbd">Esc</span> / <span class="kbd">§</span></td>
@@ -588,11 +685,19 @@
                         </tr>
                         <tr>
                             <td><span class="kbd">R/T/Y/U/I/O/P</span></td>
-                            <td>Open popup control group (if assigned)</td>
+                            <td>Open popup control group (if assigned); again: close it</td>
                         </tr>
                         <tr>
-                            <td><span class="kbd">Shift</span> + <span class="kbd">R/T/Y/U/I/O/P</span></td>
-                            <td>Assign current selected subgroups to popup control group</td>
+                            <td><span class="kbd">Shift</span> or <span class="kbd">Ctrl</span> + <span class="kbd">R/T/Y/U/I/O/P</span></td>
+                            <td>Save the selected subgroups as that popup control group (<span class="kbd">Ctrl</span> + <span class="kbd">T</span> only in fullscreen: the browser opens a tab with it)</td>
+                        </tr>
+                        <tr>
+                            <td><span class="kbd">F2</span></td>
+                            <td>Edit the layout: drag the panel edges, the bottom bar's tiles and the research menus' tiles (locked otherwise). <span class="kbd">F2</span> or <span class="kbd">Esc</span> ends it</td>
+                        </tr>
+                        <tr>
+                            <td><span class="kbd">Ctrl</span> + <span class="kbd">Shift</span> + <span class="kbd">R</span></td>
+                            <td>Reload the page (during a match <span class="kbd">Ctrl</span> + <span class="kbd">R</span> saves group R and <span class="kbd">F5</span> does nothing)</td>
                         </tr>
                         <tr>
                             <td><span class="kbd">Touch</span></td>
@@ -604,7 +709,7 @@
                         </tr>
                         <tr>
                             <td><span class="kbd">Left Click</span> / Drag on a slider</td>
-                            <td>Set the slider's value</td>
+                            <td>Set the slider's value. While it is dragged, <span class="kbd">Esc</span> or <span class="kbd">Right Click</span> puts it back</td>
                         </tr>
                         <tr>
                             <td><span class="kbd">Right Click</span> on a slider</td>
@@ -633,6 +738,15 @@
                     <div class="settings-row">
                         <label for="setting-mobile-ui">Touch controls</label>
                         <select id="setting-mobile-ui" style="width:196px" title="The phone and tablet layout: full-screen game, buttons under the thumbs"><option value="auto">Auto (touch screens)</option><option value="on">On</option><option value="off">Off</option></select>
+                    </div>
+                    <div class="settings-row" id="settings-row-cursor">
+                        <label for="setting-cursor">Mouse cursor</label>
+                        <select id="setting-cursor" style="width:196px" title="A larger arrow, easier to find in a big battle"><option value="0" selected>System</option><option value="32">Large</option><option value="48">Larger</option><option value="64">Largest</option></select>
+                    </div>
+                    <div class="settings-row" id="settings-row-layout">
+                        <label for="btn-edit-layout">Layout: panel sizes and tile places</label>
+                        <button id="btn-edit-layout" title="Unlocks the panel edges and the tiles of the bottom bar and the research menus to drag (F2)"
+                            style="background:transparent; border:1px solid #4a5a6a; color:#b7d8ff; cursor:pointer; font-size:11px; padding:2px 6px; border-radius:3px;">Edit layout</button>
                     </div>
                     <div class="settings-row">
                         <label for="btn-show-statsmap">Precomputed Stats Map</label>
@@ -942,37 +1056,43 @@
     <script src="./src/utils/utils_file_io.js?v=20261025-st1"></script>
     <script src="./src/audio_visual/menu_actions.js?v=20261025-st1"></script>
     <script src="./src/utils/utils_net_quality.js?v=20261222-touch2"></script>
-    <script src="./src/utils/utils_networking.js?v=20261222-polish2"></script>
-    <script src="./src/utils/utils_snapshot.js?v=20261219-clouds"></script>
-    <script src="./src/utils/utils_snapblock.js?v=20261119-ub1"></script>
+    <script src="./src/utils/utils_networking.js?v=20261223-arena1"></script>
+    <script src="./src/utils/utils_snapshot.js?v=20261223-arena1"></script>
+    <script src="./src/utils/utils_snapblock.js?v=20261223-arena1"></script>
     <script src="./src/utils/utils_resync.js?v=20261120-ck1"></script>
     <script src="./src/utils/utils_checkpoint.js?v=20261120-ck1"></script>
     <script src="./src/utils/utils_host_migration.js?v=20261025-st1"></script>
-    <script src="./src/utils/utils_storage.js?v=20261204-br"></script>
+    <script src="./src/utils/utils_storage.js?v=20261223-polish5"></script>
 
-    <script src="./src/data/data_static.js?v=20261222-polish1"></script>
-    <script src="./src/data/data_dynamic.js?v=20261222-polish1"></script>
+    <script src="./src/data/data_static.js?v=20261223-arena1"></script>
+    <script src="./src/data/data_dynamic.js?v=20261223-arena1"></script>
     <script src="./src/data/data_state.js?v=20261219-clouds"></script>
 
-    <script src="./src/audio_visual/visibility_history.js?v=20261218-newgame"></script>
+    <script src="./src/audio_visual/visibility_history.js?v=20261223-arena1"></script>
     <script src="./src/audio_visual/range_overlay.js?v=20261218-newgame"></script>
     <script src="./src/audio_visual/selection_overlay.js?v=20261218-newgame"></script>
     <script src="./src/audio_visual/postprocess3d.js?v=20261218-newgame"></script>
     <script src="./src/audio_visual/renderer3d.js?v=20261218-void1"></script>
-    <script src="./src/audio_visual/renderer2d.js?v=20261218-void1"></script>
+    <script src="./src/audio_visual/renderer2d.js?v=20261223-arena1"></script>
     <script src="./src/audio_visual/side_visualizations.js?v=20261025-st1"></script>
     <script src="./src/audio_visual/effects3d.js?v=20261218-newgame"></script>
-    <script src="./src/audio_visual/renderer.js?v=20261218-void1"></script>
-    <script src="./src/audio_visual/audio.js?v=20261222-polish1"></script>
+    <script src="./src/audio_visual/renderer.js?v=20261223-arena1"></script>
+    <script src="./src/audio_visual/audio.js?v=20261222-polish4"></script>
     <script src="./src/audio_visual/jukebox.js?v=20261213-music4"></script>
-    <script src="./src/audio_visual/page_guards.js?v=20261025-st1"></script>
+    <script src="./src/audio_visual/page_guards.js?v=20261222-polish4"></script>
     <script src="./src/audio_visual/hover_text.js?v=20261025-st1"></script>
-    <script src="./src/audio_visual/count_bars.js?v=20261222-polish2"></script>
-    <script src="./src/audio_visual/hud.js?v=20261222-polish2"></script>
+    <script src="./src/audio_visual/count_bars.js?v=20261222-polish3"></script>
+    <script src="./src/audio_visual/menu_setup.js?v=20261223-arena1"></script>
+    <script src="./src/audio_visual/match_draft.js?v=20261223-arena1"></script>
+    <script src="./src/audio_visual/mode_view.js?v=20261223-arena1"></script>
+    <script src="./src/audio_visual/arena_shop.js?v=20261223-arena1"></script>
+    <script src="./src/audio_visual/map_editor.js?v=20261223-arena1"></script>
+    <script src="./src/audio_visual/layout_edit.js?v=20261223-polish5"></script>
+    <script src="./src/audio_visual/hud.js?v=20261223-arena1"></script>
     <script src="./src/audio_visual/info_pack_fields.js?v=20261204-ui"></script>
-    <script src="./src/audio_visual/info_panel_static.js?v=20261222-polish1"></script>
-    <script src="./src/audio_visual/info_research_static.js?v=20261222-polish1"></script>
-    <script src="./src/audio_visual/bottom_bar.js?v=20261222-polish2"></script>
+    <script src="./src/audio_visual/info_panel_static.js?v=20261223-polish5"></script>
+    <script src="./src/audio_visual/info_research_static.js?v=20261222-polish3"></script>
+    <script src="./src/audio_visual/bottom_bar.js?v=20261223-arena1"></script>
     <script>
         // The touch interface (src/audio_visual/mobile_ui.js, style/mobile_ui.css): fetched and run only where it is
         // wanted, on phones and tablets or with Settings > Touch controls on (?mobile=1 / ?mobile=0). A PC has only this.
@@ -992,7 +1112,7 @@
                 if (this.loaded) { if (typeof mobileUiApply === 'function') mobileUiApply(); return; }
                 if (!this.wanted()) return;
                 this.loaded = true;
-                const v = '?v=20261222-touch7', done = el => new Promise(r => { el.onload = el.onerror = r; document.head.appendChild(el); });
+                const v = '?v=20261223-arena1', done = el => new Promise(r => { el.onload = el.onerror = r; document.head.appendChild(el); });
                 const css = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: './style/mobile_ui.css' + v });
                 const js = Object.assign(document.createElement('script'), { src: './src/audio_visual/mobile_ui.js' + v });
                 const page = document.readyState === 'complete' ? null : new Promise(r => addEventListener('load', r, { once: true }));
@@ -1011,31 +1131,35 @@
     </script>
 
     <script src="./src/game/chunk.js?v=20261204-ui"></script>
-    <script src="./src/game/map.js?v=20261213-ow"></script>
+    <script src="./src/game/custom_map.js?v=20261223-arena1"></script>
+    <script src="./src/game/match_bans.js?v=20261223-arena1"></script>
+    <script src="./src/game/match_modes.js?v=20261223-arena1"></script>
+    <script src="./src/game/match_arena.js?v=20261223-arena1"></script>
+    <script src="./src/game/map.js?v=20261223-arena1"></script>
     <script src="./src/game/pathfinding.js?v=20261219-clouds"></script>
     <script src="./src/game/flownav.js?v=20261219-clouds"></script>
-    <script src="./src/game/player.js?v=20261214-music"></script>
+    <script src="./src/game/player.js?v=20261223-arena1"></script>
 
     <script src="./src/things/barrack.js?v=20261214-music"></script>
-    <script src="./src/things/unit.js?v=20261219-clouds"></script>
-    <script src="./src/things/worker.js?v=20261214-music"></script>
+    <script src="./src/things/unit.js?v=20261223-arena1"></script>
+    <script src="./src/things/worker.js?v=20261223-arena1"></script>
     <script src="./src/things/particle.js?v=20261123-a"></script>
     <script src="./src/things/projectile.js?v=20261214-music"></script>
-    <script src="./src/things/things_utils.js?v=20261222-touch"></script>
+    <script src="./src/things/things_utils.js?v=20261223-arena1"></script>
     <script src="./src/things/tower.js?v=20261214-music"></script>
 
-    <script src="./src/main.js?v=20261222-polish2"></script>
-    <script src="./src/utils/utils_solo_snapshot.js?v=20261218-newgame"></script>
+    <script src="./src/main.js?v=20261223-arena1"></script>
+    <script src="./src/utils/utils_solo_snapshot.js?v=20261223-arena1"></script>
 
     <script src="./src/sim/sim_frame.js?v=20261218-newgame"></script>
-    <script src="./src/sim/sim_frame_world.js?v=20261218-newgame"></script>
-    <script src="./src/sim/sim_presentation.js?v=20261219-clouds"></script>
+    <script src="./src/sim/sim_frame_world.js?v=20261223-arena1"></script>
+    <script src="./src/sim/sim_presentation.js?v=20261223-arena1"></script>
     <script src="./src/sim/sim_shadow.js?v=20261219-clouds"></script>
     <script src="./src/sim/sim_rebase_bin.js?v=20261025-st1"></script>
     <script src="./src/sim/sim_rebase.js?v=20261025-st1"></script>
     <script src="./src/sim/sim_client.js?v=20261219-clouds"></script>
 
-    <script src="./src/bootstrap.js?v=20261204-br"></script>
+    <script src="./src/bootstrap.js?v=20261222-polish3"></script>
     <script src="./src/debug/load_metrics.js?v=20261025-st1"></script>
 </body>
 

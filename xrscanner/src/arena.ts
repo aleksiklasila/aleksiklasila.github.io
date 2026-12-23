@@ -3,7 +3,11 @@ import type {Motion} from './derby.ts'
 
 export type Racer={id:number,position:Vector3,motion?:Motion,yaw?:number}
 
-const patience=25
+// How much faster a ride goes on the way back to its base.
+export const hurry=1.6
+const patience=20
+// Down for half of it, and safe for all of it.
+const knocked=2.6
 // Only the host resolves attacks. Player numbers are transport seats, so
 // simultaneous claims have the same outcome on every phone.
 export class Arena {
@@ -29,10 +33,14 @@ export class Arena {
   worth=1
   // Seats that bots fill, alone or in a room.
   bots=0
-  name(id:number){return this.practice?id?'Bot '+id:'You':(this.bots&(1<<id)?'Bot ':'P')+(id+1)}
+  name(id:number){return this.practice?id?'Bot '+id:'You':(this.bots&(1<<id)?'Bot ':'P')+(this.faces[id]+1)}
+  // Who sits in each seat, see Multiplayer.
+  faces=[0,1,2,3]
   teams=false
   // Asked before a hit counts. Takes the hit instead if there is a shield.
   guard:(id:number)=>boolean=()=>false
+  // Who knocked whom down.
+  felled:(by:number,id:number)=>void=()=>{}
   // Who rams at full strength and shoots twice as fast.
   strong:(id:number)=>boolean=()=>false
   private until=[0,0,0,0]
@@ -69,7 +77,7 @@ export class Arena {
   }
   private fall(id:number){
     this.down|=1<<id
-    this.until[id]=this.now+3
+    this.until[id]=this.now+knocked
     if(!this.home(id))return
     this.out|=1<<id
     this.since[id]=this.now
@@ -91,6 +99,7 @@ export class Arena {
   hit(attacker:number,victim:number,deathmatch:boolean){
     if(attacker===victim || this.allies(attacker,victim) || this.stunned(attacker) || this.stunned(victim) || this.blind&(1<<victim) || this.until[victim]>this.now || this.save(victim))return false
     this.fall(victim)
+    this.felled(attacker,victim)
     if(deathmatch)this.scores[attacker]+=this.worth
     return true
   }
@@ -114,15 +123,15 @@ export class Arena {
         this.away&=~(1<<p.id)
         this.until[p.id]=Math.max(this.until[p.id],now+1)
       }
-      // Recover control halfway through the three-second protection period.
-      if(this.until[p.id]>now+1.5)this.down|=1<<p.id
+      // Recover control halfway through the protection period.
+      if(this.until[p.id]>now+knocked/2)this.down|=1<<p.id
       if(!(this.out&(1<<p.id)) || this.stunned(p.id) && !this.walking(p.id) || this.away&(1<<p.id))continue
       const h=this.home(p.id),gone=now-this.since[p.id]
       // Not everybody can get everywhere. After a long walk it's enough.
-      if(gone<3 || h && gone<patience && (Math.abs(h.y-p.position.y)>.3 || Math.hypot(h.x-p.position.x,h.z-p.position.z)>.24))continue
+      if(gone<knocked*.75 || h && gone<patience && (Math.abs(h.y-p.position.y)>.3 || Math.hypot(h.x-p.position.x,h.z-p.position.z)>.24))continue
       this.out&=~(1<<p.id)
       this.back|=1<<p.id
-      this.until[p.id]=Math.max(this.until[p.id],now+1.5)
+      this.until[p.id]=Math.max(this.until[p.id],now+knocked/2)
     }
     if(!derby)return
     for(const a of players)for(const b of players){

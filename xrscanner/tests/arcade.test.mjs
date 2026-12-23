@@ -150,7 +150,7 @@ test('a turret guards by itself and obeys whoever stands on it',()=>{
   // The guest takes it over and turns it on the host.
   guest.position.set(0,.15,-.3)
   host.set(0,0,1)
-  for(let i=0;i<20;i++){r.act('fire',guest.position,Math.PI,1);run(50)}
+  for(let i=0;i<60;i++){r.act('fire',guest.position,Math.PI,1);run(50)}
   assert.ok(r.arena.scores[1]>before)
   run(20000)
   assert.ok(!t.visible)
@@ -191,7 +191,9 @@ test('stunts count turns from the pose, multiply different tricks and punish a c
   assert.ok(dared.dared && dared.points>=15)
   assert.notEqual(r.stunts.dare,2)
   // On the spot a trick is worth half and doesn't raise the streak.
-  p.x+=.9
+  const ramps=r.stunts.kickers.filter(k=>k.ramp.visible).map(k=>k.ramp.position),away=q=>Math.min(...ramps.map(o=>Math.hypot(o.x-q.x,o.z-q.z)))
+  const spots=[-1.2,-.6,0,.6,1.2].flatMap(x=>[-1.2,-.6,0,.6,1.2].map(z=>new Vector3(x,spot.y,z)))
+  p.copy(spots.sort((a,b)=>away(b)-away(a))[0])
   tick(still())
   r.stunts.dare=dares.length-1
   const streak=r.stunts.combo[0]
@@ -253,6 +255,32 @@ test('towers go where the phone points, cost bricks, upgrade and see farther fro
   assert.ok(s.towers[1].every(o=>!o.visible),'not enough bricks')
 })
 
+test('a tower at the top level can be powered up for a while, also after another phone took over',()=>{
+  const {r,map,run}=siege(),s=r.siege,c=s.core.position
+  s.build(0,new Vector3(c.x+.4,0,c.z+.1),map,.02)
+  const t=s.towers[0].find(o=>o.visible)
+  s.money=900
+  for(const kind of ['upgrade','upgrade','charge','full']){
+    assert.equal(s.offer(0,t.position,map,.02).kind,kind)
+    s.build(0,t.position,map,.02)
+  }
+  assert.equal(t.userData.variant,3)
+  const guest=new Round()
+  guest.start('siege','robot',240)
+  guest.present(Int16Array.from(r.snapshot(false,false)))
+  assert.equal(guest.siege.towers[0].find(o=>o.visible).userData.variant,3)
+  run(16000)
+  assert.equal(t.userData.variant,2)
+  t.userData.variant=3
+  run(9000)
+  assert.equal(t.userData.variant,2)
+  // The last one of a kind goes up: on to the next kind.
+  for(const o of s.towers[0]){if(!o.visible)o.position.set(9,0,9);o.visible=true}
+  s.pick[0]=2
+  s.cycle(0)
+  assert.equal(s.pick[0],1)
+})
+
 test('a defended crystal outlasts an open one, and guests see the same siege',()=>{
   const play=build=>{
     const {r,map,run}=siege(),s=r.siege
@@ -303,7 +331,9 @@ test('snapshots of the busiest rounds fit into a packet and reproduce every piec
       assert.deepEqual(g.arsenal.pick,r.arsenal.pick)
       assert.equal(g.siege.money,r.siege.money)
       g.siege.creeps.forEach((o,i)=>assert.ok(!o.visible || o.userData.variant===r.siege.creeps[i].userData.variant))
-      assert.deepEqual(g.solids().map(o=>o.h),r.solids().map(o=>o.h))
+      // Times are rounded on the way, so the walls of a castle may stand a few
+      // milliseconds earlier for one of them.
+      if(mode!=='hill' || Math.abs(r.elapsed-r.hill.rose-1.4)>2)assert.deepEqual(g.solids().map(o=>o.h),r.solids().map(o=>o.h))
     }
   }
   assert.ok(most>header)
@@ -467,37 +497,6 @@ test('three shells wreck a tank, fewer from behind, and bricks take the hit inst
   assert.ok(r.arsenal.islands.filter(o=>o.visible).length<wall)
 })
 
-test('lava spares whoever stands high enough, rises with the waves and needs furniture for more',()=>{
-  const run=(boxes,follow)=>{
-    const r=new Round(),map=room(boxes),p=new Vector3(),s=new Solids(),crests=[]
-    map.solids=s
-    r.start('lava','robot',60)
-    for(let t=0;t<150000 && !r.finished;t+=40){
-      s.set(r.solids())
-      p.y=0
-      if(follow && r.lava.placed)p.y=r.lava.danger || r.lava.phase==='fall'?r.lava.base+r.lava.crest+.02:0
-      r.update(t,p,new Vector3(p.x,0,p.z),map,.02,still())
-      if(r.lava.wave>crests.length)crests.push([r.lava.crest,r.arsenal.islands.filter(o=>o.visible).length])
-      if(t%4000===0){
-        const d=Int16Array.from(r.snapshot(false,false)),g=new Round()
-        assert.ok(validRound(d))
-        g.start('lava','robot',60)
-        g.present(d)
-        assert.ok(Math.abs(g.lava.level-r.lava.level)<.01 && g.lava.phase===r.lava.phase)
-        assert.equal(g.lava.burns({x:0,y:-.05,z:0}),r.lava.burns({x:0,y:-.05,z:0}))
-      }
-    }
-    return {r,crests}
-  }
-  const idle=run([],false)
-  assert.ok(idle.r.finished && idle.r.lava.wave<=2)
-  const flat=run([],true),rich=run([[-1.4,-1.4,-.4,-.5,.45]],true)
-  assert.ok(!flat.r.finished && flat.r.health===3 && flat.r.points>=5*(flat.r.lava.wave-1))
-  assert.ok(flat.crests.every(([h,n])=>h<=.131 && n*.05>=h),'always something to stand on')
-  assert.ok(Math.max(...rich.crests.map(c=>c[0]))>.2)
-  console.log('waves in 150 s:',flat.r.lava.wave,'points',flat.r.points,rich.r.points)
-})
-
 test('bots race, shoot and paint against an idle player',()=>{
   const out={}
   for(const mode of ['tron','tanks','paint']){
@@ -578,4 +577,34 @@ test('a time trial brings drifting rings, and rushes that ask the same of everyo
   const [slow,none]=run(.6),[fast,done]=run(1.45)
   assert.ok(slow>0 && none===0,slow+' '+none)
   assert.ok(fast>0 && done>=fast/2,fast+' '+done)
+})
+
+test('ramps stand where there is room for a run-up, with gold along the way that keeps a streak alive',()=>{
+  let short=0
+  for(let n=0;n<12;n++){
+    const r=new Round(),map=room(),p=new Vector3(),run=(from,to)=>{for(let t=from;t<=to;t+=40)r.update(t,p,p,map,.02,still())}
+    r.start('stunt','crawler',120)
+    run(0,1500)
+    const y=r.stunts,k=y.kickers.find(k=>k.ramp.visible)
+    assert.ok(k)
+    if(k.back<.9)short++
+    const i=y.kickers.indexOf(k),line=y.bricks.slice(3*i,3*i+3).filter(o=>o.visible)
+    assert.ok(line.length>1)
+    // In line with the ramp.
+    for(const o of line)assert.ok(Math.abs((o.position.x-k.ramp.position.x)*k.dir.z-(o.position.z-k.ramp.position.z)*k.dir.x)<.02)
+    const g=new Round()
+    g.start('stunt','crawler',120)
+    g.present(Int16Array.from(r.snapshot(false,false)))
+    assert.deepEqual(g.stunts.bricks.map(o=>o.visible),y.bricks.map(o=>o.visible))
+    y.combo[0]=3;y.until[0]=1.6
+    const had=r.points
+    p.copy(line[0].position)
+    run(1540,1580)
+    // Two of them may lie close together.
+    assert.ok(r.points-had>=3 && (r.points-had)%3===0)
+    assert.ok(!line[0].visible)
+    run(1620,4000)
+    assert.equal(y.combo[0],3)
+  }
+  assert.ok(short<4,short+' of 12 without a run-up')
 })

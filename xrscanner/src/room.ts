@@ -1,9 +1,10 @@
 import type {DataConnection,Peer} from 'peerjs'
+import type {Frame} from './alignment.ts'
 
 const prefix='xr-play-'
 // Raise with any change to the packets. Phones on different versions get
 // told so instead of misreading each other.
-export const protocol=23
+export const protocol=26
 const hex=(n:number)=>Array.from(crypto.getRandomValues(new Uint8Array(n)),v=>v.toString(16).padStart(2,'0')).join('')
 export function invitation(hash:string){return /^#play=([0-9a-f]{24})$/.exec(hash)?.[1]}
 export function roomKey(){return hex(12)}
@@ -15,13 +16,21 @@ export type Saved={key:string,host:boolean,token:string,at:number,revision:numbe
   // The seat this phone had as a guest, before it took over as host.
   former?:number,
   // Whether it ever was in the room, and could carry it on.
-  member?:boolean}
+  member?:boolean,
+  // On taking over: how this phone was lined up with the host before.
+  line?:{frame:number,f:Frame},
+  // Left on purpose. Nothing offers to go back, but who does gets the same
+  // seat and points.
+  left?:boolean,gen?:number,faces?:number[],
+  // Games won by each seat.
+  wins?:number[]}
 const storageKey='xr-play-room',keep=30*60000
 export function savedRoom():Saved|undefined{
   try{
     const s=JSON.parse(sessionStorage.getItem(storageKey)??'null') as Saved|null
-    if(!s || !validKey(s.key) || !validKey(s.token) || !(Math.abs(Date.now()-s.at)<keep) || !Array.isArray(s.seats) ||
-      !Number.isInteger(s.revision) || !s.seats.every(([i,t])=>[1,2,3].includes(i) && validKey(t)))return
+    if(!s || !validKey(s.key) || !validKey(s.token) || !(Math.abs(Date.now()-s.at)<keep) || s.faces && String([...s.faces].sort())!=='0,1,2,3' || !Array.isArray(s.seats) ||
+      !Number.isInteger(s.revision) || s.gen!==undefined && !(Number.isInteger(s.gen) && s.gen>=0) || !s.seats.every(([i,t])=>[1,2,3].includes(i) && validKey(t)))return
+    if(s.wins && !(Array.isArray(s.wins) && s.wins.length===4 && s.wins.every(n=>Number.isInteger(n) && n>=0 && n<1000)))delete s.wins
     return s
   }catch{return}
 }
@@ -32,7 +41,7 @@ export function saveRoom(room?:Saved){
   }catch{/* Private browsing. The room works, but can't be resumed. */}
 }
 
-type Link={channel:DataConnection,last:number,sent:number,serial:number,received:Map<number,number>,stamp:number,stampAt:number,rtt:number,near:number,skew:number,age:number,known:boolean}
+type Link={channel:DataConnection,last:number,sent:number,serial:number,received:Map<number,number>,stamp:number,stampAt:number,rtt:number,near:number,skew:number,age:number,known:boolean,worked?:boolean}
 // Wrap at 15 bits. A reconnect always gets a new sequence window.
 export function newer(value:number,previous:number){
   const delta=(value-previous)&32767
@@ -42,8 +51,10 @@ type Listener={
   receive:(slot:number,packet:Int16Array)=>void
   dropped:(slot:number)=>void
   opened:(slot:number,returning:boolean)=>void
-  // Another phone already hosts under this invite.
-  taken?:()=>void
+  // Another phone already hosts under this invite, maybe a later one.
+  taken?:(gen?:number)=>void
+  // This phone hosts now.
+  named?:()=>void
 }
 export type RoomOptions={
   // Continue this room as its host, with the seats of its guests.
@@ -52,6 +63,8 @@ export type RoomOptions={
   token?:string
   // The seat to ask for, 0 for a former host.
   seat?:()=>number
+  // How often the room had to move to another name.
+  gen?:number
   load?:()=>Promise<typeof Peer>
 }
 const loadPeer=async():Promise<typeof Peer>=>(await import(new URL('./peer.js?v='+__SCANNER_BUILD__,import.meta.url).href)).Peer
@@ -64,7 +77,12 @@ const between=(a:number,b:number)=>((a-b+16384)&32767)-16384
 export const refuse=6
 export const refusals=['','Room is full','Different app versions. Reload the page on both phones.','Joined from another tab','The host removed you from the room.']
 const full=1,version=2,replaced=3,removed=4
-const silence=5000 // several missed heartbeats
+// Answer to a host who asks whether the others are here.
+const here=5
+// The server can hold a name for a minute after its phone has dropped off the
+// network. The others don't wait for that and meet under the next one.
+const named=(key:string,gen:number)=>prefix+key+(gen?'-'+gen:'')
+const silence=4000 // several missed heartbeats
 // A round with every piece in view takes about 1.7 kB.
 const maxPacket=4096
 
@@ -81,7 +99,21 @@ export class Room {
   private left=new Map<number,number>()
   private former?:number
   private hint?:()=>number
+  gen:number
+  // The name is taken, but nobody answers.
+  ghost=false
+  ghostAt=0
+  // Has been with a host. Then it is known how quickly one answers.
+  private met=false
+  private turn=0
+  private step=0
+  private target=0
+  private nextProbe=0
+  private probes=0
   private claims=0
+  private again=false
+  // The seats of those who said goodbye.
+  private past=new Map<string,number>()
   // Guests the host sent away. They can't come straight back.
   private banned=new Set<string>()
   private peerId:string
@@ -111,14 +143,15 @@ export class Room {
   rtt(slot:number){return this.links.get(slot)?.rtt??0}
   // How long the packet being handled was under way, in milliseconds.
   age(slot:number){return this.links.get(slot)?.age??0}
-  constructor(key:string|undefined,listener:Listener,{resume,token,seat,load=loadPeer}:RoomOptions={}){
+  constructor(key:string|undefined,listener:Listener,{resume,token,seat,gen,load=loadPeer}:RoomOptions={}){
     this.host=!key
     this.key=key??resume?.key??roomKey()
     this.token=token??resume?.token??roomKey()
-    this.peerId=this.host?prefix+this.key:'xr-guest-'+roomKey()
+    this.gen=gen??resume?.gen??0
+    this.peerId=named(this.key,this.gen)
     this.listener=listener
     this.hint=seat
-    if(this.host && resume)this.former=resume.former??0
+    if(this.host && resume){this.former=resume.former??0;this.again=true;this.split=performance.now()}
     if(this.host && resume)for(const [i,owner] of resume.seats){
       this.owners.set(i,owner)
       this.left.set(i,performance.now())
@@ -127,6 +160,10 @@ export class Room {
     globalThis.document?.addEventListener('visibilitychange',this.wake)
     void this.begin(load)
   }
+  listen(listener:Listener){this.listener=listener}
+  // The name this phone had until now takes a moment to come free.
+  wait(ms:number){this.hold=performance.now()+ms}
+  private hold=0
   private async begin(load:()=>Promise<typeof Peer>){
     // The script itself may fail to load on a poor connection.
     for(let i=0;!this.stopped;i++){
@@ -151,8 +188,10 @@ export class Room {
   // The seat a guest already has, else a free one, else the one whose owner
   // has been gone longest, but at least 15 seconds.
   private seat(token:string,wish:unknown){
-    const seats=[1,2,3],now=performance.now()
-    return seats.find(i=>this.owners.get(i)===token) ?? this.earlier(wish) ?? seats.find(i=>!this.owners.has(i)) ??
+    const seats=[1,2,3],now=performance.now(),past=this.past.get(token)
+    return seats.find(i=>this.owners.get(i)===token) ?? this.earlier(wish) ?? seats.find(i=>i===past && !this.owners.has(i)) ??
+      // Rather one that nobody may come back to.
+      seats.find(i=>!this.owners.has(i) && i!==this.former && ![...this.past.values()].includes(i)) ?? seats.find(i=>!this.owners.has(i)) ??
       seats.filter(i=>!this.links.has(i) && now-(this.left.get(i)??0)>15000)
         .sort((a,b)=>this.left.get(a)!-this.left.get(b)!)[0]
   }
@@ -174,14 +213,30 @@ export class Room {
   private connect(){
     if(!this.factory || this.stopped)return
     try{
-      const peer=this.peer=new this.factory(this.peerId)
+      // The server keeps a name for up to a minute after its phone has gone
+      // silent. A guest takes another one each time, so that it never has to
+      // wait for its own. The host needs the one from the invite, and shows
+      // with the token that it is still the same phone.
+      if(!this.host)this.peerId='xr-guest-'+roomKey()
+      const peer=this.peer=this.host?new this.factory(this.peerId,{token:this.token}):new this.factory(this.peerId)
       this.opening=performance.now()
       const active=()=>!this.stopped && this.peer===peer
-      peer.on('open',()=>{if(active()){this.retry=this.claims=0;this.maintain()}})
+      peer.on('open',()=>{
+        if(!active())return
+        this.retry=this.claims=0
+        this.maintain()
+        if(this.host)this.listener.named?.()
+      })
       peer.on('connection',c=>{
         if(!active() || !this.host || c.label!==prefix || c.serialization!=='raw'){c.close();return}
-        const hello=c.metadata as {protocol?:unknown,token?:unknown,seat?:unknown}|undefined
+        const hello=c.metadata as {protocol?:unknown,token?:unknown,seat?:unknown,probe?:unknown,n?:unknown}|undefined
         if(hello?.protocol!==protocol || !validKey(hello.token)){this.turnAway(c,version);return}
+        if(typeof hello.probe==='number'){
+          // The smaller group comes to the larger one, or to the later name.
+          const n=this.slots.length,m=typeof hello.n==='number'?hello.n:0
+          if(n>m || n===m && hello.probe<this.gen)this.turnAway(c,here);else c.close()
+          return
+        }
         if(this.banned.has(hello.token)){this.turnAway(c,removed);return}
         const token=hello.token,known=this.earlier(hello.seat),slot=this.seat(token,hello.seat)
         if(!slot){this.turnAway(c,full);return}
@@ -195,14 +250,16 @@ export class Room {
           this.send(slot,[refuse,replaced])
           this.drop(slot,300)
         }
-        this.attach(slot,c,token,this.owners.get(slot)===token || slot===known)
+        this.attach(slot,c,token,this.owners.get(slot)===token || slot===known || slot===this.past.get(token))
       })
       peer.on('error',e=>{
         if(!active())return
-        if(e.type==='peer-unavailable' && !this.links.get(0)?.channel.open)this.drop(0)
+        // The news can be late, about a name tried before this one.
+        if(e.type==='peer-unavailable' && !this.host && !this.links.get(0)?.channel.open && e.message.endsWith(named(this.key,this.target)))this.drop(0)
         // A reloaded page frees its name at once, but a crashed one can block
-        // it for a minute. If it stays taken, someone else hosts.
-        if(e.type==='unavailable-id' && this.host && ++this.claims>=3)this.listener.taken?.()
+        // it for a minute. If it stays taken, someone else hosts. Whoever
+        // carries a room on finds that out right away.
+        if(e.type==='unavailable-id' && this.host && ++this.claims>=(this.again?1:3))this.listener.taken?.()
         if(e.type==='browser-incompatible')this.fail('This browser cannot open WebRTC.')
       })
       peer.on('close',()=>{if(active())this.recover()})
@@ -214,6 +271,19 @@ export class Room {
     for(const slot of this.links.keys())this.drop(slot)
     peer?.destroy()
     this.backoff()
+  }
+  // If the server still had this name on its list, it takes the phone back
+  // without a word (PeerServer, _onSocketConnection), and PeerJS waits for
+  // ever. A name that is taken it turns down at once. So no answer on an open
+  // socket means yes.
+  private mute=0
+  private greet(peer:Peer|undefined,now:number){
+    const p=peer as unknown as {socket?:{_socket?:{readyState:number}},_handleMessage?:(m:{type:string})=>void}|undefined
+    if(!peer || peer.open || peer.destroyed || peer.disconnected || p?.socket?._socket?.readyState!==1){this.mute=0;return}
+    this.mute||=now
+    if(now-this.mute<900)return
+    this.mute=0
+    p._handleMessage?.({type:'OPEN'})
   }
   // Runs on a timer, because display frames stop when AR is hidden.
   private maintain(){
@@ -228,10 +298,16 @@ export class Room {
       // An offer nobody answers went to a host that has just gone. Once there
       // is an answer, finding a path through the networks can take longer.
       const unanswered=link.channel.peerConnection?.signalingState==='have-local-offer'
-      if(now-link.last>(link.channel.open?silence:unanswered?4500:12000))this.drop(slot)
+      if(now-link.last>(link.channel.open?silence:unanswered?(this.met?2000:3000):12000)){
+        if(!this.host && unanswered && !link.channel.open && this.target===this.gen && !this.ghost){this.ghost=true;this.ghostAt=now;this.step=-1}
+        this.drop(slot)
+        // It went silent without a goodbye. Ask again right away.
+        if(!this.host && link.worked)this.retry=now+100
+      }
       else if(link.channel.open && now-link.sent>900)this.send(slot,[])
     }
-    if(now<this.retry)return
+    this.greet(peer,now)
+    if(now<this.retry || now<this.hold)return
     if(!peer){this.connect();return}
     if(peer.destroyed || (!peer.open && !this.slots.length && now-this.opening>12000)){this.recover();return}
     try{
@@ -239,10 +315,28 @@ export class Room {
         this.retry=now+4000
         peer.reconnect()
       }else if(!this.host && peer.open && !this.links.has(0)){
-        const channel=peer.connect(prefix+this.key,{label:prefix,reliable:false,serialization:'raw',metadata:{protocol,token:this.token,seat:this.hint?.()??-1}})
+        this.target=this.gen+this.turn
+        const channel=peer.connect(named(this.key,this.target),{label:prefix,reliable:false,serialization:'raw',metadata:{protocol,token:this.token,seat:this.hint?.()??-1}})
         if(channel)this.attach(0,channel,'')
-      }
+      }else if(this.host && peer.open && now>=this.nextProbe && now-this.split<180000)this.probe(peer,now)
     }catch{this.retry=now+4000}
+  }
+  // Someone is gone, or was before this phone took over. Maybe they are
+  // together under another name.
+  private split=-Infinity
+  private probe(peer:Peer,now:number){
+    this.nextProbe=now+(this.slots.length?4000:1800)
+    const gen=this.gen+[1,-1,2,1,-2,3][this.probes++%6]
+    if(gen<0)return
+    const c=peer.connect(named(this.key,gen),{label:prefix,reliable:false,serialization:'raw',metadata:{protocol,token:this.token,probe:this.gen,n:this.slots.length}})
+    if(!c)return
+    c.on('data',data=>{
+      if(this.stopped || !(data instanceof ArrayBuffer) || data.byteLength!==10)return
+      const d=new Int16Array(data)
+      if(d[3]===refuse && d[4]===here){c.close();this.listener.taken?.(gen)}
+    })
+    c.on('error',()=>{})
+    setTimeout(()=>c.close(),5000)
   }
   private attach(slot:number,channel:DataConnection,token:string,returning=false){
     const link:Link={channel,last:performance.now(),sent:0,serial:0,received:new Map(),stamp:-1,stampAt:0,rtt:0,near:0,skew:NaN,age:0,known:true}
@@ -255,6 +349,8 @@ export class Room {
     channel.on('open',()=>{
       if(!current())return
       this.attempts=0
+      link.worked=true
+      if(!this.host){this.gen=this.target;this.turn=this.step=0;this.ghost=false;this.met=true}
       link.known=true
       link.last=performance.now()
       this.listener.opened(slot,returning)
@@ -322,8 +418,18 @@ export class Room {
     const link=this.links.get(slot)
     if(!link)return
     this.links.delete(slot)
-    if(!this.host)this.backoff()
-    else if(link.known)this.left.set(slot,performance.now())
+    if(!this.host){
+      this.backoff()
+      // Nobody there. Look under the next names as well, without delay.
+      if(!link.worked && !this.stopped){
+        // Whoever takes over may have got the same name after all.
+        const order=this.ghost?[1,1,1,0,1,2]:this.gen?[0,1,0,2]:[0,1,0,2,0,3]
+        this.step=(this.step+1)%order.length
+        this.turn=order[this.step]
+        if(this.step || this.ghost)this.retry=performance.now()+(this.ghost?600:250)
+      }
+    }
+    else if(link.known)this.left.set(slot,this.split=performance.now())
     else this.owners.delete(slot)
     if(linger)setTimeout(()=>link.channel.close(),linger)
     else link.channel.close()
@@ -341,6 +447,8 @@ export class Room {
   }
   // The guest said goodbye. Don't hold the seat.
   release(slot:number){
+    const token=this.owners.get(slot)
+    if(token)this.past.set(token,slot)
     this.owners.delete(slot)
     this.drop(slot)
     this.left.delete(slot)
@@ -351,6 +459,18 @@ export class Room {
   }
   // Closing a peer connection discards what it hasn't sent yet. Give the
   // last words a moment to leave.
+  // Someone hosts under that name. Go there now.
+  move(gen:number){
+    if(this.host)return
+    this.drop(0)
+    this.gen=gen
+    this.turn=this.step=0
+    this.ghost=false
+    this.retry=0
+    this.maintain()
+  }
+  // The host has gone. Look for the next one.
+  adrift(){if(!this.host)this.drop(0)}
   close(words?:number[]){
     if(this.stopped)return
     const open=words?this.slots:[]

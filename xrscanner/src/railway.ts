@@ -122,7 +122,7 @@ export class Railway {
   private size=new T.Vector3()
   private up=new T.Vector3(0,1,0)
   private paint=new T.Color()
-  private colors:number[]
+  colors:number[]
   private painted:number[]=[]
   constructor(colors:number[]){
     this.colors=colors

@@ -10,7 +10,7 @@
 // else. The research block and the player status: info_research_static.js.
 
 // ---- the packer ----
-const INFO_PACK_URL = './src/audio_visual/info_pack_worker.js?v=20261212-rp2';
+const INFO_PACK_URL = './src/audio_visual/info_pack_worker.js?v=20261223-polish5';
 // state: 0 off, 1 asked, 2 ready, -1 none (no simulation worker: the in-page
 // simulation draws the old panel, see infoPanelStaticActive).
 // (selSeq: the seq of the last selection that was another one; a compaction (its gone members out: the same selection)
@@ -503,7 +503,7 @@ function _ipsBind(S, I) {
     const toggle = (name, flag) => { const p = S.btn[name]; if (p) bindInstantPress(p, () => { const enabled = p.dataset.enabled === '1'; queueAction({ action: 'setToggleMany', toggle: flag, enabled, tkz: tileKeys(coords(p)) }); _ipsForget(p); later(); }); };
     toggle('build', 'build'); toggle('queue', 'queue'); toggle('stack', 'autoStack'); toggle('research', 'research'); toggle('auto', 'autoUpgrade');
     if (S.btn.salvage) { const p = S.btn.salvage; bindInstantPress(p, () => { const marked = p.dataset.marked === '1', cs = coords(p); queueAction({ action: 'setToggleMany', toggle: 'salvage', enabled: !marked, tkz: tileKeys(cs) }); if (typeof noteSalvageShown === 'function') for (const c of cs) noteSalvageShown(c.gx, c.gy, !marked); _ipsForget(p); later(); }); }
-    if (S.btn.kill) { const p = S.btn.kill; bindInstantPress(p, () => { const ids = infoPanelUnitIds(p.dataset.ids); if (ids.length) queueAction({ action: 'killUnit', unitIds: ids }); later(); }); }
+    if (S.btn.kill) { const p = S.btn.kill; bindInstantPress(p, () => { if (!pressAsksTwice(p, 'Kill?')) return; const ids = infoPanelUnitIds(p.dataset.ids); if (ids.length) queueAction({ action: 'killUnit', unitIds: ids }); later(); }); }
     if (S.btn.hold) { const p = S.btn.hold; bindInstantPress(p, () => {
         const us = infoPanelUnitIds(p.dataset.ids).map(id => _infoPanelUnitById(id)).filter(u => u && !u.dead);
         if (p.dataset.hold === '1') queueAction({ action: 'hold', unitIds: us.map(u => u.id) });
@@ -621,7 +621,7 @@ function _ipsApplyNow(I) {
     // (The popup's members as the packer found them: its lists keep the gone.)
     const shown = I.popup ? Math.round(count) : totalSel;
     _ipsShow(I.sum, shown > 1);
-    if (shown > 1) { _ipsText(I.sumT, `${shown} selected`); _ipsText(I.sumV, `${Math.floor(energy)}/${Math.floor(max)}`); }
+    if (shown > 1) { _ipsText(I.sumT, `${shown} selected`); _ipsText(I.sumV, formatBigNumber(Math.floor(energy), 0, 1000) + '/\u200b' + formatBigNumber(Math.floor(max), 0, 1000)); }
     if (!I.popup && typeof applyInfoPanelScrollLock === 'function') applyInfoPanelScrollLock(panel);
 }
 // One group: the packer's text written as it is (X: its groupText), then
@@ -741,6 +741,16 @@ function infoPackBoxSelect(screenRect, shift, worldRect) {
     _ipk.worker.postMessage(Object.assign({ type: 'box', id: _ipkBox.id, alpha: tickAlpha, me: localPlayerId, tile: TILE }, msg));
     return true;
 }
+// What is done with the selection (an order, a group saved) right after a box: once the box's things are in, a few ms
+// later at most frames (else it went to the selection before). At once when no box is on its way.
+let _selectionWaiting; perMatch(() => { _selectionWaiting = []; });
+function _selectionWaitDone() { const w = _selectionWaiting; if (!w.length) return; _selectionWaiting = []; for (const fn of w) fn(); }
+function whenSelectionReady(fn) {
+    if (!_ipkBox.pending) { fn(); return; }
+    _selectionWaiting.push(fn);
+    // (No answer: with what is selected.)
+    if (_selectionWaiting.length === 1) { const w = _selectionWaiting; setTimeout(() => { if (_selectionWaiting === w) _selectionWaitDone(); }, 250); }
+}
 function _infoPackBoxDone(m) {
     if (m.id !== _ipkBox.id || !_ipkBox.pending) return;
     _ipkBox.pending = false;
@@ -757,6 +767,7 @@ function _infoPackBoxDone(m) {
         entities.push(v);
     }
     if (typeof boxSelectionApply === 'function') boxSelectionApply(units, entities, slots, k, _ipkBox.shift);
+    _selectionWaitDone();
 }
 
 // ---- a selection's order ids, from the packer (made when it changed) ----

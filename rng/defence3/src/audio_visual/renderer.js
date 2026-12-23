@@ -5043,7 +5043,7 @@ function redrawBuildPreviewNow(now = false) {
 const PENDING_BUILD_GHOST_MS = 2500, PENDING_BUILD_STACK_MS = 450, PENDING_BUILD_FADE_MS = 350, PENDING_BUILD_ANSWER_MS = 700, PENDING_BUILD_MAX_MS = 60000, PENDING_BUILD_WAIT_MS = 20000;
 function _ghostTileStillBuildable(g) {
     try {
-        if (typeof canBuildAt === 'function' && canBuildAt(g.gx, g.gy, localPlayerId)) return true;
+        if (typeof canBuildAt === 'function' && canBuildAt(g.gx, g.gy, localPlayerId, g.key)) return true;
         if (typeof canStackAt === 'function' && canStackAt(g.gx, g.gy, g.key, localPlayerId)) return true;
     } catch (err) { }
     return false;
@@ -5103,7 +5103,8 @@ function drawPendingBuildGhosts(ctx) {
 function drawInteractionOverlay(renderer3dSnapshot = null) {
     if (!overlayCtx || !overlayCanvas) return;
     const o = renderer3dSnapshot && renderer3dSnapshot.overlays;
-    const hasContent = !!((isBoxSelecting && selectionBoxScreen) || _pendingBuildGhosts.size > 0
+    const modeLines = modeOverlayWanted();
+    const hasContent = !!(modeLines || (isBoxSelecting && selectionBoxScreen) || _pendingBuildGhosts.size > 0
         || (renderer3dSnapshot && renderer3dSnapshot.buildPreview)
         || (o && !o.groundLinesRendered && o.lines && o.lines.length)
         || (o && ['rects', 'areaTiles', 'rings', 'markers', 'bars', 'texts', 'siteMarks'].some(key => o[key] && o[key].length)));
@@ -5114,6 +5115,7 @@ function drawInteractionOverlay(renderer3dSnapshot = null) {
     overlayCtx.clearRect(0, 0, viewW + 2 * pad, viewH + 2 * pad);
     overlayCanvas._interactionEmpty = !hasContent;
     if (!hasContent) return;
+    if (modeLines) modeOverlayDraw(overlayCtx, viewW + 2 * pad, viewH + 2 * pad);
 
     if (renderer3dInstance && renderer3dSnapshot && renderer3dSnapshot.overlays && typeof renderer3dInstance.drawOverlay === 'function') {
         renderer3dInstance.drawOverlay(renderer3dSnapshot.overlays, overlayCtx);
@@ -5238,6 +5240,25 @@ function toggleRenderTeamColors() {
 }
 function toggleRenderDimension() {
     setRenderDimensionMode((renderDimensionMode === '3d' ? '2' : '3') + (renderTeamColorsOnly ? '.5d' : 'd'));
+}
+
+// The minimap: the whole map in MINIMAP_SIZE, its longer side as long as that; the canvas as large as the map on it (a
+// square map: all of it), in the middle of the same room. The pictures it is put together from stay MINIMAP_SIZE square,
+// the map in their top left.
+function minimapScale() { return MINIMAP_SIZE / Math.max(GRID_W, GRID_H); }
+let _minimapFitW = 0, _minimapFitH = 0, _minimapFitS = 0;
+function _minimapFit() {
+    if (_minimapFitW === GRID_W && _minimapFitH === GRID_H && _minimapFitS === MINIMAP_SIZE) return;
+    _minimapFitW = GRID_W; _minimapFitH = GRID_H; _minimapFitS = MINIMAP_SIZE;
+    const scale = minimapScale(), w = Math.max(8, Math.round(GRID_W * scale)), h = Math.max(8, Math.round(GRID_H * scale)), st = minimapCanvas.style;
+    minimapCanvas.width = w; minimapCanvas.height = h;
+    minimapCtx.imageSmoothingEnabled = false;
+    st.width = w + 'px'; st.height = h + 'px';
+    // (style.css, mobile_ui.css)
+    st.setProperty('--map-w', w / MINIMAP_SIZE); st.setProperty('--map-h', h / MINIMAP_SIZE);
+    st.setProperty('--map-pad', (MINIMAP_SIZE - h) / 2 + 'px');
+    _minimapStaticCanvas = null; _minimapStaticCtx = null; _minimapStaticDirty = true;
+    _requestStaticCacheCommit();
 }
 
 function rebuildMinimapStaticLayer(scale, tilePx) {
@@ -5606,7 +5627,16 @@ function _minimapPaintWorkerPicture(pic) {
     let src = W.views.get(pic.off);
     if (!src || src.buffer !== pic.buf) { src = new Uint8Array(pic.buf, pic.off, n); W.views.set(pic.off, src); }
     const P = W.pixels, pal = W.palette;
-    for (let i = 0; i < n; i++) { const v = src[i]; P[i] = v ? pal[v] : 0; }
+    if (GRID_W === GRID_H) for (let i = 0; i < n; i++) { const v = src[i]; P[i] = v ? pal[v] : 0; }
+    else {
+        // (The kernel's picture has the map over all of its square: each side brought to the map's own length.)
+        const scale = minimapScale(), kx = GRID_W * scale / size, ky = GRID_H * scale / size;
+        P.fill(0);
+        for (let y = 0, i = 0; y < size; y++) {
+            const o = Math.floor(y * ky) * size;
+            for (let x = 0; x < size; x++, i++) if (src[i]) P[o + Math.floor(x * kx)] = pal[src[i]];
+        }
+    }
     _minimapUnitCanvas.getContext('2d').putImageData(W.image, 0, 0);
     W.seq = pic.seq;
 }
@@ -5645,7 +5675,8 @@ function _minimapUnitPaintStep(P, F, scale) {
 }
 function drawMinimap() {
     let nowMs = performance.now();
-    let scale = MINIMAP_SIZE / GRID_W; // 2 px per tile
+    let scale = minimapScale();
+    _minimapFit();
     const mode = localPlayerId + '|' + fullVisibility + '|' + teamVisibilityHistory;
     if (!_minimapContentCanvas) {
         _minimapContentCanvas = document.createElement('canvas');
@@ -5763,6 +5794,7 @@ function drawMinimap() {
     // Camera/alerts update every frame without rescanning units or fog.
     minimapCtx.clearRect(0, 0, MINIMAP_SIZE, MINIMAP_SIZE);
     minimapCtx.drawImage(_minimapContentCanvas, 0, 0);
+    if (modeState !== null) modeMinimapDraw(minimapCtx, scale);
     // Damage alerts (minimap only)
     drawMinimapAlerts(minimapCtx, scale);
 
@@ -8110,17 +8142,7 @@ function ensureRenderContextsInitialized() {
     if (!minimapCtx) return false;
     minimapCtx.imageSmoothingEnabled = false;
 
-    let minimapSizePx = MINIMAP_SIZE + 'px';
-    if (minimapCanvas.width !== MINIMAP_SIZE || minimapCanvas.height !== MINIMAP_SIZE || minimapCanvas.style.width !== minimapSizePx || minimapCanvas.style.height !== minimapSizePx) {
-        minimapCanvas.width = MINIMAP_SIZE;
-        minimapCanvas.height = MINIMAP_SIZE;
-        minimapCanvas.style.width = MINIMAP_SIZE + 'px';
-        minimapCanvas.style.height = MINIMAP_SIZE + 'px';
-        _minimapStaticCanvas = null;
-        _minimapStaticCtx = null;
-        _minimapStaticDirty = true;
-        _requestStaticCacheCommit();
-    }
+    _minimapFit();
     minimapCtx.setTransform(1, 0, 0, 1, 0, 0);
     minimapCtx.imageSmoothingEnabled = false;
 

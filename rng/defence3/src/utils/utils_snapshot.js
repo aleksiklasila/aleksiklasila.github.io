@@ -216,7 +216,9 @@ const SNAP_FORMAT = 9;
 // 67: no research queue: researchers convert energy into R (players[o].researchPoints, one energy a point);
 // buyResearch spends R on research levels (data_dynamic.js researchBuy); queueResearch / setResearchTarget /
 // dequeueResearch / moveResearch gone.
-const SIM_RULES_REVISION = 67;
+// 68: game modes (match_modes.js: modeState), bans (match_bans.js) and drawn maps (custom_map.js), stats at most
+// STAT_VALUE_MAX.
+const SIM_RULES_REVISION = 69;
 // (A unit's role memory fields, unit.js UNIT_ROLE_FIELDS: prototype accessors, unset by undefined.)
 let _SNAP_ROLE_FIELDS = null;
 const SNAP_TILDE = 126;
@@ -636,6 +638,7 @@ function _snapHashGlobals(slice = -1, round = 0) {
     for (let t of (resignedTeams || [])) resigned = (resigned + Math.imul((t | 0) + 1, 2654435761)) | 0;
     h = Math.imul(h ^ resigned, 16777619);
     for (let t of (activeTeamIds || [])) h = Math.imul(h ^ ((t | 0) + 1), 16777619);
+    if (modeState !== null) h = _snapHDeep(h, modeState, 4);
     h = _snapHV(h, !!_adjacencyPassiveRefreshMode);
     h = Math.imul(h, 16777619); // Reserved zero word from the retired debt mechanic.
     h = _snapHV(h, !!_adjacencyNeedsRecalc);
@@ -1671,6 +1674,7 @@ function _snapEncodeGlobals() {
         astarBudget: astarNodeBudgetRemainingByPlayer ? Array.from(astarNodeBudgetRemainingByPlayer, _snapE) : [],
         areaState: _snapEncodeAreaState(),
         resigned: Array.from(resignedTeams || [], _snapE),
+        mode: modeStateSnapshot(),
         // Which teams play (the order their same-tick commands run in, who
         // can still win): peers joining later must not work it out from the
         // lobby roster.
@@ -2549,6 +2553,7 @@ function snapDecodeState(S, options = null) {
         if (Array.isArray(g.pathBudget)) for (let i = 0; i < g.pathBudget.length && i < pathfindBudgetByPlayer.length; i++) pathfindBudgetByPlayer[i] = _snapD(g.pathBudget[i]);
         if (Array.isArray(g.astarBudget)) for (let i = 0; i < g.astarBudget.length && i < astarNodeBudgetRemainingByPlayer.length; i++) astarNodeBudgetRemainingByPlayer[i] = _snapD(g.astarBudget[i]);
         resignedTeams = new Set((g.resigned || []).map(_snapD));
+        modeStateRestore(g.mode);
         if (Array.isArray(g.teams) && g.teams.length > 0) activeTeamIds = g.teams.map(_snapD);
         if (Array.isArray(g.areaState)) {
             let was = new Map();

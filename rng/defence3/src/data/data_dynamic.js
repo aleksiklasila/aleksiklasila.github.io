@@ -414,7 +414,8 @@ function normalizeStartingResourcesConfig(rawCfg) {
                     let level = Math.max(1, Math.min(MAX_THING_LEVEL, Math.floor(Number(levelText) || 0)));
                     let count = normalizeStartingSpawnCount(countMap[levelText]);
                     if (!out.spawnCounts[id]) out.spawnCounts[id] = {};
-                    if (count > 0) out.spawnCounts[id][level] = count;
+                    // (Levels over a lowered Max Level come together at it: all of them, not the last one alone.)
+                    if (count > 0) out.spawnCounts[id][level] = normalizeStartingSpawnCount((out.spawnCounts[id][level] || 0) + count);
                 }
                 if (out.spawnCounts[id] && Object.keys(out.spawnCounts[id]).length === 0) delete out.spawnCounts[id];
             }
@@ -599,8 +600,17 @@ function _resourceReserveLabel(amount) {
     return String(Math.round(amount));
 }
 
+// The menu's map size: [width, height] (the height's "Square": the width). A drawn map brings its own.
+function menuMapSize(fallback = GRID_W) {
+    const custom = typeof menuCustomMap === 'function' ? menuCustomMap() : null;
+    if (custom) return [custom.w, custom.h];
+    const side = v => Math.min(MAP_SIZE_MAX, Math.max(8, Math.floor(v)));
+    const w = side(Number((document.getElementById('cfg-mapsize') || {}).value) || fallback);
+    return [w, side(Number((document.getElementById('cfg-mapheight') || {}).value) || w)];
+}
+
 function refreshResourceAbundanceMenu(force = false) {
-    const size = Number((document.getElementById('cfg-mapsize') || {}).value) || GRID_W;
+    const [width, height] = menuMapSize();
     const density = normalizeResourceMineDensity((document.getElementById('cfg-mine-density') || {}).value);
     for (const control of RESOURCE_ABUNDANCE_CONTROLS) {
         const select = document.getElementById(control.id);
@@ -608,7 +618,7 @@ function refreshResourceAbundanceMenu(force = false) {
         if (!select || fields.some(el => !el)) continue;
         const state = _resourceAbundanceState.get(control.id);
         const absolute = fields.map(el => String(el.value)).join(',');
-        const derived = deriveResourceAbundance(select.value, size, size, density);
+        const derived = deriveResourceAbundance(select.value, width, height, density);
         if (derived && (force || select.value !== state.preset || absolute === state.absolute)) {
             [derived.count, derived.min, derived.max].forEach((value, i) => { fields[i].value = String(value); });
         } else if (!derived || absolute !== state.absolute) select.value = 'custom';
@@ -625,7 +635,7 @@ function refreshResourceAbundanceMenu(force = false) {
             }
         }
         const [count, min, max] = fields.map(el => Math.max(0, Number(el.value) || 0));
-        select.title = `${min.toLocaleString('en-US')}${min !== max ? '–' + max.toLocaleString('en-US') : ''} per mine; up to ${count.toLocaleString('en-US')} mines on a ${size}×${size} map.`;
+        select.title = `${min.toLocaleString('en-US')}${min !== max ? '–' + max.toLocaleString('en-US') : ''} per mine; up to ${count.toLocaleString('en-US')} mines on a ${width}×${height} map.`;
     }
 }
 
@@ -650,7 +660,7 @@ function syncResourceAbundanceFromRuntime() {
 
 function initResourceAbundanceMenu() {
     refreshResourceAbundanceMenu();
-    for (const id of ['cfg-mapsize', 'cfg-mine-density', ...RESOURCE_ABUNDANCE_CONTROLS.map(c => c.id)]) {
+    for (const id of ['cfg-mapsize', 'cfg-mapheight', 'cfg-map-type', 'cfg-mine-density', ...RESOURCE_ABUNDANCE_CONTROLS.map(c => c.id)]) {
         const el = document.getElementById(id);
         if (!el || el.dataset.resourceAbundanceInit) continue;
         el.dataset.resourceAbundanceInit = '1';
@@ -690,7 +700,14 @@ function createEditableRuntimeConfigSnapshot() {
             SHRINES_ENABLED: !!SHRINES_ENABLED,
             MANUAL_STACKING_ENABLED: !!MANUAL_STACKING_ENABLED,
             MAP_TYPE,
+            // (Only while it is played on: the worker, the guests and an export need it.)
+            CUSTOM_MAP: MAP_TYPE === 'custom' && CUSTOM_MAP ? cloneJsValue(CUSTOM_MAP) : undefined,
             VOID_DENSITY,
+            EXPERIMENTAL_ON,
+            VOTES: cloneJsValue(VOTES),
+            BUILD_MODE,
+            MATCH_BANS: MATCH_BANS.slice(),
+            MODE: modeConfigSnapshot(),
             GAME_MODE: gameMode,
             // During a match the setting, not a spectator's local full view.
             MAP_VISIBILITY: (gameStarted ? matchFullVisibility : fullVisibility) ? 'full' : teamVisibilityHistory ? 'history' : 'team',
@@ -760,6 +777,7 @@ function syncMainMenuFromRuntimeConfig() {
     };
 
     _setNumericSelect('cfg-mapsize', GRID_W);
+    if (GRID_H === GRID_W) setValue('cfg-mapheight', 0); else _setNumericSelect('cfg-mapheight', GRID_H);
     setValue('cfg-mine-density', RESOURCE_MINE_DENSITY);
     setValue('cfg-gold-count', GOLD_MINE_COUNT);
     setValue('cfg-gold-min', GOLD_MINE_MIN);
@@ -771,7 +789,7 @@ function syncMainMenuFromRuntimeConfig() {
     _setNumericSelect('cfg-max-pop', CONFIG_MAX_POP);
     setValue('cfg-starting-energy', STARTING_MONEY);
     setValue('cfg-starting-astar', STARTING_ASTAR);
-    setValue('cfg-map-type', MAP_TYPE);
+    if (MAP_TYPE === 'custom' && typeof menuCustomMapShow === 'function') menuCustomMapShow(CUSTOM_MAP); else setValue('cfg-map-type', MAP_TYPE);
     setValue('cfg-void-density', VOID_DENSITY);
     setValue('cfg-gamemode', gameMode);
     setValue('cfg-full-vis', fullVisibility ? 'full' : teamVisibilityHistory ? 'history' : 'team');
@@ -790,6 +808,7 @@ function syncMainMenuFromRuntimeConfig() {
     if (shrinesEl) shrinesEl.checked = !!SHRINES_ENABLED;
     let stackingEl = document.getElementById('cfg-manual-stacking');
     if (stackingEl) stackingEl.checked = !!MANUAL_STACKING_ENABLED;
+    if (typeof menuRulesShown === 'function') menuRulesShown();
 }
 
 function applyEditableRuntimeConfigObject(rawConfig, options = null) {
@@ -831,10 +850,25 @@ function applyEditableRuntimeConfigObject(rawConfig, options = null) {
     if (cfg.SHRINES_ENABLED !== undefined) SHRINES_ENABLED = !!cfg.SHRINES_ENABLED;
     if (cfg.MANUAL_STACKING_ENABLED !== undefined) { MANUAL_STACKING_ENABLED = !!cfg.MANUAL_STACKING_ENABLED; if (typeof updatePurchaseMultiplierBars === 'function' && typeof document !== 'undefined') try { updatePurchaseMultiplierBars(); } catch { } }
     if (typeof cfg.MAP_TYPE === 'string' && cfg.MAP_TYPE.trim()) MAP_TYPE = cfg.MAP_TYPE.trim();
+    if (MAP_TYPE === 'custom') {
+        // (Its own size whatever the config says; one that cannot be read: a random map.)
+        const map = normalizeCustomMap(cfg.CUSTOM_MAP) || CUSTOM_MAP;
+        CUSTOM_MAP = map;
+        if (map) { GRID_W = map.w; GRID_H = map.h; WORLD_W = GRID_W * TILE; WORLD_H = GRID_H * TILE; }
+        else MAP_TYPE = 'random';
+    }
+    // (A whole config without them (an older export): off.)
+    if (cfg.MAP_TYPE !== undefined || cfg.EXPERIMENTAL_ON !== undefined) {
+        EXPERIMENTAL_ON = !!cfg.EXPERIMENTAL_ON;
+        VOTES = votesNormal(cfg.VOTES);
+        BUILD_MODE = BUILD_MODES.includes(cfg.BUILD_MODE) ? cfg.BUILD_MODE : 'visible';
+        MATCH_BANS = Array.isArray(cfg.MATCH_BANS) ? cfg.MATCH_BANS.map(String) : [];
+        modeConfigApply(cfg.MODE);
+    }
     // (A map's settings from before void (exports, fixtures): no void, their maps as they were.)
     if (cfg.VOID_DENSITY !== undefined) VOID_DENSITY = normalizeVoidDensity(cfg.VOID_DENSITY);
     else if (typeof cfg.MAP_TYPE === 'string') VOID_DENSITY = 0;
-    if (['destroy', 'killking'].includes(cfg.GAME_MODE)) gameMode = cfg.GAME_MODE;
+    if (Object.hasOwn(MATCH_MODES, String(cfg.GAME_MODE))) gameMode = cfg.GAME_MODE;
     if (['full', 'team', 'history'].includes(cfg.MAP_VISIBILITY)) {
         fullVisibility = cfg.MAP_VISIBILITY === 'full';
         teamVisibilityHistory = cfg.MAP_VISIBILITY === 'history';
@@ -888,6 +922,8 @@ function applyEditableRuntimeConfigObject(rawConfig, options = null) {
     // (Older configs carried RESEARCH_STAT_LABELS: not applied, the stat names are the page's own.)
     rebuildThingDefinitionViews();
     normalizeBaseCardDefinitions();
+    MAX_RESEARCH_LEVEL = Math.min(researchLevelLimit(MAX_THING_LEVEL), MAX_RESEARCH_LEVEL);
+    setMatchBans(MATCH_BANS);
     PRECOMPUTED_STATS_READY = false;
     if (!opts.deferPrecompute) rebuildPrecomputedStatsMap();
     startingResourcesConfig = normalizeStartingResourcesConfig(startingResourcesConfig);
@@ -1040,7 +1076,26 @@ function validateThingStats(table) {
 function normalizeBaseCardDefinitions() { rebuildThingDefinitionViews(); }
 
 function makeConfigEditorTextFromCurrentConfig() {
-    return stringifyJsLike(gameStarted ? createEditableRuntimeConfigSnapshot() : createEditableRuntimeConfigSnapshotFromMainMenu());
+    const snap = gameStarted ? createEditableRuntimeConfigSnapshot() : createEditableRuntimeConfigSnapshotFromMainMenu();
+    // (The menu's own things, not text to edit: a drawn map's tiles, this match's bans.)
+    delete snap.config.CUSTOM_MAP; delete snap.config.MATCH_BANS; if (snap.config.MODE) delete snap.config.MODE.match;
+    return stringifyJsLike(snap);
+}
+
+// The editor's text: the config as it is (any edit dropped).
+function setConfigEditorText() {
+    const ta = document.getElementById('config-editor-text');
+    if (!ta) return;
+    ta.value = makeConfigEditorTextFromCurrentConfig();
+    ta.dataset.edited = '';
+    if (!ta.oninput) ta.oninput = () => { ta.dataset.edited = '1'; configEditorSyncDiscard(); };
+    configEditorSyncDiscard();
+}
+function configEditorSyncDiscard() {
+    const b = document.getElementById('btn-config-discard'), ta = document.getElementById('config-editor-text');
+    if (!b) return;
+    b.hidden = !(ta && ta.dataset.edited === '1');
+    if (!b.onclick) b.onclick = () => { setConfigEditorText(); showUiBanner('Edit dropped.', 'info', 1500); };
 }
 
 function setConfigPopupOpen(open) {
@@ -1051,7 +1106,9 @@ function setConfigPopupOpen(open) {
     if (open) {
         ensureDefaultEditableRuntimeConfigSnapshot();
         let ta = document.getElementById('config-editor-text');
-        if (ta) ta.value = makeConfigEditorTextFromCurrentConfig();
+        // (An edit not applied, the editor closed by a click beside it or Esc: still there.)
+        if (ta && ta.dataset.edited === '1') showUiBanner('Your edit is still here, not applied yet. "Discard edit" drops it.', 'info', 4500);
+        else setConfigEditorText();
     }
     return wasOpen !== open;
 }
@@ -1069,8 +1126,10 @@ function applyConfigEditorChanges() {
     if (!ta) return;
     try {
         let parsed = parseConfigEditorObject(ta.value);
+        if (parsed.config && typeof parsed.config === 'object' && parsed.config.MATCH_BANS === undefined) parsed.config.MATCH_BANS = MATCH_BANS.slice();
         applyEditableRuntimeConfigObject(parsed);
-        ta.value = makeConfigEditorTextFromCurrentConfig();
+        setConfigEditorText();
+        menuSettingsEdited();
         showUiBanner('Runtime config applied.', 'success');
     } catch (err) {
         showUiBanner(`Config parse/apply error: ${err && err.message ? err.message : 'Unknown error'}`, 'error', 3600);
@@ -1081,11 +1140,12 @@ function resetConfigEditorToDefaults() {
     ensureDefaultEditableRuntimeConfigSnapshot();
     if (!confirm('Reset runtime config to startup defaults?')) return;
     applyEditableRuntimeConfigObject(cloneJsValue(defaultEditableRuntimeConfigSnapshot));
-    let ta = document.getElementById('config-editor-text');
-    if (ta) ta.value = makeConfigEditorTextFromCurrentConfig();
+    setConfigEditorText();
+    menuSettingsEdited();
 }
 
 function createEditableRuntimeConfigSnapshotFromMainMenu() {
+    menuRulesRead();
     refreshResourceAbundanceMenu();
     let snapshot = createEditableRuntimeConfigSnapshot();
     let cfg = snapshot.config;
@@ -1102,8 +1162,7 @@ function createEditableRuntimeConfigSnapshotFromMainMenu() {
         return value || fallback;
     };
 
-    cfg.GRID_W = Math.min(MAP_SIZE_MAX, Math.max(8, Math.floor(getNumber('cfg-mapsize', cfg.GRID_W))));
-    cfg.GRID_H = cfg.GRID_W;
+    [cfg.GRID_W, cfg.GRID_H] = menuMapSize(cfg.GRID_W);
     cfg.RESOURCE_MINE_DENSITY = normalizeResourceMineDensity(getNumber('cfg-mine-density', cfg.RESOURCE_MINE_DENSITY));
     cfg.GOLD_MINE_COUNT = Math.max(0, Math.floor(getNumber('cfg-gold-count', cfg.GOLD_MINE_COUNT)));
     cfg.GOLD_MINE_MIN = Math.max(0, Math.floor(getNumber('cfg-gold-min', cfg.GOLD_MINE_MIN)));
@@ -1116,6 +1175,7 @@ function createEditableRuntimeConfigSnapshotFromMainMenu() {
     { let el = document.getElementById('cfg-shrines'); if (el) cfg.SHRINES_ENABLED = !!el.checked; }
     { let el = document.getElementById('cfg-manual-stacking'); if (el) cfg.MANUAL_STACKING_ENABLED = !!el.checked; }
     cfg.MAP_TYPE = getString('cfg-map-type', cfg.MAP_TYPE);
+    { const map = typeof menuCustomMap === 'function' ? menuCustomMap() : null; cfg.CUSTOM_MAP = map ? cloneJsValue(map) : undefined; if (map) cfg.MAP_TYPE = 'custom'; }
     cfg.VOID_DENSITY = normalizeVoidDensity(getNumber('cfg-void-density', cfg.VOID_DENSITY));
     cfg.GAME_MODE = getString('cfg-gamemode', cfg.GAME_MODE);
     cfg.MAP_VISIBILITY = getString('cfg-full-vis', cfg.MAP_VISIBILITY);
@@ -1132,7 +1192,7 @@ function createEditableRuntimeConfigSnapshotFromMainMenu() {
     cfg.WORKER_AI_TICK_DELAY = Math.max(1, Math.min(60, Math.floor(getNumber('cfg-worker-ai-tick-delay', cfg.WORKER_AI_TICK_DELAY))));
 
     snapshot.progression.MAX_THING_LEVEL = Math.min(THING_LEVEL_CAP, Math.max(1, Math.floor(getNumber('cfg-max-thing-level', snapshot.progression.MAX_THING_LEVEL))));
-    snapshot.progression.MAX_RESEARCH_LEVEL = Math.max(1, Math.floor(getNumber('cfg-max-research-level', snapshot.progression.MAX_RESEARCH_LEVEL)));
+    snapshot.progression.MAX_RESEARCH_LEVEL = Math.min(researchLevelLimit(snapshot.progression.MAX_THING_LEVEL), Math.max(1, Math.floor(getNumber('cfg-max-research-level', snapshot.progression.MAX_RESEARCH_LEVEL))));
 
     return snapshot;
 }
@@ -1158,6 +1218,7 @@ function applyMainMenuControlsToRuntimeState() {
     SHRINES_ENABLED = cfg.SHRINES_ENABLED !== undefined ? !!cfg.SHRINES_ENABLED : SHRINES_ENABLED;
     MANUAL_STACKING_ENABLED = cfg.MANUAL_STACKING_ENABLED !== undefined ? !!cfg.MANUAL_STACKING_ENABLED : MANUAL_STACKING_ENABLED;
     MAP_TYPE = cfg.MAP_TYPE;
+    if (cfg.CUSTOM_MAP) CUSTOM_MAP = cfg.CUSTOM_MAP;
     VOID_DENSITY = normalizeVoidDensity(cfg.VOID_DENSITY);
     CONFIG_MAX_POP = cfg.CONFIG_MAX_POP;
     if (cfg.CONFIG_MAX_BUILDINGS) CONFIG_MAX_BUILDINGS = cfg.CONFIG_MAX_BUILDINGS;
@@ -1234,6 +1295,8 @@ function applyMainMenuSettingsSnapshot(rawData) {
         else el.value = String(value);
         changed.push(el);
     };
+    // (An export from before maps had a height: square.)
+    if (selects['cfg-mapheight'] === undefined && numbers['cfg-mapheight'] === undefined) setControl('cfg-mapheight', 0, false);
     // Older exports stored the map size select under numbers; accept any kind.
     for (let id in numbers) setControl(id, numbers[id], false);
     for (let id in selects) setControl(id, selects[id], false);
@@ -1249,7 +1312,7 @@ function applyMainMenuSettingsSnapshot(rawData) {
     let importedMaxThingLevel = Math.max(1, Math.floor(Number((document.getElementById('cfg-max-thing-level') || {}).value) || MAX_THING_LEVEL));
     let importedMaxResearchLevel = Math.max(1, Math.floor(Number((document.getElementById('cfg-max-research-level') || {}).value) || MAX_RESEARCH_LEVEL));
     MAX_THING_LEVEL = Math.min(THING_LEVEL_CAP, importedMaxThingLevel);
-    MAX_RESEARCH_LEVEL = importedMaxResearchLevel;
+    MAX_RESEARCH_LEVEL = Math.min(researchLevelLimit(MAX_THING_LEVEL), importedMaxResearchLevel);
     startingResourcesConfig = normalizeStartingResourcesConfig(data.startingResources || makeDefaultStartingResourcesConfig());
     refreshStartingResourcesPreviewPrecomputedStats();
     applyMainMenuControlsToRuntimeState();
@@ -1296,13 +1359,14 @@ async function importMainMenuSettingsFromFile(file) {
             || !(parsed.lobby || parsed.startingResources || parsed.editableConfig)) throw new Error('Choose a settings export.');
         applyMainMenuSettingsSnapshot(parsed);
         saveUiSettingsToStorage();
+        menuSettingsEdited();
         showUiBanner('Settings imported.', 'success');
     } catch (error) {
         showUiBanner('Settings import failed: ' + error.message, 'error', 6000);
     }
 }
 function getGameModeLabel(mode = gameMode) {
-    return mode === 'killking' ? 'Kill King' : 'Destroy Everything';
+    return (MATCH_MODES[mode] || MATCH_MODES.destroy).label;
 }
 
 function getTeamDisplayColor(pid) {
@@ -1727,9 +1791,35 @@ function computeBaseUnitStatsAtLevel(unitType, level) {
 function computeBaseBuildingStatsAtLevel(type, level) {
     return computeThingBaseStatsAtLevel(type || 'farm',level,PRECOMPUTED_BUILDING_STAT_KEYS);
 }
+// The largest a stat gets: the simulation keeps stats as 32-bit floats (up to 3.4e38), and some are multiplied further
+// (groups, boosts); past that they would be Infinity.
+const STAT_VALUE_MAX = 1e33;
+// The highest Max Research Level that has an effect at a Max Level: with every level of both, no stat grows past
+// STAT_VALUE_MAX (the menu offers no more). (Not the shrine's drain, ten times faster a level: any rate that is more
+// than there is to drain is the same.) Read when the menu's levels change or a config is applied.
+const RESEARCH_LEVEL_CAP = 100;
+function researchLevelLimit(maxLevel = MAX_THING_LEVEL) {
+    const kept = MAX_THING_LEVEL;
+    let limit = RESEARCH_LEVEL_CAP;
+    MAX_THING_LEVEL = Math.max(1, Math.min(THING_LEVEL_CAP, Math.floor(Number(maxLevel) || 1)));
+    try {
+        for (const key in THING_STATS) {
+            if (key === 'shrine') continue;
+            const stats = THING_STATS[key].stats;
+            for (const stat in stats) {
+                const rule = stats[stat], factor = rule.researchable && rule.research ? Number(rule.research.factor) : 1;
+                if (!(factor > 1) || rule.research.direction === 'decrease' || rule.softCap || Number.isFinite(rule.max)) continue;
+                const top = Math.abs(evaluateThingStatAtLevel(key, stat, MAX_THING_LEVEL));
+                if (top > 0 && Number.isFinite(top)) limit = Math.min(limit, Math.floor(Math.log(STAT_VALUE_MAX / top) / Math.log(factor)));
+            }
+        }
+    } finally { MAX_THING_LEVEL = kept; }
+    return Math.max(1, limit);
+}
 function clampThingStatValue(key, stat, value) {
     const rule = THING_STATS[key]?.stats[stat];
     if (!rule || !Number.isFinite(value)) return value;
+    if (value > STAT_VALUE_MAX) value = STAT_VALUE_MAX;
     if (Number.isFinite(rule.min)) value = Math.max(rule.min,value);
     if (Number.isFinite(rule.max)) value = Math.min(rule.max,value);
     return value;
@@ -2528,7 +2618,7 @@ function researchCostTo(playerId, stats, to) {
     if (!Number.isFinite(top)) return 0;
     for (const raw of Array.isArray(stats) ? stats : []) {
         const s = Array.isArray(raw) ? { kind: raw[0], key: raw[1], statKey: raw[2] } : raw;
-        if (!s || !getResearchStatEntry(s.kind, s.key, s.statKey)) continue;
+        if (!s || thingBanned(s.kind, s.key) || !getResearchStatEntry(s.kind, s.key, s.statKey)) continue;
         for (let l = getPlayerResearchLevel(playerId, s.kind, s.key, s.statKey); l < top; l++) sum += getResearchCost(s.kind, s.key, s.statKey, l);
     }
     return sum;
@@ -2539,7 +2629,7 @@ function researchReachLevel(playerId, stats, R) {
     const list = [];
     for (const raw of Array.isArray(stats) ? stats : []) {
         const s = Array.isArray(raw) ? { kind: raw[0], key: raw[1], statKey: raw[2] } : raw;
-        if (s && getResearchStatEntry(s.kind, s.key, s.statKey)) list.push({ s, l: getPlayerResearchLevel(playerId, s.kind, s.key, s.statKey) });
+        if (s && !thingBanned(s.kind, s.key) && getResearchStatEntry(s.kind, s.key, s.statKey)) list.push({ s, l: getPlayerResearchLevel(playerId, s.kind, s.key, s.statKey) });
     }
     if (!list.length) return 0;
     let reach = MAX_RESEARCH_LEVEL, cost = 0;
@@ -2565,7 +2655,7 @@ function researchBuyPlan(playerId, stats, to, R, onBuy = null) {
         const s = Array.isArray(raw) ? { kind: raw[0], key: raw[1], statKey: raw[2] } : raw;
         if (!s || typeof s.kind !== 'string' || typeof s.key !== 'string' || typeof s.statKey !== 'string') continue;
         const id = makeResearchLevelId(s.kind, s.key, s.statKey);
-        if (seen.has(id) || !getResearchStatEntry(s.kind, s.key, s.statKey)) continue;
+        if (seen.has(id) || thingBanned(s.kind, s.key) || !getResearchStatEntry(s.kind, s.key, s.statKey)) continue;
         seen.add(id); list.push({ kind: s.kind, key: s.key, statKey: s.statKey });
         levels.push(getPlayerResearchLevel(playerId, s.kind, s.key, s.statKey));
     }

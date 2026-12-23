@@ -9,7 +9,7 @@ import {bodies} from './explored.ts'
 // mean that anyone gets there. This walks the measured floor from where the
 // player stands and from the ride, and keeps the part they have in common.
 // A bit of it each frame, over and over, since the scan keeps growing.
-const n=96,cells=n*n,pitch=.1,budget=420
+const n=96,cells=n*n,pitch=.1,budget=420,slice=.7 // milliseconds
 const line=new Ray()
 const around=[[1,0],[-1,0],[0,1],[0,-1]]
 const up=.9 // the least an eye is above what someone stands on
@@ -31,14 +31,22 @@ export class Reach {
   heart=new Vector3()
   private levels=new Float32Array(cells).fill(NaN)
   private margins=new Float32Array(cells)
+  // The same being prepared.
+  private backLevels=new Float32Array(cells)
+  private backMargins=new Float32Array(cells)
+  private backBent=new Uint8Array(cells)
   private x0=0
   private z0=0
   // The walk that is going on.
   private next=new Float32Array(cells)
   private label=new Uint8Array(cells)
-  // How many cells it took to get there, and the same for the walk before.
+  // How many cells it took to get there.
   private walk=new Uint16Array(cells)
-  private paths=new Uint16Array(cells)
+  // From which cell, and whether a detour is part of the way: 1 no, 2 yes.
+  private came=new Int32Array(cells)
+  private bent=new Uint8Array(cells)
+  // Where the phone was.
+  eye=new Vector3()
   private from=0
   private starts:number[]=[]
   private queue=new Int32Array(cells)
@@ -48,6 +56,9 @@ export class Reach {
   private at=-1
   private sizes:number[]=[]
   private joined:number[]=[]
+  // Where one can drop down to, but not come back up from.
+  private below:number[]=[]
+  private fell=new Uint8Array(cells)
   private own=0
   private u0=0
   private v0=0
@@ -58,6 +69,7 @@ export class Reach {
   reset(){
     this.size=this.rest=0
     this.at=-1
+    this.ending=undefined
     this.ready=this.penned=this.apart=false
     this.levels.fill(NaN)
     this.edges=[]
@@ -72,10 +84,18 @@ export class Reach {
       if((this.rest-=dt)>0)return
       this.begin(map,ray,ride)
     }
+    // A part of it per frame, and less of it on a slow phone.
+    const from=performance.now()
     let left=budget
     while(left>0){
+      if(!(left%24) && performance.now()-from>slice)return
+      if(this.ending){
+        if(this.ending.next().done){this.ending=undefined;return}
+        if(performance.now()-from>slice)return
+        continue
+      }
       if(this.head>=this.tail){
-        if(!this.sow(map,kind)){this.finish();return}
+        if(!this.sow(map,kind))this.ending=this.finish()
         continue
       }
       left--
@@ -88,8 +108,10 @@ export class Reach {
     this.v0=(Math.floor(o.z/pitch)-n/2)*pitch
     this.label.fill(0)
     this.open.fill(0)
+    this.eye.copy(o)
     this.sizes=[]
     this.joined=[]
+    this.below=[]
     this.seeds=[]
     this.starts=[]
     // The feet are rarely in the scan. The floor in front of them is.
@@ -122,7 +144,7 @@ export class Reach {
       }
       const y=ask(map,p.x,p.z,p.y,bodies[kind],true)
       if(y===undefined || y===Infinity)continue
-      this.label[i]=k;this.next[i]=y;this.walk[i]=0
+      this.label[i]=k;this.next[i]=y;this.walk[i]=0;this.came[i]=i;this.fell[i]=0
       this.starts[k]=i
       this.head=this.tail=0
       this.queue[this.tail++]=i
@@ -143,18 +165,21 @@ export class Reach {
       // A wall may be thinner than the steps of this walk.
       if(ask(map,x-.5*pitch*a,z-.5*pitch*b,l,body,inside)===Infinity)break
       // Another walk came by here, so both are the same place.
-      if(other){if(Math.abs(this.next[j]-l)<body.climb)this.joined[k]=other;break}
+      if(other){if(Math.abs(this.next[j]-l)<body.climb)(this.fell[i]?this.below:this.joined)[k]=other;break}
       const y=ask(map,x,z,l,body)
       // A hole narrower than a body is no obstacle.
       if(y===undefined){if(far===2)this.open[i]=1;continue}
       // Next to what it drops off there is always a wall.
       if(y===Infinity || y>l-.1 && around.some(([s,t])=>map.probe(x+r*s,z+r*t,y,y,body)===Infinity))break
-      this.label[j]=k;this.next[j]=y;this.walk[j]=this.walk[i]+far
+      this.label[j]=k;this.next[j]=y;this.walk[j]=this.walk[i]+far;this.came[j]=i;this.fell[j]=this.fell[i] || y<l-body.climb?1:0
       this.queue[this.tail++]=j
       break
     }
   }
-  private finish(){
+  // The last part, in pieces. What the game sees changes at once at the end.
+  private ending?:Generator<void>
+  private wide=0
+  private *finish():Generator<void>{
     const {sizes,label,joined}=this
     for(let k=sizes.length-1;k>1;k--){
       const to=joined[k]
@@ -163,6 +188,7 @@ export class Reach {
       sizes[k]=-to
       for(let j=k+1;j<sizes.length;j++)if(sizes[j]===-k)sizes[j]=-to
       for(let i=0;i<cells;i++)if(label[i]===k)label[i]=to
+      yield
     }
     // Where most of the spots in front of the player are, unless that is
     // next to nothing.
@@ -170,22 +196,35 @@ export class Reach {
     let best=0
     const worth=(k:number)=>Math.min(1,sizes[k]/90)*(1+votes[k])+sizes[k]*1e-4
     for(let k=1;k<sizes.length;k++)if(sizes[k]>0 && (!best || worth(k)>worth(best)))best=k
+    this.wide=best?sizes[best]*pitch*pitch:0
+    yield
+    let edges:Vector3[]=[]
+    if(best){
+      edges=yield* this.measure(best)
+      yield* this.follow(this.starts[best])
+      ;[this.levels,this.backLevels]=[this.backLevels,this.levels]
+      ;[this.margins,this.backMargins]=[this.backMargins,this.margins]
+      ;[this.bent,this.backBent]=[this.backBent,this.bent]
+      this.from=this.starts[best]
+      if(this.top>=0)this.heart.copy(this.top3)
+    }else this.levels.fill(NaN)
+    this.edges=edges
     this.at=-1
     this.rest=this.ready?.7:.15
     this.x0=this.u0;this.z0=this.v0
-    if(best){this.measure(best);this.paths.set(this.walk);this.from=this.starts[best]}
-    else{this.levels.fill(NaN);this.edges=[]}
-    this.size=best?sizes[best]*pitch*pitch:0
+    this.size=this.wide
     const mine=this.own?Math.max(0,sizes[this.own]??0):0,off=!!this.own && !!best && best!==this.own && sizes[this.own]!==-best
     // Beyond a door there may be a room of its own. A pocket is small.
-    this.penned=off && this.size>1 && mine*pitch*pitch<Math.min(1,.4*this.size)
+    // Down from a table one gets without help.
+    const down=this.own?this.below[this.own]:0,drop=!!down && (down===best || sizes[down]===-best)
+    this.penned=off && !drop && this.size>1 && mine*pitch*pitch<Math.min(1,.4*this.size)
     this.apart=off && this.size>1
     this.ready=true
     label.fill(0)
   }
   // How far each spot is from the edge, and which one has the most room.
-  private measure(best:number){
-    const {levels,margins,label,next}=this
+  private *measure(best:number):Generator<void,Vector3[]>{
+    const {backLevels:levels,backMargins:margins,label,next}=this,part=cells/6
     let sx=0,sz=0,m=0
     for(let i=0;i<cells;i++){
       const on=label[i]===best
@@ -193,18 +232,32 @@ export class Reach {
       margins[i]=on?99:0
       if(on){sx+=i%n;sz+=Math.floor(i/n);m++}
     }
-    for(let i=n;i<cells;i++)if(margins[i])margins[i]=Math.min(margins[i],1+Math.min(margins[i-1],margins[i-n]),1.41+Math.min(margins[i-n-1],margins[i-n+1]))
-    for(let i=cells-n-1;i>=0;i--)if(margins[i])margins[i]=Math.min(margins[i],1+Math.min(margins[i+1],margins[i+n]),1.41+Math.min(margins[i+n+1],margins[i+n-1]))
+    yield
+    for(let i=n;i<cells;i++){
+      if(margins[i])margins[i]=Math.min(margins[i],1+Math.min(margins[i-1],margins[i-n]),1.41+Math.min(margins[i-n-1],margins[i-n+1]))
+      if(!(i%part))yield
+    }
+    yield
+    for(let i=cells-n-1;i>=0;i--){
+      if(margins[i])margins[i]=Math.min(margins[i],1+Math.min(margins[i+1],margins[i+n]),1.41+Math.min(margins[i+n+1],margins[i+n-1]))
+      if(!(i%part))yield
+    }
     sx/=m;sz/=m
+    const at=(i:number,out=new Vector3())=>out.set(this.u0+(i%n+.5)*pitch,levels[i],this.v0+(Math.floor(i/n)+.5)*pitch),edges:Vector3[]=[]
     let top=-Infinity,k=-1
-    for(let i=0;i<cells;i++)if(margins[i]){
+    for(let i=0;i<cells;i++){
+      if(!(i%part))yield
+      if(!margins[i])continue
       const s=Math.min(8,margins[i])-.12*Math.hypot(i%n-sx,Math.floor(i/n)-sz)
       if(s>top){top=s;k=i}
+      if(this.open[i])edges.push(at(i))
     }
-    if(k>=0)this.spot(k,this.heart)
-    this.edges=[]
-    for(let i=0;i<cells;i++)if(this.open[i] && margins[i])this.edges.push(this.spot(i))
+    this.top=k
+    if(k>=0)at(k,this.top3)
+    return edges
   }
+  private top=-1
+  private top3=new Vector3()
   private spot(i:number,out=new Vector3()){return out.set(this.x0+(i%n+.5)*pitch,this.levels[i],this.z0+(Math.floor(i/n)+.5)*pitch)}
   // Whether it can tell. Ways may lead around outside of its map.
   covers(p:Point){
@@ -238,11 +291,43 @@ export class Reach {
   roundabout(p:Point){
     if(!this.ready || this.size<1)return false
     const i=this.index(p.x,p.z)
-    return i>=0 && this.margins[i]>0 && this.bends(i)
+    return i>=0 && this.margins[i]>0 && this.bent[i]===2
   }
-  private bends(i:number){
-    const a=i%n-this.from%n,b=Math.floor(i/n)-Math.floor(this.from/n),direct=Math.abs(a)+Math.abs(b),extra=this.paths[i]-direct
-    return extra>direct && extra*pitch>Math.sqrt(this.size)/3
+  // Whether nothing known stands between the phone and that spot.
+  sees(map:Ground,p:Point){
+    line.origin.copy(this.eye)
+    line.direction.set(p.x-this.eye.x,p.y+.1-this.eye.y,p.z-this.eye.z)
+    const far=line.direction.length()
+    return !map.hit(line.set(line.origin,line.direction.divideScalar(far||1)),Math.max(0,far-.15),true)
+  }
+  // Where the game goes on: at the ride, or in front of its player if that has
+  // got behind a wall.
+  middle(p:Vector3){return this.roundabout(p)?this.pick(this.eye)??p:p}
+  // What lies further along behind such a wall is no better, even if the way
+  // looks shorter there for how far it is.
+  private *follow(from:number):Generator<void>{
+    const {backBent:bent,came,backMargins:margins,queue,walk}=this
+    bent.fill(0)
+    for(let i=0;i<cells;i++){
+      if(!(i%(cells/6)))yield
+      if(!margins[i])continue
+      let m=0,j=i
+      while(!bent[j]){
+        queue[m++]=j
+        if(came[j]===j)break
+        j=came[j]
+      }
+      let b=bent[j]||1
+      while(m){
+        j=queue[--m]
+        if(b===1 && this.bends(j,walk,from))b=2
+        bent[j]=b
+      }
+    }
+  }
+  private bends(i:number,walk:Uint16Array,from:number){
+    const a=i%n-from%n,b=Math.floor(i/n)-Math.floor(from/n),direct=Math.abs(a)+Math.abs(b),extra=walk[i]-direct
+    return extra>direct && extra*pitch>Math.sqrt(this.wide)/3
   }
   // The closest such spot if the game would otherwise go on where nobody is.
   snap(p:Vector3){return !this.ready || this.size<.5 || this.near(p,.25)?p:this.heart}
@@ -255,7 +340,7 @@ export class Reach {
       if(m<1.5)continue
       const x=this.x0+(i%n+.5)*pitch,z=this.z0+(Math.floor(i/n)+.5)*pitch,d=Math.hypot(x-from.x,z-from.z)
       if(d<least || d>most)continue
-      let s=1.2*Math.min(open,m)/open-Math.abs(d-ideal)-(this.size>1 && this.bends(i)?3:0)
+      let s=1.2*Math.min(open,m)/open-Math.abs(d-ideal)-(this.size>1 && this.bent[i]===2?3:0)
       for(const q of avoid){const e=Math.hypot(q.x-x,q.z-z);if(e<apart)s-=3*(1-e/apart)}
       if(s>top){top=s;best=i}
     }

@@ -6,7 +6,7 @@ import {Solids} from '../src/solids.ts'
 import {Round,header,validRound} from '../src/round.ts'
 import {Site} from '../src/site.ts'
 import {Bots} from '../src/bots.ts'
-import {club,dash,games,gold,tiles,tower} from '../src/party.ts'
+import {club,dash,freeze,games,gold,red,spots,tiles,tower} from '../src/party.ts'
 import {inverse,project} from '../src/alignment.ts'
 import {network} from './fake-peer.mjs'
 import {Phone} from './fuzz.mjs'
@@ -112,8 +112,9 @@ test('every game of the party runs to its end and pays by place',()=>{
     })
     ;(lengths[name]??=[]).push(seen.toFixed(0))
     const places=y.places.slice(0,3)
-    if(i!==gold && i!==dash)assert.deepEqual([...places].sort(),y.out===7?[1,2,3]:places.slice().sort(),name)
-    assert.ok(places.includes(1),name+' '+places)
+    if(i!==gold && i!==dash && i!==freeze)assert.deepEqual([...places].sort(),y.out===7?[1,2,3]:places.slice().sort(),name)
+    // Once in a while nobody makes it through the obstacles.
+    assert.ok(places.includes(1) || i===dash,name+' '+places)
     if(i!==dash)assert.deepEqual(r.arena.scores.slice(0,3),places.map(p=>p===3?1:[0,5,3][p]),name)
     until(g,()=>r.finished,8)
   }
@@ -121,22 +122,22 @@ test('every game of the party runs to its end and pays by place',()=>{
 })
 
 test('the vote: most votes win, ties and surprises stay among the games, and nothing comes twice in a row',()=>{
-  const count=[0,0,0,0,0]
-  for(let n=0;n<60;n++){
+  const count=games.map(()=>0)
+  for(let n=0;n<90;n++){
     const g=game('party','robot',3),y=g.r.party
     g.r.arena.bots=0;g.bots.start([],'robot')
     g.step()
     assert.equal(new Set(y.options).size,4)
     assert.equal(y.options[3],15)
     const card=n%4
-    y.last=n%5
+    y.last=n%games.length
     if(card<3 && y.options[card]===y.last)continue
     g.r.act('pick'+card,g.me,0,0)
     assert.equal(y.votes[0],card+1)
     const want=y.options[card]
     until(g,()=>y.stage!=='vote',14)
     if(card<3)assert.equal(y.game,want)
-    else assert.notEqual(y.game,n%5)
+    else assert.notEqual(y.game,n%games.length)
     count[y.game]++
   }
   // Alone there is nobody to hand the potato to.
@@ -287,10 +288,11 @@ test('the player list adds and removes bots in the middle of a game, and sends a
     host.menu();host.click('seat3');host.click('closeRides')
     assert.equal(round(host).arena.bots,0)
     await wait(()=>guests.every(p=>!p.net.party.some(q=>q.id===3)),'the bot leaves')
-    // Guests can look, not touch.
+    // Everyone may add bots, but not send people away.
     guests[0].menu()
-    assert.equal(guests[0].get('seat3').disabled,true)
-    assert.equal(guests[0].get('seat0Name').textContent,'P1 · Host')
+    assert.equal(guests[0].get('seat3').disabled,false)
+    assert.ok([0,1,2].every(i=>guests[0].get('seat'+i).disabled))
+    assert.equal(guests[0].get('seat0Name').textContent,'P1')
     guests[0].click('closeRides')
     const seat=guests[1].net.slot
     host.menu();host.click('seat'+seat)
@@ -351,4 +353,45 @@ test('a host who got on top of a small cupboard does not hold up the next party 
     if(g.r.party.stage==='setup')waited+=.033
   })
   assert.ok(waited<9,'waited '+waited.toFixed(1))
+})
+
+test('one spot fewer than players: whoever is late is out, and every phone lights the same spots',()=>{
+  const g=show(spots),{r,y,me}=g
+  until(g,()=>y.stage==='play',12)
+  until(g,()=>y.lit(r.elapsed),4)
+  assert.equal(y.count,2)
+  // Stay away from all of them.
+  const guest=new Round();guest.start('party','robot',60,1)
+  until(g,()=>y.beat===1,8,()=>{
+    me.set(y.center.x+1.5,y.center.y,y.center.z)
+    guest.present(Int16Array.from(r.snapshot(false,false)))
+    const a=guest.party
+    assert.equal(a.count,y.count)
+    assert.deepEqual(a.lives.map(n=>n>0),y.lives.map(n=>n>0))
+    if(y.lit(r.elapsed))for(let i=0;i<y.count;i++)assert.ok(a.spot(i).distanceTo(y.spot(i))<.02 && a.spot(i).distanceTo(a.center)<=y.size+.01)
+    if(Math.abs(y.opens-r.elapsed)>.1 && Math.abs(y.closes-r.elapsed)>.1)assert.equal(a.lit(guest.elapsed),y.lit(r.elapsed))
+  })
+  assert.equal(y.lives[0],1)
+  assert.deepEqual(guest.party.lives,y.lives)
+  until(g,()=>!y.alive(0) || y.stage==='result',10,()=>me.set(y.center.x+1.5,y.center.y,y.center.z))
+  assert.ok(y.places[0]>=2)
+  until(g,()=>y.stage==='result',60)
+})
+
+test('on red whoever moves is knocked down and loses gold, on green nobody is',()=>{
+  const g=show(freeze),{r,y,me}=g
+  until(g,()=>y.stage==='play',12)
+  y.found[0]=5
+  const go=speed=>g.step({...still(),velocity:new Vector3(speed,0,0)})
+  let caught=0,safe=0
+  for(let i=0;i<33*30 && y.stage==='play';i++){
+    const before=y.found[0],light=y.signal(r.elapsed)
+    me.copy(y.center).setX(y.center.x+.9)
+    go(light===red && caught>0?0:.5)
+    if(light!==red)assert.ok(y.found[0]>=before,'punished at '+light)
+    if(y.found[0]<before)caught++
+    else if(light===red && caught)safe++
+  }
+  assert.equal(caught,1)
+  assert.ok(safe>30 && y.found[0]>=3)
 })

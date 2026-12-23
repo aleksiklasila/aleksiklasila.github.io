@@ -181,6 +181,18 @@ function mapNoise(scale) {
 //   pitch    the maze's cells' size
 //   bodies   the islands' islets, the solar system's sun and planets
 //   ringOut  the island's lagoon's outer radius (its spawns beyond it)
+// A map longer than it is wide (or the other way): the round shapes stretched to it. How much longer each side is than
+// the shorter one: 1 and 1 on a square map (the same numbers as without it, to the bit).
+function mapStretchX() { return GRID_W > GRID_H ? GRID_W / GRID_H : 1; }
+function mapStretchY() { return GRID_H > GRID_W ? GRID_H / GRID_W : 1; }
+// The distance to the map's centre in those shapes' own measure (tiles of the shorter side).
+function mapCentreDist(cx, cy) {
+    const sx = mapStretchX(), sy = mapStretchY();
+    return (gx, gy) => detHypot((gx - cx) / sx, (gy - cy) / sy);
+}
+// (The most a body of mines grows to, of the shorter side: more on a longer map, which has more of them.)
+function mapBodyMost(share, cap) { return Math.min(share * Math.sqrt(mapStretchX() * mapStretchY()), cap); }
+
 function mapVoidReset() { MAP_VOID = { share: 1, circleR: 0, spawns: null, pitch: 0, bodies: null, ringOut: 0 }; }
 let MAP_VOID = null;
 mapVoidReset();
@@ -197,11 +209,13 @@ function generateVoid(teamCount = 2) {
     const W = GRID_W, H = GRID_H, n = W * H, m = Math.min(W, H), cx = (W - 1) / 2, cy = (H - 1) / 2;
     mapVoidReset();
     mapVoidVersion++;
+    // (A drawn map: as it was drawn, custom_map.js.)
+    if (customMapOn()) { customMapLayVoid(teamCount); return; }
     const density = normalizeVoidDensity(VOID_DENSITY), target = Math.round(n * density / 100);
     // (No void: nothing laid out early, nothing drawn from rng: the map as it
     // was before there was void. The circle keeps its corners.)
     if (target <= 0 && MAP_TYPE !== 'circle') return;
-    const dc = (gx, gy) => detHypot(gx - cx, gy - cy);
+    const dc = mapCentreDist(cx, cy), sx = mapStretchX(), sy = mapStretchY();
     // (The mines' layout by the floor the void will leave: mapMineLayout.)
     MAP_VOID.share = 1 - density / 100;
     const L = mapMineLayout(), [gold, astar] = mapMineCounts();
@@ -240,13 +254,13 @@ function generateVoid(teamCount = 2) {
         // of mines and of the players.
         keepSpawns(pickArenaPlayerSpawns(teamCount));
         const ringR = m * 0.22, pits = [];
-        for (let i = 0; i < 8; i++) { const a = Math.PI / 8 + i * Math.PI / 4; pits.push([cx + detCos(a) * ringR, cy + detSin(a) * ringR]); }
-        for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; keepLine(cx, cy, cx + detCos(a) * m, cy + detSin(a) * m); }
+        for (let i = 0; i < 8; i++) { const a = Math.PI / 8 + i * Math.PI / 4; pits.push([cx + detCos(a) * ringR * sx, cy + detSin(a) * ringR * sy]); }
+        for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; keepLine(cx, cy, cx + detCos(a) * m * sx, cy + detSin(a) * m * sy); }
         const band = L.arenaRing + 3, nz = mapNoise(Math.max(3, m / 24));
         order = (gx, gy) => {
             if (Math.min(gx, gy, W - 1 - gx, H - 1 - gy) <= band) return Infinity;
             let o = Infinity;
-            for (const [x, y] of pits) o = Math.min(o, detHypot(gx - x, gy - y));
+            for (const [x, y] of pits) o = Math.min(o, detHypot((gx - x) / sx, (gy - y) / sy));
             return o + nz(gx, gy) * 2;
         };
     } else if (MAP_TYPE === 'island') {
@@ -367,7 +381,7 @@ function mazeVoidOrder(teamCount) {
     const rooms = [];
     for (let i = 0; i < Math.max(2, Math.min(8, teamCount)); i++) {
         const ang = Math.PI / 4 + Math.PI * 2 * i / Math.max(2, Math.min(8, teamCount));
-        rooms.push({ gx: Math.round(cx + detCos(ang) * ringR), gy: Math.round(cy + detSin(ang) * ringR) });
+        rooms.push({ gx: Math.round(cx + detCos(ang) * (ringR + (W - m) / 2)), gy: Math.round(cy + detSin(ang) * (ringR + (H - m) / 2)) });
     }
     MAP_VOID.spawns = rooms; MAP_VOID.pitch = Math.min(px, py);
     const most = Math.min(px, py) / 2 - 1.25;
@@ -450,8 +464,9 @@ function mapVoidDistance() {
     return d;
 }
 
-function generateResourceMinesMixed() {
-    let spawnTiles = arguments.length > 0 && arguments[0] ? arguments[0] : [];
+// (mineLimit: a drawn map's most mines, the match's memory; the others' counts are within it already.)
+function generateResourceMinesMixed(spawns = null, mineLimit = Infinity) {
+    let spawnTiles = spawns || [];
 
     // (The mine lists are views of the structure table in tile order, data_state.js structListView: copies, as
     // clearing a tile changes them.)
@@ -460,6 +475,11 @@ function generateResourceMinesMixed() {
         clearTileEntity(Math.floor(Number(m.gx)), Math.floor(Number(m.gy)), m);
     }
 
+    if (customMapOn()) {
+        const [at, star] = customMapMines(mineLimit);
+        placeMines(at, star);
+        return;
+    }
     let [totalGold, totalAstar] = mapMineCounts();
     let totalMines = totalGold + totalAstar;
     if (totalMines <= 0) return;
@@ -476,7 +496,7 @@ function generateResourceMinesMixed() {
     //                  both counts are exact whatever the pattern.
     // The patterns are the same around the map's centre or around every
     // spawn, so no player starts with only one resource in reach.
-    let L = mapMineLayout(), margin = L.margin, centerX = L.cx, centerY = L.cy;
+    let L = mapMineLayout(), margin = L.margin, centerX = L.cx, centerY = L.cy, centreDist = mapCentreDist(centerX, centerY);
     // (Room for a base around every spawn, whatever the density: more of
     // it on bigger maps.)
     let spawnSafeRadius = Math.max(4, Math.min(8, Math.round(L.mapMin * 0.1)));
@@ -507,8 +527,8 @@ function generateResourceMinesMixed() {
         // One island in the middle, bigger with more mines; the resources
         // in rings.
         let band = Math.max(3, Math.round(L.islandR / 4));
-        order = (gx, gy) => { let d = detHypot(gx - centerX, gy - centerY); return d > L.islandMost ? Infinity : d + jitter(0.9); };
-        score = (gx, gy) => { let t = detHypot(gx - centerX, gy - centerY) / band; return 1 - (t - Math.floor(t)) + jitter(0.01); };
+        order = (gx, gy) => { let d = centreDist(gx, gy); return d > L.islandMost ? Infinity : d + jitter(0.9); };
+        score = (gx, gy) => { let t = centreDist(gx, gy) / band; return 1 - (t - Math.floor(t)) + jitter(0.01); };
     } else if (MAP_TYPE === 'islands') {
         // (The islets laid out with the void, if it was: mapIsletBodies.)
         bodies = MAP_VOID.bodies || mapIsletBodies((spawnTiles && spawnTiles.length > 0) ? spawnTiles : pickEdgePlayerSpawns(2), L, totalGold, totalAstar);
@@ -526,7 +546,7 @@ function generateResourceMinesMixed() {
     } else if (MAP_TYPE === 'circle') {
         // The arena's ring, along the circle's edge (generateVoid).
         let R = MAP_VOID.circleR;
-        order = (gx, gy) => { let e = R - detHypot(gx - centerX, gy - centerY); return e > L.ringMost ? Infinity : e + jitter(0.9); };
+        order = (gx, gy) => { let e = R - centreDist(gx, gy); return e > L.ringMost ? Infinity : e + jitter(0.9); };
         score = (gx, gy) => { let t = (detAtan2(gy - centerY, gx - centerX) / (Math.PI * 2) + 1) * 8; return 1 - (t - Math.floor(t)) + jitter(0.01); };
     } else if (MAP_TYPE === 'maze' || MAP_TYPE === 'rivers') {
         // Along the void's banks (the maze's walls, the rivers), as deep as
@@ -555,11 +575,15 @@ function generateResourceMinesMixed() {
     // (Placed row by row: the mines' lists in the map's order.)
     let rowOrder = new Int32Array(k).map((_, i) => i).sort((i, j) => taken[i] - taken[j]);
 
+    placeMines(rowOrder.map(i => taken[i]), Uint8Array.from(rowOrder, i => isAstar[i]));
+}
+// Mines on these tiles (a \u2605 mine where star is 1), each with its amount from the settings.
+function placeMines(tiles, star) {
     let goldRange = Math.max(0, GOLD_MINE_MAX - GOLD_MINE_MIN);
     let astarRange = Math.max(0, ASTAR_MINE_MAX - ASTAR_MINE_MIN);
-    for (let i of rowOrder) {
-        let t = { gx: taken[i] % GRID_W, gy: Math.floor(taken[i] / GRID_W) };
-        if (isAstar[i]) {
+    for (let i = 0; i < tiles.length; i++) {
+        let t = { gx: tiles[i] % GRID_W, gy: Math.floor(tiles[i] / GRID_W) };
+        if (star[i]) {
             let astar = ASTAR_MINE_MIN + Math.floor(rng() * astarRange);
             let mine = Object.assign(new AstarMine(), { gx: t.gx, gy: t.gy, astar, maxAstar: astar, x: t.gx * TILE + 16, y: t.gy * TILE + 16 });
             setTileEntity(t.gx, t.gy, TILE_ENTITY_ASTARMINE, mine);
@@ -583,7 +607,8 @@ function mapDiscRadius(count, n) { return Math.max(1.2, Math.sqrt(Math.max(1, co
 // the centre, each of one resource (two and two, across from each other),
 // bigger with more mines.
 function mapIsletBodies(anchors, L, totalGold, totalAstar) {
-    let rG = Math.min(mapDiscRadius(totalGold, anchors.length * 2), L.mapMin * 0.13), rA = Math.min(mapDiscRadius(totalAstar, anchors.length * 2), L.mapMin * 0.13);
+    let most = L.mapMin * mapBodyMost(0.13, 0.17);
+    let rG = Math.min(mapDiscRadius(totalGold, anchors.length * 2), most), rA = Math.min(mapDiscRadius(totalAstar, anchors.length * 2), most);
     let reach = (rG + rA) * 0.72 + 1.5, bodies = [];
     for (let sp of anchors) {
         // (The same way off for every player, toward the centre: far enough
@@ -595,7 +620,7 @@ function mapIsletBodies(anchors, L, totalGold, totalAstar) {
         let toward = detAtan2(L.cy - cy, L.cx - cx) + Math.PI / 4;
         for (let i = 0; i < 4; i++) {
             let astar = totalAstar > 0 && (totalGold <= 0 || i % 2 === 1), ang = toward + i * Math.PI / 2;
-            bodies.push({ cx: cx + detCos(ang) * reach, cy: cy + detSin(ang) * reach, r: astar ? rA : rG, astar, most: L.mapMin * 0.13 });
+            bodies.push({ cx: cx + detCos(ang) * reach, cy: cy + detSin(ang) * reach, r: astar ? rA : rG, astar, most });
         }
     }
     return bodies;
@@ -605,19 +630,19 @@ function mapIsletBodies(anchors, L, totalGold, totalAstar) {
 // each of one resource (★ and energy in turn along an orbit), all bigger
 // with more mines.
 function mapSolarBodies(L, totalGold, totalAstar) {
-    let half = Math.max(4, L.mapMin / 2 - L.margin - 1);
+    let half = Math.max(4, L.mapMin / 2 - L.margin - 1), sx = mapStretchX(), sy = mapStretchY();
     let orbits = [[0.3, 4], [0.5, 6], [0.72, 8], [0.92, 10]];
     let planets = 0; for (let [, n] of orbits) planets += n;
     let astarPlanets = totalAstar > 0 ? (totalGold > 0 ? planets / 2 : planets) : 0, goldPlanets = planets - astarPlanets;
     let sunGold = totalGold > 0 ? Math.round(totalGold * (goldPlanets > 0 ? 0.45 : 1)) : 0;
     let rSun = mapDiscRadius(sunGold > 0 ? sunGold : totalAstar * 0.3, 1);
     let rG = mapDiscRadius(totalGold - sunGold, goldPlanets), rA = mapDiscRadius(sunGold > 0 ? totalAstar : totalAstar * 0.7, astarPlanets);
-    let bodies = [{ cx: L.cx, cy: L.cy, r: rSun, astar: totalGold <= 0, most: L.mapMin * 0.16 }];
+    let bodies = [{ cx: L.cx, cy: L.cy, r: rSun, astar: totalGold <= 0, most: L.mapMin * mapBodyMost(0.16, 0.26) }];
     for (let [at, n] of orbits) {
         let phase = rng() * Math.PI * 2;
         for (let i = 0; i < n; i++) {
             let astar = totalAstar > 0 && (totalGold <= 0 || i % 2 === 0), ang = phase + i * Math.PI * 2 / n;
-            bodies.push({ cx: L.cx + detCos(ang) * half * at, cy: L.cy + detSin(ang) * half * at, r: astar ? rA : rG, astar, most: L.mapMin * 0.07 });
+            bodies.push({ cx: L.cx + detCos(ang) * half * at * sx, cy: L.cy + detSin(ang) * half * at * sy, r: astar ? rA : rG, astar, most: L.mapMin * mapBodyMost(0.07, 0.12) });
         }
     }
     return bodies;
@@ -634,6 +659,7 @@ function mapSolarBodies(L, totalGold, totalAstar) {
 // tiles within SPAWN_OPEN free: beside the mines, not in a pocket of them.)
 const SPAWN_RESOURCE_REACH = 6, SPAWN_CLEAR = 3, SPAWN_OPEN = 8, SPAWN_OPEN_SHARE = 0.62;
 function settleSpawnsNearResources(spawns) {
+    if (customMapOn()) return spawns;
     if (!Array.isArray(spawns) || spawns.length === 0 || goldMines.length === 0 || astarMines.length === 0) return spawns;
     const W = GRID_W, H = GRID_H, n = W * H;
     // Distance (in tiles, the larger of dx and dy) to the nearest mine of each kind, up to a cap.
@@ -725,14 +751,14 @@ function mapMineLayout() {
         // island a shore around it, the crossroads their four fields.
         ringMost: Math.max(2, Math.floor(mapMin * 0.3)), islandMost: Math.max(3, mapMin * 0.36), armMost: Math.max(1, Math.floor(mapMin * 0.2)),
         arenaRing: Math.max(2, Math.min(ring, Math.floor(mapMin * 0.3))), armHalf: Math.max(1, Math.min(arm, Math.floor(mapMin * 0.2))),
-        islandR: Math.max(3, Math.min(most, mapMin * 0.36, Math.ceil(Math.sqrt(total / Math.PI))))
+        islandR: Math.max(3, Math.min(most, mapMin * 0.36, Math.ceil(Math.sqrt(total / Math.PI / (mapStretchX() * mapStretchY())))))
     };
 }
 
 function pickRandomPlayerSpawns(teamCount = 2) {
     teamCount = Math.max(2, Math.min(8, Math.floor(teamCount || 2)));
     let margin = 2;
-    let minSpawnSeparation = Math.max(8, Math.floor(Math.min(GRID_W, GRID_H) * (teamCount <= 3 ? 0.28 : 0.18)));
+    let minSpawnSeparation = Math.max(8, Math.floor((GRID_W + GRID_H) / 2 * (teamCount <= 3 ? 0.28 : 0.18)));
 
     function randomFloorTile() {
         for (let i = 0; i < 120; i++) {
@@ -766,6 +792,22 @@ function pickRandomPlayerSpawns(teamCount = 2) {
         fallback.push({ gx, gy });
     }
     return fallback;
+}
+
+// (On a longer map, where the first spawn came down by chance decides more: each in turn moved to the tile farthest
+// from the others, so that they end up at its ends and not one in its middle. A square map: as they are.)
+function mapSpreadSpawns(picks, candidates) {
+    if (GRID_W === GRID_H) return picks;
+    for (let k = 0; k < picks.length; k++) {
+        let best = picks[k], bestD = -1;
+        for (const c of candidates) {
+            let d = Infinity;
+            for (let j = 0; j < picks.length; j++) if (j !== k) d = Math.min(d, detHypot(c.gx - picks[j].gx, c.gy - picks[j].gy));
+            if (d > bestD) { bestD = d; best = c; }
+        }
+        picks[k] = best;
+    }
+    return picks;
 }
 
 function pickEdgePlayerSpawns(teamCount = 2) {
@@ -804,7 +846,7 @@ function pickEdgePlayerSpawns(teamCount = 2) {
     }
 
     if (picks.length < teamCount) return pickRandomPlayerSpawns(teamCount);
-    return picks;
+    return mapSpreadSpawns(picks, candidates);
 }
 
 function pickIslandPlayerSpawns(teamCount = 2) {
@@ -816,9 +858,9 @@ function pickIslandPlayerSpawns(teamCount = 2) {
     let radius = Math.max(6, Math.floor(Math.min(GRID_W, GRID_H) * 0.34), Math.min(Math.floor(Math.min(GRID_W, GRID_H) / 2) - 3, Math.max(mapMineLayout().islandR + 5, MAP_VOID.ringOut + SPAWN_CLEAR + 3)));
     let picks = [];
     for (let i = 0; i < teamCount; i++) {
-        let ang = (Math.PI * 2 * i) / teamCount;
-        let gx = Math.round(centerX + detCos(ang) * radius);
-        let gy = Math.round(centerY + detSin(ang) * radius);
+        let ang = (Math.PI * 2 * i) / teamCount + (GRID_H > GRID_W ? Math.PI / 2 : 0);
+        let gx = Math.round(centerX + detCos(ang) * radius * mapStretchX());
+        let gy = Math.round(centerY + detSin(ang) * radius * mapStretchY());
         gx = Math.max(1, Math.min(GRID_W - 2, gx));
         gy = Math.max(1, Math.min(GRID_H - 2, gy));
         if (cellType[(grid[gy][gx]) - 1] !== TYPE_FLOOR) {
@@ -866,7 +908,7 @@ function pickIslandsPlayerSpawns(teamCount = 2) {
     }
 
     if (picks.length < teamCount) return pickEdgePlayerSpawns(teamCount);
-    return picks;
+    return mapSpreadSpawns(picks, candidates);
 }
 
 function pickArenaPlayerSpawns(teamCount = 2) {
@@ -922,7 +964,7 @@ function pickArenaPlayerSpawns(teamCount = 2) {
     }
 
     if (picks.length < teamCount) return pickEdgePlayerSpawns(teamCount);
-    return picks;
+    return mapSpreadSpawns(picks, candidates);
 }
 
 // Crossroads: between the roads, every player as far from them as the next
@@ -937,8 +979,8 @@ function pickCrossroadsPlayerSpawns(teamCount = 2) {
         // (On the square through the diagonals' points: the same distance
         // from the nearer road for two and for four players.)
         let c = detCos(ang), sn = detSin(ang), k = off / Math.max(Math.abs(c), Math.abs(sn), 1e-6) * Math.SQRT1_2 * Math.SQRT2;
-        let gx = Math.max(2, Math.min(GRID_W - 3, Math.round(L.cx + c * k)));
-        let gy = Math.max(2, Math.min(GRID_H - 3, Math.round(L.cy + sn * k)));
+        let gx = Math.max(2, Math.min(GRID_W - 3, Math.round(L.cx + c * k * mapStretchX())));
+        let gy = Math.max(2, Math.min(GRID_H - 3, Math.round(L.cy + sn * k * mapStretchY())));
         if (cellType[(grid[gy][gx]) - 1] !== TYPE_FLOOR) { let n = findNearestWalkable(gx, gy, L.cx, L.cy); gx = n.x; gy = n.y; }
         picks.push({ gx, gy });
     }
@@ -951,19 +993,39 @@ function pickCirclePlayerSpawns(teamCount = 2) {
     teamCount = Math.max(2, Math.min(8, Math.floor(teamCount || 2)));
     let L = mapMineLayout(), inset = Math.max(L.arenaRing + 2, Math.floor(L.mapMin * 0.16) + 1);
     let radius = Math.max(3, MAP_VOID.circleR - inset), phase = rng() * Math.PI * 2, picks = [];
+    // (A longer one: from near its ends.)
+    if (GRID_W !== GRID_H) phase = (GRID_H > GRID_W ? Math.PI / 2 : 0) + (phase / Math.PI - 1) * 0.3;
     for (let i = 0; i < teamCount; i++) {
         let ang = phase + (Math.PI * 2 * i) / teamCount;
-        let gx = Math.max(1, Math.min(GRID_W - 2, Math.round(L.cx + detCos(ang) * radius)));
-        let gy = Math.max(1, Math.min(GRID_H - 2, Math.round(L.cy + detSin(ang) * radius)));
+        let gx = Math.max(1, Math.min(GRID_W - 2, Math.round(L.cx + detCos(ang) * radius * mapStretchX())));
+        let gy = Math.max(1, Math.min(GRID_H - 2, Math.round(L.cy + detSin(ang) * radius * mapStretchY())));
         if (cellType[(grid[gy][gx]) - 1] !== TYPE_FLOOR) { let n = findNearestWalkable(gx, gy, L.cx, L.cy); gx = n.x; gy = n.y; }
         picks.push({ gx, gy });
     }
     return picks;
 }
 
+// (Each added: the floor tile farthest from the others, a little off the map's edge.)
+function mapMoreSpawns(spawns, teamCount) {
+    const out = spawns.map(s => ({ gx: s.gx, gy: s.gy }));
+    while (out.length < teamCount) {
+        let best = null, bestD = -1;
+        for (let gy = 2; gy < GRID_H - 2; gy++) for (let gx = 2; gx < GRID_W - 2; gx++) {
+            if (cellType[gy * GRID_W + gx] !== TYPE_FLOOR) continue;
+            let d = Infinity;
+            for (const o of out) d = Math.min(d, (gx - o.gx) * (gx - o.gx) + (gy - o.gy) * (gy - o.gy));
+            if (d > bestD) { bestD = d; best = { gx, gy }; }
+        }
+        out.push(best || { ...out[0] });
+    }
+    return out;
+}
+
 function pickPlayerSpawns(teamCount = 2) {
     // (Laid out with the void, which kept off them: generateVoid.)
     if (MAP_VOID.spawns && MAP_VOID.spawns.length >= teamCount) return MAP_VOID.spawns.slice(0, teamCount).map(r => ({ gx: r.gx, gy: r.gy }));
+    // (A drawn map with fewer places than there are players: the rest anywhere on its floor.)
+    if (customMapOn()) return mapMoreSpawns(MAP_VOID.spawns || [], teamCount);
     if (MAP_TYPE === 'circle') return pickCirclePlayerSpawns(teamCount);
     if (MAP_TYPE === 'crossroads') return pickCrossroadsPlayerSpawns(teamCount);
     if (MAP_TYPE === 'arena') return pickArenaPlayerSpawns(teamCount);

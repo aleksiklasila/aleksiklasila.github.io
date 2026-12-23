@@ -31,6 +31,7 @@ export class Trails {
       this.root.add(m)
     }
   }
+  dress(colors:number[]){for(const [i,m] of this.meshes.entries())m.material.color.setHex(colors[i])}
   clear(id?:number){
     for(let i=0;i<4;i++)if(id===undefined || i===id){this.tracks[i].length=0;this.dirty[i]=true}
     this.draw()

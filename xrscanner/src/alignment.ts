@@ -52,6 +52,13 @@ export class Alignment {
   confirmed=-Infinity
   // Found by the rough map of the room alone, good to about its cells.
   rough=false
+  // What someone else worked out. Good enough to go on with until the corners
+  // say more.
+  adopt(frame:Frame,now:number){
+    this.frame=frame
+    this.rough=true
+    this.confirm(now)
+  }
   // It still fits.
   confirm(now:number){
     this.confirmed=now

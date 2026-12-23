@@ -164,7 +164,9 @@ export class Nav {
       if(!this.relief.ready){this.relief.sort(40);return false}
     }
     const {dist,height,next}=this.work
+    const from=performance.now()
     for(let budget=220;budget && this.heap.length;){
+      if(!(budget%20) && performance.now()-from>.7)break
       const c=this.pop()
       if(this.done[c])continue
       this.done[c]=1

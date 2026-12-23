@@ -301,9 +301,9 @@ function updateControlGroupBar() {
         bar.dataset.built = '1';
         bar.querySelectorAll('.control-group-btn').forEach(btn => {
             if (btn.dataset.popupGroup) return;
-            bindInstantPress(btn, () => {
+            bindInstantPress(btn, ev => {
                 if (!gameStarted || gameOver) return;
-                handleControlGroupKey(btn.dataset.group, false);
+                handleControlGroupKey(btn.dataset.group, !!(ev && (ev.shiftKey || ev.ctrlKey || ev.metaKey)));
             }, {
                 longPressMs: 320,
                 onLongPress: () => {
@@ -313,9 +313,9 @@ function updateControlGroupBar() {
             });
         });
         bar.querySelectorAll('.control-group-popup-btn').forEach(btn => {
-            bindInstantPress(btn, () => {
+            bindInstantPress(btn, ev => {
                 if (!gameStarted || gameOver) return;
-                handlePopupControlGroupKey(btn.dataset.popupGroup, false);
+                handlePopupControlGroupKey(btn.dataset.popupGroup, !!(ev && (ev.shiftKey || ev.ctrlKey || ev.metaKey)));
             }, {
                 longPressMs: 320,
                 onLongPress: () => {
@@ -398,11 +398,48 @@ function updateControlGroupBar() {
     }
 }
 
+// A group saved: its button lights up for a moment.
+function controlGroupSavedFlash(sel) {
+    const b = document.querySelector('#control-group-bar ' + sel);
+    if (!b || typeof b.animate !== 'function') return;
+    b.animate([{ boxShadow: '0 0 0 2px #7fe0a0', background: '#1f5a38' }, { boxShadow: '0 0 0 0 #7fe0a000' }], { duration: 450, easing: 'ease-out' });
+}
+// The same group's key pressed twice in quick succession: the camera goes to it, to the thing of it nearest its middle
+// (between two halves of a group there is nothing to see).
+let _groupKeyLast = null, _groupKeyLastAt = -Infinity;
+function controlGroupPressedTwice(num) {
+    // (When it was pressed, not when a slow frame let it be handled.)
+    const now = (window.event && window.event.timeStamp) || performance.now(), twice = _groupKeyLast === num && now - _groupKeyLastAt < 400;
+    _groupKeyLast = twice ? null : num; _groupKeyLastAt = now;
+    return twice;
+}
+function centerCameraOnSelection() {
+    const at = e => Number.isFinite(e.x) ? [e.x, e.y] : [e.gx * TILE + TILE / 2, e.gy * TILE + TILE / 2];
+    const things = selectedUnits.length ? selectedUnits : selectedEntities;
+    // (Of a big group a couple of thousand, evenly picked, are enough.)
+    const step = Math.ceil(things.length / 2048);
+    let sx = 0, sy = 0, k = 0, best = null, bd = Infinity;
+    for (let i = 0; i < things.length; i += step, k++) { const p = at(things[i]); sx += p[0]; sy += p[1]; }
+    sx /= k; sy /= k;
+    for (let i = 0; i < things.length; i += step) { const p = at(things[i]), d = (p[0] - sx) ** 2 + (p[1] - sy) ** 2; if (d < bd) { bd = d; best = p; } }
+    if (!best) return;
+    camera.x = best[0] - viewW / camera.zoom / 2;
+    camera.y = best[1] - viewH / camera.zoom / 2;
+    clampCamera();
+}
+
+// (Shift or Ctrl + a group's key with nothing selected: the group stays as it was.)
+function groupNothingToSave(name, group) {
+    const has = group && ((group.units || []).some(u => u && !u.dead) || (group.entities || []).some(e => e && !(e.energy !== undefined && e.energy <= 0)));
+    uiNotice(has ? `Nothing is selected: group ${name} is kept as it was.` : `Nothing is selected to save as group ${name}.`);
+}
+
 function handleControlGroupKey(num, assignMode) {
     if (!num || num < '1' || num > '9') return;
     if (assignMode) {
         let unitsSnap = selectedUnits.filter(u => u && !u.dead);
         let entitiesSnap = selectedEntities.filter(e => e && !(e.energy !== undefined && e.energy <= 0));
+        if (!unitsSnap.length && !entitiesSnap.length) { groupNothingToSave(num, controlGroups[num]); return; }
         let subSnap = {};
         for (let u of unitsSnap) {
             let key = getUnitGroupKey(u);
@@ -414,6 +451,8 @@ function handleControlGroupKey(num, assignMode) {
         }
         controlGroups[num] = { units: unitsSnap, entities: entitiesSnap, activeSubGroups: subSnap };
         ensureControlGroupAlertState(num);
+        controlGroupSavedFlash(`[data-group="${num}"]`);
+        _groupKeyLast = null;
     } else if (controlGroups[num]) {
         let grp = getControlGroupSnapshot(num);
         if (!grp) return;
@@ -421,7 +460,9 @@ function handleControlGroupKey(num, assignMode) {
         selectedEntities = grp.entities.filter(e => e && !(e.energy !== undefined && e.energy <= 0));
         activeSubGroups = { ...(grp.activeSubGroups || {}) };
         controlGroups[num] = { units: selectedUnits, entities: selectedEntities, activeSubGroups: { ...activeSubGroups } };
-        updateInfoPanel();
+        // (Its panel after the frame that shows the selection, as after a box.)
+        requestInfoPanelRefreshAfterFrame();
+        if (controlGroupPressedTwice(num) && (selectedUnits.length || selectedEntities.length)) centerCameraOnSelection();
     }
     updateControlGroupBar();
 }
@@ -432,6 +473,7 @@ function handlePopupControlGroupKey(key, assignMode) {
     if (assignMode) {
         let unitsSnap = selectedUnits.filter(u => u && !u.dead);
         let entitiesSnap = selectedEntities.filter(e => e && !(e.energy !== undefined && e.energy <= 0));
+        if (!unitsSnap.length && !entitiesSnap.length) { groupNothingToSave(key.toUpperCase(), popupControlGroups[key]); return; }
         let subSnap = {};
         for (let u of unitsSnap) {
             let gk = getUnitGroupKey(u);
@@ -442,6 +484,7 @@ function handlePopupControlGroupKey(key, assignMode) {
             subSnap[gk] = activeSubGroups[gk] !== false;
         }
         popupControlGroups[key] = { units: unitsSnap, entities: entitiesSnap, activeSubGroups: subSnap };
+        controlGroupSavedFlash(`[data-popup-group="${key}"]`);
         updateControlGroupBar();
         return;
     }
@@ -455,6 +498,9 @@ function handlePopupControlGroupKey(key, assignMode) {
         return;
     }
 
+    // (Its key again: closed.)
+    const popup = document.getElementById('research-popup');
+    if (activePopupControlGroupKey === key && popup && !popup.classList.contains('hidden')) { setResearchPopupOpen(false); return; }
     activePopupControlGroupKey = key;
     setResearchPopupOpen(true);
     updateControlGroupBar();

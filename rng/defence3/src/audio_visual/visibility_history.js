@@ -444,7 +444,8 @@ function historyStructureFrame(h) {
     if (C.T === T && C.vis === visibilityVersion && C.views === _pageStructViews) return C.H;
     const views = _pageStructViews;
     const n = T.n, W = h.width;
-    if (C.cap < n) {
+    // (Also with no structure at all, the arena's.)
+    if (C.cap < n || C.cap === 0) {
         const cap = Math.max(1024, Math.ceil(n * 1.25)), st = new Uint8Array(cap), se = new Int32Array(cap), sv = new Uint8Array(cap);
         if (C.state) { st.set(C.state); se.set(C.ser); sv.set(C.gsaved); }
         C.state = st; C.ser = se; C.gsaved = sv; C.G = _historyColumnsAlloc(T, cap, C.G); C.cap = cap;

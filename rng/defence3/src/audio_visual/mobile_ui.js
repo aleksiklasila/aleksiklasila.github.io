@@ -1199,7 +1199,7 @@ function _muiGroup(n, replace) {
 function _muiPickBuild(key) {
     if (typeof buildPlacementDragActive !== 'undefined' && buildPlacementDragActive) mobileInput.stopPlacing();
     if (!key) { if (selectedBuildItem) { selectedBuildItem = null; updateBuildMenu(); } return; }
-    if (!isBuildItemAvailable(key)) { _muiToast('Only one of it at a time'); return; }
+    if (!isBuildItemAvailable(key)) { _muiToast(thingBanned('building', key) ? 'Banned in this match' : 'Only one of it at a time'); return; }
     selectedBuildItem = key; mui.lastBuild = key;
     if (mui.buildTool === 'pan') mui.buildTool = mui.lastTool || 'paint';
     // (The last ones used, at the places they had: a new one takes the oldest's.)

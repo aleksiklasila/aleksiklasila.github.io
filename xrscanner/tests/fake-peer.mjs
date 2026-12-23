@@ -12,7 +12,8 @@ export function network({latency=20,jitter=0,loss=0,random}={}){
       // Callbacks of a phone see that phone's storage.
       const storage=globalThis.sessionStorage
       ;(this.handlers[name]??=[]).push((...a)=>{
-        const other=globalThis.sessionStorage
+        const run=(this.device??this.owner?.device)?.run,other=globalThis.sessionStorage
+        if(run){run(()=>f(...a));return}
         globalThis.sessionStorage=storage
         try{f(...a)}finally{globalThis.sessionStorage=other}
       })
@@ -73,8 +74,9 @@ export function network({latency=20,jitter=0,loss=0,random}={}){
     destroyed=false
     registered=false
     channels=[]
-    constructor(id){
+    constructor(id,{token}={}){
       super()
+      this.token=token
       this.id=id
       this.device=device
       device.peers.add(this)
@@ -85,19 +87,25 @@ export function network({latency=20,jitter=0,loss=0,random}={}){
         if(this.destroyed || this.dead)return
         if(!device.up)return this.abort('network')
         const other=net.peers.get(this.id)
-        if(other && other!==this)return this.abort('unavailable-id')
+        // Whoever shows the token of the name gets it back, as on PeerServer.
+        if(other && other!==this && !(this.token && other.token===this.token))return this.abort('unavailable-id')
         net.peers.set(this.id,this)
-        this.registered=this.open=true
-        this.emit('open')
+        this.registered=true
+        // PeerServer says nothing if it still had the name on its list, but
+        // everything works from here on.
+        if(other){this.socket={_socket:{readyState:1}};return}
+        this._handleMessage({type:'OPEN'})
       },net.latency)
     }
+    _handleMessage({type}){if(type==='OPEN'){this.socket=undefined;this.open=true;this.emit('open')}}
     abort(type){
-      this.emit('error',{type})
+      this.emit('error',{type,message:type})
       if(this.registered)this.disconnect();else this.destroy()
     }
     disconnect(){
       if(this.disconnected)return
       this.open=false
+      this.socket=undefined
       this.disconnected=true
       if(device.up && net.peers.get(this.id)===this)net.peers.delete(this.id)
       this.emit('disconnected')
@@ -111,11 +119,18 @@ export function network({latency=20,jitter=0,loss=0,random}={}){
       if(this.disconnected){this.emit('error',{type:'disconnected'});return}
       const channel=new Channel(this,id,options)
       this.channels.push(channel)
-      setTimeout(()=>{
+      const offer=(left=5000)=>{
         if(!device.up || this.dead || this.destroyed)return
         const host=net.peers.get(id)
-        if(!host){this.emit('error',{type:'peer-unavailable'});return}
-        if(host.dead || !host.device.up || !host.open)return
+        // PeerServer keeps an offer for a while, in case the other one comes.
+        if(!host){
+          if(left>0){if(!channel.closed)setTimeout(()=>offer(left-100),100)}
+          else this.emit('error',{type:'peer-unavailable',message:'Could not connect to peer '+id})
+          return
+        }
+        // A frozen page answers when it wakes up.
+        if(host.device.frozen && host.device.up && !host.dead){if(!channel.closed)setTimeout(()=>offer(left),200);return}
+        if(host.dead || !host.device.up || !host.open && !host.socket)return
         const other=new Channel(host,this.id,options)
         host.channels.push(other)
         other.other=channel;channel.other=other
@@ -126,7 +141,8 @@ export function network({latency=20,jitter=0,loss=0,random}={}){
           channel.open=other.open=true
           other.emit('open');channel.emit('open')
         },net.latency)
-      },net.latency)
+      }
+      setTimeout(()=>offer(),net.latency)
       return channel
     }
     destroy(){

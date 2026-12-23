@@ -805,7 +805,19 @@ function _isBuildAreaContested(gx, gy, playerId) {
     return _areaHasForeignBuildPresence(getAreaIdAtTile(gx, gy), playerId);
 }
 
-function canBuildAt(gx, gy, playerId) {
+// The match's build mode (data_static.js BUILD_MODES): whether a new building may go there by it. Beside: one of the
+// eight tiles around has a finished one of the same player; with none standing at all, anywhere in sight.
+function buildModeAllows(gx, gy, itemKey, playerId) {
+    if (BUILD_MODE === 'visible') return true;
+    if (BUILD_MODE === 'clouds' && (BASE_CARD_TYPES[itemKey] || {}).isCloud) return true;
+    for (let y = gy - 1; y <= gy + 1; y++) for (let x = gx - 1; x <= gx + 1; x++) {
+        const e = getTileEntityRef(x, y);
+        if (e && !e._stMine && e.owner === playerId && !e.underConstruction) return true;
+    }
+    return !(playerStructureCount(playerId) > 0);
+}
+// (itemKey: what is to be built, for the build mode; without one that is not asked.)
+function canBuildAt(gx, gy, playerId, itemKey = '') {
     if (gx < 0 || gx >= GRID_W || gy < 0 || gy >= GRID_H) return false;
     if (!isTileActuallyVisibleToPlayer(playerId, gx, gy)) return false;
     if (!(isMultiplayer && gameStarted) && _isBuildAreaContested(gx, gy, playerId)) return false;
@@ -816,6 +828,7 @@ function canBuildAt(gx, gy, playerId) {
     // Don't allow building on gold mines
     if (getGoldMineAt(gx, gy)) return false;
     if (getAstarMineAt(gx, gy)) return false;
+    if (itemKey && !buildModeAllows(gx, gy, itemKey, playerId)) return false;
     // Check within 5 tiles of any fully-built owned building
     /*
     // distance thing disabled for now.
@@ -1453,7 +1466,8 @@ function recomputePlayerPopCaps() {
     }
 
     for (let pid = 0; pid < players.length; pid++) {
-        playerPopCaps[pid] = Math.min(cfgCap, popByOwner[pid] || 0);
+        // (An AI's nests have no houses: match_modes.js.)
+        playerPopCaps[pid] = MODE !== null && pid === MODE.ai ? cfgCap : Math.min(cfgCap, popByOwner[pid] || 0);
     }
 }
 
@@ -1758,12 +1772,12 @@ function getBuildPlacementModeButtonText() {
 
 function getBuildPlacementModeDescription() {
     if (buildPlacementMode === BUILD_PLACE_MODE_DRAG_KEEP) {
-        return 'Left Click: place + keep selected | Shift + Left Click: place + drag place + keep selected';
+        return 'Left Click: place + keep selected | Shift or Ctrl + Left Click: place + drag place + keep selected';
     }
     if (buildPlacementMode === BUILD_PLACE_MODE_SHIFT_KEEP) {
-        return 'Left Click: place + unselect | Shift + Left Click: place + keep selected';
+        return 'Left Click: place + unselect | Shift or Ctrl + Left Click: place + keep selected';
     }
-    return 'Left Click: place + unselect | Shift + Left Click: place + keep selected + drag place';
+    return 'Left Click: place + unselect | Shift or Ctrl + Left Click: place + keep selected + drag place';
 }
 
 function updateBuildPlacementModeButton() {

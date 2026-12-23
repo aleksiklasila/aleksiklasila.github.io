@@ -348,15 +348,24 @@ test('the next game after each round is one that was not on yet',()=>{
   el('switchRide').onclick()
   panel.querySelectorAll('[data-mode]')[1].onclick()
   el('startRound').onclick()
-  let t=10
+  let t=10,late=0
+  const clock=performance.now
+  performance.now=()=>clock.call(performance)+late
   for(let i=1;i<modes.length;i++){
     assert.ok(!seen.has(drive.play.round.mode))
     seen.add(drive.play.round.mode)
     drive.frame(t+=30,view,map,.02)
     el('resign').onclick()
-    assert.ok(el('nextLabel').textContent)
-    el('nextRound').onclick()
+    const fresh=[0,1,2].find(k=>!seen.has(modes[drive.play.ballot.options[k]]))
+    assert.ok(i===modes.length-1 || fresh!==undefined && el('ballot'+fresh+'Name').textContent && el('ballot3Name').textContent==='Surprise')
+    el('ballot'+(fresh??0)).onclick()
+    // Alone there is nobody to wait for.
+    drive.frame(t+=30,view,map,.02)
+    late+=600
+    drive.frame(t+=30,view,map,.02)
+    assert.ok(!drive.play.ended && el('roundResult').hidden)
   }
+  performance.now=clock
   assert.equal(seen.size,modes.length-1)
   assert.ok(garage[drive.play.round.mode].includes(drive.play.ride))
 })

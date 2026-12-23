@@ -16,13 +16,15 @@ export const games=[
   {name:'Dash',info:'First through the obstacles to the finish',goal:'Get to the finish first',color:0xffcb45,icon:'M5 21V4m0 1h14l-3 4 3 4H5M9 5v8m5-8v8'},
   {name:'Jump club',info:'Jump the bars. They get faster',goal:'Jump the bars, stay in the ring',color:0xff7a59,icon:'M12 13L3 9m9 4 9 4M12 11a2 2 0 1 0 .1 0M4 19h16'},
   {name:'Hot potato',info:'Tag someone before it blows up',goal:'Don’t be the one who has it',color:0xff4f6d,icon:'M12 8a6 6 0 1 0 .1 0M12 8V4h4l2-2M9 14h.1'},
-  {name:'Gold rush',info:'Collect the most gold',goal:'Grab the gold',color:0xffc21f,icon:'M5 9l7-4 7 4-7 4zM5 9v7l7 4 7-4V9M12 13v7'}
+  {name:'Gold rush',info:'Collect the most gold',goal:'Grab the gold',color:0xffc21f,icon:'M5 9l7-4 7 4-7 4zM5 9v7l7 4 7-4V9M12 13v7'},
+  {name:'Last spot',info:'One spot too few. Get to one before the time runs out',goal:'Get on a spot when they light up',color:0xb07cff,icon:'M9 18V6l10-2v12M9 18a2.5 2.5 0 1 1-.1-1M19 16a2.5 2.5 0 1 1-.1-1'},
+  {name:'Red light',info:'Collect gold, but freeze when the light turns red',goal:'Gold! And don’t move on red',color:0xff5a52,icon:'M8 3h8v18H8zM12 6.5h.1M12 12h.1M12 17.5h.1'}
 ]
-export const [tower,dash,club,potato,gold]=games.map((_,i)=>i)
+export const [tower,dash,club,potato,gold,spots,freeze]=games.map((_,i)=>i)
 // The card that leaves it to chance.
 export const chance=15
 const seats=[0,1,2,3],prizes=[5,3,2,1]
-const voting=12,settle=3.4,showing=5
+const voting=12,settle=3,showing=3.5
 // The tower ------------------------------------------------------------
 export const storey=.3
 const rings=3,thick=.028,crumble=.95
@@ -38,7 +40,16 @@ export const sweep=(time:number)=>{const t=Math.max(0,time-1);return 1.3*t+.045*
 export const counter=(t:number)=>{const s=Math.max(0,t-second);return -(.8*s+.03*s*s)}
 // Alone there is nobody to beat but these marks, for 1, 3 and 5 points:
 // seconds on the tower and in the club, and pieces of gold.
-const marks:Record<number,number[]>={0:[8,20,35],2:[8,18,30],4:[5,10,16]}
+const marks:Record<number,number[]>={0:[8,20,35],2:[8,18,30],4:[5,10,16],5:[10,20,32],6:[4,8,13]}
+// The spots ------------------------------------------------------------
+export const spotRadius=.14
+const pause=1.5
+// Time to cross the whole place, and less of it every time.
+const window=(k:number,size:number)=>(1+2.2*size/.72)*Math.max(.5,.93**k)
+const lot=(n:number)=>{const v=Math.sin(n*127.1+3.7)*43758.5453;return v-Math.floor(v)}
+// The light ------------------------------------------------------------
+export const [green,amber,red]=[0,1,2]
+const reaction=.45
 // The potato -----------------------------------------------------------
 const touch=.27
 
@@ -94,6 +105,16 @@ export class Party {
   private tagged=0
   // When each player last had a tile below.
   private stood=[0,0,0,0]
+  // How many times the spots have lit up, how many there are, and when.
+  beat=0
+  count=0
+  opens=0
+  // The spots somebody stands on, for everyone to see.
+  taken=0
+  private lamp=new T.Group()
+  private ring=new T.Mesh(new T.RingGeometry(.965,1,72).rotateX(-Math.PI/2).translate(0,.005,0),new T.MeshBasicMaterial({transparent:true,opacity:.8,depthWrite:false}))
+  private lamps:T.Mesh<T.SphereGeometry,T.MeshBasicMaterial>[]=[]
+  private marks:T.Group[]=[]
   private nextCoin=0
   private nextTry=0
   private clock=0
@@ -123,7 +144,21 @@ export class Party {
       return b.bake()
     })
     this.stand.add(disc,floor,post,...this.bars)
-    this.local.add(this.mesh,this.stand,this.potato)
+    // It hangs over the middle, and a ring around the place has its color.
+    this.lamp.add(new T.Mesh(new T.CylinderGeometry(.03,.03,.3,16).translate(0,.62,0),new T.MeshStandardMaterial({color:0x232b38,roughness:.6})),this.ring)
+    for(let i=0;i<3;i++){
+      const m=new T.Mesh(new T.SphereGeometry(.042,16,10),new T.MeshBasicMaterial())
+      m.position.y=.53+.09*i
+      this.lamps.push(m);this.lamp.add(m)
+    }
+    for(let i=0;i<3;i++){
+      const g=new T.Group(),mat=new T.MeshBasicMaterial({color:0xb07cff,transparent:true,opacity:.75,side:T.DoubleSide,depthWrite:false})
+      const disc=new T.Mesh(new T.CircleGeometry(spotRadius,32).rotateX(-Math.PI/2),mat),beam=new T.Mesh(new T.CylinderGeometry(spotRadius,spotRadius,1,24,1,true).translate(0,.5,0),mat.clone())
+      disc.position.y=.006
+      g.add(disc,beam)
+      this.marks.push(g)
+    }
+    this.local.add(this.mesh,this.stand,this.potato,this.lamp,...this.marks)
     this.reset()
   }
   reset(total=5){
@@ -145,6 +180,8 @@ export class Party {
   get racing(){return this.game===dash && this.stage!=='vote' && this.stage!=='over'}
   get over(){return this.stage==='over'}
   get live(){return this.stage==='play'}
+  // Gold decides.
+  get golden(){return this.game===gold || this.game===freeze}
   // On the platforms every tile counts, so nothing bridges a gap there.
   get exact(){return this.game===tower && (this.stage==='ready' || this.stage==='play' || this.stage==='result')}
   alive(id:number){return !!(this.playing&(1<<id)) && !(this.out&(1<<id))}
@@ -192,6 +229,69 @@ export class Party {
     }
     return best>-Infinity
   }
+  // Spots --------------------------------------------------------------
+  get closes(){return this.opens+window(this.beat,this.size)}
+  lit(now:number){return this.live && this.game===spots && now>=this.opens && now<this.closes}
+  // Everyone works out the same places.
+  spot(i:number,out=new T.Vector3()){
+    const seed=Math.round(this.center.x*100)*7+Math.round(this.center.z*100)*13+this.beat*31
+    const a=Math.PI*2*(lot(seed)+(i+.2*lot(seed+i+5))/this.count),r=this.size*(this.count>1?.62+.28*lot(seed+i+9):.8*lot(seed+i+9))
+    return out.set(this.center.x+r*Math.sin(a),this.center.y,this.center.z+r*Math.cos(a))
+  }
+  // The closest one to each spot has it.
+  private seated(players:Racer[]){
+    const safe=new Map<number,number>()
+    for(let i=0;i<this.count;i++){
+      this.spot(i,this.at)
+      let best=spotRadius+.03,who=-1
+      for(const p of players){
+        const d=Math.hypot(p.position.x-this.at.x,p.position.z-this.at.z)
+        if(d<best && !safe.has(p.id) && Math.abs(p.position.y-this.at.y)<.25){best=d;who=p.id}
+      }
+      if(who>=0)safe.set(who,i)
+    }
+    return safe
+  }
+  private music(now:number,players:Racer[],arena:Arena){
+    if(!this.count){this.count=Math.max(1,Math.min(3,players.length-1));this.beat=0;this.opens=now+pause}
+    const safe=this.seated(players)
+    this.taken=now<this.opens?0:[...safe.values()].reduce((n,i)=>n|1<<i,0)
+    if(now<this.closes)return
+    // If nobody got there everyone gets another go.
+    if(safe.size || players.length<2)for(const p of players)if(!safe.has(p.id)){
+      if(--this.lives[p.id]<=0)this.lose(p.id,arena,'no spot left')
+      else this.notice=this.name(arena,p.id)+(arena.practice && !p.id?' were':' was')+' too late'
+    }
+    this.beat++
+    this.count=Math.max(1,Math.min(3,this.left-1))
+    this.opens=now+pause
+    this.taken=0
+  }
+  // Red light ----------------------------------------------------------
+  // The same sequence for everyone: a while of green, a warning, then red.
+  signal(now:number){
+    const seed=Math.round(this.center.x*100)*3+Math.round(this.center.z*100)*11
+    let t=now-this.began
+    for(let k=0;k<40;k++){
+      const go=2.6+2.6*lot(seed+k),stop=1.7+1.3*lot(seed+k+50)
+      if(t<go)return green
+      if(t<go+.7)return amber
+      if(t<go+.7+stop)return red
+      t-=go+.7+stop
+    }
+    return green
+  }
+  private still(now:number,players:Racer[],arena:Arena){
+    // Red long enough for everyone to have seen it.
+    if(this.signal(now)!==red || this.signal(now-reaction)!==red)return
+    for(const p of players){
+      const v=p.motion?.velocity
+      if(!v || Math.hypot(v.x,v.z)<.12 || arena.stunned(p.id) || !arena.crash(p.id))continue
+      const n=Math.min(2,this.found[p.id])
+      this.found[p.id]-=n
+      this.notice=this.name(arena,p.id)+' moved'+(n?' · −'+n+' gold':'')
+    }
+  }
   // Where a player starts.
   grid(id:number){
     if(this.game===dash)return this.course.grid(id)
@@ -236,6 +336,7 @@ export class Party {
     this.places.fill(0);this.found.fill(0);this.lives.fill(chances)
     this.tile.fill(0);this.fell.fill(-1);this.due.fill(0)
     this.holder=-1
+    this.beat=this.count=this.taken=0
     for(const o of this.coins)o.visible=false
     if(pick===dash){this.course.auto=Math.min(12,5+this.no);this.course.reset(1)}
   }
@@ -313,7 +414,7 @@ export class Party {
       if(this.game===dash?this.course.stage==='race':now>=this.until){
         this.stage='play'
         this.began=now
-        this.until=this.game===dash?this.course.until:now+(this.game===gold?35:this.game===tower?100:90)
+        this.until=this.game===dash?this.course.until:now+(this.game===gold?35:this.game===freeze?40:this.game===tower?100:90)
         this.nextCoin=0
         this.stood.fill(now)
         if(this.game===potato)this.light(now,players)
@@ -332,8 +433,12 @@ export class Party {
       if(this.game===tower)this.drop(now,still,arena)
       else if(this.game===club)this.spin(now,still,arena)
       else if(this.game===potato)this.pass(now,still,arena)
-      else this.collect(now,still,base,site)
-      const first=seats.filter(i=>this.playing&(1<<i)).length,done=this.game===gold?false:this.left<=(first>1?1:0)
+      else if(this.game===spots)this.music(now,still,arena)
+      else{
+        this.collect(now,still,base,site)
+        if(this.game===freeze)this.still(now,still,arena)
+      }
+      const first=seats.filter(i=>this.playing&(1<<i)).length,done=this.golden?false:this.left<=(first>1?1:0)
       if(done || now>=this.until)this.finish(now,arena,false)
     }else if(this.stage==='result' && now>=this.until){
       this.last=this.game
@@ -351,13 +456,13 @@ export class Party {
   }
   private finish(now:number,arena:Arena,paid:boolean){
     if(!paid){
-      if(this.game===gold){
+      if(this.golden){
         const ids=seats.filter(i=>this.playing&(1<<i))
         for(const i of ids)this.places[i]=1+ids.filter(k=>this.found[k]>this.found[i]).length
       }else for(const i of seats)if(this.alive(i))this.places[i]=1
       const n=seats.filter(i=>this.playing&(1<<i)).length
       if(n===1){
-        const id=seats.find(i=>this.playing&(1<<i))!,did=this.game===gold?this.found[id]:now-this.began
+        const id=seats.find(i=>this.playing&(1<<i))!,did=this.golden?this.found[id]:now-this.began
         this.earned=[5,3,1][[2,1,0].findIndex(k=>did>=(marks[this.game]?.[k]??Infinity))]??0
         arena.scores[id]+=this.earned
       }else for(const i of seats)if(this.places[i])arena.scores[i]+=n>1 && this.places[i]===n?1:prizes[this.places[i]-1]
@@ -479,6 +584,22 @@ export class Party {
       const angles=this.arms(this.stage==='play'?now:this.began=now)
       this.bars.forEach((b,i)=>{b.visible=i<angles.length && this.stage!=='result';b.rotation.y=angles[i]??0;b.scale.x=this.long(i,now)})
     }
+    this.lamp.visible=this.game===freeze
+    if(this.game===freeze){
+      this.lamp.position.copy(this.center)
+      const on=this.stage==='play'?this.signal(now):red
+      this.ring.scale.set(this.size+.12,1,this.size+.12)
+      this.ring.material.color.setHex([0x3ddc6a,0xffc21f,0xff4a3d][on])
+      for(const [i,m] of this.lamps.entries()){m.material.color.setHex(i===on?[0x3ddc6a,0xffc21f,0xff4a3d][i]:[0x123a20,0x4a3a10,0x4a1814][i]);m.scale.setScalar(i===on?1.15:.9)}
+    }
+    const lit=this.lit(now),share=lit?(this.closes-now)/(this.closes-this.opens):0
+    for(const [i,g] of this.marks.entries()){
+      if(!(g.visible=lit && i<this.count))continue
+      this.spot(i,g.position)
+      const mine=!!(this.taken&(1<<i))
+      g.children[1].scale.y=.02+.5*share
+      for(const o of g.children){const m=(o as T.Mesh<T.BufferGeometry,T.MeshBasicMaterial>).material;m.color.setHex(mine?0x3ddc6a:share<.3?0xff4a3d:0xb07cff);m.opacity=o===g.children[1]?.22:.55+.2*Math.sin(now*(share<.3?22:9))}
+    }
     const at=this.game===potato && this.holder>=0?where(this.holder):undefined
     this.potato.visible=!!at
     if(at){
@@ -496,7 +617,8 @@ export class Party {
     if(this.racing)return words.concat(this.course.snapshot(now))
     // The rest of the words depend on the game.
     words.push(cm(this.center.x),cm(this.center.y),cm(this.center.z),Math.round(this.size*1000),Math.max(0,Math.min(32767,Math.round((now-this.began)*100))))
-    if(this.game===gold)return words.concat(this.found,this.earned)
+    if(this.golden)return words.concat(this.found,this.earned)
+    if(this.game===spots)return words.concat(this.beat|this.count<<8,Math.max(-32767,Math.min(32767,Math.round((this.opens-now)*100))),this.taken,this.lives.reduce((n,l,i)=>n|l<<i*2,0),this.earned)
     if(this.game===club)return words.concat(this.lives,this.earned)
     if(this.game===tower){
       // Two bits a tile, seven tiles a word.
@@ -525,9 +647,16 @@ export class Party {
     this.center.set(d[6]/100,d[7]/100,d[8]/100)
     this.size=T.MathUtils.clamp(d[9]/1000,.1,1)
     this.began=now-Math.max(0,d[10])/100
-    if(this.game===gold || this.game===club){
+    if(this.game===spots){
+      this.beat=d[11]&255;this.count=Math.min(3,(d[11]>>8)&3)
+      this.opens=now+d[12]/100
+      this.taken=d[13]&7
+      this.lives=seats.map(i=>(d[14]>>i*2)&3)
+      this.earned=d[15]&7
+    }
+    if(this.golden || this.game===club){
       const own=Array.from(d.subarray(11,15),n=>Math.max(0,n))
-      if(this.game===gold)this.found=own;else this.lives=own
+      if(this.golden)this.found=own;else this.lives=own
       this.earned=d[15]&7
     }
     if(this.game===tower)for(let i=0;i<tiles;i++)this.tile[i]=Math.min(2,(d[11+Math.floor(i/7)]>>2*(i%7))&3)

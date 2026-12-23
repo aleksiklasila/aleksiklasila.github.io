@@ -250,3 +250,17 @@ test('bugs that are far out dig themselves to a new way in',()=>{
   run(.5)
   assert.ok(siege.portals.some(o=>o.visible && o.position.distanceTo(bug.position)<.4),'comes out of a portal')
 })
+
+test('all of what lies behind a wall counts as a detour, not only the part next to it',()=>{
+  // A corridor along x < -.7 that a scan connects around the far end alone.
+  const half=2.8,map=room(half,[[-.85,-2.2,-.7,2.8,2]]),reach=map.reach??=new Reach()
+  const ray={origin:new Vector3(.3,1.45,1),direction:new Vector3(0,-.8,-.6).normalize()}
+  for(let i=0;i<400 && !reach.ready;i++)reach.update(.02,map,ray,undefined,'robot')
+  assert.ok(reach.ready && reach.size>15)
+  for(const z of [2,1,0])assert.ok(reach.roundabout(new Vector3(-1.4,0,z)),'behind the wall at '+z)
+  for(const [x,z] of [[.3,-2],[1.5,2],[.2,1],[-.3,-1.5]])assert.ok(!reach.roundabout(new Vector3(x,0,z)),'in the open at '+[x,z])
+  assert.ok(!reach.sees(map,new Vector3(-1.4,0,1)) && reach.sees(map,new Vector3(1,0,-1)))
+  // A ride that got there doesn't take the game along.
+  const at=reach.middle(new Vector3(-1.4,0,1))
+  assert.ok(at.x>-.5,'goes on at '+at.x)
+})

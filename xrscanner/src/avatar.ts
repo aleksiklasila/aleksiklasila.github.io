@@ -46,6 +46,13 @@ export class Avatar {
     this.coat=coat
     for(const m of this.models.values())m.tint(coat)
   }
+  // Throws a punch for each new one.
+  private jabs=-1
+  box(jabs?:number){
+    if(jabs===undefined){this.jabs=-1;return}
+    if(this.jabs>=0 && jabs!==this.jabs)for(const m of this.models.values())m.punch()
+    this.jabs=jabs
+  }
   status(v?:Vitals){
     const sum=v?v.health+(v.armor??0):0
     if(sum<this.sum-.004)for(const m of this.models.values())m.wince()

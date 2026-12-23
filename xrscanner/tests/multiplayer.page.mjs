@@ -11,11 +11,15 @@ function signaling(){
   window.WebSocket=class {
     constructor(url){
       this.id=new URL(url).searchParams.get('id')
+      this.token=new URL(url).searchParams.get('token')
       setTimeout(()=>{
         this.readyState=1
         this.onopen?.()
-        // Like PeerServer: a name belongs to one socket until it closes.
-        if(sockets.has(this.id)){this.onmessage?.({data:'{"type":"ID-TAKEN","payload":{"msg":"taken"}}'});return}
+        // Like PeerServer: a name belongs to one socket until it closes, but
+        // whoever knows its token takes it over, without a word.
+        const old=sockets.get(this.id)
+        if(old && old.token===this.token){sockets.set(this.id,this);return}
+        if(old){this.onmessage?.({data:'{"type":"ID-TAKEN","payload":{"msg":"taken"}}'});return}
         sockets.set(this.id,this)
         this.onmessage?.({data:'{"type":"OPEN"}'})
       })
@@ -23,7 +27,11 @@ function signaling(){
     send(text){
       const msg=JSON.parse(text)
       msg.src=this.id
-      setTimeout(()=>sockets.get(msg.dst)?.onmessage?.({data:JSON.stringify(msg)}))
+      setTimeout(()=>{
+        const to=sockets.get(msg.dst)
+        if(to)to.onmessage?.({data:JSON.stringify(msg)})
+        else if(msg.type==='OFFER')setTimeout(()=>this.onmessage?.({data:JSON.stringify({type:'EXPIRE',src:msg.dst})}),5000)
+      })
     }
     close(){this.readyState=3;if(sockets.get(this.id)===this)sockets.delete(this.id)}
   }
@@ -177,7 +185,8 @@ export async function main(){
     g.menu.shoot(g.drive.anchor,0,'trap')
     await wait(()=>g.menu.round.gear.trapAt>0 && h.menu.round.gear.trapAt>0,'Trap')
     h.click('switchRide')
-    await wait(()=>g.menu.hostPaused,'Host pause')
+    const clock=g.menu.round.elapsed
+    await wait(()=>g.menu.round.elapsed>clock+.5 && !g.menu.hostPaused,'A menu stops nobody else')
     g.net.room.links.get(0).channel.close()
     await wait(()=>!g.net.room.slots.length,'Lost link')
     await wait(()=>g.net.room.slots.length && h.net.party.length===1 && !g.net.paused,'Reconnect')
@@ -185,7 +194,7 @@ export async function main(){
     const previous=g.net.room.peer
     previous.destroy()
     await wait(()=>g.net.room.peer!==previous && g.net.room.slots.length && h.net.party.length===1 && !g.net.paused,'Peer restart')
-    if(g.net.slot!==1 || !g.menu.hostPaused || g.menu.round.gear.trapAt<=0)throw Error('Lost seat or game state after restart')
+    if(g.net.slot!==1 || g.menu.round.gear.trapAt<=0)throw Error('Lost seat or game state after restart')
     h.get('rideMenu').querySelector('[data-mode=deathmatch]').click()
     h.click('startRound')
     await wait(()=>g.net.phase===-1 && g.menu.round.mode==='deathmatch','Competitive mode')
@@ -194,8 +203,8 @@ export async function main(){
     h.drive.anchor.set(0,0,0);h.drive.yaw=0
     g.drive.anchor.set(.65,0,-1)
     await wait(()=>h.net.party[0]?.position.z<-.95 && Math.abs(h.net.party[0]?.position.x)<.05,'Aim')
-    h.menu.shoot(h.drive.anchor,0)
-    await wait(()=>g.menu.down && g.menu.round.arena.scores[0]===1,'Knockdown')
+    // The game sees the new place with the next frame.
+    await wait(()=>{if(!h.menu.round.arena.scores[0])h.menu.shoot(h.drive.anchor,0);return g.menu.down && g.menu.round.arena.scores[0]===1},'Knockdown')
     h.click('switchRide')
     h.get('rideMenu').querySelector('[data-mode=football]').click()
     h.get('rideMenu').querySelector('[data-series="3"]').click()
@@ -214,20 +223,21 @@ export async function main(){
     g.menu.shoot(g.drive.anchor,Math.PI)
     await wait(()=>h.menu.round.field.velocity.z>1,'Guest kick')
     await wait(()=>g.menu.round.field.score[1]===1,'Goal')
-    // The host closes AR and comes back. Same invite, seats and score.
-    const goals=[...h.menu.round.field.score],origin=g.net.hostFrame
+    // One phone closes AR. The other goes on with the game, and a bot plays
+    // until the first one is back in its seat.
+    const goals=[...h.menu.round.field.score]
     h.active(false)
-    await wait(()=>g.net.hostAway || !g.net.room.slots.length,'Host away')
+    await wait(()=>g.net.room.host && g.net.room.ready && !g.net.phase && g.menu.round?.football,'Carries on')
+    await wait(()=>g.menu.round.arena.bots===2,'Stand-in')
+    if(g.menu.round.field.score.join()!==goals.join())throw Error('Lost the score')
     h.active(true,true)
     if(h.get('resumePanel').hidden || h.net.room)throw Error('Resume offer')
     h.click('resumeRoom')
     if(!h.get('resumePanel').hidden || h.net.room.key!==key)throw Error('Resumed another room')
-    await wait(()=>g.net.hostFrame!==origin && h.net.party.length===1 && g.net.phase===-1 && g.menu.round?.football,'Resume')
-    if(h.menu.round.field.score.join()!==goals.join() || g.net.slot!==1)throw Error('Lost the score')
-    g.click('playerReady')
-    await wait(()=>h.net.phase===0 && h.menu.round.field.placed && g.menu.round.field.ball.visible,'Play on')
+    await wait(()=>h.net.guest && h.net.slot===1 && g.net.party.length===1 && h.menu.round?.football && !h.net.phase,'Back in')
+    await wait(()=>!g.menu.round.arena.bots && h.menu.round.field.ball.visible,'Play on')
     g.click('switchRide');g.click('leaveRoom')
-    await wait(()=>!h.net.room.slots.length,'Leave')
+    await wait(()=>h.net.room.host && !h.net.room.slots.length,'Leave')
     g.active(false)
     g.active(true,false)
     g.click('switchRide')

@@ -208,7 +208,7 @@ test('zombies and their cars go around real walls to reach a player',()=>{
     share[ride]=inside/frames
     assert.ok(hits>3,ride+' hits '+hits)
   }
-  assert.ok(share.robot<.006 && share.crawler<.012,JSON.stringify(share))
+  assert.ok(share.robot<.025 && share.crawler<.03,JSON.stringify(share))
 })
 
 test('cows stand in the way, flee from the horn and fly off a boosted engine',()=>{

@@ -20,7 +20,10 @@ export class Rival {
   private reverse=0
   durability=2
   private kick=new Vector3()
-  start(car:Object3D,player:Vector3,durability=2){
+  // Revs the engine for a moment before it comes.
+  private wait=0
+  start(car:Object3D,player:Vector3,durability=2,wait=0){
+    this.wait=wait
     this.speed=.16
     this.reverse=0
     this.durability=durability
@@ -32,8 +35,9 @@ export class Rival {
     const turn=Math.atan2(Math.sin(error),Math.cos(error))
     const backing=this.reverse>0
     this.reverse=Math.max(0,this.reverse-dt)
+    this.wait=Math.max(0,this.wait-dt)
     car.rotation.y+=MathUtils.clamp(turn,-dt*3.6,dt*3.6)
-    const target=backing?-.45:pace*Math.min(1.05,.44+elapsed*.007)*Math.max(.26,Math.cos(turn))
+    const target=backing?-.45:this.wait?0:pace*Math.min(1.05,.44+elapsed*.007)*Math.max(.26,Math.cos(turn))
     this.speed=MathUtils.damp(this.speed,target,5,dt)
     car.position.addScaledVector(this.kick,dt)
     this.kick.multiplyScalar(Math.exp(-7*dt))
@@ -44,6 +48,13 @@ export class Rival {
   }
   // Ran into something real.
   back(){if(!this.reverse)this.reverse=.45}
+  // Somebody just got hit. Leave room to turn around.
+  yield(car:Object3D,player:Vector3){
+    const x=car.position.x-player.x,z=car.position.z-player.z,d=Math.hypot(x,z)
+    if(!d || d>.75)return
+    this.reverse=Math.max(this.reverse,.68)
+    this.kick.set(x/d,0,z/d).multiplyScalar(.65)
+  }
   collide(car:Object3D,player:Vector3,motion:Motion):Impact|undefined{
     const p=car.position,dx=p.x-player.x,dz=p.z-player.z
     const d=Math.hypot(dx,dz)
@@ -54,6 +65,7 @@ export class Rival {
     const slam=descending && player.y>p.y+.055
     const hard=slam || (boost && closing>.72)
     const attack=hard || closing>.38
+    if(!attack && this.wait)return
     this.reverse=.68
     this.kick.set(x,0,z).multiplyScalar(attack?1.35:.65)
     const bounce=attack?.45:.88

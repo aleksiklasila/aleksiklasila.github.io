@@ -14,16 +14,21 @@ export const bodies=Object.fromEntries(rideNames.map(kind=>{
   return [kind,{climb:climbs?.135:.09,low:height-radius,high:height}]
 })) as Record<Ride,Body>
 
-// Direction and speed limit of each heading. Used in every frame.
-const limits=new Float64Array(3*(headings+1))
+const compass=Array.from({length:headings},(_,k)=>[Math.sin(k*2*Math.PI/headings),Math.cos(k*2*Math.PI/headings)])
+// Room in each heading, NaN where nobody has looked. Used in every frame.
+const rooms=new Float64Array(headings)
 export class Explored {
   kind:Ride='crawler'
   // Heading of the unknown space that holds the ride back, if any.
   heading?:number
+  // The way back from the edge that slows it down right now.
+  edge?:{x:number,z:number}
+  // It comes and goes from frame to frame. Believe it for a few more.
+  private since=0
   // Where the ride has been is passable, even if the scan lost it.
   private trail=new Float64Array(128).fill(Infinity)
   private next=0
-  reset(){this.trail.fill(Infinity);this.heading=undefined}
+  reset(){this.trail.fill(Infinity);this.heading=this.edge=undefined}
   visit({x,z}:Vector3){
     const last=(this.next+126)%128
     if((x-this.trail[last])**2+(z-this.trail[last+1])**2<.05**2)return
@@ -59,30 +64,54 @@ export class Explored {
   // ride can follow the edge of a scan at full speed.
   limit(map:Ground,p:Vector3,yaw:number,v:Vector3){
     this.heading=undefined
+    if(++this.since>8)this.edge=undefined
     const {x:x0,z:z0}=v,speed=Math.hypot(x0,z0)
     if(speed<.01)return
     const range=speed*speed/(2*braking)+.1
-    let n=0
-    for(let k=0;k<=headings;k++){
-      const a=k*2*Math.PI/headings
-      const x=k<headings?Math.sin(a):x0/speed,z=k<headings?Math.cos(a):z0/speed
-      if(x0*x+z0*z<.02)continue
-      const d=this.room(map,p,yaw,x,z,range)
-      if(d<Infinity){limits[n++]=x;limits[n++]=z;limits[n++]=Math.min(Math.sqrt(2*braking*d),10*d)}
+    let near=false
+    for(let k=0;k<headings;k++){
+      const [x,z]=compass[k]
+      rooms[k]=x0*x+z0*z<.02?NaN:this.room(map,p,yaw,x,z,range)
+      if(rooms[k]<range)near=true
     }
-    // Apply the most violated limit first. In heading order, a head-on
-    // approach would be deflected to one side.
+    const straight=this.room(map,p,yaw,x0/speed,z0/speed,range)
+    if(!near && straight>=range)return
+    // Which way the edge is, from all around. Its steps are as large as a
+    // cell of the scan, so the last frames have a say as well.
+    let u=0,w=0
+    for(let k=0;k<headings;k++){
+      const [x,z]=compass[k]
+      if(Number.isNaN(rooms[k]))rooms[k]=this.room(map,p,yaw,x,z,range)
+      if(rooms[k]<range){u+=(range-rooms[k])*x;w+=(range-rooms[k])*z}
+    }
+    let all=Math.hypot(u,w)
+    if(all<1e-6){u=x0;w=z0;all=speed}
+    u/=all;w/=all
+    if(this.edge && -(this.edge.x*u+this.edge.z*w)>.5){
+      u-=3*this.edge.x;w-=3*this.edge.z
+      all=Math.hypot(u,w)
+      u/=all;w/=all
+    }
+    // How far it is, and how fast one can still go toward it.
+    let far=Infinity
+    for(let k=0;k<headings;k++){
+      const cos=compass[k][0]*u+compass[k][1]*w
+      if(cos>.35)far=Math.min(far,rooms[k]*cos)
+    }
+    const most=(d:number)=>Math.min(Math.sqrt(2*braking*d),10*d)
+    const over=x0*u+z0*w-most(far)
     let stop=false
-    for(let i=0;i<4;i++){
-      let worst=-1,most=.001
-      for(let l=0;l<n;l+=3){
-        const excess=v.x*limits[l]+v.z*limits[l+1]-limits[l+2]
-        if(excess>most){most=excess;worst=l}
-      }
-      if(worst<0)break
-      v.x-=most*limits[worst];v.z-=most*limits[worst+1]
-      if(limits[worst+2]<.6)stop=true
+    if(over>0){
+      v.x-=over*u;v.z-=over*w
+      stop=most(far)<.6
     }
+    // What is left may still lead into a corner.
+    const rest=Math.hypot(v.x,v.z)
+    if(rest>.01){
+      const free=most(this.room(map,p,yaw,v.x/rest,v.z/rest,range))
+      if(rest>free){v.x*=free/rest;v.z*=free/rest;stop||=free<.6}
+    }
+    if(stop && over>.02*speed){this.edge={x:-u,z:-w};this.since=0}
     // Report where it wanted to go, unless it only brushes past.
     const x=x0-v.x,z=z0-v.z
     if(stop && Math.hypot(x,z)>.5*speed)this.heading=Math.atan2(x,z)

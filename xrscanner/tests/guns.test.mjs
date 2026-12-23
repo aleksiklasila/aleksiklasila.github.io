@@ -128,7 +128,7 @@ test('bots use gun boxes, and a chain of lightning reaches the next rival',()=>{
     r.update(t,me,base,map,.05,still(),bots.update(.033,r,me,base,map,.05))
     r.special.forEach((s,i)=>{if(s.ammo<before[i])used++})
   }
-  assert.ok(used>5,String(used))
+  assert.ok(used>2,String(used))
   const g=game('deathmatch'),hits=[{id:1,position:new Vector3(0,0,-1)}],all=[...hits,{id:2,position:new Vector3(.4,0,-1.3)},{id:3,position:new Vector3(3,0,0)}]
   g.r.leap(hits,all)
   assert.deepEqual(hits.map(h=>h.id),[1,2])

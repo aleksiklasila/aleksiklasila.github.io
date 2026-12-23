@@ -112,3 +112,18 @@ test('bars above zombies and rivals are the same for guests',()=>{
   assert.equal(shown.length,1)
   assert.ok(Math.abs(shown[0].root.position.z+1)<.02)
 })
+
+test('a turret takes the color of its player or team',async()=>{
+  const {Arsenal}=await import('../src/arsenal.ts'),{Color}=await import('three')
+  const a=new Arsenal(),want=[0x31caff,0xff4961,0x31caff,0xd78aff]
+  const has=(o,hex)=>{
+    const c=new Color(hex);let n=0
+    o.traverse(m=>{const v=m.geometry?.getAttribute('color');for(let i=0;v && i<v.count;i++)if(Math.abs(v.getX(i)-c.r)+Math.abs(v.getY(i)-c.g)+Math.abs(v.getZ(i)-c.b)<1e-3)n++})
+    return n
+  }
+  const before=has(a.turrets[0],0xffad42)
+  assert.ok(before>0)
+  a.dress(want);a.dress(want)
+  for(const [i,c] of want.entries())assert.equal(has(a.turrets[i],c),before,'turret '+i)
+  assert.equal(has(a.turrets[0],0xffad42),0)
+})

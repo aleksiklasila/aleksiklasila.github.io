@@ -23,6 +23,9 @@ export class Site {
     const p=this.local?project(this.local,{x,y,z}):{x,y,z},q=surface(this.map,this.cell,p.x,p.y,p.z,up,down)
     return q && this.back?q.clone().copy(project(this.back,q) as Vector3):q
   }
+  // Level enough to build on: within so much of each other, or what the noise
+  // of the scan makes of a flat floor. Up to a real step, that is.
+  level(least:number){return this.map instanceof Ground?Math.max(least,Math.min(.075,2.6*this.map.rough)):least}
   // Whether anyone can get there.
   open(p:Point){
     const reach=this.map instanceof Ground?this.map.reach:undefined

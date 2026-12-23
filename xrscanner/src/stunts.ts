@@ -1,5 +1,5 @@
 import {aloft} from './derby.ts'
-import {MathUtils,Quaternion,Ray,Vector3} from 'three'
+import {MathUtils,Quaternion,Ray,Vector3,type Object3D} from 'three'
 import type {Racer} from './arena.ts'
 import {surface} from './round.ts'
 import {terrain} from './terrain.ts'
@@ -19,6 +19,9 @@ export const dares:Dare[]=[
   {text:'Barrel roll through the hoop',roll:true,hoop:true},{text:'Front flip through the hoop',flip:-1,hoop:true},
   {text:'Corkscrew off a ramp',flip:0,roll:true},{text:'Corkscrew through the hoop',flip:0,roll:true,hoop:true}]
 const prize=15
+// More run-up than this doesn't make a ride any faster. Seconds until the
+// gold on a line is there again.
+const plenty=1.35,again=7
 const meets=({flip,roll,hoop}:Dare,t:{flips:number,rolls:number,hoop:boolean})=>
   (flip===undefined || (flip?Math.sign(t.flips)===flip:!!t.flips)) && (!roll || !!t.rolls) && (!hoop || t.hoop)
 export function trickName({flips,rolls,hoop,clean}:Trick){
@@ -73,6 +76,10 @@ class Kicker {
   placedAt=0
   // How often in a row the way over it wasn't free.
   shut=0
+  // Free floor before and behind it.
+  back=.6
+  front=.6
+  laidAt=0
 }
 // Ramps and hoops on the scanned floor. Tricks score more in a row.
 export class Stunts {
@@ -89,13 +96,17 @@ export class Stunts {
   private until=[0,0,0,0]
   private recent:string[][]=[[],[],[],[]]
   private nextTry=0
+  private tight=1
+  private vain=0
   reset(){
     this.combo.fill(0);this.until.fill(0);this.recent=[[],[],[],[]]
+    this.tight=1
+    this.vain=0
     this.serial=this.nextTry=this.dare=this.level=0
     this.daredAt=-1
     this.ramped.fill(false)
     this.judges=this.judges.map(()=>new Judge())
-    for(const o of this.pieces)o.visible=false
+    for(const o of [...this.pieces,...this.bricks])o.visible=false
   }
   get placed(){return this.kickers.some(k=>k.ramp.visible)}
   solids(out:Solid[]=[]){
@@ -104,47 +115,110 @@ export class Stunts {
   }
   // Needs a level run-up and landing strip without a wall in between.
   private strip(p:Vector3,dir:Vector3,map:World,cell:number,over=.17){
-    if([-.6,-.3,.35,.6,.95].some(d=>{
+    const k=this.tight
+    if([-.6,-.3,.35,.6,.95].map(d=>k*d).some(d=>{
       const q=surface(map,cell,p.x+d*dir.x,p.y,p.z+d*dir.z,.14,.2)
       return !q || Math.abs(q.y-p.y)>.09
     }))return false
-    ray.origin.copy(p).addScaledVector(dir,-.5).y+=over
+    ray.origin.copy(p).addScaledVector(dir,-.5*k).y+=over
     ray.direction.copy(dir)
-    return !terrain(ray,map,cell,1.5,0)
+    return !terrain(ray,map,cell,1.5*k,0)
+  }
+  // Free floor before and behind a ramp, up to where a longer way makes no
+  // difference any more.
+  private reach(p:Vector3,dir:Vector3,map:World,cell:number,side:number){
+    let far=.6
+    while(far<plenty){
+      const d=side*(far+.15),q=surface(map,cell,p.x+d*dir.x,p.y,p.z+d*dir.z,.14,.2)
+      if(!q || Math.abs(q.y-p.y)>.09)break
+      far+=.15
+    }
+    ray.origin.copy(p).y+=.17
+    ray.direction.copy(dir).multiplyScalar(side)
+    const wall=terrain(ray,map,cell,far+.1,0)
+    return wall?Math.max(0,Math.min(far,Math.hypot(wall.x-p.x,wall.z-p.z)-.1)):far
   }
   private place(k:Kicker,base:Vector3,map:World,cell:number,now:number){
-    const start=Math.random()*Math.PI*2
-    for(let i=0;i<14;i++){
-      const a=start+2.4*i,r=i<8?.95:.6,heading=a+(i%2?.5:-.5)
-      const p=surface(map,cell,base.x+r*Math.sin(a),base.y,base.z+r*Math.cos(a),.17,.22)
-      if(p && map instanceof Ground && map.reach && (!map.reach.near(p) || i<10 && map.reach.roundabout(p)))continue
+    const start=Math.random()*Math.PI*2,dir=new Vector3(),hoop=new Vector3()
+    let best=0,at:Vector3|undefined
+    // In a corner there is no room to speed up. Look toward the middle of the
+    // floor as well.
+    const heart=map instanceof Ground && map.reach?.ready?map.reach.heart:base,middle=base.clone().lerp(heart,.6)
+    for(let i=0;i<24;i++){
+      const a=start+2.4*i,from=i%3?base:middle,r=i<18?.95:.6,heading=a+(i%2?.5:-.5)+(i%4>1?Math.PI:0)
+      const p=surface(map,cell,from.x+r*Math.sin(a),base.y,from.z+r*Math.cos(a),.17,.22)
+      if(p && map instanceof Ground && map.reach && (!map.reach.near(p) || i<20 && map.reach.roundabout(p)))continue
       if(!p || this.kickers.some(o=>o!==k && o.ramp.visible && o.ramp.position.distanceTo(p)<1))continue
-      k.dir.set(Math.sin(heading),0,Math.cos(heading))
-      if(!this.strip(p,k.dir,map,cell))continue
-      k.ramp.position.copy(p)
-      k.ramp.position.y=bed(map,cell,p,Math.atan2(-k.dir.x,-k.dir.z),wedge,true)??p.y
-      k.ramp.rotation.y=k.hoop.rotation.y=Math.atan2(-k.dir.x,-k.dir.z)
-      k.hoop.position.copy(p).addScaledVector(k.dir,wedge.d+.37)
-      k.hoop.position.y=surface(map,cell,k.hoop.position.x,p.y,k.hoop.position.z,.14,.2)?.y??p.y
-      k.ramp.visible=k.hoop.visible=true
-      k.placedAt=now
-      k.shut=0
-      return true
+      dir.set(Math.sin(heading),0,Math.cos(heading))
+      if(!this.strip(p,dir,map,cell))continue
+      // Speed comes from the way to the ramp, so that counts most.
+      const back=this.reach(p,dir,map,cell,-1),front=this.reach(p,dir,map,cell,1),ring=wedge.d+.37
+      // Not through the other hoop, and not on top of whoever plays.
+      hoop.copy(p).addScaledVector(dir,ring)
+      const other=this.kickers.find(o=>o!==k && o.ramp.visible),apart=(a:Vector3,b:Vector3,d:number)=>Number(Math.hypot(a.x-b.x,a.z-b.z)<d)
+      const crowded=(other?apart(hoop,other.hoop.position,.7)+apart(hoop,other.ramp.position,.6)+apart(p,other.hoop.position,.6):0)+apart(hoop,base,.35)
+      const value=back+.6*front+.3*Math.random()-.8*crowded+4
+      if(value<=best)continue
+      best=value
+      at=p.clone()
+      k.dir.copy(dir)
+      k.back=back;k.front=front
+      if(back>=plenty && front>=plenty && !crowded)break
     }
-    return false
+    if(!at)return false
+    const p=at
+    k.ramp.position.copy(p)
+    k.ramp.position.y=bed(map,cell,p,Math.atan2(-k.dir.x,-k.dir.z),wedge,true)??p.y
+    k.ramp.rotation.y=k.hoop.rotation.y=Math.atan2(-k.dir.x,-k.dir.z)
+    k.hoop.position.copy(p).addScaledVector(k.dir,wedge.d+.37)
+    k.hoop.position.y=surface(map,cell,k.hoop.position.x,p.y,k.hoop.position.z,.14,.2)?.y??p.y
+    k.ramp.visible=k.hoop.visible=true
+    k.placedAt=now
+    k.shut=0
+    k.laidAt=0
+    return true
   }
-  update(now:number,dt:number,players:Racer[],base:Vector3,map:World,cell:number,award:(t:Trick)=>void){
+  // Gold along the way to the ramp and behind the hoop. It shows the line,
+  // keeps a streak alive and is worth as much as the multiplier.
+  bricks:Object3D[]=[]
+  private line(i:number){return this.bricks.slice(3*i,3*i+3)}
+  private lay(now:number,map:World,cell:number){
+    for(const [i,k] of this.kickers.entries()){
+      const line=this.line(i)
+      if(!k.ramp.visible){for(const o of line)o.visible=false;k.laidAt=0;continue}
+      if(k.laidAt && (now<k.laidAt || line.some(o=>o.visible)))continue
+      k.laidAt=now+again
+      const p=k.ramp.position,ahead=Math.min(k.back,1.1)
+      for(const [n,d] of [-ahead,-.5*(ahead+wedge.d),Math.min(k.front,1.05)].entries()){
+        const o=line[n],q=surface(map,cell,p.x+d*k.dir.x,p.y,p.z+d*k.dir.z,.2,.25)
+        if(!o)continue
+        if(o.visible=!!q)o.position.copy(q!)
+      }
+    }
+  }
+  update(now:number,dt:number,players:Racer[],base:Vector3,map:World,cell:number,award:(t:Trick)=>void,found?:(id:number,n:number)=>void){
     if(now>=this.nextTry){
       this.nextTry=now+.5
       for(const k of this.kickers){
         // Move on when nobody comes by, or the route leads elsewhere, or a
         // wall turned up across the way.
         k.shut=!k.ramp.visible || this.strip(k.ramp.position,k.dir,map,cell,.05+wedge.h)?0:k.shut+1
-        if(k.ramp.visible && k.shut<5 && now-k.placedAt<25 && base.distanceTo(k.ramp.position)<3)continue
+        if(k.ramp.visible && k.shut<5 && now-k.placedAt<(k.back<.9?14:25) && base.distanceTo(k.ramp.position)<3)continue
         if(k.ramp.visible && players.some(p=>p.position.distanceTo(k.ramp.position)<.6))continue
         k.ramp.visible=k.hoop.visible=false
-        if(this.place(k,base,map,cell,now))break
+        if(this.place(k,base,map,cell,now)){this.vain=0;break}
+        // No room for a full run-up. Less of it is better than no ramp.
+        if(!this.placed && ++this.vain>5){this.vain=0;this.tight=Math.max(.55,this.tight-.15)}
       }
+    }
+    this.lay(now,map,cell)
+    for(const [i,k] of this.kickers.entries())for(const o of this.line(i))if(o.visible)for(const p of players){
+      if(aloft(p.motion) || Math.abs(p.position.y-o.position.y)>.3 || Math.hypot(p.position.x-o.position.x,p.position.z-o.position.z)>.18)continue
+      o.visible=false
+      k.laidAt=now+again
+      if(this.combo[p.id])this.until[p.id]=Math.max(this.until[p.id],now+6)
+      found?.(p.id,Math.max(1,this.combo[p.id]))
+      break
     }
     if(this.daredAt<0)this.daredAt=now
     // Too hard, or nobody cares. Ask for something else.
@@ -217,6 +291,7 @@ export class Stunts {
     this.dare=Math.min(dares.length-1,d[3]>>8)
   }
   animate(now:number){
+    for(const [i,o] of this.bricks.entries())if(o.visible)o.rotation.y=now*2.4+i
     for(const {hoop:o} of this.kickers)if(o.visible){
       const pulse=1+.03*Math.sin(now*9)
       o.children[0].scale.setScalar(pulse)

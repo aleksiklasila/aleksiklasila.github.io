@@ -59,9 +59,11 @@ test('missing terrain keeps the clock, checkpoint, pickups and pursuing enemies 
     game.update(0,p,p,world,.02)
     const enemy=game.enemies[0],start=enemy.position.clone()
     for(let t=40;t<=2000;t+=40)game.update(t,p,p,gap,.02)
+    // A car revs the engine a little longer before it comes.
+    if(ride==='crawler')for(let t=2040;t<=4000;t+=40)game.update(t,p,p,gap,.02)
     assert.ok(enemy.visible && enemy.position.distanceTo(start)>.05)
     if(ride==='robot')assert.ok(game.supplies.visible)
-    assert.ok(Math.abs(game.elapsed-2)<1e-6)
+    assert.ok(Math.abs(game.elapsed-(ride==='crawler'?4:2))<1e-6)
   }
 })
 
@@ -154,6 +156,7 @@ test('zombie derby rewards rams, boosted hits and jump landings, while enemy hit
     assert.ok(!game.armed && !game.supplies.visible)
     const enemy=game.enemies[0]
     assert.ok(enemy.visible && game.cars.includes(enemy))
+    for(const c of game.rivals)c.wait=0
     enemy.position.set(0,0,-.24)
     if(landing)p.y=.14
     frame(40)
@@ -205,6 +208,7 @@ test('a contact grants brief immunity, first aid restores health, death ends the
     const enemy=game.enemies[0]
     enemy.visible=true
     enemy.position.copy(p)
+    game.dazed.fill(0)
     game.update(t,p,p,world,.02)
   }
   game.update(0,p,p,world,.02)

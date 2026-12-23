@@ -195,9 +195,10 @@ export class Slot {
   private body?:Toy
   private ring=new T.Mesh(band,bands[0])
   constructor(){this.ring.position.y=.004;this.o.add(this.ring)}
+  faces=[0,1,2,3]
   dress(){
     const v=this.o.userData.variant
-    this.ring.material=bands[this.owner]
+    this.ring.material=bands[this.faces[this.owner]]
     if(v===this.worn)return this.body!
     if(this.body)this.o.remove(this.body)
     this.worn=v

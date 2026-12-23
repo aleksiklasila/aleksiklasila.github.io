@@ -35,6 +35,7 @@ function createUiSettingsSnapshot() {
     if (typeof displayBrightness === 'number') ui.displayBrightness = displayBrightness;
     if (typeof uiZoom === 'number') ui.uiZoom = uiZoom;
     if (typeof renderMaxHeight === 'number') ui.renderMaxHeight = renderMaxHeight;
+    if (typeof cursorSize === 'number') ui.cursorSize = cursorSize;
     if (typeof pixelSnapCamera === 'boolean') ui.pixelSnapCamera = pixelSnapCamera;
     return ui;
 }
@@ -107,6 +108,7 @@ function loadUiSettingsFromStorage() {
                 if (Number.isFinite(s.uiZoom) && typeof uiZoom === 'number') uiZoom = Math.max(0.5, Math.min(1.5, Math.round(s.uiZoom * 20) / 20));
                 if (Number.isFinite(s.cameraPanSpeedMultiplier)) cameraPanSpeedMultiplier = Math.max(0.1, Math.min(1, Math.round(s.cameraPanSpeedMultiplier * 10) / 10));
                 if (s.renderMaxHeight !== undefined && typeof normalizeRenderMaxHeight === 'function') renderMaxHeight = normalizeRenderMaxHeight(s.renderMaxHeight);
+                if ([0, 32, 48, 64].includes(s.cursorSize) && typeof cursorSize === 'number') cursorSize = s.cursorSize;
                 if (typeof s.pixelSnapCamera === 'boolean' && typeof pixelSnapCamera === 'boolean') pixelSnapCamera = s.pixelSnapCamera;
                 if (s.fpsTargetByDisplay && typeof s.fpsTargetByDisplay === 'object') {
                     fpsTargetByDisplay = {};

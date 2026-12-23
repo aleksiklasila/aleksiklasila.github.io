@@ -55,6 +55,13 @@ export class Hill {
   private lastFor=0
   private old?:T.Vector3
   get placed(){return this.castle.visible}
+  // How large it is and how long it stays, for whoever hosts next.
+  rest(now:number){return [this.half,this.moves-now]}
+  stand(now:number,[half,left]:number[]){
+    this.half=half
+    this.rose=now-rising
+    this.moves=now+Math.max(5,left)
+  }
   reset(){
     this.half=this.inside=this.rose=this.moves=this.tries=this.lastFor=0
     this.notice=this.last=''
@@ -123,15 +130,21 @@ export class Hill {
     const c=site.floor(base.x+d*Math.sin(a),base.y,base.z+d*Math.cos(a),.15,.25)
     const flat=(p:T.Vector3)=>c?Math.hypot(p.x-c.x,p.z-c.z):0
     if(!c || !site.open(c) || k<2*spots*sizes.length && site.far(c) || busy.some(p=>flat(p)<half*1.42+.2) || this.old && flat(this.old)<half)return
-    const yaw=k*1.1,reach=half*1.42
+    const yaw=k*1.1,reach=half*1.42,seen=[c.y]
     for(let j=0;j<12;j++){
       const b=yaw+j*Math.PI/6,x=Math.sin(b),z=Math.cos(b)
       for(const r of [half*.6,j%3?half:reach]){
-        const q=site.floor(c.x+r*x,c.y,c.z+r*z,.1,.1)
-        if(!q || Math.abs(q.y-c.y)>.035)return
+        const q=site.floor(c.x+r*x,c.y,c.z+r*z,.15,.15)
+        if(!q)return
+        seen.push(q.y)
       }
       if(site.free(c,b,reach+.12,.1)<half+.14)return
     }
+    // It stands at the usual height, whatever the noise says in the middle.
+    seen.sort((a,b)=>a-b)
+    c.y=seen[seen.length>>1]
+    const most=site.level(.035)
+    if(c.y-seen[0]>most || seen[seen.length-1]-c.y>most)return
     return {c,half,yaw}
   }
   // Returns what is missing before the game can begin.

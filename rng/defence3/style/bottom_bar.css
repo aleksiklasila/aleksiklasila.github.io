@@ -26,7 +26,7 @@ body.app-fullscreen #bottom-bar { display: none; }
     overflow-x: hidden; overflow-y: auto; padding: 4px; box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #444 #010101;
 }
 .bb-cell-free { border: 1px dashed #262626; border-radius: 6px; box-sizing: border-box; }
-.bb-drop-mark { border: 2px solid #6cf; border-radius: 6px; background: #6cf2; pointer-events: none; z-index: 2; box-sizing: border-box; }
+.bb-drop-mark { align-self: stretch; justify-self: stretch; border: 2px solid #6cf; border-radius: 6px; background: #6cf2; pointer-events: none; z-index: 2; box-sizing: border-box; }
 
 /* Boost slots at the bottom of a thing's menu: the ★ row (units) over the
    energy row; filled from the left; hollow while that resource is in debt;

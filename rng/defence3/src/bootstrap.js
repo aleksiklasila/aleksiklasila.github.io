@@ -6,6 +6,7 @@ window.addEventListener('load', () => {
     initBrightnessControl();
     initUiZoomControl();
     initPanelResizers();
+    initLayoutEdit();
     Jukebox.init();
     if (!ensureRenderContextsInitialized()) return;
     invalidateStaticLayerCache();

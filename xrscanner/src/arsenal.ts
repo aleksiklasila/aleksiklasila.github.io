@@ -4,7 +4,7 @@ import {guns,loadout,type Kind} from './pieces.ts'
 import type {Solid} from './solids.ts'
 import {terrain} from './terrain.ts'
 import {bed} from './builder.ts'
-import {ball,bolt,glob,hole,island,pellet,post,ramp,rocket,shell,slab,turret,wedge,type Toy} from './toys.ts'
+import {ball,bolt,glob,hole,island,pellet,post,ramp,rocket,shell,slab,repaint,turret,wedge,type Toy} from './toys.ts'
 import type {World} from './ground.ts'
 
 export type Target={id:number,position:Vector3,size?:number}
@@ -41,6 +41,11 @@ export class Arsenal {
   islands=Array.from({length:24},(_,i)=>island(i))
   ramps=seats.map(()=>ramp())
   turrets=seats.map(i=>turret(seatColors[i]))
+  private coats=[...seatColors]
+  // In the color of the player or the team.
+  dress(colors:number[]){
+    for(const i of seats)if(this.coats[i]!==colors[i]){repaint(this.turrets[i],this.coats[i],colors[i]);this.coats[i]=colors[i]}
+  }
   holes=[0,1].map(()=>({o:hole() as Object3D,owner:0,until:0}))
   hooks:Object3D[]=seats.map(()=>new Group())
   pieces:Object3D[]=[...this.shots.map(s=>s.o),...this.islands,...this.ramps,...this.turrets,...this.hooks,...this.holes.map(h=>h.o)]
@@ -147,6 +152,8 @@ export class Arsenal {
     this.until.set(spare,permanent?Infinity:now+fleeting)
     return spare
   }
+  // A wall that stood there before this phone hosted.
+  stand(o:Object3D){this.until.set(o,o.userData.variant===1?Infinity:this.now+fleeting)}
   // It gives way in a moment, unless it already does.
   crack(o:Object3D,seconds:number){
     if(o.userData.variant===2)return

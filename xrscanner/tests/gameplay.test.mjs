@@ -1,13 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {Vector3} from 'three'
+import {Matrix4,Vector3} from 'three'
 import {GameScan} from '../src/gameScan.ts'
 import {Ground,layers,stride} from '../src/ground.ts'
 import {Explored} from '../src/explored.ts'
-import {Chassis} from '../src/chassis.ts'
+import {Chassis,rides} from '../src/chassis.ts'
 import {Rescue} from '../src/rescue.ts'
 import {Round} from '../src/round.ts'
 import {Bots} from '../src/bots.ts'
+import {Field} from '../src/field.ts'
 import {simulate} from '../src/demo.ts'
 import {decodePose,encodePose} from '../src/poses.ts'
 import {identity} from '../src/alignment.ts'
@@ -161,6 +162,9 @@ test('zombies cannot hurt a ride on the hook and it cannot collect pickups',()=>
     r.start('survival',ride,60)
     r.update(0,p,p,map,.02,still(rescue))
     r.enemies[0].position.set(0,0,.1)
+    // The first one takes a moment before it comes.
+    r.dazed.fill(0)
+    for(const c of r.rivals)c.wait=0
     r.health=2
     r.medkit.visible=true
     r.medkit.position.set(0,0,0)
@@ -229,4 +233,155 @@ test('bots keep every multiplayer mode going against an idle player',()=>{
     assert.match(r.arena.standings,/You · /)
   }
   console.table(results)
+})
+
+test('a goal belongs to whoever took the shot, also off a defender, and an own goal to nobody',()=>{
+  const {arena}=new Round(),f=new Field(),map=flat(),run=(from,to)=>{for(let t=from;t<to;t+=.02)f.update(t,.02,120,arena,true)}
+  arena.teams=true;arena.practice=true;arena.joined=15;arena.red=12
+  assert.deepEqual([0,1,2,3].map(i=>arena.team(i)),[0,0,1,1])
+  f.reset(1);f.place(1000,new Vector3(),map,.02,true)
+  assert.ok(f.placed)
+  const goal=[0,1].map(i=>f.bases[i].position),mid=f.ball.position.clone().setY(.07)
+  const shoot=(id,team,through)=>{
+    // Toward the goal of the other team, or its own.
+    const to=goal[1-team],from=mid.clone().lerp(to,.55),dir=new Vector3().subVectors(to,from).setY(0).normalize()
+    arena.players=[{id,position:from.clone().addScaledVector(dir,-.25)}]
+    if(through!==undefined)arena.players.push({id:through,position:from.clone().addScaledVector(dir,.33)})
+    f.ball.position.copy(from)
+    const at=now
+    f.kick(arena,id,arena.players[0].position,Math.atan2(-dir.x,-dir.z),false,at)
+    if(through!==undefined){run(at+.02,at+.3);arena.players=[]}
+    f.notice=''
+    run(at+.3,at+6);now=at+6
+    return f.notice
+  }
+  let now=5
+  run(1,5)
+  assert.equal(shoot(1,0),'Bot 1 scored')
+  assert.deepEqual([arena.scores,f.score],[[0,1,0,0],[1,0]])
+  assert.equal(shoot(0,0),'You scored')
+  assert.equal(shoot(2,0),'Own goal by Bot 2')
+  assert.deepEqual([arena.scores,f.score],[[1,1,0,0],[3,0]])
+  // It touches a defender on the way.
+  f.touches=[{id:-1,at:0},{id:-1,at:0}]
+  f.touch(3,arena,now);f.touch(0,arena,now+1);f.touch(1,arena,now+2)
+  assert.equal(f.scorer(1,now+2.4),3)
+  assert.equal(f.scorer(1,now+4),1)
+})
+
+test('a ride with wheels slides along a wall at full speed instead of digging into it',async()=>{
+  const {room}=await import('./room.mjs'),map=room(2.8,[[-2.8,-1.4,2.8,-1,2]])
+  // The wall is at z=-1. 0 degrees is straight at it, 90 along it.
+  const drive=(kind,degrees,steer=0,boost=false)=>{
+    const c=new Chassis(),p=new Vector3(-1.2,0,-.45)
+    c.kind=kind
+    let yaw=-degrees*Math.PI/180,x=0
+    for(let i=0;i<150;i++){
+      if(i===90)x=p.x
+      const turn=c.glance(yaw,c.drive(yaw,.62*steer,true,false,boost,1/60),steer,1/60)
+      c.move(p,yaw,turn,0,0,1/60,map)
+      yaw+=turn
+    }
+    return {speed:p.x-x,degrees:-yaw*180/Math.PI,z:p.z}
+  }
+  for(const kind of ['crawler','bike','train'])for(const boost of [false,true]){
+    const free=drive(kind,88,0,boost).speed
+    for(const a of [25,40,55,70])assert.ok(drive(kind,a,0,boost).speed>.85*free,kind+' at '+a)
+    // Head-on it stays, until someone steers away.
+    assert.ok(Math.abs(drive(kind,5,0,boost).speed)<.1)
+    for(const s of [-.4,.4]){const o=drive(kind,3,s,boost);assert.ok(Math.abs(o.degrees)>60 && Math.sign(o.degrees)===-Math.sign(s),kind+' '+o.degrees)}
+    // Leaning on the wall doesn't turn the nose into it.
+    assert.ok(drive(kind,80,.3,boost).speed>.6*free,kind+' leaning')
+  }
+})
+
+test('backing into a wall slides along it, and steering away from one is not held up by the tail',async()=>{
+  const {room}=await import('./room.mjs'),map=room(2.8,[[-2.8,-1.4,2.8,-1,2]])
+  const drive=(kind,yaw,z,steer,back,frames)=>{
+    const c=new Chassis(),p=new Vector3(-1.2,0,z)
+    c.kind=kind
+    for(let i=0;i<frames;i++){
+      const turn=c.glance(yaw,c.drive(yaw,.62*steer,!back,back,false,1/60),steer,1/60,undefined,back)
+      c.move(p,yaw,turn,0,0,1/60,map)
+      yaw+=turn
+    }
+    return {p,yaw}
+  }
+  for(const kind of ['crawler','bike']){
+    // The wall is at z=-1, behind a ride that looks at yaw pi.
+    for(const a of [35,55]){
+      const yaw=Math.PI+a*Math.PI/180,{p}=drive(kind,yaw,-.6,0,true,240)
+      assert.ok(Math.abs(p.x+1.2)>.8,kind+' backing at '+a+' got '+Math.abs(p.x+1.2).toFixed(2))
+    }
+    // Right beside the wall, nose along it, then hard away from it.
+    const {radius}=rides[kind],{p,yaw}=drive(kind,-Math.PI/2,-1+radius+.002,-1,false,60)
+    assert.ok(p.z>-.8 && yaw<-Math.PI/2-.8,kind+' leaves the wall '+p.z.toFixed(2)+' '+yaw.toFixed(2))
+  }
+})
+
+test('the edge of the scanned floor is something to drive along as well',async()=>{
+  const {room}=await import('./room.mjs'),map=room(2.8,[])
+  // Nothing is known beyond z=-1.2.
+  for(const [id,t] of [...map.tiles])if(t.z<-3)map.tiles.delete(id)
+  const drive=(kind,degrees)=>{
+    const c=new Chassis(),known=new Explored(),p=new Vector3(-1.2,0,-.45)
+    c.kind=known.kind=kind
+    let yaw=-degrees*Math.PI/180,x=0
+    for(let i=0;i<150;i++){
+      if(i===90)x=p.x
+      const turn=c.glance(yaw,c.drive(yaw,0,true,false,false,1/60),0,1/60,known.edge)
+      known.limit(map,p,yaw,c.velocity)
+      c.move(p,yaw,turn,0,0,1/60,map)
+      known.visit(p)
+      yaw+=turn
+      assert.ok(p.z>-1.1,'stays on known ground')
+    }
+    return p.x-x
+  }
+  for(const kind of ['crawler','bike','train']){
+    const free=drive(kind,88)
+    for(const a of [25,40,55,70])assert.ok(drive(kind,a)>.85*free,kind+' at '+a)
+    assert.ok(drive(kind,5)<.1)
+  }
+})
+
+test('the robot and the tank go along the edge of a real scan evenly, however it lies to the grid',()=>{
+  const up=new Vector3(0,1,0)
+  for(const degrees of [0,20,45]){
+    const turned=degrees*Math.PI/180,scan=new GameScan(),map=new Ground(),rot=new Matrix4().makeRotationY(turned)
+    // The floor ends at z=-1 in the frame of the room.
+    for(let i=0;i<44;i++){
+      const x=-1.6+.075*i,f=simulate([x,1.5,1.3],[x+.2,0,-.7],[[-6,-.1,-1,6,0,6]],i*100,160,120,.008)
+      f.pose=rot.clone().multiply(new Matrix4().fromArray(f.pose)).toArray()
+      map.apply(scan.update(f,[0,0]).changes)
+    }
+    const go=(kind,a)=>{
+      const c=new Chassis(),known=new Explored(),p=new Vector3(-1.1,0,-.4).applyAxisAngle(up,turned),x=Math.sin(a),y=-Math.cos(a)
+      c.kind=known.kind=kind
+      let yaw=turned-a,shake=0,last,from
+      for(let i=0;i<150;i++){
+        const turn=kind==='robot'?c.walk(yaw,turned,x,y,1/60):c.crawl(yaw,turned,x,y,1/60,0,known.edge),was=p.clone()
+        known.limit(map,p,yaw,c.velocity)
+        c.move(p,yaw,turn,0,0,1/60,map)
+        known.visit(p)
+        yaw+=turn
+        if(i<80)continue
+        from??=was
+        const v=p.clone().sub(was).multiplyScalar(60)
+        if(last)shake+=v.distanceTo(last)
+        last=v
+      }
+      assert.ok(p.clone().applyAxisAngle(up,-turned).z>-1.02,'stays on known ground')
+      return {speed:p.distanceTo(from)/(70/60),shake}
+    }
+    for(const kind of ['robot','tank']){
+      const free=go(kind,1.45).speed
+      for(const a of [.52,.79,1.05]){
+        const o=go(kind,a)
+        assert.ok(o.speed>(kind==='robot'?.9:.65)*free*Math.sin(a),kind+' '+degrees+' '+a+' '+o.speed)
+        assert.ok(o.shake<2.2,kind+' '+degrees+' '+a+' shakes '+o.shake)
+      }
+      assert.ok(go(kind,0).speed<.03)
+    }
+  }
 })

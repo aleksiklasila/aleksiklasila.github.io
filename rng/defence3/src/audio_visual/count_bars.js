@@ -82,8 +82,70 @@ function rangeEditOpen(input) {
     field.select();
 }
 
+// A slider being dragged (any): Esc or the right button puts it back where it was, nothing set or bought. (rangePress:
+// the slider held and its value at the press; listened to only while it is held.)
+let rangePress = null;
+function rangePressEnd() {
+    if (!rangePress) return;
+    window.removeEventListener('keydown', rangePressKey, true);
+    window.removeEventListener('pointerdown', rangePressDown, true);
+    window.removeEventListener('mousedown', rangePressDown, true);
+    window.removeEventListener('blur', rangePressEnd);
+    rangePress = null;
+}
+function rangePressCancel() {
+    const { input, value } = rangePress;
+    rangePressEnd();
+    rangeCancelAt = performance.now();
+    // (The browser still holds the thumb until the button is let go: what it sets until then is put back, unheard.)
+    const hush = ev => { if (ev.target !== input) return; ev.stopImmediatePropagation(); if (input.value !== value) input.value = value; };
+    const free = () => { for (const t of ['input', 'change']) window.removeEventListener(t, hush, true); for (const t of ['pointerup', 'pointercancel']) window.removeEventListener(t, later, true); window.removeEventListener('blur', later); };
+    const later = () => setTimeout(free, 50);
+    const moved = input.value !== value;
+    if (moved) input.value = value;
+    if (input.dataset.countSpec !== undefined) {
+        activeCountBar = null;
+        if (input._originalOutput !== undefined) { input.parentElement.querySelector('output').textContent = input._originalOutput; delete input._originalOutput; }
+        input.parentElement.classList.remove('count-dragging');
+        positionCountSliderLabel(input);
+        hideCountTooltip();
+    } else if (moved) {
+        // (The settings' sliders follow the drag as it goes: told of the old value.)
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    for (const t of ['input', 'change']) window.addEventListener(t, hush, true);
+    for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, later, true);
+    window.addEventListener('blur', later);
+    input.blur();
+}
+let rangeCancelAt = -Infinity;
+function rangePressKey(ev) {
+    if (ev.key !== 'Escape' && ev.key !== '§') return;
+    ev.preventDefault(); ev.stopPropagation();
+    rangePressCancel();
+}
+function rangePressDown(ev) {
+    if (ev.button !== 2) return;
+    ev.preventDefault(); ev.stopPropagation();
+    rangePressCancel();
+}
+
 if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('pointerdown', ev => {
+        const input = ev.button === 0 && ev.target instanceof Element && ev.target.closest('input[type="range"]');
+        rangePressEnd();
+        if (!input || input.disabled) return;
+        rangePress = { input, value: input.value };
+        window.addEventListener('keydown', rangePressKey, true);
+        window.addEventListener('pointerdown', rangePressDown, true);
+        window.addEventListener('mousedown', rangePressDown, true);
+        window.addEventListener('blur', rangePressEnd); // (the window's own: not captured, an element's)
+    }, true);
+    document.addEventListener('pointerup', ev => { if (rangePress && ev.button === 0) rangePressEnd(); }, true);
     document.addEventListener('contextmenu', ev => {
+        // (The right press that put a slider back.)
+        if (rangePress || performance.now() - rangeCancelAt < 700) { ev.preventDefault(); ev.stopPropagation(); return; }
         const input = ev.target instanceof Element && ev.target.closest('input[type="range"]');
         if (!input) return;
         ev.preventDefault();

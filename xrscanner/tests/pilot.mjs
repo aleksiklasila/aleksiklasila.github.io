@@ -22,7 +22,7 @@ const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
 export const home=[[-2.4,.8,-1.7,2,.42],[.5,-1.9,1.5,-1.3,.72],[1.5,.9,1.9,1.3,.3],[-.6,-2.5,.2,-2.1,1.7]]
 
 export class Pilot{
-  constructor({boxes=home,half=2.5}={}){
+  constructor({boxes=home,half=2.5,world=room(half,boxes)}={}){
     const {panel,lists}=panelFor()
     panel.clientWidth=360;panel.clientHeight=740
     this.panel=panel;this.lists=lists
@@ -30,7 +30,7 @@ export class Pilot{
     this.drive=new TrailDrive(new Scene(),panel)
     delete globalThis.window
     globalThis.sessionStorage={getItem:()=>null,setItem(){},removeItem(){}}
-    this.world=room(half,boxes)
+    this.world=world
     this.site=new Site(this.world,.05)
     this.drive.setActive(true,true)
     this.eye=new Vector3(0,1.45,1);this.gaze=new Vector3(0,0,0)
@@ -169,18 +169,24 @@ export class Pilot{
       const at=Math.max(run+.4,-.3)
       return {go:{x:q.x+d.x*at,z:q.z+d.z*at},boost:true,straight:true}
     }
-    if(r.mode==='lava'){
-      const l=r.lava,top=l.base+l.crest-.01,soon=l.phase==='calm' && l.until-t<5 || l.danger
-      if(!soon)return {go:near(l.coins)[0]?.position,boost:true}
-      const loose=r.arsenal.islands.some(o=>o.visible && o.userData.variant===2 && Math.hypot(o.position.x-me.x,o.position.z-me.z)<.2)
-      if(loose)this.isleUntil=0
-      if(me.y>top && !this.drive.airborne && !loose)return {}
-      const high=[]
-      for(const o of r.arsenal.islands)if(o.visible && o.position.y+.05>top && (!loose || o.position.distanceTo(me)>.3))high.push(o.position)
-      for(let i=0;i<40;i++){const a=i*2.4,d=.15*Math.sqrt(i)*2,q=this.site.floor(me.x+d*Math.sin(a),me.y,me.z+d*Math.cos(a),1.1,.3);if(q && q.y>top && (!loose || q.distanceTo(me)>.3))high.push(q)}
-      const q=this.isle=this.isle && this.time<this.isleUntil?this.isle:high.sort((a,b)=>a.distanceTo(me)-b.distanceTo(me))[0]
-      if(this.time>(this.isleUntil??0))this.isleUntil=this.time+1.5
-      return {go:q,look:q,rope:!!q && q.distanceTo(me)<1.6 && this.gaze.distanceTo(q)<.08 && !this.drive.rope.active,straight:!!q && q.distanceTo(me)<.5,jump:!!q && q.distanceTo(me)<.42 && q.distanceTo(me)>.2,stop:.02}
+    if(r.mode==='brawl'){
+      const y=r.brawl,mine=this.brain??={next:0,wish:new Vector3(),jump:false,face:0,shot:0,until:0}
+      if(!y.live || !y.fights(0))return {look:y.placed?y.center:undefined}
+      if(y.holder[0]>=0){const pass=this.time>mine.shot;if(pass){mine.shot=this.time+.3;this.drive.play.shoot(me,0,'pass')};return {look:y.center}}
+      const foe=near([1,2,3].filter(i=>y.fights(i) && y.holder[i]<0).map(i=>({visible:true,position:play.where(i)??y.center})))[0]
+      if(y.carries(0)>=0){
+        let far=9
+        for(let k=0;k<12;k++){const a=k*Math.PI/6,d=y.edge(me,a,t);if(d<far){far=d;mine.face=a}}
+        return {go:{x:me.x-.3*Math.sin(mine.face),z:me.z-.3*Math.cos(mine.face)},stop:far<.2?.4:0,face:mine.face,look:y.center,trap:far<.25 && Math.abs(wrap(mine.face-this.drive.yaw))<.3 || this.time>mine.until}
+      }
+      if(this.time>mine.next){mine.next=this.time+.12;const q=y.seek(me,t,foe?.position,1,mine.wish);mine.jump=q.jump}
+      const d=foe?Math.hypot(foe.position.x-me.x,foe.position.z-me.z):9,face=foe && d<.4?toward(foe.position):undefined,shot=foe && d<.25 && aimed(foe.position,.5) && this.time>mine.shot
+      if(shot)mine.shot=this.time+.8+.6*Math.random()
+      const id=foe && [1,2,3].find(i=>play.where(i)===foe.position),trap=shot && (r.arena.stunned(id) || Math.random()<.12)
+      if(trap)mine.until=this.time+1.2
+      const jump=mine.jump && !this.drive.airborne && this.time>(mine.hop??0)
+      if(jump)mine.hop=this.time+.5
+      return {go:mine.wish,stop:.03,straight:true,face,look:y.center,fire:!!shot && !trap,trap,jump}
     }
     if(r.mode==='rally' && r.rally.stage==='build'){
       const y=r.rally
@@ -248,10 +254,10 @@ export class Pilot{
 }
 
 // One round. Returns what happened in it.
-export async function play(mode,ride,{seconds=300,limit,series,boxes,half,teams,setup}={}){
+export async function play(mode,ride,{seconds=300,limit,series,boxes,half,world,teams,setup}={}){
   const time=virtualTime()
   try{
-    const p=new Pilot({boxes,half}),out={mode,ride,events:0,gap:0,stuck:0}
+    const p=new Pilot({boxes,half,world}),out={mode,ride,events:0,gap:0,stuck:0}
     for(let i=0;i<120;i++){p.frame();await time.run(1000/60)}
     p.start(mode,ride,{limit,series,teams})
     setup?.(p)

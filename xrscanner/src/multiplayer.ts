@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {Alignment,angle,baseline,features,identity,inverse,manual,maxFeatures,project,type Frame,type Point} from './alignment.ts'
-import {coords,decodePose,encodePose,point,poseSize,type Pose} from './poses.ts'
+import {coords,decodePose,encodePose,point,poseSize,radians,type Pose} from './poses.ts'
 import {newer,Room,savedRoom,saveRoom,type RoomOptions,type Saved} from './room.ts'
 import {Avatar,colors} from './avatar.ts'
 import {terrain} from './terrain.ts'
@@ -13,21 +13,36 @@ import {header,swapSeats,validRound} from './round.ts'
 import type {Vitals} from './status.ts'
 import {actions,type Action} from './gear.ts'
 import {teamColors} from './field.ts'
+import {Brawl} from './brawl.ts'
 import {Chart,chartWords,outline,squeeze,survey,tileSpan} from './chart.ts'
 
 const guess=new T.Vector3()
 // at is when the pose was current on the other phone, in local time.
 type Remote={pose:Pose,at:number,revision:number,ready:boolean}
+// One wrong number in here would put a phone somewhere else for good.
+function signed(words:number[]){return [...words,words.reduce((n,w)=>(n*31+w+7)&32767,1)]}
 function current({pose,at}:Remote,now:number):Pose{
   const age=(now-at)/1000
   return {...pose,position:predict(pose,age),yaw:heading(pose,age)}
 }
 type GameSync={
+  // The vote on the next game: what the host says about it, and what a guest
+  // chose, by the number of the vote.
+  ballot?:()=>number[]|undefined
+  polled?:(words:Int16Array)=>void
+  // Games won by each seat since the room opened.
+  wins?:()=>number[]
+  voted?:(slot:number,card:number)=>void
+  // A guest would like to play this.
+  proposed?:(slot:number,words:Int16Array)=>void
   snapshot:()=>number[]
   // lag is how long ago that was, in seconds.
   apply:(state:Int16Array,lag:number)=>void
   fire:(pose:Pose,slot:number,action:Action)=>void
   ghost?:(id:number)=>boolean
+  // Punches thrown, and who carries whom.
+  jabs?:(id:number)=>number|undefined
+  holder?:(id:number)=>number
   vitals?:(id:number)=>Vitals|undefined
   // On the way back to base with a white flag.
   out?:(slot:number)=>boolean
@@ -38,9 +53,8 @@ type GameSync={
   ride:()=>Ride
   // Rides the host moves itself, in seats nobody has.
   bots?:()=>{id:number,pose:Pose}[]
-  // Someone real takes this seat.
-  seated?:(slot:number)=>void
-  replaced:(slot:number)=>void
+  // Someone else sits there now. Kicked out leaves nothing behind.
+  replaced:(slot:number,kicked?:boolean)=>void
   resume:(saved:Saved)=>void
   down:(slot:number)=>boolean
   title:()=>string
@@ -52,7 +66,9 @@ const up=new T.Vector3(0,1,0)
 // host snapshot, guest pose and goodbyes. Keep geometry out of the motion
 // stream. 6 is refuse in room.ts. After end a room is gone. After away its
 // host may come back, and a guest who says bye gives up the seat.
-const edges=1,marks=2,state=3,input=4,end=5,away=7,bye=8,tile=9
+const edges=1,marks=2,state=3,input=4,end=5,bye=8,tile=9,poll=10,link=11,wish=12
+// Not a card, but the wish for a vote.
+export const call=9
 // A guest's pose can carry one more spot: where its rope holds, or where
 // the phone points while that matters.
 const spotSize=4
@@ -79,8 +95,24 @@ export class Multiplayer {
   // It can't see for a moment. The game goes on without it, and its ride
   // waits in the air. Only after a while does the room have to stop.
   blind=false
+  // The others go on without waiting for this phone. It stays as a guest.
+  private stepDown(){
+    const room=this.room!
+    if(!room.host || !room.slots.length)return
+    const {key,token}=room,faces=this.faces,frame=this.hostFrame,round=this.game.snapshot(),revision=this.revision
+    this.start(key,{token,seat:()=>this.slot,gen:room.gen})
+    this.room!.wait(1200)
+    this.faces=faces
+    this.line={frame,f:identity}
+    this.lastRound=round.length>1 && !(round[10]&2)?round.slice(0,header):undefined
+    this.revision=revision
+    this.mayHost=true
+    this.heir=-1
+    this.hostGone=0
+  }
   suspend(){
     if(!this.room || this.trackingLost)return
+    this.stepDown()
     this.trackingLost=true
     this.restored=this.deadline=0
     this.ready=false
@@ -163,12 +195,13 @@ export class Multiplayer {
   private linked=-1
   private toast=''
   private toastUntil=0
-  private hostAway=false
   private nextSave=0
   // Guests remember enough of the round to carry it on without the host.
   private lastRound?:number[]
   private mayHost=false
   private hostGone=0
+  // Who takes over from a host that said goodbye.
+  private heir=0
   private ui:(id:string)=>HTMLElement
   private elMessage=''
   private guestState?:Int16Array
@@ -215,6 +248,18 @@ export class Multiplayer {
     const k=1-Math.exp(-3.5*dt),yaw=from.yaw+k*turn,c=Math.cos(yaw),s=Math.sin(yaw)
     this.eased={yaw,x:p.x+k*(q.x-p.x)-c*center.x-s*center.z,y:from.y+k*(to.y-from.y),z:p.z+k*(q.z-p.z)+s*center.x-c*center.z}
   }
+  // Nothing has come in for a while, but the game is known well enough to
+  // drive on in it until the connection or someone else is back.
+  get cut(){return !!this.guest && !this.trackingLost && !!this.transform && this.mayHost && !this.phase && performance.now()-this.lastState>2000}
+  // The others can't go on, or this phone can't.
+  get stuck(){return this.paused && !this.cut}
+  // The game changed hands just now. It is the same game.
+  private carrying=-Infinity
+  // The number and color of the player in each seat. Seats swap when another
+  // phone takes over, people stay who they are.
+  faces=[0,1,2,3]
+  who(i:number){return 'P'+(this.faces[i]+1)}
+  get carried(){return performance.now()<this.carrying}
   get paused(){return this.trackingLost || this.guest && (!this.transform || performance.now()-this.lastState>2000)}
   get party(){
     return [...this.remotes].filter(([,r])=>r.revision===this.revision && performance.now()-r.at<stale)
@@ -254,7 +299,7 @@ export class Multiplayer {
     const seats=[0,1,2,3].filter(i=>this.roster&(1<<i))
     const label=this.phase>0?'Starting in '+Math.ceil(this.phase/10):
       !placed?'Scan ground to place your ride':this.roster===1?'Waiting for guests':
-      seats.map(i=>'P'+(i+1)+(this.readyMask&(1<<i)?' ✓':' …')).join('  ')
+      seats.map(i=>this.who(i)+(this.readyMask&(1<<i)?' ✓':' …')).join('  ')
     const info=this.game.title()+' · '+label
     if(el('readyInfo').textContent!==info)el('readyInfo').textContent=info
     const button=this.guest?'Ready':'Start now'
@@ -272,35 +317,39 @@ export class Multiplayer {
   kick(slot:number){
     this.room?.kick(slot)
     this.remotes.delete(slot)
-    this.game.replaced(slot)
+    this.game.replaced(slot,true)
   }
   // A room this tab was in and didn't leave for good.
-  get saved(){return this.room?undefined:savedRoom()}
+  get saved(){const s=this.room?undefined:savedRoom();return s?.left?undefined:s}
   // Tests supply their own network.
   load?:RoomOptions['load']
   start(key?:string,options:RoomOptions={}){
+    // The room this phone has just claimed.
+    const own=options.resume && this.claim?.ready?this.claim:undefined
+    if(own)this.claim=undefined
     this.leave()
     const saved=savedRoom()
     // A guest who opens the same invite again gets the old seat.
-    const before=key && saved && !saved.host && saved.key===key?saved:undefined
-    if(before && !options.token)options={...options,token:before.token}
+    const before=key && saved && (!saved.host || saved.left) && saved.key===key?saved:undefined
+    if(before && !options.token)options={...options,token:before.token,gen:before.gen}
+    if(before?.host && !options.seat)options={...options,seat:()=>this.slot}
     this.lastRound=options.resume?.round
-    const room=this.room=new Room(key,{
+    const listener:ConstructorParameters<typeof Room>[1]={
       opened:(slot,returning)=>{
         this.lastMap=-Infinity
-        this.nextSend=0
+        this.nextSend=this.nextGreet=0
+        this.greet=performance.now()+2000
         this.lastSend.delete(slot)
-        if(this.guest)this.hostAway=false
+        if(this.guest)this.heir=0
         else{
           this.handled.delete(slot)
-          // The seat may have gone to a bot in the meantime.
-          this.game.seated?.(slot)
           if(!returning)this.game.replaced(slot)
         }
       },
       dropped:i=>{
         if(this.guest){
-          this.remotes.clear()
+          // The others stand where they were seen last.
+          if(!this.mayHost)this.remotes.clear()
           this.guestState=undefined
           this.lastState=-Infinity
           this.actions.length=0
@@ -308,11 +357,16 @@ export class Multiplayer {
         this.lastSend.delete(i)
       },
       receive:(i,d)=>this.receive(i,d),
-      taken:()=>{
+      taken:gen=>{
         // The room went on with another host while this phone was gone.
-        const {key,token}=room,seat=options.resume?.former??0
+        const {key,token}=room,seat=options.resume?.former??0,frame=this.hostFrame
         if(this.room!==room)return
-        this.start(key,{token,seat:()=>this.slot||seat})
+        this.going=gen
+        const faces=this.faces
+        this.start(key,{token,seat:()=>this.slot||seat,gen:gen??room.gen})
+        this.faces=faces
+        // The others were lined up with this phone, if AR kept running.
+        this.line={frame,f:identity}
         // Or the name is only blocked by a phone that crashed. Be ready to
         // try again.
         this.lastRound=options.resume?.round
@@ -321,13 +375,13 @@ export class Multiplayer {
         this.linked=1|1<<seat
         this.mayHost=true
         this.save()
-        this.toast='Someone else hosts now · Joining'
-        this.toastUntil=performance.now()+4000
       }
-    },{seat:()=>this.slot||-1,load:this.load,...options})
+    }
+    const room=this.room=own??new Room(key,listener,{seat:()=>this.slot||-1,load:this.load,...options})
+    own?.listen(listener)
     if(room.host){
       this.hostFrame=1+Math.floor(Math.random()*32000)
-      if(options.resume)this.revision=options.resume.revision
+      if(options.resume){this.revision=options.resume.revision;this.line=options.resume.line;this.faces=options.resume.faces??[0,1,2,3]}
     }else if(before?.member){
       // The host may be gone by now, and the others may have reloaded as
       // well. Whoever remembers the room can still carry it on.
@@ -339,26 +393,27 @@ export class Multiplayer {
     this.save()
     this.display()
   }
-  private save(){
+  private save(left=false){
     const room=this.room
     if(!room || room.error)return
     const round=room.host?this.game.snapshot():this.lastRound??[0]
     saveRoom({key:room.key,host:room.host,token:room.token,at:Date.now(),revision:this.revision,seats:room.host?room.seats:[],
-      round:round.length>1?round.slice(0,header):undefined,former:room.host?0:this.slot,member:room.host || this.mayHost})
+      round:round.length>1?round.slice(0,header):undefined,former:room.host?0:this.slot,member:room.host || this.mayHost,left:left || undefined,gen:room.gen,faces:this.faces,wins:this.game.wins?.()})
   }
   // Leaving for good ends the room or gives up the seat. Otherwise, as when
   // AR closes, both can be resumed.
   leave(forGood=false){
+    this.unclaim()
     const room=this.room
     if(room){
-      if(forGood)saveRoom()
-      else this.save()
+      // Sent away, or another version. Start afresh next time.
+      if(forGood && room.error)saveRoom();else this.save(forGood)
       this.prepare(false)
-      room.close([room.host?forGood?end:away:forGood?bye:input,this.revision])
+      room.close(room.host?this.going===undefined?[end,this.revision,Math.min(3,...room.slots)]:[end,this.revision,0,this.going]:[forGood?bye:input,this.revision])
     }
-    this.room=undefined
+    this.room=this.going=undefined
     this.resetWorker()
-    this.trackingLost=this.hostAway=this.blind=false
+    this.trackingLost=this.blind=false
     this.eased=undefined
     this.lostSince=undefined
     this.alignment=new Alignment()
@@ -373,8 +428,10 @@ export class Multiplayer {
     this.newsUntil=this.lastSent=0
     this.slot=this.revision=this.hostFrame=this.toastUntil=this.actionId=0
     this.linked=-1
-    this.hostGone=0
+    this.hostGone=this.heir=0
+    this.faces=[0,1,2,3]
     this.mayHost=false
+    this.line=undefined
     this.lastRound=undefined
     this.bearing=''
     this.world.visible=false
@@ -385,9 +442,10 @@ export class Multiplayer {
   }
   // Announce who came and went. The host sends both groups to everyone.
   private presence(linked:number,missing:number,now:number){
-    const before=this.linked,names=(mask:number)=>[0,1,2,3].filter(i=>mask&(1<<i) && i!==this.slot).map(i=>'P'+(i+1)).join(', ')
+    const before=this.linked,names=(mask:number)=>[0,1,2,3].filter(i=>mask&(1<<i) && i!==this.slot).map(i=>this.who(i)).join(', ')
     this.linked=linked
-    if(before<0 || before===linked)return
+    // Everyone finds each other again after someone took over. That's no news.
+    if(before<0 || before===linked || now<this.eager && !(before&~linked))return
     const gone=names(before&~linked&missing),quit=names(before&~linked&~missing),joined=names(linked&~before)
     this.toast=gone?gone+' lost connection':quit?quit+' left':joined?joined+' connected':''
     this.toastUntil=now+3500
@@ -399,20 +457,73 @@ export class Multiplayer {
   // phone goes back to waiting.
   private succeed(now:number){
     const room=this.room
-    if(!room || room.host || room.error || room.slots.length || !this.mayHost){this.hostGone=0;return}
+    if(!room || room.host || room.error || room.slots.length || !this.mayHost){this.hostGone=0;this.unclaim();return}
     this.hostGone||=now
+    if(this.claim)return
+    // Nobody has to say again that they are ready.
+    this.eager=this.carrying=now+25000
     const others=[1,2,3].filter(i=>i<this.slot && this.linked&(1<<i)).length
-    if(!room.ready || now-this.hostGone<12000+9000*others)return
-    const seat=this.slot,round=this.lastRound,revision=this.revision
-    const {key,token}=room
-    this.game.resume({key,token,host:true,at:Date.now(),revision,seats:[],former:seat,
-      round:round && swapSeats(round,seat)})
-    this.toast='The host is gone · You host now'
-    this.toastUntil=now+5000
+    // One who said goodbye won't be back. The name of the room belongs to one
+    // phone at a time, so two can't host by mistake.
+    if(!room.ready || (this.heir===this.slot?now-this.hostGone<500:room.ghost?now-room.ghostAt<200+2500*others:now-this.hostGone<1500+2500*others))return
+    // Ask for the name first. The game only changes hands once it is there, so
+    // a phone that merely lost its own connection notices nothing.
+    const {key,token}=room,gen=room.gen+Number(room.ghost),basis={key,token,host:true,at:Date.now(),seats:[],revision:0,former:this.slot,gen,wins:this.game.wins?.()}
+    const claim:Room=this.claim=new Room(undefined,{
+      opened(){},dropped(){},receive(){},
+      named:()=>{if(this.claim===claim && this.room===room && !room.slots.length)this.takeOver(basis);else claim.close()},
+      taken:()=>{
+        claim.close()
+        if(this.claim!==claim)return
+        this.claim=undefined
+        this.hostGone=performance.now()
+        if(gen>room.gen && !room.slots.length)room.move(gen)
+      }
+    },{resume:basis,load:this.load})
   }
+  private claim?:Room
+  // Under which name the others are that this group joins.
+  private going?:number
+  private unclaim(){this.claim?.close();this.claim=undefined}
+  private takeOver(basis:Saved){
+    const now=performance.now(),seat=this.slot,round=this.lastRound,f=this.transform,toast=this.heir?this.toast:this.who(0)+' lost connection',faces=[...this.faces]
+    ;[faces[0],faces[seat]]=[faces[seat],faces[0]]
+    this.game.resume({...basis,faces,revision:this.revision,former:seat,
+      round:round && swapSeats(round,seat),line:f && this.hostFrame?{frame:this.hostFrame,f}:undefined})
+    this.toast=toast
+    this.toastUntil=now+2500
+    this.eager=this.carrying=now+25000
+  }
+  // How this phone was lined up with the host before. Whoever takes over sends
+  // the same, so the others know right away where they are in the new room.
+  private line?:{frame:number,f:Frame}
+  private relink(d:Int16Array){
+    const {line}=this,from=point(d,3)
+    if(!line || line.frame!==d[2] || d[1]!==this.hostFrame || this.fixed || this.alignment.frame && !this.alignment.rough)return
+    const heir={...from,yaw:d[6]/1000},p=project(inverse(heir),line.f)
+    this.alignment.adopt({x:p.x,y:p.y,z:p.z,yaw:angle(line.f.yaw-heir.yaw)},performance.now())
+    this.line=undefined
+    this.toastUntil=0
+  }
+  private bridge(line:{frame:number,f:Frame}){return signed([link,this.hostFrame,line.frame,...coords(line.f),radians(line.f.yaw)])}
+  // Whoever just came in gets it a few times, in case one gets lost.
+  private greet=0
+  private nextGreet=0
   // The host restarted in another coordinate system.
+  // Another phone counts now, in its own coordinates. How the two fit comes in
+  // a packet of its own, which may be late or lost. Until then this phone goes
+  // on with what it has instead of showing nothing.
+  private next={frame:0,at:0}
+  private early(frame:number){
+    if(frame===this.hostFrame || !this.hostFrame || !this.transform || !this.mayHost)return false
+    const now=performance.now()
+    if(this.next.frame!==frame)this.next={frame,at:now}
+    return now-this.next.at<1500
+  }
   private rebase(frame:number){
     if(frame===this.hostFrame)return
+    const f=this.transform
+    if(this.hostFrame && f && !this.room?.host)this.line={frame:this.hostFrame,f}
     const again=!!this.hostFrame
     this.hostFrame=frame
     this.forget()
@@ -421,8 +532,8 @@ export class Multiplayer {
     this.alignment=new Alignment()
     this.eased=this.fixed=this.pending=undefined
     this.hostMarks=[]
-    this.toast='Host is back · Aligning again'
-    this.toastUntil=performance.now()+3500
+    this.toast='Aligning again'
+    this.toastUntil=performance.now()+2500
   }
   private forget(){
     this.chart.clear()
@@ -504,19 +615,18 @@ export class Multiplayer {
     const n=room?.slots.length??0,host=room?.host
     const ready=!!host && !!room?.ready
     const status=!room?'':room.error || (this.trackingLost?'Tracking paused · revisit scanned ground':host?
-      ready?'Hosting · '+(n+1)+'/4 · '+this.remotes.size+' aligned':n || room.reconnecting?'Restoring invites…':'Opening room…':
-      !n?this.hostAway?'Host stepped out · Waiting':room.notice?room.notice+' · Retrying':
-        !room.reconnecting?'Joining…':this.linked<0?'Host not found · Retrying':'Connection lost · Retrying':
-      now-this.lastState>2000?'Waiting for host…':!this.transform?'Joining the others · Look at the same furniture':
+      ready?(n+1)+'/4 in the room'+(n?' · '+this.remotes.size+' aligned':''):n || room.reconnecting?'Restoring invites…':'Opening room…':
+      !n?this.heir?'Carrying on…':room.notice?room.notice+' · Retrying':
+        !room.reconnecting?'Joining…':this.linked<0?'Nobody there yet · Retrying':'Connection lost · Retrying':
+      now-this.lastState>2000?'Waiting for the others…':!this.transform?'Joining the others · Look at the same furniture':
       this.fixed?'Aligned by marks':now-this.alignment.confirmed>10000?'Using last match · rescan together':'Aligned')
-    const toast=now<this.toastUntil?this.toast:'',held=host?room!.missing.map(i=>'P'+(i+1)).join(', '):''
+    const toast=now<this.toastUntil?this.toast:'',held=host?room!.missing.map(i=>this.who(i)).join(', '):''
     const weak=!!room && room.slots.some(i=>room.rtt(i)>350)
     const key=[status,toast,held,weak,this.slot,!!this.fixed,this.hostMarks.length,this.elMessage,this.bearing,!!this.marking].join('|')
     if(key===this.lastUI)return
     this.lastUI=key
     el('hostRoom').hidden=!!room
     el('roomActions').hidden=!room
-    el('leaveRoom').textContent=host?'End room':'Leave room'
     el('copyInvite').hidden=!ready
     el('shareInvite').hidden=!ready || !navigator.share
     el('alignRoom').hidden=!room || (!host && !this.hostMarks.length)
@@ -530,7 +640,7 @@ export class Multiplayer {
     el('roomHud').hidden=!room
     el('roomHud').classList.toggle('paused',!!room && this.paused)
     el('roomHud').textContent=this.marking?'':toast && !this.paused?toast:this.bearing && this.transform && !this.paused?
-      'P'+(this.slot+1)+' · '+this.bearing+(status.startsWith('Using last')?' · Last match':'')+(weak?' · Slow connection':''):status
+      this.who(this.slot)+' · '+this.bearing+(status.startsWith('Using last')?' · Last match':'')+(weak?' · Slow connection':''):status
   }
   private pending?:Point[]
   // The rough maps of the room tell whether both scans still lie on top of
@@ -604,10 +714,16 @@ export class Multiplayer {
       if(d[1]===this.hostFrame)this.hear(d,now)
       return
     }
+    if(d[0]===poll){
+      if(this.guest){if(d[1]&1)this.calling=0;this.game.polled?.(d.subarray(1))}
+      else if(d.length===2)this.game.voted?.(slot,d[1])
+      return
+    }
     if(!this.guest){
+      if(d[0]===wish){this.game.proposed?.(slot,d.subarray(1));return}
       if(d[0]===bye){
+        // The seat keeps its points, for a bot or whoever comes back.
         this.remotes.delete(slot)
-        this.game.replaced(slot)
         room.release(slot)
         return
       }
@@ -634,17 +750,32 @@ export class Multiplayer {
       }
       return
     }
-    if(d[0]===end || d[0]===away){
-      if(d.length!==2)return
-      if(d[0]===away){this.hostAway=true;return}
-      saveRoom()
-      room.error='Host ended the room'
-      room.close()
-      this.prepare(false)
+    if(d[0]===end){
+      if(d.length===4 && !d[2] && d[3]>=0){
+        // Back together with the rest.
+        this.eager=now+25000
+        room.move(d[3])
+        return
+      }
+      if(d.length!==3 || d[2]<1 || d[2]>3)return
+      // One player less. The game goes on.
+      this.heir=d[2]
+      this.eager=this.carrying=now+25000
+      this.toast=this.who(0)+' left'
+      this.toastUntil=now+3500
+      room.adrift()
+      return
+    }
+    if(d[0]===link){
+      if(d.length!==8 || d[1]<1 || signed([...d.subarray(0,7)])[7]!==d[7])return
+      // Made for the coordinates this phone still has.
+      if(this.hostFrame?d[2]===this.hostFrame && this.transform:d[2]===this.line?.frame)this.rebase(d[1])
+      this.relink(d)
       return
     }
     if(d[0]===edges || d[0]===marks){
       if(d.length<2 || (d.length-2)%3 || d.length>2+3*maxFeatures || d[1]<1)return
+      if(this.early(d[1]))return
       this.rebase(d[1])
       const points=[]
       for(let i=2;i<d.length;i+=3)points.push(point(d,i))
@@ -652,7 +783,10 @@ export class Multiplayer {
       else if(points.length===2)this.hostMarks=points
       return
     }
-    if(d[0]!==state || d.length<7 || d[1]<1 || d[1]>3 || d[2]<0 || d[2]>15 || d[3]<0 || d[3]>255 || d[4]<1)return
+    if(d[0]!==state || d.length<7 || d[1]<1 || d[1]>3 || d[2]<0 || d[2]>15 || d[3]<0 || d[3]>16383 || d[4]<1)return
+    const faces=[d[3]>>8&3,d[3]>>10&3,d[3]>>12&3]
+    faces.push(6-faces[0]-faces[1]-faces[2])
+    if(new Set(faces).size<4)return
     const next=new Map<number,Remote>()
     let index=6
     for(let i=0;i<4;i++)if(d[2]&(1<<i)){
@@ -666,13 +800,14 @@ export class Multiplayer {
     if(index+5>=d.length || d[index+1]<0 || d[index+1]>=rideNames.length || d[index+2]<-1 || d[index+2]>30)return
     const data=d.subarray(index+5)
     if(data.length===1?data[0]!==0:!validRound(data) || data[1]!==d[index+1])return
+    if(this.early(d[4]))return
     // Guest poses belong to the same round as the enclosing snapshot.
     // Keep party and scan priorities in sync after a round change.
     for(const remote of next.values())remote.revision=d[index]
     this.rebase(d[4])
     this.slot=d[1]
-    this.hostAway=false
-    this.presence(d[3]&15,d[3]>>4,now)
+    this.faces=faces
+    this.presence(d[3]&15,d[3]>>4&15,now)
     // Everything up to the confirmed number has arrived.
     this.actions=this.actions.filter(a=>newer(a.id,d[5]))
     this.lastState=now
@@ -681,6 +816,43 @@ export class Multiplayer {
     this.guestState=d.subarray(index)
     this.guestAt=sent
     this.lastRound=data.length>1 && !(data[10]&2)?Array.from(data.subarray(0,header)):undefined
+  }
+  // Each packet has all of it, so a lost one doesn't matter.
+  private nextPoll=0
+  private polling=0
+  private card=-1
+  // Since when this phone could begin.
+  private standing=0
+  // Whoever has voted for the next game is ready for it.
+  private eager=0
+  cast(card:number){this.card=card;this.nextPoll=0;this.eager=performance.now()+25000}
+  // Anyone can start a game while none is running. Says what, until it comes.
+  private wanted?:{words:number[],until:number,done:()=>boolean}
+  propose(words:number[],done=()=>!!this.lastRound){
+    const now=performance.now()
+    this.wanted={words,until:now+4000,done}
+    this.nextPoll=0
+    this.eager=now+25000
+  }
+  heard(card:number){if(this.card===card)this.card=-1}
+  // Anyone may ask for a vote.
+  private calling=0
+  callVote(){this.calling=performance.now()+3000;this.nextPoll=0}
+  private canvass(now:number){
+    const room=this.room!
+    if(now<this.nextPoll)return
+    if(room.host){
+      const words=this.game.ballot?.()
+      if(words)this.polling=now+2500
+      else if(now>this.polling)return
+      this.nextPoll=now+300
+      for(const i of room.slots)room.send(i,[poll,...words??new Array(14).fill(0)])
+    }else if(this.wanted){
+      this.nextPoll=now+300
+      if(now>this.wanted.until || this.wanted.done())this.wanted=undefined
+      else room.send(0,[wish,...this.wanted.words])
+    }else if(now<this.calling){this.nextPoll=now+250;room.send(0,[poll,call])
+    }else if(this.card>=0){this.nextPoll=now+250;room.send(0,[poll,this.card])}
   }
   requestShot(action:Action='fire'){
     if(this.paused || this.phase)return
@@ -732,7 +904,7 @@ export class Multiplayer {
     for(const i of room.slots)linked|=1<<i
     for(const i of room.missing)missing|=1<<i
     if(slot===room.slots[0])this.presence(linked,missing,now)
-    const words=[state,slot,0,linked|missing<<4,this.hostFrame,this.handled.get(slot)??-1]
+    const [a,b,c]=this.faces,words=[state,slot,0,linked|missing<<4|a<<8|b<<10|c<<12,this.hostFrame,this.handled.get(slot)??-1]
     for(const p of poses)if(p.id!==slot){
       words[2]|=1<<p.id
       words.push(ages?p.age:0,...p.words)
@@ -756,7 +928,7 @@ export class Multiplayer {
       this.ease(dt,center)
       if(this.transform && this.guestState){
         const d=this.guestState
-        if(this.revision!==d[0]){this.ready=false;this.actions.length=0}
+        if(this.revision!==d[0]){this.ready=now<this.eager;this.actions.length=0}
         this.phase=d[2]
         this.readyMask=d[3]
         this.roster=d[4]
@@ -772,7 +944,7 @@ export class Multiplayer {
       this.world.position.copy(local)
       this.world.quaternion.setFromAxisAngle(up,local.yaw)
     }
-    for(const [i,r] of this.remotes)if(now-r.at>lost)this.remotes.delete(i)
+    for(const [i,r] of this.remotes)if(now-r.at>(this.guest && this.cut?20000:lost))this.remotes.delete(i)
     for(const [i,avatar] of this.models)if(!this.remotes.has(i))avatar.hide()
     if(f)for(const [i,r] of this.remotes){
       let avatar=this.models.get(i)
@@ -784,9 +956,18 @@ export class Multiplayer {
       if(this.game.ghost?.(i)){avatar.hide();continue}
       avatar.show(r.pose,dt,this.game.gun?.(i)??gun,this.game.down(i),(now-r.at)/1000,this.game.out?.(i))
       // Gray while nothing new arrives.
-      const coat=teamColors[this.game.team?.(i)]??colors[i]
+      const coat=teamColors[this.game.team?.(i)]??colors[this.faces[i]]
+      avatar.box(this.game.jabs?.(i))
       avatar.status(this.game.vitals?.(i))
       avatar.paint(coat,now-r.at>1100?0x8a979c:this.game.down(i)?0xffcb25:this.game.out?.(i)?0xffffff:coat)
+    }
+    // Those in the hands of someone stay there, whatever their own phone says
+    // a moment later.
+    if(f)for(const [i,avatar] of this.models){
+      const by=avatar.root.visible?this.game.holder?.(i)??-1:-1
+      if(by<0)continue
+      const at=by===this.slot?pose && project(f,pose.position):this.models.get(by)?.root.position
+      if(at)avatar.root.position.set(at.x,at.y+Brawl.carried,at.z)
     }
     if(f && now>=this.nextHud){
       this.nextHud=now+200
@@ -795,7 +976,7 @@ export class Multiplayer {
       this.bearing=[...this.remotes].map(([i,{pose}])=>{
         const x=pose.position.x-here.x,z=pose.position.z-here.z
         const dir=Math.round((Math.atan2(x,-z)+yaw)*4/Math.PI)&7
-        return 'P'+(i+1)+' '+'↑↗→↘↓↙←↖'[dir]+Math.hypot(x,z).toFixed(1)+'m'
+        return this.who(i)+' '+'↑↗→↘↓↙←↖'[dir]+Math.hypot(x,z).toFixed(1)+'m'
       }).join('  ')
     }
     this.barrier(now,slots,!!pose)
@@ -805,9 +986,14 @@ export class Multiplayer {
       this.succeed(now)
       if(this.room!==room)return
     }
+    this.canvass(now)
     if(now>=this.nextSave){this.nextSave=now+1000;this.save()}
     const known=!pose || this.expected(pose,now)
     if(!known)this.hurry(now)
+    if(room.host && this.line && now<this.greet && now>=this.nextGreet){
+      this.nextGreet=now+200
+      for(const i of slots)room.send(i,this.bridge(this.line))
+    }
     if(!slots.length || now<this.nextSend)return
     // 20 updates per second keep rides together, on slow links most of all.
     // Room skips a turn when the queue backs up.
@@ -819,6 +1005,7 @@ export class Multiplayer {
         this.lastMap=now
         const packet=[edges,this.hostFrame,...features(map instanceof Ground?map:map.values(),center).flatMap(coords)]
         for(const i of slots){
+          if(this.line)room.send(i,this.bridge(this.line))
           if(this.hostMarks.length)room.send(i,[marks,this.hostFrame,...this.hostMarks.flatMap(coords)])
           room.send(i,packet)
         }
@@ -829,6 +1016,10 @@ export class Multiplayer {
       // A press that couldn't be delivered in time would come as a surprise.
       this.actions=this.actions.filter(a=>now-a.at<500)
       const words=[input,this.revision]
+      // A ride that stands there, with nobody in a menu, is as ready as it gets.
+      // The button only saves the wait.
+      if(this.phase!==-1 || !pose || !f || this.paused || this.marking || this.game.busy())this.standing=now
+      else if(now-this.standing>2500)this.ready=true
       const ready=this.ready && !this.marking && !this.game.busy()
       if(pose && f && !this.paused){
         const packed=this.actions.reduce((n,a,i)=>n|actions.indexOf(a.action)<<4*i,this.actions.length<<12)

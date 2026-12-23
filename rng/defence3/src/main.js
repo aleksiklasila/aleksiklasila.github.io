@@ -915,6 +915,8 @@ function _gameTickBody() {
 
     // Laser beams (the beam map, a helper kernel for the units on them).
     laserBeamsTick();
+    // (The closing zone, a mode's: match_modes.js.)
+    if (modeState !== null && modeState.zone) modeZoneTick();
 
     // Towers: those due act (towersTick: cooldowns end at known ticks), in
     // tile order; statuses and removals.
@@ -974,6 +976,7 @@ function _gameTickBody() {
     // every ADJACENCY_BATCH_TICKS ticks (fixed ticks, every peer): a group
     // dirtied again and again is flooded once per batch.)
     if (ADJACENCY_LANE) adjacencyLaneStep();
+    if (modeState !== null) { modeTick(); if (gameOver) return; }
     if (_winCheckDue) { _winCheckDue = false; checkWinCondition(); }
     else if (!ADJACENCY_LANE && _adjacencyNeedsRecalc && simStepCrosses(-ADJACENCY_BATCH_PHASE, ADJACENCY_BATCH_TICKS)) _runAdjacencyRecalculation();
 
@@ -1066,12 +1069,36 @@ function initInput() {
     let gameArea = document.getElementById('game-area');
     let multiRallyPoints = [];
     let multiUnitCommandPoints = [];
+    // (The last point's units, and whether the chain is an attack-move: its later points are too.)
+    let _multiUnitChainIds = null, _multiUnitChainAttack = false, _multiRallyChainKeys = null;
+    // Whether the things chosen now have nothing to do with those the points so far were set for (a few of each looked
+    // for in the other): the points are others' then, and a Shift + right click starts anew. (It sent half of them to
+    // the place another group had been sent to before.)
+    function _chainOfOthers(before, now) {
+        if (!before || before === now || !before.length || !now.length) return false;
+        for (const [a, b] of [[now, before], [before, now]]) {
+            for (let k = 0, n = Math.min(8, a.length); k < n; k++) if (b.includes(a[Math.floor(k * a.length / n)])) return false;
+        }
+        return true;
+    }
+    // Attack-move at this right click: Z was pressed (once: this click uses it up), or it adds a point to an attack-move.
+    function takeAttackMove(multi) {
+        const on = attackMoveMode || (multi && _multiUnitChainAttack && multiUnitCommandPoints.length > 0);
+        attackMoveMode = false;
+        syncAttackMoveCursor();
+        return on;
+    }
+    // (The mouse's cross while the next right click is an attack-move.)
+    function syncAttackMoveCursor() { gameArea.classList.toggle('attack-move', !!attackMoveMode); }
     let multiTowerTargetPoints = [];
     let multiBuilderAssignTargets = [];
     let multiCollectorAssignTargets = [];
     let multiHealerAssignTargets = [];
     let multiResearcherAssignTargets = [];
+    // (A new match: the points of the last one's orders are not added to.)
+    perMatch(() => { multiRallyPoints = []; multiUnitCommandPoints = []; multiTowerTargetPoints = []; multiBuilderAssignTargets = []; multiCollectorAssignTargets = []; multiHealerAssignTargets = []; multiResearcherAssignTargets = []; _multiUnitChainIds = _multiRallyChainKeys = null; _multiUnitChainAttack = false; });
 
+    // (Shift or Ctrl, the same everywhere that one of them adds, keeps or saves.)
     function isCtrlMultiCommand(evt) {
         if (!evt) return false;
         // Use only event modifier state here to avoid sticky-key issues when
@@ -1164,6 +1191,9 @@ function initInput() {
     }
     function applyRallyTargets(selSpawners, targetX, targetY, appendToMultiRally, targetUnitId = null) {
         if (!selSpawners || selSpawners.length === 0) return;
+        const pack = _rallyPack(selSpawners);
+        if (_chainOfOthers(_multiRallyChainKeys, pack.keys)) multiRallyPoints = [];
+        _multiRallyChainKeys = pack.keys;
         if (appendToMultiRally && multiRallyPoints.length > 0) {
             multiRallyPoints.push({ x: targetX, y: targetY, targetUnitId });
         } else {
@@ -1171,7 +1201,7 @@ function initInput() {
         }
         if (multiRallyPoints.length === 0) multiRallyPoints = [{ x: targetX, y: targetY, targetUnitId }];
         const points = multiRallyPoints.map(p => ({ x: p.x, y: p.y, targetUnitId: p.targetUnitId ?? null }));
-        const job = { seq: ++_rallySeq, generation: _matchLoadGen, points, cover: null, ..._rallyPack(selSpawners) };
+        const job = { seq: ++_rallySeq, generation: _matchLoadGen, points, cover: null, ...pack };
         // (One point: all the buildings' pending rally is that one, see
         // renderer.js noteRallyCover; a unit to follow keeps its own keys.)
         if (points.length === 1 && !points[0].targetUnitId && typeof noteRallyCover === 'function') {
@@ -1303,7 +1333,7 @@ function initInput() {
     // A right click's marker at once, before the work of finding what it
     // orders (renderer.js noteOrderPing): a rally arrow when buildings that
     // rally are selected, a cross when own units are.
-    function noteOrderClickPing(worldX, worldY) {
+    function noteOrderClickPing(worldX, worldY, attackMove = false) {
         if (typeof noteOrderPing !== 'function') return;
         // (The first few of a selection tell what it is: no pass over it
         // before the marker is drawn.)
@@ -1311,7 +1341,7 @@ function initInput() {
         for (let i = 0, n = Math.min(selectedEntities.length, 64); i < n && !rally; i++) rally = isRallyCapableEntity(selectedEntities[i]);
         for (let i = 0, n = Math.min(selectedUnits.length, 8); i < n && !own; i++) { const u = selectedUnits[i]; own = !!u && !u.dead && u.owner === localPlayerId; }
         if (rally) noteOrderPing(worldX, worldY, 'arrow', '#9aa');
-        if (own) noteOrderPing(worldX, worldY, 'plus', attackMoveMode ? '#f66' : '#4f4');
+        if (own) noteOrderPing(worldX, worldY, 'plus', attackMove ? '#f66' : '#4f4');
     }
 
     // A big selection's order (a pass over its units, buildings and ids: tens
@@ -1899,6 +1929,8 @@ function initInput() {
     const _assignSlotCache = { ids: null, slots: new Int32Array(0) };
     function applyUnitCommandTargets(unitIds, targetX, targetY, appendToMultiPoints, actionName = 'move', unitObjs = null) {
         if (!unitIds || unitIds.length === 0) return;
+        if (_chainOfOthers(_multiUnitChainIds, unitIds)) multiUnitCommandPoints = [];
+        _multiUnitChainIds = unitIds; _multiUnitChainAttack = actionName === 'attackMove';
         if (appendToMultiPoints && multiUnitCommandPoints.length > 0) {
             multiUnitCommandPoints.push({ x: targetX, y: targetY });
         } else {
@@ -2080,7 +2112,7 @@ function initInput() {
             return filledCount === areaCells.length && (area.multiplierLevel || 0) < 5;
         }
         return _cd &&
-            (canStackAt(gx, gy, selectedBuildItem, localPlayerId) || canBuildAt(gx, gy, localPlayerId));
+            (canStackAt(gx, gy, selectedBuildItem, localPlayerId) || canBuildAt(gx, gy, localPlayerId, selectedBuildItem));
     }
 
     function tryPlaceSelectedBuildAt(gx, gy) {
@@ -2143,7 +2175,7 @@ function initInput() {
                     return;
                 }
                 let gx = Math.floor(world.x / TILE), gy = Math.floor(world.y / TILE);
-                let shiftHeld = !!e.shiftKey;
+                let shiftHeld = isCtrlMultiCommand(e);
                 let dragPlace = shouldShiftDragBuildPlace(shiftHeld);
                 let keepSelected = shouldKeepBuildSelectionAfterLeftClick(shiftHeld);
 
@@ -2181,7 +2213,7 @@ function initInput() {
             if (localDefeated) return;
             if (selectedBuildItem) { selectedBuildItem = null; requestBuildMenuRefresh(); stopBuildPlacementDrag(); return; }
             let isCtrlMulti = isCtrlMultiCommand(e);
-            noteOrderClickPing(world.x, world.y);
+            const attackMove = takeAttackMove(isCtrlMulti);
             const issueOrders = () => {
             let clickGx = Math.max(0, Math.min(GRID_W - 1, Math.floor(world.x / TILE)));
             let clickGy = Math.max(0, Math.min(GRID_H - 1, Math.floor(world.y / TILE)));
@@ -2230,8 +2262,12 @@ function initInput() {
             }
 
             // Non-visible tiles must always use direct location commands (no target snapping).
+            // (An attack-move too: into the dark it was a plain move, and Z stayed on for the click after it.)
             if (!clickTileVisible && activeCount > 0) {
-                applyUnitCommandTargets(SC.allIds, world.x, world.y, isCtrlMulti, 'move', () => SC.active);
+                if (attackMove && SC.combatCount > 0) {
+                    applyUnitCommandTargets(SC.combatIds, world.x, world.y, isCtrlMulti, 'attackMove', () => SC.combat);
+                    if (SC.workerCount > 0) queueAction({ action: 'move', unitIds: SC.workerIds, targetX: world.x, targetY: world.y });
+                } else applyUnitCommandTargets(SC.allIds, world.x, world.y, isCtrlMulti, 'move', () => SC.active);
                 requestInfoPanelRefresh();
                 return;
             }
@@ -2380,9 +2416,10 @@ function initInput() {
                             // Keep mixed selections moving; workers cannot attack building targets directly.
                             queueAction({ action: 'move', unitIds: workerIds, targetX: targetBuildingX, targetY: targetBuildingY });
                         }
-                    } else if (attackMoveMode) {
+                    } else if (attackMove) {
                         applyUnitCommandTargets(unitIds, world.x, world.y, isCtrlMulti, 'attackMove', combatUnits);
-                        attackMoveMode = false;
+                        // (Workers do not attack: they go there, as with an enemy clicked.)
+                        if (workerIds.length > 0) queueAction({ action: 'move', unitIds: workerIds, targetX: world.x, targetY: world.y });
                     } else {
                         // Workers also move to the position if no special target found (those not given work above)
                         if (!assignedKinds.size) applyUnitCommandTargets(SC.allIds, world.x, world.y, isCtrlMulti, 'move', () => SC.active);
@@ -2400,8 +2437,11 @@ function initInput() {
             }
             requestInfoPanelRefresh();
             };
-            if (deferBigOrders && selectedUnits.length + selectedEntities.length >= ORDER_DEFER_MIN) deferOrderWork(issueOrders);
-            else issueOrders();
+            whenSelectionReady(() => {
+                noteOrderClickPing(world.x, world.y, attackMove);
+                if (deferBigOrders && selectedUnits.length + selectedEntities.length >= ORDER_DEFER_MIN) deferOrderWork(issueOrders);
+                else issueOrders();
+            });
         }
     });
 
@@ -2436,7 +2476,7 @@ function initInput() {
         if (!(e.buttons & 4)) renderer3dRotateDrag = null;
         if (!(e.buttons & 1) && (isBoxSelecting || buildPlacementDragActive)) {
             stopBuildPlacementDrag();
-            if (isBoxSelecting) gameArea.dispatchEvent(new MouseEvent('mouseup', { button: 0, clientX: e.clientX, clientY: e.clientY, shiftKey: e.shiftKey }));
+            if (isBoxSelecting) gameArea.dispatchEvent(new MouseEvent('mouseup', { button: 0, clientX: e.clientX, clientY: e.clientY, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey }));
         }
         if (renderer3dRotateDrag && renderDimensionMode === '3d' && renderer3dInstance && typeof renderer3dInstance.adjustOrbit === 'function') {
             let dx = e.clientX - renderer3dRotateDrag.clientX;
@@ -2500,7 +2540,7 @@ function initInput() {
                             else selectedEntities.push(clickedEntity);
                         } else { selectedEntities = [clickedEntity]; selectedUnits = []; }
                     } else {
-                        if (!e.shiftKey) { selectedUnits = []; selectedEntities = []; }
+                        if (!isCtrlMultiCommand(e)) { selectedUnits = []; selectedEntities = []; }
                     }
                 } else {
                     // Box select - pick up units AND buildings
@@ -2511,7 +2551,7 @@ function initInput() {
                     // (The packer thread finds every unit and structure in the
                     // box, 3D or 2D (info_panel_static.js infoPackBoxSelect); its
                     // slots come back a few ms later to boxSelectionApply.)
-                    if (typeof infoPackBoxSelect === 'function' && infoPackBoxSelect(selectionBoxScreen, e.shiftKey, { sx, sy, ex, ey })) {
+                    if (typeof infoPackBoxSelect === 'function' && infoPackBoxSelect(selectionBoxScreen, isCtrlMultiCommand(e), { sx, sy, ex, ey })) {
                         selectionBox = null;
                         selectionBoxScreen = null;
                         return;
@@ -2555,7 +2595,7 @@ function initInput() {
                             if (m.x >= sx && m.x <= ex && m.y >= sy && m.y <= ey) { m._isAstarMine = true; newEntities.push(m); }
                         }
                     }
-                    if (e.shiftKey) {
+                    if (isCtrlMultiCommand(e)) {
                         let haveUnits = new Set(selectedUnits), haveEntities = new Set(selectedEntities);
                         for (let u of newUnits) { if (!haveUnits.has(u)) selectedUnits.push(u); }
                         for (let ent of newEntities) { if (!haveEntities.has(ent)) selectedEntities.push(ent); }
@@ -2585,7 +2625,8 @@ function initInput() {
             // markup and layout) is built on the next frame, so the frame
             // right after the release already shows the new selection, and
             // quick repeated drags build the panel once.
-            if (boxSelected) requestInfoPanelRefreshAfterFrame();
+            // (All of a type at once, Ctrl + click: the same.)
+            if (boxSelected || selectedUnits.length + selectedEntities.length > 64) requestInfoPanelRefreshAfterFrame();
             else updateInfoPanel();
         }
     });
@@ -2594,7 +2635,7 @@ function initInput() {
         if (e.button === 1) renderer3dRotateDrag = null;
         if (e.button === 0) stopBuildPlacementDrag();
         if (e.button !== 0 || !isBoxSelecting) return;
-        let syntheticUp = new MouseEvent('mouseup', { button: 0, clientX: e.clientX, clientY: e.clientY, shiftKey: e.shiftKey });
+        let syntheticUp = new MouseEvent('mouseup', { button: 0, clientX: e.clientX, clientY: e.clientY, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey });
         gameArea.dispatchEvent(syntheticUp);
     });
 
@@ -2628,11 +2669,8 @@ function initInput() {
     // Minimap click / command
     minimapCanvas.addEventListener('mousedown', (e) => {
         let rect = minimapCanvas.getBoundingClientRect();
-        let mx = (e.clientX - rect.left) * (MINIMAP_SIZE / rect.width);
-        let my = (e.clientY - rect.top) * (MINIMAP_SIZE / rect.height);
-        let scale = MINIMAP_SIZE / GRID_W;
-        let gx = Math.max(0, Math.min(GRID_W - 1, Math.floor(mx / scale)));
-        let gy = Math.max(0, Math.min(GRID_H - 1, Math.floor(my / scale)));
+        let gx = Math.max(0, Math.min(GRID_W - 1, Math.floor((e.clientX - rect.left) / rect.width * GRID_W)));
+        let gy = Math.max(0, Math.min(GRID_H - 1, Math.floor((e.clientY - rect.top) / rect.height * GRID_H)));
         let worldX = gx * TILE + TILE / 2;
         let worldY = gy * TILE + TILE / 2;
 
@@ -2643,7 +2681,7 @@ function initInput() {
             if (selectedBuildItem) { selectedBuildItem = null; requestBuildMenuRefresh(); stopBuildPlacementDrag(); return; }
 
             let isCtrlMulti = isCtrlMultiCommand(e);
-            noteOrderClickPing(worldX, worldY);
+            const attackMove = takeAttackMove(isCtrlMulti);
             const issueOrders = () => {
             let selSpawners = activeStructureSelection().rally;
             if (selSpawners.length > 0) {
@@ -2654,27 +2692,22 @@ function initInput() {
 
             const SC = getActiveUnitClasses(true);
             if (SC.count > 0) {
-                let combatUnits = SC.combatCount > 0 ? SC.combatIds : [];
-                let workerUnits = SC.workerCount > 0 ? SC.workerIds : [];
-                if (combatUnits.length > 0) {
-                    if (attackMoveMode) {
-                        applyUnitCommandTargets(combatUnits, worldX, worldY, isCtrlMulti, 'attackMove');
-                        attackMoveMode = false;
-                    } else {
-                        applyUnitCommandTargets(combatUnits, worldX, worldY, isCtrlMulti, 'move');
-                    }
-                }
-                if (workerUnits.length > 0) {
-                    applyUnitCommandTargets(workerUnits, worldX, worldY, isCtrlMulti, 'move');
-                }
+                // (One order for all of them: two, of the combat units and of the workers, added the point twice.)
+                if (attackMove && SC.combatCount > 0) {
+                    applyUnitCommandTargets(SC.combatIds, worldX, worldY, isCtrlMulti, 'attackMove');
+                    if (SC.workerCount > 0) queueAction({ action: 'move', unitIds: SC.workerIds, targetX: worldX, targetY: worldY });
+                } else applyUnitCommandTargets(SC.allIds, worldX, worldY, isCtrlMulti, 'move');
             } else if (!isCtrlMulti) {
                 multiUnitCommandPoints = [];
             }
 
             requestInfoPanelRefresh();
             };
-            if (deferBigOrders && selectedUnits.length + selectedEntities.length >= ORDER_DEFER_MIN) deferOrderWork(issueOrders);
-            else issueOrders();
+            whenSelectionReady(() => {
+                noteOrderClickPing(worldX, worldY, attackMove);
+                if (deferBigOrders && selectedUnits.length + selectedEntities.length >= ORDER_DEFER_MIN) deferOrderWork(issueOrders);
+                else issueOrders();
+            });
             return;
         }
 
@@ -2696,9 +2729,11 @@ function initInput() {
     // Keyboard
     // Space: short press team colours, held 2D <-> 3D (at once when held
     // long enough, not at the release).
+    let ctrlRTold = false; // (said once)
     let spaceTimer = 0, spaceLong = false, spaceDown = false;
     // (A slider or a checkbox keeps the focus after a click: no text goes there, the keys are the game's.)
-    const typingTarget = t => t instanceof Element && !!t.closest('input:not([type="range"], [type="checkbox"], [type="radio"], [type="button"]), textarea, select, [contenteditable="true"]');
+    const typingTarget = t => !!(t && t.closest) && !!t.closest('input:not([type="range"], [type="checkbox"], [type="radio"], [type="button"]), textarea, select, [contenteditable="true"]');
+    const padLocked = e => !!e.code && e.code.startsWith('Numpad') && !!e.getModifierState && e.getModifierState('NumLock');
     document.addEventListener('keydown', (e) => {
         const typing = typingTarget(e.target);
         // The popups that open over the main menu too: closed by Esc there as in a match. (In a text field first out of it.)
@@ -2707,7 +2742,7 @@ function initInput() {
             if (setStatsMapPopupOpen(false) || setConfigPopupOpen(false) || setOptimizationPopupOpen(false)) return;
             if (!gameStarted) { if (!setResearchStatMatrixPopupOpen(false) && !setStartingResourcesPopupOpen(false)) setHelpPopupOpen(false); return; }
         }
-        if (e.code === 'Space' && gameStarted && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.code === 'Space' && gameStarted && !typing && !e.altKey) {
             // (Not a focused button's click either.)
             e.preventDefault();
             if (e.repeat || spaceDown) return;
@@ -2719,10 +2754,13 @@ function initInput() {
         // (What is typed in a field is not the game's.)
         if (typing && e.key !== 'Escape') return;
         // (The arrows move the camera, not the slider clicked last.)
-        if (gameStarted && e.key.startsWith('Arrow') && e.target instanceof HTMLInputElement) { e.preventDefault(); e.target.blur(); }
-        let wasDown = !!keysDown[e.key.toLowerCase()];
-        keysDown[e.key.toLowerCase()] = true;
-        if (!wasDown) noteCameraPanInput(e.timeStamp);
+        if (gameStarted && e.key.startsWith('Arrow') && e.target && e.target.tagName === 'INPUT') { e.preventDefault(); e.target.blur(); }
+        // (Not an arrow that is Shift + a digit of the number pad: a group, below.)
+        if (!(e.key.startsWith('Arrow') && padLocked(e))) {
+            let wasDown = !!keysDown[e.key.toLowerCase()];
+            keysDown[e.key.toLowerCase()] = true;
+            if (!wasDown) noteCameraPanInput(e.timeStamp);
+        }
         if (!gameStarted) return;
         // § is an alias for Esc that never leaves fullscreen (except while typing).
         let escAlias = e.key === '§';
@@ -2743,43 +2781,55 @@ function initInput() {
             if (setStartingResourcesPopupOpen(false)) return;
             if (setUnitStateHelpPopupOpen(false)) return;
             if (setHelpPopupOpen(false)) return;
+            if (layoutEditOn) { setLayoutEdit(false); return; }
             // One layer at a time: the left panel's thing (its menu and the building picked to place), then the
             // selection.
             const hadThing = typeof closeBottomBarMenus === 'function' && closeBottomBarMenus();
             if (hadThing || selectedBuildItem) { stopBuildPlacementDrag(); selectedBuildItem = null; updateSelectedBuildDescription(); requestBuildMenuRefresh(); return; }
             stopBuildPlacementDrag();
-            if (attackMoveMode) { attackMoveMode = false; return; }
+            if (attackMoveMode) { attackMoveMode = false; syncAttackMoveCursor(); return; }
             selectedUnits = []; selectedEntities = []; activeSubGroups = {}; requestBuildMenuRefresh(); updateInfoPanel();
             return;
         }
-        // (Ctrl+C, Ctrl+F and the like are the browser's.)
-        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        // (With Ctrl held, as with Shift, the keys stay the game's: those that page_guards.js took from the browser.
+        // Ctrl+Shift+R, the developer tools and a copy of selected text are the browser's.)
+        const ctrlHeld = e.ctrlKey || e.metaKey;
+        if (e.altKey || (ctrlHeld && !e.defaultPrevented)) return;
+        // (A key held down gives its order once. The result is shown: nothing to order; R opened the research over it.)
+        if (e.repeat || (gameOver && spectateMode !== 'postgame')) return;
+        const saves = e.shiftKey || ctrlHeld;
 
         let popupGroupKey = String(e.key || '').toLowerCase();
         if (POPUP_CONTROL_GROUP_KEYS.includes(popupGroupKey)) {
-            handlePopupControlGroupKey(popupGroupKey, !!e.shiftKey);
+            whenSelectionReady(() => handlePopupControlGroupKey(popupGroupKey, saves));
+            if (ctrlHeld && popupGroupKey === 'r' && !ctrlRTold && (selectedUnits.length || selectedEntities.length)) {
+                ctrlRTold = true;
+                uiNotice('Ctrl+R saves group R, as Shift+R does. Ctrl+Shift+R reloads the page.', 5000);
+            }
             return;
         }
 
-        if ((e.key === 'z' || e.key === 'Z') && selectedUnits.length > 0) attackMoveMode = true;
-        if ((e.key === 'x' || e.key === 'X') && selectedUnits.length > 0) { let au = getActiveUnits(); if (au.length) queueAction({ action: 'stop', unitIds: au.map(u => u.id) }); }
-        if (e.key === 'c' || e.key === 'C') { let au = getActiveUnits(); if (au.length) queueAction({ action: 'hold', unitIds: au.map(u => u.id) }); }
+        if (e.key === 'z' || e.key === 'Z') whenSelectionReady(() => { if (selectedUnits.length > 0) attackMoveMode = true; syncAttackMoveCursor(); });
+        if (e.key === 'x' || e.key === 'X') whenSelectionReady(() => { if (!selectedUnits.length) return; let au = getActiveUnits(); if (au.length) queueAction({ action: 'stop', unitIds: au.map(u => u.id) }); });
+        if (e.key === 'c' || e.key === 'C') whenSelectionReady(() => { let au = getActiveUnits(); if (au.length) queueAction({ action: 'hold', unitIds: au.map(u => u.id) }); });
         if (e.key === 'f' || e.key === 'F') {
             cycleLevelVisibilityMode();
         }
         // Control groups
-        let num = null;
+        let num = null, padShift = false;
         if (e.code && e.code.startsWith('Digit')) {
             let d = e.code.slice(5);
             if (d >= '1' && d <= '9') num = d;
         } else if (e.code && e.code.startsWith('Numpad')) {
+            // (With the number lock on; off, the pad's arrows move the camera. Shift turns the pad's digits into those
+            // arrows and hides itself: a digit's key that is not a digit then is Shift + it.)
             let d = e.code.slice(6);
-            if (d >= '1' && d <= '9') num = d;
+            if (d >= '1' && d <= '9' && (e.key === d || padLocked(e))) { num = d; padShift = e.key !== d; }
         } else if (e.key >= '1' && e.key <= '9') {
             num = e.key;
         }
         if (num) {
-            handleControlGroupKey(num, !!e.shiftKey);
+            whenSelectionReady(() => handleControlGroupKey(num, saves || padShift));
         }
     });
     document.addEventListener('keyup', (e) => {
@@ -2840,6 +2890,16 @@ function initInput() {
         renderMaxHeightSelect.addEventListener('change', () => {
             setRenderMaxHeight(renderMaxHeightSelect.value);
             renderMaxHeightSelect.value = String(renderMaxHeight);
+            saveUiSettingsToStorage();
+        });
+    }
+    const cursorSelect = document.getElementById('setting-cursor');
+    if (cursorSelect) {
+        cursorSelect.value = String(cursorSize);
+        applyCursorSize();
+        cursorSelect.addEventListener('change', () => {
+            cursorSize = Number(cursorSelect.value) || 0;
+            applyCursorSize();
             saveUiSettingsToStorage();
         });
     }
@@ -2950,17 +3010,18 @@ function initInput() {
         if (btnFs) btnFs.textContent = isNativeFullscreen ? '\uD83D\uDDD6 FS' : '\u26F6 FS';
         // Chromium: while fullscreen, Esc reaches the game (cancel build,
         // close popups) instead of leaving fullscreen; holding Esc still leaves.
+        // Ctrl+W, T and N too: no closed tab for a W pressed with Ctrl held.
         let keyboard = navigator.keyboard;
         let canLockEsc = !!(keyboard && typeof keyboard.lock === 'function');
         if (btnFs) {
             btnFs.title = canLockEsc
-                ? 'Fullscreen. Esc works in game while fullscreen; hold Esc (or click FS) to leave. § also works as Esc.'
+                ? 'Fullscreen. Esc works in game while fullscreen; hold Esc (or click FS) to leave. § also works as Esc. Ctrl+W, T and N stay in game too.'
                 : 'Fullscreen. In this browser Esc always leaves fullscreen: use § instead of Esc, '
                     + 'or use browser fullscreen, where Esc stays in game: F11 (on laptops often Fn + F11), '
                     + 'or the ⤢ button in the browser menu (☰). Leave it the same way.';
         }
         if (canLockEsc) {
-            if (isNativeFullscreen) keyboard.lock(['Escape']).catch(() => { });
+            if (isNativeFullscreen) keyboard.lock(['Escape', 'KeyW', 'KeyT', 'KeyN']).catch(() => { });
             else if (typeof keyboard.unlock === 'function') keyboard.unlock();
         }
         window.dispatchEvent(new Event('resize'));
@@ -3184,6 +3245,7 @@ function initInput() {
         goBtnSpectate.addEventListener('click', () => {
             if (!gameOver) return;
             enterSpectateMode('postgame');
+            btnResign.title = 'Back to the result';
             let el = document.getElementById('game-over');
             if (el) el.style.display = 'none';
         });
@@ -3204,7 +3266,8 @@ function initInput() {
     let goBtnRematch = document.getElementById('go-btn-rematch');
     if (goBtnRematch) {
         goBtnRematch.addEventListener('click', () => {
-            if (!gameOver || !isMultiplayer) return;
+            if (!gameOver) return;
+            if (!isMultiplayer) { leaveMultiplayerToMainMenu(''); startSoloGame(); return; }
             if (isHost) hostRematch();
             else guestToggleRematchVote();
         });
@@ -5718,6 +5781,8 @@ function processAction(a, playerId) {
             // count: the selected build level's stacks; a structure gets its
             // stacks up to them (placeBuilding), not that many more.
             // (Manual stacking off: L1 whatever an order says, the same on every peer.)
+            if (thingBanned('building', a.itemType)) return;
+            if (BUILD_MODE !== 'visible' && a.itemType !== 'area_upgrader' && !getTileEntityRef(a.gx, a.gy) && !buildModeAllows(a.gx, a.gy, a.itemType, playerId)) return;
             let count = MANUAL_STACKING_ENABLED ? Math.max(1, Math.floor(a.count || 1)) : 1;
             const opts = { autoUpgradeEnabled: a.autoUpgradeEnabled, buildEnabled: a.buildEnabled, stacks: count };
             // (An area's multiplier goes to 5 at most: one try a level.)
@@ -5969,7 +6034,7 @@ function processAction(a, playerId) {
             }
         } else if (a.action === 'setBoost') {
             // A thing's energy or ★ boost (data_dynamic.js BOOSTS).
-            setPlayerThingBoost(playerId, a.kind, a.key, a.res, a.steps);
+            if (!boostsBanned()) setPlayerThingBoost(playerId, a.kind, a.key, a.res, a.steps);
         } else if (a.action === 'shrineDrain') {
             // Where the player's shrine drains to: 1 energy, 2 \u2605, 3 both, 0 neither
             // (shrines off: no draining, the order is ignored).
@@ -6077,6 +6142,31 @@ function getMinCameraZoom() {
 const CAMERA_PAN_SPEED = 1440;
 let cameraPanSpeedMultiplier = 0.4;
 
+// Settings > Mouse cursor: the system's (0), or an arrow of this many pixels, white with a dark edge, over all of the page
+// (the browser draws it as it draws the system's: no cost, no lag). The attack-move's cross and the hand that drags the
+// layout stay theirs, the cross as large.
+let cursorSize = 0;
+function applyCursorSize() {
+    let el = document.getElementById('cursor-style');
+    if (!el) { el = document.createElement('style'); el.id = 'cursor-style'; document.head.appendChild(el); }
+    const px = cursorSize;
+    if (!px) { el.textContent = ''; return; }
+    const svg = (box, body) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='${px}' height='${px}' viewBox='0 0 ${box} ${box}'>${body}</svg>`)}")`;
+    const arrow = svg(24, "<path d='M2 1.5v17.5l4.6-4.2 3 7 3.4-1.5-3-6.8h6.3z' fill='#fff' stroke='#000' stroke-width='1.6' stroke-linejoin='round'/>");
+    const lines = "<circle cx='12.5' cy='12.5' r='7'/><path d='M12.5 2v6M12.5 17v6M2 12.5h6M17 12.5h6'/>";
+    const cross = svg(25, `<g fill='none' stroke-linecap='round'><g stroke='#000' stroke-width='4'>${lines}</g><g stroke='#ff5a4a' stroke-width='2'>${lines}</g></g>`);
+    const at = Math.round(px * 2 / 24), mid = Math.round(px / 2);
+    el.textContent = `html, body:not(.layout-edit) *:not(input[type="text"], input[type="number"], textarea) { cursor: ${arrow} ${at} ${at}, default !important; }`
+        + ` body:not(.layout-edit) #game-area.attack-move, body:not(.layout-edit) #game-area.attack-move * { cursor: ${cross} ${mid} ${mid}, crosshair !important; }`;
+}
+
+// A top bar slider's thumb and value at a position (0..100), the end label it would lie on hidden.
+function placeTopSlider(control, position) {
+    control.style.setProperty('--position', position + '%');
+    control.dataset.labelSide = position < 40 ? 'after' : 'before';
+    control.dataset.edge = position <= 20 ? 'min' : position >= 83 ? 'max' : '';
+}
+
 function initCameraSpeedControl() {
     const input = document.getElementById('camera-speed');
     if (!input) return;
@@ -6087,10 +6177,7 @@ function initCameraSpeedControl() {
         const text = cameraPanSpeedMultiplier.toFixed(1) + '×';
         output.textContent = text + ' 📷';
         input.setAttribute('aria-valuetext', text);
-        const position = (cameraPanSpeedMultiplier - 0.1) / 0.9 * 100;
-        control.style.setProperty('--position', position + '%');
-        control.dataset.labelSide = position < 40 ? 'after' : 'before';
-        control.dataset.edge = cameraPanSpeedMultiplier <= 0.1 ? 'min' : cameraPanSpeedMultiplier >= 1 ? 'max' : '';
+        placeTopSlider(control, (cameraPanSpeedMultiplier - 0.1) / 0.9 * 100);
     };
     sync();
     input.addEventListener('input', () => {
@@ -6117,10 +6204,7 @@ function initBrightnessControl() {
         const text = Math.round(Math.pow(2, displayBrightness) * 100) + '%';
         output.textContent = text + ' ☀';
         input.setAttribute('aria-valuetext', text);
-        const position = (displayBrightness + 1) / 2 * 100;
-        control.style.setProperty('--position', position + '%');
-        control.dataset.labelSide = position < 40 ? 'after' : 'before';
-        control.dataset.edge = displayBrightness <= -1 ? 'min' : displayBrightness >= 1 ? 'max' : '';
+        placeTopSlider(control, (displayBrightness + 1) / 2 * 100);
     };
     sync();
     input.addEventListener('input', () => {
@@ -6174,10 +6258,7 @@ function initUiZoomControl() {
         const text = Math.round(v * 100) + '%';
         output.textContent = text + ' 🔍';
         input.setAttribute('aria-valuetext', text);
-        const position = (v - 0.5) * 100;
-        control.style.setProperty('--position', position + '%');
-        control.dataset.labelSide = position < 40 ? 'after' : 'before';
-        control.dataset.edge = v <= 0.5 ? 'min' : v >= 1.5 ? 'max' : '';
+        placeTopSlider(control, (v - 0.5) * 100);
     };
     const read = () => { const v = Number(input.value); return Number.isFinite(v) ? v : uiZoom; };
     _uiZoomShow = show;
@@ -6207,8 +6288,10 @@ function initUiZoomControl() {
         if (dir === 0) setUiZoom(1); else stepUiZoom(dir);
     }, true);
 }
-// The side panels' widths and the bottom bar's height: their edges dragged (kept in localStorage; a double click on
-// an edge: its default back). The game view's canvases follow each change, as after a window resize.
+// The side panels' widths and the bottom bar's height: their edges dragged in the layout mode (layout_edit.js; else the
+// edges take no press), kept in localStorage; a double click on an edge: its default back. The game view's canvases
+// follow each change, as after a window resize.
+let panelSizes = {};
 const PANEL_SIZES_STORE = 'defence3.panelSizes';
 const PANEL_LIMITS = { left: [140, 640], right: [160, 760], bottom: [44, 640] };
 function _panelEl(k) { return document.getElementById(k === 'left' ? 'left-panel' : k === 'right' ? 'right-panel' : 'bottom-bar'); }
@@ -6218,22 +6301,29 @@ function _panelApply(k, v) {
     if (k === 'bottom') { el.style.height = v ? v + 'px' : ''; el.classList.toggle('bb-sized', !!v); }
     else el.style.width = v ? v + 'px' : '';
 }
+let _panelResizeRaf = 0;
+function _panelResized() { if (!_panelResizeRaf) _panelResizeRaf = requestAnimationFrame(() => { _panelResizeRaf = 0; window.dispatchEvent(new Event('resize')); }); }
+function _panelSizesSave() { try { localStorage.setItem(PANEL_SIZES_STORE, JSON.stringify(panelSizes)); } catch (_) { } }
+function _panelSizeOk(k, v) { return Number.isFinite(v) ? Math.max(PANEL_LIMITS[k][0], Math.min(PANEL_LIMITS[k][1], Math.round(v))) : 0; }
+// All of them at once (a missing one: its default).
+function panelSizesSet(sizes) {
+    panelSizes = {};
+    for (const k of Object.keys(PANEL_LIMITS)) { const v = _panelSizeOk(k, sizes[k]); if (v) panelSizes[k] = v; _panelApply(k, v); }
+    _panelSizesSave();
+    _panelResized();
+}
 function initPanelResizers() {
-    let sizes = {};
-    try { const v = JSON.parse(localStorage.getItem(PANEL_SIZES_STORE) || '{}'); if (v && typeof v === 'object') sizes = v; } catch (_) { }
-    let raf = 0;
-    const resized = () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; window.dispatchEvent(new Event('resize')); }); };
+    try { const v = JSON.parse(localStorage.getItem(PANEL_SIZES_STORE) || '{}'); if (v && typeof v === 'object') panelSizes = v; } catch (_) { }
     for (const k of ['left', 'right', 'bottom']) {
         const el = _panelEl(k);
         if (!el) continue;
-        const [lo, hi] = PANEL_LIMITS[k];
-        if (Number.isFinite(sizes[k])) _panelApply(k, Math.max(lo, Math.min(hi, Math.round(sizes[k]))));
+        if (Number.isFinite(panelSizes[k])) _panelApply(k, _panelSizeOk(k, panelSizes[k]));
         const h = document.createElement('div');
         h.className = 'panel-resizer panel-resizer-' + k;
         h.title = 'Drag to resize · double click: default size';
         el.appendChild(h);
         h.addEventListener('pointerdown', ev => {
-            if (ev.button !== 0) return;
+            if (ev.button !== 0 || !layoutEditOn) return;
             ev.preventDefault(); ev.stopPropagation();
             h.setPointerCapture(ev.pointerId);
             h.classList.add('active');
@@ -6242,20 +6332,20 @@ function initPanelResizers() {
             const start = k === 'bottom' ? el.offsetHeight : el.offsetWidth, x0 = ev.clientX, y0 = ev.clientY;
             const move = e => {
                 const d = k === 'left' ? e.clientX - x0 : k === 'right' ? x0 - e.clientX : y0 - e.clientY;
-                const v = Math.max(lo, Math.min(hi, Math.round(start + d / z)));
-                if (v === sizes[k]) return;
-                sizes[k] = v; _panelApply(k, v); resized();
+                const v = _panelSizeOk(k, start + d / z);
+                if (v === panelSizes[k] || !d) return;
+                panelSizes[k] = v; _panelApply(k, v); _panelResized();
             };
             const up = () => {
                 h.classList.remove('active');
                 h.removeEventListener('pointermove', move); h.removeEventListener('pointerup', up); h.removeEventListener('pointercancel', up);
-                try { localStorage.setItem(PANEL_SIZES_STORE, JSON.stringify(sizes)); } catch (_) { }
+                _panelSizesSave();
             };
             h.addEventListener('pointermove', move); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
         });
         h.addEventListener('dblclick', () => {
-            delete sizes[k]; _panelApply(k, 0); resized();
-            try { localStorage.setItem(PANEL_SIZES_STORE, JSON.stringify(sizes)); } catch (_) { }
+            delete panelSizes[k]; _panelApply(k, 0); _panelResized();
+            _panelSizesSave();
         });
     }
 }
@@ -6522,7 +6612,7 @@ function startGame() {
     }
     let spawns = pickPlayerSpawns(teams.length);
     if (!startGameSkipMap) {
-        generateResourceMinesMixed(spawns);
+        generateResourceMinesMixed(spawns, mineLimit);
         // (Every player starts within reach of both resources: map.js.)
         spawns = settleSpawnsNearResources(spawns);
     }
@@ -6663,7 +6753,9 @@ function startGame() {
     // Only tiles clearly nearer this team's spawn than any other team's
     // (1.2x: a neutral band between the armies), so a starting army never
     // begins among its enemies.
+    // (The arena's armies, whatever their sizes: so many tiles nearer, match_arena.js arenaGap.)
     // The first `limit` such tiles (typed arrays; it stops there).
+    const armyGap = MODE !== null ? arenaGap() : 0;
     let starterSpawnTilesFirst = (origin, limit, floorItems, others) => {
         const W = GRID_W, H = GRID_H, n = W * H, out = [];
         const seen = new Uint8Array(n), q = new Int32Array(n);
@@ -6674,7 +6766,7 @@ function startGame() {
             const t = q[qh++], gx = t % W, gy = (t - gx) / W;
             if (gx !== startGx || gy !== startGy) {
                 let own = (gx - startGx) * (gx - startGx) + (gy - startGy) * (gy - startGy), foreign = false;
-                for (let o of others) if ((gx - o.gx) * (gx - o.gx) + (gy - o.gy) * (gy - o.gy) <= own * 1.44) { foreign = true; break; }
+                for (let o of others) if ((gx - o.gx) * (gx - o.gx) + (gy - o.gy) * (gy - o.gy) <= (armyGap > 0 ? (Math.sqrt(own) + armyGap) * (Math.sqrt(own) + armyGap) : own * 1.44)) { foreign = true; break; }
                 if (foreign) continue;
             }
             const cell = grid[gy] ? grid[gy][gx] : null;
@@ -6779,7 +6871,7 @@ function startGame() {
     };
 
     for (let pid of teams) {
-        let researchByThing = startingResourcesConfig.researchLevels || {};
+        let researchByThing = modeStartResearch();
         for (let thingId in researchByThing) {
             let parsed = parseStartingThingId(thingId);
             if (!parsed) continue;
@@ -6813,12 +6905,13 @@ function startGame() {
     orderQueueReserve();
     // (Room for every starting unit at once: see simUnitStateReserve.)
     if (!startGameSkipStarters && typeof simUnitStateReserve === 'function') {
-        let spawnByThing = startingResourcesConfig.spawnCounts || {}, perTeam = 0;
-        for (let thingId in spawnByThing) {
+        // (The largest start of a team: the modes give each its own, match_modes.js.)
+        let perTeam = 0;
+        for (let pid of teams) { let spawnByThing = modeStartCounts(pid), n = 0; for (let thingId in spawnByThing) {
             let parsed = parseStartingThingId(thingId), levelMap = spawnByThing[thingId];
             if (!parsed || parsed.kind === 'building' || !levelMap || typeof levelMap !== 'object') continue;
-            for (let levelText in levelMap) perTeam += normalizeStartingSpawnCount(levelMap[levelText]);
-        }
+            for (let levelText in levelMap) n += normalizeStartingSpawnCount(levelMap[levelText]);
+        } perTeam = Math.max(perTeam, n); }
         // (And the whole population's slots from the start: no growth later,
         // see simUnitPopulationSlots.)
         simUnitStateReserve(Math.min(perTeam, getConfiguredMaxPop()) * teams.length,
@@ -6834,7 +6927,7 @@ function startGame() {
     simMatchReserve();
     for (let pid of (startGameSkipStarters ? [] : teams)) {
         let pos = teamSpawnPos[pid];
-        let spawnByThing = startingResourcesConfig.spawnCounts || {};
+        let spawnByThing = modeStartCounts(pid);
         // Buildings first, then units on the tiles left free.
         let unitCount = 0, unitTiles = 0, unitWeight = 0;
         for (let thingId in spawnByThing) {
@@ -6862,6 +6955,8 @@ function startGame() {
             let levelMap = spawnByThing[thingId];
             if (!levelMap || typeof levelMap !== 'object') continue;
             if (parsed.kind === 'building' && (BASE_CARD_TYPES[parsed.key] || {}).notBuildable) continue;
+            // (Banned: out of this match, a start with it too.)
+            if (thingBanned(parsed.kind, parsed.key)) continue;
             for (let levelText in levelMap) {
                 let lvl = Math.max(1, Math.min(MAX_THING_LEVEL, Math.floor(Number(levelText) || 1)));
                 let count = normalizeStartingSpawnCount(levelMap[levelText]);
@@ -6883,6 +6978,7 @@ function startGame() {
         }
     }
 
+    if (!startGameSkipStarters) modeBuild(teams, teamSpawnPos);
     recomputePlayerPopCaps();
 
     // Center camera on own base
@@ -6898,6 +6994,7 @@ function startGame() {
     gameStarted = true;
     // (The match's manual stacking setting: the build level slider shown or not.)
     updatePurchaseMultiplierBars();
+    matchViewStart();
     const snapshotButton = document.getElementById('btn-export-snapshot');
     if (snapshotButton) snapshotButton.style.display = isMultiplayer ? 'none' : '';
     requestBuildMenuRefresh();
@@ -7803,10 +7900,11 @@ function lockstepAutoLimit() {
     if (matchInitializationActive()) return 0;
     if (!gameStarted || gameOver) return 0;
     if (typeof simClientWorldReady === 'function' && !simClientWorldReady()) return 0;
-    if (!isMultiplayer) return 0x7fffffff;
+    if (!isMultiplayer) return _lockstepOwnOrderTick();
     if (lockstepFatalStopActive || lockstepResyncPauseActive || matchStartWaitingForReady) return 0;
     let limit = 0x7fffffff;
     if (isHost) {
+        limit = _lockstepOwnOrderTick();
         for (let [, p] of resyncHostPending) if (p.T < limit) limit = p.T;
         for (let t of resyncHostFlushTicks) if (t >= currentTick && t < limit) limit = t;
     } else {
@@ -7814,6 +7912,14 @@ function lockstepAutoLimit() {
         if (resyncGuest && resyncGuest.T >= 0 && resyncGuest.T < limit) limit = resyncGuest.T;
     }
     return Math.max(0, limit);
+}
+// The first tick this player has an order for: the page's to run (alone) or to seal (a host). (A page drawing slower
+// than about 14 frames a second is always "stalled": the worker took every tick before the page came to it, and an
+// order went on to the next one each time, for as long as the frames were slow.)
+function _lockstepOwnOrderTick() {
+    let first = 0x7fffffff;
+    for (const k in localInputBuffer) { const t = +k; if (t >= currentTick && t < first && localInputBuffer[k].length > 0) first = t; }
+    return first;
 }
 // What the worker needs for it: the pace, and a host's bundle of nobody's
 // commands (who plays, on which team; whose links must have a worker's

@@ -1,3 +1,4 @@
+import {journal} from './journal.ts'
 import {Viewer,type Pick} from './viewer.ts'
 import {Scene,type Object3D} from 'three'
 import {GameCamera,Games} from './games.ts'
@@ -55,7 +56,8 @@ const icons:Record<string,string>={
   trail:'M3 18h7l4-9h7M3 13h4l4-9h10M18 16a3 3 0 1 0 .1 0',
   tank:'M4 14h16l1 4-2 2H5l-2-2zM8 14V9h7v5M15 11h7',
   paint:'M4 4h13v5H4zM17 6h3v6h-9v3M9 15h4v6H9z',
-  lava:'M2 18q2.5-3 5 0t5 0 5 0 5 0M12 3q5 5 3 8a3.5 3.5 0 0 1-6 0q-1-2 1-4 1 1 2 1 1-2 0-5',
+  vote:'M5 11h14v9H5zM8 11V4h8v7M10 7.500l1.500 1.500L14 6M9 14h6',
+  glove:'M8 21h9v-4q3-2 3-7 0-7-7-7H9q-5 0-5 5 0 4 4 4h3M8 17h9M11 12q2-1 2-4',
   rally:'M5 21V4m0 1h14l-3 4 3 4H5M9 5v8m5-8v8',
   chute:'M3 11a9 8 0 0 1 18 0q-1.500-1.500-3 0-1.500-1.500-3 0-1.500-1.500-3 0-1.500-1.500-3 0-1.500-1.500-3 0-1.500-1.500-3 0M3 11l9 9 9-9M9 11l3 9 3-9',
   party:'M12 3l2.5 5.5 6 .6-4.5 4 1.300 5.900-5.300-3.100-5.300 3.100 1.300-5.900-4.500-4 6-.6z',
@@ -175,7 +177,9 @@ function metrics(){
   disable('latest',running)
   disable('measure',running||!s.triangles)
   disable('export',exporting||!reviewReady||!s.triangles)
-  disable('report',running||!result)
+  // After a game there is no scan, but a log of the game.
+  disable('report',running||!result&&!journal.any)
+  text('reportLabel',result?'Save report':'Save game log')
   disable('replay',saving || running || (source!=='demo' && !capture?.length))
   disable('save',saving || !capture?.length)
   disable('open',saving)
@@ -1161,7 +1165,17 @@ function report(){
     lastRenderFPS:captureFPS,droppedFrames:drops,p95UpdateMs:p95(),frameHistoryCapped:!!(capture?.info.truncated || capture?.info.droppedFrames),
     measurements:readings,centerDepthBeforeFusion:probes,webxrSamplingCheck:sampling,userAgent:navigator.userAgent}
 }
+function saveLog(){
+  const about={version,build:buildId,userAgent:navigator.userAgent,cores:navigator.hardwareConcurrency,screen:screen.width+'x'+screen.height+' @'+devicePixelRatio}
+  save(new Blob([journal.text(about)],{type:'application/json'}),'xr-game-log-'+new Date().toISOString().slice(0,19).replaceAll(':','-')+'.json')
+}
+$('driveLog').onclick=saveLog
+addEventListener('error',e=>journal.error(e.error??e.message))
+addEventListener('unhandledrejection',e=>journal.error(e.reason))
+// The last chance before the system closes the page.
+addEventListener('pagehide',()=>journal.save())
 $('report').onclick=()=>{
+  if(!result){saveLog();return}
   save(new Blob([JSON.stringify(report(),null,2)],{type:'application/json'}),'measurements.json')
 }
 begin('demo',true)

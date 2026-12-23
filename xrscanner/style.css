@@ -201,6 +201,8 @@ output{color:#e6edef;font-family:var(--mono)}
 #cards{position:absolute;top:148px;left:50%;translate:-50% 0;display:flex;gap:5px;z-index:1}
 #drive #cards button{--tint:#fff;width:clamp(46px,15cqw,66px);height:60px;padding:5px 1px 4px;gap:3px;flex-direction:column;border-radius:14px;color:#eaf3f4;
   background:linear-gradient(#1c2c34f2,#0d181ef2);border:1.5px solid color-mix(in srgb,var(--tint) 55%,#26343a);font-size:clamp(9px,2.9cqw,11.5px);line-height:1;transition:transform .12s}
+/* Four of them have more room. */
+#drive #cards:has(#card4[hidden]):not([data-wide=true]) button{width:clamp(56px,20cqw,88px)}
 #cards svg{width:25px;height:25px;color:var(--tint);stroke-width:2.1}
 #cards small:empty{display:none}
 #drive #cards[data-wide=true] button{width:clamp(94px,30cqw,142px);height:auto;min-height:92px;padding:8px 6px;gap:4px;justify-content:flex-start;font-size:13px}
@@ -343,7 +345,7 @@ output{color:#e6edef;font-family:var(--mono)}
 #rideMenu .modeList [data-mode=hill]>svg:first-child{--tint:#ffd23f}
 #rideMenu .modeList :is([data-mode=deathmatch],[data-mode=gunGame])>svg:first-child{--tint:#ff7d74}
 #rideMenu .modeList [data-mode=flag]>svg:first-child{--tint:#d59bff}
-#rideMenu .modeList [data-mode=lava]>svg:first-child{--tint:#ff7a3d}
+#rideMenu .modeList [data-mode=brawl]>svg:first-child{--tint:#ff5a6e}
 #rideMenu .modeList [data-mode=tron]>svg:first-child{--tint:#5fe3ff}
 #rideMenu .modeList [data-mode=tanks]>svg:first-child{--tint:#b9cf6a}
 #rideMenu .modeList [data-mode=paint]>svg:first-child{--tint:#ff8ad1}
@@ -393,11 +395,17 @@ output{color:#e6edef;font-family:var(--mono)}
 #ranks .mine{outline:1.5px solid #ffffff59}
 #ranks span{font-weight:750}
 #roundResult strong{font-size:25px;letter-spacing:-.03em}
-#roundResult .actions{justify-content:center}
+#roundResult .actions{justify-content:center;margin-top:12px}
 #roundResult button{padding-inline:11px}
-#nextRound{display:flex;gap:8px;justify-content:center;width:100%;margin-top:8px;color:var(--mint)}
-#nextRound[hidden]{display:none}
-#nextRound small{opacity:.7}
+#ballot:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:16px;padding-top:14px;border-top:1px solid #ffffff1f}
+#ballot b,#ballot small{grid-column:1/-1}
+#ballot b{font-size:14px}
+#ballot small{min-height:15px;color:#a9b8bb;font-size:12px}
+#drive #ballot button{position:relative;justify-content:flex-start;gap:8px;min-height:50px;padding:5px 9px;border-radius:13px;font-size:13px;line-height:1.15;text-align:left;white-space:normal}
+#ballot svg{flex:none;width:23px;height:23px;color:var(--mint)}
+#ballot i{position:absolute;right:8px;top:3px;font-style:normal;font-size:10px;letter-spacing:1px;color:#ffe08a}
+#drive #ballot button[aria-pressed=true]{background:color-mix(in srgb,var(--mint) 26%,#10181b);border-color:var(--mint)}
+#callVote{width:100%;margin-top:7px}
 .rideList small{display:none}
 .rideList svg{width:53px;height:30px;stroke-width:2.6;color:#bfea36}
 [data-choice=robot] svg{color:#c3f5ff}
@@ -451,6 +459,11 @@ output{color:#e6edef;font-family:var(--mono)}
   #rideMenu .games{grid-column:2;grid-row:1/4}
   #modeInfo{grid-column:2;grid-row:4}
   #rideMenu #startRound{grid-column:1;grid-row:4;margin-top:8px}
+  /* Who won on the left, what comes next on the right. */
+  #roundResult>div:has(#ballot:not([hidden])){width:min(96%,680px);display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto auto auto auto 1fr;column-gap:20px;align-items:start;padding:16px 20px}
+  #roundResult>div:has(#ballot:not([hidden]))>*{grid-column:1}
+  #roundResult>div>#ballot:not([hidden]){grid-column:2;grid-row:1/5;margin-top:0;border-top:0;padding-top:0}
+  #roundResult>div:has(#ballot:not([hidden]))>.actions{grid-column:2;grid-row:5}
 }
 @media(max-height:500px){
   #ready{padding-block:5px 10px}

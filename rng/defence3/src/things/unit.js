@@ -4089,10 +4089,12 @@ function _acqPost() {
             // (The structure tiles of the run, listed by the chain's first stage for the seeds: room for every tile.)
             _acqArray('acq.stl',Int32Array,GRID_W*GRID_H+1);
             // (The structure classes' in-place update a team, acq_sample.rs seed_update: its scratch zero between runs.)
-            _acqArray('acq.sinc',Int32Array,np*_acqSincStride(A));
+            const sinc=_acqArray('acq.sinc',Int32Array,np*_acqSincStride(A));
             // (The structure classes' answers are kept in the records while their seeds stay the same (acq_sample.rs
             // k_acq_area_seed): only over the same records and area layout; else every class is made again, I[37].)
             const K=_acqKept;I[37]=K.rec===rec&&K.sh===sh&&K.rver===_simAreaLayoutVer?0:1;K.rec=rec;K.sh=sh;K.rver=_simAreaLayoutVer;
+            // (Laid out by the number of areas: another match's words are not this one's zeros.)
+            if(I[37])sinc.fill(0);
             // (The answers' search a group of twelve teams: reached and two frontier masks an area, and the level flags.)
             _acqArray('acq.saLv',Uint8Array,_acqGroups(playersK)*_acqLvStride(A));_acqArray('acq.saLvH',Int32Array,_acqGroups(playersK)*512);
         }

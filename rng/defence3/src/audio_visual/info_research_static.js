@@ -101,6 +101,7 @@ function infoResearchStaticMake(host, I = _ipr) {
     const el = I.el = host.firstElementChild || null;
     if (!el) return;
     I.things = [...el.querySelectorAll('.info-research-thing-btn')].map(b => ({ b, id: b.dataset.thingId }));
+    _iprGridInit(I);
     I.se = el.querySelector('.ipr-se'); I.title = el.querySelector('.ipr-title');
     for (const r of el.querySelectorAll('.ipr-stat')) { r._h = true; I.stats.set(r.dataset.k, { row: r, name: r.querySelector('.compact-research-name'), m: r.querySelector('.info-research-stat-matrix-btn'), bar: _iprBarRefs(r.querySelector('.count-control')) }); }
     _iprBind(el, I);
@@ -109,18 +110,84 @@ function infoResearchStaticMake(host, I = _ipr) {
 // (The things picked are the scope's, both instances': each shows the press at once.)
 function _iprBind(el, I) {
     const int = v => Number.parseInt(v, 10);
-    for (const T of I.things) bindInstantPress(T.b, ev => {
+    const pick = (T, ev) => {
         const owner = int(T.b.dataset.owner), scope = T.b.dataset.scope;
         if (!Number.isFinite(owner) || !scope) return;
         setResearchThingPanelSelection(owner, scope, T.id, ev);
         updateInfoPanel();
         const popup = document.getElementById('research-popup');
         if (popup && !popup.classList.contains('hidden') && typeof renderResearchPopupContent === 'function') renderResearchPopupContent();
+    };
+    for (const T of I.things) bindInstantPress(T.b, ev => pick(T, ev));
+    // (In the layout mode a press drags the thing's tile; one that did not move picks it, at the release.)
+    const G = I.grid;
+    if (G) G.addEventListener('mousedown', ev => { if (layoutEditOn && ev.button === 0) { ev.preventDefault(); ev.stopPropagation(); } }, true);
+    if (G) G.addEventListener('pointerdown', ev => {
+        if (!layoutEditOn || ev.button !== 0 || !I.cell) return;
+        const b = ev.target instanceof Element && ev.target.closest('.info-research-thing-btn'), T = b && I.things.find(t => t.b === b);
+        if (!T) return;
+        gridDragTile(ev, b, G, { w: IPR_CELL, h: IPR_CELL, gap: IPR_GAP, cols: I.cols, rows: I.rows }, to => {
+            const moved = gridDropTile(I.cell, T.id, to);
+            if (!moved) return;
+            const S = researchLayoutSaved(), k = _iprLayoutKey(I);
+            gridSaveTiles(S[k] || (S[k] = {}), I.cell, I.cols, moved);
+            researchLayoutSet(S);
+        }, e => pick(T, e));
     });
     for (const b of el.querySelectorAll('.info-research-stat-matrix-btn')) bindInstantPress(b, () => {
         if (!b.dataset.kind) return;
         openResearchStatMatrixPopup(b.dataset.kind, b.dataset.key, b.dataset.statKey, int(b.dataset.fromLevel), int(b.dataset.toLevel));
     });
+}
+
+// ---- the things' places ----
+// In the default order, one after another, until the player drags one in the layout mode (layout_edit.js): then a grid
+// of fixed cells, each thing at its own (kept in localStorage; the info panel's and the popup's apart: one is narrow,
+// the other wide). As many columns as fit the width, from a ResizeObserver (none, and no grid, without a layout).
+const RESEARCH_LAYOUT_STORE = 'defence3.researchLayout', IPR_CELL = 32, IPR_GAP = 4;
+let _iprLayouts = null;
+function _iprLayoutKey(I) { return I.popup ? 'popup' : 'panel'; }
+function researchLayoutSaved() {
+    if (_iprLayouts) return _iprLayouts;
+    let v = null;
+    try { v = JSON.parse(localStorage.getItem(RESEARCH_LAYOUT_STORE) || '{}'); } catch (_) { }
+    return _iprLayouts = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+}
+function researchLayoutSet(v) {
+    _iprLayouts = v;
+    try { localStorage.setItem(RESEARCH_LAYOUT_STORE, JSON.stringify(v)); } catch (_) { }
+    researchLayoutRefresh();
+}
+function researchLayoutRefresh() { _iprLayout(_ipr); _iprLayout(_iprPopup); }
+function _iprGridInit(I) {
+    if (I.seen) I.seen.disconnect();
+    I.seen = null; I.cell = null; I.width = 0;
+    I.grid = I.things.length ? I.things[0].b.parentElement : null;
+    _iprLayout(I);
+}
+function _iprLayout(I) {
+    const G = I.grid;
+    if (!G) return;
+    const S = researchLayoutSaved()[_iprLayoutKey(I)], own = !!S && typeof S === 'object' && Object.keys(S).length > 0;
+    if (!own && !layoutEditOn) {
+        if (I.seen) { I.seen.disconnect(); I.seen = null; I.width = 0; }
+        if (I.cell) { I.cell = null; G.classList.remove('ipr-grid'); }
+        return;
+    }
+    // (Its width: the observer's first report comes with the next frame that shows it.)
+    if (!I.seen) {
+        I.seen = new ResizeObserver(es => { const w = es[es.length - 1].contentRect.width; if (w > 0 && w !== I.width) { I.width = w; _iprLayout(I); } });
+        I.seen.observe(G);
+    }
+    if (!(I.width > 0)) return;
+    const ids = I.things.map(T => T.id), n = ids.length, C = Math.max(1, Math.floor((I.width + IPR_GAP) / (IPR_CELL + IPR_GAP)));
+    const want = ids.map((id, k) => own && gridCellSaved(S[id]) ? S[id] : [k % C, Math.floor(k / C)]);
+    // (One free row more to drop on while the layout is edited.)
+    const R = Math.max(want.reduce((m, p) => p[0] < C ? Math.max(m, p[1] + 1) : m, 1), Math.ceil(n / C)) + (layoutEditOn ? 1 : 0);
+    I.cell = gridPlaceTiles(ids, want, C, R); I.cols = C; I.rows = R;
+    for (const T of I.things) { const i = I.cell.get(T.id); T.b.style.gridArea = `${Math.floor(i / C) + 1} / ${i % C + 1}`; }
+    G.style.gridTemplate = `repeat(${R}, ${IPR_CELL}px) / repeat(${C}, ${IPR_CELL}px)`;
+    G.classList.add('ipr-grid');
 }
 
 // ---- writes ----

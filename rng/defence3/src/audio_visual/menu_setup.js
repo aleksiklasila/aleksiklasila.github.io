@@ -1,0 +1,350 @@
+"use strict";
+
+// ============================================================
+// THE MAIN MENU'S SETTINGS: saved ones, limits, the experimental ones
+// ============================================================
+// Everything here runs on a press in the menu or the lobby, or as a match is made: nothing in a match.
+// (The simulation's worker loads this file too, with a stand-in page: nothing below touches the page until
+// initMenuSetup.)
+const _menu = { ready: false, was: {}, maps: new Map(), online: null, defaults: null, key: '', loaded: 'defaults', timer: 0 };
+const _menuEl = id => document.getElementById(id);
+const _menuNum = (id, none) => { const el = _menuEl(id), v = el && String(el.value).trim() !== '' ? Number(el.value) : NaN; return Number.isFinite(v) ? v : none; };
+const _menuOn = id => { const el = _menuEl(id); return !!(el && el.checked); };
+const _menuSet = (id, v) => { const el = _menuEl(id); if (!el) return; if (el.type === 'checkbox') el.checked = !!v; else if (el.tagName === 'SELECT') _setNumericOrText(el, v); else el.value = String(v); };
+function _setNumericOrText(el, v) {
+    if ([...el.options].some(o => o.value === String(v))) el.value = String(v);
+    else { const near = _nearestNumericOption(el, v); if (near !== null) el.value = near; }
+}
+
+// ---- the experimental features' settings ----
+function menuExperimentalOn() { return _menuOn('cfg-experimental'); }
+// Read into the rules (readConfigFromMenu, and a snapshot of the menu). Off: none of them, whatever is set below.
+function menuRulesRead() {
+    if (!_menu.ready) return;
+    EXPERIMENTAL_ON = menuExperimentalOn();
+    const items = {};
+    for (const v of VOTE_ITEMS) { const it = _howOf((_menuEl('cfg-how-' + v.id) || {}).value); if (it) items[v.id] = it; }
+    VOTES = votesNormal({ seconds: _menuNum('cfg-vote-seconds', NaN), out: VOTES.out, items });
+    const mode = String((_menuEl('cfg-gamemode') || {}).value || 'destroy'), build = String((_menuEl('cfg-build-mode') || {}).value);
+    gameMode = Object.hasOwn(MATCH_MODES, mode) && (EXPERIMENTAL_ON || !MATCH_MODES[mode].experimental) ? mode : 'destroy';
+    BUILD_MODE = EXPERIMENTAL_ON && gameMode !== 'arena' && BUILD_MODES.includes(build) ? build : 'visible';
+    const D = MODE_SETUP_DEFAULT, research = String((_menuEl('cfg-arena-research') || {}).value || '');
+    MODE_SETUP = {
+        size: Math.max(1, _menuNum('cfg-arena-size', D.size)), army: String((_menuEl('cfg-arena-army') || {}).value || D.army), wins: _menuNum('cfg-arena-wins', D.wins), zone: _menuNum('cfg-arena-zone', D.zone),
+        density: _menuNum('cfg-arena-density', D.density), level: _menuNum('cfg-unit-level', D.level), research: research === 'set' ? 'set' : 'random', researchMax: /^\d+$/.test(research) ? Number(research) : D.researchMax
+    };
+}
+// A setting's "how" control: '' set here; 'random', 'random2' (so many out); 'ban1', 'pick2'; 'list'.
+function _howOf(value) {
+    const m = /^(random|ban|pick|list)(\d?)$/.exec(String(value || ''));
+    return m ? { how: m[1] === 'ban' || m[1] === 'pick' ? 'vote' : m[1], way: m[1] === 'pick' ? 'pick' : 'ban', n: Number(m[2]) || 1 } : null;
+}
+const _howValue = (it, group) => !it ? '' : it.how === 'vote' ? it.way + it.n : it.how === 'random' ? (group ? 'random' + it.n : 'random') : it.how;
+// The rules into their controls (a config applied), and what shows with them.
+function menuRulesShown() {
+    if (!_menu.ready) return;
+    const M = MODE_SETUP;
+    _unitLevelsFill();
+    for (const [id, v] of [['cfg-experimental', EXPERIMENTAL_ON], ['cfg-vote-seconds', VOTES.seconds], ['cfg-build-mode', BUILD_MODE], ['cfg-arena-size', M.size], ['cfg-arena-army', M.army], ['cfg-arena-wins', M.wins], ['cfg-arena-zone', M.zone],
+        ['cfg-arena-density', M.density], ['cfg-unit-level', M.level], ['cfg-arena-research', M.research === 'set' ? 'set' : M.researchMax]]) _menuSet(id, v);
+    for (const v of VOTE_ITEMS) _menuEl('cfg-how-' + v.id).value = _howValue(VOTES.items[v.id], v.group);
+    menuRefresh();
+}
+// What there is to draw or vote on of a setting: its control's choices.
+function menuVoteChoices(v) {
+    const most = Math.floor(_menuNum('cfg-max-thing-level', 20)), out = [];
+    for (const o of _menuEl(v.el).options) {
+        if (o.hidden || o.disabled || o.value.startsWith('@') || (o.parentElement.tagName === 'OPTGROUP' && o.parentElement.hidden) || (v.only && !v.only.includes(o.value)) || (v.id === 'level' && Number(o.value) > most)) continue;
+        out.push({ id: v.id + ':' + o.value, kind: v.id, label: o.textContent.trim(), what: v.id === 'mode' ? (MATCH_MODES[o.value] || {}).what || '' : '', keys: [] });
+    }
+    return out;
+}
+// What the menu shows for its settings now: the experimental fields, a mode's own, the limits, the buttons' words.
+function menuRefresh() {
+    if (!_menu.ready) return;
+    const exp = menuExperimentalOn(), modeEl = _menuEl('cfg-gamemode'), group = _menuEl('cfg-gamemode-exp'), mapEl = _menuEl('cfg-map-type');
+    group.hidden = group.disabled = !exp;
+    if (!exp && (MATCH_MODES[modeEl.value] || {}).experimental) modeEl.value = 'destroy';
+    if (!exp && mapEl.value.startsWith('custom:')) mapEl.value = mapEl.querySelector('option[selected]') ? mapEl.querySelector('option[selected]').value : 'islands';
+    const how = id => exp ? _menuEl('cfg-how-' + id).value : '', open = how('mode') !== '', mode = modeEl.value, arena = mode === 'arena' && !open;
+    modeEl.title = (MATCH_MODES[mode] || {}).what || '';
+    // (A mode's own rows: also while the mode is still open.)
+    for (const el of document.querySelectorAll('#lobby-settings .exp')) el.hidden = !exp || (!!el.dataset.mode && !open && el.dataset.mode !== mode);
+    for (const el of document.querySelectorAll('#lobby-settings [data-not-mode]')) el.hidden = (el.classList.contains('exp') && !exp) || (!open && el.dataset.notMode === mode);
+    // A setting that is random or voted on: that instead of its value.
+    let voted = false;
+    for (const v of VOTE_ITEMS) {
+        const h = how(v.id), el = _menuEl('cfg-how-' + v.id);
+        if (/^(ban|pick)/.test(h) && !el.closest('.lobby-setting-row').hidden) voted = true;
+        if (v.el) {
+            const own = _menuEl(v.el), ways = own.querySelector('.vote-ways');
+            ways.hidden = ways.disabled = !exp;
+            (own.closest('.lobby-pair') || own).hidden = h !== ''; el.hidden = h === '';
+            _menu.was[v.id] = own.value;
+        }
+        else { const b = _menuEl('btn-choose-' + v.id), n = VOTES.out.filter(id => (BAN_GROUPS.find(g => g.id === id) || {}).kind === v.id).length; b.hidden = h !== 'list'; b.textContent = n ? n + ' out' : 'Choose'; }
+    }
+    _menuEl('vote-seconds-row').hidden = !voted;
+    // (The arena's research as set: the same editor.)
+    _menuEl('starting-things-row').hidden = arena && _menuEl('cfg-arena-research').value !== 'set';
+    // My maps: there with the experimental features; a chosen one brings its size, void and mines.
+    const mine = _menuEl('cfg-map-type-mine'), custom = how('map') === '' ? menuCustomMap() : null;
+    mine.hidden = mine.disabled = !exp || !mine.children.length;
+    for (const id of ['cfg-mapsize', 'cfg-mapheight', 'cfg-void-density', 'cfg-mine-density']) { const el = _menuEl(id); el.disabled = !!custom; el.classList.toggle('is-given', !!custom); }
+    if (custom) { _menuEl('cfg-mapsize').value = String(custom.w); _menuEl('cfg-mapheight').value = custom.h === custom.w ? '0' : String(custom.h); }
+    menuLimitsShown();
+    // (One line of what the mode is; more with Ctrl over it.)
+    const line = _menuEl('mode-line');
+    if (open) line.hidden = true;
+    line.textContent = modeLine(mode, _menuNum('cfg-arena-wins', 3)); line.title = (MATCH_MODES[mode] || {}).more || '';
+    const things = startingResourcesConfig || {}, count = o => Object.values(o || {}).reduce((n, m) => n + (Object.values(m).some(v => v > 0) ? 1 : 0), 0);
+    const kinds = arena ? 0 : count(things.spawnCounts), levels = count(arena ? Object.fromEntries(Object.entries(things.researchLevels || {}).filter(([id]) => id.startsWith('unit:'))) : things.researchLevels);
+    _menuEl('starting-things-label').textContent = arena ? 'Unit Research' : 'Starting Units & Research';
+    _menuEl('btn-open-starting-resources').textContent = kinds || levels ? [kinds ? kinds + ' kinds' : '', levels ? levels + ' researched' : ''].filter(Boolean).join(', ') : 'Nothing';
+}
+// Whether the starting things are the arena's: units' research alone (hud.js renderStartingResourcesPopupContent).
+function menuArenaResearch() { return _menu.ready && menuExperimentalOn() && _menuEl('cfg-gamemode').value === 'arena' && _menuEl('cfg-how-mode').value === ''; }
+// Every unit's research at random, up to R3; energy stays (data_dynamic.js setStartingResearchLevel).
+function randomizeStartingResearch() {
+    const most = Math.min(3, Math.floor(_menuNum('cfg-max-research-level', 10)));
+    for (const k of Object.keys(BASE_UNIT_STATS)) for (const s of ['energy', ...ARENA_STATS]) if (getResearchStatEntry('unit', k, s)) setStartingResearchLevel(getStartingThingId('unit', k), s, s === 'energy' || !(getThingStatBase(k, 'atk') > 0) ? 0 : Math.floor(Math.random() * (most + 1)));
+}
+// The unit levels there are: up to Max Level.
+function _unitLevelsFill() {
+    const el = _menuEl('cfg-unit-level'), most = Math.max(1, Math.min(THING_LEVEL_CAP, Math.floor(_menuNum('cfg-max-thing-level', 20))));
+    const own = [...el.children].filter(o => o.tagName === 'OPTION');
+    if (own.length === most) return;
+    const was = Math.min(most, Number(el.value) || 1);
+    for (const o of own) o.remove();
+    el.prepend(...Array.from({ length: most }, (_, i) => { const o = document.createElement('option'); o.value = o.textContent = String(i + 1); return o; }));
+    el.value = String(was);
+}
+// Max Research Level: no more than has an effect at this Max Level (data_dynamic.js researchLevelLimit).
+function menuLimitsShown() {
+    _unitLevelsFill();
+    const level = Math.max(1, Math.min(THING_LEVEL_CAP, Math.floor(_menuNum('cfg-max-thing-level', 20)))), most = researchLevelLimit(level), el = _menuEl('cfg-max-research-level');
+    el.max = String(most);
+    _menuEl('cfg-max-research-range').textContent = '1–' + most;
+    el.title = `The highest research level. At Max Level ${level} up to ${most}: past that the numbers no longer fit.`;
+    if (Number(el.value) > most) { el.value = String(most); showUiBanner(`Max Research Level is ${most} now: the most at Max Level ${level}.`, 'info', 4000); }
+}
+
+// ---- drawn maps in the Map Type list ----
+function _menuMapsFill() {
+    _menu.maps = customMapsSaved();
+    // (A map that came with a config: a host's, a settings file's. Not saved here, listed while it is in use.)
+    if (_menu.online && !_menu.maps.has(_menu.online.name)) _menu.maps.set(_menu.online.name, _menu.online);
+    const mine = _menuEl('cfg-map-type-mine'), el = _menuEl('cfg-map-type'), was = el.value;
+    mine.replaceChildren(...[..._menu.maps.values()].map(m => { const o = document.createElement('option'); o.value = 'custom:' + m.name; o.textContent = `${m.name} (${m.w}×${m.h})`; return o; }));
+    if ([...el.options].some(o => o.value === was)) el.value = was;
+}
+// The drawn map chosen in the menu (null: one of the map types).
+function menuCustomMap() {
+    if (!_menu.ready || !menuExperimentalOn()) return null;
+    const v = String((_menuEl('cfg-map-type') || {}).value || '');
+    return v.startsWith('custom:') ? _menu.maps.get(v.slice(7)) || null : null;
+}
+function menuCustomMapShow(map) {
+    if (!_menu.ready || !map) return;
+    const have = _menu.maps.get(map.name);
+    if (!have || have.cells !== map.cells || have.w !== map.w || JSON.stringify(have.spawns) !== JSON.stringify(map.spawns)) {
+        if (have) map = { ...map, name: customMapName(map.name.slice(0, 26) + ' (new)') };
+        _menu.online = map;
+    }
+    _menuMapsFill();
+    _menuEl('cfg-map-type').value = 'custom:' + map.name;
+}
+
+// ---- settings saved in this browser, by name ----
+// (Match settings only: the display and sound ones are kept by themselves. The defaults stay what a page starts with.)
+const SAVED_SETTINGS_STORE = 'defence3.settings';
+function _savedSettings() { try { const v = JSON.parse(localStorage.getItem(SAVED_SETTINGS_STORE) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } }
+function _menuSettingsSnapshot() {
+    const data = createMainMenuSettingsSnapshot();
+    delete data.ui;
+    for (const kind of ['numbers', 'selects', 'checks']) for (const id in data.lobby[kind]) if (!id.startsWith('cfg-')) delete data.lobby[kind][id];
+    const C = data.editableConfig.config || {};
+    delete C.MATCH_BANS; if (C.MODE) delete C.MODE.match;
+    return data;
+}
+// (The stat tables are most of it, ~200 KB: left out when they are the game's own.)
+function _settingsPack(data) { const out = { ...data, editableConfig: { ...data.editableConfig } }; if (JSON.stringify(out.editableConfig.tables) === _menu.tables) delete out.editableConfig.tables; return out; }
+function _settingsUnpack(data) { const out = JSON.parse(JSON.stringify(data)); if (out.editableConfig && !out.editableConfig.tables) out.editableConfig.tables = JSON.parse(_menu.tables); return out; }
+// What tells one state of the menu from another.
+function _menuKey() {
+    let key = JSON.stringify(startingResourcesConfig) + JSON.stringify(VOTES.out) + _menu.edits;
+    for (const el of document.querySelectorAll('#lobby [id^="cfg-"], #optimization-popup [id^="cfg-"]')) if (el.matches('input, select')) key += '|' + (el.type === 'checkbox' ? el.checked : el.value);
+    return key;
+}
+function _savedSettingsFill() {
+    const el = _menuEl('saved-settings'), names = Object.keys(_savedSettings()).sort((a, b) => a.localeCompare(b)), changed = _menuKey() !== _menu.key;
+    const label = n => n === 'defaults' ? 'Defaults' : n.slice(2), opts = [['defaults', 'Defaults'], ...names.map(n => ['s:' + n, n])];
+    if (changed) opts.unshift(['', label(_menu.loaded) + ' (changed)']);
+    if (JSON.stringify(opts) !== el.dataset.opts) {
+        el.dataset.opts = JSON.stringify(opts);
+        el.replaceChildren(...opts.map(([v, t]) => { const o = document.createElement('option'); o.value = v; o.textContent = t; if (!v) o.hidden = true; return o; }));
+    }
+    el.value = changed ? '' : _menu.loaded;
+    _menuEl('btn-delete-settings').disabled = _menu.loaded === 'defaults';
+}
+function _menuLoaded(name) { _menu.loaded = name; _menu.edits = 0; _menu.key = _menuKey(); _savedSettingsFill(); }
+function loadSavedSettings(name) {
+    const data = name === 'defaults' ? _menu.defaults : _savedSettings()[name.slice(2)];
+    if (!data) { _savedSettingsFill(); return false; }
+    applyMainMenuSettingsSnapshot(_settingsUnpack(data));
+    menuRefresh();
+    _menuLoaded(name);
+    showUiBanner(name === 'defaults' ? 'The default settings.' : `Settings "${name.slice(2)}" loaded.`, 'success', 1800);
+    menuChanged(true);
+    return true;
+}
+function saveSettingsAs(name) {
+    name = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 32);
+    if (!name) return false;
+    const all = _savedSettings(), had = Object.hasOwn(all, name);
+    if (had && _menu.loaded !== 's:' + name && !confirm(`Replace the saved settings "${name}"?`)) return false;
+    all[name] = _settingsPack(_menuSettingsSnapshot());
+    try { localStorage.setItem(SAVED_SETTINGS_STORE, JSON.stringify(all)); }
+    catch { showUiBanner('The settings could not be saved: this browser\'s storage is full or switched off. Export them to a file instead.', 'error', 6000); return false; }
+    _menuLoaded('s:' + name);
+    showUiBanner(`Settings saved as "${name}".`, 'success', 1800);
+    return true;
+}
+function deleteSavedSettings() {
+    const name = _menu.loaded.slice(2);
+    if (_menu.loaded === 'defaults' || !confirm(`Delete the saved settings "${name}"?`)) return;
+    const all = _savedSettings();
+    delete all[name];
+    try { localStorage.setItem(SAVED_SETTINGS_STORE, JSON.stringify(all)); } catch { }
+    // (The settings themselves stay as they are.)
+    _menu.loaded = 'defaults'; _menu.key = '';
+    _savedSettingsFill();
+}
+// (A config edited by hand, the starting units: changes no control tells of.)
+function menuSettingsEdited() { if (_menu.ready) { _menu.edits = (_menu.edits || 0) + 1; menuChanged(true); } }
+// Something of the menu changed: shown a moment later, once (and told to the lobby by a host).
+function menuChanged(refresh = false) {
+    if (!_menu.ready || gameStarted) return;
+    if (refresh) menuRefresh();
+    clearTimeout(_menu.timer);
+    _menu.timer = setTimeout(() => {
+        if (gameStarted) return;
+        _savedSettingsFill();
+        if (isHost && connections.length) { broadcastLobbyState(); renderOnlineLobby(); }
+        else lobbyRulesRender();
+    }, 60);
+}
+
+// ---- the lobby: the host's rules, in a few words ----
+let lobbyRules = null;
+function lobbyRulesNow() {
+    if (!_menu.ready) return null;
+    menuRulesRead();
+    const has = how => !EXPERIMENTAL_ON ? [] : VOTE_ITEMS.filter(v => { const it = VOTES.items[v.id]; return it && it.how === how && (VOTES.items.mode || ((!v.mode || v.mode === gameMode) && (!v.not || v.not !== gameMode))); }).map(v => v.id);
+    return { mode: gameMode, wins: MODE_SETUP.wins, votes: has('vote'), random: has('random') };
+}
+function lobbyRulesTake(rules) { lobbyRules = rules && typeof rules === 'object' ? rules : null; }
+function lobbyRulesRender() {
+    const box = _menu.ready ? _menuEl('lobby-rules') : null;
+    if (!box) return;
+    const R = isHost ? lobbyRulesNow() : connections.length ? lobbyRules : null, M = R && Object.hasOwn(MATCH_MODES, String(R.mode)) ? MATCH_MODES[R.mode] : null;
+    const list = v => (Array.isArray(v) ? v : []).filter(voteItem), names = v => list(v).map(id => voteItem(id).label).join(', ');
+    let html = '';
+    if (M) {
+        if (![...list(R.votes), ...list(R.random)].includes('mode')) html += `<b title="${_escapeHtml(M.more)}">${M.label}</b><span title="${_escapeHtml(M.more)}">${modeLine(R.mode, R.wins)}</span>`;
+        if (list(R.votes).length) html += `<span title="In turns, before the match.">Vote: <b>${names(R.votes)}</b></span>`;
+        if (list(R.random).length) html += `<span>Random: <b>${names(R.random)}</b></span>`;
+    }
+    if (box.dataset.html !== html) { box.dataset.html = html; box.innerHTML = html; }
+    box.hidden = !html;
+}
+
+// ---- what the host leaves out by hand, of a list ----
+const banIcons = c => c.keys && c.keys.length ? `<span class="ban-icons">${c.keys.slice(0, 6).map(k => `<img src="${getItemThumbnail(k, 20)}" width="20" height="20" alt="">`).join('')}</span>` : '';
+let _chooseKind = '';
+function openChooseDialog(kind) {
+    _chooseKind = kind;
+    _chooseRender();
+    if (!_menuEl('choose-popup').open) _menuEl('choose-popup').showModal();
+}
+function _chooseRender() {
+    _menuEl('choose-title').textContent = voteItem(_chooseKind).label;
+    _menuEl('choose-things').innerHTML = voteGroups(_chooseKind).map(c => { const out = VOTES.out.includes(c.id); return `<button type="button" class="ban-tile${out ? ' is-banned' : ''}" data-ban="${c.id}" title="${c.what || ''}" aria-pressed="${out}">${banIcons(c)}<b>${c.label}</b></button>`; }).join('');
+}
+function _choosePress(id) {
+    const out = VOTES.out.includes(id) ? VOTES.out.filter(b => b !== id) : [...VOTES.out, id];
+    if (voteGroups(_chooseKind).every(g => out.includes(g.id))) { showUiBanner('One of these has to stay in the match.', 'info', 2500); return; }
+    VOTES.out = out;
+    menuChanged(true);
+    _chooseRender();
+    const b = _menuEl('choose-things').querySelector(`[data-ban="${id}"]`);
+    if (b) b.focus();
+}
+// A setting that can be left open has the ways in its own list, under its values: chosen, a list of the ways (cfg-how-*)
+// stands in its place, with "Set" to go back. A list of things has only the ways.
+function _howControls() {
+    const n = [1, 2, 3], option = ([value, text]) => { const o = document.createElement('option'); o.value = value; o.textContent = text; return o; };
+    const ways = [['random', 'Random'], ...n.map(i => ['ban' + i, `Ban ${i} each`]), ...n.map(i => ['pick' + i, `Pick ${i} each`])];
+    for (const v of VOTE_ITEMS) {
+        const el = document.createElement('select'), own = v.group ? _menuEl('btn-choose-' + v.id) : _menuEl(v.el), row = own.closest('.lobby-setting-row');
+        el.id = 'cfg-how-' + v.id; el.className = 'vote-how'; el.setAttribute('aria-label', v.label);
+        el.title = (v.group ? 'Random: so many are left out.' : 'Random: drawn at the start.') + ' Ban, Pick: before the match the teams take turns, so many each' + (v.group ? '.' : '; then it is drawn from what is left, or picked.');
+        el.append(...(v.group ? [['', 'All'], ['list', 'Choose…'], ...n.map(i => ['random' + i, `Random, ${i} out`]), ...ways.slice(1)] : [['', 'Set'], ...ways]).map(option));
+        row.append(el);
+        if (v.group) continue;
+        const more = document.createElement('optgroup');
+        more.label = 'Or'; more.className = 'vote-ways'; more.append(...ways.map(([value, text]) => option(['@' + value, text])));
+        own.append(more);
+    }
+    // (Before anything reads the control: its value stays what it was.)
+    document.addEventListener('change', ev => {
+        const el = ev.target;
+        if (!el || !el.id || el.tagName !== 'SELECT') return;
+        const v = VOTE_ITEMS.find(v => v.el === el.id);
+        if (v && el.value.startsWith('@')) {
+            const how = _menuEl('cfg-how-' + v.id);
+            how.value = el.value.slice(1);
+            el.value = _menu.was[v.id];
+            menuRefresh();
+            how.focus();
+        } else if (el.id.startsWith('cfg-how-') && el.value === '' && !v) { menuRefresh(); const i = voteItem(el.id.slice(8)); if (i && i.el) _menuEl(i.el).focus(); }
+    }, true);
+}
+
+// ---- once, with the menu ----
+function initMenuSetup() {
+    if (_menu.ready || !_menuEl('lobby-experimental') || typeof HTMLElement === 'undefined') return;
+    _menu.ready = true; _menu.edits = 0;
+    ensureMainMenuPrecomputedStateReady();
+    _howControls();
+    _unitLevelsFill();
+    _menuMapsFill();
+    _menu.defaults = _menuSettingsSnapshot();
+    _menu.tables = JSON.stringify(_menu.defaults.editableConfig.tables);
+    _menu.defaults = _settingsPack(_menu.defaults);
+    menuRefresh();
+    _menuLoaded('defaults');
+    const press = (id, fn) => _menuEl(id).addEventListener('click', fn);
+    document.addEventListener('change', ev => {
+        const el = ev.target;
+        if (!el || !el.id || !el.id.startsWith('cfg-')) return;
+        menuChanged(true);
+        // (Chosen by hand: at once to what.)
+        const v = el.id.startsWith('cfg-how-') && el.value === 'list' && el.id.slice(8);
+        if (v) openChooseDialog(v);
+    });
+    _menuEl('saved-settings').addEventListener('change', ev => loadSavedSettings(ev.target.value));
+    const form = _menuEl('save-settings-form'), name = _menuEl('save-settings-name'), rows = open => { form.hidden = !open; _menuEl('saved-settings').parentElement.hidden = open; };
+    press('btn-save-settings', () => { rows(true); name.value = _menu.loaded === 'defaults' ? '' : _menu.loaded.slice(2); name.focus(); name.select(); });
+    press('btn-save-settings-cancel', () => rows(false));
+    name.addEventListener('keydown', ev => { if (ev.key === 'Escape') { ev.stopPropagation(); rows(false); _menuEl('btn-save-settings').focus(); } });
+    form.addEventListener('submit', ev => { ev.preventDefault(); if (saveSettingsAs(name.value)) rows(false); else name.focus(); });
+    press('btn-delete-settings', deleteSavedSettings);
+    for (const v of VOTE_ITEMS) if (v.group) press('btn-choose-' + v.id, () => openChooseDialog(v.id));
+    press('btn-choose-close', () => _menuEl('choose-popup').close());
+    _menuEl('choose-things').addEventListener('click', ev => { const b = ev.target.closest('[data-ban]'); if (b) _choosePress(b.dataset.ban); });
+    initMatchDraft();
+    // (Beside the window: closed.)
+    _menuEl('choose-popup').addEventListener('mousedown', ev => { if (ev.target === ev.currentTarget) ev.currentTarget.close(); });
+    press('btn-open-map-editor', () => openMapEditor());
+}

@@ -509,7 +509,8 @@ function snapStructsEncode() {
     else hdr[0] = 0x53420001;
     const bytes = _sbLen(hdr, X), blk = _ubArr('sbblk', Uint8Array, bytes);
     if (hdr[1] > 0) { P.fill(0); P[0] = N; P[1] = bytes; simRustDirect('k_sb_gather', [S.ctab, S.rrow, X.ci, X.cols, S.val, blk, hdr], P); }
-    else new Int32Array(blk.buffer, blk.byteOffset, 16).set(hdr);
+    // (A match with no structure at all, the arena's: the header alone, of a buffer that may be longer.)
+    else new Int32Array(blk.buffer, blk.byteOffset, 16).set(hdr.subarray(0, 16));
     const tlen = 4 * Math.ceil(bytes / 3), txt = _ubArr('sbtxt', Uint8Array, tlen);
     P.fill(0); P[0] = bytes; P[1] = SNAP_UB_JOB_BYTES;
     simRustParallel(SIM_BLOCK_B64_ENC, [blk, txt], P, _snapUbJobs(bytes, SNAP_UB_JOB_BYTES));

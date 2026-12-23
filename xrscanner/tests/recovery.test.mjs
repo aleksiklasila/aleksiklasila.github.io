@@ -4,7 +4,7 @@ import {Quaternion,Scene,Vector3} from 'three'
 import {Multiplayer} from '../src/multiplayer.ts'
 import {Room,refusals,savedRoom,saveRoom} from '../src/room.ts'
 import {Round,modes,swapSeats,header,validRound} from '../src/round.ts'
-import {identity} from '../src/alignment.ts'
+import {identity,inverse,project} from '../src/alignment.ts'
 import {network} from './fake-peer.mjs'
 
 // One storage per phone. The tests switch it before a phone acts.
@@ -29,7 +29,7 @@ function phone(net,x=0){
       down:()=>false,gun:()=>0,team:()=>-1,
       apply:d=>{me.applied++;me.net.revision=d[0]},
       fire:(pose,slot,action)=>fired.push([slot,action]),
-      replaced:id=>{me.replaced.push(id);me.round?.arena.reset(id)},
+      replaced:(id,kicked)=>{me.replaced.push(id);me.round?.vacate(id,!kicked)},
       resume:saved=>me.resume(saved)
     },()=>{})
     me.net.load=async()=>net.Peer
@@ -46,7 +46,7 @@ function phone(net,x=0){
   me.start=(...a)=>me.act(()=>me.net.start(...a))
   me.tick=()=>me.act(()=>{
     if(me.off)return
-    if(me.net.guest && !me.net.fixed)me.net.fixed=identity
+    if(me.net.guest && !me.net.fixed && !me.loose)me.net.fixed=identity
     if(me.round && !me.net.phase && me.net.room?.host)me.round.update(performance.now(),me.pose.position,me.pose.position,flat,.02,still(),me.net.party)
     me.net.tick(.02,{transform:{matrix}},flat,.02,me.pose,0)
   })
@@ -162,11 +162,14 @@ test('a guest who reloads gets the same seat and score back, a new guest does no
     await t.until(()=>host.net.party.some(p=>p.id===1) && a.net.slot===1,'Return')
     assert.equal(host.round.arena.scores[1],4)
     assert.ok(!host.replaced.slice(1).includes(1))
-    // Leaving on purpose gives the seat up at once.
+    // Leaving on purpose gives the seat up, but whoever comes back goes on
+    // with the same points.
     a.act(()=>a.net.leave(true))
     await t.until(()=>!host.net.room.seats.some(([i])=>i===1),'Goodbye',1500)
-    assert.equal(host.round.arena.scores[1],0)
-    assert.equal(a.act(savedRoom),undefined)
+    assert.equal(a.act(()=>a.net.saved),undefined,'nothing to offer')
+    a.start(key)
+    await t.until(()=>host.net.party.some(p=>p.id===1) && a.net.slot===1,'Changed their mind')
+    assert.equal(host.round.arena.scores[1],4)
   }finally{t.end()}
 })
 
@@ -191,7 +194,7 @@ test('a host who reloads continues the round, and guests align to its new origin
     assert.ok(host.round.elapsed>.4)
     assert.notEqual(guest.net.alignment,aligned)
     assert.equal(guest.resumed,0)
-    assert.equal(host.net.phase,-1,'waits for everyone to be ready')
+    await t.until(()=>host.net.phase===0,'Goes on without anyone tapping Ready',6000)
   }finally{t.end()}
 })
 
@@ -209,36 +212,75 @@ test('a guest takes over a lost host under the same invite, and the old host ret
     await sleep(1200)
     // The server still blocks the name when the first claim comes.
     host.crash(19000)
-    await t.until(()=>a.net.room.host && a.net.party.length===1 && a.net.room.ready,'Take over',45000)
-    assert.equal(a.net.room.key,key)
-    assert.ok(!b.net.room.host && b.net.slot===2)
-    assert.deepEqual(a.round.arena.scores,[3,7,1,0])
+    // Whoever asks first once the name is free.
+    const next=()=>[a,b].find(p=>p.net.room.host && p.net.party.length===1 && p.net.room.ready)
+    await t.until(next,'Take over',45000)
+    const heir=next(),other=heir===a?b:a,seat=heir===a?1:2,scores=heir===a?[3,7,1,0]:[1,3,7,0]
+    assert.equal(heir.net.room.key,key)
+    assert.ok(!other.net.room.host && other.net.slot===3-seat)
+    assert.deepEqual(heir.round.arena.scores,scores)
     // Before its guest seat can go to someone else, the old host is back.
     host.reload()
     host.act(()=>host.resume(host.net.saved))
-    await t.until(()=>!host.net.room.host && host.net.slot===1 && a.net.party.length===2,'Old host rejoins',20000)
-    assert.deepEqual(a.round.arena.scores,[3,7,1,0])
+    await t.until(()=>!host.net.room.host && host.net.slot===seat && heir.net.party.length===2,'Old host rejoins',20000)
+    assert.deepEqual(heir.round.arena.scores,scores)
     assert.equal([host,a,b].filter(p=>p.net.room.host).length,1)
   }finally{t.end()}
 })
 
-test('ending a room reaches the guests, and stepping out leaves it open',async()=>{
-  const net=network(),host=phone(net),guest=phone(net,1),t=table(host,guest)
+test('a host who leaves hands the room on, and everyone stays lined up',async()=>{
+  const net=network(),host=phone(net),a=phone(net,1),b=phone(net,-1),t=table(host,a,b)
+  const fa={x:1.2,y:.1,z:-.6,yaw:2.9},fb={x:-.7,y:-.05,z:2,yaw:-2.6}
+  const lined=(p,f)=>{p.loose=true;p.net.fixed=undefined;p.net.alignment.frame=f;p.net.alignment.rough=false}
   try{
-    host.start();guest.start(host.net.room.key)
-    await t.until(()=>guest.net.slot===1,'Join')
-    host.act(()=>host.net.leave())
-    await t.until(()=>guest.net.hostAway,'Away')
-    assert.equal(guest.net.room.error,'')
-    const saved=host.act(()=>host.net.saved)
-    host.act(()=>host.resume(saved))
-    await t.until(()=>host.net.party.length===1 && !guest.net.hostAway,'Back')
+    host.start()
+    const {key}=host.net.room
+    host.round=new Round();host.round.start('deathmatch','robot',240)
+    a.start(key)
+    await t.until(()=>a.net.slot===1 && a.net.lastRound,'First')
+    b.start(key)
+    await t.until(()=>b.net.slot===2 && b.net.lastRound && host.net.party.length===2,'Second')
+    lined(a,fa);lined(b,fb)
+    host.round.arena.scores=[7,3,1,0]
+    await sleep(600)
+    const frame=b.net.hostFrame,since=performance.now()
     host.act(()=>host.net.leave(true))
-    await t.until(()=>guest.net.room.error,'End')
-    assert.match(guest.net.room.error,/ended/)
-    assert.equal(guest.act(savedRoom),undefined)
-    assert.equal(host.act(savedRoom),undefined)
+    await t.until(()=>a.net.room.host && a.net.party.length===1,'Hand over',6000)
+    assert.ok(performance.now()-since<5000)
+    assert.equal(a.net.room.key,key)
+    assert.deepEqual(a.round.arena.scores,[3,7,1,0])
+    await t.until(()=>b.net.hostFrame!==frame && b.net.alignment.frame,'Lined up',3000)
+    // The same spot of the room, seen by both.
+    const p={x:.4,y:.2,z:1.3},old=project(fb,p),want=project(inverse(fa),old),got=project(b.net.alignment.frame,p)
+    assert.ok(Math.hypot(want.x-got.x,want.y-got.y,want.z-got.z)<.01,JSON.stringify([want,got]))
+    assert.ok(b.net.alignment.rough,'corners may still correct it')
+    await t.until(()=>a.net.phase===0 && !b.net.phase,'Goes on by itself',6000)
+    assert.ok(performance.now()-since<12000)
   }finally{t.end()}
+})
+
+test('whoever leaves, for a while or for good, the others go on and a return is welcome',async()=>{
+  for(const good of [false,true]){
+    const net=network(),host=phone(net),guest=phone(net,1),t=table(host,guest)
+    try{
+      host.start()
+      const {key}=host.net.room
+      host.round=new Round();host.round.start('deathmatch','robot',240)
+      guest.start(key)
+      await t.until(()=>guest.net.slot===1 && guest.net.lastRound,'Join')
+      host.round.arena.scores=[7,3,0,0]
+      await sleep(400)
+      host.act(()=>host.net.leave(good))
+      await t.until(()=>guest.net.room.host && guest.net.room.ready,'Carries on',3000)
+      assert.deepEqual(guest.round.arena.scores,[3,7,0,0])
+      // Leaving for good offers no way back, but the invite still works.
+      const saved=host.act(()=>host.net.saved)
+      assert.equal(!!saved,!good)
+      if(good)host.start(key);else host.act(()=>host.resume(saved))
+      await t.until(()=>guest.net.party.length===1 && host.net.guest && host.net.slot===1,'Back')
+      assert.deepEqual(guest.round.arena.scores,[3,7,0,0])
+    }finally{t.end()}
+  }
 })
 
 test('the connection survives without display frames and notices a dead one quickly',async()=>{

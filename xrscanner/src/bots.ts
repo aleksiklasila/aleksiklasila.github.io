@@ -3,15 +3,18 @@ import {offers,speed} from './boons.ts'
 import {fit,match,medium} from './rules.ts'
 import {Group,MathUtils,Quaternion,Ray,Vector3} from 'three'
 import {Avatar,colors} from './avatar.ts'
-import type {Racer} from './arena.ts'
-import {Chassis,type Ride} from './chassis.ts'
+import {hurry,type Racer} from './arena.ts'
+import {axle,Chassis,type Ride} from './chassis.ts'
 import {Explored} from './explored.ts'
 import {Ground,type World} from './ground.ts'
 import {guns} from './pieces.ts'
 import type {Pose} from './poses.ts'
+import {Brawl} from './brawl.ts'
 import {spawn,surface,type Round} from './round.ts'
 import {terrain} from './terrain.ts'
-import {club,potato,tower} from './party.ts'
+import {Spring} from './spring.ts'
+import {Squeeze} from './squeeze.ts'
+import {club,freeze,green,potato,spots,tower} from './party.ts'
 import {sink} from './royale.ts'
 import {kindOf,laser,mine,obstacles,spinner} from './obstacles.ts'
 
@@ -40,11 +43,23 @@ class Bot {
   backing=0
   moved=new Vector3()
   movedAt=0
+  fineAt=0
+  late=0
   lap=new Vector3()
   lapAt=0
   floor=0
+  // How the ground tilts it, and the suspension.
+  slope=0
+  heave=new Spring()
+  nod=new Spring()
+  squeeze=new Squeeze()
   aimError=0
   form=0
+  // Where to look, if that isn't where it goes.
+  face=NaN
+  // The last blow it has felt, and until when that keeps it from walking.
+  felt=-1
+  reel=0
   far=9
   aim=new Vector3()
   turret=new Quaternion()
@@ -127,8 +142,85 @@ export class Bots {
       b.wish.set(p.x+.5*u/l-.4*b.side*v/l-home*x/d,p.y,p.z+.5*v/l+.4*b.side*u/l-home*z/d)
       return {goal:b.wish,stop:0,attack:false}
     }
+    if(party.game===spots){
+      const now=r.elapsed
+      // Roam until they light up, then see one after a moment.
+      if(!party.lit(now) || now<party.opens+.2+.5*(1-b.form)*Math.random()){
+        if(this.time>b.wishAt){
+          b.wishAt=this.time+.7+.6*Math.random()
+          const a=Math.random()*Math.PI*2
+          b.wish.set(c.x+.6*party.size*Math.sin(a),p.y,c.z+.6*party.size*Math.cos(a))
+        }
+        return {goal:b.wish,stop:.05,attack:false}
+      }
+      let best=Infinity
+      for(let i=0;i<party.count;i++){
+        const q=party.spot(i,b.aim),dist=Math.hypot(q.x-p.x,q.z-p.z)
+        // Somebody closer has it.
+        const lost=rivals.some(o=>Math.hypot(o.position.x-q.x,o.position.z-q.z)<Math.min(.11,dist))
+        if(dist+(lost?1.5:0)<best){best=dist+(lost?1.5:0);b.wish.set(q.x,p.y,q.z)}
+      }
+      return {goal:b.wish,stop:.02,attack:false}
+    }
+    if(party.game===freeze){
+      const now=r.elapsed,light=party.signal(now)
+      // Brakes a moment after the warning, and now and then too late.
+      if(light===green)b.late=0
+      else{
+        b.late||=now+(Math.random()<.25*(1-.8*b.form)?1.5:.15+.4*Math.random())
+        if(now>b.late){b.backing=0;return}
+      }
+    }
     const o=party.coins.filter(o=>o.visible).sort((a,c)=>a.position.distanceToSquared(p)-c.position.distanceToSquared(p))[0]
     return o && {goal:o.position,stop:0,attack:false}
+  }
+  // A round of Rumble: stay on solid ground, stay clear of what comes, get
+  // behind someone and get rid of them.
+  private rumble(b:Bot,r:Round):Plan|undefined{
+    const y=r.brawl,{arena}=r,p=b.pose.position,now=r.elapsed
+    if(y.ghost(b.id) && y.live && this.time>=b.nextTurret){
+      b.nextTurret=this.time+8+8*Math.random()
+      const up=arena.players.filter(q=>y.fights(q.id)),q=up[Math.floor(Math.random()*up.length)]
+      if(q)r.act('trap',p,0,b.id,b.aim.copy(q.position).add(new Vector3(Math.random()-.5,0,Math.random()-.5).multiplyScalar(.35)))
+    }
+    if(!y.live || !y.fights(b.id))return
+    b.wish??=new Vector3()
+    if(y.holder[b.id]>=0){
+      if(this.time>=b.nextShot){b.nextShot=this.time+.55-.25*b.form;r.act('pass',p,0,b.id)}
+      return
+    }
+    const foes=arena.players.filter(q=>q.id!==b.id && y.fights(q.id) && y.holder[q.id]<0).sort((a,c)=>a.position.distanceToSquared(p)-c.position.distanceToSquared(p)),foe=foes[0]
+    if(y.carries(b.id)>=0){
+      // To the closest edge, and over.
+      if(this.time>=b.wishAt){
+        b.wishAt=this.time+.4
+        let far=9
+        for(let k=0;k<12;k++){const a=k*Math.PI/6,d=y.edge(p,a,now);if(d<far){far=d;b.face=a}}
+        b.far=far
+      }
+      if(b.far<.24 && Math.abs(wrap(b.face-b.pose.yaw))<.35 || this.time>b.nextSwap){r.act('trap',p,b.pose.yaw,b.id);b.nextShot=this.time+.5}
+      return {goal:b.aim.set(p.x-.3*Math.sin(b.face),p.y,p.z-.3*Math.cos(b.face)),stop:b.far<.2?.35:0,attack:false}
+    }
+    // Good ones look ahead more carefully.
+    if(this.time>=b.wishAt){
+      b.wishAt=this.time+.16-.06*b.form
+      const {jump}=y.seek(p,now,Math.sin(this.time*.6+b.id*2)>-.75?foe?.position:undefined,.75+.25*b.form,b.wish)
+      if(jump && !b.up && Math.random()<.8+.2*b.form){
+        // Over there, in about the time that it is in the air.
+        const x=b.wish.x-p.x,z=b.wish.z-p.z,flow=y.feel(p,now)?.flow
+        b.rise=2.35;b.up=true
+        b.chassis.velocity.set(x/.44+.5*(flow?.x??0),0,z/.44+.5*(flow?.z??0)).clampLength(0,.85)
+      }
+    }
+    const near=foe?Math.hypot(foe.position.x-p.x,foe.position.z-p.z):9
+    b.face=foe && near<.42?Math.atan2(p.x-foe.position.x,p.z-foe.position.z):NaN
+    if(foe && near<.25 && this.time>=b.nextShot && Math.abs(wrap(b.face-b.pose.yaw))<.5){
+      const cold=arena.stunned(foe.id)
+      b.nextShot=this.time+.95+1.7*Math.random()*(1-.7*b.form)
+      if(cold && Math.random()<.7 || Math.random()<.1){r.act('trap',p,b.pose.yaw,b.id);b.nextSwap=this.time+1+.8*Math.random();b.wishAt=0}
+      else r.act('fire',p,b.pose.yaw,b.id)
+    }
+    return {goal:b.wish,stop:0,attack:false}
   }
   // Jump the bar when it comes close. The faster it turns the more go wrong.
   private skip(b:Bot,r:Round){
@@ -148,6 +240,7 @@ export class Bots {
   }
   // Pick somewhere to go, and someone to attack on the way.
   private plan(b:Bot,r:Round):Plan|undefined{
+    if(r.mode==='brawl')return this.rumble(b,r)
     const {arena,field}=r,p=b.pose.position,team=arena.team(b.id)
     const near=(a:{position:Vector3},c:{position:Vector3})=>a.position.distanceToSquared(p)-c.position.distanceToSquared(p)
     const rivals=arena.players.filter(q=>q.id!==b.id && !arena.allies(b.id,q.id) && !arena.stunned(q.id)).sort(near)
@@ -202,6 +295,13 @@ export class Bots {
       return {goal:prey.position.clone().add(lead).add(side),stop:0,attack:false}
     }
     if(r.mode==='paint'){
+      const far=rival?rival.position.distanceTo(p):9
+      if(rival && far<1.3 && this.time>=b.nextTurret && r.elapsed>4){
+        b.nextTurret=this.time+7+7*Math.random()*(1-.6*b.form)
+        r.act('grenade',p,b.pose.yaw,b.id,b.aim.copy(rival.position).add(new Vector3(Math.random()-.5,0,Math.random()-.5).multiplyScalar(.5*(1-.6*b.form))))
+      }
+      // Now and then someone in the way gets rammed.
+      if(rival && far<1.1 && !arena.shielded(rival.id) && Math.sin(this.time*.5+b.id*2.1)>.35-.3*b.form)return {goal:rival.position,stop:0,rival,attack:true}
       if(!b.wish || this.time>b.wishAt || Math.hypot(b.wish.x-p.x,b.wish.z-p.z)<.14){
         const q=r.turf.wish(b.id,p,b.pose.yaw,[0,1,2,3].reduce((n,i)=>n|(i===b.id || arena.allies(i,b.id)?1<<i:0),0))
         b.wish=q && new Vector3(q.x,p.y,q.z)
@@ -325,12 +425,17 @@ export class Bots {
   update(dt:number,r:Round,player:Vector3,base:Vector3,map:World,cell:number){
     this.time+=dt
     const now=this.time,party:(Pose&{id:number})[]=[]
+    const reach=map instanceof Ground?map.reach:undefined
     for(const b of this.bots){
       const {pose,chassis}=b,p=pose.position,v=chassis.velocity
+      // Nobody can get at one that ended up on a table, nor can it get down.
+      if(b.placed && reach?.ready && reach.size>.5 && !b.up && !r.exact && reach.covers(p) && !reach.near(p,.25)){
+        if(now-b.fineAt>3)b.placed=false
+      }else b.fineAt=now
       if(!b.placed){
-        if(now>=b.nextTry){
+        if(now>=b.nextTry && (!reach || reach.ready)){
           b.nextTry=now+.4
-          const spot=spawn(base,map,cell,true,this.bots.filter(o=>o.placed).map(o=>o.avatar.root))
+          const spot=spawn(base,map,cell,true,this.bots.filter(o=>o.placed).map(o=>o.avatar.root),undefined,true)
           if(spot){
             p.copy(spot)
             b.floor=spot.y
@@ -369,6 +474,40 @@ export class Bots {
           b.up=false
         }
       }
+      if(r.mode==='brawl'){
+        const y=r.brawl,by=y.live?y.holder[b.id]:-1,s=y.shoves[b.id]
+        b.avatar.box(y.jabs[b.id])
+        if(y.ghost(b.id)){
+          this.plan(b,r)
+          b.avatar.hide()
+          b.up=false
+          b.felt=s.serial
+          party.push({...pose,id:b.id})
+          continue
+        }
+        if(by>=0){
+          const q=by?this.bots.find(o=>o.id===by)?.pose.position??r.arena.players.find(o=>o.id===by)?.position:player
+          if(q)p.copy(q).setY(q.y+Brawl.carried)
+          this.plan(b,r)
+          v.setScalar(0)
+          pose.airborne=b.up=true
+          b.rise=0
+          b.moved.copy(p);b.movedAt=now
+        }
+        if(s.serial!==b.felt){
+          if(b.felt>=0 && y.live){
+            v.set(s.x,0,s.z)
+            b.reel=now+.2*s.up+.11
+            if(s.up){b.rise=s.up;b.up=true}
+          }
+          b.felt=s.serial
+        }
+        if(by>=0 && y.holder[b.id]>=0){
+          party.push({...pose,id:b.id})
+          b.avatar.show(pose,dt,r.gunFor(b.id),r.arena.knocked(b.id),0)
+          continue
+        }
+      }
       if(r.mode==='royale'){
         const y=r.royale
         if(y.ghost(b.id)){
@@ -389,8 +528,8 @@ export class Bots {
           pose.airborne=b.up=true
           pose.yaw=y.angle
           // Everyone has their own idea of a good spot.
-          if(b.heat!==y.no){b.heat=y.no;b.wishAt=y.until-1-5.5*Math.random()}
-          if(y.stage==='plane' && r.elapsed>=b.wishAt)r.act('pass',p,0,b.id)
+          if(b.heat!==y.no){b.heat=y.no;b.wishAt=y.until-1-4.5*Math.random()}
+          if(y.stage==='plane' && (r.elapsed>=b.wishAt || !(y.aboard&~r.arena.bots) && Math.random()<2*dt))r.act('pass',p,0,b.id)
           b.rise=-.1
           b.moved.copy(p);b.movedAt=now
           party.push({...pose,id:b.id})
@@ -463,22 +602,23 @@ export class Bots {
         }
         // Make no progress for a while and start over somewhere else.
         if(p.distanceToSquared(b.moved)>.12**2 || d<plan.stop+.15){b.moved.copy(p);b.movedAt=now}
-        else if(now-b.movedAt>3.5 && (r.course || r.mode==='party' || r.mode==='royale')){b.moved.copy(p);b.movedAt=now;b.side=-b.side;if(Math.random()<.5)b.backing=.8;else if(!b.up){b.rise=2.5;b.up=true}}
+        else if(now-b.movedAt>3.5 && (r.course || r.mode==='party' || r.mode==='royale' || r.mode==='brawl')){b.moved.copy(p);b.movedAt=now;b.side=-b.side;if(Math.random()<.5)b.backing=.8;else if(!b.up){b.rise=2.5;b.up=true}}
         else if(now-b.movedAt>3.5){b.placed=false;b.nextTry=now;continue}
       }else b.movedAt=now
       if(now>=b.nextThink){
         b.nextThink=now+.12
-        const free=wish===undefined || gliding?wish:this.steer(b,map,cell,wish,r)
+        const free=wish===undefined || gliding || r.mode==='brawl'?wish:this.steer(b,map,cell,wish,r)
         b.form=this.form(b.id,r)
-        b.speed=free===undefined?0:pace[pose.ride]*(1+(b.form>0?.5:.35)*b.form)*(r.mode==='party' && r.party.live && r.party.holder===b.id?1.5:1)
-        if(r.boons.has(b.id,speed,r.elapsed))b.speed*=1.35
+        b.speed=free===undefined?0:(r.mode==='brawl' && r.brawl.carries(b.id)>=0?.65:1)*(r.mode==='paint' && r.turf.whose(p)>=0?r.arena.allies(r.turf.whose(p),b.id) || r.turf.whose(p)===b.id?1.18:.72:1)*pace[pose.ride]*(1+(b.form>0?.5:.35)*b.form)*(r.mode==='party' && r.party.live && r.party.holder===b.id?1.5:1)
+        if(out)b.speed=Math.max(b.speed,hurry*pace[pose.ride])
+        else if(r.boons.has(b.id,speed,r.elapsed))b.speed*=1.35
         if(free!==undefined)b.heading=free
         b.far=r.mode==='tron' || r.mode==='train' || !plan?9:Math.hypot(plan.goal.x-p.x,plan.goal.z-p.z)
       }
       if(pose.ride==='tank')pose.pivot.slerp(b.turret.setFromAxisAngle(up,wrap((face??pose.yaw)-pose.yaw)),1-Math.exp(-5*dt))
       b.backing=Math.max(0,b.backing-dt)
-      const feel=r.course && !b.up?r.rally.feel(p):undefined
-      const rate=(1-Math.exp(-9*dt))*(b.up && !gliding?.15:Math.max(.1,feel?.grip??1))
+      const feel=r.course && !b.up?r.rally.feel(p):undefined,sole=r.mode==='brawl' && !b.up?r.brawl.feel(p,r.elapsed):undefined
+      const rate=(1-Math.exp(-9*dt))*(now<b.reel?.04:b.up && !gliding?r.mode==='brawl'?.05:.15:Math.max(.1,feel?.grip??sole?.grip??1))
       if(r.course && !down)this.hop(b,r)
       if(r.mode==='party')this.skip(b,r)
       if(feel?.bounce && b.backing<=0)b.backing=.4
@@ -488,6 +628,7 @@ export class Bots {
         const speed=down?0:b.backing>0?-b.speed:b.speed
         v.x+=(Math.sin(b.heading)*speed-v.x)*rate
         v.z+=(Math.cos(b.heading)*speed-v.z)*rate
+        if(r.mode==='brawl' && !Number.isNaN(b.face))face=b.face
         turn=down || (face===undefined && !speed)?0:wrap((face??b.heading+Math.PI)-pose.yaw)*rate
       }else{
         const off=wrap(b.heading+Math.PI-pose.yaw)
@@ -499,7 +640,7 @@ export class Bots {
         pose.motion.boost=charge
         // No faster than the turn to the goal allows, or it circles around it.
         const most=(pose.ride==='bike'?3.6:2.6)*b.far/(2*Math.max(.05,Math.abs(off)<Math.PI/2?Math.abs(Math.sin(off)):1))
-        const speed=down?0:(feel?.drag?.4:1)*(b.backing>0?-.5:Math.max(.15,Math.min(most,b.speed*(charge?1.75:Math.max(.35,Math.cos(off))))))
+        const speed=down?0:(feel?.drag?.4:1)*(b.backing>0?-.5:Math.max(Math.min(.15,b.speed),Math.min(most,b.speed*(charge?1.75:Math.max(.35,Math.cos(off))))))
         v.x+=(-Math.sin(pose.yaw)*speed-v.x)*rate
         v.z+=(-Math.cos(pose.yaw)*speed-v.z)*rate
       }
@@ -508,7 +649,8 @@ export class Bots {
         v.x-=Math.sin(feel.push.yaw)*feel.push.force*dt
         v.z-=Math.cos(feel.push.yaw)*feel.push.force*dt
       }
-      if(r.mode==='party' && r.party.exact){/* The tiles are all there is. */}
+      if(sole?.flow){p.x+=sole.flow.x*dt;p.z+=sole.flow.z*dt}
+      if(r.exact){/* The tiles are all there is. */}
       else if(gliding){
         const s=v.length()
         if(s>.05 && !surface(map,cell,p.x+.14*v.x/s,p.y,p.z+.14*v.z/s,.05,1.8))v.setScalar(0)
@@ -523,14 +665,28 @@ export class Bots {
       chassis.move(p,pose.yaw,turn,p.y,p.y,dt,map)
       chassis.yawRate=0
       pose.yaw=wrap(pose.yaw+turn)
+      if(!b.up && !r.exact && map instanceof Ground)b.squeeze.update(map,chassis,p,pose.yaw,dt)
       const hit=surface(map,cell,p.x,p.y,p.z,.15,gliding?2:1.4)
-      if(hit){b.floor=hit.y;b.explored.visit(gliding?hit:p)}
+      if(hit){
+        b.floor=hit.y
+        b.explored.visit(gliding?hit:p)
+        b.slope=0
+        // On its wheels it stands on two axles. A robot rolls on a ball.
+        if(!b.up && !r.exact && pose.ride!=='robot'){
+          const sx=axle*Math.sin(pose.yaw),sz=axle*Math.cos(pose.yaw)
+          const front=surface(map,cell,p.x-sx,hit.y,p.z-sz,.13,.13)?.y ?? hit.y,rear=surface(map,cell,p.x+sx,hit.y,p.z+sz,.13,.13)?.y ?? hit.y
+          b.floor=(front+rear)/2
+          b.slope=Math.atan((front-rear)/(2*axle))
+        }
+      }
       if(b.up){
         p.y+=b.rise*dt
         b.rise-=9.81*dt
         if(gliding)b.rise=Math.max(-sink,b.rise)
         if(b.rise<0 && p.y<=b.floor){p.y=b.floor;b.up=false}
-      }else p.y+=MathUtils.clamp(b.floor-p.y,-1.8*dt,.9*dt)
+      }else p.y=b.heave.stand(p.y,b.floor,.9,1.8,dt)
+      if(b.up)b.heave.speed=0
+      pose.pitch=b.nod.to(pose.pitch,b.up?0:b.slope,27,dt)
       pose.airborne=b.up
       party.push({...pose,id:b.id})
       b.avatar.show(pose,dt,r.gunFor(b.id),r.arena.knocked(b.id),0,out)

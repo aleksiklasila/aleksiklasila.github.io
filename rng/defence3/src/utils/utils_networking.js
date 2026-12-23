@@ -2428,12 +2428,12 @@ function bindInfoPanelPlayerStatusControls(panel) {
     });
 
     panel.querySelectorAll('.info-player-status-select-btn').forEach(btn => {
-        bindInstantPress(btn, () => {
+        bindInstantPress(btn, ev => {
             let domain = String(btn.getAttribute('data-domain') || '');
             let filter = String(btn.getAttribute('data-filter') || 'total');
             let mode = String(btn.getAttribute('data-mode') || 'all');
             if (!domain) return;
-            selectInfoPanelPlayerRoster(domain, filter, mode, localPlayerId);
+            selectInfoPanelPlayerRoster(domain, filter, mode, localPlayerId, !!(ev && (ev.shiftKey || ev.ctrlKey || ev.metaKey)), true);
         });
     });
 
@@ -2542,14 +2542,15 @@ function renderOnlineLobby() {
     for (let lp of lobbyPlayers) {
         let isSelf = lp.peerId === myPeerId;
         let teamId = TEAM_PRESET_COLORS.indexOf(normalizeLobbyColor(lp.color));
-        let colorOpts = TEAM_PRESET_COLORS.map(c => `<option value="${c}" ${c === normalizeLobbyColor(lp.color) ? 'selected' : ''}>${TEAM_COLOR_NAMES[TEAM_PRESET_COLORS.indexOf(c)] || c}</option>`).join('');
+        // (The team is its colour: shown, and for one's own a row of them to pick from.)
+        const color = normalizeLobbyColor(lp.color), name = TEAM_COLOR_NAMES[teamId] || 'No';
+        const team = isSelf ? `<div class="lobby-colors" role="radiogroup" aria-label="Your team">${TEAM_PRESET_COLORS.map((c, i) => `<button type="button" class="lobby-color" role="radio" aria-checked="${c === color}" data-color="${c}" style="--c:${c}" title="${TEAM_COLOR_NAMES[i]} team" aria-label="${TEAM_COLOR_NAMES[i]} team"></button>`).join('')}</div>`
+            : `<span class="lobby-color is-shown" style="--c:${color}" title="${name} team" role="img" aria-label="${name} team"></span>`;
         let latencyLabel = getPeerLatencyLabel(lp.peerId);
         rows += `<div style="display:flex;align-items:center;gap:8px;border:1px solid #2b2b2b;background:#141414;padding:6px;border-radius:4px;">
-                    <div style="width:14px;height:14px;border-radius:50%;background:${normalizeLobbyColor(lp.color)};border:1px solid #666"></div>
-                    <div style="color:#777;font-size:11px;min-width:52px">Team ${teamId >= 0 ? teamId + 1 : '?'}</div>
+                    ${team}
                     <div style="color:#8cf;font-size:11px;min-width:54px;text-align:right">${latencyLabel}</div>
                     <input class="lobby-name-input" data-peer="${lp.peerId}" value="${_escapeHtml(lp.name || '')}" ${isSelf ? '' : 'disabled'} style="flex:1;min-width:110px;background:#111;color:${isSelf ? '#fff' : '#888'};border:1px solid #444;border-radius:3px;padding:3px 6px" />
-                    <select class="lobby-color-select" data-peer="${lp.peerId}" ${isSelf ? '' : 'disabled'} style="background:#111;color:${isSelf ? '#fff' : '#888'};border:1px solid #444;border-radius:3px;padding:3px 6px">${colorOpts}</select>
                 </div>`;
     }
     list.innerHTML = rows || '<div style="color:#777">No players yet.</div>';
@@ -2569,20 +2570,19 @@ function renderOnlineLobby() {
         };
     });
 
-    list.querySelectorAll('.lobby-color-select').forEach(sel => {
-        sel.onchange = () => {
-            if (sel.dataset.peer !== myPeerId) return;
+    list.querySelectorAll('.lobby-colors .lobby-color').forEach(btn => {
+        btn.onclick = () => {
             let me = lobbyPlayers.find(p => p.peerId === myPeerId);
-            if (!me) return;
-            me.color = normalizeLobbyColor(sel.value);
-            if (isHost) {
-                broadcastLobbyState();
-                renderOnlineLobby();
-            } else if (connections[0]) {
-                connections[0].send({ type: 'LOBBY_UPDATE_SELF', name: me.name, color: me.color });
-            }
+            if (!me || normalizeLobbyColor(me.color) === btn.dataset.color) return;
+            me.color = normalizeLobbyColor(btn.dataset.color);
+            // (Shown at once; a guest's by the host's answer again.)
+            btn.blur();
+            if (isHost) broadcastLobbyState();
+            else if (connections[0]) connections[0].send({ type: 'LOBBY_UPDATE_SELF', name: me.name, color: me.color });
+            renderOnlineLobby();
         };
     });
+    lobbyRulesRender();
 
     let setup = computeTeamSetupFromLobby();
     let status = document.getElementById('lobby-status');
@@ -2636,7 +2636,8 @@ function broadcastLobbyState(force = false) {
     let payload = lobbyPlayers.map(p => ({ peerId: p.peerId, name: (p.name || '').slice(0, 24), color: normalizeLobbyColor(p.color), uid: String(p.uid || peerUidByPeerId[p.peerId] || '') }));
     let msg = {
         type: 'LOBBY_STATE', players: payload, gameRunning: !!(gameStarted && !gameOver),
-        roleByPeer: buildHostRoleSnapshot(), presenceByPeer: buildHostPresenceSnapshot(), latencyByPeer: buildHostLatencySnapshot()
+        roleByPeer: buildHostRoleSnapshot(), presenceByPeer: buildHostPresenceSnapshot(), latencyByPeer: buildHostLatencySnapshot(),
+        rules: lobbyRulesNow(), draft: lobbyDraftTold(), draftN: _draftNumber
     };
     for (let c of connections) {
         if (!c) continue;
@@ -3083,6 +3084,7 @@ function _handleConnectionMessage(conn, data) {
         if (prepSessionId && prepSessionId === _guestStartTakenSessionId) return;
         if (_guestMatchEnded(prepSessionId)) { netCounters.staleJoinsDropped = (netCounters.staleJoinsDropped | 0) + 1; return; }
         if (!_guestStartSeqFresh(data)) return;
+        lobbyDraftShow(null, _draftView.n, _draftView.host);
         _clearGuestJoinTimeout();
         _guestNoteMatchStarting(prepSessionId);
         if (typeof netNoteMatchLoading === 'function') netNoteMatchLoading();
@@ -3224,11 +3226,19 @@ function _handleConnectionMessage(conn, data) {
             lp.name = (data.name || lp.name || defaultLobbyName(conn.peer)).slice(0, 24);
             // A color is a team: it cannot change once a start is pressed
             // (_hostMatchStarting) or the match runs.
-            if (!gameStarted && !_hostMatchStarting) lp.color = normalizeLobbyColor(data.color || lp.color);
+            if (!gameStarted && !_hostMatchStarting && !lobbyDraft) lp.color = normalizeLobbyColor(data.color || lp.color);
             broadcastLobbyState(true);
             renderOnlineLobby();
         }
+    } else if (type === 'LOBBY_DRAFT' && isHost) {
+        // (A choice for a turn of the draft: match_draft.js.)
+        if (!gameStarted && !_hostMatchStarting) lobbyDraftChoice(String(conn.peer), data.at, data.id);
+    } else if (type === 'LOBBY_ARMY') {
+        // (An army for the next round: a guest's own to the host; a teammate's from the host.)
+        if (!isHost) { if (String(conn.peer || '') === String(wsHostId || '')) shopPlanTold(data); }
+        else if (!gameStarted && !_hostMatchStarting) lobbyArmyTake(String(conn.peer), data);
     } else if (type === 'LOBBY_STATE' && !isHost) {
+        lobbyRulesTake(data.rules);
         _clearGuestJoinTimeout();
         // The successor took us in: the move is done.
         if (hostMigration && conn.peer === wsHostId) hostMigration = null;
@@ -3243,6 +3253,7 @@ function _handleConnectionMessage(conn, data) {
             if (st && /Connect|Reconnect/.test(st.textContent)) _setLobbyStatus(remoteMatchRunning ? 'Match in progress. You can spectate.' : 'Connected! Waiting for host to start...', '#4af');
         }
         renderOnlineLobby();
+        if (typeof lobbyDraftShow === 'function' && !_guestLeavingLobby) lobbyDraftShow(data.draft, Number(data.draftN) || 0, String(conn.peer || ''));
     } else if (type === 'REQUEST_SPECTATE' && isHost) {
         if (!gameStarted || gameOver) {
             conn.send({ type: 'SPECTATE_UNAVAILABLE', reason: 'No active match to spectate.' });
@@ -3437,7 +3448,7 @@ function _handleConnectionMessage(conn, data) {
         if (Array.isArray(data.lobbyPlayers)) {
             lobbyPlayers = normalizeIncomingLobbyPlayers(data.lobbyPlayers);
         }
-        returnToOnlineLobby(false, data.rematch ? 'Rematch starting…' : (data.status || 'Returned to host lobby. Waiting for host to start...'));
+        returnToOnlineLobby(false, data.rematch ? String(data.status || 'Rematch starting…').slice(0, 60) : (data.status || 'Returned to host lobby. Waiting for host to start...'));
         // Tell the host we are ready for the next match.
         if (data.rematch) { try { conn.send({ type: 'LOBBY_RETURNED' }); } catch { } }
     } else if (type === 'LOBBY_RETURNED' && isHost) {
@@ -3766,6 +3777,9 @@ function setLobbyMode(mode) {
 
     lobby.style.display = 'flex';
     lobbyUiMode = mode;
+    // (The settings are the host's: a guest has none to turn on.)
+    const experimental = document.getElementById('lobby-experimental');
+    if (experimental) experimental.style.display = mode === 'main' || mode === 'host' ? '' : 'none';
     let leaveBtn = document.getElementById('btn-lobby-leave');
     if (leaveBtn) {
         leaveBtn.style.display = mode === 'main' ? 'none' : 'inline-block';
@@ -4007,21 +4021,22 @@ let rematchVoteTotal = 0;
 let _hostRematchPending = null;
 const REMATCH_WAIT_MS = 4000;
 
-function hostRematch() {
+// (series: the arena's next round, match_arena.js arenaNext.)
+function hostRematch(series = null) {
     if (!isHost || !isMultiplayer) return;
     let waiting = new Set(connections.filter(c => c && c.peer && c.open !== false).map(c => String(c.peer)));
-    let session = {};
+    let session = { series };
     _hostRematchPending = session;
     let payloadPlayers = lobbyPlayers.map(p => ({ peerId: p.peerId, name: p.name, color: normalizeLobbyColor(p.color) }));
     // (The match it ends: a guest already in the next one, this message late,
     // stays there; it left that match for the lobby: audit 2026-10-16, 38.)
     let ended = String(matchStartSessionId || '');
-    connections.forEach(c => { try { c.send({ type: 'RETURN_TO_LOBBY', lobbyPlayers: payloadPlayers, rematch: 1, m: ended || undefined }); } catch { } });
+    connections.forEach(c => { try { c.send({ type: 'RETURN_TO_LOBBY', lobbyPlayers: payloadPlayers, rematch: 1, status: series ? `Round ${series.round}` : undefined, m: ended || undefined }); } catch { } });
     // The same match again: its players play, spectators and visitors stay
     // spectators (they were made players: audit 2026-10-16, 39).
     session.roster = new Set(_matchStartPlayerIds);
     if (myPeerId) session.roster.add(String(myPeerId));
-    returnToOnlineLobby(true, 'Starting rematch…');
+    returnToOnlineLobby(true, series ? `Round ${series.round}` : 'Starting rematch…');
     session.waiting = waiting;
     // Whoever is not back by then misses the start (and can join as usual).
     setTimeout(() => { if (_hostRematchPending === session) _hostStartRematch(); }, REMATCH_WAIT_MS);
@@ -4039,7 +4054,7 @@ function _hostStartRematch() {
     let session = _hostRematchPending;
     _hostRematchPending = null;
     if (!isHost || gameStarted) return;
-    startHostedGame(session && session.roster && session.roster.size ? { roster: session.roster } : null);
+    startHostedGame({ roster: session && session.roster && session.roster.size ? session.roster : null, series: (session && session.series) || null });
 }
 
 function guestToggleRematchVote() {
@@ -4067,7 +4082,13 @@ function refreshGameOverRematchUi() {
     let status = document.getElementById('go-rematch-status');
     let show = isMultiplayer && gameOver;
     if (btn) btn.style.display = show ? 'inline-block' : 'none';
-    if (!show) { if (status) status.textContent = ''; return; }
+    if (!show) {
+        if (status) status.textContent = '';
+        // (Solo: a new match with the main menu's settings.)
+        if (btn && gameOver) { btn.style.display = 'inline-block'; btn.textContent = 'Play Again'; btn.title = 'A new match with the settings of the main menu'; }
+        return;
+    }
+    if (btn) btn.title = 'Start the same match again, with the same players and settings';
     let votes = rematchVotePeerIds.size;
     let names = [...rematchVotePeerIds].map(pid => {
         let lp = (lobbyPlayers || []).find(p => p && p.peerId === pid);
@@ -4146,6 +4167,8 @@ function startHostedGame(opts = null) {
         document.getElementById('lobby-status').textContent = 'Need at least 2 different team colors to start.';
         return;
     }
+    // (Votes and the arena's shop come first: match_draft.js; it calls this again with their outcome.)
+    if (!(opts && opts.start)) { lobbyMatchBegin(preSetup.activeTeamIds, opts, false, start => startHostedGame({ ...(opts || {}), start })); return; }
     let startBtn = document.getElementById('btn-start-online');
     let prepareSent = '', startSent = false;
     const startFailed = err => {
@@ -4175,7 +4198,8 @@ function startHostedGame(opts = null) {
     // The match's rules, read from the menu now: the prepare below carries
     // them (it carried this page's rules from before the menu was read).
     try {
-        readConfigFromMenu();
+        draftReadConfig(opts.start.S);
+        matchModePrepare(preSetup.activeTeamIds, false, opts.start.shop);
         // Run the host's config through the same transport path guests
         // use, so both sides normalize it identically.
         let menuTickRate = TICK_RATE, menuPipeline = LOCKSTEP_PIPELINE_MIN, menuStrict = lockstepStrictDebugMode;
@@ -4531,6 +4555,7 @@ function _clearInviteParamsFromUrl() {
 
 // Tear down the online session and show the main menu (play solo / online).
 function _returnToMainMenuWithStatus(statusText = '', color = '#fa4') {
+    lobbyDraftDrop();
     _matchLoadGen++;
     _clearGuestJoinTimeout();
     _stopMatchCountdown();
@@ -4762,8 +4787,7 @@ function readConfigFromMenu() {
         let value = raw === '' ? NaN : Number(raw);
         return Number.isFinite(value) ? Math.max(0, integer ? Math.floor(value) : value) : fallback;
     };
-    let size = parseInt(document.getElementById('cfg-mapsize').value) || 80;
-    GRID_W = Math.min(MAP_SIZE_MAX, Math.max(8, size)); GRID_H = GRID_W;
+    [GRID_W, GRID_H] = menuMapSize(80);
     WORLD_W = GRID_W * TILE; WORLD_H = GRID_H * TILE;
     RESOURCE_MINE_DENSITY = normalizeResourceMineDensity((document.getElementById('cfg-mine-density') || {}).value);
     GOLD_MINE_COUNT = readResource('cfg-gold-count', 18);
@@ -4783,6 +4807,7 @@ function readConfigFromMenu() {
     { let el = document.getElementById('cfg-shrines'); if (el) SHRINES_ENABLED = !!el.checked; }
     { let el = document.getElementById('cfg-manual-stacking'); if (el) MANUAL_STACKING_ENABLED = !!el.checked; }
     MAP_TYPE = document.getElementById('cfg-map-type').value || 'random';
+    { const map = menuCustomMap(); if (map) { MAP_TYPE = 'custom'; CUSTOM_MAP = map; } else if (MAP_TYPE === 'custom') MAP_TYPE = 'random'; }
     VOID_DENSITY = normalizeVoidDensity((document.getElementById('cfg-void-density') || {}).value);
     THING_STATS_RECALC_INTERVAL_SECONDS = Math.max(0.05, Math.min(600, Number((document.getElementById('cfg-thing-stats-seconds') || {}).value) || THING_STATS_RECALC_INTERVAL_SECONDS));
     UNIT_EFFECTIVE_STATS_RECALC_TICKS = Math.max(1, Math.min(240, Math.floor(Number(document.getElementById('cfg-unit-eff-stats-ticks').value) || 5)));
@@ -4796,9 +4821,25 @@ function readConfigFromMenu() {
     // delay follows its measured link during the match.
     applyTimingConfig(netChooseAutoTickRate(), menuPipelineDelay);
 
-    MAX_THING_LEVEL = Math.max(1, Math.floor(Number(document.getElementById('cfg-max-thing-level').value) || 20));
-    MAX_RESEARCH_LEVEL = Math.max(1, Math.floor(Number(document.getElementById('cfg-max-research-level').value) || 10));
+    MAX_THING_LEVEL = Math.min(THING_LEVEL_CAP, Math.max(1, Math.floor(Number(document.getElementById('cfg-max-thing-level').value) || 20)));
+    MAX_RESEARCH_LEVEL = Math.min(researchLevelLimit(MAX_THING_LEVEL), Math.max(1, Math.floor(Number(document.getElementById('cfg-max-research-level').value) || 10)));
+    menuRulesRead();
     startingResourcesConfig = normalizeStartingResourcesConfig(startingResourcesConfig);
+}
+
+// A number typed in the menu: into its range at once, and an empty or unreadable one back to the default, so that what
+// shows is what the match starts with.
+function initMenuNumberLimits() {
+    document.addEventListener('change', ev => {
+        const el = ev.target;
+        if (!el || el.type !== 'number' || !/^cfg-/.test(el.id)) return;
+        let v = el.value.trim() === '' ? NaN : Number(el.value);
+        if (!Number.isFinite(v)) v = Number(el.defaultValue);
+        if (el.min !== '') v = Math.max(Number(el.min), v);
+        if (el.max !== '') v = Math.min(Number(el.max), v);
+        if (el.step === '1') v = Math.floor(v);
+        if (Number.isFinite(v) && String(v) !== el.value) el.value = String(v);
+    }, true);
 }
 
 function initLobbySettingsCarousel() {
@@ -4806,6 +4847,8 @@ function initLobbySettingsCarousel() {
     let wrap = document.getElementById('lobby-settings');
     if (!wrap || wrap.dataset.carouselInit === '1') return;
     wrap.dataset.carouselInit = '1';
+    initMenuNumberLimits();
+    initMenuSetup();
 
     let slides = Array.from(wrap.querySelectorAll('.lobby-column'));
     if (!slides.length) return;
@@ -4883,9 +4926,13 @@ function prepareMatchStart(rejoin = false) {
     const views = prepareRendererLodAssets(true);
     return loading ? Promise.resolve(views).then(() => simClientWhenLoaded()) : views;
 }
-function startSoloGame() {
+function startSoloGame(opts = null) {
     if(_soloStartPreparation)return _soloStartPreparation;
-    readConfigFromMenu();
+    // (Votes and the arena's shop come first: match_draft.js; it calls this again with their outcome.)
+    if (!(opts && opts.start)) return lobbyMatchBegin([0, 1], opts, true, start => startSoloGame({ ...(opts || {}), start }));
+    draftReadConfig(opts.start.S);
+    localPlayerId = 0; activeTeamIds = [0, 1];
+    matchModePrepare(activeTeamIds, true, opts.start.shop);
     const begin=()=>{
         isMultiplayer=false;
         gameSeed=Date.now();

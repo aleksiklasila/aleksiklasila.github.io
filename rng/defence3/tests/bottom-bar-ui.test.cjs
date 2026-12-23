@@ -56,8 +56,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
         const layout = () => b.ev(`JSON.stringify([...bb.cell].sort((a, b) => a[0] < b[0] ? -1 : 1))`);
         const geo = () => J(`(() => { const w = document.querySelector('.bb-things-wrap'); return { cols: bb.cols, rows: bb.rows, hScroll: w.scrollWidth > w.clientWidth + 1, vScroll: w.scrollHeight > w.clientHeight + 1 }; })()`);
         const tileAt = id => J(`(() => { const r = document.querySelector('#bb-things .bb-thing[data-id="${id}"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
-        // A real drag of the k-th thing to cell c (free: moved there; taken: a swap).
+        // A real drag of the k-th thing to cell c (free: moved there; taken: a swap), in the layout mode (F2: else the tiles are locked).
         const dragTo = async (k, c) => {
+            await b.ev('setLayoutEdit(true)');
             const p = await J(`(() => { const g = document.getElementById('bb-things'), G = g.getBoundingClientRect(), z = G.width / g.offsetWidth;
                 const a = document.querySelector('#bb-things .bb-thing[data-id="' + bb.order[${k}] + '"]').getBoundingClientRect();
                 return { id: bb.order[${k}], from: [a.left + a.width / 2, a.top + a.height / 2], to: [G.left + (${c} % bb.cols) * 40 * z + 19 * z, G.top + Math.floor(${c} / bb.cols) * 38 * z + 18 * z] }; })()`);
@@ -67,6 +68,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
             for (let i = 1; i <= 10; i++) { await mouse('mouseMoved', p.from[0] + (p.to[0] - p.from[0]) * i / 10, p.from[1] + (p.to[1] - p.from[1]) * i / 10, { buttons: 1 }); await sleep(16); }
             await mouse('mouseReleased', p.to[0], p.to[1], { button: 'left', buttons: 0, clickCount: 1 });
             await sleep(300);
+            await b.ev('setLayoutEdit(false)');
             const got = await J(`({ cell: bb.cell.get(${JSON.stringify(p.id)}), menu: bb.menu && bb.menu.id, cols: bb.cols, rows: bb.rows, under: (document.elementFromPoint(${p.to[0]}, ${p.to[1]}) || {}).className, from: (document.elementFromPoint(${p.from[0]}, ${p.from[1]}) || {}).className })`);
             assert.equal(got.cell, c, `dragged ${p.id} onto cell ${c}: ${JSON.stringify({ ...got, p })}`);
         };

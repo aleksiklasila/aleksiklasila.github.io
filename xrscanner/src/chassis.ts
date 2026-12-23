@@ -79,9 +79,14 @@ export class Chassis {
   // the hull has to come around first. Pulled back it reverses, which keeps
   // the thick armor in front.
   private reversing=false
-  crawl(yaw:number,cameraYaw:number,x:number,y:number,dt:number,pitch=0){
+  crawl(yaw:number,cameraYaw:number,x:number,y:number,dt:number,pitch=0,edge?:{x:number,z:number}){
     const [cruise,,back]=rides.tank.pace,v=this.velocity,s=Math.sin(cameraYaw),c=Math.cos(cameraYaw)
-    const dx=c*x+s*y,dz=c*y-s*x,push=Math.min(1,Math.hypot(dx,dz))
+    let dx=c*x+s*y,dz=c*y-s*x
+    // Up against something the hull goes along it, not into it, unless the
+    // stick points almost straight there.
+    const n=edge && !this.touch.lengthSq()?edge:this.touch,into=-(dx*n.x+dz*n.z),all=Math.hypot(dx,dz)
+    if(into>0 && into<.94*all){dx+=into*n.x;dz+=into*n.z}
+    const push=Math.min(1,Math.hypot(dx,dz))
     let off=0
     if(push>.05){
       off=Math.atan2(-dx,-dz)-yaw
@@ -193,11 +198,37 @@ export class Chassis {
     return Math.sqrt(radius*radius-best+horizontal*horizontal)-horizontal
   }
 
+  // The wall the last move ran into, by its normal.
+  private touch=new Vector3()
+  // Frames since then. Sliding along, it comes and goes.
+  private apart=0
+  // Wheels only roll forward, so a ride that meets a wall at an angle would
+  // scrape along it at a crawl. It turns along the wall instead, as if the
+  // bumper slid off. Head-on it stays until someone steers, from -1 to 1.
+  // Returns the turn to make.
+  // The edge of what is known works the same, and so does backing up, with
+  // the tail first.
+  glance(yaw:number,turn:number,steer:number,dt:number,edge?:{x:number,z:number},back=false){
+    const {x,z}=edge && !this.touch.lengthSq()?edge:this.touch
+    if(back){yaw+=Math.PI;steer=-steer}
+    const s=Math.sin(yaw),c=Math.cos(yaw),into=s*x+c*z
+    if(into<.02)return turn
+    if(into>.94)return Math.abs(steer)>.1?turn+2.6*steer*dt:turn
+    const away=-Math.sign(c*x-s*z)
+    // The more someone steers toward it, the more they mean it, as at the end
+    // of a short wall.
+    const meant=Math.max(0,-steer*away)
+    if(turn*away<0)turn*=meant
+    if(this.yawRate*away<0)this.yawRate*=meant
+    return turn+away*(1-meant)*Math.min(3.4*dt,Math.asin(into))
+  }
+
   // Horizontal motion is constrained by contacts. Substep translation,
   // steering and the jump arc so boost cannot tunnel through a thin mesh.
   move(position:Vector3,yaw:number,turn:number,y0:number,y1:number,dt:number,map:World){
     const {velocity}=this
     const {radius,offset}=rides[this.kind]
+    if(++this.apart>6)this.touch.setScalar(0)
     if(!dt || (velocity.lengthSq()<1e-10 && Math.abs(turn)<1e-6))return
     const travel=velocity.length()*dt+Math.abs(turn)*offset+Math.abs(y1-y0)
     const steps=Math.ceil(travel/(radius*.5))
@@ -211,14 +242,21 @@ export class Chassis {
       for(let pass=0;pass<3;pass++){
         const depth=this.contact(position,y0+(y1-y0)*t,yaw+turn*t)
         if(depth<1e-6)break
+        this.touch.copy(this.normal)
+        this.apart=0
         // A new scan can leave the chassis already wedged between two
         // surfaces. Cancel travel into a contact but bleed off old overlap
         // slowly, without bouncing from side to side or pinning reverse.
         const into=-(position.x-startX)*this.normal.x-(position.z-startZ)*this.normal.z
         const settle=depth>.004?.012*dt/steps:0
-        position.addScaledVector(this.normal,Math.min(depth,Math.max(0,into)+settle))
+        // Turning away from a wall swings the tail into it. That moves the
+        // ride off the wall, or it would hang there.
+        const c=yaw+turn*t,{x:nx,z:nz}=this.normal,s=Math.sin(c),k=Math.cos(c)
+        const leaves=(s*velocity.x+k*velocity.z)*(k*nx-s*nz)*turn>0
+        const swing=leaves?Math.max(0,-this.lever*turn/steps):0
+        position.addScaledVector(this.normal,Math.min(depth,Math.max(0,into)+swing+settle))
         // An off-center impulse also turns the chassis. Preserve tangent speed.
-        const inward=velocity.dot(this.normal)+this.lever*this.yawRate
+        const inward=velocity.dot(this.normal)+(leaves?0:this.lever*this.yawRate)
         if(inward<0){
           const impulse=-inward/(1+this.lever**2/inertia)
           velocity.addScaledVector(this.normal,impulse)

@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101416">
-  <title>XR Scanner v0.0.104</title>
+  <title>XR Scanner v0.0.128</title>
   <link rel="icon" href="data:,">
   <!-- Cross-origin isolation for shared memory between the fusion threads (GitHub Pages sets no headers). -->
   <script src="./coi-serviceworker.min.js"></script>
-  <link rel="stylesheet" href="./style.css?v=1b64804fcd">
-  <script type="module" src="./build/app.js?v=1b64804fcd"></script>
+  <link rel="stylesheet" href="./style.css?v=4b56a8f6dd">
+  <script type="module" src="./build/app.js?v=4b56a8f6dd"></script>
 </head>
 <body>
 <header>
@@ -68,7 +68,7 @@
   </nav>
   <div class="actions">
     <button id="measure" data-icon="ruler" disabled>Measure</button>
-    <button id="report" data-icon="report" disabled>Save report</button>
+    <button id="report" data-icon="report" disabled><span id="reportLabel">Save report</span></button>
     <button id="save" data-icon="zip" hidden>Save ZIP</button>
   </div>
 </footer>
@@ -273,13 +273,15 @@
         <button id="driveDebug" data-icon="mesh" aria-pressed="false"><bdi>Debug points</bdi> <span>Off</span></button>
         <button id="driveOcclusion" data-icon="layers" aria-pressed="false">Occlusion <span>Off</span></button>
         <p>Occlusion hides parts of the crawler or robot behind scanned surfaces.</p>
+        <button id="driveLog" data-icon="report">Save game log</button>
+        <p>If something went wrong: speed, connection and messages of the last minutes as a file. No pictures and no scan. Nothing is sent by itself.</p>
       </div>
     </div>
     <div id="rideMenu" class="drivePopup" hidden>
       <div role="dialog" aria-modal="true" aria-label="Game menu">
         <div class="row"><strong>Game menu</strong><button id="closeRides" class="square" data-icon="close" aria-label="Close game menu"></button></div>
         <section id="multiplayer" hidden>
-          <div class="roomLine"><b>Multiplayer</b><span id="roomStatus" role="status"></span><button id="hostRoom">Host</button></div>
+          <div class="roomLine"><b>Multiplayer</b><span id="roomStatus" role="status"></span><button id="hostRoom">Open room</button></div>
           <p id="roomHelp"></p>
           <div id="roomActions" hidden>
             <button id="copyInvite">Copy invite link</button>
@@ -308,10 +310,10 @@
             <button data-mode="race" data-icon="flag"><span>Time trial · PvP<small>Versus · teams · bots</small></span></button>
             <button data-mode="tron" data-icon="trail"><span>Light trails<small>Versus · bots</small></span></button>
             <button data-mode="train" data-icon="train"><span>Steam trains<small>Versus · bots</small></span></button>
-            <button data-mode="party" data-icon="party" class="big"><span>Party mix<small>Five short games. Everybody votes for the next</small></span></button>
+            <button data-mode="party" data-icon="party" class="big"><span>Party mix<small>Short games. Everybody votes for the next</small></span></button>
+            <button data-mode="brawl" data-icon="glove" class="big"><span>Rumble<small>Punch, grab and throw each other out. Twelve arenas</small></span></button>
             <button data-mode="football" data-icon="ball"><span>Football<small>Teams · bots</small></span></button>
             <button data-mode="paint" data-icon="paint"><span>Paint the floor<small>Versus · teams · bots</small></span></button>
-            <button data-mode="lava" data-icon="lava"><span>Floor is lava<small>Solo · co-op</small></span></button>
             <button data-mode="stunt" data-icon="ramp"><span>Stunt show<small>Solo · co-op</small></span></button>
           </div>
         </div>
@@ -364,6 +366,7 @@
         </div>
         <p id="modeInfo"></p>
         <button id="startRound" class="primary">Free roam</button>
+        <button id="callVote" data-icon="vote"><span id="callLabel">Vote for a game</span></button>
       </div>
     </div>
     <div id="roundResult" class="drivePopup" hidden>
@@ -372,11 +375,18 @@
         <p id="roundBest" hidden></p>
         <p id="roundSummary"></p>
         <ol id="ranks" hidden><li id="rank0" hidden><b id="rank0Name"></b><span id="rank0Score"></span></li><li id="rank1" hidden><b id="rank1Name"></b><span id="rank1Score"></span></li><li id="rank2" hidden><b id="rank2Name"></b><span id="rank2Score"></span></li><li id="rank3" hidden><b id="rank3Name"></b><span id="rank3Score"></span></li></ol>
+        <div id="ballot" role="group" aria-labelledby="ballotTitle" hidden>
+          <b id="ballotTitle">Vote for the next game</b>
+          <button id="ballot0"><svg viewBox="0 0 24 24"><path id="ballot0Icon"/></svg><span id="ballot0Name"></span><i id="ballot0Votes"></i></button>
+          <button id="ballot1"><svg viewBox="0 0 24 24"><path id="ballot1Icon"/></svg><span id="ballot1Name"></span><i id="ballot1Votes"></i></button>
+          <button id="ballot2"><svg viewBox="0 0 24 24"><path id="ballot2Icon"/></svg><span id="ballot2Name"></span><i id="ballot2Votes"></i></button>
+          <button id="ballot3"><svg viewBox="0 0 24 24"><path id="ballot3Icon"/></svg><span id="ballot3Name"></span><i id="ballot3Votes"></i></button>
+          <small id="ballotInfo"></small>
+        </div>
         <div class="actions">
           <button id="retryRound" class="primary" data-icon="replay"><span id="retryLabel">Retry</span></button>
-          <button id="changeRound" data-icon="games">Game menu</button>
+          <button id="changeRound" data-icon="games"><span id="changeLabel">Game menu</span></button>
         </div>
-        <button id="nextRound"><small>Next up</small><span id="nextLabel"></span></button>
       </div>
     </div>
   </div>

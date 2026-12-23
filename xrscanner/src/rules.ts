@@ -10,8 +10,8 @@ export type Rules={level:number,boons:boolean,finish:boolean,front:boolean,base:
 export const standard:Rules={level:medium,boons:true,finish:true,front:true,base:true,teams:false}
 export type Rule='boons'|'finish'|'front'|'base'|'teams'
 
-// Bugs, zombies and lava have no score to follow.
-export const foes=(mode:string)=>mode==='survival' || mode==='siege' || mode==='lava'
+// Bugs and zombies have no score to follow.
+export const foes=(mode:string)=>mode==='survival' || mode==='siege'
 export const matches=(mode:string)=>!foes(mode) && mode!=='royale'
 const where={finish:['deathmatch','race','tron','tanks','hill'],front:['rally','party'],
   base:['deathmatch','gunGame','flag','tanks','hill'],teams:['deathmatch','tanks','hill','race','paint']}

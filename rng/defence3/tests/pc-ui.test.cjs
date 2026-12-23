@@ -1,7 +1,7 @@
 "use strict";
 // The desktop's keys, minimap and popups in a real match in Edge (tests/edge-cdp.cjs; skipped without Edge): Esc closes
 // the main menu's popups and one layer at a time in a match, a slider clicked last keeps no key from the game, the
-// browser's own shortcuts order nothing, the minimap is dragged, what is marked hidden is hidden, no text is cut.
+// keys are the game's with Ctrl held too, the minimap is dragged, what is marked hidden is hidden, no text is cut.
 // Run: node tests/pc-ui.test.cjs
 const assert = require('assert'), http = require('http'), fs = require('fs'), path = require('path');
 const { launch } = require('./edge-cdp.cjs');
@@ -35,7 +35,7 @@ const server = http.createServer((q, r) => {
         await b.ev("(() => { window.__o = []; const q = queueAction; queueAction = a => { __o.push(a.action); return q(a); }; boxSelectionApply(units.filter(u => u.owner === localPlayerId && !u.dead), [], null, 0, false); })()");
         const orders = () => J('__o.splice(0)');
         assert.ok(await J('selectedUnits.length') > 0);
-        await key('c', 'KeyC', 2); assert.deepEqual(await orders(), [], 'Ctrl+C orders nothing');
+        await key('c', 'KeyC', 2); assert.deepEqual(await orders(), ['hold'], 'the keys are the game\'s with Ctrl held too');
         await key('c', 'KeyC'); assert.deepEqual(await orders(), ['hold']);
         await key('x', 'KeyX'); assert.deepEqual(await orders(), ['stop']);
         await key('z', 'KeyZ'); await key('Escape', 'Escape');

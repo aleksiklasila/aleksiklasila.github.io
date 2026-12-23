@@ -5,6 +5,7 @@ import {project,type Frame} from './alignment.ts'
 import {Preview,Steady} from './steady.ts'
 import type {Racer} from './arena.ts'
 import {Nav} from './nav.ts'
+import {Spring} from './spring.ts'
 import {spawn,surface} from './round.ts'
 import {terrain} from './terrain.ts'
 import type {World} from './ground.ts'
@@ -24,13 +25,16 @@ const pools=[7,7,2,6]
 const bar=8
 const ray=new T.Ray(),a=new T.Vector3(),b=new T.Vector3()
 type Shell={o:T.Object3D,mortar:boolean,to:number,from:T.Vector3,at:T.Vector3,start:number,time:number,damage:number}
-type Bug={hp:number,full:number,slow:number,rammed:number,dig:number,heading:number,lift:number}
-export type Offer={kind:'build'|'upgrade'|'repair'|'full'|'blocked',cost:number,at:T.Vector3,tower?:Toy,why?:string}
+type Bug={hp:number,full:number,slow:number,rammed:number,dig:number,heading:number,lift:number,legs:Spring}
+// A tower past the top level is overcharged for so many seconds.
+const hot=3,charged=15
+export type Offer={kind:'build'|'upgrade'|'charge'|'repair'|'full'|'blocked',cost:number,at:T.Vector3,tower?:Toy,why?:string}
 
 // The room is the map. Bugs walk the shortest way over the scanned floor to
 // the crystal and go around furniture. Towers can stand on anything, see
 // farther from higher up, and need a clear line of sight. Move a real box
 // into the way, and the bugs look for another one once the scan has it.
+const cheapest=Math.min(...towerKinds.map(t=>t.cost))
 export class Siege {
   core=crystal()
   portals=[portal(),portal()]
@@ -49,7 +53,7 @@ export class Siege {
   won=false
   kills=0
   left=0
-  private bugs:Bug[]=this.creeps.map(()=>({hp:0,full:1,slow:0,rammed:0,dig:0,heading:0,lift:0}))
+  private bugs:Bug[]=this.creeps.map(()=>({hp:0,full:1,slow:0,rammed:0,dig:0,heading:0,lift:0,legs:new Spring()}))
   private kind=pools.flatMap((n,k)=>Array.from({length:n},()=>k))
   private bars:T.Mesh[]
   private queue:number[]=[]
@@ -98,19 +102,31 @@ export class Siege {
     this.won=false
     this.queue=[]
     this.paths=[]
+    this.known=[]
     this.reload.clear()
+    this.cools.clear()
     this.marks.clear()
     this.notice=''
     for(const o of this.pieces)o.visible=false
     this.hide()
   }
-  // After a restart everything stands somewhere else. Pay the towers back.
-  resume(){
+  // After a restart everything stands somewhere else. Pay the towers back,
+  // unless they could stay.
+  resume(stays=false){
     const lost=Math.max(0,this.wave-1)*30
-    this.money=Math.min(999,this.money+60+lost)
+    if(!stays)this.money=Math.min(999,this.money+60+lost)
     this.wave=Math.max(0,this.wave-Number(!this.nextAt))
     this.nextAt=0
   }
+  // Everything stands where it was for the host before. The ways in open again
+  // once the bugs know their way around, where they can.
+  stand(){
+    this.core.userData.variant=this.lives
+    this.nav.begin(this.core.position)
+    this.known=this.portals.filter(o=>o.visible)
+    for(const o of this.known)o.visible=false
+  }
+  private known:T.Object3D[]=[]
   get placed(){return this.core.visible}
   get over(){return this.lives<=0}
   get running(){return this.placed && !this.nextAt && this.wave>0}
@@ -118,7 +134,17 @@ export class Siege {
     for(const o of this.towers.flat())if(o.visible)out.push({x:o.position.x,y:o.position.y,z:o.position.z,yaw:0,...plinth})
     return out
   }
-  cycle(id:number){this.pick[id]=(this.pick[id]+1)%towerKinds.length}
+  // On to the next kind there are some left of.
+  // Until when an overcharged tower fires twice as fast.
+  private cools=new Map<Toy,number>()
+  private now=0
+  cycle(id:number){
+    for(let n=1;n<=towerKinds.length;n++){
+      const k=(this.pick[id]+n)%towerKinds.length
+      if(this.towers[k].some(o=>!o.visible)){this.pick[id]=k;return}
+    }
+    this.pick[id]=(this.pick[id]+1)%towerKinds.length
+  }
   // Range grows with the height above the crystal, up to double on a shelf.
   range(kind:number,level:number,y:number){
     return towerKinds[kind].range*(1+.12*level)*(1+Math.max(0,Math.min(1,(y-this.core.position.y-.06)*1.1)))
@@ -131,13 +157,14 @@ export class Siege {
     const near=this.towers.flat().filter(o=>o.visible).sort((p,q)=>p.position.distanceToSquared(aim)-q.position.distanceToSquared(aim))[0]
     if(near && Math.hypot(near.position.x-aim.x,near.position.z-aim.z)<.13 && Math.abs(aim.y-near.position.y)<.3){
       const level=near.userData.variant,kind=this.towers.findIndex(t=>t.includes(near))
-      if(level>=2)return {kind:'full',cost:0,at:near.position,tower:near}
+      if(level===2)return {kind:'charge',cost:30+2*this.wave,at:near.position,tower:near}
+      if(level>2)return {kind:'full',cost:0,at:near.position,tower:near}
       return {kind:'upgrade',cost:Math.round(towerKinds[kind].cost*(level?1.6:1)),at:near.position,tower:near}
     }
     const kind=this.pick[id],{cost}=towerKinds[kind],c=this.core.position
     const no=(why:string,at=aim):Offer=>({kind:'blocked',cost,at,why})
     if(Math.hypot(aim.x-c.x,aim.z-c.z)<.24 && this.lives<health)return {kind:'repair',cost:20+5*this.wave,at:c}
-    if(this.towers[kind].every(o=>o.visible))return no('No '+towerKinds[kind].name+' left')
+    if(this.towers[kind].every(o=>o.visible))return no(this.towers.flat().some(o=>!o.visible)?'No '+towerKinds[kind].name+' left':'Aim at a tower to upgrade it')
     // Say what is wrong with the spot itself if there is none next to it.
     let why=''
     const others=this.towers.flat().filter(o=>o.visible)
@@ -165,11 +192,17 @@ export class Siege {
     if(this.money<o.cost){this.notice='Not enough bricks';return false}
     this.money-=o.cost
     if(o.kind==='repair'){this.lives=Math.min(health,this.lives+mending);return true}
-    if(o.tower){o.tower.userData.variant++;return true}
+    if(o.tower){
+      if(++o.tower.userData.variant===hot)this.cools.set(o.tower,this.now+charged)
+      return true
+    }
     const t=this.towers[this.pick[id]].find(t=>!t.visible)!
     t.position.copy(o.at)
     t.userData.variant=0
     t.visible=true
+    // The last one of its kind.
+    if(this.towers[this.pick[id]].every(t=>t.visible))for(const [i,k] of this.pick.entries())if(k===this.pick[id] && i!==id)this.cycle(i)
+    if(this.towers[this.pick[id]].every(t=>t.visible))this.cycle(id)
     return true
   }
   early(now:number){
@@ -218,13 +251,14 @@ export class Siege {
   tough=1
   private open(now:number){
     // Keep the ways in that still work, so towers next to them stay useful.
-    const spots=this.portals.filter(o=>o.visible && this.nav.distance(o.position.x,o.position.z)<Infinity).map(o=>o.position.clone())
+    const spots=this.portals.filter(o=>(o.visible || this.known.includes(o)) && this.nav.distance(o.position.x,o.position.z)<Infinity).map(o=>o.position.clone())
     while(spots.length<(this.wave>=3?2:1)){
       const p=this.nav.far(spots)
       if(!p)break
       spots.push(p)
     }
     if(!spots.length)return false
+    this.known=[]
     this.portals.forEach((o,i)=>{
       o.visible=!!spots[i]
       if(!spots[i])return
@@ -279,6 +313,8 @@ export class Siege {
       if(!this.nav.complete || !this.open(now))return 'Walk around · The bugs need a way in'
       this.length=this.trace()
     }
+    // A break is for building. Without the bricks for it the bugs may come.
+    if(this.nextAt && this.wave && this.money<cheapest)this.nextAt=Math.min(this.nextAt,now+3.5)
     if(this.nextAt && now>=this.nextAt)this.start(players.length-1)
     else if(this.running && !this.queue.length && !this.creeps.some(o=>o.visible)){
       if(this.wave>=waves)this.won=true
@@ -362,7 +398,7 @@ export class Siege {
       p.x+=Math.sin(bug.heading)*step;p.z+=Math.cos(bug.heading)*step
       // Flyers clear a table and come down to the crystal.
       const y=kind===3?c.y+Math.min(.62,flat*.7):a.y
-      p.y+=T.MathUtils.clamp(y-p.y,-.7*dt,.7*dt)
+      p.y=bug.legs.stand(p.y,y,.7,.7,dt)
       o.rotation.y=bug.heading
       // A pack spreads out instead of walking as one.
       for(let j=0;j<i;j++){
@@ -382,15 +418,21 @@ export class Siege {
     }
   }
   private shootAll(now:number,dt:number,map:World,cell:number){
+    this.now=now
     for(let kind=0;kind<towerKinds.length;kind++)for(const t of this.towers[kind]){
       if(!t.visible)continue
-      const spec=towerKinds[kind],level=t.userData.variant,range=this.range(kind,level,t.position.y),head=t.userData.head!
+      if(t.userData.variant===hot){
+        // Whoever takes over only knows that it is.
+        if(!this.cools.has(t))this.cools.set(t,now+charged/2)
+        if(now>=this.cools.get(t)!){t.userData.variant=2;this.cools.delete(t)}
+      }
+      const spec=towerKinds[kind],level=Math.min(2,t.userData.variant),haste=t.userData.variant===hot?.5:1,range=this.range(kind,level,t.position.y),head=t.userData.head!
       const power=spec.damage*1.7**level,p=t.position
       const inReach=(i:number)=>this.creeps[i].visible && Math.hypot(this.creeps[i].position.x-p.x,this.creeps[i].position.z-p.z)<range
       if(kind===2){
         head.rotation.y+=dt*1.5
         if(now<(this.reload.get(t)??0))continue
-        this.reload.set(t,now+spec.every)
+        this.reload.set(t,now+spec.every*haste)
         for(let i=0;i<this.creeps.length;i++)if(inReach(i)){this.bugs[i].slow=now+.8;this.hurt(i,power,now)}
         continue
       }
@@ -419,7 +461,7 @@ export class Siege {
       }
       const s=this.shells.find(s=>!s.o.visible && s.mortar===(kind===1))
       if(!s)continue
-      this.reload.set(t,now+spec.every*.9**level)
+      this.reload.set(t,now+spec.every*.9**level*haste)
       s.from.copy(a);s.at.copy(q)
       s.to=best
       s.start=now
@@ -452,7 +494,11 @@ export class Siege {
     gem.scale.setScalar(.7+.3*this.core.userData.variant/health)
     for(const o of this.portals)if(o.visible){o.children[2].rotation.z=-now*3;o.children[0].rotation.z=now*.8}
     for(const o of this.gold)if(o.visible){o.rotation.y=now*2.4;o.scale.setScalar(1+.1*Math.sin(now*7))}
-    for(const t of this.towers.flat())if(t.visible)t.userData.parts!.forEach((ring,i)=>{ring.visible=t.userData.variant>i})
+    for(const t of this.towers.flat())if(t.visible)t.userData.parts!.forEach((ring,i)=>{
+      ring.visible=t.userData.variant>i
+      const k=t.userData.variant===hot?1.16+.09*Math.sin(now*11+i*2):1
+      ring.scale.set(k,1,k)
+    })
     for(let i=0;i<this.creeps.length;i++){
       const o=this.creeps[i]
       if(!o.visible)continue
@@ -486,7 +532,7 @@ export class Siege {
     }
     if(o){
       const kind=o.tower?this.towers.findIndex(t=>t.includes(o.tower!)):this.pick[id],good=o.kind!=='full' && o.kind!=='blocked'
-      const r=this.range(kind,o.tower?o.tower.userData.variant+Number(o.kind==='upgrade'):0,o.at.y)
+      const r=this.range(kind,o.tower?Math.min(2,o.tower.userData.variant+Number(o.kind==='upgrade')):0,o.at.y)
       const g=this.ghost[kind],size=o.kind==='blocked'?.09:o.kind==='repair'?.2:r
       this.reach.visible=true
       this.preview.show(o.at,size,good && this.money>=o.cost,g,this.reach,o.kind==='full'?0xffd23f:undefined)
