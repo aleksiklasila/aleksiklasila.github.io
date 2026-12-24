@@ -3,9 +3,9 @@
 // The touch interface (phones, tablets), in one of two layouts (Settings > Touch layout):
 //
 // "Like on a PC" (body.mui-desk, the default): the desktop's own top bar, side panels and bottom bar, each at its place
-// around the game view, scaled to the screen (_muiFit, mobile_ui.css); upright, the side panels are beside each other
-// under the game view. A tab at a panel's edge folds it. Over the game view only what a finger has no key or mouse
-// button for: a row of buttons at its bottom (Box, Idle, the selection's orders, the build tools).
+// over a game view as large as the screen (_muiFit, mobile_ui.css): the map, the resources and the tiles always, the left
+// menu while a tile is open, the right panel while something is selected. A tab at a part's edge hides it, one more all
+// of them (_muiFold). Besides them only what a finger has no key or mouse button for: a row of buttons at its bottom (Box, Idle, the selection's orders, the build tools).
 //
 // "Full map" (body.mui-full): the game view fills the screen; the desktop's top bar, side panels and bottom bar are out
 // of the way, and everything played often sits at a fixed place under the thumbs:
@@ -210,8 +210,9 @@ function _muiApply(want = _muiWanted()) {
             _muiBorrow('build-selected-desc', E.detail);
             _muiBorrow('right-panel', E.info);
         }
-        _muiFoldShow();
         selectedBuildItem = null;
+        mui.foldSig = '';
+        _muiFoldShow();
         _muiRecentLoad();
         _muiTick();
     } else {
@@ -221,6 +222,7 @@ function _muiApply(want = _muiWanted()) {
         _muiTouchReset();
         document.body.classList.remove('mui-play');
         for (const k of Object.keys(MUI_FOLDS)) document.body.classList.remove('mui-fold-' + k);
+        document.body.classList.remove('mui-bar-long');
         if (typeof bottomBarRefreshNow === 'function') bottomBarRefreshNow();
     }
     window.dispatchEvent(new Event('resize'));
@@ -234,41 +236,69 @@ function setMobileUiLayout(layout) {
 
 // ---------------------------------------------------------------- like on a PC: the panels around the game view
 
-// The scale of the panels, from the screen (times the zoom slider's): on its side as on a 1200px wide PC screen, no
-// smaller than a phone's text can be read; upright, the two side panels take the whole width.
+// The game view is all of the screen under the top bar; over it, where a PC has them: the map over the resources and the
+// tiles at the bottom, always; the left menu while a tile is open, the right panel while something is selected.
+// Their scales, from the screen (times the zoom slider's). On its side the bar has the columns a PC's has, so that every
+// tile is where it is there and none is scrolled off.
+const MUI_BAR_COLS = 21;
 function _muiFit() {
     if (!mui.on || !mui.pc) return;
-    const w = window.innerWidth, h = window.innerHeight, S = document.body.style, up = h > w;
+    const row = document.getElementById('main-row'), w = row.clientWidth, h = window.innerHeight, S = document.body.style, up = h > window.innerWidth;
     const set = (k, v) => { v = String(Math.round(v * 1000) / 1000); if (S.getPropertyValue(k) !== v) S.setProperty(k, v); };
-    set('--mz', Math.max(0.4, (up ? Math.max(0.66, Math.min(1, w / 560)) : Math.max(0.64, Math.min(1, w / 1200, h / 540))) * uiZoom));
-    // (Its tiles are for fingers: larger than the panels'.)
-    set('--mbz', Math.max(0.6, (up ? Math.min(1.15, w / 400) : Math.max(0.92, Math.min(1.15, w / 1100))) * uiZoom));
+    const corner = up ? 0.8 : Math.max(0.58, Math.min(1, w / 1200, h / 480));
+    set('--mcz', corner);
+    set('--mz', Math.max(0.5, (up ? Math.min(1, w / 460) : Math.max(0.72, Math.min(1, w / 960))) * uiZoom));
+    set('--mbz', Math.max(0.6, up ? Math.min(1.15, w / 400) * uiZoom : Math.max(0.7, Math.min(1.15, (w - 220 * corner) / (MUI_BAR_COLS * 40 + 16))) * Math.min(1, uiZoom)));
     set('--mhz', up ? 0.74 : Math.max(0.6, Math.min(1, w / 1090)));
 }
-// Where the game view is: what is over it (#mui) keeps to it.
+// What of the game view is seen between the panels: what is over it (#mui) keeps to that.
 function _muiViewPlace() {
     if (!mui.on || !mui.els) return;
-    const S = mui.els.root.style;
-    if (!mui.pc) { mui.x = mui.y = 0; for (const k of ['--l', '--r', '--t', '--b']) S.removeProperty(k); return; }
-    const r = document.getElementById('game-area').getBoundingClientRect();
-    mui.x = r.left; mui.y = r.top;
-    S.setProperty('--l', r.left + 'px'); S.setProperty('--t', r.top + 'px');
-    S.setProperty('--r', window.innerWidth - r.right + 'px'); S.setProperty('--b', window.innerHeight - r.bottom + 'px');
+    const S = mui.els.root.style, B = document.body.style;
+    if (!mui.pc) { mui.x = mui.y = 0; mui.inset = null; for (const k of ['--l', '--r', '--t', '--b']) S.removeProperty(k); return; }
+    const rect = id => document.getElementById(id).getBoundingClientRect(), up = window.innerHeight > window.innerWidth;
+    const g = rect('game-area'), bar = rect('bottom-bar'), foot = rect('left-footer'), map = rect('minimap-wrap'), left = rect('build-bar'), right = rect('right-panel');
+    mui.x = g.left; mui.y = g.top;
+    const put = (E, k, v) => { v = Math.round(v * 10) / 10 + 'px'; if (E.getPropertyValue(k) !== v) E.setProperty(k, v); };
+    put(B, '--bar-h', bar.height);
+    const b = bar.height + (up ? foot.height : 0);
+    // (Upright the open panels hang from the top, over the row of buttons: that has the whole width.)
+    const l = up ? 0 : Math.max(0, left.right - g.left, map.right - g.left), r = up || !right.width ? 0 : g.right - right.left;
+    mui.inset = { l, r, b };
+    put(S, '--l', g.left + l); put(S, '--r', window.innerWidth - g.right + r); put(S, '--t', g.top); put(S, '--b', window.innerHeight - g.bottom + b);
+    put(S, '--gl', g.left); put(S, '--gr', window.innerWidth - g.right);
+    put(S, '--pl', left.width); put(S, '--pr', right.width);
+    const wrap = document.querySelector('.bb-things-wrap');
+    _muiMark(document.body, 'mui-bar-long', wrap.scrollHeight > wrap.clientHeight + 2);
 }
-const MUI_FOLDS = { left: 'Left panel', right: 'Right panel', bottom: 'Bottom bar' };
+const MUI_FOLDS = { left: 'Left menu', right: 'Right panel', bottom: 'Tiles, map and resources', all: 'Everything' };
 function _muiFoldShow() {
+    if (!mui.els) return;
+    // (Without a match yet: as when nothing is selected.)
+    const pc = mui.on && mui.pc, F = mui.fold, some = pc && !!(selectedUnits.length || selectedEntities.length || _muiSelectionKinds().length), menu = pc && !!(bb.menu || selectedBuildItem);
+    if (some !== mui.hadSel) { mui.hadSel = some; mui.peek = false; }
+    // (While a building is placed the selection's panel makes room; the tab still opens it.)
+    if (menu !== mui.hadMenu) { mui.hadMenu = menu; mui.peek = false; }
+    const auto = some && !selectedBuildItem;
+    const open = { left: menu && !F.left && !F.all, right: (auto ? !F.right : mui.peek) && !F.all, bottom: !F.bottom && !F.all, all: !F.all };
+    const sig = pc + ' ' + menu + JSON.stringify(open);
+    if (sig === mui.foldSig) return;
+    mui.foldSig = sig;
     for (const [k, name] of Object.entries(MUI_FOLDS)) {
-        const off = mui.pc && !!mui.fold[k], b = mui.els.btn['fold-' + k];
-        document.body.classList.toggle('mui-fold-' + k, off);
-        b.setAttribute('aria-label', (off ? 'Show: ' : 'Hide: ') + name);
-        b.setAttribute('aria-expanded', String(!off));
+        const b = mui.els.btn['fold-' + k];
+        document.body.classList.toggle('mui-fold-' + k, pc && !open[k]);
+        b.setAttribute('aria-label', (open[k] ? 'Hide: ' : 'Show: ') + name);
+        b.setAttribute('aria-expanded', String(!!open[k]));
     }
+    mui.els.btn['fold-left'].hidden = !menu;
+    _muiViewPlace();
 }
 function _muiFold(k) {
-    mui.fold[k] = !mui.fold[k];
+    const auto = !!mui.hadSel && !selectedBuildItem;
+    if (k === 'right' && !auto) mui.peek = !mui.peek;
+    else mui.fold[k] = !mui.fold[k];
     try { localStorage.setItem(MUI_FOLD_STORE, JSON.stringify(mui.fold)); } catch (_) { }
     _muiFoldShow();
-    _panelResized();
 }
 
 // ---------------------------------------------------------------- DOM
@@ -289,7 +319,7 @@ function _muiDom() {
         + `<div id="mui-map"><button type="button" id="mui-map-size" data-mui="map" aria-label="Minimap size">${_muiIcon('map')}</button></div>`
         + `<button type="button" id="mui-alert" data-mui="alert" aria-label="Under attack: go there" hidden>${_muiIcon('alert')}</button>`
         + '<div id="mui-groups"></div>'
-        + Object.keys(MUI_FOLDS).map(k => `<button type="button" class="mui-fold" data-mui="fold-${k}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>`).join('')
+        + Object.keys(MUI_FOLDS).map(k => `<button type="button" class="mui-fold" data-mui="fold-${k}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${k === 'all' ? 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5' : 'M15 5l-7 7 7 7'}"/></svg></button>`).join('')
         + '<svg id="mui-quad" hidden><polygon/></svg><div id="mui-rect" hidden><span></span></div><div id="mui-ring" hidden></div>'
         + '<div id="mui-bottom">'
         + '<div id="mui-sheet" hidden><div class="mui-head"></div>'
@@ -339,7 +369,7 @@ function _muiDom() {
         full: () => { const b = document.getElementById('btn-fullscreen'); if (b) b.click(); },
         addsel: () => { mui.add = !mui.add; if (mui.add) _muiToast('Taps, boxes and kinds add to the selection'); },
         stop: () => _muiUnitOrder('stop'), hold: () => _muiUnitOrder('hold'),
-        'fold-left': () => _muiFold('left'), 'fold-right': () => _muiFold('right'), 'fold-bottom': () => _muiFold('bottom'),
+        'fold-left': () => _muiFold('left'), 'fold-right': () => _muiFold('right'), 'fold-bottom': () => _muiFold('bottom'), 'fold-all': () => _muiFold('all'),
         done: () => { _muiPickBuild(null); if (mui.pc) closeBottomBarMenus(); }, paint: () => { mui.buildTool = 'paint'; }, undo: _muiUndo, alert: _muiGoToAlert, fill: () => { mui.buildTool = 'fill'; _muiToast('Drag a rectangle to fill it'); },
     };
     for (const b of root.querySelectorAll('[data-mui]')) {
@@ -1185,9 +1215,16 @@ function _muiGoToSelection() {
     for (let i = 0; i < list.length; i += step) { const e = list[i]; if (!e || e.dead) continue; const p = _muiXY(e); if (!Number.isFinite(p.x)) continue; x += p.x; y += p.y; n++; }
     if (n) _muiCenter(x / n, y / n);
 }
+// What is in the middle of the game view goes to the middle of what is seen between the panels.
+function mobileUiCenterShift() {
+    const v = mui.on && mui.inset;
+    if (!v) return;
+    camera.x -= (v.l - v.r) / 2 / camera.zoom; camera.y += v.b / 2 / camera.zoom;
+    clampCamera();
+}
 function _muiCenter(x, y) {
     _muiFling = null;
-    const r = document.getElementById('game-area').getBoundingClientRect(), at = screenToWorld(r.left + r.width / 2, r.top + r.height / 2);
+    const r = document.getElementById('game-area').getBoundingClientRect(), v = mui.inset || { l: 0, r: 0, b: 0 }, at = screenToWorld(r.left + (r.width + v.l - v.r) / 2, r.top + (r.height - v.b) / 2);
     camera.x += x - at.x; camera.y += y - at.y;
     clampCamera();
 }
@@ -1642,8 +1679,12 @@ function _muiTick() {
     if (!mui.on || !E) return;
     const play = !!(gameStarted && players[localPlayerId]);
     _muiMark(document.body, 'mui-play', play);
+    // (A match starts with its base in the middle of the screen: from there to the middle of what is seen of it.)
+    if (!play) mui.shifted = false;
+    else if (!mui.shifted && mui.inset && mui.inset.b > 0 && !matchInitializationBlocksInput()) { mui.shifted = true; mobileUiCenterShift(); }
     if (!play) { if (mui.sheet) _muiSheet(null); _muiSleep(); return; }
     if (!mui.tipDone && !matchInitializationBlocksInput()) _muiTip();
+    if (mui.pc) _muiFoldShow();
     const watch = !!(gameOver || localDefeated);
     _muiMark(E.root, 'watch', watch);
     const p = players[localPlayerId], rates = bb.rates, r = (v, res) => rates ? `<small style="color:${getDeltaRateColor(v, res)}">${_bbFmtRateShort(v)}</small>` : '';
@@ -1803,7 +1844,7 @@ function _muiListen() {
         for (const id of ['left-panel', 'right-panel', 'hud']) _muiSliders(document.getElementById(id), signal);
         _muiMinimapTouch(document.getElementById('minimap-wrap'), signal);
         mui.seen = new ResizeObserver(_muiViewPlace);
-        mui.seen.observe(document.getElementById('game-area'));
+        for (const id of ['game-area', 'bottom-bar', 'left-footer', 'minimap-wrap', 'build-bar', 'right-panel']) mui.seen.observe(document.getElementById(id));
         window.addEventListener('resize', _muiFit, { signal });
         document.getElementById('ui-zoom').addEventListener('input', _muiFit, { signal });
         _muiFit();
@@ -1840,4 +1881,4 @@ function _muiUnlisten() {
     mui.off = mui.compacted = null; mui.timer = 0; _muiFingers.clear();
 }
 
-Object.assign(globalThis, { mobileUiOn, mobileUiFullMap, mobileUiTileHeld, setMobileUiMode, mobileNotePlaced, mobileUiApply: () => _muiApply() });
+Object.assign(globalThis, { mobileUiOn, mobileUiFullMap, mobileUiCenterShift, mobileUiTileHeld, setMobileUiMode, mobileNotePlaced, mobileUiApply: () => _muiApply() });

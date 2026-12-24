@@ -113,26 +113,36 @@ async function phone() {
         const tap = async (p, ms = 0) => { await touch('touchStart', [p]); if (ms) await sleep(ms); await touch('touchEnd', []); await sleep(400); };
         const drag = async (p, q) => { await touch('touchStart', [p]); for (let i = 1; i <= 8; i++) await touch('touchMove', [[p[0] + (q[0] - p[0]) * i / 8, p[1] + (q[1] - p[1]) * i / 8]]); await touch('touchEnd', []); await sleep(400); };
         const press = async sel => tap(await at(sel));
-        const rects = () => J("Object.fromEntries(['hud', 'left-panel', 'right-panel', 'bottom-bar', 'game-area', 'minimapCanvas', 'left-footer'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return [id, { l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom) }]; }))");
+        const rects = () => J("Object.fromEntries(['hud', 'left-panel', 'right-panel', 'bottom-bar', 'game-area', 'minimapCanvas', 'left-footer', 'build-bar'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return [id, { l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom) }]; }))");
         const near = (a, b, what) => assert.ok(Math.abs(a - b) <= 3, `${what}: ${a} ${b}`);
 
-        // On its side: every panel where a PC has it, the whole screen used, nothing beside it.
+        // On its side: the view is all under the top bar; over it every part where a PC has it.
         let r = await rects(), g = r['game-area'];
-        near(r.hud.t, 0, 'top bar'); near(r['left-panel'].l, 0, 'left'); near(r['left-panel'].r, g.l, 'left to the view'); near(g.r, r['right-panel'].l, 'the view to the right');
-        near(r['right-panel'].r, 844, 'right'); near(r['bottom-bar'].t, g.b, 'the bar under the view'); near(r['bottom-bar'].b, 390, 'bottom'); near(r['bottom-bar'].l, g.l, 'the bar between the panels');
-        assert.ok(g.r - g.l > 844 * 0.5 && g.b - g.t > 390 * 0.6, 'the view is the largest: ' + JSON.stringify(g));
-        assert.ok(r.minimapCanvas.b <= r['left-footer'].t && r['left-footer'].b <= 391, 'the map over the resources, at the left bottom');
+        near(r.hud.t, 0, 'top bar'); near(g.l, 0, 'the view'); near(g.r, 844, 'the view'); near(g.t, r.hud.b, 'the view'); near(g.b, 390, 'the view');
+        near(r['left-footer'].l, 0, 'resources left'); near(r['left-footer'].b, 390, 'resources at the bottom'); near(r['left-footer'].t, r['bottom-bar'].t, 'as tall as the bar');
+        near(r['bottom-bar'].l, r['left-footer'].r, 'the bar beside them'); near(r['bottom-bar'].r, 844, 'to the edge'); near(r['bottom-bar'].b, 390, 'bottom');
+        assert.ok(r.minimapCanvas.b <= r['left-footer'].t, 'the map over the resources');
+        assert.ok(r['bottom-bar'].t - g.t > 390 * 0.5, 'more than half of it free over the bar: ' + JSON.stringify(r));
+        const shown = () => J("['build-bar', 'right-panel', 'bottom-bar', 'minimap-wrap', 'hud'].filter(id => document.getElementById(id).offsetWidth)");
+        assert.deepEqual(await shown(), ['bottom-bar', 'minimap-wrap', 'hud'], 'nothing selected or open: no side panels');
+        // The tiles: a PC's columns, every one seen and at the cell a PC of that width has it.
+        assert.equal(await J('bb.cols'), 21, 'columns');
+        assert.deepEqual(await J("(() => { const w = document.querySelector('.bb-things-wrap').getBoundingClientRect(); return [...document.querySelectorAll('.bb-thing')].filter(e => { const r = e.getBoundingClientRect(); return r.top < w.top || r.bottom > w.bottom + 1 || r.width < 28; }).map(e => e.dataset.id); })()"), [], 'every tile seen');
+        const base = await J("(() => { const s = collectorSpawners.find(s => s.owner === localPlayerId); return (s.y - camera.y) * camera.zoom; })()");
+        assert.ok(base > 0 && base < r['bottom-bar'].t - g.t, 'the base is seen at the start: ' + base);
         assert.deepEqual(await J("[...document.querySelectorAll('#hud button')].filter(e => e.offsetWidth && e.getBoundingClientRect().right > innerWidth).map(e => e.id)"), [], 'the top bar fits');
-        const inside = async () => { await b.ev("(() => { boxSelectionApply(units.filter(u => u.owner === localPlayerId && !u.dead), [], null, 0, false); updateInfoPanel(); _muiTick(); })()"); await sleep(500); const v = (await rects())['game-area'];
+        const inside = async () => { await b.ev("(() => { boxSelectionApply(units.filter(u => u.owner === localPlayerId && !u.dead), [], null, 0, false); updateInfoPanel(); _muiTick(); })()"); await sleep(500); const v = await J("(() => { const s = mui.els.root.style, n = k => parseFloat(s.getPropertyValue(k)); return { l: n('--l'), r: innerWidth - n('--r'), b: innerHeight - n('--b') }; })()");
             assert.deepEqual(await J(`[...document.querySelectorAll('#mui .mui-btn')].filter(e => e.offsetWidth).filter(e => { const r = e.getBoundingClientRect(); return r.left < ${v.l - 1} || r.right > ${v.r + 1} || r.bottom > ${v.b + 1} || r.width < 28; }).map(e => e.dataset.mui)`), [], 'the touch buttons keep to the view'); };
-        await inside(); await press('[data-mui="clear"]');
+        await inside(); near((await rects())['right-panel'].r, 844, 'selected: its panel at the right'); assert.ok((await shown()).includes('right-panel'));
+        await press('[data-mui="clear"]'); assert.ok(!(await shown()).includes('right-panel'), 'cleared: gone');
 
         // Tiles.
         const seen = async id => { await b.ev(`document.querySelector('.bb-thing[data-id="${id}"]').scrollIntoView({ block: 'nearest' })`); await sleep(150); return `.bb-thing[data-id="${id}"]`; };
         await press(await seen('building:pistol'));
         assert.deepEqual(await J('[bb.menu && bb.menu.id, selectedBuildItem]'), ['building:pistol', 'pistol'], 'a tap: its menu and its building');
+        assert.ok((await shown()).includes('build-bar')); near((await rects())['build-bar'].l, 0, 'its menu at the left');
         await b.ev("(() => { window.__orders = []; const q = queueAction; queueAction = a => { __orders.push(a.action === 'place' ? a.gx + ',' + a.gy : a.action); return q(a); }; _muiFling = null; camera.zoom = 1; const s = collectorSpawners.find(s => s.owner === localPlayerId); _muiCenter(s.x, s.y); })()"); await sleep(200);
-        const spot = await J(`(() => { for (let gy = 0; gy < GRID_H; gy++) for (let gx = 0; gx < GRID_W; gx++) { const X = (gx * TILE + 16 - camera.x) * camera.zoom, Y = (gy * TILE + 16 - camera.y) * camera.zoom; if (X > 40 && X < ${g.r - g.l - 40} && Y > 50 && Y < ${g.b - g.t - 80} && canBuildAt(gx, gy, localPlayerId, 'pistol')) return [${g.l} + X, ${g.t} + Y, gx + ',' + gy]; } return null; })()`);
+        const spot = await J(`(() => { for (let gy = 0; gy < GRID_H; gy++) for (let gx = 0; gx < GRID_W; gx++) { const X = (gx * TILE + 16 - camera.x) * camera.zoom, Y = (gy * TILE + 16 - camera.y) * camera.zoom; if (X > 260 && X < 780 && Y > 50 && Y < ${r['bottom-bar'].t - g.t - 80} && canBuildAt(gx, gy, localPlayerId, 'pistol')) return [${g.l} + X, ${g.t} + Y, gx + ',' + gy]; } return null; })()`);
         assert.ok(spot, 'a free tile in view');
         await tap(spot.slice(0, 2));
         assert.deepEqual(await J('__orders.splice(0)'), [spot[2]], 'placed under the finger');
@@ -140,32 +150,35 @@ async function phone() {
         await tap(await at(await seen('unit:king')), 600);
         assert.deepEqual(await J('[selectedUnits.map(u => u.unitType), bb.menu]'), [['king'], null], 'held: all of it selected');
 
-        // An edge dragged, asked about; a panel folded.
-        await b.ev("localStorage.removeItem('defence3.layoutChanges')");
-        const w0 = await J(width('left')), e = await at('.panel-resizer-left');
-        await drag(e, [e[0] + 40, e[1]]);
-        assert.ok(await J(asks) && await J(width('left')) > w0 + 20, 'an edge dragged by a finger: asked about');
-        await press('#layout-ask [data-la="no"]'); assert.equal(await J(width('left')), w0, 'Decline');
-        const wide = g.r - g.l;
-        await press('[data-mui="fold-left"]'); await press('[data-mui="fold-right"]');
-        r = await rects(); near(r['game-area'].l, 0, 'folded: the view to the edge'); near(r['game-area'].r, 844, 'folded, right'); assert.ok(r['game-area'].r - r['game-area'].l > wide);
-        await at('#mui-top');
-        await press('[data-mui="fold-left"]'); await press('[data-mui="fold-right"]');
-        near((await rects())['game-area'].l, g.l, 'and back');
+        // A tile dragged, asked about.
+        await b.ev("localStorage.removeItem('defence3.layoutChanges')"); await sleep(400);
+        const cell = "bb.cell.get('building:pistol')", c0 = await J(cell), e = await at('.bb-thing[data-id="building:pistol"]'), free = await at('.bb-cell-free');
+        await drag(e, free);
+        assert.ok(await J(asks) && await J(cell) !== c0, 'a tile dragged by a finger: asked about');
+        await press('#layout-ask [data-la="no"]'); assert.equal(await J(cell), c0, 'Decline');
+        // Each part hidden and back; everything.
+        await b.ev("(() => { boxSelectionApply(units.filter(u => u.owner === localPlayerId && !u.dead), [], null, 0, false); updateInfoPanel(); _muiTick(); })()"); await sleep(300);
+        await press('[data-mui="fold-right"]'); assert.ok(!(await shown()).includes('right-panel'), 'the right panel hidden');
+        await press('[data-mui="fold-bottom"]'); assert.deepEqual(await shown(), ['hud'], 'the tiles, the map and the resources hidden'); await at('#mui-top');
+        await press('[data-mui="fold-bottom"]'); await press('[data-mui="fold-right"]');
+        assert.deepEqual(await shown(), ['right-panel', 'bottom-bar', 'minimap-wrap', 'hud'], 'and back');
+        await press('[data-mui="fold-all"]'); assert.deepEqual(await shown(), [], 'everything hidden'); r = await rects(); assert.deepEqual(r['game-area'], { l: 0, t: 0, r: 844, b: 390 });
+        await press('[data-mui="fold-all"]'); assert.deepEqual(await shown(), ['right-panel', 'bottom-bar', 'minimap-wrap', 'hud'], 'and back');
+        // A smaller phone: its buttons fit too.
+        await b.send('Emulation.setDeviceMetricsOverride', { width: 667, height: 375, deviceScaleFactor: 1, mobile: true }); await sleep(800); await inside();
 
-        // Upright: left and right under the view, the bar at the bottom.
+        // Upright: the tiles the whole width at the bottom, the resources and the map over them.
         await b.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }); await sleep(800);
         r = await rects(); g = r['game-area'];
-        near(g.l, 0, 'upright: the view'); near(g.r, 390, 'upright: the view'); near(r['left-panel'].t, g.b, 'left under it'); near(r['right-panel'].t, g.b, 'right under it');
-        near(r['left-panel'].r, r['right-panel'].l, 'beside each other'); near(r['right-panel'].r, 390, 'to the edge'); near(r['bottom-bar'].b, 844, 'the bar at the bottom');
-        assert.ok(g.b - g.t > 844 * 0.35, 'the view is the largest'); await inside();
+        near(g.l, 0, 'upright: the view'); near(g.r, 390, 'upright: the view'); near(r['bottom-bar'].b, 844, 'the bar at the bottom'); near(r['bottom-bar'].l, 0, 'its width'); near(r['left-footer'].b, r['bottom-bar'].t, 'resources over it');
+        assert.ok(r['left-footer'].t - g.t > 844 * 0.35, 'room for the game'); await inside();
         await b.send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 1, mobile: true }); await sleep(800);
 
         // The full map, and back.
         await b.ev("setMobileUiLayout('full')"); await sleep(400);
         r = await rects(); assert.deepEqual(r['game-area'], { l: 0, t: 0, r: 844, b: 390 }, 'the full map');
         await b.ev("setMobileUiLayout('pc')"); await sleep(600);
-        near((await rects())['left-panel'].r, (await rects())['game-area'].l, 'like on a PC again');
+        near((await rects())['left-footer'].r, (await rects())['bottom-bar'].l, 'like on a PC again');
         assert.deepEqual(b.errors, [], 'no page errors');
         console.log('PASS: layout-ui, touch');
     } finally { await b.close(); }

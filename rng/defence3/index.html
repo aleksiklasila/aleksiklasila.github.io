@@ -754,7 +754,7 @@
                     </div>
                     <div class="settings-row" id="settings-row-touch-layout">
                         <label for="setting-touch-layout">Touch layout</label>
-                        <select id="setting-touch-layout" style="width:196px" title="Like on a PC: the panels at their places around the game. Full map: the game fills the screen, buttons and lists over it"><option value="pc">Like on a PC</option><option value="full">Full map</option></select>
+                        <select id="setting-touch-layout" style="width:196px" title="Like on a PC: the panels at their places over the game, each can be hidden. Full map: the game fills the screen, buttons and lists over it"><option value="pc">Like on a PC</option><option value="full">Full map</option></select>
                     </div>
                     <div class="settings-row" id="settings-row-layout">
                         <label for="setting-layout-changes">Layout changes</label>
@@ -1092,7 +1092,7 @@
     <script src="./src/audio_visual/side_visualizations.js?v=20261025-st1"></script>
     <script src="./src/audio_visual/effects3d.js?v=20261218-newgame"></script>
     <script src="./src/audio_visual/renderer.js?v=20261223-ai1"></script>
-    <script src="./src/audio_visual/audio.js?v=20261222-polish4"></script>
+    <script src="./src/audio_visual/audio.js?v=20261224-layout2"></script>
     <script src="./src/audio_visual/jukebox.js?v=20261213-music4"></script>
     <script src="./src/audio_visual/page_guards.js?v=20261222-polish4"></script>
     <script src="./src/audio_visual/hover_text.js?v=20261025-st1"></script>
@@ -1117,8 +1117,9 @@
             wanted() {
                 const q = new URLSearchParams(location.search).get('mobile');
                 if (q === '1' || q === '0') return q === '1';
-                // (A laptop with a touch screen has a mouse as its first pointer: the desktop's.)
-                return this.mode === 'auto' ? matchMedia('(pointer: coarse)').matches && matchMedia('(hover: none)').matches : this.mode === 'on';
+                // (A laptop with a touch screen has a mouse as its first pointer: the desktop's. Not asked: (hover: none),
+                // some phones say they can hover and got the desktop's page, cut off.)
+                return this.mode === 'auto' ? matchMedia('(pointer: coarse)').matches : this.mode === 'on';
             },
             set(mode) {
                 this.mode = mode === 'on' || mode === 'off' ? mode : 'auto';
@@ -1128,7 +1129,7 @@
                 if (this.loaded) { if (typeof mobileUiApply === 'function') mobileUiApply(); return; }
                 if (!this.wanted()) return;
                 this.loaded = true;
-                const v = '?v=20261224-layout', done = el => new Promise(r => { el.onload = el.onerror = r; document.head.appendChild(el); });
+                const v = '?v=20261224-layout2', done = el => new Promise(r => { el.onload = el.onerror = r; document.head.appendChild(el); });
                 const css = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: './style/mobile_ui.css' + v });
                 const js = Object.assign(document.createElement('script'), { src: './src/audio_visual/mobile_ui.js' + v });
                 const page = document.readyState === 'complete' ? null : new Promise(r => addEventListener('load', r, { once: true }));
