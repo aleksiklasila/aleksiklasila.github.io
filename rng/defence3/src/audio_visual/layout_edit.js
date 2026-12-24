@@ -22,10 +22,10 @@ function closeMatchWindows() {
     document.getElementById('btn-resign').title = 'Resign';
 }
 
-function _layoutPut(L) {
-    panelSizesSet(L.sizes);
-    bottomBarLayoutSet(L.bar);
-    researchLayoutSet(L.research);
+function _layoutDefault() {
+    panelSizesSet({});
+    bottomBarLayoutDefault();
+    researchLayoutSet({});
 }
 
 function setLayoutLocked(on) {
@@ -98,7 +98,7 @@ function initLayoutEdit() {
     const b = document.getElementById('btn-layout-lock'), def = document.getElementById('btn-layout-default');
     if (b) b.addEventListener('click', () => { b.blur(); setLayoutLocked(!layoutLocked); uiNotice(layoutLocked ? 'Layout locked.' : 'Layout unlocked: drag a panel\'s edge or a tile.'); });
     // (Pressed there on purpose: locked too.)
-    if (def) def.addEventListener('click', () => { _layoutPut({ sizes: {}, bar: {}, research: {} }); uiNotice('Default layout.'); });
+    if (def) def.addEventListener('click', () => { _layoutDefault(); uiNotice('Default layout.'); });
 }
 
 // ---------------------------------------------------------------- tiles in a grid

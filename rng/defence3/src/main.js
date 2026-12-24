@@ -3009,7 +3009,7 @@ function initInput() {
         let isNativeFullscreen = !!document.fullscreenElement;
         appFullscreen = false;
         document.body.classList.remove('app-fullscreen');
-        if (btnFs) btnFs.textContent = isNativeFullscreen ? '\uD83D\uDDD6 FS' : '\u26F6 FS';
+        if (btnFs) btnFs.innerHTML = (isNativeFullscreen ? '\uD83D\uDDD6' : '\u26F6') + '<span class="hud-l"> FS</span>';
         // Chromium: while fullscreen, Esc reaches the game (cancel build,
         // close popups) instead of leaving fullscreen; holding Esc still leaves.
         // Ctrl+W, T and N too: no closed tab for a W pressed with Ctrl held.
@@ -3017,7 +3017,7 @@ function initInput() {
         let canLockEsc = !!(keyboard && typeof keyboard.lock === 'function');
         if (btnFs) {
             btnFs.title = canLockEsc
-                ? 'Fullscreen. Esc works in game while fullscreen; hold Esc (or click FS) to leave. § also works as Esc. Ctrl+W, T and N stay in game too.'
+                ? 'Fullscreen. Esc works in game while fullscreen; hold Esc (or click this) to leave. § also works as Esc. Ctrl+W, T and N stay in game too.'
                 : 'Fullscreen. In this browser Esc always leaves fullscreen: use § instead of Esc, '
                     + 'or use browser fullscreen, where Esc stays in game: F11 (on laptops often Fn + F11), '
                     + 'or the ⤢ button in the browser menu (☰). Leave it the same way.';
@@ -3040,13 +3040,13 @@ function initInput() {
                 root.requestFullscreen().catch(() => {
                     appFullscreen = false;
                     document.body.classList.remove('app-fullscreen');
-                    btnFs.textContent = '\u26F6 FS';
+                    btnFs.innerHTML = '\u26F6<span class="hud-l"> FS</span>';
                     window.dispatchEvent(new Event('resize'));
                 });
             } else {
                 appFullscreen = false;
                 document.body.classList.remove('app-fullscreen');
-                btnFs.textContent = '\u26F6 FS';
+                btnFs.innerHTML = '\u26F6<span class="hud-l"> FS</span>';
                 window.dispatchEvent(new Event('resize'));
             }
         });
@@ -3104,6 +3104,8 @@ function initInput() {
         btnDefaultBuild.addEventListener('click', () => {
             defaultAutoBuildEnabled = !defaultAutoBuildEnabled;
             updateDefaultToggleButtons();
+            // (A finger sees no hover text.)
+            if (typeof mobileUiOn === 'function' && mobileUiOn()) uiNotice(btnDefaultBuild.title.split('.')[0]);
         });
     }
 
@@ -3112,6 +3114,8 @@ function initInput() {
         btnDefaultAutoUpgrade.addEventListener('click', () => {
             defaultAutoUpgradeEnabled = !defaultAutoUpgradeEnabled;
             updateDefaultToggleButtons();
+            // (A finger sees no hover text.)
+            if (typeof mobileUiOn === 'function' && mobileUiOn()) uiNotice(btnDefaultAutoUpgrade.title.split('.')[0]);
         });
     }
 
@@ -6236,10 +6240,10 @@ function initBrightnessControl() {
 let uiZoom = 1;
 const UI_ZOOM_STEPS = [0.5, 0.65, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5];
 let _uiZoomRaf = 0, _uiZoomShow = null;
-// (The top bar's own: no larger than its parts fit beside each other in the window: its right half is 545px, and beside
+// (The top bar's own: no larger than its parts fit beside each other in the window: its right half is 442px, and beside
 // it the clock's half and the zoom slider.)
 function _applyHudZoom() {
-    const z = String(Math.round(Math.max(0.5, Math.min(uiZoom, (window.innerWidth / 2 - 139) / 545)) * 1000) / 1000), s = document.documentElement.style;
+    const z = String(Math.round(Math.max(0.5, Math.min(uiZoom, (window.innerWidth / 2 - 139) / 442)) * 1000) / 1000), s = document.documentElement.style;
     if (s.getPropertyValue('--hud-zoom') !== z) s.setProperty('--hud-zoom', z);
 }
 function _applyUiZoom() {

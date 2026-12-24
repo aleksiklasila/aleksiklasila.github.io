@@ -127,17 +127,22 @@ function _bbDefaultIds() {
 // cell is in the grid and free, else at the free cell nearest to it (the things that wanted higher rows first), so
 // they fill the room and stay about where the player put them. (bb.fitCols / fitRows: from a ResizeObserver on the
 // bar, no layout reads here.)
+// (A touch screen's bar has fewer columns: the default order row by row there, and its own saved places, upright and on
+// its side: a tile moved in one leaves the others as they are.)
 const BB_LAYOUT_STORE = 'defence3.bottomBarLayout';
+const _bbStore = () => BB_LAYOUT_STORE + (bb.touch || '');
 const BB_CELL_W = 38, BB_CELL_H = 36, BB_GAP = 2, BB_DEFAULT_ROWS = 3;
 function _bbLoadSaved() {
     let saved = {};
-    try { const v = JSON.parse(localStorage.getItem(BB_LAYOUT_STORE) || '{}'); if (v && typeof v === 'object' && !Array.isArray(v)) saved = v; } catch (_) { }
+    try { const v = JSON.parse(localStorage.getItem(_bbStore()) || '{}'); if (v && typeof v === 'object' && !Array.isArray(v)) saved = v; } catch (_) { }
     bb.saved = saved;
 }
 function _bbLayout() {
+    const touch = typeof mobileUiPanels === 'function' && mobileUiPanels() ? (mobileUiUpright() ? 'Upright' : 'Touch') : '';
+    if (touch !== (bb.touch || '')) { bb.touch = touch; _bbLoadSaved(); }
     const ids = _bbDefaultIds();
     for (const id of bb.things.keys()) if (!ids.includes(id)) ids.push(id);
-    const n = ids.length, C = Math.max(1, bb.fitCols || 19), saved = bb.saved || {}, D = Math.ceil(n / BB_DEFAULT_ROWS);
+    const n = ids.length, C = Math.max(1, bb.fitCols || 19), saved = bb.saved || {}, D = touch ? C : Math.ceil(n / BB_DEFAULT_ROWS);
     const want = ids.map((id, k) => gridCellSaved(saved[id]) ? saved[id] : [k % D, Math.floor(k / D)]);
     // (Rows the things may take: those that fit the sized bar, else those of the cells wanted that are in the grid; as
     // many as the things need at least. No more: at a narrow window those without a cell made row upon row of a few.)
@@ -162,9 +167,14 @@ function _bbLayoutSave(moved) {
 }
 function bottomBarLayoutSet(saved) {
     bb.saved = saved;
-    try { localStorage.setItem(BB_LAYOUT_STORE, JSON.stringify(saved)); } catch (_) { }
+    try { localStorage.setItem(_bbStore(), JSON.stringify(saved)); } catch (_) { }
     _bbLayout();
     _bbForceRerender();
+}
+// Every tile at its default place, on every kind of screen.
+function bottomBarLayoutDefault() {
+    try { for (const t of ['', 'Touch', 'Upright']) localStorage.removeItem(BB_LAYOUT_STORE + t); } catch (_) { }
+    bottomBarLayoutSet({});
 }
 // A thing outside the defaults (not expected): laid out again with it.
 function _bbSyncOrder(map) {
@@ -723,6 +733,21 @@ function _bbUpdateDrag() {
         if (press.markCell !== cell) { press.mark.style.gridArea = _bbCellArea(cell).slice(10); press.markCell = cell; }
     } else if (press.mark) { press.mark.remove(); press.mark = null; press.markCell = -1; }
     press.dropCell = cell;
+    _bbDragScroll(press);
+}
+// A tile held at the top or bottom edge of a bar with more rows than it shows: the rows go on under it.
+function _bbDragScroll(press) {
+    const wrap = bb.els.things.parentElement, r = wrap.getBoundingClientRect(), up = press.y < r.top + 12, down = press.y > r.bottom - 12;
+    if (press.scroll || !(up || down) || press.y < r.top - 24) return;
+    press.scroll = setTimeout(() => {
+        press.scroll = 0;
+        if (bb.press !== press) return;
+        const was = wrap.scrollTop;
+        wrap.scrollTop += up ? -8 : 8;
+        if (wrap.scrollTop === was) return;
+        press.gridRect = bb.els.things.getBoundingClientRect();
+        _bbUpdateDrag();
+    }, 30);
 }
 
 function _bbEndPress() {
