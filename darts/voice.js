@@ -1,206 +1,361 @@
-// Say the round out loud: "1 plus 2", "20 5 ja 1", "triple 20, 5, 1", "satakahdeksankymmentä".
-// The browser's own speech recognition writes it down, the rest here turns the words into a score.
+// Say the round the way you would say it to a friend, in English or Finnish: "kakskyt, vitonen ja ykkönen",
+// "two triple twenties and a miss", "satanelkyt", "no wait, the second was a double six", "undo that".
+// Speech becomes text with a neural network on the device itself (speech/), or with the browser's own
+// recognition until that has been downloaded. speech-intent.js finds out what the text means for the game.
 const Voice = (() => {
-    // --- WORDS TO NUMBERS (English and Finnish are always both understood) ---
-    const WORDS = {
-        zero: 0, nil: 0, nothing: 0, miss: 0, missed: 0, nolla: 0, ohi: 0, huti: 0, hudit: 0,
-        one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
-        eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
-        twenty: 20, thirty: 30, forty: 40, fourty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100, ton: 100,
-        kymmenen: 10, kymppi: 10, kymppiä: 10, sata: 100, satanen: 100,
-        ykkönen: 1, kakkonen: 2, kolmonen: 3, nelonen: 4, vitonen: 5, viitonen: 5, kutonen: 6, kuutonen: 6, seiska: 7, kasi: 8, ysi: 9
-    };
-    const HOMOPHONES = { won: 1, to: 2, too: 2, tree: 3, free: 3, for: 4, fore: 4, sex: 6, ate: 8 };
-    const UNITS = {
-        yksi: 1, yks: 1, yhden: 1, kaksi: 2, kaks: 2, kolme: 3, kol: 3, neljä: 4, nelj: 4, nel: 4, viisi: 5, viis: 5, kuusi: 6, kuus: 6,
-        seitsemän: 7, seittemän: 7, seitsemä: 7, seit: 7, kahdeksan: 8, kaheksan: 8, kaheksa: 8, yhdeksän: 9, yheksän: 9, yheksä: 9
-    };
-    const U = Object.keys(UNITS).sort((a, b) => b.length - a.length).join('|');
-    const FINNISH = new RegExp(`^(sata)?(?:(${U})(?:kymmentä|kymment|kymppiä|kytä|kyt))?(?:(${U})(toista|toist)?|(kymmenen|kymppi))?$`);
-    const TRIPLE = /^(triple|treble|tripla|triplat|kolminkertainen|kolmois)/, DOUBLE = /^(double|tupla|tuplat|kaksinkertainen|kaksois)/;
-    const TIMES = /^(times|x|×|\*|kertaa)$/, TOTAL = /^(total|equals|makes|=|yhteensä)$/, BUST = /^(bust|busted|bustasi|bustaa)$/;
-
-    function numberOf(w) {
-        if(/^\d+$/.test(w)) return Number(w);
-        if(w in WORDS) return WORDS[w];
-        const m = w && w.match(FINNISH);
-        if(!m) return null;
-        return (m[1] ? 100 : 0) + (m[2] ? UNITS[m[2]] * 10 : 0) + (m[3] ? UNITS[m[3]] + (m[4] ? 10 : 0) : 0) + (m[5] ? 10 : 0);
-    }
-
-    const isField = (n) => (n >= 0 && n <= 20) || n === 25 || n === 50;
-
-    // "2015" and "123" are often several numbers run together: every way to cut them into fields.
-    function splits(digits, max = 3) {
-        if(!digits) return [[]];
-        if(max === 0) return [];
-        const out = [];
-        for(const len of [1, 2]) {
-            const part = digits.slice(0, len), n = Number(part);
-            if(part.length < len || part[0] === '0' || !isField(n)) continue;
-            splits(digits.slice(len), max - 1).forEach(rest => out.push([n, ...rest]));
-        }
-        return out;
-    }
-
-    // One transcript to a list of {val, mult, exact}: exact when the ring was said too.
-    function readTerms(text) {
-        const words = text.toLowerCase().normalize('NFC').replace(/bull'?s[ -]?eye/g, 'bullseye').replace(/häränsilmä/g, 'bullseye')
-            .replace(/([a-zäö])(\d)/g, '$1 $2').replace(/(\d)([a-zäö])/g, '$1 $2').match(/\d+|[a-zäö]+|[×*=]/g) || [];
-        let terms = [], mult = 0, bust = false;
-        const plain = words.some(w => numberOf(w) !== null);
-        for(let i = 0; i < words.length; i++) {
-            let w = words[i];
-            if(BUST.test(w)) { bust = true; continue; }
-            if(TOTAL.test(w)) { if(words.slice(i + 1).some(x => numberOf(x) !== null)) terms = []; mult = 0; continue; }
-            if(w === 't' || w === 'd') { mult = w === 't' ? 3 : 2; continue; }
-            if(TRIPLE.test(w) || DOUBLE.test(w)) {
-                mult = TRIPLE.test(w) ? 3 : 2;
-                w = w.replace(TRIPLE, '').replace(DOUBLE, '');
-                if(numberOf(w) === null && !/^bull/.test(w)) continue;
-            }
-            if(/^(outer|single|ulompi|ulko)$/.test(w) && /^bull/.test(words[i + 1] || '')) { terms.push({ val: 25, mult: 1, exact: true }); i++; mult = 0; continue; }
-            if(/^(bull|bulls|bullseye|bulli|napa)$/.test(w)) { terms.push({ val: 50, mult: 1, exact: true }); mult = 0; continue; }
-            let n = numberOf(w);
-            if(n === null && plain && w in HOMOPHONES) n = HOMOPHONES[w];
-            if(n === null) continue;
-            if(n === 1 && /^(hundred|sata)$/.test(words[i + 1] || '')) continue; // "one hundred"
-            if((n === 2 || n === 3) && TIMES.test(words[i + 1] || '') && numberOf(words[i + 2] || '') !== null) { mult = n; i++; continue; }
-            if(mult === 2 && n === 25) terms.push({ val: 50, mult: 1, exact: true });
-            else if(mult && n >= 1 && n <= 20) terms.push({ val: n, mult, exact: true });
-            else terms.push({ val: n, mult: 1, exact: false, digits: /^\d+$/.test(w) ? w : '' });
-            mult = 0;
-        }
-        return { terms, bust };
-    }
-
-    // All sensible readings of what was said, the likeliest first: {label, total} or {label, darts}.
-    function parse(transcripts, sums) {
-        const out = [];
-        const add = (o) => { if(!out.some(p => p.label === o.label || (o.total !== undefined && p.total === o.total))) out.push(o); };
-        const possible = (n) => n <= 180 && !IMPOSSIBLE_TOTALS.includes(n);
-        const asDarts = (list) => add({
-            darts: list.map(t => ({ val: t.val, mult: t.mult })),
-            label: list.map(t => t.val ? dartLabel({ v: t.val, m: t.mult }) : 'Miss').join(' · ')
-        });
-        const asTotal = (nums) => {
-            const total = nums.reduce((a, b) => a + b, 0);
-            if(possible(total)) add({ total, label: nums.length > 1 ? `${nums.join('+')} = ${total}` : `${total}` });
-        };
-        transcripts.forEach(text => {
-            const { terms, bust } = readTerms(text);
-            if(bust && sums && gameMode === 'x01') { add({ total: BUST_TOTAL, label: 'Bust' }); return; }
-            if(!terms.length) return;
-            // Numbers no round or field can have were several numbers.
-            const list = terms.flatMap(t => {
-                if(t.exact || (sums ? t.val <= 180 : isField(t.val))) return [t];
-                const cut = splits(t.digits).sort((a, b) => a.length - b.length)[0];
-                return cut ? cut.map(val => ({ val, mult: 1 })) : [t];
-            });
-            const fields = list.length <= 3 && list.every(t => isField(t.val));
-            if(fields && (!sums || list.some(t => t.exact))) asDarts(list);
-            else if(sums) asTotal(list.map(t => t.val * t.mult));
-            if(sums && terms.length === 1 && !terms[0].exact && terms[0].digits.length > 1) {
-                splits(terms[0].digits).sort((a, b) => b.length - a.length).forEach(asTotal);
-            }
-        });
-        return out.slice(0, 4);
-    }
-
-    // --- LISTENING ---
+    const RATE = 16000, MB = 442, MAX = 15; // seconds
+    const APPLY = 0.6; // how sure the reading must be to go in by itself
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    let lang = 'en', rec = null, found = [], chosen = -1, status = '', step = '';
-    try { lang = localStorage.getItem('darts_pro_voice_lang') || (/^fi/i.test(navigator.language) ? 'fi' : 'en'); } catch(e) {}
-    const T = {
-        en: { listen: 'Listening… say the round', none: 'No score heard. Try “20, 5 and 1”.', blocked: 'Allow the microphone for this page.', net: 'Speech recognition needs a connection.', other: 'Speech recognition failed. Try again.', lang: 'This device cannot listen to this language.' },
-        fi: { listen: 'Kuuntelen… sano kierros', none: 'En kuullut pisteitä. Kokeile ”20, 5 ja 1”.', blocked: 'Salli mikrofoni tälle sivulle.', net: 'Puheentunnistus vaatii yhteyden.', other: 'Puheentunnistus ei onnistunut. Yritä uudelleen.', lang: 'Laite ei tunnista tätä kieltä.' }
-    };
+    const canRun = !!(window.Worker && window.caches && window.AudioWorkletNode && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+    const saved = (key) => { try { return localStorage.getItem(key); } catch(e) { return null; } };
 
-    function toggle() {
-        if(rec) { rec.stop(); return; }
-        if(!Recognition) { toast('This browser has no speech recognition. Chrome, Edge and Safari do.', 4000); return; }
-        if(!canThrow()) return;
-        start();
+    let lang = saved('darts_pro_voice_lang') || (/^fi/i.test(navigator.language) ? 'fi' : 'en');
+    let parts = null; // the darts behind a round that went in as a sum
+    let status = '', found = [], chosen = -1, step = '', before = null;
+    let session = null; // what is listening now: {stop, cancel, level}
+
+    const T = {
+        en: {
+            wait: 'One moment…', listen: 'Listening… say the round your own way', think: 'Working it out…', none: 'I could not find a score in that.', silent: 'Nothing heard.', which: 'Which one?',
+            blocked: 'Allow the microphone for this page.', net: 'Speech recognition needs a connection.', other: 'Speech recognition failed. Try again.', lang: 'This device cannot listen to this language.',
+            unsupported: 'This browser cannot listen. Try Chrome.', get: `Better listening (${MB} MB)`, loading: 'Downloading better listening', ready: 'Better listening is ready.', failed: 'The download failed. Try again on a good connection.',
+            undone: 'Undone', empty: 'Say or throw the round first.', typed: 'This round was given as one number. Say the whole round again.'
+        },
+        fi: {
+            wait: 'Hetki…', listen: 'Kuuntelen… sano kierros omin sanoin', think: 'Mietin…', none: 'En löytänyt tuosta pisteitä.', silent: 'En kuullut mitään.', which: 'Kumpi?',
+            blocked: 'Salli mikrofoni tälle sivulle.', net: 'Puheentunnistus vaatii yhteyden.', other: 'Puheentunnistus ei onnistunut. Yritä uudelleen.', lang: 'Laite ei tunnista tätä kieltä.',
+            unsupported: 'Tämä selain ei osaa kuunnella. Kokeile Chromea.', get: `Parempi kuuntelu (${MB} Mt)`, loading: 'Ladataan parempaa kuuntelua', ready: 'Parempi kuuntelu on valmis.', failed: 'Lataus ei onnistunut. Yritä uudelleen hyvällä yhteydellä.',
+            undone: 'Peruttu', empty: 'Sano tai heitä kierros ensin.', typed: 'Kierros annettiin yhtenä lukuna. Sano koko kierros uudelleen.'
+        }
+    };
+    const say = (key) => T[lang][key];
+    const now = () => `${currentGameId}:${gameRev}`;
+
+    // --- THE NETWORK ---
+    const Net = (() => {
+        let worker = null, state = saved('darts_pro_voice_net') ? 'saved' : 'none', share = 0, count = 0; // none, saved, loading, ready
+        const waiting = new Map();
+
+        function start() {
+            if(worker) return;
+            if(state === 'none' && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+            const known = state === 'saved';
+            state = 'loading';
+            worker = new Worker('speech/worker.js?v=2');
+            worker.onmessage = ({ data }) => {
+                if(data.is === 'progress') { share = data.share; if(!known) render(); }
+                else if(data.is === 'downloaded') store('darts_pro_voice_net', '1');
+                else if(data.is === 'ready') {
+                    state = 'ready';
+                    if(!known) { toast(say('ready'), 4000); render(); }
+                } else if(data.is === 'heard') { const w = waiting.get(data.id); waiting.delete(data.id); if(w) w.ok(data.texts); }
+                else if(data.is === 'failed') fail(data.error, known);
+            };
+            worker.onerror = (e) => { e.preventDefault(); fail(e.message, known); };
+            worker.postMessage({ do: 'load', fetch: !known });
+        }
+
+        function fail(error, known) {
+            console.warn('Speech network:', error);
+            const loaded = state === 'ready';
+            if(worker) worker.terminate();
+            worker = null;
+            const gone = error === 'gone';
+            if(gone) try { localStorage.removeItem('darts_pro_voice_net'); } catch(e) {}
+            state = !gone && (loaded || known) ? 'saved' : 'none';
+            if(!loaded && !gone) toast(say(known ? 'other' : 'failed'), 5000);
+            [...waiting.values()].forEach(w => w.fail(new Error(error)));
+            waiting.clear();
+            render();
+        }
+
+        function hear(audio, before) {
+            start();
+            return new Promise((ok, fail) => {
+                const id = ++count;
+                waiting.set(id, { ok, fail });
+                worker.postMessage({ do: 'hear', id, audio, before }, [audio.buffer]);
+            });
+        }
+
+        return { start, hear, get state() { return state; }, get share() { return share; }, usable: () => state === 'saved' || state === 'ready' || (state === 'loading' && !!saved('darts_pro_voice_net')) };
+    })();
+
+    // --- LISTENING WITH THE NETWORK ---
+    const TAP = URL.createObjectURL(new Blob([`registerProcessor('tap', class extends AudioWorkletProcessor {
+        constructor() { super(); this.buf = new Float32Array(1024); this.n = 0; }
+        process(inputs) {
+            const x = inputs[0][0];
+            if(x) for(let i = 0; i < x.length; i++) {
+                this.buf[this.n++] = x[i];
+                if(this.n === 1024) { this.port.postMessage(this.buf.slice()); this.n = 0; }
+            }
+            return true;
+        }
+    })`], { type: 'text/javascript' }));
+
+    // Tells speech from the noise of the room by loudness: {speech: any so far, from, to: samples, quiet: seconds since}
+    function speechMeter() {
+        const levels = [], m = { speech: false, from: 0, to: 0, quiet: 0, level: 0 };
+        let at = 0, peak = 0, loud = 0;
+        m.add = (chunk) => {
+            let sum = 0;
+            for(const v of chunk) sum += v * v;
+            const rms = Math.sqrt(sum / chunk.length), dt = chunk.length / RATE;
+            levels.push(rms);
+            if(levels.length > 60) levels.shift(); // about four seconds
+            const floor = Math.max(0.0008, Math.min(0.012, ...levels)) , start = Math.max(0.005, floor * 3);
+            peak = Math.max(peak * 0.995, rms);
+            const on = rms > (m.speech ? Math.max(start * 0.7, peak * 0.1) : start);
+            m.level = Math.min(1, rms * 8);
+            if(on) {
+                loud += dt;
+                if(!m.speech && loud < dt * 1.5) m.from = at;
+                if(loud > 0.12) m.speech = true;
+                m.to = at + chunk.length; m.quiet = 0;
+            } else { m.quiet += dt; if(!m.speech) loud = 0; }
+            at += chunk.length;
+        };
+        return m;
     }
 
-    function start() {
-        const r = rec = new Recognition();
+    let earlier = null; // the last round that was understood, up to four seconds of it
+    function listenWithNet() {
+        const me = session = { stop: () => finish(), cancel: () => { over = true; close(); }, level: 0 };
+        let stream = null, ctx = null, over = false, busy = false, total = 0, asked = { to: -1, at: -1 }, last = null, same = 0;
+        const chunks = [], meter = speechMeter();
+        setStatus(say('wait'));
+
+        const close = () => {
+            if(stream) stream.getTracks().forEach(t => t.stop());
+            if(ctx && ctx.state !== 'closed') ctx.close().catch(() => {});
+            stream = ctx = null;
+        };
+        const cut = () => { // from just before the first word to now
+            const from = Math.max(0, meter.from - RATE * 0.4), out = new Float32Array(Math.max(0, total - from));
+            let at = 0;
+            for(const c of chunks) {
+                if(at + c.length > from) out.set(at < from ? c.subarray(from - at) : c, Math.max(0, at - from));
+                at += c.length;
+            }
+            return out;
+        };
+        const ask = async () => {
+            busy = true;
+            asked = { to: meter.to, at: total };
+            const audio = cut();
+            try {
+                const texts = await Net.hear(audio, earlier);
+                if(session !== me) return;
+                const text = texts.length ? texts[0].text : '';
+                same = last && text && last[0] && last[0].text === text ? same + 1 : 0;
+                last = texts;
+                if(!over && text) setStatus(`“${text}”`);
+            } finally { busy = false; }
+        };
+        // A whole round has been said: no need to wait for more.
+        const enough = () => !!last && last.length > 0 && asked.to >= meter.to && SpeechIntent.count(last[0].text) >= 3;
+        async function finish() {
+            if(over || session !== me) return;
+            over = true;
+            close();
+            me.level = 0;
+            if(!meter.speech) { session = null; setStatus(say('silent')); return; }
+            if(!last || asked.to < meter.to) setStatus(say('think'));
+            try {
+                while(busy) await new Promise(ok => setTimeout(ok, 30));
+                if(session !== me) return;
+                if(!last || asked.to < meter.to) await ask(); // something was said after the last look
+                if(session !== me) return;
+                session = null;
+                if(heard(last || [])) earlier = cut().slice(0, Math.max(0, meter.to - meter.from) + RATE * 0.6).slice(-RATE * 4);
+            } catch(e) {
+                if(session !== me) return;
+                session = null;
+                setStatus(say('other'));
+            }
+        }
+
+        (async () => {
+            try {
+                Net.start();
+                stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: true } });
+                if(session !== me) { close(); return; }
+                ctx = new AudioContext({ sampleRate: RATE });
+                await ctx.audioWorklet.addModule(TAP);
+                if(session !== me) { close(); return; }
+                const tap = new AudioWorkletNode(ctx, 'tap', { numberOfOutputs: 0 });
+                tap.port.onmessage = ({ data }) => {
+                    if(over || session !== me) return;
+                    if(!chunks.length) { setStatus(say('listen')); if(navigator.vibrate) navigator.vibrate(25); }
+                    chunks.push(data); total += data.length;
+                    meter.add(data);
+                    me.level = meter.level;
+                    byId('btn-mic').style.setProperty('--level', meter.level.toFixed(2));
+                    const time = total / RATE;
+                    if(!meter.speech) { if(time > 8) finish(); return; }
+                    if(time > MAX || meter.quiet > (enough() ? 0.9 : 1.5)) { finish(); return; }
+                    // In a loud room there is no silence: done when the words stay the same.
+                    if(same >= 2 && meter.quiet < 0.35) { finish(); return; }
+                    if(busy || Net.state !== 'ready') return;
+                    if((meter.quiet > 0.35 && asked.to < meter.to) || total - Math.max(asked.at, meter.from) > RATE * 1.2 && asked.to < meter.to) ask().catch(() => {});
+                };
+                ctx.createMediaStreamSource(stream).connect(tap);
+                await ctx.resume();
+            } catch(e) {
+                close();
+                if(session !== me) return;
+                session = null;
+                setStatus(say(e.name === 'NotAllowedError' ? 'blocked' : 'other'));
+            }
+        })();
+    }
+
+    // --- LISTENING WITH THE BROWSER ---
+    function listenWithBrowser() {
+        const r = new Recognition();
+        const me = session = { stop: () => r.stop(), cancel: () => r.abort(), level: 0 };
+        let texts = null, error = '';
         r.lang = lang === 'fi' ? 'fi-FI' : 'en-US';
         r.interimResults = true;
         r.maxAlternatives = 5;
-        found = []; chosen = -1; status = T[lang].listen;
-        step = `${currentGameId}:${gameRev}`;
-        let done = false;
+        setStatus(say('listen'));
         r.onresult = (e) => {
-            if(rec !== r) return;
-            const last = e.results[e.results.length - 1];
-            status = `“${last[0].transcript.trim()}”`;
-            if(last.isFinal) { done = true; heard([...last].map(a => a.transcript)); }
-            render();
+            if(session !== me) return;
+            // Some phones never send a final result, or send the sentence in parts.
+            const parts = [...e.results], last = parts[parts.length - 1];
+            const head = parts.slice(0, -1).map(p => p[0].transcript.trim()).filter(t => !last[0].transcript.trim().startsWith(t)).join(' ');
+            texts = [...last].map((a, i) => ({ text: `${head} ${a.transcript}`.trim(), p: 0.5 ** i })).filter(t => t.text);
+            if(texts.length) setStatus(`“${texts[0].text}”`);
         };
-        r.onerror = (e) => {
-            if(rec !== r || e.error === 'aborted') return;
-            done = true;
-            status = T[lang][{ 'not-allowed': 'blocked', 'service-not-allowed': 'blocked', network: 'net', 'no-speech': 'none', 'language-not-supported': 'lang' }[e.error] || 'other'];
-        };
+        r.onerror = (e) => { error = { 'not-allowed': 'blocked', 'service-not-allowed': 'blocked', network: 'net', 'no-speech': 'silent', 'language-not-supported': 'lang' }[e.error] || 'other'; };
         r.onend = () => {
-            if(rec !== r) return;
-            rec = null;
-            if(!done) status = T[lang].none;
-            render();
+            if(session !== me) return;
+            session = null;
+            if(texts && texts.length) heard(texts);
+            else setStatus(say(error || 'silent'));
         };
-        try { r.start(); } catch(e) { rec = null; status = T[lang].other; }
-        render();
+        try { r.start(); } catch(e) { session = null; setStatus(say('other')); }
     }
 
-    function heard(transcripts) {
-        found = parse(transcripts, totalsFit());
-        if(found.length) choose(0);
-        else status += ` – ${T[lang].none}`;
+    // --- FROM WORDS TO THE GAME ---
+    const fieldName = (d) => d.val ? dartLabel({ v: d.val, m: d.mult }) : 'Miss';
+    function label(a) {
+        const list = (darts) => darts.map(fieldName).join(' · '), end = a.next ? ' ➜' : '';
+        if(a.do === 'total') return (a.total === SpeechIntent.BUST ? 'Bust' : `${a.total}`) + end;
+        if(a.do === 'darts') return list(a.darts) + end;
+        if(a.do === 'add') return `+ ${list(a.darts)}${end}`;
+        if(a.do === 'set') return Object.entries(a.darts).map(([n, d]) => `${n}. ${fieldName(d)}`).join(' · ') + end;
+        return a.do === 'undo' ? '↶' : '➜';
+    }
+
+    function heard(texts) {
+        if(!canThrow() || step !== now()) { close(); return; }
+        const typed = hasTotal(), p = players[currentPlayerIndex];
+        const ctx = { sums: totalsFit(), x01: gameMode === 'x01', score: p.score, typed, parts: typed ? (parts && parts.total === dartState[0].total && parts.step === now() ? parts.darts : null) : dartState.filter(isThrown), thrown: typed ? 0 : dartState.filter(isThrown).length };
+        const all = SpeechIntent.understand(texts, ctx);
+        before = JSON.stringify(dartState);
+        const quote = texts.length && texts[0].text ? `“${texts[0].text}”` : '';
+        const isCommand = (f) => f.action.do === 'undo' || f.action.do === 'next';
+        if(!all.length) {
+            const single = typed && texts.some(t => SpeechIntent.read(t.text, ctx).length); // "the second was a five" of a round given as one number
+            setStatus(quote ? `${quote} – ${say(single ? 'typed' : 'none')}` : say('silent'));
+            return;
+        }
+        const best = all[0], sure = best.p >= APPLY && best.heard >= 0.4;
+        if(isCommand(best)) {
+            if(best.p < 0.75 || best.heard < 0.6) { setStatus(`${quote} – ${say('none')}`); return; }
+            if(best.action.do === 'undo') { close(); manualPrev(); toast(say('undone')); }
+            else if(!dartState.some(isThrown)) setStatus(`${quote} – ${say('empty')}`);
+            else { close(); manualNext(); }
+            return;
+        }
+        found = all.filter(f => !isCommand(f)).slice(0, 4).map(f => ({ ...f, label: label(f.action) }));
+        if(sure) { status = quote; choose(0); }
+        else setStatus(`${quote} ${say('which')}`);
+        return sure;
     }
 
     function choose(i) {
         // The turn may have moved on since this was said.
-        if(!found[i] || !canThrow() || step !== `${currentGameId}:${gameRev}`) { close(); return; }
+        if(!found[i] || !canThrow() || step !== now()) { close(); return; }
+        const a = found[i].action;
         chosen = i;
-        if(found[i].darts) setDarts(found[i].darts);
-        else {
-            setTotal(found[i].total);
+        dartState = JSON.parse(before); // another reading replaces the first one, not adds to it
+        if(a.do === 'total') {
+            setTotal(a.total);
+            parts = found[i].parts ? { darts: found[i].parts, total: a.total, step: now() } : null;
             if(!inScoreView()) switchMainView(2);
+        } else if(a.do === 'darts') setDarts(a.darts);
+        else {
+            const slots = a.do === 'set' ? Object.entries(a.darts).map(([n, d]) => [n - 1, d])
+                : dartState.map((d, k) => isThrown(d) ? -1 : k).filter(k => k >= 0).slice(0, a.darts.length).map((k, j) => [k, a.darts[j]]);
+            slots.forEach(([k, d]) => { dartState[k] = { val: d.val, mult: d.mult, missed: d.val === 0 }; });
+            selectedSlot = null;
+            hideHint();
+            afterDartsChanged();
         }
-        render();
+        if(a.next) { toast(found[i].label); close(); manualNext(); }
+        else render();
+    }
+
+    // --- BUTTONS ---
+    function toggle() {
+        if(session) { session.stop(); return; }
+        if(!canThrow()) return;
+        found = []; chosen = -1; step = now();
+        if(canRun && Net.usable()) listenWithNet();
+        else if(Recognition) listenWithBrowser();
+        else setStatus(say(canRun ? 'get' : 'unsupported'));
     }
 
     function setLang(l) {
         lang = l;
         store('darts_pro_voice_lang', l);
-        if(rec) { const old = rec; rec = null; old.abort(); }
-        start();
+        stopAll();
+        toggle();
+    }
+
+    function stopAll() {
+        const old = session;
+        session = null;
+        if(old) old.cancel();
     }
 
     function close() {
-        const old = rec;
-        rec = null; status = ''; found = [];
-        if(old) old.abort();
+        stopAll();
+        status = ''; found = []; chosen = -1;
         render();
     }
 
+    function setStatus(text) { status = text; render(); }
+
     function render() {
-        byId('btn-mic').classList.toggle('live', !!rec);
-        const bar = byId('voice-bar');
+        byId('btn-mic').classList.toggle('live', !!session);
+        if(!session) byId('btn-mic').style.removeProperty('--level');
+        const bar = byId('voice-bar'), browser = !(canRun && Net.usable());
         bar.style.display = status ? 'flex' : 'none';
+        const offer = !status || !canRun || !browser ? '' : Net.state === 'loading'
+            ? `<span class="voice-load"><i style="width:${Net.share}%"></i><b>${say('loading')} ${Net.share} %</b></span>`
+            : `<button type="button" class="voice-pick voice-get" onclick="Voice.download()">↓ ${say('get')}</button>`;
         bar.innerHTML = !status ? '' : `
             <span class="voice-text">${escapeHtml(status)}</span>
-            ${found.length > 1 ? found.map((f, i) => `<button type="button" class="voice-pick ${i === chosen ? 'active' : ''}" onclick="Voice.choose(${i})">${escapeHtml(f.label)}</button>`).join('') : ''}
-            <button type="button" class="voice-pick voice-lang" onclick="Voice.setLang('${lang === 'fi' ? 'en' : 'fi'}')" title="Switch language">${lang === 'fi' ? 'FI ⇄ EN' : 'EN ⇄ FI'}</button>
+            ${found.length > 1 || (found.length && chosen < 0) ? found.map((f, i) => `<button type="button" class="voice-pick ${i === chosen ? 'active' : ''}" onclick="Voice.choose(${i})">${escapeHtml(f.label)}</button>`).join('') : ''}
+            ${browser && Recognition ? `<button type="button" class="voice-pick voice-lang" onclick="Voice.setLang('${lang === 'fi' ? 'en' : 'fi'}')" title="Switch language">${lang === 'fi' ? 'FI ⇄ EN' : 'EN ⇄ FI'}</button>` : ''}
+            ${offer}
             <button type="button" class="voice-pick" onclick="Voice.close()" aria-label="Close">✕</button>`;
         renderDarts();
     }
 
+    function download() { Net.start(); render(); }
+
     // A new turn clears what was heard in the last one.
     function turnChanged() {
-        if(status && step !== `${currentGameId}:${gameRev}`) close();
+        if(status && step !== now()) close();
     }
 
-    return { toggle, choose, setLang, close, turnChanged, parse };
+    // Once downloaded, the network is made ready before it is asked for.
+    if(canRun && Net.state === 'saved') window.addEventListener('load', () => setTimeout(Net.start, 1500));
+
+    return { toggle, choose, setLang, close, turnChanged, download };
 })();
