@@ -4,9 +4,13 @@ const Camera = (() => {
     // Clockwise degrees from the 20 to the wires 5|20, 13|6, 17|3 and 8|11, on the double's outer edge.
     const CAL = [-9, 81, 171, 261].map(a => a * Math.PI / 180).map(a => [Math.sin(a) * 172, -Math.cos(a) * 172]);
     const CAL_NAMES = ['5 | 20', '13 | 6', '17 | 3', '8 | 11'];
-    const MAX_SIDE = 1600;
+    const MAX_SIDE = 2400;
+    // The app's board has its bull drawn twice as large as a real one. Radii of a real board,
+    // and what they are in the app; between them the distance is stretched evenly.
+    const BULL_IN = 6.4, BULL_OUT = 16, TREBLE = 99, APP_BULL_IN = 12.7, APP_BULL_OUT = 31.8;
 
     let photo = null; // canvas with the picture, all points below are in its pixels
+    let view = null; // the part of the photo that is shown
     let cal = [], tips = [], step = '', note = '', run = 0, drag = null;
 
     // Homography taking four points to four others.
@@ -32,10 +36,29 @@ const Camera = (() => {
 
     const toBoard = () => homography(cal, CAL);
 
+    function toAppBoard([x, y]) {
+        const r = Math.hypot(x, y), part = (a, b, c, d) => c + (r - a) / (b - a) * (d - c);
+        if(r >= TREBLE || !r) return [x, y];
+        const to = r <= BULL_IN ? part(0, BULL_IN, 0, APP_BULL_IN) : r <= BULL_OUT ? part(BULL_IN, BULL_OUT, APP_BULL_IN, APP_BULL_OUT)
+            : part(BULL_OUT, TREBLE, APP_BULL_OUT, TREBLE);
+        return [x * to / r, y * to / r];
+    }
+
+    // Shows the board with its numbers and a little around it, not the whole room.
+    function zoomToBoard() {
+        const map = homography(CAL, cal);
+        if(!map) return;
+        const p = Array.from({ length: 24 }, (_, i) => i * Math.PI / 12).map(a => map([245 * Math.sin(a), -245 * Math.cos(a)]));
+        const xs = p.map(q => q[0]).concat(tips.map(q => q[0])), ys = p.map(q => q[1]).concat(tips.map(q => q[1]));
+        const x = Math.max(0, Math.min(...xs)), y = Math.max(0, Math.min(...ys));
+        const w = Math.min(photo.width, Math.max(...xs)) - x, h = Math.min(photo.height, Math.max(...ys)) - y;
+        if(w > 20 && h > 20) view = { x, y, w, h };
+    }
+
     function readDarts() {
         const map = toBoard();
         if(!map) return [];
-        return tips.map(t => { const [x, y] = map(t); return { ...fieldAt(x, y), x, y }; });
+        return tips.map(t => { const [x, y] = toAppBoard(map(t)); return { ...fieldAt(x, y), x, y }; });
     }
 
     function open() {
@@ -58,6 +81,7 @@ const Camera = (() => {
         const cx = photo.width / 2, cy = photo.height / 2, r = Math.min(cx, cy) * 0.75;
         cal = CAL.map(([x, y]) => [cx + x / 172 * r, cy + y / 172 * r]);
         tips = [];
+        view = { x: 0, y: 0, w: photo.width, h: photo.height };
         step = `${currentGameId}:${gameRev}`;
         byId('camera-modal').style.display = 'flex';
         refreshModalState();
@@ -77,6 +101,7 @@ const Camera = (() => {
             if(my !== run || !photo) return;
             if(res && res.cal) cal = res.cal;
             if(res) tips = res.tips.slice(0, 3);
+            if(res && res.cal) zoomToBoard();
             note = !res || !res.cal ? `Board not found. ${byHand}`
                 : `Check the result: drag what is off, tap to add a dart.`;
         }
@@ -87,8 +112,8 @@ const Camera = (() => {
     function layout() {
         const c = byId('camera-canvas'), w = c.clientWidth, h = c.clientHeight, dpr = window.devicePixelRatio || 1;
         if(c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
-        const k = Math.min(w / photo.width, h / photo.height);
-        return { c, w, h, dpr, k, ox: (w - photo.width * k) / 2, oy: (h - photo.height * k) / 2 };
+        const k = Math.min(w / view.w, h / view.h);
+        return { c, w, h, dpr, k, ox: w / 2 - (view.x + view.w / 2) * k, oy: h / 2 - (view.y + view.h / 2) * k };
     }
 
     function drawOverlay(ctx, k, ox, oy) {
@@ -97,7 +122,7 @@ const Camera = (() => {
         if(map) {
             ctx.strokeStyle = 'rgba(0, 230, 118, 0.85)';
             ctx.lineWidth = 1.2;
-            [172, 162, 109, 99, 31.8, 12.7].forEach(r => {
+            [172, 162, 109, 99, BULL_OUT, BULL_IN].forEach(r => {
                 ctx.beginPath();
                 for(let a = 0; a <= 360; a += 5) ctx.lineTo(...at(map([r * Math.sin(a * Math.PI / 180), -r * Math.cos(a * Math.PI / 180)])));
                 ctx.stroke();
@@ -105,7 +130,7 @@ const Camera = (() => {
             ctx.beginPath();
             for(let a = 9; a < 360; a += 18) {
                 const s = Math.sin(a * Math.PI / 180), c = -Math.cos(a * Math.PI / 180);
-                ctx.moveTo(...at(map([31.8 * s, 31.8 * c])));
+                ctx.moveTo(...at(map([BULL_OUT * s, BULL_OUT * c])));
                 ctx.lineTo(...at(map([172 * s, 172 * c])));
             }
             ctx.stroke();
