@@ -1,6 +1,6 @@
 // Runs the speech network away from the page, so that the page stays smooth.
-// In: {do: 'load', fetch: may download} and {do: 'hear', id, audio}. Out: progress, ready, heard and failed.
-importScripts('ort.webgpu.min.js?v=1', 'core.js?v=1');
+// In: {do: 'load', fetch: may download} and {do: 'hear', id, audio, before}. Out: progress, ready, heard and failed.
+importScripts('ort.webgpu.min.js?v=1', 'core.js?v=2');
 ort.env.wasm.wasmPaths = new URL('./', location.href).href;
 ort.env.wasm.numThreads = 1; // more would need headers that GitHub Pages does not send
 
@@ -97,7 +97,7 @@ onmessage = ({ data }) => {
                 await loading;
             }
             if(data.do === 'hear') {
-                const start = performance.now(), texts = await SpeechCore.transcribe(model, data.audio);
+                const start = performance.now(), texts = await SpeechCore.listen(model, data.audio, model.provider === 'webgpu' || data.audio.length < 40000 ? data.before : null);
                 postMessage({ is: 'heard', id: data.id, texts, ms: Math.round(performance.now() - start) });
             }
         } catch(e) {

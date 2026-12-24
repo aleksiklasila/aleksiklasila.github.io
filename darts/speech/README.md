@@ -13,8 +13,10 @@ It runs on the graphics chip, or on the processor where there is no WebGPU. `voc
 
 | Speech | Finnish | English |
 |---|---|---|
-| Artificial voices | 170 of 190 | 176 of 184 |
-| The same with echo and loud talk around | 152 of 190 | 164 of 184 |
+| Artificial voices | 169 of 190 | 176 of 184 |
+| The same with echo and loud talk around | 151 of 190 | 164 of 184 |
+
+Each round is heard twice, alone and after the round before it, because a single short word ("viis") says too little about the language.
 
 The word lists of `speech-intent.js` were tuned with these, so expect somewhat less from new voices.
 

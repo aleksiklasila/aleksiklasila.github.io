@@ -2,6 +2,7 @@
 // Plain functions without a page, used by speech-worker.js.
 const SpeechCore = (() => {
     const RATE = 16000, HOP = 160, WIN = 400, FFT = 512, BINS = FFT / 2 + 1, MELS = 128;
+    const STEP = 1280, GAP = 6400;
     const BLANK = 8192, WIDTH = 1024, STATE = 640;
 
     // --- SOUND TO MEL PICTURE (the same steps the network was trained with) ---
@@ -117,7 +118,12 @@ const SpeechCore = (() => {
     const logSum = (a, b) => a > b ? a + Math.log1p(Math.exp(b - a)) : b + Math.log1p(Math.exp(a - b));
 
     // The likeliest texts for the sound: [{text, p}], p being the share of each.
-    async function transcribe({ ort, encoder, decoder, vocab }, audio, { beam = 5, branch = 4 } = {}) {
+    // before: sound heard earlier. It is not written down, but tells the network who speaks and in which language;
+    // a lone "viis" would otherwise come out as "peace".
+    async function transcribe({ ort, encoder, decoder, vocab }, sound16k, { beam = 5, branch = 4, before = null } = {}) {
+        const lead = before ? Math.round((before.length + GAP) / STEP) : 0; // in steps of the network's output
+        const audio = before ? new Float32Array(lead * STEP + sound16k.length) : sound16k;
+        if(before) { audio.set(before); audio.set(sound16k, lead * STEP); }
         const { data, frames } = mel(audio);
         if(frames < 16) return [];
         const enc = await encoder.run({
@@ -127,15 +133,22 @@ const SpeechCore = (() => {
         const sound = enc.outputs.data, steps = enc.outputs.dims[2], end = Math.min(steps, Number(enc.encoded_lengths.data[0]));
         // at[t]: the texts so far that have used up the sound until step t.
         const at = Array.from({ length: end + 1 }, () => new Map());
+        const start = Math.max(0, lead - 2); // in the silence between the two
         const put = (t, h) => {
+            if(h.at < start && t > start) t = start;
+            h.at = t;
             const list = at[Math.min(t, end)], old = list.get(h.key);
             if(!old) list.set(h.key, h);
             else { h.logp = logSum(h.logp, old.logp); list.set(h.key, h.logp - old.logp > 0.7 ? h : Object.assign(old, { logp: h.logp })); }
         };
-        put(0, { key: '', ids: [], logp: 0, push: 0, word: { node: hints, len: 0 }, s1: new Float32Array(2 * STATE), s2: new Float32Array(2 * STATE), stay: 0 });
+        put(0, { key: '', ids: [], logp: 0, push: 0, word: { node: hints, len: 0 }, s1: new Float32Array(2 * STATE), s2: new Float32Array(2 * STATE), stay: 0, at: 0, from: 0 });
         const rank = (h) => h.logp + h.push;
         const top = (map, n) => [...map.values()].sort((a, b) => rank(b) - rank(a)).slice(0, n);
         for(let t = 0; t < end; t++) {
+            if(before && t === start && at[t].size) { // the earlier words are settled, the new ones start here
+                const h = top(at[t], 1)[0];
+                at[t] = new Map([[h.key, { ...h, logp: 0, push: 0, from: h.ids.length, stay: 0 }]]);
+            }
             for(let round = 0; round < 4 && at[t].size; round++) { // a text may grow without using up sound
                 let list = top(at[t], beam);
                 list = list.filter(h => rank(h) > rank(list[0]) - 9);
@@ -180,7 +193,7 @@ const SpeechCore = (() => {
                             s1 = s1 || pick(n1); s2 = s2 || pick(n2);
                             for(const [d, lp] of skips) put(t + d, {
                                 key: `${h.key},${i}`, ids: [...h.ids, i], logp: h.logp + out[i] - norm + lp, push: h.push + w.gain,
-                                word: w, s1, s2, stay: d ? 0 : h.stay + 1
+                                word: w, s1, s2, stay: d ? 0 : h.stay + 1, at: h.at, from: h.from
                             });
                         });
                 });
@@ -189,7 +202,7 @@ const SpeechCore = (() => {
         const texts = new Map();
         top(at[end], 12).forEach(h => {
             const push = h.push + follow(h.word, '▁').gain;
-            const text = h.ids.map(i => vocab[i]).join('').replace(/<[^>]*>/g, '').replace(/▁/g, ' ').trim();
+            const text = h.ids.slice(h.from).map(i => vocab[i]).join('').replace(/<[^>]*>/g, '').replace(/▁/g, ' ').trim();
             texts.set(text, texts.has(text) ? logSum(texts.get(text), h.logp + push) : h.logp + push);
         });
         const list = [...texts].map(([text, s]) => ({ text, s })).sort((a, b) => b.s - a.s);
@@ -197,6 +210,18 @@ const SpeechCore = (() => {
         return list.map(x => ({ text: x.text, p: Math.exp(x.s - list[0].s) / total })).filter(x => x.p > 0.002);
     }
 
-    return { RATE, mel, readVocab, transcribe };
+    // With and without the earlier sound: each hears some things better, so both have a say.
+    async function listen(model, audio, before) {
+        const alone = await transcribe(model, audio);
+        if(!before) return alone;
+        const all = new Map();
+        [alone, await transcribe(model, audio, { before })].forEach(list => list.forEach(({ text, p }) => {
+            const t = text.replace(/^[\s.,?!]+/, '');
+            if(t) all.set(t, (all.get(t) || 0) + p / 2);
+        }));
+        return [...all].map(([text, p]) => ({ text, p })).sort((a, b) => b.p - a.p);
+    }
+
+    return { RATE, mel, readVocab, transcribe, listen };
 })();
 if(typeof module !== 'undefined') module.exports = SpeechCore;

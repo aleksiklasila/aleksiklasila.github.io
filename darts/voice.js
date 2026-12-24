@@ -10,6 +10,7 @@ const Voice = (() => {
     const saved = (key) => { try { return localStorage.getItem(key); } catch(e) { return null; } };
 
     let lang = saved('darts_pro_voice_lang') || (/^fi/i.test(navigator.language) ? 'fi' : 'en');
+    let parts = null; // the darts behind a round that went in as a sum
     let status = '', found = [], chosen = -1, step = '', before = null;
     let session = null; // what is listening now: {stop, cancel, level}
 
@@ -40,7 +41,7 @@ const Voice = (() => {
             if(state === 'none' && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
             const known = state === 'saved';
             state = 'loading';
-            worker = new Worker('speech/worker.js?v=1');
+            worker = new Worker('speech/worker.js?v=2');
             worker.onmessage = ({ data }) => {
                 if(data.is === 'progress') { share = data.share; if(!known) render(); }
                 else if(data.is === 'downloaded') store('darts_pro_voice_net', '1');
@@ -68,12 +69,12 @@ const Voice = (() => {
             render();
         }
 
-        function hear(audio) {
+        function hear(audio, before) {
             start();
             return new Promise((ok, fail) => {
                 const id = ++count;
                 waiting.set(id, { ok, fail });
-                worker.postMessage({ do: 'hear', id, audio }, [audio.buffer]);
+                worker.postMessage({ do: 'hear', id, audio, before }, [audio.buffer]);
             });
         }
 
@@ -118,6 +119,7 @@ const Voice = (() => {
         return m;
     }
 
+    let earlier = null; // the last round that was understood, up to four seconds of it
     function listenWithNet() {
         const me = session = { stop: () => finish(), cancel: () => { over = true; close(); }, level: 0 };
         let stream = null, ctx = null, over = false, busy = false, total = 0, asked = { to: -1, at: -1 }, last = null, same = 0;
@@ -143,7 +145,7 @@ const Voice = (() => {
             asked = { to: meter.to, at: total };
             const audio = cut();
             try {
-                const texts = await Net.hear(audio);
+                const texts = await Net.hear(audio, earlier);
                 if(session !== me) return;
                 const text = texts.length ? texts[0].text : '';
                 same = last && text && last[0] && last[0].text === text ? same + 1 : 0;
@@ -151,6 +153,8 @@ const Voice = (() => {
                 if(!over && text) setStatus(`“${text}”`);
             } finally { busy = false; }
         };
+        // A whole round has been said: no need to wait for more.
+        const enough = () => !!last && last.length > 0 && asked.to >= meter.to && SpeechIntent.count(last[0].text) >= 3;
         async function finish() {
             if(over || session !== me) return;
             over = true;
@@ -164,7 +168,7 @@ const Voice = (() => {
                 if(!last || asked.to < meter.to) await ask(); // something was said after the last look
                 if(session !== me) return;
                 session = null;
-                heard(last || []);
+                if(heard(last || [])) earlier = cut().slice(0, Math.max(0, meter.to - meter.from) + RATE * 0.6).slice(-RATE * 4);
             } catch(e) {
                 if(session !== me) return;
                 session = null;
@@ -190,7 +194,7 @@ const Voice = (() => {
                     byId('btn-mic').style.setProperty('--level', meter.level.toFixed(2));
                     const time = total / RATE;
                     if(!meter.speech) { if(time > 8) finish(); return; }
-                    if(time > MAX || meter.quiet > 1.1) { finish(); return; }
+                    if(time > MAX || meter.quiet > (enough() ? 0.9 : 1.5)) { finish(); return; }
                     // In a loud room there is no silence: done when the words stay the same.
                     if(same >= 2 && meter.quiet < 0.35) { finish(); return; }
                     if(busy || Net.state !== 'ready') return;
@@ -248,7 +252,7 @@ const Voice = (() => {
     function heard(texts) {
         if(!canThrow() || step !== now()) { close(); return; }
         const typed = hasTotal(), p = players[currentPlayerIndex];
-        const ctx = { sums: totalsFit(), x01: gameMode === 'x01', score: p.score, typed, thrown: typed ? 0 : dartState.filter(isThrown).length };
+        const ctx = { sums: totalsFit(), x01: gameMode === 'x01', score: p.score, typed, parts: typed ? (parts && parts.total === dartState[0].total && parts.step === now() ? parts.darts : null) : dartState.filter(isThrown), thrown: typed ? 0 : dartState.filter(isThrown).length };
         const all = SpeechIntent.understand(texts, ctx);
         before = JSON.stringify(dartState);
         const quote = texts.length && texts[0].text ? `“${texts[0].text}”` : '';
@@ -269,6 +273,7 @@ const Voice = (() => {
         found = all.filter(f => !isCommand(f)).slice(0, 4).map(f => ({ ...f, label: label(f.action) }));
         if(sure) { status = quote; choose(0); }
         else setStatus(`${quote} ${say('which')}`);
+        return sure;
     }
 
     function choose(i) {
@@ -279,6 +284,7 @@ const Voice = (() => {
         dartState = JSON.parse(before); // another reading replaces the first one, not adds to it
         if(a.do === 'total') {
             setTotal(a.total);
+            parts = found[i].parts ? { darts: found[i].parts, total: a.total, step: now() } : null;
             if(!inScoreView()) switchMainView(2);
         } else if(a.do === 'darts') setDarts(a.darts);
         else {
