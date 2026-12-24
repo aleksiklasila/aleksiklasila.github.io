@@ -78,6 +78,10 @@ const Online = (() => {
     function cleanDarts(list) {
         return [0, 1, 2].map(i => {
             const d = (Array.isArray(list) && list[i]) || {};
+            // A round typed as one number (-1: bust).
+            if(i === 0 && Number.isInteger(d.total) && d.total >= -1 && d.total <= 180) {
+                return { val: 0, mult: 1, missed: false, total: d.total, n: [1, 2, 3].includes(d.n) ? d.n : 3 };
+            }
             const val = Number(d.val), ok = (Number.isInteger(val) && val >= 1 && val <= 20) || val === 25 || val === 50;
             if(!ok) return { val: 0, mult: 1, missed: d.missed === true };
             const out = { val, mult: val <= 20 && [2, 3].includes(Number(d.mult)) ? Number(d.mult) : 1, missed: false };
