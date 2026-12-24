@@ -9,8 +9,8 @@
          GitHub Pages cannot send itself): SharedArrayBuffer for the simulation
          workers. The first visit reloads once. Must be the first script. -->
     <script src="./coi-serviceworker.min.js"></script>
-    <link rel="stylesheet" href="./style/style.css?v=20261224-d">
-    <link rel="stylesheet" href="./style/bottom_bar.css?v=20261222-polish3">
+    <link rel="stylesheet" href="./style/style.css?v=20261224-layout">
+    <link rel="stylesheet" href="./style/bottom_bar.css?v=20261224-layout">
     <link rel="stylesheet" href="./style/scrollbars.css?v=20261025-st1">
 </head>
 
@@ -701,8 +701,8 @@
                             <td>Save the selected subgroups as that popup control group (<span class="kbd">Ctrl</span> + <span class="kbd">T</span> only in fullscreen: the browser opens a tab with it)</td>
                         </tr>
                         <tr>
-                            <td><span class="kbd">F2</span></td>
-                            <td>Edit the layout: drag the panel edges, the bottom bar's tiles and the research menus' tiles (locked otherwise). <span class="kbd">F2</span> or <span class="kbd">Esc</span> ends it</td>
+                            <td><span class="kbd">Drag</span></td>
+                            <td>A panel's edge, or a tile of the bottom bar or a research menu: changes the layout, once you allow it (Settings &gt; Layout changes)</td>
                         </tr>
                         <tr>
                             <td><span class="kbd">Ctrl</span> + <span class="kbd">Shift</span> + <span class="kbd">R</span></td>
@@ -752,10 +752,15 @@
                         <label for="setting-cursor">Mouse cursor</label>
                         <select id="setting-cursor" style="width:196px" title="A larger arrow, easier to find in a big battle"><option value="0" selected>System</option><option value="32">Large</option><option value="48">Larger</option><option value="64">Largest</option></select>
                     </div>
+                    <div class="settings-row" id="settings-row-touch-layout">
+                        <label for="setting-touch-layout">Touch layout</label>
+                        <select id="setting-touch-layout" style="width:196px" title="Like on a PC: the panels at their places around the game. Full map: the game fills the screen, buttons and lists over it"><option value="pc">Like on a PC</option><option value="full">Full map</option></select>
+                    </div>
                     <div class="settings-row" id="settings-row-layout">
-                        <label for="btn-edit-layout">Layout: panel sizes and tile places</label>
-                        <button id="btn-edit-layout" title="Unlocks the panel edges and the tiles of the bottom bar and the research menus to drag (F2)"
-                            style="background:transparent; border:1px solid #4a5a6a; color:#b7d8ff; cursor:pointer; font-size:11px; padding:2px 6px; border-radius:3px;">Edit layout</button>
+                        <label for="setting-layout-changes">Layout changes</label>
+                        <button id="btn-layout-default" type="button" title="Default panel sizes and tile places"
+                            style="background:transparent; border:1px solid #4a5a6a; color:#b7d8ff; cursor:pointer; font-size:11px; padding:2px 6px; border-radius:3px; margin-left:auto;">Default layout</button>
+                        <select id="setting-layout-changes" style="width:196px" title="A panel's edge or a tile dragged to another place"><option value="ask">Ask</option><option value="allow">Always allow</option><option value="decline">Always decline (locked)</option></select>
                     </div>
                     <div class="settings-row">
                         <label for="btn-show-statsmap">Precomputed Stats Map</label>
@@ -1066,7 +1071,7 @@
     <script src="./src/utils/utils_file_io.js?v=20261025-st1"></script>
     <script src="./src/audio_visual/menu_actions.js?v=20261025-st1"></script>
     <script src="./src/utils/utils_net_quality.js?v=20261222-touch2"></script>
-    <script src="./src/utils/utils_networking.js?v=20261224-c"></script>
+    <script src="./src/utils/utils_networking.js?v=20261224-layout"></script>
     <script src="./src/utils/utils_snapshot.js?v=20261224-f"></script>
     <script src="./src/utils/utils_snapblock.js?v=20261223-arena1"></script>
     <script src="./src/utils/utils_resync.js?v=20261120-ck1"></script>
@@ -1098,12 +1103,12 @@
     <script src="./src/audio_visual/spectate.js?v=20261223-ai4"></script>
     <script src="./src/audio_visual/arena_shop.js?v=20261224-f"></script>
     <script src="./src/audio_visual/map_editor.js?v=20261223-arena1"></script>
-    <script src="./src/audio_visual/layout_edit.js?v=20261223-polish5"></script>
+    <script src="./src/audio_visual/layout_edit.js?v=20261224-layout"></script>
     <script src="./src/audio_visual/hud.js?v=20261223-tur1"></script>
     <script src="./src/audio_visual/info_pack_fields.js?v=20261204-ui"></script>
     <script src="./src/audio_visual/info_panel_static.js?v=20261223-polish5"></script>
-    <script src="./src/audio_visual/info_research_static.js?v=20261222-polish3"></script>
-    <script src="./src/audio_visual/bottom_bar.js?v=20261223-arena1"></script>
+    <script src="./src/audio_visual/info_research_static.js?v=20261224-layout"></script>
+    <script src="./src/audio_visual/bottom_bar.js?v=20261224-layout"></script>
     <script>
         // The touch interface (src/audio_visual/mobile_ui.js, style/mobile_ui.css): fetched and run only where it is
         // wanted, on phones and tablets or with Settings > Touch controls on (?mobile=1 / ?mobile=0). A PC has only this.
@@ -1123,7 +1128,7 @@
                 if (this.loaded) { if (typeof mobileUiApply === 'function') mobileUiApply(); return; }
                 if (!this.wanted()) return;
                 this.loaded = true;
-                const v = '?v=20261223-arena1', done = el => new Promise(r => { el.onload = el.onerror = r; document.head.appendChild(el); });
+                const v = '?v=20261224-layout', done = el => new Promise(r => { el.onload = el.onerror = r; document.head.appendChild(el); });
                 const css = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: './style/mobile_ui.css' + v });
                 const js = Object.assign(document.createElement('script'), { src: './src/audio_visual/mobile_ui.js' + v });
                 const page = document.readyState === 'complete' ? null : new Promise(r => addEventListener('load', r, { once: true }));
@@ -1159,7 +1164,7 @@
     <script src="./src/things/things_utils.js?v=20261223-ai1"></script>
     <script src="./src/things/tower.js?v=20261214-music"></script>
 
-    <script src="./src/main.js?v=20261224-e"></script>
+    <script src="./src/main.js?v=20261224-layout"></script>
     <script src="./src/utils/utils_solo_snapshot.js?v=20261223-play1"></script>
 
     <script src="./src/sim/sim_frame.js?v=20261218-newgame"></script>

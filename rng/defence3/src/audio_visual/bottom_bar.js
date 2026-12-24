@@ -3,7 +3,7 @@
 // Bottom bar between the side panels: every thing type as a tile in a grid
 // of fixed cells (all shown, no scrolling), each at the same cell from match
 // to match: a fixed layout, the player's own once they drag a tile to another
-// cell in the layout mode (F2, layout_edit.js; kept in localStorage; a free cell takes it, a taken one swaps). Things
+// cell (layout_edit.js asks to keep it; in localStorage; a free cell takes it, a taken one swaps). Things
 // the player has: a green border; none: grey. Click: its menu in the left
 // panel (rates, production queue, upgrades bought with R, selection, boosts)
 // with its stats, and its building (a unit's spawner) picked to place. Right
@@ -11,7 +11,6 @@
 // The bottom-left corner shows the player's research points (R).
 
 const BB_REFRESH_MS = 250;
-const BB_DRAG_THRESHOLD_PX = 5;
 const BB_WORKER_ENERGY_SOURCE = {
     collector: 'collect', salvager_unit: 'salvage', researcher_unit: 'research', builder_unit: 'builder', healer_unit: 'healer'
 };
@@ -388,8 +387,8 @@ function updateBottomBar(now, busy = false) {
     _bbRenderResearchLabel();
 
     // Never swap the DOM under a press: the press may still become a click or drag.
-    // (Nor with the touch interface: the bar is not shown.)
-    if (!bb.press && !(typeof mobileUiOn === 'function' && mobileUiOn())) {
+    // (Nor where the bar is not shown: the touch interface's full map.)
+    if (!bb.press && !(typeof mobileUiFullMap === 'function' && mobileUiFullMap())) {
         _bbRenderThings();
     }
     if (bb.menu) _bbRenderMenu();
@@ -507,7 +506,7 @@ function _bbThingTitle(info, rates, energyText, astarText) {
     const cat = BB_CATEGORY[_bbThingCategory(info.kind, info.key)].label;
     return `${_bbThingLabel(info.kind, info.key)} (${cat}): ${info.count > 0 ? `${info.count}, ${info.idle} idle` : 'none owned'}\n`
         + `⚡ ${energyText}/s · ★ ${astarText}/s (last ${rates.sec}s)\n`
-        + 'Click: menu (upgrades, boosts) and place · Right click: select all (Shift or Ctrl: add) · F2, then drag: move it (kept for later matches)';
+        + 'Click: menu (upgrades, boosts) and place · Right click: select all (Shift or Ctrl: add) · Drag: move it';
 }
 // A whole tile's markup (the grid laid out anew).
 function _bbThingHtml(id) {
@@ -651,6 +650,11 @@ function _bbOnPointerDown(ev) {
         dropCell: -1,
         pointerId: ev.pointerId,
     };
+    // (A finger has no right button: held, every one of it selected.)
+    if (ev.pointerType === 'touch') {
+        const press = bb.press;
+        press.hold = setTimeout(() => { if (bb.press !== press || press.dragging) return; _bbEndPress(); mobileUiTileHeld(press.id); }, 420);
+    }
     document.addEventListener('pointermove', _bbOnPointerMove, true);
     document.addEventListener('pointerup', _bbOnPointerUp, true);
     document.addEventListener('pointercancel', _bbOnPointerCancel, true);
@@ -664,9 +668,10 @@ function _bbOnPointerMove(ev) {
     press.y = ev.clientY;
     if (!press.dragging) {
         const d = Math.hypot(ev.clientX - press.startX, ev.clientY - press.startY);
-        // (Moved only in the layout mode, layout_edit.js: a press that slid is a click, below.)
-        if (!layoutEditOn) { if (d > 30) layoutLockedNotice(); return; }
-        if (d < BB_DRAG_THRESHOLD_PX) return;
+        if (d < LAYOUT_DRAG_PX) return;
+        clearTimeout(press.hold);
+        // (Locked, layout_edit.js: a press that slid is a click, below.)
+        if (press.locked || !layoutChangeBegin()) { press.locked = true; return; }
         _bbStartDrag();
     }
     ev.preventDefault();
@@ -729,6 +734,7 @@ function _bbEndPress() {
     let press = bb.press;
     bb.press = null;
     if (!press) return;
+    clearTimeout(press.hold);
     if (press.ghost) press.ghost.remove();
     if (press.mark) press.mark.remove();
     if (press.src) press.src.classList.remove('bb-src-dim');
@@ -768,7 +774,7 @@ function _bbOnPointerUp(ev) {
     _bbEndPress();
     // Dropped on a cell: moved there (a free one) or swapped with the thing there.
     const moved = Number.isInteger(cell) ? gridDropTile(bb.cell, press.id, cell) : null;
-    if (moved) _bbLayoutSave(moved);
+    if (moved) { _bbLayoutSave(moved); layoutChangeEnd(); }
     _bbForceRerender();
 }
 

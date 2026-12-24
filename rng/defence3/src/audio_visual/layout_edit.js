@@ -1,13 +1,16 @@
 "use strict";
 
 // The player's screen layout: the panels' sizes (main.js initPanelResizers), the bottom bar's tiles (bottom_bar.js)
-// and the research menus' tiles (info_research_static.js), each kept in localStorage. All of it is locked while
-// playing, so that no press can move it by accident: it is dragged only in the layout mode (F2, or the settings'
-// "Edit layout"), which ends with F2, Esc or Done. The match goes on meanwhile. Outside the mode nothing here runs.
+// and the research menus' tiles (info_research_static.js), each kept in localStorage. A panel's edge or a tile is
+// dragged at any time; let go, the change is shown and the player asked whether to keep it (so that a slip of the hand
+// changes nothing): Decline, Always decline, Allow, Always allow. After "Always decline" nothing can be dragged until
+// the settings' "Layout changes" says otherwise; there too: the default layout.
 
-let layoutEditOn = false;
-let _layoutEditBefore = null;   // the layout when the mode began (Undo)
-let _layoutEditBar = null;
+const LAYOUT_CHANGE_STORE = 'defence3.layoutChanges';
+const LAYOUT_DRAG_PX = 12;      // (a press on a tile that slid less is a click)
+let layoutChanges = 'ask';      // 'ask' | 'allow' | 'decline'
+let _layoutBefore = null;       // the layout before the change asked about (Decline)
+let _layoutAskEl = null;
 let _layoutNoticeAt = -Infinity;
 let _matchWindowsReady = false; // (the page's, once set up: not the sim worker's)
 perMatch(() => { closeMatchWindows(); });
@@ -15,7 +18,6 @@ perMatch(() => { closeMatchWindows(); });
 // over the result, the main menu and the next match.
 function closeMatchWindows() {
     if (!_matchWindowsReady) return;
-    if (layoutEditOn) setLayoutEdit(false);
     setResearchPopupOpen(false);
     setResearchStatMatrixPopupOpen(false);
     setUnitStateHelpPopupOpen(false);
@@ -32,42 +34,66 @@ function _layoutPut(L) {
     researchLayoutSet(L.research);
 }
 
-function setLayoutEdit(on) {
-    on = !!on;
-    if (on === layoutEditOn) return;
-    if (on && (!gameStarted || (typeof mobileUiOn === 'function' && mobileUiOn()))) return;
-    layoutEditOn = on;
-    document.body.classList.toggle('layout-edit', on);
-    _layoutEditBefore = on ? _layoutTake() : null;
-    if (on && !_layoutEditBar) {
-        const el = _layoutEditBar = document.createElement('div');
-        el.id = 'layout-edit-bar';
-        el.setAttribute('role', 'toolbar');
-        el.setAttribute('aria-label', 'Edit layout');
-        el.innerHTML = '<div class="le-text"><b>Editing the layout.</b> Drag the panel edges and the tiles of the bottom bar '
-            + 'and the research menus. Double click an edge to reset it.</div>'
-            + '<button type="button" data-le="undo" title="Back to the layout before this edit">Undo changes</button>'
-            + '<button type="button" data-le="default" title="Default panel sizes and tile places (Undo changes brings yours back)">Defaults</button>'
-            + '<button type="button" class="le-done" data-le="done" title="F2 or Esc">Done</button>';
+function layoutChangesSet(mode) {
+    layoutChanges = mode === 'allow' || mode === 'decline' ? mode : 'ask';
+    try { localStorage.setItem(LAYOUT_CHANGE_STORE, layoutChanges); } catch (_) { }
+    document.body.classList.toggle('layout-locked', layoutChanges === 'decline');
+    const el = document.getElementById('setting-layout-changes');
+    if (el) el.value = layoutChanges;
+}
+const layoutAskOpen = () => !!_layoutAskEl && !_layoutAskEl.hidden;
+// Before anything of it is changed. Returns whether it may be.
+function layoutChangeBegin() {
+    if (layoutChanges === 'decline') { _layoutLockedNotice(); return false; }
+    // (Another change while the last is asked about: one question for both.)
+    if (layoutChanges === 'ask' && !layoutAskOpen()) _layoutBefore = _layoutTake();
+    return true;
+}
+// After it: asked about, unless nothing is different.
+function layoutChangeEnd() {
+    if (layoutChanges !== 'ask' || !_layoutBefore) return;
+    _layoutAskShow(JSON.stringify(_layoutTake()) !== JSON.stringify(_layoutBefore));
+}
+function _layoutAskShow(on) {
+    if (on && !_layoutAskEl) {
+        const el = _layoutAskEl = document.createElement('div');
+        el.id = 'layout-ask'; el.hidden = true;
+        el.setAttribute('role', 'alertdialog');
+        el.setAttribute('aria-label', 'Keep the layout change?');
+        el.innerHTML = '<b>Keep this layout change?</b><div>'
+            + '<button type="button" data-la="no" title="Back to how it was (Esc)">Decline</button>'
+            + '<button type="button" data-la="never" title="Back to how it was, and locked: Settings > Layout changes unlocks it">Always decline</button>'
+            + '<button type="button" class="la-yes" data-la="yes">Allow</button>'
+            + '<button type="button" class="la-yes" data-la="always" title="Kept, and not asked again">Always allow</button></div>';
         el.addEventListener('click', ev => {
-            const b = ev.target instanceof Element && ev.target.closest('[data-le]');
-            if (!b) return;
-            b.blur();
-            if (b.dataset.le === 'done') setLayoutEdit(false);
-            else _layoutPut(b.dataset.le === 'undo' ? JSON.parse(JSON.stringify(_layoutEditBefore)) : { sizes: {}, bar: {}, research: {} });
+            const b = ev.target instanceof Element && ev.target.closest('[data-la]');
+            if (b) { b.blur(); layoutAnswer(b.dataset.la); }
         });
         document.body.appendChild(el);
     }
-    if (_layoutEditBar) _layoutEditBar.hidden = !on;
-    researchLayoutRefresh();
+    if (!_layoutAskEl || _layoutAskEl.hidden === !on) return;
+    _layoutAskEl.hidden = !on;
+    // (Left unanswered with the page: as it was.)
+    if (on) window.addEventListener('pagehide', _layoutLeft); else { window.removeEventListener('pagehide', _layoutLeft); _layoutBefore = null; }
+}
+function _layoutLeft() { layoutAnswer('no'); }
+// Returns whether there was a question.
+function layoutAnswer(a) {
+    if (!layoutAskOpen()) return false;
+    const before = _layoutBefore;
+    _layoutAskShow(false);
+    if (a === 'no' || a === 'never') _layoutPut(before);
+    if (a === 'never') { layoutChangesSet('decline'); uiNotice('Layout locked. Settings > Layout changes unlocks it.', 5000); }
+    if (a === 'always') layoutChangesSet('allow');
+    return true;
 }
 
-// A tile dragged in play: where the layout is changed (not more than once in a few seconds).
-function layoutLockedNotice() {
+// A drag while it is locked: where that is changed (not more than once in a few seconds).
+function _layoutLockedNotice() {
     const now = performance.now();
     if (now - _layoutNoticeAt < 6000) return;
     _layoutNoticeAt = now;
-    uiNotice('The layout is locked. F2 (or Settings > Edit layout) unlocks it to move tiles and panel edges.');
+    uiNotice('The layout is locked. Settings > Layout changes unlocks it.');
 }
 
 // A short line at the top of the game view, gone after a few seconds.
@@ -108,17 +134,13 @@ function pressAsksTwice(btn, askText) {
 
 function initLayoutEdit() {
     _matchWindowsReady = true;
-    window.addEventListener('keydown', ev => {
-        if (ev.key !== 'F2' || ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey || !gameStarted) return;
-        ev.preventDefault();
-        setLayoutEdit(!layoutEditOn);
-    });
-    const b = document.getElementById('btn-edit-layout');
-    if (b) b.addEventListener('click', () => {
-        if (!gameStarted) { uiNotice('Start a match first: the layout is edited in it (F2).'); return; }
-        setHelpPopupOpen(false);
-        setLayoutEdit(true);
-    });
+    let mode = null;
+    try { mode = localStorage.getItem(LAYOUT_CHANGE_STORE); } catch (_) { }
+    layoutChangesSet(mode);
+    const sel = document.getElementById('setting-layout-changes'), def = document.getElementById('btn-layout-default');
+    if (sel) sel.addEventListener('change', () => layoutChangesSet(sel.value));
+    // (Pressed there on purpose: not asked about.)
+    if (def) def.addEventListener('click', () => { _layoutAskShow(false); _layoutPut({ sizes: {}, bar: {}, research: {} }); uiNotice('Default layout.'); });
 }
 
 // ---------------------------------------------------------------- tiles in a grid
@@ -168,21 +190,25 @@ function gridDropTile(cell, id, to) {
     return moved;
 }
 // A tile pressed in a grid (G: w, h, gap, cols, rows): its copy follows the pointer, the cell under it is marked.
-// onDrop(cell) at the release over a cell; onClick for a press that did not move; Esc or the right button: nothing.
-function gridDragTile(ev, src, grid, G, onDrop, onClick) {
+// onStart() as it begins to move: G, or null where nothing may be moved. onDrop(cell) at the release over a cell, then
+// onEnd() however a drag ended: Esc, the right button, or let go beside the grid: no drop.
+function gridDragTile(ev, src, grid, onStart, onDrop, onEnd) {
     const x0 = ev.clientX, y0 = ev.clientY, pid = ev.pointerId;
-    let ghost = null, mark = null, rect = null, box = null, z = 1, at = -1;
+    let G = null, ghost = null, mark = null, rect = null, box = null, z = 1, at = -1;
     const end = () => {
         for (const [t, f] of on) window.removeEventListener(t, f, t !== 'blur');
         document.body.classList.remove('bb-dragging');
         src.classList.remove('bb-src-dim');
         if (ghost) ghost.remove();
         if (mark) mark.remove();
+        if (ghost) onEnd();
     };
     const move = e => {
         if (e.pointerId !== pid) return;
         if (!ghost) {
-            if (Math.hypot(e.clientX - x0, e.clientY - y0) < 5) return;
+            if (Math.hypot(e.clientX - x0, e.clientY - y0) < LAYOUT_DRAG_PX) return;
+            G = onStart();
+            if (!G) { end(); return; }
             rect = src.getBoundingClientRect(); box = grid.getBoundingClientRect();
             z = box.width / Math.max(1, grid.offsetWidth);
             ghost = src.cloneNode(true);
@@ -203,10 +229,9 @@ function gridDragTile(ev, src, grid, G, onDrop, onClick) {
     };
     const up = e => {
         if (e.pointerId !== pid) return;
-        e.preventDefault();
-        const dragged = !!ghost, to = at;
+        if (ghost) e.preventDefault();
+        if (ghost && at >= 0) onDrop(at);
         end();
-        if (!dragged) onClick(e); else if (to >= 0) onDrop(to);
     };
     const key = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(); } };
     const down = e => { if (e.button === 2) { e.preventDefault(); e.stopPropagation(); end(); } };

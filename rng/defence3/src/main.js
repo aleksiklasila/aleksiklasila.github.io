@@ -2784,7 +2784,7 @@ function initInput() {
             if (setStartingResourcesPopupOpen(false)) return;
             if (setUnitStateHelpPopupOpen(false)) return;
             if (setHelpPopupOpen(false)) return;
-            if (layoutEditOn) { setLayoutEdit(false); return; }
+            if (layoutAnswer('no')) return;
             // One layer at a time: the left panel's thing (its menu and the building picked to place), then the
             // selection.
             const hadThing = typeof closeBottomBarMenus === 'function' && closeBottomBarMenus();
@@ -6299,7 +6299,7 @@ function initUiZoomControl() {
         if (dir === 0) setUiZoom(1); else stepUiZoom(dir);
     }, true);
 }
-// The side panels' widths and the bottom bar's height: their edges dragged in the layout mode (layout_edit.js; else the
+// The side panels' widths and the bottom bar's height: their edges dragged (layout_edit.js asks to keep it; locked, the
 // edges take no press), kept in localStorage; a double click on an edge: its default back. The game view's canvases
 // follow each change, as after a window resize.
 let panelSizes = {};
@@ -6334,8 +6334,9 @@ function initPanelResizers() {
         h.title = 'Drag to resize · double click: default size';
         el.appendChild(h);
         h.addEventListener('pointerdown', ev => {
-            if (ev.button !== 0 || !layoutEditOn) return;
+            if (ev.button !== 0) return;
             ev.preventDefault(); ev.stopPropagation();
+            if (!layoutChangeBegin()) return;
             h.setPointerCapture(ev.pointerId);
             h.classList.add('active');
             // (Sizes in the panel's own pixels: its zoom divided out of the pointer's.)
@@ -6351,12 +6352,15 @@ function initPanelResizers() {
                 h.classList.remove('active');
                 h.removeEventListener('pointermove', move); h.removeEventListener('pointerup', up); h.removeEventListener('pointercancel', up);
                 _panelSizesSave();
+                layoutChangeEnd();
             };
             h.addEventListener('pointermove', move); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
         });
         h.addEventListener('dblclick', () => {
+            if (!layoutChangeBegin()) return;
             delete panelSizes[k]; _panelApply(k, 0); _panelResized();
             _panelSizesSave();
+            layoutChangeEnd();
         });
     }
 }
