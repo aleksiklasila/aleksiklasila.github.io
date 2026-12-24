@@ -10,7 +10,7 @@ import {Ground,type World} from './ground.ts'
 import {guns} from './pieces.ts'
 import type {Pose} from './poses.ts'
 import {Brawl} from './brawl.ts'
-import {anywhere,domed,rest,spawn,surface,type Round} from './round.ts'
+import {anywhere,domed,spawn,surface,type Round} from './round.ts'
 import {terrain} from './terrain.ts'
 import {Spring} from './spring.ts'
 import {Squeeze} from './squeeze.ts'
@@ -429,7 +429,7 @@ export class Bots {
       b.ghostUntil=now+2
       const way=this.steer(b,map,cell,wish,r)
       if(way===undefined)b.ghostUntil=0
-      else b.powerAt=now+2+rest
+      else b.powerAt=now+2+r.recharge
       return way
     }
     const to=r.mode==='train' && r.railway.train(b.id).length>1 && r.railway.tail(b.id)
@@ -437,7 +437,7 @@ export class Bots {
     const from=pose.position.clone()
     pose.position.copy(to.position)
     if(!this.open(b,map,cell,to.yaw+Math.PI,r)){pose.position.copy(from);return}
-    b.powerAt=now+rest
+    b.powerAt=now+r.recharge
     b.floor=to.position.y
     pose.yaw=wrap(to.yaw)
     b.moved.copy(to.position);b.movedAt=now
@@ -617,7 +617,7 @@ export class Bots {
         if(rival && now>=b.powerAt && !b.up && r.pvp && (pose.ride==='tank' || pose.ride==='crawler')){
           const far=rival.position.distanceTo(p),tank=pose.ride==='tank'
           if(far<(tank?1.1:.45)){
-            b.powerAt=now+rest+(tank?domed:0)+(3+9*Math.random())*(1-.6*b.form)
+            b.powerAt=now+r.recharge+(tank?domed:0)+(3+9*Math.random())*(1-.6*b.form)
             if(tank)r.act('power',p,pose.yaw,b.id)
             else{b.rise=2.7;b.up=b.slamming=true}
           }
@@ -756,6 +756,7 @@ export class Bots {
       pose.pitch=b.nod.to(pose.pitch,b.up?0:b.slope,27,dt)
       pose.airborne=b.up
       pose.motion.ghost=now<b.ghostUntil
+      pose.motion.slam=b.slamming
       party.push({...pose,id:b.id})
       b.avatar.show(pose,dt,r.gunFor(b.id),r.arena.knocked(b.id),0,out)
       const coat=r.color(b.id)

@@ -84,6 +84,12 @@ optimized build (MOVE replay ~3-6% faster than without, same outputs).
 No Visual Studio / MSVC is needed: the crate has no dependencies and links
 with the bundled `rust-lld`.
 
+`node wasm/build.cjs --ai` builds the computer's teams' module, a crate of
+its own (`wasm/ai/`, the same flags and rules) into `src/ai/ai_wasm.js`. It
+runs over the simulation's memory and is loaded only by a match that has
+AI players (`src/game/match_modes.js` `simAiOn`): a change to it never
+rebuilds the base game's kernels.
+
 ### Rules for `src/lib.rs`
 
 * `#![no_std]`, no statics, no allocation, and no integer `/` or `%` that can

@@ -79,6 +79,7 @@ function _simParCheckErr(ctl) {
 // _simHeapGrowAhead), never waited for.
 const SIM_LANE_TICK = 0, SIM_LANE_LONG = 1, SIM_LANE_T10 = 2, SIM_LANE_T5 = 3, SIM_LANE_T1 = 4, SIM_LANE_T05 = 5, SIM_LANE_IX = 6, SIM_LANE_BUILD = 7, SIM_LANE_HASH = 10, SIM_LANE_GROW = 11;
 const SIM_LANE_TRAFFIC = 12;
+// (9: the computer's teams' (src/ai/ai_kernels.js), in no order here: put last in it where they play.)
 // SIM_LANE_FLOW: the flow looks the movement left approximate, made exact
 // between the movement and the tick's end (unit.js flowLooksPost / Commit).
 const SIM_LANE_FLOW = 13;
@@ -939,6 +940,11 @@ function simParallelBind(name, arr) {
     if (_simBindBatch !== null) { _simBindBatch.push(name, value, wptr); return; }
     for (let w of _simPool.helpers) w.postMessage({ type: 'bind', name, arr: value, ver: _simParRegVer, wptr });
 }
+// More kernels for the helpers, mid-way (src/ai: a match with the computer's teams).
+function simParallelScripts(urls) {
+    _simParRegVer++; _simParBinds++;
+    if (_simPool) for (const w of _simPool.helpers) w.postMessage({ type: 'scripts', urls, ver: _simParRegVer });
+}
 function simParallelBindBatch() { if (_simBindBatch === null) _simBindBatch = []; }
 function simParallelBindFlush() {
     const B = _simBindBatch;
@@ -1516,6 +1522,15 @@ function simParallelHelperMain() {
             const L = m.list;
             for (let i = 0; i < L.length; i += 3) { _simParReg[L[i]] = _simBindArray(L[i + 1], L[i + 2]); _simParWPtr[L[i]] = L[i + 2] >= 0 ? L[i + 2] : -1; }
             _simParBinds++;
+            if (m.ver > regVer) regVer = m.ver;
+            bindingsChanged = true;
+            if (ctl) Atomics.notify(ctl, SIM_PAR_GEN);
+        } else if (m.type === 'scripts') {
+            // (simParallelScripts: jobs posted after them wait for them, as for a binding.)
+            // (Not to be had, asked three times: this helper goes, before it takes a job of a kernel it has not got; the others and
+            // the simulation's thread take its chunks.)
+            try { for (const u of m.urls) for (let n = 0; ; n++) { try { importScripts(u); break; } catch (err) { if (n >= 2 || !err || err.name !== 'NetworkError') throw err; } } }
+            catch (err) { console.error('[sim helper] scripts', err); self.close(); return; }
             if (m.ver > regVer) regVer = m.ver;
             bindingsChanged = true;
             if (ctl) Atomics.notify(ctl, SIM_PAR_GEN);
@@ -2186,7 +2201,7 @@ SIM_KERNELS[SIM_KERNEL_ACQ_SNAP] = function (R, P, chunk) { _simRust(_simAcqSnap
 // building) the first with one, of that class the nearest whose tile is
 // nearer than the range (by its centre), lowest tile first on a tie;
 // hostile (acq.sown, see mv.struct) and in sight; the blocks around holding
-// none (acq.hss) end it at once.
+// none (acq.hss) end it at once. (An attack-moving unit passes traps by, acq_sample.rs area_batch: it walks over them.)
 // (Its Rust twin: wasm/src/lib.rs acq_scan; the structure look skips
 // sixteen empty tiles at a time.)
 const _simAcqScanW = _simWK(['acq.scls', 'acq.sown', '?acq.hss', 'acq.sout', 'acq.x', 'acq.y', 'acq.own', 'acq.flags', 'acq.cmd', 'acq.rng', 'acq.id',

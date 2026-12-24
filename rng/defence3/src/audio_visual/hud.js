@@ -1519,6 +1519,7 @@ function updateHUD() {
     if (_hudEls.builds && typeof playerStructureCount === 'function') _renderHudBuilds(playerStructureCount(localPlayerId), getPlayerStructureLimit());
     let secs = Math.floor(gameTime / TICK_RATE);
     if (modeState !== null) modeHudUpdate();
+    if (localDefeated || _watch.key !== '') watchHud();
     if (_hudCache.time !== secs) { _hudCache.time = secs; let m = Math.floor(secs / 60), s = secs % 60; _hudEls.time.textContent = `${m}:${s.toString().padStart(2, '0')}`; }
     let netText = _hudNetText();
     if (_hudCache.fps !== _fpsDisplay || _hudCache.tps !== _tpsDisplay || _hudCache.net !== netText) {
@@ -1960,7 +1961,7 @@ function renderBuildItemDetailedStats(key) {
                 let burnDuration = getBuildingStatForOwner(localPlayerId, key, level, 'burnDuration');
                 let blastDamage = getBuildingStatForOwner(localPlayerId, key, level, 'blastDamage');
                 let blastRadius = getBuildingStatForOwner(localPlayerId, key, level, 'blastRadius');
-                addRow('Burn DPS', Number.isFinite(burnDps) ? burnDps.toFixed(2) : '0', { kind: 'building', key, statKey: 'burnDps' });
+                addRow('Burn DPS', formatResearchStatValue('burnDps', burnDps), { kind: 'building', key, statKey: 'burnDps' });
                 addRow('Burn Duration', Number.isFinite(burnDuration) ? `${burnDuration.toFixed(1)}s` : '0.0s', { kind: 'building', key, statKey: 'burnDuration' });
                 if (Number.isFinite(blastDamage) && Number.isFinite(blastRadius) && blastDamage > 0 && blastRadius > 0) {
                     addRow('Blast Damage', blastDamage.toFixed(2), { kind: 'building', key, statKey: 'blastDamage' });
@@ -1969,12 +1970,12 @@ function renderBuildItemDetailedStats(key) {
             } else if (key === 'poison') {
                 let poisonDps = getBuildingStatForOwner(localPlayerId, key, level, 'poisonDps');
                 let poisonDuration = getBuildingStatForOwner(localPlayerId, key, level, 'poisonDuration');
-                addRow('Poison DPS', Number.isFinite(poisonDps) ? poisonDps.toFixed(2) : '0', { kind: 'building', key, statKey: 'poisonDps' });
+                addRow('Poison DPS', formatResearchStatValue('poisonDps', poisonDps), { kind: 'building', key, statKey: 'poisonDps' });
                 addRow('Poison Duration', Number.isFinite(poisonDuration) ? `${poisonDuration.toFixed(1)}s` : '0.0s', { kind: 'building', key, statKey: 'poisonDuration' });
             } else if (key === 'ice') {
                 let freezeDps = getBuildingStatForOwner(localPlayerId, key, level, 'freezeDps');
                 let freezeDuration = getBuildingStatForOwner(localPlayerId, key, level, 'freezeDuration');
-                addRow('Freeze DPS', Number.isFinite(freezeDps) ? freezeDps.toFixed(2) : '0', { kind: 'building', key, statKey: 'freezeDps' });
+                addRow('Freeze DPS', formatResearchStatValue('freezeDps', freezeDps), { kind: 'building', key, statKey: 'freezeDps' });
                 addRow('Freeze Duration', Number.isFinite(freezeDuration) ? `${freezeDuration.toFixed(1)}s` : '0.0s', { kind: 'building', key, statKey: 'freezeDuration' });
             } else if (key === 'elements') {
                 let burnDps = getBuildingStatForOwner(localPlayerId, key, level, 'burnDps');
@@ -1983,9 +1984,9 @@ function renderBuildItemDetailedStats(key) {
                 let burnDuration = getBuildingStatForOwner(localPlayerId, key, level, 'burnDuration');
                 let poisonDuration = getBuildingStatForOwner(localPlayerId, key, level, 'poisonDuration');
                 let freezeDuration = getBuildingStatForOwner(localPlayerId, key, level, 'freezeDuration');
-                addRow('Burn DPS', Number.isFinite(burnDps) ? burnDps.toFixed(2) : '0', { kind: 'building', key, statKey: 'burnDps' });
-                addRow('Poison DPS', Number.isFinite(poisonDps) ? poisonDps.toFixed(2) : '0', { kind: 'building', key, statKey: 'poisonDps' });
-                addRow('Freeze DPS', Number.isFinite(freezeDps) ? freezeDps.toFixed(2) : '0', { kind: 'building', key, statKey: 'freezeDps' });
+                addRow('Burn DPS', formatResearchStatValue('burnDps', burnDps), { kind: 'building', key, statKey: 'burnDps' });
+                addRow('Poison DPS', formatResearchStatValue('poisonDps', poisonDps), { kind: 'building', key, statKey: 'poisonDps' });
+                addRow('Freeze DPS', formatResearchStatValue('freezeDps', freezeDps), { kind: 'building', key, statKey: 'freezeDps' });
                 addRow('Burn Duration', Number.isFinite(burnDuration) ? `${burnDuration.toFixed(1)}s` : '0.0s', { kind: 'building', key, statKey: 'burnDuration' });
                 addRow('Poison Duration', Number.isFinite(poisonDuration) ? `${poisonDuration.toFixed(1)}s` : '0.0s', { kind: 'building', key, statKey: 'poisonDuration' });
                 addRow('Freeze Duration', Number.isFinite(freezeDuration) ? `${freezeDuration.toFixed(1)}s` : '0.0s', { kind: 'building', key, statKey: 'freezeDuration' });
@@ -2035,19 +2036,19 @@ function renderBuildItemDetailedStats(key) {
         if (key === 'lava' && stats.damage > 0) {
             let burnDps = getBuildingStatForOwner(localPlayerId, key, level, 'burnDps');
             let burnDuration = getBuildingStatForOwner(localPlayerId, key, level, 'burnDuration');
-            addRow('Burn DPS', Number.isFinite(burnDps) ? burnDps.toFixed(2) : stats.damage.toFixed(2), { kind: 'building', key, statKey: 'burnDps' });
+            addRow('Burn DPS', formatResearchStatValue('burnDps', burnDps), { kind: 'building', key, statKey: 'burnDps' });
             addRow('Burn Duration', Number.isFinite(burnDuration) ? `${burnDuration.toFixed(1)}s` : '0.0s', { kind: 'building', key, statKey: 'burnDuration' });
         }
         if (key === 'poison_puddle' && stats.damage > 0) {
             let poisonDps = getBuildingStatForOwner(localPlayerId, key, level, 'poisonDps');
             let poisonDuration = getBuildingStatForOwner(localPlayerId, key, level, 'poisonDuration');
-            addRow('Poison DPS', Number.isFinite(poisonDps) ? poisonDps.toFixed(2) : stats.damage.toFixed(2), { kind: 'building', key, statKey: 'poisonDps' });
+            addRow('Poison DPS', formatResearchStatValue('poisonDps', poisonDps), { kind: 'building', key, statKey: 'poisonDps' });
             addRow('Poison Duration', Number.isFinite(poisonDuration) ? `${poisonDuration.toFixed(1)}s` : '0.0s', { kind: 'building', key, statKey: 'poisonDuration' });
         }
         if (key === 'ice_patch' && stats.damage > 0) {
             let freezeDps = getBuildingStatForOwner(localPlayerId, key, level, 'freezeDps');
             let freezeDuration = getBuildingStatForOwner(localPlayerId, key, level, 'freezeDuration');
-            addRow('Freeze DPS', Number.isFinite(freezeDps) ? freezeDps.toFixed(2) : stats.damage.toFixed(2), { kind: 'building', key, statKey: 'freezeDps' });
+            addRow('Freeze DPS', formatResearchStatValue('freezeDps', freezeDps), { kind: 'building', key, statKey: 'freezeDps' });
             addRow('Freeze Duration', Number.isFinite(freezeDuration) ? `${freezeDuration.toFixed(1)}s` : '0.0s', { kind: 'building', key, statKey: 'freezeDuration' });
         }
         if (key === 'sand' && stats.damage > 0) addRow('Slow Power', stats.damage.toFixed(2));
@@ -6328,10 +6329,11 @@ function showGameOver() {
     let el = document.getElementById('game-over');
     el.style.display = 'flex';
     fullVisibility = true;
-    document.getElementById('go-title').textContent = winner === localPlayerId ? 'VICTORY' : 'DEFEAT';
-    document.getElementById('go-title').style.color = winner === localPlayerId ? '#4f4' : '#f44';
+    const won = winner === ownTeamId();
+    document.getElementById('go-title').textContent = won ? 'VICTORY' : 'DEFEAT';
+    document.getElementById('go-title').style.color = won ? '#4f4' : '#f44';
     let secs = Math.floor(gameTime / TICK_RATE);
-    document.getElementById('go-stats').textContent = `Game lasted ${secs >= 3600 ? Math.floor(secs / 3600) + 'h ' : ''}${secs >= 60 ? Math.floor(secs / 60) % 60 + 'm ' : ''}${secs % 60}s`;
+    document.getElementById('go-stats').textContent = `Game lasted ${secs >= 3600 ? Math.floor(secs / 3600) + 'h ' : ''}${secs >= 60 ? Math.floor(secs / 60) % 60 + 'm ' : ''}${secs % 60}s` + (!won && winner >= 0 ? `. ${watchTeamName(winner)} (${TEAM_COLOR_NAMES[winner] || 'team'}) won.` : '');
     if (MODE !== null) document.getElementById('go-stats').innerHTML = arenaScoreHtml();
     let graphWrap = document.getElementById('go-graph-wrap');
     if (graphWrap) graphWrap.style.display = 'none';

@@ -11,7 +11,7 @@ const setup = JSON.parse(i.eval('JSON.stringify(' + chaos.setup({ mode: 'mega', 
 assert.deepEqual(setup.errors, []);
 const r = JSON.parse(i.eval(`(() => {
     const mine = barracks.filter(b => b && b.owner === 0 && b.energy > 0 && !b.underConstruction).slice(0, 40), theirs = barracks.filter(b => b && b.owner === 1).slice(0, 10);
-    for (const b of [...mine, ...theirs]) while (spawnQueueCount(b) > 0) spawnQueueShift(b);
+    for (const b of [...mine, ...theirs]) spawnQueueDrop(b, spawnQueueCount(b));
     const all = [...mine, ...theirs].map(b => [b.gy * GRID_W + b.gx, b]).sort((x, y) => x[0] - y[0]);
     const send = d => processActions([{ action: 'spawnCounts', worker: false, tkz: actionIdsEncode(all.map(x => x[0])), counts: all.map((x, k) => d(k)) }], 0);
     send(k => 3 + (k % 30));

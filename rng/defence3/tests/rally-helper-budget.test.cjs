@@ -11,7 +11,7 @@ const main = fs.readFileSync('src/main.js', 'utf8');
 const libs = ['src/utils/assign_nearest.js', 'src/utils/id_codec.js'].map(f => fs.readFileSync(f, 'utf8')).join('\n');
 const pending = [], sent = [], errors = [];
 const ctx = vm.createContext({ Float32Array, Int32Array, Uint8Array, Number, Array, Math, Map, Object, String, ArrayBuffer, TextDecoder,
-    TILE: 32, GRID_W: 100, GRID_H: 100, _matchLoadGen: 1, gameOver: false, multiRallyPoints: [], _rallyCoverOpen: null,
+    TILE: 32, GRID_W: 100, GRID_H: 100, _matchLoadGen: 1, gameOver: false, multiRallyPoints: [], _multiRallyChainKeys: null, _rallyCoverOpen: null,
     queueAction: a => sent.push({ ...a, keys: a._keys }),
     reportRuntimeError: (name, err) => errors.push(String(err)),
     Worker: class {
@@ -26,6 +26,7 @@ const ctx = vm.createContext({ Float32Array, Int32Array, Uint8Array, Number, Arr
     }
 });
 vm.runInContext(libs, ctx);
+vm.runInContext(main.slice(main.indexOf('    function _chainOfOthers('), main.indexOf('    }', main.indexOf('        return true;', main.indexOf('    function _chainOfOthers('))) + 5), ctx);
 vm.runInContext(main.slice(main.indexOf('    // A rally order: which point each building goes to'), main.indexOf('    function _findResearchRallyTargetNear')), ctx);
 ctx.list = Array.from({ length: 5001 }, (_, i) => ({ gx: i % 100, gy: Math.floor(i / 100), x: (i % 100) * 32 + 16, y: Math.floor(i / 100) * 32 + 16 }));
 ctx.small = [{ gx: 9, gy: 9, x: 304, y: 304 }];

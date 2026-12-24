@@ -69,6 +69,8 @@ test('a black hole pulls whoever is close and nobody else',()=>{
 
 test('a gun box gives a special gun for a few shots, and guests know which',()=>{
   const {r,me,foe,step}=game('deathmatch')
+  // What lies around is somewhere else each time, sometimes right here.
+  r.finds.update=()=>undefined
   for(let k=0;k<30;k++){
     r.unpack(1,box)
     assert.ok(specials.includes(r.gunFor(1)) && r.ammoFor(1)>=3)

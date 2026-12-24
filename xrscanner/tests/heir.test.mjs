@@ -238,3 +238,47 @@ for(const [name,plan] of Object.entries({
     }finally{Math.random=before;time.restore();delete globalThis.sessionStorage}
   }
 })
+
+test('two groups of one room find each other, however far apart their names are',async()=>{
+  const {Room}=await import('../src/room.ts')
+  const time=virtualTime(),before=Math.random
+  let s=31
+  Math.random=()=>(s=s*16807%2147483647)/2147483647
+  try{
+    for(const [many,alone] of [[0,3],[0,6],[6,0],[4,0],[9,2]]){
+      const net=network({latency:40}),key='a'.repeat(22)+many+alone,token=c=>c.repeat(24),rooms=[],load=async()=>net.peerFor(net.device())
+      const idle={opened(){},dropped(){},receive(){}}
+      const open=(gen,c,heard)=>{const r=new Room(undefined,{...idle,taken:g=>heard.push(g)},{resume:{key,token:token(c),host:true,at:Date.now(),seats:[],revision:0,gen},load});rooms.push(r);return r}
+      const big=[],small=[],host=open(many,'b',big)
+      await time.run(1000)
+      for(const c of ['c','d'])rooms.push(new Room(key,idle,{token:token(c),gen:many,load}))
+      await time.run(6000)
+      assert.equal(host.slots.length,2,many+' '+alone)
+      open(alone,'e',small)
+      await time.run(90000)
+      assert.ok(small.length>0 && small.every(g=>g===many),many+' '+alone+' heard '+small)
+      assert.equal(big.length,0,'the larger group stays')
+      for(const r of rooms)r.close()
+      await time.run(2000)
+    }
+  }finally{Math.random=before;time.restore?.()}
+})
+
+test('all paint survives another phone taking over, whichever way that one sees the room, and a splash gets around first',async()=>{
+  const {Turf}=await import('../src/turf.ts'),{inverse,project}=await import('../src/alignment.ts'),{Vector3}=await import('three')
+  const host=new Turf([1,2,3,4])
+  host.start({x:0,y:0,z:0})
+  // Out where a square has its corners.
+  for(const [id,x,z] of [[0,1.5,1.5],[1,-1.5,1.5],[2,-1.5,-1.5],[3,1.5,-1.5]])host.paint(id,{x,y:0,z},.3)
+  for(let k=0;k<12;k++){
+    const f={x:.3*k-1,y:0,z:1-.2*k,yaw:k*.55-3},back=inverse(f),heir=new Turf([1,2,3,4])
+    heir.soak(host.wet,new Vector3().copy(project(f,host.wet.center)),p=>project(back,p),0,2)
+    for(const [is,was] of [[0,2],[1,1],[2,0],[3,3]])assert.ok(Math.abs(heir.counts[is]-host.counts[was])<=4,'yaw '+f.yaw.toFixed(1)+' '+heir.counts+' of '+host.counts)
+  }
+  const guest=new Turf([1,2,3,4]),send=n=>{while(n--)guest.present(Int16Array.from(host.snapshot()))}
+  send(200)
+  assert.deepEqual(guest.counts,host.counts)
+  host.paint(1,{x:.3,y:0,z:.4},.34)
+  send(18)
+  assert.deepEqual(guest.counts,host.counts,'known within a second')
+})

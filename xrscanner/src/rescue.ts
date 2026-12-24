@@ -2,8 +2,6 @@ import {Vector3} from 'three'
 
 export type Phase='idle'|'call'|'lift'|'carry'|'lower'
 const wait=1.2,lift=.8,hold=1,down=.8
-// Seconds until it can come again.
-export const rest=10
 // How far it takes someone.
 export const leash=5
 const height=.36

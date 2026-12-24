@@ -59,6 +59,8 @@ async function launch(url, { width = 1280, height = 800, timeoutMs = 120000, hea
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await send('Page.navigate', { url });
     for (let i = 0; i < 150; i++) { await sleep(200); try { if (await ev(`document.readyState === 'complete'`)) break; } catch {} }
+    // (SKIP_PREWARM=1: a machine without a GPU, where the loading's model views take many minutes: none are made ahead.)
+    if (process.env.SKIP_PREWARM) { try { await ev("typeof _maybeViewSweep === 'function' && void (() => { _maybeViewSweep = () => { }; viewSweepBusy = () => false; _maybePrewarmSelection = () => { }; selectionPrewarmBusy = () => false; _maybePrewarm3DView = () => { }; prepareRendererLodAssets = () => undefined; })()"); } catch {} }
     // Edge runs as a tree of processes: ask it to exit, then make sure the
     // whole tree is gone.
     const close = async () => {

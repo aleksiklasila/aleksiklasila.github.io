@@ -2,6 +2,14 @@
 
 Defaults picked while working without asking. Newest first. Change any of them.
 
+- **Settings for each player** (2026-12-24, asked for): jumps and landings, dust, blasts, flashes and floor arrows can each be turned off, and so can sound and vibration, which used to be one switch. All on at first. They stay on that phone, nothing of it is sent, and none of it changes how a game goes.
+- **Phones on different networks**: the relay servers that come with PeerJS no longer exist (checked 2026-12-24), so two phones whose networks let nothing in can't connect. The room now says so and suggests the same Wi-Fi or a hotspot. A relay (TURN) needs an account somewhere; it would go into `iceServers` in `src/room.ts`.
+- **How long abilities take** (asked for): 3, 5, 10 or 20 s under Settings, the helicopter 5, 10, 20 or 40 s. Turrets, missiles, ramps, walls and traps get faster or slower along with the abilities. In a room it's the same for everyone, set by the phone that counts, also in the middle of a game. The seconds left show on the button, which each player can turn off.
+- **New versions**: the page looks once whether a newer one is out and reloads itself, but only while nothing has begun. Phones on different versions can't play together, and now both of them say so.
+- **Missiles** brake to turn and go off when they pass someone close enough. Before, most of them circled around whoever was closer than about 40 cm until their time was up.
+- **Paint the floor**: paint sticks within 2.5 m of the middle, on a disc instead of a square of the same size. When another phone takes over, which sees the room turned, the corners of the square used to be lost, and with them all points of whoever had painted there.
+- **Slow phones**: a phone that shows fewer than about 17 pictures a second drives as fast as the others now. Before, its ride fell behind by up to 30 %. It doesn't make up for pauses, or when working out the ride is itself what takes so long.
+- **QR code**: a room shows its invite as a code until someone joins, and anyone in the room can show it again.
 - **No perfect place** (2026-12-23): the castle, the rally track and the pitch look around the room once and then take the best place there is, also on rough ground or with a gate that leads nowhere. A castle always has at least two gates one can use.
 - **Hollows in the scan**: spots more than 8 cm below the floor with floor around them (within 45 cm, on five sides of eight or more, and not leading down on any) are filled. Steps down, stairs and lower parts of a room stay as they are. A real hole in the floor that small would get filled as well.
 - **Nobody waits long** (2026-12-23): results stay for 2 s (3 s in Last one standing), a round starts 1.8 s after everybody is in place. The vote inside Party mix closes after 8 s or 0.7 s after the last vote, and so does the one on the next game, counted from the first vote.
@@ -78,3 +86,4 @@ Defaults picked while working without asking. Newest first. Change any of them.
 - **Four buttons with a color for each place** (asked for). The train has its horn where the others have jump or gas, and on the middle of its stick. In Light trails the bike has jump there, since it drives by itself. A place stays empty where there is nothing to do, like the rope in Rumble.
 - **A missile instead of a wall** (asked for): ready again after 14 s, follows the closest rival in reach.
 - **Bots with abilities**: tanks and crawlers use theirs on rivals close by, not every time they could. Bikes and trains keep it for when the way ahead is blocked. Trains of bots also look out for other engines now, which cut their crashes to about a third.
+- **Jumps and landings show again** (asked for): a puff and a ring on the floor, as before. Whoever doesn't want that turns it off under Settings, and then only a slam leaves a ring.

@@ -228,6 +228,9 @@ output{color:#e6edef;font-family:var(--mono)}
 .sticks .up{top:5px}.sticks .down{bottom:5px}
 .pedals{display:grid;grid-template-columns:repeat(2,clamp(56px,21cqw,86px));gap:clamp(7px,1.8cqw,12px)}
 #drive .pedals button{--wait:0%;position:relative;overflow:hidden;isolation:isolate;border-radius:22px;flex-direction:column;gap:2px;transition:transform .08s,background .15s}
+#drive :is(.pedals button,#resetDrive)[data-left]:not([data-left=''])::after{content:attr(data-left);position:absolute;inset:0;display:grid;place-items:center;font-size:24px;font-weight:750;font-variant-numeric:tabular-nums;color:#fff;text-shadow:0 0 6px #000,0 0 2px #000}
+#drive #resetDrive[data-left]::after{font-size:17px}
+#drive :is(.pedals button,#resetDrive)[data-left]:not([data-left='']) svg{opacity:.35}
 .pedals button::before{content:'';z-index:-1;position:absolute;inset:auto 0 0;height:var(--wait);background:#05100dc4;transition:height .2s linear}
 #drive .pedals svg{width:34px;height:34px;stroke-width:2.3}
 #drive .pedals button.empty{opacity:.42}
@@ -279,16 +282,24 @@ output{color:#e6edef;font-family:var(--mono)}
   width:min(94%,380px);max-height:96%;overflow:auto;box-shadow:0 8px 32px #0005}
 .drivePopup strong{font-size:17px}
 .drivePopup .row{margin-bottom:8px}
-#driveMenu>div>button{width:100%;justify-content:flex-start;background:#202c31;border-color:#425156;border-radius:12px;min-height:48px;margin-top:8px}
-#driveMenu>div>button[aria-pressed=true]{color:var(--mint);border-color:var(--mint);background:#193a32}
+#driveMenu button:not(.square){width:100%;justify-content:flex-start;background:#202c31;border-color:#425156;border-radius:12px;min-height:48px;margin-top:8px}
+#driveMenu button:not(.square)[aria-pressed=true]{color:var(--mint);border-color:var(--mint);background:#193a32}
 #driveMenu b{font-weight:inherit;text-align:left}
 #driveMenu small{display:block;margin-top:1px;font-size:11.5px;font-weight:450;color:#a9b8bb}
-#driveMenu span{margin-left:auto;font-weight:650}
+#driveMenu #times div{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-top:6px}
+#drive #driveMenu #times button{width:auto;justify-content:center;margin:0;padding:0 4px;min-height:40px;font-size:13px}
+#drive #driveMenu #times button:disabled{opacity:.66}
+#driveMenu h4{margin:16px 4px 0;font-size:13px;font-weight:650;color:#dfe8eb}
+#driveMenu h4 small{display:inline;margin-left:6px}
+#driveMenu button span{margin-left:auto;font-weight:650}
 #driveMenu p:not(:empty){margin:8px 4px 0;color:#c0cece;line-height:1.4;overflow-wrap:anywhere}
 #shareStatus{user-select:text}
 .rideList{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px}
 .rideList [hidden]{display:none!important}
 #multiplayer{background:#17282c;border:1px solid #375156;border-radius:14px;padding:8px 10px;margin-bottom:10px;font-size:13px}
+#inviteCode{margin:10px 0 2px;text-align:center}
+#drive #inviteCode svg{display:block;width:min(220px,70%);height:auto;aspect-ratio:1;margin:0 auto;border-radius:12px;background:#fff;fill:#000;stroke:none;shape-rendering:crispEdges}
+#inviteCode p{margin:6px 0 0;font-size:12px}
 .roomLine,#roomActions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .roomLine{justify-content:space-between;color:var(--mint)}
 #roomHelp,#roomMessage:not(:empty){margin:5px 0;color:#ccdadc;line-height:1.35}

@@ -89,7 +89,7 @@ function _arenaTiles(k) {
     return side >= 1 ? 1 / (side * side) : Math.ceil(d / TILE) ** 2;
 }
 // shop: { R: the round's rules, plans: { team: army }, votes: the draft it came of }.
-function arenaPrepare(teams, solo, shop) {
+function arenaPrepare(teams, shop) {
     const R = shop ? shop.R : arenaRules(null), S = MODE_SETUP, given = S.army === 'buy' ? null : arenaGiven(R), armies = {}, money = {};
     // (A team that bought nothing: a random army, as an AI's.)
     for (const t of teams) {
@@ -98,15 +98,16 @@ function arenaPrepare(teams, solo, shop) {
         money[t] = Math.max(0, R.pay - arenaCost(armies[t], R));
     }
     // (star: what walking takes, for about as long as a fight.)
-    MODE = { id: 'arena', seed: Math.floor(Math.random() * 2147483647), ai: solo ? teams.find(t => t !== localPlayerId) : -1, round: R.round, need: R.need, wins: R.wins,
+    MODE = { id: 'arena', seed: Math.floor(Math.random() * 2147483647), round: R.round, need: R.need, wins: R.wins,
         level: R.level, research: R.research, armies, money, star: R.pay * 20, zoneSeconds: Math.max(0, Math.round(S.zone * 60)), votes: (shop && shop.votes) || null };
     // The map: as much floor as all the units take up the set part of. (A drawn map is as it was drawn.)
     // (And as much as the largest of them needs on its own side of it.)
     let tiles = 0, most = 1, wide = 0;
     for (const t of teams) { let own = 0; for (const k in armies[t]) own += _arenaTiles(k) * armies[t][k]; tiles += own; wide = Math.max(wide, own); most = Math.max(most, arenaCount(armies[t])); }
     if (MAP_TYPE !== 'custom') {
-        const side = Math.sqrt(Math.max(tiles / (Math.max(1, Math.min(60, S.density)) / 100), wide * teams.length / 0.35) / Math.max(0.2, 1 - VOID_DENSITY / 100));
-        GRID_W = GRID_H = Math.max(32, Math.min(MAP_SIZE_MAX, Math.ceil(side / 8) * 8));
+        // (Rivers leave the armies strips to stand on: more room, or they begin within reach of each other.)
+        const strips = MAP_TYPE === 'rivers', side = (strips ? 1.25 : 1) * Math.sqrt(Math.max(tiles / (Math.max(1, Math.min(60, S.density)) / 100), wide * teams.length / 0.35) / Math.max(0.2, 1 - VOID_DENSITY / 100));
+        GRID_W = GRID_H = Math.max(strips ? 48 : 32, Math.min(MAP_SIZE_MAX, Math.ceil(side / 8) * 8));
         WORLD_W = GRID_W * TILE; WORLD_H = GRID_H * TILE;
     }
     GOLD_MINE_COUNT = ASTAR_MINE_COUNT = 0;

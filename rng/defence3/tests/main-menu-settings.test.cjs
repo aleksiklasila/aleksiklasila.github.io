@@ -58,7 +58,9 @@ for (const mode of ['full', 'team', 'history']) {
     assert.equal(editor.config.MAP_VISIBILITY, mode, 'Config uses current menu selection');
     assert.equal(editor.config.GAME_MODE, 'killking');
     context.saved = JSON.parse(JSON.stringify(snapshot));
-    for (const el of controls.values()) {
+    for (const [id, el] of controls) {
+        // (One whose choices the page's script makes, cfg-unit-level: none here.)
+        if (id in snapshot.lobby.selects && !el.options.length) continue;
         if (el.type === 'checkbox') el.checked = !el.checked;
         else if (el.options.length) el.value = el.options.find(o => o.value !== el.value)?.value || el.value;
         else el.value = '1';

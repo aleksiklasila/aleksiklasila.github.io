@@ -1406,3 +1406,42 @@ Left:
 - The ~10 s slower start.
 - The research lab section's first ~1 s frame.
 - GPU noise in the noise fuzz (CPU only so far).
+
+### 2026-12-24: the experimental features in multiplayer (AIs, the arena), a desync by helpers' timing
+
+Found by two new fuzzers, each reproduced before its fix and passing after it.
+
+- **AIs: a desync by when a helper gets to the job.** The AI's kernels run in the background over some ticks, and three
+  things they read went on changing meanwhile, on each peer at another moment: the allocator's free counts (a slab that
+  had emptied by then was not counted), the acquisition's snapshot (units moved in memory move in some of its columns
+  only, `k_acq_replay`), and the tiles' kind (a tower built or lost). With units in motion two peers whose helpers were
+  not alike diverged within ~100 ticks. Now: the counts are not looked at, the count of the units ends before the moves
+  are applied (`simAi.countSettle`), and the tiles' kind is copied by the chain's first stage. No foreground cost.
+- **AIs: memory past the research table.** The table has 16 levels a stat; with a Max Research Level above 16 the kernel read
+  the next stat's costs, and past the last one whatever lay there. It ends at 16 now. (More would need the kernel's stride.)
+- **A join whose snapshot had orders waiting failed.** `orderQueueRestore` admits them with a kernel, which a page whose
+  simulation runs in its worker has not got: it threw, and the join was tried again and again until a snapshot had none. An
+  AI's orders wait at most ticks, a player's from 4096 units on. The page now holds the rows for its worker.
+- **After the host left, a rematch (or the arena's next round) was another match**: it was made of the new host's own menu.
+  A start now brings the menu it was made of (`matchStartConfig.menu`), and who becomes the host takes it over as the
+  match ends. A guest's own menu, which every match's rules were written over, is kept and there again at the main menu.
+- An AI's files are fetched in the lobby already, and asked for up to three times at the start; a helper that cannot get
+  them ends instead of taking jobs of kernels it has not got.
+- Kill King: an AI whose king has fallen is out, as a player is: no more orders, and the others leave what is left of it.
+- AIs: a second's orders were shared out over 11 ticks where 9 are left before the next: in 13 % of the seconds the last
+  ones, where the army and the workers go, were dropped. None are now.
+- AIs: behaviours Boom, Creep, Swarm and Adapts, the option Turrets, research for moles and scouts.
+  `tests/ai-league.cjs` plays them against each other (~15 s a match). Against Optimal at Impossible, six matches each:
+  Rush won 4, Adapts, Boom, Swarm and Creep 3, Raid and Waves 2; Defend holds its land and does not win. Impossible
+  beat Hard in 7 of 8.
+
+Tests:
+- `multiplayer-lane-timing`: one peer's background lanes, all of them, run at random moments and its units move in memory at
+  every chance, the other's as late as possible. Passes for seeds 1..8. Run it for any change of a background job.
+- `multiplayer-ai-fuzz`: maps, settings, reloads, freezes, lag, a host that leaves, divergences made in the AI's own state.
+- `multiplayer-ai` cases `waiting` and `early`; `browser-mp-rematch-menu` (three tabs; `--arena`: the next round with its shop).
+- The harness took the menu's rehearsal worker for the match's now and then (`evalSim` read another world), and a world's
+  ~1 GB of wasm heaps stayed until the collector came by: named at the match's start now, collected at the next world's
+  (`--expose-gc`, which `run-full.cjs` and `run-all.cjs` pass). `ONE_WORLD=1` empties a test's earlier worlds:
+  ~160 MB a world instead of ~830, for a machine with 8 GB. `SKIP_PREWARM=1` for the Edge tests on one without a GPU.
+- Ten tests that the features of 12-19..23 had left behind (stubs, the turrets' new numbers) brought up to date.

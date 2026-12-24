@@ -348,3 +348,101 @@ test('every game has a line about it, and every button a word on what it does',a
   for(const [k,v] of Object.entries(does))assert.ok(v.length<50,k)
   assert.ok(what('Blaster','siege') && what('Hammer','rally'))
 })
+
+test('jumps and landings show on the floor unless one turns that off, a slam always does, on the phones of others too',()=>phone(async p=>{
+  const {Avatar}=await import('../src/avatar.ts')
+  await p.step(30)
+  const {drive}=p,{juice,play}=drive,heard=[],rings=[]
+  for(const [mode,ride] of [['deathmatch','robot'],['deathmatch','crawler'],['race','bike']]){
+    p.start(mode,ride,{limit:'240'})
+    p.think=()=>({});p.steer=()=>{}
+    p.r.finds.update=()=>undefined
+    p.r.arena.hit=()=>false
+    await p.step(260)
+    play.bots?.bots.forEach(b=>b.powerAt=1e12)
+    const {ring}=juice.fx,sound=juice.sound.play
+    juice.sound.play=n=>{heard.push(n)}
+    juice.fx.ring=(...a)=>{rings.push(a)}
+    for(const show of [true,false]){
+      if(juice.tastes.on('landing')!==show)p.lists['[data-taste]'].find(b=>b.dataset.taste==='landing').onclick()
+      heard.length=rings.length=0
+      drive.hopUp()
+      assert.ok(heard.join()==='jump' && !rings.length)
+      assert.ok(drive.airborne)
+      for(let i=0;i<200 && drive.airborne;i++)await p.step(1)
+      assert.ok(!drive.airborne)
+      const landings=rings.filter(r=>r[4]==='landing').length
+      assert.ok(!heard.some(n=>n==='heavy') && landings===1 && (mode==='race' || rings.length===1),ride+' '+heard)
+      // What is asked for and what shows are two things.
+      juice.fx.clear();ring.apply(juice.fx,[new Vector3(),0xffffff,.3,.3,'landing'])
+      assert.equal(juice.fx.idle,!show)
+      juice.fx.clear()
+      await p.step(20)
+    }
+    p.lists['[data-taste]'].find(b=>b.dataset.taste==='landing').onclick()
+    if(ride==='crawler'){
+      drive.special()
+      for(let i=0;i<200 && drive.airborne;i++)await p.step(1)
+      assert.ok(heard.includes('heavy'))
+    }
+    juice.fx.ring=ring;juice.sound.play=sound
+  }
+  // Changing rides in the middle of a slam leaves the slam behind.
+  play.stop()
+  drive.select('crawler')
+  await p.step(60)
+  drive.special()
+  await p.step(3)
+  assert.ok(drive.airborne && drive.slamming)
+  drive.select('robot')
+  assert.ok(!drive.slamming)
+  const {play:sound}=juice.sound
+  heard.length=0
+  juice.sound.play=n=>{heard.push(n)}
+  await p.step(60)
+  drive.hopUp()
+  assert.ok(drive.airborne)
+  for(let i=0;i<200 && drive.airborne;i++)await p.step(1)
+  assert.deepEqual(heard,['jump','land'])
+  juice.sound.play=sound
+  // Someone else's crawler: the same fall, with and without meaning it.
+  for(const slam of [false,true]){
+    const a=new Avatar(1);let thuds=0
+    a.slam=()=>thuds++
+    const pose=(y,airborne)=>({ride:'crawler',position:new Vector3(0,y,0),yaw:0,pitch:0,roll:0,pivot:drive.car.pivot.quaternion.clone(),airborne,motion:{velocity:new Vector3(),boost:false,descending:airborne,slam:slam && airborne}})
+    for(const y of [.5,.4,.3,.2,.1])a.show(pose(y,true),1/60,-1,false,0)
+    for(let i=0;i<5;i++)a.show(pose(0,false),1/60,-1,false,0)
+    assert.equal(thuds,Number(slam))
+  }
+}))
+
+test('the settings change how long an ability takes, and the button counts it down unless one turns that off',()=>phone(async p=>{
+  await p.step(30)
+  const {drive}=p,{play}=drive,pick=(key,v)=>p.lists['[data-'+key+']'].find(b=>b.dataset[key]===v)
+  p.start('deathmatch','crawler',{limit:'240'})
+  p.think=()=>({});p.steer=()=>{}
+  p.r.arena.hit=()=>false
+  // Nothing to pick up instead.
+  p.r.finds.update=()=>undefined
+  await p.step(260)
+  p.get('driveSettings').onclick()
+  assert.equal(pick('charge','0')['aria-pressed'],'true')
+  pick('charge','1').onclick();pick('lift','1').onclick()
+  assert.equal(pick('charge','1')['aria-pressed'],'true')
+  p.get('closeDriveMenu').onclick()
+  await p.step(3)
+  assert.ok(p.tap('power'))
+  await p.step(3)
+  assert.equal(play.second.of,3)
+  assert.equal(p.get('second').dataset.left,'3')
+  pick('taste','timers').onclick()
+  await p.step(2)
+  assert.equal(p.get('second').dataset.left,'')
+  pick('taste','timers').onclick()
+  await p.step(60)
+  assert.equal(p.get('second').dataset.left,'2')
+  await p.step(140)
+  assert.equal(p.get('second').dataset.left,'')
+  assert.ok(!(play.second.wait>0) && p.tap('power'),'again after three seconds')
+  assert.equal(play.awaits,5)
+}))

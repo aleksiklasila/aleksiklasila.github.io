@@ -218,7 +218,11 @@ const SNAP_FORMAT = 9;
 // dequeueResearch / moveResearch gone.
 // 68: game modes (match_modes.js: modeState), bans (match_bans.js) and drawn maps (custom_map.js), stats at most
 // STAT_VALUE_MAX.
-const SIM_RULES_REVISION = 69;
+// 75: the AIs' count of the units and the tiles' kind are of the moment it was asked for (ai_kernels.js), their research
+// ends at the levels their table has and knows moles and scouts.
+// 76: more behaviours of the AIs (ai.js AI_STYLES, _aiAdapt). 77: their turrets, an option.
+// 78: Kill King: one without its king is out (aiKings). 79: none of their orders dropped (_aiGive).
+const SIM_RULES_REVISION = 79;
 // (A unit's role memory fields, unit.js UNIT_ROLE_FIELDS: prototype accessors, unset by undefined.)
 let _SNAP_ROLE_FIELDS = null;
 const SNAP_TILDE = 126;
@@ -639,6 +643,7 @@ function _snapHashGlobals(slice = -1, round = 0) {
     h = Math.imul(h ^ resigned, 16777619);
     for (let t of (activeTeamIds || [])) h = Math.imul(h ^ ((t | 0) + 1), 16777619);
     if (modeState !== null) h = _snapHDeep(h, modeState, 4);
+    if (simAi !== null) h = _snapHDeep(h, simAi.state, 5);
     h = _snapHV(h, !!_adjacencyPassiveRefreshMode);
     h = Math.imul(h, 16777619); // Reserved zero word from the retired debt mechanic.
     h = _snapHV(h, !!_adjacencyNeedsRecalc);
@@ -2684,9 +2689,7 @@ function snapDecodeState(S, options = null) {
         // The navigation as the snapshot's peer has it (the same walls). Not
         // A healthy worker owns its kernels; the page only draws its world.
         // After worker failure the page simulates and must restore these too.
-        const pageOnly = typeof simClientEnabled !== 'undefined' && simClientEnabled
-            && !(typeof _simWasmWorkerFailed === 'function' && _simWasmWorkerFailed())
-            && !(typeof _simClientPageSimulates === 'function' && _simClientPageSimulates());
+        const pageOnly = snapPageOnly();
         if (!pageOnly && typeof occupancyRebuild === 'function') occupancyRebuild();
         // A staged q / e pending in the snapshot: after the slots' layout and the occupancy (main.js rzRestore reserves this peer's slots).
         if (!pageOnly && typeof rzRestore === 'function') rzRestore(S.g ? S.g.rz || null : null);
@@ -2748,6 +2751,12 @@ function _snapSameValue(a, b, depth) {
     return true;
 }
 
+// Whether what is restored here is only drawn: a page whose simulation runs in its worker has none of the kernels.
+function snapPageOnly() {
+    return typeof simClientEnabled !== 'undefined' && simClientEnabled
+        && !(typeof _simWasmWorkerFailed === 'function' && _simWasmWorkerFailed())
+        && !(typeof _simClientPageSimulates === 'function' && _simClientPageSimulates());
+}
 // Caches whose hits change outcomes (a cached path skips the path budget, a
 // cached enemy target holds until invalid). A peer that restores a snapshot
 // starts without them, so at a resync every peer drops them on the same tick.
@@ -2775,6 +2784,7 @@ function snapFlushHistoryCaches() {
     if (typeof separationReset === 'function') separationReset();
     // (The acquisition tier: a pending run dropped, no result until the next.)
     if (typeof acqTierReset === 'function') acqTierReset();
+    if (simAi !== null) simAi.reset();
     if (typeof combatScanReset === 'function') combatScanReset();
     // (Per-tick budgets and once-a-tick marks keyed by gameTime: a peer that
     // had run the restored tick found them spent.)

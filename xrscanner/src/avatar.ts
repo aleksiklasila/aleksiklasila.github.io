@@ -17,9 +17,7 @@ export class Avatar {
   helicopter=new Helicopter()
   private plate=new Plate()
   private sum=0
-  private high=0
-  private fell=0
-  private flew=false
+  private slamming=false
   slam?:(p:T.Vector3)=>void
   private angles=new T.Euler()
   private destination=new T.Vector3()
@@ -109,12 +107,9 @@ export class Avatar {
     model.animate(dt,v.length(),p.airborne,gun)
     model.react(dt,down)
     model.root.userData.fade?.(!!p.motion.ghost)
-    // Came down hard: a slam, for everyone to see.
-    const fall=this.root.position.y-this.high
-    if(p.ride==='crawler' && !p.airborne && this.flew && this.fell<-2.4)this.slam?.(this.root.position)
-    this.fell=dt>0?fall/dt:0
-    this.high=this.root.position.y
-    this.flew=p.airborne
+    // Came down from a slam, for everyone to see. Not from any other jump.
+    if(this.slamming && !p.airborne && !down)this.slam?.(this.root.position)
+    this.slamming=!!p.motion.slam && p.airborne
     this.helicopter.update(dt,p.motion.rescue??0,this.root.position)
     for(const hub of model.wheels)hub.children[0].rotation.x+=(Math.sin(p.yaw)*v.x+Math.cos(p.yaw)*v.z)*dt/.075
   }

@@ -67,6 +67,8 @@ export class Arsenal {
     for(const o of this.pieces)o.visible=false
   }
   // A player who left takes nothing along, but the seat starts fresh.
+  // How long everything takes to be ready again, by the rules of the house.
+  pace=1
   vacate(id:number,tool=0){this.piece[id]=tool;this.pick[id]=this.ready[id]=0;this.turrets[id].visible=this.hooks[id].visible=false}
   gun(id:number){return loadout[this.pick[id]]}
   swap(id:number){this.pick[id]=(this.pick[id]+1)%loadout.length}
@@ -183,7 +185,7 @@ export class Arsenal {
     o.rotation.set(0,yaw,0)
     o.visible=true
     this.until.set(o,aim?Infinity:now+14)
-    this.ready[id]=aim?now+.4:now+7
+    this.ready[id]=aim?now+.4:now+7*this.pace
     return o
   }
   // Two slabs side by side and two high, across the way of the ride.
@@ -197,7 +199,7 @@ export class Arsenal {
       const high=this.stack(top,now)
       this.stack(high.position.clone().setY(high.position.y+slab.h),now)
     }
-    this.ready[id]=now+9
+    this.ready[id]=now+9*this.pace
   }
   private stack(p:Vector3,now:number){
     const o=this.islands.find(o=>!o.visible)??[...this.islands].sort((a,b)=>(this.until.get(a)??0)-(this.until.get(b)??0))[0]
@@ -218,7 +220,7 @@ export class Arsenal {
     const s=this.launch('rocket',new Vector3(p.x-.08*sin,p.y+.24,p.z-.08*cos),new Vector3(-.35*sin,1.1,-.35*cos),id)
     if(prey)s.prey=prey.id
     else s.v.set(-1.5*sin,0,-1.5*cos)
-    this.ready[id]=now+14
+    this.ready[id]=now+14*this.pace
   }
   raise(id:number,p:Vector3,yaw:number,world:World,cell:number,fight:Fight,now=this.now){
     if(this.piece[id]===1)this.seeker(id,p,yaw,fight,now)
@@ -237,7 +239,7 @@ export class Arsenal {
     t.visible=true
     this.until.set(t,now+18)
     this.next[id]=now+.9
-    this.ready[id]=now+26
+    this.ready[id]=now+26*this.pace
     return t
   }
   // One that nobody carries. It takes the place of the oldest one if need be.
@@ -324,7 +326,11 @@ export class Arsenal {
       if(q){
         const want=step.set(q.x-p.x,q.y+.1-p.y,q.z-p.z).normalize(),way=s.v.clone().normalize(),off=way.angleTo(want)
         way.lerp(want,Math.min(1,3.6*dt/Math.max(.05,off))).normalize()
-        s.v.copy(way.multiplyScalar(1.45))
+        // Slower where it has to turn hard, or it would circle around whoever
+        // is inside its turning circle until its time is up.
+        s.v.copy(way.multiplyScalar(1.45*Math.max(.4,Math.cos(off))))
+        // Past the closest point, and close enough.
+        if(off>Math.PI/2 && Math.hypot(q.x-p.x,q.y+.1-p.y,q.z-p.z)<.8*f.radius){this.land(s,p.clone(),fight);return}
       }
     }
     if(age>(s.prey>=0?4.2:f.life)){this.land(s,p.clone(),fight);return}

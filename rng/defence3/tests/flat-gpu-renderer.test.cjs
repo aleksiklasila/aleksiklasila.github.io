@@ -99,7 +99,7 @@ assert.equal(calls.filter(c=>c[0]==='readPixels'||c[0]==='drawImage').length,0,'
 
 const source=read('src/audio_visual/renderer.js');
 let clears=0;
-const overlay=vm.createContext({performance,_pendingBuildGhosts:new Map(),drawPendingBuildGhosts(){},overlayCanvas:{},overlayCtx:{setTransform(){},clearRect(){clears++;}},
+const overlay=vm.createContext({performance,modeOverlayWanted:()=>false,_pendingBuildGhosts:new Map(),drawPendingBuildGhosts(){},overlayCanvas:{},overlayCtx:{setTransform(){},clearRect(){clears++;}},
     renderer3dInstance:{drawOverlay(){}},window:{devicePixelRatio:1},viewW:800,viewH:600,isBoxSelecting:false,selectionBoxScreen:null});
 const overlayStart=source.indexOf('function drawInteractionOverlay(');
 vm.runInContext(source.slice(overlayStart,source.indexOf('\nfunction ',overlayStart+1)),overlay);

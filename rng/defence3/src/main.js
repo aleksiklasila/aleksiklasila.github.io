@@ -829,6 +829,7 @@ function pendingPathsTick() {
     if (pendingPathWaiting() > 0) pendingPathsDue();
 }
 function _gameTickBody() {
+    if (simAi !== null) simAi.tilesSettle();
     // (Actions left from earlier ticks, on a tick that brought none; then the
     // next tick's action budget.)
     actionBacklogTick();
@@ -957,7 +958,7 @@ function _gameTickBody() {
     const retireBlocks = unitRetirePrepare();
 
     const kingDied = _unitRetirePass(retireBlocks);
-    if (kingDied) { checkWinCondition(); if (gameOver) return; }
+    if (kingDied) { checkWinCondition(); if (gameOver) return; if (simAi !== null && gameMode === 'killking') simAi.kings(); }
     simUnitStateCollect();
     runUnitSeparationPass();
 
@@ -977,6 +978,7 @@ function _gameTickBody() {
     // dirtied again and again is flooded once per batch.)
     if (ADJACENCY_LANE) adjacencyLaneStep();
     if (modeState !== null) { modeTick(); if (gameOver) return; }
+    if (simAi !== null) simAi.tick();
     if (_winCheckDue) { _winCheckDue = false; checkWinCondition(); }
     else if (!ADJACENCY_LANE && _adjacencyNeedsRecalc && simStepCrosses(-ADJACENCY_BATCH_PHASE, ADJACENCY_BATCH_TICKS)) _runAdjacencyRecalculation();
 
@@ -1014,6 +1016,7 @@ function _gameTickBody() {
     const relaidOut = typeof simUnitStateRelayoutStep === 'function' ? simUnitStateRelayoutStep() : 0;
     // The next tick's unit index, on the helpers while the state hash runs.
     if (typeof spatialIndexPrebuild === 'function') spatialIndexPrebuild();
+    if (simAi !== null) simAi.post();
     // (Not prebuilt: the index of this tick names the old slots, built again at the next use.)
     if (relaidOut > 0 && typeof _sxPre !== 'undefined' && !_sxPre) _sxDirty = true;
     // (The units by id, made after a match's first tick or a restore, not at
@@ -3236,14 +3239,16 @@ function initInput() {
                 }
                 return;
             }
-            if (!gameStarted || localDefeated) return;
+            // (Out already: what there is to do now, again.)
+            if (gameStarted && localDefeated) { showLocalDefeat(); return; }
+            if (!gameStarted) return;
             if (!confirm('Resign and become a spectator?')) return;
             resignLocalPlayer();
         });
     }
     if (goBtnSpectate) {
         goBtnSpectate.addEventListener('click', () => {
-            if (!gameOver) return;
+            if (!gameOver) { if (localDefeated) hideLocalDefeat(); return; }
             enterSpectateMode('postgame');
             btnResign.title = 'Back to the result';
             let el = document.getElementById('game-over');
@@ -3266,7 +3271,7 @@ function initInput() {
     let goBtnRematch = document.getElementById('go-btn-rematch');
     if (goBtnRematch) {
         goBtnRematch.addEventListener('click', () => {
-            if (!gameOver) return;
+            if (!gameOver && !(localDefeated && !isMultiplayer)) return;
             if (!isMultiplayer) { leaveMultiplayerToMainMenu(''); startSoloGame(); return; }
             if (isHost) hostRematch();
             else guestToggleRematchVote();
@@ -3275,7 +3280,7 @@ function initInput() {
     let goBtnMainMenu = document.getElementById('go-btn-main-menu');
     if (goBtnMainMenu) {
         goBtnMainMenu.addEventListener('click', () => {
-            if (isMultiplayer && gameStarted && !gameOver && !confirm('Leave the match and return to the main menu?')) return;
+            if (isMultiplayer && gameStarted && !gameOver && !localDefeated && !confirm('Leave the match and return to the main menu?')) return;
             leaveMultiplayerToMainMenu('');
         });
     }
@@ -4402,6 +4407,7 @@ function _processActions(actions, playerId) {
     // (The unit index built after the last tick, and what of it reads live
     // state, done before an action changes anything.)
     if (typeof spatialIndexPrebuildSettle === 'function') spatialIndexPrebuildSettle();
+    if (simAi !== null) simAi.tilesSettle();
     structProgressBatchBegin();
     try {
         _actionBacklogDrain();
@@ -5065,7 +5071,7 @@ function orderQueueRemapSlots(map) {
 function resetOrderQueue() {
     _ordPick.rows = 0; _ordPick.list.length = 0; if (_ordPick.hdr) _ordPick.hdr[0] = 0;
     for (let i = 0; i < _orderQueue.length && _orderEntryFree < ORDER_ENTRIES_MAX; i++) _orderEntryPool[_orderEntryFree++] = _orderQueue[i];
-    _orderQueue.length = 0;
+    _orderQueue.length = 0; _orderRowsHeld = null;
     if (_oq) _oq.top = 0;
     const c = _orderCols();
     if (c) c.ordSq.fill(0);
@@ -5077,6 +5083,7 @@ function resetOrderQueue() {
 // left out. A restore admits them again: the same order (ascending ids, as
 // the admission made it).
 function orderQueueSnapshot() {
+    if (_orderRowsHeld) return _orderRowsHeld;
     const out = [], S = typeof _simUnitState !== 'undefined' ? _simUnitState : null;
     if (!S || !_oq || !_orderQueue.length) return out;
     // (Its units by their stamps, every slot once: the movement's are in no
@@ -5090,8 +5097,12 @@ function orderQueueSnapshot() {
     }
     return out;
 }
+// (A page whose simulation runs in its worker has no kernel to admit them: held as they came, for a worker started from
+// this page's state. It threw, and a join whose snapshot had orders waiting, an AI's or one of thousands of units, failed.)
+let _orderRowsHeld = null;
 function orderQueueRestore(rows) {
     resetOrderQueue();
+    if (typeof snapPageOnly === 'function' && snapPageOnly()) { _orderRowsHeld = Array.isArray(rows) && rows.length ? rows : null; return; }
     orderQueueReserve();
     // (The admission counts the units by layer (unit.sepLayer, the spatial
     // index's: chunk.js updateUnitSpatial). The restore admits before the
@@ -5886,13 +5897,13 @@ function processAction(a, playerId) {
             _rallySetTiles(a, playerId);
         } else if (a.action === 'resign') {
             resignedTeams.add(playerId);
-            if (playerId === localPlayerId) enterSpectateMode('defeated');
+            if (playerId === ownTeamId()) enterSpectateMode('defeated');
             checkWinCondition();
         } else if (a.action === 'forceResignTeam') {
             let targetTeam = Number.isFinite(a.targetTeam) ? Math.floor(a.targetTeam) : null;
             if (targetTeam !== null) {
                 resignedTeams.add(targetTeam);
-                if (targetTeam === localPlayerId) enterSpectateMode('defeated');
+                if (targetTeam === ownTeamId()) enterSpectateMode('defeated');
                 checkWinCondition();
             }
         } else if (a.action === 'orderMany') {
@@ -5937,7 +5948,7 @@ function processAction(a, playerId) {
                     if (!(b.energy > 0) || b.underConstruction) continue;
                     spawnQueuePush(b, Math.max(0, Math.min(d, cap - spawnQueueCount(b))));
                     if (typeof workSiteDirty === 'function') workSiteDirty(b.gx, b.gy);
-                } else for (let k = 0; k < -d && spawnQueueCount(b) > 0; k++) spawnQueueShift(b);
+                } else spawnQueueDrop(b, -d);
                 spawnerProductionChanged(b);
                 if (typeof simPresentTileDirty === 'function') simPresentTileDirty(gx, gy);
             }
@@ -5946,7 +5957,7 @@ function processAction(a, playerId) {
             if (!(b && b.owner === playerId)) b = null;
             if (b) {
                 let count = Math.max(1, Math.floor(a.count || 1));
-                for (let i = 0; i < count && spawnQueueCount(b) > 0; i++) spawnQueueShift(b);
+                spawnQueueDrop(b, count);
                 spawnerProductionChanged(b);
             }
         } else if (a.action === 'dequeueWorker') {
@@ -5954,7 +5965,7 @@ function processAction(a, playerId) {
             if (!(s && s.owner === playerId)) s = null;
             if (s) {
                 let count = Math.max(1, Math.floor(a.count || 1));
-                for (let i = 0; i < count && spawnQueueCount(s) > 0; i++) spawnQueueShift(s);
+                spawnQueueDrop(s, count);
                 spawnerProductionChanged(s);
             }
         } else if (a.action === 'setToggleMany') {
@@ -6978,7 +6989,7 @@ function startGame() {
         }
     }
 
-    if (!startGameSkipStarters) modeBuild(teams, teamSpawnPos);
+    if (!startGameSkipStarters) { modeBuild(teams, teamSpawnPos); if (AI_TEAMS.length) simAiOn().build(teamSpawnPos); }
     recomputePlayerPopCaps();
 
     // Center camera on own base
@@ -7336,11 +7347,11 @@ function getActiveMatchPeerIds() {
 function buildLocalTickPacket(tick) {
     let t = Math.floor(Number(tick));
     if (!Number.isFinite(t) || t < 0 || !myPeerId) return null;
-    let actions = (localInputBuffer[t] || []).map(a => normalizeLockstepPayload({ ...a, teamId: localPlayerId }));
+    let actions = (localInputBuffer[t] || []).map(a => normalizeLockstepPayload({ ...a, teamId: ownTeamId() }));
     let packet = {
         tick: t,
         peerId: myPeerId,
-        teamId: localPlayerId,
+        teamId: ownTeamId(),
         actions
     };
     packet = normalizeLockstepPayload(packet) || packet;
@@ -7932,7 +7943,7 @@ function lockstepAutoInfo() {
     let ids = getActiveMatchPeerIds(), setup = computeTeamSetupFromLobby();
     return {
         role: 'host', tickMs, d: netMatchInputDelay, pace: tickMs, q: netHostCtlVersion(netMatchInputDelay, tickMs), dk,
-        participants: ids.map(pid => [pid, pid === myPeerId ? localPlayerId : Math.floor(Number(setup.teamByPeer[pid]) || 0)]),
+        participants: ids.map(pid => [pid, pid === myPeerId ? ownTeamId() : Math.floor(Number(setup.teamByPeer[pid]) || 0)]),
         peers: connections.filter(c => c && c.peer).map(c => String(c.peer)).sort()
     };
 }
@@ -7960,7 +7971,7 @@ function lockstepAdoptAutoSeal(tick, msg) {
     // (A host that does not play has no packet in it: its administrative
     // commands queued for this tick go on to the next it seals.)
     if (myPeerId && !bundle.packets.some(p => String(p.peerId) === myPeerId)) {
-        let own = _hostAdminPacket({ tick, peerId: myPeerId, teamId: localPlayerId, actions: localInputBuffer[tick] || [] });
+        let own = _hostAdminPacket({ tick, peerId: myPeerId, teamId: ownTeamId(), actions: localInputBuffer[tick] || [] });
         if (own) {
             let carry = lockstepHostCarryByPeer[myPeerId] || (lockstepHostCarryByPeer[myPeerId] = []);
             for (let a of own.actions) carry.push(a);

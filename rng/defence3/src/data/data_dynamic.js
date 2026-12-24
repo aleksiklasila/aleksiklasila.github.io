@@ -704,6 +704,7 @@ function createEditableRuntimeConfigSnapshot() {
             CUSTOM_MAP: MAP_TYPE === 'custom' && CUSTOM_MAP ? cloneJsValue(CUSTOM_MAP) : undefined,
             VOID_DENSITY,
             EXPERIMENTAL_ON,
+            ...(AI_TEAMS.length ? { AI_TEAMS: AI_TEAMS.slice(), AI_SETUP: aiSetupValid(AI_SETUP, AI_TEAMS) } : {}),
             VOTES: cloneJsValue(VOTES),
             BUILD_MODE,
             MATCH_BANS: MATCH_BANS.slice(),
@@ -860,6 +861,8 @@ function applyEditableRuntimeConfigObject(rawConfig, options = null) {
     // (A whole config without them (an older export): off.)
     if (cfg.MAP_TYPE !== undefined || cfg.EXPERIMENTAL_ON !== undefined) {
         EXPERIMENTAL_ON = !!cfg.EXPERIMENTAL_ON;
+        AI_TEAMS = EXPERIMENTAL_ON ? aiTeamsValid(cfg.AI_TEAMS) : [];
+        AI_SETUP = aiSetupValid(cfg.AI_SETUP, AI_TEAMS);
         VOTES = votesNormal(cfg.VOTES);
         BUILD_MODE = BUILD_MODES.includes(cfg.BUILD_MODE) ? cfg.BUILD_MODE : 'visible';
         MATCH_BANS = Array.isArray(cfg.MATCH_BANS) ? cfg.MATCH_BANS.map(String) : [];
@@ -2521,7 +2524,8 @@ function formatResearchStatValue(statKey, value) {
     if (statKey === 'burnDuration' || statKey === 'poisonDuration' || statKey === 'freezeDuration' || statKey === 'wetDuration' || statKey === 'sandDuration' || statKey === 'watchDuration') {
         return `${compact(value, 2)}s`;
     }
-    if (statKey === 'burnDps' || statKey === 'poisonDps' || statKey === 'freezeDps') return compact(value, 2);
+    // (Kept a tick, as the statuses deal it; shown a second.)
+    if (statKey === 'burnDps' || statKey === 'poisonDps' || statKey === 'freezeDps') return `${compact(value * TICK_RATE, 1)}/s`;
     if (statKey === 'blastDamage') return compact(value, 2);
     if (statKey === 'blastRadius') return formatBlastRadiusStat(value);
     if (statKey === 'attackRange') return areaCompact(value);

@@ -256,10 +256,10 @@ function _simImport(url) {
 // sources in one blob too: a relative URL or a text/plain script would fail.
 function _simHelperUrl() {
     let base = self.SIM_WORKER_BASE || location.href;
-    let url = new URL('sim_helper.js?v=20261219-clouds', base).href;
+    let url = new URL('sim_helper.js?v=20261224-d', base).href;
     if (!self.SIM_WORKER_BASE && !_simImportViaBlob) return url;
     let nl = String.fromCharCode(10);
-    let parts = ['sim_parallel.js?v=20261219-clouds', 'sim_wasm_bin.js?v=20261219-clouds', 'sim_wasm.js?v=20261204-ui', 'sim_frame.js?v=20261218-newgame2', '../game/flownav.js?v=20261219-clouds'].map(f => {
+    let parts = ['sim_parallel.js?v=20261224-d', 'sim_wasm_bin.js?v=20261223-ai3', 'sim_wasm.js?v=20261204-ui', 'sim_frame.js?v=20261218-newgame2', '../game/flownav.js?v=20261219-clouds'].map(f => {
         let xhr = new XMLHttpRequest();
         xhr.open('GET', new URL(f, base).href, false);
         xhr.send();
@@ -286,6 +286,7 @@ self.onmessage = (ev) => {
             _simAuto.base = Number(msg.ctlBase) || 0;
             // (The page's kernel build, before sim_wasm.js reads it.)
             if (msg.wasm64 !== undefined) self.SIM_WASM64_OPT = !!msg.wasm64;
+            if (Object.prototype.toString.call(msg.module) === '[object WebAssembly.Module]') self.SIM_WASM_MODULE = msg.module;
             for (let url of msg.scripts) _simImport(url);
             _simStubUi();
             _simLoaded = true;
@@ -298,11 +299,13 @@ self.onmessage = (ev) => {
             // (?presh=N: the presentation worker's helpers, a measurement; -1 its own choice.)
             self.SIM_PRES_HELPERS = msg.presHelpers >= 0 ? msg.presHelpers : -1;
             try { helpers = simParallelInit(_simHelperUrl(), msg.maxHelpers, msg.bgOnly | 0); } catch (err) { _simError('helpers', err); }
-            _simPost({ type: 'loaded', ms: performance.now() - t0, helpers, shared: SIM_PAR_SHARED });
+            _simPost({ type: 'loaded', ms: performance.now() - t0, helpers, shared: SIM_PAR_SHARED, module: simWasmInit() && !SIM_WASM64 ? _simHeap.module : null });
         } else if (msg.type === 'start') {
             _simStreamClear(false);
             _simStart(msg);
             _simCtlPublish(currentTick - 1);
+        } else if (msg.type === 'rehearse') {
+            simRehearsalRun(msg);
         } else if (msg.type === 'infoPack') {
             // (The info panel's packer thread: what it needs, sim_presentation.js.)
             _simPost({ type: 'infoPack', pack: typeof simInfoPackPayload === 'function' ? simInfoPackPayload() : null });

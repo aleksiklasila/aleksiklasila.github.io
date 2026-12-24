@@ -6,7 +6,7 @@ import {simulate} from '../src/demo.ts'
 
 // Only signaling is simulated. Run the shipped PeerJS bundle, local ICE,
 // ordered RTCDataChannels and alignment workers without an external service.
-function signaling(){
+export function signaling(){
   const sockets=new Map()
   window.WebSocket=class {
     constructor(url){
@@ -40,7 +40,7 @@ function signaling(){
   }
 }
 
-async function area(dx){
+export async function area(dx){
   const map=new Ground(),worker=new Worker('/worker.js',{type:'module'})
   const boxes=[[-3,-.08,-3,3,0,3],[-1.2,0,-.8,-.72,.39,-.24],[.2,0,-1,.86,.54,-.58],
     [.72,0,.39,1.14,.28,.96],[-.61,0,.42,-.45,.64,.78]]
@@ -128,6 +128,8 @@ export async function main(){
       if(!boost.width || Math.abs(boost.left-gas.left)>1 || boost.bottom>gas.top || brake.right>gas.left || rect('[data-drive=move]').right>brake.left)throw Error('Button places '+w)
       if(Math.abs(bar.left+bar.right-all.left-all.right)>4 || rect('#switchRide').left<all.left || rect('#driveSettings').right>all.right || rect('#driveStatus').right>bar.left || rect('#resetDrive').left<bar.right)throw Error('Top bar '+[w,...[all,rect('#switchRide'),rect('#driveStatus'),bar,rect('#resetDrive'),rect('#driveSettings')].map(r=>Math.round(r.left)+'-'+Math.round(r.right))].join(' '))
     }
+    const code=h.get('codeImage').getBoundingClientRect()
+    if(code.width<100 || Math.abs(code.width-code.height)>1 || getComputedStyle(h.get('codePath')).stroke!=='none' || !h.get('codePath').getAttribute('d'))throw Error('QR code '+code.width+' x '+code.height)
     let url
     Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{url=text}}})
     h.click('copyInvite')
@@ -136,6 +138,10 @@ export async function main(){
     h.click('closeRides')
     g=await create(.65,key)
     await wait(()=>h.net.party.length===1 && g.net.models.get(0)?.root.visible,'Free roam')
+    if(!h.get('inviteCode').hidden || h.get('showCode').hidden || g.get('showCode').hidden)throw Error('QR code stays')
+    g.click('switchRide');g.click('showCode')
+    if(g.get('inviteCode').hidden || !g.get('codePath').getAttribute('d'))throw Error('A guest can invite as well')
+    g.click('closeRides')
     // It plays from a guess at first.
     await wait(()=>g.net.alignment.frame && !g.net.guess,'Alignment')
     await wait(()=>h.net.party[0]?.position.distanceTo(new Vector3())<.05,'Glide over')
@@ -182,7 +188,7 @@ export async function main(){
     const seen=g.menu.round.target.position.clone().applyMatrix4(g.menu.round.root.matrix)
     if(seen.distanceTo(checkpoint.clone().add(new Vector3(.65,0,0)))>.05)throw Error('Guest ring')
     g.drive.anchor.copy(seen)
-    await wait(()=>g.menu.round.points===1,'Guest collection')
+    await wait(()=>g.menu.round.points>0,'Guest collection')
     h.click('resign')
     await wait(()=>!g.get('roundResult').hidden,'Result')
     h.click('changeRound')

@@ -21,20 +21,20 @@ function modeLine(id, wins = MODE_SETUP.wins) { const M = MATCH_MODES[id]; retur
 // size: an army's worth, in Norms; density: the part of the floor that all units together stand on.
 const MODE_SETUP_DEFAULT = { size: 5000, army: 'buy', wins: 3, zone: 2, density: 30, level: 1, research: 'random', researchMax: 3 };
 let MODE_SETUP = { ...MODE_SETUP_DEFAULT };
-// The running match's rules, made from those by who starts it (matchModePrepare): { id, seed, ai (its team, -1 none),
+// The running match's rules, made from those by who starts it (matchModePrepare): { id, seed,
 // round, wins, need, armies, money, level, research, zoneSeconds }. Null in the old modes.
 let MODE = null;
 // The mode's state, part of the match's (snapshots, hashes, frames): small, plain numbers.
 let modeState = null;
-// (Made from those where the match is simulated: the zone's tiles, an AI army's ids.)
-let _zoneGeo = null, _modeAiIds = null;
-perMatch(() => { modeState = null; _zoneGeo = null; _modeAiIds = null; });
+// (Made from those where the match is simulated: the zone's tiles.)
+let _zoneGeo = null;
+perMatch(() => { modeState = null; _zoneGeo = null; });
 
 // At a match's start, by who makes it (alone, or the host), after the menu is read: the rules, and the settings they
 // need. shop: the arena's round and what everyone bought (match_draft.js).
-function matchModePrepare(teams, solo = false, shop = null) {
+function matchModePrepare(teams, shop = null) {
     MODE = null;
-    if (gameMode === 'arena') arenaPrepare(teams, solo, shop);
+    if (gameMode === 'arena') arenaPrepare(teams, shop);
     setMatchBans(MATCH_BANS);
 }
 // From the editable config, on every peer and in the simulation's worker.
@@ -129,34 +129,9 @@ function modeTick() {
         for (const t of activeTeamIds) if (!(S.out && S.out[t]) && modeTeamOut(t)) { (S.out = S.out || {})[t] = 1; check = true; }
         if (check) { checkWinCondition(); if (gameOver) return; }
     }
-    if (MODE.ai >= 0 && simStepCrosses(5, 2 * TICK_RATE)) modeArmyAiOrder(S);
 }
 // Whether a team is out in a mode (its own rule): no unit of it is left.
 function modeTeamOut(pid) { return resignedTeams.has(pid) || !(players[pid] && players[pid].popCount > 0); }
-
-// An AI's army (alone against it): every two seconds a third of its units attack-moves to where the most of the
-// player's units are.
-function modeArmyAiOrder(S) {
-    const ai = MODE.ai;
-    if (!_modeAiIds) {
-        const ids = [];
-        for (const u of units) if (u.owner === ai && !u.dead) ids.push(u.id);
-        _modeAiIds = [0, 1, 2].map(p => ids.filter((_, i) => Math.floor(i * 3 / ids.length) === p));
-    }
-    // (Blocks of eight tiles: the units' counts by tile.)
-    const C = spatialUnitsComplex, stride = spatialUnitsComplexStridePerChunk, np = Math.min(stride, players.length), B = 8, bw = Math.ceil(GRID_W / B), sum = new Float64Array(bw * Math.ceil(GRID_H / B));
-    for (let y = 0, t = 0; y < GRID_H; y++) for (let x = 0; x < GRID_W; x++, t++) for (let p = 0; p < np; p++) if (p !== ai) sum[(y >> 3) * bw + (x >> 3)] += C[t * stride + p];
-    const turn = Math.floor(gameTime / (2 * TICK_RATE)) % 3, ids = _modeAiIds[turn];
-    if (!ids.length) return;
-    const goals = [];
-    for (let i = 0; i < 3; i++) { let b = 0; for (let j = 1; j < sum.length; j++) if (sum[j] > sum[b]) b = j; if (sum[b] > 0) goals.push(b); sum[b] = 0; }
-    if (!goals.length) return;
-    const g = goals[turn % goals.length];
-    let gx = Math.min(GRID_W - 1, (g % bw) * B + 4), gy = Math.min(GRID_H - 1, Math.floor(g / bw) * B + 4);
-    // (Not out of the zone after someone.)
-    if (S.zone) { const r = modeZoneRadius(S.zone, gameTime) * 0.8, dx = (gx - S.zone.x) / mapStretchX(), dy = (gy - S.zone.y) / mapStretchY(), d = detHypot(dx, dy); if (d > r) { gx = Math.round(S.zone.x + dx * r / d * mapStretchX()); gy = Math.round(S.zone.y + dy * r / d * mapStretchY()); } }
-    _processRawAction({ action: 'attackMove', unitIds: ids, targetX: gx * TILE + TILE / 2, targetY: gy * TILE + TILE / 2 }, ai);
-}
 
 // ---- the closing zone ----
 // Outside it units burn: the floor traps' own kernel (tfx.rs k_tile_effects) over the tiles outside, as if lava of
@@ -211,10 +186,69 @@ function _modeZoneBurn(Z, G, S, X, part, n) {
 }
 
 // ---- snapshots, hashes, frames ----
-function modeStateSnapshot() { return modeState ? { s: modeState } : null; }
+function modeStateSnapshot() { return simAi !== null ? { s: modeState, ai: simAi.state } : modeState ? { s: modeState } : null; }
 function modeStateRestore(raw) {
     modeState = raw && raw.s ? JSON.parse(JSON.stringify(raw.s)) : null;
-    _modeAiIds = null;
+    if (raw && raw.ai) simAiOn().restore(raw.ai);
     // (The zone's tiles while the match loads, where it is simulated.)
     if (modeState && modeState.zone && _simHeap.ready) zoneGeometry();
+}
+
+// ============================================================
+// THE COMPUTER'S TEAMS (src/ai, experimental)
+// ============================================================
+// A match with none knows nothing of them: simAi is null, and its files (their own wasm module among them) are never
+// fetched. With one, they are fetched and run by the simulation as the match starts or is restored, and by its helpers.
+let simAi = null;
+perMatch(() => { simAi = null; });
+const AI_FILES = ['ai_wasm.js?v=20261223-tur1', 'ai_kernels.js?v=20261224-c', 'ai.js?v=20261224-f'];
+// (In a lobby with an AI: the browser has them by the match's start.)
+let _aiFilesAsked = false;
+function aiFilesWarm() {
+    if (_aiFilesAsked || typeof fetch !== 'function') return;
+    _aiFilesAsked = true;
+    for (const f of AI_FILES) fetch(new URL(f, new URL('src/ai/', document.baseURI)).href).then(r => r.arrayBuffer()).catch(() => { _aiFilesAsked = false; });
+}
+function simAiOn() {
+    if (simAi !== null) return simAi;
+    if (typeof globalThis.simAiMake !== 'function') {
+        const inWorker = typeof SIM_IN_WORKER !== 'undefined' && SIM_IN_WORKER, base = inWorker ? new URL('../ai/', location.href) : new URL('src/ai/', document.baseURI);
+        const urls = AI_FILES.map(f => new URL(f, base).href);
+        // (Once more, and again: one lost answer here is a player who cannot be in the match.)
+        if (inWorker) for (const u of urls) for (let n = 0; ; n++) { try { importScripts(u); break; } catch (err) { if (n >= 2 || !err || err.name !== 'NetworkError') throw err; } }
+        // (A page that simulates itself, without a worker: read at once, as the match is about to start.)
+        else (0, eval)(urls.map(u => { const x = new XMLHttpRequest(); x.open('GET', u, false); x.send(); if (x.status && x.status !== 200) throw new Error('AI: ' + u + ' ' + x.status); return x.responseText; }).join('\n;\n'));
+        simParallelScripts(urls.slice(0, 2));
+    }
+    return simAi = globalThis.simAiMake();
+}
+// Teams the computer plays: a list of them made valid (a config's, a lobby's).
+function aiTeamsValid(raw) { return [...new Set((Array.isArray(raw) ? raw : []).map(Number).filter(t => Number.isInteger(t) && t >= 0 && t < TEAM_PRESET_COLORS.length))].sort((a, b) => a - b).slice(0, 8); }
+// What the host sets for each: [its choices, value: name], the first the default. what: said on hover.
+const AI_OPTIONS = [
+    { id: 'level', label: 'Difficulty', of: { medium: 'Medium', easy: 'Easy', hard: 'Hard', impossible: 'Impossible', inhuman: 'Inhuman' }, order: ['easy', 'medium', 'hard', 'impossible', 'inhuman'],
+        what: 'How fast it grows, how often it acts, how soon it comes. Easy is for a first match; Impossible does not hold back; Inhuman also picks the best units.' },
+    { id: 'style', label: 'Behaviour', of: { optimal: 'Optimal', defend: 'Defend', rush: 'Rush', waves: 'Waves', raid: 'Raid', boom: 'Boom', creep: 'Creep', swarm: 'Swarm', adapt: 'Adapts', random: 'Random' },
+        // (what: on hover; says: under the choice, of the one chosen.)
+        what: 'What it is after, and when it comes.',
+        says: { optimal: 'Grows, then comes to win.', defend: 'Stays on its land, behind turrets.', rush: 'Attacks early and does not stop.', waves: 'Everyone at once, every few minutes.', raid: 'Small groups, everywhere.', boom: 'Grows in peace, then comes with all it has.', creep: 'Takes more and more land around it.', swarm: 'One small group after another, always.', adapt: 'Changes with how the match goes.', random: 'One of the others. You will see.' } },
+    { id: 'units', label: 'Units', of: { any: 'Its choice', best: 'Fast mix', air: 'Air', heavy: 'Heavy', fire: 'Fire', ice: 'Ice', water: 'Water', poison: 'Poison', laser: 'Laser', snake: 'Snakes', mole: 'Moles', random: 'Random' }, what: 'What it trains most.' },
+    { id: 'turrets', label: 'Turrets', of: { normal: 'As it likes', none: 'None', few: 'Few', many: 'Many' }, what: 'How much of what it builds are turrets.' },
+    { id: 'goes', label: 'Attacks', of: { any: 'Anyone', players: 'Players first', ais: 'AIs first' }, what: 'Whom it goes for when it can choose.' },
+    { id: 'peace', label: 'First Attack', of: { 0: 'Any time', 3: 'After 3 min', 5: 'After 5 min', 10: 'After 10 min', 20: 'After 20 min' }, what: 'Until then it only defends itself.' },
+    { id: 'people', label: 'Max People', of: { 100: 'As everyone', 50: 'Half', 25: 'A quarter', 10: 'A tenth' }, what: 'How many it may have at most.' },
+    { id: 'research', label: 'Research', of: { normal: 'As everyone', none: 'None', r2: 'Starts at R2', r4: 'Starts at R4' }, what: 'A weakness, or a head start.' }
+];
+const aiOptionDefault = o => Object.keys(o.of).find(v => v === (o.id === 'people' ? '100' : o.id === 'peace' ? '0' : Object.keys(o.of)[0]));
+function aiSetupOne(raw) { const out = {}; for (const o of AI_OPTIONS) { const v = raw && String(raw[o.id]); out[o.id] = Object.hasOwn(o.of, v) ? v : aiOptionDefault(o); } return out; }
+function aiSetupValid(raw, teams) { const out = {}; for (const t of teams) out[t] = aiSetupOne(raw && typeof raw === 'object' ? raw[t] : null); return out; }
+// An AI in a word or two: its difficulty, and what is not as usual.
+function aiSetupWords(S) { return AI_OPTIONS.filter(o => o.id === 'level' || S[o.id] !== aiOptionDefault(o)).map(o => ['peace', 'research', 'people', 'turrets'].includes(o.id) ? `${o.label}: ${o.of[S[o.id]]}` : o.of[S[o.id]]); }
+function aiTeamLabel(t) { const S = AI_SETUP[t]; return S ? `AI ${AI_OPTIONS[0].of[S.level]}` : 'AI'; }
+// A match's teams with theirs among them (no lobby player has those).
+function withAiTeams(setup, ais = AI_TEAMS) {
+    if (!ais.length) return setup;
+    const teamColorById = { ...(setup.teamColorById || {}) };
+    for (const t of ais) if (!teamColorById[t]) teamColorById[t] = TEAM_PRESET_COLORS[t];
+    return { ...setup, activeTeamIds: [...new Set([...setup.activeTeamIds, ...ais])].sort((a, b) => a - b), teamColorById };
 }

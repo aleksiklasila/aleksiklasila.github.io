@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101416">
-  <title>XR Scanner v0.0.149</title>
+  <title>XR Scanner v0.0.158</title>
   <link rel="icon" href="data:,">
   <!-- Cross-origin isolation for shared memory between the fusion threads (GitHub Pages sets no headers). -->
   <script src="./coi-serviceworker.min.js"></script>
-  <link rel="stylesheet" href="./style.css?v=06c6fd902e">
-  <script type="module" src="./build/app.js?v=06c6fd902e"></script>
+  <link rel="stylesheet" href="./style.css?v=5fb0d403e4">
+  <script type="module" src="./build/app.js?v=5fb0d403e4"></script>
 </head>
 <body>
 <header>
@@ -247,11 +247,34 @@
         <div class="row"><strong>Settings</strong><button id="closeDriveMenu" class="square" data-icon="close" aria-label="Close settings"></button></div>
         <button id="driveShare" data-icon="share">Share app link</button>
         <p id="shareStatus" role="status"></p>
-        <button id="driveSound" data-icon="sound" aria-pressed="true">Sound &amp; vibration <span id="soundState">On</span></button>
-        <button id="driveHelp" data-icon="ramp" aria-pressed="true"><b>Driving help<small>Ramps and landings</small></b> <span id="helpState">On</span></button>
-        <button id="driveOcclusion" data-icon="layers" aria-pressed="false"><b>Hide behind things<small>Rides disappear behind furniture</small></b> <span>Off</span></button>
-        <button id="driveDebug" data-icon="mesh" aria-pressed="false"><b><bdi>Debug points</bdi><small>What the phone has scanned</small></b> <span>Off</span></button>
-        <button id="driveLog" data-icon="report"><b>Save game log<small>If something went wrong. No pictures</small></b></button>
+        <section role="group" aria-labelledby="lookTitle">
+          <h4 id="lookTitle">Visuals <small>Only on this phone</small></h4>
+          <button data-taste="landing" data-icon="chute" aria-pressed="true"><b>Jumps &amp; landings<small>A puff and a ring on the floor</small></b> <span>On</span></button>
+          <button data-taste="dust" data-icon="trail" aria-pressed="true"><b>Dust, sparks &amp; steam<small>Behind the wheels and in corners</small></b> <span>On</span></button>
+          <button data-taste="blasts" data-icon="party" aria-pressed="true"><b>Blasts &amp; confetti<small>When something breaks or somebody wins</small></b> <span>On</span></button>
+          <button data-taste="flash" data-icon="target" aria-pressed="true"><b>Flashes &amp; numbers<small>On the screen when something hits</small></b> <span>On</span></button>
+          <button data-taste="arrows" data-icon="flag" aria-pressed="true"><b>Arrows on the floor<small>Lead to where the game goes on</small></b> <span>On</span></button>
+          <button data-taste="timers" data-icon="clock" aria-pressed="true"><b>Seconds on buttons<small>Until an ability is ready again</small></b> <span>On</span></button>
+          <button id="driveOcclusion" data-icon="layers" aria-pressed="false"><b>Hide behind things<small>Rides disappear behind furniture</small></b> <span>Off</span></button>
+        </section>
+        <section role="group" aria-labelledby="soundTitle">
+          <h4 id="soundTitle">Sound</h4>
+          <button data-taste="sound" data-icon="sound" aria-pressed="true"><b>Sound<small>Effects of rides and games</small></b> <span>On</span></button>
+          <button data-taste="buzz" data-icon="buzz" aria-pressed="true"><b>Vibration<small>Hits, blasts and goals</small></b> <span>On</span></button>
+        </section>
+        <section id="times" role="group" aria-labelledby="timeTitle">
+          <h4 id="timeTitle">Ready again after <small id="timeNote"></small></h4>
+          <p>Abilities. Tools get faster or slower with them</p>
+          <div role="group" aria-label="Abilities"><button data-charge="1">3 s</button><button data-charge="2">5 s</button><button data-charge="0">10 s</button><button data-charge="3">20 s</button></div>
+          <p>Rescue helicopter</p>
+          <div role="group" aria-label="Rescue helicopter"><button data-lift="1">5 s</button><button data-lift="0">10 s</button><button data-lift="2">20 s</button><button data-lift="3">40 s</button></div>
+        </section>
+        <section role="group" aria-labelledby="moreTitle">
+          <h4 id="moreTitle">Driving &amp; scan</h4>
+          <button id="driveHelp" data-icon="ramp" aria-pressed="true"><b>Driving help<small>Ramps and landings</small></b> <span id="helpState">On</span></button>
+          <button id="driveDebug" data-icon="mesh" aria-pressed="false"><b><bdi>Debug points</bdi><small>What the phone has scanned</small></b> <span>Off</span></button>
+          <button id="driveLog" data-icon="report"><b>Save game log<small>If something went wrong. No pictures</small></b></button>
+        </section>
       </div>
     </div>
     <div id="rideMenu" class="drivePopup" hidden>
@@ -263,10 +286,12 @@
           <div id="roomActions" hidden>
             <button id="copyInvite">Copy invite link</button>
             <button id="shareInvite" data-icon="share">Share</button>
+            <button id="showCode" aria-controls="inviteCode" aria-expanded="false">QR code</button>
             <button id="alignRoom">Mark A &amp; B</button>
             <button id="autoAlign">Auto align</button>
             <button id="leaveRoom">Leave room</button>
           </div>
+          <div id="inviteCode" hidden><svg id="codeImage" role="img" aria-label="QR code with the invite link"><path id="codePath"/></svg><p>Scan this with the camera of the other phone</p></div>
           <p id="roomMessage" role="status"></p>
         </section>
         <div class="games">

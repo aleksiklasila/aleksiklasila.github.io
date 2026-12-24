@@ -7,7 +7,7 @@ const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');
     const c=vm.createContext({Blob,Response,CompressionStream,DecompressionStream,Date,
         URL:{createObjectURL:b=>(blob=b,'blob:test'),revokeObjectURL(){}},setTimeout(){},
         document:{getElementById:()=>button,body:{appendChild(){}},createElement:()=>({click(){downloads.push(this.download);},remove(){}})},
-        createMainMenuSettingsSnapshot:()=>fixture,applyMainMenuSettingsSnapshot:d=>{applied=d;},saveUiSettingsToStorage(){},
+        createMainMenuSettingsSnapshot:()=>fixture,applyMainMenuSettingsSnapshot:d=>{applied=d;},saveUiSettingsToStorage(){},menuSettingsEdited(){},
         showUiBanner:(...args)=>messages.push(args)});
     vm.runInContext(read('src/utils/utils_file_io.js'),c);
     const source=read('src/data/data_dynamic.js');

@@ -99,7 +99,7 @@ test('two against two: no friendly fire, one score, one winner',()=>{
   assert.ok(guest.sided && guest.arena.teams && guest.tally(a.team(0))===2)
   // Only where it means something.
   assert.ok(!fit({...standard,teams:true},'tron').teams)
-  for(let n=0;n<128;n++)assert.equal(pack(unpack(n)),n)
+  for(let n=0;n<2048;n++)assert.equal(pack(unpack(n)),n)
 })
 
 test('the castle has room for every ride, and pays whoever is inside and up',()=>{

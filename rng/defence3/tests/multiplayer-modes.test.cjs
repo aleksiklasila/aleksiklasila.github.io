@@ -72,7 +72,7 @@ const TESTS = {
             assert.deepEqual(M.armies[0], { norm: 40, tank: 10, mole: 25 }); assert.deepEqual(M.armies[1], { fast: Math.floor(R.pay / R.prices.fast) });
             assert.equal(M.money[1], R.pay - M.armies[1].fast * R.prices.fast);
             assert.ok(Object.values(M.research).every(r => !r.energy) && Object.keys(M.research).length > 3, 'research of the round: ' + JSON.stringify(M.research));
-            const s = get(host, '{ pop: activeTeamIds.map(t => players[t].popCount), lv: [...new Set(units.map(u => u._us.unitLevel[u._si]))], size: GRID_W, map: MAP_TYPE, tick: gameTime, near: units.filter(u => u.owner === 1).reduce((d, b) => Math.min(d, units.reduce((e, a) => a.owner === 0 ? Math.min(e, Math.hypot(a.x - b.x, a.y - b.y)) : e, 1e9)), 1e9) / TILE, up: getPlayerResearchLevel(0, "unit", "norm", "atk") }');
+            const s = get(host, '{ pop: activeTeamIds.map(t => players[t].popCount), lv: [...new Set(units.map(u => u.unitLevel))], size: GRID_W, map: MAP_TYPE, tick: gameTime, near: units.filter(u => u.owner === 1).reduce((d, b) => Math.min(d, units.reduce((e, a) => a.owner === 0 ? Math.min(e, Math.hypot(a.x - b.x, a.y - b.y)) : e, 1e9)), 1e9) / TILE, up: getPlayerResearchLevel(0, "unit", "norm", "atk") }');
             assert.deepEqual(s.pop, [75, M.armies[1].fast], 'as bought, from the first tick: ' + JSON.stringify(s)); assert.deepEqual(s.lv, [M.level]);
             assert.equal(s.up, (M.research['unit:norm'] || {}).atk || 0);
             for (const p of all) attack(p);

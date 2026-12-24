@@ -78,17 +78,18 @@ function spawnQueueUnitType(s) {
 }
 function _spawnQueueFrontNew(s) {
     const lvl = Math.max(1, getThingBaseLevel(s) || 1), c = getUnitStatForOwner(Number.isFinite(s.owner) ? s.owner : localPlayerId, spawnQueueUnitType(s), lvl, 'energy');
-    s._qLv = lvl; s._qReq = Math.max(1, Math.floor(Number.isFinite(c) ? c : 1)); s._qPaid = 0;
+    s._qLv = lvl; s._qReq = Math.max(1, Math.floor(Number.isFinite(c) ? c : 1)); s._qPaid = s._qPaid > 0 ? s._qPaid : 0;
 }
 function spawnQueuePush(s, n = 1) {
     if (!(n > 0)) return;
     if (!(s._qN > 0)) { s._qN = 0; _spawnQueueFrontNew(s); }
     s._qN += n;
 }
-function spawnQueueShift(s) {
-    if (!(s._qN > 0)) return;
-    s._qN--;
-    if (s._qN > 0) _spawnQueueFrontNew(s); else { s._qLv = 0; s._qReq = 0; s._qPaid = 0; }
+// Up to n taken off, from the end: the front stays, and what the healers paid stays with the building, the next one's.
+function spawnQueueDrop(s, n = 1) {
+    if (!(s._qN > 0) || !(n > 0)) return;
+    s._qN = Math.max(0, s._qN - n);
+    if (!s._qN) { s._qLv = 0; s._qReq = 0; }
 }
 // The front (null: none) as a record reused by the next call; a page view's
 // from its array.
@@ -100,7 +101,7 @@ function spawnQueueFront(s) {
     F.unitType = spawnQueueUnitType(s); F.level = s._qLv; F.energyRequired = s._qReq; F.energyPaid = Math.min(s._qReq, s._qPaid);
     return F;
 }
-function spawnQueuePay(s, amount) { s._qPaid = Math.min(s._qReq, s._qPaid + amount); }
+function spawnQueuePay(s, amount) { s._qPaid = Math.max(s._qPaid, Math.min(s._qReq, s._qPaid + amount)); }
 const _SPAWN_QUEUE_PROP = {
     get() {
         const n = this._qN | 0;

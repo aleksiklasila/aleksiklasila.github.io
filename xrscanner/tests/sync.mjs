@@ -84,10 +84,10 @@ export async function measure(connection,{mode='deathmatch',ride='robot',players
       if(Math.floor(t/400)!==Math.floor((t-1000/60)/400))guard(()=>{
         for(const p of phones){
           // Steady: two seconds one way, two seconds back.
-          p.press(ride==='robot'?'move':random()<.75?'gas':'brake',(steady?t%4000<2000:random()<.5)?5:105)
-          if(ride==='crawler' && random()<.6)p.press('steer')
+          p.press(['robot','tank'].includes(ride)?'move':random()<.75?'gas':'brake',(steady?t%4000<2000:random()<.5)?5:105)
+          if(['crawler','bike','train'].includes(ride) && random()<.6)p.press('steer')
           if(!steady && random()<.1)p.press('jump')
-          if(ride==='robot' && mode!=='free' && random()<.5){
+          if(['robot','tank'].includes(ride) && mode!=='free' && random()<.5){
             const n=p.net.actionId
             p.press('shoot')
             if(p.net.actionId!==n)pending.set(p.net.slot,[...(pending.get(p.net.slot)??[]),time.now])

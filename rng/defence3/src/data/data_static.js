@@ -39,8 +39,11 @@ function buildStackCount() {
 let MAP_TYPE = 'islands';
 // A map drawn in the map editor (custom_map.js), what MAP_TYPE 'custom' plays on: { name, w, h, cells, spawns }.
 let CUSTOM_MAP = null;
-// The menu's "Enable experimental features": the modes of match_modes.js, bans and drawn maps; off, none of them.
+// The menu's "Enable experimental features": the modes of match_modes.js, bans, drawn maps and AI players; off, none of them.
 let EXPERIMENTAL_ON = false;
+// The teams the computer plays, of the match's active teams.
+let AI_TEAMS = [];
+let AI_SETUP = {}; // (Their settings by team: match_modes.js AI_OPTIONS.)
 // What is random or voted on before a match, by the menu (match_bans.js votesNormal); MATCH_BANS: the groups of things
 // that are out of the running match.
 let VOTES = { seconds: 20, out: [], items: {} };
@@ -763,11 +766,11 @@ const THING_STATS = {
     pistol: { kind: "building", name: "Pistol", icon: "⚡", color: "#964B00", target: "wall", description: "Basic single-shot tower. Steady damage at a moderate pace.", strength: "Cheap dependable direct fire", weakness: "Short reach and low health",
         stats: {
             maxEnergy: {base: 40, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            damage: {base: 8, level: {factor: 1.4}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            cd: {base: 1.6, level: {linear: -0.1, min: 0.25}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: 0.6309297535714574},
+            damage: {base: 26, level: {factor: 1.28}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            cd: {base: 1.4, level: {linear: -0.1, min: 0.25}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: 0.6309297535714574},
             visionRange: {base: 1.2, level: {linear: 0.2}, researchable: true, research: {factor: 1.06, direction: "increase"}, softCap: 2.4},
             attackRange: {base: 1, level: {linear: 0.06}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: 3},
-            upKeep: {base: 1, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
+            upKeep: {base: 0.5, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
             maxLevel: {base: 1, level: {}, researchable: true, research: {factor: 1, direction: "increase"}, softCap: null},
             price: {base: 35, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
@@ -775,11 +778,11 @@ const THING_STATS = {
     smg: { kind: "building", name: "SMG", icon: "⚡", color: "#aaf", target: "wall", description: "Rapid-fire tower. Low damage per hit but high fire rate.", strength: "Fast fire: many small hits, little overkill", weakness: "Low damage per hit, short reach and little health",
         stats: {
             maxEnergy: {base: 25, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            damage: {base: 3, level: {factor: 1.4}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            cd: {base: 0.6, level: {linear: -0.02, min: 0.2}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: 0.1},
+            damage: {base: 9, level: {factor: 1.28}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            cd: {base: 0.5, level: {linear: -0.02, min: 0.2}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: 0.1},
             visionRange: {base: 0.6, level: {linear: 0.2}, researchable: true, research: {factor: 1.06, direction: "increase"}, softCap: 1.7999999999999998},
             attackRange: {base: 1, level: {linear: 0.06}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: 2.5},
-            upKeep: {base: 0.8, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
+            upKeep: {base: 0.4, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
             maxLevel: {base: 1, level: {}, researchable: true, research: {factor: 1, direction: "increase"}, softCap: null},
             price: {base: 45, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
@@ -787,12 +790,12 @@ const THING_STATS = {
     water: { kind: "building", name: "Water", icon: "💧", color: "#4af", target: "wall", description: "Soaks enemies, making them vulnerable to freeze DPS.", strength: "Wet enables freeze combinations", weakness: "Modest direct damage and short reach",
         stats: {
             maxEnergy: {base: 95, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            damage: {base: 6, level: {factor: 1.4}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            damage: {base: 36, level: {factor: 1.28}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             cd: {base: 1.25, level: {linear: -0.1, min: 0.25}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: 0.5093842420185073},
             visionRange: {base: 0.6, level: {linear: 0.2}, researchable: true, research: {factor: 1.06, direction: "increase"}, softCap: 1.7999999999999998},
             attackRange: {base: 1, level: {linear: 0.06}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: 3.5},
             wetDuration: {base: 7, level: {add: 1}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            upKeep: {base: 1.1, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
+            upKeep: {base: 0.6, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
             maxLevel: {base: 1, level: {}, researchable: true, research: {factor: 1, direction: "increase"}, softCap: null},
             price: {base: 74, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
@@ -800,13 +803,13 @@ const THING_STATS = {
     poison: { kind: "building", name: "Poison", icon: "🧪", color: "#2d2", target: "wall", description: "Applies stacking poison DoT. Low base damage.", strength: "Strong sustained poison damage", weakness: "Low direct damage and slow fire; poison-resistant units counter it",
         stats: {
             maxEnergy: {base: 200, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            damage: {base: 2, level: {factor: 1.4}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            cd: {base: 2.5, level: {}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: 0.8340437671464697},
+            damage: {base: 12, level: {factor: 1.28}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            cd: {base: 1.2, level: {}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: 0.8340437671464697},
             visionRange: {base: 2.2, level: {linear: 0.2}, researchable: true, research: {factor: 1.06, direction: "increase"}, softCap: 4},
             attackRange: {base: 2, level: {linear: 0.06}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: 5},
-            poisonDps: {base: 12, level: {factor: 1.4, min: 0.1}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            poisonDuration: {base: 5, level: {add: 2.5}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            upKeep: {base: 1.6, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
+            poisonDps: {base: 1.5, level: {factor: 1.28, min: 0.1}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            poisonDuration: {base: 4, level: {add: 0.5}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            upKeep: {base: 0.8, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
             maxLevel: {base: 1, level: {}, researchable: true, research: {factor: 1, direction: "increase"}, softCap: null},
             price: {base: 173, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
@@ -814,15 +817,15 @@ const THING_STATS = {
     fire: { kind: "building", name: "Fire", icon: "🔥", color: "#f50", target: "wall", description: "Splash damage and burn DoT. Strong vs groups.", strength: "Splash and burn punish packed groups", weakness: "Long cooldown, short reach and fire-resistant counters",
         stats: {
             maxEnergy: {base: 350, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            damage: {base: 35, level: {factor: 1.4}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            blastDamage: {base: 15, level: {factor: 1.4}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            blastRadius: {base: 0.06, level: {}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            cd: {base: 4.5, level: {}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: 1.5517285850726805},
+            damage: {base: 45, level: {factor: 1.28}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            blastDamage: {base: 45, level: {factor: 1.28}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            blastRadius: {base: 0.25, level: {}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            cd: {base: 3, level: {}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: 1.5517285850726805},
             visionRange: {base: 0.6, level: {linear: 0.2}, researchable: true, research: {factor: 1.06, direction: "increase"}, softCap: 1.7999999999999998},
             attackRange: {base: 1, level: {linear: 0.06}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: 3},
-            burnDps: {base: 2.25, level: {factor: 1.4, min: 0.1}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            burnDps: {base: 0.75, level: {factor: 1.28, min: 0.1}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             burnDuration: {base: 3.5, level: {add: 0.5}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            upKeep: {base: 1.9, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
+            upKeep: {base: 1, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
             maxLevel: {base: 1, level: {}, researchable: true, research: {factor: 1, direction: "increase"}, softCap: null},
             price: {base: 375, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
@@ -830,12 +833,12 @@ const THING_STATS = {
     sand_gun: { kind: "building", name: "Sand Gun", icon: "⌛", color: "#c96", target: "wall", description: "Slows enemies drastically. Low damage.", strength: "Long-range slowing helps hold a front", weakness: "Very low damage and long cooldown",
         stats: {
             maxEnergy: {base: 180, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            damage: {base: 5, level: {factor: 1.4}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            cd: {base: 7.5, level: {factor: 0.9, offset: 0}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: 1.7381404928570852},
+            damage: {base: 30, level: {factor: 1.28}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            cd: {base: 3.5, level: {factor: 0.9, offset: 0}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: 1.7381404928570852},
             visionRange: {base: 2.2, level: {linear: 0.2}, researchable: true, research: {factor: 1.06, direction: "increase"}, softCap: 4},
             attackRange: {base: 2, level: {linear: 0.06}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: 5},
             sandDuration: {base: 9, level: {}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            upKeep: {base: 1.2, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
+            upKeep: {base: 0.6, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
             maxLevel: {base: 1, level: {}, researchable: true, research: {factor: 1, direction: "increase"}, softCap: null},
             price: {base: 60, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
@@ -843,13 +846,13 @@ const THING_STATS = {
     ice: { kind: "building", name: "Ice", icon: "❄️", color: "#afe", target: "wall", description: "Freezes enemies. Combo with water for freeze DPS.", strength: "Freeze control with solid damage", weakness: "Short reach and slow fire; ice-resistant units counter it",
         stats: {
             maxEnergy: {base: 400, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            damage: {base: 18, level: {factor: 1.4}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            cd: {base: 2.5, level: {}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: 0.6309297535714574},
+            damage: {base: 80, level: {factor: 1.28}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            cd: {base: 0.9, level: {}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: 0.6309297535714574},
             visionRange: {base: 0.6, level: {linear: 0.2}, researchable: true, research: {factor: 1.06, direction: "increase"}, softCap: 1.7999999999999998},
             attackRange: {base: 1, level: {linear: 0.06}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: 4.5},
-            freezeDps: {base: 6.6, level: {factor: 1.4, min: 0.1}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            freezeDps: {base: 2, level: {factor: 1.28, min: 0.1}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             freezeDuration: {base: 3.5, level: {add: 0.5}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            upKeep: {base: 2.4, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
+            upKeep: {base: 1.2, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
             maxLevel: {base: 1, level: {}, researchable: true, research: {factor: 1, direction: "increase"}, softCap: null},
             price: {base: 450, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
@@ -857,11 +860,11 @@ const THING_STATS = {
     sniper: { kind: "building", name: "Sniper", icon: "🎯", color: "#888", target: "wall", description: "Long-range precision tower with very high single-shot damage.", strength: "Very long reach and heavy single-target hits", weakness: "Very slow fire, one target at a time (overkill on small units) and fragile",
         stats: {
             maxEnergy: {base: 300, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            damage: {base: 220, level: {factor: 1.4}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            cd: {base: 9, level: {}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: 2.5},
+            damage: {base: 240, level: {factor: 1.28}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            cd: {base: 3.5, level: {}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: 2.5},
             visionRange: {base: 3.4, level: {linear: 0.2}, researchable: true, research: {factor: 1.06, direction: "increase"}, softCap: 8},
             attackRange: {base: 3, level: {linear: 0.06}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: 8},
-            upKeep: {base: 2.8, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
+            upKeep: {base: 1.4, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
             maxLevel: {base: 1, level: {}, researchable: true, research: {factor: 1, direction: "increase"}, softCap: null},
             price: {base: 900, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
@@ -869,19 +872,19 @@ const THING_STATS = {
     elements: { kind: "building", name: "Elements", icon: "🌈", color: "#fff", target: "wall", description: "Applies all status effects. Jack of all trades.", strength: "Flexible mixed status support", weakness: "Very low direct damage and modest health",
         stats: {
             maxEnergy: {base: 150, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            damage: {base: 1, level: {factor: 1.4}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            cd: {base: 1.75, level: {}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: 0.5093842420185073},
+            damage: {base: 20, level: {factor: 1.28}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            cd: {base: 1.2, level: {}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: 0.5093842420185073},
             visionRange: {base: 0.6, level: {linear: 0.2}, researchable: true, research: {factor: 1.06, direction: "increase"}, softCap: 1.7999999999999998},
             attackRange: {base: 1, level: {linear: 0.06}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: 5},
-            burnDps: {base: 0.2, level: {factor: 1.4, min: 0.1}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            burnDps: {base: 0.2, level: {factor: 1.28, min: 0.1}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             burnDuration: {base: 6, level: {add: 1}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            poisonDps: {base: 0.2, level: {factor: 1.4, min: 0.1}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            poisonDps: {base: 0.2, level: {factor: 1.28, min: 0.1}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             poisonDuration: {base: 6, level: {add: 1}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            freezeDps: {base: 0.2, level: {factor: 1.4, min: 0.1}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            freezeDps: {base: 0.2, level: {factor: 1.28, min: 0.1}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             freezeDuration: {base: 6, level: {add: 1}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             wetDuration: {base: 7, level: {}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             sandDuration: {base: 9, level: {}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            upKeep: {base: 1.5, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
+            upKeep: {base: 0.8, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
             maxLevel: {base: 1, level: {}, researchable: true, research: {factor: 1, direction: "increase"}, softCap: null},
             price: {base: 50, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
@@ -913,10 +916,10 @@ const THING_STATS = {
     sand: { kind: "building", name: "Sand", icon: "⌛", color: "#c96", target: "floor", description: "Slows enemies walking over it. Fast to build. Strong against moles. Low Energy.", strength: "Ground area denial", weakness: "Immobile; flying units bypass it",
         stats: {
             maxEnergy: {base: 30, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            damage: {base: 0.05, level: {factor: 1.6}, researchable: false, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            damage: {base: 0.05, level: {factor: 1.12}, researchable: false, research: {factor: 1.25, direction: "increase"}, softCap: null},
             visionRange: {base: 0, level: {}, researchable: false, research: {factor: 1.06, direction: "increase"}, softCap: 32},
-            sandDuration: {base: 0.5, level: {}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            upKeep: {base: 1, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
+            sandDuration: {base: 1.5, level: {}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            upKeep: {base: 0.3, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
             maxLevel: {base: 1, level: {}, researchable: true, research: {factor: 1, direction: "increase"}, softCap: null},
             price: {base: 30, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
@@ -924,11 +927,11 @@ const THING_STATS = {
     lava: { kind: "building", name: "Lava", icon: "🌋", color: "#d22", target: "floor", description: "Burns enemies walking over it. Fast to build. Strong against moles. Low Energy.", strength: "Ground area denial", weakness: "Immobile; flying units bypass it",
         stats: {
             maxEnergy: {base: 30, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            damage: {base: 1, level: {factor: 1.6}, researchable: false, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            damage: {base: 1, level: {factor: 1.12}, researchable: false, research: {factor: 1.25, direction: "increase"}, softCap: null},
             visionRange: {base: 0, level: {}, researchable: false, research: {factor: 1.06, direction: "increase"}, softCap: 32},
-            burnDps: {base: 1, level: {factor: 1.6, min: 0.1}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            burnDps: {base: 0.12, level: {factor: 1.12, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             burnDuration: {base: 1.5, level: {}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            upKeep: {base: 1.2, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
+            upKeep: {base: 0.3, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
             maxLevel: {base: 1, level: {}, researchable: true, research: {factor: 1, direction: "increase"}, softCap: null},
             price: {base: 50, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
@@ -936,11 +939,11 @@ const THING_STATS = {
     poison_puddle: { kind: "building", name: "Poison Puddle", icon: "☠️", color: "#2d2", target: "floor", description: "Poisons enemies walking over it. Fast to build. Strong against moles. Low Energy.", strength: "Ground area denial", weakness: "Immobile; flying units bypass it",
         stats: {
             maxEnergy: {base: 30, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            damage: {base: 1, level: {factor: 1.6}, researchable: false, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            damage: {base: 1, level: {factor: 1.12}, researchable: false, research: {factor: 1.25, direction: "increase"}, softCap: null},
             visionRange: {base: 0, level: {}, researchable: false, research: {factor: 1.06, direction: "increase"}, softCap: 32},
-            poisonDps: {base: 1, level: {factor: 1.6, min: 0.1}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            poisonDuration: {base: 1.5, level: {}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            upKeep: {base: 1, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
+            poisonDps: {base: 0.07, level: {factor: 1.12, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            poisonDuration: {base: 4, level: {}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            upKeep: {base: 0.3, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
             maxLevel: {base: 1, level: {}, researchable: true, research: {factor: 1, direction: "increase"}, softCap: null},
             price: {base: 90, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
@@ -948,11 +951,11 @@ const THING_STATS = {
     ice_patch: { kind: "building", name: "Ice Patch", icon: "❄️", color: "#afe", target: "floor", description: "Freezes enemies walking over it. Fast to build. Strong against moles. Low Energy.", strength: "Ground area denial", weakness: "Immobile; flying units bypass it",
         stats: {
             maxEnergy: {base: 30, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            damage: {base: 1, level: {factor: 1.6}, researchable: false, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            damage: {base: 1, level: {factor: 1.12}, researchable: false, research: {factor: 1.25, direction: "increase"}, softCap: null},
             visionRange: {base: 0, level: {}, researchable: false, research: {factor: 1.06, direction: "increase"}, softCap: 32},
-            freezeDps: {base: 1, level: {factor: 1.6, min: 0.2}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            freezeDuration: {base: 1.5, level: {}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            upKeep: {base: 1.4, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
+            freezeDps: {base: 0.5, level: {factor: 1.12, min: 0.2}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            freezeDuration: {base: 2, level: {}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            upKeep: {base: 0.3, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
             maxLevel: {base: 1, level: {}, researchable: true, research: {factor: 1, direction: "increase"}, softCap: null},
             price: {base: 60, level: {}, researchable: false, research: {factor: 1, direction: "increase"}, softCap: null},
         }
@@ -970,9 +973,9 @@ const THING_STATS = {
     mine: { kind: "building", name: "Mine", icon: "💣", color: "#666", target: "floor", description: "Explodes once when an enemy walks over it. Fast to build. Strong against moles. Low Energy.", strength: "Ground area denial", weakness: "Immobile; flying units bypass it",
         stats: {
             maxEnergy: {base: 30, level: {factor: 2, round: "floor"}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            damage: {base: 135, level: {factor: 1.6, round: "floor"}, researchable: false, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            blastDamage: {base: 135, level: {factor: 1.4}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
-            blastRadius: {base: 0.084, level: {}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            damage: {base: 135, level: {factor: 1.28, round: "floor"}, researchable: false, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            blastDamage: {base: 135, level: {factor: 1.28}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
+            blastRadius: {base: 0.1, level: {}, researchable: true, research: {factor: 1.25, direction: "increase"}, softCap: null},
             visionRange: {base: 0, level: {}, researchable: false, research: {factor: 1.06, direction: "increase"}, softCap: 32},
             upKeep: {base: 0.2, level: {factor: 1.85, min: 0.01}, researchable: true, research: {factor: 1.25, direction: "decrease"}, softCap: null},
             maxLevel: {base: 1, level: {}, researchable: true, research: {factor: 1, direction: "increase"}, softCap: null},

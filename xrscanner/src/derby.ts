@@ -12,7 +12,9 @@ export type Motion={velocity:Vector3,boost:boolean,descending:boolean,rescue?:nu
   // Turning speed, worked out by whoever receives the poses.
   spin?:number,
   // Not really there for a moment: nothing touches it, and it leaves no trail.
-  ghost?:boolean}
+  ghost?:boolean,
+  // About to come down hard, on purpose. Any other landing is a quiet one.
+  slam?:boolean}
 export type Impact='wreck'|'ram'|'smash'|'hit'
 
 // Rival cars steer toward the player with a limited turning circle. After

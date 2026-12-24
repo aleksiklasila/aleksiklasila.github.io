@@ -27,6 +27,8 @@ export class Gear {
   private ray=new T.Ray()
   // Shorter waits, from a reward.
   haste=1
+  // By the rules of the house.
+  pace=1
   // Something else blew up.
   boom(p:T.Vector3,now:number){
     this.exploded=now
@@ -51,7 +53,7 @@ export class Gear {
       trap.position.copy(terrain(this.ray,world,cell,1.2)??p)
       trap.visible=true
       this.by=id
-      this.trapAt=now+6*this.haste
+      this.trapAt=now+6*this.haste*this.pace
     }else if(action==='grenade' && now>=this.grenadeAt){
       this.start.copy(p);this.start.y+=.21
       this.end.copy(p).add(new T.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)).multiplyScalar(1.05))
@@ -64,7 +66,7 @@ export class Gear {
       this.bomb.visible=true
       this.by=id
       this.tossed=now
-      this.grenadeAt=now+4*this.haste
+      this.grenadeAt=now+4*this.haste*this.pace
     }
   }
   update(now:number,enemies:T.Object3D[],drivers:T.Vector3[],place:()=>boolean,world:World,cell:number,

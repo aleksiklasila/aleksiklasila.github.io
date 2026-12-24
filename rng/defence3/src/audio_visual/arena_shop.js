@@ -60,15 +60,16 @@ function shopShow(D) {
     if (!D) { _shop.R = null; clearTimeout(_shop.timer); _shop.timer = 0; if (box.open) box.close(); return; }
     const R = D.R;
     if (!_shop.R || _shop.R.round !== R.round || !box.open) {
-        _shop.R = R; _shop.plan = {}; _shop.ready = false;
+        // (toldN: another round's host may be another player, whose clock is behind the last one's.)
+        _shop.R = R; _shop.plan = {}; _shop.ready = false; _shop.toldN = 0;
         _shopRows(R);
         _menuEl('btn-shop-leave').textContent = lobbyDraft ? 'Cancel' : 'Leave';
         if (!box.open) box.showModal();
         _menuEl('btn-shop-ready').focus();
     }
-    const teams = D.solo ? [0, 1] : computeTeamSetupFromPlayers(lobbyPlayers).activeTeamIds, me = _draftMe();
+    const teams = D.teams, me = _draftMe();
     // (Everyone's rounds won, and who is done.)
-    const html = teams.map(t => `<span class="mode-team${t === me ? ' is-me' : ''}" style="--c:${_draftColor(t)}" title="${t === me ? 'You' : D.solo ? 'AI' : TEAM_COLOR_NAMES[t] || ''}"><span class="mode-dots">${arenaDots(R.wins[t] || 0, R.need)}</span>${D.ready.includes(t) || (D.solo && t !== me) ? ' ✓' : ''}</span>`).join(''), at = _menuEl('shop-teams');
+    const html = teams.map(t => `<span class="mode-team${t === me ? ' is-me' : ''}" style="--c:${_draftColor(t)}" title="${t === me ? 'You' : D.ais.includes(t) ? 'AI' : TEAM_COLOR_NAMES[t] || ''}"><span class="mode-dots">${arenaDots(R.wins[t] || 0, R.need)}</span>${D.ready.includes(t) || D.ais.includes(t) ? ' ✓' : ''}</span>`).join(''), at = _menuEl('shop-teams');
     if (at.dataset.html !== html) { at.dataset.html = html; at.innerHTML = html; }
     _shopNumbers();
 }
@@ -123,7 +124,7 @@ function arenaRoundOver() {
     let el = _shop.over;
     if (!el) { el = _shop.over = document.createElement('div'); el.id = 'arena-over'; el.setAttribute('role', 'status'); document.getElementById('game-area').appendChild(el); }
     el.style.color = el.style.borderColor = winner < 0 ? '#ffffff' : _modeTeamColor(winner);
-    el.innerHTML = `<div>${winner < 0 ? 'Draw' : winner === localPlayerId ? 'You win the round' : `${winner === MODE.ai ? 'AI' : TEAM_COLOR_NAMES[winner] || 'Team'} wins the round`}</div><small>${arenaScoreHtml()}</small>`;
+    el.innerHTML = `<div>${winner < 0 ? 'Draw' : winner === localPlayerId ? 'You win the round' : `${AI_TEAMS.includes(winner) ? `The ${TEAM_COLOR_NAMES[winner]} AI` : TEAM_COLOR_NAMES[winner] || 'Team'} wins the round`}</div><small>${arenaScoreHtml()}</small>`;
     el.hidden = false;
     clearTimeout(_shop.overTimer);
     const lead = !isMultiplayer || isHost;

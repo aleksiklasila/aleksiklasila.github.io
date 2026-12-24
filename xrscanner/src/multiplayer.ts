@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {Alignment,angle,baseline,features,identity,inverse,manual,maxFeatures,project,scaled,type Frame,type Point} from './alignment.ts'
 import {coords,decodePose,encodePose,point,poseSize,radians,type Pose} from './poses.ts'
+import {qr,qrPath} from './qr.ts'
 import {newer,Room,savedRoom,saveRoom,type RoomOptions,type Saved,type Line} from './room.ts'
 import {Avatar,colors} from './avatar.ts'
 import {terrain} from './terrain.ts'
@@ -275,6 +276,7 @@ export class Multiplayer {
     }
     el('copyInvite').onclick=()=>void this.invite(false)
     el('shareInvite').onclick=()=>void this.invite(true)
+    el('showCode').onclick=()=>{this.coded=!this.coding;this.display()}
     el('alignRoom').onclick=()=>{
       this.marking=[]
       this.aim=undefined
@@ -563,6 +565,7 @@ export class Multiplayer {
     for(const a of this.models.values())a.hide()
     this.cancel()
     this.elMessage=this.lastUI=''
+    this.coded=undefined
     this.display()
   }
   // Announce who came and went. The host sends both groups to everyone.
@@ -715,10 +718,26 @@ export class Multiplayer {
     if(d.length!==5+chartWords || Math.abs(d[2])>100 || Math.abs(d[3])>100)return
     this.chart.store(d[2],d[3],d[4]*.005,d.subarray(5),now)
   }
+  // Whether the player wants to see the code. Without a say it is there as long
+  // as nobody else is.
+  private coded?:boolean
+  private coding=false
+  private drawn=''
+  private address(key:string){const {origin='',pathname='/'}=globalThis.location ?? {};return origin+pathname+'#play='+key}
+  private draw(key:string){
+    if(this.drawn===key)return
+    this.drawn=key
+    const rows=qr(this.address(key))
+    if(!rows)return
+    const {size,d}=qrPath(rows)
+    this.ui('codeImage').setAttribute?.('viewBox',`0 0 ${size} ${size}`)
+    this.ui('codePath').setAttribute?.('d',d)
+  }
+  // Anyone in the room can bring someone along.
   private async invite(share:boolean){
     const room=this.room
-    if(!room?.host)return
-    const url=location.origin+location.pathname+'#play='+room.key
+    if(!room)return
+    const url=this.address(room.key)
     try{
       if(share && navigator.share)await navigator.share({title:'Join my XR Playground',url})
       else await navigator.clipboard.writeText(url)
@@ -763,27 +782,37 @@ export class Multiplayer {
     const n=room?.slots.length??0,host=room?.host
     const ready=!!host && !!room?.ready
     const status=!room?'':room.error || (this.trackingLost?'Tracking paused · revisit scanned ground':host?
-      ready?(n+1)+'/4 in the room'+(n?' · '+this.remotes.size+' aligned':''):n || room.reconnecting?'Restoring invites…':'Opening room…':
-      !n?this.heir?'Carrying on…':room.notice?room.notice+' · Retrying':
+      ready?(n+1)+'/4 in the room'+(n?' · '+this.remotes.size+' aligned':''):room.offline && !n?'No connection to the server · Retrying':n || room.reconnecting?'Restoring invites…':'Opening room…':
+      !n?room.offline?'No connection to the server · Retrying':room.blocked>1?'Found the room, but no way to it · Retrying':this.heir?'Carrying on…':room.notice?room.notice+' · Retrying':
         !room.reconnecting?'Joining…':this.linked<0?'Nobody there yet · Retrying':'Connection lost · Retrying':
       now-this.lastState>2000?'Waiting for the others…':!this.transform?'Joining the others…':this.lost && !this.alignment.frame?'Finding your spot · Look around the room':
       this.fixed?'Aligned by marks':now-this.alignment.confirmed>10000?'Using last match · rescan together':'Aligned')
     const toast=now<this.toastUntil?this.toast:'',held=host?room!.missing.map(i=>this.who(i)).join(', '):''
+    // Both are online, but their networks let nothing through.
+    const strange=!!room && now-room.strangerAt<60000
+    const walled=!!room && room.blocked>1 && !toast
+    const advice=walled?(host?'Someone found the room but can’t get through. ':'')+'Take the same Wi-Fi on all phones, or the hotspot of one of them.':''
     const weak=!!room && room.slots.some(i=>room.rtt(i)>350)
-    const key=[status,toast,held,weak,this.slot,!!this.fixed,this.hostMarks.length,this.elMessage,this.bearing,!!this.marking].join('|')
+    const key=[status,toast,held,weak,walled,strange,this.slot,!!this.fixed,this.hostMarks.length,this.coded,n,this.elMessage,this.bearing,!!this.marking].join('|')
     if(key===this.lastUI)return
     this.lastUI=key
+    const open=ready || !host && n>0
+    this.coding=open && n<3 && (this.coded ?? !n)
+    if(this.coding)this.draw(room!.key)
+    el('inviteCode').hidden=!this.coding
+    el('showCode').hidden=!open || n>2
+    el('showCode').setAttribute?.('aria-expanded',String(this.coding))
     el('hostRoom').hidden=!!room
     el('roomActions').hidden=!room
-    el('copyInvite').hidden=!ready
-    el('shareInvite').hidden=!ready || !navigator.share
+    el('copyInvite').hidden=!open
+    el('shareInvite').hidden=!open || !navigator.share
     el('alignRoom').hidden=!room || (!host && !this.hostMarks.length)
     el('autoAlign').hidden=!this.fixed
     el('roomHelp').textContent=!room?'Invite up to 3 friends.':!host && this.hostMarks.length?'Mark the same two spots as the host.':''
     el('roomStatus').textContent=status
-    el('roomMessage').textContent=this.elMessage || (held?'Holding a seat for '+held+'.':weak?'The connection is slow. Rides may lag behind.':'')
+    el('roomMessage').textContent=this.elMessage || (strange?'Someone has another version of the app. Reload the page on both phones.':walled?advice:held?'Holding a seat for '+held+'.':weak?'The connection is slow. Rides may lag behind.':'')
     this.fine=!room || host && ready || /^(Aligned|Using)/.test(status)
-    this.mood=!room?'':toast && !this.paused?toast:!this.fine?status:weak?'The connection is slow. Rides may lag behind.':host?status:'In the room · '+(room.slots.length+1)+' phones'
+    this.mood=!room?'':toast && !this.paused?toast:!this.fine?status+(walled?'. '+advice:''):walled?advice:weak?'The connection is slow. Rides may lag behind.':host?status:'In the room · '+(room.slots.length+1)+' phones'
     this.fine&&=!weak
   }
   private pending?:Point[]

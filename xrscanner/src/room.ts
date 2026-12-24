@@ -4,7 +4,7 @@ import type {Frame} from './alignment.ts'
 const prefix='xr-play-'
 // Raise with any change to the packets. Phones on different versions get
 // told so instead of misreading each other.
-export const protocol=30
+export const protocol=32
 const hex=(n:number)=>Array.from(crypto.getRandomValues(new Uint8Array(n)),v=>v.toString(16).padStart(2,'0')).join('')
 export function invitation(hash:string){return /^#play=([0-9a-f]{24})$/.exec(hash)?.[1]}
 export function roomKey(){return hex(12)}
@@ -46,7 +46,9 @@ export function saveRoom(room?:Saved){
   }catch{/* Private browsing. The room works, but can't be resumed. */}
 }
 
-type Link={channel:DataConnection,last:number,sent:number,serial:number,received:Map<number,number>,stamp:number,stampAt:number,rtt:number,near:number,skew:number,age:number,known:boolean,worked?:boolean}
+type Link={channel:DataConnection,last:number,sent:number,serial:number,received:Map<number,number>,stamp:number,stampAt:number,rtt:number,near:number,skew:number,age:number,known:boolean,worked?:boolean,
+  // The other side has replied through the server.
+  answered?:boolean}
 // Wrap at 15 bits. A reconnect always gets a new sequence window.
 export function newer(value:number,previous:number){
   const delta=(value-previous)&32767
@@ -72,6 +74,11 @@ export type RoomOptions={
   gen?:number
   load?:()=>Promise<typeof Peer>
 }
+// Tells a phone how the outside sees it, so that two of them can find a way to
+// each other. The relays PeerJS brings along (eu-0 and us-0.turn.peerjs.com)
+// have no address any more, and every connection still asked for them. Two
+// networks that let nothing in need a relay: it would go in here.
+export const iceServers:RTCIceServer[]=[{urls:['stun:stun.l.google.com:19302','stun:stun.cloudflare.com:3478']}]
 const loadPeer=async():Promise<typeof Peer>=>(await import(new URL('./peer.js?v='+__SCANNER_BUILD__,import.meta.url).href)).Peer
 // Send times in steps of 2 ms, which wrap after a minute.
 const step=2
@@ -138,6 +145,14 @@ export class Room {
     this.maintain()
   }
   error=''
+  // How often in a row the other phone replied through the server, and no way
+  // to it was found.
+  blocked=0
+  // Someone with another version of the app was turned away, and when.
+  strangerAt=-Infinity
+  private offlineSince=0
+  // The server that introduces the phones to each other can't be reached.
+  get offline(){return !this.ready && this.offlineSince>0 && performance.now()-this.offlineSince>7000}
   // Why the last attempt was turned away, while retrying.
   notice=''
   get ready(){return !!this.peer?.open}
@@ -223,7 +238,7 @@ export class Room {
       // wait for its own. The host needs the one from the invite, and shows
       // with the token that it is still the same phone.
       if(!this.host)this.peerId='xr-guest-'+roomKey()
-      const peer=this.peer=this.host?new this.factory(this.peerId,{token:this.token}):new this.factory(this.peerId)
+      const peer=this.peer=new this.factory(this.peerId,{config:{iceServers},...(this.host?{token:this.token}:{})})
       this.opening=performance.now()
       const active=()=>!this.stopped && this.peer===peer
       peer.on('open',()=>{
@@ -235,11 +250,17 @@ export class Room {
       peer.on('connection',c=>{
         if(!active() || !this.host || c.label!==prefix || c.serialization!=='raw'){c.close();return}
         const hello=c.metadata as {protocol?:unknown,token?:unknown,seat?:unknown,probe?:unknown,n?:unknown}|undefined
-        if(hello?.protocol!==protocol || !validKey(hello.token)){this.turnAway(c,version);return}
+        if(hello?.protocol!==protocol || !validKey(hello.token)){this.strangerAt=performance.now();this.turnAway(c,version);return}
         if(typeof hello.probe==='number'){
           // The smaller group comes to the larger one, or to the later name.
-          const n=this.slots.length,m=typeof hello.n==='number'?hello.n:0
-          if(n>m || n===m && hello.probe<this.gen)this.turnAway(c,here);else c.close()
+          const n=this.slots.length,m=typeof hello.n==='number'?hello.n:0,theirs=hello.probe
+          if(n>m || n===m && theirs<this.gen)this.turnAway(c,here)
+          else{
+            c.close()
+            // They are the larger one, and now this phone knows their name. It
+            // might never have asked for that one itself.
+            if(theirs!==this.gen && Number.isInteger(theirs) && theirs>=0 && theirs<1000)setTimeout(()=>{if(active() && this.slots.length===n)this.listener.taken?.(theirs)},0)
+          }
           return
         }
         if(this.banned.has(hello.token)){this.turnAway(c,removed);return}
@@ -255,6 +276,7 @@ export class Room {
           this.send(slot,[refuse,replaced])
           this.drop(slot,300)
         }
+        this.strangerAt=-Infinity
         this.attach(slot,c,token,this.owners.get(slot)===token || slot===known || slot===this.past.get(token))
       })
       peer.on('error',e=>{
@@ -298,11 +320,15 @@ export class Room {
     // before calling the other side dead.
     const asleep=now-this.checked
     this.checked=now
+    // Time spent frozen says nothing about the network.
+    if(peer?.open)this.offlineSince=0
+    else if(!this.offlineSince || asleep>2500)this.offlineSince=now
     if(asleep>2500)for(const link of this.links.values())link.last=Math.max(link.last,now-silence+1500)
     for(const [slot,link] of this.links){
       // An offer nobody answers went to a host that has just gone. Once there
       // is an answer, finding a path through the networks can take longer.
-      const unanswered=link.channel.peerConnection?.signalingState==='have-local-offer'
+      const signaling=link.channel.peerConnection?.signalingState,unanswered=signaling==='have-local-offer'
+      if(signaling==='stable')link.answered=true
       if(now-link.last>(link.channel.open?silence:unanswered?(this.met?2000:3000):12000)){
         if(!this.host && unanswered && !link.channel.open && this.target===this.gen && !this.ghost){this.ghost=true;this.ghostAt=now;this.step=-1}
         this.drop(slot)
@@ -331,7 +357,9 @@ export class Room {
   private split=-Infinity
   private probe(peer:Peer,now:number){
     this.nextProbe=now+(this.slots.length?4000:1800)
-    const gen=this.gen+[1,-1,2,1,-2,3][this.probes++%6]
+    // Mostly the names close to this one. Every sixth time one of the first
+    // ones, since a group can also be many names away.
+    const k=this.probes++,gen=k%6===3 && this.gen>2?Math.floor(k/6)%(this.gen-2):this.gen+[1,-1,2,1,-2,3][k%6]
     if(gen<0)return
     const c=peer.connect(named(this.key,gen),{label:prefix,reliable:false,serialization:'raw',metadata:{protocol,token:this.token,probe:this.gen,n:this.slots.length}})
     if(!c)return
@@ -353,7 +381,7 @@ export class Room {
     }
     channel.on('open',()=>{
       if(!current())return
-      this.attempts=0
+      this.attempts=this.blocked=0
       link.worked=true
       if(!this.host){this.gen=this.target;this.turn=this.step=0;this.ghost=false;this.met=true}
       link.known=true
@@ -423,10 +451,14 @@ export class Room {
     const link=this.links.get(slot)
     if(!link)return
     this.links.delete(slot)
+    const blocked=!link.worked && !!link.answered && !this.stopped
+    if(blocked)this.blocked++
     if(!this.host){
       this.backoff()
       // Nobody there. Look under the next names as well, without delay.
-      if(!link.worked && !this.stopped){
+      // Someone replied under this one, so that is where they are.
+      if(blocked && !this.ghost)this.turn=this.step=0
+      else if(!link.worked && !this.stopped){
         // Whoever takes over may have got the same name after all.
         const order=this.ghost?[1,1,1,0,1,2]:this.gen?[0,1,0,2]:[0,1,0,2,0,3]
         this.step=(this.step+1)%order.length
@@ -479,7 +511,14 @@ export class Room {
   close(words?:number[]){
     if(this.stopped)return
     const open=words?this.slots:[]
-    if(words)for(const slot of open)this.send(slot,words)
+    if(words)for(const slot of open){
+      const link=this.links.get(slot)!,c=link.channel
+      this.send(slot,words)
+      // Once more in case it gets lost, or the seat would be held for someone
+      // who isn't coming back. There is no time to ask whether it arrived.
+      const again=Int16Array.from([link.serial++&32767,clock(),-1,...words]).buffer
+      setTimeout(()=>{try{if(c.open)void c.send(again)}catch{/* already gone */}},150)
+    }
     this.stopped=true
     clearInterval(this.timer)
     globalThis.removeEventListener?.('online',this.wake)

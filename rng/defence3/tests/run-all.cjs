@@ -16,7 +16,7 @@ function start() {
     while (running < jobs && next < files.length) {
         const f = files[next++], log = fs.openSync(path.join(out, f + '.log'), 'w'), t = Date.now();
         running++;
-        const p = spawn(process.execPath, ['--max-old-space-size=6144', path.join(dir, f)], { cwd: path.join(dir, '..'), stdio: ['ignore', log, log] });
+        const p = spawn(process.execPath, ['--max-old-space-size=6144', '--expose-gc', path.join(dir, f)], { cwd: path.join(dir, '..'), stdio: ['ignore', log, log] });
         const timer = setTimeout(() => p.kill('SIGKILL'), timeout);
         // (A spawn that failed (Windows: UNKNOWN, a busy moment): tried again shortly.)
         p.on('error', () => { clearTimeout(timer); try { fs.closeSync(log); } catch (e) {} running--; next--; files.splice(next, 0, files.splice(next, 1)[0]); setTimeout(start, 2000); });

@@ -2792,8 +2792,8 @@ function _queueLocalAction(action) {
     }
     let tick = _localActionTick();
     if (!localInputBuffer[tick]) localInputBuffer[tick] = [];
-    let actorId = myPeerId || `p${localPlayerId}`;
-    let finalAction = { ...action, teamId: localPlayerId, netId: `${actorId}:${_localActionEpoch}:${nextLocalActionSeq++}` };
+    let actorId = myPeerId || `p${ownTeamId()}`;
+    let finalAction = { ...action, teamId: ownTeamId(), netId: `${actorId}:${_localActionEpoch}:${nextLocalActionSeq++}` };
     if (typeof noteOrderMarker === 'function') {
         if (action.action === 'orderMany' && Array.isArray(action.groups)) for (const g of action.groups) noteOrderMarker({ ...g, action: action.mode }, tick);
         else noteOrderMarker(action, tick);

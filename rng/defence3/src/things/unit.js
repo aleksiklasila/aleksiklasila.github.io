@@ -3941,6 +3941,7 @@ function acqReserve() {
 function _acqSincStride(A) { const room = Math.floor(A / 8) + 16; return 4 * A + 12 + 16 * room + Math.floor((A + 3) / 4) + Math.floor((A + 31) / 32) + 1; }
 function _acqPost() {
     const S = _simUnitState;
+    if (simAi !== null) simAi.snapSettle();
     simParallelBackgroundWait(ACQ_LANE);
     _acqStage = 0;
     // (No units listed: still the towers' structure answers, tower.js towersTick steps the tier then.)
@@ -4151,7 +4152,7 @@ function _acqCommit(defer) {
     if (_acqStage !== 1) return;
     simParallelBackgroundWait(ACQ_LANE);
     _acqStage = 0;
-    if (_acqMoves.length) _acqApplyMoves();
+    if (_acqMoves.length) { if (simAi !== null) simAi.countSettle(); _acqApplyMoves(); }
     const S = _simUnitState;
     if (!S) return;
     _acqCommitDue = { n: Math.min(_acqN, S.owners.length), brain: _acqBrain, tick: gameTime, lazy: _acqLazyPosted };

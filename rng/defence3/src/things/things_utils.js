@@ -1467,7 +1467,7 @@ function recomputePlayerPopCaps() {
 
     for (let pid = 0; pid < players.length; pid++) {
         // (An AI's nests have no houses: match_modes.js.)
-        playerPopCaps[pid] = MODE !== null && pid === MODE.ai ? cfgCap : Math.min(cfgCap, popByOwner[pid] || 0);
+        playerPopCaps[pid] = Math.min(cfgCap, popByOwner[pid] || 0);
     }
 }
 

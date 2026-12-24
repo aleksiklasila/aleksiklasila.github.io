@@ -26,7 +26,8 @@ const readSource=file=>sourceOverrides[file]?fs.readFileSync(path.resolve(root,s
 const html = readSource('index.html');
 const files = Array.from(html.matchAll(/<script src="\.\/(src\/[^"?]+)(?:\?[^" ]*)?"/g), m => m[1])
     .filter(f => !f.endsWith('bootstrap.js'));
-const SOURCE = files.map(readSource).join('\n;\n');
+// (An instance's scripts are one function's scope: the AI's, read in when a match has one, belong in it too.)
+const SOURCE = files.map(f => f.endsWith('match_modes.js') ? readSource(f).replace('(0, eval)(', 'eval(') : readSource(f)).join('\n;\n');
 // The simulation worker's scripts (?simworker=1): the game's own, compiled
 // once, run in a separate context per worker.
 const vm = require('node:vm');
@@ -503,7 +504,9 @@ function createInstance(world, name, options = {}) {
         if (typeof value === 'boolean') el.checked = value; else el.value = String(value);
     }
     const body = new FakeElement('body');
+    const XMLHttpRequest = class { open(m, u) { this.u = u; } send() { this.responseText = readSource(this.u.replace(/^.*?(src\/ai\/[^?]*).*$/, '$1')); } };
     const document = {
+        baseURI: 'http://localhost/rng/defence3/',
         get hidden() { return inst.hidden; },
         get visibilityState() { return inst.hidden ? 'hidden' : 'visible'; },
         body, documentElement: new FakeElement('html'),
@@ -607,7 +610,7 @@ function createInstance(world, name, options = {}) {
                 // (A worker's global scope is an event target: UI scripts
                 // loaded with the game's bind their listeners on it, idle.)
                 addEventListener() { }, removeEventListener() { },
-                importScripts: () => { if (worker._imported) return; worker._imported = true; for (const sc of scripts.game) { try { sc.runInContext(ctx); } catch (err) { inst.errors.push(new Error("[sim worker] loading " + sc.__file + ": " + (err && err.stack || err))); } }
+                importScripts: (...urls) => { if (/\/src\/ai\//.test(urls[0])) { for (const u of urls) { const f = u.replace(/^.*?(src\/ai\/[^?]*).*$/, '$1'); vm.runInContext(readSource(f), ctx, { filename: f }); } return; } if (worker._imported) return; worker._imported = true; for (const sc of scripts.game) { try { sc.runInContext(ctx); } catch (err) { inst.errors.push(new Error("[sim worker] loading " + sc.__file + ": " + (err && err.stack || err))); } }
                     // (DIVTRACE in worker mode: the worker's ticks are the ones compared.)
                     if (process.env.DIVTRACE) vm.runInContext(DIVTRACE_SRC.replace(/__DIVFN__/g, 'gameTick').replace('__DIVTICK__', 'currentTick'), ctx); },
                 postMessage: (msg, transfer = []) => {
@@ -633,7 +636,9 @@ function createInstance(world, name, options = {}) {
             scripts.worker.runInContext(ctx);
             this._ctx = ctx;
             this._sandbox = sandbox;
-            inst.simWorker = this;
+            // (The one a match runs in: named as it starts, below; the menu's rehearsal has a worker of its own.)
+            if (!inst.simWorker) inst.simWorker = this;
+            (inst.simWorkers = inst.simWorkers || []).push(this);
         }
         postMessage(msg, transfer = []) {
             const data = process.env.SIM_SHARED === '1' ? structuredClone(msg, { transfer }) : structuredClone(msg);
@@ -646,6 +651,7 @@ function createInstance(world, name, options = {}) {
             sched.at(sched.now, () => {
                 if (this._terminated || !this._sandbox.onmessage) return;
                 if (data && data.type === 'start') {
+                    inst.simWorker = this;
                     try {
                         vm.runInContext('simReportLockstepHashes = true;', this._ctx);
                         // (inst.simSetup: a test's code in this worker before its
@@ -687,6 +693,7 @@ function createInstance(world, name, options = {}) {
         constructor(...a) { if (a.length) super(...a); else super(1767225600000 + Math.floor(sched.now)); }
         static now() { return 1767225600000 + Math.floor(sched.now); }
     }
+    window.XMLHttpRequest = XMLHttpRequest;
     const factory = new Function(
         'window', 'document', 'localStorage', 'performance', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval',
         'requestAnimationFrame', 'cancelAnimationFrame', 'console', 'navigator', 'alert', 'confirm', 'prompt', 'Event', 'globalThis', 'location', 'Worker', 'Date', 'Math', 'DecompressionStream', 'sessionStorage', 'MessageChannel', 'Function',
@@ -695,7 +702,7 @@ function createInstance(world, name, options = {}) {
         // its top-level functions are globals those bodies can see; in this
         // wrapper they are locals a real Function could not reach.
         'Function = function (...__fnArgs) { const __fnBody = __fnArgs.pop(); return eval("(function (" + __fnArgs.join(",") + ") {\\n" + __fnBody + "\\n})"); };\n' +
-        SOURCE + '\nlet __harnessValue;\nlet __hooks = null; let __cap = null; const __scratch = {};\n' + SETUP
+        'const XMLHttpRequest = window.XMLHttpRequest;\n' + SOURCE + '\nlet __harnessValue;\nlet __hooks = null; let __cap = null; const __scratch = {};\n' + SETUP
     );
     inst.game = factory(window, document, localStorage, performance, setTimeoutFn, clearTimeoutFn, setIntervalFn, clearTimeoutFn,
         raf, () => { }, consoleProxy, window.navigator, () => { }, () => true, () => null, HarnessEvent, window, location, WorkerClass, HarnessDate, options.foreignMath ? makeForeignMath() : Math,
@@ -872,6 +879,14 @@ function attachHooks(world, inst) {
 
 class World {
     constructor(options = {}) {
+        // (A world is ~1 GB of wasm heaps that the collector does not feel: the last one's go now, not some worlds later.)
+        // (ONE_WORLD=1: a machine with little memory. A test's function keeps its earlier worlds; they are emptied. Not for a
+        // test with two at once: boost, load-world.)
+        if (process.env.ONE_WORLD === '1') {
+            const old = World.last; World.last = this;
+            if (old) { for (const i of old.instances) { for (const w of i.simWorkers || []) w._ctx = w._sandbox = w.onmessage = null; for (const k of Object.keys(i)) if (typeof i[k] === 'function' || (i[k] && typeof i[k] === 'object' && !(i[k] instanceof Map) && !/^(errors|warnings|logs|storage)$/.test(k))) i[k] = k === 'peers' || k === 'rafCallbacks' ? [] : null; } old.sched = new Scheduler(); old.net = null; }
+        }
+        if (typeof globalThis.gc === 'function') globalThis.gc();
         this.sched = new Scheduler();
         // (Unset unless the test names a mode: SIM_WORKER=1 then picks the worker. A false here
         // (`!!options.simWorker`, 2026-10-25..11-19) pinned every such test to the page, so SIM_WORKER=1 runs

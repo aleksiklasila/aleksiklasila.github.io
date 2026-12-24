@@ -4859,7 +4859,15 @@
                 this.backgroundTextureSize.width = sourceCanvas.width;
                 this.backgroundTextureSize.height = sourceCanvas.height;
             } else {
-                gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, sourceCanvas);
+                // (Only what changed, by a small canvas of it: the whole one is up to 16 MB.)
+                const W = sourceCanvas.width, H = sourceCanvas.height, R = this.backgroundTextureSource === sourceCanvas && typeof backgroundChangedSince === 'function' ? backgroundChangedSince(this.backgroundTextureVersion) : null;
+                const x = R ? Math.max(0, Math.floor(R.minX * W) - 2) : 0, y = R ? Math.max(0, Math.floor(R.minY * H) - 2) : 0, w = R ? Math.min(W, Math.ceil(R.maxX * W) + 2) - x : W, h = R ? Math.min(H, Math.ceil(R.maxY * H) + 2) - y : H;
+                if (R && w > 0 && h > 0 && w * h < W * H / 2) {
+                    const part = this.backgroundPart || (this.backgroundPart = document.createElement('canvas'));
+                    part.width = w; part.height = h;
+                    part.getContext('2d').drawImage(sourceCanvas, x, y, w, h, 0, 0, w, h);
+                    gl.texSubImage2D(gl.TEXTURE_2D, 0, x, H - y - h, gl.RGBA, gl.UNSIGNED_BYTE, part);
+                } else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, sourceCanvas);
             }
             this.backgroundTextureVersion = version;
             this.backgroundTextureSource = sourceCanvas;

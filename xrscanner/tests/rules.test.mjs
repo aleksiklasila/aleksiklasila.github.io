@@ -1,4 +1,5 @@
 import test from 'node:test'
+import {Vector3} from 'three'
 import assert from 'node:assert/strict'
 import {Round,validRound,modes} from '../src/round.ts'
 import {applies,easy,fit,hard,match,medium,pack,standard,unpack} from '../src/rules.ts'
@@ -20,17 +21,17 @@ const points=async(mode,ride,level,seconds=60)=>{
 }
 
 test('rules fit into the packet and only count where they mean something',()=>{
-  for(let n=0;n<128;n++)assert.equal(pack(unpack(n)),n)
-  const all={level:match,boons:false,finish:false,front:false,base:false,teams:true}
-  assert.deepEqual(fit(all,'survival'),standard,'no score to match, nothing to switch off')
+  for(let n=0;n<2048;n++)assert.equal(pack(unpack(n)),n)
+  const all={level:match,boons:false,finish:false,front:false,base:false,teams:true,charge:2,lift:1}
+  assert.deepEqual(fit(all,'survival'),{...standard,charge:2,lift:1},'no score to match, nothing to switch off')
   assert.deepEqual(fit(all,'deathmatch'),{...all,front:true})
-  assert.deepEqual(fit(all,'rally'),{level:match,boons:true,finish:true,front:false,base:true,teams:false})
+  assert.deepEqual(fit(all,'rally'),{level:match,boons:true,finish:true,front:false,base:true,teams:false,charge:2,lift:1})
   assert.ok(modes.every(m=>!applies('front',m) || m==='rally' || m==='party'))
 })
 
 test('guests and restored rounds get the rules of the host',()=>{
   const host=new Round(),guest=new Round()
-  host.rules={level:hard,boons:false,finish:false,front:true,base:false,teams:true}
+  host.rules={level:hard,boons:false,finish:false,front:true,base:false,teams:true,charge:2,lift:1}
   host.start('deathmatch','robot',120)
   host.arena.bots=6
   const d=Int16Array.from(host.snapshot(false,false))
@@ -105,4 +106,20 @@ test('the menu remembers the rules, a change asks for a new round and guests can
     assert.equal(new Pilot().drive.play.rules.boons,false)
     assert.equal(new Pilot().drive.play.rules.level,match)
   }finally{time.restore();delete globalThis.localStorage}
+})
+
+test('how long abilities, tools and the helicopter take is a choice, for everyone and also in the middle of a game',async()=>{
+  const {charges,lifts,pace,standard,pack,unpack}=await import('../src/rules.ts'),{Round}=await import('../src/round.ts')
+  assert.deepEqual([charges[standard.charge],lifts[standard.lift],pace(standard)],[10,10,1])
+  for(const [charge,s] of charges.entries()){
+    const r=new Round()
+    r.start('deathmatch','crawler',120);r.rules={...r.rules,charge,lift:3}
+    assert.equal(r.recharge,s)
+    // It reaches the guests with the next snapshot.
+    const g=new Round();g.start('deathmatch','crawler',120);g.present(Int16Array.from(r.snapshot(false,false)))
+    assert.deepEqual([g.rules.charge,g.rules.lift,g.recharge],[charge,3,s])
+    r.act('fire',new Vector3(),0)
+    assert.equal(r.arsenal.pace,s/10);assert.equal(r.gear.pace,s/10)
+    assert.deepEqual(unpack(pack(r.rules)),r.rules)
+  }
 })

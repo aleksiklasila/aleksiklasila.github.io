@@ -1,18 +1,26 @@
 import * as T from 'three'
 import type {Point} from './alignment.ts'
 
-const n=44,size=.1,cells=n*n
+const n=50,size=.1,cells=n*n
+// Paint sticks on a disc within these cells. Every phone sees the room turned
+// some other way, and the corners of a square would be lost when another one
+// takes over.
+const inside=Array.from({length:cells},(_,i)=>Math.hypot(i%n-n/2+.5,Math.floor(i/n)-n/2+.5)<n/2)
 const share=5,chunk=8
 export type Wet={owner:Uint8Array,height:Float32Array,center:Point}
 // The share of the floor each player has painted. The host counts. Guests
 // paint along from the poses they see, and every packet carries a part of
-// the true picture, which repeats about every two seconds.
+// the true picture, which repeats within a few seconds.
 export class Turf {
   owner=new Uint8Array(cells)
   counts=[0,0,0,0]
   private height=new Float32Array(cells).fill(NaN)
   private center={x:0,y:0,z:0}
   private next=0
+  // The parts that have changed since they were sent, the oldest first. They
+  // take every other packet, so a splash gets around quickly.
+  private fresh=new Set<number>()
+  private odd=false
   private colors:T.Color[]
   private dirty=new Set<number>()
   private matrix=new T.Matrix4()
@@ -32,6 +40,7 @@ export class Turf {
     this.owner.fill(0);this.counts.fill(0);this.height.fill(NaN)
     this.placed=this.mesh.visible=false
     this.next=0
+    this.fresh.clear()
     for(let i=0;i<cells;i++)this.dirty.add(i)
   }
   // In the colors of the players, or of their teams.
@@ -46,7 +55,7 @@ export class Turf {
   }
   private index(x:number,z:number){
     const u=Math.floor((x-this.center.x)/size)+n/2,v=Math.floor((z-this.center.z)/size)+n/2
-    return u<0 || v<0 || u>=n || v>=n?-1:v*n+u
+    return u<0 || v<0 || u>=n || v>=n || !inside[v*n+u]?-1:v*n+u
   }
   private spot(i:number){return {x:this.center.x+(i%n-n/2+.5)*size,z:this.center.z+(Math.floor(i/n)-n/2+.5)*size}}
   // All of it, for a phone that takes over.
@@ -57,6 +66,7 @@ export class Turf {
     this.reset()
     this.start(at)
     for(let i=0;i<cells;i++){
+      if(!inside[i])continue
       const {x,z}=this.spot(i),p=back({x,y:0,z}),u=Math.floor((p.x-center.x)/size)+n/2,v=Math.floor((p.z-center.z)/size)+n/2
       if(u<0 || v<0 || u>=n || v>=n)continue
       const k=v*n+u,o=owner[k]
@@ -71,6 +81,7 @@ export class Turf {
     if(o)this.counts[o-1]++
     this.owner[i]=o
     this.dirty.add(i)
+    this.fresh.add(Math.floor(i/(chunk*share)))
   }
   paint(id:number,p:Point,radius:number){
     if(!this.placed)return
@@ -117,13 +128,16 @@ export class Turf {
   }
   snapshot(){
     if(!this.placed)return []
-    const {x,y,z}=this.center,words=[Math.round(x*100),Math.round(y*100),Math.round(z*100),1+this.next]
+    this.odd=!this.odd
+    const news:number|undefined=this.odd?this.fresh.values().next().value:undefined,part=news??this.next
+    this.fresh.delete(part)
+    const {x,y,z}=this.center,words=[Math.round(x*100),Math.round(y*100),Math.round(z*100),1+part]
     for(let w=0;w<chunk;w++){
       let v=0
-      for(let k=0;k<share;k++)v|=(this.owner[(this.next*chunk+w)*share+k]??0)<<3*k
+      for(let k=0;k<share;k++)v|=(this.owner[(part*chunk+w)*share+k]??0)<<3*k
       words.push(v)
     }
-    this.next=(this.next+1)%Math.ceil(cells/(chunk*share))
+    if(news===undefined)this.next=(this.next+1)%Math.ceil(cells/(chunk*share))
     return words
   }
   present(d:Int16Array){

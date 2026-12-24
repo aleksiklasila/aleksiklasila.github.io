@@ -1,3 +1,5 @@
+import {Tastes} from './taste.ts'
+
 // Short synthesized effects. No files to download, and nothing plays before
 // the first touch, as browsers require.
 type Tone={f:number,to?:number,t?:number,at?:number,type?:OscillatorType,v?:number}
@@ -38,23 +40,15 @@ const sounds={
 } satisfies Record<string,(Tone|Noise)[]>
 export type SoundName=keyof typeof sounds
 const buzz:Partial<Record<SoundName,number|number[]>>={down:[60,40,90],roar:[40,30,60],hurt:70,clang:50,cannon:25,blast:45,goal:[30,40,30],land:12,bonus:20}
-const storageKey='xr-play-sound'
 
 export class Sound {
   private context?:AudioContext
   private out?:GainNode
   private hiss?:AudioBuffer
   private last=new Map<string,number>()
-  on=true
-  constructor(){
-    try{this.on=localStorage.getItem(storageKey)!=='off'}catch{/* Not available. Keep the default. */}
-  }
-  toggle(){
-    this.on=!this.on
-    try{localStorage.setItem(storageKey,this.on?'on':'off')}catch{/* Applies to this visit only. */}
-    if(this.on)this.unlock()
-    return this.on
-  }
+  private tastes:Tastes
+  get on(){return this.tastes.on('sound')}
+  constructor(tastes=new Tastes()){this.tastes=tastes}
   // Call from a touch.
   unlock(){
     if(!this.on || !globalThis.AudioContext)return
@@ -75,14 +69,15 @@ export class Sound {
   }
   // distance is in meters. Far-off events are quieter.
   play(name:SoundName,distance=0,pitch=1){
-    if(!this.on)return
+    const {on}=this,buzzes=this.tastes.on('buzz')
+    if(!on && !buzzes)return
     const now=performance.now()
     if(now-(this.last.get(name)??-1000)<45)return
     this.last.set(name,now)
     const pulse=buzz[name]
-    if(pulse && distance<.6)globalThis.navigator?.vibrate?.(pulse)
+    if(buzzes && pulse && distance<.6)globalThis.navigator?.vibrate?.(pulse)
     const c=this.context,out=this.out
-    if(!c || !out || c.state!=='running')return
+    if(!on || !c || !out || c.state!=='running')return
     const near=1/(1+.8*distance*distance)
     for(const part of sounds[name] as (Tone|Noise)[]){
       const start=c.currentTime+(part.at??0),length=part.t??.1,gain=c.createGain()

@@ -1,3 +1,4 @@
+import {outdated} from './fresh.ts'
 import {journal} from './journal.ts'
 import {Viewer,type Pick} from './viewer.ts'
 import {Scene,type Object3D} from 'three'
@@ -55,6 +56,8 @@ const icons:Record<string,string>={
   target:'M12 4a8 8 0 1 0 .1 0M12 9a3 3 0 1 0 .1 0M12 1v5m0 12v5M1 12h5m12 0h5',
   ladder:'M4 20h5v-5h5v-5h5V5',
   sound:'M4 9v6h4l5 4V5L8 9zM16 9q2 3 0 6M19 6q4 6 0 12',
+  buzz:'M8 3h8v18H8zM11 18h2M4.500 8v8M1.500 10v4M19.500 8v8M22.500 10v4',
+  clock:'M12 3a9 9 0 1 0 .1 0M12 7v5l3 3',
   trail:'M3 18h7l4-9h7M3 13h4l4-9h10M18 16a3 3 0 1 0 .1 0',
   tank:'M4 14h16l1 4-2 2H5l-2-2zM8 14V9h7v5M15 11h7',
   paint:'M4 4h13v5H4zM17 6h3v6h-9v3M9 15h4v6H9z',
@@ -1202,3 +1205,14 @@ $('report').onclick=()=>{
   save(new Blob([JSON.stringify(report(),null,2)],{type:'application/json'}),'measurements.json')
 }
 begin('demo',true)
+// The newest version, as long as nobody has begun with anything here.
+let checked=0
+async function freshen(){
+  const now=performance.now()
+  const idle=()=>!session && !preview && source==='demo' && !document.querySelector('dialog[open]') && !games.current
+  if(document.visibilityState==='hidden' || checked && now-checked<60000 || !idle())return
+  checked=now
+  if(await outdated(buildId) && idle())location.reload()
+}
+document.addEventListener('visibilitychange',()=>void freshen())
+void freshen()

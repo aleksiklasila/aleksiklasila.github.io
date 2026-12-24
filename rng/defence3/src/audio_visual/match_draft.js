@@ -1,7 +1,7 @@
 "use strict";
 
 // ============================================================
-// BEFORE A MATCH (experimental): the votes in turn, the arena's shop
+// BEFORE A MATCH: the votes in turn, the arena's shop
 // ============================================================
 // Every start goes through here (lobbyMatchBegin). With nothing to vote on or to buy it goes straight on to the match.
 // Else the host's page runs it (match_bans.js and match_arena.js have the rules): it holds the turns, the clock and
@@ -33,7 +33,8 @@ function lobbyMatchBegin(teams, opts, solo, go) {
     if (!_menu.ready) return go({ S: null, shop: null });
     menuRulesRead();
     const series = opts && opts.series, S = series && series.votes ? draftAgain(series.votes) : draftNew(teams, !series);
-    lobbyDraft = { S, phase: '', until: 0, opts, solo, go, R: null, plans: {}, ready: {}, armyN: {} };
+    // (ais: the teams with no player to ask: they choose and buy as an AI does.)
+    lobbyDraft = { S, phase: '', until: 0, opts, solo, go, teams: teams.slice(), ais: solo ? teams.filter(t => t !== 0) : lobbyAis.slice(), R: null, plans: {}, ready: {}, armyN: {} };
     return _draftNext();
 }
 // To what comes next: a turn, a moment to read the outcome, the shop, the match.
@@ -82,7 +83,7 @@ function lobbyDraftDrop() { lobbyDraft = null; lobbyRules = null; lobbyDraftShow
 function lobbyDraftTold() {
     const L = lobbyDraft;
     if (!L || !L.phase) return null;
-    const S = L.S, out = { phase: L.phase, left: L.until === Infinity ? -1 : Math.max(0, Math.round(L.until - performance.now())), solo: L.solo };
+    const S = L.S, out = { phase: L.phase, left: L.until === Infinity ? -1 : Math.max(0, Math.round(L.until - performance.now())), solo: L.solo, teams: L.teams, ais: L.ais };
     // (who: the players of a series. Who came to the lobby since waits for its end.)
     if (L.phase === 'shop') return { ...out, R: L.R, ready: _shopReady(L), who: L.solo ? null : _draftPlayers().map(p => String(p.peerId)) };
     return { ...out, S: { teams: S.teams, mode: S.mode, seconds: S.seconds, items: S.items, choices: S.choices, turns: S.turns, at: S.at, picks: S.picks, drawn: S.drawn } };
@@ -127,12 +128,12 @@ function _shopReady(L) {
 function _draftTick() {
     const L = lobbyDraft, now = performance.now();
     if (L) {
-        const teams = L.solo ? [0, 1] : [...new Set(_draftPlayers().map(p => _draftTeamOf(p.peerId)))];
-        if (!L.solo && (!isHost || teams.length < 2)) { lobbyDraftCancel('A player left: the start is off.'); return; }
+        const players = L.solo ? [0] : [...new Set(_draftPlayers().map(p => _draftTeamOf(p.peerId)))];
+        if (!L.solo && (!isHost || players.length + L.ais.length < 2)) { lobbyDraftCancel('A player left: the start is off.'); return; }
         if (L.phase === 'turns') {
             const t = L.S.turns[L.S.at].t, late = now > L.until + DRAFT_LATE_MS;
-            if (late || !teams.includes(t) || (L.solo && t !== 0 && now > L.until - L.S.seconds * 1000 + DRAFT_SOLO_MS)) { draftTake(L.S); _draftNext(); }
-        } else if (L.phase === 'shop') { if (now > L.until + DRAFT_LATE_MS || _shopReady(L).length >= (L.solo ? 1 : teams.length)) _draftNext(); }
+            if (late || (L.ais.includes(t) ? now > L.until - L.S.seconds * 1000 + DRAFT_SOLO_MS : !players.includes(t))) { draftTake(L.S); _draftNext(); }
+        } else if (L.phase === 'shop') { if (now > L.until + DRAFT_LATE_MS || _shopReady(L).length >= players.length) _draftNext(); }
         else if (now > L.until) _draftNext();
     }
     if (_draftView.D) _draftClock();
@@ -171,7 +172,7 @@ function lobbyDraftShow(D, n, host) {
 }
 function _draftValid(D) {
     if (!D || typeof D !== 'object' || !['turns', 'done', 'shop'].includes(D.phase)) return null;
-    const whole = v => Math.floor(Number(v) || 0), out = { phase: D.phase, left: Number(D.left) < 0 ? -1 : Math.min(600000, Number(D.left) || 0), solo: !!D.solo };
+    const whole = v => Math.floor(Number(v) || 0), out = { phase: D.phase, left: Number(D.left) < 0 ? -1 : Math.min(600000, Number(D.left) || 0), solo: !!D.solo, teams: aiTeamsValid(D.teams), ais: aiTeamsValid(D.ais) };
     if (D.phase === 'shop' && Array.isArray(D.who) && !D.who.includes(String(myPeerId))) return null;
     if (D.phase === 'shop') { const R = arenaRulesValid(D.R); return R && { ...out, R, ready: Array.isArray(D.ready) ? D.ready.map(whole) : [] }; }
     const S = D.S && typeof D.S === 'object' && Array.isArray(D.S.turns) && Array.isArray(D.S.picks) && Array.isArray(D.S.choices) ? D.S : null;
@@ -216,8 +217,8 @@ function _draftRender() {
     }
     const strips = _menuEl('draft-turns');
     if (strips.dataset.html !== strip) { strips.dataset.html = strip; strips.innerHTML = strip; const now = strips.querySelector('.is-now'); if (now) now.scrollIntoView({ block: 'nearest' }); }
-    const names = turn && !D.solo ? lobbyPlayers.filter(p => _draftTeamOf(p.peerId) === turn.t).map(p => p.name || 'Player').join(', ') : '';
-    _menuEl('draft-text').textContent = !turn ? '' : sent ? 'Sent' : mine ? 'Your turn' : names || (D.solo ? 'Opponent' : _draftTeamName(turn.t));
+    const names = turn && !D.solo && !D.ais.includes(turn.t) ? lobbyPlayers.filter(p => _draftTeamOf(p.peerId) === turn.t).map(p => p.name || 'Player').join(', ') : '';
+    _menuEl('draft-text').textContent = !turn ? '' : sent ? 'Sent' : mine ? 'Your turn' : names || (D.ais.includes(turn.t) ? 'AI' : _draftTeamName(turn.t));
     _menuEl('draft-text').style.setProperty('--c', turn ? _draftColor(turn.t) : '#c9d2dc');
     _menuEl('draft-text').classList.toggle('is-mine', mine && !sent);
     let html = '';

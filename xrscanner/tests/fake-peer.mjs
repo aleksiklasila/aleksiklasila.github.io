@@ -4,8 +4,9 @@
 export function network({latency=20,jitter=0,loss=0,random}={}){
   let seed=7
   random??=()=>(seed=seed*16807%2147483647)/2147483647
-  // hold: how long the server keeps the name of a phone that went silent.
-  const net={latency,jitter,loss,corrupt:0,hold:0,peers:new Map(),sent:0,bytes:0,largest:0,lost:0,corrupted:0}
+  // walled: phones find each other on the server, but their networks let
+  // nothing through. hold: how long the server keeps the name of a phone that went silent.
+  const net={latency,jitter,loss,corrupt:0,hold:0,walled:false,peers:new Map(),sent:0,bytes:0,largest:0,lost:0,corrupted:0}
   class Emitter{
     handlers={}
     on(name,f){
@@ -139,7 +140,7 @@ export function network({latency=20,jitter=0,loss=0,random}={}){
         other.peerConnection.signalingState=channel.peerConnection.signalingState='stable'
         host.emit('connection',other)
         setTimeout(()=>{
-          if(channel.closed || other.closed || channel.cut)return
+          if(channel.closed || other.closed || channel.cut || net.walled)return
           channel.open=other.open=true
           other.emit('open');channel.emit('open')
         },net.latency)

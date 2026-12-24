@@ -517,19 +517,23 @@ async function downloadSoloGameSnapshot(compressed = true) {
     finally { _soloSnapshotExporting = false; if (button) { button.disabled = false; button.textContent = 'Export Snapshot'; } }
 }
 function initSoloSnapshotControls() {
-    const save = document.getElementById('btn-export-snapshot'), open = document.getElementById('btn-play-offline'), input = document.getElementById('input-import-snapshot');
+    const save = document.getElementById('btn-export-snapshot'), open = document.getElementById('btn-play-offline'), load = document.getElementById('btn-load-scene'), input = document.getElementById('input-import-snapshot');
     if (save) save.addEventListener('click', () => showExportOptions(save, downloadSoloGameSnapshot));
     if (!open || !input) return;
+    const choose = () => { input.value = ''; input.click(); };
     open.addEventListener('click', () => showMenuActions(open, [
         { label: 'New', run: () => startSoloGame() },
-        { label: 'Load', run: () => { input.value = ''; input.click(); } }
+        { label: 'Load', run: choose }
     ]));
+    // (With the experimental features: its own button, beside Play.)
+    if (load) load.addEventListener('click', choose);
+    const loading = on => { open.disabled = on; open.textContent = on ? 'Loading…' : 'Play Offline'; if (load) { load.disabled = on; load.textContent = on ? 'Loading…' : 'Load'; } };
     input.addEventListener('change', async () => {
         const file = input.files && input.files[0];
         if (!file || _soloSnapshotImporting) return;
-        _soloSnapshotImporting = true; open.disabled = true; open.textContent = 'Loading…';
+        _soloSnapshotImporting = true; loading(true);
         try { await restoreSoloGameSnapshot(await readSoloGameSnapshotFile(file)); }
         catch (error) { console.error('Scene snapshot import failed', error); showUiBanner('Snapshot import failed: ' + error.message, 'error', 15000); }
-        finally { _soloSnapshotImporting = false; open.disabled = false; open.textContent = 'Play Offline'; input.value = ''; }
+        finally { _soloSnapshotImporting = false; loading(false); input.value = ''; }
     });
 }

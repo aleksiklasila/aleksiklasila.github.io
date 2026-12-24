@@ -192,7 +192,7 @@ pub unsafe extern "C" fn k_spawn_select(a: u32, _chunk: i32) {
     s(sel, n + 1, counter); s(sel, n + 2, 0);
 }
 
-/// The queues of the spawners that spawned moved on (spawnQueueShift): one
+/// The queues of the spawners that spawned moved on: one
 /// less; the next front's level (the base level), cost (spr.tab) and what was
 /// paid past the last one (wai.rs queue_due). Arrays: [0] spr.cls, [1] the spawners (class << 24 | row), [2]
 /// st.brain, [3] spr.tab. P: [0] count, [1] types.
@@ -209,9 +209,9 @@ pub unsafe extern "C" fn k_spawn_shift(a: u32, _chunk: i32) {
         if q == -128 || q <= 0 { continue; }
         let left = q - 1;
         s(qn, r, left);
-        if left <= 0 { s(qlv, r, 0.0); s(qreq, r, 0.0); s(qpaid, r, 0.0); continue; }
-        // (Paid past the front: the next one's (wai.rs queue_due).)
+        // (Paid past the front: the next one's (wai.rs queue_due), one queued later too.)
         let over = js_max(0.0, g(qpaid, r) - g(qreq, r));
+        if left <= 0 { s(qlv, r, 0.0); s(qreq, r, 0.0); s(qpaid, r, if over > 0.0 { over } else { 0.0 }); continue; }
         let t = g(col::<i32>(cls, c, SC_ST), r);
         let o = g(col::<i8>(cls, c, SC_OW), r) as i32;
         let b = if t >= 0 { g(brain, t as usize) } else { 0 };
@@ -229,7 +229,8 @@ pub unsafe extern "C" fn k_spawn_shift(a: u32, _chunk: i32) {
 /// st.rrow [4]) of a barrack class (P[3] 0: class 0) or a spawner class
 /// (P[3] 1: the others), owned by P[2]; pushes on a built one with energy,
 /// at most P[8] queued. A front made from nothing: the base level (st.brain
-/// [5]), its cost (spr.tab [6] at the key, P[7] its version), nothing paid.
+/// [5]), its cost (spr.tab [6] at the key, P[7] its version). What the healers
+/// paid stays with the building whatever is taken off, and is the next one's.
 /// P[6] 0: only the keys of fronts to make whose cost is not in the table
 /// listed ([7], count [8][1]); 1: done, the changed tiles listed ([7],
 /// [8][0]), a queue emptied with its timer 0 and no ready order.
@@ -281,26 +282,17 @@ pub unsafe extern "C" fn k_spawn_counts(a: u32, _chunk: i32) {
                 let cost = if key >= 0 { g(tab, key as usize * 3 + 1) } else { f64::NAN };
                 s(qlv, r, ((b >> 16) & 255).max(1) as f64);
                 s(qreq, r, js_max(1.0, floor(if cost.is_finite() { cost } else { 1.0 })));
-                s(qpaid, r, 0.0);
+                let paid = g(qpaid, r);
+                s(qpaid, r, if paid > 0.0 { paid } else { 0.0 });
             }
             s(qn, r, (q + add) as i8);
         } else {
             if q <= 0 { continue; }
-            // (Taken off one by one, the next front made each time: as spawnQueueShift.)
-            let take = (-d).min(q);
-            if phase == 0 {
-                if q - take > 0 && key >= 0 && g(tab, key as usize * 3 + 2) != ver { s(out, miss, key); miss += 1; }
-                continue;
-            }
-            q -= take;
+            // (From the end: the front, its level and what was paid of it stay, as barrack.js spawnQueueDrop.)
+            if phase == 0 { continue; }
+            q -= (-d).min(q);
             s(qn, r, q as i8);
-            if q <= 0 { s(qlv, r, 0.0); s(qreq, r, 0.0); s(qpaid, r, 0.0); }
-            else {
-                let cost = if key >= 0 { g(tab, key as usize * 3 + 1) } else { f64::NAN };
-                s(qlv, r, ((b >> 16) & 255).max(1) as f64);
-                s(qreq, r, js_max(1.0, floor(if cost.is_finite() { cost } else { 1.0 })));
-                s(qpaid, r, 0.0);
-            }
+            if q <= 0 { s(qlv, r, 0.0); s(qreq, r, 0.0); }
         }
         // (barrack.js spawnerProductionChanged: an empty queue's timer 0, no ready order.)
         // (st.tim [9] with it: the tile table's copy of the timer, which the state hash reads.)

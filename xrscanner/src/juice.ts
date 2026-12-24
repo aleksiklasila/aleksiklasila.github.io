@@ -10,6 +10,7 @@ import type {PlayMenu} from './play.ts'
 import {amber,club,dash,freeze as redLight,games,potato,red,spots,tower} from './party.ts'
 import type {Round} from './round.ts'
 import {Sound,type SoundName} from './sound.ts'
+import {Tastes} from './taste.ts'
 import {medkit} from './royale.ts'
 import {crown,Way} from './way.ts'
 import {news} from './siege.ts'
@@ -27,8 +28,10 @@ const solid=new Set<Kind>(['island','turret','ramp','tower'])
 // so it works the same for the host, for guests who only get snapshots and
 // for practice alone, and the rules never have to know about it.
 export class Juice {
+  // What the player wants to see and hear.
+  tastes=new Tastes()
   fx=new Effects()
-  sound=new Sound()
+  sound=new Sound(this.tastes)
   private scene:Object3D
   private panel:HTMLElement
   private blown:(p:Vector3,radius:number)=>void
@@ -46,6 +49,7 @@ export class Juice {
     this.scene=scene
     this.panel=panel
     this.blown=blown
+    this.fx.wanted=kind=>this.tastes.on(kind)
   }
   private el(id:string){
     let e=this.nodes.get(id)
@@ -67,7 +71,7 @@ export class Juice {
   // No words in a game. The score jumps, and what happened shows in the room.
   pop(text:string,tone=''){
     const e=this.el('roundHud')
-    if(!e?.animate)return
+    if(!e?.animate || !this.tastes.on('flash'))return
     e.animate([{transform:'scale(1)',boxShadow:'0 0 0 0 transparent'},{transform:'scale(1.13)',boxShadow:'0 0 0 5px '+(tone==='bad'?'#ff938388':'#ffd76a88'),offset:.25},{transform:'scale(1)',boxShadow:'0 0 0 14px transparent'}],{duration:480,easing:'ease-out'})
   }
   // Floats up from whatever was hit. p is where, in the scan.
@@ -75,7 +79,7 @@ export class Juice {
   private lens=new Matrix4()
   private mark(p:Vector3,text:string,tone=''){
     const e=this.el('mark'+(this.marks=(this.marks+1)%6))
-    if(!e?.animate)return
+    if(!e?.animate || !this.tastes.on('flash'))return
     const q=p.clone().applyMatrix4(this.lens),long=.86*Math.max(this.panel.clientWidth,this.panel.clientHeight)
     if(q.z>-.05)return
     const at=`translate(${(q.x/-q.z*long).toFixed(0)}px,${(-q.y/-q.z*long).toFixed(0)}px) translate(-50%,-50%)`
@@ -90,22 +94,29 @@ export class Juice {
   }
   private flash(color:string){
     const e=this.el('vignette')
-    if(!e?.animate)return
+    if(!e?.animate || !this.tastes.on('flash'))return
     e.style.color=color
     e.animate([{opacity:.6},{opacity:0}],{duration:480,easing:'ease-out'})
   }
-  jump(p:Vector3,ramp=false){
+  jump(p:Vector3){
     this.attach()
-    this.sound.play(ramp?'pickup':'jump')
-    this.fx.burst(p,{color:0xd7e4ea,accent:0x9fb2c0,count:ramp?12:6,speed:.5,up:.25,size:.012,life:.35})
-    if(ramp)this.fx.ring(p,0xffd23f,.25,.35)
+    this.sound.play('jump')
+    this.fx.burst(p,{color:0xd7e4ea,accent:0x9fb2c0,count:6,speed:.5,up:.25,size:.012,life:.35},'landing')
   }
+  // The harder, the wider.
   land(p:Vector3,speed:number){
     if(speed<1.1)return
     this.attach()
     this.sound.play('land')
-    this.fx.ring(p,0xdfeaf0,Math.min(.34,.1+.08*speed),.35)
-    this.fx.burst(p,{color:0xd7e4ea,accent:0x8c9aa5,count:8,speed:.6,up:.2,size:.012,life:.3})
+    this.fx.ring(p,0xdfeaf0,Math.min(.34,.1+.08*speed),.35,'landing')
+    this.fx.burst(p,{color:0xd7e4ea,accent:0x8c9aa5,count:8,speed:.6,up:.2,size:.012,life:.3},'landing')
+  }
+  // Thrown off a ramp or a spring.
+  launch(p:Vector3){
+    this.attach()
+    this.sound.play('pickup')
+    this.fx.burst(p,{color:0xd7e4ea,accent:0x9fb2c0,count:12,speed:.5,up:.25,size:.012,life:.35},'landing')
+    this.fx.ring(p,0xffd23f,.25,.35,'landing')
   }
   shell(p:Vector3){
     this.attach()
@@ -114,7 +125,7 @@ export class Juice {
   }
   steam(p:Vector3){
     this.attach()
-    this.fx.burst(p,{color:0xffffff,accent:0xd7e2ea,count:18,speed:.7,up:.9,size:.03,life:.6})
+    this.fx.burst(p,{color:0xffffff,accent:0xd7e2ea,count:18,speed:.7,up:.9,size:.03,life:.6},'dust')
   }
   slam(p:Vector3){
     this.attach()
@@ -127,15 +138,15 @@ export class Juice {
     this.attach()
     const back=.13
     this.fx.burst({x:p.x+back*Math.sin(yaw),y:p.y+.02,z:p.z+back*Math.cos(yaw)},
-      {color:boost?0xffb347:0xc7d2d8,accent:boost?0xff6a3d:0x9aa8b0,count:boost?2:1,speed:.22,up:.3,size:boost?.013:.011,life:.32,gravity:1,spread:.06})
+      {color:boost?0xffb347:0xc7d2d8,accent:boost?0xff6a3d:0x9aa8b0,count:boost?2:1,speed:.22,up:.3,size:boost?.013:.011,life:.32,gravity:1,spread:.06},'dust')
   }
   sparks(p:Vector3){
     this.attach()
-    this.fx.burst({x:p.x,y:p.y+.05,z:p.z},{color:0xbdf6ff,accent:0xffffff,count:2,speed:.5,up:.5,size:.009,life:.25,gravity:1.5,spread:.05})
+    this.fx.burst({x:p.x,y:p.y+.05,z:p.z},{color:0xbdf6ff,accent:0xffffff,count:2,speed:.5,up:.5,size:.009,life:.25,gravity:1.5,spread:.05},'dust')
   }
   smoke(p:Vector3,yaw:number){
     this.attach()
-    this.fx.burst({x:p.x-.075*Math.sin(yaw),y:p.y+.17,z:p.z-.075*Math.cos(yaw)},{color:0xe9eef0,accent:0xa9b4ba,count:2,speed:.1,up:.35,size:.02,life:.8,gravity:-.25,spread:.01})
+    this.fx.burst({x:p.x-.075*Math.sin(yaw),y:p.y+.17,z:p.z-.075*Math.cos(yaw)},{color:0xe9eef0,accent:0xa9b4ba,count:2,speed:.1,up:.35,size:.02,life:.8,gravity:-.25,spread:.01},'dust')
   }
   stoke(p:Vector3){
     this.attach()
@@ -151,8 +162,8 @@ export class Juice {
   boing(p:Vector3){
     this.attach()
     this.sound.play('bounce')
-    this.fx.ring(p,0xff8ad1,.24,.3)
-    this.fx.burst({x:p.x,y:p.y+.06,z:p.z},{color:0xff8ad1,accent:0xffffff,count:7,speed:.8,up:.5,size:.012,life:.3})
+    this.fx.ring(p,0xff8ad1,.24,.3,'landing')
+    this.fx.burst({x:p.x,y:p.y+.06,z:p.z},{color:0xff8ad1,accent:0xffffff,count:7,speed:.8,up:.5,size:.012,life:.3},'landing')
   }
   private attach(){if(!this.fx.root.parent)this.scene.add(this.fx.root)}
   private at(p:{x:number,y:number,z:number}){return this.frame?this.spot.copy(project(this.frame,p) as Vector3):this.spot.set(p.x,p.y,p.z)}
@@ -729,7 +740,7 @@ export class Juice {
       this.events(play,r,ride?.position)
       this.honor(play,r,ride?.position)
     }else for(const o of this.crowns)o.visible=false
-    if(r && ride && !play.openPopup)this.lead(dt,play,ride.position,map)
+    if(r && ride && !play.openPopup && this.tastes.on('arrows'))this.lead(dt,play,ride.position,map)
     else this.way.hide()
     const now=performance.now()
     if(now>=this.nextPointer){

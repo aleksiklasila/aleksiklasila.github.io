@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Vector3} from 'three'
-import {Round} from '../src/round.ts'
+import {Round,header,validRound} from '../src/round.ts'
 
 function floor(ledge=false){
   const map=new Map()
@@ -249,4 +249,27 @@ test('survival escalates, caps enemies, and discards stale placements on a track
   frame(110000)
   assert.equal(count(),1)
   assert.equal(game.elapsed,104)
+})
+
+test('the bugs squashed so far still count after a reload or on another phone',()=>{
+  const r=new Round()
+  r.start('siege','robot',120)
+  r.siege.kills=r.points=37
+  r.siege.wave=3
+  const again=new Round()
+  assert.ok(again.restore(r.snapshot(false,false)))
+  assert.equal(again.siege.kills,37)
+  assert.equal(again.points,37)
+  // Nothing of it stays for the next game.
+  again.start('siege','robot',120)
+  assert.equal(again.siege.kills,0)
+})
+
+test('a packet can name every piece there is and none beyond, or a damaged one would crash a phone',()=>{
+  const r=new Round()
+  r.start('deathmatch','robot',120)
+  const words=r.snapshot(false,false).slice(0,header),count=r.pieces.length
+  words[header-2]&=~63
+  assert.ok(validRound(Int16Array.from([...words,count-1,0,0,0,0])))
+  assert.ok(!validRound(Int16Array.from([...words,count,0,0,0,0])))
 })

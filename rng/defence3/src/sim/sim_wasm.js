@@ -208,7 +208,8 @@ function simWasmInit() {
         _simWShift = SIM_WASM64 ? 2 : 0;
         const memory = _simWasmMemory(256, SIM_HEAP_MAX_PAGES);
         if (!(memory.buffer instanceof SharedArrayBuffer)) return false;
-        const module = new WebAssembly.Module(bytes64 || _simWasmDecode(SIM_WASM_BIN));
+        // (An earlier worker's, with the code it has by now: sim_rehearsal.js.)
+        const module = (!bytes64 && globalThis.SIM_WASM_MODULE) || new WebAssembly.Module(bytes64 || _simWasmDecode(SIM_WASM_BIN));
         const exp = _simWasmExports(new WebAssembly.Instance(module, { env: { memory } }).exports);
         H.memory = memory; H.module = module;
         H.top = _simHeapRound(Number(exp.__heap_base.value));

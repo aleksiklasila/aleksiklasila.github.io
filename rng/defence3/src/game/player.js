@@ -18,6 +18,7 @@ function getPlayerPopCap(playerId) {
 let localDefeatAuto = false;
 function enterSpectateMode(mode = 'defeated', opts = null) {
     let auto = !!(opts && opts.auto);
+    const wasIn = !localDefeated;
     localDefeatAuto = auto && (!localDefeated || localDefeatAuto);
     spectateMode = mode;
     localDefeated = true;
@@ -33,7 +34,7 @@ function enterSpectateMode(mode = 'defeated', opts = null) {
     // plays on while a teammate does (hostPeerStopsPlaying). It set the whole
     // team spectating.)
     if (isMultiplayer && gameStarted && auto && isHost && typeof setMatchRoleForTeam === 'function') {
-        setMatchRoleForTeam(localPlayerId, 'spectating');
+        setMatchRoleForTeam(ownTeamId(), 'spectating');
     }
     if (isMultiplayer && gameStarted && !auto) {
         if (isHost) { if (typeof hostPeerStopsPlaying === 'function') hostPeerStopsPlaying(myPeerId); }
@@ -44,6 +45,7 @@ function enterSpectateMode(mode = 'defeated', opts = null) {
     }
     requestBuildMenuRefresh();
     updateInfoPanel();
+    if (wasIn && mode === 'defeated' && typeof SIM_IN_WORKER === 'undefined') showLocalDefeat();
 }
 
 // Whether a team is in the match by the state here (the win check's test).
@@ -59,9 +61,10 @@ function reviewLocalDefeat(alive = null) {
     if (!gameStarted || gameOver) return;
     // (With the simulation worker its win check says: sim_frame_world.js.)
     if (alive === null && typeof simClientActive === 'function' && simClientActive()) return;
-    if (alive === null) alive = isTeamAliveNow(localPlayerId);
+    if (alive === null) alive = isTeamAliveNow(ownTeamId());
     if (alive) {
-        if (!localDefeated || !localDefeatAuto || spectateMode !== 'defeated' || resignedTeams.has(localPlayerId)) return;
+        if (!localDefeated || !localDefeatAuto || spectateMode !== 'defeated' || resignedTeams.has(ownTeamId())) return;
+        watchEnd(); hideLocalDefeat();
         localDefeated = false;
         localDefeatAuto = false;
         spectateMode = 'none';
@@ -96,7 +99,7 @@ function checkWinCondition() {
         }
     }
 
-    if (!gameOver && !localDefeated && !alive.includes(localPlayerId)) {
+    if (!gameOver && !localDefeated && !alive.includes(ownTeamId())) {
         enterSpectateMode('defeated', { auto: true });
     }
     if (typeof noteTeamsDefeated === 'function') noteTeamsDefeated(teams.filter(pid => !alive.includes(pid)));

@@ -8018,7 +8018,7 @@ function renderDiagnosticsText() {
         lines.push(`Drawn at ${R.canvas.width} x ${R.canvas.height}${R.sceneSamples ? ', MSAA x' + R.sceneSamples : ''} for a ${Math.round(viewW)} x ${Math.round(viewH)} view (display scale ${r1(window.devicePixelRatio || 1)}, max render height ${renderMaxHeight || 'none'})`);
         lines.push(R.gpuFrameMs >= 0 ? `GPU per frame: ${r1(R.gpuFrameMs)} ms (recent worst ${r1(R.gpuFrameMsMax)} ms)` : 'GPU per frame: not measurable in this browser');
     }
-    if (R && R.gl && R.gl.getContextAttributes && R.gl.getContextAttributes().desynchronized) lines.push('Low-latency canvas: on (WebGL)');
+    if (R && R.gl && R.gl.getContextAttributes && (R.gl.getContextAttributes() || {}).desynchronized) lines.push('Low-latency canvas: on (WebGL)');
     else lines.push('Low-latency canvas: ' + (_llCopy && _llCopy.on ? 'on (fullscreen copy)' : _llCopyEnabled ? 'off (windowed; on in fullscreen)' : 'off'));
     lines.push(`Page per frame: ${r1(_renderMsEma)} ms drawing, ${r1(_simMsEma)} ms after it`);
     lines.push(`Screen ${screen.width} x ${screen.height}${_windowCoversScreen() ? ', fullscreen' : ''}`);

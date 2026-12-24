@@ -48,9 +48,12 @@ export function panelFor(){
     '[data-tab]':['free','action','race','party'].map(tab=>node({tab})),
     '[data-level]':['0','1','2','3'].map(level=>node({level})),
     '[data-rule]':['boons','finish','front','base'].map(rule=>node({rule})),
+    '[data-charge]':['1','2','0','3'].map(charge=>node({charge})),
+    '[data-lift]':['1','0','2','3'].map(lift=>node({lift})),
     '[data-side]':['0','1'].map(side=>node({side})),
     '[data-limit]':['30','60','120','240'].map(limit=>node({limit})),
     '[data-size]':['1','2','3','4','5'].map(size=>node({size})),
+    '[data-taste]':['sound','buzz','landing','dust','blasts','flash','arrows','timers'].map(taste=>node({taste})),
     '[data-series]':['1','3','5'].map(series=>node({series}))
   }
   const panel={dataset:{},children:[],querySelectorAll:s=>lists[s],
@@ -126,8 +129,10 @@ export class Phone{
     if(b && !b.disabled && !b.hidden)this.act(()=>b.onclick())
   }
   press(drive,y=0){
-    const b=this.lists['[data-drive]'].find(b=>b.dataset.drive===drive)
-    const id=this.sim.pointer++,x=drive==='steer'?20+70*this.sim.random():55
+    // Wheels steer with the stick, as on the screen.
+    const steer=drive==='steer',b=this.lists['[data-drive]'].find(b=>b.dataset.drive===(steer?'move':drive))
+    const id=this.sim.pointer++,x=steer?20+70*this.sim.random():55
+    if(steer)y=55
     this.act(()=>b.onpointerdown({pointerId:id,clientX:x,clientY:y,preventDefault(){}}))
     this.sim.after(150+this.sim.random()*1500,()=>this.act(()=>b.onpointerup({pointerId:id})))
   }

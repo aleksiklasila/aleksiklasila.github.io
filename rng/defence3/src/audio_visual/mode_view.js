@@ -27,7 +27,7 @@ function modeHudUpdate() {
     }
     // (Rounds won; the army that is left.)
     const W = arenaWins();
-    el.innerHTML = activeTeamIds.map(t => `<span class="mode-team${t === localPlayerId ? ' is-me' : ''}" style="--c:${_modeTeamColor(t)}" title="${t === localPlayerId ? 'You' : t === MODE.ai ? 'AI' : TEAM_COLOR_NAMES[t] || 'Player'}"><span class="mode-dots">${arenaDots(W[t] || 0, MODE.need)}</span>${players[t].popCount.toLocaleString('en-US')}</span>`).join('')
+    el.innerHTML = activeTeamIds.map(t => `<span class="mode-team${t === localPlayerId ? ' is-me' : ''}" style="--c:${_modeTeamColor(t)}" title="${t === localPlayerId ? 'You' : AI_TEAMS.includes(t) ? 'AI' : TEAM_COLOR_NAMES[t] || 'Player'}"><span class="mode-dots">${arenaDots(W[t] || 0, MODE.need)}</span>${players[t].popCount.toLocaleString('en-US')}</span>`).join('')
         + (clock ? `<span class="mode-note" title="The zone closes in">◎ ${_modeClock(clock)}</span>` : '');
     el.hidden = false;
 }

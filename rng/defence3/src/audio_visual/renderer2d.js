@@ -815,6 +815,18 @@ let _combinedBgCtx; perMatch(() => { _combinedBgCtx = null; });
 // World-space mip levels are updated with terrain edits, never with the camera.
 let _backgroundMipLevels; perMatch(() => { _backgroundMipLevels = []; });
 let _backgroundContentVersion; perMatch(() => { _backgroundContentVersion = 0; });
+let _backgroundChanges; perMatch(() => { _backgroundChanges = []; });
+// The part of the background changed since `from` (0..1 of its sides); null: not known, all of it.
+function backgroundChangedSince(from) {
+    if (!(from > 0) || _backgroundContentVersion - from > 100) return null;
+    const R = { minX: 1, minY: 1, maxX: 0, maxY: 0 };
+    for (let v = from + 1; v <= _backgroundContentVersion; v++) {
+        const c = _backgroundChanges[v % 128];
+        if (!c || c.version !== v) return null;
+        R.minX = Math.min(R.minX, c.minX); R.minY = Math.min(R.minY, c.minY); R.maxX = Math.max(R.maxX, c.maxX); R.maxY = Math.max(R.maxY, c.maxY);
+    }
+    return R;
+}
 let _combinedTerrainCanvas; perMatch(() => { _combinedTerrainCanvas = null; }); // Base terrain only (floor/walls)
 let _combinedTerrainCtx; perMatch(() => { _combinedTerrainCtx = null; });
 let _combinedTerrainDirty; perMatch(() => { _combinedTerrainDirty = true; });
@@ -990,7 +1002,8 @@ function _markCombinedBgRectDirty(minGx, minGy, maxGx, maxGy, markAreas = false,
     maxGx = rect.maxGx;
     maxGy = rect.maxGy;
 
-    if (!_combinedBgDirtyFull) {
+    // (The terrain's tiles alone where the outlines are the GPU's: rebuildCombinedBackgroundCache.)
+    if (!_combinedBgDirtyFull && (terrainChanged || !_areaOutlinesOnGpu())) {
         if (_combinedBgDirtyBounds) {
             _combinedBgDirtyBounds.minGx = Math.min(_combinedBgDirtyBounds.minGx, minGx);
             _combinedBgDirtyBounds.minGy = Math.min(_combinedBgDirtyBounds.minGy, minGy);
@@ -1370,6 +1383,16 @@ function rebuildCombinedBackgroundCache() {
     else if (!_areaOutlinePathCache) rebuildAreaOutlinePathCache();
     let c = _combinedBgCtx;
 
+    // (With the areas' outlines on the GPU this picture is the terrain alone: buildings put up or lost and areas filled,
+    // many times a second with several players, leave it as it is. Drawn again it went whole to the GPU each time, mip
+    // levels too: a stall of many ms, over and over.)
+    if (_areaOutlinesOnGpu() && !_combinedTerrainDirty && !_combinedBgDirtyFull && _backgroundContentVersion > 0) {
+        dirtyGrid = false;
+        dirtyAreas = false;
+        _combinedBgDirtyBounds = null;
+        _combinedBgDirtyRects = [];
+        return;
+    }
     if (!_combinedBgDirtyFull && !_combinedBgDirtyBounds && dirtyAreas) {
         _combinedBgDirtyFull = true;
     }
@@ -1439,7 +1462,8 @@ function updateBackgroundMipLevels(rect) {
         level++;
     }
     _backgroundMipLevels.length = level;
-    _backgroundContentVersion++;
+    // (What each version changed, for the GPU's copy: renderer3d.js uploadBackgroundTexture.)
+    _backgroundChanges[++_backgroundContentVersion % 128] = { version: _backgroundContentVersion, minX: rect.minGx / GRID_W, minY: rect.minGy / GRID_H, maxX: (rect.maxGx + 1) / GRID_W, maxY: (rect.maxGy + 1) / GRID_H };
 }
 
 function getBackgroundMip(scale) {

@@ -1,6 +1,11 @@
 import * as T from 'three'
+import type {Taste} from './taste.ts'
 
 const capacity=240
+// Dice of their own, so that what one chooses to see can't change how a game
+// goes.
+let seed=1
+const chance=()=>(seed=seed*16807%2147483647)/2147483647
 type Burst={color:number,accent?:number,count?:number,speed?:number,up?:number,size?:number,life?:number,gravity?:number,spread?:number}
 
 // Toy bricks that fly apart, shock rings and soft contact shadows. Purely
@@ -8,6 +13,8 @@ type Burst={color:number,accent?:number,count?:number,speed?:number,up?:number,s
 // round, so nothing here costs network traffic. One draw call each.
 export class Effects {
   root=new T.Group()
+  // Whether the player wants to see that kind.
+  wanted=(_kind:Taste)=>true
   private bits=new T.InstancedMesh(new T.BoxGeometry(1,1,1),new T.MeshBasicMaterial(),capacity)
   private position=new Float32Array(capacity*3)
   private velocity=new Float32Array(capacity*3)
@@ -42,23 +49,25 @@ export class Effects {
     this.alive=this.bits.count=this.blobs.count=0
     for(const r of this.rings)r.ring.visible=false
   }
-  burst(p:{x:number,y:number,z:number},{color,accent=color,count=14,speed=.9,up=.8,size=.016,life=.6,gravity=3.2,spread=.02}:Burst){
+  burst(p:{x:number,y:number,z:number},{color,accent=color,count=14,speed=.9,up=.8,size=.016,life=.6,gravity=3.2,spread=.02}:Burst,kind:Taste='blasts'){
+    if(!this.wanted(kind))return
     for(let n=0;n<count;n++){
-      const i=this.next,a=Math.random()*Math.PI*2,r=speed*(.35+.65*Math.random())
+      const i=this.next,a=chance()*Math.PI*2,r=speed*(.35+.65*chance())
       this.next=(i+1)%capacity
       this.position[3*i]=p.x+spread*Math.cos(a)
-      this.position[3*i+1]=p.y+spread*Math.random()
+      this.position[3*i+1]=p.y+spread*chance()
       this.position[3*i+2]=p.z+spread*Math.sin(a)
       this.velocity[3*i]=r*Math.cos(a)
-      this.velocity[3*i+1]=up*(.3+Math.random())
+      this.velocity[3*i+1]=up*(.3+chance())
       this.velocity[3*i+2]=r*Math.sin(a)
-      this.info.set([1e-4,life*(.6+.4*Math.random()),size*(.6+.7*Math.random()),gravity,6+9*Math.random()],5*i)
+      this.info.set([1e-4,life*(.6+.4*chance()),size*(.6+.7*chance()),gravity,6+9*chance()],5*i)
       this.bits.setColorAt(i,this.color.setHex(n%3?color:accent))
     }
     if(this.bits.instanceColor)this.bits.instanceColor.needsUpdate=true
     this.alive=1
   }
-  ring(p:{x:number,y:number,z:number},color:number,size=.35,life=.45){
+  ring(p:{x:number,y:number,z:number},color:number,size=.35,life=.45,kind:Taste='blasts'){
+    if(!this.wanted(kind))return
     const r=this.rings[this.nextRing]
     this.nextRing=(this.nextRing+1)%this.rings.length
     r.age=0;r.life=life;r.size=size

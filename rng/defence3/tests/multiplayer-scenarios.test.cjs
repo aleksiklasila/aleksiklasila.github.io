@@ -294,5 +294,38 @@ const ECONOMY = {
         rows.push(`${resizeOn ? 'split and merge, ' : ''}hold/stop, and a battle, all in sync`);
     }
 
+    // F. A queue made shorter, or emptied and filled again, keeps what the healers paid, for a player who joins meanwhile too.
+    {
+        const { world, host, hostId, all } = await match({
+            guests: 1, spawnCounts: { 'building:house': { 8: 2 }, 'unit:king': { 1: 1 }, 'building:healer_spawner': { 1: 1 }, 'unit:healer_unit': { 1: 2 }, 'building:barrack_norm': { 4: 1 } }
+        });
+        const [b] = JSON.parse(host.eval(`JSON.stringify(barracks.filter(b => b.owner === localPlayerId).map(b => ({ gx: b.gx, gy: b.gy })))`));
+        // (Where it is simulated: a page whose worker does that has the queue as a list.)
+        const at = inst => JSON.parse(inst.evalSim(`JSON.stringify((b => [b._qN, b._qPaid, b._qReq])(getBarrackAtTile(${b.gx}, ${b.gy})))`));
+        const set = async n => { q(host, { action: 'spawnCounts', set: true, tkz: host.eval(`actionIdsEncode([${b.gy} * GRID_W + ${b.gx}])`), counts: [n] }); await world.run(600); };
+        const hold = async on => { q(host, { action: 'setQueueEnabled', gx: b.gx, gy: b.gy, enabled: on }); await world.run(1500); };
+        await set(5);
+        await until(world, () => at(host)[1] > 0 && at(host)[1] < at(host)[2], 60000, 'the front is partly paid', 50);
+        await hold(false);
+        const [n0, paid, req] = at(host);
+        assert.ok(n0 === 5 && paid > 0 && paid < req, 'partly paid: ' + at(host));
+        for (const n of [3, 1, 4]) { await set(n); assert.deepEqual(at(host), [n, paid, req], 'made ' + n + ' long'); }
+        q(host, { action: 'dequeueUnit', gx: b.gx, gy: b.gy, count: 2 }); await world.run(600);
+        assert.deepEqual(at(host), [2, paid, req], 'two taken off');
+        await set(0); assert.deepEqual(at(host), [0, paid, 0], 'emptied');
+        const late = world.spawn('late'); late.eval('loadOrCreateLocalIdentity()'); late.eval(`joinGame(${JSON.stringify(hostId)})`);
+        await until(world, () => late.eval('remoteMatchRunning'), 10000, 'the late one sees the match');
+        late.eval('requestSpectateCurrentMatch()');
+        await until(world, () => late.eval('gameStarted') && !late.eval('lockstepResyncPauseActive') && !host.eval('lockstepResyncPauseActive'), 15000, 'the late one joined');
+        const from = late.eval('currentTick');
+        await set(2); for (const inst of [...all, late]) assert.deepEqual(at(inst), [2, paid, req], inst.name + ': filled again');
+        const had = host.eval('units.length');
+        await hold(true); await until(world, () => at(host)[0] === 0 && host.eval('units.length') >= had + 2, 200000, 'both trained');
+        assert.equal(at(host)[1], 0, 'nothing left over');
+        assertLockstepClean(world, all, 'queue kept');
+        H.checkHealthy(world, [host, late], { minCompared: 100, fromTick: from, label: 'late' });
+        rows.push(`a queue made shorter, emptied and filled again kept its ${paid} of ${req} energy, for a late spectator too`);
+    }
+
     console.log('PASS: multiplayer scenarios\n  ' + rows.join('\n  '));
 })().catch(err => { console.error(err); process.exit(1); });

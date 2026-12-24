@@ -4,7 +4,7 @@ const source=fs.readFileSync(require('node:path').join(__dirname,'../src/utils/u
 const start=source.indexOf('let _soloStartPreparation=null;'),end=source.indexOf('// The load popup',start);
 let release,starts=0,loads=0;
 const pending=new Promise(resolve=>{release=resolve;});
-const c=vm.createContext({Date,readConfigFromMenu(){},prepareRendererLodAssets(){loads++;return pending;},initAudio(){},startGame(){starts++;},setMatchLoadOverlay(){}});
+const c=vm.createContext({Date,lobbyMatchBegin:(teams,opts,solo,go)=>go({S:null,shop:null}),lobbyAiSettle:()=>[],lobbyAis:[],lobbyAiSetup:{},aiSetupValid:()=>({}),withAiTeams:s=>s,draftReadConfig(){},matchModePrepare(){},TEAM_PRESET_COLORS:['#f00'],readConfigFromMenu(){},prepareRendererLodAssets(){loads++;return pending;},initAudio(){},startGame(){starts++;},setMatchLoadOverlay(){}});
 vm.runInContext(source.slice(start,end),c);
 (async()=>{
     const first=c.startSoloGame(),second=c.startSoloGame();

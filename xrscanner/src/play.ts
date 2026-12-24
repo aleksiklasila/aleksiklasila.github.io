@@ -2,7 +2,7 @@ import {colors} from './avatar.ts'
 import {Group,Vector3,type Object3D} from 'three'
 import {Ground,type World} from './ground.ts'
 import {rideNames,type Ride} from './chassis.ts'
-import {Round,competitive,domed,rest,garage,header,modes,surface,teamMode,validRound,type Kept,type Mode} from './round.ts'
+import {Round,competitive,domed,garage,header,modes,surface,teamMode,validRound,type Kept,type Mode} from './round.ts'
 import {teamColors,teamNames} from './field.ts'
 import type {Action} from './gear.ts'
 import {goals,hints,named,stick,what,wheels,type News} from './help.ts'
@@ -19,7 +19,7 @@ import {towerKinds} from './toys.ts'
 import {obstacles} from './obstacles.ts'
 import {hurry} from './arena.ts'
 import {boons,offers,power,speed} from './boons.ts'
-import {applies,fit,foes,levels,load,match,matches,medium,pack,save,unpack,type Rule,type Rules} from './rules.ts'
+import {applies,charges,fit,foes,levels,lifts,load,match,matches,medium,pace,pack,save,unpack,type Rule,type Rules} from './rules.ts'
 import type {Load,Vitals} from './status.ts'
 import {wares} from './horde.ts'
 import {chance,club,dash,freeze,games,gold,potato,red,spots,storey} from './party.ts'
@@ -34,8 +34,8 @@ import {Builder,parts,remove} from './builder.ts'
 import type {Rope} from './rope.ts'
 import {bombTool,missileTool,rampTool,trapTool} from './finds.ts'
 import {knife} from './royale.ts'
-import {rest as recharge} from './rescue.ts'
 import type {Sound} from './sound.ts'
+import type {Taste,Tastes} from './taste.ts'
 
 function clock(seconds:number){
   return Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')
@@ -172,6 +172,7 @@ export class PlayMenu {
   private select:(ride:Ride)=>void
   private restart:()=>void
   private sound?:Sound
+  private tastes?:Tastes
   private offer?:Offer
   private el=(id:string)=>{
     let node=this.elements.get(id)
@@ -190,19 +191,24 @@ export class PlayMenu {
     const el=this.el(id)
     if(el.hidden!==!visible)el.hidden=!visible
   }
-  constructor(panel:HTMLElement,scene:Object3D,release:()=>void,select:(ride:Ride)=>void,restart:()=>void,sound?:Sound){
+  constructor(panel:HTMLElement,scene:Object3D,release:()=>void,select:(ride:Ride)=>void,restart:()=>void,sound?:Sound,tastes?:Tastes){
     this.panel=panel
     this.scene=scene
     this.release=release
     this.select=select
     this.restart=restart
     this.sound=sound
-    this.showSound()
-    this.el('driveSound').onclick=()=>{
-      this.sound?.toggle()
-      this.showSound()
-      this.sound?.play('score')
+    this.tastes=tastes
+    for(const button of this.all('taste')??[])button.onclick=()=>{
+      const kind=button.dataset.taste as Taste
+      if(this.tastes?.toggle(kind) && (kind==='sound' || kind==='buzz')){
+        this.sound?.unlock()
+        // Something one can both hear and feel.
+        this.sound?.play('bonus')
+      }
+      this.showTastes()
     }
+    this.showTastes()
     this.el('switchRide').onclick=()=>{
       this.chosen=this.ride
       this.mode=this.round?.mode??'free'
@@ -211,7 +217,8 @@ export class PlayMenu {
       this.menu()
     }
     this.el('gameHelp').onclick=()=>this.explain()
-    this.el('driveSettings').onclick=()=>this.open('driveMenu','driveSettings','closeDriveMenu')
+    this.el('driveSettings').onclick=()=>{this.showTimes();this.open('driveMenu','driveSettings','closeDriveMenu')}
+    for(const key of ['charge','lift'] as const)for(const b of this.all(key)??[])b.onclick=()=>this.time({[key]:Number(b.dataset[key])})
     this.el('hostRoom').onclick=()=>{
       if(this.el('multiplayer').hidden || !this.shared || this.shared.room)return
       this.show('resumePanel',false)
@@ -739,9 +746,28 @@ export class PlayMenu {
     save(this.rules)
     this.options()
   }
-  private showSound(){
-    this.el('driveSound').setAttribute('aria-pressed',String(!!this.sound?.on))
-    this.text('soundState',this.sound?.on?'On':'Off')
+  // How long things take to come back counts from now on, also in the middle of
+  // a game, and for everyone in the room.
+  private time(change:{charge?:number,lift?:number}){
+    if(this.locked)return
+    this.rule(change)
+    if(this.round)this.round.rules={...this.round.rules,...change}
+    this.showTimes()
+  }
+  private showTimes(){
+    const {locked,timing}=this
+    for(const [key,now] of [['charge',timing.charge],['lift',timing.lift]] as const)for(const b of this.all(key)??[]){
+      b.setAttribute('aria-pressed',String(Number(b.dataset[key])===now))
+      ;(b as HTMLButtonElement).disabled=locked
+    }
+    this.text('timeNote',locked?'Whoever counts in this room decides':this.shared?.guest?'For the games you start':this.shared?.room?'The same for everyone in the room':'')
+  }
+  private showTastes(){
+    for(const button of this.all('taste')??[]){
+      const on=!!this.tastes?.on(button.dataset.taste as Taste),label=button.querySelector('span')
+      button.setAttribute('aria-pressed',String(on))
+      if(label)label.textContent=on?'On':'Off'
+    }
   }
   private follow(packet:Int16Array,lag=0){
     const shared=this.shared!,d=packet.subarray(5)
@@ -816,7 +842,8 @@ export class PlayMenu {
     const left=Math.ceil(rescue.active?rescue.remaining:rescue.cooldown)
     const label=instant?'Recenter':rescue.active?'Landing '+left+'s':'Rescue'+(left>0?' '+left+'s':'')
     this.text('rescueLabel',label)
-    button.style?.setProperty('--wait',!instant && left>0?Math.min(100,Math.round(100*left/recharge))+'%':'0%')
+    button.style?.setProperty('--wait',!instant && left>0?Math.min(100,Math.round(100*left/(rescue.active?lifts[0]:this.awaits)))+'%':'0%')
+    this.tell(button,instant?0:left)
     const disabled=!instant && (rescue.active || left>0 || this.down || !!this.halted)
     if(button.disabled!==disabled)button.disabled=disabled
     button.classList.toggle('suggest',stuck && !disabled)
@@ -1261,7 +1288,7 @@ export class PlayMenu {
       r.mode==='gunGame'?r.arena.name(r.arena.scores.indexOf(16))+(r.arena.practice && r.arena.scores[0]===16?' win':' wins'):r.timed?'Time’s up':r.armed?'Overrun':'Wrecked')
     const score=r.points+(r.points===1?' point':' points')
     const alone=!r.pvp && !this.shared?.room,value=r.mode==='siege'?r.siege.wave*1e4+Math.min(9999,r.siege.kills):r.mode==='survival'?r.horde.wave*1e5+Math.min(99999,r.points):r.points
-    const best=alone && !resigned && value>0?record([r.mode==='survival'?'horde':r.mode,r.ride,r.timed?r.limit:0,...foes(r.mode) && r.rules.level!==medium?[levels[r.rules.level]]:[]].join(),value):undefined
+    const best=alone && !resigned && value>0?record([r.mode==='survival'?'horde':r.mode,r.ride,r.timed?r.limit:0,...foes(r.mode) && r.rules.level!==medium?[levels[r.rules.level]]:[],...r.rules.charge?['charge'+r.rules.charge]:[]].join(),value):undefined
     this.show('roundBest',!!best && (best.fresh || best.old>0))
     if(best)this.text('roundBest',best.fresh?best.old?'New best':'First result':'Best · '+(r.mode==='siege'?best.old<1e4?'wave '+Math.floor(best.old/100):'wave '+Math.floor(best.old/1e4)+', '+best.old%1e4+' bugs':r.mode==='survival'?'wave '+Math.floor(best.old/1e5)+', '+best.old%1e5+' points':best.old))
     this.el('roundBest').classList.toggle('fresh',!!best?.fresh)
@@ -1309,7 +1336,7 @@ export class PlayMenu {
     }
     if(r.mode==='brawl')return r.brawl.live && r.brawl.ghost(id)?{label:'Bomb',action:'trap',wait,of:3}:undefined
     if(r.mode==='royale')return r.royale.ghost(id) && r.royale.live?{label:'Bomb',action:'trap',wait,of:7}:undefined
-    if(r.mode==='paint' && this.legs)return {label:'Splash',action:'grenade',wait,of:6}
+    if(r.mode==='paint' && this.legs)return {label:'Splash',action:'grenade',wait,of:6*pace(r.rules)}
     if(r.mode==='party')return r.party.haunts(id)?{label:'Shake',action:'trap',wait,of:4}:undefined
     if(r.mode==='rally' && r.rally.stage==='build' && !r.rally.done(id))return {label:'Place',action:'trap',off:!this.plop?.ok}
   }
@@ -1318,13 +1345,18 @@ export class PlayMenu {
   private spentAt=-Infinity
   // What only this kind of ride can do charges on this phone's clock, from when
   // it is over.
+  // What counts right now: those of the game, else one's own.
+  private get timing(){return this.round?.rules??this.rules}
+  private get recharge(){return charges[this.timing.charge]}
+  // How long the helicopter takes to come back.
+  get awaits(){return lifts[this.timing.lift]}
   spend(lasts=0){this.spentAt=performance.now()/1000+lasts}
-  get charged(){return performance.now()/1000>=this.spentAt+rest}
+  get charged(){return performance.now()/1000>=this.spentAt+this.recharge}
   private get ability():Hand|undefined{
     const label=({robot:'Rope',tank:'Shield',crawler:'Slam',bike:'Ghost',train:'Turn around'})[this.ride],robot=this.ride==='robot'
     if(this.openPopup || this.round?.football || robot && !this.roped)return
     if(robot && this.cord?.active)return {label:'Let go',own:true}
-    return {label,own:true,off:robot && this.cord!.cooldown>0,wait:this.spentAt+rest-performance.now()/1000,of:rest}
+    return {label,own:true,off:robot && this.cord!.cooldown>0,wait:this.spentAt+this.recharge-performance.now()/1000,of:this.recharge}
   }
   get line():Hand|undefined{
     return this.legs?this.ability:undefined
@@ -1349,17 +1381,17 @@ export class PlayMenu {
     if(this.openPopup)return
     const own=this.legs?undefined:this.ability
     if(!r)return this.legs?this.sandy?{label:'Build',tap:()=>this.other()}:undefined:this.piecing??own
-    const now=r.elapsed,wait=r.arsenal.ready[id]-now,tool=r.arsenal.piece[id]
-    if(r.mode==='survival')return own && tool!==trapTool?own:tool===bombTool && r.armed?{label:'Grenade',action:'grenade',wait:r.gear.grenadeAt-now,of:4*r.gear.haste}:{label:'Trap',action:'trap',wait:r.gear.trapAt-now,of:6*r.gear.haste}
+    const slower=pace(r.rules),now=r.elapsed,wait=r.arsenal.ready[id]-now,tool=r.arsenal.piece[id]
+    if(r.mode==='survival')return own && tool!==trapTool?own:tool===bombTool && r.armed?{label:'Grenade',action:'grenade',wait:r.gear.grenadeAt-now,of:4*r.gear.haste*slower}:{label:'Trap',action:'trap',wait:r.gear.trapAt-now,of:6*r.gear.haste*slower}
     if(r.equipped){
       if(own && tool>rampTool)return own
       const k=tool===missileTool?1:tool===rampTool?2:0
-      return {label:['Turret','Missile','Ramp'][k],action:'grenade',wait,of:[26,14,7][k]}
+      return {label:['Turret','Missile','Ramp'][k],action:'grenade',wait,of:[26,14,7][k]*slower}
     }
     if(r.mode==='royale'){
       const y=r.royale,on=y.fights(id) && !y.has(y.gliding,id),wall=()=>this.hand('trap')
       if(!on)return
-      return y.other(id)>=0 || y.gun(id)!==knife?{label:'Swap',action:'grenade',hold:wall}:{label:'Wall',action:'trap',wait,of:9}
+      return y.other(id)>=0 || y.gun(id)!==knife?{label:'Swap',action:'grenade',hold:wall}:{label:'Wall',action:'trap',wait,of:9*slower}
     }
     if(r.mode==='siege'){
       if(this.planning){
@@ -1382,7 +1414,7 @@ export class PlayMenu {
       return this.laying?{label:kind?.name??'Turn',icon:kind?.icon,action:'grenade',hold:()=>{this.turning=true;this.hand('grenade');this.turning=false}}:undefined
     }
     if(r.football)return {label:'Pass',action:'pass'}
-    if(r.mode==='paint' && !this.legs)return {label:'Splash',action:'grenade',wait,of:6}
+    if(r.mode==='paint' && !this.legs)return {label:'Splash',action:'grenade',wait,of:6*pace(r.rules)}
     return own
   }
   private cord?:Rope
@@ -1400,9 +1432,17 @@ export class PlayMenu {
     this.text(id+'Label',label)
     if(this.icons.get(id)!==face){this.icons.set(id,face);b.querySelector?.('path')?.setAttribute('d',face)}
     if(b.dataset && b.dataset.wait!==load){b.dataset.wait=load;b.style?.setProperty('--wait',load)}
+    // Short waits are over before one has read them. The gun of a tank counts in
+    // milliseconds.
+    this.tell(b,of<1000 && of>2 && wait>0?Math.ceil(wait):0)
     // A disabled button would lose the finger that waits on it for more.
     b.classList.toggle('empty',!!off)
     b.classList.toggle('strong',!!strong)
+  }
+  // Seconds to go, on the button itself.
+  private tell(b:HTMLElement,seconds:number){
+    const left=seconds>0 && this.tastes?.on('timers')?String(seconds):''
+    if(b.dataset && b.dataset.left!==left)b.dataset.left=left
   }
   // A game that this phone hasn't seen before: the question mark glows once.
   private met?:string[]

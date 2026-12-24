@@ -13,7 +13,7 @@ import {Royale,damage as sting} from './royale.ts'
 import {Railway} from './railway.ts'
 import {gapFloor,terrain} from './terrain.ts'
 import {cannon,checkpoint,crate,crates,guns,ladder,loadout,sparks,specials,tracer} from './pieces.ts'
-import {applies,pack as packRules,standard,tough,unpack as unpackRules} from './rules.ts'
+import {applies,charges,pace,pack as packRules,standard,tough,unpack as unpackRules} from './rules.ts'
 import {Boons,ammo as refill,box,freeze,nuke,offers,power,shield,speed as dash} from './boons.ts'
 import {Label,type Vitals} from './status.ts'
 import * as horde from './horde.ts'
@@ -68,12 +68,12 @@ const plating=3
 const burst=.46
 // Damage of what flies, in Zombie survival. A walker takes 1.
 const punch={rocket:5,ball:2,glob:0,bolt:1,shell:3,grenade:4,hole:6}
-const pieceCount=1+guns.length+1+5+1+cap+carCap+8+5+72+4+54+7+23+20+10+10+3+30+5+2
+const pieceCount=1+guns.length+1+5+1+cap+carCap+8+5+72+4+54+23+20+10+10+3+30+5+2
 
 // The shooter at the press of the button, and how many seconds ago it was.
 // Every kind of ride can do one thing that no other can. All of them take the
 // same time to charge, from the moment that it's over.
-export const rest=10,domed=4
+export const domed=4
 const shock=.55
 export type Past={position:T.Vector3,yaw:number,age:number}
 // Host snapshots contain only visible pieces, indexed by the bounded
@@ -85,7 +85,7 @@ export function validRound(d:Int16Array){
     d[3]<0 || d[4]<0 || d[4]>99 || d[5]<0 || d[6]<0 || d[6]>(modes[d[0]]==='survival'?8:3) || d[7]<0 ||
     !guns[d[8]] || !guns[d[9]] || d[10]<0 || d[10]>15 || d[11]<0 || d[11]>15 || d[12]<0 || d[12]>255 ||
     d[18]<0 || d[18]>15 || !guns[d[19]] || ![1,3,5].includes(d[21]) || d[22]<1 || d[22]>d[21] ||
-    d[27]<-1 || d[27]>3 || d[28]<-1 || d[28]>3 || d[30]<-1 || d[30]>1 || d[botsAt]<0 || d[botsAt]>2047)return false
+    d[27]<-1 || d[27]>3 || d[28]<-1 || d[28]>3 || d[30]<-1 || d[30]>1 || d[botsAt]<0)return false
   for(let i=14;i<18;i++)if(d[i]<0)return false
   for(let i=arsenalAt;i<labAt;i++)if(d[i]<0)return false
   for(let i=header;i<end;i+=5)if(d[i]<0 || d[i]>=pieceCount || i>header && d[i]<=d[i-5])return false
@@ -490,6 +490,8 @@ export class Round {
     d.fill(0,labAt,noteAt)
     this.present(d)
     this.siege.resume(!!kept)
+    // Those are its points.
+    this.siege.kills=this.mode==='siege'?this.points:0
     if(this.mode==='survival'){this.horde.recall(plan);this.equip(plan);this.gear.haste=.5**this.horde.perks.hands}
     this.armor.fill(plating)
     if(this.mode==='paint')this.arena.scores.fill(0)
@@ -921,10 +923,12 @@ export class Round {
   // Tanks carry a shield that keeps everything off for a moment. A crawler
   // comes down so hard that whoever is close falls over.
   private spent=[0,0,0,0]
+  // How long that takes to come back.
+  get recharge(){return charges[this.rules.charge]}
   private power(id:number,at:T.Vector3){
     const tank=this.ride==='tank'
     // Clocks differ a little.
-    if(!tank && this.ride!=='crawler' || this.elapsed<this.spent[id]+rest-.5+(tank?domed:0))return
+    if(!tank && this.ride!=='crawler' || this.elapsed<this.spent[id]+this.recharge-.5+(tank?domed:0))return
     this.spent[id]=this.elapsed
     if(tank){
       this.boons.kind[id]=shield
@@ -1341,6 +1345,7 @@ export class Round {
     beam.scale.x=beam.scale.y=size
   }
   act(action:Action,player:T.Vector3,yaw:number,id=0,aim?:T.Vector3,past?:Past){
+    this.arsenal.pace=this.gear.pace=pace(this.rules)
     if(this.finished || this.arena.stunned(id) || this.field.waiting || this.field.breakUntil)return
     if(this.mode==='royale'){
       const y=this.royale
@@ -1398,7 +1403,7 @@ export class Round {
         this.turf.paint(id,at,.36)
         // Right in the face.
         for(const p of this.arena.players)if(Math.hypot(p.position.x-at.x,p.position.z-at.z)<.24 && Math.abs(p.position.y-at.y)<.3)this.arena.hit(id,p.id,false)
-        this.arsenal.ready[id]=this.elapsed+6
+        this.arsenal.ready[id]=this.elapsed+6*this.arsenal.pace
       }
     }else if(this.mode==='siege'){
       if(action==='trap' && this.world)this.siege.build(id,aim,this.world,this.cell)

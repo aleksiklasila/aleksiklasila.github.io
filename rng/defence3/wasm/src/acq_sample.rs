@@ -794,7 +794,7 @@ unsafe fn area_batch(k:&K,bs:&[usize;AB],nb:usize){
     let (xs,ys,own,flags,cmd,ranges,ids)=(k.p::<f32>(4),k.p::<f32>(5),k.p::<i8>(6),k.p::<u8>(7),k.p::<u8>(8),k.p::<f32>(9),k.p::<i32>(10));
     let (out,tid,sout,ag,rec,off,E)=(k.p::<i32>(11),k.p::<i32>(12),k.p::<i32>(3),k.p::<i32>(13),k.p::<i32>(47),k.p::<i32>(27),k.p::<i32>(28));
     let (c8,c9)=(k.i(8),k.i(9));let epoch=k.i(25) as u32;
-    let mut ar=[[u32::MAX;4];AB];let mut lim=[0i64;AB];let mut wants=[false;AB];
+    let mut ar=[[u32::MAX;4];AB];let mut lim=[0i64;AB];let mut wants=[0u8;AB];
     // The window's areas (u32::MAX none).
     for i in 0..nb.min(AB) {let s=bs[i];
         let fx=*xs.add(s) as f64/tile;let fy=*ys.add(s) as f64/tile;
@@ -807,7 +807,8 @@ unsafe fn area_batch(k:&K,bs:&[usize;AB],nb:usize){
         // (A moving shooter too, flag 16: its drive-by's structure, k_combat_brain.
         // Only those take a structure: an attacking unit's eight class reads a
         // tile were made and dropped.)
-        wants[i]=command==c8||command==c9||(*flags.add(s))&16!=0;
+        // (1 a structure too; 2 but no trap: an attack-moving unit walks over traps, it does not stop to shoot them.)
+        wants[i]=if command==c8 {1}else if command==c9 {3}else{(*flags.add(s))>>4&1};
         for t in 0..4 {let (xx,yy)=(wx[t&1],wy[t>>1]);
             let inb=(xx as u32)<(gw as u32)&&(yy as u32)<(gh as u32);
             let a=*ag.add(if inb {(yy*gw+xx) as usize}else{0}) as u32;
@@ -831,7 +832,7 @@ unsafe fn area_batch(k:&K,bs:&[usize;AB],nb:usize){
             let w4=*r.add(4);if ok&&(w4>>24) as i64<=lim {m4=m4.min(w4);}
         }
         let u0=u32x4_extract_lane::<0>(acc);
-        if wants {let st=[u32x4_extract_lane::<1>(acc),u32x4_extract_lane::<2>(acc),u32x4_extract_lane::<3>(acc),m4];
+        if wants&1!=0 {let st=[u32x4_extract_lane::<1>(acc),if wants&2!=0 {u32::MAX}else{u32x4_extract_lane::<2>(acc)},u32x4_extract_lane::<3>(acc),m4];
             for c in 0..4 {if st[c]!=u32::MAX {*sout.add(s)=(st[c]&0xFF_FFFF) as i32;break;}}}
         unit[i]=if u0==u32::MAX {u64::MAX}else{((u0>>24) as u64)<<32|(u0&0xFF_FFFF) as u64};
     }

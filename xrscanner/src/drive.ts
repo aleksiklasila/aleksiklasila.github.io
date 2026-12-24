@@ -15,7 +15,7 @@ import {inverse,project,type Frame} from './alignment.ts'
 import {clarity} from './landmarks.ts'
 import {bodies,Explored} from './explored.ts'
 import {Helicopter} from './helicopter.ts'
-import {Rescue,leash,rest as recharge} from './rescue.ts'
+import {Rescue,leash} from './rescue.ts'
 import {Reach} from './reach.ts'
 import {LandingPad,Sight} from './marks.ts'
 import {Layered,Solids} from './solids.ts'
@@ -30,6 +30,8 @@ import {colors} from './avatar.ts'
 const gravity=9.81
 // Seconds that a bike isn't really there.
 const ghostly=2
+// The longest step a ride moves at once, in seconds.
+const longest=.06
 const jumpSpeed=Math.sqrt(2*gravity*.34)
 const clamp=T.MathUtils.clamp
 const rest=new T.Vector3()
@@ -330,7 +332,7 @@ export class TrailDrive {
     this.play=new PlayMenu(panel,scene,()=>{
       this.showDetails(false)
       this.releaseTouches()
-    },ride=>this.select(ride),()=>this.restart(),this.juice.sound)
+    },ride=>this.select(ride),()=>this.restart(),this.juice.sound,this.juice.tastes)
     this.play.struck=p=>this.juice.slam(p)
     this.play.handy=a=>this.play.shoot(this.car.root.position,this.yaw,a,this.target)
     this.select(this.play.liked??'crawler')
@@ -412,6 +414,12 @@ export class TrailDrive {
       const {root,pivot}=this.car
       this.scene.add(root)
       this.chassis.kind=this.explored.kind=kind
+      // Nothing that the last one was in the middle of goes on with this one.
+      this.rope.release()
+      this.airborne=this.slamming=this.hung=false
+      this.verticalSpeed=this.short=this.ghostUntil=0
+      this.car.root.userData.fade?.(false)
+      this.play.spend(-1e9)
       root.visible=old.visible
       root.position.copy(this.anchor)
       this.rideY=this.anchor.y
@@ -443,6 +451,7 @@ export class TrailDrive {
     }else if(kind==='train')this.turnAround()
     else{
       if(!this.airborne)this.hopUp()
+      if(!this.airborne)return
       this.play.spend()
       this.verticalSpeed=Math.max(this.verticalSpeed,1.12*jumpSpeed)
       this.slamming=true
@@ -668,7 +677,7 @@ export class TrailDrive {
     const {round,shared}=this.play
     if((!round && !shared?.room) || !this.car.root.visible){this.restart();return}
     if(this.play.halted || this.play.down || this.play.grounded || shared?.trackingLost || this.airborne && !free)return
-    if(!this.rescue.call(this.anchor,leash,recharge,free))return
+    if(!this.rescue.call(this.anchor,leash,this.play.awaits,free))return
     this.traps.push(this.anchor.clone())
     if(this.traps.length>6)this.traps.shift()
     this.stopMotion()
@@ -803,7 +812,7 @@ export class TrailDrive {
     if(this.rescue.active)this.rescue.cancel()
     this.chassis.velocity.setScalar(0)
     this.chassis.yawRate=0
-    this.airborne=false
+    this.airborne=this.slamming=false
     this.rideY=T.MathUtils.damp(this.rideY,this.anchor.y+.3,4,dt)
     root.position.set(this.anchor.x,this.rideY+.01*Math.sin(time*.004),this.anchor.z)
     this.landingY=this.anchor.y
@@ -1107,9 +1116,17 @@ export class TrailDrive {
       v.z-=excess*z/distance
     }
   }
+  // How long one step takes to work out lately, in milliseconds.
+  private effort=0
   frame(time:number,view:GameView,map:World,cell:number){
-    const began=performance.now(),gap=time-this.last
-    this.step(time,view,map,cell)
+    const began=performance.now(),gap=time-this.last,from=this.last
+    // A slow phone shows fewer pictures, but its ride has to get as far as
+    // those of the others. So a long frame counts as several short ones, unless
+    // working them out is what takes so long. After a pause nothing gets made
+    // up for.
+    const steps=gap>1000*longest && gap<=4000*longest && this.effort*Math.ceil(gap/1000/longest)<gap/2?Math.ceil(gap/1000/longest):1
+    for(let i=1;i<=steps;i++)this.step(steps===1?time:from+gap*i/steps,view,map,cell)
+    this.effort+=((performance.now()-began)/steps-this.effort)*.1
     const {play,rescue,reach}=this,r=play.round,net=play.shared,room=net?.room
     journal.frame(gap,performance.now()-began,{
       seen:{
@@ -1130,7 +1147,7 @@ export class TrailDrive {
     })
   }
   private step(time:number,view:GameView,map:World,cell:number){
-    const dt=clamp((time-this.last)/1000,0,.06)
+    const dt=clamp((time-this.last)/1000,0,longest)
     const net=this.play.shared
     this.pose.fromArray(view.transform.matrix)
     this.play.heading=Math.atan2(this.pose.elements[8],this.pose.elements[10])
@@ -1195,7 +1212,7 @@ export class TrailDrive {
     if(this.play.shared?.room)this.play.shared.tick(dt,view,map,cell,root.visible?{
       ride:this.chassis.kind,position:root.position,yaw:this.yaw,pitch:root.rotation.x,roll:root.rotation.z,
       pivot:pivot.quaternion,airborne:this.airborne || this.aboard || lift>1,motion:{velocity:standing?rest:this.chassis.velocity,
-        boost:this.play.chugging?this.boosted:[...this.held.values()].some(k=>k.button.dataset.drive==='boost'),ghost:this.last<this.ghostUntil,descending:this.airborne && this.verticalSpeed<0,rescue:lift,
+        boost:this.play.chugging?this.boosted:[...this.held.values()].some(k=>k.button.dataset.drive==='boost'),ghost:this.last<this.ghostUntil,slam:this.slamming,descending:this.airborne && this.verticalSpeed<0,rescue:lift,
         rise:ballistic?this.verticalSpeed:0,floor:standing || this.aboard || this.airborne && !ballistic?root.position.y:this.anchor.y,
         rope:this.rope.phase==='reel'?this.rope.hook:undefined,aim:this.play.intent(this.target)}
     }:undefined,this.play.localGun)
@@ -1350,7 +1367,7 @@ export class TrailDrive {
       this.chassis.velocity.setScalar(0)
       root.position.copy(seat)
       root.rotation.set(0,this.yaw,0,'YXZ')
-      this.play.frame(time,root.position,this.anchor,map,cell,{velocity:this.chassis.velocity,boost:false,descending:false,ghost:time<this.ghostUntil,airborne:true,pivot:pivot.quaternion,yaw:this.yaw})
+      this.play.frame(time,root.position,this.anchor,map,cell,{velocity:this.chassis.velocity,boost:false,descending:false,ghost:time<this.ghostUntil,slam:this.slamming,airborne:true,pivot:pivot.quaternion,yaw:this.yaw})
       this.car.animate(dt,0,true,-1)
       return
     }
@@ -1364,7 +1381,7 @@ export class TrailDrive {
       this.explored.visit(this.probe.set(this.anchor.x,this.landingY,this.anchor.z))
       this.supported.copy(this.probe)
       this.lastContact=time
-      this.juice.jump(root.position)
+      this.juice.jump(this.car.root.position)
     }
     const gliding=this.airborne && this.play.gliding
     this.gliding=gliding
@@ -1511,7 +1528,7 @@ export class TrailDrive {
       this.pendingDrop=undefined
       // The steeper the ramp, the higher it goes.
       this.verticalSpeed=this.play.round?.mode==='stunt'?3:3*Math.sqrt(1+1.6*(lip.steep-.3))
-      this.juice.jump(root.position,true)
+      this.juice.launch(root.position)
     }
     if(feel?.launch && !this.airborne && !grid){
       this.landingY=this.anchor.y
@@ -1519,7 +1536,7 @@ export class TrailDrive {
       this.pendingDrop=undefined
       this.verticalSpeed=3.6
       this.scalded=feel.hot
-      this.juice.jump(root.position,true)
+      this.juice.launch(root.position)
     }
     const dy=this.airborne?(this.verticalSpeed-gravity*dt/2)*dt:0
     if(kind==='tank'){
@@ -1641,7 +1658,7 @@ export class TrailDrive {
     root.rotation.set(this.nod.to(root.rotation.x,pitch,27,dt),this.yaw,
       this.sway.to(root.rotation.z,bank,27,dt),'YXZ')
     this.boosted=boost
-    if(!idle)this.play.frame(time,root.position,this.anchor,map,cell,{velocity:v,boost,descending:dy<0,ghost:time<this.ghostUntil,pivot:pivot.quaternion,airborne:this.airborne,yaw:this.yaw,
+    if(!idle)this.play.frame(time,root.position,this.anchor,map,cell,{velocity:v,boost,descending:dy<0,ghost:time<this.ghostUntil,slam:this.slamming,pivot:pivot.quaternion,airborne:this.airborne,yaw:this.yaw,
       rope:this.rope.phase==='reel'?this.rope.hook:undefined,aim:this.target})
     if(this.slip>.3 && !this.airborne && time>=this.nextDust){
       this.nextDust=time+40

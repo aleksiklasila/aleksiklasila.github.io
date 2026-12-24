@@ -326,10 +326,64 @@ test('a full room, another version and a duplicate tab get a clear answer',async
     })
     await t.until(()=>answer,'Version')
     assert.deepEqual(answer.slice(3),[6,2])
+    await t.until(()=>/another version/.test(host.el('roomMessage').textContent),'The host hears of it as well')
   }finally{
     for(const r of rooms)r.close()
     t.end()
   }
+})
+
+test('a goodbye that gets lost is said again, so the next one finds a free seat',async()=>{
+  const {virtualTime}=await import('./virtual.mjs'),time=virtualTime(),net=network(),phones=[0,1,2,3].map(()=>phone(net))
+  const [host,...guests]=phones,tick=setInterval(()=>{for(const p of phones)p.tick()},50)
+  try{
+    host.start()
+    await time.run(1000)
+    for(const g of guests)g.start(host.net.room.key)
+    await time.run(3000)
+    assert.equal(host.net.room.slots.length,3)
+    net.loss=1
+    guests[2].act(()=>guests[2].net.leave(true))
+    setTimeout(()=>{net.loss=0},100)
+    await time.run(1500)
+    assert.deepEqual(host.net.room.missing,[],'nobody is expected back')
+    const next=phone(net);phones.push(next);next.start(host.net.room.key)
+    await time.run(1500)
+    assert.equal(next.net.slot,3)
+    assert.equal(next.net.room.notice,'')
+  }finally{clearInterval(tick);for(const p of phones)p.act(()=>p.net.leave(true));time.restore()}
+})
+
+test('networks that let nothing through are told apart from a room that is not there',async()=>{
+  const {virtualTime}=await import('./virtual.mjs'),time=virtualTime(),net=network()
+  net.walled=true
+  const host=phone(net),guest=phone(net),tick=setInterval(()=>{host.tick();guest.tick()},50)
+  try{
+    host.start()
+    await time.run(1000)
+    guest.start(host.net.room.key)
+    await time.run(6000)
+    assert.ok(!guest.net.room.blocked && !/no way/.test(guest.el('roomStatus').textContent),'not too early')
+    await time.run(30000)
+    assert.ok(guest.net.room.blocked>1)
+    assert.match(guest.el('roomStatus').textContent,/no way to it/)
+    assert.match(guest.el('roomMessage').textContent,/same Wi-Fi/)
+    assert.match(host.el('roomMessage').textContent,/get through.*same Wi-Fi/)
+    assert.match(guest.net.mood,/hotspot/)
+    // It keeps trying where the room is, so a change of network is enough.
+    assert.equal(guest.net.room.turn,0)
+    net.walled=false
+    await time.run(16000)
+    assert.equal(guest.net.room.slots.length,1)
+    assert.equal(guest.net.room.blocked+host.net.room.blocked,0)
+    assert.ok(!/Wi-Fi/.test(guest.el('roomMessage').textContent+host.el('roomMessage').textContent+host.net.mood))
+    // No server at all.
+    const lone=phone(net);lone.net.load=async()=>net.peerFor({up:false,peers:new Set()})
+    lone.start('0123456789abcdef01234567')
+    for(let i=0;i<20;i++){await time.run(1000);lone.tick()}
+    assert.match(lone.el('roomStatus').textContent,/No connection to the server/)
+    lone.act(()=>lone.net.leave())
+  }finally{clearInterval(tick);for(const p of [host,guest])p.act(()=>p.net.leave(true));time.restore()}
 })
 
 test('the fullest possible round still reaches the guests',async()=>{

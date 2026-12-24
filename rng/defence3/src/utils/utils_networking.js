@@ -328,7 +328,8 @@ function _matchInitializationRelease(tick) {
 // barrier waits for every player's: released before, the match ran behind a player's overlay, its first seconds' input
 // on the overlay (browser-mp-actions, 2026-12-18). No tick is granted meanwhile once the work has settled.
 function _matchInitializationDrawing() {
-    return (typeof selectionPrewarmBusy === 'function' && selectionPrewarmBusy()) || (typeof viewSweepBusy === 'function' && viewSweepBusy());
+    return (typeof selectionPrewarmBusy === 'function' && selectionPrewarmBusy()) || (typeof viewSweepBusy === 'function' && viewSweepBusy())
+        || (typeof simRehearsalBusy === 'function' && simRehearsalBusy());
 }
 function _matchInitializationPoll(now) {
     const s = _matchInit;
@@ -1649,7 +1650,7 @@ function applyAuthoritativeStateSnapshot(snapshot) {
     // Defeat and spectating are per-client; the snapshot carries the host's.
     localDefeated = wasLocalDefeated;
     spectateMode = prevSpectateMode;
-    if (resignedTeams.has(localPlayerId) && !localDefeated) {
+    if (resignedTeams.has(ownTeamId()) && !localDefeated) {
         localDefeated = true;
         if (spectateMode === 'none') spectateMode = 'defeated';
     }
@@ -1964,6 +1965,7 @@ async function applyIncomingMatchSyncPayload(data, role = 'playing', taken = nul
         // players that join later. Without it a joiner made its grid at the
         // page's map size (80x80) and only then took the match's size from the
         // snapshot: its cells' columns read other tiles (areas, owners).
+        if (typeof matchMenuKeep === 'function') matchMenuKeep();
         matchStartConfig = data.cfg;
         let cfgGridW = Math.min(MAP_SIZE_MAX, Math.max(8, Math.floor(Number(data.cfg.gridW) || 80)));
         let cfgGridH = Math.min(MAP_SIZE_MAX, Math.max(8, Math.floor(Number((data.cfg.gridH !== undefined ? data.cfg.gridH : data.cfg.gridW)) || cfgGridW)));
@@ -2011,6 +2013,8 @@ async function applyIncomingMatchSyncPayload(data, role = 'playing', taken = nul
         lockstepStrictDebugMode = !!data.cfg.exactLockstep;
         // (The host's simulation rule switches: netSimRulesOfPage.)
         netSimRulesApply(data.cfg.simRules);
+        // (The AI's teams are no lobby player's.)
+        ({ activeTeamIds, teamColorById } = withAiTeams({ activeTeamIds, teamColorById }));
     }
 
     let _savedSessionId = matchStartSessionId;
@@ -2133,7 +2137,7 @@ async function applyIncomingMatchSyncPayload(data, role = 'playing', taken = nul
         const readyMsg = {
             type: 'START_GAME_READY',
             startSessionId: matchStartSessionId,
-            teamId: localPlayerId,
+            teamId: ownTeamId(),
             role: normalizeMatchRole(role, 'playing')
         };
         // (Said again by the start's beat until the match runs: sent once, a lost one left this loaded player
@@ -2302,7 +2306,7 @@ function computeTeamSetupFromLobby() {
         let teamId = TEAM_PRESET_COLORS.indexOf(normalizeLobbyColor(lp.color));
         setup.teamByPeer[lp.peerId] = teamId < 0 ? 0 : teamId;
     }
-    return setup;
+    return gameStarted ? withAiTeams(setup) : setup;
 }
 function computeTeamSetupFromPlayers(players) {
     let teamByPeer = {};
@@ -2342,7 +2346,7 @@ function resolveLocalPlayerTeamId(setup) {
         }
     }
     if (setup && Array.isArray(setup.activeTeamIds)) {
-        let prevLocalTeam = Math.floor(Number(localPlayerId));
+        let prevLocalTeam = Math.floor(Number(ownTeamId()));
         if (setup.activeTeamIds.includes(prevLocalTeam)) return prevLocalTeam;
     }
     return (setup && Array.isArray(setup.activeTeamIds) && setup.activeTeamIds.length > 0)
@@ -2380,7 +2384,7 @@ function getPeerMatchState(peerId, setup = null) {
     if (isPeerExplicitlyRemoved(peerId)) return 'removed';
 
     if (peerId === myPeerId) {
-        if (localDefeated || spectateMode !== 'none' || resignedTeams.has(localPlayerId)) return 'spectator';
+        if (localDefeated || spectateMode !== 'none' || resignedTeams.has(ownTeamId())) return 'spectator';
         return 'playing';
     }
 
@@ -2539,14 +2543,16 @@ function renderOnlineLobby() {
     let list = document.getElementById('lobby-players');
     if (!list) return;
     let rows = '';
-    for (let lp of lobbyPlayers) {
-        let isSelf = lp.peerId === myPeerId;
+    // (Alone, nothing online: the player and the AIs.)
+    const room = lobbyUiMode === 'room';
+    for (let lp of room ? [{ peerId: '', name: localPreferredName, color: TEAM_PRESET_COLORS[0] }] : lobbyPlayers) {
+        let isSelf = room || lp.peerId === myPeerId;
         let teamId = TEAM_PRESET_COLORS.indexOf(normalizeLobbyColor(lp.color));
         // (The team is its colour: shown, and for one's own a row of them to pick from.)
         const color = normalizeLobbyColor(lp.color), name = TEAM_COLOR_NAMES[teamId] || 'No';
-        const team = isSelf ? `<div class="lobby-colors" role="radiogroup" aria-label="Your team">${TEAM_PRESET_COLORS.map((c, i) => `<button type="button" class="lobby-color" role="radio" aria-checked="${c === color}" data-color="${c}" style="--c:${c}" title="${TEAM_COLOR_NAMES[i]} team" aria-label="${TEAM_COLOR_NAMES[i]} team"></button>`).join('')}</div>`
+        const team = isSelf && !room ? `<div class="lobby-colors" role="radiogroup" aria-label="Your team">${TEAM_PRESET_COLORS.map((c, i) => `<button type="button" class="lobby-color" role="radio" aria-checked="${c === color}" data-color="${c}" style="--c:${c}" title="${TEAM_COLOR_NAMES[i]} team" aria-label="${TEAM_COLOR_NAMES[i]} team"></button>`).join('')}</div>`
             : `<span class="lobby-color is-shown" style="--c:${color}" title="${name} team" role="img" aria-label="${name} team"></span>`;
-        let latencyLabel = getPeerLatencyLabel(lp.peerId);
+        let latencyLabel = room ? 'You' : getPeerLatencyLabel(lp.peerId);
         rows += `<div style="display:flex;align-items:center;gap:8px;border:1px solid #2b2b2b;background:#141414;padding:6px;border-radius:4px;">
                     ${team}
                     <div style="color:#8cf;font-size:11px;min-width:54px;text-align:right">${latencyLabel}</div>
@@ -2557,6 +2563,7 @@ function renderOnlineLobby() {
 
     list.querySelectorAll('.lobby-name-input').forEach(inp => {
         inp.onchange = () => {
+            if (room) { inp.value = setLocalPreferredName(inp.value.trim().slice(0, 24) || localPreferredName); return; }
             if (inp.dataset.peer !== myPeerId) return;
             let me = lobbyPlayers.find(p => p.peerId === myPeerId);
             if (!me) return;
@@ -2586,15 +2593,17 @@ function renderOnlineLobby() {
 
     let setup = computeTeamSetupFromLobby();
     let status = document.getElementById('lobby-status');
-    if (status && status.textContent.indexOf('Starting') === -1 && status.textContent.indexOf('Connecting') === -1 && status.textContent.indexOf('Creating') === -1) {
-        status.textContent = `${lobbyPlayers.length} player(s), ${setup.activeTeamIds.length} team(s)`;
+    if (room) _setLobbyStatus(lobbyAis.length ? `You against ${lobbyAis.length} AI${lobbyAis.length > 1 ? 's' : ''}` : 'Add AIs, invite players, or play alone');
+    else if (status && status.textContent.indexOf('Starting') === -1 && status.textContent.indexOf('Connecting') === -1 && status.textContent.indexOf('Creating') === -1) {
+        // (computeTeamSetupFromLobby counts two teams with nobody there.)
+        status.textContent = `${lobbyPlayers.length} player(s), ${setup.activeTeamIds.length + (gameStarted ? 0 : lobbyAis.length)} team(s)`;
     }
     updateSpectateButtonVisibility();
 
     let startBtn = document.getElementById('btn-start-online');
     if (startBtn) {
-        startBtn.style.display = isHost ? 'inline-block' : 'none';
-        startBtn.disabled = !isHost || lobbyPlayers.length < 2 || setup.activeTeamIds.length < 2;
+        startBtn.style.display = isHost || room ? 'inline-block' : 'none';
+        startBtn.disabled = !room && (!isHost || (!lobbyAis.length && (lobbyPlayers.length < 2 || setup.activeTeamIds.length < 2)));
     }
 }
 
@@ -3100,7 +3109,8 @@ function _handleConnectionMessage(conn, data) {
         if (prepPlayers.length > 0 && typeof prepareRendererLodAssets === 'function') {
             const setup = computeTeamSetupFromPlayers(prepPlayers);
             activeTeamIds = setup.activeTeamIds; teamColorById = setup.teamColorById;
-            if (data.editableConfig && typeof data.editableConfig === 'object') { try { applyEditableRuntimeConfigObject(data.editableConfig, { fromTransport: true }); } catch { } }
+            if (typeof matchMenuKeep === 'function') matchMenuKeep();
+            if (data.editableConfig && typeof data.editableConfig === 'object') { try { applyEditableRuntimeConfigObject(data.editableConfig, { fromTransport: true }); ({ activeTeamIds, teamColorById } = withAiTeams({ activeTeamIds, teamColorById })); } catch { } }
             try { const p = prepareRendererLodAssets(false); if (p && p.catch) p.catch(() => { }); } catch { }
         }
         _matchStartPlayerStatuses = {};
@@ -3753,14 +3763,15 @@ function _hostHandleLobbyJoin(conn, data) {
     renderOnlineLobby();
 }
 
-function copyGameLink() {
+// (ask: shown to copy by hand where it cannot be.)
+function copyGameLink(ask = true) {
     if (!myPeerId) return;
     let url = buildInviteUrl(wsRoomId || myPeerId);
     if (!url) return;
     navigator.clipboard.writeText(url).then(() => {
         let msg = document.getElementById('invite-msg');
         msg.style.display = 'block'; setTimeout(() => msg.style.display = 'none', 2000);
-    }).catch(() => prompt("Copy this URL:", url));
+    }).catch(() => { if (ask) prompt("Copy this URL:", url); });
 }
 
 function setLobbyMode(mode) {
@@ -3779,12 +3790,15 @@ function setLobbyMode(mode) {
     lobbyUiMode = mode;
     // (The settings are the host's: a guest has none to turn on.)
     const experimental = document.getElementById('lobby-experimental');
-    if (experimental) experimental.style.display = mode === 'main' || mode === 'host' ? '' : 'none';
+    if (experimental) experimental.style.display = mode === 'guest' ? 'none' : '';
+    lobbyAiRender();
     let leaveBtn = document.getElementById('btn-lobby-leave');
     if (leaveBtn) {
         leaveBtn.style.display = mode === 'main' ? 'none' : 'inline-block';
-        leaveBtn.textContent = mode === 'host' ? 'Close Lobby' : 'Leave';
+        leaveBtn.textContent = mode === 'host' ? 'Close Lobby' : mode === 'room' ? 'Back' : 'Leave';
     }
+    const inviteBtn = document.getElementById('btn-invite');
+    if (inviteBtn) inviteBtn.style.display = mode === 'room' ? 'inline-block' : 'none';
     if (mode === 'main') {
         settings.style.display = 'flex';
         buttons.style.display = 'flex';
@@ -3796,10 +3810,10 @@ function setLobbyMode(mode) {
 
     waiting.style.display = 'block';
     buttons.style.display = 'none';
-    if (mode === 'host') {
+    if (mode === 'host' || mode === 'room') {
         // Host uses the exact same settings panel as the main menu.
         settings.style.display = 'flex';
-        if (copyBtn) copyBtn.style.display = 'inline-block';
+        if (copyBtn) copyBtn.style.display = mode === 'host' ? 'inline-block' : 'none';
         if (startBtn) startBtn.style.display = 'inline-block';
         if (spectateBtn) spectateBtn.style.display = 'none';
     } else {
@@ -3811,6 +3825,7 @@ function setLobbyMode(mode) {
 }
 
 function resetWorldState() {
+    if (typeof watchEnd === 'function') watchEnd();
     // (The page's drawing state, made anew: utils_common.js perMatch.)
     newMatchState();
     if (typeof netCheckpointReset === 'function') netCheckpointReset();
@@ -3993,6 +4008,7 @@ function returnToOnlineLobby(asHost, statusText) {
         duplicateUidBlockReason = '';
     }
     resetWorldState();
+    if (asHost && typeof matchMenuAdopt === 'function') matchMenuAdopt();
     let go = document.getElementById('game-over');
     if (go) go.style.display = 'none';
     setLobbyMode(asHost ? 'host' : 'guest');
@@ -4118,7 +4134,22 @@ function syncNetAutoMenuState() {
     }
 }
 
-function hostOnlineGame() {
+// "Play", with the experimental features: a lobby of one's own, nothing online yet. AIs are added there, players
+// invited (hostOnlineGame: from then on it is a host's lobby), or neither.
+let _lobbyRoomKept = false; // (Open again after its match; not once left by Back.)
+function openLobbyRoom() {
+    isHost = false;
+    _lobbyRoomKept = true;
+    _setLobbyStatus('', '#4af');
+    setLobbyMode('room');
+    renderOnlineLobby();
+    const start = document.getElementById('btn-start-online');
+    if (start) start.focus();
+}
+function lobbyStart() { if (lobbyUiMode === 'room') startSoloGame(); else startHostedGame(); }
+
+// (copy: the invite link copied once there is one, where the browser lets it.)
+function hostOnlineGame({ copy = false } = {}) {
     isHost = true;
     duplicateUidBlocked = false;
     duplicateUidBlockReason = '';
@@ -4143,13 +4174,15 @@ function hostOnlineGame() {
         document.getElementById('lobby-status').textContent = 'Lobby created. Waiting for players...';
         document.getElementById('btn-copy-link').style.display = 'inline-block';
         renderOnlineLobby();
+        if (copy) copyGameLink(false);
     });
 }
 
 // (opts.roster: who plays, by peer id (a rematch: the last match's players);
 // everyone else connected stays in the lobby and may spectate.)
 function startHostedGame(opts = null) {
-    if (!isHost || connections.length === 0) return;
+    // (With an AI to play against, nobody else has to be there; who comes later may watch.)
+    if (!isHost || (connections.length === 0 && !lobbyAis.length)) return;
     let connectedPeerIds = connections
         .filter(c => c && c.peer)
         .map(c => String(c.peer));
@@ -4163,8 +4196,10 @@ function startHostedGame(opts = null) {
     let connectedSet = new Set(connectedPeerIds);
     let startPlayers = lobbyPlayers.filter(p => p && (p.peerId === myPeerId || (connectedSet.has(String(p.peerId)) && (!roster || roster.has(String(p.peerId))))));
     let preSetup = computeTeamSetupFromPlayers(startPlayers);
+    const ais = lobbyAiSettle(new Set(startPlayers.map(p => preSetup.teamByPeer[p.peerId])));
+    preSetup = withAiTeams(preSetup, ais);
     if (preSetup.activeTeamIds.length < 2) {
-        document.getElementById('lobby-status').textContent = 'Need at least 2 different team colors to start.';
+        document.getElementById('lobby-status').textContent = 'Need at least 2 different team colors to start, or an AI.';
         return;
     }
     // (Votes and the arena's shop come first: match_draft.js; it calls this again with their outcome.)
@@ -4197,9 +4232,12 @@ function startHostedGame(opts = null) {
     _hostMatchStarting = true;
     // The match's rules, read from the menu now: the prepare below carries
     // them (it carried this page's rules from before the menu was read).
+    let menuText = '';
     try {
+        menuText = typeof matchMenuText === 'function' ? matchMenuText() : '';
         draftReadConfig(opts.start.S);
-        matchModePrepare(preSetup.activeTeamIds, false, opts.start.shop);
+        AI_TEAMS = ais.slice(); AI_SETUP = aiSetupValid(lobbyAiSetup, AI_TEAMS);
+        matchModePrepare(preSetup.activeTeamIds, opts.start.shop);
         // Run the host's config through the same transport path guests
         // use, so both sides normalize it identically.
         let menuTickRate = TICK_RATE, menuPipeline = LOCKSTEP_PIPELINE_MIN, menuStrict = lockstepStrictDebugMode;
@@ -4280,6 +4318,8 @@ function startHostedGame(opts = null) {
             // matchStartWaitingForReady is set AFTER startGame() because resetWorldState() (called
             // inside startGame()) clears it back to false. Setting it here would be overwritten.
             matchStartConfig = {
+                // (What this match is made again of, by whoever is the host then: menu_setup.js matchMenuAdopt.)
+                menu: menuText || undefined,
                 gridW: GRID_W,
                 gridH: GRID_H,
                 mineDensity: RESOURCE_MINE_DENSITY,
@@ -4597,6 +4637,7 @@ function _returnToMainMenuWithStatus(statusText = '', color = '#fa4') {
     let go = document.getElementById('game-over');
     if (go) go.style.display = 'none';
     _clearInviteParamsFromUrl();
+    if (typeof matchMenuDrop === 'function') matchMenuDrop();
     setLobbyMode('main');
     let waiting = document.getElementById('lobby-waiting');
     if (statusText && waiting) {
@@ -4604,17 +4645,21 @@ function _returnToMainMenuWithStatus(statusText = '', color = '#fa4') {
         waiting.style.display = 'block';
         let players = document.getElementById('lobby-players');
         if (players) players.innerHTML = '';
-        ['btn-copy-link', 'btn-start-online', 'btn-spectate-online', 'btn-lobby-leave'].forEach(id => {
+        ['btn-copy-link', 'btn-invite', 'btn-start-online', 'btn-spectate-online', 'btn-lobby-leave'].forEach(id => {
             let el = document.getElementById(id);
             if (el) el.style.display = 'none';
         });
     }
     _setLobbyStatus(statusText || '', color);
+    // (Its lobby is where the next match is made: settings, AIs, players, Start.)
+    if (wasInMatch && !statusText && _lobbyRoomKept && menuExperimentalOn()) openLobbyRoom();
     if (typeof updateInfoPanel === 'function') updateInfoPanel();
 }
 
 // Lobby "Leave"/"Close Lobby" button.
 function leaveOnlineLobby() {
+    _lobbyRoomKept = false;
+    if (lobbyUiMode === 'room') { setLobbyMode('main'); return; }
     clearMatchRecord();
     if (isHost) {
         for (let c of connections) {
@@ -4926,13 +4971,17 @@ function prepareMatchStart(rejoin = false) {
     const views = prepareRendererLodAssets(true);
     return loading ? Promise.resolve(views).then(() => simClientWhenLoaded()) : views;
 }
+// (The other teams alone: the AIs added in the menu, or a second one that does nothing.)
+function soloAiTeams() { const list = lobbyAiSettle(new Set([0])); return list.length ? list : [1]; }
 function startSoloGame(opts = null) {
     if(_soloStartPreparation)return _soloStartPreparation;
     // (Votes and the arena's shop come first: match_draft.js; it calls this again with their outcome.)
-    if (!(opts && opts.start)) return lobbyMatchBegin([0, 1], opts, true, start => startSoloGame({ ...(opts || {}), start }));
+    if (!(opts && opts.start)) return lobbyMatchBegin([0, ...soloAiTeams()], opts, true, start => startSoloGame({ ...(opts || {}), start }));
     draftReadConfig(opts.start.S);
-    localPlayerId = 0; activeTeamIds = [0, 1];
-    matchModePrepare(activeTeamIds, true, opts.start.shop);
+    localPlayerId = 0; activeTeamIds = [0, ...soloAiTeams()];
+    AI_TEAMS = lobbyAis.length ? activeTeamIds.slice(1) : []; AI_SETUP = aiSetupValid(lobbyAiSetup, AI_TEAMS);
+    teamColorById = withAiTeams({ activeTeamIds, teamColorById: { 0: TEAM_PRESET_COLORS[0] } }).teamColorById;
+    matchModePrepare(activeTeamIds, opts.start.shop);
     const begin=()=>{
         isMultiplayer=false;
         gameSeed=Date.now();
