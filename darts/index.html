@@ -641,6 +641,28 @@
             .g-btn { font-size: 0.86rem; }
         }
 
+        /* --- Score: type the total of the round --- */
+        #section-score { align-items: center; }
+        #score-pad {
+            flex: 1; min-height: 0; width: 100%; max-width: 520px; max-height: 560px; padding: 0 8px 8px;
+            display: flex; flex-direction: column; gap: 6px;
+        }
+        .finish-row { flex: 0 0 38px; display: flex; align-items: center; gap: 6px; font-size: 0.86rem; font-weight: 700; color: var(--gold); }
+        .finish-row span { flex: 1; }
+        .finish-row button { width: 46px; height: 100%; padding: 0; background: #2a2a2e; color: #eee; border-radius: 7px; font-weight: 800; }
+        .finish-row button.active { background: var(--gold); color: #000; }
+        .finish-row button:disabled, .s-key:disabled { opacity: 0.28; }
+        .s-keys {
+            flex: 1; min-height: 0; display: grid; gap: 6px;
+            grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(4, minmax(0, 1fr));
+        }
+        .s-key { padding: 0; min-width: 0; border-radius: 9px; font-size: 1.6rem; font-weight: 800; color: #eee; background: #2a2a2e; touch-action: manipulation; }
+        .s-key:active { filter: brightness(1.35); }
+        .s-key.s-side { font-size: 1.05rem; color: #aaa; }
+        body.no-score #vt-score, body.no-score #section-score { display: none; }
+        body.score-view .turn-slot { display: none; }
+        body.score-view .turn-total strong { font-size: 1.7rem; }
+
         #dartboard-container { touch-action: none; cursor: crosshair; }
         .dart-obj svg { pointer-events: none; }
         .dart-obj.on-board { pointer-events: none; }
@@ -648,7 +670,6 @@
         .dart-obj.missed { opacity: 0.35; }
         .dart-obj.dragging { z-index: 9999 !important; cursor: grabbing; }
         .dart-badge:empty { display: none; }
-        #magnifier.right { left: auto; right: 20px; }
 
         .action-btn { min-width: 0; white-space: nowrap; overflow: hidden; }
         .btn-next { display: block; text-overflow: ellipsis; text-align: center; }
@@ -701,7 +722,13 @@
         .net-dot.offline { background: #ff9100; animation: blink 1.4s infinite; }
         @keyframes blink { 50% { opacity: 0.3; } }
         #room-pill { gap: 6px; padding: 0 9px; font-size: 0.8rem; letter-spacing: 0.5px; }
-        @media (max-width: 480px) { body.online h1 { display: none; } }
+        @media (max-width: 480px) { header h1 { display: none; } header .view-toggle-btn { padding-left: 8px; padding-right: 8px; } }
+        @media (max-width: 420px) {
+            header, header .header-controls { gap: 4px; padding-left: 4px; padding-right: 4px; }
+            header .view-toggle-btn { padding-left: 5px; padding-right: 5px; }
+            #room-pill-code { display: none; } /* the dot still opens the room */
+            header .icon-btn { width: 32px; min-width: 0; padding-left: 0; padding-right: 0; }
+        }
         .invite-btn {
             width: 100%; background: rgba(64, 196, 255, 0.08); border: 1px solid rgba(64, 196, 255, 0.35); color: #fff;
             padding: 11px 13px; margin-bottom: 16px; text-align: left; display: flex; flex-direction: column; gap: 2px;
@@ -721,9 +748,12 @@
         .room-note { font-size: 0.85rem; color: var(--text-muted); margin-bottom: 14px; }
         .room-leave { width: 100%; padding: 11px; }
 
-        /* Big screens: board and grid side by side */
+        /* Big screens: the board, with the grid or the score keys beside it */
         @media (min-width: 900px) and (min-height: 620px) {
-            header .view-toggle { display: none; }
+            #vt-board, body.no-score header .view-toggle { display: none; }
+            body.score-view #section-grid, body:not(.score-view) #section-score { display: none; }
+            body.score-view .turn-slot { display: flex; }
+            #section-score { justify-content: center; }
             #view-slider { overflow: hidden; }
             #view-slider .view-section { flex: 1 1 50%; width: 50%; }
             #section-grid { justify-content: center; }
@@ -928,6 +958,7 @@
         <div class="view-toggle" role="tablist" aria-label="Input mode">
             <button type="button" class="view-toggle-btn active" id="vt-board" onclick="switchMainView(0)">Board</button>
             <button type="button" class="view-toggle-btn" id="vt-grid" onclick="switchMainView(1)">Grid</button>
+            <button type="button" class="view-toggle-btn" id="vt-score" onclick="switchMainView(2)">Score</button>
         </div>
     </div>
     <div class="header-controls">
@@ -973,6 +1004,10 @@
         </div>
     </div>
 
+    <div class="view-section" id="section-score">
+        <div id="score-pad"></div>
+    </div>
+
 </div>
 
 <div id="footer-fixed">
@@ -980,7 +1015,7 @@
     <button onclick="manualNext()" class="action-btn btn-next" id="btn-next">Next</button>
 </div>
 
-<script src="online.js?v=3"></script>
+<script src="online.js?v=4"></script>
 <script>
     const txt = { bust: 'BUST', win: 'Wins!' };
 
@@ -993,6 +1028,7 @@
     let checkoutRule = 'double'; // 'double' | 'straight'
     let maxRounds = 8; // for 'countup'
     // {val, mult, missed, x?, y?}: x and y are where on the board it landed (board units)
+    // A round typed as one number is kept in the first dart: {total, n}, n = darts it took to finish.
     let dartState = [ {val:0, mult:1, missed:false}, {val:0, mult:1, missed:false}, {val:0, mult:1, missed:false} ];
     let currentGameId = Date.now();
     let knownPlayers = [];
@@ -1521,6 +1557,10 @@
         document.addEventListener('keydown', (e) => {
             if(document.body.classList.contains('modal-open') || isOpen('dialog-modal') || /INPUT|SELECT/.test(e.target.tagName)) return;
             if(e.target.tagName === 'BUTTON' && e.key === 'Enter') return; // the button does its own thing
+            if(inScoreView() && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                if(/^[0-9]$/.test(e.key)) { scoreKey(Number(e.key)); return; }
+                if(e.key === 'Backspace' && hasTotal()) { scoreBack(); return; }
+            }
             if(e.key === 'Enter') manualNext();
             else if(e.key === 'Backspace') manualPrev();
         });
@@ -1550,10 +1590,15 @@
         setupThrowing();
         setupSwipeObserver();
         buildGridInterface();
+        buildScorePad();
 
         loadGame();
         Online.boot();
-        try { if(localStorage.getItem('darts_pro_view') === '1') setTimeout(() => switchMainView(1, 'auto'), 0); } catch(e) {}
+        try {
+            const view = Number(localStorage.getItem('darts_pro_view'));
+            if(view === 2 && !totalsFit()) scoreViewParked = true;
+            else if(view === 1 || view === 2) setTimeout(() => switchMainView(view, 'auto'), 0);
+        } catch(e) {}
     }
 
     function handleAppResize() {
@@ -1561,6 +1606,7 @@
         if(slider && slider.offsetWidth > 0) {
             slider.scrollLeft = currentMainView * slider.offsetWidth;
         }
+        updateViewToggleUI(currentMainView);
         renderDarts();
         if(document.getElementById('graph-modal').style.display === 'flex') {
             requestAnimationFrame(drawGraph);
@@ -1571,19 +1617,39 @@
         }
     }
 
-    function switchMainView(idx, behavior = 'smooth') {
+    const bigScreen = window.matchMedia('(min-width: 900px) and (min-height: 620px)');
+    let scoreViewParked = false; // the score keys were left only because the game mode has no use for them
+
+    function switchMainView(idx, behavior = 'smooth', remember = true) {
         currentMainView = idx;
+        updateViewToggleUI(idx);
         const slider = document.getElementById('view-slider');
         slider.scrollTo({ left: idx * slider.clientWidth, behavior });
-        updateViewToggleUI(idx);
+        if(!remember) return;
+        scoreViewParked = false;
         store('darts_pro_view', String(idx));
     }
 
     function updateViewToggleUI(idx) {
-        const vb = document.getElementById('vt-board');
-        const vg = document.getElementById('vt-grid');
-        if(vb) vb.classList.toggle('active', idx === 0);
-        if(vg) vg.classList.toggle('active', idx === 1);
+        const big = bigScreen.matches; // the board is always there, next to the grid or the score keys
+        byId('vt-board').classList.toggle('active', idx === 0);
+        byId('vt-grid').classList.toggle('active', idx === 1 || (big && idx === 0));
+        byId('vt-score').classList.toggle('active', idx === 2);
+        document.body.classList.toggle('score-view', idx === 2);
+        document.querySelectorAll('.dart-obj').forEach(d => d.classList.toggle('hidden-in-grid', !big && idx > 0));
+    }
+
+    // A round total says enough only where points are simply added up.
+    const totalsFit = () => gameMode === 'x01' || gameMode === 'countup';
+    const inScoreView = () => currentMainView === 2 && totalsFit();
+
+    function updateScoreAvailability() {
+        const fits = totalsFit(), leave = !fits && currentMainView === 2;
+        document.body.classList.toggle('no-score', !fits);
+        if(leave) {
+            switchMainView(0, 'auto', false);
+            scoreViewParked = true;
+        } else if(fits && scoreViewParked) switchMainView(2, 'auto');
     }
 
     // --- ONE-LINE HELPERS ---
@@ -1605,12 +1671,14 @@
     }
 
     // --- TURN STATE ---
-    const isThrown = (d) => d.val !== 0 || d.missed;
+    const hasTotal = () => dartState[0].total !== undefined;
+    const isThrown = (d) => d.val !== 0 || d.missed || d.total !== undefined;
 
     // Nothing after this dart can count: the turn is bust or the game is won.
     function isTurnOver() {
         const p = players[currentPlayerIndex];
         if(!p) return true;
+        if(hasTotal()) return true;
         if(dartState.every(isThrown)) return true;
         if(gameMode === 'countup' || gameMode === 'shanghai') return false;
         const res = calculateScore(p.score, p);
@@ -1620,6 +1688,7 @@
     // The slot the next input goes to: one the user picked to correct, else the first empty one.
     function activeDartIndex() {
         if(selectedSlot !== null) return selectedSlot;
+        if(hasTotal()) return 0; // a dart starts the round over
         return isTurnOver() ? -1 : dartState.findIndex(d => !isThrown(d));
     }
 
@@ -1630,6 +1699,7 @@
     function throwDart(idx, val, mult, x = null, y = null) {
         if(!canThrow()) return;
         if(idx < 0) { nudgeNext(); return; }
+        if(hasTotal()) dartState = emptyDarts();
         dartState[idx] = { val, mult, missed: val === 0 };
         if(val !== 0 && x !== null) Object.assign(dartState[idx], { x: Math.round(x), y: Math.round(y) });
         selectedSlot = null;
@@ -1653,7 +1723,7 @@
     }
 
     function selectSlot(idx) {
-        if(!canThrow() || !isThrown(dartState[idx])) return;
+        if(!canThrow() || hasTotal() || !isThrown(dartState[idx])) return;
         selectedSlot = selectedSlot === idx ? null : idx;
         updateGameState();
     }
@@ -1690,7 +1760,7 @@
             el.style.transform = onBoard ? 'scale(0.8)' : 'rotate(10deg)';
             el.classList.toggle('on-board', onBoard);
             el.classList.toggle('missed', !!d.missed);
-            byId(`badge-dart-${i + 1}`).textContent = isThrown(d) ? dartLabel({ v: d.val, m: d.mult }) : '';
+            byId(`badge-dart-${i + 1}`).textContent = isThrown(d) && !hasTotal() ? dartLabel({ v: d.val, m: d.mult }) : '';
         });
     }
 
@@ -1734,8 +1804,6 @@
                 dart.style.top = (my - sec.top - 120) + 'px';
                 magSVG.setAttribute('viewBox', `${x - 20} ${y - 20} 40 40`);
                 magScore.textContent = hit.val ? dartLabel({ v: hit.val, m: hit.mult }) : 'Miss';
-                // Keep the magnifier out from under the hand.
-                magnifier.classList.toggle('right', mx - sec.left < sec.width / 2);
             };
             const onMove = (ev) => { if(ev.pointerId === pointer) { ev.preventDefault(); move(ev.clientX, ev.clientY); } };
             const finish = (ev) => {
@@ -1797,6 +1865,67 @@
             </div>`;
     }
 
+    // --- SCORE INPUT: the whole round as one number ---
+    const BUST_TOTAL = -1; // bust without saying with how many points
+    const IMPOSSIBLE_TOTALS = [163, 166, 169, 172, 173, 175, 176, 178, 179];
+
+    function buildScorePad() {
+        const key = (label, call, cls = '', id = '') => `<button type="button" class="s-key ${cls}" ${id && `id="${id}"`} onclick="${call}">${label}</button>`;
+        byId('score-pad').innerHTML = `
+            <div class="finish-row" id="finish-row"><span>Darts used to finish</span>
+                ${[1, 2, 3].map(n => `<button type="button" data-n="${n}" onclick="setFinishDarts(${n})">${n}</button>`).join('')}
+            </div>
+            <div class="s-keys">
+                ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => key(n, `scoreKey(${n})`)).join('')}
+                ${key('Bust', 'setTotal(BUST_TOTAL)', 's-side', 'key-bust')}${key(0, 'scoreKey(0)')}${key('⌫', 'scoreBack()', 's-side', 'key-back')}
+            </div>`;
+        byId('key-back').setAttribute('aria-label', 'Delete digit');
+        // Keep the focus off these buttons, so that Enter on a keyboard still means "next".
+        [byId('score-pad'), document.querySelector('header .view-toggle')].forEach(el => el.addEventListener('mousedown', (e) => e.preventDefault()));
+    }
+
+    // Replaces whatever this round had; null empties it.
+    function setTotal(total, n = 3) {
+        if(!canThrow()) return;
+        dartState = emptyDarts();
+        if(total !== null) Object.assign(dartState[0], { total, n });
+        selectedSlot = null;
+        afterDartsChanged();
+    }
+
+    function scoreKey(digit) {
+        const total = Math.max(0, hasTotal() ? dartState[0].total : 0) * 10 + digit;
+        if(total > 180) toast('A round is 180 at most');
+        else setTotal(total);
+    }
+
+    function scoreBack() {
+        if(!hasTotal()) return;
+        const total = dartState[0].total;
+        setTotal(total < 10 ? null : Math.floor(total / 10));
+    }
+
+    function setFinishDarts(n) {
+        if(hasTotal()) setTotal(dartState[0].total, n);
+    }
+
+    function updateScorePad(res) {
+        const can = canThrow(), finish = gameMode === 'x01' && hasTotal() && res.isWin;
+        document.querySelectorAll('.s-key').forEach(b => { b.disabled = !can; });
+        byId('key-back').disabled = !can || !hasTotal();
+        byId('key-bust').style.visibility = gameMode === 'x01' ? '' : 'hidden';
+        byId('finish-row').style.visibility = finish ? '' : 'hidden';
+        if(finish) document.querySelectorAll('#finish-row button').forEach(b => {
+            const n = Number(b.dataset.n);
+            b.disabled = !can || !getCheckoutHint(dartState[0].total, n, checkoutRule);
+            b.classList.toggle('active', n === dartState[0].n);
+        });
+    }
+
+    // Finished rounds: a typed one is logged as a single entry with its total in t.
+    const typedTotal = (turn) => turn && turn[0] && turn[0].t !== undefined ? turn[0].t : null;
+    const turnPoints = (turn) => typedTotal(turn) ?? turn.reduce((a, d) => a + (d.v || 0) * (d.m || 1), 0);
+
     // Dim numbers that cannot matter in the current mode, mark the one to aim at.
     function updateGridHints(res) {
         const p = players[currentPlayerIndex];
@@ -1832,7 +1961,7 @@
             else if(gameMode === 'shanghai') hint = `Hit ${p.history.length}`;
             else if(res.isWin && gameMode !== 'countup') { hint = txt.win; cls = 'win'; }
             else if(gameMode === 'x01') {
-                const left = dartState.filter(d => !isThrown(d)).length || 3;
+                const left = (!hasTotal() && dartState.filter(d => !isThrown(d)).length) || 3;
                 const way = getCheckoutHint(res.rem, left, checkoutRule);
                 if(way) { hint = way.join(' · '); cls = 'win'; }
             }
@@ -1846,11 +1975,12 @@
         byId('section-visual').classList.toggle('adjustable', canThrow() && active === -1);
         [0, 1, 2].forEach(i => {
             const slot = byId(`slot-${i}`), d = dartState[i];
-            slot.classList.toggle('active', i === active);
-            slot.classList.toggle('filled', isThrown(d));
-            slot.textContent = isThrown(d) ? (d.missed ? 'Miss' : dartLabel({ v: d.val, m: d.mult })) : `${i + 1}`;
+            slot.classList.toggle('active', i === active && !hasTotal());
+            slot.classList.toggle('filled', isThrown(d) && !hasTotal());
+            slot.textContent = hasTotal() ? '–' : isThrown(d) ? (d.missed ? 'Miss' : dartLabel({ v: d.val, m: d.mult })) : `${i + 1}`;
         });
         let total = dartState.reduce((a, d) => a + d.val * d.mult, 0);
+        if(hasTotal()) total = dartState[0].total === BUST_TOTAL ? 'Bust' : dartState[0].total;
         if(gameMode === 'cricket') total = res.turnMarks;
         else if(gameMode === 'shanghai') total = res.turnPts;
         else if(gameMode === 'clock') total = `+${res.nextTarget - p.score}`;
@@ -1858,6 +1988,7 @@
         byId('turn-label').textContent = gameMode === 'cricket' ? 'Marks' : 'Turn';
 
         updateGridHints(res);
+        updateScorePad(res);
         updateActionButtons(res);
         Online.updateTitle();
     }
@@ -1978,6 +2109,8 @@
             return;
         }
         if(!Online.controls(currentPlayerIndex)) return;
+        if(hasTotal() && IMPOSSIBLE_TOTALS.includes(dartState[0].total)) { toast(`${dartState[0].total} is not possible with three darts`); return; }
+        if(inScoreView() && !dartState.some(isThrown)) { toast('Enter the score of the round, 0 if nothing counted'); return; }
         selectedSlot = null;
         if(Online.isGuest()) Online.act('next', { darts: dartState });
         else commitTurn();
@@ -1987,15 +2120,9 @@
         const slider = document.getElementById('view-slider');
         slider.addEventListener('scroll', () => {
             if(!slider.offsetWidth) return;
-            const index = Math.round(slider.scrollLeft / slider.offsetWidth);
-            currentMainView = index;
-            updateViewToggleUI(index);
-
-            const darts = document.querySelectorAll('.dart-obj');
-            darts.forEach(d => {
-                if(index > 0) d.classList.add('hidden-in-grid');
-                else d.classList.remove('hidden-in-grid');
-            });
+            if(bigScreen.matches) return; // nothing to swipe there
+            currentMainView = Math.round(slider.scrollLeft / slider.offsetWidth);
+            updateViewToggleUI(currentMainView);
         });
     }
 
@@ -2101,6 +2228,7 @@
         if(gameMode === 'countup') {
             let turnPts = 0;
             for(let i = 0; i < 3; i++) turnPts += dartState[i].val * dartState[i].mult;
+            if(hasTotal()) turnPts = Math.max(0, dartState[0].total);
             const turnsDone = playerObj && Array.isArray(playerObj.history) ? playerObj.history.length : 1;
             const isWin = turnsDone >= maxRounds;
             return { rem: currentScore + turnPts, turnPts, isBust: false, isWin, winningDartIndex: 2 };
@@ -2145,6 +2273,14 @@
             const isShanghai = rings.size === 3;
             return { rem: currentScore + turnPts, turnPts, isShanghai, isBust: false,
                      isWin: isShanghai || round >= SHANGHAI_ROUNDS, winningDartIndex: 2 };
+        }
+
+        // X01, typed as one number: the rest being reached exactly is a finish if it can be one.
+        if(hasTotal()) {
+            const { total, n } = dartState[0], rem = currentScore - total;
+            const isWin = rem === 0 && !!getCheckoutHint(total, 3, checkoutRule);
+            const isBust = total === BUST_TOTAL || (!isWin && (rem <= 0 || (checkoutRule === 'double' && rem === 1)));
+            return { rem: isBust ? currentScore : rem, isBust, isWin, winningDartIndex: isWin ? n - 1 : -1 };
         }
 
         // Classic X01
@@ -2273,8 +2409,9 @@
         const h = p.history, darts = (p.turnLogs[p.turnLogs.length - 1] || []);
         const list = darts.map(d => d.v ? dartLabel(d) : 'miss').join(' · ');
         if(gameMode !== 'x01' && gameMode !== 'countup') return `${p.name}: ${list}`;
-        const scored = Math.abs(h[h.length - 1] - h[h.length - 2]), thrown = darts.reduce((a, d) => a + d.v * d.m, 0);
-        return `${p.name}: ${list} = ${gameMode === 'x01' && !scored && thrown ? 'bust' : scored}`;
+        const scored = Math.abs(h[h.length - 1] - h[h.length - 2]);
+        const result = gameMode === 'x01' && !scored && turnPoints(darts) ? 'bust' : scored;
+        return `${p.name}: ${typedTotal(darts) === null ? `${list} = ` : ''}${result}`;
     }
 
     function rematchCurrent() {
@@ -2299,7 +2436,8 @@
 
         if(!Array.isArray(p.turnLogs)) p.turnLogs = [];
         const usedCount = res.isWin ? (res.winningDartIndex + 1) : 3;
-        const turnDarts = dartState.slice(0, usedCount).map(d => ({ v: d.val, m: d.mult }));
+        const turnDarts = hasTotal() ? [{ v: 0, m: 1, t: dartState[0].total }]
+            : dartState.slice(0, usedCount).map(d => ({ v: d.val, m: d.mult }));
         p.turnLogs.push(turnDarts);
 
         if(gameMode === 'cricket') {
@@ -2659,7 +2797,7 @@
     function addTurnLogsToAgg(agg, turnLogs, aimsAt20 = true) {
         if(!Array.isArray(turnLogs)) return;
         turnLogs.forEach(turn => {
-            if(!Array.isArray(turn)) return;
+            if(!Array.isArray(turn) || typedTotal(turn) !== null) return; // no single darts known
             turn.forEach(d => {
                 const v = d.v ?? d.val ?? 0;
                 const m = d.m ?? d.mult ?? 1;
@@ -2720,7 +2858,7 @@
     function renderHeatmapCard(container, agg, baseline = null) {
         if(!container) return;
         if(!agg || agg.totalDarts === 0) {
-            container.innerHTML = '<div class="empty-state">No dart-by-dart throws recorded yet. Play new turns to build this heatmap!</div>';
+            container.innerHTML = '<div class="empty-state">No dart-by-dart throws recorded yet. Rounds entered dart by dart build this heatmap.</div>';
             return;
         }
 
@@ -2878,6 +3016,7 @@
         const logs = p.turnLogs || [], hist = p.history || [];
         if(rule === 'straight' || logs.length !== hist.length - 1) return { attempts, hits };
         logs.forEach((turn, t) => {
+            if(typedTotal(turn) !== null) return;
             let rem = hist[t] ?? startScore;
             for(const d of turn) {
                 const finishable = rem === 50 || (rem <= 40 && rem >= 2 && rem % 2 === 0);
@@ -2950,8 +3089,7 @@
             if(diff >= 0 && diff <= 180) turnScores.push(diff);
             if(mode === 'x01' && diff === 0) {
                 if(Array.isArray(p.turnLogs) && Array.isArray(p.turnLogs[t - 1])) {
-                    const rawSum = p.turnLogs[t - 1].reduce((s, d) => s + ((d.v || 0) * (d.m || 1)), 0);
-                    if(rawSum > 0) bustCount++;
+                    if(turnPoints(p.turnLogs[t - 1]) !== 0) bustCount++;
                 } else if(hist[t - 1] <= 60) {
                     bustCount++;
                 }
@@ -3620,12 +3758,13 @@
                 if(t + 1 >= hist.length) return '<td></td>';
                 const turn = (p.turnLogs || []).length === hist.length - 1 ? p.turnLogs[t] : null;
                 const scored = mode === 'x01' ? hist[t] - hist[t + 1] : hist[t + 1] - hist[t];
-                const thrown = turn ? turn.reduce((a, d) => a + d.v * d.m, 0) : 0;
-                const bust = mode === 'x01' && scored === 0 && thrown > 0;
+                const thrown = turn ? turnPoints(turn) : 0;
+                const bust = mode === 'x01' && scored === 0 && thrown !== 0;
                 const big = (mode === 'x01' || mode === 'countup') && scored >= 100;
                 let main = hist[t + 1];
                 if(mode === 'clock') main = hist[t + 1] >= 21 ? 'Done' : `${hist[t + 1]}/21`;
-                const sub = turn ? turn.map(dartLabel).join(' ') : '';
+                const typed = typedTotal(turn);
+                const sub = typed !== null ? (typed === BUST_TOTAL ? '' : typed) : (turn ? turn.map(dartLabel).join(' ') : '');
                 return `<td class="${bust ? 'bust' : (big ? 'big' : '')}"><b>${bust ? 'BUST' : main}</b><span>${sub}</span></td>`;
             }).join('');
             rows.push(`<tr><th>${t + 1}</th>${cells}</tr>`);
@@ -4275,7 +4414,7 @@
                 ...(p.finishTime !== undefined && { finishTime: num(p.finishTime) }),
                 ...(p.marks && { marks: Object.fromEntries(CRICKET_NUMBERS.map(n => [n, Math.min(3, Math.max(0, num(p.marks[n])))])) }),
                 history: (Array.isArray(p.history) ? p.history : []).map(v => num(v)),
-                turnLogs: (Array.isArray(p.turnLogs) ? p.turnLogs : []).map(t => (Array.isArray(t) ? t : []).map(d => ({ v: num(d.v), m: num(d.m, 1) })))
+                turnLogs: (Array.isArray(p.turnLogs) ? p.turnLogs : []).map(t => (Array.isArray(t) ? t : []).map(d => ({ v: num(d.v), m: num(d.m, 1), ...(d.t !== undefined && { t: num(d.t) }) })))
             }))
         };
     }
@@ -4401,6 +4540,7 @@
         document.getElementById('setup-modal').style.display = 'none';
         if(isOpen('dialog-modal')) closeDialog();
         refreshModalState();
+        updateScoreAvailability();
         showHint();
         renderGame();
         requestAnimationFrame(renderDarts);
