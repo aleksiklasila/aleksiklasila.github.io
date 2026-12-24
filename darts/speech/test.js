@@ -1,0 +1,67 @@
+// Checks what is made of the words, without any sound: node darts/speech/test.js [mistakes to show of each kind]
+// First every score and thousands of rounds put into words by rule, then free talk written by hand.
+const I = require('../speech-intent.js'), SHOW = Number(process.argv[2] || 0);
+const pick=(r,a)=>a[Math.floor(r()*a.length)];
+const rng=(s)=>()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const E1=['zero','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve','thirteen','fourteen','fifteen','sixteen','seventeen','eighteen','nineteen'];
+const ET=['','','twenty','thirty','forty','fifty','sixty','seventy','eighty','ninety'];
+const en=(n,st=0)=>n<20?E1[n]:n<100?ET[n/10|0]+(n%10?' '+E1[n%10]:''):st===1?(n===100?'one hundred':'one hundred '+en(n-100)):st===2&&n>=110?'one '+en(n-100):st===3?(n===100?'a hundred':'a hundred and '+en(n-100)):n===100?'one hundred':'one hundred and '+en(n-100);
+const F1=['nolla','yksi','kaksi','kolme','neljä','viisi','kuusi','seitsemän','kahdeksan','yhdeksän','kymmenen'];
+const FC=['nolla','yks','kaks','kolme','neljä','viis','kuus','seittemän','kaheksan','yheksän','kymmenen'];
+const FT=['','','kaks','kol','nel','viis','kuus','seit','kaheksan','yheksän'];
+const fi=(n,c=0)=>{const O=c?FC:F1;if(n<=10)return O[n];if(n<20)return O[n-10]+(c?'toist':'toista');if(n<100)return (c?FT[n/10|0]+'kyt':F1[n/10|0]+'kymmentä')+(n%10?O[n%10]:'');return 'sata'+(n>100?(c===2?' ':'')+fi(n-100,c):'')};
+const FN=[null,'ykkönen','kakkonen','kolmonen','nelonen','vitonen','kutonen','seiska','kasi','ysi','kymppi'];
+const FA=[null,'ykkösen','kakkosen','kolmosen','nelosen','vitosen','kutosen','seiskan','kasin','ysin','kympin'];
+const bad=[163,166,169,172,173,175,176,178,179];
+
+const base={sums:true,x01:true,score:501,typed:false,parts:null,thrown:0};
+const sum=ds=>ds.reduce((a,d)=>a+d[0]*d[1],0);
+const res={};
+function t(cat,text,want,ctx=base){const r=I.understand([{text,p:1}],ctx),b=r[0];let ok=false;const got=b?JSON.stringify(b.action):'-';
+ if(b){const a=b.action;if(want.total!==undefined)ok=(a.do==='total'?a.total:a.do==='darts'?a.darts.reduce((s,d)=>s+d.val*d.mult,0):null)===want.total;
+ else if(want.darts)ok=a.do==='darts'&&JSON.stringify(a.darts.map(d=>[d.val,d.mult]))===JSON.stringify(want.darts);else ok=a.do===want.do;}
+ const sure=b&&b.p>=0.6&&b.heard>=0.4;const R=res[cat]=res[cat]||{n:0,ok:0,sure:0,wrong:0,bad:[]};R.n++;if(ok)R.ok++;if(ok&&sure)R.sure++;if(!ok&&sure)R.wrong++;if(!ok||!sure)R.bad.push(`${ok?'~':'X'}${sure?'!':''} ${text} → ${got} ${b?b.p.toFixed(2):''}`);}
+for(let n=0;n<=180;n++){if(bad.includes(n))continue;for(const s of [0,1,2,3])t('en total s'+s,en(n,s),{total:n});t('en digits',''+n,{total:n});t('en scored','I scored '+en(n)+'.',{total:n});
+ for(const c of [0,1,2])t('fi total c'+c,fi(n,c),{total:n});t('fi digits','Sain '+n+'.',{total:n});t('fi yht','yhteensä '+fi(n,1),{total:n});}
+const r=rng(7);
+const F=()=>{const v=1+Math.floor(r()*20);return [v,pick(r,[1,1,1,1,2,3,3])]};
+const enD=(d)=>d[0]===0?pick(r,['miss','a miss','missed']):d[0]===50?'bullseye':d[0]===25?pick(r,['outer bull','twenty five','single bull']):d[1]===1?pick(r,['','','single ','a '])+en(d[0]):pick(r,d[1]===3?['triple ','treble ']:['double '])+en(d[0]);
+const fiD=(d,k)=>d[0]===0?pick(r,['huti','ohi']):d[0]===50?pick(r,['bulli','napakymppi','bullseye']):d[0]===25?pick(r,['ulkobulli']):(d[1]===3?'tripla ':d[1]===2?'tupla ':'')+(d[0]<=10&&r()<.4?FN[d[0]]:fi(d[0],k));
+for(let i=0;i<1500;i++){const D=[F(),F(),F()];for(let k=0;k<3;k++){const x=r();if(x<.08)D[k]=[0,1];else if(x<.11)D[k]=[50,1];else if(x<.14)D[k]=[25,1];}
+ const w={total:sum(D)},j=(a,s,l)=>a.slice(0,-1).join(s)+l+a[a.length-1];
+ t('en darts ,',j(D.map(enD),', ',', '),w);t('en darts and',j(D.map(enD),', ',' and '),w);t('en darts then',j(D.map(enD),' then ',' and then '),w);t('en darts bare',j(D.map(enD),' ',' '),w);
+ const c=r()<.5?0:1;t('fi darts ,',j(D.map(d=>fiD(d,c)),', ',', '),w);t('fi darts ja',j(D.map(d=>fiD(d,c)),', ',' ja '),w);t('fi darts sit',j(D.map(d=>fiD(d,c)),' sit ',' ja sit '),w);t('fi darts bare',j(D.map(d=>fiD(d,c)),' ',' '),w);
+ const dg=(d)=>d[1]===1&&d[0]?''+d[0]:d[0]===0?'miss':d[0]===50?'bullseye':(d[1]===3?'triple ':'double ')+d[0];t('digits ,',D.map(dg).join(', '),w);t('digits bare',D.map(dg).join(' '),w);}
+let N=0,O=0,W=0,SU=0;for(const [c,R] of Object.entries(res)){N+=R.n;O+=R.ok;W+=R.wrong;SU+=R.sure;console.log(c.padEnd(15),`ok ${(100*R.ok/R.n).toFixed(1)}% sure ${(100*R.sure/R.n).toFixed(1)}% surely-wrong ${R.wrong}/${R.n}`);if(SHOW){R.bad.sort((a,b)=>a[0]<b[0]?-1:1);R.bad.slice(0,+SHOW).forEach(b=>console.log('     ',b));}}
+console.log('ALL',N,(100*O/N).toFixed(2),'sure',(100*SU/N).toFixed(2),'wrong',W);
+
+const B={sums:true,x01:true,score:501,typed:false,parts:null,thrown:0};
+const m=(o)=>({...B,...o}),clock=(t)=>m({sums:false,x01:false,target:t,clock:true}),cr=m({sums:false,x01:false,mode:'cricket'}),sh=(t)=>m({sums:false,x01:false,target:t,mode:'shanghai'});
+const L=[
+['one hundred and eighty!',180],['maximum',180],['maksimi',180],['max',180],['ton eighty',180],['ton plus forty',140],['a ton',100],['ton',100],
+['bed and breakfast',26],['breakfast',26],['the big fish',170],['checked out',40,m({score:40})],['game shot',40,m({score:40})],['I finished it',32,m({score:32})],['mä voitin',32,m({score:32})],['se oli siinä, tupla kuustoista ja peli',32,m({score:32})],['sain sen pois',50,m({score:50})],['peli poikki',36,m({score:36})],['checkout',36,m({score:36})],['kiinni meni',36,m({score:36})],
+['three treble twenties',180],['all three in the treble twenty',180],['kaikki tripla kakskyt',180],['all twenties',60],['kaikki kolme ykkösiin',3],['kaikki ykköseen',3],
+['kaks kertaa tripla ysitoist ja viis',119],['tuplakymppi, ykkönen ja nelonen',25],['ykkösen tuplaan, kakskyt ja huti',22],['kakskyt triplana, viis ja yks',66],['kakskympin tripla, vitonen, ykkönen',66],['seiskan tupla',14],['twenty treble',60],['sixteen doubled',32],
+['yks, kaks, kolme',6],['one two three',6],['eka kakskyt, toka ohi ja vika vitoseen',25],['eka ja toka ohi, vika kakskyt',20],['first two missed and the last one was a twenty',20],['ensimmäiset kaks ohi ja sitten tupla kasi',16],
+['tossa on kuuskyt pistettä',60],['laita sata',100],['put me down for sixty',60],['pistä kuuskytviis',65],['merkkaa neljäkytviis',45],['kirjaa kaheksankyt',80],['it was sixty, no, eighty',80],['kuuskyt, ei kun kaheksankyt',80],['satakuus',106],['sata ja kuus',106],['sadan kierros',100],
+['only a five',5],['pelkkä viis',5],['vitonen vaan',5],['nolla pistettä',0],['zero points',0],['kolme hutia',0],['three misses',0],['bounced out, twenty, five',25],['yks kimpos, sit kakskyt ja viis',25],['the first one bounced out then twenty and five',25],['dropped out, twenty and one',21],['yks tippu, kakskyt ja vitonen',25],
+['bust',-1],['meni yli',-1],['bustasin',-1],['I busted',-1],['yli',-1],['nyt meni yli',-1],
+['kolmonen, ykkönen ja tupla nelonen',12],['kolme, yks, tupla neljä',12],['kahdeksan, kaksikymmentä, kaksikymmentä',48],['kaksikymmentä, yksi ja kaksikymmentä',41],['kaksikymmentä yksi viisi',26],['twenty one five',26],['twenty, twenty, one',41],['twenty twenty one',41],
+['yhdeksäntoista, seitsemäntoista, kolme',39],['kakstoist, viis ja kakskyt',37],['neljätoista, yhdeksän ja kaksitoista',35],['viistoista, kaksi ja kymmenen',27],
+['undo','undo'],['kumoa','undo'],['scratch that','undo'],['väärin','undo'],['ei se noin mennyt',null],['next','next'],['seuraava','next'],['ok next','next'],['valmis','next'],
+['sixty next',60],['kuuskyt, seuraava',60],
+['forty left',101,m({score:141})],['jäi neljäkyt',101,m({score:141})],['i need forty',101,m({score:141})],['mulla on enää neljäkyt',101,m({score:141})],['leaves me thirty two',109,m({score:141})],
+['toinen oli tupla kuus',{2:[6,2]},m({thrown:3})],['the last was a twenty',{3:[20,1]},m({thrown:3})],['muuta eka kakskytviis',{1:[25,1]},m({thrown:3})],['the second dart should be a five',{2:[5,1]},m({thrown:3})],['tokan piti olla vitonen',{2:[5,1]},m({thrown:3})],
+['hit, miss, hit',[[7,1],[0,1],[8,1]],clock(7)],['osui, ohi, osui',[[7,1],[0,1],[8,1]],clock(7)],['two hits',[[7,1],[8,1]],clock(7)],['kaks osumaa',[[7,1],[8,1]],clock(7)],['all three hit',[[7,1],[8,1],[9,1]],clock(7)],['kaikki osui',[[7,1],[8,1],[9,1]],clock(7)],['kolme osumaa',[[7,1],[8,1],[9,1]],clock(7)],['got one',[[7,1]],clock(7)],['yks osuma',[[7,1]],clock(7)],['hit',[[7,1]],clock(7)],['osui',[[7,1]],clock(7)],['missed all',[[0,1],[0,1],[0,1]],clock(7)],['two hits',[[20,1],[25,1]],clock(20)],['seiska, kasi ja ysi',[[7,1],[8,1],[9,1]],clock(7)],['one missed, two hits',[[0,1],[7,1],[8,1]],clock(7)],
+['ei osunut yhtään',[[0,1],[0,1],[0,1]],clock(7)],['first missed, then a hit',[[0,1],[7,1]],clock(7)],['eka ohi, toka osui',[[0,1],[7,1]],clock(7)],
+['single, double, triple',[[4,1],[4,2],[4,3]],sh(4)],['tripla, ohi, sinkku',[[4,3],[0,1],[4,1]],sh(4)],['a double and a miss',[[4,2],[0,1]],sh(4)],['two singles',[[4,1],[4,1]],sh(4)],['two hits and a double',[[4,1],[4,1],[4,2]],sh(4)],['triple four',[[4,3]],sh(4)],['kaks sinkkua ja tupla',[[4,1],[4,1],[4,2]],sh(4)],['shanghai',[[4,1],[4,2],[4,3]],sh(4)],
+['triple twenty, miss, nineteen',[[20,3],[0,1],[19,1]],cr],['kaks bullia',[[50,1],[50,1]],cr],['kolme seiskatoista',[[17,1],[17,1],[17,1]],cr],['three seventeens',[[17,1],[17,1],[17,1]],cr],['two bulls and a twenty',[[50,1],[50,1],[20,1]],cr],['fifteen, sixteen, bull',[[15,1],[16,1],[50,1]],cr],['green bull',[[25,1]],cr],['red bull',[[50,1]],cr],['vihreä',[[25,1]],cr],
+['good evening everyone',null],['kenen vuoro',null],['whose turn is it',null],['hyvin heitetty',null],['where did my beer go',null],['mitä sä teet',null],['I think we should go home',null],['can you pass me the chalk please',null],['mennään kohta kotiin',null],['mikä sun pisteet on',null],['odota hetki',null],['is that a new shirt',null]];
+let good=0;
+for(const [text,want,c] of L){const x=I.understand([{text,p:1}],c||B),b=x[0],sure=b&&b.p>=.6&&b.heard>=.4,a=b&&b.action;let g=false;
+ if(want===null)g=!sure;else if(!a)g=false;else if(typeof want==='number')g=a.do==='total'?a.total===want:(a.do==='darts'&&a.darts.reduce((s,d)=>s+d.val*d.mult,0)===want);
+ else if(typeof want==='string')g=a.do===want;else if(Array.isArray(want))g=a.do==='darts'&&JSON.stringify(a.darts.map(d=>[d.val,d.mult]))===JSON.stringify(want);
+ else g=a.do==='set'&&JSON.stringify(Object.fromEntries(Object.entries(a.darts).map(([k,d])=>[k,[d.val,d.mult]])))===JSON.stringify(want);
+ if(g&&want!==null&&!sure)g='~';if(g===true)good++;else console.log(g||'X',sure?'!':' ',text,'| want',JSON.stringify(want),'| got',a?JSON.stringify(a.darts||a.total||a.do)+' '+b.p.toFixed(2):'-');}
+console.log('Talk', good, '/', L.length);
+process.exitCode = good === L.length && O / N > 0.99 && W < 45 ? 0 : 1;

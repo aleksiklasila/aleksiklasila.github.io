@@ -154,7 +154,7 @@ const Voice = (() => {
             } finally { busy = false; }
         };
         // A whole round has been said: no need to wait for more.
-        const enough = () => !!last && last.length > 0 && asked.to >= meter.to && SpeechIntent.count(last[0].text) >= 3;
+        const enough = () => !!last && last.length > 0 && asked.to >= meter.to && SpeechIntent.whole(last[0].text, situation());
         async function finish() {
             if(over || session !== me) return;
             over = true;
@@ -249,10 +249,19 @@ const Voice = (() => {
         return a.do === 'undo' ? '↶' : '➜';
     }
 
+    // What the words can mean just now.
+    function situation() {
+        const typed = hasTotal(), p = players[currentPlayerIndex], thrown = dartState.filter(isThrown), clock = gameMode === 'clock';
+        return {
+            sums: totalsFit(), x01: gameMode === 'x01', score: p.score, typed, thrown: typed ? 0 : thrown.length,
+            parts: typed ? (parts && parts.total === dartState[0].total && parts.step === now() ? parts.darts : null) : thrown,
+            clock, target: clock ? p.score : gameMode === 'shanghai' ? p.history.length : 0, live: clock ? calculateScore(p.score, p).nextTarget : 0
+        };
+    }
+
     function heard(texts) {
         if(!canThrow() || step !== now()) { close(); return; }
-        const typed = hasTotal(), p = players[currentPlayerIndex];
-        const ctx = { sums: totalsFit(), x01: gameMode === 'x01', score: p.score, typed, parts: typed ? (parts && parts.total === dartState[0].total && parts.step === now() ? parts.darts : null) : dartState.filter(isThrown), thrown: typed ? 0 : dartState.filter(isThrown).length };
+        const ctx = situation(), typed = ctx.typed;
         const all = SpeechIntent.understand(texts, ctx);
         before = JSON.stringify(dartState);
         const quote = texts.length && texts[0].text ? `“${texts[0].text}”` : '';

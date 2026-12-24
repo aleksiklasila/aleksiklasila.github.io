@@ -6,6 +6,7 @@
 //   { do: 'add', darts }            the next darts of a round that has been started
 //   { do: 'set', darts: {1: dart} } corrects single darts, by their place
 //   { do: 'undo' } and { do: 'next' }; 'total', 'darts', 'add' and 'set' can also have next: true
+// Where everybody throws at the same number (clock, shanghai), "hit, miss, hit" and "a double" are enough.
 const SpeechIntent = (() => {
     const BUST = -1;
     const IMPOSSIBLE = [163, 166, 169, 172, 173, 175, 176, 178, 179];
@@ -19,7 +20,7 @@ const SpeechIntent = (() => {
         eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
         twenty: 20, thirty: 30, forty: 40, fourty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100, ton: 100
     };
-    const EN_MANY = { ones: 1, twos: 2, threes: 3, fours: 4, fives: 5, sixes: 6, sevens: 7, eights: 8, nines: 9, tens: 10 };
+    const EN_MANY = { ones: 1, twos: 2, threes: 3, fours: 4, fives: 5, sixes: 6, sevens: 7, eights: 8, nines: 9, tens: 10, tons: 100 };
     Object.keys(EN).forEach(w => { if(EN[w] >= 11 && EN[w] < 100) EN_MANY[w.replace(/y$/, 'ie') + 's'] = EN[w]; });
     const HOMOPHONES = { won: 1, to: 2, too: 2, tree: 3, free: 3, for: 4, fore: 4, sex: 6, ate: 8 };
     const FI = {
@@ -27,14 +28,14 @@ const SpeechIntent = (() => {
         neljä: 4, neljän: 4, neljää: 4, nelj: 4, nel: 4, viisi: 5, viis: 5, vies: 5, vis: 5, vi: 5, viiden: 5, viittä: 5, kuusi: 6, kuus: 6, koos: 6, kous: 6, kuuden: 6, kuutta: 6,
         seitsemän: 7, seittemän: 7, seitsemää: 7, seitsemä: 7, seittemä: 7, seit: 7, kahdeksan: 8, kaheksan: 8, kaheksa: 8, kaheks: 8, kahdeksaa: 8,
         yhdeksän: 9, yheksän: 9, yheksä: 9, yheks: 9, yhdeksää: 9,
-        seiska: 7, kasi: 8, ysi: 9
+        seiska: 7, kasi: 8, ysi: 9, ykkös: 1, kakkos: 2, kolmos: 3, nelos: 4, vitos: 5, kutos: 6
     };
     const U = Object.keys(FI).sort((a, b) => b.length - a.length).join('|');
-    const TEN = 'kymmentä|kymmenen|kymment|kymmen|kymme|kymppiin|kymppinen|kymppistä|kymppisen|kymppiä|kymppi|kympin|kympiä|kympia|kympit|kympi|kymp|kym|kytä|kytt|kyt|kyd|kut|kud|kit|ki|ky|k';
+    const TEN = 'kymmentä|kymmenen|kymment|kymmen|kymme|kymppiin|kymppinen|kymppistä|kympistä|ymppistä|ymppiä|ymppi|kymppisen|kymppiä|kymppi|kympin|kympiä|kympia|kympit|kympi|kymp|kym|kytä|kytt|kyt|kyd|kut|kud|kit|ki|ky|k';
     const FI_NUMBER = new RegExp(`^(sata)?(?:(${U})(${TEN}))?(?:(${U})(toista|toist|toiste|tasta|tosta)?|(kymmenen|kymppi|kymppiin|kymppiä|kympin|kympit|kymmenes))?$`);
     const FI_RUN = new RegExp(`^(${U})(${U})$`); // "kaheksanviis"
-    const NOUNS = [[/^y+kk?ö/, 1], [/^kakko/, 2], [/^kolmo/, 3], [/^nelo/, 4], [/^vii?to/, 5], [/^kuu?to/, 6], [/^seisk/, 7], [/^kasi/, 8], [/^ysi/, 9]];
-    const NOUN_END = /^(y+kk?ö|kakko|kolmo|nelo|vii?to|kuu?to)(ne|nen|neen|neja|seen|sen|sta|stä|set|sia|siä|sel|sella|sellä|ni|s|n|si)?$|^(seiska|kasi|ysi)(n|an|in|a|ä|t|oja|eja|iä|ia|lla|llä|ni)?$/;
+    const NOUNS = [[/^y+k(k?ö|s[iy])/, 1], [/^kakko/, 2], [/^kolmo/, 3], [/^nelo/, 4], [/^vii?to/, 5], [/^kuu?to/, 6], [/^seisk/, 7], [/^kasi/, 8], [/^ysi/, 9]];
+    const NOUN_END = /^(y+k(?:k?ö|s[iy](?=nen|sen|stä))|kakko|kolmo|nelo|vii?to|kuu?to)(ne|nen|neen|neja|seen|sen|sta|stä|set|sia|siä|sel|sella|sellä|ni|s|n|si)?$|^(seiska|kasi|ysi)(n|an|in|a|ä|t|oja|eja|iä|ia|lla|llä|ni)?$/;
 
     function numberWord(w) {
         if(w in EN) return { n: EN[w], en: true };
@@ -44,28 +45,31 @@ const SpeechIntent = (() => {
         if(/^(satanen|satasen|satku|satkun|sada|sadan|sataa)$/.test(w)) return { n: 100 };
         const m = w.match(FI_NUMBER), run = w.match(FI_RUN);
         if(!m && run && FI[run[1]] > 3) return { n: FI[run[1]] * 10 + FI[run[2]] };
+        if(m && /^(ykkö|kakko|kolmo|nelo|vito|kuto)s$/.test(m[4] || m[2]) && !m[5]) return null; // only in "vitostoista"
         if(!m || (m[3] === 'k' && !m[4] && !/^(nel|kol|seit)$/.test(m[2]))) return null;
         // Nobody says "nel" for four: the end of "nelkyt" was lost.
         if(m[4] && !m[2] && !m[5] && /^(nel|kol|seit)$/.test(m[4])) return { n: (m[1] ? 100 : 0) + FI[m[4]] * 10, clipped: true };
         const n = (m[1] ? 100 : 0) + (m[2] ? FI[m[2]] * 10 : 0) + (m[4] ? FI[m[4]] + (m[5] ? 10 : 0) : 0) + (m[6] ? 10 : 0);
-        return { n, noun: /kymp/.test(w), many: /kymp.*[aä]$/.test(w), once: /kympp?i$/.test(w) };
+        if(m[2] && m[3] === 'kymmenen' && !m[1] && !m[4]) return { n, apart: [FI[m[2]], 10] }; // "viisikymmenen": five and ten
+        return { n, noun: /ymp/.test(w), many: /ymp.*[aä]$|(aa|ää|ta|tä|kös|kos|mos|los|tos|seiska|kasi)toista$/.test(w), once: /kympp?i$/.test(w) };
     }
 
     // --- OTHER WORDS THAT MATTER ---
     const KEYS = [
-        ['triple', /^(tripl\w*|trebl\w*|tribl\w*|kolminkertai\w*)$/], ['double', /^(doubl\w*|dubl\w*|tupl\w*|topl\w*|tubl\w*|tukl\w*|dupl\w*|kaksinkertai\w*)$/],
-        ['bull', /^(bull\w*|pulli\w*|napa|napaan|napakymp\w*|inner)$/], ['outer', /^(outer\w*|ulko\w*|ulom\w*|vihre\w*|half)$/],
-        ['single', /^(singl\w*|sinkku\w*|yksinkertai\w*)$/], ['top', /^tops?$/],
-        ['miss', /^(miss|missed|misses|missing|missasin|missas|missi|s?oh+i+|ohja|ohitse|huti\w*|hudit|hudin|hutei\w*|hutia|wide|outside|seinään|seinä\w*|lattia\w*)$/],
-        ['zero', /^(nothing|none|nada|zilch)$/], ['bust', /^(bust|busts|busted|pusted|bustas\w*|bustaa|bustattu)$/],
+        ['triple', /^(tripl\S*|trebl\S*|tribbl\S*|tribl\S*|trouble|travel|kolminkertai\S*)$/], ['double', /^(doubl\S*|dubl\S*|tupl\S*|topl\S*|tubl\S*|tukl\S*|dupl\S*|tu[ptkb]{1,2}l\S*|tulla|kaksinkertai\S*)$/],
+        ['bull', /^(bull\S*|pulli\S*|puull?i\S*|napa|napaan|napakymp\S*|inner)$/], ['outer', /^(outer\S*|ulko\S*|ulom\S*|vihre\S*|green|half)$/],
+        ['single', /^(singl\S*|sink\S*|yksinkertai\S*)$/], ['top', /^tops?$/],
+        ['miss', /^(miss|missed|misses|missing|missasin|missas|missi|s?oh+i+|ohja|ohitse|huti\S*|hudit|hudin|hutei\S*|hutia|wide|outside|seinään|seinä\S*|lattia\S*|bounced?|bouncer|kimpo\S*|tipp?u|tippui|putos\S*|dropped|fell)$/],
+        ['zero', /^(nothing|none|nada|zilch)$/], ['bust', /^(bust|busts|busted|pusted|bustas\S*|bustaa|bustattu)$/],
         ['plus', /^(plus|plussa|and|ja|sekä|\+)$/], ['then', /^(then|sitten|sit|also|vielä|lisäksi)$/], ['again', /^(twice|kahesti|kahdesti|thrice|kolmesti)$/], ['times', /^(times|x|×|\*|kertaa|kerran)$/],
         ['total', /^(total|totals|equals|makes|totally|altogether|yhteensä|yhteen|summa|eli|=)$/],
-        ['wait', /^(eikun|eiku|eikä|wait|sorry|actually|anteeksi|korjaan|korjaus|tarkoitan|meinaan|siis|[ao]ho\w*|ohsa|hups\w*|oops|whoops|olikin)$/],
-        ['left', /^(remaining|remains|left|jäljellä|jäljelle|jäi|jää|jäis|jäisi)$/], ['tool', /^(darts?|arrows?|throws?|tikka\w*|tikal\w*|heittoa|heitolla|heittoo|nuol\w*)$/],
-        ['first', /^(first|eka|ekaks|ekaksi|ekan|ekalla|ensin|ensimmäi\w*)$/], ['second', /^(second|toka|tokan|tokalla|toinen|toisella|toisen)$/],
+        ['wait', /^(eikun|eiku|eikä|wait|sorry|actually|anteeksi|korjaan|korjaus|tarkoitan|meinaan|siis|[ao]ho\S*|ohsa|hups\S*|oops|whoops|olikin)$/],
+        ['left', /^(remaining|remains|left|need|needs|leaves|leaving|enää|jäljellä|jäljelle|jäi|jää|jäis|jäisi)$/], ['tool', /^(darts?|arrows?|throws?|tikka\S*|tikal\S*|heittoa|heitolla|heittoo|nuol\S*)$/],
+        ['first', /^(first|eka|ekaks|ekaksi|ekan|ekalla|ensin|ensimmäi\S*)$/], ['second', /^(second|toka|tokan|tokalla|toinen|toisella|toisen)$/],
         ['third', /^(third|kolmas|kolmannen|kolmannella)$/], ['last', /^(last|final|viimeinen|viimeisen|viimeisellä|viimonen|vika|vikan)$/],
-        ['undo', /^(undo|peru|perus+e|perusin|peruuta\w*|peruta|perutaan|kumoa|poista|delete|remove|cancel|clear|erase|pyyhi)$/],
-        ['next', /^(next|seuraava|seuraavan|seuraavalle|seuraavaks|seuraavaksi|valmis|confirm|vahvista|hyväksy|submit)$/]
+        ['undo', /^(undo|scratch|wrong|väärin|peru|perus+e|perusin|peruuta\S*|peruta|perutaan|kumoa|poista|delete|remove|cancel|clear|erase|pyyhi)$/],
+        ['next', /^(next|seuraava|seuraavan|seuraavalle|seuraavaks|seuraavaksi|valmis|confirm|vahvista|hyväksy|submit)$/],
+        ['all', /^(all|every|kaikki|kaikilla|jokainen)$/], ['won', /^(checkout|voitin|voitto|voitettu)$/], ['hit', /^(hits?|osu\S*)$/], ['shanghai', /^(shanghai|sanghai)$/]
     ];
 
     // Words the network wrote slightly wrong: one letter off, two in long ones.
@@ -102,6 +106,11 @@ const SpeechIntent = (() => {
 
     // --- TEXT TO TOKENS ---
     const PHRASES = [
+        [/\b(maximum|maksimi|max)\b/g, ' 180 '], [/\b(bed and |champagne )?breakfast\b/g, ' 26 '], [/\bbig fish\b/g, ' 170 '], [/\bmad ?house\b/g, ' double one '],
+        [/\b(check(ed)?( it| that)? ?out|game,? shot|(i|we|mä|me)( just)? (won|voitin|voitettiin|finished)|peli,? (poikki|ohi|kiinni|loppu|päättyi)|pelin (poikki|kiinni)|(meni )?kiinni meni|meni kiinni|se oli siinä|sain (sen|sit) (pois|poikki|kiinni))(?=[\s.,!?])/g, ' checkout '],
+        [/^\W*(nyt |se )?yli\W*$/, ' bust '], [/\b(ei osunu\S*|en osunu\S*) (yhtään|yksikään|mikään)/g, ' miss all '], [/\ball together\b/g, ' altogether '],
+        [/\b(thir|four|fif|six|seven|eight?|nine) (teens?|teams?)\b/g, '$1teen'], [/\beightteen\b/g, 'eighteen'],
+        [/ulkopuolel\S*/g, ' ohi '], [/ulkom?[ -]?[bph](u|uo|uu)l+i?n?(?=[\s.,!?])/g, ' ulkobulli '],
         [/\bega\b/g, 'eka'], [/\b(toga|tooka)\b/g, 'toka'], [/\b(eka|toka)(?=(heitto|tikka))/g, '$1 '],
         [/(yksi|yks|kaksi|kaks|kolme|neljä|viisi|viis|kuusi|kuus|seitsemän|seittemän|kahdeksan|kaheksan|yhdeksän|yheksän) to(i|is|ist)?(?=[\s.,])/g, '$1toista'],
         [/\ba buck\b/g, 'one hundred'], [/\b(off|missed) the (board|island|target)\b/g, 'missed'],
@@ -121,15 +130,16 @@ const SpeechIntent = (() => {
         [/\bboth\b|\bmolemmat\b/g, 'two'], [/\b(first|last|other|ekat|viimeiset|muut|toiset) (two|2|kaksi|kaks)\b/g, ' pair ']
     ];
 
-    function tokens(text) {
+    function tokens(text, ctx = {}) {
         let s = ` ${text.toLowerCase().normalize('NFC').replace(/[’`]/g, "'").replace(/ü/g, 'y').replace(/[õ]/g, 'ö')} `;
         s = s.replace(/(\d)(k|km\w*|kym\w*|ky\w*)(?=[\s.,!?]|$)/g, (m, d) => `${d}0many `) // "2k", "22 km": spoken tens
             .replace(/(\d)k?köstä/g, '$1 ykköstä').replace(/(\d)k(ymppi\S*)/g, '$10many ')
             .replace(/2-?(?=(vito|kolmo|nelo|kuto|ykkö|kakko|seisk|ysi|kasi))/g, '20 ')
             .replace(/(\d)(k)yks\w*/g, '$10 yksi')
             .replace(/\b1st\b/g, 'first').replace(/\b2nd\b/g, 'second').replace(/\b3rd\b/g, 'third').replace(/(\d)th\b/g, '$1');
+        if(ctx.target) s = s.replace(/\b(one|yks|yksi|1) (hit|osu\w*)/g, ' hit ');
         PHRASES.forEach(([re, to]) => { s = s.replace(re, to); });
-        s = s.replace(/(\d)'?s\b/g, '$1many ').replace(/(tripla|tupla|topla|triple|double|treble)(?=[a-zäö0-9]{2,})/g, '$1 ').replace(/\b([td])(\d{1,2})\b/g, (m, r, n) => `${r === 't' ? 'triple' : 'double'} ${n}`)
+        s = s.replace(/(\d)'?s\b/g, '$1many ').replace(/(tripp?la|tu[ptk]{1,2}la|topla|triple|double|treble)(?=[a-zäö0-9]{2,})/g, '$1 ').replace(/\b([td])(\d{1,2})\b/g, (m, r, n) => `${r === 't' ? 'triple' : 'double'} ${n}`)
             .replace(/([a-zäö])(\d)/g, '$1 $2').replace(/(\d)(?!many)([a-zäö])/g, '$1 $2');
         const words = s.match(/\d+(?:many)?|[a-zåäö']+|[×*=+,;.]/g) || [];
         const out = [];
@@ -139,10 +149,13 @@ const SpeechIntent = (() => {
             if(/^\d/.test(w)) { const d = w.replace('many', ''); out.push({ k: 'num', n: Number(d), digits: d, many: /many/.test(w) }); return; }
             if(w === 'pair') { out.push({ k: 'pair' }); return; }
             const key = KEYS.find(([, re]) => re.test(w));
-            if(key) { out.push({ k: key[0] === 'top' ? 'num' : key[0], n: 20, w }); return; }
+            if(key && !(['hit', 'shanghai'].includes(key[0]) && !ctx.target)) {
+                out.push({ k: key[0] === 'top' ? 'num' : key[0], n: 20, w, many: key[0] === 'bull' && /^(bulls|bullseyes|[bp]ullia|napakymppiä)$/.test(w) });
+                return;
+            }
             const num = numberWord(w);
             if(num) { out.push({ k: 'num', ...num, w }); return; }
-            const near = nearest(w);
+            const near = key ? null : nearest(w);
             if(near) {
                 doubt += 0.4;
                 const k = KEYS.find(([, re]) => re.test(near));
@@ -150,6 +163,7 @@ const SpeechIntent = (() => {
                 return;
             }
             unknown++;
+            if(w.length === 1 && at >= words.length - 2 && /[b-hj-z]/.test(w)) doubt += 1; // a word that was cut off: "forty f"
             if(out.length) out[out.length - 1].gap = true; // other words in between
             if(w in HOMOPHONES) out.push({ k: 'maybe', n: HOMOPHONES[w], w });
         });
@@ -162,7 +176,46 @@ const SpeechIntent = (() => {
             if(list[i].k === 'num' && (list[i].n === 2 || list[i].n === 3) && list[i + 1].k === 'times' && list[i - 1].k === 'num'
                 && !(after && ['num', 'triple', 'double', 'bull', 'single'].includes(after.k))) list.splice(i, 2, { k: 'again', w: list[i].n === 3 ? 'thrice' : 'twice' });
         }
-        return { list, unknown, doubt };
+        return { list: settle(list, ctx), unknown, doubt };
+    }
+
+    // Brings what was said in another order, or for several darts at once, to the plain form: a ring, then its number.
+    function settle(list, ctx) {
+        const ring = (t) => !!t && (t.k === 'triple' || t.k === 'double'), field = (t) => !!t && (t.k === 'num' || t.k === 'bull');
+        const same = (n, ...part) => Array(n).fill(0).flatMap(() => part.map((t, i) => ({ ...t, many: false, gap: false, pause: i === part.length - 1 })));
+        list = list.slice();
+        // "kakskyt triplana", "seiskan tupla", "twenty treble"
+        for(let i = 1; i < list.length; i++) {
+            const a = list[i - 1], b = list[i], c = list[i + 1];
+            if(!ring(b) || a.k !== 'num' || a.n < 1 || a.n > 20 || a.pause || ring(list[i - 2])
+                || (a.n > 1 && a.n < 4 && field(c) && c.many)) continue; // "kaks tripla kakskymppiä"
+            if(/^(tripl|tupl)(ana|aan|assa|alla|aks|aksi)$|^(doubled|trebled|tripled)$/.test(b.w) || ((!c || b.pause || !field(c)) && !(ctx.target && a.n <= 3 && !a.noun)))
+                list.splice(i - 1, 2, { ...b, pause: false, gap: false }, { ...a, many: false, pause: b.pause, gap: b.gap });
+        }
+        // "all in the triple twenty", "kaikki ykköseen", "missed them all"
+        for(let i = 0; i < list.length; i++) {
+            if(list[i].k !== 'all') continue;
+            const from = i + (list[i + 1] && list[i + 1].k === 'num' && list[i + 1].n === 3 && !list[i + 1].noun ? 2 : 1), x = list[from], y = list[from + 1], end = from >= list.length;
+            const before = end && field(list[i - 1]) && ring(list[i - 2]) ? list.slice(i - 2, i) : end && i && (list[i - 1].k === 'miss' || list[i - 1].k === 'bull') ? [list[i - 1]] : null;
+            if(before) list.splice(i - before.length, list.length, ...same(3, ...before));
+            else if(ring(x) && field(y) && y.n <= 20) list.splice(i, from + 2 - i, ...same(3, x, y));
+            else if(x && (x.k === 'miss' || x.k === 'bull' || (ctx.target && (x.k === 'hit' || x.k === 'single' || ring(x))) || (x.k === 'num' && x.n <= 20 && (x.many || x.noun || x.w)))) list.splice(i, from + 1 - i, ...same(3, x));
+            else list.splice(i--, 1);
+        }
+        if(!ctx.target) return list;
+        // Hits and rings without a number belong to the number everybody throws at.
+        const out = [], scored = list.filter(t => field(t) || ring(t) || ['miss', 'hit', 'single', 'shanghai', 'zero'].includes(t.k));
+        const mark = (t) => ({ k: 'mark', mult: t.k === 'triple' ? 3 : t.k === 'double' ? 2 : 1, w: t.w });
+        for(let i = 0; i < list.length; i++) {
+            const a = list[i], b = list[i + 1], c = list[i + 2], bare = (t, u) => t && (t.k === 'hit' || t.k === 'single' || ring(t)) && (!field(u) || t.pause);
+            if(a.k === 'shanghai') out.push(...[1, 2, 3].map(mult => ({ k: 'mark', mult })));
+            else if(a.k === 'hit' && !a.pause && b && (field(b) || ring(b) || b.k === 'single')) continue; // "hit the double"
+            else if(a.k === 'num' && a.n >= 1 && a.n <= 3 && !a.noun && !a.pause && bare(b, c)) { out.push(...same(a.n, mark(b))); i++; }
+            else if(a.k === 'num' && a.n >= 1 && a.n <= 3 && !a.noun && a.n !== ctx.target && scored.length === 1) out.push(...same(a.n, mark({ k: 'hit' })));
+            else if(bare(a, b)) out.push({ ...mark(a), pause: true });
+            else out.push(a);
+        }
+        return out;
     }
 
     // --- TOKENS TO DARTS ---
@@ -184,9 +237,12 @@ const SpeechIntent = (() => {
 
     // The ways to understand one number: lists of values, each with a cost (how far-fetched it is).
     function ways(t) {
-        const out = [{ v: [t.n], cost: t.n <= 180 ? 0 : 9 }];
+        const out = [{ v: [t.n], cost: t.n <= 180 ? 0 : 9 }]
+        if(t.apart) { out[0].cost = 0.5; out.push({ v: t.apart, cost: 0 }); }
         const two = tensAndOnes(t.n);
         if(two) out.push({ v: two, cost: 0.4 });
+        const hundred = (t.digits || '').match(/^100?([1-9]\d)$/); // "sata neljäkymmentä" written as "1040"
+        if(hundred && !isField(Number(hundred[1]))) out.push({ v: [100 + Number(hundred[1])], cost: 0 });
         if(t.digits && t.digits.length > 1) {
             cuts(t.digits).filter(c => c.length > 1).forEach(c => {
                 out.push({ v: c, cost: 0.8 + 0.5 * c.length });
@@ -228,11 +284,12 @@ const SpeechIntent = (() => {
                             else if(first >= 1 && first <= 20) { go([{ val: first, mult }, ...rest.map(plain)], 2, w.cost, true); any = true; }
                         });
                         if(!any) go([], 1, 1.5);
-                    } else go([], 1, 0.5);
+                    } else go([], 1, 1); // a ring and nothing after it: the number was not heard
                     continue;
                 }
-                if((a.k === 'outer' || a.k === 'single') && b && b.k === 'bull') { go([plain(25)], 2, 0, true); continue; }
-                if(a.k === 'outer' && /ulko[bp]ul/.test(a.w)) { go([plain(25)], 1, 0, true); continue; }
+                if(a.k === 'mark') { go([{ val: AIM, mult: a.mult }], 1); continue; }
+                if((a.k === 'outer' || a.k === 'single') && b && b.k === 'bull' && !(a.pause && /ulko[bp]ul/.test(a.w))) { go([plain(25)], 2, 0, true); continue; }
+                if(a.k === 'outer' && (/ulko[bp]ul/.test(a.w) || (list.length === 1 && /^(vihre|ulom)/.test(a.w)))) { go([plain(25)], 1, 0, true); continue; }
                 if(a.k === 'single') { go([], 1, 0, true); continue; }
                 if(a.k === 'bull') { if(a.w !== 'inner') go([plain(50)], 1, 0, true); else go([], 1); continue; }
                 if(a.k === 'miss') {
@@ -251,7 +308,7 @@ const SpeechIntent = (() => {
 
                 if(b && b.k === 'tool' && a.n <= 3) { go([], 2); continue; } // "with three darts"
                 if(a.n >= 1 && a.n <= 3 && !a.digits?.[1]) {
-                    if(b && b.k === 'miss' && near) { go(Array(a.n).fill(plain(0)), 2); go([plain(a.n), plain(0)], 2, 0.9); continue; }
+                    if(b && b.k === 'miss' && near) { go(Array(a.n).fill(plain(0)), 2); go([plain(a.n), plain(0)], 2, r.at && list[r.at - 1].k === 'miss' ? 0.1 : 0.9); continue; }
                     if(a.n > 1) { // "two twenties", "kaks tripla kakskymppiä", "3 times 20"
                         const times = b && b.k === 'times' ? 1 : 0, x = list[r.at + 1 + times], y = list[r.at + 2 + times];
                         const ring = x && (x.k === 'triple' || x.k === 'double') ? 1 : 0, what = ring ? y : x;
@@ -289,7 +346,7 @@ const SpeechIntent = (() => {
                 }
                 // "twenty six" is one number, but may be two darts as well
                 if(n >= 20 && n < 100 && n % 10 === 0 && !a.many && b && b.k === 'num' && b.n > 0 && b.n < 10 && !b.many && (near || a.clipped)) {
-                    const counts = c && (b.n === 2 || b.n === 3) && ((c.k === 'num' && c.many) || c.k === 'triple' || c.k === 'double' || c.k === 'times');
+                    const counts = c && (b.n === 2 || b.n === 3) && ((c.k === 'num' && c.many) || c.k === 'triple' || c.k === 'double' || c.k === 'times' || (c.k === 'miss' && r.darts.length + b.n < 3));
                     if(!counts) go([plain(n + b.n)], 2, b.noun ? 0.4 : 0);
                     go([plain(n)], 1, counts || b.noun ? 0 : 0.4);
                     continue;
@@ -297,6 +354,7 @@ const SpeechIntent = (() => {
                 // "kakskyt [ja] kaks ykköstä" written as "22 ykköstä"
                 const two = tensAndOnes(n);
                 if(two && (two[1] === 2 || two[1] === 3) && b && b.k === 'num' && b.many) { go([plain(two[0]), ...Array(two[1]).fill(plain(b.n))], 2); continue; }
+                if(two && (two[1] === 2 || two[1] === 3) && r.darts.length + two[1] < 3 && b && b.k === 'miss' && near) { go([plain(two[0]), ...Array(two[1]).fill(plain(0))], 2); go([plain(n)], 1, 0.4); continue; }
                 // "kaheksankyt viis" can lose its middle: "kahdeksan viis"
                 if(!a.digits && !a.en && !a.noun && n >= 4 && n <= 9 && near && b && b.k === 'num' && !b.en && !b.noun && !b.digits && b.n > 0 && b.n < 10) {
                     const three = list.filter(t => t.k === 'num').length === 3; // then it is just dart by dart
@@ -321,16 +379,31 @@ const SpeechIntent = (() => {
 
     // --- DARTS TO ACTIONS ---
     const PLACES = { first: 1, second: 2, third: 3, last: 3 };
-    const legal = (d) => isField(d.val) && (d.mult === 1 || (d.val >= 1 && d.val <= 20));
+    const AIM = -5; // the number everybody throws at, not known here yet
+    const legal = (d) => (d.val === AIM || isField(d.val)) && (d.mult === 1 || d.val === AIM || (d.val >= 1 && d.val <= 20));
     const sum = (darts) => darts.reduce((a, d) => a + d.val * d.mult, 0);
 
-    // ctx: sums = the round can be one number, x01, score = points left before the round, thrown = darts in so far (0 for a typed total)
+    // Gives the darts at the common number their value. In clock every hit moves on to the next number.
+    function aim(action, ctx) {
+        let target = action.do === 'add' && ctx.live ? ctx.live : ctx.target;
+        const value = () => target === 21 ? 25 : target > 21 ? 0 : target;
+        const one = (d) => {
+            const dart = d.val === AIM ? { val: value(), mult: ctx.clock || value() === 25 || !value() ? 1 : d.mult } : d;
+            if(ctx.clock && action.do !== 'set' && dart.val && (dart.val === value() || (target === 21 && dart.val === 50))) target++;
+            return dart;
+        };
+        return Array.isArray(action.darts) ? action.darts.map(one) : Object.fromEntries(Object.entries(action.darts).map(([n, d]) => [n, one(d)]));
+    }
+
+    // ctx: sums = the round can be one number, x01, score = points left before the round, thrown = darts in so far (0 for a typed total),
+    // target = the number everybody throws at, clock = a hit moves it on (21 = the bull), live = the target after the darts that are in
     function read(text, ctx) {
-        let { list, unknown, doubt } = tokens(text);
+        let { list, unknown, doubt } = tokens(text, ctx);
         const has = (k) => list.some(t => t.k === k), out = [];
+        out.glued = list.filter(t => t.k === 'num' && t.n > 180).length; // certainly several numbers, so cutting them is not far-fetched
         let base = doubt + Math.min(0.6, unknown * 0.04);
-        const say = (action, cost, parts) => out.push({ action, cost: base + cost, parts });
-        const scored = (t) => ['num', 'miss', 'bull', 'zero', 'bust'].includes(t.k) || (t.k === 'outer' && /ulko[bp]ul/.test(t.w));
+        const say = (action, cost, parts) => out.push({ action: action.darts && ctx.target ? { ...action, darts: aim(action, ctx) } : action, cost: base + cost, parts });
+        const scored = (t) => ['num', 'miss', 'bull', 'zero', 'bust', 'mark'].includes(t.k) || (t.k === 'outer' && (/ulko[bp]ul/.test(t.w) || (list.length === 1 && /^(vihre|ulom)/.test(t.w))));
 
         // Changes darts of the round that is in. A round given as a sum gets a new sum when its parts are known.
         const change = (darts, cost, more = {}) => {
@@ -366,12 +439,13 @@ const SpeechIntent = (() => {
         const lastScored = list.map(scored).lastIndexOf(true), next = list.slice(lastScored + 1).some(t => t.k === 'next');
         const go = next ? { next: true } : {};
         if(lastScored === -1) {
-            if(has('undo')) say({ do: 'undo' }, 0);
+            if(ctx.x01 && has('won')) { if(ctx.score >= 2 && ctx.score <= 170) say({ do: 'total', total: ctx.score }, 0); }
+            else if(has('undo')) say({ do: 'undo' }, 0);
             else if(next) say({ do: 'next' }, 0);
             return out;
         }
         if(ctx.x01 && has('bust')) { say({ do: 'total', total: BUST, ...go }, 0); return out; }
-        list = list.filter(t => t.k !== 'bust' && t.k !== 'undo' && t.k !== 'next');
+        list = list.filter(t => t.k !== 'bust' && t.k !== 'undo' && t.k !== 'next' && t.k !== 'won');
         if(list.some(t => t.k === 'zero')) {
             if(!list.some(t => t.k === 'num' && t.n > 0) && !has('bull')) { say(ctx.sums ? { do: 'total', total: 0, ...go } : { do: 'darts', darts: [0, 0, 0].map(plain), ...go }, 0); return out; }
             list = list.filter(t => t.k !== 'zero');
@@ -393,6 +467,7 @@ const SpeechIntent = (() => {
             if(parts.every(([, r]) => r && r.darts.length === 1) && new Set(parts.map(p => p[0])).size === parts.length) {
                 const darts = Object.fromEntries(parts.map(([n, r]) => [n, r.darts[0]])), cost = parts.reduce((a, p) => a + p[1].cost, 0);
                 if(parts.length === 3) say(ctx.sums && !parts.some(p => p[1].said) ? { do: 'total', total: sum(Object.values(darts)), ...go } : { do: 'darts', darts: [1, 2, 3].map(n => darts[n]), ...go }, cost);
+                else if(!ctx.thrown && !ctx.typed && parts.every(([n], i) => n === i + 1)) say({ do: 'darts', darts: Object.values(darts), ...go }, cost); // the round so far
                 else change(darts, cost, go);
                 return out;
             }
@@ -427,7 +502,7 @@ const SpeechIntent = (() => {
             if(!ctx.sums) { if(fits) say({ do: 'darts', darts: missesOnly && n === 1 && !ctx.thrown ? darts : darts, ...go }, r.cost); return; }
             if(fits && r.said) { say({ do: 'darts', darts, ...go }, claimed !== null ? cost : r.cost); return; }
             if(!possible(total)) return;
-            const strange = n > 3 ? 2 : n > 1 && darts.some(d => !isDart(d.val * d.mult)) ? 0.6 : 0;
+            const strange = n > 3 || (n > 1 && darts.some(d => d.val * d.mult > 60)) ? 2 : n > 1 && darts.some(d => !isDart(d.val * d.mult)) ? 0.6 : 0;
             say({ do: 'total', total, ...go }, r.cost + strange, fits ? darts : undefined);
         });
         return out;
@@ -439,13 +514,15 @@ const SpeechIntent = (() => {
         let nothing = 0;
         texts.forEach(({ text, p }) => {
             const found = new Map();
-            read(text, ctx).forEach(({ action, cost, parts }) => {
+            const all = read(text, ctx);
+            all.forEach(({ action, cost, parts }) => {
                 const key = JSON.stringify(action), v = Math.exp(-2.2 * cost);
                 if(!found.has(key) || found.get(key).v < v) found.set(key, { action, v, parts });
             });
             if(!found.size) { nothing += p; return; }
-            const all = [...found.values()], total = all.reduce((a, f) => a + f.v, 0), best = Math.max(...all.map(f => f.v));
-            all.forEach(({ action, v, parts }) => {
+            const each = [...found.values()], total = each.reduce((a, f) => a + f.v, 0), best = Math.max(...each.map(f => f.v));
+            nothing += p * (1 - Math.min(1, best * 3.3 * Math.exp(3.3 * all.glued))); // far-fetched: more likely something was heard wrong
+            each.forEach(({ action, v, parts }) => {
                 const key = JSON.stringify(action), old = sums.get(key) || { action, p: 0, parts };
                 old.p += p * v / total * Math.min(1, best);
                 sums.set(key, old);
@@ -457,8 +534,16 @@ const SpeechIntent = (() => {
     }
 
     // How many darts' worth of words there are, to tell a finished round from a pause for thought.
-    const count = (text) => tokens(text).list.filter(t => t.k === 'num' || t.k === 'miss' || t.k === 'bull').length;
+    const count = (text, ctx) => tokens(text, ctx).list.filter(t => ['num', 'miss', 'bull', 'mark'].includes(t.k)).length;
 
-    return { BUST, understand, read, count };
+    // Nothing more is to be expected after this: three darts, more points than one dart can make, or a bust.
+    function whole(text, ctx) {
+        const n = count(text, ctx);
+        if(n >= 3) return true;
+        const best = understand([{ text, p: 1 }], ctx)[0], total = best && best.p >= 0.6 && best.heard >= 0.4 && best.action.do === 'total' ? best.action.total : 0;
+        return total === BUST || total > 60 || (total > 0 && !isDart(total) && readings(tokens(text, ctx).list)[0].darts.length === 1); // no dart makes 41
+    }
+
+    return { BUST, understand, read, whole };
 })();
 if(typeof module !== 'undefined') module.exports = SpeechIntent;
