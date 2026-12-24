@@ -9291,7 +9291,8 @@
                     layout(location=11) in float aFacing;
                     layout(location=12) in float aType;
                     layout(location=13) in float aUnitType;
-                    layout(location=14) in float aVision;
+                    // (Location 14, the vision column, stays undeclared: drivers that count gl_VertexID as an
+                    // attribute refuse to link it with all 16 declared, "Too many attributes (gl_VertexID)".)
                     layout(location=15) in float aResource;
                     uniform mat4 uViewProjection;
                     uniform float uAlpha, uTile, uScale, uPixelRatio, uFlat, uLightNorm, uDetail, uDetailS, uDetailMask;
