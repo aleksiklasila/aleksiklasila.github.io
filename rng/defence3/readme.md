@@ -22,5 +22,5 @@
 # Touch interface (phones, tablets)
 * On by itself on touch screens; **Settings > Touch controls**, or `?mobile=1` / `?mobile=0` in the address. Code: `src/audio_visual/mobile_ui.js`, `style/mobile_ui.css`; **Settings > Touch layout**: *Like on a PC* (the default: the desktop's panels at their places over a full-screen game, the tiles in the same grid; the left menu and the right panel only while there is something in them; tabs hide each part or everything) or *Full map* (the game fills the screen, lists open over it; it borrows the desktop page's elements and gives them back when off). Loaded only when wanted (`touchUi` in `index.html`): a PC fetches no script or style of it and has no listener or timer of it.
 * Tap: select, or order the selection. Drag: move the camera. Hold and drag: box select. Double tap: all of that kind in view. Two fingers: zoom and move, also while building. The rest is listed in the help window (menu > Touch controls).
-* Test of the PC-like layout, and of the question before a layout change is kept (**Settings > Layout changes**): `node tests/layout-ui.test.cjs`
+* Test of the PC-like layout, and of dragging panel edges and tiles (unless locked: the lock in the top bar): `node tests/layout-ui.test.cjs`
 * Test: `node tests/touch-ui.test.cjs` (Edge, a phone screen and real touches; `FUZZ=120` for two minutes of random ones).

@@ -1,10 +1,10 @@
 'use strict';
 // The layout in a real match in Edge (tests/edge-cdp.cjs; skipped without Edge; EDGE=path: another Chromium):
-// - on a PC (PART=pc): a panel's edge or a tile dragged is asked about: Decline puts it back, Allow keeps it, Always
-//   allow asks no more, Always decline locks it until the settings say otherwise; leaving the page is Decline;
-// - on a phone (PART=touch): the desktop's panels at their places around the game view, upright too; tap a tile: its
-//   menu and its building; held: all of it; a finger places where it is; a panel folds; a panel's edge is dragged and
-//   asked about; the full map and back.
+// - on a PC (PART=pc): a panel's edge or a tile dragged stays so; the lock in the top bar stops that, says so with
+//   Ctrl held over it or an edge, and is kept over a reload;
+// - on a phone (PART=touch): the desktop's panels at their places over the game view, upright too; tap a tile: its
+//   menu and its building; held: all of it; a finger places where it is; panels hide; edges and tiles are dragged,
+//   not while locked; the full map and back.
 //   node tests/layout-ui.test.cjs
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), http = require('node:http');
@@ -39,7 +39,6 @@ async function open(touch, width, height) {
     await sleep(1200);
     return b;
 }
-const asks = "(e => !!e && !e.hidden)(document.getElementById('layout-ask'))";
 const width = k => `Math.round(document.getElementById('${k}-panel').offsetWidth)`;
 
 async function pc() {
@@ -53,27 +52,17 @@ async function pc() {
             for (let i = 1; i <= 8; i++) await m('mouseMoved', p[0] + (q[0] - p[0]) * i / 8, p[1] + (q[1] - p[1]) * i / 8, 1);
             await m('mouseReleased', ...q, 0); await sleep(200);
         };
-        const answer = async a => { const p = await at(`#layout-ask [data-la="${a}"]`); await drag(p, p); };
         const edge = async dx => { const p = await at('.panel-resizer-left'); await drag(p, [p[0] + dx, p[1]]); };
         const stored = k => J(`localStorage.getItem('defence3.${k}')`);
         const w0 = await J(width('left'));
-        await edge(60);
-        assert.deepEqual([await J(asks), await J(width('left'))], [true, w0 + 60], 'the edge dragged: changed, and asked about');
-        await answer('no');
-        assert.deepEqual([await J(asks), await J(width('left')), await stored('panelSizes')], [false, w0, '{}'], 'Decline: as it was');
-        await edge(60);
-        await b.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape' }); await sleep(100);
-        assert.deepEqual([await J(asks), await J(width('left'))], [false, w0], 'Esc is Decline');
-        await edge(60); await answer('yes'); assert.equal(await J(width('left')), w0 + 60, 'Allow: kept');
-        await edge(-20); assert.ok(await J(asks), 'and asked again the next time');
-        await b.ev("window.dispatchEvent(new Event('pagehide'))"); assert.equal(await J(width('left')), w0 + 60, 'the page left: Decline');
+        await edge(60); assert.deepEqual([await J('layoutLocked'), await J(width('left')), await stored('panelSizes')], [false, w0 + 60, JSON.stringify({ left: w0 + 60 })], 'unlocked at first: the edge dragged, kept');
+        await edge(-40); assert.equal(await J(width('left')), w0 + 20);
 
         // Tiles: the bottom bar's and the research menu's.
         const cells = () => J('[...bb.cell].sort((a, b) => a[0] < b[0] ? -1 : 1)');
         const tile = async (k, c) => { const id = await J(`bb.order[${k}]`), p = await at(`.bb-thing[data-id="${id}"]`), q = await at(`.bb-thing[data-id="${await J(`bb.order[${c}]`)}"]`); await drag(p, q); return id; };
         const c0 = await cells();
-        await tile(2, 9); assert.ok(await J(asks), 'a tile dragged: asked about'); assert.notDeepEqual(await cells(), c0);
-        await answer('no'); assert.deepEqual(await cells(), c0, 'and put back');
+        await tile(2, 9); const c1 = await cells(); assert.notDeepEqual(c1, c0, 'a tile dragged'); assert.ok(await stored('bottomBarLayout'));
         assert.equal(await J('bb.menu'), null, 'a drag opens no menu');
         // (The popup's grid, shown without the lab that opens it.)
         await b.ev("(() => { renderResearchPopupContent = () => { }; document.getElementById('research-popup').classList.remove('hidden'); document.getElementById('research-popup-static').hidden = false; })()"); await sleep(600);
@@ -82,22 +71,27 @@ async function pc() {
         const place = () => J(`[...document.querySelectorAll('${R}')].map(e => (r => [Math.round(r.x), Math.round(r.y)])(e.getBoundingClientRect()))`);
         const p0 = await place(), pt = k => [p0[k][0] + 15, p0[k][1] + 15];
         await drag(pt(0), pt(3));
-        assert.ok(await J(asks), 'a research tile dragged: asked about');
         const p1 = await place(); assert.deepEqual([p1[0], p1[3]], [p0[3], p0[0]], 'the two swapped');
-        await answer('no'); assert.deepEqual(await place(), p0, 'and put back');
         await b.ev('setResearchPopupOpen(false)');
 
-        await edge(-20); await answer('always'); await edge(-20);
-        assert.deepEqual([await J(asks), await J(width('left'))], [false, w0 + 20], 'Always allow: kept, not asked');
-        await b.ev("(() => { const s = document.getElementById('setting-layout-changes'); s.value = 'ask'; s.dispatchEvent(new Event('change')); })()");
-        await sleep(300); const c1 = await cells(); // (Another width, other columns.)
-        await tile(2, 9); assert.notDeepEqual(await cells(), c1); await answer('never');
-        assert.deepEqual([await cells(), await stored('layoutChanges')], [c1, 'decline'], 'Always decline: put back, and remembered');
+        // The lock.
+        const press = async sel => { const p = await at(sel); await drag(p, p); };
+        await press('#btn-layout-lock'); assert.deepEqual([await J('layoutLocked'), await stored('layoutLocked')], [true, '1'], 'locked, and remembered');
         await tile(2, 9); await edge(40);
-        assert.deepEqual([await J(asks), await cells(), await J(width('left'))], [false, c1, w0 + 20], 'locked: nothing moves, nothing asked');
-        assert.equal(await J("document.getElementById('setting-layout-changes').value"), 'decline');
+        assert.deepEqual([await cells(), await J(width('left'))], [c1, w0 + 20], 'locked: nothing moves');
+        assert.match(await J("document.getElementById('ui-notice').textContent"), /locked/i, 'and it says so');
+        await b.ev('closeBottomBarMenus()');
+        for (const sel of ['#btn-layout-lock', '.panel-resizer-left']) {
+            const p = await at(sel); await b.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p[0], y: p[1] });
+            await b.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Control', code: 'ControlLeft', windowsVirtualKeyCode: 17, modifiers: 2 }); await sleep(250);
+            assert.match(await J("(hoverTextElement && hoverTextElement.textContent) || ''"), /Layout locked.*unlock/, 'Ctrl held over ' + sel);
+            await b.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Control', code: 'ControlLeft', windowsVirtualKeyCode: 17 }); await sleep(100);
+        }
+        await b.ev('layoutLocked = false; initLayoutEdit(); 0'); assert.equal(await J('layoutLocked'), true, 'locked after a reload too');
+        await b.ev('setLayoutLocked(true)');
         await b.ev("document.getElementById('btn-layout-default').click()"); await sleep(100);
         assert.equal(await J(width('left')), w0, 'the default layout');
+        await b.ev('setLayoutLocked(false)'); await edge(30); assert.equal(await J(width('left')), w0 + 30, 'unlocked again');
         assert.deepEqual(b.errors, [], 'no page errors');
         console.log(`PASS: layout-ui, PC (${shown} research tiles)`);
     } finally { await b.close(); }
@@ -150,12 +144,21 @@ async function phone() {
         await tap(await at(await seen('unit:king')), 600);
         assert.deepEqual(await J('[selectedUnits.map(u => u.unitType), bb.menu]'), [['king'], null], 'held: all of it selected');
 
-        // A tile dragged, asked about.
-        await b.ev("localStorage.removeItem('defence3.layoutChanges')"); await sleep(400);
+        // A tile and the edges dragged by a finger; locked: not.
         const cell = "bb.cell.get('building:pistol')", c0 = await J(cell), e = await at('.bb-thing[data-id="building:pistol"]'), free = await at('.bb-cell-free');
-        await drag(e, free);
-        assert.ok(await J(asks) && await J(cell) !== c0, 'a tile dragged by a finger: asked about');
-        await press('#layout-ask [data-la="no"]'); assert.equal(await J(cell), c0, 'Decline');
+        await press('#btn-layout-lock'); assert.equal(await J('layoutLocked'), true, 'locked by a tap');
+        await drag(e, free); assert.equal(await J(cell), c0, 'locked: the tile stays');
+        assert.equal(await J("getComputedStyle(document.querySelector('.panel-resizer-left')).display"), 'none', 'no edges to drag');
+        await b.ev('bb.menu && closeBottomBarMenus(); selectedBuildItem = null'); await press('#btn-layout-lock');
+        await drag(e, free); assert.notEqual(await J(cell), c0, 'a tile dragged');
+        await b.ev("(() => { boxSelectionApply(units.filter(u => u.owner === localPlayerId && !u.dead), [], null, 0, false); updateInfoPanel(); _muiTick(); })()"); await sleep(400);
+        const by = async (sel, dx, dy) => { const p = await at(sel); await drag(p, [p[0] + dx, p[1] + dy]); return rects(); };
+        r = await rects();
+        let q = await by('.panel-resizer-left', 30, 0); near(q['left-footer'].r, r['left-footer'].r + 30, 'the map and the resources wider'); near(q['bottom-bar'].l, q['left-footer'].r, 'the bar beside them');
+        q = await by('.panel-resizer-right', -40, 0); near(q['right-panel'].l, r['right-panel'].l - 40, 'the right panel wider');
+        const top = q['bottom-bar'].t; q = await by('.panel-resizer-bottom', 0, 35); near(q['bottom-bar'].t, top + 35, 'the bar lower'); near(q['bottom-bar'].b, 390, 'at the bottom');
+        await b.ev("document.getElementById('btn-layout-default').click()"); await sleep(500); q = await rects();
+        for (const id of ['left-footer', 'right-panel', 'bottom-bar']) assert.deepEqual(q[id], r[id], 'the default layout: ' + id);
         // Each part hidden and back; everything.
         await b.ev("(() => { boxSelectionApply(units.filter(u => u.owner === localPlayerId && !u.dead), [], null, 0, false); updateInfoPanel(); _muiTick(); })()"); await sleep(300);
         await press('[data-mui="fold-right"]'); assert.ok(!(await shown()).includes('right-panel'), 'the right panel hidden');
@@ -166,11 +169,13 @@ async function phone() {
         await press('[data-mui="fold-all"]'); assert.deepEqual(await shown(), ['right-panel', 'bottom-bar', 'minimap-wrap', 'hud'], 'and back');
         // A smaller phone: its buttons fit too.
         await b.send('Emulation.setDeviceMetricsOverride', { width: 667, height: 375, deviceScaleFactor: 1, mobile: true }); await sleep(800); await inside();
+        assert.deepEqual(await J("[...document.querySelectorAll('#hud button')].filter(e => e.offsetWidth && e.getBoundingClientRect().right > innerWidth).map(e => e.id)"), [], 'the top bar fits a small phone');
 
         // Upright: the tiles the whole width at the bottom, the resources and the map over them.
         await b.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }); await sleep(800);
         r = await rects(); g = r['game-area'];
         near(g.l, 0, 'upright: the view'); near(g.r, 390, 'upright: the view'); near(r['bottom-bar'].b, 844, 'the bar at the bottom'); near(r['bottom-bar'].l, 0, 'its width'); near(r['left-footer'].b, r['bottom-bar'].t, 'resources over it');
+        assert.deepEqual(await J("[...document.querySelectorAll('#hud button')].filter(e => e.offsetWidth && e.getBoundingClientRect().right > innerWidth).map(e => e.id)"), [], 'upright: the top bar fits');
         assert.ok(r['left-footer'].t - g.t > 844 * 0.35, 'room for the game'); await inside();
         await b.send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 1, mobile: true }); await sleep(800);
 

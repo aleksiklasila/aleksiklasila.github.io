@@ -326,16 +326,20 @@ body.mui #lobby-buttons button { padding: 8px 24px !important; }
 body.mui-desk { padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); box-sizing: border-box; }
 body.mui-desk #main-row { position: relative; min-height: 0; }
 body.mui-desk :is(#center-column, #left-panel) { display: contents; zoom: 1; }
-body.mui-desk .panel-resizer { display: none; }
+/* (The edges to drag: as wide as a finger finds, a grip on each; none while locked.) */
+body.mui-desk.layout-locked .panel-resizer { display: none; }
+body.mui-desk .panel-resizer { z-index: 31; } body.mui-desk .panel-resizer::after { content: ''; position: absolute; inset: 0 -8px; } body.mui-desk .panel-resizer-bottom::after { inset: -8px 0; }
+body.mui-desk .panel-resizer::before { content: ''; position: absolute; left: 2px; top: calc(50% - 16px); width: 3px; height: 32px; border-radius: 2px; background: #7f95a8; opacity: .7; } body.mui-desk .panel-resizer-bottom::before { left: calc(50% - 16px); top: 2px; width: 32px; height: 3px; }
+body.mui-desk .panel-resizer-left { left: calc(var(--ex, 0px) - 4px); right: auto; top: var(--ey, 0px); bottom: auto; height: var(--eh, 0px); overflow: clip; overflow-clip-margin: 8px; }
 body.mui-desk #game-area { position: absolute; inset: 0; }
 body.mui-desk :is(#bottom-bar, #left-footer, #minimap-wrap, #build-bar, #right-panel) { position: absolute; z-index: 10; box-sizing: border-box; margin: 0; touch-action: manipulation; }
-body.mui-desk :is(#left-footer, #minimap-wrap) { zoom: var(--mcz, .7); left: 0; width: 220px; background: #010101; border-right: 2px solid #333; }
+body.mui-desk :is(#left-footer, #minimap-wrap) { zoom: var(--mcz, .7); left: 0; width: var(--mcw, 220px); background: #010101; border-right: 2px solid #333; }
 body.mui-desk #left-footer { bottom: 0; height: calc(var(--bar-h, 110px) / var(--mcz, .7)); min-height: 109px; font-size: 15px; }
 body.mui-desk #minimap-wrap { bottom: calc(max(var(--bar-h, 110px) / var(--mcz, .7), 109px)); border-top: 2px solid #333; }
 body.mui-desk #minimapCanvas { max-width: 100%; }
-body.mui-desk #bottom-bar { zoom: var(--mbz, .8); left: calc(220px * var(--mcz, .7) / var(--mbz, .8)); right: 0; bottom: 0; height: auto !important; min-height: 0; max-height: 162px; }
+body.mui-desk #bottom-bar { zoom: var(--mbz, .8); left: calc(var(--mcw, 220px) * var(--mcz, .7) / var(--mbz, .8)); right: 0; bottom: 0; height: var(--mbh, auto) !important; min-height: 0; max-height: 162px; } body.mui-desk #bottom-bar.bb-sized { max-height: 60% !important; }
 body.mui-desk :is(#build-bar, #right-panel) { zoom: var(--mz, .8); top: 0; bottom: auto; height: auto; max-height: calc(100% - var(--bar-h, 110px) / var(--mz, .8)); background: #010101f2; border: 1px solid #3a4654; border-top: 0; box-shadow: 0 2px 12px #000a; }
-body.mui-desk #build-bar { left: 0; width: 230px; overflow-y: auto; border-radius: 0 0 8px 0; } body.mui-desk #right-panel { right: 0; width: 280px !important; border-radius: 0 0 0 8px; }
+body.mui-desk #build-bar { left: 0; width: var(--mlw, 230px); max-width: 55%; overflow-y: auto; border-radius: 0 0 8px 0; } body.mui-desk #right-panel { right: 0; width: var(--mrw, 280px) !important; max-width: 55%; border-radius: 0 0 0 8px; }
 body.mui-desk #info-panel { min-height: 0; } body.mui-desk #control-group-bar { flex: none; }
 body.mui-desk :is(#info-panel, #build-bar, #build-selected-desc, #bb-menu-host, .bb-things-wrap) { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 body.mui-desk .bb-thing { touch-action: none; } body.mui-desk.mui-bar-long .bb-thing, body.mui-desk .info-research-thing-btn { touch-action: pan-y; }
@@ -356,7 +360,7 @@ body.mui-desk #hud .count-control > output { left: 0 !important; right: 0 !impor
 body.mui-desk #hud .count-control { height: 34px; line-height: 34px; touch-action: none; overflow: hidden; } body.mui-desk #hud .count-control > input { height: 34px; pointer-events: none; }
 body.mui-desk #hud input.count-slider::-webkit-slider-runnable-track, body.mui-desk #hud input.count-slider::-webkit-slider-thumb { height: 34px; }
 body.mui-desk #hud button { height: 36px; padding: 0 9px !important; font-size: 12px !important; min-width: 36px; }
-body.mui-desk #hud .hud-render-toggle { padding: 0; } body.mui-desk #hud .hud-render-toggle button { height: 34px; padding: 0 7px !important; }
+body.mui-desk #hud #btn-layout-lock { width: 36px; padding: 0 !important; } body.mui-desk #hud .hud-render-toggle { padding: 0; } body.mui-desk #hud .hud-render-toggle button { height: 34px; padding: 0 7px !important; }
 @media (orientation: portrait) {
     /* The tiles the whole width; the resources and the map beside each other over them; the open panels at their sides. */
     body.mui-desk #bottom-bar { left: 0; max-height: min(238px, 34vh); }
@@ -364,8 +368,8 @@ body.mui-desk #hud .hud-render-toggle { padding: 0; } body.mui-desk #hud .hud-re
     body.mui-desk #minimap-wrap { bottom: calc(var(--bar-h, 200px) / var(--mcz, .8)); left: 62%; width: 38%; height: 112px; border-right: 0; border-left: 1px solid #333; padding: 2px; overflow: hidden; }
     body.mui-desk #minimap-wrap > div:first-child { display: none !important; } body.mui-desk #minimap-container { display: block !important; }
     body.mui-desk #minimapCanvas { width: auto; height: auto; max-height: 104px; margin: 0 auto; }
-    body.mui-desk :is(#build-bar, #right-panel) { max-height: 34vh; } body.mui-desk #build-bar { width: 48%; } body.mui-desk #right-panel { width: 52% !important; }
-    body.mui-desk.mui-fold-right #build-bar { width: 62%; } body.mui-desk.mui-fold-left #right-panel { width: 66% !important; }
+    body.mui-desk :is(#build-bar, #right-panel) { max-height: 34vh; } body.mui-desk :is(#build-bar, #right-panel) { max-width: 92%; } body.mui-desk #build-bar { width: var(--mlw, 48%); } body.mui-desk #right-panel { width: var(--mrw, 52%) !important; }
+    body.mui-desk.mui-fold-right #build-bar { width: var(--mlw, 62%); } body.mui-desk.mui-fold-left #right-panel { width: var(--mrw, 66%) !important; }
     body.mui-desk #hud { flex-wrap: wrap; justify-content: center; } body.mui-desk #hud button { padding: 0 7px !important; min-width: 32px; }
     body.mui-desk #hud > .hud-left { flex: 1 1 0; } body.mui-desk #hud > .hud-right { flex: 1 1 100%; justify-content: space-between; }
 }
@@ -393,5 +397,3 @@ body.mui-desk #mui .mui-fold[data-mui="fold-left"] { left: calc(var(--gl, 0px) +
 body.mui-desk #mui .mui-fold[data-mui="fold-right"] { right: calc(var(--gr, 0px) + var(--pr, 0px)); top: calc(var(--t) + 2px); border-radius: 8px 0 0 8px; } .mui-fold[data-mui="fold-right"] svg { transform: rotate(180deg); }
 body.mui-desk #mui .mui-fold[data-mui="fold-bottom"] { right: calc(var(--r) + 3px); bottom: calc(var(--b) + 49px); width: 44px; height: 18px; border-radius: 8px 8px 0 0; } .mui-fold[data-mui="fold-bottom"] svg { transform: rotate(-90deg); }
 body.mui-fold-left .mui-fold[data-mui="fold-left"] svg { transform: rotate(180deg); } body.mui-fold-right .mui-fold[data-mui="fold-right"] svg { transform: none; } body.mui-fold-bottom .mui-fold[data-mui="fold-bottom"] svg { transform: rotate(90deg); }
-body.mui #layout-ask { top: calc(44px + env(safe-area-inset-top, 0px)); max-width: min(440px, calc(100vw - 16px)); } body.mui #layout-ask button { height: 38px; padding: 0 13px; }
-@media (orientation: portrait) { body.mui #layout-ask { top: 96px; } body.mui #layout-ask > div { display: grid; grid-template-columns: 1fr 1fr; } }

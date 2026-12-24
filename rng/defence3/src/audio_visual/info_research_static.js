@@ -126,7 +126,7 @@ function _iprBind(el, I) {
         const b = ev.target instanceof Element && ev.target.closest('.info-research-thing-btn'), T = b && I.things.find(t => t.b === b);
         if (!T) return;
         gridDragTile(ev, b, G, () => {
-            if (!layoutChangeBegin()) return null;
+            if (!layoutMayChange()) return null;
             // (Never moved before: into the grid for the drag. One free row more to drop on.)
             I.dragging = true;
             if (!I.width) I.width = G.clientWidth;
@@ -139,7 +139,7 @@ function _iprBind(el, I) {
             const S = researchLayoutSaved(), k = _iprLayoutKey(I);
             gridSaveTiles(S[k] || (S[k] = {}), I.cell, I.cols, moved);
             researchLayoutSet(S);
-        }, () => { I.dragging = false; _iprLayout(I); layoutChangeEnd(); });
+        }, () => { I.dragging = false; _iprLayout(I); });
     });
     for (const b of el.querySelectorAll('.info-research-stat-matrix-btn')) bindInstantPress(b, () => {
         if (!b.dataset.kind) return;

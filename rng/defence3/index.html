@@ -9,8 +9,8 @@
          GitHub Pages cannot send itself): SharedArrayBuffer for the simulation
          workers. The first visit reloads once. Must be the first script. -->
     <script src="./coi-serviceworker.min.js"></script>
-    <link rel="stylesheet" href="./style/style.css?v=20261224-layout">
-    <link rel="stylesheet" href="./style/bottom_bar.css?v=20261224-layout">
+    <link rel="stylesheet" href="./style/style.css?v=20261224-layout3">
+    <link rel="stylesheet" href="./style/bottom_bar.css?v=20261224-layout3">
     <link rel="stylesheet" href="./style/scrollbars.css?v=20261025-st1">
 </head>
 
@@ -420,10 +420,10 @@
                 <button id="btn-view-3d" type="button" data-view-mode="3d" title="3D view (Space: team colors, hold Space: 2D)">3D</button>
                 <button id="btn-view-3d5" type="button" data-view-mode="3.5d" title="3D view in team colors only (Space)">3.5D</button>
             </span>
-            <span class="hud-sep" aria-hidden="true"></span>
             <button id="btn-fullscreen" class="hud-btn">&#x26F6; FS</button>
             <button id="btn-default-build" class="hud-btn" title="New sites: ON, builders start on them at once; OFF, they are placed paused">&#x1F528; New: ON</button>
             <button id="btn-default-auto-upgrade" class="hud-btn" title="New buildings: ON, they upgrade automatically when affordable; OFF, only when you say so">L+New: ON</button>
+            <button id="btn-layout-lock" type="button" class="hud-btn" title="Lock the layout" aria-label="Lock the layout" aria-pressed="false">&#x1F513;</button>
             <button id="btn-help" class="hud-btn" title="Controls &amp; settings">&#9881;</button>
             <span style="display:none; align-items:center;">
                 <input type="checkbox" id="setting-long-press" style="margin-right:2px; cursor:pointer;">
@@ -702,7 +702,7 @@
                         </tr>
                         <tr>
                             <td><span class="kbd">Drag</span></td>
-                            <td>A panel's edge, or a tile of the bottom bar or a research menu: changes the layout, once you allow it (Settings &gt; Layout changes)</td>
+                            <td>A panel's edge, or a tile of the bottom bar or a research menu: changes the layout, unless it is locked (&#x1F512; in the top bar)</td>
                         </tr>
                         <tr>
                             <td><span class="kbd">Ctrl</span> + <span class="kbd">Shift</span> + <span class="kbd">R</span></td>
@@ -757,10 +757,9 @@
                         <select id="setting-touch-layout" style="width:196px" title="Like on a PC: the panels at their places over the game, each can be hidden. Full map: the game fills the screen, buttons and lists over it"><option value="pc">Like on a PC</option><option value="full">Full map</option></select>
                     </div>
                     <div class="settings-row" id="settings-row-layout">
-                        <label for="setting-layout-changes">Layout changes</label>
+                        <label for="btn-layout-default">Layout</label>
                         <button id="btn-layout-default" type="button" title="Default panel sizes and tile places"
                             style="background:transparent; border:1px solid #4a5a6a; color:#b7d8ff; cursor:pointer; font-size:11px; padding:2px 6px; border-radius:3px; margin-left:auto;">Default layout</button>
-                        <select id="setting-layout-changes" style="width:196px" title="A panel's edge or a tile dragged to another place"><option value="ask">Ask</option><option value="allow">Always allow</option><option value="decline">Always decline (locked)</option></select>
                     </div>
                     <div class="settings-row">
                         <label for="btn-show-statsmap">Precomputed Stats Map</label>
@@ -1071,7 +1070,7 @@
     <script src="./src/utils/utils_file_io.js?v=20261025-st1"></script>
     <script src="./src/audio_visual/menu_actions.js?v=20261025-st1"></script>
     <script src="./src/utils/utils_net_quality.js?v=20261222-touch2"></script>
-    <script src="./src/utils/utils_networking.js?v=20261224-layout"></script>
+    <script src="./src/utils/utils_networking.js?v=20261224-layout3"></script>
     <script src="./src/utils/utils_snapshot.js?v=20261224-f"></script>
     <script src="./src/utils/utils_snapblock.js?v=20261223-arena1"></script>
     <script src="./src/utils/utils_resync.js?v=20261120-ck1"></script>
@@ -1092,7 +1091,7 @@
     <script src="./src/audio_visual/side_visualizations.js?v=20261025-st1"></script>
     <script src="./src/audio_visual/effects3d.js?v=20261218-newgame"></script>
     <script src="./src/audio_visual/renderer.js?v=20261223-ai1"></script>
-    <script src="./src/audio_visual/audio.js?v=20261224-layout2"></script>
+    <script src="./src/audio_visual/audio.js?v=20261224-layout3"></script>
     <script src="./src/audio_visual/jukebox.js?v=20261213-music4"></script>
     <script src="./src/audio_visual/page_guards.js?v=20261222-polish4"></script>
     <script src="./src/audio_visual/hover_text.js?v=20261025-st1"></script>
@@ -1103,12 +1102,12 @@
     <script src="./src/audio_visual/spectate.js?v=20261223-ai4"></script>
     <script src="./src/audio_visual/arena_shop.js?v=20261224-f"></script>
     <script src="./src/audio_visual/map_editor.js?v=20261223-arena1"></script>
-    <script src="./src/audio_visual/layout_edit.js?v=20261224-layout"></script>
+    <script src="./src/audio_visual/layout_edit.js?v=20261224-layout3"></script>
     <script src="./src/audio_visual/hud.js?v=20261223-tur1"></script>
     <script src="./src/audio_visual/info_pack_fields.js?v=20261204-ui"></script>
     <script src="./src/audio_visual/info_panel_static.js?v=20261223-polish5"></script>
-    <script src="./src/audio_visual/info_research_static.js?v=20261224-layout"></script>
-    <script src="./src/audio_visual/bottom_bar.js?v=20261224-layout"></script>
+    <script src="./src/audio_visual/info_research_static.js?v=20261224-layout3"></script>
+    <script src="./src/audio_visual/bottom_bar.js?v=20261224-layout3"></script>
     <script>
         // The touch interface (src/audio_visual/mobile_ui.js, style/mobile_ui.css): fetched and run only where it is
         // wanted, on phones and tablets or with Settings > Touch controls on (?mobile=1 / ?mobile=0). A PC has only this.
@@ -1129,7 +1128,7 @@
                 if (this.loaded) { if (typeof mobileUiApply === 'function') mobileUiApply(); return; }
                 if (!this.wanted()) return;
                 this.loaded = true;
-                const v = '?v=20261224-layout2', done = el => new Promise(r => { el.onload = el.onerror = r; document.head.appendChild(el); });
+                const v = '?v=20261224-layout3', done = el => new Promise(r => { el.onload = el.onerror = r; document.head.appendChild(el); });
                 const css = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: './style/mobile_ui.css' + v });
                 const js = Object.assign(document.createElement('script'), { src: './src/audio_visual/mobile_ui.js' + v });
                 const page = document.readyState === 'complete' ? null : new Promise(r => addEventListener('load', r, { once: true }));
@@ -1165,7 +1164,7 @@
     <script src="./src/things/things_utils.js?v=20261223-ai1"></script>
     <script src="./src/things/tower.js?v=20261214-music"></script>
 
-    <script src="./src/main.js?v=20261224-layout"></script>
+    <script src="./src/main.js?v=20261224-layout3"></script>
     <script src="./src/utils/utils_solo_snapshot.js?v=20261223-play1"></script>
 
     <script src="./src/sim/sim_frame.js?v=20261218-newgame"></script>

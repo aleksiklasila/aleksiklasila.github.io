@@ -671,7 +671,7 @@ function _bbOnPointerMove(ev) {
         if (d < LAYOUT_DRAG_PX) return;
         clearTimeout(press.hold);
         // (Locked, layout_edit.js: a press that slid is a click, below.)
-        if (press.locked || !layoutChangeBegin()) { press.locked = true; return; }
+        if (press.locked || !layoutMayChange()) { press.locked = true; return; }
         _bbStartDrag();
     }
     ev.preventDefault();
@@ -774,7 +774,7 @@ function _bbOnPointerUp(ev) {
     _bbEndPress();
     // Dropped on a cell: moved there (a free one) or swapped with the thing there.
     const moved = Number.isInteger(cell) ? gridDropTile(bb.cell, press.id, cell) : null;
-    if (moved) { _bbLayoutSave(moved); layoutChangeEnd(); }
+    if (moved) _bbLayoutSave(moved);
     _bbForceRerender();
 }
 

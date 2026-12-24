@@ -249,25 +249,22 @@
         .hud-center { position: relative; }
         #ui-zoom-control { position: absolute; left: 100%; top: 50%; transform: translateY(-50%); margin-left: 10px;
             /* (As wide as the controls right of it leave: they are 527px, zoomed.) */
-            width: clamp(64px, calc(50vw - 55px - 527px * var(--hud-zoom, 1)), 176px); min-width: 0; container-type: inline-size; }
+            width: clamp(64px, calc(50vw - 55px - 545px * var(--hud-zoom, 1)), 176px); min-width: 0; container-type: inline-size; }
         @container (max-width: 140px) { #ui-zoom-control > :is(.count-min, .count-max) { display: none; } }
+        @container (max-width: 95px) { #ui-zoom-control > output { font-size: 10px; } }
         /* The zoom (main.js initUiZoomControl): a page cannot set the browser's own zoom; Ctrl + wheel and Ctrl + / - / 0
            drive this one instead. */
         #hud { height: calc(40px * var(--hud-zoom, 1)); }
         #hud > .hud-left, #hud > .hud-right { zoom: var(--hud-zoom, 1); }
         #left-panel, #right-panel, #bottom-bar { zoom: var(--ui-zoom, 1); }
-        /* Panel edges to drag (main.js initPanelResizers); locked (layout_edit.js), they take no press. */
+        /* Panel edges to drag (main.js initPanelResizers); locked (layout_edit.js), they only say so. */
         #left-panel, #right-panel { position: relative; }
         .panel-resizer { position: absolute; z-index: 30; background: transparent; touch-action: none; }
-        body.layout-locked .panel-resizer { pointer-events: none; }
-        .panel-resizer:hover, .panel-resizer.active { background: #4a89c7aa; }
-        #layout-ask { position: fixed; z-index: 1300; top: 52px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 7px;
-            width: max-content; max-width: calc(100vw - 16px); box-sizing: border-box; padding: 9px 12px; border: 1px solid #4a89c7; border-radius: 8px; background: #0b141bf2; color: #cfe0ee; font-size: 13px; line-height: 16px; box-shadow: 0 6px 20px #000c; }
-        #layout-ask > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
-        #layout-ask button { height: 28px; padding: 0 11px; border: 1px solid #4a5a6a; border-radius: 5px; background: #17212a; color: #dbe6ee; font: inherit; font-size: 12px; cursor: pointer; }
-        #layout-ask button:hover { filter: brightness(1.35); }
-        #layout-ask .la-yes { border-color: #43bd78; background: #12301f; color: #a6f0c2; }
-        #layout-ask[hidden], #ui-notice[hidden] { display: none; }
+        body.layout-locked .panel-resizer { cursor: default; }
+        body:not(.layout-locked) .panel-resizer:hover, .panel-resizer.active { background: #4a89c7aa; }
+        #ui-notice[hidden], body.mui-full #btn-layout-lock { display: none; }
+        #hud #btn-layout-lock { width: 26px; padding: 0; text-align: center; }
+        body.layout-locked #btn-layout-lock { border-color: #c9963a; background: #33260c; }
         #ui-notice { position: fixed; z-index: 1310; top: 52px; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(620px, calc(100vw - 24px)); box-sizing: border-box; padding: 5px 12px;
             border: 1px solid #4a5a6a; border-radius: 6px; background: #0b141bf2; color: #dbe6ee; font-size: 12px; line-height: 16px; text-align: center; pointer-events: none; box-shadow: 0 4px 14px #000a; }
         body.mode-arena #ui-notice { top: 86px; }

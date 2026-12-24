@@ -2,15 +2,12 @@
 
 // The player's screen layout: the panels' sizes (main.js initPanelResizers), the bottom bar's tiles (bottom_bar.js)
 // and the research menus' tiles (info_research_static.js), each kept in localStorage. A panel's edge or a tile is
-// dragged at any time; let go, the change is shown and the player asked whether to keep it (so that a slip of the hand
-// changes nothing): Decline, Always decline, Allow, Always allow. After "Always decline" nothing can be dragged until
-// the settings' "Layout changes" says otherwise; there too: the default layout.
+// dragged at any time, unless the lock in the top bar (#btn-layout-lock) is on: then nothing of it moves. The settings
+// have the default layout.
 
-const LAYOUT_CHANGE_STORE = 'defence3.layoutChanges';
+const LAYOUT_LOCK_STORE = 'defence3.layoutLocked';
 const LAYOUT_DRAG_PX = 12;      // (a press on a tile that slid less is a click)
-let layoutChanges = 'ask';      // 'ask' | 'allow' | 'decline'
-let _layoutBefore = null;       // the layout before the change asked about (Decline)
-let _layoutAskEl = null;
+let layoutLocked = false;
 let _layoutNoticeAt = -Infinity;
 let _matchWindowsReady = false; // (the page's, once set up: not the sim worker's)
 perMatch(() => { closeMatchWindows(); });
@@ -25,75 +22,36 @@ function closeMatchWindows() {
     document.getElementById('btn-resign').title = 'Resign';
 }
 
-function _layoutTake() {
-    return JSON.parse(JSON.stringify({ sizes: panelSizes, bar: bb.saved || {}, research: researchLayoutSaved() }));
-}
 function _layoutPut(L) {
     panelSizesSet(L.sizes);
     bottomBarLayoutSet(L.bar);
     researchLayoutSet(L.research);
 }
 
-function layoutChangesSet(mode) {
-    layoutChanges = mode === 'allow' || mode === 'decline' ? mode : 'ask';
-    try { localStorage.setItem(LAYOUT_CHANGE_STORE, layoutChanges); } catch (_) { }
-    document.body.classList.toggle('layout-locked', layoutChanges === 'decline');
-    const el = document.getElementById('setting-layout-changes');
-    if (el) el.value = layoutChanges;
-}
-const layoutAskOpen = () => !!_layoutAskEl && !_layoutAskEl.hidden;
-// Before anything of it is changed. Returns whether it may be.
-function layoutChangeBegin() {
-    if (layoutChanges === 'decline') { _layoutLockedNotice(); return false; }
-    // (Another change while the last is asked about: one question for both.)
-    if (layoutChanges === 'ask' && !layoutAskOpen()) _layoutBefore = _layoutTake();
-    return true;
-}
-// After it: asked about, unless nothing is different.
-function layoutChangeEnd() {
-    if (layoutChanges !== 'ask' || !_layoutBefore) return;
-    _layoutAskShow(JSON.stringify(_layoutTake()) !== JSON.stringify(_layoutBefore));
-}
-function _layoutAskShow(on) {
-    if (on && !_layoutAskEl) {
-        const el = _layoutAskEl = document.createElement('div');
-        el.id = 'layout-ask'; el.hidden = true;
-        el.setAttribute('role', 'alertdialog');
-        el.setAttribute('aria-label', 'Keep the layout change?');
-        el.innerHTML = '<b>Keep this layout change?</b><div>'
-            + '<button type="button" data-la="no" title="Back to how it was (Esc)">Decline</button>'
-            + '<button type="button" data-la="never" title="Back to how it was, and locked: Settings > Layout changes unlocks it">Always decline</button>'
-            + '<button type="button" class="la-yes" data-la="yes">Allow</button>'
-            + '<button type="button" class="la-yes" data-la="always" title="Kept, and not asked again">Always allow</button></div>';
-        el.addEventListener('click', ev => {
-            const b = ev.target instanceof Element && ev.target.closest('[data-la]');
-            if (b) { b.blur(); layoutAnswer(b.dataset.la); }
-        });
-        document.body.appendChild(el);
+function setLayoutLocked(on) {
+    layoutLocked = !!on;
+    try { localStorage.setItem(LAYOUT_LOCK_STORE, layoutLocked ? '1' : '0'); } catch (_) { }
+    document.body.classList.toggle('layout-locked', layoutLocked);
+    const b = document.getElementById('btn-layout-lock');
+    if (b) {
+        b.textContent = layoutLocked ? '\u{1F512}' : '\u{1F513}';
+        b.title = layoutLocked ? 'Layout locked: panels and tiles stay where they are. Click to unlock'
+            : 'Layout unlocked: drag a panel\'s edge to resize it, a tile to move it. Click to lock';
+        b.setAttribute('aria-pressed', String(layoutLocked));
     }
-    if (!_layoutAskEl || _layoutAskEl.hidden === !on) return;
-    _layoutAskEl.hidden = !on;
-    // (Left unanswered with the page: as it was.)
-    if (on) window.addEventListener('pagehide', _layoutLeft); else { window.removeEventListener('pagehide', _layoutLeft); _layoutBefore = null; }
+    for (const h of document.querySelectorAll('.panel-resizer')) h.title = layoutEdgeTitle();
 }
-function _layoutLeft() { layoutAnswer('no'); }
-// Returns whether there was a question.
-function layoutAnswer(a) {
-    if (!layoutAskOpen()) return false;
-    const before = _layoutBefore;
-    _layoutAskShow(false);
-    if (a === 'no' || a === 'never') _layoutPut(before);
-    if (a === 'never') { layoutChangesSet('decline'); uiNotice('Layout locked. Settings > Layout changes unlocks it.', 5000); }
-    if (a === 'always') layoutChangesSet('allow');
-    return true;
+// (Hover text: with Ctrl or Shift held, hover_text.js.)
+function layoutEdgeTitle() {
+    return layoutLocked ? 'Layout locked: \u{1F512} in the top bar unlocks it' : 'Drag to resize \u00b7 double click: default size \u00b7 \u{1F513} in the top bar locks it';
 }
-
-// A drag while it is locked: where that is changed (not more than once in a few seconds).
-function _layoutLockedNotice() {
+// Before anything of it is changed: whether it may be. Locked, it says where that is changed (not more than once in a
+// few seconds).
+function layoutMayChange() {
+    if (!layoutLocked) return true;
     const now = performance.now();
-    if (now - _layoutNoticeAt < 6000) return;
-    _layoutNoticeAt = now;
-    uiNotice('The layout is locked. Settings > Layout changes unlocks it.');
+    if (now - _layoutNoticeAt >= 6000) { _layoutNoticeAt = now; uiNotice('Layout locked: \u{1F512} in the top bar unlocks it.'); }
+    return false;
 }
 
 // A short line at the top of the game view, gone after a few seconds.
@@ -134,13 +92,13 @@ function pressAsksTwice(btn, askText) {
 
 function initLayoutEdit() {
     _matchWindowsReady = true;
-    let mode = null;
-    try { mode = localStorage.getItem(LAYOUT_CHANGE_STORE); } catch (_) { }
-    layoutChangesSet(mode);
-    const sel = document.getElementById('setting-layout-changes'), def = document.getElementById('btn-layout-default');
-    if (sel) sel.addEventListener('change', () => layoutChangesSet(sel.value));
-    // (Pressed there on purpose: not asked about.)
-    if (def) def.addEventListener('click', () => { _layoutAskShow(false); _layoutPut({ sizes: {}, bar: {}, research: {} }); uiNotice('Default layout.'); });
+    let on = false;
+    try { on = localStorage.getItem(LAYOUT_LOCK_STORE) === '1'; } catch (_) { }
+    setLayoutLocked(on);
+    const b = document.getElementById('btn-layout-lock'), def = document.getElementById('btn-layout-default');
+    if (b) b.addEventListener('click', () => { b.blur(); setLayoutLocked(!layoutLocked); uiNotice(layoutLocked ? 'Layout locked.' : 'Layout unlocked: drag a panel\'s edge or a tile.'); });
+    // (Pressed there on purpose: locked too.)
+    if (def) def.addEventListener('click', () => { _layoutPut({ sizes: {}, bar: {}, research: {} }); uiNotice('Default layout.'); });
 }
 
 // ---------------------------------------------------------------- tiles in a grid

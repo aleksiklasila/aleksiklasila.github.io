@@ -2784,7 +2784,6 @@ function initInput() {
             if (setStartingResourcesPopupOpen(false)) return;
             if (setUnitStateHelpPopupOpen(false)) return;
             if (setHelpPopupOpen(false)) return;
-            if (layoutAnswer('no')) return;
             // One layer at a time: the left panel's thing (its menu and the building picked to place), then the
             // selection.
             const hadThing = typeof closeBottomBarMenus === 'function' && closeBottomBarMenus();
@@ -3922,7 +3921,8 @@ function _issueFlowOrder(playerId, cmd, dest, members, applyPath, profile) {
 // (Jobs of 4096: an 80k-unit order is 20 jobs, every helper's share; 16384
 // left most of 11 helpers idle.)
 const ORDER_KERNEL_PER_JOB = 4096;
-let _ordSlots = null, _ordOut = null, _ordCnt = null; let _ordTmp = null;
+let _ordSlots = null, _ordOut = null, _ordCnt = null;
+ let _ordTmp = null;
 // An order for units by id: queued, taken by the next movement (the queue's
 // admission, _orderAdmit; the movement kernel's pickup).
 function _issueGroupMoveOrder(a, playerId, cmd) {
@@ -6236,10 +6236,10 @@ function initBrightnessControl() {
 let uiZoom = 1;
 const UI_ZOOM_STEPS = [0.5, 0.65, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5];
 let _uiZoomRaf = 0, _uiZoomShow = null;
-// (The top bar's own: no larger than its parts fit beside each other in the window: its right half is 527px, and beside
+// (The top bar's own: no larger than its parts fit beside each other in the window: its right half is 545px, and beside
 // it the clock's half and the zoom slider.)
 function _applyHudZoom() {
-    const z = String(Math.round(Math.max(0.5, Math.min(uiZoom, (window.innerWidth / 2 - 139) / 527)) * 1000) / 1000), s = document.documentElement.style;
+    const z = String(Math.round(Math.max(0.5, Math.min(uiZoom, (window.innerWidth / 2 - 139) / 545)) * 1000) / 1000), s = document.documentElement.style;
     if (s.getPropertyValue('--hud-zoom') !== z) s.setProperty('--hud-zoom', z);
 }
 function _applyUiZoom() {
@@ -6299,8 +6299,8 @@ function initUiZoomControl() {
         if (dir === 0) setUiZoom(1); else stepUiZoom(dir);
     }, true);
 }
-// The side panels' widths and the bottom bar's height: their edges dragged (layout_edit.js asks to keep it; locked, the
-// edges take no press), kept in localStorage; a double click on an edge: its default back. The game view's canvases
+// The side panels' widths and the bottom bar's height: their edges dragged (not while the layout is
+// locked, layout_edit.js), kept in localStorage; a double click on an edge: its default back. The game view's canvases
 // follow each change, as after a window resize.
 let panelSizes = {};
 const PANEL_SIZES_STORE = 'defence3.panelSizes';
@@ -6331,17 +6331,18 @@ function initPanelResizers() {
         if (Number.isFinite(panelSizes[k])) _panelApply(k, _panelSizeOk(k, panelSizes[k]));
         const h = document.createElement('div');
         h.className = 'panel-resizer panel-resizer-' + k;
-        h.title = 'Drag to resize · double click: default size';
+        h.title = layoutEdgeTitle();
         el.appendChild(h);
         h.addEventListener('pointerdown', ev => {
             if (ev.button !== 0) return;
             ev.preventDefault(); ev.stopPropagation();
-            if (!layoutChangeBegin()) return;
+            if (!layoutMayChange()) return;
             h.setPointerCapture(ev.pointerId);
             h.classList.add('active');
             // (Sizes in the panel's own pixels: its zoom divided out of the pointer's.)
-            const r = el.getBoundingClientRect(), z = (k === 'bottom' ? r.height / Math.max(1, el.offsetHeight) : r.width / Math.max(1, el.offsetWidth)) || 1;
-            const start = k === 'bottom' ? el.offsetHeight : el.offsetWidth, x0 = ev.clientX, y0 = ev.clientY;
+            const r = el.getBoundingClientRect(), T = typeof mobileUiPanelSize === 'function' ? mobileUiPanelSize(k) : null;
+            const z = T ? T.z : (k === 'bottom' ? r.height / Math.max(1, el.offsetHeight) : r.width / Math.max(1, el.offsetWidth)) || 1;
+            const start = T ? T.size : k === 'bottom' ? el.offsetHeight : el.offsetWidth, x0 = ev.clientX, y0 = ev.clientY;
             const move = e => {
                 const d = k === 'left' ? e.clientX - x0 : k === 'right' ? x0 - e.clientX : y0 - e.clientY;
                 const v = _panelSizeOk(k, start + d / z);
@@ -6352,15 +6353,13 @@ function initPanelResizers() {
                 h.classList.remove('active');
                 h.removeEventListener('pointermove', move); h.removeEventListener('pointerup', up); h.removeEventListener('pointercancel', up);
                 _panelSizesSave();
-                layoutChangeEnd();
             };
             h.addEventListener('pointermove', move); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
         });
         h.addEventListener('dblclick', () => {
-            if (!layoutChangeBegin()) return;
+            if (!layoutMayChange()) return;
             delete panelSizes[k]; _panelApply(k, 0); _panelResized();
             _panelSizesSave();
-            layoutChangeEnd();
         });
     }
 }

@@ -244,12 +244,23 @@ const MUI_BAR_COLS = 21;
 function _muiFit() {
     if (!mui.on || !mui.pc) return;
     const row = document.getElementById('main-row'), w = row.clientWidth, h = window.innerHeight, S = document.body.style, up = h > window.innerWidth;
-    const set = (k, v) => { v = String(Math.round(v * 1000) / 1000); if (S.getPropertyValue(k) !== v) S.setProperty(k, v); };
+    const set = (k, v) => { if (typeof v === 'number') v = String(Math.round(v * 1000) / 1000); if (S.getPropertyValue(k) !== v) S.setProperty(k, v); };
+    // (The panels' own sizes, main.js panelSizes: on a PC the menu, the map and the resources are one panel, 220 wide.)
+    const size = (k, v) => { if (v) set(k, v + 'px'); else S.removeProperty(k); };
     const corner = up ? 0.8 : Math.max(0.58, Math.min(1, w / 1200, h / 480));
-    set('--mcz', corner);
+    const wide = Math.min((panelSizes.left || 220), 0.4 * w / corner);
+    set('--mcz', corner); set('--mcw', wide + 'px');
+    size('--mlw', panelSizes.left && Math.round(panelSizes.left * 23 / 22)); size('--mrw', panelSizes.right); size('--mbh', panelSizes.bottom);
     set('--mz', Math.max(0.5, (up ? Math.min(1, w / 460) : Math.max(0.72, Math.min(1, w / 960))) * uiZoom));
-    set('--mbz', Math.max(0.6, up ? Math.min(1.15, w / 400) * uiZoom : Math.max(0.7, Math.min(1.15, (w - 220 * corner) / (MUI_BAR_COLS * 40 + 16))) * Math.min(1, uiZoom)));
-    set('--mhz', up ? 0.74 : Math.max(0.6, Math.min(1, w / 1090)));
+    set('--mbz', Math.max(0.6, up ? Math.min(1.15, w / 400) * uiZoom : Math.max(0.7, Math.min(1.15, (w - wide * corner) / (MUI_BAR_COLS * 40 + 16))) * Math.min(1, uiZoom)));
+    set('--mhz', up ? Math.min(0.74, w / 565) : Math.max(0.6, Math.min(1, w / 1130)));
+}
+// What an edge dragged starts from (main.js initPanelResizers): the size in the PC panel's pixels, and what one is here.
+function mobileUiPanelSize(k) {
+    if (!mui.on || !mui.pc) return null;
+    const menu = document.getElementById('build-bar'), el = k === 'right' ? document.getElementById('right-panel') : k === 'bottom' ? document.getElementById('bottom-bar') : menu.offsetWidth ? menu : document.getElementById('left-footer');
+    const r = el.getBoundingClientRect(), own = k === 'bottom' ? el.offsetHeight : el.offsetWidth, size = el === menu ? own * 22 / 23 : own;
+    return { size, z: (k === 'bottom' ? r.height : r.width) / Math.max(1, size) || 1 };
 }
 // What of the game view is seen between the panels: what is over it (#mui) keeps to that.
 function _muiViewPlace() {
@@ -268,6 +279,9 @@ function _muiViewPlace() {
     put(S, '--l', g.left + l); put(S, '--r', window.innerWidth - g.right + r); put(S, '--t', g.top); put(S, '--b', window.innerHeight - g.bottom + b);
     put(S, '--gl', g.left); put(S, '--gr', window.innerWidth - g.right);
     put(S, '--pl', left.width); put(S, '--pr', right.width);
+    // (The left panel's edge: the open menu's; else, on its side, the map's and the resources'.)
+    const E = left.width ? left : up || !foot.width ? null : { right: foot.right, top: map.height ? map.top : foot.top, height: g.bottom - (map.height ? map.top : foot.top) };
+    put(B, '--ex', E ? E.right - g.left : 0); put(B, '--ey', E ? E.top - g.top : 0); put(B, '--eh', E ? E.height : 0);
     const wrap = document.querySelector('.bb-things-wrap');
     _muiMark(document.body, 'mui-bar-long', wrap.scrollHeight > wrap.clientHeight + 2);
 }
@@ -1881,4 +1895,4 @@ function _muiUnlisten() {
     mui.off = mui.compacted = null; mui.timer = 0; _muiFingers.clear();
 }
 
-Object.assign(globalThis, { mobileUiOn, mobileUiFullMap, mobileUiCenterShift, mobileUiTileHeld, setMobileUiMode, mobileNotePlaced, mobileUiApply: () => _muiApply() });
+Object.assign(globalThis, { mobileUiOn, mobileUiFullMap, mobileUiCenterShift, mobileUiPanelSize, mobileUiTileHeld, setMobileUiMode, mobileNotePlaced, mobileUiApply: () => _muiApply() });

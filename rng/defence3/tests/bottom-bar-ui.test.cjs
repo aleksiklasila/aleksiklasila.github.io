@@ -58,7 +58,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
         const tileAt = id => J(`(() => { const r = document.querySelector('#bb-things .bb-thing[data-id="${id}"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
         // A real drag of the k-th thing to cell c (free: moved there; taken: a swap), the change allowed (tests/layout-ui.test.cjs: asked about).
         const dragTo = async (k, c) => {
-            await b.ev("layoutChangesSet('allow')");
+            await b.ev("setLayoutLocked(false)");
             const p = await J(`(() => { const g = document.getElementById('bb-things'), G = g.getBoundingClientRect(), z = G.width / g.offsetWidth;
                 const a = document.querySelector('#bb-things .bb-thing[data-id="' + bb.order[${k}] + '"]').getBoundingClientRect();
                 return { id: bb.order[${k}], from: [a.left + a.width / 2, a.top + a.height / 2], to: [G.left + (${c} % bb.cols) * 40 * z + 19 * z, G.top + Math.floor(${c} / bb.cols) * 38 * z + 18 * z] }; })()`);
