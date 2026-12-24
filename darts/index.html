@@ -599,7 +599,7 @@
             background: var(--gold); color: #000; font-size: 0.7rem; font-weight: 800;
         }
 
-        #turn-bar { flex: 0 0 auto; display: flex; gap: 6px; padding: 8px; background: #121212; }
+        #turn-bar { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; background: #121212; }
         .turn-slot, .turn-total {
             flex: 1; min-width: 0; height: 40px; border-radius: 9px; font-weight: 800; font-size: 1.05rem;
             display: flex; align-items: center; justify-content: center; padding: 0 4px;
@@ -609,6 +609,23 @@
         .turn-slot.active { border-color: var(--accent); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
         .turn-total { flex: 1.25; gap: 7px; color: #fff; white-space: nowrap; }
         .turn-total span { font-size: 0.72rem; font-weight: 700; color: var(--text-muted); }
+
+        .turn-tool { flex: 0 0 40px; height: 40px; padding: 0; display: flex; align-items: center; justify-content: center; border-radius: 9px; background: #1d3a52; }
+        .turn-tool svg { width: 21px; height: 21px; fill: #9fd8ff; }
+        #btn-cam { background: #3f2a56; }
+        #btn-cam svg { fill: #dcb8ff; }
+        .turn-tool.live { background: var(--danger); animation: blink 1.2s infinite; }
+        .turn-tool.live svg { fill: #fff; }
+        #voice-bar { flex: 1 0 100%; display: none; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 0.88rem; }
+        .voice-text { flex: 1 1 130px; min-width: 0; color: #ddd; }
+        .voice-pick { background: var(--surface-2); color: #ddd; padding: 8px 10px; }
+        .voice-pick.active { background: var(--accent); color: #000; }
+        .voice-lang { font-size: 0.74rem; color: var(--text-muted); }
+
+        #camera-modal .modal-content { max-width: 720px; height: 100%; max-height: 96dvh; display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+        #camera-note { font-size: 0.86rem; line-height: 1.35; color: #ccc; min-height: 2.7em; }
+        #camera-canvas { flex: 1 1 0; min-height: 0; width: 100%; touch-action: none; background: #000; border-radius: 9px; }
+        #camera-darts { display: flex; gap: 6px; }
 
         #board-hint {
             position: absolute; left: 14px; bottom: 14px; display: none; pointer-events: none;
@@ -657,10 +674,13 @@
             grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(4, minmax(0, 1fr));
         }
         .s-key { padding: 0; min-width: 0; border-radius: 9px; font-size: 1.6rem; font-weight: 800; color: #eee; background: #2a2a2e; touch-action: manipulation; }
+        .s-keys .s-key { background: #24384c; }
+        .s-keys #key-bust { background: #8f2626; color: #fff; }
+        .s-keys #key-back { background: #a35a00; color: #fff; }
         .s-key:active { filter: brightness(1.35); }
         .s-key.s-side { font-size: 1.05rem; color: #aaa; }
         body.no-score #vt-score, body.no-score #section-score { display: none; }
-        body.score-view .turn-slot { display: none; }
+        body.score-view #turn-bar .turn-slot { display: none; }
         body.score-view .turn-total strong { font-size: 1.7rem; }
 
         #dartboard-container { touch-action: none; cursor: crosshair; }
@@ -752,7 +772,7 @@
         @media (min-width: 900px) and (min-height: 620px) {
             #vt-board, body.no-score header .view-toggle { display: none; }
             body.score-view #section-grid, body:not(.score-view) #section-score { display: none; }
-            body.score-view .turn-slot { display: flex; }
+            body.score-view #turn-bar .turn-slot { display: flex; }
             #section-score { justify-content: center; }
             #view-slider { overflow: hidden; }
             #view-slider .view-section { flex: 1 1 50%; width: 50%; }
@@ -780,6 +800,8 @@
             }
             .player-column { flex: 0 0 auto; }
             #turn-bar { grid-column: 1; grid-row: 3; padding: 6px 6px 0; gap: 4px; }
+            .turn-slot, .turn-total { height: 34px; }
+            .turn-tool { flex: 1 0 40%; height: 32px; }
             #footer-fixed { grid-column: 1; grid-row: 4; padding: 6px; gap: 6px; }
             .action-btn { padding: 10px; font-size: 0.92rem; }
             #view-slider { grid-column: 2; grid-row: 2 / 5; min-height: 0; }
@@ -950,6 +972,20 @@
     </div>
 </div>
 
+<div id="camera-modal" class="modal-overlay">
+    <div class="modal-content">
+        <div id="camera-note"></div>
+        <canvas id="camera-canvas"></canvas>
+        <div id="camera-darts"></div>
+        <div class="dialog-actions">
+            <button type="button" class="secondary" onclick="Camera.close()">Cancel</button>
+            <button type="button" class="secondary" onclick="Camera.open()">New photo</button>
+            <button type="button" onclick="Camera.use()">Use</button>
+        </div>
+    </div>
+</div>
+<input type="file" id="camera-file" accept="image/*" capture="environment" style="display:none;">
+
 <input type="file" id="import-file" accept=".json,application/json" style="display:none;">
 
 <header>
@@ -982,6 +1018,9 @@
     <button type="button" class="turn-slot" id="slot-1" onclick="selectSlot(1)" title="Tap to correct">2</button>
     <button type="button" class="turn-slot" id="slot-2" onclick="selectSlot(2)" title="Tap to correct">3</button>
     <div class="turn-total"><span id="turn-label">Turn</span><strong id="turn-total">0</strong></div>
+    <button type="button" class="turn-tool" id="btn-mic" onclick="Voice.toggle()" title="Say the round" aria-label="Say the round"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg></button>
+    <button type="button" class="turn-tool" id="btn-cam" onclick="Camera.open()" title="Photo of the board" aria-label="Photo of the board"><svg viewBox="0 0 24 24"><path d="M9 3 7.2 5H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 15a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-2a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/></svg></button>
+    <div id="voice-bar"></div>
 </div>
 
 <div id="view-slider">
@@ -1016,6 +1055,8 @@
 </div>
 
 <script src="online.js?v=4"></script>
+<script src="voice.js?v=1"></script>
+<script src="camera.js?v=1"></script>
 <script>
     const txt = { bust: 'BUST', win: 'Wins!' };
 
@@ -1582,12 +1623,15 @@
             if(document.getElementById('dialog-modal').style.display === 'flex') closeDialog();
             else if(document.getElementById('history-modal').style.display === 'flex') toggleHistory();
             else if(document.getElementById('graph-modal').style.display === 'flex') toggleGraph();
+            else if(isOpen('camera-modal')) Camera.close();
             else if(isOpen('room-modal')) Online.toggleRoom();
             else if(isOpen('setup-modal')) cancelSetupModal();
         });
         window.addEventListener('resize', handleAppResize);
 
         setupThrowing();
+        setupBoardFlick();
+        Camera.setup();
         setupSwipeObserver();
         buildGridInterface();
         buildScorePad();
@@ -1636,6 +1680,7 @@
         byId('vt-grid').classList.toggle('active', idx === 1 || (big && idx === 0));
         byId('vt-score').classList.toggle('active', idx === 2);
         document.body.classList.toggle('score-view', idx === 2);
+        if(gameActive && !byId('btn-next').disabled) byId('btn-next').classList.toggle('early', !inScoreView() && !isTurnOver());
         document.querySelectorAll('.dart-obj').forEach(d => d.classList.toggle('hidden-in-grid', !big && idx > 0));
     }
 
@@ -1658,7 +1703,7 @@
 
     // The darts and keyboard shortcuts are off while any sheet covers the board.
     function refreshModalState() {
-        document.body.classList.toggle('modal-open', ['setup-modal', 'graph-modal', 'history-modal', 'room-modal'].some(isOpen));
+        document.body.classList.toggle('modal-open', ['setup-modal', 'graph-modal', 'history-modal', 'room-modal', 'camera-modal'].some(isOpen));
     }
 
     let toastTimer = null;
@@ -1775,6 +1820,24 @@
         return { val, mult: r >= 162 ? 2 : (r >= 99 && r <= 109 ? 3 : 1) };
     }
 
+    // The board takes every touch for aiming, so a quick sideways flick is told apart here.
+    let flickStart = null;
+    function isFlick(ev) {
+        if(!flickStart || ev.pointerId !== flickStart.id || ev.type !== 'pointerup' || bigScreen.matches) return false;
+        const dx = ev.clientX - flickStart.x, dy = ev.clientY - flickStart.y, ms = ev.timeStamp - flickStart.t;
+        return Math.abs(dx) > 45 && Math.abs(dx) > 1.5 * Math.abs(dy) && ms < 400;
+    }
+
+    function setupBoardFlick() {
+        const section = byId('section-visual');
+        section.addEventListener('pointerdown', (e) => {
+            flickStart = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp };
+        }, true);
+        section.addEventListener('pointerup', (e) => {
+            if(isFlick(e) && e.clientX < flickStart.x) setTimeout(() => switchMainView(1), 0);
+        });
+    }
+
     // Press anywhere on the board (or pick up a dart), adjust under the magnifier, let go.
     function setupThrowing() {
         const magnifier = byId('magnifier'), magSVG = byId('mag-svg'), magScore = byId('magnifier-score');
@@ -1816,7 +1879,7 @@
                 dart.classList.remove('dragging');
                 draggedDart = -1;
                 // The turn may have moved on meanwhile (online play).
-                if(ev.type === 'pointerup' && canThrow()) throwDart(idx, hit.val, hit.mult, hit.x, hit.y);
+                if(ev.type === 'pointerup' && canThrow() && !isFlick(ev)) throwDart(idx, hit.val, hit.mult, hit.x, hit.y);
                 else renderDarts();
             };
             dart.style.transition = 'none';
@@ -1890,6 +1953,19 @@
         dartState = emptyDarts();
         if(total !== null) Object.assign(dartState[0], { total, n });
         selectedSlot = null;
+        afterDartsChanged();
+    }
+
+    // Puts whole darts in as this round (from the camera or the microphone).
+    function setDarts(list) {
+        if(!canThrow()) return;
+        dartState = emptyDarts();
+        list.slice(0, 3).forEach((d, i) => {
+            dartState[i] = { val: d.val, mult: d.mult, missed: d.val === 0 };
+            if(d.val !== 0 && d.x !== undefined) Object.assign(dartState[i], { x: Math.round(d.x), y: Math.round(d.y) });
+        });
+        selectedSlot = null;
+        hideHint();
         afterDartsChanged();
     }
 
@@ -1989,6 +2065,8 @@
 
         updateGridHints(res);
         updateScorePad(res);
+        Voice.turnChanged();
+        byId('btn-mic').disabled = byId('btn-cam').disabled = !canThrow();
         updateActionButtons(res);
         Online.updateTitle();
     }
@@ -2005,7 +2083,7 @@
             const after = n !== currentPlayerIndex ? `Next: ${players[n].name}` : 'Next';
             const wins = res.isWin && (gameMode === 'x01' || gameMode === 'clock' || gameMode === 'cricket' || res.isShanghai);
             label = wins ? 'Finish 🎯' : (res.isBust ? `Bust · ${after}` : after);
-            ready = isTurnOver();
+            ready = isTurnOver() || inScoreView();
         }
         next.textContent = label;
         next.disabled = disabled;
@@ -2110,7 +2188,8 @@
         }
         if(!Online.controls(currentPlayerIndex)) return;
         if(hasTotal() && IMPOSSIBLE_TOTALS.includes(dartState[0].total)) { toast(`${dartState[0].total} is not possible with three darts`); return; }
-        if(inScoreView() && !dartState.some(isThrown)) { toast('Enter the score of the round, 0 if nothing counted'); return; }
+        // Nothing typed is a round without points.
+        if(inScoreView() && !dartState.some(isThrown)) dartState = [{ ...emptyDarts()[0], total: 0, n: 3 }, ...emptyDarts().slice(1)];
         selectedSlot = null;
         if(Online.isGuest()) Online.act('next', { darts: dartState });
         else commitTurn();
