@@ -1,12 +1,13 @@
 // Finds the board and the dart tips in a photo with a small neural network, on the device itself.
 // The network draws six 96x96 maps for a 384x384 picture: one for each calibration point
-// (see camera.js), one for dart tips and one for flights (only a training aid). It looks at the whole photo first, then twice more at
-// the board seen straight from the front.
+// (see camera.js), one for dart tips and one for flights (only a training aid). It looks for the
+// board in the whole photo, then in closer parts of it if needed, and then twice more at the board
+// seen straight from the front.
 // Trained on open photo sets and drawn boards; sources and licences are in vision/README.md.
 const DartVision = (() => {
     const S = 384, N = S / 4, DIR = 'vision/';
     const CANON = Camera.CAL.map(([x, y]) => [x / 172 * 0.4 * S + S / 2, y / 172 * 0.4 * S + S / 2]);
-    const TIP_MIN = 0.5, BOARD_MIN = 0.25;
+    const TIP_MIN = 0.5, BOARD_MIN = 0.25, BOARD_GOOD = 0.6;
     let loading = null;
 
     function load() {
@@ -19,7 +20,7 @@ const DartVision = (() => {
             });
             ort.env.wasm.wasmPaths = new URL(DIR, location.href).href;
             ort.env.wasm.numThreads = 1;
-            return ort.InferenceSession.create(`${DIR}darts.onnx?v=1`, { executionProviders: ['wasm'] });
+            return ort.InferenceSession.create(`${DIR}darts.onnx?v=2`, { executionProviders: ['wasm'] });
         })();
         loading.catch(() => { loading = null; }); // may work on the next try
         return loading;
@@ -100,12 +101,31 @@ const DartVision = (() => {
         return tips.map(t => t.p);
     }
 
+    // Squares to look for the board in: the whole photo, then closer and closer, the middle first.
+    function windows(w, h) {
+        const out = [];
+        for(const part of [1, 0.6, 0.4, 0.27]) {
+            const size = Math.max(w, h) * part;
+            const starts = len => {
+                const n = len > size ? Math.ceil((len - size) / (size / 2)) + 1 : 1;
+                return Array.from({ length: n }, (_, i) => n > 1 ? (len - size) * i / (n - 1) : (len - size) / 2);
+            };
+            const level = starts(w).flatMap(x => starts(h).map(y => ({ x, y, size })));
+            const far = c => Math.hypot(c.x + size / 2 - w / 2, c.y + size / 2 - h / 2);
+            out.push(...level.sort((a, b) => far(a) - far(b)));
+        }
+        return out;
+    }
+
     async function detect(photo) {
         const session = await load(), levels = pyramid(photo);
-        const k = S / Math.max(photo.width, photo.height), ox = (S - photo.width * k) / 2, oy = (S - photo.height * k) / 2;
-        const whole = ([x, y]) => [(x - ox) / k, (y - oy) / k];
-        let board = readBoard(await run(session, picture(levels, whole)));
-        let cal = board.cal.map(whole), tips = [];
+        let board = { sure: -1 }, cal = null, tips = [];
+        for(const c of windows(photo.width, photo.height)) {
+            const map = ([x, y]) => [c.x + x * c.size / S, c.y + y * c.size / S];
+            const b = readBoard(await run(session, picture(levels, map)));
+            if(b.sure > board.sure) { board = b; cal = b.cal.map(map); }
+            if(b.sure >= BOARD_GOOD) break;
+        }
         for(let i = 0; i < 2; i++) {
             const map = Camera.homography(CANON, cal);
             if(!map) return { cal: null, tips: [] };
