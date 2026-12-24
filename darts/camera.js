@@ -1,40 +1,28 @@
-// Score from a photo: the board is found by four points on the outer edge of the double ring,
-// the darts by where their tips are. Everything can be dragged right by hand before it counts.
+// Score from the camera: the board is found by four points on the outer edge of the double ring,
+// the darts by where their tips are. The live picture is looked at from several angles while the
+// phone is moved (see vision.js); then the sharpest one is shown, where everything can be dragged
+// right by hand before it counts. Photos from the phone work the same way.
 const Camera = (() => {
-    // Clockwise degrees from the 20 to the wires 5|20, 13|6, 17|3 and 8|11, on the double's outer edge.
-    const CAL = [-9, 81, 171, 261].map(a => a * Math.PI / 180).map(a => [Math.sin(a) * 172, -Math.cos(a) * 172]);
+    const { CAL, fit, at: mapPoint } = BoardMath;
     const CAL_NAMES = ['5 | 20', '13 | 6', '17 | 3', '8 | 11'];
-    const MAX_SIDE = 2400;
+    const MAX_SIDE = 2400, LIVE_FIND = 1600, LIVE_TRACK = 1400, ALL_LOOKS = [1, 2, 3, 4], NEAR_WIRE = 2.5;
     // The app's board has its bull drawn twice as large as a real one. Radii of a real board,
     // and what they are in the app; between them the distance is stretched evenly.
     const BULL_IN = 6.4, BULL_OUT = 16, TREBLE = 99, APP_BULL_IN = 12.7, APP_BULL_OUT = 31.8;
 
-    let photo = null; // canvas with the picture, all points below are in its pixels
+    let mode = ''; // live, paused (page hidden while live), blocked (no camera) or review
+    let photo = null; // canvas with the picture, or the live video; all points below are in its pixels
     let view = null; // the part of the photo that is shown
     let cal = [], tips = [], step = '', note = '', run = 0, drag = null;
+    let live = null; // { stream, video, frame, best, got, read }
 
-    // Homography taking four points to four others.
+    // A function taking four points to four others and everything else along.
     function homography(from, to) {
-        const A = [];
-        from.forEach(([x, y], i) => {
-            const [u, v] = to[i];
-            A.push([x, y, 1, 0, 0, 0, -u * x, -u * y, u], [0, 0, 0, x, y, 1, -v * x, -v * y, v]);
-        });
-        for(let c = 0; c < 8; c++) {
-            let p = c;
-            for(let r = c + 1; r < 8; r++) if(Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
-            if(Math.abs(A[p][c]) < 1e-9) return null;
-            [A[c], A[p]] = [A[p], A[c]];
-            for(let r = 0; r < 8; r++) if(r !== c) {
-                const f = A[r][c] / A[c][c];
-                for(let k = c; k < 9; k++) A[r][k] -= f * A[c][k];
-            }
-        }
-        const h = A.map((row, i) => row[8] / row[i]);
-        return ([x, y]) => { const w = h[6] * x + h[7] * y + 1; return [(h[0] * x + h[1] * y + h[2]) / w, (h[3] * x + h[4] * y + h[5]) / w]; };
+        const m = fit(from, to);
+        return m && (p => mapPoint(m, p));
     }
 
-    const toBoard = () => homography(cal, CAL);
+    const toBoard = () => cal.length === 4 ? homography(cal, CAL) : null;
 
     function toAppBoard([x, y]) {
         const r = Math.hypot(x, y), part = (a, b, c, d) => c + (r - a) / (b - a) * (d - c);
@@ -55,57 +43,242 @@ const Camera = (() => {
         if(w > 20 && h > 20) view = { x, y, w, h };
     }
 
-    function readDarts() {
-        const map = toBoard();
-        if(!map) return [];
-        return tips.map(t => { const [x, y] = toAppBoard(map(t)); return { ...fieldAt(x, y), x, y }; });
+    const fieldOf = (p) => { const [x, y] = toAppBoard(p); return { ...fieldAt(x, y), x, y }; };
+    const sameField = (a, b) => a.val === b.val && a.mult === b.mult;
+    const label = (d) => d.val ? dartLabel({ v: d.val, m: d.mult }) : 'Miss';
+
+    // Would a hair's breadth change the score?
+    function nearWire(p) {
+        const d = fieldOf(p);
+        return [0, 1, 2, 3, 4, 5, 6, 7].some(i => !sameField(d, fieldOf([p[0] + NEAR_WIRE * Math.sin(i * Math.PI / 4), p[1] + NEAR_WIRE * Math.cos(i * Math.PI / 4)])));
     }
 
-    function open() {
+    function readDarts() {
+        const map = toBoard();
+        return map ? tips.map(t => fieldOf(map(t))) : [];
+    }
+
+    // --- LIVE PICTURE ---
+    async function open() {
         if(!canThrow()) return;
+        stopLive();
+        const my = ++run;
+        mode = 'live'; photo = null; view = null; cal = []; tips = []; drag = null;
+        step = `${currentGameId}:${gameRev}`;
+        note = 'Starting the camera…';
+        show();
+        let stream = null;
+        try {
+            stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } } });
+            const video = document.createElement('video');
+            video.muted = true; video.playsInline = true; video.srcObject = stream;
+            await video.play();
+            if(my !== run) throw new Error('closed');
+            live = { stream, video, frame: document.createElement('canvas'), best: null, got: DartVision.collector(true), read: null };
+            stream.getVideoTracks()[0].addEventListener('ended', () => { if(my === run && mode === 'live') noCamera('The camera stopped.'); });
+        } catch(e) {
+            if(stream) stream.getTracks().forEach(t => t.stop());
+            if(my !== run) return;
+            noCamera(e.name === 'NotAllowedError' ? 'The camera is blocked. Allow it for this page in the browser’s settings.' : 'The camera could not be used.');
+            return;
+        }
+        photo = live.video;
+        note = 'Point the camera at the board.';
+        paint(my);
+        watch(my);
+    }
+
+    function noCamera(why) {
+        stopLive();
+        run++;
+        mode = 'blocked'; photo = null;
+        note = `${why} You can also pick photos.`;
+        show();
+    }
+
+    function stopLive() {
+        if(!live) return;
+        live.stream.getTracks().forEach(t => t.stop());
+        live.video.srcObject = null;
+        live = null;
+    }
+
+    function paint(my) {
+        if(my !== run || mode !== 'live') return;
+        draw();
+        requestAnimationFrame(() => paint(my));
+    }
+
+    // The board and a little around it, inside the picture.
+    function boardBox(points, w, h) {
+        const xs = points.map(p => p[0]), ys = points.map(p => p[1]), pad = 0.9 * Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+        const x = Math.max(0, Math.min(...xs) - pad), y = Math.max(0, Math.min(...ys) - pad);
+        return { x, y, w: Math.min(w, Math.max(...xs) + pad) - x, h: Math.min(h, Math.max(...ys) + pad) - y };
+    }
+
+    // The live view closes in on the board once it is found.
+    function followBoard(w, h) {
+        const whole = { x: 0, y: 0, w, h };
+        if(!view || view.of !== `${w}x${h}`) { view = { ...whole, of: `${w}x${h}` }; return; }
+        const to = cal.length === 4 ? boardBox(cal, w, h) : whole;
+        for(const i in whole) view[i] += (to[i] - view[i]) * 0.08;
+    }
+
+    async function watch(my) {
+        let near = null, w = 0, h = 0, seen = 0, steady = 0, fails = 0, lost = 0;
+        while(my === run && mode === 'live') {
+            const { video, got } = live, c = live.frame;
+            if(!video.videoWidth || video.readyState < 2) { await new Promise(r => setTimeout(r, 50)); continue; }
+            if(w !== video.videoWidth || h !== video.videoHeight) near = null; // the phone was turned
+            w = video.videoWidth; h = video.videoHeight;
+            if(c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+            c.getContext('2d').drawImage(video, 0, 0);
+            let res = null;
+            const box = near ? boardBox(near, w, h) : { x: 0, y: 0, w, h };
+            try {
+                res = await DartVision.look(c, box, near ? LIVE_TRACK : LIVE_FIND, near, [ALL_LOOKS[seen % 4]]);
+                fails = 0;
+            } catch(e) {
+                console.error(e);
+                if(my !== run || mode !== 'live') return;
+                if(++fails >= 3) { take('The darts could not be looked for.'); return; }
+                await new Promise(r => setTimeout(r, 500));
+                continue;
+            }
+            if(my !== run || mode !== 'live') return;
+            near = res && res.sure >= 0.5 ? res.cal : null;
+            if(!near) {
+                if(++lost > 1) { cal = []; note = 'Point the camera at the board.'; }
+                continue;
+            }
+            lost = 0;
+            cal = near;
+            const best = live.best;
+            if(best && res.sharp < 0.5 * best.sharp) { note = 'Hold steadier…'; continue; } // blurred
+            if(!best || res.sharp > best.sharp) {
+                live.frame = best ? best.canvas : document.createElement('canvas');
+                live.best = { canvas: c, cal: near, sharp: res.sharp };
+            }
+            got.add(res, w, h);
+            seen++;
+            const read = got.read(), old = live.read;
+            const same = old && old.tips.length === read.tips.length
+                && read.tips.every(t => old.tips.some(o => sameField(fieldOf(o.p), fieldOf(t.p)) && Math.hypot(o.p[0] - t.p[0], o.p[1] - t.p[1]) < 6));
+            steady = same ? steady + 1 : 0;
+            live.read = read;
+            const n = read.tips.length;
+            const across = Math.max(Math.hypot(near[0][0] - near[2][0], near[0][1] - near[2][1]), Math.hypot(near[1][0] - near[3][0], near[1][1] - near[3][1]));
+            note = across < 0.22 * Math.min(w, h) ? 'Come closer to the board.' : read.views < 2 ? 'Move the phone slowly to one side, keeping the board in view.'
+                : `${n} dart${n === 1 ? '' : 's'} found. Keep moving slowly${n < 3 ? ', or tap Done' : ''}.`;
+            // Three sure ones need no other angle. Fewer may mean that one is still hidden, so look for longer.
+            const sure = n === 3 && read.tips.every(t => t.sure >= 0.5);
+            if(!read.maybe && steady >= 3 && (n === 3 ? seen >= (sure ? 6 : 8) && (sure || read.views >= 2) : n > 0 && read.views >= 3 && seen >= 12)) {
+                if(navigator.vibrate) navigator.vibrate(60);
+                take();
+                return;
+            }
+        }
+    }
+
+    // Ends the live picture and shows its sharpest frame with what was found.
+    function take(problem) {
+        if(mode !== 'live' || !live) return;
+        const { best, read, video } = live;
+        let canvas = best && best.canvas;
+        if(!canvas) {
+            if(!video.videoWidth) return;
+            canvas = document.createElement('canvas');
+            canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+            canvas.getContext('2d').drawImage(video, 0, 0);
+        }
+        stopLive();
+        run++;
+        review(canvas, best && best.cal, read, problem);
+    }
+
+    // --- THE RESULT ---
+    function review(canvas, board, read, problem) {
+        mode = 'review'; photo = canvas; drag = null; tips = [];
+        view = { x: 0, y: 0, w: photo.width, h: photo.height };
+        const byHand = 'Drag the four yellow points to the outer edge of the double ring, then tap each dart’s tip.';
+        if(board) {
+            cal = board;
+            const map = homography(CAL, cal), found = read ? read.tips : [];
+            tips = found.map(t => map(t.p));
+            zoomToBoard();
+            const close = found.map((t, i) => nearWire(t.p) ? label(fieldOf(t.p)) : '').filter(Boolean);
+            note = 'Check the result: drag what is off, tap to add a dart.'
+                + (close.length ? ` Close to a wire: ${close.join(', ')}.` : '')
+                + (read && read.views < 2 && (tips.length < 3 || found.some(t => t.sure < 0.5)) ? ' Seen from one side only, so a flight may hide a tip.' : '');
+        } else {
+            placeByHand();
+            note = `${problem || 'Board not found.'} ${byHand}`;
+        }
+        show();
+    }
+
+    function placeByHand() {
+        const cx = photo.width / 2, cy = photo.height / 2, r = Math.min(cx, cy) * 0.75;
+        cal = CAL.map(([x, y]) => [cx + x / 172 * r, cy + y / 172 * r]);
+    }
+
+    function show() {
+        byId('camera-modal').style.display = 'flex';
+        byId('camera-again').style.display = mode === 'live' ? 'none' : '';
+        byId('camera-done').textContent = mode === 'live' ? 'Done' : 'Use';
+        byId('camera-done').disabled = mode === 'blocked';
+        refreshModalState();
+        requestAnimationFrame(draw);
+    }
+
+    // --- PHOTOS FROM THE PHONE ---
+    function pick() {
         byId('camera-file').value = '';
         byId('camera-file').click();
     }
 
-    async function load(file) {
-        if(!file || !canThrow()) return;
-        let img;
-        try { img = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
-        catch(e) { toast('This picture could not be opened.'); return; }
-        const k = Math.min(1, MAX_SIDE / Math.max(img.width, img.height));
-        photo = document.createElement('canvas');
-        photo.width = Math.round(img.width * k);
-        photo.height = Math.round(img.height * k);
-        photo.getContext('2d').drawImage(img, 0, 0, photo.width, photo.height);
+    async function toCanvas(file) {
+        const img = await createImageBitmap(file, { imageOrientation: 'from-image' });
+        const k = Math.min(1, MAX_SIDE / Math.max(img.width, img.height)), c = document.createElement('canvas');
+        c.width = Math.round(img.width * k);
+        c.height = Math.round(img.height * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
         img.close();
-        const cx = photo.width / 2, cy = photo.height / 2, r = Math.min(cx, cy) * 0.75;
-        cal = CAL.map(([x, y]) => [cx + x / 172 * r, cy + y / 172 * r]);
-        tips = [];
-        view = { x: 0, y: 0, w: photo.width, h: photo.height };
-        step = `${currentGameId}:${gameRev}`;
-        byId('camera-modal').style.display = 'flex';
-        refreshModalState();
-        requestAnimationFrame(draw);
-        detect();
+        return c;
     }
 
-    async function detect() {
-        const my = ++run;
-        const byHand = 'Drag the four yellow points to the outer edge of the double ring, then tap each dart’s tip.';
-        note = byHand;
-        if(typeof DartVision !== 'undefined') {
-            note = 'Looking for the darts…';
-            draw();
+    // Several photos are taken to be of the same round, from different angles.
+    async function load(files) {
+        files = Array.from(files || []).slice(0, 8);
+        if(!files.length || !canThrow()) return;
+        stopLive();
+        const my = ++run, got = DartVision.collector();
+        let best = null, first = null, problem = '';
+        step = `${currentGameId}:${gameRev}`;
+        for(const [i, file] of files.entries()) {
+            let c;
+            try { c = await toCanvas(file); }
+            catch(e) { toast('This picture could not be opened.'); continue; }
+            if(my !== run) return;
+            if(!first) {
+                first = c;
+                mode = 'review'; photo = c; tips = []; drag = null;
+                view = { x: 0, y: 0, w: c.width, h: c.height };
+                placeByHand();
+            }
+            note = files.length > 1 ? `Looking for the darts… ${i + 1} / ${files.length}` : 'Looking for the darts…';
+            show();
             let res = null;
-            try { res = await DartVision.detect(photo); } catch(e) { console.error(e); }
-            if(my !== run || !photo) return;
-            if(res && res.cal) cal = res.cal;
-            if(res) tips = res.tips.slice(0, 3);
-            if(res && res.cal) zoomToBoard();
-            note = !res || !res.cal ? `Board not found. ${byHand}`
-                : `Check the result: drag what is off, tap to add a dart.`;
+            try { res = await DartVision.look(c, { x: 0, y: 0, w: c.width, h: c.height }, MAX_SIDE, null, ALL_LOOKS); }
+            catch(e) { console.error(e); problem = 'The darts could not be looked for.'; }
+            if(my !== run) return;
+            if(!res) continue;
+            got.add(res, c.width, c.height);
+            if(!best || res.sharp > best.sharp) best = { canvas: c, cal: res.cal, sharp: res.sharp };
         }
-        draw();
+        if(best) review(best.canvas, best.cal, got.read());
+        else if(first) review(first, null, null, problem);
+        else if(mode !== 'review') close();
     }
 
     // Where the picture sits in the view.
@@ -118,45 +291,54 @@ const Camera = (() => {
 
     function drawOverlay(ctx, k, ox, oy) {
         const at = ([x, y]) => [x * k + ox, y * k + oy];
-        const map = homography(CAL, cal);
+        const map = cal.length === 4 ? homography(CAL, cal) : null;
         if(map) {
+            const isLive = mode === 'live';
             ctx.strokeStyle = 'rgba(0, 230, 118, 0.85)';
             ctx.lineWidth = 1.2;
-            [172, 162, 109, 99, BULL_OUT, BULL_IN].forEach(r => {
+            (isLive ? [172] : [172, 162, 109, 99, BULL_OUT, BULL_IN]).forEach(r => {
                 ctx.beginPath();
                 for(let a = 0; a <= 360; a += 5) ctx.lineTo(...at(map([r * Math.sin(a * Math.PI / 180), -r * Math.cos(a * Math.PI / 180)])));
                 ctx.stroke();
             });
             ctx.beginPath();
-            for(let a = 9; a < 360; a += 18) {
+            for(let a = 9; a < 360 && !isLive; a += 18) {
                 const s = Math.sin(a * Math.PI / 180), c = -Math.cos(a * Math.PI / 180);
                 ctx.moveTo(...at(map([BULL_OUT * s, BULL_OUT * c])));
                 ctx.lineTo(...at(map([172 * s, 172 * c])));
             }
             ctx.stroke();
         }
-        const dot = (p, colour, label, below) => {
+        const dot = (p, colour, name, below) => {
             const [x, y] = at(p);
             ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.lineWidth = 3; ctx.strokeStyle = '#000'; ctx.stroke();
             ctx.lineWidth = 2; ctx.strokeStyle = colour; ctx.stroke();
             ctx.beginPath(); ctx.arc(x, y, 1.5, 0, 7); ctx.fillStyle = colour; ctx.fill();
             ctx.font = '800 13px sans-serif'; ctx.textAlign = 'center';
             ctx.lineWidth = 3; ctx.strokeStyle = '#000';
-            ctx.strokeText(label, x, y + (below ? 25 : -14)); ctx.fillText(label, x, y + (below ? 25 : -14));
+            ctx.strokeText(name, x, y + (below ? 25 : -14)); ctx.fillText(name, x, y + (below ? 25 : -14));
         };
+        if(mode === 'live') {
+            if(map && live && live.read) live.read.tips.forEach(t => dot(map(t.p), '#ff4081', label(fieldOf(t.p)), false));
+            return;
+        }
         cal.forEach((p, i) => dot(p, '#ffd740', CAL_NAMES[i], i === 2));
         const read = readDarts();
-        tips.forEach((p, i) => dot(p, '#ff4081', read[i] ? (read[i].val ? dartLabel({ v: read[i].val, m: read[i].mult }) : 'Miss') : '?', false));
+        tips.forEach((p, i) => dot(p, '#ff4081', read[i] ? label(read[i]) : '?', false));
     }
 
     function draw() {
-        if(!photo || !isOpen('camera-modal')) return;
+        if(!isOpen('camera-modal')) return;
+        const isLive = mode === 'live', pw = photo && (photo.videoWidth || photo.width), ph = photo && (photo.videoHeight || photo.height);
+        if(isLive || !photo) followBoard(pw || 3, ph || 4);
         const { c, w, h, dpr, k, ox, oy } = layout();
         const ctx = c.getContext('2d');
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, w, h);
-        ctx.drawImage(photo, ox, oy, photo.width * k, photo.height * k);
-        drawOverlay(ctx, k, ox, oy);
+        if(photo && pw) {
+            ctx.drawImage(photo, ox, oy, pw * k, ph * k);
+            drawOverlay(ctx, k, ox, oy);
+        }
         if(drag) {
             // Close-up of the point being moved; on the left, like on the board.
             const p = drag.list[drag.i], R = 65, z = k * 3, x = R + 10, y = p[1] * k + oy < 170 && p[0] * k + ox < 170 ? h - R - 10 : R + 10;
@@ -167,13 +349,16 @@ const Camera = (() => {
             ctx.restore();
             ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.strokeStyle = '#00e676'; ctx.lineWidth = 3; ctx.stroke();
         }
-        byId('camera-note').textContent = note;
-        const read = readDarts();
-        byId('camera-darts').innerHTML = [0, 1, 2].map(i => read[i]
-            ? `<button type="button" class="turn-slot filled" onclick="Camera.remove(${i})" title="Remove">${read[i].val ? dartLabel({ v: read[i].val, m: read[i].mult }) : 'Miss'} ✕</button>`
+        setIfNew('camera-note', 'textContent', note);
+        const read = isLive ? (live && live.read ? live.read.tips.map(t => fieldOf(t.p)) : []) : readDarts();
+        setIfNew('camera-darts', 'innerHTML', [0, 1, 2].map(i => read[i]
+            ? `<button type="button" class="turn-slot filled" ${isLive ? 'disabled' : `onclick="Camera.remove(${i})" title="Remove"`}>${label(read[i])}${isLive ? '' : ' ✕'}</button>`
             : `<button type="button" class="turn-slot" disabled>${i + 1}</button>`).join('')
-            + `<div class="turn-total"><strong>${read.reduce((a, d) => a + d.val * d.mult, 0)}</strong></div>`;
+            + `<div class="turn-total"><strong>${read.reduce((a, d) => a + d.val * d.mult, 0)}</strong></div>`);
     }
+
+    const shown = {};
+    function setIfNew(id, prop, value) { if(shown[id] !== value) byId(id)[prop] = shown[id] = value; }
 
     function setupPointers() {
         const c = byId('camera-canvas');
@@ -182,7 +367,7 @@ const Camera = (() => {
             return [(e.clientX - r.left - ox) / k, (e.clientY - r.top - oy) / k];
         };
         c.addEventListener('pointerdown', (e) => {
-            if(!photo || drag || e.button > 0) return;
+            if(mode !== 'review' || drag || e.button > 0) return;
             const p = at(e), reach = 26 / layout().k;
             let best = null;
             [tips, cal].forEach(list => list.forEach((q, i) => {
@@ -210,13 +395,18 @@ const Camera = (() => {
         const end = (e) => { if(drag && e.pointerId === drag.id) { drag = null; draw(); } };
         c.addEventListener('pointerup', end);
         c.addEventListener('pointercancel', end);
-        byId('camera-file').addEventListener('change', (e) => load(e.target.files[0]));
+        byId('camera-file').addEventListener('change', (e) => load(e.target.files));
         window.addEventListener('resize', draw);
+        document.addEventListener('visibilitychange', () => {
+            if(document.hidden && mode === 'live') { stopLive(); run++; mode = 'paused'; photo = null; }
+            else if(!document.hidden && mode === 'paused') canThrow() ? open() : close();
+        });
     }
 
-    function remove(i) { run++; tips.splice(i, 1); draw(); }
+    function remove(i) { if(mode !== 'review') return; run++; tips.splice(i, 1); draw(); }
 
     function use() {
+        if(mode === 'live') { take(); return; }
         const darts = readDarts(), ok = canThrow() && step === `${currentGameId}:${gameRev}`;
         close();
         if(!ok) { toast('The turn has already changed.'); return; }
@@ -224,12 +414,13 @@ const Camera = (() => {
     }
 
     function close() {
+        stopLive();
         run++;
-        photo = null; drag = null; tips = [];
+        mode = ''; photo = null; drag = null; tips = []; cal = [];
         byId('camera-modal').style.display = 'none';
         refreshModalState();
     }
 
-    return { open, load, remove, use, close, setup: setupPointers, homography, CAL,
-        get state() { return { cal, tips, note }; } };
+    return { open, pick, load, remove, use, close, setup: setupPointers,
+        get state() { return { mode, cal, tips, note, read: live ? live.read : null }; } };
 })();

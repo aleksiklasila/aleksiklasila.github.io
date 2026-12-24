@@ -984,12 +984,13 @@
         <div id="camera-darts"></div>
         <div class="dialog-actions">
             <button type="button" class="secondary" onclick="Camera.close()">Cancel</button>
-            <button type="button" class="secondary" onclick="Camera.open()">New photo</button>
-            <button type="button" onclick="Camera.use()">Use</button>
+            <button type="button" class="secondary" onclick="Camera.pick()">Photos</button>
+            <button type="button" class="secondary" id="camera-again" onclick="Camera.open()">Again</button>
+            <button type="button" id="camera-done" onclick="Camera.use()">Use</button>
         </div>
     </div>
 </div>
-<input type="file" id="camera-file" accept="image/*" capture="environment" style="display:none;">
+<input type="file" id="camera-file" accept="image/*" multiple style="display:none;">
 
 <input type="file" id="import-file" accept=".json,application/json" style="display:none;">
 
@@ -1024,7 +1025,7 @@
     <button type="button" class="turn-slot" id="slot-2" onclick="selectSlot(2)" title="Tap to correct">3</button>
     <div class="turn-total"><span id="turn-label">Turn</span><strong id="turn-total">0</strong></div>
     <button type="button" class="turn-tool" id="btn-mic" onclick="Voice.toggle()" title="Say the round" aria-label="Say the round"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg></button>
-    <button type="button" class="turn-tool" id="btn-cam" onclick="Camera.open()" title="Photo of the board" aria-label="Photo of the board"><svg viewBox="0 0 24 24"><path d="M9 3 7.2 5H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 15a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-2a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/></svg></button>
+    <button type="button" class="turn-tool" id="btn-cam" onclick="Camera.open()" title="Read the darts with the camera" aria-label="Read the darts with the camera"><svg viewBox="0 0 24 24"><path d="M9 3 7.2 5H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 15a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-2a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/></svg></button>
     <div id="voice-bar"></div>
 </div>
 
@@ -1062,8 +1063,9 @@
 <script src="online.js?v=4"></script>
 <script src="speech-intent.js?v=2"></script>
 <script src="voice.js?v=3"></script>
-<script src="camera.js?v=2"></script>
-<script src="vision.js?v=2"></script>
+<script src="board-math.js?v=1"></script>
+<script src="vision.js?v=3"></script>
+<script src="camera.js?v=3"></script>
 <script>
     const txt = { bust: 'BUST', win: 'Wins!' };
 

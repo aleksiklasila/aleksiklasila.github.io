@@ -1,6 +1,8 @@
 # Dart detection
 
-`darts.onnx` finds the board and the dart tips in a photo. `../vision.js` runs it in the browser, so photos never leave the device.
+`darts.onnx` finds the board and the dart tips in a photo. `../vision-worker.js` runs it in the browser, so pictures never leave the device.
+
+`../vision.js` adds up looks at the board: the same picture turned and mirrored, and pictures from other angles. A tip stays on the same spot of the board, a flight does not.
 
 The network was trained from scratch on drawn boards and these photos:
 
@@ -21,6 +23,15 @@ The network was trained from scratch on drawn boards and these photos:
 | DeepDarts second board, 70 photos (automatic labels) | 84 of 106 | 70 | 42 of 70 |
 
 \* Measured before the final training step, which also used these photos.
+
+The table is for one look at one photo. Adding looks up, with the same network:
+
+| Photos | One look | One photo, five looks | Angles added up |
+|---|---|---|---|
+| Home board, one round from 6 angles | 2 of 6 | 4 of 6 | 15 of 15 pairs |
+| dartscribe, 83 photos with two darts* | 29 of 83 | 34 of 83 | 40 of 51 sets of three cameras |
+
+\* Whole rounds right. Some of these photos may have been in training, so compare the columns, not the totals.
 
 The same types of darts were in the training photos. Darts that look different are found less often.
 
