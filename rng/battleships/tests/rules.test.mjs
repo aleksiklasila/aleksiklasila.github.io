@@ -1,6 +1,7 @@
 // node rng/battleships/tests/rules.test.mjs
 import assert from 'node:assert/strict'
 import * as R from '../rules.js'
+import * as Bots from '../bots.js'
 import { isPic, pack, unpack } from '../draw.js'
 
 let seed = 7
@@ -161,6 +162,37 @@ const zone = z => ({ zone: z })
 // The way with the most room for a ship.
 const aim = (o, cell, cfg) => [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, y]) => R.line(cell, x, y, R.reach(cfg), cfg.m))
   .map(l => { const i = l.findIndex(c => o?.misses.includes(c)); return i > 0 ? l.slice(0, i) : l }).sort((a, b) => b.length - a.length)[0]
+{ // bots: make way for people, choose only what is allowed, and end their games
+  const S = room(8); S.players[3].bot = S.players[6].bot = true
+  assert.equal(R.join(S, 'late', 0).id, 'late'); assert.deepEqual([S.players.length, S.players.some(p => p.id === '6')], [8, false])
+  assert.equal(new Set(Array.from({ length: 30 }, () => Bots.portrait(rng))).size > 5 && isPic(Bots.portrait(rng)), true)
+  for (const [k, n, m, diagonal] of [[2, 3, 10, 0], [4, 3, 10, 0], [4, 3, 6, 1], [3, 3, 4, 0], [8, 4, 4, 0], [4, 6, 5, 0], [5, 3, 3, 1]]) {
+    let rounds = 0, darts = 0, used = 0
+    const games = m > 6 ? 15 : 60
+    for (let g = 0; g < games; g++) {
+      const S = room(k, { n, m, diagonal }); R.start(S, rng)
+      while (!R.over(S) && S.round < 1000) {
+        for (const phase of ['move', 'aim']) {
+          S.phase = phase
+          const picks = {}
+          for (const p of R.alive(S)) {
+            const a = picks[p.id] = Bots[phase](S, p, rng)
+            assert.ok(R.valid(S, p.id, { ...a, game: S.game, round: S.round, phase }), JSON.stringify([phase, a, p]))
+            if (a.power) used++
+          }
+          phase === 'move' ? R.move(S, picks, rng) : R.fire(S, picks, rng)
+        }
+        darts += S.shots.length
+        R.news(S, rng)
+      }
+      assert.ok(S.round < 1000); rounds += S.round - 1
+    }
+    assert.ok(used > 0)
+    console.log(`${k} bots, ${n}x${n} of ${m}x${m}: ${(rounds / games).toFixed(1)} rounds`)
+  }
+  const T = room(3); R.start(T, rng); T.players[1].bot = T.players[2].bot = true
+  assert.equal(R.over(T), false); T.players[0].alive = false; assert.equal(R.over(T), true, 'only bots left')
+}
 // Whole games of simple players: always end, never share a zone.
 for (const [k, n, m] of [[2, 3, 10], [4, 3, 10], [4, 3, 8], [4, 3, 6], [2, 3, 4], [3, 3, 4], [5, 3, 4], [8, 4, 4], [4, 3, 3], [4, 6, 5]]) {
   let rounds = 0, killed = 0

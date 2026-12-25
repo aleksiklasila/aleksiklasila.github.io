@@ -43,7 +43,12 @@ export const lobby = host => ({ game: 0, phase: 'lobby', round: 0, host, cfg: { 
 export function join(S, id, face) {
   let p = player(S, id)
   if (p) { p.on = true; return p }
-  if (S.players.length >= MAX_PLAYERS) return
+  if (S.players.length >= MAX_PLAYERS) {
+    // A bot makes way for a person.
+    const bot = S.phase === 'lobby' ? S.players.findLastIndex(p => p.bot) : -1
+    if (bot < 0) return
+    S.players.splice(bot, 1)
+  }
   const free = COLORS.map((_, i) => i).filter(i => !S.players.some(p => p.face === i))
   p = { id, face: free.includes(face) ? face : free[0], pic: '', on: true, alive: false, zone: -1, ships: [], hits: [], misses: [], score: 0, kills: 0, died: 0, powers: [], ready: false }
   S.players.push(p)
@@ -217,7 +222,8 @@ export function fire(S, picks, rng = Math.random) {
   }
 }
 
-export const over = S => alive(S).length < 2 || S.cfg.rounds > 0 && S.round > S.cfg.rounds
+// Nobody has to watch bots fight it out.
+export const over = S => alive(S).length < 2 || alive(S).every(p => p.bot) || S.cfg.rounds > 0 && S.round > S.cfg.rounds
 // Start of a round: who died in the last one, and what the attackers earned.
 export function news(S, rng = Math.random) {
   const { m, when } = S.cfg, list = alive(S), hits = S.shots.filter(s => s.hit && s.fresh)

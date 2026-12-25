@@ -1,4 +1,5 @@
 import * as R from './rules.js'
+import * as Bots from './bots.js'
 import { Net, randomKey, VERSION } from './net.js'
 import { View } from './view.js'
 
@@ -37,6 +38,12 @@ const view = new View({
   face: face => { look.face = face; keep(); act({ t: 'face', face }) },
   draw: pic => { look.pic = pic; keep(); act({ t: 'draw', pic }) },
   option: key => { if (host()) { R.nextOption(S, key); share() } },
+  bot: id => {
+    if (!host() || S.phase !== 'lobby') return
+    if (id) S.players = S.players.filter(p => p.id !== id || !p.bot)
+    else if (S.players.length < R.MAX_PLAYERS) Object.assign(R.join(S, 'bot-' + randomKey(), Math.floor(Math.random() * R.COLORS.length)), { bot: true, pic: Bots.portrait() })
+    share()
+  },
   count: len => { if (host()) { R.nextCount(S, len); share() } },
   start: () => { if (host() && ['lobby', 'end'].includes(S.phase) && R.start(S)) enter('place') },
   lobby: () => { if (host() && S.phase === 'end') toLobby() },
@@ -66,7 +73,12 @@ function share() {
 function enter(phase, ms) {
   S.phase = phase
   picks = {}
-  for (const p of S.players) p.ready = false
+  for (const p of S.players) {
+    p.ready = !!p.bot && p.alive && ['place', 'move', 'aim'].includes(phase)
+    if (!p.ready || phase === 'place') continue
+    const a = Bots[phase](S, p)
+    if (R.valid(S, p.id, { ...a, game: S.game, round: S.round, phase })) picks[p.id] = a
+  }
   total = ms ?? (phase === 'place' ? R.placeTime(S) : ['move', 'aim'].includes(phase) ? S.cfg.t * 1000 : 0)
   endsAt = now() + total
   share()
@@ -86,6 +98,7 @@ const go = () => enter(R.over(S) ? 'end' : 'move')
 
 function handle(id, m) {
   const p = R.player(S, id)
+  if (m.t === 'join' && !p && R.join(S, id, m.face)) { R.draw(S, id, m.pic); share() }
   if (m.t === 'draw' && R.draw(S, id, m.pic)) share()
   if (m.t === 'face' && R.paint(S, id, m.face)) share()
   if (m.t === 'place' && p) {
@@ -123,7 +136,7 @@ function lead(over) {
   if (!S) { S = R.lobby(me); R.join(S, me, look.face); R.draw(S, me, look.pic) }
   else if (over) {
     S.host = me
-    for (const p of S.players) { p.on = p.id === me; away.set(p.id, now()) }
+    for (const p of S.players) { p.on = p.id === me || !!p.bot; away.set(p.id, now()) }
     patience = now() + 8000
     enter(S.phase, quick[S.phase])
   }
@@ -146,7 +159,7 @@ const on = {
   host: over => { lead(over); status() },
   guest: () => { S = null; status() },
   missing: () => S.players.some(p => !p.on),
-  rank: () => S && R.player(S, me) ? S.players.filter(p => p.on && p.id !== S.host).findIndex(p => p.id === me) : -1,
+  rank: () => S && R.player(S, me) ? S.players.filter(p => p.on && !p.bot && p.id !== S.host).findIndex(p => p.id === me) : -1,
   joined: (id, m) => { R.join(S, id, Number.isInteger(m.face) ? m.face : 0); R.draw(S, id, m.pic); share() },
   left: id => { const p = R.player(S, id); if (p) { p.on = false; away.set(id, now()); share() } },
   message: handle,
@@ -158,6 +171,8 @@ const on = {
     view.invite(address())
     // The host may have restarted, or the choice got lost on the way.
     const p = R.player(S, me), a = view.mine, d = S.phase === 'place' && view.draft
+    // The room was full when this phone came. Maybe there is a seat by now.
+    if (!p && S.phase === 'lobby') net.send({ t: 'join', ...look })
     if (d && p && (p.ready !== d.done || JSON.stringify(p.ships) !== JSON.stringify(d.ships))) net.send({ t: 'place', ...d })
     if (a && p && !p.ready && R.valid(S, me, a)) net.send({ t: 'pick', ...a })
   }
