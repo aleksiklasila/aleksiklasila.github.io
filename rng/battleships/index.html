@@ -25,7 +25,8 @@
     </div>
     <div id="sea">
       <div id="world"><div id="zones"></div><div id="fleets"></div><div id="fx"></div></div>
-      <div id="zoom" hidden><div id="cells"></div><button id="back" aria-label="Back">✕</button></div>
+      <div id="zoom" hidden><div id="cells"></div></div>
+      <div id="tools"><button id="back" aria-label="Back" hidden>✕</button><span id="powers"></span></div>
       <div id="place" hidden><div id="yard"></div><div id="placing"><button id="mix" aria-label="Shuffle">🎲</button><button id="ready" class="big" aria-label="Ready">✓</button></div></div>
       <div id="news" hidden></div>
     </div>
@@ -38,9 +39,10 @@
 
   <div id="pad" hidden>
     <canvas id="paper"></canvas>
+    <div id="hues"></div>
     <div>
       <button data-pen="1" aria-label="Black"><i></i></button><button data-pen="2" aria-label="White"><i></i></button><button data-pen="0" aria-label="Rubber"><i></i></button>
-      <button id="hue" aria-label="Another colour">🎨</button><button id="wipe" aria-label="Clear">🗑️</button>
+      <button id="wipe" aria-label="Clear">🗑️</button>
     </div>
     <button id="drawn" class="big" aria-label="Done">✓</button>
   </div>

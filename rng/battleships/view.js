@@ -1,15 +1,16 @@
 // Draws the state the host sent. Fog is laid here: a phone shows its own zone,
 // the ones next to it (diagonally too, if the host allows diagonals), and what a hit gave away.
-import { FACES, FLIGHT, SHIPS, fits, fleet, inLine, line, near, player, reach, shipCells, shotAt, turn, valid } from './rules.js'
+import { COLORS, FLIGHT, SHIPS, fits, fleet, inLine, line, near, player, ranking, canStart, reach, shipCells, shotAt, targets, turn, valid } from './rules.js'
 import { Pad, url } from './draw.js'
 import { qr, qrPath } from './qr.js'
 
 const $ = id => document.getElementById(id)
 const el = (cls, text) => { const e = document.createElement('div'); e.className = cls; if (text !== undefined) e.textContent = text; return e }
-const color = p => FACES[p.face][1], text = (e, s) => { if (e.textContent !== s || e.pic) { e.textContent = s; e.pic = '' } }
-// The player's own picture, or a sea animal until there is one.
+const color = p => COLORS[p.face], text = (e, s) => { if (e.textContent !== s || e.pic) { e.textContent = s; e.pic = '' } }
+const POWER = { torpedo: '🚀', bomb: '💣', rain: '🌧️' }
+// The player's own picture, or a pencil while it is being drawn.
 const paint = (e, p) => {
-  if (!p.pic) return text(e, FACES[p.face][0])
+  if (!p.pic) return text(e, '✏️')
   if (e.pic === p.pic) return
   const i = new Image()
   i.src = url(p.pic); i.alt = ''; i.draggable = false
@@ -20,13 +21,14 @@ const show = (id, on) => { $(id).hidden = !on }
 
 const OPTION_ICONS = {
   n: ['🌊', 'World size', v => `${v}×${v}`], m: ['⚓', 'Cells', v => `${v}×${v}`], t: ['⏱️', 'Seconds per choice', v => v],
-  rounds: ['🔁', 'Rounds', v => v || '∞'], hit: ['💥', 'Points for a hit', v => '+' + v], kill: ['☠️', 'Points for a kill', v => '+' + v],
-  coward: ['🐚', 'Lost points without neighbours', v => v ? '−' + v : '0'], diagonal: ['🧭', 'Diagonal moves and shots', v => v ? '✳' : '✚'],
+  rounds: ['🔁', 'Rounds', v => v || '∞'],
+  gift: ['🎁', 'Reward for attacking', v => ['✕', '🎲', '🚀', '💣', '🌧️'][v]], when: ['🏅', 'What earns a reward', v => ['💥', '🚢', '☠️'][v]],
+  diagonal: ['🧭', 'Diagonal moves and shots', v => v ? '✳' : '✚'],
   marks: ['👁️', 'Ships and hits on the map', v => v ? '✓' : '✕']
 }
 
 export class View {
-  constructor({ me, pick, place, option, count, face, draw, drawn, start, lobby, stop, share }) {
+  constructor({ me, pick, place, option, count, face, draw, start, lobby, stop, share }) {
     Object.assign(this, { me, pick, place })
     this.S = null
     this.deadline = this.total = 0
@@ -50,11 +52,15 @@ export class View {
       b.onclick = () => count(len)
       $('options').append(b)
     }
-    this.board = new Pad($('paper'), draw)
+    this.board = new Pad($('paper'), pic => { draw(pic); $('drawn').disabled = !pic })
     for (const b of document.querySelectorAll('[data-pen]')) b.onclick = () => { this.board.pen = +b.dataset.pen; this.pens() }
-    $('hue').onclick = face
+    $('hues').append(...COLORS.map((c, i) => {
+      const b = document.createElement('button')
+      b.style.background = c; b.setAttribute('aria-label', 'Colour ' + (i + 1)); b.onclick = () => face(i)
+      return b
+    }))
     $('wipe').onclick = () => this.board.clear()
-    $('drawn').onclick = () => { drawn(); this.pad(false) }
+    $('drawn').onclick = () => this.pad(false)
     $('start').onclick = $('replay').onclick = start
     $('setup').onclick = lobby
     $('qr').onclick = share
@@ -94,6 +100,7 @@ export class View {
       this.timers.forEach(clearTimeout); this.timers = []
       this.pending.clear()
       this.mine = null
+      this.power = null
       this.draft = null
       this.held = false
       this.undraw()
@@ -117,13 +124,23 @@ export class View {
     const playing = !['lobby', 'end'].includes(S.phase)
     show('lobby', S.phase === 'lobby'); show('game', playing); show('end', S.phase === 'end')
     this.renderChips()
-    if (S.phase === 'lobby') this.renderLobby(); else this.pad(false)
+    if (S.phase === 'lobby') this.renderLobby()
+    // Nobody plays without a picture of their own.
+    if (this.self && !playing) {
+      $('pad').style.setProperty('--c', color(this.self))
+      ;[...$('hues').children].forEach((b, i) => {
+        const owner = S.players.find(p => p.face === i)
+        b.disabled = !!owner; b.className = !owner ? '' : owner === this.self ? 'on' : 'taken'
+      })
+    }
+    if (playing) this.pad(false); else if (this.self && !this.self.pic) this.pad(true)
     if (playing) this.renderGame()
     if (S.phase === 'end') this.renderEnd()
   }
   renderChips() {
     const S = this.S, box = $('chips'), lobby = S.phase === 'lobby'
     show('chips', S.phase !== 'end')
+    const places = ranking(S)
     for (const [id, c] of this.chips) if (!player(S, id)) { c.remove(); this.chips.delete(id) }
     for (const p of S.players) {
       let c = this.chips.get(p.id)
@@ -141,11 +158,10 @@ export class View {
       const pen = c.querySelector('u')
       if (lobby && p.id === this.me) { if (!pen) c.append(Object.assign(document.createElement('u'), { textContent: '✏️' })) } else pen?.remove()
       b.hidden = lobby
-      let points = p.score
-      for (const i of this.pending) if (S.shots[i].by === p.id && S.shots[i].hit && S.shots[i].fresh) points -= S.cfg.hit
-      if (c.points !== undefined && c.game === S.game && points !== c.points) this.plus(c, points - c.points)
-      c.points = points; c.game = S.game
-      text(b, String(points))
+      // What this player has earned; for the dead, the place they made.
+      const out = !p.alive && p.zone >= 0
+      text(b, out ? '#' + places.find(r => r.p === p).place : p.powers.map(k => POWER[k]).join(''))
+      b.className = out ? 'place' : ''
       const done = p.ready && ['place', 'move', 'aim'].includes(S.phase), tick = c.querySelector('i')
       if (done && !tick) c.append(Object.assign(document.createElement('i'), { textContent: '✓' }))
       if (!done) tick?.remove()
@@ -154,8 +170,8 @@ export class View {
     if (alone && !none) box.append(el('chip none'))
     if (!alone) none?.remove()
   }
-  plus(chip, n) {
-    const e = el('plus' + (n < 0 ? ' bad' : ''), n < 0 ? '🐚' + n : '+' + n)
+  plus(chip, what) {
+    const e = el('plus', what)
     chip.append(e)
     e.animate([{ transform: 'translate(-50%,0) scale(.4)' }, { transform: 'translate(-50%,4px) scale(1.2)', offset: .2 }, { transform: 'translate(-50%,4px)', offset: .8 }, { transform: 'translate(-50%,-6px)', opacity: 0 }], 1500).onfinish = () => e.remove()
   }
@@ -164,18 +180,18 @@ export class View {
     if ($('pad').hidden === !on) return
     show('pad', on)
     if (!on) return
+    $('drawn').disabled = !this.self?.pic
     this.board.load(this.self?.pic)
     this.board.pen = 1
     this.pens()
   }
   pens() { for (const b of document.querySelectorAll('[data-pen]')) b.classList.toggle('on', +b.dataset.pen === this.board.pen) }
   renderLobby() {
-    if (this.self) $('pad').style.setProperty('--c', color(this.self))
     const S = this.S
     for (const b of $('options').querySelectorAll('[data-len]')) { text(b.lastChild, '×' + S.cfg.ships[b.dataset.len]); b.classList.toggle('none', !S.cfg.ships[b.dataset.len]) }
     for (const b of $('options').querySelectorAll('[data-key]')) text(b.lastChild, String(OPTION_ICONS[b.dataset.key][2](S.cfg[b.dataset.key])))
     $('options').classList.toggle('fixed', !this.hosting)
-    $('start').disabled = !this.hosting || S.players.filter(p => p.on).length < 2
+    $('start').disabled = !this.hosting || !canStart(S)
     $('start').classList.toggle('wait', !this.hosting)
     text($('start'), this.hosting ? '▶' : '⏳')
   }
@@ -197,6 +213,7 @@ export class View {
     }
     this.size()
     this.renderYard()
+    this.renderTools()
 
     for (const [id, f] of this.fleets) if (!player(S, id)) { f.remove(); this.fleets.delete(id) }
     const ghosts = new Map()
@@ -227,7 +244,7 @@ export class View {
     })
 
     $('fx').querySelectorAll('.mark.aim').forEach(e => e.remove())
-    if (S.phase === 'aim') for (const cell of this.mine?.cells ?? []) {
+    if (S.phase === 'aim') for (const cell of this.mine ? targets(this.mine, m) : []) {
       const e = el('mark aim'), [x, y] = this.spot(this.mine.zone, cell)
       e.style.cssText = `--c:${color(me)};left:${x}px;top:${y}px`
       $('fx').append(e)
@@ -278,22 +295,20 @@ export class View {
     return [p.hits.filter(c => !air.has(c)), p.misses.filter(c => !air.has(c))]
   }
   renderEnd() {
-    const S = this.S, list = S.players.filter(p => p.zone >= 0).sort((a, b) => b.score - a.score)
-    const key = JSON.stringify(list.map(p => [p.id, p.score, p.pic])) + S.game
+    const S = this.S, list = ranking(S), key = JSON.stringify(list.map(r => [r.p.id, r.place, r.p.pic])) + S.game
     if (this.ended !== key) {
       this.ended = key
-      $('ranks').replaceChildren(...list.map((p, i) => {
-        const e = el('rank' + (p.score === list[0].score ? ' win' : ''))
+      $('ranks').replaceChildren(...list.map(({ p, place }, i) => {
+        const e = el('rank' + (place === 1 ? ' win' : '')), s = document.createElement('span')
         e.style.cssText = `--c:${color(p)};animation-delay:${(list.length - i) * .12}s`
-        const s = document.createElement('span')
         paint(s, p)
-        if (p.score === list[0].score) e.append('🏆')
-        e.append(s, Object.assign(document.createElement('b'), { textContent: p.score }))
+        e.append(Object.assign(document.createElement('b'), { textContent: place === 1 ? '🏆' : place }), s,
+          Object.assign(document.createElement('small'), { textContent: `💥${p.score}` + (p.kills ? ` ☠️${p.kills}` : '') }))
         return e
       }))
     }
     show('setup', this.hosting)
-    $('replay').disabled = !this.hosting || S.players.filter(p => p.on).length < 2
+    $('replay').disabled = !this.hosting || !canStart(S)
     $('replay').classList.toggle('wait', !this.hosting)
     text($('replay'), this.hosting ? '▶' : '⏳')
   }
@@ -366,6 +381,29 @@ export class View {
     }
   }
 
+  // --- Powers: tapped, then used with this round's shot
+  renderTools() {
+    const S = this.S, box = $('powers'), me = this.self, list = me?.alive && S.phase !== 'place' ? me.powers : []
+    const key = list.join() + S.phase + this.power
+    if (box.key === key) return
+    box.key = key
+    box.replaceChildren(...list.map((kind, i) => {
+      const b = document.createElement('button')
+      b.textContent = POWER[kind]; b.title = kind; b.setAttribute('aria-label', kind); b.dataset.power = kind
+      b.disabled = S.phase !== 'aim'
+      b.classList.toggle('on', S.phase === 'aim' && this.power === kind && list.indexOf(kind) === i)
+      b.onclick = () => {
+        this.power = this.power === kind ? null : kind
+        const { zone, cells } = this.mine ?? {}
+        // Already aimed: the same place, the other way.
+        if (cells) this.choose({ zone, cells: this.power === 'bomb' ? cells.slice(0, 1) : cells })
+        else this.render()
+        if (this.zoomed !== undefined) this.repaint?.()
+      }
+      return b
+    }))
+  }
+
   // --- Choosing
   tap(zone) {
     const S = this.S
@@ -374,7 +412,7 @@ export class View {
   }
   choose(a) {
     const S = this.S
-    this.mine = { ...a, game: S.game, round: S.round, phase: S.phase }
+    this.mine = { ...a, power: S.phase === 'aim' ? this.power : null, game: S.game, round: S.round, phase: S.phase }
     navigator.vibrate?.(12)
     this.pick(this.mine)
     this.render()
@@ -396,12 +434,16 @@ export class View {
       box.style.setProperty('--c', color(p))
       box.append(b)
     }
-    const mark = cells => [...box.children].forEach((u, c) => {
-      const i = cells.indexOf(c)
-      u.classList.toggle('on', i >= 0)
-      u.dataset.nth = i >= 0 ? i + 1 : ''
-    })
-    mark(this.mine?.zone === zone ? this.mine.cells : [])
+    const mark = cells => {
+      const bomb = this.power === 'bomb', all = cells.length ? targets({ cells, power: this.power }, m) : []
+      ;[...box.querySelectorAll('u')].forEach((u, c) => {
+        const i = all.indexOf(c)
+        u.classList.toggle('on', i >= 0)
+        u.dataset.nth = i < 0 ? '' : bomb ? '💣' : i + 1
+      })
+    }
+    this.repaint = () => mark(this.mine?.zone === zone ? this.mine.cells : [])
+    this.repaint()
     // From the first cell the finger draws a line of shots.
     if (!p || p !== this.self) box.onpointerdown = e => {
       if (this.drawing) return
@@ -414,6 +456,7 @@ export class View {
       mark(cells)
       box.onpointermove = v => {
         if (v.pointerId !== e.pointerId) return
+        if (this.power === 'bomb') { cells = [spot(v.clientY - r.top) * m + spot(v.clientX - r.left)]; return mark(cells) }
         const x = spot(v.clientX - r.left) - from % m, y = spot(v.clientY - r.top) - Math.floor(from / m), wide = Math.abs(x) >= Math.abs(y)
         cells = line(from, wide ? Math.sign(x) : 0, wide ? 0 : Math.sign(y), Math.min(reach(S.cfg), 1 + Math.max(Math.abs(x), Math.abs(y))), m)
         mark(cells)
@@ -422,13 +465,13 @@ export class View {
         if (v.pointerId !== e.pointerId) return
         this.undraw()
         // Nothing new to find there.
-        if (v.type === 'pointercancel' || cells.every(c => box.children[c].className.includes('known'))) return mark(this.mine?.zone === zone ? this.mine.cells : [])
+        if (v.type === 'pointercancel' || targets({ cells, power: this.power }, m).every(c => box.children[c].className.includes('known'))) return this.repaint()
         this.choose({ zone, cells })
         this.timers.push(setTimeout(() => this.unzoom(), 300))
       }
     }
     this.zoomed = zone
-    show('zoom', true)
+    show('zoom', true); show('back', true)
     $('zoom').animate([this.small(zone), { transform: 'none' }], { duration: 170, easing: 'ease-out' })
   }
   undraw() {
@@ -443,6 +486,7 @@ export class View {
     if (this.zoomed === undefined) return
     const zone = this.zoomed
     this.zoomed = undefined
+    show('back', false)
     if (now) return show('zoom', false)
     $('zoom').animate([{ transform: 'none' }, this.small(zone)], { duration: 140, easing: 'ease-in' }).onfinish = () => { if (this.zoomed === undefined) show('zoom', false) }
   }
@@ -470,8 +514,12 @@ export class View {
         return e
       }))
       show('news', true)
-      if (S.news.cowards.includes(this.me)) this.say(this.self.zone, '🐚')
       if (S.news.dead.some(d => d.id === this.me)) navigator.vibrate?.([80, 60, 200])
+    }
+    // What the last attack earned.
+    if (S.phase === 'news' || S.phase === 'move' && S.news && !S.news.dead.length) for (const { id, kind } of S.news.gifts) {
+      this.plus(this.chips.get(id), POWER[kind])
+      if (id === this.me) this.say(this.self.zone, POWER[kind])
     }
     if (S.phase === 'fire') S.shots.forEach((s, i) => this.after(shotAt(S, i), () => this.shoot(s, i)))
   }
@@ -506,7 +554,7 @@ export class View {
     if (s.hit) {
       this.seen.set(s.on, { zone: s.zone, round: S.round })
       $('world').animate([{ transform: 'translate(5px,2px)' }, { transform: 'translate(-5px,-2px)' }, { transform: 'translate(3px,0)' }, { transform: 'none' }], 260)
-      if (!s.step) this.say(s.zone, '💥')
+      if (S.shots.find(o => o.line === s.line && o.hit) === s) this.say(s.zone, '💥')
       if (s.on === this.me) navigator.vibrate?.(120)
     }
     this.render()

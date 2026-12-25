@@ -30,16 +30,27 @@ const until = async (what, fn, ms = 20000) => { const end = Date.now() + ms; whi
   const state = p => p.evaluate(() => JSON.parse(sessionStorage.getItem('ships-room'))?.S)
   const phase = (p, name, ms) => until(name, async () => (await state(p))?.phase === name, ms)
   const tapZone = async (p, last) => { const z = p.locator('.zone.can'); const n = await z.count(); if (n) await z.nth(last ? n - 1 : Math.floor(Math.random() * n)).tap() }
+  // Nobody gets past the pad without drawing.
+  const scribble = async p => {
+    await until('pad', () => p.locator('#pad').isVisible())
+    assert.equal(await p.locator('#drawn').isDisabled(), true)
+    const r = await p.locator('#paper').boundingBox()
+    await p.mouse.move(r.x + r.width * .2, r.y + r.height * .3); await p.mouse.down()
+    for (const [x, y] of [[.8, .3], [.5, .8], [.2, .3]]) await p.mouse.move(r.x + r.width * x, r.y + r.height * y, { steps: 5 })
+    await p.mouse.up(); await p.locator('#drawn').tap()
+  }
   // A room with its host and guests in the lobby, five seconds for each choice.
   const gather = async (...guests) => {
     const a = await open(base)
     await until('room open', () => a.locator('#qr:not(.wait)').count())
     const link = a.url()
     assert.match(link, /#[a-z0-9]{10}$/)
-    await shot(a, '1-alone')
+    await scribble(a); await shot(a, '1-alone')
     const all = [a, ...await Promise.all(guests.map(d => open(link, d)))]
     for (const p of all) await until('all in the lobby', async () => await p.locator('.chip:not(.none)').count() === all.length)
-    for (const p of all.slice(1)) await p.locator('#drawn').tap() // guests are asked for a picture
+    assert.equal(await a.locator('#start').isDisabled(), true, 'waits for the pictures')
+    for (const p of all.slice(1)) await scribble(p)
+    await until('may start', () => a.locator('#start').isEnabled())
     for (let i = 0; i < 4; i++) await a.locator('[data-key=t]').tap()
     for (const p of all) await until('all see the settings', async () => (await state(p)).cfg.t === 5)
     return { link, all }
@@ -55,18 +66,20 @@ const until = async (what, fn, ms = 20000) => { const end = Date.now() + ms; whi
       // b draws: a black line, then a white one, on another colour.
       await b.locator('.chip.me').tap()
       const id = await idOf(b), look = async p => (await state(p)).players.find(p => p.id === id), was = (await look(a)).face
-      await b.locator('#hue').tap()
+      assert.equal(await b.locator('#hues .taken').count(), 2)
+      await b.locator('#hues button:enabled').first().tap()
       await until('another colour', async () => (await look(a)).face !== was)
+      await b.locator('#wipe').tap(); await until('blank again', () => a.locator('#start').isDisabled())
       const r = await b.locator('#paper').boundingBox(), at = (x, y) => [r.x + r.width * x, r.y + r.height * y]
       const stroke = async (...way) => { await b.mouse.move(...at(...way[0])); await b.mouse.down(); for (const w of way.slice(1)) await b.mouse.move(...at(...w), { steps: 6 }); await b.mouse.up() }
       await stroke([.15, .6], [.85, .6], [.7, .8], [.3, .8], [.15, .6]); await stroke([.5, .6], [.5, .15], [.8, .5])
       await b.locator('[data-pen="2"]').tap(); await stroke([.35, .7], [.65, .7])
-      await until('a sees it', async () => await a.locator('.chip img').count() === 1)
+      await until('a sees it', async () => !!(await look(a)).pic && await a.locator('.chip img').count() === 3)
       await shot(b, '2a-draw')
       const pic = (await look(a)).pic
       await b.locator('#drawn').tap()
       await b.reload(); await until('b back', () => linked(b)); await until('picture kept', async () => (await look(b))?.pic === pic)
-      assert.equal(await b.locator('#pad').isHidden(), true, 'asked only once')
+      assert.equal(await b.locator('#pad').isHidden(), true, 'the picture was kept')
       await shot(a, '2-lobby'); await shot(b, '2-lobby-guest')
       // The standard board, or what the host sets.
       assert.match(await b.locator('[data-key=m]').textContent(), /10×10/)
@@ -168,6 +181,29 @@ const until = async (what, fn, ms = 20000) => { const end = Date.now() + ms; whi
       await until('latecomer watches', async () => await d.locator('.chip').count() === 4 && await linked(d), 25000)
       await shot(d, '9-latecomer')
     },
+    // A power is offered while aiming, and gone once used.
+    async power() {
+      const { all: [a, b] } = await gather('Pixel 5')
+      await begin([a, b])
+      await a.evaluate(() => {
+        const r = JSON.parse(sessionStorage.getItem('ships-room'))
+        for (const p of r.S.players) p.powers = ['bomb', 'torpedo']
+        for (const area of [sessionStorage, localStorage]) area.setItem('ships-room', JSON.stringify(r))
+        location.reload()
+      })
+      await until('both hold them', async () => (await state(b))?.players.every(p => p.on && p.powers.length === 2) && await linked(b))
+      await phase(b, 'aim', 14000)
+      await b.locator('[data-power=bomb]').tap()
+      await tapZone(b); await sleep(250)
+      const r = await b.locator('#cells u').nth(55).boundingBox()
+      await b.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2)
+      assert.equal(await b.locator('#cells u.on').count(), 9); await shot(b, '12-bomb')
+      assert.equal(await b.locator('#fx .mark.aim').count(), 9)
+      await tapZone(a); await sleep(250); await a.locator('#cells u').nth(5).tap()
+      await phase(b, 'fire'); const S = await state(b), id = await idOf(b)
+      assert.equal(S.shots.filter(s => s.by === id).length, 9)
+      assert.deepEqual(S.players.find(p => p.id === id).powers, ['torpedo'])
+    },
     // The host's phone sleeps for longer than the others wait for a sign of it.
     async sleep() {
       const { all: [a, b] } = await gather('Pixel 5')
@@ -182,6 +218,7 @@ const until = async (what, fn, ms = 20000) => { const end = Date.now() + ms; whi
       await until('missing', () => e.locator('#net button').isVisible(), 25000)
       await shot(e, '11-missing')
       await e.locator('#net button').tap()
+      await scribble(e)
       await until('own room', () => e.locator('#qr:not(.wait)').count())
     }
   }

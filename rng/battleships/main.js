@@ -23,8 +23,8 @@ const saved = [read(sessionStorage, ROOM), read(localStorage, ROOM)].find(r => r
 
 let S = saved?.S ?? null, picks = {}, endsAt = 0, total = 0, patience = 0, net
 // The picture and colour from last time.
-const look = { pic: '', done: false, ...read(localStorage, LOOK) }
-if (!R.FACES[look.face]) look.face = Math.floor(Math.random() * R.FACES.length)
+const look = { pic: '', ...read(localStorage, LOOK) }
+if (!R.COLORS[look.face]) look.face = Math.floor(Math.random() * R.COLORS.length)
 const keep = () => write(localStorage, LOOK, look)
 const now = () => performance.now()
 const host = () => net.isHost
@@ -34,9 +34,8 @@ const view = new View({
   me,
   pick: m => act({ t: 'pick', ...m }),
   place: m => act({ t: 'place', ...m }),
-  face: () => act({ t: 'face' }),
+  face: face => { look.face = face; keep(); act({ t: 'face', face }) },
   draw: pic => { look.pic = pic; keep(); act({ t: 'draw', pic }) },
-  drawn: () => { look.done = true; keep() },
   option: key => { if (host()) { R.nextOption(S, key); share() } },
   count: len => { if (host()) { R.nextCount(S, len); share() } },
   start: () => { if (host() && ['lobby', 'end'].includes(S.phase) && R.start(S)) enter('place') },
@@ -80,7 +79,7 @@ function next() {
   if (S.phase === 'place') enter('move')
   else if (S.phase === 'move') { R.move(S, picks); enter('aim') }
   else if (S.phase === 'aim') { R.fire(S, picks); enter('fire', R.fireTime(S)) }
-  else if (S.phase === 'fire') { if (R.news(S)) enter('news', S.news.dead.length ? quick.news : 1300); else go() }
+  else if (S.phase === 'fire') { if (R.news(S)) enter('news', quick.news); else go() }
   else if (S.phase === 'news') go()
 }
 const go = () => enter(R.over(S) ? 'end' : 'move')
@@ -88,14 +87,14 @@ const go = () => enter(R.over(S) ? 'end' : 'move')
 function handle(id, m) {
   const p = R.player(S, id)
   if (m.t === 'draw' && R.draw(S, id, m.pic)) share()
-  if (m.t === 'face') { R.nextFace(S, id); share() }
+  if (m.t === 'face' && R.paint(S, id, m.face)) share()
   if (m.t === 'place' && p) {
     const was = p.ready
     // Moving a ship around is no news to the others.
     if (R.place(S, id, m)) was === p.ready ? save() : share()
   }
   if (m.t === 'pick' && p && R.valid(S, id, m)) {
-    picks[id] = { zone: m.zone, cells: m.cells }
+    picks[id] = { zone: m.zone, cells: m.cells, power: m.power }
     const was = p.ready
     p.ready = true
     if (!was) share()
@@ -157,14 +156,12 @@ const on = {
     save()
     show(m.left)
     view.invite(address())
-    if (S.phase === 'lobby' && !look.done && !asked) { asked = true; view.pad(true) }
     // The host may have restarted, or the choice got lost on the way.
     const p = R.player(S, me), a = view.mine, d = S.phase === 'place' && view.draft
     if (d && p && (p.ready !== d.done || JSON.stringify(p.ships) !== JSON.stringify(d.ships))) net.send({ t: 'place', ...d })
     if (a && p && !p.ready && R.valid(S, me, a)) net.send({ t: 'pick', ...a })
   }
 }
-let asked = false // a guest without a picture draws one while waiting
 const hosting = !invited || !!saved?.host
 net = new Net(on, { key: invited ?? randomKey(), gen: saved?.gen, id: me, token: self.token, host: hosting, resumed: !!saved })
 net.hello = look
