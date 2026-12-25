@@ -79,18 +79,18 @@ async function pc() {
         assert.ok(s0[2], 'an icon'); assert.equal(s0[0], String(s0[1]));
         { const p = await at('#btn-default-build'); await drag(p, p); const s1 = await sw(); assert.deepEqual([s1[0] !== s0[0], s1[1] !== s0[1]], [true, true], 'pressed: the other way'); await drag(p, p); assert.deepEqual(await sw(), s0); }
         // The lock.
-        const press = async sel => { const p = await at(sel); await drag(p, p); };
-        await press('#btn-layout-lock'); assert.deepEqual([await J('layoutLocked'), await stored('layoutLocked')], [true, '1'], 'locked, and remembered');
+        const press = async sel => { const p = await at(sel); await drag(p, p); }, lock = async sel => { await press('#btn-locks'); await press(sel); await press('#btn-locks'); assert.equal(await J("document.getElementById('locks-menu').hidden"), true, 'the list closed'); };
+        await lock('#btn-layout-lock'); assert.deepEqual([await J('layoutLocked'), await stored('layoutLocked')], [true, '1'], 'locked, and remembered');
         await edge(40); assert.equal(await J(width('left')), w0 + 20, 'locked: the edge stays');
         await tile(2, 9); const c2 = await cells(); assert.notDeepEqual(c2, c1, 'the tiles have their own lock');
-        await press('#btn-tiles-lock'); assert.deepEqual([await J('tilesLocked'), await stored('tilesLocked')], [true, '1'], 'the tiles locked, and remembered');
+        await lock('#btn-tiles-lock'); assert.deepEqual([await J('tilesLocked'), await stored('tilesLocked')], [true, '1'], 'the tiles locked, and remembered');
         await tile(2, 9); assert.deepEqual(await cells(), c2, 'locked: no tile moves');
         assert.match(await J("document.getElementById('ui-notice').textContent"), /locked/i, 'and it says so');
         await b.ev('closeBottomBarMenus()');
-        for (const sel of ['#btn-layout-lock', '.panel-resizer-left']) {
+        for (const sel of ['#btn-locks', '.panel-resizer-left']) {
             const p = await at(sel); await b.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p[0], y: p[1] });
             await b.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Control', code: 'ControlLeft', windowsVirtualKeyCode: 17, modifiers: 2 }); await sleep(250);
-            assert.match(await J("(hoverTextElement && hoverTextElement.textContent) || ''"), /Layout locked.*unlock/, 'Ctrl held over ' + sel);
+            assert.match(await J("(hoverTextElement && hoverTextElement.textContent) || ''"), /panels locked, bottom bar locked|Layout locked.*unlock/, 'Ctrl held over ' + sel);
             await b.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Control', code: 'ControlLeft', windowsVirtualKeyCode: 17 }); await sleep(100);
         }
         await b.ev('layoutLocked = false; initLayoutEdit(); 0'); assert.equal(await J('layoutLocked'), true, 'locked after a reload too');
@@ -113,7 +113,7 @@ async function phone() {
         const touch = (type, pts) => b.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y]) => ({ x, y, id: 0 })) });
         const tap = async (p, ms = 0) => { await touch('touchStart', [p]); if (ms) await sleep(ms); await touch('touchEnd', []); await sleep(400); };
         const drag = async (p, q) => { await touch('touchStart', [p]); for (let i = 1; i <= 8; i++) await touch('touchMove', [[p[0] + (q[0] - p[0]) * i / 8, p[1] + (q[1] - p[1]) * i / 8]]); await touch('touchEnd', []); await sleep(400); };
-        const press = async sel => tap(await at(sel));
+        const press = async sel => tap(await at(sel)), lock = async sel => { await press('#btn-locks'); await press(sel); await press('#btn-locks'); };
         const rects = () => J("Object.fromEntries(['hud', 'left-panel', 'right-panel', 'bottom-bar', 'game-area', 'minimapCanvas', 'left-footer', 'build-bar'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return [id, { l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom) }]; }))");
         const close = (a, b, what) => assert.ok(Math.abs(a - b) <= 14, `${what}: ${a} ${b}`); // (The grip is a little beside the edge.)
         const near = (a, b, what) => assert.ok(Math.abs(a - b) <= 3, `${what}: ${a} ${b}`);
@@ -153,12 +153,12 @@ async function phone() {
         // A tile and the edges dragged by a finger; locked: not.
         await b.ev("document.querySelector('.bb-things-wrap').scrollTop = 0"); await sleep(200);
         const cell = "bb.cell.get('building:pistol')", c0 = await J(cell), e = await at('.bb-thing[data-id="building:pistol"]'), free = await at('.bb-thing[data-id="building:barrack_fast"]');
-        await press('#btn-layout-lock'); assert.equal(await J('layoutLocked'), true, 'locked by a tap');
+        await lock('#btn-layout-lock'); assert.equal(await J('layoutLocked'), true, 'locked by a tap');
         const sideways = async () => { const x = [e[0] + (free[0] > e[0] ? 30 : -30), e[1]]; await touch('touchStart', [e]); for (const q of [[(e[0] + x[0]) / 2, e[1]], x, [free[0], (e[1] + free[1]) / 2], free, free]) { await touch('touchMove', [q]); await sleep(40); } await touch('touchEnd', []); await sleep(400); };
         assert.equal(await J('tilesLocked'), true, 'the tiles locked at first'); await sideways(); assert.equal(await J(cell), c0, 'locked: the tile stays');
         assert.equal(await J("getComputedStyle(document.querySelector('.panel-resizer-left')).display"), 'none', 'no edges to drag');
-        await b.ev('bb.menu && closeBottomBarMenus(); selectedBuildItem = null'); await press('#btn-layout-lock');
-        await press('#btn-tiles-lock'); assert.deepEqual([await J('tilesLocked'), await J('layoutLocked')], [false, false], 'the tiles unlocked by a tap');
+        await b.ev('bb.menu && closeBottomBarMenus(); selectedBuildItem = null'); await lock('#btn-layout-lock');
+        await lock('#btn-tiles-lock'); assert.deepEqual([await J('tilesLocked'), await J('layoutLocked')], [false, false], 'the tiles unlocked by a tap');
         await sideways(); assert.notEqual(await J(cell), c0, 'a tile dragged');
         // (A bar with more rows than it shows: up and down too, and after a hold.)
         assert.equal(await J("document.body.classList.contains('mui-bar-long')"), true, 'a bar that scrolls');
@@ -169,8 +169,7 @@ async function phone() {
             assert.deepEqual([await J(`bb.cell.get('${id}')`), await J(`bb.cell.get('${to}')`), await J('selectedUnits.length'), await J('bb.menu')], [c + await J('bb.cols'), c, sel, null], `dragged down after ${hold} ms`);
         }
         await tap(await at(await seen('unit:king')), 600); assert.deepEqual(await J('selectedUnits.map(u => u.unitType)'), ['king'], 'unlocked, held: still all of it');
-        if (process.env.SHOT) { const s = await b.send('Page.captureScreenshot', {}); fs.writeFileSync(process.env.SHOT, Buffer.from(s.result.data, 'base64')); }
-        await b.ev("document.querySelector('.bb-things-wrap').scrollTop = 0"); await press('#btn-tiles-lock');
+        await b.ev("document.querySelector('.bb-things-wrap').scrollTop = 0"); await lock('#btn-tiles-lock');
         await b.ev("(() => { boxSelectionApply(units.filter(u => u.owner === localPlayerId && !u.dead), [], null, 0, false); updateInfoPanel(); _muiTick(); })()"); await sleep(400);
         const by = async (sel, dx, dy) => { const p = await at(sel); await drag(p, [p[0] + dx, p[1] + dy]); return rects(); };
         r = await rects();
@@ -192,7 +191,11 @@ async function phone() {
         q = await to('.panel-resizer-bottom', null, 300); close(q['bottom-bar'].t, 300, 'back');
         await b.ev("document.getElementById('btn-layout-default').click()"); await sleep(400); assert.deepEqual((await rects())['right-panel'], r['right-panel'], 'the default layout');
         // A top bar button held: says what it does, only that.
-        await tap(await at('#btn-layout-lock'), 700); assert.match(await J("document.getElementById('mui-toast').textContent"), /Layout unlocked/); assert.equal(await J('layoutLocked'), false, 'held: not pressed');
+        await tap(await at('#btn-locks'), 700); assert.match(await J("document.getElementById('mui-toast').textContent"), /panels unlocked, bottom bar locked/); assert.equal(await J("document.getElementById('locks-menu').hidden"), true, 'held: not pressed');
+        await press('#btn-locks'); assert.deepEqual(await J("[...document.querySelectorAll('#locks-menu .lock-state')].map(e => e.textContent.slice(3))"), ['Unlocked', 'Locked'], 'the locks and their states');
+        assert.ok(await J("(r => r.top >= document.getElementById('btn-locks').getBoundingClientRect().bottom && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight)(document.getElementById('locks-menu').getBoundingClientRect())"), 'under the button, on the screen');
+        if (process.env.SHOT) { const s = await b.send('Page.captureScreenshot', {}); fs.writeFileSync(process.env.SHOT, Buffer.from(s.result.data, 'base64')); }
+        await tap([400, 150]); assert.equal(await J("document.getElementById('locks-menu').hidden"), true, 'a tap beside it closes it');
         // The tools: what the one that is on waits for; the less used ones under More.
         const hint = () => J("(e => e.hidden ? '' : e.textContent)(document.getElementById('mui-hint'))");
         await inside(); assert.equal(await hint(), '');

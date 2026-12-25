@@ -423,8 +423,7 @@
             <button id="btn-fullscreen" class="hud-btn hud-icon" title="Full screen" aria-label="Full screen">&#x26F6;<span class="hud-l"> FS</span></button>
             <button id="btn-default-build" class="hud-btn hud-icon hud-toggle"></button>
             <button id="btn-default-auto-upgrade" class="hud-btn hud-icon hud-toggle"></button>
-            <button id="btn-layout-lock" type="button" class="hud-btn hud-icon" title="Lock the layout" aria-label="Lock the layout" aria-pressed="false">&#x1F513;</button>
-            <button id="btn-tiles-lock" type="button" class="hud-btn hud-icon" title="Lock the bottom bar's tiles" aria-label="Lock the bottom bar's tiles" aria-pressed="false">&#x25A6;&#x1F513;</button>
+            <button id="btn-locks" type="button" class="hud-btn hud-icon" title="Layout locks" aria-label="Layout locks" aria-haspopup="menu" aria-expanded="false" aria-controls="locks-menu">&#x1F513;</button>
             <button id="btn-help" class="hud-btn hud-icon" title="Controls &amp; settings">&#9881;</button>
             <span style="display:none; align-items:center;">
                 <input type="checkbox" id="setting-long-press" style="margin-right:2px; cursor:pointer;">
@@ -436,6 +435,11 @@
         </div>
     </div>
 
+
+    <div id="locks-menu" role="menu" aria-label="Layout locks" hidden>
+        <button id="btn-layout-lock" type="button" role="menuitemcheckbox" aria-checked="false"><span><b>Panels</b><small>Resize the panels, move research tiles</small></span><span class="lock-state"></span></button>
+        <button id="btn-tiles-lock" type="button" role="menuitemcheckbox" aria-checked="false"><span><b>Bottom bar</b><small>Reorder its tiles</small></span><span class="lock-state"></span></button>
+    </div>
 
     <dialog id="jukebox-panel" aria-labelledby="jukebox-title">
         <div class="jukebox-heading"><h3 id="jukebox-title">Music & sound</h3><button id="jukebox-close" type="button" aria-label="Close music settings">✕</button></div>
@@ -703,7 +707,7 @@
                         </tr>
                         <tr>
                             <td><span class="kbd">Drag</span></td>
-                            <td>A panel's edge, or a tile of the bottom bar or a research menu: changes the layout, unless it is locked (in the top bar: &#x1F512; the panels and research menus, &#x25A6;&#x1F512; the bottom bar's tiles)</td>
+                            <td>A panel's edge, or a tile of the bottom bar or a research menu: changes the layout, unless it is locked (&#x1F512; in the top bar: a lock for the panels and research menus, one for the bottom bar's tiles)</td>
                         </tr>
                         <tr>
                             <td><span class="kbd">Ctrl</span> + <span class="kbd">Shift</span> + <span class="kbd">R</span></td>

@@ -149,8 +149,8 @@ const MUI_KEYS_PC = [
     ['Tiles and panels', [
         ['Tap a tile', 'Its menu at the left: stats, boosts, research. A building is placed by the next taps on the map; Done ends it'],
         ['Hold a tile', 'Selects all of that kind'],
-        ['Drag a tile', 'Scrolls the bar. With \u25A6\u{1F512} in the top bar unlocked: moves the tile, put it anywhere in the bar; at the bar\'s edge the rows go on'],
-        ['Drag the grip at an edge', 'Resizes the panel or the tiles. To the side of the screen: puts it away; from there: brings it back. The other lock in the top bar stops this'],
+        ['Drag a tile', 'Scrolls the bar. With the bottom bar unlocked (\u{1F512} in the top bar): moves the tile, put it anywhere in the bar; at the bar\'s edge the rows go on'],
+        ['Drag the grip at an edge', 'Resizes the panel or the tiles. To the side of the screen: puts it away; from there: brings it back. The panels\' lock (\u{1F512} in the top bar) stops this'],
         ['more:More', 'Add, Half and Spread'],
         ['Numbers, right edge', 'Control groups, while the right panel is put away: tap selects, held replaces it by the selection'],
         ['Hold a top bar button', 'Says what it does'],

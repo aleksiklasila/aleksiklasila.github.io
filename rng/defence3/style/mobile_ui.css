@@ -342,13 +342,13 @@ body.mui-desk.layout-locked .panel-resizer { display: none; }
 body.mui-desk .panel-resizer { z-index: 31; } body.mui-desk .panel-resizer::after { content: ''; position: absolute; inset: 0 -8px; } body.mui-desk .panel-resizer-bottom::after { inset: -8px 0; }
 body.mui-desk .panel-resizer::before { content: ''; position: absolute; left: 2px; top: calc(50% - 16px); width: 3px; height: 32px; border-radius: 2px; background: #7f95a8; opacity: .7; } body.mui-desk .panel-resizer-bottom::before { left: calc(50% - 16px); top: 2px; width: 32px; height: 3px; }
 /* The top bar: the same things in the same order, in one line that slides if it is too long. */
-body.mui-desk #hud { display: flex; height: auto; gap: 3px; padding: 3px 5px; zoom: var(--mhz, .8); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+body.mui-desk #hud { display: flex; height: auto; gap: 5px; padding: 3px 5px; zoom: var(--mhz, .8); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 body.mui-desk #hud::-webkit-scrollbar { display: none; }
-body.mui-desk #hud > div { zoom: 1; display: flex; align-items: center; gap: 3px; flex: 0 0 auto; }
-body.mui-desk #hud > .hud-left { flex: 1 1 auto; min-width: min-content; } body.mui-desk #hud > .hud-right { flex: 1 0 auto; }
+body.mui-desk #hud > div { zoom: 1; display: flex; align-items: center; gap: 5px; flex: 0 0 auto; }
+body.mui-desk #hud > .hud-left { flex: 1 0 auto; } body.mui-desk #hud > .hud-right { flex: 1 0 auto; }
 body.mui-desk #hud :is(#camera-speed-control, .hud-sep) { display: none; }
 body.mui-desk #hud .hud-fps { font-size: 11px; min-width: 0; }
-body.mui-desk #hud #brightness-control { flex: 0 1000000 110px; min-width: 60px; margin: 0 0 0 auto; }
+body.mui-desk #hud #brightness-control { flex: 0 1 110px; min-width: 76px; margin: 0 0 0 auto; }
 body.mui-desk #hud #ui-zoom-control { position: relative; left: 0; top: 0; transform: none; margin: 0; width: 84px; flex: none; }
 body.mui-desk #hud .count-control > :is(.count-min, .count-max) { display: none; }
 body.mui-desk #hud .hud-center { flex: 0 0 auto; }
@@ -356,7 +356,7 @@ body.mui-desk #hud .count-control > output { left: 0 !important; right: 0 !impor
 body.mui-desk #hud .count-control { height: 34px; line-height: 34px; touch-action: none; overflow: hidden; } body.mui-desk #hud .count-control > input { height: 34px; pointer-events: none; }
 body.mui-desk #hud input.count-slider::-webkit-slider-runnable-track, body.mui-desk #hud input.count-slider::-webkit-slider-thumb { height: 34px; }
 body.mui-desk #hud button { height: 36px; padding: 0 9px !important; font-size: 12px !important; min-width: 36px; }
-body.mui-desk #hud .hud-icon { width: 38px; padding: 0 !important; font-size: 15px !important; } body.mui-desk #hud #btn-tiles-lock { width: 50px; } body.mui-desk #hud #btn-export-snapshot { font-size: 0 !important; }
+body.mui-desk #hud .hud-icon { width: 38px; padding: 0 !important; font-size: 15px !important; } body.mui-desk #hud #btn-export-snapshot { font-size: 0 !important; }
 body.mui-desk #hud .hud-render-toggle { padding: 0; } body.mui-desk #hud .hud-render-toggle button { height: 34px; padding: 0 7px !important; }
 /* (Put away: nothing of it but the grip of its edge, at the side of the screen, with more room for the finger.) */
 body.mui-fold-left #left-panel, body.mui-fold-right #right-panel { width: 0 !important; border: 0; } body.mui-fold-bottom #bottom-bar { height: 0 !important; border: 0; }
