@@ -19,13 +19,13 @@ const Voice = (() => {
         en: {
             wait: 'One moment…', listen: 'Listening… say the round your own way', think: 'Working it out…', none: 'I could not find a score in that.', silent: 'Nothing heard.',
             blocked: 'Allow the microphone for this page.', net: 'Speech recognition needs a connection.', other: 'Speech recognition failed. Try again.', lang: 'This device cannot listen to this language.',
-            unsupported: 'This browser cannot listen. Try Chrome.', get: `Better listening (${MB} MB)`, loading: 'Downloading better listening', ready: 'Better listening is ready.', failed: 'The download failed. Try again on a good connection.',
+            get: `Better listening (${MB} MB)`, loading: 'Downloading better listening', ready: 'Better listening is ready.', failed: 'The download failed. Try again on a good connection.',
             undone: 'Undone', empty: 'Say or throw the round first.', typed: 'This round was given as one number. Say the whole round again.'
         },
         fi: {
             wait: 'Odota hetki…', listen: 'Kuunnellaan… Sano kierros omin sanoin', think: 'Käsitellään…', none: 'Pisteitä ei tunnistettu.', silent: 'Puhetta ei kuulunut.',
             blocked: 'Mikrofonin käyttö on estetty. Salli se tälle sivulle.', net: 'Puheentunnistus vaatii verkkoyhteyden.', other: 'Puheentunnistus epäonnistui. Yritä uudelleen.', lang: 'Laite ei tue puheentunnistusta tällä kielellä.',
-            unsupported: 'Selain ei tue puheentunnistusta. Kokeile Chromea.', get: `Lataa parempi puheentunnistus (${MB} Mt)`, loading: 'Ladataan puheentunnistusta', ready: 'Parempi puheentunnistus on valmis.', failed: 'Lataus epäonnistui. Yritä uudelleen, kun verkkoyhteys on parempi.',
+            get: `Lataa parempi puheentunnistus (${MB} Mt)`, loading: 'Ladataan puheentunnistusta', ready: 'Parempi puheentunnistus on valmis.', failed: 'Lataus epäonnistui. Yritä uudelleen, kun verkkoyhteys on parempi.',
             undone: 'Kumottu', empty: 'Sano tai heitä kierros ensin.', typed: 'Kierros on annettu yhtenä lukuna. Sano koko kierros uudelleen.'
         }
     };
@@ -49,7 +49,7 @@ const Voice = (() => {
                 store(TRIES, tries + 1);
                 window.addEventListener('pagehide', () => { if(state === 'loading') store(TRIES, tries); }); // left by choice, not closed by the phone
             }
-            worker = new Worker(`speech/worker.js?v=12${tries < 2 ? '' : '&one'}`);
+            worker = new Worker(`speech/worker.js?v=13${tries < 2 ? '' : '&one'}`);
             worker.onmessage = ({ data }) => {
                 if(data.is === 'progress') { share = data.share; if(!known) render(); }
                 else if(data.is === 'downloaded') store('darts_pro_voice_net', '1');
@@ -89,7 +89,15 @@ const Voice = (() => {
             });
         }
 
-        return { start, hear, get slow() { return slow; }, get late() { return late; }, get state() { return state; }, get share() { return share; }, usable: () => state === 'saved' || state === 'ready' || (state === 'loading' && !!saved('darts_pro_voice_net')) };
+        function which(audio, words, least) {
+            return new Promise((ok, fail) => {
+                const id = ++count;
+                waiting.set(id, { ok, fail });
+                worker.postMessage({ do: 'which', id, audio, words, least }, [audio.buffer]);
+            });
+        }
+
+        return { start, hear, which, get slow() { return slow; }, get late() { return late; }, get state() { return state; }, get share() { return share; }, usable: () => state === 'saved' || state === 'ready' || (state === 'loading' && !!saved('darts_pro_voice_net')) };
     })();
 
     // --- LISTENING WITH THE NETWORK ---
@@ -175,6 +183,15 @@ const Voice = (() => {
         listenWithNet(true);
     }
 
+    // Short words said alone are easily heard as something else altogether. If nothing came of it, these are tried.
+    const COMMANDS = { kumoa: 'undo', peru: 'undo', peruuta: 'undo', seuraava: 'next', ohi: 'miss', ohimeni: 'miss', huti: 'miss' }, ANSWERS = { joo: 'yes', kyllä: 'yes', ei: 'no', eiollut: 'no' };
+    function lostWord(texts, auto) {
+        if(SpeechIntent.wished(texts)) return false;
+        if(Stand.state.ask && texts.length && SpeechIntent.answer(texts[0].text, lang) !== null) return false;
+        const ctx = { ...situation(), auto }, best = SpeechIntent.understand(texts, ctx)[0];
+        return !best || best.heard < 0.4 || SpeechIntent.chatter(texts[0].text, ctx);
+    }
+
     function handsOff() {
         refused = false;
         if(session && session.auto) { const old = session; session = null; old.cancel(); }
@@ -232,6 +249,11 @@ const Voice = (() => {
                 if(session !== me) return;
                 if(!last || asked.to < meter.to) await ask(); // something was said after the last look
                 if(session !== me) return;
+                if(lang === 'fi' && !Net.late && meter.to - meter.from < RATE * 1.3 && lostWord(last || [], auto)) {
+                    const word = await (Stand.state.ask ? Net.which(cut(), ANSWERS, -3) : Net.which(cut(), COMMANDS, -6));
+                    if(session !== me) return;
+                    if(word.length) last = word;
+                }
                 session = null;
                 const done = heard(last || [], auto);
                 if(done) earlier = cut().slice(0, Math.max(0, meter.to - meter.from) + RATE * 0.6).slice(-RATE * 4);
@@ -241,7 +263,7 @@ const Voice = (() => {
             } catch(e) {
                 if(session !== me) return;
                 session = null;
-                if(!auto) setStatus(say('other'));
+                if(!auto) otherWay('other', listenWithBrowser, Recognition);
             }
         }
 
@@ -291,9 +313,18 @@ const Voice = (() => {
             } catch(e) {
                 if(session !== me) return;
                 session = null;
-                setStatus(say(e.name === 'NotAllowedError' ? 'blocked' : 'other'));
+                if(e.name === 'NotAllowedError') setStatus(say('blocked')); else otherWay('other', listenWithBrowser, Recognition);
             }
         })();
+    }
+
+    // When one way of listening fails, the other one takes over at once, if there is one and it has not failed too.
+    let turned = -Infinity;
+    function otherWay(why, start, can) {
+        const at = performance.now();
+        if(!can || at - turned < 15000) { setStatus(say(why)); return; }
+        turned = at;
+        start();
     }
 
     // --- LISTENING WITH THE BROWSER ---
@@ -318,9 +349,10 @@ const Voice = (() => {
             if(session !== me) return;
             session = null;
             if(texts && texts.length) heard(texts);
+            else if(error && error !== 'silent' && error !== 'blocked') otherWay(error, listenWithNet, canRun && Net.usable());
             else setStatus(say(error || 'silent'));
         };
-        try { r.start(); } catch(e) { session = null; setStatus(say('other')); }
+        try { r.start(); } catch(e) { session = null; otherWay('other', listenWithNet, canRun && Net.usable()); }
     }
 
     // --- FROM WORDS TO THE GAME ---
@@ -398,7 +430,7 @@ const Voice = (() => {
         if(session === null && Stand.state.on && canThrow()) step = now(); // the darts may have been pulled out while somebody was speaking
         if(!canThrow() || step !== now()) { close(); return; }
         if(texts.length && Stand.state.ask) { // the camera is in doubt and has asked
-            const yes = SpeechIntent.answer(texts[0].text);
+            const yes = SpeechIntent.answer(texts[0].text, lang);
             if(yes !== null) { Stand.settle(yes); close(); return; }
         }
         let ctx = { ...situation(), auto };
@@ -582,7 +614,7 @@ const Voice = (() => {
         found = []; step = now();
         if(canRun && Net.usable()) listenWithNet();
         else if(Recognition) listenWithBrowser();
-        else setStatus(say(canRun ? 'get' : 'unsupported'));
+        else setStatus(say('get'));
     }
 
     function setLang(l, only = false) {
@@ -651,6 +683,7 @@ const Voice = (() => {
     severalCores();
 
     // Once downloaded, the network is made ready before it is asked for.
+    if(!canRun && !Recognition) window.addEventListener('load', () => { byId('btn-mic').style.display = 'none'; }); // no way to listen here
     if(canRun && Net.state === 'saved') window.addEventListener('load', () => setTimeout(Net.start, 1500));
 
     return { toggle, setLang, close, turnChanged, download, offer, handsOff, canHear, prepare, giveWay, get listening() { return !session ? '' : session.auto ? 'open' : 'asked'; } };

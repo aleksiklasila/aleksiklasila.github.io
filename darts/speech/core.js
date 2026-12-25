@@ -158,13 +158,30 @@ const SpeechCore = (() => {
         return Math.sqrt(list.slice(0, n).reduce((a, b) => a + b, 0) / n) || 1e-6;
     }
 
+    const letters = (s) => s.toLowerCase().replace(/[^a-zåäö]/g, '');
+    // The pieces that lead on towards one of these words, or put a full stop after it.
+    const ways = new Map();
+    function onward(words, ids, vocab, usable) {
+        const so = letters(ids.map(i => vocab[i]).join('')), key = `${words.join()}|${so}|${ids.length ? 1 : 0}`;
+        if(!ways.has(key)) {
+            const list = [];
+            for(let i = 0; i < BLANK; i++) if(usable[i]) {
+                const p = letters(vocab[i]);
+                if(p ? words.some(w => w.startsWith(so + p)) : /^▁?[.!?]?$/.test(vocab[i]) && (vocab[i] === '▁' ? !so : words.includes(so))) list.push(i);
+            }
+            ways.set(key, list);
+        }
+        return ways.get(key);
+    }
+
     const logSum = (a, b) => a > b ? a + Math.log1p(Math.exp(b - a)) : b + Math.log1p(Math.exp(a - b));
 
     // The likeliest texts for the sound: [{text, p}], p being the share of each.
     // before: sound heard earlier. It is not written down, but tells the network who speaks and in which language;
     // a lone "viis" would otherwise come out as "peace".
-    async function transcribe({ ort, encoder, decoder, vocab }, sound16k, { beam = TUNE.beam, branch = TUNE.branch, before = null, likely = [] } = {}) {
+    async function transcribe({ ort, encoder, decoder, vocab }, sound16k, { beam = TUNE.beam, branch = TUNE.branch, before = null, likely = [], only = null } = {}) {
         const hints = hintsFor(likely);
+        if(only) { beam = 16; branch = 8; }
         const lead = before ? Math.round((before.length + GAP) / STEP) : 0; // in steps of the network's output
         const audio = before ? new Float32Array(lead * STEP + sound16k.length) : sound16k;
         if(before) { // as loud as the new sound, or it would drown out quiet speech
@@ -199,7 +216,7 @@ const SpeechCore = (() => {
             }
             for(let round = 0; round < 4 && at[t].size; round++) { // a text may grow without using up sound
                 let list = top(at[t], beam);
-                list = list.filter(h => rank(h) > rank(list[0]) - 9);
+                list = list.filter(h => rank(h) > rank(list[0]) - (only ? 25 : 9));
                 at[t] = new Map();
                 const n = list.length, frame = new Float32Array(n * WIDTH), a = new Float32Array(2 * n * STATE), b = new Float32Array(2 * n * STATE);
                 list.forEach((h, k) => {
@@ -222,7 +239,8 @@ const SpeechCore = (() => {
                     for(let i = 0; i <= BLANK; i++) if(out[i] > max && (i === BLANK || usable[i])) max = out[i];
                     for(let i = 0; i <= BLANK; i++) if(i === BLANK || usable[i]) sum += Math.exp(out[i] - max);
                     const norm = max + Math.log(sum);
-                    for(let i = 0; i < BLANK; i++) if(usable[i] && out[i] > norm - 8) best.push(i);
+                    if(only) best.push(...onward(only, h.ids.slice(h.from), vocab, usable));
+                    else for(let i = 0; i < BLANK; i++) if(usable[i] && out[i] > norm - 8) best.push(i);
                     best.sort((x, y) => out[y] - out[x]);
                     let dMax = -Infinity, dSum = 0;
                     for(let d = 0; d < 5; d++) dMax = Math.max(dMax, out[BLANK + 1 + d]);
@@ -247,15 +265,22 @@ const SpeechCore = (() => {
                 });
             }
         }
+        if(only) { // how well the sound fits each of them
+            const fit = {};
+            at[end].forEach(h => { const t = letters(h.ids.slice(h.from).map(i => vocab[i]).join('')); if(only.includes(t)) fit[t] = fit[t] === undefined ? h.logp : logSum(fit[t], h.logp); });
+            return fit;
+        }
         const texts = new Map();
+        let sum = -Infinity; // of the likeliest one, without the push
         top(at[end], 12).forEach(h => {
             const push = h.push + follow(h.word, '▁', hints).gain;
             const text = h.ids.slice(h.from).map(i => vocab[i]).join('').replace(/<[^>]*>/g, '').replace(/▁/g, ' ').trim();
             texts.set(text, texts.has(text) ? logSum(texts.get(text), h.logp + push) : h.logp + push);
+            sum = Math.max(sum, h.logp);
         });
         const list = [...texts].map(([text, s]) => ({ text, s })).sort((a, b) => b.s - a.s);
         const total = list.reduce((a, x) => a + Math.exp(x.s - list[0].s), 0);
-        return list.map(x => ({ text: x.text, p: Math.exp(x.s - list[0].s) / total })).filter(x => x.p > 0.002);
+        return list.map(x => ({ text: x.text, p: Math.exp(x.s - list[0].s) / total, fit: sum })).filter(x => x.p > 0.002);
     }
 
     // Hears the sound several times: alone (null) and after other speech. Each hears some things better, so all have a say.
@@ -286,6 +311,16 @@ const SpeechCore = (() => {
         return mixed();
     }
 
+    // Which of these words was it, if any? For one short word that came out as something else: "peru" as "never".
+    // The network tells how well the sound fits each word, next to what it would write itself.
+    async function which(model, audio, words, before, least = -6) {
+        const free = await transcribe(model, audio, { before }), fit = await transcribe(model, audio, { before, only: Object.keys(words) });
+        const best = {};
+        Object.entries(fit).forEach(([w, s]) => { const m = words[w]; if(!best[m] || best[m].s < s) best[m] = { w, s }; });
+        const [a, b] = Object.values(best).sort((x, y) => y.s - x.s);
+        return a && free.length && a.s - free[0].fit > least && (!b || a.s - b.s > 1) ? a.w : null;
+    }
+
     // A second opinion on something unclear: the same sound a little faster, which the network often hears differently.
     function again(model, audio, before, likely) {
         const n = Math.floor(audio.length * 0.88), fast = new Float32Array(n);
@@ -296,6 +331,6 @@ const SpeechCore = (() => {
         return listen(model, fast, [before], 0, likely);
     }
 
-    return { RATE, TUNE, mel, readVocab, transcribe, listen, again };
+    return { RATE, TUNE, mel, readVocab, transcribe, listen, again, which };
 })();
 if(typeof module !== 'undefined') module.exports = SpeechCore;

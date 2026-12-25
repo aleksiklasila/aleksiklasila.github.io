@@ -640,7 +640,6 @@
         #camera-modal .modal-content { max-width: 720px; height: 100%; max-height: 96dvh; display: flex; flex-direction: column; gap: 8px; padding: 12px; }
         .camera-modes { display: flex; gap: 6px; }
         .camera-modes button { flex: 1; padding: 8px; }
-        .camera-modes #camera-lang { flex: 0 0 52px; }
         .camera-modes button.active { background: var(--accent); color: #000; }
         .turn-tool.ear { box-shadow: 0 0 0 calc(var(--level, 0) * 9px) rgba(0, 230, 118, 0.35); }
         #stand-bar { flex: 1 0 100%; display: none; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 0.88rem; }
@@ -1009,20 +1008,16 @@
         <div class="camera-modes">
             <button type="button" id="camera-hand" class="secondary" onclick="Camera.setStand(false)">In hand</button>
             <button type="button" id="camera-stand" class="secondary" onclick="Camera.setStand(true)">On a stand</button>
-            <button type="button" id="camera-lang" class="secondary" onclick="Camera.toggleLang()" title="Suomi / English">FI</button>
         </div>
         <div id="camera-note"></div>
         <canvas id="camera-canvas"></canvas>
         <div id="camera-darts"></div>
         <div class="dialog-actions">
             <button type="button" class="secondary" id="camera-cancel" onclick="Camera.close()">Cancel</button>
-            <button type="button" class="secondary" id="camera-photos" onclick="Camera.pick()">Photos</button>
-            <button type="button" class="secondary" id="camera-again" onclick="Camera.open()">Again</button>
-            <button type="button" id="camera-done" onclick="Camera.use()">Use</button>
+            <button type="button" id="camera-done" onclick="Camera.use()">Done</button>
         </div>
     </div>
 </div>
-<input type="file" id="camera-file" accept="image/*" multiple style="display:none;">
 
 <input type="file" id="import-file" accept=".json,application/json" style="display:none;">
 
@@ -1097,14 +1092,14 @@
 </div>
 
 <script src="online.js?v=5"></script>
-<script src="speech-intent.js?v=22"></script>
-<script src="finnish.js?v=3"></script>
-<script src="caller.js?v=4"></script>
-<script src="voice.js?v=21"></script>
+<script src="speech-intent.js?v=23"></script>
+<script src="finnish.js?v=4"></script>
+<script src="caller.js?v=5"></script>
+<script src="voice.js?v=23"></script>
 <script src="board-math.js?v=1"></script>
 <script src="vision.js?v=5"></script>
-<script src="stand.js?v=3"></script>
-<script src="camera.js?v=8"></script>
+<script src="stand.js?v=4"></script>
+<script src="camera.js?v=9"></script>
 <script>
     const txt = { bust: 'BUST', win: 'Wins!' };
 
@@ -1463,7 +1458,7 @@
     function addPlayer() {
         const inp = document.getElementById('new-player-input');
         const name = inp.value.trim();
-        if(!name) return;
+        if(!name) { if(!Online.isGuest()) addNameless(); return; }
         inp.value = '';
         if(setupPlayers.some(n => sameName(n, name))) {
             toast(`“${name}” is already playing`);
@@ -1477,6 +1472,14 @@
         addSetupPlayer(name);
         renderQuickAdd();
         inp.focus();
+    }
+
+    // Nobody has to type: a player without a name is "Player 1", and so on.
+    function addNameless() {
+        const word = Caller.lang === 'fi' ? 'Pelaaja' : 'Player';
+        let n = 1;
+        while(setupPlayers.some(p => sameName(p, `${word} ${n}`))) n++;
+        addSetupPlayer(`${word} ${n}`);
     }
 
     function moveSetupPlayer(idx, delta) {
@@ -1507,7 +1510,7 @@
         const guest = Online.isGuest();
         const startBtn = document.getElementById('btn-start-game');
         const typed = document.getElementById('new-player-input').value.trim();
-        startBtn.disabled = guest ? (!typed || !Online.isConnected()) : (setupPlayers.length === 0 && !typed);
+        startBtn.disabled = guest ? (!typed || !Online.isConnected()) : false;
         // A guest who typed a name still has to join; one who has joined waits.
         startBtn.textContent = !guest ? 'Start game'
             : typed ? `Join as ${typed}`
@@ -1516,7 +1519,7 @@
         document.getElementById('btn-shuffle').style.visibility = (!guest && setupPlayers.length > 1) ? 'visible' : 'hidden';
 
         if(setupPlayers.length === 0) {
-            container.innerHTML = `<span class="list-empty">${guest ? 'Add your name below to play.' : 'Add who is playing.'}</span>`;
+            container.innerHTML = `<span class="list-empty">${guest ? 'Add your name below to play.' : ''}</span>`;
             return;
         }
         container.innerHTML = setupPlayers.map((name, i) => {
@@ -1661,7 +1664,7 @@
         };
         document.addEventListener('pointerdown', keepAwake);
         document.addEventListener('visibilitychange', keepAwake);
-        document.getElementById('new-player-input').addEventListener('keydown', (e)=>{ if(e.key==='Enter') addPlayer(); });
+        document.getElementById('new-player-input').addEventListener('keydown', (e)=>{ if(e.key==='Enter' && e.target.value.trim()) addPlayer(); });
         document.getElementById('new-player-input').addEventListener('input', renderList);
         document.getElementById('dialog-input').addEventListener('keydown', (e)=>{
             if(e.key==='Enter' && activeDialogConfirm) activeDialogConfirm();
@@ -4685,7 +4688,7 @@
         if(Online.isGuest()) return;
         // A name typed but not added yet is meant to play too.
         if(!fromRematch) { addPlayerSilently(); series = {}; }
-        if(setupPlayers.length === 0) return;
+        if(setupPlayers.length === 0) addNameless();
         gameMode = setupGameMode || 'x01';
         checkoutRule = setupCheckoutRule || 'double';
         maxRounds = setupMaxRounds || 8;

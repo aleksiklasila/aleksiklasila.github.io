@@ -13,7 +13,7 @@ const Stand = (() => {
     let ask = null; // a dart so close to a wire that it is asked about: { idx, is, other, step }
     const T = (en, fi) => Caller.lang === 'en' ? en : fi;
 
-    async function start(stream, video, cal) {
+    function start(stream, video, cal) {
         stop();
         const my = ++run;
         try { const v = localStorage.getItem(EAR_KEY); ear = v ? v === '1' : Voice.canHear(); } catch(e) {}
@@ -25,9 +25,20 @@ const Stand = (() => {
         bar();
         Caller.render();
         byId('btn-cam').classList.add('live');
-        try { await watch(my); }
-        catch(e) { console.error(e); if(my === run) { stop(); toast(T('The camera scorer stopped.', 'Kameran pistelasku pysähtyi.')); } }
+        keepOn(my);
     }
+
+    // If the camera scorer trips, it starts again by itself; meanwhile the voice goes on.
+    function keepOn(my) {
+        watch(my).catch(async e => {
+            console.error(e);
+            await pause(500);
+            if(my === run) reopen();
+        });
+    }
+
+    // The ear does not wait for the eye: with the board out of sight the darts can still be said.
+    setInterval(() => { if(on && ear) Voice.offer(); }, 45);
 
     // A phone call or another app has taken the camera: go on by itself once the page is on the screen again.
     function comeBack() {
@@ -94,7 +105,6 @@ const Stand = (() => {
             if(video.readyState < 2) continue;
             if(on.size !== `${video.videoWidth}x${video.videoHeight}`) { reopen(); return; }
             const now = glance();
-            if(ear) Voice.offer();
             const moved = last ? differs(now, last) : 99;
             last = now;
             const limit = Math.max(5, noise * 2.2);
@@ -145,8 +155,7 @@ const Stand = (() => {
             on = { stream, video, cal: near, box: Camera.boardBox(near, video.videoWidth, video.videoHeight), size: `${video.videoWidth}x${video.videoHeight}` };
             carry = { old: placed, oldTips: tips };
             placed = new Map(); tips = [];
-            const mine = ++run;
-            watch(mine).catch(e => { console.error(e); if(mine === run) stop(); });
+            keepOn(++run);
         })();
     }
 
@@ -214,14 +223,8 @@ const Stand = (() => {
     // A dart within a hair of a wire, or one that the network is not sure of: what else could it be?
     function doubt(idx, f, sure) {
         ask = null;
-        const reach = sure !== undefined && sure < 0.4 ? 4 : 1.2;
-        let other = null;
-        for(let r = 0.4; r < reach + 0.1 && !other; r += 0.4) for(let k = 0; k < 16 && !other; k++) {
-            const g = fieldAt(f.x + r * Math.sin(k * Math.PI / 8), f.y + r * Math.cos(k * Math.PI / 8));
-            if(g.val !== f.val || g.mult !== f.mult) other = g;
-        }
+        const other = Camera.offerOther(idx, f, sure);
         if(other) ask = { idx, is: { val: f.val, mult: f.mult }, other, step: `${currentGameId}:${gameRev}` };
-        if(other) offerInstead([dartState, dartState.map((d, i) => i === idx ? { val: other.val, mult: other.mult, missed: !other.val, x: d.x, y: d.y } : d)]);
     }
 
     // yes: it is what the camera took it for.
