@@ -2974,6 +2974,8 @@ let _hostTeamsForcedOut = new Set();
 function hostTeamStillPlayed(teamId, exceptPid) {
     let tid = Math.floor(Number(teamId));
     if (!Number.isFinite(tid) || tid < 0) return false;
+    // (An AI's, or a player's at this device: whoever came to the lobby later in its color plays it as little as it leaves it.)
+    if (AI_TEAMS.includes(tid) || LOCAL_TEAMS.includes(tid)) return true;
     let except = String(exceptPid || '');
     let ids = new Set();
     for (let list of [matchStartLobbyPlayers, lobbyPlayers]) for (let p of (Array.isArray(list) ? list : [])) if (p && p.peerId) ids.add(String(p.peerId));

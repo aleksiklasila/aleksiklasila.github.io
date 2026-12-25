@@ -10,7 +10,7 @@ const arg = (k, d) => { const a = process.argv.find(x => x.startsWith('--' + k +
 const JITTER = (seed, lanes) => `(() => {
     let s = ${seed} * 7919 % 2147483647 || 1; const r = () => (s = s * 16807 % 2147483647) / 2147483647, L = ${lanes ? JSON.stringify(lanes) : 'null'}, on = lane => !L || L.includes(lane);
     const chain = simParallelBackgroundChain, run = simParallelRun; let inside = false; globalThis.__laneMoves = 0;
-    const step = lane => { const J = _simBg[lane]; if (!J || !on(lane) || inside) return; inside = true; try { __laneMoves++; simParallelBackgroundWaitStage(lane, J.slots[Math.floor(r() * J.slots.length)]); } finally { inside = false; } };
+    const step = lane => { const J = _simBg[lane]; if (!J || !on(lane) || inside) return; inside = true; try { globalThis.__laneMoves++; simParallelBackgroundWaitStage(lane, J.slots[Math.floor(r() * J.slots.length)]); } finally { inside = false; } };
     simParallelBackgroundChain = function (lane, stages, eager) { const v = chain(lane, stages, eager); if (r() < 0.5) step(lane); return v; };
     simParallelRun = function () { if (!inside && r() < 0.15) { const open = []; for (let i = 0; i < _simBg.length; i++) if (_simBg[i]) open.push(i); if (open.length) step(open[Math.floor(r() * open.length)]); } return run.apply(this, arguments); };
     SIM_RELAYOUT_STRESS = true;
@@ -36,7 +36,7 @@ async function run(seed, seconds, lanes) {
         }
     }
     for (const i of all) assert.deepEqual(i.errors.map(e => String(e && e.stack || e).slice(0, 900)), [], i.name + ' threw');
-    const moves = g.evalSim('__laneMoves');
+    const moves = g.evalSim('globalThis.__laneMoves');
     assert.ok(moves > 200, 'lanes moved: ' + moves);
     return `${world.compareHashes(all, 0).compared} ticks compared, ${moves} jobs at other times, ${g.evalSim('_rl.moved')} units moved in memory`;
 }

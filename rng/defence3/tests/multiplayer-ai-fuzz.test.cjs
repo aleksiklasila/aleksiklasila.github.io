@@ -50,6 +50,8 @@ async function run(seed, minutes) {
         // (Some state on one peer only, the AI's too: repaired, and alike from then on.)
         async diverge() {
             const who = pick(live()), all0 = live().map(repairs), what = pick(['ai', 'ai2', 'unit', 'player']);
+            // (Not while a second's thinking is under way: its answer goes over the difference in the next tick, on every peer.)
+            if (what === 'ai') assert.ok(await world.runUntil(() => over() || who.evalSim('!simAi.now || !simAi.now.posted'), 10000, 50), 'between two thoughts');
             who.evalSim(what === 'ai' ? '(() => { const T = Object.values(simAi.state.T)[0]; T[0] ^= 77; T[2] += 1; return 0; })()' : what === 'ai2' ? '(() => { const T = Object.values(simAi.state.T)[0]; T[26] = 3; T[64] = 5; return 0; })()'
                 : what === 'unit' ? '(() => { const u = units.find(u => !u.dead); if (u) { u.energy = Math.max(1, u.energy - 3); u.x += 7; } return 0; })()' : `(addPlayerResource(${ais[0]}, 'energy', -123), 0)`);
             // (Where its groups were sent is worked out anew every second or few: gone by itself, as good as repaired.)
