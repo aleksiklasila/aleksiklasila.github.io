@@ -2636,7 +2636,7 @@ let _pendingUnitOrderMarkers, _pendingRallyMarkers; perMatch(() => { _pendingUni
 let _pendingCommandMarkers; perMatch(() => { _pendingCommandMarkers = []; });
 const ORDER_PENDING_PER_UNIT_MAX = 64;
 // (While the world stands still units take no order up: their markers stay the page's until it goes on, match_turns.js.)
-const ORDER_STILL_PER_UNIT_MAX = 512;
+const ORDER_STILL_PER_UNIT_MAX = 8192;
 const _orderStill = p => p.still === true && turnHolds();
 let _orderMarkerRevision, _orderMarkerCache, _rallyVisualLastSeen; perMatch(() => { _orderMarkerRevision = 0; _orderMarkerCache = null; _rallyVisualLastSeen = new WeakMap(); });
 // The click's own marker. An order reaches the simulation a few ticks later,
