@@ -1,22 +1,31 @@
 // Draws the state the host sent. Fog is laid here: a phone shows its own zone,
 // the ones next to it, and what a hit gave away.
-import { FACES, FLIGHT, SHIPS, fits, fleet, line, near, player, reach, shipCells, shotAt, turn, valid } from './rules.js'
+import { FACES, FLIGHT, SHIPS, fits, fleet, inLine, line, near, player, reach, shipCells, shotAt, turn, valid } from './rules.js'
+import { Pad, url } from './draw.js'
 import { qr, qrPath } from './qr.js'
 
 const $ = id => document.getElementById(id)
 const el = (cls, text) => { const e = document.createElement('div'); e.className = cls; if (text !== undefined) e.textContent = text; return e }
-const color = p => FACES[p.face][1], face = p => FACES[p.face][0]
+const color = p => FACES[p.face][1], text = (e, s) => { if (e.textContent !== s || e.pic) { e.textContent = s; e.pic = '' } }
+// The player's own picture, or a sea animal until there is one.
+const paint = (e, p) => {
+  if (!p.pic) return text(e, FACES[p.face][0])
+  if (e.pic === p.pic) return
+  const i = new Image()
+  i.src = url(p.pic); i.alt = ''; i.draggable = false
+  e.replaceChildren(i)
+  e.pic = p.pic
+}
 const show = (id, on) => { $(id).hidden = !on }
-const text = (e, s) => { if (e.textContent !== s) e.textContent = s }
 
 const OPTION_ICONS = {
   n: ['🌊', 'World size', v => `${v}×${v}`], m: ['⚓', 'Cells', v => `${v}×${v}`], t: ['⏱️', 'Seconds per choice', v => v],
   rounds: ['🔁', 'Rounds', v => v || '∞'], hit: ['💥', 'Points for a hit', v => '+' + v], kill: ['☠️', 'Points for a kill', v => '+' + v],
-  coward: ['🐚', 'Lost points without neighbours', v => v ? '−' + v : '0']
+  coward: ['🐚', 'Lost points without neighbours', v => v ? '−' + v : '0'], diagonal: ['🧭', 'Diagonal moves and shots', v => v ? '✳' : '✚']
 }
 
 export class View {
-  constructor({ me, pick, place, option, count, face, start, lobby, stop, share }) {
+  constructor({ me, pick, place, option, count, face, draw, drawn, start, lobby, stop, share }) {
     Object.assign(this, { me, pick, place })
     this.S = null
     this.deadline = this.total = 0
@@ -40,7 +49,11 @@ export class View {
       b.onclick = () => count(len)
       $('options').append(b)
     }
-    this.onFace = face
+    this.board = new Pad($('paper'), draw)
+    for (const b of document.querySelectorAll('[data-pen]')) b.onclick = () => { this.board.pen = +b.dataset.pen; this.pens() }
+    $('hue').onclick = face
+    $('wipe').onclick = () => this.board.clear()
+    $('drawn').onclick = () => { drawn(); this.pad(false) }
     $('start').onclick = $('replay').onclick = start
     $('setup').onclick = lobby
     $('qr').onclick = share
@@ -103,7 +116,7 @@ export class View {
     const playing = !['lobby', 'end'].includes(S.phase)
     show('lobby', S.phase === 'lobby'); show('game', playing); show('end', S.phase === 'end')
     this.renderChips()
-    if (S.phase === 'lobby') this.renderLobby()
+    if (S.phase === 'lobby') this.renderLobby(); else this.pad(false)
     if (playing) this.renderGame()
     if (S.phase === 'end') this.renderEnd()
   }
@@ -116,14 +129,16 @@ export class View {
       if (!c) {
         c = document.createElement('button')
         c.append(document.createElement('em'), document.createElement('b'))
-        c.onclick = () => { if (p.id === this.me) this.onFace() }
+        c.onclick = () => { if (p.id === this.me && this.S.phase === 'lobby') this.pad(true) }
         this.chips.set(p.id, c)
         box.append(c)
       }
       const [em, b] = c.children
       c.className = 'chip' + (p.id === this.me ? ' me' : '') + (p.on ? '' : ' off') + (lobby || p.alive ? '' : ' out')
       c.style.setProperty('--c', color(p))
-      text(em, p.on ? face(p) : '📶')
+      p.on ? paint(em, p) : text(em, '📶')
+      const pen = c.querySelector('u')
+      if (lobby && p.id === this.me) { if (!pen) c.append(Object.assign(document.createElement('u'), { textContent: '✏️' })) } else pen?.remove()
       b.hidden = lobby
       let points = p.score
       for (const i of this.pending) if (S.shots[i].by === p.id && S.shots[i].hit && S.shots[i].fresh) points -= S.cfg.hit
@@ -143,7 +158,18 @@ export class View {
     chip.append(e)
     e.animate([{ transform: 'translate(-50%,0) scale(.4)' }, { transform: 'translate(-50%,4px) scale(1.2)', offset: .2 }, { transform: 'translate(-50%,4px)', offset: .8 }, { transform: 'translate(-50%,-6px)', opacity: 0 }], 1500).onfinish = () => e.remove()
   }
+  // --- One's own picture
+  pad(on) {
+    if ($('pad').hidden === !on) return
+    show('pad', on)
+    if (!on) return
+    this.board.load(this.self?.pic)
+    this.board.pen = 1
+    this.pens()
+  }
+  pens() { for (const b of document.querySelectorAll('[data-pen]')) b.classList.toggle('on', +b.dataset.pen === this.board.pen) }
   renderLobby() {
+    if (this.self) $('pad').style.setProperty('--c', color(this.self))
     const S = this.S
     for (const b of $('options').querySelectorAll('[data-len]')) { text(b.lastChild, '×' + S.cfg.ships[b.dataset.len]); b.classList.toggle('none', !S.cfg.ships[b.dataset.len]) }
     for (const b of $('options').querySelectorAll('[data-key]')) text(b.lastChild, String(OPTION_ICONS[b.dataset.key][2](S.cfg[b.dataset.key])))
@@ -182,9 +208,10 @@ export class View {
       if (!visible && p.alive && last && S.round - last.round < 2 && !this.lit(last.zone)) ghosts.set(last.zone, p)
     }
     this.zones.forEach((z, i) => {
-      const can = choosing && (S.phase === 'move' ? valid(S, me.id, { game: S.game, round: S.round, phase: 'move', zone: i }) : i !== me.zone)
+      const can = !!choosing && (S.phase === 'move' ? valid(S, me.id, { game: S.game, round: S.round, phase: 'move', zone: i }) : i !== me.zone && inLine(me.zone, i, S.cfg))
       z.className = 'zone' + (this.lit(i) ? ' lit' : '') + (can ? ' can' : '') + (this.mine?.zone === i ? ' mine' : '')
       z.disabled = !can
+      for (const p of S.players) if (p.alive && p.zone === i) this.fleets.get(p.id).classList.toggle('can', can)
       if (me) z.style.setProperty('--me', color(me))
       const goal = S.phase === 'move' && this.mine?.zone === i && i !== me.zone, ghost = goal ? me : ghosts.get(i)
       let s = z.firstChild.querySelector('s')
@@ -192,7 +219,8 @@ export class View {
       else {
         if (!s) { s = document.createElement('s'); z.firstChild.append(s) }
         s.className = goal ? 'goal' : ''
-        text(s, face(ghost))
+        s.style.setProperty('--c', color(ghost))
+        paint(s, ghost)
       }
     })
 
@@ -224,7 +252,7 @@ export class View {
     const open = p.id === this.me || this.all || dying
     f.classList.toggle('gone', !visible); f.classList.toggle('open', open); f.classList.toggle('dead', !!dying)
     f.style.setProperty('--c', color(p))
-    text(f.querySelector('.face'), dying ? '☠️' : face(p))
+    dying ? text(f.querySelector('.face'), '☠️') : paint(f.querySelector('.face'), p)
     if (!visible) return
     const [hits, misses] = this.known(p), key = JSON.stringify([open && p.ships, hits, misses, m])
     if (f.key === key) return
@@ -248,13 +276,16 @@ export class View {
   }
   renderEnd() {
     const S = this.S, list = S.players.filter(p => p.zone >= 0).sort((a, b) => b.score - a.score)
-    const key = JSON.stringify(list.map(p => [p.id, p.score])) + S.game
+    const key = JSON.stringify(list.map(p => [p.id, p.score, p.pic])) + S.game
     if (this.ended !== key) {
       this.ended = key
       $('ranks').replaceChildren(...list.map((p, i) => {
         const e = el('rank' + (p.score === list[0].score ? ' win' : ''))
         e.style.cssText = `--c:${color(p)};animation-delay:${(list.length - i) * .12}s`
-        e.append(Object.assign(document.createElement('span'), { textContent: (p.score === list[0].score ? '🏆 ' : '') + face(p) }), Object.assign(document.createElement('b'), { textContent: p.score }))
+        const s = document.createElement('span')
+        paint(s, p)
+        if (p.score === list[0].score) e.append('🏆')
+        e.append(s, Object.assign(document.createElement('b'), { textContent: p.score }))
         return e
       }))
     }
@@ -420,7 +451,7 @@ export class View {
         const e = el('kill')
         for (const [p, sign] of [...d.by.map(id => [player(S, id)]), [null, '☠️'], [player(S, d.id)]]) {
           const s = document.createElement(p ? 'span' : 'b')
-          s.textContent = p ? face(p) : sign
+          p ? paint(s, p) : text(s, sign)
           if (p) s.style.setProperty('--c', color(p))
           e.append(s)
         }

@@ -5,7 +5,7 @@ import { View } from './view.js'
 // --- Who this phone is, over reloads. A second tab is someone else.
 const read = (area, k) => { try { return JSON.parse(area.getItem(k)) } catch { return null } }
 const write = (area, k, v) => { try { area.setItem(k, JSON.stringify(v)) } catch { /* private browsing */ } }
-const ME = 'ships-me', ROOM = 'ships-room'
+const ME = 'ships-me', ROOM = 'ships-room', LOOK = 'ships-look'
 let self = read(sessionStorage, ME)
 if (!self?.id) {
   const last = read(localStorage, ME)
@@ -22,6 +22,10 @@ const invited = /^#([a-z0-9]{10})$/.exec(location.hash)?.[1]
 const saved = [read(sessionStorage, ROOM), read(localStorage, ROOM)].find(r => r?.v === VERSION && r.me === me && r.key === invited && r.S?.players)
 
 let S = saved?.S ?? null, picks = {}, endsAt = 0, total = 0, patience = 0, net
+// The picture and colour from last time.
+const look = { pic: '', done: false, ...read(localStorage, LOOK) }
+if (!R.FACES[look.face]) look.face = Math.floor(Math.random() * R.FACES.length)
+const keep = () => write(localStorage, LOOK, look)
 const now = () => performance.now()
 const host = () => net.isHost
 const quick = { news: 2400, fire: 1500 }
@@ -31,6 +35,8 @@ const view = new View({
   pick: m => act({ t: 'pick', ...m }),
   place: m => act({ t: 'place', ...m }),
   face: () => act({ t: 'face' }),
+  draw: pic => { look.pic = pic; keep(); act({ t: 'draw', pic }) },
+  drawn: () => { look.done = true; keep() },
   option: key => { if (host()) { R.nextOption(S, key); share() } },
   count: len => { if (host()) { R.nextCount(S, len); share() } },
   start: () => { if (host() && ['lobby', 'end'].includes(S.phase) && R.start(S)) enter('place') },
@@ -81,6 +87,7 @@ const go = () => enter(R.over(S) ? 'end' : 'move')
 
 function handle(id, m) {
   const p = R.player(S, id)
+  if (m.t === 'draw' && R.draw(S, id, m.pic)) share()
   if (m.t === 'face') { R.nextFace(S, id); share() }
   if (m.t === 'place' && p) {
     const was = p.ready
@@ -114,7 +121,7 @@ const away = new Map()
 // This phone holds the room now: a new one, its own after a reload, or one
 // whose host is gone.
 function lead(over) {
-  if (!S) { S = R.lobby(me); R.join(S, me, Math.floor(Math.random() * R.FACES.length)) }
+  if (!S) { S = R.lobby(me); R.join(S, me, look.face); R.draw(S, me, look.pic) }
   else if (over) {
     S.host = me
     for (const p of S.players) { p.on = p.id === me; away.set(p.id, now()) }
@@ -141,7 +148,7 @@ const on = {
   guest: () => { S = null; status() },
   missing: () => S.players.some(p => !p.on),
   rank: () => S && R.player(S, me) ? S.players.filter(p => p.on && p.id !== S.host).findIndex(p => p.id === me) : -1,
-  joined: (id, m) => { R.join(S, id, Number.isInteger(m.face) ? m.face : Math.floor(Math.random() * R.FACES.length)); share() },
+  joined: (id, m) => { R.join(S, id, Number.isInteger(m.face) ? m.face : 0); R.draw(S, id, m.pic); share() },
   left: id => { const p = R.player(S, id); if (p) { p.on = false; away.set(id, now()); share() } },
   message: handle,
   state: m => {
@@ -150,13 +157,16 @@ const on = {
     save()
     show(m.left)
     view.invite(address())
+    if (S.phase === 'lobby' && !look.done && !asked) { asked = true; view.pad(true) }
     // The host may have restarted, or the choice got lost on the way.
     const p = R.player(S, me), a = view.mine, d = S.phase === 'place' && view.draft
     if (d && p && (p.ready !== d.done || JSON.stringify(p.ships) !== JSON.stringify(d.ships))) net.send({ t: 'place', ...d })
     if (a && p && !p.ready && R.valid(S, me, a)) net.send({ t: 'pick', ...a })
   }
 }
+let asked = false // a guest without a picture draws one while waiting
 const hosting = !invited || !!saved?.host
 net = new Net(on, { key: invited ?? randomKey(), gen: saved?.gen, id: me, token: self.token, host: hosting, resumed: !!saved })
+net.hello = look
 if (hosting) { lead(!!saved); share() }
 status()

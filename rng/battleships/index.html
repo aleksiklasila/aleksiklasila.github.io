@@ -36,6 +36,15 @@
     <div id="again"><button id="setup" aria-label="Lobby">⚙️</button><button id="replay" class="big" aria-label="Play again">▶</button></div>
   </main>
 
+  <div id="pad" hidden>
+    <canvas id="paper"></canvas>
+    <div>
+      <button data-pen="1" aria-label="Black"><i></i></button><button data-pen="2" aria-label="White"><i></i></button><button data-pen="0" aria-label="Rubber"><i></i></button>
+      <button id="hue" aria-label="Another colour">🎨</button><button id="wipe" aria-label="Clear">🗑️</button>
+    </div>
+    <button id="drawn" class="big" aria-label="Done">✓</button>
+  </div>
+
   <div id="net" hidden><span></span><button hidden></button></div>
   <script src="peerjs.min.js"></script>
   <script type="module" src="main.js"></script>

@@ -1,6 +1,7 @@
 // node rng/battleships/tests/rules.test.mjs
 import assert from 'node:assert/strict'
 import * as R from '../rules.js'
+import { isPic, pack, unpack } from '../draw.js'
 
 let seed = 7
 const rng = () => (seed = seed * 16807 % 2147483647) / 2147483647
@@ -21,6 +22,16 @@ const zone = z => ({ zone: z })
   assert.equal(new Set(S.players.map(p => p.face)).size, 8)
   assert.equal(S.cfg.n, 4)
   assert.equal(R.start(room(1), rng), false)
+}
+{ // pictures
+  const dots = new Uint8Array(1024).map((_, i) => i % 3), pic = pack(dots)
+  assert.ok(isPic(pic) && pic.length < 350); assert.deepEqual(unpack(pic), dots)
+  assert.equal(pack(new Uint8Array(1024)), ''); assert.deepEqual(unpack(''), new Uint8Array(1024))
+  const S = room(2)
+  assert.equal(R.draw(S, '0', pic), true)
+  for (const bad of [pic + 'A', pic.replace(/^./, '<'), 5, null, undefined]) assert.equal(R.draw(S, '0', bad), false)
+  assert.equal(S.players[0].pic, pic)
+  R.start(S, rng); assert.equal(R.draw(S, '0', ''), false, 'only before the game')
 }
 { // how many ships of each length
   const S = room(2, { m: 10 }), was = R.lengths(S.cfg)
@@ -56,8 +67,15 @@ const zone = z => ({ zone: z })
   assert.ok(R.fits(R.turn(rows[4], rows.slice(0, 4), 10), rows.slice(0, 4), 10))
   S.phase = 'move'; assert.equal(put(rows), false, 'too late')
 }
+{ // straight ahead only, unless the host allows more
+  const S = room(2); R.start(S, rng); at(S, 0, 5)
+  const m = { game: 1, round: 1, cells: [0] }, zones = phase => { S.phase = phase; return [...Array(9).keys()].filter(z => R.valid(S, '0', { ...m, phase, zone: z })) }
+  assert.deepEqual(zones('move'), [0, 1, 2, 3, 6]); assert.deepEqual(zones('aim'), [1, 2, 3, 6])
+  S.cfg.diagonal = 1
+  assert.equal(zones('move').length, 9); assert.equal(zones('aim').length, 8)
+}
 { // moves
-  const S = room(3); R.start(S, rng); S.phase = 'move'; at(S, 0, 1, 8)
+  const S = room(3, { diagonal: 1 }); R.start(S, rng); S.phase = 'move'; at(S, 0, 1, 8)
   const m = { game: 1, round: 1, phase: 'move' }
   assert.equal(R.valid(S, '0', { ...m, zone: 1 }), false, 'a neighbour is there')
   assert.equal(R.valid(S, '0', { ...m, zone: 8 }), true, 'the fog does not tell')
@@ -122,12 +140,13 @@ for (const [k, n, m] of [[2, 3, 10], [4, 3, 10], [4, 3, 8], [4, 3, 6], [2, 3, 4]
       assert.equal(new Set(R.alive(S).map(p => p.zone)).size, R.alive(S).length)
       S.phase = 'aim'; picks = {}
       for (const p of R.alive(S)) {
-        const o = R.alive(S).find(o => R.near(o.zone, p.zone, n))
+        const o = R.alive(S).find(o => R.near(o.zone, p.zone, n) && R.inLine(o.zone, p.zone, S.cfg))
         const all = [...Array(m * m).keys()].filter(c => !o || !o.hits.includes(c) && !o.misses.includes(c))
         const next = all.filter(c => o?.hits.some(h => [1, m].includes(Math.abs(h - c))))
         const list = next.length ? next : all
-        picks[p.id] = { zone: o ? o.zone : (p.zone + 1) % (n * n), cells: aim(o, list[Math.floor(rng() * list.length)], S.cfg) }
+        picks[p.id] = { zone: o ? o.zone : (p.zone + n) % (n * n), cells: aim(o, list[Math.floor(rng() * list.length)], S.cfg) }
       }
+      for (const id in picks) assert.ok(R.valid(S, id, { game: 1, round: S.round, phase: 'aim', ...picks[id] }))
       R.fire(S, picks)
       assert.ok(R.fireTime(S) <= 6200)
       R.news(S)

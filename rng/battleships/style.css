@@ -1,9 +1,8 @@
 :root {
   color-scheme: dark;
-  --bg: #0b2a40; --board: #071c2c; --tile: #164058; --panel: #1b5273; --lit: #2b7fab; --fog: #0d3149; --ink: #e4f1f8;
+  --bg: #0b2a40; --board: #1c5c80; --tile: #164058; --panel: #1b5273; --lit: #2b7fab; --fog: #0e3a56; --ink: #e4f1f8;
   --card: #123a54; --veil: #0b2a40e8; --edge: #ffffff70;
   --hot: #f65e3b; --go: #edc22e; --water: #2b7fab;
-  --waves: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='32'%3E%3Cpath d='M0 8q8-7 16 0t16 0 16 0 16 0M-8 24q8-7 16 0t16 0 16 0 16 0 16 0' fill='none' stroke='%23fff' stroke-opacity='.11' stroke-width='2'/%3E%3C/svg%3E");
 }
 * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent }
 [hidden] { display: none !important }
@@ -13,10 +12,6 @@ body {
   font: 700 18px/1 system-ui, sans-serif; user-select: none; -webkit-user-select: none; touch-action: manipulation;
   padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
 }
-/* The sea drifts by, as one layer the graphics chip moves */
-body::before { content: ''; position: fixed; z-index: -1; inset: 0 -64px 0 0; background: var(--waves); animation: drift 7s linear infinite }
-@keyframes drift { to { transform: translateX(-64px) } }
-@media (prefers-reduced-motion: reduce) { body::before { animation: none } }
 button { font: inherit; color: inherit; border: 0; background: none; padding: 0; touch-action: manipulation; cursor: pointer }
 button:disabled { cursor: default }
 main { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px }
@@ -30,6 +25,8 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; align-item
 .chip em { font: 26px/1 system-ui; font-style: normal }
 .chip b { font-size: 17px }
 .chip.me { box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--ink) }
+.chip u { position: absolute; left: -5px; bottom: -5px; width: 22px; height: 22px; border-radius: 50%; background: #fff; text-decoration: none; font: 13px/22px system-ui; text-align: center }
+img { display: block; width: 1.25em; height: 1.25em; image-rendering: pixelated; pointer-events: none }
 .chip.off em { animation: pulse 1s infinite alternate }
 .chip.out { filter: grayscale(1) brightness(.6) }
 .chip i { position: absolute; right: -4px; top: -4px; font: 700 13px/20px system-ui; width: 20px; height: 20px; border-radius: 50%; background: #fff; color: #4f9d5d; text-align: center; animation: pop .2s }
@@ -56,6 +53,16 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; align-item
 .big:disabled { background: var(--tile) }
 .big.wait { animation: pulse 1s infinite alternate }
 
+/* Drawing: black and white on one's own colour */
+#pad { position: fixed; inset: 0; z-index: 10; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px }
+#paper { width: min(100vw - 32px, 100dvh - 220px, 440px); aspect-ratio: 1; border-radius: 16px; background: var(--c); image-rendering: pixelated; touch-action: none; cursor: crosshair }
+#pad div { display: flex; gap: 10px }
+#pad div button { width: 52px; height: 52px; border-radius: 12px; background: var(--panel); display: grid; place-items: center; font-size: 26px }
+#pad div button.on { box-shadow: 0 0 0 4px var(--go) }
+#pad i { width: 30px; height: 30px; border-radius: 50%; background: #141418 }
+#pad [data-pen='2'] i { background: #fff }
+#pad [data-pen='0'] i { background: var(--c) }
+
 /* Game */
 #game { gap: 10px }
 #bar { width: 100%; max-width: 560px; display: flex; gap: 8px; align-items: center; height: 48px }
@@ -76,19 +83,21 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; align-item
 #fleets { pointer-events: none }
 .zone, .fleet { position: absolute; left: 0; top: 0; width: calc(100% / var(--n)); height: calc(100% / var(--n)); padding: 3px }
 .zone { display: block }
-.zone > u { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 7px; background: var(--waves) var(--fog); text-decoration: none; transition: background-color .4s; position: relative }
+.zone > u { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 7px; background: var(--fog); text-decoration: none; transition: background-color .4s; position: relative }
 .zone.lit > u { background-color: var(--lit) }
 .zone.can > u { box-shadow: inset 0 0 0 3px var(--edge) }
 .zone.can:active > u { background-color: var(--go) }
 .zone.mine > u { box-shadow: inset 0 0 0 5px var(--me) }
-.zone s { text-decoration: none; filter: grayscale(1); font-size: calc(var(--z) * .3); animation: pop .25s }
+.zone s { text-decoration: none; filter: grayscale(1); background: var(--c); border-radius: 7px; padding: 4px; font-size: calc(var(--z) * .3); animation: pop .25s }
 .zone s.goal { filter: none; font-size: calc(var(--z) * .5) }
 .fleet { transition: transform .55s cubic-bezier(.3, .1, .2, 1), opacity .35s }
 .fleet.gone { opacity: 0 }
 .fleet.jump { transition: opacity .35s }
 .fleet .in { position: relative; width: 100%; height: 100%; border-radius: 7px; box-shadow: inset 0 0 0 4px var(--c) }
+.fleet:not(.open) .in { background: var(--c) }
+.fleet.can:not(.open) .in { box-shadow: inset 0 0 0 4px #fff }
 .fleet .face, .grid { position: absolute; inset: 6px }
-.fleet .face { display: grid; place-items: center; font-size: calc(var(--z) * .5) }
+.fleet .face { display: grid; place-items: center; font-size: calc(var(--z) * .58) }
 /* With the ships in view, the face makes room for them. */
 .fleet.open:not(.dead) .face { inset: -5px auto auto -5px; width: calc(var(--z) * .3); height: calc(var(--z) * .3); border-radius: 50%; background: var(--c); font-size: calc(var(--z) * .2); z-index: 1 }
 .fleet.dead .face { animation: pulse .4s infinite alternate }
@@ -164,6 +173,10 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; align-item
   #chips .chip { flex-basis: min(50px, 10.5vh); height: auto; min-height: 0 }
   #chips .chip { display: flex; justify-content: center; gap: 3px }
   #chips .chip em { font-size: min(20px, 7vh) } #chips .chip b { font-size: 14px }
+  #pad { flex-direction: row }
+  #paper { width: min(100dvh - 24px, 50vw) }
+  #pad div { display: grid; grid-template-columns: repeat(3, 52px) }
+  #drawn { width: 90px }
   .plus { left: 100%; top: 10% }
   #game { flex-direction: row }
   #bar { flex: 1; flex-direction: column; height: auto; max-width: 180px }

@@ -1,4 +1,7 @@
+import { isPic } from './draw.js'
+
 // The rules, without network or page. The host runs them; all see the result.
+// Colours, and what stands there until the player has drawn something.
 export const FACES = [
   ['🐙', '#e2557b'], ['🦈', '#4a5fe0'], ['🐢', '#3f9d52'], ['🦀', '#ee7a2c'],
   ['🐳', '#12a594'], ['🐠', '#d9a51f'], ['🦑', '#9a62d6'], ['🚤', '#77889a']
@@ -7,9 +10,9 @@ export const MAX_PLAYERS = FACES.length
 // What each setting can be; the first list entry follows the last.
 export const OPTIONS = {
   n: [3, 4, 5, 6], m: [3, 4, 5, 6, 8, 10], t: [5, 10, 15, 20, 30], rounds: [10, 20, 30, 0],
-  hit: [1, 2, 3, 0], kill: [3, 4, 5, 0, 1, 2], coward: [1, 2, 3, 0]
+  hit: [1, 2, 3, 0], kill: [3, 4, 5, 0, 1, 2], coward: [1, 2, 3, 0], diagonal: [0, 1]
 }
-export const DEFAULTS = { n: 3, m: 10, t: 10, rounds: 20, hit: 1, kill: 3, coward: 1 }
+export const DEFAULTS = { n: 3, m: 10, t: 10, rounds: 20, hit: 1, kill: 3, coward: 1, diagonal: 0 }
 // Ten by ten is the board game.
 const FLEETS = { 3: [2, 2], 4: [3, 2], 5: [3, 2, 2], 6: [3, 3, 2], 8: [4, 3, 3, 2], 10: [5, 4, 3, 3, 2] }
 export const SHIPS = [5, 4, 3, 2]
@@ -28,6 +31,8 @@ export const placeTime = S => S.cfg.m > 5 ? 60000 : 30000
 const pick = (list, rng) => list[Math.floor(rng() * list.length)]
 export const near = (a, b, n) => a !== b &&
   Math.abs(a % n - b % n) < 2 && Math.abs(Math.floor(a / n) - Math.floor(b / n)) < 2
+// Fleets move and shoot along their row and column, or anywhere if the host allows.
+export const inLine = (a, b, { n, diagonal }) => !!diagonal || a % n === b % n || Math.floor(a / n) === Math.floor(b / n)
 export const player = (S, id) => S.players.find(p => p.id === id)
 export const alive = S => S.players.filter(p => p.alive)
 export const shipCells = (s, m) => Array.from({ length: s.len }, (_, i) => s.at + i * (s.down ? m : 1))
@@ -40,10 +45,16 @@ export function join(S, id, face) {
   if (p) { p.on = true; return p }
   if (S.players.length >= MAX_PLAYERS) return
   const free = FACES.map((_, i) => i).filter(i => !S.players.some(p => p.face === i))
-  p = { id, face: free.includes(face) ? face : free[0], on: true, alive: false, zone: -1, ships: [], hits: [], misses: [], score: 0, ready: false }
+  p = { id, face: free.includes(face) ? face : free[0], pic: '', on: true, alive: false, zone: -1, ships: [], hits: [], misses: [], score: 0, ready: false }
   S.players.push(p)
   fit(S)
   return p
+}
+export function draw(S, id, pic) {
+  const p = player(S, id)
+  if (!p || !isPic(pic) || p.pic === pic || S.phase !== 'lobby' && p.pic) return false
+  p.pic = pic
+  return true
 }
 export function nextFace(S, id) {
   const p = player(S, id)
@@ -132,7 +143,7 @@ const isLine = (cells, cfg) => Array.isArray(cells) && cells.length > 0 && cells
 const whole = (v, end) => Number.isInteger(v) && v >= 0 && v < end
 export function valid(S, id, m) {
   const p = player(S, id)
-  if (!p?.alive || !m || m.round !== S.round || m.game !== S.game || m.phase !== S.phase || !whole(m.zone, S.cfg.n ** 2)) return false
+  if (!p?.alive || !m || m.round !== S.round || m.game !== S.game || m.phase !== S.phase || !whole(m.zone, S.cfg.n ** 2) || !inLine(p.zone, m.zone, S.cfg)) return false
   if (S.phase === 'move') return !alive(S).some(o => o !== p && o.zone === m.zone && near(o.zone, p.zone, S.cfg.n))
   return S.phase === 'aim' && m.zone !== p.zone && isLine(m.cells, S.cfg)
 }
@@ -149,7 +160,7 @@ export function move(S, picks, rng = Math.random) {
   }
   const free = Array.from({ length: S.cfg.n ** 2 }, (_, i) => i).filter(i => !taken.has(i))
   for (const p of list) if (!p.bumped) p.zone = want.get(p)
-  for (const p of lost) { p.zone = pick(free, rng); free.splice(free.indexOf(p.zone), 1) }
+  for (const p of lost) { const line = free.filter(z => inLine(p.zone, z, S.cfg)); p.zone = pick(line.length ? line : free, rng); free.splice(free.indexOf(p.zone), 1) }
 }
 
 // A line of shots goes on until the first miss. What others hit in the same

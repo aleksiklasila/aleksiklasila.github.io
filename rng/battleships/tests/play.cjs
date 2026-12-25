@@ -39,6 +39,7 @@ const until = async (what, fn, ms = 20000) => { const end = Date.now() + ms; whi
     await shot(a, '1-alone')
     const all = [a, ...await Promise.all(guests.map(d => open(link, d)))]
     for (const p of all) await until('all in the lobby', async () => await p.locator('.chip:not(.none)').count() === all.length)
+    for (const p of all.slice(1)) await p.locator('#drawn').tap() // guests are asked for a picture
     for (let i = 0; i < 4; i++) await a.locator('[data-key=t]').tap()
     for (const p of all) await until('all see the settings', async () => (await state(p)).cfg.t === 5)
     return { link, all }
@@ -51,9 +52,21 @@ const until = async (what, fn, ms = 20000) => { const end = Date.now() + ms; whi
     async play() {
       const { all } = await gather('iPhone 13', 'Pixel 5'), [a, b, c] = all
       assert.equal(await b.locator('#start').isDisabled(), true)
-      const face = await b.locator('.chip.me em').textContent()
+      // b draws: a black line, then a white one, on another colour.
       await b.locator('.chip.me').tap()
-      await until('another face', async () => await b.locator('.chip.me em').textContent() !== face)
+      const id = await idOf(b), look = async p => (await state(p)).players.find(p => p.id === id), was = (await look(a)).face
+      await b.locator('#hue').tap()
+      await until('another colour', async () => (await look(a)).face !== was)
+      const r = await b.locator('#paper').boundingBox(), at = (x, y) => [r.x + r.width * x, r.y + r.height * y]
+      const stroke = async (...way) => { await b.mouse.move(...at(...way[0])); await b.mouse.down(); for (const w of way.slice(1)) await b.mouse.move(...at(...w), { steps: 6 }); await b.mouse.up() }
+      await stroke([.15, .6], [.85, .6], [.7, .8], [.3, .8], [.15, .6]); await stroke([.5, .6], [.5, .15], [.8, .5])
+      await b.locator('[data-pen="2"]').tap(); await stroke([.35, .7], [.65, .7])
+      await until('a sees it', async () => await a.locator('.chip img').count() === 1)
+      await shot(b, '2a-draw')
+      const pic = (await look(a)).pic
+      await b.locator('#drawn').tap()
+      await b.reload(); await until('b back', () => linked(b)); await until('picture kept', async () => (await look(b))?.pic === pic)
+      assert.equal(await b.locator('#pad').isHidden(), true, 'asked only once')
       await shot(a, '2-lobby'); await shot(b, '2-lobby-guest')
       // The standard board, or what the host sets.
       assert.match(await b.locator('[data-key=m]').textContent(), /10×10/)
