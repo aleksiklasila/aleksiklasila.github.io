@@ -376,8 +376,10 @@ function change(a, b) {
 }
 
 // Has anything clearly changed around the cell? The needle itself is too thin to tell, the dart is not.
-function changedBy(d, x, y) {
-    for(let b = Math.max(0, y - 9); b <= Math.min(N - 1, y + 9); b++) for(let a = Math.max(0, x - 9); a <= Math.min(N - 1, x + 9); a++) if(d[b * N + a] > CLEARLY) return true;
+// A dart that is surely seen needs less: a dark one on a dark field changes little.
+function changedBy(d, x, y, sure) {
+    const least = sure > 0.5 ? CHANGED : CLEARLY;
+    for(let b = Math.max(0, y - 9); b <= Math.min(N - 1, y + 9); b++) for(let a = Math.max(0, x - 9); a <= Math.min(N - 1, x + 9); a++) if(d[b * N + a] > least) return true;
     return false;
 }
 
@@ -407,21 +409,25 @@ async function standStep({ data, w, h, cal }) {
     if(start) {
         const m = fit(CANON, cal);
         if(!m) return { state: 'moved' };
-        stand = { m, fix: CANON.map(() => [0, 0]), n: 0, ref: null, empty: null, tips: [], next: 1, odd: 0, moved: 0 };
+        stand = { m, fix: CANON.map(() => [0, 0]), n: 0, ref: null, empty: null, tips: [], next: 1, odd: 0, moved: 0, dim: 0 };
     }
     if(!stand) return { state: 'moved' };
     const p = picture(levels, stand.m), before = stand.ref && stand.ref.p, maps = await run(session, p, before), b = readBoard(maps);
     const off = b.cal.map((c, i) => [c[0] - CANON[i][0], c[1] - CANON[i][1]]);
     const now = blocks(p), d = stand.ref ? change(now, stand.ref.blocks) : null;
-    if(b.sure < 0.4) return { state: 'blocked' };
+    // Flights can hide the points the board is known by. When little else has changed and it stays so,
+    // nobody is in front: the board is where it was.
+    const hidden = b.sure < 0.4;
+    stand.dim = hidden ? stand.dim + 1 : 0;
+    if(hidden && !(d && stand.tips.length && stand.dim > 1 && shareChanged(d) < 0.25)) return { state: 'blocked' };
     const drift = off.reduce((a, o, i) => a + Math.hypot(o[0] - stand.fix[i][0], o[1] - stand.fix[i][1]), 0) / 4;
-    if(!start && drift > 4) return { state: ++stand.moved > 1 ? 'moved' : 'blocked' };
+    if(!start && !hidden && drift > 4) return { state: ++stand.moved > 1 ? 'moved' : 'blocked' };
     stand.moved = 0;
     if(d && shareChanged(d) > 0.35) { // somebody in front, or the light was switched
         if(++stand.odd < 8) return { state: 'blocked' };
         return { state: 'moved' };
     }
-    if(drift < 2.5) { stand.n = Math.min(stand.n + 1, 40); stand.fix = stand.fix.map((f, i) => f.map((v, k) => v + (off[i][k] - v) / stand.n)); }
+    if(!hidden && drift < 2.5) { stand.n = Math.min(stand.n + 1, 40); stand.fix = stand.fix.map((f, i) => f.map((v, k) => v + (off[i][k] - v) / stand.n)); }
 
     let heat = maps.slice(4 * N * N, 5 * N * N), looks = 1;
     const more = async (...list) => { for(const i of list) await standLook(session, i, heat, p, before); looks += list.length; };
@@ -429,7 +435,7 @@ async function standStep({ data, w, h, cal }) {
         const found = [];
         for(let y = 1; y < N - 1; y++) for(let x = 1; x < N - 1; x++) {
             const i = y * N + x, v = heat[i];
-            if(v < 0.15 * looks || (d && !changedBy(d, x, y)) || [-N - 1, -N, -N + 1, -1, 1, N - 1, N, N + 1].some(o => heat[i + o] > v)) continue;
+            if(v < 0.15 * looks || (d && !changedBy(d, x, y, v / looks)) || [-N - 1, -N, -N + 1, -1, 1, N - 1, N, N + 1].some(o => heat[i + o] > v)) continue;
             const q = peak(heat, 0, x, y);
             if(stand.tips.every(t => Math.hypot(t.p[0] - q[0], t.p[1] - q[1]) > 2)) found.push({ p: q, sure: v / looks });
         }
