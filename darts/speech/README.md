@@ -11,12 +11,12 @@ It runs on the graphics chip, or on the processor where there is no WebGPU. `voc
 
 ## Right on the first try
 
-Rounds made up after the word lists were ready, in Finnish, with twelve artificial voices:
+460 recordings of rounds made up after the word lists were ready, in Finnish, with twelve artificial voices (two of them robotic, and hardest to hear). The first version of the word lists got 356 of these right:
 
 | Speech | Entered right | Right one offered to choose from | Entered wrong |
 |---|---|---|---|
-| Clear | 205 of 228 | 12 | 8 |
-| With echo and loud talk around | 186 of 228 | 18 | 13 |
+| Clear | 204 of 230 | 14 | 6 |
+| With echo and loud talk around | 191 of 230 | 21 | 9 |
 
 What was missed then has been worked on since. English does better: 305 of 320 in the last test, which was also used for tuning.
 

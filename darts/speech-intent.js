@@ -137,6 +137,9 @@ const SpeechIntent = (() => {
         [/\b(\S*kym[pt]+i|kympi|kutonen?|vito(?:nen|ren)|(?:kakko|kolmo|nelo|ykkö|sato)nen|ysi)(si|see|eensi|eesi|sit?|set|ensi|sin)(?=[\s.,\d])/g, '$1 sit '], [/\bkuto(nee|neen)si\b/g, 'kutonen sit'], [/\bsitt?[uy]?(?=\s+(tu|tr|pla|bu|hu|oh))/g, 'sit'], [/\bpla+k+[ao]+si\b/g, 'tupla kasi'],
         [/\b[pbk]ul+[sz](a|e|er)? ?(j[ea]|l+e|e|i)\b/g, 'bullseye'], [/\bpelkkiä\b/g, ' all '], [/\b[hp]?ut+e(ja|a|n|ne|en)\b/g, 'huteja'], [/\b(?!sataksi)sa+ta+ks(i|e)?\b/g, 'sata yksi'], [/\bympi\b/g, 'kymppi'], [/\b(sit)?napa ?y?m?p+i\b/g, 'sit napakymppi'],
         [/\b(neuvonen|neuronen|neuron|neuren|nelonin|elonin)\b/g, 'nelonen'], [/(?<=(ja|sitten|nen|\d)[,.]? )seistä\b/g, 'seiska'], [/(?<=[a-zåäö0-9][,.]? )oi(?=[ ,.]+(tu|tr))/g, 'ohi'], [/(?<=(tupla|tuplaa|tripla|triplaa|tutua) )k[yi]n[tp]i+\b/g, 'kymppi'],
+        [/\bul[ptk]o ?(?=[pb]ul)/g, 'ulko'], [/ulko ?[pb]un\S*/g, 'ulkobulli'], [/\byksin\b/g, 'yksi'], [/(\d)0 h?e(x|ks)an\b/g, '$18'], [/\bh?[äe][a-zäö]{1,4} ?silm[äa]\b/g, 'bullseye'],
+        [/\b(tupla|tuplaa|tripla|triplaa) ?(olisi|a?isi|esi|si|ensi)\b/g, '$1 ysi'], [/\b(yl|yy|el)si\b/g, 'ysi'], [/\bsitsi\b/g, 'sit ysi'], [/\bohvii?\b/g, 'ohi'],
+        [/(?<=(ja|nen|yksi|kaksi|kolme|neljä|viisi|kuusi|sän|san|toista|ysi|kasi|\d) )(oli|oi)\W*$/g, 'ohi '],
         [/nelikyt/g, 'neljäkyt'], [new RegExp(`(${U}) [pt]oest`, 'g'), '$1toista'], [/\b(maksimi\S*|täydet( pisteet)?|täys(i)?maksimi)\b/g, '180'], [/\bpuolitoista ?sataa\b/g, '150'], [/\bpuoli ?sataa\b/g, '50'], [/\bnollille\b/g, 'nolla'],
         [/\b(ei|en) (tullu\S*|saanu\S*|osunu\S*|mennyt|menny) (mitään|yhtään|mihinkään|yhtäkään)( pisteitä| pistettä)?\b/g, ' nothing '], [/\b(meni )?pommi(ks|ksi|t|in)?\b/g, ' bust '],
         [/\bsisä ?bul+i\S*/g, 'bulli'], [/\b(puolikas |pikku ?|pieni )bul+i\S*|\bbul+in (reuna\S*|ulkokehä\S*|kehä\S*)/g, 'ulkobulli'], [/\bmuuten (?=(ohi|huti|kaikki ohi|pelkkää))/g, 'loput '],
@@ -355,7 +358,7 @@ const SpeechIntent = (() => {
                         }
                         // "tripla kaksi" may well have been "tripla kakskyt", whose end is easily lost
                         const pairOf = (b.digits || '').match(/^20(0[1-9]|1\d|20)$/); // "tripla 2019": twenty and nineteen
-                        const options = pairOf ? [{ v: [20, Number(pairOf[1])], cost: 0 }] : b.n === 99 ? [{ v: [19], cost: 0 }] : b.n === 2 && !b.en && !b.noun ? [{ v: [2], cost: 0 }, { v: [20], cost: 0.4 }] : ways(b);
+                        const options = pairOf ? [{ v: [20, Number(pairOf[1])], cost: 0 }] : b.n === 99 ? [{ v: [19], cost: 0 }] : b.n === 2 && !b.en && !b.noun ? [{ v: [2], cost: 0 }, { v: [20], cost: 0.3 }] : ways(b);
                         options.forEach(w => {
                             const [first, ...rest] = w.v;
                             if(first === 25 && mult === 2) { go([plain(50), ...rest.map(plain)], 2, w.cost, true); any = true; }
@@ -462,6 +465,10 @@ const SpeechIntent = (() => {
                     go([plain(n)], 1, counts || b.noun ? 0 : 0.4);
                     continue;
                 }
+                // "kuus, kymmenen ja yheksän" written as "60 ja 9"
+                if(a.digits && n % 10 === 0 && n >= 30 && n < 100 && n !== 50 && b && b.k === 'plus' && c && c.k === 'num' && c.n > 0 && c.n < 10 && !c.many && list.length === 3) go([plain(n / 10), plain(10)], 1);
+                // "kakskyt sit tripla ysitoista ..." written as "27 tripla 19": no room for two darts
+                if(n > 20 && n < 30 && n !== 25 && a.digits && !a.many && list.filter(t => ['num', 'bull', 'miss'].includes(t.k)).length === 3 && list.some(t => t.k === 'triple' || t.k === 'double')) go([plain(20)], 1, 0.3);
                 // "kakskyt [ja] kaks ykköstä" written as "22 ykköstä"
                 const two = tensAndOnes(n);
                 if(two && (two[1] === 2 || two[1] === 3) && b && b.k === 'num' && b.many) { go([plain(two[0]), ...Array(two[1]).fill(plain(b.n))], 2); continue; }
@@ -480,7 +487,7 @@ const SpeechIntent = (() => {
                     go([plain(n)], 1, three ? 0 : list.length === 2 && !a.pause ? 0.6 : 0.2);
                     continue;
                 }
-                if(n === 2 && !a.en && !a.noun && !a.many) go([plain(20)], 1, list.some(t => t.noun) ? 0.35 : 0.7); // "kaks" for "kakskyt", more likely next to "vitonen": two would be "kakkonen"
+                if(n === 2 && !a.en && !a.noun && !a.many) go([plain(20)], 1, 0.35); // "kaks" for "kakskyt", more likely next to "vitonen": two would be "kakkonen"
                 // "kaks neljä, kolme" is written "24 kolme": together with one more number it makes three darts
                 const alone = list.filter(t => t.k === 'num' || t.k === 'miss').length === 2 && !list.some(t => t.k === 'triple' || t.k === 'double');
                 if(alone && two && list.some(t => t.k === 'miss')) { go([plain(two[0]), plain(two[1])], 1); go([plain(n)], 1, 0.3); continue; } // no dart makes 23
