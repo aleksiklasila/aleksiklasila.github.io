@@ -206,3 +206,17 @@ for(const [t, begun, want] of L) {
 }
 console.log('The round before', ok, '/', L.length);
 }
+
+// A sum that is told apart from another one, and whole rounds of Around the Clock.
+{
+const sum = { sums: true, x01: true, double: true, score: 501, typed: false, parts: null, thrown: 0 }, clock = { ...sum, sums: false, x01: false, score: 0, clock: true, target: 7, live: 7 };
+const L = [['Se oli 60, ei 80.', 60], ['Ei 80 vaan 60.', 60], ['Kuuskyt eikä viiskyt.', 60], ['Ei se ollu satanelkyt, vaan sata.', 100], ['80, eiku 60.', 60], ['Se ei ollu 80.', null], ['Vaan 60.', 60],
+    ['Toka osui, muut ohi.', '0 7 0'], ['Eka ohi, muut osui.', '0 7 8'], ['Ei osumia.', '0 0 0'], ['Ei yhtään osumaa.', '0 0 0'], ['Seiska osu, kasi ohi.', '7 0'], ['79.', '7 8 9'], ['Seiska, kasi, ysi.', '7 8 9'], ['Kaks osumaa ja huti.', '7 8 0'], ['Kaikki ohi.', '0 0 0']];
+let ok = 0;
+for(const [t, want] of L) {
+    const b = I.understand([{ text: t, p: 1 }], typeof want === 'string' ? clock : sum)[0], a = b && b.p >= 0.6 && b.action;
+    const got = !a ? null : a.do === 'total' ? a.total : Object.values(a.darts || {}).map(d => d.val).join(' ');
+    if(got === want) ok++; else { console.log('BAD told', t, got); process.exitCode = 1; }
+}
+console.log('Sums and clock rounds', ok, '/', L.length);
+}

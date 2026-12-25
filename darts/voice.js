@@ -40,7 +40,7 @@ const Voice = (() => {
                 store(TRIES, tries + 1);
                 window.addEventListener('pagehide', () => { if(state === 'loading') store(TRIES, tries); }); // left by choice, not closed by the phone
             }
-            worker = new Worker(`speech/worker.js?v=15${tries < 2 ? '' : '&one'}`);
+            worker = new Worker(`speech/worker.js?v=16${tries < 2 ? '' : '&one'}`);
             worker.onmessage = ({ data }) => {
                 if(data.is === 'progress') { share = data.share; if(!known) render(); }
                 else if(data.is === 'downloaded') store('darts_pro_voice_net', '1');
@@ -277,7 +277,7 @@ const Voice = (() => {
                 if(session !== me) return;
                 if(!last || (!early && asked.to < meter.to)) await ask(); // something was said after the last look
                 if(session !== me) return;
-                const round = !auto && !dartState.some(isThrown); // a whole round or its sum is likely
+                const round = !auto && !dartState.some(isThrown) && (gameMode !== 'clock' || 'clock'); // a whole round or its sum is likely
                 if(!Net.late && meter.to - meter.from < RATE * (round ? 7 : 4) && (lostWord(last || [], auto) || (round && !Net.slow && unclear(last || []))) && !(last && last.length && SpeechIntent.aside(last[0].text))) {
                     const better = Stand.state.ask && meter.to - meter.from < RATE * 1.3 ? await Net.which(cut(), ANSWERS, -3) : await Net.guess(cut(), round).then(g => rescued(g, auto, round)).catch(() => []); // what was heard stays if this fails
                     if(session !== me) return;
@@ -529,7 +529,7 @@ const Voice = (() => {
         if(!entry) return { about, sure: false };
         const ctx = { ...situation(entry), auto }, best = SpeechIntent.understand(about, ctx)[0], action = best && best.action;
         const fits = !!action && (!!action.darts || (action.do === 'total' && !IMPOSSIBLE_TOTALS.includes(action.total)));
-        return { about, entry, ctx, action, sure: fits && isSure(best) && !(auto && SpeechIntent.chatter(about[0].text, ctx)) };
+        return { about, entry, ctx, action, sure: fits && isSure(best) && !(auto && !SpeechIntent.bare(about[0].text)) };
     }
 
     function putRight(was, auto) {

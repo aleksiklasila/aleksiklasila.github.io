@@ -207,7 +207,7 @@ const SpeechCore = (() => {
     }
 
     const known = {}; // the grammars of the game
-    // round: a whole round or its sum may be said too, as when nothing has been put in yet.
+    // round: a whole round or its sum may be said too, as when nothing has been put in yet; 'clock': what is said in Around the Clock.
     const sayings = (round = false) => known[round] = known[round] || grammar((say, row) => {
         const ones = [['yksi', 'yks', 'ykkönen'], ['kaksi', 'kaks', 'kakkonen'], ['kolme', 'kolmonen'], ['neljä', 'nelonen'], ['viisi', 'viis', 'vitonen', 'viitonen'], ['kuusi', 'kuus', 'kutonen', 'kuutonen'],
             ['seitsemän', 'seittemän', 'seiska'], ['kahdeksan', 'kaheksan', 'kasi'], ['yhdeksän', 'yheksän', 'ysi']];
@@ -227,7 +227,19 @@ const SpeechCore = (() => {
         say(not, dart, 'vaan', dart);
         say(not, ring, 'vaan', ['sinkku', ...ring]);
         say(place, 'oli', ['sinkku', ...ring]);
-        if(round) {
+        if(round === 'clock') {
+            const hit = ['osuma', 'osui', 'osu', 'ohi', 'huti'], many = ['yks', 'yksi', 'kaks', 'kaksi', 'kolme'];
+            say(['', 'eka'], hit, ['', 'ja', 'sitten', 'toka'], hit, ['', 'ja', 'sitten', 'vika', 'kolmas'], hit);
+            say(['yks', 'yksi'], ['osuma', 'huti', 'ohi']);
+            say(many.slice(2), ['osumaa', 'hutia', 'ohi', 'osui']);
+            say(many, ['osuma', 'osumaa'], ['ja', ''], many, ['huti', 'hutia', 'ohi']);
+            say(['kaikki', 'kaikki kolme', 'kaikki meni'], ['ohi', 'osui', 'osu', 'huti']);
+            say(['eka', 'toka', 'vika', 'kolmas', 'viimeinen'], ['osui', 'osu', 'ohi', 'meni ohi'], ['', 'muut ohi', 'muut osui', 'loput ohi', 'loput osui']);
+            say(['pelkkiä huteja', 'pelkkiä osumia', 'ei osumia', 'ei yhtään osumaa', 'ei yhtään', 'ei osunu yhtään', 'ohi kaikki', 'vain yks osuma']);
+            const field = ['ohi', 'huti', 'osuma', ...number, 'bulli'];
+            say(field, ['', 'ja', 'sitten'], field, ['', 'ja', 'sitten'], field);
+            say(field, ['', 'ja'], field);
+        } else if(round) {
             say(['', 'heitin', 'tuli', 'no', 'ensin', 'eka', 'sieltä tuli', 'sain', 'merkkaa'], dart, ['', 'ja', 'sitten', 'toka'], dart, ['', 'ja', 'sitten', 'ja vielä', 'sitten vielä', 'lopuks', 'kolmas', 'vika'], dart);
             const tens = [['kaksikymmentä', 'kakskyt'], ['kolmekymmentä', 'kolkyt'], ['neljäkymmentä', 'nelkyt', 'neljäkyt'], ['viisikymmentä', 'viiskyt'], ['kuusikymmentä', 'kuuskyt'], ['seitsemänkymmentä', 'seitkyt', 'seittemänkyt'], ['kahdeksankymmentä', 'kaheksankyt', 'kasikyt'], ['yhdeksänkymmentä', 'yheksänkyt', 'ysikyt']];
             const small = [...ones.flat(), 'kymmenen', 'kymppi', ...teens], below = (at) => row(at, [...small, (a) => row(a, tens.flat(), ['', ...ones.flat()])]);

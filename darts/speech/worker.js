@@ -2,7 +2,7 @@
 // {do: 'guess', id, audio, round} gives {texts, gap, free}: the likeliest of all that can be said in the game.
 // {do: 'which', id, audio, words: {word: meaning}} tells which one of them it was, if any.
 // In: {do: 'load', fetch: may download} and {do: 'hear', id, audio, before: the last round, finnish: likely spoken}. Out: progress, ready, heard and failed.
-importScripts('ort.webgpu.min.js?v=1', 'core.js?v=14');
+importScripts('ort.webgpu.min.js?v=1', 'core.js?v=15');
 ort.env.wasm.wasmPaths = new URL('./', location.href).href;
 // Several cores only where ../isolate.js has made it possible, and not if that has failed here before.
 const CORES = navigator.hardwareConcurrency || 1, THREADS = !self.crossOriginIsolated || /[?&]one/.test(location.search) ? 1 : CORES > 2 ? Math.min(4, CORES - 1) : CORES;

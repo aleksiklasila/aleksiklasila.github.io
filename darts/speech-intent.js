@@ -946,12 +946,60 @@ const SpeechIntent = (() => {
     }
 
     // Weighs the readings of all texts the network found likely: [{action, p}], the best one first.
+    // "Se oli 60, ei 80", "ei 80 vaan 60", "kuuskyt eikä viiskyt": of two sums only the right one counts.
+    // Two fields ("ei viis vaan kolme") are left to read(), which knows what the darts are.
+    const SMALL_TALK = new Set('se on oli olikin onkin ollu ollut olla oo ole toi tää tämä vaan vain no hei kuule joo juu siis niin kyl kyllä mut mutta mun sun sen pitäis pitäisi piti pitää väärin meni tuli sain saatiin heitin laita vaihda korjaa merkkaa muuta mikään mitään missään todellakaan nimessä pistettä pinnaa yhteensä ei eikä eiku eihän eiks'.split(' '));
+    function contrast(text) {
+        const parts = text.toLowerCase().replace(/([.,!?])(?=\s|$)/g, ' , ').split(/\s+/).filter(Boolean);
+        const no = parts.findIndex(w => /^(ei|eikä|eihän)$/.test(w));
+        if(no < 0 || /^(vaan|vain|kun|ku)$/.test(parts[no + 1])) return text;
+        const sums = [];
+        let open = null;
+        parts.forEach((w, i) => {
+            if(w === ',' || SMALL_TALK.has(w)) { open = null; return; }
+            if(!open) sums.push(open = { at: i, words: [] });
+            open.words.push(w);
+        });
+        const amount = ({ words }) => { const { list, unknown } = tokens(words.join(' ')); return !unknown && list.length && list.every(t => t.k === 'num' && !t.noun) ? list.reduce((a, t) => a + t.n, 0) : NaN; };
+        if(sums.length !== 2) return text;
+        const [a, b] = sums.map(amount);
+        if(!(Math.max(a, b) > 20) || [a, b].every(n => n <= 20 || n === 25 || n === 50)) return text;
+        return `se oli ${sums[no > sums[0].at ? 0 : 1].words.join(' ')}`;
+    }
+    // Nothing but the score itself was said.
+    const bare = (text) => !/\d-\d/.test(text) && text.toLowerCase().split(/[\s,.!?]+/).filter(Boolean).every(w => SMALL_TALK.has(w) || w === 'ja' || tokens(w).list.length);
+
+    // "Se ei ollu 80": tells only what it was not. "Ei 80" may be both, and stays a score.
+    const DENIED = /^[\s.,]*(?:(?:hei|no|joo|kuule|siis|kyl|kyllä)[\s,]+)*(?:(?:(?:se|toi|tuo) )?(?:ei|eihän) (?:(?:se|toi|tuo) )?(?:ollut?|oo|ole)|eikä)[\s,]+(?:(?:se|mikään) )?((?:(?:tripla|tupla|sinkku) )?\S+(?: \S+)?)[\s.,!]*$/i;
+    function denied(text) {
+        const m = text.match(DENIED), list = m && tokens(m[1]).list;
+        return !!m && !tokens(m[1]).unknown && list.length > 0 && list.length < 3 && list.every(t => ['num', 'triple', 'double', 'single'].includes(t.k)) && list[list.length - 1].k === 'num';
+    }
+
+    // Around the Clock has few words: a little wrong is still one of them, and "toka osui, muut ohi" is a whole round.
+    const CLOCK = [
+        [/\b([2-9])([3-9])([4-9])?\b/g, (m, a, b, c) => b - a > 0 && b - a < 3 && (!c || c - b === 1) ? [a, b, c].filter(Boolean).join(' ') : m], // "seiska kasi ysi" written as 789
+        [/(^|[ .,])(asui|osuit|osuin|tuosui|suosui)(?=[ .,?!]|$)/g, '$1osui'], [/\bjakasi\b/g, 'ja kasi'], [/\bsi+sk[aä]\b/g, 'seiska'], [/\b[ph]u?tik+aa?si\b/g, 'huti kasi'], [/\bhu[vi]ia\b/g, 'hutia'],
+        [/^[ .,]*(ei|ei yht[aä][aä]n|ei ole|ei tullu) ?(o?s+umi?aa?|osunu\S*|yht[aä]{2}n)( yht[aä]{2}n| mikään| mitään)?[ .!?]*$/, 'kaikki ohi'], [/^[ .,]*ei yht[aä]{2}n[ .!?]*$/, 'kaikki ohi'],
+        [/^[ .,]*(\S+) osui?[ .,]+(?:ja |mut |mutta )?(?!eka|toka|vika|muut|loput)\S+ (?:meni )?(ohi|huti)[ .!?]*$/, (m, one, miss) => /^(eka|toka|vika|muut|loput|kaikki|kolmas)$/.test(one) ? m : `${one}, ${miss}`], [/^[ .,]*tuka (?=osu|ohi|meni)/, 'toka '],
+        [/^[ .,]*(eka|ensimmäinen|toka|toinen|vika|kolmas|viimeinen) (?:meni )?(osu[i]?|osuma|ohi|huti)[ .,]+(?:ja |mut |mutta )?(?:muut|loput|kaks muuta|kaksi muuta) (?:meni )?(osu[i]?|osuma|ohi|huti)[ .!?]*$/, (m, w, one, rest) => {
+            const at = /^(e|en)/.test(w) ? 0 : /^to/.test(w) ? 1 : 2, as = (x) => /^osu/.test(x) ? 'osuma' : 'huti';
+            return [0, 1, 2].map(i => as(i === at ? one : rest)).join(', ');
+        }]
+    ];
+    const inTurn = (text) => { const t = text.toLowerCase(), was = CLOCK.reduce((a, [re, to]) => a.replace(re, to), t); return was === t ? text : was; };
+
     function understand(texts, ctx) {
         const sums = new Map();
         let nothing = 0;
         texts.forEach(({ text, p }) => {
             const found = new Map();
-            const all = read(text, ctx);
+            if(denied(text)) { nothing += p; return; }
+            const all = read(ctx.sums ? contrast(text) : ctx.clock ? inTurn(text) : text, ctx);
+            // Around the Clock goes in order: after 7 there is no 9 without the 8 between them.
+            if(ctx.clock) all.forEach(({ action: a }) => {
+                if(a.do === 'darts' && !ctx.thrown && a.darts.length === 2 && a.darts[0].val >= ctx.target && a.darts[1].val === a.darts[0].val + 2 && a.darts.every(d => d.mult === 1)) a.darts.splice(1, 0, { ...a.darts[0], val: a.darts[0].val + 1 });
+            });
             all.forEach(({ action, cost, parts }) => {
                 const key = JSON.stringify(action), v = Math.exp(-2.2 * cost);
                 if(!found.has(key) || found.get(key).v < v) found.set(key, { action, v, parts });
@@ -1019,6 +1067,7 @@ const SpeechIntent = (() => {
 
     // More is certainly coming: "tripla kakskyt ja…", "tupla…", "eka oli viis…".
     function open(text, ctx) {
+        if(denied(text)) return true;
         const { list } = tokens(text, ctx), end = list[list.length - 1], told = list.filter(t => ['num', 'miss', 'bull', 'mark'].includes(t.k)).length;
         if(!end || told >= 3 || (ctx.target && end.k !== 'plus' && end.k !== 'then')) return false;
         if(['plus', 'then', 'triple', 'double', 'single', 'first', 'second', 'third', 'last'].includes(end.k)) return end.k !== 'last' || told === 0;
@@ -1031,9 +1080,13 @@ const SpeechIntent = (() => {
     const JUST_NOW = /(^|[\s,.])((e{1,2}d?elli[ns]e[nt]|edellisessä|edellisellä|m?[oäa]ske?i[ns]e?[nt]?|[äa]skeen|[äa]skeisessä|[äa]skö[ns]e[nt])(\s+(heitto|heitot|heitossa|heitolla|tulos|summa|pisteet))?|[äa]sken|viimeksi)[,:]?(?=\s|$)/i;
     function previous(text, begun) {
         const re = ROUND_BEFORE.test(text) ? ROUND_BEFORE : !begun && JUST_NOW.test(text) ? JUST_NOW : null;
-        return re && text.replace(re, '$1').replace(/^[\s,.]+/, '').replace(/\s+/g, ' ').trim();
+        if(!re) return null;
+        const said = contrast(text.replace(re, '$1').replace(/^[\s,.]+/, '').replace(/\s+/g, ' ').trim());
+        // "pitäis olla 60", "kuule oli satanen", "oli väärin, se oli 60": the end tells it
+        const end = said.match(/^[^\d]*?\b(?:pitäisi?|pitää|piti|kuule|väärin)\b[\s,.]*(?:(?:olla|se|oli|on|piti|pitäis)[\s,.]+)*(\S.*)$/i);
+        return end && bare(said) ? `se oli ${end[1]}` : said;
     }
 
-    return { BUST, previous, answer, wish, wished, ours, scored: (text) => tokens(text).list.some(t => ['num', 'miss', 'bull', 'outer'].includes(t.k)), likely, chatter, aside: (text) => tokens(text).foreign > 1, understand, agree, other, read, whole, open };
+    return { BUST, previous, bare, answer, wish, wished, ours, scored: (text) => tokens(text).list.some(t => ['num', 'miss', 'bull', 'outer'].includes(t.k)), likely, chatter, aside: (text) => tokens(text).foreign > 1, understand, agree, other, read, whole, open };
 })();
 if(typeof module !== 'undefined') module.exports = SpeechIntent;
