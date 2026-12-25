@@ -7626,7 +7626,7 @@ function processRenderFrame(timestamp) {
         if (typeof _maybeViewSweep === 'function') _maybeViewSweep();
         try {
             renderer3dSnapshot = build3DFrameData(renderDimensionMode === '2d');
-            if (seatsArena()) seatsBareView(renderer3dSnapshot);
+            if (seatsArena()) seatsOverlays(renderer3dSnapshot);
             if (typeof _viewSweepSaved !== 'undefined' && _viewSweepSaved && _viewSweepSaved.gallery) _viewSweepGallery(renderer3dSnapshot, _viewSweepSaved.gallery);
             renderer3d.setGraphicsOptions(graphicsOptions);
             if (typeof renderer3d.gpuTimerBegin === 'function') renderer3d.gpuTimerBegin();

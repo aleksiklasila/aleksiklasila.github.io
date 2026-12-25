@@ -33,7 +33,7 @@ const SEAT_ORDER_TILES = 0.4, SEAT_ORDER_MS = 200;
 let _seatKeysKept = false;
 let _seatKeys = SEAT_KEYS_DEFAULT.map(k => k.slice());
 // cursors: { t, x, y, held, tap, fast, pick (-1 all, a kind's place in kinds, kinds.length: nobody), kinds, sent }.
-const _seats = { cursors: [], out: new Set(), at: 0, statAt: 0, barHtml: '', fit: null, turnN: -1, held: false, heldTo: 0, views: {}, hudHtml: '' };
+const _seats = { masks: 0, cursors: [], out: new Set(), at: 0, statAt: 0, barHtml: '', fit: null, turnN: -1, held: false, heldTo: 0, views: {}, hudHtml: '' };
 perMatch(() => {
     Object.assign(_seats, { cursors: [], out: new Set(), at: 0, statAt: 0, barHtml: '', fit: null, turnN: -1, held: false, views: {}, hudHtml: '' });
     _seatActing = -1;
@@ -216,7 +216,8 @@ function _seatKeyDown(ev) {
         if (ev.repeat || !c) return;
         const name = SEAT_KEYS[k];
         if (k < 4) {
-            const now = performance.now();
+            // (When it was pressed: not when a slow frame came to it.)
+            const now = ev.timeStamp;
             if (now - (c.tap[name] || -1e9) < SEAT_DOUBLE_MS) c.fast = name;
             c.tap[name] = now; c.held[name] = true;
         } else {
@@ -328,12 +329,36 @@ function seatsFitCamera() {
     }
     camera.zoom = F.zoom; camera.x = F.x; camera.y = F.y;
 }
-// The world as it is, without what one player's selection and orders draw over it.
-function seatsBareView(snapshot) {
+// What is drawn over the world, for each player here instead of for the one: the outline of whom the cursor leads, and
+// what else the arena's own set of overlays has on (utils_storage.js arenaOverlays; Settings > Rendering).
+function seatsOverlays(snapshot) {
     if (!snapshot || !snapshot.overlays) return;
-    snapshot.overlays = { worldTileSize: snapshot.overlays.worldTileSize || TILE, flatSiteMarks: snapshot.overlays.flatSiteMarks, lines: [], rangeLines: [], rings: [], rects: [], areaTiles: [], markers: [], bars: [], texts: [], siteMarks: [], rangeVisibility: null, selectionMask: null, siteMarkInst: null };
+    const O = snapshot.overlays = { worldTileSize: snapshot.overlays.worldTileSize || TILE, flatSiteMarks: snapshot.overlays.flatSiteMarks, lines: [], rangeLines: [], rings: [], rects: [], areaTiles: [], markers: [], bars: [], texts: [], siteMarks: [], rangeVisibility: null, selectionMask: null, selectionMasks: [], rangeAreas: null, siteMarkInst: null };
     snapshot.buildPreview = null;
+    const F = simClientCurrentUnitVis();
+    if (!F) return;
+    const outlines = showSelectionOutlinesForUnits(), rally = showRallyLinesForUnits(), ranges = renderRangeMode !== RENDER_RANGE_NONE;
+    if (ranges) O.rangeAreas = [];
+    if (!outlines && !rally && !ranges) return;
+    for (const c of _seats.cursors) {
+        const kind = _seatKind(c);
+        if (_seats.out.has(c.t)) continue;
+        // (Whom it leads, by the frame's slots: again with every frame of the simulation.)
+        if (c.maskOf !== F || c.maskKind !== kind) {
+            if (!c.mask || c.mask.length < F.cap) c.mask = new Uint8Array(F.cap); else c.mask.fill(0);
+            const code = kind === 'all' ? -1 : _pageFrameStrings.indexOf(kind), D = F.order;
+            let x = 0, y = 0, n = 0;
+            if (kind) for (let i = 0; i < F.count; i++) { const s = D[i]; if (F.owner[s] === c.t && (kind === 'all' || F.type[s] === code)) { c.mask[s] = 1; x += F.x[s]; y += F.y[s]; n++; } }
+            c.maskOf = F; c.maskKind = kind; c.maskVersion = ++_seats.masks; c.led = n ? { x: x / n, y: y / n } : null;
+        }
+        const color = getTeamDisplayColor(c.t);
+        if (outlines && c.led) O.selectionMasks.push({ units: F, mask: c.mask, maskVersion: c.maskVersion, buildings: null, buildingCount: 0, alpha: tickAlpha, tile: TILE, color: _seatLight(color) });
+        if (rally && c.led) O.lines.push({ x1: c.led.x / TILE, z1: c.led.y / TILE, x2: c.x / TILE, z2: c.y / TILE, color, dashed: rallyLineType === OVERLAY_LINE_DOTTED });
+        if (ranges) { const R = rangeAreaOverlayOf(c, c.t, () => units.filter(u => u.owner === c.t && c.mask[u._s] === 1)); if (R) O.rangeAreas.push({ ...R, color }); }
+    }
 }
+// (Lighter than the units it goes around.)
+const _seatLight = hex => { const n = parseInt(String(hex).slice(1), 16), up = v => Math.round(v + (255 - v) * 0.55); return '#' + [n >> 16 & 255, n >> 8 & 255, n & 255].map(v => up(v).toString(16).padStart(2, '0')).join(''); };
 function seatsCursorsDraw(ctx) {
     if (!renderer3dInstance || !renderer3dInstance.projectWorldToCanvas) return;
     for (const c of _seats.cursors) {

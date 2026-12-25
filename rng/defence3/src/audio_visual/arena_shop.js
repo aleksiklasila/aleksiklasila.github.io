@@ -63,9 +63,9 @@ function shopKey(ev, down) {
         if (!down) { _shop.held.delete(id); return true; }
         if (ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey) return true;
         if (k > 3) { _shopSeat(i, name === 'prev' ? _shopRandomPress : _shopReadyPress); return true; }
-        const S = _shop.seats[i], now = performance.now();
+        const S = _shop.seats[i], now = ev.timeStamp;
         S.tap = S.tap || {};
-        _shop.held.set(id, { i, name, at: now + 260, fast: now - (S.tap[name] || -1e9) < SEAT_DOUBLE_MS });
+        _shop.held.set(id, { i, name, at: performance.now() + 260, fast: now - (S.tap[name] || -1e9) < SEAT_DOUBLE_MS });
         S.tap[name] = now;
         _shopStep(i, name, 0.05);
         if (!_shop.holdTimer) _shop.holdTimer = setInterval(_shopHold, 30);

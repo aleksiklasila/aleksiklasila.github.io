@@ -5391,6 +5391,8 @@
         // units every frame); the CPU only sets the mask when the selection
         // or the units change (renderer.js getSelectionMaskOverlay).
         drawSelectionMask(overlays, snapshot) {
+            // (Several players' at one device, one after the other: local_players.js.)
+            if (overlays && overlays.selectionMasks) { for (const S of overlays.selectionMasks) this.drawSelectionMask({ selectionMask: S }, snapshot); return; }
             const S = overlays && overlays.selectionMask;
             if (!S || !this.sceneTargetSize || (!S.units && !S.buildingCount)) return;
             const gl = this.gl, W = this.sceneTargetSize.width, H = this.sceneTargetSize.height;
@@ -5490,6 +5492,7 @@
             gl.drawBuffers(this.sceneDrawBuffers);
         }
         drawRangeVisibility(overlays) {
+            if (overlays && overlays.rangeAreas) { for (const R of overlays.rangeAreas) this.drawRangeAreas(R); return; }
             const R = overlays && overlays.rangeVisibility;
             if (R && R.areaIds) { this.drawRangeAreas(R); return; }
             if (!R || !R.data || !(R.width > 0) || !(R.height > 0)) return;
@@ -5745,7 +5748,7 @@
             gl.uniform1i(U.AreaIds, 0);
             gl.uniform1i(U.Shown, 1);
             gl.uniform1i(U.ShownWidth, shownWidth);
-            gl.uniform4f(U.Color, 120 / 255, 220 / 255, 1, .65);
+            { const c = R.color ? hexToRgb(R.color) : [120 / 255, 220 / 255, 1]; gl.uniform4f(U.Color, c[0], c[1], c[2], .65); }
             gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.NONE]);
             gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
             gl.depthMask(false);

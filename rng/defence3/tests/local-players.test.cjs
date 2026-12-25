@@ -95,7 +95,8 @@ async function arena(browser) {
     assert.ok(d1 <= d0 * .7, `its army comes: ${d0} -> ${d1}`);
     assert.ok(dist(m2, await mean(2)) < await J('TILE') * 3, 'nobody else is moved');
     // Double press and hold.
-    await p.keyboard.press('i'); await p.keyboard.down('i'); assert.equal(await J('_seats.cursors[2].fast'), 'up'); await p.keyboard.up('i'); assert.equal(await J('_seats.cursors[2].fast'), '');
+    const keys = list => J(`(() => { for (const t of ${JSON.stringify(list)}) window.dispatchEvent(new KeyboardEvent(t, { code: 'KeyI', key: 'i', bubbles: true, cancelable: true })); })()`);
+    await keys(['keydown', 'keyup', 'keydown']); assert.equal(await J('_seats.cursors[2].fast'), 'up'); await keys(['keyup']); assert.equal(await J('_seats.cursors[2].fast'), '');
     // All, each kind, nobody, all.
     const kinds = await J('_seats.cursors[2].kinds'), seen = [];
     for (let i = 0; i < kinds.length + 2; i++) { seen.push(await J('_seatKind(_seats.cursors[2])')); await p.keyboard.press('o'); }
@@ -108,6 +109,13 @@ async function arena(browser) {
     await J('for (const c of _seats.cursors) { c.x = WORLD_W / 2; c.y = WORLD_H / 2; }'); await sleep(20000);
     await p.shot('arena-fight');
     assert.ok(await J('window.__sent') > 0, 'led again');
+    // The arena's own overlays: outlines alone at first, a player each; ranges and rally lines when wanted, and the other set untouched.
+    const drawn = () => J("(O => { seatsOverlays(O); O = O.overlays; return [O.selectionMasks.length, new Set(O.selectionMasks.map(m => m.color)).size, (O.rangeAreas || []).length, O.lines.length, O.markers.length + O.bars.length]; })({ overlays: { worldTileSize: TILE } })");
+    assert.deepEqual(await drawn(), [4, 4, 0, 0, 0]);
+    await J("for (const [id, v] of [['btn-render-range', '3'], ['setting-show-rally-lines', 'buildings_units']]) { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); }");
+    await sleep(1500); assert.deepEqual(await drawn(), [4, 4, 4, 4, 0]); await p.shot('arena-overlays');
+    assert.deepEqual(await J("(s => [s.renderRangeMode, s.rallyLineScope, s.arenaOverlays.renderRangeMode, s.arenaOverlays.rallyLineScope])(JSON.parse(localStorage.getItem(LS_UI_SETTINGS_KEY)))"), [3, 'none', 3, 'buildings_units']);
+    await J("for (const [id, v] of [['btn-render-range', '2'], ['setting-show-rally-lines', 'none']]) { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); }");
     // The zone closes in: the view with it.
     const z0 = await J('camera.zoom');
     await J('(f => { modeZoneRadius = (Z, t) => window.__r || f(Z, t); })(modeZoneRadius); window.__r = 12'); await sleep(1200);
@@ -119,6 +127,8 @@ async function arena(browser) {
     await p.until('gameOver'); await sleep(500);
     assert.equal(await J('winner'), 1);
     await p.shot('arena-over');
+    await J('_returnToMainMenuWithStatus()'); await sleep(500);
+    assert.deepEqual(await J("[renderRangeMode, document.getElementById('btn-render-range').value]"), [3, '3'], 'the other modes keep their own');
     assert.deepEqual(p.errors, []);
     await p.close();
 }

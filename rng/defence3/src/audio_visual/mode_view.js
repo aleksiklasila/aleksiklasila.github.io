@@ -81,6 +81,7 @@ const _drawnNow = id => id === 'mode' ? gameMode : id === 'map' ? MAP_TYPE : id 
 // what is out.
 function matchViewStart() {
     document.body.classList.toggle('mode-arena', arenaOn());
+    overlaySettingsUse(arenaOn());
     if (!_menu.ready) return;
     let st = _modeView.style;
     if (!st) { st = _modeView.style = document.createElement('style'); document.head.appendChild(st); }

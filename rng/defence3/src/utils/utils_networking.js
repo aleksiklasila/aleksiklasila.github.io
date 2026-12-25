@@ -4602,6 +4602,7 @@ function _clearInviteParamsFromUrl() {
 
 // Tear down the online session and show the main menu (play solo / online).
 function _returnToMainMenuWithStatus(statusText = '', color = '#fa4') {
+    overlaySettingsUse(false);
     lobbyDraftDrop();
     _matchLoadGen++;
     _clearGuestJoinTimeout();
