@@ -6,14 +6,18 @@
 // LOCAL_TEAMS: the teams played by others at the device that made the match (alone: this one; online: the host's),
 // beside its own first player. Orders of theirs go with that device's; to the simulation they are teams as any.
 // In the arena they play at once, with keys of their own (audio_visual/local_players.js). In the other modes, where one
-// needs the mouse and all of the panels, everybody takes turns, whoever plays from elsewhere and the AIs too: the
-// world goes on for all, orders are taken from the team whose turn it is alone. That is decided here, in the
-// simulation, the same on every peer. A match without local players has none of this: turnState is null.
+// needs the mouse and all of the panels, everybody takes turns, whoever plays from elsewhere too. That is decided here,
+// in the simulation, the same on every peer. A match without local players has none of this: turnState is null.
+// - plan: the world stands still while one after the other gives so many orders; then it goes on for all at once, some
+//   seconds without orders (the AIs' are taken then). Another begins every round.
+// - live: the world goes on, orders are taken from the team whose turn it is alone, an AI's too. The first round's
+//   turns are planned all the same: nobody is overrun before the first order.
 // Everyone sees all of the map in such a match: who shares a screen sees the others' there.
 const LOCAL_MOST = 4;
 let LOCAL_TEAMS = [];
 let LOCAL_NAMES = {}; // (By team.)
-// { len: a key of TURN_LENGTHS, gap: seconds before a turn's orders are taken (0 where the page waits instead: alone, local_players.js) }.
+// { mode: 'plan' or 'live', moves: orders to units a turn (0: any number), act: seconds the world goes on after a plan round, len: a key
+// of TURN_LENGTHS, gap: seconds before a turn's orders are taken (0 where the page waits instead: alone, local_players.js) }.
 let TURNS = null;
 const TURN_LENGTHS = { 15: '15 seconds', 30: '30 seconds', 45: '45 seconds', 60: '1 minute', 90: '1½ minutes', 120: '2 minutes', 180: '3 minutes', 300: '5 minutes', 600: '10 minutes', grow: 'Longer each round', free: 'Until ended' };
 const TURN_DEFAULT = '60', TURN_GAP_SECONDS = 3;
@@ -23,51 +27,78 @@ function localTeamsValid(raw) { return aiTeamsValid(raw).slice(0, LOCAL_MOST - 1
 // (Any whole seconds too, chosen as Custom.)
 const turnLenValid = v => Object.hasOwn(TURN_LENGTHS, String(v)) || (/^\d{1,4}$/.test(String(v)) && Number(v) >= 5 && Number(v) <= 3600);
 const turnLenLabel = v => TURN_LENGTHS[v] || Number(v) + ' seconds';
-function turnsValid(raw) { return raw && typeof raw === 'object' && turnLenValid(raw.len) ? { len: String(raw.len), gap: Math.max(0, Math.min(60, Number(raw.gap) || 0)) } : null; }
+const TURN_MOVES = 10, TURN_ACT = 15;
+const _turnInt = (v, a, b, or) => { v = Math.round(Number(v)); return v >= a && v <= b ? v : or; };
+function turnsValid(raw) {
+    if (!raw || typeof raw !== 'object' || !turnLenValid(raw.len)) return null;
+    return { mode: raw.mode === 'live' ? 'live' : 'plan', moves: _turnInt(raw.moves, 0, 999, TURN_MOVES), act: _turnInt(raw.act, 1, 600, TURN_ACT), len: String(raw.len), gap: Math.max(0, Math.min(60, Number(raw.gap) || 0)) };
+}
 
-// Part of the match's state (snapshots, hashes, frames): { t: whose turn, n: the turn's number, r: the round, from: the
-// tick its orders are taken from, to: the tick it ends at (0: when it is ended), out: teams no longer in the match }.
+// Part of the match's state (snapshots, hashes, frames): { t: whose turn (-1: the world goes on, no one's), n: the
+// turn's number, r: the round, c: the turns' own clock, ticks (the world's stands still at times), from: when its orders are
+// taken, to: when it ends (0: when it is ended), left: orders left (-1: any number), at: when one was last counted, q: the teams
+// still to come in this round, out: teams no longer in the match }.
 let turnState = null;
 perMatch(() => { turnState = null; });
 function turnSeconds(t, round) {
     const L = TURNS.len;
     return L === 'grow' ? Math.min(TURN_GROW[2], TURN_GROW[0] + TURN_GROW[1] * round) : L === 'free' ? (AI_TEAMS.includes(t) ? TURN_FREE_AI : 0) : Number(L);
 }
-function _turnBegin(t, n, r, out) {
-    const from = gameTime + Math.round((AI_TEAMS.includes(t) ? 0 : TURNS.gap) * TICK_RATE), s = turnSeconds(t, r);
-    turnState = { t, n, r, from, to: s > 0 ? from + Math.round(s * TICK_RATE) : 0, out };
+const _turnPlanned = r => TURNS.mode === 'plan' || r === 0;
+const _turnOut = t => turnState.out.includes(t) || resignedTeams.has(t);
+function _turnBegin(t) {
+    const S = turnState, ai = AI_TEAMS.includes(t), s = t < 0 ? TURNS.act : turnSeconds(t, S.r);
+    S.t = t; S.n++;
+    S.from = S.c + Math.round((ai || t < 0 ? 0 : TURNS.gap) * TICK_RATE);
+    S.to = s > 0 ? S.from + Math.round(s * TICK_RATE) : 0;
+    S.left = t < 0 || ai || !TURNS.moves ? -1 : TURNS.moves; S.at = -1;
+}
+// A round's teams in order. (Planned: without the AIs, they think as the world goes on; and another first every round,
+// the last to plan has seen the others'.)
+function _turnRound(r) {
+    const plan = _turnPlanned(r), person = t => !AI_TEAMS.includes(t), T = TURNS.mode === 'plan' ? activeTeamIds.filter(person) : activeTeamIds, k = T.length ? (Math.abs(gameSeed | 0) + (TURNS.mode === 'plan' ? r : 0)) % T.length : 0;
+    const L = [...T.slice(k), ...T.slice(0, k)];
+    return plan ? L.filter(person) : L;
 }
 // With the match's world (startGame). (Who begins: another team every match.)
 function turnBuild(teams) {
     turnState = null;
     if (!TURNS || !teams.length) return;
-    _turnBegin(teams[Math.abs(gameSeed | 0) % teams.length], 0, 0, []);
+    turnState = { t: -1, n: -1, r: 0, c: 0, from: 0, to: 0, left: -1, at: -1, q: _turnRound(0), out: [] };
+    turnNext(true);
 }
-const _turnOut = t => turnState.out.includes(t) || resignedTeams.has(t);
-function turnNext() {
-    const S = turnState, T = activeTeamIds, at = T.indexOf(S.t), done = S.n + 1;
-    // (A round: everybody still in it once.)
-    for (let i = 1; i <= T.length; i++) {
-        const t = T[(at + i) % T.length];
-        if (_turnOut(t)) continue;
-        const live = T.filter(o => !_turnOut(o)).length;
-        S.done = (S.done || 0) + 1;
-        const over = S.done >= live, k = over ? 0 : S.done;
-        _turnBegin(t, done, S.r + (over ? 1 : 0), S.out);
-        turnState.done = k;
-        return;
+function turnNext(first = false) {
+    const S = turnState, from = S.t;
+    // (After everybody's plans the world goes on.)
+    for (let k = 0; k < 3; k++) {
+        while (S.q.length) { const t = S.q.shift(); if (!_turnOut(t)) { _turnBegin(t); return; } }
+        if (TURNS.mode === 'plan' && from >= 0) { _turnBegin(-1); return; }
+        if (!first) S.r++;
+        S.q = _turnRound(S.r);
+        first = false;
     }
+    // (Nobody left to plan: AIs alone.)
+    _turnBegin(-1);
 }
-// (main.js, a look at two numbers a tick.)
+// Whether the world stands still now. (Not in a match's first second: it settles.)
+function turnHolds() { return turnState !== null && turnState.t >= 0 && _turnPlanned(turnState.r) && gameTime >= TICK_RATE && !gameOver; }
+// (main.js, a look at some numbers a tick.)
 function turnTick() {
     const S = turnState;
     if (gameOver) return;
-    if ((S.to > 0 && gameTime >= S.to) || _turnOut(S.t)) turnNext();
+    S.c += simDk;
+    if ((S.to > 0 && S.c >= S.to) || (S.t >= 0 && _turnOut(S.t))) turnNext();
 }
 // (player.js checkWinCondition: who is out by the match's own rule.)
 function turnNoteOut(list) { if (turnState !== null) turnState.out = list.slice().sort((a, b) => a - b); }
 // Whether a team's order counts now. (Leaving the match does at any time.)
 function turnAllows(t, action) {
     const S = turnState;
-    return S === null || action === 'resign' || action === 'forceResignTeam' || (S.t === t && (action === 'endTurn' || gameTime >= S.from));
+    if (S === null || action === 'resign' || action === 'forceResignTeam') return true;
+    if (S.t < 0) return AI_TEAMS.includes(t);
+    return S.t === t && (action === 'endTurn' || (S.c >= S.from && (S.left !== 0 || S.at === S.c || !TURN_COUNTED.has(action))));
 }
+// The orders counted: those to units. (What is built, trained and researched has its price already.) What one press
+// gives comes in one tick, workers and fighters apart: one.
+const TURN_COUNTED = new Set(['move', 'attackMove', 'attack', 'attackBuilding', 'hold', 'orderMany', 'workerAssign']);
+function turnCount(t, action) { const S = turnState; if (S.t === t && S.left > 0 && S.at !== S.c && TURN_COUNTED.has(action)) { S.left--; S.at = S.c; } }

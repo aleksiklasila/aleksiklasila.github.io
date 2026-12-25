@@ -71,6 +71,8 @@ function seatAct(t, action) { const was = _seatActing; _seatActing = t; try { re
 // The menu's turn length (as TURNS.len), and the seconds before the next one's turn (Infinity: until pressed).
 function menuTurnLen() { let v = _menuEl('cfg-turn-length').value; if (v === 'custom') v = String(Math.max(5, Math.min(3600, Math.round(_menuNum('cfg-turn-length-custom', 60))))); return turnLenValid(v) ? v : TURN_DEFAULT; }
 function menuTurnWait() { const v = _menuEl('cfg-turn-wait').value; return v === 'press' ? Infinity : v === 'custom' ? Math.max(0, Math.min(60, _menuNum('cfg-turn-wait-custom', TURN_GAP_SECONDS))) : v === '' || !(Number(v) >= 0) ? TURN_GAP_SECONDS : Number(v); }
+// (A select's number, or the one beside it.)
+function _menuPick(id) { const v = _menuEl(id).value; return v === 'custom' ? _menuNum(id + '-custom', NaN) : Number(v); }
 // A match about to start (utils_networking.js): main: this page's own team; locals: the others here.
 function localMatchPrepare(main, locals, online) {
     LOCAL_TEAMS = locals.slice();
@@ -78,7 +80,7 @@ function localMatchPrepare(main, locals, online) {
     for (const l of lobbyLocals) if (locals.includes(l.t) && l.name) LOCAL_NAMES[l.t] = l.name;
     seatTeams = locals.length ? [main, ...locals] : [];
     const wait = menuTurnWait();
-    TURNS = locals.length && gameMode !== 'arena' ? turnsValid({ len: menuTurnLen(), gap: online ? (wait === Infinity ? TURN_GAP_SECONDS : wait) : 0 }) : null;
+    TURNS = locals.length && gameMode !== 'arena' ? turnsValid({ mode: _menuEl('cfg-turn-mode').value, moves: _menuPick('cfg-turn-moves'), act: _menuPick('cfg-turn-act'), len: menuTurnLen(), gap: online ? (wait === Infinity ? TURN_GAP_SECONDS : wait) : 0 }) : null;
     _seatWait = wait;
     // (Who shares a screen sees the others' there: so does everybody, or the ones elsewhere were worse off.)
     if (locals.length) { fullVisibility = true; teamVisibilityHistory = false; }
@@ -509,9 +511,10 @@ function localHud() {
         });
         for (const type of ['mousedown', 'pointerdown', 'mouseup', 'pointerup', 'dblclick', 'touchstart']) el.addEventListener(type, ev => ev.stopPropagation());
     }
-    const mine = !localDefeated && S.t === ownTeamId() && !AI_TEAMS.includes(S.t), wait = Math.ceil((S.from - gameTime) / TICK_RATE), left = S.to > 0 ? Math.ceil((S.to - Math.max(gameTime, S.from)) / TICK_RATE) : -1, name = _escapeHtml(watchTeamName(S.t));
-    const teams = activeTeamIds.filter(t => !_turnOut(t)).map(t => `<i class="turn-team${t === S.t ? ' is-on' : ''}" style="--c:${getTeamDisplayColor(t)}" title="${_escapeHtml(watchTeamName(t))}"></i>`).join('');
-    const html = gameOver ? '' : `<div class="turn-line" style="--c:${getTeamDisplayColor(S.t)}">${teams}<b>${name}</b><span class="turn-clock${mine && left >= 0 && left <= 5 && !wait ? ' is-late' : ''}">${wait > 0 ? wait : left >= 0 ? _modeClock(left) : ''}</span>${mine && !_seats.held ? '<button type="button" id="btn-turn-end">End Turn</button>' : ''}</div>`
+    const mine = !localDefeated && S.t === ownTeamId() && !AI_TEAMS.includes(S.t), wait = Math.ceil((S.from - S.c) / TICK_RATE), left = S.to > 0 ? Math.max(0, Math.ceil((S.to - Math.max(S.c, S.from)) / TICK_RATE)) : -1, name = S.t < 0 ? '▶' : _escapeHtml(watchTeamName(S.t)), col = S.t < 0 ? '#dce7f2' : getTeamDisplayColor(S.t);
+    const moves = S.left < 0 ? '' : `<span class="turn-moves" title="Orders left">${TURNS && TURNS.moves <= 12 ? '●'.repeat(S.left) + '○'.repeat(Math.max(0, TURNS.moves - S.left)) : S.left}</span>`;
+    const teams = activeTeamIds.filter(t => !_turnOut(t)).map(t => `<i class="turn-team${t === S.t || S.t < 0 ? ' is-on' : ''}" style="--c:${getTeamDisplayColor(t)}" title="${_escapeHtml(watchTeamName(t))}"></i>`).join('');
+    const html = gameOver ? '' : `<div class="turn-line" style="--c:${col}">${teams}<b>${name}</b>${moves}<span class="turn-clock${mine && left >= 0 && left <= 5 && !wait ? ' is-late' : ''}">${wait > 0 ? wait : left >= 0 ? _modeClock(left) : ''}</span>${mine && !_seats.held ? `<button type="button" id="btn-turn-end"${S.left === 0 ? ' class="is-due"' : ''}>End Turn</button>` : ''}</div>`
         + (_seats.held ? `<div class="turn-card" style="--c:${getTeamDisplayColor(S.t)}"><b>${name}</b><button type="button" id="btn-turn-begin">${_seatWait < Infinity ? Math.max(1, Math.ceil((_seats.heldTo - now) / 1000)) : 'Begin'}</button></div>` : '');
     if (_seats.hudHtml !== html) { _seats.hudHtml = html; el.innerHTML = html; }
     el.hidden = !html;

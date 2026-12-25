@@ -92,7 +92,9 @@ const SIM_WT_UNDEF = 0, SIM_WT_NULL = 1, SIM_WT_ITEM = 2, SIM_WT_TILE = 3, SIM_W
 const SIM_WK_UNDEF = -2147483648, SIM_WK_NULL = -2147483647;
 // (Target types: interned in first-seen order, peer-local codes; the hash
 // reads each code's term, the same on every peer: wk.ttTerm.)
-const _simWttNames = [undefined, null], _simWttCodes = new Map([[undefined, 0], [null, 1]]);
+// (Those of every match from the start, in one order: a snapshot carries the codes, and one who joined while the
+// world stood still, no worker's tick run yet, had no names for them.)
+const _simWttNames = [undefined, null, 'research', 'mine', 'astar_mine', 'farm', 'astar_farm', 'queue', 'unit'], _simWttCodes = new Map(_simWttNames.map((v, c) => [v, c]));
 let _simWttTerm = null;
 function simWttCode(v) {
     let c = _simWttCodes.get(v);

@@ -4,7 +4,7 @@
 //   view, a cursor each that leads its own army only, whom it leads (all, a kind, nobody), double press, the bar;
 // - turns: two here and an AI: the page waits for who begins, orders only from the team whose turn it is, its own
 //   camera, End Turn, the time that runs out, an AI's turn, a team that resigns, and who wins.
-//   node tests/local-players.test.cjs        (SHOTS=dir: pictures; PART=arena|turns)
+//   node tests/local-players.test.cjs        (SHOTS=dir: pictures; PART=arena|plan|turns)
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), http = require('node:http');
 let chromium;
@@ -143,23 +143,54 @@ async function arena(browser) {
     await p.close();
 }
 
+// Plans first (the default): the world stands still while both plan, then goes on for all.
+async function plan(browser) {
+    const p = await open(browser), J = p.J;
+    await J("document.getElementById('cfg-gamemode').value = 'destroy'; menuRefresh(); document.getElementById('btn-add-local').click(); document.getElementById('btn-add-ai').click(); document.getElementById('cfg-turn-moves').value = '3'; document.getElementById('cfg-turn-act').value = '5'; document.getElementById('btn-start-online').click()");
+    await p.until(READY, 240000);
+    assert.deepEqual(await J('TURNS'), { mode: 'plan', moves: 3, act: 5, len: '60', gap: 0 });
+    await J('_seatWait = 0.2');
+    await p.until('gameTime >= TICK_RATE && turnState.t >= 0 && !_seats.held', 90000); await sleep(600);
+    const first = await J('turnState.t'), at = await J('gameTime'), all = 'units.filter(u => u.owner === localPlayerId && !u.dead && !u.workerType).map(u => u.id)';
+    const xy = () => J('units.map(u => [u.id, u.x, u.y])'), was = await xy();
+    for (let i = 0; i < 3; i++) { await J(`queueAction({ action: 'move', unitIds: ${all}, targetX: GRID_W * TILE / 2, targetY: GRID_H * TILE / 2 })`); await p.until(`turnState.left === ${2 - i}`); }
+    await p.shot('plan-used');
+    assert.equal(await J("turnAllows(localPlayerId, 'move')"), false); assert.equal(await J("turnAllows(localPlayerId, 'place')"), true, 'what has a price is not counted');
+    // (Placed now, seen now.)
+    const spot = await J("(() => { const o = units.find(u => u.owner === localPlayerId), ox = Math.floor(o.x / TILE), oy = Math.floor(o.y / TILE); for (let r = 2; r < 6; r++) for (let y = oy - r; y <= oy + r; y++) for (let x = ox - r; x <= ox + r; x++) if (x >= 0 && y >= 0 && x < GRID_W && y < GRID_H && cellType[grid[y][x] - 1] === TYPE_FLOOR && !cellItemGet(grid[y][x]) && !getTileEntityRef(x, y) && !getGoldMineAt(x, y) && canBuildAt(x, y, localPlayerId) && !units.some(u => Math.floor(u.x / TILE) === x && Math.floor(u.y / TILE) === y)) return [x, y]; })()");
+    await J(`queueAction({ action: 'place', gx: ${spot[0]}, gy: ${spot[1]}, itemType: 'house', autoUpgradeEnabled: false, buildEnabled: true, count: 1 })`); await p.until(`!!(getTileEntityRef(${spot[0]}, ${spot[1]}) || cellItemGet(grid[${spot[1]}][${spot[0]}]))`, 15000); await sleep(400); await p.shot('plan-placed');
+    assert.equal(await J('gameTime'), at, 'the world stands still'); assert.deepEqual(await xy(), was);
+    await p.click('#btn-turn-end'); await p.until(`turnState.t === ${1 - first} && !_seats.held`, 30000);
+    assert.equal(await J('gameTime'), at); await p.shot('plan-second');
+    await p.click('#btn-turn-end'); await p.until('turnState.t === -1'); assert.equal(await J('turnAllows(2, "move")'), true, 'the AI acts now');
+    await sleep(1500); await p.shot('plan-act');
+    await p.until('turnState.t >= 0', 60000);
+    assert.equal(await J('turnState.t'), 1 - first, 'the other one first now');
+    const went = await J('gameTime') - at; assert.ok(went >= 5 * 20 - 2 && went <= 5 * 20 + 8, 'five seconds: ' + went);
+    assert.notDeepEqual(await xy(), was);
+    assert.deepEqual(p.errors, []);
+    await p.close();
+}
+
 async function turns(browser) {
     const p = await open(browser), J = p.J;
     await J("document.getElementById('cfg-gamemode').value = 'destroy'; menuRefresh(); document.getElementById('btn-add-local').click(); document.getElementById('btn-add-ai').click()");
     assert.deepEqual(await J('[lobbyLocals.map(l => l.t), lobbyAis]'), [[1], [2]]);
     assert.equal(await J("document.getElementById('turn-length-row').hidden"), false);
+    assert.deepEqual(await J("['mode', 'moves', 'act', 'wait'].map(k => document.getElementById('turn-' + k + '-row').hidden)"), [false, false, false, false]);
+    await p.shot('lobby-plan'); await J("document.getElementById('cfg-turn-mode').value = 'live'; menuRefresh()"); assert.equal(await J("document.getElementById('turn-act-row').hidden"), true);
     await J("document.getElementById('cfg-turn-length').value = 'custom'; document.getElementById('cfg-turn-length-custom').value = '16'; menuRefresh(); document.getElementById('cfg-turn-wait').value = 'press'");
     await p.shot('lobby-turns'); await J("document.getElementById('btn-start-online').click()");
     assert.equal(await J("document.getElementById('keys-popup').open"), false, 'no keys: turns are played with the mouse');
     await p.until(READY, 240000);
-    assert.deepEqual(await J('[seatTeams, AI_TEAMS, TURNS, fullVisibility]'), [[0, 1], [2], { len: '16', gap: 0 }, true]);
+    assert.deepEqual(await J('[seatTeams, AI_TEAMS, TURNS, fullVisibility]'), [[0, 1], [2], { mode: 'live', moves: 10, act: 15, len: '16', gap: 0 }, true]);
     const begun = async t => { await p.until(`_seats.held && turnState.t === ${t}`, 90000); };
     await p.until('_seats.held', 90000);
     const first = await J('turnState.t'); assert.ok(first < 2); assert.equal(await J('localPlayerId'), first);
     await sleep(3000); const at = await J('gameTime'); await sleep(2000); assert.equal(await J('gameTime'), at, 'the world waits for who begins');
     await p.shot('turn-card');
     await J("window.__flash = 0; (f => { turnRefused = ms => { if (ms) __flash++; f(ms); }; })(turnRefused)");
-    await p.keyboard.press('Enter'); await p.until(`gameTime > ${at + 10}`);
+    await p.keyboard.press('Enter'); await p.until("turnState.c > turnState.from + 10"); assert.ok(await J("gameTime") <= 21, "nobody acts before everybody had a turn");
     await p.shot('turn');
     // Its own orders alone count.
     await J(`_queueLocalAction({ action: 'resignNot' }); seatAct(${1 - first}, { action: 'endTurn' })`); await sleep(500);
@@ -194,6 +225,7 @@ async function turns(browser) {
     const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
     try {
         if (!part || part === 'arena') await arena(browser);
+        if (!part || part === 'plan') await plan(browser);
         if (!part || part === 'turns') await turns(browser);
         console.log('local-players: ok');
     } finally { await browser.close(); server.close(); }

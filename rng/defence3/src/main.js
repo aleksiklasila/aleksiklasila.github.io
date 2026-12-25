@@ -749,8 +749,17 @@ function unitGonePrewarm(S) {
 let _inGameTick = false;
 function gameTick() {
     if (gameOver) return;
+    if (turnHolds()) { turnHoldTick(); return; }
     _inGameTick = true;
     try { _gameTickBody(); } finally { _inGameTick = false; }
+}
+// (A step of a world that stands still, match_turns.js: the orders of the step are in already; what the next tick's end
+// would settle of them, so that the state between two steps is whole.)
+function turnHoldTick() {
+    flushPendingMovementAstarSpend();
+    resourceTick();
+    ensureLaserConnections();
+    turnTick();
 }
 // How many ticks one pass over the buildings' and floor items' status guard takes.
 const THING_STATUS_GUARD_TICKS = 512;
@@ -4391,6 +4400,7 @@ function _dispatchRawAction(raw, playerId, moveIds) {
     if (turnState !== null) {
         if (!turnAllows(playerId, a.action)) return;
         if (a.action === 'endTurn') { turnNext(); return; }
+        turnCount(playerId, a.action);
     } else if (a.action === 'endTurn') return;
     // One bad action must not take the rest of the tick's actions with
     // it (it throws the same way on every peer).

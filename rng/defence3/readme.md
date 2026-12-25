@@ -29,5 +29,5 @@
 # Local multiplayer (experimental)
 * **Play > + Add Local Player**: up to 4 at one device, with AIs and invited players. Everybody sees all of the map.
 * Arena: at once, one keyboard. Four keys move a cursor and the army goes to it (double press: faster), two choose which units go. The same keys buy. A gamepad is the last player's (two: the last two's): stick or cross, and the shoulder buttons.
-* Other modes: turns, for everybody. **Turn Length**, **Next Player In**.
-* Code: `src/game/match_turns.js`, `src/audio_visual/local_players.js`. Tests: `node tests/local-players.test.cjs`, `node tests/multiplayer-ai.test.cjs local keyboard`.
+* Other modes: turns, for everybody. The world stands still while each plans, then all act at once: **Orders a Turn** (to units), **Action Time**, **Turn Length**, **Next Player In**. Or **Turns: Real time**, the world goes on (after a first round of plans).
+* Code: `src/game/match_turns.js`, `src/audio_visual/local_players.js`. Tests: `node tests/local-players.test.cjs`, `node tests/multiplayer-ai.test.cjs local plan keyboard crowd`.

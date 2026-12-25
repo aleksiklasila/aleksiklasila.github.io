@@ -94,8 +94,8 @@ function menuRefresh() {
     if (custom) { _menuEl('cfg-mapsize').value = String(custom.w); _menuEl('cfg-mapheight').value = custom.h === custom.w ? '0' : String(custom.h); }
     // (Who shares a screen sees everything: so does everybody.)
     { const el = _menuEl('cfg-full-vis'), all = exp && lobbyLocals.length > 0; if (all && !el.disabled) { _menu.visWas = el.value; el.value = 'full'; el.disabled = true; } else if (!all && el.disabled) { el.disabled = false; el.value = _menu.visWas; } el.classList.toggle('is-given', all); }
-    for (const id of ['length', 'wait']) _menuEl(`cfg-turn-${id}-custom`).hidden = _menuEl('cfg-turn-' + id).value !== 'custom';
-    _menuEl('turn-wait-row').hidden = _menuEl('turn-length-row').hidden = !exp || !lobbyLocals.length || arena;
+    for (const id of ['length', 'wait', 'moves', 'act']) _menuEl(`cfg-turn-${id}-custom`).hidden = _menuEl('cfg-turn-' + id).value !== 'custom';
+    for (const id of ['mode', 'moves', 'act', 'wait', 'length']) _menuEl(`turn-${id}-row`).hidden = !exp || !lobbyLocals.length || arena || (id === 'act' && _menuEl('cfg-turn-mode').value === 'live');
     lobbyAiRender();
     menuLimitsShown();
     // (One line of what the mode is; more with Ctrl over it.)
