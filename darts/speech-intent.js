@@ -145,6 +145,8 @@ const SpeechIntent = (() => {
         [/\bsi(y|it ?)ysi\b/g, 'sit ysi'], [/\boh?istit\b/g, 'ohi sit'], [/\bsi tohi\b/g, 'sit ohi'], [/(?<=\b(ja|sitten|sit) )oti\b/g, 'huti'], [/(?<=\bo(h?i),? )kuten\b/g, 'huti'], [/\bkaasia?\b/g, 'kasi'], [/(?<=(yksi|kaksi|kolme|neljä|nen|toista|\d),? )vinsi\b/g, 'viisi'],
         [/(?<=(nen|toista|\d) )jaksi\b/g, 'ja kaksi'], [/\b(tupla|tuplaa) (puu?li|puoli)\b/g, 'bulli'],
         [/\b(yksi?|1) osuma (?=\S+([aäeoöui])\2n\b)/g, ''], [/\b(vain|vaan|ainoastaan|only)( se| the)? (eka|toka|vika|viimeinen|ensimmäinen|toinen|kolmas|first|second|third|last)\b/g, ' justone $3'],
+        [/\beikä (?=(meni|oli|tuli|osui)\b)/g, 'eka '], [/\bto[cg]a\b/g, 'toka'], [/\bnollaan\b/g, 'nolla'], [/\b[kh]?u+tisi(?=[ .,]+(tu|tr|\d))/g, 'huti sit'], [/\btulko ?(?=[pb]ul)/g, 'sit ulko'],
+        [new RegExp(`(${U}) [td]o+ssi\\b`, 'g'), '$1toista sit'], [new RegExp(`(${U}) (toistia\\b|toinen\\W*$)`, 'g'), '$1toista '], [/\b[nm]aa?pa ?k?[yi][mp]+i?(si)?(?=[\s.,\d])/g, 'napakymppi'],
         [/toistaa\b/g, 'toista'],
         [/nelikyt/g, 'neljäkyt'], [new RegExp(`(${U}) [pt]oest`, 'g'), '$1toista'], [/\b(maksimi\S*|täydet( pisteet)?|täys(i)?maksimi)\b/g, '180'], [/\bpuolitoista ?sataa\b/g, '150'], [/\bpuoli ?sataa\b/g, '50'], [/\bnollille\b/g, 'nolla'],
         [/\b(ei|en) (tullu\S*|saanu\S*|osunu\S*|mennyt|menny) (mitään|yhtään|mihinkään|yhtäkään)( pisteitä| pistettä)?\b/g, ' nothing '], [/\b(meni )?pommi(ks|ksi|t|in)?\b/g, ' bust '],
@@ -217,7 +219,7 @@ const SpeechIntent = (() => {
                 return;
             }
             const after = words[at + 1] || '', number = /^\d/.test(after) || !!numberWord(after), prev = out[out.length - 1];
-            const ring = !key && number && !/^(tuolla|tuoda|tuota)$/.test(w) && (/^[tsvhp]*[lr]e?[iy]+[pktbgv]*[uoie]?(l+a|[uo]a)t?$|^(?!kiva|hiva)[tsvhpkrl]*e?[iy]+[pktbgv]+[uoie]*(l+a|[uo]a|aa?)t?$|^[stvhlr]+[iy]+[pktbgv]+[uo]a$|^[tlrv]a?ipp?a$/.test(w) ? 'triple' : /^t[uyo]+[pktgb]*[uoie]?(l+a|[uo]a)t?$/.test(w) ? 'double' : '');
+            const ring = !key && number && !/^(tuolla|tuoda|tuota)$/.test(w) && (/^[tsvhp]*[lr]e?[iy]+[pktbgv]*[uoie]?(l+a|[uo]a)t?$|^(?!kiva|hiva)[tsvhpkrl]*e?[iy]+r?[pktbgv]+[uoie]*(l+aa?|[uo]a|aa?)t?$|^[stvhlr]+[iy]+[pktbgv]+[uo]a$|^[tlrv]a?ipp?a$/.test(w) ? 'triple' : /^t[uyo]+[pktgb]*[uoie]?(l+a|[uo]a)t?$/.test(w) ? 'double' : '');
             if(ring) { doubt += 0.2; out.push({ k: ring, w }); return; } // "ritua kahdeksantoista"
             if(w in HOMOPHONES && prev && !prev.pause && ['triple', 'double', 'single'].includes(prev.k) && !number) { out.push({ k: 'num', n: HOMOPHONES[w], en: true, w }); return; } // "triple ate"
             const near = key ? null : nearest(w);
