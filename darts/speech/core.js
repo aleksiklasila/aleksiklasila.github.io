@@ -71,6 +71,8 @@ const SpeechCore = (() => {
     }
 
     // --- NETWORK OUTPUT TO WORDS ---
+    // Only what English and Finnish are written with: a lone Finnish word could otherwise come out in Russian.
+    const writable = (vocab) => vocab.usable = vocab.usable || Uint8Array.from({ length: BLANK }, (_, i) => /^[\x20-\x7eåäöÅÄÖ▁’]+$/.test(vocab[i] || '') ? 1 : 0);
     const readVocab = (text) => {
         const list = [];
         text.split('\n').forEach(line => { const m = line.match(/^(.*) (\d+)$/); if(m) list[Number(m[2])] = m[1]; });
@@ -132,7 +134,7 @@ const SpeechCore = (() => {
         const lead = before ? Math.round((before.length + GAP) / STEP) : 0; // in steps of the network's output
         const audio = before ? new Float32Array(lead * STEP + sound16k.length) : sound16k;
         if(before) { audio.set(before); audio.set(sound16k, lead * STEP); }
-        const { data, frames } = mel(audio);
+        const usable = writable(vocab), { data, frames } = mel(audio);
         if(frames < 16) return [];
         const enc = await encoder.run({
             audio_signal: new ort.Tensor('float32', data, [1, MELS, frames]),
@@ -179,10 +181,10 @@ const SpeechCore = (() => {
                 list.forEach((h, k) => {
                     const out = all.subarray(k * size, (k + 1) * size), best = [];
                     let max = -Infinity, sum = 0;
-                    for(let i = 0; i <= BLANK; i++) if(out[i] > max) max = out[i];
-                    for(let i = 0; i <= BLANK; i++) sum += Math.exp(out[i] - max);
+                    for(let i = 0; i <= BLANK; i++) if(out[i] > max && (i === BLANK || usable[i])) max = out[i];
+                    for(let i = 0; i <= BLANK; i++) if(i === BLANK || usable[i]) sum += Math.exp(out[i] - max);
                     const norm = max + Math.log(sum);
-                    for(let i = 0; i < BLANK; i++) if(out[i] > norm - 8) best.push(i);
+                    for(let i = 0; i < BLANK; i++) if(usable[i] && out[i] > norm - 8) best.push(i);
                     best.sort((x, y) => out[y] - out[x]);
                     let dMax = -Infinity, dSum = 0;
                     for(let d = 0; d < 5; d++) dMax = Math.max(dMax, out[BLANK + 1 + d]);

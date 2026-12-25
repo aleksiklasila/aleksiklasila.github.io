@@ -69,3 +69,26 @@ for(const [text,want,c] of L){const x=I.understand([{text,p:1}],c||B),b=x[0],sur
  if(g&&want!==null&&!sure)g='~';if(g===true)good++;else console.log(g||'X',sure?'!':' ',text,'| want',JSON.stringify(want),'| got',a?JSON.stringify(a.darts||a.total||a.do)+' '+b.p.toFixed(2):'-');}
 console.log('Talk', good, '/', L.length);
 process.exitCode = good === L.length && O / N > 0.99 && W < 45 ? 0 : 1;
+
+// Every number the way it is said in different parts of Finland
+{
+const c=base;
+const O=[null,['yksi','yks'],['kaksi','kaks'],['kolme','kolome'],['neljä','neliä'],['viisi','viis'],['kuusi','kuus'],['seitsemän','seittemän','seittemä','seitsemä'],['kahdeksan','kaheksan','kaheksa','kahreksan'],['yhdeksän','yheksän','yheksä','yhreksän']];
+const TS=['toista','toist','toistä'],K=['kymmentä','kyt','kytä','kymment','kymppi'],Ks=['kaks','kol','nel','viis','kuus','seit','kaheksan','yheksän'];
+const f={};for(let n=1;n<=180;n++){if(bad.includes(n))continue;const F=[];const sub=n%100;const below=[];
+ if(sub===0)below.push('');else if(sub<10)below.push(...O[sub]);else if(sub===10)below.push('kymmenen','kymppi','kymmene');else if(sub<20)for(const o of O[sub-10])for(const t of TS.slice(0,2))below.push(o+t,o+' '+t);
+ else{const T=sub/10|0,u=sub%10,tens=[...O[T].map(o=>o+'kymmentä'),Ks[T-2]+'kyt',Ks[T-2]+'kytä',O[T][1]+'kyt'].filter((x,i,a)=>a.indexOf(x)===i);for(const t of tens)for(const x of u?O[u]:[''])below.push(t+x,...(u?[t+' '+x]:[]));}
+ for(const b of below)F.push(...(n>=100?['sata'+b,'sata '+b]:[b]));f[n]=F;}
+let N=0,ok=0,b={};for(const n in f)for(const w of f[n]){N++;const x=I.understand([{text:w,p:1}],c)[0];const v=x&&x.p>=.6&&x.heard>=.4?(x.action.total??x.action.darts?.reduce((s,d)=>s+d.val*d.mult,0)):null;if(v==n)ok++;else (b[w]=[n,v]);}
+console.log('Spoken numbers',ok,'/',N);if(ok<N){process.exitCode=1;console.log(Object.entries(b).slice(0,70).map(([w,[n,v]])=>w+'='+v).join('; '));}
+}
+
+// "osui kuuteen", "tripla seittemääntoist"
+{
+const c=base;
+const G={1:'yhden yhtä ykkönen ykkösen ykköstä ykköseen ykköselle ykkösellä',2:'kahden kahen kahta kahteen kakkonen kakkosen kakkosta kakkoseen',3:'kolmen kolmea kolmeen kolmonen kolmosen kolmosta kolmoseen',4:'neljän neljää neljään nelonen nelosen nelosta neloseen',5:'viiden viien viittä viiteen vitonen vitosen vitosta vitoseen',6:'kuuden kuuen kuutta kuuteen kutonen kutosen kutosta kutoseen',7:'seitsemän seitsemää seitsemään seittemää seittemään seiska seiskan seiskaa seiskaan',8:'kahdeksan kaheksaa kahdeksaan kaheksaan kasi kasin kasia kasiin',9:'yhdeksän yheksää yhdeksään yheksään ysi ysin ysiä ysiin',10:'kymmenen kymmentä kymmeneen kymppi kympin kymppiä kymppiin',
+11:'yhdentoista yhtätoista yhteentoista ykstoista yksitoist ykstoist ykstoistii',12:'kahdentoista kahtatoista kahteentoista kakstoist',13:'kolmentoista kolmeatoista kolmeentoista kolmetoist kolmoistoista',14:'neljäntoista neljäätoista neljääntoista neljätoist',15:'viidentoista viittätoista viiteentoista viistoist viistoista',16:'kuudentoista kuuttatoista kuuteentoista kuustoist kuustoista',17:'seitsemäntoista seitsemäätoista seitsemääntoista seittemäntoist seittemääntoist seiskatoista seiskatoist',18:'kahdeksantoista kahdeksaatoista kahdeksaantoista kaheksantoist kaheksaantoist kasitoista kasitoist',19:'yhdeksäntoista yhdeksäätoista yhdeksääntoista yheksäntoist yheksääntoist ysitoista ysitoist',20:'kahdenkymmenen kahtakymmentä kahteenkymmeneen kakskymppi kakskympin kakskymppiä kakskymppiin kakskymppinen kakskymppisen kakskymppistä kakskymppiseen kakskyt kakskytä kakskytät kakskyttiin kahteenkymppiin kaksikymppiä',25:'kakskytviis kaksviitonen kakskytviiteen kahteenkymmeneenviiteen kakskytvitonen',50:'viiskyt viisikymmentä viiskymppiä viiskymppinen bulli bullin bullia bulliin napakymppi napakympin napakymppiin'};
+let N=0,ok=0,b=[];const v=(t)=>{const x=I.understand([{text:t,p:1}],c)[0];return x&&x.p>=.6&&x.heard>=.4&&x.action.do!=='set'?(x.action.total??x.action.darts?.reduce((s,d)=>s+d.val*d.mult,0)):null;};
+for(const n in G)for(const w of G[n].split(' ')){const T=[[w,+n],['heitin '+w+', ykkösen ja kolmosen',+n+4],['eka meni '+w+' ja toka ohi',+n]];if(n<=20)T.push(['tripla '+w,3*n],['ohi, tupla '+w+', kakskyt',2*n+20],[w+' tupla',2*n]);for(const [t,want] of T){N++;const g=v(t);if(g===want)ok++;else b.push(t+'='+g);}}
+console.log('Case endings',ok,'/',N);if(ok<N){process.exitCode=1;console.log(b.slice(0,120).join('; '));}
+}
