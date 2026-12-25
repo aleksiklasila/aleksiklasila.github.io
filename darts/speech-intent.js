@@ -879,6 +879,7 @@ const SpeechIntent = (() => {
         '(?:^| )(?:tarvin|tarviin|tarviit|tarvitsen|tarvii|tarvitaan|tarttis|tartten|yritän|yritä|yritetään|yrittää|tähtää|tähtään|tähtäät|heitä|heitän|heität|haluun|haluan|toivon|toivottavasti|jos|kunpa|riittää|riittäis|riittäisi|kelpaa|kelpais|melkein|meinas|meinasi)(?: |$)',
         '^(?:no |joo )?(?:vielä \\S+|\\S+ vielä)$', '^(?:hyvä|hieno|upea|kaunis|loistava|mahtava|kova|paska|surkea) \\S+$', '^(?:no |joo |ja )?(?:peli|homma|ilta|ohi|keikka) (?:on|oli)(?: ohi)?$',
         '^(?:\\S+ )?\\S+ (?:viikko|viikkoo|viikkoa|päivää|tuntia|tuntii|minuuttia|minsaa|euroa|euroo|kilometriä|kilsaa|kaljaa|bissee|bisseä|vuotta)(?: |$)', '(?:^| )(?:ois|olis|olisi) ollut?(?: |$)', '(?:^| )(?:voitin|voitit|voitti|voitettiin|hävisin|hävisit|hävisi|hävittiin|viimeks|viimeksi|eilen|huomenna)(?: |$)', '^(?:no |joo |ja )?nyt (?:(?:tripla|tupla) )?\\S+$', '^(?:ota|ottakaa|vie) pois (?:se |toi |ne |noi )?(?!vii?m|tikka|heitto|se$|toi$)\\S+$',
+        '^(?:no |joo |se |jo )?(?:eka|toka|kolmas|vika|ensimmäinen|toinen|viimeinen) (?:kerta|kerran|kertaa|kerralla)(?: |$)', // "toka kerta tällä viikolla"
         '^(?:no |joo |okei )?(?:se oli siinä(?: sitten)?|vaihto|valmis)$',
         '^(?:hei |no |joo )?(?:eka|toka|vika|kolmas|eikä|ensimmäinen|toinen|viimeinen) (?:on|oli|meni) väärin$' // and what was it?
     ].join('|'));
