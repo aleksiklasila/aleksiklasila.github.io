@@ -9,6 +9,8 @@ The network gets two pictures of the board, seen straight from the front: now, a
 
 The first layer is split into two halves of three channels, because ONNX Runtime's WebGPU gave wrong results for one with six. The worker compares the graphics chip to the processor before using it.
 
+`numbers.onnx` reads the numbers around the board, so that a tilted phone does not take the board for a turned one. It was trained on dartscribe photos and drawn number rings, and is shared under CC BY-SA 4.0 too. On 154 bullseyebot photos, kept out of its training, it picked the right turn on 153.
+
 The network was trained from scratch on drawn boards and these photos:
 
 - [dartscribe](https://huggingface.co/datasets/geforcefan/dartscribe) by Ercan Akyürek, CC BY-SA 4.0
