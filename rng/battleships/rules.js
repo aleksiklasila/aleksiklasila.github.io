@@ -29,7 +29,8 @@ export function nextCount(S, len) {
 export const placeTime = S => S.cfg.m > 5 ? 60000 : 30000
 
 const pick = (list, rng) => list[Math.floor(rng() * list.length)]
-export const near = (a, b, n) => a !== b &&
+// Next to each other: what a player sees, and who counts as company.
+export const near = (a, b, { n, diagonal }) => a !== b && inLine(a, b, { n, diagonal }) &&
   Math.abs(a % n - b % n) < 2 && Math.abs(Math.floor(a / n) - Math.floor(b / n)) < 2
 // Fleets move and shoot along their row and column, or anywhere if the host allows.
 export const inLine = (a, b, { n, diagonal }) => !!diagonal || a % n === b % n || Math.floor(a / n) === Math.floor(b / n)
@@ -144,7 +145,7 @@ const whole = (v, end) => Number.isInteger(v) && v >= 0 && v < end
 export function valid(S, id, m) {
   const p = player(S, id)
   if (!p?.alive || !m || m.round !== S.round || m.game !== S.game || m.phase !== S.phase || !whole(m.zone, S.cfg.n ** 2) || !inLine(p.zone, m.zone, S.cfg)) return false
-  if (S.phase === 'move') return !alive(S).some(o => o !== p && o.zone === m.zone && near(o.zone, p.zone, S.cfg.n))
+  if (S.phase === 'move') return !alive(S).some(o => o !== p && o.zone === m.zone && near(o.zone, p.zone, S.cfg))
   return S.phase === 'aim' && m.zone !== p.zone && isLine(m.cells, S.cfg)
 }
 
@@ -188,7 +189,7 @@ export function fire(S, picks) {
 export const over = S => alive(S).length < 2 || S.cfg.rounds > 0 && S.round > S.cfg.rounds
 // Start of a round: who died in the last one, and who hides from everyone.
 export function news(S) {
-  const list = alive(S), hides = list.filter(p => !list.some(o => near(o.zone, p.zone, S.cfg.n)))
+  const list = alive(S), hides = list.filter(p => !list.some(o => near(o.zone, p.zone, S.cfg)))
   const dead = list.filter(p => p.ships.every(s => shipCells(s, S.cfg.m).every(c => p.hits.includes(c)))).map(p => {
     const by = [...new Set(S.shots.filter(s => s.on === p.id && s.fresh).map(s => s.by))]
     return { id: p.id, by }

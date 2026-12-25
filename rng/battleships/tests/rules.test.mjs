@@ -71,7 +71,12 @@ const zone = z => ({ zone: z })
   const S = room(2); R.start(S, rng); at(S, 0, 5)
   const m = { game: 1, round: 1, cells: [0] }, zones = phase => { S.phase = phase; return [...Array(9).keys()].filter(z => R.valid(S, '0', { ...m, phase, zone: z })) }
   assert.deepEqual(zones('move'), [0, 1, 2, 3, 6]); assert.deepEqual(zones('aim'), [1, 2, 3, 6])
+  const next = z => [...Array(9).keys()].filter(b => R.near(z, b, S.cfg)), lonely = () => { at(S, 0, 4); S.shots = []; R.news(S); return S.news.cowards.length }
+  assert.deepEqual(next(4), [1, 3, 5, 7]); assert.deepEqual(next(0), [1, 3])
+  assert.equal(lonely(), 2, 'a diagonal neighbour is no company')
   S.cfg.diagonal = 1
+  assert.deepEqual(next(0), [1, 3, 4]); assert.equal(lonely(), 0)
+  S.round = 1; at(S, 0, 5)
   assert.equal(zones('move').length, 9); assert.equal(zones('aim').length, 8)
 }
 { // moves
@@ -140,7 +145,7 @@ for (const [k, n, m] of [[2, 3, 10], [4, 3, 10], [4, 3, 8], [4, 3, 6], [2, 3, 4]
       assert.equal(new Set(R.alive(S).map(p => p.zone)).size, R.alive(S).length)
       S.phase = 'aim'; picks = {}
       for (const p of R.alive(S)) {
-        const o = R.alive(S).find(o => R.near(o.zone, p.zone, n) && R.inLine(o.zone, p.zone, S.cfg))
+        const o = R.alive(S).find(o => R.near(o.zone, p.zone, S.cfg))
         const all = [...Array(m * m).keys()].filter(c => !o || !o.hits.includes(c) && !o.misses.includes(c))
         const next = all.filter(c => o?.hits.some(h => [1, m].includes(Math.abs(h - c))))
         const list = next.length ? next : all

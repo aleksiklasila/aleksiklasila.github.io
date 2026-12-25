@@ -1,5 +1,5 @@
 // Draws the state the host sent. Fog is laid here: a phone shows its own zone,
-// the ones next to it, and what a hit gave away.
+// the ones next to it (diagonally too, if the host allows diagonals), and what a hit gave away.
 import { FACES, FLIGHT, SHIPS, fits, fleet, inLine, line, near, player, reach, shipCells, shotAt, turn, valid } from './rules.js'
 import { Pad, url } from './draw.js'
 import { qr, qrPath } from './qr.js'
@@ -107,7 +107,7 @@ export class View {
   }
   get self() { return player(this.S, this.me) }
   get all() { return !this.self?.alive || this.S.phase === 'end' }
-  lit(zone) { return this.all || zone === this.self.zone || near(zone, this.self.zone, this.S.cfg.n) }
+  lit(zone) { return this.all || zone === this.self.zone || near(zone, this.self.zone, this.S.cfg) }
 
   // --- Everything on screen follows from the state
   render() {
