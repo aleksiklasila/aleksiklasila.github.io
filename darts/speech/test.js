@@ -196,11 +196,11 @@ console.log('In a room', ok, '/', L.length);
 {
 const parts = [[20, 3], [5, 1], [1, 1]].map(([val, mult]) => ({ val, mult, near: { [`${val}x1`]: 3, [`${val}x2`]: 3, [`${val}x3`]: 3, [`${val}x${mult}`]: 0 } }));
 const c = { sums: true, x01: true, double: true, score: 501, typed: false, parts, thrown: 3, fix: true };
-const L = [['Edellinen kierros oli kuuskyt.', false, 't60'], ['Viimekierroksella tuli 85.', true, 't85'], ['Äskeinen oli satanelkyt.', false, 't140'], ['Edellinen oli viis.', true, null], ['Viimeinen heitto oli viis.', false, null],
+const L = [['Edellinen kierros oli kuuskyt.', false, 't60'], ['Äskeisen kierroksen toinen oli tupla seiska.', true, '2:2x7'], ['Viime kiedroksen eka oli tupla seitsemän.', true, '1:2x7'], ['Viimekierroksella tuli 85.', true, 't85'], ['Äskeinen oli satanelkyt.', false, 't140'], ['Edellinen oli viis.', true, null], ['Viimeinen heitto oli viis.', false, null],
     ['Viime kierroksen toka oli tripla viis.', true, '2:3x5'], ['Edellisen kierroksen eka oli sinkku.', true, '1:1x20'], ['Ei, edellinen kierros oli 45.', true, 't45'], ['Viimeinen meni ohi.', false, null], ['Tripla kakskyt.', false, null]];
 let ok = 0;
 for(const [t, begun, want] of L) {
-    const about = I.previous(t, begun), b = about && I.understand([{ text: about, p: 1 }], c)[0], a = b && b.p >= 0.6 && b.action;
+    const about = I.previous(I.ours([{ text: t, p: 1 }], c)[0].text, begun), b = about && I.understand([{ text: about, p: 1 }], c)[0], a = b && b.p >= 0.6 && b.action;
     const got = !a ? null : a.do === 'total' ? `t${a.total}` : Object.entries(a.darts).map(([k, d]) => `${k}:${d.mult}x${d.val}`).join(' ');
     if(got === want) ok++; else { console.log('BAD before', t, got); process.exitCode = 1; }
 }
@@ -211,6 +211,7 @@ console.log('The round before', ok, '/', L.length);
 {
 const sum = { sums: true, x01: true, double: true, score: 501, typed: false, parts: null, thrown: 0 }, clock = { ...sum, sums: false, x01: false, score: 0, clock: true, target: 7, live: 7 };
 const L = [['Se oli 60, ei 80.', 60], ['Ei 80 vaan 60.', 60], ['Kuuskyt eikä viiskyt.', 60], ['Ei se ollu satanelkyt, vaan sata.', 100], ['80, eiku 60.', 60], ['Se ei ollu 80.', null], ['Vaan 60.', 60],
+    ['Ei 60, vaan 1.', null], ['60. Ei kuusata.', 100], ['Vääri piti olla 140.', 140],
     ['Toka osui, muut ohi.', '0 7 0'], ['Eka ohi, muut osui.', '0 7 8'], ['Ei osumia.', '0 0 0'], ['Ei yhtään osumaa.', '0 0 0'], ['Seiska osu, kasi ohi.', '7 0'], ['79.', '7 8 9'], ['Seiska, kasi, ysi.', '7 8 9'], ['Kaks osumaa ja huti.', '7 8 0'], ['Kaikki ohi.', '0 0 0']];
 let ok = 0;
 for(const [t, want] of L) {
