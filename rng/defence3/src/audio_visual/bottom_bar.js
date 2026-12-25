@@ -127,8 +127,8 @@ function _bbDefaultIds() {
 // cell is in the grid and free, else at the free cell nearest to it (the things that wanted higher rows first), so
 // they fill the room and stay about where the player put them. (bb.fitCols / fitRows: from a ResizeObserver on the
 // bar, no layout reads here.)
-// (A touch screen's bar has fewer columns: the default order row by row there, and its own saved places, upright and on
-// its side: a tile moved in one leaves the others as they are.)
+// (A touch screen's bar has fewer columns: the default order row by row there, and its own saved places: a tile moved
+// there leaves a PC's as they are.)
 const BB_LAYOUT_STORE = 'defence3.bottomBarLayout';
 const _bbStore = () => BB_LAYOUT_STORE + (bb.touch || '');
 const BB_CELL_W = 38, BB_CELL_H = 36, BB_GAP = 2, BB_DEFAULT_ROWS = 3;
@@ -138,7 +138,7 @@ function _bbLoadSaved() {
     bb.saved = saved;
 }
 function _bbLayout() {
-    const touch = typeof mobileUiPanels === 'function' && mobileUiPanels() ? (mobileUiUpright() ? 'Upright' : 'Touch') : '';
+    const touch = typeof mobileUiPanels === 'function' && mobileUiPanels() ? 'Touch' : '';
     if (touch !== (bb.touch || '')) { bb.touch = touch; _bbLoadSaved(); }
     const ids = _bbDefaultIds();
     for (const id of bb.things.keys()) if (!ids.includes(id)) ids.push(id);
@@ -173,7 +173,7 @@ function bottomBarLayoutSet(saved) {
 }
 // Every tile at its default place, on every kind of screen.
 function bottomBarLayoutDefault() {
-    try { for (const t of ['', 'Touch', 'Upright']) localStorage.removeItem(BB_LAYOUT_STORE + t); } catch (_) { }
+    try { for (const t of ['', 'Touch']) localStorage.removeItem(BB_LAYOUT_STORE + t); } catch (_) { }
     bottomBarLayoutSet({});
 }
 // A thing outside the defaults (not expected): laid out again with it.

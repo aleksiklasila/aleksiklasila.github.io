@@ -2,9 +2,9 @@
 // The layout in a real match in Edge (tests/edge-cdp.cjs; skipped without Edge; EDGE=path: another Chromium):
 // - on a PC (PART=pc): a panel's edge or a tile dragged stays so; the lock in the top bar stops that, says so with
 //   Ctrl held over it or an edge, and is kept over a reload;
-// - on a phone (PART=touch): the desktop's panels at their places over the game view, upright too; tap a tile: its
-//   menu and its building; held: all of it; a finger places where it is; panels hide; edges and tiles are dragged,
-//   not while locked; the full map and back.
+// - on a phone (PART=touch): the desktop's panels at their places over the game view; tap a tile: its
+//   menu and its building; held: all of it; a finger places where it is; edges and tiles are dragged, not while
+//   locked; an edge at the side of the screen puts its panel away; the tools' hints; upright is covered; the full map.
 //   node tests/layout-ui.test.cjs
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), http = require('node:http');
@@ -112,6 +112,7 @@ async function phone() {
         const drag = async (p, q) => { await touch('touchStart', [p]); for (let i = 1; i <= 8; i++) await touch('touchMove', [[p[0] + (q[0] - p[0]) * i / 8, p[1] + (q[1] - p[1]) * i / 8]]); await touch('touchEnd', []); await sleep(400); };
         const press = async sel => tap(await at(sel));
         const rects = () => J("Object.fromEntries(['hud', 'left-panel', 'right-panel', 'bottom-bar', 'game-area', 'minimapCanvas', 'left-footer', 'build-bar'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return [id, { l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom) }]; }))");
+        const close = (a, b, what) => assert.ok(Math.abs(a - b) <= 14, `${what}: ${a} ${b}`); // (The grip is a little beside the edge.)
         const near = (a, b, what) => assert.ok(Math.abs(a - b) <= 3, `${what}: ${a} ${b}`);
 
         // On its side: the view is all under the top bar; over it every part where a PC has it.
@@ -163,32 +164,37 @@ async function phone() {
         const top = q['bottom-bar'].t; q = await by('.panel-resizer-bottom', 0, 35); near(q['bottom-bar'].t, top + 35, 'the bar lower'); near(q['bottom-bar'].b, 390, 'at the bottom');
         await b.ev("document.getElementById('btn-layout-default').click()"); await sleep(500); q = await rects();
         for (const id of ['left-panel', 'right-panel', 'bottom-bar']) assert.deepEqual(q[id], r[id], 'the default layout: ' + id);
-        // A control group with the panel closed: at the right edge. A top bar button held: says what it does, only that.
-        await b.ev("_muiGroup(1, true); _muiTick()"); await press('[data-mui="clear"]'); await press('[data-mui="fold-right"]'); await sleep(300);
-        await press('.mui-group[data-group="1"]'); assert.ok(await J('selectedUnits.length') > 0, 'the group selected');
+        // An edge dragged to the side of the screen: its panel put away; from there back.
+        await b.ev("_muiGroup(1, true); _muiTick()"); await press('[data-mui="clear"]');
+        const mid = sel => at(sel), to = async (sel, x, y) => { const p = await mid(sel); await drag(p, [x ?? p[0], y ?? p[1]]); return rects(); };
+        q = await to('.panel-resizer-right', 840); near(q['right-panel'].l, 844, 'put away'); near(q['bottom-bar'].r, 844, 'the tiles to the edge');
+        await press('.mui-group[data-group="1"]'); assert.ok(await J('selectedUnits.length') > 0, 'the control group at the edge');
+        q = await to('.panel-resizer-left', 4); near(q['bottom-bar'].l, 0, 'the left one too'); await at('#mui-top');
+        q = await to('.panel-resizer-bottom', null, 386); near(q['bottom-bar'].t, 390, 'the tiles too');
+        assert.deepEqual(await J("JSON.parse(localStorage.getItem('defence3.touchFold2'))"), { right: true, left: true, bottom: true });
+        q = await to('.panel-resizer-right', 640); close(q['right-panel'].l, 640, 'and back, at the finger');
+        q = await to('.panel-resizer-left', 160); close(q['left-panel'].r, 160, 'back');
+        q = await to('.panel-resizer-bottom', null, 300); close(q['bottom-bar'].t, 300, 'back');
+        await b.ev("document.getElementById('btn-layout-default').click()"); await sleep(400); assert.deepEqual((await rects())['right-panel'], r['right-panel'], 'the default layout');
+        // A top bar button held: says what it does, only that.
         await tap(await at('#btn-layout-lock'), 700); assert.match(await J("document.getElementById('mui-toast').textContent"), /Layout unlocked/); assert.equal(await J('layoutLocked'), false, 'held: not pressed');
-        // Each part hidden and back; everything.
-        await b.ev("(() => { boxSelectionApply(units.filter(u => u.owner === localPlayerId && !u.dead), [], null, 0, false); updateInfoPanel(); _muiTick(); })()"); await sleep(300);
-        r = await rects(); assert.ok(!r['right-panel'].r); near(r['bottom-bar'].r, 844, 'the right panel hidden: the tiles to the edge');
-        await press('[data-mui="fold-left"]'); r = await rects(); near(r['bottom-bar'].l, 0, 'the left one too'); await at('#mui-top');
-        await press('[data-mui="fold-bottom"]'); assert.deepEqual(await shown(), ['hud'], 'the tiles too');
-        for (const k of ['bottom', 'left', 'right']) await press(`[data-mui="fold-${k}"]`);
-        assert.deepEqual(await shown(), ALL, 'and back');
-        await press('[data-mui="fold-all"]'); assert.deepEqual(await shown(), [], 'everything hidden'); r = await rects(); assert.deepEqual(r['game-area'], { l: 0, t: 0, r: 844, b: 390 });
-        await press('[data-mui="fold-all"]'); assert.deepEqual(await shown(), ALL, 'and back');
+        // The tools: what the one that is on waits for; the less used ones under More.
+        const hint = () => J("(e => e.hidden ? '' : e.textContent)(document.getElementById('mui-hint'))");
+        await inside(); assert.equal(await hint(), '');
+        await press('[data-mui="attack"]'); assert.match(await hint(), /^Attack: tap/); await press('[data-mui="attack"]'); assert.equal(await hint(), '');
+        assert.equal(await J("document.querySelector('[data-mui=points]').offsetWidth"), 0); await press('[data-mui="more"]');
+        await press('[data-mui="points"]'); assert.match(await hint(), /^Spread:/); await press('[data-mui="points"]'); await press('[data-mui="more"]');
         // A smaller phone: its buttons fit too.
+        const fits = () => J("[...document.querySelectorAll('#hud button')].filter(e => e.offsetWidth && e.getBoundingClientRect().right > innerWidth).map(e => e.id)");
         await b.send('Emulation.setDeviceMetricsOverride', { width: 667, height: 375, deviceScaleFactor: 1, mobile: true }); await sleep(800); await inside();
-        assert.deepEqual(await J("[...document.querySelectorAll('#hud button')].filter(e => e.offsetWidth && e.getBoundingClientRect().right > innerWidth).map(e => e.id)"), [], 'the top bar fits a small phone');
+        assert.deepEqual(await fits(), [], 'the top bar fits a small phone');
 
-        // Upright: asked to turn it. Kept so: the tiles the whole width at the bottom, the resources and the map over them.
+        // Upright: covered until it is turned.
+        const covered = () => J("!document.getElementById('mui-turn').hidden");
+        assert.equal(await covered(), false);
         await b.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }); await sleep(800);
-        await b.ev('_muiTick()'); await press('#mui-turn [data-turn="0"]'); assert.equal(await J("document.getElementById('mui-turn').hidden"), true);
-        r = await rects(); g = r['game-area'];
-        near(g.l, 0, 'upright: the view'); near(g.r, 390, 'upright: the view'); near(r['bottom-bar'].b, 844, 'the bar at the bottom'); near(r['bottom-bar'].l, 0, 'its width'); near(r['left-footer'].b, r['bottom-bar'].t, 'resources over it');
-        assert.deepEqual(await J("[...document.querySelectorAll('#hud button')].filter(e => e.offsetWidth && e.getBoundingClientRect().right > innerWidth).map(e => e.id)"), [], 'upright: the top bar fits');
-        assert.ok(r['left-footer'].t - g.t > 844 * 0.35, 'room for the game'); await inside();
-        assert.deepEqual(await J('bb.order'), await J('_bbDefaultIds()'), 'upright: row by row');
-        await b.send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 1, mobile: true }); await sleep(800);
+        assert.equal(await covered(), true, 'upright: to be turned');
+        await b.send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 1, mobile: true }); await sleep(800); assert.equal(await covered(), false, 'turned');
 
         // The full map, and back.
         await b.ev("setMobileUiLayout('full')"); await sleep(400);

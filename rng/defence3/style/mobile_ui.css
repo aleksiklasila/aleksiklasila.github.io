@@ -333,7 +333,7 @@ body.mui-desk #bottom-bar { zoom: var(--mbz, .8); left: calc(var(--lw, 0px) / va
 body.mui-desk #bottom-bar:not(.bb-sized) { height: 128px; }
 body.mui-desk #info-panel { min-height: 0; } body.mui-desk #control-group-bar { flex: none; } body.mui-desk #minimapCanvas { max-width: 100%; }
 /* (A low screen: the open menu takes the map's place.) */
-@media (orientation: landscape) and (max-height: 600px) { body.mui-desk.mui-menu-open #minimap-wrap { display: none; } }
+@media (max-height: 600px) { body.mui-desk.mui-menu-open #minimap-wrap { display: none; } }
 body.mui-desk :is(#info-panel, #build-bar, #build-selected-desc, #bb-menu-host, .bb-things-wrap) { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 body.mui-desk .bb-thing { touch-action: none; } body.mui-desk.mui-bar-long .bb-thing, body.mui-desk .info-research-thing-btn { touch-action: pan-y; }
 body.mui-desk .bb-things-wrap { align-items: flex-start; }
@@ -341,7 +341,7 @@ body.mui-desk .bb-things-wrap { align-items: flex-start; }
 body.mui-desk.layout-locked .panel-resizer { display: none; }
 body.mui-desk .panel-resizer { z-index: 31; } body.mui-desk .panel-resizer::after { content: ''; position: absolute; inset: 0 -8px; } body.mui-desk .panel-resizer-bottom::after { inset: -8px 0; }
 body.mui-desk .panel-resizer::before { content: ''; position: absolute; left: 2px; top: calc(50% - 16px); width: 3px; height: 32px; border-radius: 2px; background: #7f95a8; opacity: .7; } body.mui-desk .panel-resizer-bottom::before { left: calc(50% - 16px); top: 2px; width: 32px; height: 3px; }
-/* The top bar: the same things in the same order, in one line that slides if it is too long; upright in two. */
+/* The top bar: the same things in the same order, in one line that slides if it is too long. */
 body.mui-desk #hud { display: flex; height: auto; gap: 5px; padding: 3px 5px; zoom: var(--mhz, .8); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 body.mui-desk #hud::-webkit-scrollbar { display: none; }
 body.mui-desk #hud > div { zoom: 1; display: flex; align-items: center; gap: 5px; flex: 0 0 auto; }
@@ -358,55 +358,39 @@ body.mui-desk #hud input.count-slider::-webkit-slider-runnable-track, body.mui-d
 body.mui-desk #hud button { height: 36px; padding: 0 9px !important; font-size: 12px !important; min-width: 36px; }
 body.mui-desk #hud .hud-icon { width: 38px; padding: 0 !important; font-size: 15px !important; } body.mui-desk #hud #btn-export-snapshot { font-size: 0 !important; }
 body.mui-desk #hud .hud-render-toggle { padding: 0; } body.mui-desk #hud .hud-render-toggle button { height: 34px; padding: 0 7px !important; }
-@media (orientation: portrait) {
-    /* The tiles the whole width; the resources and the map beside each other over them; the open panels at their sides. */
-    body.mui-desk #left-panel { display: contents; zoom: 1; }
-    body.mui-desk #bottom-bar { left: 0; right: 0; height: var(--mbh, auto) !important; max-height: min(238px, 34vh); } body.mui-desk #bottom-bar.bb-sized { max-height: 60%; }
-    body.mui-desk :is(#left-footer, #minimap-wrap, #build-bar) { position: absolute; z-index: 10; box-sizing: border-box; margin: 0; background: #010101; }
-    body.mui-desk :is(#left-footer, #minimap-wrap) { zoom: .8; bottom: calc(var(--bar-h, 200px) / .8); height: 112px; border-top: 2px solid #333; }
-    body.mui-desk #left-footer { left: 0; width: 62%; }
-    body.mui-desk #minimap-wrap { left: 62%; width: 38%; border-left: 1px solid #333; padding: 2px; overflow: hidden; }
-    body.mui-desk #minimap-wrap > div:first-child { display: none !important; } body.mui-desk #minimap-container { display: block !important; }
-    body.mui-desk #minimapCanvas { width: auto; height: auto; max-height: 104px; margin: 0 auto; }
-    body.mui-desk :is(#build-bar, #right-panel) { zoom: var(--mz, .8); top: 0; bottom: auto; height: auto; max-height: 34vh; max-width: 92%; background: #010101f2; border: 1px solid #3a4654; border-top: 0; }
-    body.mui-desk #build-bar { left: 0; width: var(--mlw, 48%); overflow-y: auto; } body.mui-desk #right-panel { width: var(--mrw, 52%) !important; }
-    body.mui-desk.mui-fold-right #build-bar { width: var(--mlw, 62%); } body.mui-desk.mui-fold-left #right-panel { width: var(--mrw, 66%) !important; }
-    body.mui-desk .panel-resizer-left { left: calc(var(--ex, 0px) - 4px); right: auto; top: 0; bottom: auto; height: var(--eh, 0px); overflow: clip; overflow-clip-margin: 8px; }
-    body.mui-fold-left #build-bar, body.mui-fold-bottom :is(#left-footer, #minimap-wrap) { display: none !important; }
-    body.mui-desk:not(.mui-fold-bottom) #mui-top { display: none; }
-    body.mui-desk #hud { flex-wrap: wrap; justify-content: center; } body.mui-desk #hud button { padding: 0 7px !important; min-width: 32px; }
-    body.mui-desk #hud > .hud-left { flex: 1 1 0; } body.mui-desk #hud > .hud-right { flex: 1 1 100%; justify-content: space-between; }
-}
-body.mui-fold-right #right-panel, body.mui-fold-bottom #bottom-bar, body.mui-fold-all #hud { display: none !important; }
-@media (orientation: landscape) { body.mui-fold-left #left-panel, body.mui-desk:not(.mui-fold-left) #mui-top { display: none !important; } }
+/* (Put away: nothing of it but the grip of its edge, at the side of the screen, with more room for the finger.) */
+body.mui-fold-left #left-panel, body.mui-fold-right #right-panel { width: 0 !important; border: 0; } body.mui-fold-bottom #bottom-bar { height: 0 !important; border: 0; }
+body.mui-fold-left #left-panel > :not(.panel-resizer), body.mui-fold-right #right-panel > :not(.panel-resizer), body.mui-fold-bottom #bottom-bar > :not(.panel-resizer) { display: none !important; }
+body.mui-fold-left .panel-resizer-left { right: -12px; } body.mui-fold-right .panel-resizer-right { left: -12px; } body.mui-fold-bottom .panel-resizer-bottom { top: -12px; }
+body.mui-fold-left .panel-resizer-left::after, body.mui-fold-right .panel-resizer-right::after { inset: 0 -14px; } body.mui-fold-bottom .panel-resizer-bottom::after { inset: -10px 0 -14px; }
+body.mui-fold-left .panel-resizer-left::before, body.mui-fold-right .panel-resizer-right::before { width: 5px; top: calc(50% - 26px); height: 52px; opacity: 1; } body.mui-fold-bottom .panel-resizer-bottom::before { height: 5px; left: calc(50% - 26px); width: 52px; opacity: 1; }
+body.mui-desk:not(.mui-fold-left) #mui-top { display: none; }
 /* The touch buttons at the bottom of the game view: one row of what the panels around it do not have. */
-.mui-fold { display: none; }
 body.mui-desk :is(#mui-menu, #mui-full, #mui-map, #mui .mui-dock-r, #mui .mui-recent, #mui .mui-chips), body.mui-desk #mui .mui-btn:is([data-mui="units"], [data-mui="blds"], [data-mui="info"]) { display: none; }
-body.mui-desk #mui-top { left: calc(var(--l) + 24px); max-width: calc(100% - 48px - var(--l) - var(--r)); }
+body.mui-desk #mui-top { left: calc(var(--l) + 4px); max-width: calc(100% - 8px - var(--l) - var(--r)); }
 body.mui-desk #mui-bottom { padding: 0 calc(var(--r) + 3px) calc(var(--b) + 3px) calc(var(--l) + 3px); max-height: calc(100% - var(--t) - 6px); }
+body.mui-desk.mui-fold-bottom #mui-bottom { padding-bottom: 24px; } /* (Clear of the grip that brings the tiles back.) */
 body.mui-desk .mui-row { flex-wrap: nowrap; gap: 6px; }
 body.mui-desk .mui-dock-l { flex: 0 0 auto; } body.mui-desk #mui-ctx { order: 0; flex: 1 1 0; }
 body.mui-desk .mui-dock { gap: 3px; } body.mui-desk :is(.mui-acts, .mui-build) { gap: 3px; flex-wrap: nowrap; }
-body.mui-desk #mui .mui-btn { flex: 1 1 0; width: auto; min-width: 30px; max-width: 52px; height: 42px; border-radius: 8px; } body.mui-desk #mui .mui-dock .mui-btn { flex: 0 0 38px; }
-body.mui-desk #mui .mui-btn svg { width: 19px; height: 19px; } body.mui-desk .mui-l { font-size: 9px; line-height: 11px; }
-@media (max-width: 740px) { body.mui-desk #mui .mui-dock .mui-btn { flex-basis: 32px; } body.mui-desk #mui .mui-btn { min-width: 28px; padding: 0; } body.mui-desk .mui-l { font-size: 8px; } }
-body.mui-desk #mui > #mui-alert { left: calc(var(--l) + 22px); top: calc(var(--t) + 6px); } body.mui-desk.mui-fold-bottom #mui > #mui-alert { top: calc(var(--t) + 32px); }
-body.mui-desk :is(#mui-toast, #mui-tip) { left: calc(var(--l) + (100% - var(--l) - var(--r)) / 2); } body.mui-desk #mui-toast { top: calc(var(--t) + 8px); }
+body.mui-desk #mui .mui-btn { flex: 1 1 0; width: auto; min-width: 30px; max-width: 58px; height: 44px; border-radius: 8px; } body.mui-desk #mui .mui-dock .mui-btn { flex: 0 0 44px; }
+body.mui-desk #mui .mui-btn svg { width: 19px; height: 19px; } body.mui-desk .mui-l { font-size: 10px; line-height: 12px; }
+@media (max-width: 740px) { body.mui-desk #mui .mui-dock .mui-btn { flex-basis: 38px; } body.mui-desk #mui .mui-btn { padding: 0; } body.mui-desk .mui-l { font-size: 9px; } }
+body.mui-desk #mui > #mui-alert { left: calc(var(--l) + 22px); top: calc(var(--t) + 6px); } body.mui-desk.mui-fold-left #mui > #mui-alert { top: calc(var(--t) + 32px); }
+body.mui-desk :is(#mui-toast, #mui-tip) { left: calc(var(--l) + (100% - var(--l) - var(--r)) / 2); } body.mui-desk #mui-toast { top: calc(var(--t) + 40px); }
 body.mui-desk #mui-tip { top: calc(var(--t) + (100% - var(--t) - var(--b)) / 2); transform: translate(-50%, -50%); }
 /* The control groups there are, at the right edge while the panel that has them is closed. */
-body.mui-desk #mui-groups { left: auto; right: calc(var(--r) + 4px); top: calc(var(--t) + 54px); max-height: calc(100% - var(--t) - var(--b) - 124px); flex-wrap: wrap-reverse; }
+body.mui-desk #mui-groups { left: auto; right: calc(var(--r) + 4px); top: calc(var(--t) + 6px); max-height: calc(100% - var(--t) - var(--b) - 64px); flex-wrap: wrap-reverse; }
 body.mui-desk:not(.mui-fold-right) #mui-groups, body.mui-desk #mui .mui-group:not(.full) { display: none; }
-/* The tabs that fold a panel, at its edge; the one that hides everything, beside the tiles'. */
-body.mui-desk #mui .mui-fold[data-mui="fold-all"] { right: calc(var(--r) + 62px); bottom: calc(var(--b) + 49px); width: 44px; height: 18px; border-radius: 8px 8px 0 0; } body.mui-fold-all #mui .mui-fold[data-mui="fold-all"] { color: var(--hot); border-color: var(--hot); } body.mui-fold-all #mui .mui-fold:not([data-mui="fold-all"]) { display: none !important; }
-body.mui-desk #mui .mui-fold { position: absolute; display: grid; place-items: center; width: 18px; height: 44px; padding: 0; border: 1px solid var(--line); background: var(--bg); opacity: .8; } .mui-fold svg { width: 14px !important; height: 14px !important; }
-body.mui-desk #mui .mui-fold::after { content: ''; position: absolute; inset: -6px; } body.mui-desk #mui .mui-fold:is([data-mui="fold-bottom"], [data-mui="fold-all"])::after { inset: -8px 0 0; }
-body.mui-desk #mui .mui-fold[data-mui="fold-left"] { left: calc(var(--gl, 0px) + var(--pl, 0px)); top: calc(var(--t) + 2px); border-radius: 0 8px 8px 0; }
-body.mui-desk #mui .mui-fold[data-mui="fold-right"] { right: calc(var(--gr, 0px) + var(--pr, 0px)); top: calc(var(--t) + 2px); border-radius: 8px 0 0 8px; } .mui-fold[data-mui="fold-right"] svg { transform: rotate(180deg); }
-body.mui-desk #mui .mui-fold[data-mui="fold-bottom"] { right: calc(var(--r) + 14px); bottom: calc(var(--b) + 49px); width: 44px; height: 18px; border-radius: 8px 8px 0 0; } .mui-fold[data-mui="fold-bottom"] svg { transform: rotate(-90deg); }
-body.mui-fold-left .mui-fold[data-mui="fold-left"] svg { transform: rotate(180deg); } body.mui-fold-right .mui-fold[data-mui="fold-right"] svg { transform: none; } body.mui-fold-bottom .mui-fold[data-mui="fold-bottom"] svg { transform: rotate(90deg); }
-/* (Nothing in the row of buttons at the right: the two tabs right over the tiles.) */
-body.mui-desk #mui:not(:has(#mui-ctx.open)) .mui-fold:is([data-mui="fold-bottom"], [data-mui="fold-all"]) { bottom: var(--b) !important; height: 24px; }
+/* What the tool that is on waits for; the toasts under it. */
+#mui-hint { position: absolute; left: calc(var(--l) + (100% - var(--l) - var(--r)) / 2); top: calc(var(--t) + 6px); transform: translateX(-50%); width: max-content; max-width: calc(100% - var(--l) - var(--r) - 16px); box-sizing: border-box; padding: 5px 12px; border: 1px solid var(--hot); border-radius: 8px; background: #0b1117e6; font-size: 12px; text-align: center; }
+/* The less used ones over the row. */
+#mui .mui-acts2 { display: contents; } body.mui-full #mui [data-mui="more"] { display: none; }
+body.mui-desk #mui .mui-acts { position: relative; overflow: visible; }
+body.mui-desk #mui .mui-acts2 { display: none; position: absolute; right: 0; bottom: calc(100% + 4px); gap: 3px; } body.mui-desk #mui .mui-acts.more .mui-acts2 { display: flex; }
+body.mui-desk #mui .mui-acts2 .mui-btn { flex: 0 0 52px; }
+#mui [data-mui="idle"].none { opacity: .5; }
 @media (max-width: 1100px) { body.mui-desk #hud .hud-fps { font-size: 10px; } }
-#mui-turn { position: fixed; inset: 0; display: grid; place-items: center; background: #05080cd9; pointer-events: auto; text-align: center; color: #dbe6f0; }
+#mui-turn { position: fixed; inset: 0; display: grid; place-items: center; background: #05080c; pointer-events: auto; text-align: center; color: #dbe6f0; }
 #mui-turn > div { display: flex; flex-direction: column; gap: 12px; padding: 20px; max-width: 280px; } #mui-turn b { font-size: 19px; } #mui-turn span { font-size: 14px; color: #a9bccb; }
-#mui-turn button { height: 46px; border: 1px solid #35475a; border-radius: 9px; background: #17212a; font-size: 15px; } #mui-turn [data-turn="1"] { border-color: #4aa8ff; background: #12304a; }
+#mui-turn button { height: 46px; border: 1px solid #35475a; border-color: #4aa8ff; border-radius: 9px; background: #12304a; font-size: 15px; } 

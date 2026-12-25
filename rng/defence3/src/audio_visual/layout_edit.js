@@ -26,6 +26,7 @@ function _layoutDefault() {
     panelSizesSet({});
     bottomBarLayoutDefault();
     researchLayoutSet({});
+    if (typeof mobileUiPanelsDefault === 'function') mobileUiPanelsDefault();
 }
 
 function setLayoutLocked(on) {

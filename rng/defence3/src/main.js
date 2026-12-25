@@ -6349,6 +6349,8 @@ function initPanelResizers() {
             const start = T ? T.size : k === 'bottom' ? el.offsetHeight : el.offsetWidth, x0 = ev.clientX, y0 = ev.clientY;
             const move = e => {
                 const d = k === 'left' ? e.clientX - x0 : k === 'right' ? x0 - e.clientX : y0 - e.clientY;
+                // (On a touch screen, dragged to the side of the screen: put away.)
+                if (typeof mobileUiPanelDrag === 'function' && d && mobileUiPanelDrag(k, start + d / z)) { _panelResized(); return; }
                 const v = _panelSizeOk(k, start + d / z);
                 if (v === panelSizes[k] || !d) return;
                 panelSizes[k] = v; _panelApply(k, v); _panelResized();
@@ -6362,6 +6364,7 @@ function initPanelResizers() {
         });
         h.addEventListener('dblclick', () => {
             if (!layoutMayChange()) return;
+            if (typeof mobileUiPanelDrag === 'function') mobileUiPanelDrag(k, Infinity);
             delete panelSizes[k]; _panelApply(k, 0); _panelResized();
             _panelSizesSave();
         });
