@@ -126,6 +126,8 @@ const Stand = (() => {
             }
             blocked = 0;
             known = now;
+            for(let i = 0; i < 40 && Online.isPending(); i++) await pause(75); // the last turn is on its way to the host
+            if(my !== run) return;
             take(res, false);
         }
     }
@@ -216,6 +218,7 @@ const Stand = (() => {
             return false;
         }).map(t => ({ id: `h${++found}`, p: t.p, sure: t.sure }));
         if(recheck && ready.length > added.length + 1) recheck = false; // the same darts as before
+        if(Online.isPending()) return list; // the last turn is on its way to the host: at the next look
         if(added.length === 0 || (recheck && added.length < 2)) return list; // one odd dart does not make another round
         // The order cannot be seen, so when it matters, the best one counts.
         const empty = !dartState.some(isThrown), order = empty ? Camera.inOrder(added.map(a => ({ ...Camera.fieldOf(a.p), a }))).map(f => f.a) : added;

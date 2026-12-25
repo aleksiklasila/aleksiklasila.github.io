@@ -236,6 +236,14 @@ const Voice = (() => {
         };
         // A whole round has been said: no need to wait for more.
         const enough = () => !!last && last.length > 0 && asked.to >= meter.to && SpeechIntent.whole(last[0].text, situation());
+        const clear = () => {
+            if(!last || !last.length || asked.to < meter.to) return false;
+            const text = last[0].text, ctx = { ...situation(), auto: true };
+            if(SpeechIntent.open(text, ctx) || SpeechIntent.chatter(text, ctx) || /(sata|hundred)[.,!?]*$/i.test(text)) return false; // "sata…" may go on
+            if(SpeechIntent.wished(last) || (Stand.state.ask && SpeechIntent.answer(text, lang) !== null)) return true;
+            const best = SpeechIntent.understand(last, ctx)[0];
+            return !!best && isSure(best) && best.p >= 0.75 && (best.action.do === 'undo' || SpeechIntent.whole(text, ctx) || (best.action.do === 'set' && NAMED.test(text)));
+        };
         const unfinished = () => !!last && last.length > 0 && SpeechIntent.open(last[0].text, situation());
         async function finish() {
             if(over || session !== me) return;
@@ -285,11 +293,16 @@ const Voice = (() => {
                 finish();
                 return;
             }
-            // Between people talking there is no need to follow every word: one look when it is quiet.
-            if(auto) { if(time > MAX || meter.quiet > 0.8) finish(); return; }
+            // Between people talking there is no need to follow every word: one look at each pause, so that the
+            // answer is there when it has been quiet for long enough. What can only mean one thing goes in at once.
+            if(auto) {
+                if(time > MAX || meter.quiet > 0.8 || (meter.quiet > 0.35 && clear())) finish();
+                else if(!busy && Net.state === 'ready' && asked.to < meter.to && meter.quiet > 0.28) ask().catch(() => {});
+                return;
+            }
             // A slow look tells whether the round is whole, so more may be said until it is done.
             if(Net.slow && busy && asked.to >= meter.to && meter.quiet < 6 && time < MAX) { if(meter.quiet > 1.5) setStatus(say('think')); return; }
-            if(time > MAX || meter.quiet > (enough() ? 0.9 : unfinished() ? 3 : 1.5)) { finish(); return; }
+            if(time > MAX || meter.quiet > (enough() || clear() ? 0.5 : unfinished() ? 3 : 1.3)) { finish(); return; }
             // In a loud room there is no silence: done when the words stay the same.
             if(same >= 2 && meter.quiet < 0.35) { finish(); return; }
             if(busy || Net.state !== 'ready') return;
@@ -491,8 +504,9 @@ const Voice = (() => {
         if(!a.darts && a.do !== 'total') return false;
         if(best.p >= 0.5 && isSame(a)) { Stand.settle(true); return false; } // the camera and the player agree
         // After the round only what fits its darts: the next player may be talking already.
-        return !back || (a.do === 'set' ? isSure(best) && Object.entries(a.darts).every(([n, d]) => /(eka|toka|vika|ensim|toi[sn]|kolma|viime|first|second|third|last|vaan|eikä|but|not) ?/i.test(texts[0].text) || nearly(ctx, n, d)) : isSure(best) && !contradicts(a, ctx));
+        return !back || (a.do === 'set' ? isSure(best) && Object.entries(a.darts).every(([n, d]) => NAMED.test(texts[0].text) || nearly(ctx, n, d)) : isSure(best) && !contradicts(a, ctx));
     }
+    const NAMED = /(eka|toka|vika|ensim|toi[sn]|kolma|viime|first|second|third|last|vaan|eikä|but|not) ?/i; // tells which dart is meant
     function nearly(ctx, n, d) {
         const p = ctx.parts && ctx.parts[n - 1];
         return !!p && !!p.near && p.near[`${d.val}x${d.mult}`] <= 8;
