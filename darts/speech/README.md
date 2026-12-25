@@ -11,7 +11,7 @@ It runs on the graphics chip, or on the processor where there is no WebGPU. `voc
 
 ## Right on the first try
 
-460 recordings of rounds made up after the word lists were ready, in Finnish, with twelve artificial voices (two of them robotic, and hardest to hear), heard as with WebGPU:
+464 recordings of rounds from simulated games, made after the word lists were ready, in Finnish, with twelve artificial voices (two of them robotic, and hardest to hear), heard as with WebGPU:
 
 | Speech | Entered right | Right one offered to choose from | Entered wrong |
 |---|---|---|---|
