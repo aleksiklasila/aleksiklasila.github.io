@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+  <meta name="color-scheme" content="light dark">
+  <title>Message room</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💬</text></svg>">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div id="top">
+      <strong id="people">You</strong>
+      <span id="status" role="status"></span>
+    </div>
+    <button id="invite" aria-expanded="false" aria-controls="panel">Invite</button>
+  </header>
+
+  <section id="panel" aria-label="Invite" hidden>
+    <svg id="qr" role="img" aria-label="QR code of the invite link"><path/></svg>
+    <p>Scan to join, or send the link.</p>
+    <div class="row">
+      <button id="share" class="main" hidden>Share</button>
+      <button id="copy">Copy link</button>
+      <button id="fresh">New room</button>
+    </div>
+    <label>Your name <input id="name" maxlength="24" autocomplete="nickname"></label>
+  </section>
+
+  <ol id="log" aria-live="polite" aria-label="Messages"></ol>
+
+  <form id="form">
+    <textarea id="text" rows="1" maxlength="2000" placeholder="Message" aria-label="Message" enterkeyhint="send"></textarea>
+    <button class="main">Send</button>
+  </form>
+
+  <script src="peerjs.min.js"></script>
+  <script type="module" src="main.js"></script>
+</body>
+</html>
