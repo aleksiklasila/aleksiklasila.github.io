@@ -165,9 +165,9 @@ async function plan(browser) {
     // (A press as long as a second: the clock went on under it.)
     { const b = await p.locator('#btn-turn-end').boundingBox(); await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await p.mouse.down(); await sleep(1300); await p.mouse.up(); }
     await p.until('!turnState.hold', 15000); assert.equal(await J('turnAllows(2, "move")'), true, 'the AI acts now');
-    await sleep(1500); await p.shot('plan-act');
+    await p.until('_seats.whole && !_seats.glide', 5000); assert.ok(await J('camera.x <= 0 && camera.y <= 0 && camera.x + viewW / camera.zoom >= WORLD_W && camera.y + viewH / camera.zoom >= WORLD_H'), 'all of the map to watch'); await p.shot('plan-act');
     await p.until('turnState.t >= 0', 60000);
-    assert.equal(await J('turnState.t'), 1 - first, 'the other one first now');
+    assert.equal(await J('turnState.t'), 1 - first, 'the other one first now'); await sleep(400); assert.equal(await J('!_seats.whole && camera.zoom === 1'), true, 'their own view again');
     const went = await J('gameTime') - at; assert.ok(went >= 5 * 20 - 2 && went <= 5 * 20 + 8, 'five seconds: ' + went);
     assert.notDeepEqual(await xy(), was);
     assert.deepEqual(p.errors, []);

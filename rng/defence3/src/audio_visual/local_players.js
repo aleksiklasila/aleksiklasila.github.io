@@ -34,9 +34,9 @@ const SEAT_ORDER_TILES = 0.4, SEAT_ORDER_MS = 200;
 let _seatKeysKept = false;
 let _seatKeys = SEAT_KEYS_DEFAULT.map(k => k.slice());
 // cursors: { t, x, y, held, tap, fast, pick (-1 all, a kind's place in kinds, kinds.length: nobody), kinds, sent }.
-const _seats = { masks: 0, cursors: [], out: new Set(), at: 0, statAt: 0, barHtml: '', fit: null, turnN: -1, mineN: -1, held: false, heldTo: 0, views: {}, hudHtml: '' };
+const _seats = { masks: 0, cursors: [], out: new Set(), at: 0, statAt: 0, barHtml: '', fit: null, turnN: -1, mineN: -1, held: false, heldTo: 0, views: {}, glide: null, whole: false, hudHtml: '' };
 perMatch(() => {
-    Object.assign(_seats, { cursors: [], out: new Set(), at: 0, statAt: 0, barHtml: '', fit: null, turnN: -1, mineN: -1, held: false, views: {}, hudHtml: '' });
+    Object.assign(_seats, { cursors: [], out: new Set(), at: 0, statAt: 0, barHtml: '', fit: null, turnN: -1, mineN: -1, held: false, views: {}, glide: null, whole: false, hudHtml: '' });
     _seatActing = -1;
     if (typeof document === 'undefined' || !document.body) return;
     document.body.classList.remove('seats-arena');
@@ -340,8 +340,8 @@ function _seatsRect() {
 }
 // All of it in view, whatever the view's angle: from where its corners are drawn. (While the zone closes in, a step
 // from the last frame's.)
-function seatsFitCamera() {
-    _seatsFrame();
+function seatsFitCamera() { _seatsFrame(); _seatsFit(); }
+function _seatsFit() {
     if (!(viewW > 0 && viewH > 0)) return;
     const R = renderer3dInstance, three = renderDimensionMode === '3d' && R && R.projectWorldToCanvas && R.buildViewProjection, Q = _seatsRect();
     const view = [viewW, viewH, WORLD_W, WORLD_H, three ? R.orbitYaw + ',' + R.orbitPitch : ''].join('|'), key = view + '|' + [Q.x0, Q.y0, Q.x1, Q.y1].join();
@@ -461,13 +461,36 @@ function turnRefused(ms = 350) {
     const el = document.querySelector('#turn-hud .turn-line');
     if (el && el.animate) el.animate([{ transform: 'scale(1.18)', filter: 'brightness(2)' }, { transform: 'none', filter: 'none' }], ms);
 }
+// While the world goes on nobody here orders: out to the whole map, for all to watch (their own hand on the view ends it).
+const SEAT_GLIDE_MS = 700;
+function _seatsWatch() {
+    _restoreRenderCameraSnap();
+    _seatKeep();
+    const a = { x: camera.x, y: camera.y, zoom: camera.zoom };
+    _seats.fit = null; _seatsFit(); _seats.fit = null;
+    _seats.glide = { at: performance.now(), a, b: { x: camera.x, y: camera.y, zoom: camera.zoom }, last: a };
+    camera.x = a.x; camera.y = a.y; camera.zoom = a.zoom;
+    _seats.whole = true;
+}
+// (main.js updateCamera, once a frame while it lasts.)
+function seatsGlide() {
+    const { at, a, b, last } = _seats.glide, k = Math.min(1, (performance.now() - at) / SEAT_GLIDE_MS), e = k * k * (3 - 2 * k);
+    if (camera.x !== last.x || camera.y !== last.y || camera.zoom !== last.zoom) { _seats.glide = null; return; }
+    // (The width in view steadily, and its middle.)
+    const w = (1 - e) / a.zoom + e / b.zoom, mid = (p, v) => (p[v[0]] + v[1] / p.zoom / 2), X = ['x', viewW], Y = ['y', viewH];
+    camera.zoom = k < 1 ? 1 / w : b.zoom;
+    camera.x = mid(a, X) * (1 - e) + mid(b, X) * e - viewW / camera.zoom / 2; camera.y = mid(a, Y) * (1 - e) + mid(b, Y) * e - viewH / camera.zoom / 2;
+    if (k < 1) _seats.glide.last = { x: camera.x, y: camera.y, zoom: camera.zoom }; else _seats.glide = null;
+}
+// (The one's view as they left it; not the whole map's.)
+function _seatKeep() { const V = _seats.views, at = (_seats.whole && V[localPlayerId]) || camera; V[localPlayerId] = { x: at.x, y: at.y, zoom: at.zoom, groups: controlGroups, popup: popupControlGroups }; }
 // The page to another team at this device: its camera and groups, nothing of the last one's.
 function _seatShow(t) {
     const V = _seats.views, was = localPlayerId;
     // (Within a frame's drawing: its camera's rounding undone first, or its end put the last one's view back.)
     _restoreRenderCameraSnap();
     if (localPlayerId !== t) {
-        V[localPlayerId] = { x: camera.x, y: camera.y, zoom: camera.zoom, groups: controlGroups, popup: popupControlGroups };
+        _seatKeep();
         localPlayerId = t;
         selectedUnits = []; selectedEntities = []; activeSubGroups = {}; selectedBuildItem = null; attackMoveMode = false;
         controlGroups = (V[t] && V[t].groups) || {}; popupControlGroups = (V[t] && V[t].popup) || {};
@@ -477,7 +500,8 @@ function _seatShow(t) {
         updateInfoPanel();
         simClientSyncGlobals();
     }
-    if (was !== t && V[t]) { camera.zoom = V[t].zoom; camera.x = V[t].x; camera.y = V[t].y; clampCamera(); }
+    if ((was !== t || _seats.whole) && V[t]) { camera.zoom = V[t].zoom; camera.x = V[t].x; camera.y = V[t].y; clampCamera(); }
+    _seats.whole = false; _seats.glide = null;
 }
 // (Each one's first view: its own base. main.js startGame.)
 function seatViewsPlace(at) { for (const t of seatTeams) if (at[t]) _seats.views[t] = { x: at[t].gx * TILE - viewW / 2 / camera.zoom, y: at[t].gy * TILE - viewH / 2 / camera.zoom, zoom: camera.zoom }; }
@@ -512,7 +536,7 @@ function localHud() {
             _seatShow(S.t);
             _seats.held = !isMultiplayer && !gameOver && localSeatsAlive().length > 1 && _seatWait > 0;
             _seats.heldTo = now + _seatWait * 1000;
-        }
+        } else if (!S.hold && !_seats.whole && !gameOver && localSeatsOn() && localSeatsAlive().length > 1) _seatsWatch();
     }
     const el = _turnHud();
     const own = ownTeamId(), mine = !localDefeated && turnAllows(own, 'endTurn'), shared = TURNS.seats.includes(own), secs = to => Math.max(0, Math.ceil((to - S.c) / TICK_RATE));

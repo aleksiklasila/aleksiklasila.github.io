@@ -6521,6 +6521,7 @@ function _cameraPanTravelStep(S, to) {
 function updateCamera(frameTime) {
     // (Several at one keyboard: all of the map, always.)
     if (seatsArena()) { seatsFitCamera(); return; }
+    if (_seats.glide) seatsGlide();
     let t = Number.isFinite(frameTime) ? frameTime : performance.now();
     let dt = _cameraFrameTime ? t - _cameraFrameTime : 0;
     _cameraFrameTime = t;
