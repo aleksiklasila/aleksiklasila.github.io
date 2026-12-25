@@ -149,7 +149,7 @@ const until = async (what, fn, ms = 20000) => { const end = Date.now() + ms; whi
         await p.waitForSelector('#fx .dot', { state: 'attached', timeout: 8000 })
       }))
       await sleep(900); await shot(a, '7-fire'); await sleep(1100); await shot(a, '8-landed')
-      for (const p of all) assert.ok(await p.locator('#fx .mark:not(.aim)').count() > 0, 'shots land on every phone')
+      for (const p of all) assert.ok(await p.locator('#fx .pip').count() > 0, 'shots land on every phone')
       // The clock alone moves the game too.
       await phase(b, 'move', 9000); await phase(b, 'aim', 7000)
       await a.locator('#round').tap(); await a.locator('#round').tap()

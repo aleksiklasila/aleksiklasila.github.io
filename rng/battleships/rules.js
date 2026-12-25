@@ -7,11 +7,11 @@ export const MAX_PLAYERS = COLORS.length
 // What each setting can be; the first list entry follows the last.
 export const OPTIONS = {
   n: [3, 4, 5, 6], m: [3, 4, 5, 6, 8, 10], t: [5, 10, 15, 20, 30], rounds: [10, 20, 30, 0],
-  diagonal: [0, 1], marks: [0, 1],
+  diagonal: [0, 1], sight: [1, 2, 0], // the map shows everyone, their ships and hits too, or only who is near
   gift: [1, 2, 3, 4, 0], // any power, always the same one, or none
   when: [0, 1, 2]        // for any hit, a ship sunk, or a fleet sunk
 }
-export const DEFAULTS = { n: 3, m: 10, t: 10, rounds: 0, diagonal: 0, marks: 0, gift: 1, when: 0 }
+export const DEFAULTS = { n: 3, m: 10, t: 10, rounds: 0, diagonal: 0, sight: 1, gift: 1, when: 0 }
 // Ten by ten is the board game.
 const FLEETS = { 3: [2, 2], 4: [3, 2], 5: [3, 2, 2], 6: [3, 3, 2], 8: [4, 3, 3, 2], 10: [5, 4, 3, 3, 2] }
 export const SHIPS = [5, 4, 3, 2]
@@ -33,6 +33,7 @@ export const near = (a, b, { n, diagonal }) => a !== b && inLine(a, b, { n, diag
   Math.abs(a % n - b % n) < 2 && Math.abs(Math.floor(a / n) - Math.floor(b / n)) < 2
 // Fleets move and shoot along their row and column, or anywhere if the host allows.
 export const inLine = (a, b, { n, diagonal }) => !!diagonal || a % n === b % n || Math.floor(a / n) === Math.floor(b / n)
+export const sees = (a, b, cfg) => cfg.sight > 0 || near(a, b, cfg)
 export const player = (S, id) => S.players.find(p => p.id === id)
 export const alive = S => S.players.filter(p => p.alive)
 export const shipCells = (s, m) => Array.from({ length: s.len }, (_, i) => s.at + i * (s.down ? m : 1))
@@ -150,7 +151,7 @@ const whole = (v, end) => Number.isInteger(v) && v >= 0 && v < end
 export function valid(S, id, m) {
   const p = player(S, id)
   if (!p?.alive || !m || m.round !== S.round || m.game !== S.game || m.phase !== S.phase || !whole(m.zone, S.cfg.n ** 2) || !inLine(p.zone, m.zone, S.cfg)) return false
-  if (S.phase === 'move') return !alive(S).some(o => o !== p && o.zone === m.zone && near(o.zone, p.zone, S.cfg))
+  if (S.phase === 'move') return !alive(S).some(o => o !== p && o.zone === m.zone && sees(o.zone, p.zone, S.cfg))
   return S.phase === 'aim' && m.zone !== p.zone && isLine(m.cells, S.cfg) &&
     (!m.power || p.powers.includes(m.power) && (m.power !== 'bomb' || m.cells.length === 1))
 }
@@ -160,6 +161,7 @@ export function valid(S, id, m) {
 export function move(S, picks, rng = Math.random) {
   const list = alive(S), want = new Map(list.map(p => [p, picks[p.id]?.zone ?? p.zone])), lost = []
   const taken = new Set()
+  S.moves = list.map(p => ({ id: p.id, from: p.zone, want: want.get(p) }))
   for (const p of list) {
     const z = want.get(p)
     p.bumped = z !== p.zone && list.some(o => o !== p && (o.zone === z || want.get(o) === z))
@@ -175,7 +177,7 @@ export function move(S, picks, rng = Math.random) {
 //   bomb     a square of 3x3 around one cell, a cross on small boards
 //   rain     the line, and four cells more at random
 export const POWERS = ['torpedo', 'bomb', 'rain']
-const MOST = 3, DROPS = 4, STEP = 380
+const MOST = 3, DROPS = 4, STEP = 280
 export function blast(cell, m) {
   const x = cell % m, y = Math.floor(cell / m), cells = []
   for (let v = y - 1; v <= y + 1; v++) for (let u = x - 1; u <= x + 1; u++)
@@ -212,11 +214,11 @@ export function fire(S, picks, rng = Math.random) {
     }
     const used = p.powers.indexOf(a.power)
     if (used >= 0) p.powers.splice(used, 1)
-    if (a.power === 'bomb') targets(a, m).forEach(c => shoot(c, 70))
+    if (a.power === 'bomb') targets(a, m).forEach(c => shoot(c, 50))
     else for (const c of a.cells) if (!shoot(c, STEP) && a.power !== 'torpedo') break
     if (a.power === 'rain') {
       const rest = Array.from({ length: m * m }, (_, c) => c).filter(c => !a.cells.includes(c) && !(o && before.get(o).has(c)))
-      for (let i = 0; i < DROPS && rest.length; i++) shoot(rest.splice(Math.floor(rng() * rest.length), 1)[0], 150)
+      for (let i = 0; i < DROPS && rest.length; i++) shoot(rest.splice(Math.floor(rng() * rest.length), 1)[0], 110)
     }
     line++
   }
@@ -250,7 +252,18 @@ export function ranking(S) {
   return list.map(p => ({ p, place: 1 + list.findIndex(o => !level(o, p)) }))
 }
 
-// How the shots play out on every screen, in ms.
-export const FLIGHT = 750
-export const shotAt = (S, i) => 250 + S.shots[i].line * Math.min(450, 1800 / (S.shots.at(-1).line + 1)) + S.shots[i].at
-export const fireTime = S => S.shots.length ? Math.max(...S.shots.map((_, i) => shotAt(S, i))) + FLIGHT + 1500 : 500
+// How a round plays out on every screen, in ms: the fleets sail; then one
+// attacker after the other takes aim, shoots, and sees what it did. With many
+// of them the next one starts before the last is through.
+export const SAIL = 1300
+export const AIM = 450, FLIGHT = 420, REST = 650, LONGEST = 6000
+export function script(S) {
+  const lines = []
+  for (const s of S.shots) (lines[s.line] ??= { by: s.by, zone: s.zone, hits: 0, last: 0 }, lines[s.line].hits += s.hit, lines[s.line].last = Math.max(lines[s.line].last, s.at))
+  let sum = 0
+  for (const l of lines) { l.start = sum; l.length = AIM + l.last + FLIGHT + REST; sum += l.length }
+  const squeeze = Math.min(1, LONGEST / sum)
+  for (const l of lines) l.start = 200 + l.start * squeeze
+  return { lines, shots: S.shots.map(s => lines[s.line].start + AIM + s.at), end: Math.max(400, ...lines.map(l => l.start + l.length + 300)) }
+}
+export const fireTime = S => script(S).end

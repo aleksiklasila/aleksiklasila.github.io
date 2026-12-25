@@ -1,6 +1,6 @@
 // Draws the state the host sent. Fog is laid here: a phone shows its own zone,
 // the ones next to it (diagonally too, if the host allows diagonals), and what a hit gave away.
-import { COLORS, FLIGHT, MAX_PLAYERS, SHIPS, fits, fleet, inLine, line, near, player, ranking, canStart, reach, shipCells, shotAt, targets, turn, valid } from './rules.js'
+import { AIM, COLORS, FLIGHT, SAIL, MAX_PLAYERS, SHIPS, fits, fleet, inLine, line,  player, ranking, canStart, reach, script, sees, shipCells, targets, turn, valid } from './rules.js'
 import { Pad, url } from './draw.js'
 import { qr, qrPath } from './qr.js'
 
@@ -24,7 +24,7 @@ const OPTION_ICONS = {
   rounds: ['🔁', 'Rounds', v => v || '∞'],
   gift: ['🎁', 'Reward for attacking', v => ['✕', '🎲', '🚀', '💣', '🌧️'][v]], when: ['🏅', 'What earns a reward', v => ['💥', '🚢', '☠️'][v]],
   diagonal: ['🧭', 'Diagonal moves and shots', v => v ? '✳' : '✚'],
-  marks: ['👁️', 'Ships and hits on the map', v => v ? '✓' : '✕']
+  sight: ['👁️', 'The map shows: only who is near, everyone, or their ships and hits too', v => ['🌫️', '👥', '💥'][v]]
 }
 
 export class View {
@@ -119,7 +119,7 @@ export class View {
   }
   get self() { return player(this.S, this.me) }
   get all() { return !this.self?.alive || this.S.phase === 'end' }
-  lit(zone) { return this.all || zone === this.self.zone || near(zone, this.self.zone, this.S.cfg) }
+  lit(zone) { return this.all || zone === this.self.zone || sees(zone, this.self.zone, this.S.cfg) }
 
   // --- Everything on screen follows from the state
   render() {
@@ -249,14 +249,15 @@ export class View {
       }
     })
 
-    $('fx').querySelectorAll('.mark.aim').forEach(e => e.remove())
+    $('fx').querySelectorAll('.mark.aim, .plan').forEach(e => e.remove())
+    if (this.mine && this.mine.zone !== me.zone) this.beam($('fx'), me.zone, this.mine.zone, color(me), 'plan')
     if (S.phase === 'aim') for (const cell of this.mine ? targets(this.mine, m) : []) {
       const e = el('mark aim'), [x, y] = this.spot(this.mine.zone, cell)
       e.style.cssText = `--c:${color(me)};left:${x}px;top:${y}px`
       $('fx').append(e)
     }
     const waiting = S.phase === 'place' ? !me?.alive || this.draft.done : !choosing || this.mine
-    text($('icon'), S.phase === 'place' ? '⚓' : S.phase === 'move' ? '⛵' : S.phase === 'aim' ? '🎯' : S.phase === 'fire' ? '💥' : '🔁')
+    text($('icon'), S.phase === 'place' ? '⚓' : ['move', 'sail'].includes(S.phase) ? '⛵' : S.phase === 'aim' ? '🎯' : S.phase === 'fire' ? '💥' : '🔁')
     $('icon').className = waiting ? '' : 'go'
     $('time').className = waiting ? 'done' : ''
     text($('round'), $('round').classList.contains('sure') ? '🏁' : S.cfg.rounds ? `${Math.min(S.round, S.cfg.rounds)}/${S.cfg.rounds}` : String(S.round))
@@ -275,7 +276,7 @@ export class View {
       f.style.transform = `translate(${p.zone % n * 100}%,${Math.floor(p.zone / n) * 100}%)`
     }
     // Unless the host allows more, the map only tells who is there.
-    const { marks: all } = S.cfg, open = !!all && (p.id === this.me || this.all || dying)
+    const all = S.cfg.sight > 1, open = all && (p.id === this.me || this.all || dying)
     f.classList.toggle('gone', !visible); f.classList.toggle('open', open); f.classList.toggle('dead', !!dying)
     f.style.setProperty('--c', color(p))
     dying ? text(f.querySelector('.face'), '☠️') : paint(f.querySelector('.face'), p)
@@ -504,10 +505,23 @@ export class View {
     return [at(zone % n, cell % m), at(Math.floor(zone / n), Math.floor(cell / m))]
   }
   after(ms, fn) { this.timers.push(setTimeout(fn, ms)) }
+  // A straight path between two zones, drawn from the first.
+  beam(layer, from, to, c, cls = '') {
+    const [x, y] = this.spot(from), [u, v] = this.spot(to), e = el('beam ' + cls)
+    e.style.cssText = `--c:${c};left:${x}px;top:${y}px;width:${Math.hypot(u - x, v - y)}px;transform:rotate(${Math.atan2(v - y, u - x)}rad)`
+    layer.append(e)
+    return e
+  }
   play() {
     const S = this.S
     show('news', false)
-    if (S.phase === 'aim') for (const p of S.players) if (p.alive && p.bumped && this.lit(p.zone)) this.after(450, () => this.say(p.zone, '🌀'))
+    $('wake').replaceChildren()
+    if (S.phase === 'sail') this.sail()
+    if (S.phase === 'fire') {
+      const { lines, shots } = script(S)
+      lines.forEach(l => this.after(l.start, () => this.attack(l)))
+      S.shots.forEach((s, i) => this.after(shots[i], () => this.shoot(s, i)))
+    }
     if (S.phase === 'news') {
       $('news').replaceChildren(...S.news.dead.map(d => {
         const e = el('kill')
@@ -527,14 +541,50 @@ export class View {
       this.plus(this.chips.get(id), POWER[kind])
       if (id === this.me) this.say(this.self.zone, POWER[kind])
     }
-    if (S.phase === 'fire') S.shots.forEach((s, i) => this.after(shotAt(S, i), () => this.shoot(s, i)))
   }
-  say(zone, what) {
+  say(zone, what, time = 1300) {
     const e = el('say', what), [x, y] = this.spot(zone)
     e.style.left = x + 'px'; e.style.top = y + 'px'
     $('fx').append(e)
     const at = 'translate(-50%,-50%) '
-    e.animate([{ transform: at + 'scale(0)' }, { transform: at + 'scale(1.3) rotate(-14deg)', offset: .2 }, { transform: at + 'scale(1.1) rotate(14deg)', offset: .4 }, { transform: at + 'scale(1.1)', offset: .75 }, { transform: at + 'scale(1.1)', opacity: 0 }], 1300).onfinish = () => e.remove()
+    e.animate([{ transform: at + 'scale(0)' }, { transform: at + 'scale(1.25)', offset: .2 }, { transform: at + 'scale(1.1)', offset: .35 }, { transform: at + 'scale(1.1)', offset: .75 }, { transform: at + 'scale(1.1)', opacity: 0 }], time).onfinish = () => e.remove()
+  }
+  // Everyone sails at once, leaving a wake. Two for one place meet there, and
+  // are thrown elsewhere.
+  sail() {
+    const S = this.S, { n } = S.cfg, at = z => ({ transform: `translate(${z % n * 100}%,${Math.floor(z / n) * 100}%)` })
+    for (const { id, from, want } of S.moves) {
+      const p = player(S, id), f = this.fleets.get(id)
+      if (!p?.alive || !f || from === p.zone || !this.lit(from) || !this.lit(p.zone)) continue
+      const stops = p.bumped && this.lit(want) ? [from, want, p.zone] : [from, p.zone]
+      const time = SAIL - 300, leg = time / (stops.length - 1)
+      f.classList.add('sailing')
+      f.animate(stops.map(z => ({ ...at(z), easing: 'ease-in-out' })), time).onfinish = () => f.classList.remove('sailing')
+      stops.slice(1).forEach((z, i) => this.after(leg * i, () => {
+        const w = this.beam($('wake'), stops[i], z, color(p)), turn = w.style.transform
+        w.animate([{ transform: turn + ' scaleX(0)' }, { transform: turn }], { duration: leg, easing: 'ease-in-out' })
+        w.animate([{ opacity: 1 }, { opacity: 1, offset: .6 }, { opacity: 0 }], { duration: leg + 300, fill: 'forwards' })
+      }))
+      if (stops.length > 2) this.after(leg * .9, () => this.say(want, '🌀'))
+    }
+  }
+  // One attacker: who, at whom, and then what came of it.
+  attack(l) {
+    const S = this.S, by = player(S, l.by), time = l.length - 100
+    const frame = (zone, c) => {
+      const e = el('frame'), z = $('fx').clientWidth / S.cfg.n
+      e.style.cssText = `--c:${c};width:${z}px;height:${z}px;left:${zone % S.cfg.n * z}px;top:${Math.floor(zone / S.cfg.n) * z}px`
+      $('fx').append(e)
+      e.animate([{ opacity: 0, transform: 'scale(1.25)' }, { opacity: 1, transform: 'none', offset: Math.min(.5, 200 / time) }, { opacity: 1, offset: .85 }, { opacity: 0 }], time).onfinish = () => e.remove()
+    }
+    if (this.lit(by.zone)) {
+      this.fleets.get(by.id)?.firstChild.animate([{ transform: 'none' }, { transform: 'scale(1.12)' }, { transform: 'none' }], 350)
+      const b = this.beam($('fx'), by.zone, l.zone, color(by), 'shot'), turn = b.style.transform
+      b.animate([{ transform: turn + ' scaleX(0)' }, { transform: turn }], { duration: AIM - 100, easing: 'ease-out' })
+      b.animate([{ opacity: 1 }, { opacity: 1, offset: .75 }, { opacity: 0 }], { duration: time, fill: 'forwards' }).onfinish = () => b.remove()
+    }
+    frame(l.zone, color(by))
+    this.after(AIM + l.last + FLIGHT + 60, () => this.say(l.zone, l.hits ? '💥' + (l.hits > 1 ? l.hits : '') : '💦', 700))
   }
   shoot(s, i) {
     const S = this.S, by = player(S, s.by), [x, y] = this.spot(s.zone, s.cell), e = el('dot')
@@ -542,26 +592,21 @@ export class View {
     const [fx, fy] = by && this.lit(by.zone) ? this.spot(by.zone) : [x, y - $('fx').clientWidth * .6]
     e.style.setProperty('--c', by ? color(by) : '#776e65')
     $('fx').append(e)
-    const mid = `translate(${(x + fx) / 2}px,${(y + fy) / 2}px) scale(2.2)`
-    e.animate([{ transform: `translate(${fx}px,${fy}px) scale(.6)` }, { transform: mid }, { transform: `translate(${x}px,${y}px) scale(.8)` }], FLIGHT).onfinish = () => {
+    e.animate([{ transform: `translate(${fx}px,${fy}px)` }, { transform: `translate(${x}px,${y}px)` }], { duration: FLIGHT, easing: 'cubic-bezier(.4,0,.8,.7)' }).onfinish = () => {
       e.remove()
-      if (this.S.phase === 'fire') this.land(s, i, x, y, by)
+      if (this.S.phase === 'fire') this.land(s, i, x, y)
     }
   }
-  land(s, i, x, y, by) {
-    const S = this.S, fx = $('fx'), ring = el('ring' + (s.hit ? ' hot' : ''))
-    ring.style.left = x + 'px'; ring.style.top = y + 'px'
-    fx.append(ring)
-    ring.animate([{ transform: 'scale(.2)' }, { transform: `scale(${s.hit ? 2.4 : 1.4})`, opacity: 0 }], { duration: s.hit ? 550 : 450, easing: 'ease-out' }).onfinish = () => ring.remove()
-    const mark = el('mark' + (s.hit ? ' hot' : ''))
-    mark.style.cssText = `--c:${by ? color(by) : '#776e65'};left:${x}px;top:${y}px`
-    fx.append(mark)
+  land(s, i, x, y) {
+    const S = this.S, fx = $('fx'), add = cls => { const e = el(cls); e.style.left = x + 'px'; e.style.top = y + 'px'; fx.append(e); return e }
+    const ring = add('ring' + (s.hit ? ' hot' : ''))
+    ring.animate([{ transform: 'scale(.2)' }, { transform: `scale(${s.hit ? 1.6 : 1})`, opacity: 0 }], { duration: 380, easing: 'ease-out' }).onfinish = () => ring.remove()
+    add('pip' + (s.hit ? ' hot' : ''))
     this.pending.delete(i)
     if (s.hit) {
       this.seen.set(s.on, { zone: s.zone, round: S.round })
-      $('world').animate([{ transform: 'translate(5px,2px)' }, { transform: 'translate(-5px,-2px)' }, { transform: 'translate(3px,0)' }, { transform: 'none' }], 260)
-      if (S.shots.find(o => o.line === s.line && o.hit) === s) this.say(s.zone, '💥')
-      if (s.on === this.me) navigator.vibrate?.(120)
+      this.fleets.get(s.on)?.firstChild.animate([{ transform: 'translateX(5px)' }, { transform: 'translateX(-5px)' }, { transform: 'translateX(3px)' }, { transform: 'none' }], 220)
+      if (s.on === this.me) navigator.vibrate?.(60)
     }
     this.render()
   }
