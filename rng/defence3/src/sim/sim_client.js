@@ -366,8 +366,6 @@ function simClientCreateMatch(opts = {}) {
     _simAutoSync(c);
     return promise;
 }
-// Whether the worker still makes this match's world: its restore here clears the bundles, so no tick is sealed before.
-function simClientCreating() { const c = _simClient; return !!(c && c.active && c.creating && c.creating.epoch === c.epoch); }
 // The worker's world for the page (before its 'started'): restored without
 // units, as a start the page restored itself.
 function _simClientCreated(c, msg) {
@@ -662,7 +660,12 @@ function _simAutoClaimWord(word, tick) {
 // Before the page dispatches `tick` / a host seals it: false when the worker
 // did by itself.
 function simClientClaimTick(tick) { return _simAutoClaimWord(SIM_CTL_CLAIM, tick); }
-function simClientSealClaim(tick) { return _simAutoClaimWord(SIM_CTL_SEALED, tick); }
+// (None while the worker still makes the match's world: its restore here clears the bundles, and the tick stayed taken.)
+function simClientSealClaim(tick) {
+    const c = _simClient;
+    if (c && c.active && c.creating && c.creating.epoch === c.epoch) return false;
+    return _simAutoClaimWord(SIM_CTL_SEALED, tick);
+}
 // A tick's commands are final: the worker holds them from now on (a host's:
 // the bundle's message, which its worker sends on to the guests' workers).
 function simClientNoteSealed(tick, payload) {
