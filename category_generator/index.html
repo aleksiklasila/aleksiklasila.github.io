@@ -95,6 +95,12 @@
       <label>Aika (s)
         <input id="seconds" type="number" inputmode="numeric" min="1" max="3600" value="60">
       </label>
+      <label>Lähtölaskenta (s)
+        <input id="lead" type="number" inputmode="numeric" min="0" max="10" value="3">
+      </label>
+    </div>
+
+    <div class="row">
       <label>Alkukirjain
         <select id="letterMode"><option value="">Arvottu</option></select>
       </label>
@@ -197,7 +203,7 @@
 
     /* ---------- Settings and own lists (localStorage) ---------- */
     const KEY = 'category_generator', LISTS_KEY = 'category_generator_lists';
-    const FIELDS = ['group', 'seconds', 'letterMode', 'count'];
+    const FIELDS = ['group', 'seconds', 'lead', 'letterMode', 'count'];
     function load(key, fallback) {
       try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
     }
@@ -223,10 +229,11 @@
     const saveSettings = () => store(KEY, Object.fromEntries(FIELDS.map(f => [f, $(f).value])));
 
     const number = (id, max, fallback) => {
-      const n = Math.round(Number($(id).value));
-      return n > 0 ? Math.min(n, max) : fallback;
+      const n = $(id).value === '' ? NaN : Math.round(Number($(id).value));
+      return n >= Number($(id).min) ? Math.min(n, max) : fallback;
     };
     const seconds = () => number('seconds', 3600, 60);
+    const lead = () => number('lead', 10, 3);  // 0 = letter at once
     const count = () => number('count', 20, 1);
 
     const saved = load(KEY, {});
@@ -234,6 +241,7 @@
     showGroups(saved.group ?? 'easy');
     FIELDS.forEach(f => $(f).addEventListener('change', () => {
       $('seconds').value = seconds();
+      $('lead').value = lead();
       $('count').value = count();
       $('edit').hidden = !ownList();
       saveSettings();
@@ -427,6 +435,12 @@
       try { audio ??= new AudioContext(); audio.resume(); } catch { /* no sound */ }
       silence();
       if (letterNext) {
+        $('next').disabled = true;
+        for (let n = lead(); n > 0; n--) {
+          $('letter').textContent = n;
+          await new Promise(done => setTimeout(done, 1000));
+        }
+        $('next').disabled = false;
         $('letter').textContent = $('letterMode').value || pick(COMMON);
         left = seconds() * 1000;
         setStep(false);
@@ -503,7 +517,7 @@
         };
         const list = part('names', '');
         list.append(...names.map(n => part('', n)));
-        side.firstElementChild.replaceChildren(...(started ? [part('big', letter), part('clock', time)] : [list]));
+        side.firstElementChild.replaceChildren(...(started ? [part('big', letter), ...(time === '–' ? [] : [part('clock', time)])] : [list]));
         fit(side);
       }
       const clock = side.querySelector('.clock');
