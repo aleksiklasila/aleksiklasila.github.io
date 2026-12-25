@@ -95,7 +95,7 @@ function menuRefresh() {
     // (Who shares a screen sees everything: so does everybody.)
     { const el = _menuEl('cfg-full-vis'), all = exp && lobbyLocals.length > 0; if (all && !el.disabled) { _menu.visWas = el.value; el.value = 'full'; el.disabled = true; } else if (!all && el.disabled) { el.disabled = false; el.value = _menu.visWas; } el.classList.toggle('is-given', all); }
     turnRowsShown(exp && !arena);
-    for (const id of ['length', 'wait', 'moves', 'act', 'spend', 'grow']) _menuEl(`cfg-turn-${id}-custom`).hidden = _menuEl('cfg-turn-' + id).value !== 'custom';
+    for (const id of ['length', 'wait', 'act']) _menuEl(`cfg-turn-${id}-custom`).hidden = _menuEl('cfg-turn-' + id).value !== 'custom';
     lobbyAiRender();
     menuLimitsShown();
     // (One line of what the mode is; more with Ctrl over it.)
@@ -107,12 +107,11 @@ function menuRefresh() {
     _menuEl('starting-things-label').textContent = arena ? 'Unit Research' : 'Starting Units & Research';
     _menuEl('btn-open-starting-resources').textContent = kinds || levels ? [kinds ? kinds + ' kinds' : '', levels ? levels + ' researched' : ''].filter(Boolean).join(', ') : 'Nothing';
 }
-// The turns' rows. (On with a second player at this device, off again without: the choice in between is one's own.)
+// The turns' rows. (On with a second player at this device.)
 function turnRowsShown(on) {
-    const el = _menuEl('cfg-turn-mode'), many = lobbyLocals.length > 0;
-    if (many !== !!_menu.turnsMany) { _menu.turnsMany = many; if (many && el.value === 'off') { el.value = 'plan'; _menu.turnsGiven = true; } else if (!many && _menu.turnsGiven) { el.value = 'off'; _menu.turnsGiven = false; } }
-    const v = el.value;
-    for (const id of ['mode', 'spend', 'grow', 'moves', 'act', 'length', 'wait']) _menuEl(`turn-${id}-row`).hidden = !on || (id !== 'mode' && v === 'off') || (id === 'act' && v === 'live') || (id === 'grow' && _menuEl('cfg-turn-spend').value === '0');
+    const el = _menuEl('cfg-turns'), many = on && lobbyLocals.length > 0;
+    if (many && !el.disabled) { _menu.turnsWas = el.checked; el.checked = el.disabled = true; } else if (!many && el.disabled) { el.disabled = false; el.checked = _menu.turnsWas; }
+    for (const id of ['on', 'length', 'act', 'wait']) _menuEl(`turn-${id}-row`).hidden = !on || (id !== 'on' && !el.checked) || (id === 'wait' && !many);
 }
 // Whether the starting things are the arena's: units' research alone (hud.js renderStartingResourcesPopupContent).
 function menuArenaResearch() { return _menu.ready && menuExperimentalOn() && _menuEl('cfg-gamemode').value === 'arena' && _menuEl('cfg-how-mode').value === ''; }
@@ -290,7 +289,7 @@ function lobbyRulesNow() {
     menuRulesRead();
     const has = how => !EXPERIMENTAL_ON ? [] : VOTE_ITEMS.filter(v => { const it = VOTES.items[v.id]; return it && it.how === how && (VOTES.items.mode || ((!v.mode || v.mode === gameMode) && (!v.not || v.not !== gameMode))); }).map(v => v.id);
     return { mode: gameMode, wins: MODE_SETUP.wins, votes: has('vote'), random: has('random'), ais: lobbyAis.slice(), aiSetup: aiSetupValid(lobbyAiSetup, lobbyAis),
-        ...(lobbyLocals.length ? { locals: lobbyLocals.map(l => ({ t: l.t, name: localLobbyName(l.t) })), turn: menuTurnLen() } : {}) };
+        ...(lobbyLocals.length ? { locals: lobbyLocals.map(l => ({ t: l.t, name: localLobbyName(l.t) })) } : {}), ...(EXPERIMENTAL_ON && _menuEl('cfg-turns').checked ? { turns: [_menuPick('cfg-turn-length'), _menuPick('cfg-turn-act')] } : {}) };
 }
 function lobbyRulesTake(rules) { lobbyRules = rules && typeof rules === 'object' ? rules : null; if (lobbyRules) { _aisOwn = _aisOwn || { ais: lobbyAis, setup: lobbyAiSetup }; lobbyAis = aiTeamsValid(lobbyRules.ais); lobbyAiSetup = aiSetupValid(lobbyRules.aiSetup, lobbyAis); } }
 function lobbyRulesRender() {
@@ -305,7 +304,8 @@ function lobbyRulesRender() {
         if (list(R.random).length) html += `<span>Random: <b>${names(R.random)}</b></span>`;
     }
     // (Somebody shares the host's screen: turns, but in the arena.)
-    if (M && Array.isArray(R.locals) && R.locals.length && R.mode !== 'arena' && turnLenValid(R.turn)) html += `<span>Turns: <b>${turnLenLabel(R.turn)}</b></span>`;
+    const T = M && R.mode !== 'arena' && Array.isArray(R.turns) ? turnsValid({ len: R.turns[0], act: R.turns[1] }) : null;
+    if (T) html += `<span>Turns: <b>${T.len ? _modeClock(T.len) : '∞'} ❚❚ ${_modeClock(T.act)} ▶</b></span>`;
     if (box.dataset.html !== html) { box.dataset.html = html; box.innerHTML = html; }
     box.hidden = !html;
     lobbyAiRender();

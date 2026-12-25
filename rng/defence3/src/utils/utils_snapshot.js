@@ -223,7 +223,7 @@ const SNAP_FORMAT = 9;
 // 76: more behaviours of the AIs (ai.js AI_STYLES, _aiAdapt). 77: their turrets, an option.
 // 78: Kill King: one without its king is out (aiKings). 79: none of their orders dropped (_aiGive).
 // 80: turns (match_turns.js: turnState), the endTurn order.
-const SIM_RULES_REVISION = 82;
+const SIM_RULES_REVISION = 83;
 // (A unit's role memory fields, unit.js UNIT_ROLE_FIELDS: prototype accessors, unset by undefined.)
 let _SNAP_ROLE_FIELDS = null;
 const SNAP_TILDE = 126;

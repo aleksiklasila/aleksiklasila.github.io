@@ -2163,7 +2163,6 @@ body.seats-arena #game-area canvas { pointer-events: none; }
 .turn-team { width: 9px; height: 9px; border-radius: 50%; background: var(--c); opacity: .45; }
 .turn-team.is-on { opacity: 1; box-shadow: 0 0 0 2px #0c1015, 0 0 0 3px var(--c); }
 .turn-clock { min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
-.turn-moves { color: var(--c); letter-spacing: 1px; }
 .turn-clock.is-late { color: #ff8a7a; font-weight: bold; }
 #turn-hud button { font: inherit; padding: 3px 10px; cursor: pointer; }
 .turn-card { margin-top: 18vh; display: grid; gap: 10px; justify-items: center; padding: 22px 40px; background: rgba(12, 16, 21, .95); border: 1px solid #35475a; border-top: 4px solid var(--c); border-radius: 8px; pointer-events: auto; }
@@ -2171,10 +2170,6 @@ body.seats-arena #game-area canvas { pointer-events: none; }
 #turn-hud .turn-card button { font-size: 16px; padding: 7px 26px; }
 body.seats-arena #hud :is(.count-control, #btn-default-build, #btn-default-auto-upgrade, #btn-locks) { display: none !important; }
 #turn-hud button { background: #1f4a74; border: 1px solid #69b0f0; border-radius: 4px; color: #fff; }
-#turn-hud .seat-pick { background: none; border-color: transparent; color: var(--c); }
-#turn-hud .seat-pick.is-on { border-color: var(--c); background: #1b2530; }
-.turn-spend { color: #ffd75e; font-variant-numeric: tabular-nums; }
-#turn-hud .is-due { background: #2f8f57; border-color: #8ff0b4; }
 #turn-hud button:hover { filter: brightness(1.2); }
 /* The shop for several at once: a column each. */
 #shop-popup.is-many { width: min(1240px, calc(100vw - 16px)); }

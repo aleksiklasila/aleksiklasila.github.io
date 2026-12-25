@@ -205,7 +205,7 @@ function modeStateRestore(raw) {
 // fetched. With one, they are fetched and run by the simulation as the match starts or is restored, and by its helpers.
 let simAi = null;
 perMatch(() => { simAi = null; });
-const AI_FILES = ['ai_wasm.js?v=20261223-tur1', 'ai_kernels.js?v=20261224-c', 'ai.js?v=20261225-local8'];
+const AI_FILES = ['ai_wasm.js?v=20261223-tur1', 'ai_kernels.js?v=20261224-c', 'ai.js?v=20261225-local9'];
 // (In a lobby with an AI: the browser has them by the match's start.)
 let _aiFilesAsked = false;
 function aiFilesWarm() {

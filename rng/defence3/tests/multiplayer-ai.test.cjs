@@ -1,7 +1,7 @@
 // The computer's teams (src/ai, experimental) in real lockstep matches: every peer has the same state at every tick, with
 // no AI traffic of any kind; one that comes back, a host that leaves, a host alone with AIs, the arena; and a match
 // without them, which loads nothing of them.
-//   node tests/multiplayer-ai.test.cjs [off|play|many|settings|watch|reload|waiting|early|king|moved|rematch|alone|arena|local|plan|budget|keyboard|crowd|worker]
+//   node tests/multiplayer-ai.test.cjs [off|play|many|settings|watch|reload|waiting|early|king|moved|rematch|alone|arena|local|together|keyboard|crowd|worker]
 const assert = require('node:assert/strict');
 const H = require('./net-harness.cjs');
 
@@ -183,23 +183,28 @@ const TESTS = {
         assert.ok(await world.runUntil(() => all.every(p => p.eval('gameOver')), 200000, 200), 'it goes for two who stand still, until one army is left');
         return clean(world, all, 'arena');
     },
-    // Two at the host's device, one elsewhere, an AI: turns for all, the same everywhere; orders out of turn count for
-    // nobody. One of the host's is out, then the host leaves: whoever sat there goes with it.
+    // Two at the host's device, two elsewhere, an AI: the world stops, those at the device decide one after the other, the
+    // others meanwhile, then it goes on for all; the same everywhere. Orders at another time count for nobody. One
+    // resigns: the other plays on; the host gone: its players too.
     async local() {
-        const { world, host, guests, all } = await match({ start: { guests: 2, teams: [0, 1, 4] }, ais: [2], controls: { 'cfg-turn-length': '15', 'cfg-turn-mode': 'live' }, setup: "lobbyLocals = [{ t: 3, name: 'Ann' }];" });
+        const { world, host, guests, all } = await match({ start: { guests: 2, teams: [0, 1, 4] }, ais: [2], controls: { 'cfg-turn-length': 'custom', 'cfg-turn-length-custom': '8', 'cfg-turn-act': '5', 'cfg-turn-wait': '1' }, setup: "lobbyLocals = [{ t: 3, name: 'Ann' }];" });
         const at = p => get(p, '[LOCAL_TEAMS, TURNS, matchFullVisibility, activeTeamIds]');
-        for (const p of all) assert.deepEqual(at(p), [[3], { mode: 'live', moves: 0, spend: 1000, grow: 25, act: 15, len: '15', gap: 3 }, true, [0, 1, 2, 3, 4]]);
+        for (const p of all) assert.deepEqual(at(p), [[3], { len: 8, act: 5, gap: 1, seats: [0, 3] }, true, [0, 1, 2, 3, 4]]);
         assert.deepEqual([host.eval('seatTeams.join()'), guests[0].eval('seatTeams.join()'), guests[0].eval('watchTeamName(3)')], ['0,3', '', 'Ann']);
-        const seen = new Set();
-        // (Of every order taken from anybody: whose turn it was.)
-        (host.evalSim || host.eval)("{ const f = turnAllows, by = []; turnAllows = (t, a) => { const on = f(t, a); if (on && a === 'move') by.push([t, turnState.t]); return on; }; turnAllows.by = by; }");
+        // (Of every order taken from anybody: whose go it was.)
+        (host.evalSim || host.eval)("{ const f = turnAllows, by = []; turnAllows = (t, a) => { const on = f(t, a); if (on && a === 'move') by.push([t, turnState.t, turnState.hold]); return on; }; turnAllows.by = by; }");
+        const seen = []; let stood = 0, ran = 0;
         for (let i = 0; i < 260; i++) {
-            await world.run(500); seen.add(host.eval('turnState.t'));
-            for (const p of all) p.eval("for (const t of localSeatsOn() ? seatTeams : [localPlayerId]) { const L = units.filter(u => u.owner === t && !u.dead).slice(0, 4).map(u => u.id); if (L.length) seatAct(t, { action: 'move', unitIds: L, targetX: 400 + currentTick % 300, targetY: 500 }); }");
-            if (i % 40 === 20) for (const p of all) if (p.eval('ownTeamId() === turnState.t')) p.eval("queueAction({ action: 'endTurn' })");
+            const a = get(host, '[turnState.hold, turnState.n, gameTime]'); await world.run(400);
+            const b = get(host, '[turnState.hold, turnState.n, gameTime, turnState.t]');
+            if (a[1] === b[1] && a[0] && a[2] >= 20) { assert.equal(b[2], a[2], 'stands still'); stood++; }
+            if (a[1] === b[1] && !a[0]) { assert.ok(b[2] > a[2]); ran++; }
+            const now = b[0] ? b[3] : 'go'; if (seen[seen.length - 1] !== now) seen.push(now);
+            for (const p of all) p.eval("for (const t of localSeatsOn() ? seatTeams : [localPlayerId]) { const L = units.filter(u => u.owner === t && !u.dead).map(u => u.id); if (L.length) { seatAct(t, { action: 'move', unitIds: L, targetX: 400 + currentTick % 300, targetY: 500 }); seatAct(t, { action: 'hold', unitIds: L.slice(0, 1) }); } }");
         }
-        assert.deepEqual([...seen].sort(), [0, 1, 2, 3, 4]);
-        const by = get(host, 'turnAllows.by'); assert.ok(by.some(b => b[0] === 3) && by.every(b => b[0] === b[1]), 'orders in turn: ' + by.length);
+        assert.ok(stood > 20 && ran > 20, `stood ${stood}, ran ${ran}`);
+        assert.match(seen.join(), /^(0,3,go,3,0,go,|3,0,go,0,3,go,)/, 'both a round, another first every time');
+        const by = get(host, 'turnAllows.by'); assert.ok([0, 1, 3, 4].every(t => by.some(b => b[0] === t)) && by.every(b => b[2] && (b[0] === b[1] || b[0] === 1 || b[0] === 4)), 'orders while it stands: ' + by.length);
         const first = clean(world, all, 'local');
         host.eval('localPlayerId = 0; resignLocalPlayer()'); await world.run(4000);
         assert.deepEqual([host.eval('localDefeated'), host.eval('gameOver'), host.eval('localSeatsAlive().join()')], [false, false, '3'], 'the other plays on');
@@ -211,62 +216,29 @@ const TESTS = {
         const t = guests[0].eval('turnState.n'); await world.run(40000); assert.ok(guests[0].eval('turnState.n') > t);
         return first + ', ' + clean(world, guests, 'local');
     },
-    // Plans first: the world stands still while each gives its few orders, then all act; one who comes back meanwhile has
-    // the same world, and nobody is hurt before everybody had a turn.
-    async plan() {
-        const { world, host, guests, hostId, all } = await match({ start: { guests: 2, teams: [0, 1, 4] }, ais: [2], controls: { 'cfg-turn-mode': 'plan', 'cfg-turn-spend': '500', 'cfg-turn-length': '30', 'cfg-turn-moves': '5', 'cfg-turn-act': '10', 'cfg-turn-wait': '1' }, setup: "lobbyLocals = [{ t: 3, name: 'Ann' }];" });
-        assert.deepEqual(get(host, 'TURNS'), { mode: 'plan', moves: 5, spend: 500, grow: 25, act: 10, len: '30', gap: 1 });
-        const seen = [], order = p => p.eval("for (const t of localSeatsOn() ? seatTeams : [localPlayerId]) { const L = units.filter(u => u.owner === t && !u.dead).map(u => u.id); if (L.length) { seatAct(t, { action: 'move', unitIds: L, targetX: 400 + currentTick % 300, targetY: 500 }); seatAct(t, { action: 'hold', unitIds: L.slice(0, 1) }); } if (turnState.t === t && turnState.left === 0) seatAct(t, { action: 'endTurn' }); }");
-        let stood = 0, ran = 0;
-        for (let i = 0; i < 200; i++) {
-            const a = get(host, '[turnState.t, turnState.n, gameTime, turnState.left]'); await world.run(400);
-            const b = get(host, '[turnState.t, turnState.n, gameTime, turnState.left]');
-            if (a[0] >= 0 && a[1] === b[1] && a[2] >= 20) { assert.equal(b[2], a[2], 'stands still'); stood++; }
-            if (a[0] < 0 && b[0] < 0) { assert.ok(b[2] > a[2]); ran++; }
-            if (seen[seen.length - 1] !== b[0]) seen.push(b[0]);
-            for (const p of all) order(p);
+    // Turns without anybody else at a device: all decide at the same time, and it goes on once all have ended theirs. One
+    // who comes back while the world stands still has the same world.
+    async together() {
+        const { world, host, guests, hostId, all } = await match({ start: { guests: 2, teams: [0, 1, 4] }, ais: [2], controls: { 'cfg-turns': true, 'cfg-turn-length': '0', 'cfg-turn-act': '10' } });
+        for (const p of all) assert.deepEqual(get(p, '[TURNS, LOCAL_TEAMS]'), [{ len: 0, act: 10, gap: 3, seats: [] }, []]);
+        const holds = () => host.eval('turnState.hold && gameTime >= TICK_RATE'), done = p => p.eval("queueAction({ action: 'endTurn' })"), order = p => p.eval("for (const t of localSeatsOn() ? seatTeams : [localPlayerId]) { const L = units.filter(u => u.owner === t && !u.dead).map(u => u.id); if (L.length) { seatAct(t, { action: 'move', unitIds: L, targetX: 400 + currentTick % 300, targetY: 500 }); seatAct(t, { action: 'hold', unitIds: L.slice(0, 1) }); } }");
+        const still = async () => { const t = host.eval('gameTime'); for (const p of all) order(p); await world.run(3000); assert.equal(host.eval('gameTime'), t); };
+        for (let r = 0; r < 3; r++) {
+            assert.ok(await world.runUntil(holds, 30000, 50)); await still();
+            const t = host.eval('gameTime'); done(host); done(guests[0]); await still(); done(guests[1]);
+            assert.ok(await world.runUntil(() => host.eval('!turnState.hold'), 5000, 50), 'all have ended'); assert.ok(await world.runUntil(() => host.eval('turnState.hold'), 30000, 50));
+            const went = host.eval('gameTime') - t; assert.ok(Math.abs(went - 200) <= 2, 'ten seconds: ' + went);
         }
-        assert.ok(stood > 10 && ran > 10, `stood ${stood}, ran ${ran}`);
-        const rounds = seen.join().split(',-1').map(r => r.split(',').filter(Boolean)).slice(0, -1);
-        assert.ok(rounds.length > 2 && rounds.every(r => r.slice().sort().join() === '0,1,3,4'), 'everybody once a round, no AI: ' + seen);
-        assert.ok(new Set(rounds.map(r => r[0])).size > 1, 'another first: ' + seen);
-        // (The AI has a turn's energy too, and spends it; the others' adds up: 500 and a quarter more each round.)
-        const P = get(host, 'turnState.purse'), r = get(host, 'turnState.r'), given = Array.from({ length: r + 1 }, (_, i) => 500 + 125 * i).reduce((a, b) => a + b);
-        assert.deepEqual([P[0], P[1], P[3], P[4]], [given, given, given, given]); assert.ok(P[2] >= 0 && P[2] < given, 'the AI spends: ' + P[2]);
-        const first = clean(world, all, 'plan');
-        // (One comes back while the world stands still, orders just given.)
-        assert.ok(await world.runUntil(() => host.eval('turnState.t === 3 && turnState.c > turnState.from'), 90000, 100));
-        host.eval("{ const L = units.filter(u => u.owner === 3 && !u.dead).map(u => u.id); seatAct(3, { action: 'move', unitIds: L, targetX: 700, targetY: 700 }); }"); await world.run(400);
+        const first = clean(world, all, 'together');
+        for (const p of all) order(p); await world.run(400);
         const storage = guests[0].storage; world.kill(guests[0]);
         const fresh = world.spawn('again', { storage, url: `http://localhost/rng/defence3/index.html?game=${hostId}` });
         fresh.eval('loadOrCreateLocalIdentity()'); fresh.eval(`joinGame(${JSON.stringify(hostId)})`);
         assert.ok(await world.runUntil(() => fresh.eval('gameStarted') && !fresh.eval('lockstepResyncPauseActive') && fresh.eval('currentTick') > 0 && !host.eval('lockstepResyncPauseActive || resyncHostJoining.size'), 120000, 100), 'back');
-        const from = fresh.eval('currentTick'); await world.run(60000);
-        return first + ', ' + clean(world, [host, guests[1], fresh], 'plan again', from);
-    },
-    // Turns without anybody else at a device: three machines, and what each may spend.
-    async budget() {
-        const { world, host, guests, all } = await match({ start: { guests: 2, teams: [0, 1, 2] }, controls: { 'cfg-turn-mode': 'plan', 'cfg-turn-spend': 'custom', 'cfg-turn-spend-custom': '100', 'cfg-turn-act': '5', 'cfg-turn-wait': '0' } });
-        for (const p of all) assert.deepEqual(get(p, '[TURNS.spend, LOCAL_TEAMS, turnState !== null]'), [100, [], true]);
-        const by = [host, ...guests], t = () => host.eval('turnState.t'), end = async () => { const n = host.eval('turnState.n'), q = by[t()]; assert.ok(await world.runUntil(() => q.eval(`turnState.n === ${n} && turnAllows(localPlayerId, 'endTurn')`), 5000, 50), 'its turn there'); q.eval("queueAction({ action: 'endTurn' })"); assert.ok(await world.runUntil(() => host.eval('turnState.n') > n, 20000, 50)); };
-        assert.ok(await world.runUntil(() => t() >= 0 && host.eval('gameTime >= TICK_RATE'), 20000, 50));
-        const put = async (p, key, n) => { const r = JSON.parse(p.eval(`JSON.stringify((() => { const k = units.find(u => u.owner === localPlayerId), kx = Math.floor(k.x / TILE), ky = Math.floor(k.y / TILE), L = []; for (let r = 1; r < 9; r++) for (let y = ky - r; y <= ky + r; y++) for (let x = kx - r; x <= kx + r; x++) if (Math.max(Math.abs(x - kx), Math.abs(y - ky)) === r && L.length < ${n} && canBuildAt(x, y, localPlayerId, '${key}') && !getTileEntityRef(x, y)) L.push([x, y]); return L; })())`)); for (const [x, y] of r) p.eval(`queueAction({ action: 'place', gx: ${x}, gy: ${y}, itemType: '${key}', autoUpgradeEnabled: true, buildEnabled: true })`); await world.run(600); return r.length; };
-        const p = by[t()], id = t(), has = () => host.eval(`playerStructureCount(${id})`), was = has();
-        assert.equal(await put(p, 'house', 5), 5);
-        assert.equal(has() - was, 3, 'houses of 30 for 100'); assert.equal(host.eval(`turnPurse(${id})`), 10);
-        // Queues: as many as the rest pays, given back when taken off.
-        const spawner = JSON.parse(p.eval("(() => { for (let y = 0; y < GRID_H; y++) for (let x = 0; x < GRID_W; x++) { const s = getSpawnerAtTile(x, y); if (s && s.owner === localPlayerId && !s.underConstruction && s.type === 'builder_spawner') return JSON.stringify([x, y]); } })()"));
-        p.eval(`queueAction({ action: 'queueWorker', gx: ${spawner[0]}, gy: ${spawner[1]}, count: 5 })`); await world.run(600);
-        assert.equal(host.eval(`turnPurse(${id})`), 10, 'a worker of 25 is too dear now');
-        while (t() >= 0) await end();
-        assert.ok(await world.runUntil(() => t() >= 0, 20000, 50)); while (t() !== id) await end();
-        assert.equal(host.eval(`turnPurse(${id})`), 135, 'what was left, and a quarter more');
-        const q = () => host.eval(`spawnQueueCount(getSpawnerAtTile(${spawner[0]}, ${spawner[1]}))`), q0 = q();
-        p.eval(`queueAction({ action: 'queueWorker', gx: ${spawner[0]}, gy: ${spawner[1]}, count: 9 })`); await world.run(600);
-        assert.equal(q() - q0, 5); assert.equal(host.eval(`turnPurse(${id})`), 10);
-        p.eval(`queueAction({ action: 'dequeueWorker', gx: ${spawner[0]}, gy: ${spawner[1]}, count: 2 })`); await world.run(600);
-        assert.equal(host.eval(`turnPurse(${id})`), 60);
-        return clean(world, all, 'budget');
+        assert.ok(holds()); const from = fresh.eval('currentTick'); await world.run(9000);
+        for (const p of [host, guests[1], fresh]) done(p);
+        await world.run(30000); assert.ok(host.eval('turnState.r') >= 4);
+        return first + ', ' + clean(world, [host, guests[1], fresh], 'together again', from);
     },
     // The arena with two at the host's keyboard: no turns, both armies are the host's to order.
     async keyboard() {

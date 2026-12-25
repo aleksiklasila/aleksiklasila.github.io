@@ -2138,7 +2138,6 @@ function initInput() {
         if (!canPlace) {
             return false;
         }
-        if (turnPurse(localPlayerId) < Infinity && turnPlacePrice(localPlayerId, selectedBuildItem, gx, gy, purchaseCount) > turnPurse(localPlayerId)) { turnRefused(); return false; }
         const tick = queueAction({ action: 'place', gx, gy, itemType: selectedBuildItem, autoUpgradeEnabled: defaultAutoUpgradeEnabled, buildEnabled: defaultAutoBuildEnabled, count: purchaseCount });
         // (Shown at once on the tile: the order takes a few ticks to come back
         // as a building; until the simulation has run its tick.)
@@ -4400,8 +4399,7 @@ function _dispatchRawAction(raw, playerId, moveIds) {
     // (Turns, match_turns.js: another team's orders wait for theirs.)
     if (turnState !== null) {
         if (!turnAllows(playerId, a.action)) return;
-        if (a.action === 'endTurn') { turnNext(); return; }
-        turnCount(playerId, a.action);
+        if (a.action === 'endTurn') { turnEnd(playerId); return; }
     } else if (a.action === 'endTurn') return;
     // One bad action must not take the rest of the tick's actions with
     // it (it throws the same way on every peer).
@@ -5272,7 +5270,6 @@ function _spawnOneKernel(a, playerId) {
     const worker = a.action === 'queueWorker' || a.action === 'dequeueWorker', d = Math.max(1, Math.floor(a.count || 1)) * (a.action.startsWith('de') ? -1 : 1);
     const T = _towerTargetTiles(1), C = _spawnCountsBuf(1);
     T[0] = a.gy * GRID_W + a.gx; C[0] = Math.max(-100, Math.min(100, d));
-    turnQueues(T, C, 1, playerId, worker, false);
     if (spawnCountsKernel(T, C, 1, playerId, worker) > 0 && typeof workSiteDirty === 'function') workSiteDirty(a.gx, a.gy);
     return true;
 }
@@ -5819,8 +5816,8 @@ function processAction(a, playerId) {
             let count = MANUAL_STACKING_ENABLED ? Math.max(1, Math.floor(a.count || 1)) : 1;
             const opts = { autoUpgradeEnabled: a.autoUpgradeEnabled, buildEnabled: a.buildEnabled, stacks: count };
             // (An area's multiplier goes to 5 at most: one try a level.)
-            if (a.itemType === 'area_upgrader') for (let i = 0; i < Math.min(count, 5); i++) turnPlace(a.gx, a.gy, a.itemType, playerId, opts);
-            else turnPlace(a.gx, a.gy, a.itemType, playerId, opts);
+            if (a.itemType === 'area_upgrader') for (let i = 0; i < Math.min(count, 5); i++) placeBuilding(a.gx, a.gy, a.itemType, playerId, opts);
+            else placeBuilding(a.gx, a.gy, a.itemType, playerId, opts);
         } else if (a.action === 'move' || a.action === 'attackMove') {
             if (!Number.isFinite(a.targetX) || !Number.isFinite(a.targetY)) return;
             _queueGroupMoveOrder(a, playerId, a.action === 'move' ? CMD_MOVING : CMD_ATTACK_MOVING);
@@ -5953,7 +5950,6 @@ function processAction(a, playerId) {
                 for (let i = 0; i < n; i++) { const d = _actionInt(counts[i]); C[i] = a.set ? (d === null ? -1 : Math.max(0, Math.min(cap, d))) : d === null ? 0 : Math.max(-100, Math.min(100, d)); }
                 // (A set's unreadable count: its building skipped.)
                 if (a.set) for (let i = 0; i < n; i++) if (C[i] < 0) T[i] = -1;
-                turnQueues(T, C, n, playerId, !!a.worker, !!a.set);
                 const m = spawnCountsKernel(T, C, n, playerId, !!a.worker, !!a.set), out = _spp.cout;
                 const site = typeof workSiteDirty === 'function', dirty = typeof simPresentTileDirty === 'function';
                 for (let i = 0; i < m; i++) { const t = out[i], gx = t % GRID_W, gy = (t - gx) / GRID_W; if (site) workSiteDirty(gx, gy); if (dirty) simPresentTileDirty(gx, gy); }
