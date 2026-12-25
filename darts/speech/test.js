@@ -169,6 +169,8 @@ console.log('Questions', W.length - bad.length, '/', W.length);
 const H = [['Uusin tarttelu.', 'again'], ['Odetaan levanssi.', 'again'], ['Miko on tilanne?', 'score'], ['Paljonko mulla on viele?', 'left'], ['Tripla kakskyt.', null], ['Kaheksantoista.', null], ['Tänään on kiva ilma.', null]];
 const ctx = (...parts) => ({ sums: true, x01: true, double: true, score: 501, typed: false, parts, thrown: parts.length, fix: true, auto: true }), d = (val, mult = 1) => ({ val, mult });
 const M = [['Ei ollut 9, vaan kolme.', ctx(d(7), d(19)), { 2: d(3) }], ['Viimeinen oli tupla seiska, hei seiska.', ctx(d(7, 2), d(20, 2), d(7)), { 3: d(7, 2) }], ['Toinen oli yksi kahdeksantoista.', ctx(d(12), d(18)), { 2: d(1) }], ['Toinen oli 1,18.', ctx(d(12), d(18)), { 2: d(1) }], ['Ei vaan bitone.', ctx(d(12)), { 1: d(5) }], ['Saanko yhden oluen?', ctx(d(12)), null]];
+const G = (t, w, c) => [t, { sums: false, x01: false, thrown: 0, typed: false, parts: null, target: 7, clock: true, live: 7, ...c }, w];
+M.push(G('Eka ohi muut osui.', [d(0), d(7), d(8)]), G('Seiska tohi kasi.', [d(7), d(0), d(8)]), G('Osui, oi, oi.', [d(7), d(0), d(0)]), G('Mikä osui sinuun?', null), G('Oi, hyvä heitto!', null), G('Nevonen, kuti, simppu.', [d(4), d(0), d(4)], { target: 4, clock: false, live: 4 }));
 const bad2 = [...H.filter(([t, w]) => I.wished([{ text: t, p: 1 }]) !== w), ...M.filter(([t, c, w]) => { const b = I.understand([{ text: t, p: 1 }], c)[0], got = b && b.p >= 0.6 && b.heard >= 0.4 && !I.chatter(t, c) ? b.action.darts : null; return JSON.stringify(got) !== JSON.stringify(w); })];
 bad2.forEach(([t]) => console.log('BAD heard', t));
 console.log('Heard a little wrong', H.length + M.length - bad2.length, '/', H.length + M.length);

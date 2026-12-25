@@ -190,6 +190,24 @@ const SpeechIntent = (() => {
         [/\bboth\b|\bmolemmat\b/g, 'two'], [/\b(first|last|other|ekat|viimeiset|muut|toiset) (two|2|kaksi|kaks)\b/g, ' pair ']
     ].map(([re, to]) => [new RegExp(re.source.replace(/\\b/g, EDGE), re.flags), to]);
 
+    // Where only a few words are to be expected, what sounds much like one of them is that one: "seiska tohi kasi", "nevonen, kuti, simppu".
+    // Something must have been heard right all the same, and it has to be about darts only.
+    function slips(s, ctx) {
+        const word = /(?<![a-zåäö])(osu\S*|hu?ti\S*|ohi|seiska|kasi|ysi|[a-zäö]+(nen|toist|toista|kyt)|tupla+|tripla+|sinkku\S*|bulli|\d+)(?![a-zåäö])/;
+        if(s.trim().split(/\s+/).length > 7 || !word.test(s)) return s;
+        const to = (re, w) => { s = s.replace(new RegExp(`(?<![a-zåäö])(?:${re})(?![a-zåäö])`, 'g'), w); };
+        to('[ktlfpg]u+t[iy][ntas]?a?|hu+[dtpb][iy]|kupi|hoti|kutis|pude|pute|mutit?', 'huti');
+        to('si[nmk]+[kgp]+[uo]+|zinku|sing[uo]+|sinku', 'sinkku');
+        to('[tp]ulli', 'bulli');
+        if(!ctx.target) return s;
+        to('n?[nl]e[vw]?onen|le[vl]onen|neulonen', 'nelonen');
+        to('[ktph]o+h+i', 'ohi');
+        if(/osu|hu?ti|ohi|seiska|kasi|ysi|nen|toist|kyt|sinkku|tupla|tripla/.test(s)) to('oi|oh|hoi', 'ohi'); // not the English "oh, seven"
+        to('eikä(?= (ohi|osui|huti))|ega', 'eka'); to('toga(?= )', 'toka'); to('mikä(?= (osui|ohi|huti)[ .!?]*$)|viga|viika|liika|liga', 'vika');
+        to('oosui|usui', 'osui');
+        return s;
+    }
+
     function tokens(text, ctx = {}) {
         let s = ` ${text.toLowerCase().normalize('NFC').replace(/[’`]/g, "'").replace(/ü/g, 'y').replace(/[õ]/g, 'ö')} `;
         s = s.replace(/(\d)(k|km\w*|kym\w*|ky\w*)(?=[\s.,!?]|$)/g, (m, d) => `${d}0many `) // "2k", "22 km": spoken tens
@@ -197,6 +215,7 @@ const SpeechIntent = (() => {
             .replace(/2-?(?=(vito|kolmo|nelo|kuto|ykkö|kakko|seisk|ysi|kasi))/g, '20 ')
             .replace(/(\d)(k)yks\w*/g, '$10 yksi')
             .replace(/\b1st\b/g, 'first').replace(/\b2nd\b/g, 'second').replace(/\b3rd\b/g, 'third').replace(/(\d)th\b/g, '$1');
+        if(ctx.sums === false && !ctx.x01) s = slips(s, ctx);
         if(ctx.target) s = s.replace(/\b(one|yks|yksi|1) (hit|osu\w*)/g, ' hit ');
         PHRASES.forEach(([re, to]) => { s = s.replace(re, to); });
         s = s.replace(/(\d)'?s\b/g, '$1many ').replace(/(tripp?la|tu[ptk]{1,2}la|topla|triple|double|treble)(?=[a-zäö0-9]{2,})/g, '$1 ').replace(/\b([td])(\d{1,2})\b/g, (m, r, n) => `${r === 't' ? 'triple' : 'double'} ${n}`)
@@ -287,7 +306,7 @@ const SpeechIntent = (() => {
         // "eka kakskyt, muut ohi", "the rest in the one"
         for(let i = 0; i < list.length; i++) {
             if(list[i].k !== 'leftover') continue;
-            const x = list[i + 1], y = list[i + 2], size = ring(x) && field(y) ? 2 : x && (x.k === 'miss' || (field(x) && !(x.n > 20))) ? 1 : 0;
+            const x = list[i + 1], y = list[i + 2], size = ring(x) && field(y) ? 2 : x && (x.k === 'miss' || (ctx.target && (x.k === 'hit' || x.k === 'single' || ring(x))) || (field(x) && !(x.n > 20))) ? 1 : 0;
             const told = (ctx.thrown || 0) + list.filter((t, j) => (j < i || j > i + size) && (field(t) || t.k === 'miss' || (ctx.target && (t.k === 'hit' || t.k === 'single' || ring(t)) && !field(list[j + 1]) && !field(list[j - 1])))).length;
             list.splice(i, 1 + size, ...(size && told ? same(told === 1 ? 2 : 1, ...list.slice(i + 1, i + 1 + size)) : list.slice(i + 1, i + 1 + size)));
         }
@@ -300,6 +319,8 @@ const SpeechIntent = (() => {
         // Hits and rings without a number belong to the number everybody throws at.
         const out = [], scored = list.filter(t => field(t) || ring(t) || ['miss', 'hit', 'single', 'shanghai', 'zero'].includes(t.k));
         const mark = (t) => ({ k: 'mark', mult: t.k === 'triple' ? 3 : t.k === 'double' ? 2 : 1, w: t.w });
+        // More than three darts: the pause between a ring and its number was none, "ohi ja tupla, nelonen ja ohi".
+        if(scored.length > 3 && scored.filter((t, i) => !(ring(t) && field(scored[i + 1]) && t.pause)).length <= 3) list.forEach((t, i) => { if(ring(t) && field(list[i + 1])) t.pause = false; });
         for(let i = 0; i < list.length; i++) {
             const a = list[i], b = list[i + 1], c = list[i + 2], bare = (t, u) => t && (t.k === 'hit' || t.k === 'single' || ring(t)) && (!field(u) || t.pause);
             if(a.k === 'shanghai') out.push(...[1, 2, 3].map(mult => ({ k: 'mark', mult })));
@@ -610,10 +631,11 @@ const SpeechIntent = (() => {
         if(one.val === undefined) { darts.forEach((d, i) => { if(d.val && d.val <= 20) put(i, asDart(one, d), 0.2 + 3 * last(i)); }); return out.length ? out : null; }
         const dart = asDart(one, {}), costs = darts.map(d => off(d, dart));
         darts.forEach((d, i) => put(i, dart, costs[i] + last(i)));
+        const was = / (oli|was) /.test(t); // "se oli tupla kasi": about one that is there already
         const there = darts.findIndex(d => d.val === dart.val && d.mult === dart.mult);
         if(there !== -1 && (ctx.auto || darts.length < 3)) out.push({ action: { do: 'set', darts: { [there + 1]: dart } }, cost: 0.1 }); // says what the camera saw
         // One that the camera has not seen.
-        else if(darts.length < 3) out.push({ action: { do: 'set', darts: { [darts.length + 1]: dart } }, cost: / (ei|eiku|eikun|väärin|korjaa|korjaus|olikin|vaan|no|not|wrong|actually) /.test(t) ? 1.6 : Math.min(...costs) < 0.55 ? 0.9 : Math.min(...costs) <= 0.6 ? 0.5 : 0.1 });
+        else if(darts.length < 3) out.push({ action: { do: 'set', darts: { [darts.length + 1]: dart } }, cost: / (ei|eiku|eikun|väärin|korjaa|korjaus|olikin|vaan|no|not|wrong|actually) /.test(t) ? 1.6 : Math.min(...costs) < 0.55 ? (was ? 1.3 : 0.9) : Math.min(...costs) <= 0.6 ? (was ? 0.9 : 0.5) : 0.1 });
         if(ctx.sums && one.plain && !one.mult && darts.length === 3) out.push({ action: { do: 'total', total: dart.val }, cost: 0.5 });
         return out.length ? out : null;
     }
@@ -906,6 +928,16 @@ const SpeechIntent = (() => {
         return b && isSure(b) && (b.action.do === 'total' || b.action.darts) && round(b, ctx) !== round(reading, ctx) ? b : null;
     }
 
+    // The words that fit the game just now, for the network to lean on when it is not sure what it hears.
+    const SAID = ['ohi huti', 'yks ykkönen', 'kaks kakkonen', 'kolme kolmonen', 'neljä nelonen', 'viis vitonen', 'kuus kutonen', 'seittemän seiska', 'kaheksan kasi', 'yheksän ysi', 'kymmenen kymppi', 'yksitoista ykstoist', 'kaksitoista kakstoist',
+        'kolmetoista kolmetoist', 'neljätoista neljätoist', 'viisitoista viistoist', 'kuusitoista kuustoist', 'seitsemäntoista seittemäntoist', 'kahdeksantoista kaheksantoist', 'yhdeksäntoista yheksäntoist', 'kaksikymmentä kakskyt'];
+    function likely(ctx) {
+        const rings = ['tripla', 'tupla', 'sinkku', 'ohi', 'huti'], say = (list) => [...new Set(list)].filter(n => n > 0 && n <= 20).flatMap(n => SAID[n].split(' '));
+        if(ctx.target && ctx.clock) return ['ohi', 'huti', 'hutia', 'osui', 'osuma', 'osumat', 'kaikki', 'muut', 'eka', 'toka', 'vika', ...say([ctx.target, ctx.target + 1, ctx.target + 2, ctx.live])];
+        if(ctx.target) return [...rings, 'triplaa', 'tuplaa', 'sinkkua', 'shanghai', ...say([ctx.target])];
+        return []; // tried for cricket, and next to a camera with the fields around the darts: hardly more right, and more wrong
+    }
+
     // How many darts' worth of words there are, to tell a finished round from a pause for thought.
     const count = (text, ctx) => tokens(text, ctx).list.filter(t => ['num', 'miss', 'bull', 'mark'].includes(t.k)).length;
 
@@ -925,6 +957,6 @@ const SpeechIntent = (() => {
         return list[0].k === 'first' && told < 3 && !list.some(t => t.k === 'third' || t.k === 'last');
     }
 
-    return { BUST, answer, wish, wished, chatter, understand, agree, other, read, whole, open };
+    return { BUST, answer, wish, wished, likely, chatter, understand, agree, other, read, whole, open };
 })();
 if(typeof module !== 'undefined') module.exports = SpeechIntent;

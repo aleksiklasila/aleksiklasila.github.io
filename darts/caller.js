@@ -7,12 +7,12 @@ const Caller = (() => {
         fi: {
             tag: 'fi-FI', miss: 'ohi', bull: 'bulli', outer: 'ulkobulli', ring: ['', '', 'tupla ', 'tripla '], none: 'ei pisteitä', bust: 'yli', game: 'ja peli!', undone: 'kumottu',
             fixed: 'korjattu', or: (n) => `vai ${n}?`, starts: (n) => `${n} aloittaa`, left: (n) => `${n} jäljellä`, marks: (n) => !n ? 'ei merkkejä' : n === 1 ? 'yksi merkki' : `${n} merkkiä`,
-            aim: (n) => n === 21 ? 'seuraavaksi bulli' : `seuraavaksi ${n}`, won: (n) => `${n} voitti!`, nth: ['ensimmäinen', 'toinen', 'kolmas'], on: 'ääni päällä', done: 'valmis', ready: 'kamera valmis', lost: 'taulu ei näy'
+            aim: (n) => n === 21 ? 'seuraavaksi bulli' : `seuraavaksi ${n}`, won: (n) => `${n} voitti!`, average: (n) => `keskiarvo ${n}`, record: 'oma ennätys!', nth: ['ensimmäinen', 'toinen', 'kolmas'], on: 'ääni päällä', done: 'valmis', ready: 'kamera valmis', lost: 'taulu ei näy'
         },
         en: {
             tag: 'en-GB', miss: 'miss', bull: 'bull', outer: 'outer bull', ring: ['', '', 'double ', 'triple '], none: 'no score', bust: 'bust', game: 'and the game!', undone: 'undone',
             fixed: 'corrected', or: (n) => `or ${n}?`, starts: (n) => `${n} to throw first`, left: (n) => `${n} left`, marks: (n) => !n ? 'no marks' : n === 1 ? 'one mark' : `${n} marks`,
-            aim: (n) => n === 21 ? 'next the bull' : `next ${n}`, won: (n) => `${n} wins!`, nth: ['first', 'second', 'third'], on: 'sound on', done: 'done', ready: 'camera ready', lost: 'the board is not in view'
+            aim: (n) => n === 21 ? 'next the bull' : `next ${n}`, won: (n) => `${n} wins!`, average: (n) => `average ${n}`, record: 'a personal best!', nth: ['first', 'second', 'third'], on: 'sound on', done: 'done', ready: 'camera ready', lost: 'the board is not in view'
         }
     };
     const get = (key) => { try { return localStorage.getItem(key); } catch(e) { return null; } };
@@ -51,6 +51,14 @@ const Caller = (() => {
         const sum = hasTotal() ? dartState[0].total : dartState.reduce((a, d) => a + d.val * d.mult, 0);
         const points = gameMode === 'cricket' ? w.marks(res.turnMarks) : gameMode === 'clock' ? (res.isWin ? '' : w.aim(res.nextTarget)) : `${(gameMode === 'shanghai' ? res.turnPts : sum) || w.none}`;
         return res.isWin && gameMode !== 'countup' && (gameMode !== 'shanghai' || res.isShanghai) ? `${points} ${w.game}` : points;
+    }
+
+    // The winner, how well it went, and whether it never went better.
+    function winner(p, w) {
+        if(gameMode !== 'x01' && gameMode !== 'countup') return w.won(p.name);
+        const of = (g) => computePlayerGameStats(g, p.name).threeDartAvg, avg = of({ gameMode, startScore: startScoreVal, players });
+        const before = gameHistory.filter(g => g.id !== currentGameId && g.finished && (g.gameMode || 'x01') === gameMode && (g.players || []).some(o => o.name === p.name && (gameMode !== 'x01' || o.finished))).map(of);
+        return [w.won(p.name), w.average(Math.round(avg)), before.length >= 3 && avg > Math.max(...before) ? w.record : ''].filter(Boolean).join('. ');
     }
 
     // "T20" in words.
@@ -99,8 +107,8 @@ const Caller = (() => {
         const count = (l) => l.reduce((a, b) => a + b, 0), grown = count(now.turns) - count(old.turns);
         if(grown === 1) {
             const p = players[now.turns.findIndex((n, i) => n > old.turns[i])], sum = result(p, w), told = over === `${key0(old)}:${sum}`;
-            if(gameActive && p.finished) { speak([told ? '' : sum, players.filter(o => o.finished).length === 1 ? w.won(p.name) : `${p.name}, ${w.done}`]); return; } // the others may still play on
-            speak([told ? '' : sum === '180' ? '180!' : sum, gameActive ? upNext(w) : w.won((getGameWinnerOrder({ gameMode, startScore: startScoreVal, players })[0] || p).name)]);
+            if(gameActive && p.finished) { speak([told ? '' : sum, players.filter(o => o.finished).length === 1 ? winner(p, w) : `${p.name}, ${w.done}`]); return; } // the others may still play on
+            speak([told ? '' : sum === '180' ? '180!' : sum, gameActive ? upNext(w) : winner(getGameWinnerOrder({ gameMode, startScore: startScoreVal, players })[0] || p, w)]);
         } else if(grown < 0) speak(w.undone);
         else if(grown > 1) return; // caught up with another phone
         else {
