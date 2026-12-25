@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0b2a40">
+  <title>Battleships</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚢</text></svg>">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header id="chips"></header>
+
+  <main id="lobby" hidden>
+    <button id="qr" aria-label="Share invite"><svg role="img" aria-label="QR code"><path/></svg><span id="share">🔗</span></button>
+    <div id="options"></div>
+    <button id="start" class="big" aria-label="Start">▶</button>
+  </main>
+
+  <main id="game" hidden>
+    <div id="bar">
+      <span id="icon"></span>
+      <div id="time"><i></i><b></b></div>
+      <button id="round" aria-label="End game"></button>
+    </div>
+    <div id="sea">
+      <div id="world"><div id="zones"></div><div id="fleets"></div><div id="fx"></div></div>
+      <div id="zoom" hidden><div id="cells"></div></div>
+      <div id="tools"><button id="back" aria-label="Back" hidden>✕</button><span id="powers"></span></div>
+      <div id="place" hidden><div id="yard"></div><div id="placing"><button id="mix" aria-label="Shuffle">🎲</button><button id="ready" class="big" aria-label="Ready">✓</button></div></div>
+      <div id="news" hidden></div>
+    </div>
+  </main>
+
+  <main id="end" hidden>
+    <div id="ranks"></div>
+    <div id="again"><button id="setup" aria-label="Lobby">⚙️</button><button id="replay" class="big" aria-label="Play again">▶</button></div>
+  </main>
+
+  <div id="pad" hidden>
+    <canvas id="paper"></canvas>
+    <div id="hues"></div>
+    <div>
+      <button data-pen="1" aria-label="Black"><i></i></button><button data-pen="2" aria-label="White"><i></i></button><button data-pen="0" aria-label="Rubber"><i></i></button>
+      <button id="wipe" aria-label="Clear">🗑️</button>
+    </div>
+    <button id="drawn" class="big" aria-label="Done">✓</button>
+  </div>
+
+  <div id="net" hidden><span></span><button hidden></button></div>
+  <script src="peerjs.min.js"></script>
+  <script type="module" src="main.js"></script>
+</body>
+</html>
