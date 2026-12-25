@@ -148,7 +148,11 @@ const SpeechIntent = (() => {
         [/\beikä (?=(meni|oli|tuli|osui)\b)/g, 'eka '], [/\bto[cg]a\b/g, 'toka'], [/\bnollaan\b/g, 'nolla'], [/\b[kh]?u+tisi(?=[ .,]+(tu|tr|\d))/g, 'huti sit'], [/\btulko ?(?=[pb]ul)/g, 'sit ulko'],
         [new RegExp(`(${U}) [td]o+ssi\\b`, 'g'), '$1toista sit'], [new RegExp(`(${U}) (toistia\\b|toinen\\W*$)`, 'g'), '$1toista '], [/\b[nm]aa?pa ?k?[yi][mp]+i?(si)?(?=[\s.,\d])/g, 'napakymppi'],
         [/\btekin olla\b/g, 'teki nolla'], [/\b(teki|tuli|sain) (saa|sala)\W*$/g, '$1 sata'], [/kymmentäksi\b/g, 'kymmentäyksi'], [/\bkas ?(?=piste)/g, 'kaks '], [/\bseis(ta|ka)sit\b/g, 'seiska sit'], [/\b[yi]l+a (?=\d)/g, 'tripla '],
-        [/toistaa\b/g, 'toista'],
+        // What is left of the last digit after a ten or a hundred: "90-luus", "40 beats", "kuuskyt neli"
+        ...[['yksi', '[eiyü]+ksi?|etsi|iits[ie]'], ['kaksi', 's?[ao]ks[iy]?|saksi|kasvat|kakst?'], ['kolme', 'kolm(ea|et|en|ee)'], ['neljä', 'ne[lr]+(i|iä|ä|je|vi)'], ['viisi', 'v[iy]+[ei]?s[ei]?|vies|b(ea|i|ii|ee)ts|[pb]iis'],
+            ['kuusi', '[lt]uu?v?us|kuu(ks|lis|z)i?|k[ou]+lis|virtuus'], ['seitsemän', 'se[hi]*[ts]+[eä]n[äe]?'], ['kahdeksan', '(ka)?h?e?hek?[sx]+an|hexan|kahde(tta|sta|ks|sa)'], ['yhdeksän', '(y?h?e)?(ek|h?d?e?ks?|x)[sx]?än|ehd(ek)?s?än']]
+            .map(([digit, like]) => [new RegExp(`(^|[^\\d])((?:[2-9]|10)0|(?:${U.replace(/[()]/g, '')})?(?:kymmentä|kyt)|kakskyt|sata)[ -]+(?:${like})(?=\\W*(piste\\S*\\W*)?$)`, 'g'), `$1$2 ${digit}`]),
+        [/kytt?uus\b/g, 'kyt kuus'], [new RegExp(`(${U}) kyt `, 'g'), '$1kyt '], [/toistaa\b/g, 'toista'],
         [/nelikyt/g, 'neljäkyt'], [new RegExp(`(${U}) [pt]oest`, 'g'), '$1toista'], [/\b(maksimi\S*|täydet( pisteet)?|täys(i)?maksimi)\b/g, '180'], [/\bpuolitoista ?sataa\b/g, '150'], [/\bpuoli ?sataa\b/g, '50'], [/\bnollille\b/g, 'nolla'],
         [/\b(ei|en) (tullu\S*|saanu\S*|osunu\S*|mennyt|menny) (mitään|yhtään|mihinkään|yhtäkään)( pisteitä| pistettä)?\b/g, ' nothing '], [/\b(meni )?pommi(ks|ksi|t|in)?\b/g, ' bust '],
         [/\bsisä ?bul+i\S*/g, 'bulli'], [/\b(puolikas |pikku ?|pieni )bul+i\S*|\bbul+in (reuna\S*|ulkokehä\S*|kehä\S*)/g, 'ulkobulli'], [/\bmuuten (?=(ohi|huti|kaikki ohi|pelkkää))/g, 'loput '],
@@ -734,12 +738,18 @@ const SpeechIntent = (() => {
     }
 
     // Whether a second look at the same sound settles what the first one left open: both have to put the same round first.
+    const round = ({ action: x }, ctx) => ctx.sums && (x.do === 'total' || x.do === 'darts') ? `${x.do === 'total' ? x.total : sum(x.darts)}${!!x.next}` : JSON.stringify(x);
     function agree(first, second, ctx, isSure) {
         const both = new Map();
         [...first, ...second].forEach(({ text, p }) => both.set(text, (both.get(text) || 0) + p / 2));
         const [a, b, c] = [first, second, [...both].map(([text, p]) => ({ text, p }))].map(texts => understand(texts, ctx)[0]);
-        const round = ({ action: x }) => ctx.sums && (x.do === 'total' || x.do === 'darts') ? `${x.do === 'total' ? x.total : sum(x.darts)}${!!x.next}` : JSON.stringify(x);
-        return !!a && !!b && round(a) === round(b) && round(a) === round(c) && isSure(c);
+        return !!a && !!b && round(a, ctx) === round(b, ctx) && round(a, ctx) === round(c, ctx) && isSure(c);
+    }
+
+    // The round that a second look surely takes it for, if that is another one than what went in.
+    function other(reading, second, ctx, isSure) {
+        const b = understand(second, ctx)[0];
+        return b && isSure(b) && (b.action.do === 'total' || b.action.darts) && round(b, ctx) !== round(reading, ctx) ? b : null;
     }
 
     // How many darts' worth of words there are, to tell a finished round from a pause for thought.
@@ -761,6 +771,6 @@ const SpeechIntent = (() => {
         return list[0].k === 'first' && told < 3 && !list.some(t => t.k === 'third' || t.k === 'last');
     }
 
-    return { BUST, understand, agree, read, whole, open };
+    return { BUST, understand, agree, other, read, whole, open };
 })();
 if(typeof module !== 'undefined') module.exports = SpeechIntent;

@@ -11,18 +11,18 @@ const Voice = (() => {
 
     let lang = saved('darts_pro_voice_lang') || (/^fi/i.test(navigator.language) ? 'fi' : 'en');
     let parts = null; // the darts behind a round that went in as a sum
-    let status = '', found = [], chosen = -1, step = '', before = null;
+    let status = '', found = [], chosen = -1, step = '', before = null, heardIn = null;
     let session = null; // what is listening now: {stop, cancel, level}
 
     const T = {
         en: {
-            wait: 'One moment…', listen: 'Listening… say the round your own way', think: 'Working it out…', none: 'I could not find a score in that.', silent: 'Nothing heard.', which: 'Which one?',
+            wait: 'One moment…', listen: 'Listening… say the round your own way', think: 'Working it out…', right: 'Is this right?', none: 'I could not find a score in that.', silent: 'Nothing heard.', which: 'Which one?',
             blocked: 'Allow the microphone for this page.', net: 'Speech recognition needs a connection.', other: 'Speech recognition failed. Try again.', lang: 'This device cannot listen to this language.',
             unsupported: 'This browser cannot listen. Try Chrome.', get: `Better listening (${MB} MB)`, loading: 'Downloading better listening', ready: 'Better listening is ready.', failed: 'The download failed. Try again on a good connection.',
             undone: 'Undone', empty: 'Say or throw the round first.', typed: 'This round was given as one number. Say the whole round again.'
         },
         fi: {
-            wait: 'Hetki…', listen: 'Kuuntelen… sano kierros omin sanoin', think: 'Mietin…', none: 'En löytänyt tuosta pisteitä.', silent: 'En kuullut mitään.', which: 'Kumpi?',
+            wait: 'Hetki…', listen: 'Kuuntelen… sano kierros omin sanoin', think: 'Mietin…', right: 'Onko tämä oikein?', none: 'En löytänyt tuosta pisteitä.', silent: 'En kuullut mitään.', which: 'Kumpi?',
             blocked: 'Salli mikrofoni tälle sivulle.', net: 'Puheentunnistus vaatii yhteyden.', other: 'Puheentunnistus ei onnistunut. Yritä uudelleen.', lang: 'Laite ei tunnista tätä kieltä.',
             unsupported: 'Tämä selain ei osaa kuunnella. Kokeile Chromea.', get: `Parempi kuuntelu (${MB} Mt)`, loading: 'Ladataan parempaa kuuntelua', ready: 'Parempi kuuntelu on valmis.', failed: 'Lataus ei onnistunut. Yritä uudelleen hyvällä yhteydellä.',
             undone: 'Peruttu', empty: 'Sano tai heitä kierros ensin.', typed: 'Kierros annettiin yhtenä lukuna. Sano koko kierros uudelleen.'
@@ -181,7 +181,9 @@ const Voice = (() => {
                 session = null;
                 const done = heard(last || []);
                 if(done) earlier = cut().slice(0, Math.max(0, meter.to - meter.from) + RATE * 0.6).slice(-RATE * 4);
-                else if(done === false && lang === 'fi' && !Net.late) lookAgain(cut(), last);
+                if(lang !== 'fi' || Net.late) return;
+                if(done === false) lookAgain(cut(), last);
+                else if(done && chosen === 0 && (found[0].p < 0.75 || found[0].heard < 0.5)) lookAfter(cut(), last);
             } catch(e) {
                 if(session !== me) return;
                 session = null;
@@ -283,6 +285,7 @@ const Voice = (() => {
         const ctx = situation(), typed = ctx.typed;
         const all = SpeechIntent.understand(texts, ctx);
         before = JSON.stringify(dartState);
+        heardIn = ctx;
         const quote = texts.length && texts[0].text ? `“${texts[0].text}”` : '';
         const isCommand = (f) => f.action.do === 'undo' || f.action.do === 'next';
         if(!all.length) {
@@ -312,6 +315,20 @@ const Voice = (() => {
             const more = await Net.hear(audio, null, true);
             if(still() && SpeechIntent.agree(texts, more, situation(), isSure)) { status = `“${texts[0].text}”`; choose(0); }
         } catch(e) {} // the choices stay
+    }
+
+    // It went in, but not with much certainty. If the same sound is surely something else another way, that is offered too.
+    async function lookAfter(audio, texts) {
+        const list = found, at = step, now0 = JSON.stringify(dartState), ctx = heardIn;
+        try {
+            const more = await Net.hear(audio, null, true);
+            if(found !== list || chosen !== 0 || session || !canThrow() || at !== now() || JSON.stringify(dartState) !== now0) return;
+            const b = SpeechIntent.other(list[0], more, ctx, isSure);
+            if(!b) return;
+            const name = label(b.action);
+            if(!list.some(f => f.label === name)) found = [list[0], { ...b, label: name }, ...list.slice(1, 3)];
+            setStatus(`“${texts[0].text}” ${say('right')}`);
+        } catch(e) {}
     }
 
     function choose(i) {
