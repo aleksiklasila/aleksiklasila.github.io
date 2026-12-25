@@ -155,7 +155,7 @@ const SpeechIntent = (() => {
         [/kytt?uus\b/g, 'kyt kuus'], [new RegExp(`(${U}) kyt `, 'g'), '$1kyt '], [/toistaa\b/g, 'toista'],
         [/nelikyt/g, 'neljäkyt'], [new RegExp(`(${U}) [pt]oest`, 'g'), '$1toista'], [/\b(maksimi\S*|täydet( pisteet)?|täys(i)?maksimi)\b/g, '180'], [/\bpuolitoista ?sataa\b/g, '150'], [/\bpuoli ?sataa\b/g, '50'], [/\bnollille\b/g, 'nolla'],
         [/\b(ei|en) (tullu\S*|saanu\S*|osunu\S*|mennyt|menny) (mitään|yhtään|mihinkään|yhtäkään)( pisteitä| pistettä)?\b/g, ' nothing '], [/\b(meni )?pommi(ks|ksi|t|in)?\b/g, ' bust '],
-        [/\bsisä ?bul+i\S*/g, 'bulli'], [/\b(puolikas |pikku ?|pieni )bul+i\S*|\bbul+in (reuna\S*|ulkokehä\S*|kehä\S*)/g, 'ulkobulli'], [/\bmuuten (?=(ohi|huti|kaikki ohi|pelkkää))/g, 'loput '],
+        [/\bsisä ?bul+i\S*/g, 'bulli'], [/^ *(o+i|ohii?n?|o siin|osiin) ?meni\b/g, ' ohi meni'], [/\b(puolikas |pikku ?|pieni )bul+i\S*|\bbul+in (reuna\S*|ulkokehä\S*|kehä\S*)/g, 'ulkobulli'], [/\bmuuten (?=(ohi|huti|kaikki ohi|pelkkää))/g, 'loput '],
         [/\b(kaksi?|kolme) kertaa (?=(ohi|huti))/g, '$1 '], [/(?<!(kaksi?|kolme|yksi?) )\bkerran\b/g, ' '], [/\byksi? osu\b,?/g, ' '], [/\b(lopuksi|lopuks|lopulta)\b/g, 'sitten'], [/((plus|\+) .*)\bon (?=\S+\W*$)/, '$1yhteensä '],
         [/\b(kolme (?=3)|neljä (?=4)|viisi (?=5)|kuusi (?=6)|seitsemän (?=7)|kahdeksan (?=8)|yhdeksän (?=9))(?=\d\d\b)/g, ''], // "kahdeksan 82"
         [/(ykkö|kakko|kolmo|nelo|vito|kuto)siin\b/g, '$1sta'], [/(?<=\b(kaksi?|kolme|[23]) )kul?via\b/g, 'hutia'], [/^\W*(oi|ai)[, ]+(oi|ohi)\b/, 'ohi ohi'], [/(?<=[a-zåäö0-9][,.]? )oi(?=[ ,.]+(ja|huti|ohi)\b)/g, 'ohi'], [/\bkutisit\b/g, 'huti sit'],
@@ -680,8 +680,9 @@ const SpeechIntent = (() => {
     }
 
     // The answer to a question: true, false, or null for something else.
-    function answer(text) {
+    function answer(text, lang) {
         const t = text.toLowerCase().replace(/[^\p{L}' ]/gu, ' ').replace(/\s+/g, ' ').trim();
+        if(lang === 'fi' && /^(yeah|yes|yep|right)$/.test(t)) return null; // a lone "ei" may come out like that
         if(/^(no )?(joo+|juu+|jo|jep|jees|kyllä+|on|oli|oikein|just|totta|yes|yeah|yep|correct|right)( (joo+|juu+|on|oli|se|kyllä|oikein|it|was|is|joo))*$/.test(t)) return true;
         if(/^(ei+|eiku|eipä|en|ei (oo|ole|ollu|ollut|se)( .{0,6})?|väärin|no|nope|wrong)( (ei+|ollu|ollut|it|wasn't))*$/.test(t)) return false;
         return null;

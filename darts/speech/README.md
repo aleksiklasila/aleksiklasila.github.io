@@ -43,6 +43,8 @@ what went in, and the microphone is deaf while it speaks. Each helps the other:
   only if something has just moved at the board: otherwise somebody is saying what they aim at.
 - A dart on a wire is asked about aloud, and "joo" or "ei" answers it.
 - Questions are answered aloud (`wish`, `Caller.tell`): "paljonko jäljellä?", "mitä heitän?", "mikä on tilanne?", and "uusintaottelu" when the game is over.
+- A short command that came out as nothing ("peru" heard as "never") is tried again: the network tells which of the few commands the
+  sound fits, if any (`which`). Right went from 88 to 96 of 128, and no small talk was taken for one.
 - What it could be instead is in the corner of the slot, and a tap swaps it (`offerInstead` in `index.html`).
 
 Measured with 80 made-up corrections in Finnish that were not used for tuning, four computer voices each:

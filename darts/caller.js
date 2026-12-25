@@ -129,6 +129,7 @@ const Caller = (() => {
             else if(b.val !== d.val || b.mult !== d.mult) fixed.push(`${w.nth[i]} ${field(d, w)}`);
         });
         if(!Stand.state.on) return; // entered by hand: the round is called when it is done
+        if(dartState.filter(isThrown).length < before.filter(isThrown).length) { speak(w.undone); return; }
         const list = fixed.length ? [w.fixed, ...fixed, ...fresh] : hasTotal() ? [w.fixed] : fresh;
         if(!list.length) return;
         const done = isTurnOver(), sum = done ? soFar(w) : finish(w, false);
