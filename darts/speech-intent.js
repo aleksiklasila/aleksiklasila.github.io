@@ -140,6 +140,10 @@ const SpeechIntent = (() => {
         [/\bul[ptk]o ?(?=[pb]ul)/g, 'ulko'], [/ulko ?[pb]un\S*/g, 'ulkobulli'], [/\byksin\b/g, 'yksi'], [/(\d)0 h?e(x|ks)an\b/g, '$18'], [/\bh?[äe][a-zäö]{1,4} ?silm[äa]\b/g, 'bullseye'],
         [/\b(tupla|tuplaa|tripla|triplaa) ?(olisi|a?isi|esi|si|ensi)\b/g, '$1 ysi'], [/\b(yl|yy|el)si\b/g, 'ysi'], [/\bsitsi\b/g, 'sit ysi'], [/\bohvii?\b/g, 'ohi'],
         [/(?<=(ja|nen|yksi|kaksi|kolme|neljä|viisi|kuusi|sän|san|toista|ysi|kasi|\d) )(oli|oi)\W*$/g, 'ohi '],
+        [/\bsat(ahdeksän|a e[hk]\S*än)\b/g, 'sata yhdeksän'], [/(\d)0 kahde[a-zäö]+\b/g, '$18'], [/\b(\d)a?toista\b/g, '1$1'], [/\bulko ?[tp]?[uo]u?l+isi\b/g, 'ulkobulli sit'],
+        [/(?<=(tupla|tuplaa|tripla|triplaa) ?)[kt]?[yi]m?[pt]{1,3}iä\b/g, ' kymppiä'], [/\bympiä\b/g, 'kymppi'], [/(?<=\b(yksi?|kaksi?|kolme|ja|sitten) )(lohi|hogi)\b/g, 'ohi'], [/\b[vm]ika ?(?=(huti|ohi)\b)/g, 'vika '],
+        [/\bsi(y|it ?)ysi\b/g, 'sit ysi'], [/\boh?istit\b/g, 'ohi sit'], [/\bsi tohi\b/g, 'sit ohi'], [/(?<=\b(ja|sitten|sit) )oti\b/g, 'huti'], [/(?<=\bo(h?i),? )kuten\b/g, 'huti'], [/\bkaasia?\b/g, 'kasi'], [/(?<=(yksi|kaksi|kolme|neljä|nen|toista|\d),? )vinsi\b/g, 'viisi'],
+        [/(?<=(nen|toista|\d) )jaksi\b/g, 'ja kaksi'], [/\b(tupla|tuplaa) (puu?li|puoli)\b/g, 'bulli'],
         [/nelikyt/g, 'neljäkyt'], [new RegExp(`(${U}) [pt]oest`, 'g'), '$1toista'], [/\b(maksimi\S*|täydet( pisteet)?|täys(i)?maksimi)\b/g, '180'], [/\bpuolitoista ?sataa\b/g, '150'], [/\bpuoli ?sataa\b/g, '50'], [/\bnollille\b/g, 'nolla'],
         [/\b(ei|en) (tullu\S*|saanu\S*|osunu\S*|mennyt|menny) (mitään|yhtään|mihinkään|yhtäkään)( pisteitä| pistettä)?\b/g, ' nothing '], [/\b(meni )?pommi(ks|ksi|t|in)?\b/g, ' bust '],
         [/\bsisä ?bul+i\S*/g, 'bulli'], [/\b(puolikas |pikku ?|pieni )bul+i\S*|\bbul+in (reuna\S*|ulkokehä\S*|kehä\S*)/g, 'ulkobulli'], [/\bmuuten (?=(ohi|huti|kaikki ohi|pelkkää))/g, 'loput '],
@@ -264,7 +268,7 @@ const SpeechIntent = (() => {
             const before = end && field(list[i - 1]) && ring(list[i - 2]) ? list.slice(i - 2, i) : end && i && (list[i - 1].k === 'miss' || list[i - 1].k === 'bull') ? [list[i - 1]] : null;
             if(before) list.splice(i - before.length, list.length, ...same(3, ...before));
             else if(ring(x) && field(y) && y.n <= 20) list.splice(i, from + 2 - i, ...same(3, x, y));
-            else if(x && (x.k === 'miss' || x.k === 'bull' || (ctx.target && (x.k === 'hit' || x.k === 'single' || ring(x))) || (x.k === 'num' && x.n <= 20 && (x.many || x.noun || x.w)))) list.splice(i, from + 1 - i, ...same(3, x));
+            else if(x && (x.k === 'miss' || x.k === 'bull' || (ctx.target && (x.k === 'hit' || x.k === 'single' || ring(x))) || (x.k === 'num' && x.n <= 20 && (x.many || x.noun || x.w || from === i + 2)))) list.splice(i, from + 1 - i, ...same(3, x));
             else list.splice(i--, 1);
         }
         // "ja kahdesti ykköseen"
@@ -408,7 +412,8 @@ const SpeechIntent = (() => {
                     go([], 1, third ? 1 : 0);
                     continue;
                 }
-                if(a.n === 1 && !a.digits && !a.noun && near && b && b.k === 'num' && (b.into || (b.noun && !b.many))) { // "yks vitonen" = a five, unless it makes the third dart
+                if(a.n === 1 && !r.at && b && /^2[23]$/.test(b.digits || '') && c && c.k === 'num' && c.many) { go([], 1); continue; } // "yks kakskymppi, kaks vitosta" written as "1, 22 vitosta"
+                if(a.n === 1 && (!a.digits || (b && b.once)) && !a.noun && near && b && b.k === 'num' && (b.into || (b.noun && !b.many))) { // "yks vitonen" = a five, unless it makes the third dart
                     const third = !b.into && b.n <= 10 && list.filter(t => ['num', 'bull', 'miss'].includes(t.k)).length === 3;
                     if(third) go([plain(1)], 1);
                     go([], 1, third ? 0.5 : 0);
@@ -698,6 +703,14 @@ const SpeechIntent = (() => {
         return total === BUST || total > 60 || (total > 0 && !isDart(total) && readings(tokens(text, ctx).list)[0].darts.length === 1); // no dart makes 41
     }
 
-    return { BUST, understand, read, whole };
+    // More is certainly coming: "tripla kakskyt ja…", "tupla…", "eka oli viis…".
+    function open(text, ctx) {
+        const { list } = tokens(text, ctx), end = list[list.length - 1], told = list.filter(t => ['num', 'miss', 'bull', 'mark'].includes(t.k)).length;
+        if(!end || told >= 3 || (ctx.target && end.k !== 'plus' && end.k !== 'then')) return false;
+        if(['plus', 'then', 'triple', 'double', 'single', 'first', 'second', 'third', 'last'].includes(end.k)) return end.k !== 'last' || told === 0;
+        return list[0].k === 'first' && told < 3 && !list.some(t => t.k === 'third' || t.k === 'last');
+    }
+
+    return { BUST, understand, read, whole, open };
 })();
 if(typeof module !== 'undefined') module.exports = SpeechIntent;

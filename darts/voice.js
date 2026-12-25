@@ -155,6 +155,7 @@ const Voice = (() => {
         };
         // A whole round has been said: no need to wait for more.
         const enough = () => !!last && last.length > 0 && asked.to >= meter.to && SpeechIntent.whole(last[0].text, situation());
+        const unfinished = () => !!last && last.length > 0 && SpeechIntent.open(last[0].text, situation());
         async function finish() {
             if(over || session !== me) return;
             over = true;
@@ -194,7 +195,9 @@ const Voice = (() => {
                     byId('btn-mic').style.setProperty('--level', meter.level.toFixed(2));
                     const time = total / RATE;
                     if(!meter.speech) { if(time > 8) finish(); return; }
-                    if(time > MAX || meter.quiet > (enough() ? 0.9 : 1.5)) { finish(); return; }
+                    // A slow look tells whether the round is whole, so more may be said until it is done.
+                    if(Net.slow && busy && asked.to >= meter.to && meter.quiet < 6 && time < MAX) { if(meter.quiet > 1.5) setStatus(say('think')); return; }
+                    if(time > MAX || meter.quiet > (enough() ? 0.9 : unfinished() ? 3 : 1.5)) { finish(); return; }
                     // In a loud room there is no silence: done when the words stay the same.
                     if(same >= 2 && meter.quiet < 0.35) { finish(); return; }
                     if(busy || Net.state !== 'ready') return;
