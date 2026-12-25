@@ -451,7 +451,7 @@ const Camera = (() => {
     function setIfNew(id, prop, value) { if(shown[id] !== value) byId(id)[prop] = shown[id] = value; }
 
     function setupPointers() {
-        try { onStand = !!localStorage.getItem(STAND_KEY); } catch(e) {}
+        try { onStand = localStorage.getItem(STAND_KEY) !== ''; } catch(e) {} // unless in hand was chosen
         const c = byId('camera-canvas');
         const at = (e) => {
             const { k, ox, oy } = layout(), r = c.getBoundingClientRect();

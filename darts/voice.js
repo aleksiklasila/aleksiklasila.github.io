@@ -161,7 +161,7 @@ const Voice = (() => {
     let opening = false, refused = false;
     // Called all the time while the phone is on a stand; does nothing when it is listening already.
     async function offer() {
-        if(session || opening || refused || !canRun || Net.state !== 'ready' || Net.late || !canThrow() || document.hidden) return;
+        if(session || opening || refused || !canRun || Net.state !== 'ready' || Net.late || !(canThrow() || ended()) || document.hidden) return;
         if(open && open.stream.getAudioTracks()[0].readyState !== 'live') handsOff();
         if(!open) {
             opening = true;
@@ -373,7 +373,28 @@ const Voice = (() => {
     // The darts that what was heard is about.
     const subject = (e) => JSON.stringify(e ? e.darts : dartState);
 
+    const ended = () => players.length > 0 && !gameActive && !Online.isPending();
+
+    // Questions to the caller, and another game when this one is over.
+    function answered(texts) {
+        if(ended() && texts.length && /^(kumoa|peru|peruuta|undo)( |[.!]|$)/i.test(texts[0].text)) { close(); manualPrev(); return true; } // it was not a win after all
+        const wish = texts.length ? SpeechIntent.wish(texts[0].text) : null;
+        if(!wish) return false;
+        if(wish === 'again') {
+            if(gameActive && !players.some(p => p.finished)) return false; // not in the middle of a game
+            close();
+            if(isOpen('dialog-modal')) closeDialog();
+            if(gameActive) { if(Online.isGuest()) Online.act('end'); else endGameNow(); }
+            if(!gameActive) { if(isOpen('dialog-modal')) closeDialog(); manualNext(); }
+            return true;
+        }
+        close();
+        Caller.tell(wish);
+        return true;
+    }
+
     function heard(texts, auto = false) {
+        if(answered(texts)) return;
         if(session === null && Stand.state.on && canThrow()) step = now(); // the darts may have been pulled out while somebody was speaking
         if(!canThrow() || step !== now()) { close(); return; }
         if(texts.length && Stand.state.ask) { // the camera is in doubt and has asked

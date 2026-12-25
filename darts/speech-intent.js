@@ -654,6 +654,18 @@ const SpeechIntent = (() => {
         return null;
     }
 
+    // A question or a wish that is not about the darts: left, aim, who, score, again; null for anything else.
+    function wish(text) {
+        const t = text.toLowerCase().replace(/[^\p{L}\d' ]/gu, ' ').replace(/\s+/g, ' ').trim();
+        if(t.split(' ').length > 7) return null;
+        if(/^(paljo[nk]*o?|montako|kuinka paljon)( \S+){0,3} (jäl\S*|jäi|vielä|viel|on|puuttuu)$|^(mitä|paljon) (on |mulla on |jäi )?jäljellä$|^how (much|many)( \S+){0,4} (left|remaining|need)$|^what('s| is) left$/.test(t)) return 'left';
+        if(/^(mitä|mitäs|mihin|minne|mikä)( \S+){0,3} (heit\S*|tähdä\S*|tähtä\S*|lopet\S*|kannattaa)( \S+)?$|^mikä (on )?(lopetus|kohde)$|^what( \S+){0,4} (throw|aim|aim at|need|hit)$|^checkout$/.test(t)) return 'aim';
+        if(/^(kuka|kenen|kenenkä)( \S+)? (vuoro|heittää|heittä|seuraava|nyt)( nyt| on)*$|^whose turn( is it)?$|^who( is|'s) (next|throwing|up)$/.test(t)) return 'who';
+        if(/^(mikä |mikäs |mitkä |miten |mites )?(on |meidän )?(tilanne|pisteet|pistetilanne|pelitilanne)( nyt| on)?$|^what('s| is) the score$|^score$/.test(t)) return 'score';
+        if(/^(no |otetaan |pelataan |heitetään |aloita )*(uusinta\S*|revans\S*|uusi peli|uudestaan|uudelleen|toinen peli|rematch|new game|play again|again)$/.test(t)) return 'again';
+        return null;
+    }
+
     // Mostly other words than scores: people talking among themselves.
     function chatter(text, ctx) {
         const { list, unknown } = tokens(text, ctx);
@@ -890,6 +902,6 @@ const SpeechIntent = (() => {
         return list[0].k === 'first' && told < 3 && !list.some(t => t.k === 'third' || t.k === 'last');
     }
 
-    return { BUST, answer, chatter, understand, agree, other, read, whole, open };
+    return { BUST, answer, wish, chatter, understand, agree, other, read, whole, open };
 })();
 if(typeof module !== 'undefined') module.exports = SpeechIntent;

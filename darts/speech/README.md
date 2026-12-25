@@ -42,6 +42,7 @@ what went in, and the microphone is deaf while it speaks. Each helps the other:
 - A dart that is called out before the camera finds it goes in at once, and the camera's dart is then taken for the same one. It goes in
   only if something has just moved at the board: otherwise somebody is saying what they aim at.
 - A dart on a wire is asked about aloud, and "joo" or "ei" answers it.
+- Questions are answered aloud (`wish`, `Caller.tell`): "paljonko jäljellä?", "mitä heitän?", "mikä on tilanne?", and "uusintaottelu" when the game is over.
 - What it could be instead is in the corner of the slot, and a tap swaps it (`offerInstead` in `index.html`).
 
 Measured with 120 made-up corrections in Finnish, four computer voices each, and 20 sentences of other talk:

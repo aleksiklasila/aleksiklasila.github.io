@@ -7,12 +7,12 @@ const Caller = (() => {
         fi: {
             tag: 'fi-FI', miss: 'ohi', bull: 'bulli', outer: 'ulkobulli', ring: ['', '', 'tupla ', 'tripla '], none: 'ei pisteitä', bust: 'yli', game: 'ja peli!', undone: 'kumottu',
             fixed: 'korjattu', or: (n) => `vai ${n}?`, starts: (n) => `${n} aloittaa`, left: (n) => `${n} jäljellä`, marks: (n) => !n ? 'ei merkkejä' : n === 1 ? 'yksi merkki' : `${n} merkkiä`,
-            aim: (n) => n === 21 ? 'seuraavaksi bulli' : `seuraavaksi ${n}`, won: (n) => `${n} voitti!`, nth: ['ensimmäinen', 'toinen', 'kolmas'], on: 'ääni päällä'
+            aim: (n) => n === 21 ? 'seuraavaksi bulli' : `seuraavaksi ${n}`, won: (n) => `${n} voitti!`, nth: ['ensimmäinen', 'toinen', 'kolmas'], on: 'ääni päällä', done: 'valmis'
         },
         en: {
             tag: 'en-GB', miss: 'miss', bull: 'bull', outer: 'outer bull', ring: ['', '', 'double ', 'triple '], none: 'no score', bust: 'bust', game: 'and the game!', undone: 'undone',
             fixed: 'corrected', or: (n) => `or ${n}?`, starts: (n) => `${n} to throw first`, left: (n) => `${n} left`, marks: (n) => !n ? 'no marks' : n === 1 ? 'one mark' : `${n} marks`,
-            aim: (n) => n === 21 ? 'next the bull' : `next ${n}`, won: (n) => `${n} wins!`, nth: ['first', 'second', 'third'], on: 'sound on'
+            aim: (n) => n === 21 ? 'next the bull' : `next ${n}`, won: (n) => `${n} wins!`, nth: ['first', 'second', 'third'], on: 'sound on', done: 'done'
         }
     };
     const get = (key) => { try { return localStorage.getItem(key); } catch(e) { return null; } };
@@ -53,9 +53,29 @@ const Caller = (() => {
         return res.isWin && gameMode !== 'countup' && (gameMode !== 'shanghai' || res.isShanghai) ? `${points} ${w.game}` : points;
     }
 
+    // "T20" in words.
+    const spot = (label, w) => /^[TD]/.test(label) ? `${w.ring[label[0] === 'T' ? 3 : 2]}${label.slice(1)}` : label === 'Bull' ? w.bull : label === '25' ? w.outer : label;
+
+    // What finishes the game from here, if that can be done with the darts that are left.
+    function finish(w, whole) {
+        if(gameMode !== 'x01' || hasTotal()) return '';
+        const p = players[currentPlayerIndex], rem = calculateScore(p.score, p).rem, way = getCheckoutHint(rem, dartState.filter(d => !isThrown(d)).length, checkoutRule);
+        return way ? [w.left(rem), ...(whole ? way : way.slice(0, 1)).map(l => spot(l, w))].join(', ') : '';
+    }
+
+    // Answers to questions (speech-intent.js, wish).
+    function tell(what) {
+        if(!players.length) return;
+        const w = W[lang()], p = players[currentPlayerIndex], res = calculateScore(p.score, p);
+        const target = gameMode === 'clock' ? w.aim(res.nextTarget) : gameMode === 'shanghai' ? w.aim(p.history.length) : '';
+        const state = players.map(o => `${o.name} ${gameMode === 'clock' ? (o.finished ? w.done : o.score === 21 ? w.bull : o.score) : o === p && gameActive ? res.rem : o.score}`).join(', ');
+        const text = what === 'who' ? p.name : what === 'aim' ? finish(w, true) || target || (gameMode === 'x01' ? `${w.left(res.rem)}, ${w.ring[3]}20` : state) : what === 'left' ? (gameMode === 'x01' ? w.left(res.rem) : target || state) : state;
+        if(on()) speak(text); else toast(text, 4000);
+    }
+
     function upNext(w) {
         const p = players[currentPlayerIndex], name = players.length > 1 ? p.name : '';
-        const need = gameMode === 'x01' && getCheckoutHint(p.score, 3, checkoutRule) ? w.left(p.score) : gameMode === 'clock' ? w.aim(p.score) : '';
+        const need = gameMode === 'x01' ? finish(w, true) : gameMode === 'clock' ? w.aim(p.score) : '';
         return [name, need].filter(Boolean).join(', ');
     }
 
@@ -76,7 +96,8 @@ const Caller = (() => {
         const count = (l) => l.reduce((a, b) => a + b, 0), grown = count(now.turns) - count(old.turns);
         if(grown === 1) {
             const p = players[now.turns.findIndex((n, i) => n > old.turns[i])], sum = result(p, w), told = over === `${key0(old)}:${sum}`;
-            speak([told ? '' : sum, gameActive ? upNext(w) : w.won((getGameWinnerOrder({ gameMode, startScore: startScoreVal, players })[0] || p).name)]);
+            if(gameActive && p.finished) { speak([told ? '' : sum, players.filter(o => o.finished).length === 1 ? w.won(p.name) : `${p.name}, ${w.done}`]); return; } // the others may still play on
+            speak([told ? '' : sum === '180' ? '180!' : sum, gameActive ? upNext(w) : w.won((getGameWinnerOrder({ gameMode, startScore: startScoreVal, players })[0] || p).name)]);
         } else if(grown < 0) speak(w.undone);
         else if(grown > 1) return; // caught up with another phone
         else {
@@ -99,9 +120,9 @@ const Caller = (() => {
         if(!Stand.state.on) return; // entered by hand: the round is called when it is done
         const list = fixed.length ? [w.fixed, ...fixed, ...fresh] : hasTotal() ? [w.fixed] : fresh;
         if(!list.length) return;
-        const done = isTurnOver(), sum = done ? soFar(w) : '';
+        const done = isTurnOver(), sum = done ? soFar(w) : finish(w, false);
         over = done ? `${key0(now)}:${sum.replace(` ${w.game}`, '')}` : '';
-        speak([list.join(', '), sum, Stand.state.ask && Stand.state.ear ? w.or(field(Stand.state.ask.other, w)) : '']);
+        speak([list.join(', '), sum === '180' ? '180!' : sum, Stand.state.ask && Stand.state.ear ? w.or(field(Stand.state.ask.other, w)) : '']);
     }
 
     // --- THE VOICE ---
@@ -128,6 +149,7 @@ const Caller = (() => {
         const w = W[lang()], { all, best } = voice(w.tag), u = new SpeechSynthesisUtterance(text), my = ++talking;
         if(all.length && !best && !warned) { warned = true; toast(lang() === 'fi' ? 'Laitteessa ei ole suomenkielistä ääntä. Voit lisätä sen laitteen puhesynteesiasetuksissa.' : 'This device has no English voice.', 5000); }
         u.lang = w.tag; u.rate = 1.1;
+        if(/(^|\. )180!/.test(text)) { u.rate = 0.85; u.pitch = 1.3; } // worth some more voice
         if(best) u.voice = best;
         // Some browsers never tell that they are done.
         const end = () => { clearTimeout(late); if(my === talking) { talking++; until = performance.now() + 250; } }, late = setTimeout(end, 1500 + text.length * 110);
@@ -184,5 +206,5 @@ const Caller = (() => {
     }, { capture: true });
     if(window.speechSynthesis) speechSynthesis.getVoices(); // some browsers start loading them only now
 
-    return { look, toggle, setLang, quiet, resume, render, get talking() { return performance.now() < until; }, get on() { return on(); }, get lang() { return lang(); } };
+    return { look, tell, toggle, setLang, quiet, resume, render, get talking() { return performance.now() < until; }, get on() { return on(); }, get lang() { return lang(); } };
 })();

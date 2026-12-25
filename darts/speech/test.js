@@ -155,3 +155,14 @@ const L=[['20 T5 1','tupla viis','2:D5'],['20 T5 1','se oli tupla viis','2:D5'],
 const n=d=>d.val?['','','D','T'][d.mult]+d.val:'0';const f=a=>!a?null:a.do==='total'?'='+a.total:a.do==='set'?Object.entries(a.darts).map(([k,d])=>k+':'+n(d)).join(' '):a.darts?'['+a.darts.map(n).join(' ')+']':a.do;let ok=0;
 for(const [d,t,w] of L){const c={sums:true,x01:true,double:true,score:301,typed:false,parts:D(...d.split(' ')),thrown:3,fix:true},x=I.understand([{text:t,p:1}],c),b=x[0],sure=b&&b.p>=.6&&b.heard>=.4,g=sure?f(b.action):null;if(g===w)ok++;else console.log('BAD',d,'|',t,'| want',w,'| got',x.slice(0,3).map(y=>f(y.action)+' '+y.p.toFixed(2)+'/'+y.heard.toFixed(2)).join(', '));}console.log('Corrections',ok,'/',L.length);if(ok<L.length)process.exitCode=1;
 }
+
+// Questions to the caller
+{
+const W = [['Paljonko on jäljellä?', 'left'], ['Paljonko mulla on vielä', 'left'], ['Mitä jäljellä?', 'left'], ['Mitä mun pitää heittää?', 'aim'], ['Mihin kannattaa heittää', 'aim'], ['Mitä heitän?', 'aim'], ['Kenen vuoro?', 'who'], ['Kenen vuoro on nyt', 'who'], ['Kuka heittää?', 'who'],
+    ['Mikä on tilanne?', 'score'], ['Mikä tilanne', 'score'], ['Tilanne.', 'score'], ['Uusi peli', 'again'], ['Otetaan revanssi!', 'again'], ['Uusintaottelu.', 'again'], ['How much is left?', 'left'], ['What do I need?', 'aim'], ["What's the score?", 'score'], ['Rematch', 'again'],
+    ['tripla kakskyt', null], ['kuuskyt', null], ['toka oli ohi', null], ['uusi peli alkaa kohta kun kaikki on tulleet takaisin', null], ['mitä sä teet huomenna', null], ['uudestaan toi heitto', null], ['toinen oli viis', null], ['seuraava', null], ['peru', null]];
+const bad = W.filter(([t, w]) => (I.wish(t) || null) !== w);
+bad.forEach(([t, w]) => console.log('BAD wish', t, '| want', w, '| got', I.wish(t)));
+console.log('Questions', W.length - bad.length, '/', W.length);
+if(bad.length) process.exitCode = 1;
+}
