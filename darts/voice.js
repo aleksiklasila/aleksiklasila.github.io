@@ -16,11 +16,14 @@ const Voice = (() => {
 
     // Two or three words at most: whoever reads this is holding darts.
     const T = {
-        none: 'Mitä?', silent: '', blocked: 'Salli mikrofoni', net: 'Ei yhteyttä', other: 'Ei onnistunut', lang: 'Ei toimi tällä laitteella',
-        get: `Parempi kuulo ${MB} Mt`, loading: 'Ladataan', ready: 'Kuulo valmis', failed: 'Lataus keskeytyi',
+        none: 'En ymmärtänyt', silent: 'En kuullut mitään', hint: 'Sano ”kakskyt, vitonen, ykkönen”', starting: 'Mikrofoni käynnistyy…', blocked: 'Salli mikrofoni', net: 'Selain ei tunnista puhetta', other: 'Ei onnistunut', lang: 'Ei toimi tällä laitteella',
+        get: `Lataa puheentunnistus (${MB} Mt)`, loading: 'Ladataan', ready: 'Mikrofoni valmis', failed: 'Lataus keskeytyi',
         undone: 'Kumottu', empty: 'Heitä ensin', typed: 'Sano koko kierros', fixed: 'Korjattu'
     };
     const say = (key) => T[key];
+    const quoted = (texts) => texts && texts.length && texts[0].text.replace(/^[\s.,]+/, '') ? `”${texts[0].text.replace(/^[\s.,]+/, '')}”` : '';
+    const KNOWS = 'darts_pro_voice_used'; // somebody has got a score in by voice here
+    let words = ''; // what has been heard so far
     const now = () => `${currentGameId}:${gameRev}`;
 
     // --- THE NETWORK ---
@@ -48,7 +51,8 @@ const Voice = (() => {
                     if(tries < 2) store(TRIES, 0);
                     state = 'ready'; slow = data.provider !== 'webgpu'; late = slow && !(data.threads > 2);
                     if(slow && !window.crossOriginIsolated && navigator.serviceWorker) navigator.serviceWorker.register('isolate.js').catch(() => {}); // faster from the next visit on
-                    if(!known) { toast(say('ready'), 4000); render(); }
+                    if(!known) toast(say('ready'), 4000);
+                    render();
                 } else if(data.is === 'heard') { const w = waiting.get(data.id); waiting.delete(data.id); if(w) w.ok(data.texts); }
                 else if(data.is === 'failed') fail(data.error, known);
             };
@@ -253,6 +257,7 @@ const Voice = (() => {
                 more = asked.to < meter.to || (texts.length && text.length - ours[0].text.length > 4); // somebody went on talking after it
                 same = last && text && last[0] && last[0].text === text ? same + 1 : 0;
                 last = ours;
+                if(!auto && quoted(texts)) { words = quoted(texts); render(); }
                 if(auto && more && clear(true)) { early = true; finish(); }
             } finally { busy = false; }
         };
@@ -392,6 +397,7 @@ const Voice = (() => {
             const parts = [...e.results], last = parts[parts.length - 1];
             const head = parts.slice(0, -1).map(p => p[0].transcript.trim()).filter(t => !last[0].transcript.trim().startsWith(t)).join(' ');
             texts = [...last].map((a, i) => ({ text: `${head} ${a.transcript}`.trim(), p: 0.5 ** i })).filter(t => t.text);
+            words = quoted(texts); render();
         };
         r.onerror = (e) => { error = { 'not-allowed': 'blocked', 'service-not-allowed': 'blocked', network: 'net', 'no-speech': 'silent', 'language-not-supported': 'lang' }[e.error] || 'other'; };
         r.onend = () => {
@@ -401,6 +407,8 @@ const Voice = (() => {
             else if(error && error !== 'silent' && error !== 'blocked') otherWay(error, listenWithNet, canRun && Net.usable());
             else setStatus(say(error || 'silent'));
         };
+        // Some browsers have the recognition but nothing behind it, and never say so.
+        setTimeout(() => { if(session === me && !texts) { session = null; try { r.abort(); } catch(e) {} otherWay('net', listenWithNet, canRun && Net.usable()); } }, 12000);
         try { r.start(); } catch(e) { session = null; otherWay('other', listenWithNet, canRun && Net.usable()); }
     }
 
@@ -528,18 +536,18 @@ const Voice = (() => {
             if(!a || a.do !== 'set' && a.do !== 'darts' || Object.values(a.darts).filter(d => d.val).length > 1) { render(); return; }
         }
         heardIn = ctx;
-        const quote = texts.length && texts[0].text ? `“${texts[0].text}”` : '';
+        const quote = quoted(texts);
         const isCommand = (f) => f.action.do === 'undo' || f.action.do === 'next';
         if(auto && !worthIt(all, texts, ctx)) { point(texts); render(); return; }
         if(!all.length && point(texts)) { setStatus(''); return; }
         if(!all.length) {
             const single = typed && texts.some(t => SpeechIntent.read(t.text, ctx).length); // "the second was a five" of a round given as one number
-            setStatus(quote ? say(single ? 'typed' : 'none') : '');
+            setStatus(quote ? `${say(single ? 'typed' : 'none')}: ${quote}` : say('silent'));
             return;
         }
         const best = all[0], sure = isSure(best) || beside(best, texts, ctx);
         if(isCommand(best)) {
-            if(best.p < 0.75 || best.heard < 0.6) { setStatus(say('none')); return; }
+            if(best.p < 0.75 || best.heard < 0.6) { setStatus(`${say('none')}: ${quote}`); return; }
             if(best.action.do === 'undo') { close(); manualPrev(); toast(say('undone')); }
             else if(back) close(); // the turn has ended already
             else if(!dartState.some(isThrown)) setStatus(say('empty'));
@@ -559,7 +567,8 @@ const Voice = (() => {
             if(!sure) offerInstead([...states, old]);
             else if(best.p < 0.75) offerInstead(states);
         }
-        render();
+        store(KNOWS, '1');
+        flash(quote);
         return sure;
     }
 
@@ -748,6 +757,13 @@ const Voice = (() => {
         render();
     }
 
+    // What was heard is on the screen for a moment, so that it is clear why the score is what it is.
+    function flash(text) {
+        status = text;
+        render();
+        setTimeout(() => { if(status === text) { status = ''; render(); } }, 3500);
+    }
+
     function setStatus(text) { status = text; render(); if(!session || session.auto) fade(); }
 
     function render() {
@@ -755,7 +771,10 @@ const Voice = (() => {
         byId('btn-mic').classList.toggle('ear', !!open);
         if(!session) byId('btn-mic').style.removeProperty('--level');
         // A word or two when nothing was understood. That it listens is seen on its button, and a score where the scores are.
-        const bar = byId('voice-bar'), browser = !(canRun && Net.usable()), text = status, getting = canRun && browser && (!!session || Net.state === 'loading');
+        const bar = byId('voice-bar'), browser = !(canRun && Net.usable()), asked = !!session && !session.auto, getting = canRun && browser && (asked || Net.state === 'loading');
+        if(!asked) words = '';
+        const starting = !browser && canRun && Net.state === 'loading' && (asked || (Stand.state.on && Stand.state.ear));
+        const text = (asked ? words : '') || status || (starting ? say('starting') : asked && !saved(KNOWS) ? say('hint') : '');
         bar.style.display = text || getting ? 'flex' : 'none';
         const offer = !canRun || !browser || !(text || getting) ? '' : Net.state === 'loading'
             ? `<span class="voice-load"><i style="width:${Net.share}%"></i><b>${say('loading')} ${Net.share} %</b></span>`

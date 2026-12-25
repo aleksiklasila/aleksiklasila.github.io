@@ -349,7 +349,11 @@ const Stand = (() => {
         if(ear) Voice.prepare(); else Voice.handsOff();
     }
 
-    return { renew, start, stop, toggleEar, said, settle, // The picture is of use while the camera is being aimed and the round is not full yet.
-        get eye() { return on && hunting && !(gameActive && isTurnOver()) ? { video: on.video, cal: on.cal, tips: seen } : null; },
+    return { renew, start, stop, toggleEar, said, settle, // What the camera sees, for the picture on the screen (camera.js).
+        get eye() {
+            if(!on) return null;
+            const name = (t) => { const p = placed.get(t.id), d = p && p.step === step() && !hasTotal() && isThrown(dartState[p.idx]) ? dartState[p.idx] : Camera.fieldOf(t.p); return Camera.label(d); };
+            return { video: on.video, cal: on.cal, tips: (hunting && seen.length ? seen.map(t => tips.find(o => apart(o, t) < 12) || t) : tips).map(t => ({ p: t.p, name: name(t) })), still: !hunting };
+        },
         get state() { return { on: !!on, ear, tips, hunting, locked, stirred: performance.now() - stirred < 5000, ask: on ? ask : null }; } };
 })();

@@ -638,7 +638,10 @@
 
         .turn-tool.ear { box-shadow: 0 0 0 calc(var(--level, 0) * 9px) rgba(0, 230, 118, 0.35); }
         #stand-text { flex: 1 1 90px; min-width: 0; color: #ddd; }
-        #camera-eye { display: none; position: fixed; left: 8px; width: 104px; height: 104px; border-radius: 12px; border: 2px solid #333; background: #000; pointer-events: none; z-index: 20; }
+        #camera-view { display: none; position: fixed; box-sizing: border-box; padding: 0; margin: 0; border-radius: 12px; border: 0; outline: 2px solid #ffb300; overflow: hidden; background: #000; z-index: 600; }
+        #camera-view.found { outline-color: var(--accent); }
+        #camera-eye { display: block; width: 100%; height: 100%; }
+        #camera-text { position: absolute; inset: auto 0 0 0; padding: 3px 6px 4px; font-size: 0.8rem; text-align: center; color: #fff; background: rgba(0, 0, 0, 0.65); white-space: pre; }
 
         #board-hint {
             position: absolute; left: 14px; bottom: 14px; display: none; pointer-events: none;
@@ -993,7 +996,7 @@
     </div>
 </div>
 
-<canvas id="camera-eye"></canvas>
+<button type="button" id="camera-view" onclick="Camera.resize()" aria-label="Camera picture" title="Camera picture"><canvas id="camera-eye"></canvas><b id="camera-text"></b></button>
 
 <input type="file" id="import-file" accept=".json,application/json" style="display:none;">
 
@@ -1068,13 +1071,13 @@
 
 <script src="online.js?v=5"></script>
 <script src="speech-intent.js?v=42"></script>
-<script src="finnish.js?v=6"></script>
-<script src="caller.js?v=10"></script>
-<script src="voice.js?v=36"></script>
+<script src="finnish.js?v=7"></script>
+<script src="caller.js?v=11"></script>
+<script src="voice.js?v=37"></script>
 <script src="board-math.js?v=1"></script>
 <script src="vision.js?v=7"></script>
-<script src="stand.js?v=12"></script>
-<script src="camera.js?v=11"></script>
+<script src="stand.js?v=13"></script>
+<script src="camera.js?v=12"></script>
 <script>
     const txt = { bust: 'BUST', win: 'Wins!' };
 
