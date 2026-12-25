@@ -377,8 +377,8 @@ const Voice = (() => {
 
     // Questions to the caller, and another game when this one is over.
     function answered(texts) {
-        if(ended() && texts.length && /^(kumoa|peru|peruuta|undo)( |[.!]|$)/i.test(texts[0].text)) { close(); manualPrev(); return true; } // it was not a win after all
-        const wish = texts.length ? SpeechIntent.wish(texts[0].text) : null;
+        if(ended() && texts.length && /^([kh]umoa|kumaa|peru|peruuta|undo)( |[.!]|$)/i.test(texts[0].text)) { close(); manualPrev(); return true; } // it was not a win after all
+        const wish = SpeechIntent.wished(texts);
         if(!wish) return false;
         if(wish === 'again') {
             if(gameActive && !players.some(p => p.finished)) return false; // not in the middle of a game

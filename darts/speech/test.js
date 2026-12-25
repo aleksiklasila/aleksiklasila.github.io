@@ -164,5 +164,13 @@ const W = [['Paljonko on jäljellä?', 'left'], ['Paljonko mulla on vielä', 'le
 const bad = W.filter(([t, w]) => (I.wish(t) || null) !== w);
 bad.forEach(([t, w]) => console.log('BAD wish', t, '| want', w, '| got', I.wish(t)));
 console.log('Questions', W.length - bad.length, '/', W.length);
-if(bad.length) process.exitCode = 1;
+
+// As they were heard, a little wrong
+const H = [['Uusin tarttelu.', 'again'], ['Odetaan levanssi.', 'again'], ['Miko on tilanne?', 'score'], ['Paljonko mulla on viele?', 'left'], ['Tripla kakskyt.', null], ['Kaheksantoista.', null], ['Tänään on kiva ilma.', null]];
+const ctx = (...parts) => ({ sums: true, x01: true, double: true, score: 501, typed: false, parts, thrown: parts.length, fix: true, auto: true }), d = (val, mult = 1) => ({ val, mult });
+const M = [['Ei ollut 9, vaan kolme.', ctx(d(7), d(19)), { 2: d(3) }], ['Viimeinen oli tupla seiska, hei seiska.', ctx(d(7, 2), d(20, 2), d(7)), { 3: d(7, 2) }], ['Ei vaan bitone.', ctx(d(12)), { 1: d(5) }], ['Saanko yhden oluen?', ctx(d(12)), null]];
+const bad2 = [...H.filter(([t, w]) => I.wished([{ text: t, p: 1 }]) !== w), ...M.filter(([t, c, w]) => { const b = I.understand([{ text: t, p: 1 }], c)[0], got = b && b.p >= 0.6 && b.heard >= 0.4 && !I.chatter(t, c) ? b.action.darts : null; return JSON.stringify(got) !== JSON.stringify(w); })];
+bad2.forEach(([t]) => console.log('BAD heard', t));
+console.log('Heard a little wrong', H.length + M.length - bad2.length, '/', H.length + M.length);
+if(bad.length || bad2.length) process.exitCode = 1;
 }

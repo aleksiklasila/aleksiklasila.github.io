@@ -38,8 +38,8 @@ const SpeechIntent = (() => {
     const FI_NUMBER = new RegExp(`^(sata)?(?:(${U})(${TEN}))?(?:(${U})(toista|toist|toiste|toistii+n?|tasta|tosta)?|(kymmenen|kymppi|kymppiin|kymppiä|kympin|kympit|kymmenes))?$`);
     const FI_MIXED = new RegExp(`^(sata)?(${U})(?:kymmentä|kyt|kyd|kut|k)?((?:ykkö|kakko|kolmo|nelo|vii?to|kuto|seisk|kasi|ysi).*)$`);
     const FI_RUN = new RegExp(`^(${U})(${U})$`); // "kaheksanviis"
-    const NOUNS = [[/^y+([kt]+ö|ks[iy])/, 1], [/^kakko/, 2], [/^kolmo/, 3], [/^nelo/, 4], [/^[vpt]ii?to/, 5], [/^kuu?to/, 6], [/^seisk/, 7], [/^kass?i/, 8], [/^ysi/, 9]];
-    const NOUN_END = /^(y+(?:[kt]+ö|ks[iy](?=nen|sen|stä))|kakko|kolmo|nelo|[vpt]ii?to|kuu?to)(ne|nen|inen|isen|en|in|neen|neja|seen|sen|sta|stä|set|sia|siä|sel|sella|sellä|selle|ni|s|n|si)?$|^(seiska|kass?i|ysi)(n|an|in|a|ä|t|oja|eja|iä|ia|lla|llä|ni)?$/;
+    const NOUNS = [[/^y+([kt]+ö|ks[iy])/, 1], [/^kakko/, 2], [/^kolm[oa]n/, 3], [/^kolmo/, 3], [/^nelo/, 4], [/^[vptb]ii?(to|tan)/, 5], [/^kuu?to/, 6], [/^seisk/, 7], [/^kass?i/, 8], [/^ysi/, 9]];
+    const NOUN_END = /^(y+(?:[kt]+ö|ks[iy](?=nen|sen|stä))|kakko|kolm(?:o|a(?=ne(?:n|$)|ni$))|nelo|[vptb]ii?t(?:o|a(?=nen?$))|kuu?to)(ne|ni|nen|inen|isen|en|in|neen|neja|seen|sen|sta|stä|set|sia|siä|sel|sella|sellä|selle|ni|s|n|si)?$|^(seiska|kass?i|ysi)(n|an|in|a|ä|t|oja|eja|iä|ia|lla|llä|ni)?$/;
 
     function numberWord(w) {
         if(w in EN) return { n: EN[w], en: true };
@@ -74,7 +74,7 @@ const SpeechIntent = (() => {
         ['left', /^(remaining|remains|left|need|needs|leaves|leaving|enää|jäljellä|jäljelle|jäi|jää|jäis|jäisi)$/], ['tool', /^(darts?|arrows?|throws?|tikka\S*|tikal\S*|heittoa|heitolla|heittoo|nuol\S*)$/],
         ['first', /^(first|eka|ekaks|ekaksi|ekan|ekalla|ensin|ensimmäi\S*)$/], ['second', /^(second|toka|tokan|tokalla|toinen|toisella|toisen)$/],
         ['third', /^(third|kolmas|kolmannen|kolmannella)$/], ['last', /^(last|final|viimeinen|viimeisen|viimeisellä|viimonen|vika|vikan)$/],
-        ['undo', /^(undo|scratch|wrong|väärin|peru|perus+e|perusin|peruuta\S*|peruta|perutaan|kumoa|poista|delete|remove|cancel|clear|erase|pyyhi)$/],
+        ['undo', /^(undo|scratch|wrong|väärin|peru|perus+e|perusin|peruuta\S*|peruta|perutaan|[kh]umoa|kumaa|poista|delete|remove|cancel|clear|erase|pyyhi)$/],
         ['next', /^(next|seuraava|seuraavan|seuraavalle|seuraavaks|seuraavaksi|valmis|confirm|vahvista|hyväksy|submit)$/],
         ['all', /^(all|every|kaikki|kaikilla|jokainen)$/], ['won', /^(checkout|voitin|voitto|voitettu)$/], ['hit', /^(hits?|osu\S*)$/], ['shanghai', /^(shanghai|sanghai)$/]
     ];
@@ -574,7 +574,7 @@ const SpeechIntent = (() => {
         const darts = ctx.parts;
         if(ctx.typed || !darts || !darts.length || darts.some(d => d.total !== undefined)) return null;
         text = text.toLowerCase().replace(/[.,;:!?]+(?=\s|$)/g, ' ').replace(/(\S)?vaan(?=si[nmk]+|tupla|tripla)/g, '$1 vaan ').replace(/(hu?ti|ohi)vaan/g, '$1 vaan').replace(/ (van|vain) (?=\S+( \S+)?\s*$)/, ' vaan ')
-            .replace(/(^| )uti(?= )/g, '$1huti').replace(/(^| )si[nmk]+[kp]*u(?= |$)/g, '$1sinkku');
+            .replace(/(^| )uti(?= )/g, '$1huti').replace(/(^| )\S*i\S*pl+aa?(?= \S)/g, '$1tripla').replace(/(^| )[vb]it[ao]ne?n?(?= |$)/g, '$1vitonen').replace(/(^| )si[nmk]+[kp]*u(?= |$)/g, '$1sinkku');
         const t = ` ${text.replace(/\s+/g, ' ')} `, out = [];
         const put = (i, d, cost) => { if(legal(d) && (d.val !== darts[i].val || d.mult !== darts[i].mult)) out.push({ action: { do: 'set', darts: { [i + 1]: d } }, cost }); };
         const swap = t.match(/^(.*?) (?:ei|not|wasn't|isn't)(?: (?:se|toi|tää|tuo|ollu|ollut|oo|ole|it|a|the))* (\S.*?) (?:vaan|but) (.+)$/), minus = !swap && t.match(/^(.+?) (?:eikä|ei|not)(?: (?:mikään|a|the))? (\S.*)$/);
@@ -584,12 +584,21 @@ const SpeechIntent = (() => {
             const place = right.place || wrong.place || (head && head.place);
             darts.forEach((d, i) => {
                 if(place && place !== i + 1) return;
-                const was = (wrong.val === undefined || wrong.val === d.val) && (!wrong.mult || wrong.mult === d.mult), near = wrong.val !== undefined && wrong.val === d.val;
+                const was = (wrong.val === undefined || wrong.val === d.val) && (!wrong.mult || wrong.mult === d.mult), near = wrong.val !== undefined && (wrong.val === d.val || (d.val > 0 && wrong.val > 0 && (wrong.val === d.val - 10 || wrong.val * 10 === d.val))); // 19 is easily heard as 9, kakskyt as 2
                 // "Tupla viis eikä tripla": the ring alone leaves the number to the other half.
                 const same = wrong.val !== undefined || right.val === undefined || right.val === d.val;
                 put(i, asDart(right, right.val === undefined && wrong.val !== undefined ? { ...d, val: wrong.val } : d), (was && same ? 0 : was || near ? 0.8 : 1.6) - (place ? 0.8 : 0));
             });
-            return out.length ? out.map(o => ({ ...o, cost: Math.max(0, o.cost) })) : null;
+            // "Ei A vaan B": it is B that counts, also when A came out wrong.
+            const far = swap && right.val !== undefined && out.length ? Math.max(0, Math.min(...out.map(o => o.cost)) - 0.45) : 0;
+            return out.length ? out.map(o => ({ ...o, cost: Math.max(0, o.cost - far) })) : null;
+        }
+        // "Viimeinen oli tupla seiska, hei seiska": what is in the board now is what it was not.
+        const or = t.match(/^(.+?) (?:eli|hei|e|a) (\S.*)$/);
+        if(or) {
+            const right = piece(or[1], ctx), wrong = piece(or[2], ctx), at = right && right.val !== undefined && wrong && wrong.val !== undefined ? darts.map((d, i) => i).filter(i => (!right.place || right.place === i + 1) && darts[i].val === wrong.val && darts[i].mult === (wrong.mult || 1)) : [];
+            at.forEach(i => put(i, asDart(right, {}), 0.1 + (darts.length - 1 - i) * 0.05));
+            if(out.length) return out;
         }
         const one = piece(text, ctx);
         if(!one) return null;
@@ -666,10 +675,22 @@ const SpeechIntent = (() => {
         return null;
     }
 
+    // The same from everything that was heard, also when a letter or two of a longer wish came out wrong.
+    const WISHES = Object.entries({
+        left: ['paljonko on jäljellä', 'paljonko mulla on vielä', 'paljon jäljellä', 'mitä jäljellä'], aim: ['mitä mun pitää heittää', 'mihin kannattaa heittää', 'mitä heitän', 'mitä heittää'], who: ['kenen vuoro', 'kenen vuoro on', 'kuka heittää'],
+        score: ['mikä on tilanne', 'mikä tilanne', 'mitkä on pisteet', 'pistetilanne'], again: ['uusintaottelu', 'otetaan uusintaottelu', 'otetaan revanssi', 'revanssi', 'pelataan uudestaan'],
+    }).flatMap(([k, l]) => l.map(t => [k, t.replace(/ /g, '')]));
+    function wished(texts) {
+        for(const { text, p } of texts) if(p >= 0.15 && wish(text)) return wish(text);
+        const t = texts.length ? texts[0].text.toLowerCase().replace(/[^\p{L}]/gu, '') : '';
+        const near = WISHES.map(([k, w]) => ({ k, d: distance(t, w, 4) / w.length })).sort((a, b) => a.d - b.d)[0];
+        return t.length >= 7 && near.d <= 0.2 ? near.k : null;
+    }
+
     // Mostly other words than scores: people talking among themselves.
     function chatter(text, ctx) {
         const { list, unknown } = tokens(text, ctx);
-        return !list.length || unknown > list.length + 1;
+        return !list.length || unknown > list.length + 1 || (ctx && ctx.auto && unknown > 1 && list.length === 1 && list[0].k === 'num' && !/(^| )(oli\S*|ei|eiku\S*|vaan|vain|was|not|no) (\S+ )?\S+$/.test(text.toLowerCase().replace(/[^\p{L}\d ]/gu, ''))); // "saanko yhden oluen"
     }
 
     // ctx: sums = the round can be one number, x01, double = ends on a double, score = points left before the round, thrown = darts in so far (0 for a typed total),
@@ -902,6 +923,6 @@ const SpeechIntent = (() => {
         return list[0].k === 'first' && told < 3 && !list.some(t => t.k === 'third' || t.k === 'last');
     }
 
-    return { BUST, answer, wish, chatter, understand, agree, other, read, whole, open };
+    return { BUST, answer, wish, wished, chatter, understand, agree, other, read, whole, open };
 })();
 if(typeof module !== 'undefined') module.exports = SpeechIntent;
