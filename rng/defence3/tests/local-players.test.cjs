@@ -172,6 +172,19 @@ async function plan(browser) {
     assert.equal(await J('turnState.t'), 1 - first, 'the other one first now'); await sleep(400); assert.equal(await J('!_seats.whole && camera.zoom === 1'), true, 'their own view again');
     const went = await J('gameTime') - at; assert.ok(went >= 5 * 20 - 2 && went <= 5 * 20 + 8, 'five seconds: ' + went);
     assert.notDeepEqual(await xy(), was);
+    // Saved, and played on from the file by the same players, each with their own view.
+    await J('LOCAL_NAMES[1] = "Ann"; camera.zoom = .7; camera.x = 100; camera.y = 60; clampCamera()');
+    const saver = await J('localPlayerId'), army = await J("[0, 1].map(t => units.filter(u => u.owner === t && !u.dead).length)");
+    await J("(async () => { const parts = await captureSoloGameSnapshotParts(); window.__file = new File([...soloGameSnapshotJsonParts(parts)], 'scene.json'); })()"); await J('_returnToMainMenuWithStatus()'); await sleep(1000);
+    await J("(async () => restoreSoloGameSnapshot(await readSoloGameSnapshotFile(__file)))()"); await p.until('turnState !== null && turnState.hold && turnState.t >= 0 && gameTime >= TICK_RATE', 120000);
+    assert.deepEqual(await J('[TURNS, seatTeams, LOCAL_TEAMS, LOCAL_NAMES, fullVisibility]'), [{ len: 60, act: 5, gap: 0, seats: [0, 1] }, [0, 1], [1], { 1: 'Ann' }, true]);
+    assert.deepEqual(await J("[0, 1].map(t => units.filter(u => u.owner === t && !u.dead).length)"), army);
+    for (let i = 0; i < 2; i++) {
+        await p.until('!_seats.held && turnState.t === localPlayerId', 20000); await sleep(400);
+        assert.equal(await J('Math.abs(camera.zoom - .7) < .001 && Math.abs(camera.x - 100) < 2'), await J('localPlayerId') === saver, 'their own view'); await p.shot('plan-loaded' + i);
+        await p.click('#btn-turn-end'); await sleep(400);
+    }
+    await p.until('!turnState.hold', 15000);
     assert.deepEqual(p.errors, []);
     await p.close();
 }

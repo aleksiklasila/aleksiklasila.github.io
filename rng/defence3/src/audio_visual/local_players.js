@@ -85,6 +85,33 @@ function localMatchPrepare(main, locals, online) {
     if (locals.length) { fullVisibility = true; teamVisibilityHistory = false; }
 }
 
+// ---- a saved scene ---- (utils_solo_snapshot.js: who plays at this device, and the turns.)
+function turnsSaved() {
+    if (!TURNS) return null;
+    const seats = localSeatsOn() ? localSeatsAlive() : [], many = seats.length > 1;
+    if (many) _seatKeep();
+    const V = _seats.views;
+    return { len: TURNS.len, act: TURNS.act, seats: many ? seats : [], names: many ? { ...LOCAL_NAMES } : {},
+        views: many ? Object.fromEntries(seats.filter(t => V[t]).map(t => [t, { x: V[t].x / TILE, y: V[t].y / TILE, zoom: V[t].zoom }])) : {} };
+}
+function turnsLoad(h) {
+    LOCAL_TEAMS = []; LOCAL_NAMES = {}; seatTeams = []; TURNS = null;
+    const T = h.turns;
+    if (!T || !menuExperimentalOn()) return;
+    EXPERIMENTAL_ON = true;
+    TURNS = turnsValid({ len: T.len, act: T.act, gap: 0, seats: (Array.isArray(T.seats) ? T.seats : []).filter(t => h.teams.includes(t)) });
+    if (!TURNS.seats.length) return;
+    seatTeams = TURNS.seats.slice(); LOCAL_TEAMS = seatTeams.slice(1); localPlayerId = seatTeams[0];
+    for (const t of LOCAL_TEAMS) if (T.names && T.names[t]) LOCAL_NAMES[t] = String(T.names[t]).slice(0, 24);
+    _seatWait = menuTurnWait();
+    fullVisibility = true; teamVisibilityHistory = false;
+}
+function seatViewsLoad(h) {
+    for (const t of seatTeams) { const v = h.turns.views && h.turns.views[t]; if (v && v.zoom > 0 && Number.isFinite(v.x) && Number.isFinite(v.y)) _seats.views[t] = { x: v.x * TILE, y: v.y * TILE, zoom: v.zoom }; }
+    const v = _seats.views[localPlayerId];
+    if (seatTeams.length && v) { camera.x = v.x; camera.y = v.y; camera.zoom = v.zoom; }
+}
+
 // ---- in the lobby ----
 // [{ t: team, name }], beside this page's own player.
 let lobbyLocals = [];
