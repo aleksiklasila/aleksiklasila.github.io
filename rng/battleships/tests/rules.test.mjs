@@ -78,26 +78,41 @@ const zone = z => ({ zone: z })
   S.phase = 'move'; assert.equal(put(rows), false, 'too late')
 }
 { // straight ahead only, unless the host allows more
-  const S = room(2); R.start(S, rng); at(S, 0, 5)
+  const S = room(2, { sight: 0 }); R.start(S, rng); at(S, 0, 5)
   const m = { game: 1, round: 1, cells: [0] }, zones = phase => { S.phase = phase; return [...Array(9).keys()].filter(z => R.valid(S, '0', { ...m, phase, zone: z })) }
-  assert.deepEqual(zones('move'), [0, 1, 2, 3, 6]); assert.deepEqual(zones('aim'), [1, 2, 3, 6])
+  assert.deepEqual(zones('move'), [0, 1, 3], 'only next to it'); assert.deepEqual(zones('aim'), [1, 2, 3, 6])
   const next = z => [...Array(9).keys()].filter(b => R.near(z, b, S.cfg))
   assert.deepEqual(next(4), [1, 3, 5, 7]); assert.deepEqual(next(0), [1, 3])
   S.cfg.diagonal = 1
   assert.deepEqual(next(0), [1, 3, 4])
-  assert.equal(zones('move').length, 9); assert.equal(zones('aim').length, 8)
+  assert.deepEqual(zones('move'), [0, 1, 3, 4]); assert.equal(zones('aim').length, 8)
+}
+{ // the script: in turn, nobody left out, never too long
+  const S = room(8, { m: 10 }); R.start(S, rng); S.phase = 'aim'
+  R.fire(S, { 0: { zone: S.players[1].zone, cells: [0] }, 1: { zone: S.players[0].zone, cells: [5] } }, rng)
+  const { lines, shots, end } = R.script(S)
+  assert.equal(lines.length, 2); assert.ok(lines[1].start >= lines[0].start + lines[0].length && shots.at(-1) + R.FLIGHT < end)
+  for (const p of S.players) p.powers = ['rain']
+  R.fire(S, Object.fromEntries(S.players.map(p => [p.id, { zone: (p.zone + 4) % 16, cells: [0, 1, 2, 3, 4], power: 'rain' }])), rng)
+  assert.ok(R.fireTime(S) < 9500); assert.equal(R.script(S).lines.length, 8)
+  S.shots = []; assert.equal(R.fireTime(S), 400)
 }
 { // moves
-  const S = room(3, { diagonal: 1 }); R.start(S, rng); S.phase = 'move'; at(S, 0, 1, 8)
+  const S = room(3); R.start(S, rng); S.phase = 'move'; at(S, 0, 1, 8)
   const m = { game: 1, round: 1, phase: 'move' }
-  assert.equal(R.valid(S, '0', { ...m, zone: 1 }), false, 'a neighbour is there')
-  assert.equal(R.valid(S, '0', { ...m, zone: 8 }), true, 'the fog does not tell')
-  assert.equal(R.valid(S, '0', { ...m, zone: 9 }), false)
-  R.move(S, { 0: zone(4), 1: zone(4) }, rng)
-  assert.ok(S.players[0].bumped && S.players[1].bumped && !S.players[2].bumped)
-  assert.equal(new Set(S.players.map(p => p.zone)).size, 3)
-  at(S, 0, 1, 8); R.move(S, { 0: zone(8) }, rng)
-  assert.ok(S.players[0].bumped); assert.equal(S.players[2].zone, 8); assert.equal(S.players[1].zone, 1)
+  assert.equal(R.valid(S, '0', { ...m, zone: 1 }), false, 'someone is there')
+  assert.equal(R.valid(S, '0', { ...m, zone: 3 }), true); assert.equal(R.valid(S, '0', { ...m, zone: 9 }), false)
+  R.move(S, { 0: zone(3) }, rng); assert.deepEqual(S.players.map(p => p.zone), [3, 1, 8])
+  // Both want the middle: one may get it, nobody ends up far away or on another.
+  const ends = new Set()
+  for (let i = 0; i < 300; i++) {
+    at(S, 3, 1, 8); R.move(S, { 0: zone(4), 1: zone(4) }, rng)
+    const [a, b, c] = S.players.map(p => p.zone)
+    assert.ok([3, 0, 4, 6].includes(a) && [1, 0, 2, 4].includes(b) && c === 8 && a !== b, [a, b, c].join())
+    assert.deepEqual(S.players.map(p => p.bumped), [a !== 4, b !== 4, false])
+    ends.add(a)
+  }
+  assert.equal(ends.size, 4)
 }
 { // shots, kills, and who comes first
   const S = room(3, { when: 1 }); R.start(S, rng); at(S, 0, 1, 8); S.phase = 'aim'
@@ -170,7 +185,7 @@ const aim = (o, cell, cfg) => [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, y]) =>
     let rounds = 0, darts = 0, used = 0
     const games = m > 6 ? 15 : 60
     for (let g = 0; g < games; g++) {
-      const S = room(k, { n, m, diagonal }); R.start(S, rng)
+      const S = room(k, { n, m, diagonal, sight: g % 2 }); R.start(S, rng)
       while (!R.over(S) && S.round < 1000) {
         for (const phase of ['move', 'aim']) {
           S.phase = phase
@@ -220,7 +235,7 @@ for (const [k, n, m] of [[2, 3, 10], [4, 3, 10], [4, 3, 8], [4, 3, 6], [2, 3, 4]
       }
       for (const id in picks) assert.ok(R.valid(S, id, { game: 1, round: S.round, phase: 'aim', ...picks[id] }))
       R.fire(S, picks, rng)
-      assert.ok(R.fireTime(S) <= 7000)
+      assert.ok(R.fireTime(S) <= 9500)
       R.news(S, rng)
       if (R.over(S)) break
     }

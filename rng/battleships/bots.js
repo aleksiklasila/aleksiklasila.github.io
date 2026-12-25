@@ -1,15 +1,15 @@
 // Simple computer players, run by the host. They go by what a player in their
-// place would see: the zones next to them, and the marks on a fleet there.
+// place would see: who is in sight, and the marks on a fleet they can reach.
 import { SIZE, pack } from './draw.js'
-import { alive, inLine, lengths, line, near, reach, shipCells, valid } from './rules.js'
+import { alive, inLine, lengths, line, near, reach, sees, shipCells, valid } from './rules.js'
 
 const pick = (list, rng) => list[Math.floor(rng() * list.length)]
 const all = n => Array.from({ length: n }, (_, i) => i)
 
 export function move(S, p, rng = Math.random) {
-  const { cfg } = S, seen = alive(S).filter(o => near(o.zone, p.zone, cfg))
+  const { cfg } = S, seen = alive(S).filter(o => o !== p && sees(o.zone, p.zone, cfg))
   const free = all(cfg.n ** 2).filter(zone => valid(S, p.id, { game: S.game, round: S.round, phase: 'move', zone }))
-  const close = free.filter(z => seen.some(o => near(z, o.zone, cfg)))
+  const close = free.filter(z => seen.some(o => inLine(z, o.zone, cfg)))
   return { zone: pick(close.length && rng() < .7 ? close : free, rng) }
 }
 
@@ -25,7 +25,7 @@ function odds(hits, misses, cfg) {
 }
 
 export function aim(S, p, rng = Math.random) {
-  const { cfg } = S, { m } = cfg, seen = alive(S).filter(o => near(o.zone, p.zone, cfg))
+  const { cfg } = S, { m } = cfg, seen = alive(S).filter(o => o !== p && inLine(o.zone, p.zone, cfg) && sees(o.zone, p.zone, cfg))
   // Someone in sight, rather the one hit most; else a shot into the dark.
   const o = seen.sort((a, b) => b.hits.length - a.hits.length)[rng() < .7 ? 0 : Math.floor(rng() * seen.length)]
   const zone = o ? o.zone : pick(all(cfg.n ** 2).filter(z => z !== p.zone && inLine(p.zone, z, cfg) && !near(z, p.zone, cfg)), rng)

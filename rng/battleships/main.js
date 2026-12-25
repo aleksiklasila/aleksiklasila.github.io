@@ -29,7 +29,7 @@ if (!R.COLORS[look.face]) look.face = Math.floor(Math.random() * R.COLORS.length
 const keep = () => write(localStorage, LOOK, look)
 const now = () => performance.now()
 const host = () => net.isHost
-const quick = { news: 2400, fire: 1500 }
+const quick = { news: 2400, sail: 300, fire: 1500 }
 
 const view = new View({
   me,
@@ -89,7 +89,8 @@ function toLobby() {
 }
 function next() {
   if (S.phase === 'place') enter('move')
-  else if (S.phase === 'move') { R.move(S, picks); enter('aim') }
+  else if (S.phase === 'move') { R.move(S, picks); if (R.alive(S).some(p => S.moves.some(m => m.id === p.id && m.from !== m.want))) enter('sail', R.SAIL); else enter('aim') }
+  else if (S.phase === 'sail') enter('aim')
   else if (S.phase === 'aim') { R.fire(S, picks); enter('fire', R.fireTime(S)) }
   else if (S.phase === 'fire') { if (R.news(S)) enter('news', quick.news); else go() }
   else if (S.phase === 'news') go()
