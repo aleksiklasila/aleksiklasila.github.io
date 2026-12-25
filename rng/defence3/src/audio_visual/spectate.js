@@ -9,7 +9,7 @@
 // is. The simulation knows nothing of it.) Costs a player in the match one check a frame.
 const _watch = { own: -1, el: null, key: '', follow: false, at: 0, to: null };
 perMatch(() => { _watch.own = -1; _watch.key = ''; _watch.follow = false; _watch.to = null; if (_watch.el) _watch.el.hidden = true; });
-function ownTeamId() { return _watch.own >= 0 ? _watch.own : localPlayerId; }
+function ownTeamId() { return _seatActing >= 0 ? _seatActing : _watch.own >= 0 ? _watch.own : localPlayerId; }
 function watchingMatch() { return gameStarted && (localDefeated || spectateMode !== 'none'); }
 // Back to one's own team (a repair found it alive).
 function watchEnd() {
@@ -57,6 +57,7 @@ function _watchPlace(score, meet = false) {
 }
 const watchTeamName = t => {
     if (AI_TEAMS.includes(t)) return typeof aiTeamLabel === 'function' ? aiTeamLabel(t) : 'AI';
+    if (LOCAL_TEAMS.includes(t) || (seatTeams.length && t === seatTeams[0])) return LOCAL_NAMES[t] || TEAM_COLOR_NAMES[t] || 'Player';
     const P = isMultiplayer ? (matchStartLobbyPlayers.length ? matchStartLobbyPlayers : lobbyPlayers).filter(p => p && getTeamIdForPeer(p.peerId) === t).map(p => p.name || 'Player') : [];
     return P.length ? P.join(', ').slice(0, 28) : t === ownTeamId() ? 'You' : TEAM_COLOR_NAMES[t] || 'Team';
 };

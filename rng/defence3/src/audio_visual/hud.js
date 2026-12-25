@@ -1519,6 +1519,7 @@ function updateHUD() {
     if (_hudEls.builds && typeof playerStructureCount === 'function') _renderHudBuilds(playerStructureCount(localPlayerId), getPlayerStructureLimit());
     let secs = Math.floor(gameTime / TICK_RATE);
     if (modeState !== null) modeHudUpdate();
+    if (turnState !== null || seatTeams.length) localHud();
     if (localDefeated || _watch.key !== '') watchHud();
     if (_hudCache.time !== secs) { _hudCache.time = secs; let m = Math.floor(secs / 60), s = secs % 60; _hudEls.time.textContent = `${m}:${s.toString().padStart(2, '0')}`; }
     let netText = _hudNetText();
@@ -6329,8 +6330,8 @@ function showGameOver() {
     let el = document.getElementById('game-over');
     el.style.display = 'flex';
     fullVisibility = true;
-    const won = winner === ownTeamId();
-    document.getElementById('go-title').textContent = won ? 'VICTORY' : 'DEFEAT';
+    const seats = localSeatsOn(), won = seats ? seatTeams.includes(winner) : winner === ownTeamId();
+    document.getElementById('go-title').textContent = won ? (seats ? watchTeamName(winner) + ' WINS' : 'VICTORY') : 'DEFEAT';
     document.getElementById('go-title').style.color = won ? '#4f4' : '#f44';
     let secs = Math.floor(gameTime / TICK_RATE);
     document.getElementById('go-stats').textContent = `Game lasted ${secs >= 3600 ? Math.floor(secs / 3600) + 'h ' : ''}${secs >= 60 ? Math.floor(secs / 60) % 60 + 'm ' : ''}${secs % 60}s` + (!won && winner >= 0 ? `. ${watchTeamName(winner)} (${TEAM_COLOR_NAMES[winner] || 'team'}) won.` : '');

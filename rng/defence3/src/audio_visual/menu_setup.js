@@ -92,6 +92,10 @@ function menuRefresh() {
     mine.hidden = mine.disabled = !exp || !mine.children.length;
     for (const id of ['cfg-mapsize', 'cfg-mapheight', 'cfg-void-density', 'cfg-mine-density']) { const el = _menuEl(id); el.disabled = !!custom; el.classList.toggle('is-given', !!custom); }
     if (custom) { _menuEl('cfg-mapsize').value = String(custom.w); _menuEl('cfg-mapheight').value = custom.h === custom.w ? '0' : String(custom.h); }
+    // (Who shares a screen sees everything: so does everybody.)
+    { const el = _menuEl('cfg-full-vis'), all = exp && lobbyLocals.length > 0; if (all && !el.disabled) { _menu.visWas = el.value; el.value = 'full'; el.disabled = true; } else if (!all && el.disabled) { el.disabled = false; el.value = _menu.visWas; } el.classList.toggle('is-given', all); }
+    for (const id of ['length', 'wait']) _menuEl(`cfg-turn-${id}-custom`).hidden = _menuEl('cfg-turn-' + id).value !== 'custom';
+    _menuEl('turn-wait-row').hidden = _menuEl('turn-length-row').hidden = !exp || !lobbyLocals.length || arena;
     lobbyAiRender();
     menuLimitsShown();
     // (One line of what the mode is; more with Ctrl over it.)
@@ -278,7 +282,8 @@ function lobbyRulesNow() {
     if (!_menu.ready) return null;
     menuRulesRead();
     const has = how => !EXPERIMENTAL_ON ? [] : VOTE_ITEMS.filter(v => { const it = VOTES.items[v.id]; return it && it.how === how && (VOTES.items.mode || ((!v.mode || v.mode === gameMode) && (!v.not || v.not !== gameMode))); }).map(v => v.id);
-    return { mode: gameMode, wins: MODE_SETUP.wins, votes: has('vote'), random: has('random'), ais: lobbyAis.slice(), aiSetup: aiSetupValid(lobbyAiSetup, lobbyAis) };
+    return { mode: gameMode, wins: MODE_SETUP.wins, votes: has('vote'), random: has('random'), ais: lobbyAis.slice(), aiSetup: aiSetupValid(lobbyAiSetup, lobbyAis),
+        ...(lobbyLocals.length ? { locals: lobbyLocals.map(l => ({ t: l.t, name: localLobbyName(l.t) })), turn: menuTurnLen() } : {}) };
 }
 function lobbyRulesTake(rules) { lobbyRules = rules && typeof rules === 'object' ? rules : null; if (lobbyRules) { _aisOwn = _aisOwn || { ais: lobbyAis, setup: lobbyAiSetup }; lobbyAis = aiTeamsValid(lobbyRules.ais); lobbyAiSetup = aiSetupValid(lobbyRules.aiSetup, lobbyAis); } }
 function lobbyRulesRender() {
@@ -292,6 +297,8 @@ function lobbyRulesRender() {
         if (list(R.votes).length) html += `<span title="In turns, before the match.">Vote: <b>${names(R.votes)}</b></span>`;
         if (list(R.random).length) html += `<span>Random: <b>${names(R.random)}</b></span>`;
     }
+    // (Somebody shares the host's screen: turns, but in the arena.)
+    if (M && Array.isArray(R.locals) && R.locals.length && R.mode !== 'arena' && turnLenValid(R.turn)) html += `<span>Turns: <b>${turnLenLabel(R.turn)}</b></span>`;
     if (box.dataset.html !== html) { box.dataset.html = html; box.innerHTML = html; }
     box.hidden = !html;
     lobbyAiRender();
@@ -301,9 +308,12 @@ function lobbyRulesRender() {
 let lobbyAis = [];
 let lobbyAiSetup = {}; // (By team: match_modes.js AI_OPTIONS.)
 // (The teams that players have: an AI in the way of one takes another, or goes.)
-function lobbyAiTaken() { return new Set(isHost || connections.length ? lobbyPlayers.map(p => Math.max(0, TEAM_PRESET_COLORS.indexOf(normalizeLobbyColor(p.color)))) : [0]); }
-function lobbyAiSettle(taken = lobbyAiTaken()) {
+function _lobbyPlayersTaken() { return new Set(isHost || connections.length ? lobbyPlayers.map(p => Math.max(0, TEAM_PRESET_COLORS.indexOf(normalizeLobbyColor(p.color)))) : [0]); }
+function lobbyAiTaken() { return new Set([..._lobbyPlayersTaken(), ...lobbyLocalsShown().map(l => l.t)]); }
+function lobbyAiSettle(taken = _lobbyPlayersTaken()) {
     const out = [];
+    lobbyLocalsSettle(taken);
+    taken = new Set([...taken, ...lobbyLocals.map(l => l.t)]);
     if (!menuExperimentalOn()) return lobbyAis = out;
     for (let t of lobbyAis) { if (taken.has(t) || out.includes(t)) t = TEAM_PRESET_COLORS.findIndex((_, i) => !taken.has(i) && !lobbyAis.includes(i) && !out.includes(i)); if (t >= 0) out.push(t); }
     // (One that had to take another team keeps its settings.)
@@ -326,14 +336,16 @@ function lobbyAiRender() {
     if (lobbyAis.length) aiFilesWarm();
     const taken = lobbyAiTaken(), free = TEAM_PRESET_COLORS.length - taken.size - lobbyAis.length;
     const words = t => _escapeHtml(aiSetupWords(aiSetupOne(lobbyAiSetup[t])).join(' · '));
-    const html = (!menuExperimentalOn() && mine) || lobbyUiMode === 'main' ? '' : lobbyAis.map(t => { const c = TEAM_PRESET_COLORS[t], name = TEAM_COLOR_NAMES[t]; return `<div class="lobby-ai"><${mine ? `button type="button" data-ai-color="${t}"` : 'span'} class="lobby-color is-shown" style="--c:${c}" title="${name} team${mine && free > 0 ? ': press for another' : ''}" aria-label="AI: ${name} team"></${mine ? 'button' : 'span'}><b>AI</b>${mine ? `<button type="button" class="lobby-ai-set" data-ai-set="${t}" title="How it plays" aria-label="Set how the ${name} AI plays">${words(t)} <i>⚙</i></button>` : `<span>${words(t)}</span>`}${mine ? `<button type="button" data-ai-out="${t}" title="Take it out" aria-label="Take the ${name} AI out">✕</button>` : ''}</div>`; }).join('')
-        + (mine && free > 0 ? `<button type="button" id="btn-add-ai" title="A computer player on a free team">+ Add AI</button>` : '');
+    const html = (!menuExperimentalOn() && mine) || lobbyUiMode === 'main' ? '' : lobbyLocalsHtml(mine, free) + lobbyAis.map(t => { const c = TEAM_PRESET_COLORS[t], name = TEAM_COLOR_NAMES[t]; return `<div class="lobby-ai"><${mine ? `button type="button" data-ai-color="${t}"` : 'span'} class="lobby-color is-shown" style="--c:${c}" title="${name} team${mine && free > 0 ? ': press for another' : ''}" aria-label="AI: ${name} team"></${mine ? 'button' : 'span'}><b>AI</b>${mine ? `<button type="button" class="lobby-ai-set" data-ai-set="${t}" title="How it plays" aria-label="Set how the ${name} AI plays">${words(t)} <i>⚙</i></button>` : `<span>${words(t)}</span>`}${mine ? `<button type="button" data-ai-out="${t}" title="Take it out" aria-label="Take the ${name} AI out">✕</button>` : ''}</div>`; }).join('')
+        + (mine && free > 0 ? `<button type="button" id="btn-add-ai" title="A computer player on a free team">+ Add AI</button>` : '') + (mine && free > 0 && lobbyLocals.length < LOCAL_MOST - 1 ? `<button type="button" id="btn-add-local">+ Add Local Player</button>` : '');
     if (box.dataset.html !== html) { box.dataset.html = html; box.innerHTML = html; }
+    lobbyLocalNamesPut();
 }
 function _lobbyAiPress(ev) {
     const b = ev.target.closest('button');
     if (!b || lobbyUiMode === 'guest' || lobbyDraft) return;
     const taken = lobbyAiTaken(), next = from => { for (let i = 1; i <= TEAM_PRESET_COLORS.length; i++) { const t = (from + i) % TEAM_PRESET_COLORS.length; if (!taken.has(t) && !lobbyAis.includes(t)) return t; } return -1; };
+    if (_lobbyLocalPress(b, next)) return;
     if (b.id === 'btn-add-ai') { const t = next(-1); if (t >= 0) { const last = lobbyAis[lobbyAis.length - 1]; lobbyAiSetup[t] = aiSetupOne(lobbyAiSetup[last]); lobbyAiSet([...lobbyAis, t]); } const again = _menuEl('btn-add-ai'); if (again) again.focus(); }
     else if (b.dataset.aiSet) openAiSetup(Number(b.dataset.aiSet));
     else if (b.dataset.aiOut) lobbyAiSet(lobbyAis.filter(t => t !== Number(b.dataset.aiOut)));
@@ -449,6 +461,7 @@ function initMenuSetup() {
     press('btn-choose-close', () => _menuEl('choose-popup').close());
     _menuEl('choose-things').addEventListener('click', ev => { const b = ev.target.closest('[data-ban]'); if (b) _choosePress(b.dataset.ban); });
     _menuEl('lobby-ais').addEventListener('click', _lobbyAiPress);
+    initLocalPlayers();
     _menuEl('ai-options').addEventListener('change', _aiSetupChange);
     press('btn-ai-close', () => _menuEl('ai-popup').close());
     press('btn-ai-all', () => { for (const t of lobbyAis) lobbyAiSetup[t] = aiSetupOne(lobbyAiSetup[_aiSetupOf]); lobbyAiSet(lobbyAis); _menuEl('ai-popup').close(); });

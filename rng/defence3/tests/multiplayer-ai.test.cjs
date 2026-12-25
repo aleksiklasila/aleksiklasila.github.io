@@ -1,7 +1,7 @@
 // The computer's teams (src/ai, experimental) in real lockstep matches: every peer has the same state at every tick, with
 // no AI traffic of any kind; one that comes back, a host that leaves, a host alone with AIs, the arena; and a match
 // without them, which loads nothing of them.
-//   node tests/multiplayer-ai.test.cjs [off|play|many|settings|watch|reload|waiting|early|king|moved|rematch|alone|arena|worker]
+//   node tests/multiplayer-ai.test.cjs [off|play|many|settings|watch|reload|waiting|early|king|moved|rematch|alone|arena|local|keyboard|worker]
 const assert = require('node:assert/strict');
 const H = require('./net-harness.cjs');
 
@@ -182,6 +182,42 @@ const TESTS = {
         const { world, host, all } = await match({ controls: { 'cfg-gamemode': 'arena' }, setup: 'gameMode = "arena"; MODE_SETUP = { ...MODE_SETUP_DEFAULT, size: 200, army: "mix", wins: 1 };' });
         assert.ok(await world.runUntil(() => all.every(p => p.eval('gameOver')), 200000, 200), 'it goes for two who stand still, until one army is left');
         return clean(world, all, 'arena');
+    },
+    // Two at the host's device, one elsewhere, an AI: turns for all, the same everywhere; orders out of turn count for
+    // nobody. One of the host's is out, then the host leaves: whoever sat there goes with it.
+    async local() {
+        const { world, host, guests, all } = await match({ start: { guests: 2, teams: [0, 1, 4] }, ais: [2], controls: { 'cfg-turn-length': '15' }, setup: "lobbyLocals = [{ t: 3, name: 'Ann' }];" });
+        const at = p => get(p, '[LOCAL_TEAMS, TURNS, matchFullVisibility, activeTeamIds]');
+        for (const p of all) assert.deepEqual(at(p), [[3], { len: '15', gap: 3 }, true, [0, 1, 2, 3, 4]]);
+        assert.deepEqual([host.eval('seatTeams.join()'), guests[0].eval('seatTeams.join()'), guests[0].eval('watchTeamName(3)')], ['0,3', '', 'Ann']);
+        const seen = new Set();
+        // (Of every order taken from anybody: whose turn it was.)
+        (host.evalSim || host.eval)("{ const f = turnAllows, by = []; turnAllows = (t, a) => { const on = f(t, a); if (on && a === 'move') by.push([t, turnState.t]); return on; }; turnAllows.by = by; }");
+        for (let i = 0; i < 260; i++) {
+            await world.run(500); seen.add(host.eval('turnState.t'));
+            for (const p of all) p.eval("for (const t of localSeatsOn() ? seatTeams : [localPlayerId]) { const L = units.filter(u => u.owner === t && !u.dead).slice(0, 4).map(u => u.id); if (L.length) seatAct(t, { action: 'move', unitIds: L, targetX: 400 + currentTick % 300, targetY: 500 }); }");
+            if (i % 40 === 20) for (const p of all) if (p.eval('ownTeamId() === turnState.t')) p.eval("queueAction({ action: 'endTurn' })");
+        }
+        assert.deepEqual([...seen].sort(), [0, 1, 2, 3, 4]);
+        const by = get(host, 'turnAllows.by'); assert.ok(by.some(b => b[0] === 3) && by.every(b => b[0] === b[1]), 'orders in turn: ' + by.length);
+        const first = clean(world, all, 'local');
+        host.eval('localPlayerId = 0; resignLocalPlayer()'); await world.run(4000);
+        assert.deepEqual([host.eval('localDefeated'), host.eval('gameOver'), host.eval('localSeatsAlive().join()')], [false, false, '3'], 'the other plays on');
+        world.kill(host);
+        assert.ok(await world.runUntil(() => guests.some(p => p.eval('isHost')) && guests.every(p => p.eval('connections.length > 0')), 120000, 200), 'another host');
+        guests.find(p => p.eval('isHost')).eval('for (const id of Object.keys(matchRoleByPeerId)) if (id !== myPeerId && !connections.some(c => c.peer === id)) hostRemovePlayerFromMatch(id);');
+        await world.run(20000);
+        assert.ok(guests.every(p => p.eval('resignedTeams.has(3)')), 'gone with its device');
+        const t = guests[0].eval('turnState.n'); await world.run(40000); assert.ok(guests[0].eval('turnState.n') > t);
+        return first + ', ' + clean(world, guests, 'local');
+    },
+    // The arena with two at the host's keyboard: no turns, both armies are the host's to order.
+    async keyboard() {
+        const { world, host, all } = await match({ controls: { 'cfg-gamemode': 'arena' }, ais: [], setup: 'lobbyLocals = [{ t: 2, name: "" }]; gameMode = "arena"; MODE_SETUP = { ...MODE_SETUP_DEFAULT, size: 200, army: "mix", wins: 1 };' });
+        for (const p of all) assert.deepEqual(get(p, '[TURNS, turnState, fullVisibility]'), [null, null, true]);
+        for (let i = 0; i < 40; i++) { await world.run(400); host.eval(`for (const t of seatTeams) seatAct(t, { action: 'attackMove', unitIds: units.filter(u => u.owner === t && !u.dead).map(u => u.id), targetX: 300 + ${i} * 8, targetY: 400 })`); }
+        assert.ok(await world.runUntil(() => all.every(p => p.eval('gameOver')), 200000, 200), 'until one army is left');
+        return clean(world, all, 'keyboard');
     },
     // The simulation in its worker on one side, in the page on the other.
     async worker() {

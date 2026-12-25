@@ -25,3 +25,9 @@
 * The tiles have places of their own on a touch screen (saved apart from a PC's). A top bar button held: what it does (the mouse's Ctrl/Shift hover text).
 * Test of the PC-like layout, and of dragging panel edges and tiles (unless locked: the two locks under the lock button in the top bar, one for the panels, one for the bottom bar's tiles; the latter is on at first on touch screens): `node tests/layout-ui.test.cjs`
 * Test: `node tests/touch-ui.test.cjs` (Edge, a phone screen and real touches; `FUZZ=120` for two minutes of random ones).
+
+# Local multiplayer (experimental)
+* **Play > + Add Local Player**: up to 4 at one device, with AIs and invited players. Everybody sees all of the map.
+* Arena: at once, one keyboard. Four keys move a cursor and the army goes to it (double press: faster), two choose which units go. The same keys buy.
+* Other modes: turns, for everybody. **Turn Length**, **Next Player In**.
+* Code: `src/game/match_turns.js`, `src/audio_visual/local_players.js`. Tests: `node tests/local-players.test.cjs`, `node tests/multiplayer-ai.test.cjs local keyboard`.

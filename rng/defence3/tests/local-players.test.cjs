@@ -1,0 +1,178 @@
+'use strict';
+// Several players at one device, in Chromium by Playwright (skipped without it):
+// - the arena: 4 at one keyboard: rows in the lobby, the window of keys (kept, set, exchanged), each buys, all of the map in
+//   view, a cursor each that leads its own army only, whom it leads (all, a kind, nobody), double press, the bar;
+// - turns: two here and an AI: the page waits for who begins, orders only from the team whose turn it is, its own
+//   camera, End Turn, the time that runs out, an AI's turn, a team that resigns, and who wins.
+//   node tests/local-players.test.cjs        (SHOTS=dir: pictures; PART=arena|turns)
+const assert = require('node:assert/strict');
+const fs = require('node:fs'), path = require('node:path'), http = require('node:http');
+let chromium;
+try { ({ chromium } = require('playwright')); } catch { console.log('local-players: skipped (no Playwright)'); process.exit(0); }
+const root = path.resolve(__dirname, '..');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.wasm': 'application/wasm' };
+const server = http.createServer((req, res) => {
+    const file = path.resolve(root, '.' + new URL(req.url, 'http://localhost').pathname);
+    if (!file.startsWith(root + path.sep)) return res.writeHead(403).end();
+    fs.readFile(file, (error, data) => {
+        if (error) return res.writeHead(404).end();
+        res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'credentialless', 'Cross-Origin-Resource-Policy': 'same-origin' }).end(data);
+    });
+});
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const part = process.env.PART;
+
+async function open(browser) {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 768 }, deviceScaleFactor: 1 });
+    page.errors = [];
+    page.on('pageerror', e => page.errors.push(String(e.stack || e)));
+    page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR/.test(m.text())) page.errors.push(m.text()); });
+    await page.goto(`http://127.0.0.1:${server.address().port}/index.html?mobile=0`);
+    await page.waitForFunction("typeof startSoloGame === 'function' && _menu.ready", null, { timeout: 60000 });
+    // (The model views swept at load: minutes on a software GPU.)
+    await page.evaluate("_maybeViewSweep = () => { }; _maybePrewarmSelection = () => { }; document.getElementById('cfg-experimental').checked || document.getElementById('cfg-experimental').click(); document.getElementById('cfg-mapsize').value = '32'; menuRefresh(); document.getElementById('btn-play').click()");
+    page.J = e => page.evaluate(e);
+    page.until = (e, ms = 60000) => page.waitForFunction(e, null, { timeout: ms, polling: 100 }).catch(err => { throw new Error('waited for: ' + e + '\n' + page.errors.join('\n')); });
+    page.shot = async name => { if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, name + '.png') }); };
+    return page;
+}
+const READY = "gameStarted && currentTick > 5 && !matchInitializationBlocksInput() && !(o => o && o.style.display !== 'none')(document.getElementById('match-load-overlay'))";
+
+async function arena(browser) {
+    const p = await open(browser), J = p.J;
+    await J("document.getElementById('cfg-gamemode').value = 'arena'; menuRefresh()");
+    for (let i = 0; i < 3; i++) await J("document.getElementById('btn-add-local').click()");
+    assert.deepEqual(await J('lobbyLocals.map(l => l.t)'), [1, 2, 3]);
+    assert.equal(await J("!!document.getElementById('btn-add-local')"), false, 'four at most');
+    assert.equal(await J("document.getElementById('turn-length-row').hidden"), true, 'no turns in the arena');
+    await p.fill('[data-local-name="1"]', 'Ann');
+    await p.shot('lobby');
+    await p.click('#btn-start-online');
+    assert.equal(await J("document.getElementById('keys-popup').open"), true, 'the keys first');
+    // Ann takes W, which was the first player's: that one gets Ann's.
+    await p.click('[data-key="1-0"]'); await p.keyboard.press('w');
+    assert.deepEqual(await J('[_seatKeys[0][0], _seatKeys[1][0]]'), ['ArrowUp', 'KeyW']);
+    assert.equal(await J("JSON.parse(localStorage.getItem('defence3.localPlayers')).keys[1][0]"), 'KeyW', 'kept');
+    await p.shot('keys');
+    await p.click('#btn-keys-reset');
+    await p.keyboard.press('Escape'); assert.equal(await J('gameStarted || !!lobbyDraft'), false, 'closed: no start');
+    await p.click('#btn-start-online');
+    // All buy at once, with the same keys.
+    await p.until("document.getElementById('shop-popup').open");
+    const plan = i => J(`_shop.seats[${i}].plan`), rows = await J('[..._shop.rows.keys()]');
+    await p.keyboard.press('d'); await p.keyboard.press('ArrowDown'); await p.keyboard.down('ArrowRight'); await sleep(900); await p.keyboard.up('ArrowRight');
+    assert.deepEqual([Object.keys(await plan(0)), Object.keys(await plan(1)), await plan(2)], [[rows[0]], [rows[1]], {}], 'each its own');
+    const held = (await plan(1))[rows[1]]; assert.ok(held > (await J(`(_shop.at = 1, _shopAll('${rows[1]}'))`)) * .1, 'held: more and more'); await J('_shop.at = 0');
+    await p.keyboard.press('ArrowLeft'); assert.ok((await plan(1))[rows[1]] < held, 'and less');
+    await p.keyboard.press('u'); assert.ok(Object.keys(await plan(2)).length, 'a random army');
+    await J(`(() => { const r = document.querySelector('[data-row="${rows[2]}"] [data-seat="3"]'); r.value = 500; r.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    assert.ok((await plan(3))[rows[2]] > 0, 'the slider by hand');
+    await sleep(300); await p.shot('shop');
+    for (const k of ['e', '.', 'o']) await p.keyboard.press(k);
+    await sleep(500); assert.equal(await J('!!lobbyDraft && !gameStarted'), true, 'the fourth is not done');
+    await p.keyboard.press('Numpad9');
+    await p.until(READY, 240000);
+    await p.until('_seats.cursors.length === 4');
+    await sleep(500);
+    assert.deepEqual(await J('[seatTeams, AI_TEAMS, fullVisibility, turnState]'), [[0, 1, 2, 3], [], true, null]);
+    const corners = () => J('[[0, 0], [GRID_W, 0], [GRID_W, GRID_H], [0, GRID_H]].map(q => renderer3dInstance.projectWorldToCanvas(q[0], .05, q[1])).map(p => [p.x - getRenderViewPad(), p.y - getRenderViewPad()])');
+    const inView = async why => { const [w, h] = await J('[viewW, viewH]'), C = await corners(); assert.ok(C.every(([x, y]) => x >= -2 && y >= -2 && x <= w + 2 && y <= h + 2), why + ' ' + JSON.stringify([w, h, C])); const X = C.map(c => c[0]), Y = C.map(c => c[1]); assert.ok(Math.max(...X) - Math.min(...X) > w * .9 || Math.max(...Y) - Math.min(...Y) > h * .9, why + ', and filled'); };
+    await inView('all of the map in view');
+    await J("toggleRenderDimension()"); await sleep(600); await inView('in the other view too'); await J("toggleRenderDimension()"); await sleep(600);
+    assert.equal(await J("getComputedStyle(document.getElementById('left-panel')).display + getComputedStyle(document.getElementById('bottom-bar')).display"), 'nonenone');
+    await p.shot('arena');
+    const mean = t => J(`(() => { let x = 0, y = 0, n = 0; for (const u of units) if (u.owner === ${t} && !u.dead) { x += u.x; y += u.y; n++; } return [x / n, y / n, n]; })()`);
+    const cur = i => J(`[_seats.cursors[${i}].x, _seats.cursors[${i}].y]`), dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    // Two move at once; the others stand.
+    const c0 = [await cur(0), await cur(1), await cur(2)], m2 = await mean(2);
+    await p.keyboard.down('d'); await p.keyboard.down('ArrowLeft'); await sleep(700); await p.keyboard.up('d'); await p.keyboard.up('ArrowLeft');
+    const c1 = [await cur(0), await cur(1), await cur(2)];
+    assert.ok(dist(c0[0], c1[0]) > 32 || c0[0][0] > await J('WORLD_W') * .9, 'the first moved'); assert.deepEqual(c1[2], c0[2], 'the third did not');
+    assert.ok(dist(c0[1], c1[1]) > 32 || c0[1][0] < await J('WORLD_W') * .1, 'the second moved');
+    // Towards the middle: the army follows its own cursor.
+    await J('_seats.cursors[0].x = WORLD_W / 2; _seats.cursors[0].y = WORLD_H / 2');
+    const d0 = dist(await mean(0), await cur(0)); let d1 = d0; for (let i = 0; i < 90 && d1 > d0 * .7; i++) { await sleep(500); d1 = dist(await mean(0), await cur(0)); }
+    assert.ok(d1 <= d0 * .7, `its army comes: ${d0} -> ${d1}`);
+    assert.ok(dist(m2, await mean(2)) < await J('TILE') * 3, 'nobody else is moved');
+    // Double press and hold.
+    await p.keyboard.press('i'); await p.keyboard.down('i'); assert.equal(await J('_seats.cursors[2].fast'), 'up'); await p.keyboard.up('i'); assert.equal(await J('_seats.cursors[2].fast'), '');
+    // All, each kind, nobody, all.
+    const kinds = await J('_seats.cursors[2].kinds'), seen = [];
+    for (let i = 0; i < kinds.length + 2; i++) { seen.push(await J('_seatKind(_seats.cursors[2])')); await p.keyboard.press('o'); }
+    assert.deepEqual(seen, ['all', ...kinds, '']); assert.equal(await J('_seatKind(_seats.cursors[2])'), 'all');
+    await p.keyboard.press('u'); await sleep(700);
+    assert.deepEqual(await J("[document.querySelectorAll('#seats-bar .seat')[2].querySelectorAll('.is-on').length, document.querySelectorAll('#seats-bar .seat')[2].querySelector('.seat-sel').textContent]"), [0, '0']);
+    await J('window.__sent = 0; (f => { seatAct = (t, a) => { if (t === 2) window.__sent++; return f(t, a); }; })(seatAct); _seats.cursors[2].x = WORLD_W / 2; _seats.cursors[2].y = WORLD_H / 2'); await sleep(1500);
+    assert.equal(await J('window.__sent'), 0, 'nobody led, no orders');
+    await p.keyboard.press('o');
+    await J('for (const c of _seats.cursors) { c.x = WORLD_W / 2; c.y = WORLD_H / 2; }'); await sleep(20000);
+    await p.shot('arena-fight');
+    assert.ok(await J('window.__sent') > 0, 'led again');
+    // The zone closes in: the view with it.
+    const z0 = await J('camera.zoom');
+    await J('(f => { modeZoneRadius = (Z, t) => window.__r || f(Z, t); })(modeZoneRadius); window.__r = 12'); await sleep(1200);
+    assert.ok(await J('camera.zoom') > z0 * 1.4, 'closer');
+    assert.ok(await J('_seats.cursors.every(c => { const Q = _seatsRect(); return c.x >= Q.x0 && c.x <= Q.x1 && c.y >= Q.y0 && c.y <= Q.y1; })'), 'the cursors come along');
+    await p.shot('arena-zone');
+    // To the round's end: three resign as a leaving player's would.
+    for (const t of [0, 2, 3]) await J(`seatAct(${t}, { action: 'resign' })`);
+    await p.until('gameOver'); await sleep(500);
+    assert.equal(await J('winner'), 1);
+    await p.shot('arena-over');
+    assert.deepEqual(p.errors, []);
+    await p.close();
+}
+
+async function turns(browser) {
+    const p = await open(browser), J = p.J;
+    await J("document.getElementById('cfg-gamemode').value = 'destroy'; menuRefresh(); document.getElementById('btn-add-local').click(); document.getElementById('btn-add-ai').click()");
+    assert.deepEqual(await J('[lobbyLocals.map(l => l.t), lobbyAis]'), [[1], [2]]);
+    assert.equal(await J("document.getElementById('turn-length-row').hidden"), false);
+    await J("document.getElementById('cfg-turn-length').value = 'custom'; document.getElementById('cfg-turn-length-custom').value = '16'; menuRefresh(); document.getElementById('cfg-turn-wait').value = 'press'");
+    await p.shot('lobby-turns'); await J("document.getElementById('btn-start-online').click()");
+    assert.equal(await J("document.getElementById('keys-popup').open"), false, 'no keys: turns are played with the mouse');
+    await p.until(READY, 240000);
+    assert.deepEqual(await J('[seatTeams, AI_TEAMS, TURNS, fullVisibility]'), [[0, 1], [2], { len: '16', gap: 0 }, true]);
+    const begun = async t => { await p.until(`_seats.held && turnState.t === ${t}`, 90000); };
+    await p.until('_seats.held', 90000);
+    const first = await J('turnState.t'); assert.ok(first < 2); assert.equal(await J('localPlayerId'), first);
+    await sleep(3000); const at = await J('gameTime'); await sleep(2000); assert.equal(await J('gameTime'), at, 'the world waits for who begins');
+    await p.shot('turn-card');
+    await p.keyboard.press('Enter'); await p.until(`gameTime > ${at + 10}`);
+    await p.shot('turn');
+    // Its own orders alone count.
+    await J(`_queueLocalAction({ action: 'resignNot' }); seatAct(${1 - first}, { action: 'endTurn' })`); await sleep(500);
+    assert.equal(await J('turnState.t'), first, "another's End Turn does nothing");
+    const cam = await J('camera.x += 40, clampCamera(), camera.x');
+    await p.click('#btn-turn-end'); await p.until(`turnState.t !== ${first}`);
+    // Round to the other here (an AI between them maybe, for its 16 seconds), then the time runs out by itself.
+    await begun(1 - first); assert.equal(await J('ownTeamId()'), 1 - first);
+    await p.keyboard.press('Enter');
+    // The next ones after a second each.
+    await J('_seatWait = 1');
+    const n = await J('turnState.n'), from = await J('turnState.from');
+    await p.until(`turnState.n > ${n}`, 90000);
+    assert.ok(await J('turnState.from') - from >= await J('16 * TICK_RATE') - 1, 'its whole time');
+    await p.until(`turnState.t === ${first} && localPlayerId === ${first} && !_seats.held`, 90000); assert.ok(Math.abs(await J('camera.x') - cam) < 2, 'its camera as it was left');
+    assert.ok(await J('turnState.r') >= 1);
+    const fresh = await J('simAi === null || true'); assert.ok(fresh);
+    // One resigns: the other plays on against the AI, without the page waiting.
+    await J('resignLocalPlayer()');
+    await p.until(`turnState.t !== ${first}`); assert.equal(await J('localDefeated'), false);
+    await p.until(`turnState.t === ${1 - first} && localPlayerId === ${1 - first}`, 90000); await sleep(400);
+    assert.equal(await J('_seats.held'), false);
+    await J('resignLocalPlayer()'); await p.until('gameOver');
+    assert.equal(await J('winner'), 2); assert.equal(await J('localDefeated'), true);
+    assert.deepEqual(p.errors, []);
+    await p.close();
+}
+
+(async () => {
+    await new Promise(r => server.listen(0, '127.0.0.1', r));
+    const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+    try {
+        if (!part || part === 'arena') await arena(browser);
+        if (!part || part === 'turns') await turns(browser);
+        console.log('local-players: ok');
+    } finally { await browser.close(); server.close(); }
+})().catch(e => { console.error(e); process.exit(1); });

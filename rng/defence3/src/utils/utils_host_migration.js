@@ -373,6 +373,8 @@ function promoteSelfToHost(oldHostId, hostLeft, opts = null) {
     // (Its own end, not confirmed as a guest (nobody else could take over):
     // the match's end now, told and shown.)
     if (gameOver && typeof matchOverShow === 'function') matchOverShow();
+    // (Who played at the last host's device left with it: match_turns.js.)
+    else if (gameStarted) for (const t of LOCAL_TEAMS) if (!resignedTeams.has(t)) queueHostAdminAction({ action: 'forceResignTeam', targetTeam: t });
 }
 
 // ---- a host whose simulation was lost ----

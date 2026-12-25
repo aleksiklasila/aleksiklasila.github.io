@@ -482,6 +482,7 @@ async function restoreSoloGameSnapshot(scene) {
         activeTeamIds = h.teams.slice(); teamColorById = { ...h.teamColors };
         // (A scene has units and buildings, not a mode's scores, waves and rounds.)
         if (MODE) { MODE = null; gameMode = 'destroy'; }
+        LOCAL_TEAMS = []; TURNS = null; seatTeams = [];
         initAudio(); startGameSkipStarters = true; startGameSkipMap = true;
         try { startGame(); } finally { startGameSkipStarters = false; startGameSkipMap = false; }
         // (A running match restored: no new match's initialization barrier.)

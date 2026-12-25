@@ -222,7 +222,8 @@ const SNAP_FORMAT = 9;
 // ends at the levels their table has and knows moles and scouts.
 // 76: more behaviours of the AIs (ai.js AI_STYLES, _aiAdapt). 77: their turrets, an option.
 // 78: Kill King: one without its king is out (aiKings). 79: none of their orders dropped (_aiGive).
-const SIM_RULES_REVISION = 79;
+// 80: turns (match_turns.js: turnState), the endTurn order.
+const SIM_RULES_REVISION = 80;
 // (A unit's role memory fields, unit.js UNIT_ROLE_FIELDS: prototype accessors, unset by undefined.)
 let _SNAP_ROLE_FIELDS = null;
 const SNAP_TILDE = 126;
@@ -644,6 +645,7 @@ function _snapHashGlobals(slice = -1, round = 0) {
     for (let t of (activeTeamIds || [])) h = Math.imul(h ^ ((t | 0) + 1), 16777619);
     if (modeState !== null) h = _snapHDeep(h, modeState, 4);
     if (simAi !== null) h = _snapHDeep(h, simAi.state, 5);
+    if (turnState !== null) h = _snapHDeep(h, turnState, 4);
     h = _snapHV(h, !!_adjacencyPassiveRefreshMode);
     h = Math.imul(h, 16777619); // Reserved zero word from the retired debt mechanic.
     h = _snapHV(h, !!_adjacencyNeedsRecalc);

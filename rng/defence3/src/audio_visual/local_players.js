@@ -1,0 +1,441 @@
+"use strict";
+
+// ============================================================
+// SEVERAL PLAYERS AT THIS DEVICE (experimental)
+// ============================================================
+// game/match_turns.js has what the simulation knows of them. Here: who sits at this page (seatTeams), whose orders its
+// actions are, the lobby's rows and the window of keys, and the two ways to play:
+// - the arena, all at once at one keyboard: each has a cursor moved by four keys, and the army goes to it. Two more keys
+//   choose who goes: all, each kind of unit, nobody. All of the map is in view, with the units and cursors alone.
+// - the other modes, in turns: the page shows the team whose turn it is, with that team's camera and groups.
+// Nothing here runs in a match without them. (Loaded by the simulation's worker too: seatTeams is empty there.)
+
+// The teams at this device in seat order, this page's own first ([]: nobody shares it).
+let seatTeams = [];
+// Whose order is made just now, when it is not the shown team's (-1: the shown team's).
+let _seatActing = -1;
+const SEAT_MOVE = ['up', 'left', 'down', 'right'], SEAT_KEYS = [...SEAT_MOVE, 'prev', 'next'];
+const SEAT_KEY_NAMES = { up: 'Up', left: 'Left', down: 'Down', right: 'Right', prev: 'Previous units', next: 'Next units' };
+const SEAT_KEYS_DEFAULT = [
+    ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE'],
+    ['ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight', 'Comma', 'Period'],
+    ['KeyI', 'KeyJ', 'KeyK', 'KeyL', 'KeyU', 'KeyO'],
+    ['Numpad8', 'Numpad4', 'Numpad5', 'Numpad6', 'Numpad7', 'Numpad9'],
+];
+const SEAT_KEYS_STORE = 'defence3.localPlayers';
+// (A cursor crosses the map's longer side in so many seconds; twice as fast after a double press within so many ms.)
+const SEAT_CROSS_SECONDS = 3.5, SEAT_DOUBLE_MS = 300;
+// (An order when the cursor moved so far, tiles; at most one in so many ms, and more for a big army.)
+// (The view never closer than so many tiles around the zone's middle.)
+const SEAT_ZONE_LEAST = 7;
+const SEAT_ORDER_TILES = 0.4, SEAT_ORDER_MS = 200;
+
+let _seatKeysKept = false;
+let _seatKeys = SEAT_KEYS_DEFAULT.map(k => k.slice());
+// cursors: { t, x, y, held, tap, fast, pick (-1 all, a kind's place in kinds, kinds.length: nobody), kinds, sent }.
+const _seats = { cursors: [], out: new Set(), at: 0, statAt: 0, barHtml: '', fit: null, turnN: -1, held: false, heldTo: 0, views: {}, hudHtml: '' };
+perMatch(() => {
+    Object.assign(_seats, { cursors: [], out: new Set(), at: 0, statAt: 0, barHtml: '', fit: null, turnN: -1, held: false, views: {}, hudHtml: '' });
+    _seatActing = -1;
+    if (typeof document === 'undefined' || !document.body) return;
+    document.body.classList.remove('seats-arena');
+    for (const id of ['seats-bar', 'turn-hud']) { const el = document.getElementById(id); if (el) el.hidden = true; }
+});
+
+function localSeatsOn() { return seatTeams.length > 1 && gameStarted && (!isMultiplayer || isHost); }
+function seatsArena() { return seatTeams.length > 1 && gameStarted && arenaOn(); }
+const localSeatsAlive = () => seatTeams.filter(t => !_seats.out.has(t) && !resignedTeams.has(t));
+// Whether this page stays in the match although the shown team is out.
+function localSeatsHold() { return localSeatsOn() && !gameOver && localSeatsAlive().length > 0; }
+function localSeatsNoteOut(list) {
+    if (!localSeatsOn() || !Array.isArray(list) || !list.length) return;
+    let more = false;
+    for (const t of list) if (seatTeams.includes(t) && !_seats.out.has(t)) { _seats.out.add(t); more = true; }
+    if (!more || gameOver) return;
+    if (!localSeatsAlive().length) { if (!localDefeated) enterSpectateMode('defeated', { auto: true }); }
+}
+// The menu's Resign: the shown team, or at one keyboard everybody at it.
+function localSeatResign() {
+    for (const t of seatsArena() ? seatTeams : [localPlayerId]) {
+        if (_seats.out.has(t)) continue;
+        if (isMultiplayer) queueHostAdminAction({ action: 'forceResignTeam', targetTeam: t });
+        else seatAct(t, { action: 'resign' });
+        _seats.out.add(t);
+    }
+    if (!localSeatsAlive().length) enterSpectateMode('defeated');
+    else _seats.held = false;
+}
+function seatAct(t, action) { const was = _seatActing; _seatActing = t; try { return queueAction(action); } finally { _seatActing = was; } }
+
+// The menu's turn length (as TURNS.len), and the seconds before the next one's turn (Infinity: until pressed).
+function menuTurnLen() { let v = _menuEl('cfg-turn-length').value; if (v === 'custom') v = String(Math.max(5, Math.min(3600, Math.round(_menuNum('cfg-turn-length-custom', 60))))); return turnLenValid(v) ? v : TURN_DEFAULT; }
+function menuTurnWait() { const v = _menuEl('cfg-turn-wait').value; return v === 'press' ? Infinity : v === 'custom' ? Math.max(0, Math.min(60, _menuNum('cfg-turn-wait-custom', TURN_GAP_SECONDS))) : v === '' || !(Number(v) >= 0) ? TURN_GAP_SECONDS : Number(v); }
+// A match about to start (utils_networking.js): main: this page's own team; locals: the others here.
+function localMatchPrepare(main, locals, online) {
+    LOCAL_TEAMS = locals.slice();
+    LOCAL_NAMES = {};
+    for (const l of lobbyLocals) if (locals.includes(l.t) && l.name) LOCAL_NAMES[l.t] = l.name;
+    seatTeams = locals.length ? [main, ...locals] : [];
+    const wait = menuTurnWait();
+    TURNS = locals.length && gameMode !== 'arena' ? turnsValid({ len: menuTurnLen(), gap: online ? (wait === Infinity ? TURN_GAP_SECONDS : wait) : 0 }) : null;
+    _seatWait = wait;
+    // (Who shares a screen sees the others' there: so does everybody, or the ones elsewhere were worse off.)
+    if (locals.length) { fullVisibility = true; teamVisibilityHistory = false; }
+}
+
+// ---- in the lobby ----
+// [{ t: team, name }], beside this page's own player.
+let lobbyLocals = [];
+// (As the host tells them, on a guest's page.)
+function lobbyLocalsShown() { return lobbyUiMode !== 'guest' ? lobbyLocals : lobbyRules && Array.isArray(lobbyRules.locals) ? lobbyRules.locals.filter(l => l && Object.hasOwn(TEAM_PRESET_COLORS, l.t)).slice(0, LOCAL_MOST - 1).map(l => ({ t: Number(l.t), name: String(l.name || '').slice(0, 24) })) : []; }
+const localLobbyName = t => { const l = lobbyLocals.find(l => l.t === t); return (l && l.name) || TEAM_COLOR_NAMES[t] || 'Player'; };
+// Each on a team of its own. (Without the experimental features: nobody.)
+function lobbyLocalsSettle(taken) {
+    if (!lobbyLocals.length) return;
+    if (!menuExperimentalOn()) { lobbyLocals = []; return; }
+    const used = new Set(taken), out = [];
+    for (const l of lobbyLocals) {
+        let t = l.t;
+        if (used.has(t)) t = TEAM_PRESET_COLORS.findIndex((_, i) => !used.has(i) && !lobbyLocals.some(o => o.t === i));
+        if (t < 0) continue;
+        used.add(t); out.push({ t, name: l.name });
+    }
+    lobbyLocals = out;
+}
+function lobbyLocalsHtml(mine, free) {
+    return lobbyLocalsShown().map((l, i) => {
+        const team = TEAM_COLOR_NAMES[l.t], keys = _seatKeys[i + 1].map(seatKeyLabel);
+        return `<div class="lobby-ai lobby-local"><${mine ? `button type="button" data-local-color="${l.t}"` : 'span'} class="lobby-color is-shown" style="--c:${TEAM_PRESET_COLORS[l.t]}" title="${team} team${mine && free > 0 ? ': press for another' : ''}" aria-label="Local player: ${team} team"></${mine ? 'button' : 'span'}>`
+            + (mine ? `<input type="text" maxlength="24" data-local-name="${l.t}" placeholder="${team}" aria-label="Name of the ${team} player">` : `<b>${_escapeHtml(l.name || team)}</b>`)
+            + (mine ? `<button type="button" class="lobby-ai-set" data-local-keys="${i + 1}" title="Its keys in the arena: ${_escapeHtml(keys.join(' '))}" aria-label="Keys of the ${team} player">⌨ ${_escapeHtml(keys.slice(0, 4).join(' '))}</button><button type="button" data-local-out="${l.t}" title="Take out" aria-label="Take the ${team} player out">✕</button>` : '') + '</div>';
+    }).join('');
+}
+// (Names are set, not written into the html: a name typed never makes the row anew.)
+function lobbyLocalNamesPut() { for (const el of document.querySelectorAll('[data-local-name]')) { const l = lobbyLocals.find(l => l.t === Number(el.dataset.localName)); if (l && document.activeElement !== el) el.value = l.name; } }
+function _lobbyLocalsChanged() { lobbyAiSet(lobbyAis); menuRefresh(); }
+function _lobbyLocalPress(b, next) {
+    if (b.id === 'btn-add-local') {
+        const t = next(-1);
+        if (t >= 0 && lobbyLocals.length < LOCAL_MOST - 1) { lobbyLocals = [...lobbyLocals, { t, name: '' }]; _lobbyLocalsChanged(); }
+        const again = _menuEl('btn-add-local'); if (again) again.focus();
+    } else if (b.dataset.localKeys) openLocalKeys(null);
+    else if (b.dataset.localOut) { lobbyLocals = lobbyLocals.filter(l => l.t !== Number(b.dataset.localOut)); _lobbyLocalsChanged(); }
+    else if (b.dataset.localColor) { const was = Number(b.dataset.localColor), t = next(was); if (t >= 0) { lobbyLocals = lobbyLocals.map(l => l.t === was ? { t, name: l.name } : l); _lobbyLocalsChanged(); } }
+    else return false;
+    return true;
+}
+
+// ---- the keys ----
+const _keyNames = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Quote: "'", BracketLeft: '[', BracketRight: ']', Backslash: '\\', Backquote: '`', Minus: '-', Equal: '=', IntlBackslash: '<', NumpadAdd: 'Num +', NumpadSubtract: 'Num -', NumpadMultiply: 'Num *', NumpadDivide: 'Num /', NumpadDecimal: 'Num .' };
+const _keyLayout = {}; // (What the keyboard's own layout has there, where the browser tells.)
+function seatKeyLabel(code) { return _keyNames[code] || _keyLayout[code] || String(code).replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num ').replace(/([a-z])([A-Z])/g, '$1 $2'); }
+function _seatKeysLoad() {
+    let raw = null;
+    try { raw = JSON.parse(localStorage.getItem(SEAT_KEYS_STORE)); } catch { }
+    const flat = raw && Array.isArray(raw.keys) ? raw.keys.flat() : [];
+    if (flat.length === LOCAL_MOST * SEAT_KEYS.length && new Set(flat).size === flat.length && flat.every(k => typeof k === 'string' && /^\w{1,24}$/.test(k)) && raw.keys.length === LOCAL_MOST && raw.keys.every(k => k.length === SEAT_KEYS.length)) { _seatKeys = raw.keys; _seatKeysKept = true; }
+}
+function _seatKeysSave() { _seatKeysKept = true; try { localStorage.setItem(SEAT_KEYS_STORE, JSON.stringify({ keys: _seatKeys })); } catch { } }
+// asking: { p: player, k: which key, all: on to the next } while a key is waited for.
+const _keysWin = { asking: null, go: null };
+function openLocalKeys(go) {
+    _keysWin.go = go; _keysWin.asking = null;
+    _keysRender();
+    const el = _menuEl('keys-popup');
+    if (!el.open) el.showModal();
+    _menuEl('btn-keys-start').focus();
+}
+function _keysRender() {
+    const A = _keysWin.asking, n = Math.max(2, lobbyLocals.length + 1), key = (p, k) => `<button type="button" class="seat-key${A && A.p === p && A.k === k ? ' is-asked' : ''}" data-key="${p}-${k}" title="${SEAT_KEY_NAMES[SEAT_KEYS[k]]}" aria-label="${SEAT_KEY_NAMES[SEAT_KEYS[k]]}: ${_escapeHtml(seatKeyLabel(_seatKeys[p][k]))}">${A && A.p === p && A.k === k ? '?' : _escapeHtml(seatKeyLabel(_seatKeys[p][k]))}</button>`;
+    let html = '';
+    for (let p = 0; p < n; p++) {
+        const t = p === 0 ? (isHost && isMultiplayer ? computeTeamSetupFromLobby().teamByPeer[myPeerId] ?? 0 : 0) : lobbyLocals[p - 1] ? lobbyLocals[p - 1].t : -1;
+        html += `<div class="seat-keys" style="--c:${t < 0 ? '#8593a1' : TEAM_PRESET_COLORS[t]}"><b>${t < 0 ? 'Player ' + (p + 1) : _escapeHtml(localLobbyName(t))}</b><div class="seat-pad">${key(p, 4)}${key(p, 0)}${key(p, 5)}${key(p, 1)}${key(p, 2)}${key(p, 3)}</div><button type="button" data-keys-all="${p}">Set all</button></div>`;
+    }
+    _menuEl('keys-players').innerHTML = html;
+    _menuEl('btn-keys-start').textContent = _keysWin.go ? 'Start' : 'Done';
+}
+function _keysPress(ev) {
+    const A = _keysWin.asking;
+    if (!A || !_menuEl('keys-popup').open) return;
+    ev.preventDefault(); ev.stopImmediatePropagation();
+    if (ev.repeat) return;
+    if (ev.code !== 'Escape' && ev.code) {
+        // (Another's key: that one gets this one's.)
+        const was = _seatKeys[A.p][A.k];
+        for (const K of _seatKeys) { const i = K.indexOf(ev.code); if (i >= 0) K[i] = was; }
+        _seatKeys[A.p][A.k] = ev.code;
+        _seatKeysSave();
+        _keysWin.asking = A.all && A.k + 1 < SEAT_KEYS.length ? { p: A.p, k: A.k + 1, all: true } : null;
+    } else _keysWin.asking = null;
+    _keysRender();
+    if (!_keysWin.asking) _menuEl('btn-keys-start').focus();
+}
+// Before a match in the arena: everybody's keys, to change or to keep. True: this window goes on with the start.
+function localKeysFirst(opts, go) {
+    if (!lobbyLocals.length || (opts && (opts.start || opts.keysSet || opts.series)) || !_menu.ready) return false;
+    if (_menuEl('cfg-gamemode').value !== 'arena' && !_menuEl('cfg-how-mode').value) return false;
+    // (Once: the shop has everybody's keys too, and the lobby.)
+    if (_seatKeysKept) return false;
+    _seatKeysSave();
+    openLocalKeys(go);
+    return true;
+}
+function initLocalPlayers() {
+    _seatKeysLoad();
+    if (navigator.keyboard && navigator.keyboard.getLayoutMap) navigator.keyboard.getLayoutMap().then(m => { for (const [code, k] of m) if (/^(Key|Digit|Bracket|Semi|Quote|Back|Slash|Minus|Equal|Intl|Comma|Period)/.test(code)) _keyLayout[code] = k.toUpperCase(); lobbyAiRender(); }).catch(() => { });
+    const el = _menuEl('keys-popup');
+    window.addEventListener('keydown', _keysPress, true);
+    el.addEventListener('click', ev => {
+        const b = ev.target.closest('button');
+        if (!b) return;
+        if (b.dataset.key) { const [p, k] = b.dataset.key.split('-').map(Number); _keysWin.asking = { p, k }; _keysRender(); }
+        else if (b.dataset.keysAll) { _keysWin.asking = { p: Number(b.dataset.keysAll), k: 0, all: true }; _keysRender(); }
+        else if (b.id === 'btn-keys-reset') { _seatKeys = SEAT_KEYS_DEFAULT.map(k => k.slice()); _seatKeysSave(); _keysWin.asking = null; _keysRender(); }
+        else if (b.id === 'btn-keys-close') { _keysWin.go = null; el.close(); }
+        else if (b.id === 'btn-keys-start') { const go = _keysWin.go; _keysWin.go = null; el.close(); if (go) go(); }
+    });
+    el.addEventListener('close', () => { _keysWin.go = null; _keysWin.asking = null; lobbyAiRender(); shopKeysShown(); });
+    _menuEl('lobby-ais').addEventListener('input', ev => { const l = lobbyLocals.find(l => l.t === Number(ev.target.dataset.localName)); if (l) l.name = ev.target.value.trim().slice(0, 24); });
+    _menuEl('lobby-ais').addEventListener('change', ev => { if (ev.target.dataset.localName && isHost && connections.length) broadcastLobbyState(true); });
+    window.addEventListener('keydown', _seatKeyDown, true);
+    window.addEventListener('keyup', _seatKeyUp, true);
+    window.addEventListener('blur', () => { _shop.held.clear(); for (const c of _seats.cursors) { c.held = {}; c.fast = ''; } });
+}
+
+// ---- the arena, at one keyboard ----
+const _seatTyping = ev => (ev.target && ev.target.closest && ev.target.closest('input, textarea, select, [contenteditable]')) || document.querySelector('dialog[open]');
+function _seatKeyDown(ev) {
+    if (shopKey(ev, true)) return;
+    if (_seats.held && !_seatTyping(ev) && (ev.code === 'Enter' || ev.code === 'Space')) { ev.preventDefault(); ev.stopImmediatePropagation(); if (!ev.repeat) seatTurnBegin(); return; }
+    if (!seatsArena() || gameOver || _seatTyping(ev) || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    for (let i = 0; i < seatTeams.length; i++) {
+        const k = _seatKeys[i].indexOf(ev.code), c = _seats.cursors[i];
+        if (k < 0) continue;
+        ev.preventDefault(); ev.stopImmediatePropagation();
+        if (ev.repeat || !c) return;
+        const name = SEAT_KEYS[k];
+        if (k < 4) {
+            const now = performance.now();
+            if (now - (c.tap[name] || -1e9) < SEAT_DOUBLE_MS) c.fast = name;
+            c.tap[name] = now; c.held[name] = true;
+        } else {
+            // (all, each kind, nobody, and round.)
+            const n = c.kinds.length + 2;
+            c.pick = (c.pick + 1 + (name === 'next' ? 1 : n - 1)) % n - 1;
+            c.sent = null; _seats.statAt = 0;
+        }
+        return;
+    }
+    // (The game's other keys are for one player with a mouse.)
+    if (ev.key.length === 1 || ev.key.startsWith('Arrow') || ev.key === 'Enter') { ev.stopImmediatePropagation(); if (ev.code === 'Space') ev.preventDefault(); }
+}
+function _seatKeyUp(ev) {
+    if (shopKey(ev, false)) return;
+    if (!seatsArena()) return;
+    for (let i = 0; i < seatTeams.length; i++) {
+        const k = _seatKeys[i].indexOf(ev.code), c = _seats.cursors[i];
+        if (k < 0) continue;
+        if (c && k < 4) { delete c.held[SEAT_KEYS[k]]; if (c.fast === SEAT_KEYS[k]) c.fast = ''; }
+        ev.preventDefault(); ev.stopImmediatePropagation();
+    }
+}
+// Each seat's units: how many, their health, where, by kind. One pass, some times a second.
+function _seatsCount() {
+    const F = simClientCurrentUnitVis(), by = {};
+    for (const t of seatTeams) by[t] = { n: 0, hp: 0, max: 0, x: 0, y: 0, kinds: {} };
+    const add = (o, type, e, m, x, y) => { const S = by[o]; if (!S) return; S.n++; S.hp += e; S.max += m; S.x += x; S.y += y; const K = S.kinds[type] || (S.kinds[type] = { n: 0, hp: 0, max: 0 }); K.n++; K.hp += e; K.max += m; };
+    if (F) for (let i = 0, n = F.count, D = F.order; i < n; i++) { const s = D[i]; add(F.owner[s], _pageFrameStrings[F.type[s]], F.energy[s], F.maxEnergy[s], F.x[s], F.y[s]); }
+    else for (const u of units) if (!u.dead) add(u.owner, u.type, u.energy, u.maxEnergy || u.energy, u.x, u.y);
+    return by;
+}
+const _seatKind = c => c.pick < 0 ? 'all' : c.pick < c.kinds.length ? c.kinds[c.pick] : '';
+function _seatOrder(c, now) {
+    const kind = _seatKind(c), F = simClientCurrentUnitVis(), ids = [];
+    if (!kind) return;
+    const code = kind === 'all' ? -1 : _pageFrameStrings.indexOf(kind);
+    if (F) for (let i = 0, n = F.count, D = F.order; i < n; i++) { const s = D[i]; if (F.owner[s] === c.t && (code < 0 ? kind === 'all' : F.type[s] === code) && F.id[s] >= 0) ids.push(F.id[s]); }
+    else for (const u of units) if (!u.dead && u.owner === c.t && (kind === 'all' || u.type === kind)) ids.push(u.id);
+    c.sent = { x: c.x, y: c.y, at: now, wait: SEAT_ORDER_MS + ids.length / 100 };
+    if (ids.length) seatAct(c.t, { action: 'attackMove', unitIds: ids, targetX: c.x, targetY: c.y });
+}
+// (Once a frame, from the camera's place in it.)
+function _seatsFrame() {
+    const now = performance.now(), dt = Math.min(0.1, (now - _seats.at) / 1000);
+    _seats.at = now;
+    if (matchInitializationBlocksInput()) return;
+    if (!_seats.cursors.length) {
+        const by = _seatsCount();
+        if (!seatTeams.some(t => by[t].n)) return;
+        // (By team, not by kind: whose is whose at a glance.)
+        if (!renderTeamColorsOnly) toggleRenderTeamColors();
+        _seats.cursors = seatTeams.map(t => { const S = by[t], x = S.n ? S.x / S.n : WORLD_W / 2, y = S.n ? S.y / S.n : WORLD_H / 2; return { t, x, y, held: {}, tap: {}, fast: '', pick: -1, kinds: Object.keys(S.kinds).sort(), S, sent: { x, y, at: now, wait: 0 } }; });
+    }
+    if (gameOver) return;
+    const B = renderDimensionMode === '3d' && renderer3dInstance && renderer3dInstance.getGroundMovementBasis ? renderer3dInstance.getGroundMovementBasis() : { forwardX: 0, forwardZ: -1, rightX: 1, rightZ: 0 };
+    const Q = _seatsRect(), v = Math.max(Q.x1 - Q.x0, Q.y1 - Q.y0) / SEAT_CROSS_SECONDS * dt, edge = TILE / 2, into = (v, a, b) => Math.max(a + edge, Math.min(b - edge, v));
+    for (const c of _seats.cursors) {
+        if (_seats.out.has(c.t)) continue;
+        let f = (c.held.up ? 1 : 0) - (c.held.down ? 1 : 0), r = (c.held.right ? 1 : 0) - (c.held.left ? 1 : 0);
+        if (f || r) {
+            const k = v * (c.fast ? 2 : 1) / Math.hypot(f, r);
+            c.x += (B.forwardX * f + B.rightX * r) * k; c.y += (B.forwardZ * f + B.rightZ * r) * k;
+        }
+        // (In view always: the closing zone takes a cursor along, and its army.)
+        c.x = into(c.x, Q.x0, Q.x1); c.y = into(c.y, Q.y0, Q.y1);
+        const s = c.sent;
+        if (!s || (now - s.at >= s.wait && Math.hypot(c.x - s.x, c.y - s.y) >= SEAT_ORDER_TILES * TILE)) _seatOrder(c, now);
+    }
+}
+// What the view holds, in the world's pixels: the map, and once the zone is smaller, what is left of it.
+function _seatsRect() {
+    const Z = modeState && modeState.zone;
+    if (!Z || !_modeZoneSeen(modeState)) return { x0: 0, y0: 0, x1: WORLD_W, y1: WORLD_H };
+    // (A little beyond its edge, and never closer than some tiles.)
+    const r = Math.max(SEAT_ZONE_LEAST, modeZoneRadius(Z, gameTime + tickAlpha) * 1.06), rx = r * mapStretchX(), ry = r * mapStretchY();
+    return { x0: Math.max(0, Z.x - rx) * TILE, y0: Math.max(0, Z.y - ry) * TILE, x1: Math.min(GRID_W, Z.x + rx) * TILE, y1: Math.min(GRID_H, Z.y + ry) * TILE };
+}
+// All of it in view, whatever the view's angle: from where its corners are drawn. (While the zone closes in, a step
+// from the last frame's.)
+function seatsFitCamera() {
+    _seatsFrame();
+    if (!(viewW > 0 && viewH > 0)) return;
+    const R = renderer3dInstance, three = renderDimensionMode === '3d' && R && R.projectWorldToCanvas && R.buildViewProjection, Q = _seatsRect();
+    const view = [viewW, viewH, WORLD_W, WORLD_H, three ? R.orbitYaw + ',' + R.orbitPitch : ''].join('|'), key = view + '|' + [Q.x0, Q.y0, Q.x1, Q.y1].join();
+    let F = _seats.fit;
+    if (!F || F.key !== key) {
+        let cx = (Q.x0 + Q.x1) / 2, cy = (Q.y0 + Q.y1) / 2;
+        const put = () => { camera.x = cx - viewW / camera.zoom / 2; camera.y = cy - viewH / camera.zoom / 2; };
+        if (!three || !F || F.view !== view) { camera.zoom = Math.min(viewW / (Q.x1 - Q.x0), viewH / (Q.y1 - Q.y0)) * 0.98; put(); }
+        else { camera.zoom = F.zoom; camera.x = F.x; camera.y = F.y; cx = F.x + viewW / F.zoom / 2; cy = F.y + viewH / F.zoom / 2; }
+        if (three) {
+            const pad = getRenderViewPad(), at = (x, y) => R.projectWorldToCanvas(x / TILE, 0.05, y / TILE);
+            for (let i = 0; i < 24; i++) {
+                R.buildViewProjection(get3DProjectionSnapshot());
+                const P = [at(Q.x0, Q.y0), at(Q.x1, Q.y0), at(Q.x1, Q.y1), at(Q.x0, Q.y1)], o = at(cx, cy), a = at(cx + TILE, cy), b = at(cx, cy + TILE);
+                if (P.some(p => !p) || !o || !a || !b) { camera.zoom *= 0.7; put(); continue; }
+                const X = P.map(p => p.x - pad), Y = P.map(p => p.y - pad), x0 = Math.min(...X), x1 = Math.max(...X), y0 = Math.min(...Y), y1 = Math.max(...Y);
+                const k = Math.min(viewW * 0.97 / (x1 - x0), viewH * 0.97 / (y1 - y0)), dx = (x0 + x1) / 2 - viewW / 2, dy = (y0 + y1) / 2 - viewH / 2;
+                if (Math.abs(k - 1) < 0.0008 && Math.abs(dx) < 0.4 && Math.abs(dy) < 0.4) break;
+                // (So many pixels off: in tiles, by what a tile each way moves on the screen here.)
+                const ax = a.x - o.x, ay = a.y - o.y, bx = b.x - o.x, by = b.y - o.y, det = ax * by - ay * bx;
+                if (Math.abs(det) > 1e-6) { cx += (dx * by - dy * bx) / det * TILE; cy += (ax * dy - ay * dx) / det * TILE; }
+                camera.zoom *= Math.max(0.5, Math.min(2, k));
+                put();
+            }
+        }
+        F = _seats.fit = { key, view, zoom: camera.zoom, x: camera.x, y: camera.y };
+    }
+    camera.zoom = F.zoom; camera.x = F.x; camera.y = F.y;
+}
+// The world as it is, without what one player's selection and orders draw over it.
+function seatsBareView(snapshot) {
+    if (!snapshot || !snapshot.overlays) return;
+    snapshot.overlays = { worldTileSize: snapshot.overlays.worldTileSize || TILE, flatSiteMarks: snapshot.overlays.flatSiteMarks, lines: [], rangeLines: [], rings: [], rects: [], areaTiles: [], markers: [], bars: [], texts: [], siteMarks: [], rangeVisibility: null, selectionMask: null, siteMarkInst: null };
+    snapshot.buildPreview = null;
+}
+function seatsCursorsDraw(ctx) {
+    if (!renderer3dInstance || !renderer3dInstance.projectWorldToCanvas) return;
+    for (const c of _seats.cursors) {
+        const p = _seats.out.has(c.t) ? null : renderer3dInstance.projectWorldToCanvas(c.x / TILE, 0.05, c.y / TILE);
+        if (!p) continue;
+        const none = !_seatKind(c), col = getTeamDisplayColor(c.t), r = 11;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        // (Dark under its colour: seen on its own army too.)
+        for (const [w, s] of [[6, 'rgba(0,0,0,.75)'], [3, none ? '#fff' : col]]) {
+            ctx.lineWidth = w; ctx.strokeStyle = s; ctx.globalAlpha = none ? 0.55 : 1;
+            ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2);
+            for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; ctx.moveTo(Math.cos(a) * (r - 4), Math.sin(a) * (r - 4)); ctx.lineTo(Math.cos(a) * (r + 6), Math.sin(a) * (r + 6)); }
+            ctx.stroke();
+        }
+        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, 0, 2.5, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+    }
+}
+function _seatsBar(now) {
+    const el = document.getElementById('seats-bar');
+    if (!el || now < _seats.statAt || !_seats.cursors.length) return;
+    const by = _seatsCount(), health = (h, m) => `<i class="seat-hp"><i style="width:${m > 0 ? Math.round(Math.max(0, Math.min(1, h / m)) * 100) : 0}%"></i></i>`, num = n => n.toLocaleString('en-US');
+    _seats.statAt = now + 250 + (F => F ? F.count / 200 : 0)(simClientCurrentUnitVis());
+    let html = '';
+    _seats.cursors.forEach((c, i) => {
+        const S = by[c.t], kind = _seatKind(c), kinds = Object.keys(S.kinds).sort(), dead = _seats.out.has(c.t) || !S.n;
+        // (A kind that is gone leaves the round; whom one leads stays.)
+        if (kinds.join() !== c.kinds.join()) { c.kinds = kinds; const at = kinds.indexOf(kind); c.pick = kind === 'all' ? -1 : kind === '' ? kinds.length : at; if (kind && kind !== 'all' && at < 0) c.sent = null; }
+        const now = _seatKind(c), sel = now === 'all' ? S : now ? S.kinds[now] : null;
+        html += `<div class="seat${dead ? ' is-out' : ''}" style="--c:${getTeamDisplayColor(c.t)}"><div class="seat-top"><b>${_escapeHtml(watchTeamName(c.t))}</b><span class="mode-dots">${arenaDots(arenaWins()[c.t] || 0, MODE.need)}</span><span class="seat-sel">${num(sel ? sel.n : 0)}</span><kbd>‹ ${_escapeHtml(seatKeyLabel(_seatKeys[i][4]))}</kbd><kbd>${_escapeHtml(seatKeyLabel(_seatKeys[i][5]))} ›</kbd></div>${health(sel ? sel.hp : 0, sel ? sel.max : 0)}<div class="seat-kinds">`
+            + kinds.map(k => `<span class="seat-kind${now === 'all' || now === k ? ' is-on' : ''}" title="${_escapeHtml(getUnitDisplayName(k))}"><img src="${getItemThumbnail(k, 24)}" width="24" height="24" alt=""><span>${num(S.kinds[k].n)}${health(S.kinds[k].hp, S.kinds[k].max)}</span></span>`).join('') + '</div></div>';
+    });
+    if (_seats.barHtml !== html) { _seats.barHtml = html; el.innerHTML = html; }
+    el.hidden = false;
+}
+
+// ---- turns ----
+// (Alone the world stands still so long between two players here, seconds; Infinity: until pressed.)
+let _seatWait = 3;
+function localTurnHeld() {
+    if (_seats.held && performance.now() >= _seats.heldTo) seatTurnBegin();
+    return _seats.held && gameStarted && !gameOver && !isMultiplayer;
+}
+function seatTurnBegin() { _seats.held = false; _seats.hudHtml = ''; }
+function turnRefused() {
+    // (Whose turn it is flashes.)
+    const el = document.querySelector('#turn-hud .turn-line');
+    if (el && el.animate) el.animate([{ transform: 'scale(1.18)', filter: 'brightness(2)' }, { transform: 'none', filter: 'none' }], 350);
+}
+// The page to another team at this device: its camera and groups, nothing of the last one's.
+function _seatShow(t) {
+    const V = _seats.views, was = localPlayerId;
+    if (localPlayerId !== t) {
+        V[localPlayerId] = { x: camera.x, y: camera.y, zoom: camera.zoom, groups: controlGroups, popup: popupControlGroups };
+        localPlayerId = t;
+        selectedUnits = []; selectedEntities = []; activeSubGroups = {}; selectedBuildItem = null; attackMoveMode = false;
+        controlGroups = (V[t] && V[t].groups) || {}; popupControlGroups = (V[t] && V[t].popup) || {};
+        if (typeof _hudCache === 'object' && _hudCache) for (const k of Object.keys(_hudCache)) delete _hudCache[k];
+        localOrdersReset();
+        requestBuildMenuRefresh();
+        updateInfoPanel();
+        simClientSyncGlobals();
+    }
+    if (was !== t && V[t]) { camera.zoom = V[t].zoom; camera.x = V[t].x; camera.y = V[t].y; clampCamera(); }
+}
+// (Each one's first view: its own base. main.js startGame.)
+function seatViewsPlace(at) { for (const t of seatTeams) if (at[t]) _seats.views[t] = { x: at[t].gx * TILE - viewW / 2 / camera.zoom, y: at[t].gy * TILE - viewH / 2 / camera.zoom, zoom: camera.zoom }; }
+// (hud.js updateHUD; not once in a match without turns or local players.)
+function localHud() {
+    const now = performance.now(), arena = seatsArena();
+    if (document.body.classList.contains('seats-arena') !== arena) document.body.classList.toggle('seats-arena', arena);
+    if (arena) _seatsBar(now);
+    const S = turnState;
+    if (S === null) return;
+    const seat = localSeatsOn() && seatTeams.includes(S.t);
+    if (_seats.turnN !== S.n && !matchInitializationBlocksInput()) {
+        _seats.turnN = S.n;
+        if (seat && !localDefeated) {
+            _seatShow(S.t);
+            _seats.held = !isMultiplayer && !gameOver && localSeatsAlive().length > 1 && _seatWait > 0;
+            _seats.heldTo = now + _seatWait * 1000;
+        }
+    }
+    let el = document.getElementById('turn-hud');
+    if (!el) {
+        el = document.createElement('div');
+        el.id = 'turn-hud'; el.setAttribute('role', 'group'); el.setAttribute('aria-label', 'Turns');
+        document.getElementById('game-area').appendChild(el);
+        el.addEventListener('click', ev => {
+            const b = ev.target.closest('button');
+            if (!b) return;
+            b.blur();
+            if (b.id === 'btn-turn-begin') seatTurnBegin();
+            else if (turnState !== null && ownTeamId() === turnState.t) queueAction({ action: 'endTurn' });
+        });
+        for (const type of ['mousedown', 'pointerdown', 'mouseup', 'pointerup', 'dblclick', 'touchstart']) el.addEventListener(type, ev => ev.stopPropagation());
+    }
+    const mine = !localDefeated && S.t === ownTeamId() && !AI_TEAMS.includes(S.t), wait = Math.ceil((S.from - gameTime) / TICK_RATE), left = S.to > 0 ? Math.ceil((S.to - Math.max(gameTime, S.from)) / TICK_RATE) : -1, name = _escapeHtml(watchTeamName(S.t));
+    const teams = activeTeamIds.filter(t => !_turnOut(t)).map(t => `<i class="turn-team${t === S.t ? ' is-on' : ''}" style="--c:${getTeamDisplayColor(t)}" title="${_escapeHtml(watchTeamName(t))}"></i>`).join('');
+    const html = gameOver ? '' : `<div class="turn-line" style="--c:${getTeamDisplayColor(S.t)}">${teams}<b>${name}</b><span class="turn-clock${mine && left >= 0 && left <= 5 && !wait ? ' is-late' : ''}">${wait > 0 ? wait : left >= 0 ? _modeClock(left) : ''}</span>${mine && !_seats.held ? '<button type="button" id="btn-turn-end">End Turn</button>' : ''}</div>`
+        + (_seats.held ? `<div class="turn-card" style="--c:${getTeamDisplayColor(S.t)}"><b>${name}</b><button type="button" id="btn-turn-begin">${_seatWait < Infinity ? Math.max(1, Math.ceil((_seats.heldTo - now) / 1000)) : 'Begin'}</button></div>` : '');
+    if (_seats.hudHtml !== html) { _seats.hudHtml = html; el.innerHTML = html; }
+    el.hidden = !html;
+}

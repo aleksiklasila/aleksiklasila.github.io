@@ -27,9 +27,10 @@ function modeHudUpdate() {
     }
     // (Rounds won; the army that is left.)
     const W = arenaWins();
-    el.innerHTML = activeTeamIds.map(t => `<span class="mode-team${t === localPlayerId ? ' is-me' : ''}" style="--c:${_modeTeamColor(t)}" title="${t === localPlayerId ? 'You' : AI_TEAMS.includes(t) ? 'AI' : TEAM_COLOR_NAMES[t] || 'Player'}"><span class="mode-dots">${arenaDots(W[t] || 0, MODE.need)}</span>${players[t].popCount.toLocaleString('en-US')}</span>`).join('')
+    // (Those at this device are in their own bar: local_players.js.)
+    el.innerHTML = activeTeamIds.filter(t => !seatsArena() || !seatTeams.includes(t)).map(t => `<span class="mode-team${t === localPlayerId ? ' is-me' : ''}" style="--c:${_modeTeamColor(t)}" title="${t === localPlayerId ? 'You' : AI_TEAMS.includes(t) ? 'AI' : TEAM_COLOR_NAMES[t] || 'Player'}"><span class="mode-dots">${arenaDots(W[t] || 0, MODE.need)}</span>${players[t].popCount.toLocaleString('en-US')}</span>`).join('')
         + (clock ? `<span class="mode-note" title="The zone closes in">◎ ${_modeClock(clock)}</span>` : '');
-    el.hidden = false;
+    el.hidden = !el.innerHTML;
 }
 
 // An outline on the ground around (x, y), tiles: its points on the canvas (null: some behind the camera).
@@ -47,9 +48,10 @@ function _modeRingPoints(x, y, rx, ry, n) {
 function _modeTrace(ctx, P) { ctx.moveTo(P[0].x, P[0].y); for (let i = 1; i < P.length; i++) ctx.lineTo(P[i].x, P[i].y); ctx.closePath(); }
 const _modeZoneSeen = S => !!S.zone && S.zone.to < 1e9;
 // Over the world (renderer.js drawInteractionOverlay).
-function modeOverlayWanted() { return modeState !== null && _modeZoneSeen(modeState); }
+function modeOverlayWanted() { return seatsArena() || modeState !== null && _modeZoneSeen(modeState); }
 function modeOverlayDraw(ctx, w, h) {
     const S = modeState;
+    if (seatsArena()) seatsCursorsDraw(ctx);
     if (!S || !renderer3dInstance || !_modeZoneSeen(S)) return;
     const Z = S.zone, r = modeZoneRadius(Z, gameTime + tickAlpha), P = r > 0 ? _modeRingPoints(Z.x, Z.y, r * mapStretchX(), r * mapStretchY(), 96) : null;
     if (!P) return;

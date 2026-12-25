@@ -6689,6 +6689,8 @@ function processVisibleSimulationFrame(simTime) {
 // A guest that fell behind the host (hidden tab, slow frame, reconnect) runs
 // a few extra ticks per call until it is back to its normal buffer.
 function pumpSimulationTicks(now, accumulator, maxTicks) {
+    // (A turn at this device waits for its player: local_players.js.)
+    if (localTurnHeld()) { simClientAutoFreeze(); return Math.min(accumulator, netSimulationTickMs()); }
     // (This page is alive; how far the simulation worker may go by itself
     // if it stalls: sim_client.js.)
     if (typeof simClientAutoArm === 'function') simClientAutoArm(now);
@@ -7624,6 +7626,7 @@ function processRenderFrame(timestamp) {
         if (typeof _maybeViewSweep === 'function') _maybeViewSweep();
         try {
             renderer3dSnapshot = build3DFrameData(renderDimensionMode === '2d');
+            if (seatsArena()) seatsBareView(renderer3dSnapshot);
             if (typeof _viewSweepSaved !== 'undefined' && _viewSweepSaved && _viewSweepSaved.gallery) _viewSweepGallery(renderer3dSnapshot, _viewSweepSaved.gallery);
             renderer3d.setGraphicsOptions(graphicsOptions);
             if (typeof renderer3d.gpuTimerBegin === 'function') renderer3d.gpuTimerBegin();

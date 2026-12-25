@@ -9,7 +9,7 @@
          GitHub Pages cannot send itself): SharedArrayBuffer for the simulation
          workers. The first visit reloads once. Must be the first script. -->
     <script src="./coi-serviceworker.min.js"></script>
-    <link rel="stylesheet" href="./style/style.css?v=20261224-layout5">
+    <link rel="stylesheet" href="./style/style.css?v=20261225-local">
     <link rel="stylesheet" href="./style/bottom_bar.css?v=20261224-layout5">
     <link rel="stylesheet" href="./style/scrollbars.css?v=20261025-st1">
 </head>
@@ -84,6 +84,14 @@
                         </select>
                     </div>
                     <div id="mode-line" class="exp" data-mode="arena"></div>
+                    <div id="turn-length-row" class="lobby-setting-row" hidden>
+                        <label for="cfg-turn-length" class="exp-label">Turn Length</label>
+                        <span class="lobby-pair"><select id="cfg-turn-length"><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="45">45 seconds</option><option value="60" selected>1 minute</option><option value="90">1½ minutes</option><option value="120">2 minutes</option><option value="180">3 minutes</option><option value="300">5 minutes</option><option value="600">10 minutes</option><option value="grow">Longer each round</option><option value="free">Until ended</option><option value="custom">Custom</option></select><input type="number" id="cfg-turn-length-custom" min="5" max="3600" step="5" value="75" aria-label="Turn length, seconds" hidden></span>
+                    </div>
+                    <div id="turn-wait-row" class="lobby-setting-row" hidden>
+                        <label for="cfg-turn-wait" class="exp-label">Next Player In</label>
+                        <span class="lobby-pair"><select id="cfg-turn-wait"><option value="0">0 seconds</option><option value="3" selected>3 seconds</option><option value="5">5 seconds</option><option value="10">10 seconds</option><option value="press">On press</option><option value="custom">Custom</option></select><input type="number" id="cfg-turn-wait-custom" min="0" max="60" step="1" value="2" aria-label="Next player in, seconds" hidden></span>
+                    </div>
                     <div class="lobby-setting-row exp" data-mode="arena">
                         <label for="cfg-arena-wins">Rounds to Win</label>
                         <select id="cfg-arena-wins"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="5">5</option></select>
@@ -477,6 +485,11 @@
         <div class="help-title-row"><h3 id="ai-title">AI</h3><button id="btn-ai-close" type="button">Close</button></div>
         <div id="ai-options"></div>
         <button id="btn-ai-all" type="button" title="Every AI of this lobby is set as this one">Same for all AIs</button>
+    </dialog>
+    <dialog id="keys-popup" class="menu-dialog" aria-labelledby="keys-title">
+        <div class="help-title-row"><h3 id="keys-title">Keys</h3><button id="btn-keys-close" type="button">Close</button></div>
+        <div id="keys-players"></div>
+        <div class="bans-foot"><span></span><button id="btn-keys-reset" type="button">Defaults</button><button id="btn-keys-start" type="button">Start</button></div>
     </dialog>
     <dialog id="choose-popup" class="menu-dialog" aria-labelledby="choose-title">
         <div class="help-title-row"><h3 id="choose-title">Units</h3><button id="btn-choose-close" type="button">Close</button></div>
@@ -969,6 +982,7 @@
                 <canvas id="gameCanvas"></canvas>
                 <div id="renderer3d-host" aria-hidden="true"></div>
             </div>
+            <div id="seats-bar" hidden></div>
             <div id="bottom-bar">
                 <div class="bb-things-wrap">
                     <div id="bb-things" class="bb-row" aria-label="Things"></div>
@@ -1075,16 +1089,16 @@
     <script src="./src/utils/utils_file_io.js?v=20261025-st1"></script>
     <script src="./src/audio_visual/menu_actions.js?v=20261025-st1"></script>
     <script src="./src/utils/utils_net_quality.js?v=20261222-touch2"></script>
-    <script src="./src/utils/utils_networking.js?v=20261224-layout5"></script>
-    <script src="./src/utils/utils_snapshot.js?v=20261224-f"></script>
+    <script src="./src/utils/utils_networking.js?v=20261225-local"></script>
+    <script src="./src/utils/utils_snapshot.js?v=20261225-local"></script>
     <script src="./src/utils/utils_snapblock.js?v=20261223-arena1"></script>
     <script src="./src/utils/utils_resync.js?v=20261120-ck1"></script>
     <script src="./src/utils/utils_checkpoint.js?v=20261120-ck1"></script>
-    <script src="./src/utils/utils_host_migration.js?v=20261025-st1"></script>
+    <script src="./src/utils/utils_host_migration.js?v=20261225-local"></script>
     <script src="./src/utils/utils_storage.js?v=20261223-polish5"></script>
 
     <script src="./src/data/data_static.js?v=20261223-tur1"></script>
-    <script src="./src/data/data_dynamic.js?v=20261223-tur1"></script>
+    <script src="./src/data/data_dynamic.js?v=20261225-local"></script>
     <script src="./src/data/data_state.js?v=20261219-clouds"></script>
 
     <script src="./src/audio_visual/visibility_history.js?v=20261223-arena1"></script>
@@ -1095,20 +1109,21 @@
     <script src="./src/audio_visual/renderer2d.js?v=20261223-ai4"></script>
     <script src="./src/audio_visual/side_visualizations.js?v=20261025-st1"></script>
     <script src="./src/audio_visual/effects3d.js?v=20261218-newgame"></script>
-    <script src="./src/audio_visual/renderer.js?v=20261224-layout5"></script>
+    <script src="./src/audio_visual/renderer.js?v=20261225-local"></script>
     <script src="./src/audio_visual/audio.js?v=20261224-layout5"></script>
     <script src="./src/audio_visual/jukebox.js?v=20261213-music4"></script>
     <script src="./src/audio_visual/page_guards.js?v=20261222-polish4"></script>
     <script src="./src/audio_visual/hover_text.js?v=20261025-st1"></script>
     <script src="./src/audio_visual/count_bars.js?v=20261222-polish3"></script>
-    <script src="./src/audio_visual/menu_setup.js?v=20261224-d"></script>
-    <script src="./src/audio_visual/match_draft.js?v=20261223-ai1"></script>
-    <script src="./src/audio_visual/mode_view.js?v=20261223-ai1"></script>
-    <script src="./src/audio_visual/spectate.js?v=20261223-ai4"></script>
-    <script src="./src/audio_visual/arena_shop.js?v=20261224-f"></script>
+    <script src="./src/audio_visual/menu_setup.js?v=20261225-local"></script>
+    <script src="./src/audio_visual/match_draft.js?v=20261225-local"></script>
+    <script src="./src/audio_visual/mode_view.js?v=20261225-local"></script>
+    <script src="./src/audio_visual/spectate.js?v=20261225-local"></script>
+    <script src="./src/audio_visual/local_players.js?v=20261225-local"></script>
+    <script src="./src/audio_visual/arena_shop.js?v=20261225-local"></script>
     <script src="./src/audio_visual/map_editor.js?v=20261223-arena1"></script>
     <script src="./src/audio_visual/layout_edit.js?v=20261224-layout5"></script>
-    <script src="./src/audio_visual/hud.js?v=20261223-tur1"></script>
+    <script src="./src/audio_visual/hud.js?v=20261225-local"></script>
     <script src="./src/audio_visual/info_pack_fields.js?v=20261204-ui"></script>
     <script src="./src/audio_visual/info_panel_static.js?v=20261223-polish5"></script>
     <script src="./src/audio_visual/info_research_static.js?v=20261224-layout5"></script>
@@ -1154,26 +1169,27 @@
     <script src="./src/game/chunk.js?v=20261204-ui"></script>
     <script src="./src/game/custom_map.js?v=20261223-arena1"></script>
     <script src="./src/game/match_bans.js?v=20261223-arena1"></script>
-    <script src="./src/game/match_modes.js?v=20261224-f"></script>
+    <script src="./src/game/match_turns.js?v=20261225-local"></script>
+    <script src="./src/game/match_modes.js?v=20261225-local"></script>
     <script src="./src/game/match_arena.js?v=20261223-ai1"></script>
     <script src="./src/game/map.js?v=20261223-arena1"></script>
     <script src="./src/game/pathfinding.js?v=20261219-clouds"></script>
     <script src="./src/game/flownav.js?v=20261219-clouds"></script>
-    <script src="./src/game/player.js?v=20261223-ai4"></script>
+    <script src="./src/game/player.js?v=20261225-local"></script>
 
     <script src="./src/things/barrack.js?v=20261223-ai3"></script>
     <script src="./src/things/unit.js?v=20261224-c"></script>
-    <script src="./src/things/worker.js?v=20261223-ai4"></script>
+    <script src="./src/things/worker.js?v=20261225-local"></script>
     <script src="./src/things/particle.js?v=20261123-a"></script>
     <script src="./src/things/projectile.js?v=20261214-music"></script>
     <script src="./src/things/things_utils.js?v=20261223-ai1"></script>
     <script src="./src/things/tower.js?v=20261214-music"></script>
 
-    <script src="./src/main.js?v=20261224-layout5"></script>
-    <script src="./src/utils/utils_solo_snapshot.js?v=20261223-play1"></script>
+    <script src="./src/main.js?v=20261225-local"></script>
+    <script src="./src/utils/utils_solo_snapshot.js?v=20261225-local"></script>
 
     <script src="./src/sim/sim_frame.js?v=20261218-newgame"></script>
-    <script src="./src/sim/sim_frame_world.js?v=20261223-arena1"></script>
+    <script src="./src/sim/sim_frame_world.js?v=20261225-local"></script>
     <script src="./src/sim/sim_presentation.js?v=20261223-arena1"></script>
     <script src="./src/sim/sim_shadow.js?v=20261224-d"></script>
     <script src="./src/sim/sim_rebase_bin.js?v=20261025-st1"></script>

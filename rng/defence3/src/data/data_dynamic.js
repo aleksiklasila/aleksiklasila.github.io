@@ -705,6 +705,7 @@ function createEditableRuntimeConfigSnapshot() {
             VOID_DENSITY,
             EXPERIMENTAL_ON,
             ...(AI_TEAMS.length ? { AI_TEAMS: AI_TEAMS.slice(), AI_SETUP: aiSetupValid(AI_SETUP, AI_TEAMS) } : {}),
+            ...(LOCAL_TEAMS.length ? { LOCAL_TEAMS: LOCAL_TEAMS.slice(), LOCAL_NAMES: { ...LOCAL_NAMES }, TURNS: TURNS ? { ...TURNS } : null } : {}),
             VOTES: cloneJsValue(VOTES),
             BUILD_MODE,
             MATCH_BANS: MATCH_BANS.slice(),
@@ -863,6 +864,10 @@ function applyEditableRuntimeConfigObject(rawConfig, options = null) {
         EXPERIMENTAL_ON = !!cfg.EXPERIMENTAL_ON;
         AI_TEAMS = EXPERIMENTAL_ON ? aiTeamsValid(cfg.AI_TEAMS) : [];
         AI_SETUP = aiSetupValid(cfg.AI_SETUP, AI_TEAMS);
+        LOCAL_TEAMS = EXPERIMENTAL_ON ? localTeamsValid(cfg.LOCAL_TEAMS).filter(t => !AI_TEAMS.includes(t)) : [];
+        LOCAL_NAMES = {};
+        for (const t of LOCAL_TEAMS) LOCAL_NAMES[t] = String((cfg.LOCAL_NAMES || {})[t] || '').slice(0, 24);
+        TURNS = LOCAL_TEAMS.length ? turnsValid(cfg.TURNS) : null;
         VOTES = votesNormal(cfg.VOTES);
         BUILD_MODE = BUILD_MODES.includes(cfg.BUILD_MODE) ? cfg.BUILD_MODE : 'visible';
         MATCH_BANS = Array.isArray(cfg.MATCH_BANS) ? cfg.MATCH_BANS.map(String) : [];
