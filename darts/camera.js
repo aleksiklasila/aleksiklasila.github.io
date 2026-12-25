@@ -5,15 +5,19 @@
 const Camera = (() => {
     const { CAL, fit, at: mapPoint } = BoardMath;
     const CAL_NAMES = ['5 | 20', '13 | 6', '17 | 3', '8 | 11'];
-    const MAX_SIDE = 2400, LIVE_FIND = 1600, LIVE_TRACK = 1400, ALL_LOOKS = [1, 2, 3, 4], NEAR_WIRE = 2.5;
+    const MAX_SIDE = 2400, LIVE_FIND = 1600, LIVE_TRACK = 1400, NEAR_WIRE = 2.5, KEEP_WARM = 90000;
     // The app's board has its bull drawn twice as large as a real one. Radii of a real board,
     // and what they are in the app; between them the distance is stretched evenly.
     const BULL_IN = 6.4, BULL_OUT = 16, TREBLE = 99, APP_BULL_IN = 12.7, APP_BULL_OUT = 31.8;
 
+    const QUICK_SURE = 0.6, FAIR_SURE = 0.5;
+    const STAND_KEY = 'darts_pro_cam_stand';
+    let onStand = false; // the phone stays put and every dart is scored as it lands (stand.js)
     let mode = ''; // live, paused (page hidden while live), blocked (no camera) or review
     let photo = null; // canvas with the picture, or the live video; all points below are in its pixels
     let view = null; // the part of the photo that is shown
     let cal = [], tips = [], step = '', note = '', run = 0, drag = null;
+    let warm = null; // { stream, video, timer }: the camera stays on for the next round
     let live = null; // { stream, video, frame, best, got, read }
 
     // A function taking four points to four others and everything else along.
@@ -62,16 +66,20 @@ const Camera = (() => {
     async function open() {
         if(!canThrow()) return;
         stopLive();
-        const my = ++run;
+        Stand.stop();
+        if(warm && warm.stream.getVideoTracks()[0].readyState !== 'live') coolDown();
+        const my = ++run, kept = warm;
+        if(kept) { clearTimeout(kept.timer); warm = null; byId('btn-cam').classList.remove('live'); }
         mode = 'live'; photo = null; view = null; cal = []; tips = []; drag = null;
         step = `${currentGameId}:${gameRev}`;
         note = 'Starting the camera…';
         show();
+        DartVision.load().catch(() => {}); // meanwhile; a failure shows when it is needed
         let stream = null;
         try {
-            stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } } });
-            const video = document.createElement('video');
-            video.muted = true; video.playsInline = true; video.srcObject = stream;
+            stream = kept ? kept.stream : await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } } });
+            const video = kept ? kept.video : document.createElement('video');
+            if(!kept) { video.muted = true; video.playsInline = true; video.srcObject = stream; }
             await video.play();
             if(my !== run) throw new Error('closed');
             live = { stream, video, frame: document.createElement('canvas'), best: null, got: DartVision.collector(true), read: null };
@@ -125,6 +133,7 @@ const Camera = (() => {
     }
 
     async function watch(my) {
+        const still = [];
         let near = null, w = 0, h = 0, seen = 0, steady = 0, fails = 0, lost = 0;
         while(my === run && mode === 'live') {
             const { video, got } = live, c = live.frame;
@@ -136,7 +145,7 @@ const Camera = (() => {
             let res = null;
             const box = near ? boardBox(near, w, h) : { x: 0, y: 0, w, h };
             try {
-                res = await DartVision.look(c, box, near ? LIVE_TRACK : LIVE_FIND, near, [ALL_LOOKS[seen % 4]]);
+                res = await DartVision.look(c, box, near ? LIVE_TRACK : LIVE_FIND, near, true);
                 fails = 0;
             } catch(e) {
                 console.error(e);
@@ -146,13 +155,29 @@ const Camera = (() => {
                 continue;
             }
             if(my !== run || mode !== 'live') return;
-            near = res && res.sure >= 0.5 ? res.cal : null;
+            near = res && res.sure >= 0.6 ? res.cal : null;
             if(!near) {
                 if(++lost > 1) { cal = []; note = 'Point the camera at the board.'; }
                 continue;
             }
             lost = 0;
             cal = near;
+            if(onStand) { // wait until the phone is let go
+                note = 'Put the phone on a stand where it sees the whole board, a little from the side.';
+                still.push(near);
+                const size = Math.hypot(near[0][0] - near[2][0], near[0][1] - near[2][1]);
+                if(still.length > 5) still.shift();
+                if(still.length === 5 && still.every(s => s.every((p, i) => Math.hypot(p[0] - near[i][0], p[1] - near[i][1]) < 0.025 * size))) {
+                    const mid = near.map((_, i) => [0, 1].map(k => still.map(s => s[i][k]).sort((a, b) => a - b)[2]));
+                    const { stream } = live;
+                    live = null; run++; mode = ''; photo = null; cal = [];
+                    byId('camera-modal').style.display = 'none';
+                    refreshModalState();
+                    Stand.start(stream, video, mid);
+                    return;
+                }
+                continue;
+            }
             const best = live.best;
             if(best && res.sharp < 0.5 * best.sharp) { note = 'Hold steadier…'; continue; } // blurred
             if(!best || res.sharp > best.sharp) {
@@ -170,14 +195,62 @@ const Camera = (() => {
             const across = Math.max(Math.hypot(near[0][0] - near[2][0], near[0][1] - near[2][1]), Math.hypot(near[1][0] - near[3][0], near[1][1] - near[3][1]));
             note = across < 0.22 * Math.min(w, h) ? 'Come closer to the board.' : read.views < 2 ? 'Move the phone slowly to one side, keeping the board in view.'
                 : `${n} dart${n === 1 ? '' : 's'} found. Keep moving slowly${n < 3 ? ', or tap Done' : ''}.`;
-            // Three sure ones need no other angle. Fewer may mean that one is still hidden, so look for longer.
-            const sure = n === 3 && read.tips.every(t => t.sure >= 0.5);
-            if(!read.maybe && steady >= 3 && (n === 3 ? seen >= (sure ? 6 : 8) && (sure || read.views >= 2) : n > 0 && read.views >= 3 && seen >= 12)) {
+            // Three sure ones are the round, without asking. They can be corrected like any others.
+            const least = n === 3 ? Math.min(...read.tips.map(t => t.sure)) : 0;
+            if(steady >= 1 && least >= QUICK_SURE) { accept(read.tips); return; }
+            // Rather sure ones too after some more looks, but then it is said which dart to check.
+            if(steady >= 4 && least >= FAIR_SURE) { accept(read.tips, read.tips.find(t => t.sure === least)); return; }
+            // Fewer than three may mean that one is still hidden, so look for longer.
+            if(!read.maybe && steady >= 3 && (n === 3 ? seen >= 14 && read.views >= 2 : n > 0 && read.views >= 3 && seen >= 20)) {
                 if(navigator.vibrate) navigator.vibrate(60);
                 take();
                 return;
             }
         }
+    }
+
+    function accept(found, doubt) {
+        if(!canThrow() || step !== `${currentGameId}:${gameRev}`) { close(); toast('The turn has already changed.'); return; }
+        const darts = found.map(t => fieldOf(t.p)), { stream, video } = live;
+        live = null;
+        close();
+        keepWarm(stream, video);
+        setDarts(inOrder(darts));
+        if(navigator.vibrate) navigator.vibrate(60);
+        toast(`${darts.map(label).join(' · ')} = ${darts.reduce((a, d) => a + d.val * d.mult, 0)}${doubt ? `. Check the ${label(fieldOf(doubt.p))}!` : '.'} Tap a dart to correct it.`, 4000);
+    }
+
+    // For the next round there is no wait for the camera. Its button blinks meanwhile.
+    function keepWarm(stream, video) {
+        warm = { stream, video, timer: setTimeout(coolDown, KEEP_WARM) };
+        byId('btn-cam').classList.add('live');
+    }
+
+    function coolDown() {
+        if(!warm) return;
+        clearTimeout(warm.timer);
+        warm.stream.getTracks().forEach(t => t.stop());
+        warm.video.srcObject = null;
+        warm = null;
+        byId('btn-cam').classList.remove('live');
+    }
+
+    // The picture does not tell which dart came first. Where it matters, the darts are put
+    // in the order that makes the round a win, or the numbers in the order they are asked for.
+    function inOrder(darts) {
+        if(gameMode === 'clock') return darts.slice().sort((a, b) => a.val - b.val);
+        const p = players[currentPlayerIndex], before = dartState;
+        if(gameMode !== 'x01' || darts.length < 2 || !p) return darts;
+        const orders = darts.length === 2 ? [[0, 1], [1, 0]] : [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+        let best = darts;
+        for(const o of orders) {
+            const list = o.map(i => darts[i]);
+            dartState = emptyDarts().map((d, i) => list[i] ? { val: list[i].val, mult: list[i].mult, missed: !list[i].val } : d);
+            const res = calculateScore(p.score, p);
+            if(res.isWin && res.winningDartIndex === darts.length - 1) { best = list; break; }
+        }
+        dartState = before;
+        return best;
     }
 
     // Ends the live picture and shows its sharpest frame with what was found.
@@ -222,7 +295,15 @@ const Camera = (() => {
         cal = CAL.map(([x, y]) => [cx + x / 172 * r, cy + y / 172 * r]);
     }
 
+    function setStand(on) {
+        onStand = on;
+        store(STAND_KEY, on ? '1' : '');
+        if(mode === 'live' || mode === 'review' || mode === 'blocked') open();
+    }
+
     function show() {
+        byId('camera-hand').classList.toggle('active', !onStand);
+        byId('camera-stand').classList.toggle('active', onStand);
         byId('camera-modal').style.display = 'flex';
         byId('camera-again').style.display = mode === 'live' ? 'none' : '';
         byId('camera-done').textContent = mode === 'live' ? 'Done' : 'Use';
@@ -252,6 +333,8 @@ const Camera = (() => {
         files = Array.from(files || []).slice(0, 8);
         if(!files.length || !canThrow()) return;
         stopLive();
+        coolDown();
+        Stand.stop();
         const my = ++run, got = DartVision.collector();
         let best = null, first = null, problem = '';
         step = `${currentGameId}:${gameRev}`;
@@ -269,7 +352,7 @@ const Camera = (() => {
             note = files.length > 1 ? `Looking for the darts… ${i + 1} / ${files.length}` : 'Looking for the darts…';
             show();
             let res = null;
-            try { res = await DartVision.look(c, { x: 0, y: 0, w: c.width, h: c.height }, MAX_SIDE, null, ALL_LOOKS); }
+            try { res = await DartVision.look(c, { x: 0, y: 0, w: c.width, h: c.height }, MAX_SIDE, null); }
             catch(e) { console.error(e); problem = 'The darts could not be looked for.'; }
             if(my !== run) return;
             if(!res) continue;
@@ -361,6 +444,7 @@ const Camera = (() => {
     function setIfNew(id, prop, value) { if(shown[id] !== value) byId(id)[prop] = shown[id] = value; }
 
     function setupPointers() {
+        try { onStand = !!localStorage.getItem(STAND_KEY); } catch(e) {}
         const c = byId('camera-canvas');
         const at = (e) => {
             const { k, ox, oy } = layout(), r = c.getBoundingClientRect();
@@ -398,6 +482,7 @@ const Camera = (() => {
         byId('camera-file').addEventListener('change', (e) => load(e.target.files));
         window.addEventListener('resize', draw);
         document.addEventListener('visibilitychange', () => {
+            if(document.hidden) coolDown();
             if(document.hidden && mode === 'live') { stopLive(); run++; mode = 'paused'; photo = null; }
             else if(!document.hidden && mode === 'paused') canThrow() ? open() : close();
         });
@@ -406,11 +491,16 @@ const Camera = (() => {
     function remove(i) { if(mode !== 'review') return; run++; tips.splice(i, 1); draw(); }
 
     function use() {
-        if(mode === 'live') { take(); return; }
+        if(mode === 'live') { // that is all of them
+            const found = live && live.read ? live.read.tips : [];
+            if(found.length && found.every(t => t.sure >= FAIR_SURE)) accept(found);
+            else take();
+            return;
+        }
         const darts = readDarts(), ok = canThrow() && step === `${currentGameId}:${gameRev}`;
         close();
         if(!ok) { toast('The turn has already changed.'); return; }
-        if(darts.length) setDarts(darts);
+        if(darts.length) setDarts(inOrder(darts));
     }
 
     function close() {
@@ -421,6 +511,6 @@ const Camera = (() => {
         refreshModalState();
     }
 
-    return { open, pick, load, remove, use, close, setup: setupPointers,
+    return { open, pick, setStand, fieldOf, boardBox, label, load, remove, use, close, setup: setupPointers,
         get state() { return { mode, cal, tips, note, read: live ? live.read : null }; } };
 })();

@@ -627,6 +627,13 @@
         .voice-lang { font-size: 0.74rem; color: var(--text-muted); }
 
         #camera-modal .modal-content { max-width: 720px; height: 100%; max-height: 96dvh; display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+        .camera-modes { display: flex; gap: 6px; }
+        .camera-modes button { flex: 1; padding: 8px; }
+        .camera-modes button.active { background: var(--accent); color: #000; }
+        #stand-bar { flex: 1 0 100%; display: none; align-items: center; gap: 8px; font-size: 0.88rem; }
+        #stand-view { width: 84px; height: 84px; border-radius: 9px; background: #000; flex: 0 0 auto; }
+        #stand-text { flex: 1; min-width: 0; color: #ddd; }
+        #stand-bar button { padding: 8px 10px; background: var(--surface-2); color: #ddd; }
         #camera-note { font-size: 0.86rem; line-height: 1.35; color: #ccc; min-height: 2.7em; }
         #camera-canvas { flex: 1 1 0; min-height: 0; width: 100%; touch-action: none; background: #000; border-radius: 9px; }
         #camera-darts { display: flex; gap: 6px; }
@@ -979,6 +986,10 @@
 
 <div id="camera-modal" class="modal-overlay">
     <div class="modal-content">
+        <div class="camera-modes">
+            <button type="button" id="camera-hand" class="secondary" onclick="Camera.setStand(false)">In hand</button>
+            <button type="button" id="camera-stand" class="secondary" onclick="Camera.setStand(true)">On a stand</button>
+        </div>
         <div id="camera-note"></div>
         <canvas id="camera-canvas"></canvas>
         <div id="camera-darts"></div>
@@ -1027,6 +1038,7 @@
     <button type="button" class="turn-tool" id="btn-mic" onclick="Voice.toggle()" title="Say the round" aria-label="Say the round"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg></button>
     <button type="button" class="turn-tool" id="btn-cam" onclick="Camera.open()" title="Read the darts with the camera" aria-label="Read the darts with the camera"><svg viewBox="0 0 24 24"><path d="M9 3 7.2 5H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 15a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-2a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/></svg></button>
     <div id="voice-bar"></div>
+    <div id="stand-bar"></div>
 </div>
 
 <div id="view-slider">
@@ -1064,8 +1076,9 @@
 <script src="speech-intent.js?v=2"></script>
 <script src="voice.js?v=3"></script>
 <script src="board-math.js?v=1"></script>
-<script src="vision.js?v=3"></script>
-<script src="camera.js?v=3"></script>
+<script src="vision.js?v=5"></script>
+<script src="stand.js?v=1"></script>
+<script src="camera.js?v=5"></script>
 <script>
     const txt = { bust: 'BUST', win: 'Wins!' };
 

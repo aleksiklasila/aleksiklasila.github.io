@@ -1,6 +1,6 @@
 // Finds the board and the dart tips in pictures, on the device itself (see vision-worker.js).
 // A dart's tip is on the board, so it stays on the same spot from every angle, while its flight
-// moves about. Looks from several angles are therefore added up on the board: a tip hidden behind
+// moves about. Looks at several moments and from several angles are therefore added up on the board: a tip hidden behind
 // its flight in one is seen in another, and what was mistaken for a tip fades away.
 const DartVision = (() => {
     const { CAL, CELL, GRID, HALF, fit, at } = BoardMath;
@@ -9,7 +9,7 @@ const DartVision = (() => {
 
     function ask(msg, transfer = []) {
         if(!worker) {
-            worker = new Worker('vision-worker.js?v=1');
+            worker = new Worker('vision-worker.js?v=5');
             worker.onmessage = ({ data }) => {
                 const c = calls.get(data.id);
                 calls.delete(data.id);
@@ -29,7 +29,20 @@ const DartVision = (() => {
 
     let shelf = null; // reused for reading pixels
     // Looks at the part { x, y, w, h } of a picture, at most `side` pixels long. Points are in the whole picture's pixels.
-    async function look(source, box, side, near, looks) {
+    async function look(source, box, side, near, quick = false) {
+        const { data, w, h, kx, ky } = pixels(source, box, side);
+        const res = await ask({ look: { data, w, h, quick, near: near && near.map(([x, y]) => [(x - box.x) * kx, (y - box.y) * ky]) } }, [data.buffer]);
+        if(res) res.cal = res.cal.map(([x, y]) => [x / kx + box.x, y / ky + box.y]);
+        return res;
+    }
+
+    // One step of the phone on a stand; cal starts it over. The box must stay the same in between.
+    function stand(source, box, side, cal) {
+        const { data, w, h, kx, ky } = pixels(source, box, side);
+        return ask({ stand: { data, w, h, cal: cal && cal.map(([x, y]) => [(x - box.x) * kx, (y - box.y) * ky]) } }, [data.buffer]);
+    }
+
+    function pixels(source, box, side) {
         const k = Math.min(1, side / Math.max(box.w, box.h)), w = Math.max(2, Math.round(box.w * k)), h = Math.max(2, Math.round(box.h * k));
         shelf = shelf || document.createElement('canvas');
         if(shelf.width !== w || shelf.height !== h) { shelf.width = w; shelf.height = h; }
@@ -37,10 +50,7 @@ const DartVision = (() => {
         ctx.imageSmoothingQuality = 'high';
         ctx.clearRect(0, 0, w, h);
         ctx.drawImage(source, box.x, box.y, box.w, box.h, 0, 0, w, h);
-        const { data } = ctx.getImageData(0, 0, w, h), kx = w / box.w, ky = h / box.h;
-        const res = await ask({ look: { data, w, h, looks, near: near && near.map(([x, y]) => [(x - box.x) * kx, (y - box.y) * ky]) } }, [data.buffer]);
-        if(res) res.cal = res.cal.map(([x, y]) => [x / kx + box.x, y / ky + box.y]);
-        return res;
+        return { data: ctx.getImageData(0, 0, w, h).data, w, h, kx: w / box.w, ky: h / box.h };
     }
 
     // The direction the board is seen from, as a unit vector. The lens is guessed, which is close enough here.
@@ -101,5 +111,5 @@ const DartVision = (() => {
         return { add, read };
     }
 
-    return { load, look, collector, at };
+    return { load, look, stand, collector };
 })();

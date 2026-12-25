@@ -1,25 +1,28 @@
 // Runs the board and dart network away from the page, so the live picture stays smooth.
-// The network draws six 96x96 maps for a 384x384 picture: one for each calibration point
-// (BoardMath.CAL), one for dart tips and one for flights (only a training aid).
+// The network takes a 384x384 picture and the one before it (black if there is none), and draws
+// six 96x96 maps: one for each calibration point (BoardMath.CAL), one for the tips of darts that
+// are not in the picture before, and one that is not used.
 // Trained on open photo sets and drawn boards; sources and licences are in vision/README.md.
 importScripts('board-math.js?v=1', 'vision/ort.wasm.min.js');
+const cpuRuntime = ort;
 
 const { CAL, CELL, GRID, HALF, fit, mul, inv, at } = BoardMath;
 const S = 384, N = S / 4, BOARD_MIN = 0.25, BOARD_GOOD = 0.6;
 // The board seen straight from the front, as the network likes it best.
 const CANON = CAL.map(([x, y]) => [x / 172 * 0.4 * S + S / 2, y / 172 * 0.4 * S + S / 2]);
 
-// A true tip is found however the picture is turned; a false one mostly is not.
-const VARIANTS = [[1, 0, 0, 1], [-1, 0, 0, 1], [0, -1, 1, 0], [-1, 0, 0, -1], [0, 1, -1, 0]].map(([a, b, c, d]) => {
-    const m = S / 2;
+// As it is, and mirrored for a second opinion.
+const VARIANTS = [[1, 0, 0, 1], [-1, 0, 0, 1]].map(([a, b, c, d]) => {
+    const m = (S - 1) / 2;
     return [a, b, m - a * m - b * m, c, d, m - c * m - d * m, 0, 0, 1];
 });
 
-ort.env.wasm.wasmPaths = new URL('vision/', location.href).href;
-ort.env.wasm.numThreads = 1;
+const MODEL = 'vision/darts.onnx?v=4';
+cpuRuntime.env.wasm.wasmPaths = new URL('vision/', location.href).href;
+cpuRuntime.env.wasm.numThreads = 1;
 let loading = null;
 function load() {
-    loading = loading || ort.InferenceSession.create('vision/darts.onnx?v=2', { executionProviders: ['wasm'] });
+    loading = loading || cpuRuntime.InferenceSession.create(MODEL, { executionProviders: ['wasm'] });
     loading.catch(() => { loading = null; }); // may work on the next try
     return loading;
 }
@@ -57,6 +60,16 @@ function picture(levels, m) {
     return out;
 }
 
+// The same picture, mirrored if VARIANTS[i] says so; no pixel is mixed with another.
+function turned(p, i) {
+    const m = inv(VARIANTS[i]).map(Math.round), out = new Float32Array(p.length), n = S * S;
+    for(let y = 0, o = 0; y < S; y++) for(let x = 0; x < S; x++, o++) {
+        const from = (m[3] * x + m[4] * y + m[5]) * S + m[0] * x + m[1] * y + m[2];
+        for(let c = 0; c < 3; c++) out[c * n + o] = p[c * n + from];
+    }
+    return out;
+}
+
 // How crisp the picture is; only worth comparing between pictures of the same board.
 function sharpness(p) {
     let sum = 0;
@@ -67,9 +80,45 @@ function sharpness(p) {
     return sum;
 }
 
-async function run(session, input) {
-    const res = await session.run({ image: new ort.Tensor('float32', input, [1, 3, S, S]) });
-    return res.maps.data;
+// The graphics chip is several times faster where there is a good one, but not every driver
+// calculates right. So it gets ready beside the processor and takes over only once it has given
+// the same answer in clearly less time.
+let gpu = null, gpuTried = false;
+async function tryGpu(session, both, maps) {
+    gpuTried = true;
+    try {
+        if(!navigator.gpu || (navigator.connection && navigator.connection.saveData)) return;
+        const adapter = await navigator.gpu.requestAdapter();
+        if(!adapter || (!self.anyGpu && (adapter.isFallbackAdapter || (adapter.info && adapter.info.isFallbackAdapter)))) return;
+        importScripts('speech/ort.webgpu.min.js?v=1');
+        const lib = ort;
+        lib.env.wasm.wasmPaths = new URL('speech/', location.href).href;
+        lib.env.wasm.numThreads = 1;
+        const fast = await lib.InferenceSession.create(MODEL, { executionProviders: ['webgpu'] });
+        const ask = async () => (await fast.run({ image: new lib.Tensor('float32', both, [1, 6, S, S]) })).maps.data;
+        await ask(); // builds its programs
+        const time = async (f) => { const t = performance.now(); await f(); return performance.now() - t; };
+        let mine = null;
+        const quick = Math.min(await time(async () => { mine = await ask(); }), await time(ask));
+        const slow = await time(() => session.run({ image: new cpuRuntime.Tensor('float32', both, [1, 6, S, S]) }));
+        let worst = 0;
+        for(let i = 0; i < 5 * N * N; i++) worst = Math.max(worst, Math.abs(mine[i] - maps[i]));
+        if(worst < 0.03 && (quick < slow * 0.7 || self.anyGpu)) gpu = { lib, session: fast };
+        else fast.release();
+    } catch(e) { console.warn('no graphics chip for the darts', e); }
+}
+
+async function run(session, input, before) {
+    const both = new Float32Array(6 * S * S);
+    both.set(input);
+    if(before) both.set(before, 3 * S * S);
+    if(gpu) {
+        try { return (await gpu.session.run({ image: new gpu.lib.Tensor('float32', both, [1, 6, S, S]) })).maps.data; }
+        catch(e) { console.warn(e); gpu = null; }
+    }
+    const maps = (await session.run({ image: new cpuRuntime.Tensor('float32', both, [1, 6, S, S]) })).maps.data;
+    if(!gpuTried) tryGpu(session, both, maps);
+    return maps;
 }
 
 // A peak between the map's cells, in pixels of the network's picture.
@@ -93,21 +142,22 @@ function readBoard(m) {
     return { cal, sure };
 }
 
-// Adds the tips' map to the heat map; m takes millimetres on the board to the network's picture.
-function addHeat(heat, maps, m, part) {
+// Puts the tips' map onto the board; m takes millimetres on the board to the network's picture.
+function addHeat(heat, maps, m) {
     const from = 4 * N * N;
     for(let j = 0, o = 0; j < GRID; j++) for(let i = 0; i < GRID; i++, o++) {
         const X = i * CELL - HALF, Y = j * CELL - HALF, q = m[6] * X + m[7] * Y + m[8];
         const u = ((m[0] * X + m[1] * Y + m[2]) / q - 1.5) / 4, v = ((m[3] * X + m[4] * Y + m[5]) / q - 1.5) / 4;
         if(!(u >= 0 && v >= 0 && u < N - 1 && v < N - 1)) continue;
         const x = u | 0, y = v | 0, fx = u - x, fy = v - y, k = from + y * N + x;
-        heat[o] += part * ((maps[k] * (1 - fx) + maps[k + 1] * fx) * (1 - fy) + (maps[k + N] * (1 - fx) + maps[k + N + 1] * fx) * fy);
+        heat[o] = ((maps[k] * (1 - fx) + maps[k + 1] * fx) * (1 - fy) + (maps[k + N] * (1 - fx) + maps[k + N + 1] * fx) * fy);
     }
 }
 
-// Squares to look for the board in: the whole photo, then closer and closer, the middle first.
+// Squares to look for the board in: closer and closer to the middle, where it is mostly aimed,
+// then the same over the whole photo.
 function windows(w, h) {
-    const out = [];
+    const middle = [], out = [];
     for(const part of [1, 0.6, 0.4, 0.27]) {
         const size = Math.max(w, h) * part;
         const starts = len => {
@@ -116,9 +166,20 @@ function windows(w, h) {
         };
         const level = starts(w).flatMap(x => starts(h).map(y => ({ x, y, size })));
         const far = c => Math.hypot(c.x + size / 2 - w / 2, c.y + size / 2 - h / 2);
-        out.push(...level.sort((a, b) => far(a) - far(b)));
+        level.sort((a, b) => far(a) - far(b));
+        middle.push(level[0]);
+        out.push(...level.slice(1));
     }
-    return out;
+    return { middle, out };
+}
+
+// A live picture gets the middle and a few other places at a time; the next one goes on from there.
+let place = 0;
+function places(w, h, quick) {
+    const { middle, out } = windows(w, h);
+    if(!quick) return [...middle, ...out];
+    place += 2;
+    return [...middle, out[place % out.length], out[(place + 1) % out.length]];
 }
 
 async function findBoard(session, levels, places) {
@@ -138,8 +199,9 @@ function around(cal) {
     return [3.4, 5.6].map(k => ({ x: x - k * r / 2, y: y - k * r / 2, size: k * r }));
 }
 
-// near: where the board was a moment ago, if known. looks: numbers of the variants to run.
-async function look({ data, w, h, near, looks }) {
+// near: where the board was a moment ago, if known.
+// quick: a live picture, where the next one comes at once and evens out what this one lacks.
+async function look({ data, w, h, near, quick }) {
     const session = await load(), levels = pyramid(data, w, h);
     let cal = near, sure = 0, sharp = 0, first = null;
     // Straightens the picture by what is known and reads the board again, more exactly.
@@ -154,26 +216,152 @@ async function look({ data, w, h, near, looks }) {
         return true;
     };
     if(!near || !await refine() || sure < BOARD_GOOD) {
-        cal = await findBoard(session, levels, near ? around(near) : windows(w, h));
-        if(!await refine() || (!near && !await refine())) return null;
+        cal = await findBoard(session, levels, near ? around(near) : places(w, h, quick));
+        if(!await refine() || (!near && (!quick || sure < 0.8) && !await refine())) return null;
     }
+    // Seen from the side, a point can sit on the wrong wire at first. It mostly finds its place
+    // when the picture is straightened by it again.
+    for(let i = 0; i < 4 && sure < BOARD_GOOD && sure > 0.1; i++) if(!await refine()) return null;
     const toPhoto = fit(CAL, cal);
     if(sure < BOARD_MIN || !toPhoto || cal.flat().some(v => !Number.isFinite(v))) return null;
-    const heat = new Float32Array(GRID * GRID), part = 1 / (looks.length + 1);
-    addHeat(heat, first.maps, mul(inv(first.m), toPhoto), part);
-    const canon = fit(CANON, cal);
-    for(const i of looks) {
-        const m = mul(canon, inv(VARIANTS[i]));
-        addHeat(heat, await run(session, picture(levels, m)), mul(inv(m), toPhoto), part);
-    }
+    const heat = new Float32Array(GRID * GRID);
+    addHeat(heat, first.maps, mul(inv(first.m), toPhoto));
     return { cal, sure, sharp, heat };
+}
+
+// --- THE PHONE ON A STAND ---
+// The camera does not move, so what is new on the board since the last look is the dart just thrown.
+// Everything is kept in the network's picture of the board seen straight from the front.
+const CHANGED = 0.1, CLEARLY = 0.25, NEW_MIN = 0.35, NEW_SURE = 0.6, IN_BOARD = 0.4 * N * 1.3;
+let stand = null; // { m, fix, n, ref, empty, tips, next, odd, moved }
+
+// The picture in 96x96 blocks, each colour compared to the light around it, so shadows count little.
+function blocks(p) {
+    const out = new Float32Array(3 * N * N), sum = new Float32Array((N + 1) * (N + 1)), R = 10;
+    for(let c = 0; c < 3; c++) for(let y = 0; y < S; y++) for(let x = 0; x < S; x++) out[c * N * N + (y >> 2) * N + (x >> 2)] += p[c * S * S + y * S + x] / 16;
+    for(let y = 0; y < N; y++) for(let x = 0; x < N; x++) {
+        const i = y * N + x, v = (out[i] + out[N * N + i] + out[2 * N * N + i]) / 3;
+        sum[(y + 1) * (N + 1) + x + 1] = v + sum[y * (N + 1) + x + 1] + sum[(y + 1) * (N + 1) + x] - sum[y * (N + 1) + x];
+    }
+    for(let y = 0; y < N; y++) for(let x = 0; x < N; x++) {
+        const a = Math.max(0, x - R), b = Math.min(N, x + R + 1), t = Math.max(0, y - R), u = Math.min(N, y + R + 1);
+        const light = (sum[u * (N + 1) + b] - sum[t * (N + 1) + b] - sum[u * (N + 1) + a] + sum[t * (N + 1) + a]) / ((b - a) * (u - t)) + 0.03;
+        for(let c = 0; c < 3; c++) out[c * N * N + y * N + x] /= light;
+    }
+    return out;
+}
+
+const grow = (m) => m.map((_, i) => { // the most in the 3x3 cells around
+    const x = i % N, y = (i - x) / N;
+    let v = 0;
+    for(let b = Math.max(0, y - 1); b <= Math.min(N - 1, y + 1); b++) for(let a = Math.max(0, x - 1); a <= Math.min(N - 1, x + 1); a++) v = Math.max(v, m[b * N + a]);
+    return v;
+});
+
+function change(a, b) {
+    const d = new Float32Array(N * N);
+    for(let i = 0; i < d.length; i++) d[i] = Math.max(Math.abs(a[i] - b[i]), Math.abs(a[N * N + i] - b[N * N + i]), Math.abs(a[2 * N * N + i] - b[2 * N * N + i]));
+    return grow(d);
+}
+
+// Has anything clearly changed around the cell? The needle itself is too thin to tell, the dart is not.
+function changedBy(d, x, y) {
+    for(let b = Math.max(0, y - 9); b <= Math.min(N - 1, y + 9); b++) for(let a = Math.max(0, x - 9); a <= Math.min(N - 1, x + 9); a++) if(d[b * N + a] > CLEARLY) return true;
+    return false;
+}
+
+function shareChanged(d) {
+    let all = 0, n = 0;
+    for(let y = 0; y < N; y++) for(let x = 0; x < N; x++) if(Math.hypot(x - N / 2, y - N / 2) < IN_BOARD) { all++; if(d[y * N + x] > CLEARLY) n++; }
+    return n / all;
+}
+
+// Adds what the network makes of the picture turned as in VARIANTS[i] to a 96x96 tip map.
+async function standLook(session, i, heat, p, before) {
+    const v = VARIANTS[i], maps = await run(session, turned(p, i), before && turned(before, i)), from = 4 * N * N;
+    for(let y = 0; y < N; y++) for(let x = 0; x < N; x++) {
+        const [px, py] = at(v, [x * 4 + 1.5, y * 4 + 1.5]);
+        heat[y * N + x] += maps[from + Math.round((py - 1.5) / 4) * N + Math.round((px - 1.5) / 4)];
+    }
+}
+
+const cellOf = (p) => Math.max(0, Math.min(N - 1, Math.round((p[1] - 1.5) / 4))) * N + Math.max(0, Math.min(N - 1, Math.round((p[0] - 1.5) / 4)));
+
+// Millimetres on the board; the small error of the first fix is evened out over all looks.
+const onBoard = (p) => at(fit(CANON.map((c, i) => [c[0] + stand.fix[i][0], c[1] + stand.fix[i][1]]), CAL), p);
+
+// cal: starts over with the board there. Otherwise looks for what has changed.
+async function standStep({ data, w, h, cal }) {
+    const session = await load(), levels = pyramid(data, w, h), start = !!cal;
+    if(start) {
+        const m = fit(CANON, cal);
+        if(!m) return { state: 'moved' };
+        stand = { m, fix: CANON.map(() => [0, 0]), n: 0, ref: null, empty: null, tips: [], next: 1, odd: 0, moved: 0 };
+    }
+    if(!stand) return { state: 'moved' };
+    const p = picture(levels, stand.m), before = stand.ref && stand.ref.p, maps = await run(session, p, before), b = readBoard(maps);
+    const off = b.cal.map((c, i) => [c[0] - CANON[i][0], c[1] - CANON[i][1]]);
+    const now = blocks(p), d = stand.ref ? change(now, stand.ref.blocks) : null;
+    if(b.sure < 0.4) return { state: 'blocked' };
+    const drift = off.reduce((a, o, i) => a + Math.hypot(o[0] - stand.fix[i][0], o[1] - stand.fix[i][1]), 0) / 4;
+    if(!start && drift > 4) return { state: ++stand.moved > 1 ? 'moved' : 'blocked' };
+    stand.moved = 0;
+    if(d && shareChanged(d) > 0.35) { // somebody in front, or the light was switched
+        if(++stand.odd < 8) return { state: 'blocked' };
+        return { state: 'moved' };
+    }
+    if(drift < 2.5) { stand.n = Math.min(stand.n + 1, 40); stand.fix = stand.fix.map((f, i) => f.map((v, k) => v + (off[i][k] - v) / stand.n)); }
+
+    let heat = maps.slice(4 * N * N, 5 * N * N), looks = 1;
+    const more = async (...list) => { for(const i of list) await standLook(session, i, heat, p, before); looks += list.length; };
+    const fresh = () => { // the surest new spots
+        const found = [];
+        for(let y = 1; y < N - 1; y++) for(let x = 1; x < N - 1; x++) {
+            const i = y * N + x, v = heat[i];
+            if(v < 0.15 * looks || (d && !changedBy(d, x, y)) || [-N - 1, -N, -N + 1, -1, 1, N - 1, N, N + 1].some(o => heat[i + o] > v)) continue;
+            const q = peak(heat, 0, x, y);
+            if(stand.tips.every(t => Math.hypot(t.p[0] - q[0], t.p[1] - q[1]) > 2)) found.push({ p: q, sure: v / looks });
+        }
+        return found.sort((a, b) => b.sure - a.sure);
+    };
+    let found = fresh();
+    if(start || (found.length && found[0].sure < NEW_SURE)) { await more(1); found = fresh(); }
+
+    // Darts are gone where the board looks like the empty one again and the network agrees.
+    // A clear new dart comes first: it can hide the others.
+    let gone = [];
+    if(stand.tips.length && d && !(found.length && found[0].sure >= NEW_SURE)) {
+        const dEmpty = stand.empty && change(now, stand.empty.blocks);
+        gone = stand.tips.filter(t => !dEmpty || dEmpty[cellOf(t.p)] < CHANGED * 1.5);
+        if(gone.length) {
+            const there = grow((await run(session, p, stand.empty && stand.empty.p)).slice(4 * N * N, 5 * N * N));
+            gone = gone.filter(t => there[cellOf(t.p)] < 0.12);
+        }
+    }
+    // Something has surely landed if it is still there at the next look: then the best guess counts.
+    const least = stand.odd >= 1 ? 0.2 : NEW_MIN;
+    const added = gone.length ? [] : found.filter((f, i) => f.sure >= least && (start ? f.sure > 0.45 : i === 0 || f.sure >= NEW_SURE)).slice(0, 3 - Math.min(3, stand.tips.length))
+        .map(f => ({ ...f, id: stand.next++ }));
+    stand.tips = stand.tips.filter(t => !gone.includes(t)).concat(added);
+    const cleared = gone.length > 0 && !stand.tips.length;
+
+    // Something has changed that is not understood: look again before taking it for granted.
+    let strange = false;
+    if(d && !added.length && !gone.length) for(let y = 0; y < N && !strange; y++) for(let x = 0; x < N; x++) if(d[y * N + x] > CLEARLY && Math.hypot(x - N / 2, y - N / 2) < IN_BOARD) { strange = true; break; }
+    stand.odd = strange ? stand.odd + 1 : 0;
+    if(!strange || stand.odd > 6) {
+        stand.ref = { blocks: now, p }; stand.odd = 0;
+        if(!stand.tips.length) stand.empty = stand.ref;
+    }
+    return { state: strange ? 'unsure' : 'ok', cleared, gone: gone.map(t => t.id), sure: b.sure,
+        added: added.map(t => ({ id: t.id, sure: t.sure, p: onBoard(t.p) })), tips: stand.tips.map(t => ({ id: t.id, p: onBoard(t.p) })) };
 }
 
 let queue = Promise.resolve();
 onmessage = ({ data: msg }) => {
     queue = queue.then(async () => {
         try {
-            const res = msg.look ? await look(msg.look) : (await load(), true);
+            const res = msg.look ? await look(msg.look) : msg.stand ? await standStep(msg.stand) : (await load(), true);
             postMessage({ id: msg.id, res }, res && res.heat ? [res.heat.buffer] : []);
         } catch(e) { postMessage({ id: msg.id, error: String(e && e.message || e) }); }
     });

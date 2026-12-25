@@ -2,36 +2,46 @@
 
 `darts.onnx` finds the board and the dart tips in a photo. `../vision-worker.js` runs it in the browser, so pictures never leave the device.
 
-`../vision.js` adds up looks at the board: the same picture turned and mirrored, and pictures from other angles. A tip stays on the same spot of the board, a flight does not.
+The network gets two pictures of the board, seen straight from the front: now, and before the last dart. It then marks only the new dart. Without a picture from before (all zeros) it marks every dart.
+
+- In hand: `../vision.js` adds up looks from a moving phone. A tip stays on the same spot of the board, a flight does not. Three sure darts fill in the round at once.
+- On a stand: `../stand.js` watches for movement and scores each dart when it has landed. Pulling the darts out ends the turn.
+
+The first layer is split into two halves of three channels, because ONNX Runtime's WebGPU gave wrong results for one with six. The worker compares the graphics chip to the processor before using it.
 
 The network was trained from scratch on drawn boards and these photos:
 
 - [dartscribe](https://huggingface.co/datasets/geforcefan/dartscribe) by Ercan Akyürek, CC BY-SA 4.0
 - [bullseyebot](https://huggingface.co/datasets/newt0nDE/bullseyebot) by newt0nDE, CC BY 4.0
 - [DeepDarts](https://ieee-dataport.org/open-access/deepdarts-dataset) by McNally et al., CC BY 4.0 (some photos of the second board, tips labelled automatically)
-- 31 photos of a home board
+- 31 photos of a home board, and 3 of the 6 photos of the round below
+- darts drawn in 3D onto photos of boards, about half of the last training step
 
 `darts.onnx` is shared under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
-## Accuracy on photos kept out of training
+## Accuracy on sessions kept out of training
+
+One look at one photo. Whole rounds have one to three darts:
 
 | Photos | Darts found | Right score | Whole round right |
 |---|---|---|---|
-| Home board, 9 photos of 2 rounds* | 21 of 22 | 21 | 7 of 9 |
-| bullseyebot, 42 photos | 98 of 101 | 83 | 27 of 42 |
-| dartscribe, 60 photos | 63 of 77 | 57 | 46 of 60 |
-| DeepDarts second board, 70 photos (automatic labels) | 84 of 106 | 70 | 42 of 70 |
+| bullseyebot | 94% | 89% | 28 of 38 |
+| dartscribe, cameras | 82% | 79% | 116 of 205 |
+| dartscribe, phone | 87% | 84% | 111 of 162 |
 
-\* Measured before the final training step, which also used these photos.
+With a picture from before the dart, 250 dartscribe pairs: 94% right score.
 
-The table is for one look at one photo. Adding looks up, with the same network:
+Rounds of three that would be filled in without asking (all three surer than 0.6, three looks at one photo):
 
-| Photos | One look | One photo, five looks | Angles added up |
-|---|---|---|---|
-| Home board, one round from 6 angles | 2 of 6 | 4 of 6 | 15 of 15 pairs |
-| dartscribe, 83 photos with two darts* | 29 of 83 | 34 of 83 | 40 of 51 sets of three cameras |
+| Photos | Filled in | Right of those |
+|---|---|---|
+| dartscribe, phone, 54 | 26% | 100% |
+| bullseyebot, 38 | 61% | 87% |
+| dartscribe, cameras, 200 | 15% | 94% |
 
-\* Whole rounds right. Some of these photos may have been in training, so compare the columns, not the totals.
+In the app, phone on a stand: clips made of photos of 16 rounds, 48 darts, 47 noticed, 43 with the right score. 12 of the rounds are from dartscribe, 4 are darts drawn onto the home board.
+
+Home board, one round from 6 angles: 6 of 6 photos and 15 of 15 pairs right. 3 of the photos, and the board itself, were in training, so this says little about other boards.
 
 The same types of darts were in the training photos. Darts that look different are found less often.
 
