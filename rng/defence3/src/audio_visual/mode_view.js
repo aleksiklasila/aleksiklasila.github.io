@@ -91,6 +91,6 @@ function matchViewStart() {
         + (boostsBanned() ? '.bb-boost { display: none !important; }' : '');
     // (An army of one's own is told by what it is; else what was drawn or left out.)
     const drawn = MODE ? [] : VOTE_ITEMS.filter(v => !v.group && VOTES.items[v.id] && (!v.not || v.not !== gameMode) && !v.mode).map(v => { if (v.id === 'size') return GRID_W + '×' + GRID_H; const o = [..._menuEl(v.el).options].find(o => o.value === String(_drawnNow(v.id))); return o ? o.textContent.trim() : ''; }).filter(Boolean);
-    const army = MODE && MODE.armies[localPlayerId], words = [army ? `Round ${MODE.round}: ` + Object.keys(army).map(k => army[k].toLocaleString('en-US') + ' ' + getUnitDisplayName(k)).join(' + ') : '', drawn.join(', '), MATCH_BANS.length && !MODE ? 'Out: ' + bansText(MATCH_BANS) : ''].filter(Boolean).join('. ');
+    const army = MODE && MODE.armies[localPlayerId], words = [army && !seatsArena() ? `Round ${MODE.round}: ` + Object.keys(army).map(k => army[k].toLocaleString('en-US') + ' ' + getUnitDisplayName(k)).join(' + ') : '', drawn.join(', '), MATCH_BANS.length && !MODE ? 'Out: ' + bansText(MATCH_BANS) : ''].filter(Boolean).join('. ');
     if (words) uiNotice(words, 9000);
 }

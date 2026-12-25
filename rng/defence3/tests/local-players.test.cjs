@@ -133,6 +133,7 @@ async function arena(browser) {
     await p.shot('arena-zone');
     // To the round's end: three resign as a leaving player's would.
     for (const t of [0, 2, 3]) await J(`seatAct(${t}, { action: 'resign' })`);
+    await p.until('_seats.cursors.filter(c => c.outAt).length === 3 || gameOver');
     await p.until('gameOver'); await sleep(500);
     assert.equal(await J('winner'), 1);
     await p.shot('arena-over');

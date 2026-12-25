@@ -375,7 +375,7 @@ function seatsFitCamera() {
 function seatsOverlays(snapshot) {
     if (!snapshot || !snapshot.overlays) return;
     const O = snapshot.overlays = { worldTileSize: snapshot.overlays.worldTileSize || TILE, flatSiteMarks: snapshot.overlays.flatSiteMarks, lines: [], rangeLines: [], rings: [], rects: [], areaTiles: [], markers: [], bars: [], texts: [], siteMarks: [], rangeVisibility: null, selectionMask: null, selectionMasks: [], rangeAreas: null, siteMarkInst: null };
-    snapshot.buildPreview = null;
+    snapshot.buildPreview = null; snapshot.lavaLight = 0.45;
     const F = simClientCurrentUnitVis();
     if (!F) return;
     const outlines = showSelectionOutlinesForUnits(), rally = showRallyLinesForUnits(), ranges = renderRangeMode !== RENDER_RANGE_NONE;
@@ -404,9 +404,15 @@ function seatsOverlays(snapshot) {
 const _seatLight = hex => { const n = parseInt(String(hex).slice(1), 16), up = v => Math.round(v + (255 - v) * 0.55); return '#' + [n >> 16 & 255, n >> 8 & 255, n & 255].map(v => up(v).toString(16).padStart(2, '0')).join(''); };
 function seatsCursorsDraw(ctx) {
     if (!renderer3dInstance || !renderer3dInstance.projectWorldToCanvas) return;
-    const drawn = [];
+    const drawn = [], now = performance.now();
     for (const c of _seats.cursors) {
-        const p = _seats.out.has(c.t) ? null : renderer3dInstance.projectWorldToCanvas(c.x / TILE, 0.05, c.y / TILE);
+        // (Knocked out: its cursor bursts.)
+        if (_seats.out.has(c.t)) {
+            const k = (now - (c.outAt = c.outAt || now)) / 900, o = k < 1 && renderer3dInstance.projectWorldToCanvas(c.x / TILE, 0.05, c.y / TILE);
+            if (o) { ctx.save(); ctx.globalAlpha = 1 - k; ctx.strokeStyle = getTeamDisplayColor(c.t); for (const [w, r] of [[5, 90], [3, 50]]) { ctx.lineWidth = w; ctx.beginPath(); ctx.arc(o.x, o.y, 11 + r * Math.sqrt(k), 0, Math.PI * 2); ctx.stroke(); } ctx.restore(); }
+            continue;
+        }
+        const p = renderer3dInstance.projectWorldToCanvas(c.x / TILE, 0.05, c.y / TILE);
         if (!p) continue;
         const none = !_seatKind(c), col = getTeamDisplayColor(c.t), r = 11 + 7 * drawn.filter(o => Math.hypot(o.x - p.x, o.y - p.y) < 14).length; // (At one place: around each other.)
         drawn.push(p);
