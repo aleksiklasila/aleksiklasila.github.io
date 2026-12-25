@@ -147,7 +147,7 @@ let ok=0;for(const [c,t,w] of L){const x=I.understand([{text:t,p:1}],c),b=x[0],s
 // Putting right what the camera put in
 {
 const D=(...a)=>a.map(x=>{const m=/^([DT]?)(\d+)$/.exec(x);return{val:+m[2],mult:m[1]==='T'?3:m[1]==='D'?2:1};});
-const L=[['20 T5 1','tupla viis','2:D5'],['20 T5 1','se oli tupla viis','2:D5'],['20 T5 1','ei vaan tupla viis','2:D5'],['20 T5 1','toka oli tupla viis','2:D5'],['20 T5 1','vika oli ohi','3:0'],['20 T5 1','kuuskyt','=60'],['20 T5 1','ei se ollu tripla vaan sinkku','2:5'],['20 T5 1','toka oli sinkku','2:5'],['20 T5 1','kakskyt, tupla viis, ykkönen','[20 D5 1]'],
+const L=[['20 T5 1','tupla viis','2:D5'],['20 T5 1','se oli tupla viis','2:D5'],['20 T5 1','ei vaan tupla viis','2:D5'],['20 T5 1','toka oli tupla viis','2:D5'],['20 T5 1','vika oli ohi','3:0'],['20 T5 1','kuuskyt','=60'],['20 T5 1','ei se ollut tripla viis, se oli tupla viis','2:D5'],['20 5 1','se ei ollut 5. se oli tripla 5.','2:T5'],['20 5 1','korjaa eikä tripla seiska','1:T7'],['20 5 1','korjaa 3. tupla 18.','3:D18'],['20 5 1','heikka oli kyllä ykkönen','1:1'],['20 5 1','siis toka oli tupla viis','2:D5'],['20 T5 1','ei se ollu tripla vaan sinkku','2:5'],['20 T5 1','toka oli sinkku','2:5'],['20 T5 1','kakskyt, tupla viis, ykkönen','[20 D5 1]'],
 ['20 T5 1','toinen on tupla viisi eikä tripla viisi','2:D5'],['20 T5 1','ei ollu ykkönen vaan kakskyt','3:20'],['20 T5 1','tupla vitonen eikä tripla','2:D5'],['20 T5 1','tupla viis eikä tripla viis','2:D5'],['T20 20 1','eka oli sinkku','1:20'],['T20 5 1','sinkku kakskyt','1:20'],['T20 5 1','ei tripla vaan sinkku','1:20'],['20 5 1','eka oli tripla','1:T20'],
 ['20 5 1','tripla kakskyt','1:T20'],['20 5 1','ei ykkönen vaan kaheksantoista','3:18'],['20 5 1','kaheksantoista eikä ykkönen','3:18'],['20 5 0','kolmas oli tupla kakskyt','3:D20'],['20 5 1','viimeinen oli kakskyt','3:20'],['20 5 25','viimeinen oli bulli','3:50'],['20 5 25','bulli','3:50'],['20 5 1','kakskyt viis yhteensä','=25'],['20 5 1','toka oli ohi','2:0'],
 ['20 5 1','the second was a double five','2:D5'],['20 5 1','not a one but a twenty','3:20'],['20 5 1','double five not single five','2:D5'],['20 5 1','sataneljäkymmentä','=140'],['20 5 1','peru','undo'],['20 5 1','eka ja toka oli kakskyt','1:20 2:20'],['20 5 1','ei ollu ohi vaan kakskyt',null],['20 0 1','ei ollu ohi vaan kakskyt','2:20'],['20 0 1','toka ei ollu ohi vaan tupla kakskyt','2:D20'],
@@ -175,4 +175,74 @@ const bad2 = [...H.filter(([t, w]) => I.wished([{ text: t, p: 1 }]) !== w), ...M
 bad2.forEach(([t]) => console.log('BAD heard', t));
 console.log('Heard a little wrong', H.length + M.length - bad2.length, '/', H.length + M.length);
 if(bad.length || bad2.length) process.exitCode = 1;
+}
+
+// A room full of people: only what is said about the game counts, and only that part of it.
+{
+const parts = [{ val: 20, mult: 1, near: { '20x1': 0, '20x3': 4 } }, { val: 5, mult: 1, near: { '5x1': 0, '5x2': 4 } }];
+const c = { sums: true, x01: true, double: true, score: 301, typed: false, parts, thrown: 2, fix: true, auto: true };
+const L = [['Olin kaupassa. Toka oli tupla viis. Ja sitten kotiin.', '2:2x5'], ['Se oli 5.18.', null], ['Vuodesta 2008.', null], ['Se makso 20 euroa.', null], ['Mä otan vielä yhden.', null],
+    ['Lopputulos oli yhden pisteen voitto 21-20.', null], ['Seuraava bussi tulee pian.', null], ['12. mennään nukkumaan.', null], ['Toka oli 20.', '2:1x20'], ['Eihän se vitonen ollut vaan tupla vitonen.', '2:2x5'], ['Kyl se tupla vitonen oli.', '2:2x5'], ['Toka oli tupla viis.', '2:2x5']];
+let ok = 0;
+for(const [t, want] of L) {
+    const texts = I.ours([{ text: t, p: 1 }], c), b = I.understand(texts, c)[0];
+    const got = b && b.p >= 0.6 && b.heard >= 0.4 && !I.chatter(texts[0].text, c) ? Object.entries(b.action.darts || {}).map(([k, d]) => `${k}:${d.mult}x${d.val}`).join(' ') : null;
+    if(got === want || (t.includes('5.18') && texts.length === 2)) ok++; else { console.log('BAD room', t, got); process.exitCode = 1; }
+}
+console.log('In a room', ok, '/', L.length);
+}
+
+// The round before this one, put right by saying so.
+{
+const parts = [[20, 3], [5, 1], [1, 1]].map(([val, mult]) => ({ val, mult, near: { [`${val}x1`]: 3, [`${val}x2`]: 3, [`${val}x3`]: 3, [`${val}x${mult}`]: 0 } }));
+const c = { sums: true, x01: true, double: true, score: 501, typed: false, parts, thrown: 3, fix: true };
+const L = [['Edellinen kierros oli kuuskyt.', false, 't60'], ['Äskeisen kierroksen toinen oli tupla seiska.', true, '2:2x7'], ['Viime kiedroksen eka oli tupla seitsemän.', true, '1:2x7'], ['Viimekierroksella tuli 85.', true, 't85'], ['Äskeinen oli satanelkyt.', false, 't140'], ['Edellinen oli viis.', true, null], ['Viimeinen heitto oli viis.', false, null],
+    ['Viime kierroksen toka oli tripla viis.', true, '2:3x5'], ['Edellisen kierroksen eka oli sinkku.', true, '1:1x20'], ['Ei, edellinen kierros oli 45.', true, 't45'], ['Viimeinen meni ohi.', false, null], ['Tripla kakskyt.', false, null]];
+let ok = 0;
+for(const [t, begun, want] of L) {
+    const about = I.previous(I.ours([{ text: t, p: 1 }], c)[0].text, begun), b = about && I.understand([{ text: about, p: 1 }], c)[0], a = b && b.p >= 0.6 && b.action;
+    const got = !a ? null : a.do === 'total' ? `t${a.total}` : Object.entries(a.darts).map(([k, d]) => `${k}:${d.mult}x${d.val}`).join(' ');
+    if(got === want) ok++; else { console.log('BAD before', t, got); process.exitCode = 1; }
+}
+console.log('The round before', ok, '/', L.length);
+}
+
+// A sum that is told apart from another one, and whole rounds of Around the Clock.
+{
+const sum = { sums: true, x01: true, double: true, score: 501, typed: false, parts: null, thrown: 0 }, clock = { ...sum, sums: false, x01: false, score: 0, clock: true, target: 7, live: 7 };
+const L = [['Se oli 60, ei 80.', 60], ['Ei 80 vaan 60.', 60], ['Kuuskyt eikä viiskyt.', 60], ['Ei se ollu satanelkyt, vaan sata.', 100], ['80, eiku 60.', 60], ['Se ei ollu 80.', null], ['Vaan 60.', 60],
+    ['Ei 60, vaan 1.', null], ['60. Ei kuusata.', 100], ['Vääri piti olla 140.', 140],
+    ['Toka osui, muut ohi.', '0 7 0'], ['Eka ohi, muut osui.', '0 7 8'], ['Ei osumia.', '0 0 0'], ['Ei yhtään osumaa.', '0 0 0'], ['Seiska osu, kasi ohi.', '7 0'], ['79.', '7 8 9'], ['Seiska, kasi, ysi.', '7 8 9'], ['Kaks osumaa ja huti.', '7 8 0'], ['Kaikki ohi.', '0 0 0']];
+let ok = 0;
+for(const [t, want] of L) {
+    const b = I.understand([{ text: t, p: 1 }], typeof want === 'string' ? clock : sum)[0], a = b && b.p >= 0.6 && b.action;
+    const got = !a ? null : a.do === 'total' ? a.total : Object.values(a.darts || {}).map(d => d.val).join(' ');
+    if(got === want) ok++; else { console.log('BAD told', t, got); process.exitCode = 1; }
+}
+// However it is put, it is the same correction.
+const parts = [{ val: 20, mult: 1, near: { '20x1': 0, '20x3': 4 } }, { val: 5, mult: 1, near: { '5x1': 0, '5x2': 4 } }], cam = { ...sum, parts, thrown: 2, fix: true, auto: true };
+for(const w of ['se', 'toi', 'sen', 'siinä', 'mun tikka', 'toka', 'toisen', 'hei toi toka']) for(const v of ['oli', 'on', 'meni', 'pitäis olla', 'pitäisi olla', 'piti olla', 'olikin']) for(const a of ['', 'kyllä', 'muuten', 'oikeesti']) {
+    const t = `${w} ${v} ${a} tupla viis`.replace(/ +/g, ' '), b = I.understand([{ text: t, p: 1 }], cam)[0], a2 = b && b.p >= 0.6 && b.action;
+    L.push(t);
+    if(a2 && a2.do === 'set' && a2.darts[2] && a2.darts[2].val === 5 && a2.darts[2].mult === 2) ok++; else { console.log('BAD put', t); process.exitCode = 1; }
+}
+// Two darts at once, and the little words that stick to each other.
+const three = [[20, 1], [1, 1], [18, 3]].map(([val, mult]) => ({ val, mult, near: { [`${val}x${mult}`]: 0 } })), full = { ...cam, parts: three, thrown: 3 };
+for(const [t, want] of [['Kaks ekaa oli kyllä viitosia.', '1:1x5 2:1x5'], ['Toka ja vika oli ohi.', '2:1x0 3:1x0'], ['Kuuleka on oikeasti tupla 19 ja vika 20.', '1:2x19 3:1x20'], ['Heitoka pitäisi olla kolme eikä yksi.', '2:1x3'],
+    ['Okei, eikä pitäisi olla tupla seiska ja vika tripla vitonen.', '1:2x7 3:3x5'], ['Viika pitäisi olla 19.', '3:1x19'], ['oli 14 ja kolmas oli 18.', '2:1x14 3:1x18'], ['No niin, perus se.', 'undo'], ['Kumoo.', 'undo'], ['Vuoro vaihtuu.', 'next'], ['Vaihda pelaajaa.', 'next'], ['Kumotaan toi.', 'undo'], ['Seuraavan vuoro.', 'next'], ['ykkönen vaan kakstoista', '2:1x12'], ['se ollut ykkönen, se oli kakstoista', '2:1x12'], ['Kumoa viime heitto.', 'undo'], ['Kolmonen se vika oli.', '3:1x3'], ['Eka huti, muut oikein.', '1:1x0'], ['Kakkostikka oli kakstoista.', '2:1x12'], ['Eka tikka on ykkösessä.', '1:1x1'], ['Kolmas ei ollu tripla.', '3:1x18'], ['Ei vika ei ollu tripla vaan sinkku.', '3:1x18'],
+    ['Ykkönen onkin kakstoista.', '2:1x12'], ['Vaihda ykkönen kahteentoista.', '2:1x12'], ['Ei se eka mikään sinkku ollu vaan tripla.', '1:3x20'], ['Toi keskimmäinen on tupla ykkönen.', '2:2x1'], ['Vika tippu pois.', '3:1x0'], ['Korjaa eikä tripla seiska.', '1:3x7']]) {
+    const b = I.understand([{ text: t, p: 1 }], full)[0], a = b && b.p >= 0.6 && b.action, got = !a ? null : a.darts ? Object.entries(a.darts).map(([k, d]) => `${k}:${d.mult}x${d.val}`).join(' ') : a.do;
+    L.push(t);
+    if(got === want) ok++; else { console.log('BAD two', t, got); process.exitCode = 1; }
+}
+// About darts, but not a score.
+for(const t of ['Tarvin tripla kakskyt.', 'Nyt tripla kakskyt.', 'Se oli siinä.', 'Kuka seuraavaks?', 'Vielä yks.', 'Hyvä vitonen.', 'Oliko se tripla?', 'Oisko tupla viis?', 'Peli on ohi.', 'Mä voitin viimeks kolme neljä.', 'Ota pois se takki.', 'Heitä kakskyt.', 'Mä yritän tupla kasia.']) {
+    L.push(t);
+    if(I.idle(t) && I.chatter(t, full)) ok++; else { console.log('BAD idle', t); process.exitCode = 1; }
+}
+for(const t of ['Tripla kakskyt.', 'Toka oli viis.', 'Nyt tuli tripla kakskyt.', 'Seuraava.', 'Se oli tripla.', 'Ota pois se.', 'Se on ohi.', 'Tripla kakskyt, vitonen ja vielä ykkönen.', 'Heitin kakskyt.']) {
+    L.push(t);
+    if(!I.idle(t)) ok++; else { console.log('BAD not idle', t); process.exitCode = 1; }
+}
+console.log('Sums, clock and corrections put differently', ok, '/', L.length);
 }
