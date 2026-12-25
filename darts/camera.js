@@ -76,7 +76,7 @@ const Camera = (() => {
             if(my !== opening) return;
             opening = 0;
             working(false);
-            toast(e.name === 'NotAllowedError' ? 'Salli kamera' : 'Kamera ei toimi', 5000);
+            toast({ NotAllowedError: 'Salli kamera selaimen asetuksissa', NotFoundError: 'Kameraa ei löydy', NotReadableError: 'Toinen sovellus käyttää kameraa' }[e.name] || 'Kamera ei toimi', 5000);
         }
     }
 
@@ -96,9 +96,9 @@ const Camera = (() => {
 
     // What the camera sees is on the screen for as long as it is on. It is large until the board has been found,
     // then small in the corner; a tap makes it large or small again.
-    let painting = false, large = false, found = 0, ready = false, shown = '';
+    let painting = false, large = false, found = 0, ready = false, shown = '', lostAt = 0;
     function paint() {
-        large = true; found = 0;
+        large = true; found = 0; lostAt = performance.now();
         if(painting) return;
         painting = true;
         const box = byId('camera-view'), step = () => {
@@ -109,7 +109,9 @@ const Camera = (() => {
             if(found && found !== Infinity && performance.now() - found > 1200) { found = Infinity; large = false; } // long enough to see that it was found
             if(!found && dartState.some(isThrown)) { found = Infinity; large = false; } // somebody scores by hand: out of the way
             draw(byId('camera-eye'), eye);
-            const text = !ready ? 'Ladataan…' : !eye.cal ? 'Etsitään taulua' : eye.tips.length ? eye.tips.map(t => t.name).join('  ') : 'Taulu näkyy';
+            if(eye.cal || !ready) lostAt = performance.now();
+            // Under about 150 pixels across, the darts are too small to be seen.
+            const text = !ready ? 'Ladataan…' : !eye.cal ? (performance.now() - lostAt > 4000 ? 'Näytä koko taulu' : 'Etsitään taulua') : eye.tips.length ? eye.tips.map(t => t.name).join('  ') : eye.size < 280 ? 'Vie lähemmäs' : 'Taulu näkyy';
             if(text !== shown) byId('camera-text').textContent = shown = text;
             box.classList.toggle('found', !!eye.cal);
             eye.still && !large ? setTimeout(step, 80) : requestAnimationFrame(step);

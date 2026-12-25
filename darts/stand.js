@@ -10,6 +10,7 @@ const Stand = (() => {
     let greeted = false, hunting = false, locked = false, since = Infinity, seen = []; // locked: it has been so still for so long that it is on a stand
     let placed = new Map(); // dart on the real board -> what was put into the turn for it
     let carry = null; // the darts from before the phone moved
+    let ghosts = new Set(); // what looked like a dart but was not
     let told = new Map(); // slot -> when a dart was put into it by voice; the camera may still find it
     let missing = false; // it was said aloud that the board is not in view
     let stirred = 0; // when something last moved at the board
@@ -198,7 +199,7 @@ const Stand = (() => {
         on = { stream, video, cal: mid, box: Camera.boardBox(mid, video.videoWidth, video.videoHeight), size: on.size };
         // Darts that are still in the board keep their score.
         carry = { old: placed, oldTips: tips };
-        placed = new Map(); tips = [];
+        placed = new Map(); ghosts = new Set(); tips = [];
         keepOn(++run);
     }
 
@@ -227,12 +228,25 @@ const Stand = (() => {
             return false;
         }).map(t => ({ id: `h${++found}`, p: t.p, sure: t.sure }));
         if(recheck && ready.length > added.length + 1) recheck = false; // the same darts as before
+        const doubtful = added.filter(a => shady(a, [...tips, ...added]));
+        doubtful.forEach(a => { added.splice(added.indexOf(a), 1); suggest(a); });
         if(Online.isPending()) return list; // the last turn is on its way to the host: at the next look
         if(added.length === 0 || (recheck && added.length < 2)) return list; // one odd dart does not make another round
         // The order cannot be seen, so when it matters, the best one counts.
         const empty = !dartState.some(isThrown), order = empty ? Camera.inOrder(added.map(a => ({ ...Camera.fieldOf(a.p), a }))).map(f => f.a) : added;
         take({ added: order, tips: tips.concat(order), cleared: false }, false);
         return list;
+    }
+
+    // An unsure one right beside another dart is a shadow about as often as it is a dart (10 of 18 in the test photos).
+    // It does not go in, but a tap on the corner of the next place puts it there.
+    const shady = (t, others) => t.sure < 0.6 && others.some(o => o !== t && !(o.sure < t.sure) && apart(o, t) < 16);
+    let suggested = [];
+    function suggest(t) {
+        if(!canThrow() || hasTotal() || isTurnOver() || suggested.some(o => o.step === step() && apart(o, t) < 8)) return;
+        suggested = suggested.filter(o => o.step === step()).concat({ p: t.p, step: step() });
+        const f = Camera.fieldOf(t.p), idx = dartState.findIndex(d => !isThrown(d));
+        setTimeout(() => { if(canThrow() && !hasTotal() && dartState[idx] && !isThrown(dartState[idx])) offerInstead([dartState, dartState.map((d, i) => i === idx ? { val: f.val, mult: f.mult, missed: !f.val, x: f.x, y: f.y } : d)]); }, 0);
     }
 
     const apart = (a, b) => Math.hypot(a.p[0] - b.p[0], a.p[1] - b.p[1]);
@@ -267,6 +281,7 @@ const Stand = (() => {
                 const o = carry.oldTips.find(t => Math.hypot(t.p[0] - dart.p[0], t.p[1] - dart.p[1]) < 12);
                 if(o) { placed.set(dart.id, carry.old.get(o.id) || null); continue; }
             }
+            if(first && shady(dart, [...carry.oldTips, ...res.added])) { placed.set(dart.id, null); ghosts.add(dart.id); suggest(dart); continue; }
             // One that was said or tapped before the camera found it.
             const known = [...placed.values()].filter(p => p && p.step === step()).map(p => p.idx);
             const like = (d) => Camera.sameField(d, f) ? 0 : d.val === f.val ? 1 : near(f, d, Infinity) ? 2 : 3;
@@ -353,7 +368,7 @@ const Stand = (() => {
         get eye() {
             if(!on) return null;
             const name = (t) => { const p = placed.get(t.id), d = p && p.step === step() && !hasTotal() && isThrown(dartState[p.idx]) ? dartState[p.idx] : Camera.fieldOf(t.p); return Camera.label(d); };
-            return { video: on.video, cal: on.cal, tips: (hunting && seen.length ? seen.map(t => tips.find(o => apart(o, t) < 12) || t) : tips).map(t => ({ p: t.p, name: name(t) })), still: !hunting };
+            return { video: on.video, cal: on.cal, tips: (hunting && seen.length ? seen.map(t => tips.find(o => apart(o, t) < 12) || t) : tips.filter((t, i) => !ghosts.has(t.id) && !(placed.get(t.id) && tips.findIndex(o => placed.get(o.id) === placed.get(t.id)) < i))).map(t => ({ p: t.p, name: name(t) })), still: !hunting, size: on.cal ? Math.hypot(on.cal[0][0] - on.cal[2][0], on.cal[0][1] - on.cal[2][1]) + Math.hypot(on.cal[1][0] - on.cal[3][0], on.cal[1][1] - on.cal[3][1]) : 0 };
         },
         get state() { return { on: !!on, ear, tips, hunting, locked, stirred: performance.now() - stirred < 5000, ask: on ? ask : null }; } };
 })();

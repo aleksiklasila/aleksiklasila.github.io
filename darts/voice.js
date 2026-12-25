@@ -16,7 +16,7 @@ const Voice = (() => {
 
     // Two or three words at most: whoever reads this is holding darts.
     const T = {
-        none: 'En ymmärtänyt', silent: 'En kuullut mitään', hint: 'Sano ”kakskyt, vitonen, ykkönen”', starting: 'Mikrofoni käynnistyy…', blocked: 'Salli mikrofoni', net: 'Selain ei tunnista puhetta', other: 'Ei onnistunut', lang: 'Ei toimi tällä laitteella',
+        none: 'En ymmärtänyt', silent: 'En kuullut mitään', hint: 'Sano ”kakskyt, vitonen, ykkönen”', starting: 'Mikrofoni käynnistyy…', blocked: 'Salli mikrofoni selaimen asetuksissa', net: 'Selain ei tunnista puhetta', other: 'Ei onnistunut', lang: 'Ei toimi tällä laitteella',
         get: `Lataa puheentunnistus (${MB} Mt)`, loading: 'Ladataan', ready: 'Mikrofoni valmis', failed: 'Lataus keskeytyi',
         undone: 'Kumottu', empty: 'Heitä ensin', typed: 'Sano koko kierros', fixed: 'Korjattu'
     };
@@ -742,7 +742,7 @@ const Voice = (() => {
         found = []; step = now();
         if(canRun && Net.usable()) listenWithNet();
         else if(Recognition) listenWithBrowser();
-        else setStatus(say('get'));
+        else setStatus(say('net'));
     }
 
     function stopAll() {
@@ -776,7 +776,7 @@ const Voice = (() => {
         const starting = !browser && canRun && Net.state === 'loading' && (asked || (Stand.state.on && Stand.state.ear));
         const text = (asked ? words : '') || status || (starting ? say('starting') : asked && !saved(KNOWS) ? say('hint') : '');
         bar.style.display = text || getting ? 'flex' : 'none';
-        const offer = !canRun || !browser || !(text || getting) ? '' : Net.state === 'loading'
+        const offer = !canRun || !browser || !(text || getting) || text === say('blocked') ? '' : Net.state === 'loading'
             ? `<span class="voice-load"><i style="width:${Net.share}%"></i><b>${say('loading')} ${Net.share} %</b></span>`
             : `<button type="button" class="voice-pick voice-get" onclick="Voice.download()">↓ ${say('get')}</button>`;
         bar.innerHTML = (text ? `<span class="voice-text">${escapeHtml(text)}</span>` : '') + offer;
