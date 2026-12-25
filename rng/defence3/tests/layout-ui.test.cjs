@@ -1,6 +1,6 @@
 'use strict';
 // The layout in a real match in Edge (tests/edge-cdp.cjs; skipped without Edge; EDGE=path: another Chromium):
-// - on a PC (PART=pc): a panel's edge or a tile dragged stays so; the lock in the top bar stops that, says so with
+// - on a PC (PART=pc): a panel's edge or a tile dragged stays so; the locks in the top bar (panels; the bar's tiles) stop that, say so with
 //   Ctrl held over it or an edge, and is kept over a reload;
 // - on a phone (PART=touch): the desktop's panels at their places over the game view; tap a tile: its
 //   menu and its building; held: all of it; a finger places where it is; edges and tiles are dragged, not while
@@ -81,8 +81,10 @@ async function pc() {
         // The lock.
         const press = async sel => { const p = await at(sel); await drag(p, p); };
         await press('#btn-layout-lock'); assert.deepEqual([await J('layoutLocked'), await stored('layoutLocked')], [true, '1'], 'locked, and remembered');
-        await tile(2, 9); await edge(40);
-        assert.deepEqual([await cells(), await J(width('left'))], [c1, w0 + 20], 'locked: nothing moves');
+        await edge(40); assert.equal(await J(width('left')), w0 + 20, 'locked: the edge stays');
+        await tile(2, 9); const c2 = await cells(); assert.notDeepEqual(c2, c1, 'the tiles have their own lock');
+        await press('#btn-tiles-lock'); assert.deepEqual([await J('tilesLocked'), await stored('tilesLocked')], [true, '1'], 'the tiles locked, and remembered');
+        await tile(2, 9); assert.deepEqual(await cells(), c2, 'locked: no tile moves');
         assert.match(await J("document.getElementById('ui-notice').textContent"), /locked/i, 'and it says so');
         await b.ev('closeBottomBarMenus()');
         for (const sel of ['#btn-layout-lock', '.panel-resizer-left']) {
@@ -92,6 +94,7 @@ async function pc() {
             await b.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Control', code: 'ControlLeft', windowsVirtualKeyCode: 17 }); await sleep(100);
         }
         await b.ev('layoutLocked = false; initLayoutEdit(); 0'); assert.equal(await J('layoutLocked'), true, 'locked after a reload too');
+        await b.ev('setTilesLocked(false)'); await tile(2, 9); assert.notDeepEqual(await cells(), c2, 'the tiles unlocked again');
         await b.ev('setLayoutLocked(true)');
         await b.ev("document.getElementById('btn-layout-default').click()"); await sleep(100);
         assert.equal(await J(width('left')), w0, 'the default layout');
@@ -152,10 +155,22 @@ async function phone() {
         const cell = "bb.cell.get('building:pistol')", c0 = await J(cell), e = await at('.bb-thing[data-id="building:pistol"]'), free = await at('.bb-thing[data-id="building:barrack_fast"]');
         await press('#btn-layout-lock'); assert.equal(await J('layoutLocked'), true, 'locked by a tap');
         const sideways = async () => { const x = [e[0] + (free[0] > e[0] ? 30 : -30), e[1]]; await touch('touchStart', [e]); for (const q of [[(e[0] + x[0]) / 2, e[1]], x, [free[0], (e[1] + free[1]) / 2], free, free]) { await touch('touchMove', [q]); await sleep(40); } await touch('touchEnd', []); await sleep(400); };
-        await sideways(); assert.equal(await J(cell), c0, 'locked: the tile stays');
+        assert.equal(await J('tilesLocked'), true, 'the tiles locked at first'); await sideways(); assert.equal(await J(cell), c0, 'locked: the tile stays');
         assert.equal(await J("getComputedStyle(document.querySelector('.panel-resizer-left')).display"), 'none', 'no edges to drag');
         await b.ev('bb.menu && closeBottomBarMenus(); selectedBuildItem = null'); await press('#btn-layout-lock');
+        await press('#btn-tiles-lock'); assert.deepEqual([await J('tilesLocked'), await J('layoutLocked')], [false, false], 'the tiles unlocked by a tap');
         await sideways(); assert.notEqual(await J(cell), c0, 'a tile dragged');
+        // (A bar with more rows than it shows: up and down too, and after a hold.)
+        assert.equal(await J("document.body.classList.contains('mui-bar-long')"), true, 'a bar that scrolls');
+        for (const hold of [0, 600]) {
+            const [id, to] = await J("(() => { const id = bb.order.find(i => bb.cell.get(i) < bb.cols), c = bb.cell.get(id) + bb.cols; return [id, bb.order.find(i => bb.cell.get(i) === c)]; })()");
+            const c = await J(`bb.cell.get('${id}')`), p = await at(`.bb-thing[data-id="${id}"]`), t = await at(`.bb-thing[data-id="${to}"]`), sel = await J('selectedUnits.length');
+            await touch('touchStart', [p]); await sleep(hold); for (let i = 1; i <= 8; i++) { await touch('touchMove', [[p[0], p[1] + (t[1] - p[1]) * i / 8]]); await sleep(30); } await touch('touchEnd', []); await sleep(400);
+            assert.deepEqual([await J(`bb.cell.get('${id}')`), await J(`bb.cell.get('${to}')`), await J('selectedUnits.length'), await J('bb.menu')], [c + await J('bb.cols'), c, sel, null], `dragged down after ${hold} ms`);
+        }
+        await tap(await at(await seen('unit:king')), 600); assert.deepEqual(await J('selectedUnits.map(u => u.unitType)'), ['king'], 'unlocked, held: still all of it');
+        if (process.env.SHOT) { const s = await b.send('Page.captureScreenshot', {}); fs.writeFileSync(process.env.SHOT, Buffer.from(s.result.data, 'base64')); }
+        await b.ev("document.querySelector('.bb-things-wrap').scrollTop = 0"); await press('#btn-tiles-lock');
         await b.ev("(() => { boxSelectionApply(units.filter(u => u.owner === localPlayerId && !u.dead), [], null, 0, false); updateInfoPanel(); _muiTick(); })()"); await sleep(400);
         const by = async (sel, dx, dy) => { const p = await at(sel); await drag(p, [p[0] + dx, p[1] + dy]); return rects(); };
         r = await rects();

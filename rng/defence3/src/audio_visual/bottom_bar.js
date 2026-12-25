@@ -3,7 +3,7 @@
 // Bottom bar between the side panels: every thing type as a tile in a grid
 // of fixed cells (all shown, no scrolling), each at the same cell from match
 // to match: a fixed layout, the player's own once they drag a tile to another
-// cell (layout_edit.js asks to keep it; in localStorage; a free cell takes it, a taken one swaps). Things
+// cell (unless locked, layout_edit.js; in localStorage; a free cell takes it, a taken one swaps). Things
 // the player has: a green border; none: grey. Click: its menu in the left
 // panel (rates, production queue, upgrades bought with R, selection, boosts)
 // with its stats, and its building (a unit's spawner) picked to place. Right
@@ -660,10 +660,11 @@ function _bbOnPointerDown(ev) {
         dropCell: -1,
         pointerId: ev.pointerId,
     };
-    // (A finger has no right button: held, every one of it selected.)
+    // (A finger has no right button: held, every one of it selected; at the release if the tiles may be moved, it may be
+    // about to drag it.)
     if (ev.pointerType === 'touch') {
         const press = bb.press;
-        press.hold = setTimeout(() => { if (bb.press !== press || press.dragging) return; _bbEndPress(); mobileUiTileHeld(press.id); }, 420);
+        press.hold = setTimeout(() => { if (bb.press !== press || press.dragging) return; if (!tilesLocked) { press.held = true; return; } _bbEndPress(); mobileUiTileHeld(press.id); }, 420);
     }
     document.addEventListener('pointermove', _bbOnPointerMove, true);
     document.addEventListener('pointerup', _bbOnPointerUp, true);
@@ -681,7 +682,7 @@ function _bbOnPointerMove(ev) {
         if (d < LAYOUT_DRAG_PX) return;
         clearTimeout(press.hold);
         // (Locked, layout_edit.js: a press that slid is a click, below.)
-        if (press.locked || !layoutMayChange()) { press.locked = true; return; }
+        if (press.locked || !tilesMayMove()) { press.locked = true; return; }
         _bbStartDrag();
     }
     ev.preventDefault();
@@ -792,6 +793,7 @@ function _bbOnPointerUp(ev) {
         const r = press.src.getBoundingClientRect(), on = ev.clientX >= r.left && ev.clientX < r.right && ev.clientY >= r.top && ev.clientY < r.bottom;
         _bbEndPress();
         if (!on) return;
+        if (press.held) { mobileUiTileHeld(press.id); return; }
         _bbToggleClickMenu(press);
         return;
     }
