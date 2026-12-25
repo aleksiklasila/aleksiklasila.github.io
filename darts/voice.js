@@ -11,18 +11,18 @@ const Voice = (() => {
 
     let lang = saved('darts_pro_voice_lang') || (/^fi/i.test(navigator.language) ? 'fi' : 'en');
     let parts = null; // the darts behind a round that went in as a sum
-    let status = '', found = [], chosen = -1, step = '', before = null;
+    let status = '', found = [], chosen = -1, step = '', before = null, heardIn = null;
     let session = null; // what is listening now: {stop, cancel, level}
 
     const T = {
         en: {
-            wait: 'One moment…', listen: 'Listening… say the round your own way', think: 'Working it out…', none: 'I could not find a score in that.', silent: 'Nothing heard.', which: 'Which one?',
+            wait: 'One moment…', listen: 'Listening… say the round your own way', think: 'Working it out…', right: 'Is this right?', none: 'I could not find a score in that.', silent: 'Nothing heard.', which: 'Which one?',
             blocked: 'Allow the microphone for this page.', net: 'Speech recognition needs a connection.', other: 'Speech recognition failed. Try again.', lang: 'This device cannot listen to this language.',
             unsupported: 'This browser cannot listen. Try Chrome.', get: `Better listening (${MB} MB)`, loading: 'Downloading better listening', ready: 'Better listening is ready.', failed: 'The download failed. Try again on a good connection.',
             undone: 'Undone', empty: 'Say or throw the round first.', typed: 'This round was given as one number. Say the whole round again.'
         },
         fi: {
-            wait: 'Hetki…', listen: 'Kuuntelen… sano kierros omin sanoin', think: 'Mietin…', none: 'En löytänyt tuosta pisteitä.', silent: 'En kuullut mitään.', which: 'Kumpi?',
+            wait: 'Hetki…', listen: 'Kuuntelen… sano kierros omin sanoin', think: 'Mietin…', right: 'Onko tämä oikein?', none: 'En löytänyt tuosta pisteitä.', silent: 'En kuullut mitään.', which: 'Kumpi?',
             blocked: 'Salli mikrofoni tälle sivulle.', net: 'Puheentunnistus vaatii yhteyden.', other: 'Puheentunnistus ei onnistunut. Yritä uudelleen.', lang: 'Laite ei tunnista tätä kieltä.',
             unsupported: 'Tämä selain ei osaa kuunnella. Kokeile Chromea.', get: `Parempi kuuntelu (${MB} Mt)`, loading: 'Ladataan parempaa kuuntelua', ready: 'Parempi kuuntelu on valmis.', failed: 'Lataus ei onnistunut. Yritä uudelleen hyvällä yhteydellä.',
             undone: 'Peruttu', empty: 'Sano tai heitä kierros ensin.', typed: 'Kierros annettiin yhtenä lukuna. Sano koko kierros uudelleen.'
@@ -33,7 +33,8 @@ const Voice = (() => {
 
     // --- THE NETWORK ---
     const Net = (() => {
-        let worker = null, state = saved('darts_pro_voice_net') ? 'saved' : 'none', share = 0, count = 0; // none, saved, loading, ready
+        const TRIES = 'darts_pro_voice_tries';
+        let worker = null, state = saved('darts_pro_voice_net') ? 'saved' : 'none', share = 0, count = 0, slow = false, late = false; // none, saved, loading, ready
         const waiting = new Map();
 
         function start() {
@@ -41,12 +42,20 @@ const Voice = (() => {
             if(state === 'none' && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
             const known = state === 'saved';
             state = 'loading';
-            worker = new Worker('speech/worker.js?v=2');
+            // Several cores may be too much for a phone, which may even close the page: after two starts that came to nothing it is one core.
+            const tries = Number(saved(TRIES)) || 0;
+            if(window.crossOriginIsolated && tries < 2) {
+                store(TRIES, tries + 1);
+                window.addEventListener('pagehide', () => { if(state === 'loading') store(TRIES, tries); }); // left by choice, not closed by the phone
+            }
+            worker = new Worker(`speech/worker.js?v=10${tries < 2 ? '' : '&one'}`);
             worker.onmessage = ({ data }) => {
                 if(data.is === 'progress') { share = data.share; if(!known) render(); }
                 else if(data.is === 'downloaded') store('darts_pro_voice_net', '1');
                 else if(data.is === 'ready') {
-                    state = 'ready';
+                    if(tries < 2) store(TRIES, 0);
+                    state = 'ready'; slow = data.provider !== 'webgpu'; late = slow && !(data.threads > 2);
+                    if(slow && !window.crossOriginIsolated && navigator.serviceWorker) navigator.serviceWorker.register('isolate.js').catch(() => {}); // faster from the next visit on
                     if(!known) { toast(say('ready'), 4000); render(); }
                 } else if(data.is === 'heard') { const w = waiting.get(data.id); waiting.delete(data.id); if(w) w.ok(data.texts); }
                 else if(data.is === 'failed') fail(data.error, known);
@@ -58,6 +67,7 @@ const Voice = (() => {
         function fail(error, known) {
             console.warn('Speech network:', error);
             const loaded = state === 'ready';
+            if(window.crossOriginIsolated && error !== 'gone' && (loaded || known)) store(TRIES, 2);
             if(worker) worker.terminate();
             worker = null;
             const gone = error === 'gone';
@@ -69,16 +79,16 @@ const Voice = (() => {
             render();
         }
 
-        function hear(audio, before) {
+        function hear(audio, before, again = false) {
             start();
             return new Promise((ok, fail) => {
                 const id = ++count;
                 waiting.set(id, { ok, fail });
-                worker.postMessage({ do: 'hear', id, audio, before }, [audio.buffer]);
+                worker.postMessage({ do: 'hear', id, audio, before, again, finnish: lang === 'fi' }, [audio.buffer]);
             });
         }
 
-        return { start, hear, get state() { return state; }, get share() { return share; }, usable: () => state === 'saved' || state === 'ready' || (state === 'loading' && !!saved('darts_pro_voice_net')) };
+        return { start, hear, get slow() { return slow; }, get late() { return late; }, get state() { return state; }, get share() { return share; }, usable: () => state === 'saved' || state === 'ready' || (state === 'loading' && !!saved('darts_pro_voice_net')) };
     })();
 
     // --- LISTENING WITH THE NETWORK ---
@@ -154,7 +164,8 @@ const Voice = (() => {
             } finally { busy = false; }
         };
         // A whole round has been said: no need to wait for more.
-        const enough = () => !!last && last.length > 0 && asked.to >= meter.to && SpeechIntent.count(last[0].text) >= 3;
+        const enough = () => !!last && last.length > 0 && asked.to >= meter.to && SpeechIntent.whole(last[0].text, situation());
+        const unfinished = () => !!last && last.length > 0 && SpeechIntent.open(last[0].text, situation());
         async function finish() {
             if(over || session !== me) return;
             over = true;
@@ -168,7 +179,11 @@ const Voice = (() => {
                 if(!last || asked.to < meter.to) await ask(); // something was said after the last look
                 if(session !== me) return;
                 session = null;
-                if(heard(last || [])) earlier = cut().slice(0, Math.max(0, meter.to - meter.from) + RATE * 0.6).slice(-RATE * 4);
+                const done = heard(last || []);
+                if(done) earlier = cut().slice(0, Math.max(0, meter.to - meter.from) + RATE * 0.6).slice(-RATE * 4);
+                if(lang !== 'fi' || Net.late) return;
+                if(done === false) lookAgain(cut(), last);
+                else if(done && chosen === 0 && (found[0].p < 0.75 || found[0].heard < 0.5)) lookAfter(cut(), last);
             } catch(e) {
                 if(session !== me) return;
                 session = null;
@@ -194,11 +209,15 @@ const Voice = (() => {
                     byId('btn-mic').style.setProperty('--level', meter.level.toFixed(2));
                     const time = total / RATE;
                     if(!meter.speech) { if(time > 8) finish(); return; }
-                    if(time > MAX || meter.quiet > (enough() ? 0.9 : 1.5)) { finish(); return; }
+                    // A slow look tells whether the round is whole, so more may be said until it is done.
+                    if(Net.slow && busy && asked.to >= meter.to && meter.quiet < 6 && time < MAX) { if(meter.quiet > 1.5) setStatus(say('think')); return; }
+                    if(time > MAX || meter.quiet > (enough() ? 0.9 : unfinished() ? 3 : 1.5)) { finish(); return; }
                     // In a loud room there is no silence: done when the words stay the same.
                     if(same >= 2 && meter.quiet < 0.35) { finish(); return; }
                     if(busy || Net.state !== 'ready') return;
-                    if((meter.quiet > 0.35 && asked.to < meter.to) || total - Math.max(asked.at, meter.from) > RATE * 1.2 && asked.to < meter.to) ask().catch(() => {});
+                    // The words appear while speaking. Where one look takes seconds, the first one waits for a pause.
+                    const [pause, every] = Net.slow ? [0.6, 6] : [0.35, 1.2];
+                    if(asked.to < meter.to && (meter.quiet > pause || total - Math.max(asked.at, meter.from) > RATE * every)) ask().catch(() => {});
                 };
                 ctx.createMediaStreamSource(stream).connect(tap);
                 await ctx.resume();
@@ -249,12 +268,24 @@ const Voice = (() => {
         return a.do === 'undo' ? '↶' : '➜';
     }
 
+    // What the words can mean just now.
+    function situation() {
+        const typed = hasTotal(), p = players[currentPlayerIndex], thrown = dartState.filter(isThrown), clock = gameMode === 'clock';
+        return {
+            sums: totalsFit(), x01: gameMode === 'x01', double: checkoutRule === 'double', score: p.score, typed, thrown: typed ? 0 : thrown.length,
+            parts: typed ? (parts && parts.total === dartState[0].total && parts.step === now() ? parts.darts : null) : thrown,
+            clock, target: clock ? p.score : gameMode === 'shanghai' ? p.history.length : 0, live: clock ? calculateScore(p.score, p).nextTarget : 0
+        };
+    }
+
+    const isSure = (f) => f.p >= APPLY && f.heard >= 0.4;
+
     function heard(texts) {
         if(!canThrow() || step !== now()) { close(); return; }
-        const typed = hasTotal(), p = players[currentPlayerIndex];
-        const ctx = { sums: totalsFit(), x01: gameMode === 'x01', score: p.score, typed, parts: typed ? (parts && parts.total === dartState[0].total && parts.step === now() ? parts.darts : null) : dartState.filter(isThrown), thrown: typed ? 0 : dartState.filter(isThrown).length };
+        const ctx = situation(), typed = ctx.typed;
         const all = SpeechIntent.understand(texts, ctx);
         before = JSON.stringify(dartState);
+        heardIn = ctx;
         const quote = texts.length && texts[0].text ? `“${texts[0].text}”` : '';
         const isCommand = (f) => f.action.do === 'undo' || f.action.do === 'next';
         if(!all.length) {
@@ -262,7 +293,7 @@ const Voice = (() => {
             setStatus(quote ? `${quote} – ${say(single ? 'typed' : 'none')}` : say('silent'));
             return;
         }
-        const best = all[0], sure = best.p >= APPLY && best.heard >= 0.4;
+        const best = all[0], sure = isSure(best);
         if(isCommand(best)) {
             if(best.p < 0.75 || best.heard < 0.6) { setStatus(`${quote} – ${say('none')}`); return; }
             if(best.action.do === 'undo') { close(); manualPrev(); toast(say('undone')); }
@@ -274,6 +305,30 @@ const Voice = (() => {
         if(sure) { status = quote; choose(0); }
         else setStatus(`${quote} ${say('which')}`);
         return sure;
+    }
+
+    // The choices are on the screen already. If the same sound heard another way puts the first one first too, it goes in.
+    // Not on one processor core alone: there it would come many seconds later.
+    async function lookAgain(audio, texts) {
+        const list = found, still = () => found === list && chosen === -1 && !session && canThrow() && step === now() && JSON.stringify(dartState) === before;
+        try {
+            const more = await Net.hear(audio, null, true);
+            if(still() && SpeechIntent.agree(texts, more, situation(), isSure)) { status = `“${texts[0].text}”`; choose(0); }
+        } catch(e) {} // the choices stay
+    }
+
+    // It went in, but not with much certainty. If the same sound is surely something else another way, that is offered too.
+    async function lookAfter(audio, texts) {
+        const list = found, at = step, now0 = JSON.stringify(dartState), ctx = heardIn;
+        try {
+            const more = await Net.hear(audio, null, true);
+            if(found !== list || chosen !== 0 || session || !canThrow() || at !== now() || JSON.stringify(dartState) !== now0) return;
+            const b = SpeechIntent.other(list[0], more, ctx, isSure);
+            if(!b) return;
+            const name = label(b.action);
+            if(!list.some(f => f.label === name)) found = [list[0], { ...b, label: name }, ...list.slice(1, 3)];
+            setStatus(`“${texts[0].text}” ${say('right')}`);
+        } catch(e) {}
     }
 
     function choose(i) {
@@ -353,6 +408,23 @@ const Voice = (() => {
     function turnChanged() {
         if(status && step !== now()) close();
     }
+
+    // Without a graphics chip to run it, the network needs several processor cores, and the page has to be loaded once more for them (isolate.js).
+    // That happens at once when the page is opened, and only then: after the first touch it waits for the next visit.
+    async function severalCores() {
+        if(!canRun || window.crossOriginIsolated || !navigator.serviceWorker || !(navigator.hardwareConcurrency > 1) || Number(saved('darts_pro_voice_tries')) >= 2) return;
+        let touched = false;
+        ['pointerdown', 'keydown'].forEach(e => window.addEventListener(e, () => { touched = true; }, { once: true, capture: true }));
+        try {
+            if(navigator.gpu && await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })) return;
+            await navigator.serviceWorker.register('isolate.js');
+            await navigator.serviceWorker.ready;
+            if(touched || sessionStorage.getItem('darts_pro_reloaded')) return;
+            sessionStorage.setItem('darts_pro_reloaded', '1'); // never twice, should it not help
+            location.reload();
+        } catch(e) {}
+    }
+    severalCores();
 
     // Once downloaded, the network is made ready before it is asked for.
     if(canRun && Net.state === 'saved') window.addEventListener('load', () => setTimeout(Net.start, 1500));

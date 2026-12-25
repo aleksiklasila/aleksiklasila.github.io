@@ -71,6 +71,8 @@ const SpeechCore = (() => {
     }
 
     // --- NETWORK OUTPUT TO WORDS ---
+    // Only what English and Finnish are written with: a lone Finnish word could otherwise come out in Russian.
+    const writable = (vocab) => vocab.usable = vocab.usable || Uint8Array.from({ length: BLANK }, (_, i) => /^[\x20-\x7eåäöÅÄÖ▁’]+$/.test(vocab[i] || '') ? 1 : 0);
     const readVocab = (text) => {
         const list = [];
         text.split('\n').forEach(line => { const m = line.match(/^(.*) (\d+)$/); if(m) list[Number(m[2])] = m[1]; });
@@ -95,24 +97,45 @@ const SpeechCore = (() => {
         ones.flat().forEach(o => words.push(`sata${o}`));
         const root = {};
         words.forEach(w => { let n = root; for(const c of w) n = n[c] = n[c] || {}; n.$ = true; });
+        // The rings decide the most and are the hardest to hear.
+        ['tripla', 'triplat', 'triplaa', 'tupla', 'tuplat', 'tuplaa', 'triple', 'treble', 'double', 'ulkobulli', 'bulli', 'bullseye'].forEach(w => {
+            let n = root;
+            for(const c of w) { n = n[c] = n[c] || {}; n.ring = true; }
+            n.$ = true;
+        });
         return root;
     })();
-    const PUSH = 0.45, LETTERS = 12; // per letter, up to this many letters
-    const reward = (n) => PUSH * Math.min(n, LETTERS);
+    const TUNE = { push: 0.45, ring: 1.8, letters: 12, beam: 5, branch: 4, blank: 0.4 }; // push per letter, up to this many letters; blank: against leaving words out, as in "kaheksan[kyt]"
 
     // Follows a word letter by letter. The push is taken back when the word turns out to be something else.
     function follow(state, piece) {
-        let { node, len } = state, gain = 0;
+        let { node, len, got } = state, gain = 0;
         for(const raw of piece.toLowerCase()) {
             if(raw === '▁' || !/[a-zåäö]/.test(raw)) { // the word ends here
-                if(node && !node.$) gain -= reward(len);
-                node = raw === '▁' ? hints : null; len = 0;
+                if(node && !node.$) gain -= got;
+                node = raw === '▁' ? hints : null; len = got = 0;
             } else if(node) {
-                if(node[raw]) { gain += reward(len + 1) - reward(len); node = node[raw]; len++; }
-                else { gain -= reward(len); node = null; len = 0; }
+                if(node[raw]) {
+                    node = node[raw];
+                    const more = len++ < TUNE.letters ? (node.ring ? TUNE.ring : TUNE.push) : 0;
+                    gain += more; got += more;
+                } else { gain -= got; node = null; len = got = 0; }
             }
         }
-        return { node, len, gain };
+        return { node, len, got, gain };
+    }
+
+    // How loud the loudest quarter is.
+    function loudness(sound) {
+        const list = [];
+        for(let i = 0; i + 400 <= sound.length; i += 400) {
+            let sum = 0;
+            for(let j = i; j < i + 400; j++) sum += sound[j] * sound[j];
+            list.push(sum / 400);
+        }
+        list.sort((a, b) => b - a);
+        const n = Math.max(1, list.length >> 2);
+        return Math.sqrt(list.slice(0, n).reduce((a, b) => a + b, 0) / n) || 1e-6;
     }
 
     const logSum = (a, b) => a > b ? a + Math.log1p(Math.exp(b - a)) : b + Math.log1p(Math.exp(a - b));
@@ -120,11 +143,15 @@ const SpeechCore = (() => {
     // The likeliest texts for the sound: [{text, p}], p being the share of each.
     // before: sound heard earlier. It is not written down, but tells the network who speaks and in which language;
     // a lone "viis" would otherwise come out as "peace".
-    async function transcribe({ ort, encoder, decoder, vocab }, sound16k, { beam = 5, branch = 4, before = null } = {}) {
+    async function transcribe({ ort, encoder, decoder, vocab }, sound16k, { beam = TUNE.beam, branch = TUNE.branch, before = null } = {}) {
         const lead = before ? Math.round((before.length + GAP) / STEP) : 0; // in steps of the network's output
         const audio = before ? new Float32Array(lead * STEP + sound16k.length) : sound16k;
-        if(before) { audio.set(before); audio.set(sound16k, lead * STEP); }
-        const { data, frames } = mel(audio);
+        if(before) { // as loud as the new sound, or it would drown out quiet speech
+            const gain = Math.min(4, loudness(sound16k) / loudness(before));
+            for(let i = 0; i < before.length; i++) audio[i] = before[i] * gain;
+            audio.set(sound16k, lead * STEP);
+        }
+        const usable = writable(vocab), { data, frames } = mel(audio);
         if(frames < 16) return [];
         const enc = await encoder.run({
             audio_signal: new ort.Tensor('float32', data, [1, MELS, frames]),
@@ -141,7 +168,7 @@ const SpeechCore = (() => {
             if(!old) list.set(h.key, h);
             else { h.logp = logSum(h.logp, old.logp); list.set(h.key, h.logp - old.logp > 0.7 ? h : Object.assign(old, { logp: h.logp })); }
         };
-        put(0, { key: '', ids: [], logp: 0, push: 0, word: { node: hints, len: 0 }, s1: new Float32Array(2 * STATE), s2: new Float32Array(2 * STATE), stay: 0, at: 0, from: 0 });
+        put(0, { key: '', ids: [], logp: 0, push: 0, word: { node: hints, len: 0, got: 0 }, s1: new Float32Array(2 * STATE), s2: new Float32Array(2 * STATE), stay: 0, at: 0, from: 0 });
         const rank = (h) => h.logp + h.push;
         const top = (map, n) => [...map.values()].sort((a, b) => rank(b) - rank(a)).slice(0, n);
         for(let t = 0; t < end; t++) {
@@ -171,16 +198,16 @@ const SpeechCore = (() => {
                 list.forEach((h, k) => {
                     const out = all.subarray(k * size, (k + 1) * size), best = [];
                     let max = -Infinity, sum = 0;
-                    for(let i = 0; i <= BLANK; i++) if(out[i] > max) max = out[i];
-                    for(let i = 0; i <= BLANK; i++) sum += Math.exp(out[i] - max);
+                    for(let i = 0; i <= BLANK; i++) if(out[i] > max && (i === BLANK || usable[i])) max = out[i];
+                    for(let i = 0; i <= BLANK; i++) if(i === BLANK || usable[i]) sum += Math.exp(out[i] - max);
                     const norm = max + Math.log(sum);
-                    for(let i = 0; i < BLANK; i++) if(out[i] > norm - 8) best.push(i);
+                    for(let i = 0; i < BLANK; i++) if(usable[i] && out[i] > norm - 8) best.push(i);
                     best.sort((x, y) => out[y] - out[x]);
                     let dMax = -Infinity, dSum = 0;
                     for(let d = 0; d < 5; d++) dMax = Math.max(dMax, out[BLANK + 1 + d]);
                     for(let d = 0; d < 5; d++) dSum += Math.exp(out[BLANK + 1 + d] - dMax);
                     const skips = [0, 1, 2, 3, 4].map(d => [d, out[BLANK + 1 + d] - dMax - Math.log(dSum)]).filter(s => s[1] > -2.5);
-                    for(const [d, lp] of skips) put(t + Math.max(1, d), { ...h, logp: h.logp + out[BLANK] - norm + lp, stay: 0 });
+                    for(const [d, lp] of skips) put(t + Math.max(1, d), { ...h, logp: h.logp + out[BLANK] - norm + lp, push: h.push - TUNE.blank, stay: 0 });
                     if(h.stay >= 4) return;
                     const pick = (from) => {
                         const s = new Float32Array(2 * STATE);
@@ -210,18 +237,44 @@ const SpeechCore = (() => {
         return list.map(x => ({ text: x.text, p: Math.exp(x.s - list[0].s) / total })).filter(x => x.p > 0.002);
     }
 
-    // With and without the earlier sound: each hears some things better, so both have a say.
-    async function listen(model, audio, before) {
-        const alone = await transcribe(model, audio);
-        if(!before) return alone;
-        const all = new Map();
-        [alone, await transcribe(model, audio, { before })].forEach(list => list.forEach(({ text, p }) => {
-            const t = text.replace(/^[\s.,?!]+/, '');
-            if(t) all.set(t, (all.get(t) || 0) + p / 2);
-        }));
-        return [...all].map(([text, p]) => ({ text, p })).sort((a, b) => b.p - a.p);
+    // Hears the sound several times: alone (null) and after other speech. Each hears some things better, so all have a say.
+    // sure: it is enough when one text has this share. Without it, when the first two write the same.
+    async function listen(model, audio, leads = [null], sure = 0) {
+        const plain = (text) => text.toLowerCase().replace(/[^a-zåäö0-9]+/g, ' ').trim();
+        const top = (list) => {
+            const sums = {};
+            list.forEach(({ text, p }) => { const t = plain(text); sums[t] = (sums[t] || 0) + p; });
+            return Object.entries(sums).sort((a, b) => b[1] - a[1])[0] || ['', 0];
+        };
+        const heard = [], mixed = () => {
+            const all = new Map();
+            heard.forEach(list => list.forEach(({ text, p }) => {
+                const t = text.replace(/^[\s.,?!]+/, '');
+                if(t) all.set(t, (all.get(t) || 0) + p / heard.length);
+            }));
+            return [...all].map(([text, p]) => ({ text, p })).sort((a, b) => b.p - a.p);
+        };
+        for(const before of leads) {
+            heard.push(await transcribe(model, audio, { before }));
+            if(sure) { if(top(mixed())[1] >= sure) break; }
+            else if(heard.length === 2) {
+                const [a, b] = heard.map(top);
+                if(a[0] && a[0] === b[0] && a[1] + b[1] > 1.2) break;
+            }
+        }
+        return mixed();
     }
 
-    return { RATE, mel, readVocab, transcribe, listen };
+    // A second opinion on something unclear: the same sound a little faster, which the network often hears differently.
+    function again(model, audio, before) {
+        const n = Math.floor(audio.length * 0.88), fast = new Float32Array(n);
+        for(let i = 0; i < n; i++) {
+            const at = i / 0.88, j = Math.floor(at), part = at - j;
+            fast[i] = audio[j] * (1 - part) + (audio[j + 1] || 0) * part;
+        }
+        return listen(model, fast, [before]);
+    }
+
+    return { RATE, TUNE, mel, readVocab, transcribe, listen, again };
 })();
 if(typeof module !== 'undefined') module.exports = SpeechCore;
