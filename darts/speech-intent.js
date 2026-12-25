@@ -218,6 +218,9 @@ const SpeechIntent = (() => {
     const SAME = [
         [/\b(?:ykkös|eka)-?tikka(?= )/, 'eka'], [/\b(?:kakkos|toka)-?tikka(?= )/, 'toka'], [/\b(?:kolmos|kolmas|vika)-?tikka(?= )/, 'kolmas'], [/ (?:ja )?(?:muut|loput) (?:on |oli |meni )?(?:oikein|ok|hyvin)$/, ''],
         [new RegExp(`^(?:ei|eiku)[ ,]+(?=${WHICH} ei )`), ''],
+        // The "ei" at the start was lost: "yksi vaan kahdeksantoista", "se ollut 20, se oli tupla 20"
+        [new RegExp(`^(?:(?:mut|no|se|toi) )?(?:ollut?|tullut?|oo|ole) (?:muuten |oikeesti |oikeasti )?(${FACE})[,.]* (?:vaan|vain|se oli|se on) (${FACE})$`), 'ei ollut $1 vaan $2'],
+        [new RegExp(`^(?:se |toi )?(${FACE})(?: (?:ollut?|oo|ole))?,? vaan (${FACE})$`), 'ei ollut $1 vaan $2'],
         // "kolmonen se vika oli", "ei toi oo viis vaan kakstoista", "eka on ykkösessä", "kolmas ei ollu tripla"
         [new RegExp(`^(?:no |ei |hei )?(${FACE}) se (${WHICH}) (?:oli|on)$`), '$2 oli $1'], [new RegExp(`^(?:ei|eihän) (?:toi|se|tuo) (?:oo|ole|ollut?) (${FACE}),? vaan (?=\\S)`), 'ei ollut $1 vaan '],
         [/\b(oli|on|meni|osui?) (ykkös|kakkos|kolmos|nelos|vitos|viitos|kutos|seiska|kasi|ysi|kympi)(?:essä|ssä|ssa|een|aan|iin)$/, (_, a, n) => `${a} ${n.replace(/s$/, 'nen').replace('kympi', 'kymppi')}`],

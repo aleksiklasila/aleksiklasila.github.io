@@ -130,7 +130,7 @@ const Caller = (() => {
         });
         if(!Stand.state.on) return; // entered by hand: the round is called when it is done
         if(dartState.filter(isThrown).length < before.filter(isThrown).length) { speak(w.undone); return; }
-        const list = fixed.length ? [w.fixed, ...fixed, ...fresh] : hasTotal() ? [w.fixed] : fresh;
+        const list = fixed.length ? [...fixed, ...fresh] : hasTotal() ? [w.fixed] : fresh;
         if(!list.length) return;
         if(fixed.length && !ripe && Voice.soon) { hold(before, now, w); return; }
         const done = isTurnOver(), sum = done ? soFar(w) : finish(w, false);

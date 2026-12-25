@@ -224,6 +224,7 @@ const Voice = (() => {
 
     // auto: with the microphone that stays open. When nothing of interest is said, that is not worth a word on the screen.
     function listenWithNet(auto = false) {
+        let hushed = Infinity, clipped = false; // samples heard since the phone fell silent
         const me = session = { stop: () => finish(), cancel: () => { over = true; close(); }, level: 0, auto, get spoken() { return meter.speech; } };
         let mic = null, over = false, busy = false, total = 0, asked = { to: -1, at: -1 }, last = null, same = 0, more = false, early = false;
         const chunks = [], meter = speechMeter();
@@ -292,7 +293,8 @@ const Voice = (() => {
                 session = null;
                 if(auto && meter.quiet < 0.7) soon = performance.now();
                 const old = dartState, rev = now(), done = heard(last || [], auto);
-                if(done && last && last.far && rev === now() && canThrow()) offerInstead([dartState, old]);
+                // Badly heard, or the first word may have gone under the phone's own voice: what was there is a tap away.
+                if(done && last && (last.far || (clipped && !back)) && rev === now() && canThrow()) offerInstead([dartState, old]);
                 if(done) earlier = cut().slice(0, Math.max(0, meter.to - meter.from) + RATE * 0.6).slice(-RATE * 4);
                 if(Net.late) return;
                 if(done === false && !back) lookAgain(cut(), last);
@@ -307,12 +309,15 @@ const Voice = (() => {
         function take(data) {
             if(over || session !== me) return;
             if(auto && Caller.talking) { // that would be the phone itself
-                if(!meter.speech) return;
+                if(!meter.speech) { hushed = 0; return; }
                 if(meter.quiet > 0.3) { finish(); return; }
             }
             if(!chunks.length && !auto) { render(); if(navigator.vibrate) navigator.vibrate(25); }
             chunks.push(data); total += data.length;
+            const begun = meter.speech;
             meter.add(data);
+            hushed += data.length;
+            if(!begun && meter.speech && hushed < RATE * 0.26) clipped = true; // somebody was speaking already when the phone fell silent
             me.level = meter.level;
             byId('btn-mic').style.setProperty('--level', meter.level.toFixed(2));
             const time = total / RATE;
