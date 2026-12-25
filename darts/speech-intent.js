@@ -95,7 +95,7 @@ const SpeechIntent = (() => {
     const TALK = new Set(`a o u n s an the i we you he she it they that this those these there here is was are were be been am do does did have has had got get gets getting scored score scores points point time times now ok okay oh wow well so just only me my mine our your his her for of in on at to from with into out up down back
         na voi osu tossa pyöreä huono huonosti surkea kunnon öö ööh öh hmm mm tota tuota noniin nonii okke toss red hit hits put throw throws threw throwing thrown make made makes took take add adds go goes went good nice great shot round turn board tonight today then again also too not no yes yeah please and but or as all some what can could will would think guess should home damn man guys everyone mate
         pistettä pisteet piste pistä pisteitä sain sai saatiin saan se sen ne ne siitä sitä sinne siinä tässä tästä tuossa tuolla tuli tulee tulla teki teen tein on oli olis olisi olla ei en et mä mää minä mulla mulle mun minulla minulle sä sinä heitin heitti heitettiin heitto heiton heitot kierros kierroksen meni menee mennyt mennään osui osuma osumaa osumat
-        vaan vain ihan hyvä hyvin noin nyt no niin joo juu kyllä hei okei vau hieno hienosti mahtavaa peli pelin poikki siihen siihe loppui loppu laita laitetaan merkkaa merkitse merkkaat kirjaa kirjoita kiitos tuo toi tämä tää tällä kertaa kerralla mutta tai kuin kans kanssa myös taas vielä jo pelkkä pelkkää eiku jes hitto perkele vittu yli alle pelaaja pelaajalle siis korjaa olikin muuten oikeasti ollu ollut`.split(/\s+/));
+        vaan vain ihan hyvä hyvin noin nyt no niin joo juu kyllä hei okei vau hieno hienosti mahtavaa peli pelin poikki siihen siihe loppui loppu laita laitetaan merkkaa merkitse merkkaat kirjaa kirjoita kiitos tuo toi tämä tää tällä kertaa kerralla mutta tai kuin kans kanssa myös taas vielä jo pelkkä pelkkää eiku jes hitto perkele vittu yli alle pelaaja pelaajalle siis korjaa vaihda muuta laita väärin virhe korjaus muuten mielestä mielestäni selvästi oikeasti pitäis pitäisi olikin onkin kyl eihän eikö muuten oikeasti ollu ollut`.split(/\s+/));
     function distance(a, b, max) {
         if(Math.abs(a.length - b.length) > max) return 9;
         let row = Array.from({ length: b.length + 1 }, (_, i) => i);
@@ -212,12 +212,28 @@ const SpeechIntent = (() => {
     }
 
     // The same thing said another way, or heard a little wrong where only one thing is ever said.
-    const tidy = (text) => text
-        .replace(/(^|[ ,.])ei (?:kun|kuin) (?=\S+( \S+)?[.!?]*$)/i, '$1eiku ')
-        .replace(/(^|\s)hei[kt]+[aä]+ (?=oli)/i, '$1hei, eka ').replace(/(^|\s)kor[jg]i?aa? ?(?:eikä|eikö|aika|ika|eka[ns]?) /i, '$1korjaa eka ')
-        .replace(/(^|\s)korjaa ([123])[., ]+(?=[a-zåäö\d])/i, (m, a, n) => `${a}korjaa ${['eka', 'toka', 'kolmas'][n - 1]} `)
-        // "ei se ollut kakskyt, se oli tupla kakskyt"
-        .replace(/(^|\s)ei (?:(?:se|toi|tuo|tää) )?(?:ollut?|ole) (\S+(?: \S+){0,2}?)[,.]* (?:vaan )?(?:se|toi|tuo|tää) (?:oli|on) (?=\S)/i, '$1ei ollut $2 vaan ');
+    const X = '(?:(?:tripl|tupl|tubl|trippel|sinkku|sinkk)\\S* ?)?[^\\s,.]+', WHICH = '(?:eka|ensimmäinen|toka|toinen|kolmas|vika|viimeinen)', IT = '(?:se|toi|tuo|tää|tämä)', NOT = '(?:ei|eihän|eiks|ei kyllä)', BE = '(?:oli|on|onkin|olikin)';
+    const SAME = [
+        [/^[mp]ika oli (?=.*(?:tripla|tupla|\d|onen))/, 'vika oli '], [/^v[äa]{2}ri[n]?[ ,.]+(?!peru|kumoa|poista)(?=\S+( \S+)?$)/, 'eiku '],
+        [/^[\s.,]*(?:(?:hei|no|joo|juu|mut|mutta|siis|niin|kato|mun mielestä|minun mielestäni|musta|kyl|kyllä|öö+)(?![a-zåäö'])[ ,]*)+(?=\S+ \S)/, ''],
+        [/^(?:kor[jg]i?aa?|[vl]aihda|muuta|laita|merkkaa) ?(?:eikä|eikö|aika|ika|eka[ns]?) /, 'korjaa eka '], [/^hei[kt]+[aä]+ (?=oli)/, 'eka '],
+        [/^korjaa ([123])[., ]+(?=[a-zåäö\d])/, (m, n) => `korjaa ${['eka', 'toka', 'kolmas'][n - 1]} `],
+        [/^ei (?:kun|kuin|ku) (?=\S)/, 'eiku '],
+        [new RegExp(`^(?:eikö|eiks|eikö[hs]) ?${IT} ?(?:ollut?|oo|ole) (${X})$`), 'se oli $1'],
+        [/^se(?:hän|han) oli /, 'se oli '], [new RegExp(`^(?:se )?${IT} (?:on|oli) (?=${X}$)`), 'se oli '],
+        // "ei se ollut kakskyt, se oli tupla kakskyt", "eihän se kakskyt ollut vaan…", "kakskyt on väärin, se oli…"
+        [new RegExp(`(^|\\s)${NOT} (?:${IT} )?(?:ollut?|ole|oo) (\\S+(?: \\S+){0,2}?)[,.]* (?:(?:vaan|vain) )?${IT} ${BE} (?=\\S)`), '$1ei ollut $2 vaan '],
+        [new RegExp(`^${NOT} (?:${IT} )?(${X}) (?:ollut?|ole|oo)[,.]* (?:(?:vaan|vain) )?(?:${IT} ${BE} )?(${X})$`), 'ei ollut $1 vaan $2'],
+        [new RegExp(`^(${X}) (?:on|oli|meni) (?:väärin|väärä)[,.]* (?:(?:vaan|vain) )?(?:${IT} ${BE} )?(${X})$`), 'ei ollut $1 vaan $2'],
+        [new RegExp(`^ei (?!oo |ole |ollu)(${X})[,.] (${X})$`), 'ei ollut $1 vaan $2'],
+        // "kyl se tripla viis oli", "kakskyt se oli", "ykkönen oli eka"
+        [new RegExp(`^${IT} (${X}) (?:oli|on)$`), 'se oli $1'], [new RegExp(`^(?!${WHICH} )(${X}) (?:${IT} )?(?:oli|on) (${WHICH})$`), '$2 oli $1'],
+        [new RegExp(`^(?!${WHICH} |ei|mikä|kuka|mitä|kenen)(${X}) (?:${IT} )?(?:oli|on)$`), 'se oli $1'],
+    ];
+    const tidy = (text) => {
+        const t = text.toLowerCase().replace(/^[\s.,]+|[\s.,!?]+$/g, ''), was = SAME.reduce((a, [re, to]) => a.replace(re, to), t);
+        return was === t || !/[\d]|[a-zåäö]/.test(was) ? text : was;
+    };
 
     function tokens(text, ctx = {}) {
         text = tidy(text);
@@ -340,7 +356,7 @@ const SpeechIntent = (() => {
             else if(a.k === 'pair' && bare(b, c)) { out.push(...same(2, mark(b))); out[out.length - 1].pause = true; i++; }
             else if(a.k === 'hit' && !a.pause && b && (field(b) || ring(b) || b.k === 'single')) continue; // "hit the double"
             else if(a.k === 'num' && a.n >= 1 && a.n <= 3 && !a.noun && !a.pause && bare(b, c)) { out.push(...same(a.n, mark(b))); i++; }
-            else if(a.k === 'num' && a.n >= 1 && a.n <= 3 && !a.noun && a.n !== ctx.target && scored.length === 1) out.push(...same(a.n, mark({ k: 'hit' })));
+            else if(a.k === 'num' && a.n >= 1 && a.n <= 3 && !a.noun && a.n !== ctx.target && scored.length === 1 && !(ctx.fix && list.some(t => PLACES[t.k] || t.k === 'wait'))) out.push(...same(a.n, mark({ k: 'hit' })));
             else if(bare(a, b)) out.push({ ...mark(a), pause: true });
             else out.push(a);
         }
@@ -703,6 +719,7 @@ const SpeechIntent = (() => {
 
     // A question or a wish that is not about the darts: left, aim, who, score, again; null for anything else.
     function wish(text) {
+        if(/kello|maksa|matkaa|aikaa/i.test(text)) return null; // "paljonko kello on"
         const t = text.toLowerCase().replace(/[^\p{L}\d' ]/gu, ' ').replace(/\s+/g, ' ').trim();
         if(t.split(' ').length > 7) return null;
         if(/^(paljo[nk]*o?|montako|kuinka paljon)( \S+){0,3} (jäl\S*|jäi|vielä|viel|on|puuttuu)$|^(mitä|paljon) (on |mulla on |jäi )?jäljellä$|^how (much|many)( \S+){0,4} (left|remaining|need)$|^what('s| is) left$/.test(t)) return 'left';
@@ -719,6 +736,7 @@ const SpeechIntent = (() => {
         score: ['mikä on tilanne', 'mikä tilanne', 'mitkä on pisteet', 'pistetilanne'], again: ['uusintaottelu', 'otetaan uusintaottelu', 'otetaan revanssi', 'revanssi', 'pelataan uudestaan'],
     }).flatMap(([k, l]) => l.map(t => [k, t.replace(/ /g, '')]));
     function wished(texts) {
+        if(texts.length && /kello|maksa|matkaa|aikaa/i.test(texts[0].text)) return null;
         for(const { text, p } of texts) if(p >= 0.15 && wish(text)) return wish(text);
         const t = texts.length ? texts[0].text.toLowerCase().replace(/[^\p{L}]/gu, '') : '';
         const near = WISHES.map(([k, w]) => ({ k, d: distance(t, w, 4) / w.length })).sort((a, b) => a.d - b.d)[0];
@@ -737,13 +755,24 @@ const SpeechIntent = (() => {
 
     // Only the sentences that are about the game, out of all that was heard in a room full of people:
     // "Se oli tupla ykkönen. Voivat olla hyvä." is a double one. When none is, everything stays as it was.
-    function ours(texts, { fix } = {}) {
+    // The end of a number is easily lost: "kakskyt" is heard as "kaksi", "seittemäntoist" as "seitsemän".
+    // When the camera saw a dart right at the longer one and none anywhere near the shorter one, the longer one was said.
+    const SHORT = { 2: 'kaksikymmentä', 6: 'kuusitoista', 7: 'seitsemäntoista', 8: 'kahdeksantoista', 9: 'yhdeksäntoista' }, LONG = { 2: 20, 6: 16, 7: 17, 8: 18, 9: 19 };
+    function whole20(text, parts) {
+        const m = text.match(/^(.*?)(\d+|[a-zåäö]+)[\s.,!?]*$/i), last = m && tokens(m[2]).list, n = last && last.length === 1 && last[0].k === 'num' && !last[0].noun ? last[0].n : 0;
+        if(!SHORT[n] || !parts || !parts.some(d => d.near)) return text;
+        const { list } = tokens(text), before = list[list.length - 2] || {}, mult = before.k === 'triple' ? 3 : before.k === 'double' ? 2 : 1, place = list.map(t => PLACES[t.k]).find(Boolean);
+        const off = (val) => Math.min(...parts.map((d, i) => place && place !== i + 1 ? 99 : ((d.near || {})[`${val}x${mult}`] ?? 99)));
+        return off(n) > 14 && off(LONG[n]) <= 8 ? `${m[1]}${SHORT[n]}.` : text;
+    }
+
+    function ours(texts, { fix, parts: darts } = {}) {
         const sums = new Map();
         texts.forEach(({ text, p }) => {
-            const parts = text.split(/(?<=[.?!]) +/).filter(t => /[\p{L}\d]/u.test(t));
+            const parts = text.split(/(?<=[.?!]) +(?![a-zåäö])/).filter(t => /[\p{L}\d]/u.test(t));
             const kept = parts.filter(t => { const { list, foreign, strange } = tokens(t); return !foreign && (list.length || !strange); });
             const some = kept.length && kept.length < parts.length && (kept.some(t => tokens(t).list.length) || wished([{ text: kept.join(' '), p: 1 }]));
-            const own = some ? kept.join(' ') : text, put = (t, v) => sums.set(t, (sums.get(t) || 0) + v);
+            const own = fix ? whole20(some ? kept.join(' ') : text, darts) : some ? kept.join(' ') : text, put = (t, v) => sums.set(t, (sums.get(t) || 0) + v);
             // "tripla kahdeksantoista" heard as "5.18", "3.18" or "2018": a ring for sure, and the camera knows which.
             const lost = fix && own.match(/^([^\d]*)(?:[2-7][.,]|20)(1\d)\.?$/);
             if(lost && Number(lost[2]) > 10) { put(`${lost[1]}tripla ${lost[2]}.`, p / 2); put(`${lost[1]}tupla ${lost[2]}.`, p / 2); }

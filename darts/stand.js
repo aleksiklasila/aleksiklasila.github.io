@@ -65,8 +65,8 @@ const Stand = (() => {
     // The board in 16x16 blocks of brightness; much of the camera's noise evens out in them.
     const small = document.createElement('canvas');
     small.width = small.height = SMALL;
-    function glance() {
-        const ctx = small.getContext('2d', { willReadFrequently: true }), { box, video } = on, n = SMALL / BLOCK;
+    function glance(box = on.box) {
+        const ctx = small.getContext('2d', { willReadFrequently: true }), { video } = on, n = SMALL / BLOCK;
         ctx.drawImage(video, box.x, box.y, box.w, box.h, 0, 0, SMALL, SMALL);
         const d = ctx.getImageData(0, 0, SMALL, SMALL).data, out = new Float32Array(n * n * 4);
         // Four quarters of each block are kept apart, so that a thin dart still shows.
@@ -168,7 +168,11 @@ const Stand = (() => {
                 if(++lost === 8) { fresh(); seen = []; }
                 if(locked && lost === 16) { missing = true; Caller.lost(); }
                 if(!locked && now - last > IDLE) { stop(); return; }
-                await pause(now - last > 20000 ? 600 : 30);
+                if(now - last < 20000) { await pause(30); continue; }
+                // Put away for longer: it looks less often, but at once when the phone is raised.
+                const whole = { x: 0, y: 0, w, h }, was = glance(whole);
+                await pause(200);
+                for(let i = 0; i < 4 && my === run && differs(glance(whole), was) < 25; i++) await pause(100);
                 continue;
             }
             if(!locked && now - last > AWAY) { fresh(); cameBack(); }

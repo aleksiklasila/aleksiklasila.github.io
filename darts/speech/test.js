@@ -182,7 +182,7 @@ if(bad.length || bad2.length) process.exitCode = 1;
 const parts = [{ val: 20, mult: 1, near: { '20x1': 0, '20x3': 4 } }, { val: 5, mult: 1, near: { '5x1': 0, '5x2': 4 } }];
 const c = { sums: true, x01: true, double: true, score: 301, typed: false, parts, thrown: 2, fix: true, auto: true };
 const L = [['Olin kaupassa. Toka oli tupla viis. Ja sitten kotiin.', '2:2x5'], ['Se oli 5.18.', null], ['Vuodesta 2008.', null], ['Se makso 20 euroa.', null], ['Mä otan vielä yhden.', null],
-    ['Lopputulos oli yhden pisteen voitto 21-20.', null], ['Seuraava bussi tulee pian.', null], ['Toka oli tupla viis.', '2:2x5']];
+    ['Lopputulos oli yhden pisteen voitto 21-20.', null], ['Seuraava bussi tulee pian.', null], ['12. mennään nukkumaan.', null], ['Toka oli 20.', '2:1x20'], ['Eihän se vitonen ollut vaan tupla vitonen.', '2:2x5'], ['Kyl se tupla vitonen oli.', '2:2x5'], ['Toka oli tupla viis.', '2:2x5']];
 let ok = 0;
 for(const [t, want] of L) {
     const texts = I.ours([{ text: t, p: 1 }], c), b = I.understand(texts, c)[0];
