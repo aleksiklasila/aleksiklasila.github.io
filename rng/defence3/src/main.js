@@ -7860,6 +7860,7 @@ function maybeBuildHostBundle(tick, participants = null, sealLate = false) {
     let t = Math.floor(Number(tick));
     if (!Number.isFinite(t) || t < 0) return null;
     if (!matchInitializationCanRunTick(t)) return null;
+    if (typeof simClientCreating === 'function' && simClientCreating()) return null;
     if (lockstepBundleByTick[t]) return lockstepBundleByTick[t];
     if (!lockstepHostPacketsByTick[t]) lockstepHostPacketsByTick[t] = {};
     if (myPeerId && !lockstepHostPacketsByTick[t][myPeerId]) {

@@ -366,6 +366,8 @@ function simClientCreateMatch(opts = {}) {
     _simAutoSync(c);
     return promise;
 }
+// Whether the worker still makes this match's world: its restore here clears the bundles, so no tick is sealed before.
+function simClientCreating() { const c = _simClient; return !!(c && c.active && c.creating && c.creating.epoch === c.epoch); }
 // The worker's world for the page (before its 'started'): restored without
 // units, as a start the page restored itself.
 function _simClientCreated(c, msg) {
