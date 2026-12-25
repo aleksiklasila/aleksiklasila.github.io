@@ -41,7 +41,7 @@ const Voice = (() => {
             if(state === 'none' && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
             const known = state === 'saved';
             state = 'loading';
-            worker = new Worker('speech/worker.js?v=8');
+            worker = new Worker('speech/worker.js?v=9');
             worker.onmessage = ({ data }) => {
                 if(data.is === 'progress') { share = data.share; if(!known) render(); }
                 else if(data.is === 'downloaded') store('darts_pro_voice_net', '1');
@@ -69,12 +69,12 @@ const Voice = (() => {
             render();
         }
 
-        function hear(audio, before) {
+        function hear(audio, before, again = false) {
             start();
             return new Promise((ok, fail) => {
                 const id = ++count;
                 waiting.set(id, { ok, fail });
-                worker.postMessage({ do: 'hear', id, audio, before, finnish: lang === 'fi' }, [audio.buffer]);
+                worker.postMessage({ do: 'hear', id, audio, before, again, finnish: lang === 'fi' }, [audio.buffer]);
             });
         }
 
@@ -169,7 +169,9 @@ const Voice = (() => {
                 if(!last || asked.to < meter.to) await ask(); // something was said after the last look
                 if(session !== me) return;
                 session = null;
-                if(heard(last || [])) earlier = cut().slice(0, Math.max(0, meter.to - meter.from) + RATE * 0.6).slice(-RATE * 4);
+                const done = heard(last || []);
+                if(done) earlier = cut().slice(0, Math.max(0, meter.to - meter.from) + RATE * 0.6).slice(-RATE * 4);
+                else if(done === false && lang === 'fi' && !Net.slow) lookAgain(cut(), last);
             } catch(e) {
                 if(session !== me) return;
                 session = null;
@@ -264,6 +266,8 @@ const Voice = (() => {
         };
     }
 
+    const isSure = (f) => f.p >= APPLY && f.heard >= 0.4;
+
     function heard(texts) {
         if(!canThrow() || step !== now()) { close(); return; }
         const ctx = situation(), typed = ctx.typed;
@@ -276,7 +280,7 @@ const Voice = (() => {
             setStatus(quote ? `${quote} – ${say(single ? 'typed' : 'none')}` : say('silent'));
             return;
         }
-        const best = all[0], sure = best.p >= APPLY && best.heard >= 0.4;
+        const best = all[0], sure = isSure(best);
         if(isCommand(best)) {
             if(best.p < 0.75 || best.heard < 0.6) { setStatus(`${quote} – ${say('none')}`); return; }
             if(best.action.do === 'undo') { close(); manualPrev(); toast(say('undone')); }
@@ -288,6 +292,16 @@ const Voice = (() => {
         if(sure) { status = quote; choose(0); }
         else setStatus(`${quote} ${say('which')}`);
         return sure;
+    }
+
+    // The choices are on the screen already. If the same sound heard another way puts the first one first too, it goes in.
+    // Not on the processor alone: there it would come many seconds later.
+    async function lookAgain(audio, texts) {
+        const list = found, still = () => found === list && chosen === -1 && !session && canThrow() && step === now() && JSON.stringify(dartState) === before;
+        try {
+            const more = await Net.hear(audio, null, true);
+            if(still() && SpeechIntent.agree(texts, more, situation(), isSure)) { status = `“${texts[0].text}”`; choose(0); }
+        } catch(e) {} // the choices stay
     }
 
     function choose(i) {

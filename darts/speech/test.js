@@ -137,6 +137,9 @@ let ok=0;for(const [c,t,w] of L){const x=I.understand([{text:t,p:1}],c),b=x[0],s
         !sure(top([{ text: '60', p: 0.7 }, { text: '16', p: 0.3 }], { score: 40 })),
         top([{ text: '169', p: 0.5 }, { text: '119', p: 0.5 }], { score: 169 }).action.total === 119,
         top([{ text: 'kaks', p: 0.5 }, { text: 'kakskyt', p: 0.5 }], { sums: false, x01: false }).action.darts[0].val === 20];
+    const see = (...l) => l.map(([text, p]) => ({ text, p })), yes = (a, b) => I.agree(a, b, c, sure);
+    ok.push(yes(see(['kuuskyt', 0.55], ['kuustoista', 0.45]), see(['60', 0.9], ['16', 0.1])), !yes(see(['kuuskyt', 0.55], ['kuustoista', 0.45]), see(['16', 1])),
+        !yes(see(['kuuskyt', 0.55], ['kuustoista', 0.45]), []), !yes(see(['kuuskyt', 0.5], ['kuustoista', 0.45]), see(['60', 0.52], ['16', 0.48])));
     console.log('Game', ok.filter(x => x).length, '/', ok.length);
     if(ok.includes(false)) { console.log(ok); process.exitCode = 1; }
 }

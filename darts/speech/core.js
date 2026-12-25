@@ -265,6 +265,16 @@ const SpeechCore = (() => {
         return mixed();
     }
 
-    return { RATE, TUNE, mel, readVocab, transcribe, listen };
+    // A second opinion on something unclear: the same sound a little faster, which the network often hears differently.
+    function again(model, audio, before) {
+        const n = Math.floor(audio.length * 0.88), fast = new Float32Array(n);
+        for(let i = 0; i < n; i++) {
+            const at = i / 0.88, j = Math.floor(at), part = at - j;
+            fast[i] = audio[j] * (1 - part) + (audio[j + 1] || 0) * part;
+        }
+        return listen(model, fast, [before]);
+    }
+
+    return { RATE, TUNE, mel, readVocab, transcribe, listen, again };
 })();
 if(typeof module !== 'undefined') module.exports = SpeechCore;

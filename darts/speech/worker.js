@@ -1,6 +1,6 @@
 // Runs the speech network away from the page, so that the page stays smooth.
 // In: {do: 'load', fetch: may download} and {do: 'hear', id, audio, before: the last round, finnish: likely spoken}. Out: progress, ready, heard and failed.
-importScripts('ort.webgpu.min.js?v=1', 'core.js?v=8');
+importScripts('ort.webgpu.min.js?v=1', 'core.js?v=9');
 ort.env.wasm.wasmPaths = new URL('./', location.href).href;
 ort.env.wasm.numThreads = 1; // more would need headers that GitHub Pages does not send
 
@@ -88,10 +88,12 @@ async function load() {
     postMessage({ is: 'ready', provider: model.provider });
 }
 
+const oneWord = () => model.lead.subarray(-1.5 * SpeechCore.RATE);
+
 // What to hear the sound after, and how sure is enough. A few words of Finnish keep a lone "viis" from coming out as "peace".
 // One word of it works best. The processor alone is slow, so it gets fewer goes.
 function goes({ audio, before, finnish }) {
-    const word = model.lead.subarray(-1.5 * SpeechCore.RATE), quick = model.provider === 'webgpu';
+    const word = oneWord(), quick = model.provider === 'webgpu';
     if(finnish) return quick ? [before ? [word, null, before] : [word, null], 0.95] : [audio.length < 64000 ? [word, null] : [word], 0.8];
     return quick ? [before ? [null, model.lead, before] : [null, model.lead], 0.95] : [audio.length < 64000 ? [null, model.lead] : [null], 0.8];
 }
@@ -106,7 +108,8 @@ onmessage = ({ data }) => {
                 await loading;
             }
             if(data.do === 'hear') {
-                const start = performance.now(), texts = await SpeechCore.listen(model, data.audio, ...goes(data));
+                const start = performance.now(), texts = data.again ? await SpeechCore.again(model, data.audio, oneWord())
+                    : await SpeechCore.listen(model, data.audio, ...goes(data));
                 postMessage({ is: 'heard', id: data.id, texts, ms: Math.round(performance.now() - start) });
             }
         } catch(e) {

@@ -733,6 +733,15 @@ const SpeechIntent = (() => {
         return list.map(x => ({ action: x.action, parts: x.parts, p: x.p / weighed, heard: all / (all + nothing) })).filter(x => x.p > 0.02);
     }
 
+    // Whether a second look at the same sound settles what the first one left open: both have to put the same round first.
+    function agree(first, second, ctx, isSure) {
+        const both = new Map();
+        [...first, ...second].forEach(({ text, p }) => both.set(text, (both.get(text) || 0) + p / 2));
+        const [a, b, c] = [first, second, [...both].map(([text, p]) => ({ text, p }))].map(texts => understand(texts, ctx)[0]);
+        const round = ({ action: x }) => ctx.sums && (x.do === 'total' || x.do === 'darts') ? `${x.do === 'total' ? x.total : sum(x.darts)}${!!x.next}` : JSON.stringify(x);
+        return !!a && !!b && round(a) === round(b) && round(a) === round(c) && isSure(c);
+    }
+
     // How many darts' worth of words there are, to tell a finished round from a pause for thought.
     const count = (text, ctx) => tokens(text, ctx).list.filter(t => ['num', 'miss', 'bull', 'mark'].includes(t.k)).length;
 
@@ -752,6 +761,6 @@ const SpeechIntent = (() => {
         return list[0].k === 'first' && told < 3 && !list.some(t => t.k === 'third' || t.k === 'last');
     }
 
-    return { BUST, understand, read, whole, open };
+    return { BUST, understand, agree, read, whole, open };
 })();
 if(typeof module !== 'undefined') module.exports = SpeechIntent;

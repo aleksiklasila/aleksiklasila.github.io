@@ -15,12 +15,12 @@ It runs on the graphics chip, or on the processor where there is no WebGPU. `voc
 
 | Speech | Entered right | Right one offered to choose from | Entered wrong |
 |---|---|---|---|
-| Clear | 216 of 232 | 5 | 3 |
-| With echo and loud talk around | 209 of 232 | 17 | 6 |
+| Clear | 225 of 232 | 1 | 0 |
+| With echo and loud talk around | 216 of 232 | 9 | 5 |
 
 What was missed then has been worked on since. English does better: 305 of 320 in the last test, which was also used for tuning.
 
-In Finnish a sound is first heard after one Finnish word (the end of `finnish.pcm`): a single short word ("viis") says too little about the language, and what comes before it settles that. If the result is not sure, it is heard alone as well, and then after the round before it. In English it is heard alone first. Without WebGPU one look takes seconds, so there it is heard at most twice, and only once speaking pauses.
+In Finnish a sound is first heard after one Finnish word (the end of `finnish.pcm`): a single short word ("viis") says too little about the language, and what comes before it settles that. If the result is not sure, it is heard alone as well, and then after the round before it. If the app would still have to ask, the choices appear and the sound is heard once more, a little faster; when both put the same round first, it goes in. In English it is heard alone first, and not once more. Without WebGPU one look takes seconds, so there it is heard at most twice, and only once speaking pauses.
 
 `finnish.pcm` is an artificial voice, made with [Supertonic](https://huggingface.co/Supertone/supertonic-3): "Tripla kakskyt, viisi ja ykkönen. Kuuskytkolme."
 
