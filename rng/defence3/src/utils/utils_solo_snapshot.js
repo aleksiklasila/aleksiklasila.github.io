@@ -447,8 +447,6 @@ function applySoloScene(scene) {
     for(const a of groups.values()) _actionBacklog.push([a.owner,{action:a.action,targetX:a.targetX,targetY:a.targetY,unitIds:a.unitIds}]);
     _markCombinedBgFullDirty();
     turnBuild(activeTeamIds);
-    // (Nobody plays the other teams of a scene: none is waited for.)
-    if (turnState !== null) turnState.out = activeTeamIds.filter(t => !(TURNS.seats.length ? TURNS.seats.includes(t) : t === h.player));
     if (typeof simMatchPrepare === 'function') simMatchPrepare();
     if (typeof simHeapSetupDone === 'function') simHeapSetupDone();
 }

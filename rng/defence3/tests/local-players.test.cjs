@@ -177,7 +177,7 @@ async function plan(browser) {
     const saver = await J('localPlayerId'), army = await J("[0, 1].map(t => units.filter(u => u.owner === t && !u.dead).length)");
     await J("(async () => { const parts = await captureSoloGameSnapshotParts(); window.__file = new File([...soloGameSnapshotJsonParts(parts)], 'scene.json'); })()"); await J('_returnToMainMenuWithStatus()'); await sleep(1000);
     await J("(async () => restoreSoloGameSnapshot(await readSoloGameSnapshotFile(__file)))()"); await p.until('turnState !== null && turnState.hold && turnState.t >= 0 && gameTime >= TICK_RATE', 120000);
-    assert.deepEqual(await J('[TURNS, seatTeams, LOCAL_TEAMS, LOCAL_NAMES, fullVisibility]'), [{ len: 60, act: 5, gap: 0, seats: [0, 1] }, [0, 1], [1], { 1: 'Ann' }, true]);
+    assert.deepEqual(await J('[TURNS, seatTeams, LOCAL_TEAMS, LOCAL_NAMES, fullVisibility]'), [{ len: 60, act: 5, gap: 0, seats: [0, 1], idle: [2] }, [0, 1], [1], { 1: 'Ann' }, true]);
     assert.deepEqual(await J("[0, 1].map(t => units.filter(u => u.owner === t && !u.dead).length)"), army);
     for (let i = 0; i < 2; i++) {
         await p.until('!_seats.held && turnState.t === localPlayerId', 20000); await sleep(400);
@@ -209,6 +209,14 @@ async function alone(browser) {
     await p.close();
 }
 
+// Nobody against one: the empty team is not waited for.
+async function nobody(browser) {
+    const p = await open(browser), J = p.J;
+    await J("document.getElementById('cfg-gamemode').value = 'killking'; document.getElementById('cfg-turns').checked = true; document.getElementById('cfg-turn-length').value = '0'; document.getElementById('cfg-turn-act').value = '5'; menuRefresh(); document.getElementById('btn-start-online').click()");
+    await p.until(READY, 400000); assert.deepEqual(await J('TURNS'), { len: 0, act: 5, gap: 0, seats: [], idle: [1] });
+    for (let i = 0; i < 2; i++) { await p.until('turnHolds() && !!document.getElementById("btn-turn-end")', 60000); await sleep(400); await p.shot('nobody' + i); await p.click('#btn-turn-end'); await p.until('!turnState.hold', 10000); }
+    assert.deepEqual(p.errors, []); await p.close();
+}
 // On a phone: the turn's buttons by finger.
 async function phone(browser) {
     const ctx = await browser.newContext({ viewport: { width: 851, height: 393 }, isMobile: true, hasTouch: true });
@@ -281,6 +289,7 @@ async function turns(browser) {
         if (!part || part === 'arena') await arena(browser);
         if (!part || part === 'plan') await plan(browser);
         if (!part || part === 'alone') await alone(browser);
+        if (!part || part === 'nobody') await nobody(browser);
         if (!part || part === 'phone') await phone(browser);
         if (!part || part === 'turns') await turns(browser);
         console.log('local-players: ok');

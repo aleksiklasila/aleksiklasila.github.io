@@ -79,7 +79,7 @@ function localMatchPrepare(main, locals, online) {
     for (const l of lobbyLocals) if (locals.includes(l.t) && l.name) LOCAL_NAMES[l.t] = l.name;
     seatTeams = locals.length ? [main, ...locals] : [];
     const wait = menuTurnWait();
-    TURNS = menuExperimentalOn() && gameMode !== 'arena' && (_menuEl('cfg-turns').checked || locals.length) ? turnsValid({ len: _menuPick('cfg-turn-length'), act: _menuPick('cfg-turn-act'), gap: online ? (wait === Infinity ? TURN_GAP_SECONDS : wait) : 0, seats: seatTeams }) : null;
+    TURNS = menuExperimentalOn() && gameMode !== 'arena' && (_menuEl('cfg-turns').checked || locals.length) ? turnsValid({ len: _menuPick('cfg-turn-length'), act: _menuPick('cfg-turn-act'), gap: online ? (wait === Infinity ? TURN_GAP_SECONDS : wait) : 0, seats: seatTeams, idle: online ? [] : activeTeamIds.filter(t => t !== main && !locals.includes(t) && !AI_TEAMS.includes(t)) }) : null;
     _seatWait = wait;
     // (Who shares a screen sees the others' there: so does everybody, or the ones elsewhere were worse off.)
     if (locals.length) { fullVisibility = true; teamVisibilityHistory = false; }
@@ -100,6 +100,8 @@ function turnsLoad(h) {
     if (!T || !menuExperimentalOn()) return;
     EXPERIMENTAL_ON = true;
     TURNS = turnsValid({ len: T.len, act: T.act, gap: 0, seats: (Array.isArray(T.seats) ? T.seats : []).filter(t => h.teams.includes(t)) });
+    const played = TURNS.seats.length ? TURNS.seats : [h.player];
+    TURNS = turnsValid({ ...TURNS, idle: h.teams.filter(t => !played.includes(t)) });
     if (!TURNS.seats.length) return;
     seatTeams = TURNS.seats.slice(); LOCAL_TEAMS = seatTeams.slice(1); localPlayerId = seatTeams[0];
     for (const t of LOCAL_TEAMS) if (T.names && T.names[t]) LOCAL_NAMES[t] = String(T.names[t]).slice(0, 24);
@@ -136,7 +138,8 @@ function lobbyLocalsHtml(mine, free) {
         const team = TEAM_COLOR_NAMES[l.t], keys = _seatKeys[i + 1].map(seatKeyLabel), pad = mine && seatPadOf(i + 1, lobbyLocals.length + 1);
         return `<div class="lobby-ai lobby-local"><${mine ? `button type="button" data-local-color="${l.t}"` : 'span'} class="lobby-color is-shown" style="--c:${TEAM_PRESET_COLORS[l.t]}" title="${team} team${mine && free > 0 ? ': press for another' : ''}" aria-label="Local player: ${team} team"></${mine ? 'button' : 'span'}>`
             + (mine ? `<input type="text" maxlength="24" data-local-name="${l.t}" placeholder="${team}" aria-label="Name of the ${team} player">` : `<b>${_escapeHtml(l.name || team)}</b>`)
-            + (mine && _menuEl('cfg-gamemode').value === 'arena' ? `<button type="button" class="lobby-ai-set" data-local-keys="${i + 1}" title="${pad ? 'Gamepad' : 'Its keys in the arena: ' + _escapeHtml(keys.join(' '))}" aria-label="Keys of the ${team} player">${pad ? '🎮' : '⌨ ' + _escapeHtml(keys.slice(0, 4).join(' '))}</button><button type="button" data-local-out="${l.t}" title="Take out" aria-label="Take the ${team} player out">✕</button>` : '') + '</div>';
+            + (mine && _menuEl('cfg-gamemode').value === 'arena' ? `<button type="button" class="lobby-ai-set" data-local-keys="${i + 1}" title="${pad ? 'Gamepad' : 'Its keys in the arena: ' + _escapeHtml(keys.join(' '))}" aria-label="Keys of the ${team} player">${pad ? '🎮' : '⌨ ' + _escapeHtml(keys.slice(0, 4).join(' '))}</button>` : '')
+            + (mine ? `<button type="button" data-local-out="${l.t}" title="Take out" aria-label="Take the ${team} player out">✕</button>` : '') + '</div>';
     }).join('');
 }
 // (Names are set, not written into the html: a name typed never makes the row anew.)
