@@ -143,3 +143,26 @@ let ok=0;for(const [c,t,w] of L){const x=I.understand([{text:t,p:1}],c),b=x[0],s
     console.log('Game', ok.filter(x => x).length, '/', ok.length);
     if(ok.includes(false)) { console.log(ok); process.exitCode = 1; }
 }
+
+// Putting right what the camera put in
+{
+const D=(...a)=>a.map(x=>{const m=/^([DT]?)(\d+)$/.exec(x);return{val:+m[2],mult:m[1]==='T'?3:m[1]==='D'?2:1};});
+const L=[['20 T5 1','tupla viis','2:D5'],['20 T5 1','se oli tupla viis','2:D5'],['20 T5 1','ei vaan tupla viis','2:D5'],['20 T5 1','toka oli tupla viis','2:D5'],['20 T5 1','vika oli ohi','3:0'],['20 T5 1','kuuskyt','=60'],['20 T5 1','ei se ollu tripla vaan sinkku','2:5'],['20 T5 1','toka oli sinkku','2:5'],['20 T5 1','kakskyt, tupla viis, ykkönen','[20 D5 1]'],
+['20 T5 1','toinen on tupla viisi eikä tripla viisi','2:D5'],['20 T5 1','ei ollu ykkönen vaan kakskyt','3:20'],['20 T5 1','tupla vitonen eikä tripla','2:D5'],['20 T5 1','tupla viis eikä tripla viis','2:D5'],['T20 20 1','eka oli sinkku','1:20'],['T20 5 1','sinkku kakskyt','1:20'],['T20 5 1','ei tripla vaan sinkku','1:20'],['20 5 1','eka oli tripla','1:T20'],
+['20 5 1','tripla kakskyt','1:T20'],['20 5 1','ei ykkönen vaan kaheksantoista','3:18'],['20 5 1','kaheksantoista eikä ykkönen','3:18'],['20 5 0','kolmas oli tupla kakskyt','3:D20'],['20 5 1','viimeinen oli kakskyt','3:20'],['20 5 25','viimeinen oli bulli','3:50'],['20 5 25','bulli','3:50'],['20 5 1','kakskyt viis yhteensä','=25'],['20 5 1','toka oli ohi','2:0'],
+['20 5 1','the second was a double five','2:D5'],['20 5 1','not a one but a twenty','3:20'],['20 5 1','double five not single five','2:D5'],['20 5 1','sataneljäkymmentä','=140'],['20 5 1','peru','undo'],['20 5 1','eka ja toka oli kakskyt','1:20 2:20'],['20 5 1','ei ollu ohi vaan kakskyt',null],['20 0 1','ei ollu ohi vaan kakskyt','2:20'],['20 0 1','toka ei ollu ohi vaan tupla kakskyt','2:D20'],
+['20 5 1','hyvä heitto',null],['20 5 1','ei mennyt kovin hyvin',null],['20 5 1','mennään kaljalle',null],['20 5 1','ei se nyt niin huono ollut',null],['20 5 1','okei seuraava',"next"],['20 5 1','sinä et ole kovin hyvä vaan minä',null]];
+const n=d=>d.val?['','','D','T'][d.mult]+d.val:'0';const f=a=>!a?null:a.do==='total'?'='+a.total:a.do==='set'?Object.entries(a.darts).map(([k,d])=>k+':'+n(d)).join(' '):a.darts?'['+a.darts.map(n).join(' ')+']':a.do;let ok=0;
+for(const [d,t,w] of L){const c={sums:true,x01:true,double:true,score:301,typed:false,parts:D(...d.split(' ')),thrown:3,fix:true},x=I.understand([{text:t,p:1}],c),b=x[0],sure=b&&b.p>=.6&&b.heard>=.4,g=sure?f(b.action):null;if(g===w)ok++;else console.log('BAD',d,'|',t,'| want',w,'| got',x.slice(0,3).map(y=>f(y.action)+' '+y.p.toFixed(2)+'/'+y.heard.toFixed(2)).join(', '));}console.log('Corrections',ok,'/',L.length);if(ok<L.length)process.exitCode=1;
+}
+
+// Questions to the caller
+{
+const W = [['Paljonko on jäljellä?', 'left'], ['Paljonko mulla on vielä', 'left'], ['Mitä jäljellä?', 'left'], ['Mitä mun pitää heittää?', 'aim'], ['Mihin kannattaa heittää', 'aim'], ['Mitä heitän?', 'aim'], ['Kenen vuoro?', 'who'], ['Kenen vuoro on nyt', 'who'], ['Kuka heittää?', 'who'],
+    ['Mikä on tilanne?', 'score'], ['Mikä tilanne', 'score'], ['Tilanne.', 'score'], ['Uusi peli', 'again'], ['Otetaan revanssi!', 'again'], ['Uusintaottelu.', 'again'], ['How much is left?', 'left'], ['What do I need?', 'aim'], ["What's the score?", 'score'], ['Rematch', 'again'],
+    ['tripla kakskyt', null], ['kuuskyt', null], ['toka oli ohi', null], ['uusi peli alkaa kohta kun kaikki on tulleet takaisin', null], ['mitä sä teet huomenna', null], ['uudestaan toi heitto', null], ['toinen oli viis', null], ['seuraava', null], ['peru', null]];
+const bad = W.filter(([t, w]) => (I.wish(t) || null) !== w);
+bad.forEach(([t, w]) => console.log('BAD wish', t, '| want', w, '| got', I.wish(t)));
+console.log('Questions', W.length - bad.length, '/', W.length);
+if(bad.length) process.exitCode = 1;
+}

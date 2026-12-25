@@ -544,9 +544,140 @@ const SpeechIntent = (() => {
         return Array.isArray(action.darts) ? action.darts.map(one) : Object.fromEntries(Object.entries(action.darts).map(([n, d]) => [n, one(d)]));
     }
 
+    // --- PUTTING A DART RIGHT ---
+    const BOARD = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
+
+    // A dart, or only its number or its ring: "tupla viis", "ykkönen", "sinkku".
+    function piece(text, ctx) {
+        const out = {}, { list, unknown } = tokens(text, { ...ctx, target: 0 });
+        let places = 0;
+        for(const t of list) {
+            const val = t.k === 'num' && t.n >= 1 && t.n <= 20 ? t.n : t.k === 'num' && t.n === 25 ? 25 : t.k === 'bull' ? 50 : t.k === 'outer' ? 25 : t.k === 'miss' || t.k === 'zero' ? 0 : null;
+            if(val !== null) { if(out.val !== undefined) return null; out.val = val; out.plain = t.k === 'num'; }
+            else if(t.k === 'num') return null;
+            else if(['triple', 'double', 'single'].includes(t.k)) { if(out.mult) return null; out.mult = t.k === 'triple' ? 3 : t.k === 'double' ? 2 : 1; }
+            else if(PLACES[t.k]) { places++; out.place = t.k === 'last' ? 3 : PLACES[t.k]; }
+        }
+        if(places > 1 || unknown > (ctx.auto ? 2 : 3) || (out.val === undefined && !out.mult && !out.place)) return null;
+        if(out.val === 50 && out.mult === 1) delete out.mult;
+        return out;
+    }
+
+    const asDart = (p, old) => {
+        const val = p.val !== undefined ? p.val : old.val, mult = p.mult || (p.val !== undefined ? 1 : old.mult);
+        return !val || val > 20 ? { val, mult: 1 } : { val, mult };
+    };
+
+    // "Ei ollu ykkönen vaan kakskyt", "tupla viis eikä tripla", "toka oli sinkku", and with ctx.fix also just "tupla viis":
+    // which dart is meant follows from what is in the round already. Gives null if it is about something else.
+    function amend(text, ctx) {
+        const darts = ctx.parts;
+        if(ctx.typed || !darts || !darts.length || darts.some(d => d.total !== undefined)) return null;
+        text = text.toLowerCase().replace(/[.,;:!?]+(?=\s|$)/g, ' ').replace(/(\S)?vaan(?=si[nmk]+|tupla|tripla)/g, '$1 vaan ').replace(/(hu?ti|ohi)vaan/g, '$1 vaan').replace(/ (van|vain) (?=\S+( \S+)?\s*$)/, ' vaan ')
+            .replace(/(^| )uti(?= )/g, '$1huti').replace(/(^| )si[nmk]+[kp]*u(?= |$)/g, '$1sinkku');
+        const t = ` ${text.replace(/\s+/g, ' ')} `, out = [];
+        const put = (i, d, cost) => { if(legal(d) && (d.val !== darts[i].val || d.mult !== darts[i].mult)) out.push({ action: { do: 'set', darts: { [i + 1]: d } }, cost }); };
+        const swap = t.match(/^(.*?) (?:ei|not|wasn't|isn't)(?: (?:se|toi|tää|tuo|ollu|ollut|oo|ole|it|a|the))* (\S.*?) (?:vaan|but) (.+)$/), minus = !swap && t.match(/^(.+?) (?:eikä|ei|not)(?: (?:mikään|a|the))? (\S.*)$/);
+        if(swap || minus) {
+            const right = piece(swap ? swap[3] : minus[1], ctx), wrong = piece(swap ? swap[2] : minus[2], ctx), head = swap && swap[1].trim() ? piece(swap[1], ctx) : null;
+            if(!right || !wrong || (right.val === undefined && !right.mult) || (wrong.val === undefined && !wrong.mult)) return null;
+            const place = right.place || wrong.place || (head && head.place);
+            darts.forEach((d, i) => {
+                if(place && place !== i + 1) return;
+                const was = (wrong.val === undefined || wrong.val === d.val) && (!wrong.mult || wrong.mult === d.mult), near = wrong.val !== undefined && wrong.val === d.val;
+                // "Tupla viis eikä tripla": the ring alone leaves the number to the other half.
+                const same = wrong.val !== undefined || right.val === undefined || right.val === d.val;
+                put(i, asDart(right, right.val === undefined && wrong.val !== undefined ? { ...d, val: wrong.val } : d), (was && same ? 0 : was || near ? 0.8 : 1.6) - (place ? 0.8 : 0));
+            });
+            return out.length ? out.map(o => ({ ...o, cost: Math.max(0, o.cost) })) : null;
+        }
+        const one = piece(text, ctx);
+        if(!one) return null;
+        if(one.place && one.val === undefined && one.mult) { if(darts[one.place - 1]) put(one.place - 1, asDart(one, darts[one.place - 1]), 0); return out.length ? out : null; }
+        if(!ctx.fix || one.place || /(^| )(yhteensä|total|pist\S*|points?) /.test(t)) return null;
+        const last = (i) => (darts.length - 1 - i) * 0.05; // the newest one is mostly meant
+        if(one.val === undefined) { darts.forEach((d, i) => { if(d.val && d.val <= 20) put(i, asDart(one, d), 0.2 + 3 * last(i)); }); return out.length ? out : null; }
+        const dart = asDart(one, {}), costs = darts.map(d => off(d, dart));
+        darts.forEach((d, i) => put(i, dart, costs[i] + last(i)));
+        const there = darts.findIndex(d => d.val === dart.val && d.mult === dart.mult);
+        if(there !== -1 && (ctx.auto || darts.length < 3)) out.push({ action: { do: 'set', darts: { [there + 1]: dart } }, cost: 0.1 }); // says what the camera saw
+        // One that the camera has not seen.
+        else if(darts.length < 3) out.push({ action: { do: 'set', darts: { [darts.length + 1]: dart } }, cost: / (ei|eiku|eikun|väärin|korjaa|korjaus|olikin|vaan|no|not|wrong|actually) /.test(t) ? 1.6 : Math.min(...costs) < 0.55 ? 0.9 : Math.min(...costs) <= 0.6 ? 0.5 : 0.1 });
+        if(ctx.sums && one.plain && !one.mult && darts.length === 3) out.push({ action: { do: 'total', total: dart.val }, cost: 0.5 });
+        return out.length ? out : null;
+    }
+
+    // How far from the truth the camera would have to be. parts[i].near has the fields around the tip with their distance in millimetres;
+    // without it another ring or the number next to it is the likeliest mistake.
+    function off(was, d) {
+        if(was.near) { const r = was.near[`${d.val}x${d.mult}`]; return Math.min(r === undefined ? 1.4 : r / 14, was.val === d.val ? 0.6 : 2); }
+        if(was.val === d.val || (was.val > 20 && d.val > 20)) return 0;
+        const k = Math.abs(BOARD.indexOf(was.val) - BOARD.indexOf(d.val)), next = BOARD.includes(was.val) && BOARD.includes(d.val) && (k === 1 || k === 19);
+        return next ? (was.mult === d.mult ? 0.7 : 0.9) : !was.val || !d.val ? 1 : 1.6;
+    }
+
+    // A sum said about darts that the camera has seen. One dart read a little wrong, or one not seen, may explain it: then only that is changed.
+    function explain(total, ctx) {
+        const { parts, thrown } = ctx, now = sum(parts), found = [];
+        if(total === now || total > 180) return null;
+        const all = [{ val: 0, mult: 1 }, { val: 25, mult: 1 }, { val: 50, mult: 1 }, ...BOARD.flatMap(val => [1, 2, 3].map(mult => ({ val, mult })))];
+        parts.forEach((d, i) => all.forEach(x => {
+            if(now - d.val * d.mult + x.val * x.mult === total) found.push({ slot: i + 1, dart: x, cost: off(d, x) });
+        }));
+        if(thrown < 3) all.forEach(x => { if(x.val * x.mult === total - now) found.push({ slot: thrown + 1, dart: x, cost: 0.4 + (x.mult - 1) * 0.1 }); });
+        found.sort((a, b) => a.cost - b.cost);
+        return found.length && found[0].cost < 0.9 ? found[0] : null;
+    }
+
+    const bag = (darts) => darts.map(d => `${d.val}x${d.mult}`).sort().join();
+
+    // The other way round: what the camera has seen tells which of the readings is the likely one.
+    function seen(x, ctx) {
+        if(ctx.fix && x.parts && x.parts.length === 3 && ctx.thrown < 3 && !x.action.next) { x.action = { do: 'darts', darts: x.parts }; delete x.parts; } // next to a camera whole darts are wanted
+        const a = x.action;
+        if(!ctx.fix || !ctx.parts || !ctx.parts.length || a.next) return 1;
+        if(a.do === 'darts' && a.darts.length === ctx.parts.length) return bag(a.darts) === bag(ctx.parts) ? 2 : a.darts.length === 3 ? Math.exp(-0.5 * a.darts.reduce((n, d, i) => n + (d.val === ctx.parts[i].val && d.mult === ctx.parts[i].mult ? 0 : off(ctx.parts[i], d)), 0)) : 1;
+        if(a.do !== 'total' || a.total === BUST) return 1;
+        if(a.total === sum(ctx.parts)) return 2;
+        const why = explain(a.total, ctx);
+        if(!why) return 0.5;
+        x.action = { do: 'set', darts: { [why.slot]: why.dart } };
+        delete x.parts;
+        return Math.exp(-0.5 * why.cost);
+    }
+
+    // The answer to a question: true, false, or null for something else.
+    function answer(text) {
+        const t = text.toLowerCase().replace(/[^\p{L}' ]/gu, ' ').replace(/\s+/g, ' ').trim();
+        if(/^(no )?(joo+|juu+|jo|jep|jees|kyllä+|on|oli|oikein|just|totta|yes|yeah|yep|correct|right)( (joo+|juu+|on|oli|se|kyllä|oikein|it|was|is|joo))*$/.test(t)) return true;
+        if(/^(ei+|eiku|eipä|en|ei (oo|ole|ollu|ollut|se)( .{0,6})?|väärin|no|nope|wrong)( (ei+|ollu|ollut|it|wasn't))*$/.test(t)) return false;
+        return null;
+    }
+
+    // A question or a wish that is not about the darts: left, aim, who, score, again; null for anything else.
+    function wish(text) {
+        const t = text.toLowerCase().replace(/[^\p{L}\d' ]/gu, ' ').replace(/\s+/g, ' ').trim();
+        if(t.split(' ').length > 7) return null;
+        if(/^(paljo[nk]*o?|montako|kuinka paljon)( \S+){0,3} (jäl\S*|jäi|vielä|viel|on|puuttuu)$|^(mitä|paljon) (on |mulla on |jäi )?jäljellä$|^how (much|many)( \S+){0,4} (left|remaining|need)$|^what('s| is) left$/.test(t)) return 'left';
+        if(/^(mitä|mitäs|mihin|minne|mikä)( \S+){0,3} (heit\S*|tähdä\S*|tähtä\S*|lopet\S*|kannattaa)( \S+)?$|^mikä (on )?(lopetus|kohde)$|^what( \S+){0,4} (throw|aim|aim at|need|hit)$|^checkout$/.test(t)) return 'aim';
+        if(/^(kuka|kenen|kenenkä)( \S+)? (vuoro|heittää|heittä|seuraava|nyt)( nyt| on)*$|^whose turn( is it)?$|^who( is|'s) (next|throwing|up)$/.test(t)) return 'who';
+        if(/^(mikä |mikäs |mitkä |miten |mites )?(on |meidän )?(tilanne|pisteet|pistetilanne|pelitilanne)( nyt| on)?$|^what('s| is) the score$|^score$/.test(t)) return 'score';
+        if(/^(no |otetaan |pelataan |heitetään |aloita )*(uusinta\S*|revans\S*|uusi peli|uudestaan|uudelleen|toinen peli|rematch|new game|play again|again)$/.test(t)) return 'again';
+        return null;
+    }
+
+    // Mostly other words than scores: people talking among themselves.
+    function chatter(text, ctx) {
+        const { list, unknown } = tokens(text, ctx);
+        return !list.length || unknown > list.length + 1;
+    }
+
     // ctx: sums = the round can be one number, x01, double = ends on a double, score = points left before the round, thrown = darts in so far (0 for a typed total),
     // target = the number everybody throws at, clock = a hit moves it on (21 = the bull), live = the target after the darts that are in
+    // fix = the camera puts the darts in, so what is said is mostly about them; auto = nobody asked to be heard, the microphone is always open
     function read(text, ctx) {
+        const right = amend(text, ctx);
+        if(right) return Object.assign(right, { glued: 0 });
         let { list, unknown, doubt, strange: odd, only } = tokens(text, ctx);
         const has = (k) => list.some(t => t.k === k), out = [];
         out.glued = list.filter((t, i) => t.k === 'num' && (t.n > 180 || (t.digits && t.n > 25 && i && ['triple', 'double'].includes(list[i - 1].k)))).length; // certainly several numbers, so cutting them is not far-fetched
@@ -731,7 +862,7 @@ const SpeechIntent = (() => {
                 list.splice(j, 1);
             }
         }
-        list.forEach(x => { x.p *= fits(x.action, ctx); });
+        list.forEach(x => { x.p *= fits(x.action, ctx) * seen(x, ctx); });
         list.sort((a, b) => b.p - a.p);
         const weighed = list.reduce((a, x) => a + x.p, 0);
         return list.map(x => ({ action: x.action, parts: x.parts, p: x.p / weighed, heard: all / (all + nothing) })).filter(x => x.p > 0.02);
@@ -771,6 +902,6 @@ const SpeechIntent = (() => {
         return list[0].k === 'first' && told < 3 && !list.some(t => t.k === 'third' || t.k === 'last');
     }
 
-    return { BUST, understand, agree, other, read, whole, open };
+    return { BUST, answer, wish, chatter, understand, agree, other, read, whole, open };
 })();
 if(typeof module !== 'undefined') module.exports = SpeechIntent;

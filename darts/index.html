@@ -86,6 +86,8 @@
         }
         button.icon-btn:hover { background: #303035; color: #fff; }
         button.icon-btn svg { width: 18px; height: 18px; fill: currentColor; }
+        #btn-sound .cross, #btn-sound.off .waves { display: none; }
+        #btn-sound.off .cross { display: inline; }
 
         button.btn-new {
             background: var(--surface-2); color: #fff; border: 1px solid var(--border-color);
@@ -607,15 +609,24 @@
         .turn-slot { background: #19191b; color: #55555c; border: 1px solid var(--border-color); cursor: default; }
         .turn-slot.filled { background: var(--surface-2); color: #fff; cursor: pointer; }
         .turn-slot.active { border-color: var(--accent); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+        .turn-slot, #turn-total { position: relative; }
+        .turn-slot.maybe, #turn-total.maybe { border-color: #ffb300; cursor: pointer; }
+        #turn-total.maybe { border: 1px solid #ffb300; border-radius: 9px; padding: 3px 24px 3px 9px; }
+        .maybe i { position: absolute; top: 2px; right: 5px; font-size: 0.72rem; line-height: 1; font-style: normal; font-weight: 800; color: #ffb300; }
         .turn-total { flex: 1.25; gap: 7px; color: #fff; white-space: nowrap; }
-        .turn-total span { font-size: 0.72rem; font-weight: 700; color: var(--text-muted); }
+        #turn-label { display: none; }
+        /* The darts, or the round as one number; both only where one could be swapped for the other. */
+        body:not(.score-view) #turn-bar:not(.sum):not(.both) .turn-total, #turn-bar.sum .turn-slot { display: none; }
+        #turn-bar.sum .turn-total { background: var(--surface-2); }
 
-        .turn-tool { flex: 0 0 40px; height: 40px; padding: 0; display: flex; align-items: center; justify-content: center; border-radius: 9px; background: #1d3a52; }
-        .turn-tool svg { width: 21px; height: 21px; fill: #9fd8ff; }
-        #btn-cam { background: #3f2a56; }
-        #btn-cam svg { fill: #dcb8ff; }
+        header .view-toggle-btn { display: flex; align-items: center; justify-content: center; min-width: 34px; height: 30px; }
+        header .view-toggle-btn svg { width: 17px; height: 17px; fill: currentColor; }
+        header .view-toggle-btn b { font-size: 0.72rem; }
+        #voice-bar > .voice-pick:not(.voice-lang):not(.voice-get), #stand-bar > .voice-pick { flex: 1; font-weight: 700; font-size: 1rem; }
         .turn-tool.live { background: var(--danger); animation: blink 1.2s infinite; box-shadow: 0 0 0 calc(var(--level, 0) * 9px) rgba(255, 90, 90, 0.45); }
         .turn-tool.live svg { fill: #fff; }
+        #btn-cam.live, #btn-mic.ear { background: var(--accent); color: #000; animation: none; }
+        #btn-cam.live svg { fill: #000; }
         #voice-bar { flex: 1 0 100%; display: none; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 0.88rem; }
         .voice-text { flex: 1 1 130px; min-width: 0; color: #ddd; }
         .voice-pick { background: var(--surface-2); color: #ddd; padding: 8px 10px; }
@@ -629,11 +640,11 @@
         #camera-modal .modal-content { max-width: 720px; height: 100%; max-height: 96dvh; display: flex; flex-direction: column; gap: 8px; padding: 12px; }
         .camera-modes { display: flex; gap: 6px; }
         .camera-modes button { flex: 1; padding: 8px; }
+        .camera-modes #camera-lang { flex: 0 0 52px; }
         .camera-modes button.active { background: var(--accent); color: #000; }
-        #stand-bar { flex: 1 0 100%; display: none; align-items: center; gap: 8px; font-size: 0.88rem; }
-        #stand-view { width: 84px; height: 84px; border-radius: 9px; background: #000; flex: 0 0 auto; }
-        #stand-text { flex: 1; min-width: 0; color: #ddd; }
-        #stand-bar button { padding: 8px 10px; background: var(--surface-2); color: #ddd; }
+        .turn-tool.ear { box-shadow: 0 0 0 calc(var(--level, 0) * 9px) rgba(0, 230, 118, 0.35); }
+        #stand-bar { flex: 1 0 100%; display: none; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 0.88rem; }
+        #stand-text { flex: 1 1 90px; min-width: 0; color: #ddd; }
         #camera-note { font-size: 0.86rem; line-height: 1.35; color: #ccc; min-height: 2.7em; }
         #camera-canvas { flex: 1 1 0; min-height: 0; width: 100%; touch-action: none; background: #000; border-radius: 9px; }
         #camera-darts { display: flex; gap: 6px; }
@@ -744,6 +755,7 @@
         .chip-del:hover { color: var(--danger); }
         .mode-desc { margin: 0 0 12px; font-size: 0.84rem; line-height: 1.45; color: var(--text-muted); }
         .mode-desc strong { color: #ccc; }
+        #btn-lang { margin-left: auto; margin-right: 8px; }
         #btn-start-game { width: 100%; padding: 14px; font-size: 1.02rem; }
         .setup-actions { margin-top: 4px; }
         #setup-modal:not(.guest) .guest-only, #setup-modal.guest .host-only { display: none; }
@@ -753,10 +765,18 @@
         .net-dot.offline { background: #ff9100; animation: blink 1.4s infinite; }
         @keyframes blink { 50% { opacity: 0.3; } }
         #room-pill { gap: 6px; padding: 0 9px; font-size: 0.8rem; letter-spacing: 0.5px; }
+        @media (max-width: 380px) {
+            header .view-toggle { padding: 1px; gap: 0; }
+            header .view-toggle .view-toggle-btn { min-width: 27px; padding-left: 2px; padding-right: 2px; }
+            header .header-controls .icon-btn { width: 28px; }
+            #room-pill:not(#x) { width: 18px; }
+            header .header-controls:not(#x) { gap: 3px; }
+            header .btn-new { padding-left: 7px; padding-right: 7px; }
+        }
         @media (max-width: 480px) { header h1 { display: none; } header .view-toggle-btn { padding-left: 8px; padding-right: 8px; } }
         @media (max-width: 420px) {
             header, header .header-controls { gap: 4px; padding-left: 4px; padding-right: 4px; }
-            header .view-toggle-btn { padding-left: 5px; padding-right: 5px; }
+            header .view-toggle-btn { min-width: 30px; padding-left: 5px; padding-right: 5px; }
             #room-pill-code { display: none; } /* the dot still opens the room */
             header .icon-btn { width: 32px; min-width: 0; padding-left: 0; padding-right: 0; }
         }
@@ -783,7 +803,7 @@
         @media (min-width: 900px) and (min-height: 620px) {
             #vt-board, body.no-score header .view-toggle { display: none; }
             body.score-view #section-grid, body:not(.score-view) #section-score { display: none; }
-            body.score-view #turn-bar .turn-slot { display: flex; }
+            body.score-view #turn-bar:not(.sum) .turn-slot { display: flex; }
             #section-score { justify-content: center; }
             #view-slider { overflow: hidden; }
             #view-slider .view-section { flex: 1 1 50%; width: 50%; }
@@ -813,7 +833,6 @@
             #turn-bar { grid-column: 1; grid-row: 3; padding: 6px 6px 0; gap: 4px; }
             #turn-bar .turn-slot { flex: 1 1 17%; height: 34px; }
             #turn-bar .turn-total { flex: 1 1 30%; height: 34px; }
-            .turn-tool { flex: 1 0 40%; height: 32px; }
             #footer-fixed { grid-column: 1; grid-row: 4; padding: 6px; gap: 6px; }
             .action-btn { padding: 10px; font-size: 0.92rem; }
             #view-slider { grid-column: 2; grid-row: 2 / 5; min-height: 0; }
@@ -832,6 +851,7 @@
     <div class="modal-content">
         <div class="setup-head">
             <h2 id="modal-title">New game</h2>
+            <button type="button" id="btn-lang" class="secondary" onclick="Caller.setLang(Caller.lang === 'fi' ? 'en' : 'fi')" title="Suomi / English">FI</button>
             <button type="button" id="btn-resume-setup" class="secondary" onclick="cancelSetupModal()" style="display:none;">Resume</button>
         </div>
 
@@ -989,13 +1009,14 @@
         <div class="camera-modes">
             <button type="button" id="camera-hand" class="secondary" onclick="Camera.setStand(false)">In hand</button>
             <button type="button" id="camera-stand" class="secondary" onclick="Camera.setStand(true)">On a stand</button>
+            <button type="button" id="camera-lang" class="secondary" onclick="Camera.toggleLang()" title="Suomi / English">FI</button>
         </div>
         <div id="camera-note"></div>
         <canvas id="camera-canvas"></canvas>
         <div id="camera-darts"></div>
         <div class="dialog-actions">
-            <button type="button" class="secondary" onclick="Camera.close()">Cancel</button>
-            <button type="button" class="secondary" onclick="Camera.pick()">Photos</button>
+            <button type="button" class="secondary" id="camera-cancel" onclick="Camera.close()">Cancel</button>
+            <button type="button" class="secondary" id="camera-photos" onclick="Camera.pick()">Photos</button>
             <button type="button" class="secondary" id="camera-again" onclick="Camera.open()">Again</button>
             <button type="button" id="camera-done" onclick="Camera.use()">Use</button>
         </div>
@@ -1009,14 +1030,19 @@
     <div class="header-left">
         <h1 id="app-title">Darts</h1>
         <div class="view-toggle" role="tablist" aria-label="Input mode">
-            <button type="button" class="view-toggle-btn active" id="vt-board" onclick="switchMainView(0)">Board</button>
-            <button type="button" class="view-toggle-btn" id="vt-grid" onclick="switchMainView(1)">Grid</button>
-            <button type="button" class="view-toggle-btn" id="vt-score" onclick="switchMainView(2)">Score</button>
+            <button type="button" class="view-toggle-btn active" id="vt-board" onclick="switchMainView(0)" title="Board" aria-label="Board"><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2.2a7.8 7.8 0 1 1 0 15.6 7.8 7.8 0 0 1 0-15.6zM12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0 2.2a2.8 2.8 0 1 1 0 5.6 2.8 2.8 0 0 1 0-5.6z"/><circle cx="12" cy="12" r="1.3"/></svg></button>
+            <button type="button" class="view-toggle-btn" id="vt-grid" onclick="switchMainView(1)" title="Grid" aria-label="Grid"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="5" height="5" rx="1"/><rect x="9.5" y="3" width="5" height="5" rx="1"/><rect x="16" y="3" width="5" height="5" rx="1"/><rect x="3" y="9.5" width="5" height="5" rx="1"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><rect x="16" y="9.5" width="5" height="5" rx="1"/><rect x="3" y="16" width="5" height="5" rx="1"/><rect x="9.5" y="16" width="5" height="5" rx="1"/><rect x="16" y="16" width="5" height="5" rx="1"/></svg></button>
+            <button type="button" class="view-toggle-btn" id="vt-score" onclick="switchMainView(2)" title="Score" aria-label="Score"><b>123</b></button>
         </div>
     </div>
     <div class="header-controls">
         <button type="button" id="room-pill" class="icon-btn" onclick="Online.toggleRoom()" style="display:none;" title="Room" aria-label="Room">
             <span class="net-dot"></span><span id="room-pill-code"></span>
+        </button>
+        <button type="button" class="icon-btn turn-tool" id="btn-mic" onclick="Voice.toggle()" title="Say the round" aria-label="Say the round"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg></button>
+        <button type="button" class="icon-btn turn-tool" id="btn-cam" onclick="Stand.state.on ? Stand.stop() : Camera.open()" title="Read the darts with the camera" aria-label="Read the darts with the camera"><svg viewBox="0 0 24 24"><path d="M9 3 7.2 5H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 15a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-2a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/></svg></button>
+        <button type="button" onclick="Caller.toggle()" class="icon-btn" id="btn-sound" aria-label="Caller's voice">
+            <svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3z"/><path class="waves" d="M14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02S15.48 8.71 14 7.97zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/><path class="cross" d="M20.5 8.5l-1.4-1.4-2.1 2.1-2.1-2.1-1.4 1.4 2.1 2.1-2.1 2.1 1.4 1.4 2.1-2.1 2.1 2.1 1.4-1.4-2.1-2.1z"/></svg>
         </button>
         <button type="button" onclick="toggleHistory()" class="icon-btn" title="History &amp; Stats" aria-label="History and Stats">
             <svg viewBox="0 0 24 24"><path d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/></svg>
@@ -1034,9 +1060,7 @@
     <button type="button" class="turn-slot" id="slot-0" onclick="selectSlot(0)" title="Tap to correct">1</button>
     <button type="button" class="turn-slot" id="slot-1" onclick="selectSlot(1)" title="Tap to correct">2</button>
     <button type="button" class="turn-slot" id="slot-2" onclick="selectSlot(2)" title="Tap to correct">3</button>
-    <div class="turn-total"><span id="turn-label">Turn</span><strong id="turn-total">0</strong></div>
-    <button type="button" class="turn-tool" id="btn-mic" onclick="Voice.toggle()" title="Say the round" aria-label="Say the round"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg></button>
-    <button type="button" class="turn-tool" id="btn-cam" onclick="Camera.open()" title="Read the darts with the camera" aria-label="Read the darts with the camera"><svg viewBox="0 0 24 24"><path d="M9 3 7.2 5H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 15a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-2a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/></svg></button>
+    <div class="turn-total" onclick="swap('sum')"><span id="turn-label">Turn</span><strong id="turn-total">0</strong></div>
     <div id="voice-bar"></div>
     <div id="stand-bar"></div>
 </div>
@@ -1072,13 +1096,15 @@
     <button onclick="manualNext()" class="action-btn btn-next" id="btn-next">Next</button>
 </div>
 
-<script src="online.js?v=4"></script>
-<script src="speech-intent.js?v=17"></script>
-<script src="voice.js?v=16"></script>
+<script src="online.js?v=5"></script>
+<script src="speech-intent.js?v=19"></script>
+<script src="finnish.js?v=3"></script>
+<script src="caller.js?v=2"></script>
+<script src="voice.js?v=18"></script>
 <script src="board-math.js?v=1"></script>
 <script src="vision.js?v=5"></script>
-<script src="stand.js?v=1"></script>
-<script src="camera.js?v=5"></script>
+<script src="stand.js?v=2"></script>
+<script src="camera.js?v=7"></script>
 <script>
     const txt = { bust: 'BUST', win: 'Wins!' };
 
@@ -1148,7 +1174,7 @@
         const d = new Date(iso);
         if(isNaN(d.getTime())) return '';
         const now = new Date();
-        const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const time = d.toLocaleTimeString(Caller.lang === 'fi' ? 'fi-FI' : [], { hour: '2-digit', minute: '2-digit' });
         const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
         const yesterday = new Date(now);
         yesterday.setDate(now.getDate() - 1);
@@ -1157,7 +1183,7 @@
         const opts = d.getFullYear() === now.getFullYear()
             ? { day: 'numeric', month: 'short' }
             : { day: 'numeric', month: 'short', year: '2-digit' };
-        return `${d.toLocaleDateString([], opts)}, ${time}`;
+        return `${d.toLocaleDateString(Caller.lang === 'fi' ? 'fi-FI' : [], opts)}, ${time}`;
     }
 
     function handleBackdropClose(event, modalId, closeFn) {
@@ -1654,6 +1680,7 @@
         setupThrowing();
         setupBoardFlick();
         Camera.setup();
+        Caller.setLang(Caller.lang, true);
         setupSwipeObserver();
         buildGridInterface();
         buildScorePad();
@@ -1789,7 +1816,62 @@
         btn.classList.add('nudge');
     }
 
+    // --- WHAT IT COULD BE INSTEAD ---
+    // The camera or the microphone was not sure: the slot (or the total) shows the next possibility in its corner, and a tap changes to it.
+    // Each group: slots = the darts it is about, list = what they could be, at = what they are now.
+    let maybes = [];
+    const sameDart = (a, b) => a.val === b.val && a.mult === b.mult && isThrown(a) === isThrown(b) && a.total === b.total;
+
+    // states: whole rounds, the one that is in the game first.
+    function offerInstead(states) {
+        const [now] = states, list = states.filter((s, i) => states.findIndex(o => o.every((d, k) => sameDart(d, s[k]))) === i);
+        if(list.length < 2) return;
+        const sum = list.some(s => s[0].total !== undefined), slots = [0, 1, 2].filter(k => sum || list.some(s => !sameDart(s[k], now[k])));
+        maybes = maybes.filter(m => !m.slots.some(k => slots.includes(k))).concat({ slots, sum, at: 0, list: list.map(s => slots.map(k => s[k])), step: `${currentGameId}:${gameRev}` });
+        updateGameState();
+        return slots;
+    }
+
+    function dropInstead(slots = [0, 1, 2]) {
+        const kept = maybes.filter(m => !m.slots.some(k => slots.includes(k)));
+        if(kept.length === maybes.length) return;
+        maybes = kept;
+        updateGameState();
+    }
+
+    // False if there is nothing to change to.
+    function swap(where) {
+        const m = maybes.find(m => where === 'sum' ? m.sum : !m.sum && m.slots.includes(where));
+        if(!m || !canThrow()) return false;
+        m.at = (m.at + 1) % m.list.length;
+        m.slots.forEach((k, i) => { dartState[k] = { ...m.list[m.at][i] }; });
+        selectedSlot = null;
+        Stand.said(m.slots);
+        afterDartsChanged();
+        return true;
+    }
+
+    // Those that no longer hold go away; then the corners are drawn.
+    function showInstead() {
+        maybes = maybes.filter(m => m.step === `${currentGameId}:${gameRev}` && m.slots.every((k, i) => sameDart(dartState[k], m.list[m.at][i])));
+        const name = (d) => !isThrown(d) ? '–' : d.val ? dartLabel({ v: d.val, m: d.mult }) : '0';
+        const corner = (el, text) => {
+            el.classList.toggle('maybe', text !== null);
+            if(text === null) return;
+            const i = document.createElement('i');
+            i.textContent = text;
+            el.appendChild(i);
+        };
+        byId('turn-bar').classList.toggle('sum', hasTotal());
+        byId('turn-bar').classList.toggle('both', !hasTotal() && maybes.some(m => m.sum));
+        const next = (m) => m.list[(m.at + 1) % m.list.length], whole = maybes.find(m => m.sum);
+        [0, 1, 2].forEach(k => { const m = !hasTotal() && maybes.find(m => !m.sum && m.slots.includes(k)), d = m && next(m)[m.slots.indexOf(k)]; corner(byId(`slot-${k}`), m && !sameDart(d, dartState[k]) ? name(d) : null); });
+        const sum = whole && next(whole);
+        corner(byId('turn-total'), !sum ? null : sum[0].total === BUST_TOTAL ? 'Bust' : `${sum[0].total !== undefined ? sum[0].total : sum.some(isThrown) ? sum.reduce((a, d) => a + d.val * d.mult, 0) : '–'}`);
+    }
+
     function selectSlot(idx) {
+        if(swap(idx)) return;
         if(!canThrow() || hasTotal() || !isThrown(dartState[idx])) return;
         selectedSlot = selectedSlot === idx ? null : idx;
         updateGameState();
@@ -2085,9 +2167,11 @@
         byId('turn-total').textContent = total;
         byId('turn-label').textContent = gameMode === 'cricket' ? 'Marks' : 'Turn';
 
+        showInstead();
         updateGridHints(res);
         updateScorePad(res);
         Voice.turnChanged();
+        Caller.look();
         byId('btn-mic').disabled = byId('btn-cam').disabled = !canThrow();
         updateActionButtons(res);
         Online.updateTitle();
