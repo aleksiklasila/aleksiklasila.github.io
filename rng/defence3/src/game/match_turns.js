@@ -14,15 +14,15 @@ const LOCAL_MOST = 4;
 let LOCAL_TEAMS = [];
 let LOCAL_NAMES = {}; // (By team.)
 // { len: seconds to decide (0: until ended), act: seconds the world goes on, gap: seconds before the next one at the device
-// decides (0 where the page waits instead: alone, local_players.js), seats: the teams at that device, two or more ([]: nobody shares one) }.
+// decides (0 where the page waits instead: alone, local_players.js), seats: the teams at that device, two or more ([]: nobody shares one), idle: teams nobody plays, never waited for (alone, without an AI; a loaded scene) }.
 let TURNS = null;
 const TURN_LENGTH = 60, TURN_ACT = 15, TURN_GAP_SECONDS = 3;
 function localTeamsValid(raw) { return aiTeamsValid(raw).slice(0, LOCAL_MOST - 1); }
 const _turnInt = (v, a, b, or) => { v = Math.round(Number(v)); return v >= a && v <= b ? v : or; };
 function turnsValid(raw) {
     if (!raw || typeof raw !== 'object') return null;
-    const seats = aiTeamsValid(raw.seats).slice(0, LOCAL_MOST);
-    return { len: _turnInt(raw.len, 0, 3600, TURN_LENGTH), act: _turnInt(raw.act, 1, 3600, TURN_ACT), gap: Math.max(0, Math.min(60, Number(raw.gap) || 0)), seats: seats.length > 1 ? seats : [] };
+    const seats = aiTeamsValid(raw.seats).slice(0, LOCAL_MOST), idle = aiTeamsValid(raw.idle);
+    return { len: _turnInt(raw.len, 0, 3600, TURN_LENGTH), act: _turnInt(raw.act, 1, 3600, TURN_ACT), gap: Math.max(0, Math.min(60, Number(raw.gap) || 0)), seats: seats.length > 1 ? seats : [], ...(idle.length ? { idle } : {}) };
 }
 
 // Part of the match's state (snapshots, hashes, frames): { hold: whether the world stands still for decisions, r: the
@@ -32,7 +32,7 @@ function turnsValid(raw) {
 // out: teams no longer in the match }.
 let turnState = null;
 perMatch(() => { turnState = null; });
-const _turnOut = t => turnState.out.includes(t) || resignedTeams.has(t);
+const _turnOut = t => turnState.out.includes(t) || (TURNS.idle !== undefined && TURNS.idle.includes(t)) || resignedTeams.has(t);
 // Those elsewhere still deciding.
 const _turnOthers = () => activeTeamIds.filter(t => !AI_TEAMS.includes(t) && !TURNS.seats.includes(t) && !_turnOut(t) && !turnState.done.includes(t));
 // With the match's world (startGame): it begins with decisions, nobody is overrun before the first.
