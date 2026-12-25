@@ -409,6 +409,23 @@ const Voice = (() => {
         if(status && step !== now()) close();
     }
 
+    // Without a graphics chip to run it, the network needs several processor cores, and the page has to be loaded once more for them (isolate.js).
+    // That happens at once when the page is opened, and only then: after the first touch it waits for the next visit.
+    async function severalCores() {
+        if(!canRun || window.crossOriginIsolated || !navigator.serviceWorker || !(navigator.hardwareConcurrency > 1) || Number(saved('darts_pro_voice_tries')) >= 2) return;
+        let touched = false;
+        ['pointerdown', 'keydown'].forEach(e => window.addEventListener(e, () => { touched = true; }, { once: true, capture: true }));
+        try {
+            if(navigator.gpu && await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })) return;
+            await navigator.serviceWorker.register('isolate.js');
+            await navigator.serviceWorker.ready;
+            if(touched || sessionStorage.getItem('darts_pro_reloaded')) return;
+            sessionStorage.setItem('darts_pro_reloaded', '1'); // never twice, should it not help
+            location.reload();
+        } catch(e) {}
+    }
+    severalCores();
+
     // Once downloaded, the network is made ready before it is asked for.
     if(canRun && Net.state === 'saved') window.addEventListener('load', () => setTimeout(Net.start, 1500));
 
