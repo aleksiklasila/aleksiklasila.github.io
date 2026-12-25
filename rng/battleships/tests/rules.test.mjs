@@ -72,19 +72,38 @@ const zone = z => ({ zone: z })
   const S = room(3); R.start(S, rng); at(S, 0, 1, 8); S.phase = 'aim'
   const ship = [{ at: 0, len: 2, down: false }]
   S.players.forEach(p => { p.ships = ship })
-  R.fire(S, { 0: { zone: 1, cell: 0 }, 2: { zone: 1, cell: 0 }, 1: { zone: 0, cell: 5 } })
+  R.fire(S, { 0: { zone: 1, cells: [0] }, 2: { zone: 1, cells: [0] }, 1: { zone: 0, cells: [5] } })
   assert.deepEqual(S.players.map(p => p.score), [1, 0, 1], 'both hit the same cell at once')
   assert.deepEqual(S.players[0].misses, [5])
   assert.equal(R.news(S), true); assert.deepEqual(S.news, { dead: [], cowards: ['2'] })
   assert.equal(S.players[2].score, 0)
-  R.fire(S, { 0: { zone: 1, cell: 0 } }); assert.equal(S.players[0].score, 1, 'a known hit gives nothing')
-  R.fire(S, { 0: { zone: 1, cell: 1 }, 1: { zone: 0, cell: 0 } })
+  R.fire(S, { 0: { zone: 1, cells: [0] } }); assert.equal(S.players[0].score, 1, 'a known hit gives nothing')
+  R.fire(S, { 0: { zone: 1, cells: [1] }, 1: { zone: 0, cells: [0] } })
   assert.equal(S.players[1].alive, true, 'shown at the next round')
   R.news(S)
   assert.deepEqual(S.news.dead, [{ id: '1', by: ['0'] }])
   assert.equal(S.players[0].score, 5); assert.equal(S.players[1].score, 1, 'the dying still hit')
   assert.deepEqual(S.news.cowards, ['2'], 'the killer had a neighbour')
 }
+{ // a line of shots: up to the longest ship, until the first miss
+  const S = room(2, { m: 10 }); R.start(S, rng); at(S, 0, 1); S.phase = 'aim'
+  const m = { game: 1, round: 1, phase: 'aim', zone: 1 }, ok = (...cells) => R.valid(S, '0', { ...m, cells })
+  assert.ok(ok(5) && ok(5, 6, 7, 8, 9) && ok(5, 4) && ok(5, 15, 25) && ok(95, 85))
+  for (const bad of [[], [9, 10], [5, 7], [5, 6, 5], [5, 6, 16], [0, 11], [0, 1, 2, 3, 4, 5], [95, 105], [0, -1], ['0'], [5, 5]]) assert.equal(ok(...bad), false, String(bad))
+  assert.equal(R.valid(S, '0', { ...m, cells: 'x' }), false)
+  const p = S.players[1]
+  p.ships = [{ at: 10, len: 3, down: false }, { at: 50, len: 2, down: false }]
+  R.fire(S, { 0: { zone: 1, cells: [10, 11, 12, 13, 14] } })
+  assert.deepEqual(S.shots.map(s => s.hit), [true, true, true, false], 'the fifth is not shot')
+  assert.deepEqual([p.hits, p.misses, S.players[0].score], [[10, 11, 12], [13], 3])
+  R.fire(S, { 0: { zone: 1, cells: [12, 11] } }); assert.equal(S.players[0].score, 3, 'nothing for old hits')
+  R.fire(S, { 0: { zone: 1, cells: [49, 50, 51] } }); assert.equal(S.shots.length, 1); assert.equal(S.players[0].score, 3)
+  R.fire(S, { 0: { zone: 1, cells: [50, 51] } }); R.news(S)
+  assert.deepEqual(S.news.dead, [{ id: '1', by: ['0'] }])
+}
+// The way with the most room for a ship.
+const aim = (o, cell, cfg) => [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, y]) => R.line(cell, x, y, R.reach(cfg), cfg.m))
+  .map(l => { const i = l.findIndex(c => o?.misses.includes(c)); return i > 0 ? l.slice(0, i) : l }).sort((a, b) => b.length - a.length)[0]
 // Whole games of simple players: always end, never share a zone.
 for (const [k, n, m] of [[2, 3, 10], [4, 3, 10], [4, 3, 8], [4, 3, 6], [2, 3, 4], [3, 3, 4], [5, 3, 4], [8, 4, 4], [4, 3, 3], [4, 6, 5]]) {
   let rounds = 0, killed = 0
@@ -107,10 +126,10 @@ for (const [k, n, m] of [[2, 3, 10], [4, 3, 10], [4, 3, 8], [4, 3, 6], [2, 3, 4]
         const all = [...Array(m * m).keys()].filter(c => !o || !o.hits.includes(c) && !o.misses.includes(c))
         const next = all.filter(c => o?.hits.some(h => [1, m].includes(Math.abs(h - c))))
         const list = next.length ? next : all
-        picks[p.id] = { zone: o ? o.zone : (p.zone + 1) % (n * n), cell: list[Math.floor(rng() * list.length)] }
+        picks[p.id] = { zone: o ? o.zone : (p.zone + 1) % (n * n), cells: aim(o, list[Math.floor(rng() * list.length)], S.cfg) }
       }
       R.fire(S, picks)
-      assert.ok(R.fireTime(S) <= 5200)
+      assert.ok(R.fireTime(S) <= 6200)
       R.news(S)
       if (R.over(S)) break
     }

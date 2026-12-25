@@ -105,7 +105,15 @@ const until = async (what, fn, ms = 20000) => { const end = Date.now() + ms; whi
       await Promise.all(all.map(async p => {
         await tapZone(p); await sleep(250)
         if (p === a) await shot(a, '6-zoom')
-        await p.locator('#cells button:enabled').nth(5).tap()
+        // A line of three from the first cell; b only taps.
+        const r = await p.locator('#cells u').nth(5).boundingBox(), x = r.x + r.width / 2, y = r.y + r.height / 2
+        if (p === b) await p.touchscreen.tap(x, y)
+        else {
+          await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x + 5, y + r.height * 2.1, { steps: 5 })
+          if (p === a) await shot(a, '6b-line')
+          await p.mouse.up()
+        }
+        assert.equal(await p.locator('#fx .mark.aim').count(), p === b ? 1 : 3)
         await p.waitForSelector('#fx .dot', { state: 'attached', timeout: 8000 })
       }))
       await sleep(900); await shot(a, '7-fire'); await sleep(1100); await shot(a, '8-landed')

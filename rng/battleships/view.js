@@ -1,6 +1,6 @@
 // Draws the state the host sent. Fog is laid here: a phone shows its own zone,
 // the ones next to it, and what a hit gave away.
-import { FACES, FLIGHT, SHIPS, fits, fleet, near, player, shipCells, shotAt, turn, valid } from './rules.js'
+import { FACES, FLIGHT, SHIPS, fits, fleet, line, near, player, reach, shipCells, shotAt, turn, valid } from './rules.js'
 import { qr, qrPath } from './qr.js'
 
 const $ = id => document.getElementById(id)
@@ -82,6 +82,7 @@ export class View {
       this.mine = null
       this.draft = null
       this.held = false
+      this.undraw()
       $('yard').onpointermove = $('yard').onpointerup = $('yard').onpointercancel = null
       this.unzoom(true)
       $('fx').replaceChildren()
@@ -125,7 +126,7 @@ export class View {
       text(em, p.on ? face(p) : '📶')
       b.hidden = lobby
       let points = p.score
-      for (const i of this.pending) if (S.shots[i].by === p.id && S.shots[i].hit) points -= S.cfg.hit
+      for (const i of this.pending) if (S.shots[i].by === p.id && S.shots[i].hit && S.shots[i].fresh) points -= S.cfg.hit
       if (c.points !== undefined && c.game === S.game && points !== c.points) this.plus(c, points - c.points)
       c.points = points; c.game = S.game
       text(b, String(points))
@@ -195,9 +196,9 @@ export class View {
       }
     })
 
-    $('fx').querySelector('.mark.aim')?.remove()
-    if (S.phase === 'aim' && this.mine) {
-      const e = el('mark aim'), [x, y] = this.spot(this.mine.zone, this.mine.cell)
+    $('fx').querySelectorAll('.mark.aim').forEach(e => e.remove())
+    if (S.phase === 'aim') for (const cell of this.mine?.cells ?? []) {
+      const e = el('mark aim'), [x, y] = this.spot(this.mine.zone, cell)
       e.style.cssText = `--c:${color(me)};left:${x}px;top:${y}px`
       $('fx').append(e)
     }
@@ -241,7 +242,8 @@ export class View {
   }
   // What has been found out about a fleet, without the shots still in the air.
   known(p) {
-    const air = new Set([...this.pending].map(i => this.S.shots[i]).filter(s => s.zone === p.zone).map(s => s.cell))
+    const { shots } = this.S, air = new Set([...this.pending].map(i => shots[i]).filter(s => s.zone === p.zone && s.fresh).map(s => s.cell))
+    shots.forEach((s, i) => { if (s.zone === p.zone && !this.pending.has(i)) air.delete(s.cell) })
     return [p.hits.filter(c => !air.has(c)), p.misses.filter(c => !air.has(c))]
   }
   renderEnd() {
@@ -344,24 +346,51 @@ export class View {
     this.render()
   }
   zoom(zone) {
-    const S = this.S, { n, m } = S.cfg, box = $('cells')
+    const S = this.S, { m } = S.cfg, box = $('cells')
     const p = S.players.find(p => p.alive && p.zone === zone && this.lit(zone)), [hits, misses] = p ? this.known(p) : [[], []]
     box.replaceChildren(...Array.from({ length: m * m }, (_, c) => {
-      const b = document.createElement('button')
-      b.disabled = hits.includes(c) || misses.includes(c)
-      if (b.disabled) b.append(el(hits.includes(c) ? 'hit' : 'miss'))
-      if (this.mine?.zone === zone && this.mine.cell === c) b.className = 'on'
-      b.onclick = () => {
-        box.querySelector('.on')?.classList.remove('on')
-        b.className = 'on'
-        this.choose({ zone, cell: c })
-        this.timers.push(setTimeout(() => this.unzoom(), 220))
-      }
-      return b
+      const u = document.createElement('u')
+      if (hits.includes(c) || misses.includes(c)) { u.className = 'known'; u.append(el(hits.includes(c) ? 'hit' : 'miss')) }
+      return u
     }))
+    const mark = cells => [...box.children].forEach((u, c) => {
+      const i = cells.indexOf(c)
+      u.classList.toggle('on', i >= 0)
+      u.dataset.nth = i >= 0 ? i + 1 : ''
+    })
+    mark(this.mine?.zone === zone ? this.mine.cells : [])
+    // From the first cell the finger draws a line of shots.
+    box.onpointerdown = e => {
+      if (this.drawing) return
+      e.preventDefault()
+      const r = box.getBoundingClientRect(), size = r.width / m, spot = v => Math.max(0, Math.min(m - 1, Math.floor(v / size)))
+      const from = spot(e.clientY - r.top) * m + spot(e.clientX - r.left)
+      let cells = [from]
+      this.drawing = true
+      box.setPointerCapture(e.pointerId)
+      mark(cells)
+      box.onpointermove = v => {
+        if (v.pointerId !== e.pointerId) return
+        const x = spot(v.clientX - r.left) - from % m, y = spot(v.clientY - r.top) - Math.floor(from / m), wide = Math.abs(x) >= Math.abs(y)
+        cells = line(from, wide ? Math.sign(x) : 0, wide ? 0 : Math.sign(y), Math.min(reach(S.cfg), 1 + Math.max(Math.abs(x), Math.abs(y))), m)
+        mark(cells)
+      }
+      box.onpointerup = box.onpointercancel = v => {
+        if (v.pointerId !== e.pointerId) return
+        this.undraw()
+        // Nothing new to find there.
+        if (v.type === 'pointercancel' || cells.every(c => box.children[c].className.includes('known'))) return mark(this.mine?.zone === zone ? this.mine.cells : [])
+        this.choose({ zone, cells })
+        this.timers.push(setTimeout(() => this.unzoom(), 300))
+      }
+    }
     this.zoomed = zone
     show('zoom', true)
     $('zoom').animate([this.small(zone), { transform: 'none' }], { duration: 170, easing: 'ease-out' })
+  }
+  undraw() {
+    this.drawing = false
+    $('cells').onpointermove = $('cells').onpointerup = $('cells').onpointercancel = null
   }
   small(zone) {
     const { n } = this.S.cfg, w = $('sea').clientWidth / n
@@ -434,7 +463,7 @@ export class View {
     if (s.hit) {
       this.seen.set(s.on, { zone: s.zone, round: S.round })
       $('world').animate([{ transform: 'translate(5px,2px)' }, { transform: 'translate(-5px,-2px)' }, { transform: 'translate(3px,0)' }, { transform: 'none' }], 260)
-      this.say(s.zone, '💥')
+      if (!s.step) this.say(s.zone, '💥')
       if (s.on === this.me) navigator.vibrate?.(120)
     }
     this.render()

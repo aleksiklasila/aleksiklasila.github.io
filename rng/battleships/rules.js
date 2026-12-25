@@ -116,12 +116,25 @@ export function start(S, rng = Math.random) {
   return true
 }
 
+// As many shots as the longest ship is long, in a row from the first one.
+export const reach = cfg => lengths(cfg)[0]
+export function line(from, dx, dy, n, m) {
+  const x = from % m, y = Math.floor(from / m), cells = []
+  for (let i = 0; i < n; i++) {
+    const u = x + i * dx, v = y + i * dy
+    if (u < 0 || v < 0 || u >= m || v >= m) break
+    cells.push(v * m + u)
+  }
+  return cells
+}
+const isLine = (cells, cfg) => Array.isArray(cells) && cells.length > 0 && cells.length <= reach(cfg) && whole(cells[0], cfg.m ** 2) &&
+  [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => String(line(cells[0], dx, dy, cells.length, cfg.m)) === String(cells))
 const whole = (v, end) => Number.isInteger(v) && v >= 0 && v < end
 export function valid(S, id, m) {
   const p = player(S, id)
   if (!p?.alive || !m || m.round !== S.round || m.game !== S.game || m.phase !== S.phase || !whole(m.zone, S.cfg.n ** 2)) return false
   if (S.phase === 'move') return !alive(S).some(o => o !== p && o.zone === m.zone && near(o.zone, p.zone, S.cfg.n))
-  return S.phase === 'aim' && m.zone !== p.zone && whole(m.cell, S.cfg.m ** 2)
+  return S.phase === 'aim' && m.zone !== p.zone && isLine(m.cells, S.cfg)
 }
 
 // Two for one place, or a place that was taken in the fog: both, or the
@@ -139,18 +152,25 @@ export function move(S, picks, rng = Math.random) {
   for (const p of lost) { p.zone = pick(free, rng); free.splice(free.indexOf(p.zone), 1) }
 }
 
-// All shots land at the same moment, so the dying still hit.
+// A line of shots goes on until the first miss. What others hit in the same
+// round changes nothing for it, so the dying still hit.
 export function fire(S, picks) {
-  const list = alive(S), before = new Map(list.map(p => [p, [...p.hits]]))
+  const list = alive(S), marks = o => new Set([...o.hits, ...o.misses]), before = new Map(list.map(p => [p, marks(p)]))
   S.shots = []
+  let line = 0
   for (const p of list) {
     const a = picks[p.id]
     if (!a) continue
     const o = list.find(o => o !== p && o.zone === a.zone)
-    const hit = !!o && isShip(o, a.cell, S.cfg.m) && !before.get(o).includes(a.cell)
-    S.shots.push({ by: p.id, zone: a.zone, cell: a.cell, hit, on: hit ? o.id : null })
-    if (hit) { p.score += S.cfg.hit; if (!o.hits.includes(a.cell)) o.hits.push(a.cell) }
-    else if (o && !o.hits.includes(a.cell) && !o.misses.includes(a.cell)) o.misses.push(a.cell)
+    for (const [step, cell] of a.cells.entries()) {
+      // A cell hit in an earlier round gives no points, but the line passes.
+      const hit = !!o && isShip(o, cell, S.cfg.m), fresh = !!o && !before.get(o).has(cell)
+      S.shots.push({ by: p.id, line, step, zone: a.zone, cell, hit, fresh, on: hit ? o.id : null })
+      if (fresh && !marks(o).has(cell)) (hit ? o.hits : o.misses).push(cell)
+      if (!hit) break
+      if (fresh) p.score += S.cfg.hit
+    }
+    line++
   }
 }
 
@@ -159,7 +179,7 @@ export const over = S => alive(S).length < 2 || S.cfg.rounds > 0 && S.round > S.
 export function news(S) {
   const list = alive(S), hides = list.filter(p => !list.some(o => near(o.zone, p.zone, S.cfg.n)))
   const dead = list.filter(p => p.ships.every(s => shipCells(s, S.cfg.m).every(c => p.hits.includes(c)))).map(p => {
-    const by = [...new Set(S.shots.filter(s => s.on === p.id).map(s => s.by))]
+    const by = [...new Set(S.shots.filter(s => s.on === p.id && s.fresh).map(s => s.by))]
     return { id: p.id, by }
   })
   for (const d of dead) {
@@ -175,5 +195,5 @@ export function news(S) {
 
 // How the shots play out on every screen, in ms.
 export const FLIGHT = 750
-export const shotAt = (S, i) => 250 + i * Math.min(500, 2400 / S.shots.length)
-export const fireTime = S => S.shots.length ? shotAt(S, S.shots.length - 1) + FLIGHT + 1700 : 500
+export const shotAt = (S, i) => 250 + S.shots[i].line * Math.min(450, 1800 / (S.shots.at(-1).line + 1)) + S.shots[i].step * 450
+export const fireTime = S => S.shots.length ? Math.max(...S.shots.map((_, i) => shotAt(S, i))) + FLIGHT + 1500 : 500

@@ -88,7 +88,7 @@ function handle(id, m) {
     if (R.place(S, id, m)) was === p.ready ? save() : share()
   }
   if (m.t === 'pick' && p && R.valid(S, id, m)) {
-    picks[id] = { zone: m.zone, cell: m.cell }
+    picks[id] = { zone: m.zone, cells: m.cells }
     const was = p.ready
     p.ready = true
     if (!was) share()
