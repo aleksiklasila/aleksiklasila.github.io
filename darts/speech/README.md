@@ -11,13 +11,21 @@ It runs on the graphics chip, or on the processor where there is no WebGPU. `voc
 
 ## Right on the first try
 
-| Speech | Finnish | English |
-|---|---|---|
-| Artificial voices | 169 of 190 | 176 of 184 |
-| The same with echo and loud talk around | 151 of 190 | 164 of 184 |
+Rounds made up after the word lists were ready, in Finnish, with twelve artificial voices:
 
-Each round is heard twice, alone and after the round before it, because a single short word ("viis") says too little about the language.
+| Speech | Entered right | Right one offered to choose from | Entered wrong |
+|---|---|---|---|
+| Clear | 205 of 228 | 12 | 8 |
+| With echo and loud talk around | 186 of 228 | 18 | 13 |
 
-The word lists of `speech-intent.js` were tuned with these, so expect somewhat less from new voices.
+What was missed then has been worked on since. English does better: 305 of 320 in the last test, which was also used for tuning.
+
+A sound is heard up to three times: alone, after a short Finnish clip (`finnish.pcm`, only when the app is in Finnish) and after the round before it. A single short word ("viis") says too little about the language, and what comes before it settles that. If the first two agree, the third is skipped.
+
+`finnish.pcm` is an artificial voice, made with [Supertonic](https://huggingface.co/Supertone/supertonic-3): "Tripla kakskyt, viisi ja ykkönen. Kuuskytkolme."
+
+A round goes in by itself only when it is clear enough. Otherwise the app shows what it may have been.
+
+`node darts/speech/test.js` checks the words without the network: tens of thousands of rounds, everyday sentences, every spoken Finnish number and its case endings.
 
 `ort*` files are [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) 1.31.1, MIT licence, Copyright (c) Microsoft Corporation.
