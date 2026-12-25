@@ -1,6 +1,8 @@
 :root {
-  --bg: #faf8ef; --board: #bbada0; --tile: #cdc1b4; --lit: #eee4da; --ink: #776e65;
-  --hot: #f65e3b; --go: #edc22e; --water: #7fb2cf;
+  color-scheme: dark;
+  --bg: #17191e; --board: #30353e; --tile: #3b414c; --lit: #59616f; --fog: #22262d; --ink: #dfe2e7;
+  --card: #2b3039f5; --veil: #17191ee0; --edge: #ffffff50;
+  --hot: #f65e3b; --go: #edc22e; --water: #3f7597;
 }
 * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent }
 [hidden] { display: none !important }
@@ -28,7 +30,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; align-item
 .chip i { position: absolute; right: -4px; top: -4px; font: 700 13px/20px system-ui; width: 20px; height: 20px; border-radius: 50%; background: #fff; color: #4f9d5d; text-align: center; animation: pop .2s }
 .chip.none { background: none; border: 3px dashed var(--tile); animation: pulse 1s infinite alternate }
 #chips:has(.chip:nth-child(6)) .chip em { font-size: 21px }
-.plus { position: absolute; left: 50%; top: 100%; z-index: 9; font-size: 24px; color: #4f9d5d; pointer-events: none; text-shadow: 0 0 4px #fff, 0 0 4px #fff }
+.plus { position: absolute; left: 50%; top: 100%; z-index: 9; font-size: 24px; color: #4f9d5d; pointer-events: none; text-shadow: 0 0 4px var(--bg), 0 0 4px var(--bg) }
 .plus.bad { color: var(--hot) }
 
 /* Lobby */
@@ -65,9 +67,9 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; align-item
 #fleets { pointer-events: none }
 .zone, .fleet { position: absolute; left: 0; top: 0; width: calc(100% / var(--n)); height: calc(100% / var(--n)); padding: 3px }
 .zone { display: block }
-.zone > u { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 7px; background: #a89c91; text-decoration: none; transition: background .4s; position: relative }
+.zone > u { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 7px; background: var(--fog); text-decoration: none; transition: background .4s; position: relative }
 .zone.lit > u { background: var(--lit) }
-.zone.can > u { box-shadow: inset 0 0 0 3px #ffffffa0 }
+.zone.can > u { box-shadow: inset 0 0 0 3px var(--edge) }
 .zone.can:active > u { background: var(--go) }
 .zone.mine > u { box-shadow: inset 0 0 0 5px var(--me) }
 .zone s { text-decoration: none; opacity: .5; filter: grayscale(.4); font-size: calc(var(--z) * .42); animation: pop .25s }
@@ -95,7 +97,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; align-item
 #cells button:active, #cells button.on { background: var(--go) }
 #cells button:disabled { background: var(--tile) }
 #cells button.on::after { content: ''; position: absolute; inset: 24%; border: 5px solid #fff; border-radius: 50% }
-#back { position: absolute; left: calc(50% - 28px); top: calc(100% + 12px); width: 56px; height: 56px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 22px }
+#back { position: absolute; left: calc(50% - 28px); top: calc(100% + 12px); width: 56px; height: 56px; border-radius: 50%; background: var(--ink); color: var(--bg); font-size: 22px }
 
 /* Effects */
 #fx > * { position: absolute; left: 0; top: 0; will-change: transform, opacity }
@@ -105,7 +107,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; align-item
 .mark { width: 34px; height: 34px; margin: -17px; border-radius: 50%; border: 5px solid var(--c); box-shadow: 0 0 0 2px #fff, inset 0 0 0 2px #fff }
 .say { font-size: calc(var(--z) * .45); transform: translate(-50%, -50%) }
 #news { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; pointer-events: none }
-.kill { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; max-width: 96%; padding: 10px 14px; border-radius: 14px; background: #fffffff0; font-size: min(40px, 9.5vw); animation: drop .35s; box-shadow: 0 4px 0 #0002 }
+.kill { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; max-width: 96%; padding: 10px 14px; border-radius: 14px; background: var(--card); font-size: min(40px, 9.5vw); animation: drop .35s; box-shadow: 0 4px 0 #0002 }
 .kill span { padding: 8px; border-radius: 10px; background: var(--c) }
 .kill span:last-child { animation: sink 1.6s .4s forwards }
 
@@ -118,7 +120,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; align-item
 #again { display: flex; gap: 12px }
 #setup { width: 64px; height: 64px; border-radius: 12px; background: var(--lit); font-size: 28px }
 
-#net { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px; font-size: 64px; background: #faf8efe0 }
+#net { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px; font-size: 64px; background: var(--veil) }
 #net.busy span { animation: pulse .7s infinite alternate }
 #net button { width: 96px; height: 96px; border-radius: 50%; background: var(--go); font-size: 44px }
 
