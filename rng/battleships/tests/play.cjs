@@ -43,19 +43,51 @@ const until = async (what, fn, ms = 20000) => { const end = Date.now() + ms; whi
     for (const p of all) await until('all see the settings', async () => (await state(p)).cfg.t === 5)
     return { link, all }
   }
-  const begin = async all => { await all[0].locator('#start').tap(); for (const p of all) await phase(p, 'move') }
+  const begin = async all => { await all[0].locator('#start').tap(); for (const p of all) await phase(p, 'place'); for (const p of all) await p.locator('#ready').tap(); for (const p of all) await phase(p, 'move', 3000) }
   const linked = p => p.locator('#net').isHidden()
   const idOf = p => p.evaluate(() => JSON.parse(sessionStorage.getItem('ships-me')).id)
 
   const scenarios = {
     async play() {
-      const { all } = await gather('iPhone 13', 'Pixel 5'), [a, b] = all
+      const { all } = await gather('iPhone 13', 'Pixel 5'), [a, b, c] = all
       assert.equal(await b.locator('#start').isDisabled(), true)
       const face = await b.locator('.chip.me em').textContent()
       await b.locator('.chip.me').tap()
       await until('another face', async () => await b.locator('.chip.me em').textContent() !== face)
       await shot(a, '2-lobby'); await shot(b, '2-lobby-guest')
-      await begin(all)
+      // The standard board, or what the host sets.
+      assert.match(await b.locator('[data-key=m]').textContent(), /10×10/)
+      await a.locator('[data-key=m]').tap()
+      await until('smaller board', async () => /3×3/.test(await b.locator('[data-key=m]').textContent()))
+      for (let i = 0; i < 5; i++) await a.locator('[data-key=m]').tap()
+      // Every fleet is arranged by its player: b drags one ship and turns another.
+      await a.locator('#start').tap()
+      for (const p of all) await phase(p, 'place')
+      const idB = await idOf(b), fleetB = async p => (await state(p)).players.find(p => p.id === idB).ships
+      const before = JSON.stringify(await fleetB(a))
+      const layout = () => b.evaluate(() => [...document.querySelectorAll('.boat')].map(e => e.style.cssText).join())
+      const boat = b.locator('.boat').nth(4)
+      let drawn = await layout()
+      for (const [dx, dy] of [[80, 0], [-80, 0], [0, 80], [0, -80], [120, 120], [-120, -120], [40, 0], [-40, 0]]) {
+        const r = await boat.boundingBox(), x = r.x + 12, y = r.y + 12
+        await b.mouse.move(x, y); await b.mouse.down(); await b.mouse.move(x + dx, y + dy, { steps: 4 }); await b.mouse.up()
+        await sleep(150)
+        if (await layout() !== drawn) break
+      }
+      assert.notEqual(await layout(), drawn, 'dragged')
+      await until('the host has it', async () => JSON.stringify(await fleetB(a)) !== before)
+      const small = (await fleetB(a))[4]
+      await boat.tap()
+      await until('turned', async () => (await fleetB(a))[4].down !== small.down)
+      await b.locator('#mix').tap(); await shot(b, '2b-place')
+      await b.locator('#ready').tap()
+      await until('b ready', async () => (await state(a)).players.find(p => p.id === idB).ready)
+      await b.locator('#mix').tap()
+      await until('b thinks again', async () => !(await state(a)).players.find(p => p.id === idB).ready)
+      const mine = await b.evaluate(() => [...document.querySelectorAll('.boat')].map(e => Math.round(parseFloat(e.style.top) / 10) * 10 + Math.round(parseFloat(e.style.left) / 10)))
+      for (const p of all) await p.locator('#ready').tap()
+      for (const p of all) await phase(p, 'move', 3000)
+      assert.deepEqual((await fleetB(c)).map(s => s.at), mine, 'plays with that fleet')
       await sleep(300); await shot(a, '3-move')
       // Everybody chooses: no waiting for the clock.
       const t = Date.now()
@@ -64,6 +96,7 @@ const until = async (what, fn, ms = 20000) => { const end = Date.now() + ms; whi
       for (const p of all) await phase(p, 'aim')
       assert.ok(Date.now() - t < 3500, 'did not wait for all the seconds')
       await sleep(600); await shot(a, '5-aim')
+      for (const p of all) assert.equal(await p.locator('.fleet.open').count(), 1, 'only the own fleet lies open')
       for (const p of all) assert.equal(await p.locator('.mark, .zone.mine').count(), 0, 'nothing chosen yet')
       await Promise.all(all.map(async p => {
         await tapZone(p); await sleep(250)
@@ -79,7 +112,7 @@ const until = async (what, fn, ms = 20000) => { const end = Date.now() + ms; whi
       for (const p of all) await phase(p, 'end')
       await sleep(600); await shot(a, '10-end')
       await a.locator('#replay').tap()
-      for (const p of all) await phase(p, 'move')
+      for (const p of all) await phase(p, 'place')
       assert.equal((await state(b)).game, 2)
     },
     async leave() {

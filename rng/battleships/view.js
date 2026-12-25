@@ -1,6 +1,6 @@
 // Draws the state the host sent. Fog is laid here: a phone shows its own zone,
 // the ones next to it, and what a hit gave away.
-import { FACES, FLIGHT, near, player, shipCells, shotAt, valid } from './rules.js'
+import { FACES, FLIGHT, fits, fleet, near, player, shipCells, shotAt, turn, valid } from './rules.js'
 import { qr, qrPath } from './qr.js'
 
 const $ = id => document.getElementById(id)
@@ -16,8 +16,8 @@ const OPTION_ICONS = {
 }
 
 export class View {
-  constructor({ me, pick, option, face, start, lobby, stop, share }) {
-    Object.assign(this, { me, pick })
+  constructor({ me, pick, place, option, face, start, lobby, stop, share }) {
+    Object.assign(this, { me, pick, place })
     this.S = null
     this.deadline = this.total = 0
     this.chips = new Map(); this.fleets = new Map(); this.zones = []
@@ -36,6 +36,9 @@ export class View {
     $('start').onclick = $('replay').onclick = start
     $('setup').onclick = lobby
     $('qr').onclick = share
+    $('ready').onclick = () => this.arrange(this.draft.ships, !this.draft.done)
+    $('mix').onclick = () => this.arrange(fleet(this.S.cfg.m))
+    $('yard').onpointerdown = e => this.grab(e)
     $('back').onclick = () => this.unzoom()
     $('round').onclick = () => {
       if (!this.hosting) return
@@ -69,6 +72,9 @@ export class View {
       this.timers.forEach(clearTimeout); this.timers = []
       this.pending.clear()
       this.mine = null
+      this.draft = null
+      this.held = false
+      $('yard').onpointermove = $('yard').onpointerup = $('yard').onpointercancel = null
       this.unzoom(true)
       $('fx').replaceChildren()
       this.shown = !!old && old.game === S.game
@@ -115,7 +121,7 @@ export class View {
       if (c.points !== undefined && c.game === S.game && points !== c.points) this.plus(c, points - c.points)
       c.points = points; c.game = S.game
       text(b, String(points))
-      const done = p.ready && ['move', 'aim'].includes(S.phase), tick = c.querySelector('i')
+      const done = p.ready && ['place', 'move', 'aim'].includes(S.phase), tick = c.querySelector('i')
       if (done && !tick) c.append(Object.assign(document.createElement('i'), { textContent: '✓' }))
       if (!done) tick?.remove()
     }
@@ -153,11 +159,12 @@ export class View {
       this.fleets.forEach(f => f.remove()); this.fleets.clear()
     }
     this.size()
+    this.renderYard()
 
     for (const [id, f] of this.fleets) if (!player(S, id)) { f.remove(); this.fleets.delete(id) }
     const ghosts = new Map()
     for (const p of S.players) {
-      const dying = S.news?.dead.some(d => d.id === p.id) && S.phase === 'news'
+      const dying = S.phase === 'news' && S.news.dead.some(d => d.id === p.id)
       const visible = p.zone >= 0 && (dying || p.alive && this.lit(p.zone))
       if (visible) this.seen.set(p.id, { zone: p.zone, round: S.round })
       this.drawFleet(p, visible, dying)
@@ -185,8 +192,8 @@ export class View {
       e.style.cssText = `--c:${color(me)};left:${x}px;top:${y}px`
       $('fx').append(e)
     }
-    const waiting = !choosing || this.mine
-    text($('icon'), S.phase === 'move' ? '⛵' : S.phase === 'aim' ? '🎯' : S.phase === 'fire' ? '💥' : '🔁')
+    const waiting = S.phase === 'place' ? !me?.alive || this.draft.done : !choosing || this.mine
+    text($('icon'), S.phase === 'place' ? '⚓' : S.phase === 'move' ? '⛵' : S.phase === 'aim' ? '🎯' : S.phase === 'fire' ? '💥' : '🔁')
     $('icon').className = waiting ? '' : 'go'
     $('time').className = waiting ? 'done' : ''
     text($('round'), $('round').classList.contains('sure') ? '🏁' : S.cfg.rounds ? `${Math.min(S.round, S.cfg.rounds)}/${S.cfg.rounds}` : String(S.round))
@@ -247,12 +254,71 @@ export class View {
   }
   tick() {
     const S = this.S
-    if (!S || !['move', 'aim'].includes(S.phase)) { if (S) { $('time').firstElementChild.style.transform = 'scaleX(0)'; text($('time').lastElementChild, '') } return }
+    if (!S || !['place', 'move', 'aim'].includes(S.phase)) { if (S) { $('time').firstElementChild.style.transform = 'scaleX(0)'; text($('time').lastElementChild, '') } return }
     const left = Math.max(0, this.deadline - performance.now()), i = $('time').firstElementChild
     i.style.transition = 'transform .2s linear'
     i.style.transform = `scaleX(${Math.min(1, left / this.total)})`
     text($('time').lastElementChild, String(Math.ceil(left / 1000)))
-    $('time').classList.toggle('low', left < 3500 && !this.mine && !!this.self?.alive)
+    $('time').classList.toggle('low', left < 3500 && !this.mine && !this.draft?.done && !!this.self?.alive)
+  }
+
+  // --- Arranging the fleet
+  renderYard() {
+    const S = this.S, me = this.self, on = S.phase === 'place' && !!me?.alive, yard = $('yard'), m = S.cfg.m
+    show('place', on)
+    if (!on) return
+    this.draft ??= { game: S.game, ships: me.ships, done: me.ready }
+    if (yard.querySelectorAll('u').length !== m * m) yard.replaceChildren(...Array.from({ length: m * m }, () => document.createElement('u')))
+    yard.style.setProperty('--c', color(me))
+    yard.classList.toggle('done', this.draft.done); $('ready').classList.toggle('on', this.draft.done)
+    const boats = yard.querySelectorAll('.boat')
+    if (boats.length !== this.draft.ships.length) {
+      boats.forEach(b => b.remove())
+      this.draft.ships.forEach((_, i) => { const b = el('boat'); b.dataset.i = i; b.append(document.createElement('i')); yard.append(b) })
+    }
+    if (!this.held) this.draft.ships.forEach((s, i) => this.moor(i, s))
+  }
+  moor(i, s, cls = '') {
+    const m = this.S.cfg.m, b = $('yard').querySelectorAll('.boat')[i], at = v => v * 100 / m + '%'
+    b.className = 'boat ' + cls
+    Object.assign(b.style, { left: at(s.at % m), top: at(Math.floor(s.at / m)), width: at(s.down ? 1 : s.len), height: at(s.down ? s.len : 1) })
+  }
+  arrange(ships, done = false) {
+    this.draft = { game: this.S.game, ships, done }
+    this.place(this.draft)
+    this.render()
+  }
+  grab(e) {
+    const boat = e.target.closest('.boat')
+    if (!boat || this.held) return
+    e.preventDefault()
+    const yard = $('yard'), m = this.S.cfg.m, i = +boat.dataset.i, draft = this.draft
+    const s = draft.ships[i], others = draft.ships.filter(o => o !== s), box = yard.getBoundingClientRect(), size = box.width / m
+    const cell = Math.floor((e.clientY - box.top) / size) * m + Math.floor((e.clientX - box.left) / size)
+    let to = s, moved = false
+    this.held = true
+    this.moor(i, s, 'held')
+    yard.setPointerCapture(e.pointerId)
+    yard.onpointermove = v => {
+      if (v.pointerId !== e.pointerId) return
+      const dx = v.clientX - e.clientX, dy = v.clientY - e.clientY
+      if (Math.hypot(dx, dy) > 10) moved = true
+      if (!moved) return
+      const go = (from, d, len) => Math.max(0, Math.min(m - len, from + Math.round(d / size)))
+      to = { ...s, at: go(Math.floor(s.at / m), dy, s.down ? s.len : 1) * m + go(s.at % m, dx, s.down ? 1 : s.len) }
+      this.moor(i, to, fits(to, others, m) ? 'held' : 'held bad')
+    }
+    yard.onpointerup = yard.onpointercancel = v => {
+      if (v.pointerId !== e.pointerId) return
+      yard.onpointermove = yard.onpointerup = yard.onpointercancel = null
+      this.held = false
+      // The clock may have run out meanwhile.
+      if (this.S.phase !== 'place' || !this.draft || this.draft.game !== draft.game) return
+      if (v.type === 'pointercancel' || !fits(to, others, m)) to = s
+      else if (!moved) to = turn(s, others, m, cell)
+      if (to === s) return this.render()
+      this.arrange(draft.ships.map(o => o === s ? to : o))
+    }
   }
 
   // --- Choosing

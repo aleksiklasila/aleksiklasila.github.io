@@ -6,6 +6,7 @@ let seed = 7
 const rng = () => (seed = seed * 16807 % 2147483647) / 2147483647
 const room = (k, cfg = {}) => {
   const S = R.lobby('0')
+  S.cfg.m = 4
   for (let i = 0; i < k; i++) R.join(S, String(i), 0)
   Object.assign(S.cfg, cfg)
   return S
@@ -20,8 +21,23 @@ const zone = z => ({ zone: z })
   assert.equal(S.cfg.n, 4)
   assert.equal(R.start(room(1), rng), false)
 }
+{ // placing: the standard fleet, and only what fits
+  const S = room(2, { m: R.DEFAULTS.m }); R.start(S, rng)
+  assert.equal(S.phase, 'place')
+  assert.deepEqual(S.players[0].ships.map(s => s.len), [5, 4, 3, 3, 2])
+  const rows = [5, 4, 3, 3, 2].map((len, i) => ({ at: i * 10, len, down: false })), put = (ships, more) => R.place(S, '0', { game: 1, ships, ...more })
+  assert.equal(put(rows), true); assert.deepEqual(S.players[0].ships, rows); assert.equal(S.players[0].ready, false)
+  assert.equal(put(rows, { done: true }), true); assert.equal(S.players[0].ready, true)
+  const but = s => [...rows.slice(0, 4), { ...rows[4], ...s }]
+  for (const bad of [rows.slice(1), but({ at: 0 }), but({ at: 49 }), but({ at: 95, down: true }), but({ len: 1 }), but({ at: 1.5 }), but({ at: -1 }), [null], 'x']) assert.equal(put(bad), false)
+  assert.equal(put(rows, { game: 2 }), false)
+  assert.deepEqual(R.turn(rows[0], [], 10, 2), { at: 2, len: 5, down: true }, 'turns around the cell, kept inside')
+  assert.deepEqual(R.turn({ at: 42, len: 3, down: false }, [], 10, 43), { at: 33, len: 3, down: true })
+  assert.ok(R.fits(R.turn(rows[4], rows.slice(0, 4), 10), rows.slice(0, 4), 10))
+  S.phase = 'move'; assert.equal(put(rows), false, 'too late')
+}
 { // moves
-  const S = room(3); R.start(S, rng); at(S, 0, 1, 8)
+  const S = room(3); R.start(S, rng); S.phase = 'move'; at(S, 0, 1, 8)
   const m = { game: 1, round: 1, phase: 'move' }
   assert.equal(R.valid(S, '0', { ...m, zone: 1 }), false, 'a neighbour is there')
   assert.equal(R.valid(S, '0', { ...m, zone: 8 }), true, 'the fog does not tell')
@@ -50,7 +66,7 @@ const zone = z => ({ zone: z })
   assert.deepEqual(S.news.cowards, ['2'], 'the killer had a neighbour')
 }
 // Whole games of simple players: always end, never share a zone.
-for (const [k, n, m] of [[2, 3, 4], [3, 3, 4], [5, 3, 4], [8, 4, 4], [4, 3, 3], [4, 6, 5]]) {
+for (const [k, n, m] of [[2, 3, 10], [4, 3, 10], [4, 3, 8], [4, 3, 6], [2, 3, 4], [3, 3, 4], [5, 3, 4], [8, 4, 4], [4, 3, 3], [4, 6, 5]]) {
   let rounds = 0, killed = 0
   for (let g = 0; g < 200; g++) {
     const S = room(k, { n, m }); R.start(S, rng)

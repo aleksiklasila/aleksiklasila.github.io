@@ -6,11 +6,13 @@ export const FACES = [
 export const MAX_PLAYERS = FACES.length
 // What each setting can be; the first list entry follows the last.
 export const OPTIONS = {
-  n: [3, 4, 5, 6], m: [3, 4, 5], t: [5, 10, 15, 20, 30], rounds: [10, 20, 30, 0],
+  n: [3, 4, 5, 6], m: [3, 4, 5, 6, 8, 10], t: [5, 10, 15, 20, 30], rounds: [10, 20, 30, 0],
   hit: [1, 2, 3, 0], kill: [3, 4, 5, 0, 1, 2], coward: [1, 2, 3, 0]
 }
-export const DEFAULTS = { n: 3, m: 4, t: 10, rounds: 20, hit: 1, kill: 3, coward: 1 }
-const FLEETS = { 3: [2, 2], 4: [3, 2], 5: [3, 2, 2] }
+export const DEFAULTS = { n: 3, m: 10, t: 10, rounds: 20, hit: 1, kill: 3, coward: 1 }
+// Ten by ten is the board game.
+export const FLEETS = { 3: [2, 2], 4: [3, 2], 5: [3, 2, 2], 6: [3, 3, 2], 8: [4, 3, 3, 2], 10: [5, 4, 3, 3, 2] }
+export const placeTime = S => S.cfg.m > 5 ? 60000 : 30000
 
 const pick = (list, rng) => list[Math.floor(rng() * list.length)]
 export const near = (a, b, n) => a !== b &&
@@ -49,7 +51,33 @@ export function nextOption(S, key) {
   fit(S)
 }
 
-function fleet(m, rng) {
+// Inside the board and not on another ship.
+export function fits(s, others, m) {
+  const x = s.at % m, y = Math.floor(s.at / m)
+  if ((s.down ? y : x) + s.len > m) return false
+  const cells = shipCells(s, m)
+  return !others.some(o => shipCells(o, m).some(c => cells.includes(c)))
+}
+// Turned around the cell that was touched, or as near to it as there is room.
+export function turn(s, others, m, cell = s.at) {
+  const k = Math.max(0, shipCells(s, m).indexOf(cell)), down = !s.down
+  const x = cell % m - (down ? 0 : k), y = Math.floor(cell / m) - (down ? k : 0)
+  return Array.from({ length: m * m }, (_, at) => ({ at, len: s.len, down }))
+    .filter(t => fits(t, others, m))
+    .sort((a, b) => Math.hypot(a.at % m - x, Math.floor(a.at / m) - y) - Math.hypot(b.at % m - x, Math.floor(b.at / m) - y))[0] ?? s
+}
+// A player's own arrangement, before the first round.
+export function place(S, id, m) {
+  const p = player(S, id), want = FLEETS[S.cfg.m]
+  if (S.phase !== 'place' || !p?.alive || m.game !== S.game || !Array.isArray(m.ships) || m.ships.length !== want.length) return false
+  const ships = m.ships.map(s => ({ at: s?.at, len: s?.len, down: s?.down === true }))
+  if (!ships.every((s, i) => s.len === want[i] && whole(s.at, S.cfg.m ** 2) && fits(s, ships.slice(0, i), S.cfg.m))) return false
+  p.ships = ships
+  p.ready = m.done === true
+  return true
+}
+
+export function fleet(m, rng = Math.random) {
   for (;;) {
     const used = new Set(), ships = []
     for (const len of FLEETS[m]) {
@@ -72,7 +100,7 @@ export function start(S, rng = Math.random) {
     zones.splice(zones.indexOf(zone), 1)
     Object.assign(p, { alive: true, zone, ships: fleet(S.cfg.m, rng), hits: [], misses: [], score: 0, ready: false, bumped: false })
   }
-  S.game++; S.round = 1; S.phase = 'move'; S.shots = []; S.news = null
+  S.game++; S.round = 1; S.phase = 'place'; S.shots = []; S.news = null
   return true
 }
 

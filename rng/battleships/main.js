@@ -29,9 +29,10 @@ const quick = { news: 2400, fire: 1500 }
 const view = new View({
   me,
   pick: m => act({ t: 'pick', ...m }),
+  place: m => act({ t: 'place', ...m }),
   face: () => act({ t: 'face' }),
   option: key => { if (host()) { R.nextOption(S, key); share() } },
-  start: () => { if (host() && ['lobby', 'end'].includes(S.phase) && R.start(S)) enter('move') },
+  start: () => { if (host() && ['lobby', 'end'].includes(S.phase) && R.start(S)) enter('place') },
   lobby: () => { if (host() && S.phase === 'end') toLobby() },
   stop: () => { if (host()) enter('end') },
   share: async () => {
@@ -60,7 +61,7 @@ function enter(phase, ms) {
   S.phase = phase
   picks = {}
   for (const p of S.players) p.ready = false
-  total = ms ?? (['move', 'aim'].includes(phase) ? S.cfg.t * 1000 : 0)
+  total = ms ?? (phase === 'place' ? R.placeTime(S) : ['move', 'aim'].includes(phase) ? S.cfg.t * 1000 : 0)
   endsAt = now() + total
   share()
 }
@@ -69,7 +70,8 @@ function toLobby() {
   enter('lobby')
 }
 function next() {
-  if (S.phase === 'move') { R.move(S, picks); enter('aim') }
+  if (S.phase === 'place') enter('move')
+  else if (S.phase === 'move') { R.move(S, picks); enter('aim') }
   else if (S.phase === 'aim') { R.fire(S, picks); enter('fire', R.fireTime(S)) }
   else if (S.phase === 'fire') { if (R.news(S)) enter('news', S.news.dead.length ? quick.news : 1300); else go() }
   else if (S.phase === 'news') go()
@@ -79,6 +81,11 @@ const go = () => enter(R.over(S) ? 'end' : 'move')
 function handle(id, m) {
   const p = R.player(S, id)
   if (m.t === 'face') { R.nextFace(S, id); share() }
+  if (m.t === 'place' && p) {
+    const was = p.ready
+    // Moving a ship around is no news to the others.
+    if (R.place(S, id, m)) was === p.ready ? save() : share()
+  }
   if (m.t === 'pick' && p && R.valid(S, id, m)) {
     picks[id] = { zone: m.zone, cell: m.cell }
     const was = p.ready
@@ -94,7 +101,7 @@ setInterval(() => {
     return
   }
   if (S.phase === 'end') return
-  if (['move', 'aim'].includes(S.phase)) {
+  if (['place', 'move', 'aim'].includes(S.phase)) {
     // Wait for everyone who is here; after a restart, for those on their way.
     const list = R.alive(S).filter(p => p.on || now() < patience)
     if (list.length && list.every(p => p.ready)) endsAt = Math.min(endsAt, now() + 400)
@@ -143,7 +150,8 @@ const on = {
     show(m.left)
     view.invite(address())
     // The host may have restarted, or the choice got lost on the way.
-    const p = R.player(S, me), a = view.mine
+    const p = R.player(S, me), a = view.mine, d = S.phase === 'place' && view.draft
+    if (d && p && (p.ready !== d.done || JSON.stringify(p.ships) !== JSON.stringify(d.ships))) net.send({ t: 'place', ...d })
     if (a && p && !p.ready && R.valid(S, me, a)) net.send({ t: 'pick', ...a })
   }
 }
