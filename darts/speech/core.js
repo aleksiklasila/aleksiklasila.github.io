@@ -125,7 +125,7 @@ const SpeechCore = (() => {
         }
         return planted.get(key);
     }
-    const TUNE = { push: 0.45, ring: 1.8, brief: 0.8, likely: 1.6, letters: 12, beam: 5, branch: 4, blank: 0.4 }; // push per letter (more for the rings and for words so brief that there is little to hear), up to this many letters; blank: against leaving words out, as in "kaheksan[kyt]"
+    const TUNE = { push: 0.45, ring: 1.8, brief: 0.8, likely: 1.6, letters: 12, beam: 5, branch: 4, blank: 0.4, wide: 16 }; // push per letter (more for the rings and for words so brief that there is little to hear), up to this many letters; blank: against leaving words out, as in "kaheksan[kyt]"
 
     // Follows a word letter by letter. The push is taken back when the word turns out to be something else.
     function follow(state, piece, hints) {
@@ -158,30 +158,85 @@ const SpeechCore = (() => {
         return Math.sqrt(list.slice(0, n).reduce((a, b) => a + b, 0) / n) || 1e-6;
     }
 
-    const letters = (s) => s.toLowerCase().replace(/[^a-zåäö]/g, '');
-    // The pieces that lead on towards one of these words, or put a full stop after it.
-    const ways = new Map();
-    function onward(words, ids, vocab, usable) {
-        const so = letters(ids.map(i => vocab[i]).join('')), key = `${words.join()}|${so}|${ids.length ? 1 : 0}`;
-        if(!ways.has(key)) {
-            const list = [];
-            for(let i = 0; i < BLANK; i++) if(usable[i]) {
-                const p = letters(vocab[i]);
-                if(p ? words.some(w => w.startsWith(so + p)) : /^▁?[.!?]?$/.test(vocab[i]) && (vocab[i] === '▁' ? !so : words.includes(so))) list.push(i);
+    // --- WHAT CAN BE SAID ---
+    // A small grammar of the game: the network can be asked how well the sound fits anything in it, letter by letter.
+    // A node is { to: letter -> nodes, or: nodes that are as good as this one, end }.
+    const letters = (s) => s.toLowerCase().replace(/[^a-zåäö0-9]/g, '');
+    function grammar(build) {
+        let count = 0;
+        const node = () => ({ id: count++, to: {}, or: [], end: false }), root = node();
+        // Adds a row of choices after a node; gives the node after them. A choice is a word, '' for none, or a function that adds more.
+        const row = (from, ...choices) => choices.reduce((at, list) => {
+            const next = node();
+            next.edge = true; // between words
+            [].concat(list).forEach(w => {
+                if(typeof w === 'function') { w(at).or.push(next); return; }
+                let n = at;
+                for(const c of letters(w)) { const m = node(); (n.to[c] = n.to[c] || []).push(m); n = m; }
+                n.or.push(next);
+            });
+            return next;
+        }, from);
+        build((...choices) => { row(root, ...choices).end = true; }, row);
+        const all = (list) => { const got = new Map(), add = (n) => { if(!got.has(n.id)) { got.set(n.id, n); n.or.forEach(add); } }; list.forEach(add); return [...got.values()]; };
+        const step = (list, text) => { for(const c of text) { list = all(list.flatMap(n => n.to[c] || [])); if(!list.length) break; } return list; };
+        const known = new Map([['', all([root])]]), ways = new Map();
+        const after = (so) => { if(!known.has(so)) known.set(so, step(after(so.slice(0, -1)), so.slice(-1))); return known.get(so); };
+        const whole = (so) => !!so && after(so).some(n => n.end);
+        // The pieces that lead on, or put a full stop after it.
+        function onward(so, first, vocab, usable) {
+            const key = first ? '^' : so;
+            if(!ways.has(key)) {
+                const list = [], from = after(so);
+                for(let i = 0; i < BLANK; i++) if(usable[i]) {
+                    const p = letters(vocab[i]);
+                    if(p ? from.some(n => n.to[p[0]] || n.or.length) && step(from, p).length : vocab[i] === '▁' ? first || from.some(n => n.edge) : /^[.!?]$/.test(vocab[i]) ? whole(so) : vocab[i] === ',' && !first && from.some(n => n.edge)) list.push(i);
+                }
+                ways.set(key, list);
             }
-            ways.set(key, list);
+            return ways.get(key);
         }
-        return ways.get(key);
+        return { onward, whole };
     }
 
+    const lists = new Map(); // grammars of a few words
+    function oneOf(words) {
+        const key = words.join();
+        if(!lists.has(key)) lists.set(key, grammar(say => say(words)));
+        return lists.get(key);
+    }
+
+    let finnish = null;
+    const sayings = () => finnish = finnish || grammar((say, row) => {
+        const ones = [['yksi', 'yks', 'ykkönen'], ['kaksi', 'kaks', 'kakkonen'], ['kolme', 'kolmonen'], ['neljä', 'nelonen'], ['viisi', 'viis', 'vitonen', 'viitonen'], ['kuusi', 'kuus', 'kutonen', 'kuutonen'],
+            ['seitsemän', 'seittemän', 'seiska'], ['kahdeksan', 'kaheksan', 'kasi'], ['yhdeksän', 'yheksän', 'ysi']];
+        const teens = ones.flatMap(l => l.slice(0, 2)).filter(w => !/nen$|ka$|si$/.test(w) || /^(yksi|kaksi|viisi|kuusi)$/.test(w)).flatMap(w => [`${w}toista`, `${w}toist`]);
+        const twenty = ['kaksikymmentä', 'kakskyt', '20'], digits = Array.from({ length: 19 }, (_, i) => `${i + 1}`);
+        const number = [...ones.flat(), 'kymmenen', 'kymppi', ...teens, ...twenty, ...digits], ring = ['tripla', 'tupla'];
+        const dart = (at) => row(at, [(a) => row(a, ['', 'sinkku', ...ring], number), 'ohi', 'huti', 'bulli', 'napakymppi', 'ulkobulli', 'tuplabulli']);
+        const place = ['eka', 'ensimmäinen', 'toka', 'toinen', 'kolmas', 'vika', 'viimeinen'], not = ['ei ollu', 'ei ollut', 'ei oo', 'ei ole', 'ei', 'se ei ollu', 'se ei ollut'];
+        say(['', 'ei', 'ei vaan', 'ei vain', 'eiku', 'ei kun', 'se oli', 'ei se oli', 'eiku se oli', 'oli', 'se on', 'no'], dart);
+        say(place, ['oli', 'on', ''], dart);
+        say(place, 'oli', dart, ['ei', 'eikä'], dart);
+        say(['', 'se oli'], dart, ['eikä', 'ei'], dart);
+        say(not, dart, 'vaan', dart);
+        say(not, ring, 'vaan', ['sinkku', ...ring]);
+        say(place, 'oli', ['sinkku', ...ring]);
+        say(['kumoa', 'peru', 'peruuta', 'seuraava', 'ohi meni', 'se meni ohi', 'uusi peli', 'uusintaottelu', 'otetaan revanssi', 'revanssi', 'kenen vuoro', 'kuka heittää', 'mikä on tilanne', 'mikä tilanne',
+            'paljonko on jäljellä', 'paljon jäljellä', 'paljonko mulla on vielä', 'mitä mun pitää heittää', 'mitä heitän', 'mihin kannattaa heittää']);
+    });
+
     const logSum = (a, b) => a > b ? a + Math.log1p(Math.exp(b - a)) : b + Math.log1p(Math.exp(a - b));
+
+    let heardLast = {};
+    const written = (h, vocab) => h.ids.slice(h.from).map(i => vocab[i]).join('').replace(/<[^>]*>/g, '').replace(/▁/g, ' ').trim();
 
     // The likeliest texts for the sound: [{text, p}], p being the share of each.
     // before: sound heard earlier. It is not written down, but tells the network who speaks and in which language;
     // a lone "viis" would otherwise come out as "peace".
     async function transcribe({ ort, encoder, decoder, vocab }, sound16k, { beam = TUNE.beam, branch = TUNE.branch, before = null, likely = [], only = null } = {}) {
         const hints = hintsFor(likely);
-        if(only) { beam = 16; branch = 8; }
+        if(only) { beam = TUNE.wide; branch = 8; }
         const lead = before ? Math.round((before.length + GAP) / STEP) : 0; // in steps of the network's output
         const audio = before ? new Float32Array(lead * STEP + sound16k.length) : sound16k;
         if(before) { // as loud as the new sound, or it would drown out quiet speech
@@ -189,13 +244,16 @@ const SpeechCore = (() => {
             for(let i = 0; i < before.length; i++) audio[i] = before[i] * gain;
             audio.set(sound16k, lead * STEP);
         }
-        const usable = writable(vocab), { data, frames } = mel(audio);
-        if(frames < 16) return [];
-        const enc = await encoder.run({
-            audio_signal: new ort.Tensor('float32', data, [1, MELS, frames]),
-            length: new ort.Tensor('int64', BigInt64Array.of(BigInt(frames)), [1])
-        });
-        const sound = enc.outputs.data, steps = enc.outputs.dims[2], end = Math.min(steps, Number(enc.encoded_lengths.data[0]));
+        const usable = writable(vocab), mark = `${audio.length} ${lead} ${audio.reduce((a, v, i) => i % 997 ? a : a * 0.9 + v, 0)}`;
+        if(heardLast.mark !== mark) { // the slowest part; the same sound is often asked about again
+            const { data, frames } = mel(audio);
+            if(frames < 16) return [];
+            heardLast = { mark, enc: await encoder.run({
+                audio_signal: new ort.Tensor('float32', data, [1, MELS, frames]),
+                length: new ort.Tensor('int64', BigInt64Array.of(BigInt(frames)), [1])
+            }) };
+        }
+        const enc = heardLast.enc, sound = enc.outputs.data, steps = enc.outputs.dims[2], end = Math.min(steps, Number(enc.encoded_lengths.data[0]));
         // at[t]: the texts so far that have used up the sound until step t.
         const at = Array.from({ length: end + 1 }, () => new Map());
         const start = Math.max(0, lead - 2); // in the silence between the two
@@ -239,7 +297,7 @@ const SpeechCore = (() => {
                     for(let i = 0; i <= BLANK; i++) if(out[i] > max && (i === BLANK || usable[i])) max = out[i];
                     for(let i = 0; i <= BLANK; i++) if(i === BLANK || usable[i]) sum += Math.exp(out[i] - max);
                     const norm = max + Math.log(sum);
-                    if(only) best.push(...onward(only, h.ids.slice(h.from), vocab, usable));
+                    if(only) best.push(...only.onward(letters(h.ids.slice(h.from).map(i => vocab[i]).join('')), h.ids.length === h.from, vocab, usable));
                     else for(let i = 0; i < BLANK; i++) if(usable[i] && out[i] > norm - 8) best.push(i);
                     best.sort((x, y) => out[y] - out[x]);
                     let dMax = -Infinity, dSum = 0;
@@ -266,21 +324,26 @@ const SpeechCore = (() => {
             }
         }
         if(only) { // how well the sound fits each of them
-            const fit = {};
-            at[end].forEach(h => { const t = letters(h.ids.slice(h.from).map(i => vocab[i]).join('')); if(only.includes(t)) fit[t] = fit[t] === undefined ? h.logp : logSum(fit[t], h.logp); });
-            return fit;
+            const fit = new Map();
+            at[end].forEach(h => {
+                const text = written(h, vocab), so = letters(text);
+                if(!only.whole(so)) return;
+                const old = fit.get(so);
+                fit.set(so, old ? { text: old.at > h.logp ? old.text : text, at: Math.max(old.at, h.logp), fit: logSum(old.fit, h.logp) } : { text, at: h.logp, fit: h.logp });
+            });
+            return [...fit.values()].sort((a, b) => b.fit - a.fit).slice(0, 12);
         }
         const texts = new Map();
-        let sum = -Infinity; // of the likeliest one, without the push
+        const fits = new Map(); // without the push
         top(at[end], 12).forEach(h => {
             const push = h.push + follow(h.word, '▁', hints).gain;
-            const text = h.ids.slice(h.from).map(i => vocab[i]).join('').replace(/<[^>]*>/g, '').replace(/▁/g, ' ').trim();
+            const text = written(h, vocab);
             texts.set(text, texts.has(text) ? logSum(texts.get(text), h.logp + push) : h.logp + push);
-            sum = Math.max(sum, h.logp);
+            fits.set(text, fits.has(text) ? logSum(fits.get(text), h.logp) : h.logp);
         });
         const list = [...texts].map(([text, s]) => ({ text, s })).sort((a, b) => b.s - a.s);
         const total = list.reduce((a, x) => a + Math.exp(x.s - list[0].s), 0);
-        return list.map(x => ({ text: x.text, p: Math.exp(x.s - list[0].s) / total, fit: sum })).filter(x => x.p > 0.002);
+        return list.map(x => ({ text: x.text, p: Math.exp(x.s - list[0].s) / total, fit: fits.get(x.text) })).filter(x => x.p > 0.002);
     }
 
     // Hears the sound several times: alone (null) and after other speech. Each hears some things better, so all have a say.
@@ -314,11 +377,18 @@ const SpeechCore = (() => {
     // Which of these words was it, if any? For one short word that came out as something else: "peru" as "never".
     // The network tells how well the sound fits each word, next to what it would write itself.
     async function which(model, audio, words, before, least = -6) {
-        const free = await transcribe(model, audio, { before }), fit = await transcribe(model, audio, { before, only: Object.keys(words) });
+        const free = await transcribe(model, audio, { before }), fit = await transcribe(model, audio, { before, only: oneOf(Object.keys(words)) });
         const best = {};
-        Object.entries(fit).forEach(([w, s]) => { const m = words[w]; if(!best[m] || best[m].s < s) best[m] = { w, s }; });
+        fit.forEach(({ text, fit: s }) => { const w = letters(text), m = words[w]; if(!best[m] || best[m].s < s) best[m] = { w, s }; });
         const [a, b] = Object.values(best).sort((x, y) => y.s - x.s);
         return a && free.length && a.s - free[0].fit > least && (!b || a.s - b.s > 1) ? a.w : null;
+    }
+
+    // What of all that can be said in the game was it most likely? With how well it fits next to what the network would write by itself.
+    async function guess(model, audio, before) {
+        const free = await transcribe(model, audio, { before }), list = await transcribe(model, audio, { before, only: sayings() });
+        const total = list.reduce((a, x) => a + Math.exp(x.fit - list[0].fit), 0);
+        return { gap: list.length ? list[0].fit - (free.length ? free[0].fit : -40) : -99, free: free.length ? free[0].text : '', texts: list.map(x => ({ text: x.text, p: Math.exp(x.fit - list[0].fit) / total })) };
     }
 
     // A second opinion on something unclear: the same sound a little faster, which the network often hears differently.
@@ -331,6 +401,6 @@ const SpeechCore = (() => {
         return listen(model, fast, [before], 0, likely);
     }
 
-    return { RATE, TUNE, mel, readVocab, transcribe, listen, again, which };
+    return { RATE, TUNE, mel, readVocab, transcribe, listen, again, which, guess, sayings };
 })();
 if(typeof module !== 'undefined') module.exports = SpeechCore;

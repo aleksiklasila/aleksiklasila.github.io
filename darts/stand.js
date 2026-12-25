@@ -14,7 +14,6 @@ const Stand = (() => {
     let missing = false; // it was said aloud that the board is not in view
     let stirred = 0; // when something last moved at the board
     let ask = null; // a dart so close to a wire that it is asked about: { idx, is, other, step }
-    const T = (en, fi) => Caller.lang === 'en' ? en : fi;
 
     function start(stream, video) {
         stop();
@@ -158,7 +157,7 @@ const Stand = (() => {
             catch(e) {
                 console.error(e);
                 if(my !== run) return;
-                if(++fails >= 3 && !locked) { stop(); toast(T('The camera scorer does not work right now.', 'Kameran pistelasku ei toimi juuri nyt.'), 5000); return; }
+                if(++fails >= 3 && !locked) { stop(); toast('Kamera ei toimi', 5000); return; }
                 await pause(500);
             }
             if(my !== run) return;

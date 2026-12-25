@@ -1,35 +1,26 @@
-// Say the round the way you would say it to a friend, in English or Finnish: "kakskyt, vitonen ja ykkönen",
-// "two triple twenties and a miss", "satanelkyt", "no wait, the second was a double six", "undo that".
+// Say the round the way you would say it to a friend: "kakskyt, vitonen ja ykkönen", "satanelkyt",
+// "ei vaan toka oli tupla kuus", "kumoa".
 // Speech becomes text with a neural network on the device itself (speech/), or with the browser's own
 // recognition until that has been downloaded. speech-intent.js finds out what the text means for the game.
 const Voice = (() => {
-    const RATE = 16000, MB = 442, MAX = 15; // seconds
+    const RATE = 16000, MB = 442, MAX = 15, LONG = 7; // seconds
     const APPLY = 0.6; // how sure the reading must be to go in by itself
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     const canRun = !!(window.Worker && window.caches && window.AudioWorkletNode && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
     const saved = (key) => { try { return localStorage.getItem(key); } catch(e) { return null; } };
 
-    let lang = saved('darts_pro_voice_lang') || 'fi';
     let parts = null; // the darts behind a round that went in as a sum
     let status = '', found = [], step = '', before = null, heardIn = null;
     let back = null, busyBack = false; // the round that was just ended, while it is being put right
     let session = null; // what is listening now: {stop, cancel, level}
 
+    // Two or three words at most: whoever reads this is holding darts.
     const T = {
-        en: {
-            wait: 'One moment…', listen: 'Listening… say the round your own way', think: 'Working it out…', none: 'I could not find a score in that.', silent: 'Nothing heard.',
-            blocked: 'Allow the microphone for this page.', net: 'Speech recognition needs a connection.', other: 'Speech recognition failed. Try again.', lang: 'This device cannot listen to this language.',
-            get: `Better listening (${MB} MB)`, loading: 'Downloading better listening', ready: 'Better listening is ready.', failed: 'The download failed. Try again on a good connection.',
-            undone: 'Undone', empty: 'Say or throw the round first.', typed: 'This round was given as one number. Say the whole round again.'
-        },
-        fi: {
-            wait: 'Odota hetki…', listen: 'Kuunnellaan… Sano kierros omin sanoin', think: 'Käsitellään…', none: 'Pisteitä ei tunnistettu.', silent: 'Puhetta ei kuulunut.',
-            blocked: 'Mikrofonin käyttö on estetty. Salli se tälle sivulle.', net: 'Puheentunnistus vaatii verkkoyhteyden.', other: 'Puheentunnistus epäonnistui. Yritä uudelleen.', lang: 'Laite ei tue puheentunnistusta tällä kielellä.',
-            get: `Lataa parempi puheentunnistus (${MB} Mt)`, loading: 'Ladataan puheentunnistusta', ready: 'Parempi puheentunnistus on valmis.', failed: 'Lataus epäonnistui. Yritä uudelleen, kun verkkoyhteys on parempi.',
-            undone: 'Kumottu', empty: 'Sano tai heitä kierros ensin.', typed: 'Kierros on annettu yhtenä lukuna. Sano koko kierros uudelleen.'
-        }
+        none: 'Mitä?', silent: '', blocked: 'Salli mikrofoni', net: 'Ei yhteyttä', other: 'Ei onnistunut', lang: 'Ei toimi tällä laitteella',
+        get: `Parempi kuulo ${MB} Mt`, loading: 'Ladataan', ready: 'Kuulo valmis', failed: 'Lataus keskeytyi',
+        undone: 'Kumottu', empty: 'Heitä ensin', typed: 'Sano koko kierros'
     };
-    const say = (key) => T[lang][key];
+    const say = (key) => T[key];
     const now = () => `${currentGameId}:${gameRev}`;
 
     // --- THE NETWORK ---
@@ -49,7 +40,7 @@ const Voice = (() => {
                 store(TRIES, tries + 1);
                 window.addEventListener('pagehide', () => { if(state === 'loading') store(TRIES, tries); }); // left by choice, not closed by the phone
             }
-            worker = new Worker(`speech/worker.js?v=13${tries < 2 ? '' : '&one'}`);
+            worker = new Worker(`speech/worker.js?v=14${tries < 2 ? '' : '&one'}`);
             worker.onmessage = ({ data }) => {
                 if(data.is === 'progress') { share = data.share; if(!known) render(); }
                 else if(data.is === 'downloaded') store('darts_pro_voice_net', '1');
@@ -85,7 +76,7 @@ const Voice = (() => {
             return new Promise((ok, fail) => {
                 const id = ++count;
                 waiting.set(id, { ok, fail });
-                worker.postMessage({ do: 'hear', id, audio, before, again, finnish: lang === 'fi', likely: lang === 'fi' ? SpeechIntent.likely(situation()) : [] }, [audio.buffer]);
+                worker.postMessage({ do: 'hear', id, audio, before, again, likely: SpeechIntent.likely(situation()) }, [audio.buffer]);
             });
         }
 
@@ -97,7 +88,15 @@ const Voice = (() => {
             });
         }
 
-        return { start, hear, which, get slow() { return slow; }, get late() { return late; }, get state() { return state; }, get share() { return share; }, usable: () => state === 'saved' || state === 'ready' || (state === 'loading' && !!saved('darts_pro_voice_net')) };
+        function guess(audio) {
+            return new Promise((ok, fail) => {
+                const id = ++count;
+                waiting.set(id, { ok, fail });
+                worker.postMessage({ do: 'guess', id, audio }, [audio.buffer]);
+            });
+        }
+
+        return { start, hear, which, guess, get slow() { return slow; }, get late() { return late; }, get state() { return state; }, get share() { return share; }, usable: () => state === 'saved' || state === 'ready' || (state === 'loading' && !!saved('darts_pro_voice_net')) };
     })();
 
     // --- LISTENING WITH THE NETWORK ---
@@ -183,13 +182,24 @@ const Voice = (() => {
         listenWithNet(true);
     }
 
-    // Short words said alone are easily heard as something else altogether. If nothing came of it, these are tried.
-    const COMMANDS = { kumoa: 'undo', peru: 'undo', peruuta: 'undo', seuraava: 'next', ohi: 'miss', ohimeni: 'miss', huti: 'miss' }, ANSWERS = { joo: 'yes', kyllä: 'yes', ei: 'no', eiollut: 'no' };
+    const ANSWERS = { joo: 'yes', kyllä: 'yes', ei: 'no', eiollut: 'no' };
+
+    // Nothing came of what was heard. The likeliest thing one says in the game instead counts only if there is a good reason:
+    // a command that fits the sound well, or a dart next to one that the camera has seen. Then it was hardly ever wrong.
+    const size = (t) => t.toLowerCase().replace(/\d+/g, n => n < 11 ? 'xxxxx' : 'xxxxxxxxx').replace(/[^a-zåäö]/g, '').length; // letters when written out
+    function rescued({ texts, gap, free }, auto) {
+        if(!texts.length || gap < -14 || size(texts[0].text) < 0.6 * size(free)) return [];
+        const best = SpeechIntent.understand(texts, { ...situation(), auto })[0], a = best && best.action, ctx = situation();
+        if(SpeechIntent.wish(texts[0].text) || (a && (a.do === 'undo' || a.do === 'next')) || /^(ohi|huti|ohi meni)[.!]?$/i.test(texts[0].text)) return gap > -6 && texts[0].p >= 0.6 ? texts : [];
+        if(!a || !a.darts || best.p < 0.35 || best.heard < 0.4 || !ctx.parts) return [];
+        return Object.entries(a.darts).every(([k, d]) => { const n = a.do === 'set' ? Number(k) : Number(k) + 1, was = ctx.parts[n - 1]; return was && ((was.val === d.val && was.mult === d.mult) || nearly(ctx, n, d)); }) ? texts : [];
+    }
+
     function lostWord(texts, auto) {
         if(SpeechIntent.wished(texts)) return false;
-        if(Stand.state.ask && texts.length && SpeechIntent.answer(texts[0].text, lang) !== null) return false;
+        if(Stand.state.ask && texts.length && SpeechIntent.answer(texts[0].text) !== null) return false;
         const ctx = { ...situation(), auto }, best = SpeechIntent.understand(texts, ctx)[0];
-        return !best || best.heard < 0.4 || SpeechIntent.chatter(texts[0].text, ctx);
+        return !beside(best, texts, ctx) && (!best || best.heard < 0.4 || SpeechIntent.chatter(texts[0].text, ctx));
     }
 
     function handsOff() {
@@ -205,9 +215,9 @@ const Voice = (() => {
     // auto: with the microphone that stays open. When nothing of interest is said, that is not worth a word on the screen.
     function listenWithNet(auto = false) {
         const me = session = { stop: () => finish(), cancel: () => { over = true; close(); }, level: 0, auto, get spoken() { return meter.speech; } };
-        let mic = null, over = false, busy = false, total = 0, asked = { to: -1, at: -1 }, last = null, same = 0;
+        let mic = null, over = false, busy = false, total = 0, asked = { to: -1, at: -1 }, last = null, same = 0, more = false, early = false;
         const chunks = [], meter = speechMeter();
-        if(auto) render(); else setStatus(say('wait'));
+        render();
 
         const close = () => {
             if(auto) { if(open) open.take = null; } else if(mic) mic.close();
@@ -226,21 +236,23 @@ const Voice = (() => {
             asked = { to: meter.to, at: total };
             const audio = cut();
             try {
-                const texts = await Net.hear(audio, earlier);
+                const texts = await Net.hear(audio, earlier), ours = SpeechIntent.ours(texts);
                 if(session !== me) return;
                 const text = texts.length ? texts[0].text : '';
+                more = asked.to < meter.to || (texts.length && ours[0].text !== text); // somebody went on talking after it
                 same = last && text && last[0] && last[0].text === text ? same + 1 : 0;
-                last = texts;
-                if(!over && !auto && text) setStatus(`“${text}”`);
+                last = ours;
+                if(auto && more && clear(true)) { early = true; finish(); }
             } finally { busy = false; }
         };
         // A whole round has been said: no need to wait for more.
         const enough = () => !!last && last.length > 0 && asked.to >= meter.to && SpeechIntent.whole(last[0].text, situation());
-        const clear = () => {
-            if(!last || !last.length || asked.to < meter.to) return false;
+        const clear = (going) => {
+            if(!last || !last.length || (!going && asked.to < meter.to)) return false;
             const text = last[0].text, ctx = { ...situation(), auto: true };
+            if(!SpeechIntent.open(text, ctx) && NAMED.test(text) && beside(SpeechIntent.understand(last, ctx)[0], last, ctx)) return true;
             if(SpeechIntent.open(text, ctx) || SpeechIntent.chatter(text, ctx) || /(sata|hundred)[.,!?]*$/i.test(text)) return false; // "sata…" may go on
-            if(SpeechIntent.wished(last) || (Stand.state.ask && SpeechIntent.answer(text, lang) !== null)) return true;
+            if(SpeechIntent.wished(last) || (Stand.state.ask && SpeechIntent.answer(text) !== null)) return true;
             const best = SpeechIntent.understand(last, ctx)[0];
             return !!best && isSure(best) && best.p >= 0.75 && (best.action.do === 'undo' || SpeechIntent.whole(text, ctx) || (best.action.do === 'set' && NAMED.test(text)));
         };
@@ -251,21 +263,20 @@ const Voice = (() => {
             close();
             me.level = 0;
             if(!meter.speech) { session = null; if(!auto) setStatus(say('silent')); return; }
-            if(!auto && (!last || asked.to < meter.to)) setStatus(say('think'));
             try {
                 while(busy) await new Promise(ok => setTimeout(ok, 30));
                 if(session !== me) return;
-                if(!last || asked.to < meter.to) await ask(); // something was said after the last look
+                if(!last || (!early && asked.to < meter.to)) await ask(); // something was said after the last look
                 if(session !== me) return;
-                if(lang === 'fi' && !Net.late && meter.to - meter.from < RATE * 1.3 && lostWord(last || [], auto)) {
-                    const word = await (Stand.state.ask ? Net.which(cut(), ANSWERS, -3) : Net.which(cut(), COMMANDS, -6));
+                if(!Net.late && meter.to - meter.from < RATE * 4 && lostWord(last || [], auto) && !(last && last.length && SpeechIntent.aside(last[0].text))) {
+                    const better = Stand.state.ask && meter.to - meter.from < RATE * 1.3 ? await Net.which(cut(), ANSWERS, -3) : rescued(await Net.guess(cut()), auto);
                     if(session !== me) return;
-                    if(word.length) last = word;
+                    if(better.length) last = better;
                 }
                 session = null;
                 const done = heard(last || [], auto);
                 if(done) earlier = cut().slice(0, Math.max(0, meter.to - meter.from) + RATE * 0.6).slice(-RATE * 4);
-                if(lang !== 'fi' || Net.late) return;
+                if(Net.late) return;
                 if(done === false && !back) lookAgain(cut(), last);
                 else if(done && found.length && !back && (found[0].p < 0.75 || found[0].heard < 0.5)) lookAfter(cut(), last);
             } catch(e) {
@@ -281,7 +292,7 @@ const Voice = (() => {
                 if(!meter.speech) return;
                 if(meter.quiet > 0.3) { finish(); return; }
             }
-            if(!chunks.length && !auto) { setStatus(say('listen')); if(navigator.vibrate) navigator.vibrate(25); }
+            if(!chunks.length && !auto) { render(); if(navigator.vibrate) navigator.vibrate(25); }
             chunks.push(data); total += data.length;
             meter.add(data);
             me.level = meter.level;
@@ -296,12 +307,15 @@ const Voice = (() => {
             // Between people talking there is no need to follow every word: one look at each pause, so that the
             // answer is there when it has been quiet for long enough. What can only mean one thing goes in at once.
             if(auto) {
-                if(time > MAX || meter.quiet > 0.8 || (meter.quiet > 0.35 && clear())) finish();
-                else if(!busy && Net.state === 'ready' && asked.to < meter.to && meter.quiet > 0.28) ask().catch(() => {});
+                // In a room where somebody is always talking there are no pauses: then it looks now and then all the same.
+                if(time > LONG || meter.quiet > 0.8 || (meter.quiet > 0.35 && clear())) {
+                    if(time > LONG && meter.quiet < 0.3 && !clear(true)) open.kept = chunks.slice(-24); // a score may just be coming
+                    finish();
+                } else if(!busy && Net.state === 'ready' && asked.to < meter.to && (meter.quiet > 0.28 || (!Net.slow && total - Math.max(asked.at, meter.from) > RATE * 1.2))) ask().catch(() => {});
                 return;
             }
             // A slow look tells whether the round is whole, so more may be said until it is done.
-            if(Net.slow && busy && asked.to >= meter.to && meter.quiet < 6 && time < MAX) { if(meter.quiet > 1.5) setStatus(say('think')); return; }
+            if(Net.slow && busy && asked.to >= meter.to && meter.quiet < 6 && time < MAX) return;
             if(time > MAX || meter.quiet > (enough() || clear() ? 0.5 : unfinished() ? 3 : 1.3)) { finish(); return; }
             // In a loud room there is no silence: done when the words stay the same.
             if(same >= 2 && meter.quiet < 0.35) { finish(); return; }
@@ -345,17 +359,16 @@ const Voice = (() => {
         const r = new Recognition();
         const me = session = { stop: () => r.stop(), cancel: () => r.abort(), level: 0 };
         let texts = null, error = '';
-        r.lang = lang === 'fi' ? 'fi-FI' : 'en-US';
+        r.lang = 'fi-FI';
         r.interimResults = true;
         r.maxAlternatives = 5;
-        setStatus(say('listen'));
+        setStatus('');
         r.onresult = (e) => {
             if(session !== me) return;
             // Some phones never send a final result, or send the sentence in parts.
             const parts = [...e.results], last = parts[parts.length - 1];
             const head = parts.slice(0, -1).map(p => p[0].transcript.trim()).filter(t => !last[0].transcript.trim().startsWith(t)).join(' ');
             texts = [...last].map((a, i) => ({ text: `${head} ${a.transcript}`.trim(), p: 0.5 ** i })).filter(t => t.text);
-            if(texts.length) setStatus(`“${texts[0].text}”`);
         };
         r.onerror = (e) => { error = { 'not-allowed': 'blocked', 'service-not-allowed': 'blocked', network: 'net', 'no-speech': 'silent', 'language-not-supported': 'lang' }[e.error] || 'other'; };
         r.onend = () => {
@@ -443,7 +456,7 @@ const Voice = (() => {
         if(session === null && Stand.state.on && canThrow()) step = now(); // the darts may have been pulled out while somebody was speaking
         if(!canThrow() || step !== now()) { close(); return; }
         if(texts.length && Stand.state.ask) { // the camera is in doubt and has asked
-            const yes = SpeechIntent.answer(texts[0].text, lang);
+            const yes = SpeechIntent.answer(texts[0].text);
             if(yes !== null) { Stand.settle(yes); close(); return; }
         }
         let ctx = { ...situation(), auto };
@@ -465,15 +478,15 @@ const Voice = (() => {
         if(auto && !worthIt(all, texts, ctx)) { render(); return; }
         if(!all.length) {
             const single = typed && texts.some(t => SpeechIntent.read(t.text, ctx).length); // "the second was a five" of a round given as one number
-            setStatus(quote ? `${quote} – ${say(single ? 'typed' : 'none')}` : say('silent'));
+            setStatus(quote ? say(single ? 'typed' : 'none') : '');
             return;
         }
-        const best = all[0], sure = isSure(best);
+        const best = all[0], sure = isSure(best) || beside(best, texts, ctx);
         if(isCommand(best)) {
-            if(best.p < 0.75 || best.heard < 0.6) { setStatus(`${quote} – ${say('none')}`); return; }
+            if(best.p < 0.75 || best.heard < 0.6) { setStatus(say('none')); return; }
             if(best.action.do === 'undo') { close(); manualPrev(); toast(say('undone')); }
             else if(back) close(); // the turn has ended already
-            else if(!dartState.some(isThrown)) setStatus(`${quote} – ${say('empty')}`);
+            else if(!dartState.some(isThrown)) setStatus(say('empty'));
             else { close(); manualNext(); }
             return;
         }
@@ -497,14 +510,20 @@ const Voice = (() => {
     // Of what the open microphone hears, only what clearly is about the game counts.
     function worthIt(all, texts, ctx) {
         const best = all[0];
-        if(!best || best.heard < 0.4 || SpeechIntent.chatter(texts[0].text, ctx)) return false;
+        const seen = beside(best, texts, ctx);
+        if(!best || (!seen && (best.heard < 0.4 || SpeechIntent.chatter(texts[0].text, ctx)))) return false;
         const a = best.action;
         if(a.do === 'undo') return !back && dartState.some(isThrown);
         if(a.do === 'next') return !back && isTurnOver();
         if(!a.darts && a.do !== 'total') return false;
         if(best.p >= 0.5 && isSame(a)) { Stand.settle(true); return false; } // the camera and the player agree
         // After the round only what fits its darts: the next player may be talking already.
-        return !back || (a.do === 'set' ? isSure(best) && Object.entries(a.darts).every(([n, d]) => NAMED.test(texts[0].text) || nearly(ctx, n, d)) : isSure(best) && !contradicts(a, ctx));
+        return seen || !back || (a.do === 'set' ? isSure(best) && Object.entries(a.darts).every(([n, d]) => NAMED.test(texts[0].text) || nearly(ctx, n, d)) : isSure(best) && !contradicts(a, ctx));
+    }
+    // Said among other words or not heard well, but right beside what the camera saw: that is about the dart.
+    function beside(best, texts, ctx) {
+        const a = best && best.action;
+        return !!a && a.do === 'set' && best.p >= APPLY && !!ctx.fix && Object.entries(a.darts).every(([n, d]) => nearly(ctx, n, d)) && SpeechIntent.scored(texts[0].text);
     }
     const NAMED = /(eka|toka|vika|ensim|toi[sn]|kolma|viime|first|second|third|last|vaan|eikä|but|not) ?/i; // tells which dart is meant
     function nearly(ctx, n, d) {
@@ -631,15 +650,6 @@ const Voice = (() => {
         else setStatus(say('get'));
     }
 
-    function setLang(l, only = false) {
-        lang = l;
-        store('darts_pro_voice_lang', l);
-        if(only || Stand.state.on) { render(); return; }
-        Finnish.use(l);
-        stopAll();
-        toggle();
-    }
-
     function stopAll() {
         const old = session;
         session = null;
@@ -658,15 +668,13 @@ const Voice = (() => {
         byId('btn-mic').classList.toggle('live', !!session && !session.auto);
         byId('btn-mic').classList.toggle('ear', !!open);
         if(!session) byId('btn-mic').style.removeProperty('--level');
-        // A line of text while it is listening or when nothing was understood. A score that went in is seen where the scores are.
-        const bar = byId('voice-bar'), browser = !(canRun && Net.usable()), text = status;
-        bar.style.display = text ? 'flex' : 'none';
-        const offer = !text || !canRun || !browser ? '' : Net.state === 'loading'
+        // A word or two when nothing was understood. That it listens is seen on its button, and a score where the scores are.
+        const bar = byId('voice-bar'), browser = !(canRun && Net.usable()), text = status, getting = canRun && browser && (!!session || Net.state === 'loading');
+        bar.style.display = text || getting ? 'flex' : 'none';
+        const offer = !canRun || !browser || !(text || getting) ? '' : Net.state === 'loading'
             ? `<span class="voice-load"><i style="width:${Net.share}%"></i><b>${say('loading')} ${Net.share} %</b></span>`
             : `<button type="button" class="voice-pick voice-get" onclick="Voice.download()">↓ ${say('get')}</button>`;
-        bar.innerHTML = !text ? '' : `<span class="voice-text">${escapeHtml(text)}</span>
-            ${browser && Recognition && !session ? `<button type="button" class="voice-pick voice-lang" onclick="Voice.setLang('${lang === 'fi' ? 'en' : 'fi'}')" title="Switch language">${lang === 'fi' ? 'EN' : 'FI'}</button>` : ''}
-            ${offer}`;
+        bar.innerHTML = (text ? `<span class="voice-text">${escapeHtml(text)}</span>` : '') + offer;
         renderDarts();
         if(!session || !session.spoken) Caller.resume();
     }
@@ -700,5 +708,5 @@ const Voice = (() => {
     if(!canRun && !Recognition) window.addEventListener('load', () => { byId('btn-mic').style.display = 'none'; }); // no way to listen here
     if(canRun && Net.state === 'saved') window.addEventListener('load', () => setTimeout(Net.start, 1500));
 
-    return { toggle, setLang, close, turnChanged, download, offer, handsOff, canHear, prepare, giveWay, get listening() { return !session ? '' : session.auto ? 'open' : 'asked'; } };
+    return { toggle, close, turnChanged, download, offer, handsOff, canHear, prepare, giveWay, get listening() { return !session ? '' : session.auto ? 'open' : 'asked'; } };
 })();

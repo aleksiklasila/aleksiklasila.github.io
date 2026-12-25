@@ -108,12 +108,11 @@ const Finnish = (() => {
         watcher.takeRecords(); // what was written just now
     });
 
-    function use(lang) {
-        on = lang === 'fi';
-        document.documentElement.lang = lang;
-        watcher.disconnect();
+    function use() {
+        on = true;
+        document.documentElement.lang = 'fi';
         walk(document.body);
-        if(on) watcher.observe(document.body, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ATTRS });
+        watcher.observe(document.body, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ATTRS });
     }
 
     return { of, use };

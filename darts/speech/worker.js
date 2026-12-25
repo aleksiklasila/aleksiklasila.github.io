@@ -1,7 +1,8 @@
 // Runs the speech network away from the page, so that the page stays smooth.
+// {do: 'guess', id, audio} gives {texts, gap, free}: the likeliest of all that can be said in the game.
 // {do: 'which', id, audio, words: {word: meaning}} tells which one of them it was, if any.
 // In: {do: 'load', fetch: may download} and {do: 'hear', id, audio, before: the last round, finnish: likely spoken}. Out: progress, ready, heard and failed.
-importScripts('ort.webgpu.min.js?v=1', 'core.js?v=12');
+importScripts('ort.webgpu.min.js?v=1', 'core.js?v=13');
 ort.env.wasm.wasmPaths = new URL('./', location.href).href;
 // Several cores only where ../isolate.js has made it possible, and not if that has failed here before.
 const CORES = navigator.hardwareConcurrency || 1, THREADS = !self.crossOriginIsolated || /[?&]one/.test(location.search) ? 1 : CORES > 2 ? Math.min(4, CORES - 1) : CORES;
@@ -95,10 +96,9 @@ const oneWord = () => model.lead.subarray(-1.5 * SpeechCore.RATE);
 
 // What to hear the sound after, and how sure is enough. A few words of Finnish keep a lone "viis" from coming out as "peace".
 // One word of it works best. One processor core alone is slow, so it gets fewer goes.
-function goes({ audio, before, finnish }) {
+function goes({ audio, before }) {
     const word = oneWord(), quick = model.provider === 'webgpu' || THREADS > 2;
-    if(finnish) return quick ? [before ? [word, null, before] : [word, null], 0.95] : [audio.length < 64000 ? [word, null] : [word], 0.8];
-    return quick ? [before ? [null, model.lead, before] : [null, model.lead], 0.95] : [audio.length < 64000 ? [null, model.lead] : [null], 0.8];
+    return quick ? [before ? [word, null, before] : [word, null], 0.95] : [audio.length < 64000 ? [word, null] : [word], 0.8];
 }
 
 let queue = Promise.resolve();
@@ -114,6 +114,7 @@ onmessage = ({ data }) => {
                 const word = await SpeechCore.which(model, data.audio, data.words, oneWord(), data.least);
                 postMessage({ is: 'heard', id: data.id, texts: word ? [{ text: word.replace('meni', ' meni'), p: 1 }] : [] });
             }
+            if(data.do === 'guess') postMessage({ is: 'heard', id: data.id, texts: await SpeechCore.guess(model, data.audio, oneWord()) });
             if(data.do === 'hear') {
                 const start = performance.now(), texts = data.again ? await SpeechCore.again(model, data.audio, oneWord(), data.likely)
                     : await SpeechCore.listen(model, data.audio, ...goes(data), data.likely);

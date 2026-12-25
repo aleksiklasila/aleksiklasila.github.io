@@ -106,6 +106,9 @@ const SpeechIntent = (() => {
         }
         return row[b.length];
     }
+    // A word that sounds like nothing that is said about darts, so it is no misheard score either.
+    const OURS = [...KNOWN, 'ollut', 'ollu', 'eikä', 'ensimmäinen', 'toinen', 'kolmas', 'viimeinen', 'edellinen', 'keskimmäinen', 'huti', 'oltava', 'pitäisi', 'korjaa', 'tikka', 'yhteensä', 'jäljellä'];
+    const isForeign = (w) => w.length >= 5 && !OURS.some(k => distance(w, k, 8) <= w.length / 2);
     function nearest(w) {
         if(w.length < 6) return null;
         const max = w.length >= 9 ? 2 : 1;
@@ -222,7 +225,7 @@ const SpeechIntent = (() => {
             .replace(/([a-zäö])(\d)/g, '$1 $2').replace(/(\d)(?!many)([a-zäö])/g, '$1 $2');
         const words = s.match(/\d+(?:many)?|[a-zåäö']+|[×*=+,;.]/g) || [];
         const out = [];
-        let unknown = 0, doubt = 0, strange = 0, only = false;
+        let unknown = 0, doubt = 0, strange = 0, foreign = 0, only = false;
         words.forEach((w, at) => {
             if(/^[,;.]$/.test(w)) { if(out.length && at < words.length - 1) out[out.length - 1].pause = true; return; }
             if(/^\d/.test(w)) { const d = w.replace('many', ''); out.push({ k: 'num', n: Number(d), digits: d, many: /many/.test(w) }); return; }
@@ -254,7 +257,7 @@ const SpeechIntent = (() => {
                 return;
             }
             unknown++;
-            if(!TALK.has(w) && !(w in HOMOPHONES)) strange++;
+            if(!TALK.has(w) && !(w in HOMOPHONES)) { strange++; if(isForeign(w)) foreign++; }
             if(w.length === 1 && at >= words.length - 2 && /[b-hj-z]/.test(w)) doubt += 1; // a word that was cut off: "forty f"
             if(out.length) out[out.length - 1].gap = true; // other words in between
             if(w in HOMOPHONES) out.push({ k: 'maybe', n: HOMOPHONES[w], w });
@@ -268,7 +271,7 @@ const SpeechIntent = (() => {
             if(list[i].k === 'num' && (list[i].n === 2 || list[i].n === 3) && list[i + 1].k === 'times' && list[i - 1].k === 'num'
                 && !(after && ['num', 'triple', 'double', 'bull', 'single'].includes(after.k))) list.splice(i, 2, { k: 'again', w: list[i].n === 3 ? 'thrice' : 'twice' });
         }
-        return { list: settle(list, ctx), unknown, doubt, strange, only };
+        return { list: settle(list, ctx), unknown, doubt, strange, foreign, only };
     }
 
     // Brings what was said in another order, or for several darts at once, to the plain form: a ring, then its number.
@@ -680,9 +683,9 @@ const SpeechIntent = (() => {
     }
 
     // The answer to a question: true, false, or null for something else.
-    function answer(text, lang) {
+    function answer(text) {
         const t = text.toLowerCase().replace(/[^\p{L}' ]/gu, ' ').replace(/\s+/g, ' ').trim();
-        if(lang === 'fi' && /^(yeah|yes|yep|right)$/.test(t)) return null; // a lone "ei" may come out like that
+        if(/^(yeah|yes|yep|right)$/.test(t)) return null; // a lone "ei" may come out like that
         if(/^(no )?(joo+|juu+|jo|jep|jees|kyllä+|on|oli|oikein|just|totta|yes|yeah|yep|correct|right)( (joo+|juu+|on|oli|se|kyllä|oikein|it|was|is|joo))*$/.test(t)) return true;
         if(/^(ei+|eiku|eipä|en|ei (oo|ole|ollu|ollut|se)( .{0,6})?|väärin|no|nope|wrong)( (ei+|ollu|ollut|it|wasn't))*$/.test(t)) return false;
         return null;
@@ -714,8 +717,24 @@ const SpeechIntent = (() => {
 
     // Mostly other words than scores: people talking among themselves.
     function chatter(text, ctx) {
-        const { list, unknown } = tokens(text, ctx);
+        const { list, unknown, foreign } = tokens(text, ctx);
+        // A bare number among words that have nothing to do with the game: "se maksoi 20 euroa", "vuodesta 2008"
+        if(ctx && ctx.auto && foreign && list.length && !list.some(t => ['triple', 'double', 'miss', 'bull', 'outer', 'wait'].includes(t.k) || PLACES[t.k])) return true;
         return !list.length || unknown > list.length + 1 || (ctx && ctx.auto && unknown > 1 && list.length === 1 && list[0].k === 'num' && !/(^| )(oli\S*|ei|eiku\S*|vaan|vain|was|not|no) (\S+ )?\S+$/.test(text.toLowerCase().replace(/[^\p{L}\d ]/gu, ''))); // "saanko yhden oluen"
+    }
+
+    // Only the sentences that are about the game, out of all that was heard in a room full of people:
+    // "Se oli tupla ykkönen. Voivat olla hyvä." is a double one. When none is, everything stays as it was.
+    function ours(texts) {
+        const sums = new Map();
+        texts.forEach(({ text, p }) => {
+            const parts = text.split(/(?<=[.?!]) +/).filter(t => /[\p{L}\d]/u.test(t));
+            const kept = parts.filter(t => { const { list, foreign, strange } = tokens(t); return !foreign && (list.length || !strange); });
+            const some = kept.length && kept.length < parts.length && (kept.some(t => tokens(t).list.length) || wished([{ text: kept.join(' '), p: 1 }]));
+            const own = some ? kept.join(' ') : text;
+            sums.set(own, (sums.get(own) || 0) + p);
+        });
+        return [...sums].map(([text, p]) => ({ text, p })).sort((a, b) => b.p - a.p);
     }
 
     // ctx: sums = the round can be one number, x01, double = ends on a double, score = points left before the round, thrown = darts in so far (0 for a typed total),
@@ -958,6 +977,6 @@ const SpeechIntent = (() => {
         return list[0].k === 'first' && told < 3 && !list.some(t => t.k === 'third' || t.k === 'last');
     }
 
-    return { BUST, answer, wish, wished, likely, chatter, understand, agree, other, read, whole, open };
+    return { BUST, answer, wish, wished, ours, scored: (text) => tokens(text).list.some(t => ['num', 'miss', 'bull', 'outer'].includes(t.k)), likely, chatter, aside: (text) => tokens(text).foreign > 1, understand, agree, other, read, whole, open };
 })();
 if(typeof module !== 'undefined') module.exports = SpeechIntent;

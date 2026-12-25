@@ -1,19 +1,12 @@
-// The caller: says out loud what goes into the game, in Finnish or English, with the voice of the device.
+// The caller: says out loud what goes into the game, in Finnish, with the voice of the device.
 // It watches the game itself, so it does not matter whether a score came from the camera, the voice, a tap or another phone.
 // With the phone on a stand every dart is called; otherwise the round, once it is done.
 const Caller = (() => {
     const SOUND = 'darts_pro_sound';
     const W = {
-        fi: {
-            tag: 'fi-FI', miss: 'ohi', bull: 'bulli', outer: 'ulkobulli', ring: ['', '', 'tupla ', 'tripla '], none: 'ei pisteitä', bust: 'yli', game: 'ja peli!', undone: 'kumottu',
-            fixed: 'korjattu', or: (n) => `vai ${n}?`, starts: (n) => `${n} aloittaa`, left: (n) => `${n} jäljellä`, marks: (n) => !n ? 'ei merkkejä' : n === 1 ? 'yksi merkki' : `${n} merkkiä`,
-            aim: (n) => n === 21 ? 'seuraavaksi bulli' : `seuraavaksi ${n}`, won: (n) => `${n} voitti!`, average: (n) => `keskiarvo ${n}`, record: 'oma ennätys!', nth: ['ensimmäinen', 'toinen', 'kolmas'], on: 'ääni päällä', done: 'valmis', ready: 'kamera valmis', lost: 'taulu ei näy'
-        },
-        en: {
-            tag: 'en-GB', miss: 'miss', bull: 'bull', outer: 'outer bull', ring: ['', '', 'double ', 'triple '], none: 'no score', bust: 'bust', game: 'and the game!', undone: 'undone',
-            fixed: 'corrected', or: (n) => `or ${n}?`, starts: (n) => `${n} to throw first`, left: (n) => `${n} left`, marks: (n) => !n ? 'no marks' : n === 1 ? 'one mark' : `${n} marks`,
-            aim: (n) => n === 21 ? 'next the bull' : `next ${n}`, won: (n) => `${n} wins!`, average: (n) => `average ${n}`, record: 'a personal best!', nth: ['first', 'second', 'third'], on: 'sound on', done: 'done', ready: 'camera ready', lost: 'the board is not in view'
-        }
+        tag: 'fi-FI', miss: 'ohi', bull: 'bulli', outer: 'ulkobulli', ring: ['', '', 'tupla ', 'tripla '], none: 'ei pisteitä', bust: 'yli', game: 'ja peli!', undone: 'kumottu',
+        fixed: 'korjattu', or: (n) => `vai ${n}?`, starts: (n) => `${n} aloittaa`, left: (n) => `${n} jäljellä`, marks: (n) => !n ? 'ei merkkejä' : n === 1 ? 'yksi merkki' : `${n} merkkiä`,
+        aim: (n) => n === 21 ? 'seuraavaksi bulli' : `seuraavaksi ${n}`, won: (n) => `${n} voitti!`, average: (n) => `keskiarvo ${n}`, record: 'oma ennätys!', nth: ['ensimmäinen', 'toinen', 'kolmas'], on: 'ääni päällä', done: 'valmis', ready: 'kamera valmis', lost: 'taulu ei näy'
     };
     const get = (key) => { try { return localStorage.getItem(key); } catch(e) { return null; } };
     let seen = null, timer = 0, over = ''; // the game as it was last called; the round that has been summed up already
@@ -22,7 +15,6 @@ const Caller = (() => {
     // Until the button has been used, there is sound only with the phone on a stand.
     const choice = () => get(SOUND) || (get('darts_pro_cam_mute') ? 'off' : '');
     const on = () => !!window.speechSynthesis && (choice() ? choice() === 'on' : Stand.state.on);
-    const lang = () => get('darts_pro_voice_lang') || 'fi'; // the same as for listening
 
     // --- THE GAME IN WORDS ---
     const field = (d, w) => !d.val ? w.miss : d.val === 50 ? w.bull : d.val === 25 ? (d.mult === 2 ? w.bull : w.outer) : `${w.ring[d.mult] || ''}${d.val}`;
@@ -74,15 +66,15 @@ const Caller = (() => {
     // Answers to questions (speech-intent.js, wish).
     function tell(what) {
         if(!players.length) return;
-        const w = W[lang()], p = players[currentPlayerIndex], res = calculateScore(p.score, p);
+        const w = W, p = players[currentPlayerIndex], res = calculateScore(p.score, p);
         const target = gameMode === 'clock' ? w.aim(res.nextTarget) : gameMode === 'shanghai' ? w.aim(p.history.length) : '';
         const state = players.map(o => `${o.name} ${gameMode === 'clock' ? (o.finished ? w.done : o.score === 21 ? w.bull : o.score) : o === p && gameActive ? res.rem : o.score}`).join(', ');
         const text = what === 'who' ? p.name : what === 'aim' ? finish(w, true) || target || (gameMode === 'x01' ? `${w.left(res.rem)}, ${w.ring[3]}20` : state) : what === 'left' ? (gameMode === 'x01' ? w.left(res.rem) : target || state) : state;
         if(on()) speak(text); else toast(text, 4000);
     }
 
-    function ready() { const w = W[lang()], p = players[currentPlayerIndex]; if(p) speak([w.ready, gameActive && !dartState.some(isThrown) ? upNext(w) : '']); }
-    function lost() { speak(W[lang()].lost); }
+    function ready() { const w = W, p = players[currentPlayerIndex]; if(p) speak([w.ready, gameActive && !dartState.some(isThrown) ? upNext(w) : '']); }
+    function lost() { speak(W.lost); }
 
     function upNext(w) {
         const p = players[currentPlayerIndex], name = players.length > 1 ? p.name : '';
@@ -98,7 +90,7 @@ const Caller = (() => {
 
     function call() {
         if(!players.length) { seen = null; return; }
-        const old = seen, now = seen = snapshot(), w = W[lang()], key = () => `${now.id}:${now.turns}`;
+        const old = seen, now = seen = snapshot(), w = W, key = () => `${now.id}:${now.turns}`;
         if(!old || old.id !== now.id || old.names !== now.names) {
             over = '';
             if(old && gameActive && now.turns.every(n => !n) && players.length > 1 && !dartState.some(isThrown)) speak(w.starts(players[currentPlayerIndex].name));
@@ -158,8 +150,8 @@ const Caller = (() => {
     }
 
     function aloud(text) {
-        const w = W[lang()], { all, best } = voice(w.tag), u = new SpeechSynthesisUtterance(text), my = ++talking;
-        if(all.length && !best && !warned) { warned = true; toast(lang() === 'fi' ? 'Laitteessa ei ole suomenkielistä ääntä. Voit lisätä sen laitteen puhesynteesiasetuksissa.' : 'This device has no English voice.', 5000); }
+        const w = W, { all, best } = voice(w.tag), u = new SpeechSynthesisUtterance(text), my = ++talking;
+        if(all.length && !best && !warned) { warned = true; toast('Suomen puheääni puuttuu', 5000); }
         u.lang = w.tag; u.rate = 1.1;
         if(/(^|\. )180!/.test(text)) { u.rate = 0.85; u.pitch = 1.3; } // worth some more voice
         if(best) u.voice = best;
@@ -189,15 +181,8 @@ const Caller = (() => {
     function toggle() {
         const now = !on();
         store(SOUND, now ? 'on' : 'off');
-        if(now) speak(W[lang()].on); else quiet();
+        if(now) speak(W.on); else quiet();
         render();
-    }
-
-    function setLang(l, first = false) {
-        if(!first) { Voice.setLang(l, true); warned = false; }
-        Finnish.use(l);
-        byId('btn-lang').textContent = l === 'fi' ? 'EN' : 'FI';
-        if(!first && on()) speak(W[l].on);
     }
 
     function render() {
@@ -218,5 +203,5 @@ const Caller = (() => {
     }, { capture: true });
     if(window.speechSynthesis) speechSynthesis.getVoices(); // some browsers start loading them only now
 
-    return { look, tell, ready, lost, toggle, setLang, quiet, resume, render, get talking() { return performance.now() < until; }, get on() { return on(); }, get lang() { return lang(); } };
+    return { look, tell, ready, lost, toggle, quiet, resume, render, get talking() { return performance.now() < until; }, get on() { return on(); } };
 })();

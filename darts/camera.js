@@ -7,7 +7,6 @@ const Camera = (() => {
     // and what they are in the app; between them the distance is stretched evenly.
     const BULL_IN = 6.4, BULL_OUT = 16, TREBLE = 99, APP_BULL_IN = 12.7, APP_BULL_OUT = 31.8;
     const USED = 'darts_pro_cam_used';
-    const T = (en, fi) => Caller.lang === 'en' ? en : fi;
     let opening = 0, tries = 0; // which try is starting the camera now
     let view = null; // the part of the picture that is shown
 
@@ -77,15 +76,15 @@ const Camera = (() => {
             if(my !== opening) return;
             opening = 0;
             working(false);
-            toast(e.name === 'NotAllowedError' ? T('The camera is blocked. Allow it for this page in the browser’s settings.', 'Kameran käyttö on estetty. Salli se tälle sivulle selaimen asetuksissa.') : T('The camera could not be used.', 'Kameraa ei voitu käyttää.'), 5000);
+            toast(e.name === 'NotAllowedError' ? 'Salli kamera' : 'Kamera ei toimi', 5000);
         }
     }
 
     // The first time there is something to download. The game goes on meanwhile.
     function load(my) {
         let told = false;
-        const slow = setTimeout(() => { if(my === tries && (opening || Stand.state.on)) { told = true; toast(T('The camera scorer is loading. You can play meanwhile.', 'Kameran pistelaskua ladataan. Voit pelata sillä välin.'), 4000); } }, 4000);
-        DartVision.load().then(() => { if(told && Stand.state.on) toast(T('The camera scorer is ready.', 'Kameran pistelasku on valmis.')); }, () => {}).finally(() => clearTimeout(slow));
+        const slow = setTimeout(() => { if(my === tries && (opening || Stand.state.on)) { told = true; toast('Ladataan kameraa…', 4000); } }, 4000);
+        DartVision.load().then(() => { if(told && Stand.state.on) toast('Kamera valmis'); }, () => {}).finally(() => clearTimeout(slow));
     }
 
     // The board and a little around it, inside the picture.
