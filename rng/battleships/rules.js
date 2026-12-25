@@ -1,7 +1,7 @@
 // The rules, without network or page. The host runs them; all see the result.
 export const FACES = [
-  ['🐙', '#e2557b'], ['🦈', '#4a7fc4'], ['🐢', '#4f9d5d'], ['🦀', '#e9772f'],
-  ['🐳', '#25a9b5'], ['🐡', '#d9a51f'], ['🦑', '#8c66c2'], ['🐧', '#5c6270']
+  ['🐙', '#e2557b'], ['🦈', '#4a5fe0'], ['🐢', '#3f9d52'], ['🦀', '#ee7a2c'],
+  ['🐳', '#12a594'], ['🐠', '#d9a51f'], ['🦑', '#9a62d6'], ['🚤', '#77889a']
 ]
 export const MAX_PLAYERS = FACES.length
 // What each setting can be; the first list entry follows the last.
@@ -11,7 +11,18 @@ export const OPTIONS = {
 }
 export const DEFAULTS = { n: 3, m: 10, t: 10, rounds: 20, hit: 1, kill: 3, coward: 1 }
 // Ten by ten is the board game.
-export const FLEETS = { 3: [2, 2], 4: [3, 2], 5: [3, 2, 2], 6: [3, 3, 2], 8: [4, 3, 3, 2], 10: [5, 4, 3, 3, 2] }
+const FLEETS = { 3: [2, 2], 4: [3, 2], 5: [3, 2, 2], 6: [3, 3, 2], 8: [4, 3, 3, 2], 10: [5, 4, 3, 3, 2] }
+export const SHIPS = [5, 4, 3, 2]
+const usual = m => Object.fromEntries(SHIPS.map(len => [len, FLEETS[m].filter(l => l === len).length]))
+// The lengths of a fleet, longest first.
+export const lengths = cfg => SHIPS.flatMap(len => Array(cfg.ships[len]).fill(len))
+// The next count of ships of one length: up to five, and at most half the board in all.
+export function nextCount(S, len) {
+  const { cfg } = S
+  if (S.phase !== 'lobby' || !SHIPS.includes(len) || len > cfg.m) return
+  const rest = lengths(cfg).filter(l => l !== len), used = rest.reduce((a, b) => a + b, 0), n = cfg.ships[len] + 1
+  cfg.ships[len] = n > 5 || used + n * len > cfg.m ** 2 / 2 ? (rest.length ? 0 : 1) : n
+}
 export const placeTime = S => S.cfg.m > 5 ? 60000 : 30000
 
 const pick = (list, rng) => list[Math.floor(rng() * list.length)]
@@ -22,7 +33,7 @@ export const alive = S => S.players.filter(p => p.alive)
 export const shipCells = (s, m) => Array.from({ length: s.len }, (_, i) => s.at + i * (s.down ? m : 1))
 export const isShip = (p, cell, m) => p.ships.some(s => shipCells(s, m).includes(cell))
 
-export const lobby = host => ({ game: 0, phase: 'lobby', round: 0, host, cfg: { ...DEFAULTS }, players: [], shots: [], news: null })
+export const lobby = host => ({ game: 0, phase: 'lobby', round: 0, host, cfg: { ...DEFAULTS, ships: usual(DEFAULTS.m) }, players: [], shots: [], news: null })
 
 export function join(S, id, face) {
   let p = player(S, id)
@@ -48,6 +59,7 @@ export function nextOption(S, key) {
   const list = Object.hasOwn(OPTIONS, key) && OPTIONS[key]
   if (!list || S.phase !== 'lobby') return
   S.cfg[key] = list[(list.indexOf(S.cfg[key]) + 1) % list.length]
+  if (key === 'm') S.cfg.ships = usual(S.cfg.m)
   fit(S)
 }
 
@@ -68,7 +80,7 @@ export function turn(s, others, m, cell = s.at) {
 }
 // A player's own arrangement, before the first round.
 export function place(S, id, m) {
-  const p = player(S, id), want = FLEETS[S.cfg.m]
+  const p = player(S, id), want = lengths(S.cfg)
   if (S.phase !== 'place' || !p?.alive || m.game !== S.game || !Array.isArray(m.ships) || m.ships.length !== want.length) return false
   const ships = m.ships.map(s => ({ at: s?.at, len: s?.len, down: s?.down === true }))
   if (!ships.every((s, i) => s.len === want[i] && whole(s.at, S.cfg.m ** 2) && fits(s, ships.slice(0, i), S.cfg.m))) return false
@@ -77,16 +89,16 @@ export function place(S, id, m) {
   return true
 }
 
-export function fleet(m, rng = Math.random) {
+export function fleet(cfg, rng = Math.random) {
+  const { m } = cfg, every = Array.from({ length: m * m * 2 }, (_, i) => ({ at: i >> 1, down: !(i & 1) }))
   for (;;) {
-    const used = new Set(), ships = []
-    for (const len of FLEETS[m]) {
-      const down = rng() < .5, a = Math.floor(rng() * (m - len + 1)), b = Math.floor(rng() * m)
-      const s = { at: down ? a * m + b : b * m + a, len, down }, cells = shipCells(s, m)
-      if (cells.some(c => used.has(c))) break
-      cells.forEach(c => used.add(c)); ships.push(s)
+    const ships = []
+    for (const len of lengths(cfg)) {
+      const room = every.map(p => ({ at: p.at, len, down: p.down })).filter(s => fits(s, ships, m))
+      if (!room.length) break
+      ships.push(pick(room, rng))
     }
-    if (ships.length === FLEETS[m].length) return ships
+    if (ships.length === lengths(cfg).length) return ships
   }
 }
 
@@ -98,7 +110,7 @@ export function start(S, rng = Math.random) {
   for (const p of S.players) {
     const zone = pick(zones, rng)
     zones.splice(zones.indexOf(zone), 1)
-    Object.assign(p, { alive: true, zone, ships: fleet(S.cfg.m, rng), hits: [], misses: [], score: 0, ready: false, bumped: false })
+    Object.assign(p, { alive: true, zone, ships: fleet(S.cfg, rng), hits: [], misses: [], score: 0, ready: false, bumped: false })
   }
   S.game++; S.round = 1; S.phase = 'place'; S.shots = []; S.news = null
   return true

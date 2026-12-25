@@ -1,6 +1,6 @@
 // Draws the state the host sent. Fog is laid here: a phone shows its own zone,
 // the ones next to it, and what a hit gave away.
-import { FACES, FLIGHT, fits, fleet, near, player, shipCells, shotAt, turn, valid } from './rules.js'
+import { FACES, FLIGHT, SHIPS, fits, fleet, near, player, shipCells, shotAt, turn, valid } from './rules.js'
 import { qr, qrPath } from './qr.js'
 
 const $ = id => document.getElementById(id)
@@ -10,13 +10,13 @@ const show = (id, on) => { $(id).hidden = !on }
 const text = (e, s) => { if (e.textContent !== s) e.textContent = s }
 
 const OPTION_ICONS = {
-  n: ['🗺️', 'World size', v => `${v}×${v}`], m: ['🔢', 'Cells', v => `${v}×${v}`], t: ['⏱️', 'Seconds per choice', v => v],
+  n: ['🌊', 'World size', v => `${v}×${v}`], m: ['⚓', 'Cells', v => `${v}×${v}`], t: ['⏱️', 'Seconds per choice', v => v],
   rounds: ['🔁', 'Rounds', v => v || '∞'], hit: ['💥', 'Points for a hit', v => '+' + v], kill: ['☠️', 'Points for a kill', v => '+' + v],
-  coward: ['🐔', 'Lost points without neighbours', v => v ? '−' + v : '0']
+  coward: ['🐚', 'Lost points without neighbours', v => v ? '−' + v : '0']
 }
 
 export class View {
-  constructor({ me, pick, place, option, face, start, lobby, stop, share }) {
+  constructor({ me, pick, place, option, count, face, start, lobby, stop, share }) {
     Object.assign(this, { me, pick, place })
     this.S = null
     this.deadline = this.total = 0
@@ -32,12 +32,20 @@ export class View {
       b.onclick = () => option(key)
       $('options').append(b)
     }
+    for (const len of SHIPS) {
+      const b = document.createElement('button'), boat = el('hull')
+      for (let i = 0; i < len; i++) boat.append(document.createElement('i'))
+      b.append(boat, document.createElement('b'))
+      b.title = 'Ships of ' + len; b.setAttribute('aria-label', b.title); b.dataset.len = len
+      b.onclick = () => count(len)
+      $('options').append(b)
+    }
     this.onFace = face
     $('start').onclick = $('replay').onclick = start
     $('setup').onclick = lobby
     $('qr').onclick = share
     $('ready').onclick = () => this.arrange(this.draft.ships, !this.draft.done)
-    $('mix').onclick = () => this.arrange(fleet(this.S.cfg.m))
+    $('mix').onclick = () => this.arrange(fleet(this.S.cfg))
     $('yard').onpointerdown = e => this.grab(e)
     $('back').onclick = () => this.unzoom()
     $('round').onclick = () => {
@@ -130,13 +138,14 @@ export class View {
     if (!alone) none?.remove()
   }
   plus(chip, n) {
-    const e = el('plus' + (n < 0 ? ' bad' : ''), n < 0 ? '🐔' + n : '+' + n)
+    const e = el('plus' + (n < 0 ? ' bad' : ''), n < 0 ? '🐚' + n : '+' + n)
     chip.append(e)
     e.animate([{ transform: 'translate(-50%,0) scale(.4)' }, { transform: 'translate(-50%,4px) scale(1.2)', offset: .2 }, { transform: 'translate(-50%,4px)', offset: .8 }, { transform: 'translate(-50%,-6px)', opacity: 0 }], 1500).onfinish = () => e.remove()
   }
   renderLobby() {
     const S = this.S
-    for (const b of $('options').children) text(b.lastChild, String(OPTION_ICONS[b.dataset.key][2](S.cfg[b.dataset.key])))
+    for (const b of $('options').querySelectorAll('[data-len]')) { text(b.lastChild, '×' + S.cfg.ships[b.dataset.len]); b.classList.toggle('none', !S.cfg.ships[b.dataset.len]) }
+    for (const b of $('options').querySelectorAll('[data-key]')) text(b.lastChild, String(OPTION_ICONS[b.dataset.key][2](S.cfg[b.dataset.key])))
     $('options').classList.toggle('fixed', !this.hosting)
     $('start').disabled = !this.hosting || S.players.filter(p => p.on).length < 2
     $('start').classList.toggle('wait', !this.hosting)
@@ -376,7 +385,7 @@ export class View {
   play() {
     const S = this.S
     show('news', false)
-    if (S.phase === 'aim') for (const p of S.players) if (p.alive && p.bumped && this.lit(p.zone)) this.after(450, () => this.say(p.zone, '🎲'))
+    if (S.phase === 'aim') for (const p of S.players) if (p.alive && p.bumped && this.lit(p.zone)) this.after(450, () => this.say(p.zone, '🌀'))
     if (S.phase === 'news') {
       $('news').replaceChildren(...S.news.dead.map(d => {
         const e = el('kill')
@@ -389,7 +398,7 @@ export class View {
         return e
       }))
       show('news', true)
-      if (S.news.cowards.includes(this.me)) this.say(this.self.zone, '🐔')
+      if (S.news.cowards.includes(this.me)) this.say(this.self.zone, '🐚')
       if (S.news.dead.some(d => d.id === this.me)) navigator.vibrate?.([80, 60, 200])
     }
     if (S.phase === 'fire') S.shots.forEach((s, i) => this.after(shotAt(S, i), () => this.shoot(s, i)))

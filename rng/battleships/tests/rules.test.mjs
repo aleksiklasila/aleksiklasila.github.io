@@ -6,7 +6,8 @@ let seed = 7
 const rng = () => (seed = seed * 16807 % 2147483647) / 2147483647
 const room = (k, cfg = {}) => {
   const S = R.lobby('0')
-  S.cfg.m = 4
+  S.cfg.m = 10
+  while (S.cfg.m !== (cfg.m ?? 4)) R.nextOption(S, 'm')
   for (let i = 0; i < k; i++) R.join(S, String(i), 0)
   Object.assign(S.cfg, cfg)
   return S
@@ -20,6 +21,25 @@ const zone = z => ({ zone: z })
   assert.equal(new Set(S.players.map(p => p.face)).size, 8)
   assert.equal(S.cfg.n, 4)
   assert.equal(R.start(room(1), rng), false)
+}
+{ // how many ships of each length
+  const S = room(2, { m: 10 }), was = R.lengths(S.cfg)
+  assert.deepEqual(was, [5, 4, 3, 3, 2])
+  R.nextCount(S, 5); assert.deepEqual(R.lengths(S.cfg), [5, 5, 4, 3, 3, 2])
+  R.nextCount(S, 6); assert.equal(S.cfg.ships[6], undefined)
+  // Whatever the host taps, there is a fleet, and it fits.
+  for (const m of R.OPTIONS.m) {
+    const S = room(2, { m })
+    for (let i = 0; i < 300; i++) {
+      R.nextCount(S, R.SHIPS[Math.floor(rng() * 4)])
+      const list = R.lengths(S.cfg), sum = list.reduce((a, b) => a + b, 0)
+      assert.ok(list.length > 0 && sum <= m * m / 2 && list.every(l => l <= m))
+      const ships = R.fleet(S.cfg, rng)
+      assert.deepEqual(ships.map(s => s.len), list)
+      assert.ok(ships.every((s, i) => R.fits(s, ships.slice(0, i), m)))
+    }
+  }
+  S.phase = 'move'; R.nextCount(S, 5); assert.equal(S.cfg.ships[5], 2)
 }
 { // placing: the standard fleet, and only what fits
   const S = room(2, { m: R.DEFAULTS.m }); R.start(S, rng)

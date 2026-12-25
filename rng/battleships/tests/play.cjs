@@ -60,13 +60,17 @@ const until = async (what, fn, ms = 20000) => { const end = Date.now() + ms; whi
       await a.locator('[data-key=m]').tap()
       await until('smaller board', async () => /3×3/.test(await b.locator('[data-key=m]').textContent()))
       for (let i = 0; i < 5; i++) await a.locator('[data-key=m]').tap()
+      await a.locator('[data-len="4"]').tap()
+      await until('two of four', async () => /×2/.test(await b.locator('[data-len="4"]').textContent()))
+      await b.locator('[data-len="4"]').tap({ force: true })
       // Every fleet is arranged by its player: b drags one ship and turns another.
       await a.locator('#start').tap()
       for (const p of all) await phase(p, 'place')
       const idB = await idOf(b), fleetB = async p => (await state(p)).players.find(p => p.id === idB).ships
+      assert.deepEqual((await fleetB(a)).map(s => s.len), [5, 4, 4, 3, 3, 2])
       const before = JSON.stringify(await fleetB(a))
       const layout = () => b.evaluate(() => [...document.querySelectorAll('.boat')].map(e => e.style.cssText).join())
-      const boat = b.locator('.boat').nth(4)
+      const boat = b.locator('.boat').nth(5)
       let drawn = await layout()
       for (const [dx, dy] of [[80, 0], [-80, 0], [0, 80], [0, -80], [120, 120], [-120, -120], [40, 0], [-40, 0]]) {
         const r = await boat.boundingBox(), x = r.x + 12, y = r.y + 12
@@ -76,9 +80,9 @@ const until = async (what, fn, ms = 20000) => { const end = Date.now() + ms; whi
       }
       assert.notEqual(await layout(), drawn, 'dragged')
       await until('the host has it', async () => JSON.stringify(await fleetB(a)) !== before)
-      const small = (await fleetB(a))[4]
+      const small = (await fleetB(a))[5]
       await boat.tap()
-      await until('turned', async () => (await fleetB(a))[4].down !== small.down)
+      await until('turned', async () => (await fleetB(a))[5].down !== small.down)
       await b.locator('#mix').tap(); await shot(b, '2b-place')
       await b.locator('#ready').tap()
       await until('b ready', async () => (await state(a)).players.find(p => p.id === idB).ready)

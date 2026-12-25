@@ -1,5 +1,5 @@
 import * as R from './rules.js'
-import { Net, randomKey } from './net.js'
+import { Net, randomKey, VERSION } from './net.js'
 import { View } from './view.js'
 
 // --- Who this phone is, over reloads. A second tab is someone else.
@@ -19,7 +19,7 @@ addEventListener('pagehide', () => beat(0))
 const me = self.id
 
 const invited = /^#([a-z0-9]{10})$/.exec(location.hash)?.[1]
-const saved = [read(sessionStorage, ROOM), read(localStorage, ROOM)].find(r => r && r.me === me && r.key === invited && r.S?.players)
+const saved = [read(sessionStorage, ROOM), read(localStorage, ROOM)].find(r => r?.v === VERSION && r.me === me && r.key === invited && r.S?.players)
 
 let S = saved?.S ?? null, picks = {}, endsAt = 0, total = 0, patience = 0, net
 const now = () => performance.now()
@@ -32,6 +32,7 @@ const view = new View({
   place: m => act({ t: 'place', ...m }),
   face: () => act({ t: 'face' }),
   option: key => { if (host()) { R.nextOption(S, key); share() } },
+  count: len => { if (host()) { R.nextCount(S, len); share() } },
   start: () => { if (host() && ['lobby', 'end'].includes(S.phase) && R.start(S)) enter('place') },
   lobby: () => { if (host() && S.phase === 'end') toLobby() },
   stop: () => { if (host()) enter('end') },
@@ -46,7 +47,7 @@ const view = new View({
 })
 const address = () => location.origin + location.pathname + '#' + net.key
 
-function save() { const r = { me, key: net.key, gen: net.gen, host: net.isHost, S }; write(sessionStorage, ROOM, r); write(localStorage, ROOM, r) }
+function save() { const r = { v: VERSION, me, key: net.key, gen: net.gen, host: net.isHost, S }; write(sessionStorage, ROOM, r); write(localStorage, ROOM, r) }
 function show(left) { view.hosting = host(); view.set(structuredClone(S), left, total) } // a copy: it compares with the last one
 function act(m) { host() ? handle(me, m) : net.send(m) }
 
