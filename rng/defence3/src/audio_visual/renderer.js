@@ -2635,6 +2635,9 @@ let _pendingUnitOrderMarkers, _pendingRallyMarkers; perMatch(() => { _pendingUni
 // (~380 ms frames at 4M units). [{ tick, target }]
 let _pendingCommandMarkers; perMatch(() => { _pendingCommandMarkers = []; });
 const ORDER_PENDING_PER_UNIT_MAX = 64;
+// (While the world stands still units take no order up: their markers stay the page's until it goes on, match_turns.js.)
+const ORDER_STILL_PER_UNIT_MAX = 512;
+const _orderStill = p => p.still === true && turnHolds();
 let _orderMarkerRevision, _orderMarkerCache, _rallyVisualLastSeen; perMatch(() => { _orderMarkerRevision = 0; _orderMarkerCache = null; _rallyVisualLastSeen = new WeakMap(); });
 // The click's own marker. An order reaches the simulation a few ticks later,
 // the frames show it later still (a big army at a low tick rate: a second or
@@ -2720,14 +2723,15 @@ function noteOrderMarker(a, tick = currentTick) {
     const rally = a.action === 'setRally' || a.action === 'setRallyMany';
     const move = a.action === 'move' || a.action === 'attackMove';
     if (!rally && !move && !['stop', 'attack', 'attackBuilding', 'workerAssign'].includes(a.action)) return;
-    const x = Number(a.targetX), y = Number(a.targetY);
-    const target = (rally || move) && Number.isFinite(x) && Number.isFinite(y)
-        ? { x, y, kind: rally ? 'arrow' : 'plus', color: rally ? '#9aa' : a.action === 'attackMove' ? '#f66' : '#4f4', targetUnitId: a.targetUnitId } : null;
+    const still = !rally && typeof turnHolds === 'function' && turnHolds(), on = still && a.action === 'attackBuilding';
+    const x = on ? (a.targetGx + .5) * TILE : Number(a.targetX), y = on ? (a.targetGy + .5) * TILE : Number(a.targetY);
+    const target = (rally || move || (still && (on || a.action === 'attack'))) && Number.isFinite(x) && Number.isFinite(y)
+        ? { x, y, kind: rally ? 'arrow' : 'plus', color: rally ? '#9aa' : a.action !== 'move' ? '#f66' : '#4f4', targetUnitId: a.targetUnitId } : null;
     // (Whether it orders every selected unit of the player: their earlier
     // destinations are hidden until the frames show this one.)
     const n = (a.unitIds || []).length, X = typeof selectionIndex === 'function' ? selectionIndex() : null;
     const cover = move && n > 0 && n >= _selectedOwnUnitCount();
-    const pending = { tick, target, cover, version: X ? X.version : -1 };
+    const pending = { tick, target, cover, version: X ? X.version : -1, still, n, id0: n ? a.unitIds[0] : -1 };
     // (The click's own marker gives way to the order's.)
     if (rally || move) for (let i = _orderPings.length - 1; i >= 0; i--) if (_orderPings[i].kind === (rally ? 'arrow' : 'plus')) _orderPings.splice(i, 1);
     if (rally) {
@@ -2741,7 +2745,11 @@ function noteOrderMarker(a, tick = currentTick) {
                 for (let i = 0; i + 1 < coords.length; i += 2) _pendingRallyMarkers.set(coords[i + 1] * GRID_W + coords[i], pending);
             }
         }
-    } else if ((a.unitIds || []).length > ORDER_PENDING_PER_UNIT_MAX) { if (target) _pendingCommandMarkers.push(pending); }
+    } else if (n > (pending.still ? ORDER_STILL_PER_UNIT_MAX : ORDER_PENDING_PER_UNIT_MAX)) {
+        // (The same army's earlier one this stop: replaced.)
+        if (pending.still) for (let i = _pendingCommandMarkers.length - 1; i >= 0; i--) if (_pendingCommandMarkers[i].id0 === pending.id0 && _pendingCommandMarkers[i].n === n) _pendingCommandMarkers.splice(i, 1);
+        if (target) _pendingCommandMarkers.push(pending);
+    }
     else for (const id of a.unitIds || []) _pendingUnitOrderMarkers.set(id, pending);
     _orderMarkerRevision++;
 }
@@ -2759,6 +2767,7 @@ function _selectedOwnUnitCount() {
 function _pendingOrderTarget(map, key, entity) {
     const pending = map.get(key);
     if (!pending) return undefined;
+    if (_orderStill(pending)) return pending.target;
     const shownTick = entity._orderVisualTick ?? (currentTick - 1);
     if (shownTick >= pending.tick) { map.delete(key); return undefined; }
     return pending.target;
@@ -2943,7 +2952,7 @@ function getOrderMarkers() {
         const shown = typeof _simClient !== 'undefined' && _simClient && Number.isFinite(_simClient.presentationTick) ? _simClient.presentationTick : currentTick - 1;
         for (let i = _pendingCommandMarkers.length - 1; i >= 0; i--) {
             const p = _pendingCommandMarkers[i];
-            if (shown >= p.tick) { _pendingCommandMarkers.splice(i, 1); continue; }
+            if (shown >= p.tick && !_orderStill(p)) { _pendingCommandMarkers.splice(i, 1); continue; }
             add(p.target);
             if (p.cover && p.version === version) superseded = true;
         }

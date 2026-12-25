@@ -471,6 +471,7 @@ function _seatsWatch() {
     _seats.glide = { at: performance.now(), a, b: { x: camera.x, y: camera.y, zoom: camera.zoom }, last: a };
     camera.x = a.x; camera.y = a.y; camera.zoom = a.zoom;
     _seats.whole = true;
+    _seatDrop(); updateInfoPanel();
 }
 // (main.js updateCamera, once a frame while it lasts.)
 function seatsGlide() {
@@ -484,6 +485,8 @@ function seatsGlide() {
 }
 // (The one's view as they left it; not the whole map's.)
 function _seatKeep() { const V = _seats.views, at = (_seats.whole && V[localPlayerId]) || camera; V[localPlayerId] = { x: at.x, y: at.y, zoom: at.zoom, groups: controlGroups, popup: popupControlGroups }; }
+// (Nothing in hand: not the last one's plans for all to see either.)
+function _seatDrop() { selectedUnits = []; selectedEntities = []; activeSubGroups = {}; selectedBuildItem = null; attackMoveMode = false; }
 // The page to another team at this device: its camera and groups, nothing of the last one's.
 function _seatShow(t) {
     const V = _seats.views, was = localPlayerId;
@@ -492,7 +495,7 @@ function _seatShow(t) {
     if (localPlayerId !== t) {
         _seatKeep();
         localPlayerId = t;
-        selectedUnits = []; selectedEntities = []; activeSubGroups = {}; selectedBuildItem = null; attackMoveMode = false;
+        _seatDrop(); _pendingCommandMarkers.length = 0;
         controlGroups = (V[t] && V[t].groups) || {}; popupControlGroups = (V[t] && V[t].popup) || {};
         if (typeof _hudCache === 'object' && _hudCache) for (const k of Object.keys(_hudCache)) delete _hudCache[k];
         localOrdersReset();

@@ -155,13 +155,15 @@ async function plan(browser) {
     const first = await J('turnState.t'), at = await J('gameTime'), all = 'units.filter(u => u.owner === localPlayerId && !u.dead && !u.workerType).map(u => u.id)';
     const xy = () => J('units.map(u => [u.id, u.x, u.y])'), was = await xy();
     await J(`queueAction({ action: 'move', unitIds: ${all}, targetX: GRID_W * TILE / 2, targetY: GRID_H * TILE / 2 })`);
+    await J(`selectedUnits = units.filter(u => u.owner === localPlayerId && !u.dead && !u.workerType)`); await sleep(1500);
+    assert.ok(await J('getOrderMarkers().some(m => Math.abs(m.x - GRID_W / 2) < 1 && Math.abs(m.z - GRID_H / 2) < 1)'), 'the order is seen while the world stands still');
     assert.equal(await J(HOME), true, 'its own base in view');
     // (Placed now, seen now.)
     const spot = await J("(() => { const o = units.find(u => u.owner === localPlayerId), ox = Math.floor(o.x / TILE), oy = Math.floor(o.y / TILE); for (let r = 2; r < 6; r++) for (let y = oy - r; y <= oy + r; y++) for (let x = ox - r; x <= ox + r; x++) if (x >= 0 && y >= 0 && x < GRID_W && y < GRID_H && cellType[grid[y][x] - 1] === TYPE_FLOOR && !cellItemGet(grid[y][x]) && !getTileEntityRef(x, y) && !getGoldMineAt(x, y) && canBuildAt(x, y, localPlayerId) && !units.some(u => Math.floor(u.x / TILE) === x && Math.floor(u.y / TILE) === y)) return [x, y]; })()");
     await J(`queueAction({ action: 'place', gx: ${spot[0]}, gy: ${spot[1]}, itemType: 'house', autoUpgradeEnabled: false, buildEnabled: true, count: 1 })`); await p.until(`!!(getTileEntityRef(${spot[0]}, ${spot[1]}) || cellItemGet(grid[${spot[1]}][${spot[0]}]))`, 15000); await sleep(400); await p.shot('plan-placed');
     assert.equal(await J('gameTime'), at, 'the world stands still'); assert.deepEqual(await xy(), was);
     await p.click('#btn-turn-end'); await p.until(`turnState.t === ${1 - first} && !_seats.held`, 30000);
-    assert.equal(await J('gameTime'), at); await sleep(400); assert.equal(await J(HOME), true, 'its own base in view'); await p.shot('plan-second');
+    assert.equal(await J('gameTime'), at); await sleep(400); assert.equal(await J(HOME), true, 'its own base in view'); assert.deepEqual(await J('[selectedUnits.length, getOrderMarkers().length]'), [0, 0], 'nothing of the last one'); await p.shot('plan-second');
     // (A press as long as a second: the clock went on under it.)
     { const b = await p.locator('#btn-turn-end').boundingBox(); await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await p.mouse.down(); await sleep(1300); await p.mouse.up(); }
     await p.until('!turnState.hold', 15000); assert.equal(await J('turnAllows(2, "move")'), true, 'the AI acts now');
