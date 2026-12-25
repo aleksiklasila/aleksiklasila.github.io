@@ -49,7 +49,7 @@ const Voice = (() => {
                 store(TRIES, tries + 1);
                 window.addEventListener('pagehide', () => { if(state === 'loading') store(TRIES, tries); }); // left by choice, not closed by the phone
             }
-            worker = new Worker(`speech/worker.js?v=10${tries < 2 ? '' : '&one'}`);
+            worker = new Worker(`speech/worker.js?v=12${tries < 2 ? '' : '&one'}`);
             worker.onmessage = ({ data }) => {
                 if(data.is === 'progress') { share = data.share; if(!known) render(); }
                 else if(data.is === 'downloaded') store('darts_pro_voice_net', '1');
@@ -85,7 +85,7 @@ const Voice = (() => {
             return new Promise((ok, fail) => {
                 const id = ++count;
                 waiting.set(id, { ok, fail });
-                worker.postMessage({ do: 'hear', id, audio, before, again, finnish: lang === 'fi' }, [audio.buffer]);
+                worker.postMessage({ do: 'hear', id, audio, before, again, finnish: lang === 'fi', likely: lang === 'fi' ? SpeechIntent.likely(situation()) : [] }, [audio.buffer]);
             });
         }
 
@@ -377,8 +377,8 @@ const Voice = (() => {
 
     // Questions to the caller, and another game when this one is over.
     function answered(texts) {
-        if(ended() && texts.length && /^(kumoa|peru|peruuta|undo)( |[.!]|$)/i.test(texts[0].text)) { close(); manualPrev(); return true; } // it was not a win after all
-        const wish = texts.length ? SpeechIntent.wish(texts[0].text) : null;
+        if(ended() && texts.length && /^([kh]umoa|kumaa|peru|peruuta|undo)( |[.!]|$)/i.test(texts[0].text)) { close(); manualPrev(); return true; } // it was not a win after all
+        const wish = SpeechIntent.wished(texts);
         if(!wish) return false;
         if(wish === 'again') {
             if(gameActive && !players.some(p => p.finished)) return false; // not in the middle of a game

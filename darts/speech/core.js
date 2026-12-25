@@ -81,14 +81,15 @@ const SpeechCore = (() => {
 
     // Words the network rarely saw in its training get a small push: spoken Finnish numbers and darts words.
     // Anything else can still be said, this only settles close calls ("kakskyt" and not "2 k").
-    const hints = (() => {
+    // likely: words that fit the game just now; they get more of it.
+    const plant = (likely) => {
         const ones = [['yksi', 'yks'], ['kaksi', 'kaks'], ['kolme'], ['neljä'], ['viisi', 'viis'], ['kuusi', 'kuus'],
             ['seitsemän', 'seittemän'], ['kahdeksan', 'kaheksan'], ['yhdeksän', 'yheksän']];
         const tens = ['kaks', 'kol', 'nel', 'viis', 'kuus', 'seit', 'kaheksan', 'yheksän'].map(w => w + 'kyt')
             .concat(['kaksi', 'kolme', 'neljä', 'viisi', 'kuusi', 'seitsemän', 'kahdeksan', 'yhdeksän'].map(w => w + 'kymmentä'));
         const words = ['ykkönen', 'kakkonen', 'kolmonen', 'nelonen', 'vitonen', 'kutonen', 'seiska', 'kasi', 'ysi', 'kymppi', 'kymmenen',
             'ykköstä', 'kakkosta', 'kolmosta', 'nelosta', 'vitosta', 'kutosta', 'kakskymppiä', 'kakskymppi', 'kakskymppinen',
-            'tripla', 'tupla', 'bulli', 'napakymppi', 'ulkobulli', 'huti', 'ohi', 'peru', 'peruuta', 'seuraava', 'sata', 'nolla',
+            'tripla', 'tupla', 'bulli', 'napakymppi', 'ulkobulli', 'huti', 'ohi', 'peru', 'peruuta', 'kumoa', 'seuraava', 'paljonko', 'jäljellä', 'vuoro', 'tilanne', 'heitän', 'uusintaottelu', 'revanssi', 'uusi', 'peli', 'sinkku', 'sata', 'nolla',
             'triple', 'treble', 'double', 'bullseye', 'bull', 'busted', 'undo', 'miss', 'missed', 'twenty', 'thirty', 'forty', 'fifty',
             'sixty', 'seventy', 'eighty', 'ninety', 'hundred', 'twenties'];
         ones.flat().forEach(w => words.push(w, `${w}toista`));
@@ -103,12 +104,31 @@ const SpeechCore = (() => {
             for(const c of w) { n = n[c] = n[c] || {}; n.ring = true; }
             n.$ = true;
         });
+        // So short that there is little to hear.
+        ['huti', 'ohi', 'peru', 'kumoa', 'yks', 'sinkku', 'seiska'].forEach(w => {
+            let n = root;
+            for(const c of w) { n = n[c]; n.brief = true; }
+        });
+        likely.forEach(w => {
+            let n = root;
+            for(const c of w) { n = n[c] = n[c] || {}; n.likely = true; }
+            n.$ = true;
+        });
         return root;
-    })();
-    const TUNE = { push: 0.45, ring: 1.8, letters: 12, beam: 5, branch: 4, blank: 0.4 }; // push per letter, up to this many letters; blank: against leaving words out, as in "kaheksan[kyt]"
+    };
+    const planted = new Map();
+    function hintsFor(likely) {
+        const key = likely.join();
+        if(!planted.has(key)) {
+            if(planted.size > 20) planted.clear();
+            planted.set(key, plant(likely));
+        }
+        return planted.get(key);
+    }
+    const TUNE = { push: 0.45, ring: 1.8, brief: 0.8, likely: 1.6, letters: 12, beam: 5, branch: 4, blank: 0.4 }; // push per letter (more for the rings and for words so brief that there is little to hear), up to this many letters; blank: against leaving words out, as in "kaheksan[kyt]"
 
     // Follows a word letter by letter. The push is taken back when the word turns out to be something else.
-    function follow(state, piece) {
+    function follow(state, piece, hints) {
         let { node, len, got } = state, gain = 0;
         for(const raw of piece.toLowerCase()) {
             if(raw === '▁' || !/[a-zåäö]/.test(raw)) { // the word ends here
@@ -117,7 +137,7 @@ const SpeechCore = (() => {
             } else if(node) {
                 if(node[raw]) {
                     node = node[raw];
-                    const more = len++ < TUNE.letters ? (node.ring ? TUNE.ring : TUNE.push) : 0;
+                    const more = len++ < TUNE.letters ? (node.ring ? TUNE.ring : node.likely ? TUNE.likely : node.brief ? TUNE.brief : TUNE.push) : 0;
                     gain += more; got += more;
                 } else { gain -= got; node = null; len = got = 0; }
             }
@@ -143,7 +163,8 @@ const SpeechCore = (() => {
     // The likeliest texts for the sound: [{text, p}], p being the share of each.
     // before: sound heard earlier. It is not written down, but tells the network who speaks and in which language;
     // a lone "viis" would otherwise come out as "peace".
-    async function transcribe({ ort, encoder, decoder, vocab }, sound16k, { beam = TUNE.beam, branch = TUNE.branch, before = null } = {}) {
+    async function transcribe({ ort, encoder, decoder, vocab }, sound16k, { beam = TUNE.beam, branch = TUNE.branch, before = null, likely = [] } = {}) {
+        const hints = hintsFor(likely);
         const lead = before ? Math.round((before.length + GAP) / STEP) : 0; // in steps of the network's output
         const audio = before ? new Float32Array(lead * STEP + sound16k.length) : sound16k;
         if(before) { // as loud as the new sound, or it would drown out quiet speech
@@ -215,7 +236,7 @@ const SpeechCore = (() => {
                         return s;
                     };
                     let s1 = null, s2 = null;
-                    best.slice(0, 24).map(i => ({ i, w: follow(h.word, vocab[i] || '') })).sort((x, y) => out[y.i] + y.w.gain - out[x.i] - x.w.gain)
+                    best.slice(0, 24).map(i => ({ i, w: follow(h.word, vocab[i] || '', hints) })).sort((x, y) => out[y.i] + y.w.gain - out[x.i] - x.w.gain)
                         .slice(0, branch).forEach(({ i, w }) => {
                             s1 = s1 || pick(n1); s2 = s2 || pick(n2);
                             for(const [d, lp] of skips) put(t + d, {
@@ -228,7 +249,7 @@ const SpeechCore = (() => {
         }
         const texts = new Map();
         top(at[end], 12).forEach(h => {
-            const push = h.push + follow(h.word, '▁').gain;
+            const push = h.push + follow(h.word, '▁', hints).gain;
             const text = h.ids.slice(h.from).map(i => vocab[i]).join('').replace(/<[^>]*>/g, '').replace(/▁/g, ' ').trim();
             texts.set(text, texts.has(text) ? logSum(texts.get(text), h.logp + push) : h.logp + push);
         });
@@ -239,7 +260,7 @@ const SpeechCore = (() => {
 
     // Hears the sound several times: alone (null) and after other speech. Each hears some things better, so all have a say.
     // sure: it is enough when one text has this share. Without it, when the first two write the same.
-    async function listen(model, audio, leads = [null], sure = 0) {
+    async function listen(model, audio, leads = [null], sure = 0, likely = []) {
         const plain = (text) => text.toLowerCase().replace(/[^a-zåäö0-9]+/g, ' ').trim();
         const top = (list) => {
             const sums = {};
@@ -255,7 +276,7 @@ const SpeechCore = (() => {
             return [...all].map(([text, p]) => ({ text, p })).sort((a, b) => b.p - a.p);
         };
         for(const before of leads) {
-            heard.push(await transcribe(model, audio, { before }));
+            heard.push(await transcribe(model, audio, { before, likely }));
             if(sure) { if(top(mixed())[1] >= sure) break; }
             else if(heard.length === 2) {
                 const [a, b] = heard.map(top);
@@ -266,13 +287,13 @@ const SpeechCore = (() => {
     }
 
     // A second opinion on something unclear: the same sound a little faster, which the network often hears differently.
-    function again(model, audio, before) {
+    function again(model, audio, before, likely) {
         const n = Math.floor(audio.length * 0.88), fast = new Float32Array(n);
         for(let i = 0; i < n; i++) {
             const at = i / 0.88, j = Math.floor(at), part = at - j;
             fast[i] = audio[j] * (1 - part) + (audio[j + 1] || 0) * part;
         }
-        return listen(model, fast, [before]);
+        return listen(model, fast, [before], 0, likely);
     }
 
     return { RATE, TUNE, mel, readVocab, transcribe, listen, again };

@@ -45,6 +45,12 @@ what went in, and the microphone is deaf while it speaks. Each helps the other:
 - Questions are answered aloud (`wish`, `Caller.tell`): "paljonko jäljellä?", "mitä heitän?", "mikä on tilanne?", and "uusintaottelu" when the game is over.
 - What it could be instead is in the corner of the slot, and a tap swaps it (`offerInstead` in `index.html`).
 
-Measured with 120 made-up corrections in Finnish, four computer voices each, and 20 sentences of other talk:
-401 of 480 corrected right, 43 offered in the corner (39 with the right one), 29 not understood, 7 wrong. The other talk changed nothing (80 of 80).
-Some spellings were added after looking at these same sentences, before that 396 were right. Real voices in a real room have not been measured.
+Measured with 80 made-up corrections in Finnish that were not used for tuning, four computer voices each:
+275 of 320 corrected right, 4 wrong, most of the others offered in the corner. Of 40 sentences of other talk none changed anything.
+Real voices in a real room have not been measured.
+
+## The other games
+
+Around the Clock and Shanghai need only a few words, so the page tells the network which ones fit just now (`likely`), and
+what sounds much like one of them is taken for it (`slips`): "seiska tohi kasi". For Cricket, and next to the camera
+with the fields around the darts, the same made more mistakes than it mended. On 312 rounds not used for tuning, right went from 269 to 282.
