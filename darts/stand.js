@@ -2,24 +2,30 @@
 // The board is watched all the time for movement, which is cheap. Only when something new has come
 // to rest on it, the network looks what it is (standStep in vision-worker.js).
 const Stand = (() => {
-    const SMALL = 128, BLOCK = 8, SIDE = 1100, SOUND_KEY = 'darts_pro_cam_mute';
+    const SMALL = 128, BLOCK = 8, SIDE = 1100, EAR_KEY = 'darts_pro_stand_ear';
     let on = null; // { stream, video, box, cal }
-    let run = 0, text = '', mute = false, tips = [];
+    let run = 0, text = '', ear = false, tips = [];
     let placed = new Map(); // dart on the real board -> what was put into the turn for it
     let carry = null; // the darts from before the phone moved
+    let told = new Map(); // slot -> when a dart was put into it by voice; the camera may still find it
+    let stirred = 0; // when something last moved at the board
+    let ask = null; // a dart so close to a wire that it is asked about: { idx, is, other, step }
+    const T = (en, fi) => Caller.lang === 'en' ? en : fi;
 
     async function start(stream, video, cal) {
         stop();
         const my = ++run;
-        try { mute = !!localStorage.getItem(SOUND_KEY); } catch(e) {}
+        try { const v = localStorage.getItem(EAR_KEY); ear = v ? v === '1' : Voice.canHear(); } catch(e) {}
+        if(ear) Voice.prepare();
         on = { stream, video, cal, box: Camera.boardBox(cal, video.videoWidth, video.videoHeight), size: `${video.videoWidth}x${video.videoHeight}` };
-        stream.getVideoTracks()[0].addEventListener('ended', () => { if(my === run) { stop(); toast('The camera stopped.'); } });
-        placed.clear(); tips = []; carry = null;
-        text = 'Looking at the board…';
+        stream.getVideoTracks()[0].addEventListener('ended', () => { if(my === run) { stop(); toast(T('The camera stopped.', 'Kamera pysähtyi.')); } });
+        placed.clear(); told.clear(); tips = []; carry = null; ask = null;
+        text = '';
         bar();
+        Caller.render();
         byId('btn-cam').classList.add('live');
         try { await watch(my); }
-        catch(e) { console.error(e); if(my === run) { stop(); toast('The camera scorer stopped.'); } }
+        catch(e) { console.error(e); if(my === run) { stop(); toast(T('The camera scorer stopped.', 'Kameran pistelasku pysähtyi.')); } }
     }
 
     function stop() {
@@ -27,9 +33,11 @@ const Stand = (() => {
         if(!on) return;
         on.stream.getTracks().forEach(t => t.stop());
         on.video.srcObject = null;
-        on = null;
+        on = null; ask = null;
+        Voice.handsOff();
         byId('btn-cam').classList.remove('live');
         byId('stand-bar').style.display = 'none';
+        Caller.render();
     }
 
     // The board in 16x16 blocks of brightness; much of the camera's noise evens out in them.
@@ -72,12 +80,12 @@ const Stand = (() => {
             if(video.readyState < 2) continue;
             if(on.size !== `${video.videoWidth}x${video.videoHeight}`) { reopen(); return; }
             const now = glance();
-            view();
+            if(ear) Voice.offer();
             const moved = last ? differs(now, last) : 99;
             last = now;
             const limit = Math.max(5, noise * 2.2);
             if(moved < limit) { calm++; noise += (moved - noise) * 0.05; }
-            else { calm = 0; noise = Math.min(noise * 1.01, 12); continue; }
+            else { calm = 0; stirred = performance.now(); noise = Math.min(noise * 1.01, 12); continue; }
             if(calm < 2) continue;
             const since = performance.now() - looked;
             // A look at nothing new now and then keeps up with the light.
@@ -102,7 +110,7 @@ const Stand = (() => {
     function reopen() {
         const { stream, video } = on;
         const my = ++run;
-        say('Finding the board again…');
+        say(T('Finding the board again…', 'Etsin taulua uudelleen…'));
         (async () => {
             let near = on.size === `${video.videoWidth}x${video.videoHeight}` ? on.cal : null, still = -1, tries = 0; // it is mostly not far
             while(my === run) {
@@ -114,7 +122,7 @@ const Stand = (() => {
                 still = cal && near && cal.every((p, i) => Math.hypot(p[0] - near[i][0], p[1] - near[i][1]) < 0.025 * size) ? still + 1 : 0;
                 near = cal;
                 if(still >= 2) break;
-                if(++tries > 15) say('The board is not in view.');
+                if(++tries > 15) say(T('The board is not in view.', 'Taulu ei näy.'));
                 await pause(tries > 40 ? 600 : 60);
             }
             if(my !== run) return;
@@ -135,10 +143,20 @@ const Stand = (() => {
                 const o = carry.oldTips.find(t => Math.hypot(t.p[0] - dart.p[0], t.p[1] - dart.p[1]) < 12);
                 if(o) { placed.set(dart.id, carry.old.get(o.id) || null); continue; }
             }
+            // One that was called out before the camera found it.
+            const same = [...told].find(([i, at]) => thrownBySaying(i) && near(f, dartState[i], performance.now() - at));
+            if(same) {
+                const d = dartState[same[0]];
+                told.delete(same[0]);
+                placed.set(dart.id, { idx: same[0], val: d.val, mult: d.mult });
+                if(d.val === f.val && d.mult === f.mult) { Object.assign(d, { x: Math.round(f.x), y: Math.round(f.y) }); afterDartsChanged(); }
+                continue;
+            }
             // Darts found at the start are taken as this round only if it is still empty.
             const idx = canThrow() && !isOpen('camera-modal') ? activeDartIndex() : -1;
             if(idx < 0 || isThrown(dartState[idx])) { placed.set(dart.id, null); continue; }
             throwDart(idx, f.val, f.mult, f.x, f.y);
+            doubt(idx, f, dart.sure);
             placed.set(dart.id, { idx, val: f.val, mult: f.mult });
             heard.push(f);
         }
@@ -147,63 +165,81 @@ const Stand = (() => {
         if(first) carry = null;
         tips = res.tips;
         if(heard.length) {
-            const over = isTurnOver();
-            speak(heard.map(spoken).join(', ') + (over && dartState.every(isThrown) ? `. ${byId('turn-total').textContent}` : ''));
-            if(navigator.vibrate) navigator.vibrate(40);
+            if(navigator.vibrate) navigator.vibrate(40); // caller.js says them
         }
         if(res.cleared || pulled) {
-            placed.clear();
+            placed.clear(); told.clear(); ask = null;
             if(canThrow() && dartState.some(isThrown)) manualNext();
-            say('Ready for the next darts.');
-        } else if(res.state === 'unsure') say('Something new on the board, looking…');
-        else if(tips.length) say(isTurnOver() ? 'Pull the darts out to end the turn.' : `${tips.length} on the board.`);
-        else say('Ready. Throw!');
+        }
+        say('');
     }
 
-    const spoken = (d) => !d.val ? 'miss' : d.val === 50 ? 'bull' : `${['', '', 'double ', 'triple '][d.mult] || ''}${d.val}`;
+    // --- THE CAMERA AND THE VOICE TOGETHER ---
+    const thrownBySaying = (i) => canThrow() && !hasTotal() && isThrown(dartState[i]) && dartState[i].val && dartState[i].x === undefined;
 
-    function speak(words) {
-        if(mute || !window.speechSynthesis) return;
-        const u = new SpeechSynthesisUtterance(words);
-        u.lang = 'en-GB'; u.rate = 1.15;
-        speechSynthesis.cancel();
-        speechSynthesis.speak(u);
+    // The same dart, if it is about where it was said to be, or found right after it was said.
+    function near(f, d, ago) {
+        if(ago < 4000) return true;
+        return [0, 6, 12, 20].some(r => [0, 1, 2, 3, 4, 5, 6, 7].some(k => { const g = fieldAt(f.x + r * Math.sin(k * Math.PI / 4), f.y + r * Math.cos(k * Math.PI / 4)); return g.val === d.val && g.mult === d.mult; }));
     }
 
-    function toggleSound() {
-        mute = !mute;
-        store(SOUND_KEY, mute ? '1' : '');
-        if(mute && window.speechSynthesis) speechSynthesis.cancel();
-        bar();
+    // Slots that were filled or changed by voice.
+    function said(slots) {
+        if(!on) return;
+        if(ask && slots.includes(ask.idx)) ask = null;
+        const known = [...placed.values()].filter(Boolean).map(p => p.idx);
+        slots.forEach(i => { if(!known.includes(i) && dartState[i].val) told.set(i, performance.now()); });
+        // Three misses leave nothing to pull out.
+        const step = `${currentGameId}:${gameRev}`, darts = JSON.stringify(dartState);
+        if(isTurnOver() && !tips.length) setTimeout(() => {
+            if(on && !tips.length && canThrow() && step === `${currentGameId}:${gameRev}` && darts === JSON.stringify(dartState)) manualNext();
+        }, 4000);
+    }
+
+    // A dart within a hair of a wire, or one that the network is not sure of: what else could it be?
+    function doubt(idx, f, sure) {
+        ask = null;
+        const reach = sure !== undefined && sure < 0.4 ? 4 : 1.2;
+        let other = null;
+        for(let r = 0.4; r < reach + 0.1 && !other; r += 0.4) for(let k = 0; k < 16 && !other; k++) {
+            const g = fieldAt(f.x + r * Math.sin(k * Math.PI / 8), f.y + r * Math.cos(k * Math.PI / 8));
+            if(g.val !== f.val || g.mult !== f.mult) other = g;
+        }
+        if(other) ask = { idx, is: { val: f.val, mult: f.mult }, other, step: `${currentGameId}:${gameRev}` };
+        if(other) offerInstead([dartState, dartState.map((d, i) => i === idx ? { val: other.val, mult: other.mult, missed: !other.val, x: d.x, y: d.y } : d)]);
+    }
+
+    // yes: it is what the camera took it for.
+    function settle(yes) {
+        const a = ask;
+        ask = null;
+        if(!a) return;
+        dropInstead([a.idx]);
+        const d = dartState[a.idx];
+        if(yes || !canThrow() || a.step !== `${currentGameId}:${gameRev}` || hasTotal() || d.val !== a.is.val || d.mult !== a.is.mult) return;
+        throwDart(a.idx, a.other.val, a.other.mult, d.x, d.y);
+    }
+
+    // The microphone stays open, for whoever wants to say or correct a score.
+    function toggleEar() {
+        ear = !ear;
+        store(EAR_KEY, ear ? '1' : '0');
+        if(ear) Voice.prepare(); else Voice.handsOff();
     }
 
     function say(t) {
         if(t === text) return;
         text = t;
-        const el = byId('stand-text');
-        if(el) el.textContent = t;
+        bar();
     }
 
+    // Something is on the screen only when the board is lost.
     function bar() {
         const el = byId('stand-bar');
-        el.style.display = 'flex';
-        el.innerHTML = `<canvas id="stand-view" width="168" height="168"></canvas><span id="stand-text"></span>
-            <button type="button" onclick="Stand.toggleSound()">${mute ? 'Sound off' : 'Sound on'}</button><button type="button" onclick="Stand.stop()">Stop</button>`;
-        byId('stand-text').textContent = text;
+        el.style.display = on && text ? 'flex' : 'none';
+        el.textContent = text;
+        renderDarts(); // the board has moved a little
     }
 
-    function view() {
-        const c = byId('stand-view');
-        if(!c || !on) return;
-        const ctx = c.getContext('2d'), { box, video, cal } = on, k = c.width / Math.max(box.w, box.h);
-        ctx.drawImage(video, box.x, box.y, box.w, box.h, 0, 0, box.w * k, box.h * k);
-        const m = BoardMath.fit(BoardMath.CAL, cal);
-        tips.forEach(t => {
-            const [x, y] = BoardMath.at(m, t.p);
-            ctx.beginPath(); ctx.arc((x - box.x) * k, (y - box.y) * k, 6, 0, 7);
-            ctx.lineWidth = 3; ctx.strokeStyle = '#ff4081'; ctx.stroke();
-        });
-    }
-
-    return { start, stop, toggleSound, get state() { return { on: !!on, text, tips }; } };
+    return { start, stop, toggleEar, said, settle, get state() { return { on: !!on, ear, text, tips, stirred: performance.now() - stirred < 5000, ask: on ? ask : null }; } };
 })();

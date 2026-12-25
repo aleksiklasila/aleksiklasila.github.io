@@ -554,7 +554,7 @@ const Online = (() => {
                 retries = 0;
                 hostHeard = Date.now();
                 lostAt = 0;
-                if(offered && isOpen('dialog-modal') && byId('dialog-title').textContent === GONE_TITLE) closeDialog();
+                if(offered && isOpen('dialog-modal') && [GONE_TITLE, Finnish.of(GONE_TITLE)].includes(byId('dialog-title').textContent)) closeDialog();
                 hostGone = offered = false;
                 hello();
                 setLink('open');
