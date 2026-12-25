@@ -220,14 +220,26 @@ const SpeechCore = (() => {
         return list.map(x => ({ text: x.text, p: Math.exp(x.s - list[0].s) / total })).filter(x => x.p > 0.002);
     }
 
-    // With and without the earlier sound: each hears some things better, so both have a say.
-    async function listen(model, audio, before) {
-        const alone = await transcribe(model, audio);
-        if(!before) return alone;
+    // Hears the sound several times: alone (null) and after other speech. Each hears some things better, so all have a say.
+    // When the first two write the same, that is it.
+    async function listen(model, audio, leads = [null]) {
+        const heard = [];
+        const top = (list) => {
+            const sums = {};
+            list.forEach(({ text, p }) => { const t = text.toLowerCase().replace(/[^a-zåäö0-9]+/g, ' ').trim(); sums[t] = (sums[t] || 0) + p; });
+            return Object.entries(sums).sort((a, b) => b[1] - a[1])[0] || ['', 0];
+        };
+        for(const before of leads) {
+            heard.push(await transcribe(model, audio, { before }));
+            if(heard.length !== 2) continue;
+            const [a, b] = heard.map(top);
+            if(a[0] && a[0] === b[0] && a[1] + b[1] > 1.2) break;
+        }
+        if(heard.length === 1) return heard[0];
         const all = new Map();
-        [alone, await transcribe(model, audio, { before })].forEach(list => list.forEach(({ text, p }) => {
+        heard.forEach(list => list.forEach(({ text, p }) => {
             const t = text.replace(/^[\s.,?!]+/, '');
-            if(t) all.set(t, (all.get(t) || 0) + p / 2);
+            if(t) all.set(t, (all.get(t) || 0) + p / heard.length);
         }));
         return [...all].map(([text, p]) => ({ text, p })).sort((a, b) => b.p - a.p);
     }

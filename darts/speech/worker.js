@@ -1,6 +1,6 @@
 // Runs the speech network away from the page, so that the page stays smooth.
-// In: {do: 'load', fetch: may download} and {do: 'hear', id, audio, before}. Out: progress, ready, heard and failed.
-importScripts('ort.webgpu.min.js?v=1', 'core.js?v=4');
+// In: {do: 'load', fetch: may download} and {do: 'hear', id, audio, before: the last round, finnish: likely spoken}. Out: progress, ready, heard and failed.
+importScripts('ort.webgpu.min.js?v=1', 'core.js?v=5');
 ort.env.wasm.wasmPaths = new URL('./', location.href).href;
 ort.env.wasm.numThreads = 1; // more would need headers that GitHub Pages does not send
 
@@ -65,13 +65,14 @@ async function load() {
         if(share !== shown) { shown = share; postMessage({ is: 'progress', share }); }
     };
     const vocab = SpeechCore.readVocab(await (await fetch('vocab.txt?v=1')).text());
+    const lead = Float32Array.from(new Int16Array(await (await fetch('finnish.pcm?v=1')).arrayBuffer()), v => v / 32768);
     const graph = await fetchFile(cache, FILES.graph, onBytes), dec = await fetchFile(cache, FILES.decoder, onBytes);
     let weights = await fetchFile(cache, FILES.weights, onBytes);
     postMessage({ is: 'downloaded' });
     const decoder = await ort.InferenceSession.create(dec, { executionProviders: ['wasm'] });
     const open = async (provider) => {
         const m = {
-            ort, decoder, vocab, provider,
+            ort, decoder, vocab, lead, provider,
             encoder: await ort.InferenceSession.create(graph, { executionProviders: [provider], externalData: [{ path: 'encoder.onnx.data', data: weights }] })
         };
         await SpeechCore.transcribe(m, Float32Array.from({ length: 24000 }, () => (Math.random() - 0.5) * 0.01)); // compiles the shaders
@@ -87,6 +88,13 @@ async function load() {
     postMessage({ is: 'ready', provider: model.provider });
 }
 
+// What to hear the sound after. A few words of Finnish keep a lone "viis" from coming out as "peace".
+// The processor alone is slow, so it gets fewer goes.
+function leads({ audio, before, finnish }) {
+    if(model.provider === 'webgpu') return before ? [null, model.lead, before] : [null, model.lead];
+    return audio.length < 40000 ? [null, model.lead] : [finnish ? model.lead : null];
+}
+
 let queue = Promise.resolve();
 onmessage = ({ data }) => {
     if(data.do === 'load') mayFetch = data.fetch;
@@ -97,7 +105,7 @@ onmessage = ({ data }) => {
                 await loading;
             }
             if(data.do === 'hear') {
-                const start = performance.now(), texts = await SpeechCore.listen(model, data.audio, model.provider === 'webgpu' || data.audio.length < 40000 ? data.before : null);
+                const start = performance.now(), texts = await SpeechCore.listen(model, data.audio, leads(data));
                 postMessage({ is: 'heard', id: data.id, texts, ms: Math.round(performance.now() - start) });
             }
         } catch(e) {
