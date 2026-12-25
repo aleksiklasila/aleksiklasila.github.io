@@ -21,22 +21,30 @@
       flex: 1; background: #171a21; border: 1px solid #3a404d; padding: 20px 14px;
       display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
     }
-    h1 { margin: 0; font-size: clamp(22px, 7vw, 34px); line-height: 1.2; overflow-wrap: anywhere; hyphens: auto; }
+    #categories { width: 100%; font-size: clamp(22px, 7vw, 34px); font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; hyphens: auto; }
+    #categories.many { font-size: 18px; line-height: 1.6; }
+    #categories a { color: inherit; text-decoration: underline 1px #6f7888; text-underline-offset: 4px; }
+    #note { color: #9aa3b2; font-size: 12px; }
     #letter { font-size: clamp(90px, 32vw, 150px); font-weight: 700; line-height: 1; color: #8bb8ff; }
     #time { font-size: 48px; font-weight: 700; font-variant-numeric: tabular-nums; }
     #time.low { color: #ff7b72; }
-    #link { color: #9aa3b2; font-size: 13px; }
     .row { display: flex; gap: 10px; }
     .row > * { flex: 1; min-width: 0; }
+    .row > .icon { flex: 0 0 46px; align-self: flex-end; padding: 0; font-size: 20px; }
     label { font-size: 12px; color: #9aa3b2; text-align: left; }
-    button, input, select {
+    button, input, select, textarea {
       width: 100%; min-height: 46px; padding: 8px 10px; border: 1px solid #3a404d; border-radius: 0;
       background: #222731; color: #e2e6ee; font: inherit; font-size: 16px;
     }
-    label input, label select { margin-top: 4px; }
+    label input, label select, label textarea { margin-top: 4px; }
     button { font-weight: 700; cursor: pointer; }
     button:disabled { opacity: .45; cursor: default; }
-    #next { background: #2f5fa8; border-color: #4a7fd0; }
+    dialog { width: min(480px, calc(100vw - 24px)); padding: 16px; background: #171a21; color: inherit; border: 1px solid #3a404d; }
+    dialog::backdrop { background: rgba(0, 0, 0, .6); }
+    dialog form { display: flex; flex-direction: column; gap: 14px; }
+    dialog label { display: block; }
+    textarea { height: 200px; resize: vertical; }
+    #next, #save { background: #2f5fa8; border-color: #4a7fd0; }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -44,10 +52,10 @@
 <body>
   <main>
     <section class="card">
-      <h1 id="category" aria-live="polite">Kategoria-arpoja</h1>
+      <div id="categories" aria-live="polite">Kategoria-arpoja</div>
       <div id="letter">?</div>
       <div id="time" role="timer">–</div>
-      <a id="link" target="_blank" rel="noopener noreferrer" hidden>Katso kategoria Wikipediassa</a>
+      <div id="note" hidden></div>
     </section>
 
     <div class="row">
@@ -56,20 +64,41 @@
     </div>
 
     <div class="row">
+      <label>Kategoriat
+        <select id="group"></select>
+      </label>
+      <button id="edit" class="icon" aria-label="Muokkaa listaa" title="Muokkaa listaa" hidden>✎</button>
+      <button id="add" class="icon" aria-label="Lisää oma lista" title="Lisää oma lista">+</button>
+    </div>
+
+    <div class="row">
       <label>Aika (s)
         <input id="seconds" type="number" inputmode="numeric" min="1" max="3600" value="60">
       </label>
       <label>Alkukirjain
-        <select id="letterMode"><option value="">Satunnainen</option></select>
+        <select id="letterMode"><option value="">Arvottu</option></select>
       </label>
-      <label>Kategoriat
-        <select id="level">
-          <option value="easy">Yleiset</option>
-          <option value="all">Kaikki</option>
-        </select>
+      <label>Montako
+        <input id="count" type="number" inputmode="numeric" min="1" max="20" value="1">
       </label>
     </div>
   </main>
+
+  <dialog id="editor">
+    <form id="listForm">
+      <label>Listan nimi
+        <input id="listName" maxlength="40" autocomplete="off">
+      </label>
+      <label>Kategoriat, yksi per rivi tai pilkulla erotettuna
+        <textarea id="listItems"></textarea>
+      </label>
+      <div class="row">
+        <button id="save">Tallenna</button>
+        <button id="remove" type="button">Poista</button>
+        <button id="cancel" type="button">Peruuta</button>
+      </div>
+    </form>
+  </dialog>
 
   <script>
     const $ = id => document.getElementById(id);
@@ -80,64 +109,220 @@
     const ALL = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZÅÄÖ'];
     ALL.forEach(l => $('letterMode').add(new Option(l, l)));
 
-    /* ---------- Settings ---------- */
-    const KEY = 'category_generator';
-    const FIELDS = ['seconds', 'letterMode', 'level'];
-    try {
-      const saved = JSON.parse(localStorage.getItem(KEY)) || {};
-      FIELDS.forEach(f => { if (saved[f] !== undefined) $(f).value = saved[f]; });
-    } catch { /* storage unavailable: use defaults */ }
+    /* ---------- Category groups ---------- */
+    // names: always available. roots: Wikipedia categories whose subcategories are added to them.
+    const GROUPS = {
+      easy: {
+        label: 'Helpot',
+        names: 'Ammatit|Kaupungit|Maat|Eläimet|Linnut|Kalat|Hyönteiset|Kasvit|Puut|Kukat|Hedelmät|Marjat|Vihannekset|Ruokalajit|Juomat|Makeiset|Mausteet|Urheilulajit|Soittimet|Vaatteet|Kielet|Joet|Järvet|Saaret|Värit|Työkalut|Huonekalut|Lautapelit|Videopelit|Elokuvat|Televisiosarjat|Yhtyeet|Sairaudet|Automerkit|Koirarodut|Aseet|Kodinkoneet|Keittiövälineet|Ajoneuvot|Urheilijat|Etunimet|Sukunimet'
+      },
+      jobs: {
+        label: 'Työt ja yritykset',
+        names: 'Ammatit|Yritykset|Käsityöammatit|Palveluammatit|Maatalousammatit|Sotilastehtävät|Kauppaketjut|Ravintolat|Kahvilat|Perheyritykset|Insinöörit|Muusikot|Kirjailijat|Urheilijat',
+        roots: 'Ammatit|Yritykset'
+      },
+      cars: {
+        label: 'Autot ja liikenne',
+        names: 'Automerkit|Autot|Ajoneuvot|Sähköautot|Superautot|Kuorma-autot|Pakettiautot|Autotekniikka|Auton rakenne|Auton korimallit|Autourheilu|Autourheilijat|Moottoripyörät|Traktorit|Linja-autot|Lentokoneet|Laivatyypit|Moottoriradat|Liikenneturvallisuus',
+        roots: 'Autot|Automerkit|Autourheilu|Autoilu|Autotekniikka|Ajoneuvot|Moottoripyörät|Liikenne'
+      },
+      geo: {
+        label: 'Maantiede',
+        names: 'Kaupungit|Maat|Pääkaupungit|Suomen kaupungit|Suomen kunnat|Joet|Järvet|Saaret|Vuoret|Vesistöt|Kielet',
+        roots: 'Maantiede|Luonnonmaantiede|Vesistöt|Joet|Järvet|Saaret|Vuoret|Kaupungit|Valtiot'
+      },
+      nature: {
+        label: 'Luonto ja eläimet',
+        names: 'Eläimet|Nisäkkäät|Linnut|Kalat|Hyönteiset|Matelijat|Sammakkoeläimet|Kotieläimet|Koirarodut|Kissarodut|Petolinnut|Akvaariokalat|Kasvit|Puut|Pensaat|Kukat|Huonekasvit|Myrkylliset kasvit|Marjat',
+        roots: 'Eläimet|Nisäkkäät|Linnut|Kalat|Hyönteiset|Kasvit|Selkärankaiset'
+      },
+      food: {
+        label: 'Ruoka ja juoma',
+        names: 'Ruokalajit|Juomat|Hedelmät|Marjat|Vihannekset|Juurekset|Mausteet|Makeiset|Juustot|Leivät|Kakut|Keksit|Keitot|Kastikkeet|Jälkiruoat|Leivonnaiset|Drinkit|Pähkinät|Pikaruoka|Liharuoat|Kalaruoat|Jouluruoat|Maitotuotteet',
+        roots: 'Ruoka|Juomat|Ruokalajit|Elintarvikkeet|Leivonnaiset|Makeiset|Hedelmät|Vihannekset|Alkoholijuomat'
+      },
+      sports: {
+        label: 'Urheilu',
+        names: 'Urheilulajit|Urheilijat|Olympialajit|Kamppailulajit|Pallopelit|Joukkuepelit|Jääkiekkoilijat|Jalkapalloilijat|Yleisurheilijat|Hiihtäjät|Tennispelaajat|Uimarit|Urheiluvälineet|Talviurheilu|Vesiurheilu|Extremeurheilu|Urheilutermit',
+        roots: 'Urheilu|Urheilulajit|Urheilijat'
+      },
+      fun: {
+        label: 'Viihde ja musiikki',
+        names: 'Elokuvat|Televisiosarjat|Yhtyeet|Muusikot|Soittimet|Tanssit|Musiikkityylit|Lautapelit|Videopelit|Kauhuelokuvat|Komediaelokuvat|Toimintaelokuvat|Jouluelokuvat|Animaatioelokuvat|Lastenohjelmat|Visailuohjelmat|Tositelevisiosarjat|Poikabändit',
+        roots: 'Elokuvat lajityypeittäin|Televisio-ohjelmat|Televisiosarjat|Pelit|Lautapelit|Musiikki|Soittimet|Yhtyeet|Tanssit'
+      },
+      science: {
+        label: 'Tiede ja terveys',
+        names: 'Tieteenalat|Alkuaineet|Sairaudet|Lääketiede|Anatomia|Matematiikka|Tietotekniikka|Avaruustekniikka|Tieteilijät|Tartuntataudit|Allergiat|Ihotaudit|Evoluutio|Arkkitehtuuri|Tekniikka|Biologia',
+        roots: 'Tiede|Tieteenalat|Biologia|Sairaudet|Tekniikka'
+      },
+      home: {
+        label: 'Koti ja vaatteet',
+        names: 'Vaatteet|Päähineet|Huonekalut|Työkalut|Kodinkoneet|Keittiövälineet|Värit|Juomalasit|Huonekasvit',
+        roots: 'Vaatteet|Huonekalut|Työkalut|Kodinkoneet|Keittiövälineet'
+      },
+      mixed: { label: 'Sekalaiset', big: /^[A-ZÅÄÖ][a-zåäö-]+t$/ },  // one-word plurals
+      all: { label: 'Koko Wikipedia (vaikea)', big: /./ }
+    };
+    const PAGE = { Maat: 'Valtiot' };  // shown name -> Wikipedia category, where they differ
+
+    /* ---------- Settings and own lists (localStorage) ---------- */
+    const KEY = 'category_generator', LISTS_KEY = 'category_generator_lists';
+    const FIELDS = ['group', 'seconds', 'letterMode', 'count'];
+    function load(key, fallback) {
+      try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
+    }
+    function store(key, value) {
+      try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; }
+    }
+    let lists = load(LISTS_KEY, []);  // [{ id, name, items: [] }]
+    const ownList = () => lists.find(l => 'own:' + l.id === $('group').value);
+
+    function showGroups(selected) {
+      const options = (label, entries) => {
+        const el = document.createElement('optgroup');
+        el.label = label;
+        el.append(...entries.map(([value, text]) => new Option(text, value)));
+        return el;
+      };
+      $('group').replaceChildren(options('Valmiit', Object.entries(GROUPS).map(([k, g]) => [k, g.label])));
+      if (lists.length) $('group').prepend(options('Omat', lists.map(l => ['own:' + l.id, l.name])));
+      $('group').value = selected;
+      if (!$('group').value) $('group').value = 'easy';
+      $('edit').hidden = !ownList();
+    }
+    const saveSettings = () => store(KEY, Object.fromEntries(FIELDS.map(f => [f, $(f).value])));
+
+    const number = (id, max, fallback) => {
+      const n = Math.round(Number($(id).value));
+      return n > 0 ? Math.min(n, max) : fallback;
+    };
+    const seconds = () => number('seconds', 3600, 60);
+    const count = () => number('count', 20, 1);
+
+    const saved = load(KEY, {});
+    FIELDS.forEach(f => { if (f !== 'group' && saved[f] !== undefined) $(f).value = saved[f]; });
+    showGroups(saved.group ?? 'easy');
     FIELDS.forEach(f => $(f).addEventListener('change', () => {
-      if (f === 'seconds') $(f).value = seconds();
-      try {
-        localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(FIELDS.map(k => [k, $(k).value]))));
-      } catch { /* not saved */ }
+      $('seconds').value = seconds();
+      $('count').value = count();
+      $('edit').hidden = !ownList();
+      saveSettings();
     }));
 
-    function seconds() {
-      const n = Math.round(Number($('seconds').value));
-      return n > 0 ? Math.min(n, 3600) : 60;
+    /* ---------- Own list editor ---------- */
+    let editing = null;
+    function openEditor(list) {
+      editing = list;
+      $('listName').value = list?.name ?? '';
+      $('listItems').value = list?.items.join('\n') ?? '';
+      $('remove').hidden = !list;
+      $('editor').showModal();
     }
+    function saveLists(next, selected) {
+      if (!store(LISTS_KEY, next)) return alert('Tallennus ei onnistunut.');
+      lists = next;
+      showGroups(selected);
+      saveSettings();
+      $('editor').close();
+    }
+    $('add').addEventListener('click', () => openEditor(null));
+    $('edit').addEventListener('click', () => openEditor(ownList()));
+    $('cancel').addEventListener('click', () => $('editor').close());
+    $('remove').addEventListener('click', () => {
+      if (confirm(`Poistetaanko lista "${editing.name}"?`)) saveLists(lists.filter(l => l !== editing), 'easy');
+    });
+    $('listForm').addEventListener('submit', e => {
+      e.preventDefault();
+      const name = $('listName').value.trim();
+      const items = [...new Set($('listItems').value.split(/[\n,;]/).map(s => s.trim()).filter(Boolean))];
+      if (!name) return $('listName').focus();
+      if (!items.length) return $('listItems').focus();
+      const list = { id: editing?.id ?? Date.now(), name, items };
+      saveLists(editing ? lists.map(l => l === editing ? list : l) : [...lists, list], 'own:' + list.id);
+    });
 
     /* ---------- Categories from Finnish Wikipedia ---------- */
-    const MIN_SIZE = 60;  // small categories are too narrow to play with
-    const MAINTENANCE = /mallin|tyng|tynkä|käyttäj|artikkel|sivu|laatik|luok|luettelo|wiki|ohjauks|lähtee|lähdemerk|poistoäänest|public domain|pyynnöt|maittain|mukaan|tyypeittäin|\d/i;
+    const MAINTENANCE = /mallin|tyng|tynkä|käyttäj|artikkel|sivu|laatik|luok|luettelo|wiki|ohjauks|lähtee|lähdemerk|poistoäänest|public domain|pyynnöt|ttain|ttäin|mukaan|porno|eroot|pedofil|\d/i;
+    const DULL = /histori|järjestö|palkin|henkilöt|tulevat|kuvitteelli|toteutumat|suomessa/i;
     // Extra start points for letters with more than 500 categories.
     const STARTS = [...'AEHIJKLMNOPRSTUV', 'Ko', 'Pi', 'Suu', 'Sy'];
-    const batches = {};   // start letter -> category names
-    let last = '';
+    const cache = {};  // what was fetched, for this visit
 
-    // One request returns up to 500 names alphabetically, so start from a random letter.
-    async function loadBatch(start) {
-      if (batches[start]) return batches[start];
+    async function wikipedia(key, params) {
+      if (cache[key]) return cache[key];
       const url = 'https://fi.wikipedia.org/w/api.php?' + new URLSearchParams({
-        action: 'query', format: 'json', formatversion: 2, origin: '*',
-        list: 'allcategories', acprop: 'hidden', acmin: MIN_SIZE, aclimit: 500, acfrom: start
+        action: 'query', format: 'json', formatversion: 2, origin: '*', ...params
       });
-      const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+      const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
-      if (!data.query) throw new Error('Virheellinen vastaus');
-      return batches[start] = data.query.allcategories
-        .filter(c => !c.hidden && !MAINTENANCE.test(c.category))
-        .map(c => c.category);
+      if (!data.query) throw new Error(data.error?.code ?? 'Virheellinen vastaus');
+      return cache[key] = data.query;
     }
 
-    // "Yleiset" = one-word plurals such as "Puut" or "Pianistit".
-    const usable = names => names.filter(n =>
-      n !== last && ($('level').value === 'all' || /^[A-ZÅÄÖ][a-zåäö-]+t$/.test(n)));
+    // All categories with at least 60 members; 500 per request, so start from a random letter.
+    async function bigCategories(start) {
+      const q = await wikipedia('big:' + start, {
+        list: 'allcategories', acprop: 'hidden', acmin: 60, aclimit: 500, acfrom: start
+      });
+      return q.allcategories.filter(c => !c.hidden && !MAINTENANCE.test(c.category)).map(c => c.category);
+    }
 
-    async function randomCategory() {
-      let names = [];
+    // Subcategories of several categories in one request.
+    async function subcategories(roots) {
+      const q = await wikipedia('sub:' + roots, {
+        generator: 'search', gsrsearch: `incategory:"${roots}"`, gsrnamespace: 14, gsrlimit: 500,
+        gsrinfo: '', gsrprop: '', prop: 'categoryinfo'
+      });
+      return q.pages
+        .filter(p => p.categoryinfo?.size >= 15 && !p.categoryinfo.hidden)
+        .map(p => p.title.replace(/^[^:]+:/, ''))
+        .filter(n => !MAINTENANCE.test(n) && !DULL.test(n));
+    }
+
+    async function groupNames(group) {
+      const names = group.names?.split('|') ?? [];
       try {
-        names = usable(await loadBatch(pick(STARTS)));
+        if (group.roots) names.push(...await subcategories(group.roots));
+        if (group.big) names.push(...(await bigCategories(pick(STARTS))).filter(n => group.big.test(n)));
       } catch (err) {
+        // Offline or rate limited: use the built-in names or what was fetched earlier.
         console.warn(err);
+        if (group.big) for (const start of STARTS) {
+          if (cache['big:' + start]) names.push(...(await bigCategories(start)).filter(n => group.big.test(n)));
+        }
+        if (!names.length) throw err;
+        $('note').textContent = 'Wikipedia ei vastannut, käytössä suppeampi valikoima.';
+        $('note').hidden = false;
       }
-      // Offline or rate limited: fall back to what has already been fetched.
-      if (!names.length) names = usable(Object.values(batches).flat());
-      if (!names.length) throw new Error('Ei kategorioita');
-      return last = pick(names);
+      return names;
+    }
+
+    let last = [];
+    async function drawCategories() {
+      const own = ownList();
+      const names = [...new Set(own ? own.items : await groupNames(GROUPS[$('group').value]))];
+      const n = count();
+      // Skip the previous round's categories when there are enough others.
+      const fresh = names.filter(x => !last.includes(x));
+      const pool = fresh.length >= n ? fresh : names;
+      last = [];
+      while (last.length < n && pool.length) {
+        last.push(...pool.splice(Math.floor(Math.random() * pool.length), 1));
+      }
+      return last.map(name => {
+        const el = document.createElement(own ? 'span' : 'a');
+        el.textContent = name;
+        if (!own) {
+          el.href = 'https://fi.wikipedia.org/wiki/' + encodeURIComponent('Luokka:' + (PAGE[name] ?? name).replaceAll(' ', '_'));
+          el.target = '_blank';
+          el.rel = 'noopener noreferrer';
+        }
+        const row = document.createElement('div');
+        row.append(el);
+        return row;
+      });
     }
 
     /* ---------- Countdown ---------- */
@@ -189,21 +374,21 @@
       try { audio ??= new AudioContext(); audio.resume(); } catch { /* no sound */ }
       stop();
       $('next').disabled = $('pause').disabled = true;
-      $('link').hidden = true;
-      $('category').textContent = 'Arvotaan…';
+      $('note').hidden = true;
+      $('categories').textContent = 'Arvotaan…';
+      $('categories').classList.remove('many');
       $('letter').textContent = '?';
       $('time').textContent = '–';
       $('time').classList.remove('low');
       try {
-        const name = await randomCategory();
-        $('category').textContent = name;
+        const rows = await drawCategories();
+        $('categories').replaceChildren(...rows);
+        $('categories').classList.toggle('many', rows.length > 3);
         $('letter').textContent = $('letterMode').value || pick(COMMON);
-        $('link').href = 'https://fi.wikipedia.org/wiki/' + encodeURIComponent('Luokka:' + name.replaceAll(' ', '_'));
-        $('link').hidden = false;
         left = seconds() * 1000;
         run();
       } catch {
-        $('category').textContent = 'Wikipediaan ei saatu yhteyttä. Yritä uudelleen.';
+        $('categories').textContent = 'Wikipediaan ei saatu yhteyttä. Yritä uudelleen.';
       } finally {
         $('next').disabled = false;
       }
