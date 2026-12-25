@@ -1,6 +1,6 @@
 // Draws the state the host sent. Fog is laid here: a phone shows its own zone,
 // the ones next to it (diagonally too, if the host allows diagonals), and what a hit gave away.
-import { COLORS, FLIGHT, SHIPS, fits, fleet, inLine, line, near, player, ranking, canStart, reach, shipCells, shotAt, targets, turn, valid } from './rules.js'
+import { COLORS, FLIGHT, MAX_PLAYERS, SHIPS, fits, fleet, inLine, line, near, player, ranking, canStart, reach, shipCells, shotAt, targets, turn, valid } from './rules.js'
 import { Pad, url } from './draw.js'
 import { qr, qrPath } from './qr.js'
 
@@ -28,7 +28,7 @@ const OPTION_ICONS = {
 }
 
 export class View {
-  constructor({ me, pick, place, option, count, face, draw, start, lobby, stop, share }) {
+  constructor({ me, pick, place, option, count, bot, face, draw, start, lobby, stop, share }) {
     Object.assign(this, { me, pick, place })
     this.S = null
     this.deadline = this.total = 0
@@ -61,6 +61,10 @@ export class View {
     }))
     $('wipe').onclick = () => this.board.clear()
     $('drawn').onclick = () => this.pad(false)
+    this.more = Object.assign(document.createElement('button'), { className: 'chip none', textContent: '🤖' })
+    this.more.setAttribute('aria-label', 'Add a bot')
+    this.onBot = bot
+    this.more.onclick = () => bot()
     $('start').onclick = $('replay').onclick = start
     $('setup').onclick = lobby
     $('qr').onclick = share
@@ -147,7 +151,7 @@ export class View {
       if (!c) {
         c = document.createElement('button')
         c.append(document.createElement('em'), document.createElement('b'))
-        c.onclick = () => { if (p.id === this.me && this.S.phase === 'lobby') this.pad(true) }
+        c.onclick = () => { if (this.S.phase !== 'lobby') return; if (p.id === this.me) this.pad(true); else if (p.bot && this.hosting) this.onBot(p.id) }
         this.chips.set(p.id, c)
         box.append(c)
       }
@@ -156,7 +160,9 @@ export class View {
       c.style.setProperty('--c', color(p))
       p.on ? paint(em, p) : text(em, '📶')
       const pen = c.querySelector('u')
-      if (lobby && p.id === this.me) { if (!pen) c.append(Object.assign(document.createElement('u'), { textContent: '✏️' })) } else pen?.remove()
+      const badge = !lobby ? '' : p.id === this.me ? '✏️' : p.bot && this.hosting ? '✕' : ''
+      if (badge && !pen) c.append(Object.assign(document.createElement('u'), { textContent: badge }))
+      if (!badge) pen?.remove()
       b.hidden = lobby
       // What this player has earned; for the dead, the place they made.
       const out = !p.alive && p.zone >= 0
@@ -166,9 +172,9 @@ export class View {
       if (done && !tick) c.append(Object.assign(document.createElement('i'), { textContent: '✓' }))
       if (!done) tick?.remove()
     }
-    const alone = lobby && S.players.length < 2, none = box.querySelector('.none')
-    if (alone && !none) box.append(el('chip none'))
-    if (!alone) none?.remove()
+    const more = lobby && this.hosting && S.players.length < MAX_PLAYERS
+    if (more) box.append(this.more)
+    else this.more.remove()
   }
   plus(chip, what) {
     const e = el('plus', what)

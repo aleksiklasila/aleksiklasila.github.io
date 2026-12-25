@@ -1,7 +1,7 @@
 // A star over PeerJS. The room's name is its key and a generation: if the host
 // is gone, a guest carries the room on under the next one, and all meet there.
 const PREFIX = 'aleksiklasila-ships-'
-export const VERSION = 9
+export const VERSION = 10
 const PING = 2000, SILENT = 8000, OPENING = 9000
 const iceServers = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }]
 const CHARS = 'abcdefghjkmnpqrstuvwxyz23456789'

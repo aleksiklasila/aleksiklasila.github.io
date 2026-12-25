@@ -26,12 +26,13 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; align-item
 .chip b { font-size: 11px; height: 14px; line-height: 14px; letter-spacing: -1px; white-space: nowrap }
 .chip b.place { font-size: 17px }
 .chip.me { box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--ink) }
-.chip u { position: absolute; left: -5px; bottom: -5px; width: 22px; height: 22px; border-radius: 50%; background: #fff; text-decoration: none; font: 13px/22px system-ui; text-align: center }
+.chip u { color: #0b2a40; position: absolute; left: -5px; bottom: -5px; width: 22px; height: 22px; border-radius: 50%; background: #fff; text-decoration: none; font: 13px/22px system-ui; text-align: center }
 img { display: block; width: 1.25em; height: 1.25em; image-rendering: pixelated; pointer-events: none }
 .chip.off em { animation: pulse 1s infinite alternate }
 .chip.out { filter: grayscale(1) brightness(.6) }
 .chip i { position: absolute; right: -4px; top: -4px; font: 700 13px/20px system-ui; width: 20px; height: 20px; border-radius: 50%; background: #fff; color: #4f9d5d; text-align: center; animation: pop .2s }
-.chip.none { background: none; border: 3px dashed var(--tile); animation: pulse 1s infinite alternate }
+.chip.none { background: none; border: 3px dashed var(--lit); font-size: 24px }
+.chip.none::after { content: '+'; position: absolute; right: -5px; top: -5px; width: 22px; height: 22px; border-radius: 50%; background: var(--go); color: #0b2a40; font: 700 18px/21px system-ui }
 #chips:has(.chip:nth-child(6)) .chip em { font-size: 21px }
 .plus { position: absolute; left: 50%; top: 100%; z-index: 9; font-size: 24px; color: #7fe08d; pointer-events: none; text-shadow: 0 0 4px var(--bg), 0 0 4px var(--bg) }
 

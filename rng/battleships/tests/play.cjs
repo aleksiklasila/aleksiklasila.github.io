@@ -181,6 +181,32 @@ const until = async (what, fn, ms = 20000) => { const end = Date.now() + ms; whi
       await until('latecomer watches', async () => await d.locator('.chip').count() === 4 && await linked(d), 25000)
       await shot(d, '9-latecomer')
     },
+    // Alone against bots.
+    async bots() {
+      const a = await open(base)
+      await scribble(a); await until('room open', () => a.locator('#qr:not(.wait)').count())
+      for (let i = 0; i < 7; i++) await a.locator('.chip.none').tap()
+      assert.equal(await a.locator('.chip').count(), 8); assert.equal(await a.locator('.chip.none').count(), 0, 'full')
+      await shot(a, '13-bots')
+      const b = await open(a.url())
+      await scribble(b)
+      await until('a person takes a seat', async () => (await state(a)).players.filter(p => !p.bot).length === 2 && (await state(a)).players.length === 8)
+      for (let i = 0; i < 4; i++) await a.locator('.chip', { hasText: '✕' }).first().tap()
+      await until('two bots left', async () => (await state(b)).players.length === 4)
+      await a.locator('[data-key=t]').tap()
+      await begin([a, b])
+      await tapZone(a); await tapZone(b)
+      await phase(a, 'aim', 3000)
+      for (const p of [a, b]) { await tapZone(p); await sleep(250); await p.locator('#cells u').nth(33).tap() }
+      await phase(b, 'fire', 3000)
+      assert.equal(new Set((await state(b)).shots.map(s => s.by)).size, 4, 'bots shoot too')
+      // The host leaves; a person, not a bot, takes over, and the bots play on.
+      await a.context().close()
+      const id = await idOf(b)
+      await until('b leads', async () => (await state(b)).host === id && await linked(b), 30000)
+      assert.equal((await state(b)).players.filter(p => p.on).length, 3)
+      await phase(b, 'move', 12000); await tapZone(b); await phase(b, 'aim', 9000)
+    },
     // A power is offered while aiming, and gone once used.
     async power() {
       const { all: [a, b] } = await gather('Pixel 5')
