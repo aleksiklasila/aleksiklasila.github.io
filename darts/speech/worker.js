@@ -2,7 +2,9 @@
 // In: {do: 'load', fetch: may download} and {do: 'hear', id, audio, before: the last round, finnish: likely spoken}. Out: progress, ready, heard and failed.
 importScripts('ort.webgpu.min.js?v=1', 'core.js?v=9');
 ort.env.wasm.wasmPaths = new URL('./', location.href).href;
-ort.env.wasm.numThreads = 1; // more would need headers that GitHub Pages does not send
+// Several cores only where ../isolate.js has made it possible, and not if that has failed here before.
+const CORES = navigator.hardwareConcurrency || 1, THREADS = !self.crossOriginIsolated || /[?&]one/.test(location.search) ? 1 : CORES > 2 ? Math.min(4, CORES - 1) : CORES;
+ort.env.wasm.numThreads = THREADS;
 
 const HF = 'https://huggingface.co', PIECE = 32 * 1024 * 1024, CACHE = 'darts-speech-1';
 const PARAKEET = `${HF}/ryusei-46/parakeet-ultra-ONNX-WebGPU/resolve/9c2bb9be4df050e495f0765470fff9335d8a3bd0/int4`;
@@ -85,15 +87,15 @@ async function load() {
         model = await open('webgpu');
     } catch(e) { model = await open('wasm'); }
     weights = null;
-    postMessage({ is: 'ready', provider: model.provider });
+    postMessage({ is: 'ready', provider: model.provider, threads: THREADS });
 }
 
 const oneWord = () => model.lead.subarray(-1.5 * SpeechCore.RATE);
 
 // What to hear the sound after, and how sure is enough. A few words of Finnish keep a lone "viis" from coming out as "peace".
-// One word of it works best. The processor alone is slow, so it gets fewer goes.
+// One word of it works best. One processor core alone is slow, so it gets fewer goes.
 function goes({ audio, before, finnish }) {
-    const word = oneWord(), quick = model.provider === 'webgpu';
+    const word = oneWord(), quick = model.provider === 'webgpu' || THREADS > 2;
     if(finnish) return quick ? [before ? [word, null, before] : [word, null], 0.95] : [audio.length < 64000 ? [word, null] : [word], 0.8];
     return quick ? [before ? [null, model.lead, before] : [null, model.lead], 0.95] : [audio.length < 64000 ? [null, model.lead] : [null], 0.8];
 }

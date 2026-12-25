@@ -20,7 +20,9 @@ It runs on the graphics chip, or on the processor where there is no WebGPU. `voc
 
 What was missed then has been worked on since. English does better: 305 of 320 in the last test, which was also used for tuning.
 
-In Finnish a sound is first heard after one Finnish word (the end of `finnish.pcm`): a single short word ("viis") says too little about the language, and what comes before it settles that. If the result is not sure, it is heard alone as well, and then after the round before it. If the app would still have to ask, the choices appear and the sound is heard once more, a little faster; when both put the same round first, it goes in. In English it is heard alone first, and not once more. Without WebGPU one look takes seconds, so there it is heard at most twice, and only once speaking pauses.
+In Finnish a sound is first heard after one Finnish word (the end of `finnish.pcm`): a single short word ("viis") says too little about the language, and what comes before it settles that. If the result is not sure, it is heard alone as well, and then after the round before it. If the app would still have to ask, the choices appear and the sound is heard once more, a little faster; when both put the same round first, it goes in. In English it is heard alone first, and not once more. Without WebGPU one look takes seconds, so it is heard only once speaking pauses, and with a single processor core at most twice. That got 856 of the last 928 recordings right, 23 wrong; hearing them as above 867, 13 wrong.
+
+Several cores at once need headers that GitHub Pages does not send. Where there is no WebGPU, `../isolate.js` adds them from the second visit on, which more than halves the time of a look.
 
 `finnish.pcm` is an artificial voice, made with [Supertonic](https://huggingface.co/Supertone/supertonic-3): "Tripla kakskyt, viisi ja ykkönen. Kuuskytkolme."
 

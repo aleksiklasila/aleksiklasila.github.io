@@ -33,7 +33,8 @@ const Voice = (() => {
 
     // --- THE NETWORK ---
     const Net = (() => {
-        let worker = null, state = saved('darts_pro_voice_net') ? 'saved' : 'none', share = 0, count = 0, slow = false; // none, saved, loading, ready
+        const TRIES = 'darts_pro_voice_tries';
+        let worker = null, state = saved('darts_pro_voice_net') ? 'saved' : 'none', share = 0, count = 0, slow = false, late = false; // none, saved, loading, ready
         const waiting = new Map();
 
         function start() {
@@ -41,12 +42,20 @@ const Voice = (() => {
             if(state === 'none' && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
             const known = state === 'saved';
             state = 'loading';
-            worker = new Worker('speech/worker.js?v=9');
+            // Several cores may be too much for a phone, which may even close the page: after two starts that came to nothing it is one core.
+            const tries = Number(saved(TRIES)) || 0;
+            if(window.crossOriginIsolated && tries < 2) {
+                store(TRIES, tries + 1);
+                window.addEventListener('pagehide', () => { if(state === 'loading') store(TRIES, tries); }); // left by choice, not closed by the phone
+            }
+            worker = new Worker(`speech/worker.js?v=10${tries < 2 ? '' : '&one'}`);
             worker.onmessage = ({ data }) => {
                 if(data.is === 'progress') { share = data.share; if(!known) render(); }
                 else if(data.is === 'downloaded') store('darts_pro_voice_net', '1');
                 else if(data.is === 'ready') {
-                    state = 'ready'; slow = data.provider !== 'webgpu';
+                    if(tries < 2) store(TRIES, 0);
+                    state = 'ready'; slow = data.provider !== 'webgpu'; late = slow && !(data.threads > 2);
+                    if(slow && !window.crossOriginIsolated && navigator.serviceWorker) navigator.serviceWorker.register('isolate.js').catch(() => {}); // faster from the next visit on
                     if(!known) { toast(say('ready'), 4000); render(); }
                 } else if(data.is === 'heard') { const w = waiting.get(data.id); waiting.delete(data.id); if(w) w.ok(data.texts); }
                 else if(data.is === 'failed') fail(data.error, known);
@@ -58,6 +67,7 @@ const Voice = (() => {
         function fail(error, known) {
             console.warn('Speech network:', error);
             const loaded = state === 'ready';
+            if(window.crossOriginIsolated && error !== 'gone' && (loaded || known)) store(TRIES, 2);
             if(worker) worker.terminate();
             worker = null;
             const gone = error === 'gone';
@@ -78,7 +88,7 @@ const Voice = (() => {
             });
         }
 
-        return { start, hear, get slow() { return slow; }, get state() { return state; }, get share() { return share; }, usable: () => state === 'saved' || state === 'ready' || (state === 'loading' && !!saved('darts_pro_voice_net')) };
+        return { start, hear, get slow() { return slow; }, get late() { return late; }, get state() { return state; }, get share() { return share; }, usable: () => state === 'saved' || state === 'ready' || (state === 'loading' && !!saved('darts_pro_voice_net')) };
     })();
 
     // --- LISTENING WITH THE NETWORK ---
@@ -171,7 +181,7 @@ const Voice = (() => {
                 session = null;
                 const done = heard(last || []);
                 if(done) earlier = cut().slice(0, Math.max(0, meter.to - meter.from) + RATE * 0.6).slice(-RATE * 4);
-                else if(done === false && lang === 'fi' && !Net.slow) lookAgain(cut(), last);
+                else if(done === false && lang === 'fi' && !Net.late) lookAgain(cut(), last);
             } catch(e) {
                 if(session !== me) return;
                 session = null;
@@ -295,7 +305,7 @@ const Voice = (() => {
     }
 
     // The choices are on the screen already. If the same sound heard another way puts the first one first too, it goes in.
-    // Not on the processor alone: there it would come many seconds later.
+    // Not on one processor core alone: there it would come many seconds later.
     async function lookAgain(audio, texts) {
         const list = found, still = () => found === list && chosen === -1 && !session && canThrow() && step === now() && JSON.stringify(dartState) === before;
         try {
