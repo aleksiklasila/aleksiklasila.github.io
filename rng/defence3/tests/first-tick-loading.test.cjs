@@ -83,7 +83,7 @@ for (const worker of [false,true]) {
 {
     const {c,step} = setup(false);
     const worker = fs.readFileSync(require('node:path').join(__dirname,'../src/things/worker.js'),'utf8');
-    c.localDefeated=false;
+    c.localDefeated=false; c.turnState=null;
     let calls=0; c._queueLocalAction=()=>++calls;
     vm.runInContext(worker.slice(worker.indexOf('function queueAction(action)'),worker.indexOf("// The host's administrative commands")),c);
     c.queueAction({action:'move'}); assert.equal(calls,0,'input blocked while loading');

@@ -2171,6 +2171,9 @@ body.seats-arena #game-area canvas { pointer-events: none; }
 body.seats-arena #hud :is(.count-control, #btn-default-build, #btn-default-auto-upgrade, #btn-locks) { display: none !important; }
 #turn-hud button { background: #1f4a74; border: 1px solid #69b0f0; border-radius: 4px; color: #fff; }
 #turn-hud button:hover { filter: brightness(1.2); }
+/* (Under a finger.) */
+body.mui #turn-hud button { min-height: 38px; min-width: 76px; }
+body.mui .turn-card { margin-top: 8vh; }
 /* The shop for several at once: a column each. */
 #shop-popup.is-many { width: min(1240px, calc(100vw - 16px)); }
 @media (max-width: 1100px) { .menu-dialog.is-many .shop-foot button { min-width: 0; padding: 4px; gap: 3px; font-size: 12px; } .is-many .shop-foot kbd { flex: none; padding: 0 2px; } }

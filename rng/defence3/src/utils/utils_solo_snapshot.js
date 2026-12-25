@@ -14,6 +14,7 @@ function buildSoloGameSnapshotParts(context) {
     emit({ kind: SOLO_SNAPSHOT_KIND, version: SOLO_SNAPSHOT_VERSION, createdAt: context.createdAt,
         settings: context.settings, seed: gameSeed, width: GRID_W, height: GRID_H,
         teams: activeTeamIds, teamColors: context.teamColors, player: context.player, camera: context.camera,
+        ...(simAi !== null && AI_TEAMS.length ? { ais: { teams: AI_TEAMS, setup: AI_SETUP, homes: simAi.state.homes } } : {}),
         ...(context.turns ? { turns: context.turns } : {}), sourceTick: currentTick, players: players.map(p => ({ energy: p.energy, astar: p.astar,
             researchLevels: p.researchLevels,
             researchPoints: Math.max(0, Number(p.researchPoints) || 0) })) });
@@ -447,8 +448,11 @@ function applySoloScene(scene) {
     for(const a of groups.values()) _actionBacklog.push([a.owner,{action:a.action,targetX:a.targetX,targetY:a.targetY,unitIds:a.unitIds}]);
     _markCombinedBgFullDirty();
     turnBuild(activeTeamIds);
-    // (Nobody plays the other teams of a scene: none is waited for.)
-    if (turnState !== null) turnState.out = activeTeamIds.filter(t => !(TURNS.seats.length ? TURNS.seats.includes(t) : t === h.player));
+    if (AI_TEAMS.length) {
+        const homes = {};
+        for (const t of activeTeamIds) { const at = Number(h.ais.homes && h.ais.homes[t]); if (Number.isInteger(at) && at >= 0 && at < GRID_W * GRID_H) homes[t] = { gx: at % GRID_W, gy: Math.floor(at / GRID_W) }; }
+        simAiOn().build(homes);
+    }
     if (typeof simMatchPrepare === 'function') simMatchPrepare();
     if (typeof simHeapSetupDone === 'function') simHeapSetupDone();
 }
@@ -486,6 +490,10 @@ async function restoreSoloGameSnapshot(scene) {
         activeTeamIds = h.teams.slice(); teamColorById = { ...h.teamColors };
         // (A scene has units and buildings, not a mode's scores, waves and rounds.)
         if (MODE) { MODE = null; gameMode = 'destroy'; }
+        // (The AIs it was played with play on: from their homes, by what stands there.)
+        AI_TEAMS = h.ais && menuExperimentalOn() ? aiTeamsValid(h.ais.teams).filter(t => h.teams.includes(t) && t !== h.player) : [];
+        AI_SETUP = aiSetupValid(h.ais && h.ais.setup, AI_TEAMS);
+        if (AI_TEAMS.length) EXPERIMENTAL_ON = true;
         turnsLoad(h);
         initAudio(); startGameSkipStarters = true; startGameSkipMap = true;
         try { startGame(); } finally { startGameSkipStarters = false; startGameSkipMap = false; }
