@@ -229,10 +229,20 @@ for(const w of ['se', 'toi', 'sen', 'siinä', 'mun tikka', 'toka', 'toisen', 'he
 // Two darts at once, and the little words that stick to each other.
 const three = [[20, 1], [1, 1], [18, 3]].map(([val, mult]) => ({ val, mult, near: { [`${val}x${mult}`]: 0 } })), full = { ...cam, parts: three, thrown: 3 };
 for(const [t, want] of [['Kaks ekaa oli kyllä viitosia.', '1:1x5 2:1x5'], ['Toka ja vika oli ohi.', '2:1x0 3:1x0'], ['Kuuleka on oikeasti tupla 19 ja vika 20.', '1:2x19 3:1x20'], ['Heitoka pitäisi olla kolme eikä yksi.', '2:1x3'],
-    ['Okei, eikä pitäisi olla tupla seiska ja vika tripla vitonen.', '1:2x7 3:3x5'], ['Viika pitäisi olla 19.', '3:1x19'], ['oli 14 ja kolmas oli 18.', '2:1x14 3:1x18'], ['No niin, perus se.', 'undo'], ['Kumoo.', 'undo'], ['Vuoro vaihtuu.', 'next']]) {
+    ['Okei, eikä pitäisi olla tupla seiska ja vika tripla vitonen.', '1:2x7 3:3x5'], ['Viika pitäisi olla 19.', '3:1x19'], ['oli 14 ja kolmas oli 18.', '2:1x14 3:1x18'], ['No niin, perus se.', 'undo'], ['Kumoo.', 'undo'], ['Vuoro vaihtuu.', 'next'], ['Vaihda pelaajaa.', 'next'], ['Kumotaan toi.', 'undo'],
+    ['Ykkönen onkin kakstoista.', '2:1x12'], ['Vaihda ykkönen kahteentoista.', '2:1x12'], ['Ei se eka mikään sinkku ollu vaan tripla.', '1:3x20'], ['Toi keskimmäinen on tupla ykkönen.', '2:2x1'], ['Vika tippu pois.', '3:1x0'], ['Korjaa eikä tripla seiska.', '1:3x7']]) {
     const b = I.understand([{ text: t, p: 1 }], full)[0], a = b && b.p >= 0.6 && b.action, got = !a ? null : a.darts ? Object.entries(a.darts).map(([k, d]) => `${k}:${d.mult}x${d.val}`).join(' ') : a.do;
     L.push(t);
     if(got === want) ok++; else { console.log('BAD two', t, got); process.exitCode = 1; }
+}
+// About darts, but not a score.
+for(const t of ['Tarvin tripla kakskyt.', 'Nyt tripla kakskyt.', 'Se oli siinä.', 'Kuka seuraavaks?', 'Vielä yks.', 'Hyvä vitonen.', 'Oliko se tripla?', 'Oisko tupla viis?', 'Peli on ohi.', 'Ota pois se takki.', 'Heitä kakskyt.', 'Mä yritän tupla kasia.']) {
+    L.push(t);
+    if(I.idle(t) && I.chatter(t, full)) ok++; else { console.log('BAD idle', t); process.exitCode = 1; }
+}
+for(const t of ['Tripla kakskyt.', 'Toka oli viis.', 'Nyt tuli tripla kakskyt.', 'Seuraava.', 'Se oli tripla.', 'Ota pois se.', 'Se on ohi.', 'Tripla kakskyt, vitonen ja vielä ykkönen.', 'Heitin kakskyt.']) {
+    L.push(t);
+    if(!I.idle(t)) ok++; else { console.log('BAD not idle', t); process.exitCode = 1; }
 }
 console.log('Sums, clock and corrections put differently', ok, '/', L.length);
 }

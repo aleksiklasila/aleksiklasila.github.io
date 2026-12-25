@@ -558,7 +558,7 @@ const Voice = (() => {
     // Said among other words or not heard well, but right beside what the camera saw: that is about the dart.
     function beside(best, texts, ctx) {
         const a = best && best.action;
-        return !!a && a.do === 'set' && best.p >= APPLY && !!ctx.fix && Object.entries(a.darts).every(([n, d]) => nearly(ctx, n, d)) && SpeechIntent.scored(texts[0].text);
+        return !!a && a.do === 'set' && best.p >= APPLY && !!ctx.fix && !(ctx.auto && SpeechIntent.idle(texts[0].text)) && Object.entries(a.darts).every(([n, d]) => nearly(ctx, n, d)) && SpeechIntent.scored(texts[0].text);
     }
     const NAMED = /(eka|toka|vika|ensim|toi[sn]|kolma|viime|first|second|third|last|vaan|eikä|but|not) ?/i; // tells which dart is meant
     function nearly(ctx, n, d) {
