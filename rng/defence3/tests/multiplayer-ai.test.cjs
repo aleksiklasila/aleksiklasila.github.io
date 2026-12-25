@@ -1,7 +1,7 @@
 // The computer's teams (src/ai, experimental) in real lockstep matches: every peer has the same state at every tick, with
 // no AI traffic of any kind; one that comes back, a host that leaves, a host alone with AIs, the arena; and a match
 // without them, which loads nothing of them.
-//   node tests/multiplayer-ai.test.cjs [off|play|many|settings|watch|reload|waiting|early|king|moved|rematch|alone|arena|local|keyboard|worker]
+//   node tests/multiplayer-ai.test.cjs [off|play|many|settings|watch|reload|waiting|early|king|moved|rematch|alone|arena|local|keyboard|crowd|worker]
 const assert = require('node:assert/strict');
 const H = require('./net-harness.cjs');
 
@@ -218,6 +218,16 @@ const TESTS = {
         for (let i = 0; i < 40; i++) { await world.run(400); host.eval(`for (const t of seatTeams) seatAct(t, { action: 'attackMove', unitIds: units.filter(u => u.owner === t && !u.dead).map(u => u.id), targetX: 300 + ${i} * 8, targetY: 400 })`); }
         assert.ok(await world.runUntil(() => all.every(p => p.eval('gameOver')), 200000, 200), 'until one army is left');
         return clean(world, all, 'keyboard');
+    },
+    // A full house: four at the host's keyboard, one elsewhere, an AI.
+    async crowd() {
+        const { world, host, guests, all } = await match({ controls: { 'cfg-gamemode': 'arena' }, start: { teams: [0, 1] }, ais: [5], setup: 'lobbyLocals = [2, 3, 4].map(t => ({ t, name: "P" + t })); gameMode = "arena"; MODE_SETUP = { ...MODE_SETUP_DEFAULT, size: 200, army: "mix", wins: 1 };' });
+        for (const p of all) assert.deepEqual(get(p, '[activeTeamIds, LOCAL_TEAMS, AI_TEAMS]'), [[0, 1, 2, 3, 4, 5], [2, 3, 4], [5]]);
+        assert.deepEqual([host.eval('seatTeams.join()'), guests[0].eval('seatTeams.join()')], ['0,2,3,4', '']);
+        for (let i = 0; i < 40; i++) { await world.run(400); for (const p of all) p.eval(`for (const t of localSeatsOn() ? seatTeams : [localPlayerId]) seatAct(t, { action: 'attackMove', unitIds: units.filter(u => u.owner === t && !u.dead).map(u => u.id), targetX: 300 + ${i} * 8, targetY: 400 })`); }
+        assert.ok(await world.runUntil(() => all.every(p => p.eval('gameOver')), 200000, 200), 'until one army is left');
+        assert.equal(host.eval('winner'), guests[0].eval('winner'));
+        return clean(world, all, 'crowd');
     },
     // The simulation in its worker on one side, in the page on the other.
     async worker() {

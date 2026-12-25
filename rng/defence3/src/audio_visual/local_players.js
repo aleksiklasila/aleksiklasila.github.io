@@ -455,10 +455,10 @@ function localTurnHeld() {
     return _seats.held && gameStarted && !gameOver && !isMultiplayer;
 }
 function seatTurnBegin() { _seats.held = false; _seats.hudHtml = ''; }
-function turnRefused() {
+function turnRefused(ms = 350) {
     // (Whose turn it is flashes.)
     const el = document.querySelector('#turn-hud .turn-line');
-    if (el && el.animate) el.animate([{ transform: 'scale(1.18)', filter: 'brightness(2)' }, { transform: 'none', filter: 'none' }], 350);
+    if (el && el.animate) el.animate([{ transform: 'scale(1.18)', filter: 'brightness(2)' }, { transform: 'none', filter: 'none' }], ms);
 }
 // The page to another team at this device: its camera and groups, nothing of the last one's.
 function _seatShow(t) {
@@ -486,8 +486,9 @@ function localHud() {
     const S = turnState;
     if (S === null) return;
     const seat = localSeatsOn() && seatTeams.includes(S.t);
+    let begins = false;
     if (_seats.turnN !== S.n && !matchInitializationBlocksInput()) {
-        _seats.turnN = S.n;
+        _seats.turnN = S.n; begins = !gameOver;
         if (seat && !localDefeated) {
             _seatShow(S.t);
             _seats.held = !isMultiplayer && !gameOver && localSeatsAlive().length > 1 && _seatWait > 0;
@@ -514,4 +515,6 @@ function localHud() {
         + (_seats.held ? `<div class="turn-card" style="--c:${getTeamDisplayColor(S.t)}"><b>${name}</b><button type="button" id="btn-turn-begin">${_seatWait < Infinity ? Math.max(1, Math.ceil((_seats.heldTo - now) / 1000)) : 'Begin'}</button></div>` : '');
     if (_seats.hudHtml !== html) { _seats.hudHtml = html; el.innerHTML = html; }
     el.hidden = !html;
+    // (One's own turn: the line flashes, for whoever looked elsewhere.)
+    if (begins && mine) turnRefused(700);
 }

@@ -158,6 +158,7 @@ async function turns(browser) {
     const first = await J('turnState.t'); assert.ok(first < 2); assert.equal(await J('localPlayerId'), first);
     await sleep(3000); const at = await J('gameTime'); await sleep(2000); assert.equal(await J('gameTime'), at, 'the world waits for who begins');
     await p.shot('turn-card');
+    await J("window.__flash = 0; (f => { turnRefused = ms => { if (ms) __flash++; f(ms); }; })(turnRefused)");
     await p.keyboard.press('Enter'); await p.until(`gameTime > ${at + 10}`);
     await p.shot('turn');
     // Its own orders alone count.
@@ -167,6 +168,7 @@ async function turns(browser) {
     await p.click('#btn-turn-end'); await p.until(`turnState.t !== ${first}`);
     // Round to the other here (an AI between them maybe, for its 16 seconds), then the time runs out by itself.
     await begun(1 - first); assert.equal(await J('ownTeamId()'), 1 - first);
+    assert.equal(await J('__flash'), 1, 'its turn is shown, not the AI\'s');
     await p.keyboard.press('Enter');
     // The next ones after a second each.
     await J('_seatWait = 1');
