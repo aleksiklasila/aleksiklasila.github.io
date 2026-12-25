@@ -246,9 +246,15 @@ for(const [t, want] of [['Kakstoista.', 'toka oli kakstoista'], ['Se oli tripla.
     L.push(t);
     if(I.placed(t, 1) === want) ok++; else { console.log('BAD placed', t); process.exitCode = 1; }
 }
-for(const [t, want] of [['Uus peli.', 'again'], ['Millä mä pääsen ulos?', 'aim'], ['Kerro tilanne.', 'score'], ['Mistä ovi kiinni?', null]]) {
+for(const [t, want] of [['Uus peli.', 'again'], ['Millä mä pääsen ulos?', 'aim'], ['Kerro tilanne.', 'score'], ['Sano uudestaan.', 'repeat'], ['Mitä sä sanoit?', 'repeat'], ['Mistä ovi kiinni?', null]]) {
     L.push(t);
     if(I.wish(t) === want) ok++; else { console.log('BAD wish', t); process.exitCode = 1; }
+}
+// Digits that stand for two things: the likelier one goes in, the other one is offered.
+for(const [t, first, second] of [['3, 20.', 60, 23], ['23.', 23, 60], ['2 ja 2 vitosta.', 30, 12]]) {
+    L.push(t);
+    const got = I.understand([{ text: t, p: 1 }], { sums: true, x01: true, double: true, score: 501, parts: null, thrown: 0 }).map(f => f.action.total || f.action.darts.reduce((a, d) => a + d.val * d.mult, 0));
+    if(got[0] === first && got[1] === second) ok++; else { console.log('BAD twin', t, got); process.exitCode = 1; }
 }
 // Nothing more to wait for, and what may still go on.
 for(const [t, want] of [['kuuskyt', true], ['kakskytkuus', true], ['nelkyt.', true], ['26', true], ['kolme kertaa viis', true], ['kakskyt', false], ['kakskyt kuus', false], ['kakskyt ja yks', false], ['tripla kakskyt', false], ['viiskyt', false], ['kakskyt, viis', false]]) {

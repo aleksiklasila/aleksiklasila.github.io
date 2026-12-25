@@ -63,13 +63,15 @@ const Caller = (() => {
         return way ? [w.left(rem), ...(whole ? way : way.slice(0, 1)).map(l => spot(l, w))].join(', ') : '';
     }
 
+    let spoken = ''; // what was said last, for "sano uudestaan"
+
     // Answers to questions (speech-intent.js, wish).
     function tell(what) {
         if(!players.length) return;
         const w = W, p = players[currentPlayerIndex], res = calculateScore(p.score, p);
         const target = gameMode === 'clock' ? w.aim(res.nextTarget) : gameMode === 'shanghai' ? w.aim(p.history.length) : '';
         const state = players.map(o => `${o.name} ${gameMode === 'clock' ? (o.finished ? w.done : o.score === 21 ? w.bull : o.score) : o === p && gameActive ? res.rem : o.score}`).join(', ');
-        const text = what === 'who' ? p.name : what === 'aim' ? finish(w, true) || target || (gameMode === 'x01' ? `${w.left(res.rem)}, ${w.ring[3]}20` : state) : what === 'left' ? (gameMode === 'x01' ? w.left(res.rem) : target || state) : state;
+        const text = what === 'repeat' && spoken ? spoken : what === 'who' ? p.name : what === 'aim' ? finish(w, true) || target || (gameMode === 'x01' ? `${w.left(res.rem)}, ${w.ring[3]}20` : state) : what === 'left' ? (gameMode === 'x01' ? w.left(res.rem) : target || state) : state;
         if(on()) speak(text); else toast(text, 4000);
     }
 
@@ -150,6 +152,7 @@ const Caller = (() => {
         waiting = null;
         if(!text) return;
         if(!on()) return;
+        spoken = text;
         clearTimeout(waited);
         if(!Voice.giveWay()) { // somebody is speaking to the phone: afterwards, but not for ever in a loud room
             waiting = text;

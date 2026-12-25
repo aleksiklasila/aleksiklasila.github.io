@@ -253,7 +253,7 @@ const SpeechIntent = (() => {
         [/\b(oli|on|meni|osui?) (ykkös|kakkos|kolmos|nelos|vitos|viitos|kutos|seiska|kasi|ysi|kympi)(?:essä|ssä|ssa|een|aan|iin)$/, (_, a, n) => `${a} ${n.replace(/s$/, 'nen').replace('kympi', 'kymppi')}`],
         [new RegExp(`^(${WHICH}) ei (?:ollut?|oo|ole)(?: mikään)? (tripla|tupla)a?$`), '$1 ei ollut $2 vaan sinkku'],
         [/^(?:eiku|eikun|hups|hupsis|oho|ai|ei|voitko|voisitko|voiks|voiksä|voitsä)[ ,]+(?:peru|perua|kumoa|kumota|peruuta|peruuttaa|kumoo)(?: (?:sen?|toi|ton|äskeinen|äskeisen|viimeinen|viimeisen|viimeisin))?$/, 'kumoa'], [/^(?:ota|otetaan) (?:(?:se|toi) (?:viimeinen |viimenen |viime |edellinen )?pois|pois (?:se|toi) (?:viimeinen|edellinen))$/, 'kumoa'], [/^(?:siirrytään |mennään )seuraavaan$/, 'seuraava'],
-        [/^((?:hei|no niin|no|okei|joo)[ ,]+)?(?:kumoa|peru|peruuta|poista) (?:viime|viimenen|viimeinen|viimeisin|edellinen|toi) (?:heitto|tikka)$/, 'kumoa'], [/^(?:seuraavan?|toisen) (?:pelaajan )?vuoro$/, 'seuraava'], [/^(?:pelkät |kaikki )?nollat (?:tuli|oli)$/, 'nolla'], [/\byh(?:d)?entoista\b/, 'yksitoista'],
+        [/^((?:hei|no niin|no|okei|joo)[ ,]+)?(?:kumoa|peru|peruuta|poista) (?:viime|viimenen|viimeinen|viimeisin|edellinen|toi) (?:heitto|tikka)$/, 'kumoa'], [/^(?:seuraavan?|toisen) (?:pelaajan )?(?:on )?vuoro$/, 'seuraava'], [/^(?:pelkät |kaikki )?nollat (?:tuli|oli)$/, 'nolla'], [/\byh(?:d)?entoista\b/, 'yksitoista'],
         [/\bk[eä]skim+äi(?:nen|sin|s)(?= )/, 'toinen'], [/\bkeskimmäisen(?= )/, 'toisen'],
         // it fell off, or never hit the board
         [new RegExp(`(^|\\s)(${WHICH}|viimenen)(?: tikka| nuoli)? (?:tippu|tippui|putos|putosi|kimpos|kimposi|lensi)(?: (?:pois|lattialle|maahan|seinään|ulos))?$`), '$1$2 oli ohi'],
@@ -300,6 +300,11 @@ const SpeechIntent = (() => {
     // "Eka", "toka" and "vika" are so short that they stick to the word beside them or are heard as another one.
     const NOW = '(?=[ ,]+(?:oli|on|meni|olis|olisi|olikin|pitäisi?|pitäis|piti|ei|kyllä|muuten|tikka|huti)(?: |$))', FIELD = '(?=[ ,]+(?:oli |on |meni )?(?:tripl\\S*|tupl\\S*|ohi|huti|bulli|\\d|\\S+(?:toista?|kyt|kymmentä|nen)|yksi?|kaksi?|kolme|neljä|viisi?|kuusi?|seiska|seitsemän|kasi|kahdeksan|kaheksan|ysi|yhdeksän|yheksän))';
     const PLACED = [
+        [/(^|[ ,.])toi ?to(ka|inen) /, '$1toi to$2 '], [/^mi[kt][aä] (?=heitto oli|tikka oli|meni (?:reuna|ohi|seinä))/, 'vika '], [/^vii?ka ?meni?t?(?:tei|ti)? (?=reuna|ohi|seinä)/, 'vika meni '],
+        [/^(\S+(?: tikka| heitto)?) (?:meni|osui|lensi) reuna(?:an|lle|lta|sta)?$/, '$1 meni ohi'], [/^(\S+(?: tikka| heitto)?) (?:putosi?|tippui?|tipahti|lähti) (?:pois|irti)$/, '$1 oli ohi'], [/^vii?t[oai]i?nen (?=oli|on|meni)/, 'vitonen '],
+        [/ohi(?=(?:yksi?|kaksi?|kolme|kasi|seiska|vitonen|ykkönen|kakkonen|kutonen|nelonen|ysi)(?:$|[ ,]))/, 'ohi, '], [/^(tripla|tupla) (\d+),? ohi,? /, '$1 $2, ohi, '], [/(^|[ ,])n[ao]pa ?kymppi/, '$1napakymppi'],
+        [/^(kaksi?|2),? tripla ?(kakskytä?|kaheksantoista|yheksäntoista|ysitoista|1\d|20)a?,? ja (\S+)$/, 'tripla $2, tripla $2, $3'], [/^(kaksi?|2),? tripla ?(kakskytä?|1[5-9]|20)$/, 'tripla $2, tripla $2'],
+        [/^eik[aä] ja ?t?toka /, 'eka ja toka '], [/(^|[ ,])tokaali /, '$1toka oli '], [/^kato nyt,? /, ''], [/^(\d)5istettä$/, '$10 pistettä'],
         [/ muuto[hr]i+n?(?=$|[ ,?])/, ' muut ohi'], [/(^|[ ,.])korjaa ?toka /g, '$1korjaa toka '], [/^mu ?toka /, 'mun toka '], [/(^|[ ,])to(?:o|g)a (?=oli|on|meni|tikka)/g, '$1toka '],
         [/^(?:se eikä|sekä) (?=tais)/, 'eka '], [/(,|^hei,? se) (?:mikä|riika|liika|pika) oli /, '$1 vika oli '], [/ (?:melonen|eloinen|levonen|elonen)(?=$|[ ,])/g, ' nelonen'],
         [/ 1satoista(?=$|[ ,])/, ' 12'], [/^(?:ritolla|virtula)(?= (?:\d|on |oli ))/, 'tripla'], [/ kutia$/, ' hutia'], [/^ei (\S+) vaan yhteen$/, 'ei $1 vaan ykkönen'], [/^laiteta triplaa?$/, 'laita eka triplaks'],
@@ -849,6 +854,7 @@ const SpeechIntent = (() => {
         if(/^(kuka|kenen|kenenkä)( \S+)? (vuoro|heittää|heittä|seuraava|nyt)( nyt| on)*$|^whose turn( is it)?$|^who( is|'s) (next|throwing|up)$/.test(t)) return 'who';
         if(/^(mikä |mikäs |mitkä |miten |mites )?(on |meidän )?(tilanne|pisteet|pistetilanne|pelitilanne)( nyt| on)?$|^(kerro|sano|lue) (meidän |nyt )?(tilanne|pisteet|pistetilanne)$|^kuka (nyt )?(johtaa|on johdossa|voittaa|on voitolla)( nyt)?$|^what('s| is) the score$|^score$/.test(t)) return 'score';
         if(/^(no |otetaan |pelataan |heitetään |aloita )*(uusinta\S*|revans\S*|uus peli|uusi peli|uusiks|uusiksi|toinen erä|vielä toinen peli|uus matsi|uusi matsi|uudestaan|uudelleen|toinen peli|rematch|new game|play again|again)$/.test(t)) return 'again';
+        if(/^(no |hei |siis )?((sano|sanoisitko|toista|kerro) (se |toi |tuo )?(uudestaan|uudelleen|vielä kerran)|(voitko |voisitko )?toistaa?( se| viel\S*)?|(mitä|mitäs|mitä se|mitä sä|mitä sinä) (sä |sinä )?(sanoit|sano)( äsken)?|en kuullu\S*)$/.test(t)) return 'repeat';
         return null;
     }
 
@@ -872,7 +878,7 @@ const SpeechIntent = (() => {
         '^(?:onko|onks|oliko|oliks|menikö|meniks|tuliko|tuliks|osuko|osuiko|osuiks|oisko|oisiko|olisko|olisiko|saisko|voisko|kuka|kumpi|miksi|miks|koska|missä|entä|entäs|joko|joks)(?: |$)',
         '(?:^| )(?:tarvin|tarviin|tarviit|tarvitsen|tarvii|tarvitaan|tarttis|tartten|yritän|yritä|yritetään|yrittää|tähtää|tähtään|tähtäät|heitä|heitän|heität|haluun|haluan|toivon|toivottavasti|jos|kunpa|riittää|riittäis|riittäisi|kelpaa|kelpais|melkein|meinas|meinasi)(?: |$)',
         '^(?:no |joo )?(?:vielä \\S+|\\S+ vielä)$', '^(?:hyvä|hieno|upea|kaunis|loistava|mahtava|kova|paska|surkea) \\S+$', '^(?:no |joo |ja )?(?:peli|homma|ilta|ohi|keikka) (?:on|oli)(?: ohi)?$',
-        '(?:^| )(?:ois|olis|olisi) ollut?(?: |$)', '(?:^| )(?:voitin|voitit|voitti|voitettiin|hävisin|hävisit|hävisi|hävittiin|viimeks|viimeksi|eilen|huomenna)(?: |$)', '^(?:no |joo |ja )?nyt (?:(?:tripla|tupla) )?\\S+$', '^(?:ota|ottakaa|vie) pois (?:se |toi |ne |noi )?(?!vii?m|tikka|heitto|se$|toi$)\\S+$',
+        '^(?:\\S+ )?\\S+ (?:viikko|viikkoo|viikkoa|päivää|tuntia|tuntii|minuuttia|minsaa|euroa|euroo|kilometriä|kilsaa|kaljaa|bissee|bisseä|vuotta)(?: |$)', '(?:^| )(?:ois|olis|olisi) ollut?(?: |$)', '(?:^| )(?:voitin|voitit|voitti|voitettiin|hävisin|hävisit|hävisi|hävittiin|viimeks|viimeksi|eilen|huomenna)(?: |$)', '^(?:no |joo |ja )?nyt (?:(?:tripla|tupla) )?\\S+$', '^(?:ota|ottakaa|vie) pois (?:se |toi |ne |noi )?(?!vii?m|tikka|heitto|se$|toi$)\\S+$',
         '^(?:no |joo |okei )?(?:se oli siinä(?: sitten)?|vaihto|valmis)$',
         '^(?:hei |no |joo )?(?:eka|toka|vika|kolmas|eikä|ensimmäinen|toinen|viimeinen) (?:on|oli|meni) väärin$' // and what was it?
     ].join('|'));
@@ -1139,7 +1145,21 @@ const SpeechIntent = (() => {
     ];
     const inTurn = (text, clock) => { const t = text.toLowerCase(), was = CLOCK.slice(clock ? 0 : 1).reduce((a, [re, to]) => a.replace(re, to), t); return was === t ? text : was; };
 
+    // The same digits for two things that people say: "3, 20" is "kolme kakskyt", "23" may be "kakskyt kolmesti",
+    // and "2 ja 2 vitosta" hardly starts with a two.
+    const TWINS = [[/^3[ ,.]+20$/, '20, 20, 20', 0.7], [/^2[ ,.]+20$/, '20, 20', 0.7], [/^23$/, '20, 20, 20', 0.28], [/^2 ja (?:2|kaksi) (?=\S+$)/, '20 ja 2 ', 0.65]];
+    function twins(texts, ctx) {
+        if(ctx.target || (ctx.thrown && !ctx.fix)) return texts;
+        return texts.flatMap(({ text, p }) => {
+            const t = text.replace(/^[\s.,]+|[\s.,!]+$/g, ''), twin = TWINS.find(([re]) => re.test(t));
+            return twin ? [{ text, p: p * (1 - twin[2]) }, { text: t.replace(twin[0], twin[1]), p: p * twin[2] }] : [{ text, p }];
+        });
+    }
+
+    const twin = (texts, ctx) => twins(texts.slice(0, 1), ctx).length > 1;
+
     function understand(texts, ctx) {
+        texts = twins(texts, ctx);
         const sums = new Map();
         let nothing = 0;
         texts.forEach(({ text, p }) => {
@@ -1185,6 +1205,7 @@ const SpeechIntent = (() => {
         const both = new Map();
         [...first, ...second].forEach(({ text, p }) => both.set(text, (both.get(text) || 0) + p / 2));
         const [a, b, c] = [first, second, [...both].map(([text, p]) => ({ text, p }))].map(texts => understand(texts, ctx)[0]);
+        if(twin(first, ctx)) return false; // the same digits again tell nothing
         return !!a && !!b && round(a, ctx) === round(b, ctx) && round(a, ctx) === round(c, ctx) && isSure(c);
     }
 
@@ -1263,6 +1284,6 @@ const SpeechIntent = (() => {
         return m ? `${['eka', 'toka', 'kolmas'][slot]} oli ${m[1]}` : text;
     }
 
-    return { BUST, pointed, placed, previous, bare, idle, answer, wish, wished, ours, scored: (text) => tokens(text).list.some(t => ['num', 'miss', 'bull', 'outer'].includes(t.k)), likely, chatter, aside: (text) => tokens(text).foreign > 1, understand, agree, other, read, whole, open };
+    return { BUST, twin, pointed, placed, previous, bare, idle, answer, wish, wished, ours, scored: (text) => tokens(text).list.some(t => ['num', 'miss', 'bull', 'outer'].includes(t.k)), likely, chatter, aside: (text) => tokens(text).foreign > 1, understand, agree, other, read, whole, open };
 })();
 if(typeof module !== 'undefined') module.exports = SpeechIntent;

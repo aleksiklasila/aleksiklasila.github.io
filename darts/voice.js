@@ -682,7 +682,7 @@ const Voice = (() => {
             if(found !== list || session && !session.auto || !canThrow() || step !== now() || JSON.stringify(dartState) !== state) return;
             const b = SpeechIntent.other(list[0], more, ctx, isSure), old = JSON.parse(before);
             if(b) offerInstead([dartState, result(b.action, old), ...list.slice(1, 2).map(f => result(f.action, old))]);
-            else dropInstead();
+            else if(!SpeechIntent.twin(more, ctx)) dropInstead();
         } catch(e) {}
     }
 
