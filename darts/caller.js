@@ -7,12 +7,12 @@ const Caller = (() => {
         fi: {
             tag: 'fi-FI', miss: 'ohi', bull: 'bulli', outer: 'ulkobulli', ring: ['', '', 'tupla ', 'tripla '], none: 'ei pisteitä', bust: 'yli', game: 'ja peli!', undone: 'kumottu',
             fixed: 'korjattu', or: (n) => `vai ${n}?`, starts: (n) => `${n} aloittaa`, left: (n) => `${n} jäljellä`, marks: (n) => !n ? 'ei merkkejä' : n === 1 ? 'yksi merkki' : `${n} merkkiä`,
-            aim: (n) => n === 21 ? 'seuraavaksi bulli' : `seuraavaksi ${n}`, won: (n) => `${n} voitti!`, nth: ['ensimmäinen', 'toinen', 'kolmas'], on: 'ääni päällä', done: 'valmis'
+            aim: (n) => n === 21 ? 'seuraavaksi bulli' : `seuraavaksi ${n}`, won: (n) => `${n} voitti!`, nth: ['ensimmäinen', 'toinen', 'kolmas'], on: 'ääni päällä', done: 'valmis', ready: 'kamera valmis', lost: 'taulu ei näy'
         },
         en: {
             tag: 'en-GB', miss: 'miss', bull: 'bull', outer: 'outer bull', ring: ['', '', 'double ', 'triple '], none: 'no score', bust: 'bust', game: 'and the game!', undone: 'undone',
             fixed: 'corrected', or: (n) => `or ${n}?`, starts: (n) => `${n} to throw first`, left: (n) => `${n} left`, marks: (n) => !n ? 'no marks' : n === 1 ? 'one mark' : `${n} marks`,
-            aim: (n) => n === 21 ? 'next the bull' : `next ${n}`, won: (n) => `${n} wins!`, nth: ['first', 'second', 'third'], on: 'sound on', done: 'done'
+            aim: (n) => n === 21 ? 'next the bull' : `next ${n}`, won: (n) => `${n} wins!`, nth: ['first', 'second', 'third'], on: 'sound on', done: 'done', ready: 'camera ready', lost: 'the board is not in view'
         }
     };
     const get = (key) => { try { return localStorage.getItem(key); } catch(e) { return null; } };
@@ -72,6 +72,9 @@ const Caller = (() => {
         const text = what === 'who' ? p.name : what === 'aim' ? finish(w, true) || target || (gameMode === 'x01' ? `${w.left(res.rem)}, ${w.ring[3]}20` : state) : what === 'left' ? (gameMode === 'x01' ? w.left(res.rem) : target || state) : state;
         if(on()) speak(text); else toast(text, 4000);
     }
+
+    function ready() { const w = W[lang()], p = players[currentPlayerIndex]; if(p) speak([w.ready, gameActive && !dartState.some(isThrown) ? upNext(w) : '']); }
+    function lost() { speak(W[lang()].lost); }
 
     function upNext(w) {
         const p = players[currentPlayerIndex], name = players.length > 1 ? p.name : '';
@@ -206,5 +209,5 @@ const Caller = (() => {
     }, { capture: true });
     if(window.speechSynthesis) speechSynthesis.getVoices(); // some browsers start loading them only now
 
-    return { look, tell, toggle, setLang, quiet, resume, render, get talking() { return performance.now() < until; }, get on() { return on(); }, get lang() { return lang(); } };
+    return { look, tell, ready, lost, toggle, setLang, quiet, resume, render, get talking() { return performance.now() < until; }, get on() { return on(); }, get lang() { return lang(); } };
 })();

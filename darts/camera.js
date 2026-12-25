@@ -314,6 +314,8 @@ const Camera = (() => {
         byId('camera-again').style.display = mode === 'live' ? 'none' : '';
         byId('camera-done').textContent = mode === 'live' ? T('Done', 'Valmis') : T('Use', 'Käytä');
         [['hand', 'In hand', 'Kädessä'], ['stand', 'On a stand', 'Telineessä'], ['cancel', 'Cancel', 'Peruuta'], ['photos', 'Photos', 'Kuvat'], ['again', 'Again', 'Uudelleen'], ['lang', 'FI', 'EN']].forEach(([id, en, fi]) => { byId(`camera-${id}`).textContent = T(en, fi); });
+        // On a stand it starts by itself, so there is nothing to press.
+        byId('camera-done').style.display = byId('camera-photos').style.display = byId('camera-darts').style.display = onStand && mode === 'live' ? 'none' : '';
         byId('camera-done').disabled = mode === 'blocked';
         refreshModalState();
         requestAnimationFrame(draw);

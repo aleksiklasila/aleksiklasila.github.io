@@ -8,6 +8,7 @@ const Stand = (() => {
     let placed = new Map(); // dart on the real board -> what was put into the turn for it
     let carry = null; // the darts from before the phone moved
     let told = new Map(); // slot -> when a dart was put into it by voice; the camera may still find it
+    let missing = false; // it was said aloud that the board is not in view
     let stirred = 0; // when something last moved at the board
     let ask = null; // a dart so close to a wire that it is asked about: { idx, is, other, step }
     const T = (en, fi) => Caller.lang === 'en' ? en : fi;
@@ -18,14 +19,25 @@ const Stand = (() => {
         try { const v = localStorage.getItem(EAR_KEY); ear = v ? v === '1' : Voice.canHear(); } catch(e) {}
         if(ear) Voice.prepare();
         on = { stream, video, cal, box: Camera.boardBox(cal, video.videoWidth, video.videoHeight), size: `${video.videoWidth}x${video.videoHeight}` };
-        stream.getVideoTracks()[0].addEventListener('ended', () => { if(my === run) { stop(); toast(T('The camera stopped.', 'Kamera pysähtyi.')); } });
-        placed.clear(); told.clear(); tips = []; carry = null; ask = null;
+        stream.getVideoTracks()[0].addEventListener('ended', () => { if(my === run) { stop(); comeBack(); } });
+        placed.clear(); told.clear(); tips = []; carry = null; ask = null; missing = false;
         text = '';
         bar();
         Caller.render();
         byId('btn-cam').classList.add('live');
         try { await watch(my); }
         catch(e) { console.error(e); if(my === run) { stop(); toast(T('The camera scorer stopped.', 'Kameran pistelasku pysähtyi.')); } }
+    }
+
+    // A phone call or another app has taken the camera: go on by itself once the page is on the screen again.
+    function comeBack() {
+        const at = run, go = () => {
+            if(document.hidden) return;
+            document.removeEventListener('visibilitychange', go);
+            if(at === run) Camera.open();
+        };
+        document.addEventListener('visibilitychange', go);
+        go();
     }
 
     function stop() {
@@ -72,6 +84,8 @@ const Stand = (() => {
         if(my !== run) return;
         if(res.state !== 'ok') { reopen(); return; }
         known = glance();
+        if(missing || (!res.tips.length && !carry)) Caller.ready(); // whoever is at the line cannot see the screen
+        missing = false;
         take(res, true);
         while(my === run) {
             await pause(document.hidden ? 500 : 45);
@@ -122,8 +136,9 @@ const Stand = (() => {
                 still = cal && near && cal.every((p, i) => Math.hypot(p[0] - near[i][0], p[1] - near[i][1]) < 0.025 * size) ? still + 1 : 0;
                 near = cal;
                 if(still >= 2) break;
-                if(++tries > 15) say(T('The board is not in view.', 'Taulu ei näy.'));
-                await pause(tries > 40 ? 600 : 60);
+                if(++tries === 16) { missing = true; Caller.lost(); }
+                if(tries > 15) say(T('The board is not in view.', 'Taulu ei näy.'));
+                await pause(tries > 40 && !cal ? 600 : 60);
             }
             if(my !== run) return;
             // Same stream, new place. Darts that are still in the board keep their score.
