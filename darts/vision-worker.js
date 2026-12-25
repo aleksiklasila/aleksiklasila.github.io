@@ -27,6 +27,14 @@ function load() {
     return loading;
 }
 
+// The net that reads the numbers around the board. If it cannot be had, the board is taken as it seems.
+let reader = null;
+function loadReader() {
+    reader = reader || cpuRuntime.InferenceSession.create('vision/numbers.onnx?v=1', { executionProviders: ['wasm'] });
+    reader.catch(() => { reader = null; });
+    return reader;
+}
+
 // The photo in halving sizes, so that shrinking does not skip pixels.
 function pyramid(data, w, h) {
     const levels = [{ k: 1, w, h, data }];
@@ -177,20 +185,114 @@ function windows(w, h) {
 let place = 0;
 function places(w, h, quick) {
     const { middle, out } = windows(w, h);
-    if(!quick) return [...middle, ...out];
+    // Between two wires the network cannot choose the top one; a tilted look settles it.
+    const tilted = roll => middle.map(c => ({ ...c, roll }));
+    if(!quick) return [...middle, ...tilted(18), ...tilted(-18), ...out];
     place += 2;
-    return [...middle, out[place % out.length], out[(place + 1) % out.length]];
+    return [...(place % 4 ? middle : tilted(place % 8 ? 18 : -18)), out[place % out.length], out[(place + 1) % out.length]];
+}
+
+// How many of the twenty fields are light or dark as they should be. All are, when the four points
+// sit on the right wires; when one has slipped onto the next wire, many are not.
+const COLOURS_OK = 16;
+function colours(levels, cal, radii = [40, 60, 80, 120, 135, 150], turns = [-5, 0, 5]) {
+    const m = fit(CAL, cal), { data, w, h } = levels[0], light = [];
+    if(!m) return 0;
+    for(let s = 0; s < 20; s++) {
+        let sum = 0, n = 0;
+        for(const r of radii) for(const e of turns) {
+            const t = (s * 18 - 90 + e) * Math.PI / 180, p = at(m, [r * Math.cos(t), r * Math.sin(t)]), x = Math.round(p[0]), y = Math.round(p[1]);
+            if(!(x >= 0 && y >= 0 && x < w && y < h)) continue;
+            const i = (y * w + x) * 4;
+            sum += Math.log(12 + data[i] + data[i + 1] + data[i + 2]); n++;
+        }
+        light.push(n ? sum / n : null);
+    }
+    let right = 0;
+    light.forEach((v, s) => {
+        const a = light[(s + 1) % 20], b = light[(s + 19) % 20];
+        if(v === null || a === null || b === null || ((a + b) / 2 > v) === (s % 2 === 0)) right++;
+    });
+    return right;
 }
 
 async function findBoard(session, levels, places) {
-    let sure = -1, cal = null;
+    let sure = -1, cal = null, good = -1;
     for(const c of places) {
-        const m = [c.size / S, 0, c.x, 0, c.size / S, c.y, 0, 0, 1];
+        const k = c.size / S, a = (c.roll || 0) * Math.PI / 180, cos = k * Math.cos(a), sin = k * Math.sin(a), half = S / 2;
+        const m = [cos, -sin, c.x + c.size / 2 - (cos - sin) * half, sin, cos, c.y + c.size / 2 - (sin + cos) * half, 0, 0, 1];
         const b = readBoard(await run(session, picture(levels, m)));
-        if(b.sure > sure) { sure = b.sure; cal = b.cal.map(p => at(m, p)); }
-        if(sure >= BOARD_GOOD) break;
+        if(b.sure <= Math.min(sure, BOARD_MIN)) continue;
+        const now = b.cal.map(p => at(m, p)), fits = colours(levels, now) >= COLOURS_OK;
+        if(b.sure * (fits ? 1 : 0.4) > good) { good = b.sure * (fits ? 1 : 0.4); sure = b.sure; cal = now; }
+        if(fits && b.sure >= BOARD_GOOD) break;
     }
-    return cal;
+    return { cal, sure };
+}
+
+// The board is there, but its points are on the wrong wires. Seen from the side each slips by
+// itself, so this tries which wires they are on until every field has its colour.
+function unslip(levels, cal) {
+    let best = COLOURS_OK, out = null;
+    const wire = CAL.map((_, i) => [-2, -1, 0, 1, 2].map(n => { const a = (-99 + 90 * i + 18 * n) * Math.PI / 180; return [172 * Math.cos(a), 172 * Math.sin(a)]; }));
+    for(let n = 0; n < 625; n++) {
+        const pick = [n % 5, (n / 5 | 0) % 5, (n / 25 | 0) % 5, n / 125 | 0], m = fit(wire.map((w, i) => w[pick[i]]), cal);
+        if(!m) continue;
+        const now = CAL.map(p => at(m, p));
+        if(colours(levels, now, [70, 140], [0]) < COLOURS_OK) continue;
+        const fits = colours(levels, now);
+        if(fits > best) { best = fits; out = now; }
+        if(fits === 20) break;
+    }
+    return out;
+}
+
+// The colours look the same after every second number, so a tilted phone can take the board for a
+// turned one. The numbers tell: each is read by itself, and the turn that suits them best wins.
+const TURN_SURE = 0.6, TALL = 44, WIDE = 64, RING = 960, NEAREST = 172, FARTHEST = 236;
+async function upright(levels, cal) {
+    const m = fit(CAL, cal);
+    if(!m) return cal;
+    const on = (r, t) => at(m, [r * Math.cos(t), r * Math.sin(t)]);
+    let step = 0;
+    for(let i = 0; i < 8; i++) { const t = i * Math.PI / 4, a = on(195, t), b = on(195, t + 0.05); step += Math.hypot(a[0] - b[0], a[1] - b[1]) / 8; }
+    step /= 0.05 * RING / (2 * Math.PI);
+    const { data, w, h, k } = levels[Math.max(0, Math.min(levels.length - 1, Math.ceil(Math.log2(Math.max(step, 1) / 1.6))))];
+    const ring = new Float32Array(TALL * RING).fill(-1);
+    for(let y = 0; y < TALL; y++) for(let x = 0; x < RING; x++) {
+        const [px, py] = on(NEAREST + (FARTHEST - NEAREST) * y / (TALL - 1), (-99 + (x + 0.5) * 360 / RING) * Math.PI / 180);
+        const u = (px + 0.5) * k - 0.5, v = (py + 0.5) * k - 0.5;
+        if(!(u >= 0 && v >= 0 && u < w - 1 && v < h - 1)) continue;
+        const x0 = u | 0, y0 = v | 0, fx = u - x0, fy = v - y0, i = (y0 * w + x0) * 4, j = i + w * 4;
+        const grey = o => 0.299 * data[o] + 0.587 * data[o + 1] + 0.114 * data[o + 2];
+        ring[y * RING + x] = (grey(i) * (1 - fx) + grey(i + 4) * fx) * (1 - fy) + (grey(j) * (1 - fx) + grey(j + 4) * fx) * fy;
+    }
+    const size = TALL * WIDE, seen = [], all = new Float32Array(20 * size);
+    for(let s = 0; s < 20; s++) {
+        const p = all.subarray(seen.length * size, (seen.length + 1) * size);
+        let out = 0, sum = 0, square = 0;
+        for(let y = 0, o = 0; y < TALL; y++) for(let x = 0; x < WIDE; x++, o++) {
+            const g = ring[y * RING + (s * 48 - 8 + x + RING) % RING];
+            if(g < 0) out++;
+            p[o] = Math.max(0, g); sum += p[o]; square += p[o] * p[o];
+        }
+        if(out > 0.3 * size) continue; // outside the photo
+        const mean = sum / size, spread = Math.sqrt(Math.max(0, square / size - mean * mean)) + 4;
+        for(let o = 0; o < size; o++) p[o] = (p[o] - mean) / spread;
+        seen.push(s);
+    }
+    if(seen.length < 5) return cal;
+    const session = await loadReader();
+    const out = (await session.run({ patches: new cpuRuntime.Tensor('float32', all.slice(0, seen.length * size), [seen.length, 1, TALL, WIDE]) })).numbers.data;
+    const score = Array.from({ length: 10 }, () => 0);
+    seen.forEach((s, i) => {
+        const row = out.subarray(i * 20, i * 20 + 20), top = Math.max(...row), total = Math.log(row.reduce((a, v) => a + Math.exp(v - top), 0)) + top;
+        for(let t = 0; t < 10; t++) score[t] += Math.max(-6, row[(s + 2 * t) % 20] - total) / seen.length;
+    });
+    const best = score.indexOf(Math.max(...score));
+    if(!best || score[best] - score[0] < TURN_SURE) return cal;
+    const a = -best * Math.PI / 5, c = Math.cos(a), d = Math.sin(a);
+    return CAL.map(([x, y]) => at(m, [x * c - y * d, x * d + y * c]));
 }
 
 // Around where the board was: a hand moves it, but not far.
@@ -203,7 +305,7 @@ function around(cal) {
 // quick: a live picture, where the next one comes at once and evens out what this one lacks.
 async function look({ data, w, h, near, quick }) {
     const session = await load(), levels = pyramid(data, w, h);
-    let cal = near, sure = 0, sharp = 0, first = null;
+    let cal = near, sure = 0, sharp = 0, first = null, found = false;
     // Straightens the picture by what is known and reads the board again, more exactly.
     const refine = async () => {
         const m = cal && fit(CANON, cal);
@@ -216,14 +318,23 @@ async function look({ data, w, h, near, quick }) {
         return true;
     };
     if(!near || !await refine() || sure < BOARD_GOOD) {
-        cal = await findBoard(session, levels, near ? around(near) : places(w, h, quick));
+        found = true;
+        const best = await findBoard(session, levels, near ? around(near) : places(w, h, quick));
+        cal = best.cal;
+        if(cal && best.sure > BOARD_MIN && colours(levels, cal) < 20) cal = unslip(levels, cal) || cal;
         if(!await refine() || (!near && (!quick || sure < 0.8) && !await refine())) return null;
     }
     // Seen from the side, a point can sit on the wrong wire at first. It mostly finds its place
     // when the picture is straightened by it again.
     for(let i = 0; i < 4 && sure < BOARD_GOOD && sure > 0.1; i++) if(!await refine()) return null;
+    if(sure < BOARD_MIN || cal.flat().some(v => !Number.isFinite(v))) return null;
+    if(found && colours(levels, cal) < COLOURS_OK) {
+        cal = unslip(levels, cal);
+        if(!cal || !await refine() || sure < BOARD_MIN || colours(levels, cal) < COLOURS_OK) return null;
+    }
+    if(found) try { cal = await upright(levels, cal); } catch(e) { console.warn('the numbers were not read', e); }
     const toPhoto = fit(CAL, cal);
-    if(sure < BOARD_MIN || !toPhoto || cal.flat().some(v => !Number.isFinite(v))) return null;
+    if(!toPhoto) return null;
     const heat = new Float32Array(GRID * GRID);
     addHeat(heat, first.maps, mul(inv(first.m), toPhoto));
     return { cal, sure, sharp, heat };

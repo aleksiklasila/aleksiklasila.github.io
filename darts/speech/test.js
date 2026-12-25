@@ -235,6 +235,11 @@ for(const [t, want] of [['Kaks ekaa oli kyllä viitosia.', '1:1x5 2:1x5'], ['Tok
     L.push(t);
     if(got === want) ok++; else { console.log('BAD two', t, got); process.exitCode = 1; }
 }
+// Nothing more to wait for, and what may still go on.
+for(const [t, want] of [['kuuskyt', true], ['kakskytkuus', true], ['nelkyt.', true], ['26', true], ['kolme kertaa viis', true], ['kakskyt', false], ['kakskyt kuus', false], ['kakskyt ja yks', false], ['tripla kakskyt', false], ['viiskyt', false], ['kakskyt, viis', false]]) {
+    L.push(t);
+    if(I.whole(t, { sums: true, x01: true, double: true, score: 501, typed: false, parts: null, thrown: 0 }) === want) ok++; else { console.log('BAD whole', t); process.exitCode = 1; }
+}
 // About darts, but not a score.
 for(const t of ['Tarvin tripla kakskyt.', 'Nyt tripla kakskyt.', 'Se oli siinä.', 'Kuka seuraavaks?', 'Vielä yks.', 'Hyvä vitonen.', 'Oliko se tripla?', 'Oisko tupla viis?', 'Peli on ohi.', 'Mä voitin viimeks kolme neljä.', 'Ota pois se takki.', 'Heitä kakskyt.', 'Mä yritän tupla kasia.']) {
     L.push(t);

@@ -78,7 +78,8 @@ const Caller = (() => {
 
     function upNext(w) {
         const p = players[currentPlayerIndex], name = players.length > 1 ? p.name : '';
-        const need = gameMode === 'x01' ? finish(w, true) : gameMode === 'clock' ? w.aim(p.score) : '';
+        // Only the first dart of the way out: the next one is said after it, and "mitä heitän" gives them all.
+        const need = gameMode === 'x01' ? finish(w, false) : gameMode === 'clock' ? w.aim(p.score) : '';
         return [name, need].filter(Boolean).join(', ');
     }
 
