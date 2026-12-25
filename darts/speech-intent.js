@@ -1142,11 +1142,18 @@ const SpeechIntent = (() => {
     const count = (text, ctx) => tokens(text, ctx).list.filter(t => ['num', 'miss', 'bull', 'mark'].includes(t.k)).length;
 
     // Nothing more is to be expected after this: three darts, more points than one dart can make, or a bust.
+    // "Kakskytkuus", not "kakskyt kuus", which may be two darts.
+    function oneWord(text, total, ctx) {
+        const best = understand([{ text: text.trim().split(/\s+/).pop(), p: 1 }], ctx)[0];
+        return !!best && best.action.do === 'total' && best.action.total === total;
+    }
+
     function whole(text, ctx) {
         const n = count(text, ctx);
         if(n >= 3) return true;
         const best = understand([{ text, p: 1 }], ctx)[0], total = best && best.p >= 0.6 && best.heard >= 0.4 && best.action.do === 'total' ? best.action.total : 0;
-        return total === BUST || total > 60 || (total > 0 && !isDart(total) && readings(tokens(text, ctx).list)[0].darts.length === 1); // no dart makes 41
+        // "Kuuskyt" and "kakskytkuus" are sums: a triple 20 or a double 13 is not said like that. 1 to 20, 25 and 50 may be the first dart.
+        return total === BUST || total > 60 || (total > 20 && total !== 25 && total !== 50 && readings(tokens(text, ctx).list)[0].darts.length === 1 && (!isDart(total) || oneWord(text, total, ctx))) || best && best.p >= 0.6 && /(^| )(kolme|3) kertaa \S/.test(text.toLowerCase());
     }
 
     // More is certainly coming: "tripla kakskyt ja…", "tupla…", "eka oli viis…".
