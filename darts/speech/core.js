@@ -95,24 +95,32 @@ const SpeechCore = (() => {
         ones.flat().forEach(o => words.push(`sata${o}`));
         const root = {};
         words.forEach(w => { let n = root; for(const c of w) n = n[c] = n[c] || {}; n.$ = true; });
+        // The rings decide the most and are the hardest to hear.
+        ['tripla', 'triplat', 'triplaa', 'tupla', 'tuplat', 'tuplaa', 'triple', 'treble', 'double', 'ulkobulli', 'bulli', 'bullseye'].forEach(w => {
+            let n = root;
+            for(const c of w) { n = n[c] = n[c] || {}; n.ring = true; }
+            n.$ = true;
+        });
         return root;
     })();
-    const PUSH = 0.45, LETTERS = 12; // per letter, up to this many letters
-    const reward = (n) => PUSH * Math.min(n, LETTERS);
+    const TUNE = { push: 0.45, ring: 1.8, letters: 12, beam: 5, branch: 4 }; // push per letter, up to this many letters
 
     // Follows a word letter by letter. The push is taken back when the word turns out to be something else.
     function follow(state, piece) {
-        let { node, len } = state, gain = 0;
+        let { node, len, got } = state, gain = 0;
         for(const raw of piece.toLowerCase()) {
             if(raw === '▁' || !/[a-zåäö]/.test(raw)) { // the word ends here
-                if(node && !node.$) gain -= reward(len);
-                node = raw === '▁' ? hints : null; len = 0;
+                if(node && !node.$) gain -= got;
+                node = raw === '▁' ? hints : null; len = got = 0;
             } else if(node) {
-                if(node[raw]) { gain += reward(len + 1) - reward(len); node = node[raw]; len++; }
-                else { gain -= reward(len); node = null; len = 0; }
+                if(node[raw]) {
+                    node = node[raw];
+                    const more = len++ < TUNE.letters ? (node.ring ? TUNE.ring : TUNE.push) : 0;
+                    gain += more; got += more;
+                } else { gain -= got; node = null; len = got = 0; }
             }
         }
-        return { node, len, gain };
+        return { node, len, got, gain };
     }
 
     const logSum = (a, b) => a > b ? a + Math.log1p(Math.exp(b - a)) : b + Math.log1p(Math.exp(a - b));
@@ -120,7 +128,7 @@ const SpeechCore = (() => {
     // The likeliest texts for the sound: [{text, p}], p being the share of each.
     // before: sound heard earlier. It is not written down, but tells the network who speaks and in which language;
     // a lone "viis" would otherwise come out as "peace".
-    async function transcribe({ ort, encoder, decoder, vocab }, sound16k, { beam = 5, branch = 4, before = null } = {}) {
+    async function transcribe({ ort, encoder, decoder, vocab }, sound16k, { beam = TUNE.beam, branch = TUNE.branch, before = null } = {}) {
         const lead = before ? Math.round((before.length + GAP) / STEP) : 0; // in steps of the network's output
         const audio = before ? new Float32Array(lead * STEP + sound16k.length) : sound16k;
         if(before) { audio.set(before); audio.set(sound16k, lead * STEP); }
@@ -141,7 +149,7 @@ const SpeechCore = (() => {
             if(!old) list.set(h.key, h);
             else { h.logp = logSum(h.logp, old.logp); list.set(h.key, h.logp - old.logp > 0.7 ? h : Object.assign(old, { logp: h.logp })); }
         };
-        put(0, { key: '', ids: [], logp: 0, push: 0, word: { node: hints, len: 0 }, s1: new Float32Array(2 * STATE), s2: new Float32Array(2 * STATE), stay: 0, at: 0, from: 0 });
+        put(0, { key: '', ids: [], logp: 0, push: 0, word: { node: hints, len: 0, got: 0 }, s1: new Float32Array(2 * STATE), s2: new Float32Array(2 * STATE), stay: 0, at: 0, from: 0 });
         const rank = (h) => h.logp + h.push;
         const top = (map, n) => [...map.values()].sort((a, b) => rank(b) - rank(a)).slice(0, n);
         for(let t = 0; t < end; t++) {
@@ -222,6 +230,6 @@ const SpeechCore = (() => {
         return [...all].map(([text, p]) => ({ text, p })).sort((a, b) => b.p - a.p);
     }
 
-    return { RATE, mel, readVocab, transcribe, listen };
+    return { RATE, TUNE, mel, readVocab, transcribe, listen };
 })();
 if(typeof module !== 'undefined') module.exports = SpeechCore;
