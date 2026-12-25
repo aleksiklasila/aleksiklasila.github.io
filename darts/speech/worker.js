@@ -1,8 +1,8 @@
 // Runs the speech network away from the page, so that the page stays smooth.
-// {do: 'guess', id, audio} gives {texts, gap, free}: the likeliest of all that can be said in the game.
+// {do: 'guess', id, audio, round} gives {texts, gap, free}: the likeliest of all that can be said in the game.
 // {do: 'which', id, audio, words: {word: meaning}} tells which one of them it was, if any.
 // In: {do: 'load', fetch: may download} and {do: 'hear', id, audio, before: the last round, finnish: likely spoken}. Out: progress, ready, heard and failed.
-importScripts('ort.webgpu.min.js?v=1', 'core.js?v=13');
+importScripts('ort.webgpu.min.js?v=1', 'core.js?v=14');
 ort.env.wasm.wasmPaths = new URL('./', location.href).href;
 // Several cores only where ../isolate.js has made it possible, and not if that has failed here before.
 const CORES = navigator.hardwareConcurrency || 1, THREADS = !self.crossOriginIsolated || /[?&]one/.test(location.search) ? 1 : CORES > 2 ? Math.min(4, CORES - 1) : CORES;
@@ -114,7 +114,7 @@ onmessage = ({ data }) => {
                 const word = await SpeechCore.which(model, data.audio, data.words, oneWord(), data.least);
                 postMessage({ is: 'heard', id: data.id, texts: word ? [{ text: word.replace('meni', ' meni'), p: 1 }] : [] });
             }
-            if(data.do === 'guess') postMessage({ is: 'heard', id: data.id, texts: await SpeechCore.guess(model, data.audio, oneWord()) });
+            if(data.do === 'guess') postMessage({ is: 'heard', id: data.id, texts: await SpeechCore.guess(model, data.audio, oneWord(), data.round) });
             if(data.do === 'hear') {
                 const start = performance.now(), texts = data.again ? await SpeechCore.again(model, data.audio, oneWord(), data.likely)
                     : await SpeechCore.listen(model, data.audio, ...goes(data), data.likely);

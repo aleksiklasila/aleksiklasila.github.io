@@ -231,7 +231,11 @@ const SpeechIntent = (() => {
         [new RegExp(`^(?!${WHICH} |ei|mikä|kuka|mitä|kenen)(${X}) (?:${IT} )?(?:oli|on)$`), 'se oli $1'],
     ];
     const tidy = (text) => {
-        const t = text.toLowerCase().replace(/^[\s.,]+|[\s.,!?]+$/g, ''), was = SAME.reduce((a, [re, to]) => a.replace(re, to), t);
+        const t = text.toLowerCase().replace(/^[\s.,]+|[\s.,!?]+$/g, '');
+        // In a list of darts "27" is a double seven and "triple 60" a triple 20: there is no such field.
+        const listed = (t.match(/[^\s,.]+(?=,| ja )/g) || []).length >= 1 && t.split(/, | ja /).length === 3;
+        const darts = !listed ? t.replace(/(kaksi|kolme|neljä|viisi|kuusi|seitsemän|kahdeksan|yhdeksän) kymmene(?= \S)/g, '$1kymmentä') : t.replace(/(^|, | ja |heitin |tuli |ensin |sitten )2([1-46-9])(?=,| ja |$)/g, '$1tupla $2').replace(/(^|, | ja |heitin |tuli |ensin |sitten )3([1-9])(?=,| ja |$)/g, '$1tripla $2').replace(/tripla+ 60(?!\d)/g, 'tripla 20').replace(/tupla+ 40(?!\d)/g, 'tupla 20');
+        const was = SAME.reduce((a, [re, to]) => a.replace(re, to), darts);
         return was === t || !/[\d]|[a-zåäö]/.test(was) ? text : was;
     };
 

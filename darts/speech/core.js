@@ -206,8 +206,9 @@ const SpeechCore = (() => {
         return lists.get(key);
     }
 
-    let finnish = null;
-    const sayings = () => finnish = finnish || grammar((say, row) => {
+    const known = {}; // the grammars of the game
+    // round: a whole round or its sum may be said too, as when nothing has been put in yet.
+    const sayings = (round = false) => known[round] = known[round] || grammar((say, row) => {
         const ones = [['yksi', 'yks', 'ykkönen'], ['kaksi', 'kaks', 'kakkonen'], ['kolme', 'kolmonen'], ['neljä', 'nelonen'], ['viisi', 'viis', 'vitonen', 'viitonen'], ['kuusi', 'kuus', 'kutonen', 'kuutonen'],
             ['seitsemän', 'seittemän', 'seiska'], ['kahdeksan', 'kaheksan', 'kasi'], ['yhdeksän', 'yheksän', 'ysi']];
         const teens = ones.flatMap(l => l.slice(0, 2)).filter(w => !/nen$|ka$|si$/.test(w) || /^(yksi|kaksi|viisi|kuusi)$/.test(w)).flatMap(w => [`${w}toista`, `${w}toist`]);
@@ -215,13 +216,23 @@ const SpeechCore = (() => {
         const number = [...ones.flat(), 'kymmenen', 'kymppi', ...teens, ...twenty, ...digits], ring = ['tripla', 'tupla'];
         const dart = (at) => row(at, [(a) => row(a, ['', 'sinkku', ...ring], number), 'ohi', 'huti', 'bulli', 'napakymppi', 'ulkobulli', 'tuplabulli']);
         const place = ['eka', 'ensimmäinen', 'toka', 'toinen', 'kolmas', 'vika', 'viimeinen'], not = ['ei ollu', 'ei ollut', 'ei oo', 'ei ole', 'ei', 'se ei ollu', 'se ei ollut'];
-        say(['', 'ei', 'ei vaan', 'ei vain', 'eiku', 'ei kun', 'se oli', 'ei se oli', 'eiku se oli', 'oli', 'se on', 'no'], dart);
-        say(place, ['oli', 'on', ''], dart);
+        say(['', 'ei', 'ei vaan', 'ei vain', 'eiku', 'ei kun', 'se oli', 'ei se oli', 'eiku se oli', 'oli', 'se on', 'no', 'se meni', 'siis se oli', 'väärin', 'kyllä se oli', 'mun mielestä se oli'], dart);
+        say(['kyl se', 'kyllä se', ''], dart, ['oli', 'se oli']);
+        say(['korjaa', 'vaihda', 'laita', 'se', 'toi', 'hei', 'ei kun', 'eiku'], place, ['', 'oli'], dart);
+        say(['ei se ollut', 'ei se ollu'], dart, 'se oli', dart);
+        say(['eihän se', 'ei se'], dart, 'ollut vaan', dart);
+        say(place, ['oli', 'on', '', 'olikin', 'meni', 'oli kyllä', 'oli muuten'], dart);
         say(place, 'oli', dart, ['ei', 'eikä'], dart);
         say(['', 'se oli'], dart, ['eikä', 'ei'], dart);
         say(not, dart, 'vaan', dart);
         say(not, ring, 'vaan', ['sinkku', ...ring]);
         say(place, 'oli', ['sinkku', ...ring]);
+        if(round) {
+            say(['', 'heitin', 'tuli', 'no', 'ensin', 'eka', 'sieltä tuli', 'sain', 'merkkaa'], dart, ['', 'ja', 'sitten', 'toka'], dart, ['', 'ja', 'sitten', 'ja vielä', 'sitten vielä', 'lopuks', 'kolmas', 'vika'], dart);
+            const tens = [['kaksikymmentä', 'kakskyt'], ['kolmekymmentä', 'kolkyt'], ['neljäkymmentä', 'nelkyt', 'neljäkyt'], ['viisikymmentä', 'viiskyt'], ['kuusikymmentä', 'kuuskyt'], ['seitsemänkymmentä', 'seitkyt', 'seittemänkyt'], ['kahdeksankymmentä', 'kaheksankyt', 'kasikyt'], ['yhdeksänkymmentä', 'yheksänkyt', 'ysikyt']];
+            const small = [...ones.flat(), 'kymmenen', 'kymppi', ...teens], below = (at) => row(at, [...small, (a) => row(a, tens.flat(), ['', ...ones.flat()])]);
+            say(['', 'yhteensä', 'se oli', 'se on', 'tuli', 'sain', 'no niin', 'merkkaa', 'laita', 'heitin'], [below, (at) => row(at, ['sata', 'satanen']), (at) => row(at, 'sata', below), Array.from({ length: 160 }, (_, i) => `${i + 21}`)].flat(), ['', 'pistettä']);
+        }
         say(['kumoa', 'peru', 'peruuta', 'seuraava', 'ohi meni', 'se meni ohi', 'uusi peli', 'uusintaottelu', 'otetaan revanssi', 'revanssi', 'kenen vuoro', 'kuka heittää', 'mikä on tilanne', 'mikä tilanne',
             'paljonko on jäljellä', 'paljon jäljellä', 'paljonko mulla on vielä', 'mitä mun pitää heittää', 'mitä heitän', 'mihin kannattaa heittää']);
     });
@@ -385,8 +396,8 @@ const SpeechCore = (() => {
     }
 
     // What of all that can be said in the game was it most likely? With how well it fits next to what the network would write by itself.
-    async function guess(model, audio, before) {
-        const free = await transcribe(model, audio, { before }), list = await transcribe(model, audio, { before, only: sayings() });
+    async function guess(model, audio, before, round = false) {
+        const free = await transcribe(model, audio, { before }), list = await transcribe(model, audio, { before, only: sayings(round) });
         const total = list.reduce((a, x) => a + Math.exp(x.fit - list[0].fit), 0);
         return { gap: list.length ? list[0].fit - (free.length ? free[0].fit : -40) : -99, free: free.length ? free[0].text : '', texts: list.map(x => ({ text: x.text, p: Math.exp(x.fit - list[0].fit) / total })) };
     }

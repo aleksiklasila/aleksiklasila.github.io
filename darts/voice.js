@@ -40,7 +40,7 @@ const Voice = (() => {
                 store(TRIES, tries + 1);
                 window.addEventListener('pagehide', () => { if(state === 'loading') store(TRIES, tries); }); // left by choice, not closed by the phone
             }
-            worker = new Worker(`speech/worker.js?v=14${tries < 2 ? '' : '&one'}`);
+            worker = new Worker(`speech/worker.js?v=15${tries < 2 ? '' : '&one'}`);
             worker.onmessage = ({ data }) => {
                 if(data.is === 'progress') { share = data.share; if(!known) render(); }
                 else if(data.is === 'downloaded') store('darts_pro_voice_net', '1');
@@ -88,11 +88,11 @@ const Voice = (() => {
             });
         }
 
-        function guess(audio) {
+        function guess(audio, round) {
             return new Promise((ok, fail) => {
                 const id = ++count;
                 waiting.set(id, { ok, fail });
-                worker.postMessage({ do: 'guess', id, audio }, [audio.buffer]);
+                worker.postMessage({ do: 'guess', id, audio, round }, [audio.buffer]);
             });
         }
 
@@ -187,13 +187,16 @@ const Voice = (() => {
     // Nothing came of what was heard. The likeliest thing one says in the game instead counts only if there is a good reason:
     // a command that fits the sound well, or a dart next to one that the camera has seen. Then it was hardly ever wrong.
     const size = (t) => t.toLowerCase().replace(/\d+/g, n => n < 11 ? 'xxxxx' : 'xxxxxxxxx').replace(/[^a-zåäö]/g, '').length; // letters when written out
-    function rescued({ texts, gap, free }, auto) {
+    function rescued({ texts, gap, free }, auto, round) {
         if(!texts.length || gap < -14 || size(texts[0].text) < 0.6 * size(free)) return [];
         const best = SpeechIntent.understand(texts, { ...situation(), auto })[0], a = best && best.action, ctx = situation();
         if(SpeechIntent.wish(texts[0].text) || (a && (a.do === 'undo' || a.do === 'next')) || /^(ohi|huti|ohi meni)[.!]?$/i.test(texts[0].text)) return gap > -6 && texts[0].p >= 0.6 ? texts : [];
+        if(round) return a && a.do !== 'none' && gap > -6 ? texts : [];
         if(!a || !a.darts || best.p < 0.35 || best.heard < 0.4 || !ctx.parts) return [];
         return Object.entries(a.darts).every(([k, d]) => { const n = a.do === 'set' ? Number(k) : Number(k) + 1, was = ctx.parts[n - 1]; return was && ((was.val === d.val && was.mult === d.mult) || nearly(ctx, n, d)); }) ? texts : [];
     }
+
+    const unclear = (texts) => { const best = SpeechIntent.understand(texts, situation())[0]; return !best || !isSure(best); };
 
     function lostWord(texts, auto) {
         if(SpeechIntent.wished(texts)) return false;
@@ -268,8 +271,9 @@ const Voice = (() => {
                 if(session !== me) return;
                 if(!last || (!early && asked.to < meter.to)) await ask(); // something was said after the last look
                 if(session !== me) return;
-                if(!Net.late && meter.to - meter.from < RATE * 4 && lostWord(last || [], auto) && !(last && last.length && SpeechIntent.aside(last[0].text))) {
-                    const better = Stand.state.ask && meter.to - meter.from < RATE * 1.3 ? await Net.which(cut(), ANSWERS, -3) : rescued(await Net.guess(cut()), auto);
+                const round = !auto && !dartState.some(isThrown); // a whole round or its sum is likely
+                if(!Net.late && meter.to - meter.from < RATE * (round ? 7 : 4) && (lostWord(last || [], auto) || (round && !Net.slow && unclear(last || []))) && !(last && last.length && SpeechIntent.aside(last[0].text))) {
+                    const better = Stand.state.ask && meter.to - meter.from < RATE * 1.3 ? await Net.which(cut(), ANSWERS, -3) : await Net.guess(cut(), round).then(g => rescued(g, auto, round)).catch(() => []); // what was heard stays if this fails
                     if(session !== me) return;
                     if(better.length) last = better;
                 }
