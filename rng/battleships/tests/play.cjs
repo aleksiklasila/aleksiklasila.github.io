@@ -29,7 +29,7 @@ const until = async (what, fn, ms = 20000) => { const end = Date.now() + ms; whi
   const shot = async (p, name) => { if (out) await p.screenshot({ path: path.join(out, name + '.png') }) }
   const state = p => p.evaluate(() => JSON.parse(sessionStorage.getItem('ships-room'))?.S)
   const phase = (p, name, ms) => until(name, async () => (await state(p))?.phase === name, ms)
-  const tapZone = async (p, last) => { const z = p.locator('.zone:enabled'); const n = await z.count(); if (n) await z.nth(last ? n - 1 : Math.floor(Math.random() * n)).tap() }
+  const tapZone = async (p, last) => { const z = p.locator('.zone.can'); const n = await z.count(); if (n) await z.nth(last ? n - 1 : Math.floor(Math.random() * n)).tap() }
   // A room with its host and guests in the lobby, five seconds for each choice.
   const gather = async (...guests) => {
     const a = await open(base)
@@ -113,7 +113,13 @@ const until = async (what, fn, ms = 20000) => { const end = Date.now() + ms; whi
       for (const p of all) await phase(p, 'aim')
       assert.ok(Date.now() - t < 3500, 'did not wait for all the seconds')
       await sleep(600); await shot(a, '5-aim')
-      for (const p of all) assert.equal(await p.locator('.fleet.open').count(), 1, 'only the own fleet lies open')
+      for (const p of all) assert.equal(await p.locator('.fleet.open, .fleet .hit, .fleet .miss, .fleet .ship').count(), 0, 'the map only tells who is there')
+      // One's own fleet, to look at only.
+      await a.locator('.zone:enabled:not(.can)').tap(); await sleep(250)
+      assert.equal(await a.locator('#cells .boat').count(), 6)
+      await shot(a, '5b-own'); await a.locator('#cells').tap()
+      assert.equal(await a.locator('#cells .on').count(), 0)
+      await a.locator('#back').tap(); await sleep(250)
       for (const p of all) assert.equal(await p.locator('.mark, .zone.mine').count(), 0, 'nothing chosen yet')
       await Promise.all(all.map(async p => {
         await tapZone(p); await sleep(250)

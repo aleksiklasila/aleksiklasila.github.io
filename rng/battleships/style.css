@@ -40,12 +40,12 @@ img { display: block; width: 1.25em; height: 1.25em; image-rendering: pixelated;
 #qr.wait { opacity: .25; animation: pulse 1s infinite alternate }
 #qr svg { width: 100%; height: 100%; display: block; shape-rendering: crispEdges }
 #share { position: absolute; right: -14px; bottom: -14px; width: 52px; height: 52px; border-radius: 50%; background: var(--go); display: grid; place-items: center; font-size: 24px }
-#options { display: flex; flex-wrap: wrap; width: 290px; gap: 8px; justify-content: center; margin-top: 8px }
-#options button { width: 66px; height: 50px; border-radius: 8px; background: var(--panel); display: grid; place-items: center; align-content: center; gap: 5px; font-size: 18px }
+#options { display: flex; flex-wrap: wrap; width: 302px; gap: 8px; justify-content: center; margin-top: 8px }
+#options button { width: 54px; height: 50px; border-radius: 8px; background: var(--panel); display: grid; place-items: center; align-content: center; gap: 5px; font-size: 16px }
 #options button span { font-size: 19px }
 #options button:active, .big:active { transform: scale(.94) }
 #options.fixed button { background: none }
-#options [data-len] { order: -1 }
+#options button[data-len] { order: -1; width: 66px }
 .hull { display: flex; padding: 2px 3px; border-radius: 9px; background: var(--ink); gap: 2px; height: 14px; align-items: center }
 .hull i { width: 7px; height: 7px; border-radius: 50%; background: var(--panel) }
 #options .none .hull { background: var(--tile) }
@@ -113,8 +113,11 @@ img { display: block; width: 1.25em; height: 1.25em; image-rendering: pixelated;
 #zoom { background: var(--board); border-radius: 10px; padding: 4px; z-index: 5; transform-origin: 0 0 }
 #cells { width: 100%; height: 100%; touch-action: none }
 #cells u { text-decoration: none; margin: calc(12px / var(--m)); border-radius: calc(4px + 20px / var(--m)); background: var(--water); position: relative; display: grid; place-items: stretch }
+#cells.own { position: relative }
+#cells.own .boat { pointer-events: none }
 #cells u.known { background: var(--tile) }
 #cells u.on { background: var(--go) }
+#cells.own u.known { background: none; z-index: 1 }
 #cells u.on { box-shadow: 0 0 0 2px #fff }
 #cells u.on .hit, #cells u.on .miss { visibility: hidden }
 #cells u.on::after { content: attr(data-nth); position: absolute; inset: 0; display: grid; place-items: center; color: #0b2a40; font-size: calc(8px + 60px / var(--m)) }
@@ -142,6 +145,7 @@ img { display: block; width: 1.25em; height: 1.25em; image-rendering: pixelated;
 .ring { width: 40px; height: 40px; margin: -20px; border-radius: 50%; border: 6px solid #fff; background: #ffffff60 }
 .ring.hot { border-color: var(--go); background: var(--hot) }
 .mark { --w: clamp(18px, calc(var(--z) / var(--m) * 1.3), 34px); width: var(--w); height: var(--w); margin: calc(var(--w) / -2); border-radius: 50%; border: calc(var(--w) * .15) solid var(--c); box-shadow: 0 0 0 2px #fff, inset 0 0 0 2px #fff }
+.mark.hot { background: var(--hot) }
 .say { font-size: calc(var(--z) * .45); transform: translate(-50%, -50%) }
 #news { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; pointer-events: none }
 .kill { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; max-width: 96%; padding: 10px 14px; border-radius: 14px; background: var(--card); font-size: min(40px, 9.5vw); animation: drop .35s; box-shadow: 0 4px 0 #0002 }

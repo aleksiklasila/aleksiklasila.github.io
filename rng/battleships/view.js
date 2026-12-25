@@ -21,7 +21,8 @@ const show = (id, on) => { $(id).hidden = !on }
 const OPTION_ICONS = {
   n: ['🌊', 'World size', v => `${v}×${v}`], m: ['⚓', 'Cells', v => `${v}×${v}`], t: ['⏱️', 'Seconds per choice', v => v],
   rounds: ['🔁', 'Rounds', v => v || '∞'], hit: ['💥', 'Points for a hit', v => '+' + v], kill: ['☠️', 'Points for a kill', v => '+' + v],
-  coward: ['🐚', 'Lost points without neighbours', v => v ? '−' + v : '0'], diagonal: ['🧭', 'Diagonal moves and shots', v => v ? '✳' : '✚']
+  coward: ['🐚', 'Lost points without neighbours', v => v ? '−' + v : '0'], diagonal: ['🧭', 'Diagonal moves and shots', v => v ? '✳' : '✚'],
+  marks: ['👁️', 'Ships and hits on the map', v => v ? '✓' : '✕']
 }
 
 export class View {
@@ -210,7 +211,8 @@ export class View {
     this.zones.forEach((z, i) => {
       const can = !!choosing && (S.phase === 'move' ? valid(S, me.id, { game: S.game, round: S.round, phase: 'move', zone: i }) : i !== me.zone && inLine(me.zone, i, S.cfg))
       z.className = 'zone' + (this.lit(i) ? ' lit' : '') + (can ? ' can' : '') + (this.mine?.zone === i ? ' mine' : '')
-      z.disabled = !can
+      // One's own fleet can be looked at while aiming.
+      z.disabled = !can && !(choosing && S.phase === 'aim' && i === me.zone)
       for (const p of S.players) if (p.alive && p.zone === i) this.fleets.get(p.id).classList.toggle('can', can)
       if (me) z.style.setProperty('--me', color(me))
       const goal = S.phase === 'move' && this.mine?.zone === i && i !== me.zone, ghost = goal ? me : ghosts.get(i)
@@ -249,12 +251,13 @@ export class View {
       f.classList.toggle('jump', f.classList.contains('gone'))
       f.style.transform = `translate(${p.zone % n * 100}%,${Math.floor(p.zone / n) * 100}%)`
     }
-    const open = p.id === this.me || this.all || dying
+    // Unless the host allows more, the map only tells who is there.
+    const { marks: all } = S.cfg, open = !!all && (p.id === this.me || this.all || dying)
     f.classList.toggle('gone', !visible); f.classList.toggle('open', open); f.classList.toggle('dead', !!dying)
     f.style.setProperty('--c', color(p))
     dying ? text(f.querySelector('.face'), '☠️') : paint(f.querySelector('.face'), p)
     if (!visible) return
-    const [hits, misses] = this.known(p), key = JSON.stringify([open && p.ships, hits, misses, m])
+    const [hits, misses] = all ? this.known(p) : [[], []], key = JSON.stringify([open && p.ships, hits, misses, m])
     if (f.key === key) return
     const had = f.marks ?? new Set(), marks = new Set([...hits, ...misses]), grid = f.querySelector('.grid')
     f.key = key; f.marks = marks
@@ -384,6 +387,15 @@ export class View {
       if (hits.includes(c) || misses.includes(c)) { u.className = 'known'; u.append(el(hits.includes(c) ? 'hit' : 'miss')) }
       return u
     }))
+    box.onpointerdown = null
+    box.classList.toggle('own', !!p && p === this.self)
+    if (p && p === this.self) for (const s of p.ships) {
+      const b = el('boat'), at = v => v * 100 / m + '%'
+      Object.assign(b.style, { left: at(s.at % m), top: at(Math.floor(s.at / m)), width: at(s.down ? 1 : s.len), height: at(s.down ? s.len : 1) })
+      b.append(document.createElement('i'))
+      box.style.setProperty('--c', color(p))
+      box.append(b)
+    }
     const mark = cells => [...box.children].forEach((u, c) => {
       const i = cells.indexOf(c)
       u.classList.toggle('on', i >= 0)
@@ -391,7 +403,7 @@ export class View {
     })
     mark(this.mine?.zone === zone ? this.mine.cells : [])
     // From the first cell the finger draws a line of shots.
-    box.onpointerdown = e => {
+    if (!p || p !== this.self) box.onpointerdown = e => {
       if (this.drawing) return
       e.preventDefault()
       const r = box.getBoundingClientRect(), size = r.width / m, spot = v => Math.max(0, Math.min(m - 1, Math.floor(v / size)))
@@ -487,7 +499,7 @@ export class View {
     ring.style.left = x + 'px'; ring.style.top = y + 'px'
     fx.append(ring)
     ring.animate([{ transform: 'scale(.2)' }, { transform: `scale(${s.hit ? 2.4 : 1.4})`, opacity: 0 }], { duration: s.hit ? 550 : 450, easing: 'ease-out' }).onfinish = () => ring.remove()
-    const mark = el('mark')
+    const mark = el('mark' + (s.hit ? ' hot' : ''))
     mark.style.cssText = `--c:${by ? color(by) : '#776e65'};left:${x}px;top:${y}px`
     fx.append(mark)
     this.pending.delete(i)

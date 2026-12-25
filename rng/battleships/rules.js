@@ -10,9 +10,9 @@ export const MAX_PLAYERS = FACES.length
 // What each setting can be; the first list entry follows the last.
 export const OPTIONS = {
   n: [3, 4, 5, 6], m: [3, 4, 5, 6, 8, 10], t: [5, 10, 15, 20, 30], rounds: [10, 20, 30, 0],
-  hit: [1, 2, 3, 0], kill: [3, 4, 5, 0, 1, 2], coward: [1, 2, 3, 0], diagonal: [0, 1]
+  hit: [1, 2, 3, 0], kill: [3, 4, 5, 0, 1, 2], coward: [1, 2, 3, 0], diagonal: [0, 1], marks: [0, 1]
 }
-export const DEFAULTS = { n: 3, m: 10, t: 10, rounds: 20, hit: 1, kill: 3, coward: 1, diagonal: 0 }
+export const DEFAULTS = { n: 3, m: 10, t: 10, rounds: 20, hit: 1, kill: 3, coward: 1, diagonal: 0, marks: 0 }
 // Ten by ten is the board game.
 const FLEETS = { 3: [2, 2], 4: [3, 2], 5: [3, 2, 2], 6: [3, 3, 2], 8: [4, 3, 3, 2], 10: [5, 4, 3, 3, 2] }
 export const SHIPS = [5, 4, 3, 2]
