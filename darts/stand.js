@@ -4,7 +4,7 @@
 // which is cheap; only when something new has come to rest on it, the network looks what it is
 // (standStep in vision-worker.js), and pulling the darts out ends the turn (watch).
 const Stand = (() => {
-    const SMALL = 128, BLOCK = 8, SIDE = 1100, STILL = 700, AWAY = 4000, IDLE = 180000, SETTLED = 15000, EAR_KEY = 'darts_pro_stand_ear';
+    const SMALL = 128, BLOCK = 8, SIDE = 1100, STILL = 700, AWAY = 4000, IDLE = 180000, SETTLED = 15000, RESTLESS = 1200, EAR_KEY = 'darts_pro_stand_ear';
     let on = null; // { stream, video, box, cal }
     let run = 0, ear = false, tips = [];
     let greeted = false, hunting = false, locked = false, since = Infinity, seen = []; // locked: it has been so still for so long that it is on a stand
@@ -90,7 +90,7 @@ const Stand = (() => {
     const pause = (ms) => new Promise(r => setTimeout(r, ms));
 
     async function watch(my) {
-        let last = null, known = null, calm = 0, noise = 4, looked = 0, blocked = 0, again = false;
+        let last = null, known = null, calm = 0, noise = 4, looked = 0, blocked = 0, again = false, rough = 0;
         let res = await DartVision.stand(on.video, on.box, SIDE, on.cal);
         if(my !== run) return;
         if(res.state !== 'ok') { hunt(); return; }
@@ -109,8 +109,14 @@ const Stand = (() => {
             last = now;
             const limit = Math.max(5, noise * 2.2);
             if(moved < limit) { calm++; noise += (moved - noise) * 0.05; }
-            else { calm = 0; stirred = performance.now(); noise = Math.min(noise * 1.01, 12); continue; }
+            else {
+                calm = 0; stirred = performance.now(); noise = Math.min(noise * 1.01, 12);
+                if(!rough) rough = stirred;
+                if(!locked && stirred - rough > RESTLESS) { hunt(); return; } // it is in a hand after all
+                continue;
+            }
             if(calm < 2) continue;
+            rough = 0;
             const since = performance.now() - looked;
             // A look at nothing new now and then keeps up with the light.
             if(!(differs(now, known) > limit && since > 60) && !(again && since > 250) && since < 5000) continue;
@@ -240,9 +246,10 @@ const Stand = (() => {
 
     function take(res, first) {
         const heard = [];
-        if(recheck) { // the board has other darts than the round that is waiting
-            recheck = false;
-            placed.clear(); told.clear();
+        const others = !recheck ? 0 : first ? res.added.filter(t => !carry.oldTips.some(o => apart(o, t) < 12)).length : res.added.length;
+        if(recheck) recheck = false;
+        if(others >= 2 && res.added.length - others < 2) { // the board has other darts than the round that is waiting
+            placed.clear(); told.clear(); carry = null;
             res.tips = res.added.slice();
             if(canThrow()) manualNext();
         }
