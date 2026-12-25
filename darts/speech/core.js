@@ -105,7 +105,7 @@ const SpeechCore = (() => {
         });
         return root;
     })();
-    const TUNE = { push: 0.45, ring: 1.8, letters: 12, beam: 5, branch: 4 }; // push per letter, up to this many letters
+    const TUNE = { push: 0.45, ring: 1.8, letters: 12, beam: 5, branch: 4, blank: 0.4 }; // push per letter, up to this many letters; blank: against leaving words out, as in "kaheksan[kyt]"
 
     // Follows a word letter by letter. The push is taken back when the word turns out to be something else.
     function follow(state, piece) {
@@ -125,6 +125,19 @@ const SpeechCore = (() => {
         return { node, len, got, gain };
     }
 
+    // How loud the loudest quarter is.
+    function loudness(sound) {
+        const list = [];
+        for(let i = 0; i + 400 <= sound.length; i += 400) {
+            let sum = 0;
+            for(let j = i; j < i + 400; j++) sum += sound[j] * sound[j];
+            list.push(sum / 400);
+        }
+        list.sort((a, b) => b - a);
+        const n = Math.max(1, list.length >> 2);
+        return Math.sqrt(list.slice(0, n).reduce((a, b) => a + b, 0) / n) || 1e-6;
+    }
+
     const logSum = (a, b) => a > b ? a + Math.log1p(Math.exp(b - a)) : b + Math.log1p(Math.exp(a - b));
 
     // The likeliest texts for the sound: [{text, p}], p being the share of each.
@@ -133,7 +146,11 @@ const SpeechCore = (() => {
     async function transcribe({ ort, encoder, decoder, vocab }, sound16k, { beam = TUNE.beam, branch = TUNE.branch, before = null } = {}) {
         const lead = before ? Math.round((before.length + GAP) / STEP) : 0; // in steps of the network's output
         const audio = before ? new Float32Array(lead * STEP + sound16k.length) : sound16k;
-        if(before) { audio.set(before); audio.set(sound16k, lead * STEP); }
+        if(before) { // as loud as the new sound, or it would drown out quiet speech
+            const gain = Math.min(4, loudness(sound16k) / loudness(before));
+            for(let i = 0; i < before.length; i++) audio[i] = before[i] * gain;
+            audio.set(sound16k, lead * STEP);
+        }
         const usable = writable(vocab), { data, frames } = mel(audio);
         if(frames < 16) return [];
         const enc = await encoder.run({
@@ -190,7 +207,7 @@ const SpeechCore = (() => {
                     for(let d = 0; d < 5; d++) dMax = Math.max(dMax, out[BLANK + 1 + d]);
                     for(let d = 0; d < 5; d++) dSum += Math.exp(out[BLANK + 1 + d] - dMax);
                     const skips = [0, 1, 2, 3, 4].map(d => [d, out[BLANK + 1 + d] - dMax - Math.log(dSum)]).filter(s => s[1] > -2.5);
-                    for(const [d, lp] of skips) put(t + Math.max(1, d), { ...h, logp: h.logp + out[BLANK] - norm + lp, stay: 0 });
+                    for(const [d, lp] of skips) put(t + Math.max(1, d), { ...h, logp: h.logp + out[BLANK] - norm + lp, push: h.push - TUNE.blank, stay: 0 });
                     if(h.stay >= 4) return;
                     const pick = (from) => {
                         const s = new Float32Array(2 * STATE);

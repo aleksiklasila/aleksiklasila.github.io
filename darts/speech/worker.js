@@ -1,6 +1,6 @@
 // Runs the speech network away from the page, so that the page stays smooth.
 // In: {do: 'load', fetch: may download} and {do: 'hear', id, audio, before: the last round, finnish: likely spoken}. Out: progress, ready, heard and failed.
-importScripts('ort.webgpu.min.js?v=1', 'core.js?v=7');
+importScripts('ort.webgpu.min.js?v=1', 'core.js?v=8');
 ort.env.wasm.wasmPaths = new URL('./', location.href).href;
 ort.env.wasm.numThreads = 1; // more would need headers that GitHub Pages does not send
 
@@ -93,8 +93,7 @@ async function load() {
 function goes({ audio, before, finnish }) {
     const word = model.lead.subarray(-1.5 * SpeechCore.RATE), quick = model.provider === 'webgpu';
     if(finnish) return quick ? [before ? [word, null, before] : [word, null], 0.95] : [audio.length < 64000 ? [word, null] : [word], 0.8];
-    if(quick) return [before ? [null, model.lead, before] : [null, model.lead]];
-    return [audio.length < 40000 ? [null, model.lead] : [null]];
+    return quick ? [before ? [null, model.lead, before] : [null, model.lead], 0.95] : [audio.length < 64000 ? [null, model.lead] : [null], 0.8];
 }
 
 let queue = Promise.resolve();

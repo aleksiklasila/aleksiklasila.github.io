@@ -144,6 +144,8 @@ const SpeechIntent = (() => {
         [/(?<=(tupla|tuplaa|tripla|triplaa) ?)[kt]?[yi]m?[pt]{1,3}iä\b/g, ' kymppiä'], [/\bympiä\b/g, 'kymppi'], [/(?<=\b(yksi?|kaksi?|kolme|ja|sitten) )(lohi|hogi)\b/g, 'ohi'], [/\b[vm]ika ?(?=(huti|ohi)\b)/g, 'vika '],
         [/\bsi(y|it ?)ysi\b/g, 'sit ysi'], [/\boh?istit\b/g, 'ohi sit'], [/\bsi tohi\b/g, 'sit ohi'], [/(?<=\b(ja|sitten|sit) )oti\b/g, 'huti'], [/(?<=\bo(h?i),? )kuten\b/g, 'huti'], [/\bkaasia?\b/g, 'kasi'], [/(?<=(yksi|kaksi|kolme|neljä|nen|toista|\d),? )vinsi\b/g, 'viisi'],
         [/(?<=(nen|toista|\d) )jaksi\b/g, 'ja kaksi'], [/\b(tupla|tuplaa) (puu?li|puoli)\b/g, 'bulli'],
+        [/\b(yksi?|1) osuma (?=\S+([aäeoöui])\2n\b)/g, ''], [/\b(vain|vaan|ainoastaan|only)( se| the)? (eka|toka|vika|viimeinen|ensimmäinen|toinen|kolmas|first|second|third|last)\b/g, ' justone $3'],
+        [/toistaa\b/g, 'toista'],
         [/nelikyt/g, 'neljäkyt'], [new RegExp(`(${U}) [pt]oest`, 'g'), '$1toista'], [/\b(maksimi\S*|täydet( pisteet)?|täys(i)?maksimi)\b/g, '180'], [/\bpuolitoista ?sataa\b/g, '150'], [/\bpuoli ?sataa\b/g, '50'], [/\bnollille\b/g, 'nolla'],
         [/\b(ei|en) (tullu\S*|saanu\S*|osunu\S*|mennyt|menny) (mitään|yhtään|mihinkään|yhtäkään)( pisteitä| pistettä)?\b/g, ' nothing '], [/\b(meni )?pommi(ks|ksi|t|in)?\b/g, ' bust '],
         [/\bsisä ?bul+i\S*/g, 'bulli'], [/\b(puolikas |pikku ?|pieni )bul+i\S*|\bbul+in (reuna\S*|ulkokehä\S*|kehä\S*)/g, 'ulkobulli'], [/\bmuuten (?=(ohi|huti|kaikki ohi|pelkkää))/g, 'loput '],
@@ -194,10 +196,11 @@ const SpeechIntent = (() => {
             .replace(/([a-zäö])(\d)/g, '$1 $2').replace(/(\d)(?!many)([a-zäö])/g, '$1 $2');
         const words = s.match(/\d+(?:many)?|[a-zåäö']+|[×*=+,;.]/g) || [];
         const out = [];
-        let unknown = 0, doubt = 0, strange = 0;
+        let unknown = 0, doubt = 0, strange = 0, only = false;
         words.forEach((w, at) => {
             if(/^[,;.]$/.test(w)) { if(out.length && at < words.length - 1) out[out.length - 1].pause = true; return; }
             if(/^\d/.test(w)) { const d = w.replace('many', ''); out.push({ k: 'num', n: Number(d), digits: d, many: /many/.test(w) }); return; }
+            if(w === 'justone') { only = true; return; }
             if(w === 'pair' || w === 'leftover') { out.push({ k: w }); return; }
             const key = KEYS.find(([, re]) => re.test(w));
             if(key && !(['hit', 'shanghai'].includes(key[0]) && !ctx.target)) {
@@ -239,7 +242,7 @@ const SpeechIntent = (() => {
             if(list[i].k === 'num' && (list[i].n === 2 || list[i].n === 3) && list[i + 1].k === 'times' && list[i - 1].k === 'num'
                 && !(after && ['num', 'triple', 'double', 'bull', 'single'].includes(after.k))) list.splice(i, 2, { k: 'again', w: list[i].n === 3 ? 'thrice' : 'twice' });
         }
-        return { list: settle(list, ctx), unknown, doubt, strange };
+        return { list: settle(list, ctx), unknown, doubt, strange, only };
     }
 
     // Brings what was said in another order, or for several darts at once, to the plain form: a ring, then its number.
@@ -278,9 +281,14 @@ const SpeechIntent = (() => {
         for(let i = 0; i < list.length; i++) {
             if(list[i].k !== 'leftover') continue;
             const x = list[i + 1], y = list[i + 2], size = ring(x) && field(y) ? 2 : x && (x.k === 'miss' || (field(x) && !(x.n > 20))) ? 1 : 0;
-            const told = (ctx.thrown || 0) + list.filter((t, j) => (j < i || j > i + size) && (field(t) || t.k === 'miss')).length;
+            const told = (ctx.thrown || 0) + list.filter((t, j) => (j < i || j > i + size) && (field(t) || t.k === 'miss' || (ctx.target && (t.k === 'hit' || t.k === 'single' || ring(t)) && !field(list[j + 1]) && !field(list[j - 1])))).length;
             list.splice(i, 1 + size, ...(size && told ? same(told === 1 ? 2 : 1, ...list.slice(i + 1, i + 1 + size)) : list.slice(i + 1, i + 1 + size)));
         }
+        // Cricket: nobody throws at the two, so "kaks viistoista" are two fifteens
+        if(!ctx.sums && !ctx.target) list = list.map((t, i) => {
+            const n = list[i - 1];
+            return t.k === 'num' && t.n >= 15 && t.n <= 20 && n && n.k === 'num' && (n.n === 2 || n.n === 3) && !n.noun && !n.pause && !n.gap && !ring(list[i - 2]) ? { ...t, many: true } : t;
+        });
         if(!ctx.target) return list;
         // Hits and rings without a number belong to the number everybody throws at.
         const out = [], scored = list.filter(t => field(t) || ring(t) || ['miss', 'hit', 'single', 'shanghai', 'zero'].includes(t.k));
@@ -288,6 +296,8 @@ const SpeechIntent = (() => {
         for(let i = 0; i < list.length; i++) {
             const a = list[i], b = list[i + 1], c = list[i + 2], bare = (t, u) => t && (t.k === 'hit' || t.k === 'single' || ring(t)) && (!field(u) || t.pause);
             if(a.k === 'shanghai') out.push(...[1, 2, 3].map(mult => ({ k: 'mark', mult })));
+            else if(a.k === 'hit' && i && field(list[i - 1]) && !list[i - 1].pause) continue; // "seiska osui"
+            else if(a.k === 'pair' && bare(b, c)) { out.push(...same(2, mark(b))); out[out.length - 1].pause = true; i++; }
             else if(a.k === 'hit' && !a.pause && b && (field(b) || ring(b) || b.k === 'single')) continue; // "hit the double"
             else if(a.k === 'num' && a.n >= 1 && a.n <= 3 && !a.noun && !a.pause && bare(b, c)) { out.push(...same(a.n, mark(b))); i++; }
             else if(a.k === 'num' && a.n >= 1 && a.n <= 3 && !a.noun && a.n !== ctx.target && scored.length === 1) out.push(...same(a.n, mark({ k: 'hit' })));
@@ -521,7 +531,7 @@ const SpeechIntent = (() => {
         const value = () => target === 21 ? 25 : target > 21 ? 0 : target;
         const one = (d) => {
             const dart = d.val === AIM ? { val: value(), mult: ctx.clock || value() === 25 || !value() ? 1 : d.mult } : d;
-            if(ctx.clock && action.do !== 'set' && dart.val && (dart.val === value() || (target === 21 && dart.val === 50))) target++;
+            if(ctx.clock && (action.do !== 'set' || (!ctx.thrown && Object.keys(action.darts).length > 1)) && dart.val && (dart.val === value() || (target === 21 && dart.val === 50))) target++;
             return dart;
         };
         return Array.isArray(action.darts) ? action.darts.map(one) : Object.fromEntries(Object.entries(action.darts).map(([n, d]) => [n, one(d)]));
@@ -530,7 +540,7 @@ const SpeechIntent = (() => {
     // ctx: sums = the round can be one number, x01, score = points left before the round, thrown = darts in so far (0 for a typed total),
     // target = the number everybody throws at, clock = a hit moves it on (21 = the bull), live = the target after the darts that are in
     function read(text, ctx) {
-        let { list, unknown, doubt, strange: odd } = tokens(text, ctx);
+        let { list, unknown, doubt, strange: odd, only } = tokens(text, ctx);
         const has = (k) => list.some(t => t.k === k), out = [];
         out.glued = list.filter((t, i) => t.k === 'num' && (t.n > 180 || (t.digits && t.n > 25 && i && ['triple', 'double'].includes(list[i - 1].k)))).length; // certainly several numbers, so cutting them is not far-fetched
         let base = doubt + Math.min(0.6, unknown * 0.04);
@@ -610,6 +620,7 @@ const SpeechIntent = (() => {
             if(parts.every(([, r]) => r && r.darts.length === 1) && new Set(parts.map(p => p[0])).size === parts.length) {
                 const darts = Object.fromEntries(parts.map(([n, r]) => [n, r.darts[0]])), cost = parts.reduce((a, p) => a + p[1].cost, 0);
                 if(parts.length === 3) say(ctx.sums && !parts.some(p => p[1].said) ? { do: 'total', total: sum(Object.values(darts)), ...go } : { do: 'darts', darts: [1, 2, 3].map(n => darts[n]), ...go }, cost);
+                else if(only && parts.length === 1 && !ctx.thrown && !ctx.typed) say({ do: 'darts', darts: [1, 2, 3].map(n => darts[n] || plain(0)), ...go }, cost); // "vain vika osui"
                 else if(!ctx.thrown && !ctx.typed && parts.every(([n], i) => n === i + 1)) say({ do: 'darts', darts: Object.values(darts), ...go }, cost); // the round so far
                 else change(darts, cost, go);
                 return out;

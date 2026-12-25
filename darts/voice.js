@@ -41,7 +41,7 @@ const Voice = (() => {
             if(state === 'none' && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
             const known = state === 'saved';
             state = 'loading';
-            worker = new Worker('speech/worker.js?v=7');
+            worker = new Worker('speech/worker.js?v=8');
             worker.onmessage = ({ data }) => {
                 if(data.is === 'progress') { share = data.share; if(!known) render(); }
                 else if(data.is === 'downloaded') store('darts_pro_voice_net', '1');
