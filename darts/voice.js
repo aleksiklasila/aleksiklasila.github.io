@@ -236,10 +236,10 @@ const Voice = (() => {
             asked = { to: meter.to, at: total };
             const audio = cut();
             try {
-                const texts = await Net.hear(audio, earlier), ours = SpeechIntent.ours(texts);
+                const texts = await Net.hear(audio, earlier), ours = SpeechIntent.ours(texts, situation());
                 if(session !== me) return;
                 const text = texts.length ? texts[0].text : '';
-                more = asked.to < meter.to || (texts.length && ours[0].text !== text); // somebody went on talking after it
+                more = asked.to < meter.to || (texts.length && text.length - ours[0].text.length > 4); // somebody went on talking after it
                 same = last && text && last[0] && last[0].text === text ? same + 1 : 0;
                 last = ours;
                 if(auto && more && clear(true)) { early = true; finish(); }

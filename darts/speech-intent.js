@@ -725,14 +725,17 @@ const SpeechIntent = (() => {
 
     // Only the sentences that are about the game, out of all that was heard in a room full of people:
     // "Se oli tupla ykkönen. Voivat olla hyvä." is a double one. When none is, everything stays as it was.
-    function ours(texts) {
+    function ours(texts, { fix } = {}) {
         const sums = new Map();
         texts.forEach(({ text, p }) => {
             const parts = text.split(/(?<=[.?!]) +/).filter(t => /[\p{L}\d]/u.test(t));
             const kept = parts.filter(t => { const { list, foreign, strange } = tokens(t); return !foreign && (list.length || !strange); });
             const some = kept.length && kept.length < parts.length && (kept.some(t => tokens(t).list.length) || wished([{ text: kept.join(' '), p: 1 }]));
-            const own = some ? kept.join(' ') : text;
-            sums.set(own, (sums.get(own) || 0) + p);
+            const own = some ? kept.join(' ') : text, put = (t, v) => sums.set(t, (sums.get(t) || 0) + v);
+            // "tripla kahdeksantoista" heard as "5.18", "3.18" or "2018": a ring for sure, and the camera knows which.
+            const lost = fix && own.match(/^([^\d]*)(?:[2-7][.,]|20)(1\d)\.?$/);
+            if(lost && Number(lost[2]) > 10) { put(`${lost[1]}tripla ${lost[2]}.`, p / 2); put(`${lost[1]}tupla ${lost[2]}.`, p / 2); }
+            else put(own, p);
         });
         return [...sums].map(([text, p]) => ({ text, p })).sort((a, b) => b.p - a.p);
     }
