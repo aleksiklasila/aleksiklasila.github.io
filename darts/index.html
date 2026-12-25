@@ -1098,7 +1098,7 @@
 
 <script src="online.js?v=5"></script>
 <script src="speech-intent.js?v=18"></script>
-<script src="finnish.js?v=1"></script>
+<script src="finnish.js?v=2"></script>
 <script src="caller.js?v=1"></script>
 <script src="voice.js?v=17"></script>
 <script src="board-math.js?v=1"></script>
@@ -1174,7 +1174,7 @@
         const d = new Date(iso);
         if(isNaN(d.getTime())) return '';
         const now = new Date();
-        const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const time = d.toLocaleTimeString(Caller.lang === 'fi' ? 'fi-FI' : [], { hour: '2-digit', minute: '2-digit' });
         const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
         const yesterday = new Date(now);
         yesterday.setDate(now.getDate() - 1);
@@ -1183,7 +1183,7 @@
         const opts = d.getFullYear() === now.getFullYear()
             ? { day: 'numeric', month: 'short' }
             : { day: 'numeric', month: 'short', year: '2-digit' };
-        return `${d.toLocaleDateString([], opts)}, ${time}`;
+        return `${d.toLocaleDateString(Caller.lang === 'fi' ? 'fi-FI' : [], opts)}, ${time}`;
     }
 
     function handleBackdropClose(event, modalId, closeFn) {

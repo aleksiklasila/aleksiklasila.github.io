@@ -23,10 +23,10 @@ const Voice = (() => {
             undone: 'Undone', empty: 'Say or throw the round first.', typed: 'This round was given as one number. Say the whole round again.'
         },
         fi: {
-            wait: 'Hetki…', listen: 'Kuuntelen… sano kierros omin sanoin', think: 'Mietin…', none: 'En löytänyt tuosta pisteitä.', silent: 'En kuullut mitään.',
-            blocked: 'Salli mikrofoni tälle sivulle.', net: 'Puheentunnistus vaatii yhteyden.', other: 'Puheentunnistus ei onnistunut. Yritä uudelleen.', lang: 'Laite ei tunnista tätä kieltä.',
-            unsupported: 'Tämä selain ei osaa kuunnella. Kokeile Chromea.', get: `Parempi kuuntelu (${MB} Mt)`, loading: 'Ladataan parempaa kuuntelua', ready: 'Parempi kuuntelu on valmis.', failed: 'Lataus ei onnistunut. Yritä uudelleen hyvällä yhteydellä.',
-            undone: 'Peruttu', empty: 'Sano tai heitä kierros ensin.', typed: 'Kierros annettiin yhtenä lukuna. Sano koko kierros uudelleen.'
+            wait: 'Odota hetki…', listen: 'Kuunnellaan… Sano kierros omin sanoin', think: 'Käsitellään…', none: 'Pisteitä ei tunnistettu.', silent: 'Puhetta ei kuulunut.',
+            blocked: 'Mikrofonin käyttö on estetty. Salli se tälle sivulle.', net: 'Puheentunnistus vaatii verkkoyhteyden.', other: 'Puheentunnistus epäonnistui. Yritä uudelleen.', lang: 'Laite ei tue puheentunnistusta tällä kielellä.',
+            unsupported: 'Selain ei tue puheentunnistusta. Kokeile Chromea.', get: `Lataa parempi puheentunnistus (${MB} Mt)`, loading: 'Ladataan puheentunnistusta', ready: 'Parempi puheentunnistus on valmis.', failed: 'Lataus epäonnistui. Yritä uudelleen, kun verkkoyhteys on parempi.',
+            undone: 'Kumottu', empty: 'Sano tai heitä kierros ensin.', typed: 'Kierros on annettu yhtenä lukuna. Sano koko kierros uudelleen.'
         }
     };
     const say = (key) => T[lang][key];

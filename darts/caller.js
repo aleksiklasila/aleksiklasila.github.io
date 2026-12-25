@@ -5,7 +5,7 @@ const Caller = (() => {
     const SOUND = 'darts_pro_sound';
     const W = {
         fi: {
-            tag: 'fi-FI', miss: 'ohi', bull: 'bulli', outer: 'ulkobulli', ring: ['', '', 'tupla ', 'tripla '], none: 'ei pisteitä', bust: 'yli', game: 'ja peli!', undone: 'peruttu',
+            tag: 'fi-FI', miss: 'ohi', bull: 'bulli', outer: 'ulkobulli', ring: ['', '', 'tupla ', 'tripla '], none: 'ei pisteitä', bust: 'yli', game: 'ja peli!', undone: 'kumottu',
             fixed: 'korjattu', or: (n) => `vai ${n}?`, starts: (n) => `${n} aloittaa`, left: (n) => `${n} jäljellä`, marks: (n) => !n ? 'ei merkkejä' : n === 1 ? 'yksi merkki' : `${n} merkkiä`,
             aim: (n) => n === 21 ? 'seuraavaksi bulli' : `seuraavaksi ${n}`, won: (n) => `${n} voitti!`, nth: ['ensimmäinen', 'toinen', 'kolmas'], on: 'ääni päällä'
         },
@@ -126,7 +126,7 @@ const Caller = (() => {
 
     function aloud(text) {
         const w = W[lang()], { all, best } = voice(w.tag), u = new SpeechSynthesisUtterance(text), my = ++talking;
-        if(all.length && !best && !warned) { warned = true; toast(lang() === 'fi' ? 'Laitteessa ei ole suomenkielistä ääntä. Lisää se puhesynteesin asetuksista.' : 'This device has no English voice.', 5000); }
+        if(all.length && !best && !warned) { warned = true; toast(lang() === 'fi' ? 'Laitteessa ei ole suomenkielistä ääntä. Voit lisätä sen laitteen puhesynteesiasetuksissa.' : 'This device has no English voice.', 5000); }
         u.lang = w.tag; u.rate = 1.1;
         if(best) u.voice = best;
         // Some browsers never tell that they are done.

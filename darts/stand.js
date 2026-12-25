@@ -110,7 +110,7 @@ const Stand = (() => {
     function reopen() {
         const { stream, video } = on;
         const my = ++run;
-        say(T('Finding the board again…', 'Etsin taulua uudelleen…'));
+        say(T('Finding the board again…', 'Etsitään taulua uudelleen…'));
         (async () => {
             let near = on.size === `${video.videoWidth}x${video.videoHeight}` ? on.cal : null, still = -1, tries = 0; // it is mostly not far
             while(my === run) {

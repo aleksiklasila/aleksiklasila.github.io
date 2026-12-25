@@ -73,7 +73,7 @@ const Camera = (() => {
         if(kept) { clearTimeout(kept.timer); warm = null; byId('btn-cam').classList.remove('live'); }
         mode = 'live'; photo = null; view = null; cal = []; tips = []; drag = null;
         step = `${currentGameId}:${gameRev}`;
-        note = T('Starting the camera…', 'Käynnistän kameraa…');
+        note = T('Starting the camera…', 'Käynnistetään kameraa…');
         show();
         DartVision.load().catch(() => {}); // meanwhile; a failure shows when it is needed
         let stream = null;
@@ -88,7 +88,7 @@ const Camera = (() => {
         } catch(e) {
             if(stream) stream.getTracks().forEach(t => t.stop());
             if(my !== run) return;
-            noCamera(e.name === 'NotAllowedError' ? T('The camera is blocked. Allow it for this page in the browser’s settings.', 'Kamera on estetty. Salli se tälle sivulle selaimen asetuksista.') : T('The camera could not be used.', 'Kameraa ei voitu käyttää.'));
+            noCamera(e.name === 'NotAllowedError' ? T('The camera is blocked. Allow it for this page in the browser’s settings.', 'Kameran käyttö on estetty. Salli se tälle sivulle selaimen asetuksissa.') : T('The camera could not be used.', 'Kameraa ei voitu käyttää.'));
             return;
         }
         photo = live.video;
@@ -151,7 +151,7 @@ const Camera = (() => {
             } catch(e) {
                 console.error(e);
                 if(my !== run || mode !== 'live') return;
-                if(++fails >= 3) { take(T('The darts could not be looked for.', 'Tikkoja ei voitu etsiä.')); return; }
+                if(++fails >= 3) { take(T('The darts could not be looked for.', 'Tikkojen etsiminen epäonnistui.')); return; }
                 await new Promise(r => setTimeout(r, 500));
                 continue;
             }
@@ -164,7 +164,7 @@ const Camera = (() => {
             lost = 0;
             cal = near;
             if(onStand) { // wait until the phone is let go
-                note = T('Put the phone on a stand where it sees the whole board, a little from the side.', 'Laita puhelin telineeseen niin, että koko taulu näkyy, vähän sivusta.');
+                note = T('Put the phone on a stand where it sees the whole board, a little from the side.', 'Aseta puhelin telineeseen hieman sivuun niin, että koko taulu näkyy.');
                 still.push(near);
                 const size = Math.hypot(near[0][0] - near[2][0], near[0][1] - near[2][1]);
                 if(still.length > 5) still.shift();
@@ -180,7 +180,7 @@ const Camera = (() => {
                 continue;
             }
             const best = live.best;
-            if(best && res.sharp < 0.5 * best.sharp) { note = T('Hold steadier…', 'Pidä vakaammin…'); continue; } // blurred
+            if(best && res.sharp < 0.5 * best.sharp) { note = T('Hold steadier…', 'Pidä puhelin vakaana…'); continue; } // blurred
             if(!best || res.sharp > best.sharp) {
                 live.frame = best ? best.canvas : document.createElement('canvas');
                 live.best = { canvas: c, cal: near, sharp: res.sharp };
@@ -218,7 +218,7 @@ const Camera = (() => {
         keepWarm(stream, video);
         setDarts(inOrder(darts));
         if(navigator.vibrate) navigator.vibrate(60);
-        toast(`${darts.map(label).join(' · ')} = ${darts.reduce((a, d) => a + d.val * d.mult, 0)}${doubt ? `. ${T('Check the', 'Tarkista')} ${label(fieldOf(doubt.p))}!` : '.'} ${T('Tap a dart to correct it.', 'Korjaa napauttamalla tikkaa.')}`, 4000);
+        toast(`${darts.map(label).join(' · ')} = ${darts.reduce((a, d) => a + d.val * d.mult, 0)}${doubt ? `. ${T('Check the', 'Tarkista')} ${label(fieldOf(doubt.p))}!` : '.'} ${T('Tap a dart to correct it.', 'Voit korjata napauttamalla tikkaa.')}`, 4000);
     }
 
     // For the next round there is no wait for the camera. Its button blinks meanwhile.
@@ -274,15 +274,15 @@ const Camera = (() => {
     function review(canvas, board, read, problem) {
         mode = 'review'; photo = canvas; drag = null; tips = [];
         view = { x: 0, y: 0, w: photo.width, h: photo.height };
-        const byHand = T('Drag the four yellow points to the outer edge of the double ring, then tap each dart’s tip.', 'Raahaa neljä keltaista pistettä tuplarenkaan ulkoreunalle ja napauta sitten jokaisen tikan kärkeä.');
+        const byHand = T('Drag the four yellow points to the outer edge of the double ring, then tap each dart’s tip.', 'Vedä neljä keltaista pistettä tuplarenkaan ulkoreunalle ja napauta sitten jokaisen tikan kärkeä.');
         if(board) {
             cal = board;
             const map = homography(CAL, cal), found = read ? read.tips : [];
             tips = found.map(t => map(t.p));
             zoomToBoard();
             const close = found.map((t, i) => nearWire(t.p) ? label(fieldOf(t.p)) : '').filter(Boolean);
-            note = T('Check the result: drag what is off, tap to add a dart.', 'Tarkista tulos: raahaa väärässä oleva paikalleen tai lisää tikka napauttamalla.')
-                + (close.length ? ` ${T('Close to a wire:', 'Lähellä lankaa:')} ${close.join(', ')}.` : '')
+            note = T('Check the result: drag what is off, tap to add a dart.', 'Tarkista tulos: vedä väärässä kohdassa oleva tikka paikalleen tai lisää tikka napauttamalla.')
+                + (close.length ? ` ${T('Close to a wire:', 'Lähellä rajaa:')} ${close.join(', ')}.` : '')
                 + (read && read.views < 2 && (tips.length < 3 || found.some(t => t.sure < 0.5)) ? T(' Seen from one side only, so a flight may hide a tip.', ' Kuvattu vain yhdestä suunnasta, joten sulka voi peittää kärjen.') : '');
         } else {
             placeByHand();
@@ -356,11 +356,11 @@ const Camera = (() => {
                 view = { x: 0, y: 0, w: c.width, h: c.height };
                 placeByHand();
             }
-            note = files.length > 1 ? `${T('Looking for the darts…', 'Etsin tikkoja…')} ${i + 1} / ${files.length}` : T('Looking for the darts…', 'Etsin tikkoja…');
+            note = files.length > 1 ? `${T('Looking for the darts…', 'Etsitään tikkoja…')} ${i + 1} / ${files.length}` : T('Looking for the darts…', 'Etsitään tikkoja…');
             show();
             let res = null;
             try { res = await DartVision.look(c, { x: 0, y: 0, w: c.width, h: c.height }, MAX_SIDE, null); }
-            catch(e) { console.error(e); problem = T('The darts could not be looked for.', 'Tikkoja ei voitu etsiä.'); }
+            catch(e) { console.error(e); problem = T('The darts could not be looked for.', 'Tikkojen etsiminen epäonnistui.'); }
             if(my !== run) return;
             if(!res) continue;
             got.add(res, c.width, c.height);
@@ -466,12 +466,12 @@ const Camera = (() => {
                 if(d < reach && (!best || d < best.d)) best = { list, i, d, off: [q[0] - p[0], q[1] - p[1]] };
             }));
             if(!best) {
-                if(tips.length >= 3) { toast(T('That is three darts already. Drag one, or remove it below.', 'Kolme tikkaa on jo. Siirrä yhtä tai poista se alta.')); return; }
+                if(tips.length >= 3) { toast(T('That is three darts already. Drag one, or remove it below.', 'Tikkoja on jo kolme. Siirrä yhtä tai poista se alla olevasta luettelosta.')); return; }
                 tips.push(p);
                 best = { list: tips, i: tips.length - 1, off: [0, 0] };
             }
             run++; // from here on the hand decides, not a late result
-            if(/^(Looking|Etsin)/.test(note)) note = T('Drag what is off, tap to add a dart.', 'Raahaa väärässä oleva paikalleen tai lisää tikka napauttamalla.');
+            if(/^(Looking|Etsitään)/.test(note)) note = T('Drag what is off, tap to add a dart.', 'Vedä väärässä kohdassa oleva tikka paikalleen tai lisää tikka napauttamalla.');
             drag = { ...best, id: e.pointerId };
             try { c.setPointerCapture(e.pointerId); } catch(err) {}
             draw();
