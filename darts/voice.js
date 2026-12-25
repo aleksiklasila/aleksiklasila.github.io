@@ -193,7 +193,12 @@ const Voice = (() => {
         if(SpeechIntent.wish(texts[0].text) || (a && (a.do === 'undo' || a.do === 'next')) || /^(ohi|huti|ohi meni)[.!]?$/i.test(texts[0].text)) return gap > -6 && texts[0].p >= 0.6 ? texts : [];
         if(round) return a && a.do !== 'none' && gap > -6 ? texts : [];
         if(!a || !a.darts || best.p < 0.35 || best.heard < 0.4 || !ctx.parts) return [];
-        return Object.entries(a.darts).every(([k, d]) => { const n = a.do === 'set' ? Number(k) : Number(k) + 1, was = ctx.parts[n - 1]; return was && ((was.val === d.val && was.mult === d.mult) || nearly(ctx, n, d)); }) ? texts : [];
+        const fits = Object.entries(a.darts).every(([k, d]) => { const n = a.do === 'set' ? Number(k) : Number(k) + 1, was = ctx.parts[n - 1]; return was && ((was.val === d.val && was.mult === d.mult) || nearly(ctx, n, d)); });
+        if(fits) return texts;
+        // "Tokaali 20" is "toka oli 20", though the camera saw something else: a named dart that fits the sound well.
+        // Not one of 1100 bits of everyday talk did. What was there stays in the corner.
+        const far = auto && a.do === 'set' && NAMED.test(texts[0].text) && best.p >= 0.5 && texts[0].p >= 0.5; // below APPLY it is only offered
+        return far ? Object.assign(texts, { far: true }) : [];
     }
 
     const unclear = (texts) => { const best = SpeechIntent.understand(texts, situation())[0]; return !best || !isSure(best); };
@@ -284,7 +289,8 @@ const Voice = (() => {
                     if(better.length) last = better;
                 }
                 session = null;
-                const done = heard(last || [], auto);
+                const old = dartState, rev = now(), done = heard(last || [], auto);
+                if(done && last && last.far && rev === now() && canThrow()) offerInstead([dartState, old]);
                 if(done) earlier = cut().slice(0, Math.max(0, meter.to - meter.from) + RATE * 0.6).slice(-RATE * 4);
                 if(Net.late) return;
                 if(done === false && !back) lookAgain(cut(), last);
