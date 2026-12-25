@@ -216,6 +216,19 @@ const SpeechIntent = (() => {
     const DART = '(?:(?:tripla|tupla|sinkku) )?(?!(?:tripla|tupla|sinkku|ei|ja|vaan|oli|on|se|toi|tuo|mikään|tikka|heitto)(?: |$))[^\\s,.]+';
     const FACE = '(?:(?:tripla|tupla|sinkku) )?(?:(?:1?\\d|20|25|50)(?!\\d)|(?:ykkö|kakko|kolmo|nelo|vito|viito|kuto|kuuto)nen|seiska|kasi|ysi|kymppi|\\S+toista?|kakskyt|kaksikymmentä|yksi?|kaksi?|kolme|neljä|viisi?|kuusi?|seitsemän|seittemän|kahdeksan|kaheksan|yhdeksän|yheksän|kymmenen|ohi|huti)';
     const SAME = [
+        // "vikana tuli ykkönen", "ekaks meni kakskyt"
+        [new RegExp(`^(?:(?:se|ja|no|siis) )?(ekana|ekaks|ekaksi|tokana|vikana|viimeisenä|viimosena|kolmantena|toisena|ensimmäisenä) (?:tuli|oli|meni|osui|heitin) (${FACE})$`), (_, w, x) => `${/^(?:eka|ens)/.test(w) ? 'eka' : /^to/.test(w) ? 'toka' : 'vika'} oli ${x}`],
+        // "muuta eka ykköseks", "vaihda vika kakskytks"
+        [new RegExp(`^(?:muuta|vaihda|korjaa|laita|merkkaa) (?:se |toi )?(${WHICH}) (?:(tripla|tupla) )?(ykkö|kakko|kolmo|nelo|vito|viito|kuto)(?:s|se)ks[ie]?$`), (_, w, r, n) => `${w} oli ${r ? r + ' ' : ''}${n}nen`],
+        [new RegExp(`^(?:muuta|vaihda|korjaa|laita|merkkaa) (?:se |toi )?(${WHICH}) (?:(tripla|tupla) )?(seiska|kasi|ysi|\\S+toista|kakskyt|\\d+)ks[ie]?$`), (_, w, r, n) => `${w} oli ${r ? r + ' ' : ''}${n}`],
+        // "vitonen oli muuten kakstoista": what the camera saw, and what it was
+        [new RegExp(`^(?:(?:hei|no|joo|siis|mut) )?(?:se |toi )?(${FACE}) (?:oli|on|meni(?= (?:ohi|huti)$)) (?:(?:muuten|kyllä|oikeesti|oikeasti|oikeastaan|siis|varmaan|ihan|itse asiassa) )*(${FACE})$`), 'ei ollut $1 vaan $2'],
+        // "tuplavitonen se toka on"
+        [new RegExp(`^(tripla|tupla|sinkku) ?(${FACE}) se (${WHICH}) (?:oli|on)$`), '$3 oli $1 $2'],
+        [/^(?:mun |mu ?|minun |meidän |sun )?vuoro (?:ohi|loppu|loppui|on ohi|meni)(?:[ ,]+seuraava)?$/, 'seuraava'], [/^(?:vajetaan|laidetaan|vaihetaan) vuoroa?$/, 'seuraava'],
+        // the same three times, and "kaks kakskyt ja tripla"
+        [new RegExp(`^(?:ne |no )?(?:kaikki(?: kolme)?|joka tikka)(?: oli| meni| tuli| osu)? (${FACE})$`), (all, x) => /^(?:ohi|huti)$/.test(x) ? all : `${x}, ${x}, ${x}`],
+        [/^2,? ?20,? ja tripla+a?$/, '20, 20, tripla 20'], [new RegExp(`^(?:kaksi?|2) ((?!ohi|huti)${FACE}),? ja (tripla|tupla)a?$`), '$1, $1, $2 $1'],
         [/\b(?:ykkös|eka)-?tikka(?= )/, 'eka'], [/\b(?:kakkos|toka)-?tikka(?= )/, 'toka'], [/\b(?:kolmos|kolmas|vika)-?tikka(?= )/, 'kolmas'], [/ (?:ja )?(?:muut|loput) (?:on |oli |meni )?(?:oikein|ok|hyvin)$/, ''],
         [new RegExp(`^(?:ei|eiku)[ ,]+(?=${WHICH} ei )`), ''],
         // The "ei" at the start was lost: "yksi vaan kahdeksantoista", "se ollut 20, se oli tupla 20"
@@ -272,6 +285,14 @@ const SpeechIntent = (() => {
     // "Eka", "toka" and "vika" are so short that they stick to the word beside them or are heard as another one.
     const NOW = '(?=[ ,]+(?:oli|on|meni|olis|olisi|olikin|pitäisi?|pitäis|piti|ei|kyllä|muuten|tikka|huti)(?: |$))', FIELD = '(?=[ ,]+(?:oli |on |meni )?(?:tripl\\S*|tupl\\S*|ohi|huti|bulli|\\d|\\S+(?:toista?|kyt|kymmentä|nen)|yksi?|kaksi?|kolme|neljä|viisi?|kuusi?|seiska|seitsemän|kasi|kahdeksan|kaheksan|ysi|yhdeksän|yheksän))';
     const PLACED = [
+        // past the edge, whatever is said to be the edge
+        [/\b(?:(?:laidan|reunan|taulun|tuplan|tuplien|kehän|laudan) (?:yli|ohi|ulkopuolelle|ulkopuolella|vierestä|viereen)|(?:yli|ohi) (?:laidan|reunan|taulun|tuplan|laudan|taulusta)|sivuun|seinään)$/, 'ohi'],
+        [/^((?:hei|no|joo|siis|mut)[ ,]+)?(?:vita|vika)mi?ni (?=ohi$)/, '$1vika meni '], [/^((?:hei|no|joo|siis|mut)[ ,]+)?(?:v|p|m|l)ikameni(?= )/, '$1vika meni'], [/^(hei[ ,]+toi )pika(?=[ ,]+ei )/, '$1vika'],
+        [/^(?:joka|roka|toga) huti$/, 'toka huti'], [/^(toka|eka|vika|kolmas) huusi$/, '$1 huti'], [/^kolma s?eitto(?= )/, 'kolmas heitto'], [/^vitona(?= oli)/, 'vitonen'],
+        [/ oli (?:siin[kg]u|simp+u|sin[pg]+u|sin[kg]u|siihen)$/, ' oli sinkku'], [/\btriple neu(?:v|r)onen$/, 'tripla nelonen'], [/^painat?oka(?= tuplaks| triplaks)/, 'vaihda toka'],
+        [/^muutaa? ?(?:ika|aika|eikä|eka[an]*)(?= )/, 'muuta eka'], [/^eikä (?=(?:ykkönen|kakkonen|kolmonen|nelonen|vitonen|kutonen|seiska|kasi|ysi|kymppi|\d+),? toka )/, 'eka '],
+        // how sure somebody is changes nothing: "ihan selvä tripla"
+        [/(?:(?:ihan|aivan|täysin) )?(?:selvä|selkee|selkeä|varma|puhdas|puhas) (?=(?:tripla|tupla|sinkku|huti|ohi)$)/, ''],
         [/\b(?:kol?mas?|vika) ?s?tikk?a ?(?=\S)/, 'kolmas '], [/\b(?:kakkos?|katkos|kos)tikka(?= )/, 'toka'], [/^merkkaa ?(?=eka|toka|vika)/, 'merkkaa '], [/^(\S+ toi viime)$/, '$1nen'],
         [/\bviine (?=heitto)/, 'viime '], [/\bpiti? ?(?:jo|i)?olla (?=\S+$)/, 'piti olla '],
         [/^(?:vaida|laida|vaihdan)(?= )/, 'vaihda'], [/\b[st]elkkää (?=ohi|huti)/, 'pelkkää '], [/\b(?:sin[kg]+uks[ie]?|sinkuiksi)\b/, 'sinkku'], [/^laita ?[vp]ika ?(?=sinkku)/, 'laita vika '], [/^mikä oli (?=vaan )/, 'vika oli '],
@@ -812,7 +833,8 @@ const SpeechIntent = (() => {
         '(?:^| )(?:tarvin|tarviin|tarviit|tarvitsen|tarvii|tarvitaan|tarttis|tartten|yritän|yritä|yritetään|yrittää|tähtää|tähtään|tähtäät|heitä|heitän|heität|haluun|haluan|toivon|toivottavasti|jos|kunpa|melkein|meinas|meinasi)(?: |$)',
         '^(?:no |joo )?(?:vielä \\S+|\\S+ vielä)$', '^(?:hyvä|hieno|upea|kaunis|loistava|mahtava|kova|paska|surkea) \\S+$', '^(?:no |joo |ja )?(?:peli|homma|ilta|ohi|keikka) (?:on|oli)(?: ohi)?$',
         '(?:^| )(?:ois|olis|olisi) ollut?(?: |$)', '(?:^| )(?:voitin|voitit|voitti|voitettiin|hävisin|hävisit|hävisi|hävittiin|viimeks|viimeksi|eilen|huomenna)(?: |$)', '^(?:no |joo |ja )?nyt (?:(?:tripla|tupla) )?\\S+$', '^(?:ota|ottakaa|vie) pois (?:se |toi |ne |noi )?(?!vii?m|tikka|heitto|se$|toi$)\\S+$',
-        '^(?:no |joo |okei )?(?:se oli siinä(?: sitten)?|vaihto|valmis)$'
+        '^(?:no |joo |okei )?(?:se oli siinä(?: sitten)?|vaihto|valmis)$',
+        '^(?:hei |no |joo )?(?:eka|toka|vika|kolmas|eikä|ensimmäinen|toinen|viimeinen) (?:on|oli|meni) väärin$' // and what was it?
     ].join('|'));
     const idle = (text) => IDLE.test(text.toLowerCase().replace(/[^\p{L}\d ]/gu, ' ').replace(/\s+/g, ' ').trim());
 
