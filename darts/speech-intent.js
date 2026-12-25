@@ -95,7 +95,7 @@ const SpeechIntent = (() => {
     const TALK = new Set(`a o u n s an the i we you he she it they that this those these there here is was are were be been am do does did have has had got get gets getting scored score scores points point time times now ok okay oh wow well so just only me my mine our your his her for of in on at to from with into out up down back
         na voi osu tossa pyöreä huono huonosti surkea kunnon öö ööh öh hmm mm tota tuota noniin nonii okke toss red hit hits put throw throws threw throwing thrown make made makes took take add adds go goes went good nice great shot round turn board tonight today then again also too not no yes yeah please and but or as all some what can could will would think guess should home damn man guys everyone mate
         pistettä pisteet piste pistä pisteitä sain sai saatiin saan se sen ne ne siitä sitä sinne siinä tässä tästä tuossa tuolla tuli tulee tulla teki teen tein on oli olis olisi olla ei en et mä mää minä mulla mulle mun minulla minulle sä sinä heitin heitti heitettiin heitto heiton heitot kierros kierroksen meni menee mennyt mennään osui osuma osumaa osumat
-        vaan vain ihan hyvä hyvin noin nyt no niin joo juu kyllä hei okei vau hieno hienosti mahtavaa peli pelin poikki siihen siihe loppui loppu laita laitetaan merkkaa merkitse merkkaat kirjaa kirjoita kiitos tuo toi tämä tää tällä kertaa kerralla mutta tai kuin kans kanssa myös taas vielä jo pelkkä pelkkää eiku jes hitto perkele vittu yli alle pelaaja pelaajalle`.split(/\s+/));
+        vaan vain ihan hyvä hyvin noin nyt no niin joo juu kyllä hei okei vau hieno hienosti mahtavaa peli pelin poikki siihen siihe loppui loppu laita laitetaan merkkaa merkitse merkkaat kirjaa kirjoita kiitos tuo toi tämä tää tällä kertaa kerralla mutta tai kuin kans kanssa myös taas vielä jo pelkkä pelkkää eiku jes hitto perkele vittu yli alle pelaaja pelaajalle siis korjaa olikin muuten oikeasti ollu ollut`.split(/\s+/));
     function distance(a, b, max) {
         if(Math.abs(a.length - b.length) > max) return 9;
         let row = Array.from({ length: b.length + 1 }, (_, i) => i);
@@ -211,7 +211,16 @@ const SpeechIntent = (() => {
         return s;
     }
 
+    // The same thing said another way, or heard a little wrong where only one thing is ever said.
+    const tidy = (text) => text
+        .replace(/(^|[ ,.])ei (?:kun|kuin) (?=\S+( \S+)?[.!?]*$)/i, '$1eiku ')
+        .replace(/(^|\s)hei[kt]+[aä]+ (?=oli)/i, '$1hei, eka ').replace(/(^|\s)kor[jg]i?aa? ?(?:eikä|eikö|aika|ika|eka[ns]?) /i, '$1korjaa eka ')
+        .replace(/(^|\s)korjaa ([123])[., ]+(?=[a-zåäö\d])/i, (m, a, n) => `${a}korjaa ${['eka', 'toka', 'kolmas'][n - 1]} `)
+        // "ei se ollut kakskyt, se oli tupla kakskyt"
+        .replace(/(^|\s)ei (?:(?:se|toi|tuo|tää) )?(?:ollut?|ole) (\S+(?: \S+){0,2}?)[,.]* (?:vaan )?(?:se|toi|tuo|tää) (?:oli|on) (?=\S)/i, '$1ei ollut $2 vaan ');
+
     function tokens(text, ctx = {}) {
+        text = tidy(text);
         let s = ` ${text.toLowerCase().normalize('NFC').replace(/[’`]/g, "'").replace(/ü/g, 'y').replace(/[õ]/g, 'ö')} `;
         s = s.replace(/(\d)(k|km\w*|kym\w*|ky\w*)(?=[\s.,!?]|$)/g, (m, d) => `${d}0many `) // "2k", "22 km": spoken tens
             .replace(/(\d)k?köstä/g, '$1 ykköstä').replace(/(\d)k(ymppi\S*)/g, '$10many ')
@@ -595,6 +604,7 @@ const SpeechIntent = (() => {
     // "Ei ollu ykkönen vaan kakskyt", "tupla viis eikä tripla", "toka oli sinkku", and with ctx.fix also just "tupla viis":
     // which dart is meant follows from what is in the round already. Gives null if it is about something else.
     function amend(text, ctx) {
+        text = tidy(text);
         const darts = ctx.parts;
         if(ctx.typed || !darts || !darts.length || darts.some(d => d.total !== undefined)) return null;
         text = text.toLowerCase().replace(/[.,;:!?]+(?=\s|$)/g, ' ').replace(/(\S)?vaan(?=si[nmk]+|tupla|tripla)/g, '$1 vaan ').replace(/(hu?ti|ohi)vaan/g, '$1 vaan').replace(/ (van|vain) (?=\S+( \S+)?\s*$)/, ' vaan ')
@@ -639,14 +649,14 @@ const SpeechIntent = (() => {
         if(there !== -1 && (ctx.auto || darts.length < 3)) out.push({ action: { do: 'set', darts: { [there + 1]: dart } }, cost: 0.1 }); // says what the camera saw
         // One that the camera has not seen.
         else if(darts.length < 3) out.push({ action: { do: 'set', darts: { [darts.length + 1]: dart } }, cost: / (ei|eiku|eikun|väärin|korjaa|korjaus|olikin|vaan|no|not|wrong|actually) /.test(t) ? 1.6 : Math.min(...costs) < 0.55 ? (was ? 1.3 : 0.9) : Math.min(...costs) <= 0.6 ? (was ? 0.9 : 0.5) : 0.1 });
-        if(ctx.sums && one.plain && !one.mult && darts.length === 3) out.push({ action: { do: 'total', total: dart.val }, cost: 0.5 });
+        if(ctx.sums && one.plain && !one.mult && darts.length === 3) out.push({ action: { do: 'total', total: dart.val }, cost: ctx.fix && Math.min(...costs) < 0.6 ? 1.1 : 0.5 }); // a dart next to it was seen
         return out.length ? out : null;
     }
 
     // How far from the truth the camera would have to be. parts[i].near has the fields around the tip with their distance in millimetres;
     // without it another ring or the number next to it is the likeliest mistake.
     function off(was, d) {
-        if(was.near) { const r = was.near[`${d.val}x${d.mult}`]; return Math.min(r === undefined ? 1.4 : r / 14, was.val === d.val ? 0.6 : 2); }
+        if(was.near) { const r = was.near[`${d.val}x${d.mult}`]; return Math.min(r === undefined ? 1.4 : r / 14 * (was.val === d.val ? 0.8 : 1), was.val === d.val ? 0.6 : 2); }
         if(was.val === d.val || (was.val > 20 && d.val > 20)) return 0;
         const k = Math.abs(BOARD.indexOf(was.val) - BOARD.indexOf(d.val)), next = BOARD.includes(was.val) && BOARD.includes(d.val) && (k === 1 || k === 19);
         return next ? (was.mult === d.mult ? 0.7 : 0.9) : !was.val || !d.val ? 1 : 1.6;
@@ -717,10 +727,12 @@ const SpeechIntent = (() => {
 
     // Mostly other words than scores: people talking among themselves.
     function chatter(text, ctx) {
-        const { list, unknown, foreign } = tokens(text, ctx);
+        const { list, unknown, foreign, strange } = tokens(text, ctx);
+        text = tidy(text);
         // A bare number among words that have nothing to do with the game: "se maksoi 20 euroa", "vuodesta 2008"
         if(ctx && ctx.auto && foreign && list.length && !list.some(t => ['triple', 'double', 'miss', 'bull', 'outer', 'wait'].includes(t.k) || PLACES[t.k])) return true;
-        return !list.length || unknown > list.length + 1 || (ctx && ctx.auto && unknown > 1 && list.length === 1 && list[0].k === 'num' && !/(^| )(oli\S*|ei|eiku\S*|vaan|vain|was|not|no) (\S+ )?\S+$/.test(text.toLowerCase().replace(/[^\p{L}\d ]/gu, ''))); // "saanko yhden oluen"
+        if(ctx && ctx.auto && strange && unknown > 1 && list.every(t => t.k === 'num' || t.k === 'then')) return true; // "mä otan vielä yhden"
+        return !list.length || unknown > list.length + 1 || (ctx && ctx.auto && unknown > 1 && list.length === 1 && list[0].k === 'num' && !/(^| )(oli\S*|meni|ei|eiku\S*|vaan|vain|was|not|no) (\S+ )?\S+$/.test(text.toLowerCase().replace(/[^\p{L}\d ]/gu, ''))); // "saanko yhden oluen"
     }
 
     // Only the sentences that are about the game, out of all that was heard in a room full of people:
