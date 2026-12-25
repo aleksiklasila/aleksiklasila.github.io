@@ -1874,7 +1874,7 @@ let _muiTouchedAt = -1e9;
 function _muiNoteTouch() { _muiTouchedAt = performance.now(); }
 function _muiDropEcho(ev) {
     if (!mui.on || !ev.isTrusted || performance.now() - _muiTouchedAt > 1000) return;
-    if (ev.target instanceof Element && ev.target.closest('#game-area')) { ev.stopImmediatePropagation(); ev.preventDefault(); }
+    if (ev.target instanceof Element && ev.target.closest('#game-area') && !ev.target.closest('#turn-hud')) { ev.stopImmediatePropagation(); ev.preventDefault(); }
 }
 
 // A top bar button held: what it does (a mouse's hover text), and it is not pressed.

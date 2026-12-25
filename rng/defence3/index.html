@@ -9,7 +9,7 @@
          GitHub Pages cannot send itself): SharedArrayBuffer for the simulation
          workers. The first visit reloads once. Must be the first script. -->
     <script src="./coi-serviceworker.min.js"></script>
-    <link rel="stylesheet" href="./style/style.css?v=20261225-local9">
+    <link rel="stylesheet" href="./style/style.css?v=20261225-loc16">
     <link rel="stylesheet" href="./style/bottom_bar.css?v=20261224-layout5">
     <link rel="stylesheet" href="./style/scrollbars.css?v=20261025-st1">
 </head>
@@ -1127,7 +1127,7 @@
     <script src="./src/audio_visual/match_draft.js?v=20261225-local"></script>
     <script src="./src/audio_visual/mode_view.js?v=20261225-local5"></script>
     <script src="./src/audio_visual/spectate.js?v=20261225-local"></script>
-    <script src="./src/audio_visual/local_players.js?v=20261225-loc14"></script>
+    <script src="./src/audio_visual/local_players.js?v=20261225-loc16"></script>
     <script src="./src/audio_visual/arena_shop.js?v=20261225-local3"></script>
     <script src="./src/audio_visual/map_editor.js?v=20261223-arena1"></script>
     <script src="./src/audio_visual/layout_edit.js?v=20261224-layout5"></script>
@@ -1156,7 +1156,7 @@
                 if (this.loaded) { if (typeof mobileUiApply === 'function') mobileUiApply(); return; }
                 if (!this.wanted()) return;
                 this.loaded = true;
-                const v = '?v=20261224-layout5', done = el => new Promise(r => { el.onload = el.onerror = r; document.head.appendChild(el); });
+                const v = '?v=20261225-loc16', done = el => new Promise(r => { el.onload = el.onerror = r; document.head.appendChild(el); });
                 const css = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: './style/mobile_ui.css' + v });
                 const js = Object.assign(document.createElement('script'), { src: './src/audio_visual/mobile_ui.js' + v });
                 const page = document.readyState === 'complete' ? null : new Promise(r => addEventListener('load', r, { once: true }));

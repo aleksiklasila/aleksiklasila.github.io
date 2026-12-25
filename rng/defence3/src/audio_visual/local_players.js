@@ -136,7 +136,7 @@ function lobbyLocalsHtml(mine, free) {
         const team = TEAM_COLOR_NAMES[l.t], keys = _seatKeys[i + 1].map(seatKeyLabel), pad = mine && seatPadOf(i + 1, lobbyLocals.length + 1);
         return `<div class="lobby-ai lobby-local"><${mine ? `button type="button" data-local-color="${l.t}"` : 'span'} class="lobby-color is-shown" style="--c:${TEAM_PRESET_COLORS[l.t]}" title="${team} team${mine && free > 0 ? ': press for another' : ''}" aria-label="Local player: ${team} team"></${mine ? 'button' : 'span'}>`
             + (mine ? `<input type="text" maxlength="24" data-local-name="${l.t}" placeholder="${team}" aria-label="Name of the ${team} player">` : `<b>${_escapeHtml(l.name || team)}</b>`)
-            + (mine ? `<button type="button" class="lobby-ai-set" data-local-keys="${i + 1}" title="${pad ? 'Gamepad' : 'Its keys in the arena: ' + _escapeHtml(keys.join(' '))}" aria-label="Keys of the ${team} player">${pad ? '🎮' : '⌨ ' + _escapeHtml(keys.slice(0, 4).join(' '))}</button><button type="button" data-local-out="${l.t}" title="Take out" aria-label="Take the ${team} player out">✕</button>` : '') + '</div>';
+            + (mine && _menuEl('cfg-gamemode').value === 'arena' ? `<button type="button" class="lobby-ai-set" data-local-keys="${i + 1}" title="${pad ? 'Gamepad' : 'Its keys in the arena: ' + _escapeHtml(keys.join(' '))}" aria-label="Keys of the ${team} player">${pad ? '🎮' : '⌨ ' + _escapeHtml(keys.slice(0, 4).join(' '))}</button><button type="button" data-local-out="${l.t}" title="Take out" aria-label="Take the ${team} player out">✕</button>` : '') + '</div>';
     }).join('');
 }
 // (Names are set, not written into the html: a name typed never makes the row anew.)
@@ -548,7 +548,7 @@ function _turnHud() {
             if (b.id === 'btn-turn-begin') seatTurnBegin();
             else if (turnState !== null) queueAction({ action: 'endTurn' });
         });
-        for (const type of ['mousedown', 'pointerdown', 'mouseup', 'pointerup', 'dblclick', 'touchstart']) el.addEventListener(type, ev => ev.stopPropagation());
+        for (const type of ['mousedown', 'pointerdown', 'mouseup', 'pointerup', 'dblclick', 'touchstart', 'touchmove', 'touchend', 'touchcancel']) el.addEventListener(type, ev => ev.stopPropagation());
     }
     return el;
 }

@@ -22,12 +22,12 @@ const server = http.createServer((req, res) => {
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const part = process.env.PART;
 
-async function open(browser) {
+async function open(browser, mobile = 0) {
     const page = await browser.newPage({ viewport: { width: 1366, height: 768 }, deviceScaleFactor: 1 });
     page.errors = [];
     page.on('pageerror', e => page.errors.push(String(e.stack || e)));
     page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR/.test(m.text())) page.errors.push(m.text()); });
-    await page.goto(`http://127.0.0.1:${server.address().port}/index.html?mobile=0`);
+    await page.goto(`http://127.0.0.1:${server.address().port}/index.html?mobile=${mobile}`);
     await page.waitForFunction("typeof startSoloGame === 'function' && _menu.ready", null, { timeout: 60000 });
     // (The model views swept at load: minutes on a software GPU.)
     await page.evaluate("_maybeViewSweep = () => { }; _maybePrewarmSelection = () => { }; document.getElementById('cfg-experimental').checked || document.getElementById('cfg-experimental').click(); document.getElementById('cfg-mapsize').value = '32'; menuRefresh(); document.getElementById('btn-play').click()");
@@ -209,6 +209,25 @@ async function alone(browser) {
     await p.close();
 }
 
+// On a phone: the turn's buttons by finger.
+async function phone(browser) {
+    const ctx = await browser.newContext({ viewport: { width: 851, height: 393 }, isMobile: true, hasTouch: true });
+    const p = await open({ newPage: () => ctx.newPage() }, 1), J = p.J;
+    await J("document.getElementById('cfg-gamemode').value = 'destroy'; menuRefresh(); document.getElementById('btn-add-local').click()");
+    assert.equal(await J("document.querySelectorAll('[data-local-keys]').length"), 0, 'keys: the arena alone');
+    await J("document.getElementById('btn-start-online').click()"); await p.until(READY, 400000);
+    await p.tap('#mui button:has-text("Got it")'); await p.until('turnState.t >= 0');
+    for (let i = 0; i < 2; i++) {
+        await p.until('turnState.t === localPlayerId'); const t = await J('localPlayerId');
+        await J('_seats.held = true, _seats.heldTo = performance.now() + 60000'); await sleep(500); await p.shot('phone-card' + i);
+        await p.tap('#btn-turn-begin'); assert.equal(await J('_seats.held'), false, 'begun'); await sleep(400); await p.shot('phone-turn' + i);
+        await p.tap('#btn-turn-end'); await p.until(`turnState.t !== ${t}`, 10000);
+    }
+    await p.until('!turnState.hold', 10000); await sleep(1200); await p.shot('phone-go');
+    assert.deepEqual(p.errors, []);
+    await ctx.close();
+}
+
 async function turns(browser) {
     const p = await open(browser), J = p.J;
     await J("document.getElementById('cfg-gamemode').value = 'destroy'; menuRefresh(); document.getElementById('btn-add-local').click(); document.getElementById('btn-add-ai').click()");
@@ -262,6 +281,7 @@ async function turns(browser) {
         if (!part || part === 'arena') await arena(browser);
         if (!part || part === 'plan') await plan(browser);
         if (!part || part === 'alone') await alone(browser);
+        if (!part || part === 'phone') await phone(browser);
         if (!part || part === 'turns') await turns(browser);
         console.log('local-players: ok');
     } finally { await browser.close(); server.close(); }
