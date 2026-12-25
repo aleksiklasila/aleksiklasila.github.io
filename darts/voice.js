@@ -247,7 +247,7 @@ const Voice = (() => {
             asked = { to: meter.to, at: total };
             const audio = cut();
             try {
-                const texts = await Net.hear(audio, earlier), ours = SpeechIntent.ours(texts, situation());
+                const texts = await Net.hear(audio, earlier), ours = onPicked(SpeechIntent.ours(texts, situation()));
                 if(session !== me) return;
                 const text = texts.length ? texts[0].text : '';
                 more = asked.to < meter.to || (texts.length && text.length - ours[0].text.length > 4); // somebody went on talking after it
@@ -288,7 +288,7 @@ const Voice = (() => {
                 if(!Net.late && meter.to - meter.from < RATE * (round ? 7 : 4) && (lostWord(last || [], auto) || (round && !Net.slow && unclear(last || []))) && !(last && last.length && SpeechIntent.aside(last[0].text))) {
                     const better = Stand.state.ask && meter.to - meter.from < RATE * 1.3 ? await Net.which(cut(), ANSWERS, -3) : await Net.guess(cut(), round).then(g => rescued(g, auto, round)).catch(() => []); // what was heard stays if this fails
                     if(session !== me) return;
-                    if(better.length) last = better;
+                    if(better.length) last = onPicked(better);
                 }
                 session = null;
                 if(auto && meter.quiet < 0.7) soon = performance.now();
@@ -397,7 +397,7 @@ const Voice = (() => {
         r.onend = () => {
             if(session !== me) return;
             session = null;
-            if(texts && texts.length) heard(texts);
+            if(texts && texts.length) heard(onPicked(texts));
             else if(error && error !== 'silent' && error !== 'blocked') otherWay(error, listenWithNet, canRun && Net.usable());
             else setStatus(say(error || 'silent'));
         };
@@ -475,6 +475,35 @@ const Voice = (() => {
         return true;
     }
 
+    // With a dart picked, the field alone is enough: "kakstoista".
+    const onPicked = (texts) => selectedSlot === null || !canThrow() ? texts : texts.map(t => ({ ...t, text: SpeechIntent.placed(t.text, selectedSlot) }));
+
+    // Which dart was meant was heard, but not what it is: that dart is picked for a while, so that a tap or a word is enough.
+    let pointing = null;
+    function point(texts) {
+        const slot = texts.length && !back && canThrow() && !hasTotal() ? SpeechIntent.pointed(texts[0].text, dartState.filter(isThrown).length) : -1;
+        if(slot < 0 || !isThrown(dartState[slot])) return false;
+        unpoint();
+        selectedSlot = slot;
+        updateGameState();
+        const state = dartState, timer = setTimeout(() => { if(pointing && pointing.timer === timer) unpoint(dartState === state && selectedSlot === slot); }, 8000);
+        pointing = { slot, timer };
+        if(navigator.vibrate) navigator.vibrate(30);
+        return true;
+    }
+    function unpoint(clear) {
+        if(!pointing) return;
+        clearTimeout(pointing.timer);
+        pointing = null;
+        if(clear) { selectedSlot = null; updateGameState(); }
+    }
+    // A tap on a dart that was picked like this keeps it picked.
+    function keepPicked(slot) {
+        if(!pointing || pointing.slot !== slot || selectedSlot !== slot) return false;
+        unpoint();
+        return true;
+    }
+
     function heard(texts, auto = false) {
         if(answered(texts)) return;
         if(session === null && Stand.state.on && canThrow()) step = now(); // the darts may have been pulled out while somebody was speaking
@@ -501,7 +530,8 @@ const Voice = (() => {
         heardIn = ctx;
         const quote = texts.length && texts[0].text ? `“${texts[0].text}”` : '';
         const isCommand = (f) => f.action.do === 'undo' || f.action.do === 'next';
-        if(auto && !worthIt(all, texts, ctx)) { render(); return; }
+        if(auto && !worthIt(all, texts, ctx)) { point(texts); render(); return; }
+        if(!all.length && point(texts)) { setStatus(''); return; }
         if(!all.length) {
             const single = typed && texts.some(t => SpeechIntent.read(t.text, ctx).length); // "the second was a five" of a round given as one number
             setStatus(quote ? say(single ? 'typed' : 'none') : '');
@@ -764,5 +794,5 @@ const Voice = (() => {
     if(!canRun && !Recognition) window.addEventListener('load', () => { byId('btn-mic').style.display = 'none'; }); // no way to listen here
     if(canRun && Net.state === 'saved') window.addEventListener('load', () => setTimeout(Net.start, 1500));
 
-    return { toggle, close, turnChanged, download, offer, handsOff, canHear, prepare, giveWay, get soon() { return performance.now() - soon < 300; }, get listening() { return !session ? '' : session.auto ? 'open' : 'asked'; } };
+    return { keepPicked, toggle, close, turnChanged, download, offer, handsOff, canHear, prepare, giveWay, get soon() { return performance.now() - soon < 300; }, get listening() { return !session ? '' : session.auto ? 'open' : 'asked'; } };
 })();

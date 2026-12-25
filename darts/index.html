@@ -1067,10 +1067,10 @@
 </div>
 
 <script src="online.js?v=5"></script>
-<script src="speech-intent.js?v=40"></script>
+<script src="speech-intent.js?v=41"></script>
 <script src="finnish.js?v=6"></script>
 <script src="caller.js?v=9"></script>
-<script src="voice.js?v=34"></script>
+<script src="voice.js?v=35"></script>
 <script src="board-math.js?v=1"></script>
 <script src="vision.js?v=7"></script>
 <script src="stand.js?v=12"></script>
@@ -1849,6 +1849,7 @@
     function selectSlot(idx) {
         if(swap(idx)) return;
         if(!canThrow() || hasTotal() || !isThrown(dartState[idx])) return;
+        if(Voice.keepPicked(idx)) return;
         selectedSlot = selectedSlot === idx ? null : idx;
         updateGameState();
     }

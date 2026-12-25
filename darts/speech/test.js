@@ -237,6 +237,19 @@ for(const [t, want] of [['Tripla oli sinkku.', '3:1x18'], ['Ei se ollu tripla.',
     L.push(t);
     if(got === want) ok++; else { console.log('BAD two', t, got); process.exitCode = 1; }
 }
+// Which dart was meant, when what it is was lost; and a field alone for a dart that is picked.
+for(const [t, want] of [['Toka tikka meni tutuaan.', 1], ['Eka oli kyllä', 0], ['Viimeinen oli elosen ripua.', 2], ['Toka kierros on aina vaikein.', -1], ['Se toinen baari oli parempi.', -1], ['Kolmas kerta toden sanoo.', -1]]) {
+    L.push(t);
+    if(I.pointed(t, 3) === want) ok++; else { console.log('BAD pointed', t); process.exitCode = 1; }
+}
+for(const [t, want] of [['Kakstoista.', 'toka oli kakstoista'], ['Se oli tripla.', 'toka oli tripla'], ['Mitä kello on?', 'Mitä kello on?']]) {
+    L.push(t);
+    if(I.placed(t, 1) === want) ok++; else { console.log('BAD placed', t); process.exitCode = 1; }
+}
+for(const [t, want] of [['Uus peli.', 'again'], ['Millä mä pääsen ulos?', 'aim'], ['Kerro tilanne.', 'score'], ['Mistä ovi kiinni?', null]]) {
+    L.push(t);
+    if(I.wish(t) === want) ok++; else { console.log('BAD wish', t); process.exitCode = 1; }
+}
 // Nothing more to wait for, and what may still go on.
 for(const [t, want] of [['kuuskyt', true], ['kakskytkuus', true], ['nelkyt.', true], ['26', true], ['kolme kertaa viis', true], ['kakskyt', false], ['kakskyt kuus', false], ['kakskyt ja yks', false], ['tripla kakskyt', false], ['viiskyt', false], ['kakskyt, viis', false]]) {
     L.push(t);
