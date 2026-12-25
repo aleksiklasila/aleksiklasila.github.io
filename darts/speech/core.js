@@ -235,7 +235,6 @@ const SpeechCore = (() => {
             const [a, b] = heard.map(top);
             if(a[0] && a[0] === b[0] && a[1] + b[1] > 1.2) break;
         }
-        if(heard.length === 1) return heard[0];
         const all = new Map();
         heard.forEach(list => list.forEach(({ text, p }) => {
             const t = text.replace(/^[\s.,?!]+/, '');

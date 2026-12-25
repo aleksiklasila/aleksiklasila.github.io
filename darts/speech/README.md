@@ -20,7 +20,7 @@ It runs on the graphics chip, or on the processor where there is no WebGPU. `voc
 
 What was missed then has been worked on since. English does better: 305 of 320 in the last test, which was also used for tuning.
 
-A sound is heard up to three times: alone, after a short Finnish clip (`finnish.pcm`, only when the app is in Finnish) and after the round before it. A single short word ("viis") says too little about the language, and what comes before it settles that. If the first two agree, the third is skipped.
+A sound is heard up to three times: alone, after a short Finnish clip (`finnish.pcm`, only when the app is in Finnish) and after the round before it. A single short word ("viis") says too little about the language, and what comes before it settles that. If the first two agree, the third is skipped. Without WebGPU this would take too long, so there a longer sound is heard only once, after the Finnish clip. The table is for WebGPU.
 
 `finnish.pcm` is an artificial voice, made with [Supertonic](https://huggingface.co/Supertone/supertonic-3): "Tripla kakskyt, viisi ja ykkönen. Kuuskytkolme."
 
