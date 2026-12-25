@@ -280,9 +280,11 @@ const Stand = (() => {
                 continue;
             }
             // Darts found at the start are taken as this round only if it is still empty.
-            const idx = canThrow() ? activeDartIndex() : -1;
+            // One that the player has picked to correct stays picked: this dart goes to the first empty place.
+            const picked = selectedSlot, idx = !canThrow() ? -1 : picked === null ? activeDartIndex() : isTurnOver() ? -1 : dartState.findIndex(d => !isThrown(d));
             if(idx < 0 || isThrown(dartState[idx])) { placed.set(dart.id, null); continue; }
             throwDart(idx, f.val, f.mult, f.x, f.y);
+            if(picked !== null) { selectedSlot = picked; updateGameState(); }
             doubt(idx, f, dart.sure);
             placed.set(dart.id, mark(idx));
             heard.push(f);
