@@ -8186,21 +8186,21 @@ function ensureRenderContextsInitialized() {
     return true;
 }
 
+// The two switches of the top bar: an icon, lit while on and struck through while off (style.css .hud-toggle); what it
+// does and is now, in its hover text. (.hud-l: the words, shown where there is room: the touch interface's menu.)
+function _hudToggle(id, on, icon, label, title) {
+    const b = document.getElementById(id);
+    if (!b) return;
+    b.innerHTML = `${icon}<span class="hud-l"> ${label}: ${on ? 'ON' : 'OFF'}</span>`;
+    b.title = title;
+    b.setAttribute('aria-label', title);
+    b.setAttribute('aria-pressed', String(!!on));
+}
 function updateDefaultToggleButtons() {
-    let btnBuild = document.getElementById('btn-default-build');
-    if (btnBuild) {
-        btnBuild.textContent = `\uD83D\uDD28 New: ${defaultAutoBuildEnabled ? 'ON' : 'OFF'}`;
-        btnBuild.style.borderColor = defaultAutoBuildEnabled ? '#6f6' : '#555';
-        btnBuild.style.color = defaultAutoBuildEnabled ? '#9f9' : '#888';
-        btnBuild.style.background = defaultAutoBuildEnabled ? 'rgba(40,90,40,0.25)' : 'transparent';
-    }
-    let btnAuto = document.getElementById('btn-default-auto-upgrade');
-    if (btnAuto) {
-        btnAuto.textContent = `L+New: ${defaultAutoUpgradeEnabled ? 'ON' : 'OFF'}`;
-        btnAuto.style.borderColor = defaultAutoUpgradeEnabled ? '#4af' : '#555';
-        btnAuto.style.color = defaultAutoUpgradeEnabled ? '#8cf' : '#888';
-        btnAuto.style.background = defaultAutoUpgradeEnabled ? 'rgba(40,70,110,0.25)' : 'transparent';
-    }
+    _hudToggle('btn-default-build', defaultAutoBuildEnabled, '\u{1F528}', 'New',
+        defaultAutoBuildEnabled ? 'Auto-build ON: builders start on new sites at once. Click: new sites are placed paused' : 'Auto-build OFF: new sites are placed paused. Click: builders start on them at once');
+    _hudToggle('btn-default-auto-upgrade', defaultAutoUpgradeEnabled, 'L\u2191', 'New',
+        defaultAutoUpgradeEnabled ? 'Auto-upgrade ON: new buildings upgrade when affordable. Click: only when you say so' : 'Auto-upgrade OFF: new buildings upgrade only when you say so. Click: when affordable');
 }
 
 // (Groups are always by type: the old "Collapse Same Type" toggle is gone.)

@@ -3,7 +3,7 @@
 // Bottom bar between the side panels: every thing type as a tile in a grid
 // of fixed cells (all shown, no scrolling), each at the same cell from match
 // to match: a fixed layout, the player's own once they drag a tile to another
-// cell in the layout mode (F2, layout_edit.js; kept in localStorage; a free cell takes it, a taken one swaps). Things
+// cell (layout_edit.js asks to keep it; in localStorage; a free cell takes it, a taken one swaps). Things
 // the player has: a green border; none: grey. Click: its menu in the left
 // panel (rates, production queue, upgrades bought with R, selection, boosts)
 // with its stats, and its building (a unit's spawner) picked to place. Right
@@ -11,7 +11,6 @@
 // The bottom-left corner shows the player's research points (R).
 
 const BB_REFRESH_MS = 250;
-const BB_DRAG_THRESHOLD_PX = 5;
 const BB_WORKER_ENERGY_SOURCE = {
     collector: 'collect', salvager_unit: 'salvage', researcher_unit: 'research', builder_unit: 'builder', healer_unit: 'healer'
 };
@@ -128,17 +127,22 @@ function _bbDefaultIds() {
 // cell is in the grid and free, else at the free cell nearest to it (the things that wanted higher rows first), so
 // they fill the room and stay about where the player put them. (bb.fitCols / fitRows: from a ResizeObserver on the
 // bar, no layout reads here.)
+// (A touch screen's bar has fewer columns: the default order row by row there, and its own saved places: a tile moved
+// there leaves a PC's as they are.)
 const BB_LAYOUT_STORE = 'defence3.bottomBarLayout';
+const _bbStore = () => BB_LAYOUT_STORE + (bb.touch || '');
 const BB_CELL_W = 38, BB_CELL_H = 36, BB_GAP = 2, BB_DEFAULT_ROWS = 3;
 function _bbLoadSaved() {
     let saved = {};
-    try { const v = JSON.parse(localStorage.getItem(BB_LAYOUT_STORE) || '{}'); if (v && typeof v === 'object' && !Array.isArray(v)) saved = v; } catch (_) { }
+    try { const v = JSON.parse(localStorage.getItem(_bbStore()) || '{}'); if (v && typeof v === 'object' && !Array.isArray(v)) saved = v; } catch (_) { }
     bb.saved = saved;
 }
 function _bbLayout() {
+    const touch = typeof mobileUiPanels === 'function' && mobileUiPanels() ? 'Touch' : '';
+    if (touch !== (bb.touch || '')) { bb.touch = touch; _bbLoadSaved(); }
     const ids = _bbDefaultIds();
     for (const id of bb.things.keys()) if (!ids.includes(id)) ids.push(id);
-    const n = ids.length, C = Math.max(1, bb.fitCols || 19), saved = bb.saved || {}, D = Math.ceil(n / BB_DEFAULT_ROWS);
+    const n = ids.length, C = Math.max(1, bb.fitCols || 19), saved = bb.saved || {}, D = touch ? C : Math.ceil(n / BB_DEFAULT_ROWS);
     const want = ids.map((id, k) => gridCellSaved(saved[id]) ? saved[id] : [k % D, Math.floor(k / D)]);
     // (Rows the things may take: those that fit the sized bar, else those of the cells wanted that are in the grid; as
     // many as the things need at least. No more: at a narrow window those without a cell made row upon row of a few.)
@@ -163,9 +167,14 @@ function _bbLayoutSave(moved) {
 }
 function bottomBarLayoutSet(saved) {
     bb.saved = saved;
-    try { localStorage.setItem(BB_LAYOUT_STORE, JSON.stringify(saved)); } catch (_) { }
+    try { localStorage.setItem(_bbStore(), JSON.stringify(saved)); } catch (_) { }
     _bbLayout();
     _bbForceRerender();
+}
+// Every tile at its default place, on every kind of screen.
+function bottomBarLayoutDefault() {
+    try { for (const t of ['', 'Touch']) localStorage.removeItem(BB_LAYOUT_STORE + t); } catch (_) { }
+    bottomBarLayoutSet({});
 }
 // A thing outside the defaults (not expected): laid out again with it.
 function _bbSyncOrder(map) {
@@ -388,8 +397,8 @@ function updateBottomBar(now, busy = false) {
     _bbRenderResearchLabel();
 
     // Never swap the DOM under a press: the press may still become a click or drag.
-    // (Nor with the touch interface: the bar is not shown.)
-    if (!bb.press && !(typeof mobileUiOn === 'function' && mobileUiOn())) {
+    // (Nor where the bar is not shown: the touch interface's full map.)
+    if (!bb.press && !(typeof mobileUiFullMap === 'function' && mobileUiFullMap())) {
         _bbRenderThings();
     }
     if (bb.menu) _bbRenderMenu();
@@ -507,7 +516,7 @@ function _bbThingTitle(info, rates, energyText, astarText) {
     const cat = BB_CATEGORY[_bbThingCategory(info.kind, info.key)].label;
     return `${_bbThingLabel(info.kind, info.key)} (${cat}): ${info.count > 0 ? `${info.count}, ${info.idle} idle` : 'none owned'}\n`
         + `⚡ ${energyText}/s · ★ ${astarText}/s (last ${rates.sec}s)\n`
-        + 'Click: menu (upgrades, boosts) and place · Right click: select all (Shift or Ctrl: add) · F2, then drag: move it (kept for later matches)';
+        + 'Click: menu (upgrades, boosts) and place · Right click: select all (Shift or Ctrl: add) · Drag: move it';
 }
 // A whole tile's markup (the grid laid out anew).
 function _bbThingHtml(id) {
@@ -651,6 +660,11 @@ function _bbOnPointerDown(ev) {
         dropCell: -1,
         pointerId: ev.pointerId,
     };
+    // (A finger has no right button: held, every one of it selected.)
+    if (ev.pointerType === 'touch') {
+        const press = bb.press;
+        press.hold = setTimeout(() => { if (bb.press !== press || press.dragging) return; _bbEndPress(); mobileUiTileHeld(press.id); }, 420);
+    }
     document.addEventListener('pointermove', _bbOnPointerMove, true);
     document.addEventListener('pointerup', _bbOnPointerUp, true);
     document.addEventListener('pointercancel', _bbOnPointerCancel, true);
@@ -664,9 +678,10 @@ function _bbOnPointerMove(ev) {
     press.y = ev.clientY;
     if (!press.dragging) {
         const d = Math.hypot(ev.clientX - press.startX, ev.clientY - press.startY);
-        // (Moved only in the layout mode, layout_edit.js: a press that slid is a click, below.)
-        if (!layoutEditOn) { if (d > 30) layoutLockedNotice(); return; }
-        if (d < BB_DRAG_THRESHOLD_PX) return;
+        if (d < LAYOUT_DRAG_PX) return;
+        clearTimeout(press.hold);
+        // (Locked, layout_edit.js: a press that slid is a click, below.)
+        if (press.locked || !layoutMayChange()) { press.locked = true; return; }
         _bbStartDrag();
     }
     ev.preventDefault();
@@ -718,6 +733,21 @@ function _bbUpdateDrag() {
         if (press.markCell !== cell) { press.mark.style.gridArea = _bbCellArea(cell).slice(10); press.markCell = cell; }
     } else if (press.mark) { press.mark.remove(); press.mark = null; press.markCell = -1; }
     press.dropCell = cell;
+    _bbDragScroll(press);
+}
+// A tile held at the top or bottom edge of a bar with more rows than it shows: the rows go on under it.
+function _bbDragScroll(press) {
+    const wrap = bb.els.things.parentElement, r = wrap.getBoundingClientRect(), up = press.y < r.top + 12, down = press.y > r.bottom - 12;
+    if (press.scroll || !(up || down) || press.y < r.top - 24) return;
+    press.scroll = setTimeout(() => {
+        press.scroll = 0;
+        if (bb.press !== press) return;
+        const was = wrap.scrollTop;
+        wrap.scrollTop += up ? -8 : 8;
+        if (wrap.scrollTop === was) return;
+        press.gridRect = bb.els.things.getBoundingClientRect();
+        _bbUpdateDrag();
+    }, 30);
 }
 
 function _bbEndPress() {
@@ -729,6 +759,7 @@ function _bbEndPress() {
     let press = bb.press;
     bb.press = null;
     if (!press) return;
+    clearTimeout(press.hold);
     if (press.ghost) press.ghost.remove();
     if (press.mark) press.mark.remove();
     if (press.src) press.src.classList.remove('bb-src-dim');

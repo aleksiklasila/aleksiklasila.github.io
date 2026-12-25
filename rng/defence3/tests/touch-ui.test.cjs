@@ -1,5 +1,5 @@
 'use strict';
-// The touch interface (src/audio_visual/mobile_ui.js) in a real match in Edge (tests/edge-cdp.cjs; skipped without Edge;
+// The touch interface's full map layout (src/audio_visual/mobile_ui.js; like on a PC: tests/layout-ui.test.cjs) in a real match in Edge (tests/edge-cdp.cjs; skipped without Edge;
 // EDGE=path: another Chromium), a phone's screen with real touches over the debugging protocol:
 // - the game view fills the screen; the desktop's panels are borrowed, and back in their places when it is turned off;
 // - tap: select, then order; points: each tap adds one; a tap that closes a list orders nothing;
@@ -104,6 +104,7 @@ async function fuzz(ms, seed) {
         // A PC (a mouse) loads none of it: no script, no style, nothing of it to call.
         for (let i = 0; i < 300 && !(await b.ev("document.readyState === 'complete' && typeof startSoloGame === 'function'")); i++) await sleep(100);
         assert.equal(await b.ev("typeof mobileUiOn + performance.getEntriesByType('resource').filter(r => /mobile_ui/.test(r.name)).length + document.querySelectorAll('[href*=mobile_ui], [src*=mobile_ui]').length"), 'undefined00', 'a PC loads nothing of the touch interface');
+        await b.ev("localStorage.setItem('defence3.touchLayout', 'full')");
         await b.send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/index.html?mobile=1&simauto=0` });
         for (let i = 0; i < 300 && !(await b.ev("typeof mobileUiOn === 'function' && mobileUiOn()").catch(() => false)); i++) await sleep(100);
         assert.ok(!(await b.ev("_simClientScriptUrls().some(u => /mobile_ui/.test(u))")), 'the simulation worker is not given its script');

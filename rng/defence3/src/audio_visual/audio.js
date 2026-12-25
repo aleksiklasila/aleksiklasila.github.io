@@ -425,6 +425,7 @@ function centerCameraOnSelection() {
     if (!best) return;
     camera.x = best[0] - viewW / camera.zoom / 2;
     camera.y = best[1] - viewH / camera.zoom / 2;
+    if (typeof mobileUiCenterShift === 'function') mobileUiCenterShift();
     clampCamera();
 }
 

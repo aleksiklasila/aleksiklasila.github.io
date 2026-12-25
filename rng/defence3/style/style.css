@@ -249,36 +249,37 @@
         .hud-center { position: relative; }
         #ui-zoom-control { position: absolute; left: 100%; top: 50%; transform: translateY(-50%); margin-left: 10px;
             /* (As wide as the controls right of it leave: they are 527px, zoomed.) */
-            width: clamp(64px, calc(50vw - 55px - 527px * var(--hud-zoom, 1)), 176px); min-width: 0; container-type: inline-size; }
+            width: clamp(64px, calc(50vw - 55px - 442px * var(--hud-zoom, 1)), 176px); min-width: 0; container-type: inline-size; }
         @container (max-width: 140px) { #ui-zoom-control > :is(.count-min, .count-max) { display: none; } }
+        @container (max-width: 95px) { #ui-zoom-control > output { font-size: 10px; } }
         /* The zoom (main.js initUiZoomControl): a page cannot set the browser's own zoom; Ctrl + wheel and Ctrl + / - / 0
            drive this one instead. */
         #hud { height: calc(40px * var(--hud-zoom, 1)); }
         #hud > .hud-left, #hud > .hud-right { zoom: var(--hud-zoom, 1); }
         #left-panel, #right-panel, #bottom-bar { zoom: var(--ui-zoom, 1); }
-        /* Panel edges to drag (main.js initPanelResizers), in the layout mode only (layout_edit.js): else they take no press. */
+        /* Panel edges to drag (main.js initPanelResizers); locked (layout_edit.js), they only say so. */
         #left-panel, #right-panel { position: relative; }
-        .panel-resizer { position: absolute; z-index: 30; background: transparent; touch-action: none; pointer-events: none; }
-        body.layout-edit .panel-resizer { pointer-events: auto; background: #4a89c766; }
-        body.layout-edit .panel-resizer::after { content: ''; position: absolute; inset: -4px; }
-        body.layout-edit .panel-resizer:hover, .panel-resizer.active { background: #6cf; }
-        #layout-edit-bar { position: fixed; z-index: 1300; top: 48px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px;
-            width: max-content; max-width: calc(100vw - 24px); box-sizing: border-box; padding: 6px 8px 6px 12px; border: 1px solid #4a89c7; border-radius: 6px; background: #0b141bf2; color: #cfe0ee; font-size: 12px; line-height: 16px; box-shadow: 0 4px 14px #000a; }
-        #layout-edit-bar .le-text { max-width: 540px; }
-        #layout-edit-bar button { flex: none; height: 26px; padding: 0 10px; border: 1px solid #4a5a6a; border-radius: 4px; background: #17212a; color: #dbe6ee; font: inherit; cursor: pointer; }
-        #layout-edit-bar button:hover { border-color: #8cf; background: #1f2d3a; }
-        #layout-edit-bar button.le-done { border-color: #43bd78; background: #12301f; color: #a6f0c2; }
-        #layout-edit-bar button.le-done:hover { background: #1a4a2e; }
-        #layout-edit-bar[hidden], #ui-notice[hidden] { display: none; }
+        .panel-resizer { position: absolute; z-index: 30; background: transparent; touch-action: none; }
+        body.layout-locked .panel-resizer { cursor: default; }
+        body:not(.layout-locked) .panel-resizer:hover, .panel-resizer.active { background: #4a89c7aa; }
+        #ui-notice[hidden], body.mui-full #btn-layout-lock { display: none; }
+        /* Icons (their words in the hover text); in the touch interface's full map menu with the words. */
+        body:not(.mui-full) #hud .hud-icon { width: 30px; padding: 0; text-align: center; font-size: 13px; }
+        body:not(.mui-full) .hud-l { display: none; }
+        body:not(.mui-full) #hud #btn-export-snapshot { font-size: 0; } body:not(.mui-full) #btn-export-snapshot::before { content: '\1F4BE'; font-size: 13px; }
+        #btn-export-snapshot:disabled { opacity: .5; }
+        #hud .hud-toggle { color: #888; border-color: #555; }
+        #hud #btn-default-build[aria-pressed="true"] { border-color: #6f6; color: #9f9; background: rgba(40, 90, 40, .25); }
+        #hud #btn-default-auto-upgrade[aria-pressed="true"] { border-color: #4af; color: #8cf; background: rgba(40, 70, 110, .25); }
+        #hud .hud-toggle[aria-pressed="false"] { opacity: .75; background: linear-gradient(to top right, transparent calc(50% - 1px), #d66 calc(50% - 1px), #d66 calc(50% + 1px), transparent calc(50% + 1px)); }
+        body.layout-locked #btn-layout-lock { border-color: #c9963a; background: #33260c; }
         #ui-notice { position: fixed; z-index: 1310; top: 52px; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(620px, calc(100vw - 24px)); box-sizing: border-box; padding: 5px 12px;
             border: 1px solid #4a5a6a; border-radius: 6px; background: #0b141bf2; color: #dbe6ee; font-size: 12px; line-height: 16px; text-align: center; pointer-events: none; box-shadow: 0 4px 14px #000a; }
-        body.layout-edit #ui-notice { top: 108px; }
         body.mode-arena #ui-notice { top: 86px; }
         /* The research things at the player's own places (info_research_static.js _iprLayout). */
-        body:not(.mui) .ipr-grid { display: grid !important; justify-content: start; }
-        body.layout-edit:not(.mui) .ipr-grid::before { content: ''; grid-area: 1 / 1 / -1 / -1; align-self: stretch; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36'%3E%3Crect x='.5' y='.5' width='31' height='31' rx='5' fill='none' stroke='%23333' stroke-dasharray='3 3'/%3E%3C/svg%3E"); }
-        body.layout-edit :is(.ipr-grid .info-research-thing-btn, .bb-thing) { cursor: grab; }
-        body.mui :is(#settings-row-layout, #settings-row-cursor) { display: none; }
+        body:not(.mui-full) .ipr-grid { display: grid !important; justify-content: start; }
+        body.bb-dragging:not(.mui-full) .ipr-grid::before { content: ''; grid-area: 1 / 1 / -1 / -1; align-self: stretch; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36'%3E%3Crect x='.5' y='.5' width='31' height='31' rx='5' fill='none' stroke='%23333' stroke-dasharray='3 3'/%3E%3C/svg%3E"); }
+        :is(body.mui #settings-row-cursor, body.mui-full #settings-row-layout, body:not(.mui) #settings-row-touch-layout) { display: none; }
         /* A press that asks once more (layout_edit.js pressAsksTwice). */
         .press-ask { background: #6a1717 !important; border-color: #ff7a6b !important; color: #fff !important; }
         .panel-resizer-left { top: 0; bottom: 0; right: -4px; width: 7px; cursor: ew-resize; }

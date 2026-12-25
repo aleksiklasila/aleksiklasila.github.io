@@ -4904,7 +4904,7 @@ function initLobbySettingsCarousel() {
     let currentIndex = 1;
 
     function isMobileLayout() {
-        return window.matchMedia('(max-width: 800px)').matches;
+        return !document.body.classList.contains('mui') && window.matchMedia('(max-width: 800px)').matches;
     }
 
     function getSlideWidth() {

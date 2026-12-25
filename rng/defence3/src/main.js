@@ -2784,7 +2784,6 @@ function initInput() {
             if (setStartingResourcesPopupOpen(false)) return;
             if (setUnitStateHelpPopupOpen(false)) return;
             if (setHelpPopupOpen(false)) return;
-            if (layoutEditOn) { setLayoutEdit(false); return; }
             // One layer at a time: the left panel's thing (its menu and the building picked to place), then the
             // selection.
             const hadThing = typeof closeBottomBarMenus === 'function' && closeBottomBarMenus();
@@ -3010,7 +3009,7 @@ function initInput() {
         let isNativeFullscreen = !!document.fullscreenElement;
         appFullscreen = false;
         document.body.classList.remove('app-fullscreen');
-        if (btnFs) btnFs.textContent = isNativeFullscreen ? '\uD83D\uDDD6 FS' : '\u26F6 FS';
+        if (btnFs) btnFs.innerHTML = (isNativeFullscreen ? '\uD83D\uDDD6' : '\u26F6') + '<span class="hud-l"> FS</span>';
         // Chromium: while fullscreen, Esc reaches the game (cancel build,
         // close popups) instead of leaving fullscreen; holding Esc still leaves.
         // Ctrl+W, T and N too: no closed tab for a W pressed with Ctrl held.
@@ -3018,7 +3017,7 @@ function initInput() {
         let canLockEsc = !!(keyboard && typeof keyboard.lock === 'function');
         if (btnFs) {
             btnFs.title = canLockEsc
-                ? 'Fullscreen. Esc works in game while fullscreen; hold Esc (or click FS) to leave. § also works as Esc. Ctrl+W, T and N stay in game too.'
+                ? 'Fullscreen. Esc works in game while fullscreen; hold Esc (or click this) to leave. § also works as Esc. Ctrl+W, T and N stay in game too.'
                 : 'Fullscreen. In this browser Esc always leaves fullscreen: use § instead of Esc, '
                     + 'or use browser fullscreen, where Esc stays in game: F11 (on laptops often Fn + F11), '
                     + 'or the ⤢ button in the browser menu (☰). Leave it the same way.';
@@ -3041,13 +3040,13 @@ function initInput() {
                 root.requestFullscreen().catch(() => {
                     appFullscreen = false;
                     document.body.classList.remove('app-fullscreen');
-                    btnFs.textContent = '\u26F6 FS';
+                    btnFs.innerHTML = '\u26F6<span class="hud-l"> FS</span>';
                     window.dispatchEvent(new Event('resize'));
                 });
             } else {
                 appFullscreen = false;
                 document.body.classList.remove('app-fullscreen');
-                btnFs.textContent = '\u26F6 FS';
+                btnFs.innerHTML = '\u26F6<span class="hud-l"> FS</span>';
                 window.dispatchEvent(new Event('resize'));
             }
         });
@@ -3105,6 +3104,8 @@ function initInput() {
         btnDefaultBuild.addEventListener('click', () => {
             defaultAutoBuildEnabled = !defaultAutoBuildEnabled;
             updateDefaultToggleButtons();
+            // (A finger sees no hover text.)
+            if (typeof mobileUiOn === 'function' && mobileUiOn()) uiNotice(btnDefaultBuild.title.split('.')[0]);
         });
     }
 
@@ -3113,6 +3114,8 @@ function initInput() {
         btnDefaultAutoUpgrade.addEventListener('click', () => {
             defaultAutoUpgradeEnabled = !defaultAutoUpgradeEnabled;
             updateDefaultToggleButtons();
+            // (A finger sees no hover text.)
+            if (typeof mobileUiOn === 'function' && mobileUiOn()) uiNotice(btnDefaultAutoUpgrade.title.split('.')[0]);
         });
     }
 
@@ -3922,7 +3925,8 @@ function _issueFlowOrder(playerId, cmd, dest, members, applyPath, profile) {
 // (Jobs of 4096: an 80k-unit order is 20 jobs, every helper's share; 16384
 // left most of 11 helpers idle.)
 const ORDER_KERNEL_PER_JOB = 4096;
-let _ordSlots = null, _ordOut = null, _ordCnt = null; let _ordTmp = null;
+let _ordSlots = null, _ordOut = null, _ordCnt = null;
+ let _ordTmp = null;
 // An order for units by id: queued, taken by the next movement (the queue's
 // admission, _orderAdmit; the movement kernel's pickup).
 function _issueGroupMoveOrder(a, playerId, cmd) {
@@ -6236,10 +6240,10 @@ function initBrightnessControl() {
 let uiZoom = 1;
 const UI_ZOOM_STEPS = [0.5, 0.65, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5];
 let _uiZoomRaf = 0, _uiZoomShow = null;
-// (The top bar's own: no larger than its parts fit beside each other in the window: its right half is 527px, and beside
+// (The top bar's own: no larger than its parts fit beside each other in the window: its right half is 442px, and beside
 // it the clock's half and the zoom slider.)
 function _applyHudZoom() {
-    const z = String(Math.round(Math.max(0.5, Math.min(uiZoom, (window.innerWidth / 2 - 139) / 527)) * 1000) / 1000), s = document.documentElement.style;
+    const z = String(Math.round(Math.max(0.5, Math.min(uiZoom, (window.innerWidth / 2 - 139) / 442)) * 1000) / 1000), s = document.documentElement.style;
     if (s.getPropertyValue('--hud-zoom') !== z) s.setProperty('--hud-zoom', z);
 }
 function _applyUiZoom() {
@@ -6299,8 +6303,8 @@ function initUiZoomControl() {
         if (dir === 0) setUiZoom(1); else stepUiZoom(dir);
     }, true);
 }
-// The side panels' widths and the bottom bar's height: their edges dragged in the layout mode (layout_edit.js; else the
-// edges take no press), kept in localStorage; a double click on an edge: its default back. The game view's canvases
+// The side panels' widths and the bottom bar's height: their edges dragged (not while the layout is
+// locked, layout_edit.js), kept in localStorage; a double click on an edge: its default back. The game view's canvases
 // follow each change, as after a window resize.
 let panelSizes = {};
 const PANEL_SIZES_STORE = 'defence3.panelSizes';
@@ -6331,18 +6335,22 @@ function initPanelResizers() {
         if (Number.isFinite(panelSizes[k])) _panelApply(k, _panelSizeOk(k, panelSizes[k]));
         const h = document.createElement('div');
         h.className = 'panel-resizer panel-resizer-' + k;
-        h.title = 'Drag to resize · double click: default size';
+        h.title = layoutEdgeTitle();
         el.appendChild(h);
         h.addEventListener('pointerdown', ev => {
-            if (ev.button !== 0 || !layoutEditOn) return;
+            if (ev.button !== 0) return;
             ev.preventDefault(); ev.stopPropagation();
+            if (!layoutMayChange()) return;
             h.setPointerCapture(ev.pointerId);
             h.classList.add('active');
             // (Sizes in the panel's own pixels: its zoom divided out of the pointer's.)
-            const r = el.getBoundingClientRect(), z = (k === 'bottom' ? r.height / Math.max(1, el.offsetHeight) : r.width / Math.max(1, el.offsetWidth)) || 1;
-            const start = k === 'bottom' ? el.offsetHeight : el.offsetWidth, x0 = ev.clientX, y0 = ev.clientY;
+            const r = el.getBoundingClientRect(), T = typeof mobileUiPanelSize === 'function' ? mobileUiPanelSize(k) : null;
+            const z = T ? T.z : (k === 'bottom' ? r.height / Math.max(1, el.offsetHeight) : r.width / Math.max(1, el.offsetWidth)) || 1;
+            const start = T ? T.size : k === 'bottom' ? el.offsetHeight : el.offsetWidth, x0 = ev.clientX, y0 = ev.clientY;
             const move = e => {
                 const d = k === 'left' ? e.clientX - x0 : k === 'right' ? x0 - e.clientX : y0 - e.clientY;
+                // (On a touch screen, dragged to the side of the screen: put away.)
+                if (typeof mobileUiPanelDrag === 'function' && d && mobileUiPanelDrag(k, start + d / z)) { _panelResized(); return; }
                 const v = _panelSizeOk(k, start + d / z);
                 if (v === panelSizes[k] || !d) return;
                 panelSizes[k] = v; _panelApply(k, v); _panelResized();
@@ -6355,6 +6363,8 @@ function initPanelResizers() {
             h.addEventListener('pointermove', move); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
         });
         h.addEventListener('dblclick', () => {
+            if (!layoutMayChange()) return;
+            if (typeof mobileUiPanelDrag === 'function') mobileUiPanelDrag(k, Infinity);
             delete panelSizes[k]; _panelApply(k, 0); _panelResized();
             _panelSizesSave();
         });
