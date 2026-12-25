@@ -93,7 +93,7 @@ const TESTS = {
     async early() {
         const { world, host, guests, all } = await match({ ais: [2, 4], controls: { 'cfg-max-pop': '8192', 'cfg-map-type': 'arena', 'cfg-void-density': '0' }, setup: "startingResourcesConfig.spawnCounts['unit:norm'] = { 1: 500 };" });
         const from = host.eval('currentTick') + 20;
-        for (let t = from; t < from + 900; t++) world.atTick(t, "SIM_RELAYOUT_STRESS = true; if (!isHost) simParallelBackgroundWait(SIM_LANE_AI);");
+        for (let t = from; t < from + 900; t++) world.atTick(t, "SIM_RELAYOUT_STRESS = true; if (!isHost) simParallelBackgroundWait(9 /* SIM_LANE_AI */);");
         await world.run(40000);
         const moved = guests[0].evalSim('_rl.moved');
         assert.ok(moved > 1000, 'units moved in memory: ' + moved);
@@ -145,9 +145,9 @@ const TESTS = {
     async alone() {
         const { world, host } = await match({ start: { guests: 0 }, ais: [1, 4] });
         // (What a second's thinking ordered is all given before the next one's.)
-        host.evalSim('globalThis.__lost = [0, 0]; { const post = simAi.post; simAi.post = () => { const X = simAi.now; if (X && simStepCrosses(2, 20)) { __lost[0]++; if (X.at < X.n) __lost[1]++; } post(); }; }');
+        host.evalSim('globalThis.__lost = [0, 0]; { const post = simAi.post; simAi.post = () => { const X = simAi.now; if (X && simStepCrosses(2, 20)) { globalThis.__lost[0]++; if (X.at < X.n) globalThis.__lost[1]++; } post(); }; }');
         await world.run(100000);
-        assert.ok(host.evalSim('__lost[0]') > 80); assert.equal(host.evalSim('__lost[1]'), 0, 'seconds with orders dropped');
+        assert.ok(host.evalSim('globalThis.__lost[0]') > 80); assert.equal(host.evalSim('globalThis.__lost[1]'), 0, 'seconds with orders dropped');
         const s = get(host, SEES);
         assert.deepEqual(s.teams, [0, 1, 4]); assert.ok(s.built[1] > 10 && s.built[2] > 10, JSON.stringify(s));
         assert.deepEqual(host.errors, []);
