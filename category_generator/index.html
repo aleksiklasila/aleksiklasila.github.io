@@ -39,6 +39,25 @@
     label input, label select, label textarea { margin-top: 4px; }
     button { font-weight: 700; cursor: pointer; }
     button:disabled { opacity: .45; cursor: default; }
+    #full {
+      position: fixed; inset: 0; z-index: 1; background: #000;
+      display: flex; flex-direction: column; gap: 6px;
+      padding: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    }
+    #full .row > :not(.icon) { padding: 4px; font-size: 13px; white-space: nowrap; }
+    #fullFlip[aria-pressed="true"] { border-color: #8bb8ff; color: #8bb8ff; }
+    .side { flex: 1; min-height: 0; overflow: hidden; display: flex; align-items: center; }
+    .side.flipped { transform: rotate(180deg); }
+    /* Sizes are set by fit(): the largest that fits. */
+    .fit {
+      flex: 1; min-width: 0; display: grid; align-items: center; justify-items: center; text-align: center;
+      grid-template-columns: minmax(min-content, 1fr); font-weight: 700; line-height: 1.1;
+    }
+    .fit.wide { grid-template-columns: minmax(min-content, 1fr) auto; column-gap: .4em; }
+    .fit.wide .names { grid-row: span 2; }
+    .fit .big { color: #8bb8ff; line-height: 1; }
+    .fit .clock { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .fit .clock.low { color: #ff7b72; }
     dialog { width: min(480px, calc(100vw - 24px)); padding: 16px; background: #171a21; color: inherit; border: 1px solid #3a404d; }
     dialog::backdrop { background: rgba(0, 0, 0, .6); }
     dialog form { display: flex; flex-direction: column; gap: 14px; }
@@ -61,6 +80,9 @@
     <div class="row">
       <button id="next">Arvo kategoria</button>
       <button id="pause" disabled>Tauko</button>
+      <button id="fullOpen" class="icon" aria-label="Koko näyttö" title="Koko näyttö">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M2 7V2h5M13 2h5v5M18 13v5h-5M7 18H2v-5" /></svg>
+      </button>
     </div>
 
     <div class="row">
@@ -83,6 +105,18 @@
       </label>
     </div>
   </main>
+
+  <!-- Phone in the middle of the table: the same view for both sides -->
+  <div id="full" hidden>
+    <div class="side flipped" aria-hidden="true"><div class="fit"></div></div>
+    <div class="row">
+      <button id="fullNext"></button>
+      <button id="fullPause"></button>
+      <button id="fullFlip" class="icon" aria-label="Näytä molempiin suuntiin" title="Näytä molempiin suuntiin">⇅</button>
+      <button id="fullClose" class="icon" aria-label="Sulje koko näyttö" title="Sulje koko näyttö">✕</button>
+    </div>
+    <div class="side"><div class="fit"></div></div>
+  </div>
 
   <dialog id="editor">
     <form id="listForm">
@@ -352,15 +386,30 @@
       $('pause').disabled = true;
       beep();
     }
+    // Three rounds of loud two-tone beeps, about 2.5 seconds.
+    let alarm = null;
     function beep() {
+      navigator.vibrate?.([300, 150, 300, 150, 600]);
       if (!audio) return;
       const osc = audio.createOscillator(), gain = audio.createGain();
-      osc.frequency.value = 660;
-      gain.gain.setValueAtTime(0.25, audio.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.9);
+      const start = audio.currentTime + 0.02;
+      osc.type = 'square';
+      gain.gain.value = 0;
+      for (let i = 0; i < 9; i++) {
+        const t = start + i * 0.2 + Math.floor(i / 3) * 0.25;
+        osc.frequency.setValueAtTime(i % 3 === 1 ? 1175 : 880, t);
+        gain.gain.setValueAtTime(0.5, t);
+        gain.gain.setValueAtTime(0, t + 0.14);
+      }
       osc.connect(gain).connect(audio.destination);
-      osc.start();
-      osc.stop(audio.currentTime + 0.9);
+      osc.start(start);
+      osc.stop(start + 2.5);
+      alarm = osc;
+    }
+    function silence() {
+      alarm?.stop();
+      alarm = null;
+      navigator.vibrate?.(0);
     }
 
     $('pause').addEventListener('click', () => {
@@ -381,6 +430,7 @@
     $('next').addEventListener('click', async () => {
       // Browsers only allow sound that was set up by a tap.
       try { audio ??= new AudioContext(); audio.resume(); } catch { /* no sound */ }
+      silence();
       if (letterNext) {
         $('letter').textContent = $('letterMode').value || pick(COMMON);
         left = seconds() * 1000;
@@ -405,6 +455,111 @@
       } finally {
         $('next').disabled = false;
       }
+    });
+
+    /* ---------- Full screen ---------- */
+    const FLIP_KEY = 'category_generator_two_sided';
+    let twoSided = load(FLIP_KEY, true), fitted = '', wakeLock = null;
+
+    // Largest size (px) for which ok(size) holds.
+    function largest(min, max, ok) {
+      while (max - min > 1) {
+        const mid = (min + max) / 2;
+        if (ok(mid)) min = mid; else max = mid;
+      }
+      return min;
+    }
+    function fit(side) {
+      const box = side.firstElementChild, letter = box.querySelector('.big');
+      const fits = () => box.scrollWidth <= side.clientWidth && box.offsetHeight <= side.clientHeight;
+      const tryLayout = wide => {
+        box.classList.toggle('wide', wide);
+        if (letter) letter.style.fontSize = '1.6em';
+        const size = largest(8, 600, px => { box.style.fontSize = px + 'px'; return fits(); });
+        box.style.fontSize = size + 'px';
+        if (!letter) return [size, 0];
+        // The letter takes the space that is left over.
+        const big = largest(size, 1200, px => { letter.style.fontSize = px + 'px'; return fits(); });
+        letter.style.fontSize = big + 'px';
+        return [size, big];
+      };
+      const score = ([size, big]) => size * 2 + big;
+      const tall = score(tryLayout(false));
+      if (letter && score(tryLayout(true)) < tall) tryLayout(false);
+    }
+    function syncFull() {
+      if ($('full').hidden) return;
+      for (const [copy, id] of [['fullNext', 'next'], ['fullPause', 'pause']]) {
+        $(copy).textContent = $(id).textContent;
+        $(copy).disabled = $(id).disabled;
+      }
+      const rows = $('categories').children.length ? [...$('categories').children] : [$('categories')];
+      const names = rows.map(r => r.textContent);
+      const letter = $('letter').textContent, time = $('time').textContent;
+      const started = letter !== '?';
+      const sides = [...document.querySelectorAll('.side')];
+      sides[0].hidden = !twoSided;
+      $('fullFlip').setAttribute('aria-pressed', twoSided);
+
+      // Only a new round, another clock width or a new screen size needs refitting.
+      const key = JSON.stringify([names, letter, time.length, twoSided, innerWidth, innerHeight]);
+      for (const side of sides) {
+        if (key !== fitted) {
+          const part = (cls, text) => {
+            const el = document.createElement('div');
+            el.className = cls;
+            el.textContent = text;
+            return el;
+          };
+          const list = part('names', '');
+          list.append(...names.map(n => part('', n)));
+          side.firstElementChild.replaceChildren(list, ...(started ? [part('big', letter), part('clock', time)] : []));
+          if (!side.hidden) fit(side);
+        }
+        const clock = side.querySelector('.clock');
+        if (clock) {
+          clock.textContent = time;
+          clock.classList.toggle('low', $('time').classList.contains('low'));
+        }
+      }
+      fitted = key;
+    }
+    new MutationObserver(syncFull).observe(document.querySelector('main'),
+      { subtree: true, childList: true, characterData: true, attributes: true });
+    addEventListener('resize', syncFull);
+
+    async function keepAwake() {
+      try {
+        const lock = await navigator.wakeLock?.request('screen');
+        if ($('full').hidden) lock?.release(); else wakeLock = lock;
+      } catch { /* not supported */ }
+    }
+    function closeFull() {
+      $('full').hidden = true;
+      wakeLock?.release();
+      wakeLock = null;
+      if (document.fullscreenElement) document.exitFullscreen();
+    }
+    $('fullOpen').addEventListener('click', () => {
+      $('full').hidden = false;
+      syncFull();
+      keepAwake();
+      // Where this is missing (iPhone), the view still fills the browser window.
+      $('full').requestFullscreen?.().catch(() => {});
+    });
+    $('fullClose').addEventListener('click', closeFull);
+    document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) closeFull(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('full').hidden) closeFull(); });
+    // The browser drops the lock when the page is hidden.
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && !$('full').hidden) keepAwake();
+    });
+    $('fullNext').addEventListener('click', () => $('next').click());
+    $('fullPause').addEventListener('click', () => $('pause').click());
+    $('fullFlip').addEventListener('click', () => {
+      twoSided = !twoSided;
+      store(FLIP_KEY, twoSided);
+      syncFull();
     });
   </script>
 </body>
