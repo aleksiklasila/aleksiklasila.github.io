@@ -232,12 +232,25 @@ const SpeechIntent = (() => {
         [new RegExp(`^${IT} (${X}) (?:oli|on)$`), 'se oli $1'], [new RegExp(`^(?!${WHICH} )(${X}) (?:${IT} )?(?:oli|on) (${WHICH})$`), '$2 oli $1'],
         [new RegExp(`^(?!${WHICH} |ei|mikä|kuka|mitä|kenen)(${X}) (?:${IT} )?(?:oli|on)$`), 'se oli $1'],
     ];
+    // However it is put, "hei toi pitäis kyllä olla tripla viis" says "se oli tripla viis", and "toka tikka meni oikeesti ohi" says "toka oli ohi":
+    // small words in any order, and one dart at the end.
+    const LEAD = '(?:hei|no|kuule|kato|katos|joo|juu|mut|mutta|niin|siis|eiku|ei(?! (?:se |toi |tuo )?(?:ollut?|oo|ole|tullu|osunu|menny)))', EYE = '(?:kamera (?:näki|luki|katto|katsoi) (?:sen |ton |tän )?(?:väärin|huonosti))',
+        WHO = '(?:se|sen|toi|ton|tuo|tuon|tää|tän|tämä|siinä|tossa|tuossa|siihen|mulla|mun|tikka|tikan|nuoli|heitto)', DID = '(?:oli|on|olis|olisi|olikin|oliki|onkin|onki|meni|osui|tuli|lukee|pitäis|pitäisi|piti|pitää|kuuluis|kuuluisi|täytyis|olla|pitäny|menny|osunu)',
+        SURE = '(?:kyllä|kyl|muuten|siis|oikeesti|oikeasti|varmaan|varmasti|kans|kanssa|ihan|selvästi|selkeesti|tietenkin|tietysti|itse asiassa|asiassa|nyt|vaan|vain|musta|mun mielestä|sit|sitten|just|juuri|kuitenkin)';
+    const PUT = new RegExp(`^(?:(?:${LEAD}|${EYE}|korjaus|väärin)[ ,.]+)*(?:${WHO} )*(?:(${WHICH}|viimenen|viimonen|ensimmäisen|toisen|kolmannen|viimeisen) )?(?:${WHO} |${SURE} )*(?:${DID}[ ,]+)(?:(?:${DID}|${SURE}|${WHO})[ ,]+)*((?:(?:tripl|tupl|tubl|trippel|sinkku|sinkk)\\S* ?)?[^\\s,.]+)$`);
+    const NTH = { viimenen: 'vika', viimonen: 'vika', viimeisen: 'vika', ensimmäisen: 'eka', toisen: 'toka', kolmannen: 'kolmas' };
+    function put(t) {
+        const m = t.match(PUT);
+        if(!m || /osui *,|osui.*osui/.test(t) || /^(?:yli|läpi|poikki|oikein|väärin|väärä|hyvin|huonosti|vielä|pois|kiinni|bust)$/.test(m[2]) || /(?:l[tl][aä]|lle|st[aä]|ss[aä])$/.test(m[2].replace(/toista$/, '')) || new RegExp(`^(?:${WHICH}|${WHO}|${DID}|${SURE}|${LEAD})$`).test(m[2])) return t;
+        if(m[1]) return `${NTH[m[1]] || m[1]} oli ${m[2]}`;
+        return /(?:^|\s)(?:ei|eiku|väärin|huonosti|korjaus|pitäisi?|pitäis|piti|kuuluisi?|kuuluis|täytyis)(?=[\s,.])/.test(t) ? `eiku se oli ${m[2]}` : `se oli ${m[2]}`; // not a new dart for sure
+    }
     const tidy = (text) => {
         const t = text.toLowerCase().replace(/^[\s.,]+|[\s.,!?]+$/g, '');
         // In a list of darts "27" is a double seven and "triple 60" a triple 20: there is no such field.
         const listed = (t.match(/[^\s,.]+(?=,| ja )/g) || []).length >= 1 && t.split(/, | ja /).length === 3;
         const darts = !listed ? t.replace(/(kaksi|kolme|neljä|viisi|kuusi|seitsemän|kahdeksan|yhdeksän) kymmene(?= \S)/g, '$1kymmentä') : t.replace(/(^|, | ja |heitin |tuli |ensin |sitten )2([1-46-9])(?=,| ja |$)/g, '$1tupla $2').replace(/(^|, | ja |heitin |tuli |ensin |sitten )3([1-9])(?=,| ja |$)/g, '$1tripla $2').replace(/tripla+ 60(?!\d)/g, 'tripla 20').replace(/tupla+ 40(?!\d)/g, 'tupla 20');
-        const was = SAME.reduce((a, [re, to]) => a.replace(re, to), darts);
+        const was = SAME.reduce((a, [re, to]) => a.replace(re, to), put(darts));
         return was === t || !/[\d]|[a-zåäö]/.test(was) ? text : was;
     };
 
@@ -1004,7 +1017,7 @@ const SpeechIntent = (() => {
             return [0, 1, 2].map(i => as(i === at ? one : rest)).join(', ');
         }]
     ];
-    const inTurn = (text) => { const t = text.toLowerCase(), was = CLOCK.reduce((a, [re, to]) => a.replace(re, to), t); return was === t ? text : was; };
+    const inTurn = (text, clock) => { const t = text.toLowerCase(), was = CLOCK.slice(clock ? 0 : 1).reduce((a, [re, to]) => a.replace(re, to), t); return was === t ? text : was; };
 
     function understand(texts, ctx) {
         const sums = new Map();
@@ -1012,7 +1025,7 @@ const SpeechIntent = (() => {
         texts.forEach(({ text, p }) => {
             const found = new Map();
             if(denied(text)) { nothing += p; return; }
-            const all = read(ctx.sums ? contrast(text) : ctx.clock ? inTurn(text) : text, ctx);
+            const all = read(ctx.sums ? contrast(text) : ctx.target ? inTurn(text, ctx.clock) : text.replace(/^[\s.,]*(?:yks|yksi|1) (?=(1[5-9]|20|viistoist|kuustoist|seittemäntoist|kaheksantoist|yheksäntoist|kakskyt|viisitoista|kuusitoista|seitsemäntoista|kahdeksantoista|yhdeksäntoista|kaksikymmentä)a?[\s.!]*$)/i, ''), ctx); // cricket: "yks kaheksantoist" is one of them
             // Around the Clock goes in order: after 7 there is no 9 without the 8 between them.
             if(ctx.clock) all.forEach(({ action: a }) => {
                 if(a.do === 'darts' && !ctx.thrown && a.darts.length === 2 && a.darts[0].val >= ctx.target && a.darts[1].val === a.darts[0].val + 2 && a.darts.every(d => d.mult === 1)) a.darts.splice(1, 0, { ...a.darts[0], val: a.darts[0].val + 1 });

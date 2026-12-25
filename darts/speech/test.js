@@ -219,5 +219,12 @@ for(const [t, want] of L) {
     const got = !a ? null : a.do === 'total' ? a.total : Object.values(a.darts || {}).map(d => d.val).join(' ');
     if(got === want) ok++; else { console.log('BAD told', t, got); process.exitCode = 1; }
 }
-console.log('Sums and clock rounds', ok, '/', L.length);
+// However it is put, it is the same correction.
+const parts = [{ val: 20, mult: 1, near: { '20x1': 0, '20x3': 4 } }, { val: 5, mult: 1, near: { '5x1': 0, '5x2': 4 } }], cam = { ...sum, parts, thrown: 2, fix: true, auto: true };
+for(const w of ['se', 'toi', 'sen', 'siinä', 'mun tikka', 'toka', 'toisen', 'hei toi toka']) for(const v of ['oli', 'on', 'meni', 'pitäis olla', 'pitäisi olla', 'piti olla', 'olikin']) for(const a of ['', 'kyllä', 'muuten', 'oikeesti']) {
+    const t = `${w} ${v} ${a} tupla viis`.replace(/ +/g, ' '), b = I.understand([{ text: t, p: 1 }], cam)[0], a2 = b && b.p >= 0.6 && b.action;
+    L.push(t);
+    if(a2 && a2.do === 'set' && a2.darts[2] && a2.darts[2].val === 5 && a2.darts[2].mult === 2) ok++; else { console.log('BAD put', t); process.exitCode = 1; }
+}
+console.log('Sums, clock and corrections put differently', ok, '/', L.length);
 }
