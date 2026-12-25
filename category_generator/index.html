@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="fi">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0e1014">
+  <meta name="color-scheme" content="dark">
+  <title>Kategoria-arpoja</title>
+  <link rel="icon" href="data:,">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100dvh; padding: 16px;
+      background: #0e1014; color: #e2e6ee;
+      font-family: Verdana, Tahoma, Geneva, Arial, sans-serif;
+      display: flex; justify-content: center;
+    }
+    main { width: 100%; max-width: 520px; display: flex; flex-direction: column; gap: 16px; text-align: center; }
+    .card {
+      flex: 1; background: #171a21; border: 1px solid #3a404d; padding: 20px 14px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    }
+    h1 { margin: 0; font-size: clamp(22px, 7vw, 34px); line-height: 1.2; overflow-wrap: anywhere; hyphens: auto; }
+    #letter { font-size: clamp(90px, 32vw, 150px); font-weight: 700; line-height: 1; color: #8bb8ff; }
+    #time { font-size: 48px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    #time.low { color: #ff7b72; }
+    #link { color: #9aa3b2; font-size: 13px; }
+    .row { display: flex; gap: 10px; }
+    .row > * { flex: 1; min-width: 0; }
+    label { font-size: 12px; color: #9aa3b2; text-align: left; }
+    button, input, select {
+      width: 100%; min-height: 46px; padding: 8px 10px; border: 1px solid #3a404d; border-radius: 0;
+      background: #222731; color: #e2e6ee; font: inherit; font-size: 16px;
+    }
+    label input, label select { margin-top: 4px; }
+    button { font-weight: 700; cursor: pointer; }
+    button:disabled { opacity: .45; cursor: default; }
+    #next { background: #2f5fa8; border-color: #4a7fd0; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+
+<body>
+  <main>
+    <section class="card">
+      <h1 id="category" aria-live="polite">Kategoria-arpoja</h1>
+      <div id="letter">?</div>
+      <div id="time" role="timer">–</div>
+      <a id="link" target="_blank" rel="noopener noreferrer" hidden>Katso kategoria Wikipediassa</a>
+    </section>
+
+    <div class="row">
+      <button id="next">Arvo</button>
+      <button id="pause" disabled>Tauko</button>
+    </div>
+
+    <div class="row">
+      <label>Aika (s)
+        <input id="seconds" type="number" inputmode="numeric" min="1" max="3600" value="60">
+      </label>
+      <label>Alkukirjain
+        <select id="letterMode"><option value="">Satunnainen</option></select>
+      </label>
+      <label>Kategoriat
+        <select id="level">
+          <option value="easy">Yleiset</option>
+          <option value="all">Kaikki</option>
+        </select>
+      </label>
+    </div>
+  </main>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    const pick = list => list[Math.floor(Math.random() * list.length)];
+
+    // Letters that rarely start a Finnish word can be chosen, but are not drawn at random.
+    const COMMON = [...'AEHIJKLMNOPRSTUVYÄ'];
+    const ALL = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZÅÄÖ'];
+    ALL.forEach(l => $('letterMode').add(new Option(l, l)));
+
+    /* ---------- Settings ---------- */
+    const KEY = 'category_generator';
+    const FIELDS = ['seconds', 'letterMode', 'level'];
+    try {
+      const saved = JSON.parse(localStorage.getItem(KEY)) || {};
+      FIELDS.forEach(f => { if (saved[f] !== undefined) $(f).value = saved[f]; });
+    } catch { /* storage unavailable: use defaults */ }
+    FIELDS.forEach(f => $(f).addEventListener('change', () => {
+      if (f === 'seconds') $(f).value = seconds();
+      try {
+        localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(FIELDS.map(k => [k, $(k).value]))));
+      } catch { /* not saved */ }
+    }));
+
+    function seconds() {
+      const n = Math.round(Number($('seconds').value));
+      return n > 0 ? Math.min(n, 3600) : 60;
+    }
+
+    /* ---------- Categories from Finnish Wikipedia ---------- */
+    const MIN_SIZE = 60;  // small categories are too narrow to play with
+    const MAINTENANCE = /mallin|tyng|tynkä|käyttäj|artikkel|sivu|laatik|luok|luettelo|wiki|ohjauks|lähtee|lähdemerk|poistoäänest|public domain|pyynnöt|maittain|mukaan|tyypeittäin|\d/i;
+    // Extra start points for letters with more than 500 categories.
+    const STARTS = [...'AEHIJKLMNOPRSTUV', 'Ko', 'Pi', 'Suu', 'Sy'];
+    const batches = {};   // start letter -> category names
+    let last = '';
+
+    // One request returns up to 500 names alphabetically, so start from a random letter.
+    async function loadBatch(start) {
+      if (batches[start]) return batches[start];
+      const url = 'https://fi.wikipedia.org/w/api.php?' + new URLSearchParams({
+        action: 'query', format: 'json', formatversion: 2, origin: '*',
+        list: 'allcategories', acprop: 'hidden', acmin: MIN_SIZE, aclimit: 500, acfrom: start
+      });
+      const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      if (!data.query) throw new Error('Virheellinen vastaus');
+      return batches[start] = data.query.allcategories
+        .filter(c => !c.hidden && !MAINTENANCE.test(c.category))
+        .map(c => c.category);
+    }
+
+    // "Yleiset" = one-word plurals such as "Puut" or "Pianistit".
+    const usable = names => names.filter(n =>
+      n !== last && ($('level').value === 'all' || /^[A-ZÅÄÖ][a-zåäö-]+t$/.test(n)));
+
+    async function randomCategory() {
+      let names = [];
+      try {
+        names = usable(await loadBatch(pick(STARTS)));
+      } catch (err) {
+        console.warn(err);
+      }
+      // Offline or rate limited: fall back to what has already been fetched.
+      if (!names.length) names = usable(Object.values(batches).flat());
+      if (!names.length) throw new Error('Ei kategorioita');
+      return last = pick(names);
+    }
+
+    /* ---------- Countdown ---------- */
+    let left = 0, deadline = 0, ticker = 0, audio;
+
+    function showTime() {
+      const s = Math.ceil(left / 1000);
+      $('time').textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+      $('time').classList.toggle('low', s <= 5);
+    }
+    function stop() { clearInterval(ticker); ticker = 0; }
+    function run() {
+      deadline = Date.now() + left;
+      stop();
+      ticker = setInterval(tick, 100);
+      $('pause').textContent = 'Tauko';
+      $('pause').disabled = false;
+      showTime();
+    }
+    function tick() {
+      left = Math.max(0, deadline - Date.now());
+      showTime();
+      if (left) return;
+      stop();
+      $('time').textContent = 'Aika loppui!';
+      $('pause').disabled = true;
+      beep();
+    }
+    function beep() {
+      if (!audio) return;
+      const osc = audio.createOscillator(), gain = audio.createGain();
+      osc.frequency.value = 660;
+      gain.gain.setValueAtTime(0.25, audio.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.9);
+      osc.connect(gain).connect(audio.destination);
+      osc.start();
+      osc.stop(audio.currentTime + 0.9);
+    }
+
+    $('pause').addEventListener('click', () => {
+      if (!ticker) return run();
+      left = Math.max(0, deadline - Date.now());
+      stop();
+      $('pause').textContent = 'Jatka';
+    });
+
+    $('next').addEventListener('click', async () => {
+      // Browsers only allow sound that was set up by a tap.
+      try { audio ??= new AudioContext(); audio.resume(); } catch { /* no sound */ }
+      stop();
+      $('next').disabled = $('pause').disabled = true;
+      $('link').hidden = true;
+      $('category').textContent = 'Arvotaan…';
+      $('letter').textContent = '?';
+      $('time').textContent = '–';
+      $('time').classList.remove('low');
+      try {
+        const name = await randomCategory();
+        $('category').textContent = name;
+        $('letter').textContent = $('letterMode').value || pick(COMMON);
+        $('link').href = 'https://fi.wikipedia.org/wiki/' + encodeURIComponent('Luokka:' + name.replaceAll(' ', '_'));
+        $('link').hidden = false;
+        left = seconds() * 1000;
+        run();
+      } catch {
+        $('category').textContent = 'Wikipediaan ei saatu yhteyttä. Yritä uudelleen.';
+      } finally {
+        $('next').disabled = false;
+      }
+    });
+  </script>
+</body>
+
+</html>
