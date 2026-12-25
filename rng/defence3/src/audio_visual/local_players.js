@@ -8,6 +8,7 @@
 // - the arena, all at once at one keyboard: each has a cursor moved by four keys, and the army goes to it. Two more keys
 //   choose who goes: all, each kind of unit, nobody. All of the map is in view, with the units and cursors alone.
 // - the other modes, in turns: the page shows the team whose turn it is, with that team's camera and groups.
+// Gamepads take the last seats (seatPadOf): the stick or the cross moves, the shoulder buttons are the last two keys.
 // Nothing here runs in a match without them. (Loaded by the simulation's worker too: seatTeams is empty there.)
 
 // The teams at this device in seat order, this page's own first ([]: nobody shares it).
@@ -104,10 +105,10 @@ function lobbyLocalsSettle(taken) {
 }
 function lobbyLocalsHtml(mine, free) {
     return lobbyLocalsShown().map((l, i) => {
-        const team = TEAM_COLOR_NAMES[l.t], keys = _seatKeys[i + 1].map(seatKeyLabel);
+        const team = TEAM_COLOR_NAMES[l.t], keys = _seatKeys[i + 1].map(seatKeyLabel), pad = mine && seatPadOf(i + 1, lobbyLocals.length + 1);
         return `<div class="lobby-ai lobby-local"><${mine ? `button type="button" data-local-color="${l.t}"` : 'span'} class="lobby-color is-shown" style="--c:${TEAM_PRESET_COLORS[l.t]}" title="${team} team${mine && free > 0 ? ': press for another' : ''}" aria-label="Local player: ${team} team"></${mine ? 'button' : 'span'}>`
             + (mine ? `<input type="text" maxlength="24" data-local-name="${l.t}" placeholder="${team}" aria-label="Name of the ${team} player">` : `<b>${_escapeHtml(l.name || team)}</b>`)
-            + (mine ? `<button type="button" class="lobby-ai-set" data-local-keys="${i + 1}" title="Its keys in the arena: ${_escapeHtml(keys.join(' '))}" aria-label="Keys of the ${team} player">⌨ ${_escapeHtml(keys.slice(0, 4).join(' '))}</button><button type="button" data-local-out="${l.t}" title="Take out" aria-label="Take the ${team} player out">✕</button>` : '') + '</div>';
+            + (mine ? `<button type="button" class="lobby-ai-set" data-local-keys="${i + 1}" title="${pad ? 'Gamepad' : 'Its keys in the arena: ' + _escapeHtml(keys.join(' '))}" aria-label="Keys of the ${team} player">${pad ? '🎮' : '⌨ ' + _escapeHtml(keys.slice(0, 4).join(' '))}</button><button type="button" data-local-out="${l.t}" title="Take out" aria-label="Take the ${team} player out">✕</button>` : '') + '</div>';
     }).join('');
 }
 // (Names are set, not written into the html: a name typed never makes the row anew.)
@@ -200,6 +201,7 @@ function initLocalPlayers() {
     _menuEl('lobby-ais').addEventListener('change', ev => { if (ev.target.dataset.localName && isHost && connections.length) broadcastLobbyState(true); });
     window.addEventListener('keydown', _seatKeyDown, true);
     window.addEventListener('keyup', _seatKeyUp, true);
+    if (navigator.getGamepads) for (const type of ['gamepadconnected', 'gamepaddisconnected']) window.addEventListener(type, _padsChanged);
     window.addEventListener('blur', () => { _shop.held.clear(); for (const c of _seats.cursors) { c.held = {}; c.fast = ''; } });
 }
 
@@ -210,35 +212,73 @@ function _seatKeyDown(ev) {
     if (_seats.held && !_seatTyping(ev) && (ev.code === 'Enter' || ev.code === 'Space')) { ev.preventDefault(); ev.stopImmediatePropagation(); if (!ev.repeat) seatTurnBegin(); return; }
     if (!seatsArena() || gameOver || _seatTyping(ev) || ev.ctrlKey || ev.metaKey || ev.altKey) return;
     for (let i = 0; i < seatTeams.length; i++) {
-        const k = _seatKeys[i].indexOf(ev.code), c = _seats.cursors[i];
+        const k = _seatKeys[i].indexOf(ev.code);
         if (k < 0) continue;
         ev.preventDefault(); ev.stopImmediatePropagation();
-        if (ev.repeat || !c) return;
-        const name = SEAT_KEYS[k];
-        if (k < 4) {
-            // (When it was pressed: not when a slow frame came to it.)
-            const now = ev.timeStamp;
-            if (now - (c.tap[name] || -1e9) < SEAT_DOUBLE_MS) c.fast = name;
-            c.tap[name] = now; c.held[name] = true;
-        } else {
-            // (all, each kind, nobody, and round.)
-            const n = c.kinds.length + 2;
-            c.pick = (c.pick + 1 + (name === 'next' ? 1 : n - 1)) % n - 1;
-            c.sent = null; _seats.statAt = 0;
-        }
+        // (When it was pressed: not when a slow frame came to it.)
+        if (!ev.repeat) _seatPress(i, k, ev.timeStamp);
         return;
     }
     // (The game's other keys are for one player with a mouse.)
     if (ev.key.length === 1 || ev.key.startsWith('Arrow') || ev.key === 'Enter') { ev.stopImmediatePropagation(); if (ev.code === 'Space') ev.preventDefault(); }
 }
+function _seatPress(i, k, now) {
+    const c = _seats.cursors[i], name = SEAT_KEYS[k];
+    if (!c) return;
+    if (k < 4) {
+        if (now - (c.tap[name] || -1e9) < SEAT_DOUBLE_MS) c.fast = name;
+        c.tap[name] = now; c.held[name] = true;
+    } else {
+        // (all, each kind, nobody, and round.)
+        const n = c.kinds.length + 2;
+        c.pick = (c.pick + 1 + (name === 'next' ? 1 : n - 1)) % n - 1;
+        c.sent = null; _seats.statAt = 0;
+    }
+}
+function _seatRelease(i, k) { const c = _seats.cursors[i]; if (c && k < 4) { delete c.held[SEAT_KEYS[k]]; if (c.fast === SEAT_KEYS[k]) c.fast = ''; } }
 function _seatKeyUp(ev) {
     if (shopKey(ev, false)) return;
     if (!seatsArena()) return;
     for (let i = 0; i < seatTeams.length; i++) {
-        const k = _seatKeys[i].indexOf(ev.code), c = _seats.cursors[i];
+        const k = _seatKeys[i].indexOf(ev.code);
         if (k < 0) continue;
-        if (c && k < 4) { delete c.held[SEAT_KEYS[k]]; if (c.fast === SEAT_KEYS[k]) c.fast = ''; }
+        _seatRelease(i, k);
         ev.preventDefault(); ev.stopImmediatePropagation();
+    }
+}
+// ---- gamepads ----
+// (Read by a timer while there are any: they have no events, and a frame may be long.)
+const _pads = { list: [], down: new Map(), timer: 0 };
+const PAD_BUTTONS = [[12], [14], [13], [15], [4, 2], [5, 0]], PAD_LABELS = ['', '', '', '', 'L', 'R']; // (By SEAT_KEYS.)
+// The gamepad of seat i of n here: the last seats have them, the keyboard is the others'.
+function seatPadOf(i, n) { return _pads.list[i - Math.max(0, n - _pads.list.length)] || null; }
+const seatHint = (i, n, k) => seatPadOf(i, n) ? PAD_LABELS[k] : seatKeyLabel(_seatKeys[i][k]);
+function _padsChanged() {
+    _pads.list = [...navigator.getGamepads()].filter(p => p && p.connected);
+    _pads.down.clear(); _shop.held.clear();
+    for (const c of _seats.cursors) { c.held = {}; c.fast = ''; c.stick = null; }
+    if (_pads.list.length && !_pads.timer) _pads.timer = setInterval(_padsRead, 16);
+    else if (!_pads.list.length) { clearInterval(_pads.timer); _pads.timer = 0; }
+    lobbyAiRender(); shopKeysShown(); _seats.statAt = 0;
+}
+function _padsRead() {
+    const shop = _shopMany(), arena = !shop && seatsArena() && !gameOver, n = shop ? _shop.seats.length : arena ? seatTeams.length : 0;
+    if (!n) return;
+    const now = performance.now(), all = navigator.getGamepads(), busy = shop ? _menuEl('keys-popup').open : !!document.querySelector('dialog[open]');
+    for (let i = 0; i < n; i++) {
+        const was = seatPadOf(i, n), p = was && all[was.index];
+        if (!p) continue;
+        const x = p.axes[0] || 0, y = p.axes[1] || 0, c = arena ? _seats.cursors[i] : null, m = Math.min(1, Math.hypot(x, y));
+        // (In the arena the stick says how fast too: all the way, as after a double press.)
+        if (c) c.stick = m > 0.2 && !busy ? { x: x / m * m * m * 2, y: y / m * m * m * 2 } : null;
+        const D = _pads.down.get(p.index) || []; _pads.down.set(p.index, D);
+        for (let k = 0; k < SEAT_KEYS.length; k++) {
+            const tilt = shop && (k === 0 ? -y : k === 1 ? -x : k === 2 ? y : k === 3 ? x : 0) > 0.6;
+            const down = !busy && (tilt || PAD_BUTTONS[k].some(b => p.buttons[b] && p.buttons[b].pressed));
+            if (down === !!D[k]) continue;
+            D[k] = down;
+            if (shop) shopPress(i, k, now, down); else if (down) _seatPress(i, k, now); else _seatRelease(i, k);
+        }
     }
 }
 // Each seat's units: how many, their health, where, by kind. One pass, some times a second.
@@ -282,6 +322,7 @@ function _seatsFrame() {
             const k = v * (c.fast ? 2 : 1) / Math.hypot(f, r);
             c.x += (B.forwardX * f + B.rightX * r) * k; c.y += (B.forwardZ * f + B.rightZ * r) * k;
         }
+        else if (c.stick) { c.x += (B.rightX * c.stick.x - B.forwardX * c.stick.y) * v; c.y += (B.rightZ * c.stick.x - B.forwardZ * c.stick.y) * v; }
         // (In view always: the closing zone takes a cursor along, and its army.)
         c.x = into(c.x, Q.x0, Q.x1); c.y = into(c.y, Q.y0, Q.y1);
         const s = c.sent;
@@ -340,17 +381,19 @@ function seatsOverlays(snapshot) {
     const outlines = showSelectionOutlinesForUnits(), rally = showRallyLinesForUnits(), ranges = renderRangeMode !== RENDER_RANGE_NONE;
     if (ranges) O.rangeAreas = [];
     if (!outlines && !rally && !ranges) return;
+    // (Whom each leads, by the frame's slots: again with every frame of the simulation, one pass for all.)
+    const old = [];
     for (const c of _seats.cursors) {
         const kind = _seatKind(c);
+        if (_seats.out.has(c.t) || (c.maskOf === F && c.maskKind === kind)) continue;
+        if (!c.mask || c.mask.length < F.cap) c.mask = new Uint8Array(F.cap); else c.mask.fill(0);
+        c.maskOf = F; c.maskKind = kind; c.maskVersion = ++_seats.masks; c.led = null;
+        if (kind) old[c.t] = { mask: c.mask, c, code: kind === 'all' ? -1 : _pageFrameStrings.indexOf(kind), all: kind === 'all', x: 0, y: 0, n: 0 };
+    }
+    if (old.length) for (let i = 0, D = F.order; i < F.count; i++) { const s = D[i], o = old[F.owner[s]]; if (o !== undefined && (o.all || F.type[s] === o.code)) { o.mask[s] = 1; o.x += F.x[s]; o.y += F.y[s]; o.n++; } }
+    for (const o of old) if (o && o.n) o.c.led = { x: o.x / o.n, y: o.y / o.n };
+    for (const c of _seats.cursors) {
         if (_seats.out.has(c.t)) continue;
-        // (Whom it leads, by the frame's slots: again with every frame of the simulation.)
-        if (c.maskOf !== F || c.maskKind !== kind) {
-            if (!c.mask || c.mask.length < F.cap) c.mask = new Uint8Array(F.cap); else c.mask.fill(0);
-            const code = kind === 'all' ? -1 : _pageFrameStrings.indexOf(kind), D = F.order;
-            let x = 0, y = 0, n = 0;
-            if (kind) for (let i = 0; i < F.count; i++) { const s = D[i]; if (F.owner[s] === c.t && (kind === 'all' || F.type[s] === code)) { c.mask[s] = 1; x += F.x[s]; y += F.y[s]; n++; } }
-            c.maskOf = F; c.maskKind = kind; c.maskVersion = ++_seats.masks; c.led = n ? { x: x / n, y: y / n } : null;
-        }
         const color = getTeamDisplayColor(c.t);
         if (outlines && c.led) O.selectionMasks.push({ units: F, mask: c.mask, maskVersion: c.maskVersion, buildings: null, buildingCount: 0, alpha: tickAlpha, tile: TILE, color: _seatLight(color) });
         if (rally && c.led) O.lines.push({ x1: c.led.x / TILE, z1: c.led.y / TILE, x2: c.x / TILE, z2: c.y / TILE, color, dashed: rallyLineType === OVERLAY_LINE_DOTTED });
@@ -361,10 +404,12 @@ function seatsOverlays(snapshot) {
 const _seatLight = hex => { const n = parseInt(String(hex).slice(1), 16), up = v => Math.round(v + (255 - v) * 0.55); return '#' + [n >> 16 & 255, n >> 8 & 255, n & 255].map(v => up(v).toString(16).padStart(2, '0')).join(''); };
 function seatsCursorsDraw(ctx) {
     if (!renderer3dInstance || !renderer3dInstance.projectWorldToCanvas) return;
+    const drawn = [];
     for (const c of _seats.cursors) {
         const p = _seats.out.has(c.t) ? null : renderer3dInstance.projectWorldToCanvas(c.x / TILE, 0.05, c.y / TILE);
         if (!p) continue;
-        const none = !_seatKind(c), col = getTeamDisplayColor(c.t), r = 11;
+        const none = !_seatKind(c), col = getTeamDisplayColor(c.t), r = 11 + 7 * drawn.filter(o => Math.hypot(o.x - p.x, o.y - p.y) < 14).length; // (At one place: around each other.)
+        drawn.push(p);
         ctx.save();
         ctx.translate(p.x, p.y);
         // (Dark under its colour: seen on its own army too.)
@@ -389,7 +434,7 @@ function _seatsBar(now) {
         // (A kind that is gone leaves the round; whom one leads stays.)
         if (kinds.join() !== c.kinds.join()) { c.kinds = kinds; const at = kinds.indexOf(kind); c.pick = kind === 'all' ? -1 : kind === '' ? kinds.length : at; if (kind && kind !== 'all' && at < 0) c.sent = null; }
         const now = _seatKind(c), sel = now === 'all' ? S : now ? S.kinds[now] : null;
-        html += `<div class="seat${dead ? ' is-out' : ''}" style="--c:${getTeamDisplayColor(c.t)}"><div class="seat-top"><b>${_escapeHtml(watchTeamName(c.t))}</b><span class="mode-dots">${arenaDots(arenaWins()[c.t] || 0, MODE.need)}</span><span class="seat-sel">${num(sel ? sel.n : 0)}</span><kbd>‹ ${_escapeHtml(seatKeyLabel(_seatKeys[i][4]))}</kbd><kbd>${_escapeHtml(seatKeyLabel(_seatKeys[i][5]))} ›</kbd></div>${health(sel ? sel.hp : 0, sel ? sel.max : 0)}<div class="seat-kinds">`
+        html += `<div class="seat${dead ? ' is-out' : ''}" style="--c:${getTeamDisplayColor(c.t)}"><div class="seat-top"><b>${_escapeHtml(watchTeamName(c.t))}</b><span class="mode-dots">${arenaDots(arenaWins()[c.t] || 0, MODE.need)}</span><span class="seat-sel">${num(sel ? sel.n : 0)}</span><kbd>‹ ${_escapeHtml(seatHint(i, seatTeams.length, 4))}</kbd><kbd>${_escapeHtml(seatHint(i, seatTeams.length, 5))} ›</kbd></div>${health(sel ? sel.hp : 0, sel ? sel.max : 0)}<div class="seat-kinds">`
             + kinds.map(k => `<span class="seat-kind${now === 'all' || now === k ? ' is-on' : ''}" title="${_escapeHtml(getUnitDisplayName(k))}"><img src="${getItemThumbnail(k, 24)}" width="24" height="24" alt=""><span>${num(S.kinds[k].n)}${health(S.kinds[k].hp, S.kinds[k].max)}</span></span>`).join('') + '</div></div>';
     });
     if (_seats.barHtml !== html) { _seats.barHtml = html; el.innerHTML = html; }

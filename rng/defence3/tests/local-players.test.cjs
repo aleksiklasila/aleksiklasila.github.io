@@ -67,10 +67,15 @@ async function arena(browser) {
     await p.keyboard.press('u'); assert.ok(Object.keys(await plan(2)).length, 'a random army');
     await J(`(() => { const r = document.querySelector('[data-row="${rows[2]}"] [data-seat="3"]'); r.value = 500; r.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     assert.ok((await plan(3))[rows[2]] > 0, 'the slider by hand');
+    // A gamepad: the last seat's.
+    await J("(() => { window.__pad = { index: 0, connected: true, axes: [0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false })) }; navigator.getGamepads = () => [window.__pad]; window.dispatchEvent(new Event('gamepadconnected')); })()");
+    const pad = async b => { for (const on of [true, false]) { await J(`__pad.buttons[${b}].pressed = ${on}`); await p.until(`!!(_pads.down.get(0) || [])[${{ 13: 2, 4: 4, 5: 5 }[b]}] === ${on} || !!gameStarted !== ${await J('!!gameStarted')}`); } };
+    const row = await J('_shop.seats[3].row'); await pad(13); assert.notEqual(await J('_shop.seats[3].row'), row, 'the cross: a row down');
+    assert.deepEqual(await J("[0, 3].map(i => document.querySelector(`[data-seat-do=\"${i}-ready\"] kbd`).textContent)"), ['E', 'R']);
     await sleep(300); await p.shot('shop');
     for (const k of ['e', '.', 'o']) await p.keyboard.press(k);
     await sleep(500); assert.equal(await J('!!lobbyDraft && !gameStarted'), true, 'the fourth is not done');
-    await p.keyboard.press('Numpad9');
+    await pad(5);
     await p.until(READY, 240000);
     await p.until('_seats.cursors.length === 4');
     await sleep(500);
@@ -109,6 +114,10 @@ async function arena(browser) {
     await J('for (const c of _seats.cursors) { c.x = WORLD_W / 2; c.y = WORLD_H / 2; }'); await sleep(20000);
     await p.shot('arena-fight');
     assert.ok(await J('window.__sent') > 0, 'led again');
+    // The stick, half the way: a quarter of its speed all the way. A shoulder button: the next units.
+    await J('__pad.axes[0] = 0.5'); await p.until('_seats.cursors[3].stick'); assert.equal(await J('_seats.cursors[3].stick.x'), 0.5);
+    await p.until('_seats.cursors[3].x > WORLD_W / 2 + TILE'); await J('__pad.axes[0] = 0'); await p.until('!_seats.cursors[3].stick');
+    const pick = await J('_seats.cursors[3].pick'); await pad(5); assert.notEqual(await J('_seats.cursors[3].pick'), pick); await pad(4); assert.equal(await J('_seats.cursors[3].pick'), pick);
     // The arena's own overlays: outlines alone at first, a player each; ranges and rally lines when wanted, and the other set untouched.
     const drawn = () => J("(O => { seatsOverlays(O); O = O.overlays; return [O.selectionMasks.length, new Set(O.selectionMasks.map(m => m.color)).size, (O.rangeAreas || []).length, O.lines.length, O.markers.length + O.bars.length]; })({ overlays: { worldTileSize: TILE } })");
     assert.deepEqual(await drawn(), [4, 4, 0, 0, 0]);

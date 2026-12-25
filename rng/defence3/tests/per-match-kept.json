@@ -10,7 +10,7 @@
  "src/audio_visual/info_panel_static.js": "_ipk _ips _ipsP",
  "src/audio_visual/info_research_static.js": "_ipst _iprLayouts",
  "src/audio_visual/layout_edit.js": "_matchWindowsReady _uiNoticeEl _uiNoticeTimer _layoutNoticeAt",
- "src/audio_visual/local_players.js": "_seatKeys lobbyLocals _keyNames _keyLayout _keysWin _seats _seatKeysKept _seatWait",
+ "src/audio_visual/local_players.js": "_seatKeys lobbyLocals _keyNames _keyLayout _keysWin _seats _seatKeysKept _seatWait _pads",
  "src/audio_visual/map_editor.js": "_med",
  "src/audio_visual/match_draft.js": "lobbyDraft _draftView _draftNumber",
  "src/audio_visual/menu_setup.js": "_menu _matchMenuMine _menuOwn _aisOwn lobbyRules lobbyAis lobbyAiSetup _aiSetupOf _chooseKind",

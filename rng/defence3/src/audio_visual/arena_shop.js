@@ -59,19 +59,22 @@ function shopKey(ev, down) {
         const k = _seatKeys[i].indexOf(ev.code);
         if (k < 0) continue;
         ev.preventDefault(); ev.stopImmediatePropagation();
-        const name = SEAT_KEYS[k], id = i + name;
-        if (!down) { _shop.held.delete(id); return true; }
-        if (ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey) return true;
-        if (k > 3) { _shopSeat(i, name === 'prev' ? _shopRandomPress : _shopReadyPress); return true; }
-        const S = _shop.seats[i], now = ev.timeStamp;
-        S.tap = S.tap || {};
-        _shop.held.set(id, { i, name, at: performance.now() + 260, fast: now - (S.tap[name] || -1e9) < SEAT_DOUBLE_MS });
-        S.tap[name] = now;
-        _shopStep(i, name, 0.05);
-        if (!_shop.holdTimer) _shop.holdTimer = setInterval(_shopHold, 30);
+        if (!down || !(ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey)) shopPress(i, k, ev.timeStamp, down);
         return true;
     }
     return false;
+}
+// Seat i's key k (SEAT_KEYS), or the same of its gamepad.
+function shopPress(i, k, now, down) {
+    const name = SEAT_KEYS[k], id = i + name;
+    if (!down) { _shop.held.delete(id); return; }
+    if (k > 3) { _shopSeat(i, name === 'prev' ? _shopRandomPress : _shopReadyPress); return; }
+    const S = _shop.seats[i];
+    S.tap = S.tap || {};
+    _shop.held.set(id, { i, name, at: performance.now() + 260, fast: now - (S.tap[name] || -1e9) < SEAT_DOUBLE_MS });
+    S.tap[name] = now;
+    _shopStep(i, name, 0.05);
+    if (!_shop.holdTimer) _shop.holdTimer = setInterval(_shopHold, 30);
 }
 // (part: of all one could have of it.)
 function _shopStep(i, name, part) {
@@ -164,14 +167,14 @@ function _shopRows(R) {
     };
     const box = _menuEl('shop-units');
     box.innerHTML = `<div class="shop-unit shop-head"><span>${R.level > 1 ? 'Level ' + R.level : ''}</span><span title="Energy (what it can take)">Energy</span><span title="Damage a second">Damage</span><span>Speed</span><span>Price</span>${_shopMany() ? _shop.seats.map((S, i) => `<span class="shop-seat" style="--c:${_draftColor(S.t)}"><b>${esc(localLobbyName(S.t))}</b><span class="shop-money"></span>${shopPad(i)}<span class="mode-dots">${arenaDots(R.wins ? R.wins[S.t] || 0 : 0, R.need)}</span></span>`).join('') : '<span></span><span></span>'}</div>` + units.map(row).join('')
-        + (_shopMany() ? `<div class="shop-unit shop-foot"><span></span><span></span><span></span><span></span><span></span>${_shop.seats.map((S, i) => `<span class="shop-seat" style="--c:${_draftColor(S.t)}"><button type="button" tabindex="-1" data-seat-do="${i}-random" title="Random"><kbd>${esc(seatKeyLabel(_seatKeys[i][4]))}</kbd>🎲</button><button type="button" tabindex="-1" data-seat-do="${i}-ready" aria-pressed="false"><kbd>${esc(seatKeyLabel(_seatKeys[i][5]))}</kbd>Ready</button></span>`).join('')}</div>` : '');
+        + (_shopMany() ? `<div class="shop-unit shop-foot"><span></span><span></span><span></span><span></span><span></span>${_shop.seats.map((S, i) => `<span class="shop-seat" style="--c:${_draftColor(S.t)}"><button type="button" tabindex="-1" data-seat-do="${i}-random" title="Random"><kbd>${esc(seatHint(i, _shop.seats.length, 4))}</kbd>🎲</button><button type="button" tabindex="-1" data-seat-do="${i}-ready" aria-pressed="false"><kbd>${esc(seatHint(i, _shop.seats.length, 5))}</kbd>Ready</button></span>`).join('')}</div>` : '');
     box.style.setProperty('--seats', _shop.seats.length);
     _shop.rows.clear();
     for (const el of box.children) if (el.dataset.row) _shop.rows.set(el.dataset.row, { row: el, range: el.querySelector('input[type="range"]'), number: el.querySelector('input[type="number"]') });
     box.scrollTop = 0;
 }
 // (Four keys as they lie on the keyboard; pressed: others.)
-function shopPad(i) { const K = _seatKeys[i].map(k => _escapeHtml(seatKeyLabel(k))); return `<button type="button" class="shop-pad" tabindex="-1" data-seat-do="${i}-keys" title="Keys" aria-label="Keys"><kbd>${K[0]}</kbd><kbd>${K[1]}</kbd><kbd>${K[2]}</kbd><kbd>${K[3]}</kbd></button>`; }
+function shopPad(i) { if (seatPadOf(i, _shop.seats.length)) return '<span class="shop-pad is-pad" title="Gamepad">🎮</span>'; const K = _seatKeys[i].map(k => _escapeHtml(seatKeyLabel(k))); return `<button type="button" class="shop-pad" tabindex="-1" data-seat-do="${i}-keys" title="Keys" aria-label="Keys"><kbd>${K[0]}</kbd><kbd>${K[1]}</kbd><kbd>${K[2]}</kbd><kbd>${K[3]}</kbd></button>`; }
 function _shopNumbers() {
     const R = _shop.R;
     if (!R) return;
