@@ -219,7 +219,7 @@ const Stand = (() => {
             if(!o) return true;
             // Seen better now, from another side.
             const was = placed.get(o.id), d = was && was.step === step() && dartState[was.idx];
-            if(d && t.sure >= 0.6 && canThrow() && !hasTotal() && d.val === was.val && d.mult === was.mult && d.x === was.x && d.y === was.y && !Camera.sameField(t.f, was)) {
+            if(d && t.sure >= 0.6 && canThrow() && !hasTotal() && d.val === was.val && d.mult === was.mult && d.x === was.x && d.y === was.y && !was.said && !Camera.sameField(t.f, was)) {
                 throwDart(was.idx, t.f.val, t.f.mult, t.f.x, t.f.y);
                 placed.set(o.id, mark(was.idx));
                 o.p = t.p;
@@ -258,7 +258,10 @@ const Stand = (() => {
             res.tips = res.added.slice();
             if(canThrow()) manualNext();
         }
-        for(const dart of res.added) {
+        // Found together: first the ones that are just what was said, so that no other takes their place.
+        const spoken = (dart) => { const f = Camera.fieldOf(dart.p); return [0, 1, 2].some(i => byHand(i) && Camera.sameField(dartState[i], f)) ? 0 : 1; };
+        const inTurn = [0, 1, 2].some(byHand) ? res.added.slice().sort((a, b) => spoken(a) - spoken(b)) : res.added;
+        for(const dart of inTurn) {
             const f = Camera.fieldOf(dart.p);
             if(carry) { // was this one there before the phone moved?
                 const o = carry.oldTips.find(t => Math.hypot(t.p[0] - dart.p[0], t.p[1] - dart.p[1]) < 12);
@@ -266,11 +269,13 @@ const Stand = (() => {
             }
             // One that was said or tapped before the camera found it.
             const known = [...placed.values()].filter(p => p && p.step === step()).map(p => p.idx);
-            const same = [0, 1, 2].filter(i => byHand(i) && !known.includes(i)).map(i => [i, told.get(i) || -Infinity]).find(([i, at]) => near(f, dartState[i], performance.now() - at));
-            if(same) {
-                const d = dartState[same[0]];
-                told.delete(same[0]);
-                placed.set(dart.id, mark(same[0]));
+            const like = (d) => Camera.sameField(d, f) ? 0 : d.val === f.val ? 1 : near(f, d, Infinity) ? 2 : 3;
+            const same = [0, 1, 2].filter(i => byHand(i) && !known.includes(i) && near(f, dartState[i], performance.now() - (told.get(i) || -Infinity)))
+                .sort((a, b) => like(dartState[a]) - like(dartState[b]))[0];
+            if(same !== undefined) {
+                const d = dartState[same];
+                told.delete(same);
+                placed.set(dart.id, { ...mark(same), said: true }); // what a player said is not changed by another look
                 if(d.x === undefined && d.val === f.val && d.mult === f.mult) { Object.assign(d, { x: Math.round(f.x), y: Math.round(f.y) }); afterDartsChanged(); }
                 continue;
             }

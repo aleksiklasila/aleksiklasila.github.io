@@ -552,6 +552,8 @@ const Voice = (() => {
         if(a.do === 'next') return !back && isTurnOver();
         if(!a.darts && a.do !== 'total') return false;
         if(best.p >= 0.5 && isSame(a)) { Stand.settle(true); return false; } // the camera and the player agree
+        // One dart does not make another round of the last one, when that was given as a number: it is the first of the next.
+        if(back && a.do === 'darts' && a.darts.length < 3 && ctx.typed) return false;
         // After the round only what fits its darts: the next player may be talking already.
         return seen || !back || (a.do === 'set' ? isSure(best) && Object.entries(a.darts).every(([n, d]) => NAMED.test(texts[0].text) || nearly(ctx, n, d)) : isSure(best) && !contradicts(a, ctx));
     }
