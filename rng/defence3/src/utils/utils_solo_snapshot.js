@@ -14,7 +14,7 @@ function buildSoloGameSnapshotParts(context) {
     emit({ kind: SOLO_SNAPSHOT_KIND, version: SOLO_SNAPSHOT_VERSION, createdAt: context.createdAt,
         settings: context.settings, seed: gameSeed, width: GRID_W, height: GRID_H,
         teams: activeTeamIds, teamColors: context.teamColors, player: context.player, camera: context.camera,
-        sourceTick: currentTick, players: players.map(p => ({ energy: p.energy, astar: p.astar,
+        ...(context.turns ? { turns: context.turns } : {}), sourceTick: currentTick, players: players.map(p => ({ energy: p.energy, astar: p.astar,
             researchLevels: p.researchLevels,
             researchPoints: Math.max(0, Number(p.researchPoints) || 0) })) });
     const batch = (key, iterable) => {
@@ -84,7 +84,8 @@ async function captureSoloGameSnapshotParts() {
     if (simClientActive() && !simClientWorldReady()) throw new Error('The match is still loading.');
     const settings = createMainMenuSettingsSnapshot();
     settings.editableConfig = serializeEditableRuntimeConfigForTransport();
-    const context = { createdAt: new Date().toISOString(), settings, player: localPlayerId,
+    const turns = turnsSaved();
+    const context = { createdAt: new Date().toISOString(), settings, turns, player: turns && turns.seats.length ? turns.seats[0] : localPlayerId,
         teamColors: { ...teamColorById }, camera: { x: camera.x / TILE, y: camera.y / TILE, zoom: camera.zoom,
             // (The view as seen: its mode and the 3D camera's angles, so an exported scene shows what was on screen.)
             mode: typeof renderDimensionMode !== 'undefined' ? (renderDimensionMode === '3d' ? '3' : '2') + (typeof renderTeamColorsOnly !== 'undefined' && renderTeamColorsOnly ? '.5d' : 'd') : undefined,
@@ -445,6 +446,9 @@ function applySoloScene(scene) {
     // like newly issued player commands. The normal backlog budgets large maps.
     for(const a of groups.values()) _actionBacklog.push([a.owner,{action:a.action,targetX:a.targetX,targetY:a.targetY,unitIds:a.unitIds}]);
     _markCombinedBgFullDirty();
+    turnBuild(activeTeamIds);
+    // (Nobody plays the other teams of a scene: none is waited for.)
+    if (turnState !== null) turnState.out = activeTeamIds.filter(t => !(TURNS.seats.length ? TURNS.seats.includes(t) : t === h.player));
     if (typeof simMatchPrepare === 'function') simMatchPrepare();
     if (typeof simHeapSetupDone === 'function') simHeapSetupDone();
 }
@@ -482,6 +486,7 @@ async function restoreSoloGameSnapshot(scene) {
         activeTeamIds = h.teams.slice(); teamColorById = { ...h.teamColors };
         // (A scene has units and buildings, not a mode's scores, waves and rounds.)
         if (MODE) { MODE = null; gameMode = 'destroy'; }
+        turnsLoad(h);
         initAudio(); startGameSkipStarters = true; startGameSkipMap = true;
         try { startGame(); } finally { startGameSkipStarters = false; startGameSkipMap = false; }
         // (A running match restored: no new match's initialization barrier.)
@@ -489,7 +494,7 @@ async function restoreSoloGameSnapshot(scene) {
         const made = simClientCreateMatch({ scene });
         if (made) { setMatchLoadOverlay(true, 'Importing scene…'); await made; }
         else applySoloScene(scene);
-        Object.assign(camera, { x: h.camera.x*TILE, y: h.camera.y*TILE, zoom: h.camera.zoom }); clampCamera();
+        Object.assign(camera, { x: h.camera.x*TILE, y: h.camera.y*TILE, zoom: h.camera.zoom }); seatViewsLoad(h); clampCamera();
         if (typeof h.camera.mode === 'string' && typeof setRenderDimensionMode === 'function') setRenderDimensionMode(h.camera.mode);
         if (typeof renderer3dInstance !== 'undefined' && renderer3dInstance) {
             if (Number.isFinite(h.camera.pitch)) renderer3dInstance.orbitPitch = h.camera.pitch;

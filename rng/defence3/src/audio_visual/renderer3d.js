@@ -3653,6 +3653,7 @@
                 uniform highp int uTerrainPass; // 0 ground, 1 chasm, 2 perimeter
                 uniform bool uCutGround;
                 uniform highp sampler2D uLava;
+                uniform float uLavaLight; // (1; less: armies in the team's colours stand out from it.)
                 uniform sampler2D uTexture;
                 uniform sampler2D uFog;
                 uniform bool uHasFog;
@@ -3702,7 +3703,7 @@
                     const mat2 turn = mat2(.8, .6, -.6, .8) / 23.;
                     vec3 a = textureGrad(uLava, t * one, dx * one, dy * one).rgb;
                     vec3 b = textureGrad(uLava, turn * t, turn * dx, turn * dy).rgb;
-                    return MOLTEN + (a + b - 2. * MOLTEN) * .6;
+                    return (MOLTEN + (a + b - 2. * MOLTEN) * .6) * uLavaLight;
                 }
                 vec3 pool(vec2 t, int sides, vec2 dx, vec2 dy) {
                     vec3 lava = molten(t, dx, dy);
@@ -3880,6 +3881,7 @@
                 wallColor: gl.getUniformLocation(this.planeProgram, 'uWallColor'),
                 voidTex: gl.getUniformLocation(this.planeProgram, 'uVoid'),
                 lava: gl.getUniformLocation(this.planeProgram, 'uLava'),
+                lavaLight: gl.getUniformLocation(this.planeProgram, 'uLavaLight'),
                 terrainPass: gl.getUniformLocation(this.planeProgram, 'uTerrainPass'),
                 cutGround: gl.getUniformLocation(this.planeProgram, 'uCutGround'),
                 hasVoid: gl.getUniformLocation(this.planeProgram, 'uHasVoid'),
@@ -5391,6 +5393,8 @@
         // units every frame); the CPU only sets the mask when the selection
         // or the units change (renderer.js getSelectionMaskOverlay).
         drawSelectionMask(overlays, snapshot) {
+            // (Several players' at one device, one after the other: local_players.js.)
+            if (overlays && overlays.selectionMasks) { for (const S of overlays.selectionMasks) this.drawSelectionMask({ selectionMask: S }, snapshot); return; }
             const S = overlays && overlays.selectionMask;
             if (!S || !this.sceneTargetSize || (!S.units && !S.buildingCount)) return;
             const gl = this.gl, W = this.sceneTargetSize.width, H = this.sceneTargetSize.height;
@@ -5490,6 +5494,7 @@
             gl.drawBuffers(this.sceneDrawBuffers);
         }
         drawRangeVisibility(overlays) {
+            if (overlays && overlays.rangeAreas) { for (const R of overlays.rangeAreas) this.drawRangeAreas(R); return; }
             const R = overlays && overlays.rangeVisibility;
             if (R && R.areaIds) { this.drawRangeAreas(R); return; }
             if (!R || !R.data || !(R.width > 0) || !(R.height > 0)) return;
@@ -5745,7 +5750,7 @@
             gl.uniform1i(U.AreaIds, 0);
             gl.uniform1i(U.Shown, 1);
             gl.uniform1i(U.ShownWidth, shownWidth);
-            gl.uniform4f(U.Color, 120 / 255, 220 / 255, 1, .65);
+            { const c = R.color ? hexToRgb(R.color) : [120 / 255, 220 / 255, 1]; gl.uniform4f(U.Color, c[0], c[1], c[2], .65); }
             gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.NONE]);
             gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
             gl.depthMask(false);
@@ -6624,6 +6629,7 @@
                 gl.generateMipmap(gl.TEXTURE_2D);
             } else gl.bindTexture(gl.TEXTURE_2D, this.lavaTexture || this.backgroundTexture);
             gl.uniform1i(this.planeUniforms.lava, 7);
+            gl.uniform1f(this.planeUniforms.lavaLight, snapshot.lavaLight || 1);
             gl.activeTexture(gl.TEXTURE0);
             gl.uniformMatrix4fv(this.planeUniforms.viewProjection, false, this.tmpViewProjection);
             composeModelMatrix(

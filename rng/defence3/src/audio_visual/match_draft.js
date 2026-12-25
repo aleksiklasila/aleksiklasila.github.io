@@ -34,7 +34,7 @@ function lobbyMatchBegin(teams, opts, solo, go) {
     menuRulesRead();
     const series = opts && opts.series, S = series && series.votes ? draftAgain(series.votes) : draftNew(teams, !series);
     // (ais: the teams with no player to ask: they choose and buy as an AI does.)
-    lobbyDraft = { S, phase: '', until: 0, opts, solo, go, teams: teams.slice(), ais: solo ? teams.filter(t => t !== 0) : lobbyAis.slice(), R: null, plans: {}, ready: {}, armyN: {} };
+    lobbyDraft = { S, phase: '', until: 0, opts, solo, go, teams: teams.slice(), locals: lobbyLocals.map(l => l.t).filter(t => teams.includes(t)), ais: solo ? teams.filter(t => t !== 0 && !lobbyLocals.some(l => l.t === t)) : lobbyAis.slice(), R: null, plans: {}, ready: {}, armyN: {} };
     return _draftNext();
 }
 // To what comes next: a turn, a moment to read the outcome, the shop, the match.
@@ -96,31 +96,33 @@ function _draftTell() {
 // A choice of `peerId`'s for turn `at`.
 function lobbyDraftChoice(peerId, at, id) {
     const L = lobbyDraft;
-    if (!L || L.phase !== 'turns' || Number(at) !== L.S.at || _draftTeamOf(peerId) !== L.S.turns[L.S.at].t) return;
+    if (!L || L.phase !== 'turns' || Number(at) !== L.S.at || (_draftTeamOf(peerId) !== L.S.turns[L.S.at].t && !(peerId === myPeerId && L.locals.includes(L.S.turns[L.S.at].t)))) return;
     if (draftTake(L.S, String(id))) _draftNext();
 }
 // An army as `peerId` has it now, and whether that is all: its team's from then on, told to its teammates.
 function lobbyArmyTake(peerId, data) {
-    const L = lobbyDraft, t = _draftTeamOf(peerId);
-    if (!L || L.phase !== 'shop' || Number(data.at) !== L.R.round || t < 0 || !(L.solo || _draftPlayers().some(p => p.peerId === peerId))) return;
+    // (local: another at the host's device, by its team.)
+    const L = lobbyDraft, local = !!L && peerId === myPeerId && data.t !== undefined && L.locals.includes(Number(data.t)), t = local ? Number(data.t) : _draftTeamOf(peerId), who = local ? 'local:' + t : peerId;
+    if (!L || L.phase !== 'shop' || Number(data.at) !== L.R.round || t < 0 || !(L.solo || local || _draftPlayers().some(p => p.peerId === peerId))) return;
     // (Late: a newer one of this player's is here already.)
-    if (!(Number(data.n) > (L.armyN[peerId] || 0))) return;
-    L.armyN[peerId] = Number(data.n);
+    if (!(Number(data.n) > (L.armyN[who] || 0))) return;
+    L.armyN[who] = Number(data.n);
     const was = _shopReady(L).join(), plan = arenaValid(data.plan, L.R);
     if (JSON.stringify(plan) !== JSON.stringify(L.plans[t] || {})) {
         L.plans[t] = plan;
         const msg = { type: 'LOBBY_ARMY', at: L.R.round, n: shopNumber(), plan };
-        if (!L.solo) for (const p of lobbyPlayers) if (p.peerId !== peerId && _draftTeamOf(p.peerId) === t) {
+        if (!L.solo && !local) for (const p of lobbyPlayers) if (p.peerId !== peerId && _draftTeamOf(p.peerId) === t) {
             if (p.peerId === myPeerId) shopPlanTold(msg); else for (const c of connections) if (c && c.peer === p.peerId) try { c.send(msg); } catch { }
         }
     }
-    if (data.ready) L.ready[peerId] = 1; else delete L.ready[peerId];
+    if (data.ready) L.ready[who] = 1; else delete L.ready[who];
     if (_shopReady(L).join() !== was) _draftTell();
 }
 // The teams that are done: all of their players say so.
 function _shopReady(L) {
-    if (L.solo) return Object.keys(L.ready).length ? [0] : [];
-    const open = new Set(), all = new Set();
+    const local = L.locals.filter(t => L.ready['local:' + t]);
+    if (L.solo) return [...(Object.keys(L.ready).some(k => !k.startsWith('local:')) ? [0] : []), ...local];
+    const open = new Set(), all = new Set(local);
     for (const p of _draftPlayers()) { const t = _draftTeamOf(p.peerId); all.add(t); if (!L.ready[p.peerId]) open.add(t); }
     return [...all].filter(t => !open.has(t)).sort((a, b) => a - b);
 }
@@ -128,7 +130,7 @@ function _shopReady(L) {
 function _draftTick() {
     const L = lobbyDraft, now = performance.now();
     if (L) {
-        const players = L.solo ? [0] : [...new Set(_draftPlayers().map(p => _draftTeamOf(p.peerId)))];
+        const players = [...(L.solo ? [0] : new Set(_draftPlayers().map(p => _draftTeamOf(p.peerId)))), ...L.locals];
         if (!L.solo && (!isHost || players.length + L.ais.length < 2)) { lobbyDraftCancel('A player left: the start is off.'); return; }
         if (L.phase === 'turns') {
             const t = L.S.turns[L.S.at].t, late = now > L.until + DRAFT_LATE_MS;
@@ -187,7 +189,8 @@ function _draftValid(D) {
     if (D.phase === 'turns' && out.S.at >= out.S.turns.length) return null;
     return out;
 }
-function _draftMyTurn() { const D = _draftView.D; return !!D && D.phase === 'turns' && D.S.turns[D.S.at].t === _draftMe(); }
+function _draftMyTurn() { const D = _draftView.D; return !!D && D.phase === 'turns' && (D.S.turns[D.S.at].t === _draftMe() || _draftLocal(D.S.turns[D.S.at].t)); }
+const _draftLocal = t => !!lobbyDraft && lobbyDraft.locals.includes(t);
 function _draftSend() {
     const V = _draftView, D = V.D;
     if (!V.chosen || !_draftMyTurn() || V.sentAt === D.S.at) return;
@@ -218,7 +221,7 @@ function _draftRender() {
     const strips = _menuEl('draft-turns');
     if (strips.dataset.html !== strip) { strips.dataset.html = strip; strips.innerHTML = strip; const now = strips.querySelector('.is-now'); if (now) now.scrollIntoView({ block: 'nearest' }); }
     const names = turn && !D.solo && !D.ais.includes(turn.t) ? lobbyPlayers.filter(p => _draftTeamOf(p.peerId) === turn.t).map(p => p.name || 'Player').join(', ') : '';
-    _menuEl('draft-text').textContent = !turn ? '' : sent ? 'Sent' : mine ? 'Your turn' : names || (D.ais.includes(turn.t) ? 'AI' : _draftTeamName(turn.t));
+    _menuEl('draft-text').textContent = !turn ? '' : sent ? 'Sent' : mine ? (lobbyDraft && lobbyDraft.locals.length ? localLobbyName(turn.t) + ': your turn' : 'Your turn') : names || (D.ais.includes(turn.t) ? 'AI' : _draftTeamName(turn.t));
     _menuEl('draft-text').style.setProperty('--c', turn ? _draftColor(turn.t) : '#c9d2dc');
     _menuEl('draft-text').classList.toggle('is-mine', mine && !sent);
     let html = '';

@@ -17,6 +17,8 @@ function getPlayerPopCap(playerId) {
 // automatic one (reviewLocalDefeat).
 let localDefeatAuto = false;
 function enterSpectateMode(mode = 'defeated', opts = null) {
+    // (Others play at this device: local_players.js.)
+    if (typeof localSeatsHold === 'function' && localSeatsHold()) return;
     let auto = !!(opts && opts.auto);
     const wasIn = !localDefeated;
     localDefeatAuto = auto && (!localDefeated || localDefeatAuto);
@@ -102,6 +104,7 @@ function checkWinCondition() {
     if (!gameOver && !localDefeated && !alive.includes(ownTeamId())) {
         enterSpectateMode('defeated', { auto: true });
     }
+    turnNoteOut(teams.filter(pid => !alive.includes(pid)));
     if (typeof noteTeamsDefeated === 'function') noteTeamsDefeated(teams.filter(pid => !alive.includes(pid)));
 
     if (alive.length <= 1 && teams.length > 1) {

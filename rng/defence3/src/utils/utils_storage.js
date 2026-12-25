@@ -37,6 +37,8 @@ function createUiSettingsSnapshot() {
     if (typeof renderMaxHeight === 'number') ui.renderMaxHeight = renderMaxHeight;
     if (typeof cursorSize === 'number') ui.cursorSize = cursorSize;
     if (typeof pixelSnapCamera === 'boolean') ui.pixelSnapCamera = pixelSnapCamera;
+    // (The arena's set beside the other: whichever is in use now.)
+    { const now = overlaySettingsNow(), other = _overlaySets.other; if (_overlaySets.arena) { if (other) for (const k in now) if (other[k] !== undefined) ui[k] = other[k]; ui.arenaOverlays = now; } else if (other) ui.arenaOverlays = Object.fromEntries(Object.keys(now).map(k => [k, other[k]])); }
     return ui;
 }
 
@@ -58,18 +60,63 @@ function saveUiSettingsToStorage() {
 // (Bumped when the range overlay's default changes: older saved modes are
 // dropped once, a choice made since is kept.)
 const RENDER_RANGE_SETTINGS_VER = 2;
+// ---- the overlays and lines (Settings > Rendering): a set for the arena, one for all else ----
+// What is there to look at in the arena are the armies: there only the selection is outlined at first. The settings
+// window changes the set in use (overlaySettingsUse, at every match's start and back in the menu).
+// (Made when asked for: data_state.js, whose names these are, loads after this.)
+const arenaOverlays = () => ({ renderRangeVer: RENDER_RANGE_SETTINGS_VER, levelVisibilityMode: 2, renderRangeMode: RENDER_RANGE_NONE, renderRangeAllTeam: true, renderRangeSeeThrough: false, showGoldMineAmountText: false,
+    rallyLineType: OVERLAY_LINE_DOTTED, rallyLineScope: OVERLAY_SCOPE_NONE, selectionOutlineType: OVERLAY_LINE_SOLID, selectionOutlineSeeThrough: false, selectionOutlineScope: OVERLAY_SCOPE_BUILDINGS_UNITS });
+const _overlaySets = { arena: false, other: null }; // (Whether the arena's is in use; the other set.)
+function overlaySettingsNow() {
+    return { levelVisibilityMode, renderRangeMode, renderRangeVer: RENDER_RANGE_SETTINGS_VER, renderRangeAllTeam, renderRangeSeeThrough, showGoldMineAmountText, rallyLineType, rallyLineScope, selectionOutlineType, selectionOutlineSeeThrough, selectionOutlineScope };
+}
+function _overlaySettingsTake(s) {
+    if (Number.isFinite(s.levelVisibilityMode)) {
+        levelVisibilityMode = Math.max(0, Math.min(2, Math.floor(s.levelVisibilityMode)));
+    }
+    if (Number.isFinite(s.renderRangeMode) && s.renderRangeVer === RENDER_RANGE_SETTINGS_VER) {
+        renderRangeMode = Math.max(0, Math.min(5, Math.floor(s.renderRangeMode)));
+    }
+    if (typeof s.renderRangeAllTeam === 'boolean') renderRangeAllTeam = s.renderRangeAllTeam;
+    if (typeof s.renderRangeSeeThrough === 'boolean') renderRangeSeeThrough = s.renderRangeSeeThrough;
+    if (typeof s.showGoldMineAmountText === 'boolean') {
+        showGoldMineAmountText = s.showGoldMineAmountText;
+    }
+    if (s.rallyLineType === OVERLAY_LINE_SOLID || s.rallyLineType === OVERLAY_LINE_DOTTED) {
+        rallyLineType = s.rallyLineType;
+    }
+    if (s.rallyLineScope === OVERLAY_SCOPE_BUILDINGS || s.rallyLineScope === OVERLAY_SCOPE_BUILDINGS_UNITS || s.rallyLineScope === OVERLAY_SCOPE_NONE) {
+        rallyLineScope = s.rallyLineScope;
+    }
+    if (s.selectionOutlineType === OVERLAY_LINE_SOLID || s.selectionOutlineType === OVERLAY_LINE_DOTTED) {
+        selectionOutlineType = s.selectionOutlineType;
+    }
+    if (typeof s.selectionOutlineSeeThrough === 'boolean') selectionOutlineSeeThrough = s.selectionOutlineSeeThrough;
+    if (s.selectionOutlineScope === OVERLAY_SCOPE_UNITS || s.selectionOutlineScope === OVERLAY_SCOPE_BUILDINGS_UNITS || s.selectionOutlineScope === OVERLAY_SCOPE_NONE) {
+        selectionOutlineScope = s.selectionOutlineScope;
+    } else if (s.selectionOutlineScope === OVERLAY_SCOPE_BUILDINGS) {
+        selectionOutlineScope = OVERLAY_SCOPE_BUILDINGS_UNITS;
+    }
+}
+function overlaySettingsUse(arena) {
+    if (_overlaySets.arena === arena) return;
+    const was = overlaySettingsNow();
+    _overlaySettingsTake({ ...(arena ? arenaOverlays() : {}), ...(_overlaySets.other || {}) });
+    _overlaySets.other = was; _overlaySets.arena = arena;
+    // (The settings window shows the one in use.)
+    for (const [id, v] of [['btn-level-visibility', levelVisibilityMode], ['btn-render-range', renderRangeMode], ['setting-range-team', renderRangeAllTeam ? 'team' : 'selected'], ['setting-range-through', renderRangeSeeThrough], ['setting-gold-mine-text', showGoldMineAmountText],
+        ['setting-rally-line-type', rallyLineType], ['setting-show-rally-lines', rallyLineScope], ['setting-show-selection-outlines', selectionOutlineScope], ['setting-selection-outline-type', selectionOutlineType], ['setting-selection-outline-see-through', selectionOutlineSeeThrough]]) {
+        const el = document.getElementById(id);
+        if (el) if (el.type === 'checkbox') el.checked = !!v; else el.value = String(v);
+    }
+}
+
 function loadUiSettingsFromStorage() {
     try {
         let s = readStoredSettings(LS_UI_SETTINGS_KEY);
         if (s && typeof s === 'object') {
-                if (Number.isFinite(s.levelVisibilityMode)) {
-                    levelVisibilityMode = Math.max(0, Math.min(2, Math.floor(s.levelVisibilityMode)));
-                }
-                if (Number.isFinite(s.renderRangeMode) && s.renderRangeVer === RENDER_RANGE_SETTINGS_VER) {
-                    renderRangeMode = Math.max(0, Math.min(5, Math.floor(s.renderRangeMode)));
-                }
-                if (typeof s.renderRangeAllTeam === 'boolean') renderRangeAllTeam = s.renderRangeAllTeam;
-                if (typeof s.renderRangeSeeThrough === 'boolean') renderRangeSeeThrough = s.renderRangeSeeThrough;
+                const arena = _overlaySets.arena, sets = [s, s.arenaOverlays && typeof s.arenaOverlays === 'object' ? { ...arenaOverlays(), ...s.arenaOverlays } : arenaOverlays()];
+                _overlaySettingsTake(sets[arena ? 1 : 0]); _overlaySets.other = sets[arena ? 0 : 1];
                 if (typeof s.audioEnabled === 'boolean') {
                     audioEnabled = s.audioEnabled;
                 }
@@ -78,24 +125,6 @@ function loadUiSettingsFromStorage() {
                 }
                 if (Number.isFinite(s.audioBackgroundVolume)) {
                     audioBackgroundVolume = Math.max(0, Math.min(1, Number(s.audioBackgroundVolume)));
-                }
-                if (typeof s.showGoldMineAmountText === 'boolean') {
-                    showGoldMineAmountText = s.showGoldMineAmountText;
-                }
-                if (s.rallyLineType === OVERLAY_LINE_SOLID || s.rallyLineType === OVERLAY_LINE_DOTTED) {
-                    rallyLineType = s.rallyLineType;
-                }
-                if (s.rallyLineScope === OVERLAY_SCOPE_BUILDINGS || s.rallyLineScope === OVERLAY_SCOPE_BUILDINGS_UNITS || s.rallyLineScope === OVERLAY_SCOPE_NONE) {
-                    rallyLineScope = s.rallyLineScope;
-                }
-                if (s.selectionOutlineType === OVERLAY_LINE_SOLID || s.selectionOutlineType === OVERLAY_LINE_DOTTED) {
-                    selectionOutlineType = s.selectionOutlineType;
-                }
-                if (typeof s.selectionOutlineSeeThrough === 'boolean') selectionOutlineSeeThrough = s.selectionOutlineSeeThrough;
-                if (s.selectionOutlineScope === OVERLAY_SCOPE_UNITS || s.selectionOutlineScope === OVERLAY_SCOPE_BUILDINGS_UNITS || s.selectionOutlineScope === OVERLAY_SCOPE_NONE) {
-                    selectionOutlineScope = s.selectionOutlineScope;
-                } else if (s.selectionOutlineScope === OVERLAY_SCOPE_BUILDINGS) {
-                    selectionOutlineScope = OVERLAY_SCOPE_BUILDINGS_UNITS;
                 }
                 if (Number.isFinite(s.buildPlacementMode)) {
                     buildPlacementMode = Math.max(0, Math.min(2, Math.floor(s.buildPlacementMode)));

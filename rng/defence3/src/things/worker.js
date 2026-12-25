@@ -2754,6 +2754,7 @@ function queueAction(action) {
     // Player input starts after loading ticks; admin commands have their own route.
     if (typeof matchInitializationBlocksInput === 'function' && matchInitializationBlocksInput()) { if (typeof matchInitializationHoldAction === 'function') matchInitializationHoldAction(action); return; }
     if (localDefeated && action && action.action !== 'resign') return;
+    if (turnState !== null && action && !turnAllows(ownTeamId(), action.action)) { turnRefused(); return; }
     return _queueLocalAction(action);
 }
 // The host's administrative commands (HOST_ADMIN_ACTIONS: a leaving
@@ -2794,7 +2795,7 @@ function _queueLocalAction(action) {
     if (!localInputBuffer[tick]) localInputBuffer[tick] = [];
     let actorId = myPeerId || `p${ownTeamId()}`;
     let finalAction = { ...action, teamId: ownTeamId(), netId: `${actorId}:${_localActionEpoch}:${nextLocalActionSeq++}` };
-    if (typeof noteOrderMarker === 'function') {
+    if (typeof noteOrderMarker === 'function' && _seatActing < 0) {
         if (action.action === 'orderMany' && Array.isArray(action.groups)) for (const g of action.groups) noteOrderMarker({ ...g, action: action.mode }, tick);
         else noteOrderMarker(action, tick);
     }

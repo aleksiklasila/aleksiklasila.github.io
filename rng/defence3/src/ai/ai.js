@@ -185,7 +185,7 @@ function _aiMake() {
     });
     const rl = _aiArr('ai.rl', Uint8Array, nai * stats.length);
     teams.forEach((t, i) => stats.forEach((s, j) => { rl[i * stats.length + j] = getPlayerResearchLevel(t, s[0], s[1], s[2]); }));
-    _ai = { teams, nai, A, np, rs, rw, rh, stats, wk, posted: false, fresh: true, n: 0, at: 0, way: {}, set: Object.fromEntries(teams.map(t => [t, aiSetupOne(AI_SETUP[t])])), own: Object.fromEntries(teams.map(t => [t, _aiWayOf(t)])), WAY: AI_WAY, tame: 0, order: _aiOrder };
+    _ai = { teams, nai, A, np, rs, rw, rh, stats, wk, posted: false, n: 0, at: 0, way: {}, set: Object.fromEntries(teams.map(t => [t, aiSetupOne(AI_SETUP[t])])), own: Object.fromEntries(teams.map(t => [t, _aiWayOf(t)])), WAY: AI_WAY, tame: 0, order: _aiOrder, on: [], seen: [] };
 }
 
 // ---- a tick (main.js) ----
@@ -229,10 +229,11 @@ function aiPost() {
     const I = _simParReg['ai.in'], ST = _simParReg['ai.st'];
     X.people = activeTeamIds.reduce((n, t) => n + (!AI_TEAMS.includes(t) && !resignedTeams.has(t) && aiState.homes[t] !== undefined && playerStructureCount(t) > 0 ? 1 : 0), 0);
     X.teams.forEach((t, i) => {
-        const b = i * AI_IN, p = players[t], live = p && !resignedTeams.has(t) && aiState.homes[t] !== undefined;
+        // (Turns: only in its own does it think, so it takes none for given that is not. Its clock stands meanwhile.)
+        const b = i * AI_IN, p = players[t], on = X.on[i] = turnAllows(t, ''), live = on && p && !resignedTeams.has(t) && aiState.homes[t] !== undefined;
         I[b] = live ? t : -1;
         I[b + 1] = p.popCount; I[b + 2] = Math.min(playerPopCaps[t] || 0, 1e9); I[b + 3] = Math.min(1e9, Math.floor(p.researchPoints || 0)); I[b + 4] = p.energy >= 0 ? 1 : 0;
-        I[b + 5] = aiState.homes[t]; I[b + 6] = X.fresh ? 1 : 0; I[b + 7] = playerStructureCount(t);
+        I[b + 5] = aiState.homes[t]; I[b + 6] = X.seen[i] ? 0 : 1; I[b + 7] = playerStructureCount(t);
         I[b + 8] = boostsBanned() ? 0 : Math.max(-1e9, Math.min(1e9, Math.floor(p.energy / 1000)));
         for (let q = 0; q < 16; q++) I[b + 16 + q] = aiState.homes[q] !== undefined && q < X.np && !resignedTeams.has(q) ? aiState.homes[q] : -1;
         I.set(X.way[t] || X.own[t], b + 40);
@@ -240,9 +241,9 @@ function aiPost() {
         if (I[b + 40 + 68] === 0 && X.people === 0) { I[b + 40 + 68] = 99; I[b + 40 + 70] = 2; }
         if (X.set[t].research === 'none') I[b + 3] = 0;
         I[b + 32] = X.set[t].goes === 'any' ? 0 : activeTeamIds.reduce((m, q) => q !== t && q < 31 && aiState.homes[q] !== undefined && !resignedTeams.has(q) && AI_TEAMS.includes(q) === (X.set[t].goes === 'ais') ? m | 1 << q : m, 0); I[b + 39] = X.tame;
+        if (on) X.seen[i] = true;
         ST.set(aiState.T[t], i * AI_S);
     });
-    X.fresh = false;
     const Z = modeState !== null && modeState.zone ? modeState.zone : null;
     const P = [n, AI_PER, X.np, GRID_W, GRID_H, X.rs, X.rw, X.rh, jobs, TILE, X.nai, X.A, AI_TILES_PER, CMD_IDLE, TYPE_FLOOR, 0, getConfiguredMaxPop(), X.stats.length, MODE !== null ? 1 : 0,
         Z ? Math.floor(Z.x) : 0, Z ? Math.floor(Z.y) : 0, Z ? Math.floor(Z.r) : -1, getPlayerStructureLimit(), X.wk, MAX_RESEARCH_LEVEL, BUILD_MODE === 'visible' ? 0 : 1];
@@ -275,7 +276,7 @@ function _aiTake() {
     X.posted = false;
     const O = X.O = _simParReg['ai.out'];
     let most = 0;
-    X.teams.forEach((t, i) => { const T = aiState.T[t], b = i * AI_OUT; for (let k = 0; k < AI_S; k++) T[k] = O[b + k]; most = Math.max(most, O[b + AI_S]); if (X.set[t].style === 'adapt') _aiAdapt(t, T); });
+    X.teams.forEach((t, i) => { if (!X.on[i]) return; const T = aiState.T[t], b = i * AI_OUT; for (let k = 0; k < AI_S; k++) T[k] = O[b + k]; most = Math.max(most, O[b + AI_S]); if (X.set[t].style === 'adapt') _aiAdapt(t, T); });
     X.n = most; X.at = 0;
 }
 // (All given before the next post: AI_TAKE - AI_POST ticks later (the phases count back, simStepCrosses), and in both of
@@ -284,7 +285,7 @@ function _aiGive(dk) {
     const X = _ai, k = Math.ceil(X.n / (AI_TAKE - AI_POST + 1)) * dk, end = Math.min(X.n, X.at + k);
     for (; X.at < end; X.at++) X.teams.forEach((t, i) => {
         const b = i * AI_OUT, o = b + AI_S + 1 + X.at * 5;
-        if (X.at < X.O[b + AI_S] && !resignedTeams.has(t) && aiState.homes[t] !== undefined) X.order(t, i, X.O[o], X.O[o + 1], X.O[o + 2], X.O[o + 3], X.O[o + 4], b);
+        if (X.on[i] && X.at < X.O[b + AI_S] && !resignedTeams.has(t) && aiState.homes[t] !== undefined) X.order(t, i, X.O[o], X.O[o + 1], X.O[o + 2], X.O[o + 3], X.O[o + 4], b);
     });
 }
 const _aiOpts = { autoUpgradeEnabled: true, buildEnabled: true, stacks: 1 };

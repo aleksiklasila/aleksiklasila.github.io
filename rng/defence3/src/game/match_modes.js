@@ -186,9 +186,13 @@ function _modeZoneBurn(Z, G, S, X, part, n) {
 }
 
 // ---- snapshots, hashes, frames ----
-function modeStateSnapshot() { return simAi !== null ? { s: modeState, ai: simAi.state } : modeState ? { s: modeState } : null; }
+function modeStateSnapshot() {
+    const out = simAi !== null ? { s: modeState, ai: simAi.state } : modeState ? { s: modeState } : null;
+    return turnState !== null ? { ...(out || { s: null }), turn: turnState } : out;
+}
 function modeStateRestore(raw) {
     modeState = raw && raw.s ? JSON.parse(JSON.stringify(raw.s)) : null;
+    turnState = raw && raw.turn ? JSON.parse(JSON.stringify(raw.turn)) : null;
     if (raw && raw.ai) simAiOn().restore(raw.ai);
     // (The zone's tiles while the match loads, where it is simulated.)
     if (modeState && modeState.zone && _simHeap.ready) zoneGeometry();
@@ -201,7 +205,7 @@ function modeStateRestore(raw) {
 // fetched. With one, they are fetched and run by the simulation as the match starts or is restored, and by its helpers.
 let simAi = null;
 perMatch(() => { simAi = null; });
-const AI_FILES = ['ai_wasm.js?v=20261223-tur1', 'ai_kernels.js?v=20261224-c', 'ai.js?v=20261224-f'];
+const AI_FILES = ['ai_wasm.js?v=20261223-tur1', 'ai_kernels.js?v=20261224-c', 'ai.js?v=20261225-local9'];
 // (In a lobby with an AI: the browser has them by the match's start.)
 let _aiFilesAsked = false;
 function aiFilesWarm() {
@@ -245,8 +249,8 @@ function aiSetupValid(raw, teams) { const out = {}; for (const t of teams) out[t
 // An AI in a word or two: its difficulty, and what is not as usual.
 function aiSetupWords(S) { return AI_OPTIONS.filter(o => o.id === 'level' || S[o.id] !== aiOptionDefault(o)).map(o => ['peace', 'research', 'people', 'turrets'].includes(o.id) ? `${o.label}: ${o.of[S[o.id]]}` : o.of[S[o.id]]); }
 function aiTeamLabel(t) { const S = AI_SETUP[t]; return S ? `AI ${AI_OPTIONS[0].of[S.level]}` : 'AI'; }
-// A match's teams with theirs among them (no lobby player has those).
-function withAiTeams(setup, ais = AI_TEAMS) {
+// A match's teams with theirs among them, and those of players at the host's device (no lobby player has those).
+function withAiTeams(setup, ais = [...AI_TEAMS, ...LOCAL_TEAMS]) {
     if (!ais.length) return setup;
     const teamColorById = { ...(setup.teamColorById || {}) };
     for (const t of ais) if (!teamColorById[t]) teamColorById[t] = TEAM_PRESET_COLORS[t];

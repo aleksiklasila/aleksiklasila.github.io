@@ -373,7 +373,7 @@ function simFrameEncodeState(includeCells = true) {
         LA.areas = areas;
         dirtyAreas = false;
     }
-    let g = { gameTime, gameOver: !!gameOver, winner, resigned: [...resignedTeams], teams: activeTeamIds, mode: modeState || undefined,
+    let g = { gameTime, gameOver: !!gameOver, winner, resigned: [...resignedTeams], teams: activeTeamIds, mode: modeState || undefined, turn: turnState || undefined,
         defeat: typeof _simLocalDefeat === 'string' ? _simLocalDefeat : '',
         // (The teams its win check found out: a host's roles follow them.)
         defeated: typeof _simDefeatedTeams !== 'undefined' ? _simDefeatedTeams : [],
@@ -964,6 +964,7 @@ function pageApplyState(st) {
         winner = g.winner;
         resignedTeams = new Set(g.resigned || []);
         if (g.mode) modeState = g.mode;
+        turnState = g.turn || null;
         if (Array.isArray(g.teams) && g.teams.length) activeTeamIds = g.teams;
         if (Array.isArray(g.caps) && typeof playerPopCaps !== 'undefined') for (let i = 0; i < g.caps.length; i++) playerPopCaps[i] = g.caps[i];
         if (Array.isArray(g.builds) && typeof structCountByOwner !== 'undefined') for (let i = 0; i < g.builds.length && i < structCountByOwner.length; i++) structCountByOwner[i] = g.builds[i];

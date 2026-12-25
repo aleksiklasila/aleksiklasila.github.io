@@ -143,6 +143,14 @@ function getRenderRangeBoundary(selectedBuildings, selected) {
 // byte per area. Per update the page only spreads ranges over the area
 // graph; tracing the outline over every tile took 50-140 ms on a 100k map,
 // several times a second.
+// The same for one of several players at this device (local_players.js), with a state of its own kept in `at`.
+function rangeAreaOverlayOf(at, team, selected) {
+    const was = [_rangeWork, rangeShownState, rangeFrameSourcesCache, localPlayerId], S = at.range || (at.range = [null, { ...rangeShownState, context: null }, null]);
+    [_rangeWork, rangeShownState, rangeFrameSourcesCache] = S;
+    localPlayerId = team;
+    try { return getRangeAreaOverlay([], renderRangeAllTeam ? [] : selected()); }
+    finally { at.range = [_rangeWork, rangeShownState, rangeFrameSourcesCache]; [_rangeWork, rangeShownState, rangeFrameSourcesCache, localPlayerId] = was; }
+}
 let _rangeAreaIdsFlat; perMatch(() => { _rangeAreaIdsFlat = { src: null, flat: null, version: 0 }; });
 function getRangeAreaOverlay(selectedBuildings, selected) {
     const w = _rangeShownForFrame(selectedBuildings, selected);

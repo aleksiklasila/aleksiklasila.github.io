@@ -83,10 +83,10 @@ const server = http.createServer(async (q, r) => {
         const click = id => b.ev(`document.getElementById('${id}').click()`), says = () => J("document.getElementById('lobby-status').textContent");
         assert.deepEqual(await buttons(), ['Play Offline', 'Play Online']);
         await click('cfg-experimental'); assert.deepEqual(await buttons(), ['Play', 'Load']);
-        await click('btn-play'); assert.deepEqual(await buttons(), ['Invite Players', 'Start Game', 'Back', '+ Add AI']); assert.equal(await says(), 'Add AIs, invite players, or play alone');
+        await click('btn-play'); assert.deepEqual(await buttons(), ['Invite Players', 'Start Game', 'Back', '+ Add AI', '+ Add Local Player']); assert.equal(await says(), 'Add AIs, invite players, or play alone');
         await click('btn-add-ai'); await click('btn-add-ai'); assert.equal(await says(), 'You against 2 AIs');
         await click('btn-lobby-leave'); assert.deepEqual(await buttons(), ['Play', 'Load']); await click('btn-play');
-        const room = ['Invite Players', 'Start Game', 'Back', 'Medium ⚙', '✕', 'Hard · Defend ⚙', '✕', '+ Add AI'];
+        const room = ['Invite Players', 'Start Game', 'Back', 'Medium ⚙', '✕', 'Hard · Defend ⚙', '✕', '+ Add AI', '+ Add Local Player'];
         await b.ev("document.querySelector('[data-ai-set=\"2\"]').click()");
         for (const [id, v] of [['level', 'hard'], ['style', 'defend']]) await b.ev(`(() => { const s = document.querySelector('[data-ai-option="${id}"]'); s.value = '${v}'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
         await click('btn-ai-close'); assert.deepEqual(await buttons(), room, 'the AIs are still there, one set otherwise');

@@ -749,8 +749,17 @@ function unitGonePrewarm(S) {
 let _inGameTick = false;
 function gameTick() {
     if (gameOver) return;
+    if (turnHolds()) { turnHoldTick(); return; }
     _inGameTick = true;
     try { _gameTickBody(); } finally { _inGameTick = false; }
+}
+// (A step of a world that stands still, match_turns.js: the orders of the step are in already; what the next tick's end
+// would settle of them, so that the state between two steps is whole.)
+function turnHoldTick() {
+    flushPendingMovementAstarSpend();
+    resourceTick();
+    ensureLaserConnections();
+    turnTick();
 }
 // How many ticks one pass over the buildings' and floor items' status guard takes.
 const THING_STATUS_GUARD_TICKS = 512;
@@ -978,6 +987,7 @@ function _gameTickBody() {
     // dirtied again and again is flooded once per batch.)
     if (ADJACENCY_LANE) adjacencyLaneStep();
     if (modeState !== null) { modeTick(); if (gameOver) return; }
+    if (turnState !== null) turnTick();
     if (simAi !== null) simAi.tick();
     if (_winCheckDue) { _winCheckDue = false; checkWinCondition(); }
     else if (!ADJACENCY_LANE && _adjacencyNeedsRecalc && simStepCrosses(-ADJACENCY_BATCH_PHASE, ADJACENCY_BATCH_TICKS)) _runAdjacencyRecalculation();
@@ -4386,6 +4396,11 @@ function _processRawAction(raw, playerId, seq = -1) {
 function _dispatchRawAction(raw, playerId, moveIds) {
     let a = sanitizeAction(raw, true, moveIds);
     if (!a) return;
+    // (Turns, match_turns.js: another team's orders wait for theirs.)
+    if (turnState !== null) {
+        if (!turnAllows(playerId, a.action)) return;
+        if (a.action === 'endTurn') { turnEnd(playerId); return; }
+    } else if (a.action === 'endTurn') return;
     // One bad action must not take the rest of the tick's actions with
     // it (it throws the same way on every peer).
     try { processAction(a, playerId); } catch (err) { reportRuntimeError('action ' + a.action, err); }
@@ -6504,6 +6519,9 @@ function _cameraPanTravelStep(S, to) {
 }
 
 function updateCamera(frameTime) {
+    // (Several at one keyboard: all of the map, always.)
+    if (seatsArena()) { seatsFitCamera(); return; }
+    if (_seats.glide) seatsGlide();
     let t = Number.isFinite(frameTime) ? frameTime : performance.now();
     let dt = _cameraFrameTime ? t - _cameraFrameTime : 0;
     _cameraFrameTime = t;
@@ -6999,7 +7017,7 @@ function startGame() {
         }
     }
 
-    if (!startGameSkipStarters) { modeBuild(teams, teamSpawnPos); if (AI_TEAMS.length) simAiOn().build(teamSpawnPos); }
+    if (!startGameSkipStarters) { modeBuild(teams, teamSpawnPos); turnBuild(teams); if (AI_TEAMS.length) simAiOn().build(teamSpawnPos); }
     recomputePlayerPopCaps();
 
     // Center camera on own base
@@ -7007,6 +7025,7 @@ function startGame() {
     camera.x = localSpawn.gx * TILE - viewW / 2;
     camera.y = localSpawn.gy * TILE - viewH / 2;
     clampCamera();
+    seatViewsPlace(teamSpawnPos);
 
     recalculateAdjacency();
     dirtyGrid = true; markAreasDirtyAll();
@@ -7357,11 +7376,13 @@ function getActiveMatchPeerIds() {
 function buildLocalTickPacket(tick) {
     let t = Math.floor(Number(tick));
     if (!Number.isFinite(t) || t < 0 || !myPeerId) return null;
-    let actions = (localInputBuffer[t] || []).map(a => normalizeLockstepPayload({ ...a, teamId: ownTeamId() }));
+    // (Several play at this device: each order its own team's, local_players.js.)
+    const seats = localSeatsOn();
+    let actions = (localInputBuffer[t] || []).map(a => normalizeLockstepPayload({ ...a, teamId: seats && seatTeams.includes(a.teamId) ? a.teamId : ownTeamId() }));
     let packet = {
         tick: t,
         peerId: myPeerId,
-        teamId: ownTeamId(),
+        teamId: seats ? seatTeams[0] : ownTeamId(),
         actions
     };
     packet = normalizeLockstepPayload(packet) || packet;
@@ -7617,6 +7638,7 @@ function _hostAcceptTickPacket(conn, rawPacket) {
 // action or its role update, whichever comes first.
 function resignLocalPlayer() {
     if (!gameStarted || localDefeated || gameOver) return;
+    if (localSeatsOn()) { localSeatResign(); return; }
     if (!isMultiplayer) { queueAction({ action: 'resign' }); enterSpectateMode('defeated'); return; }
     if (!isHost) queueAction({ action: 'resign' });
     // (Host: hostPeerStopsPlaying(myPeerId); guest: MATCH_ROLE_UPDATE.)
