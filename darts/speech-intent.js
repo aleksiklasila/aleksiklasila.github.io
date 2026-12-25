@@ -147,6 +147,7 @@ const SpeechIntent = (() => {
         [/\b(yksi?|1) osuma (?=\S+([aäeoöui])\2n\b)/g, ''], [/\b(vain|vaan|ainoastaan|only)( se| the)? (eka|toka|vika|viimeinen|ensimmäinen|toinen|kolmas|first|second|third|last)\b/g, ' justone $3'],
         [/\beikä (?=(meni|oli|tuli|osui)\b)/g, 'eka '], [/\bto[cg]a\b/g, 'toka'], [/\bnollaan\b/g, 'nolla'], [/\b[kh]?u+tisi(?=[ .,]+(tu|tr|\d))/g, 'huti sit'], [/\btulko ?(?=[pb]ul)/g, 'sit ulko'],
         [new RegExp(`(${U}) [td]o+ssi\\b`, 'g'), '$1toista sit'], [new RegExp(`(${U}) (toistia\\b|toinen\\W*$)`, 'g'), '$1toista '], [/\b[nm]aa?pa ?k?[yi][mp]+i?(si)?(?=[\s.,\d])/g, 'napakymppi'],
+        [/\btekin olla\b/g, 'teki nolla'], [/\b(teki|tuli|sain) (saa|sala)\W*$/g, '$1 sata'], [/kymmentäksi\b/g, 'kymmentäyksi'], [/\bkas ?(?=piste)/g, 'kaks '], [/\bseis(ta|ka)sit\b/g, 'seiska sit'], [/\b[yi]l+a (?=\d)/g, 'tripla '],
         [/toistaa\b/g, 'toista'],
         [/nelikyt/g, 'neljäkyt'], [new RegExp(`(${U}) [pt]oest`, 'g'), '$1toista'], [/\b(maksimi\S*|täydet( pisteet)?|täys(i)?maksimi)\b/g, '180'], [/\bpuolitoista ?sataa\b/g, '150'], [/\bpuoli ?sataa\b/g, '50'], [/\bnollille\b/g, 'nolla'],
         [/\b(ei|en) (tullu\S*|saanu\S*|osunu\S*|mennyt|menny) (mitään|yhtään|mihinkään|yhtäkään)( pisteitä| pistettä)?\b/g, ' nothing '], [/\b(meni )?pommi(ks|ksi|t|in)?\b/g, ' bust '],
@@ -539,7 +540,7 @@ const SpeechIntent = (() => {
         return Array.isArray(action.darts) ? action.darts.map(one) : Object.fromEntries(Object.entries(action.darts).map(([n, d]) => [n, one(d)]));
     }
 
-    // ctx: sums = the round can be one number, x01, score = points left before the round, thrown = darts in so far (0 for a typed total),
+    // ctx: sums = the round can be one number, x01, double = ends on a double, score = points left before the round, thrown = darts in so far (0 for a typed total),
     // target = the number everybody throws at, clock = a hit moves it on (21 = the bull), live = the target after the darts that are in
     function read(text, ctx) {
         let { list, unknown, doubt, strange: odd, only } = tokens(text, ctx);
@@ -671,6 +672,31 @@ const SpeechIntent = (() => {
         return out;
     }
 
+    // How often rounds come up: most people throw at the 20 and hit it or its neighbours, some at the 19.
+    const COMMON = (() => {
+        const near = { 20: 8, 1: 5, 5: 5, 19: 4, 18: 3, 12: 3, 3: 2, 7: 2, 17: 2 }, one = Array(61).fill(0);
+        for(let n = 1; n <= 20; n++) [[1, 1], [2, 0.1], [3, 0.15]].forEach(([mult, w]) => { one[n * mult] += w * (near[n] || 1); });
+        one[0] += 3; one[25] += 0.5; one[50] += 0.3;
+        const add = (a) => a.reduce((out, p, i) => { one.forEach((q, j) => { out[i + j] = (out[i + j] || 0) + p * q; }); return out; }, []);
+        const all = add(add(one)), total = all.reduce((a, b) => a + b, 0);
+        return all.map(p => p / total);
+    })();
+    const NO_FINISH = [159, 162, 163, 165, 166, 168, 169];
+
+    // How well a reading fits the game: rare rounds, more points than there are left, numbers that cricket has no use for.
+    // Only tips the scales between readings; something heard clearly goes in whatever it is.
+    function fits(action, ctx) {
+        if(ctx.target || action.do === 'set' || (action.do === 'total' && action.total === BUST) || !(action.darts || action.do === 'total')) return 1;
+        const points = action.do === 'total' ? action.total : sum(action.darts);
+        if(!ctx.x01 && !ctx.sums) return Math.pow(0.6, action.darts.filter(d => d.val > 0 && d.val < 15).length);
+        const add = action.do === 'add', total = points + (add ? sum(ctx.parts || []) : 0);
+        const often = add ? 1 : Math.pow(((COMMON[total] || 0) + 0.001) / 0.01, 0.1);
+        if(!ctx.x01 || !(ctx.score > 0)) return often;
+        const left = ctx.score - total;
+        if(left < 0 || (ctx.double && (left === 1 || (!left && (total > 170 || NO_FINISH.includes(total)))))) return often * 0.3; // not less: a bust may be said as a number too
+        return left ? often : Math.max(1, often);
+    }
+
     // Weighs the readings of all texts the network found likely: [{action, p}], the best one first.
     function understand(texts, ctx) {
         const sums = new Map();
@@ -700,9 +726,11 @@ const SpeechIntent = (() => {
                 list[i].p += list[j].p;
                 list.splice(j, 1);
             }
-            list.sort((a, b) => b.p - a.p);
         }
-        return list.map(x => ({ action: x.action, parts: x.parts, p: x.p / all, heard: all / (all + nothing) })).filter(x => x.p > 0.02);
+        list.forEach(x => { x.p *= fits(x.action, ctx); });
+        list.sort((a, b) => b.p - a.p);
+        const weighed = list.reduce((a, x) => a + x.p, 0);
+        return list.map(x => ({ action: x.action, parts: x.parts, p: x.p / weighed, heard: all / (all + nothing) })).filter(x => x.p > 0.02);
     }
 
     // How many darts' worth of words there are, to tell a finished round from a pause for thought.

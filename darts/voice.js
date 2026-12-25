@@ -258,7 +258,7 @@ const Voice = (() => {
     function situation() {
         const typed = hasTotal(), p = players[currentPlayerIndex], thrown = dartState.filter(isThrown), clock = gameMode === 'clock';
         return {
-            sums: totalsFit(), x01: gameMode === 'x01', score: p.score, typed, thrown: typed ? 0 : thrown.length,
+            sums: totalsFit(), x01: gameMode === 'x01', double: checkoutRule === 'double', score: p.score, typed, thrown: typed ? 0 : thrown.length,
             parts: typed ? (parts && parts.total === dartState[0].total && parts.step === now() ? parts.darts : null) : thrown,
             clock, target: clock ? p.score : gameMode === 'shanghai' ? p.history.length : 0, live: clock ? calculateScore(p.score, p).nextTarget : 0
         };

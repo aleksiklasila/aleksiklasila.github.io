@@ -1,6 +1,6 @@
 # Speech recognition
 
-`worker.js` turns speech into text on the device itself, so what is said never leaves the phone. `../speech-intent.js` then finds out what the text means for the game.
+`worker.js` turns speech into text on the device itself, so what is said never leaves the phone. `../speech-intent.js` then finds out what the text means for the game. When it was not heard clearly, the game helps to choose: more points than there are left, or a round that hardly ever comes up, is less likely.
 
 The network is [Parakeet Ultra](https://huggingface.co/moondream/parakeet-ultra) by Moondream, based on [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA. It knows 25 languages, English and Finnish among them, and finds out by itself which one is spoken. It is downloaded once (442 MB) from Hugging Face when the user asks for it:
 
@@ -15,8 +15,8 @@ It runs on the graphics chip, or on the processor where there is no WebGPU. `voc
 
 | Speech | Entered right | Right one offered to choose from | Entered wrong |
 |---|---|---|---|
-| Clear | 210 of 230 | 6 | 8 |
-| With echo and loud talk around | 202 of 230 | 16 | 8 |
+| Clear | 216 of 232 | 5 | 3 |
+| With echo and loud talk around | 209 of 232 | 17 | 6 |
 
 What was missed then has been worked on since. English does better: 305 of 320 in the last test, which was also used for tuning.
 
