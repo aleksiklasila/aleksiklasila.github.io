@@ -2152,6 +2152,11 @@ body.seats-arena #game-area canvas { pointer-events: none; }
 .seat-kind { display: flex; align-items: center; gap: 4px; padding: 1px 5px 1px 2px; border: 1px solid transparent; border-radius: 3px; opacity: .5; }
 .seat-kind.is-on { opacity: 1; border-color: var(--c); }
 .seat-kind .seat-hp { height: 3px; min-width: 24px; }
+/* (More kinds than fit: one row still, the map needs the height. The top line has the number of whom one leads.) */
+.seat-kinds.is-tight { flex-wrap: nowrap; gap: 2px; }
+.is-tight .seat-kind { flex: 0 1 30px; min-width: 0; flex-direction: column; gap: 1px; padding: 1px; font-size: 0; }
+.is-tight .seat-kind img { max-width: 100%; height: 20px; object-fit: contain; }
+.is-tight .seat-kind > span, .is-tight .seat-kind .seat-hp { width: 100%; min-width: 0; }
 #turn-hud { position: absolute; z-index: 31; inset: 6px 0 auto; display: grid; justify-items: center; pointer-events: none; font: 13px/1.3 Consolas, 'Courier New', monospace; color: #dce7f2; }
 #turn-hud[hidden] { display: none; }
 .turn-line { display: flex; align-items: center; gap: 7px; padding: 4px 8px; background: rgba(12, 16, 21, .88); border: 1px solid var(--c); border-radius: 6px; pointer-events: auto; white-space: nowrap; }
@@ -2168,6 +2173,7 @@ body.seats-arena #hud :is(.count-control, #btn-default-build, #btn-default-auto-
 #turn-hud button:hover { filter: brightness(1.2); }
 /* The shop for several at once: a column each. */
 #shop-popup.is-many { width: min(1240px, calc(100vw - 16px)); }
+@media (max-width: 1100px) { .menu-dialog.is-many .shop-foot button { min-width: 0; padding: 4px; gap: 3px; font-size: 12px; } .is-many .shop-foot kbd { flex: none; padding: 0 2px; } }
 #shop-popup.is-many :is(#shop-money, #btn-shop-random, #btn-shop-ready) { display: none; }
 .is-many .shop-unit { grid-template-columns: minmax(120px, 1.2fr) 50px 54px 46px 68px repeat(var(--seats), minmax(110px, 1.4fr)); }
 .is-many .shop-unit > .shop-name { display: flex; align-items: center; gap: 7px; min-height: 30px; text-align: left; }

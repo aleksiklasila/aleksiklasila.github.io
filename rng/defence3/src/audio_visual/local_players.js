@@ -127,9 +127,9 @@ function _lobbyLocalPress(b, next) {
 }
 
 // ---- the keys ----
-const _keyNames = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Quote: "'", BracketLeft: '[', BracketRight: ']', Backslash: '\\', Backquote: '`', Minus: '-', Equal: '=', IntlBackslash: '<', NumpadAdd: 'Num +', NumpadSubtract: 'Num -', NumpadMultiply: 'Num *', NumpadDivide: 'Num /', NumpadDecimal: 'Num .' };
+const _keyNames = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Quote: "'", BracketLeft: '[', BracketRight: ']', Backslash: '\\', Backquote: '`', Minus: '-', Equal: '=', IntlBackslash: '<', NumpadAdd: 'N+', NumpadSubtract: 'N-', NumpadMultiply: 'N*', NumpadDivide: 'N/', NumpadDecimal: 'N.' };
 const _keyLayout = {}; // (What the keyboard's own layout has there, where the browser tells.)
-function seatKeyLabel(code) { return _keyNames[code] || _keyLayout[code] || String(code).replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num ').replace(/([a-z])([A-Z])/g, '$1 $2'); }
+function seatKeyLabel(code) { return _keyNames[code] || _keyLayout[code] || String(code).replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'N').replace(/([a-z])([A-Z])/g, '$1 $2'); }
 function _seatKeysLoad() {
     let raw = null;
     try { raw = JSON.parse(localStorage.getItem(SEAT_KEYS_STORE)); } catch { }
@@ -434,7 +434,7 @@ function _seatsBar(now) {
         // (A kind that is gone leaves the round; whom one leads stays.)
         if (kinds.join() !== c.kinds.join()) { c.kinds = kinds; const at = kinds.indexOf(kind); c.pick = kind === 'all' ? -1 : kind === '' ? kinds.length : at; if (kind && kind !== 'all' && at < 0) c.sent = null; }
         const now = _seatKind(c), sel = now === 'all' ? S : now ? S.kinds[now] : null;
-        html += `<div class="seat${dead ? ' is-out' : ''}" style="--c:${getTeamDisplayColor(c.t)}"><div class="seat-top"><b>${_escapeHtml(watchTeamName(c.t))}</b><span class="mode-dots">${arenaDots(arenaWins()[c.t] || 0, MODE.need)}</span><span class="seat-sel">${num(sel ? sel.n : 0)}</span><kbd>‹ ${_escapeHtml(seatHint(i, seatTeams.length, 4))}</kbd><kbd>${_escapeHtml(seatHint(i, seatTeams.length, 5))} ›</kbd></div>${health(sel ? sel.hp : 0, sel ? sel.max : 0)}<div class="seat-kinds">`
+        html += `<div class="seat${dead ? ' is-out' : ''}" style="--c:${getTeamDisplayColor(c.t)}"><div class="seat-top"><b>${_escapeHtml(watchTeamName(c.t))}</b><span class="mode-dots">${arenaDots(arenaWins()[c.t] || 0, MODE.need)}</span><span class="seat-sel">${num(sel ? sel.n : 0)}</span><kbd>‹ ${_escapeHtml(seatHint(i, seatTeams.length, 4))}</kbd><kbd>${_escapeHtml(seatHint(i, seatTeams.length, 5))} ›</kbd></div>${health(sel ? sel.hp : 0, sel ? sel.max : 0)}<div class="seat-kinds${kinds.length * 78 > el.clientWidth / _seats.cursors.length - 30 ? ' is-tight' : ''}">`
             + kinds.map(k => `<span class="seat-kind${now === 'all' || now === k ? ' is-on' : ''}" title="${_escapeHtml(getUnitDisplayName(k))}"><img src="${getItemThumbnail(k, 24)}" width="24" height="24" alt=""><span>${num(S.kinds[k].n)}${health(S.kinds[k].hp, S.kinds[k].max)}</span></span>`).join('') + '</div></div>';
     });
     if (_seats.barHtml !== html) { _seats.barHtml = html; el.innerHTML = html; }
