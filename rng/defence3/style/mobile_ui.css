@@ -348,7 +348,7 @@ body.mui-desk #hud > div { zoom: 1; display: flex; align-items: center; gap: 3px
 body.mui-desk #hud > .hud-left { flex: 1 1 auto; min-width: min-content; } body.mui-desk #hud > .hud-right { flex: 1 0 auto; }
 body.mui-desk #hud :is(#camera-speed-control, .hud-sep) { display: none; }
 body.mui-desk #hud .hud-fps { font-size: 11px; min-width: 0; }
-body.mui-desk #hud #brightness-control { flex: 0 100 110px; min-width: 60px; margin: 0 0 0 auto; }
+body.mui-desk #hud #brightness-control { flex: 0 1000000 110px; min-width: 60px; margin: 0 0 0 auto; }
 body.mui-desk #hud #ui-zoom-control { position: relative; left: 0; top: 0; transform: none; margin: 0; width: 84px; flex: none; }
 body.mui-desk #hud .count-control > :is(.count-min, .count-max) { display: none; }
 body.mui-desk #hud .hud-center { flex: 0 0 auto; }
