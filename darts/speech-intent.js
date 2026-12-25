@@ -63,7 +63,7 @@ const SpeechIntent = (() => {
 
     // --- OTHER WORDS THAT MATTER ---
     const KEYS = [
-        ['triple', /^(tripl\S*|trebl\S*|tribbl\S*|tribl\S*|trouble|travel|kolminkertai\S*)$/], ['double', /^(doubl\S*|dubl\S*|tupl\S*|topl\S*|tubl\S*|tukl\S*|dupl\S*|tu[ptkb]{1,2}l\S*|tulla|kaksinkertai\S*)$/],
+        ['triple', /^(tripl\S*|trebl\S*|tribbl\S*|tribl\S*|trouble|travel|kolminkertai\S*)$/], ['double', /^(doubl\S*|dubl\S*|tupl\S*|topl\S*|tubl\S*|[ts]ukl\S*|dupl\S*|tu[ptkb]{1,2}l\S*|tulla|kaksinkertai\S*)$/],
         ['bull', /^(bull\S*|pulli\S*|[bpk]?u{1,2}l{1,2}i(a|t|ta|n)?|naa?pak\S*|napa|napaan|napakymp\S*|inner)$/], ['outer', /^(outer\S*|ulko\S*|ulom\S*|vihre\S*|green|half)$/],
         ['single', /^(singl\S*|sink\S*|yksinkertai\S*)$/], ['top', /^tops?$/],
         ['miss', /^(miss|missed|misses|missing|missasin|missas|missi|[sp]?oh+i+|ohia|ohe|poh?vi|ohjaa?|[hklmnprst]?uo?[lu]*[td]+i(a|n|in)?|ohitse|huti\S*|hudit|hudin|hute\S*|hutia|wide|outside|seinään|seinä\S*|lattia\S*|bounced?|bouncer|kimpo\S*|tipp?u|tippui|putos\S*|dropped|fell)$/],
@@ -107,7 +107,7 @@ const SpeechIntent = (() => {
         return row[b.length];
     }
     // A word that sounds like nothing that is said about darts, so it is no misheard score either.
-    const OURS = [...KNOWN, 'ollut', 'ollu', 'eikä', 'ensimmäinen', 'toinen', 'kolmas', 'viimeinen', 'edellinen', 'keskimmäinen', 'huti', 'oltava', 'pitäisi', 'korjaa', 'tikka', 'yhteensä', 'jäljellä'];
+    const OURS = [...KNOWN, 'ollut', 'ollu', 'eikä', 'ensimmäinen', 'toinen', 'kolmas', 'viimeinen', 'edellinen', 'keskimmäinen', 'huti', 'oltava', 'pitäisi', 'korjaa', 'tikka', 'yhteensä', 'jäljellä', 'kierros', 'kierroksen', 'kierroksella', 'äskeinen', 'äskeiset', 'viimeksi'];
     const isForeign = (w) => w.length >= 5 && !OURS.some(k => distance(w, k, 8) <= w.length / 2);
     function nearest(w) {
         if(w.length < 6) return null;
@@ -161,7 +161,7 @@ const SpeechIntent = (() => {
         [/\bsisä ?bul+i\S*/g, 'bulli'], [/^ *(o+i|ohii?n?|o siin|osiin) ?meni\b/g, ' ohi meni'], [/\b(puolikas |pikku ?|pieni )bul+i\S*|\bbul+in (reuna\S*|ulkokehä\S*|kehä\S*)/g, 'ulkobulli'], [/\bmuuten (?=(ohi|huti|kaikki ohi|pelkkää))/g, 'loput '],
         [/\b(kaksi?|kolme) kertaa (?=(ohi|huti))/g, '$1 '], [/(?<!(kaksi?|kolme|yksi?) )\bkerran\b/g, ' '], [/\byksi? osu\b,?/g, ' '], [/\b(lopuksi|lopuks|lopulta)\b/g, 'sitten'], [/((plus|\+) .*)\bon (?=\S+\W*$)/, '$1yhteensä '],
         [/\b(kolme (?=3)|neljä (?=4)|viisi (?=5)|kuusi (?=6)|seitsemän (?=7)|kahdeksan (?=8)|yhdeksän (?=9))(?=\d\d\b)/g, ''], // "kahdeksan 82"
-        [/(ykkö|kakko|kolmo|nelo|vito|kuto)siin\b/g, '$1sta'], [/(?<=\b(kaksi?|kolme|[23]) )kul?via\b/g, 'hutia'], [/^\W*(oi|ai)[, ]+(oi|ohi)\b/, 'ohi ohi'], [/(?<=[a-zåäö0-9][,.]? )oi(?=[ ,.]+(ja|huti|ohi)\b)/g, 'ohi'], [/\bkutisit\b/g, 'huti sit'],
+        [/(ykkö|kakko|kolmo|nelo|vito|kuto)siin\b/g, '$1sta'], [/(?<=\b(kaksi?|kolme|[23]) )kul?via\b/g, 'hutia'], [/^\W*(oi|ai)[, ]+(oi|ohi)\b/, 'ohi ohi'], [/(?<=[a-zåäö0-9][,.]? )oi(?=[ ,.]+(ja|huti|ohi)\b)/g, 'ohi'], [/\bkutisit\b/g, 'huti sit'], [/\bkutin\b/g, 'huti'], [/\b(k?akk?aa?si|seiskakasia?)\b/g, w => w[0] === 's' ? 'seiska kasi' : 'kasi'], [/(^|[ .,])(hu|k|ko|o)?(osuma|asuma|otuma|osumaa|asumaa)(?=[ .,?!]|$)/g, (m, a, b, c) => b || c[1] === 't' ? `${a}osuma${c.length > 5 ? 'a' : ''}` : m], [/\bhuuteja\b/g, 'huteja'],
         [/\b(amiss|amidst)\b/g, 'a miss'], [/\b(nissan|nissen)\b|(?<=[a-z0-9], )dennis(?= and)/g, 'miss'], [/ulkopuolit\b/g, 'ulkobulli'],
         [/\btois(s|tsi|sit)(?= )/g, 'toista sit'], [/\b(yks|kaks|viis|kuus)(?=(ysi|kasi|seiska|huti|ohi)\b)/g, '$1 '], [/\b[sk]ysi\b/g, 'ysi'], [/^\W*(huuli|puuli)(?=[,.]? (tr|tu|ja|sit|ohi|huti|\d|yks|kak|kol|nel|vii|kuu|sei|kah|yhd))/, 'bulli'],
         [/\b(kaksi?|2) (s?ekaa|eikaa|ekkaa|vigaa|viimestä)\b/g, '$1 ekaa'], [/\b(satt?a(i?nen|en)|sät[aä]i?nen)\b/g, 'sata'], [/\bs[ae]a?pa(?= ?(yksi|yks|kaksi|kaks|kolme|neljä|viisi|viis|kuusi|kuus|seitsemän|kahdeksan|yhdeksän))/g, 'sata'],
@@ -1025,6 +1025,15 @@ const SpeechIntent = (() => {
         return list[0].k === 'first' && told < 3 && !list.some(t => t.k === 'third' || t.k === 'last');
     }
 
-    return { BUST, answer, wish, wished, ours, scored: (text) => tokens(text).list.some(t => ['num', 'miss', 'bull', 'outer'].includes(t.k)), likely, chatter, aside: (text) => tokens(text).foreign > 1, understand, agree, other, read, whole, open };
+    // "Edellinen kierros oli 60": the round before this one is meant. Gives what is said about it, or null when this round is meant.
+    // Once there are darts in this round, "edellinen oli 5" is about the last dart, and only a "kierros" is the one before.
+    const ROUND_BEFORE = /(^|[\s,.])(e{1,2}d?elli\S*|vii?[mn]e(?!i)|m?[oäa]skei\S*|[äa]skö\S*)\s*([kt]ie[rd]ro\S*|kierr?o[sk]\S*|kerro(s|ks)\S*|vuoro\S*|kiek\S*)[,:]?(?=\s|$)/i;
+    const JUST_NOW = /(^|[\s,.])((e{1,2}d?elli[ns]e[nt]|edellisessä|edellisellä|m?[oäa]ske?i[ns]e?[nt]?|[äa]skeen|[äa]skeisessä|[äa]skö[ns]e[nt])(\s+(heitto|heitot|heitossa|heitolla|tulos|summa|pisteet))?|[äa]sken|viimeksi)[,:]?(?=\s|$)/i;
+    function previous(text, begun) {
+        const re = ROUND_BEFORE.test(text) ? ROUND_BEFORE : !begun && JUST_NOW.test(text) ? JUST_NOW : null;
+        return re && text.replace(re, '$1').replace(/^[\s,.]+/, '').replace(/\s+/g, ' ').trim();
+    }
+
+    return { BUST, previous, answer, wish, wished, ours, scored: (text) => tokens(text).list.some(t => ['num', 'miss', 'bull', 'outer'].includes(t.k)), likely, chatter, aside: (text) => tokens(text).foreign > 1, understand, agree, other, read, whole, open };
 })();
 if(typeof module !== 'undefined') module.exports = SpeechIntent;

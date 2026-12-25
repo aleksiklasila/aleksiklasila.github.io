@@ -236,6 +236,8 @@ const Stand = (() => {
     }
 
     const apart = (a, b) => Math.hypot(a.p[0] - b.p[0], a.p[1] - b.p[1]);
+    // The round before was put right in between: the darts of this one are still the same.
+    const renew = (old) => { placed.forEach(p => { if(p && p.step === old) p.step = step(); }); };
     const mark = (idx) => { const d = dartState[idx]; return { idx, val: d.val, mult: d.mult, x: d.x, y: d.y, step: step() }; };
 
     // The phone was put away and is pointed at the board again. In a new turn the darts are new ones.
@@ -340,7 +342,7 @@ const Stand = (() => {
         if(ear) Voice.prepare(); else Voice.handsOff();
     }
 
-    return { start, stop, toggleEar, said, settle, // The picture is of use while the camera is being aimed and the round is not full yet.
+    return { renew, start, stop, toggleEar, said, settle, // The picture is of use while the camera is being aimed and the round is not full yet.
         get eye() { return on && hunting && !(gameActive && isTurnOver()) ? { video: on.video, cal: on.cal, tips: seen } : null; },
         get state() { return { on: !!on, ear, tips, hunting, locked, stirred: performance.now() - stirred < 5000, ask: on ? ask : null }; } };
 })();

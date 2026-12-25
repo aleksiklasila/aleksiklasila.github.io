@@ -18,7 +18,7 @@ const Voice = (() => {
     const T = {
         none: 'Mitä?', silent: '', blocked: 'Salli mikrofoni', net: 'Ei yhteyttä', other: 'Ei onnistunut', lang: 'Ei toimi tällä laitteella',
         get: `Parempi kuulo ${MB} Mt`, loading: 'Ladataan', ready: 'Kuulo valmis', failed: 'Lataus keskeytyi',
-        undone: 'Kumottu', empty: 'Heitä ensin', typed: 'Sano koko kierros'
+        undone: 'Kumottu', empty: 'Heitä ensin', typed: 'Sano koko kierros', fixed: 'Korjattu'
     };
     const say = (key) => T[key];
     const now = () => `${currentGameId}:${gameRev}`;
@@ -199,6 +199,7 @@ const Voice = (() => {
     const unclear = (texts) => { const best = SpeechIntent.understand(texts, situation())[0]; return !best || !isSure(best); };
 
     function lostWord(texts, auto) {
+        if(texts.length && SpeechIntent.previous(texts[0].text, dartState.some(isThrown)) !== null) return false;
         if(SpeechIntent.wished(texts)) return false;
         if(Stand.state.ask && texts.length && SpeechIntent.answer(texts[0].text) !== null) return false;
         const ctx = { ...situation(), auto }, best = SpeechIntent.understand(texts, ctx)[0];
@@ -249,17 +250,22 @@ const Voice = (() => {
             } finally { busy = false; }
         };
         // A whole round has been said: no need to wait for more.
-        const enough = () => !!last && last.length > 0 && asked.to >= meter.to && SpeechIntent.whole(last[0].text, situation());
+        const enough = () => {
+            if(!last || !last.length || asked.to < meter.to) return false;
+            const was = roundBefore(last);
+            return was ? was.sure && SpeechIntent.whole(was.about[0].text, was.ctx) : SpeechIntent.whole(last[0].text, situation());
+        };
         const clear = (going) => {
             if(!last || !last.length || (!going && asked.to < meter.to)) return false;
-            const text = last[0].text, ctx = { ...situation(), auto: true };
+            const text = last[0].text, ctx = { ...situation(), auto: true }, was = roundBefore(last, true);
+            if(was) return was.sure && !SpeechIntent.open(was.about[0].text, was.ctx) && (SpeechIntent.whole(was.about[0].text, was.ctx) || was.action.do === 'set');
             if(!SpeechIntent.open(text, ctx) && NAMED.test(text) && beside(SpeechIntent.understand(last, ctx)[0], last, ctx)) return true;
             if(SpeechIntent.open(text, ctx) || SpeechIntent.chatter(text, ctx) || /(sata|hundred)[.,!?]*$/i.test(text)) return false; // "sata…" may go on
             if(SpeechIntent.wished(last) || (Stand.state.ask && SpeechIntent.answer(text) !== null)) return true;
             const best = SpeechIntent.understand(last, ctx)[0];
             return !!best && isSure(best) && best.p >= 0.75 && (best.action.do === 'undo' || SpeechIntent.whole(text, ctx) || (best.action.do === 'set' && NAMED.test(text)));
         };
-        const unfinished = () => !!last && last.length > 0 && SpeechIntent.open(last[0].text, situation());
+        const unfinished = () => !!last && last.length > 0 && (SpeechIntent.open(last[0].text, situation()) || SpeechIntent.previous(last[0].text, dartState.some(isThrown)) === '');
         async function finish() {
             if(over || session !== me) return;
             over = true;
@@ -409,8 +415,9 @@ const Voice = (() => {
     }
 
     // With the phone on a stand, pulling the darts out ends the turn. Until the next dart lands, what is said is still about that round.
-    function lastRound() {
-        if(!Stand.state.on || !canThrow() || Online.isGuest() || dartState.some(isThrown) || !canUndo()) return null;
+    const lastRound = () => Stand.state.on && !dartState.some(isThrown) && canUndo() ? endedRound() : null;
+    function endedRound() {
+        if(!canThrow() || Online.isGuest() || Online.isPending()) return null;
         const e = undoStack[undoStack.length - 1];
         return e && !e.outs && !e.player && e.darts && players[e.idx] && Online.controls(e.idx) ? e : null;
     }
@@ -463,6 +470,8 @@ const Voice = (() => {
             const yes = SpeechIntent.answer(texts[0].text);
             if(yes !== null) { Stand.settle(yes); close(); return; }
         }
+        const was = roundBefore(texts, auto);
+        if(was) return putRight(was, auto);
         let ctx = { ...situation(), auto };
         const typed = ctx.typed;
         let all = SpeechIntent.understand(texts, ctx);
@@ -509,6 +518,28 @@ const Voice = (() => {
         }
         render();
         return sure;
+    }
+
+    // "Edellinen kierros oli 60" is always about the round before, camera or not, even when this one has begun.
+    // Gives what is said about it, null when this round is meant.
+    function roundBefore(texts, auto = false) {
+        const begun = dartState.some(isThrown);
+        if(!texts.length || !SpeechIntent.previous(texts[0].text, begun)) return null;
+        const about = texts.map(t => ({ text: SpeechIntent.previous(t.text, begun), p: t.p })).filter(t => t.text), entry = endedRound();
+        if(!entry) return { about, sure: false };
+        const ctx = { ...situation(entry), auto }, best = SpeechIntent.understand(about, ctx)[0], action = best && best.action;
+        const fits = !!action && (!!action.darts || (action.do === 'total' && !IMPOSSIBLE_TOTALS.includes(action.total)));
+        return { about, entry, ctx, action, sure: fits && isSure(best) && !(auto && SpeechIntent.chatter(about[0].text, ctx)) };
+    }
+
+    function putRight(was, auto) {
+        if(!was.sure) { if(auto) render(); else setStatus(say('none')); return; }
+        before = subject(was.entry);
+        if(isSame(was.action)) { close(); return; }
+        back = was.entry;
+        again(was.action);
+        toast(say('fixed'));
+        return true;
     }
 
     // Of what the open microphone hears, only what clearly is about the game counts.
@@ -612,13 +643,19 @@ const Voice = (() => {
 
     // Takes the round that has just ended back, puts it right and ends it again, all in one go.
     function again(a) {
-        if(back !== lastRound()) { close(); return; }
+        if(back !== endedRound()) { close(); return; }
+        const who = currentPlayerIndex, kept = dartState, old = now();
         busyBack = true;
         try {
             undoTurn();
             dartState = result(a, dartState);
             afterDartsChanged();
             manualNext();
+            if(kept.some(isThrown) && gameActive && currentPlayerIndex === who) { // this round had begun
+                dartState = kept;
+                Stand.renew(old);
+                afterDartsChanged();
+            }
         } finally { busyBack = false; }
         close();
     }
