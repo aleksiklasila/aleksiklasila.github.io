@@ -44,18 +44,16 @@
       display: flex; flex-direction: column; gap: 6px;
       padding: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
     }
-    #full .row > :not(.icon) { padding: 4px; font-size: 13px; white-space: nowrap; }
-    #fullFlip[aria-pressed="true"] { border-color: #8bb8ff; color: #8bb8ff; }
-    .side { flex: 1; min-height: 0; overflow: hidden; display: flex; align-items: center; }
-    .side.flipped { transform: rotate(180deg); }
+    #full .row { justify-content: flex-end; }
+    #full button { flex: 0 0 auto; width: auto; min-width: 44px; min-height: 40px; background: none; color: #9aa3b2; }
+    .side { flex: 1; min-height: 0; overflow: hidden; display: flex; align-items: center; cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
     /* Sizes are set by fit(): the largest that fits. */
     .fit {
       flex: 1; min-width: 0; display: grid; align-items: center; justify-items: center; text-align: center;
       grid-template-columns: minmax(min-content, 1fr); font-weight: 700; line-height: 1.1;
     }
     .fit.wide { grid-template-columns: minmax(min-content, 1fr) auto; column-gap: .4em; }
-    .fit.wide .names { grid-row: span 2; }
-    .fit .big { color: #8bb8ff; line-height: 1; }
+    .fit .big { color: #8bb8ff; line-height: .95; }
     .fit .clock { font-variant-numeric: tabular-nums; white-space: nowrap; }
     .fit .clock.low { color: #ff7b72; }
     dialog { width: min(480px, calc(100vw - 24px)); padding: 16px; background: #171a21; color: inherit; border: 1px solid #3a404d; }
@@ -106,16 +104,13 @@
     </div>
   </main>
 
-  <!-- Phone in the middle of the table: the same view for both sides -->
+  <!-- First only the category, after a tap only the letter and the time. -->
   <div id="full" hidden>
-    <div class="side flipped" aria-hidden="true"><div class="fit"></div></div>
     <div class="row">
-      <button id="fullNext"></button>
       <button id="fullPause"></button>
-      <button id="fullFlip" class="icon" aria-label="Näytä molempiin suuntiin" title="Näytä molempiin suuntiin">⇅</button>
       <button id="fullClose" class="icon" aria-label="Sulje koko näyttö" title="Sulje koko näyttö">✕</button>
     </div>
-    <div class="side"><div class="fit"></div></div>
+    <div id="fullNext" class="side" role="button" tabindex="0"><div class="fit"></div></div>
   </div>
 
   <dialog id="editor">
@@ -458,8 +453,7 @@
     });
 
     /* ---------- Full screen ---------- */
-    const FLIP_KEY = 'category_generator_two_sided';
-    let twoSided = load(FLIP_KEY, true), fitted = '', wakeLock = null;
+    let fitted = '', wakeLock = null;
 
     // Largest size (px) for which ok(size) holds.
     function largest(min, max, ok) {
@@ -474,7 +468,7 @@
       const fits = () => box.scrollWidth <= side.clientWidth && box.offsetHeight <= side.clientHeight;
       const tryLayout = wide => {
         box.classList.toggle('wide', wide);
-        if (letter) letter.style.fontSize = '1.6em';
+        if (letter) letter.style.fontSize = '3em';
         const size = largest(8, 600, px => { box.style.fontSize = px + 'px'; return fits(); });
         box.style.fontSize = size + 'px';
         if (!letter) return [size, 0];
@@ -483,44 +477,39 @@
         letter.style.fontSize = big + 'px';
         return [size, big];
       };
-      const score = ([size, big]) => size * 2 + big;
+      const score = ([size, big]) => size + big;
       const tall = score(tryLayout(false));
       if (letter && score(tryLayout(true)) < tall) tryLayout(false);
     }
     function syncFull() {
       if ($('full').hidden) return;
-      for (const [copy, id] of [['fullNext', 'next'], ['fullPause', 'pause']]) {
-        $(copy).textContent = $(id).textContent;
-        $(copy).disabled = $(id).disabled;
-      }
+      $('fullPause').textContent = $('pause').textContent;
+      $('fullPause').disabled = $('pause').disabled;
       const rows = $('categories').children.length ? [...$('categories').children] : [$('categories')];
       const names = rows.map(r => r.textContent);
-      const letter = $('letter').textContent, time = $('time').textContent;
+      const letter = $('letter').textContent;
+      const time = $('time').textContent.replace('Aika loppui!', '0:00');  // keeps the letter as big
       const started = letter !== '?';
-      const sides = [...document.querySelectorAll('.side')];
-      sides[0].hidden = !twoSided;
-      $('fullFlip').setAttribute('aria-pressed', twoSided);
 
       // Only a new round, another clock width or a new screen size needs refitting.
-      const key = JSON.stringify([names, letter, time.length, twoSided, innerWidth, innerHeight]);
-      for (const side of sides) {
-        if (key !== fitted) {
-          const part = (cls, text) => {
-            const el = document.createElement('div');
-            el.className = cls;
-            el.textContent = text;
-            return el;
-          };
-          const list = part('names', '');
-          list.append(...names.map(n => part('', n)));
-          side.firstElementChild.replaceChildren(list, ...(started ? [part('big', letter), part('clock', time)] : []));
-          if (!side.hidden) fit(side);
-        }
-        const clock = side.querySelector('.clock');
-        if (clock) {
-          clock.textContent = time;
-          clock.classList.toggle('low', $('time').classList.contains('low'));
-        }
+      const key = JSON.stringify([names, letter, time.length, innerWidth, innerHeight]);
+      const side = $('fullNext');
+      if (key !== fitted) {
+        const part = (cls, text) => {
+          const el = document.createElement('div');
+          el.className = cls;
+          el.textContent = text;
+          return el;
+        };
+        const list = part('names', '');
+        list.append(...names.map(n => part('', n)));
+        side.firstElementChild.replaceChildren(...(started ? [part('big', letter), part('clock', time)] : [list]));
+        fit(side);
+      }
+      const clock = side.querySelector('.clock');
+      if (clock) {
+        clock.textContent = time;
+        clock.classList.toggle('low', $('time').classList.contains('low'));
       }
       fitted = key;
     }
@@ -542,6 +531,8 @@
     }
     $('fullOpen').addEventListener('click', () => {
       $('full').hidden = false;
+      fitted = '';
+      if ($('letter').textContent === '?' && !letterNext) $('next').click();
       syncFull();
       keepAwake();
       // Where this is missing (iPhone), the view still fills the browser window.
@@ -554,13 +545,20 @@
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && !$('full').hidden) keepAwake();
     });
-    $('fullNext').addEventListener('click', () => $('next').click());
-    $('fullPause').addEventListener('click', () => $('pause').click());
-    $('fullFlip').addEventListener('click', () => {
-      twoSided = !twoSided;
-      store(FLIP_KEY, twoSided);
-      syncFull();
+    // A tap anywhere moves on; a quick second tap must not skip the letter.
+    let tapped = 0;
+    function advance() {
+      if (Date.now() - tapped < 500) return;
+      tapped = Date.now();
+      $('next').click();
+    }
+    $('fullNext').addEventListener('click', advance);
+    $('fullNext').addEventListener('keydown', e => {
+      if (e.repeat || (e.key !== 'Enter' && e.key !== ' ')) return;
+      e.preventDefault();
+      advance();
     });
+    $('fullPause').addEventListener('click', () => $('pause').click());
   </script>
 </body>
 
