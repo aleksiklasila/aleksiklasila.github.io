@@ -82,6 +82,8 @@ const Caller = (() => {
         return [name, need].filter(Boolean).join(', ');
     }
 
+    let held = null; // a correction that is not said yet: {before, timer}. Whoever put one dart right may go on to the next.
+
     // Called after every change; what belongs together (a turn taken back, put right and closed again) is one change.
     function look() {
         clearTimeout(timer);
@@ -90,7 +92,9 @@ const Caller = (() => {
 
     function call() {
         if(!players.length) { seen = null; return; }
-        const old = seen, now = seen = snapshot(), w = W, key = () => `${now.id}:${now.turns}`;
+        const old = seen, now = seen = snapshot(), w = W, first = held;
+        if(held) { clearTimeout(held.timer); held = null; }
+        const key = () => `${now.id}:${now.turns}`;
         if(!old || old.id !== now.id || old.names !== now.names) {
             over = '';
             if(old && gameActive && now.turns.every(n => !n) && players.length > 1 && !dartState.some(isThrown)) speak(w.starts(players[currentPlayerIndex].name));
@@ -106,13 +110,17 @@ const Caller = (() => {
         else {
             const i = now.logs.findIndex((l, k) => l !== old.logs[k]);
             if(i !== -1) speak([w.fixed, result(players[i], w), gameActive ? upNext(w) : '']);
-            else if(now.darts !== old.darts && gameActive) darts(JSON.parse(old.darts), w, now);
+            else if(now.darts !== old.darts && gameActive) darts(JSON.parse(old.darts), w, now, first);
+            else if(first && now.darts === old.darts) hold(first.before, now, w);
         }
     }
 
     const key0 = (s) => `${s.id}:${s.turns}`;
 
-    function darts(before, w, now) {
+    function hold(before, now, w) { held = { before, timer: setTimeout(() => { held = null; darts(before, w, now, null, true); }, 450) }; }
+
+    function darts(before, w, now, first = null, ripe = false) {
+        if(first) before = first.before;
         const fresh = [], fixed = [];
         if(!hasTotal()) dartState.forEach((d, i) => {
             const b = before[i];
@@ -124,6 +132,7 @@ const Caller = (() => {
         if(dartState.filter(isThrown).length < before.filter(isThrown).length) { speak(w.undone); return; }
         const list = fixed.length ? [w.fixed, ...fixed, ...fresh] : hasTotal() ? [w.fixed] : fresh;
         if(!list.length) return;
+        if(fixed.length && !ripe && Voice.soon) { hold(before, now, w); return; }
         const done = isTurnOver(), sum = done ? soFar(w) : finish(w, false);
         over = done ? `${key0(now)}:${sum.replace(` ${w.game}`, '')}` : '';
         speak([list.join(', '), sum === '180' ? '180!' : sum, Stand.state.ask && Stand.state.ear ? w.or(field(Stand.state.ask.other, w)) : '']);

@@ -137,6 +137,7 @@ const Voice = (() => {
         return m;
     }
 
+    let soon = -Infinity; // when something went in after a very short silence: more may be coming
     let earlier = null; // the last round that was understood, up to four seconds of it
 
     // --- THE MICROPHONE THAT STAYS OPEN ---
@@ -268,7 +269,7 @@ const Voice = (() => {
             if(SpeechIntent.open(text, ctx) || SpeechIntent.chatter(text, ctx) || /(sata|hundred)[.,!?]*$/i.test(text)) return false; // "sata…" may go on
             if(SpeechIntent.wished(last) || (Stand.state.ask && SpeechIntent.answer(text) !== null)) return true;
             const best = SpeechIntent.understand(last, ctx)[0];
-            return !!best && isSure(best) && best.p >= 0.75 && (best.action.do === 'undo' || SpeechIntent.whole(text, ctx) || (best.action.do === 'set' && NAMED.test(text)));
+            return !!best && isSure(best) && best.p >= 0.75 && (best.action.do === 'undo' || SpeechIntent.whole(text, ctx) || (best.action.do === 'set' && (NAMED.test(text) || (!!ctx.fix && Object.keys(best.action.darts).every(n => n <= ctx.thrown)))));
         };
         const unfinished = () => !!last && last.length > 0 && (SpeechIntent.open(last[0].text, situation()) || SpeechIntent.previous(last[0].text, dartState.some(isThrown)) === '');
         async function finish() {
@@ -289,6 +290,7 @@ const Voice = (() => {
                     if(better.length) last = better;
                 }
                 session = null;
+                if(auto && meter.quiet < 0.7) soon = performance.now();
                 const old = dartState, rev = now(), done = heard(last || [], auto);
                 if(done && last && last.far && rev === now() && canThrow()) offerInstead([dartState, old]);
                 if(done) earlier = cut().slice(0, Math.max(0, meter.to - meter.from) + RATE * 0.6).slice(-RATE * 4);
@@ -757,5 +759,5 @@ const Voice = (() => {
     if(!canRun && !Recognition) window.addEventListener('load', () => { byId('btn-mic').style.display = 'none'; }); // no way to listen here
     if(canRun && Net.state === 'saved') window.addEventListener('load', () => setTimeout(Net.start, 1500));
 
-    return { toggle, close, turnChanged, download, offer, handsOff, canHear, prepare, giveWay, get listening() { return !session ? '' : session.auto ? 'open' : 'asked'; } };
+    return { toggle, close, turnChanged, download, offer, handsOff, canHear, prepare, giveWay, get soon() { return performance.now() - soon < 300; }, get listening() { return !session ? '' : session.auto ? 'open' : 'asked'; } };
 })();

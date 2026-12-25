@@ -1152,6 +1152,7 @@ const SpeechIntent = (() => {
         const { list } = tokens(text, ctx), end = list[list.length - 1], told = list.filter(t => ['num', 'miss', 'bull', 'mark'].includes(t.k)).length;
         if(!end || told >= 3 || (ctx.target && end.k !== 'plus' && end.k !== 'then')) return false;
         if(['plus', 'then', 'triple', 'double', 'single', 'first', 'second', 'third', 'last'].includes(end.k)) return end.k !== 'last' || told === 0;
+        if(ctx.fix && ctx.thrown && told) return false; // that dart is in already: it is put right, not the start of a list
         return list[0].k === 'first' && told < 3 && !list.some(t => t.k === 'third' || t.k === 'last');
     }
 
