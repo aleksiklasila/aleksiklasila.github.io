@@ -59,7 +59,7 @@
     </section>
 
     <div class="row">
-      <button id="next">Arvo</button>
+      <button id="next">Arvo kategoria</button>
       <button id="pause" disabled>Tauko</button>
     </div>
 
@@ -223,6 +223,7 @@
       if (!store(LISTS_KEY, next)) return alert('Tallennus ei onnistunut.');
       lists = next;
       showGroups(selected);
+      setStep(false);
       saveSettings();
       $('editor').close();
     }
@@ -369,9 +370,23 @@
       $('pause').textContent = 'Jatka';
     });
 
+    // Each round takes two clicks: first the categories, then the letter, which starts the time.
+    let letterNext = false;
+    function setStep(letter) {
+      letterNext = letter;
+      $('next').textContent = letter ? 'Arvo kirjain' : 'Arvo kategoria';
+    }
+    ['group', 'count'].forEach(id => $(id).addEventListener('change', () => setStep(false)));
+
     $('next').addEventListener('click', async () => {
       // Browsers only allow sound that was set up by a tap.
       try { audio ??= new AudioContext(); audio.resume(); } catch { /* no sound */ }
+      if (letterNext) {
+        $('letter').textContent = $('letterMode').value || pick(COMMON);
+        left = seconds() * 1000;
+        setStep(false);
+        return run();
+      }
       stop();
       $('next').disabled = $('pause').disabled = true;
       $('note').hidden = true;
@@ -384,9 +399,7 @@
         const rows = await drawCategories();
         $('categories').replaceChildren(...rows);
         $('categories').classList.toggle('many', rows.length > 3);
-        $('letter').textContent = $('letterMode').value || pick(COMMON);
-        left = seconds() * 1000;
-        run();
+        setStep(true);
       } catch {
         $('categories').textContent = 'Wikipediaan ei saatu yhteyttä. Yritä uudelleen.';
       } finally {
