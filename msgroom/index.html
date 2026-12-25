@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src https://0.peerjs.com wss://0.peerjs.com; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
   <meta name="color-scheme" content="light dark">
   <title>Message room</title>
@@ -11,29 +13,43 @@
 <body>
   <header>
     <div id="top">
-      <strong id="people">You</strong>
-      <span id="status" role="status"></span>
+      <strong id="people"></strong>
+      <span id="status" role="status">Connecting…</span>
     </div>
-    <button id="invite" aria-expanded="false" aria-controls="panel">Invite</button>
+    <button id="invite" aria-expanded="true" aria-controls="panel">Close</button>
   </header>
 
-  <section id="panel" aria-label="Invite" hidden>
+  <section id="panel" aria-label="Invite">
     <svg id="qr" role="img" aria-label="QR code of the invite link"><path/></svg>
-    <p>Scan to join, or send the link.</p>
+    <p>Scan to join, or send the link. Anyone with it can read the room.</p>
     <div class="row">
       <button id="share" class="main" hidden>Share</button>
       <button id="copy">Copy link</button>
       <button id="fresh">New room</button>
     </div>
-    <label>Your name <input id="name" maxlength="24" autocomplete="nickname"></label>
+    <label>Your name <input id="name" maxlength="24" autocomplete="nickname" enterkeyhint="done"></label>
+    <p class="fine">Messages are end-to-end encrypted and never saved. They are gone when everyone has left.</p>
   </section>
 
-  <ol id="log" aria-live="polite" aria-label="Messages"></ol>
+  <p id="notice" role="alert" hidden></p>
 
+  <main>
+    <ol id="log" aria-live="polite" aria-label="Messages"></ol>
+    <button id="newer" class="main" hidden></button>
+  </main>
+
+  <div id="reply" hidden><span></span><button id="unreply" aria-label="Cancel reply">✕</button></div>
   <form id="form">
-    <textarea id="text" rows="1" maxlength="2000" placeholder="Message" aria-label="Message" enterkeyhint="send"></textarea>
+    <button type="button" id="attach" aria-label="Send a picture"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9h.01"/></svg></button>
+    <input type="file" id="file" accept="image/*" hidden>
+    <textarea id="text" rows="1" maxlength="4000" placeholder="Message" aria-label="Message"></textarea>
     <button class="main">Send</button>
   </form>
+
+  <dialog id="viewer" aria-label="Picture">
+    <img alt="Picture">
+    <div class="row"><a id="save" download="picture.jpg">Save</a><button id="shut">Close</button></div>
+  </dialog>
 
   <script src="peerjs.min.js"></script>
   <script type="module" src="main.js"></script>
