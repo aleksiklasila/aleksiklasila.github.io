@@ -1,0 +1,139 @@
+// The rules, without network or page. The host runs them; all see the result.
+export const FACES = [
+  ['🐙', '#e2557b'], ['🦈', '#4a7fc4'], ['🐢', '#4f9d5d'], ['🦀', '#e9772f'],
+  ['🐳', '#25a9b5'], ['🐡', '#d9a51f'], ['🦑', '#8c66c2'], ['🐧', '#5c6270']
+]
+export const MAX_PLAYERS = FACES.length
+// What each setting can be; the first list entry follows the last.
+export const OPTIONS = {
+  n: [3, 4, 5, 6], m: [3, 4, 5], t: [5, 10, 15, 20, 30], rounds: [10, 20, 30, 0],
+  hit: [1, 2, 3, 0], kill: [3, 4, 5, 0, 1, 2], coward: [1, 2, 3, 0]
+}
+export const DEFAULTS = { n: 3, m: 4, t: 10, rounds: 20, hit: 1, kill: 3, coward: 1 }
+const FLEETS = { 3: [2, 2], 4: [3, 2], 5: [3, 2, 2] }
+
+const pick = (list, rng) => list[Math.floor(rng() * list.length)]
+export const near = (a, b, n) => a !== b &&
+  Math.abs(a % n - b % n) < 2 && Math.abs(Math.floor(a / n) - Math.floor(b / n)) < 2
+export const player = (S, id) => S.players.find(p => p.id === id)
+export const alive = S => S.players.filter(p => p.alive)
+export const shipCells = (s, m) => Array.from({ length: s.len }, (_, i) => s.at + i * (s.down ? m : 1))
+export const isShip = (p, cell, m) => p.ships.some(s => shipCells(s, m).includes(cell))
+
+export const lobby = host => ({ game: 0, phase: 'lobby', round: 0, host, cfg: { ...DEFAULTS }, players: [], shots: [], news: null })
+
+export function join(S, id, face) {
+  let p = player(S, id)
+  if (p) { p.on = true; return p }
+  if (S.players.length >= MAX_PLAYERS) return
+  const free = FACES.map((_, i) => i).filter(i => !S.players.some(p => p.face === i))
+  p = { id, face: free.includes(face) ? face : free[0], on: true, alive: false, zone: -1, ships: [], hits: [], misses: [], score: 0, ready: false }
+  S.players.push(p)
+  fit(S)
+  return p
+}
+export function nextFace(S, id) {
+  const p = player(S, id)
+  if (!p || S.phase !== 'lobby') return
+  for (let i = 1; i < FACES.length; i++) {
+    const f = (p.face + i) % FACES.length
+    if (!S.players.some(o => o.face === f)) { p.face = f; return }
+  }
+}
+// Room to move: a full 3x3 holds five.
+function fit(S) { if (S.players.length > 5 && S.cfg.n < 4) S.cfg.n = 4 }
+export function nextOption(S, key) {
+  const list = Object.hasOwn(OPTIONS, key) && OPTIONS[key]
+  if (!list || S.phase !== 'lobby') return
+  S.cfg[key] = list[(list.indexOf(S.cfg[key]) + 1) % list.length]
+  fit(S)
+}
+
+function fleet(m, rng) {
+  for (;;) {
+    const used = new Set(), ships = []
+    for (const len of FLEETS[m]) {
+      const down = rng() < .5, a = Math.floor(rng() * (m - len + 1)), b = Math.floor(rng() * m)
+      const s = { at: down ? a * m + b : b * m + a, len, down }, cells = shipCells(s, m)
+      if (cells.some(c => used.has(c))) break
+      cells.forEach(c => used.add(c)); ships.push(s)
+    }
+    if (ships.length === FLEETS[m].length) return ships
+  }
+}
+
+export function start(S, rng = Math.random) {
+  S.players = S.players.filter(p => p.on)
+  if (S.players.length < 2) return false
+  fit(S)
+  const zones = Array.from({ length: S.cfg.n ** 2 }, (_, i) => i)
+  for (const p of S.players) {
+    const zone = pick(zones, rng)
+    zones.splice(zones.indexOf(zone), 1)
+    Object.assign(p, { alive: true, zone, ships: fleet(S.cfg.m, rng), hits: [], misses: [], score: 0, ready: false, bumped: false })
+  }
+  S.game++; S.round = 1; S.phase = 'move'; S.shots = []; S.news = null
+  return true
+}
+
+const whole = (v, end) => Number.isInteger(v) && v >= 0 && v < end
+export function valid(S, id, m) {
+  const p = player(S, id)
+  if (!p?.alive || !m || m.round !== S.round || m.game !== S.game || m.phase !== S.phase || !whole(m.zone, S.cfg.n ** 2)) return false
+  if (S.phase === 'move') return !alive(S).some(o => o !== p && o.zone === m.zone && near(o.zone, p.zone, S.cfg.n))
+  return S.phase === 'aim' && m.zone !== p.zone && whole(m.cell, S.cfg.m ** 2)
+}
+
+// Two for one place, or a place that was taken in the fog: both, or the
+// newcomer, land on a random free one.
+export function move(S, picks, rng = Math.random) {
+  const list = alive(S), want = new Map(list.map(p => [p, picks[p.id]?.zone ?? p.zone])), lost = []
+  const taken = new Set()
+  for (const p of list) {
+    const z = want.get(p)
+    p.bumped = z !== p.zone && list.some(o => o !== p && (o.zone === z || want.get(o) === z))
+    if (p.bumped) lost.push(p); else taken.add(z)
+  }
+  const free = Array.from({ length: S.cfg.n ** 2 }, (_, i) => i).filter(i => !taken.has(i))
+  for (const p of list) if (!p.bumped) p.zone = want.get(p)
+  for (const p of lost) { p.zone = pick(free, rng); free.splice(free.indexOf(p.zone), 1) }
+}
+
+// All shots land at the same moment, so the dying still hit.
+export function fire(S, picks) {
+  const list = alive(S), before = new Map(list.map(p => [p, [...p.hits]]))
+  S.shots = []
+  for (const p of list) {
+    const a = picks[p.id]
+    if (!a) continue
+    const o = list.find(o => o !== p && o.zone === a.zone)
+    const hit = !!o && isShip(o, a.cell, S.cfg.m) && !before.get(o).includes(a.cell)
+    S.shots.push({ by: p.id, zone: a.zone, cell: a.cell, hit, on: hit ? o.id : null })
+    if (hit) { p.score += S.cfg.hit; if (!o.hits.includes(a.cell)) o.hits.push(a.cell) }
+    else if (o && !o.hits.includes(a.cell) && !o.misses.includes(a.cell)) o.misses.push(a.cell)
+  }
+}
+
+export const over = S => alive(S).length < 2 || S.cfg.rounds > 0 && S.round > S.cfg.rounds
+// Start of a round: who died in the last one, and who hides from everyone.
+export function news(S) {
+  const list = alive(S), hides = list.filter(p => !list.some(o => near(o.zone, p.zone, S.cfg.n)))
+  const dead = list.filter(p => p.ships.every(s => shipCells(s, S.cfg.m).every(c => p.hits.includes(c)))).map(p => {
+    const by = [...new Set(S.shots.filter(s => s.on === p.id).map(s => s.by))]
+    return { id: p.id, by }
+  })
+  for (const d of dead) {
+    player(S, d.id).alive = false
+    for (const id of d.by) player(S, id).score += S.cfg.kill
+  }
+  S.round++
+  const cowards = S.cfg.coward && !over(S) ? hides.filter(p => p.alive).map(p => p.id) : []
+  for (const id of cowards) player(S, id).score -= S.cfg.coward
+  S.news = { dead, cowards }
+  return dead.length > 0 || cowards.length > 0
+}
+
+// How the shots play out on every screen, in ms.
+export const FLIGHT = 750
+export const shotAt = (S, i) => 250 + i * Math.min(500, 2400 / S.shots.length)
+export const fireTime = S => S.shots.length ? shotAt(S, S.shots.length - 1) + FLIGHT + 1700 : 500

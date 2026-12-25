@@ -1,0 +1,382 @@
+// Draws the state the host sent. Fog is laid here: a phone shows its own zone,
+// the ones next to it, and what a hit gave away.
+import { FACES, FLIGHT, near, player, shipCells, shotAt, valid } from './rules.js'
+import { qr, qrPath } from './qr.js'
+
+const $ = id => document.getElementById(id)
+const el = (cls, text) => { const e = document.createElement('div'); e.className = cls; if (text !== undefined) e.textContent = text; return e }
+const color = p => FACES[p.face][1], face = p => FACES[p.face][0]
+const show = (id, on) => { $(id).hidden = !on }
+const text = (e, s) => { if (e.textContent !== s) e.textContent = s }
+
+const OPTION_ICONS = {
+  n: ['🗺️', 'World size', v => `${v}×${v}`], m: ['🔢', 'Cells', v => `${v}×${v}`], t: ['⏱️', 'Seconds per choice', v => v],
+  rounds: ['🔁', 'Rounds', v => v || '∞'], hit: ['💥', 'Points for a hit', v => '+' + v], kill: ['☠️', 'Points for a kill', v => '+' + v],
+  coward: ['🐔', 'Lost points without neighbours', v => v ? '−' + v : '0']
+}
+
+export class View {
+  constructor({ me, pick, option, face, start, lobby, stop, share }) {
+    Object.assign(this, { me, pick })
+    this.S = null
+    this.deadline = this.total = 0
+    this.chips = new Map(); this.fleets = new Map(); this.zones = []
+    this.pending = new Set()  // shots still in the air
+    this.seen = new Map()     // player -> where last seen, and when
+    this.timers = []
+    this.mine = null          // this phone's choice in this phase
+    for (const [key, [icon, label]] of Object.entries(OPTION_ICONS)) {
+      const b = document.createElement('button')
+      b.append(Object.assign(document.createElement('span'), { textContent: icon }), document.createElement('b'))
+      b.setAttribute('aria-label', label); b.title = label; b.dataset.key = key
+      b.onclick = () => option(key)
+      $('options').append(b)
+    }
+    this.onFace = face
+    $('start').onclick = $('replay').onclick = start
+    $('setup').onclick = lobby
+    $('qr').onclick = share
+    $('back').onclick = () => this.unzoom()
+    $('round').onclick = () => {
+      if (!this.hosting) return
+      const sure = $('round').classList.toggle('sure')
+      clearTimeout(this.sureTimer)
+      if (sure) this.sureTimer = setTimeout(() => { $('round').classList.remove('sure'); this.render() }, 2500)
+      else stop()
+      this.render()
+    }
+    setInterval(() => this.tick(), 200)
+    addEventListener('resize', () => this.size())
+  }
+  invite(url) {
+    if (this.url === url) return
+    this.url = url
+    const { size, d } = qrPath(qr(url)), svg = $('qr').querySelector('svg')
+    svg.setAttribute('viewBox', `0 0 ${size} ${size}`)
+    svg.firstChild.setAttribute('d', d)
+  }
+  size() { const z = $('sea').clientWidth / (this.S?.cfg.n ?? 3); $('sea').style.setProperty('--z', z + 'px') }
+
+  // --- State
+  set(S, left, total) {
+    const old = this.S, key = s => [s.game, s.round, s.phase].join()
+    const fresh = !old || key(old) !== key(S)
+    if (!old || old.game !== S.game) this.seen.clear()
+    this.S = S
+    this.deadline = performance.now() + left
+    this.total = total
+    if (fresh) {
+      this.timers.forEach(clearTimeout); this.timers = []
+      this.pending.clear()
+      this.mine = null
+      this.unzoom(true)
+      $('fx').replaceChildren()
+      this.shown = !!old && old.game === S.game
+    }
+    if (S.phase === 'fire' && fresh && this.shown) S.shots.forEach((_, i) => this.pending.add(i))
+    this.render()
+    if (fresh && this.shown) this.play()
+  }
+  get self() { return player(this.S, this.me) }
+  get all() { return !this.self?.alive || this.S.phase === 'end' }
+  lit(zone) { return this.all || zone === this.self.zone || near(zone, this.self.zone, this.S.cfg.n) }
+
+  // --- Everything on screen follows from the state
+  render() {
+    const S = this.S
+    if (!S) return
+    const playing = !['lobby', 'end'].includes(S.phase)
+    show('lobby', S.phase === 'lobby'); show('game', playing); show('end', S.phase === 'end')
+    this.renderChips()
+    if (S.phase === 'lobby') this.renderLobby()
+    if (playing) this.renderGame()
+    if (S.phase === 'end') this.renderEnd()
+  }
+  renderChips() {
+    const S = this.S, box = $('chips'), lobby = S.phase === 'lobby'
+    show('chips', S.phase !== 'end')
+    for (const [id, c] of this.chips) if (!player(S, id)) { c.remove(); this.chips.delete(id) }
+    for (const p of S.players) {
+      let c = this.chips.get(p.id)
+      if (!c) {
+        c = document.createElement('button')
+        c.append(document.createElement('em'), document.createElement('b'))
+        c.onclick = () => { if (p.id === this.me) this.onFace() }
+        this.chips.set(p.id, c)
+        box.append(c)
+      }
+      const [em, b] = c.children
+      c.className = 'chip' + (p.id === this.me ? ' me' : '') + (p.on ? '' : ' off') + (lobby || p.alive ? '' : ' out')
+      c.style.setProperty('--c', color(p))
+      text(em, p.on ? face(p) : '📶')
+      b.hidden = lobby
+      let points = p.score
+      for (const i of this.pending) if (S.shots[i].by === p.id && S.shots[i].hit) points -= S.cfg.hit
+      if (c.points !== undefined && c.game === S.game && points !== c.points) this.plus(c, points - c.points)
+      c.points = points; c.game = S.game
+      text(b, String(points))
+      const done = p.ready && ['move', 'aim'].includes(S.phase), tick = c.querySelector('i')
+      if (done && !tick) c.append(Object.assign(document.createElement('i'), { textContent: '✓' }))
+      if (!done) tick?.remove()
+    }
+    const alone = lobby && S.players.length < 2, none = box.querySelector('.none')
+    if (alone && !none) box.append(el('chip none'))
+    if (!alone) none?.remove()
+  }
+  plus(chip, n) {
+    const e = el('plus' + (n < 0 ? ' bad' : ''), n < 0 ? '🐔' + n : '+' + n)
+    chip.append(e)
+    e.animate([{ transform: 'translate(-50%,0) scale(.4)' }, { transform: 'translate(-50%,4px) scale(1.2)', offset: .2 }, { transform: 'translate(-50%,4px)', offset: .8 }, { transform: 'translate(-50%,-6px)', opacity: 0 }], 1500).onfinish = () => e.remove()
+  }
+  renderLobby() {
+    const S = this.S
+    for (const b of $('options').children) text(b.lastChild, String(OPTION_ICONS[b.dataset.key][2](S.cfg[b.dataset.key])))
+    $('options').classList.toggle('fixed', !this.hosting)
+    $('start').disabled = !this.hosting || S.players.filter(p => p.on).length < 2
+    $('start').classList.toggle('wait', !this.hosting)
+    text($('start'), this.hosting ? '▶' : '⏳')
+  }
+  renderGame() {
+    const S = this.S, { n, m } = S.cfg, me = this.self, choosing = me?.alive && ['move', 'aim'].includes(S.phase)
+    const shape = n + ',' + m
+    if (this.shape !== shape) {
+      this.shape = shape
+      $('sea').style.setProperty('--n', n); $('sea').style.setProperty('--m', m)
+      this.zones = Array.from({ length: n * n }, (_, i) => {
+        const z = document.createElement('button')
+        z.className = 'zone'; z.style.transform = `translate(${i % n * 100}%,${Math.floor(i / n) * 100}%)`
+        z.append(document.createElement('u'))
+        z.onclick = () => this.tap(i)
+        return z
+      })
+      $('zones').replaceChildren(...this.zones)
+      this.fleets.forEach(f => f.remove()); this.fleets.clear()
+    }
+    this.size()
+
+    for (const [id, f] of this.fleets) if (!player(S, id)) { f.remove(); this.fleets.delete(id) }
+    const ghosts = new Map()
+    for (const p of S.players) {
+      const dying = S.news?.dead.some(d => d.id === p.id) && S.phase === 'news'
+      const visible = p.zone >= 0 && (dying || p.alive && this.lit(p.zone))
+      if (visible) this.seen.set(p.id, { zone: p.zone, round: S.round })
+      this.drawFleet(p, visible, dying)
+      const last = this.seen.get(p.id)
+      if (!visible && p.alive && last && S.round - last.round < 2 && !this.lit(last.zone)) ghosts.set(last.zone, p)
+    }
+    this.zones.forEach((z, i) => {
+      const can = choosing && (S.phase === 'move' ? valid(S, me.id, { game: S.game, round: S.round, phase: 'move', zone: i }) : i !== me.zone)
+      z.className = 'zone' + (this.lit(i) ? ' lit' : '') + (can ? ' can' : '') + (this.mine?.zone === i ? ' mine' : '')
+      z.disabled = !can
+      if (me) z.style.setProperty('--me', color(me))
+      const goal = S.phase === 'move' && this.mine?.zone === i && i !== me.zone, ghost = goal ? me : ghosts.get(i)
+      let s = z.firstChild.querySelector('s')
+      if (!ghost) s?.remove()
+      else {
+        if (!s) { s = document.createElement('s'); z.firstChild.append(s) }
+        s.className = goal ? 'goal' : ''
+        text(s, face(ghost))
+      }
+    })
+
+    $('fx').querySelector('.mark.aim')?.remove()
+    if (S.phase === 'aim' && this.mine) {
+      const e = el('mark aim'), [x, y] = this.spot(this.mine.zone, this.mine.cell)
+      e.style.cssText = `--c:${color(me)};left:${x}px;top:${y}px`
+      $('fx').append(e)
+    }
+    const waiting = !choosing || this.mine
+    text($('icon'), S.phase === 'move' ? '⛵' : S.phase === 'aim' ? '🎯' : S.phase === 'fire' ? '💥' : '🔁')
+    $('icon').className = waiting ? '' : 'go'
+    $('time').className = waiting ? 'done' : ''
+    text($('round'), $('round').classList.contains('sure') ? '🏁' : S.cfg.rounds ? `${Math.min(S.round, S.cfg.rounds)}/${S.cfg.rounds}` : String(S.round))
+    this.tick()
+  }
+  drawFleet(p, visible, dying) {
+    const S = this.S, { n, m } = S.cfg
+    let f = this.fleets.get(p.id)
+    if (!f) {
+      f = el('fleet gone'); f.append(el('in')); f.firstChild.append(el('face'), el('grid'))
+      this.fleets.set(p.id, f); $('fleets').append(f)
+    }
+    // Coming out of the fog it appears; going in, it fades where it was.
+    if (visible) {
+      f.classList.toggle('jump', f.classList.contains('gone'))
+      f.style.transform = `translate(${p.zone % n * 100}%,${Math.floor(p.zone / n) * 100}%)`
+    }
+    const open = p.id === this.me || this.all || dying
+    f.classList.toggle('gone', !visible); f.classList.toggle('open', open); f.classList.toggle('dead', !!dying)
+    f.style.setProperty('--c', color(p))
+    text(f.querySelector('.face'), dying ? '☠️' : face(p))
+    if (!visible) return
+    const [hits, misses] = this.known(p), key = JSON.stringify([open && p.ships, hits, misses, m])
+    if (f.key === key) return
+    const had = f.marks ?? new Set(), marks = new Set([...hits, ...misses]), grid = f.querySelector('.grid')
+    f.key = key; f.marks = marks
+    grid.replaceChildren()
+    const put = (cls, c, w = 1, h = 1) => {
+      const e = el(cls)
+      e.style.gridArea = `${Math.floor(c / m) + 1}/${c % m + 1}/span ${h}/span ${w}`
+      grid.append(e)
+    }
+    if (open) for (const s of p.ships) put('ship', s.at, s.down ? 1 : s.len, s.down ? s.len : 1)
+    for (const c of hits) put('hit' + (had.has(c) ? '' : ' fresh'), c)
+    for (const c of misses) put('miss' + (had.has(c) ? '' : ' fresh'), c)
+  }
+  // What has been found out about a fleet, without the shots still in the air.
+  known(p) {
+    const air = new Set([...this.pending].map(i => this.S.shots[i]).filter(s => s.zone === p.zone).map(s => s.cell))
+    return [p.hits.filter(c => !air.has(c)), p.misses.filter(c => !air.has(c))]
+  }
+  renderEnd() {
+    const S = this.S, list = S.players.filter(p => p.zone >= 0).sort((a, b) => b.score - a.score)
+    const key = JSON.stringify(list.map(p => [p.id, p.score])) + S.game
+    if (this.ended !== key) {
+      this.ended = key
+      $('ranks').replaceChildren(...list.map((p, i) => {
+        const e = el('rank' + (p.score === list[0].score ? ' win' : ''))
+        e.style.cssText = `--c:${color(p)};animation-delay:${(list.length - i) * .12}s`
+        e.append(Object.assign(document.createElement('span'), { textContent: (p.score === list[0].score ? '🏆 ' : '') + face(p) }), Object.assign(document.createElement('b'), { textContent: p.score }))
+        return e
+      }))
+    }
+    show('setup', this.hosting)
+    $('replay').disabled = !this.hosting || S.players.filter(p => p.on).length < 2
+    $('replay').classList.toggle('wait', !this.hosting)
+    text($('replay'), this.hosting ? '▶' : '⏳')
+  }
+  tick() {
+    const S = this.S
+    if (!S || !['move', 'aim'].includes(S.phase)) { if (S) { $('time').firstElementChild.style.transform = 'scaleX(0)'; text($('time').lastElementChild, '') } return }
+    const left = Math.max(0, this.deadline - performance.now()), i = $('time').firstElementChild
+    i.style.transition = 'transform .2s linear'
+    i.style.transform = `scaleX(${Math.min(1, left / this.total)})`
+    text($('time').lastElementChild, String(Math.ceil(left / 1000)))
+    $('time').classList.toggle('low', left < 3500 && !this.mine && !!this.self?.alive)
+  }
+
+  // --- Choosing
+  tap(zone) {
+    const S = this.S
+    if (S.phase === 'move') this.choose({ zone })
+    else if (S.phase === 'aim') this.zoom(zone)
+  }
+  choose(a) {
+    const S = this.S
+    this.mine = { ...a, game: S.game, round: S.round, phase: S.phase }
+    navigator.vibrate?.(12)
+    this.pick(this.mine)
+    this.render()
+  }
+  zoom(zone) {
+    const S = this.S, { n, m } = S.cfg, box = $('cells')
+    const p = S.players.find(p => p.alive && p.zone === zone && this.lit(zone)), [hits, misses] = p ? this.known(p) : [[], []]
+    box.replaceChildren(...Array.from({ length: m * m }, (_, c) => {
+      const b = document.createElement('button')
+      b.disabled = hits.includes(c) || misses.includes(c)
+      if (b.disabled) b.append(el(hits.includes(c) ? 'hit' : 'miss'))
+      if (this.mine?.zone === zone && this.mine.cell === c) b.className = 'on'
+      b.onclick = () => {
+        box.querySelector('.on')?.classList.remove('on')
+        b.className = 'on'
+        this.choose({ zone, cell: c })
+        this.timers.push(setTimeout(() => this.unzoom(), 220))
+      }
+      return b
+    }))
+    this.zoomed = zone
+    show('zoom', true)
+    $('zoom').animate([this.small(zone), { transform: 'none' }], { duration: 170, easing: 'ease-out' })
+  }
+  small(zone) {
+    const { n } = this.S.cfg, w = $('sea').clientWidth / n
+    return { transform: `translate(${zone % n * w}px,${Math.floor(zone / n) * w}px) scale(${1 / n})` }
+  }
+  unzoom(now) {
+    if (this.zoomed === undefined) return
+    const zone = this.zoomed
+    this.zoomed = undefined
+    if (now) return show('zoom', false)
+    $('zoom').animate([{ transform: 'none' }, this.small(zone)], { duration: 140, easing: 'ease-in' }).onfinish = () => { if (this.zoomed === undefined) show('zoom', false) }
+  }
+
+  // --- Showing what happened
+  spot(zone, cell) {
+    const { n, m } = this.S.cfg, z = $('fx').clientWidth / n, inner = z - 18
+    const at = (a, b) => a * z + 9 + (cell === undefined ? inner / 2 : (b + .5) * inner / m)
+    return [at(zone % n, cell % m), at(Math.floor(zone / n), Math.floor(cell / m))]
+  }
+  after(ms, fn) { this.timers.push(setTimeout(fn, ms)) }
+  play() {
+    const S = this.S
+    show('news', false)
+    if (S.phase === 'aim') for (const p of S.players) if (p.alive && p.bumped && this.lit(p.zone)) this.after(450, () => this.say(p.zone, '🎲'))
+    if (S.phase === 'news') {
+      $('news').replaceChildren(...S.news.dead.map(d => {
+        const e = el('kill')
+        for (const [p, sign] of [...d.by.map(id => [player(S, id)]), [null, '☠️'], [player(S, d.id)]]) {
+          const s = document.createElement(p ? 'span' : 'b')
+          s.textContent = p ? face(p) : sign
+          if (p) s.style.setProperty('--c', color(p))
+          e.append(s)
+        }
+        return e
+      }))
+      show('news', true)
+      if (S.news.cowards.includes(this.me)) this.say(this.self.zone, '🐔')
+      if (S.news.dead.some(d => d.id === this.me)) navigator.vibrate?.([80, 60, 200])
+    }
+    if (S.phase === 'fire') S.shots.forEach((s, i) => this.after(shotAt(S, i), () => this.shoot(s, i)))
+  }
+  say(zone, what) {
+    const e = el('say', what), [x, y] = this.spot(zone)
+    e.style.left = x + 'px'; e.style.top = y + 'px'
+    $('fx').append(e)
+    const at = 'translate(-50%,-50%) '
+    e.animate([{ transform: at + 'scale(0)' }, { transform: at + 'scale(1.3) rotate(-14deg)', offset: .2 }, { transform: at + 'scale(1.1) rotate(14deg)', offset: .4 }, { transform: at + 'scale(1.1)', offset: .75 }, { transform: at + 'scale(1.1)', opacity: 0 }], 1300).onfinish = () => e.remove()
+  }
+  shoot(s, i) {
+    const S = this.S, by = player(S, s.by), [x, y] = this.spot(s.zone, s.cell), e = el('dot')
+    // From out of the fog a shot falls from above, which gives nobody away.
+    const [fx, fy] = by && this.lit(by.zone) ? this.spot(by.zone) : [x, y - $('fx').clientWidth * .6]
+    e.style.setProperty('--c', by ? color(by) : '#776e65')
+    $('fx').append(e)
+    const mid = `translate(${(x + fx) / 2}px,${(y + fy) / 2}px) scale(2.2)`
+    e.animate([{ transform: `translate(${fx}px,${fy}px) scale(.6)` }, { transform: mid }, { transform: `translate(${x}px,${y}px) scale(.8)` }], FLIGHT).onfinish = () => {
+      e.remove()
+      if (this.S.phase === 'fire') this.land(s, i, x, y, by)
+    }
+  }
+  land(s, i, x, y, by) {
+    const S = this.S, fx = $('fx'), ring = el('ring' + (s.hit ? ' hot' : ''))
+    ring.style.left = x + 'px'; ring.style.top = y + 'px'
+    fx.append(ring)
+    ring.animate([{ transform: 'scale(.2)' }, { transform: `scale(${s.hit ? 2.4 : 1.4})`, opacity: 0 }], { duration: s.hit ? 550 : 450, easing: 'ease-out' }).onfinish = () => ring.remove()
+    const mark = el('mark')
+    mark.style.cssText = `--c:${by ? color(by) : '#776e65'};left:${x}px;top:${y}px`
+    fx.append(mark)
+    this.pending.delete(i)
+    if (s.hit) {
+      this.seen.set(s.on, { zone: s.zone, round: S.round })
+      $('world').animate([{ transform: 'translate(5px,2px)' }, { transform: 'translate(-5px,-2px)' }, { transform: 'translate(3px,0)' }, { transform: 'none' }], 260)
+      this.say(s.zone, '💥')
+      if (s.on === this.me) navigator.vibrate?.(120)
+    }
+    this.render()
+  }
+
+  // --- Connection
+  net(status, member, action) {
+    const box = $('net'), [span, b] = box.children
+    $('qr').classList.toggle('wait', status !== 'open')
+    // A host sees it on the code; the others have nothing to show without a host.
+    box.hidden = status === 'open' || this.hosting
+    box.className = status === 'wait' ? 'busy' : ''
+    text(span, status === 'version' ? '🆕' : status === 'missing' ? '🚢❓' : '📶')
+    b.hidden = status === 'wait'
+    text(b, status === 'version' ? '🔄' : '＋')
+    b.setAttribute('aria-label', status === 'version' ? 'Reload' : 'New room')
+    b.onclick = action
+  }
+  copied() { text($('share'), '✓'); setTimeout(() => text($('share'), '🔗'), 1200) }
+}

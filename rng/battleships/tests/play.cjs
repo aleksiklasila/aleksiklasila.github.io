@@ -1,0 +1,131 @@
+// Phones in real browsers, four rooms side by side, over a local PeerServer:
+//   npm i peer playwright (anywhere, NODE_PATH), then node rng/battleships/tests/play.cjs [folder for pictures] [one scenario]
+const { chromium, devices } = require('playwright')
+const { PeerServer } = require('peer')
+const http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert/strict')
+const root = path.join(__dirname, '..'), out = process.argv[2], only = process.argv[3]
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+const until = async (what, fn, ms = 20000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return; await sleep(80) } throw Error('never: ' + what) }
+
+;(async () => {
+  const web = http.createServer((q, r) => {
+    const f = path.join(root, path.normalize(q.url.split('?')[0]).replace(/\/$/, '/index.html'))
+    fs.readFile(f, (e, d) => { r.writeHead(e ? 404 : 200, { 'content-type': types[path.extname(f)] ?? 'text/plain' }); r.end(d) })
+  }).listen(0, '127.0.0.1')
+  const broker = await new Promise(done => { const s = PeerServer({ port: 0, host: '127.0.0.1', path: '/' }, x => done(x)) })
+  const base = `http://127.0.0.1:${web.address().port}/`, port = broker.address().port
+  const browser = await chromium.launch({ args: ['--disable-features=WebRtcHideLocalIpsWithMdns'] })
+  const errors = []
+  const open = async (url, device = 'iPhone 13') => {
+    const { defaultBrowserType, ...d } = devices[device]
+    const c = await browser.newContext(d), p = await c.newPage()
+    await c.addInitScript(port => { globalThis.PEER_OPTIONS = { host: '127.0.0.1', port, path: '/', secure: false, config: { iceServers: [] } } }, port)
+    p.on('pageerror', e => errors.push(e.stack))
+    p.on('console', m => { if (m.type() === 'error' && !/peer|ERR_CONNECTION|404|vibrate/i.test(m.text())) errors.push(m.text()) })
+    await p.goto(url)
+    return p
+  }
+  const shot = async (p, name) => { if (out) await p.screenshot({ path: path.join(out, name + '.png') }) }
+  const state = p => p.evaluate(() => JSON.parse(sessionStorage.getItem('ships-room'))?.S)
+  const phase = (p, name, ms) => until(name, async () => (await state(p))?.phase === name, ms)
+  const tapZone = async (p, last) => { const z = p.locator('.zone:enabled'); const n = await z.count(); if (n) await z.nth(last ? n - 1 : Math.floor(Math.random() * n)).tap() }
+  // A room with its host and guests in the lobby, five seconds for each choice.
+  const gather = async (...guests) => {
+    const a = await open(base)
+    await until('room open', () => a.locator('#qr:not(.wait)').count())
+    const link = a.url()
+    assert.match(link, /#[a-z0-9]{10}$/)
+    await shot(a, '1-alone')
+    const all = [a, ...await Promise.all(guests.map(d => open(link, d)))]
+    for (const p of all) await until('all in the lobby', async () => await p.locator('.chip:not(.none)').count() === all.length)
+    for (let i = 0; i < 4; i++) await a.locator('[data-key=t]').tap()
+    for (const p of all) await until('all see the settings', async () => (await state(p)).cfg.t === 5)
+    return { link, all }
+  }
+  const begin = async all => { await all[0].locator('#start').tap(); for (const p of all) await phase(p, 'move') }
+  const linked = p => p.locator('#net').isHidden()
+  const idOf = p => p.evaluate(() => JSON.parse(sessionStorage.getItem('ships-me')).id)
+
+  const scenarios = {
+    async play() {
+      const { all } = await gather('iPhone 13', 'Pixel 5'), [a, b] = all
+      assert.equal(await b.locator('#start').isDisabled(), true)
+      const face = await b.locator('.chip.me em').textContent()
+      await b.locator('.chip.me').tap()
+      await until('another face', async () => await b.locator('.chip.me em').textContent() !== face)
+      await shot(a, '2-lobby'); await shot(b, '2-lobby-guest')
+      await begin(all)
+      await sleep(300); await shot(a, '3-move')
+      // Everybody chooses: no waiting for the clock.
+      const t = Date.now()
+      await tapZone(a); await sleep(150); await shot(a, '4-moved')
+      await tapZone(all[1]); await tapZone(all[2])
+      for (const p of all) await phase(p, 'aim')
+      assert.ok(Date.now() - t < 3500, 'did not wait for all the seconds')
+      await sleep(600); await shot(a, '5-aim')
+      for (const p of all) assert.equal(await p.locator('.mark, .zone.mine').count(), 0, 'nothing chosen yet')
+      await Promise.all(all.map(async p => {
+        await tapZone(p); await sleep(250)
+        if (p === a) await shot(a, '6-zoom')
+        await p.locator('#cells button:enabled').nth(5).tap()
+        await p.waitForSelector('#fx .dot', { state: 'attached', timeout: 8000 })
+      }))
+      await sleep(900); await shot(a, '7-fire'); await sleep(1100); await shot(a, '8-landed')
+      for (const p of all) assert.ok(await p.locator('#fx .mark:not(.aim)').count() > 0, 'shots land on every phone')
+      // The clock alone moves the game too.
+      await phase(b, 'move', 9000); await phase(b, 'aim', 7000)
+      await a.locator('#round').tap(); await a.locator('#round').tap()
+      for (const p of all) await phase(p, 'end')
+      await sleep(600); await shot(a, '10-end')
+      await a.locator('#replay').tap()
+      for (const p of all) await phase(p, 'move')
+      assert.equal((await state(b)).game, 2)
+    },
+    async leave() {
+      const { link, all } = await gather('iPhone 13', 'Pixel 5'), [a, b, c] = all
+      await begin(all)
+      // A guest reloads and keeps its seat.
+      const id = await idOf(b)
+      await b.reload()
+      await until('guest back', async () => await linked(b) && (await state(a)).players.find(p => p.id === id).on)
+      assert.equal((await state(a)).players.length, 3)
+      // The host reloads and goes on.
+      const round = (await state(a)).round
+      await a.reload()
+      await until('all back with the host', async () => (await state(a)).players.every(p => p.on) && await linked(b) && await linked(c), 25000)
+      assert.ok((await state(b)).round >= round)
+      // The host is gone: a guest carries on, the other follows.
+      const old = (await state(b)).host
+      await a.context().close()
+      await until('someone took over', async () => { const x = await state(b), y = await state(c); return x.host !== old && x.host === y.host && x.players.filter(p => p.on).length === 2 && await linked(b) && await linked(c) }, 40000)
+      // A latecomer with the first link still finds the room, and watches.
+      const d = await open(link)
+      await until('latecomer watches', async () => await d.locator('.chip').count() === 4 && await linked(d), 25000)
+      await shot(d, '9-latecomer')
+    },
+    // The host's phone sleeps for longer than the others wait for a sign of it.
+    async sleep() {
+      const { all: [a, b] } = await gather('Pixel 5')
+      await begin([a, b])
+      const slept = a.evaluate(() => { const end = Date.now() + 13000; while (Date.now() < end); })
+      await until('guest notices', async () => !await linked(b), 15000)
+      await slept
+      await until('together again', async () => { const x = await state(a), y = await state(b); return x.host === y.host && x.players.every(p => p.on) && y.players.every(p => p.on) && await linked(a) && await linked(b) }, 35000)
+    },
+    async missing() {
+      const e = await open(base + '#abcdefghjk')
+      await until('missing', () => e.locator('#net button').isVisible(), 25000)
+      await shot(e, '11-missing')
+      await e.locator('#net button').tap()
+      await until('own room', () => e.locator('#qr:not(.wait)').count())
+    }
+  }
+  await Promise.all(Object.entries(scenarios).filter(([name]) => !only || name === only).map(async ([name, run]) => {
+    const t = Date.now()
+    try { await run(); console.log('ok', name, ((Date.now() - t) / 1000).toFixed(0) + ' s') } catch (e) { console.error('FAILED', name, e); process.exitCode = 1 }
+  }))
+  if (errors.length) { console.error(errors); process.exitCode = 1 }
+  await browser.close()
+  process.exit()
+})()
