@@ -101,7 +101,7 @@ function turnsLoad(h) {
     EXPERIMENTAL_ON = true;
     TURNS = turnsValid({ len: T.len, act: T.act, gap: 0, seats: (Array.isArray(T.seats) ? T.seats : []).filter(t => h.teams.includes(t)) });
     const played = TURNS.seats.length ? TURNS.seats : [h.player];
-    TURNS = turnsValid({ ...TURNS, idle: h.teams.filter(t => !played.includes(t)) });
+    TURNS = turnsValid({ ...TURNS, idle: h.teams.filter(t => !played.includes(t) && !AI_TEAMS.includes(t)) });
     if (!TURNS.seats.length) return;
     seatTeams = TURNS.seats.slice(); LOCAL_TEAMS = seatTeams.slice(1); localPlayerId = seatTeams[0];
     for (const t of LOCAL_TEAMS) if (T.names && T.names[t]) LOCAL_NAMES[t] = String(T.names[t]).slice(0, 24);
@@ -241,6 +241,7 @@ const _seatTyping = ev => (ev.target && ev.target.closest && ev.target.closest('
 function _seatKeyDown(ev) {
     if (shopKey(ev, true)) return;
     if (_seats.held && !_seatTyping(ev) && (ev.code === 'Enter' || ev.code === 'Space')) { ev.preventDefault(); ev.stopImmediatePropagation(); if (!ev.repeat) seatTurnBegin(); return; }
+    if (ev.code === 'Enter' && turnState !== null && !gameOver && !_seatTyping(ev) && _turnMine()) { ev.preventDefault(); ev.stopImmediatePropagation(); if (!ev.repeat) queueAction({ action: 'endTurn' }); return; }
     if (!seatsArena() || gameOver || _seatTyping(ev) || ev.ctrlKey || ev.metaKey || ev.altKey) return;
     for (let i = 0; i < seatTeams.length; i++) {
         const k = _seatKeys[i].indexOf(ev.code);
@@ -486,6 +487,7 @@ function localTurnHeld() {
     return _seats.held && gameStarted && !gameOver && !isMultiplayer;
 }
 function seatTurnBegin() { _seats.held = false; _seats.hudHtml = ''; }
+const _turnMine = () => !localDefeated && turnAllows(ownTeamId(), 'endTurn');
 function turnRefused(ms = 350) {
     // (Whose turn it is flashes.)
     const el = document.querySelector('#turn-hud .turn-line');
@@ -572,12 +574,12 @@ function localHud() {
         } else if (!S.hold && !_seats.whole && !gameOver && localSeatsOn() && localSeatsAlive().length > 1) _seatsWatch();
     }
     const el = _turnHud();
-    const own = ownTeamId(), mine = !localDefeated && turnAllows(own, 'endTurn'), shared = TURNS.seats.includes(own), secs = to => Math.max(0, Math.ceil((to - S.c) / TICK_RATE));
+    const own = ownTeamId(), mine = _turnMine(), shared = TURNS.seats.includes(own), secs = to => Math.max(0, Math.ceil((to - S.c) / TICK_RATE));
     // (The device's: whose go it is. Elsewhere: the time until the world goes on at the latest.)
     const wait = shared && S.t >= 0 ? secs(S.from) : 0, left = !S.hold ? secs(S.to) : TURNS.len < 1 ? -1 : shared && S.t >= 0 ? Math.min(TURNS.len, secs(S.to)) : Math.max(secs(S.till), S.t < 0 ? 0 : secs(S.to) + S.q.length * (TURNS.gap + TURNS.len));
     const who = !S.hold ? -1 : shared && S.t >= 0 ? S.t : mine ? own : -1, col = who < 0 ? '#dce7f2' : getTeamDisplayColor(who), name = who < 0 ? (S.hold ? '❚❚' : '▶') : _escapeHtml(watchTeamName(who));
     const others = S.hold ? _turnOthers() : [], teams = activeTeamIds.filter(t => !_turnOut(t)).map(t => `<i class="turn-team${!S.hold || t === S.t || others.includes(t) ? ' is-on' : ''}" style="--c:${getTeamDisplayColor(t)}" title="${_escapeHtml(watchTeamName(t))}"></i>`).join('');
-    const html = gameOver ? '' : `<div class="turn-line" style="--c:${col}">${teams}<b>${name}</b><span class="turn-clock${mine && left >= 0 && left <= 5 && !wait ? ' is-late' : ''}"></span>${mine && !_seats.held ? '<button type="button" id="btn-turn-end">End Turn</button>' : ''}</div>`
+    const html = gameOver ? '' : `<div class="turn-line" style="--c:${col}">${teams}<b>${name}</b><span class="turn-clock${mine && left >= 0 && left <= 5 && !wait ? ' is-late' : ''}"></span>${mine && !_seats.held ? '<button type="button" id="btn-turn-end" title="Enter">End Turn</button>' : ''}</div>`
         + (_seats.held ? `<div class="turn-card" style="--c:${getTeamDisplayColor(S.t)}"><b>${name}</b><button type="button" id="btn-turn-begin"></button></div>` : '');
     if (_seats.hudHtml !== html) { _seats.hudHtml = html; el.innerHTML = html; }
     el.hidden = !html;

@@ -1,7 +1,7 @@
 // The computer's teams (src/ai, experimental) in real lockstep matches: every peer has the same state at every tick, with
 // no AI traffic of any kind; one that comes back, a host that leaves, a host alone with AIs, the arena; and a match
 // without them, which loads nothing of them.
-//   node tests/multiplayer-ai.test.cjs [off|play|many|settings|watch|reload|waiting|early|king|moved|rematch|alone|arena|local|together|keyboard|crowd|worker]
+//   node tests/multiplayer-ai.test.cjs [off|play|many|settings|watch|reload|waiting|early|king|moved|rematch|alone|arena|local|together|saved|keyboard|crowd|worker]
 const assert = require('node:assert/strict');
 const H = require('./net-harness.cjs');
 
@@ -238,7 +238,26 @@ const TESTS = {
         assert.ok(holds()); const from = fresh.eval('currentTick'); await world.run(9000);
         for (const p of [host, guests[1], fresh]) done(p);
         await world.run(30000); assert.ok(host.eval('turnState.r') >= 4);
-        return first + ', ' + clean(world, [host, guests[1], fresh], 'together again', from);
+        // One is taken out while all decide: nobody waits for them.
+        const again2 = clean(world, [host, guests[1], fresh], 'together again', from);
+        assert.ok(await world.runUntil(holds, 30000, 50)); done(host); done(guests[1]); await world.run(2000); assert.ok(holds(), 'for one still');
+        host.eval(`hostRemovePlayerFromMatch(${JSON.stringify(fresh.eval('myPeerId'))})`);
+        assert.ok(await world.runUntil(() => host.eval('!turnState.hold') && guests[1].eval('!turnState.hold'), 10000, 50), 'for nobody');
+        return first + ', ' + again2;
+    },
+    // Alone against an AI, saved and loaded: it plays on.
+    async saved() {
+        const settle = async (world, p) => { let v, e, d = false; p.then(r => { v = r; d = true; }, r => { e = r; d = true; }); assert.ok(await world.runUntil(() => d, 60000, 10)); if (e) throw e; return v; };
+        for (const worker of [false, true]) {
+            const world = new H.World({ controls: { ...CONTROLS } }); world.simWorker = worker;
+            const a = world.spawn('a'); await world.run(200); a.eval('EXPERIMENTAL_ON = true; lobbyAis = [1]; lobbyAiSetup = { 1: { level: "hard" } }; startSoloGame()'); await world.run(40000);
+            const was = get(a, SEES), parts = await settle(world, a.eval('captureSoloGameSnapshotParts()'));
+            const b = world.spawn('b'); await world.run(200); b.scratch.parts = parts; await settle(world, b.eval('restoreSoloGameSnapshot(parseSoloGameSnapshotParts(__scratch.parts))'));
+            await world.run(100); const at = get(b, SEES); assert.deepEqual([at.on, at.ais], [true, [1]]); assert.equal(b.eval('AI_SETUP[1].level'), 'hard'); assert.equal(at.built[1], was.built[1]);
+            await world.run(60000); const now = get(b, SEES); assert.ok(now.built[1] > at.built[1] + 5, JSON.stringify([at, now]));
+            for (const i of [a, b]) assert.deepEqual(i.errors.map(String), []);
+        }
+        return 'plays on';
     },
     // The arena with two at the host's keyboard: no turns, both armies are the host's to order.
     async keyboard() {
