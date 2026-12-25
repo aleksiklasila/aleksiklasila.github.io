@@ -94,8 +94,8 @@ function menuRefresh() {
     if (custom) { _menuEl('cfg-mapsize').value = String(custom.w); _menuEl('cfg-mapheight').value = custom.h === custom.w ? '0' : String(custom.h); }
     // (Who shares a screen sees everything: so does everybody.)
     { const el = _menuEl('cfg-full-vis'), all = exp && lobbyLocals.length > 0; if (all && !el.disabled) { _menu.visWas = el.value; el.value = 'full'; el.disabled = true; } else if (!all && el.disabled) { el.disabled = false; el.value = _menu.visWas; } el.classList.toggle('is-given', all); }
-    for (const id of ['length', 'wait', 'moves', 'act']) _menuEl(`cfg-turn-${id}-custom`).hidden = _menuEl('cfg-turn-' + id).value !== 'custom';
-    for (const id of ['mode', 'moves', 'act', 'wait', 'length']) _menuEl(`turn-${id}-row`).hidden = !exp || !lobbyLocals.length || arena || (id === 'act' && _menuEl('cfg-turn-mode').value === 'live');
+    turnRowsShown(exp && !arena);
+    for (const id of ['length', 'wait', 'moves', 'act', 'spend', 'grow']) _menuEl(`cfg-turn-${id}-custom`).hidden = _menuEl('cfg-turn-' + id).value !== 'custom';
     lobbyAiRender();
     menuLimitsShown();
     // (One line of what the mode is; more with Ctrl over it.)
@@ -106,6 +106,13 @@ function menuRefresh() {
     const kinds = arena ? 0 : count(things.spawnCounts), levels = count(arena ? Object.fromEntries(Object.entries(things.researchLevels || {}).filter(([id]) => id.startsWith('unit:'))) : things.researchLevels);
     _menuEl('starting-things-label').textContent = arena ? 'Unit Research' : 'Starting Units & Research';
     _menuEl('btn-open-starting-resources').textContent = kinds || levels ? [kinds ? kinds + ' kinds' : '', levels ? levels + ' researched' : ''].filter(Boolean).join(', ') : 'Nothing';
+}
+// The turns' rows. (On with a second player at this device, off again without: the choice in between is one's own.)
+function turnRowsShown(on) {
+    const el = _menuEl('cfg-turn-mode'), many = lobbyLocals.length > 0;
+    if (many !== !!_menu.turnsMany) { _menu.turnsMany = many; if (many && el.value === 'off') { el.value = 'plan'; _menu.turnsGiven = true; } else if (!many && _menu.turnsGiven) { el.value = 'off'; _menu.turnsGiven = false; } }
+    const v = el.value;
+    for (const id of ['mode', 'spend', 'grow', 'moves', 'act', 'length', 'wait']) _menuEl(`turn-${id}-row`).hidden = !on || (id !== 'mode' && v === 'off') || (id === 'act' && v === 'live') || (id === 'grow' && _menuEl('cfg-turn-spend').value === '0');
 }
 // Whether the starting things are the arena's: units' research alone (hud.js renderStartingResourcesPopupContent).
 function menuArenaResearch() { return _menu.ready && menuExperimentalOn() && _menuEl('cfg-gamemode').value === 'arena' && _menuEl('cfg-how-mode').value === ''; }

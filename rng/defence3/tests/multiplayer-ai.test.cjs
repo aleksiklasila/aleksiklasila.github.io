@@ -1,7 +1,7 @@
 // The computer's teams (src/ai, experimental) in real lockstep matches: every peer has the same state at every tick, with
 // no AI traffic of any kind; one that comes back, a host that leaves, a host alone with AIs, the arena; and a match
 // without them, which loads nothing of them.
-//   node tests/multiplayer-ai.test.cjs [off|play|many|settings|watch|reload|waiting|early|king|moved|rematch|alone|arena|local|plan|keyboard|crowd|worker]
+//   node tests/multiplayer-ai.test.cjs [off|play|many|settings|watch|reload|waiting|early|king|moved|rematch|alone|arena|local|plan|budget|keyboard|crowd|worker]
 const assert = require('node:assert/strict');
 const H = require('./net-harness.cjs');
 
@@ -188,7 +188,7 @@ const TESTS = {
     async local() {
         const { world, host, guests, all } = await match({ start: { guests: 2, teams: [0, 1, 4] }, ais: [2], controls: { 'cfg-turn-length': '15', 'cfg-turn-mode': 'live' }, setup: "lobbyLocals = [{ t: 3, name: 'Ann' }];" });
         const at = p => get(p, '[LOCAL_TEAMS, TURNS, matchFullVisibility, activeTeamIds]');
-        for (const p of all) assert.deepEqual(at(p), [[3], { mode: 'live', moves: 10, act: 15, len: '15', gap: 3 }, true, [0, 1, 2, 3, 4]]);
+        for (const p of all) assert.deepEqual(at(p), [[3], { mode: 'live', moves: 0, spend: 1000, grow: 25, act: 15, len: '15', gap: 3 }, true, [0, 1, 2, 3, 4]]);
         assert.deepEqual([host.eval('seatTeams.join()'), guests[0].eval('seatTeams.join()'), guests[0].eval('watchTeamName(3)')], ['0,3', '', 'Ann']);
         const seen = new Set();
         // (Of every order taken from anybody: whose turn it was.)
@@ -214,8 +214,8 @@ const TESTS = {
     // Plans first: the world stands still while each gives its few orders, then all act; one who comes back meanwhile has
     // the same world, and nobody is hurt before everybody had a turn.
     async plan() {
-        const { world, host, guests, hostId, all } = await match({ start: { guests: 2, teams: [0, 1, 4] }, ais: [2], controls: { 'cfg-turn-length': '30', 'cfg-turn-moves': '5', 'cfg-turn-act': '10', 'cfg-turn-wait': '1' }, setup: "lobbyLocals = [{ t: 3, name: 'Ann' }];" });
-        assert.deepEqual(get(host, 'TURNS'), { mode: 'plan', moves: 5, act: 10, len: '30', gap: 1 });
+        const { world, host, guests, hostId, all } = await match({ start: { guests: 2, teams: [0, 1, 4] }, ais: [2], controls: { 'cfg-turn-mode': 'plan', 'cfg-turn-spend': '500', 'cfg-turn-length': '30', 'cfg-turn-moves': '5', 'cfg-turn-act': '10', 'cfg-turn-wait': '1' }, setup: "lobbyLocals = [{ t: 3, name: 'Ann' }];" });
+        assert.deepEqual(get(host, 'TURNS'), { mode: 'plan', moves: 5, spend: 500, grow: 25, act: 10, len: '30', gap: 1 });
         const seen = [], order = p => p.eval("for (const t of localSeatsOn() ? seatTeams : [localPlayerId]) { const L = units.filter(u => u.owner === t && !u.dead).map(u => u.id); if (L.length) { seatAct(t, { action: 'move', unitIds: L, targetX: 400 + currentTick % 300, targetY: 500 }); seatAct(t, { action: 'hold', unitIds: L.slice(0, 1) }); } if (turnState.t === t && turnState.left === 0) seatAct(t, { action: 'endTurn' }); }");
         let stood = 0, ran = 0;
         for (let i = 0; i < 200; i++) {
@@ -230,6 +230,9 @@ const TESTS = {
         const rounds = seen.join().split(',-1').map(r => r.split(',').filter(Boolean)).slice(0, -1);
         assert.ok(rounds.length > 2 && rounds.every(r => r.slice().sort().join() === '0,1,3,4'), 'everybody once a round, no AI: ' + seen);
         assert.ok(new Set(rounds.map(r => r[0])).size > 1, 'another first: ' + seen);
+        // (The AI has a turn's energy too, and spends it; the others' adds up: 500 and a quarter more each round.)
+        const P = get(host, 'turnState.purse'), r = get(host, 'turnState.r'), given = Array.from({ length: r + 1 }, (_, i) => 500 + 125 * i).reduce((a, b) => a + b);
+        assert.deepEqual([P[0], P[1], P[3], P[4]], [given, given, given, given]); assert.ok(P[2] >= 0 && P[2] < given, 'the AI spends: ' + P[2]);
         const first = clean(world, all, 'plan');
         // (One comes back while the world stands still, orders just given.)
         assert.ok(await world.runUntil(() => host.eval('turnState.t === 3 && turnState.c > turnState.from'), 90000, 100));
@@ -240,6 +243,30 @@ const TESTS = {
         assert.ok(await world.runUntil(() => fresh.eval('gameStarted') && !fresh.eval('lockstepResyncPauseActive') && fresh.eval('currentTick') > 0 && !host.eval('lockstepResyncPauseActive || resyncHostJoining.size'), 120000, 100), 'back');
         const from = fresh.eval('currentTick'); await world.run(60000);
         return first + ', ' + clean(world, [host, guests[1], fresh], 'plan again', from);
+    },
+    // Turns without anybody else at a device: three machines, and what each may spend.
+    async budget() {
+        const { world, host, guests, all } = await match({ start: { guests: 2, teams: [0, 1, 2] }, controls: { 'cfg-turn-mode': 'plan', 'cfg-turn-spend': 'custom', 'cfg-turn-spend-custom': '100', 'cfg-turn-act': '5', 'cfg-turn-wait': '0' } });
+        for (const p of all) assert.deepEqual(get(p, '[TURNS.spend, LOCAL_TEAMS, turnState !== null]'), [100, [], true]);
+        const by = [host, ...guests], t = () => host.eval('turnState.t'), end = async () => { const n = host.eval('turnState.n'), q = by[t()]; assert.ok(await world.runUntil(() => q.eval(`turnState.n === ${n} && turnAllows(localPlayerId, 'endTurn')`), 5000, 50), 'its turn there'); q.eval("queueAction({ action: 'endTurn' })"); assert.ok(await world.runUntil(() => host.eval('turnState.n') > n, 20000, 50)); };
+        assert.ok(await world.runUntil(() => t() >= 0 && host.eval('gameTime >= TICK_RATE'), 20000, 50));
+        const put = async (p, key, n) => { const r = JSON.parse(p.eval(`JSON.stringify((() => { const k = units.find(u => u.owner === localPlayerId), kx = Math.floor(k.x / TILE), ky = Math.floor(k.y / TILE), L = []; for (let r = 1; r < 9; r++) for (let y = ky - r; y <= ky + r; y++) for (let x = kx - r; x <= kx + r; x++) if (Math.max(Math.abs(x - kx), Math.abs(y - ky)) === r && L.length < ${n} && canBuildAt(x, y, localPlayerId, '${key}') && !getTileEntityRef(x, y)) L.push([x, y]); return L; })())`)); for (const [x, y] of r) p.eval(`queueAction({ action: 'place', gx: ${x}, gy: ${y}, itemType: '${key}', autoUpgradeEnabled: true, buildEnabled: true })`); await world.run(600); return r.length; };
+        const p = by[t()], id = t(), has = () => host.eval(`playerStructureCount(${id})`), was = has();
+        assert.equal(await put(p, 'house', 5), 5);
+        assert.equal(has() - was, 3, 'houses of 30 for 100'); assert.equal(host.eval(`turnPurse(${id})`), 10);
+        // Queues: as many as the rest pays, given back when taken off.
+        const spawner = JSON.parse(p.eval("(() => { for (let y = 0; y < GRID_H; y++) for (let x = 0; x < GRID_W; x++) { const s = getSpawnerAtTile(x, y); if (s && s.owner === localPlayerId && !s.underConstruction && s.type === 'builder_spawner') return JSON.stringify([x, y]); } })()"));
+        p.eval(`queueAction({ action: 'queueWorker', gx: ${spawner[0]}, gy: ${spawner[1]}, count: 5 })`); await world.run(600);
+        assert.equal(host.eval(`turnPurse(${id})`), 10, 'a worker of 25 is too dear now');
+        while (t() >= 0) await end();
+        assert.ok(await world.runUntil(() => t() >= 0, 20000, 50)); while (t() !== id) await end();
+        assert.equal(host.eval(`turnPurse(${id})`), 135, 'what was left, and a quarter more');
+        const q = () => host.eval(`spawnQueueCount(getSpawnerAtTile(${spawner[0]}, ${spawner[1]}))`), q0 = q();
+        p.eval(`queueAction({ action: 'queueWorker', gx: ${spawner[0]}, gy: ${spawner[1]}, count: 9 })`); await world.run(600);
+        assert.equal(q() - q0, 5); assert.equal(host.eval(`turnPurse(${id})`), 10);
+        p.eval(`queueAction({ action: 'dequeueWorker', gx: ${spawner[0]}, gy: ${spawner[1]}, count: 2 })`); await world.run(600);
+        assert.equal(host.eval(`turnPurse(${id})`), 60);
+        return clean(world, all, 'budget');
     },
     // The arena with two at the host's keyboard: no turns, both armies are the host's to order.
     async keyboard() {

@@ -4,7 +4,7 @@
 //   view, a cursor each that leads its own army only, whom it leads (all, a kind, nobody), double press, the bar;
 // - turns: two here and an AI: the page waits for who begins, orders only from the team whose turn it is, its own
 //   camera, End Turn, the time that runs out, an AI's turn, a team that resigns, and who wins.
-//   node tests/local-players.test.cjs        (SHOTS=dir: pictures; PART=arena|plan|turns)
+//   node tests/local-players.test.cjs        (SHOTS=dir: pictures; PART=arena|plan|off|turns)
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), http = require('node:http');
 let chromium;
@@ -148,7 +148,7 @@ async function plan(browser) {
     const p = await open(browser), J = p.J;
     await J("document.getElementById('cfg-gamemode').value = 'destroy'; menuRefresh(); document.getElementById('btn-add-local').click(); document.getElementById('btn-add-ai').click(); document.getElementById('cfg-turn-moves').value = '3'; document.getElementById('cfg-turn-act').value = '5'; document.getElementById('btn-start-online').click()");
     await p.until(READY, 240000);
-    assert.deepEqual(await J('TURNS'), { mode: 'plan', moves: 3, act: 5, len: '60', gap: 0 });
+    assert.deepEqual(await J('TURNS'), { mode: 'plan', moves: 3, spend: 1000, grow: 25, act: 5, len: '60', gap: 0 });
     await J('_seatWait = 0.2');
     await p.until('gameTime >= TICK_RATE && turnState.t >= 0 && !_seats.held', 90000); await sleep(600);
     const first = await J('turnState.t'), at = await J('gameTime'), all = 'units.filter(u => u.owner === localPlayerId && !u.dead && !u.workerType).map(u => u.id)';
@@ -159,6 +159,7 @@ async function plan(browser) {
     // (Placed now, seen now.)
     const spot = await J("(() => { const o = units.find(u => u.owner === localPlayerId), ox = Math.floor(o.x / TILE), oy = Math.floor(o.y / TILE); for (let r = 2; r < 6; r++) for (let y = oy - r; y <= oy + r; y++) for (let x = ox - r; x <= ox + r; x++) if (x >= 0 && y >= 0 && x < GRID_W && y < GRID_H && cellType[grid[y][x] - 1] === TYPE_FLOOR && !cellItemGet(grid[y][x]) && !getTileEntityRef(x, y) && !getGoldMineAt(x, y) && canBuildAt(x, y, localPlayerId) && !units.some(u => Math.floor(u.x / TILE) === x && Math.floor(u.y / TILE) === y)) return [x, y]; })()");
     await J(`queueAction({ action: 'place', gx: ${spot[0]}, gy: ${spot[1]}, itemType: 'house', autoUpgradeEnabled: false, buildEnabled: true, count: 1 })`); await p.until(`!!(getTileEntityRef(${spot[0]}, ${spot[1]}) || cellItemGet(grid[${spot[1]}][${spot[0]}]))`, 15000); await sleep(400); await p.shot('plan-placed');
+    assert.equal(await J('turnPurse(localPlayerId)'), 970);
     assert.equal(await J('gameTime'), at, 'the world stands still'); assert.deepEqual(await xy(), was);
     await p.click('#btn-turn-end'); await p.until(`turnState.t === ${1 - first} && !_seats.held`, 30000);
     assert.equal(await J('gameTime'), at); await p.shot('plan-second');
@@ -168,6 +169,26 @@ async function plan(browser) {
     assert.equal(await J('turnState.t'), 1 - first, 'the other one first now');
     const went = await J('gameTime') - at; assert.ok(went >= 5 * 20 - 2 && went <= 5 * 20 + 8, 'five seconds: ' + went);
     assert.notDeepEqual(await xy(), was);
+    assert.deepEqual(p.errors, []);
+    await p.close();
+}
+
+// Turns are any match's to have or not: off alone, on with a second player, one's own choice after that; off with two, the page is either's.
+async function off(browser) {
+    const p = await open(browser), J = p.J, mode = "document.getElementById('cfg-turn-mode').value";
+    await J("document.getElementById('cfg-gamemode').value = 'destroy'; menuRefresh()");
+    assert.deepEqual(await J(`[${mode}, document.getElementById('turn-mode-row').hidden, document.getElementById('turn-spend-row').hidden]`), ['off', false, true]);
+    await J("document.getElementById('btn-add-local').click()"); assert.equal(await J(mode), 'plan');
+    await J("document.querySelector('[data-local-out]').click()"); assert.equal(await J(mode), 'off');
+    await J("document.getElementById('btn-add-local').click(); document.getElementById('cfg-turn-mode').value = 'off'; menuRefresh(); menuRefresh()"); assert.equal(await J(mode), 'off');
+    await J("document.getElementById('btn-start-online').click()"); await p.until(READY, 240000);
+    assert.deepEqual(await J('[TURNS, turnState, seatTeams]'), [null, null, [0, 1]]);
+    await p.until("document.querySelectorAll('#turn-hud .seat-pick').length === 2"); await p.shot('off');
+    await p.click('#turn-hud [data-seat="1"]'); await p.until('localPlayerId === 1 && !!document.querySelector(\'#turn-hud .is-on[data-seat="1"]\')'); await sleep(400);
+    const own = 'units.filter(u => u.owner === 1 && !u.dead)', at = await J(`${own}.map(u => u.x)`);
+    await J(`queueAction({ action: 'move', unitIds: ${own}.map(u => u.id), targetX: GRID_W * TILE / 2, targetY: GRID_H * TILE / 2 })`);
+    await p.until(`${own}.some((u, i) => u.x !== ${JSON.stringify(at)}[i])`, 20000);
+    await J('resignLocalPlayer()'); await p.until('gameOver'); assert.equal(await J('winner'), 0);
     assert.deepEqual(p.errors, []);
     await p.close();
 }
@@ -183,7 +204,7 @@ async function turns(browser) {
     await p.shot('lobby-turns'); await J("document.getElementById('btn-start-online').click()");
     assert.equal(await J("document.getElementById('keys-popup').open"), false, 'no keys: turns are played with the mouse');
     await p.until(READY, 240000);
-    assert.deepEqual(await J('[seatTeams, AI_TEAMS, TURNS, fullVisibility]'), [[0, 1], [2], { mode: 'live', moves: 10, act: 15, len: '16', gap: 0 }, true]);
+    assert.deepEqual(await J('[seatTeams, AI_TEAMS, TURNS, fullVisibility]'), [[0, 1], [2], { mode: 'live', moves: 0, spend: 1000, grow: 25, act: 15, len: '16', gap: 0 }, true]);
     const begun = async t => { await p.until(`_seats.held && turnState.t === ${t}`, 90000); };
     await p.until('_seats.held', 90000);
     const first = await J('turnState.t'); assert.ok(first < 2); assert.equal(await J('localPlayerId'), first);
@@ -226,6 +247,7 @@ async function turns(browser) {
     try {
         if (!part || part === 'arena') await arena(browser);
         if (!part || part === 'plan') await plan(browser);
+        if (!part || part === 'off') await off(browser);
         if (!part || part === 'turns') await turns(browser);
         console.log('local-players: ok');
     } finally { await browser.close(); server.close(); }

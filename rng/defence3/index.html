@@ -9,7 +9,7 @@
          GitHub Pages cannot send itself): SharedArrayBuffer for the simulation
          workers. The first visit reloads once. Must be the first script. -->
     <script src="./coi-serviceworker.min.js"></script>
-    <link rel="stylesheet" href="./style/style.css?v=20261225-local7">
+    <link rel="stylesheet" href="./style/style.css?v=20261225-local8">
     <link rel="stylesheet" href="./style/bottom_bar.css?v=20261224-layout5">
     <link rel="stylesheet" href="./style/scrollbars.css?v=20261025-st1">
 </head>
@@ -86,11 +86,19 @@
                     <div id="mode-line" class="exp" data-mode="arena"></div>
                     <div id="turn-mode-row" class="lobby-setting-row" hidden>
                         <label for="cfg-turn-mode" class="exp-label">Turns</label>
-                        <select id="cfg-turn-mode"><option value="plan" selected>Plan, then act</option><option value="live">Real time</option></select>
+                        <select id="cfg-turn-mode"><option value="off" selected>Off</option><option value="plan">Plan, then act</option><option value="live">Real time</option></select>
+                    </div>
+                    <div id="turn-spend-row" class="lobby-setting-row" hidden>
+                        <label for="cfg-turn-spend" class="exp-label">⚡ a Turn</label>
+                        <span class="lobby-pair"><select id="cfg-turn-spend"><option value="250">250</option><option value="500">500</option><option value="1000" selected>1,000</option><option value="2500">2,500</option><option value="5000">5,000</option><option value="0">No limit</option><option value="custom">Custom</option></select><input type="number" id="cfg-turn-spend-custom" min="1" max="1000000" step="1" value="1500" aria-label="Energy to spend a turn" hidden></span>
+                    </div>
+                    <div id="turn-grow-row" class="lobby-setting-row" hidden>
+                        <label for="cfg-turn-grow" class="exp-label">More Each Round</label>
+                        <span class="lobby-pair"><select id="cfg-turn-grow"><option value="0">0%</option><option value="10">10%</option><option value="25" selected>25%</option><option value="50">50%</option><option value="100">100%</option><option value="custom">Custom</option></select><input type="number" id="cfg-turn-grow-custom" min="0" max="1000" step="1" value="75" aria-label="More each round, percent" hidden></span>
                     </div>
                     <div id="turn-moves-row" class="lobby-setting-row" hidden>
                         <label for="cfg-turn-moves" class="exp-label">Orders a Turn</label>
-                        <span class="lobby-pair"><select id="cfg-turn-moves"><option value="3">3</option><option value="5">5</option><option value="10" selected>10</option><option value="20">20</option><option value="40">40</option><option value="0">No limit</option><option value="custom">Custom</option></select><input type="number" id="cfg-turn-moves-custom" min="1" max="999" step="1" value="15" aria-label="Orders a turn" hidden></span>
+                        <span class="lobby-pair"><select id="cfg-turn-moves"><option value="3">3</option><option value="5">5</option><option value="10">10</option><option value="20">20</option><option value="40">40</option><option value="0" selected>No limit</option><option value="custom">Custom</option></select><input type="number" id="cfg-turn-moves-custom" min="1" max="999" step="1" value="15" aria-label="Orders a turn" hidden></span>
                     </div>
                     <div id="turn-act-row" class="lobby-setting-row" hidden>
                         <label for="cfg-turn-act" class="exp-label">Action Time</label>
@@ -1102,7 +1110,7 @@
     <script src="./src/audio_visual/menu_actions.js?v=20261025-st1"></script>
     <script src="./src/utils/utils_net_quality.js?v=20261222-touch2"></script>
     <script src="./src/utils/utils_networking.js?v=20261225-local2"></script>
-    <script src="./src/utils/utils_snapshot.js?v=20261225-local7"></script>
+    <script src="./src/utils/utils_snapshot.js?v=20261225-local8"></script>
     <script src="./src/utils/utils_snapblock.js?v=20261223-arena1"></script>
     <script src="./src/utils/utils_resync.js?v=20261120-ck1"></script>
     <script src="./src/utils/utils_checkpoint.js?v=20261120-ck1"></script>
@@ -1110,7 +1118,7 @@
     <script src="./src/utils/utils_storage.js?v=20261225-local2"></script>
 
     <script src="./src/data/data_static.js?v=20261223-tur1"></script>
-    <script src="./src/data/data_dynamic.js?v=20261225-local"></script>
+    <script src="./src/data/data_dynamic.js?v=20261225-local8"></script>
     <script src="./src/data/data_state.js?v=20261219-clouds"></script>
 
     <script src="./src/audio_visual/visibility_history.js?v=20261223-arena1"></script>
@@ -1127,11 +1135,11 @@
     <script src="./src/audio_visual/page_guards.js?v=20261222-polish4"></script>
     <script src="./src/audio_visual/hover_text.js?v=20261025-st1"></script>
     <script src="./src/audio_visual/count_bars.js?v=20261222-polish3"></script>
-    <script src="./src/audio_visual/menu_setup.js?v=20261225-local7"></script>
+    <script src="./src/audio_visual/menu_setup.js?v=20261225-local8"></script>
     <script src="./src/audio_visual/match_draft.js?v=20261225-local"></script>
     <script src="./src/audio_visual/mode_view.js?v=20261225-local5"></script>
     <script src="./src/audio_visual/spectate.js?v=20261225-local"></script>
-    <script src="./src/audio_visual/local_players.js?v=20261225-local7"></script>
+    <script src="./src/audio_visual/local_players.js?v=20261225-local8"></script>
     <script src="./src/audio_visual/arena_shop.js?v=20261225-local3"></script>
     <script src="./src/audio_visual/map_editor.js?v=20261223-arena1"></script>
     <script src="./src/audio_visual/layout_edit.js?v=20261224-layout5"></script>
@@ -1181,8 +1189,8 @@
     <script src="./src/game/chunk.js?v=20261204-ui"></script>
     <script src="./src/game/custom_map.js?v=20261223-arena1"></script>
     <script src="./src/game/match_bans.js?v=20261223-arena1"></script>
-    <script src="./src/game/match_turns.js?v=20261225-local7"></script>
-    <script src="./src/game/match_modes.js?v=20261225-local"></script>
+    <script src="./src/game/match_turns.js?v=20261225-local8"></script>
+    <script src="./src/game/match_modes.js?v=20261225-local8"></script>
     <script src="./src/game/match_arena.js?v=20261223-ai1"></script>
     <script src="./src/game/map.js?v=20261223-arena1"></script>
     <script src="./src/game/pathfinding.js?v=20261219-clouds"></script>
@@ -1197,7 +1205,7 @@
     <script src="./src/things/things_utils.js?v=20261223-ai1"></script>
     <script src="./src/things/tower.js?v=20261214-music"></script>
 
-    <script src="./src/main.js?v=20261225-local7"></script>
+    <script src="./src/main.js?v=20261225-local8"></script>
     <script src="./src/utils/utils_solo_snapshot.js?v=20261225-local"></script>
 
     <script src="./src/sim/sim_frame.js?v=20261218-newgame"></script>

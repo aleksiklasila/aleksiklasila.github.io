@@ -2171,6 +2171,9 @@ body.seats-arena #game-area canvas { pointer-events: none; }
 #turn-hud .turn-card button { font-size: 16px; padding: 7px 26px; }
 body.seats-arena #hud :is(.count-control, #btn-default-build, #btn-default-auto-upgrade, #btn-locks) { display: none !important; }
 #turn-hud button { background: #1f4a74; border: 1px solid #69b0f0; border-radius: 4px; color: #fff; }
+#turn-hud .seat-pick { background: none; border-color: transparent; color: var(--c); }
+#turn-hud .seat-pick.is-on { border-color: var(--c); background: #1b2530; }
+.turn-spend { color: #ffd75e; font-variant-numeric: tabular-nums; }
 #turn-hud .is-due { background: #2f8f57; border-color: #8ff0b4; }
 #turn-hud button:hover { filter: brightness(1.2); }
 /* The shop for several at once: a column each. */

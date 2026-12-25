@@ -296,7 +296,9 @@ function _aiOrder(t, i, op, a, at, n, v, b) {
         const key = _stationaryTypes[a];
         for (let k = 0; k < n; k++) {
             const tile = O[b + at + k], gx = tile % GRID_W, gy = (tile - gx) / GRID_W;
-            if (canBuildAt(gx, gy, t, key) && placeBuilding(gx, gy, key, t, _aiOpts) !== false) { if (typeof simPresentTileDirty === 'function') simPresentTileDirty(gx, gy); continue; }
+            if (canBuildAt(gx, gy, t, key) && turnPlace(gx, gy, key, t, _aiOpts) !== false) { if (typeof simPresentTileDirty === 'function') simPresentTileDirty(gx, gy); continue; }
+            // (Too dear for this turn: asked for again.)
+            if (turnPlacePriceOver(t, key, gx, gy)) continue;
             const T = aiState.T[t];
             T[9 + (T[8] & 7)] = tile + 1; T[8] = (T[8] + 1) & 7;
         }
@@ -306,6 +308,7 @@ function _aiOrder(t, i, op, a, at, n, v, b) {
         const T = _towerTargetTiles(n), C = _spawnCountsBuf(n);
         T.set(O.subarray(b + at, b + at + n)); C.fill(v, 0, n);
         _aiQueues(T, C, n);
+        turnQueues(T, C, n, t, a === 1, true);
         const m = spawnCountsKernel(T, C, n, t, a === 1, true), out = _spp.cout;
         for (let k = 0; k < m; k++) { const q = out[k], gx = q % GRID_W, gy = (q - gx) / GRID_W; workSiteDirty(gx, gy); if (typeof simPresentTileDirty === 'function') simPresentTileDirty(gx, gy); }
         if (m > 0) workerWorkChanged(t);
