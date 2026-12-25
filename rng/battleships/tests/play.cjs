@@ -21,6 +21,11 @@ const until = async (what, fn, ms = 20000) => { const end = Date.now() + ms; whi
     const { defaultBrowserType, ...d } = devices[device]
     const c = await browser.newContext(d), p = await c.newPage()
     await c.addInitScript(port => { globalThis.PEER_OPTIONS = { host: '127.0.0.1', port, path: '/', secure: false, config: { iceServers: [] } } }, port)
+    // Everything drawn over the map, for what is too quick to look for.
+    await c.addInitScript(() => addEventListener('DOMContentLoaded', () => {
+      globalThis.drawn = []
+      new MutationObserver(list => { for (const m of list) for (const e of m.addedNodes) drawn.push(e.className) }).observe(document.querySelector('#fx'), { childList: true })
+    }))
     p.on('pageerror', e => errors.push(e.stack))
     p.on('console', m => { if (m.type() === 'error' && !/peer|ERR_CONNECTION|404|vibrate/i.test(m.text())) errors.push(m.text()) })
     await p.goto(url)
@@ -89,6 +94,15 @@ const until = async (what, fn, ms = 20000) => { const end = Date.now() + ms; whi
       await a.locator('[data-len="4"]').tap()
       await until('two of four', async () => /×2/.test(await b.locator('[data-len="4"]').textContent()))
       await b.locator('[data-len="4"]').tap({ force: true })
+      // Held, a setting explains itself and stays as it is. For guests too.
+      for (const p of [a, b]) {
+        const r = await p.locator('[data-key=gift]').boundingBox(), was = JSON.stringify((await state(a)).cfg)
+        await p.mouse.move(r.x + 20, r.y + 20); await p.mouse.down(); await sleep(600)
+        assert.equal(await p.locator('#info .values > div').count(), 5)
+        await p.mouse.up(); await sleep(100); assert.equal(await p.locator('#info').isVisible(), true)
+        assert.equal(JSON.stringify((await state(a)).cfg), was)
+        await shot(p, '2c-info'); await p.mouse.click(10, 300); assert.equal(await p.locator('#info').isVisible(), false)
+      }
       // Every fleet is arranged by its player: b drags one ship and turns another.
       await a.locator('#start').tap()
       for (const p of all) await phase(p, 'place')
@@ -119,6 +133,7 @@ const until = async (what, fn, ms = 20000) => { const end = Date.now() + ms; whi
       for (const p of all) await phase(p, 'move', 3000)
       assert.deepEqual((await fleetB(c)).map(s => s.at), mine, 'plays with that fleet')
       await sleep(300); await shot(a, '3-move')
+      for (const p of all) assert.equal(await p.locator('.fleet:not(.gone)').count(), 3, 'everyone is on the map')
       // Everybody chooses: no waiting for the clock.
       const t = Date.now()
       await tapZone(a); await sleep(150); await shot(a, '4-moved')
@@ -146,10 +161,13 @@ const until = async (what, fn, ms = 20000) => { const end = Date.now() + ms; whi
           await p.mouse.up()
         }
         assert.equal(await p.locator('#fx .mark.aim').count(), p === b ? 1 : 3)
-        await p.waitForSelector('#fx .dot', { state: 'attached', timeout: 8000 })
       }))
-      await sleep(900); await shot(a, '7-fire'); await sleep(1100); await shot(a, '8-landed')
-      for (const p of all) assert.ok(await p.locator('#fx .pip').count() > 0, 'shots land on every phone')
+      await phase(a, 'fire', 6000); await sleep(1100); await shot(a, '7-fire'); await sleep(1100); await shot(a, '8-landed')
+      await until('round over', async () => (await state(a)).round === 2, 9000)
+      const count = p => p.evaluate(() => ['dot', 'beam shot', 'frame'].map(k => drawn.filter(c => c === k).length).concat(drawn.filter(c => /^pip/.test(c)).length))
+      const shots = (await state(a)).shots
+      assert.ok(shots.length >= 3)
+      for (const p of all) assert.deepEqual(await count(p), [shots.length, 3, 3, shots.length], 'every phone shows every shot, from who shot it')
       // The clock alone moves the game too.
       await phase(b, 'move', 9000); await phase(b, 'aim', 7000)
       await a.locator('#round').tap(); await a.locator('#round').tap()

@@ -80,12 +80,12 @@ const zone = z => ({ zone: z })
 { // straight ahead only, unless the host allows more
   const S = room(2, { sight: 0 }); R.start(S, rng); at(S, 0, 5)
   const m = { game: 1, round: 1, cells: [0] }, zones = phase => { S.phase = phase; return [...Array(9).keys()].filter(z => R.valid(S, '0', { ...m, phase, zone: z })) }
-  assert.deepEqual(zones('move'), [0, 1, 2, 3, 6]); assert.deepEqual(zones('aim'), [1, 2, 3, 6])
+  assert.deepEqual(zones('move'), [0, 1, 3], 'only next to it'); assert.deepEqual(zones('aim'), [1, 2, 3, 6])
   const next = z => [...Array(9).keys()].filter(b => R.near(z, b, S.cfg))
   assert.deepEqual(next(4), [1, 3, 5, 7]); assert.deepEqual(next(0), [1, 3])
   S.cfg.diagonal = 1
   assert.deepEqual(next(0), [1, 3, 4])
-  assert.equal(zones('move').length, 9); assert.equal(zones('aim').length, 8)
+  assert.deepEqual(zones('move'), [0, 1, 3, 4]); assert.equal(zones('aim').length, 8)
 }
 { // the script: in turn, nobody left out, never too long
   const S = room(8, { m: 10 }); R.start(S, rng); S.phase = 'aim'
@@ -98,17 +98,21 @@ const zone = z => ({ zone: z })
   S.shots = []; assert.equal(R.fireTime(S), 400)
 }
 { // moves
-  const S = room(3, { diagonal: 1, sight: 0 }); R.start(S, rng); S.phase = 'move'; at(S, 0, 1, 8)
+  const S = room(3); R.start(S, rng); S.phase = 'move'; at(S, 0, 1, 8)
   const m = { game: 1, round: 1, phase: 'move' }
-  assert.equal(R.valid(S, '0', { ...m, zone: 1 }), false, 'a neighbour is there')
-  assert.equal(R.valid(S, '0', { ...m, zone: 8 }), true, 'the fog does not tell')
-  assert.equal(R.valid(S, '0', { ...m, zone: 9 }), false)
-  S.cfg.sight = 1; assert.equal(R.valid(S, '0', { ...m, zone: 8 }), false, 'all can see that it is taken'); S.cfg.sight = 0
-  R.move(S, { 0: zone(4), 1: zone(4) }, rng)
-  assert.ok(S.players[0].bumped && S.players[1].bumped && !S.players[2].bumped)
-  assert.equal(new Set(S.players.map(p => p.zone)).size, 3)
-  at(S, 0, 1, 8); R.move(S, { 0: zone(8) }, rng)
-  assert.ok(S.players[0].bumped); assert.equal(S.players[2].zone, 8); assert.equal(S.players[1].zone, 1)
+  assert.equal(R.valid(S, '0', { ...m, zone: 1 }), false, 'someone is there')
+  assert.equal(R.valid(S, '0', { ...m, zone: 3 }), true); assert.equal(R.valid(S, '0', { ...m, zone: 9 }), false)
+  R.move(S, { 0: zone(3) }, rng); assert.deepEqual(S.players.map(p => p.zone), [3, 1, 8])
+  // Both want the middle: one may get it, nobody ends up far away or on another.
+  const ends = new Set()
+  for (let i = 0; i < 300; i++) {
+    at(S, 3, 1, 8); R.move(S, { 0: zone(4), 1: zone(4) }, rng)
+    const [a, b, c] = S.players.map(p => p.zone)
+    assert.ok([3, 0, 4, 6].includes(a) && [1, 0, 2, 4].includes(b) && c === 8 && a !== b, [a, b, c].join())
+    assert.deepEqual(S.players.map(p => p.bumped), [a !== 4, b !== 4, false])
+    ends.add(a)
+  }
+  assert.equal(ends.size, 4)
 }
 { // shots, kills, and who comes first
   const S = room(3, { when: 1 }); R.start(S, rng); at(S, 0, 1, 8); S.phase = 'aim'

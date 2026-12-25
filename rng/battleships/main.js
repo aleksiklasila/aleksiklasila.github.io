@@ -89,7 +89,7 @@ function toLobby() {
 }
 function next() {
   if (S.phase === 'place') enter('move')
-  else if (S.phase === 'move') { R.move(S, picks); if (R.alive(S).some(p => S.moves.some(m => m.id === p.id && m.from !== p.zone))) enter('sail', R.SAIL); else enter('aim') }
+  else if (S.phase === 'move') { R.move(S, picks); if (R.alive(S).some(p => S.moves.some(m => m.id === p.id && m.from !== m.want))) enter('sail', R.SAIL); else enter('aim') }
   else if (S.phase === 'sail') enter('aim')
   else if (S.phase === 'aim') { R.fire(S, picks); enter('fire', R.fireTime(S)) }
   else if (S.phase === 'fire') { if (R.news(S)) enter('news', quick.news); else go() }

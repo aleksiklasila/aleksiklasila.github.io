@@ -19,12 +19,20 @@ const paint = (e, p) => {
 }
 const show = (id, on) => { $(id).hidden = !on }
 
+// Icon, name, how a value reads, what it does, and what its values mean.
 const OPTION_ICONS = {
-  n: ['🌊', 'World size', v => `${v}×${v}`], m: ['⚓', 'Cells', v => `${v}×${v}`], t: ['⏱️', 'Seconds per choice', v => v],
-  rounds: ['🔁', 'Rounds', v => v || '∞'],
-  gift: ['🎁', 'Reward for attacking', v => ['✕', '🎲', '🚀', '💣', '🌧️'][v]], when: ['🏅', 'What earns a reward', v => ['💥', '🚢', '☠️'][v]],
-  diagonal: ['🧭', 'Diagonal moves and shots', v => v ? '✳' : '✚'],
-  sight: ['👁️', 'The map shows: only who is near, everyone, or their ships and hits too', v => ['🌫️', '👥', '💥'][v]]
+  n: ['🌊', 'Sea', v => `${v}×${v}`, 'How many zones the sea has.'],
+  m: ['⚓', 'Zone', v => `${v}×${v}`, 'How many cells each zone has. 10×10 is the board game. Smaller is quicker.'],
+  t: ['⏱️', 'Time', v => v, 'Seconds for each move and each attack.'],
+  rounds: ['🔁', 'Rounds', v => v || '∞', 'The game ends after this many rounds. ∞: when one fleet is left.'],
+  gift: ['🎁', 'Reward', v => ['✕', '🎲', '🚀', '💣', '🌧️'][v], 'What a good attack earns, to use once.', ['No reward', 'Any of these', 'Whole line, misses don’t stop it', '3×3 cells', 'Your line and 4 random cells']],
+  when: ['🏅', 'Earned by', v => ['💥', '🚢', '☠️'][v], 'What you must do for a reward.', ['Hit something', 'Sink a ship', 'Sink a whole fleet']],
+  diagonal: ['🧭', 'Directions', v => v ? '✳' : '✚', 'Where fleets can move and shoot.', ['Move to the next zone, shoot along row and column', 'Diagonal too, and shoot at any zone']],
+  sight: ['👁️', 'Map', v => ['🌫️', '👥', '💥'][v], 'What everyone sees.', ['Only fleets next to you, and who shoots', 'All fleets', 'All fleets and their hits']]
+}
+const info = (key, at) => {
+  const [icon, name, read, what, values] = OPTION_ICONS[key]
+  return { icon, name, what, rows: (values ?? []).map((t, i) => [read(i), t, i === at]) }
 }
 
 export class View {
@@ -42,6 +50,7 @@ export class View {
       b.append(Object.assign(document.createElement('span'), { textContent: icon }), document.createElement('b'))
       b.setAttribute('aria-label', label); b.title = label; b.dataset.key = key
       b.onclick = () => option(key)
+      this.hold(b, () => info(key, this.S.cfg[key]))
       $('options').append(b)
     }
     for (const len of SHIPS) {
@@ -50,6 +59,7 @@ export class View {
       b.append(boat, document.createElement('b'))
       b.title = 'Ships of ' + len; b.setAttribute('aria-label', b.title); b.dataset.len = len
       b.onclick = () => count(len)
+      this.hold(b, () => ({ icon: '🚢', name: `Ships of ${len}`, what: `How many ships of ${len} cells each player has.`, rows: [] }))
       $('options').append(b)
     }
     this.board = new Pad($('paper'), pic => { draw(pic); $('drawn').disabled = !pic })
@@ -82,6 +92,24 @@ export class View {
     }
     setInterval(() => this.tick(), 200)
     addEventListener('resize', () => this.size())
+  }
+  // Held for a moment, a button tells what it is for, and does nothing else.
+  hold(b, tell) {
+    let timer
+    const stop = () => clearTimeout(timer)
+    b.addEventListener('pointerdown', () => { b.told = false; stop(); timer = setTimeout(() => { b.told = true; navigator.vibrate?.(15); this.tell(tell()) }, 450) })
+    for (const e of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(e, stop)
+    b.addEventListener('contextmenu', e => e.preventDefault())
+    b.addEventListener('click', e => { if (b.told) { b.told = false; e.stopImmediatePropagation(); e.preventDefault() } }, true)
+  }
+  tell({ icon, name, what, rows }) {
+    const box = $('info'), card = el('card'), list = el('values')
+    for (const [sign, text, on] of rows) { const e = el(on ? 'on' : ''); e.append(el('', sign), el('', text)); list.append(e) }
+    card.append(el('head', `${icon} ${name}`), el('', what), ...rows.length ? [list] : [])
+    box.replaceChildren(card)
+    box.hidden = false
+    // The finger that opened it is still down.
+    box.onpointerdown = () => { box.hidden = true }
   }
   invite(url) {
     if (this.url === url) return
@@ -398,6 +426,7 @@ export class View {
       const b = document.createElement('button')
       b.textContent = POWER[kind]; b.title = kind; b.setAttribute('aria-label', kind); b.dataset.power = kind
       b.disabled = S.phase !== 'aim'
+      this.hold(b, () => ({ icon: POWER[kind], name: '', what: OPTION_ICONS.gift[4][2 + Object.keys(POWER).indexOf(kind)], rows: [] }))
       b.classList.toggle('on', S.phase === 'aim' && this.power === kind && list.indexOf(kind) === i)
       b.onclick = () => {
         this.power = this.power === kind ? null : kind
@@ -555,7 +584,7 @@ export class View {
     const S = this.S, { n } = S.cfg, at = z => ({ transform: `translate(${z % n * 100}%,${Math.floor(z / n) * 100}%)` })
     for (const { id, from, want } of S.moves) {
       const p = player(S, id), f = this.fleets.get(id)
-      if (!p?.alive || !f || from === p.zone || !this.lit(from) || !this.lit(p.zone)) continue
+      if (!p?.alive || !f || from === want || !this.lit(from) || !this.lit(p.zone)) continue
       const stops = p.bumped && this.lit(want) ? [from, want, p.zone] : [from, p.zone]
       const time = SAIL - 300, leg = time / (stops.length - 1)
       f.classList.add('sailing')
@@ -577,20 +606,20 @@ export class View {
       $('fx').append(e)
       e.animate([{ opacity: 0, transform: 'scale(1.25)' }, { opacity: 1, transform: 'none', offset: Math.min(.5, 200 / time) }, { opacity: 1, offset: .85 }, { opacity: 0 }], time).onfinish = () => e.remove()
     }
-    if (this.lit(by.zone)) {
-      this.fleets.get(by.id)?.firstChild.animate([{ transform: 'none' }, { transform: 'scale(1.12)' }, { transform: 'none' }], 350)
-      const b = this.beam($('fx'), by.zone, l.zone, color(by), 'shot'), turn = b.style.transform
-      b.animate([{ transform: turn + ' scaleX(0)' }, { transform: turn }], { duration: AIM - 100, easing: 'ease-out' })
-      b.animate([{ opacity: 1 }, { opacity: 1, offset: .75 }, { opacity: 0 }], { duration: time, fill: 'forwards' }).onfinish = () => b.remove()
-    }
+    // Shooting gives a fleet away, also in the fog.
+    this.seen.set(by.id, { zone: by.zone, round: S.round })
+    this.render()
+    this.fleets.get(by.id)?.firstChild.animate([{ transform: 'none' }, { transform: 'scale(1.12)' }, { transform: 'none' }], 350)
+    const b = this.beam($('fx'), by.zone, l.zone, color(by), 'shot'), turn = b.style.transform
+    b.animate([{ transform: turn + ' scaleX(0)' }, { transform: turn }], { duration: AIM - 100, easing: 'ease-out' })
+    b.animate([{ opacity: 1 }, { opacity: 1, offset: .75 }, { opacity: 0 }], { duration: time, fill: 'forwards' }).onfinish = () => b.remove()
     frame(l.zone, color(by))
     this.after(AIM + l.last + FLIGHT + 60, () => this.say(l.zone, l.hits ? '💥' + (l.hits > 1 ? l.hits : '') : '💦', 700))
   }
   shoot(s, i) {
     const S = this.S, by = player(S, s.by), [x, y] = this.spot(s.zone, s.cell), e = el('dot')
-    // From out of the fog a shot falls from above, which gives nobody away.
-    const [fx, fy] = by && this.lit(by.zone) ? this.spot(by.zone) : [x, y - $('fx').clientWidth * .6]
-    e.style.setProperty('--c', by ? color(by) : '#776e65')
+    const [fx, fy] = this.spot(by.zone)
+    e.style.setProperty('--c', color(by))
     $('fx').append(e)
     e.animate([{ transform: `translate(${fx}px,${fy}px)` }, { transform: `translate(${x}px,${y}px)` }], { duration: FLIGHT, easing: 'cubic-bezier(.4,0,.8,.7)' }).onfinish = () => {
       e.remove()

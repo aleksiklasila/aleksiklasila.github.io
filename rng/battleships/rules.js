@@ -28,10 +28,10 @@ export function nextCount(S, len) {
 export const placeTime = S => S.cfg.m > 5 ? 60000 : 30000
 
 const pick = (list, rng) => list[Math.floor(rng() * list.length)]
-// Next to each other: what a player sees.
+// Next to each other: how far a fleet moves, and what a player sees in the fog.
 export const near = (a, b, { n, diagonal }) => a !== b && inLine(a, b, { n, diagonal }) &&
   Math.abs(a % n - b % n) < 2 && Math.abs(Math.floor(a / n) - Math.floor(b / n)) < 2
-// Fleets move and shoot along their row and column, or anywhere if the host allows.
+// Fleets shoot along their row and column, or anywhere if the host allows.
 export const inLine = (a, b, { n, diagonal }) => !!diagonal || a % n === b % n || Math.floor(a / n) === Math.floor(b / n)
 export const sees = (a, b, cfg) => cfg.sight > 0 || near(a, b, cfg)
 export const player = (S, id) => S.players.find(p => p.id === id)
@@ -150,26 +150,30 @@ const isLine = (cells, cfg) => Array.isArray(cells) && cells.length > 0 && cells
 const whole = (v, end) => Number.isInteger(v) && v >= 0 && v < end
 export function valid(S, id, m) {
   const p = player(S, id)
-  if (!p?.alive || !m || m.round !== S.round || m.game !== S.game || m.phase !== S.phase || !whole(m.zone, S.cfg.n ** 2) || !inLine(p.zone, m.zone, S.cfg)) return false
-  if (S.phase === 'move') return !alive(S).some(o => o !== p && o.zone === m.zone && sees(o.zone, p.zone, S.cfg))
-  return S.phase === 'aim' && m.zone !== p.zone && isLine(m.cells, S.cfg) &&
+  if (!p?.alive || !m || m.round !== S.round || m.game !== S.game || m.phase !== S.phase || !whole(m.zone, S.cfg.n ** 2)) return false
+  if (S.phase === 'move') return m.zone === p.zone || near(p.zone, m.zone, S.cfg) && !alive(S).some(o => o !== p && o.zone === m.zone && sees(o.zone, p.zone, S.cfg))
+  return S.phase === 'aim' && m.zone !== p.zone && inLine(p.zone, m.zone, S.cfg) && isLine(m.cells, S.cfg) &&
     (!m.power || p.powers.includes(m.power) && (m.power !== 'bomb' || m.cells.length === 1))
 }
 
-// Two for one place, or a place that was taken in the fog: both, or the
-// newcomer, land on a random free one.
+// Two for one place: chance sends each to a free zone next to it, back to
+// where it came from, or lets it through.
 export function move(S, picks, rng = Math.random) {
-  const list = alive(S), want = new Map(list.map(p => [p, picks[p.id]?.zone ?? p.zone])), lost = []
-  const taken = new Set()
+  const list = alive(S), want = new Map(list.map(p => [p, picks[p.id]?.zone ?? p.zone])), taken = new Set(), lost = []
   S.moves = list.map(p => ({ id: p.id, from: p.zone, want: want.get(p) }))
   for (const p of list) {
     const z = want.get(p)
-    p.bumped = z !== p.zone && list.some(o => o !== p && (o.zone === z || want.get(o) === z))
-    if (p.bumped) lost.push(p); else taken.add(z)
+    if (z !== p.zone && list.some(o => o !== p && (o.zone === z || want.get(o) === z))) lost.push(p); else taken.add(z)
   }
-  const free = Array.from({ length: S.cfg.n ** 2 }, (_, i) => i).filter(i => !taken.has(i))
-  for (const p of list) if (!p.bumped) p.zone = want.get(p)
-  for (const p of lost) { const line = free.filter(z => inLine(p.zone, z, S.cfg)); p.zone = pick(line.length ? line : free, rng); free.splice(free.indexOf(p.zone), 1) }
+  // Nobody loses the place they could go back to.
+  const home = new Set(lost.map(p => p.zone))
+  for (const p of list) if (!lost.includes(p)) p.zone = want.get(p)
+  for (const p of lost) {
+    const from = p.zone
+    p.zone = pick(Array.from({ length: S.cfg.n ** 2 }, (_, z) => z).filter(z => z === from || near(from, z, S.cfg) && !taken.has(z) && !home.has(z)), rng)
+    taken.add(p.zone)
+  }
+  for (const p of list) p.bumped = p.zone !== want.get(p)
 }
 
 // What attacking earns, one use each:
