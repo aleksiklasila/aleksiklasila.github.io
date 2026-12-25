@@ -214,6 +214,9 @@ const SpeechIntent = (() => {
     // The same thing said another way, or heard a little wrong where only one thing is ever said.
     const X = '(?:(?:tripl|tupl|tubl|trippel|sinkku|sinkk)\\S* ?)?[^\\s,.]+', WHICH = '(?:eka|ensimmäinen|toka|toinen|kolmas|vika|viimeinen)', IT = '(?:se|toi|tuo|tää|tämä)', NOT = '(?:ei|eihän|eiks|ei kyllä)', BE = '(?:oli|on|onkin|olikin)';
     const SAME = [
+        [/^(?:kuule|okei|kato|katos|(?:joo|hei) (?:mut|kuule))[ ,]+(?=\S+ \S)/, ''], [/^(?:ei (?:vaan|vain|kun)|eiku)[ ,]+(?=(?:se|toi|eka|toka|kolmas|vika|ensimmäinen|toinen|viimeinen) (?:ei|pitäisi?|pitäis|piti) )/, ''], [/\b(eka|toka|kolmas|vika|ensimmäinen|toinen|viimeinen) (?:pitäis|pitäisi|piti) olla (?=\S)/g, '$1 oli '],
+        [/^((?:\S+[ ,]+){0,2})(?:kaks|kaksi|2|molemmat) (?:ensimmäistä|ekaa|ekat) (?=\S+ )/, '$1eka ja toka '], [/^((?:\S+[ ,]+){0,2})(?:kaks|kaksi|2|molemmat) (?:viimeistä|viimestä|vikaa|vikat) (?=\S+ )/, '$1toka ja vika '],
+        [/\bkumoo\b/, 'kumoa'], [/^((?:hei|no niin|no|okei|joo|kuule|ei)[ ,]+)?(?:vuoro vaihtuu|vuoron vaihto|vaihto|se oli siinä)(?= nyt| kiitos|$)/, 'seuraava'],
         [/\bei ku+sata/, 'eiku sata'],
         [/^(?:[pmt]?[äa]{2}rin?|vääri)(?=[ ,])/, 'väärin'], [/^vaihdat? ?(?:to|e)?toka /, 'vaihda toka '], [/^(?:vaihde?ta|laihda) (?=(?:eka|toka|vika) )/, 'vaihda '], [/^korjaa ?ika /, 'korjaa eka '],
         [/^[mp]ika oli (?=.*(?:tripla|tupla|\d|onen))/, 'vika oli '], [/^v[äa]{2}ri[n]?[ ,.]+(?!peru|kumoa|poista)(?=\S+( \S+)?$)/, 'eiku '],
@@ -245,12 +248,26 @@ const SpeechIntent = (() => {
         if(m[1]) return `${NTH[m[1]] || m[1]} oli ${m[2]}`;
         return /(?:^|\s)(?:ei|eiku|väärin|huonosti|korjaus|pitäisi?|pitäis|piti|kuuluisi?|kuuluis|täytyis)(?=[\s,.])/.test(t) ? `eiku se oli ${m[2]}` : `se oli ${m[2]}`; // not a new dart for sure
     }
+    // "Eka", "toka" and "vika" are so short that they stick to the word beside them or are heard as another one.
+    const NOW = '(?=[ ,]+(?:oli|on|meni|olis|olisi|olikin|pitäisi?|pitäis|piti|ei|kyllä|muuten)(?: |$))', FIELD = '(?=[ ,]+(?:oli |on |meni )?(?:tripl\\S*|tupl\\S*|ohi|huti|bulli|\\d|\\S+(?:toista?|kyt|kymmentä|nen)|yksi?|kaksi?|kolme|neljä|viisi?|kuusi?|seiska|seitsemän|kasi|kahdeksan|kaheksan|ysi|yhdeksän|yheksän))';
+    const PLACED = [
+        [/^kuule+[ ,]?ka(?= )/, 'kuule eka'], [/^hei ?(?:toi?ka|tokaa)(?= )/, 'hei toka'], [/^heitoinen(?= )/, 'hei toinen'], [/^okei[ ,]?ka(?= )/, 'okei vika'], [/\b(eka|toka|vika)(meni|oli|on|ei|huti|ohi)\b/g, '$1 $2'],
+        [new RegExp(`(^|^(?:\\S+[ ,]+))(?:eikä|eika|eikka)${NOW}`), '$1eka'], [new RegExp(`(^|[ ,.]|ja )(?:tokaa|tokka|toko|toga)${NOW}`, 'g'), '$1toka'],
+        [new RegExp(`([ ,.]ja |^|[ ,.] )(?:viika\\S?|vikat|liika|viiko|viga)${NOW}`, 'g'), '$1vika'], [new RegExp(`([ ,.]ja )(?:viika\\S?|vikat|liika|viiko|viga)${FIELD}`, 'g'), '$1vika'],
+        [new RegExp(`( oli .*[.,]) (?:viika\\S?|vikat|liika)${NOW}`), '$1 ja vika'], [new RegExp(`( ja )3\\.${FIELD}`), '$1kolmas'], [/\b(\S+)-ikä (?=\S+$)/, '$1 eikä '],
+        [/^((?:no niin|hei|okei|joo|no)[ ,.]+)?peru(?:s se|ssa|s sen|k?seen|sta|sse|s|sen)$/, '$1peru se'], [/^((?:no niin|hei|okei|joo|no)[ ,.]+)?(?:kumo|kumua)$/, '$1kumoa'], [/^((?:no niin|hei|okei|joo|no)[ ,.]+)?(?:se ?braava|seurava|seuraa va)$/, '$1seuraava'], [/\b(eka|toka) (?:ja|jo) ?tokaa?n?(?=[ ,])/, 'eka ja toka'], [/\b(?:kaksi|kaks|2) eka (?=oli|on|meni)/, 'eka ja toka '],
+        // The first word was lost: "[toka] oli 14 ja kolmas oli 18". Which one "18 ja vika oli 7" began with is not known, so only the last one is.
+        [/^(?:oli |on )?(?!eka|toka)((?:(?:tripla|tupla) )?[^\s,.]+)[,.]? ja kolmas (?:oli |on )?((?:(?:tripla|tupla) )?[^\s,.]+)$/, 'toka oli $1 ja kolmas $2'], [/^(?:oli |on )(?!eka|toka)(?:(?:tripla|tupla) )?[^\s,.]+[,.]? ja (?:vika|viimeinen) (?=(?:(?:tripla|tupla) )?[^\s,.]+$)/, 'vika oli '],
+        [/^(?!eka|toka|ensimmäinen|toinen)(?:(?:tripla|tupla) )?[^\s,.]+[,.]? ja (?:vika|viimeinen) (?:oli|on) (?=(?:(?:tripla|tupla) )?[^\s,.]+$)/, 'vika oli ']
+    ];
+    // Words that change nothing after "oli", "on" and the like, wherever that is.
+    const EMPTY = /(^|\s)(oli|on|meni|osui|olla|ollut?|olikin|olis|olisi|ei|se)((?: (?:kyllä|kyl|muuten|oikeesti|oikeasti|varmaan|varmasti|selvästi|tietenkin|tietysti|(?:itse )?asiassa|kuitenkin|kans))+)(?=\s+\S)/g;
     const tidy = (text) => {
         const t = text.toLowerCase().replace(/^[\s.,]+|[\s.,!?]+$/g, '');
         // In a list of darts "27" is a double seven and "triple 60" a triple 20: there is no such field.
         const listed = (t.match(/[^\s,.]+(?=,| ja )/g) || []).length >= 1 && t.split(/, | ja /).length === 3;
         const darts = !listed ? t.replace(/(kaksi|kolme|neljä|viisi|kuusi|seitsemän|kahdeksan|yhdeksän) kymmene(?= \S)/g, '$1kymmentä') : t.replace(/(^|, | ja |heitin |tuli |ensin |sitten )2([1-46-9])(?=,| ja |$)/g, '$1tupla $2').replace(/(^|, | ja |heitin |tuli |ensin |sitten )3([1-9])(?=,| ja |$)/g, '$1tripla $2').replace(/tripla+ 60(?!\d)/g, 'tripla 20').replace(/tupla+ 40(?!\d)/g, 'tupla 20');
-        const was = SAME.reduce((a, [re, to]) => a.replace(re, to), put(darts));
+        const was = SAME.reduce((a, [re, to]) => a.replace(re, to), put(PLACED.reduce((a, [re, to]) => a.replace(re, to), darts).replace(EMPTY, '$1$2')));
         return was === t || !/[\d]|[a-zåäö]/.test(was) ? text : was;
     };
 

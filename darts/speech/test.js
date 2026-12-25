@@ -226,5 +226,13 @@ for(const w of ['se', 'toi', 'sen', 'siinä', 'mun tikka', 'toka', 'toisen', 'he
     L.push(t);
     if(a2 && a2.do === 'set' && a2.darts[2] && a2.darts[2].val === 5 && a2.darts[2].mult === 2) ok++; else { console.log('BAD put', t); process.exitCode = 1; }
 }
+// Two darts at once, and the little words that stick to each other.
+const three = [[20, 1], [1, 1], [18, 3]].map(([val, mult]) => ({ val, mult, near: { [`${val}x${mult}`]: 0 } })), full = { ...cam, parts: three, thrown: 3 };
+for(const [t, want] of [['Kaks ekaa oli kyllä viitosia.', '1:1x5 2:1x5'], ['Toka ja vika oli ohi.', '2:1x0 3:1x0'], ['Kuuleka on oikeasti tupla 19 ja vika 20.', '1:2x19 3:1x20'], ['Heitoka pitäisi olla kolme eikä yksi.', '2:1x3'],
+    ['Okei, eikä pitäisi olla tupla seiska ja vika tripla vitonen.', '1:2x7 3:3x5'], ['Viika pitäisi olla 19.', '3:1x19'], ['oli 14 ja kolmas oli 18.', '2:1x14 3:1x18'], ['No niin, perus se.', 'undo'], ['Kumoo.', 'undo'], ['Vuoro vaihtuu.', 'next']]) {
+    const b = I.understand([{ text: t, p: 1 }], full)[0], a = b && b.p >= 0.6 && b.action, got = !a ? null : a.darts ? Object.entries(a.darts).map(([k, d]) => `${k}:${d.mult}x${d.val}`).join(' ') : a.do;
+    L.push(t);
+    if(got === want) ok++; else { console.log('BAD two', t, got); process.exitCode = 1; }
+}
 console.log('Sums, clock and corrections put differently', ok, '/', L.length);
 }
