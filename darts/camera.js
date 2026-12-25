@@ -110,8 +110,8 @@ const Camera = (() => {
             if(!found && dartState.some(isThrown)) { found = Infinity; large = false; } // somebody scores by hand: out of the way
             draw(byId('camera-eye'), eye);
             if(eye.cal || !ready) lostAt = performance.now();
-            // Under about 150 pixels across, the darts are too small to be seen.
-            const text = !ready ? 'Ladataan…' : !eye.cal ? (performance.now() - lostAt > 4000 ? 'Näytä koko taulu' : 'Etsitään taulua') : eye.tips.length ? eye.tips.map(t => t.name).join('  ') : eye.size < 280 ? 'Vie lähemmäs' : 'Taulu näkyy';
+            // Under about 150 pixels across, or blurred, the darts are not seen for sure.
+            const text = !ready ? 'Ladataan…' : !eye.cal ? (performance.now() - lostAt > 4000 ? 'Näytä koko taulu' : 'Etsitään taulua') : eye.tips.length ? eye.tips.map(t => t.name).join('  ') : eye.size < 280 ? 'Vie lähemmäs' : eye.blurred ? 'Kuva on epätarkka' : 'Taulu näkyy';
             if(text !== shown) byId('camera-text').textContent = shown = text;
             box.classList.toggle('found', !!eye.cal);
             eye.still && !large ? setTimeout(step, 80) : requestAnimationFrame(step);

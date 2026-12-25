@@ -623,10 +623,10 @@
         header .view-toggle-btn svg { width: 17px; height: 17px; fill: currentColor; }
         header .view-toggle-btn b { font-size: 0.72rem; }
         #voice-bar > .voice-pick:not(.voice-get) { flex: 1; font-weight: 700; font-size: 1rem; }
-        .turn-tool.live { background: var(--danger); animation: blink 1.2s infinite; box-shadow: 0 0 0 calc(var(--level, 0) * 9px) rgba(255, 90, 90, 0.45); }
-        .turn-tool.live svg { fill: #fff; }
-        #btn-cam.live, #btn-mic.ear { background: var(--accent); color: #000; animation: none; }
-        #btn-cam.live svg { fill: #000; }
+        /* On is green, and the microphone has a ring that grows with the voice it hears. */
+        #btn-cam.live, #btn-mic.live, #btn-mic.ear { background: var(--accent); color: #000; border-color: var(--accent); }
+        #btn-cam.live svg, #btn-mic.live svg, #btn-mic.ear svg { fill: #000; }
+        #btn-mic.live, #btn-mic.ear { box-shadow: 0 0 0 calc(2px + var(--level, 0) * 9px) rgba(0, 230, 118, 0.4); }
         #voice-bar { flex: 1 0 100%; display: none; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 0.88rem; }
         .voice-text { flex: 1 1 130px; min-width: 0; color: #ddd; }
         .voice-pick { background: var(--surface-2); color: #ddd; padding: 8px 10px; }
@@ -636,7 +636,6 @@
         .voice-load i { position: absolute; inset: 0 auto 0 0; background: #1d3a52; }
         .voice-load b { position: relative; font-size: 0.78rem; color: #9fd8ff; }
 
-        .turn-tool.ear { box-shadow: 0 0 0 calc(var(--level, 0) * 9px) rgba(0, 230, 118, 0.35); }
         #stand-text { flex: 1 1 90px; min-width: 0; color: #ddd; }
         #camera-view { display: none; position: fixed; box-sizing: border-box; padding: 0; margin: 0; border-radius: 12px; border: 0; outline: 2px solid #ffb300; overflow: hidden; background: #000; z-index: 600; }
         #camera-view.found { outline-color: var(--accent); }
@@ -1075,9 +1074,9 @@
 <script src="caller.js?v=11"></script>
 <script src="voice.js?v=38"></script>
 <script src="board-math.js?v=1"></script>
-<script src="vision.js?v=7"></script>
-<script src="stand.js?v=14"></script>
-<script src="camera.js?v=13"></script>
+<script src="vision.js?v=8"></script>
+<script src="stand.js?v=15"></script>
+<script src="camera.js?v=14"></script>
 <script>
     const txt = { bust: 'BUST', win: 'Wins!' };
 

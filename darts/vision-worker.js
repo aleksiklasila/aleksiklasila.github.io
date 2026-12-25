@@ -88,6 +88,13 @@ function sharpness(p) {
     return sum;
 }
 
+// The same next to how much light and dark there is, which tells of a blurred picture of any board.
+function crispness(p) {
+    let n = 0, a = 0, b = 0;
+    for(let y = 60; y < S - 60; y += 4) for(let x = 60; x < S - 60; x += 4) { const v = p[S * S + y * S + x]; n++; a += v; b += v * v; }
+    return sharpness(p) / (4 * n * Math.max(1e-6, b / n - (a / n) ** 2));
+}
+
 // The graphics chip is several times faster where there is a good one, but not every driver
 // calculates right. So it gets ready beside the processor and takes over only once it has given
 // the same answer in clearly less time.
@@ -305,7 +312,7 @@ function around(cal) {
 // quick: a live picture, where the next one comes at once and evens out what this one lacks.
 async function look({ data, w, h, near, quick }) {
     const session = await load(), levels = pyramid(data, w, h);
-    let cal = near, sure = 0, sharp = 0, first = null, found = false;
+    let cal = near, sure = 0, sharp = 0, crisp = 0, first = null, found = false;
     // Straightens the picture by what is known and reads the board again, more exactly.
     const refine = async () => {
         const m = cal && fit(CANON, cal);
@@ -313,7 +320,7 @@ async function look({ data, w, h, near, quick }) {
         const p = picture(levels, m), maps = await run(session, p), b = readBoard(maps);
         sure = b.sure;
         cal = b.cal.map(q => at(m, q));
-        sharp = sharpness(p);
+        sharp = sharpness(p); crisp = crispness(p);
         first = { maps, m };
         return true;
     };
@@ -337,7 +344,7 @@ async function look({ data, w, h, near, quick }) {
     if(!toPhoto) return null;
     const heat = new Float32Array(GRID * GRID);
     addHeat(heat, first.maps, mul(inv(first.m), toPhoto));
-    return { cal, sure, sharp, heat };
+    return { cal, sure, sharp, crisp, heat };
 }
 
 // --- THE PHONE ON A STAND ---

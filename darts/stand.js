@@ -164,6 +164,7 @@ const Stand = (() => {
             if(my !== run) return;
             const now = performance.now();
             near = on.cal = res && res.sure >= 0.6 ? res.cal : null;
+            if(near && res.crisp) on.crisp = (on.crisp || []).concat(res.crisp).slice(-5);
             if(!near) {
                 still = [];
                 if(++lost === 8) { fresh(); seen = []; }
@@ -196,7 +197,7 @@ const Stand = (() => {
         }
         if(my !== run) return;
         const mid = near.map((_, i) => [0, 1].map(k => still.map(s => s.cal[i][k]).sort((a, b) => a - b)[still.length >> 1]));
-        on = { stream, video, cal: mid, box: Camera.boardBox(mid, video.videoWidth, video.videoHeight), size: on.size };
+        on = { stream, video, crisp: on.crisp, cal: mid, box: Camera.boardBox(mid, video.videoWidth, video.videoHeight), size: on.size };
         // Darts that are still in the board keep their score.
         carry = { old: placed, oldTips: tips };
         placed = new Map(); ghosts = new Set(); tips = [];
@@ -368,7 +369,7 @@ const Stand = (() => {
         get eye() {
             if(!on) return null;
             const name = (t) => { const p = placed.get(t.id), d = p && p.step === step() && !hasTotal() && isThrown(dartState[p.idx]) ? dartState[p.idx] : Camera.fieldOf(t.p); return Camera.label(d); };
-            return { video: on.video, cal: on.cal, tips: (hunting && seen.length ? seen.map(t => tips.find(o => apart(o, t) < 12) || t) : tips.filter((t, i) => !ghosts.has(t.id) && !(placed.get(t.id) && tips.findIndex(o => placed.get(o.id) === placed.get(t.id)) < i))).map(t => ({ p: t.p, name: name(t) })), still: !hunting, size: on.cal ? Math.hypot(on.cal[0][0] - on.cal[2][0], on.cal[0][1] - on.cal[2][1]) + Math.hypot(on.cal[1][0] - on.cal[3][0], on.cal[1][1] - on.cal[3][1]) : 0 };
+            return { video: on.video, cal: on.cal, tips: (hunting && seen.length ? seen.map(t => tips.find(o => apart(o, t) < 12) || t) : tips.filter((t, i) => !ghosts.has(t.id) && !(placed.get(t.id) && tips.findIndex(o => placed.get(o.id) === placed.get(t.id)) < i))).map(t => ({ p: t.p, name: name(t) })), still: !hunting, blurred: !!on.crisp && on.crisp.length >= 3 && Math.max(...on.crisp) < 0.12, size: on.cal ? Math.hypot(on.cal[0][0] - on.cal[2][0], on.cal[0][1] - on.cal[2][1]) + Math.hypot(on.cal[1][0] - on.cal[3][0], on.cal[1][1] - on.cal[3][1]) : 0 };
         },
         get state() { return { on: !!on, ear, tips, hunting, locked, stirred: performance.now() - stirred < 5000, ask: on ? ask : null }; } };
 })();
