@@ -335,7 +335,7 @@ body.mui-desk #info-panel { min-height: 0; } body.mui-desk #control-group-bar { 
 /* (A low screen: the open menu takes the map's place.) */
 @media (max-height: 600px) { body.mui-desk.mui-menu-open #minimap-wrap { display: none; } }
 body.mui-desk :is(#info-panel, #build-bar, #build-selected-desc, #bb-menu-host, .bb-things-wrap) { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
-body.mui-desk .bb-thing { touch-action: none; } body.mui-desk.mui-bar-long .bb-thing, body.mui-desk .info-research-thing-btn { touch-action: pan-y; }
+body.mui-desk .bb-thing { touch-action: none; } body.mui-desk.mui-bar-long.tiles-locked .bb-thing, body.mui-desk .info-research-thing-btn { touch-action: pan-y; }
 body.mui-desk .bb-things-wrap { align-items: flex-start; }
 /* (The edges to drag: as wide as a finger finds, a grip on each; none while locked.) */
 body.mui-desk.layout-locked .panel-resizer { display: none; }

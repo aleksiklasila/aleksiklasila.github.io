@@ -2,12 +2,13 @@
 
 // The player's screen layout: the panels' sizes (main.js initPanelResizers), the bottom bar's tiles (bottom_bar.js)
 // and the research menus' tiles (info_research_static.js), each kept in localStorage. A panel's edge or a tile is
-// dragged at any time, unless the lock in the top bar (#btn-layout-lock) is on: then nothing of it moves. The settings
-// have the default layout.
+// dragged at any time, unless its lock (#btn-locks in the top bar lists them) is on: #btn-layout-lock for the panels and the research menus'
+// tiles, #btn-tiles-lock for the bottom bar's tiles. The settings have the default layout.
 
 const LAYOUT_LOCK_STORE = 'defence3.layoutLocked';
+const TILES_LOCK_STORE = 'defence3.tilesLocked';
 const LAYOUT_DRAG_PX = 12;      // (a press on a tile that slid less is a click)
-let layoutLocked = false;
+let layoutLocked = false, tilesLocked = false;
 let _layoutNoticeAt = -Infinity;
 let _matchWindowsReady = false; // (the page's, once set up: not the sim worker's)
 perMatch(() => { closeMatchWindows(); });
@@ -15,6 +16,7 @@ perMatch(() => { closeMatchWindows(); });
 // over the result, the main menu and the next match.
 function closeMatchWindows() {
     if (!_matchWindowsReady) return;
+    locksMenuOpen(false);
     setResearchPopupOpen(false);
     setResearchStatMatrixPopupOpen(false);
     setUnitStateHelpPopupOpen(false);
@@ -29,19 +31,50 @@ function _layoutDefault() {
     if (typeof mobileUiPanelsDefault === 'function') mobileUiPanelsDefault();
 }
 
+// The lock button opens a list under it: each lock and its state, a press on one turns it.
 function setLayoutLocked(on) {
     layoutLocked = !!on;
     try { localStorage.setItem(LAYOUT_LOCK_STORE, layoutLocked ? '1' : '0'); } catch (_) { }
     document.body.classList.toggle('layout-locked', layoutLocked);
-    const b = document.getElementById('btn-layout-lock');
-    if (b) {
-        b.textContent = layoutLocked ? '\u{1F512}' : '\u{1F513}';
-        b.title = layoutLocked ? 'Layout locked: panels and tiles stay where they are. Click to unlock'
-            : 'Layout unlocked: drag a panel\'s edge to resize it, a tile to move it. Click to lock';
-        b.setAttribute('aria-pressed', String(layoutLocked));
-    }
+    _locksShow();
     for (const h of document.querySelectorAll('.panel-resizer')) h.title = layoutEdgeTitle();
 }
+// The bottom bar's tiles. (Locked, a finger on them scrolls a bar with more rows than it shows; unlocked, it drags them
+// any way: mobile_ui.css.)
+function setTilesLocked(on, keep = true) {
+    tilesLocked = !!on;
+    if (keep) try { localStorage.setItem(TILES_LOCK_STORE, tilesLocked ? '1' : '0'); } catch (_) { }
+    document.body.classList.toggle('tiles-locked', tilesLocked);
+    _locksShow();
+}
+function _locksShow() {
+    const b = document.getElementById('btn-locks');
+    if (!b) return;
+    b.textContent = layoutLocked && tilesLocked ? '\u{1F512}' : '\u{1F513}';
+    b.title = `Layout locks: panels ${layoutLocked ? 'locked' : 'unlocked'}, bottom bar ${tilesLocked ? 'locked' : 'unlocked'}. Click to change them`;
+    for (const [id, on] of [['btn-layout-lock', layoutLocked], ['btn-tiles-lock', tilesLocked]]) {
+        const row = document.getElementById(id);
+        row.setAttribute('aria-checked', String(on));
+        row.querySelector('.lock-state').textContent = on ? '\u{1F512} Locked' : '\u{1F513} Unlocked';
+    }
+}
+function locksMenuOpen(on) {
+    const b = document.getElementById('btn-locks'), m = document.getElementById('locks-menu');
+    if (!b || !m || m.hidden === !on) return;
+    m.hidden = !on;
+    b.setAttribute('aria-expanded', String(on));
+    const f = on ? 'addEventListener' : 'removeEventListener';
+    document[f]('pointerdown', _locksOutside, true);
+    window[f]('keydown', _locksKey, true);
+    window[f]('resize', _locksClose);
+    if (!on) return;
+    const r = b.getBoundingClientRect();
+    m.style.top = r.bottom + 4 + 'px';
+    m.style.left = Math.max(4, Math.min(window.innerWidth - m.offsetWidth - 4, r.left + r.width / 2 - m.offsetWidth / 2)) + 'px';
+}
+function _locksClose() { locksMenuOpen(false); }
+function _locksOutside(ev) { if (!(ev.target instanceof Element && ev.target.closest('#locks-menu, #btn-locks'))) _locksClose(); }
+function _locksKey(ev) { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); _locksClose(); } }
 // (Hover text: with Ctrl or Shift held, hover_text.js.)
 function layoutEdgeTitle() {
     return layoutLocked ? 'Layout locked: \u{1F512} in the top bar unlocks it' : 'Drag to resize \u00b7 double click: default size \u00b7 \u{1F513} in the top bar locks it';
@@ -50,9 +83,17 @@ function layoutEdgeTitle() {
 // few seconds).
 function layoutMayChange() {
     if (!layoutLocked) return true;
-    const now = performance.now();
-    if (now - _layoutNoticeAt >= 6000) { _layoutNoticeAt = now; uiNotice('Layout locked: \u{1F512} in the top bar unlocks it.'); }
+    _layoutLockedNotice('Layout locked: \u{1F512} in the top bar unlocks it.');
     return false;
+}
+function tilesMayMove() {
+    if (!tilesLocked) return true;
+    _layoutLockedNotice('Bottom bar locked: \u{1F512} in the top bar unlocks its tiles.');
+    return false;
+}
+function _layoutLockedNotice(text) {
+    const now = performance.now();
+    if (now - _layoutNoticeAt >= 6000) { _layoutNoticeAt = now; uiNotice(text); }
 }
 
 // A short line at the top of the game view, gone after a few seconds.
@@ -96,8 +137,17 @@ function initLayoutEdit() {
     let on = false;
     try { on = localStorage.getItem(LAYOUT_LOCK_STORE) === '1'; } catch (_) { }
     setLayoutLocked(on);
-    const b = document.getElementById('btn-layout-lock'), def = document.getElementById('btn-layout-default');
-    if (b) b.addEventListener('click', () => { b.blur(); setLayoutLocked(!layoutLocked); uiNotice(layoutLocked ? 'Layout locked.' : 'Layout unlocked: drag a panel\'s edge or a tile.'); });
+    // (Never set: as the layout's lock, which was the tiles' too; on a touch screen locked, a slide there scrolls the bar.)
+    let tiles = null;
+    try { tiles = localStorage.getItem(TILES_LOCK_STORE); } catch (_) { }
+    setTilesLocked(tiles === null ? on || (typeof touchUi !== 'undefined' && touchUi.wanted()) : tiles === '1', false);
+    const b = document.getElementById('btn-locks'), def = document.getElementById('btn-layout-default');
+    if (b) {
+        b.addEventListener('click', () => { b.blur(); locksMenuOpen(document.getElementById('locks-menu').hidden); });
+        const p = document.getElementById('btn-layout-lock'), t = document.getElementById('btn-tiles-lock');
+        p.addEventListener('click', () => { p.blur(); setLayoutLocked(!layoutLocked); });
+        t.addEventListener('click', () => { t.blur(); setTilesLocked(!tilesLocked); });
+    }
     // (Pressed there on purpose: locked too.)
     if (def) def.addEventListener('click', () => { _layoutDefault(); uiNotice('Default layout.'); });
 }

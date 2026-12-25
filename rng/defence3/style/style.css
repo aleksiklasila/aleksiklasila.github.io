@@ -262,7 +262,7 @@
         .panel-resizer { position: absolute; z-index: 30; background: transparent; touch-action: none; }
         body.layout-locked .panel-resizer { cursor: default; }
         body:not(.layout-locked) .panel-resizer:hover, .panel-resizer.active { background: #4a89c7aa; }
-        #ui-notice[hidden], body.mui-full #btn-layout-lock { display: none; }
+        #ui-notice[hidden], body.mui-full #btn-locks, #locks-menu[hidden] { display: none; }
         /* Icons (their words in the hover text); in the touch interface's full map menu with the words. */
         body:not(.mui-full) #hud .hud-icon { width: 30px; padding: 0; text-align: center; font-size: 13px; }
         body:not(.mui-full) .hud-l { display: none; }
@@ -272,7 +272,12 @@
         #hud #btn-default-build[aria-pressed="true"] { border-color: #6f6; color: #9f9; background: rgba(40, 90, 40, .25); }
         #hud #btn-default-auto-upgrade[aria-pressed="true"] { border-color: #4af; color: #8cf; background: rgba(40, 70, 110, .25); }
         #hud .hud-toggle[aria-pressed="false"] { opacity: .75; background: linear-gradient(to top right, transparent calc(50% - 1px), #d66 calc(50% - 1px), #d66 calc(50% + 1px), transparent calc(50% + 1px)); }
-        body.layout-locked #btn-layout-lock { border-color: #c9963a; background: #33260c; }
+        /* The locks, under their button (layout_edit.js locksMenuOpen). */
+        #locks-menu { position: fixed; z-index: 1310; display: grid; gap: 4px; box-sizing: border-box; max-width: calc(100vw - 8px); padding: 5px; border: 1px solid #4a5a6a; border-radius: 7px; background: #0b141bf7; box-shadow: 0 4px 14px #000a; }
+        #locks-menu button { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; padding: 5px 10px; border: 1px solid #35475a; border-radius: 5px; background: #14202b; color: #dbe6ee; font: 13px/16px Arial, sans-serif; text-align: left; cursor: pointer; touch-action: manipulation; }
+        #locks-menu small { display: block; color: #9fb0be; font-size: 11px; }
+        #locks-menu .lock-state { min-width: 82px; white-space: nowrap; }
+        body.layout-locked.tiles-locked #btn-locks, #locks-menu button[aria-checked="true"] { border-color: #c9963a; background: #33260c; }
         #ui-notice { position: fixed; z-index: 1310; top: 52px; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(620px, calc(100vw - 24px)); box-sizing: border-box; padding: 5px 12px;
             border: 1px solid #4a5a6a; border-radius: 6px; background: #0b141bf2; color: #dbe6ee; font-size: 12px; line-height: 16px; text-align: center; pointer-events: none; box-shadow: 0 4px 14px #000a; }
         body.mode-arena #ui-notice { top: 86px; }
