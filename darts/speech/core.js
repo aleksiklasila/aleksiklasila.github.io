@@ -221,26 +221,31 @@ const SpeechCore = (() => {
     }
 
     // Hears the sound several times: alone (null) and after other speech. Each hears some things better, so all have a say.
-    // When the first two write the same, that is it.
-    async function listen(model, audio, leads = [null]) {
-        const heard = [];
+    // sure: it is enough when one text has this share. Without it, when the first two write the same.
+    async function listen(model, audio, leads = [null], sure = 0) {
+        const plain = (text) => text.toLowerCase().replace(/[^a-zåäö0-9]+/g, ' ').trim();
         const top = (list) => {
             const sums = {};
-            list.forEach(({ text, p }) => { const t = text.toLowerCase().replace(/[^a-zåäö0-9]+/g, ' ').trim(); sums[t] = (sums[t] || 0) + p; });
+            list.forEach(({ text, p }) => { const t = plain(text); sums[t] = (sums[t] || 0) + p; });
             return Object.entries(sums).sort((a, b) => b[1] - a[1])[0] || ['', 0];
+        };
+        const heard = [], mixed = () => {
+            const all = new Map();
+            heard.forEach(list => list.forEach(({ text, p }) => {
+                const t = text.replace(/^[\s.,?!]+/, '');
+                if(t) all.set(t, (all.get(t) || 0) + p / heard.length);
+            }));
+            return [...all].map(([text, p]) => ({ text, p })).sort((a, b) => b.p - a.p);
         };
         for(const before of leads) {
             heard.push(await transcribe(model, audio, { before }));
-            if(heard.length !== 2) continue;
-            const [a, b] = heard.map(top);
-            if(a[0] && a[0] === b[0] && a[1] + b[1] > 1.2) break;
+            if(sure) { if(top(mixed())[1] >= sure) break; }
+            else if(heard.length === 2) {
+                const [a, b] = heard.map(top);
+                if(a[0] && a[0] === b[0] && a[1] + b[1] > 1.2) break;
+            }
         }
-        const all = new Map();
-        heard.forEach(list => list.forEach(({ text, p }) => {
-            const t = text.replace(/^[\s.,?!]+/, '');
-            if(t) all.set(t, (all.get(t) || 0) + p / heard.length);
-        }));
-        return [...all].map(([text, p]) => ({ text, p })).sort((a, b) => b.p - a.p);
+        return mixed();
     }
 
     return { RATE, TUNE, mel, readVocab, transcribe, listen };

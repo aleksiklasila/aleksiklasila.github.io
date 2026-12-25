@@ -33,7 +33,7 @@ const Voice = (() => {
 
     // --- THE NETWORK ---
     const Net = (() => {
-        let worker = null, state = saved('darts_pro_voice_net') ? 'saved' : 'none', share = 0, count = 0; // none, saved, loading, ready
+        let worker = null, state = saved('darts_pro_voice_net') ? 'saved' : 'none', share = 0, count = 0, slow = false; // none, saved, loading, ready
         const waiting = new Map();
 
         function start() {
@@ -41,12 +41,12 @@ const Voice = (() => {
             if(state === 'none' && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
             const known = state === 'saved';
             state = 'loading';
-            worker = new Worker('speech/worker.js?v=6');
+            worker = new Worker('speech/worker.js?v=7');
             worker.onmessage = ({ data }) => {
                 if(data.is === 'progress') { share = data.share; if(!known) render(); }
                 else if(data.is === 'downloaded') store('darts_pro_voice_net', '1');
                 else if(data.is === 'ready') {
-                    state = 'ready';
+                    state = 'ready'; slow = data.provider !== 'webgpu';
                     if(!known) { toast(say('ready'), 4000); render(); }
                 } else if(data.is === 'heard') { const w = waiting.get(data.id); waiting.delete(data.id); if(w) w.ok(data.texts); }
                 else if(data.is === 'failed') fail(data.error, known);
@@ -78,7 +78,7 @@ const Voice = (() => {
             });
         }
 
-        return { start, hear, get state() { return state; }, get share() { return share; }, usable: () => state === 'saved' || state === 'ready' || (state === 'loading' && !!saved('darts_pro_voice_net')) };
+        return { start, hear, get slow() { return slow; }, get state() { return state; }, get share() { return share; }, usable: () => state === 'saved' || state === 'ready' || (state === 'loading' && !!saved('darts_pro_voice_net')) };
     })();
 
     // --- LISTENING WITH THE NETWORK ---
@@ -198,7 +198,9 @@ const Voice = (() => {
                     // In a loud room there is no silence: done when the words stay the same.
                     if(same >= 2 && meter.quiet < 0.35) { finish(); return; }
                     if(busy || Net.state !== 'ready') return;
-                    if((meter.quiet > 0.35 && asked.to < meter.to) || total - Math.max(asked.at, meter.from) > RATE * 1.2 && asked.to < meter.to) ask().catch(() => {});
+                    // The words appear while speaking. Where one look takes seconds, the first one waits for a pause.
+                    const [pause, every] = Net.slow ? [0.6, 6] : [0.35, 1.2];
+                    if(asked.to < meter.to && (meter.quiet > pause || total - Math.max(asked.at, meter.from) > RATE * every)) ask().catch(() => {});
                 };
                 ctx.createMediaStreamSource(stream).connect(tap);
                 await ctx.resume();
