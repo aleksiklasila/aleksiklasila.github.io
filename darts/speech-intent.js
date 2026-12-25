@@ -575,7 +575,7 @@ const SpeechIntent = (() => {
         if(ctx.typed || !darts || !darts.length || darts.some(d => d.total !== undefined)) return null;
         text = text.toLowerCase().replace(/[.,;:!?]+(?=\s|$)/g, ' ').replace(/(\S)?vaan(?=si[nmk]+|tupla|tripla)/g, '$1 vaan ').replace(/(hu?ti|ohi)vaan/g, '$1 vaan').replace(/ (van|vain) (?=\S+( \S+)?\s*$)/, ' vaan ')
             .replace(/(^| )uti(?= )/g, '$1huti').replace(/(^| )\S*i\S*pl+aa?(?= \S)/g, '$1tripla').replace(/(^| )[vb]it[ao]ne?n?(?= |$)/g, '$1vitonen').replace(/(^| )si[nmk]+[kp]*u(?= |$)/g, '$1sinkku');
-        const t = ` ${text.replace(/\s+/g, ' ')} `, out = [];
+        const t = ` ${text.replace(/\s+/g, ' ').trim()} `, out = [];
         const put = (i, d, cost) => { if(legal(d) && (d.val !== darts[i].val || d.mult !== darts[i].mult)) out.push({ action: { do: 'set', darts: { [i + 1]: d } }, cost }); };
         const swap = t.match(/^(.*?) (?:ei|not|wasn't|isn't)(?: (?:se|toi|tää|tuo|ollu|ollut|oo|ole|it|a|the))* (\S.*?) (?:vaan|but) (.+)$/), minus = !swap && t.match(/^(.+?) (?:eikä|ei|not)(?: (?:mikään|a|the))? (\S.*)$/);
         if(swap || minus) {
@@ -594,7 +594,9 @@ const SpeechIntent = (() => {
             return out.length ? out.map(o => ({ ...o, cost: Math.max(0, o.cost - far) })) : null;
         }
         // "Viimeinen oli tupla seiska, hei seiska": what is in the board now is what it was not.
-        const or = t.match(/^(.+?) (?:eli|hei|e|a) (\S.*)$/);
+        // The "ei" may be missing altogether when it was said which dart: "toinen oli yksi kahdeksantoista".
+        const bare = t.replace(/(\d),(\d)/g, '$1 $2').match(/^( \S+ oli (?:(?:tripla|tupla|sinkku) )?\S+) ((?:(?:tripla|tupla|sinkku) )?\S+) $/);
+        const or = t.match(/^(.+?) (?:eli|hei|e|a) (\S.*)$/) || (bare && (piece(bare[1], ctx) || {}).place ? bare : null);
         if(or) {
             const right = piece(or[1], ctx), wrong = piece(or[2], ctx), at = right && right.val !== undefined && wrong && wrong.val !== undefined ? darts.map((d, i) => i).filter(i => (!right.place || right.place === i + 1) && darts[i].val === wrong.val && darts[i].mult === (wrong.mult || 1)) : [];
             at.forEach(i => put(i, asDart(right, {}), 0.1 + (darts.length - 1 - i) * 0.05));

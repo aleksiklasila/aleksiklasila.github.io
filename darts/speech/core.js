@@ -88,7 +88,7 @@ const SpeechCore = (() => {
             .concat(['kaksi', 'kolme', 'neljä', 'viisi', 'kuusi', 'seitsemän', 'kahdeksan', 'yhdeksän'].map(w => w + 'kymmentä'));
         const words = ['ykkönen', 'kakkonen', 'kolmonen', 'nelonen', 'vitonen', 'kutonen', 'seiska', 'kasi', 'ysi', 'kymppi', 'kymmenen',
             'ykköstä', 'kakkosta', 'kolmosta', 'nelosta', 'vitosta', 'kutosta', 'kakskymppiä', 'kakskymppi', 'kakskymppinen',
-            'tripla', 'tupla', 'bulli', 'napakymppi', 'ulkobulli', 'huti', 'ohi', 'peru', 'peruuta', 'seuraava', 'sata', 'nolla',
+            'tripla', 'tupla', 'bulli', 'napakymppi', 'ulkobulli', 'huti', 'ohi', 'peru', 'peruuta', 'kumoa', 'seuraava', 'paljonko', 'jäljellä', 'vuoro', 'tilanne', 'heitän', 'uusintaottelu', 'revanssi', 'uusi', 'peli', 'sinkku', 'sata', 'nolla',
             'triple', 'treble', 'double', 'bullseye', 'bull', 'busted', 'undo', 'miss', 'missed', 'twenty', 'thirty', 'forty', 'fifty',
             'sixty', 'seventy', 'eighty', 'ninety', 'hundred', 'twenties'];
         ones.flat().forEach(w => words.push(w, `${w}toista`));
@@ -103,9 +103,14 @@ const SpeechCore = (() => {
             for(const c of w) { n = n[c] = n[c] || {}; n.ring = true; }
             n.$ = true;
         });
+        // So short that there is little to hear.
+        ['huti', 'ohi', 'peru', 'kumoa', 'yks', 'sinkku', 'seiska'].forEach(w => {
+            let n = root;
+            for(const c of w) { n = n[c]; n.brief = true; }
+        });
         return root;
     })();
-    const TUNE = { push: 0.45, ring: 1.8, letters: 12, beam: 5, branch: 4, blank: 0.4 }; // push per letter, up to this many letters; blank: against leaving words out, as in "kaheksan[kyt]"
+    const TUNE = { push: 0.45, ring: 1.8, brief: 0.8, letters: 12, beam: 5, branch: 4, blank: 0.4 }; // push per letter (more for the rings and for words so brief that there is little to hear), up to this many letters; blank: against leaving words out, as in "kaheksan[kyt]"
 
     // Follows a word letter by letter. The push is taken back when the word turns out to be something else.
     function follow(state, piece) {
@@ -117,7 +122,7 @@ const SpeechCore = (() => {
             } else if(node) {
                 if(node[raw]) {
                     node = node[raw];
-                    const more = len++ < TUNE.letters ? (node.ring ? TUNE.ring : TUNE.push) : 0;
+                    const more = len++ < TUNE.letters ? (node.ring ? TUNE.ring : node.brief ? TUNE.brief : TUNE.push) : 0;
                     gain += more; got += more;
                 } else { gain -= got; node = null; len = got = 0; }
             }
