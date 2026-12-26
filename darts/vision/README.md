@@ -49,6 +49,8 @@ In the app, phone on a stand: clips made of photos of 16 rounds, 48 darts, 47 no
 
 From the low left: a 208 second video of a real game, 11 rounds and 33 darts, from a phone at the lower left (17° above the board) that slides a little all the time. Looking at a picture every 0.6 to 1 seconds, and sooner when something may be new, 29 to 30 darts come out right and no round is lost. The wrong ones are a few millimetres off across a wire, or a miss just outside the double. The way of following the board was made with this same video, so other rooms may do worse. The network itself was not trained again.
 
+A second video of the same board from another place (178 seconds, a phone lower left and further away, with an arm in front at every change of turn) was looked at only after all of that had been made. The players call their darts in it. Of the 26 darts called while the board could be seen, about 22 came out as called, and every turn but the first ended within about two seconds of the darts being pulled out.
+
 Home board, one round from 6 angles: 6 of 6 photos and 15 of 15 pairs right. 3 of the photos, and the board itself, were in training, so this says little about other boards.
 
 The same types of darts were in the training photos. Darts that look different are found less often.

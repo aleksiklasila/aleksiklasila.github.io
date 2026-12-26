@@ -128,8 +128,11 @@ async function run(session, input, before) {
     both.set(input);
     if(before) both.set(before, 3 * S * S);
     if(gpu) {
-        try { return (await gpu.session.run({ image: new gpu.lib.Tensor('float32', both, [1, 6, S, S]) })).maps.data; }
+        // While the page is away the phone may take the chip from it, and then no answer ever comes.
+        let late = 0;
+        try { return (await Promise.race([gpu.session.run({ image: new gpu.lib.Tensor('float32', both, [1, 6, S, S]) }), new Promise((_, no) => { late = setTimeout(() => no(new Error('the graphics chip does not answer')), 3000); })])).maps.data; }
         catch(e) { console.warn(e); gpu = null; }
+        finally { clearTimeout(late); }
     }
     const maps = (await session.run({ image: new cpuRuntime.Tensor('float32', both, [1, 6, S, S]) })).maps.data;
     if(!gpuTried) tryGpu(session, both, maps);
@@ -563,7 +566,8 @@ async function standStep({ data, w, h, cal }) {
     // Darts are gone where the board looks like the empty one again and the network agrees.
     // A clear new dart comes first: it can hide the others.
     let gone = [];
-    if(stand.tips.length && d && !(found.length && found[0].sure >= NEW_SURE)) {
+    // With three in there is no fourth: then the others have been pulled out and the next player has thrown already.
+    if(stand.tips.length && d && (stand.tips.length === 3 || !(found.length && found[0].sure >= NEW_SURE))) {
         const dEmpty = stand.empty && change(now, stand.empty.blocks);
         gone = stand.tips.filter(t => !dEmpty || dEmpty[cellOf(t.p)] < CHANGED * 1.5);
         if(gone.length) {
@@ -598,7 +602,7 @@ async function standStep({ data, w, h, cal }) {
     stand.odd = strange ? stand.odd + 1 : 0;
     if(!strange || stand.odd > 6) {
         if(start || added.length || gone.length || strange) { stand.base = null; stand.quiet = 0; }
-        stand.ref = { blocks: now, p }; stand.odd = 0; stand.seen = null;
+        stand.ref = cleared && found.length && stand.empty ? stand.empty : { blocks: now, p }; stand.odd = 0; stand.seen = null;
         stand.base = stand.base || stand.ref;
         if(!stand.tips.length) stand.empty = stand.ref;
     }

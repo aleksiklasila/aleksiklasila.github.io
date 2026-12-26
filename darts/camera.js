@@ -46,24 +46,30 @@ const Camera = (() => {
         else open();
     }
 
+    // resizeMode: a picture cut to size would leave a part of the board out.
+    async function grab(started = () => {}) {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: Tools.eco ? 1280 : 1920 }, height: { ideal: Tools.eco ? 960 : 1440 }, frameRate: { ideal: Tools.eco ? 12 : 30 }, resizeMode: { ideal: 'none' }, zoom: true } });
+        started(stream);
+        const video = document.createElement('video');
+        video.muted = true; video.playsInline = true; video.srcObject = stream;
+        await video.play();
+        return { stream, video };
+    }
+
     async function open() {
         const my = opening = ++tries;
         working(true);
         load(my);
         let stream = null;
         try {
-            // resizeMode: a picture cut to size would leave a part of the board out.
-            stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: Tools.eco ? 1280 : 1920 }, height: { ideal: Tools.eco ? 960 : 1440 }, frameRate: { ideal: Tools.eco ? 12 : 30 }, resizeMode: { ideal: 'none' }, zoom: true } });
-            const video = document.createElement('video');
-            video.muted = true; video.playsInline = true; video.srcObject = stream;
-            await video.play();
+            const got = await grab((s) => { stream = s; });
             if(my !== opening) throw new Error('closed');
             opening = 0;
             store(USED, '1');
             view = null;
             hideHint(); // the picture is in its place
             lens = null;
-            Stand.start(stream, video);
+            Stand.start(stream, got.video);
             paint();
         } catch(e) {
             if(stream) stream.getTracks().forEach(t => t.stop());
@@ -72,6 +78,32 @@ const Camera = (() => {
             working(false);
             toast({ NotAllowedError: 'Salli kamera selaimen asetuksissa', NotFoundError: 'Kameraa ei löydy', NotReadableError: 'Toinen sovellus käyttää kameraa' }[e.name] || 'Kamera ei toimi', 5000);
         }
+    }
+
+    // The phone has taken the camera or stopped the picture, as it does when another app is opened:
+    // it is opened again by itself, and the round goes on where it was.
+    let again = 0;
+    async function reopen() {
+        if(again || opening || !Stand.state.on) return;
+        const my = again = ++tries;
+        for(let i = 0; my === again && Stand.state.on; i++) {
+            if(document.hidden) { await new Promise(r => setTimeout(r, 300)); i--; continue; }
+            let stream = null;
+            try {
+                Stand.release(); // two at a time are too many for some phones
+                const got = await grab((s) => { stream = s; });
+                if(my !== again || !Stand.state.on) { stream.getTracks().forEach(t => t.stop()); break; }
+                lens = null;
+                Stand.swap(stream, got.video);
+                break;
+            } catch(e) {
+                console.warn('Camera:', e);
+                if(stream) stream.getTracks().forEach(t => t.stop());
+                if(i >= 7 || e.name === 'NotAllowedError') { Stand.stop(); toast('Kamera ei toimi', 5000); break; }
+                await new Promise(r => setTimeout(r, Math.min(3000, 400 * 2 ** i)));
+            }
+        }
+        if(my === again) again = 0;
     }
 
     // The first time there is something to download. The game goes on meanwhile.
@@ -98,26 +130,48 @@ const Camera = (() => {
         const track = stream && stream.getVideoTracks()[0], range = track && track.getCapabilities && track.getCapabilities().zoom;
         if(!range || !(range.max > range.min)) return;
         const unit = range.min >= 50 ? range.min : 1; // webcams count from 100
-        const levels = [...(range.min < 0.95 ? [range.min] : []), 1, 2, 3, 5].filter(z => z * unit >= range.min && z * unit <= range.max);
+        // Not further than 3: beyond the lens it has, a phone only enlarges the picture, and the darts are lost in the blur.
+        const levels = [...(range.min < 0.95 ? [range.min] : []), 1, 2, 3].filter(z => z * unit >= range.min && z * unit <= range.max);
         if(levels.length < 2) return;
-        lens = { track, unit, now: (track.getSettings().zoom || unit) / unit };
+        lens = { track, unit, levels, now: (track.getSettings().zoom || unit) / unit };
         zoomBar().innerHTML = levels.map(z => `<button type="button" data-zoom="${z}" onclick="Camera.zoom(${z})">${Number(z.toFixed(1))}×</button>`).join('');
         let kept = 0;
         try { kept = Number(localStorage.getItem(ZOOM)); } catch(e) {}
         showZoom();
-        if(levels.includes(kept)) zoom(kept);
+        if(levels.includes(kept)) { lens.settled = true; zoom(kept); }
     }
     const showZoom = () => zoomBar().querySelectorAll('button').forEach(b => b.classList.toggle('active', Math.abs(b.dataset.zoom - lens.now) < 0.05));
-    async function zoom(z) {
+    async function zoom(z, own = true) {
         const my = lens;
         if(!my) return;
+        if(own) my.settled = true;
         try {
             await my.track.applyConstraints({ advanced: [{ zoom: z * my.unit }] });
             if(my !== lens) return;
             lens.now = z;
-            store(ZOOM, z);
+            if(own) store(ZOOM, z);
             showZoom();
         } catch(e) { console.warn('Zoom:', e); }
+    }
+
+    // Until somebody has chosen, it goes as near as the whole board fits in, once, and comes back if that is no better:
+    // the picture must not be blurred, and the board must be found again.
+    function getNear(eye) {
+        const my = lens, { videoWidth: w, videoHeight: h } = eye.video;
+        if(!my || my.settled || !eye.cal || !eye.still || !(eye.crisp > 0) || eye.tips.length || dartState.some(isThrown)) return;
+        my.settled = true;
+        const m = fit(CAL, eye.cal), edge = m && Array.from({ length: 16 }, (_, i) => mapPoint(m, [230 * Math.cos(i * Math.PI / 8), 230 * Math.sin(i * Math.PI / 8)]));
+        if(!edge) return;
+        const reach = Math.max(...edge.map(([x, y]) => Math.max(Math.abs(x - w / 2) / (w / 2), Math.abs(y - h / 2) / (h / 2))));
+        const best = my.levels.filter(z => z > my.now && z / my.now * reach < 0.9).pop(), was = my.now, crisp = eye.crisp;
+        if(!best || eye.size > 700) return; // near enough already
+        zoom(best, false);
+        setTimeout(() => {
+            const now = Stand.eye;
+            if(my !== lens || my.now !== best || !now) return;
+            // Real detail: a picture that was only enlarged has less of it in the same board.
+            if(!now.cal || now.crisp < 0.8 * crisp) zoom(was, false);
+        }, 6000);
     }
 
     function paint() {
@@ -134,6 +188,7 @@ const Camera = (() => {
             if(cameraShown() && !document.hidden) draw(byId('camera-eye'), eye);
             if(eye.cal || !ready) lostAt = performance.now();
             // Under about 150 pixels across, or blurred, the darts are not seen for sure.
+            getNear(eye);
             const text = !ready ? 'Ladataan…' : !eye.cal ? (performance.now() - lostAt > 4000 ? 'Näytä koko taulu' : 'Etsitään taulua') : eye.tips.length ? '' : eye.size < 280 ? 'Vie lähemmäs' : eye.blurred ? 'Kuva on epätarkka' : 'Taulu näkyy';
             if(text !== shown) caption.textContent = shown = text;
             box.classList.toggle('found', !!eye.cal);
@@ -203,5 +258,5 @@ const Camera = (() => {
     // Whoever has used the camera will use it again: its network is ready before the button is pressed.
     try { if(localStorage.getItem(USED)) window.addEventListener('load', () => setTimeout(() => DartVision.load().then(() => { ready = true; }, () => {}), 800)); } catch(e) {}
 
-    return { open, toggle, paint, zoom, label, fieldOf, sameField, placeOf, boardBox, inOrder };
+    return { open, reopen, toggle, paint, zoom, label, fieldOf, sameField, placeOf, boardBox, inOrder };
 })();

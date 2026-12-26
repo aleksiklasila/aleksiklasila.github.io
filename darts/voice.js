@@ -152,7 +152,7 @@ const Voice = (() => {
         } catch(e) { mic.close(); throw e; }
     }
 
-    let opening = false, refused = false;
+    let opening = false, refused = false, failed = 0, tryAt = 0;
     // Called all the time (stand.js): whenever the microphone should be on and is not listening, it starts again.
     let endedAt = -Infinity;
     function keep() {
@@ -172,14 +172,18 @@ const Voice = (() => {
     function giveUp(why) { stay = false; if(why) setStatus(say(why)); else render(); }
 
     async function offer() {
-        if(session || opening || refused || !canRun || Net.state !== 'ready' || Net.late || !(canThrow() || ended()) || document.hidden) return;
+        if(session || opening || refused || performance.now() < tryAt || !canRun || Net.state !== 'ready' || Net.late || !(canThrow() || ended()) || document.hidden) return;
         if(open && open.stream.getAudioTracks()[0].readyState !== 'live') handsOff();
         if(!open) {
             opening = true;
             try {
                 const mic = await capture(null);
+                failed = 0;
                 if(wanted() && !document.hidden) open = mic; else mic.close();
-            } catch(e) { refused = true; stay = false; render(); toast(say(e.name === 'NotAllowedError' ? 'blocked' : 'other'), 4000); }
+            } catch(e) {
+                // Right after another app the microphone may not be free yet.
+                if(e.name !== 'NotAllowedError' && ++failed < 6) { tryAt = performance.now() + 700 * failed; opening = false; return; }
+                failed = 0; refused = true; stay = false; render(); toast(say(e.name === 'NotAllowedError' ? 'blocked' : 'other'), 4000); }
             opening = false;
             if(session || !open) return;
         }
@@ -426,7 +430,7 @@ const Voice = (() => {
         }
         const typed = hasTotal(), p = players[currentPlayerIndex], thrown = dartState.filter(isThrown), clock = gameMode === 'clock';
         return {
-            sums: totalsFit(), x01: gameMode === 'x01', double: checkoutRule === 'double', score: p.score, typed, thrown: typed ? 0 : thrown.length, fix: Stand.state.on && !typed,
+            sums: totalsFit(), x01: gameMode === 'x01', double: checkoutRule === 'double', score: p.score, typed, thrown: typed ? 0 : thrown.length, fix: Stand.state.on && !typed, still: Stand.state.on && !Stand.state.stirred && !thudded(),
             parts: typed ? (parts && parts.total === dartState[0].total && parts.step === now() ? parts.darts : null) : Stand.state.on ? thrown.map(withNear) : thrown,
             clock, target: clock ? p.score : gameMode === 'shanghai' ? p.history.length : 0, live: clock ? calculateScore(p.score, p).nextTarget : 0
         };
@@ -529,13 +533,14 @@ const Voice = (() => {
         }
         // In a shared game another phone may have heard the same.
         if(best.action.do === 'add' && Online.justCame(best.action.darts)) { close(); return true; }
-        found = all.filter(f => !isCommand(f)).slice(0, 4);
+        // Three darts that were said one by one stay darts, so that one of them can still be put right.
+        found = all.filter(f => !isCommand(f)).slice(0, 4).map(f => ctx.fix && f.action.do === 'total' && f.parts && f.parts.length === 3 ? { ...f, action: { do: 'darts', darts: f.parts } } : f);
         status = '';
         if(back) { if(sure) again(found[0].action); else render(); return sure; } // that round is not on the screen any more
         // The best guess goes in, and what else it could be is in the corner of the dart (offerInstead).
         // What the open microphone only half heard, or what the camera does not agree with, stays in the corner.
         const old = dartState, states = found.map(f => result(f.action, old));
-        if(auto && (!sure || contradicts(best.action, ctx) || tooEarly(best.action))) {
+        if(auto && (!sure || contradicts(best, ctx) || doubted(best.action, texts, ctx) || tooEarly(best.action))) {
             fade(offerInstead([old, ...states]));
         } else {
             enter(found[0], sure);
@@ -579,28 +584,40 @@ const Voice = (() => {
         if(!a.darts && a.do !== 'total') return false;
         if(best.p >= 0.5 && isSame(a)) return false; // the camera and the player agree
         // "Okei, tripla neljätoista" sounds like "toka", but that dart is in already, and the second one is far from it.
-        if(!back && a.do === 'set' && ctx.fix && Object.entries(a.darts).every(([n, d]) => !nearly(ctx, n, d) && dartState.some((o, i) => i !== n - 1 && o.x !== undefined && o.val === d.val && o.mult === d.mult))) return false;
+        if(!back && a.do === 'set' && ctx.fix && !PUTS_RIGHT.test(` ${texts[0].text.toLowerCase().replace(/[.,!?]/g, ' ')} `) && Object.entries(a.darts).every(([n, d]) => !nearly(ctx, n, d) && dartState.some((o, i) => i !== n - 1 && o.x !== undefined && o.val === d.val && o.mult === d.mult))) return false;
         // One dart does not make another round of the last one, when that was given as a number: it is the first of the next.
         if(back && a.do === 'darts' && a.darts.length < 3 && ctx.typed) return false;
         // After the round only what fits its darts: the next player may be talking already.
-        return seen || !back || (a.do === 'set' ? isSure(best) && Object.entries(a.darts).every(([n, d]) => NAMED.test(texts[0].text) || nearly(ctx, n, d)) : isSure(best) && !contradicts(a, ctx));
+        return seen || !back || (a.do === 'set' ? isSure(best) && Object.entries(a.darts).every(([n, d]) => NAMED.test(texts[0].text) || nearly(ctx, n, d)) : isSure(best) && !contradicts(best, ctx));
     }
     // Said among other words or not heard well, but right beside what the camera saw: that is about the dart.
     function beside(best, texts, ctx) {
         const a = best && best.action;
         return !!a && a.do === 'set' && best.p >= APPLY && !!ctx.fix && !(ctx.auto && SpeechIntent.idle(texts[0].text)) && Object.entries(a.darts).every(([n, d]) => nearly(ctx, n, d)) && SpeechIntent.scored(texts[0].text);
     }
+    const PUTS_RIGHT = / (oli|olikin|on|meni|ei|eiku|eikun|eikä|vaan|väärin|korjaa|was|is|not|no) /;
     const NAMED = /(eka|toka|vika|ensim|toi[sn]|kolma|viime|first|second|third|last|vaan|eikä|but|not) ?/i; // tells which dart is meant
     function nearly(ctx, n, d) {
         const p = ctx.parts && ctx.parts[n - 1];
         return !!p && !!p.near && p.near[`${d.val}x${d.mult}`] <= 8;
     }
 
+    // What the camera has seen well is not wiped away by a mere "ohi", which noise is often heard as,
+    // nor by several darts that are nothing like it while the round is still going on.
+    function doubted(a, texts, ctx) {
+        if(!ctx.fix || !ctx.parts) return false;
+        const seen = ctx.parts.filter(d => d.near && d.val);
+        if(a.do === 'set') return Object.entries(a.darts).some(([n, d]) => !d.val && ctx.parts[n - 1] && ctx.parts[n - 1].near && ctx.parts[n - 1].val) && !PUTS_RIGHT.test(` ${texts[0].text.toLowerCase().replace(/[.,!?]/g, ' ')} `) && !NAMED.test(texts[0].text);
+        return a.do === 'darts' && ctx.parts.length < 3 && a.darts.length > 1 && seen.some(p => !a.darts.some(d => p.near[`${d.val}x${d.mult}`] <= 8));
+    }
+
+    const thudded = () => performance.now() - thudAt < 8000;
+
     // A field that the camera has not seen, and nothing has moved at the board: somebody says what is aimed at.
     function tooEarly(a) {
         if(a.next || !Stand.state.on) return false;
         const at = (k) => a.do === 'set' ? k - 1 : a.do === 'add' ? 0 : Number(k), news = a.do === 'add' ? a.darts : Object.entries(a.darts || {}).filter(([k]) => !isThrown(dartState[at(k)])).map(([, d]) => d);
-        const thud = performance.now() - thudAt < 8000;
+        const thud = thudded();
         if(!news.length || (!Stand.state.stirred && !thud && news.some(d => d.val))) return news.length > 0;
         if(Stand.state.hunting) return false;
         // The camera is watching and sees nothing new: a miss is heard as it hits the wall, and three darts are heard more than once.
@@ -621,8 +638,11 @@ const Voice = (() => {
     }
 
     // Three darts are in the board, and what was heard is far from all that the camera could have seen: that is asked first.
-    function contradicts(a, ctx) {
+    function contradicts(f, ctx) {
+        const a = f.action;
         if(!ctx.fix || !ctx.parts || ctx.parts.length < 3) return false;
+        // The whole round, or a sum that no single dart makes, said clearly: the player knows better.
+        if(f.p >= 0.75 && f.heard >= 0.6 && (a.do === 'total' ? a.total > 20 : a.darts && a.darts.length === 3)) return false;
         if(a.do === 'total') return true;
         return a.do === 'darts' && a.darts.filter((d, i) => !nearly(ctx, i + 1, d)).length > 1;
     }

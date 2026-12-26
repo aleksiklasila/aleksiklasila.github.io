@@ -7,22 +7,34 @@ const DartVision = (() => {
     const TIP_MIN = 0.3, TIP_MAYBE = 0.18, TIP_APART = 8, VIEW_APART = 9;
     let worker = null, calls = new Map(), next = 0;
 
+    let answered = false; // before that it may still be downloading
+    function drop(why) { // the next call starts a new one
+        const waiting = calls;
+        worker.terminate(); worker = null; calls = new Map(); answered = false;
+        waiting.forEach(c => c.fail(new Error(why)));
+    }
+    // One that never answers is started again. Time in the background does not count.
+    let tick = performance.now();
+    setInterval(() => {
+        const now = performance.now(), slept = document.hidden || now - tick > 3000;
+        tick = now;
+        if(slept) calls.forEach(c => { c.at = now; });
+        else if(worker && answered && [...calls.values()].some(c => now - c.at > 12000)) drop('vision worker does not answer');
+    }, 1000);
+
     function ask(msg, transfer = []) {
         if(!worker) {
-            worker = new Worker('vision-worker.js?v=10');
+            worker = new Worker('vision-worker.js?v=12');
             worker.onmessage = ({ data }) => {
                 const c = calls.get(data.id);
                 calls.delete(data.id);
+                answered = true;
                 if(c) data.error ? c.fail(new Error(data.error)) : c.ok(data.res);
             };
-            worker.onerror = (e) => { // the next call starts a new one
-                const waiting = calls;
-                worker.terminate(); worker = null; calls = new Map();
-                waiting.forEach(c => c.fail(new Error(e.message || 'vision worker failed')));
-            };
+            worker.onerror = (e) => drop(e.message || 'vision worker failed');
         }
         const id = ++next;
-        return new Promise((ok, fail) => { calls.set(id, { ok, fail }); worker.postMessage({ ...msg, id }, transfer); });
+        return new Promise((ok, fail) => { calls.set(id, { ok, fail, at: performance.now() }); worker.postMessage({ ...msg, id }, transfer); });
     }
 
     const load = () => ask({});
