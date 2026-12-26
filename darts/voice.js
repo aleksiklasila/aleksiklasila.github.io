@@ -13,6 +13,11 @@ const Voice = (() => {
     let status = '', found = [], step = '', before = null, heardIn = null;
     let back = null, busyBack = false; // the round that was just ended, while it is being put right
     let session = null; // what is listening now: {stop, cancel, level}
+    let stay = false; // the microphone was turned on with its button: it listens until it is turned off there
+    let crashes = 0; // of the network, since the microphone was turned on
+    let works = false; // the browser's recognition has answered something
+    const wanted = () => stay || (Stand.state.on && Stand.state.ear);
+    const lasting = () => !!session && (session.auto || stay); // goes on whatever happens in the game
 
     // Two or three words at most: whoever reads this is holding darts.
     const T = {
@@ -63,6 +68,7 @@ const Voice = (() => {
         function fail(error, known) {
             console.warn('Speech network:', error);
             const loaded = state === 'ready';
+            crashes++;
             if(window.crossOriginIsolated && error !== 'gone' && (loaded || known)) store(TRIES, 2);
             if(worker) worker.terminate();
             worker = null;
@@ -138,9 +144,9 @@ const Voice = (() => {
     // --- THE MICROPHONE THAT STAYS OPEN ---
     // With the phone on a stand (stand.js) nobody taps anything: what is said is weighed against what the camera sees.
     // It is deaf while the caller speaks. What is said while the network is thinking waits in kept.
-    let open = null; // { stream, ctx, take, kept }
+    let open = null; // { stream, ctx, take, kept, at: when it last gave sound }
     async function capture(take) {
-        const mic = { stream: null, ctx: null, take, kept: [], close() {
+        const mic = { stream: null, ctx: null, take, kept: [], at: performance.now(), close() {
             mic.closed = true;
             if(mic.stream) mic.stream.getTracks().forEach(t => t.stop());
             if(mic.ctx && mic.ctx.state !== 'closed') mic.ctx.close().catch(() => {});
@@ -151,18 +157,37 @@ const Voice = (() => {
             await mic.ctx.audioWorklet.addModule(TAP);
             const tap = new AudioWorkletNode(mic.ctx, 'tap', { numberOfOutputs: 0 });
             tap.port.onmessage = ({ data }) => {
+                mic.at = performance.now();
                 if(mic.take) { mic.take(data); return; }
                 mic.kept.push(data);
                 if(mic.kept.length > 80) mic.kept.shift(); // about five seconds
             };
             mic.ctx.createMediaStreamSource(mic.stream).connect(tap);
             await mic.ctx.resume();
+            mic.at = performance.now();
             return mic;
         } catch(e) { mic.close(); throw e; }
     }
 
     let opening = false, refused = false;
-    // Called all the time while the phone is on a stand; does nothing when it is listening already.
+    // Called all the time (stand.js): whenever the microphone should be on and is not listening, it starts again.
+    let endedAt = -Infinity;
+    function keep() {
+        if(session && !session.auto) endedAt = performance.now();
+        if(!wanted()) return;
+        if(document.hidden) { if(open) handsOff(); return; }
+        // A call, another app or the phone's own voice may silence it for good without a word.
+        if(open && performance.now() - open.at > 4000) handsOff();
+        if(canHear()) {
+            if(Net.state === 'saved') {
+                if(crashes < 3) Net.start();
+                else { if(open) handsOff(); if(stay) giveUp('other'); }
+            }
+            offer();
+        } else if(stay && !session && canThrow() && !Caller.talking && performance.now() - endedAt > 400) listenOnce(); // the pause lets the caller begin
+    }
+    function giveUp(why) { stay = false; if(why) setStatus(say(why)); else render(); }
+
     async function offer() {
         if(session || opening || refused || !canRun || Net.state !== 'ready' || Net.late || !(canThrow() || ended()) || document.hidden) return;
         if(open && open.stream.getAudioTracks()[0].readyState !== 'live') handsOff();
@@ -170,8 +195,8 @@ const Voice = (() => {
             opening = true;
             try {
                 const mic = await capture(null);
-                if(Stand.state.ear && Stand.state.on) open = mic; else mic.close();
-            } catch(e) { refused = true; toast(say(e.name === 'NotAllowedError' ? 'blocked' : 'other'), 4000); }
+                if(wanted() && !document.hidden) open = mic; else mic.close();
+            } catch(e) { refused = true; stay = false; render(); toast(say(e.name === 'NotAllowedError' ? 'blocked' : 'other'), 4000); }
             opening = false;
             if(session || !open) return;
         }
@@ -247,7 +272,7 @@ const Voice = (() => {
             over = true;
             close();
             me.level = 0;
-            if(!meter.speech) { session = null; if(!auto) setStatus(say('silent')); return; }
+            if(!meter.speech) { session = null; if(!auto && !stay) setStatus(say('silent')); else render(); return; }
             try {
                 while(busy) await new Promise(ok => setTimeout(ok, 30));
                 if(session !== me) return;
@@ -280,7 +305,7 @@ const Voice = (() => {
                 if(!meter.speech) { hushed = 0; return; }
                 if(meter.quiet > 0.3) { finish(); return; }
             }
-            if(!chunks.length && !auto) { render(); if(navigator.vibrate) navigator.vibrate(25); }
+            if(!chunks.length && !auto) { render(); if(!stay && navigator.vibrate) navigator.vibrate(25); }
             chunks.push(data); total += data.length;
             const begun = meter.speech;
             meter.add(data);
@@ -331,7 +356,7 @@ const Voice = (() => {
             } catch(e) {
                 if(session !== me) return;
                 session = null;
-                if(e.name === 'NotAllowedError') setStatus(say('blocked')); else otherWay('other', listenWithBrowser, Recognition);
+                if(e.name === 'NotAllowedError') giveUp('blocked'); else otherWay('other', listenWithBrowser, Recognition);
             }
         })();
     }
@@ -340,7 +365,7 @@ const Voice = (() => {
     let turned = -Infinity;
     function otherWay(why, start, can) {
         const at = performance.now();
-        if(!can || at - turned < 15000) { setStatus(say(why)); return; }
+        if(!can || at - turned < 15000) { giveUp(why); return; }
         turned = at;
         start();
     }
@@ -348,30 +373,34 @@ const Voice = (() => {
     // --- LISTENING WITH THE BROWSER ---
     function listenWithBrowser() {
         const r = new Recognition();
-        const me = session = { stop: () => r.stop(), cancel: () => r.abort(), level: 0 };
+        const me = session = { stop: () => r.stop(), cancel: () => r.abort(), level: 0, get spoken() { return !!texts; } };
+        const began = performance.now();
         let texts = null, error = '';
         r.lang = 'fi-FI';
         r.interimResults = true;
         r.maxAlternatives = 5;
-        setStatus('');
+        if(stay) render(); else setStatus('');
         r.onresult = (e) => {
             if(session !== me) return;
+            works = true;
             // Some phones never send a final result, or send the sentence in parts.
             const parts = [...e.results], last = parts[parts.length - 1];
             const head = parts.slice(0, -1).map(p => p[0].transcript.trim()).filter(t => !last[0].transcript.trim().startsWith(t)).join(' ');
             texts = [...last].map((a, i) => ({ text: `${head} ${a.transcript}`.trim(), p: 0.5 ** i })).filter(t => t.text);
             words = quoted(texts); render();
         };
-        r.onerror = (e) => { error = { 'not-allowed': 'blocked', 'service-not-allowed': 'blocked', network: 'net', 'no-speech': 'silent', 'language-not-supported': 'lang' }[e.error] || 'other'; };
+        r.onerror = (e) => { if(e.error === 'no-speech') works = true; error = { 'not-allowed': 'blocked', 'service-not-allowed': 'blocked', network: 'net', 'no-speech': 'silent', 'language-not-supported': 'lang' }[e.error] || 'other'; };
         r.onend = () => {
             if(session !== me) return;
             session = null;
             if(texts && texts.length) heard(onPicked(texts));
+            else if(stay && (!error || error === 'silent' || (error === 'other' && works)) && performance.now() - began > 500) render(); // it only paused: keep() goes on
+            else if(stay && error === 'blocked') giveUp(error);
             else if(error && error !== 'silent' && error !== 'blocked') otherWay(error, listenWithNet, canRun && Net.usable());
-            else setStatus(say(error || 'silent'));
+            else giveUp(error || 'silent');
         };
         // Some browsers have the recognition but nothing behind it, and never say so.
-        setTimeout(() => { if(session === me && !texts) { session = null; try { r.abort(); } catch(e) {} otherWay('net', listenWithNet, canRun && Net.usable()); } }, 12000);
+        setTimeout(() => { if(session === me && !texts) { session = null; try { r.abort(); } catch(e) {} if(stay && works) render(); else otherWay('net', listenWithNet, canRun && Net.usable()); } }, 12000);
         try { r.start(); } catch(e) { session = null; otherWay('other', listenWithNet, canRun && Net.usable()); }
     }
 
@@ -477,7 +506,7 @@ const Voice = (() => {
 
     function heard(texts, auto = false) {
         if(answered(texts)) return;
-        if(session === null && Stand.state.on && canThrow()) step = now(); // the darts may have been pulled out while somebody was speaking
+        if(session === null && (Stand.state.on || auto || stay) && canThrow()) step = now(); // the darts may have been pulled out while somebody was speaking
         if(!canThrow() || step !== now()) { close(); return; }
         if(texts.length && Stand.state.ask) { // the camera is in doubt and has asked
             const yes = SpeechIntent.answer(texts[0].text);
@@ -585,7 +614,7 @@ const Voice = (() => {
 
     // A field that the camera has not seen, and nothing has moved at the board: somebody says what is aimed at.
     function tooEarly(a) {
-        if(a.next || Stand.state.stirred) return false;
+        if(a.next || !Stand.state.on || Stand.state.stirred) return false;
         return Object.entries(a.darts || {}).some(([k, d]) => d.val && !isThrown(dartState[a.do === 'set' ? k - 1 : k]));
     }
 
@@ -595,7 +624,7 @@ const Voice = (() => {
         const list = found, shown = status, state = JSON.stringify(dartState);
         clearTimeout(fading);
         fading = setTimeout(() => {
-            if(found !== list || status !== shown || (session && !session.auto) || Net.state === 'loading') return;
+            if(found !== list || status !== shown || (session && !lasting()) || Net.state === 'loading') return;
             if(slots && JSON.stringify(dartState) === state) dropInstead(slots);
             close();
         }, 9000);
@@ -691,21 +720,38 @@ const Voice = (() => {
     // Lets the caller speak, unless somebody is saying something.
     function giveWay() {
         if(!session) return true;
+        if(stay && !session.auto && !session.spoken) { stopAll(); return true; } // it listens again after the caller
         return session.auto && !session.spoken; // the open microphone is deaf meanwhile
     }
 
     // --- BUTTONS ---
     function toggle() {
-        if(session && !session.auto) { session.stop(); return; }
-        if(Stand.state.on && canHear()) { Stand.toggleEar(); return; }
+        if(isOn()) {
+            stay = false;
+            if(Stand.state.on && Stand.state.ear && canHear()) Stand.toggleEar(); // turns everything off
+            else if(session && !session.auto && session.spoken) session.stop(); // what was just said still counts
+            else { stopAll(); handsOff(); }
+            render();
+            return;
+        }
+        crashes = 0; refused = false;
+        if(Stand.state.on && canHear()) { if(!Stand.state.ear) Stand.toggleEar(); render(); return; }
         if(!canThrow()) return;
-        stopAll();
         Caller.quiet();
+        stay = true;
+        if(canHear()) { Net.start(); if(!saved(KNOWS)) toast(say('hint'), 5000); render(); }
+        else listenOnce();
+    }
+
+    const isOn = () => stay || (!!session && !session.auto) || (Stand.state.on && Stand.state.ear && canHear() && !refused);
+
+    function listenOnce() {
+        stopAll();
         back = null;
         found = []; step = now();
         if(canRun && Net.usable()) listenWithNet();
         else if(Recognition) listenWithBrowser();
-        else setStatus(say('net'));
+        else giveUp('net');
     }
 
     function stopAll() {
@@ -715,7 +761,7 @@ const Voice = (() => {
     }
 
     function close() {
-        if(!session || !session.auto) stopAll();
+        if(!lasting()) stopAll();
         status = ''; found = [];
         render();
     }
@@ -727,16 +773,16 @@ const Voice = (() => {
         setTimeout(() => { if(status === text) { status = ''; render(); } }, 3500);
     }
 
-    function setStatus(text) { status = text; render(); if(!session || session.auto) fade(); }
+    function setStatus(text) { status = text; render(); if(!session || lasting()) fade(); }
 
     function render() {
-        byId('btn-mic').classList.toggle('live', !!session && !session.auto);
+        byId('btn-mic').classList.toggle('live', stay || (!!session && !session.auto));
         byId('btn-mic').classList.toggle('ear', !!open);
         if(!session) byId('btn-mic').style.removeProperty('--level');
         // A word or two when nothing was understood. That it listens is seen on its button, and a score where the scores are.
         const bar = byId('voice-bar'), browser = !(canRun && Net.usable()), asked = !!session && !session.auto, getting = canRun && browser && (asked || Net.state === 'loading');
         if(!asked) words = '';
-        const starting = !browser && canRun && Net.state === 'loading' && (asked || (Stand.state.on && Stand.state.ear));
+        const starting = !browser && canRun && Net.state === 'loading' && (asked || wanted());
         const text = (asked ? words : '') || status || (starting ? say('starting') : asked && !saved(KNOWS) ? say('hint') : '');
         bar.style.display = text || getting ? 'flex' : 'none';
         const offer = !canRun || !browser || !(text || getting) || text === say('blocked') ? '' : Net.state === 'loading'
@@ -751,7 +797,7 @@ const Voice = (() => {
 
     // A new turn clears what was heard in the last one.
     function turnChanged() {
-        if(busyBack || (session && !session.auto && Stand.state.on)) return;
+        if(busyBack || (session && !session.auto && (Stand.state.on || stay))) return;
         if(status && step !== now()) close();
     }
 
@@ -775,5 +821,5 @@ const Voice = (() => {
     if(!canRun && !Recognition) window.addEventListener('load', () => { byId('btn-mic').style.display = 'none'; }); // no way to listen here
     if(canRun && Net.state === 'saved') window.addEventListener('load', () => setTimeout(Net.start, 1500));
 
-    return { keepPicked, toggle, close, turnChanged, download, offer, handsOff, canHear, prepare, giveWay, get soon() { return performance.now() - soon < 300; }, get listening() { return !session ? '' : session.auto ? 'open' : 'asked'; } };
+    return { keepPicked, toggle, close, turnChanged, download, keep, get on() { return isOn(); }, handsOff, canHear, prepare, giveWay, get soon() { return performance.now() - soon < 300; }, get listening() { return !session ? '' : session.auto ? 'open' : 'asked'; } };
 })();

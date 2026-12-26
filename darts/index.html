@@ -637,10 +637,16 @@
         .voice-load b { position: relative; font-size: 0.78rem; color: #9fd8ff; }
 
         #stand-text { flex: 1 1 90px; min-width: 0; color: #ddd; }
-        #camera-view { display: none; position: fixed; box-sizing: border-box; padding: 0; margin: 0; border-radius: 12px; border: 0; outline: 2px solid #ffb300; overflow: hidden; background: #000; z-index: 600; }
-        #camera-view.found { outline-color: var(--accent); }
-        #camera-eye { display: block; width: 100%; height: 100%; }
-        #camera-text { position: absolute; inset: auto 0 0 0; padding: 3px 6px 4px; font-size: 0.8rem; text-align: center; color: #fff; background: rgba(0, 0, 0, 0.65); white-space: pre; }
+        #camera-view { display: none; position: sticky; left: 0; top: 0; flex: 0 0 124px; box-sizing: border-box; padding: 0; margin: 0; border-radius: 10px; border: 2px solid #ffb300; overflow: hidden; background: #000; z-index: 5; }
+        #camera-view.large { position: fixed; z-index: 600; }
+        #camera-view.found { border-color: var(--accent); }
+        #camera-eye { position: absolute; inset: 0; width: 100%; height: 100%; }
+        #camera-text { position: absolute; inset: auto 0 0 0; padding: 2px 4px 3px; font-size: 0.72rem; text-align: center; color: #fff; background: rgba(0, 0, 0, 0.65); white-space: pre-wrap; }
+        #camera-view.large #camera-text { font-size: 0.9rem; }
+
+        #camera-zoom { display: none; position: fixed; transform: translateX(-50%); z-index: 601; gap: 6px; }
+        #camera-zoom button { min-width: 46px; height: 40px; padding: 0 8px; border-radius: 20px; background: rgba(0, 0, 0, 0.65); color: #fff; font-weight: 700; }
+        #camera-zoom button.active { background: var(--accent); color: #000; }
 
         #board-hint {
             position: absolute; left: 14px; bottom: 14px; display: none; pointer-events: none;
@@ -822,6 +828,7 @@
                 touch-action: pan-y; padding: 6px; gap: 6px; border-bottom: none; min-height: 0;
             }
             .player-column { flex: 0 0 auto; }
+            #camera-view:not(.large) { flex-basis: 110px; }
             #turn-bar { grid-column: 1; grid-row: 3; padding: 6px 6px 0; gap: 4px; }
             #turn-bar .turn-slot { flex: 1 1 17%; height: 34px; }
             #turn-bar .turn-total { flex: 1 1 30%; height: 34px; }
@@ -996,6 +1003,7 @@
 </div>
 
 <button type="button" id="camera-view" onclick="Camera.resize()" aria-label="Camera picture" title="Camera picture"><canvas id="camera-eye"></canvas><b id="camera-text"></b></button>
+<div id="camera-zoom" role="group" aria-label="Zoom"></div>
 
 <input type="file" id="import-file" accept=".json,application/json" style="display:none;">
 
@@ -1072,11 +1080,11 @@
 <script src="speech-intent.js?v=48"></script>
 <script src="finnish.js?v=7"></script>
 <script src="caller.js?v=11"></script>
-<script src="voice.js?v=41"></script>
+<script src="voice.js?v=42"></script>
 <script src="board-math.js?v=1"></script>
 <script src="vision.js?v=8"></script>
-<script src="stand.js?v=15"></script>
-<script src="camera.js?v=14"></script>
+<script src="stand.js?v=16"></script>
+<script src="camera.js?v=15"></script>
 <script>
     const txt = { bust: 'BUST', win: 'Wins!' };
 
@@ -2151,7 +2159,7 @@
         updateScorePad(res);
         Voice.turnChanged();
         Caller.look();
-        byId('btn-mic').disabled = !canThrow();
+        byId('btn-mic').disabled = !canThrow() && !Voice.on;
         byId('btn-cam').disabled = !canThrow() && !Stand.state.on;
         updateActionButtons(res);
         Online.updateTitle();
@@ -4737,14 +4745,18 @@
         const sb = document.getElementById('scoreboard');
         if(!el || !sb) return;
         const e = el.getBoundingClientRect(), b = sb.getBoundingClientRect();
-        sb.scrollBy({ left: (e.left + e.width / 2) - (b.left + b.width / 2), top: (e.top + e.height / 2) - (b.top + b.height / 2), behavior: 'smooth' });
+        // The camera's picture covers the beginning of it.
+        const cam = sb.querySelector('#camera-view'), column = getComputedStyle(sb).flexDirection === 'column', x = cam && !column ? cam.offsetWidth : 0, y = cam && column ? cam.offsetHeight : 0;
+        sb.scrollBy({ left: (e.left + e.width / 2) - (b.left + (b.width + x) / 2), top: (e.top + e.height / 2) - (b.top + (b.height + y) / 2), behavior: 'smooth' });
     }
 
     function renderScoreboard() {
         const board = document.getElementById('scoreboard');
         board.classList.toggle('cricket', gameMode === 'cricket');
         const wins = seriesWins();
-        board.innerHTML = players.map((p, i) => {
+        // The camera's picture (camera.js) stays where it is, before the players.
+        board.querySelectorAll('.player-column').forEach(el => el.remove());
+        board.insertAdjacentHTML('beforeend', players.map((p, i) => {
             const active = gameActive && i === currentPlayerIndex;
             let displayVal = p.score;
             if(p.finished && (gameMode === 'x01' || gameMode === 'clock' || gameMode === 'cricket')) {
@@ -4760,7 +4772,7 @@
                 ${active ? '<div class="turn-hint"></div>' : ''}
                 <div class="stat-line">${statLine(p, active)}</div>
                 ${gameMode === 'cricket' ? cricketMarksHtml(p.marks) : ''}</div>`;
-        }).join('');
+        }).join(''));
         scrollToActivePlayer();
     }
 

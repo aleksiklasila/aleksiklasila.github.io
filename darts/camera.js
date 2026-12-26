@@ -60,7 +60,7 @@ const Camera = (() => {
         load(my);
         let stream = null;
         try {
-            stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } } });
+            stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 }, zoom: true } });
             const video = document.createElement('video');
             video.muted = true; video.playsInline = true; video.srcObject = stream;
             await video.play();
@@ -69,6 +69,7 @@ const Camera = (() => {
             store(USED, '1');
             view = null;
             hideHint(); // the picture is in its place
+            lens = null;
             Stand.start(stream, video);
             paint();
         } catch(e) {
@@ -94,40 +95,78 @@ const Camera = (() => {
         return { x, y, w: Math.min(w, Math.max(...xs) + pad) - x, h: Math.min(h, Math.max(...ys) + pad) - y };
     }
 
-    // What the camera sees is on the screen for as long as it is on. It is large until the board has been found,
-    // then small in the corner; a tap makes it large or small again.
-    let painting = false, large = false, found = 0, ready = false, shown = '', lostAt = 0;
+    // What the camera sees is the first tile of the scoreboard for as long as it is on, out of the way of the board.
+    // A tap makes it large or small again.
+    let painting = false, large = false, ready = false, shown = '', lostAt = 0;
+    let box, canvas, caption, zoomBar; // found when first needed: the page's own script comes after this one
+    function place() {
+        const home = large ? document.body : byId('scoreboard');
+        if(box.parentNode !== home) home.prepend(box);
+        box.classList.toggle('large', large);
+        zoomBar.style.display = large && lens ? 'flex' : 'none';
+        if(!large) box.style.cssText = 'display:block';
+    }
+
+    // --- ZOOM ---
+    // Real zoom of the camera, which on many phones changes to another lens. Where there is none, there are no buttons.
+    const ZOOM = 'darts_pro_cam_zoom';
+    let lens = null; // { track, unit: what 1x is to the camera, now }
+    function findLens(stream) { // some browsers know the range only a moment after the camera has started
+        const track = stream && stream.getVideoTracks()[0], range = track && track.getCapabilities && track.getCapabilities().zoom;
+        if(!range || !(range.max > range.min)) return;
+        const unit = range.min >= 50 ? range.min : 1; // webcams count from 100
+        const levels = [...(range.min < 0.95 ? [range.min] : []), 1, 2, 3, 5].filter(z => z * unit >= range.min && z * unit <= range.max);
+        if(levels.length < 2) return;
+        lens = { track, unit, now: (track.getSettings().zoom || unit) / unit };
+        zoomBar.innerHTML = levels.map(z => `<button type="button" data-zoom="${z}" onclick="Camera.zoom(${z})">${Number(z.toFixed(1))}×</button>`).join('');
+        let kept = 0;
+        try { kept = Number(localStorage.getItem(ZOOM)); } catch(e) {}
+        showZoom();
+        if(levels.includes(kept)) zoom(kept);
+    }
+    const showZoom = () => zoomBar.querySelectorAll('button').forEach(b => b.classList.toggle('active', Math.abs(b.dataset.zoom - lens.now) < 0.05));
+    async function zoom(z) {
+        const my = lens;
+        if(!my) return;
+        try {
+            await my.track.applyConstraints({ advanced: [{ zoom: z * my.unit }] });
+            if(my !== lens) return;
+            lens.now = z;
+            store(ZOOM, z);
+            showZoom();
+        } catch(e) { console.warn('Zoom:', e); }
+    }
+
     function paint() {
-        large = true; found = 0; lostAt = performance.now();
+        [box, canvas, caption, zoomBar] = ['camera-view', 'camera-eye', 'camera-text', 'camera-zoom'].map(byId);
+        large = false; lostAt = performance.now();
         if(painting) return;
         painting = true;
-        const box = byId('camera-view'), step = () => {
+        const step = () => {
             const eye = Stand.eye;
-            box.style.display = eye ? 'block' : 'none';
-            if(!eye) { painting = false; return; }
-            if(!found && eye.cal) found = performance.now();
-            if(found && found !== Infinity && performance.now() - found > 1200) { found = Infinity; large = false; } // long enough to see that it was found
-            if(!found && dartState.some(isThrown)) { found = Infinity; large = false; } // somebody scores by hand: out of the way
-            draw(byId('camera-eye'), eye);
+            if(!eye) { painting = false; zoomBar.style.display = 'none'; box.style.display = 'none'; return; }
+            place();
+            if(!lens) findLens(eye.video.srcObject);
+            draw(canvas, eye);
             if(eye.cal || !ready) lostAt = performance.now();
             // Under about 150 pixels across, or blurred, the darts are not seen for sure.
             const text = !ready ? 'Ladataan…' : !eye.cal ? (performance.now() - lostAt > 4000 ? 'Näytä koko taulu' : 'Etsitään taulua') : eye.tips.length ? eye.tips.map(t => t.name).join('  ') : eye.size < 280 ? 'Vie lähemmäs' : eye.blurred ? 'Kuva on epätarkka' : 'Taulu näkyy';
-            if(text !== shown) byId('camera-text').textContent = shown = text;
+            if(text !== shown) caption.textContent = shown = text;
             box.classList.toggle('found', !!eye.cal);
             eye.still && !large ? setTimeout(step, 80) : requestAnimationFrame(step);
         };
         step();
     }
-    function resize() { large = !large; found = Infinity; }
+    function resize() { large = !large; place(); }
 
     function draw(c, { video, cal, tips }) {
         const w = video.videoWidth, h = video.videoHeight;
         if(!w || !h) return;
         const room = byId('view-slider').getBoundingClientRect(), k0 = large ? Math.min((room.width - 16) / w, (room.height - 16) / h) : 0;
-        const cw = large ? Math.round(w * k0) : 124, ch = large ? Math.round(h * k0) : 124, box = byId('camera-view').style;
-        box.width = `${cw}px`; box.height = `${ch}px`;
-        box.left = `${room.left + (large ? (room.width - cw) / 2 : 8)}px`;
-        box.top = `${large ? room.top + 8 : room.bottom - ch - 8}px`;
+        const cw = large ? Math.round(w * k0) : box.clientWidth, ch = large ? Math.round(h * k0) : box.clientHeight;
+        if(!cw || !ch) return;
+        if(large) box.style.cssText = `display:block;width:${cw}px;height:${ch}px;left:${room.left + (room.width - cw) / 2}px;top:${room.top + 8}px`;
+        if(large) { zoomBar.style.left = `${room.left + room.width / 2}px`; zoomBar.style.top = `${room.top + 16}px`; }
         const whole = { x: 0, y: 0, w, h }, to = cal && !large ? boardBox(cal, w, h) : whole;
         if(!view || view.of !== `${w}x${h}`) view = { ...whole, of: `${w}x${h}` };
         for(const i in whole) view[i] += (to[i] - view[i]) * 0.2;
@@ -178,5 +217,5 @@ const Camera = (() => {
     // Whoever has used the camera will use it again: its network is ready before the button is pressed.
     try { if(localStorage.getItem(USED)) window.addEventListener('load', () => setTimeout(() => DartVision.load().then(() => { ready = true; }, () => {}), 800)); } catch(e) {}
 
-    return { open, toggle, resize, label, fieldOf, sameField, offerOther, boardBox, inOrder };
+    return { open, toggle, resize, zoom, label, fieldOf, sameField, offerOther, boardBox, inOrder };
 })();
