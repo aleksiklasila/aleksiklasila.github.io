@@ -804,8 +804,16 @@ const SpeechIntent = (() => {
         const last = (i) => (darts.length - 1 - i) * 0.05; // the newest one is mostly meant
         if(one.val === undefined) { darts.forEach((d, i) => { if(d.val && d.val <= 20) put(i, asDart(one, d), 0.2 + 3 * last(i)); }); return out.length ? out : null; }
         const dart = asDart(one, {}), costs = darts.map(d => off(d, dart));
-        darts.forEach((d, i) => put(i, dart, costs[i] + last(i)));
         const was = / (oli|was) /.test(t); // "se oli tupla kasi": about one that is there already
+        // "Ei, se oli seiska", or "se oli seiska" when nothing has been thrown for a while: one of these is wrong, whatever the camera thinks.
+        // The one beside it, or else the newest.
+        const only = t.trim().split(' ').filter(w => !/^(ei|eiku|eikun|eikä|väärin|väärä|korjaa|korjaus|vaihda|muuta|vaan|vain|se|toi|tuo|tää|tämä|oli|on|olikin|onkin|meni|oikeesti|oikeasti|kyllä|hei|no|siis|joo|äh|hitto|tikka)$/.test(w)).join(' ');
+        if((/ (ei|eiku|eikun|eikä|väärin|väärä|korjaa|korjaus|vaihda|muuta) /.test(t) || (was && ctx.still)) && /^((tripla|tupla|sinkku) )?\S+$/.test(only)) {
+            const by = costs.map((c, i) => c < 0.6 ? c : 0.6 + 8 * last(i)), least = Math.min(...by);
+            darts.forEach((d, i) => put(i, dart, by[i] - least + 0.05));
+            return out.length ? out : null;
+        }
+        darts.forEach((d, i) => put(i, dart, costs[i] + last(i)));
         const there = darts.findIndex(d => d.val === dart.val && d.mult === dart.mult);
         if(there !== -1 && (ctx.auto || darts.length < 3)) out.push({ action: { do: 'set', darts: { [there + 1]: dart } }, cost: 0.1 }); // says what the camera saw
         // One that the camera has not seen.

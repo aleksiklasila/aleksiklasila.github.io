@@ -128,8 +128,11 @@ async function run(session, input, before) {
     both.set(input);
     if(before) both.set(before, 3 * S * S);
     if(gpu) {
-        try { return (await gpu.session.run({ image: new gpu.lib.Tensor('float32', both, [1, 6, S, S]) })).maps.data; }
+        // While the page is away the phone may take the chip from it, and then no answer ever comes.
+        let late = 0;
+        try { return (await Promise.race([gpu.session.run({ image: new gpu.lib.Tensor('float32', both, [1, 6, S, S]) }), new Promise((_, no) => { late = setTimeout(() => no(new Error('the graphics chip does not answer')), 3000); })])).maps.data; }
         catch(e) { console.warn(e); gpu = null; }
+        finally { clearTimeout(late); }
     }
     const maps = (await session.run({ image: new cpuRuntime.Tensor('float32', both, [1, 6, S, S]) })).maps.data;
     if(!gpuTried) tryGpu(session, both, maps);
@@ -563,7 +566,8 @@ async function standStep({ data, w, h, cal }) {
     // Darts are gone where the board looks like the empty one again and the network agrees.
     // A clear new dart comes first: it can hide the others.
     let gone = [];
-    if(stand.tips.length && d && !(found.length && found[0].sure >= NEW_SURE)) {
+    // With three in there is no fourth: then the others have been pulled out and the next player has thrown already.
+    if(stand.tips.length && d && (stand.tips.length === 3 || !(found.length && found[0].sure >= NEW_SURE))) {
         const dEmpty = stand.empty && change(now, stand.empty.blocks);
         gone = stand.tips.filter(t => !dEmpty || dEmpty[cellOf(t.p)] < CHANGED * 1.5);
         if(gone.length) {
@@ -583,7 +587,7 @@ async function standStep({ data, w, h, cal }) {
         const list = stand.seen && near(stand.seen[0].p, added[0].p) ? stand.seen.concat(added[0]) : [added[0]];
         const mean = [0, 1].map(k => list.reduce((a, f) => a + f.p[k], 0) / list.length);
         stand.seen = list;
-        if(list.length < (toWire(onBoard(mean)) < 3 ? 4 : 2)) return { state: 'unsure', added: [], gone: [], sure: b.sure, tips: stand.tips.map(t => ({ id: t.id, p: onBoard(t.p) })) };
+        if(list.length < (toWire(onBoard(mean)) < 2 ? 6 : toWire(onBoard(mean)) < 5 ? 4 : 2)) return { state: 'unsure', added: [], gone: [], sure: b.sure, tips: stand.tips.map(t => ({ id: t.id, p: onBoard(t.p) })) };
         added[0] = { p: mean, sure: list.reduce((a, f) => a + f.sure, 0) / list.length };
     }
     if(added.length) stand.seen = null;
@@ -598,7 +602,7 @@ async function standStep({ data, w, h, cal }) {
     stand.odd = strange ? stand.odd + 1 : 0;
     if(!strange || stand.odd > 6) {
         if(start || added.length || gone.length || strange) { stand.base = null; stand.quiet = 0; }
-        stand.ref = { blocks: now, p }; stand.odd = 0; stand.seen = null;
+        stand.ref = cleared && found.length && stand.empty ? stand.empty : { blocks: now, p }; stand.odd = 0; stand.seen = null;
         stand.base = stand.base || stand.ref;
         if(!stand.tips.length) stand.empty = stand.ref;
     }

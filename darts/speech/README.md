@@ -56,6 +56,7 @@ what went in, and the microphone is deaf while it speaks. Each helps the other:
 
 - The position of every dart tells which fields are how many millimetres away (`parts[i].near`). So "tupla viis" changes the dart that
   could be one, and a sum that differs from the camera's changes the one dart that explains it (`amend`, `explain`, `seen`).
+- What clearly puts something right goes in at once, whatever the camera thinks: "ei, se oli seiska", "toka oli kakskyt", the whole round once more, or its sum.
 - A dart that is called out before the camera finds it goes in at once, and the camera's dart is then taken for the same one. It goes in
   only if something has just moved at the board or was heard to hit something: otherwise somebody is saying what they aim at.
 - Questions are answered aloud (`wish`, `Caller.tell`): "paljonko jäljellä?", "mitä heitän?", "mikä on tilanne?", and "uusintaottelu" when the game is over.
