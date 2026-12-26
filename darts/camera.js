@@ -28,21 +28,13 @@ const Camera = (() => {
     const sameField = (a, b) => a.val === b.val && a.mult === b.mult;
     const label = (d) => d.val ? dartLabel({ v: d.val, m: d.mult }) : '0';
 
-    // A dart within a hair of a wire, or one that the network is not sure of: what else could it be?
-    function otherField(f, sure) {
-        const reach = sure !== undefined && sure < 0.4 ? 4 : 1.2;
-        for(let r = 0.4; r < reach + 0.1; r += 0.4) for(let k = 0; k < 16; k++) {
-            const g = fieldAt(f.x + r * Math.sin(k * Math.PI / 8), f.y + r * Math.cos(k * Math.PI / 8));
-            if(!sameField(f, g)) return g;
-        }
-        return null;
-    }
-
-    // It goes to the corner of the slot, where a tap swaps the two.
-    function offerOther(idx, f, sure) {
-        const other = otherField(f, sure);
-        if(other) offerInstead([dartState, dartState.map((d, i) => i === idx ? { val: other.val, mult: other.mult, missed: !other.val, x: d.x, y: d.y } : d)]);
-        return other;
+    // Where a dart of the round is on a real board, in millimetres; null if nobody knows.
+    function placeOf(d) {
+        if(!d || !d.val || d.x === undefined) return null;
+        const r = Math.hypot(d.x, d.y), part = (a, b, c, e) => c + (r - a) / (b - a) * (e - c);
+        if(r >= TREBLE || !r) return [d.x, d.y];
+        const to = r <= APP_BULL_IN ? part(0, APP_BULL_IN, 0, BULL_IN) : r <= APP_BULL_OUT ? part(APP_BULL_IN, APP_BULL_OUT, BULL_IN, BULL_OUT) : part(APP_BULL_OUT, TREBLE, BULL_OUT, TREBLE);
+        return [d.x * to / r, d.y * to / r];
     }
 
     // --- THE CAMERA ---
@@ -60,7 +52,7 @@ const Camera = (() => {
         load(my);
         let stream = null;
         try {
-            stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 }, zoom: true } });
+            stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: Tools.eco ? 1280 : 1920 }, height: { ideal: Tools.eco ? 960 : 1440 }, frameRate: { ideal: Tools.eco ? 12 : 30 }, zoom: true } });
             const video = document.createElement('video');
             video.muted = true; video.playsInline = true; video.srcObject = stream;
             await video.play();
@@ -83,9 +75,8 @@ const Camera = (() => {
 
     // The first time there is something to download. The game goes on meanwhile.
     function load(my) {
-        let told = false;
-        const slow = setTimeout(() => { if(my === tries && (opening || Stand.state.on)) { told = true; toast('Ladataan kameraa…', 4000); } }, 4000);
-        DartVision.load().then(() => { ready = true; if(told && Stand.state.on) toast('Kamera valmis'); }, () => {}).finally(() => clearTimeout(slow));
+        const slow = setTimeout(() => { if(my === tries && (opening || Stand.state.on)) toast('Ladataan kameraa…', 4000); }, 4000);
+        DartVision.load().then(() => { ready = true; }, () => {}).finally(() => clearTimeout(slow));
     }
 
     // The board and a little around it, inside the picture.
@@ -95,7 +86,7 @@ const Camera = (() => {
         return { x, y, w: Math.min(w, Math.max(...xs) + pad) - x, h: Math.min(h, Math.max(...ys) + pad) - y };
     }
 
-    // What the camera sees is in the tile beside Undo for as long as it is on, and large in the panel that opens from it (tools.js).
+    // What the camera sees is in the camera view.
     let painting = false, ready = false, shown = '', lostAt = 0;
 
     // --- ZOOM ---
@@ -129,50 +120,45 @@ const Camera = (() => {
     }
 
     function paint() {
-        const box = byId('camera-view'), tile = byId('tools'), caption = byId('camera-text');
-        lostAt = performance.now();
+        const box = byId('camera-view'), caption = byId('camera-text');
+        if(!painting) lostAt = performance.now();
         if(painting) return;
         painting = true;
         const step = () => {
             const eye = Stand.eye;
-            box.style.display = eye ? 'block' : 'none';
-            tile.classList.toggle('cam', !!eye);
-            if(!eye) { painting = false; return; }
+            box.classList.toggle('live', !!eye);
+            if(!eye) { caption.textContent = shown = ''; zoomBar().style.display = 'none'; painting = false; return; }
             if(!lens) findLens(eye.video.srcObject);
             zoomBar().style.display = lens ? 'flex' : 'none';
-            draw(byId('tools-eye'), eye, false);
-            if(Tools.open) draw(byId('camera-eye'), eye, true);
+            if(cameraShown() && !document.hidden) draw(byId('camera-eye'), eye);
             if(eye.cal || !ready) lostAt = performance.now();
             // Under about 150 pixels across, or blurred, the darts are not seen for sure.
-            const text = !ready ? 'Ladataan…' : !eye.cal ? (performance.now() - lostAt > 4000 ? 'Näytä koko taulu' : 'Etsitään taulua') : eye.tips.length ? eye.tips.map(t => t.name).join('  ') : eye.size < 280 ? 'Vie lähemmäs' : eye.blurred ? 'Kuva on epätarkka' : 'Taulu näkyy';
+            const text = !ready ? 'Ladataan…' : !eye.cal ? (performance.now() - lostAt > 4000 ? 'Näytä koko taulu' : 'Etsitään taulua') : eye.tips.length ? '' : eye.size < 280 ? 'Vie lähemmäs' : eye.blurred ? 'Kuva on epätarkka' : 'Taulu näkyy';
             if(text !== shown) caption.textContent = shown = text;
-            [box, tile].forEach(el => el.classList.toggle('found', !!eye.cal));
-            eye.still && !Tools.open ? setTimeout(step, 80) : requestAnimationFrame(step);
+            box.classList.toggle('found', !!eye.cal);
+            if(!cameraShown() || document.hidden) setTimeout(step, 400);
+            else if(Tools.eco || eye.still) setTimeout(step, Tools.eco ? 250 : 80);
+            else requestAnimationFrame(step);
         };
         step();
     }
 
-    // In the tile it is the board and what is around it, in the panel the whole picture.
-    function draw(c, { video, cal, tips }, large) {
-        const w = video.videoWidth, h = video.videoHeight;
-        if(!w || !h) return;
+    // The board and what is around it; the whole picture until the board has been found.
+    function draw(c, { video, cal, tips }) {
+        const w = video.videoWidth, h = video.videoHeight, cw = c.clientWidth, ch = c.clientHeight;
+        if(!w || !h || !(cw > 0 && ch > 0)) return;
         const whole = { x: 0, y: 0, w, h };
-        let cw = c.clientWidth, ch = c.clientHeight, part = whole;
-        if(large) {
-            const room = byId('view-slider').getBoundingClientRect(), box = byId('camera-view').style;
-            const k0 = Math.min((Math.min(room.width - 16, 640) - 18) / w, (room.height - byId('tool-row').offsetHeight - 42) / h);
-            cw = Math.round(w * k0); ch = Math.round(h * k0);
-            box.width = `${cw}px`; box.height = `${ch}px`;
-        } else {
-            const to = cal ? boardBox(cal, w, h) : whole;
-            if(!view || view.of !== `${w}x${h}`) view = { ...whole, of: `${w}x${h}` };
-            for(const i in whole) view[i] += (to[i] - view[i]) * 0.2;
-            part = view;
+        let to = whole;
+        if(cal) {
+            const xs = cal.map(p => p[0]), ys = cal.map(p => p[1]), pad = 0.22 * Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+            to = { x: Math.min(...xs) - pad, y: Math.min(...ys) - pad, w: Math.max(...xs) - Math.min(...xs) + 2 * pad, h: Math.max(...ys) - Math.min(...ys) + 2 * pad };
         }
-        if(!(cw > 0 && ch > 0)) return;
+        if(!view || view.of !== `${w}x${h}`) view = { ...whole, of: `${w}x${h}` };
+        for(const i in whole) view[i] += (to[i] - view[i]) * 0.2;
+        const part = view;
         const dpr = window.devicePixelRatio || 1;
         if(c.width !== Math.round(cw * dpr) || c.height !== Math.round(ch * dpr)) { c.width = Math.round(cw * dpr); c.height = Math.round(ch * dpr); }
-        const k = large ? Math.min(cw / w, ch / h) : Math.max(cw / part.w, ch / part.h), ox = cw / 2 - (part.x + part.w / 2) * k, oy = ch / 2 - (part.y + part.h / 2) * k;
+        const k = Math.min(cw / part.w, ch / part.h), ox = cw / 2 - (part.x + part.w / 2) * k, oy = ch / 2 - (part.y + part.h / 2) * k;
         const ctx = c.getContext('2d'), map = cal && homography(CAL, cal), at = (p) => { const [x, y] = map(p); return [x * k + ox, y * k + oy]; };
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.fillStyle = '#000';
@@ -180,17 +166,16 @@ const Camera = (() => {
         ctx.drawImage(video, ox, oy, w * k, h * k);
         if(!map) return;
         ctx.strokeStyle = '#00e676';
-        ctx.lineWidth = large ? 3 : 2;
+        ctx.lineWidth = 2.5;
         ctx.beginPath();
         for(let a = 0; a <= 360; a += 10) ctx.lineTo(...at([172 * Math.sin(a * Math.PI / 180), -172 * Math.cos(a * Math.PI / 180)]));
         ctx.stroke();
-        ctx.font = `700 ${large ? 15 : 11}px sans-serif`;
+        ctx.font = '700 15px sans-serif';
         ctx.textAlign = 'center';
         tips.forEach(t => {
             const [x, y] = at(t.p);
             ctx.fillStyle = '#ff4081';
-            ctx.beginPath(); ctx.arc(x, y, large ? 5 : 3.5, 0, 7); ctx.fill();
-            if(!large) return; // the names are under the picture
+            ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.fill();
             ctx.lineWidth = 3; ctx.strokeStyle = '#000'; ctx.fillStyle = '#fff';
             ctx.strokeText(t.name, x, y - 9); ctx.fillText(t.name, x, y - 9);
         });
@@ -217,5 +202,5 @@ const Camera = (() => {
     // Whoever has used the camera will use it again: its network is ready before the button is pressed.
     try { if(localStorage.getItem(USED)) window.addEventListener('load', () => setTimeout(() => DartVision.load().then(() => { ready = true; }, () => {}), 800)); } catch(e) {}
 
-    return { open, toggle, zoom, label, fieldOf, sameField, offerOther, boardBox, inOrder };
+    return { open, toggle, paint, zoom, label, fieldOf, sameField, placeOf, boardBox, inOrder };
 })();

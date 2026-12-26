@@ -103,14 +103,6 @@ const SpeechLetters = (() => {
         return loose.length && loose[0].fit - free[0].fit > -WORDS ? loose : free;
     }
 
-    // Which of these words was it, if any? words: {word: meaning}, grammar: of those words.
-    function which(lp, words, grammar, least = -6) {
-        const free = plain(lp), top = {};
-        within(lp, grammar).forEach(({ text, fit }) => { const w = text.replace(/ /g, ''), m = words[w]; if(!top[m] || top[m].fit < fit) top[m] = { w, fit }; });
-        const [a, b] = Object.values(top).sort((x, y) => y.fit - x.fit);
-        return a && free.length && a.fit - free[0].fit > least && (!b || a.fit - b.fit > 1) ? a.w : null;
-    }
-
     // As loud as the network is used to.
     function level(sound) {
         let mean = 0, sum = 0;
@@ -120,6 +112,6 @@ const SpeechLetters = (() => {
         return sound.map(v => (v - mean) / dev);
     }
 
-    return { level, texts, which, readWords, plain, within, ofWords };
+    return { level, texts, readWords, plain, within, ofWords };
 })();
 if(typeof module !== 'undefined') module.exports = SpeechLetters;

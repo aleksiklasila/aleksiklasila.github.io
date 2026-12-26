@@ -34,13 +34,6 @@ const SpeechGrammar = (() => {
         return { next };
     }
 
-    const lists = new Map(); // grammars of a few words
-    function oneOf(words) {
-        const key = words.join();
-        if(!lists.has(key)) lists.set(key, grammar(say => say(words)));
-        return lists.get(key);
-    }
-
     const known = {}; // the grammars of the game
     // round: a whole round or its sum may be said too, as when nothing has been put in yet; 'clock': what is said in Around the Clock.
     const sayings = (round = false) => known[round] = known[round] || grammar((say, row) => {
@@ -114,6 +107,6 @@ const SpeechGrammar = (() => {
             'paljonko on jäljellä', 'paljon jäljellä', 'paljonko mulla on vielä', 'mitä mun pitää heittää', 'mitä heitän', 'mihin kannattaa heittää']);
     });
 
-    return { sayings, oneOf };
+    return { sayings };
 })();
 if(typeof module !== 'undefined') module.exports = SpeechGrammar;

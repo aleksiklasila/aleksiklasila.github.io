@@ -6,15 +6,17 @@
 // state back, so there is one truth and a reconnect is just another state.
 // If the host is gone for good, a guest can take its place: it opens the same
 // room code from the last state it got, and everyone else finds it there.
+// In a shared game (coop) nobody owns a player: every device shows the same round, anyone may enter or correct it, and
+// all cameras vote on the darts (stand.js). A guest then sends only the darts it changed, so that two never undo each other's.
 // This file uses the globals of index.html (players, dartState, ...).
 const Online = (() => {
-    const PROTOCOL = 1;
+    const PROTOCOL = 2;
     const ID_PREFIX = 'aleksiklasila-darts-';
     const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
     const CODE_LENGTH = 5;
     const HOST = 'h';
     const PING_MS = 3000, SILENT_MS = 10000, OPEN_TIMEOUT_MS = 12000;
-    const ROOM_KEY = 'darts_pro_room', UID_KEY = 'darts_pro_uid', NAMES_KEY = 'darts_pro_online_names', BEAT_KEY = 'darts_pro_host_beat';
+    const ROOM_KEY = 'darts_pro_room', UID_KEY = 'darts_pro_uid', NAMES_KEY = 'darts_pro_online_names', BEAT_KEY = 'darts_pro_host_beat', COOP_KEY = 'darts_pro_coop';
 
     let role = null;            // null | 'host' | 'guest'
     let code = '';
@@ -28,6 +30,10 @@ const Online = (() => {
     let gen = 0;                // how many times the room has changed hosts
     let guestSelf = null;       // who we were as a guest, until our own takeover has succeeded
     let former = {};            // gen -> device id given to the host of that time
+    let coop = false;           // everyone sees and enters the same
+    let entry = 0, base = null; // guest in a shared game: number of the last entry sent, and the darts as they were after it
+    let reads = [[], [], []];   // what the cameras have seen of each dart, from the host
+    let came = { at: -1e9, darts: [] }; // darts that another device has just entered
     let unloading = false;      // the page is going away: the saved room stays as it is
 
     // Host
@@ -55,6 +61,7 @@ const Online = (() => {
         (Array.isArray(list) ? list : []).slice(0, 12).map(cleanName).forEach(n => { if(n && !out.some(o => sameName(o, n))) out.push(n); });
         return out;
     };
+    const saved = (key) => read(localStorage, key);
     const cleanCode = (c) => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
     const read = (area, key) => { try { return area.getItem(key); } catch(e) { return null; } };
     const write = (area, key, val) => { try { if(val === null) area.removeItem(key); else area.setItem(key, val); } catch(e) {} };
@@ -110,7 +117,7 @@ const Online = (() => {
     function remember() {
         if(unloading) return;
         const rec = role ? JSON.stringify({
-            role, code, me, owners, nextDevice, gen, former, gid: currentGameId,
+            role, code, me, owners, nextDevice, gen, former, coop, gid: currentGameId,
             devices: [...devices.values()].map(d => ({ id: d.id, uid: d.uid, names: d.names }))
         }) : null;
         write(sessionStorage, ROOM_KEY, rec);
@@ -173,6 +180,7 @@ const Online = (() => {
         retries = 0;
         devices.clear();
         owners = {};
+        coop = rec ? !!rec.coop : saved(COOP_KEY) === '1';
         if(rec) {
             code = rec.code;
             owners = rec.owners || {};
@@ -275,6 +283,7 @@ const Online = (() => {
     function takeOverRoom() {
         if(!isGuest() || !snap || isConnected()) return;
         const last = snap, wasMe = me;
+        base = null;
         const ids = Object.keys(last.online || {}).filter(id => id !== wasMe);
         nextDevice = Math.max(0, ...Object.keys(last.online || {}).map(id => parseInt(id.slice(1), 10) || 0)) + 1;
         const oldHost = `d${nextDevice++}`;
@@ -321,6 +330,7 @@ const Online = (() => {
             const d = [...devices.values()].find(o => o.conn === conn);
             if(!d || !isHost()) return;
             d.conn = null;
+            Stand.forget(d.id);
             if(d.names.length) toast(`${d.names.join(' & ')} disconnected`);
             sync();
             refreshUi();
@@ -338,8 +348,11 @@ const Online = (() => {
         if(!d) return;
         d.heard = Date.now();
         if(m.t === 'ping') send(conn, { t: 'pong' });
+        else if(m.t === 'talk') { if(coop) { Caller.hush(Number(m.ms) || 0); devices.forEach(o => { if(o !== d && alive(o)) send(o.conn, { t: 'talk', ms: m.ms }); }); } }
+        else if(m.t === 'dart') enterFor(d, m);
+        else if(m.t === 'eye') { if(coop && m.rev === gameRev && gameActive) { Stand.look(d.id, cleanTips(m.tips)); sync(); } }
         else if(m.t === 'darts') {
-            if(m.rev === gameRev && gameActive && ownerOf(currentPlayerIndex) === d.id) {
+            if(!coop && m.rev === gameRev && gameActive && ownerOf(currentPlayerIndex) === d.id) {
                 dartState = cleanDarts(m.darts);
                 renderDarts();
                 updateGameState();
@@ -365,6 +378,32 @@ const Online = (() => {
             refreshUi();
         }
     }
+
+    // One or more darts of the shared round, from another device.
+    function enterFor(d, m) {
+        d.entry = Math.max(d.entry || 0, Number(m.n) || 0);
+        if(coop && m.rev === gameRev && gameActive && m.darts && typeof m.darts === 'object') {
+            const was = dartState, sent = [0, 1, 2].map(i => m.darts[i] ? cleanDarts([0, 1, 2].map(k => m.darts[i]))[0] : null);
+            if(sent[0] && sent[0].total !== undefined) dartState = [sent[0], ...emptyDarts().slice(1)];
+            else dartState = (hasTotal() ? emptyDarts() : dartState).map((o, i) => sent[i] || o);
+            cameFrom(was);
+            selectedSlot = null;
+            Stand.said([0, 1, 2].filter(i => sent[i]));
+            renderDarts();
+            updateGameState();
+            saveGame();
+        }
+        sync();
+    }
+    const cameFrom = (was) => {
+        const darts = dartState.filter((o, i) => isThrown(o) && !isThrown(was[i])).map(o => `${o.val}x${o.mult}`);
+        if(darts.length) came = { at: performance.now(), darts };
+    };
+    // Two phones hear the same words: the second one adds nothing.
+    const justCame = (darts) => coop && performance.now() - came.at < 4000 && darts.length > 0 && darts.every(o => came.darts.includes(`${o.val}x${o.mult}`));
+
+    const cleanTips = (list) => (Array.isArray(list) ? list : []).slice(0, 3).filter(t => t && Array.isArray(t.p) && t.p.length === 2 && t.p.every(v => Number.isFinite(v) && Math.abs(v) < 260))
+        .map(t => ({ id: String(t.id).slice(0, 20), p: [t.p[0], t.p[1]], sure: Math.max(0.1, Math.min(1, Number(t.sure) || 0.5)) }));
 
     function greet(conn, m) {
         if(m.v !== PROTOCOL) {
@@ -410,7 +449,7 @@ const Online = (() => {
     }
 
     function doFor(d, m) {
-        const mineNow = gameActive && ownerOf(currentPlayerIndex) === d.id;
+        const mineNow = gameActive && (coop || ownerOf(currentPlayerIndex) === d.id);
         if(m.k === 'names') { setNames(d, m.names); refreshUi(); }
         else if(m.k === 'claim') {
             const i = players.findIndex(p => p.name === m.name);
@@ -427,16 +466,17 @@ const Online = (() => {
         }
         else if(m.rev !== gameRev) return; // decided on an older state
         else if(m.k === 'next' && mineNow) {
-            dartState = cleanDarts(m.darts);
+            if(!coop || !dartState.some(isThrown)) dartState = cleanDarts(m.darts);
             const p = players[currentPlayerIndex];
+            if(bullOff) { commitBull(); return; }
             commitTurn();
             tellTurn(p);
         } else if(m.k === 'undo') {
             const t = undoTarget();
-            if(t !== -1 && ownerOf(t) === d.id && !(gameActive && dartState.some(isThrown) && !mineNow)) undoTurn();
+            if(t !== -1 && (coop || ownerOf(t) === d.id) && !(gameActive && dartState.some(isThrown) && !mineNow)) undoTurn();
         } else if(m.k === 'edit' && gameActive) {
             const i = players.findIndex(p => p.name === m.name);
-            if(i !== -1 && ownerOf(i) === d.id && Number.isFinite(m.score)) setPlayerScore(i, Math.round(m.score));
+            if(i !== -1 && (coop || ownerOf(i) === d.id) && Number.isFinite(m.score)) setPlayerScore(i, Math.round(m.score));
         } else if(m.k === 'end') endGameNow();
         else if(m.k === 'rematch' && !gameActive && players.length) rematchCurrent();
     }
@@ -456,12 +496,13 @@ const Online = (() => {
                     id: currentGameId, date: record ? record.date : new Date().toISOString(),
                     players, currentPlayerIndex, gameMode, checkoutRule, maxRounds, startScore: startScoreVal
                 } : null,
-                rev: gameRev, active: gameActive, darts: dartState, undo: undoTarget(), owners, series, gen, former,
+                rev: gameRev, active: gameActive, darts: dartState, undo: undoTarget(), owners, series, gen, former, coop, bullOff,
+                reads: coop ? Stand.readings() : undefined,
                 online: Object.fromEntries([...devices.values()].map(d => [d.id, alive(d)])),
                 lobby: setupPlayers.map(name => ({ name, dev: lobbyOwner(name) })),
-                next: { gameMode: setupGameMode, checkoutRule: setupCheckoutRule, maxRounds: setupMaxRounds, startScore: setupStartScore }
+                next: { gameMode: setupGameMode, checkoutRule: setupCheckoutRule, maxRounds: setupMaxRounds, startScore: setupStartScore, order: setupOrder }
             };
-            devices.forEach(d => { if(alive(d)) send(d.conn, { ...msg, you: d.id, done: d.lastAct }); });
+            devices.forEach(d => { if(alive(d)) send(d.conn, { ...msg, you: d.id, done: d.lastAct, entry: d.entry || 0 }); });
         });
     }
 
@@ -491,7 +532,20 @@ const Online = (() => {
     function assignOwners() {
         if(!isHost()) return;
         owners = {};
+        if(coop) return;
         players.forEach(p => { const o = lobbyOwner(p.name); if(o !== HOST) owners[p.name] = o; });
+    }
+
+    // Everyone the same game, or each device its own players.
+    function setCoop(on) {
+        if(!isHost() || coop === on) return;
+        coop = on;
+        store(COOP_KEY, on ? '1' : '0');
+        assignOwners();
+        gameRev++;
+        if(players.length) { renderGame(); saveGame(); }
+        remember(); sync(); refreshUi();
+        Caller.render();
     }
 
     function takeOver(i) {
@@ -579,6 +633,7 @@ const Online = (() => {
     }
 
     function hello() {
+        entry = 0; base = null; eyeSent = '';
         send(hostConn, { t: 'hello', v: PROTOCOL, uid: deviceUid(), tab: tabId, was: me, gen, names: parse(read(localStorage, NAMES_KEY)) || [] });
         if(pending) send(hostConn, pending);
     }
@@ -600,7 +655,7 @@ const Online = (() => {
 
     // What a player on another device just threw, and whether it is our turn now.
     function tellTurn(p) {
-        if(!gameActive || !p || p.finished) return;
+        if(coop || !gameActive || !p || p.finished) return;
         const mine = owns(currentPlayerIndex);
         const several = players.filter((o, i) => owns(i)).length > 1;
         toast(`${turnSummary(p)}${mine ? ` — ${several ? `${players[currentPlayerIndex].name}’s` : 'your'} turn` : ''}`, 4000);
@@ -620,6 +675,7 @@ const Online = (() => {
 
     function fromHost(m) {
         if(m.t === 'state') applyState(m);
+        else if(m.t === 'talk') Caller.hush(Number(m.ms) || 0);
         else if(m.t === 'ping') send(hostConn, { t: 'pong' });
         else if(m.t === 'note') toast(String(m.text));
         else if(m.t === 'twin') { deviceUid(true); hello(); }
@@ -640,7 +696,33 @@ const Online = (() => {
     }
 
     function dartsChanged() {
-        if(isGuest()) send(hostConn, { t: 'darts', rev: gameRev, darts: dartState });
+        if(isGuest() && coop) {
+            const old = base || emptyDarts(), darts = {};
+            dartState.forEach((d, i) => { if(JSON.stringify(d) !== JSON.stringify(old[i])) darts[i] = d; });
+            if(!Object.keys(darts).length) return;
+            base = dartState.map(d => ({ ...d }));
+            entry = Math.max(Date.now(), entry + 1);
+            send(hostConn, { t: 'dart', rev: gameRev, n: entry, darts });
+        } else if(isGuest()) send(hostConn, { t: 'darts', rev: gameRev, darts: dartState });
+    }
+
+    // What this device's camera sees goes to the host of a shared game.
+    let eyeSent = '';
+    function eyeChanged() {
+        if(!coop) return;
+        if(isHost()) { const now = JSON.stringify(Stand.readings()); if(now !== eyeSent) { eyeSent = now; sync(); } return; }
+        if(!isGuest() || !snap) return;
+        const tips = Stand.mine().map(t => ({ id: t.id, p: t.p.map(v => Math.round(v * 10) / 10), sure: Math.round(t.sure * 100) / 100 })), msg = { t: 'eye', rev: gameRev, tips }, text = JSON.stringify(msg);
+        if(text === eyeSent) return;
+        eyeSent = text;
+        send(hostConn, msg);
+    }
+
+    // The phone that speaks tells the others, so that their microphones do not take it for a player.
+    function talking(ms) {
+        if(!coop) return;
+        if(isHost()) devices.forEach(d => { if(alive(d)) send(d.conn, { t: 'talk', ms }); });
+        else send(hostConn, { t: 'talk', ms });
     }
 
     function applyState(s) {
@@ -648,6 +730,11 @@ const Online = (() => {
         const before = { id: currentGameId, active: gameActive, done: players.filter(p => p.finished).map(p => p.name), turns: players.map(p => p.history.length) };
         snap = s;
         me = String(s.you || '');
+        const shared = coop;
+        coop = s.coop === true;
+        reads = [0, 1, 2].map(i => cleanTips(Array.isArray(s.reads) && s.reads[i]));
+        bullOff = cleanBull(s.bullOff);
+        if(shared !== coop) Caller.render();
         if(pending && s.done >= pending.id) pending = null;
         snap.lobby = (Array.isArray(s.lobby) ? s.lobby : []).map(l => ({ name: cleanName(l.name), dev: String(l.dev) }));
         setupPlayers = snap.lobby.map(l => l.name);
@@ -684,10 +771,17 @@ const Online = (() => {
         gameActive = s.active === true;
         gameRev = Number(s.rev) || 0;
         undoStack = [];
-        const keepMine = !first && sameTurn && owns(currentPlayerIndex);
-        if(!keepMine) dartState = incoming;
+        // In a shared game the host's round counts, except while something entered here is still on its way there.
+        const keepMine = !first && sameTurn && (coop ? Number(s.entry) < entry : owns(currentPlayerIndex)), old = dartState;
+        if(coop) {
+            if(!keepMine) {
+                dartState = incoming;
+                base = incoming.map(d => ({ ...d }));
+                if(sameTurn) cameFrom(old);
+            }
+        } else if(!keepMine) dartState = incoming;
         else if(JSON.stringify(incoming) !== JSON.stringify(cleanDarts(dartState))) dartsChanged();
-        if(!keepMine) selectedSlot = null;
+        if(!keepMine && JSON.stringify(old) !== JSON.stringify(dartState)) selectedSlot = null;
         if(!gameHistory.some(h => h.id === g.id)) recordGameStart(g.date);
 
         renderScoreboard();
@@ -695,13 +789,14 @@ const Online = (() => {
         saveGame();
         remember();
         // A new game takes everyone to the board; someone who just joined picks a name first.
-        const playing = players.some((p, i) => owns(i));
+        const playing = coop || players.some((p, i) => owns(i));
         if((first && playing) || (!first && !sameGame)) showGame();
         else if(first && !isOpen('setup-modal')) openSetupModal(true);
         if(isOpen('setup-modal')) renderSetup();
         renderDarts();
         if(isOpen('graph-modal')) drawGraph();
         refreshUi();
+        eyeChanged();
 
         if(sameGame) {
             const threw = players.findIndex((p, i) => p.history.length === before.turns[i] + 1);
@@ -710,7 +805,7 @@ const Online = (() => {
             if(before.active && !gameActive) announceWinner();
             else if(!before.active && gameActive && isOpen('dialog-modal')) closeDialog();
             else if(won && gameActive) {
-                if(owns(players.indexOf(won))) askEndGame(won); else toast(`${won.name} finished!`);
+                if(!coop && owns(players.indexOf(won))) askEndGame(won); else toast(`${won.name} finished!`);
             }
         }
     }
@@ -722,6 +817,8 @@ const Online = (() => {
         link = 'off';
         me = HOST;
         owners = {};
+        coop = false;
+        base = null; eyeSent = '';
         snap = null;
         pending = null;
         lostAt = 0;
@@ -777,13 +874,13 @@ const Online = (() => {
 
     // Everyone scores for their own players; the host also for those who dropped out.
     function controls(i) {
-        if(!role) return true;
+        if(!role || coop) return true;
         return owns(i) || (isHost() && !devOnline(ownerOf(i)));
     }
 
     // Dot by a player's name: '' (this device) | 'remote' | 'offline'
     function playerPlace(i) {
-        if(!role || owns(i)) return '';
+        if(!role || coop || owns(i)) return '';
         return devOnline(ownerOf(i)) ? 'remote' : 'offline';
     }
 
@@ -846,7 +943,9 @@ const Online = (() => {
             box.innerHTML = `<div class="room-card ${link}">
                 <div class="room-line"><span class="net-dot ${isConnected() ? 'remote' : 'offline'}"></span>
                     <span class="room-status">${linkText()}</span><span class="room-code" title="Room code">${escapeHtml(code)}</span></div>
-                ${isHost() ? `<div class="room-actions">${shareButtons()}<button type="button" class="secondary" onclick="Online.askClose()">Close</button></div>` : ''}</div>`;
+                ${isHost() ? `<div class="room-actions">${shareButtons()}<button type="button" class="secondary" onclick="Online.askClose()">Close</button></div>
+                <div class="mode-pills-row"><button type="button" class="mode-pill ${coop ? '' : 'active'}" onclick="Online.setCoop(false)">Own players on each</button><button type="button" class="mode-pill ${coop ? 'active' : ''}" onclick="Online.setCoop(true)">Shared view</button></div>
+                <p class="mode-desc">${coop ? 'All devices show the same round. Anyone can correct it, and all cameras vote on the darts.' : 'Each device enters the darts of its own players.'}</p>` : ''}</div>`;
         }
         byId('setup-extra-btn').textContent = isGuest() ? 'Leave room' : 'Join a room';
         byId('setup-extra-btn').style.display = isHost() ? 'none' : '';
@@ -859,7 +958,7 @@ const Online = (() => {
         byId('guest-mode').textContent = next && modes[next.gameMode] ? modes[next.gameMode]() : '–';
         byId('new-player-input').disabled = !snap;
         // Joined a running game from a new device: take the player you already are.
-        const free = gameActive && snap && !players.some((p, i) => owns(i))
+        const free = !coop && gameActive && snap && !players.some((p, i) => owns(i))
             ? players.filter((p, i) => !p.finished && (ownerOf(i) === HOST || !devOnline(ownerOf(i)))) : [];
         if(!free.length) return;
         claim.innerHTML = `<div class="section-label"><span>Game running · play as</span></div>
@@ -886,11 +985,11 @@ const Online = (() => {
             return ownerOf(i) === HOST ? 'Host' : 'Online';
         };
         const rows = players.map((p, i) => {
-            const remote = isHost() && gameActive && !owns(i) && !p.finished;
+            const remote = !coop && isHost() && gameActive && !owns(i) && !p.finished;
             const drop = remote && !p.out && !devOnline(ownerOf(i)) ? `<button type="button" class="secondary" onclick="Online.drop(${i})">Drop</button>` : '';
             const take = remote ? `<button type="button" class="secondary" onclick="Online.takeOver(${i})">Take over</button>` : '';
             return `<div class="standing-row"><div class="standing-left"><span class="net-dot ${playerPlace(i) || 'remote'}"></span>
-                <div><div class="standing-name">${escapeHtml(p.name)}</div><div class="standing-meta">${p.out ? 'Dropped' : where(i)}</div></div></div>
+                <div><div class="standing-name">${escapeHtml(p.name)}</div><div class="standing-meta">${p.out ? 'Dropped' : coop ? '' : where(i)}</div></div></div>
                 <div class="room-row-actions">${drop}${take}</div></div>`;
         }).join('');
         const waiting = (isGuest() ? (snap ? snap.lobby.map(l => l.name) : []) : setupPlayers).filter(n => !players.some(p => p.name === n) && lobbyPlace(n) !== 'here');
@@ -941,7 +1040,7 @@ const Online = (() => {
     // The tab says when it is your turn; a phone gives a short buzz.
     function updateTitle() {
         if(!role) return;
-        const mine = gameActive && owns(currentPlayerIndex) && !pending;
+        const mine = !coop && gameActive && owns(currentPlayerIndex) && !pending;
         document.title = mine ? '🎯 Your turn' : 'Darts';
         const key = mine ? `${currentGameId}:${gameRev}` : '';
         if(key && key !== myTurnKey && players.some((p, i) => !owns(i)) && navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate(60);
@@ -1008,6 +1107,7 @@ const Online = (() => {
 
     return {
         boot, host: () => host(), join, askClose, copyLink, share, toggleRoom, takeOver, takeOverRoom, drop, setupExtra, renderSetup: renderRoomParts,
+        setCoop, justCame, eyeChanged, talking, readings: () => coop && isGuest() ? reads : Stand.readings(), eyeOnly: () => coop && isGuest(), get coop() { return coop && !!role; },
         isGuest, isConnected, isPending, controls, playerPlace, lobbyPlace, updateTitle,
         act, dartsChanged, sync, lobbyChanged: sync, mergeLobby, removeRemoteName, assignOwners,
         myNames: wantedNames, setMyNames, stillHere, undoIndex: () => (snap && Number.isInteger(snap.undo) ? snap.undo : -1),

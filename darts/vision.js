@@ -9,7 +9,7 @@ const DartVision = (() => {
 
     function ask(msg, transfer = []) {
         if(!worker) {
-            worker = new Worker('vision-worker.js?v=8');
+            worker = new Worker('vision-worker.js?v=9');
             worker.onmessage = ({ data }) => {
                 const c = calls.get(data.id);
                 calls.delete(data.id);
@@ -37,9 +37,11 @@ const DartVision = (() => {
     }
 
     // One step of the phone on a stand; cal starts it over. The box must stay the same in between.
-    function stand(source, box, side, cal) {
+    async function stand(source, box, side, cal) {
         const { data, w, h, kx, ky } = pixels(source, box, side);
-        return ask({ stand: { data, w, h, cal: cal && cal.map(([x, y]) => [(x - box.x) * kx, (y - box.y) * ky]) } }, [data.buffer]);
+        const res = await ask({ stand: { data, w, h, cal: cal && cal.map(([x, y]) => [(x - box.x) * kx, (y - box.y) * ky]) } }, [data.buffer]);
+        if(res.cal) res.cal = res.cal.map(([x, y]) => [x / kx + box.x, y / ky + box.y]); // the board now: a phone in a hand slides
+        return res;
     }
 
     function pixels(source, box, side) {

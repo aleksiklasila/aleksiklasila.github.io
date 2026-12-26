@@ -45,16 +45,19 @@ A round goes in by itself only when it is clear enough. Otherwise the app shows 
 
 `ort*` files are [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) 1.31.1, MIT licence, Copyright (c) Microsoft Corporation.
 
+## Darts hitting the board
+
+A dart that hits the board is the loudest thing the microphone hears, and the network makes a word of it ("ohi", "peru"). `meter.js` knows such a thud: it starts at once, has no pitch and dies away evenly in a fifth of a second. It is cut out, and does not make the microphone less sensitive to a quiet voice after it. In a 208 second video of a real game from a phone (33 darts, one player, one room), whose sound it was made with, the thuds of the darts were recognised, but other noise, such as darts being pulled out, was still now and then heard as a word. The phone's own noise removal is off, because it is made for somebody close to the phone.
+
 ## Together with the camera
 
-With the phone on a stand (`stand.js`) the microphone stays open and nobody taps anything. `Voice.keep()` keeps it listening, `caller.js` says
+With the camera on (`stand.js`) the microphone stays open and nobody taps anything. `Voice.keep()` keeps it listening, `caller.js` says
 what went in, and the microphone is deaf while it speaks. Each helps the other:
 
 - The position of every dart tells which fields are how many millimetres away (`parts[i].near`). So "tupla viis" changes the dart that
   could be one, and a sum that differs from the camera's changes the one dart that explains it (`amend`, `explain`, `seen`).
 - A dart that is called out before the camera finds it goes in at once, and the camera's dart is then taken for the same one. It goes in
-  only if something has just moved at the board: otherwise somebody is saying what they aim at.
-- A dart on a wire is asked about aloud, and "joo" or "ei" answers it.
+  only if something has just moved at the board or was heard to hit something: otherwise somebody is saying what they aim at.
 - Questions are answered aloud (`wish`, `Caller.tell`): "paljonko jäljellä?", "mitä heitän?", "mikä on tilanne?", and "uusintaottelu" when the game is over.
-- A short answer that came out as nothing is tried again: which of "joo", "kyllä" and "ei" does the sound fit, if any (`which`)?
-- What it could be instead is in the corner of the slot, and a tap swaps it (`offerInstead` in `index.html`).
+- What it could be instead is in the corner of the slot, and a tap swaps it (`offerInstead` in `index.html`). In the camera view it is in the column of the dart (`likely.js`).
+- Nothing is taken back by voice. "Kumoa" is still understood, so that it is not taken for something else, but does nothing.
