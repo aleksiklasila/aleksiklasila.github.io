@@ -36,12 +36,13 @@ let _seatKeysKept = false;
 let _seatKeys = SEAT_KEYS_DEFAULT.map(k => k.slice());
 // cursors: { t, x, y, held, tap, fast, stick, point (where on the screen a mouse or finger has it), by (its pointer), share
 // ({ n, i }: with others on the team, whose part of the army it leads), sent }.
-const _seats = { masks: 0, cursors: [], out: new Set(), at: 0, statAt: 0, barHtml: '', fit: null, turnN: -1, mineN: -1, held: false, heldTo: 0, views: {}, glide: null, whole: false, hudHtml: '' };
+const _seats = { masks: 0, cursors: [], out: new Set(), at: 0, statAt: 0, barHtml: '', fit: null, turnN: -1, mineN: -1, held: false, heldTo: 0, views: {}, glide: null, whole: false, hudHtml: '', cardHtml: '' };
 perMatch(() => {
-    Object.assign(_seats, { cursors: [], out: new Set(), at: 0, statAt: 0, barHtml: '', fit: null, turnN: -1, mineN: -1, held: false, views: {}, glide: null, whole: false, hudHtml: '' });
+    Object.assign(_seats, { cursors: [], out: new Set(), at: 0, statAt: 0, barHtml: '', fit: null, turnN: -1, mineN: -1, held: false, views: {}, glide: null, whole: false, hudHtml: '', cardHtml: '' });
     _seatActing = -1;
     if (typeof document === 'undefined' || !document.body) return;
-    for (const id of ['arena-bar', 'turn-hud']) { const el = document.getElementById(id); if (el) el.hidden = true; }
+    document.body.classList.remove('mode-turns');
+    for (const id of ['arena-bar', 'turn-hud', 'turn-card']) { const el = document.getElementById(id); if (el) el.hidden = true; }
 });
 
 function localSeatsOn() { return seatTeams.length > 1 && gameStarted && (!isMultiplayer || isHost); }
@@ -508,7 +509,7 @@ function localTurnHeld() {
     if (_seats.held && performance.now() >= _seats.heldTo) seatTurnBegin();
     return _seats.held && gameStarted && !gameOver && !isMultiplayer;
 }
-function seatTurnBegin() { _seats.held = false; _seats.hudHtml = ''; }
+function seatTurnBegin() { _seats.held = false; }
 const _turnMine = () => !localDefeated && turnAllows(ownTeamId(), 'endTurn');
 function turnRefused(ms = 350) {
     // (Whose turn it is flashes.)
@@ -562,21 +563,17 @@ function _seatShow(t) {
 }
 // (Each one's first view: its own base. main.js startGame.)
 function seatViewsPlace(at) { for (const t of seatTeams) if (at[t]) _seats.views[t] = { x: at[t].gx * TILE - viewW / 2 / camera.zoom, y: at[t].gy * TILE - viewH / 2 / camera.zoom, zoom: camera.zoom }; }
-function _turnHud() {
-    let el = document.getElementById('turn-hud');
+// Whose turn, its clock and End Turn: in the top bar. (Touch, full map: that bar is in the menu there, so over the view.)
+// Who begins next: over the view.
+function _turnEl(id, host, press) {
+    let el = document.getElementById(id);
     if (!el) {
         el = document.createElement('div');
-        el.id = 'turn-hud'; el.setAttribute('role', 'group'); el.setAttribute('aria-label', 'Turns');
-        document.getElementById('game-area').appendChild(el);
-        el.addEventListener('click', ev => {
-            const b = ev.target.closest('button');
-            if (!b) return;
-            b.blur();
-            if (b.id === 'btn-turn-begin') seatTurnBegin();
-            else if (turnState !== null) queueAction({ action: 'endTurn' });
-        });
+        el.id = id; el.setAttribute('role', 'group'); el.setAttribute('aria-label', 'Turns');
+        el.addEventListener('click', ev => { const b = ev.target.closest('button'); if (b) { b.blur(); press(); } });
         for (const type of ['mousedown', 'pointerdown', 'mouseup', 'pointerup', 'dblclick', 'touchstart', 'touchmove', 'touchend', 'touchcancel']) el.addEventListener(type, ev => ev.stopPropagation());
     }
+    if (el.parentNode !== host) host.appendChild(el);
     return el;
 }
 // (hud.js updateHUD; not once in a match without turns or local players.)
@@ -594,19 +591,22 @@ function localHud() {
             _seats.heldTo = now + _seatWait * 1000;
         } else if (!S.hold && !_seats.whole && !gameOver && localSeatsOn() && localSeatsAlive().length > 1) _seatsWatch();
     }
-    const el = _turnHud();
+    const area = document.getElementById('game-area'), full = document.body.classList.contains('mui-full');
+    const el = _turnEl('turn-hud', full ? area : document.querySelector('#hud .hud-center'), () => { if (turnState !== null) queueAction({ action: 'endTurn' }); }), card = _turnEl('turn-card', area, seatTurnBegin);
+    document.body.classList.toggle('mode-turns', !gameOver);
     const own = ownTeamId(), mine = _turnMine(), shared = TURNS.seats.includes(own), secs = to => Math.max(0, Math.ceil((to - S.c) / TICK_RATE));
     // (The device's: whose go it is. Elsewhere: the time until the world goes on at the latest.)
     const wait = shared && S.t >= 0 ? secs(S.from) : 0, left = !S.hold ? secs(S.to) : TURNS.len < 1 ? -1 : shared && S.t >= 0 ? Math.min(TURNS.len, secs(S.to)) : Math.max(secs(S.till), S.t < 0 ? 0 : secs(S.to) + S.q.length * (TURNS.gap + TURNS.len));
     const who = !S.hold ? -1 : shared && S.t >= 0 ? S.t : mine ? own : -1, col = who < 0 ? '#dce7f2' : getTeamDisplayColor(who), name = who < 0 ? (S.hold ? '❚❚' : '▶') : _escapeHtml(watchTeamName(who));
     const others = S.hold ? _turnOthers() : [], teams = activeTeamIds.filter(t => !_turnOut(t)).map(t => `<i class="turn-team${!S.hold || t === S.t || others.includes(t) ? ' is-on' : ''}" style="--c:${getTeamDisplayColor(t)}" title="${_escapeHtml(watchTeamName(t))}"></i>`).join('');
-    const html = gameOver ? '' : `<div class="turn-line" style="--c:${col}">${teams}<b>${name}</b><span class="turn-clock${mine && left >= 0 && left <= 5 && !wait ? ' is-late' : ''}"></span>${mine && !_seats.held ? '<button type="button" id="btn-turn-end" title="Enter">End Turn</button>' : ''}</div>`
-        + (_seats.held ? `<div class="turn-card" style="--c:${getTeamDisplayColor(S.t)}"><b>${name}</b><button type="button" id="btn-turn-begin"></button></div>` : '');
+    const html = gameOver ? '' : `<div class="turn-line" style="--c:${col}">${teams}<b>${name}</b><span class="turn-clock${mine && left >= 0 && left <= 5 && !wait ? ' is-late' : ''}"></span>${mine && !_seats.held ? '<button type="button" id="btn-turn-end" title="Enter">End Turn</button>' : ''}</div>`;
+    const cardHtml = _seats.held && !gameOver ? `<div style="--c:${getTeamDisplayColor(S.t)}"><b>${name}</b><button type="button" id="btn-turn-begin"></button></div>` : '';
     if (_seats.hudHtml !== html) { _seats.hudHtml = html; el.innerHTML = html; }
-    el.hidden = !html;
+    if (_seats.cardHtml !== cardHtml) { _seats.cardHtml = cardHtml; card.innerHTML = cardHtml; }
+    el.hidden = !html; card.hidden = !cardHtml;
     // (The numbers alone, each second: a button made anew under a press lost it.)
-    const put = (sel, v) => { const e = el.querySelector(sel); if (e && e.textContent !== v) e.textContent = v; };
-    put('.turn-clock', String(wait > 0 ? wait : left >= 0 ? _modeClock(left) : ''));
+    const put = (sel, v) => { const e = document.querySelector(sel); if (e && e.textContent !== v) e.textContent = v; };
+    put('#turn-hud .turn-clock', String(wait > 0 ? wait : left >= 0 ? _modeClock(left) : ''));
     put('#btn-turn-begin', _seatWait < Infinity ? String(Math.max(1, Math.ceil((_seats.heldTo - now) / 1000))) : 'Begin');
     // (One's own turn: the line flashes, for whoever looked elsewhere.)
     if (mine && !gameOver && _seats.mineN !== (shared ? S.n : S.r)) { _seats.mineN = shared ? S.n : S.r; turnRefused(700); }

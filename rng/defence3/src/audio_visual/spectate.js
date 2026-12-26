@@ -89,7 +89,7 @@ function watchHud() {
             b.blur();
         });
     }
-    el.style.top = turnState !== null ? '40px' : ''; // (Under the turns' line.)
+    el.style.top = document.querySelector('#game-area > #turn-hud:not([hidden])') ? '40px' : ''; // (Under the turns' line, where it is not in the top bar.)
     let most = 1;
     for (const t of activeTeamIds) most += players[t].popCount;
     const html = activeTeamIds.map(t => `<button type="button" class="mode-team${t === localPlayerId ? ' is-me' : ''}${alive(t) ? '' : ' is-out'}" data-team="${t}" aria-pressed="${t === localPlayerId}" style="--c:${getTeamDisplayColor(t)};--share:${Math.round(players[t].popCount / most * 100)}%" title="${alive(t) ? 'Watch' : 'Destroyed'}: ${_escapeHtml(watchTeamName(t))}">${_escapeHtml(watchTeamName(t))} <b>${players[t].popCount.toLocaleString('en-US')}</b></button>`).join('')

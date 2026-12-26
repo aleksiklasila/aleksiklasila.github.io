@@ -113,7 +113,7 @@ async function phone() {
         const touch = (type, pts) => b.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y]) => ({ x, y, id: 0 })) });
         const tap = async (p, ms = 0) => { await touch('touchStart', [p]); if (ms) await sleep(ms); await touch('touchEnd', []); await sleep(400); };
         const drag = async (p, q) => { await touch('touchStart', [p]); for (let i = 1; i <= 8; i++) await touch('touchMove', [[p[0] + (q[0] - p[0]) * i / 8, p[1] + (q[1] - p[1]) * i / 8]]); await touch('touchEnd', []); await sleep(400); };
-        const press = async sel => tap(await at(sel)), lock = async sel => { await press('#btn-locks'); await press(sel); await press('#btn-locks'); };
+        const press = async sel => tap(await at(sel)), rest = async on => { if (await J("document.getElementById('mui-hud-more').hidden") === on) await press('#btn-hud-more'); }, lock = async sel => { await rest(true); await press('#btn-locks'); await press(sel); await press('#btn-locks'); await rest(false); };
         const rects = () => J("Object.fromEntries(['hud', 'left-panel', 'right-panel', 'bottom-bar', 'game-area', 'minimapCanvas', 'left-footer', 'build-bar'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return [id, { l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom) }]; }))");
         const close = (a, b, what) => assert.ok(Math.abs(a - b) <= 14, `${what}: ${a} ${b}`); // (The grip is a little beside the edge.)
         const near = (a, b, what) => assert.ok(Math.abs(a - b) <= 3, `${what}: ${a} ${b}`);
@@ -121,18 +121,22 @@ async function phone() {
         // On its side: the view is all under the top bar; over it every part where a PC has it.
         let r = await rects(), g = r['game-area'];
         near(r.hud.t, 0, 'top bar'); near(g.l, 0, 'the view'); near(g.r, 844, 'the view'); near(g.t, r.hud.b, 'the view'); near(g.b, 390, 'the view');
-        near(r['left-panel'].l, 0, 'left'); near(r['left-panel'].t, g.t, 'left, all the height'); near(r['left-panel'].b, 390, 'left, all the height');
-        near(r['right-panel'].r, 844, 'right'); near(r['right-panel'].t, g.t, 'right, all the height'); near(r['right-panel'].b, 390, 'right, all the height');
-        near(r['bottom-bar'].l, r['left-panel'].r, 'the tiles between them'); near(r['bottom-bar'].r, r['right-panel'].l, 'the tiles between them'); near(r['bottom-bar'].b, 390, 'bottom');
+        near(r['left-panel'].l, 0, 'left'); assert.ok(r['left-panel'].t > g.t + 100, 'left, only its map and resources'); near(r['left-panel'].b, 390, 'left, at the bottom');
+        assert.equal(r['right-panel'].r, 0, 'right: nothing is selected');
+        near(r['bottom-bar'].l, r['left-panel'].r, 'the tiles between them'); near(r['bottom-bar'].r, 844, 'the tiles to the edge'); near(r['bottom-bar'].b, 390, 'bottom');
         near(r['left-footer'].b, 390, 'the resources at the bottom'); assert.ok(r.minimapCanvas.b <= r['left-footer'].t, 'the map over them');
-        assert.ok(r['bottom-bar'].t - g.t > 390 * 0.55 && r['bottom-bar'].r - r['bottom-bar'].l > 844 * 0.5, 'the game has the most room: ' + JSON.stringify(r));
+        assert.ok(r['bottom-bar'].t - g.t > 390 * 0.65 && r['bottom-bar'].r - r['bottom-bar'].l > 844 * 0.75, 'the game has the most room: ' + JSON.stringify(r));
         const shown = () => J("['left-panel', 'right-panel', 'bottom-bar', 'hud'].filter(id => document.getElementById(id).offsetWidth)"), ALL = ['left-panel', 'right-panel', 'bottom-bar', 'hud'];
-        assert.deepEqual(await shown(), ALL, 'every panel at first');
+        assert.deepEqual(await shown(), ALL.filter(id => id !== 'right-panel'), 'the panels at first');
+        await press('[data-mui="units"]'); r = await rects(); assert.deepEqual(await shown(), ALL, 'Units: the right one too');
+        near(r['right-panel'].r, 844, 'right'); near(r['right-panel'].t, g.t, 'right, all the height'); near(r['right-panel'].b, 390, 'right, all the height'); near(r['bottom-bar'].r, r['right-panel'].l, 'the tiles between them');
+        await press('[data-mui="units"]'); assert.deepEqual(await shown(), ALL.filter(id => id !== 'right-panel'), 'and away');
+        await press('[data-mui="units"]'); await rest(true); await at('#view-mode-toggle'); { const p = await at('#btn-resign'); assert.equal(await J(`document.elementFromPoint(${p}).closest('button').id`), 'btn-resign', 'over the right panel'); } await press('[data-mui="units"]'); await rest(true); await tap([300, 150]); assert.equal(await J("document.getElementById('mui-hud-more').hidden"), true, 'the rest of the top bar: a tap beside it closes it');
         assert.deepEqual(await J('bb.order'), await J('_bbDefaultIds()'), 'the tiles row by row');
         const base = await J("(() => { const s = collectorSpawners.find(s => s.owner === localPlayerId); return (s.y - camera.y) * camera.zoom; })()");
         assert.ok(base > 0 && base < r['bottom-bar'].t - g.t, 'the base is seen at the start: ' + base);
         assert.deepEqual(await J("[...document.querySelectorAll('#hud button')].filter(e => e.offsetWidth && e.getBoundingClientRect().right > innerWidth).map(e => e.id)"), [], 'the top bar fits');
-        const inside = async () => { await b.ev("(() => { boxSelectionApply(units.filter(u => u.owner === localPlayerId && !u.dead), [], null, 0, false); updateInfoPanel(); _muiTick(); })()"); await sleep(500); const v = await J("(() => { const s = mui.els.root.style, n = k => parseFloat(s.getPropertyValue(k)); return { l: n('--l'), r: innerWidth - n('--r'), b: innerHeight - n('--b') }; })()");
+        const inside = async () => { await b.ev("(() => { boxSelectionApply(units.filter(u => u.owner === localPlayerId && !u.dead), [], null, 0, false); updateInfoPanel(); _muiTick(); })()"); await sleep(500); const v = await J("(() => { const r = document.getElementById('mui-hud-tools').getBoundingClientRect(); return { l: r.left, r: r.right, b: r.bottom }; })()");
             assert.deepEqual(await J(`[...document.querySelectorAll('#mui .mui-btn')].filter(e => e.offsetWidth).filter(e => { const r = e.getBoundingClientRect(); return r.left < ${v.l - 1} || r.right > ${v.r + 1} || r.bottom > ${v.b + 1} || r.width < 28; }).map(e => e.dataset.mui)`), [], 'the touch buttons keep to the view'); };
         await inside(); await press('[data-mui="clear"]');
 
@@ -179,7 +183,7 @@ async function phone() {
         await b.ev("document.getElementById('btn-layout-default').click()"); await sleep(500); q = await rects();
         for (const id of ['left-panel', 'right-panel', 'bottom-bar']) assert.deepEqual(q[id], r[id], 'the default layout: ' + id);
         // An edge dragged to the side of the screen: its panel put away; from there back.
-        await b.ev("_muiGroup(1, true); _muiTick()"); await press('[data-mui="clear"]');
+        await b.ev("_muiGroup(1, true); _muiTick()"); await press('[data-mui="clear"]'); await press('[data-mui="units"]');
         const mid = sel => at(sel), to = async (sel, x, y) => { const p = await mid(sel); await drag(p, [x ?? p[0], y ?? p[1]]); return rects(); };
         q = await to('.panel-resizer-right', 840); near(q['right-panel'].l, 844, 'put away'); near(q['bottom-bar'].r, 844, 'the tiles to the edge');
         await press('.mui-group[data-group="1"]'); assert.ok(await J('selectedUnits.length') > 0, 'the control group at the edge');
@@ -191,6 +195,7 @@ async function phone() {
         q = await to('.panel-resizer-bottom', null, 300); close(q['bottom-bar'].t, 300, 'back');
         await b.ev("document.getElementById('btn-layout-default').click()"); await sleep(400); assert.deepEqual((await rects())['right-panel'], r['right-panel'], 'the default layout');
         // A top bar button held: says what it does, only that.
+        await rest(true);
         await tap(await at('#btn-locks'), 700); assert.match(await J("document.getElementById('mui-toast').textContent"), /panels unlocked, bottom bar locked/); assert.equal(await J("document.getElementById('locks-menu').hidden"), true, 'held: not pressed');
         await press('#btn-locks'); assert.deepEqual(await J("[...document.querySelectorAll('#locks-menu .lock-state')].map(e => e.textContent.slice(3))"), ['Unlocked', 'Locked'], 'the locks and their states');
         assert.ok(await J("(r => r.top >= document.getElementById('btn-locks').getBoundingClientRect().bottom && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight)(document.getElementById('locks-menu').getBoundingClientRect())"), 'under the button, on the screen');

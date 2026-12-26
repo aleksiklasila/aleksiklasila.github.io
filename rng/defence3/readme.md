@@ -23,6 +23,7 @@
 * On by itself on touch screens; **Settings > Touch controls**, or `?mobile=1` / `?mobile=0` in the address. Code: `src/audio_visual/mobile_ui.js`, `style/mobile_ui.css`; **Settings > Touch layout**: *Like on a PC* (the default, always in landscape: the desktop's panels at their places, scaled; an edge dragged to the side of the screen puts its panel away) or *Full map* (the game fills the screen, lists open over it; it borrows the desktop page's elements and gives them back when off). Loaded only when wanted (`touchUi` in `index.html`): a PC fetches no script or style of it and has no listener or timer of it.
 * Tap: select, or order the selection. Drag: move the camera. Hold and drag: box select. Double tap: all of that kind in view. Two fingers: zoom and move, also while building. The rest is listed in the help window (menu > Touch controls).
 * The tiles have places of their own on a touch screen (saved apart from a PC's). A top bar button held: what it does (the mouse's Ctrl/Shift hover text).
+* Like on a PC, the top bar has the time (or whose turn it is and End Turn), the touch buttons, full screen and settings; view, sound, brightness, zoom, locks and the rest are under **⋯**. The right panel is there while something is selected, or with **Units**; the left one is only its map and resources until it has a thing to tell of.
 * Test of the PC-like layout, and of dragging panel edges and tiles (unless locked: the two locks under the lock button in the top bar, one for the panels, one for the bottom bar's tiles; the latter is on at first on touch screens): `node tests/layout-ui.test.cjs`
 * Test: `node tests/touch-ui.test.cjs` (Edge, a phone screen and real touches; `FUZZ=120` for two minutes of random ones).
 
@@ -34,5 +35,5 @@
 # Local multiplayer (experimental)
 * **Play > + Add Local Player**: up to 4 at one device, with AIs and invited players. Everybody sees all of the map.
 * Arena: at once. A cursor each, moved with four keys (double press: faster), a gamepad (the last player's; two: the last two's; stick or cross), or a finger or the mouse, which takes the nearest one.
-* **Turns** (any mode but the arena; always with local players): the world stops, everybody decides, it goes on for a while, and again. Those at one device decide one after the other, whoever is elsewhere meanwhile. **Time to Decide**, **Time to Play**, **Next Player In**.
+* **Turns** (any mode but the arena; always with local players): the world stops, everybody decides, it goes on for a while, and again. Those at one device decide one after the other, whoever is elsewhere meanwhile. **Time to Decide**, **Time to Play**, **Next Player In**. Whose turn it is, its clock and End Turn are in the top bar.
 * Code: `src/game/match_turns.js`, `src/audio_visual/local_players.js`. Tests: `node tests/local-players.test.cjs`, `node tests/multiplayer-ai.test.cjs local together keyboard crowd`.
