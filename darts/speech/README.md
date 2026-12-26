@@ -29,7 +29,9 @@ The commonest words of `words.txt` were counted from the same texts.
 | Other talk taken for a score | 0 | 0 |
 | Number words found in 68 recordings of real people | 64 of 81 | 61 of 81 |
 
-A third of those sentences were not used for training or tuning either one, and there it was 184 to 181 at first hearing. `grammar.js` was then widened with what was missed. On interviews of real people it gets 26 % of the letters wrong; before the interviews were added to its training it was 54 %, though the computer voices had shown no difference. Real voices next to a real dartboard have not been measured.
+A third of those sentences were not used for training or tuning either one, and there it was 184 to 181 at first hearing. `grammar.js` was then widened with what was missed. On interviews of real people it gets 26 % of the letters wrong; before the interviews were added to its training it was 54 %, though the computer voices had shown no difference. A last set of 55 sentences, new to both and heard 234 times: 182 right and 13 wrong, and 169 and 9 with the one before. One bit of other talk was scored, in a loud room before anything had been thrown.
+
+Real voices next to a real dartboard have not been measured.
 
 A phrase of three seconds takes about half a second on three cores of a computer, and a second on one.
 

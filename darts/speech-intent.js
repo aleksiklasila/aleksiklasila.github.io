@@ -219,6 +219,10 @@ const SpeechIntent = (() => {
         // "vaan yks kuustoista", "yks viistoista ja muut ohi": one of them, not a one
         [new RegExp(`^(?:vaan|vain|ainoastaan) yksi? ((?:tripla |tupla )?${FACE})$`), '$1'], [new RegExp(`^yksi? ((?:tripla |tupla )?${FACE}),? ja (?:muut|loput) (?:meni |oli )?(?:ohi|huteja|hutia|huti)$`), '$1, ohi, ohi'],
         [/^(?:ei|eihän) (?:se|toi|tuo) (?:ollut?|oo|ole) (?:mikään )?(tripla|tupla)a?$/, 'ei toi mikään $1 oo'],
+        [/^(?:ei ?kun?|eikä kun) (?=(?:peruu?t?a?|kumoa|poista)(?: |$))/, ''], [/^(?:älä|älkää|elä) (?:vaan |nyt )?(?:peruu?t?a?|kumoa|poista)(?: \S+)?$/, 'joo'], [/^(?:peru|peruuta|kumoa) (?:vitonen|viitonen)$/, 'peru viimeinen'], [/kytiin(?=$|[ ,])/, 'kyttiin'],
+        // "ei toka vaan vika oli ohi", "tokan kohalla on virhe, se oli yheksän"
+        [new RegExp(`^ei (?:${WHICH}) vaan (${WHICH}) (?:oli |on )?(${DART})$`), '$1 oli $2'],
+        [new RegExp(`^(eka|toka|vika)n? (?:(?:kohalla|kohdalla) )?(?:on|oli|meni) (?:virhe|väärin),? se (?:oli|on) (${DART})$`), '$1 oli $2'],
         // "vikana tuli ykkönen", "ekasta tuli kakskyt", "laita tokaks kakstoista"
         [new RegExp(`^(?:(?:se|ja|no|siis|laita|pistä|merkkaa|korjaa|vaihda) )*(eka(?:na|ksi?|sta)|toka(?:na|ksi?|sta)|vika(?:na|ksi?|sta)|viimeise(?:nä|ksi?|stä)|viimosena|kolmanteen|kolmanne(?:ksi?|sta)|kolmantena|toise(?:na|ksi?|sta)|ensimmäise(?:nä|ksi?|stä)) (?:(?:tuli|oli|meni|osui|heitin) )?((?:tripla|tupla)? ?${FACE})$`), (_, w, x) => `${/^(?:eka|ens)/.test(w) ? 'eka' : /^to/.test(w) ? 'toka' : 'vika'} oli ${x}`],
         // "tikka kaksi oli kakstoista", "se keskellä oleva on kakstoista"

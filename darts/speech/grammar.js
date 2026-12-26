@@ -62,6 +62,7 @@ const SpeechGrammar = (() => {
         say(not, dart, 'vaan', dart);
         say(not, ring, 'vaan', ['sinkku', ...ring]);
         say(place, 'oli', ['sinkku', ...ring]);
+        say('ei', place, 'vaan', place, ['oli', 'on', ''], dart);
         say(['', 'mun', 'hei'], place, ['', 'tikka', 'heitto'], ['oli', 'on', 'olikin', 'oliki'], ['', 'kyllä'], ['sinkku', 'ohi', ...ring]);
         say(dart, ['oli', 'olikin', 'oliki', 'on'], ['ohi', 'sinkku', ...ring, dart]);
         say(['toi', 'se'], [dart, ...place], 'ei', ['ollu', 'ollut'], [...ring, 'ohi', dart]);
@@ -97,7 +98,7 @@ const SpeechGrammar = (() => {
             say(['', 'yhteensä', 'se oli', 'se on', 'tuli', 'sain', 'no niin', 'merkkaa', 'laita', 'heitin'], [below, (at) => row(at, ['sata', 'satanen']), (at) => row(at, 'sata', below)], ['', 'pistettä']);
         }
         const undo = ['kumoa', 'peru', 'peruuta', 'poista'];
-        say(['hups', 'oho', 'ei', 'eiku', 'no', 'hei'], undo.slice(0, 3));
+        say(['hups', 'oho', 'ei', 'eiku', 'ei kun', 'no', 'hei'], undo.slice(0, 3));
         say(undo, ['toi', 'se', 'tuo', 'viimeinen', 'edellinen']);
         say(['kumoa', 'peru', 'peruuta', 'seuraava', 'seuraava pelaaja', 'seuraavan vuoro', 'vuoro vaihtuu', 'valmis', 'vaihto', 'ohi meni', 'se meni ohi', 'uusi peli', 'uusintaottelu', 'otetaan revanssi', 'revanssi', 'kenen vuoro', 'kuka heittää', 'mikä on tilanne', 'mikä tilanne',
             'paljonko on jäljellä', 'paljon jäljellä', 'paljonko mulla on vielä', 'mitä mun pitää heittää', 'mitä heitän', 'mihin kannattaa heittää']);
