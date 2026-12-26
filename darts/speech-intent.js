@@ -310,6 +310,9 @@ const SpeechIntent = (() => {
         [/^(?:(?:voi |ei |no )*(?:hitto|hitsi|hemmetti|helvetti|vittu|perkele|saatana|jumalauta|jumankauta|prkl|himputti|äh|hyi)(?: vie| soikoon| sentään)?[ ,.]+)+(?=\S+ \S)/, ''], [/^(joo|mut|hei|no)(?=(?:eka|toka|vika)(?: |$))/, '$1 '],
         [/^((?:(?:hei|no|joo|mut|siis)[ ,]+)?)(?:(?:tossa|siinä|tuossa|täällä)[ ,]+)?(eka|toka|vika)ssa(?= (?:tikassa )?(?:on|oli|pitäisi?|pitäis|piti|kuuluisi?|kuuluis) )/, '$1$2'],
         [new RegExp(`((?:^| )(?:on|oli|meni|osui?)(?: (?:kyllä|muuten|siis|ihan|varmaan))* )(${Object.keys(AT).join('|')})$`), (_, a, b) => a + AT[b]],
+        // the end of "kakskyt" was lost: three twos would be "kolme kakkosta"
+        [/^((?:heitin|tuli|sain|no) )?(?:kolme|3) kertaa (?:kaks|kaksi|2)$/, (_, a = '') => `${a}20, 20, 20`],
+        [/^((?:hei|no|joo|mut) )?eka(?:inen| ?ja) toka(?= (?:oli |meni )?ohi)/, (_, a = '') => `${a}eka ja toka`], [/^(eka ja toka(?: oli| meni)?) ohi ohi$/, '$1 ohi'], [/ (oli|on|olla) yhteen$/, ' $1 ykkönen'],
         // two of the same, unless there was a pause between them
         [/^((?:heitin|tuli|sain|no) )?(?:kaks|kaksi|2) (?:kakskyt(?:ii|iä|tii)?|kaksikymmentä|20) (?:ja )?(?=\S+(?: \S+)?$)/, (_, a = '') => `${a}20, 20, `],
         [/(^|[ ,.])toi ?to(ka|inen) /, '$1toi to$2 '], [/^mi[kt][aä] (?=heitto oli|tikka oli|meni (?:reuna|ohi|seinä))/, 'vika '], [/^vii?ka ?meni?t?(?:tei|ti)? (?=reuna|ohi|seinä)/, 'vika meni '],
@@ -1104,6 +1107,9 @@ const SpeechIntent = (() => {
     })();
     const NO_FINISH = [159, 162, 163, 165, 166, 168, 169];
 
+    // "Ysitoista" and "yksitoista" are one letter apart, and the 19 is thrown at much more than the 11.
+    const eleven = (x) => (x.parts || x.action.darts instanceof Array && x.action.darts || []).reduce((p, d) => d.val === 11 ? p * (d.mult === 3 ? 0.08 : d.mult === 2 ? 0.2 : 0.4) : p, 1);
+
     // How well a reading fits the game: rare rounds, more points than there are left, numbers that cricket has no use for.
     // Only tips the scales between readings; something heard clearly goes in whatever it is.
     function fits(action, ctx) {
@@ -1211,7 +1217,7 @@ const SpeechIntent = (() => {
                 list.splice(j, 1);
             }
         }
-        list.forEach(x => { x.p *= fits(x.action, ctx) * seen(x, ctx); });
+        list.forEach(x => { x.p *= (ctx.target ? 1 : eleven(x)) * fits(x.action, ctx) * seen(x, ctx); });
         list.sort((a, b) => b.p - a.p);
         const weighed = list.reduce((a, x) => a + x.p, 0);
         return list.map(x => ({ action: x.action, parts: x.parts, p: x.p / weighed, heard: all / (all + nothing) })).filter(x => x.p > 0.02);
