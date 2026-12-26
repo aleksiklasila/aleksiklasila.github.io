@@ -28,6 +28,34 @@ MAINTENANCE = re.compile(
     r'|public domain|pyynnöt|ttain|ttäin|mukaan|porno|eroot|pedofil|\d', re.I)
 DULL = re.compile(r'histori|järjestö|palkin|henkilöt|tulevat|kuvitteelli|toteutumat|suomessa', re.I)
 
+# Not playable: Wikipedia's own matters, chemistry, narrow taxonomy and the like.
+JUNK = re.compile(
+    r'talkoo|merkityt|inklusionistit|eventualistit|erilaisruokaiset|(?<!elo)(?<!sarja)kuvat$|kuvakaappaukset|sitaatit|vuodet$|maininnat'
+    r'|yhdisteet$|asteroidit|cubewanot|(bromi|klori|fluori|oksi|aldehy)dit$|^(alkaa|alkee|amii|anio|keto|fenoli|eetteri|esteri)n?it$'
+    r'|organo|hapot$|terpeenit|asetaatit|laasit$|feraasit|kasvit [a-z]|torjunta|levät$|diskografiat|filmografiat|tuotantokaudet'
+    r'|valtuustot|valtuutetut|seurakunnat|tieteilijät$|suureet$|^seututiet|^yhdystiet|kihlakunnat', re.I)
+# Dull or too narrow in the topic groups.
+DROP = set((
+    'Hallinnon ammatit|Muotoilualan yritykset|Yliopiston virat|Yrittäjyys|Tiedealan ammatit|Teknisen alan ammatit|Matkailualan yritykset'
+    '|Autojen pohjalevyt|Autottomat alueet|Auton sähköjärjestelmät|Holden|Hyundai Motor Company|Kia Motors|Tatra|Škoda Auto'
+    '|Liikennehallinto|Postiliikenne|Tietoliikenne|Hinattavat ajoneuvot|Autourheiluelokuvat'
+    '|Aluemaantiede|Eliömaantiede|Fyysinen maantiede|Ihmismaantiede|Bifurkaatiojärvet|Atlanttiin laskevat vesistöt'
+    '|Tyyneenmereen laskevat vesistöt|Valtioiden väliset suhteet|Vähiten kehittyneet maat|Antarktiset saaret|Maisema|Sulttaanikunnat'
+    '|Elokuvat linnuista|Hyönteisten anatomia|Haikaralinnut|Kiitäjälinnut|Kyyhkylinnut|Käkilinnut|Sarvinokkalinnut|Trappilinnut'
+    '|Trogonilinnut|Uikkulinnut|Ulappalinnut|Synapsidit|Liikkuminen|Kasvitalous|Eläinkunta|Megafauna|Silmälläpidettävät kasvit'
+    '|Uhanalaiset kalat|Uhanalaiset kasvit|Loiskasvit|Ornitologia'
+    '|Elintarviketeollisuus|Ihmisravinnoksi käytetyt kasvit|Käymisteitse valmistetut alkoholijuomat|Kala- ja äyriäistuotteet'
+    '|Maajoukkueet|Palkitut urheilijat|Tarkkuuslajit|Työläisolympialaisten voittajat|Nykyaikaiset viisiottelijat|Maahockeypelaajat'
+    '|Kaukalopikaluistelijat|Kilpapurjehtijat|Uimahyppääjät|Rattikelkkailijat|Ohjaskelkkailijat'
+    '|Idiofonit|Kokeelliset elokuvat|Musiikin esittäminen|Musiikin teoria|Musiikin tyylilajit|Musiikkikoulutus|Musiikkitiede'
+    '|Kirjat musiikista|Kilpajuoksulautapelit|Ruotsinkieliset televisio-ohjelmat|Soitinrakentajat|Yhteiskunnalliset elokuvat|Tukkilaiselokuvat'
+    '|Aineenvaihduntasairaudet|Kromosomipoikkeavuudet|Umpierityssairaudet|Urologiset sairaudet|Verisairaudet|Synnynnäiset epämuodostumat'
+    '|Tulehdukset|Traumat|Korvataudit|Harvinaissairaudet|Monitieteisyys|Kehitysbiologia|Evoluutiobiologia|Solubiologia|Sovellettu tiede'
+    '|Suunnittelu ja innovaatio|Taksonomia|Tieteellinen menetelmä|Tekninen koulutus|Tiede ja yhteiskunta|Tuotantotekniikka'
+    '|Virtaustekniikka|Turvatekniikka|Näyttämötekniikka|Taistelutekniikka|Mittaustekniikka|Lääketieteellinen tekniikka|Esineet|Elämä|Kielimallit'
+    '|Japanilaiset vaatteet|Laboratoriotarvikkeet|Työkalumerkit|Univormu|Näkinpartaislevät|Viherlevät|Kalaruoat'
+).split('|'))
+
 
 def get(params):
     url = 'https://fi.wikipedia.org/w/api.php?' + urllib.parse.urlencode(params)
@@ -67,7 +95,7 @@ def subcategories(roots):
         for page in q.get('pages', []):
             info = page.get('categoryinfo', {})
             name = page['title'].split(':', 1)[1]
-            if info.get('size', 0) >= 15 and not info.get('hidden') and not MAINTENANCE.search(name) and not DULL.search(name):
+            if info.get('size', 0) >= 15 and not info.get('hidden') and not MAINTENANCE.search(name) and not DULL.search(name) and name not in DROP:
                 yield name
 
 
@@ -75,7 +103,7 @@ def big_categories():
     """All categories with at least 60 members."""
     for q in query(list='allcategories', acprop='hidden', acmin=60, aclimit=500):
         for c in q['allcategories']:
-            if not c.get('hidden') and not MAINTENANCE.search(c['category']):
+            if not c.get('hidden') and not MAINTENANCE.search(c['category']) and not JUNK.search(c['category']):
                 yield c['category']
 
 
