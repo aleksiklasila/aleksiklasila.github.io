@@ -28,10 +28,9 @@ function menuRulesRead() {
     const mode = String((_menuEl('cfg-gamemode') || {}).value || 'destroy'), build = String((_menuEl('cfg-build-mode') || {}).value);
     gameMode = Object.hasOwn(MATCH_MODES, mode) && (EXPERIMENTAL_ON || !MATCH_MODES[mode].experimental) ? mode : 'destroy';
     BUILD_MODE = EXPERIMENTAL_ON && gameMode !== 'arena' && BUILD_MODES.includes(build) ? build : 'visible';
-    const D = MODE_SETUP_DEFAULT, research = String((_menuEl('cfg-arena-research') || {}).value || '');
+    const D = MODE_SETUP_DEFAULT;
     MODE_SETUP = {
-        size: Math.max(1, _menuNum('cfg-arena-size', D.size)), army: String((_menuEl('cfg-arena-army') || {}).value || D.army), wins: _menuNum('cfg-arena-wins', D.wins), zone: _menuNum('cfg-arena-zone', D.zone),
-        density: _menuNum('cfg-arena-density', D.density), level: _menuNum('cfg-unit-level', D.level), research: research === 'set' ? 'set' : 'random', researchMax: /^\d+$/.test(research) ? Number(research) : D.researchMax
+        size: Math.max(1, _menuNum('cfg-arena-size', D.size)), wins: _menuNum('cfg-arena-wins', D.wins), zone: _menuNum('cfg-arena-zone', D.zone), density: _menuNum('cfg-arena-density', D.density)
     };
 }
 // A setting's "how" control: '' set here; 'random', 'random2' (so many out); 'ban1', 'pick2'; 'list'.
@@ -44,17 +43,16 @@ const _howValue = (it, group) => !it ? '' : it.how === 'vote' ? it.way + it.n : 
 function menuRulesShown() {
     if (!_menu.ready) return;
     const M = MODE_SETUP;
-    _unitLevelsFill();
-    for (const [id, v] of [['cfg-experimental', EXPERIMENTAL_ON], ['cfg-vote-seconds', VOTES.seconds], ['cfg-build-mode', BUILD_MODE], ['cfg-arena-size', M.size], ['cfg-arena-army', M.army], ['cfg-arena-wins', M.wins], ['cfg-arena-zone', M.zone],
-        ['cfg-arena-density', M.density], ['cfg-unit-level', M.level], ['cfg-arena-research', M.research === 'set' ? 'set' : M.researchMax]]) _menuSet(id, v);
+    for (const [id, v] of [['cfg-experimental', EXPERIMENTAL_ON], ['cfg-vote-seconds', VOTES.seconds], ['cfg-build-mode', BUILD_MODE], ['cfg-arena-size', M.size], ['cfg-arena-wins', M.wins], ['cfg-arena-zone', M.zone],
+        ['cfg-arena-density', M.density]]) _menuSet(id, v);
     for (const v of VOTE_ITEMS) _menuEl('cfg-how-' + v.id).value = _howValue(VOTES.items[v.id], v.group);
     menuRefresh();
 }
 // What there is to draw or vote on of a setting: its control's choices.
 function menuVoteChoices(v) {
-    const most = Math.floor(_menuNum('cfg-max-thing-level', 20)), out = [];
+    const out = [];
     for (const o of _menuEl(v.el).options) {
-        if (o.hidden || o.disabled || o.value.startsWith('@') || (o.parentElement.tagName === 'OPTGROUP' && o.parentElement.hidden) || (v.only && !v.only.includes(o.value)) || (v.id === 'level' && Number(o.value) > most)) continue;
+        if (o.hidden || o.disabled || o.value.startsWith('@') || (o.parentElement.tagName === 'OPTGROUP' && o.parentElement.hidden) || (v.only && !v.only.includes(o.value))) continue;
         out.push({ id: v.id + ':' + o.value, kind: v.id, label: o.textContent.trim(), what: v.id === 'mode' ? (MATCH_MODES[o.value] || {}).what || '' : '', keys: [] });
     }
     return out;
@@ -85,8 +83,6 @@ function menuRefresh() {
         else { const b = _menuEl('btn-choose-' + v.id), n = VOTES.out.filter(id => (BAN_GROUPS.find(g => g.id === id) || {}).kind === v.id).length; b.hidden = h !== 'list'; b.textContent = n ? n + ' out' : 'Choose'; }
     }
     _menuEl('vote-seconds-row').hidden = !voted;
-    // (The arena's research as set: the same editor.)
-    _menuEl('starting-things-row').hidden = arena && _menuEl('cfg-arena-research').value !== 'set';
     // My maps: there with the experimental features; a chosen one brings its size, void and mines.
     const mine = _menuEl('cfg-map-type-mine'), custom = how('map') === '' ? menuCustomMap() : null;
     mine.hidden = mine.disabled = !exp || !mine.children.length;
@@ -103,8 +99,7 @@ function menuRefresh() {
     if (open) line.hidden = true;
     line.textContent = modeLine(mode, _menuNum('cfg-arena-wins', 3)); line.title = (MATCH_MODES[mode] || {}).more || '';
     const things = startingResourcesConfig || {}, count = o => Object.values(o || {}).reduce((n, m) => n + (Object.values(m).some(v => v > 0) ? 1 : 0), 0);
-    const kinds = arena ? 0 : count(things.spawnCounts), levels = count(arena ? Object.fromEntries(Object.entries(things.researchLevels || {}).filter(([id]) => id.startsWith('unit:'))) : things.researchLevels);
-    _menuEl('starting-things-label').textContent = arena ? 'Unit Research' : 'Starting Units & Research';
+    const kinds = count(things.spawnCounts), levels = count(things.researchLevels);
     _menuEl('btn-open-starting-resources').textContent = kinds || levels ? [kinds ? kinds + ' kinds' : '', levels ? levels + ' researched' : ''].filter(Boolean).join(', ') : 'Nothing';
 }
 // The turns' rows. (On with a second player at this device.)
@@ -113,26 +108,13 @@ function turnRowsShown(on) {
     if (many && !el.disabled) { _menu.turnsWas = el.checked; el.checked = el.disabled = true; } else if (!many && el.disabled) { el.disabled = false; el.checked = _menu.turnsWas; }
     for (const id of ['on', 'length', 'act', 'wait']) _menuEl(`turn-${id}-row`).hidden = !on || (id !== 'on' && !el.checked) || (id === 'wait' && !many);
 }
-// Whether the starting things are the arena's: units' research alone (hud.js renderStartingResourcesPopupContent).
-function menuArenaResearch() { return _menu.ready && menuExperimentalOn() && _menuEl('cfg-gamemode').value === 'arena' && _menuEl('cfg-how-mode').value === ''; }
 // Every unit's research at random, up to R3; energy stays (data_dynamic.js setStartingResearchLevel).
 function randomizeStartingResearch() {
     const most = Math.min(3, Math.floor(_menuNum('cfg-max-research-level', 10)));
-    for (const k of Object.keys(BASE_UNIT_STATS)) for (const s of ['energy', ...ARENA_STATS]) if (getResearchStatEntry('unit', k, s)) setStartingResearchLevel(getStartingThingId('unit', k), s, s === 'energy' || !(getThingStatBase(k, 'atk') > 0) ? 0 : Math.floor(Math.random() * (most + 1)));
-}
-// The unit levels there are: up to Max Level.
-function _unitLevelsFill() {
-    const el = _menuEl('cfg-unit-level'), most = Math.max(1, Math.min(THING_LEVEL_CAP, Math.floor(_menuNum('cfg-max-thing-level', 20))));
-    const own = [...el.children].filter(o => o.tagName === 'OPTION');
-    if (own.length === most) return;
-    const was = Math.min(most, Number(el.value) || 1);
-    for (const o of own) o.remove();
-    el.prepend(...Array.from({ length: most }, (_, i) => { const o = document.createElement('option'); o.value = o.textContent = String(i + 1); return o; }));
-    el.value = String(was);
+    for (const k of Object.keys(BASE_UNIT_STATS)) for (const s of ['energy', 'atk', 'atkCd', 'speed']) if (getResearchStatEntry('unit', k, s)) setStartingResearchLevel(getStartingThingId('unit', k), s, s === 'energy' || !(getThingStatBase(k, 'atk') > 0) ? 0 : Math.floor(Math.random() * (most + 1)));
 }
 // Max Research Level: no more than has an effect at this Max Level (data_dynamic.js researchLevelLimit).
 function menuLimitsShown() {
-    _unitLevelsFill();
     const level = Math.max(1, Math.min(THING_LEVEL_CAP, Math.floor(_menuNum('cfg-max-thing-level', 20)))), most = researchLevelLimit(level), el = _menuEl('cfg-max-research-level');
     el.max = String(most);
     _menuEl('cfg-max-research-range').textContent = '1–' + most;
@@ -287,7 +269,7 @@ let lobbyRules = null;
 function lobbyRulesNow() {
     if (!_menu.ready) return null;
     menuRulesRead();
-    const has = how => !EXPERIMENTAL_ON ? [] : VOTE_ITEMS.filter(v => { const it = VOTES.items[v.id]; return it && it.how === how && (VOTES.items.mode || ((!v.mode || v.mode === gameMode) && (!v.not || v.not !== gameMode))); }).map(v => v.id);
+    const has = how => !EXPERIMENTAL_ON ? [] : VOTE_ITEMS.filter(v => { const it = VOTES.items[v.id]; return it && it.how === how && (VOTES.items.mode || ((!v.not || v.not !== gameMode))); }).map(v => v.id);
     return { mode: gameMode, wins: MODE_SETUP.wins, votes: has('vote'), random: has('random'), ais: lobbyAis.slice(), aiSetup: aiSetupValid(lobbyAiSetup, lobbyAis),
         ...(lobbyLocals.length ? { locals: lobbyLocals.map(l => ({ t: l.t, name: localLobbyName(l.t) })) } : {}), ...(EXPERIMENTAL_ON && _menuEl('cfg-turns').checked ? { turns: [_menuPick('cfg-turn-length'), _menuPick('cfg-turn-act')] } : {}) };
 }
@@ -440,7 +422,6 @@ function initMenuSetup() {
     _menu.ready = true; _menu.edits = 0;
     ensureMainMenuPrecomputedStateReady();
     _howControls();
-    _unitLevelsFill();
     _menuMapsFill();
     _menu.defaults = _menuSettingsSnapshot();
     _menu.tables = JSON.stringify(_menu.defaults.editableConfig.tables);

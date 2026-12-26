@@ -1518,8 +1518,7 @@ function updateHUD() {
     _renderHudPop(p.popCount, playerCap, cfgCap);
     if (_hudEls.builds && typeof playerStructureCount === 'function') _renderHudBuilds(playerStructureCount(localPlayerId), getPlayerStructureLimit());
     let secs = Math.floor(gameTime / TICK_RATE);
-    if (modeState !== null) modeHudUpdate();
-    if (turnState !== null || seatTeams.length) localHud();
+    if (turnState !== null || modeState !== null) localHud();
     if (localDefeated || _watch.key !== '') watchHud();
     if (_hudCache.time !== secs) { _hudCache.time = secs; let m = Math.floor(secs / 60), s = secs % 60; _hudEls.time.textContent = `${m}:${s.toString().padStart(2, '0')}`; }
     let netText = _hudNetText();
@@ -6693,7 +6692,7 @@ function renderStartingResourcesThingRowsForPanel() {
     const ids = startingResourcesSelectedThingIds;
     const things = ids.map(id => RESEARCH_THINGS_BY_ID[id]).filter(Boolean);
     if (!things.length) return '<div style="font-size:11px;color:#777">No thing selected.</div>';
-    const locked = isMultiplayer && !isHost, arena = menuArenaResearch();
+    const locked = isMultiplayer && !isHost;
     let html = renderResearchThingSelectorButtons(localPlayerId, 'startres', ids[0], { selectedThingIds: ids, btnClass: 'info-startres-thing-btn' });
 
     html += `<div style="margin-top:4px;border:1px solid #2f2f2f;border-radius:4px;padding:4px;background:#121212">`;
@@ -6706,7 +6705,6 @@ function renderStartingResourcesThingRowsForPanel() {
     if (things.length === 1) {
         const thing = things[0];
         for (const stat of thing.stats || []) {
-            if (arena && stat.statKey === 'energy') continue;
             const level = getStartingResearchLevel(ids[0], stat.statKey);
             html += `<div class="compact-research-row"><span class="compact-research-name">${stat.label}</span>`;
             html += `<button type="button" class="info-research-stat-matrix-btn" data-kind="${thing.kind}" data-key="${thing.key}" data-stat-key="${stat.statKey}" data-from-level="${level}" data-to-level="${level}" style="padding:0 3px;height:16px;line-height:14px;font-size:10px">M</button>`;
@@ -6714,14 +6712,12 @@ function renderStartingResourcesThingRowsForPanel() {
         }
     } else {
         for (const entry of _buildResearchMultiStatEntries(things)) {
-            const stats = entry.items.map(item => ({ kind: item.thing.kind, key: item.thing.key, statKey: item.stat.statKey })).filter(s => !arena || s.statKey !== 'energy');
-            if (!stats.length) continue;
+            const stats = entry.items.map(item => ({ kind: item.thing.kind, key: item.thing.key, statKey: item.stat.statKey }));
             html += `<div class="compact-research-row"><span class="compact-research-name">${entry.label}</span>${presetBar(stats, entry.label)}</div>`;
         }
     }
 
-    // (The arena's: no counts, an army is bought.)
-    const placed = arena ? [] : ids.filter(startingThingSpawnable);
+    const placed = ids.filter(startingThingSpawnable);
     if (placed.length) {
         html += `<div style="margin-top:4px;padding-top:4px;border-top:1px solid #2c2c2c">`;
         html += `<div style="font-size:10px;color:#8cf;margin-bottom:3px">Starting Spawn Counts (Per Level${placed.length > 1 ? ', Each Selected' : ''})</div>`;
@@ -6743,10 +6739,6 @@ function renderStartingResourcesThingRowsForPanel() {
 function renderStartingResourcesPopupContent() {
     let holder = document.getElementById('starting-resources-content');
     if (!holder || countBarBusy(holder)) return;
-    const arena = menuArenaResearch();
-    if (arena && !startingResourcesSelectedThingIds.every(id => id.startsWith('unit:'))) startingResourcesSelectedThingIds = [getStartingThingId('unit', 'norm')];
-    holder.classList.toggle('units-only', arena);
-    document.getElementById('starting-resources-title').textContent = arena ? 'Unit Research' : 'Starting Units & Research';
     holder.innerHTML = `
         <div id="starting-resources-panel" style="display:block">${renderStartingResourcesThingRowsForPanel()}</div>
         <div class="info-row" style="justify-content:flex-end;gap:8px;margin-top:6px;border-top:1px solid #2b2b2b;padding-top:6px;">
@@ -6781,8 +6773,7 @@ function renderStartingResourcesPopupContent() {
 
     holder.querySelectorAll('.info-startres-thing-btn').forEach(btn => {
         // (A dot on the things that the match starts with some of, or researched.)
-        const id = String(btn.dataset.thingId || ''), thing = RESEARCH_THINGS_BY_ID[id], counts = (!arena && startingResourcesConfig.spawnCounts[id]) || {};
-        if (arena && !arenaUnits(true).includes(id.slice(5))) { btn.style.display = 'none'; return; }
+        const id = String(btn.dataset.thingId || ''), thing = RESEARCH_THINGS_BY_ID[id], counts = startingResourcesConfig.spawnCounts[id] || {};
         btn.classList.toggle('startres-set', Object.values(counts).some(n => n > 0) || !!thing && (thing.stats || []).some(s => getStartingResearchLevel(id, s.statKey) > 0));
         bindInstantPress(btn, ev => {
             selectStartingResourcesThing(String(btn.dataset.thingId || ''), ev);

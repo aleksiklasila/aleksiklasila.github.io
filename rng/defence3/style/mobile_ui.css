@@ -280,9 +280,9 @@ body.mui-full #hud > div > #btn-export-snapshot { order: 9; } body.mui-full #hud
 /* The main menu's and the settings' own fields, for a finger. */
 body.mui #help-popup .settings-row :is(select, button, input[type="number"], input[type="text"]) { min-height: 34px; }
 body.mui #help-popup input[type="checkbox"] { width: 22px; height: 22px; }
-/* The arena: its shop over the touch interface; nothing to build or research there. */
-body.mui.mode-arena .mui-btn:is([data-mui="build"], [data-mui="research"], [data-mui="blds"]) { display: none; }
-body.mui-full #mode-hud { position: fixed; left: auto; right: 92px; transform: none; z-index: 59; }
+/* The arena: nothing of the touch interface. (Full map: the menu, which has the top bar.) */
+body.mui-desk.mode-arena #mui, body.mui-full.mode-arena #mui > :not(#mui-menu, #mui-bottom), body.mui.mode-arena .mui-row { display: none !important; }
+body.mui-desk.mode-arena #center-column { display: flex; } body.mui-desk.mode-arena #game-area { position: relative; inset: auto; }
 
 /* ---------- THE MAIN MENU: as on a PC ----------
    On its side: the three columns beside each other, their rows as tall as let them all fit. Upright: under each other.

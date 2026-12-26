@@ -9,7 +9,7 @@
          GitHub Pages cannot send itself): SharedArrayBuffer for the simulation
          workers. The first visit reloads once. Must be the first script. -->
     <script src="./coi-serviceworker.min.js"></script>
-    <link rel="stylesheet" href="./style/style.css?v=20261225-loc16">
+    <link rel="stylesheet" href="./style/style.css?v=20261226-ar1">
     <link rel="stylesheet" href="./style/bottom_bar.css?v=20261224-layout5">
     <link rel="stylesheet" href="./style/scrollbars.css?v=20261025-st1">
 </head>
@@ -104,7 +104,7 @@
                         <label for="cfg-arena-wins">Rounds to Win</label>
                         <select id="cfg-arena-wins"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="5">5</option></select>
                     </div>
-                    <div class="lobby-setting-row exp" data-mode="arena" title="What everyone gets a round, as so many Norms.">
+                    <div class="lobby-setting-row exp" data-mode="arena" title="Units in everyone's army.">
                         <label for="cfg-arena-size">Army Size</label>
                         <select id="cfg-arena-size"><option value="50">50</option><option value="200">200</option><option value="500">500</option><option value="1000">1,000</option><option value="2000">2,000</option><option value="5000" selected>5,000</option><option value="10000">10,000</option><option value="20000">20,000</option><option value="50000">50,000</option></select>
                     </div>
@@ -197,7 +197,7 @@
                             <option value="1048576">1,048,576</option>
                         </select>
                     </div>
-                    <div class="lobby-setting-row">
+                    <div data-not-mode="arena" class="lobby-setting-row">
                         <label for="cfg-full-vis">Map Visibility</label>
                         <select id="cfg-full-vis"><option value="full">Full visibility</option><option value="team">Team</option><option value="history" selected>Team + history</option></select>
                     </div>
@@ -218,18 +218,6 @@
 
                 <div class="lobby-column" data-lobby-column="2">
                     <div class="lobby-column-title">Resources & Research</div>
-                    <div class="lobby-setting-row exp" data-mode="arena" title="Buy: everyone buys their own. Else all get the same.">
-                        <label for="cfg-arena-army">Army</label>
-                        <select id="cfg-arena-army"><option value="buy" selected>Buy</option><option value="same">Random unit</option><option value="mix">Random mix</option></select>
-                    </div>
-                    <div class="lobby-setting-row exp" data-mode="arena" title="Every unit is of this level.">
-                        <label for="cfg-unit-level">Unit Level</label>
-                        <select id="cfg-unit-level"></select>
-                    </div>
-                    <div class="lobby-setting-row exp" data-mode="arena" title="Every unit's attack, cooldown and speed. Random: other levels every round, the same for everyone. What a unit costs follows from it.">
-                        <label for="cfg-arena-research">Research</label>
-                        <select id="cfg-arena-research"><option value="0">None</option><option value="1">Random to R1</option><option value="2">Random to R2</option><option value="3" selected>Random to R3</option><option value="5">Random to R5</option><option value="10">Random to R10</option><option value="set">As set</option></select>
-                    </div>
                     <div data-not-mode="arena" class="lobby-setting-row compact">
                         <label for="cfg-mine-density">Mine Density</label>
                         <select id="cfg-mine-density" style="width:72px" title="Target percentage of the map's tiles left after void used by mines, shared between energy and ★. Terrain, spawn clearances and match capacity can reduce coverage.">
@@ -349,8 +337,8 @@
                         <label for="cfg-starting-astar">Starting ★</label>
                         <input id="cfg-starting-astar" type="number" min="0" max="100000000000000000" value="10000" title="★ every player starts with">
                     </div>
-                    <div id="starting-things-row" class="lobby-setting-row">
-                        <label id="starting-things-label" for="btn-open-starting-resources">Starting Units &amp; Research</label>
+                    <div data-not-mode="arena" class="lobby-setting-row">
+                        <label for="btn-open-starting-resources">Starting Units &amp; Research</label>
                         <button id="btn-open-starting-resources" class="lobby-wide-btn" type="button" title="Units, buildings and research levels every player starts with">6 kinds</button>
                     </div>
                     <div hidden>
@@ -361,7 +349,7 @@
                         <input id="cfg-astar-mine-min" type="number" min="0" value="16000">
                         <input id="cfg-astar-mine-max" type="number" min="0" value="16000">
                     </div>
-                    <div class="lobby-setting-row compact">
+                    <div data-not-mode="arena" class="lobby-setting-row compact">
                         <label for="cfg-shrines" title="&#128128; is damage taken: the energy your units and buildings lose to damage goes to your shrine and drains passively into &#9889; and &#9733; (multiplier and drain rate are researched). Off: the shrine still counts damage taken, but nothing drains from it.">&#128128; Shrines</label>
                         <input id="cfg-shrines" type="checkbox" checked title="&#128128; is damage taken: the energy your units and buildings lose to damage goes to your shrine and drains passively into &#9889; and &#9733; (multiplier and drain rate are researched). Off: the shrine still counts damage taken, but nothing drains from it.">
                     </div>
@@ -503,10 +491,10 @@
         <div class="help-title-row"><h3 id="choose-title">Units</h3><button id="btn-choose-close" type="button">Close</button></div>
         <div id="choose-things" class="bans-grid"></div>
     </dialog>
-    <dialog id="shop-popup" class="menu-dialog" aria-labelledby="shop-title">
-        <div class="shop-top"><h3 id="shop-title">Buy an army</h3><span id="shop-teams"></span><b id="shop-money" class="shop-money" title="Energy. What you do not spend you start the fight with."></b><b id="shop-clock" class="draft-clock"></b></div>
-        <div id="shop-units"></div>
-        <div class="bans-foot"><span></span><button id="btn-shop-leave" type="button">Leave</button><button id="btn-shop-random" type="button" title="A random army for all of it">Random</button><button id="btn-shop-ready" type="button" aria-pressed="false">Ready</button></div>
+    <dialog id="unit-popup" class="menu-dialog" aria-labelledby="unit-title">
+        <div class="unit-top"><span id="unit-teams"></span><b id="unit-clock" class="draft-clock"></b></div>
+        <div id="unit-card"></div>
+        <div class="bans-foot"><span></span><button id="btn-unit-leave" type="button">Leave</button><button id="btn-unit-ready" type="button">Ready</button></div>
     </dialog>
     <dialog id="map-editor" aria-labelledby="med-title"></dialog>
 
@@ -990,7 +978,7 @@
                 <canvas id="gameCanvas"></canvas>
                 <div id="renderer3d-host" aria-hidden="true"></div>
             </div>
-            <div id="seats-bar" hidden></div>
+            <div id="arena-bar" role="status" aria-live="off"></div>
             <div id="bottom-bar">
                 <div class="bb-things-wrap">
                     <div id="bb-things" class="bb-row" aria-label="Things"></div>
@@ -1097,13 +1085,13 @@
     <script src="./src/utils/utils_file_io.js?v=20261025-st1"></script>
     <script src="./src/audio_visual/menu_actions.js?v=20261025-st1"></script>
     <script src="./src/utils/utils_net_quality.js?v=20261222-touch2"></script>
-    <script src="./src/utils/utils_networking.js?v=20261225-solo2"></script>
+    <script src="./src/utils/utils_networking.js?v=20261226-ar1"></script>
     <script src="./src/utils/utils_snapshot.js?v=20261225-local9"></script>
     <script src="./src/utils/utils_snapblock.js?v=20261223-arena1"></script>
     <script src="./src/utils/utils_resync.js?v=20261120-ck1"></script>
     <script src="./src/utils/utils_checkpoint.js?v=20261120-ck1"></script>
     <script src="./src/utils/utils_host_migration.js?v=20261225-local"></script>
-    <script src="./src/utils/utils_storage.js?v=20261225-local2"></script>
+    <script src="./src/utils/utils_storage.js?v=20261226-ar1"></script>
 
     <script src="./src/data/data_static.js?v=20261223-tur1"></script>
     <script src="./src/data/data_dynamic.js?v=20261225-local8"></script>
@@ -1123,15 +1111,15 @@
     <script src="./src/audio_visual/page_guards.js?v=20261222-polish4"></script>
     <script src="./src/audio_visual/hover_text.js?v=20261025-st1"></script>
     <script src="./src/audio_visual/count_bars.js?v=20261222-polish3"></script>
-    <script src="./src/audio_visual/menu_setup.js?v=20261225-local9"></script>
-    <script src="./src/audio_visual/match_draft.js?v=20261225-local"></script>
-    <script src="./src/audio_visual/mode_view.js?v=20261225-local5"></script>
+    <script src="./src/audio_visual/menu_setup.js?v=20261226-ar1"></script>
+    <script src="./src/audio_visual/match_draft.js?v=20261226-ar1"></script>
+    <script src="./src/audio_visual/mode_view.js?v=20261226-ar1"></script>
     <script src="./src/audio_visual/spectate.js?v=20261225-solo2"></script>
-    <script src="./src/audio_visual/local_players.js?v=20261225-loc18"></script>
-    <script src="./src/audio_visual/arena_shop.js?v=20261225-local3"></script>
+    <script src="./src/audio_visual/local_players.js?v=20261226-ar1"></script>
+    <script src="./src/audio_visual/arena_unit.js?v=20261226-ar1"></script>
     <script src="./src/audio_visual/map_editor.js?v=20261223-arena1"></script>
     <script src="./src/audio_visual/layout_edit.js?v=20261224-layout5"></script>
-    <script src="./src/audio_visual/hud.js?v=20261225-local"></script>
+    <script src="./src/audio_visual/hud.js?v=20261226-ar1"></script>
     <script src="./src/audio_visual/info_pack_fields.js?v=20261204-ui"></script>
     <script src="./src/audio_visual/info_panel_static.js?v=20261223-polish5"></script>
     <script src="./src/audio_visual/info_research_static.js?v=20261224-layout5"></script>
@@ -1156,7 +1144,7 @@
                 if (this.loaded) { if (typeof mobileUiApply === 'function') mobileUiApply(); return; }
                 if (!this.wanted()) return;
                 this.loaded = true;
-                const v = '?v=20261225-loc16', done = el => new Promise(r => { el.onload = el.onerror = r; document.head.appendChild(el); });
+                const v = '?v=20261226-ar1', done = el => new Promise(r => { el.onload = el.onerror = r; document.head.appendChild(el); });
                 const css = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: './style/mobile_ui.css' + v });
                 const js = Object.assign(document.createElement('script'), { src: './src/audio_visual/mobile_ui.js' + v });
                 const page = document.readyState === 'complete' ? null : new Promise(r => addEventListener('load', r, { once: true }));
@@ -1176,10 +1164,10 @@
 
     <script src="./src/game/chunk.js?v=20261204-ui"></script>
     <script src="./src/game/custom_map.js?v=20261223-arena1"></script>
-    <script src="./src/game/match_bans.js?v=20261223-arena1"></script>
+    <script src="./src/game/match_bans.js?v=20261226-ar1"></script>
     <script src="./src/game/match_turns.js?v=20261225-loc17"></script>
-    <script src="./src/game/match_modes.js?v=20261225-local9"></script>
-    <script src="./src/game/match_arena.js?v=20261223-ai1"></script>
+    <script src="./src/game/match_modes.js?v=20261226-ar1"></script>
+    <script src="./src/game/match_arena.js?v=20261226-ar1"></script>
     <script src="./src/game/map.js?v=20261223-arena1"></script>
     <script src="./src/game/pathfinding.js?v=20261219-clouds"></script>
     <script src="./src/game/flownav.js?v=20261219-clouds"></script>
@@ -1193,7 +1181,7 @@
     <script src="./src/things/things_utils.js?v=20261223-ai1"></script>
     <script src="./src/things/tower.js?v=20261214-music"></script>
 
-    <script src="./src/main.js?v=20261225-loc11"></script>
+    <script src="./src/main.js?v=20261226-ar1"></script>
     <script src="./src/utils/utils_solo_snapshot.js?v=20261225-loc18"></script>
 
     <script src="./src/sim/sim_frame.js?v=20261218-newgame"></script>

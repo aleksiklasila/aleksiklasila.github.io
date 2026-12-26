@@ -1,7 +1,7 @@
 'use strict';
 // The host of a match leaves, another player's page goes on with it as the host; its rematch is the same match again: the
 // map, the mode, the AIs of the menu the first host had, though its own menu says something else; and back at the main
-// menu its own is there again. --arena: the arena's next round comes, with its shop, though the host of the first has left. Three tabs, the network a stand-in (tests/browser-fake-peer.js).
+// menu its own is there again. --arena: the arena's next round comes, with its unit, though the host of the first has left. Three tabs, the network a stand-in (tests/browser-fake-peer.js).
 //   node tests/browser-mp-rematch-menu.cjs [--arena]      (SKIP_PREWARM=1: a machine without a GPU)
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), http = require('node:http');
 const { chromium } = require('playwright');
@@ -58,9 +58,9 @@ const server = http.createServer((req, res) => {
     for (const g of guests) await g.waitForFunction(() => gameOver, {}, { timeout: 60000 });
     const old = await next.evaluate(() => matchStartSessionId);
     if (ARENA) {
-        // (Nobody buys: the shop's time runs out, everyone gets an army all the same.)
-        for (const g of guests) await g.waitForFunction(old => _draftView.D && _draftView.D.phase === 'shop' && matchStartSessionId !== old, old, { timeout: 60000 });
-        say('the shop');
+        // (Nobody is ready: the unit's time runs out.)
+        for (const g of guests) await g.waitForFunction(old => _draftView.D && _draftView.D.phase === 'unit' && matchStartSessionId !== old, old, { timeout: 60000 });
+        say('the unit');
         for (const g of guests) await runs(g, 'MODE && MODE.round === 2');
         const M = await Promise.all(guests.map(g => g.evaluate(() => JSON.stringify([MODE.round, MODE.wins, MODE.armies, AI_TEAMS]))));
         say(M[0]); assert.equal(M[0], M[1]); assert.deepEqual(JSON.parse(M[0])[3], [4]); assert.deepEqual(errors, []);

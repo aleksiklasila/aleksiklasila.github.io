@@ -179,7 +179,7 @@ const TESTS = {
         return clean(world, all, 'watch');
     },
     async arena() {
-        const { world, host, all } = await match({ controls: { 'cfg-gamemode': 'arena' }, setup: 'gameMode = "arena"; MODE_SETUP = { ...MODE_SETUP_DEFAULT, size: 200, army: "mix", wins: 1 };' });
+        const { world, host, all } = await match({ controls: { 'cfg-gamemode': 'arena' }, setup: 'gameMode = "arena"; MODE_SETUP = { ...MODE_SETUP_DEFAULT, size: 200, wins: 1 };' });
         assert.ok(await world.runUntil(() => all.every(p => p.eval('gameOver')), 200000, 200), 'it goes for two who stand still, until one army is left');
         return clean(world, all, 'arena');
     },
@@ -261,7 +261,7 @@ const TESTS = {
     },
     // The arena with two at the host's keyboard: no turns, both armies are the host's to order.
     async keyboard() {
-        const { world, host, all } = await match({ controls: { 'cfg-gamemode': 'arena' }, ais: [], setup: 'lobbyLocals = [{ t: 2, name: "" }]; gameMode = "arena"; MODE_SETUP = { ...MODE_SETUP_DEFAULT, size: 200, army: "mix", wins: 1 };' });
+        const { world, host, all } = await match({ controls: { 'cfg-gamemode': 'arena' }, ais: [], setup: 'lobbyLocals = [{ t: 2, name: "" }]; gameMode = "arena"; MODE_SETUP = { ...MODE_SETUP_DEFAULT, size: 200, wins: 1 };' });
         for (const p of all) assert.deepEqual(get(p, '[TURNS, turnState, fullVisibility]'), [null, null, true]);
         for (let i = 0; i < 40; i++) { await world.run(400); host.eval(`for (const t of seatTeams) seatAct(t, { action: 'attackMove', unitIds: units.filter(u => u.owner === t && !u.dead).map(u => u.id), targetX: 300 + ${i} * 8, targetY: 400 })`); }
         assert.ok(await world.runUntil(() => all.every(p => p.eval('gameOver')), 200000, 200), 'until one army is left');
@@ -269,7 +269,7 @@ const TESTS = {
     },
     // A full house: four at the host's keyboard, one elsewhere, an AI.
     async crowd() {
-        const { world, host, guests, all } = await match({ controls: { 'cfg-gamemode': 'arena' }, start: { teams: [0, 1] }, ais: [5], setup: 'lobbyLocals = [2, 3, 4].map(t => ({ t, name: "P" + t })); gameMode = "arena"; MODE_SETUP = { ...MODE_SETUP_DEFAULT, size: 200, army: "mix", wins: 1 };' });
+        const { world, host, guests, all } = await match({ controls: { 'cfg-gamemode': 'arena' }, start: { teams: [0, 1] }, ais: [5], setup: 'lobbyLocals = [2, 3, 4].map(t => ({ t, name: "P" + t })); gameMode = "arena"; MODE_SETUP = { ...MODE_SETUP_DEFAULT, size: 200, wins: 1 };' });
         for (const p of all) assert.deepEqual(get(p, '[activeTeamIds, LOCAL_TEAMS, AI_TEAMS]'), [[0, 1, 2, 3, 4, 5], [2, 3, 4], [5]]);
         assert.deepEqual([host.eval('seatTeams.join()'), guests[0].eval('seatTeams.join()')], ['0,2,3,4', '']);
         for (let i = 0; i < 40; i++) { await world.run(400); for (const p of all) p.eval(`for (const t of localSeatsOn() ? seatTeams : [localPlayerId]) seatAct(t, { action: 'attackMove', unitIds: units.filter(u => u.owner === t && !u.dead).map(u => u.id), targetX: 300 + ${i} * 8, targetY: 400 })`); }

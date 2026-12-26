@@ -6519,7 +6519,7 @@ function _cameraPanTravelStep(S, to) {
 }
 
 function updateCamera(frameTime) {
-    // (Several at one keyboard: all of the map, always.)
+    // (The arena: all of the map, always.)
     if (seatsArena()) { seatsFitCamera(); return; }
     if (_seats.glide) seatsGlide();
     let t = Number.isFinite(frameTime) ? frameTime : performance.now();

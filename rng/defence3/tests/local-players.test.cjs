@@ -1,10 +1,11 @@
 'use strict';
 // Several players at one device, in Chromium by Playwright (skipped without it):
-// - the arena: 4 at one keyboard: rows in the lobby, the window of keys (kept, set, exchanged), each buys, all of the map in
-//   view, a cursor each that leads its own army only, whom it leads (all, a kind, nobody), double press, the bar;
+// - the arena: 4 at one keyboard: rows in the lobby, the window of keys (kept, set, exchanged), the unit with its
+//   numbers, all of the map in view, a cursor each that leads its own army only, double press, a finger or the mouse, the
+//   bar; and alone against an AI (solo);
 // - turns: two here and an AI: the page waits for who begins, orders only from the team whose turn it is, its own
 //   camera, End Turn, the time that runs out, an AI's turn, a team that resigns, and who wins.
-//   node tests/local-players.test.cjs        (SHOTS=dir: pictures; PART=arena|plan|alone|turns)
+//   node tests/local-players.test.cjs        (SHOTS=dir: pictures; PART=arena|solo|plan|alone|nobody|phone|finger|turns)
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), http = require('node:http');
 let chromium;
@@ -40,7 +41,7 @@ const READY = "gameStarted && currentTick > 5 && !matchInitializationBlocksInput
 
 async function arena(browser) {
     const p = await open(browser), J = p.J;
-    await J("document.getElementById('cfg-gamemode').value = 'arena'; menuRefresh()");
+    await J("document.getElementById('cfg-gamemode').value = 'arena'; document.getElementById('cfg-arena-size').value = '1000'; menuRefresh()");
     for (let i = 0; i < 3; i++) await J("document.getElementById('btn-add-local').click()");
     assert.deepEqual(await J('lobbyLocals.map(l => l.t)'), [1, 2, 3]);
     assert.equal(await J("!!document.getElementById('btn-add-local')"), false, 'four at most');
@@ -57,25 +58,17 @@ async function arena(browser) {
     await p.click('#btn-keys-reset');
     await p.keyboard.press('Escape'); assert.equal(await J('gameStarted || !!lobbyDraft'), false, 'closed: no start');
     await p.click('#btn-start-online');
-    // All buy at once, with the same keys.
-    await p.until("document.getElementById('shop-popup').open");
-    const plan = i => J(`_shop.seats[${i}].plan`), rows = await J('[..._shop.rows.keys()]');
-    await p.keyboard.press('d'); await p.keyboard.press('ArrowDown'); await p.keyboard.down('ArrowRight'); await sleep(900); await p.keyboard.up('ArrowRight');
-    assert.deepEqual([Object.keys(await plan(0)), Object.keys(await plan(1)), await plan(2)], [[rows[0]], [rows[1]], {}], 'each its own');
-    const held = (await plan(1))[rows[1]]; assert.ok(held > (await J(`(_shop.at = 1, _shopAll('${rows[1]}'))`)) * .1, 'held: more and more'); await J('_shop.at = 0');
-    await p.keyboard.press('ArrowLeft'); assert.ok((await plan(1))[rows[1]] < held, 'and less');
-    await p.keyboard.press('u'); assert.ok(Object.keys(await plan(2)).length, 'a random army');
-    await J(`(() => { const r = document.querySelector('[data-row="${rows[2]}"] [data-seat="3"]'); r.value = 500; r.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-    assert.ok((await plan(3))[rows[2]] > 0, 'the slider by hand');
-    // A gamepad: the last seat's.
+    // The unit, with all its numbers: of the highest level and research, but for its energy's.
+    await p.until("document.getElementById('unit-popup').open");
+    const R = await J('_unitView.D.R'), rows = await J("Object.fromEntries([...document.querySelectorAll('#unit-card .unit-stats > div')].map(d => [d.children[0].textContent, [d.children[1].textContent, d.children[2].textContent]]))");
+    assert.equal(R.level, await J('MAX_THING_LEVEL')); assert.equal(R.research.energy, undefined); assert.equal(R.research.atk, await J('MAX_RESEARCH_LEVEL'));
+    for (const k of ['Energy', 'Damage', 'Cooldown', 'DPS', 'Speed', 'Range', 'Visibility']) assert.ok(rows[k] && rows[k][0], k);
+    assert.deepEqual([rows.Energy[1], rows.Damage[1], rows.DPS[1]], ['R0', 'R10', '']);
+    await sleep(300); await p.shot('unit');
+    assert.equal(await J('!!lobbyDraft && !gameStarted'), true, 'waits');
+    // A gamepad: the last seat's; any button of it: ready.
     await J("(() => { window.__pad = { index: 0, connected: true, axes: [0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false })) }; navigator.getGamepads = () => [window.__pad]; window.dispatchEvent(new Event('gamepadconnected')); })()");
-    const pad = async b => { for (const on of [true, false]) { await J(`__pad.buttons[${b}].pressed = ${on}`); await p.until(`!!(_pads.down.get(0) || [])[${{ 13: 2, 4: 4, 5: 5 }[b]}] === ${on} || !!gameStarted !== ${await J('!!gameStarted')}`); } };
-    const row = await J('_shop.seats[3].row'); await pad(13); assert.notEqual(await J('_shop.seats[3].row'), row, 'the cross: a row down');
-    assert.deepEqual(await J("[0, 3].map(i => document.querySelector(`[data-seat-do=\"${i}-ready\"] kbd`).textContent)"), ['E', 'R']);
-    await sleep(300); await p.shot('shop');
-    for (const k of ['e', '.', 'o']) await p.keyboard.press(k);
-    await sleep(500); assert.equal(await J('!!lobbyDraft && !gameStarted'), true, 'the fourth is not done');
-    await pad(5);
+    await p.click('#btn-unit-ready');
     await p.until(READY, 240000);
     await p.until('_seats.cursors.length === 4');
     await sleep(500);
@@ -88,6 +81,13 @@ async function arena(browser) {
     await p.shot('arena');
     const mean = t => J(`(() => { let x = 0, y = 0, n = 0; for (const u of units) if (u.owner === ${t} && !u.dead) { x += u.x; y += u.y; n++; } return [x / n, y / n, n]; })()`);
     const cur = i => J(`[_seats.cursors[${i}].x, _seats.cursors[${i}].y]`), dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    // The arena's own overlays: outlines alone at first, a player each; ranges and rally lines when wanted, and the other set untouched.
+    const drawn = () => J("(O => { seatsOverlays(O); O = O.overlays; return [O.selectionMasks.length, new Set(O.selectionMasks.map(m => m.color)).size, (O.rangeAreas || []).length, O.lines.length, O.markers.length + O.bars.length]; })({ overlays: { worldTileSize: TILE } })");
+    assert.deepEqual(await drawn(), [4, 4, 0, 0, 0]);
+    await J("for (const [id, v] of [['btn-render-range', '3'], ['setting-show-rally-lines', 'buildings_units']]) { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); }");
+    await sleep(1500); assert.deepEqual(await drawn(), [4, 4, 4, 4, 0]); await p.shot('arena-overlays');
+    assert.deepEqual(await J("(s => [s.renderRangeMode, s.rallyLineScope, s.arenaOverlays.renderRangeMode, s.arenaOverlays.rallyLineScope])(JSON.parse(localStorage.getItem(LS_UI_SETTINGS_KEY)))"), [3, 'none', 3, 'buildings_units']);
+    await J("for (const [id, v] of [['btn-render-range', '2'], ['setting-show-rally-lines', 'none']]) { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); }");
     // Two move at once; the others stand.
     const c0 = [await cur(0), await cur(1), await cur(2)], m2 = await mean(2);
     await p.keyboard.down('d'); await p.keyboard.down('ArrowLeft'); await sleep(700); await p.keyboard.up('d'); await p.keyboard.up('ArrowLeft');
@@ -102,29 +102,20 @@ async function arena(browser) {
     // Double press and hold.
     const keys = list => J(`(() => { for (const t of ${JSON.stringify(list)}) window.dispatchEvent(new KeyboardEvent(t, { code: 'KeyI', key: 'i', bubbles: true, cancelable: true })); })()`);
     await keys(['keydown', 'keyup', 'keydown']); assert.equal(await J('_seats.cursors[2].fast'), 'up'); await keys(['keyup']); assert.equal(await J('_seats.cursors[2].fast'), '');
-    // All, each kind, nobody, all.
-    const kinds = await J('_seats.cursors[2].kinds'), seen = [];
-    for (let i = 0; i < kinds.length + 2; i++) { seen.push(await J('_seatKind(_seats.cursors[2])')); await p.keyboard.press('o'); }
-    assert.deepEqual(seen, ['all', ...kinds, '']); assert.equal(await J('_seatKind(_seats.cursors[2])'), 'all');
-    await p.keyboard.press('u'); await sleep(700);
-    assert.deepEqual(await J("[document.querySelectorAll('#seats-bar .seat')[2].querySelectorAll('.is-on').length, document.querySelectorAll('#seats-bar .seat')[2].querySelector('.seat-sel').textContent]"), [0, '0']);
-    await J('window.__sent = 0; (f => { seatAct = (t, a) => { if (t === 2) window.__sent++; return f(t, a); }; })(seatAct); _seats.cursors[2].x = WORLD_W / 2; _seats.cursors[2].y = WORLD_H / 2'); await sleep(1500);
-    assert.equal(await J('window.__sent'), 0, 'nobody led, no orders');
-    await p.keyboard.press('o');
-    await J('for (const c of _seats.cursors) { c.x = WORLD_W / 2; c.y = WORLD_H / 2; }'); await sleep(20000);
+    // The bar: a line for all; no panels.
+    assert.deepEqual(await J("[document.querySelectorAll('#arena-bar .seat').length, document.querySelectorAll('#arena-bar .seat')[1].querySelector('b').textContent, document.getElementById('arena-bar').offsetHeight < 50]"), [4, 'Ann', true]);
+    // A press takes the nearest cursor, until it is released.
+    await J('for (const [i, x] of [[0, .2], [1, .4], [2, .6], [3, .8]]) { _seats.cursors[i].x = WORLD_W * x; _seats.cursors[i].y = WORLD_H / 2; }');
+    const at = (x, y) => J(`(() => { const p = renderer3dInstance.projectWorldToCanvas(GRID_W * ${x}, .05, GRID_H * ${y}), b = document.getElementById('game-area').getBoundingClientRect(); return [p.x - getRenderViewPad() + b.left, p.y - getRenderViewPad() + b.top]; })()`);
+    await p.mouse.move(...await at(.62, .5)); await p.mouse.down(); await p.mouse.move(...await at(.6, .3)); await sleep(400);
+    { const c = await J('_seats.cursors.map(c => [c.x / WORLD_W, c.y / WORLD_H])'); assert.ok(Math.abs(c[2][0] - .6) < .02 && Math.abs(c[2][1] - .3) < .02, JSON.stringify(c)); assert.ok(Math.abs(c[1][1] - .5) < .02); }
+    await p.mouse.up(); await p.mouse.move(...await at(.3, .7)); await sleep(400); assert.ok(Math.abs(await J('_seats.cursors[2].y / WORLD_H') - .3) < .02, 'released: it stays');
+    assert.equal(await J('selectedUnits.length'), 0);
+    await J('for (const c of _seats.cursors) { c.x = WORLD_W / 2; c.y = WORLD_H / 2; }'); await sleep(3000);
     await p.shot('arena-fight');
-    assert.ok(await J('window.__sent') > 0, 'led again');
-    // The stick, half the way: a quarter of its speed all the way. A shoulder button: the next units.
+    // The stick, half the way: a quarter of its speed all the way.
     await J('__pad.axes[0] = 0.5'); await p.until('_seats.cursors[3].stick'); assert.equal(await J('_seats.cursors[3].stick.x'), 0.5);
     await p.until('_seats.cursors[3].x > WORLD_W / 2 + TILE'); await J('__pad.axes[0] = 0'); await p.until('!_seats.cursors[3].stick');
-    const pick = await J('_seats.cursors[3].pick'); await pad(5); assert.notEqual(await J('_seats.cursors[3].pick'), pick); await pad(4); assert.equal(await J('_seats.cursors[3].pick'), pick);
-    // The arena's own overlays: outlines alone at first, a player each; ranges and rally lines when wanted, and the other set untouched.
-    const drawn = () => J("(O => { seatsOverlays(O); O = O.overlays; return [O.selectionMasks.length, new Set(O.selectionMasks.map(m => m.color)).size, (O.rangeAreas || []).length, O.lines.length, O.markers.length + O.bars.length]; })({ overlays: { worldTileSize: TILE } })");
-    assert.deepEqual(await drawn(), [4, 4, 0, 0, 0]);
-    await J("for (const [id, v] of [['btn-render-range', '3'], ['setting-show-rally-lines', 'buildings_units']]) { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); }");
-    await sleep(1500); assert.deepEqual(await drawn(), [4, 4, 4, 4, 0]); await p.shot('arena-overlays');
-    assert.deepEqual(await J("(s => [s.renderRangeMode, s.rallyLineScope, s.arenaOverlays.renderRangeMode, s.arenaOverlays.rallyLineScope])(JSON.parse(localStorage.getItem(LS_UI_SETTINGS_KEY)))"), [3, 'none', 3, 'buildings_units']);
-    await J("for (const [id, v] of [['btn-render-range', '2'], ['setting-show-rally-lines', 'none']]) { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); }");
     // The zone closes in: the view with it.
     const z0 = await J('camera.zoom');
     await J('(f => { modeZoneRadius = (Z, t) => window.__r || f(Z, t); })(modeZoneRadius); window.__r = 12'); await sleep(1200);
@@ -139,6 +130,31 @@ async function arena(browser) {
     await p.shot('arena-over');
     await J('_returnToMainMenuWithStatus()'); await sleep(500);
     assert.deepEqual(await J("[renderRangeMode, document.getElementById('btn-render-range').value]"), [3, '3'], 'the other modes keep their own');
+    assert.deepEqual(p.errors, []);
+    await p.close();
+}
+
+// Alone against an AI: the mouse leads, or the keys; and the next round is another unit's.
+async function solo(browser) {
+    const p = await open(browser), J = p.J;
+    await J("document.getElementById('cfg-gamemode').value = 'arena'; menuRefresh(); document.getElementById('btn-add-ai').click()");
+    await p.shot('solo-lobby');
+    await J("document.getElementById('btn-start-online').click()"); await p.until("document.getElementById('unit-popup').open");
+    const unit = await J('_unitView.D.R.unit'), colors = await J('renderTeamColorsOnly');
+    await p.keyboard.press('Enter'); await p.until(READY, 240000); await p.until('_seats.cursors.length === 1');
+    assert.deepEqual(await J('[MODE.unit, seatTeams, fullVisibility, AI_TEAMS, players[0].popCount === players[1].popCount, renderTeamColorsOnly]'), [unit, [], true, [1], true, true]);
+    assert.ok(await J('units.every(u => u.unitType === MODE.unit && u.unitLevel === MAX_THING_LEVEL)'));
+    await sleep(600); await p.shot('solo');
+    const b = await p.locator('#game-area').boundingBox(), near = async (x, y, why) => { const w = await J(`(w => [w.x, w.y])(screenToWorld(${x}, ${y}))`), c = await J('[_seats.cursors[0].x, _seats.cursors[0].y]'); assert.ok(Math.hypot(w[0] - c[0], w[1] - c[1]) < 24, why + ' ' + JSON.stringify([w, c])); };
+    await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await sleep(500); await near(b.x + b.width / 2, b.y + b.height / 2, 'the mouse');
+    await J('window.__was = _seats.cursors[0].y'); await p.keyboard.down('ArrowUp'); await sleep(500); await p.keyboard.up('ArrowUp'); assert.ok(await J('_seats.cursors[0].y < __was - TILE / 2'), 'the arrows');
+    await J('window.__was = _seats.cursors[0].x'); await p.keyboard.down('d'); await sleep(500); await p.keyboard.up('d'); assert.ok(await J('_seats.cursors[0].x > __was + TILE / 2'), 'and the letters');
+    await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await p.shot('solo-fight');
+    await p.until('gameOver', 240000); await sleep(500); await p.shot('solo-over');
+    await p.until("document.getElementById('unit-popup').open", 60000);
+    assert.equal(await J('_unitView.D.R.round'), 2); assert.notEqual(await J('_unitView.D.R.unit'), unit);
+    await p.click('#btn-unit-leave'); await sleep(500); assert.deepEqual(await J("[!!lobbyDraft, gameStarted, document.getElementById('unit-popup').open]"), [false, false, false]);
+    assert.equal(await J('renderTeamColorsOnly'), colors, 'the view as it was');
     assert.deepEqual(p.errors, []);
     await p.close();
 }
@@ -236,6 +252,27 @@ async function phone(browser) {
     await ctx.close();
 }
 
+// The arena on a phone: a finger leads; nothing of the touch interface lies over it, in both of its layouts.
+async function finger(browser) {
+    const ctx = await browser.newContext({ viewport: { width: 851, height: 393 }, isMobile: true, hasTouch: true });
+    const p = await open({ newPage: () => ctx.newPage() }, 1), J = p.J;
+    await J("document.getElementById('cfg-gamemode').value = 'arena'; document.getElementById('cfg-arena-size').value = '200'; menuRefresh(); document.getElementById('btn-add-ai').click(); document.getElementById('btn-start-online').click()");
+    await p.until("document.getElementById('unit-popup').open"); await sleep(300); await p.shot('finger-unit');
+    { const b = await p.locator('#btn-unit-ready').boundingBox(); assert.ok(b.y >= 0 && b.y + b.height <= 393, 'Ready in view'); }
+    await p.tap('#btn-unit-ready'); await p.until(READY, 400000); await p.until('_seats.cursors.length === 1'); await sleep(500); await p.shot('finger');
+    const box = async () => p.locator('#game-area').boundingBox();
+    for (const layout of ['pc', 'full']) {
+        await J(`setMobileUiLayout('${layout}')`); await sleep(800);
+        const b = await box(); assert.ok(b.width > 840 && b.height > 300, layout + ': ' + JSON.stringify(b));
+        for (const [x, y] of [[.5, .5], [.45, .7]]) {
+            const X = b.x + b.width * x, Y = b.y + b.height * y; await p.touchscreen.tap(X, Y); await sleep(400);
+            const [w, c, n] = await J(`(w => [[w.x, w.y], [_seats.cursors[0].x, _seats.cursors[0].y], selectedUnits.length])(screenToWorld(${X}, ${Y}))`); assert.ok(Math.hypot(w[0] - c[0], w[1] - c[1]) < 32, JSON.stringify([layout, w, c])); assert.equal(n, 0);
+        }
+        await p.shot('finger-' + layout);
+    }
+    assert.deepEqual(p.errors, []); await ctx.close();
+}
+
 async function turns(browser) {
     const p = await open(browser), J = p.J;
     await J("document.getElementById('cfg-gamemode').value = 'destroy'; menuRefresh(); document.getElementById('btn-add-local').click(); document.getElementById('btn-add-ai').click()");
@@ -287,10 +324,12 @@ async function turns(browser) {
     const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
     try {
         if (!part || part === 'arena') await arena(browser);
+        if (!part || part === 'solo') await solo(browser);
         if (!part || part === 'plan') await plan(browser);
         if (!part || part === 'alone') await alone(browser);
         if (!part || part === 'nobody') await nobody(browser);
         if (!part || part === 'phone') await phone(browser);
+        if (!part || part === 'finger') await finger(browser);
         if (!part || part === 'turns') await turns(browser);
         console.log('local-players: ok');
     } finally { await browser.close(); server.close(); }

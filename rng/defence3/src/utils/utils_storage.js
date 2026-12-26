@@ -103,6 +103,9 @@ function overlaySettingsUse(arena) {
     const was = overlaySettingsNow();
     _overlaySettingsTake({ ...(arena ? arenaOverlays() : {}), ...(_overlaySets.other || {}) });
     _overlaySets.other = was; _overlaySets.arena = arena;
+    // (Armies of the same unit: told apart by their teams' colours. The view's own way comes back after.)
+    if (arena ? !renderTeamColorsOnly : _overlaySets.colored && renderTeamColorsOnly) toggleRenderTeamColors(), _overlaySets.colored = arena;
+    else _overlaySets.colored = false;
     // (The settings window shows the one in use.)
     for (const [id, v] of [['btn-level-visibility', levelVisibilityMode], ['btn-render-range', renderRangeMode], ['setting-range-team', renderRangeAllTeam ? 'team' : 'selected'], ['setting-range-through', renderRangeSeeThrough], ['setting-gold-mine-text', showGoldMineAmountText],
         ['setting-rally-line-type', rallyLineType], ['setting-show-rally-lines', rallyLineScope], ['setting-show-selection-outlines', selectionOutlineScope], ['setting-selection-outline-type', selectionOutlineType], ['setting-selection-outline-see-through', selectionOutlineSeeThrough]]) {
