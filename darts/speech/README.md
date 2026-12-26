@@ -47,7 +47,7 @@ A round goes in by itself only when it is clear enough. Otherwise the app shows 
 
 ## Darts hitting the board
 
-A dart that hits the board is the loudest thing the microphone hears, and the network makes a word of it ("ohi", "peru"). `meter.js` knows such a thud: it starts at once, has no pitch and dies away evenly in a fifth of a second. It is cut out, and does not make the microphone less sensitive to a quiet voice after it. In a 208 second video of a real game from a phone (33 darts, one player, one room), whose sound it was made with, no thud was taken for a word any more, where before nearly every one was. The phone's own noise removal is off, because it is made for somebody close to the phone.
+A dart that hits the board is the loudest thing the microphone hears, and the network makes a word of it ("ohi", "peru"). `meter.js` knows such a thud: it starts at once, has no pitch and dies away evenly in a fifth of a second. It is cut out, and does not make the microphone less sensitive to a quiet voice after it. In a 208 second video of a real game from a phone (33 darts, one player, one room), whose sound it was made with, the thuds of the darts were recognised, but other noise, such as darts being pulled out, was still now and then heard as a word. The phone's own noise removal is off, because it is made for somebody close to the phone.
 
 ## Together with the camera
 
