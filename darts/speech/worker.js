@@ -1,55 +1,34 @@
 // Runs the speech network away from the page, so that the page stays smooth.
-// {do: 'guess', id, audio, round} gives {texts, gap, free}: the likeliest of all that can be said in the game.
-// {do: 'which', id, audio, words: {word: meaning}} tells which one of them it was, if any.
-// In: {do: 'load', fetch: may download} and {do: 'hear', id, audio, before: the last round, finnish: likely spoken}. Out: progress, ready, heard and failed.
-importScripts('ort.webgpu.min.js?v=1', 'core.js?v=15');
+// In: {do: 'load', fetch: may download}, {do: 'hear', id, audio, round: a whole round may be said, again: a second opinion}
+// and {do: 'which', id, audio, words: {word: meaning}}, which tells which one of them it was, if any.
+// Out: progress, downloaded, ready, heard and failed.
+importScripts('ort.webgpu.min.js?v=1', 'grammar.js?v=1', 'letters.js?v=1');
 ort.env.wasm.wasmPaths = new URL('./', location.href).href;
 // Several cores only where ../isolate.js has made it possible, and not if that has failed here before.
 const CORES = navigator.hardwareConcurrency || 1, THREADS = !self.crossOriginIsolated || /[?&]one/.test(location.search) ? 1 : CORES > 2 ? Math.min(4, CORES - 1) : CORES;
 ort.env.wasm.numThreads = THREADS;
 
-const HF = 'https://huggingface.co', PIECE = 32 * 1024 * 1024, CACHE = 'darts-speech-1';
-const PARAKEET = `${HF}/ryusei-46/parakeet-ultra-ONNX-WebGPU/resolve/9c2bb9be4df050e495f0765470fff9335d8a3bd0/int4`;
-const FILES = {
-    graph: { url: `${PARAKEET}/encoder.onnx`, size: 536722 },
-    weights: { url: `${PARAKEET}/encoder.onnx.data`, size: 423788544 },
-    decoder: { url: `${HF}/Olicorne/parakeet-tdt-0.6b-v3-ultra-onnx/resolve/1024c48eabd5238be40858ec784ddd2c67ab0a5a/int8/decoder_joint-model.int8.onnx`, size: 18203490 }
-};
-const TOTAL = Object.values(FILES).reduce((a, f) => a + f.size, 0);
+const CACHE = 'darts-speech-2', RATE = 16000;
+// In parts: a lost connection only costs the part it was in.
+const PARTS = ['finnish.1.bin', 'finnish.2.bin', 'finnish.3.bin', 'finnish.4.bin'].map(f => `${f}?v=1`), TOTAL = 95631045;
 
-// Files are fetched and kept in pieces: a lost connection only costs the piece it was in.
-async function fetchFile(cache, { url, size }, onBytes) {
-    const out = new Uint8Array(size);
-    for(let from = 0; from < size; from += PIECE) {
-        const to = Math.min(size, from + PIECE), key = `${url}?piece=${from}`, kept = await cache.match(key);
-        let bytes = kept && new Uint8Array(await kept.arrayBuffer());
-        if(!bytes || bytes.length !== to - from) {
-            if(!mayFetch) throw new Error('gone'); // the phone cleared it: ask before downloading again
-            bytes = await fetchPiece(url, from, to, size, onBytes);
-            await cache.put(key, new Response(bytes));
-        } else onBytes(bytes.length);
-        out.set(bytes, from);
-    }
-    return out;
-}
+let model = null, loading = null, mayFetch = false;
 
-async function fetchPiece(url, from, to, size, onBytes) {
+async function fetchPart(url, onBytes) {
     for(let attempt = 0; ; attempt++) {
         let got = 0;
         try {
-            const whole = from === 0 && to === size;
-            const res = await fetch(url, whole ? {} : { headers: { Range: `bytes=${from}-${to - 1}` } });
-            if(res.status !== (whole ? 200 : 206)) throw new Error(`status ${res.status}`);
-            const bytes = new Uint8Array(to - from), reader = res.body.getReader();
+            const res = await fetch(url);
+            if(!res.ok) throw new Error(`status ${res.status}`);
+            const list = [], reader = res.body.getReader();
             for(;;) {
                 const { done, value } = await reader.read();
                 if(done) break;
-                bytes.set(value, got);
+                list.push(value);
                 got += value.length;
                 onBytes(value.length);
             }
-            if(got !== bytes.length) throw new Error('cut short');
-            return bytes;
+            return new Uint8Array(await new Blob(list).arrayBuffer());
         } catch(e) {
             onBytes(-got);
             if(attempt >= 4) throw e;
@@ -58,47 +37,58 @@ async function fetchPiece(url, from, to, size, onBytes) {
     }
 }
 
-let model = null, loading = null, mayFetch = false;
-
 async function load() {
-    const cache = await caches.open(CACHE);
-    let got = 0, shown = -1;
+    caches.delete('darts-speech-1').catch(() => {}); // the network before this one, 442 MB
+    const cache = await caches.open(CACHE), file = new Uint8Array(TOTAL);
+    let got = 0, shown = -1, at = 0;
     const onBytes = (n) => {
         got += n;
-        const share = Math.floor(got / TOTAL * 100);
+        const share = Math.min(100, Math.floor(got / TOTAL * 100));
         if(share !== shown) { shown = share; postMessage({ is: 'progress', share }); }
     };
-    const vocab = SpeechCore.readVocab(await (await fetch('vocab.txt?v=1')).text());
-    const lead = Float32Array.from(new Int16Array(await (await fetch('finnish.pcm?v=1')).arrayBuffer()), v => v / 32768);
-    const graph = await fetchFile(cache, FILES.graph, onBytes), dec = await fetchFile(cache, FILES.decoder, onBytes);
-    let weights = await fetchFile(cache, FILES.weights, onBytes);
+    const words = SpeechLetters.readWords(await (await fetch('words.txt?v=1')).text());
+    for(const url of PARTS) {
+        const kept = await cache.match(url);
+        let bytes = kept && new Uint8Array(await kept.arrayBuffer());
+        if(bytes) onBytes(bytes.length);
+        else {
+            if(!mayFetch) throw new Error('gone'); // the phone cleared it: ask before downloading again
+            bytes = await fetchPart(url, onBytes);
+            await cache.put(url, new Response(bytes));
+        }
+        file.set(bytes, at);
+        at += bytes.length;
+    }
+    if(at !== TOTAL) { await caches.delete(CACHE); throw new Error('cut short'); }
     postMessage({ is: 'downloaded' });
-    const decoder = await ort.InferenceSession.create(dec, { executionProviders: ['wasm'] });
-    const open = async (provider) => {
-        const m = {
-            ort, decoder, vocab, lead, provider,
-            encoder: await ort.InferenceSession.create(graph, { executionProviders: [provider], externalData: [{ path: 'encoder.onnx.data', data: weights }] })
-        };
-        await SpeechCore.transcribe(m, Float32Array.from({ length: 24000 }, () => (Math.random() - 0.5) * 0.01)); // compiles the shaders
-        return m;
-    };
-    let gpu = null;
-    try { gpu = navigator.gpu && await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }); } catch(e) {}
-    try {
-        if(!gpu || new URLSearchParams(location.search).has('cpu')) throw new Error('no GPU');
-        model = await open('webgpu');
-    } catch(e) { model = await open('wasm'); }
-    weights = null;
-    postMessage({ is: 'ready', provider: model.provider, threads: THREADS });
+    const net = await ort.InferenceSession.create(file, { executionProviders: ['wasm'] });
+    model = { net, words };
+    const noise = Float32Array.from({ length: 2 * RATE }, () => (Math.random() - 0.5) * 0.01);
+    await letters(noise);
+    const start = performance.now();
+    await letters(noise.slice(1));
+    postMessage({ is: 'ready', pace: (performance.now() - start) / 2000, threads: THREADS }); // pace: seconds for a second of sound
 }
 
-const oneWord = () => model.lead.subarray(-1.5 * SpeechCore.RATE);
+let last = {};
+async function letters(audio) {
+    let mark = audio.length;
+    for(let i = 0; i < audio.length; i += 97) mark = mark * 0.9 + audio[i];
+    if(last.mark !== mark) { // the slow part; the same sound is often asked about again
+        const { y } = await model.net.run({ x: new ort.Tensor('float32', SpeechLetters.level(audio), [1, audio.length]) });
+        last = { mark, lp: y.data };
+    }
+    return last.lp;
+}
 
-// What to hear the sound after, and how sure is enough. A few words of Finnish keep a lone "viis" from coming out as "peace".
-// One word of it works best. One processor core alone is slow, so it gets fewer goes.
-function goes({ audio, before }) {
-    const word = oneWord(), quick = model.provider === 'webgpu' || THREADS > 2;
-    return quick ? [before ? [word, null, before] : [word, null], 0.95] : [audio.length < 64000 ? [word, null] : [word], 0.8];
+// The same sound a little faster, which the network often hears differently.
+function faster(audio) {
+    const out = new Float32Array(Math.floor(audio.length * 0.88));
+    for(let i = 0; i < out.length; i++) {
+        const at = i / 0.88, j = Math.floor(at), part = at - j;
+        out[i] = audio[j] * (1 - part) + (audio[j + 1] || 0) * part;
+    }
+    return out;
 }
 
 let queue = Promise.resolve();
@@ -110,16 +100,12 @@ onmessage = ({ data }) => {
                 loading = loading || load();
                 await loading;
             }
-            if(data.do === 'which') {
-                const word = await SpeechCore.which(model, data.audio, data.words, oneWord(), data.least);
-                postMessage({ is: 'heard', id: data.id, texts: word ? [{ text: word.replace('meni', ' meni'), p: 1 }] : [] });
-            }
-            if(data.do === 'guess') postMessage({ is: 'heard', id: data.id, texts: await SpeechCore.guess(model, data.audio, oneWord(), data.round) });
-            if(data.do === 'hear') {
-                const start = performance.now(), texts = data.again ? await SpeechCore.again(model, data.audio, oneWord(), data.likely)
-                    : await SpeechCore.listen(model, data.audio, ...goes(data), data.likely);
-                postMessage({ is: 'heard', id: data.id, texts, ms: Math.round(performance.now() - start) });
-            }
+            if(data.do === 'load') return;
+            const start = performance.now(), short = data.audio.length < RATE * 0.1;
+            const lp = short ? [] : await letters(data.again ? faster(data.audio) : data.audio);
+            const word = data.do === 'which' && !short && SpeechLetters.which(lp, data.words, SpeechGrammar.oneOf(Object.keys(data.words)), data.least);
+            const texts = data.do === 'which' ? word ? [{ text: word, p: 1 }] : [] : SpeechLetters.texts(lp, SpeechGrammar.sayings(data.round), model.words);
+            postMessage({ is: 'heard', id: data.id, texts, ms: Math.round(performance.now() - start) });
         } catch(e) {
             model = null; loading = null;
             postMessage({ is: 'failed', id: data.id, error: String(e && e.message || e) });

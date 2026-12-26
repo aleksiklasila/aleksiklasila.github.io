@@ -3,7 +3,7 @@
 // Speech becomes text with a neural network on the device itself (speech/), or with the browser's own
 // recognition until that has been downloaded. speech-intent.js finds out what the text means for the game.
 const Voice = (() => {
-    const RATE = 16000, MB = 442, MAX = 15, LONG = 7; // seconds
+    const RATE = 16000, MB = 96, MAX = 15, LONG = 7; // seconds
     const APPLY = 0.6; // how sure the reading must be to go in by itself
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     const canRun = !!(window.Worker && window.caches && window.AudioWorkletNode && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
@@ -43,13 +43,13 @@ const Voice = (() => {
                 store(TRIES, tries + 1);
                 window.addEventListener('pagehide', () => { if(state === 'loading') store(TRIES, tries); }); // left by choice, not closed by the phone
             }
-            worker = new Worker(`speech/worker.js?v=16${tries < 2 ? '' : '&one'}`);
+            worker = new Worker(`speech/worker.js?v=17${tries < 2 ? '' : '&one'}`);
             worker.onmessage = ({ data }) => {
                 if(data.is === 'progress') { share = data.share; if(!known) render(); }
                 else if(data.is === 'downloaded') store('darts_pro_voice_net', '1');
                 else if(data.is === 'ready') {
                     if(tries < 2) store(TRIES, 0);
-                    state = 'ready'; slow = data.provider !== 'webgpu'; late = slow && !(data.threads > 2);
+                    state = 'ready'; slow = data.pace > 0.3; late = data.pace > 0.9;
                     if(slow && !window.crossOriginIsolated && navigator.serviceWorker) navigator.serviceWorker.register('isolate.js').catch(() => {}); // faster from the next visit on
                     if(!known) toast(say('ready'), 4000);
                     render();
@@ -75,12 +75,12 @@ const Voice = (() => {
             render();
         }
 
-        function hear(audio, before, again = false) {
+        function hear(audio, again = false) {
             start();
             return new Promise((ok, fail) => {
                 const id = ++count;
                 waiting.set(id, { ok, fail });
-                worker.postMessage({ do: 'hear', id, audio, before, again, likely: SpeechIntent.likely(situation()) }, [audio.buffer]);
+                worker.postMessage({ do: 'hear', id, audio, again, round: !dartState.some(isThrown) && (gameMode !== 'clock' || 'clock') }, [audio.buffer]);
             });
         }
 
@@ -92,15 +92,7 @@ const Voice = (() => {
             });
         }
 
-        function guess(audio, round) {
-            return new Promise((ok, fail) => {
-                const id = ++count;
-                waiting.set(id, { ok, fail });
-                worker.postMessage({ do: 'guess', id, audio, round }, [audio.buffer]);
-            });
-        }
-
-        return { start, hear, which, guess, get slow() { return slow; }, get late() { return late; }, get state() { return state; }, get share() { return share; }, usable: () => state === 'saved' || state === 'ready' || (state === 'loading' && !!saved('darts_pro_voice_net')) };
+        return { start, hear, which, get slow() { return slow; }, get late() { return late; }, get state() { return state; }, get share() { return share; }, usable: () => state === 'saved' || state === 'ready' || (state === 'loading' && !!saved('darts_pro_voice_net')) };
     })();
 
     // --- LISTENING WITH THE NETWORK ---
@@ -142,7 +134,6 @@ const Voice = (() => {
     }
 
     let soon = -Infinity; // when something went in after a very short silence: more may be coming
-    let earlier = null; // the last round that was understood, up to four seconds of it
 
     // --- THE MICROPHONE THAT STAYS OPEN ---
     // With the phone on a stand (stand.js) nobody taps anything: what is said is weighed against what the camera sees.
@@ -189,33 +180,6 @@ const Voice = (() => {
 
     const ANSWERS = { joo: 'yes', kyllä: 'yes', ei: 'no', eiollut: 'no' };
 
-    // Nothing came of what was heard. The likeliest thing one says in the game instead counts only if there is a good reason:
-    // a command that fits the sound well, or a dart next to one that the camera has seen. Then it was hardly ever wrong.
-    const size = (t) => t.toLowerCase().replace(/\d+/g, n => n < 11 ? 'xxxxx' : 'xxxxxxxxx').replace(/[^a-zåäö]/g, '').length; // letters when written out
-    function rescued({ texts, gap, free }, auto, round) {
-        if(!texts.length || gap < -14 || size(texts[0].text) < 0.6 * size(free)) return [];
-        const best = SpeechIntent.understand(texts, { ...situation(), auto })[0], a = best && best.action, ctx = situation();
-        if(SpeechIntent.wish(texts[0].text) || (a && (a.do === 'undo' || a.do === 'next')) || /^(ohi|huti|ohi meni)[.!]?$/i.test(texts[0].text)) return gap > -6 && texts[0].p >= 0.6 ? texts : [];
-        if(round) return a && a.do !== 'none' && gap > -6 ? texts : [];
-        if(!a || !a.darts || best.p < 0.35 || best.heard < 0.4 || !ctx.parts) return [];
-        const fits = Object.entries(a.darts).every(([k, d]) => { const n = a.do === 'set' ? Number(k) : Number(k) + 1, was = ctx.parts[n - 1]; return was && ((was.val === d.val && was.mult === d.mult) || nearly(ctx, n, d)); });
-        if(fits) return texts;
-        // "Tokaali 20" is "toka oli 20", though the camera saw something else: a named dart that fits the sound well.
-        // Not one of 1100 bits of everyday talk did. What was there stays in the corner.
-        const far = auto && a.do === 'set' && NAMED.test(texts[0].text) && best.p >= 0.5 && texts[0].p >= 0.5; // below APPLY it is only offered
-        return far ? Object.assign(texts, { far: true }) : [];
-    }
-
-    const unclear = (texts) => { const best = SpeechIntent.understand(texts, situation())[0]; return !best || !isSure(best); };
-
-    function lostWord(texts, auto) {
-        if(texts.length && SpeechIntent.previous(texts[0].text, dartState.some(isThrown)) !== null) return false;
-        if(SpeechIntent.wished(texts)) return false;
-        if(Stand.state.ask && texts.length && SpeechIntent.answer(texts[0].text) !== null) return false;
-        const ctx = { ...situation(), auto }, best = SpeechIntent.understand(texts, ctx)[0];
-        return !beside(best, texts, ctx) && (!best || best.heard < 0.4 || SpeechIntent.chatter(texts[0].text, ctx));
-    }
-
     function handsOff() {
         refused = false;
         if(session && session.auto) { const old = session; session = null; old.cancel(); }
@@ -251,7 +215,7 @@ const Voice = (() => {
             asked = { to: meter.to, at: total };
             const audio = cut();
             try {
-                const texts = await Net.hear(audio, earlier), ours = onPicked(SpeechIntent.ours(texts, situation()));
+                const texts = await Net.hear(audio), ours = onPicked(SpeechIntent.ours(texts, situation()));
                 if(session !== me) return;
                 const text = texts.length ? texts[0].text : '';
                 more = asked.to < meter.to || (texts.length && text.length - ours[0].text.length > 4); // somebody went on talking after it
@@ -289,18 +253,17 @@ const Voice = (() => {
                 if(session !== me) return;
                 if(!last || (!early && asked.to < meter.to)) await ask(); // something was said after the last look
                 if(session !== me) return;
-                const round = !auto && !dartState.some(isThrown) && (gameMode !== 'clock' || 'clock'); // a whole round or its sum is likely
-                if(!Net.late && meter.to - meter.from < RATE * (round ? 7 : 4) && (lostWord(last || [], auto) || (round && !Net.slow && unclear(last || []))) && !(last && last.length && SpeechIntent.aside(last[0].text))) {
-                    const better = Stand.state.ask && meter.to - meter.from < RATE * 1.3 ? await Net.which(cut(), ANSWERS, -3) : await Net.guess(cut(), round).then(g => rescued(g, auto, round)).catch(() => []); // what was heard stays if this fails
+                // Something short after a question: which of the answers was it, if any?
+                if(Stand.state.ask && meter.to - meter.from < RATE * 1.3 && (!last || !last.length || SpeechIntent.answer(last[0].text) === null)) {
+                    const better = await Net.which(cut(), ANSWERS, -3).catch(() => []); // what was heard stays if this fails
                     if(session !== me) return;
                     if(better.length) last = onPicked(better);
                 }
                 session = null;
                 if(auto && meter.quiet < 0.7) soon = performance.now();
                 const old = dartState, rev = now(), done = heard(last || [], auto);
-                // Badly heard, or the first word may have gone under the phone's own voice: what was there is a tap away.
-                if(done && last && (last.far || (clipped && !back)) && rev === now() && canThrow()) offerInstead([dartState, old]);
-                if(done) earlier = cut().slice(0, Math.max(0, meter.to - meter.from) + RATE * 0.6).slice(-RATE * 4);
+                // The first word may have gone under the phone's own voice: what was there is a tap away.
+                if(done && last && clipped && !back && rev === now() && canThrow()) offerInstead([dartState, old]);
                 if(Net.late) return;
                 if(done === false && !back) lookAgain(cut(), last);
                 else if(done && found.length && !back && (found[0].p < 0.75 || found[0].heard < 0.5)) lookAfter(cut(), last);
@@ -675,7 +638,7 @@ const Voice = (() => {
     async function lookAgain(audio, texts) {
         const list = found, state = JSON.stringify(dartState), ctx = heardIn;
         try {
-            const more = await Net.hear(audio, null, true);
+            const more = await Net.hear(audio, true);
             if(found !== list || session && !session.auto || !canThrow() || step !== now() || JSON.stringify(dartState) !== state || !SpeechIntent.agree(texts, more, ctx, isSure)) return;
             const entered = JSON.stringify(result(list[0].action, JSON.parse(before))) === state;
             if(entered) dropInstead();
@@ -687,7 +650,7 @@ const Voice = (() => {
     async function lookAfter(audio, texts) {
         const list = found, state = JSON.stringify(dartState), ctx = heardIn;
         try {
-            const more = await Net.hear(audio, null, true);
+            const more = await Net.hear(audio, true);
             if(found !== list || session && !session.auto || !canThrow() || step !== now() || JSON.stringify(dartState) !== state) return;
             const b = SpeechIntent.other(list[0], more, ctx, isSure), old = JSON.parse(before);
             if(b) offerInstead([dartState, result(b.action, old), ...list.slice(1, 2).map(f => result(f.action, old))]);
@@ -792,14 +755,13 @@ const Voice = (() => {
         if(status && step !== now()) close();
     }
 
-    // Without a graphics chip to run it, the network needs several processor cores, and the page has to be loaded once more for them (isolate.js).
+    // The network needs several processor cores, and the page has to be loaded once more for them (isolate.js).
     // That happens at once when the page is opened, and only then: after the first touch it waits for the next visit.
     async function severalCores() {
         if(!canRun || window.crossOriginIsolated || !navigator.serviceWorker || !(navigator.hardwareConcurrency > 1) || Number(saved('darts_pro_voice_tries')) >= 2) return;
         let touched = false;
         ['pointerdown', 'keydown'].forEach(e => window.addEventListener(e, () => { touched = true; }, { once: true, capture: true }));
         try {
-            if(navigator.gpu && await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })) return;
             await navigator.serviceWorker.register('isolate.js');
             await navigator.serviceWorker.ready;
             if(touched || sessionStorage.getItem('darts_pro_reloaded')) return;

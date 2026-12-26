@@ -341,6 +341,7 @@ const SpeechIntent = (() => {
     // Words that change nothing after "oli", "on" and the like, wherever that is.
     const EMPTY = /(^|\s)(oli|on|meni|osui|olla|ollut?|olikin|olis|olisi|ei|se)((?: (?:kyllä|kyl|muuten|oikeesti|oikeasti|varmaan|varmasti|selvästi|tietenkin|tietysti|(?:itse )?asiassa|kuitenkin|kans))+)(?=\s+\S)/g;
     const tidy = (text) => {
+        text = text.replace(/^\s*\S{2,4} (?=(kumoa|peruuta)[.!]?$)/i, ''); // "hups, kumoa" is easily heard as "yks kumoa"
         const t = text.toLowerCase().replace(/^[\s.,]+|[\s.,!?]+$/g, '');
         // In a list of darts "27" is a double seven and "triple 60" a triple 20: there is no such field.
         const listed = (t.match(/[^\s,.]+(?=,| ja )/g) || []).length >= 1 && t.split(/, | ja /).length === 3;
@@ -891,6 +892,7 @@ const SpeechIntent = (() => {
     const NO_RING = /^(?:(?:hei|no|siis) )*(?:ei|eihän) (?:(?:se|toi|tuo|tää) )?(?:(?:oo|ole|ollu|ollut) )?(?:(?:mikään|kyllä) )?(tripla|tupla)a?(?: (?:oo|ole|ollu|ollut))?$/;
     function chatter(text, ctx) {
         if(ctx && ctx.auto && idle(text)) return true;
+        if(ctx && ctx.auto && /pistettä \S+[.!?]*$|(menee|tulee|lähtee|alkaa) (ihan )?(kohta|pian)/i.test(text) && !/pistettä (jäljellä|yhteensä|tuli|mulle|sain|tästä|seuraava)[.!?]*$/i.test(text)) return true; // "kolme pistettä kotiin"
         const { list, unknown, foreign, strange } = tokens(text, ctx);
         // "ei se ollut 22 vaan 26", "sen piti olla 95": nobody says that about anything else
         if(list.length && ctx && ctx.sums && bare(text) && (contrast(text) !== text || ((ctx.typed || (ctx.parts && ctx.parts.length)) && /(^|\s)(piti|pitäisi?|pitäis) olla\s/i.test(text)))) return false;
@@ -1219,16 +1221,6 @@ const SpeechIntent = (() => {
         return b && isSure(b) && (b.action.do === 'total' || b.action.darts) && round(b, ctx) !== round(reading, ctx) ? b : null;
     }
 
-    // The words that fit the game just now, for the network to lean on when it is not sure what it hears.
-    const SAID = ['ohi huti', 'yks ykkönen', 'kaks kakkonen', 'kolme kolmonen', 'neljä nelonen', 'viis vitonen', 'kuus kutonen', 'seittemän seiska', 'kaheksan kasi', 'yheksän ysi', 'kymmenen kymppi', 'yksitoista ykstoist', 'kaksitoista kakstoist',
-        'kolmetoista kolmetoist', 'neljätoista neljätoist', 'viisitoista viistoist', 'kuusitoista kuustoist', 'seitsemäntoista seittemäntoist', 'kahdeksantoista kaheksantoist', 'yhdeksäntoista yheksäntoist', 'kaksikymmentä kakskyt'];
-    function likely(ctx) {
-        const rings = ['tripla', 'tupla', 'sinkku', 'ohi', 'huti'], say = (list) => [...new Set(list)].filter(n => n > 0 && n <= 20).flatMap(n => SAID[n].split(' '));
-        if(ctx.target && ctx.clock) return ['ohi', 'huti', 'hutia', 'osui', 'osuma', 'osumat', 'kaikki', 'muut', 'eka', 'toka', 'vika', ...say([ctx.target, ctx.target + 1, ctx.target + 2, ctx.live])];
-        if(ctx.target) return [...rings, 'triplaa', 'tuplaa', 'sinkkua', 'shanghai', ...say([ctx.target])];
-        return []; // tried for cricket, and next to a camera with the fields around the darts: hardly more right, and more wrong
-    }
-
     // How many darts' worth of words there are, to tell a finished round from a pause for thought.
     const count = (text, ctx) => tokens(text, ctx).list.filter(t => ['num', 'miss', 'bull', 'mark'].includes(t.k)).length;
 
@@ -1288,6 +1280,6 @@ const SpeechIntent = (() => {
         return m ? `${['eka', 'toka', 'kolmas'][slot]} oli ${m[1]}` : text;
     }
 
-    return { BUST, twin, pointed, placed, previous, bare, idle, answer, wish, wished, ours, scored: (text) => tokens(text).list.some(t => ['num', 'miss', 'bull', 'outer'].includes(t.k)), likely, chatter, aside: (text) => tokens(text).foreign > 1, understand, agree, other, read, whole, open };
+    return { BUST, twin, pointed, placed, previous, bare, idle, answer, wish, wished, ours, scored: (text) => tokens(text).list.some(t => ['num', 'miss', 'bull', 'outer'].includes(t.k)), chatter, aside: (text) => tokens(text).foreign > 1, understand, agree, other, read, whole, open };
 })();
 if(typeof module !== 'undefined') module.exports = SpeechIntent;
