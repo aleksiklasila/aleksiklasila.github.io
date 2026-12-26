@@ -536,6 +536,8 @@ const Voice = (() => {
         // Three darts that were said one by one stay darts, so that one of them can still be put right.
         found = all.filter(f => !isCommand(f)).slice(0, 4).map(f => ctx.fix && f.action.do === 'total' && f.parts && f.parts.length === 3 ? { ...f, action: { do: 'darts', darts: f.parts } } : f);
         status = '';
+        // What was put in by hand is not changed by the open microphone.
+        if(auto && overHand(found[0].action, back ? back.darts : dartState)) { render(); return; }
         if(back) { if(sure) again(found[0].action); else render(); return sure; } // that round is not on the screen any more
         // The best guess goes in, and what else it could be is in the corner of the dart (offerInstead).
         // What the open microphone only half heard, or what the camera does not agree with, stays in the corner.
@@ -566,6 +568,7 @@ const Voice = (() => {
 
     function putRight(was, auto) {
         if(!was.sure) { if(auto) render(); else setStatus(say('none')); return; }
+        if(auto && overHand(was.action, was.entry.darts)) { render(); return; }
         before = subject(was.entry);
         if(isSame(was.action)) { close(); return; }
         back = was.entry;
@@ -658,12 +661,12 @@ const Voice = (() => {
 
     // The round after an action, starting from the darts that were in.
     function result(a, old) {
-        const dart = (d, was) => was && was.x !== undefined && was.val === d.val && was.mult === d.mult ? was : { val: d.val, mult: d.mult, missed: d.val === 0 }; // the camera knows where it is
+        const dart = (d, was) => was && (was.x !== undefined || was.hand) && was.val === d.val && was.mult === d.mult ? was : { val: d.val, mult: d.mult, missed: d.val === 0 }; // the camera knows where it is
         const out = emptyDarts();
         if(a.do === 'total') { Object.assign(out[0], { total: a.total, n: 3 }); return out; }
         if(a.do === 'darts') { (merged(a.darts, old) || a.darts.slice(0, 3)).forEach((d, i) => { out[i] = dart(d, old[i]); }); return out; }
         if(old[0].total === undefined) old.forEach((d, i) => { out[i] = d; });
-        if(a.do === 'set') Object.entries(a.darts).forEach(([n, d]) => { out[n - 1] = dart(d); });
+        if(a.do === 'set') Object.entries(a.darts).forEach(([n, d]) => { out[n - 1] = dart(d, out[n - 1]); });
         else a.darts.forEach(d => { const k = out.findIndex(o => !isThrown(o)); if(k >= 0) out[k] = dart(d); });
         return out;
     }
@@ -739,6 +742,9 @@ const Voice = (() => {
         } finally { busyBack = false; }
         close();
     }
+
+    const overHand = (a, old) => { const now = result(a, old); return old.some((d, i) => d.hand && !sameDart(d, now[i])); };
+    const whileFixing = (go) => { busyBack = true; try { go(); } finally { busyBack = false; } close(); };
 
     const wasIn = (a, e) => (a.do === 'darts' || a.do === 'set') && e.darts[0].total === undefined && Object.values(a.darts).every(d => e.darts.some(o => o.val === d.val && o.mult === d.mult));
 
@@ -858,5 +864,5 @@ const Voice = (() => {
     if(!canRun && !Recognition) window.addEventListener('load', () => { byId('btn-mic').style.display = 'none'; }); // no way to listen here
     if(canRun && Net.state === 'saved') window.addEventListener('load', () => setTimeout(Net.start, 1500));
 
-    return { keepPicked, toggle, close, turnChanged, download, keep, get on() { return isOn(); }, handsOff, canHear, prepare, giveWay, get soon() { return performance.now() - soon < 300; }, get listening() { return !session ? '' : session.auto ? 'open' : 'asked'; } };
+    return { keepPicked, whileFixing, toggle, close, turnChanged, download, keep, get on() { return isOn(); }, handsOff, canHear, prepare, giveWay, get soon() { return performance.now() - soon < 300; }, get listening() { return !session ? '' : session.auto ? 'open' : 'asked'; } };
 })();

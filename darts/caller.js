@@ -86,7 +86,7 @@ const Caller = (() => {
     function upNext(w) {
         const p = players[currentPlayerIndex], high = atLeast('high') && !bullOff, x01 = gameMode === 'x01';
         const need = !high ? '' : x01 ? finish(w, false) || (players.length > 1 ? P('left', `${p.score}`) : '') : gameMode === 'clock' ? P('way', w.aim(p.score)) : '';
-        return [players.length > 1 ? P('who', `${w.player} ${p.name}`) : '', need].flat().filter(Boolean);
+        return [players.length > 1 ? P('who', p.name) : '', need].flat().filter(Boolean);
     }
 
     // What is left after a round.
@@ -174,7 +174,7 @@ const Caller = (() => {
         }
         // --- NAMES ---
         // Made on the device by a small network, once for each name, and kept (caller/names.js).
-        const names = new Map(); // name -> { sound, from } or null while it is not there
+        const names = new Map(); // name -> { buffer } or null while it is not there
         let maker = null, idle = 0;
         function learn() {
             if(!ctx || !sound) return;
@@ -182,14 +182,14 @@ const Caller = (() => {
             if(!list.length) return;
             list.forEach(n => names.set(n, null));
             if(!maker) {
-                maker = new Worker('caller/names.js?v=1');
+                maker = new Worker('caller/names.js?v=2');
                 maker.onmessage = ({ data }) => {
                     clearTimeout(idle);
                     idle = setTimeout(() => { if(maker) maker.terminate(); maker = null; }, 20000); // its memory is not needed after the names are there
                     if(!data.sound) { console.warn('Caller:', data.id, data.error || 'cannot be said'); if(data.error) setTimeout(() => names.delete(data.id), 60000); return; }
                     const buffer = ctx.createBuffer(1, data.sound.length, 22050);
                     buffer.getChannelData(0).set(data.sound);
-                    names.set(data.id, { buffer, from: data.from });
+                    names.set(data.id, { buffer });
                 };
                 maker.onerror = (e) => { console.warn('Caller:', e.message); maker = null; };
             }
@@ -206,9 +206,9 @@ const Caller = (() => {
                 const words = part.replace(/[.,!?]+$/, '').trim().split(/\s+/);
                 for(let i = 0; i < words.length;) {
                     if(words[i][0] === NAME) {
-                        const k = Number(words[i].slice(1, -1)), made = names.get(players[k].name), called = out[out.length - 1] === W.player;
-                        if(made) { if(called) out.pop(); out.push({ buffer: made.buffer, from: called ? 0 : made.from }); } // "pelaaja Aleksi" was said in one go
-                        else if(players.length > 1) out.push(...(called ? [] : [W.player]), `${k + 1}`);
+                        const k = Number(words[i].slice(1, -1)), made = names.get(players[k].name);
+                        if(made) out.push(made);
+                        else if(players.length > 1) out.push(W.player, `${k + 1}`);
                         i++;
                         continue;
                     }
@@ -235,7 +235,7 @@ const Caller = (() => {
             const from = t;
             for(const k of pieces(text)) {
                 if(typeof k === 'number') { t += k; continue; }
-                const [start, long] = k.buffer ? [k.from, k.buffer.duration - k.from] : at.get(k), s = ctx.createBufferSource();
+                const [start, long] = k.buffer ? [0, k.buffer.duration] : at.get(k), s = ctx.createBufferSource();
                 s.buffer = k.buffer || sound; s.playbackRate.value = rate; s.connect(out); s.start(t, start, long);
                 playing.push(s);
                 t += Math.max(0.1, long / rate - 0.06); // the end of a clip has died away already; it is not cut

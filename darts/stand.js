@@ -263,7 +263,7 @@ const Stand = (() => {
             if(!o) return true;
             // Seen better now, from another side.
             const was = placed.get(o.id), d = was && was.step === step() && dartState[was.idx];
-            if(d && t.sure >= 0.6 && canThrow() && !hasTotal() && d.val === was.val && d.mult === was.mult && d.x === was.x && d.y === was.y && !was.said && !Camera.sameField(t.f, was)) {
+            if(d && t.sure >= 0.6 && canThrow() && !hasTotal() && d.val === was.val && d.mult === was.mult && d.x === was.x && d.y === was.y && !was.said && !d.hand && !Camera.sameField(t.f, was)) {
                 throwDart(was.idx, t.f.val, t.f.mult, t.f.x, t.f.y);
                 o.p = t.p; o.sure = t.sure;
                 put(o, mark(was.idx));
@@ -407,7 +407,7 @@ const Stand = (() => {
         if(!eyes.size || !canThrow() || hasTotal()) return;
         readings().forEach((list, i) => {
             const b = setBy[i], d = dartState[i];
-            if(list.length < 2 || !b || b.step !== step() || b.val !== d.val || b.mult !== d.mult || !isThrown(d)) return;
+            if(list.length < 2 || !b || b.step !== step() || b.val !== d.val || b.mult !== d.mult || !isThrown(d) || d.hand) return;
             const best = Likely.rank(list)[0], all = list.reduce((a, t) => a + t.sure, 0), at = Camera.fieldOf([0, 1].map(k => list.reduce((a, t) => a + t.p[k] * t.sure, 0) / all));
             if(!best || Camera.sameField(best, d)) return;
             const picked = selectedSlot;

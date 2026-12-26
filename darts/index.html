@@ -589,6 +589,33 @@
         .dialog-actions button { flex: 1; padding: 11px; }
 
 
+        /* The keyboard of the phone comes from below: what is written stays above it. */
+        @media (max-width: 640px) { #dialog-modal:has(#dialog-input[style*="block"]) { align-items: flex-start; } }
+
+        /* --- A round put right by hand --- */
+        #round-modal { align-items: flex-end; background: rgba(0, 0, 0, 0.55); backdrop-filter: none; -webkit-backdrop-filter: none; }
+        #round-modal .modal-content { padding: 12px; }
+        .round-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+        .round-head b { font-size: 1.05rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .round-head span { flex: 1; color: var(--text-muted); font-size: 0.85rem; white-space: nowrap; }
+        .round-now { display: flex; align-items: center; gap: 6px; height: 50px; margin-bottom: 8px; }
+        .round-now .turn-slot { height: 50px; font-size: 1.25rem; cursor: pointer; }
+        .round-total { flex: 0 0 52px; text-align: center; font-size: 1.25rem; }
+        .round-sum { flex: 1; text-align: center; font-size: 2rem; }
+        .round-rings { display: flex; gap: 6px; margin-bottom: 6px; }
+        .round-rings button { flex: 1; height: 40px; padding: 0; background: var(--surface-2); color: #ccc; border: 1px solid var(--border-color); }
+        .round-rings button.active { background: var(--accent); color: #000; }
+        .round-keys { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+        .round-keys .s-key { height: 46px; font-size: 1.15rem; }
+        .round-keys .side { background: var(--surface-2); color: #ccc; font-size: 1rem; }
+        .round-keys .wide { grid-column: span 2; }
+        .round-digits { height: 236px; }
+        .round-foot { display: flex; gap: 6px; margin-top: 10px; }
+        .round-foot button { flex: 1; height: 46px; padding: 0; background: var(--surface-2); color: #ccc; border: 1px solid var(--border-color); }
+        .round-foot button.go { flex: 2; background: var(--accent); color: #000; }
+        @media (max-height: 560px) { .round-keys { grid-template-columns: repeat(10, 1fr); } .round-keys .s-key { height: 36px; } .round-digits { height: 130px; } #round-modal .modal-content { max-width: 640px; max-height: 100%; padding: 8px 12px; } .round-head { margin-bottom: 4px; } .round-now, .round-now .turn-slot { height: 38px; } .round-now { margin-bottom: 6px; } .round-rings button { height: 32px; } .round-foot { margin-top: 6px; } .round-foot button { height: 38px; } }
+        .player-column { cursor: pointer; }
+
         /* --- Scores and the running turn --- */
         .player-name { display: flex; align-items: center; justify-content: center; gap: 5px; }
         .turn-hint { font-size: 0.74rem; font-weight: 800; color: #ccc; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; margin-top: 3px; }
@@ -611,7 +638,7 @@
             flex: 1; min-width: 0; height: 40px; border-radius: 9px; font-weight: 800; font-size: 1.05rem;
             display: flex; align-items: center; justify-content: center; padding: 0 4px;
         }
-        .turn-slot { background: #19191b; color: #55555c; border: 1px solid var(--border-color); cursor: default; }
+        .turn-slot { background: #19191b; color: #55555c; border: 1px solid var(--border-color); cursor: pointer; }
         .turn-slot.filled { background: var(--surface-2); color: #fff; cursor: pointer; }
         .turn-slot.active { border-color: var(--accent); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
         .turn-slot, #turn-total { position: relative; }
@@ -1039,6 +1066,13 @@
     </div>
 </div>
 
+<div id="round-modal" class="modal-overlay" onclick="handleBackdropClose(event, 'round-modal', Round.close)">
+    <div class="modal-content">
+        <div class="round-head"><b id="round-title"></b><span id="round-which"></span><button type="button" class="modal-close-btn" onclick="Round.close()" aria-label="Close">×</button></div>
+        <div id="round-body"></div>
+    </div>
+</div>
+
 <div id="dialog-modal" class="modal-overlay" onclick="handleBackdropClose(event, 'dialog-modal', closeDialog)">
     <div class="modal-content" style="max-width:340px;">
         <h3 id="dialog-title" style="margin:0 0 6px 0; font-size:1.05rem;"></h3>
@@ -1084,7 +1118,7 @@
     <button type="button" class="turn-slot" id="slot-0" onclick="selectSlot(0)" title="Tap to correct">1</button>
     <button type="button" class="turn-slot" id="slot-1" onclick="selectSlot(1)" title="Tap to correct">2</button>
     <button type="button" class="turn-slot" id="slot-2" onclick="selectSlot(2)" title="Tap to correct">3</button>
-    <div class="turn-total" onclick="swap('sum')"><span id="turn-label">Turn</span><strong id="turn-total">0</strong></div>
+    <div class="turn-total" onclick="swap('sum') || Round.openNow(0)"><span id="turn-label">Turn</span><strong id="turn-total">0</strong></div>
     <div id="voice-bar"></div>
 </div>
 
@@ -1135,17 +1169,18 @@
     <button onclick="manualNext()" class="action-btn btn-next" id="btn-next">Next</button>
 </div>
 
-<script src="online.js?v=6"></script>
+<script src="online.js?v=7"></script>
 <script src="speech-intent.js?v=49"></script>
-<script src="finnish.js?v=9"></script>
-<script src="caller.js?v=14"></script>
+<script src="finnish.js?v=10"></script>
+<script src="caller.js?v=15"></script>
 <script src="speech/meter.js?v=1"></script>
-<script src="voice.js?v=47"></script>
+<script src="voice.js?v=48"></script>
 <script src="board-math.js?v=1"></script>
 <script src="vision.js?v=12"></script>
-<script src="stand.js?v=20"></script>
+<script src="stand.js?v=21"></script>
 <script src="camera.js?v=21"></script>
-<script src="likely.js?v=1"></script>
+<script src="likely.js?v=2"></script>
+<script src="round.js?v=1"></script>
 <script src="tools.js?v=2"></script>
 <script>
     const txt = { bust: 'BUST', win: 'Wins!' };
@@ -1728,6 +1763,7 @@
         document.addEventListener('keydown', (e) => {
             if(e.key !== 'Escape') return;
             if(document.getElementById('dialog-modal').style.display === 'flex') closeDialog();
+            else if(Round.open) Round.close();
             else if(document.getElementById('history-modal').style.display === 'flex') toggleHistory();
             else if(document.getElementById('graph-modal').style.display === 'flex') toggleGraph();
             else if(isOpen('room-modal')) Online.toggleRoom();
@@ -1940,9 +1976,11 @@
     }
 
     function selectSlot(idx) {
-        if(swap(idx)) return;
-        if(!canThrow() || hasTotal() || !isThrown(dartState[idx])) return;
-        if(Voice.keepPicked(idx)) return;
+        const other = maybes.find(m => !m.sum && m.slots.includes(idx));
+        if((!other || other.at === 0) && swap(idx)) return; // what it could be instead; if that was not it either, the keys
+        if(!canThrow() || hasTotal() || (bullOff && idx > 0)) return;
+        if(isThrown(dartState[idx]) && Voice.keepPicked(idx)) return;
+        if(!bigScreen.matches && currentMainView !== 1) { Round.openNow(idx); return; } // where the grid is in sight, that is what it is for
         selectedSlot = selectedSlot === idx ? null : idx;
         updateGameState();
     }
@@ -2243,6 +2281,7 @@
         Likely.render();
         updateGridHints(res);
         updateScorePad(res);
+        Round.follow();
         Voice.turnChanged();
         Caller.look();
         updateActionButtons(res);
@@ -4882,9 +4921,9 @@
             }
             else if(gameMode === 'clock') displayVal = (p.score === 21 ? 'BULL' : p.score);
             const place = Online.playerPlace(i);
-            return `<div class="player-column ${active ? 'active' : ''} ${p.finished ? 'finished' : ''} ${p.out ? 'out' : ''}" id="p-col-${i}">
+            return `<div class="player-column ${active ? 'active' : ''} ${p.finished ? 'finished' : ''} ${p.out ? 'out' : ''}" id="p-col-${i}" onclick="Round.openLast(${i})" title="Tap to correct the last round">
                 <div class="player-name"><span class="net-dot ${place}"></span><span class="name-text">${escapeHtml(p.name)}</span>${wins[p.name] ? `<span class="wins" title="Games won">${wins[p.name]}</span>` : ''}</div>
-                <div class="current-score" ondblclick="editPlayerScore(${i})" title="Double-tap to correct">${displayVal}</div>
+                <div class="current-score">${displayVal}</div>
                 ${active ? '<div class="turn-hint"></div>' : ''}
                 <div class="stat-line">${statLine(p, active)}</div>
                 ${gameMode === 'cricket' ? cricketMarksHtml(p.marks) : ''}</div>`;

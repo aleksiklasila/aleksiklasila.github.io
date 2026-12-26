@@ -78,6 +78,8 @@ const Likely = (() => {
         const reads = Online.readings()[i] || [], at = val && reads.length && [d.x, d.y];
         dropInstead([i]);
         throwDart(i, val, mult, ...(at && d.x !== undefined ? at : []));
+        dartState[i].hand = true;
+        saveGame();
         Stand.said([i]);
         if(navigator.vibrate) navigator.vibrate(15);
     }
