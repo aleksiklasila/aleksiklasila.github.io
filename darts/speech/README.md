@@ -47,7 +47,7 @@ A round goes in by itself only when it is clear enough. Otherwise the app shows 
 
 ## Together with the camera
 
-With the phone on a stand (`stand.js`) the microphone stays open and nobody taps anything. `Voice.offer()` listens, `caller.js` says
+With the phone on a stand (`stand.js`) the microphone stays open and nobody taps anything. `Voice.keep()` keeps it listening, `caller.js` says
 what went in, and the microphone is deaf while it speaks. Each helps the other:
 
 - The position of every dart tells which fields are how many millimetres away (`parts[i].near`). So "tupla viis" changes the dart that

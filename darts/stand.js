@@ -39,7 +39,8 @@ const Stand = (() => {
     }
 
     // The ear does not wait for the eye: with the board out of sight the darts can still be said.
-    setInterval(() => { if(on && ear) Voice.offer(); }, 45);
+    // The same goes for the microphone without a camera.
+    setInterval(() => Voice.keep(), 45);
 
     // A phone call or another app has taken the camera: go on by itself once the page is on the screen again.
     function comeBack() {
