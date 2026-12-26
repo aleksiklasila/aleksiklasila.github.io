@@ -9,6 +9,11 @@
     <meta property="og:description" content="Score darts together, on one device or online.">
     <meta name="theme-color" content="#1c1c1e">
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23222'/%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%23388e3c' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%23d32f2f'/%3E%3C/svg%3E">
+    <link rel="manifest" href="manifest.json">
+    <link rel="apple-touch-icon" href="icon.svg">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <style>
         :root {
             color-scheme: dark;
@@ -98,11 +103,9 @@
         button.secondary { background: var(--surface-2); color: var(--text-color); border: 1px solid var(--border-color); }
 
         /* --- Scoreboard --- */
-        /* The camera's picture (camera.js), and beside it the players, who scroll on their own. */
-        #score-row { flex: 0 0 auto; display: flex; background: #0a0a0c; border-bottom: 1px solid var(--border-color); }
         #scoreboard {
-            flex: 1; min-width: 0; height: 117px; box-sizing: border-box; display: flex; overflow-x: auto;
-            padding: 8px; gap: 8px;
+            flex: 0 0 118px; display: flex; overflow-x: auto; background: #0a0a0c;
+            padding: 8px; gap: 8px; border-bottom: 1px solid var(--border-color);
             -webkit-overflow-scrolling: touch; touch-action: pan-x;
         }
         .player-column {
@@ -538,7 +541,7 @@
         }
 
         /* Cricket marks */
-        #scoreboard.cricket { height: 135px; }
+        #scoreboard.cricket { flex-basis: 136px; }
         #scoreboard.cricket .player-column { min-width: 148px; }
         .cricket-marks { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; width: 100%; max-width: 190px; margin-top: 4px; }
         .cm-cell { display: flex; flex-direction: column; align-items: center; line-height: 1.15; font-size: 0.6rem; color: #888; }
@@ -626,8 +629,6 @@
         header .view-toggle-btn b { font-size: 0.72rem; }
         #voice-bar > .voice-pick:not(.voice-get) { flex: 1; font-weight: 700; font-size: 1rem; }
         /* On is green, and the microphone has a ring that grows with the voice it hears. */
-        #btn-cam.live, #btn-mic.live, #btn-mic.ear { background: var(--accent); color: #000; border-color: var(--accent); }
-        #btn-cam.live svg, #btn-mic.live svg, #btn-mic.ear svg { fill: #000; }
         #btn-mic.live, #btn-mic.ear { box-shadow: 0 0 0 calc(2px + var(--level, 0) * 9px) rgba(0, 230, 118, 0.4); }
         #voice-bar { flex: 1 0 100%; display: none; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 0.88rem; }
         .voice-text { flex: 1 1 130px; min-width: 0; color: #ddd; }
@@ -639,19 +640,34 @@
         .voice-load b { position: relative; font-size: 0.78rem; color: #9fd8ff; }
 
         #stand-text { flex: 1 1 90px; min-width: 0; color: #ddd; }
-        #camera-view { display: none; position: relative; flex: 0 0 104px; box-sizing: border-box; padding: 0; margin: 8px 0 8px 8px; border-radius: 10px; border: 2px solid #ffb300; overflow: hidden; background: #000; }
-        #camera-view.large { position: fixed; margin: 0; z-index: 600; }
-        /* Beside the picture the players are narrower, and never cut in the middle at its edge. */
-        #score-row.cam #scoreboard { padding-left: 0; margin-left: 8px; scroll-snap-type: x mandatory; }
-        #score-row.cam .player-column { min-width: min(110px, (100% - 16px) / 3); scroll-snap-align: start; }
-        #score-row.cam .cricket .player-column { min-width: min(148px, (100% - 8px) / 2); }
-        #camera-view.found { border-color: var(--accent); }
-        #camera-eye { position: absolute; inset: 0; width: 100%; height: 100%; }
-        #camera-text { position: absolute; inset: auto 0 0 0; padding: 2px 4px 3px; font-size: 0.72rem; text-align: center; color: #fff; background: rgba(0, 0, 0, 0.65); white-space: pre-wrap; }
-        #camera-view.large #camera-text { font-size: 0.9rem; }
-
-        #camera-zoom { display: none; position: fixed; transform: translateX(-50%); z-index: 601; gap: 6px; }
-        #camera-zoom button { min-width: 46px; height: 40px; padding: 0 8px; border-radius: 20px; background: rgba(0, 0, 0, 0.65); color: #fff; font-weight: 700; }
+        /* The microphone, the camera and the caller in one tile (tools.js), and what opens from it over the board. */
+        #tools { position: relative; flex: 0 0 104px; height: 76px; margin: 0; padding: 0; border-radius: 10px; border: 1px solid var(--border-color); overflow: hidden; background: var(--surface-2); }
+        #tools.cam { border: 2px solid #ffb300; background: #0a0a0c; }
+        #tools.cam.found { border-color: var(--accent); }
+        #tools canvas { display: none; position: absolute; inset: 0; width: 100%; height: 100%; }
+        #tools.cam canvas { display: block; }
+        #tools > span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 14px; }
+        #tools.cam > span { display: none; } /* only the picture */
+        #tools svg { width: 27px; height: 27px; fill: #ccc; border-radius: 50%; }
+        #tools svg:last-child { display: none; } /* the caller is only in the panel */
+        #tools svg.on { fill: var(--accent); }
+        #tools svg.on:first-child { box-shadow: 0 0 0 calc(var(--level, 0) * 7px) rgba(0, 230, 118, 0.4); }
+        /* The name of who is next goes to a second line where there is no room for it. */
+        #footer-fixed .btn-prev { width: auto; flex: 0 1 30%; min-width: 78px; padding: 8px; }
+        #footer-fixed .btn-next { white-space: normal; line-height: 1.2; padding: 8px; }
+        @media (max-width: 480px) { #footer-fixed .btn-prev { flex-basis: 78px; } }
+        #tools-panel { display: none; position: fixed; z-index: 1500; align-items: flex-end; justify-content: center; padding: 8px; background: rgba(0, 0, 0, 0.45); }
+        #tools-box { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 640px; max-height: 100%; padding: 8px; border-radius: 14px; background: var(--card-bg); border: 1px solid var(--border-color); }
+        #tool-row { display: flex; gap: 8px; }
+        #tool-row button { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 9px 2px 7px; border-radius: 10px; background: var(--surface-2); color: #ccc; border: 1px solid var(--border-color); font-size: 0.72rem; }
+        #tool-row svg { width: 22px; height: 22px; fill: currentColor; }
+        #tool-row button.live, #btn-mic.ear, #btn-sound:not(.off) { background: var(--accent) !important; color: #000 !important; border-color: var(--accent) !important; }
+        #camera-view { display: none; position: relative; align-self: center; border-radius: 10px; outline: 2px solid #ffb300; overflow: hidden; background: #000; cursor: pointer; }
+        #camera-view.found { outline-color: var(--accent); }
+        #camera-eye { display: block; width: 100%; height: 100%; }
+        #camera-text { position: absolute; inset: auto 0 0 0; padding: 3px 6px 4px; font-size: 0.9rem; text-align: center; color: #fff; background: rgba(0, 0, 0, 0.65); white-space: pre-wrap; }
+        #camera-zoom { display: none; position: absolute; left: 0; right: 0; top: 8px; padding: 0 6px; justify-content: center; gap: 5px; }
+        #camera-zoom button { flex: 0 1 46px; min-width: 0; height: 38px; padding: 0; font-size: 0.82rem; border-radius: 19px; background: rgba(0, 0, 0, 0.65); color: #fff; font-weight: 700; }
         #camera-zoom button.active { background: var(--accent); color: #000; }
 
         #board-hint {
@@ -829,19 +845,23 @@
                 grid-template-rows: auto minmax(0, 1fr) auto auto;
             }
             header { grid-column: 1 / -1; min-height: 40px; padding-top: max(3px, env(safe-area-inset-top)); padding-bottom: 3px; }
-            #score-row { grid-column: 1; grid-row: 2; flex-direction: column; border-bottom: none; min-height: 0; }
             #scoreboard, #scoreboard.cricket {
-                height: auto; flex-direction: column; overflow-x: hidden; overflow-y: auto;
-                touch-action: pan-y; padding: 6px; gap: 6px; min-height: 0;
+                grid-column: 1; grid-row: 2; flex-direction: column; overflow-x: hidden; overflow-y: auto;
+                touch-action: pan-y; padding: 6px; gap: 6px; border-bottom: none; min-height: 0;
             }
             .player-column { flex: 0 0 auto; }
-            #score-row.cam #scoreboard { margin: 6px 0 0; padding: 0 6px 6px; scroll-snap-type: y mandatory; }
-            #camera-view:not(.large) { flex-basis: 96px; margin: 6px 6px 0; }
             #turn-bar { grid-column: 1; grid-row: 3; padding: 6px 6px 0; gap: 4px; }
             #turn-bar .turn-slot { flex: 1 1 17%; height: 34px; }
             #turn-bar .turn-total { flex: 1 1 30%; height: 34px; }
             #footer-fixed { grid-column: 1; grid-row: 4; padding: 6px; gap: 6px; }
             .action-btn { padding: 10px; font-size: 0.92rem; }
+            #footer-fixed .btn-prev { flex: 0 0 58px; min-width: 0; padding: 4px 2px; font-size: 0.8rem; }
+            #footer-fixed .btn-next { padding: 4px 2px; font-size: 0.8rem; }
+            #tools { flex-basis: 64px; height: 50px; }
+            #tools > span { gap: 7px; }
+            #tools svg { width: 20px; height: 20px; }
+            #tool-row button { flex-direction: row; justify-content: center; }
+            #tool-row svg { width: 18px; height: 18px; flex: 0 0 auto; }
             #view-slider { grid-column: 2; grid-row: 2 / 5; min-height: 0; }
             #board-content-wrapper { padding: 4px; }
             #setup-modal .modal-content { max-width: 620px; max-height: 96dvh; padding: 12px 16px; }
@@ -1010,8 +1030,6 @@
     </div>
 </div>
 
-<button type="button" id="camera-view" onclick="Camera.resize()" aria-label="Camera picture" title="Camera picture"><canvas id="camera-eye"></canvas><b id="camera-text"></b></button>
-<div id="camera-zoom" role="group" aria-label="Zoom"></div>
 
 <input type="file" id="import-file" accept=".json,application/json" style="display:none;">
 
@@ -1028,11 +1046,6 @@
         <button type="button" id="room-pill" class="icon-btn" onclick="Online.toggleRoom()" style="display:none;" title="Room" aria-label="Room">
             <span class="net-dot"></span><span id="room-pill-code"></span>
         </button>
-        <button type="button" class="icon-btn turn-tool" id="btn-mic" onclick="Voice.toggle()" title="Say the round" aria-label="Say the round"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg></button>
-        <button type="button" class="icon-btn turn-tool" id="btn-cam" onclick="Camera.toggle()" title="Read the darts with the camera" aria-label="Read the darts with the camera"><svg viewBox="0 0 24 24"><path d="M9 3 7.2 5H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 15a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-2a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/></svg></button>
-        <button type="button" onclick="Caller.toggle()" class="icon-btn" id="btn-sound" aria-label="Caller's voice">
-            <svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3z"/><path class="waves" d="M14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02S15.48 8.71 14 7.97zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/><path class="cross" d="M20.5 8.5l-1.4-1.4-2.1 2.1-2.1-2.1-1.4 1.4 2.1 2.1-2.1 2.1 1.4 1.4 2.1-2.1 2.1 2.1 1.4-1.4-2.1-2.1z"/></svg>
-        </button>
         <button type="button" onclick="toggleHistory()" class="icon-btn" title="History &amp; Stats" aria-label="History and Stats">
             <svg viewBox="0 0 24 24"><path d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/></svg>
         </button>
@@ -1043,7 +1056,7 @@
     </div>
 </header>
 
-<div id="score-row"><div id="scoreboard"></div></div>
+<div id="scoreboard"></div>
 
 <div id="turn-bar">
     <button type="button" class="turn-slot" id="slot-0" onclick="selectSlot(0)" title="Tap to correct">1</button>
@@ -1079,20 +1092,36 @@
 
 </div>
 
+<div id="tools-panel" onclick="if(event.target === this) Tools.toggle(false)">
+    <div id="tools-box">
+        <div id="camera-view" onclick="Tools.toggle(false)"><canvas id="camera-eye" role="img" aria-label="Camera picture"></canvas><b id="camera-text"></b><div id="camera-zoom" role="group" aria-label="Zoom" onclick="event.stopPropagation()"></div></div>
+        <div id="tool-row">
+        <button type="button" id="btn-mic" onclick="Voice.toggle()" title="Say the round" aria-label="Say the round"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg><span>Microphone</span></button>
+        <button type="button" id="btn-cam" onclick="Camera.toggle()" title="Read the darts with the camera" aria-label="Read the darts with the camera"><svg viewBox="0 0 24 24"><path d="M9 3 7.2 5H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 15a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-2a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/></svg><span>Camera</span></button>
+        <button type="button" onclick="Caller.toggle()" id="btn-sound" aria-label="Caller's voice">
+            <svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3z"/><path class="waves" d="M14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02S15.48 8.71 14 7.97zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/><path class="cross" d="M20.5 8.5l-1.4-1.4-2.1 2.1-2.1-2.1-1.4 1.4 2.1 2.1-2.1 2.1 1.4 1.4 2.1-2.1 2.1 2.1 1.4-1.4-2.1-2.1z"/></svg>
+        <span>Caller</span></button>
+        <button type="button" id="btn-full" onclick="Tools.toggleFull()"><svg viewBox="0 0 24 24"><path d="M5 5h5v2H7v3H5V5zm9 0h5v5h-2V7h-3V5zm3 9h2v5h-5v-2h3v-3zm-7 3v2H5v-5h2v3h3z"/></svg><span>Full screen</span></button>
+        </div>
+    </div>
+</div>
+
 <div id="footer-fixed">
+    <button type="button" id="tools" onclick="Tools.toggle()" title="Microphone, camera and caller" aria-label="Microphone, camera and caller" aria-expanded="false" aria-controls="tools-panel"><canvas id="tools-eye"></canvas><span><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg><svg viewBox="0 0 24 24"><path d="M9 3 7.2 5H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 15a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-2a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/></svg><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3z"/><path class="waves" d="M14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02S15.48 8.71 14 7.97zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg></span></button>
     <button onclick="manualPrev()" class="action-btn btn-prev" id="btn-prev">Undo</button>
     <button onclick="manualNext()" class="action-btn btn-next" id="btn-next">Next</button>
 </div>
 
 <script src="online.js?v=5"></script>
 <script src="speech-intent.js?v=48"></script>
-<script src="finnish.js?v=7"></script>
+<script src="finnish.js?v=8"></script>
 <script src="caller.js?v=11"></script>
-<script src="voice.js?v=42"></script>
+<script src="voice.js?v=43"></script>
 <script src="board-math.js?v=1"></script>
 <script src="vision.js?v=8"></script>
 <script src="stand.js?v=16"></script>
-<script src="camera.js?v=16"></script>
+<script src="camera.js?v=17"></script>
+<script src="tools.js?v=1"></script>
 <script>
     const txt = { bust: 'BUST', win: 'Wins!' };
 

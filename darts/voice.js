@@ -15,6 +15,7 @@ const Voice = (() => {
     let session = null; // what is listening now: {stop, cancel, level}
     let stay = false; // the microphone was turned on with its button: it listens until it is turned off there
     let crashes = 0; // of the network, since the microphone was turned on
+    let quick = 0; // times in a row the browser's recognition ended as soon as it had begun
     let works = false; // the browser's recognition has answered something
     const wanted = () => stay || (Stand.state.on && Stand.state.ear);
     const lasting = () => !!session && (session.auto || stay); // goes on whatever happens in the game
@@ -393,8 +394,9 @@ const Voice = (() => {
         r.onend = () => {
             if(session !== me) return;
             session = null;
+            quick = !texts && performance.now() - began < 500 ? quick + 1 : 0;
             if(texts && texts.length) heard(onPicked(texts));
-            else if(stay && (!error || error === 'silent' || (error === 'other' && works)) && performance.now() - began > 500) render(); // it only paused: keep() goes on
+            else if(stay && (!error || error === 'silent' || (error === 'other' && works)) && quick < 6) render(); // it only paused: keep() goes on
             else if(stay && error === 'blocked') giveUp(error);
             else if(error && error !== 'silent' && error !== 'blocked') otherWay(error, listenWithNet, canRun && Net.usable());
             else giveUp(error || 'silent');
@@ -734,7 +736,7 @@ const Voice = (() => {
             render();
             return;
         }
-        crashes = 0; refused = false;
+        crashes = quick = 0; refused = false;
         if(Stand.state.on && canHear()) { if(!Stand.state.ear) Stand.toggleEar(); render(); return; }
         if(!canThrow()) return;
         Caller.quiet();
