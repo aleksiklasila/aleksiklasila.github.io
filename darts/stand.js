@@ -91,7 +91,7 @@ const Stand = (() => {
     const pause = (ms) => new Promise(r => setTimeout(r, ms));
 
     async function watch(my) {
-        let last = null, known = null, calm = 0, noise = 4, looked = 0, blocked = 0, again = false, took = 0;
+        let last = null, known = null, calm = 0, noise = 4, looked = 0, blocked = 0, again = false, doubt = false, took = 0; // doubt: there may be a new dart
         let res = await DartVision.stand(on.video, on.box, SIDE, on.cal);
         if(my !== run) return;
         if(res.state !== 'ok') { hunt(); return; }
@@ -112,19 +112,20 @@ const Stand = (() => {
             if(!(moved < limit)) {
                 calm = 0; stirred = performance.now(); noise = Math.min(noise * 1.01, 12);
                 // In a hand, or on a stand that sways, it is never quite still: it looks all the same, and the network follows the board.
-                if(stirred - looked < Math.max(eco ? 1000 : 400, 1.5 * took)) continue;
+                // Something new is made sure of at once, so that a slow phone does not miss it.
+                if(stirred - looked < (doubt ? Math.max(200, 1.2 * took) : Math.max(eco ? 1000 : 400, 1.5 * took))) continue;
             } else {
                 calm++; noise += (moved - noise) * 0.05;
                 if(calm < (eco ? 1 : 2)) continue;
                 const since = performance.now() - looked;
                 // A look at nothing new now and then keeps up with the light.
-                if(!(differs(now, known) > limit && since > 60) && !(again && since > (eco ? 500 : 200)) && since < (eco ? 8000 : 4000)) continue;
+                if(!(differs(now, known) > limit && since > 60) && !(again && since > (eco && !doubt ? 500 : 200)) && since < (eco ? 8000 : 4000)) continue;
             }
             looked = performance.now();
             res = await DartVision.stand(video, on.box, SIDE, null);
             took = performance.now() - looked;
             if(my !== run) return;
-            again = res.state !== 'ok';
+            again = res.state !== 'ok'; doubt = res.state === 'unsure';
             if(res.state === 'moved') { hunt(); return; }
             if(res.state === 'blocked') { // somebody in front, or the phone was knocked: the search tells
                 blocked = blocked || looked;

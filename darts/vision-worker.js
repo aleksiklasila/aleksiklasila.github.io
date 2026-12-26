@@ -583,7 +583,7 @@ async function standStep({ data, w, h, cal }) {
         const list = stand.seen && near(stand.seen[0].p, added[0].p) ? stand.seen.concat(added[0]) : [added[0]];
         const mean = [0, 1].map(k => list.reduce((a, f) => a + f.p[k], 0) / list.length);
         stand.seen = list;
-        if(list.length < (toWire(onBoard(mean)) < 3 ? 4 : 2)) return { state: 'unsure', added: [], gone: [], sure: b.sure, tips: stand.tips.map(t => ({ id: t.id, p: onBoard(t.p) })) };
+        if(list.length < (toWire(onBoard(mean)) < 2 ? 6 : toWire(onBoard(mean)) < 5 ? 4 : 2)) return { state: 'unsure', added: [], gone: [], sure: b.sure, tips: stand.tips.map(t => ({ id: t.id, p: onBoard(t.p) })) };
         added[0] = { p: mean, sure: list.reduce((a, f) => a + f.sure, 0) / list.length };
     }
     if(added.length) stand.seen = null;

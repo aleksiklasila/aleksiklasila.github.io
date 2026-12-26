@@ -7,7 +7,7 @@ The network gets two pictures of the board, seen straight from the front: now, a
 - In hand: `../vision.js` adds up looks from a moving phone. A tip stays on the same spot of the board, a flight does not. Three sure darts fill in the round at once.
 - On a stand, or in a hand that stays about where it is: `../stand.js` watches for movement and scores each dart when it has landed. Pulling the darts out ends the turn.
 
-To compare with the picture before, the new one is laid exactly on it (`settle` in the worker), and the board is followed as the phone slides. A new dart counts when it has been seen twice in the same place, near a wire four times.
+To compare with the picture before, the new one is laid exactly on it (`settle` in the worker), and the board is followed as the phone slides. A new dart counts when it has been seen twice in the same place, four times within 5 mm of a wire and six within 2 mm.
 
 With several phones in a shared game (`../online.js`) the host multiplies what each camera makes likely for a dart (`rank` in `../likely.js`) and takes the best field. What a player has tapped or said is not changed.
 
@@ -47,7 +47,7 @@ Rounds of three that would be filled in without asking (all three surer than 0.6
 
 In the app, phone on a stand: clips made of photos of 16 rounds, 48 darts, 47 noticed, 43 with the right score. 12 of the rounds are from dartscribe, 4 are darts drawn onto the home board.
 
-From the low left: a 208 second video of a real game, 11 rounds and 33 darts, from a phone at the lower left (17° above the board) that slides a little all the time. Every picture through the worker: 30 darts right, no dart missed, none added and the board never lost; the three wrong ones are a few millimetres off across a wire. The way of following the board was made with this same video, so other rooms may do worse. The network itself was not trained again.
+From the low left: a 208 second video of a real game, 11 rounds and 33 darts, from a phone at the lower left (17° above the board) that slides a little all the time. Looking at a picture every 0.6 to 1 seconds, and sooner when something may be new, 29 to 30 darts come out right and no round is lost. The wrong ones are a few millimetres off across a wire, or a miss just outside the double. The way of following the board was made with this same video, so other rooms may do worse. The network itself was not trained again.
 
 Home board, one round from 6 angles: 6 of 6 photos and 15 of 15 pairs right. 3 of the photos, and the board itself, were in training, so this says little about other boards.
 

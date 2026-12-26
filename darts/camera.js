@@ -52,7 +52,8 @@ const Camera = (() => {
         load(my);
         let stream = null;
         try {
-            stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: Tools.eco ? 1280 : 1920 }, height: { ideal: Tools.eco ? 960 : 1440 }, frameRate: { ideal: Tools.eco ? 12 : 30 }, zoom: true } });
+            // resizeMode: a picture cut to size would leave a part of the board out.
+            stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: Tools.eco ? 1280 : 1920 }, height: { ideal: Tools.eco ? 960 : 1440 }, frameRate: { ideal: Tools.eco ? 12 : 30 }, resizeMode: { ideal: 'none' }, zoom: true } });
             const video = document.createElement('video');
             video.muted = true; video.playsInline = true; video.srcObject = stream;
             await video.play();
