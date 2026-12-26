@@ -542,10 +542,10 @@ const Voice = (() => {
         // The best guess goes in, and what else it could be is in the corner of the dart (offerInstead).
         // What the open microphone only half heard, or what the camera does not agree with, stays in the corner.
         const old = dartState, states = found.map(f => result(f.action, old));
-        if(auto && (!sure || contradicts(best, ctx) || doubted(best.action, texts, ctx) || tooEarly(best.action))) {
+        if(auto && (!sure || contradicts(best, ctx) || doubted(best, texts, ctx) || tooEarly(best.action))) {
             fade(offerInstead([old, ...states]));
         } else {
-            enter(found[0], sure);
+            enter(found[0], sure, auto);
             if(!sure) offerInstead([...states, old]);
             else if(best.p < 0.75) offerInstead(states);
         }
@@ -608,17 +608,19 @@ const Voice = (() => {
     // What the camera has seen well is not wiped away by a mere "ohi", which noise is often heard as,
     // nor by several darts that are nothing like it while the round is still going on.
     const MEANT = / (oli|olikin|on|meni|eiku|eikun|vaan|väärin|korjaa|was|is) /; // "ei ohi" alone is talk
-    function doubted(a, texts, ctx) {
+    function doubted({ action: a, parts: three }, texts, ctx) {
         const text = ` ${texts[0].text.toLowerCase().replace(/[.,!?]/g, ' ')} `;
         // "Eikö tripla seiska?" before anything has landed is about the round before.
         if(Stand.state.on && !dartState.some(isThrown) && / eikö /.test(text)) return true;
         if(!ctx.fix || !ctx.parts) return false;
         const seen = ctx.parts.filter(d => d.near && d.val), worth = (d) => d.val * d.mult;
         if(a.do === 'set') return !MEANT.test(text) && !NAMED.test(text) && Object.entries(a.darts).some(([n, d]) => { const p = ctx.parts[n - 1]; return !d.val && p && p.near && p.val; });
-        // "Seitsemän, yheksäntoista" of a round 7, 19, T7: two that are in, not a sum of 26.
+        // A bare number does not take the place of darts that have been seen: "seitsemän, viisi" while they land is no 75,
+        // and "kaksikymmentä, viisi" of three that are in no 25. A sum that is called one, or that is too much for one dart or two of these, is.
         if(a.do === 'total') {
+            if(!seen.length || (three && three.length === 3) || / (yhteensä|summa|total) /.test(text)) return false;
             const all = seen.reduce((n, d) => n + worth(d), 0);
-            return seen.length === 3 && !/ (yhteensä|summa|total) /.test(text) && !MEANT.test(text) && seen.some(d => all - worth(d) === a.total);
+            return ctx.parts.length < 3 || a.total <= 60 || (!MEANT.test(text) && seen.some(d => all - worth(d) === a.total));
         }
         return a.do === 'darts' && ctx.parts.length < 3 && a.darts.length > 1 && seen.some(p => !a.darts.some(d => p.near[`${d.val}x${d.mult}`] <= 8));
     }
@@ -687,7 +689,7 @@ const Voice = (() => {
     }
 
     // Puts a reading into the game. next: whether it may also end the turn, if that was said.
-    function enter(f, next) {
+    function enter(f, next, auto = false) {
         const old = dartState, a = f.action;
         dartState = result(a, old);
         parts = a.do === 'total' && f.parts ? { darts: f.parts, total: a.total, step: now() } : null;
@@ -695,7 +697,7 @@ const Voice = (() => {
         hideHint();
         afterDartsChanged();
         if(a.do === 'total') { if(!inScoreView() && !cameraShown() && !Stand.state.on) switchMainView(2); }
-        else Stand.said([0, 1, 2].filter(k => isThrown(dartState[k]) && dartState[k] !== old[k]));
+        else Stand.said([0, 1, 2].filter(k => isThrown(dartState[k]) && dartState[k] !== old[k]), auto);
         if(a.next && next) { toast(label(a)); close(); manualNext(); }
     }
 

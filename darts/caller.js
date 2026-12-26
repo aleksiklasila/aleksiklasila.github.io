@@ -274,9 +274,10 @@ const Caller = (() => {
         const mine = seen ? `${seen.id}:${seen.turns}` : '', same = mine === turn, is = (k) => parts.some(p => p.k === k), dart = is('dart') || is('fix');
         turn = mine;
         line = line.filter(p => !again && !is('fix') && (same || !dart) && (p.k === 'sum' || (p.k === 'dart' && is('dart')))).concat(parts);
+        const before = waiting;
+        waiting = !Voice.giveWay(); // somebody is speaking to the phone: afterwards, but not for long, and more to say does not make it longer
+        if(waiting) { if(!before) { clearTimeout(waited); waited = setTimeout(() => { if(Voice.listening !== 'asked') resume(true); }, 900); } return; }
         clearTimeout(waited);
-        waiting = !Voice.giveWay(); // somebody is speaking to the phone: afterwards, but not for ever in a loud room
-        if(waiting) { waited = setTimeout(() => { if(Voice.listening !== 'asked') resume(true); }, 1500); return; }
         if(saying && (again || (dart && !['dart', 'sum'].includes(saying.k)))) stopIt();
         aloud();
     }

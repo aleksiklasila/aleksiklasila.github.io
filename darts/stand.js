@@ -131,7 +131,7 @@ const Stand = (() => {
                 if(calm < (eco ? 1 : 2)) continue;
                 const since = performance.now() - looked;
                 // A look at nothing new now and then keeps up with the light.
-                if(!(differs(now, known) > limit && since > 60) && !(again && since > (eco && !doubt ? 500 : 200)) && since < (eco ? 8000 : 4000)) continue;
+                if(!(differs(now, known) > limit && since > 60) && !(again && since > (doubt ? 60 : eco ? 500 : 200)) && since < (eco ? 8000 : 4000)) continue;
             }
             looked = performance.now();
             res = await DartVision.stand(video, on.box, SIDE, null);
@@ -336,7 +336,16 @@ const Stand = (() => {
                 .sort((a, b) => like(dartState[a]) - like(dartState[b]))[0];
             if(same !== undefined) {
                 const d = dartState[same];
+                const picked = told.has(same) && overheard.has(same);
                 told.delete(same);
+                // A word picked up from the room against a dart that is clearly seen in quite another field: the dart counts.
+                if(picked && !d.hand && like(d) === 3 && dart.sure >= 0.6 && canThrow()) {
+                    const other = dartState.map(o => ({ ...o }));
+                    throwDart(same, f.val, f.mult, f.x, f.y);
+                    put(dart, mark(same));
+                    offerInstead([dartState, other]);
+                    continue;
+                }
                 put(dart, { ...mark(same), said: true }); // what a player said is not changed by another look
                 if(d.x === undefined && d.val === f.val && d.mult === f.mult) { Object.assign(d, { x: Math.round(f.x), y: Math.round(f.y) }); afterDartsChanged(); }
                 continue;
@@ -350,6 +359,18 @@ const Stand = (() => {
             if(picked !== null) { selectedSlot = picked; updateGameState(); }
             put(dart, mark(idx));
             heard.push(f);
+        }
+        // It went in as soon as it was seen; closer looks since then may have found it on the other side of a wire.
+        if(!Online.eyeOnly() && canThrow() && !hasTotal()) for(const t of res.tips) {
+            const was = placed.get(t.id), d = was && was.idx >= 0 && was.step === step() && dartState[was.idx], f = Camera.fieldOf(t.p);
+            if(!(t.looks >= 5) || !d || was.said || d.hand || d.val !== was.val || d.mult !== was.mult || d.x !== was.x || d.y !== was.y || Camera.sameField(f, was)) continue;
+            // Only when it is clearly there: to and fro over a wire would be worse than either.
+            if(![0, 1, 2, 3, 4, 5, 6, 7].every(k => Camera.sameField(f, Camera.fieldOf([t.p[0] + 2 * Math.cos(k * Math.PI / 4), t.p[1] + 2 * Math.sin(k * Math.PI / 4)])))) continue;
+            const picked = selectedSlot;
+            throwDart(was.idx, f.val, f.mult, f.x, f.y);
+            setBy[was.idx] = mark(was.idx);
+            if(picked !== null) { selectedSlot = picked; updateGameState(); }
+            put(t, mark(was.idx));
         }
         // Pulled out while the board was out of sight.
         const pulled = first && carry && [...carry.old.values()].some(Boolean) && !res.tips.length && (locked || isTurnOver() || !carry.oldTips.some(t => (res.weak || []).some(p => Math.hypot(p[0] - t.p[0], p[1] - t.p[1]) < 15)));
@@ -427,10 +448,11 @@ const Stand = (() => {
     }
 
     // Slots that were filled or changed by voice.
-    function said(slots) {
+    let overheard = new Set(); // of those, what the open microphone picked up by itself
+    function said(slots, auto = false) {
         if(!on) return;
         const known = [...placed.values()].filter(p => p && p.step === step()).map(p => p.idx);
-        slots.forEach(i => { if(!known.includes(i) && dartState[i].val) told.set(i, performance.now()); });
+        slots.forEach(i => { if(!known.includes(i) && dartState[i].val) told.set(i, performance.now()); if(auto) overheard.add(i); else overheard.delete(i); });
         // Three misses leave nothing to pull out.
         const at = step(), darts = JSON.stringify(dartState);
         if(isTurnOver() && !tips.length) setTimeout(() => {

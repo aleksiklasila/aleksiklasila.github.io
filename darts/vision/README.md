@@ -7,7 +7,9 @@ The network gets two pictures of the board, seen straight from the front: now, a
 - In hand: `../vision.js` adds up looks from a moving phone. A tip stays on the same spot of the board, a flight does not. Three sure darts fill in the round at once.
 - On a stand, or in a hand that stays about where it is: `../stand.js` watches for movement and scores each dart when it has landed. Pulling the darts out ends the turn.
 
-To compare with the picture before, the new one is laid exactly on it (`settle` in the worker), and the board is followed as the phone slides. A new dart counts when it has been seen twice in the same place, four times within 5 mm of a wire and six within 2 mm.
+To compare with the picture before, the new one is laid exactly on it (`settle` in the worker), and the board is followed as the phone slides. A new dart counts when it has been seen twice in the same place, three times within 2 mm of a wire. Within 5 mm of a wire five closer looks follow while it is already in the game (`closer`), and it is moved quietly if the middle of all the looks is at least 2 mm inside another field. What a player has tapped or said is not moved.
+
+The board that the network finds is then laid on its own borders between light, dark and coloured fields (`snap`). On 300 labelled photos the tips are 2.66 mm off instead of 3.05 (median), but the share of right scores stays at 84.2%: what is left is mostly the network not seeing exactly where a tip ends. A rule that moved a tip into the black field when the dart was dark all the way to the wire was tried and left out: of 353 darts near a wire it got 289 right instead of 324.
 
 With several phones in a shared game (`../online.js`) the host multiplies what each camera makes likely for a dart (`rank` in `../likely.js`) and takes the best field. What a player has tapped or said is not changed.
 

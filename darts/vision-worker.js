@@ -311,6 +311,81 @@ function around(cal) {
     return [3.4, 5.6].map(k => ({ x: x - k * r / 2, y: y - k * r / 2, size: k * r }));
 }
 
+// The network says where the board is to a millimetre or two, which beside a wire is the wrong field. So the board is laid
+// on its own borders: where black meets white between two numbers, and where the rings begin and end. Red light tells them
+// all apart: white and red are bright in it, black and green dark. p is the picture straightened by m (the network's picture to the photo).
+const BORDERS = (() => {
+    const list = [], bright = (s) => s % 2 === 1; // 20 is black and has red rings
+    for(let s = 0; s < 20; s++) {
+        const t = (-99 + 18 * s) * Math.PI / 180, c = Math.cos(t), d = Math.sin(t); // between number s - 1 and number s
+        for(const r of [30, 36, 42, 48, 54, 60, 66, 72, 78, 84, 90, 116, 122, 128, 134, 140, 146, 152]) list.push({ x: r * c, y: r * d, nx: -d, ny: c, up: bright(s) ? 1 : -1, w: 1 });
+        for(const e of [-6, -3, 0, 3, 6]) {
+            const u = (-90 + 18 * s + e) * Math.PI / 180, a = Math.cos(u), b = Math.sin(u);
+            for(const [r, up] of [[99, -1], [109, 1], [162, -1]]) list.push({ x: r * a, y: r * b, nx: a, ny: b, up: bright(s) ? up : -up, w: 1 });
+        }
+    }
+    return list;
+})();
+const TOMM = 172 / (0.4 * S), REACH = 7, HALFSTEP = 0.5;
+function borders(p, h) { // how far each border is from where h (board to picture) puts it, in millimetres
+    const out = [], n = 2 * REACH / HALFSTEP + 1, side = 4 / HALFSTEP, v = new Float32Array(n + 2 * side);
+    for(const e of BORDERS) {
+        let ok = true;
+        for(let i = 0; i < v.length && ok; i++) {
+            const o = (i - side) * HALFSTEP - REACH, q = at(h, [e.x + e.nx * o, e.y + e.ny * o]), x = q[0] | 0, y = q[1] | 0;
+            if(!(q[0] >= 0 && q[1] >= 0 && x < S - 1 && y < S - 1)) { ok = false; break; }
+            const fx = q[0] - x, fy = q[1] - y, k = y * S + x;
+            v[i] = (p[k] * (1 - fx) + p[k + 1] * fx) * (1 - fy) + (p[k + S] * (1 - fx) + p[k + S + 1] * fx) * fy;
+        }
+        if(!ok) continue;
+        // The step is where one side is most unlike the other; the wire itself (1 mm either way) is left out.
+        let best = -1, top = 0, lo = 9, hi = 0; const score = new Float32Array(n);
+        for(const z of v) { lo = Math.min(lo, z); hi = Math.max(hi, z); }
+        for(let i = 0; i < n; i++) {
+            let a = 0, b = 0;
+            for(let k = 2; k <= 6; k++) { a += v[i + side - k]; b += v[i + side + k]; }
+            score[i] = (b - a) / 5 * e.up;
+            if(score[i] > top) { top = score[i]; best = i; }
+        }
+        if(best < 1 || best > n - 2 || top < 0.08 || top < 0.45 * (hi - lo)) continue;
+        const l = score[best - 1], r = score[best + 1], f = l + r - 2 * top;
+        out.push({ e, off: (best + (f < 0 ? (l - r) / (2 * f) : 0)) * HALFSTEP - REACH });
+    }
+    return out;
+}
+function snap(p, cal) { // cal: the four points in the picture; gives them back moved, or null
+    let h = fit(CAL, cal);
+    if(!h) return null;
+    const first = h;
+    let left = 0;
+    for(let round = 0; round < 4; round++) {
+        const seen = borders(p, h), lim = round ? 1.5 : 3;
+        if(seen.length < 150) return null;
+        // A small change of the plane, by least squares; what is far off (a dart, a shadow) counts little.
+        const A = Array.from({ length: 8 }, () => new Float64Array(9)), R = 172;
+        let by = [0, 0, 0, 0, 0, 0, 0, 0];
+        for(let it = 0; it < 4; it++) {
+            for(const row of A) row.fill(0);
+            for(const { e, off } of seen) {
+                const X = e.x / R, Y = e.y / R, g = e.nx * X + e.ny * Y, j = [e.nx * X, e.nx * Y, e.nx, e.ny * X, e.ny * Y, e.ny, -g * X, -g * Y];
+                const r = off - j.reduce((a, q, k) => a + q * by[k], 0), w = 1 / (1 + (r / lim) ** 2) ** 2;
+                for(let s = 0; s < 8; s++) { for(let t = 0; t < 8; t++) A[s][t] += w * j[s] * j[t]; A[s][8] += w * j[s] * off; }
+            }
+            for(let s = 0; s < 8; s++) A[s][s] += 0.5;
+            by = solve(A.map(r => Float64Array.from(r)), 8);
+            if(!by) return null;
+        }
+        // by moves a border from where it was thought to be to where it is, in millimetres on the board.
+        const go = [1 + by[0] / R, by[1] / R, by[2], by[3] / R, 1 + by[4] / R, by[5], by[6] / R / R, by[7] / R / R, 1];
+        h = mul(h, go);
+        left = Math.max(...by.map(Math.abs));
+        if(left < 0.05) break;
+    }
+    const seen = borders(p, h).filter(b => Math.abs(b.off) < 1.5), to = inv(first);
+    const out = CAL.map(q => at(h, q)), moved = Math.max(...out.map((q, i) => { const a = at(to, q); return Math.hypot(a[0] - CAL[i][0], a[1] - CAL[i][1]); }));
+    return seen.length >= 180 && moved < 12 ? out : null;
+}
+
 // near: where the board was a moment ago, if known.
 // quick: a live picture, where the next one comes at once and evens out what this one lacks.
 async function look({ data, w, h, near, quick }) {
@@ -324,7 +399,7 @@ async function look({ data, w, h, near, quick }) {
         sure = b.sure;
         cal = b.cal.map(q => at(m, q));
         sharp = sharpness(p); crisp = crispness(p);
-        first = { maps, m };
+        first = { maps, m, p };
         return true;
     };
     if(!near || !await refine() || sure < BOARD_GOOD) {
@@ -343,6 +418,8 @@ async function look({ data, w, h, near, quick }) {
         if(!cal || !await refine() || sure < BOARD_MIN || colours(levels, cal) < COLOURS_OK) return null;
     }
     if(found) try { cal = await upright(levels, cal); } catch(e) { console.warn('the numbers were not read', e); }
+    const on = inv(first.m), snapped = snap(first.p, cal.map(q => at(on, q)));
+    if(snapped) cal = snapped.map(q => at(first.m, q));
     const toPhoto = fit(CAL, cal);
     if(!toPhoto) return null;
     const heat = new Float32Array(GRID * GRID);
@@ -485,6 +562,20 @@ function toWire([x, y]) {
 // Millimetres on the board; the small error of the first fix is evened out over all looks.
 const onBoard = (p) => at(fit(CANON.map((c, i) => [c[0] + stand.fix[i][0], c[1] + stand.fix[i][1]]), CAL), p);
 
+// The tip of a dart once more, with the picture enlarged around it, as it was before and as it is now.
+async function closer(session, levels, t, k) {
+    const c = (S - 1) / 2, big = [1 / k, 0, t.p[0] - c / k, 0, 1 / k, t.p[1] - c / k, 0, 0, 1], was = new Float32Array(3 * S * S), n = S * S;
+    for(let y = 0; y < S; y++) for(let x = 0; x < S; x++) {
+        const u = x / k + big[2], v = y / k + big[5], a = u | 0, b = v | 0, fx = u - a, fy = v - b, i = b * S + a;
+        if(!(u >= 0 && v >= 0 && a < S - 1 && b < S - 1)) continue;
+        for(let q = 0; q < 3; q++) { const o = q * n + i; was[q * n + y * S + x] = (t.before[o] * (1 - fx) + t.before[o + 1] * fx) * (1 - fy) + (t.before[o + S] * (1 - fx) + t.before[o + S + 1] * fx) * fy; }
+    }
+    const maps = (await run(session, picture(levels, mul(stand.m, big)), was)).subarray(4 * N * N, 5 * N * N), mid = (N - 1) / 2, reach = Math.ceil(2 * k);
+    let best = 0;
+    for(let y = Math.floor(mid) - reach; y <= mid + reach + 1; y++) for(let x = Math.floor(mid) - reach; x <= mid + reach + 1; x++) if(maps[y * N + x] > maps[best]) best = y * N + x;
+    return maps[best] < 0.3 ? null : at(big, peak(maps, 0, best % N, best / N | 0));
+}
+
 // cal: starts over with the board there. Otherwise looks for what has changed.
 async function standStep({ data, w, h, cal }) {
     const session = await load(), levels = pyramid(data, w, h), start = !!cal;
@@ -521,7 +612,10 @@ async function standStep({ data, w, h, cal }) {
         if(++stand.odd < 16) return { state: 'blocked' };
         return { state: 'moved' };
     }
-    if(!hidden && drift < 2.5) { stand.n = Math.min(stand.n + 1, 40); stand.fix = stand.fix.map((f, i) => f.map((v, k) => v + (off[i][k] - v) / stand.n)); }
+    if(!hidden && drift < 2.5) {
+        const on = snap(p, b.cal); // on its own borders, where they are seen
+        if(on) off = on.map((c, i) => [c[0] - CANON[i][0], c[1] - CANON[i][1]]);
+        stand.n = Math.min(stand.n + 1, 40); stand.fix = stand.fix.map((f, i) => f.map((v, k) => v + (off[i][k] - v) / stand.n)); }
 
     let heat = maps.slice(4 * N * N, 5 * N * N), looks = 1;
     const more = async (...list) => { for(const i of list) await standLook(session, i, heat, p, before); looks += list.length; };
@@ -551,7 +645,7 @@ async function standStep({ data, w, h, cal }) {
         const then = change(now, stand.base.blocks);
         if(shareChanged(then) < 0.1 && fresh((await run(session, p, stand.base.p)).slice(4 * N * N, 5 * N * N), 1, then).some(f => f.sure >= NEW_MIN)) {
             stand.ref = stand.base;
-            return { state: 'unsure', added: [], gone: [], sure: b.sure, tips: stand.tips.map(t => ({ id: t.id, p: onBoard(t.p) })) };
+            return { state: 'unsure', added: [], gone: [], sure: b.sure, tips: stand.tips.map(t => ({ id: t.id, p: onBoard(t.p), looks: t.looks ? t.looks.length : 0 })) };
         }
     }
 
@@ -579,22 +673,34 @@ async function standStep({ data, w, h, cal }) {
         gone = gone.filter(t => t.away > 1);
     }
     let added = gone.length ? [] : found.filter((f, i) => f.sure >= NEW_MIN && (start ? f.sure > 0.55 : i === 0 || f.sure >= NEW_SURE)).slice(0, 3 - Math.min(3, stand.tips.length));
+    // Two at once are two darts only when they are apart: a wide spot is one.
+    if(!start && added.length > 1) added = added.filter((f, i) => added.slice(0, i).every(o => { const a = onBoard(o.p), b = onBoard(f.p); return Math.hypot(a[0] - b[0], a[1] - b[1]) > 8; }));
     if(late && !gone.length) added = [late];
     // A dart that has just landed trembles, and one look is a millimetre or two off. It counts when it is seen again,
-    // at the middle of the looks; close to a wire there are more of them.
+    // at the middle of the looks; close to a wire more of them follow, while it is in the game already.
     if(!start && !late && added.length) {
-        if(looks === 1) { await more(1); const again = fresh(heat, looks, d).find(f => near(f.p, added[0].p)); if(again) added[0] = again; }
         const list = stand.seen && near(stand.seen[0].p, added[0].p) ? stand.seen.concat(added[0]) : [added[0]];
         const mean = [0, 1].map(k => list.reduce((a, f) => a + f.p[k], 0) / list.length);
         stand.seen = list;
-        if(list.length < (toWire(onBoard(mean)) < 2 ? 6 : toWire(onBoard(mean)) < 5 ? 4 : 2)) return { state: 'unsure', added: [], gone: [], sure: b.sure, tips: stand.tips.map(t => ({ id: t.id, p: onBoard(t.p) })) };
+        if(list.length < (toWire(onBoard(mean)) < 2 ? 3 : 2)) return { state: 'unsure', added: [], gone: [], sure: b.sure, tips: stand.tips.map(t => ({ id: t.id, p: onBoard(t.p), looks: t.looks ? t.looks.length : 0 })) };
         added[0] = { p: mean, sure: list.reduce((a, f) => a + f.sure, 0) / list.length };
+        if(before && toWire(onBoard(mean)) < 5) Object.assign(added[0], { looks: list.map(f => f.p), before, left: 5 });
     }
     if(added.length) stand.seen = null;
     added = added.map(f => ({ ...f, id: stand.next++ }));
     stand.tips = stand.tips.filter(t => !gone.includes(t)).concat(added);
     const cleared = gone.length > 0 && !stand.tips.length;
 
+    // Closer looks at one that is in: they put it right when it was a millimetre or two on the wrong side of a wire.
+    const again = !added.length && !gone.length && !found.length && stand.tips.find(t => t.left);
+    if(again) {
+        again.left--;
+        const q = await closer(session, levels, again, [1.6, 1, 1.3][again.left % 3]);
+        if(q) again.looks.push(q);
+        const mid = (l) => { l.sort((a, b) => a - b); return (l[l.length - 1 >> 1] + l[l.length >> 1]) / 2; };
+        again.p = [0, 1].map(k => mid(again.looks.map(l => l[k])));
+        if(!again.left) again.before = null;
+    }
     // Something has changed that is not understood: look again before taking it for granted.
     let odd = 0;
     if(d && !added.length && !gone.length) for(let y = 0; y < N; y++) for(let x = 0; x < N; x++) if(d[y * N + x] > CLEARLY && Math.hypot(x - N / 2, y - N / 2) < 0.42 * N) odd++;
@@ -606,8 +712,8 @@ async function standStep({ data, w, h, cal }) {
         stand.base = stand.base || stand.ref;
         if(!stand.tips.length) stand.empty = stand.ref;
     }
-    return { state: strange ? 'unsure' : 'ok', cleared, weak: start ? found.filter(f => f.sure > 0.25).map(f => onBoard(f.p)) : undefined, cal: stand.fix.map((f, i) => at(stand.m, [CANON[i][0] + f[0], CANON[i][1] + f[1]])), gone: gone.map(t => t.id), sure: b.sure,
-        added: added.map(t => ({ id: t.id, sure: t.sure, p: onBoard(t.p) })), tips: stand.tips.map(t => ({ id: t.id, sure: t.sure, p: onBoard(t.p) })) };
+    return { state: strange || stand.tips.some(t => t.left) ? 'unsure' : 'ok', cleared, weak: start ? found.filter(f => f.sure > 0.25).map(f => onBoard(f.p)) : undefined, cal: stand.fix.map((f, i) => at(stand.m, [CANON[i][0] + f[0], CANON[i][1] + f[1]])), gone: gone.map(t => t.id), sure: b.sure,
+        added: added.map(t => ({ id: t.id, sure: t.sure, p: onBoard(t.p) })), tips: stand.tips.map(t => ({ id: t.id, sure: t.sure, p: onBoard(t.p), looks: t.looks ? t.looks.length : 0 })) };
 }
 
 let queue = Promise.resolve();
