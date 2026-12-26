@@ -149,10 +149,12 @@ const MUI_KEYS_PC = [
     ['Tiles and panels', [
         ['Tap a tile', 'Its menu at the left: stats, boosts, research. A building is placed by the next taps on the map; Done ends it'],
         ['Hold a tile', 'Selects all of that kind'],
-        ['Drag a tile', 'Scrolls the bar. With the bottom bar unlocked (\u{1F512} in the top bar): moves the tile, put it anywhere in the bar; at the bar\'s edge the rows go on'],
-        ['Drag the grip at an edge', 'Resizes the panel or the tiles. To the side of the screen: puts it away; from there: brings it back. The panels\' lock (\u{1F512} in the top bar) stops this'],
+        ['Drag a tile', 'Scrolls the bar. With the bottom bar unlocked (\u{1F512} under ⋯ in the top bar): moves the tile, put it anywhere in the bar; at the bar\'s edge the rows go on'],
+        ['Drag the grip at an edge', 'Resizes the panel or the tiles. To the side of the screen: puts it away; from there: brings it back. The panels\' lock (\u{1F512} under ⋯ in the top bar) stops this'],
+        ['units:Units', 'The right panel, also with nothing selected; again: away'],
         ['more:More', 'Add, Half and Spread'],
-        ['Numbers, right edge', 'Control groups, while the right panel is put away: tap selects, held replaces it by the selection'],
+        ['⋯, top right', 'View, sound, brightness, zoom, locks, resign'],
+        ['Numbers, right edge', 'Control groups, while the right panel is away: tap selects, held replaces it by the selection'],
         ['Hold a top bar button', 'Says what it does'],
     ]],
 ];
@@ -229,6 +231,7 @@ function _muiApply(want = _muiWanted()) {
             _muiBorrow('build-selected-desc', E.detail);
             _muiBorrow('right-panel', E.info);
         }
+        if (mui.pc) _muiHudMake(true);
         selectedBuildItem = null;
         mui.foldSig = '';
         _muiFoldShow();
@@ -238,10 +241,11 @@ function _muiApply(want = _muiWanted()) {
         _muiSheet(null);
         for (const [el, mark] of mui.borrowed.reverse()) mark.replaceWith(el);
         mui.borrowed = [];
+        _muiHudMake(false);
         _muiTouchReset();
         document.body.classList.remove('mui-play');
         for (const k of MUI_FOLDS) document.body.classList.remove('mui-fold-' + k);
-        document.body.classList.remove('mui-bar-long', 'mui-menu-open');
+        document.body.classList.remove('mui-bar-long', 'mui-menu-open', 'mui-side');
         if (typeof bottomBarRefreshNow === 'function') bottomBarRefreshNow();
     }
     window.dispatchEvent(new Event('resize'));
@@ -253,12 +257,35 @@ function setMobileUiLayout(layout) {
     _muiApply(false); _muiApply(true);
 }
 
+// Like on a PC: the top bar has what is needed all the time, the touch buttons between (#mui-hud-tools keeps their place,
+// _muiViewPlace), and the rest of it under its last button.
+const MUI_HUD_REST = ['hud-fps', 'view-mode-toggle', 'brightness-control', 'ui-zoom-control', 'jukebox-open', 'btn-default-build', 'btn-default-auto-upgrade', 'btn-locks', 'btn-export-snapshot', 'btn-resign'];
+function _muiHudMake(on) {
+    for (const el of mui.hudParts || []) el.remove();
+    mui.hudParts = null;
+    if (!on) return;
+    const hud = document.getElementById('hud'), right = hud.querySelector('.hud-right'), make = (tag, id) => Object.assign(document.createElement(tag), { id });
+    const tools = make('div', 'mui-hud-tools'), more = make('button', 'btn-hud-more'), box = make('div', 'mui-hud-more');
+    more.type = 'button'; more.className = 'hud-btn hud-icon'; more.title = 'More: view, sound, brightness, zoom, locks, resign'; more.textContent = '⋯';
+    more.setAttribute('aria-haspopup', 'true'); more.setAttribute('aria-controls', box.id);
+    const show = v => { box.hidden = !v; more.setAttribute('aria-expanded', String(v)); };
+    right.before(tools); right.append(more); hud.append(box);
+    for (const id of MUI_HUD_REST) _muiBorrow(id, box);
+    show(false);
+    more.addEventListener('click', () => show(box.hidden));
+    const signal = mui.off.signal;
+    window.addEventListener('pointerdown', ev => { if (!box.hidden && ev.target instanceof Element && !ev.target.closest('#mui-hud-more, #btn-hud-more, #locks-menu')) show(false); }, { capture: true, signal });
+    box.addEventListener('click', ev => { if (ev.target.closest('#btn-resign, #jukebox-open')) show(false); }, { signal });
+    mui.hudParts = [tools, more, box];
+    mui.seen.observe(tools);
+}
+
 // ---------------------------------------------------------------- like on a PC: the panels around the game view
 
 // The game view is all of the screen under the top bar; over it the PC's panels at their places: the left one (menu, map,
-// resources) and the right one from top to bottom, the tiles between them (three rows; more scroll). An edge dragged
-// resizes; to the side of the screen, it puts the panel away, and back from there. Always on its side: a phone held
-// upright is turned (_muiTurn).
+// resources; as tall as what it shows) and the right one while something is selected or Units is on, the tiles between
+// them (two rows on a phone; more scroll). An edge dragged resizes; to the side of the screen, it puts the panel away,
+// and back from there. Always on its side: a phone held upright is turned (_muiTurn).
 // The scales, from the screen (times the zoom slider's).
 function _muiFit() {
     if (!mui.on || !mui.pc) return;
@@ -279,6 +306,7 @@ function mobileUiPanelDrag(k, size) {
     const away = size < PANEL_LIMITS[k][0] * 0.6;
     if (away !== !!mui.fold[k]) {
         mui.fold[k] = away;
+        if (k === 'right') mui.roster = !away; // (Brought back: it stays, whatever is selected.)
         try { localStorage.setItem(MUI_FOLD_STORE, JSON.stringify(mui.fold)); } catch (_) { }
         _muiFoldShow(); _muiBuzz(8);
         if (away) _muiToast('Put away: drag the grip at the screen\'s edge to bring it back', 2500);
@@ -297,15 +325,17 @@ function _muiViewPlace() {
     const put = (E, k, v) => { v = Math.round(v * 10) / 10 + 'px'; if (E.getPropertyValue(k) !== v) E.setProperty(k, v); };
     put(B, '--lw', l); put(B, '--rw', r);
     put(S, '--l', g.left + l); put(S, '--r', window.innerWidth - g.right + r); put(S, '--t', g.top); put(S, '--b', window.innerHeight - g.bottom + b);
+    const T = mui.hudParts && mui.hudParts[0].getBoundingClientRect();
+    if (T) { put(S, '--tx', T.left); put(S, '--ty', T.top); put(S, '--tw', T.width); put(S, '--th', T.height); }
     const wrap = document.querySelector('.bb-things-wrap');
     _muiMark(document.body, 'mui-bar-long', wrap.scrollHeight > wrap.clientHeight + 2);
 }
 const MUI_FOLDS = ['left', 'right', 'bottom'];
 function _muiFoldShow() {
-    const pc = mobileUiPanels(), menu = pc && !!(bb.menu || selectedBuildItem), sig = [pc, menu, ...MUI_FOLDS.map(k => !!mui.fold[k])].join();
+    const pc = mobileUiPanels(), menu = pc && !!(bb.menu || selectedBuildItem), side = pc && (!!mui.roster || selectedUnits.length + selectedEntities.length > 0), sig = [pc, menu, side, ...MUI_FOLDS.map(k => !!mui.fold[k])].join();
     if (!mui.els || sig === mui.foldSig) return;
     mui.foldSig = sig;
-    document.body.classList.toggle('mui-menu-open', menu);
+    document.body.classList.toggle('mui-menu-open', menu); document.body.classList.toggle('mui-side', side);
     for (const k of MUI_FOLDS) document.body.classList.toggle('mui-fold-' + k, pc && !!mui.fold[k]);
     _muiViewPlace();
 }
@@ -399,7 +429,7 @@ function _muiDom() {
     // Fixed buttons act at the press, not the release.
     const act = {
         menu: () => _muiSheet('menu'), map: _muiMapCycle,
-        units: () => _muiSheet('units'), blds: () => _muiSheet('blds'), build: _muiBuildButton, research: () => _muiSheet('research'), info: () => _muiSheet('info'),
+        units: () => { if (!mui.pc) _muiSheet('units'); else if (mui.fold.right) mobileUiPanelDrag('right', Infinity); else { mui.roster = !mui.roster; _muiFoldShow(); } }, blds: () => _muiSheet('blds'), build: _muiBuildButton, research: () => _muiSheet('research'), info: () => _muiSheet('info'),
         clear: _muiClear, points: () => { mui.points = !mui.points; _muiSay(mui.points ? 'Each tap adds a point' : 'One point again'); }, go: _muiGoToSelection,
         full: () => { const b = document.getElementById('btn-fullscreen'); if (b) b.click(); },
         addsel: () => { mui.add = !mui.add; if (mui.add) _muiSay('Taps, boxes and kinds add to the selection'); },
@@ -1760,7 +1790,7 @@ function _muiTick() {
     if (mui.busy.length) { _muiBusyExpire(); for (const b of mui.busy) idle = Math.max(0, idle - b.workers); }
     const n = E.btn.idle.querySelector('.mui-n');
     _muiShow(n, idle > 0); _muiText(n, formatCompactNumber(idle));
-    for (const k of ['units', 'blds', 'build', 'research']) _muiMark(E.btn[k], 'on', mui.sheet === k || (k === 'build' && !!selectedBuildItem));
+    for (const k of ['units', 'blds', 'build', 'research']) _muiMark(E.btn[k], 'on', mui.sheet === k || (k === 'units' && mui.pc && !!mui.roster) || (k === 'build' && !!selectedBuildItem));
     _muiMark(E.btn.box, 'on', !!mui.box);
 
     if (mui.pc) { const h = _muiHintText(); if (h) _muiText(E.hint, h); _muiShow(E.hint, !!h); }
@@ -1874,7 +1904,7 @@ let _muiTouchedAt = -1e9;
 function _muiNoteTouch() { _muiTouchedAt = performance.now(); }
 function _muiDropEcho(ev) {
     if (!mui.on || !ev.isTrusted || performance.now() - _muiTouchedAt > 1000) return;
-    if (ev.target instanceof Element && ev.target.closest('#game-area') && !ev.target.closest('#turn-hud')) { ev.stopImmediatePropagation(); ev.preventDefault(); }
+    if (ev.target instanceof Element && ev.target.closest('#game-area') && !ev.target.closest('#turn-hud, #turn-card')) { ev.stopImmediatePropagation(); ev.preventDefault(); }
 }
 
 // A top bar button held: what it does (a mouse's hover text), and it is not pressed.
