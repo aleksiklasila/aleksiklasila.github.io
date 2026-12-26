@@ -24,7 +24,6 @@
     #categories { width: 100%; font-size: clamp(22px, 7vw, 34px); font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; hyphens: auto; }
     #categories.many { font-size: 18px; line-height: 1.6; }
     #categories a { color: inherit; text-decoration: underline 1px #6f7888; text-underline-offset: 4px; }
-    #note { color: #9aa3b2; font-size: 12px; }
     #letter { font-size: clamp(90px, 32vw, 150px); font-weight: 700; line-height: 1; color: #8bb8ff; }
     #time { font-size: 48px; font-weight: 700; font-variant-numeric: tabular-nums; }
     #time.low { color: #ff7b72; }
@@ -39,6 +38,10 @@
     label input, label select, label textarea { margin-top: 4px; }
     button { font-weight: 700; cursor: pointer; }
     button:disabled { opacity: .45; cursor: default; }
+    #groups { display: flex; flex-wrap: wrap; gap: 6px; }
+    #groups button { flex: 1 0 auto; width: auto; min-height: 40px; padding: 4px 10px; font-size: 14px; font-weight: 400; }
+    #groups button[aria-pressed=true] { background: #2f5fa8; border-color: #8bb8ff; font-weight: 700; }
+    #groups .tool { background: none; color: #9aa3b2; }
     #full {
       position: fixed; inset: 0; z-index: 1; background: #000;
       display: flex; flex-direction: column; gap: 6px;
@@ -72,7 +75,6 @@
       <div id="categories" aria-live="polite">Kategoria-arpoja</div>
       <div id="letter">?</div>
       <div id="time" role="timer">–</div>
-      <div id="note" hidden></div>
     </section>
 
     <div class="row">
@@ -83,13 +85,8 @@
       </button>
     </div>
 
-    <div class="row">
-      <label>Kategoriat
-        <select id="group"></select>
-      </label>
-      <button id="edit" class="icon" aria-label="Muokkaa listaa" title="Muokkaa listaa" hidden>✎</button>
-      <button id="add" class="icon" aria-label="Lisää oma lista" title="Lisää oma lista">+</button>
-    </div>
+    <input id="group" type="hidden">
+    <div id="groups" role="group" aria-label="Kategoriat"></div>
 
     <div class="row">
       <label>Aika (s)
@@ -145,59 +142,125 @@
     ALL.forEach(l => $('letterMode').add(new Option(l, l)));
 
     /* ---------- Category groups ---------- */
-    // names: always available. roots: Wikipedia categories whose subcategories are added to them.
+    // main: always shown, the others are behind Lisää. mix: made of these groups.
+    // names: Wikipedia categories. plain: names with no Wikipedia category to link to.
+    // A good category limits the answers but has a few for most letters. Too open: Asiat kotona.
+    // Too narrow, only for hard and impossible: Suomen majakat.
     const GROUPS = {
+      mixed: {
+        label: 'Sekalaiset', main: true, mix: ['medium', 'everyday'],
+        names: 'Ammatit|Eläimet|Linnut|Kasvit|Urheilulajit|Soittimet|Työkalut|Sairaudet|Ruokalajit|Automerkit|Keksinnöt'
+      },
       easy: {
-        label: 'Helpot',
-        names: 'Ammatit|Kaupungit|Maat|Eläimet|Linnut|Kalat|Hyönteiset|Kasvit|Puut|Kukat|Hedelmät|Marjat|Vihannekset|Ruokalajit|Juomat|Makeiset|Mausteet|Urheilulajit|Soittimet|Vaatteet|Kielet|Joet|Järvet|Saaret|Värit|Työkalut|Huonekalut|Lautapelit|Videopelit|Elokuvat|Televisiosarjat|Yhtyeet|Sairaudet|Automerkit|Koirarodut|Aseet|Kodinkoneet|Keittiövälineet|Ajoneuvot|Urheilijat|Etunimet|Sukunimet'
+        label: 'Helppo', main: true,
+        names: 'Ammatit|Kaupungit|Maat|Eläimet|Linnut|Kalat|Hyönteiset|Kasvit|Kukat|Vihannekset|Ruokalajit|Juomat|Makeiset|Urheilulajit|Soittimet|Vaatteet|Kielet|Värit|Työkalut|Huonekalut|Elokuvat|Televisiosarjat|Yhtyeet|Sairaudet|Automerkit|Koirarodut|Kodinkoneet|Keittiövälineet|Ajoneuvot|Urheilijat|Etunimet|Sukunimet|Harrastukset|Yritykset',
+        plain: 'Hedelmät ja marjat|Ruoka-aineet|Pelit|Laulut|Kirjat|Paikannimet|Ulkonäköä kuvaavat sanat|Liikkumista kuvaavat verbit|Ihmisen ruumiinosat|Julkkikset|Tuotemerkit|Asiat, joissa on kahva|Asiat, jotka säilyvät kaapissa vuosia|Tarvikkeet koululaisen repussa|Asiat, jotka säilytetään kylmässä|Asiat, joita ostetaan joka viikko|Mökin työkalut ja tarvikkeet|Mökkitekemiset|Metsän kasvit|Metsän eläimet|Sähkölaitteet|Ulkoleikit ja -pelit|Ulkoiluvarusteet|Lasten lempipuuhat|Asiat, joissa on pyörät|Asiat, jotka mahtuvat taskuun|Asiat, joita heitetään|Kaupat ja liikkeet|Rakennukset|Asiat, joita opitaan koulussa'
+      },
+      medium: {
+        label: 'Keskitaso', main: true,
+        names: 'Pääkaupungit|Joet|Saaret|Puut|Nisäkkäät|Mausteet|Leivonnaiset|Aseet|Videopelit|Suomen kaupungit|Suomen kunnat|Suomalaiset yritykset|Suomalaiset laulajat|Suomalaiset yhtyeet|Suomalaiset näyttelijät|Suomalaiset urheilijat|Suomalaiset poliitikot|Suomalaiset elokuvat|Suomalaiset televisiosarjat|Suomalaiset kirjat|Kirjailijat|Näyttelijät|Laulajat|Hallitsijat|Euroopan kaupungit|Vaatemerkit|Lastenohjelmat|Animaatioelokuvat|Elokuvahahmot|Sarjakuvahahmot|Taruolennot',
+        plain: 'Asiat, joissa on pyörät|Asiat, jotka mahtuvat taskuun|Suomalaiset laulut|Suomalaiset ruoat|Suomalaiset tuotemerkit|Satuhahmot|Disney-hahmot|Videopelihahmot|Lomakohteet|Maailman nähtävyydet|Kansallisuudet|Tunteet|Luonteenpiirteet|Pizzan täytteet|Musiikin termit|Tietokoneen osat ja ohjelmat|Hygieniatuotteet ja meikit|Saunomisen tarvikkeet ja sanat|Syyt mennä lääkäriin|Asiat, joita ei saa viedä lentokoneeseen|Lentomatkustamisen sanat|Asiat, jotka ovat punaisia|Asiat, jotka ovat pyöreitä|Asiat, jotka lentävät|Asiat, jotka haisevat|Asiat, jotka pitävät ääntä|Asiat, jotka tekevät onnelliseksi|Asiat, joita ladataan|Asiat, jotka ovat isompia kuin auto|Asiat, joita tehdään aamulla|Asiat, joissa on lukko|Syyt olla iloinen|Lelut|Sanat, joilla kuvataan ihmistä|Lauta- ja korttipelit|Asiat, joita opitaan koulussa|Suomen järvet ja joet'
+      },
+      hard: {
+        label: 'Vaikea', main: true,
+        names: 'Alkuaineet|Keksijät|Keksinnöt|Filosofit|Säveltäjät|Taidemaalarit|Jumalat|Presidentit|Kuninkaat|Tutkimusmatkailijat|Musikaalit|Suomen joet|Suomen järvet|Suomen saaret|Suomen ministerit|Suomalaiset keksijät|Suomalaiset runoilijat|Suomalaiset säveltäjät|Suomalaiset olympiavoittajat|Suomalaiset ralliautoilijat|Helsingin kaupunginosat|Juustot|Petolinnut|Matelijat|Suomalaiset iskelmät|Afrikan valtiot|Aasian kaupungit|Euroopan joet|Olympiavoittajat|Tennispelaajat|Lääkkeet|Diktaattorit|Suomen museot|Suomalaiset romaanit|Kansallispuistot|Veneet|Laivatyypit|Rakennusmateriaalit|Hallitsijat|Oireet|Symbolit|Tanssit|Rikokset|Pääministerit|Keisarit|Tieteilijät|Musiikkityylit|Suomalaiset koomikot|Suomalaiset jalkapalloilijat|Suomalaiset radioasemat|Suomen luonnonnähtävyydet|Arvonimet|Pyhimykset|Taidesuuntaukset|Kissaeläimet',
+        plain: 'Afrikan maat ja kaupungit|Yhdysvaltojen osavaltiot ja kaupungit|Raamatun henkilöt|Historian tapahtumat|Historialliset ammatit|Kemian aineet ja yhdisteet|Taivaankappaleet ja avaruuslennot|Laivan osat ja merenkulun termit|Rikokset ja rangaistukset|Sivistyssanat|Suomen murresanat|Suomalaiset sananlaskut|Kankaat ja materiaalit|Koneen osat|Fobiat ja pelot|Kirjojen nimet|Asiat, jotka ovat teräviä|Asiat, joita on vain yksi|Asiat, joita ei voi ostaa'
+      },
+      impossible: {
+        label: 'Mahdoton', main: true,
+        names: 'Keisarit|Oopperat|Sammakkoeläimet|Yhdysvaltain presidentit|Suomalaiset kenraalit|Suomalaiset missit|Suomalaiset mäkihyppääjät|Suomalainen mytologia|Suomen tunturit|Suomen kansallispuistot|Suomen lentoasemat|Suomen huvipuistot|Suomen niemet|Suomen murteet|Suomen puolueet|Suomen maakunnat|Suomen entiset kunnat|Turun kaupunginosat|Tampereen kaupunginosat|Helsingin kadut|Tähdistöt|Paavit|Ohjelmointikielet|Sotilasarvot|Hait|Tyrannit|Prinssit|Shakkiavaukset|Kirjaintyypit|Argumentaatiovirheet|Avaruusluotaimet|Kansallislaulut|Kerrostulivuoret|Sudenkorennot|Käävät|Haukat|Hämähäkit|Rajajoet|Pistoolit|Kardinaalit|Euroviisuvoittajat|Suomen siirtolohkareet|Suomen majakat|Suomen padot|Suomalaiset taikurit|Suomalaiset kävelijät|Suomalaiset kiekonheittäjät|Suomalaiset hammaslääkärit|Suomalaiset raviohjastajat|Suomalaiset urkurit|Suomalaiset purjelaivat|Suomen linnat|Suomen kartanot|Suomen ruukit|Suomen kosket|Suomalaiset kitaristit|Suomalaiset rumpalit|Suomalaiset kuvanveistäjät|Pähkinät|Kissarodut|Prinsessat|Kapinajohtajat|Laivaonnettomuudet|Polttoaineet|Omenalajikkeet|Kraatterijärvet|Kääpiövaltiot',
+        plain: 'Planeetat ja kuut|Kivilajit ja mineraalit|Dinosaurukset|Ihmisen luut|Ihmisen lihakset|Valuutat|Nobel-voittajat|Formula 1 -maailmanmestarit|Olympiakaupungit|Shakespearen näytelmät ja hahmot|Kreikkalaiset jumalat ja sankarit|Solmut|Purjeveneen osat|Hevosrodut|Viinirypäleet|Pastalajit|Kampaukset|Runomitat ja tyylikeinot|Käärmeet|Kuolleet kielet|Entiset valtiot|Muumilaakson asukkaat|Kalevalan hahmot'
+      },
+      finland: {
+        label: 'Suomi', main: true,
+        names: 'Suomen kaupungit|Suomen kunnat|Suomalaiset yritykset|Suomalaiset lehdet|Suomalaiset poliitikot',
+        plain: 'Suomen paikkakunnat|Suomen järvet ja joet|Suomen nähtävyydet|Suomalaiset sukunimet|Suomalaiset etunimet|Suomalaiset kaupat ja ravintolat|Suomalaiset tuotemerkit|Suomalaiset julkkikset|Suomalaiset ruoat|Suomalaiset makeiset|Suomen eläimet|Suomen linnut|Suomen kasvit|Suomen metsien antimet|Suomalaiset tapahtumat ja festivaalit|Suomalaiset sananlaskut|Suomen murresanat|Slangisanat|Suomen historian sanat ja nimet|Suomalaiset perinteet|Asiat, joista Suomi tunnetaan|Asiat, joista suomalaiset valittavat|Asiat, joista suomalaiset ovat ylpeitä|Mökin työkalut ja tarvikkeet|Mökkitekemiset|Saunomisen tarvikkeet ja sanat|Juhannuksen perinteet ja ruoat|Vappuherkut, -asut ja -koristeet|Joulun ruoat ja herkut|Joulun perinteet ja koristeet|Talvivaatteet ja -varusteet|Talviharrastukset|Kesäharrastukset|Kesän herkut|Lapin eläimet ja kasvit|Lapin matkailijan tekemiset|Varusmiehen varusteet|Armeijaslangi|Suomen metsien kasvit|Suomen metsien eläimet|Toriherkut|Laivan buffetpöydän ruoat|Tekemiset ruotsinlaivalla|Auton huoltotarvikkeet|Eväät automatkalle|Festaripakkauslista|Kouluruoat|Lapin kunnat, kylät ja tunturit|Helsingin kaupunginosat ja nähtävyydet|Pohjanmaan kunnat ja kylät|Itä-Suomen kunnat ja kylät|Länsi-Suomen kunnat ja kylät|Etelä-Suomen kunnat ja kylät|Suomen kalat ja vesilinnut'
+      },
+      finnish: {
+        label: 'Suomalaiset ja kulttuuri',
+        names: 'Suomalaiset laulajat|Suomalaiset muusikot|Suomalaiset yhtyeet|Suomalaiset rockyhtyeet|Suomalaiset iskelmälaulajat|Suomalaiset näyttelijät|Suomalaiset koomikot|Suomalaiset juontajat|Suomalaiset toimittajat|Suomalaiset tubettajat|Suomalaiset kirjailijat|Suomalaiset elokuvat|Suomalaiset televisiosarjat|Suomalaiset televisio-ohjelmat|Suomalaiset televisiokasvot|Suomalaiset urheilijat|Suomalaiset jääkiekkoilijat|Suomalaiset jalkapalloilijat|Suomalaiset yleisurheilijat|Suomalaiset olympiavoittajat|Suomalaiset urheiluseurat|Suomalaiset poliitikot|Suomalaiset kirjat|Suomalaiset lastenkirjat|Suomalaiset iskelmät|Suomalaiset rockkappaleet|Suomalaiset popkappaleet',
+        plain: 'Suomalaiset julkkikset|Suomalaiset taiteilijat|Suomalaiset hiihtäjät ja mäkihyppääjät|Suomalaiset vaikuttajat|Suomalaiset laulut|Suomalaiset lastenlaulut|Suomalaisten elokuvien ja sarjojen hahmot|Karaokelaulut|Joululauluissa mainitut|Sanat suomalaisissa iskelmissä|Kalevalan sanat ja nimet|Tunnetut suomalaiset, etunimi|Tunnetut suomalaiset, sukunimi'
+      },
+      general: {
+        label: 'Yleistieto', main: true,
+        names: 'Maat|Pääkaupungit|Kaupungit|Kielet|Joet|Järvet|Saaret|Tieteenalat|Alkuaineet|Eläimet|Nisäkkäät|Linnut|Kasvit|Ammatit|Sairaudet|Oireet|Lääkkeet|Soittimet|Urheilulajit|Urheilijat|Kirjailijat|Säveltäjät|Näyttelijät|Laulajat|Yhtyeet|Tieteilijät|Keksinnöt|Hallitsijat|Taruolennot|Elokuvat|Sarjakuvahahmot|Rikokset|Vaatemerkit|Euroopan kaupungit',
+        plain: 'Kansallisuudet|Ihmisen ruumiinosat|Historian henkilöt|Historian tapahtumat|Raamatun henkilöt|Kirjat|Laulut|Kansainväliset yritykset|Euroopan kaupungit ja alueet|Yhdysvaltojen kaupungit ja osavaltiot|Aasian maat ja kaupungit|Afrikan maat ja kaupungit|Etelä- ja Väli-Amerikan maat ja kaupungit|Maailman nähtävyydet|Kuuluisat rakennukset|Lomakohteet|Maailman ruoat|Kemian aineet ja yhdisteet|Fysiikan suureet, yksiköt ja ilmiöt|Matematiikan käsitteet|Taivaankappaleet ja avaruuslennot|Tietokoneen osat ja ohjelmat|Raha- ja pankkiasiat|Rikokset ja rangaistukset|Sivistyssanat|Laivan osat ja merenkulun termit|Musiikin termit|Lyhenteet|Vuoret ja vuoristot|Taiteilijat|Presidentit ja pääministerit|Jumalat ja mytologian hahmot'
+      },
+      history: {
+        label: 'Historia ja yhteiskunta',
+        names: 'Hallitsijat|Kuninkaalliset|Suomalaiset poliitikot|Keksijät|Keksinnöt',
+        plain: 'Historian henkilöt|Historian tapahtumat|Maailman johtajat|Tieteilijät ja filosofit|Suomen historian sanat ja nimet|Historialliset ammatit|Entiset valtiot|Sodat ja taistelut|Keskiaikaisen linnan väki ja varusteet|Viikinkien jumalat, aseet ja tavat|Muinaisen Egyptin hallitsijat, jumalat ja esineet|Raamatun henkilöt|Raamatun paikat ja esineet|Aseet ja sotavarusteet|Toisen maailmansodan johtajat, maat ja taistelut|Suomen sotien paikat ja henkilöt|Kylmän sodan maat, johtajat ja kriisit|Uskonnot, pyhät paikat ja tavat|Puolueet ja poliittiset aatteet|Vaalilupaukset|Viranomaiset ja julkiset palvelut|Rikokset ja rikolliset|Vanhat esineet|Vanhat etunimet|1980-luvun ilmiöt|1990-luvun ilmiöt|2000-luvun ilmiöt|Jumalat ja mytologian hahmot|Presidentit ja pääministerit|Antiikin jumalat, henkilöt ja paikat|Löytöretkeilijät ja seikkailijat'
+      },
+      everyday: {
+        label: 'Arki ja asiat', main: true,
+        names: 'Harrastukset|Kodinkoneet|Keittiövälineet|Huonekalut|Vaatteet|Pikaruoka',
+        plain: 'Asiat, jotka säilytetään kylmässä|Asiat, joita laitetaan leivän päälle|Asiat, joissa on kahva|Asiat, jotka säilyvät kaapissa vuosia|Hygieniatuotteet ja meikit|Asiat, joita tarvitaan nukkumiseen|Auton huoltotarvikkeet|Tarvikkeet koululaisen repussa|Toimistotarvikkeet|Asiat, joita ostetaan joka viikko|Remontin tarvikkeet|Rantalaukun sisältö|Puutarhakasvit|Maatilan eläimet ja koneet|Syyt mennä lääkäriin|Asiat, joita ei saa viedä lentokoneeseen|Lentomatkustamisen sanat|Asiat, joita pakataan etelänmatkalle|Keräilyesineet|Hotellin palvelut|Ravintolan ruokalistan annokset|Kuntosaliliikkeet ja -laitteet|Hääperinteet ja -ohjelmat|Synttäritarjoilut ja -leikit|Lelut|Meren eläimet|Asiat, jotka ovat punaisia|Asiat, jotka ovat vihreitä|Asiat, jotka ovat valkoisia|Asiat, jotka ovat pyöreitä|Asiat, jotka ovat pehmeitä|Asiat, jotka ovat teräviä|Asiat, jotka ovat kylmiä|Asiat, jotka ovat kuumia|Asiat, jotka haisevat|Asiat, jotka pitävät ääntä|Asiat, jotka lentävät|Asiat, jotka toimivat sähköllä|Asiat, jotka ovat kalliita|Asiat, jotka menevät helposti rikki|Asiat, joita kerätään|Asiat, joita pelätään|Asiat, jotka ärsyttävät|Lasten lempipuuhat|Asiat, jotka ovat epäterveellisiä|Leikit ja pelit|Lahjaideat|Pizzan täytteet|Kotityöt|Tunteet|Luonteenpiirteet|Tekosyyt myöhästymiselle|Lemmikin nimet|Kutsumanimet|Ulkonäköä kuvaavat sanat|Liikkumista kuvaavat verbit|Sanat, joilla kuvataan makua tai hajua|Asiat, joissa on ovi tai luukku|Asiat, joissa on pyörät|Asiat, jotka sulavat|Asiat, jotka kelluvat|Asiat, jotka ovat pienempiä kuin peukalo|Asiat, jotka ovat painavia|Asiat, jotka tahraavat|Asiat, jotka kuluvat loppuun|Asiat, joita lainataan muilta|Asiat, joita ladataan|Asiat, joita unohtuu kotiin|Asiat, joita heitetään roskiin|Asiat, joita tehdään sateella|Asiat, joita tehdään ennen nukkumaanmenoa|Puhelimen sovellukset|Asiat, joista maksetaan joka kuukausi|Asiat, joita jonotetaan|Syyt jäädä kotiin|Syyt soittaa äidille|Syyt lähteä lomalle|Syyt väsymykseen|Paikat, joissa pitää olla hiljaa|Paikat, joissa odotetaan|Kehut ja kohteliaisuudet|Uudenvuodenlupaukset|Sanat riidassa|Sanat rakkauskirjeessä|Asiat, joita opitaan koulussa'
+      },
+      quirky: {
+        label: 'Oudot ja hassut', main: true,
+        plain: 'Asiat, joita ei voi ostaa|Asiat, joita on vain yksi|Asiat, joita ei kannata googlettaa|Asiat, joita ei saa sanoa ensitreffeillä|Asiat, joita ei saa sanoa työhaastattelussa|Asiat, joita ei saa sanoa hautajaisissa|Asiat, joita ei saa sanoa anopille|Asiat, joita ei kannata tehdä humalassa|Asiat, joita ei kannata tehdä alasti|Asiat, joita ei kannata nuolla|Asiat, joita ei kannata laittaa mikroon|Asiat, joita ei kannata laittaa taskuun|Asiat, joita ei kannata tilata netistä|Asiat, joita ei kannata antaa lapselle|Asiat, joita ei kannata tatuoida otsaan|Asiat, joita ei haluaisi löytää sängystä|Asiat, joita ei haluaisi löytää keitosta|Asiat, joita ei haluaisi kuulla lääkäriltä|Asiat, joita ei haluaisi kuulla lentäjältä|Asiat, joita ei haluaisi kuulla kampaajalta|Asiat, joita ei voi nähdä|Asiat, joita ei voi koskettaa|Asiat, joita ei voi lainata|Asiat, joita ei voi opettaa|Asiat, joita ei voi perua|Asiat, joita ei ollut vielä 50 vuotta sitten|Asiat, joita kukaan ei tarvitse|Asiat, joita kaikki teeskentelevät ymmärtävänsä|Asiat, joita tehdään salaa|Asiat, joita tehdään vain kerran elämässä|Asiat, joita voi heittää ikkunasta|Asiat, joita voi piilottaa hattuun|Asiat, joita voi käyttää aseena|Asiat, joita voi käyttää tyynynä|Asiat, joita voi käyttää vasarana|Asiat, joita voi syödä ilman hampaita|Asiat, joita koira ajattelee|Asiat, joita kissa vihaa|Asiat, joita mummo pitää käsilaukussaan|Asiat, joita avaruusolento ihmettelisi|Asiat, joita ottaisit autiolle saarelle|Asiat, joita ostaisit lottovoitolla|Asiat, joita veisit zombimaailmanloppuun|Asiat, joista ei kehtaa puhua|Asiat, joista voi valittaa|Asiat, joista ei saisi maksaa|Asiat, joissa on reikä|Asiat, joihin voi jäädä jumiin|Asiat, joihin voi kompastua|Asiat, joihin voi rakastua|Asiat, jotka katoavat aina|Asiat, jotka loppuvat aina kesken|Asiat, jotka ovat parempia vanhoina|Asiat, jotka ovat parempia kylminä|Asiat, jotka ovat yliarvostettuja|Asiat, jotka ovat aliarvostettuja|Asiat, jotka mahtuvat suuhun|Asiat, jotka eivät mahdu autoon|Asiat, jotka tuntuvat inhottavilta paljaan jalan alla|Asiat, jotka näyttävät hassuilta hidastettuna|Asiat, jotka saavat aikuisen itkemään|Asiat, jotka saavat heräämään yöllä|Asiat, jotka ovat laillisia mutta outoja|Asiat, jotka kuulostavat ruoalta mutta eivät ole|Huonoja lahjoja|Huonoja lemmikkejä|Huonoja nimiä lapselle|Huonoja nimiä laivalle|Huonoja nimiä ravintolalle|Huonoja paikkoja nukahtaa|Huonoja paikkoja kosia|Huonoja iskurepliikkejä|Huonoja pizzan täytteitä|Huonoja jäätelömakuja|Huonoja supervoimia|Huonoja keksintöjä|Huonoja harrastuksia|Outoja syitä soittaa hätänumeroon|Outoja syitä erota|Outoja syitä saada potkut|Outoja maailmanennätyksiä|Outoja fobioita|Outoja olympialajeja|Outoja keräilykohteita|Keksittyjä ammatteja|Keksittyjä sairauksia|Keksittyjä kirosanoja|Bändin nimiä, joita ei vielä ole|Syitä jättää juhlat kesken|Syitä lukittautua vessaan|Syitä muuttaa erakoksi|Syitä myöhästyä omista häistä|Syitä, miksi läksyt jäivät tekemättä|Syitä, miksi poliisi pysäytti|Syitä, miksi sauna on kylmä|Syitä, miksi naapuri on vihainen|Mitä löytyy sohvan välistä|Mitä kummitus tekee tylsänä päivänä|Mitä lehmä sanoisi, jos osaisi puhua|Mitä joulupukki tekee kesällä|Mitä kuiskataan kirjastossa|Mitä huudetaan, kun varvas osuu pöydänjalkaan|Mitä karhu ostaisi kaupasta|Mitä merirosvo pakkaa lomamatkalle|Mitä kirjoitettaisiin pullopostiin|Mitä robotti ei koskaan ymmärtäisi|Aarteita, joita harakka keräisi|Sääntöjä, joita kotona pitäisi olla|Lakeja, jotka pitäisi säätää|Kokouksia, joihin kukaan ei halua|Museoita, joita ei vielä ole|Emojeita, jotka puuttuvat|Saunavuoron pahimmat vieraat|Salaisen agentin peitenimiä|Noidan keiton ainekset|Lohikäärmeen harrastukset'
+      },
+      people: {
+        label: 'Julkkikset ja hahmot', main: true,
+        names: 'Näyttelijät|Laulajat|Muusikot|Yhtyeet|Urheilijat|Kirjailijat|Säveltäjät|Koomikot|Poliitikot|Hallitsijat|Kuninkaalliset|Suomalaiset laulajat|Suomalaiset näyttelijät|Suomalaiset urheilijat|Suomalaiset koomikot|Suomalaiset juontajat|Suomalaiset tubettajat|Suomalaiset poliitikot|Suomalaiset televisiokasvot|Elokuvahahmot|Sarjakuvahahmot|Taruolennot',
+        plain: 'Mallit ja missit|Suomalaiset julkkikset|Maailman julkkikset|Maailman urheilutähdet|Hollywood-tähdet|Pop- ja rocktähdet|Kuolleet julkkikset|Historian henkilöt|Televisiosarjojen hahmot|Piirroshahmot|Disney-hahmot|Satuhahmot|Kirjojen hahmot|Videopelihahmot|Supersankarit ja pahikset|Ankkalinnan ja Muumilaakson hahmot|Julkkisten etunimet|Julkkisten sukunimet'
+      },
+      kids: {
+        label: 'Lapsille',
+        names: 'Eläimet|Linnut|Kalat|Hedelmät|Vihannekset|Juomat|Makeiset|Vaatteet|Värit|Ajoneuvot|Soittimet|Ammatit|Maat|Urheilulajit|Harrastukset|Etunimet|Lastenohjelmat',
+        plain: 'Lelut|Leikit|Pelit|Ruoat|Herkut|Satuhahmot|Piirroshahmot|Supersankarit ja pahikset|Videopelihahmot|Taruolennot ja hirviöt|Lemmikin nimet|Maatilan eläimet|Meren eläimet|Pienet eläimet|Tarvikkeet koululaisen repussa|Retkieväät|Ulkoleikit ja -pelit|Huvipuiston laitteet ja herkut|Rantalaukun sisältö|Metsän kasvit|Metsän eläimet|Synttäritarjoilut ja -leikit|Mummon leipomukset ja ruoat|Asiat, jotka pyörivät|Asiat, jotka pomppivat|Asiat, jotka lentävät|Asiat, jotka ovat pehmeitä|Asiat, jotka pitävät ääntä|Asiat, jotka pelottavat|Asiat, jotka naurattavat|Asiat, joita on helppo piirtää|Asiat, joita voi rakentaa|Asiat, joita tehdään lumella|Aikuisten tylsät puuhat|Jäätelömaut|Tekemiset sadepäivänä|Tekemiset kesälomalla|Taikavoimat|Toivelahjat|Asiat, joita opitaan koulussa'
+      },
+      seasons: {
+        label: 'Juhlat ja vuodenajat',
+        names: 'Jouluruoat',
+        plain: 'Joulukuusen koristeet|Joulupöydän ruoat|Lahjat, joita toivotaan|Lahjat, joita ei toivota|Joululauluissa mainitut|Uudenvuoden perinteet|Talviulkoilun varusteet|Pääsiäisen herkut ja koristeet|Vappuherkut, -asut ja -koristeet|Ylioppilaslahjat|Juhlatarjoilut|Kevään merkit|Juhannuksen perinteet ja ruoat|Meren antimet|Kauhuhahmot|Nolot tapahtumat pikkujouluissa|Suomen symbolit ja kansallisaarteet|Linnan juhlien kutsuvieraat|Hääperinteet ja -ohjelmat|Synttäritarjoilut ja -leikit|Grillijuhlien tarjoilut|Syksyn merkit|Kesän herkut|Talvivaatteet ja -varusteet|Kesätekemiset|Talvitekemiset|Mökkitekemiset|Hiihtolomatekemiset|Juhlaruoat ja -juomat|Onnittelukortin sanat|Juhlavaatteet ja asusteet|Naamiaisasut|Juhlien ohjelmanumerot|Koristeet ja kattaukset|Vieraat sukujuhlissa|Puheenaiheet kahvipöydässä|Uudenvuodenlupaukset'
       },
       jobs: {
         label: 'Työt ja yritykset',
-        names: 'Ammatit|Yritykset|Käsityöammatit|Palveluammatit|Maatalousammatit|Sotilastehtävät|Kauppaketjut|Ravintolat|Kahvilat|Perheyritykset|Insinöörit|Muusikot|Kirjailijat|Urheilijat',
-        roots: 'Ammatit|Yritykset'
+        names: 'Ammatit|Yritykset|Suomalaiset yritykset|Kauppaketjut|Teknologiayhtiöt|Teollisuusyritykset|Käsityöammatit|Palveluammatit|Liikennealan ammatit|Maatalousammatit',
+        plain: 'Kansainväliset yritykset|Tuotemerkit|Ravintolat ja kahvilat|Terveysalan ammatit|Rakennusalan ammatit|Taidealan ammatit|Koulutusta vaativat ammatit|Vanhat ammatit|Lasten unelma-ammatit|Vaaralliset ammatit|Työvälineet|Raha- ja pankkiasiat|Hyvän työntekijän ominaisuudet|Toimistoväen lempisanat|Toimistotarvikkeet|Rakennustyömaan koneet ja materiaalit'
       },
       cars: {
         label: 'Autot ja liikenne',
-        names: 'Automerkit|Autot|Ajoneuvot|Sähköautot|Superautot|Kuorma-autot|Pakettiautot|Autotekniikka|Auton rakenne|Auton korimallit|Autourheilu|Autourheilijat|Moottoripyörät|Traktorit|Linja-autot|Lentokoneet|Laivatyypit|Moottoriradat|Liikenneturvallisuus',
-        roots: 'Autot|Automerkit|Autourheilu|Autoilu|Autotekniikka|Ajoneuvot|Moottoripyörät|Liikenne'
+        names: 'Automerkit|Ajoneuvot|Kulkuneuvot|Moottorityökoneet|Auton rakenne|Autourheilijat',
+        plain: 'Automallit|Veneet ja laivat|Lentokoneet ja lentoyhtiöt|Pyörän osat|Liikennemerkit ja liikenteen säännöt|Lentomatkustamisen sanat|Kaupungit, joihin pääsee junalla|Auton hallintalaitteet|Asiat, joita on hyvä pitää autossa|Auton huoltotarvikkeet|Eväät automatkalle|Asiat, joita ei saa viedä lentokoneeseen|Autovian syyt|Auto- ja moottoripyörämerkit|Moottoriurheilun kuljettajat ja radat|Asiat, joissa on moottori|Asiat, jotka kulkevat raiteilla tai vedessä'
       },
       geo: {
         label: 'Maantiede',
-        names: 'Kaupungit|Maat|Pääkaupungit|Suomen kaupungit|Suomen kunnat|Joet|Järvet|Saaret|Vuoret|Vesistöt|Kielet',
-        roots: 'Maantiede|Luonnonmaantiede|Vesistöt|Joet|Järvet|Saaret|Vuoret|Kaupungit|Valtiot'
+        names: 'Kaupungit|Maat|Pääkaupungit|Suomen kaupungit|Suomen kunnat|Joet|Järvet|Saaret|Kielet|Euroopan kaupungit|Aasian kaupungit|Afrikan kaupungit|Pohjois-Amerikan kaupungit|Luonnonilmiöt',
+        plain: 'Suomen paikkakunnat|Kansallisuudet|Etelä- ja Väli-Amerikan maat ja kaupungit|Euroopan kaupungit ja alueet|Aasian maat ja kaupungit|Afrikan maat ja kaupungit|Yhdysvaltojen kaupungit ja osavaltiot|Pohjoismaiden kaupungit|Välimeren saaret ja rantakohteet|Ranskan ja Espanjan kaupungit|Italian ja Kreikan kaupungit ja saaret|Saksan ja Itä-Euroopan kaupungit|Maailman nähtävyydet|Lomakohteet|Kartan merkinnät ja maastonmuodot|Vuoret ja vuoristot|Meret, lahdet ja salmet'
       },
       nature: {
         label: 'Luonto ja eläimet',
-        names: 'Eläimet|Nisäkkäät|Linnut|Kalat|Hyönteiset|Matelijat|Sammakkoeläimet|Kotieläimet|Koirarodut|Kissarodut|Petolinnut|Akvaariokalat|Kasvit|Puut|Pensaat|Kukat|Huonekasvit|Myrkylliset kasvit|Marjat',
-        roots: 'Eläimet|Nisäkkäät|Linnut|Kalat|Hyönteiset|Kasvit|Selkärankaiset'
+        names: 'Nisäkkäät|Eläimet|Linnut|Kalat|Hyönteiset|Koirarodut|Kasvit|Puut|Kukat|Luonnonilmiöt',
+        plain: 'Suomen eläimet|Suomen linnut|Suomen kasvit|Afrikan eläimet|Meren eläimet|Eläintarhan eläimet|Pienet eläimet|Vaaralliset eläimet|Puutarhakasvit|Hedelmät ja marjat|Sienet ja marjat|Eläinten osat|Eläinten äänet ja teot|Sääilmiöt|Metsän kasvit|Metsän eläimet|Vesilinnut ja vesieläimet|Huone- ja puutarhakasvit|Kalastusvälineet ja saaliskalat|Metsästäjän varusteet ja saaliit|Puut ja pensaat|Lemmikkieläimet ja rodut'
       },
       food: {
         label: 'Ruoka ja juoma',
-        names: 'Ruokalajit|Juomat|Hedelmät|Marjat|Vihannekset|Juurekset|Mausteet|Makeiset|Juustot|Leivät|Kakut|Keksit|Keitot|Kastikkeet|Jälkiruoat|Leivonnaiset|Drinkit|Pähkinät|Pikaruoka|Liharuoat|Kalaruoat|Jouluruoat|Maitotuotteet',
-        roots: 'Ruoka|Juomat|Ruokalajit|Elintarvikkeet|Leivonnaiset|Makeiset|Hedelmät|Vihannekset|Alkoholijuomat'
+        names: 'Ruokalajit|Ruoka-ainekset|Juomat|Vihannekset|Mausteet|Makeiset|Leivonnaiset|Jälkiruoat|Liharuoat|Kalaruoat|Kasvisruoat|Jouluruoat|Pikaruoka|Grilliruoka|Keittiövälineet',
+        plain: 'Hedelmät ja marjat|Suomalaiset ruoat|Italialaiset ruoat|Aasialaiset ruoat|Kouluruoat|Aamupala-asiat|Eväät|Pizzan täytteet|Jäätelömaut|Salaatin ainekset|Ruokamerkit|Ruoan valmistustavat|Asiat, jotka säilytetään kylmässä|Asiat, joita laitetaan leivän päälle|Ravintolan ruokalistan annokset|Juustot ja maitotuotteet|Kastikkeet ja levitteet|Keitot ja pataruoat|Alkoholijuomat ja drinkit|Mehut, limsat ja kuumat juomat'
       },
       sports: {
         label: 'Urheilu',
-        names: 'Urheilulajit|Urheilijat|Olympialajit|Kamppailulajit|Pallopelit|Joukkuepelit|Jääkiekkoilijat|Jalkapalloilijat|Yleisurheilijat|Hiihtäjät|Tennispelaajat|Uimarit|Urheiluvälineet|Talviurheilu|Vesiurheilu|Extremeurheilu|Urheilutermit',
-        roots: 'Urheilu|Urheilulajit|Urheilijat'
+        names: 'Urheilulajit|Urheilijat|Suomalaiset urheilijat|Olympialajit|Jääkiekkoilijat|Suomalaiset jääkiekkoilijat|Jalkapalloilijat|Yleisurheilijat|Hiihtäjät|Autourheilijat|Olympiavoittajat|Urheiluseurat|Jalkapalloseurat|Urheiluvälineet|Urheilupaikat|Urheilutapahtumat|Urheilutermit',
+        plain: 'Maailman urheilutähdet|Urheilumerkit|Jääkiekon säännöt, varusteet ja pelipaikat|Jalkapallon säännöt, varusteet ja pelipaikat|Kuntosaliliikkeet ja -laitteet|Urheiluselostajan huudahdukset|Yleisurheilun välineet ja lajit|Pallo- ja joukkuepelit|Talvilajit|Vesilajit ja -harrastukset|Kamppailu- ja extremelajit|Yksilölajien huiput'
       },
       fun: {
         label: 'Viihde ja musiikki',
-        names: 'Elokuvat|Televisiosarjat|Yhtyeet|Muusikot|Soittimet|Tanssit|Musiikkityylit|Lautapelit|Videopelit|Kauhuelokuvat|Komediaelokuvat|Toimintaelokuvat|Jouluelokuvat|Animaatioelokuvat|Lastenohjelmat|Visailuohjelmat|Tositelevisiosarjat|Poikabändit',
-        roots: 'Elokuvat lajityypeittäin|Televisio-ohjelmat|Televisiosarjat|Pelit|Lautapelit|Musiikki|Soittimet|Yhtyeet|Tanssit'
+        names: 'Elokuvat|Televisiosarjat|Suomalaiset elokuvat|Suomalaiset televisiosarjat|Yhtyeet|Suomalaiset yhtyeet|Muusikot|Laulajat|Näyttelijät|Soittimet|Tanssit|Musiikkityylit|Musiikkitermit|Lautapelit|Videopelit|Kauhuelokuvat|Komediaelokuvat|Animaatioelokuvat|Komediasarjat|Rikoselokuvat|Tieteiselokuvat|Lastenohjelmat|Animaatiosarjat|Elokuvahahmot',
+        plain: 'Televisio-ohjelmat|Laulut|Suomalaiset laulut|Englanninkieliset laulut|Pelit ja leikit|Kirjat|Televisiosarjojen hahmot|Videopelihahmot|Bändin soittimet ja laitteet|Elokuvien lajityypit ja tekijät|Toiminta- ja seikkailuelokuvat|Tosi-tv- ja viihdeohjelmat|Koko perheen elokuvat'
       },
       science: {
         label: 'Tiede ja terveys',
-        names: 'Tieteenalat|Alkuaineet|Sairaudet|Lääketiede|Anatomia|Matematiikka|Tietotekniikka|Avaruustekniikka|Tieteilijät|Tartuntataudit|Allergiat|Ihotaudit|Evoluutio|Arkkitehtuuri|Tekniikka|Biologia',
-        roots: 'Tiede|Tieteenalat|Biologia|Sairaudet|Tekniikka'
+        names: 'Alkuaineet|Tieteilijät|Keksinnöt|Sairaudet|Oireet|Lääkkeet',
+        plain: 'Ihmisen ruumiinosat|Kemian aineet ja yhdisteet|Fysiikan suureet, yksiköt ja ilmiöt|Matematiikan käsitteet|Ihmisen elimet ja kehon osat|Taivaankappaleet ja avaruuslennot|Mielentilat ja luonteenpiirteet|Tietokoneen osat ja ohjelmat|Terveysalan ammatit|Terveysvinkit|Hoitovälineet|Myrkylliset aineet|Laitteet ja koneet|Materiaalit|Laboratorion välineet ja aineet|Syyt mennä lääkäriin|Apteekin tuotteet|Tieteenalat ja oppiaineet|Teknologiat ja keksinnöt arjessa|Rakennustyypit ja rakenteet'
       },
       home: {
         label: 'Koti ja vaatteet',
-        names: 'Vaatteet|Päähineet|Huonekalut|Työkalut|Kodinkoneet|Keittiövälineet|Värit|Juomalasit|Huonekasvit',
-        roots: 'Vaatteet|Huonekalut|Työkalut|Kodinkoneet|Keittiövälineet'
+        names: 'Vaatteet|Asusteet|Vaatemerkit|Huonekalut|Työkalut|Kodinkoneet|Keittiövälineet|Värit|Puutarhatyökalut|Kosmetiikka',
+        plain: 'Kankaat ja materiaalit|Kotityöt|Siivousvälineet|Sisustustavarat|Remontin tarvikkeet|Korut ja koristeet|Säilytyspaikat kotona|Asiat, joissa on kahva|Asiat, jotka säilyvät kaapissa vuosia|Hygieniatuotteet ja meikit|Asiat, joita tarvitaan nukkumiseen|Ulkovaatteet ja kengät|Juhlavaatteet ja asusteet|Asiat, joita käytetään kerran vuodessa|Pihan kalusteet ja koneet|Huone- ja puutarhakasvit'
       },
-      mixed: { label: 'Sekalaiset', big: /^[A-ZÅÄÖ][a-zåäö-]+t$/ },  // one-word plurals
-      all: { label: 'Koko Wikipedia (vaikea)', big: /./ }
+      all: { label: 'Kaikki aiheet', mix: ['finland', 'finnish', 'general', 'history', 'everyday', 'people', 'kids', 'seasons', 'jobs', 'cars', 'geo', 'nature', 'food', 'sports', 'fun', 'science', 'home'] }
     };
     const PAGE = { Maat: 'Valtiot' };  // shown name -> Wikipedia category, where they differ
 
@@ -213,18 +276,39 @@
     let lists = load(LISTS_KEY, []);  // [{ id, name, items: [] }]
     const ownList = () => lists.find(l => 'own:' + l.id === $('group').value);
 
+    let showAll = false;
     function showGroups(selected) {
-      const options = (label, entries) => {
-        const el = document.createElement('optgroup');
-        el.label = label;
-        el.append(...entries.map(([value, text]) => new Option(text, value)));
+      const own = lists.map(l => ['own:' + l.id, l.name]);
+      const entries = Object.entries(GROUPS);
+      if (![...own.map(([k]) => k), ...Object.keys(GROUPS)].includes(selected)) selected = 'mixed';
+      $('group').value = selected;
+
+      const button = (text, click, cls = '') => {
+        const el = document.createElement('button');
+        el.textContent = text;
+        el.className = cls;
+        el.addEventListener('click', click);
         return el;
       };
-      $('group').replaceChildren(options('Valmiit', Object.entries(GROUPS).map(([k, g]) => [k, g.label])));
-      if (lists.length) $('group').prepend(options('Omat', lists.map(l => ['own:' + l.id, l.name])));
-      $('group').value = selected;
-      if (!$('group').value) $('group').value = 'easy';
-      $('edit').hidden = !ownList();
+      const choice = ([key, text]) => {
+        const el = button(text, () => {
+          showGroups(key);
+          $('group').dispatchEvent(new Event('change'));
+        });
+        el.setAttribute('aria-pressed', key === selected);
+        return el;
+      };
+      const more = button(showAll ? 'Vähemmän' : 'Lisää…', () => { showAll = !showAll; showGroups($('group').value); }, 'tool');
+      more.setAttribute('aria-expanded', showAll);
+      const edit = button('✎ Muokkaa listaa', () => openEditor(ownList()), 'tool');
+      edit.hidden = !ownList();
+      $('groups').replaceChildren(
+        ...own.map(choice),
+        // The chosen one stays visible when the others are hidden.
+        ...entries.filter(([k, g]) => g.main || (!showAll && k === selected)).map(([k, g]) => choice([k, g.label])),
+        ...(showAll ? entries.filter(([, g]) => !g.main).map(([k, g]) => choice([k, g.label])) : []),
+        more, edit, button('+ Oma lista', () => openEditor(null), 'tool')
+      );
     }
     const saveSettings = () => store(KEY, Object.fromEntries(FIELDS.map(f => [f, $(f).value])));
 
@@ -238,12 +322,11 @@
 
     const saved = load(KEY, {});
     FIELDS.forEach(f => { if (f !== 'group' && saved[f] !== undefined) $(f).value = saved[f]; });
-    showGroups(saved.group ?? 'easy');
+    showGroups(saved.group);
     FIELDS.forEach(f => $(f).addEventListener('change', () => {
       $('seconds').value = seconds();
       $('lead').value = lead();
       $('count').value = count();
-      $('edit').hidden = !ownList();
       saveSettings();
     }));
 
@@ -264,11 +347,9 @@
       saveSettings();
       $('editor').close();
     }
-    $('add').addEventListener('click', () => openEditor(null));
-    $('edit').addEventListener('click', () => openEditor(ownList()));
     $('cancel').addEventListener('click', () => $('editor').close());
     $('remove').addEventListener('click', () => {
-      if (confirm(`Poistetaanko lista "${editing.name}"?`)) saveLists(lists.filter(l => l !== editing), 'easy');
+      if (confirm(`Poistetaanko lista "${editing.name}"?`)) saveLists(lists.filter(l => l !== editing), 'mixed');
     });
     $('listForm').addEventListener('submit', e => {
       e.preventDefault();
@@ -280,67 +361,18 @@
       saveLists(editing ? lists.map(l => l === editing ? list : l) : [...lists, list], 'own:' + list.id);
     });
 
-    /* ---------- Categories from Finnish Wikipedia ---------- */
-    const MAINTENANCE = /mallin|tyng|tynkä|käyttäj|artikkel|sivu|laatik|luok|luettelo|wiki|ohjauks|lähtee|lähdemerk|poistoäänest|public domain|pyynnöt|ttain|ttäin|mukaan|porno|eroot|pedofil|\d/i;
-    const DULL = /histori|järjestö|palkin|henkilöt|tulevat|kuvitteelli|toteutumat|suomessa/i;
-    // Extra start points for letters with more than 500 categories.
-    const STARTS = [...'AEHIJKLMNOPRSTUV', 'Ko', 'Pi', 'Suu', 'Sy'];
-    const cache = {};  // what was fetched, for this visit
-
-    async function wikipedia(key, params) {
-      if (cache[key]) return cache[key];
-      const url = 'https://fi.wikipedia.org/w/api.php?' + new URLSearchParams({
-        action: 'query', format: 'json', formatversion: 2, origin: '*', ...params
-      });
-      const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const data = await res.json();
-      if (!data.query) throw new Error(data.error?.code ?? 'Virheellinen vastaus');
-      return cache[key] = data.query;
-    }
-
-    // All categories with at least 60 members; 500 per request, so start from a random letter.
-    async function bigCategories(start) {
-      const q = await wikipedia('big:' + start, {
-        list: 'allcategories', acprop: 'hidden', acmin: 60, aclimit: 500, acfrom: start
-      });
-      return q.allcategories.filter(c => !c.hidden && !MAINTENANCE.test(c.category)).map(c => c.category);
-    }
-
-    // Subcategories of several categories in one request.
-    async function subcategories(roots) {
-      const q = await wikipedia('sub:' + roots, {
-        generator: 'search', gsrsearch: `incategory:"${roots}"`, gsrnamespace: 14, gsrlimit: 500,
-        gsrinfo: '', gsrprop: '', prop: 'categoryinfo'
-      });
-      return q.pages
-        .filter(p => p.categoryinfo?.size >= 15 && !p.categoryinfo.hidden)
-        .map(p => p.title.replace(/^[^:]+:/, ''))
-        .filter(n => !MAINTENANCE.test(n) && !DULL.test(n));
-    }
-
-    async function groupNames(group) {
-      const names = group.names?.split('|') ?? [];
-      try {
-        if (group.roots) names.push(...await subcategories(group.roots));
-        if (group.big) names.push(...(await bigCategories(pick(STARTS))).filter(n => group.big.test(n)));
-      } catch (err) {
-        // Offline or rate limited: use the built-in names or what was fetched earlier.
-        console.warn(err);
-        if (group.big) for (const start of STARTS) {
-          if (cache['big:' + start]) names.push(...(await bigCategories(start)).filter(n => group.big.test(n)));
-        }
-        if (!names.length) throw err;
-        $('note').textContent = 'Wikipedia ei vastannut, käytössä suppeampi valikoima.';
-        $('note').hidden = false;
-      }
-      return names;
-    }
+    /* ---------- Drawing ---------- */
+    const split = text => text?.split('|') ?? [];
+    const plainNames = ({ plain, mix = [] }) => [...split(plain), ...mix.flatMap(key => plainNames(GROUPS[key]))];
+    const groupNames = ({ names, plain, mix = [] }) =>
+      [...split(names), ...split(plain), ...mix.flatMap(key => groupNames(GROUPS[key]))];
 
     let last = [];
-    async function drawCategories() {
+    function drawCategories() {
       const own = ownList();
-      const names = [...new Set(own ? own.items : await groupNames(GROUPS[$('group').value]))];
+      const key = $('group').value;
+      const names = [...new Set(own ? own.items : groupNames(GROUPS[key]))];
+      const unlinked = own ? own.items : plainNames(GROUPS[key]);
       const n = count();
       // Skip the previous round's categories when there are enough others.
       const fresh = names.filter(x => !last.includes(x));
@@ -350,9 +382,10 @@
         last.push(...pool.splice(Math.floor(Math.random() * pool.length), 1));
       }
       return last.map(name => {
-        const el = document.createElement(own ? 'span' : 'a');
+        const linked = !unlinked.includes(name);
+        const el = document.createElement(linked ? 'a' : 'span');
         el.textContent = name;
-        if (!own) {
+        if (linked) {
           el.href = 'https://fi.wikipedia.org/wiki/' + encodeURIComponent('Luokka:' + (PAGE[name] ?? name).replaceAll(' ', '_'));
           el.target = '_blank';
           el.rel = 'noopener noreferrer';
@@ -447,23 +480,14 @@
         return run();
       }
       stop();
-      $('next').disabled = $('pause').disabled = true;
-      $('note').hidden = true;
-      $('categories').textContent = 'Arvotaan…';
-      $('categories').classList.remove('many');
+      $('pause').disabled = true;
       $('letter').textContent = '?';
       $('time').textContent = '–';
       $('time').classList.remove('low');
-      try {
-        const rows = await drawCategories();
-        $('categories').replaceChildren(...rows);
-        $('categories').classList.toggle('many', rows.length > 3);
-        setStep(true);
-      } catch {
-        $('categories').textContent = 'Wikipediaan ei saatu yhteyttä. Yritä uudelleen.';
-      } finally {
-        $('next').disabled = false;
-      }
+      const rows = drawCategories();
+      $('categories').replaceChildren(...rows);
+      $('categories').classList.toggle('many', rows.length > 3);
+      setStep(true);
     });
 
     /* ---------- Full screen ---------- */
