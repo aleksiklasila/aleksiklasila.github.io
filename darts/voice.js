@@ -536,14 +536,16 @@ const Voice = (() => {
         // Three darts that were said one by one stay darts, so that one of them can still be put right.
         found = all.filter(f => !isCommand(f)).slice(0, 4).map(f => ctx.fix && f.action.do === 'total' && f.parts && f.parts.length === 3 ? { ...f, action: { do: 'darts', darts: f.parts } } : f);
         status = '';
+        // What was put in by hand is not changed by the open microphone.
+        if(auto && overHand(found[0].action, back ? back.darts : dartState)) { render(); return; }
         if(back) { if(sure) again(found[0].action); else render(); return sure; } // that round is not on the screen any more
         // The best guess goes in, and what else it could be is in the corner of the dart (offerInstead).
         // What the open microphone only half heard, or what the camera does not agree with, stays in the corner.
         const old = dartState, states = found.map(f => result(f.action, old));
-        if(auto && (!sure || contradicts(best, ctx) || doubted(best.action, texts, ctx) || tooEarly(best.action))) {
+        if(auto && (!sure || contradicts(best, ctx) || doubted(best, texts, ctx) || tooEarly(best.action))) {
             fade(offerInstead([old, ...states]));
         } else {
-            enter(found[0], sure);
+            enter(found[0], sure, auto);
             if(!sure) offerInstead([...states, old]);
             else if(best.p < 0.75) offerInstead(states);
         }
@@ -566,6 +568,7 @@ const Voice = (() => {
 
     function putRight(was, auto) {
         if(!was.sure) { if(auto) render(); else setStatus(say('none')); return; }
+        if(auto && overHand(was.action, was.entry.darts)) { render(); return; }
         before = subject(was.entry);
         if(isSame(was.action)) { close(); return; }
         back = was.entry;
@@ -605,17 +608,19 @@ const Voice = (() => {
     // What the camera has seen well is not wiped away by a mere "ohi", which noise is often heard as,
     // nor by several darts that are nothing like it while the round is still going on.
     const MEANT = / (oli|olikin|on|meni|eiku|eikun|vaan|väärin|korjaa|was|is) /; // "ei ohi" alone is talk
-    function doubted(a, texts, ctx) {
+    function doubted({ action: a, parts: three }, texts, ctx) {
         const text = ` ${texts[0].text.toLowerCase().replace(/[.,!?]/g, ' ')} `;
         // "Eikö tripla seiska?" before anything has landed is about the round before.
         if(Stand.state.on && !dartState.some(isThrown) && / eikö /.test(text)) return true;
         if(!ctx.fix || !ctx.parts) return false;
         const seen = ctx.parts.filter(d => d.near && d.val), worth = (d) => d.val * d.mult;
         if(a.do === 'set') return !MEANT.test(text) && !NAMED.test(text) && Object.entries(a.darts).some(([n, d]) => { const p = ctx.parts[n - 1]; return !d.val && p && p.near && p.val; });
-        // "Seitsemän, yheksäntoista" of a round 7, 19, T7: two that are in, not a sum of 26.
+        // A bare number does not take the place of darts that have been seen: "seitsemän, viisi" while they land is no 75,
+        // and "kaksikymmentä, viisi" of three that are in no 25. A sum that is called one, or that is too much for one dart or two of these, is.
         if(a.do === 'total') {
+            if(!seen.length || (three && three.length === 3) || / (yhteensä|summa|total) /.test(text)) return false;
             const all = seen.reduce((n, d) => n + worth(d), 0);
-            return seen.length === 3 && !/ (yhteensä|summa|total) /.test(text) && !MEANT.test(text) && seen.some(d => all - worth(d) === a.total);
+            return ctx.parts.length < 3 || a.total <= 60 || (!MEANT.test(text) && seen.some(d => all - worth(d) === a.total));
         }
         return a.do === 'darts' && ctx.parts.length < 3 && a.darts.length > 1 && seen.some(p => !a.darts.some(d => p.near[`${d.val}x${d.mult}`] <= 8));
     }
@@ -658,12 +663,12 @@ const Voice = (() => {
 
     // The round after an action, starting from the darts that were in.
     function result(a, old) {
-        const dart = (d, was) => was && was.x !== undefined && was.val === d.val && was.mult === d.mult ? was : { val: d.val, mult: d.mult, missed: d.val === 0 }; // the camera knows where it is
+        const dart = (d, was) => was && (was.x !== undefined || was.hand) && was.val === d.val && was.mult === d.mult ? was : { val: d.val, mult: d.mult, missed: d.val === 0 }; // the camera knows where it is
         const out = emptyDarts();
         if(a.do === 'total') { Object.assign(out[0], { total: a.total, n: 3 }); return out; }
         if(a.do === 'darts') { (merged(a.darts, old) || a.darts.slice(0, 3)).forEach((d, i) => { out[i] = dart(d, old[i]); }); return out; }
         if(old[0].total === undefined) old.forEach((d, i) => { out[i] = d; });
-        if(a.do === 'set') Object.entries(a.darts).forEach(([n, d]) => { out[n - 1] = dart(d); });
+        if(a.do === 'set') Object.entries(a.darts).forEach(([n, d]) => { out[n - 1] = dart(d, out[n - 1]); });
         else a.darts.forEach(d => { const k = out.findIndex(o => !isThrown(o)); if(k >= 0) out[k] = dart(d); });
         return out;
     }
@@ -684,7 +689,7 @@ const Voice = (() => {
     }
 
     // Puts a reading into the game. next: whether it may also end the turn, if that was said.
-    function enter(f, next) {
+    function enter(f, next, auto = false) {
         const old = dartState, a = f.action;
         dartState = result(a, old);
         parts = a.do === 'total' && f.parts ? { darts: f.parts, total: a.total, step: now() } : null;
@@ -692,7 +697,7 @@ const Voice = (() => {
         hideHint();
         afterDartsChanged();
         if(a.do === 'total') { if(!inScoreView() && !cameraShown() && !Stand.state.on) switchMainView(2); }
-        else Stand.said([0, 1, 2].filter(k => isThrown(dartState[k]) && dartState[k] !== old[k]));
+        else Stand.said([0, 1, 2].filter(k => isThrown(dartState[k]) && dartState[k] !== old[k]), auto);
         if(a.next && next) { toast(label(a)); close(); manualNext(); }
     }
 
@@ -739,6 +744,9 @@ const Voice = (() => {
         } finally { busyBack = false; }
         close();
     }
+
+    const overHand = (a, old) => { const now = result(a, old); return old.some((d, i) => d.hand && !sameDart(d, now[i])); };
+    const whileFixing = (go) => { busyBack = true; try { go(); } finally { busyBack = false; } close(); };
 
     const wasIn = (a, e) => (a.do === 'darts' || a.do === 'set') && e.darts[0].total === undefined && Object.values(a.darts).every(d => e.darts.some(o => o.val === d.val && o.mult === d.mult));
 
@@ -858,5 +866,5 @@ const Voice = (() => {
     if(!canRun && !Recognition) window.addEventListener('load', () => { byId('btn-mic').style.display = 'none'; }); // no way to listen here
     if(canRun && Net.state === 'saved') window.addEventListener('load', () => setTimeout(Net.start, 1500));
 
-    return { keepPicked, toggle, close, turnChanged, download, keep, get on() { return isOn(); }, handsOff, canHear, prepare, giveWay, get soon() { return performance.now() - soon < 300; }, get listening() { return !session ? '' : session.auto ? 'open' : 'asked'; } };
+    return { keepPicked, whileFixing, toggle, close, turnChanged, download, keep, get on() { return isOn(); }, handsOff, canHear, prepare, giveWay, get soon() { return performance.now() - soon < 300; }, get listening() { return !session ? '' : session.auto ? 'open' : 'asked'; } };
 })();

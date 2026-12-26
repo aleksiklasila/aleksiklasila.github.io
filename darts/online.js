@@ -87,12 +87,13 @@ const Online = (() => {
             const d = (Array.isArray(list) && list[i]) || {};
             // A round typed as one number (-1: bust).
             if(i === 0 && Number.isInteger(d.total) && d.total >= -1 && d.total <= 180) {
-                return { val: 0, mult: 1, missed: false, total: d.total, n: [1, 2, 3].includes(d.n) ? d.n : 3 };
+                return { val: 0, mult: 1, missed: false, total: d.total, n: [1, 2, 3].includes(d.n) ? d.n : 3, ...(d.hand === true && { hand: true }) };
             }
             const val = Number(d.val), ok = (Number.isInteger(val) && val >= 1 && val <= 20) || val === 25 || val === 50;
-            if(!ok) return { val: 0, mult: 1, missed: d.missed === true };
+            if(!ok) return { val: 0, mult: 1, missed: d.missed === true, ...(d.missed === true && d.hand === true && { hand: true }) };
             const out = { val, mult: val <= 20 && [2, 3].includes(Number(d.mult)) ? Number(d.mult) : 1, missed: false };
             if(Number.isFinite(d.x) && Number.isFinite(d.y) && Math.hypot(d.x, d.y) < 180) { out.x = d.x; out.y = d.y; }
+            if(d.hand === true) out.hand = true;
             return out;
         });
     }
@@ -477,6 +478,9 @@ const Online = (() => {
         } else if(m.k === 'edit' && gameActive) {
             const i = players.findIndex(p => p.name === m.name);
             if(i !== -1 && (coop || ownerOf(i) === d.id) && Number.isFinite(m.score)) setPlayerScore(i, Math.round(m.score));
+        } else if(m.k === 'fix') {
+            const i = players.findIndex(p => p.name === m.name);
+            if(i !== -1 && (coop || ownerOf(i) === d.id) && (players[i].turnLogs || []).length === m.turns) Round.fix(i, cleanDarts(m.darts));
         } else if(m.k === 'end') endGameNow();
         else if(m.k === 'rematch' && !gameActive && players.length) rematchCurrent();
     }
@@ -1109,7 +1113,7 @@ const Online = (() => {
         boot, host: () => host(), join, askClose, copyLink, share, toggleRoom, takeOver, takeOverRoom, drop, setupExtra, renderSetup: renderRoomParts,
         setCoop, justCame, eyeChanged, talking, readings: () => coop && isGuest() ? reads : Stand.readings(), eyeOnly: () => coop && isGuest(), get coop() { return coop && !!role; },
         isGuest, isConnected, isPending, controls, playerPlace, lobbyPlace, updateTitle,
-        act, dartsChanged, sync, lobbyChanged: sync, mergeLobby, removeRemoteName, assignOwners,
+        act, cleanDarts, dartsChanged, sync, lobbyChanged: sync, mergeLobby, removeRemoteName, assignOwners,
         myNames: wantedNames, setMyNames, stillHere, undoIndex: () => (snap && Number.isInteger(snap.undo) ? snap.undo : -1),
         inRoom: () => !!role, ownsPlayer: owns
     };

@@ -24,7 +24,7 @@ const DartVision = (() => {
 
     function ask(msg, transfer = []) {
         if(!worker) {
-            worker = new Worker('vision-worker.js?v=12');
+            worker = new Worker('vision-worker.js?v=14');
             worker.onmessage = ({ data }) => {
                 const c = calls.get(data.id);
                 calls.delete(data.id);
