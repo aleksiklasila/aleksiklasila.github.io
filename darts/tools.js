@@ -1,4 +1,4 @@
-// The tile beside Undo: the microphone, the camera with its picture and the caller in one. A tap opens their buttons
+// The tile beside Undo: the microphone and the camera with its picture. A tap opens their buttons, the caller's
 // and a large picture over the board, another tap closes them. The app filling the screen is here as well.
 const Tools = (() => {
     const FULL = 'darts_pro_fullscreen';

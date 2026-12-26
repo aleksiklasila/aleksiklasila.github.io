@@ -641,15 +641,16 @@
 
         #stand-text { flex: 1 1 90px; min-width: 0; color: #ddd; }
         /* The microphone, the camera and the caller in one tile (tools.js), and what opens from it over the board. */
-        #tools { position: relative; flex: 0 0 104px; height: 76px; margin: 0; padding: 0; border-radius: 10px; border: 2px solid var(--border-color); overflow: hidden; background: #0a0a0c; }
-        #tools.cam { border-color: #ffb300; }
+        #tools { position: relative; flex: 0 0 104px; height: 76px; margin: 0; padding: 0; border-radius: 10px; border: 1px solid var(--border-color); overflow: hidden; background: var(--surface-2); }
+        #tools.cam { border: 2px solid #ffb300; background: #0a0a0c; }
         #tools.cam.found { border-color: var(--accent); }
         #tools canvas { display: none; position: absolute; inset: 0; width: 100%; height: 100%; }
         #tools.cam canvas { display: block; }
-        #tools > span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 9px; }
+        #tools > span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 14px; }
         #tools.cam > span { inset: auto 0 0 0; padding: 3px 0; background: rgba(0, 0, 0, 0.55); }
-        #tools svg { width: 21px; height: 21px; fill: #77777f; border-radius: 50%; }
-        #tools.cam svg { width: 15px; height: 15px; }
+        #tools svg { width: 27px; height: 27px; fill: #ccc; border-radius: 50%; }
+        #tools svg:last-child { display: none; } /* the caller is only in the panel */
+        #tools.cam svg { width: 16px; height: 16px; }
         #tools svg.on { fill: var(--accent); }
         #tools svg.on:first-child { box-shadow: 0 0 0 calc(var(--level, 0) * 7px) rgba(0, 230, 118, 0.4); }
         /* The name of who is next goes to a second line where there is no room for it. */
@@ -858,8 +859,8 @@
             #footer-fixed .btn-prev { flex: 0 0 58px; min-width: 0; padding: 4px 2px; font-size: 0.8rem; }
             #footer-fixed .btn-next { padding: 4px 2px; font-size: 0.8rem; }
             #tools { flex-basis: 64px; height: 50px; }
-            #tools > span { gap: 3px; }
-            #tools svg { width: 16px; height: 16px; }
+            #tools > span { gap: 7px; }
+            #tools svg { width: 20px; height: 20px; }
             #tools.cam svg { width: 13px; height: 13px; }
             #tool-row button { flex-direction: row; justify-content: center; }
             #tool-row svg { width: 18px; height: 18px; flex: 0 0 auto; }
