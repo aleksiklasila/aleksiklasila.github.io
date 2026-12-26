@@ -145,11 +145,40 @@
     ALL.forEach(l => $('letterMode').add(new Option(l, l)));
 
     /* ---------- Category groups ---------- */
-    // names: always available. roots: Wikipedia categories whose subcategories are added to them.
+    // names: always available. plain: the same, but with no Wikipedia category to link to. roots: Wikipedia categories whose subcategories are added to them.
     const GROUPS = {
       easy: {
         label: 'Helpot',
         names: 'Ammatit|Kaupungit|Maat|Eläimet|Linnut|Kalat|Hyönteiset|Kasvit|Puut|Kukat|Hedelmät|Marjat|Vihannekset|Ruokalajit|Juomat|Makeiset|Mausteet|Urheilulajit|Soittimet|Vaatteet|Kielet|Joet|Järvet|Saaret|Värit|Työkalut|Huonekalut|Lautapelit|Videopelit|Elokuvat|Televisiosarjat|Yhtyeet|Sairaudet|Automerkit|Koirarodut|Aseet|Kodinkoneet|Keittiövälineet|Ajoneuvot|Urheilijat|Etunimet|Sukunimet'
+      },
+      finland: {
+        label: 'Suomi',
+        names: 'Suomen kaupungit|Suomen kunnat|Suomen entiset kunnat|Suomen järvet|Suomen joet|Suomen saaret|Suomen museot|Suomen kirkot|Suomen linnat|Suomalaiset yritykset|Suomalaiset kauppaketjut|Suomalaiset lehdet|Suomalaiset poliitikot|Suomen ministerit|Suomalaiset keksijät|Suomalaiset kenraalit|Helsingin kaupunginosat|Tampereen kaupunginosat|Turun kaupunginosat|Helsingin kadut',
+        plain: 'Suomalaiset sukunimet|Suomalaiset etunimet|Suomalaiset ruoat|Suomalaiset makeiset|Suomalaiset tuotemerkit|Suomalaiset perinneruoat|Suomen eläimet|Suomen linnut|Suomen kalat|Suomen kasvit|Suomen marjat ja sienet|Suomen nähtävyydet|Suomalaiset tapahtumat ja festivaalit|Suomalaiset sananlaskut|Suomen murresanat|Slangisanat|Asiat, joista Suomi tunnetaan|Asiat mökillä|Asiat saunassa|Asiat juhannuksena|Asiat vappuna|Asiat suomalaisessa joulussa|Asiat Lapissa|Asiat armeijassa|Asiat suomalaisessa metsässä|Asiat torilla|Asiat ruotsinlaivalla|Asiat huoltoasemalla|Kouluruoat|Paikat Lapissa|Paikat Helsingissä|Paikat Pohjanmaalla|Paikat Savossa|Paikat Karjalassa'
+      },
+      finnish: {
+        label: 'Suomalaiset ja kulttuuri',
+        names: 'Suomalaiset laulajat|Suomalaiset muusikot|Suomalaiset yhtyeet|Suomalaiset rockyhtyeet|Suomalaiset metalliyhtyeet|Suomalaiset iskelmälaulajat|Suomalaiset säveltäjät|Suomalaiset näyttelijät|Suomalaiset koomikot|Suomalaiset juontajat|Suomalaiset toimittajat|Suomalaiset tubettajat|Suomalaiset mallit|Suomalaiset kirjailijat|Suomalaiset runoilijat|Suomalaiset taidemaalarit|Suomalaiset elokuvaohjaajat|Suomalaiset elokuvat|Suomalaiset televisiosarjat|Suomalaiset televisio-ohjelmat|Suomalaiset sarjakuvat|Suomalaiset urheilijat|Suomalaiset jääkiekkoilijat|Suomalaiset jalkapalloilijat|Suomalaiset yleisurheilijat|Suomalaiset mäkihyppääjät|Suomalaiset ralliautoilijat|Suomalaiset olympiavoittajat|Suomalaiset jääkiekkoseurat|Suomalaiset jalkapalloseurat|Suomalainen mytologia|Kalevala',
+        plain: 'Suomalaiset julkkikset|Suomenkieliset laulut|Suomalaiset iskelmät|Suomalaiset räppärit|Suomalaiset hiihtäjät|Suomalaiset kirjat|Suomalaiset lastenohjelmat|Suomalaiset lastenlaulut|Joululaulut|Karaokelaulut|Sanat Maamme-laulussa|Sanat suomalaisissa iskelmissä|Tunnetut suomalaiset, etunimi|Tunnetut suomalaiset, sukunimi'
+      },
+      general: {
+        label: 'Yleistieto',
+        names: 'Maat|Pääkaupungit|Kaupungit|Kielet|Joet|Saaret|Vuoret|Alkuaineet|Tieteenalat|Eläimet|Linnut|Kasvit|Ammatit|Sairaudet|Soittimet|Urheilulajit|Kirjailijat|Säveltäjät|Taidemaalarit|Näyttelijät|Laulajat|Keksijät|Filosofit|Jumalat|Presidentit|Kuninkaat|Tutkimusmatkailijat|Oopperat|Musikaalit|Romaanit|Sarjakuvat|Sarjakuvahahmot|Keksinnöt',
+        plain: 'Euroopan kaupungit|Euroopan maat ja alueet|Yhdysvaltojen paikat|Aasian paikat|Afrikan paikat|Etelä-Amerikan paikat|Maailman nähtävyydet|Lomakohteet|Kansallisuudet|Maailman ruoat|Ihmisen ruumiinosat|Kemian sanat|Fysiikan sanat|Matematiikan sanat|Avaruuden sanat|Tietokonesanat|Taloussanat|Oikeussanat|Sivistyssanat|Merenkulun sanat|Musiikkisanat|Kuuluisat rakennukset|Kansainväliset yritykset|Lyhenteet|Laulujen nimet|Kirjojen nimet|Maailman urheilutähdet'
+      },
+      history: {
+        label: 'Historia ja yhteiskunta',
+        names: 'Jumalat|Filosofit|Kuninkaat|Keisarit|Presidentit|Pääministerit|Tutkimusmatkailijat|Keksijät|Keksinnöt|Suomen historia|Suomen ministerit|Suomalaiset kenraalit|Suomalaiset poliitikot|Suomen entiset kunnat',
+        plain: 'Historian henkilöt|Historian tapahtumat|Historialliset ammatit|Antiikin Rooma ja Kreikka|Keskiajan sanat|Viikinkiajan sanat|Muinaisen Egyptin sanat|Raamatun henkilöt|Raamatun sanat|Kuninkaalliset|Sotasanat|Toisen maailmansodan sanat|Suomen sotien sanat|Kylmän sodan sanat|Uskontoihin liittyvät sanat|Politiikan sanat|Vaalisanat|Rikokset ja rikolliset|Maailman johtajat|Vanhat esineet|1980-luvun ilmiöt|1990-luvun ilmiöt|2000-luvun ilmiöt'
+      },
+      everyday: {
+        label: 'Arki ja asiat',
+        plain: 'Asiat jääkaapissa|Asiat keittiössä|Asiat kylpyhuoneessa|Asiat makuuhuoneessa|Asiat autotallissa|Asiat käsilaukussa|Asiat koulussa|Asiat toimistossa|Asiat ruokakaupassa|Asiat rautakaupassa|Asiat rannalla|Asiat puutarhassa|Asiat maatilalla|Asiat sairaalassa|Asiat lentokentällä|Asiat matkalaukussa|Asiat kirpputorilla|Asiat hotellissa|Asiat ravintolassa|Asiat kuntosalilla|Asiat häissä|Asiat syntymäpäivillä|Asiat lastenhuoneessa|Asiat meressä|Asiat taivaalla|Asiat, jotka ovat punaisia|Asiat, jotka ovat vihreitä|Asiat, jotka ovat valkoisia|Asiat, jotka ovat pyöreitä|Asiat, jotka ovat pehmeitä|Asiat, jotka ovat teräviä|Asiat, jotka ovat kylmiä|Asiat, jotka ovat kuumia|Asiat, jotka haisevat|Asiat, jotka pitävät ääntä|Asiat, jotka lentävät|Asiat, jotka toimivat sähköllä|Asiat, jotka ovat kalliita|Asiat, jotka menevät helposti rikki|Asiat, joita kerätään|Asiat, joita pelätään|Asiat, jotka ärsyttävät|Asiat, joista lapset pitävät|Asiat, jotka ovat epäterveellisiä|Harrastukset|Leikit ja pelit|Lelut|Lahjaideat|Pizzan täytteet|Kotityöt|Tunteet|Luonteenpiirteet|Tekosyyt myöhästymiselle|Lemmikin nimet|Kutsumanimet|Adjektiivit|Verbit|Yhdyssanat'
+      },
+      people: {
+        label: 'Julkkikset ja hahmot',
+        names: 'Näyttelijät|Laulajat|Muusikot|Yhtyeet|Urheilijat|Kirjailijat|Säveltäjät|Sarjakuvahahmot|Presidentit|Suomalaiset laulajat|Suomalaiset näyttelijät|Suomalaiset urheilijat|Suomalaiset koomikot|Suomalaiset juontajat|Suomalaiset tubettajat|Suomalaiset poliitikot',
+        plain: 'Suomalaiset julkkikset|Maailman julkkikset|Hollywood-tähdet|Pop- ja rocktähdet|Kuolleet julkkikset|Kuninkaalliset|Disney-hahmot|Satuhahmot|Piirroshahmot|Elokuvahahmot|Televisiosarjojen hahmot|Videopelihahmot|Supersankarit ja pahikset|Taruolennot|Ankkalinnan ja Muumilaakson hahmot|Julkkisten etunimet'
       },
       jobs: {
         label: 'Työt ja yritykset',
@@ -320,7 +349,7 @@
     }
 
     async function groupNames(group) {
-      const names = group.names?.split('|') ?? [];
+      const names = [group.names, group.plain].flatMap(s => s?.split('|') ?? []);
       try {
         if (group.roots) names.push(...await subcategories(group.roots));
         if (group.big) names.push(...(await bigCategories(pick(STARTS))).filter(n => group.big.test(n)));
@@ -340,7 +369,9 @@
     let last = [];
     async function drawCategories() {
       const own = ownList();
-      const names = [...new Set(own ? own.items : await groupNames(GROUPS[$('group').value]))];
+      const group = GROUPS[$('group').value];
+      const names = [...new Set(own ? own.items : await groupNames(group))];
+      const unlinked = own ? own.items : group.plain?.split('|') ?? [];
       const n = count();
       // Skip the previous round's categories when there are enough others.
       const fresh = names.filter(x => !last.includes(x));
@@ -350,9 +381,10 @@
         last.push(...pool.splice(Math.floor(Math.random() * pool.length), 1));
       }
       return last.map(name => {
-        const el = document.createElement(own ? 'span' : 'a');
+        const linked = !unlinked.includes(name);
+        const el = document.createElement(linked ? 'a' : 'span');
         el.textContent = name;
-        if (!own) {
+        if (linked) {
           el.href = 'https://fi.wikipedia.org/wiki/' + encodeURIComponent('Luokka:' + (PAGE[name] ?? name).replaceAll(' ', '_'));
           el.target = '_blank';
           el.rel = 'noopener noreferrer';
