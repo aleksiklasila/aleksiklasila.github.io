@@ -647,10 +647,9 @@
         #tools canvas { display: none; position: absolute; inset: 0; width: 100%; height: 100%; }
         #tools.cam canvas { display: block; }
         #tools > span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 14px; }
-        #tools.cam > span { inset: auto 0 0 0; padding: 3px 0; background: rgba(0, 0, 0, 0.55); }
+        #tools.cam > span { display: none; } /* only the picture */
         #tools svg { width: 27px; height: 27px; fill: #ccc; border-radius: 50%; }
         #tools svg:last-child { display: none; } /* the caller is only in the panel */
-        #tools.cam svg { width: 16px; height: 16px; }
         #tools svg.on { fill: var(--accent); }
         #tools svg.on:first-child { box-shadow: 0 0 0 calc(var(--level, 0) * 7px) rgba(0, 230, 118, 0.4); }
         /* The name of who is next goes to a second line where there is no room for it. */
@@ -861,7 +860,6 @@
             #tools { flex-basis: 64px; height: 50px; }
             #tools > span { gap: 7px; }
             #tools svg { width: 20px; height: 20px; }
-            #tools.cam svg { width: 13px; height: 13px; }
             #tool-row button { flex-direction: row; justify-content: center; }
             #tool-row svg { width: 18px; height: 18px; flex: 0 0 auto; }
             #view-slider { grid-column: 2; grid-row: 2 / 5; min-height: 0; }
