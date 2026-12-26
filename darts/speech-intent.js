@@ -232,6 +232,7 @@ const SpeechIntent = (() => {
         // "yks ohi ja kaks kakskyt"
         [/^(.+) ja (?:kaks|kaksi|2) (kakskyt|kaksikymmentä|20|vitosta|ykköstä)$/, (all, a, x) => /[, ]ja /.test(a) || /,/.test(a) ? all : `${a}, ${x}, ${x}`],
         // "muuta eka ykköseks", "vaihda vika kakskytks"
+        [/(^| )kuutos(?=(?:eks|ks|een|en)i?$)/, '$1kutos'],
         [new RegExp(`^(?:muuta|vaihda|korjaa|laita|merkkaa) (?:se |toi )?(${WHICH}) (?:(tripla|tupla) )?(ykkö|kakko|kolmo|nelo|vito|viito|kuto)(?:s|se)ks[ie]?$`), (_, w, r, n) => `${w} oli ${r ? r + ' ' : ''}${n}nen`],
         [new RegExp(`^(?:muuta|vaihda|korjaa|laita|merkkaa) (?:se |toi )?(${WHICH}) (?:(tripla|tupla) )?(seiska|kasi|ysi|\\S+toista|kakskyt|\\d+)ks[ie]?$`), (_, w, r, n) => `${w} oli ${r ? r + ' ' : ''}${n}`],
         // "vitonen oli muuten kakstoista": what the camera saw, and what it was
@@ -740,6 +741,8 @@ const SpeechIntent = (() => {
             .replace(/(^| )uti(?= )/g, '$1huti').replace(/(^| )\S*i\S*pl+aa?(?= \S)/g, '$1tripla').replace(/(^| )[vb]it[ao]ne?n?(?= |$)/g, '$1vitonen').replace(/(^| )si[nmk]+[kp]*u(?= |$)/g, '$1sinkku');
         const t = ` ${text.replace(/\s+/g, ' ').trim()} `, out = [];
         const put = (i, d, cost) => { if(legal(d) && (d.val !== darts[i].val || d.mult !== darts[i].mult)) out.push({ action: { do: 'set', darts: { [i + 1]: d } }, cost }); };
+        // "Kolmonen meni ohi" with no three in the board is about the third dart.
+        if(darts.length === 3 && darts[2].val && !darts.some(d => d.val === 3) && /^ ei ollut kolmonen vaan (?:ohi|huti) $/.test(t)) return [{ action: { do: 'set', darts: { 3: { val: 0, mult: 1 } } }, cost: 0 }];
         // "Tripla oli sinkku", "ei toi mikään tripla oo": the one in the board with that ring.
         const ring = t.match(/^ (?:(?:hei|no|siis|se|toi|tuo|eiku) )*(tripla|tupla) (?:oli|on|olikin|onkin|meni|pitäis olla|pitäisi olla)(?: (?:muuten|kyllä|vaan|oikeesti|oikeasti))* (tripla|tupla|sinkku|ohi|huti) $/)
             || (t.trim().match(NO_RING) || null);
