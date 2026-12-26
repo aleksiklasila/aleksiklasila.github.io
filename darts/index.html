@@ -98,9 +98,11 @@
         button.secondary { background: var(--surface-2); color: var(--text-color); border: 1px solid var(--border-color); }
 
         /* --- Scoreboard --- */
+        /* The camera's picture (camera.js), and beside it the players, who scroll on their own. */
+        #score-row { flex: 0 0 auto; display: flex; background: #0a0a0c; border-bottom: 1px solid var(--border-color); }
         #scoreboard {
-            flex: 0 0 118px; display: flex; overflow-x: auto; background: #0a0a0c;
-            padding: 8px; gap: 8px; border-bottom: 1px solid var(--border-color);
+            flex: 1; min-width: 0; height: 117px; box-sizing: border-box; display: flex; overflow-x: auto;
+            padding: 8px; gap: 8px;
             -webkit-overflow-scrolling: touch; touch-action: pan-x;
         }
         .player-column {
@@ -536,7 +538,7 @@
         }
 
         /* Cricket marks */
-        #scoreboard.cricket { flex-basis: 136px; }
+        #scoreboard.cricket { height: 135px; }
         #scoreboard.cricket .player-column { min-width: 148px; }
         .cricket-marks { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; width: 100%; max-width: 190px; margin-top: 4px; }
         .cm-cell { display: flex; flex-direction: column; align-items: center; line-height: 1.15; font-size: 0.6rem; color: #888; }
@@ -637,8 +639,12 @@
         .voice-load b { position: relative; font-size: 0.78rem; color: #9fd8ff; }
 
         #stand-text { flex: 1 1 90px; min-width: 0; color: #ddd; }
-        #camera-view { display: none; position: sticky; left: 0; top: 0; flex: 0 0 124px; box-sizing: border-box; padding: 0; margin: 0; border-radius: 10px; border: 2px solid #ffb300; overflow: hidden; background: #000; z-index: 5; }
-        #camera-view.large { position: fixed; z-index: 600; }
+        #camera-view { display: none; position: relative; flex: 0 0 104px; box-sizing: border-box; padding: 0; margin: 8px 0 8px 8px; border-radius: 10px; border: 2px solid #ffb300; overflow: hidden; background: #000; }
+        #camera-view.large { position: fixed; margin: 0; z-index: 600; }
+        /* Beside the picture the players are narrower, and never cut in the middle at its edge. */
+        #score-row.cam #scoreboard { padding-left: 0; margin-left: 8px; scroll-snap-type: x mandatory; }
+        #score-row.cam .player-column { min-width: min(110px, (100% - 16px) / 3); scroll-snap-align: start; }
+        #score-row.cam .cricket .player-column { min-width: min(148px, (100% - 8px) / 2); }
         #camera-view.found { border-color: var(--accent); }
         #camera-eye { position: absolute; inset: 0; width: 100%; height: 100%; }
         #camera-text { position: absolute; inset: auto 0 0 0; padding: 2px 4px 3px; font-size: 0.72rem; text-align: center; color: #fff; background: rgba(0, 0, 0, 0.65); white-space: pre-wrap; }
@@ -823,12 +829,14 @@
                 grid-template-rows: auto minmax(0, 1fr) auto auto;
             }
             header { grid-column: 1 / -1; min-height: 40px; padding-top: max(3px, env(safe-area-inset-top)); padding-bottom: 3px; }
+            #score-row { grid-column: 1; grid-row: 2; flex-direction: column; border-bottom: none; min-height: 0; }
             #scoreboard, #scoreboard.cricket {
-                grid-column: 1; grid-row: 2; flex-direction: column; overflow-x: hidden; overflow-y: auto;
-                touch-action: pan-y; padding: 6px; gap: 6px; border-bottom: none; min-height: 0;
+                height: auto; flex-direction: column; overflow-x: hidden; overflow-y: auto;
+                touch-action: pan-y; padding: 6px; gap: 6px; min-height: 0;
             }
             .player-column { flex: 0 0 auto; }
-            #camera-view:not(.large) { flex-basis: 110px; }
+            #score-row.cam #scoreboard { margin: 6px 0 0; padding: 0 6px 6px; scroll-snap-type: y mandatory; }
+            #camera-view:not(.large) { flex-basis: 96px; margin: 6px 6px 0; }
             #turn-bar { grid-column: 1; grid-row: 3; padding: 6px 6px 0; gap: 4px; }
             #turn-bar .turn-slot { flex: 1 1 17%; height: 34px; }
             #turn-bar .turn-total { flex: 1 1 30%; height: 34px; }
@@ -1035,7 +1043,7 @@
     </div>
 </header>
 
-<div id="scoreboard"></div>
+<div id="score-row"><div id="scoreboard"></div></div>
 
 <div id="turn-bar">
     <button type="button" class="turn-slot" id="slot-0" onclick="selectSlot(0)" title="Tap to correct">1</button>
@@ -1084,7 +1092,7 @@
 <script src="board-math.js?v=1"></script>
 <script src="vision.js?v=8"></script>
 <script src="stand.js?v=16"></script>
-<script src="camera.js?v=15"></script>
+<script src="camera.js?v=16"></script>
 <script>
     const txt = { bust: 'BUST', win: 'Wins!' };
 
@@ -4745,18 +4753,14 @@
         const sb = document.getElementById('scoreboard');
         if(!el || !sb) return;
         const e = el.getBoundingClientRect(), b = sb.getBoundingClientRect();
-        // The camera's picture covers the beginning of it.
-        const cam = sb.querySelector('#camera-view'), column = getComputedStyle(sb).flexDirection === 'column', x = cam && !column ? cam.offsetWidth : 0, y = cam && column ? cam.offsetHeight : 0;
-        sb.scrollBy({ left: (e.left + e.width / 2) - (b.left + (b.width + x) / 2), top: (e.top + e.height / 2) - (b.top + (b.height + y) / 2), behavior: 'smooth' });
+        sb.scrollBy({ left: (e.left + e.width / 2) - (b.left + b.width / 2), top: (e.top + e.height / 2) - (b.top + b.height / 2), behavior: 'smooth' });
     }
 
     function renderScoreboard() {
         const board = document.getElementById('scoreboard');
         board.classList.toggle('cricket', gameMode === 'cricket');
         const wins = seriesWins();
-        // The camera's picture (camera.js) stays where it is, before the players.
-        board.querySelectorAll('.player-column').forEach(el => el.remove());
-        board.insertAdjacentHTML('beforeend', players.map((p, i) => {
+        board.innerHTML = players.map((p, i) => {
             const active = gameActive && i === currentPlayerIndex;
             let displayVal = p.score;
             if(p.finished && (gameMode === 'x01' || gameMode === 'clock' || gameMode === 'cricket')) {
@@ -4772,7 +4776,7 @@
                 ${active ? '<div class="turn-hint"></div>' : ''}
                 <div class="stat-line">${statLine(p, active)}</div>
                 ${gameMode === 'cricket' ? cricketMarksHtml(p.marks) : ''}</div>`;
-        }).join(''));
+        }).join('');
         scrollToActivePlayer();
     }
 

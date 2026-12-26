@@ -95,16 +95,17 @@ const Camera = (() => {
         return { x, y, w: Math.min(w, Math.max(...xs) + pad) - x, h: Math.min(h, Math.max(...ys) + pad) - y };
     }
 
-    // What the camera sees is the first tile of the scoreboard for as long as it is on, out of the way of the board.
+    // What the camera sees is a tile beside the players for as long as it is on, out of the way of the board.
     // A tap makes it large or small again.
     let painting = false, large = false, ready = false, shown = '', lostAt = 0;
     let box, canvas, caption, zoomBar; // found when first needed: the page's own script comes after this one
     function place() {
-        const home = large ? document.body : byId('scoreboard');
+        const home = large ? document.body : byId('score-row');
         if(box.parentNode !== home) home.prepend(box);
         box.classList.toggle('large', large);
         zoomBar.style.display = large && lens ? 'flex' : 'none';
         if(!large) box.style.cssText = 'display:block';
+        byId('score-row').classList.toggle('cam', !large);
     }
 
     // --- ZOOM ---
@@ -144,7 +145,7 @@ const Camera = (() => {
         painting = true;
         const step = () => {
             const eye = Stand.eye;
-            if(!eye) { painting = false; zoomBar.style.display = 'none'; box.style.display = 'none'; return; }
+            if(!eye) { painting = false; zoomBar.style.display = 'none'; box.style.display = 'none'; byId('score-row').classList.remove('cam'); return; }
             place();
             if(!lens) findLens(eye.video.srcObject);
             draw(canvas, eye);
