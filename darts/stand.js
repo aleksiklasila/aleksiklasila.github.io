@@ -4,17 +4,15 @@
 // which is cheap; only when something new has come to rest on it, the network looks what it is
 // (standStep in vision-worker.js), and pulling the darts out ends the turn (watch).
 const Stand = (() => {
-    const SMALL = 128, BLOCK = 8, SIDE = 1100, STILL = 700, AWAY = 4000, IDLE = 180000, SETTLED = 15000, RESTLESS = 1200, EAR_KEY = 'darts_pro_stand_ear';
+    const SMALL = 128, BLOCK = 8, SIDE = 1100, STILL = 700, AWAY = 4000, IDLE = 180000, SETTLED = 15000, HIDDEN = 4000, EAR_KEY = 'darts_pro_stand_ear';
     let on = null; // { stream, video, box, cal }
     let run = 0, ear = false, tips = [];
-    let greeted = false, hunting = false, locked = false, since = Infinity, seen = []; // locked: it has been so still for so long that it is on a stand
+    let hunting = false, locked = false, since = Infinity, seen = []; // locked: it has been so still for so long that it is on a stand
     let placed = new Map(); // dart on the real board -> what was put into the turn for it
     let carry = null; // the darts from before the phone moved
     let ghosts = new Set(); // what looked like a dart but was not
     let told = new Map(); // slot -> when a dart was put into it by voice; the camera may still find it
-    let missing = false; // it was said aloud that the board is not in view
     let stirred = 0; // when something last moved at the board
-    let ask = null; // a dart so close to a wire that it is asked about: { idx, is, other, step }
 
     function start(stream, video) {
         stop();
@@ -22,8 +20,9 @@ const Stand = (() => {
         try { const v = localStorage.getItem(EAR_KEY); ear = v ? v === '1' : Voice.canHear(); } catch(e) {}
         if(ear) Voice.prepare();
         on = { stream, video, cal: null };
+        setBy = [];
         stream.getVideoTracks()[0].addEventListener('ended', () => { if(on && on.stream === stream) { stop(); comeBack(); } });
-        placed.clear(); told.clear(); tips = []; carry = null; ask = null; missing = locked = recheck = greeted = false; since = Infinity;
+        placed.clear(); told.clear(); tips = []; carry = null; locked = recheck = false; since = Infinity;
         Caller.render();
         byId('btn-cam').classList.add('live');
         hunt();
@@ -58,7 +57,8 @@ const Stand = (() => {
         if(!on) return;
         on.stream.getTracks().forEach(t => t.stop());
         on.video.srcObject = null;
-        on = null; ask = null;
+        on = null;
+        Online.eyeChanged();
         Voice.handsOff();
         byId('btn-cam').classList.remove('live');
         Caller.render();
@@ -91,16 +91,16 @@ const Stand = (() => {
     const pause = (ms) => new Promise(r => setTimeout(r, ms));
 
     async function watch(my) {
-        let last = null, known = null, calm = 0, noise = 4, looked = 0, blocked = 0, again = false, rough = 0;
+        let last = null, known = null, calm = 0, noise = 4, looked = 0, blocked = 0, again = false, took = 0;
         let res = await DartVision.stand(on.video, on.box, SIDE, on.cal);
         if(my !== run) return;
         if(res.state !== 'ok') { hunt(); return; }
         known = glance();
-        if(missing || (!greeted && !res.tips.length)) Caller.ready(); // whoever is at the line cannot see the screen
-        missing = false; greeted = true;
+        if(res.cal) on.cal = res.cal;
         take(res, true);
         while(my === run) {
-            await pause(document.hidden ? 500 : 45);
+            const eco = Tools.eco;
+            await pause(document.hidden ? 500 : eco ? 140 : 45);
             if(my !== run) return;
             const { video } = on;
             if(video.readyState < 2) continue;
@@ -109,29 +109,36 @@ const Stand = (() => {
             const moved = last ? differs(now, last) : 99;
             last = now;
             const limit = Math.max(5, noise * 2.2);
-            if(moved < limit) { calm++; noise += (moved - noise) * 0.05; }
-            else {
+            if(!(moved < limit)) {
                 calm = 0; stirred = performance.now(); noise = Math.min(noise * 1.01, 12);
-                if(!rough) rough = stirred;
-                if(!locked && stirred - rough > RESTLESS) { hunt(); return; } // it is in a hand after all
-                continue;
+                // In a hand, or on a stand that sways, it is never quite still: it looks all the same, and the network follows the board.
+                if(stirred - looked < Math.max(eco ? 1000 : 400, 1.5 * took)) continue;
+            } else {
+                calm++; noise += (moved - noise) * 0.05;
+                if(calm < (eco ? 1 : 2)) continue;
+                const since = performance.now() - looked;
+                // A look at nothing new now and then keeps up with the light.
+                if(!(differs(now, known) > limit && since > 60) && !(again && since > (eco ? 500 : 200)) && since < (eco ? 8000 : 4000)) continue;
             }
-            if(calm < 2) continue;
-            rough = 0;
-            const since = performance.now() - looked;
-            // A look at nothing new now and then keeps up with the light.
-            if(!(differs(now, known) > limit && since > 60) && !(again && since > 250) && since < 5000) continue;
             looked = performance.now();
             res = await DartVision.stand(video, on.box, SIDE, null);
+            took = performance.now() - looked;
             if(my !== run) return;
             again = res.state !== 'ok';
             if(res.state === 'moved') { hunt(); return; }
             if(res.state === 'blocked') { // somebody in front, or the phone was knocked: the search tells
-                if(++blocked > 2) { hunt(); return; }
+                blocked = blocked || looked;
+                if(performance.now() - blocked > HIDDEN) { hunt(); return; }
                 known = now;
                 continue;
             }
             blocked = 0;
+            if(res.cal) {
+                on.cal = res.cal;
+                const { x, y, w, h } = on.box, xs = on.cal.map(p => p[0]), ys = on.cal.map(p => p[1]), room = 0.15 * (Math.max(...xs) - Math.min(...xs));
+                // It has slid to the edge of the part that is looked at.
+                if((x > 0 && Math.min(...xs) - x < room) || (y > 0 && Math.min(...ys) - y < room) || (x + w < video.videoWidth && x + w - Math.max(...xs) < room) || (y + h < video.videoHeight && y + h - Math.max(...ys) < room)) { hunt(); return; }
+            }
             known = now;
             for(let i = 0; i < 40 && Online.isPending(); i++) await pause(75); // the last turn is on its way to the host
             if(my !== run) return;
@@ -169,7 +176,6 @@ const Stand = (() => {
             if(!near) {
                 still = [];
                 if(++lost === 8) { fresh(); seen = []; }
-                if(locked && lost === 16) { missing = true; Caller.lost(); }
                 if(!locked && now - last > IDLE) { stop(); return; }
                 if(now - last < 20000) { await pause(30); continue; }
                 // Put away for longer: it looks less often, but at once when the phone is raised.
@@ -190,11 +196,11 @@ const Stand = (() => {
             }
             // Let go: the picture has stayed the same for a while.
             const size = Math.hypot(near[0][0] - near[2][0], near[0][1] - near[2][1]);
-            if(!still.length || near.some((p, i) => Math.hypot(p[0] - still[0].cal[i][0], p[1] - still[0].cal[i][1]) > 0.025 * size)) still = [];
+            if(!still.length || near.some((p, i) => Math.hypot(p[0] - still[0].cal[i][0], p[1] - still[0].cal[i][1]) > 0.06 * size)) still = [];
             still.push({ cal: near, at: now });
             const open = maybe.some(t => !tips.some(o => apart(o, t) < 12)); // a dart is just being made sure of
             if(still.length >= 3 && now - still[0].at >= (open ? 4 * STILL : STILL)) break;
-            await pause(isTurnOver() && !recheck && !open ? 250 : 15);
+            await pause(isTurnOver() && !recheck && !open ? 250 : Tools.eco ? 200 : 15);
         }
         if(my !== run) return;
         const mid = near.map((_, i) => [0, 1].map(k => still.map(s => s.cal[i][k]).sort((a, b) => a - b)[still.length >> 1]));
@@ -224,8 +230,8 @@ const Stand = (() => {
             const was = placed.get(o.id), d = was && was.step === step() && dartState[was.idx];
             if(d && t.sure >= 0.6 && canThrow() && !hasTotal() && d.val === was.val && d.mult === was.mult && d.x === was.x && d.y === was.y && !was.said && !Camera.sameField(t.f, was)) {
                 throwDart(was.idx, t.f.val, t.f.mult, t.f.x, t.f.y);
-                placed.set(o.id, mark(was.idx));
-                o.p = t.p;
+                o.p = t.p; o.sure = t.sure;
+                put(o, mark(was.idx));
             }
             return false;
         }).map(t => ({ id: `h${++found}`, p: t.p, sure: t.sure }));
@@ -254,6 +260,7 @@ const Stand = (() => {
     const apart = (a, b) => Math.hypot(a.p[0] - b.p[0], a.p[1] - b.p[1]);
     // The round before was put right in between: the darts of this one are still the same.
     const renew = (old) => { placed.forEach(p => { if(p && p.step === old) p.step = step(); }); };
+    const put = (dart, m) => placed.set(dart.id, { ...m, p: dart.p, sure: dart.sure || 0.6 });
     const mark = (idx) => { const d = dartState[idx]; return { idx, val: d.val, mult: d.mult, x: d.x, y: d.y, step: step() }; };
 
     // The phone was put away and is pointed at the board again. In a new turn the darts are new ones.
@@ -284,6 +291,9 @@ const Stand = (() => {
                 if(o) { placed.set(dart.id, carry.old.get(o.id) || null); continue; }
             }
             if(first && shady(dart, [...carry.oldTips, ...res.added])) { placed.set(dart.id, null); ghosts.add(dart.id); suggest(dart); continue; }
+            if(Online.eyeOnly()) { put(dart, { idx: -1, step: step() }); continue; } // the host counts what all the cameras see
+            // Whose dart is nearest to the bull: the next player's dart may land beside the one before.
+            if(bullOff && canThrow() && isThrown(dartState[0])) manualNext();
             // One that was said or tapped before the camera found it.
             const known = [...placed.values()].filter(p => p && p.step === step()).map(p => p.idx);
             const like = (d) => Camera.sameField(d, f) ? 0 : d.val === f.val ? 1 : near(f, d, Infinity) ? 2 : 3;
@@ -292,7 +302,7 @@ const Stand = (() => {
             if(same !== undefined) {
                 const d = dartState[same];
                 told.delete(same);
-                placed.set(dart.id, { ...mark(same), said: true }); // what a player said is not changed by another look
+                put(dart, { ...mark(same), said: true }); // what a player said is not changed by another look
                 if(d.x === undefined && d.val === f.val && d.mult === f.mult) { Object.assign(d, { x: Math.round(f.x), y: Math.round(f.y) }); afterDartsChanged(); }
                 continue;
             }
@@ -301,22 +311,75 @@ const Stand = (() => {
             const picked = selectedSlot, idx = !canThrow() ? -1 : picked === null ? activeDartIndex() : isTurnOver() ? -1 : dartState.findIndex(d => !isThrown(d));
             if(idx < 0 || isThrown(dartState[idx])) { placed.set(dart.id, null); continue; }
             throwDart(idx, f.val, f.mult, f.x, f.y);
+            setBy[idx] = mark(idx);
             if(picked !== null) { selectedSlot = picked; updateGameState(); }
-            doubt(idx, f, dart.sure);
-            placed.set(dart.id, mark(idx));
+            put(dart, mark(idx));
             heard.push(f);
         }
         // Pulled out while the board was out of sight.
-        const pulled = first && carry && (locked || isTurnOver()) && [...carry.old.values()].some(Boolean) && !res.tips.length;
+        const pulled = first && carry && [...carry.old.values()].some(Boolean) && !res.tips.length && (locked || isTurnOver() || !carry.oldTips.some(t => (res.weak || []).some(p => Math.hypot(p[0] - t.p[0], p[1] - t.p[1]) < 15)));
         if(first) { carry = null; hunting = false; since = performance.now(); }
         tips = res.tips;
         if(heard.length) {
             if(navigator.vibrate) navigator.vibrate(40); // caller.js says them
         }
         if(res.cleared || pulled) {
-            placed.clear(); told.clear(); ask = null;
+            placed.clear(); told.clear();
             if(canThrow() && dartState.some(isThrown)) manualNext();
         }
+        Online.eyeChanged();
+        vote();
+        if(res.added.length) Likely.render(); // now that it is known where they are
+    }
+
+    // --- SEVERAL CAMERAS ---
+    // In a shared game every phone may look at the board. The host gets their darts, puts each beside the one it must be,
+    // and takes what they together make the most likely. What a player has said or tapped stays.
+    let setBy = []; // slot -> what a camera last put there
+    const eyes = new Map(); // device -> { step, tips: [{ id, p, sure, idx }] }
+    // The darts of this turn that this camera sees.
+    const mine = () => !on ? [] : [...placed].filter(([, m]) => m && m.step === step() && m.p).map(([id, m]) => ({ id: String(id), idx: m.idx, p: m.p, sure: m.sure }));
+
+    function look(dev, list) {
+        const old = eyes.get(dev), known = old && old.step === step() ? old.tips : [], tips = [];
+        eyes.set(dev, { step: step(), tips });
+        if(!canThrow() || hasTotal()) return;
+        for(const t of list) {
+            const f = Camera.fieldOf(t.p), was = known.find(o => o.id === t.id), taken = tips.map(o => o.idx);
+            const far = (i) => { const q = Camera.placeOf(dartState[i]); return q ? Math.hypot(q[0] - t.p[0], q[1] - t.p[1]) : near(f, dartState[i], Infinity) ? 10 : 99; };
+            let idx = was ? was.idx : [0, 1, 2].filter(i => isThrown(dartState[i]) && !taken.includes(i) && far(i) < 20).sort((a, b) => far(a) - far(b))[0];
+            if(idx === undefined) {
+                if(bullOff && isThrown(dartState[0])) continue;
+                idx = activeDartIndex();
+                if(idx < 0 || isThrown(dartState[idx])) continue;
+                throwDart(idx, f.val, f.mult, f.x, f.y);
+                setBy[idx] = mark(idx);
+            }
+            tips.push({ ...t, idx });
+        }
+        vote();
+        Likely.render();
+    }
+
+    // What the cameras have seen of the darts in the slots: [[{ p, sure }], ...]
+    function readings() {
+        const out = [[], [], []];
+        [mine(), ...[...eyes.values()].filter(e => e.step === step()).map(e => e.tips)].forEach(tips => tips.forEach(t => { if(out[t.idx]) out[t.idx].push({ p: t.p, sure: t.sure }); }));
+        return out;
+    }
+
+    function vote() {
+        if(!eyes.size || !canThrow() || hasTotal()) return;
+        readings().forEach((list, i) => {
+            const b = setBy[i], d = dartState[i];
+            if(list.length < 2 || !b || b.step !== step() || b.val !== d.val || b.mult !== d.mult || !isThrown(d)) return;
+            const best = Likely.rank(list)[0], all = list.reduce((a, t) => a + t.sure, 0), at = Camera.fieldOf([0, 1].map(k => list.reduce((a, t) => a + t.p[k] * t.sure, 0) / all));
+            if(!best || Camera.sameField(best, d)) return;
+            const picked = selectedSlot;
+            throwDart(i, best.val, best.mult, at.x, at.y);
+            selectedSlot = picked;
+            setBy[i] = mark(i);
+        });
     }
 
     // --- THE CAMERA AND THE VOICE TOGETHER ---
@@ -331,7 +394,6 @@ const Stand = (() => {
     // Slots that were filled or changed by voice.
     function said(slots) {
         if(!on) return;
-        if(ask && slots.includes(ask.idx)) ask = null;
         const known = [...placed.values()].filter(p => p && p.step === step()).map(p => p.idx);
         slots.forEach(i => { if(!known.includes(i) && dartState[i].val) told.set(i, performance.now()); });
         // Three misses leave nothing to pull out.
@@ -341,24 +403,6 @@ const Stand = (() => {
         }, 4000);
     }
 
-    // A dart within a hair of a wire, or one that the network is not sure of: what else could it be?
-    function doubt(idx, f, sure) {
-        ask = null;
-        const other = Camera.offerOther(idx, f, sure);
-        if(other) ask = { idx, is: { val: f.val, mult: f.mult }, other, step: step() };
-    }
-
-    // yes: it is what the camera took it for.
-    function settle(yes) {
-        const a = ask;
-        ask = null;
-        if(!a) return;
-        dropInstead([a.idx]);
-        const d = dartState[a.idx];
-        if(yes || !canThrow() || a.step !== step() || hasTotal() || d.val !== a.is.val || d.mult !== a.is.mult) return;
-        throwDart(a.idx, a.other.val, a.other.mult, d.x, d.y);
-    }
-
     // The microphone stays open, for whoever wants to say or correct a score.
     function toggleEar() {
         ear = !ear;
@@ -366,11 +410,11 @@ const Stand = (() => {
         if(ear) Voice.prepare(); else Voice.handsOff();
     }
 
-    return { renew, start, stop, toggleEar, said, settle, // What the camera sees, for the picture on the screen (camera.js).
+    return { renew, start, stop, toggleEar, said, readings, look, mine, forget: (dev) => eyes.delete(dev), // What the camera sees, for the picture on the screen (camera.js).
         get eye() {
             if(!on) return null;
             const name = (t) => { const p = placed.get(t.id), d = p && p.step === step() && !hasTotal() && isThrown(dartState[p.idx]) ? dartState[p.idx] : Camera.fieldOf(t.p); return Camera.label(d); };
             return { video: on.video, cal: on.cal, tips: (hunting && seen.length ? seen.map(t => tips.find(o => apart(o, t) < 12) || t) : tips.filter((t, i) => !ghosts.has(t.id) && !(placed.get(t.id) && tips.findIndex(o => placed.get(o.id) === placed.get(t.id)) < i))).map(t => ({ p: t.p, name: name(t) })), still: !hunting, blurred: !!on.crisp && on.crisp.length >= 3 && Math.max(...on.crisp) < 0.12, size: on.cal ? Math.hypot(on.cal[0][0] - on.cal[2][0], on.cal[0][1] - on.cal[2][1]) + Math.hypot(on.cal[1][0] - on.cal[3][0], on.cal[1][1] - on.cal[3][1]) : 0 };
         },
-        get state() { return { on: !!on, ear, tips, hunting, locked, stirred: performance.now() - stirred < 5000, ask: on ? ask : null }; } };
+        get state() { return { on: !!on, ear, tips, hunting, locked, stirred: performance.now() - stirred < 5000 }; } };
 })();

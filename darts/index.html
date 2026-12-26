@@ -639,32 +639,38 @@
         .voice-load i { position: absolute; inset: 0 auto 0 0; background: #1d3a52; }
         .voice-load b { position: relative; font-size: 0.78rem; color: #9fd8ff; }
 
-        #stand-text { flex: 1 1 90px; min-width: 0; color: #ddd; }
-        /* The microphone, the camera and the caller in one tile (tools.js), and what opens from it over the board. */
-        #tools { position: relative; flex: 0 0 104px; height: 76px; margin: 0; padding: 0; border-radius: 10px; border: 1px solid var(--border-color); overflow: hidden; background: var(--surface-2); }
-        #tools.cam { border: 2px solid #ffb300; background: #0a0a0c; }
-        #tools.cam.found { border-color: var(--accent); }
-        #tools canvas { display: none; position: absolute; inset: 0; width: 100%; height: 100%; }
-        #tools.cam canvas { display: block; }
-        #tools > span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 14px; }
-        #tools.cam > span { display: none; } /* only the picture */
-        #tools svg { width: 27px; height: 27px; fill: #ccc; border-radius: 50%; }
-        #tools svg:last-child { display: none; } /* the caller is only in the panel */
-        #tools svg.on { fill: var(--accent); }
-        #tools svg.on:first-child { box-shadow: 0 0 0 calc(var(--level, 0) * 7px) rgba(0, 230, 118, 0.4); }
         /* The name of who is next goes to a second line where there is no room for it. */
         #footer-fixed .btn-prev { width: auto; flex: 0 1 30%; min-width: 78px; padding: 8px; }
         #footer-fixed .btn-next { white-space: normal; line-height: 1.2; padding: 8px; }
         @media (max-width: 480px) { #footer-fixed .btn-prev { flex-basis: 78px; } }
-        #tools-panel { display: none; position: fixed; z-index: 1500; align-items: flex-end; justify-content: center; padding: 8px; background: rgba(0, 0, 0, 0.45); }
-        #tools-box { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 640px; max-height: 100%; padding: 8px; border-radius: 14px; background: var(--card-bg); border: 1px solid var(--border-color); }
-        #tool-row { display: flex; gap: 8px; }
-        #tool-row button { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 9px 2px 7px; border-radius: 10px; background: var(--surface-2); color: #ccc; border: 1px solid var(--border-color); font-size: 0.72rem; }
+        /* --- Camera: its picture, what each dart could be, and the switches --- */
+        #section-camera { padding: 2px 8px 8px; gap: 8px; }
+        #camera-view { flex: 1 1 0; min-height: 70px; }
+        #likely { flex: 0 1 auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+        .likely-col { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+        .likely-col button { position: relative; height: clamp(26px, 4.2dvh, 40px); padding: 0; overflow: hidden; font-size: 1.02rem; font-weight: 800; color: #ddd; background: #2a2a2e; border-radius: 8px; touch-action: manipulation; }
+        .likely-col button i { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--blue); }
+        .likely-col button.on { background: var(--accent); color: #000; opacity: 1; }
+        .likely-col button.on i { background: #00602f; }
+        .likely-col.open button { color: #8a8a92; background: #1c1c1f; }
+        .likely-col.open.next button { color: #ccc; }
+        .likely-col button:disabled:not(.on) { opacity: 0.35; }
+        #heard { flex: 0 0 auto; min-height: 0; font-size: 0.86rem; font-weight: 500; color: #aaa; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #heard:empty { display: none; }
+        #vt-camera.on { color: var(--accent); }
+        body.bull-off #slot-1, body.bull-off #slot-2, body.bull-off .likely-col:not(:first-child) { display: none; }
+        body.bull-off #likely { grid-template-columns: 1fr; }
+        body.bull-off .likely-col { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        #tool-row { flex: 0 0 auto; display: flex; gap: 6px; }
+        #tool-row button { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 2px 6px; border-radius: 10px; white-space: nowrap; background: var(--surface-2); color: #ccc; border: 1px solid var(--border-color); font-size: 0.72rem; }
         #tool-row svg { width: 22px; height: 22px; fill: currentColor; }
-        #tool-row button.live, #btn-mic.ear, #btn-sound:not(.off) { background: var(--accent) !important; color: #000 !important; border-color: var(--accent) !important; }
-        #camera-view { display: none; position: relative; align-self: center; border-radius: 10px; outline: 2px solid #ffb300; overflow: hidden; background: #000; cursor: pointer; }
-        #camera-view.found { outline-color: var(--accent); }
-        #camera-eye { display: block; width: 100%; height: 100%; }
+        #tool-row button.live, #btn-mic.ear, #btn-sound:not(.off), #btn-speed.eco { background: var(--accent) !important; color: #000 !important; border-color: var(--accent) !important; }
+        #camera-view { position: relative; border-radius: 10px; border: 2px solid var(--border-color); overflow: hidden; background: #000; }
+        #camera-view.live { border-color: #ffb300; }
+        #camera-view.live.found { border-color: var(--accent); }
+        #camera-start { position: absolute; inset: 0; width: 100%; background: #1c1c1f; color: #fff; font-size: 1.05rem; border-radius: 0; }
+        #camera-view.live #camera-start { display: none; }
+        #camera-eye { position: absolute; inset: 0; width: 100%; height: 100%; }
         #camera-text { position: absolute; inset: auto 0 0 0; padding: 3px 6px 4px; font-size: 0.9rem; text-align: center; color: #fff; background: rgba(0, 0, 0, 0.65); white-space: pre-wrap; }
         #camera-zoom { display: none; position: absolute; left: 0; right: 0; top: 8px; padding: 0 6px; justify-content: center; gap: 5px; }
         #camera-zoom button { flex: 0 1 46px; min-width: 0; height: 38px; padding: 0; font-size: 0.82rem; border-radius: 19px; background: rgba(0, 0, 0, 0.65); color: #fff; font-weight: 700; }
@@ -812,6 +818,8 @@
         .room-code { font-weight: 800; font-size: 1.1rem; letter-spacing: 2px; user-select: text; }
         .room-actions { display: flex; gap: 8px; margin: 11px 0 0; }
         .room-actions button { flex: 1; padding: 10px; }
+        .room-card .mode-pills-row { margin-top: 10px; }
+        .room-card .mode-desc { margin-bottom: 0; }
         .room-content { max-width: 380px; }
         #room-body { overflow-y: auto; touch-action: pan-y; }
         #room-body .detail-standings { margin: 16px 0; }
@@ -821,8 +829,9 @@
 
         /* Big screens: the board, with the grid or the score keys beside it */
         @media (min-width: 900px) and (min-height: 620px) {
-            #vt-board, body.no-score header .view-toggle { display: none; }
-            body.score-view #section-grid, body:not(.score-view) #section-score { display: none; }
+            #vt-board { display: none; }
+            body.score-view #section-grid, body:not(.score-view) #section-score, body.camera-view #section-grid, body:not(.camera-view) #section-camera { display: none; }
+            #section-camera { padding: 12px 24px 20px; max-width: 700px; }
             body.score-view #turn-bar:not(.sum) .turn-slot { display: flex; }
             #section-score { justify-content: center; }
             #view-slider { overflow: hidden; }
@@ -857,11 +866,16 @@
             .action-btn { padding: 10px; font-size: 0.92rem; }
             #footer-fixed .btn-prev { flex: 0 0 58px; min-width: 0; padding: 4px 2px; font-size: 0.8rem; }
             #footer-fixed .btn-next { padding: 4px 2px; font-size: 0.8rem; }
-            #tools { flex-basis: 64px; height: 50px; }
-            #tools > span { gap: 7px; }
-            #tools svg { width: 20px; height: 20px; }
+            #section-camera { display: grid; grid-template: minmax(0, 1fr) auto auto / minmax(0, 1.1fr) minmax(0, 1fr); padding: 4px 6px 6px; gap: 6px; }
+            #camera-view { grid-row: 1 / 3; }
+            #likely { align-self: start; gap: 4px; }
+            .likely-col { gap: 3px; }
+            .likely-col button { height: min(36px, calc((100dvh - 120px) / 7)); font-size: 0.92rem; }
+            #heard { grid-column: 2; }
+            #tool-row { grid-column: 1 / -1; }
             #tool-row button { flex-direction: row; justify-content: center; }
             #tool-row svg { width: 18px; height: 18px; flex: 0 0 auto; }
+            #tool-row button { padding: 7px 2px; font-size: 0.68rem; overflow: hidden; }
             #view-slider { grid-column: 2; grid-row: 2 / 5; min-height: 0; }
             #board-content-wrapper { padding: 4px; }
             #setup-modal .modal-content { max-width: 620px; max-height: 96dvh; padding: 12px 16px; }
@@ -884,7 +898,6 @@
         <div class="setup-scroll">
             <div class="section-label">
                 <span>Players</span>
-                <button type="button" id="btn-shuffle" class="mini" onclick="shuffleSetupPlayers()">Shuffle order</button>
             </div>
             <div class="tag-container" id="player-list-display"></div>
             <div class="add-player-row">
@@ -892,6 +905,14 @@
                 <button type="button" onclick="addPlayer()">Add</button>
             </div>
             <div class="quick-add-container" id="quick-add-area"></div>
+            <div class="host-only" id="order-box">
+                <div class="section-label"><span>Who starts</span></div>
+                <div class="mode-pills-row">
+                    <button type="button" class="mode-pill active" data-order="added" onclick="selectOrder('added')">As added</button>
+                    <button type="button" class="mode-pill" data-order="random" onclick="selectOrder('random')">Random</button>
+                    <button type="button" class="mode-pill" data-order="bull" onclick="selectOrder('bull')">Closest to bull</button>
+                </div>
+            </div>
             <div id="room-box"></div>
             <div id="claim-box"></div>
             <div class="guest-only section-label"><span>Next game</span><strong id="guest-mode"></strong></div>
@@ -1040,6 +1061,7 @@
             <button type="button" class="view-toggle-btn active" id="vt-board" onclick="switchMainView(0)" title="Board" aria-label="Board"><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2.2a7.8 7.8 0 1 1 0 15.6 7.8 7.8 0 0 1 0-15.6zM12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0 2.2a2.8 2.8 0 1 1 0 5.6 2.8 2.8 0 0 1 0-5.6z"/><circle cx="12" cy="12" r="1.3"/></svg></button>
             <button type="button" class="view-toggle-btn" id="vt-grid" onclick="switchMainView(1)" title="Grid" aria-label="Grid"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="5" height="5" rx="1"/><rect x="9.5" y="3" width="5" height="5" rx="1"/><rect x="16" y="3" width="5" height="5" rx="1"/><rect x="3" y="9.5" width="5" height="5" rx="1"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><rect x="16" y="9.5" width="5" height="5" rx="1"/><rect x="3" y="16" width="5" height="5" rx="1"/><rect x="9.5" y="16" width="5" height="5" rx="1"/><rect x="16" y="16" width="5" height="5" rx="1"/></svg></button>
             <button type="button" class="view-toggle-btn" id="vt-score" onclick="switchMainView(2)" title="Score" aria-label="Score"><b>123</b></button>
+            <button type="button" class="view-toggle-btn" id="vt-camera" onclick="Tools.show()" title="Camera and microphone" aria-label="Camera and microphone"><svg viewBox="0 0 24 24"><path d="M9 3 7.2 5H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 15a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-2a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/></svg></button>
         </div>
     </div>
     <div class="header-controls">
@@ -1090,38 +1112,41 @@
         <div id="score-pad"></div>
     </div>
 
-</div>
-
-<div id="tools-panel" onclick="if(event.target === this) Tools.toggle(false)">
-    <div id="tools-box">
-        <div id="camera-view" onclick="Tools.toggle(false)"><canvas id="camera-eye" role="img" aria-label="Camera picture"></canvas><b id="camera-text"></b><div id="camera-zoom" role="group" aria-label="Zoom" onclick="event.stopPropagation()"></div></div>
+    <div class="view-section" id="section-camera">
+        <div id="camera-view"><canvas id="camera-eye" role="img" aria-label="Camera picture"></canvas><b id="camera-text"></b><div id="camera-zoom" role="group" aria-label="Zoom"></div>
+            <button type="button" id="camera-start" onclick="Tools.start()">Start the camera and the microphone</button></div>
+        <div id="likely"></div>
+        <b id="heard"></b>
         <div id="tool-row">
         <button type="button" id="btn-mic" onclick="Voice.toggle()" title="Say the round" aria-label="Say the round"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg><span>Microphone</span></button>
         <button type="button" id="btn-cam" onclick="Camera.toggle()" title="Read the darts with the camera" aria-label="Read the darts with the camera"><svg viewBox="0 0 24 24"><path d="M9 3 7.2 5H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 15a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-2a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/></svg><span>Camera</span></button>
         <button type="button" onclick="Caller.toggle()" id="btn-sound" aria-label="Caller's voice">
             <svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3z"/><path class="waves" d="M14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02S15.48 8.71 14 7.97zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/><path class="cross" d="M20.5 8.5l-1.4-1.4-2.1 2.1-2.1-2.1-1.4 1.4 2.1 2.1-2.1 2.1 1.4 1.4 2.1-2.1 2.1 2.1 1.4-1.4-2.1-2.1z"/></svg>
         <span>Caller</span></button>
+        <button type="button" id="btn-speed" onclick="Tools.toggleEco()"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/></svg><span>Fast</span></button>
         <button type="button" id="btn-full" onclick="Tools.toggleFull()"><svg viewBox="0 0 24 24"><path d="M5 5h5v2H7v3H5V5zm9 0h5v5h-2V7h-3V5zm3 9h2v5h-5v-2h3v-3zm-7 3v2H5v-5h2v3h3z"/></svg><span>Full screen</span></button>
         </div>
     </div>
+
 </div>
 
 <div id="footer-fixed">
-    <button type="button" id="tools" onclick="Tools.toggle()" title="Microphone, camera and caller" aria-label="Microphone, camera and caller" aria-expanded="false" aria-controls="tools-panel"><canvas id="tools-eye"></canvas><span><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg><svg viewBox="0 0 24 24"><path d="M9 3 7.2 5H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 15a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-2a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/></svg><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3z"/><path class="waves" d="M14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02S15.48 8.71 14 7.97zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg></span></button>
     <button onclick="manualPrev()" class="action-btn btn-prev" id="btn-prev">Undo</button>
     <button onclick="manualNext()" class="action-btn btn-next" id="btn-next">Next</button>
 </div>
 
-<script src="online.js?v=5"></script>
+<script src="online.js?v=6"></script>
 <script src="speech-intent.js?v=48"></script>
-<script src="finnish.js?v=8"></script>
-<script src="caller.js?v=11"></script>
-<script src="voice.js?v=43"></script>
+<script src="finnish.js?v=9"></script>
+<script src="caller.js?v=12"></script>
+<script src="speech/meter.js?v=1"></script>
+<script src="voice.js?v=44"></script>
 <script src="board-math.js?v=1"></script>
-<script src="vision.js?v=8"></script>
-<script src="stand.js?v=16"></script>
-<script src="camera.js?v=17"></script>
-<script src="tools.js?v=1"></script>
+<script src="vision.js?v=9"></script>
+<script src="stand.js?v=17"></script>
+<script src="camera.js?v=18"></script>
+<script src="likely.js?v=1"></script>
+<script src="tools.js?v=2"></script>
 <script>
     const txt = { bust: 'BUST', win: 'Wins!' };
 
@@ -1141,6 +1166,7 @@
     let undoStack = []; // one entry per committed turn of the current game
     let series = {}; // player name -> games won so far in this run of rematches
     let gameRev = 0; // changes with every committed step, so late messages can be told apart
+    let bullOff = null; // one dart each decides who starts: [{ name, r: distance from the bull, label }] so far; null when that is over
     let selectedSlot = null; // a dart of this turn picked for correction
     let statsMode = 'all'; // game mode the Players/Compare stats are limited to
     let compareViewMode = 'table'; // 'table' | 'bars'
@@ -1157,6 +1183,7 @@
     let setupGameMode = 'x01';
     let setupCheckoutRule = 'double';
     let setupMaxRounds = 8;
+    let setupOrder = 'added'; // 'added' | 'random' | 'bull'
     let historyOpenedFromSetup = false;
 
     // -- History & UI State --
@@ -1288,7 +1315,7 @@
         if(players.length === 0) return;
         const state = {
             players, currentPlayerIndex, gameActive, startScoreVal,
-            gameMode, checkoutRule, maxRounds, dartState, currentGameId, undoStack, gameRev, series
+            gameMode, checkoutRule, maxRounds, dartState, currentGameId, undoStack, gameRev, series, bullOff
         };
         store('darts_pro_save', JSON.stringify(state));
 
@@ -1359,6 +1386,7 @@
         undoStack = Array.isArray(s.undoStack) ? s.undoStack : [];
         gameRev = s.gameRev || gameRev + 1;
         series = s.series || {};
+        bullOff = Array.isArray(s.bullOff) ? s.bullOff : null;
         gameActive = !isGameOver(gameMode, players);
         showGame();
     }
@@ -1433,6 +1461,13 @@
         document.querySelectorAll('.round-pill').forEach(p => {
             p.classList.toggle('active', parseInt(p.dataset.rounds, 10) === setupMaxRounds);
         });
+        Online.lobbyChanged();
+    }
+
+    function selectOrder(order) {
+        setupOrder = order;
+        document.querySelectorAll('.mode-pill[data-order]').forEach(p => p.classList.toggle('active', p.dataset.order === order));
+        store('darts_pro_order', order);
         Online.lobbyChanged();
     }
 
@@ -1516,7 +1551,6 @@
             const j = Math.floor(Math.random() * (i + 1));
             [setupPlayers[i], setupPlayers[j]] = [setupPlayers[j], setupPlayers[i]];
         }
-        renderSetupPlayers();
     }
 
     function removeSetupPlayer(idx) {
@@ -1538,7 +1572,7 @@
             : typed ? `Join as ${typed}`
             : !Online.myNames().length ? 'Add your name to join'
             : gameActive ? 'Waiting for the next game…' : 'Waiting for the host to start…';
-        document.getElementById('btn-shuffle').style.visibility = (!guest && setupPlayers.length > 1) ? 'visible' : 'hidden';
+        byId('order-box').style.display = setupPlayers.length > 1 ? '' : 'none';
 
         if(setupPlayers.length === 0) {
             container.innerHTML = `<span class="list-empty">${guest ? 'Add your name below to play.' : ''}</span>`;
@@ -1712,7 +1746,10 @@
         Online.boot();
         try {
             const view = Number(localStorage.getItem('darts_pro_view'));
+            const order = localStorage.getItem('darts_pro_order');
+            if(['added', 'random', 'bull'].includes(order)) selectOrder(order);
             if(view === 2 && !totalsFit()) scoreViewParked = true;
+            else if(view === 3) setTimeout(() => Tools.show('auto'), 0);
             else if(view === 1 || view === 2) setTimeout(() => switchMainView(view, 'auto'), 0);
         } catch(e) {}
     }
@@ -1720,7 +1757,7 @@
     function handleAppResize() {
         const slider = document.getElementById('view-slider');
         if(slider && slider.offsetWidth > 0) {
-            slider.scrollLeft = currentMainView * slider.offsetWidth;
+            slider.scrollLeft = viewPlace(currentMainView) * slider.offsetWidth;
         }
         updateViewToggleUI(currentMainView);
         renderDarts();
@@ -1736,11 +1773,15 @@
     const bigScreen = window.matchMedia('(min-width: 900px) and (min-height: 620px)');
     let scoreViewParked = false; // the score keys were left only because the game mode has no use for them
 
+    // Where a view is in the row: without the score keys the camera is the third.
+    const viewPlace = (idx) => idx === 3 && !totalsFit() ? 2 : idx;
+    const cameraShown = () => currentMainView === 3;
+
     function switchMainView(idx, behavior = 'smooth', remember = true) {
         currentMainView = idx;
         updateViewToggleUI(idx);
         const slider = document.getElementById('view-slider');
-        slider.scrollTo({ left: idx * slider.clientWidth, behavior });
+        slider.scrollTo({ left: viewPlace(idx) * slider.clientWidth, behavior });
         if(!remember) return;
         scoreViewParked = false;
         store('darts_pro_view', String(idx));
@@ -1752,6 +1793,9 @@
         byId('vt-grid').classList.toggle('active', idx === 1 || (big && idx === 0));
         byId('vt-score').classList.toggle('active', idx === 2);
         document.body.classList.toggle('score-view', idx === 2);
+        byId('vt-camera').classList.toggle('active', idx === 3);
+        document.body.classList.toggle('camera-view', idx === 3);
+        if(idx === 3) { Likely.render(); Camera.paint(); }
         if(gameActive && !byId('btn-next').disabled) byId('btn-next').classList.toggle('early', !inScoreView() && !isTurnOver());
         document.querySelectorAll('.dart-obj').forEach(d => d.classList.toggle('hidden-in-grid', !big && idx > 0));
     }
@@ -1763,6 +1807,7 @@
     function updateScoreAvailability() {
         const fits = totalsFit(), leave = !fits && currentMainView === 2;
         document.body.classList.toggle('no-score', !fits);
+        if(cameraShown()) switchMainView(3, 'auto', false);
         if(leave) {
             switchMainView(0, 'auto', false);
             scoreViewParked = true;
@@ -1795,6 +1840,7 @@
     function isTurnOver() {
         const p = players[currentPlayerIndex];
         if(!p) return true;
+        if(bullOff) return isThrown(dartState[0]);
         if(hasTotal()) return true;
         if(dartState.every(isThrown)) return true;
         if(gameMode === 'countup' || gameMode === 'shanghai') return false;
@@ -2077,7 +2123,7 @@
 
     // Replaces whatever this round had; null empties it.
     function setTotal(total, n = 3) {
-        if(!canThrow()) return;
+        if(!canThrow() || bullOff) return;
         dartState = emptyDarts();
         if(total !== null) Object.assign(dartState[0], { total, n });
         selectedSlot = null;
@@ -2114,7 +2160,7 @@
     }
 
     function updateScorePad(res) {
-        const can = canThrow(), finish = gameMode === 'x01' && hasTotal() && res.isWin;
+        const can = canThrow() && !bullOff, finish = gameMode === 'x01' && hasTotal() && res.isWin;
         document.querySelectorAll('.s-key').forEach(b => { b.disabled = !can; });
         byId('key-back').disabled = !can || !hasTotal();
         byId('key-bust').style.visibility = gameMode === 'x01' ? '' : 'hidden';
@@ -2169,11 +2215,13 @@
                 const way = getCheckoutHint(res.rem, left, checkoutRule);
                 if(way) { hint = way.join(' · '); cls = 'win'; }
             }
+            if(bullOff) { scoreEl.textContent = p.score; hint = 'Closest to bull'; cls = 'win'; }
             hintEl.textContent = hint;
             hintEl.className = `turn-hint ${cls}`;
             if(gameMode === 'cricket') col.querySelector('.cricket-marks').outerHTML = cricketMarksHtml(res.marks);
         }
 
+        document.body.classList.toggle('bull-off', !!bullOff);
         const active = canThrow() ? activeDartIndex() : -1;
         // Thrown darts can be moved once they no longer cover fields still to be tapped.
         byId('section-visual').classList.toggle('adjustable', canThrow() && active === -1);
@@ -2192,12 +2240,11 @@
         byId('turn-label').textContent = gameMode === 'cricket' ? 'Marks' : 'Turn';
 
         showInstead();
+        Likely.render();
         updateGridHints(res);
         updateScorePad(res);
         Voice.turnChanged();
         Caller.look();
-        byId('btn-mic').disabled = !canThrow() && !Voice.on;
-        byId('btn-cam').disabled = !canThrow() && !Stand.state.on;
         updateActionButtons(res);
         Online.updateTitle();
     }
@@ -2210,10 +2257,10 @@
         else if(!gameActive) label = 'Rematch ↻';
         else if(!mine) { label = Online.isConnected() ? `${players[currentPlayerIndex].name}’s turn` : 'Reconnecting…'; disabled = true; }
         else {
-            const n = nextPlayerIndex();
+            const n = bullOff && bullOff.length === players.length - 1 ? currentPlayerIndex : nextPlayerIndex();
             const after = n !== currentPlayerIndex ? `Next: ${players[n].name}` : 'Next';
-            const wins = res.isWin && (gameMode === 'x01' || gameMode === 'clock' || gameMode === 'cricket' || res.isShanghai);
-            label = wins ? 'Finish 🎯' : (res.isBust ? `Bust · ${after}` : after);
+            const wins = !bullOff && res.isWin && (gameMode === 'x01' || gameMode === 'clock' || gameMode === 'cricket' || res.isShanghai);
+            label = wins ? 'Finish 🎯' : (res.isBust && !bullOff ? `Bust · ${after}` : after);
             ready = isTurnOver() || inScoreView();
         }
         next.textContent = label;
@@ -2278,7 +2325,12 @@
         const target = undoTarget();
         if(target === -1) return;
         const entry = undoStack.pop();
-        if(entry && entry.outs) {
+        if(entry && entry.bull) {
+            players = entry.bull.order.map(n => players.find(p => p.name === n));
+            bullOff = entry.bull.thrown;
+            currentPlayerIndex = entry.idx;
+            dartState = entry.darts;
+        } else if(entry && entry.outs) {
             entry.outs.forEach(i => { if(players[i]) delete players[i].out; });
             currentPlayerIndex = entry.idx;
         } else if(entry) {
@@ -2318,12 +2370,38 @@
             return;
         }
         if(!Online.controls(currentPlayerIndex)) return;
+        if(bullOff && !Online.isGuest()) { commitBull(); return; }
         if(hasTotal() && IMPOSSIBLE_TOTALS.includes(dartState[0].total)) { toast(`${dartState[0].total} is not possible with three darts`); return; }
         // Nothing typed is a round without points.
-        if(inScoreView() && !dartState.some(isThrown)) dartState = [{ ...emptyDarts()[0], total: 0, n: 3 }, ...emptyDarts().slice(1)];
+        if(inScoreView() && !bullOff && !dartState.some(isThrown)) dartState = [{ ...emptyDarts()[0], total: 0, n: 3 }, ...emptyDarts().slice(1)];
         selectedSlot = null;
         if(Online.isGuest()) Online.act('next', { darts: dartState });
         else commitTurn();
+    }
+
+    // --- WHO STARTS ---
+    // One dart each: whose is nearest to the bull starts, the others follow in the order of theirs, and as they were where two are equal.
+    function commitBull() {
+        const p = players[currentPlayerIndex], d = dartState[0], at = d.x !== undefined ? d : getBoardCoordinates(d.val, d.mult);
+        const r = !d.val ? 999 : d.x === undefined && d.val >= 25 ? (d.val === 50 ? 6 : 22) : Math.hypot(at.x, at.y);
+        undoStack.push({ idx: currentPlayerIndex, bull: { thrown: bullOff, order: players.map(o => o.name) }, darts: dartState });
+        bullOff = [...bullOff, { name: p.name, r, label: dartLabel({ v: d.val, m: d.mult }) }];
+        if(bullOff.length < players.length) currentPlayerIndex++;
+        else {
+            const far = Object.fromEntries(bullOff.map(t => [t.name, t.r]));
+            players = players.slice().sort((a, b) => far[a.name] - far[b.name]);
+            bullOff = null;
+            currentPlayerIndex = 0;
+            toast(`${players[0].name} starts`, 4000);
+        }
+        dartState = emptyDarts();
+        gameRev++;
+        renderGame();
+        saveGame();
+    }
+
+    function cleanBull(list) {
+        return Array.isArray(list) ? list.map(t => ({ name: String(t.name), r: Number(t.r) || 0, label: String(t.label) })) : null;
     }
 
     function setupSwipeObserver() {
@@ -2331,7 +2409,8 @@
         slider.addEventListener('scroll', () => {
             if(!slider.offsetWidth) return;
             if(bigScreen.matches) return; // nothing to swipe there
-            currentMainView = Math.round(slider.scrollLeft / slider.offsetWidth);
+            const at = Math.round(slider.scrollLeft / slider.offsetWidth);
+            currentMainView = at === 2 && !totalsFit() ? 3 : at;
             updateViewToggleUI(currentMainView);
         });
     }
@@ -2628,7 +2707,7 @@
         const wins = seriesWins();
         setupPlayers = Online.stillHere(players.map(p => p.name));
         if(!setupPlayers.length) { openSetupModal(); return; }
-        // Rotate the throwing order so someone else starts.
+        // Rotate the throwing order so someone else starts (startGame does the other orders).
         setupPlayers.push(setupPlayers.shift());
         setupGameMode = gameMode;
         setupCheckoutRule = checkoutRule;
@@ -4715,6 +4794,8 @@
         checkoutRule = setupCheckoutRule || 'double';
         maxRounds = setupMaxRounds || 8;
 
+        if(setupOrder === 'random') shuffleSetupPlayers();
+
         const startScore = gameMode === 'x01' ? (setupStartScore || 501) : (gameMode === 'clock' ? 1 : 0);
         startScoreVal = startScore;
 
@@ -4731,6 +4812,7 @@
         if(gameMode === 'cricket') players.forEach(p => { p.marks = {}; });
         dartState = emptyDarts();
         undoStack = [];
+        bullOff = setupOrder === 'bull' && players.length > 1 ? [] : null;
         gameRev++;
         gameActive = true;
         currentPlayerIndex = 0;
@@ -4759,6 +4841,7 @@
     // One small line under each score: average, marks or progress.
     function statLine(p, active) {
         if(p.out) return 'out';
+        if(bullOff) { const t = bullOff.find(o => o.name === p.name); return t ? escapeHtml(t.label) : ''; }
         const st = computePlayerGameStats({ gameMode, startScore: startScoreVal, players }, p.name);
         if(gameMode === 'clock') return `${Math.min(21, Math.max(0, (p.score || 1) - 1))}/21`;
         if(gameMode === 'countup') return `${st.turns}/${maxRounds}${st.turns ? ` · avg ${st.threeDartAvg.toFixed(1)}` : ''}`;

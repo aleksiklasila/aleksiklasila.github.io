@@ -1,8 +1,7 @@
 // Runs the speech network away from the page, so that the page stays smooth.
 // In: {do: 'load', fetch: may download}, {do: 'hear', id, audio, round: a whole round may be said, again: a second opinion}
-// and {do: 'which', id, audio, words: {word: meaning}}, which tells which one of them it was, if any.
 // Out: progress, downloaded, ready, heard and failed.
-importScripts('ort.webgpu.min.js?v=1', 'grammar.js?v=3', 'letters.js?v=2');
+importScripts('ort.webgpu.min.js?v=1', 'grammar.js?v=4', 'letters.js?v=3');
 ort.env.wasm.wasmPaths = new URL('./', location.href).href;
 // Several cores only where ../isolate.js has made it possible, and not if that has failed here before.
 const CORES = navigator.hardwareConcurrency || 1, THREADS = !self.crossOriginIsolated || /[?&]one/.test(location.search) ? 1 : CORES > 2 ? Math.min(4, CORES - 1) : CORES;
@@ -103,8 +102,7 @@ onmessage = ({ data }) => {
             if(data.do === 'load') return;
             const start = performance.now(), short = data.audio.length < RATE * 0.1;
             const lp = short ? [] : await letters(data.again ? faster(data.audio) : data.audio);
-            const word = data.do === 'which' && !short && SpeechLetters.which(lp, data.words, SpeechGrammar.oneOf(Object.keys(data.words)), data.least);
-            const texts = data.do === 'which' ? word ? [{ text: word, p: 1 }] : [] : SpeechLetters.texts(lp, SpeechGrammar.sayings(data.round), model.words);
+            const texts = SpeechLetters.texts(lp, SpeechGrammar.sayings(data.round), model.words);
             postMessage({ is: 'heard', id: data.id, texts, ms: Math.round(performance.now() - start) });
         } catch(e) {
             model = null; loading = null;
