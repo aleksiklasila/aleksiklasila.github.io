@@ -145,11 +145,28 @@
     ALL.forEach(l => $('letterMode').add(new Option(l, l)));
 
     /* ---------- Category groups ---------- */
+    // level: listed under difficulty instead of topics.
     // names: always available. plain: the same, but with no Wikipedia category to link to. roots: Wikipedia categories whose subcategories are added to them.
     const GROUPS = {
       easy: {
-        label: 'Helpot',
-        names: 'Ammatit|Kaupungit|Maat|Eläimet|Linnut|Kalat|Hyönteiset|Kasvit|Puut|Kukat|Hedelmät|Marjat|Vihannekset|Ruokalajit|Juomat|Makeiset|Mausteet|Urheilulajit|Soittimet|Vaatteet|Kielet|Joet|Järvet|Saaret|Värit|Työkalut|Huonekalut|Lautapelit|Videopelit|Elokuvat|Televisiosarjat|Yhtyeet|Sairaudet|Automerkit|Koirarodut|Aseet|Kodinkoneet|Keittiövälineet|Ajoneuvot|Urheilijat|Etunimet|Sukunimet'
+        label: 'Helppo', level: true,
+        names: 'Ammatit|Kaupungit|Maat|Eläimet|Linnut|Kalat|Hyönteiset|Kasvit|Puut|Kukat|Hedelmät|Marjat|Vihannekset|Ruokalajit|Juomat|Makeiset|Mausteet|Urheilulajit|Soittimet|Vaatteet|Kielet|Joet|Järvet|Saaret|Värit|Työkalut|Huonekalut|Lautapelit|Videopelit|Elokuvat|Televisiosarjat|Yhtyeet|Sairaudet|Automerkit|Koirarodut|Aseet|Kodinkoneet|Keittiövälineet|Ajoneuvot|Urheilijat|Etunimet|Sukunimet',
+        plain: 'Ruoat|Lelut|Harrastukset|Adjektiivit|Verbit|Ihmisen ruumiinosat|Julkkikset|Tuotemerkit|Asiat keittiössä|Asiat koulussa|Asiat ruokakaupassa|Asiat mökillä|Asiat metsässä|Asiat kotona|Asiat ulkona|Asiat, joista lapset pitävät'
+      },
+      medium: {
+        label: 'Keskitaso', level: true,
+        names: 'Pääkaupungit|Suomen kaupungit|Suomen kunnat|Suomalaiset yritykset|Suomalaiset laulajat|Suomalaiset yhtyeet|Suomalaiset näyttelijät|Suomalaiset urheilijat|Suomalaiset poliitikot|Suomalaiset elokuvat|Suomalaiset televisiosarjat|Kirjailijat|Näyttelijät|Laulajat|Sarjakuvahahmot|Nisäkkäät|Puut|Tanssit|Kodinkoneet|Tieteenalat|Mausteet|Leivonnaiset',
+        plain: 'Euroopan kaupungit|Lomakohteet|Maailman nähtävyydet|Kansallisuudet|Suomalaiset ruoat|Suomalaiset tuotemerkit|Joululaulut|Lastenohjelmat|Disney-hahmot|Satuhahmot|Videopelihahmot|Tunteet|Luonteenpiirteet|Pizzan täytteet|Kouluaineet ja koulusanat|Asiat käsilaukussa|Asiat autotallissa|Asiat saunassa|Asiat sairaalassa|Asiat lentokentällä|Asiat, jotka ovat punaisia|Asiat, jotka ovat pyöreitä|Asiat, jotka lentävät|Asiat, jotka haisevat|Asiat, jotka pitävät ääntä'
+      },
+      hard: {
+        label: 'Vaikea', level: true,
+        names: 'Alkuaineet|Keksijät|Keksinnöt|Filosofit|Säveltäjät|Taidemaalarit|Jumalat|Presidentit|Kuninkaat|Tutkimusmatkailijat|Musikaalit|Suomen joet|Suomen järvet|Suomen saaret|Suomen ministerit|Suomen linnat|Suomalaiset keksijät|Suomalaiset runoilijat|Suomalaiset säveltäjät|Suomalaiset olympiavoittajat|Suomalaiset ralliautoilijat|Helsingin kaupunginosat|Juustot|Petolinnut|Matelijat',
+        plain: 'Afrikan paikat|Etelä-Amerikan paikat|Yhdysvaltojen osavaltiot ja kaupungit|Elokuvahahmot|Raamatun henkilöt|Historian tapahtumat|Historialliset ammatit|Kemian sanat|Avaruuden sanat|Merenkulun sanat|Oikeussanat|Sivistyssanat|Suomen murresanat|Suomalaiset sananlaskut|Suomalaiset iskelmät|Kankaat ja materiaalit|Lääkkeet ja vitamiinit|Koneen osat|Fobiat ja pelot|Kirjojen nimet|Asiat, jotka ovat teräviä|Asiat, joita on vain yksi|Asiat, joita ei voi ostaa'
+      },
+      impossible: {
+        label: 'Mahdoton', level: true,
+        names: 'Keisarit|Oopperat|Sammakkoeläimet|Yhdysvaltain presidentit|Suomalaiset kenraalit|Suomalaiset missit|Suomalaiset mäkihyppääjät|Suomalainen mytologia|Suomen tunturit|Suomen kansallispuistot|Suomen lentoasemat|Suomen huvipuistot|Suomen niemet|Suomen murteet|Suomen puolueet|Suomen maakunnat|Suomen entiset kunnat|Turun kaupunginosat|Tampereen kaupunginosat|Helsingin kadut',
+        plain: 'Tähdistöt|Planeetat ja kuut|Kivilajit ja mineraalit|Dinosaurukset|Ihmisen luut|Ihmisen lihakset|Valuutat|Paavit|Nobel-voittajat|Formula 1 -maailmanmestarit|Olympiakaupungit|Shakespearen näytelmät ja hahmot|Kreikkalaiset jumalat ja sankarit|Ohjelmointikielet|Kirjasintyypit|Solmut|Purjeveneen osat|Hevosrodut|Viinirypäleet|Pastalajit|Kampaukset|Taidesuuntaukset|Runomitat ja tyylikeinot|Sotilasarvot|Käärmeet|Hait|Kuolleet kielet|Entiset valtiot|Muumilaakson asukkaat|Kalevalan hahmot'
       },
       finland: {
         label: 'Suomi',
@@ -249,7 +266,8 @@
         el.append(...entries.map(([value, text]) => new Option(text, value)));
         return el;
       };
-      $('group').replaceChildren(options('Valmiit', Object.entries(GROUPS).map(([k, g]) => [k, g.label])));
+      const preset = level => Object.entries(GROUPS).filter(([, g]) => !!g.level === level).map(([k, g]) => [k, g.label]);
+      $('group').replaceChildren(options('Vaikeustaso', preset(true)), options('Aiheet', preset(false)));
       if (lists.length) $('group').prepend(options('Omat', lists.map(l => ['own:' + l.id, l.name])));
       $('group').value = selected;
       if (!$('group').value) $('group').value = 'easy';
