@@ -5,6 +5,7 @@ const SpeechLetters = (() => {
     const IS = Object.fromEntries([...CHARS].map((c, i) => [c, i]));
     const add = (a, b) => a < -1e8 ? b : b < -1e8 ? a : a > b ? a + Math.log1p(Math.exp(b - a)) : b + Math.log1p(Math.exp(a - b));
     const GAME = 4, WORDS = 5; // how much worse than plain letters what can be said in the game, or loose words, may fit
+    const LONGER = 0.3, FROM = 10; // and for each letter after the first ones: ordinary talk does not come that near by chance
     const RARE = 0.3; // how much a rare word costs
 
     // Goes through the sound keeping the likeliest texts. grow(state, text, put) tells what may follow each.
@@ -97,7 +98,7 @@ const SpeechLetters = (() => {
         const free = plain(lp);
         if(!free.length) return [];
         const game = within(lp, grammar);
-        if(game.length && game[0].fit - free[0].fit >= -GAME) return game;
+        if(game.length && game[0].fit - free[0].fit >= -GAME - LONGER * Math.max(0, game[0].text.length - FROM)) return game;
         const loose = ofWords(lp, words);
         return loose.length && loose[0].fit - free[0].fit > -WORDS ? loose : free;
     }

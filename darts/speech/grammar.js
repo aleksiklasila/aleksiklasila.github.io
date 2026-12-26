@@ -66,11 +66,21 @@ const SpeechGrammar = (() => {
         say(['', 'mun', 'hei'], place, ['', 'tikka', 'heitto'], ['oli', 'on', 'olikin', 'oliki'], ['', 'kyllä'], ['sinkku', 'ohi', ...ring]);
         say(dart, ['oli', 'olikin', 'oliki', 'on'], ['ohi', 'sinkku', ...ring, dart]);
         say(['toi', 'se'], [dart, ...place], 'ei', ['ollu', 'ollut'], [...ring, 'ohi', dart]);
-        say(['', 'toi', 'se', 'mun'], [...place, ...ones.map(l => l[l.length - 1])], ['', 'tikka'], ['tippu', 'tippui', 'putos', 'putosi', 'kimpos', 'kimposi', 'irtos'], ['', 'pois', 'maahan', 'lattialle']);
+        say(['', 'toi', 'se', 'mun'], [...place, ...ones.map(l => l[l.length - 1])], ['', 'tikka'], ['tippu', 'tippui', 'putos', 'putosi', 'kimpos', 'kimposi', 'irtos'], ['', 'pois', 'maahan', 'lattialle', 'taulusta']);
         say(['', 'toi', 'se', 'mun'], place, ['', 'tikka'], ['ei osunu', 'ei osunut', 'ei pysyny', 'ei pysynyt', 'ei jääny', 'ei jäänyt'], ['', 'tauluun', 'taulussa']);
         const into = ['ykköseks', 'kakkoseks', 'kolmoseks', 'neloseks', 'vitoseks', 'kutoseks', 'kuutoseks', 'seiskaks', 'kasiks', 'ysiks', 'kympiks', 'tuplaks', 'triplaks', 'sinkuks', 'ohiks', 'hudiks', 'bulliks'];
         say(['vaihda', 'muuta', 'laita', 'korjaa', 'merkkaa', 'pistä'], [...place, ...number], into.flatMap(w => [w, `${w}i`]));
         say(['vaihda', 'muuta', 'laita', 'korjaa', 'merkkaa', 'pistä'], ['ekaks', 'tokaks', 'vikaks', 'kolmanneks'], dart);
+        // "vikana tuli kolmonen", "toka osui bulliin", "se kakskyt meni ohi"
+        const onto = ['ykköseen', 'kakkoseen', 'kolmoseen', 'neloseen', 'vitoseen', 'kutoseen', 'kuutoseen', 'seiskaan', 'kasiin', 'ysiin', 'kymppiin', 'kakskyttiin', 'kakskytiin', 'bulliin', 'ulkobulliin'];
+        const start = ['', 'joo', 'mut', 'joo mut', 'ei kun', 'eiku', 'hei'];
+        say(start, ['ekana', 'tokana', 'vikana', 'kolmantena', 'ekaks', 'tokaks', 'vikaks'], ['tuli', 'oli', 'meni'], dart);
+        say(start, place, ['', 'tikka'], ['osu', 'osui', 'meni', 'lensi'], [(at) => row(at, ['', ...ring], onto), 'ohi']);
+        say(start, place, ['', 'tikka'], ['oli', 'on', 'meni', 'oli kyllä', 'meni kyllä'], [dart, 'ulkona', ...ring]);
+        say(['', 'se', 'toi'], [...number, (at) => row(at, ring, number)], ['meni', 'oli', 'lensi', 'osui'], ['', 'kyllä'], 'ohi');
+        say(start, ['', 'tossa', 'siinä'], ['ekassa', 'tokassa', 'vikassa'], ['on', 'oli', 'pitäis olla', 'piti olla'], dart);
+        say(start, place, ['', 'tikka'], ['on', 'oli'], ['', 'kyllä'], ['ykkösessä', 'kakkosessa', 'kolmosessa', 'nelosessa', 'vitosessa', 'kutosessa', 'seiskassa', 'kasissa', 'ysissä', 'kympissä', 'kahdessa', 'kolmessa', 'neljässä', 'viidessä', 'kuudessa', 'seittemässä', 'kaheksassa', 'yheksässä']);
+        say(['tokan kohalla', 'ekan kohalla', 'vikan kohalla'], ['on', 'oli'], ['virhe', 'väärin'], ['', 'se oli', 'se on'], dart);
         say([...place, ...number], ['piti olla', 'pitäis olla', 'pitäisi olla', 'kuuluis olla', 'kuuluu olla'], dart);
         say(['eka ja toka', 'eka ja vika', 'toka ja vika', 'kaikki', 'molemmat', 'loput', 'muut', 'kaks vikaa', 'kaks ekaa'], ['', 'oli', 'meni'], ['ohi', 'huti']);
         if(round === 'clock') {

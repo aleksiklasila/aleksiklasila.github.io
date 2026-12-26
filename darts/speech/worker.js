@@ -2,7 +2,7 @@
 // In: {do: 'load', fetch: may download}, {do: 'hear', id, audio, round: a whole round may be said, again: a second opinion}
 // and {do: 'which', id, audio, words: {word: meaning}}, which tells which one of them it was, if any.
 // Out: progress, downloaded, ready, heard and failed.
-importScripts('ort.webgpu.min.js?v=1', 'grammar.js?v=2', 'letters.js?v=1');
+importScripts('ort.webgpu.min.js?v=1', 'grammar.js?v=3', 'letters.js?v=2');
 ort.env.wasm.wasmPaths = new URL('./', location.href).href;
 // Several cores only where ../isolate.js has made it possible, and not if that has failed here before.
 const CORES = navigator.hardwareConcurrency || 1, THREADS = !self.crossOriginIsolated || /[?&]one/.test(location.search) ? 1 : CORES > 2 ? Math.min(4, CORES - 1) : CORES;

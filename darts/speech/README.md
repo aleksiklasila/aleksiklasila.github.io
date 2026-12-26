@@ -31,6 +31,8 @@ The commonest words of `words.txt` were counted from the same texts.
 
 A third of those sentences were not used for training or tuning either one, and there it was 184 to 181 at first hearing. `grammar.js` was then widened with what was missed. On interviews of real people it gets 26 % of the letters wrong; before the interviews were added to its training it was 54 %, though the computer voices had shown no difference. A last set of 55 sentences, new to both and heard 234 times: 182 right and 13 wrong, and 169 and 9 with the one before. One bit of other talk was scored, in a loud room before anything had been thrown.
 
+Then more ways to say a correction were added, and a long sentence may be a little less clear than a short one and still count (`LONGER` in `letters.js`). Another 55 new sentences, 234 recordings: 183 right and 13 wrong with that (180 and 13 without), and 208 and 6 after what was missed in them was put right too. Twenty minutes of real Finnish talk scored nothing. Training the network once more with louder talk in the background got more of the made-up voices right but fewer of the real people's numbers (60 of 81, not 64), so it was not taken in.
+
 Real voices next to a real dartboard have not been measured.
 
 A phrase of three seconds takes about half a second on three cores of a computer, and a second on one.
