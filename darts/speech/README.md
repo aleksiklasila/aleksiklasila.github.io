@@ -1,32 +1,45 @@
 # Speech recognition
 
-`worker.js` turns speech into text on the device itself, so what is said never leaves the phone. `../speech-intent.js` then finds out what the text means for the game. When it was not heard clearly, the game helps to choose: more points than there are left, or a round that hardly ever comes up, is less likely.
+`worker.js` turns Finnish speech into text on the device itself, so what is said never leaves the phone. `../speech-intent.js` then finds out what the text means for the game. When it was not heard clearly, the game helps to choose: more points than there are left, or a round that hardly ever comes up, is less likely.
 
-The network is [Parakeet Ultra](https://huggingface.co/moondream/parakeet-ultra) by Moondream, based on [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA. It knows 25 languages, English and Finnish among them, and finds out by itself which one is spoken. It is downloaded once (442 MB) from Hugging Face when the user asks for it:
+The network is `finnish.*.bin` (one ONNX file in 8 bits, cut into four, 96 MB). It is downloaded once, when the user asks for it, and runs on the processor. It tells how likely each letter is for every 1/50 s of sound. `letters.js` looks for what was said in three ways and takes the first that fits the sound almost as well as plain letters do:
 
-- encoder in 4 bits for WebGPU: [ryusei-46/parakeet-ultra-ONNX-WebGPU](https://huggingface.co/ryusei-46/parakeet-ultra-ONNX-WebGPU), CC BY 4.0
-- decoder in 8 bits: [Olicorne/parakeet-tdt-0.6b-v3-ultra-onnx](https://huggingface.co/Olicorne/parakeet-tdt-0.6b-v3-ultra-onnx), CC BY 4.0
+1. anything that can be said in the game (`grammar.js`),
+2. loose words (`words.txt`, with how rare each is),
+3. the letters as they come.
 
-It runs on the graphics chip, or on the processor where there is no WebGPU. `vocab.txt` comes from the first of these.
+## Where the network comes from
 
-## Right on the first try
+It is [wav2vec2-base-fi-voxpopuli-v2-finetuned](https://huggingface.co/Finnish-NLP/wav2vec2-base-fi-voxpopuli-v2-finetuned) by Finnish-NLP (Apache 2.0), trained further and made smaller for this app. It was trained further with
 
-928 recordings of rounds from simulated games, made after the word lists were ready, in Finnish, with twelve artificial voices (two of them robotic, and hardest to hear), heard as with WebGPU:
+- interviews of real people from 38 places in Finland: [Samples of Spoken Finnish](https://huggingface.co/datasets/GAIK-project/skn-finnish-dialects-asr) by the Institute for the Languages of Finland, CC BY 4.0,
+- Finnish read aloud: [FLEURS](https://huggingface.co/datasets/google/fleurs) by Google, CC BY 4.0,
+- darts talk by computer voices, made for this, with echo and other people talking mixed in.
 
-| Speech | Entered right | Right one offered to choose from | Entered wrong |
-|---|---|---|---|
-| Clear | 444 of 464 | 3 | 5 |
-| With echo and loud talk around | 426 of 464 | 22 | 13 |
+The commonest words of `words.txt` were counted from the same texts.
 
-What was missed then has been worked on since. English does better: 305 of 320 in the last test, which was also used for tuning.
+## How well it hears
 
-In Finnish a sound is first heard after one Finnish word (the end of `finnish.pcm`): a single short word ("viis") says too little about the language, and what comes before it settles that. If the result is not sure, it is heard alone as well, and then after the round before it. If the app would still have to ask, the choices appear and the sound is heard once more, a little faster; when both put the same round first, it goes in. A round that went in with little certainty is heard again too, and if it is surely another one that way, the app asks. In English it is heard alone first, and not once more. Without WebGPU one look takes seconds, so it is heard only once speaking pauses, and with a single processor core at most twice. That got 856 of the last 928 recordings right, 23 wrong; hearing them as above 867, 13 wrong.
+702 recordings of sentences said during a game (by twelve computer voices, two of which it was not trained with; a third of the recordings with echo and other people talking), next to the 442 MB network that was here before it:
 
-Several cores at once need headers that GitHub Pages does not send. Where there is no WebGPU, `../isolate.js` adds them, and the page loads itself once more right after it is first opened. That more than halves the time of a look.
+| | This one | The one before |
+|---|---|---|
+| Entered right | 582 | 581 |
+| Entered wrong | 29 | 31 |
+| Other talk taken for a score | 0 | 0 |
+| Number words found in 68 recordings of real people | 64 of 81 | 61 of 81 |
 
-`finnish.pcm` is an artificial voice, made with [Supertonic](https://huggingface.co/Supertone/supertonic-3): "Tripla kakskyt, viisi ja ykkönen. Kuuskytkolme."
+A third of those sentences were not used for training or tuning either one, and there it was 184 to 181 at first hearing. `grammar.js` was then widened with what was missed. On interviews of real people it gets 26 % of the letters wrong; before the interviews were added to its training it was 54 %, though the computer voices had shown no difference. A last set of 55 sentences, new to both and heard 234 times: 182 right and 13 wrong, and 169 and 9 with the one before. One bit of other talk was scored, in a loud room before anything had been thrown.
 
-A round goes in by itself only when it is clear enough. Otherwise the app shows what it may have been.
+Then more ways to say a correction were added, and a long sentence may be a little less clear than a short one and still count (`LONGER` in `letters.js`). Another 55 new sentences, 234 recordings: 183 right and 13 wrong with that (180 and 13 without), and 208 and 6 after what was missed in them was put right too. Twenty minutes of real Finnish talk scored nothing. Training the network once more with louder talk in the background got more of the made-up voices right but fewer of the real people's numbers (60 of 81, not 64), so it was not taken in.
+
+Real voices next to a real dartboard have not been measured.
+
+A phrase of three seconds takes about half a second on three cores of a computer, and a second on one.
+
+Several cores at once need headers that GitHub Pages does not send. `../isolate.js` adds them, and the page loads itself once more right after it is first opened.
+
+A round goes in by itself only when it is clear enough. Otherwise the app shows what it may have been. One that went in with little certainty is heard once more, a little faster, and what it may be instead is offered.
 
 `node darts/speech/test.js` checks the words without the network: tens of thousands of rounds, everyday sentences, every spoken Finnish number and its case endings.
 
@@ -43,16 +56,5 @@ what went in, and the microphone is deaf while it speaks. Each helps the other:
   only if something has just moved at the board: otherwise somebody is saying what they aim at.
 - A dart on a wire is asked about aloud, and "joo" or "ei" answers it.
 - Questions are answered aloud (`wish`, `Caller.tell`): "paljonko jäljellä?", "mitä heitän?", "mikä on tilanne?", and "uusintaottelu" when the game is over.
-- A short command that came out as nothing ("peru" heard as "never") is tried again: the network tells which of the few commands the
-  sound fits, if any (`which`). Right went from 88 to 96 of 128, and no small talk was taken for one.
+- A short answer that came out as nothing is tried again: which of "joo", "kyllä" and "ei" does the sound fit, if any (`which`)?
 - What it could be instead is in the corner of the slot, and a tap swaps it (`offerInstead` in `index.html`).
-
-Measured with 80 made-up corrections in Finnish that were not used for tuning, four computer voices each:
-275 of 320 corrected right, 4 wrong, most of the others offered in the corner. Of 40 sentences of other talk none changed anything.
-Real voices in a real room have not been measured.
-
-## The other games
-
-Around the Clock and Shanghai need only a few words, so the page tells the network which ones fit just now (`likely`), and
-what sounds much like one of them is taken for it (`slips`): "seiska tohi kasi". For Cricket, and next to the camera
-with the fields around the darts, the same made more mistakes than it mended. On 312 rounds not used for tuning, right went from 269 to 282.

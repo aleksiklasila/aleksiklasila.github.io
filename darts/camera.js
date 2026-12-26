@@ -1,5 +1,5 @@
-// The camera and the board: turns points of the picture into fields, opens the camera, and shows a small
-// picture beside the board while the camera is still being aimed. Reading the darts is in stand.js.
+// The camera and the board: turns points of the picture into fields, opens the camera, and shows what
+// the camera sees. Reading the darts is in stand.js.
 // The camera never takes the screen or keeps anyone waiting: tapping and saying the darts work all the time.
 const Camera = (() => {
     const { CAL, fit, at: mapPoint } = BoardMath;
@@ -26,7 +26,7 @@ const Camera = (() => {
 
     const fieldOf = (p) => { const [x, y] = toAppBoard(p); return { ...fieldAt(x, y), x, y }; };
     const sameField = (a, b) => a.val === b.val && a.mult === b.mult;
-    const label = (d) => d.val ? dartLabel({ v: d.val, m: d.mult }) : 'Miss';
+    const label = (d) => d.val ? dartLabel({ v: d.val, m: d.mult }) : '0';
 
     // A dart within a hair of a wire, or one that the network is not sure of: what else could it be?
     function otherField(f, sure) {
@@ -76,7 +76,7 @@ const Camera = (() => {
             if(my !== opening) return;
             opening = 0;
             working(false);
-            toast(e.name === 'NotAllowedError' ? 'Salli kamera' : 'Kamera ei toimi', 5000);
+            toast({ NotAllowedError: 'Salli kamera selaimen asetuksissa', NotFoundError: 'Kameraa ei löydy', NotReadableError: 'Toinen sovellus käyttää kameraa' }[e.name] || 'Kamera ei toimi', 5000);
         }
     }
 
@@ -84,7 +84,7 @@ const Camera = (() => {
     function load(my) {
         let told = false;
         const slow = setTimeout(() => { if(my === tries && (opening || Stand.state.on)) { told = true; toast('Ladataan kameraa…', 4000); } }, 4000);
-        DartVision.load().then(() => { if(told && Stand.state.on) toast('Kamera valmis'); }, () => {}).finally(() => clearTimeout(slow));
+        DartVision.load().then(() => { ready = true; if(told && Stand.state.on) toast('Kamera valmis'); }, () => {}).finally(() => clearTimeout(slow));
     }
 
     // The board and a little around it, inside the picture.
@@ -94,42 +94,67 @@ const Camera = (() => {
         return { x, y, w: Math.min(w, Math.max(...xs) + pad) - x, h: Math.min(h, Math.max(...ys) + pad) - y };
     }
 
-    // While the board is being looked for, a small picture shows where the camera points. It closes in on the board.
-    let painting = false;
+    // What the camera sees is on the screen for as long as it is on. It is large until the board has been found,
+    // then small in the corner; a tap makes it large or small again.
+    let painting = false, large = false, found = 0, ready = false, shown = '', lostAt = 0;
     function paint() {
+        large = true; found = 0; lostAt = performance.now();
         if(painting) return;
         painting = true;
-        const c = byId('camera-eye'), step = () => {
+        const box = byId('camera-view'), step = () => {
             const eye = Stand.eye;
-            c.style.display = eye ? 'block' : 'none';
-            if(!Stand.state.on) { painting = false; return; }
-            if(eye) draw(c, eye);
-            eye ? requestAnimationFrame(step) : setTimeout(step, 200);
+            box.style.display = eye ? 'block' : 'none';
+            if(!eye) { painting = false; return; }
+            if(!found && eye.cal) found = performance.now();
+            if(found && found !== Infinity && performance.now() - found > 1200) { found = Infinity; large = false; } // long enough to see that it was found
+            if(!found && dartState.some(isThrown)) { found = Infinity; large = false; } // somebody scores by hand: out of the way
+            draw(byId('camera-eye'), eye);
+            if(eye.cal || !ready) lostAt = performance.now();
+            // Under about 150 pixels across, or blurred, the darts are not seen for sure.
+            const text = !ready ? 'Ladataan…' : !eye.cal ? (performance.now() - lostAt > 4000 ? 'Näytä koko taulu' : 'Etsitään taulua') : eye.tips.length ? eye.tips.map(t => t.name).join('  ') : eye.size < 280 ? 'Vie lähemmäs' : eye.blurred ? 'Kuva on epätarkka' : 'Taulu näkyy';
+            if(text !== shown) byId('camera-text').textContent = shown = text;
+            box.classList.toggle('found', !!eye.cal);
+            eye.still && !large ? setTimeout(step, 80) : requestAnimationFrame(step);
         };
         step();
     }
+    function resize() { large = !large; found = Infinity; }
 
     function draw(c, { video, cal, tips }) {
         const w = video.videoWidth, h = video.videoHeight;
         if(!w || !h) return;
-        c.style.top = `${byId('view-slider').getBoundingClientRect().bottom - c.offsetHeight - 8}px`;
-        const whole = { x: 0, y: 0, w, h }, to = cal ? boardBox(cal, w, h) : whole;
+        const room = byId('view-slider').getBoundingClientRect(), k0 = large ? Math.min((room.width - 16) / w, (room.height - 16) / h) : 0;
+        const cw = large ? Math.round(w * k0) : 124, ch = large ? Math.round(h * k0) : 124, box = byId('camera-view').style;
+        box.width = `${cw}px`; box.height = `${ch}px`;
+        box.left = `${room.left + (large ? (room.width - cw) / 2 : 8)}px`;
+        box.top = `${large ? room.top + 8 : room.bottom - ch - 8}px`;
+        const whole = { x: 0, y: 0, w, h }, to = cal && !large ? boardBox(cal, w, h) : whole;
         if(!view || view.of !== `${w}x${h}`) view = { ...whole, of: `${w}x${h}` };
-        for(const i in whole) view[i] += (to[i] - view[i]) * 0.12;
-        const size = c.clientWidth, dpr = window.devicePixelRatio || 1;
-        if(c.width !== Math.round(size * dpr)) c.width = c.height = Math.round(size * dpr);
-        const k = size / Math.min(view.w, view.h), ox = size / 2 - (view.x + view.w / 2) * k, oy = size / 2 - (view.y + view.h / 2) * k;
+        for(const i in whole) view[i] += (to[i] - view[i]) * 0.2;
+        const dpr = window.devicePixelRatio || 1;
+        if(c.width !== Math.round(cw * dpr) || c.height !== Math.round(ch * dpr)) { c.width = Math.round(cw * dpr); c.height = Math.round(ch * dpr); }
+        const k = large ? Math.min(cw / view.w, ch / view.h) : Math.max(cw / view.w, ch / view.h), ox = cw / 2 - (view.x + view.w / 2) * k, oy = ch / 2 - (view.y + view.h / 2) * k;
         const ctx = c.getContext('2d'), map = cal && homography(CAL, cal), at = (p) => { const [x, y] = map(p); return [x * k + ox, y * k + oy]; };
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, cw, ch);
         ctx.drawImage(video, ox, oy, w * k, h * k);
         if(!map) return;
         ctx.strokeStyle = '#00e676';
-        ctx.lineWidth = 2;
+        ctx.lineWidth = large ? 3 : 2;
         ctx.beginPath();
         for(let a = 0; a <= 360; a += 10) ctx.lineTo(...at([172 * Math.sin(a * Math.PI / 180), -172 * Math.cos(a * Math.PI / 180)]));
         ctx.stroke();
-        ctx.fillStyle = '#ff4081';
-        tips.forEach(t => { ctx.beginPath(); ctx.arc(...at(t.p), 3.5, 0, 7); ctx.fill(); });
+        ctx.font = `700 ${large ? 15 : 11}px sans-serif`;
+        ctx.textAlign = 'center';
+        tips.forEach(t => {
+            const [x, y] = at(t.p);
+            ctx.fillStyle = '#ff4081';
+            ctx.beginPath(); ctx.arc(x, y, large ? 5 : 3.5, 0, 7); ctx.fill();
+            if(!large) return; // the names are under the picture
+            ctx.lineWidth = 3; ctx.strokeStyle = '#000'; ctx.fillStyle = '#fff';
+            ctx.strokeText(t.name, x, y - 9); ctx.fillText(t.name, x, y - 9);
+        });
     }
 
     // The picture does not tell which dart came first. Where it matters, the darts are put
@@ -151,7 +176,7 @@ const Camera = (() => {
     }
 
     // Whoever has used the camera will use it again: its network is ready before the button is pressed.
-    try { if(localStorage.getItem(USED)) window.addEventListener('load', () => setTimeout(() => DartVision.load().catch(() => {}), 800)); } catch(e) {}
+    try { if(localStorage.getItem(USED)) window.addEventListener('load', () => setTimeout(() => DartVision.load().then(() => { ready = true; }, () => {}), 800)); } catch(e) {}
 
-    return { open, toggle, fieldOf, sameField, offerOther, boardBox, inOrder };
+    return { open, toggle, resize, label, fieldOf, sameField, offerOther, boardBox, inOrder };
 })();

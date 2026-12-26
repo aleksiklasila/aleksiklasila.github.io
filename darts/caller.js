@@ -10,11 +10,11 @@ const Caller = (() => {
     };
     const get = (key) => { try { return localStorage.getItem(key); } catch(e) { return null; } };
     let seen = null, timer = 0, over = ''; // the game as it was last called; the round that has been summed up already
-    let waiting = null, talking = 0, until = 0, waited = 0, warned = false, unlocked = false;
+    let waiting = null, talking = 0, until = 0, waited = 0, unlocked = false;
 
     // Until the button has been used, there is sound only with the phone on a stand.
     const choice = () => get(SOUND) || (get('darts_pro_cam_mute') ? 'off' : '');
-    const on = () => !!window.speechSynthesis && (choice() ? choice() === 'on' : Stand.state.on);
+    const on = () => choice() ? choice() === 'on' : Stand.state.on;
 
     // --- THE GAME IN WORDS ---
     const field = (d, w) => !d.val ? w.miss : d.val === 50 ? w.bull : d.val === 25 ? (d.mult === 2 ? w.bull : w.outer) : `${w.ring[d.mult] || ''}${d.val}`;
@@ -63,13 +63,15 @@ const Caller = (() => {
         return way ? [w.left(rem), ...(whole ? way : way.slice(0, 1)).map(l => spot(l, w))].join(', ') : '';
     }
 
+    let spoken = ''; // what was said last, for "sano uudestaan"
+
     // Answers to questions (speech-intent.js, wish).
     function tell(what) {
         if(!players.length) return;
         const w = W, p = players[currentPlayerIndex], res = calculateScore(p.score, p);
         const target = gameMode === 'clock' ? w.aim(res.nextTarget) : gameMode === 'shanghai' ? w.aim(p.history.length) : '';
         const state = players.map(o => `${o.name} ${gameMode === 'clock' ? (o.finished ? w.done : o.score === 21 ? w.bull : o.score) : o === p && gameActive ? res.rem : o.score}`).join(', ');
-        const text = what === 'who' ? p.name : what === 'aim' ? finish(w, true) || target || (gameMode === 'x01' ? `${w.left(res.rem)}, ${w.ring[3]}20` : state) : what === 'left' ? (gameMode === 'x01' ? w.left(res.rem) : target || state) : state;
+        const text = what === 'repeat' && spoken ? spoken : what === 'who' ? p.name : what === 'aim' ? finish(w, true) || target || (gameMode === 'x01' ? `${w.left(res.rem)}, ${w.ring[3]}20` : state) : what === 'left' ? (gameMode === 'x01' ? w.left(res.rem) : target || state) : state;
         if(on()) speak(text); else toast(text, 4000);
     }
 
@@ -141,15 +143,69 @@ const Caller = (() => {
 
     // --- THE VOICE ---
     function voice(tag) {
+        if(!window.speechSynthesis) return {};
         const all = speechSynthesis.getVoices(), fit = all.filter(v => v.lang.replace('_', '-').toLowerCase().startsWith(tag.slice(0, 2)));
         return { all, best: fit.find(v => v.localService) || fit[0] };
     }
+
+    // Where the device has no Finnish voice, the app's own is used: numbers and words from one recording (caller/).
+    const Own = (() => {
+        let ctx = null, sound = null, at = null, loading = null, playing = [];
+        const wake = () => { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); if(ctx.state === 'suspended') ctx.resume().catch(() => {}); };
+        function load() {
+            wake();
+            return loading = loading || (async () => {
+                const [places, bytes] = await Promise.all([fetch('caller/caller.json?v=1').then(r => r.json()), fetch('caller/caller.mp3?v=1').then(r => r.arrayBuffer())]);
+                sound = await new Promise((ok, fail) => ctx.decodeAudioData(bytes, ok, fail));
+                at = new Map(Object.entries(places).map(([k, v]) => [k.replace('!', ''), v]));
+            })().catch(e => { loading = null; throw e; });
+        }
+        // The words that there are, the longest first; a name is "pelaaja 2".
+        function pieces(text) {
+            players.map((p, i) => [p.name, i]).filter(([n]) => n).sort((a, b) => b[0].length - a[0].length).forEach(([n, i]) => { text = text.split(n).join(players.length > 1 ? ` pelaaja ${i + 1} ` : ' '); });
+            const out = [];
+            for(const part of text.toLowerCase().split(/[.,!?]+/)) {
+                const words = part.trim().split(/\s+/);
+                for(let i = 0; i < words.length;) {
+                    const n = [3, 2, 1].find(n => i + n <= words.length && at.has(words.slice(i, i + n).join(' ')));
+                    if(n) out.push(words.slice(i, i + n).join(' '));
+                    else if(/^\d{3,4}$/.test(words[i]) && words[i] < 2000) {
+                        const v = Number(words[i]), big = v >= 1000 ? 1000 : v - v % 100, rest = v - big;
+                        out.push(`${big}`);
+                        if(rest >= 200) out.push(`${rest - rest % 100}`);
+                        const last = rest >= 200 ? rest % 100 : rest;
+                        if(last) out.push(`${last}`);
+                    }
+                    i += n || 1;
+                }
+                out.push('');
+            }
+            return out;
+        }
+        // Gives how long it takes, in milliseconds.
+        function play(text) {
+            stop(); wake();
+            let t = ctx.currentTime + 0.03;
+            const from = t;
+            for(const k of pieces(text)) {
+                if(!k) { t += 0.12; continue; }
+                const [start, long] = at.get(k), s = ctx.createBufferSource();
+                s.buffer = sound; s.connect(ctx.destination); s.start(t, start, long);
+                playing.push(s);
+                t += Math.max(0.1, long - 0.05);
+            }
+            return (t - from) * 1000;
+        }
+        function stop() { playing.forEach(s => { try { s.stop(); } catch(e) {} }); playing = []; }
+        return { load, play, stop, wake, get ready() { return !!sound; } };
+    })();
 
     function speak(words) {
         const text = [].concat(words).filter(Boolean).join('. ');
         waiting = null;
         if(!text) return;
         if(!on()) return;
+        spoken = text;
         clearTimeout(waited);
         if(!Voice.giveWay()) { // somebody is speaking to the phone: afterwards, but not for ever in a loud room
             waiting = text;
@@ -160,11 +216,17 @@ const Caller = (() => {
     }
 
     function aloud(text) {
-        const w = W, { all, best } = voice(w.tag), u = new SpeechSynthesisUtterance(text), my = ++talking;
-        if(all.length && !best && !warned) { warned = true; toast('Suomen puheääni puuttuu', 5000); }
+        const w = W, { best } = voice(w.tag), my = ++talking;
+        if(!best) {
+            until = Infinity;
+            const done = () => { if(my === talking) { talking++; until = performance.now() + 250; } };
+            Own.load().then(() => { if(my === talking) setTimeout(done, Own.play(text)); }).catch(e => { console.warn('Caller:', e); done(); });
+            return;
+        }
+        const u = new SpeechSynthesisUtterance(text);
         u.lang = w.tag; u.rate = 1.1;
         if(/(^|\. )180!/.test(text)) { u.rate = 0.85; u.pitch = 1.3; } // worth some more voice
-        if(best) u.voice = best;
+        u.voice = best;
         // Some browsers never tell that they are done.
         const end = () => { clearTimeout(late); if(my === talking) { talking++; until = performance.now() + 250; } }, late = setTimeout(end, 1500 + text.length * 110);
         u.onend = u.onerror = end;
@@ -184,6 +246,7 @@ const Caller = (() => {
 
     function quiet() {
         talking++; until = 0; waiting = null;
+        Own.stop();
         if(window.speechSynthesis) speechSynthesis.cancel();
     }
 
@@ -197,16 +260,18 @@ const Caller = (() => {
 
     function render() {
         const b = byId('btn-sound'), is = on();
+        if(is && !Own.ready) setTimeout(() => { if(on() && !voice(W.tag).best) Own.load().catch(() => {}); }, 1000); // so that the first word is not late
         b.classList.toggle('off', !is);
         b.setAttribute('aria-pressed', is);
         b.title = is ? 'Mute the caller' : 'Let the caller speak';
-        b.style.display = window.speechSynthesis ? '' : 'none';
     }
 
     // Phones let a page speak only after it has once done so at a tap.
     window.addEventListener('click', () => {
-        if(unlocked || !window.speechSynthesis) return;
+        if(unlocked) return;
         unlocked = true;
+        if(!voice(W.tag).best) try { Own.wake(); } catch(e) {}
+        if(!window.speechSynthesis) return;
         const u = new SpeechSynthesisUtterance(' ');
         u.volume = 0;
         speechSynthesis.speak(u);

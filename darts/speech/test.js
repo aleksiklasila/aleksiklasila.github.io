@@ -228,12 +228,33 @@ for(const w of ['se', 'toi', 'sen', 'siinä', 'mun tikka', 'toka', 'toisen', 'he
 }
 // Two darts at once, and the little words that stick to each other.
 const three = [[20, 1], [1, 1], [18, 3]].map(([val, mult]) => ({ val, mult, near: { [`${val}x${mult}`]: 0 } })), full = { ...cam, parts: three, thrown: 3 };
-for(const [t, want] of [['Kaks ekaa oli kyllä viitosia.', '1:1x5 2:1x5'], ['Toka ja vika oli ohi.', '2:1x0 3:1x0'], ['Kuuleka on oikeasti tupla 19 ja vika 20.', '1:2x19 3:1x20'], ['Heitoka pitäisi olla kolme eikä yksi.', '2:1x3'],
+for(const [t, want] of [['Tripla oli sinkku.', '3:1x18'], ['Ei se ollu tripla.', '3:1x18'], ['Eka oli tripla ja toka ohi.', '1:3x20 2:1x0'], ['Laita tokaks kakstoista.', '2:1x12'], ['Tikka kaksi oli kakstoista.', '2:1x12'], ['Kakskyt pitäis olla ykkönen.', '1:1x1'], ['Merkkaa toka hudiks.', '2:1x0'], ['Vika lensi metsään.', '3:1x0'], ['Eiku peru.', 'undo'], ['Voitko kumota sen.', 'undo'], ['Siirrytään seuraavaan.', 'next'], ['Eikä tippumaahan.', '1:1x0'],
+    ['Vika meni laidan yli.', '3:1x0'], ['Vikana tuli ykkönen.', '3:1x1'], ['Muuta eka ykköseks.', '1:1x1'], ['Vaihda vika kakskytks.', '3:1x20'], ['Eka oli kyllä ihan selvä tripla.', '1:3x20'], ['Ykkönen oli muuten kakstoista.', '2:1x12'], ['Ykkönen meni ohi.', '2:1x0'], ['Tuplavitonen se toka on.', '2:2x5'], ['Mun vuoro ohi, seuraava.', 'next'],
+    ['Kaks ekaa oli kyllä viitosia.', '1:1x5 2:1x5'], ['Toka ja vika oli ohi.', '2:1x0 3:1x0'], ['Kuuleka on oikeasti tupla 19 ja vika 20.', '1:2x19 3:1x20'], ['Heitoka pitäisi olla kolme eikä yksi.', '2:1x3'],
     ['Okei, eikä pitäisi olla tupla seiska ja vika tripla vitonen.', '1:2x7 3:3x5'], ['Viika pitäisi olla 19.', '3:1x19'], ['oli 14 ja kolmas oli 18.', '2:1x14 3:1x18'], ['No niin, perus se.', 'undo'], ['Kumoo.', 'undo'], ['Vuoro vaihtuu.', 'next'], ['Vaihda pelaajaa.', 'next'], ['Kumotaan toi.', 'undo'], ['Seuraavan vuoro.', 'next'], ['ykkönen vaan kakstoista', '2:1x12'], ['se ollut ykkönen, se oli kakstoista', '2:1x12'], ['Kumoa viime heitto.', 'undo'], ['Kolmonen se vika oli.', '3:1x3'], ['Eka huti, muut oikein.', '1:1x0'], ['Kakkostikka oli kakstoista.', '2:1x12'], ['Eka tikka on ykkösessä.', '1:1x1'], ['Kolmas ei ollu tripla.', '3:1x18'], ['Ei vika ei ollu tripla vaan sinkku.', '3:1x18'],
     ['Ykkönen onkin kakstoista.', '2:1x12'], ['Vaihda ykkönen kahteentoista.', '2:1x12'], ['Ei se eka mikään sinkku ollu vaan tripla.', '1:3x20'], ['Toi keskimmäinen on tupla ykkönen.', '2:2x1'], ['Vika tippu pois.', '3:1x0'], ['Korjaa eikä tripla seiska.', '1:3x7']]) {
     const b = I.understand([{ text: t, p: 1 }], full)[0], a = b && b.p >= 0.6 && b.action, got = !a ? null : a.darts ? Object.entries(a.darts).map(([k, d]) => `${k}:${d.mult}x${d.val}`).join(' ') : a.do;
     L.push(t);
     if(got === want) ok++; else { console.log('BAD two', t, got); process.exitCode = 1; }
+}
+// Which dart was meant, when what it is was lost; and a field alone for a dart that is picked.
+for(const [t, want] of [['Toka tikka meni tutuaan.', 1], ['Eka oli kyllä', 0], ['Viimeinen oli elosen ripua.', 2], ['Toka kierros on aina vaikein.', -1], ['Se toinen baari oli parempi.', -1], ['Kolmas kerta toden sanoo.', -1]]) {
+    L.push(t);
+    if(I.pointed(t, 3) === want) ok++; else { console.log('BAD pointed', t); process.exitCode = 1; }
+}
+for(const [t, want] of [['Kakstoista.', 'toka oli kakstoista'], ['Se oli tripla.', 'toka oli tripla'], ['Mitä kello on?', 'Mitä kello on?']]) {
+    L.push(t);
+    if(I.placed(t, 1) === want) ok++; else { console.log('BAD placed', t); process.exitCode = 1; }
+}
+for(const [t, want] of [['Uus peli.', 'again'], ['Millä mä pääsen ulos?', 'aim'], ['Kerro tilanne.', 'score'], ['Sano uudestaan.', 'repeat'], ['Mitä sä sanoit?', 'repeat'], ['Mistä ovi kiinni?', null]]) {
+    L.push(t);
+    if(I.wish(t) === want) ok++; else { console.log('BAD wish', t); process.exitCode = 1; }
+}
+// Digits that stand for two things: the likelier one goes in, the other one is offered.
+for(const [t, first, second] of [['3, 20.', 60, 23], ['23.', 23, 60], ['2 ja 2 vitosta.', 30, 12]]) {
+    L.push(t);
+    const got = I.understand([{ text: t, p: 1 }], { sums: true, x01: true, double: true, score: 501, parts: null, thrown: 0 }).map(f => f.action.total || f.action.darts.reduce((a, d) => a + d.val * d.mult, 0));
+    if(got[0] === first && got[1] === second) ok++; else { console.log('BAD twin', t, got); process.exitCode = 1; }
 }
 // Nothing more to wait for, and what may still go on.
 for(const [t, want] of [['kuuskyt', true], ['kakskytkuus', true], ['nelkyt.', true], ['26', true], ['kolme kertaa viis', true], ['kakskyt', false], ['kakskyt kuus', false], ['kakskyt ja yks', false], ['tripla kakskyt', false], ['viiskyt', false], ['kakskyt, viis', false]]) {
@@ -241,9 +262,13 @@ for(const [t, want] of [['kuuskyt', true], ['kakskytkuus', true], ['nelkyt.', tr
     if(I.whole(t, { sums: true, x01: true, double: true, score: 501, typed: false, parts: null, thrown: 0 }) === want) ok++; else { console.log('BAD whole', t); process.exitCode = 1; }
 }
 // About darts, but not a score.
-for(const t of ['Tarvin tripla kakskyt.', 'Nyt tripla kakskyt.', 'Se oli siinä.', 'Kuka seuraavaks?', 'Vielä yks.', 'Hyvä vitonen.', 'Oliko se tripla?', 'Oisko tupla viis?', 'Peli on ohi.', 'Mä voitin viimeks kolme neljä.', 'Ota pois se takki.', 'Heitä kakskyt.', 'Mä yritän tupla kasia.']) {
+for(const t of ['Eka on väärin.', 'Tarvin tripla kakskyt.', 'Nyt tripla kakskyt.', 'Se oli siinä.', 'Kuka seuraavaks?', 'Vielä yks.', 'Hyvä vitonen.', 'Oliko se tripla?', 'Oisko tupla viis?', 'Peli on ohi.', 'Mä voitin viimeks kolme neljä.', 'Ota pois se takki.', 'Heitä kakskyt.', 'Mä yritän tupla kasia.']) {
     L.push(t);
     if(I.idle(t) && I.chatter(t, full)) ok++; else { console.log('BAD idle', t); process.exitCode = 1; }
+}
+for(const t of ['Mä sain kuuskyt.', 'Tasan sata.', 'Laita mulle kuuskytviis.']) {
+    L.push(t);
+    if(!I.chatter(t, { ...cam, auto: true, fix: false, parts: null, thrown: 0 })) ok++; else { console.log('BAD not chatter', t); process.exitCode = 1; }
 }
 for(const t of ['Tripla kakskyt.', 'Toka oli viis.', 'Nyt tuli tripla kakskyt.', 'Seuraava.', 'Se oli tripla.', 'Ota pois se.', 'Se on ohi.', 'Tripla kakskyt, vitonen ja vielä ykkönen.', 'Heitin kakskyt.']) {
     L.push(t);

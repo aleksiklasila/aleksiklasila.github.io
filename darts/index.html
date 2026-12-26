@@ -623,10 +623,10 @@
         header .view-toggle-btn svg { width: 17px; height: 17px; fill: currentColor; }
         header .view-toggle-btn b { font-size: 0.72rem; }
         #voice-bar > .voice-pick:not(.voice-get) { flex: 1; font-weight: 700; font-size: 1rem; }
-        .turn-tool.live { background: var(--danger); animation: blink 1.2s infinite; box-shadow: 0 0 0 calc(var(--level, 0) * 9px) rgba(255, 90, 90, 0.45); }
-        .turn-tool.live svg { fill: #fff; }
-        #btn-cam.live, #btn-mic.ear { background: var(--accent); color: #000; animation: none; }
-        #btn-cam.live svg { fill: #000; }
+        /* On is green, and the microphone has a ring that grows with the voice it hears. */
+        #btn-cam.live, #btn-mic.live, #btn-mic.ear { background: var(--accent); color: #000; border-color: var(--accent); }
+        #btn-cam.live svg, #btn-mic.live svg, #btn-mic.ear svg { fill: #000; }
+        #btn-mic.live, #btn-mic.ear { box-shadow: 0 0 0 calc(2px + var(--level, 0) * 9px) rgba(0, 230, 118, 0.4); }
         #voice-bar { flex: 1 0 100%; display: none; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 0.88rem; }
         .voice-text { flex: 1 1 130px; min-width: 0; color: #ddd; }
         .voice-pick { background: var(--surface-2); color: #ddd; padding: 8px 10px; }
@@ -636,9 +636,11 @@
         .voice-load i { position: absolute; inset: 0 auto 0 0; background: #1d3a52; }
         .voice-load b { position: relative; font-size: 0.78rem; color: #9fd8ff; }
 
-        .turn-tool.ear { box-shadow: 0 0 0 calc(var(--level, 0) * 9px) rgba(0, 230, 118, 0.35); }
         #stand-text { flex: 1 1 90px; min-width: 0; color: #ddd; }
-        #camera-eye { display: none; position: fixed; left: 8px; width: 104px; height: 104px; border-radius: 12px; border: 2px solid #333; background: #000; pointer-events: none; z-index: 20; }
+        #camera-view { display: none; position: fixed; box-sizing: border-box; padding: 0; margin: 0; border-radius: 12px; border: 0; outline: 2px solid #ffb300; overflow: hidden; background: #000; z-index: 600; }
+        #camera-view.found { outline-color: var(--accent); }
+        #camera-eye { display: block; width: 100%; height: 100%; }
+        #camera-text { position: absolute; inset: auto 0 0 0; padding: 3px 6px 4px; font-size: 0.8rem; text-align: center; color: #fff; background: rgba(0, 0, 0, 0.65); white-space: pre; }
 
         #board-hint {
             position: absolute; left: 14px; bottom: 14px; display: none; pointer-events: none;
@@ -993,7 +995,7 @@
     </div>
 </div>
 
-<canvas id="camera-eye"></canvas>
+<button type="button" id="camera-view" onclick="Camera.resize()" aria-label="Camera picture" title="Camera picture"><canvas id="camera-eye"></canvas><b id="camera-text"></b></button>
 
 <input type="file" id="import-file" accept=".json,application/json" style="display:none;">
 
@@ -1067,14 +1069,14 @@
 </div>
 
 <script src="online.js?v=5"></script>
-<script src="speech-intent.js?v=38"></script>
-<script src="finnish.js?v=6"></script>
-<script src="caller.js?v=9"></script>
-<script src="voice.js?v=34"></script>
+<script src="speech-intent.js?v=48"></script>
+<script src="finnish.js?v=7"></script>
+<script src="caller.js?v=11"></script>
+<script src="voice.js?v=41"></script>
 <script src="board-math.js?v=1"></script>
-<script src="vision.js?v=6"></script>
-<script src="stand.js?v=12"></script>
-<script src="camera.js?v=11"></script>
+<script src="vision.js?v=8"></script>
+<script src="stand.js?v=15"></script>
+<script src="camera.js?v=14"></script>
 <script>
     const txt = { bust: 'BUST', win: 'Wins!' };
 
@@ -1849,6 +1851,7 @@
     function selectSlot(idx) {
         if(swap(idx)) return;
         if(!canThrow() || hasTotal() || !isThrown(dartState[idx])) return;
+        if(Voice.keepPicked(idx)) return;
         selectedSlot = selectedSlot === idx ? null : idx;
         updateGameState();
     }
