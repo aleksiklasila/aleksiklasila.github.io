@@ -29,21 +29,21 @@ function clean(world, all, label) {
 const get = (inst, code) => JSON.parse(inst.eval(`JSON.stringify(${code})`));
 
 // A page without its windows: shown the draft, it chooses after a while of its own (each its own chance), or sleeps.
-const DRAFTER = (shop = '') => `_menu.ready = true; showGameOver = () => { if (MODE !== null) arenaRoundOver(); }; matchViewStart = () => {}; modeHudUpdate = () => {}; _menuSettingsSnapshot = () => ({}); menuChanged = () => {}; menuRefresh = () => {}; menuRulesShown = () => {}; lobbyRulesRender = () => {}; menuRulesRead = () => { const l = Number((document.getElementById('cfg-unit-level') || {}).value); if (l) MODE_SETUP.level = l; };
+const DRAFTER = (unit = "send({ type: 'LOBBY_READY', at });") => `_menu.ready = true; showGameOver = () => { if (MODE !== null) arenaRoundOver(); }; matchViewStart = () => {}; _menuSettingsSnapshot = () => ({}); menuChanged = () => {}; menuRefresh = () => {}; menuRulesShown = () => {}; lobbyRulesRender = () => {}; menuRulesRead = () => {};
     lobbyRulesNow = () => ({ mode: gameMode });
-    menuVoteChoices = v => (v.id === 'map' ? ['random', 'arena', 'islands', 'maze', 'rivers', 'circle'] : v.id === 'level' ? ['1', '3', '5'] : v.id === 'void' ? ['0', '20', '30'] : []).map(o => ({ id: v.id + ':' + o, kind: v.id, label: o, what: '', keys: [] }));
+    menuVoteChoices = v => (v.id === 'map' ? ['random', 'arena', 'islands', 'maze', 'rivers', 'circle'] : v.id === 'void' ? ['0', '20', '30'] : []).map(o => ({ id: v.id + ':' + o, kind: v.id, label: o, what: '', keys: [] }));
     _draftView.test = { n: 0, last: null, at: -1, round: 0 };
-    shopPlanTold = d => { if (d.n > (_draftView.test.toldN || 0)) { _draftView.test.toldN = d.n; _draftView.test.told = d.plan; } };
     lobbyDraftShow = (D, n) => {
         if (n < _draftView.test.n) return;
         _draftView.test.n = n; D = _draftValid(D);
         if (!D) return;
-        const send = msg => { msg.n = shopNumber(); if (isHost) { if (msg.type === 'LOBBY_ARMY') lobbyArmyTake(myPeerId, msg); else lobbyDraftChoice(myPeerId, msg.at, msg.id); } else if (connections[0]) connections[0].send(msg); };
-        if (D.phase === 'shop') {
+        const send = msg => { if (isHost) { if (msg.type === 'LOBBY_READY') lobbyReadyTake(myPeerId, msg.at); else lobbyDraftChoice(myPeerId, msg.at, msg.id); } else if (connections[0]) connections[0].send(msg); };
+        if (D.phase === 'unit') {
+            _draftView.test.ready = D.ready;
             if (_draftView.test.round === D.R.round) return;
             _draftView.test.round = D.R.round; _draftView.test.R = D.R;
             const who = _draftView.who, R = D.R, at = R.round;
-            ${shop}
+            setTimeout(() => { ${unit} }, 300);
             return;
         }
         _draftView.test.last = D;
@@ -54,41 +54,38 @@ const DRAFTER = (shop = '') => `_menu.ready = true; showGameOver = () => { if (M
     };`;
 const attack = p => p.eval('queueAction({ action: "attackMove", unitIds: units.filter(u => u.owner === localPlayerId && !u.dead).map(u => u.id), targetX: modeState.zone.x * TILE + 16, targetY: modeState.zone.y * TILE + 16 })');
 const TESTS = {
-    // Rounds of the arena, each a match of its own after its shop, until someone has two: two against one, so that a
-    // team's players buy one army; more than there is money for; units there are not.
+    // Rounds of the arena, each a match of its own after its unit is shown, until someone has two: two against one. One
+    // is not ready: the time runs out. Ready for another round, or a stranger's word: nothing.
     async arena() {
-        const { world, host, all } = await match({ guests: 2, teams: [0, 1, 0], everyone: DRAFTER(`
-                if (who === 'host') setTimeout(() => { send({ type: 'LOBBY_ARMY', at, plan: { norm: 1e9 } }); send({ type: 'LOBBY_ARMY', at, plan: { norm: 40, tank: 10 } }); }, 500);
-                if (who === 'guest1') setTimeout(() => { send({ type: 'LOBBY_ARMY', at, plan: { king: 5, nothing: 3, fast: 1e9 } }); send({ type: 'LOBBY_ARMY', at, plan: { king: 5, fast: 1e9 }, ready: true }); }, 900);
-                if (who === 'guest2') setTimeout(() => send({ type: 'LOBBY_ARMY', at, plan: { ..._draftView.test.told, mole: 25 }, ready: true }), 2500);
-                if (who === 'host') setTimeout(() => send({ type: 'LOBBY_ARMY', at, plan: { ..._draftView.test.told }, ready: true }), 4000);`),
-            controls: { 'cfg-gamemode': 'arena' }, setup: 'gameMode = "arena"; EXPERIMENTAL_ON = true; VOTES = votesNormal({ items: { map: { how: "random" }, level: { how: "random" } } }); MODE_SETUP = { ...MODE_SETUP_DEFAULT, size: 600, wins: 2, zone: 1 };' });
-        const log = [];
+        const { world, host, all } = await match({ guests: 2, teams: [0, 1, 0], everyone: DRAFTER(`if (who !== 'guest2') send({ type: 'LOBBY_READY', at }); else { send({ type: 'LOBBY_READY', at: at + 1 }); }`),
+            controls: { 'cfg-gamemode': 'arena' }, setup: 'gameMode = "arena"; EXPERIMENTAL_ON = true; VOTES = votesNormal({ items: { map: { how: "random" }, } }); MODE_SETUP = { ...MODE_SETUP_DEFAULT, size: 600, wins: 2, zone: 1 };' });
+        const log = [], units = [];
         let compared = 0;
         for (let round = 1; ; round++) {
             assert.ok(await world.runUntil(() => all.every(p => p.eval(`gameStarted && !gameOver && MODE && MODE.round === ${round} && _matchInit.released`)), 200000, 100), 'round ' + round + ' begins: ' + JSON.stringify(all.map(p => [p.eval('gameStarted'), p.eval('JSON.stringify(MODE && MODE.round)'), p.errors.slice(0, 1).map(e => e.stack)])));
             const M = get(host, 'MODE'), R = get(host, '_draftView.test.R');
             for (const p of all) assert.deepEqual(get(p, 'MODE'), M);
-            assert.deepEqual(M.armies[0], { norm: 40, tank: 10, mole: 25 }); assert.deepEqual(M.armies[1], { fast: Math.floor(R.pay / R.prices.fast) });
-            assert.equal(M.money[1], R.pay - M.armies[1].fast * R.prices.fast);
-            assert.ok(Object.values(M.research).every(r => !r.energy) && Object.keys(M.research).length > 3, 'research of the round: ' + JSON.stringify(M.research));
-            const s = get(host, '{ pop: activeTeamIds.map(t => players[t].popCount), lv: [...new Set(units.map(u => u.unitLevel))], size: GRID_W, map: MAP_TYPE, tick: gameTime, near: units.filter(u => u.owner === 1).reduce((d, b) => Math.min(d, units.reduce((e, a) => a.owner === 0 ? Math.min(e, Math.hypot(a.x - b.x, a.y - b.y)) : e, 1e9)), 1e9) / TILE, up: getPlayerResearchLevel(0, "unit", "norm", "atk") }');
-            assert.deepEqual(s.pop, [75, M.armies[1].fast], 'as bought, from the first tick: ' + JSON.stringify(s)); assert.deepEqual(s.lv, [M.level]);
-            assert.equal(s.up, (M.research['unit:norm'] || {}).atk || 0);
+            assert.equal(M.unit, R.unit); assert.deepEqual(M.armies, { 0: { [M.unit]: 600 }, 1: { [M.unit]: 600 } });
+            assert.deepEqual(get(host, '_draftView.test.ready'), [1], 'half of a team is not ready');
+            if (units.length) assert.notEqual(M.unit, units.at(-1), 'another unit each round');
+            units.push(M.unit);
+            const s = get(host, '{ pop: activeTeamIds.map(t => players[t].popCount), lv: [...new Set(units.map(u => u.unitLevel))], kinds: [...new Set(units.map(u => u.unitType))], size: GRID_W, map: MAP_TYPE, research: getResearchStatEntriesForThing("unit", MODE.unit).map(e => [e.statKey, getPlayerResearchLevel(0, "unit", MODE.unit, e.statKey)]), all: [MAX_THING_LEVEL, MAX_RESEARCH_LEVEL] }');
+            assert.deepEqual([s.pop, s.lv, s.kinds], [[600, 600], [s.all[0]], [M.unit]]);
+            assert.ok(s.research.length > 3 && s.research.every(([k, l]) => l === (k === 'energy' ? 0 : s.all[1])), JSON.stringify(s.research));
             for (const p of all) attack(p);
             assert.ok(await world.runUntil(() => all.every(p => p.eval('gameOver')), 120000, 200), 'the fight ends');
             const w = all.map(p => p.eval('winner')), goes = host.eval('arenaGoesOn()'), wins = get(host, 'arenaWins()');
             assert.equal(new Set(w).size, 1); assert.equal(goes, !Object.values(wins).some(n => n >= 2));
-            log.push(`L${M.level} ${s.size} ${s.map} → ${w[0]}`);
+            log.push(`${M.unit} ${s.size} ${s.map} → ${w[0]}`);
             compared += clean(world, all, 'arena round ' + round);
             for (const i of all) i.hashes && i.hashes.clear && i.hashes.clear();
             if (!goes) break;
         }
         return `${log.join(', ')}; ${compared} ticks compared`;
     },
-    // Everybody's same army: no shop. One leaves in a round: the other two go on.
+    // One leaves in a round: the other two go on.
     async given() {
-        const { world, host, all } = await match({ guests: 2, teams: [0, 1, 2], everyone: DRAFTER(), controls: { 'cfg-gamemode': 'arena' }, setup: 'EXPERIMENTAL_ON = true; MODE_SETUP = { ...MODE_SETUP_DEFAULT, size: 60, wins: 2, zone: 1, army: "mix", level: 3 };' });
+        const { world, host, all } = await match({ guests: 2, teams: [0, 1, 2], everyone: DRAFTER(), controls: { 'cfg-gamemode': 'arena' }, setup: 'EXPERIMENTAL_ON = true; MODE_SETUP = { ...MODE_SETUP_DEFAULT, size: 60, wins: 2, zone: 1 };' });
         const M = get(host, 'MODE');
         assert.deepEqual(M.armies[0], M.armies[1]); assert.deepEqual(M.armies[0], M.armies[2]);
         const gone = all[2], rest = all.slice(0, 2);
@@ -104,8 +101,7 @@ const TESTS = {
     },
     // The host leaves in the first round: whoever runs the match after it goes on with the rounds.
     async moved() {
-        const buy = `setTimeout(() => send({ type: 'LOBBY_ARMY', at, plan: { norm: 30 }, ready: true }), 300);`;
-        const { world, host, guests } = await match({ guests: 2, teams: [0, 1, 2], everyone: DRAFTER(buy), controls: { 'cfg-gamemode': 'arena' }, setup: 'EXPERIMENTAL_ON = true; MODE_SETUP = { ...MODE_SETUP_DEFAULT, size: 60, wins: 2, zone: 1 };' });
+        const { world, host, guests } = await match({ guests: 2, teams: [0, 1, 2], everyone: DRAFTER(), controls: { 'cfg-gamemode': 'arena' }, setup: 'EXPERIMENTAL_ON = true; MODE_SETUP = { ...MODE_SETUP_DEFAULT, size: 60, wins: 2, zone: 1 };' });
         const rest = guests, was = get(host, 'MODE');
         world.kill(host);
         assert.ok(await world.runUntil(() => rest.some(p => p.eval('isHost')) && rest.every(p => p.eval('connections.length > 0')), 120000, 200), 'another host');
@@ -115,7 +111,7 @@ const TESTS = {
         assert.ok(await world.runUntil(() => rest.every(p => p.eval('gameStarted && MODE && MODE.round === 2 && _matchInit.released')), 400000, 200), 'the next round, from another host: ' + JSON.stringify(rest.map(p => [p.eval('isHost'), p.eval('gameStarted'), p.eval('gameOver'), p.eval('JSON.stringify(MODE && [MODE.round, MODE.wins])'), p.eval('gameTime'), p.errors.slice(0, 1).map(e => e.stack)])));
         const M = get(next, 'MODE');
         assert.deepEqual(M, get(rest.find(p => p !== next), 'MODE')); assert.deepEqual([M.need, M.zoneSeconds, Object.keys(M.armies)], [2, 60, ['1', '2']]);
-        assert.ok(M.star > was.star / 8 && M.star < was.star * 8, 'the same size of a round: ' + [was.star, M.star]);
+        assert.notEqual(M.unit, was.unit); assert.equal(Object.values(M.armies[1])[0], 60, 'the same size of a round');
         await world.run(5000);
         return `wins ${JSON.stringify(M.wins)}, ${clean(world, rest, 'moved')} ticks compared`;
     },
@@ -159,14 +155,12 @@ const TESTS = {
     // The draft between Start and the match: turns by team in a snake, teammates choosing at once, one asleep.
     async draft() {
         const { world, host, all } = await match({ guests: 3, teams: [0, 1, 0, 1], everyone: DRAFTER(), network: { latencyMs: 120, jitterMs: 80 },
-            setup: 'EXPERIMENTAL_ON = true; VOTES = votesNormal({ seconds: 6, items: { map: { how: "vote", way: "ban", n: 1 }, void: { how: "random" }, level: { how: "vote", way: "ban", n: 1 }, units: { how: "vote", way: "ban", n: 1 }, turrets: { how: "vote", way: "ban", n: 2 }, other: { how: "vote", way: "ban", n: 1 } } });' });
+            setup: 'EXPERIMENTAL_ON = true; VOTES = votesNormal({ seconds: 6, items: { map: { how: "vote", way: "ban", n: 1 }, void: { how: "random" }, units: { how: "vote", way: "ban", n: 1 }, turrets: { how: "vote", way: "ban", n: 2 }, other: { how: "vote", way: "ban", n: 1 } } });' });
         const D = get(host, '_draftView.test.last.S'), b = all.map(p => get(p, '{ out: MATCH_BANS, map: MAP_TYPE, v: VOID_DENSITY }'));
         for (const x of b) assert.deepEqual(x, b[0]);
         const a = D.turns[0].t, o = 1 - a;
-        // (The unit level is the arena's: its turns are passed over.)
-        assert.deepEqual(D.turns.map(t => t.t), [a, o, o, a, a, o, o, a, a, o, o, a], 'a snake');
-        assert.deepEqual(D.turns.map(t => t.k).join(), 'map,map,level,level,units,units,turrets,turrets,turrets,turrets,other,other');
-        D.turns = D.turns.filter(t => t.k !== 'level');
+        assert.deepEqual(D.turns.map(t => t.t), [a, o, o, a, a, o, o, a, a, o], 'a snake');
+        assert.deepEqual(D.turns.map(t => t.k).join(), 'map,map,units,units,turrets,turrets,turrets,turrets,other,other');
         assert.equal(b[0].out.length, 8, 'eight turns of groups: ' + b[0].out);
         assert.equal(D.drawn.map, b[0].map); assert.equal(Number(D.drawn.void), b[0].v);
         assert.ok(!D.picks.some(p => p.id === 'map:' + b[0].map), 'the map is one that is left: ' + b[0].map);

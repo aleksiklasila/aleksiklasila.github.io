@@ -26,8 +26,13 @@
 * Test of the PC-like layout, and of dragging panel edges and tiles (unless locked: the two locks under the lock button in the top bar, one for the panels, one for the bottom bar's tiles; the latter is on at first on touch screens): `node tests/layout-ui.test.cjs`
 * Test: `node tests/touch-ui.test.cjs` (Edge, a phone screen and real touches; `FUZZ=120` for two minutes of random ones).
 
+# Arena (experimental)
+* **Game Mode > Arena**: each round everybody gets the same army of one random unit, at the highest level and research (energy research stays at 0, so fights are short). Its stats are shown before the round; the first to so many rounds wins.
+* The army follows your cursor: mouse, finger, WASD or arrows, or a gamepad. On screen: the top bar, the whole map, and one line with every team's rounds, units left and health.
+* Code: `src/game/match_arena.js`, `src/audio_visual/arena_unit.js`, `src/audio_visual/local_players.js`. Tests: `PART=arena node tests/local-players.test.cjs`, `PART=solo ...`, `node tests/multiplayer-modes.test.cjs arena given moved`.
+
 # Local multiplayer (experimental)
 * **Play > + Add Local Player**: up to 4 at one device, with AIs and invited players. Everybody sees all of the map.
-* Arena: at once, one keyboard. Four keys move a cursor and the army goes to it (double press: faster), two choose which units go. The same keys buy. A gamepad is the last player's (two: the last two's): stick or cross, and the shoulder buttons.
+* Arena: at once. A cursor each, moved with four keys (double press: faster), a gamepad (the last player's; two: the last two's; stick or cross), or a finger or the mouse, which takes the nearest one.
 * **Turns** (any mode but the arena; always with local players): the world stops, everybody decides, it goes on for a while, and again. Those at one device decide one after the other, whoever is elsewhere meanwhile. **Time to Decide**, **Time to Play**, **Next Player In**.
 * Code: `src/game/match_turns.js`, `src/audio_visual/local_players.js`. Tests: `node tests/local-players.test.cjs`, `node tests/multiplayer-ai.test.cjs local together keyboard crowd`.

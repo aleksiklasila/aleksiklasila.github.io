@@ -11,15 +11,14 @@
 // config, the same on every peer. A match asks it when an order to place, boost or research comes and when a tile of
 // the interface is made: never in a tick or a frame.
 // (el: its control in the menu, whose choices are what there is; only: the ones that are drawn or voted on; group: a
-// list; mode, not: the one mode it is for, or not for.)
+// list; not: the one mode it is not for.)
 const VOTE_ITEMS = [
     { id: 'mode', el: 'cfg-gamemode', label: 'Game Mode', one: 'a game mode' },
     { id: 'map', el: 'cfg-map-type', label: 'Map Type', one: 'a map type' },
     { id: 'size', el: 'cfg-mapsize', label: 'Map Size', one: 'a map size', only: ['32', '64', '128', '256'], not: 'arena' },
     { id: 'void', el: 'cfg-void-density', label: 'Void Density', one: 'a void density', only: ['0', '10', '20', '30', '40', '50'] },
-    { id: 'vis', el: 'cfg-full-vis', label: 'Map Visibility', one: 'a visibility' },
+    { id: 'vis', el: 'cfg-full-vis', label: 'Map Visibility', one: 'a visibility', not: 'arena' },
     { id: 'build', el: 'cfg-build-mode', label: 'Build Mode', one: 'a build mode', not: 'arena' },
-    { id: 'level', el: 'cfg-unit-level', label: 'Unit Level', one: 'a unit level', only: ['1', '3', '5', '10', '15', '20'], mode: 'arena' },
     { id: 'units', group: true, label: 'Units', one: 'units' },
     { id: 'turrets', group: true, label: 'Turrets', one: 'turrets', not: 'arena' },
     { id: 'other', group: true, label: 'Economy', one: 'economy', not: 'arena' }
@@ -80,8 +79,8 @@ function setMatchBans(list) {
         if (unit) (makers[unit] = makers[unit] || []).push(key);
     }
     if (_banned.size) for (const unit in makers) if (makers[unit].every(k => _banned.has('building:' + k))) _banned.add('unit:' + unit);
-    // (The arena: armies alone, nothing is built.)
-    if (arenaOn()) for (const k of Object.keys(BASE_CARD_TYPES)) _banned.add('building:' + k);
+    // (The arena: armies alone, nothing is built or boosted; the round's unit is in whatever was left out.)
+    if (arenaOn()) { for (const k of Object.keys(BASE_CARD_TYPES)) _banned.add('building:' + k); _banned.add('boosts'); _banned.delete('unit:' + MODE.unit); }
 }
 
 // ---- a draft ----
@@ -91,7 +90,7 @@ function setMatchBans(list) {
 const DRAFT_RANDOM = -1, DRAFT_HOST = -2;
 const _draftAny = list => list[Math.floor(Math.random() * list.length)];
 // (The mode is known, or as good as: the draft's, else the menu's.)
-function draftFits(S, kind) { const v = voteItem(kind), mode = S.drawn.mode || S.mode; return !!v && (!v.mode || v.mode === mode) && (!v.not || v.not !== mode); }
+function draftFits(S, kind) { const v = voteItem(kind), mode = S.drawn.mode || S.mode; return !!v && (!v.not || v.not !== mode); }
 // What can still be taken of a kind (a ban leaves one).
 function draftFree(S, kind) {
     const free = S.choices.filter(c => c.kind === kind && !S.picks.some(p => p.id === c.id)).map(c => c.id);

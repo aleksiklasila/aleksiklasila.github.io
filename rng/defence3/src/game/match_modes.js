@@ -4,7 +4,7 @@
 // GAME MODES
 // ============================================================
 // The two old modes (destroy everything, kill king) are their win checks (player.js). The arena (match_arena.js) is
-// here as a match: two armies or more, bought before it, and a zone that closes in. Its armies are the match's
+// here as a match: two armies or more of one unit, and a zone that closes in. Its armies are the match's
 // starting units, made while it loads as any start's; in a tick it is a look at the teams' population four times a
 // second, the zone a quarter of it a tick (the traps' kernel over the tiles outside it), and nothing in the old modes.
 // Everything is from the match's state and its rules, the same on every peer.
@@ -12,17 +12,17 @@
 const MATCH_MODES = {
     destroy: { label: 'Destroy Everything', what: 'Destroy everything.', more: '' },
     killking: { label: 'Kill King', what: 'Kill the king.', more: '' },
-    arena: { label: 'Arena', experimental: true, what: 'Buy an army. Fight. First to 3 wins.', more: 'Everyone gets the same \u26a1 every round. What you do not spend you start the fight with, for upkeep and boosts. The zone closes in and burns whoever is outside.' }
+    arena: { label: 'Arena', experimental: true, what: 'One random unit. Your army follows your cursor. First to 3 wins.', more: 'Everyone gets the same army, at the highest level and research; only its energy is not researched. Lead it with the mouse, a finger, the keys or a gamepad. The zone closes in and burns whoever is outside.' }
 };
 // (A mode's line, with the match's own number of rounds.)
 function modeLine(id, wins = MODE_SETUP.wins) { const M = MATCH_MODES[id]; return !M ? '' : id === 'arena' ? M.what.replace('3', String(Math.max(1, Math.floor(Number(wins)) || 3))) : M.what; }
 
-// The menu's choices for the arena (their controls: cfg-arena-*, cfg-unit-level). Kept in the editable config.
-// size: an army's worth, in Norms; density: the part of the floor that all units together stand on.
-const MODE_SETUP_DEFAULT = { size: 5000, army: 'buy', wins: 3, zone: 2, density: 30, level: 1, research: 'random', researchMax: 3 };
+// The menu's choices for the arena (their controls: cfg-arena-*). Kept in the editable config.
+// size: units in an army; density: the part of the floor that all units together stand on.
+const MODE_SETUP_DEFAULT = { size: 5000, wins: 3, zone: 2, density: 30 };
 let MODE_SETUP = { ...MODE_SETUP_DEFAULT };
 // The running match's rules, made from those by who starts it (matchModePrepare): { id, seed,
-// round, wins, need, armies, money, level, research, zoneSeconds }. Null in the old modes.
+// round, wins, need, unit, armies, money, level, research, zoneSeconds }. Null in the old modes.
 let MODE = null;
 // The mode's state, part of the match's (snapshots, hashes, frames): small, plain numbers.
 let modeState = null;
@@ -31,10 +31,10 @@ let _zoneGeo = null;
 perMatch(() => { modeState = null; _zoneGeo = null; });
 
 // At a match's start, by who makes it (alone, or the host), after the menu is read: the rules, and the settings they
-// need. shop: the arena's round and what everyone bought (match_draft.js).
-function matchModePrepare(teams, shop = null) {
+// need. round: the arena's (match_draft.js).
+function matchModePrepare(teams, round = null) {
     MODE = null;
-    if (gameMode === 'arena') arenaPrepare(teams, shop);
+    if (gameMode === 'arena') arenaPrepare(teams, round);
     setMatchBans(MATCH_BANS);
 }
 // From the editable config, on every peer and in the simulation's worker.

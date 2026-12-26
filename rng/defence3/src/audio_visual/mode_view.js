@@ -3,35 +3,12 @@
 // ============================================================
 // THE GAME MODES ON SCREEN
 // ============================================================
-// The mode's line under the top bar, the closing zone on the map and the minimap; the look of what is banned. The line
-// is written when a second passes or a number of it changes; the zone is an outline on the overlay canvas. In a match without a mode: one check a frame, that there is none.
-const _modeView = { key: '', el: null, style: null };
-perMatch(() => { _modeView.key = ''; if (_modeView.el) _modeView.el.hidden = true; });
+// The closing zone on the map and the minimap; the look of what is banned; the match's own overlays. The zone is an
+// outline on the overlay canvas. In a match without a mode: one check a frame, that there is none. (The arena's cursors
+// and its line of numbers: local_players.js.)
+const _modeView = { style: null };
 const _modeTeamColor = t => t >= 0 ? getTeamDisplayColor(t) : '#cfd6de';
 const _modeClock = s => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
-
-// (hud.js updateHud: from its own once-a-tick part.)
-function modeHudUpdate() {
-    const S = modeState;
-    if (!MODE || !S) return;
-    const Z = S.zone, clock = Z.to < 1e9 && gameTime < Z.to ? Math.ceil((Z.to - gameTime) / TICK_RATE) : 0;
-    let key = clock + '|' + (gameOver ? winner : '');
-    for (const t of activeTeamIds) key += '|' + players[t].popCount;
-    if (_modeView.key === key) return;
-    _modeView.key = key;
-    let el = _modeView.el;
-    if (!el) {
-        el = _modeView.el = document.createElement('div');
-        el.id = 'mode-hud'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'off');
-        document.getElementById('game-area').appendChild(el);
-    }
-    // (Rounds won; the army that is left.)
-    const W = arenaWins();
-    // (Those at this device are in their own bar: local_players.js.)
-    el.innerHTML = activeTeamIds.filter(t => !seatsArena() || !seatTeams.includes(t)).map(t => `<span class="mode-team${t === localPlayerId ? ' is-me' : ''}" style="--c:${_modeTeamColor(t)}" title="${t === localPlayerId ? 'You' : AI_TEAMS.includes(t) ? 'AI' : TEAM_COLOR_NAMES[t] || 'Player'}"><span class="mode-dots">${arenaDots(W[t] || 0, MODE.need)}</span>${players[t].popCount.toLocaleString('en-US')}</span>`).join('')
-        + (clock ? `<span class="mode-note" title="The zone closes in">◎ ${_modeClock(clock)}</span>` : '');
-    el.hidden = !el.innerHTML;
-}
 
 // An outline on the ground around (x, y), tiles: its points on the canvas (null: some behind the camera).
 const _modeRing = [];
@@ -82,15 +59,14 @@ const _drawnNow = id => id === 'mode' ? gameMode : id === 'map' ? MAP_TYPE : id 
 function matchViewStart() {
     document.body.classList.toggle('mode-arena', arenaOn());
     overlaySettingsUse(arenaOn());
-    if (!_menu.ready) return;
+    // (Nothing to strike out or to tell of there: its window said it.)
+    if (!_menu.ready || arenaOn()) return;
     let st = _modeView.style;
     if (!st) { st = _modeView.style = document.createElement('style'); document.head.appendChild(st); }
-    // (The arena has no buildings at all: only the units' own bans are struck out, the rest is just dim.)
-    const ids = [..._banned].filter(b => b.includes(':') && !(arenaOn() && b.startsWith('building:'))), dim = arenaOn() ? '.bb-thing[data-id^="building:"], .mui-tile[data-id^="building:"] { opacity: .22; }\n' : '', pick = attr => ids.map(b => `[${attr}="${b}"]`).join(',');
-    st.textContent = dim + (ids.length ? `:is(.bb-thing:is(${pick('data-id')}), .mui-tile:is(${pick('data-id')}), .info-research-thing-btn:is(${pick('data-thing-id')})) { filter: grayscale(1) brightness(.55); background-image: linear-gradient(to top right, transparent calc(50% - 1px), #ff6b6b calc(50% - 1px), #ff6b6b calc(50% + 1px), transparent calc(50% + 1px)) !important; }\n` : '')
+    const ids = [..._banned].filter(b => b.includes(':')), pick = attr => ids.map(b => `[${attr}="${b}"]`).join(',');
+    st.textContent = (ids.length ? `:is(.bb-thing:is(${pick('data-id')}), .mui-tile:is(${pick('data-id')}), .info-research-thing-btn:is(${pick('data-thing-id')})) { filter: grayscale(1) brightness(.55); background-image: linear-gradient(to top right, transparent calc(50% - 1px), #ff6b6b calc(50% - 1px), #ff6b6b calc(50% + 1px), transparent calc(50% + 1px)) !important; }\n` : '')
         + (boostsBanned() ? '.bb-boost { display: none !important; }' : '');
-    // (An army of one's own is told by what it is; else what was drawn or left out.)
-    const drawn = MODE ? [] : VOTE_ITEMS.filter(v => !v.group && VOTES.items[v.id] && (!v.not || v.not !== gameMode) && !v.mode).map(v => { if (v.id === 'size') return GRID_W + '×' + GRID_H; const o = [..._menuEl(v.el).options].find(o => o.value === String(_drawnNow(v.id))); return o ? o.textContent.trim() : ''; }).filter(Boolean);
-    const army = MODE && MODE.armies[localPlayerId], words = [army && !seatsArena() ? `Round ${MODE.round}: ` + Object.keys(army).map(k => army[k].toLocaleString('en-US') + ' ' + getUnitDisplayName(k)).join(' + ') : '', drawn.join(', '), MATCH_BANS.length && !MODE ? 'Out: ' + bansText(MATCH_BANS) : ''].filter(Boolean).join('. ');
+    const drawn = VOTE_ITEMS.filter(v => !v.group && VOTES.items[v.id] && (!v.not || v.not !== gameMode)).map(v => { if (v.id === 'size') return GRID_W + '×' + GRID_H; const o = [..._menuEl(v.el).options].find(o => o.value === String(_drawnNow(v.id))); return o ? o.textContent.trim() : ''; }).filter(Boolean);
+    const words = [drawn.join(', '), MATCH_BANS.length ? 'Out: ' + bansText(MATCH_BANS) : ''].filter(Boolean).join('. ');
     if (words) uiNotice(words, 9000);
 }

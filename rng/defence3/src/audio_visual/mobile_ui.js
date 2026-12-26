@@ -1734,7 +1734,7 @@ function _muiTick() {
     if (!play) mui.shifted = false;
     else if (!mui.shifted && mui.inset && mui.inset.b > 0 && !matchInitializationBlocksInput()) { mui.shifted = true; mobileUiCenterShift(); }
     if (!play) { if (mui.sheet) _muiSheet(null); _muiSleep(); return; }
-    if (!mui.tipDone && !matchInitializationBlocksInput()) _muiTip();
+    if (!mui.tipDone && !arenaOn() && !matchInitializationBlocksInput()) _muiTip();
     if (mui.pc) _muiFoldShow();
     const watch = !!(gameOver || localDefeated);
     _muiMark(E.root, 'watch', watch);

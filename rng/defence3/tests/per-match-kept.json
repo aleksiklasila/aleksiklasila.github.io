@@ -1,5 +1,5 @@
 {
- "src/audio_visual/arena_shop.js": "_shop",
+ "src/audio_visual/arena_unit.js": "_unitView",
  "src/audio_visual/assets_editor.js": "assetEditorState",
  "src/audio_visual/audio.js": "audioEnabled CONTROL_GROUP_ALERT_TICKS MAP_ALERT_DURATION MAP_KING_ALERT_DURATION _damageAlertPosition _mapAlertSpareCount _cgBarCache _groupKeyLast _groupKeyLastAt",
  "src/audio_visual/bottom_bar.js": "_bbBoostHtmlCache",

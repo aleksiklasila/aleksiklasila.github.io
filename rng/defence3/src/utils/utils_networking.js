@@ -3248,10 +3248,9 @@ function _handleConnectionMessage(conn, data) {
     } else if (type === 'LOBBY_DRAFT' && isHost) {
         // (A choice for a turn of the draft: match_draft.js.)
         if (!gameStarted && !_hostMatchStarting) lobbyDraftChoice(String(conn.peer), data.at, data.id);
-    } else if (type === 'LOBBY_ARMY') {
-        // (An army for the next round: a guest's own to the host; a teammate's from the host.)
-        if (!isHost) { if (String(conn.peer || '') === String(wsHostId || '')) shopPlanTold(data); }
-        else if (!gameStarted && !_hostMatchStarting) lobbyArmyTake(String(conn.peer), data);
+    } else if (type === 'LOBBY_READY' && isHost) {
+        // (Has seen the arena round's unit: match_draft.js.)
+        if (!gameStarted && !_hostMatchStarting) lobbyReadyTake(String(conn.peer), data.at);
     } else if (type === 'LOBBY_STATE' && !isHost) {
         lobbyRulesTake(data.rules);
         _clearGuestJoinTimeout();
@@ -4208,7 +4207,7 @@ function startHostedGame(opts = null) {
         document.getElementById('lobby-status').textContent = 'Need at least 2 different team colors to start, or an AI.';
         return;
     }
-    // (Votes and the arena's shop come first: match_draft.js; it calls this again with their outcome.)
+    // (Votes and the arena's unit come first: match_draft.js; it calls this again with their outcome.)
     if (localKeysFirst(opts, () => startHostedGame({ ...(opts || {}), keysSet: true }))) return;
     if (!(opts && opts.start)) { lobbyMatchBegin(preSetup.activeTeamIds, opts, false, start => startHostedGame({ ...(opts || {}), start })); return; }
     let startBtn = document.getElementById('btn-start-online');
@@ -4245,7 +4244,7 @@ function startHostedGame(opts = null) {
         draftReadConfig(opts.start.S);
         AI_TEAMS = ais.slice(); AI_SETUP = aiSetupValid(lobbyAiSetup, AI_TEAMS);
         localMatchPrepare(preSetup.teamByPeer[myPeerId], locals, true);
-        matchModePrepare(preSetup.activeTeamIds, opts.start.shop);
+        matchModePrepare(preSetup.activeTeamIds, opts.start.round);
         // Run the host's config through the same transport path guests
         // use, so both sides normalize it identically.
         let menuTickRate = TICK_RATE, menuPipeline = LOCKSTEP_PIPELINE_MIN, menuStrict = lockstepStrictDebugMode;
@@ -4985,7 +4984,7 @@ function prepareMatchStart(rejoin = false) {
 function soloAiTeams() { const list = [...lobbyAiSettle(new Set([0])), ...lobbyLocals.map(l => l.t)].sort((a, b) => a - b); return list.length ? list : [1]; }
 function startSoloGame(opts = null) {
     if(_soloStartPreparation)return _soloStartPreparation;
-    // (Votes and the arena's shop come first: match_draft.js; it calls this again with their outcome.)
+    // (Votes and the arena's unit come first: match_draft.js; it calls this again with their outcome.)
     if (localKeysFirst(opts, () => startSoloGame({ ...(opts || {}), keysSet: true }))) return;
     if (!(opts && opts.start)) return lobbyMatchBegin([0, ...soloAiTeams()], opts, true, start => startSoloGame({ ...(opts || {}), start }));
     draftReadConfig(opts.start.S);
@@ -4993,7 +4992,7 @@ function startSoloGame(opts = null) {
     AI_TEAMS = lobbyAis.slice(); AI_SETUP = aiSetupValid(lobbyAiSetup, AI_TEAMS);
     localMatchPrepare(0, lobbyLocals.map(l => l.t), false);
     teamColorById = withAiTeams({ activeTeamIds, teamColorById: { 0: TEAM_PRESET_COLORS[0] } }).teamColorById;
-    matchModePrepare(activeTeamIds, opts.start.shop);
+    matchModePrepare(activeTeamIds, opts.start.round);
     const begin=()=>{
         isMultiplayer=false;
         gameSeed=Date.now();

@@ -1,50 +1,54 @@
 "use strict";
 
 // ============================================================
-// SEVERAL PLAYERS AT THIS DEVICE (experimental)
+// THE ARENA'S CURSORS, AND SEVERAL PLAYERS AT THIS DEVICE (experimental)
 // ============================================================
-// game/match_turns.js has what the simulation knows of them. Here: who sits at this page (seatTeams), whose orders its
-// actions are, the lobby's rows and the window of keys, and the two ways to play:
-// - the arena, all at once at one keyboard: each has a cursor moved by four keys, and the army goes to it. Two more keys
-//   choose who goes: all, each kind of unit, nobody. All of the map is in view, with the units and cursors alone.
-// - the other modes, in turns: the page shows the team whose turn it is, with that team's camera and groups.
-// Gamepads take the last seats (seatPadOf): the stick or the cross moves, the shoulder buttons are the last two keys.
-// Nothing here runs in a match without them. (Loaded by the simulation's worker too: seatTeams is empty there.)
+// game/match_turns.js has what the simulation knows of several at one device. Here: who sits at this page (seatTeams),
+// whose orders its actions are, the lobby's rows and the window of keys, and the two ways to play:
+// - the arena, for everybody, alone, online or several here: each has a cursor, and the army goes to it. The mouse, a
+//   finger, four keys or a gamepad moves it. All of the map is in view, with the armies and cursors alone, the top bar
+//   over it and a line of numbers under it.
+// - the other modes, several here in turns: the page shows the team whose turn it is, with that team's camera and groups.
+// Gamepads take the last seats (seatPadOf): the stick or the cross moves.
+// (Loaded by the simulation's worker too: seatTeams is empty there.)
 
 // The teams at this device in seat order, this page's own first ([]: nobody shares it).
 let seatTeams = [];
 // Whose order is made just now, when it is not the shown team's (-1: the shown team's).
 let _seatActing = -1;
-const SEAT_MOVE = ['up', 'left', 'down', 'right'], SEAT_KEYS = [...SEAT_MOVE, 'prev', 'next'];
-const SEAT_KEY_NAMES = { up: 'Up', left: 'Left', down: 'Down', right: 'Right', prev: 'Previous units', next: 'Next units' };
+const SEAT_KEYS = ['up', 'left', 'down', 'right'];
+const SEAT_KEY_NAMES = { up: 'Up', left: 'Left', down: 'Down', right: 'Right' };
 const SEAT_KEYS_DEFAULT = [
-    ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE'],
-    ['ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight', 'Comma', 'Period'],
-    ['KeyI', 'KeyJ', 'KeyK', 'KeyL', 'KeyU', 'KeyO'],
-    ['Numpad8', 'Numpad4', 'Numpad5', 'Numpad6', 'Numpad7', 'Numpad9'],
+    ['KeyW', 'KeyA', 'KeyS', 'KeyD'],
+    ['ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight'],
+    ['KeyI', 'KeyJ', 'KeyK', 'KeyL'],
+    ['Numpad8', 'Numpad4', 'Numpad5', 'Numpad6'],
 ];
 const SEAT_KEYS_STORE = 'defence3.localPlayers';
 // (A cursor crosses the map's longer side in so many seconds; twice as fast after a double press within so many ms.)
 const SEAT_CROSS_SECONDS = 3.5, SEAT_DOUBLE_MS = 300;
-// (An order when the cursor moved so far, tiles; at most one in so many ms, and more for a big army.)
 // (The view never closer than so many tiles around the zone's middle.)
 const SEAT_ZONE_LEAST = 7;
+// (An order when the cursor moved so far, tiles; at most one in so many ms, and more for a big army.)
 const SEAT_ORDER_TILES = 0.4, SEAT_ORDER_MS = 200;
 
 let _seatKeysKept = false;
 let _seatKeys = SEAT_KEYS_DEFAULT.map(k => k.slice());
-// cursors: { t, x, y, held, tap, fast, pick (-1 all, a kind's place in kinds, kinds.length: nobody), kinds, sent }.
+// cursors: { t, x, y, held, tap, fast, stick, point (where on the screen a mouse or finger has it), by (its pointer), share
+// ({ n, i }: with others on the team, whose part of the army it leads), sent }.
 const _seats = { masks: 0, cursors: [], out: new Set(), at: 0, statAt: 0, barHtml: '', fit: null, turnN: -1, mineN: -1, held: false, heldTo: 0, views: {}, glide: null, whole: false, hudHtml: '' };
 perMatch(() => {
     Object.assign(_seats, { cursors: [], out: new Set(), at: 0, statAt: 0, barHtml: '', fit: null, turnN: -1, mineN: -1, held: false, views: {}, glide: null, whole: false, hudHtml: '' });
     _seatActing = -1;
     if (typeof document === 'undefined' || !document.body) return;
-    document.body.classList.remove('seats-arena');
-    for (const id of ['seats-bar', 'turn-hud']) { const el = document.getElementById(id); if (el) el.hidden = true; }
+    for (const id of ['arena-bar', 'turn-hud']) { const el = document.getElementById(id); if (el) el.hidden = true; }
 });
 
 function localSeatsOn() { return seatTeams.length > 1 && gameStarted && (!isMultiplayer || isHost); }
-function seatsArena() { return seatTeams.length > 1 && gameStarted && arenaOn(); }
+// Whether the page is played with cursors (the arena), and whose they are: those here, or this player's.
+function seatsArena() { return gameStarted && arenaOn(); }
+function arenaSeats() { return seatTeams.length ? seatTeams : spectateMode !== 'none' || localDefeated ? [] : [localPlayerId]; }
+const _seatOut = t => _seats.out.has(t) || modeTeamOut(t);
 const localSeatsAlive = () => seatTeams.filter(t => !_seats.out.has(t) && !resignedTeams.has(t));
 // Whether this page stays in the match although the shown team is out.
 function localSeatsHold() { return localSeatsOn() && !gameOver && localSeatsAlive().length > 0; }
@@ -57,7 +61,7 @@ function localSeatsNoteOut(list) {
 }
 // The menu's Resign: the shown team, or at one keyboard everybody at it.
 function localSeatResign() {
-    for (const t of seatsArena() ? seatTeams : [localPlayerId]) {
+    for (const t of seatsArena() ? arenaSeats() : [localPlayerId]) {
         if (_seats.out.has(t)) continue;
         if (isMultiplayer) queueHostAdminAction({ action: 'forceResignTeam', targetTeam: t });
         else seatAct(t, { action: 'resign' });
@@ -81,8 +85,8 @@ function localMatchPrepare(main, locals, online) {
     const wait = menuTurnWait();
     TURNS = menuExperimentalOn() && gameMode !== 'arena' && (_menuEl('cfg-turns').checked || locals.length) ? turnsValid({ len: _menuPick('cfg-turn-length'), act: _menuPick('cfg-turn-act'), gap: online ? (wait === Infinity ? TURN_GAP_SECONDS : wait) : 0, seats: seatTeams, idle: online ? [] : activeTeamIds.filter(t => t !== main && !locals.includes(t) && !AI_TEAMS.includes(t)) }) : null;
     _seatWait = wait;
-    // (Who shares a screen sees the others' there: so does everybody, or the ones elsewhere were worse off.)
-    if (locals.length) { fullVisibility = true; teamVisibilityHistory = false; }
+    // (Who shares a screen sees the others' there: so does everybody, or the ones elsewhere were worse off. The arena: all is seen.)
+    if (locals.length || gameMode === 'arena') { fullVisibility = true; teamVisibilityHistory = false; }
 }
 
 // ---- a saved scene ---- (utils_solo_snapshot.js: who plays at this device, and the turns.)
@@ -138,7 +142,7 @@ function lobbyLocalsHtml(mine, free) {
         const team = TEAM_COLOR_NAMES[l.t], keys = _seatKeys[i + 1].map(seatKeyLabel), pad = mine && seatPadOf(i + 1, lobbyLocals.length + 1);
         return `<div class="lobby-ai lobby-local"><${mine ? `button type="button" data-local-color="${l.t}"` : 'span'} class="lobby-color is-shown" style="--c:${TEAM_PRESET_COLORS[l.t]}" title="${team} team${mine && free > 0 ? ': press for another' : ''}" aria-label="Local player: ${team} team"></${mine ? 'button' : 'span'}>`
             + (mine ? `<input type="text" maxlength="24" data-local-name="${l.t}" placeholder="${team}" aria-label="Name of the ${team} player">` : `<b>${_escapeHtml(l.name || team)}</b>`)
-            + (mine && _menuEl('cfg-gamemode').value === 'arena' ? `<button type="button" class="lobby-ai-set" data-local-keys="${i + 1}" title="${pad ? 'Gamepad' : 'Its keys in the arena: ' + _escapeHtml(keys.join(' '))}" aria-label="Keys of the ${team} player">${pad ? '🎮' : '⌨ ' + _escapeHtml(keys.slice(0, 4).join(' '))}</button>` : '')
+            + (mine && _menuEl('cfg-gamemode').value === 'arena' ? `<button type="button" class="lobby-ai-set" data-local-keys="${i + 1}" title="${pad ? 'Gamepad' : 'Its keys in the arena: ' + _escapeHtml(keys.join(' '))}" aria-label="Keys of the ${team} player">${pad ? '🎮' : '⌨ ' + _escapeHtml(keys.join(' '))}</button>` : '')
             + (mine ? `<button type="button" data-local-out="${l.t}" title="Take out" aria-label="Take the ${team} player out">✕</button>` : '') + '</div>';
     }).join('');
 }
@@ -164,8 +168,9 @@ function seatKeyLabel(code) { return _keyNames[code] || _keyLayout[code] || Stri
 function _seatKeysLoad() {
     let raw = null;
     try { raw = JSON.parse(localStorage.getItem(SEAT_KEYS_STORE)); } catch { }
-    const flat = raw && Array.isArray(raw.keys) ? raw.keys.flat() : [];
-    if (flat.length === LOCAL_MOST * SEAT_KEYS.length && new Set(flat).size === flat.length && flat.every(k => typeof k === 'string' && /^\w{1,24}$/.test(k)) && raw.keys.length === LOCAL_MOST && raw.keys.every(k => k.length === SEAT_KEYS.length)) { _seatKeys = raw.keys; _seatKeysKept = true; }
+    // (Once there were two more a player, after these.)
+    const kept = raw && Array.isArray(raw.keys) ? raw.keys.map(k => Array.isArray(k) ? k.slice(0, SEAT_KEYS.length) : []) : [], flat = kept.flat();
+    if (kept.length === LOCAL_MOST && flat.length === LOCAL_MOST * SEAT_KEYS.length && new Set(flat).size === flat.length && flat.every(k => typeof k === 'string' && /^\w{1,24}$/.test(k))) { _seatKeys = kept; _seatKeysKept = true; }
 }
 function _seatKeysSave() { _seatKeysKept = true; try { localStorage.setItem(SEAT_KEYS_STORE, JSON.stringify({ keys: _seatKeys })); } catch { } }
 // asking: { p: player, k: which key, all: on to the next } while a key is waited for.
@@ -182,7 +187,7 @@ function _keysRender() {
     let html = '';
     for (let p = 0; p < n; p++) {
         const t = p === 0 ? (isHost && isMultiplayer ? computeTeamSetupFromLobby().teamByPeer[myPeerId] ?? 0 : 0) : lobbyLocals[p - 1] ? lobbyLocals[p - 1].t : -1;
-        html += `<div class="seat-keys" style="--c:${t < 0 ? '#8593a1' : TEAM_PRESET_COLORS[t]}"><b>${t < 0 ? 'Player ' + (p + 1) : _escapeHtml(localLobbyName(t))}</b><div class="seat-pad">${key(p, 4)}${key(p, 0)}${key(p, 5)}${key(p, 1)}${key(p, 2)}${key(p, 3)}</div><button type="button" data-keys-all="${p}">Set all</button></div>`;
+        html += `<div class="seat-keys" style="--c:${t < 0 ? '#8593a1' : TEAM_PRESET_COLORS[t]}"><b>${t < 0 ? 'Player ' + (p + 1) : _escapeHtml(localLobbyName(t))}</b><div class="seat-pad">${key(p, 0)}${key(p, 1)}${key(p, 2)}${key(p, 3)}</div><button type="button" data-keys-all="${p}">Set all</button></div>`;
     }
     _menuEl('keys-players').innerHTML = html;
     _menuEl('btn-keys-start').textContent = _keysWin.go ? 'Start' : 'Done';
@@ -207,7 +212,7 @@ function _keysPress(ev) {
 function localKeysFirst(opts, go) {
     if (!lobbyLocals.length || (opts && (opts.start || opts.keysSet || opts.series)) || !_menu.ready) return false;
     if (_menuEl('cfg-gamemode').value !== 'arena' && !_menuEl('cfg-how-mode').value) return false;
-    // (Once: the shop has everybody's keys too, and the lobby.)
+    // (Once: the lobby has them too.)
     if (_seatKeysKept) return false;
     _seatKeysSave();
     openLocalKeys(go);
@@ -227,108 +232,127 @@ function initLocalPlayers() {
         else if (b.id === 'btn-keys-close') { _keysWin.go = null; el.close(); }
         else if (b.id === 'btn-keys-start') { const go = _keysWin.go; _keysWin.go = null; el.close(); if (go) go(); }
     });
-    el.addEventListener('close', () => { _keysWin.go = null; _keysWin.asking = null; lobbyAiRender(); shopKeysShown(); });
+    el.addEventListener('close', () => { _keysWin.go = null; _keysWin.asking = null; lobbyAiRender(); });
     _menuEl('lobby-ais').addEventListener('input', ev => { const l = lobbyLocals.find(l => l.t === Number(ev.target.dataset.localName)); if (l) l.name = ev.target.value.trim().slice(0, 24); });
     _menuEl('lobby-ais').addEventListener('change', ev => { if (ev.target.dataset.localName && isHost && connections.length) broadcastLobbyState(true); });
     window.addEventListener('keydown', _seatKeyDown, true);
     window.addEventListener('keyup', _seatKeyUp, true);
     if (navigator.getGamepads) for (const type of ['gamepadconnected', 'gamepaddisconnected']) window.addEventListener(type, _padsChanged);
-    window.addEventListener('blur', () => { _shop.held.clear(); for (const c of _seats.cursors) { c.held = {}; c.fast = ''; } });
+    window.addEventListener('blur', () => { for (const c of _seats.cursors) { c.held = {}; c.fast = ''; } });
+    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(type, _seatPointer, true);
+    // (Nothing else is done in the view there: no selection, no orders by hand. The middle button still turns it.)
+    for (const type of ['mousedown', 'click', 'dblclick', 'wheel', 'touchstart', 'touchmove', 'touchend', 'touchcancel']) window.addEventListener(type, ev => { if (_seatOnView(ev) && !(type === 'mousedown' && ev.button === 1)) ev.stopImmediatePropagation(); }, { capture: true, passive: true });
 }
 
-// ---- the arena, at one keyboard ----
+// ---- the arena ----
+const _seatOnView = ev => seatsArena() && ev.target instanceof Element && !!ev.target.closest('#game-area') && !ev.target.closest('button');
+// (At the release too: a quick tap is over before a slow frame.)
+function _seatTo(c) { const w = screenToWorld(c.point.x, c.point.y); c.x = w.x; c.y = w.y; }
+// The mouse, or a finger: alone the cursor is where it is; of several here a press takes the nearest one, until released.
+function _seatPointer(ev) {
+    const C = _seats.cursors;
+    if (!C.length || !seatsArena()) return;
+    let c = C.find(c => c.by === ev.pointerId);
+    if (ev.type === 'pointerup' || ev.type === 'pointercancel') { if (c) { c.by = null; if (c.point) _seatTo(c); if (C.length > 1 || ev.pointerType !== 'mouse') c.point = null; } return; }
+    if (!c) {
+        if (gameOver || !_seatOnView(ev)) return;
+        if (ev.type === 'pointerdown') {
+            if (ev.button !== 0) return;
+            const w = screenToWorld(ev.clientX, ev.clientY), d = c => Math.hypot(c.x - w.x, c.y - w.y);
+            c = C.filter(c => c.by === null && !_seatOut(c.t)).sort((a, b) => d(a) - d(b))[0];
+            if (c) c.by = ev.pointerId;
+        } else if (C.length === 1 && ev.pointerType === 'mouse') c = C[0];
+        if (!c) return;
+    }
+    c.point = { x: ev.clientX, y: ev.clientY };
+}
 const _seatTyping = ev => (ev.target && ev.target.closest && ev.target.closest('input, textarea, select, [contenteditable]')) || document.querySelector('dialog[open]');
 function _seatKeyDown(ev) {
-    if (shopKey(ev, true)) return;
     if (_seats.held && !_seatTyping(ev) && (ev.code === 'Enter' || ev.code === 'Space')) { ev.preventDefault(); ev.stopImmediatePropagation(); if (!ev.repeat) seatTurnBegin(); return; }
     if (ev.code === 'Enter' && turnState !== null && !gameOver && !_seatTyping(ev) && _turnMine()) { ev.preventDefault(); ev.stopImmediatePropagation(); if (!ev.repeat) queueAction({ action: 'endTurn' }); return; }
     if (!seatsArena() || gameOver || _seatTyping(ev) || ev.ctrlKey || ev.metaKey || ev.altKey) return;
-    for (let i = 0; i < seatTeams.length; i++) {
-        const k = _seatKeys[i].indexOf(ev.code);
-        if (k < 0) continue;
+    const [i, k] = _seatKeyOf(ev.code);
+    if (i >= 0) {
         ev.preventDefault(); ev.stopImmediatePropagation();
         // (When it was pressed: not when a slow frame came to it.)
         if (!ev.repeat) _seatPress(i, k, ev.timeStamp);
         return;
     }
-    // (The game's other keys are for one player with a mouse.)
+    // (The game's other keys are for what the arena does not have.)
     if (ev.key.length === 1 || ev.key.startsWith('Arrow') || ev.key === 'Enter') { ev.stopImmediatePropagation(); if (ev.code === 'Space') ev.preventDefault(); }
+}
+// Whose key it is, and which: [-1, -1]: nobody's. (Alone: the first two players' both.)
+function _seatKeyOf(code) {
+    const n = _seats.cursors.length;
+    for (let p = 0; p < (n === 1 ? 2 : n); p++) { const k = _seatKeys[p].indexOf(code); if (k >= 0) return [n === 1 ? 0 : p, k]; }
+    return [-1, -1];
 }
 function _seatPress(i, k, now) {
     const c = _seats.cursors[i], name = SEAT_KEYS[k];
     if (!c) return;
-    if (k < 4) {
-        if (now - (c.tap[name] || -1e9) < SEAT_DOUBLE_MS) c.fast = name;
-        c.tap[name] = now; c.held[name] = true;
-    } else {
-        // (all, each kind, nobody, and round.)
-        const n = c.kinds.length + 2;
-        c.pick = (c.pick + 1 + (name === 'next' ? 1 : n - 1)) % n - 1;
-        c.sent = null; _seats.statAt = 0;
-    }
+    if (now - (c.tap[name] || -1e9) < SEAT_DOUBLE_MS) c.fast = name;
+    c.tap[name] = now; c.held[name] = true; c.point = null;
 }
-function _seatRelease(i, k) { const c = _seats.cursors[i]; if (c && k < 4) { delete c.held[SEAT_KEYS[k]]; if (c.fast === SEAT_KEYS[k]) c.fast = ''; } }
+function _seatRelease(i, k) { const c = _seats.cursors[i]; if (c) { delete c.held[SEAT_KEYS[k]]; if (c.fast === SEAT_KEYS[k]) c.fast = ''; } }
 function _seatKeyUp(ev) {
-    if (shopKey(ev, false)) return;
     if (!seatsArena()) return;
-    for (let i = 0; i < seatTeams.length; i++) {
-        const k = _seatKeys[i].indexOf(ev.code);
-        if (k < 0) continue;
-        _seatRelease(i, k);
-        ev.preventDefault(); ev.stopImmediatePropagation();
-    }
+    const [i, k] = _seatKeyOf(ev.code);
+    if (i >= 0) { _seatRelease(i, k); ev.preventDefault(); ev.stopImmediatePropagation(); }
 }
 // ---- gamepads ----
 // (Read by a timer while there are any: they have no events, and a frame may be long.)
 const _pads = { list: [], down: new Map(), timer: 0 };
-const PAD_BUTTONS = [[12], [14], [13], [15], [4, 2], [5, 0]], PAD_LABELS = ['', '', '', '', 'L', 'R']; // (By SEAT_KEYS.)
+const PAD_BUTTONS = [12, 14, 13, 15]; // (By SEAT_KEYS.)
 // The gamepad of seat i of n here: the last seats have them, the keyboard is the others'.
 function seatPadOf(i, n) { return _pads.list[i - Math.max(0, n - _pads.list.length)] || null; }
-const seatHint = (i, n, k) => seatPadOf(i, n) ? PAD_LABELS[k] : seatKeyLabel(_seatKeys[i][k]);
 function _padsChanged() {
     _pads.list = [...navigator.getGamepads()].filter(p => p && p.connected);
-    _pads.down.clear(); _shop.held.clear();
+    _pads.down.clear();
     for (const c of _seats.cursors) { c.held = {}; c.fast = ''; c.stick = null; }
     if (_pads.list.length && !_pads.timer) _pads.timer = setInterval(_padsRead, 16);
     else if (!_pads.list.length) { clearInterval(_pads.timer); _pads.timer = 0; }
-    lobbyAiRender(); shopKeysShown(); _seats.statAt = 0;
+    lobbyAiRender();
 }
 function _padsRead() {
-    const shop = _shopMany(), arena = !shop && seatsArena() && !gameOver, n = shop ? _shop.seats.length : arena ? seatTeams.length : 0;
-    if (!n) return;
-    const now = performance.now(), all = navigator.getGamepads(), busy = shop ? _menuEl('keys-popup').open : !!document.querySelector('dialog[open]');
+    const C = _seats.cursors, n = C.length;
+    if (!n || !seatsArena() || gameOver) return;
+    const now = performance.now(), all = navigator.getGamepads(), busy = !!document.querySelector('dialog[open]');
     for (let i = 0; i < n; i++) {
         const was = seatPadOf(i, n), p = was && all[was.index];
         if (!p) continue;
-        const x = p.axes[0] || 0, y = p.axes[1] || 0, c = arena ? _seats.cursors[i] : null, m = Math.min(1, Math.hypot(x, y));
-        // (In the arena the stick says how fast too: all the way, as after a double press.)
-        if (c) c.stick = m > 0.2 && !busy ? { x: x / m * m * m * 2, y: y / m * m * m * 2 } : null;
+        const x = p.axes[0] || 0, y = p.axes[1] || 0, m = Math.min(1, Math.hypot(x, y));
+        // (The stick says how fast too: all the way, as after a double press.)
+        C[i].stick = m > 0.2 && !busy ? { x: x / m * m * m * 2, y: y / m * m * m * 2 } : null;
+        if (C[i].stick) C[i].point = null;
         const D = _pads.down.get(p.index) || []; _pads.down.set(p.index, D);
-        for (let k = 0; k < SEAT_KEYS.length; k++) {
-            const tilt = shop && (k === 0 ? -y : k === 1 ? -x : k === 2 ? y : k === 3 ? x : 0) > 0.6;
-            const down = !busy && (tilt || PAD_BUTTONS[k].some(b => p.buttons[b] && p.buttons[b].pressed));
-            if (down === !!D[k]) continue;
+        PAD_BUTTONS.forEach((b, k) => {
+            const down = !busy && !!p.buttons[b] && p.buttons[b].pressed;
+            if (down === !!D[k]) return;
             D[k] = down;
-            if (shop) shopPress(i, k, now, down); else if (down) _seatPress(i, k, now); else _seatRelease(i, k);
-        }
+            if (down) _seatPress(i, k, now); else _seatRelease(i, k);
+        });
     }
 }
-// Each seat's units: how many, their health, where, by kind. One pass, some times a second.
+// Each team's units: how many, their health, where. One pass, some times a second.
 function _seatsCount() {
     const F = simClientCurrentUnitVis(), by = {};
-    for (const t of seatTeams) by[t] = { n: 0, hp: 0, max: 0, x: 0, y: 0, kinds: {} };
-    const add = (o, type, e, m, x, y) => { const S = by[o]; if (!S) return; S.n++; S.hp += e; S.max += m; S.x += x; S.y += y; const K = S.kinds[type] || (S.kinds[type] = { n: 0, hp: 0, max: 0 }); K.n++; K.hp += e; K.max += m; };
-    if (F) for (let i = 0, n = F.count, D = F.order; i < n; i++) { const s = D[i]; add(F.owner[s], _pageFrameStrings[F.type[s]], F.energy[s], F.maxEnergy[s], F.x[s], F.y[s]); }
-    else for (const u of units) if (!u.dead) add(u.owner, u.type, u.energy, u.maxEnergy || u.energy, u.x, u.y);
+    for (const t of activeTeamIds) by[t] = { n: 0, hp: 0, max: 0, x: 0, y: 0 };
+    const add = (o, e, m, x, y) => { const S = by[o]; if (!S) return; S.n++; S.hp += e; S.max += m; S.x += x; S.y += y; };
+    if (F) for (let i = 0, n = F.count, D = F.order; i < n; i++) { const s = D[i]; add(F.owner[s], F.energy[s], F.maxEnergy[s], F.x[s], F.y[s]); }
+    else for (const u of units) if (!u.dead) add(u.owner, u.energy, u.maxEnergy || u.energy, u.x, u.y);
     return by;
 }
-const _seatKind = c => c.pick < 0 ? 'all' : c.pick < c.kinds.length ? c.kinds[c.pick] : '';
+// Several players on one team, each at a page: a part of the army each, by the units' ids. (One who left: shared anew.)
+function _seatShare(t) {
+    if (!isMultiplayer || seatTeams.length) return null;
+    const by = computeTeamSetupFromLobby().teamByPeer, all = getActiveMatchPeerIds().filter(id => by[id] === t).sort(), i = all.indexOf(String(myPeerId));
+    return i >= 0 && all.length > 1 ? { n: all.length, i } : null;
+}
+const _seatLeads = (S, id) => S === null || (Math.imul(id, 0x9E3779B1) >>> 16) % S.n === S.i;
 function _seatOrder(c, now) {
-    const kind = _seatKind(c), F = simClientCurrentUnitVis(), ids = [];
-    if (!kind) return;
-    const code = kind === 'all' ? -1 : _pageFrameStrings.indexOf(kind);
-    if (F) for (let i = 0, n = F.count, D = F.order; i < n; i++) { const s = D[i]; if (F.owner[s] === c.t && (code < 0 ? kind === 'all' : F.type[s] === code) && F.id[s] >= 0) ids.push(F.id[s]); }
-    else for (const u of units) if (!u.dead && u.owner === c.t && (kind === 'all' || u.type === kind)) ids.push(u.id);
+    const F = simClientCurrentUnitVis(), ids = [];
+    if (F) for (let i = 0, n = F.count, D = F.order; i < n; i++) { const s = D[i]; if (F.owner[s] === c.t && F.id[s] >= 0 && _seatLeads(c.share, F.id[s])) ids.push(F.id[s]); }
+    else for (const u of units) if (!u.dead && u.owner === c.t && _seatLeads(c.share, u.id)) ids.push(u.id);
     c.sent = { x: c.x, y: c.y, at: now, wait: SEAT_ORDER_MS + ids.length / 100 };
     if (ids.length) seatAct(c.t, { action: 'attackMove', unitIds: ids, targetX: c.x, targetY: c.y });
 }
@@ -338,23 +362,24 @@ function _seatsFrame() {
     _seats.at = now;
     if (matchInitializationBlocksInput()) return;
     if (!_seats.cursors.length) {
+        const seats = arenaSeats();
+        if (!seats.length || gameOver) return;
         const by = _seatsCount();
-        if (!seatTeams.some(t => by[t].n)) return;
-        // (By team, not by kind: whose is whose at a glance.)
-        if (!renderTeamColorsOnly) toggleRenderTeamColors();
-        _seats.cursors = seatTeams.map(t => { const S = by[t], x = S.n ? S.x / S.n : WORLD_W / 2, y = S.n ? S.y / S.n : WORLD_H / 2; return { t, x, y, held: {}, tap: {}, fast: '', pick: -1, kinds: Object.keys(S.kinds).sort(), S, sent: { x, y, at: now, wait: 0 } }; });
+        if (!seats.some(t => by[t] && by[t].n)) return;
+        _seats.cursors = seats.map(t => { const S = by[t], x = S && S.n ? S.x / S.n : WORLD_W / 2, y = S && S.n ? S.y / S.n : WORLD_H / 2; return { t, x, y, held: {}, tap: {}, fast: '', stick: null, point: null, by: null, share: null, sent: { x, y, at: now, wait: 0 } }; });
     }
     if (gameOver) return;
     const B = renderDimensionMode === '3d' && renderer3dInstance && renderer3dInstance.getGroundMovementBasis ? renderer3dInstance.getGroundMovementBasis() : { forwardX: 0, forwardZ: -1, rightX: 1, rightZ: 0 };
     const Q = _seatsRect(), v = Math.max(Q.x1 - Q.x0, Q.y1 - Q.y0) / SEAT_CROSS_SECONDS * dt, edge = TILE / 2, into = (v, a, b) => Math.max(a + edge, Math.min(b - edge, v));
     for (const c of _seats.cursors) {
-        if (_seats.out.has(c.t)) continue;
+        if (_seatOut(c.t)) continue;
         let f = (c.held.up ? 1 : 0) - (c.held.down ? 1 : 0), r = (c.held.right ? 1 : 0) - (c.held.left ? 1 : 0);
         if (f || r) {
             const k = v * (c.fast ? 2 : 1) / Math.hypot(f, r);
             c.x += (B.forwardX * f + B.rightX * r) * k; c.y += (B.forwardZ * f + B.rightZ * r) * k;
         }
         else if (c.stick) { c.x += (B.rightX * c.stick.x - B.forwardX * c.stick.y) * v; c.y += (B.rightZ * c.stick.x - B.forwardZ * c.stick.y) * v; }
+        else if (c.point) _seatTo(c);
         // (In view always: the closing zone takes a cursor along, and its army.)
         c.x = into(c.x, Q.x0, Q.x1); c.y = into(c.y, Q.y0, Q.y1);
         const s = c.sent;
@@ -371,7 +396,7 @@ function _seatsRect() {
 }
 // All of it in view, whatever the view's angle: from where its corners are drawn. (While the zone closes in, a step
 // from the last frame's.)
-function seatsFitCamera() { _seatsFrame(); _seatsFit(); }
+function seatsFitCamera() { _seatsFit(); _seatsFrame(); }
 function _seatsFit() {
     if (!(viewW > 0 && viewH > 0)) return;
     const R = renderer3dInstance, three = renderDimensionMode === '3d' && R && R.projectWorldToCanvas && R.buildViewProjection, Q = _seatsRect();
@@ -402,7 +427,7 @@ function _seatsFit() {
     }
     camera.zoom = F.zoom; camera.x = F.x; camera.y = F.y;
 }
-// What is drawn over the world, for each player here instead of for the one: the outline of whom the cursor leads, and
+// What is drawn over the world, for each player here: the outline of whom the cursor leads, and
 // what else the arena's own set of overlays has on (utils_storage.js arenaOverlays; Settings > Rendering).
 function seatsOverlays(snapshot) {
     if (!snapshot || !snapshot.overlays) return;
@@ -416,16 +441,15 @@ function seatsOverlays(snapshot) {
     // (Whom each leads, by the frame's slots: again with every frame of the simulation, one pass for all.)
     const old = [];
     for (const c of _seats.cursors) {
-        const kind = _seatKind(c);
-        if (_seats.out.has(c.t) || (c.maskOf === F && c.maskKind === kind)) continue;
+        if (_seatOut(c.t) || c.maskOf === F) continue;
         if (!c.mask || c.mask.length < F.cap) c.mask = new Uint8Array(F.cap); else c.mask.fill(0);
-        c.maskOf = F; c.maskKind = kind; c.maskVersion = ++_seats.masks; c.led = null;
-        if (kind) old[c.t] = { mask: c.mask, c, code: kind === 'all' ? -1 : _pageFrameStrings.indexOf(kind), all: kind === 'all', x: 0, y: 0, n: 0 };
+        c.maskOf = F; c.maskVersion = ++_seats.masks; c.led = null;
+        old[c.t] = { mask: c.mask, c, x: 0, y: 0, n: 0 };
     }
-    if (old.length) for (let i = 0, D = F.order; i < F.count; i++) { const s = D[i], o = old[F.owner[s]]; if (o !== undefined && (o.all || F.type[s] === o.code)) { o.mask[s] = 1; o.x += F.x[s]; o.y += F.y[s]; o.n++; } }
+    if (old.length) for (let i = 0, D = F.order; i < F.count; i++) { const s = D[i], o = old[F.owner[s]]; if (o !== undefined && _seatLeads(o.c.share, F.id[s])) { o.mask[s] = 1; o.x += F.x[s]; o.y += F.y[s]; o.n++; } }
     for (const o of old) if (o && o.n) o.c.led = { x: o.x / o.n, y: o.y / o.n };
     for (const c of _seats.cursors) {
-        if (_seats.out.has(c.t)) continue;
+        if (_seatOut(c.t)) continue;
         const color = getTeamDisplayColor(c.t);
         if (outlines && c.led) O.selectionMasks.push({ units: F, mask: c.mask, maskVersion: c.maskVersion, buildings: null, buildingCount: 0, alpha: tickAlpha, tile: TILE, color: _seatLight(color) });
         if (rally && c.led) O.lines.push({ x1: c.led.x / TILE, z1: c.led.y / TILE, x2: c.x / TILE, z2: c.y / TILE, color, dashed: rallyLineType === OVERLAY_LINE_DOTTED });
@@ -439,20 +463,20 @@ function seatsCursorsDraw(ctx) {
     const drawn = [], now = performance.now();
     for (const c of _seats.cursors) {
         // (Knocked out: its cursor bursts.)
-        if (_seats.out.has(c.t)) {
+        if (_seatOut(c.t)) {
             const k = (now - (c.outAt = c.outAt || now)) / 900, o = k < 1 && renderer3dInstance.projectWorldToCanvas(c.x / TILE, 0.05, c.y / TILE);
             if (o) { ctx.save(); ctx.globalAlpha = 1 - k; ctx.strokeStyle = getTeamDisplayColor(c.t); for (const [w, r] of [[5, 90], [3, 50]]) { ctx.lineWidth = w; ctx.beginPath(); ctx.arc(o.x, o.y, 11 + r * Math.sqrt(k), 0, Math.PI * 2); ctx.stroke(); } ctx.restore(); }
             continue;
         }
         const p = renderer3dInstance.projectWorldToCanvas(c.x / TILE, 0.05, c.y / TILE);
         if (!p) continue;
-        const none = !_seatKind(c), col = getTeamDisplayColor(c.t), r = 11 + 7 * drawn.filter(o => Math.hypot(o.x - p.x, o.y - p.y) < 14).length; // (At one place: around each other.)
+        const col = getTeamDisplayColor(c.t), r = 11 + 7 * drawn.filter(o => Math.hypot(o.x - p.x, o.y - p.y) < 14).length; // (At one place: around each other.)
         drawn.push(p);
         ctx.save();
         ctx.translate(p.x, p.y);
         // (Dark under its colour: seen on its own army too.)
-        for (const [w, s] of [[6, 'rgba(0,0,0,.75)'], [3, none ? '#fff' : col]]) {
-            ctx.lineWidth = w; ctx.strokeStyle = s; ctx.globalAlpha = none ? 0.55 : 1;
+        for (const [w, s] of [[6, 'rgba(0,0,0,.75)'], [3, col]]) {
+            ctx.lineWidth = w; ctx.strokeStyle = s;
             ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2);
             for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; ctx.moveTo(Math.cos(a) * (r - 4), Math.sin(a) * (r - 4)); ctx.lineTo(Math.cos(a) * (r + 6), Math.sin(a) * (r + 6)); }
             ctx.stroke();
@@ -461,20 +485,18 @@ function seatsCursorsDraw(ctx) {
         ctx.restore();
     }
 }
+// Under the view, one line: the unit, and of every team its rounds won, how many are left and how well they are; the
+// time until the zone closes in.
 function _seatsBar(now) {
-    const el = document.getElementById('seats-bar');
-    if (!el || now < _seats.statAt || !_seats.cursors.length) return;
-    const by = _seatsCount(), health = (h, m) => `<i class="seat-hp"><i style="width:${m > 0 ? Math.round(Math.max(0, Math.min(1, h / m)) * 100) : 0}%"></i></i>`, num = n => n.toLocaleString('en-US');
+    const el = document.getElementById('arena-bar');
+    if (!el || now < _seats.statAt || matchInitializationBlocksInput()) return;
     _seats.statAt = now + 250 + (F => F ? F.count / 200 : 0)(simClientCurrentUnitVis());
-    let html = '';
-    _seats.cursors.forEach((c, i) => {
-        const S = by[c.t], kind = _seatKind(c), kinds = Object.keys(S.kinds).sort(), dead = _seats.out.has(c.t) || !S.n;
-        // (A kind that is gone leaves the round; whom one leads stays.)
-        if (kinds.join() !== c.kinds.join()) { c.kinds = kinds; const at = kinds.indexOf(kind); c.pick = kind === 'all' ? -1 : kind === '' ? kinds.length : at; if (kind && kind !== 'all' && at < 0) c.sent = null; }
-        const now = _seatKind(c), sel = now === 'all' ? S : now ? S.kinds[now] : null;
-        html += `<div class="seat${dead ? ' is-out' : ''}" style="--c:${getTeamDisplayColor(c.t)}"><div class="seat-top"><b>${_escapeHtml(watchTeamName(c.t))}</b><span class="mode-dots">${arenaDots(arenaWins()[c.t] || 0, MODE.need)}</span><span class="seat-sel">${num(sel ? sel.n : 0)}</span><kbd>‹ ${_escapeHtml(seatHint(i, seatTeams.length, 4))}</kbd><kbd>${_escapeHtml(seatHint(i, seatTeams.length, 5))} ›</kbd></div>${health(sel ? sel.hp : 0, sel ? sel.max : 0)}<div class="seat-kinds${kinds.length * 78 > el.clientWidth / _seats.cursors.length - 30 ? ' is-tight' : ''}">`
-            + kinds.map(k => `<span class="seat-kind${now === 'all' || now === k ? ' is-on' : ''}" title="${_escapeHtml(getUnitDisplayName(k))}"><img src="${getItemThumbnail(k, 24)}" width="24" height="24" alt=""><span>${num(S.kinds[k].n)}${health(S.kinds[k].hp, S.kinds[k].max)}</span></span>`).join('') + '</div></div>';
-    });
+    for (const c of _seats.cursors) c.share = _seatShare(c.t);
+    const by = _seatsCount(), W = arenaWins(), Z = modeState && modeState.zone, clock = Z && Z.to < 1e9 && gameTime < Z.to ? Math.ceil((Z.to - gameTime) / TICK_RATE) : 0, name = _escapeHtml(getUnitDisplayName(MODE.unit)), mine = arenaSeats();
+    // (A scene saved when armies were bought has no one unit.)
+    const html = (MODE.unit ? `<span class="arena-unit" title="${name}, level ${MODE.level}"><img src="${getItemThumbnail(MODE.unit, 24)}" width="24" height="24" alt=""><b>${name}</b></span>` : '')
+        + activeTeamIds.map(t => { const S = by[t], k = S.max > 0 ? Math.round(Math.max(0, Math.min(1, S.hp / S.max)) * 100) : 0, who = AI_TEAMS.includes(t) && !seatTeams.includes(t) ? 'AI' : _escapeHtml(watchTeamName(t)); return `<div class="seat${!S.n ? ' is-out' : ''}${mine.length === 1 && t === mine[0] ? ' is-me' : ''}" style="--c:${getTeamDisplayColor(t)}"><div class="seat-top"><b>${who}</b><span class="mode-dots">${arenaDots(W[t] || 0, MODE.need)}</span><span class="seat-n">${S.n.toLocaleString('en-US')}</span></div><i class="seat-hp" title="Health"><i style="width:${k}%"></i></i></div>`; }).join('')
+        + (clock ? `<span class="arena-zone" title="The zone closes in">◎ ${_modeClock(clock)}</span>` : '');
     if (_seats.barHtml !== html) { _seats.barHtml = html; el.innerHTML = html; }
     el.hidden = false;
 }
@@ -559,9 +581,8 @@ function _turnHud() {
 }
 // (hud.js updateHUD; not once in a match without turns or local players.)
 function localHud() {
-    const now = performance.now(), arena = seatsArena();
-    if (document.body.classList.contains('seats-arena') !== arena) document.body.classList.toggle('seats-arena', arena);
-    if (arena) _seatsBar(now);
+    const now = performance.now();
+    if (seatsArena()) _seatsBar(now);
     const S = turnState;
     if (S === null) return;
     const seat = localSeatsOn() && seatTeams.includes(S.t);
