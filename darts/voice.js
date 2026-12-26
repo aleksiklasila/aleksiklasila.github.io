@@ -604,10 +604,19 @@ const Voice = (() => {
 
     // What the camera has seen well is not wiped away by a mere "ohi", which noise is often heard as,
     // nor by several darts that are nothing like it while the round is still going on.
+    const MEANT = / (oli|olikin|on|meni|eiku|eikun|vaan|väärin|korjaa|was|is) /; // "ei ohi" alone is talk
     function doubted(a, texts, ctx) {
+        const text = ` ${texts[0].text.toLowerCase().replace(/[.,!?]/g, ' ')} `;
+        // "Eikö tripla seiska?" before anything has landed is about the round before.
+        if(Stand.state.on && !dartState.some(isThrown) && / eikö /.test(text)) return true;
         if(!ctx.fix || !ctx.parts) return false;
-        const seen = ctx.parts.filter(d => d.near && d.val);
-        if(a.do === 'set') return Object.entries(a.darts).some(([n, d]) => !d.val && ctx.parts[n - 1] && ctx.parts[n - 1].near && ctx.parts[n - 1].val) && !PUTS_RIGHT.test(` ${texts[0].text.toLowerCase().replace(/[.,!?]/g, ' ')} `) && !NAMED.test(texts[0].text);
+        const seen = ctx.parts.filter(d => d.near && d.val), worth = (d) => d.val * d.mult;
+        if(a.do === 'set') return !MEANT.test(text) && !NAMED.test(text) && Object.entries(a.darts).some(([n, d]) => { const p = ctx.parts[n - 1]; return !d.val && p && p.near && p.val; });
+        // "Seitsemän, yheksäntoista" of a round 7, 19, T7: two that are in, not a sum of 26.
+        if(a.do === 'total') {
+            const all = seen.reduce((n, d) => n + worth(d), 0);
+            return seen.length === 3 && !/ (yhteensä|summa|total) /.test(text) && !MEANT.test(text) && seen.some(d => all - worth(d) === a.total);
+        }
         return a.do === 'darts' && ctx.parts.length < 3 && a.darts.length > 1 && seen.some(p => !a.darts.some(d => p.near[`${d.val}x${d.mult}`] <= 8));
     }
 
