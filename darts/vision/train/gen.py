@@ -60,6 +60,8 @@ def guess(r,d=None): # how far the first net's guess is from the tip, mostly alo
     if r.random()<.33: return r.normal(0,3.5,2)
     if r.random()<.45: return r.uniform(-26,26,2)
     g=r.uniform(-16,36)*(d if d is not None else np.array([np.cos(t:=r.uniform(0,6.28)),np.sin(t)])); return g+r.normal(0,2.5,2)
+SHADOW=float(os.environ.get('SHADOW','0')) # share of the drawn ones where the guess is on the shadow or the flight of the new dart, not on its tip
+HIDE=float(os.environ.get('HIDE','0')) # share of the drawn ones where an earlier dart is in front of the new one's tip
 def make(r,D,share,none):
     px=PX_
     """D: dict of lists. gives (before, now, tip px or None, kind)"""
@@ -84,9 +86,15 @@ def make(r,D,share,none):
         if o and r.random()<.7: a=img(o[r.integers(len(o))])
         C=camera(r); st=style(r); px=lambda p:np.asarray(p,float)*K+cc; new=Dart(r,tip,st if r.random()<.85 else None); ground=flat(new.at(60)[None],C)[0]-tip; n=np.linalg.norm(ground)+1e-6; c=px(tip+guess(r,ground/n if r.random()<.8 else -ground/n)); old=[]
         for _ in range(r.choice([0,1,2],p=[.55,.3,.15])): old.append(Dart(r,tip+(r.normal(0,16,2) if r.random()<.6 else r.uniform(-60,60,2)),st))
-        A,B=crop(a,c),crop(b,c); org=(c-Z/2-cc)/K; L=lamps(r); sh=r.uniform(.12,.7)*(r.random()<.85); seed=int(r.integers(1<<30)); res=(r.uniform(.3,.9),)*2+(0,)
+        L=lamps(r); sh=r.uniform(.12,.7)*(r.random()<.85); back_=False
+        if r.random()<SHADOW:
+            g=flat(new.at(new.len*(r.uniform(.8,1.02) if r.random()<.75 else r.uniform(.3,.9)))[None],C if r.random()<.25 else L[r.integers(len(L))][0])[0]+r.normal(0,5,2)
+            if np.hypot(*g)<185 or out: c=px(g); sh=r.uniform(.2,.75); back_=True
+        if r.random()<HIDE: # its barrel, or a part of its tip or shaft, right over the new tip or a little up the new dart, as the phone sees it
+            h=Dart(r,tip,st); over=flat(new.at(new.len*max(0,r.normal(0,.12)))[None],C)[0]; h.tip[:2]+=over-flat(h.at(h.len*r.uniform(.08,.6))[None],C)[0]+r.normal(0,1.2,2); old=[h]+old[:1]; back_=True
+        A,B=crop(a,c),crop(b,c); org=(c-Z/2-cc)/K; seed=int(r.integers(1<<30)); res=(r.uniform(.3,.9),)*2+(0,)
         if old: A=add(A,old,C,org,K,np.random.default_rng(seed),L,sh,res,2)
-        x=r.random()
+        x=1. if back_ else r.random()
         if x<none*.75: # nothing new, or taken away, or only the back of a new dart in view
             if x<none*.3 and old: B=add(B,old[1:],C,org,K,np.random.default_rng(seed),L,sh,res,2) if len(old)>1 else B
             elif x<none*.55 and old: B=add(B,old,C,org,K,np.random.default_rng(seed),L,sh,res,2)

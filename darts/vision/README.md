@@ -18,6 +18,8 @@ To compare with the picture before, the new one is laid exactly on it (`settle` 
 - The picture of the empty board is kept until the next empty one, also when the board is lost from sight and found again. What has landed meanwhile is then still a new dart. A new dart must also differ from the empty board where the picture before it did: an arm, a shadow or a dart that was pulled out does not count (`bareAt`). Where nothing was before, a dark tip on a dark field may differ from neither.
 - Whether there is a tip and where it is are added up apart, so that a small shake between looks does not speak against a dart.
 - A faint spot that comes in the same look as a clear dart is that one's flight (`flight`). One that the first net has never seen needs clearer looks.
+- A dark dart on a dark field changes the picture only a little, but in many places. That counts as a change too (`MANY`).
+- When the later looks move a dart, the app remembers where it was first taken to be (`past`), so that the first place does not become a second dart.
 - After each new dart, and now and then, the picture is also compared with the empty board: one that landed before the one before it was made sure of is in the picture from before, and shows only there. The tips that are known already are left out (`leaveOut`).
 - In the middle of a round the board is looked at about once a second, also when nothing seems to have moved: a dark dart on a dark field hardly shows in the small picture that `../stand.js` watches.
 - A dart that missed can hang in front of the board and be taken for a part of the empty one. When the board looks like an earlier empty one again, that one is taken back.
@@ -55,6 +57,8 @@ One look at one new dart, 347 pairs of pictures (half of them photos, half darts
 
 The close-up net was then made wider and trained on. On a larger set of 994 pairs one look went from 92.6% to 93.6% right, on dark fields from 94.3% to 94.9%.
 
+It still took the shadow or the flight of a new dart for its tip in 45% of the pictures that show nothing else of the dart. After more training with such pictures it does so in 1.3%, and one look is 93.8% right, on dark fields 95.5%.
+
 Whole games through the app, phone on a stand. A dart is right when it is among the three that stand when the round ends:
 
 | Games | Darts right, before | Darts right, now | Rounds with nothing to put right, before | now |
@@ -66,11 +70,13 @@ After that the rules around the nets were worked on, again on the same games for
 
 | Games | Darts right, the version above | Darts right, now | Rounds with nothing to put right, above | now |
 |---|---|---|---|---|
-| drawn, 12 games | 186 of 207 | 195 of 207 | 54 of 69 | 57 of 69 |
-| 4 of them, filmed by a phone that sways | 64 of 72 | 70 of 72 | 17 of 24 | 22 of 24 |
-| the two real videos, each on three phones of different speed | 179 of 183 | 182 of 183 | 59 of 63 | 62 of 63 |
+| drawn, 12 games | 186 of 207 | 198 of 207 | 54 of 69 | 60 of 69 |
+| 4 of them, filmed by a phone that sways | 64 of 72 | 69 of 72 | 17 of 24 | 21 of 24 |
+| the two real videos, each on three phones of different speed | 179 of 183 | 181 of 183 | 59 of 63 | 61 of 63 |
 
-Twelve more drawn games were kept apart until the last of these rules (dark tips on dark fields): it raised them from 201 to 205 of 216 darts and from 57 to 61 of 72 rounds.
+Twelve more drawn games were kept apart at first. The rule about dark tips on dark fields raised them from 201 to 205 of 216 darts and from 57 to 61 of 72 rounds. The mistakes in them were then used too, to find the next rules. With those and the net that knows shadows it is 210 of 216 darts and 66 of 72 rounds.
+
+Most darts that are still wrong are 1.5 mm or closer to a wire, or their tip is behind another dart.
 
 The two videos were used while the rules were made, so other rooms may do worse. What was thrown in them was read by eye and from what the players call. No real phone has been tried with the new nets.
 

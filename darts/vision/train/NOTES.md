@@ -15,6 +15,8 @@ Goal: the right field for every dart, also from a phone low on a stand, in bad l
 - Phantom darts have few causes, always the same: the flight of a dart that has just landed, the edge of the board when the phone has moved since the empty picture, a dart that another one hid for a moment, and what moves while the darts are pulled out. Each now has its own rule in `standStep`.
 - A dart that touches the rim and falls is seen there for a moment. When it vanished the app took it for pulled out and skipped a player. A faint guess past the doubles ring does not count any more, as a dart there scores nothing, and nothing ends a turn in its first five seconds.
 - The rule that a new dart must differ from the empty board threw away dark tips on dark fields, and the shadow of the flight was then taken for the dart. It may only be asked where the picture before differed from the empty board.
+- Three more ways to lose a dark dart on a dark field: it changed each block of the small picture too little, a faint one that came just before a clear one was taken for its flight, and one seen only once was forgotten when the next dart was counted.
+- Looser rules for dark darts let in a made-up dart at the rim of a real game, and a guess that was never surer than 0.8. A faint one must now be 97% sure. Play the real games after every rule that lets more in.
 - One dart must not become two. It happened as it landed (seen in two places 25 mm apart) and beside a wire (the looks could not agree on one of two places 13 mm apart). Only keeping new darts 16 mm away from old ones lost a real one that was 8 mm away.
 - The round can not be over while two of its darts are still seen in the board (`stay` in `../../turn.js`).
 - Two darts close in time: the second was in the picture from before when the first had been made sure of, and was never looked at again. A look next to the empty board after each new dart finds it.
@@ -57,6 +59,7 @@ Goal: the right field for every dart, also from a phone low on a stand, in bad l
 | Mirrored or shifted looks added up | no better, 4 times the work | no |
 | The same without more work: each look of the ones that follow anyway is turned another way | tips more than 6 mm off: drawn 4.3% -> 3.4%, photos 8.7% -> 8.1% | yes |
 | Wider close-up net (1.09 instead of 0.48 million numbers), coarser pictures, guesses farther off, as many tips just inside a dark field as just outside | benchmark 92.6% -> 93.6%, tips more than 6 mm off: photos 8.8% -> 7.1%, drawn 5.6% -> 3.9% | yes |
+| Trained on (65 minutes) with pictures that show only the shadow or the flight of the new dart, its tip elsewhere (`SHADOW` in `gen.py`) | such pictures taken for a tip 44.9% -> 1.3%, marks in the wall 47.8% -> 3.2%, benchmark 93.6% -> 93.8%, dark fields 94.9% -> 95.5%, less than 3 mm from a wire 91.3% -> 91.1% | yes |
 | Leaning the answer towards the far end of what has changed, as most big mistakes are up the shaft | no better | no |
 | Fields lined up around each dart by their colours | up to 1.2 mm at the edge of the home board | yes |
 | Pictures from before laid over the one of now by the board's place, for darts in the wall | false ones 50 -> 0 in one real game | yes |

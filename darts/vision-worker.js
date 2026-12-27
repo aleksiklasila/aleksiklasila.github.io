@@ -29,7 +29,7 @@ function load() {
 
 // The close-up net: a part of the board just before a dart and now, twice as fine as the first net sees it. It tells for each of 72x72
 // places how likely the tip is there, and last how likely there is no new tip. If it cannot be had, the first net's word counts.
-const CLOSE = 'vision/close.onnx?v=2', C = 144, CG = 72;
+const CLOSE = 'vision/close.onnx?v=3', C = 144, CG = 72;
 let closing = null;
 function loadClose() {
     closing = closing || cpuRuntime.InferenceSession.create(CLOSE, { executionProviders: ['wasm'] });
@@ -483,10 +483,12 @@ function change(a, b) {
 }
 
 // Has anything clearly changed around the cell? The needle itself is too thin to tell, the dart is not.
-// A dart that is surely seen needs less: a dark one on a dark field changes little.
+// A dart that is surely seen needs less: a dark one on a dark field changes little. But it does so in many blocks.
+const MANY = 14;
 function changedBy(d, x, y, sure) {
     const least = sure > 0.5 ? CHANGED : CLEARLY;
-    for(let b = Math.max(0, y - 9); b <= Math.min(N - 1, y + 9); b++) for(let a = Math.max(0, x - 9); a <= Math.min(N - 1, x + 9); a++) if(d[b * N + a] > least) return true;
+    let n = 0;
+    for(let b = Math.max(0, y - 9); b <= Math.min(N - 1, y + 9); b++) for(let a = Math.max(0, x - 9); a <= Math.min(N - 1, x + 9); a++) { const v = d[b * N + a]; if(v > least || (v > CHANGED && ++n > MANY)) return true; }
     return false;
 }
 
@@ -832,7 +834,7 @@ async function standStep({ data, w, h, cal, idle = [] }) {
             if(t.sure > 0.1) { t.off = offAt(ref, t.p); Object.assign(t, verdict(t)); }
         }
         known.sort((a, b) => b.sure - a.sure).forEach(t => {
-            if(t.sure < (t.n > 1 ? 0.3 : 0.1) || t.n > 7 || bareAt(t.p, t.ref) || out.some(o => near(o.p, t.p) || (t.first < NEW_MIN && apart(o.p, t.p) < BARREL)) || (t.first < 0.3 && Math.hypot(...onBoard(t.p)) > 171) || stand.tips.some(o => apart(o.p, t.p) < 2 || (apart(o.p, t.p) < 14 && mayBe(o, t.p)))) return; // a dart that is in can show again
+            if(t.sure < (t.n > 1 ? 0.3 : 0.1) || t.n > 7 || bareAt(t.p, t.ref) || out.some(o => near(o.p, t.p) || (t.first < NEW_MIN && apart(o.p, t.p) < BARREL)) || (t.first < 0.3 && Math.hypot(...onBoard(t.p)) > 171) || stand.tips.some(o => apart(o.p, t.p) < 2 || (apart(o.p, t.p) < 14 && mayBe(o, t.p)) || (t.ref !== stand.ref && (o.past || []).some(q => apart(q, t.p) < 8)))) return; // a dart that is in can show again, also where it was first taken to be
             out.push(t);
         });
         stand.cands = out;
@@ -841,10 +843,10 @@ async function standStep({ data, w, h, cal, idle = [] }) {
     // Enough to count as a dart? One the first net hardly saw, one between two fields and a second one at the same time need more.
     // A black tip in a black field is never quite sure: it counts when four looks say the same and the first net has seen something too.
     // The last look must show it too: one that hit and fell was there for a moment. While the others are being pulled out nothing faint is new.
-    // A faint one that came together with a clear one is that one's flight: two do not land in the same moment.
-    const flight = (t, of) => t.first < NEW_MIN && of && of !== t && t.born >= of.born;
+    // A faint one that came in the same look as a clear one is that one's flight: two do not land in the same moment.
+    const flight = (t, of) => t.first < NEW_MIN && of && of !== t && t.born === of.born;
     const shows = (t) => t.first >= 0.15 || changedBy(stand.empty && stand.empty !== stand.ref ? then || (then = change(now, stand.empty.blocks)) : d, ...t.p.map(v => Math.round((v - 1.5) / 4)), 0);
-    const enough = (t, i) => t.last > 0.4 && shows(t) && !flight(t, i && found[0].t) && !(t.first < NEW_MIN && stand.tips.some(o => o.away)) && ((t.sure > (i || t.first < NEW_MIN ? 0.9 : 0.6) && t.n >= (i ? 4 : t.first < NEW_MIN || t.fields[0].w < 0.6 ? 3 : 2)) || (!i && t.first >= 0.15 && t.sure > 0.75 && t.n > 3));
+    const enough = (t, i) => t.last > 0.4 && shows(t) && !flight(t, i && found[0].t) && !(t.first < NEW_MIN && stand.tips.some(o => o.away)) && ((t.sure > (t.first < NEW_MIN ? 0.97 : i ? 0.9 : 0.6) && t.n >= (i ? 4 : t.first < NEW_MIN || t.fields[0].w < 0.6 ? 3 : 2)) || (!i && t.first >= 0.3 && t.sure > 0.85 && t.n > 3));
     // Where the picture has changed but no tip was found: both ends and the middle of the change.
     const ends = () => {
         const list = [], e = stand.empty && stand.empty !== stand.ref ? then || (then = change(now, stand.empty.blocks)) : d; // where one was pulled out it is like the empty board again
@@ -889,7 +891,7 @@ async function standStep({ data, w, h, cal, idle = [] }) {
     // it is seen: right after each new dart, and now and then.
     if(!start && d && !found.length && !stand.odd && stand.empty && stand.empty !== stand.ref && stand.tips.length && there < 3 && (stand.check || ++stand.idle % 6 === 0)) {
         stand.check = Math.max(0, (stand.check || 0) - 1);
-        const all = (await run(session, p, stand.empty.p)).slice(4 * N * N, 5 * N * N), f = fresh(all, 1, then || (then = change(now, stand.empty.blocks))).filter(f => f.sure >= NEW_MIN && stand.tips.every(t => Math.hypot(t.p[0] - f.p[0], t.p[1] - f.p[1]) > 14));
+        const all = (await run(session, p, stand.empty.p)).slice(4 * N * N, 5 * N * N), f = fresh(all, 1, then || (then = change(now, stand.empty.blocks))).filter(f => stand.tips.every(t => Math.hypot(t.p[0] - f.p[0], t.p[1] - f.p[1]) > 14));
         if(f.length) {
             const list = (await closely(f.slice(0, 1), stand.empty)).filter(f => f.t && f.sure >= NEW_SURE);
             if(list.length) { found = list; (stand.cands || []).forEach(t => { t.old = true; }); } else stand.cands = null;
@@ -937,7 +939,7 @@ async function standStep({ data, w, h, cal, idle = [] }) {
     if(kept) added = added.map(f => f.t ? { ...f, left: 4 } : f);
     if(added.length) {
         // One that is not clear yet does not become a part of the board when the next dart lands: it is still compared with its own picture from before.
-        const open = (stand.cands || []).filter(t => t.ref && t.n > 1 && t.first >= 0.15 && t.sure > 0.4 && added.every(f => f.t !== t && !flight(t, f.t) && Math.hypot(f.p[0] - t.p[0], f.p[1] - t.p[1]) > BARREL));
+        const open = (stand.cands || []).filter(t => t.ref && t.sure > (t.n > 1 ? 0.4 : 0.9) && t.first >= 0.15 && added.every(f => f.t !== t && !flight(t, f.t) && Math.hypot(f.p[0] - t.p[0], f.p[1] - t.p[1]) > BARREL));
         open.forEach(t => { t.old = true; });
         stand.seen = null; stand.cands = open.length ? open : null;
     }
@@ -954,7 +956,7 @@ async function standStep({ data, w, h, cal, idle = [] }) {
     if(again) {
         again.left--;
         const log = await closeUp(levels, stand.m, again.t.ref, again.t.c, again.t.n);
-        if(log && ownHalf(again, log)) { addLook(again.t, log); const v = verdict(again.t); if(v.sure > 0.5) { again.t.fields = v.fields; again.t.p = again.p = v.p; } }
+        if(log && ownHalf(again, log)) { addLook(again.t, log); const v = verdict(again.t); if(v.sure > 0.5) { if(Math.hypot(v.p[0] - again.p[0], v.p[1] - again.p[1]) > 6) again.past = [...(again.past || []), again.p]; again.t.fields = v.fields; again.t.p = again.p = v.p; } }
         if(!again.left) again.t.ref = null;
     }
     // Something has changed that is not understood: look again before taking it for granted.
