@@ -225,16 +225,15 @@ const Turn = (() => {
     function judge() {
         let list = [], visits = [], began = 0, looked = -Infinity, tips = 0, gone = 0, wall = { gone: 0, left: 0 }, soon = 0, care = 0, id = 0, ears = false;
         let someone = null, left = -Infinity; // when the one who is at the board came, and the last one went
-        const loud = [], heard = { n: 1, of: 2 }, flown = { n: 1, of: 2 }; // how loud the darts of this game are, and how many of those on the board were heard, and seen flying
+        const loud = [], heard = { n: 1, of: 2 }, flown = { n: 1, of: 2, wrong: 0.5, time: 50 }; // how loud the darts of this game are, and how many of those on the board were heard, and seen flying; how many other things flew by, in how many seconds
 
         const power = (s) => { const usual = loud.length ? middle(loud) : 0; return !usual ? (s > 0.35 ? 3.2 : s > 0.12 ? 2.4 : 1) : s > 0.5 * usual ? 3.2 : s > 0.3 * usual ? 1.4 : -1; };
         // How likely it is that this was a throw.
         function sure(c) {
             if(c.dart) return 1;
-            const trust = (o) => clamp(Math.log(o.n / Math.max(0.3, o.of - o.n)), -1.5, 1.5);
             let l = -2;
             if(c.thud) l += power(c.thud);
-            if(c.flash) l += c.thud ? 1.5 : 1 + trust(flown);
+            if(c.flash) l += c.thud ? 1.5 : clamp(Math.log(flown.n / flown.of * 0.2 / (flown.wrong / flown.time)), 0, 3.2); // darts fly every five seconds or so
             if(c.wall) l += 4.5;
             if(c.odd) l += 2.5;
             // Darts are heard here, but this was not.
@@ -344,7 +343,9 @@ const Turn = (() => {
         // undone: the turn was taken back, so what ended it is forgotten and more is asked for the next time.
         function turn(t, undone = false) {
             // Where most darts are seen flying, so are those that miss.
-            for(const c of list) if(c.seen && !after(c)) { flown.of++; if(c.flash) flown.n++; }
+            const mine = list.filter(c => !after(c)), seen = mine.filter(c => c.seen);
+            flown.of += seen.length; flown.n += seen.filter(c => c.flash).length;
+            if(seen.length > 2) { flown.time += (t - began) / 1000; flown.wrong += mine.filter(c => c.flash && !c.dart && !c.thud && !c.wall).length; } // all three are known, so that was something else
             list = undone ? [] : list.filter(after).map(c => ({ ...c, shown: false }));
             visits = []; soon = 0; gone = 0; wall = { gone: 0, left: 0 }; began = t;
             if(undone) care = 2; else if(care) care--;

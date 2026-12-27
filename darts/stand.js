@@ -178,8 +178,10 @@ const Stand = (() => {
             known = now;
             for(let i = 0; i < 40 && Online.isPending(); i++) await pause(75); // the last turn is on its way to the host
             if(my !== run) return;
+            const sure = res.state === 'ok' || res.gone.length;
+            if(sure) judge.board(looked, res.tips.length - res.added.length, res.gone.length);
             take(res, false);
-            if(res.state === 'ok' || res.gone.length) judge.board(looked, res.tips.length, res.gone.length);
+            if(sure) judge.board(looked, res.tips.length);
             if(res.state === 'ok') newer = 0;
         }
     }
@@ -205,7 +207,7 @@ const Stand = (() => {
     function follow(t) {
         const p = players[currentPlayerIndex], now = `${currentGameId}:${currentPlayerIndex}:${p ? (p.turnLogs || []).length : 0}`, n = count();
         if(round && round.key === now) return;
-        if(round) { judge.turn(t, round.game === currentGameId && n < round.n); wall.turn(); }
+        judge.turn(t, !!round && round.game === currentGameId && n < round.n); wall.turn();
         round = { key: now, n, game: currentGameId };
         guesses.clear(); closing(0);
     }
