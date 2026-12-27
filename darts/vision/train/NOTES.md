@@ -7,7 +7,9 @@ Goal: the right field for every dart, also from a phone low on a stand, in bad l
 - The app's network of 25 December gets 93 to 97% of the dartscribe pairs right in one look, but only 62 to 68% on the DeepDarts boards (wire numbers, like the player's own board) and on darts drawn there from a low angle. In a quarter to a third of those the tip is more than 12 mm off: the dart is lost already in the first look, not only a millimetre wrong at a wire.
 - Typical fault: the tip is on a black field and hardly shows, while the barrel crosses the white field beside it (10 is taken for 6). The white field wins.
 - Darts outside the board are mostly not noticed at all.
-- On two real videos of games the app gets 53 of 55 darts on the board right, but the way it follows the board was made with those two. They say little about other rooms. The videos are private and are not in this repository.
+- On two real videos of games the app of 25 December gets 59 of 61 darts right, but the way it follows the board was made with those two. They say little about other rooms. The videos are private and are not in this repository.
+- Listen to what the players call before trusting an answer read from a video by eye: three "wrong" darts of the new net were right.
+- In whole games most lost darts were not the net's fault but the rules' around it: after the darts were pulled out the board was taken for hidden, a dart the first net did not see was taken for gone, marks in the wall for missed darts.
 
 ## Data
 
@@ -33,3 +35,14 @@ Goal: the right field for every dart, also from a phone low on a stand, in bad l
 
 | What | Result | Kept |
 |---|---|---|
+| Close-up net (144 px, 80 mm) after the first net, plain convolutions, 22 minutes of training | 81.0% of the benchmark right in one look instead of 75.8% | yes |
+| The same with attention at the lowest size | phantom darts 10.7% instead of 14.8%, within 4 mm on real pairs 77% instead of 61% | yes |
+| Two more hours for it, with the empty home board and darts in walls | 89.6% with the old first net | yes |
+| First net trained on with whole scenes: any board on any wall, any place of the phone | benchmark 92.2%, phantom darts 1811 -> 196 in test scenes, board points in raw photos 9% -> 85% | yes |
+| Mean of the weights of two stages of training | as good as the better one of the two, or slightly better | yes |
+| Mean of the weights of the old and the new first net | in between | no |
+| Mirrored or shifted looks added up | no better, 4 times the work | no |
+| Fields lined up around each dart by their colours | up to 1.2 mm at the edge of the home board | yes |
+| Pictures from before laid over the one of now by the board's place, for darts in the wall | false ones 50 -> 0 in one real game | yes |
+
+Next: a wider close-up net (it takes 6 ms, the first one 16), coarser pictures and guesses farther from the tip in training. The answer still depends a little on where the close-up is centred.

@@ -17,7 +17,7 @@ const VARIANTS = [[1, 0, 0, 1], [-1, 0, 0, 1]].map(([a, b, c, d]) => {
     return [a, b, m - a * m - b * m, c, d, m - c * m - d * m, 0, 0, 1];
 });
 
-const MODEL = 'vision/darts.onnx?v=4';
+const MODEL = 'vision/darts.onnx?v=5';
 cpuRuntime.env.wasm.wasmPaths = new URL('vision/', location.href).href;
 cpuRuntime.env.wasm.numThreads = 1;
 let loading = null;
@@ -587,6 +587,38 @@ async function closeUp(levels, m, ref, c) {
     return Float32Array.from(out, v => Math.max(-14, v - top - Math.log(sum)));
 }
 
+// The points the board is known by leave the wires a millimetre off here and there. Around a dart the fields themselves tell more:
+// each colour is most even where they lie right. Gives how far to the right and down they are of where they were thought to be, in the
+// network's pixels, as the picture from before the dart shows it. [0, 0] when that changes little.
+const SHIFT = 6;
+function offAt(ref, c) {
+    const part = [0.5, 0, c[0] - (C - 1) / 4, 0, 0.5, c[1] - (C - 1) / 4, 0, 0, 1], x = picture(ref.levels, mul(ref.m, part), C), n = C * C, W = C + 2 * SHIFT, kinds = new Int8Array(W * W).fill(-1);
+    const h = fit(CANON.map((c, i) => [c[0] + stand.fix[i][0], c[1] + stand.fix[i][1]]), CAL);
+    for(let v = 0; v < W; v++) for(let u = 0; u < W; u++) {
+        const [a, b] = at(h, [c[0] + (u - SHIFT - (C - 1) / 2) / 2, c[1] + (v - SHIFT - (C - 1) / 2) / 2]), r = Math.hypot(a, b), k = Math.floor((Math.atan2(a, -b) * 180 / Math.PI + 369) % 360 / 18) & 1;
+        if(r < 215) kinds[v * W + u] = r > 172 ? 0 : r < 6.4 ? 2 : r < 16 ? 3 : (r > 99 && r < 109) || r > 162 ? 2 + k : k; // black, white, red, green
+    }
+    const cost = [], side = 2 * SHIFT + 1;
+    for(let dy = -SHIFT; dy <= SHIFT; dy++) for(let dx = -SHIFT; dx <= SHIFT; dx++) {
+        const N0 = [0, 0, 0, 0], sum = new Float64Array(12), sq = new Float64Array(12);
+        let all = 0, spread = 0;
+        for(let v = 1; v < C; v += 2) for(let u = 1; u < C; u += 2) {
+            const k = kinds[(v + SHIFT - dy) * W + u + SHIFT - dx], i = v * C + u;
+            if(k < 0) continue;
+            N0[k]++; all++;
+            for(let q = 0; q < 3; q++) { const z = Math.sqrt(x[q * n + i]); sum[k * 3 + q] += z; sq[k * 3 + q] += z * z; }
+        }
+        for(let j = 0; j < 12; j++) if(N0[j / 3 | 0]) spread += sq[j] - sum[j] ** 2 / N0[j / 3 | 0];
+        cost.push(all > 900 ? spread / all : 1);
+    }
+    const best = cost.indexOf(Math.min(...cost)), bx = best % side, by = best / side | 0;
+    if(!bx || !by || bx === side - 1 || by === side - 1 || cost[SHIFT * side + SHIFT] < 1.01 * cost[best]) return [0, 0];
+    const low = (a, b, d) => { const f = a + d - 2 * b; return f > 1e-9 ? (a - d) / (2 * f) : 0; };
+    return [(bx - SHIFT + low(cost[best - 1], cost[best], cost[best + 1])) / 2, (by - SHIFT + low(cost[best - side], cost[best], cost[best + side])) / 2];
+}
+// A place beside a dart in millimetres, by the fields as they are there.
+const onField = (t, p) => onBoard(t.off ? [p[0] - t.off[0], p[1] - t.off[1]] : p);
+
 // Which field a place on the board is in, as a number: 100 x ring + place around the board.
 const RADII = [6.4, 16, 99, 109, 162, 172];
 function fieldNumber([x, y]) {
@@ -594,26 +626,27 @@ function fieldNumber([x, y]) {
     return ring < 0 ? -1 : ring < 2 ? ring * 100 : ring * 100 + Math.floor((Math.atan2(x, -y) * 180 / Math.PI + 369) % 360 / 18);
 }
 
-// Several looks at one dart, added up. Looks one after the other share their faults, so each counts a part.
-const SHARE = 0.6;
-function addLook(t, log) { if(!t.log) { t.log = log.slice(); t.n = 1; } else { for(let i = 0; i < log.length; i++) t.log[i] += log[i]; t.n++; } }
+// Several looks at one dart, added up. Looks one after the other share their faults, so each counts a part. The later ones count more:
+// a dart that has just landed trembles, and the camera takes a moment to show it sharp. sum: the weight of all looks together.
+const SHARE = 0.6, FADE = 0.75;
+function addLook(t, log) { if(!t.log) { t.log = log.slice(); t.n = t.sum = 1; } else { for(let i = 0; i < log.length; i++) t.log[i] = t.log[i] * FADE + log[i]; t.n++; t.sum = t.sum * FADE + 1; } }
 // How sure it is that there is a tip; the fields it may be in with how likely each is; and its place in the likeliest one.
 function verdict(t) {
-    const k = t.n > 1 ? (1 + SHARE * (t.n - 1)) / t.n : 1, w = new Float64Array(CG * CG + 1), fields = new Map();
+    const k = (1 + SHARE * (t.sum - 1)) / t.sum, w = new Float64Array(CG * CG + 1), fields = new Map();
     let top = -Infinity, sum = 0, best = 0;
     for(const v of t.log) top = Math.max(top, v * k);
     for(let i = 0; i < w.length; i++) { w[i] = Math.exp(t.log[i] * k - top); sum += w[i]; if(i < CG * CG && w[i] > w[best]) best = i; }
     const there = sum - w[CG * CG], peak = placeOf(t.c, best);
     for(let i = 0; i < CG * CG; i++) {
         if(w[i] < 1e-5 * sum) continue;
-        const q = placeOf(t.c, i), mm = onBoard(q), f = fieldNumber(mm), o = fields.get(f) || { w: 0, x: 0, y: 0, top: 0, at: null };
+        const q = placeOf(t.c, i), mm = onField(t, q), f = fieldNumber(mm), o = fields.get(f) || { w: 0, x: 0, y: 0, top: 0, at: null };
         // The place is the middle of what is near the strongest one.
         const near = Math.hypot(q[0] - peak[0], q[1] - peak[1]) < 5 ? w[i] : w[i] * 0.02;
         o.w += w[i]; o.x += q[0] * near; o.y += q[1] * near; o.near = (o.near || 0) + near;
         if(w[i] > o.top) { o.top = w[i]; o.at = q; }
         fields.set(f, o);
     }
-    const list = [...fields].map(([f, o]) => { const mid = [o.x / o.near, o.y / o.near]; return { q: fieldNumber(onBoard(mid)) === f ? mid : o.at, w: o.w / Math.max(1e-9, there) }; }).sort((a, b) => b.w - a.w).slice(0, 6);
+    const list = [...fields].map(([f, o]) => { const mid = [o.x / o.near, o.y / o.near]; return { q: fieldNumber(onField(t, mid)) === f ? mid : o.at, w: o.w / Math.max(1e-9, there) }; }).sort((a, b) => b.w - a.w).slice(0, 6);
     return { sure: there / sum, p: list.length ? list[0].q : peak, fields: list };
 }
 // Around a guess, and once more when the tip is far from it or beside the edge. Gives { p, sure, fields, log, c, n } or null.
@@ -630,7 +663,7 @@ async function measure(levels, m, ref, guess) {
 }
 
 // A dart as the page gets it: millimetres on the board, and the fields it may be in, each with a place in it and how likely it is.
-const tell = (t) => ({ id: t.id, sure: t.sure, p: onBoard(t.p), looks: t.t ? t.t.n : 0, fields: t.t ? t.t.fields.map(f => ({ p: onBoard(f.q).map(v => Math.round(v * 10) / 10), w: Math.round(f.w * 1000) / 1000 })) : undefined });
+const tell = (t) => ({ id: t.id, sure: t.sure, p: onField(t.t || t, t.p), looks: t.t ? t.t.n : 0, fields: t.t ? t.t.fields.map(f => ({ p: onField(t.t, f.q).map(v => Math.round(v * 10) / 10), w: Math.round(f.w * 1000) / 1000 })) : undefined });
 
 // cal: starts over with the board there. Otherwise looks for what has changed.
 async function standStep({ data, w, h, cal, idle = [] }) {
@@ -704,6 +737,7 @@ async function standStep({ data, w, h, cal, idle = [] }) {
             const t = await measure(levels, stand.m, ref, f.p);
             if(!t) return list; // the net is not there
             t.ref = ref; t.first = f.sure; known.push(t);
+            if(t.sure > 0.1) { t.off = offAt(ref, t.p); Object.assign(t, verdict(t)); }
         }
         known.sort((a, b) => b.sure - a.sure).forEach(t => {
             if(t.sure < (t.n > 1 ? 0.3 : 0.1) || t.n > 7 || out.some(o => near(o.p, t.p)) || stand.tips.some(o => apart(o.p, t.p) < 2)) return;
@@ -785,7 +819,7 @@ async function standStep({ data, w, h, cal, idle = [] }) {
         stand.seen = null;
         const sure = added.filter((f, i) => enough(f.t, i));
         if(!sure.length && added[0].t.n < 6) return wait();
-        added = sure.map(f => ({ ...f, left: f.t.fields[0].w < 0.97 ? 5 : 1 }));
+        added = sure.map(f => ({ ...f, left: f.t.fields[0].w < 0.97 ? 6 : 4 }));
     } else if(!start && !late && added.length) {
         // A dart that has just landed trembles, and one look is a millimetre or two off. It counts when it is seen again,
         // at the middle of the looks.

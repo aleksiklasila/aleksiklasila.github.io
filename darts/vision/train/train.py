@@ -7,7 +7,7 @@ class Shards(torch.utils.data.IterableDataset):
     def __iter__(s):
         i=torch.utils.data.get_worker_info().id; r=np.random.default_rng(int(time.time()*1000)%2**31+i*977); cv2.setNumThreads(1)
         while True:
-            fs=[f for p in pat for f in glob.glob(W+p)]; pick=[pickle.load(open(f,'rb')) for f in r.choice(fs,min(3,len(fs)),replace=False)]; pool=[x for p in pick for x in p]
+            G=[glob.glob(W+g) for g in os.environ.get('SH','shards/tr-*.pkl').split(';')]; G=[g for g in G if g]; pick=[pickle.load(open(g[r.integers(len(g))],'rb')) for g in (G*3)[:max(3,len(G))]]; pool=[x for p in pick for x in p]
             for j in r.permutation(len(pool)): yield one(pool[j],r)
 def one(s,r,aug=True):
     A,B=[cv2.imdecode(np.frombuffer(z,np.uint8),1) for z in s[:2]]; T=s[2]; Z=A.shape[0]
@@ -37,17 +37,19 @@ def evaluate(net,files,n=100000):
     for k,v in out.items(): d=np.array([x[1] for x in v if x[0]])/1.786; s=np.array([x[2] for x in v if x[0]]); z=np.array([x[2] for x in v if not x[0]]); res[k]=dict(n=len(d),med=round(float(np.median(d)),2),in2=round(float((d<2).mean()),3),in4=round(float((d<4).mean()),3),seen=round(float((s>.5).mean()),3),false=round(float((z>.5).mean()),3) if len(z) else None)
     return res
 if __name__=='__main__':
-    net=Close(kind)
+    KW=json.loads(os.environ.get('KW','{}')); net=Close(kind,**KW)
     if init: net.load_state_dict(torch.load(init,weights_only=True)['ema'],strict=False)
     print(name,kind,sum(p.numel() for p in net.parameters())//1000,'k',flush=True); net=net.to(memory_format=torch.channels_last); ema={k:v.clone() for k,v in net.state_dict().items()}
-    opt=torch.optim.AdamW(net.parameters(),lr=lr,weight_decay=2e-2); dl=iter(torch.utils.data.DataLoader(Shards(),batch_size=BS,num_workers=int(os.environ.get('WK','1')),prefetch_factor=4)); t0=time.time(); it=0; L=[]; last=t0
+    opt=torch.optim.AdamW(net.parameters(),lr=lr,weight_decay=2e-2); dl=iter(torch.utils.data.DataLoader(Shards(),batch_size=BS,num_workers=int(os.environ.get('WK','1')),prefetch_factor=4)); t0=time.time(); it=0; L=[]; last=t0; ST=W+f'nets/{name}.state'
+    if os.path.exists(ST): # stopped in the middle: on from there
+        z=torch.load(ST,weights_only=True); net.load_state_dict(z['net']); opt.load_state_dict(z['opt']); ema=z['ema']; it=z['it']; t0-=z['gone']; print('on from',it,flush=True)
     while time.time()-t0<mins*60:
         f=(time.time()-t0)/(mins*60); 
         for g in opt.param_groups: g['lr']=lr*min(1,(it+1)/150)*(.5+.5*math.cos(math.pi*f)+.01)
         x,t,w,sg=next(dl); x=x.to(memory_format=torch.channels_last)
         with torch.autocast('cpu',dtype=torch.bfloat16): o=net(x)
-        l=loss_fn(o.float(),t,w,sg); opt.zero_grad(set_to_none=True); l.backward(); torch.nn.utils.clip_grad_norm_(net.parameters(),5.); opt.step(); it+=1; L.append(float(l)); m=min(.999,(it+1)/(it+20))
+        l=loss_fn(o.float(),t,w,sg); opt.zero_grad(set_to_none=True); l.backward(); torch.nn.utils.clip_grad_norm_(net.parameters(),5.); opt.step(); it+=1; L.append(l.item()); m=min(.999,(it+1)/(it+20))
         with torch.no_grad():
             for k,v in net.state_dict().items(): ema[k].lerp_(v,1-m) if v.dtype.is_floating_point else ema[k].copy_(v)
-        if it%100==0 and time.time()-last>240 or it==40: last=time.time(); print(it,f'{time.time()-t0:.0f}s loss {np.mean(L[-100:]):.3f}',flush=True); torch.save(dict(kind=kind,ema=ema),W+f'nets/{name}.pt')
-    net.load_state_dict(ema); torch.save(dict(kind=kind,ema=ema),W+f'nets/{name}.pt'); print(it,f'loss {np.mean(L[-200:]):.3f}'); print(json.dumps(evaluate(net,sorted(glob.glob(W+'shards/te-*.pkl')))))
+        if time.time()-last>120 or it==40: last=time.time(); print(it,f'{time.time()-t0:.0f}s loss {np.mean(L[-100:]):.3f}',flush=True); torch.save(dict(kind=kind,kw=KW,ema=ema),W+f'nets/{name}.pt'); torch.save(dict(net=net.state_dict(),opt=opt.state_dict(),ema=ema,it=it,gone=time.time()-t0),ST+'.t'); os.rename(ST+'.t',ST)
+    net.load_state_dict(ema); torch.save(dict(kind=kind,kw=KW,ema=ema),W+f'nets/{name}.pt'); print(it,f'loss {np.mean(L[-200:]):.3f}'); print(json.dumps(evaluate(net,sorted(glob.glob(W+'shards/te-*.pkl')))))

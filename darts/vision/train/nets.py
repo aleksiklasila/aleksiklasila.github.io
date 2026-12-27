@@ -12,13 +12,13 @@ class Att(nn.Module): # every place looks at every other one (at the lowest size
         b,c,h,w=x.shape; y=x.flatten(2).transpose(1,2)+s.p; z=s.n(y); q,k,v=s.q(z).reshape(b,h*w,3,s.h,c//s.h).permute(2,0,3,1,4); a=(q@k.transpose(-1,-2)*(c//s.h)**-.5).softmax(-1); y=y+s.o((a@v).transpose(1,2).reshape(b,h*w,c)); y=y+s.m(y); return y.transpose(1,2).reshape(b,c,h,w)
 class Close(nn.Module):
     """144 px, before and now -> 72x72 places + 'none'. kind: conv | mix (attention at 9x9) | light (inverted blocks) | twin (same first layers for both pictures)"""
-    def __init__(s,kind='conv',w=(20,32,56,80,96),diff=True):
+    def __init__(s,kind='conv',w=(16,32,56,80,96),diff=True,u=32):
         super().__init__(); s.kind=kind; s.diff=diff; a,b,c,d,e=w; i=9 if diff else 6
         if kind=='twin': s.stem=cb(3,a,2); s.t2=cb(a,b,2); s.j1=nn.Conv2d(3*a,a,1); s.j2=nn.Conv2d(3*b,b,1)
         else: s.stem=cb(i,a,2); s.t2=cb(a,b,2)
         R=IR if kind=='light' else Res
         s.r1=nn.Sequential(Res(a)); s.r2=nn.Sequential(R(b),R(b)); s.d3=nn.Sequential(cb(b,c,2),R(c),R(c)); s.d4=nn.Sequential(cb(c,d,2),R(d),R(d)); s.d5=nn.Sequential(nn.Conv2d(d,e,1),Att(e),Att(e)) if kind=='mix' else nn.Sequential(cb(d,e,1),Res(e,2),Res(e,3))
-        u=40; s.l=nn.ModuleList([nn.Conv2d(q,u,1) for q in(a,b,c,e)]); s.u=nn.ModuleList([Res(u) for _ in range(3)]); s.h=nn.Sequential(cb(u,32),nn.Conv2d(32,1,1)); s.none=nn.Sequential(nn.Linear(e+u,48),nn.ReLU(),nn.Linear(48,1))
+        s.l=nn.ModuleList([nn.Conv2d(q,u,1) for q in(a,b,c,e)]); s.u=nn.ModuleList([Res(u) for _ in range(3)]); s.h=nn.Sequential(cb(u,24),nn.Conv2d(24,1,1)); s.none=nn.Sequential(nn.Linear(e+u,48),nn.ReLU(),nn.Linear(48,1))
     def forward(s,x): # x: before, now, 0..1 each (square root of light)
         A,B=x[:,:3],x[:,3:]; m=x.mean((1,2,3),keepdim=True); q=((x-m)**2).mean((1,2,3),keepdim=True).add(1e-3).sqrt()
         if s.kind=='twin':

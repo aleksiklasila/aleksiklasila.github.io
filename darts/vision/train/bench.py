@@ -12,7 +12,7 @@ def closer(G,now2,bef,t,k): # as in the worker: enlarged; the picture before onl
 def main():
     netf=sys.argv[1] if len(sys.argv)>1 else '-'; gf=sys.argv[2] if len(sys.argv)>2 else W+'base/vision/darts.onnx'; N=int(sys.argv[3]) if len(sys.argv)>3 else 10**6; G=Global(gf); net=None
     if netf!='-':
-        import train as T; from nets import Close; d=torch.load(netf,weights_only=True); net=Close(d['kind'],**d.get('kw',{})); net.load_state_dict(d['ema']); net.eval()
+        sys.argv=['x','b','mix','0']; import train as T; from nets import Close; d=torch.load(netf,weights_only=True); net=Close(d['kind'],**d.get('kw',{})); net.load_state_dict(d['ema']); net.eval()
     tot=[]
     for f in sorted(glob.glob(W+'bench/*.pkl')):
         R=[]

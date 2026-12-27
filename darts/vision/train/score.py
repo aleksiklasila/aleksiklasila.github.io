@@ -1,6 +1,6 @@
 # score.py out.json a|b [-v]: compares the simulator's darts with the hand-read ones
 import json,sys
-ev=json.load(open(sys.argv[1])); T=json.load(open(__import__('os').environ['DARTS_WORK']+'/video/truth.json'))[sys.argv[2]]; loud='-v' in sys.argv
+ev=json.load(open(sys.argv[1])); T=json.load(open(sys.argv[2]))['truth'] if sys.argv[2].endswith('.json') else json.load(open(__import__('os').environ['DARTS_WORK']+'/video/truth.json'))[sys.argv[2]]; loud='-v' in sys.argv
 darts=[]; cur={}
 for e in ev:
     t=e['t']/1000
@@ -37,4 +37,13 @@ extra=[d for j,d in enumerate(darts) if j not in used]
 g=lambda c:[x for x in on if c in x[4]]
 delay=sorted(x[2] for x in res if x[0] is not None)
 rounds=sum(all(x[0] for x in res if x[5]==i) for i in range(len(T)))
-print(f'{sys.argv[2]}: board darts {ok(on)}/{len(on)} (dark {ok(g("d"))}/{len(g("d"))}, wire {ok(g("w"))}/{len(g("w"))}), misses seen {ok(m)}/{len(m)}, not seen {sum(x[0] is None for x in on)}, extra {len(extra)} {[ (round(d["t"],1),d["name"]) for d in extra]}, rounds {rounds}/{len(T)}, next {len(nx)}, delay median {delay[len(delay)//2]:.1f}s max {delay[-1]:.1f}s')
+# what stands when a round ends, whatever the order: darts right in the total, and rounds with nothing to put right
+from itertools import permutations
+R=[(e['t']/1000,[norm(x) for x in e['round']]) for e in ev if e['what'] in('next','end') and any(x!='-' for x in e['round'])]; both=lambda r,t:max(sum(p[k] in f[1].split('|') for k,f in enumerate(t)) for p in permutations((r[1]+['?']*3)[:3],min(3,len(t)))) if r else 0; tot=full=0; left=list(R); bad=[]
+for i,t in enumerate(T):
+    end=T[i+1][0][0] if i+1<len(T) else 1e9; c=[r for r in left if t[0][0]-1<r[0]<=end+1.5]; b=max(c,key=lambda r:both(r,t),default=None); k=both(b,t); tot+=k; full+=k==len(t)
+    if b: left.remove(b)
+    if k<len(t): bad.append((t[0][0],[f[1] for f in t],b and b[1]))
+print(f'final: {tot}/{sum(map(len,T))} darts, {full}/{len(T)} rounds, rounds too many {sum(1 for r in left if r[0]>start)}'); 
+if loud: print('  to put right:',*[f'{a}: {"/".join(b)} -> {"/".join(c) if c else None}' for a,b,c in bad],sep='\n    ')
+print(f'{sys.argv[2].split(chr(47))[-1]}: board darts {ok(on)}/{len(on)} (dark {ok(g("d"))}/{len(g("d"))}, wire {ok(g("w"))}/{len(g("w"))}), misses seen {ok(m)}/{len(m)}, not seen {sum(x[0] is None for x in on)}, extra {len(extra)} {[ (round(d["t"],1),d["name"]) for d in extra]}, rounds {rounds}/{len(T)}, next {len(nx)}, delay median {delay[len(delay)//2]:.1f}s max {delay[-1]:.1f}s')

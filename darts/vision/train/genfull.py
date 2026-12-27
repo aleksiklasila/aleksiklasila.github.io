@@ -14,7 +14,7 @@ def one(r,D):
         k=r.choice(['deep1','deep2','scribe-cam','scribe-phone'],p=[.25,.22,.33,.2]); e=D['pair',k][r.integers(len(D['pair',k]))]; A,B=half(e['prev']).copy(),half(e['f']).copy(); new=[e['tips'][-1]]; older=e['tips'][:-1]; kind='real-'+k; hard=.35
         if r.random()<.12: A,B=B,A; older=older; new=[]
     else:
-        e=D['back'][r.integers(len(D['back']))]; b=half(e['f']); a=b; o=D['same'].get((e['ses'],e.get('cam'),0)) if not e['tips'] and 'cam' in e and 'phone' not in e['set'] else None
+        e=back(r,D); b=half(e['f']); a=b; o=D['same'].get((e['ses'],e.get('cam'),0)) if not e['tips'] and 'cam' in e and 'phone' not in e['set'] else None
         if o and r.random()<.7: a=half(o[r.integers(len(o))])
         C=camera(r); st=style(r); L=lamps(r); sh=r.uniform(.12,.7)*(r.random()<.85); seed=int(r.integers(1<<30)); res=(r.uniform(.2,.6),)*2+(0,); org=np.array([-S/2,-S/2])/K1; room=max(0,3-len(e['tips']))
         n=int(r.choice([0,1,2],p=[.12,.76,.12])); t0=spot(r); old=[Dart(r,spot(r) if r.random()<.6 else t0+r.normal(0,20,2),st) for _ in range(r.integers(0,min(2,room)+1))]; add_=[Dart(r,t0 if i==0 else spot(r),st) for i in range(n)]
@@ -46,13 +46,48 @@ def raws(r,LS): # a window of a whole dartscribe photo, for finding the board: p
     if k<1: im=cv2.GaussianBlur(im,(0,0),.42/k)
     B=cv2.warpAffine(im,M,(S,S)); l=Lens(r,hard=.2); l.f=(max(1.,l.f[0]*.5),)*2; B=l(B); go=lambda P:(np.asarray(P)@M[:,:2].T+M[:,2]).tolist() if len(P) else []; tips=[p for p in go(tr(e['tips'])) ] if e['tips'] else []
     return None,B,go(q),tips,'raw'
+PX=1.5; WS=1140; AW=np.array([[PX,0,WS/2],[0,PX,WS/2],[0,0,1.]])
+def wall(r): # made up: plain, stains, planks, holes, patterns
+    m=np.ones((WS,WS,3),np.float32)*np.float32(r.choice([[190,195,200],[120,130,140],[200,190,170],[70,75,85],[150,170,190],[60,90,140],[225,225,225],[35,35,40]]))*r.uniform(.6,1.15)
+    q=cv2.resize(r.normal(0,r.uniform(2,30),(r.integers(4,120),)*2+(1,)).astype(np.float32),(WS,WS),interpolation=cv2.INTER_CUBIC); m+=q[...,None]; m*=np.linspace(r.uniform(.5,1),r.uniform(.8,1.2),WS)[None,:,None] if r.random()<.5 else np.linspace(r.uniform(.5,1),r.uniform(.8,1.2),WS)[:,None,None]
+    for _ in range(r.integers(0,12)):
+        c=(np.float32(r.choice([[20,20,20],[230,230,230],[90,120,160],[60,60,150]]))*r.uniform(.5,1.1)).tolist(); p=r.uniform(0,WS,2); q=p+r.normal(0,400,2)
+        if r.random()<.5: a=r.random()<.5; cv2.line(m,(0,int(p[1])) if a else (int(p[0]),0),(WS,int(p[1]+r.normal(0,20))) if a else (int(p[0]+r.normal(0,20)),WS),c,int(r.integers(1,14)),cv2.LINE_AA)
+        else: cv2.rectangle(m,tuple(np.int32(p).tolist()),tuple(np.int32(q).tolist()),c,-1 if r.random()<.5 else int(r.integers(1,10)),cv2.LINE_AA)
+    if r.random()<.35:
+        for p in np.int32(WS/2+r.normal(0,260,(r.integers(50,500),2))): cv2.circle(m,tuple(p.tolist()),int(r.integers(1,5)),(25,25,30),-1,cv2.LINE_AA)
+    return m
+_g=None
+def scene(r,D,split): # any board on any wall, from anywhere a phone may stand
+    global _g
+    if _g is None: L=[json.loads(l) for l in open(W+'../wide.jsonl')]; _g={k:[e for e in L if e['set']==k and e['split']==split] for k in('a','b','bull','scribe')}
+    ks=[k for k in _g if _g[k]]; rd=lambda e:cv2.imread(W+'../'+e['f']).astype(np.float32); yy,xx=np.mgrid[0:WS,0:WS]/PX-WS/2/PX; rr=np.hypot(xx,yy)
+    k=r.choice(ks+['deep'],p=[.6/len(ks)]*len(ks)+[.4]); tips=[]
+    if k!='deep':
+        e=_g[k][r.integers(len(_g[k]))]; T=rd(e); tips=list(e['tips'])
+        if e['known']<.97 or r.random()<.25: # what the photo does not show, or another wall
+            m=cv2.resize(cv2.imread(W+'../'+e['m'],0),(WS,WS)).astype(np.float32)/255
+            if r.random()<.4: m=m*np.clip((r.choice([228,350 if k=='bull' else 232])-rr)/2,0,1)
+            m=cv2.GaussianBlur(np.where(m>.99,m,0).astype(np.float32),(0,0),1.)[...,None]; T=T*m+(1-m)*wall(r)
+    else:
+        e=D['back'][r.integers(len(D['back']))]; q=r.random(); f=_g[ks[r.integers(len(ks))]]; T=wall(r) if q<.5 else rd(f[r.integers(len(f))]); b=cv2.imread(W+e['f']); s=PX/K; b=cv2.warpAffine(cv2.GaussianBlur(b,(0,0),.4),np.float64([[s,0,WS/2-384*s],[0,s,WS/2-384*s]]),(WS,WS)).astype(np.float32); m=(np.clip((227-rr)/1.5,0,1)*(np.maximum(abs(xx),abs(yy))<213))[...,None]; T[(rr<229)]=r.uniform(8,40); T=b*m+T*(1-m); tips=list(e['tips'])
+    if r.random()<.3: # the board is lit otherwise than the wall
+        m=cv2.GaussianBlur((rr<240).astype(np.float32),(0,0),r.uniform(1,40))[...,None]; T=T*(1+m*(np.exp(r.normal(0,.3))-1))
+    T=np.clip(T,0,255).astype(np.uint8); d=r.uniform(600,3000); el=np.radians(r.uniform(20,90)); az=np.radians(r.uniform(20,160)) if r.random()<.8 else r.uniform(0,6.28); C=np.array([d*np.cos(el)*np.cos(az),d*np.cos(el)*np.sin(az),d*np.sin(el)]); st=style(r); n=min(int(r.integers(0,4)),max(0,3-len(tips))); ds=[Dart(r,spot(r),st) for _ in range(n)]
+    if ds: T=add(T,ds,C,np.array([-WS/2,-WS/2])/PX,PX,r,lamps(r),r.uniform(.1,.65)*(r.random()<.85),None,2); tips+=[q.tip[:2].tolist() for q in ds]
+    aim=np.array([r.normal(0,40),r.normal(0,40),0.]); z=aim-C; z/=np.linalg.norm(z); dn=np.array([0,1.,0]) if abs(z[1])<.95 else np.array([0,0,-1.]); x_=np.cross(z,dn); x_/=np.linalg.norm(x_); y_=np.cross(x_,z); ro=np.radians(r.normal(0,9)); x_,y_=x_*np.cos(ro)+y_*np.sin(ro),y_*np.cos(ro)-x_*np.sin(ro); R=np.stack([x_,y_,z]); t=-R@C
+    size=S/r.uniform(1.05,3.3); f=size/344*np.linalg.norm(C-aim); Kc=np.array([[f,0,S/2+r.normal(0,.12)*(S-size*.6)],[0,f,S/2+r.normal(0,.12)*(S-size*.6)],[0,0,1.]]); H=Kc@np.stack([R[:,0],R[:,1],t],1); M=H@np.linalg.inv(AW); kk=size/344/PX
+    if kk<.8: T=cv2.GaussianBlur(T,(0,0),.42/max(kk,.15))
+    B=cv2.warpPerspective(T,M,(S,S),flags=cv2.INTER_LINEAR,borderMode=cv2.BORDER_REPLICATE if r.random()<.6 else cv2.BORDER_CONSTANT); l=Lens(r,hard=.6); l.f=tuple(max(1.,f_*.5) for f_ in l.f); l.bl*=.6; l.gain*=min(1.,r.uniform(80,190)/max(B.mean(),1)); B=l(B); go=lambda P:cv2.perspectiveTransform(np.float64(P).reshape(-1,1,2),H).reshape(-1,2).tolist() if len(P) else []
+    return None,B,go(CALP),go(tips),'scene-'+str(k)
 if __name__=='__main__':
     out,n,seed=_a[1],int(_a[2]),int(_a[3]); split=_a[4] if len(_a)>4 else 'train'; r=np.random.default_rng(seed); D=index(split); LS=[]
     for e in load(split):
         if e['set'].startswith('scribe'): m=re.match(r's/(.{8})_(.+?)_((?:device|iphone).*)_(\d)\.jpg',e['f']); LS.append(dict(raw=(e['ses'],m[2],m[3],m[4]),tips=e['tips']))
     O=[]; bad=0
     while len(O)<n:
-        try: A,B,c,t,k=raws(r,LS) if r.random()<.14 else one(r,D)
+        q=r.random(); m=os.environ.get('MIX','.3,.1').split(',')
+        try: A,B,c,t,k=scene(r,D,split) if q<float(m[0]) else raws(r,LS) if q<float(m[0])+float(m[1]) else one(r,D)
         except (cv2.error,ValueError,FileNotFoundError,AttributeError) as e: bad+=1; print(repr(e)) if bad<4 else 0; continue
         O.append((None if A is None else enc(A),enc(B),c,t,k))
     pickle.dump(O,open(out+'.tmp','wb')); os.rename(out+'.tmp',out); print(out,len(O),'bad',bad)

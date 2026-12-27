@@ -32,8 +32,8 @@ async function nextFrame() {
 async function seek(ms) { const want = Math.floor(ms / 1000 * FPS); while(index < want && !over) await nextFrame(); }
 
 const video = { videoWidth: W, videoHeight: H, readyState: 4, paused: false, get currentTime() { return clock / 1000; }, srcObject: null, isVideo: true, play: async () => {} };
-function draw(out, ow, oh, sx, sy, sw, sh) {
-    const kx = sw / ow, ky = sh / oh, nx = Math.max(1, Math.min(4, Math.round(kx))), ny = Math.max(1, Math.min(4, Math.round(ky)));
+function draw(out, ow, oh, sx, sy, sw, sh, most = 4) {
+    const kx = sw / ow, ky = sh / oh, nx = Math.max(1, Math.min(most, Math.round(kx))), ny = Math.max(1, Math.min(most, Math.round(ky)));
     for(let y = 0, o = 0; y < oh; y++) for(let x = 0; x < ow; x++, o += 4) {
         let r = 0, g = 0, b = 0;
         for(let j = 0; j < ny; j++) for(let i = 0; i < nx; i++) {
@@ -44,22 +44,22 @@ function draw(out, ow, oh, sx, sy, sw, sh) {
         const n = nx * ny; out[o] = r / n + 0.5; out[o + 1] = g / n + 0.5; out[o + 2] = b / n + 0.5; out[o + 3] = 255;
     }
 }
-const canvas = () => { const c = { width: 300, height: 150, style: {}, getContext: () => ({ drawImage: (src, x, y, w, h, X, Y, OW, OH) => { c.px = new Uint8ClampedArray(OW * OH * 4); draw(c.px, OW, OH, x, y, w, h); }, clearRect() {}, getImageData: () => ({ data: c.px.slice() }) }) }; return c; };
+const canvas = () => { const c = { width: 300, height: 150, style: {}, getContext: () => ({ drawImage: (src, x, y, w, h, X, Y, OW, OH) => { let most = 4; if(OW === undefined) { OW = w; OH = h; x = y = 0; w = W; h = H; most = 14; } c.px = new Uint8ClampedArray(OW * OH * 4); draw(c.px, OW, OH, x, y, w, h, most); }, clearRect() {}, getImageData: () => ({ data: c.px.slice() }) }) }; return c; };
 
 // --- the worker ---
 let runs = 0;
 const sessions = new Map();
 const ortShim = (base) => ({ env: { wasm: {} }, Tensor: ORT.Tensor, InferenceSession: { create: async (p) => {
-    let f = path.join(base, p.replace(/\?.*/, '')); if(process.env.MODEL && /darts\.onnx/.test(p)) f = process.env.MODEL;
+    let f = path.join(base, p.replace(/\?.*/, '')); if(process.env.MODEL && /darts\.onnx/.test(p)) f = process.env.MODEL; if(process.env.CLOSE && /close\.onnx/.test(p)) f = process.env.CLOSE;
     if(!sessions.has(f)) sessions.set(f, await ORT.InferenceSession.create(f, { intraOpNumThreads: Number(process.env.THREADS || 2), interOpNumThreads: 1 }));
-    const s = sessions.get(f); return { run: (x) => { runs++; return s.run(x); }, release() {} };
+    const s = sessions.get(f), part = /close/.test(p) ? 0.37 : 1; return { run: (x) => { runs += part; return s.run(x); }, release() {} };
 } } });
 class WorkerV {
     constructor(name) {
         const f = path.join(dir, name.replace(/\?.*/, '')), me = this;
         const g = { console, Math, Float32Array, Float64Array, Uint8ClampedArray, Array, Object, Number, Promise, Error, Map, Set, URL, performance: perf, setTimeout: setTimeoutV, clearTimeout: clearV, navigator: {}, location: { href: 'http://x/' }, ort: ortShim(dir) };
         g.self = g; g.importScripts = (...l) => l.forEach(s => { s = s.replace(/\?.*/, ''); if(!/ort\./.test(s)) vm.runInContext(fs.readFileSync(path.join(dir, s), 'utf8'), g, { filename: s }); });
-        g.postMessage = (data) => { const cost = 25 + (runs - me.was) * RUN; real--; later(Math.max(clock, me.free) + cost, () => { me.free = clock; me.onmessage && me.onmessage({ data }); }); };
+        g.postMessage = (data) => { if(process.env.DBG && data.res) { const r = data.res, st = g.stand; console.log('   ', (clock / 1000 + Number(from)).toFixed(1), r.state || 'look', 'sure', (r.sure || 0).toFixed(2), 'tips', (r.tips || []).length, 'gone', (r.gone || []).length, st ? 'odd ' + st.odd + ' dim ' + st.dim + ' away ' + st.tips.map(t => t.away || 0) + ' cands ' + (st.cands || []).map(c => c.sure.toFixed(2) + '/' + c.first.toFixed(2) + '/' + c.n + '@' + vm.runInContext('onBoard', g)(c.p).map(Math.round)).join(' ') : ''); } const cost = 25 + (runs - me.was) * RUN; real--; later(Math.max(clock, me.free) + cost, () => { me.free = clock; me.onmessage && me.onmessage({ data }); }); };
         vm.createContext(g);
         vm.runInContext(fs.readFileSync(f, 'utf8').replace('let stand = null;', 'var stand = null;'), g, { filename: f });
         this.g = g; this.free = 0;
@@ -72,8 +72,8 @@ class WorkerV {
 const src = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
 const func = (name) => { const i = src.indexOf(`function ${name}(`); let d = 0, k = src.indexOf('{', i); const s = i; for(;; k++) { if(src[k] === '{') d++; if(src[k] === '}' && !--d) break; } return src.slice(s, k + 1); };
 const el = () => new Proxy({ classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, style: {}, matches: () => false, querySelectorAll: () => [], addEventListener() {}, dataset: {} }, { get: (t, k) => k in t ? t[k] : undefined, set: (t, k, v) => { t[k] = v; return true; } });
-const g = { console, Math, Float32Array, Uint8ClampedArray, Array, Object, Number, JSON, Promise, Error, Map, Set, String, Infinity, isFinite, performance: perf, setTimeout: setTimeoutV, clearTimeout: clearV, setInterval: setIntervalV, clearInterval: clearV,
-    requestAnimationFrame: (f) => setTimeoutV(f, 33), Worker: WorkerV, navigator: {}, localStorage: { getItem: () => null, setItem() {} }, document: { hidden: false, createElement: (t) => t === 'canvas' ? canvas() : el(), addEventListener() {}, getElementById: () => el() }, addEventListener() {}, LOG: log,
+const g = { Samples: new Proxy({}, { get: () => () => {} }), console, Math, Float32Array, Uint8ClampedArray, Array, Object, Number, JSON, Promise, Error, Map, Set, String, Infinity, isFinite, performance: perf, setTimeout: setTimeoutV, clearTimeout: clearV, setInterval: setIntervalV, clearInterval: clearV,
+    requestAnimationFrame: (f) => setTimeoutV(f, 33), Worker: WorkerV, navigator: {}, localStorage: { getItem: () => null, setItem() {} }, document: { hidden: false, createElement: (t) => t === 'canvas' ? canvas() : el(), addEventListener() {}, getElementById: () => el() }, addEventListener() {}, LOG: log, DBGJ: !!process.env.DBGJ, /*JDG*/
     Voice: { canHear: () => false, prepare() {}, keep() {}, handsOff() {}, on: false }, Caller: { render() {}, talking: false }, Tools: { eco: false }, Online: { eyeChanged() {}, eyeOnly: () => false, isPending: () => false, isGuest: () => false, controls: () => true, readings: () => [[], [], []] }, byId: () => el(), toast() {}, store() {} };
 g.window = g; g.self = g; vm.createContext(g);
 const run = (code, name) => vm.runInContext(code, g, { filename: name });
@@ -83,10 +83,10 @@ var emptyDarts = () => [0, 1, 2].map(() => ({ val: 0, mult: 1, missed: false }))
 var isTurnOver = () => dartState.every(isThrown), canThrow = () => true, activeDartIndex = () => isTurnOver() ? -1 : dartState.findIndex(d => !isThrown(d));
 var updateGameState = () => {}, afterDartsChanged = () => {}, offerInstead = () => {}, dropInstead = () => {}, cameraShown = () => false, calculateScore = () => ({}), dartLabel = (d) => ['', '', 'D', 'T'][d.m] + (d.v === 50 ? 'Bull' : d.v);
 function throwDart(idx, val, mult, x, y) { if(idx < 0) return; const was = dartState[idx]; dartState[idx] = { val, mult, missed: val === 0, ...(val ? { x: Math.round(x), y: Math.round(y) } : {}) }; LOG.push({ t: performance.now(), what: isThrown(was) ? 'fix' : 'dart', slot: idx, name: val ? dartLabel({ v: val, m: mult }) : '0' }); }
-function manualNext() { LOG.push({ t: performance.now(), what: 'next', round: dartState.map(d => !isThrown(d) ? '-' : d.val ? dartLabel({ v: d.val, m: d.mult }) : '0') }); dartState = emptyDarts(); gameRev++; }`, 'page');
+function manualNext() { LOG.push({ t: performance.now(), what: 'next', round: dartState.map(d => !isThrown(d) ? '-' : d.val ? dartLabel({ v: d.val, m: d.mult }) : '0') }); dartState = emptyDarts(); gameRev++; players[0].turnLogs.push({}); }`, 'page');
 for(const n of ['getBoardCoordinates', 'fieldAt']) run(func(n), n);
 for(const line of src.split('\n')) if(/^\s*const (boardOrder|BOARD|DART_ORDER|RADII|[a-zA-Z]*[nN]umbers|[a-zA-Z]*[oO]rder|SEGMENTS|segments)\b.*\[\s*20/.test(line)) run(line.replace('const', 'var'), 'numbers');
-for(const f of ['board-math.js', 'vision.js', 'turn.js', 'camera.js', 'stand.js', 'likely.js']) if(fs.existsSync(path.join(dir, f))) run(fs.readFileSync(path.join(dir, f), 'utf8').replace(/^const (\w+) = \(\(\) =>/m, 'var $1 = (() =>'), f);
+for(const f of ['board-math.js', 'vision.js', 'turn.js', 'camera.js', 'stand.js', 'likely.js']) if(fs.existsSync(path.join(dir, f))) run(fs.readFileSync(path.join(dir, f), 'utf8').replace(/^const (\w+) = \(\(\) =>/m, 'var $1 = (() =>').replace('c.shown = true; out.miss.push(c);', 'c.shown = true; out.miss.push(c); if(DBGJ) console.log("   miss", (t / 1000).toFixed(1), JSON.stringify(c), sure(c).toFixed(2));'), f);
 
 (async () => {
     await seek(0);
