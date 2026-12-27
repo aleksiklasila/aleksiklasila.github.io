@@ -224,7 +224,7 @@ const Turn = (() => {
     const WAIT = 2200, SURE = 0.85, LIKELY = 0.6, HINT = 0.25, SOON = 4000;
     function judge() {
         let list = [], visits = [], began = 0, looked = -Infinity, tips = 0, gone = 0, wall = { gone: 0, left: 0 }, soon = 0, care = 0, id = 0, ears = false;
-        let someone = null; // when the one who is at the board came
+        let someone = null, left = -Infinity; // when the one who is at the board came, and the last one went
         const loud = [], heard = { n: 1, of: 2 }, flown = { n: 1, of: 2 }; // how loud the darts of this game are, and how many of those on the board were heard, and seen flying
 
         const power = (s) => { const usual = loud.length ? middle(loud) : 0; return !usual ? (s > 0.35 ? 3.2 : s > 0.12 ? 2.4 : 1) : s > 0.5 * usual ? 3.2 : s > 0.3 * usual ? 1.4 : -1; };
@@ -238,7 +238,7 @@ const Turn = (() => {
             if(c.wall) l += 4.5;
             if(c.odd) l += 2.5;
             // Darts are heard here, but this was not.
-            if(!c.thud && ears && heard.of > 5 && heard.n > 0.75 * heard.of) l -= 1.2;
+            if(!c.thud && ears && heard.of > 5 && heard.n > 0.75 * heard.of) l -= 2;
             return chance(l);
         }
 
@@ -254,7 +254,7 @@ const Turn = (() => {
             return c;
         }
 
-        const atBoard = (t) => (someone !== null && t > someone - 100) || visits.some(v => t > v.from - 100 && t < v.to + 1500); // nor does anybody throw past the one who is leaving
+        const atBoard = (t) => (someone !== null && t > someone - 100) || t < left + 1500 && t > left - 1000 || visits.some(v => t > v.from - 100 && t < v.to); // nor does anybody throw past the one who is leaving
 
         // t: when it hit. A dart that falls to the floor or rattles makes more than one.
         function thud(t, s = 0.5) {
@@ -286,7 +286,7 @@ const Turn = (() => {
         }
 
         // Said or tapped: that throw is known.
-        function known(t) { const c = list.filter(c => !c.dart && c.at < t).pop(); if(c) { c.dart = true; return c.shown ? c.id : 0; } list.push({ id: ++id, at: t, dart: true }); return 0; }
+        function known(t) { const c = list.filter(c => !c.dart && c.at < t && c.at > t - (c.shown ? 6000 : 10000)).pop(); if(c) { c.dart = true; return c.shown ? c.id : 0; } list.push({ id: ++id, at: t, dart: true }); return 0; }
 
         // A free look at the board: how many darts there are in it, how many were taken since the look before.
         function board(t, n, away = 0) { looked = t; tips = n; gone += away; }
@@ -294,7 +294,7 @@ const Turn = (() => {
         const wants = (t) => someone === null && ((visits.length > 0 && looked < visits[visits.length - 1].to) || list.some(c => !c.dart && !c.shown && looked < c.at + 900 && t >= c.at + 900 && sure(c) > 0.5));
         const here = (t) => { if(someone === null) { someone = t; list = list.filter(c => c.dart || c.wall || c.at < t - 100); } };
         // One that had begun before this turn did is what ended the last one.
-        function visit(v) { someone = null; if(v.busy > 250 && v.from > began) { visits.push(v); soon = 0; } }
+        function visit(v) { someone = null; if(v.busy > 250) left = v.to; if(v.busy > 250 && v.from > began) { visits.push(v); soon = 0; } }
         const away = () => { someone = null; };
         const moved = () => visits.forEach(v => { v.shook = true; }); // it was the phone that somebody came to
         const things = (w) => { wall = { gone: visits.length ? wall.gone + w.gone : 0, left: w.left }; };

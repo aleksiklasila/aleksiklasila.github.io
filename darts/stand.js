@@ -488,6 +488,17 @@ const Stand = (() => {
         recheck = mine.length === 3 && isTurnOver();
     }
 
+    // A new dart: the round before may have ended unnoticed, and a throw that was taken for a miss may be this one. Gives the place of that miss, or -1.
+    function guessFor(since, own = true) { // own: seen by this phone
+        follow(performance.now());
+        const was = judge.dart(performance.now(), slots(), since);
+        if(was.over && settled()) { if(own) next(); return -1; }
+        const i = guesses.has(was.instead) ? guesses.get(was.instead) : isTurnOver() && !hasTotal() ? [2, 1, 0].find(isGuess) : -1;
+        if(!(i >= 0 && isGuess(i))) return -1;
+        guesses.forEach((k, c) => { if(k === i) guesses.delete(c); });
+        return i;
+    }
+
     function take(res, first) {
         const heard = [];
         const others = !recheck ? 0 : first ? res.added.filter(t => !carry.oldTips.some(o => apart(o, t) < 12)).length : res.added.length;
@@ -538,17 +549,8 @@ const Stand = (() => {
                 if(d.x === undefined && d.val === f.val && d.mult === f.mult) { Object.assign(d, { x: Math.round(f.x), y: Math.round(f.y) }); afterDartsChanged(); }
                 continue;
             }
-            // The round before may have ended unnoticed; and a throw that was taken for a miss may be this one.
-            let late = -1;
-            if(canThrow() && !bullOff) {
-                follow(performance.now());
-                const was = judge.dart(performance.now(), slots(), first ? 0 : newer);
-                if(was.over && settled()) { next(); res.tips = res.tips.filter(t => res.added.includes(t) || !placed.has(t.id)); }
-                else if(guesses.has(was.instead)) late = guesses.get(was.instead);
-                else if(isTurnOver() && !hasTotal()) late = [2, 1, 0].find(isGuess);
-                if(!(late >= 0 && isGuess(late))) late = -1;
-                else guesses.forEach((i, c) => { if(i === late) guesses.delete(c); });
-            }
+            const before = step(), late = canThrow() && !bullOff ? guessFor(first ? 0 : newer) : -1;
+            if(before !== step()) res.tips = res.tips.filter(t => res.added.includes(t) || !placed.has(t.id));
             // Darts found at the start are taken as this round only if it is still empty.
             // One that the player has picked to correct stays picked: this dart goes to the first empty place.
             const picked = selectedSlot, idx = late >= 0 ? late : !canThrow() ? -1 : picked === null ? activeDartIndex() : isTurnOver() ? -1 : dartState.findIndex(d => !isThrown(d));
@@ -638,8 +640,9 @@ const Stand = (() => {
             let idx = was ? was.idx : [0, 1, 2].filter(i => isThrown(dartState[i]) && !taken.includes(i) && far(i) < 20).sort((a, b) => far(a) - far(b))[0];
             if(idx === undefined) {
                 if(bullOff && isThrown(dartState[0])) continue;
-                idx = selectedSlot === null ? activeDartIndex() : isTurnOver() ? -1 : dartState.findIndex(d => !isThrown(d)); // one that is picked to correct is not taken by it
-                if(idx < 0 || isThrown(dartState[idx])) continue;
+                const late = on && !bullOff ? guessFor(0, false) : -1;
+                idx = late >= 0 ? late : selectedSlot === null ? activeDartIndex() : isTurnOver() ? -1 : dartState.findIndex(d => !isThrown(d)); // one that is picked to correct is not taken by it
+                if(idx < 0 || (isThrown(dartState[idx]) && late < 0)) continue;
                 throwDart(idx, f.val, f.mult, f.x, f.y);
                 setBy[idx] = mark(idx);
             }
