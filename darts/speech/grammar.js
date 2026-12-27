@@ -12,7 +12,10 @@ const SpeechGrammar = (() => {
             [].concat(list).forEach(w => {
                 if(typeof w === 'function') { w(at).or.push(next); return; }
                 let n = at;
-                for(const c of letters(w)) { const m = node(); (n.to[c] = n.to[c] || []).push(m); n = m; }
+                w.split(' ').forEach((part, i) => {
+                    if(i) n.edge = true;
+                    for(const c of letters(part)) { const m = node(); (n.to[c] = n.to[c] || []).push(m); n = m; }
+                });
                 n.or.push(next);
             });
             return next;

@@ -27,7 +27,7 @@ function speechMeter() {
     // Follows a sudden sound until it is clear what it is.
     function follow(i, floor) {
         if(!hit) {
-            if(step(i) > Math.max(0.004, floor * 4) && step(i) > 4 * mean(i - 3, i - 1)) hit = { i, was: { speech: m.speech, from: m.from, to: m.to, loud, peak } };
+            if(step(i) > Math.max(0.004, floor * 4) && step(i) > 4 * mean(i - 3, i - 1)) hit = { i, was: { speech: m.speech, from: m.from, to: m.to, loud, peak }, amid: m.speech && m.quiet < 0.3 ? peak : 0 };
             return;
         }
         if(i === hit.i + 3) {
@@ -38,7 +38,7 @@ function speechMeter() {
             if(from >= 0 && pitch(tail.subarray(from, from + 1024)) > 0.5) hit = null;
         } else if(hit.top !== undefined && i === hit.top + 12) {
             const top = step(hit.top);
-            if(step(i - 4) < 0.42 * top && step(i) < 0.13 * top && top > 0.01) {
+            if(step(i - 4) < 0.42 * top && step(i) < 0.13 * top && top > 0.01 && top > 2 * hit.amid) { // the "kyt" of "kakskyt" is much like one, but no louder than the rest of it
                 m.thuds.push([(hit.i - 1) * B, (hit.top + ECHO) * B]);
                 m.hit = top;
                 if(!hit.was.speech) m.speech = false;

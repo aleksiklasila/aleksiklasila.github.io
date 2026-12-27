@@ -427,7 +427,7 @@ const Voice = (() => {
 
     // The fields around a dart that the camera has seen, each with its distance in millimetres.
     function withNear(d) {
-        const out = { val: d.val, mult: d.mult };
+        const out = { val: d.val, mult: d.mult, hand: !!d.hand };
         if(d.x === undefined) return out;
         out.near = {};
         for(const r of [0, 1, 2, 3, 4.5, 6, 8, 11, 14, 18, 24]) for(let k = 0; k < 24; k++) {
@@ -538,8 +538,9 @@ const Voice = (() => {
             some = some || plan.do !== 'none';
             more = false;
             // With a dart opened to be put right (round.js) a field alone is about it. A dart of this round is picked there (onPicked).
-            const field = Round.open && selectedSlot === null && !byId('round-now').querySelector('.round-sum') ? SpeechIntent.calls(ours[0].text) : null;
-            if(field && field.length === 1 && (!(texts[0].clear < 0.4) || plan.do === 'enter')) { Round.put(field[0].val, field[0].mult); some = true; }
+            const box = Round.open && selectedSlot === null, sum = box && !!byId('round-now').querySelector('.round-sum'), field = box ? SpeechIntent.calls(ours[0].text) : null;
+            if(sum && plan.bare) continue; // no dart is meant there
+            if(!sum && field && field.length === 1 && (!(texts[0].clear < 0.4) || plan.do === 'enter')) { Round.put(field[0].val, field[0].mult); some = true; }
             else if(plan.do === 'order') obey(plan.order, plan.who, asked);
             else if(plan.do === 'before') putRight(plan.was, true);
             else if(plan.do === 'wish') answered(ours);

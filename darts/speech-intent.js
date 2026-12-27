@@ -356,7 +356,7 @@ const SpeechIntent = (() => {
     const EMPTY = /(^|\s)(oli|on|meni|osui|olla|ollut?|olikin|olis|olisi|ei|se)((?: (?:kyllä|kyl|muuten|oikeesti|oikeasti|varmaan|varmasti|selvästi|tietenkin|tietysti|(?:itse )?asiassa|kuitenkin|kans))+)(?=\s+\S)/g;
     const tidy = (text) => {
         text = text.replace(/^\s*\S{2,4} (?=(kumoa|peruuta)[.!]?$)/i, ''); // "hups, kumoa" is easily heard as "yks kumoa"
-        text = text.replace(/^(korjaus|korjaa|eikun)(?=yks|kaks|kol|nel|vi|kuu|kut|seis|seit|kas|kah|yh|ys|ky|tri|tup|ohi|hut|bul)/i, '$1 '); // no pause between them
+        text = text.replace(/^(korjaus|korjaa|eikun)(?=eka|toka|vika|viim|yks|kaks|kol|nel|vi|kuu|kut|seis|seit|kas|kah|yh|ys|ky|tri|tup|ohi|hut|bul)/i, '$1 '); // no pause between them
         const t = text.toLowerCase().replace(/^[\s.,]+|[\s.,!?]+$/g, '');
         // In a list of darts "27" is a double seven and "triple 60" a triple 20: there is no such field.
         const listed = (t.match(/[^\s,.]+(?=,| ja )/g) || []).length >= 1 && t.split(/, | ja /).length === 3;
@@ -1403,7 +1403,7 @@ const SpeechIntent = (() => {
         const what = field(d), last = parts[n - 1], again = twice(what), is = (x) => !!x && field(x) === what;
         const set = (k, how = 'enter') => ({ do: how, action: { do: 'set', darts: { [k]: d } }, bare: true, half: what, sure: now.clear >= 0.5 }), some = (o) => ({ do: 'none', half: what, ...o });
         if(now.clear < 0.4 && !(again && now.clear > 0)) return parts.some(is) || now.clear < 0.1 ? { do: 'none' } : some();
-        const alone = !now.camera || (!!last && !last.near); // the darts of this round are being said, as no camera puts them in
+        const alone = !now.camera || (!!last && !last.near && !last.hand); // the darts of this round are being said, as no camera puts them in
         if(is(last) && now.put < (alone ? 1.5 : 4) && !again) return { do: 'agree', sure: true };
         // Something has landed since the last dart went in, or this is the next one that is said.
         if(n < 3 && ((now.landed < 7 && now.put > now.landed) || (now.more && now.owed > 0) || (alone && (now.owed > 0 || !is(last))))) return set(n + 1);
