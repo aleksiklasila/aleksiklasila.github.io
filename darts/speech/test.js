@@ -310,6 +310,10 @@ for(const [t, darts, now, want, o] of [
     ['viisi', [[7], [19], [5]], { turned: 1, landed: 99 }, 'none', { back: true }]
 ]) check('decide', `${t} (${darts.map(d => d[0])})`, plan(t, darts, now, o), want);
 
+// The same order in two hearings is as clear as the better one.
+const twice = (a, b) => I.decide(I.ours([{ text: 'tyhjennä kierros', p: 0.5, clear: a }, { text: 'tyhjänä kierros', p: 0.5, clear: b }], { fix: true }), { sums: true, x01: true, score: 301, parts: [], thrown: 1, auto: true, now: { clear: a, names } }).do;
+check('heard twice', 'one clear', twice(0.12, 0.96), 'order'); check('heard twice', 'none clear', twice(0.12, 0.2), 'none');
+
 // A dart that hits the board is no word, and a word is no dart.
 const { speechMeter } = require('./meter.js'), RATE = 16000, r = rng(5), sound = new Float32Array(4 * RATE).map(() => (r() - 0.5) * 0.002);
 for(let i = 0; i < 0.25 * RATE; i++) sound[RATE + i] += (r() - 0.5) * 0.6 * Math.exp(-i / 700); // a thud at 1 s

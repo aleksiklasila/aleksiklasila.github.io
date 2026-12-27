@@ -954,20 +954,20 @@ const SpeechIntent = (() => {
     }
 
     function ours(texts, { fix, parts: darts } = {}) {
-        const sums = new Map();
-        texts.forEach(({ text, p }) => {
+        const sums = new Map(), clears = new Map();
+        texts.forEach(({ text, p, clear }) => {
             text = text.replace(/((?:^|[.?!] )[\s.,]*(?:mitä|mikä|paljonko?|montako|tuliko|oliko)\s[^.?!]*\?) \S+[.?!]*$/i, '$1'); // "mitä mulla oli? 60?" is all a question
             const parts = text.split(/(?<=[.?!]) +(?![a-zåäö])/).filter(t => /[\p{L}\d]/u.test(t)).map(t => fix && tokens(t).foreign && !ROUND_BEFORE.test(t) && !JUST_NOW.test(t) ? core(t) || t : t);
             const kept = parts.filter(t => { const { list, foreign, strange } = tokens(t); return !foreign && (list.length || !strange); });
             const some = kept.length && kept.length < parts.length && (kept.some(t => tokens(t).list.length) || wished([{ text: kept.join(' '), p: 1 }]));
             const cut = kept.length === parts.length && kept.length && kept.join(' ').length < text.length - 4;
-            const own = fix ? whole20(some || cut ? kept.join(' ') : text, darts) : some || cut ? kept.join(' ') : text, put = (t, v) => sums.set(t, (sums.get(t) || 0) + v);
+            const own = fix ? whole20(some || cut ? kept.join(' ') : text, darts) : some || cut ? kept.join(' ') : text, put = (t, v) => { sums.set(t, (sums.get(t) || 0) + v); if(clear !== undefined) clears.set(t, Math.max(clears.get(t) || 0, clear)); };
             // "tripla kahdeksantoista" heard as "5.18", "3.18" or "2018": a ring for sure, and the camera knows which.
             const lost = fix && own.match(/^([^\d]*)(?:[2-7][.,]|20)(1\d)\.?$/);
             if(lost && Number(lost[2]) > 10) { put(`${lost[1]}tripla ${lost[2]}.`, p / 2); put(`${lost[1]}tupla ${lost[2]}.`, p / 2); }
             else put(own, p);
         });
-        return [...sums].map(([text, p]) => ({ text, p })).sort((a, b) => b.p - a.p);
+        return [...sums].map(([text, p]) => clears.has(text) ? { text, p, clear: clears.get(text) } : { text, p }).sort((a, b) => b.p - a.p);
     }
 
     // ctx: sums = the round can be one number, x01, double = ends on a double, score = points left before the round, thrown = darts in so far (0 for a typed total),
@@ -1364,13 +1364,14 @@ const SpeechIntent = (() => {
         const heard = (what, plan, least) => (twice(what) && now.clear > 0) || now.clear >= least ? plan : none(now.clear > 0.1 ? { half: what } : {});
 
         const orders = new Map();
-        texts.forEach(({ text, p }) => {
+        texts.forEach(({ text, p, clear = 0 }) => {
             const o = order(text, now.names);
             if(!o) return;
-            const was = orders.get(o.do) || { ...o, p: 0 };
-            orders.set(o.do, { ...was, who: was.who >= 0 ? was.who : o.who, p: was.p + p });
+            const was = orders.get(o.do) || { ...o, p: 0, clear: 0 };
+            orders.set(o.do, { ...was, who: was.who >= 0 ? was.who : o.who, p: was.p + p, clear: Math.max(was.clear, p < 0.3 ? 0 : clear) });
         });
         const o = [...orders.values()].sort((a, b) => b.p - a.p)[0];
+        if(o) now.clear = Math.max(now.clear, o.clear); // heard twice, it is as clear as the better one
         if(o && o.p >= 0.5) return heard(o.do, { do: 'order', order: o.do, who: o.who, sure: o.p >= 0.75 && now.clear >= 0.3 }, o.do === 'clear' || o.do === 'pause' ? 0.5 : 0.3);
         if(o && o.p >= 0.15 && now.clear > 0.1) return none({ half: o.do });
 

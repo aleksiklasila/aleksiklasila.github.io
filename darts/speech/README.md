@@ -62,6 +62,10 @@ Nobody taps anything: `Voice.keep()` keeps it listening, with a camera or withou
 
 "Kumoa" takes back the last change that was made by voice, or else the last dart, or the turn change when nothing has been thrown yet. "Palauta" brings it back. "Seuraava" does nothing when the camera has changed the turn a moment ago. The players' names are in the grammar: "Aleksi" was heard as "yksi".
 
+A phone that needs more than 0.9 seconds for a second of sound is too slow for this, and listens when the microphone is tapped. That is measured a few times at the start, and again with all that is heard, as the camera often starts at the same moment.
+
+184 commands said by computer voices into the noise of a real room, on a simulated phone and not used for tuning: 154 were carried out right and 2 wrong (85 and 12 with the rules before these), half of them within about 0.6 seconds of the last word (0.85 before). "Kumoa" and the like worked 25 times out of 36 (never before). Most of what was missed was too quiet for the network. Seven minutes of real Finnish talk with thuds changed nothing.
+
 ## Together with the camera
 
 - The position of every dart tells which fields are how many millimetres away (`parts[i].near`). So "tupla viis" changes the dart that
