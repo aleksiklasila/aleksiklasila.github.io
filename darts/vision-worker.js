@@ -691,7 +691,7 @@ function mayBe(tip, p) {
     if(!tip.t || !tip.t.log) return false;
     const k = (1 + SHARE * (tip.t.sum - 1)) / tip.t.sum, top = Math.max(...tip.t.log);
     let here = 0, all = 0;
-    tip.t.log.forEach((v, i) => { const w = Math.exp((v - top) * k), q = placeOf(tip.t.c, i); all += w; if(Math.hypot(q[0] - p[0], q[1] - p[1]) < 5) here += w; });
+    tip.t.log.forEach((v, i) => { const w = Math.exp((v - top) * k), q = placeOf(tip.t.c, i), far = Math.hypot(q[0] - p[0], q[1] - p[1]); all += w; if(far < 5 && far < Math.hypot(q[0] - tip.p[0], q[1] - tip.p[1])) here += w; });
     return here > 0.08 * all;
 }
 // Next to the empty board the darts that are in already show as well: their tips are not asked about.
@@ -807,9 +807,14 @@ async function standStep({ data, w, h, cal, idle = [] }) {
     // A dart also differs from the empty board. What only differs from the picture before it was an arm or a shadow in that one.
     const bareAt = (p, ref) => {
         if(!stand.empty || stand.empty === ref) return false;
-        const e = then || (then = change(now, stand.empty.blocks)), x = Math.round((p[0] - 1.5) / 4), y = Math.round((p[1] - 1.5) / 4);
-        for(let v = Math.max(0, y - 2); v <= Math.min(N - 1, y + 2); v++) for(let u = Math.max(0, x - 2); u <= Math.min(N - 1, x + 2); u++) if(e[v * N + u] > CHANGED) return false;
-        return true;
+        const x = Math.round((p[0] - 1.5) / 4), y = Math.round((p[1] - 1.5) / 4);
+        const same = (e) => {
+            for(let v = Math.max(0, y - 2); v <= Math.min(N - 1, y + 2); v++) for(let u = Math.max(0, x - 2); u <= Math.min(N - 1, x + 2); u++) if(e[v * N + u] > CHANGED) return false;
+            return true;
+        };
+        if(!same(then || (then = change(now, stand.empty.blocks)))) return false;
+        if(ref.next !== stand.empty) { ref.next = stand.empty; ref.had = change(ref.blocks, stand.empty.blocks); }
+        return !same(ref.had); // nothing was there to be pulled out: a dark tip on a dark field changes little
     };
     let then = null;
     const closely = async (list, ref, more = false) => { // more: other guesses in the same picture

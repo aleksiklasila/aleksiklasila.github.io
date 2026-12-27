@@ -15,7 +15,7 @@ To compare with the picture before, the new one is laid exactly on it (`settle` 
 - Several looks at the same dart are added up (`addLook`, `verdict`), the later ones count more. Each shows the net the picture turned or mirrored another way (`TURNS`), so that they do not all share one mistake. A dart counts from the second look on, or from the third when it is between two fields. A few more follow while it is already in the game, and it is moved quietly when another field is clearly more likely. What a player has tapped or said is not moved.
 - Around each dart the fields are lined up with their colours in the picture (`offAt`). That is up to 1.2 mm at the edge of the home board.
 - A dart is gone only when the close-up next to the empty board does not see it either. For it to be still there, the picture must also clearly differ from the empty board around it.
-- The picture of the empty board is kept until the next empty one, also when the board is lost from sight and found again. What has landed meanwhile is then still a new dart. A new dart must also differ from the empty board: an arm or a shadow in the picture before it does not count.
+- The picture of the empty board is kept until the next empty one, also when the board is lost from sight and found again. What has landed meanwhile is then still a new dart. A new dart must also differ from the empty board where the picture before it did: an arm, a shadow or a dart that was pulled out does not count (`bareAt`). Where nothing was before, a dark tip on a dark field may differ from neither.
 - Whether there is a tip and where it is are added up apart, so that a small shake between looks does not speak against a dart.
 - A faint spot that comes in the same look as a clear dart is that one's flight (`flight`). One that the first net has never seen needs clearer looks.
 - After each new dart, and now and then, the picture is also compared with the empty board: one that landed before the one before it was made sure of is in the picture from before, and shows only there. The tips that are known already are left out (`leaveOut`).
@@ -66,9 +66,11 @@ After that the rules around the nets were worked on, again on the same games for
 
 | Games | Darts right, the version above | Darts right, now | Rounds with nothing to put right, above | now |
 |---|---|---|---|---|
-| drawn, 12 games | 186 of 207 | 192 of 207 | 54 of 69 | 56 of 69 |
+| drawn, 12 games | 186 of 207 | 195 of 207 | 54 of 69 | 57 of 69 |
 | 4 of them, filmed by a phone that sways | 64 of 72 | 70 of 72 | 17 of 24 | 22 of 24 |
-| the two real videos, each on three phones of different speed | 179 of 183 | 181 of 183 | 59 of 63 | 61 of 63 |
+| the two real videos, each on three phones of different speed | 179 of 183 | 182 of 183 | 59 of 63 | 62 of 63 |
+
+Twelve more drawn games were kept apart until the last of these rules (dark tips on dark fields): it raised them from 201 to 205 of 216 darts and from 57 to 61 of 72 rounds.
 
 The two videos were used while the rules were made, so other rooms may do worse. What was thrown in them was read by eye and from what the players call. No real phone has been tried with the new nets.
 
