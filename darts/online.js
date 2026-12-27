@@ -389,6 +389,7 @@ const Online = (() => {
             else dartState = (hasTotal() ? emptyDarts() : dartState).map((o, i) => sent[i] || o);
             cameFrom(was);
             selectedSlot = null;
+            if(Array.isArray(m.to)) dartsMoved([0, 1, 2].map(i => [0, 1, 2].includes(m.to[i]) ? m.to[i] : -1));
             Stand.said([0, 1, 2].filter(i => sent[i]));
             renderDarts();
             updateGameState();
@@ -699,14 +700,15 @@ const Online = (() => {
         if(players.length) updateGameState();
     }
 
-    function dartsChanged() {
+    // to: where the dart of each place went, when some were taken out or changed places (dartsMoved in index.html).
+    function dartsChanged(to = null) {
         if(isGuest() && coop) {
             const old = base || emptyDarts(), darts = {};
             dartState.forEach((d, i) => { if(JSON.stringify(d) !== JSON.stringify(old[i])) darts[i] = d; });
             if(!Object.keys(darts).length) return;
             base = dartState.map(d => ({ ...d }));
             entry = Math.max(Date.now(), entry + 1);
-            send(hostConn, { t: 'dart', rev: gameRev, n: entry, darts });
+            send(hostConn, { t: 'dart', rev: gameRev, n: entry, darts, ...(to && { to }) });
         } else if(isGuest()) send(hostConn, { t: 'darts', rev: gameRev, darts: dartState });
     }
 

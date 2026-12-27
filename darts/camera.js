@@ -234,6 +234,7 @@ const Camera = (() => {
         ctx.fillStyle = '#000';
         ctx.fillRect(0, 0, cw, ch);
         ctx.drawImage(video, ox, oy, w * k, h * k);
+        spot = map && at;
         if(!map) return;
         ctx.strokeStyle = '#00e676';
         ctx.lineWidth = 2.5;
@@ -249,6 +250,14 @@ const Camera = (() => {
             ctx.lineWidth = 3; ctx.strokeStyle = '#000'; ctx.fillStyle = '#fff';
             ctx.strokeText(t.name, x, y - 9); ctx.fillText(t.name, x, y - 9);
         });
+    }
+
+    // A tap on a dart in the picture is a tap on that dart of the round.
+    let spot = null; // takes a place on the board to the picture as it is on the screen
+    function tapped({ offsetX: x, offsetY: y }) {
+        if(!spot) return;
+        const far = Online.readings().map(list => Math.min(...list.map(t => { const [u, v] = spot(t.p); return Math.hypot(u - x, v - y); }))), near = Math.min(...far);
+        if(near < 36) Round.openNow(far.indexOf(near));
     }
 
     // The picture does not tell which dart came first. Where it matters, the darts are put
@@ -272,5 +281,5 @@ const Camera = (() => {
     // Whoever has used the camera will use it again: its network is ready before the button is pressed.
     try { if(localStorage.getItem(USED)) window.addEventListener('load', () => setTimeout(() => DartVision.load().then(() => { ready = true; }, () => {}), 800)); } catch(e) {}
 
-    return { open, reopen, toggle, paint, zoom, label, fieldOf, sameField, placeOf, boardBox, inOrder };
+    return { open, reopen, toggle, paint, zoom, tapped, label, fieldOf, sameField, placeOf, boardBox, inOrder };
 })();
