@@ -5,7 +5,7 @@
 // (standStep in vision-worker.js), and pulling the darts out ends the turn (watch).
 // Darts that miss the board leave other traces, and turn.js tells from them whose turn it is.
 const Stand = (() => {
-    const SMALL = 128, BLOCK = 8, SIDE = 1100, STILL = 700, AWAY = 4000, IDLE = 180000, SETTLED = 15000, HIDDEN = 4000, FREE = 25000, EAR_KEY = 'darts_pro_stand_ear';
+    const SMALL = 128, BLOCK = 8, SIDE = 1500, STILL = 700, AWAY = 4000, IDLE = 180000, SETTLED = 15000, HIDDEN = 4000, FREE = 25000, EAR_KEY = 'darts_pro_stand_ear';
     let on = null; // { stream, video, box, cal }
     let run = 0, ear = false, tips = [];
     let hunting = false, locked = false, since = Infinity, seen = []; // locked: it has been so still for so long that it is on a stand
@@ -400,7 +400,7 @@ const Stand = (() => {
         }
         if(my !== run) return;
         const mid = near.map((_, i) => [0, 1].map(k => still.map(s => s.cal[i][k]).sort((a, b) => a - b)[still.length >> 1]));
-        on = { stream, video, crisp: on.crisp, cal: mid, box: Camera.boardBox(mid, video.videoWidth, video.videoHeight), size: on.size };
+        on = { stream, video, crisp: on.crisp, cal: mid, box: Camera.boardBox(mid, video.videoWidth, video.videoHeight, 0.6), size: on.size };
         if(place && !alike(mid, place, 0.05)) { judge.moved(); wall.forget(); }
         // Darts that are still in the board keep their score, also when the look after the last search came to nothing.
         carry = { old: new Map([...(carry ? carry.old : []), ...placed]), oldTips: tips.concat(carry ? carry.oldTips.filter(t => !tips.some(o => apart(o, t) < 12)) : []) };
@@ -479,7 +479,7 @@ const Stand = (() => {
     const apart = (a, b) => Math.hypot(a.p[0] - b.p[0], a.p[1] - b.p[1]);
     // The round before was put right in between: the darts of this one are still the same.
     const renew = (old) => { placed.forEach(p => { if(p && p.step === old) p.step = step(); }); };
-    const put = (dart, m) => placed.set(dart.id, { ...m, p: dart.p, sure: dart.sure || 0.6 });
+    const put = (dart, m) => placed.set(dart.id, { ...m, p: dart.p, sure: dart.sure || 0.6, fields: dart.fields });
     const mark = (idx) => { const d = dartState[idx]; return { idx, val: d.val, mult: d.mult, x: d.x, y: d.y, step: step(), at: performance.now() }; };
 
     // The phone was put away and is pointed at the board again. In a new turn the darts are new ones.
@@ -566,10 +566,11 @@ const Stand = (() => {
         }
         // It went in as soon as it was seen; closer looks since then may have found it on the other side of a wire.
         if(!Online.eyeOnly() && canThrow() && !hasTotal()) for(const t of res.tips) {
-            const was = placed.get(t.id), d = was && was.idx >= 0 && was.step === step() && dartState[was.idx], f = Camera.fieldOf(t.p);
-            if(!(t.looks >= 5) || !d || was.said || d.hand || d.val !== was.val || d.mult !== was.mult || d.x !== was.x || d.y !== was.y || Camera.sameField(f, was)) continue;
+            const was = placed.get(t.id); if(was && t.fields) Object.assign(was, { p: t.p, fields: t.fields });
+            const d = was && was.idx >= 0 && was.step === step() && dartState[was.idx], f = Camera.fieldOf(t.p);
+            if(!(t.looks >= (t.fields ? 3 : 5)) || !d || was.said || d.hand || d.val !== was.val || d.mult !== was.mult || d.x !== was.x || d.y !== was.y || Camera.sameField(f, was)) continue;
             // Only when it is clearly there: to and fro over a wire would be worse than either.
-            if(![0, 1, 2, 3, 4, 5, 6, 7].every(k => Camera.sameField(f, Camera.fieldOf([t.p[0] + 2 * Math.cos(k * Math.PI / 4), t.p[1] + 2 * Math.sin(k * Math.PI / 4)])))) continue;
+            if(t.fields ? t.fields[0].w < 0.65 : ![0, 1, 2, 3, 4, 5, 6, 7].every(k => Camera.sameField(f, Camera.fieldOf([t.p[0] + 2 * Math.cos(k * Math.PI / 4), t.p[1] + 2 * Math.sin(k * Math.PI / 4)])))) continue;
             const picked = selectedSlot;
             throwDart(was.idx, f.val, f.mult, f.x, f.y);
             setBy[was.idx] = mark(was.idx);
@@ -631,7 +632,7 @@ const Stand = (() => {
     let setBy = []; // slot -> what a camera last put there
     const eyes = new Map(); // device -> { step, tips: [{ id, p, sure, idx }] }
     // The darts of this turn that this camera sees.
-    const mine = () => !on ? [] : [...placed].filter(([, m]) => m && m.step === step() && m.p).map(([id, m]) => ({ id: String(id), idx: m.idx, p: m.p, sure: m.sure }));
+    const mine = () => !on ? [] : [...placed].filter(([, m]) => m && m.step === step() && m.p).map(([id, m]) => ({ id: String(id), idx: m.idx, p: m.p, sure: m.sure, fields: m.fields }));
 
     function look(dev, list) {
         const old = eyes.get(dev), known = old && old.step === step() ? old.tips : [], tips = [];

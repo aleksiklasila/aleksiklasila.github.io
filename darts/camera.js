@@ -114,8 +114,8 @@ const Camera = (() => {
     }
 
     // The board and a little around it, inside the picture.
-    function boardBox(points, w, h) {
-        const xs = points.map(p => p[0]), ys = points.map(p => p[1]), pad = 0.9 * Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+    function boardBox(points, w, h, room = 0.9) {
+        const xs = points.map(p => p[0]), ys = points.map(p => p[1]), pad = room * Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
         const x = Math.max(0, Math.min(...xs) - pad), y = Math.max(0, Math.min(...ys) - pad);
         return { x, y, w: Math.min(w, Math.max(...xs) + pad) - x, h: Math.min(h, Math.max(...ys) + pad) - y };
     }
