@@ -39,7 +39,7 @@ A phrase of three seconds takes about half a second on three cores of a computer
 
 Several cores at once need headers that GitHub Pages does not send. `../isolate.js` adds them, and the page loads itself once more right after it is first opened.
 
-A round goes in by itself only when it is clear enough. Otherwise the app shows what it may have been. One that went in with little certainty is heard once more, a little faster, and what it may be instead is offered.
+What was only half heard is heard once more, a little faster, and both hearings have a say. When it may have meant something else, that is offered.
 
 `node darts/speech/test.js` checks the words without the network: tens of thousands of rounds, everyday sentences, every spoken Finnish number and its case endings.
 
@@ -49,16 +49,28 @@ A round goes in by itself only when it is clear enough. Otherwise the app shows 
 
 A dart that hits the board is the loudest thing the microphone hears, and the network makes a word of it ("ohi", "peru"). `meter.js` knows such a thud: it starts at once, has no pitch and dies away evenly in a fifth of a second. It is cut out, and does not make the microphone less sensitive to a quiet voice after it. In a 208 second video of a real game from a phone (33 darts, one player, one room), whose sound it was made with, the thuds of the darts were recognised, but other noise, such as darts being pulled out, was still now and then heard as a word. The phone's own noise removal is off, because it is made for somebody close to the phone.
 
-## Together with the camera
+## The microphone that stays open
 
-With the camera on (`stand.js`) the microphone stays open and nobody taps anything. `Voice.keep()` keeps it listening, `caller.js` says
-what went in, and the microphone is deaf while it speaks. Each helps the other:
+Nobody taps anything: `Voice.keep()` keeps it listening, with a camera or without. `meter.js` follows the sound all the time, tells speech from darts that hit the board (`Stand.thud`), and costs next to nothing. The network is asked only when somebody has said something and pauses for a quarter of a second, because the camera needs the same processor. The microphone is deaf while the caller (`caller.js`) speaks.
+
+`letters.js` tells how well a text fits its sound (`clear`). What was said is mostly above 0.8, and what the network makes of a thud or of other talk near 0. One set of rules, `SpeechIntent.decide`, says what comes of it:
+
+1. An order that is said alone is carried out: "kumoa", "palauta", "tyhjennä", "seuraava", "tauko", "jatka".
+2. So is a correction ("toka oli kakskyt", "ei kun viis", "korjaus kuusi"), and a whole round or its sum.
+3. A lone dart goes in when something has landed that is not in the round yet, or when no camera puts the darts in. Otherwise it is about the dart that the camera has just put in: right beside it the word wins, and what is far from it is only offered.
+4. All the rest is talk. What was half heard, or was only offered, goes in when it is said again.
+
+"Kumoa" takes back the last change that was made by voice, or else the last dart, or the turn change when nothing has been thrown yet. "Palauta" brings it back. "Seuraava" does nothing when the camera has changed the turn a moment ago. The players' names are in the grammar: "Aleksi" was heard as "yksi".
+
+A phone that needs more than 0.9 seconds for a second of sound is too slow for this, and listens when the microphone is tapped. That is measured a few times at the start, and again with all that is heard, as the camera often starts at the same moment.
+
+184 commands said by computer voices into the noise of a real room, on a simulated phone and not used for tuning: 154 were carried out right and 2 wrong (85 and 12 with the rules before these), half of them within about 0.6 seconds of the last word (0.85 before). "Kumoa" and the like worked 25 times out of 36 (never before). Most of what was missed was too quiet for the network. Seven minutes of real Finnish talk with thuds changed nothing.
+
+## Together with the camera
 
 - The position of every dart tells which fields are how many millimetres away (`parts[i].near`). So "tupla viis" changes the dart that
   could be one, and a sum that differs from the camera's changes the one dart that explains it (`amend`, `explain`, `seen`).
-- What clearly puts something right goes in at once, whatever the camera thinks: "ei, se oli seiska", "toka oli kakskyt", the whole round once more, or its sum.
-- A dart that is called out before the camera finds it goes in at once, and the camera's dart is then taken for the same one. It goes in
-  only if something has just moved at the board or was heard to hit something: otherwise somebody is saying what they aim at.
+- A dart that is called out before the camera finds it goes in at once, and the camera's dart is then taken for the same one.
 - Questions are answered aloud (`wish`, `Caller.tell`): "paljonko jäljellä?", "mitä heitän?", "mikä on tilanne?", and "uusintaottelu" when the game is over.
-- What it could be instead is in the corner of the slot, and a tap swaps it (`offerInstead` in `index.html`). In the camera view it is in the column of the dart (`likely.js`).
-- Nothing is taken back by voice. "Kumoa" is still understood, so that it is not taken for something else, but does nothing.
+- A tap on a dart opens it to be put right (`round.js`), and what it could be instead comes first there (`offerInstead` in `index.html`). A field that is said while it is open is about that dart. In the camera view the same is in the column of the dart (`likely.js`).
+- What was put in by hand is changed by the open microphone only when somebody clearly puts it right.

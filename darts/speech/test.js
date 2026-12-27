@@ -276,3 +276,64 @@ for(const t of ['Tripla kakskyt.', 'Toka oli viis.', 'Nyt tuli tripla kakskyt.',
 }
 console.log('Sums, clock and corrections put differently', ok, '/', L.length);
 }
+// --- ORDERS AND THE OPEN MICROPHONE ---
+{
+const names = ['Aleksi', 'Anselmi']; let ok = 0, n = 0;
+const check = (kind, what, got, want) => { n++; if(got === want) ok++; else { console.log('BAD', kind, what, '->', got, 'not', want); process.exitCode = 1; } };
+const ORDERS = {
+    undo: ['Kumoa.', 'Peru', 'peruuta', 'hups, kumoa', 'ota se pois', 'ota pois', 'poista viimeinen tikka', 'peru peru', 'undo', 'ei kumoa toi'], redo: ['palauta', 'tee uudelleen', 'peru kumous', 'laita se takaisin'],
+    clear: ['tyhjennä', 'tyhjennä kierros', 'nollaa kierros', 'kumoa kierros', 'ei ollut', 'ei ollut mitään'], pause: ['tauko', 'pidetään tauko'], resume: ['jatketaan', 'peli jatkuu', 'jatka peliä'],
+    next: ['seuraava', 'Seuraava pelaaja.', 'vaihto', 'valmis', 'no niin seuraava', 'vuoro vaihtuu'], 'next 0': ['seuraava pelaaja Aleksi', 'Aleksin vuoro', 'seuraava leksi'], 'next 1': ['seuraava pelaaja nselmi', 'Anselmi heittää'],
+    '': ['Seuraava bussi tulee pian', 'Kuka on seuraava', 'peruna', 'perus juttu', 'ei ollut viis', 'ota pois se takki', 'Seuraava, tripla kakskyt', 'se peli on ohi', 'mä jatkan huomenna', 'vaihto-oppilas tuli meille']
+};
+for(const [want, list] of Object.entries(ORDERS)) for(const t of list) { const o = I.order(t, names); check('order', t, o ? `${o.do}${o.who >= 0 ? ` ${o.who}` : ''}` : '', want); }
+for(const [t, owed, want] of [['yhdeksäntoista seuraava pelaaja Aleksi ohi', 0, 'yhdeksäntoista|seuraava pelaaja Aleksi|ohi'], ['seitsemän yheksäntoista', 0, 'seitsemän|yheksäntoista'], ['kaksikymmentä viisi', 0, 'kaksikymmentä viisi'], ['kaksikymmentä viisi', 2, 'kaksikymmentä|viisi'], ['tripla kakskyt', 0, 'tripla kakskyt']])
+    check('apart', t, I.apart([{ text: t, p: 1 }], names, owed).map(x => x[0].text).join('|').toLowerCase(), want.toLowerCase());
+
+// What comes of a word next to what the camera has seen. in: the darts, seen by the camera unless there is none; now: see decide.
+const dart = ([val, mult = 1, near = {}], camera) => ({ val, mult, ...(camera ? { near: { [`${val}x${mult}`]: 0, ...near } } : {}) });
+const plan = (text, darts, now, o = {}) => {
+    const camera = !(now && now.camera === false), parts = darts.map(d => dart(d, camera)), p = I.decide([{ text, p: 1 }], { sums: true, x01: true, double: true, score: 301, typed: false, parts, thrown: parts.length, fix: true, auto: true, now: { landed: 1, put: 5, turned: 20, owed: 0, names, ...now }, ...o });
+    const a = p.action; return p.do === 'order' ? p.order : `${p.do}${!a ? '' : ` ${a.do === 'total' ? a.total : Object.entries(a.darts).map(([k, d]) => `${a.do === 'set' ? k : +k + 1}:${d.mult}x${d.val}`).join(' ')}`}`;
+};
+const quiet = { landed: 99 }, just = { landed: 2, put: 1 }, blind = { camera: false, landed: 99 };
+for(const [t, darts, now, want, o] of [
+    ['kumoa', [[5]], quiet, 'undo'], ['kumoa', [[5]], { clear: 0.2 }, 'none'], ['kumoa', [[5]], { clear: 0.2, half: { what: 'undo', ago: 3 } }, 'undo'], ['seuraava pelaaja', [[5], [20]], quiet, 'next'],
+    ['kolmetoista', [[5]], {}, 'enter 2:1x13'], ['kolmetoista', [], quiet, 'none'], ['kolmetoista', [[5]], quiet, 'offer 1:1x13'], ['viisi', [[5]], just, 'agree'], // something landed, or not; the camera was first
+    ['tripla kakskyt', [[20, 1, { '20x3': 4 }]], just, 'enter 1:3x20'], ['seitsemän', [[20]], just, 'offer 1:1x7'], ['seitsemän', [[20]], { ...just, half: { what: '7x1', ago: 3 } }, 'enter 1:1x7'], // right beside it, far from it, and said again
+    ['kolmetoista', [[5]], { clear: 0.3 }, 'none'], ['ohi', [[5]], { clear: 0.3 }, 'none'], ['ohi', [[5]], {}, 'enter 2:1x0'],
+    ['seitsemän', [], blind, 'enter 1:1x7'], ['viisi', [[7]], blind, 'enter 2:1x5'], ['viisi', [[5]], { ...blind, put: 1 }, 'agree'],
+    ['toka oli tripla kakskyt', [[5], [1], [7]], quiet, 'enter 2:3x20'], ['ei kun kaheksantoista', [[5], [20], [1]], quiet, 'enter 3:1x18'], ['korjaus kuusi', [[5], [20], [9]], quiet, 'enter 3:1x6'],
+    ['yhdeksän kuus', [[11, 3], [20], [9]], {}, 'offer 96'], ['sata kahdeksankymmentä', [], quiet, 'enter 180'], ['jäljellä neljäsataa', [], quiet, 'none'], ['mennään huomenna kaupunkiin', [[5]], {}, 'none'],
+    ['kstikymmentä', [], {}, 'none'], ['stikymmentä', [], {}, 'offer 70'], ['kolmekymmentä', [], {}, 'enter 30'], ['satanelkyt', [], {}, 'enter 140'],
+    ['ohi meni', [], {}, 'enter 1:1x0'], ['se meni ohi', [[5]], { owed: 1 }, 'enter 2:1x0'], ['meni ohi', [[5]], { clear: 0.2 }, 'none'], ['kaikki meni ohi', [], {}, 'enter 1:1x0 2:1x0 3:1x0'], ['tyhjänä kierros', [[5]], quiet, 'clear'],
+    ['viisi', [[7], [19], [5]], { turned: 1, landed: 99 }, 'none', { back: true }]
+]) check('decide', `${t} (${darts.map(d => d[0])})`, plan(t, darts, now, o), want);
+
+// The same order in two hearings is as clear as the better one.
+const twice = (a, b) => I.decide(I.ours([{ text: 'tyhjennä kierros', p: 0.5, clear: a }, { text: 'tyhjänä kierros', p: 0.5, clear: b }], { fix: true }), { sums: true, x01: true, score: 301, parts: [], thrown: 1, auto: true, now: { clear: a, names } }).do;
+check('heard twice', 'one clear', twice(0.12, 0.96), 'order'); check('heard twice', 'none clear', twice(0.12, 0.2), 'none');
+
+// A dart that hits the board is no word, and a word is no dart.
+const { speechMeter } = require('./meter.js'), RATE = 16000, r = rng(5), sound = new Float32Array(4 * RATE).map(() => (r() - 0.5) * 0.002);
+for(let i = 0; i < 0.25 * RATE; i++) sound[RATE + i] += (r() - 0.5) * 0.6 * Math.exp(-i / 700); // a thud at 1 s
+for(let i = 0; i < 0.5 * RATE; i++) sound[2.4 * RATE + i] += 0.06 * Math.sin(Math.PI * i / (0.5 * RATE)) * [1, 2, 3, 4].reduce((a, k) => a + Math.sin(2 * Math.PI * 130 * k * i / RATE) / k, 0); // a voice at 2.4 s
+const m = speechMeter(); let early = false;
+for(let i = 0; i + 1024 <= sound.length; i += 1024) { m.add(sound.subarray(i, i + 1024)); if(i < 2.2 * RATE && m.speech) early = true; }
+check('meter', 'thuds', m.thuds.length, 1); check('meter', 'no speech in a thud', early, false); check('meter', 'speech', m.speech && Math.abs(m.from / RATE - 2.45) < 0.12, true);
+m.next(); check('meter', 'done with', m.speech, false);
+// "Kaks-kyt": a burst without a pitch right after a voice, no louder than it, belongs to the word. A dart that lands while someone talks is louder.
+const during = (loud) => {
+    const r = rng(6), word = new Float32Array(2 * RATE).map(() => (r() - 0.5) * 0.002), w = speechMeter();
+    for(let i = 0; i < 0.3 * RATE; i++) word[0.5 * RATE + i] += 0.06 * Math.sin(Math.PI * i / (0.3 * RATE)) * [1, 2, 3, 4].reduce((a, k) => a + Math.sin(2 * Math.PI * 130 * k * i / RATE) / k, 0);
+    for(let i = 0; i < 0.2 * RATE; i++) word[0.88 * RATE + i] += (r() - 0.5) * loud * Math.exp(-i / 700);
+    for(let i = 0; i + 1024 <= word.length; i += 1024) w.add(word.subarray(i, i + 1024));
+    return w.thuds.length;
+};
+check('meter', 'the end of a word is no thud', during(0.1), 0); check('meter', 'a dart during talk', during(0.5), 1);
+// The players' names are known: they are easily heard as numbers.
+const G = require('./grammar.js'), end = (t, ...a) => { const x = G.sayings(...a).next(t.replace(/ /g, '')); return !!(x && x.end); };
+for(const t of ['kumoa', 'ota se pois', 'tyhjennä kierros', 'palauta', 'seuraava pelaaja aleksi', 'anselmin vuoro', 'korjaus kuusi', 'kaks ohi', 'meni ohi']) check('grammar', t, end(t, false, names), true);
+check('grammar', 'aleksi', end('aleksi', false, []), false);
+console.log('Orders and the open microphone', ok, '/', n);
+}

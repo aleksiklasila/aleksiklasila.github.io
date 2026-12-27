@@ -1,18 +1,18 @@
 // Say the round the way you would say it to a friend: "kakskyt, vitonen ja ykkönen", "satanelkyt",
-// "ei vaan toka oli tupla kuus". Nothing is taken back by voice: that went off by accident too easily.
+// "ei vaan toka oli tupla kuus". "Kumoa" takes back the last thing, "palauta" brings it back, "seuraava" ends the turn, "tyhjennä" empties the round.
 // Speech becomes text with a neural network on the device itself (speech/), or with the browser's own
 // recognition until that has been downloaded. speech-intent.js finds out what the text means for the game.
 const Voice = (() => {
     const RATE = 16000, MB = 96, MAX = 15, LONG = 7; // seconds
-    const APPLY = 0.6; // how sure the reading must be to go in by itself
+    const APPLY = 0.6; // how sure a reading must be
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     const canRun = !!(window.Worker && window.caches && window.AudioWorkletNode && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
     const saved = (key) => { try { return localStorage.getItem(key); } catch(e) { return null; } };
 
     let parts = null; // the darts behind a round that went in as a sum
-    let status = '', found = [], step = '', before = null, heardIn = null;
+    let status = '', found = [], step = '';
     let back = null, busyBack = false; // the round that was just ended, while it is being put right
-    let session = null; // what is listening now: {stop, cancel, level}
+    let session = null; // what is listening now: {stop, cancel, level, auto: the microphone that stays open}
     let stay = false; // the microphone was turned on with its button: it listens until it is turned off there
     let crashes = 0; // of the network, since the microphone was turned on
     let quick = 0; // times in a row the browser's recognition ended as soon as it had begun
@@ -24,7 +24,7 @@ const Voice = (() => {
     const T = {
         none: 'En ymmärtänyt', silent: 'En kuullut mitään', hint: 'Sano ”kakskyt, vitonen, ykkönen”', starting: 'Mikrofoni käynnistyy…', blocked: 'Salli mikrofoni selaimen asetuksissa', net: 'Selain ei tunnista puhetta', other: 'Ei onnistunut', lang: 'Ei toimi tällä laitteella',
         get: `Lataa puheentunnistus (${MB} Mt)`, loading: 'Ladataan', ready: 'Mikrofoni valmis', failed: 'Lataus keskeytyi',
-        empty: 'Heitä ensin', typed: 'Sano koko kierros', fixed: 'Korjattu'
+        empty: 'Heitä ensin', typed: 'Sano koko kierros', fixed: 'Korjattu', undone: 'Kumottu', redone: 'Palautettu', cleared: 'Tyhjennetty', paused: 'Kuulo tauolla', resumed: 'Kuuntelen'
     };
     const say = (key) => T[key];
     const quoted = (texts) => texts && texts.length && texts[0].text.replace(/^[\s.,]+/, '') ? `”${texts[0].text.replace(/^[\s.,]+/, '')}”` : '';
@@ -37,7 +37,7 @@ const Voice = (() => {
     // --- THE NETWORK ---
     const Net = (() => {
         const TRIES = 'darts_pro_voice_tries';
-        let worker = null, state = saved('darts_pro_voice_net') ? 'saved' : 'none', share = 0, count = 0, slow = false, late = false; // none, saved, loading, ready
+        let worker = null, state = saved('darts_pro_voice_net') ? 'saved' : 'none', share = 0, count = 0, pace = 0; // none, saved, loading, ready
         const waiting = new Map();
 
         function start() {
@@ -51,17 +51,17 @@ const Voice = (() => {
                 store(TRIES, tries + 1);
                 window.addEventListener('pagehide', () => { if(state === 'loading') store(TRIES, tries); }); // left by choice, not closed by the phone
             }
-            worker = new Worker(`speech/worker.js?v=20${tries < 2 ? '' : '&one'}`);
+            worker = new Worker(`speech/worker.js?v=21${tries < 2 ? '' : '&one'}`);
             worker.onmessage = ({ data }) => {
                 if(data.is === 'progress') { share = data.share; if(!known) render(); }
                 else if(data.is === 'downloaded') store('darts_pro_voice_net', '1');
                 else if(data.is === 'ready') {
                     if(tries < 2) store(TRIES, 0);
-                    state = 'ready'; slow = data.pace > 0.3; late = data.pace > 0.9;
-                    if(slow && !window.crossOriginIsolated && navigator.serviceWorker) navigator.serviceWorker.register('isolate.js').catch(() => {}); // faster from the next visit on
+                    state = 'ready'; pace = data.pace;
+                    if(pace > 0.3 && !window.crossOriginIsolated && navigator.serviceWorker) navigator.serviceWorker.register('isolate.js').catch(() => {}); // faster from the next visit on
                     if(!known) toast(say('ready'), 4000);
                     render();
-                } else if(data.is === 'heard') { const w = waiting.get(data.id); waiting.delete(data.id); if(w) w.ok(data.texts); }
+                } else if(data.is === 'heard') { pace = Math.min(pace, data.pace || pace); const w = waiting.get(data.id); waiting.delete(data.id); if(w) w.ok(data.texts); }
                 else if(data.is === 'failed') fail(data.error, known);
             };
             worker.onerror = (e) => { e.preventDefault(); fail(e.message, known); };
@@ -89,11 +89,12 @@ const Voice = (() => {
             return new Promise((ok, fail) => {
                 const id = ++count;
                 waiting.set(id, { ok, fail });
-                worker.postMessage({ do: 'hear', id, audio, again, round: !dartState.some(isThrown) && (gameMode !== 'clock' || 'clock') }, [audio.buffer]);
+                worker.postMessage({ do: 'hear', id, audio, again, names: players.map(p => p.name), round: !dartState.some(isThrown) && (gameMode !== 'clock' || 'clock') }, [audio.buffer]);
             });
         }
 
-        return { start, hear, get slow() { return slow; }, get late() { return late; }, get state() { return state; }, get share() { return share; }, usable: () => state === 'saved' || state === 'ready' || (state === 'loading' && !!saved('darts_pro_voice_net')) };
+        return { start, hear, get slow() { return pace > 0.3; }, get late() { return pace > 0.9; }, // too slow for the open microphone, until it has once been quicker
+             get state() { return state; }, get share() { return share; }, usable: () => state === 'saved' || state === 'ready' || (state === 'loading' && !!saved('darts_pro_voice_net')) };
     })();
 
     // --- LISTENING WITH THE NETWORK ---
@@ -114,15 +115,15 @@ const Voice = (() => {
         }
     })`], { type: 'text/javascript' }));
 
-    let thudAt = -Infinity, thuds = 0, thudStep = ''; // darts heard to hit something: when, and how many in this turn
     let soon = -Infinity; // when something went in after a very short silence: more may be coming
 
     // --- THE MICROPHONE THAT STAYS OPEN ---
-    // With the phone on a stand (stand.js) nobody taps anything: what is said is weighed against what the camera sees.
-    // It is deaf while the caller speaks. What is said while the network is thinking waits in kept.
-    let open = null; // { stream, ctx, take, kept, at: when it last gave sound }
+    // Nobody taps anything: speech/meter.js follows the sound all the time and tells speech from darts that land. The network is asked only
+    // about what somebody has said, once they pause: the camera needs the same processor. SpeechIntent.decide says what to do with it.
+    // It is deaf while the caller speaks.
+    let open = null; // { stream, ctx, take, at: when it last gave sound }
     async function capture(take) {
-        const mic = { stream: null, ctx: null, take, kept: [], at: performance.now(), close() {
+        const mic = { stream: null, ctx: null, take, at: performance.now(), close() {
             mic.closed = true;
             if(mic.stream) mic.stream.getTracks().forEach(t => t.stop());
             if(mic.ctx && mic.ctx.state !== 'closed') mic.ctx.close().catch(() => {});
@@ -141,9 +142,7 @@ const Voice = (() => {
             const tap = new AudioWorkletNode(mic.ctx, 'tap', { numberOfOutputs: 0 });
             tap.port.onmessage = ({ data }) => {
                 mic.at = performance.now();
-                if(mic.take) { mic.take(data); return; }
-                mic.kept.push(data);
-                if(mic.kept.length > 80) mic.kept.shift(); // about five seconds
+                if(mic.take) mic.take(data);
             };
             source.connect(tap);
             await mic.ctx.resume();
@@ -157,6 +156,7 @@ const Voice = (() => {
     let endedAt = -Infinity;
     function keep() {
         if(session && !session.auto) endedAt = performance.now();
+        pulse();
         if(!wanted()) return;
         if(document.hidden) { if(open) handsOff(); return; }
         // A call, another app or the phone's own voice may silence it for good without a word.
@@ -187,11 +187,11 @@ const Voice = (() => {
             opening = false;
             if(session || !open) return;
         }
-        listenWithNet(true);
+        follow(open);
     }
 
     function handsOff() {
-        refused = false;
+        refused = paused = false;
         if(session && session.auto) { const old = session; session = null; old.cancel(); }
         if(open) open.close();
         open = null;
@@ -200,17 +200,102 @@ const Voice = (() => {
 
     const canHear = () => canRun && Net.usable() && !Net.late;
 
-    // auto: with the microphone that stays open. When nothing of interest is said, that is not worth a word on the screen.
-    function listenWithNet(auto = false) {
-        let hushed = Infinity, clipped = false; // samples heard since the phone fell silent
-        const me = session = { stop: () => finish(), cancel: () => { over = true; close(); }, level: 0, auto, get spoken() { return meter.speech; } };
-        let mic = null, over = false, busy = false, total = 0, asked = { to: -1, at: -1 }, last = null, same = 0, more = false, early = false;
+    // What has happened at the board lately: when the turn changed, when a dart went in, and the thuds of this turn.
+    const board = { step: '', n: 0, turned: -Infinity, put: -Infinity, thuds: [], moved: false };
+    function pulse() {
+        const at = performance.now(), step = now(), n = dartState.filter(isThrown).length;
+        if(board.step !== step) { if(board.step) board.turned = at; Object.assign(board, { step, n: 0, thuds: [], moved: false, put: -Infinity }); }
+        if(n > board.n) { board.put = at; if(paused) pauseEar(false); }
+        board.n = n;
+        if(Stand.state.stirred && at - board.turned > 6000) board.moved = true;
+    }
+    function thud(strength) {
+        const at = performance.now();
+        if(at - (board.thuds[board.thuds.length - 1] || -1000) > 700) board.thuds.push(at);
+        if(Stand.thud) Stand.thud({ at, strength });
+    }
+    function moment(clear = 1) {
+        pulse();
+        const at = performance.now(), ago = (t) => (at - t) / 1000, last = board.thuds[board.thuds.length - 1], stirred = Stand.state.on && Stand.state.stirred;
+        return {
+            landed: Math.min(last ? ago(last) : Infinity, stirred && ago(board.turned) > 6 ? 2.5 : Infinity), owed: Math.max(0, board.thuds.length - board.n), put: ago(board.put), turned: ago(board.turned),
+            camera: Stand.state.on && !Stand.state.hunting, clear, names: players.map(p => p.name), half: half && { what: half.what, ago: ago(half.at) }
+        };
+    }
+    const thudded = () => performance.now() - (board.thuds[board.thuds.length - 1] || -Infinity) < 8000;
+    let half = null; // what was only half heard, or only offered: said again it counts. { what, at }
+    let paused = false; // "tauko": it hears only that it goes on, until then or until the next dart
+    function pauseEar(on) { if(paused === on) return; paused = on; toast(say(on ? 'paused' : 'resumed')); render(); }
+
+    function follow(mic) {
+        const KEPT = 20 * RATE, ring = new Float32Array(KEPT), ear = speechMeter();
+        let total = 0, start = 0; // samples; what was said before start is done with
+        let busy = false, asked = -1, last = null, talk = 0; // the last look: until where, what was read; how many looks in a row were only talk
+        const me = session = { auto: true, level: 0, stop() {}, cancel() { if(open === mic) mic.take = null; }, get spoken() { return ear.speech && !paused; } };
+        const done = () => { start = ear.to; last = null; asked = -1; ear.next(); };
+        const listening = () => session === me && open === mic;
+
+        mic.take = (data) => {
+            for(let i = 0; i < data.length; i++) ring[(total + i) % KEPT] = data[i];
+            total += data.length;
+            const was = ear.speech, hits = ear.thuds.length;
+            ear.add(data);
+            if(ear.thuds.length > hits) thud(ear.hit);
+            if(Caller.talking) { // that is the phone itself
+                if(ear.speech && start < ear.from && ear.voiced > 0.25 && !busy) look(true);
+                start = total; last = null; ear.next();
+                return;
+            }
+            me.level = ear.level;
+            byId('btn-mic').style.setProperty('--level', ear.level.toFixed(2));
+            if(was && !ear.speech) Caller.resume();
+            if(!ear.speech || busy || Net.state !== 'ready' || !(canThrow() || ended())) return;
+            if(last && asked >= ear.to) { // it has been read: is there more to come?
+                if(ear.quiet > (last.open ? 1.6 : 0.75)) { act(last.texts); done(); Caller.resume(); }
+                return;
+            }
+            // Among people who talk all the time it waits for a longer pause.
+            if(ear.quiet > (talk > 2 ? 0.45 : 0.25) || total - Math.max(start, ear.from) > LONG * RATE) look();
+        };
+
+        async function look(late = false) {
+            const to = ear.to, from = Math.max(start, ear.from - 0.35 * RATE, to - 10 * RATE), end = Math.min(total, to + 0.25 * RATE), long = to - from > (LONG - 0.5) * RATE;
+            const sound = ear.clean(Float32Array.from({ length: Math.max(0, end - from) }, (_, i) => ring[(from + i) % KEPT]), from);
+            busy = true;
+            try {
+                let texts = await Net.hear(sound.slice()), plan = foresee(texts);
+                if(listening() && plan.half && !plan.sure) { // something was half heard: it hears it differently a little faster
+                    texts = mixed([texts, await Net.hear(sound, true)]);
+                    plan = foresee(texts);
+                }
+                if(!listening()) return;
+                talk = plan.do === 'none' && !plan.half ? talk + 1 : 0;
+                if(late) { act(texts); return; }
+                const text = texts.length ? texts[0].text : '', more = SpeechIntent.open(text, situation()) || /(sata|hundred)[.,!?]*$/i.test(text);
+                const past = () => { if(ear.to > to) { start = to; last = null; asked = -1; } else done(); Caller.resume(); };
+                asked = to; last = { texts, open: more };
+                // What is clear is done at once, and what comes after it is heard by itself. "Tripla…" waits for the rest, and what is in doubt for a longer pause.
+                if((!more && (plan.sure || plan.do === 'none')) || long) { act(texts); past(); }
+            } catch(e) { console.warn('Voice:', e); last = { texts: [], open: false }; asked = to; }
+            finally { busy = false; }
+        }
+        render();
+    }
+
+    // Two readings of the same sound, both with a say.
+    function mixed(lists) {
+        const all = new Map(), some = lists.filter(l => l.length);
+        some.forEach(l => l.forEach(({ text, p, clear }) => { const o = all.get(text) || { text, p: 0, clear }; o.p += p / some.length; o.clear = Math.max(o.clear, clear); all.set(text, o); }));
+        return [...all.values()].sort((a, b) => b.p - a.p);
+    }
+
+    // One time only, with a tap on the microphone, where the network is too slow to follow all that is said (stay: over and over).
+    function listenWithNet() {
+        const me = session = { stop: () => finish(), cancel: () => { over = true; if(mic) mic.close(); }, level: 0, get spoken() { return meter.speech; } };
+        let mic = null, over = false, busy = false, total = 0, asked = { to: -1, at: -1 }, last = null, same = 0;
         const chunks = [], meter = speechMeter();
         render();
 
-        const close = () => {
-            if(auto) { if(open) open.take = null; } else if(mic) mic.close();
-        };
         const cut = () => { // from just before the first word to now
             const from = Math.max(0, meter.from - RATE * 0.4), out = new Float32Array(Math.max(0, total - from));
             let at = 0;
@@ -223,121 +308,61 @@ const Voice = (() => {
         const ask = async () => {
             busy = true;
             asked = { to: meter.to, at: total };
-            const audio = cut();
             try {
-                const texts = await Net.hear(audio), ours = onPicked(SpeechIntent.ours(texts, situation()));
+                const texts = await Net.hear(cut());
                 if(session !== me) return;
-                const text = texts.length ? texts[0].text : '';
-                more = asked.to < meter.to || (texts.length && text.length - ours[0].text.length > 4); // somebody went on talking after it
-                same = last && text && last[0] && last[0].text === text ? same + 1 : 0;
-                last = ours;
-                if(quoted(texts)) showHeard(quoted(texts));
-                if(!auto && quoted(texts)) { words = quoted(texts); render(); }
-                if(auto && more && clear(true)) { early = true; finish(); }
+                same = last && last.length && texts.length && last[0].text === texts[0].text ? same + 1 : 0;
+                last = texts;
+                if(quoted(texts)) { showHeard(quoted(texts)); words = quoted(texts); render(); }
             } finally { busy = false; }
         };
-        // A whole round has been said: no need to wait for more.
-        const enough = () => {
-            if(!last || !last.length || asked.to < meter.to) return false;
-            const was = roundBefore(last);
-            return was ? was.sure && SpeechIntent.whole(was.about[0].text, was.ctx) : SpeechIntent.whole(last[0].text, situation());
-        };
-        const clear = (going) => {
-            if(!last || !last.length || (!going && asked.to < meter.to)) return false;
-            const text = last[0].text, ctx = { ...situation(), auto: true }, was = roundBefore(last, true);
-            if(was) return was.sure && !SpeechIntent.open(was.about[0].text, was.ctx) && (SpeechIntent.whole(was.about[0].text, was.ctx) || was.action.do === 'set');
-            if(!SpeechIntent.open(text, ctx) && NAMED.test(text) && beside(SpeechIntent.understand(last, ctx)[0], last, ctx)) return true;
-            if(SpeechIntent.open(text, ctx) || SpeechIntent.chatter(text, ctx) || /(sata|hundred)[.,!?]*$/i.test(text)) return false; // "sata…" may go on
-            if(SpeechIntent.wished(last)) return true;
-            const best = known(last, ctx)[0];
-            return !!best && isSure(best) && best.p >= 0.75 && (SpeechIntent.whole(text, ctx) || (best.action.do === 'set' && (NAMED.test(text) || (!!ctx.fix && Object.keys(best.action.darts).every(n => n <= ctx.thrown)))));
-        };
-        const unfinished = () => !!last && last.length > 0 && (SpeechIntent.open(last[0].text, situation()) || SpeechIntent.previous(last[0].text, dartState.some(isThrown)) === '');
         async function finish() {
             if(over || session !== me) return;
             over = true;
-            close();
+            if(mic) mic.close();
             me.level = 0;
-            if(!meter.speech) { session = null; if(!auto && !stay) setStatus(say('silent')); else render(); return; }
+            if(!meter.speech) { session = null; if(!stay) setStatus(say('silent')); else render(); return; }
             try {
                 while(busy) await new Promise(ok => setTimeout(ok, 30));
                 if(session !== me) return;
-                if(!last || (!early && asked.to < meter.to)) await ask(); // something was said after the last look
+                if(!last || asked.to < meter.to) await ask(); // something was said after the last look
                 if(session !== me) return;
                 session = null;
-                if(auto && meter.quiet < 0.7) soon = performance.now();
-                const old = dartState, rev = now(), done = heard(last || [], auto);
-                // The first word may have gone under the phone's own voice: what was there is a tap away.
-                if(done && last && clipped && !back && rev === now() && canThrow()) offerInstead([dartState, old]);
-                if(Net.late) return;
-                if(done === false && !back) lookAgain(cut(), last);
-                else if(done && found.length && !back && (found[0].p < 0.75 || found[0].heard < 0.5)) lookAfter(cut(), last);
+                act(last || []);
             } catch(e) {
                 if(session !== me) return;
                 session = null;
-                if(!auto) otherWay('other', listenWithBrowser, Recognition);
+                otherWay('other', listenWithBrowser, Recognition);
             }
         }
 
         function take(data) {
             if(over || session !== me) return;
-            if(auto && Caller.talking) { // that would be the phone itself
-                if(!meter.speech) { hushed = 0; return; }
-                if(meter.quiet > 0.3) { finish(); return; }
-            }
-            if(!chunks.length && !auto) { render(); if(!stay && navigator.vibrate) navigator.vibrate(25); }
+            if(!chunks.length) { render(); if(!stay && navigator.vibrate) navigator.vibrate(25); }
             chunks.push(data); total += data.length;
-            const begun = meter.speech, hits = meter.thuds.length;
+            const hits = meter.thuds.length;
             meter.add(data);
-            if(meter.thuds.length > hits) {
-                thudAt = performance.now();
-                if(thudStep !== now()) { thudStep = now(); thuds = 0; }
-                thuds++;
-            }
-            hushed += data.length;
-            if(!begun && meter.speech && hushed < RATE * 0.26) clipped = true; // somebody was speaking already when the phone fell silent
+            if(meter.thuds.length > hits) thud(meter.hit);
             me.level = meter.level;
             byId('btn-mic').style.setProperty('--level', meter.level.toFixed(2));
             const time = total / RATE;
-            if(!meter.speech) {
-                if(time < 8) return;
-                if(open && auto) open.kept = chunks.slice(-6); // a word may just be starting
-                finish();
-                return;
-            }
-            // Between people talking there is no need to follow every word: one look at each pause, so that the
-            // answer is there when it has been quiet for long enough. What can only mean one thing goes in at once.
-            if(auto) {
-                // In a room where somebody is always talking there are no pauses: then it looks now and then all the same.
-                if(time > LONG || meter.quiet > 0.8 || (meter.quiet > 0.35 && clear())) {
-                    if(time > LONG && meter.quiet < 0.3 && !clear(true)) open.kept = chunks.slice(-24); // a score may just be coming
-                    finish();
-                } else if(!busy && Net.state === 'ready' && asked.to < meter.to && (meter.quiet > 0.28 || (!Net.slow && !Tools.eco && total - Math.max(asked.at, meter.from) > RATE * 1.2))) ask().catch(() => {});
-                return;
-            }
+            if(!meter.speech) { if(time > 8) finish(); return; }
             // A slow look tells whether the round is whole, so more may be said until it is done.
-            if(Net.slow && busy && asked.to >= meter.to && meter.quiet < 6 && time < MAX) return;
-            if(time > MAX || meter.quiet > (enough() || clear() ? 0.5 : unfinished() ? 3 : 1.3)) { finish(); return; }
+            if(busy && asked.to >= meter.to && meter.quiet < 6 && time < MAX) return;
+            const read = !!last && last.length > 0 && asked.to >= meter.to, text = read ? last[0].text : '';
+            const wait = read && foresee(last).sure ? 0.5 : read && (SpeechIntent.open(text, situation()) || SpeechIntent.previous(text, dartState.some(isThrown)) === '') ? 3 : 1.3;
             // In a loud room there is no silence: done when the words stay the same.
-            if(same >= 2 && meter.quiet < 0.35) { finish(); return; }
-            if(busy || Net.state !== 'ready') return;
+            if(time > MAX || meter.quiet > wait || (same >= 2 && meter.quiet < 0.35)) { finish(); return; }
             // The words appear while speaking. Where one look takes seconds, the first one waits for a pause.
             const [pause, every] = Net.slow ? [0.6, 6] : [0.35, 1.2];
-            if(asked.to < meter.to && (meter.quiet > pause || total - Math.max(asked.at, meter.from) > RATE * every)) ask().catch(() => {});
+            if(!busy && Net.state === 'ready' && asked.to < meter.to && (meter.quiet > pause || total - Math.max(asked.at, meter.from) > RATE * every)) ask().catch(() => {});
         }
 
-        if(auto) {
-            const kept = open.kept;
-            open.kept = [];
-            open.take = take;
-            kept.forEach((c, i) => { if(session === me && !over) take(c); else if(open) open.kept.push(...kept.slice(i, i + 1)); });
-            return;
-        }
         (async () => {
             try {
                 Net.start();
                 mic = await capture(take);
-                if(session !== me) close();
+                if(session !== me) mic.close();
             } catch(e) {
                 if(session !== me) return;
                 session = null;
@@ -379,7 +404,7 @@ const Voice = (() => {
             if(session !== me) return;
             session = null;
             quick = !texts && performance.now() - began < 500 ? quick + 1 : 0;
-            if(texts && texts.length) heard(onPicked(texts));
+            if(texts && texts.length) act(texts);
             else if(stay && (!error || error === 'silent' || (error === 'other' && works)) && quick < 6) render(); // it only paused: keep() goes on
             else if(stay && error === 'blocked') giveUp(error);
             else if(error && error !== 'silent' && error !== 'blocked') otherWay(error, listenWithNet, canRun && Net.usable());
@@ -403,7 +428,7 @@ const Voice = (() => {
 
     // The fields around a dart that the camera has seen, each with its distance in millimetres.
     function withNear(d) {
-        const out = { val: d.val, mult: d.mult };
+        const out = { val: d.val, mult: d.mult, hand: !!d.hand };
         if(d.x === undefined) return out;
         out.near = {};
         for(const r of [0, 1, 2, 3, 4.5, 6, 8, 11, 14, 18, 24]) for(let k = 0; k < 24; k++) {
@@ -437,9 +462,6 @@ const Voice = (() => {
     }
 
     const isSure = (f) => f.p >= APPLY && f.heard >= 0.4;
-
-    // The darts that what was heard is about.
-    const subject = (e) => JSON.stringify(e ? e.darts : dartState);
 
     const ended = () => players.length > 0 && !gameActive && !Online.isPending();
 
@@ -482,76 +504,104 @@ const Voice = (() => {
         pointing = null;
         if(clear) { selectedSlot = null; updateGameState(); }
     }
-    // A tap on a dart that was picked like this keeps it picked.
-    function keepPicked(slot) {
-        if(!pointing || pointing.slot !== slot || selectedSlot !== slot) return false;
-        unpoint();
-        return true;
+
+    // What would come of it, without doing it yet.
+    function foresee(texts) {
+        if(!texts.length) return { do: 'none' };
+        const parts = apart(texts).map(t => reading(t).plan);
+        return { do: (parts.find(p => p.do !== 'none') || parts[0]).do, half: parts.some(p => p.half), sure: parts.every(p => p.sure) };
+    }
+    const apart = (texts) => { const m = moment(); return SpeechIntent.apart(texts, m.names, m.owed); };
+    // more: it was said in the same breath as the dart before it.
+    function reading(texts, more = false) {
+        const ctx = { ...situation(), auto: true, now: { ...moment(texts[0].clear), more }, back: !!lastRound() }, ours = onPicked(SpeechIntent.ours(texts, ctx)), as = (plan) => ({ ctx, ours, plan });
+        if(paused) { const o = SpeechIntent.decide(texts, ctx); return as(o.order === 'resume' ? o : { do: 'none' }); }
+        const was = roundBefore(ours, true);
+        if(was && was.sure) return as({ do: 'before', was, sure: true });
+        const plan = SpeechIntent.decide(ours, ctx);
+        if(plan.do !== 'order' && SpeechIntent.wished(ours)) return as({ do: 'wish', sure: true });
+        if(!plan.next || ctx.now.turned < 4) return as(plan.next ? { do: 'none' } : plan); // nobody has thrown so soon
+        const fresh = { ...situation(null), auto: true, now: ctx.now }; // not about the round that has just ended, but the first dart of the next one?
+        return { ctx: fresh, ours, plan: SpeechIntent.decide(ours, fresh) };
     }
 
-    // What the words mean, without taking back: "peru" and "kumoa" are still understood, so that they are not taken for something else.
-    const known = (texts, ctx) => { const all = SpeechIntent.understand(texts, ctx); return all.length && all[0].action.do === 'undo' ? [] : all.filter(f => f.action.do !== 'undo'); };
+    // Does what was said. The same rules hold however it was heard.
+    function act(all) {
+        const asked = !session || !session.auto, quote = quoted(all);
+        if(quote) showHeard(quote);
+        let some = false, more = false;
+        if(all.length) for(const texts of apart(all)) {
+            const { ctx, ours, plan } = reading(texts, more);
+            if(ended()) { if(plan.order === 'undo') obey('undo'); else answered(ours); some = true; continue; }
+            if(!canThrow()) break;
+            step = now();
+            half = plan.half ? { what: plan.half, at: performance.now() } : plan.do === 'none' ? half : null;
+            some = some || plan.do !== 'none';
+            more = false;
+            // With a dart opened to be put right (round.js) a field alone is about it. A dart of this round is picked there (onPicked).
+            const box = Round.open && selectedSlot === null, sum = box && !!byId('round-now').querySelector('.round-sum'), field = box ? SpeechIntent.calls(ours[0].text) : null;
+            if(sum && plan.bare) continue; // no dart is meant there
+            if(!sum && field && field.length === 1 && (!(texts[0].clear < 0.4) || plan.do === 'enter')) { Round.put(field[0].val, field[0].mult); some = true; }
+            else if(plan.do === 'order') obey(plan.order, plan.who, asked);
+            else if(plan.do === 'before') putRight(plan.was, true);
+            else if(plan.do === 'wish') answered(ours);
+            else if(plan.do === 'enter' || plan.do === 'offer') { more = plan.bare && plan.do === 'enter'; put(plan, ctx, asked); }
+            else if(plan.do === 'none' && point(ours)) some = true;
+        }
+        if(some) { store(KNOWS, '1'); if(quote) flash(quote); }
+        else if(asked) setStatus(quote ? `${say(hasTotal() ? 'typed' : 'none')}: ${quote}` : say('silent'));
+        render();
+    }
 
-    function heard(texts, auto = false) {
-        if(answered(texts)) return;
-        if(session === null && (Stand.state.on || auto || stay) && canThrow()) step = now(); // the darts may have been pulled out while somebody was speaking
-        if(!canThrow() || step !== now()) { close(); return; }
-        const was = roundBefore(texts, auto);
-        if(was) return putRight(was, auto);
-        let ctx = { ...situation(), auto };
-        const typed = ctx.typed;
-        let all = known(texts, ctx);
-        back = lastRound();
-        before = subject(back);
-        // The round that was just pulled out is still being talked about.
-        if(auto && back && all[0] && all[0].p >= 0.5 && (thudStep !== now() || !thuds) && (isSame(all[0].action) || wasIn(all[0].action, back))) { render(); return; }
-        if(auto && back && !worthIt(all, texts, ctx)) { // not about the round that just ended: the first dart of the next one?
-            back = null;
-            before = subject(null);
-            ctx = { ...situation(null), auto };
-            all = known(texts, ctx);
-            const a = all[0] && all[0].action;
-            if(!a || a.do !== 'set' && a.do !== 'darts' || Object.values(a.darts).filter(d => d.val).length > 1) { render(); return; }
-        }
-        heardIn = ctx;
-        const quote = quoted(texts);
-        const isCommand = (f) => f.action.do === 'next';
-        if(auto && !worthIt(all, texts, ctx)) { point(texts); render(); return; }
-        if(!all.length && point(texts)) { setStatus(''); return; }
-        if(!all.length) {
-            const single = typed && texts.some(t => SpeechIntent.read(t.text, ctx).length); // "the second was a five" of a round given as one number
-            setStatus(quote ? `${say(single ? 'typed' : 'none')}: ${quote}` : say('silent'));
-            return;
-        }
-        const best = all[0], sure = isSure(best) || beside(best, texts, ctx);
-        if(isCommand(best)) {
-            if(best.p < 0.75 || best.heard < 0.6) { setStatus(`${say('none')}: ${quote}`); return; }
-            if(back) close(); // the turn has ended already
-            else if(!dartState.some(isThrown)) setStatus(say('empty'));
-            else { close(); manualNext(); }
-            return;
-        }
+    function put(plan, ctx, asked) {
+        const f = { action: plan.action, parts: plan.parts }, old = dartState;
+        back = ctx.back ? lastRound() : null;
+        // What was put in by hand is changed only by somebody who clearly puts it right.
+        const can = !overHand(plan.action, back ? back.darts : old) || (plan.marked && plan.sure);
         // In a shared game another phone may have heard the same.
-        if(best.action.do === 'add' && Online.justCame(best.action.darts)) { close(); return true; }
-        // Three darts that were said one by one stay darts, so that one of them can still be put right.
-        found = all.filter(f => !isCommand(f)).slice(0, 4).map(f => ctx.fix && f.action.do === 'total' && f.parts && f.parts.length === 3 ? { ...f, action: { do: 'darts', darts: f.parts } } : f);
-        status = '';
-        // What was put in by hand is not changed by the open microphone.
-        if(auto && overHand(found[0].action, back ? back.darts : dartState)) { render(); return; }
-        if(back) { if(sure) again(found[0].action); else render(); return sure; } // that round is not on the screen any more
-        // The best guess goes in, and what else it could be is in the corner of the dart (offerInstead).
-        // What the open microphone only half heard, or what the camera does not agree with, stays in the corner.
-        const old = dartState, states = found.map(f => result(f.action, old));
-        if(auto && (!sure || contradicts(best, ctx) || doubted(best, texts, ctx) || tooEarly(best.action))) {
-            fade(offerInstead([old, ...states]));
-        } else {
-            enter(found[0], sure, auto);
-            if(!sure) offerInstead([...states, old]);
-            else if(best.p < 0.75) offerInstead(states);
+        if(!can || (plan.action.do === 'add' && Online.justCame(plan.action.darts))) return;
+        // Asked for, and nothing is in yet: the best guess goes in.
+        if(plan.do === 'offer' && !(asked && !old.some(isThrown))) { if(!back) { found = [f]; fade(offerInstead([old, result(f.action, old)])); } }
+        else if(back) again(plan.action);
+        else {
+            soon = performance.now();
+            enter(f, true, !(asked || plan.marked));
+            if(!plan.sure || plan.doubt) offerInstead([dartState, old]);
         }
-        store(KNOWS, '1');
-        flash(quote);
-        return sure;
+        back = null;
+    }
+
+    // --- ORDERS ---
+    const shape = () => `${now()}:${JSON.stringify(dartState)}`, copy = () => JSON.parse(JSON.stringify(dartState));
+    let did = null, gone = null; // { darts, at }: the round before the last change by voice, and what was taken back; both only as long as nothing else has happened
+
+    function obey(what, who = -1, asked = false) {
+        const any = dartState.some(isThrown), full = copy(), set = (darts) => { selectedSlot = null; dartState = darts; afterDartsChanged(); };
+        if(what === 'pause' || what === 'resume') { if(!asked) pauseEar(what === 'pause'); return; }
+        close();
+        if(what === 'undo') {
+            if(!canUndo()) return;
+            if(did && did.at === shape()) set(did.darts); else manualPrev();
+            gone = { darts: full, turn: !any, at: shape() };
+            did = null;
+            toast(say('undone'));
+        } else if(what === 'clear') {
+            if(!any) return;
+            set(emptyDarts());
+            gone = { darts: full, at: shape() };
+            toast(say('cleared'));
+        } else if(what === 'redo') {
+            if(!gone || gone.at !== shape()) return;
+            if(gone.turn) manualNext(); else set(gone.darts);
+            gone = null;
+            toast(say('redone'));
+        } else if(what === 'next') {
+            // The camera has often changed the turn already when it is said: then it is only told whose turn it is.
+            const since = performance.now() - board.turned;
+            if(!any && (who === currentPlayerIndex || since < 12000 || !(board.thuds.length || board.moved || since > 25000))) { if(asked) setStatus(say('empty')); return; }
+            if(any && who === currentPlayerIndex && players.length > 1) return;
+            manualNext();
+        }
     }
 
     // "Edellinen kierros oli 60" is always about the round before, camera or not, even when this one has begun.
@@ -567,76 +617,12 @@ const Voice = (() => {
     }
 
     function putRight(was, auto) {
-        if(!was.sure) { if(auto) render(); else setStatus(say('none')); return; }
-        if(auto && overHand(was.action, was.entry.darts)) { render(); return; }
-        before = subject(was.entry);
-        if(isSame(was.action)) { close(); return; }
+        if(!was.sure) { if(!auto) setStatus(say('none')); return; }
+        if(isSame(was.action, was.entry.darts)) { close(); return; }
         back = was.entry;
         again(was.action);
         toast(say('fixed'));
         return true;
-    }
-
-    // Of what the open microphone hears, only what clearly is about the game counts.
-    function worthIt(all, texts, ctx) {
-        const best = all[0];
-        const seen = beside(best, texts, ctx);
-        if(!best || (!seen && (best.heard < 0.4 || SpeechIntent.chatter(texts[0].text, ctx)))) return false;
-        const a = best.action;
-        if(a.do === 'next') return !back && isTurnOver();
-        if(!a.darts && a.do !== 'total') return false;
-        if(best.p >= 0.5 && isSame(a)) return false; // the camera and the player agree
-        // "Okei, tripla neljätoista" sounds like "toka", but that dart is in already, and the second one is far from it.
-        if(!back && a.do === 'set' && ctx.fix && !PUTS_RIGHT.test(` ${texts[0].text.toLowerCase().replace(/[.,!?]/g, ' ')} `) && Object.entries(a.darts).every(([n, d]) => !nearly(ctx, n, d) && dartState.some((o, i) => i !== n - 1 && o.x !== undefined && o.val === d.val && o.mult === d.mult))) return false;
-        // One dart does not make another round of the last one, when that was given as a number: it is the first of the next.
-        if(back && a.do === 'darts' && a.darts.length < 3 && ctx.typed) return false;
-        // After the round only what fits its darts: the next player may be talking already.
-        return seen || !back || (a.do === 'set' ? isSure(best) && Object.entries(a.darts).every(([n, d]) => NAMED.test(texts[0].text) || nearly(ctx, n, d)) : isSure(best) && !contradicts(best, ctx));
-    }
-    // Said among other words or not heard well, but right beside what the camera saw: that is about the dart.
-    function beside(best, texts, ctx) {
-        const a = best && best.action;
-        return !!a && a.do === 'set' && best.p >= APPLY && !!ctx.fix && !(ctx.auto && SpeechIntent.idle(texts[0].text)) && Object.entries(a.darts).every(([n, d]) => nearly(ctx, n, d)) && SpeechIntent.scored(texts[0].text);
-    }
-    const PUTS_RIGHT = / (oli|olikin|on|meni|ei|eiku|eikun|eikä|vaan|väärin|korjaa|was|is|not|no) /;
-    const NAMED = /(eka|toka|vika|ensim|toi[sn]|kolma|viime|first|second|third|last|vaan|eikä|but|not) ?/i; // tells which dart is meant
-    function nearly(ctx, n, d) {
-        const p = ctx.parts && ctx.parts[n - 1];
-        return !!p && !!p.near && p.near[`${d.val}x${d.mult}`] <= 8;
-    }
-
-    // What the camera has seen well is not wiped away by a mere "ohi", which noise is often heard as,
-    // nor by several darts that are nothing like it while the round is still going on.
-    const MEANT = / (oli|olikin|on|meni|eiku|eikun|vaan|väärin|korjaa|was|is) /; // "ei ohi" alone is talk
-    function doubted({ action: a, parts: three }, texts, ctx) {
-        const text = ` ${texts[0].text.toLowerCase().replace(/[.,!?]/g, ' ')} `;
-        // "Eikö tripla seiska?" before anything has landed is about the round before.
-        if(Stand.state.on && !dartState.some(isThrown) && / eikö /.test(text)) return true;
-        if(!ctx.fix || !ctx.parts) return false;
-        const seen = ctx.parts.filter(d => d.near && d.val), worth = (d) => d.val * d.mult;
-        if(a.do === 'set') return !MEANT.test(text) && !NAMED.test(text) && Object.entries(a.darts).some(([n, d]) => { const p = ctx.parts[n - 1]; return !d.val && p && p.near && p.val; });
-        // A bare number does not take the place of darts that have been seen: "seitsemän, viisi" while they land is no 75,
-        // and "kaksikymmentä, viisi" of three that are in no 25. A sum that is called one, or that is too much for one dart or two of these, is.
-        if(a.do === 'total') {
-            if(!seen.length || (three && three.length === 3) || / (yhteensä|summa|total) /.test(text)) return false;
-            const all = seen.reduce((n, d) => n + worth(d), 0);
-            return ctx.parts.length < 3 || a.total <= 60 || (!MEANT.test(text) && seen.some(d => all - worth(d) === a.total));
-        }
-        return a.do === 'darts' && ctx.parts.length < 3 && a.darts.length > 1 && seen.some(p => !a.darts.some(d => p.near[`${d.val}x${d.mult}`] <= 8));
-    }
-
-    const thudded = () => performance.now() - thudAt < 8000;
-
-    // A field that the camera has not seen, and nothing has moved at the board: somebody says what is aimed at.
-    function tooEarly(a) {
-        if(a.next || !Stand.state.on) return false;
-        const at = (k) => a.do === 'set' ? k - 1 : a.do === 'add' ? 0 : Number(k), news = a.do === 'add' ? a.darts : Object.entries(a.darts || {}).filter(([k]) => !isThrown(dartState[at(k)])).map(([, d]) => d);
-        const thud = thudded();
-        if(!news.length || (!Stand.state.stirred && !thud && news.some(d => d.val))) return news.length > 0;
-        if(Stand.state.hunting) return false;
-        // The camera is watching and sees nothing new: a miss is heard as it hits the wall, and three darts are heard more than once.
-        if(news.every(d => !d.val) && !thud) return true;
-        return news.length > 1 && (thudStep === now() ? thuds : 0) + Stand.state.tips.length < news.length - 1;
     }
 
     // What is on the screen goes away by itself, and so does what was only half heard.
@@ -649,16 +635,6 @@ const Voice = (() => {
             if(slots && JSON.stringify(dartState) === state) dropInstead(slots);
             close();
         }, 9000);
-    }
-
-    // Three darts are in the board, and what was heard is far from all that the camera could have seen: that is asked first.
-    function contradicts(f, ctx) {
-        const a = f.action;
-        if(!ctx.fix || !ctx.parts || ctx.parts.length < 3) return false;
-        // The whole round, or a sum that no single dart makes, said clearly: the player knows better.
-        if(f.p >= 0.75 && f.heard >= 0.6 && (a.do === 'total' ? a.total > 20 : a.darts && a.darts.length === 3)) return false;
-        if(a.do === 'total') return true;
-        return a.do === 'darts' && a.darts.filter((d, i) => !nearly(ctx, i + 1, d)).length > 1;
     }
 
     // The round after an action, starting from the darts that were in.
@@ -691,39 +667,16 @@ const Voice = (() => {
     // Puts a reading into the game. next: whether it may also end the turn, if that was said.
     function enter(f, next, auto = false) {
         const old = dartState, a = f.action;
+        did = { darts: copy() };
         dartState = result(a, old);
         parts = a.do === 'total' && f.parts ? { darts: f.parts, total: a.total, step: now() } : null;
         selectedSlot = null;
         hideHint();
         afterDartsChanged();
+        did.at = shape();
         if(a.do === 'total') { if(!inScoreView() && !cameraShown() && !Stand.state.on) switchMainView(2); }
         else Stand.said([0, 1, 2].filter(k => isThrown(dartState[k]) && dartState[k] !== old[k]), auto);
         if(a.next && next) { toast(label(a)); close(); manualNext(); }
-    }
-
-    // It was not sure, so it has something in its corner. If the same sound heard another way gives the same round, that is not needed.
-    // Not on one processor core alone: there it would come many seconds later.
-    async function lookAgain(audio, texts) {
-        const list = found, state = JSON.stringify(dartState), ctx = heardIn;
-        try {
-            const more = await Net.hear(audio, true);
-            if(found !== list || session && !session.auto || !canThrow() || step !== now() || JSON.stringify(dartState) !== state || !SpeechIntent.agree(texts, more, ctx, isSure)) return;
-            const entered = JSON.stringify(result(list[0].action, JSON.parse(before))) === state;
-            if(entered) dropInstead();
-            if(entered && list[0].action.next) { close(); manualNext(); }
-        } catch(e) {} // the corner stays
-    }
-
-    // It went in, but not with much certainty. If the same sound is surely something else another way, that is offered too.
-    async function lookAfter(audio, texts) {
-        const list = found, state = JSON.stringify(dartState), ctx = heardIn;
-        try {
-            const more = await Net.hear(audio, true);
-            if(found !== list || session && !session.auto || !canThrow() || step !== now() || JSON.stringify(dartState) !== state) return;
-            const b = SpeechIntent.other(list[0], more, ctx, isSure), old = JSON.parse(before);
-            if(b) offerInstead([dartState, result(b.action, old), ...list.slice(1, 2).map(f => result(f.action, old))]);
-            else if(!SpeechIntent.twin(more, ctx)) dropInstead();
-        } catch(e) {}
     }
 
     // Takes the round that has just ended back, puts it right and ends it again, all in one go.
@@ -748,11 +701,8 @@ const Voice = (() => {
     const overHand = (a, old) => { const now = result(a, old); return old.some((d, i) => d.hand && !sameDart(d, now[i])); };
     const whileFixing = (go) => { busyBack = true; try { go(); } finally { busyBack = false; } close(); };
 
-    const wasIn = (a, e) => (a.do === 'darts' || a.do === 'set') && e.darts[0].total === undefined && Object.values(a.darts).every(d => e.darts.some(o => o.val === d.val && o.mult === d.mult));
-
     // Whether it says only what is in the game already.
-    function isSame(a) {
-        const old = JSON.parse(before);
+    function isSame(a, old) {
         if(a.do === 'total') return a.total === (old[0].total !== undefined ? old[0].total : old.reduce((s, d) => s + d.val * d.mult, 0));
         const name = (d) => `${d.val}x${d.mult}`, all = (l) => l.map(name).sort().join();
         if(a.do === 'darts') return all(a.darts) === all(old.filter(isThrown));
@@ -821,7 +771,7 @@ const Voice = (() => {
 
     function render() {
         byId('btn-mic').classList.toggle('live', stay || (!!session && !session.auto));
-        byId('btn-mic').classList.toggle('ear', !!open);
+        byId('btn-mic').classList.toggle('ear', !!open && !paused);
         showHeard(lately);
         if(!session) byId('btn-mic').style.removeProperty('--level');
         // A word or two when nothing was understood. That it listens is seen on its button, and a score where the scores are.
@@ -866,5 +816,5 @@ const Voice = (() => {
     if(!canRun && !Recognition) window.addEventListener('load', () => { byId('btn-mic').style.display = 'none'; }); // no way to listen here
     if(canRun && Net.state === 'saved') window.addEventListener('load', () => setTimeout(Net.start, 1500));
 
-    return { keepPicked, whileFixing, toggle, close, turnChanged, download, keep, get on() { return isOn(); }, handsOff, canHear, prepare, giveWay, get soon() { return performance.now() - soon < 300; }, get listening() { return !session ? '' : session.auto ? 'open' : 'asked'; } };
+    return { whileFixing, toggle, close, turnChanged, download, keep, get on() { return isOn(); }, handsOff, canHear, prepare, giveWay, get soon() { return performance.now() - soon < 300; }, get listening() { return !session ? '' : session.auto ? 'open' : 'asked'; } };
 })();
