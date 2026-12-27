@@ -703,12 +703,12 @@ function leaveOut(log, c, ref) {
     if(known.length) for(let i = 0; i < CG * CG; i++) { const q = placeOf(c, i); if(known.some(t => Math.hypot(q[0] - t.p[0], q[1] - t.p[1]) < 7)) log[i] = -14; }
 }
 // Around a guess, and once more when the tip is far from it or beside the edge. Gives { p, sure, fields, log, c, n } or null.
-async function measure(levels, m, ref, guess, all = false) { // all: also what is known already
+async function measure(levels, m, ref, guess) {
     let t = { c: guess }, v = null;
     for(let i = 0; i < 2; i++) {
         const log = await closeUp(levels, m, ref, t.c);
         if(!log) return null;
-        if(!all) leaveOut(log, t.c, ref);
+        leaveOut(log, t.c, ref);
         t = { c: t.c }; addLook(t, log); v = verdict(t);
         if(v.sure < 0.3 || Math.hypot(v.p[0] - t.c[0], v.p[1] - t.c[1]) < 14) break;
         if(!i) t = { c: v.p };
@@ -818,6 +818,18 @@ async function standStep({ data, w, h, cal, idle = [] }) {
         if(ref.next !== stand.empty) { ref.next = stand.empty; ref.had = change(ref.blocks, stand.empty.blocks); }
         return !same(ref.had); // nothing was there to be pulled out: a dark tip on a dark field changes little
     };
+    // Does the close-up see a tip there next to the empty board? It shares out what it sees between all the darts there: what belongs to the others is left out.
+    const stillAt = async (p) => {
+        const log = await closeUp(levels, stand.m, stand.empty, p), others = stand.tips.filter(t => Math.hypot(t.p[0] - p[0], t.p[1] - p[1]) > 2);
+        if(!log) return false;
+        let own = 0, all = Math.exp(log[CG * CG]);
+        for(let i = 0; i < CG * CG; i++) {
+            const q = placeOf(p, i), far = Math.hypot(q[0] - p[0], q[1] - p[1]);
+            if(others.some(t => Math.hypot(q[0] - t.p[0], q[1] - t.p[1]) < Math.min(far, 8))) continue;
+            all += Math.exp(log[i]); if(far < 8) own += Math.exp(log[i]);
+        }
+        return own > 0.4 * all;
+    };
     let then = null;
     const closely = async (list, ref, more = false) => { // more: other guesses in the same picture
         const known = (stand.cands || []).filter(t => t.ref === ref || t.old), out = [], apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -833,8 +845,10 @@ async function standStep({ data, w, h, cal, idle = [] }) {
             t.ref = ref; t.first = f.sure; t.born = stand.time; known.push(t);
             if(t.sure > 0.1) { t.off = offAt(ref, t.p); Object.assign(t, verdict(t)); }
         }
+        // A thin dark dart may change the coarse picture too little: the close-up is asked too before a sure one is thrown away.
+        for(const t of known) t.bare = !t.real && bareAt(t.p, t.ref) && !(t.sure > 0.9 && t.first >= NEW_MIN && (t.real = await stillAt(t.p)));
         known.sort((a, b) => b.sure - a.sure).forEach(t => {
-            if(t.sure < (t.n > 1 ? 0.3 : 0.1) || t.n > 7 || bareAt(t.p, t.ref) || out.some(o => near(o.p, t.p) || (t.first < NEW_MIN && apart(o.p, t.p) < BARREL)) || (t.first < 0.3 && Math.hypot(...onBoard(t.p)) > 171) || stand.tips.some(o => apart(o.p, t.p) < 2 || (apart(o.p, t.p) < 14 && mayBe(o, t.p)) || (t.ref !== stand.ref && (o.past || []).some(q => apart(q, t.p) < 8)))) return; // a dart that is in can show again, also where it was first taken to be
+            if(t.sure < (t.n > 1 ? 0.3 : 0.1) || t.n > 7 || t.bare || out.some(o => near(o.p, t.p) || (t.first < NEW_MIN && apart(o.p, t.p) < BARREL)) || (t.first < 0.3 && Math.hypot(...onBoard(t.p)) > 171) || stand.tips.some(o => apart(o.p, t.p) < 2 || (apart(o.p, t.p) < 14 && mayBe(o, t.p)) || (t.ref !== stand.ref && (o.past || []).some(q => apart(q, t.p) < 8)))) return; // a dart that is in can show again, also where it was first taken to be
             out.push(t);
         });
         stand.cands = out;
@@ -909,10 +923,7 @@ async function standStep({ data, w, h, cal, idle = [] }) {
             const seen = grow((await run(session, p, stand.empty && stand.empty.p)).slice(4 * N * N, 5 * N * N));
             gone = gone.filter(t => seen[cellOf(t.p)] < 0.12);
             // The first net can miss a dart that is still there; next to the empty board the close-up shows it. Its barrel and flight must show too.
-            for(const t of stand.empty ? gone.filter(t => changedBy(dEmpty, ...t.p.map(v => Math.round((v - 1.5) / 4)), 0)) : []) {
-                const c = await measure(levels, stand.m, stand.empty, t.p, true);
-                if(c && c.sure > 0.5 && Math.hypot(c.p[0] - t.p[0], c.p[1] - t.p[1]) < 8) gone.splice(gone.indexOf(t), 1);
-            }
+            for(const t of stand.empty ? gone.filter(t => changedBy(dEmpty, ...t.p.map(v => Math.round((v - 1.5) / 4)), 0)) : []) if(await stillAt(t.p)) gone.splice(gone.indexOf(t), 1);
         }
         // One blurred picture is not enough.
         stand.tips.forEach(t => { t.away = gone.includes(t) ? (t.away || 0) + 1 : 0; });

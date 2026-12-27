@@ -89,7 +89,7 @@ def make(r,D,share,none):
         L=lamps(r); sh=r.uniform(.12,.7)*(r.random()<.85); back_=False
         if r.random()<SHADOW:
             g=flat(new.at(new.len*(r.uniform(.8,1.02) if r.random()<.75 else r.uniform(.3,.9)))[None],C if r.random()<.25 else L[r.integers(len(L))][0])[0]+r.normal(0,5,2)
-            if np.hypot(*g)<185 or out: c=px(g); sh=r.uniform(.2,.75); back_=True
+            if np.hypot(*g)<185 or out: c=px(g); sh=r.uniform(.2,.9); back_=True
         if r.random()<HIDE: # its barrel, or a part of its tip or shaft, right over the new tip or a little up the new dart, as the phone sees it
             h=Dart(r,tip,st); over=flat(new.at(new.len*max(0,r.normal(0,.12)))[None],C)[0]; h.tip[:2]+=over-flat(h.at(h.len*r.uniform(.08,.6))[None],C)[0]+r.normal(0,1.2,2); old=[h]+old[:1]; back_=True
         A,B=crop(a,c),crop(b,c); org=(c-Z/2-cc)/K; seed=int(r.integers(1<<30)); res=(r.uniform(.3,.9),)*2+(0,)

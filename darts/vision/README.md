@@ -14,8 +14,8 @@ To compare with the picture before, the new one is laid exactly on it (`settle` 
 - It looks where the first net sees a tip. If there is none, it looks at both ends and the middle of what has changed (`ends`).
 - Several looks at the same dart are added up (`addLook`, `verdict`), the later ones count more. Each shows the net the picture turned or mirrored another way (`TURNS`), so that they do not all share one mistake. A dart counts from the second look on, or from the third when it is between two fields. A few more follow while it is already in the game, and it is moved quietly when another field is clearly more likely. What a player has tapped or said is not moved.
 - Around each dart the fields are lined up with their colours in the picture (`offAt`). That is up to 1.2 mm at the edge of the home board.
-- A dart is gone only when the close-up next to the empty board does not see it either. For it to be still there, the picture must also clearly differ from the empty board around it.
-- The picture of the empty board is kept until the next empty one, also when the board is lost from sight and found again. What has landed meanwhile is then still a new dart. A new dart must also differ from the empty board where the picture before it did: an arm, a shadow or a dart that was pulled out does not count (`bareAt`). Where nothing was before, a dark tip on a dark field may differ from neither.
+- A dart is gone only when the close-up next to the empty board does not see it either. In a group the close-up shares out what it sees between the darts, so what belongs to the others is left out first (`stillAt`). For it to be still there, the picture must also clearly differ from the empty board around it.
+- The picture of the empty board is kept until the next empty one, also when the board is lost from sight and found again. What has landed meanwhile is then still a new dart. A new dart must also differ from the empty board where the picture before it did: an arm, a shadow or a dart that was pulled out does not count (`bareAt`). Where nothing was before, a dark tip on a dark field may differ from neither. A sure one is not thrown away for this when the close-up sees it next to the empty board too.
 - Whether there is a tip and where it is are added up apart, so that a small shake between looks does not speak against a dart.
 - A faint spot that comes in the same look as a clear dart is that one's flight (`flight`). One that the first net has never seen needs clearer looks.
 - A dark dart on a dark field changes the picture only a little, but in many places. That counts as a change too (`MANY`).
@@ -72,9 +72,11 @@ After that the rules around the nets were worked on, again on the same games for
 |---|---|---|---|---|
 | drawn, 12 games | 186 of 207 | 198 of 207 | 54 of 69 | 60 of 69 |
 | 4 of them, filmed by a phone that sways | 64 of 72 | 69 of 72 | 17 of 24 | 21 of 24 |
-| the two real videos, each on three phones of different speed | 179 of 183 | 181 of 183 | 59 of 63 | 61 of 63 |
+| the two real videos, each on three phones of different speed | 179 of 183 | 182 of 183 | 59 of 63 | 62 of 63 |
 
 Twelve more drawn games were kept apart at first. The rule about dark tips on dark fields raised them from 201 to 205 of 216 darts and from 57 to 61 of 72 rounds. The mistakes in them were then used too, to find the next rules. With those and the net that knows shadows it is 210 of 216 darts and 66 of 72 rounds.
+
+Then twelve games were made that nothing had been tried on. In those 211 of 216 darts and 67 of 72 rounds were right, with the version before 209 and 65. Two of the mistakes were faults in the rules. With them put right it is 212 and 68.
 
 Most darts that are still wrong are 1.5 mm or closer to a wire, or their tip is behind another dart.
 
