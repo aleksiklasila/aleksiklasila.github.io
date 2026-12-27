@@ -4,9 +4,16 @@
 const Likely = (() => {
     const ROWS = 6, key = (d) => `${d.val}x${d.mult}`;
 
-    // reads: [{ p: millimetres on the board, sure }]
+    // reads: [{ p: millimetres on the board, sure, fields: what the close-up net makes of it, if it was asked }]
     function rank(reads) {
         if(!reads.length) return [];
+        if(reads.every(t => t.fields && t.fields.length)) {
+            const sum = new Map();
+            reads.forEach(t => t.fields.forEach(({ p }) => { const f = Camera.fieldOf(p), k = key(f); if(!sum.has(k)) sum.set(k, { val: f.val, mult: f.mult, p: 1 }); }));
+            sum.forEach((o, k) => reads.forEach(t => { o.p *= 0.004 + t.fields.reduce((a, { p, w }) => a + (key(Camera.fieldOf(p)) === k ? w : 0), 0); }));
+            const all = [...sum.values()].reduce((a, o) => a + o.p, 0);
+            return [...sum.values()].map(o => ({ ...o, p: o.p / all })).sort((a, b) => b.p - a.p);
+        }
         const all = reads.reduce((a, t) => a + t.sure, 0), mid = [0, 1].map(k => reads.reduce((a, t) => a + t.p[k] * t.sure, 0) / all);
         const wide = reads.map(t => 2.5 + 6 * (1 - Math.min(1, t.sure))), sum = new Map();
         let total = 0;

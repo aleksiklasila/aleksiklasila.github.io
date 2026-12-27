@@ -27,6 +27,16 @@ function load() {
     return loading;
 }
 
+// The close-up net: a part of the board just before a dart and now, twice as fine as the first net sees it. It tells for each of 72x72
+// places how likely the tip is there, and last how likely there is no new tip. If it cannot be had, the first net's word counts.
+const CLOSE = 'vision/close.onnx?v=1', C = 144, CG = 72;
+let closing = null;
+function loadClose() {
+    closing = closing || cpuRuntime.InferenceSession.create(CLOSE, { executionProviders: ['wasm'] });
+    closing.catch(() => { closing = null; });
+    return closing;
+}
+
 // The net that reads the numbers around the board. If it cannot be had, the board is taken as it seems.
 let reader = null;
 function loadReader() {
@@ -51,7 +61,7 @@ function pyramid(data, w, h) {
 }
 
 // Samples the photo at m(x, y) for each pixel of the network's picture.
-function picture(levels, m) {
+function picture(levels, m, S = 384) {
     const out = new Float32Array(3 * S * S), n = S * S;
     const a = at(m, [S / 2 - 50, S / 2]), b = at(m, [S / 2 + 50, S / 2]), step = Math.hypot(a[0] - b[0], a[1] - b[1]) / 100;
     const { data, w, h, k } = levels[Math.max(0, Math.min(levels.length - 1, Math.floor(Math.log2(Math.max(step, 1)) + 0.3)))];
@@ -562,19 +572,65 @@ function toWire([x, y]) {
 // Millimetres on the board; the small error of the first fix is evened out over all looks.
 const onBoard = (p) => at(fit(CANON.map((c, i) => [c[0] + stand.fix[i][0], c[1] + stand.fix[i][1]]), CAL), p);
 
-// The tip of a dart once more, with the picture enlarged around it, as it was before and as it is now.
-async function closer(session, levels, t, k) {
-    const c = (S - 1) / 2, big = [1 / k, 0, t.p[0] - c / k, 0, 1 / k, t.p[1] - c / k, 0, 0, 1], was = new Float32Array(3 * S * S), n = S * S;
-    for(let y = 0; y < S; y++) for(let x = 0; x < S; x++) {
-        const u = x / k + big[2], v = y / k + big[5], a = u | 0, b = v | 0, fx = u - a, fy = v - b, i = b * S + a;
-        if(!(u >= 0 && v >= 0 && a < S - 1 && b < S - 1)) continue;
-        for(let q = 0; q < 3; q++) { const o = q * n + i; was[q * n + y * S + x] = (t.before[o] * (1 - fx) + t.before[o + 1] * fx) * (1 - fy) + (t.before[o + S] * (1 - fx) + t.before[o + S + 1] * fx) * fy; }
-    }
-    const maps = (await run(session, picture(levels, mul(stand.m, big)), was)).subarray(4 * N * N, 5 * N * N), mid = (N - 1) / 2, reach = Math.ceil(2 * k);
-    let best = 0;
-    for(let y = Math.floor(mid) - reach; y <= mid + reach + 1; y++) for(let x = Math.floor(mid) - reach; x <= mid + reach + 1; x++) if(maps[y * N + x] > maps[best]) best = y * N + x;
-    return maps[best] < 0.3 ? null : at(big, peak(maps, 0, best % N, best / N | 0));
+// --- THE CLOSE-UP ---
+// c: the middle, in the network's picture. Gives the logarithms of what the net makes of each place, and of no tip at all.
+const placeOf = (c, i) => [c[0] + ((i % CG) * 2 + 0.5 - (C - 1) / 2) / 2, c[1] + ((i / CG | 0) * 2 + 0.5 - (C - 1) / 2) / 2];
+async function closeUp(levels, m, ref, c) {
+    let session;
+    try { session = await loadClose(); } catch(e) { return null; }
+    const part = [0.5, 0, c[0] - (C - 1) / 4, 0, 0.5, c[1] - (C - 1) / 4, 0, 0, 1], x = new Float32Array(6 * C * C);
+    x.set(picture(ref.levels, mul(ref.m, part), C)); x.set(picture(levels, mul(m, part), C), 3 * C * C);
+    const out = (await session.run({ pair: new cpuRuntime.Tensor('float32', x, [1, 6, C, C]) })).logits.data;
+    let top = -Infinity, sum = 0;
+    for(const v of out) top = Math.max(top, v);
+    for(const v of out) sum += Math.exp(v - top);
+    return Float32Array.from(out, v => Math.max(-14, v - top - Math.log(sum)));
 }
+
+// Which field a place on the board is in, as a number: 100 x ring + place around the board.
+const RADII = [6.4, 16, 99, 109, 162, 172];
+function fieldNumber([x, y]) {
+    const r = Math.hypot(x, y), ring = RADII.findIndex(w => r <= w);
+    return ring < 0 ? -1 : ring < 2 ? ring * 100 : ring * 100 + Math.floor((Math.atan2(x, -y) * 180 / Math.PI + 369) % 360 / 18);
+}
+
+// Several looks at one dart, added up. Looks one after the other share their faults, so each counts a part.
+const SHARE = 0.6;
+function addLook(t, log) { if(!t.log) { t.log = log.slice(); t.n = 1; } else { for(let i = 0; i < log.length; i++) t.log[i] += log[i]; t.n++; } }
+// How sure it is that there is a tip; the fields it may be in with how likely each is; and its place in the likeliest one.
+function verdict(t) {
+    const k = t.n > 1 ? (1 + SHARE * (t.n - 1)) / t.n : 1, w = new Float64Array(CG * CG + 1), fields = new Map();
+    let top = -Infinity, sum = 0, best = 0;
+    for(const v of t.log) top = Math.max(top, v * k);
+    for(let i = 0; i < w.length; i++) { w[i] = Math.exp(t.log[i] * k - top); sum += w[i]; if(i < CG * CG && w[i] > w[best]) best = i; }
+    const there = sum - w[CG * CG], peak = placeOf(t.c, best);
+    for(let i = 0; i < CG * CG; i++) {
+        if(w[i] < 1e-5 * sum) continue;
+        const q = placeOf(t.c, i), mm = onBoard(q), f = fieldNumber(mm), o = fields.get(f) || { w: 0, x: 0, y: 0, top: 0, at: null };
+        // The place is the middle of what is near the strongest one.
+        const near = Math.hypot(q[0] - peak[0], q[1] - peak[1]) < 5 ? w[i] : w[i] * 0.02;
+        o.w += w[i]; o.x += q[0] * near; o.y += q[1] * near; o.near = (o.near || 0) + near;
+        if(w[i] > o.top) { o.top = w[i]; o.at = q; }
+        fields.set(f, o);
+    }
+    const list = [...fields].map(([f, o]) => { const mid = [o.x / o.near, o.y / o.near]; return { q: fieldNumber(onBoard(mid)) === f ? mid : o.at, w: o.w / Math.max(1e-9, there) }; }).sort((a, b) => b.w - a.w).slice(0, 6);
+    return { sure: there / sum, p: list.length ? list[0].q : peak, fields: list };
+}
+// Around a guess, and once more when the tip is far from it or beside the edge. Gives { p, sure, fields, log, c, n } or null.
+async function measure(levels, m, ref, guess) {
+    let t = { c: guess }, v = null;
+    for(let i = 0; i < 2; i++) {
+        const log = await closeUp(levels, m, ref, t.c);
+        if(!log) return null;
+        t = { c: t.c }; addLook(t, log); v = verdict(t);
+        if(v.sure < 0.3 || Math.hypot(v.p[0] - t.c[0], v.p[1] - t.c[1]) < 14) break;
+        if(!i) t = { c: v.p };
+    }
+    return Object.assign(t, v);
+}
+
+// A dart as the page gets it: millimetres on the board, and the fields it may be in, each with a place in it and how likely it is.
+const tell = (t) => ({ id: t.id, sure: t.sure, p: onBoard(t.p), looks: t.t ? t.t.n : 0, fields: t.t ? t.t.fields.map(f => ({ p: onBoard(f.q).map(v => Math.round(v * 10) / 10), w: Math.round(f.w * 1000) / 1000 })) : undefined });
 
 // cal: starts over with the board there. Otherwise looks for what has changed.
 async function standStep({ data, w, h, cal }) {
@@ -626,16 +682,52 @@ async function standStep({ data, w, h, cal }) {
             if(v < 0.15 * looks || (d && !changedBy(d, x, y, v / looks)) || [-N - 1, -N, -N + 1, -1, 1, N - 1, N, N + 1].some(o => heat[i + o] > v)) continue;
             const q = peak(heat, 0, x, y);
             if(Math.hypot(...onBoard(q)) > 172 && v < OFF_BOARD * looks) continue; // holes in the wall and numbers
-            if(stand.tips.every(t => Math.hypot(t.p[0] - q[0], t.p[1] - q[1]) > 5)) found.push({ p: q, sure: v / looks });
+            if(stand.tips.every(t => Math.hypot(t.p[0] - q[0], t.p[1] - q[1]) > (d ? 2.5 : 5))) found.push({ p: q, sure: v / looks });
         }
         return found.sort((a, b) => b.sure - a.sure);
     };
     let found = fresh(heat, looks, d);
     if(start || (found.length && found[0].sure < NEW_SURE)) { await more(1); found = fresh(heat, looks, d); }
+    // The close-up net has the last word on where a new dart is, and on whether it is one. Every guess is followed over the pictures
+    // that come, also when the first net does not see it in one of them.
+    const closely = async (list, ref) => {
+        const known = (stand.cands || []).filter(t => t.ref === ref), out = [], apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+        for(const t of known) {
+            const f = list.find(f => Math.min(apart(f.p, t.p), apart(f.p, t.c)) < 16), log = await closeUp(levels, stand.m, ref, t.c);
+            if(log) { addLook(t, log); Object.assign(t, verdict(t)); }
+            if(f) t.first = Math.max(t.first, f.sure);
+        }
+        for(const f of list.slice(0, 4)) {
+            if(known.some(t => Math.min(apart(f.p, t.p), apart(f.p, t.c)) < 16)) continue;
+            const t = await measure(levels, stand.m, ref, f.p);
+            if(!t) return list; // the net is not there
+            t.ref = ref; t.first = f.sure; known.push(t);
+        }
+        known.sort((a, b) => b.sure - a.sure).forEach(t => {
+            if(t.sure < (t.n > 1 ? 0.3 : 0.1) || t.n > 7 || out.some(o => near(o.p, t.p)) || stand.tips.some(o => apart(o.p, t.p) < 2)) return;
+            out.push(t);
+        });
+        stand.cands = out;
+        return out.map(t => ({ p: t.p, sure: t.sure, t }));
+    };
+    // Enough to count as a dart? One the first net hardly saw, one between two fields and a second one at the same time need more.
+    const enough = (t, i) => t.sure > (i || t.first < NEW_MIN ? 0.9 : 0.6) && t.n >= (i ? 4 : t.first < NEW_MIN || t.fields[0].w < 0.6 ? 3 : 2);
+    // Where the picture has changed but the first net sees no tip: both ends and the middle of the change.
+    const ends = () => {
+        const list = [];
+        for(let y = 0; y < N; y++) for(let x = 0; x < N; x++) if(d[y * N + x] > CLEARLY && Math.hypot(x - N / 2, y - N / 2) < 0.46 * N) list.push([x, y]);
+        if(list.length < 5) return [];
+        const mean = [0, 1].map(k => list.reduce((a, q) => a + q[k], 0) / list.length);
+        let xx = 0, xy = 0, yy = 0;
+        list.forEach(([x, y]) => { x -= mean[0]; y -= mean[1]; xx += x * x; xy += x * y; yy += y * y; });
+        const a = Math.atan2(2 * xy, xx - yy) / 2, along = list.map(([x, y]) => [(x - mean[0]) * Math.cos(a) + (y - mean[1]) * Math.sin(a), x, y]).sort((a, b) => a[0] - b[0]);
+        return [along[along.length * 0.05 | 0], along[along.length * 0.95 | 0], along[along.length >> 1]].map(([, x, y]) => ({ p: [x * 4 + 1.5, y * 4 + 1.5], sure: 0.1 }));
+    };
+    if(!start && d) found = await closely(found.length || !stand.odd || stand.tips.length > 2 || shareChanged(d) > 0.06 ? found : ends(), stand.ref);
     // Something has been different for a while, but no dart was found: one may have landed while a hand or a blurred picture was in the way.
     // Next to the empty board it is seen again.
     if(!start && stand.odd === 3 && stand.empty && !(found.length && found[0].sure >= NEW_MIN)) {
-        const all = (await run(session, p, stand.empty.p)).slice(4 * N * N, 5 * N * N), missed = fresh(all, 1, change(now, stand.empty.blocks)).filter(f => f.sure >= NEW_SURE);
+        const all = (await run(session, p, stand.empty.p)).slice(4 * N * N, 5 * N * N), missed = (await closely(fresh(all, 1, change(now, stand.empty.blocks)), stand.empty)).filter(f => f.sure >= NEW_SURE);
         if(missed.length) found = missed;
     }
 
@@ -645,7 +737,7 @@ async function standStep({ data, w, h, cal }) {
         const then = change(now, stand.base.blocks);
         if(shareChanged(then) < 0.1 && fresh((await run(session, p, stand.base.p)).slice(4 * N * N, 5 * N * N), 1, then).some(f => f.sure >= NEW_MIN)) {
             stand.ref = stand.base;
-            return { state: 'unsure', added: [], gone: [], sure: b.sure, tips: stand.tips.map(t => ({ id: t.id, p: onBoard(t.p), looks: t.looks ? t.looks.length : 0 })) };
+            return { state: 'unsure', added: [], gone: [], sure: b.sure, tips: stand.tips.map(tell) };
         }
     }
 
@@ -676,17 +768,22 @@ async function standStep({ data, w, h, cal }) {
     // Two at once are two darts only when they are apart: a wide spot is one.
     if(!start && added.length > 1) added = added.filter((f, i) => added.slice(0, i).every(o => { const a = onBoard(o.p), b = onBoard(f.p); return Math.hypot(a[0] - b[0], a[1] - b[1]) > 8; }));
     if(late && !gone.length) added = [late];
-    // A dart that has just landed trembles, and one look is a millimetre or two off. It counts when it is seen again,
-    // at the middle of the looks; close to a wire more of them follow, while it is in the game already.
-    if(!start && !late && added.length) {
-        const list = stand.seen && near(stand.seen[0].p, added[0].p) ? stand.seen.concat(added[0]) : [added[0]];
-        const mean = [0, 1].map(k => list.reduce((a, f) => a + f.p[k], 0) / list.length);
+    const wait = () => ({ state: 'unsure', added: [], gone: [], sure: b.sure, tips: stand.tips.map(tell) });
+    if(!start && !late && added.length && added[0].t) {
+        // Looks add up until it is clear. The dart counts then, and a few more looks follow while it is in the game already.
+        stand.seen = null;
+        const sure = added.filter((f, i) => enough(f.t, i));
+        if(!sure.length && added[0].t.n < 6) return wait();
+        added = sure.map(f => ({ ...f, left: f.t.fields[0].w < 0.97 ? 5 : 1 }));
+    } else if(!start && !late && added.length) {
+        // A dart that has just landed trembles, and one look is a millimetre or two off. It counts when it is seen again,
+        // at the middle of the looks.
+        const list = stand.seen && near(stand.seen[0].p, added[0].p) ? stand.seen.concat(added[0]) : [added[0]], mean = [0, 1].map(k => list.reduce((a, f) => a + f.p[k], 0) / list.length);
         stand.seen = list;
-        if(list.length < (toWire(onBoard(mean)) < 2 ? 3 : 2)) return { state: 'unsure', added: [], gone: [], sure: b.sure, tips: stand.tips.map(t => ({ id: t.id, p: onBoard(t.p), looks: t.looks ? t.looks.length : 0 })) };
+        if(list.length < (toWire(onBoard(mean)) < 2 ? 3 : 2)) return wait();
         added[0] = { p: mean, sure: list.reduce((a, f) => a + f.sure, 0) / list.length };
-        if(before && toWire(onBoard(mean)) < 5) Object.assign(added[0], { looks: list.map(f => f.p), before, left: 5 });
     }
-    if(added.length) stand.seen = null;
+    if(added.length) stand.seen = stand.cands = null;
     added = added.map(f => ({ ...f, id: stand.next++ }));
     stand.tips = stand.tips.filter(t => !gone.includes(t)).concat(added);
     const cleared = gone.length > 0 && !stand.tips.length;
@@ -695,25 +792,23 @@ async function standStep({ data, w, h, cal }) {
     const again = !added.length && !gone.length && !found.length && stand.tips.find(t => t.left);
     if(again) {
         again.left--;
-        const q = await closer(session, levels, again, [1.6, 1, 1.3][again.left % 3]);
-        if(q) again.looks.push(q);
-        const mid = (l) => { l.sort((a, b) => a - b); return (l[l.length - 1 >> 1] + l[l.length >> 1]) / 2; };
-        again.p = [0, 1].map(k => mid(again.looks.map(l => l[k])));
-        if(!again.left) again.before = null;
+        const log = await closeUp(levels, stand.m, again.t.ref, again.t.c);
+        if(log) { addLook(again.t, log); const v = verdict(again.t); if(v.sure > 0.5) { again.t.fields = v.fields; again.t.p = again.p = v.p; } }
+        if(!again.left) again.t.ref = again.t.log = null;
     }
     // Something has changed that is not understood: look again before taking it for granted.
     let odd = 0;
     if(d && !added.length && !gone.length) for(let y = 0; y < N; y++) for(let x = 0; x < N; x++) if(d[y * N + x] > CLEARLY && Math.hypot(x - N / 2, y - N / 2) < 0.42 * N) odd++;
-    const strange = odd > 14 || (!gone.length && !added.length && found.length && found[0].sure > 0.3) || (stand.seen && stand.seen.length > 1) || stand.tips.some(t => t.away);
+    const strange = odd > 14 || (!gone.length && !added.length && found.length && found[0].sure > 0.3) || (stand.seen && stand.seen.length > 1) || (stand.cands && stand.cands.length > 0) || stand.tips.some(t => t.away);
     stand.odd = strange ? stand.odd + 1 : 0;
     if(!strange || stand.odd > 6) {
         if(start || added.length || gone.length || strange) { stand.base = null; stand.quiet = 0; }
-        stand.ref = cleared && found.length && stand.empty ? stand.empty : { blocks: now, p }; stand.odd = 0; stand.seen = null;
+        stand.ref = cleared && found.length && stand.empty ? stand.empty : { blocks: now, p, levels, m: stand.m.slice() }; stand.odd = 0; stand.seen = null;
         stand.base = stand.base || stand.ref;
         if(!stand.tips.length) stand.empty = stand.ref;
     }
     return { state: strange || stand.tips.some(t => t.left) ? 'unsure' : 'ok', cleared, weak: start ? found.filter(f => f.sure > 0.25).map(f => onBoard(f.p)) : undefined, cal: stand.fix.map((f, i) => at(stand.m, [CANON[i][0] + f[0], CANON[i][1] + f[1]])), gone: gone.map(t => t.id), sure: b.sure,
-        added: added.map(t => ({ id: t.id, sure: t.sure, p: onBoard(t.p) })), tips: stand.tips.map(t => ({ id: t.id, sure: t.sure, p: onBoard(t.p), looks: t.looks ? t.looks.length : 0 })) };
+        added: added.map(tell), tips: stand.tips.map(tell) };
 }
 
 let queue = Promise.resolve();

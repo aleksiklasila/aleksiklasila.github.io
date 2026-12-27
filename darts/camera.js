@@ -69,6 +69,7 @@ const Camera = (() => {
             view = null;
             hideHint(); // the picture is in its place
             lens = null;
+            if(!begun()) held = 0;
             Stand.start(stream, got.video);
             paint();
         } catch(e) {
@@ -113,8 +114,8 @@ const Camera = (() => {
     }
 
     // The board and a little around it, inside the picture.
-    function boardBox(points, w, h) {
-        const xs = points.map(p => p[0]), ys = points.map(p => p[1]), pad = 0.9 * Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+    function boardBox(points, w, h, room = 0.9) {
+        const xs = points.map(p => p[0]), ys = points.map(p => p[1]), pad = room * Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
         const x = Math.max(0, Math.min(...xs) - pad), y = Math.max(0, Math.min(...ys) - pad);
         return { x, y, w: Math.min(w, Math.max(...xs) + pad) - x, h: Math.min(h, Math.max(...ys) + pad) - y };
     }
@@ -126,6 +127,8 @@ const Camera = (() => {
     // Real zoom of the camera, which on many phones changes to another lens. Where there is none, there are no buttons.
     const ZOOM = 'darts_pro_cam_zoom', zoomBar = () => byId('camera-zoom');
     let lens = null; // { track, unit: what 1x is to the camera, now }
+    let held = 0; // the zoom that this game is played with: it does not change under the players, also when the camera has to be opened again
+    const begun = () => players.some(p => (p.turnLogs || []).length > 0);
     function findLens(stream) { // some browsers know the range only a moment after the camera has started
         const track = stream && stream.getVideoTracks()[0], range = track && track.getCapabilities && track.getCapabilities().zoom;
         if(!range || !(range.max > range.min)) return;
@@ -138,7 +141,8 @@ const Camera = (() => {
         let kept = 0;
         try { kept = Number(localStorage.getItem(ZOOM)); } catch(e) {}
         showZoom();
-        if(levels.includes(kept)) { lens.settled = true; zoom(kept); }
+        if(levels.includes(held)) { lens.settled = true; if(Math.abs(held - lens.now) > 0.05) zoom(held, false); }
+        else if(levels.includes(kept)) { lens.settled = true; zoom(kept); }
     }
     const showZoom = () => zoomBar().querySelectorAll('button').forEach(b => b.classList.toggle('active', Math.abs(b.dataset.zoom - lens.now) < 0.05));
     async function zoom(z, own = true) {
@@ -148,7 +152,10 @@ const Camera = (() => {
         try {
             await my.track.applyConstraints({ advanced: [{ zoom: z * my.unit }] });
             if(my !== lens) return;
+            const k = z / lens.now;
             lens.now = z;
+            if(my.settled) held = z;
+            if(Math.abs(k - 1) > 0.05) Stand.zoomed(k);
             if(own) store(ZOOM, z);
             showZoom();
         } catch(e) { console.warn('Zoom:', e); }
@@ -158,20 +165,27 @@ const Camera = (() => {
     // the picture must not be blurred, and the board must be found again.
     function getNear(eye) {
         const my = lens, { videoWidth: w, videoHeight: h } = eye.video;
-        if(!my || my.settled || !eye.cal || !eye.still || !(eye.crisp > 0) || eye.tips.length || dartState.some(isThrown)) return;
+        if(!my || my.settled || !eye.cal || !eye.still) return;
+        if(begun()) { my.settled = true; held = my.now; return; } // not in the middle of a game
+        if(!(eye.crisp > 0) || eye.tips.length || dartState.some(isThrown)) return;
         my.settled = true;
+        held = my.now;
         const m = fit(CAL, eye.cal), edge = m && Array.from({ length: 16 }, (_, i) => mapPoint(m, [230 * Math.cos(i * Math.PI / 8), 230 * Math.sin(i * Math.PI / 8)]));
         if(!edge) return;
         const reach = Math.max(...edge.map(([x, y]) => Math.max(Math.abs(x - w / 2) / (w / 2), Math.abs(y - h / 2) / (h / 2))));
         const best = my.levels.filter(z => z > my.now && z / my.now * reach < 0.9).pop(), was = my.now, crisp = eye.crisp;
         if(!best || eye.size > 700) return; // near enough already
         zoom(best, false);
-        setTimeout(() => {
+        // Once the board has been found again; whoever stands in front of it meanwhile does not count.
+        let free = 0;
+        const check = () => {
             const now = Stand.eye;
-            if(my !== lens || my.now !== best || !now) return;
+            if(my !== lens || my.now !== best || !now || now.tips.length || dartState.some(isThrown)) return;
+            if(Stand.state.someone || ++free < 7) { setTimeout(check, 1000); return; }
             // Real detail: a picture that was only enlarged has less of it in the same board.
-            if(!now.cal || now.crisp < 0.8 * crisp) zoom(was, false);
-        }, 6000);
+            if(!now.still || now.crisp < 0.8 * crisp) zoom(was, false);
+        };
+        setTimeout(check, 1000);
     }
 
     function paint() {
