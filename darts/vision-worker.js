@@ -714,7 +714,7 @@ async function standStep({ data, w, h, cal, idle = [] }) {
     };
     // Enough to count as a dart? One the first net hardly saw, one between two fields and a second one at the same time need more.
     const enough = (t, i) => t.sure > (i || t.first < NEW_MIN ? 0.9 : 0.6) && t.n >= (i ? 4 : t.first < NEW_MIN || t.fields[0].w < 0.6 ? 3 : 2);
-    // Where the picture has changed but the first net sees no tip: both ends and the middle of the change.
+    // Where the picture has changed but no tip was found: both ends and the middle of the change.
     const ends = () => {
         const list = [];
         for(let y = 0; y < N; y++) for(let x = 0; x < N; x++) if(d[y * N + x] > CLEARLY && Math.hypot(x - N / 2, y - N / 2) < 0.46 * N) list.push([x, y]);
@@ -725,7 +725,11 @@ async function standStep({ data, w, h, cal, idle = [] }) {
         const a = Math.atan2(2 * xy, xx - yy) / 2, along = list.map(([x, y]) => [(x - mean[0]) * Math.cos(a) + (y - mean[1]) * Math.sin(a), x, y]).sort((a, b) => a[0] - b[0]);
         return [along[along.length * 0.05 | 0], along[along.length * 0.95 | 0], along[along.length >> 1]].map(([, x, y]) => ({ p: [x * 4 + 1.5, y * 4 + 1.5], sure: 0.1 }));
     };
-    if(!start && d) found = await closely(found.length || !stand.odd || there > 2 || shareChanged(d) > 0.06 ? found : ends(), stand.ref);
+    if(!start && d) {
+        found = await closely(found, stand.ref);
+        // Nothing there: the first net may have pointed at the flight, too far from the tip for the close-up.
+        if(!found.length && stand.odd && there < 3 && shareChanged(d) <= 0.06) found = await closely(ends(), stand.ref);
+    }
     // Something has been different for a while, but no dart was found: one may have landed while a hand or a blurred picture was in the way.
     // Next to the empty board it is seen again.
     if(!start && stand.odd === 3 && stand.empty && !(found.length && found[0].sure >= NEW_MIN)) {
@@ -761,6 +765,11 @@ async function standStep({ data, w, h, cal, idle = [] }) {
         if(gone.length) {
             const seen = grow((await run(session, p, stand.empty && stand.empty.p)).slice(4 * N * N, 5 * N * N));
             gone = gone.filter(t => seen[cellOf(t.p)] < 0.12);
+            // The first net can miss a dart that is still there; next to the empty board the close-up shows it.
+            for(const t of stand.empty ? gone.slice() : []) {
+                const c = await measure(levels, stand.m, stand.empty, t.p);
+                if(c && c.sure > 0.5 && Math.hypot(c.p[0] - t.p[0], c.p[1] - t.p[1]) < 8) gone.splice(gone.indexOf(t), 1);
+            }
         }
         // One blurred picture is not enough.
         stand.tips.forEach(t => { t.away = gone.includes(t) ? (t.away || 0) + 1 : 0; });
@@ -803,9 +812,10 @@ async function standStep({ data, w, h, cal, idle = [] }) {
     if(d && !added.length && !gone.length) for(let y = 0; y < N; y++) for(let x = 0; x < N; x++) if(d[y * N + x] > CLEARLY && Math.hypot(x - N / 2, y - N / 2) < 0.42 * N) odd++;
     const strange = odd > 14 || (!gone.length && !added.length && found.length && found[0].sure > 0.3) || (stand.seen && stand.seen.length > 1) || (stand.cands && stand.cands.length > 0) || stand.tips.some(t => t.away);
     stand.odd = strange ? stand.odd + 1 : 0;
-    if(!strange || stand.odd > 6) {
+    if(!strange || stand.odd > 6 || (cleared && stand.empty)) { // all pulled out: from here on it is compared with the empty board, whoever is still in the way
         if(start || added.length || gone.length || strange) { stand.base = null; stand.quiet = 0; }
-        stand.ref = cleared && found.length && stand.empty ? stand.empty : { blocks: now, p, levels, m: stand.m.slice() }; stand.odd = 0; stand.seen = null;
+        stand.ref = cleared && (found.length || strange) && stand.empty ? stand.empty : { blocks: now, p, levels, m: stand.m.slice() }; stand.odd = 0; stand.seen = null;
+        if(cleared) stand.cands = null;
         stand.base = stand.base || stand.ref;
         if(!stand.tips.length) stand.empty = stand.ref;
     }
