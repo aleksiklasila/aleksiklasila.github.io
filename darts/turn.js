@@ -227,7 +227,7 @@ const Turn = (() => {
         let someone = null; // when the one who is at the board came
         const loud = [], heard = { n: 1, of: 2 }, flown = { n: 1, of: 2 }; // how loud the darts of this game are, and how often one that was seen was heard, and the other way round
 
-        const power = (s) => { const usual = loud.length ? middle(loud) : 0; return !usual ? (s > 0.12 ? 2.8 : 1.4) : s > 0.5 * usual ? 3.2 : s > 0.3 * usual ? 1.4 : -1; };
+        const power = (s) => { const usual = loud.length ? middle(loud) : 0; return !usual ? (s > 0.35 ? 3.2 : s > 0.12 ? 2.4 : 1) : s > 0.5 * usual ? 3.2 : s > 0.3 * usual ? 1.4 : -1; };
         // How likely it is that this was a throw.
         function sure(c) {
             if(c.dart) return 1;
@@ -244,9 +244,13 @@ const Turn = (() => {
 
         // Traces close together are of the same throw.
         function trace(kind, at, value, back, ahead) {
-            let c = list.filter(c => !c[kind] && !c.dart && c.at >= at - back && c.at <= at + ahead).sort((a, b) => Math.abs(a.at - at) - Math.abs(b.at - at))[0];
+            const far = (c) => c.dart && !c.dated ? 1000 : Math.abs(c.at - at);
+            // A dart may be known before it is told that something has landed; and one dart can look like two things.
+            let c = list.filter(c => c.dart && !c.dated ? at < c.at + 300 && at > c.at - 4000 : c[kind] ? Math.abs(c.at - at) < 1000 : c.at >= at - back && c.at <= at + ahead).sort((a, b) => far(a) - far(b))[0];
             if(!c) { c = { id: ++id, at }; list.push(c); }
-            c[kind] = value;
+            if(c.dart && !c.dated) c.at = Math.min(c.at, at);
+            c.dated = true;
+            c[kind] = Math.max(value, c[kind] || 0);
             return c;
         }
 
@@ -256,8 +260,6 @@ const Turn = (() => {
         function thud(t, s = 0.5) {
             ears = true;
             if(!(s > 0) || atBoard(t)) return;
-            const near = list.filter(c => c.thud && Math.abs(c.at - t) < 900)[0];
-            if(near) { near.thud = Math.max(near.thud, s); return; }
             trace('thud', t, s, 700, 600);
         }
         function flash(t) { flown.of++; if(!atBoard(t)) { const c = trace('flash', t, 1, 500, 600); if(c.dart) flown.n++; } }
@@ -269,9 +271,12 @@ const Turn = (() => {
 
         // A dart was found on the board; it may have landed some seconds ago.
         // Gives what it replaces: { over: the turn before it has ended, instead: the throw that was taken for a miss }
-        function dart(t, slots) {
-            const over = slots.sure + slots.guessed > 0 || list.length ? weigh(t, slots).p >= LIKELY : false;
-            const late = list.filter(c => !c.dart && c.at > t - 5000 && c.at < t + 300 && !(over && c.at < visits[visits.length - 1].to)), c = late.filter(c => !c.shown).pop() || late.pop();
+        // since: when the board began to look different; one that was thrown well before that is another one.
+        function dart(t, slots, since = 0) {
+            const recent = list.filter(c => !c.dart && c.at > t - 5000 && c.at < t + 300 && c.at > since - 1200), p = slots.sure + slots.guessed > 0 || list.length ? weigh(t, slots).p : 0;
+            // There is no fourth dart: with three thrown already and somebody seen at the board, little more is needed.
+            const over = p >= (slots.sure + slots.guessed > 2 && !recent.some(c => c.shown) ? 0.15 : LIKELY);
+            const late = recent.filter(c => !(over && c.at < visits[visits.length - 1].to)), c = late.filter(c => !c.shown).pop() || late.pop();
             const was = c && c.shown ? c.id : 0;
             if(c) { if(c.thud) { heard.n++; loud.push(c.thud); if(loud.length > 15) loud.shift(); } if(c.flash) flown.n++; }
             if(ears) heard.of++;
