@@ -152,7 +152,7 @@ const Stand = (() => {
             }
             looked = performance.now();
             Samples.frame(on);
-            res = await DartVision.stand(video, on.box, SIDE, null);
+            res = await DartVision.stand(video, on.box, SIDE, null, [...placed].filter(([, m]) => !m).map(([id]) => id));
             took = performance.now() - looked;
             if(my !== run) return;
             again = res.state !== 'ok'; doubt = res.state === 'unsure';
@@ -528,6 +528,8 @@ const Stand = (() => {
             const again = dropped.find(o => o.m.step === step() && o.m.idx >= 0 && apart(o, dart) < 8 && isThrown(dartState[o.m.idx]));
             if(again) { dropped.splice(dropped.indexOf(again), 1); placed.set(dart.id, again.m); continue; }
             if(first && shady(dart, [...carry.oldTips, ...res.added])) { placed.set(dart.id, null); ghosts.add(dart.id); suggest(dart); continue; }
+            // Beside the board and nothing else thrown: when the board has just been found that is more often a hole or an old dart than a miss.
+            if((first || hunting) && !f.val && !dartState.some(isThrown) && !res.added.some(t => Camera.fieldOf(t.p).val)) { placed.set(dart.id, null); ghosts.add(dart.id); suggest(dart); continue; }
             if(Online.eyeOnly()) { put(dart, { idx: -1, step: step() }); continue; } // the host counts what all the cameras see
             // Whose dart is nearest to the bull: the next player's dart may land beside the one before.
             if(bullOff && canThrow() && isThrown(dartState[0])) manualNext();

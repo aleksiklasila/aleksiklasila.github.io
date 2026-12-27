@@ -49,9 +49,10 @@ const DartVision = (() => {
     }
 
     // One step of the phone on a stand; cal starts it over. The box must stay the same in between.
-    async function stand(source, box, side, cal) {
+    // idle: tips that are no darts of this round, so that they do not use up its three.
+    async function stand(source, box, side, cal, idle = []) {
         const { data, w, h, kx, ky } = pixels(source, box, side);
-        const res = await ask({ stand: { data, w, h, cal: cal && cal.map(([x, y]) => [(x - box.x) * kx, (y - box.y) * ky]) } }, [data.buffer]);
+        const res = await ask({ stand: { data, w, h, idle, cal: cal && cal.map(([x, y]) => [(x - box.x) * kx, (y - box.y) * ky]) } }, [data.buffer]);
         if(res.cal) res.cal = res.cal.map(([x, y]) => [x / kx + box.x, y / ky + box.y]); // the board now: a phone in a hand slides
         return res;
     }

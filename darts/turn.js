@@ -98,10 +98,22 @@ const Turn = (() => {
     // --- WHAT HAS COME TO REST ---
     // Two pictures of the same still view, a throw apart: a small new thing that stays is a dart, in the board or in the wall beside it.
     // place: { mm: (x, y) -> millimetres on the plane of the board, out: how a dart leans in the picture, size: the board's width in pixels }
-    const STAYS = 450;
+    const STAYS = 450, FAR = 450;
     function wall() {
         let ref = null, waiting = null, id = 0, darts = [];
         const forget = () => { ref = waiting = null; darts = []; };
+
+        // The picture from before, laid over the one of now by the places of the board in them: a phone sways a little, and seams, holes
+        // and edges must not look new because of it. Where it shows nothing, the one of now stands in.
+        function over({ pic, place: was }, now, place, w, h) {
+            const out = now.slice();
+            for(let y = 0; y < h; y++) for(let x = 0; x < w; x++) {
+                const [u, v] = was.px(...place.mm(x, y)), x0 = Math.floor(u), y0 = Math.floor(v), a = u - x0, b = v - y0, i = (y0 * w + x0) * 3;
+                if(!(x0 >= 1 && y0 >= 1 && x0 < w - 2 && y0 < h - 2)) continue;
+                for(let c = 0; c < 3; c++) out[(y * w + x) * 3 + c] = (1 - b) * ((1 - a) * pic[i + c] + a * pic[i + 3 + c]) + b * ((1 - a) * pic[i + w * 3 + c] + a * pic[i + w * 3 + 3 + c]);
+            }
+            return out;
+        }
 
         // How far the picture has slid since then, in pixels: a phone on a loose stand leans slowly.
         function slide(now, was, w, h, k) {
@@ -116,8 +128,8 @@ const Turn = (() => {
         }
 
         // Which pixels are clearly new. Shadows are wide and soft: what the whole neighbourhood did is left out.
-        function changed(now, was, w, h) {
-            const n = w * h, k = gain(now, was), [sx, sy] = slide(now, was, w, h, k), R = Math.max(5, Math.round(Math.max(w, h) / 22));
+        function changed(now, ref, w, h, place) {
+            const was = over(ref, now, place, w, h), n = w * h, k = gain(now, was), [sx, sy] = slide(now, was, w, h, k), R = Math.max(5, Math.round(Math.max(w, h) / 22));
             const sum = new Float64Array((w + 1) * (h + 1)), out = new Uint8Array(n), old = (x, y) => (Math.max(0, Math.min(h - 1, y + sy)) * w + Math.max(0, Math.min(w - 1, x + sx))) * 3;
             const some = [];
             for(let y = 0; y < h; y++) for(let x = 0, row = 0; x < w; x++) {
@@ -137,9 +149,9 @@ const Turn = (() => {
                     if(Math.abs(v - k * was[old(x, y) + c]) <= limit) continue;
                     let lo = 1e9, hi = -1e9;
                     for(let q = -1; q <= 1; q++) for(let p = -1; p <= 1; p++) { const m = was[old(x + p, y + q) + c]; if(m < lo) lo = m; if(m > hi) hi = m; }
-                    far = Math.max(far, k * lo - v, v - k * hi);
+                    far = Math.max(far, Math.max(k * lo - v, v - k * hi) - 0.25 * (hi - lo)); // holes and patterns look different when the lens finds its focus anew
                 }
-                if(far > limit) { out[y * w + x] = 1; count++; }
+                if(far > limit && x > 2 && y > 2 && x < w - 3 && y < h - 3) { out[y * w + x] = 1; count++; }
             }
             return { on: out, count };
         }
@@ -165,11 +177,14 @@ const Turn = (() => {
         }
 
         // Which of the pieces could be a dart, and where its point is: a dart leans towards the camera from there.
-        function dartLike(cells, place) {
+        // A line one pixel wide is an edge of something that was there before; a flight is thicker.
+        function thick(cells, on, w) { return cells.some(([x, y]) => { let n = 0; for(let q = -w; q <= w; q += w) for(let p = -1; p <= 1; p++) n += on[y * w + x + q + p]; return n > 6; }); }
+        function dartLike(cells, place, on, w) {
             const D = place.size, xs = cells.map(c => c[0]), ys = cells.map(c => c[1]);
             const long = Math.hypot(Math.max(...xs) - Math.min(...xs) + 1, Math.max(...ys) - Math.min(...ys) + 1);
-            if(cells.length < Math.max(5, 0.0007 * D * D) || cells.length > 0.05 * D * D || long < 0.05 * D || long > 0.75 * D) return null;
+            if(cells.length < Math.max(5, 0.0007 * D * D) || cells.length > 0.05 * D * D || long < 0.05 * D || long > 0.75 * D || !thick(cells, on, w)) return null;
             const along = (c) => c[0] * place.out[0] + c[1] * place.out[1], tip = cells.reduce((a, c) => along(c) < along(a) ? c : a), p = place.mm(tip[0], tip[1]);
+            if(!(Math.hypot(p[0], p[1]) < FAR)) return null;
             return { at: tip, r: Math.hypot(p[0], p[1]), cells };
         }
 
@@ -177,23 +192,23 @@ const Turn = (() => {
         // Gives { landed: [{ id, r }] things that came to rest, r: millimetres from the bull, gone: how many darts in the wall were taken, left }
         function look(now, w, h, t, place, visited = false) {
             const mine = () => darts.filter(d => !d.old).length, none = { landed: [], gone: 0, left: mine() };
-            if(!ref || ref.w !== w || ref.h !== h) { ref = { pic: now, w, h, t }; waiting = null; darts = []; return { ...none, left: 0 }; }
+            if(!ref || ref.w !== w || ref.h !== h) { ref = { pic: now, w, h, t, place }; waiting = null; darts = []; return { ...none, left: 0 }; }
             if(visited) {
                 // A dart in the wall is gone when its place looks as it did before it came.
-                const still = darts.filter(d => { const c = changed(now, d.before, w, h).on; return d.cells.filter(([x, y]) => c[y * w + x]).length > 0.35 * d.cells.length; });
+                const still = darts.filter(d => { const c = changed(now, d.before, w, h, place).on; return d.cells.filter(([x, y]) => c[y * w + x]).length > 0.35 * d.cells.length; });
                 const gone = darts.filter(d => !d.old && !still.includes(d)).length;
-                darts = still; ref = { pic: now, w, h, t }; waiting = null;
+                darts = still; ref = { pic: now, w, h, t, place }; waiting = null;
                 return { landed: [], gone, left: mine() };
             }
-            const { on, count } = changed(now, ref.pic, w, h);
-            if(count > 0.06 * w * h) { waiting = null; if(t - ref.t > 3000) ref = { pic: now, w, h, t }; return none; } // the light, or the phone was pushed
-            const found = pieces(on, w, h, Math.max(1, Math.round(place.size / 60))).map(c => dartLike(c, place)).filter(Boolean);
-            if(!found.length) { waiting = null; ref = { pic: now, w, h, t }; return none; }
+            const { on, count } = changed(now, ref, w, h, place);
+            if(count > 0.06 * w * h) { waiting = null; if(t - ref.t > 3000) ref = { pic: now, w, h, t, place }; return none; } // the light, or the phone was pushed
+            const found = pieces(on, w, h, Math.max(1, Math.round(place.size / 60))).map(c => dartLike(c, place, on, w)).filter(Boolean);
+            if(!found.length) { waiting = null; ref = { pic: now, w, h, t, place }; return none; }
             const same = (a, b) => Math.hypot(a.at[0] - b.at[0], a.at[1] - b.at[1]) < 0.06 * place.size + 2;
             if(!waiting || !found.some(f => waiting.list.some(o => same(o, f)))) { waiting = { t, list: found }; return none; }
             if(t - waiting.t < STAYS) return none;
-            const landed = found.filter(f => waiting.list.some(o => same(o, f))).slice(0, 3).map(f => ({ id: ++id, r: f.r, at: f.at, cells: f.cells, before: ref.pic, since: waiting.t }));
-            darts = darts.concat(landed); ref = { pic: now, w, h, t }; waiting = null;
+            const landed = found.filter(f => waiting.list.some(o => same(o, f))).slice(0, 3).map(f => ({ id: ++id, r: f.r, at: f.at, cells: f.cells, before: ref, since: waiting.t }));
+            darts = darts.concat(landed); ref = { pic: now, w, h, t, place }; waiting = null;
             return { landed, gone: 0, left: mine() };
         }
         // Those that are there when the next turn begins are not of that turn.
@@ -213,7 +228,7 @@ const Turn = (() => {
         if(c[2] * (o[2] < 0 ? -1 : 1) > 0) c = c.map(v => -v); // out of the wall, to where the players are
         const at = (s) => { const p = o.map((v, i) => v + s * c[i]); return [p[0] / p[2] * f, p[1] / p[2] * f]; }, p0 = at(0), p1 = at(120);
         const size = Math.max(Math.hypot(cal[0][0] - cal[2][0], cal[0][1] - cal[2][1]), Math.hypot(cal[1][0] - cal[3][0], cal[1][1] - cal[3][1]));
-        return { mm: (x, y) => math.at(back, [x, y]), out: [p1[0] - p0[0], p1[1] - p0[1]], size };
+        return { mm: (x, y) => math.at(back, [x, y]), px: (x, y) => math.at(m, [x, y]), out: [p1[0] - p0[0], p1[1] - p0[1]], size };
     }
 
     // --- IS THE TURN OVER? ---
