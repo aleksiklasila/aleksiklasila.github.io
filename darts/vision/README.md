@@ -48,7 +48,7 @@ Whole games through the app, phone on a stand. A dart is right when it is among 
 
 | Games | Darts right, before | Darts right, now | Rounds with nothing to put right, before | now |
 |---|---|---|---|---|
-| drawn, 6 games from low down at boards never seen before, also misses | 68 of 99 | 90 of 99 | 13 of 33 | 27 of 33 |
+| drawn, 6 games from low down at boards never seen before, also misses | 68 of 99 | 90 of 99 | 14 of 33 | 27 of 33 |
 | two real videos of the home board, and the same made darker, narrower and tilted | 222 of 244 | 233 of 244 | 70 of 84 | 73 of 84 |
 
 The two videos were used while the rules were made, so other rooms may do worse. What was thrown in them was read by eye and from what the players call. No real phone has been tried with the new nets.

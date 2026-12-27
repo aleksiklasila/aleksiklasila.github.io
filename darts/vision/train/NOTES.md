@@ -9,6 +9,8 @@ Goal: the right field for every dart, also from a phone low on a stand, in bad l
 - Darts outside the board are mostly not noticed at all.
 - On two real videos of games the app of 25 December gets 59 of 61 darts right, but the way it follows the board was made with those two. They say little about other rooms. The videos are private and are not in this repository.
 - Listen to what the players call before trusting an answer read from a video by eye: three "wrong" darts of the new net were right.
+- The drawn games' answers were 0.5 to 1.2 mm off, as the board photos under them do not lie exactly. `lay.py` fits the fields by their colours, `rekey.py` writes the answers again. The old app then gets 14 of 33 rounds, not 13; the new one still 27.
+- Against the right places (`err.py`, `local.py`) a tip is 0.6 mm off in the middle case, the board under it 0.8 mm, and 0.55 mm after `offAt`. So the board is as large a part of what is left as the tip.
 - In whole games most lost darts were not the net's fault but the rules' around it: after the darts were pulled out the board was taken for hidden, a dart the first net did not see was taken for gone, marks in the wall for missed darts.
 
 ## Data
