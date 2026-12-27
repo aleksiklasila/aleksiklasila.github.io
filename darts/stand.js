@@ -120,6 +120,8 @@ const Stand = (() => {
         Samples.frame(on); // samples.js: the picture that is looked at now
         const began = performance.now();
         let res = await DartVision.stand(on.video, on.box, SIDE, on.cal);
+        // One that is only half seen: another picture often shows it, and that is much quicker than to find the board again.
+        for(let i = 0; i < 3 && my === run && res.state === 'unsure'; i++) { await pause(60); if(my === run) res = await DartVision.stand(on.video, on.box, SIDE, res.cal || on.cal); }
         if(my !== run) return;
         if(res.state !== 'ok') { hunt(); return; }
         known = glance(); newer = 0;
@@ -147,8 +149,9 @@ const Stand = (() => {
                 calm++; noise += (moved - noise) * 0.05;
                 if(calm < (eco ? 1 : 2)) continue;
                 const since = performance.now() - looked;
-                // A look at nothing new now and then keeps up with the light.
-                if(!(differs(now, known) > limit && since > 60) && !(again && since > (doubt ? 60 : eco ? 500 : 200)) && since < (eco ? 8000 : 4000) && !(since > 300 && judge.wants(performance.now()))) continue;
+                // A look at nothing new now and then keeps up with the light. In the middle of a round more often: a dark dart on a dark field hardly shows in the small picture.
+                const idle = eco ? 8000 : !isTurnOver() && performance.now() - stirred < 12000 ? Math.max(900, 4 * took) : 4000;
+                if(!(differs(now, known) > limit && since > 60) && !(again && since > (doubt ? 60 : eco ? 500 : 200)) && since < idle && !(since > 300 && judge.wants(performance.now()))) continue;
             }
             looked = performance.now();
             Samples.frame(on);
@@ -208,7 +211,7 @@ const Stand = (() => {
         const p = players[currentPlayerIndex], now = `${currentGameId}:${currentPlayerIndex}:${p ? (p.turnLogs || []).length : 0}`, n = count();
         if(round && round.key === now) return;
         judge.turn(t, !!round && round.game === currentGameId && n < round.n); wall.turn();
-        round = { key: now, n, game: currentGameId };
+        round = { key: now, n, game: currentGameId, at: t };
         guesses.clear(); closing(0);
     }
     const isGuess = (i) => [...guesses.values()].includes(i) && dartState[i].missed && !dartState[i].hand;
@@ -241,7 +244,8 @@ const Stand = (() => {
             if(at) {
                 const w = wall.look(big.out, big.w, big.h, t, at, stale);
                 for(const l of w.landed) judge.landed(l.since, l.r);
-                if(stale) judge.things(w);
+                if(!stale && w.gone) judge.visit({ from: t - 2600, to: t - 600, busy: 2000, reach: 0.1, top: 0.1 }); // nobody was noticed, but the darts were taken
+                if(stale || w.gone) judge.things(w);
                 stale = false;
             }
         }
@@ -571,8 +575,8 @@ const Stand = (() => {
             const was = placed.get(t.id); if(was && t.fields) Object.assign(was, { p: t.p, fields: t.fields });
             const d = was && was.idx >= 0 && was.step === step() && dartState[was.idx], f = Camera.fieldOf(t.p);
             if(!(t.looks >= (t.fields ? 3 : 5)) || !d || was.said || d.hand || d.val !== was.val || d.mult !== was.mult || d.x !== was.x || d.y !== was.y || Camera.sameField(f, was)) continue;
-            // Only when it is clearly there: to and fro over a wire would be worse than either.
-            if(t.fields ? t.fields[0].w < 0.65 : ![0, 1, 2, 3, 4, 5, 6, 7].every(k => Camera.sameField(f, Camera.fieldOf([t.p[0] + 2 * Math.cos(k * Math.PI / 4), t.p[1] + 2 * Math.sin(k * Math.PI / 4)])))) continue;
+            // Only when it is clearly there: to and fro over a wire would be worse than either. While more looks are coming it must be clearer still.
+            if(t.fields ? t.fields[0].w < (t.done ? 0.65 : 0.85) : ![0, 1, 2, 3, 4, 5, 6, 7].every(k => Camera.sameField(f, Camera.fieldOf([t.p[0] + 2 * Math.cos(k * Math.PI / 4), t.p[1] + 2 * Math.sin(k * Math.PI / 4)])))) continue;
             const picked = selectedSlot;
             throwDart(was.idx, f.val, f.mult, f.x, f.y);
             setBy[was.idx] = mark(was.idx);
@@ -590,8 +594,11 @@ const Stand = (() => {
         if(!res.cleared) for(const id of res.gone || []) drop(id);
         if(res.cleared && fell(res)) { /* it is on the floor, and the round goes on */ }
         else if(res.cleared || pulled) {
+            // Nobody throws, walks there and pulls out in five seconds: what was seen since the turn changed was a dart of the one before, or one that fell at once.
+            const old = round && performance.now() - round.at < 5000 && canThrow() && !hasTotal() && dartState.every((d, i) => !isThrown(d) || (!d.hand && !told.has(i) && [...placed.values()].some(m => m && m.step === step() && m.idx === i && !m.said)));
             placed.clear(); told.clear();
-            if(canThrow() && dartState.some(isThrown)) next();
+            if(old && dartState.some(isThrown)) { dartState = emptyDarts(); guesses.clear(); afterDartsChanged(); }
+            else if(canThrow() && dartState.some(isThrown)) next();
         }
         Samples.look(res, mine()); // samples.js: which darts are in that picture
         Online.eyeChanged();

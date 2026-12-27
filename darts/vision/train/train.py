@@ -8,7 +8,12 @@ class Shards(torch.utils.data.IterableDataset):
         i=torch.utils.data.get_worker_info().id; r=np.random.default_rng(int(time.time()*1000)%2**31+i*977); cv2.setNumThreads(1)
         while True:
             G=[glob.glob(W+g) for g in os.environ.get('SH','shards/tr-*.pkl').split(';')]; G=[g for g in G if g]; pick=[pickle.load(open(g[r.integers(len(g))],'rb')) for g in (G*3)[:max(3,len(G))]]; pool=[x for p in pick for x in p]
-            for j in r.permutation(len(pool)): yield one(pool[j],r)
+            for j in r.permutation(len(pool)):
+                if r.random()<.65 and inblack(pool[j]): continue
+                yield one(pool[j],r)
+def inblack(s): # drawn, and just inside a black field: the older shards have six of these for each one just outside, so most are left out
+    if s[2] is None or s[3]!='synth' or len(s)>5: return False
+    x,y=np.array(s[4])+(np.array(s[2])-99.5)/1.786; r=np.hypot(x,y); u=(np.degrees(np.arctan2(x,-y))+9)%360; k=u//18; u=u%18; return 20<r<159 and k%2==0 and r*np.sin(np.radians(min(u,18-u)))<4
 def one(s,r,aug=True):
     A,B=[cv2.imdecode(np.frombuffer(z,np.uint8),1) for z in s[:2]]; T=s[2]; Z=A.shape[0]
     a=r.uniform(0,2*np.pi) if aug else 0; k=np.exp(r.normal(0,.12)) if aug else 1; f=-1 if aug and r.random()<.5 else 1; sh=r.uniform(-7,7,2) if aug else np.zeros(2); c,d=k*np.cos(a),k*np.sin(a)

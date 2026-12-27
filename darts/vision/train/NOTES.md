@@ -11,6 +11,14 @@ Goal: the right field for every dart, also from a phone low on a stand, in bad l
 - Listen to what the players call before trusting an answer read from a video by eye: three "wrong" darts of the new net were right.
 - The drawn games' answers were 0.5 to 1.2 mm off, as the board photos under them do not lie exactly. `lay.py` fits the fields by their colours, `rekey.py` writes the answers again. The old app then gets 14 of 33 rounds, not 13; the new one still 27.
 - Against the right places (`err.py`, `local.py`) a tip is 0.6 mm off in the middle case, the board under it 0.8 mm, and 0.55 mm after `offAt`. So the board is as large a part of what is left as the tip.
+- Drawn games with a phone that stands still hide faults. Real phones sway: `sway.py` moves the picture, and playing the same recording at several phone speeds and from many starting moments (`jit.sh`, `speeds.sh`) showed darts that got lost or came from nowhere in one run out of ten.
+- Phantom darts have few causes, always the same: the flight of a dart that has just landed, the edge of the board when the phone has moved since the empty picture, a dart that another one hid for a moment, and what moves while the darts are pulled out. Each now has its own rule in `standStep`.
+- A dart that touches the rim and falls is seen there for a moment. When it vanished the app took it for pulled out and skipped a player. A faint guess past the doubles ring does not count any more, as a dart there scores nothing, and nothing ends a turn in its first five seconds.
+- Two darts close in time: the second was in the picture from before when the first had been made sure of, and was never looked at again. A look next to the empty board after each new dart finds it.
+- Letting the close-up net judge the first net's faint spots on the number ring too was no better: one drawn game got two darts worse, none better by more than one.
+- Count the extra rounds (`score.py`) as well as the darts: a made-up miss does not show in the darts, but it skips a player.
+- Any new rule about turns has to be played on both real games: a flight seen in front of the board was once taken for a dart in the wall, and ended the round when the next dart hid it.
+- The page tests must be run on the code that is published. Once they ran on an old copy for hours.
 - In whole games most lost darts were not the net's fault but the rules' around it: after the darts were pulled out the board was taken for hidden, a dart the first net did not see was taken for gone, marks in the wall for missed darts.
 
 ## Data
@@ -44,7 +52,10 @@ Goal: the right field for every dart, also from a phone low on a stand, in bad l
 | Mean of the weights of two stages of training | as good as the better one of the two, or slightly better | yes |
 | Mean of the weights of the old and the new first net | in between | no |
 | Mirrored or shifted looks added up | no better, 4 times the work | no |
+| The same without more work: each look of the ones that follow anyway is turned another way | tips more than 6 mm off: drawn 4.3% -> 3.4%, photos 8.7% -> 8.1% | yes |
+| Wider close-up net (1.09 instead of 0.48 million numbers), coarser pictures, guesses farther off, as many tips just inside a dark field as just outside | benchmark 92.6% -> 93.6%, tips more than 6 mm off: photos 8.8% -> 7.1%, drawn 5.6% -> 3.9% | yes |
+| Leaning the answer towards the far end of what has changed, as most big mistakes are up the shaft | no better | no |
 | Fields lined up around each dart by their colours | up to 1.2 mm at the edge of the home board | yes |
 | Pictures from before laid over the one of now by the board's place, for darts in the wall | false ones 50 -> 0 in one real game | yes |
 
-Next: a wider close-up net (it takes 6 ms, the first one 16), coarser pictures and guesses farther from the tip in training. The answer still depends a little on where the close-up is centred.
+Most drawn darts of the benchmark that are still wrong are hard to see by eye, dark on dark: it is close to what it can tell. More is to be won in whole games.

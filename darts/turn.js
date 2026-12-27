@@ -100,8 +100,8 @@ const Turn = (() => {
     // place: { mm: (x, y) -> millimetres on the plane of the board, out: how a dart leans in the picture, size: the board's width in pixels }
     const STAYS = 450, FAR = 450;
     function wall() {
-        let ref = null, waiting = null, id = 0, darts = [];
-        const forget = () => { ref = waiting = null; darts = []; };
+        let ref = null, waiting = null, id = 0, darts = [], fewer = 0;
+        const forget = () => { ref = waiting = null; darts = []; fewer = 0; };
 
         // The picture from before, laid over the one of now by the places of the board in them: a phone sways a little, and seams, holes
         // and edges must not look new because of it. Where it shows nothing, the one of now stands in.
@@ -193,10 +193,15 @@ const Turn = (() => {
         function look(now, w, h, t, place, visited = false) {
             const mine = () => darts.filter(d => !d.old).length, none = { landed: [], gone: 0, left: mine() };
             if(!ref || ref.w !== w || ref.h !== h) { ref = { pic: now, w, h, t, place }; waiting = null; darts = []; return { ...none, left: 0 }; }
-            if(visited) {
-                // A dart in the wall is gone when its place looks as it did before it came.
-                const still = darts.filter(d => { const c = changed(now, d.before, w, h, place).on; return d.cells.filter(([x, y]) => c[y * w + x]).length > 0.35 * d.cells.length; });
-                const gone = darts.filter(d => !d.old && !still.includes(d)).length;
+            // A dart in the wall is gone when its place looks as it did before it came.
+            const stay = () => darts.filter(d => { const c = changed(now, d.before, w, h, place).on; return d.cells.filter(([x, y]) => c[y * w + x]).length > 0.35 * d.cells.length; });
+            // They can also be gone without anybody having been noticed: all those beside the board, in two looks.
+            const beside = visited ? [] : darts.filter(d => !d.old && d.r > 185), here = beside.length ? stay() : [];
+            const lost = beside.some(d => here.includes(d)) ? 0 : beside.length, sure = lost > 0 && lost === fewer;
+            fewer = sure ? 0 : lost;
+            if(lost && !sure) return none;
+            if(visited || sure) {
+                const still = stay(), gone = darts.filter(d => !d.old && !still.includes(d)).length;
                 darts = still; ref = { pic: now, w, h, t, place }; waiting = null;
                 return { landed: [], gone, left: mine() };
             }
@@ -213,7 +218,7 @@ const Turn = (() => {
         }
         // Those that are there when the next turn begins are not of that turn.
         const turn = () => darts.forEach(d => { d.old = true; });
-        return { look, forget, turn, get busy() { return !!waiting; }, get darts() { return darts; } };
+        return { look, forget, turn, get busy() { return !!waiting || fewer > 0; }, get darts() { return darts; } };
     }
 
     // The plane of the board in a small picture; cal: the four points of the board in it (BoardMath.CAL).
@@ -289,7 +294,11 @@ const Turn = (() => {
         function dart(t, slots, since = 0) {
             const recent = list.filter(c => !c.dart && c.at > t - 5000 && c.at < t + 300 && c.at > since - 1200), p = slots.sure + slots.guessed > 0 || list.length ? weigh(t, slots).p : 0;
             // There is no fourth dart: with three thrown already and somebody seen at the board, little more is needed.
-            const over = p >= (slots.sure + slots.guessed > 2 && !recent.some(c => c.shown) ? 0.15 : LIKELY);
+            // The same when all three missed and nobody was seen, once it has been much longer than between two throws.
+            const full = slots.sure + slots.guessed > 2 && !recent.some(c => c.shown), seen = Math.min(t, since || t), last = Math.max(0, ...list.filter(c => c.at < seen - 1500).map(c => c.at));
+            const over = p >= (full ? 0.15 : LIKELY) || (full && !slots.sure && last > 0 && seen - last > 9000);
+            // Nobody was seen: they were there between the last throw and this one.
+            if(over && !visits.length) visits.push({ from: last, to: seen - 1500, busy: 0, reach: 0, top: 0 });
             const late = recent.filter(c => !(over && c.at < visits[visits.length - 1].to)), c = late.filter(c => !c.shown).pop() || late.pop();
             const was = c && c.shown ? c.id : 0;
             if(c) { if(c.thud) { heard.n++; loud.push(c.thud); if(loud.length > 15) loud.shift(); }}

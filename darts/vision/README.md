@@ -7,14 +7,22 @@ The network gets two pictures of the board, seen straight from the front: now, a
 - In hand: `../vision.js` adds up looks from a moving phone. A tip stays on the same spot of the board, a flight does not. Three sure darts fill in the round at once.
 - On a stand, or in a hand that stays about where it is: `../stand.js` watches for movement and scores each dart when it has landed. Pulling the darts out ends the turn.
 
-To compare with the picture before, the new one is laid exactly on it (`settle` in the worker), and the board is followed as the phone slides. The board that the network finds is then laid on its own borders between light, dark and coloured fields (`snap`).
+To compare with the picture before, the new one is laid exactly on it (`settle` in the worker), and the board is followed as the phone slides. A phone that sways has moved on since the board was found, so the place is taken anew from the first picture. When the picture still lies exactly on the one before but the board is read elsewhere, the place was wrong and is put right. The board that the network finds is then laid on its own borders between light, dark and coloured fields (`snap`).
 
 `close.onnx` has the last word on where a new dart is. It gets 80 mm of the board, twice as large as the first net sees it: before and now. It marks how likely the tip is in each of 72 x 72 places, or that there is none. The first net often takes the end of the barrel, on a white field, for the tip on the black one beside it. The second one was trained for just that.
 
 - It looks where the first net sees a tip. If there is none, it looks at both ends and the middle of what has changed (`ends`).
-- Several looks at the same dart are added up (`addLook`, `verdict`), the later ones count more. A dart counts from the second look on, or from the third when it is between two fields. A few more follow while it is already in the game, and it is moved quietly when another field is clearly more likely. What a player has tapped or said is not moved.
+- Several looks at the same dart are added up (`addLook`, `verdict`), the later ones count more. Each shows the net the picture turned or mirrored another way (`TURNS`), so that they do not all share one mistake. A dart counts from the second look on, or from the third when it is between two fields. A few more follow while it is already in the game, and it is moved quietly when another field is clearly more likely. What a player has tapped or said is not moved.
 - Around each dart the fields are lined up with their colours in the picture (`offAt`). That is up to 1.2 mm at the edge of the home board.
-- A dart is gone only when the close-up next to the empty board does not see it either.
+- A dart is gone only when the close-up next to the empty board does not see it either. For it to be still there, the picture must also clearly differ from the empty board around it.
+- The picture of the empty board is kept until the next empty one, also when the board is lost from sight and found again. What has landed meanwhile is then still a new dart. A new dart must also differ from the empty board: an arm or a shadow in the picture before it does not count.
+- Whether there is a tip and where it is are added up apart, so that a small shake between looks does not speak against a dart.
+- A faint spot that comes in the same look as a clear dart is that one's flight (`flight`). One that the first net has never seen needs clearer looks.
+- After each new dart, and now and then, the picture is also compared with the empty board: one that landed before the one before it was made sure of is in the picture from before, and shows only there. The tips that are known already are left out (`leaveOut`).
+- In the middle of a round the board is looked at about once a second, also when nothing seems to have moved: a dark dart on a dark field hardly shows in the small picture that `../stand.js` watches.
+- A dart that missed can hang in front of the board and be taken for a part of the empty one. When the board looks like an earlier empty one again, that one is taken back.
+- There is no fourth dart until the board has been empty. One that was hidden by another and shows again is the same one.
+- When two darts are close, the later looks at the first one leave out what is nearer to the second (`ownHalf`).
 
 With several phones in a shared game (`../online.js`) the host multiplies what each camera makes likely for a dart (`rank` in `../likely.js`) and takes the best field. What a player has tapped or said is not changed.
 
@@ -44,12 +52,24 @@ One look at one new dart, 347 pairs of pictures (half of them photos, half darts
 | on a dark field, less than 4 mm from a wire | 70.3% | 91.2% |
 | less than 3 mm from a wire | 67.2% | 89.1% |
 
+The close-up net was then made wider and trained on. On a larger set of 994 pairs one look went from 92.6% to 93.6% right, on dark fields from 94.3% to 94.9%.
+
 Whole games through the app, phone on a stand. A dart is right when it is among the three that stand when the round ends:
 
 | Games | Darts right, before | Darts right, now | Rounds with nothing to put right, before | now |
 |---|---|---|---|---|
 | drawn, 6 games from low down at boards never seen before, also misses | 68 of 99 | 90 of 99 | 14 of 33 | 27 of 33 |
 | two real videos of the home board, and the same made darker, narrower and tilted | 222 of 244 | 233 of 244 | 70 of 84 | 73 of 84 |
+
+After that the rules around the nets were worked on, again on the same games for both:
+
+| Games | Darts right, the version above | Darts right, now | Rounds with nothing to put right, above | now |
+|---|---|---|---|---|
+| drawn, 12 games | 186 of 207 | 192 of 207 | 54 of 69 | 56 of 69 |
+| 4 of them, filmed by a phone that sways | 64 of 72 | 69 of 72 | 17 of 24 | 21 of 24 |
+| the two real videos, each on three phones of different speed | 179 of 183 | 181 of 183 | 59 of 63 | 61 of 63 |
+
+In one of the swaying games a round was split in two, so a player was skipped.
 
 The two videos were used while the rules were made, so other rooms may do worse. What was thrown in them was read by eye and from what the players call. No real phone has been tried with the new nets.
 

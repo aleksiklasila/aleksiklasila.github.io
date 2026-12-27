@@ -52,7 +52,7 @@ const sessions = new Map();
 const ortShim = (base) => ({ env: { wasm: {} }, Tensor: ORT.Tensor, InferenceSession: { create: async (p) => {
     let f = path.join(base, p.replace(/\?.*/, '')); if(process.env.MODEL && /darts\.onnx/.test(p)) f = process.env.MODEL; if(process.env.CLOSE && /close\.onnx/.test(p)) f = process.env.CLOSE;
     if(!sessions.has(f)) sessions.set(f, await ORT.InferenceSession.create(f, { intraOpNumThreads: Number(process.env.THREADS || 2), interOpNumThreads: 1 }));
-    const s = sessions.get(f), part = /close/.test(p) ? 0.37 : 1; return { run: (x) => { runs += part; return s.run(x); }, release() {} };
+    const s = sessions.get(f), part = /close/.test(p) ? (fs.statSync(f).size > 3e6 ? 0.59 : 0.37) : 1; return { run: (x) => { runs += part; return s.run(x); }, release() {} };
 } } });
 class WorkerV {
     constructor(name) {
@@ -60,6 +60,7 @@ class WorkerV {
         const g = { console, Math, Float32Array, Float64Array, Uint8ClampedArray, Array, Object, Number, Promise, Error, Map, Set, URL, performance: perf, setTimeout: setTimeoutV, clearTimeout: clearV, navigator: {}, location: { href: 'http://x/' }, ort: ortShim(dir) };
         g.self = g; g.importScripts = (...l) => l.forEach(s => { s = s.replace(/\?.*/, ''); if(!/ort\./.test(s)) vm.runInContext(fs.readFileSync(path.join(dir, s), 'utf8'), g, { filename: s }); });
         g.postMessage = (data) => { if(process.env.DBG && data.res) { const r = data.res, st = g.stand; console.log('   ', (clock / 1000 + Number(from)).toFixed(1), r.state || 'look', 'sure', (r.sure || 0).toFixed(2), 'tips', (r.tips || []).length, 'gone', (r.gone || []).length, st ? 'odd ' + st.odd + ' dim ' + st.dim + ' away ' + st.tips.map(t => t.away || 0) + ' cands ' + (st.cands || []).map(c => c.sure.toFixed(2) + '/' + c.first.toFixed(2) + '/' + c.n + '@' + vm.runInContext('onBoard', g)(c.p).map(Math.round)).join(' ') : ''); } const cost = 25 + (runs - me.was) * RUN; real--; later(Math.max(clock, me.free) + cost, () => { me.free = clock; me.onmessage && me.onmessage({ data }); }); };
+        if(process.env.DUMP) { let nd = 0; g.dump = (x, c, sure) => { const t = clock / 1000 + Number(from); if(t < Number(process.env.DUMP.split('-')[0]) || t > Number(process.env.DUMP.split('-')[1])) return; fs.writeFileSync(`${process.env.DUMPTO}/${t.toFixed(2)}-${nd++}-${c.map(Math.round)}-${sure.toFixed(2)}.f32`, Buffer.from(x.buffer)); }; }
         vm.createContext(g);
         vm.runInContext(fs.readFileSync(f, 'utf8').replace('let stand = null;', 'var stand = null;'), g, { filename: f });
         this.g = g; this.free = 0;
@@ -81,7 +82,7 @@ const numbers = src.match(/const (sectors|SECTORS|numbers|boardNumbers|order)\s*
 run(`var players = [{ name: 'A', score: 501, turnLogs: [], history: [] }], currentPlayerIndex = 0, gameActive = true, gameMode = 'countup', bullOff = false, selectedSlot = null, currentGameId = 1, gameRev = 0, maybes = [];
 var emptyDarts = () => [0, 1, 2].map(() => ({ val: 0, mult: 1, missed: false })), dartState = emptyDarts(), isThrown = (d) => !!d.val || !!d.missed || d.total !== undefined, hasTotal = () => false;
 var isTurnOver = () => dartState.every(isThrown), canThrow = () => true, activeDartIndex = () => isTurnOver() ? -1 : dartState.findIndex(d => !isThrown(d));
-var updateGameState = () => {}, afterDartsChanged = () => {}, offerInstead = () => {}, dropInstead = () => {}, cameraShown = () => false, calculateScore = () => ({}), dartLabel = (d) => ['', '', 'D', 'T'][d.m] + (d.v === 50 ? 'Bull' : d.v);
+var updateGameState = () => {}, afterDartsChanged = () => {}, offerInstead = () => {}, nudgeNext = () => {}, dropInstead = () => {}, cameraShown = () => false, calculateScore = () => ({}), dartLabel = (d) => ['', '', 'D', 'T'][d.m] + (d.v === 50 ? 'Bull' : d.v);
 function throwDart(idx, val, mult, x, y) { if(idx < 0) return; const was = dartState[idx]; dartState[idx] = { val, mult, missed: val === 0, ...(val ? { x: Math.round(x), y: Math.round(y) } : {}) }; LOG.push({ t: performance.now(), what: isThrown(was) ? 'fix' : 'dart', slot: idx, name: val ? dartLabel({ v: val, m: mult }) : '0' }); }
 function manualNext() { LOG.push({ t: performance.now(), what: 'next', round: dartState.map(d => !isThrown(d) ? '-' : d.val ? dartLabel({ v: d.val, m: d.mult }) : '0') }); dartState = emptyDarts(); gameRev++; players[0].turnLogs.push({}); }`, 'page');
 for(const n of ['getBoardCoordinates', 'fieldAt']) run(func(n), n);
@@ -96,6 +97,7 @@ for(const f of ['board-math.js', 'vision.js', 'turn.js', 'camera.js', 'stand.js'
 })();
 (async () => {
     await new Promise(r => setTimeout(r, 1500));
+    while(!g.stream) await new Promise(r => setTimeout(r, 200)); // a busy machine
     run('Stand.start(stream, video)', 'start');
     const flush = async () => { do { await new Promise(r => setImmediate(r)); } while(real > 0); await new Promise(r => setImmediate(r)); };
     await flush();

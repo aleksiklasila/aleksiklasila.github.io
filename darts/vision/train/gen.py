@@ -41,10 +41,10 @@ def spot(r): # where a dart lands: often a dark field beside a wire, a ring, or 
     q=r.random()
     if q<.05: R=abs(r.normal(0,11)); a=r.uniform(0,360) # the bull
     elif q<.27: R=172*np.sqrt(r.random()); a=r.uniform(0,360)
-    elif q<.62: # dark field, close to the bright one next to it
-        s=2*r.integers(0,10); a=s*18+(9-min(8.6,abs(r.normal(0,1.)) *(r.choice([1.2,3]))))*r.choice([-1,1]); R=r.choice([r.uniform(18,98),r.uniform(110,161)])
+    elif q<.62: # beside a wire, as often in the black field as in the white one: else the net leans over it
+        s=2*r.integers(0,10); a=s*18+(9+min(8.6,abs(r.normal(0,1.))*r.choice([1.2,3]))*r.choice([-1,1]))*r.choice([-1,1]); R=r.choice([r.uniform(18,98),r.uniform(110,161)])
     elif q<.8: R=r.choice([6.4,16,99,109,162,172])+r.normal(0,3.2); a=r.uniform(0,360)
-    elif q<.9: s=2*r.integers(0,10); a=s*18+r.uniform(-9,9); R=r.choice([r.uniform(18,98),r.uniform(110,161)])
+    elif q<.9: s=r.integers(0,20); a=s*18+r.uniform(-9,9); R=r.choice([r.uniform(18,98),r.uniform(110,161)])
     else: R=r.uniform(173,232); a=r.uniform(0,360)
     a=np.radians(a); return np.array([R*np.sin(a),-R*np.cos(a)])
 _w={}
@@ -126,5 +126,5 @@ if __name__=='__main__':
         # a few from the same photos in a row are cheap: the photos are kept in memory
         try: A,B,T,k,c=make(r,D,share,none)
         except (cv2.error,ValueError,FloatingPointError) as e: bad+=1; continue
-        S.append((enc(A),enc(B),None if T is None else [float(T[0]),float(T[1])],k,c))
+        S.append((enc(A),enc(B),None if T is None else [float(T[0]),float(T[1])],k,c,1))
     pickle.dump(S,open(out+'.tmp','wb')); os.rename(out+'.tmp',out); print(out,len(S),'bad',bad)

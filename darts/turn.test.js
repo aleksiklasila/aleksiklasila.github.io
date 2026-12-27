@@ -135,16 +135,28 @@ const stories = [
     ['a dart is straightened', [...dart(9000), ...dart(12000), ...dart(15000), ...walk(18000, 21000)], 0, 0],
     ['noises while they talk', [...thud(9000, 0.7), ...dart(9400), ...thud(20000, 0.15), ...thud(24000, 0.2), ...thud(31000, 0.1)], 0, 0],
     ['the phone is put right', [...dart(9000), ...walk(12000, 15000, { shook: true, top: 0.9 })], 0, 0],
-    ['the change was missed', [...thud(9000), ...thud(12000), ...thud(15000), ...walk(17000, 18100, { reach: 0.03, top: 0.1 }), ...dart(24000)], 1, 3]
+    ['the change was missed', [...thud(9000), ...thud(12000), ...thud(15000), ...walk(17000, 18100, { reach: 0.03, top: 0.1 }), ...dart(24000)], 1, 3],
+    ['nobody was seen at the board', [...thud(9000), ...thud(12000), ...thud(15000), ...dart(28000)], 1, 3],
+    ['the third is slow', [...dart(9000), ...thud(12000), ...dart(26000)], 0, 1]
 ];
 function tell([name, ev, ends, zeros]) {
     const got = play({ ev: ev.slice().sort((a, b) => a.t - b.t), end: Math.max(...ev.map(e => e.t)) + 9000 }), z = got.length ? got.zeros[0] : got.left.guessed;
     if(got.length !== ends || z !== zeros) { console.error(`FAIL ${name}: ${got.length} turns ended, ${z} zeros`); process.exitCode = 1; }
 }
 
+// A dart in the wall that is taken without anybody having been seen, on a made-up wall: 4 mm a pixel, the bull at 90, 70.
+function taken() {
+    const w = 240, h = 135, r = dice(5), bare = Float32Array.from({ length: w * h * 3 }, () => r.in(90, 104));
+    const place = { mm: (x, y) => [(x - 90) * 4, (y - 70) * 4], px: (a, b) => [a / 4 + 90, b / 4 + 70], out: [6, -10], size: 85 };
+    const pic = (dart, x = 150) => { const p = bare.map(v => v + r.in(-1.5, 1.5)); if(dart) for(let i = 0; i < 14; i++) for(let k = 0; k < 4; k++) p.fill(20, ((60 - i) * w + x + (i >> 1) + k) * 3, ((60 - i) * w + x + 1 + (i >> 1) + k) * 3); return p; };
+    const play = (wall, x) => [[0, 0], [1000, 1], [1500, 1], [3500, 1], [5500, 0], [5750, 0], [7750, 0]].map(([t, dart]) => { const l = wall.look(pic(dart, x), w, h, t, place); return l.landed.length + '/' + l.gone; }).join(' ');
+    const beside = play(Turn.wall(), 150), on = play(Turn.wall(), 110); // the flight of one on the board tells nothing
+    if(beside !== '0/0 0/0 1/0 0/0 0/0 0/1 0/0' || on !== '0/0 0/0 1/0 0/0 0/0 0/0 0/0') { console.error('FAIL darts taken from the wall:', beside, '|', on); process.exitCode = 1; }
+}
+
 module.exports = { game, play, count, dice };
 if(require.main === module) {
-    stories.forEach(tell);
+    stories.forEach(tell); taken();
     const games = Number(process.argv[2]) || 150;
     console.log('darts on the board: turns ended right, never, wrong ends per turn, wait after the darts were out');
     for(const [name, mic, steady] of [['microphone', true, true], ['microphone, phone sways', true, false], ['no microphone', false, true], ['no microphone, sways', false, false]]) {
