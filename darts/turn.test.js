@@ -74,7 +74,7 @@ function play(g, old = false) {
             if(e.k === 'visit') { busy = false; if(!old) j.visit(e.v); }
             if(e.k === 'dart') {
                 if(old) { if(slots.sure < 3) slots.sure++; tips++; continue; }
-                const d = j.dart(e.t, slots, e.since);
+                const d = j.dart(e.t, slots, e.since, e.stay);
                 if(d.over) { over(e.t); tips = 0; }
                 tips++;
                 if(d.instead && slots.guessed) slots.guessed--;
@@ -83,6 +83,7 @@ function play(g, old = false) {
             if(e.k === 'gone' && tips) { tips = 0; if(slots.sure + slots.guessed) over(e.t); }
             if(old) continue;
             if(e.k === 'stuck') tips = 0;
+            if(e.k === 'lost') j.board(e.t, tips, 1); // one was hidden for a moment
             if(e.k === 'thud') j.thud(e.at || e.t - 270, e.s);
             if(e.k === 'flash') j.flash(e.at);
             if(e.k === 'landed') j.landed(e.at, e.r);
@@ -137,7 +138,8 @@ const stories = [
     ['the phone is put right', [...dart(9000), ...walk(12000, 15000, { shook: true, top: 0.9 })], 0, 0],
     ['the change was missed', [...thud(9000), ...thud(12000), ...thud(15000), ...walk(17000, 18100, { reach: 0.03, top: 0.1 }), ...dart(24000)], 1, 3],
     ['nobody was seen at the board', [...thud(9000), ...thud(12000), ...thud(15000), ...dart(28000)], 1, 3],
-    ['the third is slow', [...dart(9000), ...thud(12000), ...dart(26000)], 0, 1]
+    ['the third is slow', [...dart(9000), ...thud(12000), ...dart(26000)], 0, 1],
+    ['two are still in', [...dart(9000), ...dart(12000), { t: 13000, k: 'lost' }, ...walk(14000, 17000), { t: 20000, k: 'dart', stay: 2 }], 0, 0]
 ];
 function tell([name, ev, ends, zeros]) {
     const got = play({ ev: ev.slice().sort((a, b) => a.t - b.t), end: Math.max(...ev.map(e => e.t)) + 9000 }), z = got.length ? got.zeros[0] : got.left.guessed;

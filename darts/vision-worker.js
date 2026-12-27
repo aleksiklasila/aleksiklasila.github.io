@@ -686,6 +686,14 @@ function verdict(t) {
     const list = [...fields].map(([f, o]) => { const mid = [o.x / o.near, o.y / o.near]; return { q: fieldNumber(onField(t, mid)) === f ? mid : o.at, w: o.w / Math.max(1e-9, there) }; }).sort((a, b) => b.w - a.w).slice(0, 6);
     return { sure: 1 / (1 + Math.exp(-k * t.odds)), p: list.length ? list[0].q : peak, fields: list };
 }
+// Have the looks at this dart also spoken for that place? Then what is seen there is the same dart.
+function mayBe(tip, p) {
+    if(!tip.t || !tip.t.log) return false;
+    const k = (1 + SHARE * (tip.t.sum - 1)) / tip.t.sum, top = Math.max(...tip.t.log);
+    let here = 0, all = 0;
+    tip.t.log.forEach((v, i) => { const w = Math.exp((v - top) * k), q = placeOf(tip.t.c, i); all += w; if(Math.hypot(q[0] - p[0], q[1] - p[1]) < 5) here += w; });
+    return here > 0.08 * all;
+}
 // Next to the empty board the darts that are in already show as well: their tips are not asked about.
 function leaveOut(log, c, ref) {
     if(ref !== stand.empty || ref === stand.ref) return;
@@ -819,7 +827,7 @@ async function standStep({ data, w, h, cal, idle = [] }) {
             if(t.sure > 0.1) { t.off = offAt(ref, t.p); Object.assign(t, verdict(t)); }
         }
         known.sort((a, b) => b.sure - a.sure).forEach(t => {
-            if(t.sure < (t.n > 1 ? 0.3 : 0.1) || t.n > 7 || bareAt(t.p, t.ref) || out.some(o => near(o.p, t.p) || (t.first < NEW_MIN && apart(o.p, t.p) < BARREL)) || (t.first < 0.3 && Math.hypot(...onBoard(t.p)) > 171) || stand.tips.some(o => apart(o.p, t.p) < 2)) return;
+            if(t.sure < (t.n > 1 ? 0.3 : 0.1) || t.n > 7 || bareAt(t.p, t.ref) || out.some(o => near(o.p, t.p) || (t.first < NEW_MIN && apart(o.p, t.p) < BARREL)) || (t.first < 0.3 && Math.hypot(...onBoard(t.p)) > 171) || stand.tips.some(o => apart(o.p, t.p) < 2 || (apart(o.p, t.p) < 14 && mayBe(o, t.p)))) return; // a dart that is in can show again
             out.push(t);
         });
         stand.cands = out;
@@ -942,7 +950,7 @@ async function standStep({ data, w, h, cal, idle = [] }) {
         again.left--;
         const log = await closeUp(levels, stand.m, again.t.ref, again.t.c, again.t.n);
         if(log && ownHalf(again, log)) { addLook(again.t, log); const v = verdict(again.t); if(v.sure > 0.5) { again.t.fields = v.fields; again.t.p = again.p = v.p; } }
-        if(!again.left) again.t.ref = again.t.log = null;
+        if(!again.left) again.t.ref = null;
     }
     // Something has changed that is not understood: look again before taking it for granted.
     let odd = 0;

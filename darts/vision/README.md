@@ -22,6 +22,7 @@ To compare with the picture before, the new one is laid exactly on it (`settle` 
 - In the middle of a round the board is looked at about once a second, also when nothing seems to have moved: a dark dart on a dark field hardly shows in the small picture that `../stand.js` watches.
 - A dart that missed can hang in front of the board and be taken for a part of the empty one. When the board looks like an earlier empty one again, that one is taken back.
 - There is no fourth dart until the board has been empty. One that was hidden by another and shows again is the same one.
+- While it lands a dart may be seen in two places. When one of them is soon gone, it was never there (`twin` in `../stand.js`). A place that the looks at a dart have already spoken for is not a second dart (`mayBe`).
 - When two darts are close, the later looks at the first one leave out what is nearer to the second (`ownHalf`).
 
 With several phones in a shared game (`../online.js`) the host multiplies what each camera makes likely for a dart (`rank` in `../likely.js`) and takes the best field. What a player has tapped or said is not changed.
@@ -66,10 +67,8 @@ After that the rules around the nets were worked on, again on the same games for
 | Games | Darts right, the version above | Darts right, now | Rounds with nothing to put right, above | now |
 |---|---|---|---|---|
 | drawn, 12 games | 186 of 207 | 192 of 207 | 54 of 69 | 56 of 69 |
-| 4 of them, filmed by a phone that sways | 64 of 72 | 69 of 72 | 17 of 24 | 21 of 24 |
+| 4 of them, filmed by a phone that sways | 64 of 72 | 70 of 72 | 17 of 24 | 22 of 24 |
 | the two real videos, each on three phones of different speed | 179 of 183 | 181 of 183 | 59 of 63 | 61 of 63 |
-
-In one of the swaying games a round was split in two, so a player was skipped.
 
 The two videos were used while the rules were made, so other rooms may do worse. What was thrown in them was read by eye and from what the players call. No real phone has been tried with the new nets.
 

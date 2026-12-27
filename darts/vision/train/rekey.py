@@ -8,7 +8,7 @@ def names(p):
         q=field(p+np.array(a)); o.append(q) if q not in o else 0
     return '|'.join(o)
 def tags(p): f=field(p); return ('m' if f=='0' else 'w' if wire(p)<3 else '') if f in('0','25','Bull') else ('w' if wire(p)<3 else '')+('d' if NUM.index(int(f.strip('TD')))%2==0 else '')
-for g in range(2,13):
+for g in map(int,sys.argv[1:]) if len(sys.argv)>1 else range(2,13):
     if not os.path.exists(B+f'{g}.json.old'): shutil.copy(B+f'{g}.json',B+f'{g}.json.old')
     j=json.load(open(B+f'{g}.json.old')); k=json.load(open(B+f'{g}.pos')); n=0; i=0
     for T in j['truth']:

@@ -291,12 +291,13 @@ const Turn = (() => {
         // A dart was found on the board; it may have landed some seconds ago.
         // Gives what it replaces: { over: the turn before it has ended, instead: the throw that was taken for a miss }
         // since: when the board began to look different; one that was thrown well before that is another one.
-        function dart(t, slots, since = 0) {
+        function dart(t, slots, since = 0, stay = 0) { // stay: so many darts of this round are still seen in the board
             const recent = list.filter(c => !c.dart && c.at > t - 5000 && c.at < t + 300 && c.at > since - 1200), p = slots.sure + slots.guessed > 0 || list.length ? weigh(t, slots).p : 0;
             // There is no fourth dart: with three thrown already and somebody seen at the board, little more is needed.
             // The same when all three missed and nobody was seen, once it has been much longer than between two throws.
             const full = slots.sure + slots.guessed > 2 && !recent.some(c => c.shown), seen = Math.min(t, since || t), last = Math.max(0, ...list.filter(c => c.at < seen - 1500).map(c => c.at));
-            const over = p >= (full ? 0.15 : LIKELY) || (full && !slots.sure && last > 0 && seen - last > 9000);
+            // Whoever pulls darts out takes them all: with two still in, it is the same round.
+            const over = stay < 2 && (p >= (full ? 0.15 : LIKELY) || (full && !slots.sure && last > 0 && seen - last > 9000));
             // Nobody was seen: they were there between the last throw and this one.
             if(over && !visits.length) visits.push({ from: last, to: seen - 1500, busy: 0, reach: 0, top: 0 });
             const late = recent.filter(c => !(over && c.at < visits[visits.length - 1].to)), c = late.filter(c => !c.shown).pop() || late.pop();
