@@ -351,7 +351,8 @@ const Turn = (() => {
         }
         // Not yet: somebody has said so with a tap.
         const no = () => { visits = []; soon = 0; gone = 0; wall.gone = 0; };
-        return { thud, flash, landed, dart, known, board, wants, here, away, moved, visit, things, read, turn, no, get throws() { return list; }, get visits() { return visits; } };
+        const hold = () => { soon = 0; }; // somebody is saying something
+        return { thud, flash, landed, dart, known, board, wants, here, away, moved, visit, things, read, turn, no, hold, get throws() { return list; }, get visits() { return visits; } };
     }
     return { eye, wall, place, judge, SOON };
 })();

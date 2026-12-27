@@ -193,6 +193,7 @@ const Stand = (() => {
         const { video } = on, k = side / Math.max(video.videoWidth, video.videoHeight), w = Math.round(video.videoWidth * k), h = Math.round(video.videoHeight * k);
         if(scene.width !== w || scene.height !== h) { scene.width = w; scene.height = h; }
         const ctx = scene.getContext('2d', { willReadFrequently: true });
+        ctx.imageSmoothingQuality = 'medium'; // otherwise single pixels are picked, and a dart in flight drowns in the grain
         ctx.drawImage(video, 0, 0, w, h);
         const d = ctx.getImageData(0, 0, w, h).data, out = new Float32Array(w * h * 3);
         for(let i = 0, j = 0; i < d.length; i += 4) { out[j++] = d[i]; out[j++] = d[i + 1]; out[j++] = d[i + 2]; }
@@ -256,7 +257,7 @@ const Stand = (() => {
 
     function decide(t) {
         // In a hand the whole picture moves, and that tells nothing.
-        if(!canThrow() || bullOff || Online.eyeOnly() || !settled() || Voice.listening === 'asked') { closing(0); return; }
+        if(!canThrow() || bullOff || Online.eyeOnly() || !settled() || Voice.listening === 'asked') { judge.hold(); closing(0); return; }
         const d = judge.read(t, slots());
         if(d.over) { next(); return; }
         for(const c of d.miss) {
