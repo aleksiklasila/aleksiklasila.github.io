@@ -57,8 +57,9 @@ const SpeechLetters = (() => {
             if(text && s.last && (so.edge || so.end)) put(0, s.at, 0, -99);
         }).forEach((s, k) => {
             if(!grammar.next(s.at).end) return;
-            const text = k.trim(), old = got.get(text), fit = add(old ? old.fit : OUT, add(s.b, s.n));
-            got.set(text, { text, fit, s: fit });
+            // With or without a pause between the words it is the same thing.
+            const text = k.trim(), old = got.get(s.at), one = add(s.b, s.n), fit = add(old ? old.fit : OUT, one), top = !old || one > old.one;
+            got.set(s.at, { text: top ? text : old.text, one: top ? one : old.one, fit, s: fit });
         });
         return best(got, 12);
     }
@@ -93,14 +94,17 @@ const SpeechLetters = (() => {
         return best(got, 8);
     }
 
-    // [{text, p}], the likeliest first. All that is clearly said in the game comes out in the game's words, and the rest as it sounds.
+    // How well a text fits its sound, 0-1. What noise is heard as fits far worse than what was said, the more so the shorter it is.
+    const clear = (x) => ({ ...x, clear: Math.max(0, Math.min(1, 1 + x.fit / (1.5 + 0.35 * x.text.replace(/ /g, '').length))) });
+
+    // [{text, p, clear}], the likeliest first. All that is clearly said in the game comes out in the game's words, and the rest as it sounds.
     function texts(lp, grammar, words) {
         const free = plain(lp);
         if(!free.length) return [];
         const game = within(lp, grammar);
-        if(game.length && game[0].fit - free[0].fit >= -GAME - LONGER * Math.max(0, game[0].text.length - FROM)) return game;
+        if(game.length && game[0].fit - free[0].fit >= -GAME - LONGER * Math.max(0, game[0].text.length - FROM)) return game.map(clear);
         const loose = ofWords(lp, words);
-        return loose.length && loose[0].fit - free[0].fit > -WORDS ? loose : free;
+        return (loose.length && loose[0].fit - free[0].fit > -WORDS ? loose : free).map(clear);
     }
 
     // As loud as the network is used to.

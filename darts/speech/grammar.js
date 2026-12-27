@@ -36,11 +36,12 @@ const SpeechGrammar = (() => {
 
     const known = {}; // the grammars of the game
     // round: a whole round or its sum may be said too, as when nothing has been put in yet; 'clock': what is said in Around the Clock.
-    const sayings = (round = false) => known[round] = known[round] || grammar((say, row) => {
+    // names: the players. A name that is not known is easily heard as a number: "Aleksi" as "yksi".
+    const sayings = (round = false, names = []) => known[`${round} ${names}`] = known[`${round} ${names}`] || grammar((say, row) => {
         const ones = [['yksi', 'yks', 'ykkönen'], ['kaksi', 'kaks', 'kakkonen'], ['kolme', 'kolmonen'], ['neljä', 'nelonen'], ['viisi', 'viis', 'vitonen', 'viitonen'], ['kuusi', 'kuus', 'kutonen', 'kuutonen'],
             ['seitsemän', 'seittemän', 'seiska'], ['kahdeksan', 'kaheksan', 'kasi'], ['yhdeksän', 'yheksän', 'ysi']];
         const teens = ones.flatMap(l => l.slice(0, 2)).filter(w => !/nen$|ka$|si$/.test(w) || /^(yksi|kaksi|viisi|kuusi)$/.test(w)).concat('ysi', 'kasi').flatMap(w => [`${w}toista`, `${w}toist`]);
-        const twenty = ['kaksikymmentä', 'kakskyt'];
+        const twenty = ['kaksikymmentä', 'kakskymmentä', 'kakskyt'];
         const number = [...ones.flat(), 'kymmenen', 'kymppi', ...teens, ...twenty], ring = ['tripla', 'tupla'];
         const dart = (at) => row(at, [(a) => row(a, ['', 'sinkku', ...ring], number), 'ohi', 'huti', 'bulli', 'napakymppi', 'ulkobulli', 'tuplabulli']);
         const place = ['eka', 'ensimmäinen', 'toka', 'toinen', 'kolmas', 'vika', 'viimeinen'], not = ['ei ollu', 'ei ollut', 'ei oo', 'ei ole', 'ei', 'se ei ollu', 'se ei ollut'];
@@ -76,6 +77,8 @@ const SpeechGrammar = (() => {
         say(['tokan kohalla', 'ekan kohalla', 'vikan kohalla'], ['on', 'oli'], ['virhe', 'väärin'], ['', 'se oli', 'se on'], dart);
         say([...place, ...number], ['piti olla', 'pitäis olla', 'pitäisi olla', 'kuuluis olla', 'kuuluu olla'], dart);
         say(['eka ja toka', 'eka ja vika', 'toka ja vika', 'kaikki', 'molemmat', 'loput', 'muut', 'kaks vikaa', 'kaks ekaa'], ['', 'oli', 'meni'], ['ohi', 'huti']);
+        say(['korjaus', 'korjaa', 'ei kun', 'eikun'], dart);
+        say(['', 'no'], ['kaks', 'kaksi', 'kolme'], ['ohi', 'hutia']);
         if(round === 'clock') {
             const hit = ['osuma', 'osui', 'osu', 'ohi', 'huti'], many = ['yks', 'yksi', 'kaks', 'kaksi', 'kolme'];
             say(['', 'eka'], hit, ['', 'ja', 'sitten', 'toka'], hit, ['', 'ja', 'sitten', 'vika', 'kolmas'], hit);
@@ -91,7 +94,6 @@ const SpeechGrammar = (() => {
         } else if(round) {
             say(['', 'heitin', 'tuli', 'no', 'ensin', 'eka', 'sieltä tuli', 'sain', 'merkkaa'], dart, ['', 'ja', 'sitten', 'toka'], dart, ['', 'ja', 'sitten', 'ja vielä', 'sitten vielä', 'lopuks', 'kolmas', 'vika'], dart);
             const many = ['kaks', 'kaksi', 'kolme'];
-            say(['', 'no'], many, ['ohi', 'hutia']);
             say(dart, ['', 'ja', 'sitten'], many.slice(0, 2), ['ohi', 'hutia']);
             say(dart, ['', 'ja', 'sitten'], ['loput', 'muut'], ['ohi', 'huti']);
             const times = (at) => row(at, ['kaks kertaa', 'kaksi kertaa', 'kahdesti', 'kolme kertaa', 'kolmesti'], dart);
@@ -100,10 +102,19 @@ const SpeechGrammar = (() => {
             const small = [...ones.flat(), 'kymmenen', 'kymppi', ...teens], below = (at) => row(at, [...small, (a) => row(a, tens.flat(), ['', ...ones.flat()])]);
             say(['', 'yhteensä', 'se oli', 'se on', 'tuli', 'sain', 'no niin', 'merkkaa', 'laita', 'heitin'], [below, (at) => row(at, ['sata', 'satanen']), (at) => row(at, 'sata', below)], ['', 'pistettä']);
         }
-        const undo = ['kumoa', 'peru', 'peruuta', 'poista'];
+        const undo = ['kumoa', 'peru', 'peruuta', 'poista'], last = ['toi', 'se', 'tuo', 'viimeinen', 'edellinen'], thing = ['', 'tikka', 'heitto'];
         say(['hups', 'oho', 'ei', 'eiku', 'ei kun', 'no', 'hei'], undo.slice(0, 3));
-        say(undo, ['toi', 'se', 'tuo', 'viimeinen', 'edellinen']);
-        say(['kumoa', 'peru', 'peruuta', 'seuraava', 'seuraava pelaaja', 'seuraavan vuoro', 'vuoro vaihtuu', 'valmis', 'vaihto', 'ohi meni', 'se meni ohi', 'uusi peli', 'uusintaottelu', 'otetaan revanssi', 'revanssi', 'kenen vuoro', 'kuka heittää', 'mikä on tilanne', 'mikä tilanne',
+        say(undo, last, thing);
+        say(['ota', 'otetaan'], [...last, 'toi viimeinen', 'se viimeinen'], 'pois');
+        say(['kumoa', 'peru', 'tyhjennä', 'nollaa', 'poista'], ['', 'koko'], 'kierros');
+        say(['ota pois', 'ota pois viimeinen', 'tyhjennä', 'nollaa', 'ei ollut', 'ei ollut mitään', 'palauta', 'palauta se', 'palauta viimeinen', 'tee uudelleen', 'tee uudestaan', 'tauko', 'pidetään tauko', 'jatka', 'jatketaan', 'jatkuu', 'peli jatkuu', 'jatka peliä']);
+        const who = names.map(letters).filter(n => n.length > 1);
+        if(who.length) {
+            say(['', 'seuraava', 'seuraava pelaaja', 'seuraavana', 'seuraava heittäjä', 'vuorossa', 'no niin', 'hyvä'], who);
+            say(who.map(n => `${n}n`), 'vuoro');
+            say(who, 'heittää');
+        }
+        say(['kumoa', 'peru', 'peruuta', 'seuraava', 'seuraava pelaaja', 'seuraavan vuoro', 'seuraava heittäjä', 'seuraava heittää', 'vuoro vaihtuu', 'valmis', 'no niin seuraava', 'vaihto', 'ohi meni', 'meni ohi', 'se meni ohi', 'uusi peli', 'uusintaottelu', 'otetaan revanssi', 'revanssi', 'kenen vuoro', 'kuka heittää', 'mikä on tilanne', 'mikä tilanne',
             'paljonko on jäljellä', 'paljon jäljellä', 'paljonko mulla on vielä', 'mitä mun pitää heittää', 'mitä heitän', 'mihin kannattaa heittää']);
     });
 
