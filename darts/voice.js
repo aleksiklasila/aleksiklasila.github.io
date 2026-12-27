@@ -37,7 +37,7 @@ const Voice = (() => {
     // --- THE NETWORK ---
     const Net = (() => {
         const TRIES = 'darts_pro_voice_tries';
-        let worker = null, state = saved('darts_pro_voice_net') ? 'saved' : 'none', share = 0, count = 0, slow = false, late = false; // none, saved, loading, ready
+        let worker = null, state = saved('darts_pro_voice_net') ? 'saved' : 'none', share = 0, count = 0, pace = 0; // none, saved, loading, ready
         const waiting = new Map();
 
         function start() {
@@ -57,11 +57,11 @@ const Voice = (() => {
                 else if(data.is === 'downloaded') store('darts_pro_voice_net', '1');
                 else if(data.is === 'ready') {
                     if(tries < 2) store(TRIES, 0);
-                    state = 'ready'; slow = data.pace > 0.3; late = data.pace > 0.9;
-                    if(slow && !window.crossOriginIsolated && navigator.serviceWorker) navigator.serviceWorker.register('isolate.js').catch(() => {}); // faster from the next visit on
+                    state = 'ready'; pace = data.pace;
+                    if(pace > 0.3 && !window.crossOriginIsolated && navigator.serviceWorker) navigator.serviceWorker.register('isolate.js').catch(() => {}); // faster from the next visit on
                     if(!known) toast(say('ready'), 4000);
                     render();
-                } else if(data.is === 'heard') { const w = waiting.get(data.id); waiting.delete(data.id); if(w) w.ok(data.texts); }
+                } else if(data.is === 'heard') { pace = Math.min(pace, data.pace || pace); const w = waiting.get(data.id); waiting.delete(data.id); if(w) w.ok(data.texts); }
                 else if(data.is === 'failed') fail(data.error, known);
             };
             worker.onerror = (e) => { e.preventDefault(); fail(e.message, known); };
@@ -93,7 +93,8 @@ const Voice = (() => {
             });
         }
 
-        return { start, hear, get slow() { return slow; }, get late() { return late; }, get state() { return state; }, get share() { return share; }, usable: () => state === 'saved' || state === 'ready' || (state === 'loading' && !!saved('darts_pro_voice_net')) };
+        return { start, hear, get slow() { return pace > 0.3; }, get late() { return pace > 0.9; }, // too slow for the open microphone, until it has once been quicker
+             get state() { return state; }, get share() { return share; }, usable: () => state === 'saved' || state === 'ready' || (state === 'loading' && !!saved('darts_pro_voice_net')) };
     })();
 
     // --- LISTENING WITH THE NETWORK ---

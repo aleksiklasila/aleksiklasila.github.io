@@ -1283,7 +1283,7 @@ const SpeechIntent = (() => {
         UNDO = '(?:kumo+[ao]?|kumua|kumous|kumotaan|kumota|kumaa|peru|peruu?ta|perua|perutaan|peruutetaan|peruutus|perus se|undo)', ROUND = '(?:koko|kierros|kierroksen|vuoro|vuoron|kaikki|tikat|tää|tän|tämä|tämän|toi|ton|se)';
     const ORDERS = [
         ['redo', `${UNDO} (?:kumous|kumoaminen|peruutus|peruminen)|(?:tee|laita|pane|ota)(?: se| toi| sen)? (?:takaisin|takas)|tee(?: se)? (?:uudelleen|uudestaan)|palau[td]\\S{1,3}(?: ${LAST})*(?: takaisin)?|redo`],
-        ['clear', `(?:tyhjen\\S+|tyhjäksi|nollaa|nollataan|nolla(?= (?:koko )?kierros)|clear)(?: ${ROUND})*|(?:${UNDO}|poista|pyyhi)(?: ${ROUND})* (?:kierros|kierroksen|kaikki|tikat)(?: pois)?|ota(?: ${ROUND})* (?:kierros|kaikki|tikat) pois|ei ollu?t?(?: mitään| yhtään| mikään)?`],
+        ['clear', `(?:tyhjen\\S+|tyhjän[nä]\\S*|tyhjäksi|nollaa|nollataan|nolla(?= (?:koko )?kierros)|clear)(?: ${ROUND})*|(?:${UNDO}|poista|pyyhi)(?: ${ROUND})* (?:kierros|kierroksen|kaikki|tikat)(?: pois)?|ota(?: ${ROUND})* (?:kierros|kaikki|tikat) pois|ei ollu?t?(?: mitään| yhtään| mikään)?`],
         ['undo', `${UNDO}(?: ${LAST}| ${UNDO})*(?: pois)?|(?:poista|pyyhi|poistetaan)(?: ${LAST})+(?: pois)?|(?:ota|otetaan|otappa)(?: ${LAST})* pois(?: ${LAST})*`],
         ['pause', '(?:pidetään |pieni )?tauko|älä kuuntele|pause'], ['resume', '(?:peli )?jatk(?:a|uu|etaan)(?: peliä| peli)?|tauko (?:on )?ohi|resume'],
         ['next', '(?:vaihto|vaihda|vaihdetaan)(?: (?:pelaajaa?|vuoroa?|heittäjää?))?|vuoro[na]? (?:vaihtuu|vaihtui|vaihto)|valmis(?:ta)?|se oli siinä|next(?: player)?|seuraava\\S{0,3}(?: (?:pela+ja\\S{0,3}|pela|heittäjä\\S{0,3}|vuoro\\S{0,2}|heittää))*']
@@ -1309,9 +1309,10 @@ const SpeechIntent = (() => {
 
     // Darts that are called one after another: "ohi", "seitsemän yheksäntoista". Gives them, or null when anything else was said too.
     const CALL = new RegExp(`^(?:(?:ja|sitten|sit|vielä|siis|no|öö|noin|okei|joo) )*((?:(?:tripla|tupla|sinkku) )?(?:kymmenen|kaksikymmentä|napakymppi|ulkobulli|tuplabulli|bulli|\\d+|${FACE})|(?:meni |se meni )?(?:ohi|huti)(?: meni)?)(?= |$) ?`);
+    const MISSED = /^(?:(?:no|se|taas|nyt|toi|tää|meni|tuli|heitti) )*(ohi|huti)(?: (?:se|taas|nyt|toi|meni|tuli|heitti))*$/; // "meni ohi" is one dart, not a round worth 0
     function calls(text) {
         const out = [];
-        for(let t = words(tidy(words(text))); t;) {
+        for(let t = words(tidy(words(text).replace(MISSED, '$1'))); t;) {
             const m = t.match(CALL), p = m && piece(m[1], {}), d = p && p.val !== undefined && !p.place && asDart(p, {});
             if(!d || !legal(d)) return null;
             out.push({ ...d, text: m[1] });
@@ -1394,10 +1395,13 @@ const SpeechIntent = (() => {
             const whole = (a.do === 'add' ? n : 0) + a.darts.length === 3, off = a.do === 'add' ? 0 : a.darts.filter((d, i) => parts[i] && had(i + 1) !== field(d)).length;
             return a.darts.every(d => !d.val) ? enter : (whole && clear) || ((free || off < 2) && (marked || !now.camera || now.owed || now.landed < 20)) ? enter : offer;
         }
+        if(TORN.test(plain) && !twice(what)) return a.total === 10 ? none() : offer;
         // Two numbers in a row are no sum of a round that is in the board already: "yheksän, kuusi" is not 96.
         const number = a.total === BUST || /yhteen|summa|kokonais|pistettä|total/.test(plain) || (list ? tens(list) && !parts.length : /sata|kyt|kymmentä|toista?(?: |$)|\d\d/.test(plain));
         return number && (free || (clear && a.total > 20 && (parts.length === 3 || a.total > 60))) ? enter : list && list.length === 3 && clear ? { ...enter, action: { do: 'darts', darts: list.map(({ val, mult }) => ({ val, mult })) } } : offer;
     }
+    // "Kstikymmentä": the start of the number was lost, and what is left of it would be some other number.
+    const TORN = / (?!(?:\S*sataa?)?(?:kaks|kahde|kol|nel|vii|kuu|sei|kahek|yhde|yhek))\S*(?:kymmentä|kyt)/;
     const beside = (part, d) => !!part && !!part.near && part.near[field(d)] <= 8;
     function lone(d, parts, n, now, twice) {
         const what = field(d), last = parts[n - 1], again = twice(what), is = (x) => !!x && field(x) === what;

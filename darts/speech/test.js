@@ -305,6 +305,8 @@ for(const [t, darts, now, want, o] of [
     ['seitsemän', [], blind, 'enter 1:1x7'], ['viisi', [[7]], blind, 'enter 2:1x5'], ['viisi', [[5]], { ...blind, put: 1 }, 'agree'],
     ['toka oli tripla kakskyt', [[5], [1], [7]], quiet, 'enter 2:3x20'], ['ei kun kaheksantoista', [[5], [20], [1]], quiet, 'enter 3:1x18'], ['korjaus kuusi', [[5], [20], [9]], quiet, 'enter 3:1x6'],
     ['yhdeksän kuus', [[11, 3], [20], [9]], {}, 'offer 96'], ['sata kahdeksankymmentä', [], quiet, 'enter 180'], ['jäljellä neljäsataa', [], quiet, 'none'], ['mennään huomenna kaupunkiin', [[5]], {}, 'none'],
+    ['kstikymmentä', [], {}, 'none'], ['stikymmentä', [], {}, 'offer 70'], ['kolmekymmentä', [], {}, 'enter 30'], ['satanelkyt', [], {}, 'enter 140'],
+    ['ohi meni', [], {}, 'enter 1:1x0'], ['se meni ohi', [[5]], { owed: 1 }, 'enter 2:1x0'], ['meni ohi', [[5]], { clear: 0.2 }, 'none'], ['kaikki meni ohi', [], {}, 'enter 1:1x0 2:1x0 3:1x0'], ['tyhjänä kierros', [[5]], quiet, 'clear'],
     ['viisi', [[7], [19], [5]], { turned: 1, landed: 99 }, 'none', { back: true }]
 ]) check('decide', `${t} (${darts.map(d => d[0])})`, plan(t, darts, now, o), want);
 
