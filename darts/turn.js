@@ -221,11 +221,11 @@ const Turn = (() => {
     // many of them it leaves. Then somebody goes to the board and comes back, and the board is empty: the darts were fetched.
     // The numbers were chosen with thousands of made-up games (turn.test.js has some) and two filmed ones.
     const chance = (l) => 1 / (1 + Math.exp(-l));
-    const WAIT = 2200, SURE = 0.85, LIKELY = 0.5, HINT = 0.25, SOON = 4000;
+    const WAIT = 2200, SURE = 0.85, LIKELY = 0.6, HINT = 0.25, SOON = 4000;
     function judge() {
         let list = [], visits = [], began = 0, looked = -Infinity, tips = 0, gone = 0, wall = { gone: 0, left: 0 }, soon = 0, care = 0, id = 0, ears = false;
         let someone = null; // when the one who is at the board came
-        const loud = [], heard = { n: 1, of: 2 }, flown = { n: 1, of: 2 }; // how loud the darts of this game are, and how often one that was seen was heard, and the other way round
+        const loud = [], heard = { n: 1, of: 2 }, flown = { n: 1, of: 2 }; // how loud the darts of this game are, and how many of those on the board were heard, and seen flying
 
         const power = (s) => { const usual = loud.length ? middle(loud) : 0; return !usual ? (s > 0.35 ? 3.2 : s > 0.12 ? 2.4 : 1) : s > 0.5 * usual ? 3.2 : s > 0.3 * usual ? 1.4 : -1; };
         // How likely it is that this was a throw.
@@ -262,7 +262,7 @@ const Turn = (() => {
             if(!(s > 0) || atBoard(t)) return;
             trace('thud', t, s, 700, 600);
         }
-        function flash(t) { flown.of++; if(!atBoard(t)) { const c = trace('flash', t, 1, 500, 600); if(c.dart) flown.n++; } }
+        function flash(t) { if(!atBoard(t)) trace('flash', t, 1, 500, 600); }
         // r: how far from the bull something new came to rest, in millimetres.
         function landed(t, r) { if(!atBoard(t)) trace(r > 185 ? 'wall' : 'odd', t, 1, 2500, 300); }
 
@@ -278,10 +278,10 @@ const Turn = (() => {
             const over = p >= (slots.sure + slots.guessed > 2 && !recent.some(c => c.shown) ? 0.15 : LIKELY);
             const late = recent.filter(c => !(over && c.at < visits[visits.length - 1].to)), c = late.filter(c => !c.shown).pop() || late.pop();
             const was = c && c.shown ? c.id : 0;
-            if(c) { if(c.thud) { heard.n++; loud.push(c.thud); if(loud.length > 15) loud.shift(); } if(c.flash) flown.n++; }
+            if(c) { if(c.thud) { heard.n++; loud.push(c.thud); if(loud.length > 15) loud.shift(); }}
             if(ears) heard.of++;
-            if(!over) { if(c) c.dart = true; else list.push({ id: ++id, at: t, dart: true }); visits = []; soon = 0; gone = 0; }
-            else if(c) c.dart = true; else list.push({ id: ++id, at: t, dart: true });
+            if(c) c.dart = c.seen = true; else list.push({ id: ++id, at: t, dart: true, seen: true });
+            if(!over) { visits = []; soon = 0; gone = 0; }
             return { over, instead: over ? 0 : was };
         }
 
@@ -343,6 +343,8 @@ const Turn = (() => {
         // The next turn has begun, for whatever reason. What was thrown after the visit belongs to it.
         // undone: the turn was taken back, so what ended it is forgotten and more is asked for the next time.
         function turn(t, undone = false) {
+            // Where most darts are seen flying, so are those that miss.
+            for(const c of list) if(c.seen && !after(c)) { flown.of++; if(c.flash) flown.n++; }
             list = undone ? [] : list.filter(after).map(c => ({ ...c, shown: false }));
             visits = []; soon = 0; gone = 0; wall = { gone: 0, left: 0 }; began = t;
             if(undone) care = 2; else if(care) care--;

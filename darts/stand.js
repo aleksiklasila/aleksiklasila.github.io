@@ -161,7 +161,8 @@ const Stand = (() => {
                 // against the picture from before. Only when nobody is there, or it is seen in another place, the phone has moved.
                 blocked = blocked || looked;
                 const t = performance.now(), hid = t - blocked, free = someone ? 0 : Math.min(hid, t - lastSeen);
-                if((res.state === 'moved' && (!settled() || free > 600)) || free > HIDDEN) { hunt(); return; }
+                // Nobody there and nothing moves, but it looks different: the light, or the phone has been pushed.
+                if((res.state === 'moved' && (!settled() || free > 600)) || free > (settled() && quiet > 600 ? 1500 : HIDDEN)) { hunt(); return; }
                 if(hid > HIDDEN && await elsewhere(my)) { hunt(); return; }
                 if(my !== run) return;
                 known = now;
@@ -225,6 +226,7 @@ const Stand = (() => {
         else if(!s.here && someone) { if(s.visit) judge.visit(s.visit); else judge.away(); }
         someone = s.here;
         if(someone || s.cover > 0.03 || s.renewed) lastSeen = t;
+        quiet = s.calm;
         if(s.visit) stale = true;
         if(s.renewed) wall.forget();
         if(s.flash) judge.flash(s.flash.at);
@@ -243,7 +245,7 @@ const Stand = (() => {
         if(s.move > 0.0004) lastMove = t;
         decide(t);
     }
-    let lastMove = 0, eyed = 0, cost = 0; // cost: how long it takes this phone, ms
+    let lastMove = 0, quiet = 0, eyed = 0, cost = 0; // cost: how long it takes this phone, ms
     setInterval(() => {
         const t = performance.now();
         if(t - eyed < (Tools.eco || cost > 15 ? 135 : 0)) return;
