@@ -406,7 +406,7 @@ const Stand = (() => {
             let idx = was ? was.idx : [0, 1, 2].filter(i => isThrown(dartState[i]) && !taken.includes(i) && far(i) < 20).sort((a, b) => far(a) - far(b))[0];
             if(idx === undefined) {
                 if(bullOff && isThrown(dartState[0])) continue;
-                idx = activeDartIndex();
+                idx = selectedSlot === null ? activeDartIndex() : isTurnOver() ? -1 : dartState.findIndex(d => !isThrown(d)); // one that is picked to correct is not taken by it
                 if(idx < 0 || isThrown(dartState[idx])) continue;
                 throwDart(idx, f.val, f.mult, f.x, f.y);
                 setBy[idx] = mark(idx);
@@ -415,6 +415,24 @@ const Stand = (() => {
         }
         vote();
         Likely.render();
+    }
+
+    // Darts were taken out or changed places by hand (round.js): to[i] = where the one in place i is now, -1 when it was no dart.
+    function moved(to) {
+        const go = (i) => i >= 0 ? to[i] : i, old = setBy, since = told, half = overheard;
+        placed.forEach((m, id) => {
+            if(!m || m.step !== step() || m.idx < 0) return;
+            m.idx = to[m.idx];
+            if(m.idx < 0) { placed.set(id, null); ghosts.add(id); }
+        });
+        eyes.forEach(e => { if(e.step === step()) e.tips.forEach(t => { t.idx = go(t.idx); }); });
+        setBy = []; told = new Map(); overheard = new Set();
+        to.forEach((k, i) => {
+            if(k < 0) return;
+            if(old[i]) setBy[k] = { ...old[i], idx: k };
+            if(since.has(i)) told.set(k, since.get(i));
+            if(half.has(i)) overheard.add(k);
+        });
     }
 
     // What the cameras have seen of the darts in the slots: [[{ p, sure }], ...]
@@ -467,7 +485,7 @@ const Stand = (() => {
         if(ear) Voice.prepare(); else Voice.handsOff();
     }
 
-    return { renew, start, stop, release, swap, toggleEar, said, readings, look, mine, forget: (dev) => eyes.delete(dev), // What the camera sees, for the picture on the screen (camera.js).
+    return { renew, moved, start, stop, release, swap, toggleEar, said, readings, look, mine, forget: (dev) => eyes.delete(dev), // What the camera sees, for the picture on the screen (camera.js).
         get eye() {
             if(!on) return null;
             const name = (t) => { const p = placed.get(t.id), d = p && p.step === step() && !hasTotal() && isThrown(dartState[p.idx]) ? dartState[p.idx] : Camera.fieldOf(t.p); return Camera.label(d); };

@@ -28,6 +28,33 @@ const Likely = (() => {
         return d.val <= 20 ? [1, 3, 2].map(m => ({ val: d.val, mult: m, p: 0.1 })).concat(list) : list;
     }
 
+    // Those a wrong reading is mostly about: the other rings of the number, and the numbers on both sides of it.
+    function around({ val, mult }) {
+        if(val > 20) return [{ val: 75 - val, mult: 1 }];
+        const k = boardNumbers.indexOf(val), sides = [boardNumbers[(k + 19) % 20], boardNumbers[(k + 1) % 20]];
+        const beside = (m) => sides.map(v => ({ val: v, mult: m })), ring = (m) => ({ val, mult: m });
+        return mult === 1 ? [ring(3), ...beside(1), ring(2), ...beside(3)] : mult === 3 ? [ring(1), ...beside(3), ...beside(1), ring(2)] : [ring(1), { val: 0, mult: 1 }, ...beside(2), ...beside(1)];
+    }
+
+    // What a dart could be instead of what it is, for putting it right (round.js): what else was heard, what is around the place where it was seen, and the rest.
+    function instead(d, reads, heard, n) {
+        const thrown = isThrown(d), place = thrown && !reads.length && Camera.placeOf(d), spots = place ? [{ p: place, sure: 0.5 }] : reads;
+        const out = [], add = (list) => list.forEach(f => { if(!out.some(o => key(o) === key(f)) && !(thrown && key(f) === key(d))) out.push({ val: f.val, mult: f.mult, ...(f.x !== undefined && { x: f.x, y: f.y }) }); });
+        add(heard);
+        add(rank(spots).filter(f => f.p > 0.01));
+        if(thrown && d.val) add(around(d));
+        add(usual());
+        return out.slice(0, n);
+    }
+
+    // Where the camera saw it, if it can be in that field too: then it stays on its place on the board.
+    function spotOf(d, reads, f) {
+        const p = reads.length ? reads[0].p : isThrown(d) && Camera.placeOf(d);
+        if(!p || !f.val || !rank([{ p, sure: 0.3 }]).some(o => key(o) === key(f))) return {};
+        const at = Camera.fieldOf(p);
+        return { x: Math.round(at.x), y: Math.round(at.y) };
+    }
+
     // For an empty place: what this player has hit most.
     function usual() {
         const p = players[currentPlayerIndex], count = new Map([[20, 1, 3], [1, 1, 2], [5, 1, 2], [19, 1, 1.5], [20, 3, 1.4], [18, 1, 1.2], [12, 1, 1]].map(([val, mult, n]) => [`${val}x${mult}`, { val, mult, p: n }]));
@@ -74,7 +101,7 @@ const Likely = (() => {
     function pick(i, val, mult) {
         if(!canThrow() || hasTotal()) return;
         const d = dartState[i];
-        if(isThrown(d) && d.val === val && d.mult === mult) return;
+        if(isThrown(d) && d.val === val && d.mult === mult) { Round.openNow(i); return; } // the dart itself, as everywhere
         const reads = Online.readings()[i] || [], at = val && reads.length && [d.x, d.y];
         dropInstead([i]);
         throwDart(i, val, mult, ...(at && d.x !== undefined ? at : []));
@@ -84,5 +111,5 @@ const Likely = (() => {
         if(navigator.vibrate) navigator.vibrate(15);
     }
 
-    return { rank, render, pick };
+    return { rank, render, pick, instead, spotOf };
 })();
