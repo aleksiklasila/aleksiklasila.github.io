@@ -316,12 +316,15 @@ const m = speechMeter(); let early = false;
 for(let i = 0; i + 1024 <= sound.length; i += 1024) { m.add(sound.subarray(i, i + 1024)); if(i < 2.2 * RATE && m.speech) early = true; }
 check('meter', 'thuds', m.thuds.length, 1); check('meter', 'no speech in a thud', early, false); check('meter', 'speech', m.speech && Math.abs(m.from / RATE - 2.45) < 0.12, true);
 m.next(); check('meter', 'done with', m.speech, false);
-// "Kaks-kyt": a burst without a pitch right after a voice, no louder than it, belongs to the word.
-const word = new Float32Array(2 * RATE).map(() => (r() - 0.5) * 0.002), w = speechMeter();
-for(let i = 0; i < 0.3 * RATE; i++) word[0.5 * RATE + i] += 0.06 * Math.sin(Math.PI * i / (0.3 * RATE)) * [1, 2, 3, 4].reduce((a, k) => a + Math.sin(2 * Math.PI * 130 * k * i / RATE) / k, 0);
-for(let i = 0; i < 0.2 * RATE; i++) word[0.88 * RATE + i] += (r() - 0.5) * 0.2 * Math.exp(-i / 700);
-for(let i = 0; i + 1024 <= word.length; i += 1024) w.add(word.subarray(i, i + 1024));
-check('meter', 'the end of a word is no thud', w.thuds.length, 0);
+// "Kaks-kyt": a burst without a pitch right after a voice, no louder than it, belongs to the word. A dart that lands while someone talks is louder.
+const during = (loud) => {
+    const r = rng(6), word = new Float32Array(2 * RATE).map(() => (r() - 0.5) * 0.002), w = speechMeter();
+    for(let i = 0; i < 0.3 * RATE; i++) word[0.5 * RATE + i] += 0.06 * Math.sin(Math.PI * i / (0.3 * RATE)) * [1, 2, 3, 4].reduce((a, k) => a + Math.sin(2 * Math.PI * 130 * k * i / RATE) / k, 0);
+    for(let i = 0; i < 0.2 * RATE; i++) word[0.88 * RATE + i] += (r() - 0.5) * loud * Math.exp(-i / 700);
+    for(let i = 0; i + 1024 <= word.length; i += 1024) w.add(word.subarray(i, i + 1024));
+    return w.thuds.length;
+};
+check('meter', 'the end of a word is no thud', during(0.1), 0); check('meter', 'a dart during talk', during(0.5), 1);
 // The players' names are known: they are easily heard as numbers.
 const G = require('./grammar.js'), end = (t, ...a) => { const x = G.sayings(...a).next(t.replace(/ /g, '')); return !!(x && x.end); };
 for(const t of ['kumoa', 'ota se pois', 'tyhjennä kierros', 'palauta', 'seuraava pelaaja aleksi', 'anselmin vuoro', 'korjaus kuusi', 'kaks ohi', 'meni ohi']) check('grammar', t, end(t, false, names), true);
