@@ -663,7 +663,9 @@ async function standStep({ data, w, h, cal, idle = [] }) {
     if(hidden && !(d && stand.tips.length && stand.dim > 1 && shareChanged(d) < 0.25)) return { state: 'blocked' };
     if(!start && !hidden && drift > 4) return { state: ++stand.moved > 1 ? 'moved' : 'blocked' };
     stand.moved = 0;
-    if(d && shareChanged(d) > 0.1) { // somebody in front, or the light was switched: a dart changes a fiftieth
+    // From low down three darts and their shadows cover a good part of the board: with them gone it looks like the empty one again.
+    const bare = d && stand.empty && stand.tips.length && shareChanged(d) > 0.1 && shareChanged(change(now, stand.empty.blocks)) < Math.min(0.1, 0.6 * shareChanged(d));
+    if(d && !bare && shareChanged(d) > 0.1) { // somebody in front, or the light was switched: a dart changes a fiftieth
         stand.seen = null;
         if(++stand.odd < 16) return { state: 'blocked' };
         return { state: 'moved' };
