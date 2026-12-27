@@ -231,7 +231,7 @@ const Round = (() => {
         close();
         const same = JSON.stringify(Online.cleanDarts(s.darts)) === JSON.stringify(Online.cleanDarts(lastOf(i)));
         if(same) return;
-        if(Online.isGuest()) Online.act('fix', { name: s.who, turns: s.turns, darts: s.darts });
+        if(Online.isGuest()) { Samples.ended(players[i], s.darts, s.turns - 1); Online.act('fix', { name: s.who, turns: s.turns, darts: s.darts }); }
         else fix(i, s.darts);
     }
 

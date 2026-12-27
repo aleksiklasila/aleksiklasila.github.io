@@ -104,6 +104,7 @@ const Stand = (() => {
 
     async function watch(my) {
         let last = null, known = null, calm = 0, noise = 4, looked = 0, blocked = 0, again = false, doubt = false, took = 0; // doubt: there may be a new dart
+        Samples.frame(on); // samples.js: the picture that is looked at now
         let res = await DartVision.stand(on.video, on.box, SIDE, on.cal);
         if(my !== run) return;
         if(res.state !== 'ok') { hunt(); return; }
@@ -134,6 +135,7 @@ const Stand = (() => {
                 if(!(differs(now, known) > limit && since > 60) && !(again && since > (doubt ? 60 : eco ? 500 : 200)) && since < (eco ? 8000 : 4000)) continue;
             }
             looked = performance.now();
+            Samples.frame(on);
             res = await DartVision.stand(video, on.box, SIDE, null);
             took = performance.now() - looked;
             if(my !== run) return;
@@ -383,6 +385,7 @@ const Stand = (() => {
             placed.clear(); told.clear();
             if(canThrow() && dartState.some(isThrown)) manualNext();
         }
+        Samples.look(res, mine()); // samples.js: which darts are in that picture
         Online.eyeChanged();
         vote();
         if(res.added.length) Likely.render(); // now that it is known where they are
