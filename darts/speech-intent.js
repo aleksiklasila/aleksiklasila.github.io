@@ -356,6 +356,7 @@ const SpeechIntent = (() => {
     const EMPTY = /(^|\s)(oli|on|meni|osui|olla|ollut?|olikin|olis|olisi|ei|se)((?: (?:kyllä|kyl|muuten|oikeesti|oikeasti|varmaan|varmasti|selvästi|tietenkin|tietysti|(?:itse )?asiassa|kuitenkin|kans))+)(?=\s+\S)/g;
     const tidy = (text) => {
         text = text.replace(/^\s*\S{2,4} (?=(kumoa|peruuta)[.!]?$)/i, ''); // "hups, kumoa" is easily heard as "yks kumoa"
+        text = text.replace(/^(korjaus|korjaa|eikun)(?=eka|toka|vika|viim|yks|kaks|kol|nel|vi|kuu|kut|seis|seit|kas|kah|yh|ys|ky|tri|tup|ohi|hut|bul)/i, '$1 '); // no pause between them
         const t = text.toLowerCase().replace(/^[\s.,]+|[\s.,!?]+$/g, '');
         // In a list of darts "27" is a double seven and "triple 60" a triple 20: there is no such field.
         const listed = (t.match(/[^\s,.]+(?=,| ja )/g) || []).length >= 1 && t.split(/, | ja /).length === 3;
@@ -953,20 +954,20 @@ const SpeechIntent = (() => {
     }
 
     function ours(texts, { fix, parts: darts } = {}) {
-        const sums = new Map();
-        texts.forEach(({ text, p }) => {
+        const sums = new Map(), clears = new Map();
+        texts.forEach(({ text, p, clear }) => {
             text = text.replace(/((?:^|[.?!] )[\s.,]*(?:mitä|mikä|paljonko?|montako|tuliko|oliko)\s[^.?!]*\?) \S+[.?!]*$/i, '$1'); // "mitä mulla oli? 60?" is all a question
             const parts = text.split(/(?<=[.?!]) +(?![a-zåäö])/).filter(t => /[\p{L}\d]/u.test(t)).map(t => fix && tokens(t).foreign && !ROUND_BEFORE.test(t) && !JUST_NOW.test(t) ? core(t) || t : t);
             const kept = parts.filter(t => { const { list, foreign, strange } = tokens(t); return !foreign && (list.length || !strange); });
             const some = kept.length && kept.length < parts.length && (kept.some(t => tokens(t).list.length) || wished([{ text: kept.join(' '), p: 1 }]));
             const cut = kept.length === parts.length && kept.length && kept.join(' ').length < text.length - 4;
-            const own = fix ? whole20(some || cut ? kept.join(' ') : text, darts) : some || cut ? kept.join(' ') : text, put = (t, v) => sums.set(t, (sums.get(t) || 0) + v);
+            const own = fix ? whole20(some || cut ? kept.join(' ') : text, darts) : some || cut ? kept.join(' ') : text, put = (t, v) => { sums.set(t, (sums.get(t) || 0) + v); if(clear !== undefined) clears.set(t, Math.max(clears.get(t) || 0, clear)); };
             // "tripla kahdeksantoista" heard as "5.18", "3.18" or "2018": a ring for sure, and the camera knows which.
             const lost = fix && own.match(/^([^\d]*)(?:[2-7][.,]|20)(1\d)\.?$/);
             if(lost && Number(lost[2]) > 10) { put(`${lost[1]}tripla ${lost[2]}.`, p / 2); put(`${lost[1]}tupla ${lost[2]}.`, p / 2); }
             else put(own, p);
         });
-        return [...sums].map(([text, p]) => ({ text, p })).sort((a, b) => b.p - a.p);
+        return [...sums].map(([text, p]) => clears.has(text) ? { text, p, clear: clears.get(text) } : { text, p }).sort((a, b) => b.p - a.p);
     }
 
     // ctx: sums = the round can be one number, x01, double = ends on a double, score = points left before the round, thrown = darts in so far (0 for a typed total),
@@ -1275,6 +1276,150 @@ const SpeechIntent = (() => {
         return list[0].k === 'first' && told < 3 && !list.some(t => t.k === 'third' || t.k === 'last');
     }
 
+    // --- PLAIN ORDERS ---
+    // "Kumoa", "seuraava pelaaja Aleksi", "tyhjennä": said alone, or among small words only. Anything more is talk about it.
+    const FILL = '(?:hei|no|niin|nii|noniin|joo|juu|okei|ok|nyt|sit|sitten|siis|kuule|hups|hupsis|oho|ohhoh|ai|ei|eiku|ku|kun|vaan|kiitos|öö|ja|mut|mutta|väärin|sori)',
+        LAST = '(?:se|sen|toi|ton|tuo|tuon|tää|tämä|tikka|tikan|heitto|heiton|nuoli|kirjaus|virhe|vika|vikan|viime|(?:vii?m\\S{1,3}|viimei|äskei|edelli)(?:nen|sen|sin))',
+        UNDO = '(?:kumo+[ao]?|kumua|kumous|kumotaan|kumota|kumaa|peru|peruu?ta|perua|perutaan|peruutetaan|peruutus|perus se|undo)', ROUND = '(?:koko|kierros|kierroksen|vuoro|vuoron|kaikki|tikat|tää|tän|tämä|tämän|toi|ton|se)';
+    const ORDERS = [
+        ['redo', `${UNDO} (?:kumous|kumoaminen|peruutus|peruminen)|(?:tee|laita|pane|ota)(?: se| toi| sen)? (?:takaisin|takas)|tee(?: se)? (?:uudelleen|uudestaan)|palau[td]\\S{1,3}(?: ${LAST})*(?: takaisin)?|redo`],
+        ['clear', `(?:tyhjen\\S+|tyhjän[nä]\\S*|tyhjäksi|nollaa|nollataan|nolla(?= (?:koko )?kierros)|clear)(?: ${ROUND})*|(?:${UNDO}|poista|pyyhi)(?: ${ROUND})* (?:kierros|kierroksen|kaikki|tikat)(?: pois)?|ota(?: ${ROUND})* (?:kierros|kaikki|tikat) pois|ei ollu?t?(?: mitään| yhtään| mikään)?`],
+        ['undo', `${UNDO}(?: ${LAST}| ${UNDO})*(?: pois)?|(?:poista|pyyhi|poistetaan)(?: ${LAST})+(?: pois)?|(?:ota|otetaan|otappa)(?: ${LAST})* pois(?: ${LAST})*`],
+        ['pause', '(?:pidetään |pieni )?tauko|älä kuuntele|pause'], ['resume', '(?:peli )?jatk(?:a|uu|etaan)(?: peliä| peli)?|tauko (?:on )?ohi|resume'],
+        ['next', '(?:vaihto|vaihda|vaihdetaan)(?: (?:pelaajaa?|vuoroa?|heittäjää?))?|vuoro[na]? (?:vaihtuu|vaihtui|vaihto)|valmis(?:ta)?|se oli siinä|next(?: player)?|seuraava\\S{0,3}(?: (?:pela+ja\\S{0,3}|pela|heittäjä\\S{0,3}|vuoro\\S{0,2}|heittää))*']
+    ].map(([what, re]) => [what, new RegExp(`^(?:${FILL} )*(?:${re})(?: ${FILL})*$`)]);
+    const words = (text) => text.toLowerCase().normalize('NFC').replace(/[^\p{L}\d]+/gu, ' ').trim();
+    // Whose name it is, also when it was heard a little wrong: "nselmi", "on selmi". -1: nobody's.
+    function player(said, names = []) {
+        said = said.replace(/ /g, '');
+        const [a, b] = names.map((n, i) => { const w = words(n).replace(/ /g, ''); return { i, d: Math.min(distance(said, w, 9), distance(said, `${w}n`, 9)) / Math.max(3, w.length) }; }).sort((x, y) => x.d - y.d);
+        return said.length > 1 && a && a.d <= 0.4 && !(b && b.d - a.d < 0.15) ? a.i : -1;
+    }
+    const NEXT = new RegExp(`^(?:${FILL} )*seuraava\\S{0,3}((?: (?:pela+ja|pela|heittäjä|vuoro)\\S{0,3})*) (\\S+(?: \\S+){0,2}?)$`), TURN = new RegExp(`^(?:${FILL} )*(?:vuoro(?:ssa)?(?: on)? (\\S+)|(\\S+) (?:vuoro|heittää|heittämään|vuorossa))$`);
+    // { do: 'undo' | 'redo' | 'next' | 'clear' | 'pause' | 'resume', who: the player that was named or -1 }, or null.
+    function order(text, names) {
+        const t = words(text);
+        if(!t || t.split(' ').length > 8) return null;
+        const found = ORDERS.find(([, re]) => re.test(t));
+        if(found) return { do: found[0], who: -1 };
+        const m = t.match(NEXT), turn = !m && t.match(TURN), who = m ? player(m[2], names) : turn ? player(turn[1] || turn[2], names) : -1;
+        // A name that is not known is still a name after "seuraava pelaaja".
+        return who >= 0 || (m && m[1] && m[2].split(' ').length < 3 && !tokens(m[2]).list.length) ? { do: 'next', who } : null;
+    }
+
+    // Darts that are called one after another: "ohi", "seitsemän yheksäntoista". Gives them, or null when anything else was said too.
+    const CALL = new RegExp(`^(?:(?:ja|sitten|sit|vielä|siis|no|öö|noin|okei|joo) )*((?:(?:tripla|tupla|sinkku) )?(?:kymmenen|kaksikymmentä|napakymppi|ulkobulli|tuplabulli|bulli|\\d+|${FACE})|(?:meni |se meni )?(?:ohi|huti)(?: meni)?)(?= |$) ?`);
+    const MISSED = /^(?:(?:no|se|taas|nyt|toi|tää|meni|tuli|heitti) )*(ohi|huti)(?: (?:se|taas|nyt|toi|meni|tuli|heitti))*$/; // "meni ohi" is one dart, not a round worth 0
+    function calls(text) {
+        const out = [];
+        for(let t = words(tidy(words(text).replace(MISSED, '$1'))); t;) {
+            const m = t.match(CALL), p = m && piece(m[1], {}), d = p && p.val !== undefined && !p.place && asDart(p, {});
+            if(!d || !legal(d)) return null;
+            out.push({ ...d, text: m[1] });
+            t = t.slice(m[0].length).trim();
+        }
+        return out.length ? out : null;
+    }
+    const tens = (list) => list.length === 2 && list[0].val === 20 && list[0].mult === 1 && list[1].mult === 1 && list[1].val > 0 && list[1].val < 10; // "kaksikymmentä viisi" may be one number
+
+    // Several things said in one breath, "yheksäntoista seuraava pelaaja Aleksi", one by one.
+    // owed: how many darts have landed that are not in the round. Two that are called are then two darts.
+    function apart(texts, names, owed = 0) {
+        // "Kaksikymmentä viisi" may be one number, and "kaks ohi" is two that missed.
+        const cut = (text) => {
+            if(order(text, names)) return [text];
+            const two = calls(text);
+            if(two && two.length === 2 && !(tens(two) && owed < 2) && !(!two[1].val && two[0].mult === 1 && two[0].val > 0 && two[0].val < 4)) return two.map(d => d.text);
+            const m = words(text).match(/^(?:(.+?) )?((?:seuraava\S{0,2} (?:pela+ja|pela|heittäjä)\S{0,2}|vuoro vaihtuu)(?: .*)?)$/);
+            if(!m) return [text];
+            // As much of what follows as is a name still belongs to it.
+            const rest = m[2].split(' '), n = [4, 3, 2].find(n => n <= rest.length && order(rest.slice(0, n).join(' '), names));
+            if(!n || (!m[1] && n === rest.length)) return [text];
+            return [m[1], rest.slice(0, n).join(' '), rest.slice(n).join(' ')].filter(Boolean);
+        };
+        const first = texts.length ? cut(texts[0].text) : [];
+        if(first.length < 2) return [texts];
+        const same = texts.map(t => ({ ...t, parts: cut(t.text) })).filter(t => t.parts.length === first.length), all = same.reduce((a, t) => a + t.p, 0);
+        return first.map((_, i) => { const m = new Map(); same.forEach(t => { const o = m.get(t.parts[i]) || { ...t, text: t.parts[i], p: 0 }; o.p += t.p / all; m.set(o.text, o); }); return [...m.values()].sort((a, b) => b.p - a.p); });
+    }
+
+    // --- THE OPEN MICROPHONE ---
+    // What to do with something that nobody was asked for, next to what the camera sees and what has just happened at the board:
+    // 1. An order that is said alone is carried out.
+    // 2. So is a correction ("toka oli ...", "ei vaan ...", "korjaus ..."), and a whole round.
+    // 3. A lone dart goes in when something has landed that is not in the round yet. Otherwise it is the dart that the camera has just
+    //    put in: the same, or right beside it, and then the word wins, or something else, and then it is only offered.
+    // 4. All the rest is talk. What was not heard clearly, or was only offered, goes in when it is said again.
+    // ctx.now, in seconds: landed: since something last hit the board, put: since a dart went in, turned: since the turn changed; owed: how many
+    // darts have landed that are not in the round; camera: it sees the board; clear: how well the sound fits the words, 1 is well;
+    // half: { what, ago } that was only offered or half heard; more: said in the same breath as the dart before it; names.
+    // Gives { do: 'order', order, who } | { do: 'enter', action } | { do: 'offer', action } | { do: 'agree' } | { do: 'none' }, with
+    // next: may be about the round that begins, half: what it takes to be said again, sure: nothing to be gained from hearing it once more, doubt: it may mean something else.
+    const CHANGES = /(?:^| )(?:ei|eiku|eikun|eikä|eihän|korja\S*|vaihda|muuta|väärin|piti|pitäi\S*|olikin|onkin|oli|on|meni|eka\S*|ensimmäi\S*|toka\S*|toinen|toisen|kolmas|kolmannen|vika\S*|vii?m\S*nen|viimeisen|keskimmäi\S*|not|no|was|first|second|third|last|actually|wrong)(?= |$)/;
+    const field = (d) => `${d.val}x${d.mult}`;
+    function decide(texts, ctx) {
+        const now = { landed: Infinity, put: Infinity, turned: Infinity, owed: 0, camera: true, clear: 1, names: [], half: null, ...ctx.now }, none = (o) => ({ do: 'none', ...o });
+        if(!texts.length) return none();
+        const top = texts[0].text, twice = (what) => !!now.half && now.half.what === what && now.half.ago < 9;
+        const heard = (what, plan, least) => (twice(what) && now.clear > 0) || now.clear >= least ? plan : none(now.clear > 0.1 ? { half: what } : {});
+
+        const orders = new Map();
+        texts.forEach(({ text, p, clear = 0 }) => {
+            const o = order(text, now.names);
+            if(!o) return;
+            const was = orders.get(o.do) || { ...o, p: 0, clear: 0 };
+            orders.set(o.do, { ...was, who: was.who >= 0 ? was.who : o.who, p: was.p + p, clear: Math.max(was.clear, p < 0.3 ? 0 : clear) });
+        });
+        const o = [...orders.values()].sort((a, b) => b.p - a.p)[0];
+        if(o) now.clear = Math.max(now.clear, o.clear); // heard twice, it is as clear as the better one
+        if(o && o.p >= 0.5) return heard(o.do, { do: 'order', order: o.do, who: o.who, sure: o.p >= 0.75 && now.clear >= 0.3 }, o.do === 'clear' || o.do === 'pause' ? 0.5 : 0.3);
+        if(o && o.p >= 0.15 && now.clear > 0.1) return none({ half: o.do });
+
+        const parts = ctx.parts || [], n = ctx.typed ? 3 : ctx.thrown, plain = ` ${words(top)}`, marked = CHANGES.test(plain.replace(/ (?:se )?meni (?=ohi|huti)|(?<= (?:ohi|huti)) meni/, ' '));
+        const list = calls(whole20(top, parts)), one = list && list.length === 1 && list[0], p = one ? texts.reduce((a, t) => { const l = calls(whole20(t.text, parts)); return a + (l && l.length === 1 && field(l[0]) === field(one) ? t.p : 0); }, 0) : 0;
+        if(ctx.back && list && !marked) return none({ next: true }); // it may be the first dart of the next round
+        if(one && !ctx.typed && !marked && p >= 0.6) return lone({ val: one.val, mult: one.mult }, parts, n, now, twice);
+
+        const best = understand(texts, ctx)[0], a = best && best.action;
+        if(!a || a.do === 'undo' || a.do === 'next' || !(a.darts || a.do === 'total')) return none();
+        const well = best.heard >= 0.6 && now.clear >= 0.5, sure = best.p >= 0.6 && best.heard >= 0.4 && now.clear >= 0.4, clear = best.p >= 0.75 && best.heard >= 0.6 && now.clear >= 0.6;
+        const near = a.do === 'set' && Object.entries(a.darts).every(([k, d]) => beside(parts[k - 1], d)), had = (k) => parts[k - 1] && field(parts[k - 1]), what = JSON.stringify(a);
+        if((chatter(top, ctx) || idle(top)) && !(near && marked && sure && !idle(top))) return none();
+        if(/ (?:jäljellä|jäl\S+llä|jää|jäi|left|sataa? ?peli\S*) /.test(`${plain} `)) return none(); // what is left is known already
+        const same = a.do === 'set' ? Object.entries(a.darts).every(([k, d]) => had(k) === field(d)) : a.do === 'total' ? parts.length > 0 && a.total === sum(parts) : a.do === 'darts' && a.darts.length === parts.length && bag(a.darts) === bag(parts);
+        if(same) return sure ? { do: 'agree', sure: true } : none();
+        const enter = { do: 'enter', action: a, parts: best.parts, sure: well, doubt: best.p < 0.75, marked }, offer = twice(what) ? enter : { do: 'offer', action: a, half: what, sure: clear };
+        if(!sure && !(marked && well && a.do === 'set' && best.p >= 0.35)) return best.p >= 0.35 && best.heard >= 0.4 ? offer : none();
+        if(a.do === 'set') return marked || near ? enter : offer;
+        const free = !now.camera || !parts.some(d => d.near); // nothing that the camera has seen would be lost
+        if(a.do === 'darts' || a.do === 'add') {
+            const whole = (a.do === 'add' ? n : 0) + a.darts.length === 3, off = a.do === 'add' ? 0 : a.darts.filter((d, i) => parts[i] && had(i + 1) !== field(d)).length;
+            return a.darts.every(d => !d.val) ? enter : (whole && clear) || ((free || off < 2) && (marked || !now.camera || now.owed || now.landed < 20)) ? enter : offer;
+        }
+        if(TORN.test(plain) && !twice(what)) return a.total === 10 ? none() : offer;
+        // Two numbers in a row are no sum of a round that is in the board already: "yheksän, kuusi" is not 96.
+        const number = a.total === BUST || /yhteen|summa|kokonais|pistettä|total/.test(plain) || (list ? tens(list) && !parts.length : /sata|kyt|kymmentä|toista?(?: |$)|\d\d/.test(plain));
+        return number && (free || (clear && a.total > 20 && (parts.length === 3 || a.total > 60))) ? enter : list && list.length === 3 && clear ? { ...enter, action: { do: 'darts', darts: list.map(({ val, mult }) => ({ val, mult })) } } : offer;
+    }
+    // "Kstikymmentä": the start of the number was lost, and what is left of it would be some other number.
+    const TORN = / (?!(?:\S*sataa?)?(?:kaks|kahde|kol|nel|vii|kuu|sei|kahek|yhde|yhek))\S*(?:kymmentä|kyt)/;
+    const beside = (part, d) => !!part && !!part.near && part.near[field(d)] <= 8;
+    function lone(d, parts, n, now, twice) {
+        const what = field(d), last = parts[n - 1], again = twice(what), is = (x) => !!x && field(x) === what;
+        const set = (k, how = 'enter') => ({ do: how, action: { do: 'set', darts: { [k]: d } }, bare: true, half: what, sure: now.clear >= 0.5 }), some = (o) => ({ do: 'none', half: what, ...o });
+        if(now.clear < 0.4 && !(again && now.clear > 0)) return parts.some(is) || now.clear < 0.1 ? { do: 'none' } : some();
+        const alone = !now.camera || (!!last && !last.near && !last.hand); // the darts of this round are being said, as no camera puts them in
+        if(is(last) && now.put < (alone ? 1.5 : 4) && !again) return { do: 'agree', sure: true };
+        // Something has landed since the last dart went in, or this is the next one that is said.
+        if(n < 3 && ((now.landed < 7 && now.put > now.landed) || (now.more && now.owed > 0) || (alone && (now.owed > 0 || !is(last))))) return set(n + 1);
+        if(is(last) || parts.some(is)) return { do: 'agree', sure: true };
+        if(!d.val) return n < 3 && (now.put > 2 || now.owed > 0) ? set(n + 1) : again && last ? set(n) : some(); // what misses the board makes no thud there
+        if(!last) return again ? set(1) : some();
+        if(now.put < 9) return beside(last, d) || again || last.sure < 0.6 ? set(n) : set(n, 'offer');
+        const k = parts.findIndex(x => beside(x, d));
+        return k >= 0 ? set(k + 1) : again ? set(n < 3 ? n + 1 : n) : some();
+    }
+
     // "Edellinen kierros oli 60": the round before this one is meant. Gives what is said about it, or null when this round is meant.
     // Once there are darts in this round, "edellinen oli 5" is about the last dart, and only a "kierros" is the one before.
     const ROUND_BEFORE = /(^|[\s,.])(e{1,2}d?elli\S*|vii?[mn]e(?!i)|m?[oäa]skei\S*|[äa]skö\S*)\s*([kt]ie[rd]ro\S*|kierr?o[sk]\S*|kerro(s|ks)\S*|vuoro\S*|kiek\S*)[,:]?(?=\s|$)/i;
@@ -1306,6 +1451,6 @@ const SpeechIntent = (() => {
         return m ? `${['eka', 'toka', 'kolmas'][slot]} oli ${m[1]}` : text;
     }
 
-    return { BUST, twin, pointed, placed, previous, bare, idle, answer, wish, wished, ours, scored: (text) => tokens(text).list.some(t => ['num', 'miss', 'bull', 'outer'].includes(t.k)), chatter, aside: (text) => tokens(text).foreign > 1, understand, agree, other, read, whole, open };
+    return { BUST, order, apart, calls, decide, twin, pointed, placed, previous, bare, idle, answer, wish, wished, ours, scored: (text) => tokens(text).list.some(t => ['num', 'miss', 'bull', 'outer'].includes(t.k)), chatter, aside: (text) => tokens(text).foreign > 1, understand, agree, other, read, whole, open };
 })();
 if(typeof module !== 'undefined') module.exports = SpeechIntent;

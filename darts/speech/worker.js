@@ -1,7 +1,7 @@
 // Runs the speech network away from the page, so that the page stays smooth.
-// In: {do: 'load', fetch: may download}, {do: 'hear', id, audio, round: a whole round may be said, again: a second opinion}
+// In: {do: 'load', fetch: may download}, {do: 'hear', id, audio, round: a whole round may be said, names: of the players, again: a second opinion}
 // Out: progress, downloaded, ready, heard and failed.
-importScripts('ort.webgpu.min.js?v=1', 'grammar.js?v=4', 'letters.js?v=3');
+importScripts('ort.webgpu.min.js?v=1', 'grammar.js?v=5', 'letters.js?v=4');
 ort.env.wasm.wasmPaths = new URL('./', location.href).href;
 // Several cores only where ../isolate.js has made it possible, and not if that has failed here before.
 const CORES = navigator.hardwareConcurrency || 1, THREADS = !self.crossOriginIsolated || /[?&]one/.test(location.search) ? 1 : CORES > 2 ? Math.min(4, CORES - 1) : CORES;
@@ -64,9 +64,10 @@ async function load() {
     model = { net, words };
     const noise = Float32Array.from({ length: 2 * RATE }, () => (Math.random() - 0.5) * 0.01);
     await letters(noise);
-    const start = performance.now();
-    await letters(noise.slice(1));
-    postMessage({ is: 'ready', pace: (performance.now() - start) / 2000, threads: THREADS }); // pace: seconds for a second of sound
+    // The camera often starts at the same moment and takes the processor: the best of a few tries tells how fast this phone is.
+    let pace = Infinity;
+    for(let i = 1; i < 4 && pace > 0.3; i++) { await letters(noise.slice(i)); pace = Math.min(pace, last.pace); }
+    postMessage({ is: 'ready', pace, threads: THREADS });
 }
 
 let last = {};
@@ -74,8 +75,9 @@ async function letters(audio) {
     let mark = audio.length;
     for(let i = 0; i < audio.length; i += 97) mark = mark * 0.9 + audio[i];
     if(last.mark !== mark) { // the slow part; the same sound is often asked about again
+        const start = performance.now();
         const { y } = await model.net.run({ x: new ort.Tensor('float32', SpeechLetters.level(audio), [1, audio.length]) });
-        last = { mark, lp: y.data };
+        last = { mark, lp: y.data, pace: (performance.now() - start) / 1000 / (audio.length / RATE) }; // pace: seconds for a second of sound
     }
     return last.lp;
 }
@@ -102,8 +104,8 @@ onmessage = ({ data }) => {
             if(data.do === 'load') return;
             const start = performance.now(), short = data.audio.length < RATE * 0.1;
             const lp = short ? [] : await letters(data.again ? faster(data.audio) : data.audio);
-            const texts = SpeechLetters.texts(lp, SpeechGrammar.sayings(data.round), model.words);
-            postMessage({ is: 'heard', id: data.id, texts, ms: Math.round(performance.now() - start) });
+            const texts = SpeechLetters.texts(lp, SpeechGrammar.sayings(data.round, data.names), model.words);
+            postMessage({ is: 'heard', id: data.id, texts, ms: Math.round(performance.now() - start), pace: short ? Infinity : last.pace });
         } catch(e) {
             model = null; loading = null;
             postMessage({ is: 'failed', id: data.id, error: String(e && e.message || e) });

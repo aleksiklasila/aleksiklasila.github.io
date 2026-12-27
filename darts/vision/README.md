@@ -7,9 +7,23 @@ The network gets two pictures of the board, seen straight from the front: now, a
 - In hand: `../vision.js` adds up looks from a moving phone. A tip stays on the same spot of the board, a flight does not. Three sure darts fill in the round at once.
 - On a stand, or in a hand that stays about where it is: `../stand.js` watches for movement and scores each dart when it has landed. Pulling the darts out ends the turn.
 
-To compare with the picture before, the new one is laid exactly on it (`settle` in the worker), and the board is followed as the phone slides. A new dart counts when it has been seen twice in the same place, three times within 2 mm of a wire. Within 5 mm of a wire five closer looks follow while it is already in the game (`closer`), and it is moved quietly if the middle of all the looks is at least 2 mm inside another field. What a player has tapped or said is not moved.
+To compare with the picture before, the new one is laid exactly on it (`settle` in the worker), and the board is followed as the phone slides. A phone that sways has moved on since the board was found, so the place is taken anew from the first picture. When the picture still lies exactly on the one before but the board is read elsewhere, the place was wrong and is put right. The board that the network finds is then laid on its own borders between light, dark and coloured fields (`snap`).
 
-The board that the network finds is then laid on its own borders between light, dark and coloured fields (`snap`). On 300 labelled photos the tips are 2.66 mm off instead of 3.05 (median), but the share of right scores stays at 84.2%: what is left is mostly the network not seeing exactly where a tip ends. A rule that moved a tip into the black field when the dart was dark all the way to the wire was tried and left out: of 353 darts near a wire it got 289 right instead of 324.
+`close.onnx` has the last word on where a new dart is. It gets 80 mm of the board, twice as large as the first net sees it: before and now. It marks how likely the tip is in each of 72 x 72 places, or that there is none. The first net often takes the end of the barrel, on a white field, for the tip on the black one beside it. The second one was trained for just that.
+
+- It looks where the first net sees a tip. If there is none, it looks at both ends and the middle of what has changed (`ends`).
+- Several looks at the same dart are added up (`addLook`, `verdict`), the later ones count more. Each shows the net the picture turned or mirrored another way (`TURNS`), so that they do not all share one mistake. A dart counts from the second look on, or from the third when it is between two fields. A few more follow while it is already in the game, and it is moved quietly when another field is clearly more likely. What a player has tapped or said is not moved.
+- Around each dart the fields are lined up with their colours in the picture (`offAt`). That is up to 1.2 mm at the edge of the home board.
+- A dart is gone only when the close-up next to the empty board does not see it either. For it to be still there, the picture must also clearly differ from the empty board around it.
+- The picture of the empty board is kept until the next empty one, also when the board is lost from sight and found again. What has landed meanwhile is then still a new dart. A new dart must also differ from the empty board: an arm or a shadow in the picture before it does not count.
+- Whether there is a tip and where it is are added up apart, so that a small shake between looks does not speak against a dart.
+- A faint spot that comes in the same look as a clear dart is that one's flight (`flight`). One that the first net has never seen needs clearer looks.
+- After each new dart, and now and then, the picture is also compared with the empty board: one that landed before the one before it was made sure of is in the picture from before, and shows only there. The tips that are known already are left out (`leaveOut`).
+- In the middle of a round the board is looked at about once a second, also when nothing seems to have moved: a dark dart on a dark field hardly shows in the small picture that `../stand.js` watches.
+- A dart that missed can hang in front of the board and be taken for a part of the empty one. When the board looks like an earlier empty one again, that one is taken back.
+- There is no fourth dart until the board has been empty. One that was hidden by another and shows again is the same one.
+- While it lands a dart may be seen in two places. When one of them is soon gone, it was never there (`twin` in `../stand.js`). A place that the looks at a dart have already spoken for is not a second dart (`mayBe`).
+- When two darts are close, the later looks at the first one leave out what is nearer to the second (`ownHalf`).
 
 With several phones in a shared game (`../online.js`) the host multiplies what each camera makes likely for a dart (`rank` in `../likely.js`) and takes the best field. What a player has tapped or said is not changed.
 
@@ -17,44 +31,45 @@ The first layer is split into two halves of three channels, because ONNX Runtime
 
 `numbers.onnx` reads the numbers around the board, so that a tilted phone does not take the board for a turned one. It was trained on dartscribe photos and drawn number rings, and is shared under CC BY-SA 4.0 too. On 154 bullseyebot photos, kept out of its training, it picked the right turn on 153.
 
-The network was trained from scratch on drawn boards and these photos:
+The networks were trained from scratch on drawn boards and these photos:
 
 - [dartscribe](https://huggingface.co/datasets/geforcefan/dartscribe) by Ercan Akyürek, CC BY-SA 4.0
 - [bullseyebot](https://huggingface.co/datasets/newt0nDE/bullseyebot) by newt0nDE, CC BY 4.0
-- [DeepDarts](https://ieee-dataport.org/open-access/deepdarts-dataset) by McNally et al., CC BY 4.0 (some photos of the second board, tips labelled automatically)
+- [DeepDarts](https://ieee-dataport.org/open-access/deepdarts-dataset) by McNally et al., CC BY 4.0 (both boards, through the mirror [Dartboard-Detection-Dataset](https://huggingface.co/datasets/bhabha-kapil/Dartboard-Detection-Dataset))
 - 31 photos of a home board, and 3 of the 6 photos of the round below
-- darts drawn in 3D onto photos of boards, about half of the last training step
+- the empty home board and its wall, from two videos: no dart of theirs was used
+- darts drawn in 3D onto photos of boards, more than half of the samples (`train/`)
 
-`darts.onnx` is shared under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+`darts.onnx` and `close.onnx` are shared under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
-## Accuracy on sessions kept out of training
+## Accuracy on pictures kept out of training
 
-One look at one photo. Whole rounds have one to three darts:
+One look at one new dart, 347 pairs of pictures (half of them photos, half darts drawn onto photos of boards, many from low down):
 
-| Photos | Darts found | Right score | Whole round right |
-|---|---|---|---|
-| bullseyebot | 94% | 89% | 28 of 38 |
-| dartscribe, cameras | 82% | 79% | 116 of 205 |
-| dartscribe, phone | 87% | 84% | 111 of 162 |
-
-With a picture from before the dart, 250 dartscribe pairs: 94% right score.
-
-Rounds of three that would be filled in without asking (all three surer than 0.6, three looks at one photo):
-
-| Photos | Filled in | Right of those |
+| Darts | One net (25 December) | Both nets now |
 |---|---|---|
-| dartscribe, phone, 54 | 26% | 100% |
-| bullseyebot, 38 | 61% | 87% |
-| dartscribe, cameras, 200 | 15% | 94% |
+| all | 75.8% | 92.2% |
+| on a dark field | 73.9% | 94.9% |
+| on a dark field, less than 4 mm from a wire | 70.3% | 91.2% |
+| less than 3 mm from a wire | 67.2% | 89.1% |
 
-In the app, phone on a stand: clips made of photos of 16 rounds, 48 darts, 47 noticed, 43 with the right score. 12 of the rounds are from dartscribe, 4 are darts drawn onto the home board.
+The close-up net was then made wider and trained on. On a larger set of 994 pairs one look went from 92.6% to 93.6% right, on dark fields from 94.3% to 94.9%.
 
-From the low left: a 208 second video of a real game, 11 rounds and 33 darts, from a phone at the lower left (17° above the board) that slides a little all the time. Looking at a picture every 0.6 to 1 seconds, and sooner when something may be new, 29 to 30 darts come out right and no round is lost. The wrong ones are a few millimetres off across a wire, or a miss just outside the double. The way of following the board was made with this same video, so other rooms may do worse. The network itself was not trained again.
+Whole games through the app, phone on a stand. A dart is right when it is among the three that stand when the round ends:
 
-A second video of the same board from another place (178 seconds, a phone lower left and further away, with an arm in front at every change of turn) goes through the app with its nine finished turns coming out as nine rounds. How many of its darts are right has not been counted: the players call them, but not all of the calls can be made out. One rule of the microphone (a mere "ohi" does not wipe away a dart) was made after seeing it.
+| Games | Darts right, before | Darts right, now | Rounds with nothing to put right, before | now |
+|---|---|---|---|---|
+| drawn, 6 games from low down at boards never seen before, also misses | 68 of 99 | 90 of 99 | 14 of 33 | 27 of 33 |
+| two real videos of the home board, and the same made darker, narrower and tilted | 222 of 244 | 233 of 244 | 70 of 84 | 73 of 84 |
 
-Home board, one round from 6 angles: 6 of 6 photos and 15 of 15 pairs right. 3 of the photos, and the board itself, were in training, so this says little about other boards.
+After that the rules around the nets were worked on, again on the same games for both:
 
-The same types of darts were in the training photos. Darts that look different are found less often.
+| Games | Darts right, the version above | Darts right, now | Rounds with nothing to put right, above | now |
+|---|---|---|---|---|
+| drawn, 12 games | 186 of 207 | 192 of 207 | 54 of 69 | 56 of 69 |
+| 4 of them, filmed by a phone that sways | 64 of 72 | 70 of 72 | 17 of 24 | 22 of 24 |
+| the two real videos, each on three phones of different speed | 179 of 183 | 181 of 183 | 59 of 63 | 61 of 63 |
+
+The two videos were used while the rules were made, so other rooms may do worse. What was thrown in them was read by eye and from what the players call. No real phone has been tried with the new nets.
 
 `ort*` files are [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) 1.31.1, MIT licence, Copyright (c) Microsoft Corporation.

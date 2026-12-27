@@ -560,6 +560,8 @@
         .data-tools { display: flex; gap: 8px; margin-top: 14px; }
         .data-tools button { flex: 1; }
         .data-tools .delete { color: #ff8080; }
+        .data-tools .on { background: var(--accent); color: #000; }
+        #sample-tools button { padding: 9px 4px; white-space: nowrap; }
 
         /* Scorecard */
         .scorecard { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
@@ -592,28 +594,48 @@
         /* The keyboard of the phone comes from below: what is written stays above it. */
         @media (max-width: 640px) { #dialog-modal:has(#dialog-input[style*="block"]) { align-items: flex-start; } }
 
-        /* --- A round put right by hand --- */
-        #round-modal { align-items: flex-end; background: rgba(0, 0, 0, 0.55); backdrop-filter: none; -webkit-backdrop-filter: none; }
-        #round-modal .modal-content { padding: 12px; }
-        .round-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
-        .round-head b { font-size: 1.05rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .round-head span { flex: 1; color: var(--text-muted); font-size: 0.85rem; white-space: nowrap; }
-        .round-now { display: flex; align-items: center; gap: 6px; height: 50px; margin-bottom: 8px; }
-        .round-now .turn-slot { height: 50px; font-size: 1.25rem; cursor: pointer; }
-        .round-total { flex: 0 0 52px; text-align: center; font-size: 1.25rem; }
-        .round-sum { flex: 1; text-align: center; font-size: 2rem; }
+        /* --- A round put right by hand: the darts, what the one that is open could be instead, and all the fields. Never scrolls. --- */
+        #round-modal { align-items: flex-end; background: rgba(0, 0, 0, 0.55); backdrop-filter: none; -webkit-backdrop-filter: none; --h: clamp(30px, 6.7dvh, 46px); --gap: clamp(4px, 1dvh, 8px); }
+        #round-modal.closing { opacity: 0; }
+        #round-modal.closing .modal-content { pointer-events: none; }
+        #round-modal .modal-content { padding: var(--gap) 12px 12px; max-height: 100%; display: grid; gap: var(--gap); }
+        .round-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+        .round-head .modal-close-btn { flex: 0 0 40px; }
+        .round-head b { flex: 0 1 auto; min-width: 0; font-size: 1.05rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #round-which { flex: 1; display: flex; gap: 4px; color: var(--text-muted); font-size: 0.85rem; white-space: nowrap; }
+        #round-which button { height: 34px; padding: 0 9px; font-size: 0.78rem; background: transparent; color: var(--text-muted); border: 1px solid var(--border-color); }
+        #round-which button.active { background: var(--surface-2); color: #fff; }
+        #round-now { display: flex; align-items: center; gap: 6px; height: calc(var(--h) + 4px); }
+        #round-now .turn-slot { height: 100%; font-size: 1.25rem; }
+        .round-order { flex: 0 0 34px; height: 100%; padding: 0; background: transparent; color: #ffb300; font-size: 1.2rem; }
+        .round-total { flex: 0 0 44px; text-align: center; font-size: 1.15rem; }
+        .round-sum { flex: 1; text-align: center; font-size: 2rem; line-height: 1; }
+        #round-ways { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+        #round-ways button { height: calc(var(--h) + 6px); padding: 0 2px; background: #1f4a33; color: #fff; font-size: 1.25rem; font-weight: 800; white-space: nowrap; overflow: hidden; touch-action: manipulation; }
+        #round-ways button.heard { box-shadow: inset 0 0 0 2px #ffb300; }
+        #round-ways button.several { font-size: 0.85rem; }
         .round-rings { display: flex; gap: 6px; margin-bottom: 6px; }
-        .round-rings button { flex: 1; height: 40px; padding: 0; background: var(--surface-2); color: #ccc; border: 1px solid var(--border-color); }
+        .round-rings button { flex: 1; height: calc(var(--h) - 6px); padding: 0; background: var(--surface-2); color: #ccc; border: 1px solid var(--border-color); }
         .round-rings button.active { background: var(--accent); color: #000; }
-        .round-keys { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
-        .round-keys .s-key { height: 46px; font-size: 1.15rem; }
+        .round-keys { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
+        .round-keys .s-key { height: var(--h); font-size: 1.15rem; }
         .round-keys .side { background: var(--surface-2); color: #ccc; font-size: 1rem; }
-        .round-keys .wide { grid-column: span 2; }
-        .round-digits { height: 236px; }
-        .round-foot { display: flex; gap: 6px; margin-top: 10px; }
-        .round-foot button { flex: 1; height: 46px; padding: 0; background: var(--surface-2); color: #ccc; border: 1px solid var(--border-color); }
-        .round-foot button.go { flex: 2; background: var(--accent); color: #000; }
-        @media (max-height: 560px) { .round-keys { grid-template-columns: repeat(10, 1fr); } .round-keys .s-key { height: 36px; } .round-digits { height: 130px; } #round-modal .modal-content { max-width: 640px; max-height: 100%; padding: 8px 12px; } .round-head { margin-bottom: 4px; } .round-now, .round-now .turn-slot { height: 38px; } .round-now { margin-bottom: 6px; } .round-rings button { height: 32px; } .round-foot { margin-top: 6px; } .round-foot button { height: 38px; } }
+        .round-keys .word { font-size: 0.78rem; }
+        .round-keys .word.on { background: var(--accent); color: #000; }
+        .round-digits { height: calc(5 * var(--h)); }
+        #round-foot { display: flex; gap: 6px; }
+        #round-foot button { flex: 1; height: var(--h); padding: 0; background: var(--surface-2); color: #ccc; border: 1px solid var(--border-color); }
+        #round-foot button.go { flex: 2; background: var(--accent); color: #000; }
+        /* Low and wide: the darts and the likely fields on the left, the keys on the right. */
+        @media (max-height: 560px) and (min-width: 520px) {
+            #round-modal { --h: clamp(34px, 12.4dvh, 48px); }
+            #round-modal .modal-content { max-width: 760px; padding: 8px 12px; grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr) minmax(0, 1.15fr); column-gap: 14px; }
+            #round-keys { grid-column: 2; grid-row: 1 / 5; align-self: center; }
+            #round-ways { align-self: start; }
+            #round-foot { grid-row: 4; }
+            .round-digits { height: calc(5.6 * var(--h)); }
+        }
+        @media (min-width: 900px) and (min-height: 620px) { #round-modal { align-items: center; } }
         .player-column { cursor: pointer; }
 
         /* --- Scores and the running turn --- */
@@ -756,7 +778,7 @@
         .s-key:active { filter: brightness(1.35); }
         .s-key.s-side { font-size: 1.05rem; color: #aaa; }
         body.no-score #vt-score, body.no-score #section-score { display: none; }
-        body.score-view #turn-bar .turn-slot { display: none; }
+        body.score-view #turn-bar:not(.darts) .turn-slot { display: none; }
         body.score-view .turn-total strong { font-size: 1.7rem; }
 
         #dartboard-container { touch-action: none; cursor: crosshair; }
@@ -1069,7 +1091,10 @@
 <div id="round-modal" class="modal-overlay" onclick="handleBackdropClose(event, 'round-modal', Round.close)">
     <div class="modal-content">
         <div class="round-head"><b id="round-title"></b><span id="round-which"></span><button type="button" class="modal-close-btn" onclick="Round.close()" aria-label="Close">×</button></div>
-        <div id="round-body"></div>
+        <div id="round-now"></div>
+        <div id="round-ways"></div>
+        <div id="round-keys"></div>
+        <div id="round-foot"></div>
     </div>
 </div>
 
@@ -1115,10 +1140,10 @@
 <div id="scoreboard"></div>
 
 <div id="turn-bar">
-    <button type="button" class="turn-slot" id="slot-0" onclick="selectSlot(0)" title="Tap to correct">1</button>
-    <button type="button" class="turn-slot" id="slot-1" onclick="selectSlot(1)" title="Tap to correct">2</button>
-    <button type="button" class="turn-slot" id="slot-2" onclick="selectSlot(2)" title="Tap to correct">3</button>
-    <div class="turn-total" onclick="swap('sum') || Round.openNow(0)"><span id="turn-label">Turn</span><strong id="turn-total">0</strong></div>
+    <button type="button" class="turn-slot" id="slot-0" onclick="Round.openNow(0)" title="Tap to correct">1</button>
+    <button type="button" class="turn-slot" id="slot-1" onclick="Round.openNow(1)" title="Tap to correct">2</button>
+    <button type="button" class="turn-slot" id="slot-2" onclick="Round.openNow(2)" title="Tap to correct">3</button>
+    <div class="turn-total" onclick="Round.openNow()" title="Tap to correct"><span id="turn-label">Turn</span><strong id="turn-total">0</strong></div>
     <div id="voice-bar"></div>
 </div>
 
@@ -1147,7 +1172,7 @@
     </div>
 
     <div class="view-section" id="section-camera">
-        <div id="camera-view"><canvas id="camera-eye" role="img" aria-label="Camera picture"></canvas><b id="camera-text"></b><div id="camera-zoom" role="group" aria-label="Zoom"></div>
+        <div id="camera-view"><canvas id="camera-eye" role="img" aria-label="Camera picture" onclick="Camera.tapped(event)"></canvas><b id="camera-text"></b><div id="camera-zoom" role="group" aria-label="Zoom"></div>
             <button type="button" id="camera-start" onclick="Tools.start()">Start the camera and the microphone</button></div>
         <div id="likely"></div>
         <b id="heard"></b>
@@ -1169,18 +1194,20 @@
     <button onclick="manualNext()" class="action-btn btn-next" id="btn-next">Next</button>
 </div>
 
-<script src="online.js?v=7"></script>
-<script src="speech-intent.js?v=49"></script>
-<script src="finnish.js?v=10"></script>
+<script src="online.js?v=8"></script>
+<script src="speech-intent.js?v=50"></script>
+<script src="finnish.js?v=11"></script>
 <script src="caller.js?v=16"></script>
-<script src="speech/meter.js?v=1"></script>
-<script src="voice.js?v=50"></script>
+<script src="speech/meter.js?v=2"></script>
+<script src="voice.js?v=51"></script>
 <script src="board-math.js?v=1"></script>
-<script src="vision.js?v=14"></script>
-<script src="stand.js?v=23"></script>
-<script src="camera.js?v=21"></script>
-<script src="likely.js?v=2"></script>
-<script src="round.js?v=1"></script>
+<script src="vision.js?v=17"></script>
+<script src="samples.js?v=1"></script>
+<script src="turn.js?v=3"></script>
+<script src="stand.js?v=27"></script>
+<script src="camera.js?v=23"></script>
+<script src="likely.js?v=4"></script>
+<script src="round.js?v=2"></script>
 <script src="tools.js?v=2"></script>
 <script>
     const txt = { bust: 'BUST', win: 'Wins!' };
@@ -1739,6 +1766,7 @@
         // Keyboard: Enter commits the turn, Backspace takes it back.
         document.addEventListener('keydown', (e) => {
             if(document.body.classList.contains('modal-open') || isOpen('dialog-modal') || /INPUT|SELECT/.test(e.target.tagName)) return;
+            if(Round.open) { Round.press(e); return; }
             if(e.target.tagName === 'BUTTON' && e.key === 'Enter') return; // the button does its own thing
             if(inScoreView() && !e.ctrlKey && !e.metaKey && !e.altKey) {
                 if(/^[0-9]$/.test(e.key)) { scoreKey(Number(e.key)); return; }
@@ -1870,7 +1898,7 @@
 
     // --- TURN STATE ---
     const hasTotal = () => dartState[0].total !== undefined;
-    const isThrown = (d) => d.val !== 0 || d.missed || d.total !== undefined;
+    const isThrown = (d) => !!d && (d.val !== 0 || d.missed || d.total !== undefined); // no dart: one that only the camera of a guest knows
 
     // Nothing after this dart can count: the turn is bust or the game is won.
     function isTurnOver() {
@@ -1906,11 +1934,11 @@
         afterDartsChanged();
     }
 
-    function afterDartsChanged() {
+    function afterDartsChanged(to = null) {
         renderDarts();
         updateGameState();
         saveGame();
-        Online.dartsChanged();
+        Online.dartsChanged(to);
     }
 
     // All darts are in: an extra tap means "next", so point there instead of overwriting a dart.
@@ -1922,8 +1950,8 @@
     }
 
     // --- WHAT IT COULD BE INSTEAD ---
-    // The camera or the microphone was not sure: the slot (or the total) shows the next possibility in its corner, and a tap changes to it.
-    // Each group: slots = the darts it is about, list = what they could be, at = what they are now.
+    // The camera or the microphone was not sure: the slot (or the total) shows the next possibility in its corner, and it is the first one that
+    // a tap on the dart offers (round.js). Each group: slots = the darts it is about, list = what they could be, first what they are now.
     let maybes = [];
     const sameDart = (a, b) => a.val === b.val && a.mult === b.mult && isThrown(a) === isThrown(b) && a.total === b.total;
 
@@ -1932,7 +1960,7 @@
         const [now] = states, list = states.filter((s, i) => states.findIndex(o => o.every((d, k) => sameDart(d, s[k]))) === i);
         if(list.length < 2) return;
         const sum = list.some(s => s[0].total !== undefined), slots = [0, 1, 2].filter(k => sum || list.some(s => !sameDart(s[k], now[k])));
-        maybes = maybes.filter(m => !m.slots.some(k => slots.includes(k))).concat({ slots, sum, at: 0, list: list.map(s => slots.map(k => s[k])), step: `${currentGameId}:${gameRev}` });
+        maybes = maybes.filter(m => !m.slots.some(k => slots.includes(k))).concat({ slots, sum, list: list.map(s => slots.map(k => s[k])), step: `${currentGameId}:${gameRev}` });
         updateGameState();
         return slots;
     }
@@ -1944,21 +1972,9 @@
         updateGameState();
     }
 
-    // False if there is nothing to change to.
-    function swap(where) {
-        const m = maybes.find(m => where === 'sum' ? m.sum : !m.sum && m.slots.includes(where));
-        if(!m || !canThrow()) return false;
-        m.at = (m.at + 1) % m.list.length;
-        m.slots.forEach((k, i) => { dartState[k] = { ...m.list[m.at][i] }; });
-        selectedSlot = null;
-        Stand.said(m.slots);
-        afterDartsChanged();
-        return true;
-    }
-
     // Those that no longer hold go away; then the corners are drawn.
     function showInstead() {
-        maybes = maybes.filter(m => m.step === `${currentGameId}:${gameRev}` && m.slots.every((k, i) => sameDart(dartState[k], m.list[m.at][i])));
+        maybes = maybes.filter(m => m.step === `${currentGameId}:${gameRev}` && m.slots.every((k, i) => sameDart(dartState[k], m.list[0][i])));
         const name = (d) => !isThrown(d) ? '–' : d.val ? dartLabel({ v: d.val, m: d.mult }) : '0';
         const corner = (el, text) => {
             el.classList.toggle('maybe', text !== null);
@@ -1968,21 +1984,19 @@
             el.appendChild(i);
         };
         byId('turn-bar').classList.toggle('sum', hasTotal());
+        byId('turn-bar').classList.toggle('darts', !hasTotal() && dartState.some(isThrown));
         byId('turn-bar').classList.toggle('both', !hasTotal() && maybes.some(m => m.sum));
-        const next = (m) => m.list[(m.at + 1) % m.list.length], whole = maybes.find(m => m.sum);
+        const next = (m) => m.list[1], whole = maybes.find(m => m.sum);
         [0, 1, 2].forEach(k => { const m = !hasTotal() && maybes.find(m => !m.sum && m.slots.includes(k)), d = m && next(m)[m.slots.indexOf(k)]; corner(byId(`slot-${k}`), m && !sameDart(d, dartState[k]) ? name(d) : null); });
         const sum = whole && next(whole);
         corner(byId('turn-total'), !sum ? null : sum[0].total === BUST_TOTAL ? 'Bust' : `${sum[0].total !== undefined ? sum[0].total : sum.some(isThrown) ? sum.reduce((a, d) => a + d.val * d.mult, 0) : '–'}`);
     }
 
-    function selectSlot(idx) {
-        const other = maybes.find(m => !m.sum && m.slots.includes(idx));
-        if((!other || other.at === 0) && swap(idx)) return; // what it could be instead; if that was not it either, the keys
-        if(!canThrow() || hasTotal() || (bullOff && idx > 0)) return;
-        if(isThrown(dartState[idx]) && Voice.keepPicked(idx)) return;
-        if(!bigScreen.matches && currentMainView !== 1) { Round.openNow(idx); return; } // where the grid is in sight, that is what it is for
-        selectedSlot = selectedSlot === idx ? null : idx;
-        updateGameState();
+    // Darts of this round were taken out or changed places by hand; to[i] = where the one in place i is now, -1 for nowhere.
+    // What the cameras have seen goes along with them.
+    function dartsMoved(to) {
+        Stand.moved(to);
+        Samples.moved(to);
     }
 
     function gridInput(val, mult) {
@@ -2055,8 +2069,9 @@
         const magnifier = byId('magnifier'), magSVG = byId('mag-svg'), magScore = byId('magnifier-score');
         const board = byId('dartboard-container'), slider = byId('view-slider');
 
+        let tapped = -1; // a dart on the board that was only tapped, not moved
         // (dx, dy: from the pointer to the tip, for a dart picked up by its flight.)
-        const begin = (e, idx, dx = 0, dy = 0) => {
+        const begin = (e, idx, dx = 0, dy = 0, placed = false) => {
             if(e.button > 0 || draggedDart !== -1) return;
             if(!canThrow()) return;
             e.preventDefault();
@@ -2090,8 +2105,9 @@
                 slider.style.overflow = '';
                 dart.classList.remove('dragging');
                 draggedDart = -1;
+                tapped = placed && ev.type === 'pointerup' && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 7 ? idx : -1;
                 // The turn may have moved on meanwhile (online play).
-                if(ev.type === 'pointerup' && canThrow() && !isFlick(ev)) throwDart(idx, hit.val, hit.mult, hit.x, hit.y);
+                if(tapped === -1 && ev.type === 'pointerup' && canThrow() && !isFlick(ev)) throwDart(idx, hit.val, hit.mult, hit.x, hit.y);
                 else renderDarts();
             };
             dart.style.transition = 'none';
@@ -2107,8 +2123,9 @@
             const onBoard = e.currentTarget.classList.contains('on-board');
             if(!onBoard) { begin(e, activeDartIndex()); return; }
             const el = e.currentTarget, sec = byId('section-visual').getBoundingClientRect();
-            begin(e, i, parseFloat(el.style.left) + 20 + sec.left - e.clientX, parseFloat(el.style.top) + 120 + sec.top - e.clientY);
+            begin(e, i, parseFloat(el.style.left) + 20 + sec.left - e.clientX, parseFloat(el.style.top) + 120 + sec.top - e.clientY, true);
         }));
+        [0, 1, 2].forEach(i => byId(`dart-${i + 1}`).addEventListener('click', () => { if(tapped === i) Round.openNow(i); tapped = -1; }));
     }
 
     // Shown until the first dart is ever placed on this device.
@@ -2199,7 +2216,7 @@
 
     function updateScorePad(res) {
         const can = canThrow() && !bullOff, finish = gameMode === 'x01' && hasTotal() && res.isWin;
-        document.querySelectorAll('.s-key').forEach(b => { b.disabled = !can; });
+        document.querySelectorAll('#score-pad .s-key').forEach(b => { b.disabled = !can; });
         byId('key-back').disabled = !can || !hasTotal();
         byId('key-bust').style.visibility = gameMode === 'x01' ? '' : 'hidden';
         byId('finish-row').style.visibility = finish ? '' : 'hidden';
@@ -2414,7 +2431,7 @@
         // Nothing typed is a round without points.
         if(inScoreView() && !bullOff && !dartState.some(isThrown)) dartState = [{ ...emptyDarts()[0], total: 0, n: 3 }, ...emptyDarts().slice(1)];
         selectedSlot = null;
-        if(Online.isGuest()) Online.act('next', { darts: dartState });
+        if(Online.isGuest()) { Samples.ended(players[currentPlayerIndex], dartState); Online.act('next', { darts: dartState }); }
         else commitTurn();
     }
 
@@ -2759,6 +2776,7 @@
 
     function commitTurn() {
         const p = players[currentPlayerIndex];
+        Samples.ended(p, dartState);
         undoStack.push({ idx: currentPlayerIndex, prev: { score: p.score, marks: p.marks && { ...p.marks } }, darts: dartState });
         const res = calculateScore(p.score, p);
 
@@ -4109,7 +4127,7 @@
             <div class="data-tools">
                 <button type="button" class="secondary" onclick="exportData()">Export backup</button>
                 <button type="button" class="secondary" onclick="document.getElementById('import-file').click()">Import backup</button>
-            </div>`;
+            </div>${Samples.tools()}`;
         if(allNames.length === 0) {
             el.innerHTML = '<div class="empty-state">No players yet. Start a game to track player stats!</div>' + dataTools;
             return;
