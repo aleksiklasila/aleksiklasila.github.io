@@ -18,9 +18,22 @@ def smear(z,r): # as a video looks right after somebody has stood in front: few 
     h,w=z.shape[:2]; k=r.uniform(.25,.75); y=cv2.resize(z,(max(8,int(w*k)),max(8,int(h*k))),interpolation=cv2.INTER_AREA)
     if r.random()<.3: n=int(r.integers(2,6)); y=cv2.blur(y,(n,1) if r.random()<.5 else (1,n))
     return cv2.resize(cv2.imdecode(cv2.imencode('.jpg',y,[cv2.IMWRITE_JPEG_QUALITY,int(r.integers(6,40))])[1],1),(w,h),interpolation=cv2.INTER_LINEAR if r.random()<.6 else cv2.INTER_CUBIC)
+LOOK=float(os.environ.get('LOOK','0')) # share of pairs as another camera or another room would show them: darker, greyer, warmer, out of focus, grainy
+def look(A,B,r):
+    q=r.random(4); g=np.exp(r.normal(.25,.35)) if q[0]<.7 else 1; k=r.uniform(.35,1.1) if q[0]<.7 else 1; c=r.uniform(.6,1.1) if q[1]<.5 else 1; t=np.exp(r.normal(0,.14,3)) if q[1]<.5 else np.ones(3); s=r.uniform(.4,1.9) if q[2]<.55 else 0; e=r.uniform(.004,.035) if q[3]<.6 else 0; J=int(r.integers(25,85)) if r.random()<.5 else 0; out=[]
+    M=(A.astype(np.float32)/255).mean(); g=1+(g-1)*min(1,M/.3); k=max(k,min(1,.1/M)) # what is dark already stays visible
+    D=[(1,0),(np.exp(r.normal(0,.05)),r.normal(0,.012)) if r.random()<.4 else (1,0)] # the camera's exposure is not quite the same in both
+    for z,(dk,do) in zip((A,B),D):
+        y=z.astype(np.float32)/255; y=np.maximum(0,k*y**g*np.float32(dk)+np.float32(do)*min(1,M/.2)); m=y.mean(2,keepdims=True); y=(m+(y-m)*c)*t.astype(np.float32)
+        if s: y=cv2.GaussianBlur(y,(0,0),s)
+        if e: # each picture has its own grain, coarser than a pixel after the video has been packed
+            n=r.standard_normal(y.shape,dtype=np.float32); n=cv2.GaussianBlur(n,(0,0),.7)*2 if r.random()<.6 else n; y=y+n*np.float32(e)
+        y=np.clip(y*255,0,255).astype(np.uint8); out.append(cv2.imdecode(cv2.imencode('.jpg',y,[cv2.IMWRITE_JPEG_QUALITY,J])[1],1) if J else y)
+    return out
 SMEAR=float(os.environ.get('SMEAR','0')) # share where the picture of now is smeared, and a third as often the one before
 def one(s,r,aug=True):
     A,B=[cv2.imdecode(np.frombuffer(z,np.uint8),1) for z in s[:2]]; T=s[2]; Z=A.shape[0]
+    if LOOK and r.random()<LOOK: A,B=look(A,B,r)
     if SMEAR and r.random()<SMEAR: B=smear(B,r)
     if SMEAR and aug and r.random()<SMEAR/3: A=smear(A,r)
     a=r.uniform(0,2*np.pi) if aug else 0; k=np.exp(r.normal(0,.12)) if aug else 1; f=-1 if aug and r.random()<.5 else 1; sh=r.uniform(-7,7,2) if aug else np.zeros(2); c,d=k*np.cos(a),k*np.sin(a)

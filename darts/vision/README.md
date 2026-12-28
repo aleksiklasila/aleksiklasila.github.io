@@ -30,6 +30,14 @@ To compare with the picture before, the new one is laid exactly on it (`settle` 
 - In the middle of a round the board is looked at about once a second, also when nothing seems to have moved: a dark dart on a dark field hardly shows in the small picture that `../stand.js` watches.
 - A dart that missed can hang in front of the board and be taken for a part of the empty one. When the board looks like an earlier empty one again, that one is taken back.
 - There is no fourth dart until the board has been empty. One that was hidden by another and shows again is the same one.
+- When the camera makes the whole picture brighter or darker, as phones do when somebody walks past, it looks as if all had changed. Then, and only then, the new picture is brought to the light of the empty board (`lighting`, `relight`).
+- In a dim room the pictures are made brighter before the networks see them (`dimmed`), and compared in larger blocks, as they are grainy.
+- What has changed and is still not understood after some looks becomes a part of the picture that is compared with. What has come only in the last look does not (`prior`): it may be the next dart.
+- Spots that both nets are sure of come before those that only the close-up sees: the barrel of a dart can look just as good to it.
+- A dart must change the picture. Where next to nothing has changed since the empty board, a spot is not a dart, however sure the nets are (`nothing`).
+- A second dart right beside one that is already in is looked for on its own (`beside`), and a spot that jumps to another field between two looks waits (`jump`).
+- When three darts have been thrown, a clear new one lands and none of the old ones is seen any more, they have been pulled out and the next player is throwing. In poor light one of the old ones can flicker between there and gone for long.
+- Whether the darts are gone is compared with the empty board in the same light (`asEmpty`). An old one that the close-up has not seen for a while is let go.
 - While it lands a dart may be seen in two places. When one of them is soon gone, it was never there (`twin` in `../stand.js`). A place that the looks at a dart have already spoken for is not a second dart (`mayBe`).
 - When two darts are close, the later looks at the first one leave out what is nearer to the second (`ownHalf`).
 

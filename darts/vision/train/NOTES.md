@@ -25,6 +25,11 @@ Goal: the right field for every dart, also from a phone low on a stand, in bad l
 - Count the extra rounds (`score.py`) as well as the darts: a made-up miss does not show in the darts, but it skips a player.
 - Any new rule about turns has to be played on both real games: a flight seen in front of the board was once taken for a dart in the wall, and ended the round when the next dart hid it.
 - The page tests must be run on the code that is published. Once they ran on an old copy for hours.
+- Bringing every picture to the light of the empty board cost darts in recordings where the light never changed (482 instead of 487 of 488), as each picture lost a little sharpness. Done only when the picture would otherwise count as hidden, it costs nothing.
+- A dart of an old round that hangs in the wall kept the list of hidden darts alive, and new darts near those places were ignored. The list now holds this round only.
+- Alter the real recordings (darker, changing light, less sharp, smaller, tilted) and play them again: each kind showed a fault that the originals hide.
+- The nets were sure of a double 10 on an empty board, in several recordings at the same place, with nothing changed in the picture there. Trust in the nets alone is not enough: something must have changed too.
+- "No new dart while old ones are still in" was tried as a strict rule and cost real darts (480 of 488), as an old one is often believed to be there for a while after it is gone.
 - In whole games most lost darts were not the net's fault but the rules' around it: after the darts were pulled out the board was taken for hidden, a dart the first net did not see was taken for gone, marks in the wall for missed darts.
 
 ## Data
