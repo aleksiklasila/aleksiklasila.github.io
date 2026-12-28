@@ -156,9 +156,19 @@ function taken() {
     if(beside !== '0/0 0/0 1/0 0/0 0/0 0/1 0/0' || on !== '0/0 0/0 1/0 0/0 0/0 0/0 0/0') { console.error('FAIL darts taken from the wall:', beside, '|', on); process.exitCode = 1; }
 }
 
+// Something flies by, an arm perhaps, and two seconds later a dart comes to rest that the camera is still making sure of: one dart, and no miss before it.
+function arm() {
+    const j = Turn.judge(), slots = (sure) => ({ sure, guessed: 0 }); let zeros = 0;
+    j.board(9000, 0); j.flash(10000); j.landed(12000, 116); j.board(12300, 0);
+    for(let t = 12300; t < 13400; t += 70) zeros += j.read(t, slots(0), true).miss.length;
+    j.dart(13400, slots(0), 12000);
+    for(let t = 13400; t < 20000; t += 70) { j.board(t, 1); zeros += j.read(t, slots(1)).miss.length; }
+    if(zeros) { console.error('FAIL an arm before a dart:', zeros, 'zeros'); process.exitCode = 1; }
+}
+
 module.exports = { game, play, count, dice };
 if(require.main === module) {
-    stories.forEach(tell); taken();
+    stories.forEach(tell); taken(); arm();
     const games = Number(process.argv[2]) || 150;
     console.log('darts on the board: turns ended right, never, wrong ends per turn, wait after the darts were out');
     for(const [name, mic, steady] of [['microphone', true, true], ['microphone, phone sways', true, false], ['no microphone', false, true], ['no microphone, sways', false, false]]) {

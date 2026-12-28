@@ -30,6 +30,9 @@ Goal: the right field for every dart, also from a phone low on a stand, in bad l
 - Alter the real recordings (darker, changing light, less sharp, smaller, tilted) and play them again: each kind showed a fault that the originals hide.
 - The nets were sure of a double 10 on an empty board, in several recordings at the same place, with nothing changed in the picture there. Trust in the nets alone is not enough: something must have changed too.
 - "No new dart while old ones are still in" was tried as a strict rule and cost real darts (480 of 488), as an old one is often believed to be there for a while after it is gone.
+- Play the recordings from many different moments and at slow speeds, not only from the beginning: a missed first turn change, a flight counted as a second dart and a miss before a dart showed only there and in the browser.
+- How much has changed right around a spot tells the wires of the double ring (10 cells at most) from a dart (18 or more in 430). How much has changed on the whole board does not, when another dart has just landed.
+- When the two close-up nets do not agree, the spot is often wrong (4 of 6). Counting it all the same would be quicker, but not right.
 - In whole games most lost darts were not the net's fault but the rules' around it: after the darts were pulled out the board was taken for hidden, a dart the first net did not see was taken for gone, marks in the wall for missed darts.
 
 ## Data

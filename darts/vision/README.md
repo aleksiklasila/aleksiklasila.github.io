@@ -38,6 +38,9 @@ To compare with the picture before, the new one is laid exactly on it (`settle` 
 - A second dart right beside one that is already in is looked for on its own (`beside`), and a spot that jumps to another field between two looks waits (`jump`).
 - When three darts have been thrown, a clear new one lands and none of the old ones is seen any more, they have been pulled out and the next player is throwing. In poor light one of the old ones can flicker between there and gone for long.
 - Whether the darts are gone is compared with the empty board in the same light (`asEmpty`). An old one that the close-up has not seen for a while is let go.
+- Taken while somebody stood in front, the board looks like nothing that comes after. As soon as three looks are alike, it is taken anew (`stand.still`).
+- Near the double ring the wires shine now this way, now that, and look like a faint dart. There more has to have changed right around the spot (`wires`), also in the first look after the board was found again (`asBefore`).
+- A faint spot beside a dart that is in, which came up while nothing was new, is that dart's flight (`ghost`).
 - While it lands a dart may be seen in two places. When one of them is soon gone, it was never there (`twin` in `../stand.js`). A place that the looks at a dart have already spoken for is not a second dart (`mayBe`).
 - When two darts are close, the later looks at the first one leave out what is nearer to the second (`ownHalf`).
 
