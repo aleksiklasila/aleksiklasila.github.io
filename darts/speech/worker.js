@@ -1,7 +1,7 @@
 // Runs the speech network away from the page, so that the page stays smooth.
 // In: {do: 'load', fetch: may download}, {do: 'hear', id, audio, round: a whole round may be said, names: of the players, again: a second opinion}
 // Out: progress, downloaded, ready, heard and failed.
-importScripts('ort.webgpu.min.js?v=1', 'grammar.js?v=5', 'letters.js?v=4');
+importScripts('ort.webgpu.min.js?v=1', 'grammar.js?v=5', 'letters.js?v=5');
 ort.env.wasm.wasmPaths = new URL('./', location.href).href;
 // Several cores only where ../isolate.js has made it possible, and not if that has failed here before.
 const CORES = navigator.hardwareConcurrency || 1, THREADS = !self.crossOriginIsolated || /[?&]one/.test(location.search) ? 1 : CORES > 2 ? Math.min(4, CORES - 1) : CORES;
@@ -70,6 +70,17 @@ async function load() {
     postMessage({ is: 'ready', pace, threads: THREADS });
 }
 
+// The small net of the orders: two seconds of sound in, how likely each order was said at the end of them out. Without it all works as before.
+let orders = null;
+const SHORT = 2.6 * RATE; // orders are short: in a longer sentence they are only words
+async function heardOrder(audio, length) { // length: of what was said, without the silence before it
+    if(orders === null) orders = await ort.InferenceSession.create(new URL('orders.onnx?v=1', location.href).href, { executionProviders: ['wasm'] }).catch(() => false);
+    if(!orders || length > SHORT) return null;
+    const x = new Float32Array(2 * RATE), from = Math.max(0, audio.length - x.length);
+    x.set(audio.subarray(from), x.length - (audio.length - from));
+    try { return (await orders.run({ x: new ort.Tensor('float32', x, [1, x.length]) })).p.data; } catch(e) { orders = false; return null; }
+}
+
 let last = {};
 async function letters(audio) {
     let mark = audio.length;
@@ -103,8 +114,9 @@ onmessage = ({ data }) => {
             }
             if(data.do === 'load') return;
             const start = performance.now(), short = data.audio.length < RATE * 0.1;
-            const lp = short ? [] : await letters(data.again ? faster(data.audio) : data.audio);
-            const texts = SpeechLetters.texts(lp, SpeechGrammar.sayings(data.round, data.names), model.words);
+            const audio = data.again ? faster(data.audio) : data.audio, lp = short ? [] : await letters(audio), order = short || !data.tail ? null : await heardOrder(data.again ? faster(data.tail) : data.tail, audio.length);
+            let texts = SpeechLetters.texts(lp, SpeechGrammar.sayings(data.round, data.names), model.words);
+            if(order) texts = SpeechLetters.withOrder(texts, order, data.audio.length / RATE);
             postMessage({ is: 'heard', id: data.id, texts, ms: Math.round(performance.now() - start), pace: short ? Infinity : last.pace });
         } catch(e) {
             model = null; loading = null;

@@ -66,6 +66,25 @@ A phone that needs more than 0.9 seconds for a second of sound is too slow for t
 
 184 commands said by computer voices into the noise of a real room, on a simulated phone and not used for tuning: 154 were carried out right and 2 wrong (85 and 12 with the rules before these), half of them within about 0.6 seconds of the last word (0.85 before). "Kumoa" and the like worked 25 times out of 36 (never before). Most of what was missed was too quiet for the network. Seven minutes of real Finnish talk with thuds changed nothing.
 
+## A small net for the orders
+
+Said from three metres away with other noise in the room, a short word like "kumoa" is often too little for the large network. `orders.onnx` (2.2 MB, some hundredths of a second) knows only the orders: undo, redo, next player, a miss, three misses, clear, pause and go on. It hears the last two seconds of what is at most 2.6 seconds long, and `withOrder` in `letters.js` puts both together:
+
+- When it is very sure, it is that order. For a word all by itself a little less is enough, for three misses it is not, as they end the turn.
+- When it is half sure and the large network has heard the same word or one close to it ("tunoa"), it is that order too.
+- A number or another order that the large network has heard stays, and so does what fits the sound well.
+
+It was trained for this app with computer voices, stretched and shifted so that they sound like other people, in echo, room noise, thuds of darts and other talk. Four voices were kept out of the training. With them, 368 commands said into the noise of a real room, on a simulated phone (the limits in `withOrder` were chosen with the same commands, so the gain may be a little smaller elsewhere):
+
+| | Without it | With it |
+|---|---|---|
+| Carried out right | 278 of 368 | 299 of 368 |
+| Something else done | 5 | 6 |
+| The same with somebody else talking at the same time, right | 114 | 126 |
+| Something else done then | 0 | 0 |
+
+64 minutes of simulated games with real Finnish talk all the time set off no order, with it or without. "Kumoa" and the like are right in 43 of 72 tries instead of 36: most of the rest is too quiet, or said by a computer voice that both networks find hard. It has not been measured with real people giving orders.
+
 ## Together with the camera
 
 - The position of every dart tells which fields are how many millimetres away (`parts[i].near`). So "tupla viis" changes the dart that

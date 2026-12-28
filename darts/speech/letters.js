@@ -107,6 +107,35 @@ const SpeechLetters = (() => {
         return (loose.length && loose[0].fit - free[0].fit > -WORDS ? loose : free).map(clear);
     }
 
+    // What the small net of the orders heard (orders.onnx), next to the other readings. It knows nothing else, so it hears them in noise
+    // where the large one gives up. Very sure, it is that order; less sure, it is one that was half heard, which counts when it is said again.
+    const ORDERS = [null, ['kumoa', /kumo|peru/, 'kumoa peruuta'], ['palauta', /palaut|uudelle/, 'palauta'], ['seuraava', /seuraav|vaih|valmis/, 'seuraava vaihto'], ['ohi', /ohi|huti/], ['kolme ohi', /(kolm|kaik|lop|muut|puu).*(ohi|huti)/],
+        ['tyhjennä kierros', /tyhjen|nollaa/, 'tyhjennä nollaa'], ['tauko', /tauko|pysäy/, 'tauko'], ['jatka', /jatk/, 'jatka jatketaan']];
+    const SURE = 0.87, ALONE = 0.75, HALF = 0.55, BOTH = 0.45;
+    const NUMBER = /tripla|tupla|bulli|k[yi]t|kym|toist|seits|kahde|kahek|yhde|yhek/;
+    // How many letters apart two words are.
+    function apart(a, b) {
+        let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+        for(let i = 1; i <= a.length; i++) row = row.reduce((next, v, j) => j ? [...next, Math.min(v + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))] : [i], []);
+        return row[b.length];
+    }
+    // sec: how long it was. A word all by itself is more often an order than one in a sentence.
+    function withOrder(texts, likely, sec = 9) {
+        let k = 1;
+        for(let i = 2; i < ORDERS.length; i++) if(likely[i] > likely[k]) k = i;
+        const q = likely[k], top = texts[0], [text, word, close] = ORDERS[k], same = texts.filter(t => word.test(t.text)), sum = same.reduce((a, t) => a + t.p, 0);
+        // The large one has heard the same, or something close to it like "tunoa": together they are sure.
+        const both = q >= BOTH && (sum > 0.3 || (close && texts.slice(0, 3).some(t => t.p > 0.1 && t.text.split(' ').some(w => w.length > 3 && close.split(' ').some(o => apart(w, o) <= (o.length > 5 ? 3 : 2))))));
+        const sure = both || q >= (sec < 1.4 && k !== 5 ? ALONE : SURE); // three misses end the turn: that must be surer
+        // What is clearly something else stays that, and so does a number or another order. "Ohi" may be the end of "kolme ohi".
+        const other = !same.includes(top) && top && top.p > 0.5 && !/^(se |ei )?(meni|se|no|hei|ei|nyt)$/.test(top.text) && (top.clear >= 0.4 && q < SURE || NUMBER.test(top.text) || ORDERS.some((o, i) => i && i !== k && o[1].test(top.text) && !(k === 5 && i === 4 && q >= ALONE)));
+        if(!(sure || q >= HALF) || other) return texts;
+        // "Toka meni ohi": where the large one has heard the word too, it knows better what was said around it.
+        const p = sure ? 0.85 : 0.4, clear = sure ? 0.6 : 0.2;
+        const list = texts.map(t => same.includes(t) ? { ...t, p: t.p * (1 - p) + p * t.p / sum, clear: Math.max(t.clear, clear) } : { ...t, p: t.p * (1 - p) });
+        return (same.length ? list : [{ text, p, clear }, ...list]).sort((a, b) => b.p - a.p);
+    }
+
     // As loud as the network is used to.
     function level(sound) {
         let mean = 0, sum = 0;
@@ -116,6 +145,6 @@ const SpeechLetters = (() => {
         return sound.map(v => (v - mean) / dev);
     }
 
-    return { level, texts, readWords, plain, within, ofWords };
+    return { level, texts, withOrder, readWords, plain, within, ofWords };
 })();
 if(typeof module !== 'undefined') module.exports = SpeechLetters;

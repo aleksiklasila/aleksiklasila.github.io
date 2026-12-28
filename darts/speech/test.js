@@ -335,5 +335,11 @@ check('meter', 'the end of a word is no thud', during(0.1), 0); check('meter', '
 const G = require('./grammar.js'), end = (t, ...a) => { const x = G.sayings(...a).next(t.replace(/ /g, '')); return !!(x && x.end); };
 for(const t of ['kumoa', 'ota se pois', 'tyhjennä kierros', 'palauta', 'seuraava pelaaja aleksi', 'anselmin vuoro', 'korjaus kuusi', 'kaks ohi', 'meni ohi']) check('grammar', t, end(t, false, names), true);
 check('grammar', 'aleksi', end('aleksi', false, []), false);
+// The small net of the orders next to the large one: 0 none, 1 undo, 2 redo, 3 next, 4 miss, 5 three misses, 6 clear, 7 pause, 8 go on.
+const L = require('./letters.js'), small = (k, q) => Array.from({ length: 9 }, (_, i) => i === k ? q : i ? 0 : 1 - q);
+for(const [t, p, clear, k, q, sec, want] of [
+    ['oo', 0.8, 0, 1, 0.95, 2, 'kumoa'], ['oo', 0.8, 0, 1, 0.8, 1, 'kumoa'], ['oo', 0.8, 0, 1, 0.8, 2, 'oo'], ['oo', 0.8, 0, 5, 0.8, 1, 'oo'], ['tunoa', 0.4, 0.3, 1, 0.6, 1, 'kumoa'], ['kumoa', 0.6, 0.1, 1, 0.6, 1, 'kumoa'],
+    ['kakskyt', 0.9, 0.9, 1, 0.95, 1, 'kakskyt'], ['kuuskyt', 1, 0, 4, 0.95, 1, 'kuuskyt'], ['peru', 1, 0, 3, 0.8, 1, 'peru'], ['ohi', 1, 0.6, 5, 0.95, 1, 'kolme ohi'], ['toka meni ohi', 1, 0.6, 4, 0.95, 1.5, 'toka meni ohi'], ['peruna', 1, 0.7, 3, 0.7, 1, 'peruna'], ['hieno heitto', 0.9, 0.9, 0, 0.9, 1, 'hieno heitto']
+]) check('small net', `${t} ${k} ${q}`, L.withOrder([{ text: t, p, clear }], small(k, q), sec)[0].text, want);
 console.log('Orders and the open microphone', ok, '/', n);
 }
