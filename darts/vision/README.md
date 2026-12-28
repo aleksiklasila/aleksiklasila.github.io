@@ -11,6 +11,8 @@ To compare with the picture before, the new one is laid exactly on it (`settle` 
 
 `close.onnx` has the last word on where a new dart is. It gets 80 mm of the board, twice as large as the first net sees it: before and now. It marks how likely the tip is in each of 72 x 72 places, or that there is none. The first net often takes the end of the barrel, on a white field, for the tip on the black one beside it. The second one was trained for just that.
 
+`close2.onnx` is the same kind of net, trained on with hidden tips and smeared pictures. The two take turns, so that it costs no more time. A new dart counts only when both have seen it in the same place (`agreed`): they seldom imagine the same thing. Until the second one has been loaded, the first one does all.
+
 - It looks where the first net sees a tip. If there is none, it looks at both ends and the middle of what has changed (`ends`).
 - Several looks at the same dart are added up (`addLook`, `verdict`), the later ones count more. Each shows the net the picture turned or mirrored another way (`TURNS`), so that they do not all share one mistake. A dart counts from the second look on, or from the third when it is between two fields. A few more follow while it is already in the game, and it is moved quietly when another field is clearly more likely. What a player has tapped or said is not moved.
 - Around each dart the fields are lined up with their colours in the picture (`offAt`). That is up to 1.2 mm at the edge of the home board.
@@ -18,6 +20,10 @@ To compare with the picture before, the new one is laid exactly on it (`settle` 
 - The picture of the empty board is kept until the next empty one, also when the board is lost from sight and found again. What has landed meanwhile is then still a new dart. A new dart must also differ from the empty board where the picture before it did: an arm, a shadow or a dart that was pulled out does not count (`bareAt`). Where nothing was before, a dark tip on a dark field may differ from neither. A sure one is not thrown away for this when the close-up sees it next to the empty board too.
 - Whether there is a tip and where it is are added up apart, so that a small shake between looks does not speak against a dart.
 - A faint spot that comes in the same look as a clear dart is that one's flight (`flight`). One that the first net has never seen needs clearer looks.
+- Two spots that come in the same look, with nothing but changes from one to the other, are one dart (`joined`): where its barrel begins can look like a tip too.
+- When more than 6% of the picture has changed, somebody has just been in front and it is still blurred. A faint spot then waits for calmer looks. While the board looks empty again nothing is new: the darts are being pulled out.
+- A dart just outside the double ring scores nothing, but it is what has changed. A faint spot on the board in the same moment is its shadow.
+- When a new dart lands, the ones before it are looked for next to the empty board (`here`). If one of them is still in, nobody has pulled any out, and the turn is not over.
 - A dark dart on a dark field changes the picture only a little, but in many places. That counts as a change too (`MANY`).
 - When the later looks move a dart, the app remembers where it was first taken to be (`past`), so that the first place does not become a second dart.
 - After each new dart, and now and then, the picture is also compared with the empty board: one that landed before the one before it was made sure of is in the picture from before, and shows only there. The tips that are known already are left out (`leaveOut`).
@@ -77,6 +83,17 @@ After that the rules around the nets were worked on, again on the same games for
 Twelve more drawn games were kept apart at first. The rule about dark tips on dark fields raised them from 201 to 205 of 216 darts and from 57 to 61 of 72 rounds. The mistakes in them were then used too, to find the next rules. With those and the net that knows shadows it is 210 of 216 darts and 66 of 72 rounds.
 
 Then twelve games were made that nothing had been tried on. In those 211 of 216 darts and 67 of 72 rounds were right, with the version before 209 and 65. Two of the mistakes were faults in the rules. With them put right it is 212 and 68.
+
+A dart that the app makes up is worse than one it misses, so these were then counted apart, and the second net and the rules about calm pictures, pulled darts and one dart seen as two were made against them. The two real videos were also started at eight different moments with phones of eight speeds:
+
+| Games | Made-up darts, the version above | now | Darts right, above | now | Rounds with nothing to put right, above | now |
+|---|---|---|---|---|---|---|
+| real, 16 runs | 2 | 0 | 479 of 488 | 484 of 488 | 161 of 168 | 166 of 168 |
+| real, darker, narrower, tilted | 0 | 0 | 243 of 244 | 242 of 244 | 83 of 84 | 82 of 84 |
+| 4 filmed by a phone that sways | 0 | 0 | 69 of 72 | 70 of 72 | 21 of 24 | 22 of 24 |
+| drawn, all 36 | 3 | 0 | 620 of 639 | 621 of 639 | 194 of 213 | 195 of 213 |
+
+Three real darts of the drawn games are still put more than 12 mm from their tip, which is behind another dart.
 
 Most darts that are still wrong are 1.5 mm or closer to a wire, or their tip is behind another dart.
 

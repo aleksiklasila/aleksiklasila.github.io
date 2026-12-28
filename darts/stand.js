@@ -495,6 +495,8 @@ const Stand = (() => {
         recheck = mine.length === 3 && isTurnOver();
     }
 
+    // How many darts of this round are still in the board. One could have been pulled out just now, but not one that was looked for and found.
+    const stays = (list) => list.length + (list.some(t => t.here) ? 1 : 0);
     // A new dart: the round before may have ended unnoticed, and a throw that was taken for a miss may be this one. Gives the place of that miss, or -1.
     function guessFor(since, own = true, stay = 0) { // own: seen by this phone
         follow(performance.now());
@@ -558,7 +560,7 @@ const Stand = (() => {
                 if(d.x === undefined && d.val === f.val && d.mult === f.mult) { Object.assign(d, { x: Math.round(f.x), y: Math.round(f.y) }); afterDartsChanged(); }
                 continue;
             }
-            const before = step(), late = canThrow() && !bullOff ? guessFor(first ? 0 : newer, true, res.tips.filter(t => !res.added.includes(t) && ours(placed.get(t.id))).length) : -1;
+            const before = step(), late = canThrow() && !bullOff ? guessFor(first ? 0 : newer, true, stays(res.tips.filter(t => !res.added.includes(t) && ours(placed.get(t.id))))) : -1;
             if(before !== step()) res.tips = res.tips.filter(t => res.added.includes(t) || !placed.has(t.id));
             // Darts found at the start are taken as this round only if it is still empty.
             // One that the player has picked to correct stays picked: this dart goes to the first empty place.

@@ -45,7 +45,7 @@ Goal: the right field for every dart, also from a phone low on a stand, in bad l
     python genfull.py $DARTS_WORK/full/tr-1.pkl 1500 5001 && python trainfull.py g1 60
     python mkbench.py && python bench.py $DARTS_WORK/nets/c1.pt $DARTS_WORK/nets/g1.onnx
 
-`sim.js` plays a video to the real app code in virtual time, and `score.py` compares what came out with darts read by hand.
+`sim.js` plays a video to the real app code in virtual time, and `score.py` compares what came out with darts read by hand. `madeup.py` counts the darts that were put in where none had landed.
 
 ## What was tried
 
@@ -61,6 +61,8 @@ Goal: the right field for every dart, also from a phone low on a stand, in bad l
 | The same without more work: each look of the ones that follow anyway is turned another way | tips more than 6 mm off: drawn 4.3% -> 3.4%, photos 8.7% -> 8.1% | yes |
 | Wider close-up net (1.09 instead of 0.48 million numbers), coarser pictures, guesses farther off, as many tips just inside a dark field as just outside | benchmark 92.6% -> 93.6%, tips more than 6 mm off: photos 8.8% -> 7.1%, drawn 5.6% -> 3.9% | yes |
 | Trained on (65 minutes) with pictures that show only the shadow or the flight of the new dart, its tip elsewhere (`SHADOW` in `gen.py`) | such pictures taken for a tip 44.9% -> 1.3%, marks in the wall 47.8% -> 3.2%, benchmark 93.6% -> 93.8%, dark fields 94.9% -> 95.5%, less than 3 mm from a wire 91.3% -> 91.1% | yes |
+| Trained on (100 minutes) with tips behind other darts (`HIDE` in `gen.py`) and smeared pictures (`SMEAR` in `train.py`) | hidden tips within 4 mm 57% -> 68%, smeared darts seen 90% -> 97%, but false tips on sharp pictures 3.0% -> 4.7%; whole games no better on its own | only as the second net |
+| Both nets have to agree | made-up tips 3.7% and 4.9% -> 2.0% on real pictures, 11 to 15% -> 4% on smeared ones; together with the new rules 5 -> 0 in whole games | yes |
 | Leaning the answer towards the far end of what has changed, as most big mistakes are up the shaft | no better | no |
 | Fields lined up around each dart by their colours | up to 1.2 mm at the edge of the home board | yes |
 | Pictures from before laid over the one of now by the board's place, for darts in the wall | false ones 50 -> 0 in one real game | yes |

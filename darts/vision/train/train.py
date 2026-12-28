@@ -14,8 +14,15 @@ class Shards(torch.utils.data.IterableDataset):
 def inblack(s): # drawn, and just inside a black field: the older shards have six of these for each one just outside, so most are left out
     if s[2] is None or s[3]!='synth' or len(s)>5: return False
     x,y=np.array(s[4])+(np.array(s[2])-99.5)/1.786; r=np.hypot(x,y); u=(np.degrees(np.arctan2(x,-y))+9)%360; k=u//18; u=u%18; return 20<r<159 and k%2==0 and r*np.sin(np.radians(min(u,18-u)))<4
+def smear(z,r): # as a video looks right after somebody has stood in front: few details, square bits
+    h,w=z.shape[:2]; k=r.uniform(.25,.75); y=cv2.resize(z,(max(8,int(w*k)),max(8,int(h*k))),interpolation=cv2.INTER_AREA)
+    if r.random()<.3: n=int(r.integers(2,6)); y=cv2.blur(y,(n,1) if r.random()<.5 else (1,n))
+    return cv2.resize(cv2.imdecode(cv2.imencode('.jpg',y,[cv2.IMWRITE_JPEG_QUALITY,int(r.integers(6,40))])[1],1),(w,h),interpolation=cv2.INTER_LINEAR if r.random()<.6 else cv2.INTER_CUBIC)
+SMEAR=float(os.environ.get('SMEAR','0')) # share where the picture of now is smeared, and a third as often the one before
 def one(s,r,aug=True):
     A,B=[cv2.imdecode(np.frombuffer(z,np.uint8),1) for z in s[:2]]; T=s[2]; Z=A.shape[0]
+    if SMEAR and r.random()<SMEAR: B=smear(B,r)
+    if SMEAR and aug and r.random()<SMEAR/3: A=smear(A,r)
     a=r.uniform(0,2*np.pi) if aug else 0; k=np.exp(r.normal(0,.12)) if aug else 1; f=-1 if aug and r.random()<.5 else 1; sh=r.uniform(-7,7,2) if aug else np.zeros(2); c,d=k*np.cos(a),k*np.sin(a)
     M=np.array([[c*f,-d,0],[d*f,c,0]]); M[:,2]=[(N-1)/2,(N-1)/2]-M[:,:2]@(np.array([Z/2,Z/2])+sh); X=[cv2.warpAffine(z,M,(N,N),flags=cv2.INTER_LINEAR,borderMode=cv2.BORDER_REPLICATE) for z in(A,B)]
     if aug and r.random()<.04: X[0][:]=0
