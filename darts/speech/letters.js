@@ -119,14 +119,23 @@ const SpeechLetters = (() => {
         for(let i = 1; i <= a.length; i++) row = row.reduce((next, v, j) => j ? [...next, Math.min(v + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))] : [i], []);
         return row[b.length];
     }
+    // "Tunua", "tonoa": no such words, but kumoa with a letter or two misheard. When most of the readings are that and it is clear, it needs no other proof than that the small net does not rule it out.
+    const NEARLY = /^(?:(?:ei|hei|no|eiku|hups) )?[ktp][uo][mn]{1,2}[ouv]{1,2}[aä]$/, NEAR = 0.6, SEEMS = 0.05;
+    function nearly(texts, likely, sec) {
+        const some = texts.filter(t => NEARLY.test(t.text)), p = some.reduce((a, t) => a + t.p, 0), clear = Math.max(0, ...some.map(t => t.clear));
+        if(sec > 1.6 || p < NEAR || clear < 0.4 || likely[1] < SEEMS || some.some(t => /kumoa/.test(t.text))) return null;
+        return [{ text: 'kumoa', p, clear }, ...texts.filter(t => !some.includes(t))];
+    }
     // sec: how long it was. A word all by itself is more often an order than one in a sentence.
     function withOrder(texts, likely, sec = 9) {
+        const near = nearly(texts, likely, sec);
+        if(near) return near;
         let k = 1;
         for(let i = 2; i < ORDERS.length; i++) if(likely[i] > likely[k]) k = i;
         const q = likely[k], top = texts[0], [text, word, close] = ORDERS[k], same = texts.filter(t => word.test(t.text)), sum = same.reduce((a, t) => a + t.p, 0);
         // The large one has heard the same, or something close to it like "tunoa": together they are sure.
-        const both = q >= BOTH && (sum > 0.3 || (close && texts.slice(0, 3).some(t => t.p > 0.1 && t.text.split(' ').some(w => w.length > 3 && close.split(' ').some(o => apart(w, o) <= (o.length > 5 ? 3 : 2))))));
-        const sure = both || q >= (sec < 1.4 && k !== 5 ? ALONE : SURE); // three misses end the turn: that must be surer
+        const both = q >= (k === 6 ? ALONE : BOTH) && (sum > 0.3 || (close && texts.slice(0, 3).some(t => t.p > 0.1 && t.text.split(' ').some(w => w.length > 3 && close.split(' ').some(o => apart(w, o) <= (o.length > 6 ? 3 : 2))))));
+        const sure = both || q >= (sec < 1.4 && k !== 5 && k !== 6 ? ALONE : SURE); // three misses end the turn, and clearing takes all darts away: those must be surer
         // What is clearly something else stays that, and so does a number or another order. "Ohi" may be the end of "kolme ohi".
         const other = !same.includes(top) && top && top.p > 0.5 && !/^(se |ei )?(meni|se|no|hei|ei|nyt)$/.test(top.text) && (top.clear >= 0.4 && q < SURE || NUMBER.test(top.text) || ORDERS.some((o, i) => i && i !== k && o[1].test(top.text) && !(k === 5 && i === 4 && q >= ALONE)));
         if(!(sure || q >= HALF) || other) return texts;

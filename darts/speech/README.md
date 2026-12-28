@@ -70,20 +70,21 @@ A phone that needs more than 0.9 seconds for a second of sound is too slow for t
 
 Said from three metres away with other noise in the room, a short word like "kumoa" is often too little for the large network. `orders.onnx` (2.2 MB, some hundredths of a second) knows only the orders: undo, redo, next player, a miss, three misses, clear, pause and go on. It hears the last two seconds of what is at most 2.6 seconds long, and `withOrder` in `letters.js` puts both together:
 
-- When it is very sure, it is that order. For a word all by itself a little less is enough, for three misses it is not, as they end the turn.
-- When it is half sure and the large network has heard the same word or one close to it ("tunoa"), it is that order too.
+- When it is very sure, it is that order. For a word all by itself a little less is enough, for three misses and for clearing the round it is not, as they take the most away.
+- When it is half sure and the large network has heard the same word or one close to it ("tunoa"), it is that order too. For clearing the round half sure is not enough: "mä nosta" was once taken for "nollaa".
+- "Tunua" and "tonoa" are no words. Heard clearly they are "kumoa", unless the small one rules it out (`nearly`).
 - A number or another order that the large network has heard stays, and so does what fits the sound well.
 
 It was trained for this app with computer voices, stretched and shifted so that they sound like other people, in echo, room noise, thuds of darts and other talk. Four voices were kept out of the training. With them, 368 commands said into the noise of a real room, on a simulated phone (the limits in `withOrder` were chosen with the same commands, so the gain may be a little smaller elsewhere):
 
 | | Without it | With it |
 |---|---|---|
-| Carried out right | 278 of 368 | 299 of 368 |
+| Carried out right | 278 of 368 | 301 of 368 |
 | Something else done | 5 | 6 |
 | The same with somebody else talking at the same time, right | 114 | 126 |
 | Something else done then | 0 | 0 |
 
-64 minutes of simulated games with real Finnish talk all the time set off no order, with it or without. "Kumoa" and the like are right in 43 of 72 tries instead of 36: most of the rest is too quiet, or said by a computer voice that both networks find hard. It has not been measured with real people giving orders.
+64 minutes of simulated games with real Finnish talk all the time set off no order, with it or without. In 74 minutes of recorded talk with two darts in the board no order was set off either, but twice somebody said "viisi" and it went in as a dart. "Kumoa" and the like are right in 45 of 72 tries instead of 36: most of the rest is too quiet, or said by a computer voice that both networks find hard. It has not been measured with real people giving orders.
 
 ## Together with the camera
 

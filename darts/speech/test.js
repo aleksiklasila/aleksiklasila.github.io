@@ -307,7 +307,8 @@ for(const [t, darts, now, want, o] of [
     ['yhdeksän kuus', [[11, 3], [20], [9]], {}, 'offer 96'], ['sata kahdeksankymmentä', [], quiet, 'enter 180'], ['jäljellä neljäsataa', [], quiet, 'none'], ['mennään huomenna kaupunkiin', [[5]], {}, 'none'],
     ['kstikymmentä', [], {}, 'none'], ['stikymmentä', [], {}, 'offer 70'], ['kolmekymmentä', [], {}, 'enter 30'], ['satanelkyt', [], {}, 'enter 140'],
     ['ohi meni', [], {}, 'enter 1:1x0'], ['se meni ohi', [[5]], { owed: 1 }, 'enter 2:1x0'], ['meni ohi', [[5]], { clear: 0.2 }, 'none'], ['kaikki meni ohi', [], {}, 'enter 1:1x0 2:1x0 3:1x0'], ['tyhjänä kierros', [[5]], quiet, 'clear'],
-    ['viisi', [[7], [19], [5]], { turned: 1, landed: 99 }, 'none', { back: true }]
+    ['viisi', [[7], [19], [5]], { turned: 1, landed: 99 }, 'none', { back: true }],
+    ['hei kumoa toista', [[5]], quiet, 'undo'], ['yks', [], { clear: 0.64 }, 'none'], ['yks', [], { clear: 0.9 }, 'enter 1:1x1'], ['ykkönen', [], { clear: 0.64 }, 'enter 1:1x1'], ['yks', [], { clear: 0.64, half: { what: '1x1', ago: 3 } }, 'enter 1:1x1'], ['yksi', [[5]], blind, 'enter 2:1x1'], ['viis', [], { clear: 0.64 }, 'enter 1:1x5']
 ]) check('decide', `${t} (${darts.map(d => d[0])})`, plan(t, darts, now, o), want);
 
 // The same order in two hearings is as clear as the better one.
@@ -338,8 +339,11 @@ check('grammar', 'aleksi', end('aleksi', false, []), false);
 // The small net of the orders next to the large one: 0 none, 1 undo, 2 redo, 3 next, 4 miss, 5 three misses, 6 clear, 7 pause, 8 go on.
 const L = require('./letters.js'), small = (k, q) => Array.from({ length: 9 }, (_, i) => i === k ? q : i ? 0 : 1 - q);
 for(const [t, p, clear, k, q, sec, want] of [
+    ['tyhjin', 0.8, 0, 6, 0.8, 1.3, 'tyhjennä kierros'], ['tyhjin', 0.8, 0, 6, 0.6, 1.3, 'tyhjin'], ['oo', 0.8, 0, 6, 0.8, 1, 'oo'], ['oo', 0.8, 0, 6, 0.95, 1, 'tyhjennä kierros'],
     ['oo', 0.8, 0, 1, 0.95, 2, 'kumoa'], ['oo', 0.8, 0, 1, 0.8, 1, 'kumoa'], ['oo', 0.8, 0, 1, 0.8, 2, 'oo'], ['oo', 0.8, 0, 5, 0.8, 1, 'oo'], ['tunoa', 0.4, 0.3, 1, 0.6, 1, 'kumoa'], ['kumoa', 0.6, 0.1, 1, 0.6, 1, 'kumoa'],
-    ['kakskyt', 0.9, 0.9, 1, 0.95, 1, 'kakskyt'], ['kuuskyt', 1, 0, 4, 0.95, 1, 'kuuskyt'], ['peru', 1, 0, 3, 0.8, 1, 'peru'], ['ohi', 1, 0.6, 5, 0.95, 1, 'kolme ohi'], ['toka meni ohi', 1, 0.6, 4, 0.95, 1.5, 'toka meni ohi'], ['peruna', 1, 0.7, 3, 0.7, 1, 'peruna'], ['hieno heitto', 0.9, 0.9, 0, 0.9, 1, 'hieno heitto']
+    ['kakskyt', 0.9, 0.9, 1, 0.95, 1, 'kakskyt'], ['kuuskyt', 1, 0, 4, 0.95, 1, 'kuuskyt'], ['peru', 1, 0, 3, 0.8, 1, 'peru'], ['ohi', 1, 0.6, 5, 0.95, 1, 'kolme ohi'], ['toka meni ohi', 1, 0.6, 4, 0.95, 1.5, 'toka meni ohi'], ['tunua', 0.8, 0.6, 1, 0.1, 1, 'kumoa'], ['hei tonoa', 0.8, 0.6, 1, 0.1, 1, 'kumoa'], ['tunua', 0.8, 0.6, 1, 0.01, 1, 'tunua'], ['tunua', 0.8, 0.2, 1, 0.2, 1, 'tunua'], ['kuuma', 0.9, 0.7, 1, 0.3, 1, 'kuuma'], ['tuttua', 0.9, 0.7, 1, 0.3, 1, 'tuttua'], ['peruna', 1, 0.7, 3, 0.7, 1, 'peruna'], ['hieno heitto', 0.9, 0.9, 0, 0.9, 1, 'hieno heitto']
 ]) check('small net', `${t} ${k} ${q}`, L.withOrder([{ text: t, p, clear }], small(k, q), sec)[0].text, want);
+// Talk that sounds a little like "nollaa" is at most half heard: it has to be said again.
+for(const q of [0.65, 0.8]) check('small net', `mä nosta 6 ${q}`, L.withOrder([{ text: 'mä nosta', p: 0.34, clear: 0 }], small(6, q), 1.9)[0].p < 0.5, true);
 console.log('Orders and the open microphone', ok, '/', n);
 }
