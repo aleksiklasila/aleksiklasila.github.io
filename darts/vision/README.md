@@ -89,7 +89,7 @@ A dart that the app makes up is worse than one it misses, so these were then cou
 | Games | Made-up darts, the version above | now | Darts right, above | now | Rounds with nothing to put right, above | now |
 |---|---|---|---|---|---|---|
 | real, 16 runs | 2 | 0 | 479 of 488 | 484 of 488 | 161 of 168 | 166 of 168 |
-| real, darker, narrower, tilted | 0 | 0 | 243 of 244 | 242 of 244 | 83 of 84 | 82 of 84 |
+| real, at four other speeds | 0 | 0 | 243 of 244 | 242 of 244 | 83 of 84 | 82 of 84 |
 | 4 filmed by a phone that sways | 0 | 0 | 69 of 72 | 70 of 72 | 21 of 24 | 22 of 24 |
 | drawn, all 36 | 3 | 0 | 620 of 639 | 621 of 639 | 194 of 213 | 195 of 213 |
 
