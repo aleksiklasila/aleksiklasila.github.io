@@ -241,7 +241,7 @@ const Turn = (() => {
     // many of them it leaves. Then somebody goes to the board and comes back, and the board is empty: the darts were fetched.
     // The numbers were chosen with thousands of made-up games (turn.test.js has some) and two filmed ones.
     const chance = (l) => 1 / (1 + Math.exp(-l));
-    const WAIT = 2200, SURE = 0.85, LIKELY = 0.6, HINT = 0.25, SOON = 4000;
+    const WAIT = 2200, LATER = 4000, SURE = 0.85, LIKELY = 0.6, HINT = 0.25, SOON = 4000;
     function judge() {
         let list = [], visits = [], began = 0, looked = -Infinity, tips = 0, gone = 0, wall = { gone: 0, left: 0 }, soon = 0, care = 0, id = 0, ears = false;
         let someone = null, left = -Infinity; // when the one who is at the board came, and the last one went
@@ -270,6 +270,7 @@ const Turn = (() => {
             if(c.dart && !c.dated) c.at = Math.min(c.at, at);
             c.dated = true;
             c[kind] = Math.max(value, c[kind] || 0);
+            if(kind === 'odd' || kind === 'wall') c.came = at;
             return c;
         }
 
@@ -292,6 +293,12 @@ const Turn = (() => {
         // Gives what it replaces: { over: the turn before it has ended, instead: the throw that was taken for a miss }
         // since: when the board began to look different; one that was thrown well before that is another one.
         function dart(t, slots, since = 0, stay = 0) { // stay: so many darts of this round are still seen in the board
+            // What came to rest just now was this dart, and not what flew by some seconds before it: that may have been an arm.
+            let taken = 0;
+            for(const c of list) if(since && !c.dart && c.came !== undefined && Math.abs(c.came - since) < 1200 && c.at < since - 1200) {
+                c.odd = c.wall = 0;
+                if(c.shown && sure(c) <= 0.74) { taken = c.id; c.dart = true; }
+            }
             const recent = list.filter(c => !c.dart && c.at > t - 5000 && c.at < t + 300 && c.at > since - 1200), p = slots.sure + slots.guessed > 0 || list.length ? weigh(t, slots).p : 0;
             // There is no fourth dart: with three thrown already and somebody seen at the board, little more is needed.
             // The same when all three missed and nobody was seen, once it has been much longer than between two throws.
@@ -306,7 +313,7 @@ const Turn = (() => {
             if(ears) heard.of++;
             if(c) c.dart = c.seen = true; else list.push({ id: ++id, at: t, dart: true, seen: true });
             if(!over) { visits = []; soon = 0; gone = 0; }
-            return { over, instead: over ? 0 : was };
+            return { over, instead: over ? 0 : was || taken };
         }
 
         // Said or tapped: that throw is known.
@@ -348,10 +355,10 @@ const Turn = (() => {
         }
 
         // To be asked all the time. Gives { miss: throws that are misses now, over, soon: 0-1 how near the end is, hint }
-        function read(t, slots) {
+        function read(t, slots, busy = false) { // busy: the camera is making sure of something new
             const out = { miss: [], over: false, soon: 0, hint: false, p: 0, why: '' };
             if(someone === null) for(const c of list) {
-                if(c.dart || c.shown || t < c.at + (c.wall ? 900 : WAIT) || looked < c.at + (c.wall ? 0 : 900)) continue;
+                if(c.dart || c.shown || (busy && t < c.at + LATER) || t < c.at + (c.wall ? 900 : WAIT) || looked < c.at + (c.wall ? 0 : 900)) continue;
                 if(sure(c) > 0.74) { c.shown = true; out.miss.push(c); }
             }
             const { p, why, last } = weigh(t, slots);

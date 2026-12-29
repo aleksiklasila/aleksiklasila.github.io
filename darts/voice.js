@@ -51,7 +51,7 @@ const Voice = (() => {
                 store(TRIES, tries + 1);
                 window.addEventListener('pagehide', () => { if(state === 'loading') store(TRIES, tries); }); // left by choice, not closed by the phone
             }
-            worker = new Worker(`speech/worker.js?v=21${tries < 2 ? '' : '&one'}`);
+            worker = new Worker(`speech/worker.js?v=23${tries < 2 ? '' : '&one'}`);
             worker.onmessage = ({ data }) => {
                 if(data.is === 'progress') { share = data.share; if(!known) render(); }
                 else if(data.is === 'downloaded') store('darts_pro_voice_net', '1');
@@ -84,12 +84,12 @@ const Voice = (() => {
             render();
         }
 
-        function hear(audio, again = false) {
+        function hear(audio, tail, again = false) { // tail: the last seconds just as they were, for the small net of the orders
             start();
             return new Promise((ok, fail) => {
                 const id = ++count;
                 waiting.set(id, { ok, fail });
-                worker.postMessage({ do: 'hear', id, audio, again, names: players.map(p => p.name), round: !dartState.some(isThrown) && (gameMode !== 'clock' || 'clock') }, [audio.buffer]);
+                worker.postMessage({ do: 'hear', id, audio, tail, again, names: players.map(p => p.name), round: !dartState.some(isThrown) && (gameMode !== 'clock' || 'clock') }, [audio.buffer]);
             });
         }
 
@@ -115,6 +115,9 @@ const Voice = (() => {
         }
     })`], { type: 'text/javascript' }));
 
+    const TAIL = 2.3 * RATE;
+    let acted = -Infinity; // when what was said last was done: it must not be heard again in the sound before the next words
+    const fresh = () => performance.now() - acted > TAIL / RATE * 1000 + 700;
     let soon = -Infinity; // when something went in after a very short silence: more may be coming
 
     // --- THE MICROPHONE THAT STAYS OPEN ---
@@ -261,11 +264,12 @@ const Voice = (() => {
         async function look(late = false) {
             const to = ear.to, from = Math.max(start, ear.from - 0.35 * RATE, to - 10 * RATE), end = Math.min(total, to + 0.25 * RATE), long = to - from > (LONG - 0.5) * RATE;
             const sound = ear.clean(Float32Array.from({ length: Math.max(0, end - from) }, (_, i) => ring[(from + i) % KEPT]), from);
+            const tail = fresh() && Float32Array.from({ length: Math.min(end, TAIL) }, (_, i) => ring[(end - Math.min(end, TAIL) + i) % KEPT]);
             busy = true;
             try {
-                let texts = await Net.hear(sound.slice()), plan = foresee(texts);
+                let texts = await Net.hear(sound.slice(), tail), plan = foresee(texts);
                 if(listening() && plan.half && !plan.sure) { // something was half heard: it hears it differently a little faster
-                    texts = mixed([texts, await Net.hear(sound, true)]);
+                    texts = mixed([texts, await Net.hear(sound, tail, true)]);
                     plan = foresee(texts);
                 }
                 if(!listening()) return;
@@ -296,20 +300,20 @@ const Voice = (() => {
         const chunks = [], meter = speechMeter();
         render();
 
-        const cut = () => { // from just before the first word to now
-            const from = Math.max(0, meter.from - RATE * 0.4), out = new Float32Array(Math.max(0, total - from));
+        const cut = (from = Math.max(0, meter.from - RATE * 0.4)) => { // from just before the first word to now
+            const out = new Float32Array(Math.max(0, total - from));
             let at = 0;
             for(const c of chunks) {
                 if(at + c.length > from) out.set(at < from ? c.subarray(from - at) : c, Math.max(0, at - from));
                 at += c.length;
             }
-            return meter.clean(out, from);
+            return out;
         };
         const ask = async () => {
             busy = true;
             asked = { to: meter.to, at: total };
             try {
-                const texts = await Net.hear(cut());
+                const texts = await Net.hear(meter.clean(cut(), Math.max(0, meter.from - RATE * 0.4)), fresh() && cut(Math.max(0, total - TAIL)));
                 if(session !== me) return;
                 same = last && last.length && texts.length && last[0].text === texts[0].text ? same + 1 : 0;
                 last = texts;
@@ -548,7 +552,7 @@ const Voice = (() => {
             else if(plan.do === 'enter' || plan.do === 'offer') { more = plan.bare && plan.do === 'enter'; put(plan, ctx, asked); }
             else if(plan.do === 'none' && point(ours)) some = true;
         }
-        if(some) { store(KNOWS, '1'); if(quote) flash(quote); }
+        if(some) { acted = performance.now(); store(KNOWS, '1'); if(quote) flash(quote); }
         else if(asked) setStatus(quote ? `${say(hasTotal() ? 'typed' : 'none')}: ${quote}` : say('silent'));
         render();
     }
