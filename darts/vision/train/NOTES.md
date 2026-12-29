@@ -91,5 +91,5 @@ Most drawn darts of the benchmark that are still wrong are hard to see by eye, d
 ## Where it stands (29 December), for going on later
 
 - A close-up net trained further with pictures next to the turned board (from m8, 3300 rounds) was better there: 72% of the tips sure and within 4 mm, 52% with the second net in use. It was no better at trebles right at the wire, and saw more tips where there are none, so it is not in use. Training the first net the same way was stopped halfway.
-- Any rule that keeps a second dart from counting has to be run on `sway` games and drawn games too: the two real recordings have no two darts that close together, and passed with a limit that lost a real one.
+- Any rule that keeps a second dart from counting has to be run on `sway` games and drawn games too: in the two real recordings no dart first shows beside another one while nothing on the board has changed, so they passed with a limit that lost a real one.
 - Still open: black tips in black fields in half light, tips right at a wire or hidden behind another dart, numbers in talk that go in as darts, quiet orders, and a turn change that comes late on the slowest phones when the last dart is not seen going.
