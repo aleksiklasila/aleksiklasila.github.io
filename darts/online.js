@@ -26,7 +26,6 @@ const Online = (() => {
     let retryTimer = null, retries = 0;
     let me = HOST;              // this device's id in the room
     let owners = {};            // player name -> device id; no entry: the host
-    let myTurnKey = '';
     let gen = 0;                // how many times the room has changed hosts
     let guestSelf = null;       // who we were as a guest, until our own takeover has succeeded
     let former = {};            // gen -> device id given to the host of that time
@@ -1043,14 +1042,11 @@ const Online = (() => {
         updateGameState();
     }
 
-    // The tab says when it is your turn; a phone gives a short buzz.
+    // The tab says when it is your turn.
     function updateTitle() {
         if(!role) return;
         const mine = !coop && gameActive && owns(currentPlayerIndex) && !pending;
         document.title = mine ? '🎯 Your turn' : 'Darts';
-        const key = mine ? `${currentGameId}:${gameRev}` : '';
-        if(key && key !== myTurnKey && players.some((p, i) => !owns(i)) && navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate(60);
-        myTurnKey = key;
     }
 
     function setupExtra() {

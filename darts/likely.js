@@ -115,7 +115,6 @@ const Likely = (() => {
         dartState[i].hand = true;
         saveGame();
         Stand.said([i]);
-        if(navigator.vibrate) navigator.vibrate(15);
     }
 
     return { rank, render, pick, instead, spotOf };

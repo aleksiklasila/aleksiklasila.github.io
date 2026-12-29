@@ -201,7 +201,6 @@ const Round = (() => {
     // to: where the dart of each place went, when they moved.
     function change(darts, slots, next = -1, to = null) {
         const live = at.live;
-        tap();
         at.darts = darts; at.gap = false; at.ring = 1; at.ways = null;
         if(next >= 0) { letGo(); at.slot = next; if(!live) render(); }
         else if(live) close(); else done();
@@ -222,7 +221,6 @@ const Round = (() => {
         at.fresh = false;
         change([{ ...none(), total, n: at.darts[0].n || 3, hand: true }, none(), none()], [], 0);
     }
-    const tap = () => { if(navigator.vibrate) navigator.vibrate(12); };
 
     function done() {
         const s = at, i = find();

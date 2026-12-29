@@ -342,7 +342,7 @@ const Voice = (() => {
 
         function take(data) {
             if(over || session !== me) return;
-            if(!chunks.length) { render(); if(!stay && navigator.vibrate) navigator.vibrate(25); }
+            if(!chunks.length) render();
             chunks.push(data); total += data.length;
             const hits = meter.thuds.length;
             meter.add(data);
@@ -499,7 +499,6 @@ const Voice = (() => {
         updateGameState();
         const state = dartState, timer = setTimeout(() => { if(pointing && pointing.timer === timer) unpoint(dartState === state && selectedSlot === slot); }, 8000);
         pointing = { slot, timer };
-        if(navigator.vibrate) navigator.vibrate(30);
         return true;
     }
     function unpoint(clear) {

@@ -523,7 +523,6 @@ const Stand = (() => {
     }
 
     function take(res, first) {
-        const heard = [];
         const others = !recheck ? 0 : first ? res.added.filter(t => !carry.oldTips.some(o => apart(o, t) < 12)).length : res.added.length;
         if(recheck) recheck = false;
         if(others >= 2 && res.added.length - others < 2) { // the board has other darts than the round that is waiting
@@ -589,14 +588,12 @@ const Stand = (() => {
                 setBy[2] = mark(2);
                 put(dart, mark(2));
                 offerInstead([dartState, other]);
-                heard.push(f);
                 continue;
             }
             throwDart(idx, f.val, f.mult, f.x, f.y);
             setBy[idx] = mark(idx);
             if(picked !== null) { selectedSlot = picked; updateGameState(); }
             put(dart, mark(idx));
-            heard.push(f);
         }
         // It went in as soon as it was seen; closer looks since then may have found it on the other side of a wire.
         if(!Online.eyeOnly() && canThrow() && !hasTotal()) for(const t of res.tips) {
@@ -637,9 +634,6 @@ const Stand = (() => {
             put(last[0], mark(0));
         }
         tips = res.tips;
-        if(heard.length) {
-            if(navigator.vibrate) navigator.vibrate(40); // caller.js says them
-        }
         if(!res.cleared) for(const id of res.gone || []) if(res.gone.length > 1 || !twin(id, res.tips)) drop(id);
         if(res.cleared && fell(res)) { /* it is on the floor, and the round goes on */ }
         else if(res.cleared || pulled) {
