@@ -18,6 +18,9 @@ const probe = require('child_process').spawnSync('ffprobe', ['-v', 'error', '-sh
 const st = JSON.parse(probe).streams[0], turned = Math.abs(((st.side_data_list || [])[0] || {}).rotation || 0) % 180 === 90;
 const W = turned ? st.height : st.width, H = turned ? st.width : st.height, SIZE = W * H * 4;
 const ff = spawn('ffmpeg', ['-v', 'error', '-ss', from, '-i', file, '-vf', `fps=${FPS}`, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], { stdio: ['ignore', 'pipe', 'inherit'] });
+let seedN = 7; const rnd = () => { seedN = (seedN * 1664525 + 1013904223) >>> 0; return seedN / 4294967296; };
+const DARK = process.env.DARK ? (([g, s, k = 1]) => ({ s, lut: Float32Array.from({ length: 256 }, (_, i) => 255 * k * (i / 255) ** g) }))(process.env.DARK.split(',').map(Number)) : null;
+const GRAIN = DARK && Float32Array.from({ length: 3000017 }, () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd()));
 let index = -1, frame = null, over = false, part = [], got = 0;
 const it = ff.stdout[Symbol.asyncIterator]();
 let rest = null;
@@ -26,6 +29,10 @@ async function nextFrame() {
     while(n < SIZE) {
         if(!rest) { const r = await it.next(); if(r.done) { over = true; return; } rest = r.value; }
         const k = Math.min(rest.length, SIZE - n); rest.copy(buf, n, 0, k); n += k; rest = k < rest.length ? rest.subarray(k) : null;
+    }
+    if(DARK) { // a dark room, with grain that is new in every frame, as from a camera (a video file freezes it)
+        let o = Math.floor(rnd() * GRAIN.length);
+        for(let i = 0; i < SIZE; i++) { if((i & 3) === 3) continue; const v = DARK.lut[buf[i]] + GRAIN[o] * DARK.s; buf[i] = v < 0 ? 0 : v > 255 ? 255 : v + 0.5; if(++o === GRAIN.length) o = 0; }
     }
     frame = buf; index++;
 }
@@ -52,13 +59,14 @@ const sessions = new Map();
 const ortShim = (base) => ({ env: { wasm: {} }, Tensor: ORT.Tensor, InferenceSession: { create: async (p) => {
     let f = path.join(base, p.replace(/\?.*/, '')); if(process.env.MODEL && /darts\.onnx/.test(p)) f = process.env.MODEL; if(process.env.CLOSE && /close\.onnx/.test(p)) f = process.env.CLOSE;
     if(!sessions.has(f)) sessions.set(f, await ORT.InferenceSession.create(f, { intraOpNumThreads: Number(process.env.THREADS || 2), interOpNumThreads: 1 }));
-    const s = sessions.get(f), part = /close/.test(p) ? (fs.statSync(f).size > 3e6 ? 0.59 : 0.37) : 1; return { run: (x) => { runs += part; return s.run(x); }, release() {} };
+    const s = sessions.get(f), part = /close/.test(p) ? (fs.statSync(f).size > 3e6 ? 0.59 : 0.37) : 1; return { run: (x) => { runs += globalThis.free ? 0 : part; return s.run(x); }, release() {} };
 } } });
 class WorkerV {
     constructor(name) {
         const f = path.join(dir, name.replace(/\?.*/, '')), me = this;
         const g = { console, Math, Float32Array, Float64Array, Uint8ClampedArray, Array, Object, Number, Promise, Error, Map, Set, URL, performance: perf, setTimeout: setTimeoutV, clearTimeout: clearV, navigator: {}, location: { href: 'http://x/' }, ort: ortShim(dir) };
         g.self = g; g.importScripts = (...l) => l.forEach(s => { s = s.replace(/\?.*/, ''); if(!/ort\./.test(s)) vm.runInContext(fs.readFileSync(path.join(dir, s), 'utf8'), g, { filename: s }); });
+        g.free = (v) => { globalThis.free = v; }; // looks for the trace only take no time
         g.postMessage = (data) => { if(process.env.DBG && data.res) { const r = data.res, st = g.stand; console.log('   ', (clock / 1000 + Number(from)).toFixed(1), r.state || 'look', 'sure', (r.sure || 0).toFixed(2), 'tips', (r.tips || []).length, 'gone', (r.gone || []).length, st ? 'odd ' + st.odd + ' dim ' + st.dim + ' away ' + st.tips.map(t => t.away || 0) + ' cands ' + (st.cands || []).map(c => c.sure.toFixed(2) + '/' + c.first.toFixed(2) + '/' + c.n + '@' + vm.runInContext('onBoard', g)(c.p).map(Math.round)).join(' ') : ''); } const cost = 25 + (runs - me.was) * RUN; real--; later(Math.max(clock, me.free) + cost, () => { me.free = clock; me.onmessage && me.onmessage({ data }); }); };
         if(process.env.DUMP) { let nd = 0; g.dump = (x, c, sure) => { const t = clock / 1000 + Number(from); if(t < Number(process.env.DUMP.split('-')[0]) || t > Number(process.env.DUMP.split('-')[1])) return; fs.writeFileSync(`${process.env.DUMPTO}/${t.toFixed(2)}-${nd++}-${c.map(Math.round)}-${sure.toFixed(2)}.f32`, Buffer.from(x.buffer)); }; }
         vm.createContext(g);

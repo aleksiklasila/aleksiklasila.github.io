@@ -119,9 +119,12 @@ const Stand = (() => {
         let last = null, known = null, calm = 0, noise = 4, looked = 0, blocked = 0, again = false, doubt = false, took = 0; // doubt: there may be a new dart
         Samples.frame(on); // samples.js: the picture that is looked at now
         const began = performance.now();
-        let res = await DartVision.stand(on.video, on.box, SIDE, on.cal);
+        let was = glance(), res = await DartVision.stand(on.video, on.box, SIDE, on.cal);
         // One that is only half seen: another picture often shows it, and that is much quicker than to find the board again.
-        for(let i = 0; i < 3 && my === run && res.state === 'unsure'; i++) { await pause(60); if(my === run) res = await DartVision.stand(on.video, on.box, SIDE, res.cal || on.cal); }
+        // The darts that are in are taken from one look, so nothing may move in it: a dart that is just flying in would be in two places.
+        // Two looks that agree will do too: somebody may be on the way to the board. On a slow phone the next dart lands meanwhile: there one look has to do.
+        let once = null; const same = () => !!once && once.length === res.tips.length && once.every(t => res.tips.some(o => apart(o, t) < 8));
+        for(let i = 0; i < 3 && my === run && (res.state === 'unsure' || (i < 2 && (performance.now() - began) / (i + 1) < 900 && res.state === 'ok' && res.tips.length && !same() && differs(glance(), was) > 12)); i++) { once = res.state === 'ok' ? res.tips : null; await pause(60); if(my === run) { was = glance(); res = await DartVision.stand(on.video, on.box, SIDE, res.cal || on.cal); } }
         if(my !== run) return;
         if(res.state !== 'ok') { hunt(); return; }
         known = glance(); newer = 0;
@@ -595,6 +598,14 @@ const Stand = (() => {
             if(picked !== null) { selectedSlot = picked; updateGameState(); }
             put(t, mark(was.idx));
         }
+        // Right at a wire, and the field next to it is nearly as likely: that one shows in the corner of the dart, a tap away.
+        // About one dart in twenty, and among them nearly half of all that are put in the wrong field.
+        if(!Online.eyeOnly() && canThrow() && !hasTotal()) for(const t of res.tips) {
+            const was = placed.get(t.id), d = was && was.idx >= 0 && was.step === step() && dartState[was.idx], [a, b] = t.fields || [];
+            if(!d || !b || !t.done || a.w >= 0.7 || b.w < 0.2 || was.said || d.hand || maybes.some(m => m.slots.includes(was.idx))) continue;
+            const f = [a, b].map(o => Camera.fieldOf(o.p)).find(o => !Camera.sameField(o, d));
+            if(f) offerInstead([dartState, dartState.map((o, i) => i === was.idx ? { val: f.val, mult: f.mult, missed: !f.val, x: f.x, y: f.y } : o)]);
+        }
         // Pulled out while the board was out of sight.
         const pulled = first && carry && carry.oldTips.some(t => carry.old.get(t.id)) && !res.tips.length && (locked || isTurnOver() || !carry.oldTips.some(t => (res.weak || []).some(p => Math.hypot(p[0] - t.p[0], p[1] - t.p[1]) < 15)));
         if(first && carry && res.tips.length && !Online.eyeOnly()) sortOut(res.tips);
@@ -603,7 +614,7 @@ const Stand = (() => {
         if(heard.length) {
             if(navigator.vibrate) navigator.vibrate(40); // caller.js says them
         }
-        if(!res.cleared) for(const id of res.gone || []) if(!twin(id, res.tips)) drop(id);
+        if(!res.cleared) for(const id of res.gone || []) if(res.gone.length > 1 || !twin(id, res.tips)) drop(id);
         if(res.cleared && fell(res)) { /* it is on the floor, and the round goes on */ }
         else if(res.cleared || pulled) {
             // Nobody throws, walks there and pulls out in five seconds: what was seen since the turn changed was a dart of the one before, or one that fell at once.
@@ -647,10 +658,10 @@ const Stand = (() => {
         dartsMoved(to);
         afterDartsChanged(to);
     }
-    // While it lands a dart may be seen in two places. One of them is soon gone: it was never there. Nobody throws two in that time.
+    // While it lands a dart may be seen in two places. One of them is soon gone, and it alone: it was never there. Nobody throws two in that time.
     function twin(id, now) {
         const m = placed.get(id), mineToo = (m) => m && m.step === step() && m.idx >= 0 && isThrown(dartState[m.idx]);
-        if(Online.eyeOnly() || !mineToo(m) || m.said || dartState[m.idx].hand || !canThrow() || hasTotal()) return false;
+        if(Online.eyeOnly() || !mineToo(m) || m.said || performance.now() - m.born > 5000 || dartState[m.idx].hand || !canThrow() || hasTotal()) return false;
         if(!now.some(t => { const o = placed.get(t.id); return mineToo(o) && o.idx !== m.idx && apart(o, m) < 30 && Math.abs(o.born - m.born) < 1800; })) return false;
         placed.set(id, null); // the camera does not count it as one of the three
         takeOut(m.idx);

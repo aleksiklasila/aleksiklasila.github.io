@@ -33,6 +33,13 @@ Goal: the right field for every dart, also from a phone low on a stand, in bad l
 - Play the recordings from many different moments and at slow speeds, not only from the beginning: a missed first turn change, a flight counted as a second dart and a miss before a dart showed only there and in the browser.
 - How much has changed right around a spot tells the wires of the double ring (10 cells at most) from a dart (18 or more in 430). How much has changed on the whole board does not, when another dart has just landed.
 - When the two close-up nets do not agree, the spot is often wrong (4 of 6). Counting it all the same would be quicker, but not right.
+- A dark room has to be made from less light, that is by multiplying, with grain added after the video is decoded (`DARK` in `sim.js`). Copies made with a gamma curve, and with grain that the video file freezes, led to the wrong cure: brightening with a curve found 90 of 112 darts, multiplying 107 to 110.
+- Four frames added up for each look in a dark room: 83 of 112, not 90. Slower, and no better.
+- How sure the nets are says little about most mistakes. Only near-ties do: 4% of the darts are below 70%, and 3 of 7 wrong ones were among them.
+- The drawn darts are put half of them within 0.7 mm and 95% within 2.3 mm (`offs.py`). The board's own place is 0.3 mm off. What is far off is always a tip behind another dart.
+- To tell a pulled out dart from a new one by asking the nets with the two pictures swapped: no. Dark darts give up to 0.77 the wrong way round.
+- "Nothing new next to a dart for a second" has to be counted from when it was first seen, not from when it was counted: a dark dart can take seconds to be sure, and the next one was swallowed (488 -> 482 darts).
+- The picture turned by two fields in place of the empty board (`byItself`): of 132 new darts both nets saw 115 in the same place. As a place it is worse than the usual look (half within 0.53 mm instead of 0.41, 95% within 2.5 instead of 1.3), so it is only asked whether there is a dart. Asking it in the first look of all made slow phones miss the next throw: one such look per quiet picture.
 - In whole games most lost darts were not the net's fault but the rules' around it: after the darts were pulled out the board was taken for hidden, a dart the first net did not see was taken for gone, marks in the wall for missed darts.
 
 ## Data

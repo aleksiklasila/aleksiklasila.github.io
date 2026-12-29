@@ -31,7 +31,7 @@ To compare with the picture before, the new one is laid exactly on it (`settle` 
 - A dart that missed can hang in front of the board and be taken for a part of the empty one. When the board looks like an earlier empty one again, that one is taken back.
 - There is no fourth dart until the board has been empty. One that was hidden by another and shows again is the same one.
 - When the camera makes the whole picture brighter or darker, as phones do when somebody walks past, it looks as if all had changed. Then, and only then, the new picture is brought to the light of the empty board (`lighting`, `relight`).
-- In a dim room the pictures are made brighter before the networks see them (`dimmed`), and compared in larger blocks, as they are grainy.
+- In a dim room the pictures are made brighter before the networks see them (`dimmed`): each value by the same factor, until the white fields are as bright as usual. Very dark ones are also compared in larger blocks, as they are grainy.
 - What has changed and is still not understood after some looks becomes a part of the picture that is compared with. What has come only in the last look does not (`prior`): it may be the next dart.
 - Spots that both nets are sure of come before those that only the close-up sees: the barrel of a dart can look just as good to it.
 - A dart must change the picture. Where next to nothing has changed since the empty board, a spot is not a dart, however sure the nets are (`nothing`).
@@ -41,6 +41,12 @@ To compare with the picture before, the new one is laid exactly on it (`settle` 
 - Taken while somebody stood in front, the board looks like nothing that comes after. As soon as three looks are alike, it is taken anew (`stand.still`).
 - Near the double ring the wires shine now this way, now that, and look like a faint dart. There more has to have changed right around the spot (`wires`), also in the first look after the board was found again (`asBefore`).
 - A faint spot beside a dart that is in, which came up while nothing was new, is that dart's flight (`ghost`).
+- A dark tip in a black field looks like the empty board. So each dart remembers what it changed itself as it went in (`marksOf`), and it is gone only when those cells look like the board without it (`stillThere`). In the same way a new spot is thrown out as "pulled out" only when what has changed there looks like the empty board (`bareAt`).
+- One that lands while another is still being made sure of is compared with the picture from before both (`from`).
+- A dart right at a wire, less than 70% sure when all looks are done, shows the field next to it in its corner, a tap away.
+- A dart that has just landed is seen first here, then a centimetre further on. Whatever shows within 37 mm of it in its first second is that dart, and the picture that is compared with is taken only after that (`NEXT`, `shaking`). When nothing new has changed and a dart's own tip is not seen where it was put, but one close by is, the dart is moved there (`moved`).
+- The board looks the same turned by two fields. So the picture itself, turned, can stand in for one without the dart (`byItself`). It shows a dart that is really there even when the look next to the empty board is in doubt, as with a black tip in a black field. It is asked when a spot is still unclear after three looks, when a dart may have been pulled out, and for the darts that were in when the camera started: there is no picture from before those. Of the possible turns it takes those that bring no other dart near the place. It proves a dart, but places it a little less exactly.
+- The camera may be started with darts in the board that it does not see. When those are pulled out that is a change too. So a faint spot must have changed something since the first quiet picture after the round (`after`).
 - While it lands a dart may be seen in two places. When one of them is soon gone, it was never there (`twin` in `../stand.js`). A place that the looks at a dart have already spoken for is not a second dart (`mayBe`).
 - When two darts are close, the later looks at the first one leave out what is nearer to the second (`ownHalf`).
 
@@ -103,6 +109,18 @@ A dart that the app makes up is worse than one it misses, so these were then cou
 | real, at four other speeds | 0 | 0 | 243 of 244 | 242 of 244 | 83 of 84 | 82 of 84 |
 | 4 filmed by a phone that sways | 0 | 0 | 69 of 72 | 70 of 72 | 21 of 24 | 22 of 24 |
 | drawn, all 36 | 3 | 0 | 620 of 639 | 621 of 639 | 194 of 213 | 195 of 213 |
+
+After that: more light by multiplying, one dart not seen as two, and the board turned by two fields as its own picture from before.
+
+| Games | Darts right, the version before | now | Made-up darts, before | now |
+|---|---|---|---|---|
+| real, 16 runs | 487 of 488 | 488 of 488 | 0 | 0 |
+| the same in half the light, 8 runs | 238 of 244 | 239 of 244 | 2 | 0 |
+| the same in 20 and 35% of the light, 4 runs | 107 of 122 | 120 of 122 | 0 | 0 |
+| real, started at 24 random moments | 76 of 88 | 80 of 88 | 1 | 1 |
+| drawn games 25 to 36 | 213 of 216 | 213 of 216 | 0 | 0 |
+
+In 58 starts in the middle of a round 3 darts were put in a wrong field, 11 with a version made in between. The one made up after the start is a miss that nobody threw.
 
 Three real darts of the drawn games are still put more than 12 mm from their tip, which is behind another dart.
 
