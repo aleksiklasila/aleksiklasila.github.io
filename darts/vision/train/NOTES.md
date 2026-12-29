@@ -40,6 +40,10 @@ Goal: the right field for every dart, also from a phone low on a stand, in bad l
 - To tell a pulled out dart from a new one by asking the nets with the two pictures swapped: no. Dark darts give up to 0.77 the wrong way round.
 - "Nothing new next to a dart for a second" has to be counted from when it was first seen, not from when it was counted: a dark dart can take seconds to be sure, and the next one was swallowed (488 -> 482 darts).
 - The picture turned by two fields in place of the empty board (`byItself`): of 132 new darts both nets saw 115 in the same place. As a place it is worse than the usual look (half within 0.53 mm instead of 0.41, 95% within 2.5 instead of 1.3), so it is only asked whether there is a dart. Asking it in the first look of all made slow phones miss the next throw: one such look per quiet picture.
+- The recordings with the inside of the board turned (`spin.py`) have to be made with care. What looked like made-up darts at first were flights that had been left behind on the numbers: red lies between black and white, so it has to be found by its colour. Darts cut in two at the ring counted as two.
+- How much a new spot has changed right at its tip does not tell a real miss beside the board from a false one (0.0 to 2.3 for real ones, 0.2 for false ones).
+- A place where a dart was lost swallowed new darts for rounds after. It is forgotten after 15 seconds now.
+- Of 50 darts that were still being made sure of when somebody stepped in front, over 97% sure in two looks or more, 35 were real and never counted, and the others had just been. That is worth a rule.
 - In whole games most lost darts were not the net's fault but the rules' around it: after the darts were pulled out the board was taken for hidden, a dart the first net did not see was taken for gone, marks in the wall for missed darts.
 
 ## Data
@@ -83,3 +87,9 @@ Goal: the right field for every dart, also from a phone low on a stand, in bad l
 | Pictures from before laid over the one of now by the board's place, for darts in the wall | false ones 50 -> 0 in one real game | yes |
 
 Most drawn darts of the benchmark that are still wrong are hard to see by eye, dark on dark: it is close to what it can tell. More is to be won in whole games.
+
+## Where it stands (29 December), for going on later
+
+- A close-up net trained further with pictures next to the turned board (from m8, 3300 rounds) was better there: 72% of the tips sure and within 4 mm, 52% with the second net in use. It was no better at trebles right at the wire, and saw more tips where there are none, so it is not in use. Training the first net the same way was stopped halfway.
+- Any rule that keeps a second dart from counting has to be run on `sway` games and drawn games too: the two real recordings have no two darts that close together, and passed with a limit that lost a real one.
+- Still open: black tips in black fields in half light, tips right at a wire or hidden behind another dart, numbers in talk that go in as darts, quiet orders, and a turn change that comes late on the slowest phones when the last dart is not seen going.

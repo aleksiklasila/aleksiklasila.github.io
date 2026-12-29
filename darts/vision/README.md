@@ -47,6 +47,16 @@ To compare with the picture before, the new one is laid exactly on it (`settle` 
 - A dart that has just landed is seen first here, then a centimetre further on. Whatever shows within 37 mm of it in its first second is that dart, and the picture that is compared with is taken only after that (`NEXT`, `shaking`). When nothing new has changed and a dart's own tip is not seen where it was put, but one close by is, the dart is moved there (`moved`).
 - The board looks the same turned by two fields. So the picture itself, turned, can stand in for one without the dart (`byItself`). It shows a dart that is really there even when the look next to the empty board is in doubt, as with a black tip in a black field. It is asked when a spot is still unclear after three looks, when a dart may have been pulled out, and for the darts that were in when the camera started: there is no picture from before those. Of the possible turns it takes those that bring no other dart near the place. It proves a dart, but places it a little less exactly.
 - The camera may be started with darts in the board that it does not see. When those are pulled out that is a change too. So a faint spot must have changed something since the first quiet picture after the round (`after`).
+- The very first look has nothing to compare with and sees some of the darts only faintly. Those are looked at again next to the turned board, in up to three quiet pictures, and go in when two of them agree (`faint`).
+- A change that only brings back how it looked in one of the last pictures, or on an earlier empty board, is no new dart (`asEarlier`): a dart was pulled out that nobody had seen, or one was just flying by as the picture was taken that is compared with.
+- Three darts are in and a clear new one lands: nobody has four. When the others are still there, the new one takes the place of one beside the board, a shadow or a mark on the wall.
+- When all others are gone within two seconds after a dart has landed, they had been pulled out before, and it is the first dart of the next player (`take` in `../stand.js`).
+- Nothing beside the board is counted while darts are being pulled out.
+- Somebody steps in front while a dart is still being made sure of: two calm looks that agree, over 97% sure, have to do then (`covered`). By the time the board is seen again it has been pulled out.
+- A spot within a barrel's length of a dart that is in, seen while nothing on the board has changed, needs proof from the turned board (`ghost`). It is where the barrel begins, and it does not keep a new dart waiting. Only below 0.65 in its first look: the false ones showed 0.57 at most, and a real dart 18 mm from another one 0.74, which the first version of this rule (0.8) lost.
+- Started with darts in, there is no picture of the empty board. When the turned board shows neither the new dart nor any of the old ones, they have been pulled out, and what looks new is what they left behind.
+- The round is full, but one of the three was only a number that the microphone picked up in talk, and nothing like it was seen: a dart that is clearly seen takes its place (`word` in `../stand.js`). What a player says on purpose stays.
+- Later looks may now also move a dart that was in as the camera was started (`looks`). They were not counted for those before, so such a dart stayed in the field of the first look.
 - While it lands a dart may be seen in two places. When one of them is soon gone, it was never there (`twin` in `../stand.js`). A place that the looks at a dart have already spoken for is not a second dart (`mayBe`).
 - When two darts are close, the later looks at the first one leave out what is nearer to the second (`ownHalf`).
 
@@ -121,6 +131,23 @@ After that: more light by multiplying, one dart not seen as two, and the board t
 | drawn games 25 to 36 | 213 of 216 | 213 of 216 | 0 | 0 |
 
 In 58 starts in the middle of a round 3 darts were put in a wrong field, 11 with a version made in between. The one made up after the start is a miss that nobody threw.
+
+Then the mistakes in altered copies of the two recordings were gone through (a flickering lamp, very dark, warm light, out of focus, smaller, slowly tilting), and in copies with the inside of the board turned by some fields (`spin.py`), so that the real darts stand in fields where they never landed:
+
+| Games | Darts right, the version before | now | Made-up darts, before | now |
+|---|---|---|---|---|
+| 12 altered copies | 347 of 366 | 359 of 366 | 6 | 0 |
+| real, 16 runs | 488 of 488 | 488 of 488 | 0 | 0 |
+| the inside of the board turned by three or four fields, 8 runs | 234 of 244 | 241 of 244 | 2 | 0 |
+| half the light, 8 runs | 239 of 244 | 240 of 244 | 0 | 0 |
+| 20 and 35% of the light, 4 runs | 120 of 122 | 120 of 122 | 0 | 0 |
+| started at 24 random moments | 80 of 88 | 80 of 88 | 1 | 1 |
+| drawn games 25 to 36 | 213 of 216 | 214 of 216 | 0 | 0 |
+| drawn games 13 to 24 | 209 of 216 | 209 of 216 | 0 | 0 |
+
+Started in the middle of a round, 58 times: 1 dart in a wrong field, 3 before. Also run with this version: darker, tilted and squeezed copies 179 of 183, four other phone speeds 241 of 244, a swaying phone 70 of 72, drawn games 1 to 12 197 of 207. The version before was not run on all of those; an older one had 178, 243, 70 and 199. The darts that are wrong now and were right in that older one are just as wrong in the version before.
+
+The turned boards were new to the rules at first: 239 of 244 then, before the dart that was counted twice was put right. With the slowest phone (240 ms for a net) one turn change came five seconds late, as before.
 
 Three real darts of the drawn games are still put more than 12 mm from their tip, which is behind another dart.
 

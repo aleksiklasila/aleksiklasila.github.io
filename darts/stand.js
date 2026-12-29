@@ -173,6 +173,7 @@ const Stand = (() => {
                 if(hid > HIDDEN && await elsewhere(my)) { hunt(); return; }
                 if(my !== run) return;
                 known = now;
+                if(res.added && res.added.length) take(res, false); // one that was all but sure as somebody stepped in front of it
                 continue;
             }
             blocked = 0; strays = [];
@@ -578,7 +579,19 @@ const Stand = (() => {
             // Darts found at the start are taken as this round only if it is still empty.
             // One that the player has picked to correct stays picked: this dart goes to the first empty place.
             const picked = selectedSlot, idx = late >= 0 ? late : !canThrow() ? -1 : picked === null ? activeDartIndex() : isTurnOver() ? -1 : dartState.findIndex(d => !isThrown(d));
-            if(idx < 0 || (isThrown(dartState[idx]) && late < 0)) { placed.set(dart.id, null); continue; }
+            if(idx < 0 || (isThrown(dartState[idx]) && late < 0)) {
+                // The round is full, but one in it was only a word picked up from the room, and nothing like it has been seen: this dart takes its place.
+                const word = canThrow() && !hasTotal() && !bullOff && picked === null && dart.sure >= 0.6 ? [0, 1, 2].findIndex(i => byHand(i) && !dartState[i].hand && told.has(i) && overheard.has(i) && !known.includes(i)) : -1;
+                if(word < 0) { placed.set(dart.id, null); continue; }
+                const other = dartState.map(o => ({ ...o }));
+                takeOut(word);
+                throwDart(2, f.val, f.mult, f.x, f.y);
+                setBy[2] = mark(2);
+                put(dart, mark(2));
+                offerInstead([dartState, other]);
+                heard.push(f);
+                continue;
+            }
             throwDart(idx, f.val, f.mult, f.x, f.y);
             setBy[idx] = mark(idx);
             if(picked !== null) { selectedSlot = picked; updateGameState(); }
@@ -608,8 +621,21 @@ const Stand = (() => {
         }
         // Pulled out while the board was out of sight.
         const pulled = first && carry && carry.oldTips.some(t => carry.old.get(t.id)) && !res.tips.length && (locked || isTurnOver() || !carry.oldTips.some(t => (res.weak || []).some(p => Math.hypot(p[0] - t.p[0], p[1] - t.p[1]) < 15)));
-        if(first && carry && res.tips.length && !Online.eyeOnly()) sortOut(res.tips);
+        if(first && carry && (res.tips.length || !pulled) && !Online.eyeOnly()) sortOut(res.tips);
         if(first) { carry = null; hunting = false; since = performance.now(); }
+        // The others are gone right after this one has landed, and were not seen any more as it did: they had been pulled out before,
+        // and this is the first dart of the next player.
+        const own = (id) => { const m = placed.get(id); return m && m.step === step() && m.idx >= 0 && !m.said ? m : null; };
+        const out = res.cleared ? [] : (res.gone || []).filter(own), last = res.tips.filter(t => own(t.id));
+        if(out.length && last.length === 1 && canThrow() && !Online.eyeOnly() && !bullOff && !hasTotal() && !tips.some(t => t.here && out.includes(t.id)) && performance.now() - own(last[0].id).born < 2000
+            && dartState.every((d, i) => !isThrown(d) || (!d.hand && [...out, last[0].id].some(id => own(id).idx === i)))) {
+            const f = Camera.fieldOf(last[0].p);
+            takeOut(own(last[0].id).idx);
+            next();
+            throwDart(0, f.val, f.mult, f.x, f.y);
+            setBy[0] = mark(0);
+            put(last[0], mark(0));
+        }
         tips = res.tips;
         if(heard.length) {
             if(navigator.vibrate) navigator.vibrate(40); // caller.js says them
