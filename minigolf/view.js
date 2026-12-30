@@ -244,7 +244,8 @@ export class View {
       const g = this.movers[i]
       if (g.beast) {
         const p = parts(m, clock)[0], n = parts(m, clock + .02)[0], dx = n[0] - p[0], dz = n[2] - p[2], b = g.beast
-        b.position.set(p[0], p[1], p[2])
+        b.position.set((p[0] + p[3]) / 2, (p[1] + p[4]) / 2, (p[2] + p[5]) / 2)
+        if (b.drives) { b.rotation.y = -m.a - Math.PI / 2; return }
         if (b.rolls) { const l = Math.hypot(dx, dz); if (l > 1e-5) b.quaternion.premultiply(new Quaternion().setFromAxisAngle(new Vector3(dz / l, 0, -dx / l), l / .02 * dt / m.r)) }
         else { b.rotation.y += turn(b.rotation.y, -Math.atan2(dz, dx)) * soft(dt, 7); b.position.y += Math.abs(Math.sin(clock * 9)) * .012; b.rotation.x = Math.sin(clock * 9) * .09 }
         return

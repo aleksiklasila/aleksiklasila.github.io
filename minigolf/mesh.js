@@ -149,16 +149,9 @@ export function course(hole, mat) {
     if (k.rail) for (const f of [.14, .38, .62, .86]) { const p = k.pts[Math.round(f * (k.pts.length - 1))], h = p[1] - .06 - hole.low; group.add(solid(new CylinderGeometry(.022, .03, h, 8), mat({ color: look.block }), p[0], hole.low + h / 2, p[2])) }
   }
   group.add(green.mesh(mat({ turf: true })), rest.mesh(mat({ side: DoubleSide })))
-  // On the ground one sees where things go that move.
-  const f = {}, tone = col(look.turf).multiplyScalar(.5), ground = (x, z, y) => [x, (hole.floor(x, z, y + .15, f) ? f.y : y) + .005, z]
-  const strip = (l, w, k = tone, gap = 0) => { for (let i = 0; i < l.length - 1; i++) { if (gap && i % 2) continue; const [a, b, y] = [l[i], l[i + 1], l[i][2]], d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / d * w, nz = (b[0] - a[0]) / d * w, g = (p, q) => ground(p[0] + nx * q, p[1] + nz * q, y); marks.up(g(a, -1), g(b, -1), g(b, 1), k); marks.up(g(a, -1), g(b, 1), g(a, 1), k) } }
-  const ring = (x, z, y, r, w, k) => strip(Array.from({ length: 41 }, (_, i) => [x + Math.cos(i / 40 * TAU) * r, z + Math.sin(i / 40 * TAU) * r, y]), w, k)
-  for (const m of hole.movers) {
-    if (m.kind === 'spin') ring(m.x, m.z, m.y, m.len + m.r, .014)
-    else if (m.kind === 'pop') ring(m.x, m.z, m.y, m.r + .025, .025, col('#33312e'))
-    else if (m.kind !== 'mill') { const far = m.kind === 'slide' ? m.far + m.len : m.kind === 'swing' ? Math.sin(m.far) * m.len : m.far, y = m.kind === 'swing' ? m.y - 1.05 : m.y; strip(Array.from({ length: 22 }, (_, i) => { const u = (i / 21 * 2 - 1) * far; return [m.x - Math.sin(m.a) * u, m.z + Math.cos(m.a) * u, y] }), .022, tone, m.kind === 'slide' ? 0 : 1) }
-  }
-  for (const d of hole.deco) if (d.kind === 'arrows') for (let i = 0; i < 3; i++) for (const q of [-1, 1]) { const s = d.s + i * .2, at = (u, v) => { const [x, z] = d.p.world(s + u, d.t + q * v); return [x, d.p.h(s + u, d.t + q * v) + .006, z] }, k = col('#ffa92e'); marks.up(at(0, .15), at(.08, .15), at(.2, 0), k); marks.up(at(0, .15), at(.2, 0), at(.12, 0), k) }
+  // Pistons come out of holes.
+  const f = {}, dark_ = col('#33312e')
+  for (const m of hole.movers) if (m.kind === 'pop') for (let i = 0; i < 28; i++) { const at = (r, j) => { const g = j / 28 * TAU, x = m.x + Math.cos(g) * r, z = m.z + Math.sin(g) * r; return [x, (hole.floor(x, z, m.y + .15, f) ? f.y : m.y) + .005, z] }, R = m.r + .045; marks.up(at(0, 0), at(R, i), at(R, i + 1), dark_) }
   if (marks.p.length) { const m = marks.mesh(mat({ turf: true, sand: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); m.castShadow = false; group.add(m) }
 
   // The cup, and the ends of pipes.
@@ -204,13 +197,13 @@ export function course(hole, mat) {
 const MOVES = '#ffc21f'
 // What moves. Gives its shapes for parts() to be laid on.
 export function mover(m, look, mat) {
-  const g = new Group(), red = mat({ color: MOVES }), pale = mat({ color: '#fbf3e2' }), dark = mat({ color: '#33312e' }), l = m.kind === 'slide' ? m.len * 2 : m.kind === 'swing' ? 0 : m.kind === 'pop' ? .4 : m.len, rods = []
+  const g = new Group(), red = mat({ color: MOVES }), pale = mat({ color: '#fbf3e2' }), dark = mat({ color: '#33312e' }), l = m.kind === 'swing' ? 0 : m.kind === 'pop' ? .4 : m.len, rods = []
   if (m.kind === 'walk') { g.beast = beast(m, look, mat); g.add(g.beast); g.rods = []; return g }
+  if (m.kind === 'slide') { g.beast = car(m, mat); g.add(g.beast); g.rods = []; return g }
   const n = m.arms || 1
   for (let i = 0; i < n; i++) {
     const r = solid(m.kind === 'swing' ? new SphereGeometry(m.r, 22, 14) : new CapsuleGeometry(m.r, l, 6, 14), m.kind === 'mill' ? mat({ color: look.block }) : red, 0, 0, 0)
     if (m.kind === 'mill') { const s = solid(new BoxGeometry(.012, l * .72, .17), pale, 0, l * .1, .1); r.add(s) }
-    if (m.kind === 'slide') for (const q of [-1, 0, 1]) r.add(solid(new CylinderGeometry(m.r * 1.04, m.r * 1.04, .035, 14), dark, 0, q * l * .32, 0))
     if (m.kind === 'spin') r.add(solid(new CylinderGeometry(m.r * 1.05, m.r * 1.05, .05, 14), dark, 0, l * .42, 0))
     if (m.kind === 'pop') r.add(solid(new CylinderGeometry(m.r * 1.03, m.r * 1.03, .04, 14), dark, 0, l * .42, 0))
     rods.push(r); g.add(r)
@@ -228,6 +221,14 @@ export function mover(m, look, mat) {
   return g
 }
 
+// A small car, as long as what one can hit. It drives there and back again.
+function car(m, mat) {
+  const g = new Group(), L = (m.len + m.r) * 2, w = m.r * 1.9, paint = mat({ color: MOVES }), dark = mat({ color: '#2a2d33' }), glass = mat({ color: '#a9d6ea' }), put = (x, y, z, a, b, c, k) => g.add(solid(new BoxGeometry(a, b, c), k, x, y, z))
+  put(0, -.015, 0, L, .07, w, paint); put(-L * .04, .05, 0, L * .52, .065, w * .86, glass); put(-L * .04, .088, 0, L * .46, .014, w * .88, paint)
+  for (const x of [-1, 1]) { put(x * L * .5, -.03, 0, .014, .03, w * .9, dark); for (const z of [-1, 1]) { const r = solid(new CylinderGeometry(.036, .036, .03, 14), dark, x * L * .3, -.044, z * w * .47); r.rotation.x = Math.PI / 2; g.add(r) } }
+  g.drives = true
+  return g
+}
 // Who walks about: another one in each place. It looks ahead, along x.
 function beast(m, look, mat) {
   const g = new Group(), r = m.r, ball = (k, x, y, z, c, sx = 1, sy = 1, sz = 1) => { const b = solid(new SphereGeometry(r * k, 16, 12), mat({ color: c }), r * x, r * y, r * z); b.scale.set(sx, sy, sz); g.add(b); return b }, eyes = (x, y, z) => { for (const q of [-1, 1]) ball(.13, x, y, z * q, '#1c1d20') }
