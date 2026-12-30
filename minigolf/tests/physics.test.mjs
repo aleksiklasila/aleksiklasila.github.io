@@ -1,7 +1,7 @@
 // The ball: rolls, stops, bounces, drops and jumps like one would expect.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Hole, Patch, parts } from '../field.js'
+import { Hole, Patch, parts, track, lifted } from '../field.js'
 import { Ball, roll } from '../physics.js'
 import { BALL, WALL } from '../shared.js'
 
@@ -55,4 +55,29 @@ test('a bend is the same place there and back', () => {
 test('what moves is back after its time', () => {
   const m = { kind: 'slide', x: 0, y: 0, z: 0, a: 0, w: 2, far: .5, len: .2, r: .05 }
   assert.ok(parts(m, 1)[0].every((v, i) => Math.abs(v - parts(m, 1 + Math.PI)[0][i]) < 1e-9))
+})
+const looped = () => {
+  const h = lane({ L: 12 }), R = .4, pts = [], ups = []
+  for (let i = 0; i <= 72; i++) { const g = i / 72 * Math.PI * 2; pts.push([4 + Math.sin(g) * R, BALL + R * (1 - Math.cos(g)), .3 * i / 72]); ups.push([-Math.sin(g), Math.cos(g), 0]) }
+  h.tracks.push(track(pts, ups, { loop: R }))
+  return h
+}
+test('a loop carries a fast ball over, and drops one that is too slow', () => {
+  const top = v => { const h = looped(), b = at(h).strike(0, v), seen = new Set(); let y = 0; while (b.state === 'rolls') { b.step(0, s => seen.add(s)); y = Math.max(y, b.y) } return { y, x: b.x, z: b.z, seen, state: b.state } }
+  const f = top(6.5); assert.ok(f.seen.has('rail') && !f.seen.has('drop') && f.y > .8 && f.x > 5 && f.z > .2, JSON.stringify(f))
+  const s = top(4.3); assert.ok(s.seen.has('drop') && s.x < 5.5, JSON.stringify(s)); assert.equal(s.state, 'still')
+  const w = top(3.4); assert.ok(w.y < .5 && w.state === 'still')
+})
+test('a spring throws it up, a belt takes it along, wind blows it aside', () => {
+  const on = (type, o) => { const h = lane(); h.patches[0].zones.push({ type, s: 3, t: 0, rs: .4, rt: 1, box: true, ...o }); return h }
+  const b = at(on('spring', { v: 2.75 })).strike(0, 4); let y = 0; while (b.state === 'rolls') { b.step(0); y = Math.max(y, b.y) } assert.ok(y > .3 && y < .6, y)
+  const c = roll(at(on('belt', { a: Math.PI / 2, v: 1 })), 0, 2.8, 0); assert.ok(c.z > .3 && c.state === 'still', c.z)
+  const w = roll(at(on('wind', { a: Math.PI / 2, v: .9 })), 0, 2.8, 0); assert.ok(w.z > .05 && w.state === 'still', w.z)
+  // The wind leaves alone what lies still.
+  assert.ok(Math.abs(roll(at(on('wind', { a: Math.PI / 2, v: .9 }), 3), 0, .1, 0).z) < .1)
+})
+test('a drawbridge holds the ball only while it is down', () => {
+  const make = () => { const h = lane({ L: 3, end: -.012 }), m = { w: 1, f: 0 }; h.patches.push(new Patch({ kind: 'line', x: 3, z: 0, a: 0, L: 2, w: 2, thin: true, timed: m }), new Patch({ kind: 'line', x: 5, z: 0, a: 0, L: 20, w: 2 })); return [h, m] }
+  const [h, m] = make(); assert.equal(lifted(m, Math.PI / 2), 0); assert.equal(lifted(m, Math.PI * 1.5), 1)
+  assert.equal(roll(at(h), 0, 5, .3).state, 'still'); assert.equal(roll(at(h), 0, 4, 3.6).state, 'out')
 })

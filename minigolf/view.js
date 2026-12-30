@@ -2,9 +2,9 @@
 // one needs next.
 import { WebGLRenderer, Scene, PerspectiveCamera, Color, Fog, HemisphereLight, DirectionalLight, MeshLambertMaterial, MeshBasicMaterial, Mesh, SphereGeometry, CylinderGeometry, PlaneGeometry, CircleGeometry, InstancedMesh, Matrix4, Quaternion, Vector3, Group, BufferGeometry, BufferAttribute, DoubleSide, BackSide, PCFShadowMap, SRGBColorSpace } from './lib/three.js'
 import { BALL, TAU, clamp, lerp, turn } from './shared.js'
-import { parts } from './field.js'
+import { parts, lifted } from './field.js'
 import { LOOKS, COLORS } from './looks.js'
-import { course, mover, around, lay } from './mesh.js'
+import { course, mover, around, lay, bridge } from './mesh.js'
 
 const ease = u => u * u * (3 - 2 * u)
 const soft = (dt, rate) => 1 - Math.exp(-dt * rate)
@@ -30,6 +30,10 @@ export class View {
     g.setAttribute('position', new BufferAttribute(new Float32Array([-.07, 0, .04, .09, 0, 0, -.07, 0, -.04]), 3))
     this.arrows = new InstancedMesh(g, new MeshBasicMaterial({ color: '#fff', side: DoubleSide, transparent: true, opacity: .8, depthWrite: false }), 900); this.arrows.count = 0; this.arrows.frustumCulled = false
     this.scene.add(this.dots, this.arrows)
+    // Where the ball has been, and bits that fly about.
+    this.tail = new InstancedMesh(new SphereGeometry(.022, 6, 5), new MeshBasicMaterial({ color: '#fff', transparent: true, opacity: .35, depthWrite: false }), 36); this.tail.count = 0; this.tail.frustumCulled = false; this.path = []
+    this.bits = new InstancedMesh(new PlaneGeometry(.035, .022), new MeshBasicMaterial({ color: '#fff', side: DoubleSide }), 160); this.bits.count = 0; this.bits.frustumCulled = false; this.flying = []
+    this.scene.add(this.tail, this.bits)
     this.eye = { x: 0, y: 3, z: 0, tx: 0, ty: 0, tz: 0 }
     this.yaw = 0; this.pitch = .4; this.zoom = 1; this.look = { x: 0, y: 0 }
     this.sharp = 1; this.slow = 0
@@ -71,7 +75,10 @@ export class View {
     this.look2 = look
     ;[hole.cup, ...hole.pipes].forEach((c, i) => { this.u.holes.value[i].set(c.x, c.y, c.z); this.u.wide.value[i] = c.r })
     for (let i = 1 + hole.pipes.length; i < 4; i++) this.u.wide.value[i] = 0
-    g.add(course(hole, mat))
+    const made = course(hole, mat); g.add(made); this.fans = made.fans || []
+    this.bridges = hole.patches.filter(p => p.timed).map(p => { const o = bridge(p, look, mat); o.timed = p.timed; g.add(o); return o })
+    this.moving(hole, g)
+    this.path = []; this.flying = []
     // How far a place is from the hole.
     const pts = []
     for (const p of hole.patches) if (p.kind === 'disc') pts.push([p.x, p.z, p.R]); else for (let s = 0; s <= p.L + .01; s += Math.min(.5, p.L)) pts.push([...p.world(s, 0), p.w / 2])
@@ -106,7 +113,50 @@ export class View {
     Object.assign(s, { left: -R, right: R, top: R, bottom: -R, near: 1, far: R * 2 + 12 }); s.updateProjectionMatrix()
     this.scene.add(g)
     this.arrowsFor(hole)
-    this.trail?.clear()
+  }
+
+  // Arrows that run on belts, and streaks in the wind.
+  moving(hole, g) {
+    this.runs = []
+    for (const p of hole.patches) for (const z of p.zones) if (z.type === 'belt' || z.type === 'wind') {
+      const wind = z.type === 'wind', along = Math.abs(Math.cos(z.a)) > .5 ? z.rs : z.rt, across = Math.abs(Math.cos(z.a)) > .5 ? z.rt : z.rs, box = new Group(), [x, w] = p.world(z.s, z.t), a = p.way(z.s) + z.a, list = [], n = wind ? 7 : Math.max(3, Math.round(along * 2 / .3))
+      box.position.set(x, 0, w); box.rotation.y = -a
+      for (let i = 0; i < n; i++) {
+        const q = new BufferGeometry(), h = across * .55, l = .09
+        q.setAttribute('position', new BufferAttribute(new Float32Array(wind ? [-.16, 0, -.006, .16, 0, 0, -.16, 0, .006] : [-l, 0, -h, 0, 0, -h, l, 0, 0, -l, 0, -h, l, 0, 0, 0, 0, 0, -l, 0, h, l, 0, 0, 0, 0, h, -l, 0, h, 0, 0, 0, l, 0, 0]), 3))
+        const m = new Mesh(q, new MeshBasicMaterial({ color: wind ? '#fff' : '#f3c63f', side: DoubleSide, transparent: true, opacity: wind ? .55 : 1, depthWrite: !wind, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -12 }))
+        if (wind) { m.position.z = (i * .618 % 1 * 2 - 1) * across * .9 }
+        box.add(m); list.push(m)
+      }
+      g.add(box); this.runs.push({ list, along, v: wind ? 1.6 : z.v, wind, y: (u, i) => p.h(z.s + Math.cos(z.a) * u, z.t + Math.sin(z.a) * u) + (wind ? .1 + (i * .37 % 1) * .22 : .014) })
+    }
+  }
+  // Bits that fly up from somewhere. o: colours, how many, how fast.
+  burst(x, y, z, colors, n = 24, v = 1.6) {
+    for (let i = 0; i < n; i++) { const a = Math.random() * TAU, k = Math.random() * v * .5; this.flying.push({ x, y, z, vx: Math.cos(a) * k, vy: v * (.5 + Math.random() * .7), vz: Math.sin(a) * k, a: Math.random() * 6, c: colors[i % colors.length], left: 1.1 + Math.random() * .7 }) }
+    this.flying = this.flying.slice(-160)
+  }
+  bitsMove(dt) {
+    const m = new Matrix4(), q = new Quaternion(), e = new Vector3(), p = new Vector3(), s = new Vector3(), c = new Color()
+    this.flying = this.flying.filter(b => (b.left -= dt) > 0)
+    this.bits.count = this.flying.length
+    this.flying.forEach((b, i) => {
+      b.vy -= 4.2 * dt; const k = Math.exp(-dt * 1.6); b.vx *= k; b.vz *= k; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.a += dt * 8
+      q.setFromAxisAngle(e.set(Math.sin(i), Math.cos(i), .4).normalize(), b.a); const w = Math.min(1, b.left * 2.5)
+      this.bits.setMatrixAt(i, m.compose(p.set(b.x, b.y, b.z), q, s.set(w, w, w))); this.bits.setColorAt(i, c.set(b.c))
+    })
+    this.bits.instanceMatrix.needsUpdate = true; if (this.bits.instanceColor) this.bits.instanceColor.needsUpdate = true
+  }
+  // The way the ball leaves behind it, as long as it is quick.
+  trail(b, on) {
+    const l = this.path, z = l[0]
+    if (on && b && (!z || Math.hypot(b.x - z[0], b.y - z[1], b.z - z[2]) > .045)) l.unshift([b.x, b.y, b.z])
+    else if (!on || b?.speed < .5) l.pop()
+    if (l.length > 36) l.length = 36
+    const m = new Matrix4()
+    this.tail.count = l.length
+    l.forEach((p, i) => { const k = 1.5 * (1 - i / 36); m.makeScale(k, k, k).setPosition(p[0], p[1], p[2]); this.tail.setMatrixAt(i, m) })
+    this.tail.instanceMatrix.needsUpdate = true
   }
 
   arrowsFor(hole) {
@@ -189,6 +239,13 @@ export class View {
     if (ball) this.u.ball.value.set(ball.x, ball.y, ball.z)
     now.movers.forEach((m, i) => {
       const g = this.movers[i]
+      if (g.beast) {
+        const p = parts(m, clock)[0], n = parts(m, clock + .02)[0], dx = n[0] - p[0], dz = n[2] - p[2], b = g.beast
+        b.position.set(p[0], p[1], p[2])
+        if (b.rolls) { const l = Math.hypot(dx, dz); if (l > 1e-5) b.quaternion.premultiply(new Quaternion().setFromAxisAngle(new Vector3(dz / l, 0, -dx / l), l / .02 * dt / m.r)) }
+        else { b.rotation.y += turn(b.rotation.y, -Math.atan2(dz, dx)) * soft(dt, 7); b.position.y += Math.abs(Math.sin(clock * 9)) * .012; b.rotation.x = Math.sin(clock * 9) * .09 }
+        return
+      }
       parts(m, clock).forEach((p, j) => {
         const r = g.rods[j]
         lay(r, [p[0], p[1], p[2]], [p[3], p[4], p[5]])
@@ -197,6 +254,10 @@ export class View {
         if (g.rope) lay(g.rope, [m.x, m.y, m.z], [p[0], p[1], p[2]])
       })
     })
+    for (const f of this.fans) f.rotation.x = t * 14
+    for (const b of this.bridges) { const u = lifted(b.timed, clock); for (const h of b.halves) h.rotation.z = u * 1.15 }
+    for (const r of this.runs) r.list.forEach((m, i) => { const u = ((clock * r.v / (r.along * 2) + i / r.list.length) % 1 + 1) % 1; m.position.x = (u * 2 - 1) * (r.along - .08); m.position.y = r.y(m.position.x, i); const k = Math.min(1, u * 5, (1 - u) * 5); r.wind ? m.scale.setX(k) : m.scale.set(k, 1, 1) })
+    this.bitsMove(dt)
     // The flag goes up when a ball comes close.
     const near = this.balls.some(b => b.visible && Math.hypot(b.position.x - now.cup.x, b.position.z - now.cup.z) < .55)
     this.flag.position.y += ((near ? .5 : -.1) + now.cup.y - this.flag.position.y) * soft(dt, 7)

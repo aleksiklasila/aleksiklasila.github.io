@@ -40,6 +40,7 @@ p{margin:0}
 #power i{position:absolute;inset:0;transform-origin:0 0;background:linear-gradient(90deg,#6fdc7b,#ffd23f 55%,#ff5d3f);clip-path:inset(0 calc(100% - var(--p,0)*100%) 0 0)}
 #power::after{content:'';position:absolute;inset:0;background:repeating-linear-gradient(90deg,#0000 0 calc(25% - 1px),#ffffff80 calc(25% - 1px) 25%)}
 #power b{position:absolute;inset:0;text-align:center;font-size:11px;line-height:16px;z-index:1;text-shadow:0 0 3px #000,0 0 2px #000}
+#last{position:absolute;top:0;bottom:0;width:3px;margin-left:-1.5px;background:#fff;box-shadow:0 0 0 1px #0009;z-index:1}
 #hud:not(.free) #power{opacity:0}
 #hint{position:absolute;left:50%;translate:-50% 0;bottom:calc(42px + var(--b));width:max-content;max-width:88vw;text-align:center;font-size:14px;font-weight:600}
 kbd{font:inherit;font-weight:750;font-size:.92em;padding:0 6px;border-radius:5px;background:#0d2018d9;box-shadow:0 0 0 1px #ffffff59}
@@ -87,3 +88,6 @@ table.how{border-collapse:collapse;width:100%;font-size:14px}
 .cards td.sum{font-weight:850;font-size:16px}
 .cards .under{color:#8ff0a0}.cards .over{color:#ffab91}.cards .one{color:var(--gold);font-weight:850}
 .cards .at{background:#ffffff14}
+.kinds{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.kinds button{text-align:left;font-weight:700;height:auto;padding:10px 12px}
+.kinds small{display:block;font-weight:400;opacity:.75;line-height:1.3;margin-top:3px}

@@ -38,9 +38,10 @@ export class Flow {
       for (const i of this.around(n.x, n.z)) {
         const m = nodes[i], l = Math.hypot(m.x - n.x, m.z - n.z)
         if (m.done || l > gap * 1.65 || n.y - m.y > .06 + l * .75 || m.y - n.y > 1.6 || !this.clear(m, n)) continue
-        go(i, l + Math.max(0, n.y - m.y) * 1.5 + (m.sand ? l : 0))
+        go(i, l + (m.y - n.y > .35 ? 2.5 : 0) + Math.max(0, n.y - m.y) * 1.5 + (m.sand ? l : 0))
       }
       for (const p of hole.pipes) { const e = p.path.at(-1); if (Math.hypot(n.x - e[0], n.z - e[2]) < .3 && Math.abs(n.y - e[1]) < .2) for (const i of this.around(p.x, p.z)) if (Math.hypot(nodes[i].x - p.x, nodes[i].z - p.z) < .35 && Math.abs(nodes[i].y - p.y) < .15) go(i, .3) }
+      for (const k of hole.tracks) { const e = k.pts.at(-1), p = k.pts[0]; if (Math.hypot(n.x - e[0], n.z - e[2]) < .3 && Math.abs(n.y - e[1]) < .15) for (const i of this.around(p[0], p[2])) if (Math.hypot(nodes[i].x - p[0], nodes[i].z - p[2]) < .3 && Math.abs(nodes[i].y - p[1]) < .15) go(i, k.long) }
     }
   }
   around(x, z) { const out = [], a = Math.floor(x / .5), b = Math.floor(z / .5); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const l = this.cell.get(`${a + i},${b + j}`); if (l) out.push(...l) } return out }

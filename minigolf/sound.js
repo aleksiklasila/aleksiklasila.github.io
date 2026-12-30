@@ -25,7 +25,7 @@ export function rolling(v, ground) {
   const t = ctx.currentTime
   out.gain.setTargetAtTime(sound.on ? sound.level : 0, t, .05)
   rolls.g.gain.setTargetAtTime(clamp(v / 7, 0, 1) ** .8 * (ground === 'sand' ? .3 : .15), t, .04)
-  rolls.b.frequency.setTargetAtTime((ground === 'ice' ? 900 : ground === 'sand' ? 1700 : 210) + v * 70, t, .05)
+  rolls.b.frequency.setTargetAtTime((ground === 'rail' ? 1300 : ground === 'ice' ? 900 : ground === 'sand' ? 1700 : 210) + v * 70, t, .05)
   air.g.gain.setTargetAtTime(.012, t, .5)
 }
 function fade(v, time, late) { const g = ctx.createGain(), t = ctx.currentTime + late; g.gain.setValueAtTime(Math.max(.0009, v), t); g.gain.exponentialRampToValueAtTime(.0008, t + time); g.connect(out); return g }
@@ -42,6 +42,7 @@ const kinds = {
   rim: v => { tone('triangle', 1700, 1300, .05, v * .3); noise('bandpass', 3200, 2400, .04, v * .2, 0, 4) },
   in: () => { for (const [i, t] of [0, .07, .13, .18, .22].entries()) { tone('triangle', 900 - i * 60, 620, .045, .34 - i * .05, t); noise('bandpass', 1500, 900, .03, .3 - i * .05, t, 3) } },
   good: () => tune([659, 784, 1046], .1, 1), ace: () => tune([523, 659, 784, 1046, 1318, 1568, 2093], .085, 1.2), fine: () => tune([587, 740], .11, .7), poor: () => tune([440, 370], .16, .5), over: () => tune([523, 659, 784, 1046, 784, 1046], .13, 1),
+  rail: () => { noise('bandpass', 2400, 3400, .3, .22, 0, 6); tone('triangle', 880, 1320, .16, .16) }, drop: () => tone('sine', 520, 150, .35, .3), spring: () => { tone('sine', 190, 720, .2, .45); tone('triangle', 380, 1100, .16, .15, .03) },
   boost: () => { tone('sawtooth', 180, 900, .22, .1); noise('bandpass', 600, 2800, .25, .25, 0, 2) },
   pipe: () => { noise('bandpass', 500, 180, .5, .5, 0, 5); tone('sine', 300, 110, .4, .25) }, pop: () => tone('sine', 220, 760, .09, .4),
   splash: () => { noise('lowpass', 2600, 300, .55, .7); tone('sine', 500, 130, .22, .25) }, burn: () => { noise('highpass', 2500, 5000, .7, .35); noise('lowpass', 500, 120, .4, .5) }, lost: () => { noise('lowpass', 900, 200, .16, .4); tone('triangle', 330, 165, .35, .22, .05) },

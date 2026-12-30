@@ -1,5 +1,5 @@
 // Turns a hole into shapes: the turf, its walls and sides, and what stands on it.
-import { BufferGeometry, BufferAttribute, Color, Group, Mesh, MeshLambertMaterial, MeshBasicMaterial, CylinderGeometry, SphereGeometry, CapsuleGeometry, BoxGeometry, InstancedMesh, Matrix4, Quaternion, Vector3, DoubleSide, BackSide } from './lib/three.js'
+import { BufferGeometry, BufferAttribute, Color, Group, Mesh, MeshLambertMaterial, MeshBasicMaterial, CylinderGeometry, SphereGeometry, CapsuleGeometry, BoxGeometry, TorusGeometry, InstancedMesh, Matrix4, Quaternion, Vector3, DoubleSide, BackSide } from './lib/three.js'
 import { TAU, WALL, clamp, dice, lerp } from './shared.js'
 import { LOOKS } from './looks.js'
 
@@ -86,9 +86,11 @@ function edges(heap, p, look, low, hole) {
   }
 }
 
-const TYPES = { sand: '#e6cf94', rough: '#2f6d31', ice: '#bfe6f7', boost: '#e8842b' }
+const TYPES = { sand: '#e6cf94', rough: '#2f6d31', ice: '#bfe6f7', boost: '#e8842b', spring: '#d94f8a', belt: '#3c4046' }
 function zones(heap, p) {
   for (const z of p.zones) {
+    // Wind has no ground of its own.
+    if (z.type === 'wind') continue
     const c = col(TYPES[z.type]), n = z.box ? 10 : 28, put = (l, k, lift) => heap.up(...l.map(([s, t]) => spot(p, s, t, lift)), k, ...l.map(([s, t]) => normal(p, s, t)))
     if (z.box) { const m = 6; for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const s0 = z.s - z.rs + 2 * z.rs * i / n, s1 = s0 + 2 * z.rs / n, t0 = z.t - z.rt + 2 * z.rt * j / m, t1 = t0 + 2 * z.rt / m; put([[s0, t0], [s1, t0], [s1, t1]], c, .004); put([[s0, t0], [s1, t1], [s0, t1]], c, .004) } }
     else for (let r = 0; r < 5; r++) for (let i = 0; i < n; i++) {
@@ -96,6 +98,8 @@ function zones(heap, p) {
       const k = c.clone().multiplyScalar(r === 4 ? .9 : 1)
       put([at(r, i), at(r + 1, i), at(r + 1, i + 1)], k, .004); if (r) put([at(r, i), at(r + 1, i + 1), at(r, i + 1)], k, .004)
     }
+    // Rings on what throws it up.
+    if (z.type === 'spring') { const y = col('#ffe3ef'); for (const q of [.35, .75]) for (let i = 0; i < 24; i++) { const at = (r, k) => [z.s + Math.cos(k / 24 * TAU) * z.rs * r, z.t + Math.sin(k / 24 * TAU) * z.rt * r]; put([at(q, i), at(q + .16, i), at(q + .16, i + 1)], y, .007); put([at(q, i), at(q + .16, i + 1), at(q, i + 1)], y, .007) } }
     // Arrows on what pushes the ball.
     if (z.type === 'boost') for (let i = 0; i < 3; i++) { const s = z.s - z.rs * .75 + i * z.rs * .5, w = z.rt * .75, l = .13, h = .08, y = col('#ffe6a8'); for (const q of [-1, 1]) { put([[s, z.t + q * w], [s + h, z.t + q * w], [s + l + h, z.t]], y, .007); put([[s, z.t + q * w], [s + l + h, z.t], [s + l, z.t]], y, .007) } }
   }
@@ -116,7 +120,8 @@ const solid = (g, mat, x, y, z) => { const m = new Mesh(g, mat); m.position.set(
 // mat(o): a material that knows how to make way for the ball. flat: turf.
 export function course(hole, mat) {
   const look = LOOKS[hole.place], group = new Group(), green = new Heap(), rest = new Heap(), marks = new Heap()
-  for (const p of hole.patches) { turf(green, p, look); edges(rest, p, look, hole.low - .1, hole); zones(marks, p) }
+  // What a drawbridge is made of moves, see bridge().
+  for (const p of hole.patches) { if (p.timed) continue; turf(green, p, look); edges(rest, p, look, hole.low - .1, hole); zones(marks, p) }
   const top = col(look.block), side = col(look.block).multiplyScalar(.72)
   for (const b of hole.boxes) {
     if (b.look === 'none') continue
@@ -133,6 +138,15 @@ export function course(hole, mat) {
     // A darker arch around the way into the hill.
     const { p, s, t, w, q } = d, k = col(look.edge)
     for (const e of [-1, 1]) { const a = spot(p, s + q * .012, t + e * w / 2), b = spot(p, s + q * .012, t + e * (w / 2 + .06)); a[1] = b[1] = p.h(s, t) + .1; rest.quad(a, b, [b[0], .0, b[2]], [a[0], .0, a[2]], k) }
+  }
+  for (const k of hole.tracks) {
+    // A band below the ball, with a lip on both sides.
+    const c = col(k.loop ? '#f2a33a' : '#d8dde2'), lip = col(k.loop ? '#e2483d' : look.block), w = .085, put = (i, side, h) => { const p = k.pts[i], q = k.pts[Math.min(i + 1, k.pts.length - 1)], o = k.pts[Math.max(0, i - 1)], d = [q[0] - o[0], q[1] - o[1], q[2] - o[2]], u = k.ups[i], x = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]], l = Math.hypot(...x) || 1; return p.map((v, j) => v + u[j] * (h - .052) + x[j] / l * side * w) }
+    for (let i = 0; i < k.pts.length - 1; i++) {
+      rest.quad(put(i, -1, 0), put(i, 1, 0), put(i + 1, 1, 0), put(i + 1, -1, 0), c)
+      for (const s of [-1, 1]) { rest.quad(put(i, s, -.012), put(i, s, .035), put(i + 1, s, .035), put(i + 1, s, -.012), lip); rest.quad(put(i, s, .035), put(i, s * 1.18, .035), put(i + 1, s * 1.18, .035), put(i + 1, s, .035), lip) }
+    }
+    if (k.rail) for (const f of [.14, .38, .62, .86]) { const p = k.pts[Math.round(f * (k.pts.length - 1))], h = p[1] - .06 - hole.low; group.add(solid(new CylinderGeometry(.022, .03, h, 8), mat({ color: look.block }), p[0], hole.low + h / 2, p[2])) }
   }
   group.add(green.mesh(mat({ turf: true })), rest.mesh(mat({ side: DoubleSide })))
   if (marks.p.length) { const m = marks.mesh(mat({ turf: true, sand: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); m.castShadow = false; group.add(m) }
@@ -161,6 +175,14 @@ export function course(hole, mat) {
       g.add(solid(new BoxGeometry(.52, .08, d.w), roof, 0, .48, 0), solid(new CylinderGeometry(.24, w * .5, .62, 8), body, 0, .82, 0), solid(new CylinderGeometry(0, .33, .3, 8), roof, 0, 1.27, 0))
       const hub = solid(new CylinderGeometry(.06, .06, .3, 12), roof, -.27, .84, 0); hub.rotation.z = Math.PI / 2; g.add(hub)
     }
+    if (d.kind === 'pillar') g.add(solid(new CylinderGeometry(.035, .05, d.h + .3, 8), mat({ color: look.side }), 0, d.h / 2 - .15, 0))
+    if (d.kind === 'fan') {
+      const metal = mat({ color: '#dfe5ea' }), blades = new Group(), h = d.y - hole.low + .05
+      g.add(solid(new CylinderGeometry(.03, .05, h, 10), mat({ color: look.block }), 0, -h / 2 + .05, 0), solid(new CylinderGeometry(.06, .06, .14, 12), metal, 0, .2, 0))
+      const ring = solid(new TorusGeometry(.2, .016, 8, 28), metal, .07, .2, 0); ring.rotation.y = Math.PI / 2; g.add(ring)
+      blades.position.set(.07, .2, 0); for (let i = 0; i < 3; i++) { const a = i / 3 * TAU, b = solid(new BoxGeometry(.012, .16, .07), mat({ color: '#4fb2ff' }), 0, Math.cos(a) * .09, Math.sin(a) * .09); b.rotation.set(a, .5, 0); blades.add(b) }
+      g.add(blades); (group.fans ||= []).push(blades)
+    }
     if (d.kind === 'pipe') { const m = solid(new CylinderGeometry(d.r, d.r, .3, 20, 1, true), mat({ color: '#d9a13b', side: DoubleSide }), -.12, d.r * .8, 0); m.rotation.z = Math.PI / 2; g.add(m); const b = solid(new CylinderGeometry(d.r * .98, d.r * .98, .01, 20), new MeshBasicMaterial({ color: '#0c0a09' }), -.2, d.r * .8, 0); b.rotation.z = Math.PI / 2; g.add(b) }
     group.add(g)
   }
@@ -169,7 +191,8 @@ export function course(hole, mat) {
 
 // What moves. Gives its shapes for parts() to be laid on.
 export function mover(m, look, mat) {
-  const g = new Group(), red = mat({ color: '#e2483d' }), pale = mat({ color: '#fbf3e2' }), l = m.kind === 'slide' ? m.len * 2 : m.kind === 'swing' ? 0 : m.len, rods = []
+  const g = new Group(), red = mat({ color: '#e2483d' }), pale = mat({ color: '#fbf3e2' }), l = m.kind === 'slide' ? m.len * 2 : m.kind === 'swing' ? 0 : m.kind === 'pop' ? .4 : m.len, rods = []
+  if (m.kind === 'walk') { g.beast = beast(m, look, mat); g.add(g.beast); g.rods = []; return g }
   const n = m.arms || 1
   for (let i = 0; i < n; i++) {
     const r = solid(m.kind === 'swing' ? new SphereGeometry(m.r, 22, 14) : new CapsuleGeometry(m.r, l, 6, 14), m.kind === 'mill' ? mat({ color: look.block }) : i % 2 ? pale : red, 0, 0, 0)
@@ -187,6 +210,30 @@ export function mover(m, look, mat) {
     g.rope = solid(new CylinderGeometry(.012, .012, m.len, 6), pale, 0, 0, 0); g.add(g.rope)
   }
   g.rods = rods
+  return g
+}
+
+// Who walks about: another one in each place. It looks ahead, along x.
+function beast(m, look, mat) {
+  const g = new Group(), r = m.r, ball = (k, x, y, z, c, sx = 1, sy = 1, sz = 1) => { const b = solid(new SphereGeometry(r * k, 16, 12), mat({ color: c }), r * x, r * y, r * z); b.scale.set(sx, sy, sz); g.add(b); return b }, eyes = (x, y, z) => { for (const q of [-1, 1]) ball(.13, x, y, z * q, '#1c1d20') }
+  if (look.beast === 'duck') { ball(1, 0, 0, 0, '#ffd23f', 1.05, .8, .85); ball(.58, .6, .95, 0, '#ffd23f'); ball(.28, 1.2, .85, 0, '#f08a24', 1.3, .5, 1); eyes(.98, 1.15, .3); ball(.4, -.95, .35, 0, '#ffd23f', 1, .7, .7) }
+  else if (look.beast === 'penguin') { ball(.95, 0, .15, 0, '#2b3442', .85, 1.25, .9); ball(.8, .22, .1, 0, '#fff', .8, 1.2, .8); ball(.58, .05, 1.3, 0, '#2b3442'); ball(.2, .65, 1.25, 0, '#f0982a', 1.6, .6, 1); eyes(.5, 1.45, .28); for (const q of [-1, 1]) ball(.3, .25, -.95, .4 * q, '#f0982a', 1.4, .4, 1) }
+  else if (look.beast === 'weed') { g.rolls = true; for (let i = 0; i < 7; i++) { const t = solid(new TorusGeometry(r * .9, r * .085, 5, 16), mat({ color: i % 2 ? '#b98d4a' : '#8f6a35' }), 0, 0, 0); t.rotation.set(i * .9, i * 1.7, 0); g.add(t) } }
+  else { g.rolls = true; g.add(solid(new SphereGeometry(r, 7, 5), mat({ color: '#3a2c2e', flat: true }), 0, 0, 0)); for (let i = 0; i < 6; i++) { const a = i * 2.4, y = (i / 5 * 2 - 1) * .7, k = Math.sqrt(1 - y * y), s = new Mesh(new SphereGeometry(r * .3, 6, 5), new MeshBasicMaterial({ color: '#ff7a2a' })); s.position.set(Math.cos(a) * k * r * .8, y * r * .8, Math.sin(a) * k * r * .8); g.add(s) } }
+  return g
+}
+// The two halves of a drawbridge, each on its hinge.
+export function bridge(p, look, mat) {
+  const g = new Group(), y = p.h(0, 0)
+  g.halves = [0, 1].map(e => {
+    const hinge = new Group(), l = p.L / 2, [x, z] = p.world(e * p.L, 0)
+    hinge.position.set(x, y, z); hinge.rotation.order = 'YXZ'; hinge.rotation.y = -p.a + (e ? Math.PI : 0)
+    const deck = solid(new BoxGeometry(l - .008, .05, p.w), mat({ color: '#a8713f' }), l / 2, -.0255, 0); hinge.add(deck)
+    for (let i = 1; i < 6; i++) hinge.add(solid(new BoxGeometry(.012, .004, p.w), mat({ color: '#6b4526' }), l * i / 6, .0005, 0))
+    for (const q of [-1, 1]) hinge.add(solid(new BoxGeometry(l - .008, .06, .025), mat({ color: look.block }), l / 2, -.03, q * (p.w / 2 + .012)))
+    g.add(hinge)
+    return hinge
+  })
   return g
 }
 

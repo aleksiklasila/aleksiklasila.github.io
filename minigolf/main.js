@@ -4,8 +4,8 @@ import { Menu } from './pads.js'
 import { keep, pads, phone, far } from './wire.js'
 import { sound, unlock, play, rolling } from './sound.js'
 import { Round, signed, term } from './round.js'
-import { PLACES, SPOTS, LEVELS } from './holes.js'
-import { LENGTHS, TOUR, plan, make, codeOf, courseOf, anySeed } from './courses.js'
+import { KINDS, PLACES, SPOTS, LEVELS } from './holes.js'
+import { LENGTHS, TOUR, plan, make, one, codeOf, courseOf, anySeed } from './courses.js'
 import { LOOKS, COLORS } from './looks.js'
 import { Ball } from './physics.js'
 import { Mind } from './bot.js'
@@ -31,19 +31,25 @@ mixed()
 
 const view = new View($('screen'))
 const BOTS = [{ a: .075, p: .16 }, { a: .055, p: .12 }, { a: .038, p: .085 }, { a: .024, p: .055 }]
+let lasts = []
 let course = null, round = null, hole = null, balls = [], aim = 0, power = .4, mode = 'menu', clock = 0, u = 0, ball = null, from = null, above = false, plans = [], mind = null, wait = 0, sheet = null, bounces = 0, dirty = true, topYaw = 0, demo = 0, show = false, flow = null
 // mode: menu, fly, aim, bot, roll, rest, card. What stops the clock is a sheet.
 const me = () => round.players[round.now]
 
+// Practice: one hole of a kind, as often as one likes.
+function practise(kind, not) {
+  const h = one(set.place, set.level, kind, not)
+  if (h) start({ place: h.place, level: h.level, count: 1, seed: h.seed, hole: h }, round?.players || [{ name: 'You' }])
+}
 function start(c, players) {
-  course = c; plans = plan(c)
+  course = c; plans = c.hole ? [c.hole] : plan(c)
   const list = players || [...Array.from({ length: set.people }, (_, i) => ({ name: set.people > 1 ? `Player ${i + 1}` : 'You' })), ...Array.from({ length: set.bots }, (_, i) => ({ name: set.bots > 1 ? `Computer ${i + 1}` : 'Computer', bot: true }))]
   round = new Round(list, plans.map(p => p.par), set.whole)
   view.players(list.map((_, i) => i))
   document.body.classList.remove('menu')
   $('hud').hidden = false
   close()
-  history.replaceState(null, '', '#' + codeOf(c))
+  history.replaceState(null, '', c.hole ? location.pathname + location.search : '#' + codeOf(c))
   tee()
 }
 function load(h) {
@@ -52,10 +58,11 @@ function load(h) {
   view.hole(hole)
 }
 function tee() {
+  lasts = []
   load(plans[round.hole])
   balls = round.players.map(() => null)
   view.balls.forEach(b => b.visible = false)
-  $('holeNo').textContent = `Hole ${round.hole + 1}`; $('holePar').textContent = `Par ${hole.par}`; $('holeName').textContent = hole.name
+  $('holeNo').textContent = course.hole ? 'Practice' : `Hole ${round.hole + 1}`; $('holePar').textContent = `Par ${hole.par}`; $('holeName').textContent = hole.name
   view.zoom = 1; view.pitch = .4
   turnOf(true)
 }
@@ -71,7 +78,7 @@ function turnOf(first = false) {
   power = teed ? .5 : clamp(.16 + near * .085, .16, .6)
   above = false; view.look.x = view.look.y = 0; dirty = true
   list()
-  if (first) { mode = 'fly'; u = 0; say(`Hole ${round.hole + 1}`, `Par ${hole.par}. ${hole.hint}`) } else begin()
+  if (first) { mode = 'fly'; u = 0; say(course.hole ? hole.name : `Hole ${round.hole + 1}`, `Par ${hole.par}. ${hole.hint}`) } else begin()
 }
 // Which way the lane goes on from the ball.
 function ahead() {
@@ -96,7 +103,7 @@ function strike(a = aim, p = power) {
   from = { x: ball.x, y: ball.y, z: ball.z }
   ball.strike(a, speedOf(clamp(p, .01, 1)))
   play('strike', p); if (!me().bot) rumble(.25 + p * .5, 70)
-  view.look.x = view.look.y = 0
+  view.look.x = view.look.y = 0; if (!me().bot) lasts[round.now] = p
   mode = 'roll'; bounces = 0; view.yaw = a; show = false
   if (set.told < 3 && !me().bot) { set.told++; save() }
   hud()
@@ -105,11 +112,14 @@ const rumble = (s, ms) => { if (set.shakes) shake(s, ms) }
 function heard(what, v, more) {
   const loud = clamp(v / 5, .08, 1), look = LOOKS[hole.place]
   if (what === 'wall' || what === 'kick' || what === 'knock') { bounces++; play(what, loud); if (v > 1.2 && !me().bot) rumble(Math.min(.6, v * .08), 45) }
+  else if (what === 'rail' || what === 'drop' || what === 'spring') { play(what); if (!me().bot) rumble(.35, 70); if (what === 'spring') view.burst(ball.x, ball.y, ball.z, ['#ff8fc7', '#fff'], 10, 1.2) }
   else if (what === 'out') play(more ? look.glow ? 'burn' : look.deep ? 'lost' : 'splash' : 'lost')
   else play(what, what === 'rim' || what === 'land' ? loud : 1)
 }
 function ended() {
-  const how = ball.state, wet = how === 'out' && ball.over(), i = round.now, r = round.stroke(how), n = round.strokes[i], p = round.players[i]
+  const look = LOOKS[hole.place], how = ball.state, wet = how === 'out' && ball.over(), i = round.now, r = round.stroke(how), n = round.strokes[i], p = round.players[i]
+  if (wet && !look.deep) view.burst(ball.x, hole.low + .12, ball.z, look.glow ? ['#ffd23f', '#ff6a1c', '#ff9a3c'] : [look.water, '#dff3ff', '#fff'], 34, 2.4)
+  if (how === 'in' && n <= hole.par) view.burst(hole.cup.x, hole.cup.y + .05, hole.cup.z, ['#ffd23f', '#ff5d52', '#4fb2ff', '#5fdc7d', '#fff'], n === 1 ? 150 : n < hole.par ? 60 : 16, n === 1 ? 3.6 : 2.6)
   if (how === 'out') { ball.put(from.x, from.y, from.z); say(wet ? LOOKS[hole.place].wet : 'Off the course', r.picked ? `${LIMIT} strokes, that is enough` : 'One stroke more, from the same place') }
   else if (how === 'in') {
     say(term(n, hole.par), n === 1 ? '' : `${n} strokes`)
@@ -124,7 +134,7 @@ function after() {
   const { r } = wait
   if (r.done) view.balls[r.player].visible = false
   if (!r.over) return turnOf()
-  if (r.end) records()
+  if (r.end && !course.hole) records()
   mode = 'card'
   card(true)
 }
@@ -163,7 +173,8 @@ function hud() {
       k === 'keys' ? [key('← →'), ' aim  ', key('↑ ↓'), ' power  ', key('Space'), ' strike  ', key('Shift'), ' finer'] : ['Drag to aim. Pull back from the ball and let go to strike.']))
   meter()
 }
-function meter() { const e = $('power'); e.style.setProperty('--p', power); e.lastElementChild.textContent = Math.round(power * 100); e.setAttribute('aria-valuenow', Math.round(power * 100)) }
+function meter() { const e = $('power'); e.style.setProperty('--p', power); const l = me() && !me().bot ? lasts[round.now] : undefined; $('last').hidden = l === undefined; if (l !== undefined) $('last').style.left = l * 100 + '%'
+  e.lastElementChild.textContent = Math.round(power * 100); e.setAttribute('aria-valuenow', Math.round(power * 100)) }
 
 function close() { if (sheet) { sheet = null; $('sheet').hidden = true; $('sheet').replaceChildren(); hud() } }
 // back: what B or Esc does there.
@@ -194,6 +205,7 @@ function card(next = false) {
   if (!next) return open('Scorecard', close, width(), table(), button('Back', close, true))
   if (!last) return open(null, () => { }, width(), table(), button('Next hole', () => { close(); round.next(); tee() }, true))
   const top = round.ranking(), first = top.filter(o => o.place === 1), many = round.players.length > 1, n = round.players[first[0].i].name
+  if (course.hole) return open(null, quit, width(), table(), el('div', { className: 'stack' }, button('Another one like it', () => practise(course.hole.kind, course.hole.seed), true), button('Same hole again', () => start(course, round.players)), button('Other holes', () => { quit(); tries() }), button('Menu', quit)))
   play('over')
   open(!many ? `${top[0].total} strokes, ${signed(top[0].versus)}` : first.length > 1 ? 'A draw' : n === 'You' ? 'You win' : `${n} wins`, quit, width(), table(),
     el('p', { className: 'text' }, round.record ? 'A new record for this course. ' : '', `Code of this course: ${codeOf(course)}`),
@@ -202,7 +214,7 @@ function card(next = false) {
 function pause() {
   if (sheet || !round) return
   open('Pause', close, '340px', el('div', { className: 'stack' }, button('Go on', close, true), button('Scorecard', () => { close(); card() }), button('Settings', () => { open(null, () => { close(); pause() }, '430px', ...settings(() => { close(); pause() })) }), button('How to play', () => open('How to play', () => { close(); pause() }, '430px', how(), button('Back', () => { close(); pause() }, true))),
-    button('Give up the round', quit)), el('p', { className: 'about' }, `${course.place === TOUR ? 'Tour' : PLACES[course.place].name}, ${LEVELS[course.level].name}. Code: ${codeOf(course)}`))
+    button('Give up the round', quit)), el('p', { className: 'about' }, `${course.place === TOUR ? 'Tour' : PLACES[course.place].name}, ${LEVELS[course.level].name}. ${course.hole ? hole.name : `Code: ${codeOf(course)}`}`))
 }
 
 // ---- the menu
@@ -227,9 +239,15 @@ function home() {
     pick('Holes', LENGTHS.map(n => [n, String(n)]), set.count, n => change({ count: n })),
     el('div', { className: 'two' }, count('Players', 'people', set.bots ? 0 : 1, 6), count('Computer players', 'bots', 0, 3)),
     set.people + set.bots > 1 ? pick('Turns', [[false, 'One stroke each'], [true, 'A whole hole each']], set.whole, whole => change({ whole })) : null,
-    el('div', { className: 'acts' }, button('Play', () => start({ place: set.place, level: set.level, count: set.count, seed: anySeed() }), true), button('How to play', helps), button('Settings', () => { page = 'settings'; draw(...settings(home)) })),
+    el('div', { className: 'acts' }, button('Play', () => start({ place: set.place, level: set.level, count: set.count, seed: anySeed() }), true), button('Practice', tries), button('How to play', helps), button('Settings', () => { page = 'settings'; draw(...settings(home)) })),
     el('p', { className: 'about' }, best !== undefined ? `Your best here: ${best} strokes` : 'Another course every round')
   )
+}
+function tries() {
+  page = 'tries'
+  draw(el('h2', {}, 'Practice'), el('p', { className: 'text' }, 'Every kind of hole there is. Pick one to try it.'),
+    el('div', { className: 'kinds' }, ...Object.entries(KINDS).map(([k, { name, hint }]) => { const b = button(name, () => practise(k)); b.append(el('small', {}, hint)); return b })), button('Back', home, true))
+  $('menu').scrollTop = 0
 }
 const HOW = [
   ['Fingers or mouse', [['Drag anywhere', 'Aim'], ['Pull back from the ball, let go', 'Strike. Further back is harder'], ['Pinch or wheel', 'Closer or further away'], ['Hold while it rolls', 'Faster']]],
@@ -238,7 +256,7 @@ const HOW = [
 ]
 function how() {
   const k = input.kind === 'pad' || pads().length ? 1 : phone || input.kind === 'touch' ? 0 : -1, l = k >= 0 ? [HOW[k], ...HOW.filter((_, i) => i !== k && !(phone && i === 2))] : HOW
-  return el('div', { className: 'stack' }, el('p', { className: 'text' }, `Get the ball into the cup with as few strokes as you can. Off the course costs one stroke more, and after ${LIMIT} the ball is picked up. Mills and logs never stop, so pick your moment. A ball that is too fast jumps over the cup.`),
+  return el('div', { className: 'stack' }, el('p', { className: 'text' }, `Get the ball into the cup with as few strokes as you can. Off the course costs one stroke more, and after ${LIMIT} the ball is picked up. Mills and logs never stop, so pick your moment. A ball that is too fast jumps over the cup. The white mark on the power bar is your last stroke.`),
     ...l.map(([name, rows]) => el('table', { className: 'how' }, el('caption', { style: 'text-align:left;font-weight:750;padding:4px 0' }, name), el('tbody', {}, ...rows.map(r => el('tr', {}, ...r.map(c => el('td', {}, c))))))))
 }
 function helps() { page = 'how'; draw(el('h2', {}, 'How to play'), how(), button('Back', home, true)); $('menu').scrollTop = 0 }
@@ -258,7 +276,7 @@ function full() { try { document.fullscreenElement ? document.exitFullscreen() :
 // Behind the menu one flies around some hole of the place.
 function showcase() {
   const p = set.place === TOUR ? SPOTS[Math.random() * 4 | 0] : set.place, l = plan({ place: p, level: 1, count: 9, seed: anySeed() })
-  load(l.find(h => ['leap', 'mill', 'overpass', 'bridge', 'uturn', 'tunnel'].includes(h.kind)) || l[0]); demo = 0
+  load(l.find(h => ['leap', 'mill', 'loop', 'rail', 'tower', 'draw', 'overpass', 'bridge', 'uturn', 'tunnel'].includes(h.kind)) || l[0]); demo = 0
   view.line([]); view.u.ball.value.set(0, 999, 0)
 }
 
@@ -330,8 +348,11 @@ function tick(dt, now) {
   view.frame(now / 1000, clock, dt, round && ball)
   view.pace(dt, set.sharp === 'auto')
 }
+let slow = 0
 function play_(dt) {
-  const fast = mode === 'roll' && input.fast ? 3 : 1
+  // It also goes faster while the ball only creeps, or waits for something to pass.
+  slow = mode === 'roll' && ball.speed < .16 ? slow + dt : 0
+  const fast = mode !== 'roll' ? 1 : Math.max(input.fast ? 3 : 1, slow > .7 ? 4 : 1)
   // The mills turn all the time, and the ball rolls in the same small steps.
   left += dt * fast
   while (left >= STEP) {
@@ -345,6 +366,7 @@ function play_(dt) {
   balls.forEach((b, i) => b && view.put(i, b.x, b.y, b.z, !(round.done[i] && !(mode === 'rest' && i === wait.r.player)) && (b === ball || Math.hypot(b.x - ball.x, b.z - ball.z) > .14) && (i === round.now || round.strokes[i] > 0 || mode === 'rest')))
   const seen = mode === 'aim' || mode === 'bot' && wait.plan
   if (seen && dirty) { preview(); dirty = false } else if (!seen && view.dots.count) { view.line([]); dirty = true }
+  view.trail(ball, mode === 'roll' && ball.speed > .9)
   // The camera.
   if (mode === 'fly') view.fly(clamp(u, 0, 1), ball, aim)
   else if (mode === 'card') view.go(view.above(aim), dt, 1.2)

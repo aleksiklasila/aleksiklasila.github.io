@@ -31,4 +31,9 @@ export function plan({ place, level, count, seed }) {
   }
   return out
 }
+// Some hole of one kind, to try it. not: the seed it had before.
+export function one(place, level, kind, not) {
+  const p = place === TOUR ? SPOTS[Math.random() * SPOTS.length | 0] : place, l = pool(p, level).filter(h => kindOf(p, level, h.seed) === kind), some = l.filter(h => h.seed !== not), all = some.length ? some : l
+  return all.length ? { ...all[Math.random() * all.length | 0], place: p, level, kind } : null
+}
 export const make = h => Object.assign(build(h.place, h.level, h.seed), { par: h.par })

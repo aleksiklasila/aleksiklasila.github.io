@@ -13,7 +13,7 @@ export class Patch {
   // arc turns to the left, -1 to the right.
   constructor(o) {
     // All of them have the same fields, as that is quicker to look up.
-    Object.assign(this, { kind: '', x: 0, z: 0, a: 0, L: 0, w: 0, R: 0, q: 1, keys: null, bank: 0, bumps: [], voids: [], walls: [], zones: [], opens: null, thin: false, bare: false, under: false, high: undefined, level: false, mx: 0, mz: 0, x1: 0, x2: 0, z1: 0, z2: 0, c: 1, n: 0 }, o)
+    Object.assign(this, { kind: '', x: 0, z: 0, a: 0, L: 0, w: 0, R: 0, q: 1, keys: null, bank: 0, bumps: [], voids: [], walls: [], zones: [], opens: null, thin: false, bare: false, under: false, timed: null, stack: false, high: undefined, level: false, mx: 0, mz: 0, x1: 0, x2: 0, z1: 0, z2: 0, c: 1, n: 0 }, o)
     this.c = Math.cos(this.a); this.n = Math.sin(this.a)
     this.keys ||= [[0, 0], [this.L, 0]]
     if (this.kind === 'arc') { this.mx = this.x - this.n * this.q * this.R; this.mz = this.z + this.c * this.q * this.R }
@@ -73,9 +73,13 @@ export class Patch {
   wall(k, at, a, b, up = WALL, down = this.thin ? .1 : 3) { if (b - a > 1e-3) this.walls.push({ k, at, a, b, up, down }); return this }
 }
 
+// A drawbridge: how far it is up at a time, from 0 to 1. One can roll over it
+// as long as it is down.
+export const lifted = (m, t) => t === undefined || Number.isNaN(t) ? 0 : clamp((-Math.sin(m.w * t + m.f) - .1) * 2.4, 0, 1)
+
 const L = { s: 0, t: 0 }
 export class Hole {
-  constructor() { Object.assign(this, { patches: [], segs: [], posts: [], boxes: [], movers: [], pipes: [], pools: [], deco: [], cup: null, tee: null }) }
+  constructor() { Object.assign(this, { patches: [], segs: [], posts: [], boxes: [], movers: [], pipes: [], tracks: [], pools: [], deco: [], cup: null, tee: null }) }
 
   // What a ball with its lowest point at feet would lie on. Gives false or
   // fills out: the height, the slope, and the piece.
@@ -84,6 +88,7 @@ export class Hole {
     let best = -1e9
     for (const p of this.patches) {
       if (x < p.x1 || x > p.x2 || z < p.z1 || z > p.z2) continue
+      if (p.timed && lifted(p.timed, this.time) > .04) continue
       p.local(x, z, L)
       if (!p.inside(L.s, L.t)) continue
       const y = p.h(L.s, L.t)
@@ -165,8 +170,35 @@ export function parts(m, t, out = []) {
     const a = Math.sin(f) * m.far, d = Math.sin(a) * m.len, nx = -Math.sin(m.a), nz = Math.cos(m.a), x = m.x + nx * d, y = m.y - Math.cos(a) * m.len, z = m.z + nz * d
     out.push([x, y, z, x, y, z, m.r])
   }
+  // Goes around in a circle, or across when it is flat.
+  else if (m.kind === 'walk') { const u = Math.cos(f) * m.far * m.flat, v = Math.sin(f) * m.far, c = Math.cos(m.a), n = Math.sin(m.a), x = m.x + c * u - n * v, z = m.z + n * u + c * v; out.push([x, m.y, z, x, m.y, z, m.r]) }
+  // Comes out of the ground and goes back.
+  else if (m.kind === 'pop') { const u = clamp(Math.sin(f) * 1.6 + .5, 0, 1), y = m.y - m.r - .03 + u * u * (3 - 2 * u) * (.2 + m.r * .5); out.push([m.x, y - .4, m.z, m.x, y, m.z, m.r]) }
   return out
 }
 // How far from its middle a mover gets, and after what time it is back.
-export const reach = m => (m.kind === 'slide' ? m.far + m.len : m.kind === 'swing' ? m.len : m.len) + m.r
+export const reach = m => (m.kind === 'slide' ? m.far + m.len : m.kind === 'walk' ? m.far : m.len) + m.r
 export const period = m => TAU / Math.abs(m.w) / (m.arms || 1)
+
+// ---- tracks
+
+// A way through the air that holds the ball: a loop, or a rail over a gap. Only
+// the speed counts on it. pts: places of the middle of the ball, evenly apart.
+// ups: which way is away from the track there.
+export function track(pts, ups, o = {}) {
+  let long = 0
+  const at = [0]
+  for (let i = 1; i < pts.length; i++) at.push(long += len(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]))
+  return { pts, ups, at, long, catch: .17, loop: 0, ...o }
+}
+export function on(k, u, out) {
+  const { pts, at } = k
+  let i = clamp(Math.floor(u / k.long * (pts.length - 1)), 0, pts.length - 2)
+  while (i > 0 && at[i] > u) i--
+  while (i < pts.length - 2 && at[i + 1] < u) i++
+  const l = at[i + 1] - at[i], f = (u - at[i]) / l, a = pts[i], b = pts[i + 1]
+  out.x = a[0] + (b[0] - a[0]) * f; out.y = a[1] + (b[1] - a[1]) * f; out.z = a[2] + (b[2] - a[2]) * f
+  out.dx = (b[0] - a[0]) / l; out.dy = (b[1] - a[1]) / l; out.dz = (b[2] - a[2]) / l
+  out.up = k.ups[i][1]
+  return out
+}
