@@ -1,0 +1,14 @@
+// Weather and time of day. sun: where it stands. low and top: the sky at the
+// horizon and above. wet: puddles, fall: what comes down. lamps: how much of
+// their light one notices.
+const M = {
+  noon: { name: 'Clear', sun: [-.62, .6, .5], glow: '#ffe4c0', power: 3.7, low: [.56, .71, .79], top: [.10, .30, .58], haze: '#aec7d2', far: [70, 460], clouds: .5, above: '#c9dcea', below: '#7f8784', fill: 3, wet: .25, lamps: 1 },
+  dusk: { name: 'Evening', sun: [-.78, .3, -.42], glow: '#ffb070', power: 4.1, low: [.93, .60, .40], top: [.16, .24, .44], haze: '#cfa58c', far: [60, 420], clouds: .46, above: '#b9b4cf', below: '#8d7468', fill: 2.5, wet: .3, lamps: 1.5 },
+  rain: { name: 'Rain', sun: [.4, .75, .45], glow: '#c4d2da', power: 1.1, low: [.47, .54, .58], top: [.24, .30, .35], haze: '#7f8f98', far: [26, 230], clouds: .2, above: '#b8c8d2', below: '#6d777a', fill: 3.5, wet: 1, fall: 'rain', lamps: 1.5 },
+  frost: { name: 'Clear and cold', sun: [.55, .5, .6], glow: '#fff0d8', power: 3.5, low: [.70, .81, .89], top: [.16, .37, .66], haze: '#c4d6e2', far: [60, 420], clouds: .56, above: '#cfe0f2', below: '#a3adb8', fill: 2.7, wet: 0, lamps: 1 },
+  snow: { name: 'Snowfall', sun: [-.3, .7, .6], glow: '#dfe6ec', power: 1.2, low: [.66, .71, .75], top: [.46, .53, .60], haze: '#a9b6bf', far: [20, 190], clouds: .15, above: '#d3dde6', below: '#a4acb2', fill: 3, wet: 0, fall: 'snow', lamps: 1.4 },
+  dawn: { name: 'Early morning', sun: [.8, .33, .4], glow: '#ffc894', power: 3.9, low: [.90, .72, .56], top: [.22, .36, .56], haze: '#cdb9a6', far: [50, 330], clouds: .5, above: '#c4c6d8', below: '#8f7f70', fill: 2.6, wet: .45, lamps: 1.3 },
+  gray: { name: 'Overcast', sun: [-.5, .72, -.4], glow: '#dfe3e2', power: 1.7, low: [.62, .67, .69], top: [.38, .46, .52], haze: '#a3adb0', far: [45, 300], clouds: .2, above: '#cdd6da', below: '#85837c', fill: 3.4, wet: .6, lamps: 1.2 }
+}
+const OF = { rig: ['noon', 'dusk', 'rain', 'noon'], bridge: ['frost', 'snow', 'dawn', 'frost'], yard: ['dawn', 'gray', 'dusk', 'noon'] }
+export const mood = map => M[OF[map.site][map.seed * 7 + (map.seed >> 3) & 3]]

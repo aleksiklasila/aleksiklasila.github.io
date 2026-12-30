@@ -1,0 +1,20 @@
+{
+  "name": "Area Research Map",
+  "short_name": "Area map",
+  "description": "Cameras, weather, traffic, places, news and planning for any area, on one map.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "shortcuts": [
+    { "name": "Take me home", "url": "./#go=home" },
+    { "name": "Alerts", "url": "./#o=safety&s=hazards" },
+    { "name": "Weather", "url": "./#o=weather" },
+    { "name": "Traffic", "url": "./#o=roads" }
+  ],
+  "background_color": "#0e1014",
+  "theme_color": "#101216",
+  "icons": [
+    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
