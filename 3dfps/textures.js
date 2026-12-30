@@ -1,0 +1,180 @@
+// Every surface is painted here when the game loads, there are no image files.
+import { CanvasTexture, RepeatWrapping, SRGBColorSpace, NoColorSpace } from './lib/three.js'
+import { dice } from './shared.js'
+
+const draw = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); f(g, w, h, dice(w * 7 + h + f.toString().length)); return c }
+
+function texture(c, sx, sy = sx, wrap = true) {
+  const t = new CanvasTexture(c)
+  t.colorSpace = SRGBColorSpace
+  if (wrap) t.wrapS = t.wrapT = RepeatWrapping
+  t.repeat.set(1 / sx, 1 / sy)
+  t.anisotropy = 4
+  return t
+}
+
+// Dirt in soft spots that goes on over the edges.
+function spots(g, w, h, r, n, color, big, alpha) {
+  for (let i = 0; i < n; i++) {
+    const x = r() * w, y = r() * h, s = big * (.3 + r() * .7)
+    for (const ox of [0, w, -w]) for (const oy of [0, h, -h]) {
+      if (x + ox < -s || x + ox > w + s || y + oy < -s || y + oy > h + s) continue
+      const f = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, s)
+      f.addColorStop(0, `rgba(${color},${alpha * (.4 + r() * .6)})`); f.addColorStop(1, `rgba(${color},0)`)
+      g.fillStyle = f
+      g.fillRect(x + ox - s, y + oy - s, s * 2, s * 2)
+    }
+  }
+}
+function grain(g, w, h, r, much) {
+  const d = g.getImageData(0, 0, w, h)
+  for (let i = 0; i < d.data.length; i += 4) { const v = (r() - .5) * much; d.data[i] += v; d.data[i + 1] += v; d.data[i + 2] += v }
+  g.putImageData(d, 0, 0)
+}
+const fill = (g, w, h, c) => { g.fillStyle = c; g.fillRect(0, 0, w, h) }
+// A groove: dark, with light on the side of the sun.
+function groove(g, x1, y1, x2, y2, w = 2, a = .4) {
+  g.lineWidth = w; g.strokeStyle = `rgba(0,0,0,${a})`; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke()
+  const o = w * .8; g.lineWidth = w * .6; g.strokeStyle = `rgba(255,255,255,${a * .45})`; g.beginPath(); g.moveTo(x1 + o, y1 + o); g.lineTo(x2 + o, y2 + o); g.stroke()
+}
+
+export function materials() {
+  const m = {}
+  m.deck = [texture(draw(512, 512, (g, w, h, r) => {
+    fill(g, w, h, '#5d6f6a')
+    spots(g, w, h, r, 60, '40,52,50', 90, .13); spots(g, w, h, r, 40, '136,150,140', 70, .12); spots(g, w, h, r, 12, '122,74,46', 26, .25)
+    for (const v of [0, 256]) { groove(g, v + 1, 0, v + 1, h, 3); groove(g, 0, v + 1, w, v + 1, 3) }
+    g.fillStyle = 'rgba(20,26,26,.5)'
+    for (let y = 16; y < h; y += 32) for (const x of [10, 246, 266, 502]) { g.beginPath(); g.arc(x, y, 2, 0, 7); g.fill() }
+    for (let i = 0; i < 34; i++) { g.strokeStyle = `rgba(200,210,200,${.05 + r() * .13})`; g.lineWidth = 1; const x = r() * w, y = r() * h; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (r() - .5) * 90, y + (r() - .5) * 90); g.stroke() }
+    grain(g, w, h, r, 13)
+  }), 6)]
+  m.plate = [texture(draw(256, 256, (g, w, h, r) => {
+    fill(g, w, h, '#b4b9b6')
+    spots(g, w, h, r, 20, '70,74,72', 60, .3); spots(g, w, h, r, 7, '132,84,52', 30, .35)
+    g.lineCap = 'round'
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const a = (x + y) % 2 ? .6 : -.6, px = x * 16 + 8, py = y * 16 + 8, c = Math.cos(a) * 5, s = Math.sin(a) * 5; g.lineWidth = 3; g.strokeStyle = 'rgba(40,44,42,.42)'; g.beginPath(); g.moveTo(px - c + 1, py - s + 1); g.lineTo(px + c + 1, py + s + 1); g.stroke(); g.strokeStyle = 'rgba(245,250,246,.5)'; g.lineWidth = 2; g.beginPath(); g.moveTo(px - c, py - s); g.lineTo(px + c, py + s); g.stroke() }
+    groove(g, 1, 0, 1, h, 3); groove(g, 0, 1, w, 1, 3)
+    grain(g, w, h, r, 9)
+  }), 2.4)]
+  m.grate = [texture(draw(128, 128, (g, w, h, r) => {
+    fill(g, w, h, '#262b2e')
+    for (let i = 0; i < 16; i++) { g.fillStyle = '#8d979c'; g.fillRect(i * 8, 0, 3, h); g.fillStyle = '#c3ccd0'; g.fillRect(i * 8, 0, 1, h) }
+    for (let i = 0; i < 4; i++) { g.fillStyle = '#7c868b'; g.fillRect(0, i * 32, w, 4); g.fillStyle = '#b8c1c5'; g.fillRect(0, i * 32, w, 1) }
+    spots(g, w, h, r, 6, '130,80,45', 26, .35)
+  }), .8)]
+  m.panel = [texture(draw(512, 512, (g, w, h, r) => {
+    fill(g, w, h, '#e4e6e4')
+    spots(g, w, h, r, 26, '110,116,116', 90, .16)
+    // Rain takes dirt and rust down with it.
+    for (let i = 0; i < 46; i++) { const x = r() * w, y = r() * h, l = 40 + r() * 170, f = g.createLinearGradient(0, y, 0, y + l), c = r() < .4 ? '134,82,48' : '70,78,78'; f.addColorStop(0, `rgba(${c},${.12 + r() * .24})`); f.addColorStop(1, `rgba(${c},0)`); g.fillStyle = f; for (const o of [0, -h]) g.fillRect(x, y + o, 2 + r() * 7, l) }
+    for (let x = 0; x < w; x += 128) groove(g, x + 1, 0, x + 1, h, 3, .42)
+    groove(g, 0, 1, w, 1, 3, .42)
+    g.fillStyle = 'rgba(30,36,36,.4)'
+    for (let y = 14; y < h; y += 42) for (let x = 0; x < w; x += 128) for (const o of [9, 121]) { g.beginPath(); g.arc(x + o, y, 2, 0, 7); g.fill() }
+    grain(g, w, h, r, 7)
+  }), 4.8, 3.6)]
+  m.corr = [texture(draw(256, 256, (g, w, h, r) => {
+    for (let x = 0; x < w; x++) { const t = x % 32 / 32, v = t < .34 ? 226 : t < .5 ? 226 - (t - .34) * 700 : t < .84 ? 114 : 114 + (t - .84) * 900; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x, 0, 1, h) }
+    spots(g, w, h, r, 16, '112,66,38', 40, .4); spots(g, w, h, r, 12, '30,34,36', 60, .24)
+    grain(g, w, h, r, 9)
+  }), 1.9)]
+  m.paint = [texture(draw(256, 256, (g, w, h, r) => {
+    fill(g, w, h, '#eceeec')
+    spots(g, w, h, r, 16, '110,112,110', 80, .16); spots(g, w, h, r, 6, '128,84,52', 12, .28); spots(g, w, h, r, 10, '255,255,255', 60, .25)
+    grain(g, w, h, r, 7)
+  }), 2.4)]
+  m.steel = [texture(draw(128, 128, (g, w, h, r) => { fill(g, w, h, '#d6d9da'); spots(g, w, h, r, 12, '60,64,66', 50, .2); spots(g, w, h, r, 4, '140,84,50', 14, .35); grain(g, w, h, r, 11) }), 1.5)]
+  m.rust = [texture(draw(128, 128, (g, w, h, r) => { fill(g, w, h, '#dfd4cc'); spots(g, w, h, r, 26, '90,40,18', 30, .5); spots(g, w, h, r, 12, '240,190,140', 14, .4); grain(g, w, h, r, 24) }), 2)]
+  m.crate = [texture(draw(256, 256, (g, w, h, r) => {
+    fill(g, w, h, '#d8c8a8')
+    for (let y = 0; y < 6; y++) { const s = r() * 30; g.fillStyle = `rgba(90,64,34,${s / 100})`; g.fillRect(0, y * 43, w, 43); groove(g, 0, y * 43, w, y * 43, 3, .5) }
+    for (let i = 0; i < 80; i++) { g.strokeStyle = `rgba(80,54,26,${r() * .22})`; const y = r() * h, x = r() * w; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 40 + r() * 80, y + (r() - .5) * 4); g.stroke() }
+    g.fillStyle = '#c4b08a'
+    for (const [x, y, a, b] of [[0, 0, w, 30], [0, h - 30, w, 30], [0, 0, 30, h], [w - 30, 0, 30, h]]) { g.fillStyle = '#c9b690'; g.fillRect(x, y, a, b); g.strokeStyle = 'rgba(40,26,10,.55)'; g.lineWidth = 3; g.strokeRect(x, y, a, b) }
+    g.fillStyle = 'rgba(40,40,40,.7)'
+    for (const x of [15, w - 15]) for (const y of [15, 60, h - 60, h - 15]) { g.beginPath(); g.arc(x, y, 4, 0, 7); g.fill() }
+    g.fillStyle = 'rgba(40,30,20,.5)'; g.font = '700 34px sans-serif'; g.textAlign = 'center'; g.fillText('CARGO', w / 2, h / 2 + 12)
+    grain(g, w, h, r, 11)
+  }), 1, 1, false)]
+  m.vent = [texture(draw(64, 64, (g, w, h) => { fill(g, w, h, '#a9b0b3'); for (let y = 6; y < h - 6; y += 8) { g.fillStyle = '#23292c'; g.fillRect(5, y, w - 10, 5); g.fillStyle = '#d9dfe1'; g.fillRect(5, y + 5, w - 10, 1.5) } }), 1, 1, false)]
+  m.hazard = [texture(draw(128, 128, (g, w, h, r) => { fill(g, w, h, '#e0b02e'); g.fillStyle = '#23252a'; for (let i = -2; i < 5; i++) { g.beginPath(); g.moveTo(i * 64, 0); g.lineTo(i * 64 + 32, 0); g.lineTo(i * 64 + 32 - 128, h); g.lineTo(i * 64 - 128, h); g.fill() } spots(g, w, h, r, 14, '80,70,60', 30, .45); grain(g, w, h, r, 11) }), 1.1)]
+  m.pad = [texture(draw(256, 256, (g, w, h, r) => { fill(g, w, h, '#4c6158'); spots(g, w, h, r, 24, '30,40,38', 60, .35); spots(g, w, h, r, 10, '120,130,120', 40, .22); grain(g, w, h, r, 12) }), 4)]
+  m.concrete = [texture(draw(512, 512, (g, w, h, r) => {
+    fill(g, w, h, '#d2d2cc')
+    spots(g, w, h, r, 34, '90,92,88', 90, .2); spots(g, w, h, r, 22, '240,240,232', 60, .22); spots(g, w, h, r, 9, '70,62,52', 40, .3)
+    groove(g, 1, 0, 1, h, 3, .35); groove(g, 0, 1, w, 1, 3, .35)
+    g.fillStyle = 'rgba(40,40,38,.4)'; for (const x of [70, w - 70]) for (const y of [70, h - 70]) { g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill() }
+    cracks(g, w, h, r, 5, 'rgba(40,40,38,.4)'); grain(g, w, h, r, 14)
+  }), 4)]
+  m.brick = [texture(draw(512, 512, (g, w, h, r) => {
+    fill(g, w, h, '#b7b0a4')
+    for (let y = 0; y < 16; y++) for (let x = -1; x < 8; x++) { const v = 196 + r() * 50, px = x * 64 + (y % 2) * 32 + 2; g.fillStyle = `rgb(${v},${v * (.95 + r() * .05)},${v * (.91 + r() * .06)})`; for (const o of [0, w]) g.fillRect(px + o, y * 32 + 2, 60, 28); g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(px, y * 32 + 2, 60, 2); g.fillStyle = 'rgba(0,0,0,.2)'; g.fillRect(px, y * 32 + 28, 60, 2) }
+    spots(g, w, h, r, 22, '50,42,38', 80, .24); spots(g, w, h, r, 8, '230,226,214', 50, .2); grain(g, w, h, r, 14)
+  }), 2.4)]
+  m.planks = [texture(draw(512, 512, (g, w, h, r) => {
+    for (let y = 0; y < 8; y++) { const v = 200 + r() * 42; g.fillStyle = `rgb(${v},${v * .95},${v * .88})`; g.fillRect(0, y * 64, w, 64); for (let i = 0; i < 22; i++) { g.strokeStyle = `rgba(74,54,34,${.06 + r() * .16})`; g.lineWidth = 1 + r(); const a = y * 64 + 4 + r() * 56; g.beginPath(); g.moveTo(0, a); g.bezierCurveTo(w * .3, a + (r() - .5) * 8, w * .7, a + (r() - .5) * 8, w, a); g.stroke() } const x = r() * w; groove(g, x, y * 64, x, y * 64 + 64, 3, .5); g.fillStyle = 'rgba(30,24,20,.6)'; for (const o of [-8, 10]) for (const q of [14, 50]) { g.beginPath(); g.arc(x + o, y * 64 + q, 2, 0, 7); g.fill() } groove(g, 0, y * 64 + 1, w, y * 64 + 1, 4, .6) }
+    spots(g, w, h, r, 14, '60,56,50', 70, .2); grain(g, w, h, r, 9)
+  }), 1.8)]
+  m.cloth = [texture(draw(128, 128, (g, w, h, r) => { fill(g, w, h, '#dedbd2'); g.lineWidth = 1; for (let i = 0; i < 64; i++) { g.strokeStyle = `rgba(0,0,0,${.05 + r() * .07})`; g.beginPath(); g.moveTo(i * 2, 0); g.lineTo(i * 2, h); g.moveTo(0, i * 2); g.lineTo(w, i * 2); g.stroke() } spots(g, w, h, r, 9, '70,60,46', 34, .22) }), .7)]
+  m.snow = [texture(draw(512, 512, (g, w, h, r) => { fill(g, w, h, '#eef3f7'); spots(g, w, h, r, 40, '176,194,212', 80, .3); spots(g, w, h, r, 40, '255,255,255', 60, .6); spots(g, w, h, r, 12, '150,150,146', 14, .25); grain(g, w, h, r, 8) }), 7)]
+  m.gravel = [texture(draw(256, 256, (g, w, h, r) => { fill(g, w, h, '#9a9a94'); stones(g, w, h, r, 900, 3, 9); spots(g, w, h, r, 10, '50,54,56', 60, .26) }), 3)]
+  m.dirt = [texture(draw(512, 512, (g, w, h, r) => {
+    fill(g, w, h, '#8a7862'); spots(g, w, h, r, 50, '92,76,58', 90, .4); spots(g, w, h, r, 34, '166,150,126', 70, .3); spots(g, w, h, r, 12, '52,44,38', 50, .4); spots(g, w, h, r, 8, '100,108,70', 44, .3)
+    stones(g, w, h, r, 240, 1.5, 4)
+    for (const x of [130, 190]) { const f = g.createLinearGradient(x, 0, x + 34, 0); f.addColorStop(0, 'rgba(50,40,30,0)'); f.addColorStop(.5, 'rgba(50,40,30,.3)'); f.addColorStop(1, 'rgba(50,40,30,0)'); g.fillStyle = f; g.fillRect(x, 0, 34, h) }
+    grain(g, w, h, r, 18)
+  }), 8)]
+  m.rock = [texture(draw(512, 512, (g, w, h, r) => { fill(g, w, h, '#c6c8c8'); spots(g, w, h, r, 50, '96,100,104', 90, .34); spots(g, w, h, r, 40, '238,240,240', 50, .34); cracks(g, w, h, r, 22, 'rgba(46,50,54,.5)'); grain(g, w, h, r, 20) }), 4)]
+  m.scrap = [texture(draw(512, 512, (g, w, h, r) => {
+    fill(g, w, h, '#8d847c')
+    for (let i = 0; i < 420; i++) { const c = [[150, 84, 54], [120, 122, 124], [170, 150, 120], [84, 104, 118], [152, 132, 60], [90, 74, 66]][r() * 6 | 0], v = .95 + r() * .55; g.save(); g.translate(r() * w, r() * h); g.rotate(r() * 6); g.fillStyle = `rgb(${c.map(o => o * v)})`; const a = 12 + r() * 60, b = 5 + r() * 22; g.fillRect(-a / 2, -b / 2, a, b); g.fillStyle = 'rgba(255,255,255,.2)'; g.fillRect(-a / 2, -b / 2, a, 2); g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(-a / 2, b / 2 - 3, a, 3); g.restore() }
+    spots(g, w, h, r, 14, '60,48,40', 60, .3); grain(g, w, h, r, 12)
+  }), 3)]
+  // How rough each of them is, taken from how dark its spots are.
+  for (const [k, deep] of Object.entries({ deck: 1.1, plate: 1.5, grate: 1.6, panel: 1, corr: 2.6, concrete: 1, brick: 1.7, planks: 1.4, crate: 1.6, snow: 1.3, gravel: 2, dirt: 1.5, rock: 1.8, scrap: 2.2, vent: 2, rust: .8 })) if (m[k]) m[k][1] = relief(m[k][0], deep)
+  return m
+}
+function cracks(g, w, h, r, n, c) { for (let i = 0; i < n; i++) { let x = r() * w, y = r() * h, a = r() * 6; g.strokeStyle = c; g.lineWidth = .8 + r() * 1.4; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 9; k++) { a += (r() - .5) * 1.2; x += Math.cos(a) * 16; y += Math.sin(a) * 16; g.lineTo(x, y) } g.stroke() } }
+function stones(g, w, h, r, n, a, b) { for (let i = 0; i < n; i++) { const x = r() * w, y = r() * h, s = a + r() * (b - a), v = 90 + r() * 130; g.fillStyle = 'rgba(30,28,26,.4)'; g.beginPath(); g.ellipse(x + 1, y + 1.5, s, s * .75, r() * 3, 0, 7); g.fill(); g.fillStyle = `rgb(${v},${v * .97},${v * .92})`; g.beginPath(); g.ellipse(x, y, s * .9, s * .65, r() * 3, 0, 7); g.fill() } }
+// The slopes of a picture, light being high.
+function relief(t, deep) {
+  const c = t.image, w = c.width, h = c.height, o = document.createElement('canvas'), g = o.getContext('2d'), a = c.getContext('2d').getImageData(0, 0, w, h).data, d = g.createImageData(w, h)
+  o.width = w; o.height = h
+  const v = new Float32Array(w * h)
+  for (let i = 0; i < v.length; i++) v[i] = (a[i * 4] * .3 + a[i * 4 + 1] * .59 + a[i * 4 + 2] * .11) / 255
+  const at = (x, y) => v[(y + h) % h * w + (x + w) % w]
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const p = (at(x - 1, y) - at(x + 1, y)) * deep * 2, q = (at(x, y + 1) - at(x, y - 1)) * deep * 2, l = Math.hypot(p, q, 1), i = (y * w + x) * 4
+    d.data[i] = (p / l * .5 + .5) * 255; d.data[i + 1] = (q / l * .5 + .5) * 255; d.data[i + 2] = (1 / l * .5 + .5) * 255; d.data[i + 3] = 255
+  }
+  g.putImageData(d, 0, 0)
+  const n = texture(o, 1, 1, t.wrapS === RepeatWrapping)
+  n.colorSpace = NoColorSpace; n.repeat.copy(t.repeat)
+  return n
+}
+
+export const sign = s => texture(draw(512, Math.round(512 * s.h / s.w), (g, w, h) => {
+  fill(g, w, h, s.bg); g.strokeStyle = '#e8e4d6'; g.lineWidth = 6; g.strokeRect(9, 9, w - 18, h - 18)
+  g.fillStyle = '#f1ede0'; g.textAlign = 'center'; g.textBaseline = 'middle'
+  let size = h * .56; g.font = `800 ${size}px system-ui, sans-serif`
+  const wide = g.measureText(s.text).width; if (wide > w * .88) { size *= w * .88 / wide; g.font = `800 ${size}px system-ui, sans-serif` }
+  g.fillText(s.text, w / 2, h / 2 + size * .05)
+}), 1, 1, false)
+
+export const label = (text, color) => texture(draw(256, 64, (g, w, h) => {
+  g.font = '700 30px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'
+  g.lineWidth = 6; g.strokeStyle = 'rgba(0,0,0,.7)'; g.strokeText(text, w / 2, 24); g.fillStyle = color; g.fillText(text, w / 2, 24)
+  g.beginPath(); g.moveTo(w / 2 - 8, 46); g.lineTo(w / 2 + 8, 46); g.lineTo(w / 2, 56); g.fill()
+}), 1, 1, false)
+
+export const hole = () => texture(draw(64, 64, (g, w) => {
+  const f = g.createRadialGradient(w / 2, w / 2, 2, w / 2, w / 2, 30)
+  f.addColorStop(0, 'rgba(8,8,8,.95)'); f.addColorStop(.28, 'rgba(14,14,14,.9)'); f.addColorStop(.4, 'rgba(70,70,68,.35)'); f.addColorStop(1, 'rgba(60,60,60,0)')
+  g.fillStyle = f; g.fillRect(0, 0, w, w)
+}), 1, 1, false)
+export const blob = () => texture(draw(64, 64, (g, w) => {
+  const f = g.createRadialGradient(w / 2, w / 2, 4, w / 2, w / 2, 32)
+  f.addColorStop(0, 'rgba(0,0,0,.6)'); f.addColorStop(1, 'rgba(0,0,0,0)')
+  g.fillStyle = f; g.fillRect(0, 0, w, w)
+}), 1, 1, false)

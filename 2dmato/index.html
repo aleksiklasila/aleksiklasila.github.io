@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#14100e">
+  <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>2D Mato</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+  <canvas id="screen" aria-label="Game"></canvas>
+  <div id="vignette" aria-hidden="true"></div>
+  <div id="panes" hidden></div>
+
+  <div id="hud" hidden>
+    <div class="top">
+      <div class="me">
+        <div id="health" role="meter" aria-label="Health" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+        <canvas id="map" aria-hidden="true"></canvas>
+      </div>
+      <ol id="scores" aria-label="Scores"></ol>
+      <button id="pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+    </div>
+    <ul id="feed" aria-hidden="true"></ul>
+    <p id="news" role="status"></p>
+    <div id="slots" role="group" aria-label="Weapons"></div>
+    <div class="pads">
+      <div class="left">
+        <div id="does" role="group" aria-label="What the stick does">
+          <button id="walks" aria-pressed="true" aria-label="Walk"><svg viewBox="0 0 24 24"><path d="M13.500 3.500a1.500 1.500 0 1 0 .1 0M8 11l4-3 2 4 4 1M12 8l-1 6 3 3 1 5M11 14l-1 4-3 4"/></svg></button>
+          <button id="aims" aria-pressed="true" aria-label="Aim"><svg viewBox="0 0 24 24"><path d="M12 5a7 7 0 1 0 .1 0M12 2v5m0 10v5M2 12h5m10 0h5"/></svg></button>
+        </div>
+        <div class="stick" id="stick" role="application" aria-label="Stick"><b class="knob"></b></div>
+      </div>
+      <div class="pedals">
+        <button id="weapon" aria-label="Next weapon"><img alt=""></button>
+        <button id="shoot" aria-label="Shoot, hold to go on"><i></i><svg viewBox="0 0 24 24"><path d="M12 5a7 7 0 1 0 .1 0M12 2v5m0 10v5M2 12h5m10 0h5M12 12h.1"/></svg></button>
+        <button id="rope" aria-label="Rope"><svg viewBox="0 0 24 24"><path d="M12 21V3M4 12v1a8 8 0 0 0 16 0v-1M4 12l-2 3m2-3 2 3m14-3-2 3m2-3 2 3"/></svg></button>
+        <button id="jump" aria-label="Jump"><svg viewBox="0 0 24 24"><path d="M12 17V4m-6 6 6-6 6 6M4 20h16"/></svg></button>
+      </div>
+    </div>
+  </div>
+
+  <main id="menu" class="panel">
+    <div class="card">
+      <header>
+        <h1>2D Mato</h1>
+        <button id="split" class="second">Split screen</button>
+        <button id="friends" class="second">Friends</button>
+        <button id="start" class="main">Play</button>
+      </header>
+      <div id="party" hidden>
+        <ul id="partyList" aria-label="Players"></ul>
+        <p id="partyState" role="status"></p>
+        <button id="leaveRoom">Leave</button>
+      </div>
+      <p id="note" role="status" hidden></p>
+      <div class="columns">
+        <div>
+          <div id="settings"></div>
+          <button id="more" aria-expanded="false" aria-controls="extra">More options</button>
+          <div id="extra" hidden></div>
+        </div>
+        <div id="kitHome">
+          <div id="kit">
+            <div id="arsenal" role="group" aria-label="Weapons, up to five"></div>
+            <div class="about"><p id="about" role="status"></p><button id="random">Random</button></div>
+          </div>
+        </div>
+      </div>
+      <dl id="help" hidden>
+        <div class="touch"><dt>Stick</dt><dd>Walks and aims. The two signs above it turn either one off: without aiming you can back away while you shoot, without walking you stand still.</dd></div>
+        <div class="touch"><dt>Buttons</dt><dd>Next weapon and shoot, below them rope and jump.</dd></div>
+        <div class="keys"><dt>A D W S</dt><dd>Walk, hop, dig down</dd></div>
+        <div class="keys"><dt>Mouse</dt><dd>Aim, left shoots, right throws the rope, wheel changes weapon</dd></div>
+        <div class="keys"><dt>Space, Shift</dt><dd>Jump, rope</dd></div>
+        <div class="keys"><dt>1–5, Q E</dt><dd>Weapons</dd></div>
+        <div><dt>Gamepad</dt><dd>Sticks walk and aim, right trigger shoots, left throws the rope, A jumps, X and Y change weapon, ☰ pauses. It works in the menus too: A picks, B goes back.</dd></div>
+        <div><dt>Split screen</dt><dd>Up to four on one screen, each with a gamepad, or one with keys and mouse. Bots and friends in a room can play along.</dd></div>
+        <div><dt>Xbox</dt><dd>Open the page in Edge, hold ☰ and pick “Use game controls”. Then every controller works. Controller setup in the menu shows what arrives of it.</dd></div>
+        <div><dt>Modes</dt><dd>First to the kills, last one with lives, or longest in the zone. Forever never ends: crates and dirt come back, and friends come and go. More options can turn the dirt off.</dd></div>
+        <div><dt>Teams</dt><dd>Two teams, or people together against the bots. Shots go past your own team. Scores count together.</dd></div>
+        <div><dt>Dirt</dt><dd>Push into it to dig. Rock stays.</dd></div>
+        <div><dt>Rope</dt><dd>Flies where you aim. Up and down climbs, jumping lets go.</dd></div>
+        <div><dt>Friends</dt><dd>Opens a room. Others scan the code or open the link, up to eight worms. The one who opened it has to stay.</dd></div>
+        <div><dt>Own ground</dt><dd>Draw a level, and copy a link to it for others.</dd></div>
+        <div><dt>Weapons</dt><dd>Under More options, Allowed makes each one available to pick, a bonus that is only in crates, or banned from the round.</dd></div>
+        <div><dt>Crates</dt><dd><i class="crate" style="--c:#d8372c"></i>health <i class="crate" style="--c:#e5b64a"></i>reload <i class="crate" style="--c:#ff7a2b"></i>double damage <i class="crate" style="--c:#4fc3ff"></i>shield <i class="crate" style="--c:#b06bff"></i>another weapon, for one clip <i class="crate" style="--c:#7cc04f"></i>quick legs <i class="crate" style="--c:#ff6fae"></i>shoots and reloads twice as fast <i class="crate" style="--c:#5d6670"></i>hidden from others. Crate mix, under More options, sets how much there is of each, and Own can leave out any of them.</dd></div>
+      </dl>
+      <footer>
+        <a href="../">Front page</a>
+        <small id="version"></small>
+        <button id="setupOpen">Controller setup</button>
+        <button class="tool" data-tool="help" aria-label="How to play" aria-expanded="false" aria-controls="help"><svg viewBox="0 0 24 24"><path d="M9 9a3 3 0 1 1 4.500 2.600c-1 .6-1.500 1.200-1.500 2.400M12 18h.1"/></svg></button>
+        <button class="tool" data-tool="sound" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/></svg></button>
+        <button class="tool" data-tool="full" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+      </footer>
+    </div>
+  </main>
+
+  <div id="paused" class="panel" hidden>
+    <div class="card small" role="dialog" aria-modal="true" aria-labelledby="pausedTitle">
+      <header>
+        <h2 id="pausedTitle">Paused</h2>
+        <button id="invite" class="tool" aria-label="Invite friends"><svg viewBox="0 0 24 24"><path d="M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7M3 20a6 6 0 0 1 12 0M18 8v6m-3-3h6"/></svg></button>
+        <button class="tool" data-tool="map" aria-label="Map"><svg viewBox="0 0 24 24"><path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></svg></button>
+        <button class="tool" data-tool="sound" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/></svg></button>
+      </header>
+      <p id="lost" role="alert" hidden></p>
+      <ol id="table"></ol>
+      <p id="streak"></p>
+      <div id="kitSpot" hidden></div>
+      <p class="way"><b>Left stick</b> walk <b>Right stick</b> aim <b>RT</b> shoot <b>A</b> jump <b>LT</b> rope <b>X Y</b> weapon <b>☰</b> pause</p>
+      <button id="resume" class="main">Continue</button>
+      <div class="row">
+        <button id="again">New round</button>
+        <button id="arms" aria-expanded="false" aria-controls="kitSpot">Weapons</button>
+        <button id="quit">Menu</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="setup" class="panel" hidden>
+    <div class="card" role="dialog" aria-modal="true" aria-labelledby="setupTitle">
+      <header><h2 id="setupTitle">Set up the controller</h2><button id="setupClose">Close</button></header>
+      <ol>
+        <li id="setupFull"><p>Click this with the pointer</p><button id="setupFullButton" class="main">Full screen</button></li>
+        <li id="setupMode"><p><b>Hold ☰</b> on the controller until a menu opens, and pick <b>Use game controls</b>. Until then it is only a mouse: the right stick zooms and B leaves the game. A controller that does not show up below needs the same.</p></li>
+        <li><p>Press <b>A</b>. If the game hears it, this closes.</p></li>
+      </ol>
+      <p id="setupSays" role="status"></p>
+      <ul id="setupPads" aria-label="Controllers"></ul>
+      <p class="way"><b>Left stick</b> walk <b>Right stick</b> aim <b>RT</b> shoot <b>A</b> jump <b>LT</b> rope <b>X Y</b> weapon <b>☰</b> pause</p>
+      <footer><small id="setupAbout"></small><button id="setupSkip">Skip, I use touch or a mouse</button></footer>
+    </div>
+  </div>
+
+  <div id="couch" class="panel" hidden>
+    <div class="card" role="dialog" aria-modal="true" aria-labelledby="couchTitle">
+      <header>
+        <h2 id="couchTitle">Split screen</h2>
+        <button id="couchClose" class="second">Settings</button>
+        <button id="couchStart" class="main">Play</button>
+      </header>
+      <div id="couchSeats"></div>
+      <p id="couchHint" role="status"></p>
+    </div>
+  </div>
+
+  <div id="together" class="panel" hidden>
+    <div class="card room" role="dialog" aria-modal="true" aria-labelledby="togetherTitle">
+      <header>
+        <h2 id="togetherTitle">Play with friends</h2>
+        <button id="closeTogether" class="tool" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </header>
+      <div class="invite">
+        <svg id="qr" role="img" aria-label="QR code of the invite"></svg>
+        <div>
+          <output id="code">·····</output>
+          <button id="copy" disabled>Copy link</button>
+          <button id="share" disabled>Share</button>
+        </div>
+      </div>
+      <div class="names">
+      <p id="roomState" role="status"></p>
+      <div class="pair">
+        <label for="name">Your name</label>
+        <input id="name" class="text" maxlength="12" autocomplete="nickname" enterkeyhint="done">
+      </div>
+      <form id="joinForm" class="pair">
+        <label for="joinCode">Join a room</label>
+        <input id="joinCode" class="text" placeholder="Code" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go">
+        <button>Join</button>
+      </form>
+      </div>
+    </div>
+  </div>
+
+  <div id="editor" class="panel" hidden>
+    <canvas aria-label="Level. Draw on it"></canvas>
+    <div class="desk">
+      <div class="choice five" role="group" aria-label="Draw">
+        <button data-draw="dirt"><i style="--c:#a06b3a"></i>Dirt</button>
+        <button data-draw="rock"><i style="--c:#98a2ab"></i>Rock</button>
+        <button data-draw="air"><i style="--c:#2c201b"></i>Air</button>
+        <button data-draw="starts"><i style="--c:#7df0c4"></i>Start</button>
+        <button data-draw="spots"><i style="--c:#ffcf61"></i>Crate</button>
+      </div>
+      <div class="choice" role="group" aria-label="Brush">
+        <button data-size="5" aria-label="Small"><b style="--s:6px"></b></button>
+        <button data-size="11" aria-label="Medium"><b style="--s:12px"></b></button>
+        <button data-size="24" aria-label="Large"><b style="--s:20px"></b></button>
+        <button data-do="mirror" aria-label="Mirror"><svg viewBox="0 0 24 24"><path d="M12 3v18M8 8l-5 8h5zM16 8l5 8h-5z"/></svg></button>
+        <button data-do="undo" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M8 5 4 9l4 4M4 9h10a5 5 0 0 1 0 10h-3"/></svg></button>
+      </div>
+      <div class="choice" role="group" aria-label="Fill">
+        <button data-do="random">Random</button>
+        <button data-do="clear">Empty</button>
+        <button data-do="solid">Full</button>
+        <button data-do="color">Color</button>
+        <button data-do="scale">Size M</button>
+      </div>
+      <input class="text" maxlength="24" placeholder="Name of the level" aria-label="Name of the level" enterkeyhint="done">
+      <div class="row">
+        <button data-do="done">Save</button>
+        <button data-do="play" class="main">Play</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Browsers keep the files of a page for a while, each for itself, so after
+    // an update one could get the old game, or half of each. This asks the
+    // server when the page last changed. If that is news, it fetches all files
+    // again and reloads, but never while somebody plays.
+    // It stands here, apart from the rest, to work even if the rest is broken.
+    (() => {
+      const KEY = 'mato2d_version', $ = id => document.getElementById(id)
+      const mine = Date.parse(document.lastModified)
+      const get = () => { try { return +localStorage.getItem(KEY) } catch { return mine } }
+      const set = v => { try { localStorage.setItem(KEY, v) } catch { } }
+      const free = () => !$('menu').hidden && ['party', 'couch', 'together', 'editor'].every(id => $(id).hidden)
+      const files = () => performance.getEntriesByType('resource').filter(e => new URL(e.name).origin === location.origin)
+      let busy = false, asked = -1e9
+      async function check() {
+        if (busy || !free() || performance.now() - asked < 20000) return
+        busy = true
+        asked = performance.now()
+        try {
+          const r = await fetch(location.pathname, { method: 'HEAD', cache: 'no-store' }), now = Date.parse(r.headers.get('last-modified'))
+          if (!r.ok || !now) return
+          // The page is new, and so is all it came with.
+          if (now === mine && (get() === now || files().every(e => e.transferSize > 0))) return set(now)
+          // Once for each version, should a browser keep the old one anyway.
+          if (sessionStorage[KEY] === String(now)) return
+          const all = await Promise.all([...new Set([location.pathname, location.href.split('#')[0], ...files().map(e => e.name)])].map(u => fetch(u, { cache: 'reload' })))
+          if (!free() || !all.every(r => r.ok || r.status === 404)) return
+          sessionStorage[KEY] = now
+          set(now)
+          location.reload()
+        } catch { } finally { busy = false }
+      }
+      const date = new Date(mine)
+      $('version').textContent = `Version ${date.getDate()}.${date.getMonth() + 1}. ${date.getHours()}:${String(date.getMinutes()).padStart(2, '0')}`
+      addEventListener('load', check)
+      // An Xbox can keep a page open for days.
+      addEventListener('pageshow', e => { if (e.persisted) check() })
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) check() })
+      setInterval(check, 60000)
+    })()
+  </script>
+  <script type="module" src="main.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,51 @@
+// The layouts: the same on every phone, and good to play.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { SITES, build, judge, seeds, codeOf, mapOf } from '../maps.js'
+import { sum } from '../tools/sum.mjs'
+import { GOOD, SUMS } from '../good.js'
+
+for (const site of Object.keys(SITES)) {
+  test(`${site}: a seed always gives the same layout, and another one a different one`, () => {
+    const l = seeds(site).slice(0, 12).map(s => sum(build(site, s)))
+    assert.equal(sum(build(site, seeds(site)[0])), l[0])
+    assert.equal(new Set(l).size, l.length)
+  })
+
+  test(`${site}: the layouts that were found good still are the same, and good`, () => {
+    assert.ok(GOOD[site].length > 300)
+    assert.equal(sum(build(site, GOOD[site][0])), SUMS[site], 'maps changed: run tools/seeds.mjs')
+    for (const s of [3, 111, 222].map(i => GOOD[site][i])) {
+      const map = build(site, s), j = judge(map), { nav, world } = j
+      assert.deepEqual(j.bad, [], `seed ${s}`)
+      assert.ok(j.ways >= 3, `seed ${s} has ${j.ways} ways`)
+      assert.ok(j.floors >= 3, `seed ${s} has ${j.floors} floors`)
+      assert.equal(map.supplies.length, 2)
+      for (const l of [...map.starts, map.supplies]) for (const [x, y, z] of l) {
+        assert.ok(world.free(x, y + .02, z), `seed ${s}: ${x} ${y} ${z} is taken`)
+        assert.ok(nav.closest(x, y, z, 2, true) >= 0, `seed ${s}: ${x} ${y} ${z} cannot be reached`)
+      }
+    }
+  })
+}
+
+test('codes bring a layout back, and nothing else gets through', () => {
+  for (const site of Object.keys(SITES)) for (const seed of seeds(site).slice(0, 50)) assert.deepEqual(mapOf(codeOf({ site, seed })), { site, seed })
+  for (const bad of ['', null, 'R', 'X1', 'RZZZZ', 'R-1', '<b>', {}, 'YZZZ']) assert.equal(mapOf(bad), null)
+})
+
+test('the yard is open ground, with two containers to walk through at most', () => {
+  for (const s of seeds('yard').slice(0, 60)) {
+    const { solids } = build('yard', s), roofs = solids.filter(b => b.m === 'corr' && b.y1 > 2.4 && b.y2 < 2.7 && b.y2 - b.y1 < .2)
+    assert.ok(roofs.length <= 2, `seed ${s} has ${roofs.length}`)
+  }
+  for (const i of [5, 60, 200]) assert.ok(judge(build('yard', seeds('yard')[i])).indoors < .06)
+})
+
+test('the oil rig is two different platforms with the sea between them', () => {
+  for (const s of seeds('rig').slice(0, 60)) {
+    const { solids, plan } = build('rig', s), decks = solids.filter(b => b.m === 'deck')
+    assert.notEqual(plan.marks[0], plan.marks[1])
+    assert.ok(decks.some(b => b.x2 < 0) && decks.some(b => b.x1 > 0) && !decks.some(b => b.x1 < 0 && b.x2 > 0), `seed ${s}`)
+  }
+})

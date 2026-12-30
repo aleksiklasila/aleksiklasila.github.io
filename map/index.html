@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#101216">
+  <meta name="color-scheme" content="dark light">
+  <script>
+    // The chosen colours and text size, before anything is drawn. js/app.js keeps them up to date.
+    try {
+      const { colours, size } = JSON.parse(localStorage.getItem('map_settings')) || {};
+      document.documentElement.classList.toggle('light', colours === 'light' || (colours === 'phone' && matchMedia('(prefers-color-scheme: light)').matches));
+      if (size) document.documentElement.dataset.size = size;
+    } catch { /* The usual look. */ }
+  </script>
+  <title>Area Research Map</title>
+  <link rel="icon" href="./icon.svg">
+  <link rel="apple-touch-icon" href="./icon-180.png">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="./vendor/markercluster/MarkerCluster.css">
+  <link rel="stylesheet" href="./style.css">
+  <link rel="preconnect" href="https://tile.openstreetmap.org">
+  <link rel="preconnect" href="https://tie.digitraffic.fi" crossorigin>
+  <!-- Every module, or the browser would find them one level at a time. tests/offline.test.mjs checks the list. -->
+  <link rel="modulepreload" href="./js/app.js">
+  <link rel="modulepreload" href="./js/config.js">
+  <link rel="modulepreload" href="./js/climbs.js">
+  <link rel="modulepreload" href="./js/evidence.js">
+  <link rel="modulepreload" href="./js/map-files.js">
+  <link rel="modulepreload" href="./js/popup.js">
+  <link rel="modulepreload" href="./js/directions.js">
+  <link rel="modulepreload" href="./js/directions-panel.js">
+  <link rel="modulepreload" href="./js/drive.js">
+  <link rel="modulepreload" href="./js/drive-panel.js">
+  <link rel="modulepreload" href="./js/air.js">
+  <link rel="modulepreload" href="./js/alert-list.js">
+  <link rel="modulepreload" href="./js/alerts.js">
+  <link rel="modulepreload" href="./js/awake.js">
+  <link rel="modulepreload" href="./js/nordic.js">
+  <link rel="modulepreload" href="./js/security.js">
+  <link rel="modulepreload" href="./js/watch.js">
+  <link rel="modulepreload" href="./js/sources.js">
+  <link rel="modulepreload" href="./js/journey.js">
+  <link rel="modulepreload" href="./js/conditions.js">
+  <link rel="modulepreload" href="./js/route.js">
+  <link rel="modulepreload" href="./js/saved-routes.js">
+  <link rel="modulepreload" href="./js/util.js">
+  <link rel="modulepreload" href="./js/sun.js">
+  <link rel="modulepreload" href="./js/packs.js">
+  <link rel="modulepreload" href="./js/paths.js">
+  <link rel="modulepreload" href="./js/terrain.js">
+  <link rel="modulepreload" href="./js/backup.js">
+  <link rel="modulepreload" href="./js/log.js">
+  <link rel="modulepreload" href="./js/tracks.js">
+  <link rel="modulepreload" href="./js/position.js">
+  <link rel="modulepreload" href="./js/camera.js">
+  <link rel="modulepreload" href="./js/pages.js">
+  <link rel="modulepreload" href="./js/hold.js">
+  <link rel="modulepreload" href="./js/towns.js">
+  <link rel="modulepreload" href="./js/retry.js">
+  <link rel="modulepreload" href="./js/layers.js">
+  <link rel="modulepreload" href="./js/safety.js">
+  <link rel="modulepreload" href="./js/safety-panel.js">
+  <link rel="modulepreload" href="./js/emergency.js">
+  <link rel="modulepreload" href="./js/live.js">
+  <link rel="modulepreload" href="./js/saved-map.js">
+  <link rel="modulepreload" href="./js/folds.js">
+  <link rel="modulepreload" href="./js/nones.js">
+  <link rel="modulepreload" href="./js/power.js">
+  <link rel="modulepreload" href="./js/share.js">
+  <link rel="modulepreload" href="./js/sheet.js">
+  <link rel="modulepreload" href="./js/settings.js">
+  <link rel="modulepreload" href="./js/reveal.js">
+  <link rel="modulepreload" href="./js/gestures.js">
+  <link rel="modulepreload" href="./js/pinch.js">
+  <link rel="modulepreload" href="./js/steps.js">
+  <link rel="modulepreload" href="./js/keep-focus.js">
+  <link rel="modulepreload" href="./js/back.js">
+  <link rel="modulepreload" href="./js/card.js">
+  <link rel="modulepreload" href="./js/contours.js">
+  <link rel="modulepreload" href="./js/transit.js">
+  <link rel="modulepreload" href="./js/trains.js">
+  <link rel="modulepreload" href="./js/radio.js">
+  <link rel="modulepreload" href="./js/open-stop.js">
+  <link rel="modulepreload" href="./js/rentals.js">
+  <link rel="modulepreload" href="./js/road-signs.js">
+  <link rel="modulepreload" href="./js/lights.js">
+  <link rel="modulepreload" href="./js/transit-notices.js">
+  <link rel="modulepreload" href="./js/parking.js">
+  <link rel="modulepreload" href="./js/charging.js">
+  <link rel="modulepreload" href="./js/find.js">
+  <link rel="modulepreload" href="./js/lakes.js">
+  <link rel="modulepreload" href="./js/scene.js">
+  <link rel="modulepreload" href="./js/media.js">
+  <link rel="modulepreload" href="./js/offline.js">
+  <link rel="modulepreload" href="./js/panel.js">
+  <link rel="modulepreload" href="./js/journey-panel.js">
+  <link rel="modulepreload" href="./js/way-facts.js">
+  <link rel="modulepreload" href="./js/trip-plan.js">
+  <link rel="modulepreload" href="./js/trip-plan-panel.js">
+  <link rel="modulepreload" href="./js/more-panel.js">
+  <link rel="modulepreload" href="./js/reroute.js">
+  <link rel="modulepreload" href="./js/side-trips.js">
+  <link rel="modulepreload" href="./js/loops.js">
+  <link rel="modulepreload" href="./js/brief.js">
+  <link rel="modulepreload" href="./js/facts.js">
+  <link rel="modulepreload" href="./js/services.js">
+  <link rel="modulepreload" href="./js/names.js">
+  <link rel="modulepreload" href="./js/on-the-way.js">
+  <link rel="modulepreload" href="./js/stops-panel.js">
+  <link rel="modulepreload" href="./js/hour-chart.js">
+  <link rel="modulepreload" href="./js/aloft.js">
+  <link rel="modulepreload" href="./js/sports.js">
+  <link rel="modulepreload" href="./js/facilities.js">
+  <link rel="modulepreload" href="./js/daily.js">
+  <link rel="modulepreload" href="./js/happenings.js">
+  <link rel="modulepreload" href="./js/holidays.js">
+  <link rel="modulepreload" href="./js/happenings-panel.js">
+  <link rel="modulepreload" href="./js/heritage.js">
+  <link rel="modulepreload" href="./js/reserves.js">
+  <link rel="modulepreload" href="./js/people.js">
+  <link rel="modulepreload" href="./js/accidents.js">
+  <link rel="modulepreload" href="./js/charts.js">
+  <link rel="modulepreload" href="./js/boating.js">
+  <link rel="modulepreload" href="./js/upkeep.js">
+  <link rel="modulepreload" href="./js/oulu.js">
+  <link rel="modulepreload" href="./js/street-works.js">
+  <link rel="modulepreload" href="./js/coverage.js">
+  <link rel="modulepreload" href="./js/spot-warnings.js">
+  <link rel="modulepreload" href="./js/flight-panel.js">
+  <link rel="modulepreload" href="./js/profile.js">
+  <link rel="modulepreload" href="./js/zones.js">
+  <link rel="modulepreload" href="./js/player.js">
+  <link rel="modulepreload" href="./js/radar.js">
+  <link rel="modulepreload" href="./js/measure.js">
+  <link rel="modulepreload" href="./js/pins.js">
+  <link rel="modulepreload" href="./js/compare.js">
+  <link rel="modulepreload" href="./js/report.js">
+  <link rel="modulepreload" href="./js/qr.js">
+  <link rel="modulepreload" href="./js/follow.js">
+  <link rel="modulepreload" href="./js/ride.js">
+  <link rel="modulepreload" href="./js/home.js">
+  <link rel="modulepreload" href="./js/nowcast.js">
+  <link rel="modulepreload" href="./js/kept.js">
+  <link rel="modulepreload" href="./js/sky.js">
+  <link rel="modulepreload" href="./js/rain-ahead.js">
+  <link rel="modulepreload" href="./js/notices.js">
+  <link rel="modulepreload" href="./js/headlines.js">
+  <link rel="modulepreload" href="./js/roads-now.js">
+  <link rel="modulepreload" href="./js/share-dialog.js">
+  <link rel="modulepreload" href="./js/team-panel.js">
+  <link rel="modulepreload" href="./js/secret.js">
+  <link rel="modulepreload" href="./js/teamwork.js">
+  <link rel="modulepreload" href="./js/net.js">
+  <link rel="modulepreload" href="./js/sharing.js">
+  <link rel="modulepreload" href="./js/answers.js">
+  <link rel="modulepreload" href="./js/switches.js">
+  <link rel="modulepreload" href="./js/layer-sets.js">
+  <link rel="modulepreload" href="./js/strengths.js">
+  <link rel="modulepreload" href="./js/crowd.js">
+  <link rel="modulepreload" href="./js/team.js">
+</head>
+
+<body>
+  <a class="skip" href="#panel" id="skip">Skip to the area's details</a>
+  <header class="toolbar">
+    <a class="bar-btn" href="../" aria-label="Front page of the site"><span class="wide">Front page</span><svg class="narrow back-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+    <h1>Area Research Map</h1>
+    <form id="search" role="search">
+      <input id="query" type="search" placeholder="Search or ask" aria-label="Search for a place or a feature, or ask a question" autocomplete="off" enterkeyhint="search">
+      <button class="bar-btn" type="submit">Search</button>
+      <div id="results" class="results"></div>
+    </form>
+    <button class="bar-btn sos" type="button" id="sos" aria-label="Emergency, SOS"><span class="wide">Emergency</span><span class="narrow">SOS</span></button>
+    <button class="bar-btn" type="button" id="share">Share</button>
+    <button class="bar-btn" type="button" id="panel-toggle" aria-expanded="true" aria-controls="panel">Hide panel</button>
+  </header>
+
+  <div id="alert-bar" class="alert-bar" role="region" aria-label="Alerts">
+    <button type="button" id="alert-open" aria-live="polite">Checking warnings…</button>
+    <button type="button" id="watch" aria-pressed="false">Watch</button>
+  </div>
+
+  <div id="report-bar" class="report-bar" role="toolbar" aria-label="What the report holds"></div>
+  <header id="report-head" class="report-head"></header>
+  <main>
+    <div class="map-wrap">
+      <div id="map" role="region" aria-label="Map" aria-describedby="map-keys"></div>
+      <p id="map-keys" class="unseen">Arrow keys move the map, plus and minus zoom. Tab goes to the pins on it. There, arrow keys go from pin to pin and Enter opens one.</p>
+      <div class="map-tools">
+        <button type="button" id="layers" aria-expanded="false" aria-controls="layer-menu" aria-label="Layers and map mode" title="Layers and map mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 8.5l10 5.5 10-5.5zM4 12.5l8 4.4 8-4.4M4 16.5l8 4.4 8-4.4"/></svg></button>
+        <button type="button" id="locate" aria-label="My location" title="My location"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2" class="full"/><path d="M12 2v3.5M12 18.5V22M2 12h3.5M18.5 12H22"/></svg></button>
+        <button type="button" id="look-here" aria-disabled="true" aria-label="Research here" title="Research here: make this the area"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21M10.5 7.8v5.4M7.8 10.5h5.4"/></svg></button>
+        <button type="button" id="more" aria-expanded="false" aria-controls="more-menu" aria-label="Directions, drawing and tools" title="Directions, drawing and tools"><svg viewBox="0 0 24 24" aria-hidden="true"><g class="full"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></g></svg></button>
+      </div>
+      <div id="more-menu" class="map-menu more-menu" role="group" aria-label="Directions, drawing and tools" hidden>
+        <div class="menu-head"><b>Directions, drawing and tools</b><button type="button" class="btn" id="more-close">Done</button></div>
+        <button type="button" id="directions">Directions</button>
+        <button type="button" id="draw" aria-pressed="false">Draw a route</button>
+        <button type="button" id="measure" aria-pressed="false">Measure</button>
+        <button type="button" id="model">3D view</button>
+        <button type="button" id="compare-start">Compare two maps</button>
+        <button type="button" id="tools">Compass, light and other tools</button>
+        <button type="button" id="settings">Settings</button>
+        <button type="button" id="full-screen" aria-pressed="false">Full screen</button>
+        <p id="full-hint" class="hint" role="status" hidden></p>
+        <p class="hint hold-hint">Hold the map, or right-click it, to see what is at that spot.</p>
+        <div class="zoom-row"><button type="button" id="zoom-out" aria-label="Zoom out">−</button><button type="button" id="zoom-in" aria-label="Zoom in">+</button></div>
+      </div>
+      <div id="layer-menu" class="map-menu layer-menu" role="region" aria-label="Map mode and layers" hidden>
+        <div class="menu-head"><b>Layers</b><button type="button" class="btn" id="layers-none">Hide all</button><button type="button" class="btn" id="layers-close">Done</button></div>
+        <div id="sets" role="group" aria-label="Sets of layers"></div>
+        <div id="switches" class="layer-chips" role="group" aria-label="What the map shows"></div>
+        <div id="set-tools"></div>
+        <div id="strengths" hidden></div>
+        <h2>Map mode</h2>
+        <div id="basemaps" class="layer-chips" role="group" aria-label="Map mode"></div>
+        <form id="mml-form" class="mml" hidden>
+          <label>Key for the Finnish maps <input id="mml-key" type="text" autocomplete="off" spellcheck="false" required></label>
+          <button type="submit" class="btn">Use</button>
+          <p class="hint">The National Land Survey gives everybody a free key: <a href="https://www.maanmittauslaitos.fi/en/rajapinnat/api-avaimen-ohje" target="_blank" rel="noopener">how to get one</a>. It stays in this browser and is sent only to them.</p>
+        </form>
+        <details id="all-layers" class="fold-out">
+          <summary>All layers</summary>
+          <div id="overlays"></div>
+          <label class="metric">Weather stations show <select id="metric"></select></label>
+        </details>
+      </div>
+      <div id="compare" class="compare" hidden><div id="compare-knob" role="slider" tabindex="0" aria-label="Divider between the two maps" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"></div></div>
+      <div id="dock" class="map-bars">
+        <div id="steep-legend" class="map-bar" hidden></div>
+        <div id="curves-legend" class="map-bar" hidden></div>
+        <div id="rain-legend" class="map-bar" hidden></div>
+        <div id="fire-legend" class="map-bar" hidden></div>
+        <div id="residents-legend" class="map-bar" hidden></div>
+        <div id="radar-bar" class="map-bar" hidden>
+          <button type="button" class="btn" id="radar-play">Play</button>
+          <input type="range" id="radar-time" min="0" aria-label="Radar time">
+          <span id="radar-label"></span>
+          <span id="radar-legend" class="legend"></span>
+        </div>
+        <div id="scene-bar" class="map-bar" hidden></div>
+        <div id="player" class="map-bar" hidden></div>
+        <div id="compare-bar" class="map-bar" hidden></div>
+        <div id="measure-bar" class="map-bar edit-bar" hidden></div>
+        <div id="track-bar" class="map-bar" hidden></div>
+        <div id="follow-bar" class="map-bar" hidden></div>
+        <div id="ride-bar" class="map-bar" hidden></div>
+        <div id="draw-bar" class="map-bar edit-bar" hidden>
+          <p class="edit-text"><b id="draw-length" aria-live="polite"></b> <span id="draw-state" class="hint" role="status"></span></p>
+          <div class="edit-buttons">
+            <label class="check"><input type="checkbox" id="draw-follow">Follow paths</label>
+            <button type="button" class="btn" id="draw-remove" hidden></button>
+            <button type="button" class="btn" id="draw-cancel" title="Leave the route as it was">Cancel</button>
+            <button type="button" class="btn" id="draw-undo">Undo</button>
+            <button type="button" class="btn" id="draw-done">Done</button>
+          </div>
+        </div>
+      </div>
+      <div id="notice" class="notice" role="status"></div>
+    </div>
+
+    <aside id="panel" aria-label="Area details" tabindex="-1">
+      <button type="button" id="grip" class="grip"><span id="grip-text"></span></button>
+      <div class="tab-row">
+      <div class="tabs" role="tablist" aria-label="Topics">
+        <button type="button" role="tab" id="tab-area" data-tab="area" aria-controls="view-area" aria-selected="true">Area</button>
+        <button type="button" role="tab" id="tab-safety" data-tab="safety" aria-controls="view-safety" aria-selected="false" tabindex="-1">Alerts</button>
+        <button type="button" role="tab" id="tab-weather" data-tab="weather" aria-controls="view-weather" aria-selected="false" tabindex="-1">Weather</button>
+        <button type="button" role="tab" id="tab-roads" data-tab="roads" aria-controls="view-roads" aria-selected="false" tabindex="-1">Traffic</button>
+        <button type="button" role="tab" id="tab-places" data-tab="places" aria-controls="view-places" aria-selected="false" tabindex="-1">Places</button>
+        <button type="button" role="tab" id="tab-news" data-tab="news" aria-controls="view-news" aria-selected="false" tabindex="-1">News</button>
+        <button type="button" role="tab" id="tab-drone" data-tab="drone" aria-controls="view-drone" aria-selected="false" tabindex="-1">Drone</button>
+        <button type="button" role="tab" id="tab-plan" data-tab="plan" aria-controls="view-plan" aria-selected="false" tabindex="-1">Plan</button>
+        <button type="button" role="tab" id="tab-team" data-tab="team" aria-controls="view-team" aria-selected="false" tabindex="-1">Team<span id="unread" class="unread" hidden></span></button>
+      </div>
+        <button type="button" id="sheet-map" title="Only the map">Map</button>
+      </div>
+      <div class="area-form">
+        <div class="area-place"><span>Place</span> <button type="button" id="area-name"></button></div>
+        <label><span>Activity</span> <select id="activity"></select></label>
+        <label class="area-radius"><span>Radius</span> <select id="radius"></select></label>
+      </div>
+      <div id="view-area" class="view" role="tabpanel" aria-labelledby="tab-area">
+        <div id="welcome" class="welcome" hidden></div>
+        <div id="ghost" class="ghost" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div id="sections-area"></div>
+        <p class="hint" id="area-hint" hidden>Centre: <span id="area-point"></span>. To move it, drag the centre. Or move the map and press the magnifier on it.</p>
+      </div>
+      <div id="view-weather" class="view" role="tabpanel" aria-labelledby="tab-weather" hidden><div id="sections-weather"></div></div>
+      <div id="view-roads" class="view" role="tabpanel" aria-labelledby="tab-roads" hidden><div id="sections-roads"></div></div>
+      <div id="view-places" class="view" role="tabpanel" aria-labelledby="tab-places" hidden><div id="sections-places"></div></div>
+      <div id="view-safety" class="view" role="tabpanel" aria-labelledby="tab-safety" hidden><div id="sections-safety"></div></div>
+      <div id="view-news" class="view" role="tabpanel" aria-labelledby="tab-news" hidden><div id="sections-news"></div></div>
+      <div id="view-drone" class="view" role="tabpanel" aria-labelledby="tab-drone" hidden><div id="sections-drone"></div></div>
+      <div id="view-plan" class="view" role="tabpanel" aria-labelledby="tab-plan" hidden><div id="sections-plan"></div></div>
+      <div id="view-team" class="view" role="tabpanel" aria-labelledby="tab-team" hidden><div id="sections-team"></div></div>
+    </aside>
+  </main>
+  <article id="report" class="report"></article>
+
+  <noscript>This map needs JavaScript.</noscript>
+  <script src="./vendor/leaflet/leaflet.js"></script>
+  <script src="./vendor/markercluster/leaflet.markercluster.js"></script>
+  <script type="module" src="./js/app.js"></script>
+</body>
+
+</html>

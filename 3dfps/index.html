@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0f1518">
+  <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>Rig Ops</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <!-- made by tools/version.mjs -->
+  <link rel="stylesheet" href="style.css?v=3a7046cd">
+  <script>window.rigVersion = 'e509c58d'</script>
+  <script type="importmap">{"imports":{"./binds.js":"./binds.js?v=f5d52fdb","./bot.js":"./bot.js?v=25eeb9ff","./bridge.js":"./bridge.js?v=b1f1a788","./build.js":"./build.js?v=68eeb05f","./cam.js":"./cam.js?v=ad9a6809","./fx.js":"./fx.js?v=8721b7d5","./good.js":"./good.js?v=258aa6e1","./house.js":"./house.js?v=0bda3f6e","./hud.js":"./hud.js?v=e2de9b8f","./input.js":"./input.js?v=1d1156bf","./landmarks.js":"./landmarks.js?v=887b915f","./lean.js":"./lean.js?v=fe709834","./lib/peer.js":"./lib/peer.js?v=0335c452","./lib/three.js":"./lib/three.js?v=8732a29e","./light.js":"./light.js?v=ede6ab7a","./main.js":"./main.js?v=ac901f52","./maps.js":"./maps.js?v=395c90c9","./mesh.js":"./mesh.js?v=2e2d1839","./middles.js":"./middles.js?v=a4afa4d2","./models.js":"./models.js?v=fad59bfb","./mood.js":"./mood.js?v=f2105548","./nav.js":"./nav.js?v=c5f44c17","./net.js":"./net.js?v=3b503831","./pace.js":"./pace.js?v=16c1b432","./pads.js":"./pads.js?v=87522caf","./physics.js":"./physics.js?v=b1150301","./plan.js":"./plan.js?v=aa51e6c8","./props.js":"./props.js?v=b12db4e6","./qr.js":"./qr.js?v=996a95f6","./rig.js":"./rig.js?v=6de4e830","./shared.js":"./shared.js?v=f3723669","./sim.js":"./sim.js?v=6d8a6085","./sound.js":"./sound.js?v=47be8a99","./sync.js":"./sync.js?v=d659a2ac","./textures.js":"./textures.js?v=5af9cbcb","./tilt.js":"./tilt.js?v=46c47b3c","./view.js":"./view.js?v=0c0200d2","./weapons.js":"./weapons.js?v=ef9b6bf5","./wire.js":"./wire.js?v=aefef5f8","./yard.js":"./yard.js?v=3e9d0fa1"}}</script>
+  <link rel="modulepreload" href="lib/three.js?v=8732a29e">
+  <script type="module" src="main.js?v=ac901f52"></script>
+  <!-- until here -->
+  <script>
+    // Is there a newer version? Then the page is loaded again, past what the
+    // browser has kept. Not in a match or a room, and not over and over.
+    (function () {
+      var hash = location.hash, first = true
+      function look() {
+        fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.json() }).then(function (v) {
+          var start = first
+          first = false
+          if (!v.version || v.version === window.rigVersion || window.rigIdle && !window.rigIdle(start)) return
+          var tried = (sessionStorage.rigTried || '').split(' '), n = tried[0] === v.version ? +tried[1] : 0
+          if (n > 2) return
+          sessionStorage.rigTried = v.version + ' ' + (n + 1)
+          return fetch(location.pathname + location.search, { cache: 'reload' }).then(function () {
+            if (start && hash) history.replaceState(null, '', hash)
+            location.reload()
+          })
+        }).catch(function () { })
+      }
+      look()
+      setInterval(look, 120000)
+      document.addEventListener('visibilitychange', function () { if (!document.hidden) look() })
+      addEventListener('pageshow', function (e) { if (e.persisted) look() })
+    })()
+  </script>
+</head>
+
+<body class="menu">
+  <canvas id="screen" aria-label="Game"></canvas>
+  <div id="under" aria-hidden="true"></div>
+
+  <output id="speed" hidden></output>
+  <div id="touch" hidden>
+    <div id="stick"><i></i><b></b></div>
+    <div id="lock" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z"/></svg></div>
+    <div data-b="fire2" class="fire" role="button" aria-label="Shoot, left"><svg viewBox="0 0 24 24"><path d="M9 21v-9c0-4 1.500-7 3-9 1.500 2 3 5 3 9v9zM9 17h6"/></svg></div>
+    <div data-b="fire" class="fire" role="button" aria-label="Shoot"><svg viewBox="0 0 24 24"><path d="M9 21v-9c0-4 1.500-7 3-9 1.500 2 3 5 3 9v9zM9 17h6"/></svg></div>
+    <div data-b="aim" role="button" aria-label="Sights"><svg viewBox="0 0 24 24"><path d="M12 5a7 7 0 1 0 .1 0M12 2v6m0 8v6M2 12h6m8 0h6"/></svg></div>
+    <div data-b="jump" role="button" aria-label="Jump"><svg viewBox="0 0 24 24"><path d="m5 13 7-7 7 7M5 19l7-7 7 7"/></svg></div>
+    <div data-b="low" role="button" aria-label="Crouch"><svg viewBox="0 0 24 24"><path d="m5 5 7 7 7-7M4 19h16"/></svg></div>
+    <div data-b="load" role="button" aria-label="Reload"><svg viewBox="0 0 24 24"><path d="M19 8a8 8 0 1 0 1 6M20 3v6h-6"/></svg></div>
+    <div data-b="swap" role="button" aria-label="Other gun"><svg viewBox="0 0 24 24"><path d="M4 8h15l-4-4M20 16H5l4 4"/></svg></div>
+    <div data-b="nade" role="button" aria-label="Grenade"><svg viewBox="0 0 24 24"><path d="M12 9a6 6 0 1 0 .1 0M10 9V5h4v4M14 5h4l1 4"/></svg><em></em></div>
+    <div data-b="stab" role="button" aria-label="Knife"><svg viewBox="0 0 24 24"><path d="M20 4 9 15l-2-2zM10 17l-4-4M7 15l-4 5"/></svg></div>
+  </div>
+
+  <div id="hud" hidden>
+    <button id="grow" aria-label="Full screen" hidden><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+    <button id="pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+  </div>
+  <!-- One of each for everyone who plays at this screen. -->
+  <template id="below"><div class="seat"><div class="blood"></div><div class="scope" hidden></div></div></template>
+  <template id="seat">
+    <section class="seat"><div class="signs">
+      <canvas class="radar" aria-hidden="true"></canvas>
+      <div class="score" role="status" aria-label="Score"></div>
+      <ul class="feed" aria-hidden="true"></ul>
+      <div class="cross" aria-hidden="true"><i></i><i></i><i></i><i></i><b></b></div>
+      <div class="mark" aria-hidden="true"></div>
+      <div class="harm" aria-hidden="true"></div>
+      <p class="who" aria-hidden="true"></p>
+      <p class="call" role="status"></p>
+      <p class="news" role="status"></p>
+      <p class="need" role="status" hidden></p>
+      <div class="life" role="meter" aria-label="Health" aria-valuemin="0" aria-valuemax="100"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><b>100</b><span><i></i></span></div>
+      <div class="ammo"><div class="slots"></div><p><b>30</b><span>120</span></p><p class="bombs" aria-label="Grenades"><svg viewBox="0 0 24 24"><path d="M12 9a6 6 0 1 0 .1 0M10 9V5h4v4M14 5h4l1 4"/></svg><b class="nades">2</b></p></div>
+      <div class="dead" hidden><p></p><b></b><div class="again"></div></div>
+    </div></section>
+  </template>
+
+  <ol id="table" hidden></ol>
+
+  <div id="edit" hidden>
+    <p>Drag the buttons to where your thumbs are</p>
+    <div><button data-do="less" aria-label="Smaller">−</button><button data-do="more" aria-label="Larger">+</button><button data-do="reset">Reset</button><button data-do="done" class="main">Done</button></div>
+  </div>
+
+  <main id="menu">
+    <div class="card">
+      <header>
+        <h1>Rig Ops</h1>
+        <button id="friends">Friends</button>
+        <button id="leave" hidden>Leave</button>
+        <button id="play" class="main" disabled>Loading</button>
+      </header>
+      <p id="note" role="status" hidden></p>
+      <div id="party" hidden><ul></ul><p role="status"></p><button id="closeRoom">Leave</button></div>
+      <nav id="tabs" aria-label="Pages"></nav>
+      <div id="pages"></div>
+      <footer><a href="../">Front page</a><button id="wireOpen">Controller setup</button><button id="full">Full screen</button></footer>
+    </div>
+  </main>
+
+  <div id="wire" class="over" hidden>
+    <div class="card" role="dialog" aria-modal="true" aria-labelledby="wireTitle">
+      <header><h2 id="wireTitle">Set up the controller</h2><button id="wireClose">Close</button></header>
+      <ol>
+        <li><p>Click this with the pointer.</p><button id="wireFull" class="main">Full screen</button></li>
+        <li><p>On an Xbox: <b>hold ☰</b> until a menu of the browser opens, and pick <b>Use game controls</b>. The pointer has to go away.</p></li>
+        <li><p>Press <b>A</b>. If the game hears it, this closes.</p></li>
+      </ol>
+      <p id="wireSays" role="status"></p>
+      <ul id="wirePads" aria-label="Controllers"></ul>
+      <footer><small id="wireAbout"></small><button id="wireSkip">Skip, I use touch or a mouse</button></footer>
+    </div>
+  </div>
+
+  <div id="together" class="over" hidden>
+    <div class="card" role="dialog" aria-modal="true" aria-labelledby="togetherTitle">
+      <header><h2 id="togetherTitle">Play with friends</h2><button id="closeTogether">Close</button></header>
+      <div class="invite">
+        <svg id="qr" role="img" aria-label="QR code of the invite"></svg>
+        <div>
+          <output id="code">·····</output>
+          <div class="row"><button id="copy" disabled>Copy link</button><button id="share" disabled>Share</button></div>
+          <p id="roomState" role="status"></p>
+        </div>
+      </div>
+      <form id="joinForm"><label for="joinCode">Join a room</label><input id="joinCode" placeholder="Code" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go"><button>Join</button><div id="letters" role="group" aria-label="Letters"></div></form>
+    </div>
+  </div>
+</body>
+
+</html>
