@@ -141,7 +141,7 @@ export function course(hole, mat) {
   }
   for (const k of hole.tracks) {
     // A band below the ball, with a lip on both sides.
-    const c = col(k.loop ? '#f2a33a' : '#d8dde2'), lip = col(k.loop ? '#e2483d' : look.block), w = .085, put = (i, side, h) => { const p = k.pts[i], q = k.pts[Math.min(i + 1, k.pts.length - 1)], o = k.pts[Math.max(0, i - 1)], d = [q[0] - o[0], q[1] - o[1], q[2] - o[2]], u = k.ups[i], x = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]], l = Math.hypot(...x) || 1; return p.map((v, j) => v + u[j] * (h - .052) + x[j] / l * side * w) }
+    const c = col(k.loop ? '#f2a33a' : '#d8dde2'), lip = col(k.loop ? '#fff3d6' : look.block), w = .085, put = (i, side, h) => { const p = k.pts[i], q = k.pts[Math.min(i + 1, k.pts.length - 1)], o = k.pts[Math.max(0, i - 1)], d = [q[0] - o[0], q[1] - o[1], q[2] - o[2]], u = k.ups[i], x = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]], l = Math.hypot(...x) || 1; return p.map((v, j) => v + u[j] * (h - .052) + x[j] / l * side * w) }
     for (let i = 0; i < k.pts.length - 1; i++) {
       rest.quad(put(i, -1, 0), put(i, 1, 0), put(i + 1, 1, 0), put(i + 1, -1, 0), c)
       for (const s of [-1, 1]) { rest.quad(put(i, s, -.012), put(i, s, .035), put(i + 1, s, .035), put(i + 1, s, -.012), lip); rest.quad(put(i, s, .035), put(i, s * 1.18, .035), put(i + 1, s * 1.18, .035), put(i + 1, s, .035), lip) }
@@ -149,6 +149,16 @@ export function course(hole, mat) {
     if (k.rail) for (const f of [.14, .38, .62, .86]) { const p = k.pts[Math.round(f * (k.pts.length - 1))], h = p[1] - .06 - hole.low; group.add(solid(new CylinderGeometry(.022, .03, h, 8), mat({ color: look.block }), p[0], hole.low + h / 2, p[2])) }
   }
   group.add(green.mesh(mat({ turf: true })), rest.mesh(mat({ side: DoubleSide })))
+  // On the ground one sees where things go that move.
+  const f = {}, tone = col(look.turf).multiplyScalar(.5), ground = (x, z, y) => [x, (hole.floor(x, z, y + .15, f) ? f.y : y) + .005, z]
+  const strip = (l, w, k = tone, gap = 0) => { for (let i = 0; i < l.length - 1; i++) { if (gap && i % 2) continue; const [a, b, y] = [l[i], l[i + 1], l[i][2]], d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / d * w, nz = (b[0] - a[0]) / d * w, g = (p, q) => ground(p[0] + nx * q, p[1] + nz * q, y); marks.up(g(a, -1), g(b, -1), g(b, 1), k); marks.up(g(a, -1), g(b, 1), g(a, 1), k) } }
+  const ring = (x, z, y, r, w, k) => strip(Array.from({ length: 41 }, (_, i) => [x + Math.cos(i / 40 * TAU) * r, z + Math.sin(i / 40 * TAU) * r, y]), w, k)
+  for (const m of hole.movers) {
+    if (m.kind === 'spin') ring(m.x, m.z, m.y, m.len + m.r, .014)
+    else if (m.kind === 'pop') ring(m.x, m.z, m.y, m.r + .025, .025, col('#33312e'))
+    else if (m.kind !== 'mill') { const far = m.kind === 'slide' ? m.far + m.len : m.kind === 'swing' ? Math.sin(m.far) * m.len : m.far, y = m.kind === 'swing' ? m.y - 1.05 : m.y; strip(Array.from({ length: 22 }, (_, i) => { const u = (i / 21 * 2 - 1) * far; return [m.x - Math.sin(m.a) * u, m.z + Math.cos(m.a) * u, y] }), .022, tone, m.kind === 'slide' ? 0 : 1) }
+  }
+  for (const d of hole.deco) if (d.kind === 'arrows') for (let i = 0; i < 3; i++) for (const q of [-1, 1]) { const s = d.s + i * .2, at = (u, v) => { const [x, z] = d.p.world(s + u, d.t + q * v); return [x, d.p.h(s + u, d.t + q * v) + .006, z] }, k = col('#ffa92e'); marks.up(at(0, .15), at(.08, .15), at(.2, 0), k); marks.up(at(0, .15), at(.2, 0), at(.12, 0), k) }
   if (marks.p.length) { const m = marks.mesh(mat({ turf: true, sand: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); m.castShadow = false; group.add(m) }
 
   // The cup, and the ends of pipes.
@@ -157,7 +167,7 @@ export function course(hole, mat) {
     const cup = c === hole.cup, a = new Mesh(new CylinderGeometry(c.r, c.r, .24, 28, 1, true), cup ? white : dark), b = new Mesh(new CylinderGeometry(c.r, c.r, .01, 28), new MeshBasicMaterial({ color: cup ? '#2b2a28' : '#000' }))
     a.position.set(c.x, c.y - .122, c.z); b.position.set(c.x, c.y - .24, c.z)
     group.add(a, b)
-    if (!cup) { const r = new Heap(), k = col('#d9a13b'), n = 28; for (let i = 0; i < n; i++) { const at = (q, j) => { const g = j / n * TAU, x = c.x + Math.cos(g) * q, z = c.z + Math.sin(g) * q, f = {}; return [x, (hole.floor(x, z, c.y + .05, f) ? f.y : c.y) + .006, z] }; r.up(at(c.r, i), at(c.r + .035, i), at(c.r + .035, i + 1), k); r.up(at(c.r, i), at(c.r + .035, i + 1), at(c.r, i + 1), k) } group.add(r.mesh(mat({}))) }
+    if (!cup) { const r = new Heap(), k = col(c.color), n = 28; for (let i = 0; i < n; i++) { const at = (q, j) => { const g = j / n * TAU, x = c.x + Math.cos(g) * q, z = c.z + Math.sin(g) * q, f = {}; return [x, (hole.floor(x, z, c.y + .05, f) ? f.y : c.y) + .006, z] }; r.up(at(c.r, i), at(c.r + .08, i), at(c.r + .08, i + 1), k); r.up(at(c.r, i), at(c.r + .08, i + 1), at(c.r, i + 1), k) } group.add(r.mesh(mat({}))) }
   }
   for (const p of hole.posts) {
     const h = p.y1 - p.y0, m = mat({ color: p.kick ? '#e33e3a' : look.edge })
@@ -183,21 +193,26 @@ export function course(hole, mat) {
       blades.position.set(.07, .2, 0); for (let i = 0; i < 3; i++) { const a = i / 3 * TAU, b = solid(new BoxGeometry(.012, .16, .07), mat({ color: '#4fb2ff' }), 0, Math.cos(a) * .09, Math.sin(a) * .09); b.rotation.set(a, .5, 0); blades.add(b) }
       g.add(blades); (group.fans ||= []).push(blades)
     }
-    if (d.kind === 'pipe') { const m = solid(new CylinderGeometry(d.r, d.r, .3, 20, 1, true), mat({ color: '#d9a13b', side: DoubleSide }), -.12, d.r * .8, 0); m.rotation.z = Math.PI / 2; g.add(m); const b = solid(new CylinderGeometry(d.r * .98, d.r * .98, .01, 20), new MeshBasicMaterial({ color: '#0c0a09' }), -.2, d.r * .8, 0); b.rotation.z = Math.PI / 2; g.add(b) }
+    if (d.kind === 'pipe') { const m = solid(new CylinderGeometry(d.r, d.r, .3, 20, 1, true), mat({ color: d.color, side: DoubleSide }), -.12, d.r * .8, 0); m.rotation.z = Math.PI / 2; g.add(m); const b = solid(new CylinderGeometry(d.r * .98, d.r * .98, .01, 20), new MeshBasicMaterial({ color: '#0c0a09' }), -.2, d.r * .8, 0); b.rotation.z = Math.PI / 2; g.add(b) }
     group.add(g)
   }
   return group
 }
 
+// Each colour means one thing: yellow and black moves, red and white kicks,
+// orange makes faster, pink throws up. What stands still is like the place.
+const MOVES = '#ffc21f'
 // What moves. Gives its shapes for parts() to be laid on.
 export function mover(m, look, mat) {
-  const g = new Group(), red = mat({ color: '#e2483d' }), pale = mat({ color: '#fbf3e2' }), l = m.kind === 'slide' ? m.len * 2 : m.kind === 'swing' ? 0 : m.kind === 'pop' ? .4 : m.len, rods = []
+  const g = new Group(), red = mat({ color: MOVES }), pale = mat({ color: '#fbf3e2' }), dark = mat({ color: '#33312e' }), l = m.kind === 'slide' ? m.len * 2 : m.kind === 'swing' ? 0 : m.kind === 'pop' ? .4 : m.len, rods = []
   if (m.kind === 'walk') { g.beast = beast(m, look, mat); g.add(g.beast); g.rods = []; return g }
   const n = m.arms || 1
   for (let i = 0; i < n; i++) {
-    const r = solid(m.kind === 'swing' ? new SphereGeometry(m.r, 22, 14) : new CapsuleGeometry(m.r, l, 6, 14), m.kind === 'mill' ? mat({ color: look.block }) : i % 2 ? pale : red, 0, 0, 0)
+    const r = solid(m.kind === 'swing' ? new SphereGeometry(m.r, 22, 14) : new CapsuleGeometry(m.r, l, 6, 14), m.kind === 'mill' ? mat({ color: look.block }) : red, 0, 0, 0)
     if (m.kind === 'mill') { const s = solid(new BoxGeometry(.012, l * .72, .17), pale, 0, l * .1, .1); r.add(s) }
-    if (m.kind === 'slide') for (const q of [-1, 0, 1]) r.add(solid(new CylinderGeometry(m.r * 1.04, m.r * 1.04, .035, 14), pale, 0, q * l * .32, 0))
+    if (m.kind === 'slide') for (const q of [-1, 0, 1]) r.add(solid(new CylinderGeometry(m.r * 1.04, m.r * 1.04, .035, 14), dark, 0, q * l * .32, 0))
+    if (m.kind === 'spin') r.add(solid(new CylinderGeometry(m.r * 1.05, m.r * 1.05, .05, 14), dark, 0, l * .42, 0))
+    if (m.kind === 'pop') r.add(solid(new CylinderGeometry(m.r * 1.03, m.r * 1.03, .04, 14), dark, 0, l * .42, 0))
     rods.push(r); g.add(r)
   }
   if (m.kind === 'spin') g.add(solid(new CylinderGeometry(.07, .085, .17, 16), pale, m.x, m.y, m.z))

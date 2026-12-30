@@ -1,6 +1,6 @@
 // The picture: light, the hole, the balls, and a camera that always shows what
 // one needs next.
-import { WebGLRenderer, Scene, PerspectiveCamera, Color, Fog, HemisphereLight, DirectionalLight, MeshLambertMaterial, MeshBasicMaterial, Mesh, SphereGeometry, CylinderGeometry, PlaneGeometry, CircleGeometry, InstancedMesh, Matrix4, Quaternion, Vector3, Group, BufferGeometry, BufferAttribute, DoubleSide, BackSide, PCFShadowMap, SRGBColorSpace } from './lib/three.js'
+import { WebGLRenderer, Scene, PerspectiveCamera, Color, Fog, HemisphereLight, DirectionalLight, MeshLambertMaterial, MeshBasicMaterial, Mesh, SphereGeometry, CylinderGeometry, PlaneGeometry, BoxGeometry, CircleGeometry, InstancedMesh, Matrix4, Quaternion, Vector3, Group, BufferGeometry, BufferAttribute, DoubleSide, BackSide, PCFShadowMap, SRGBColorSpace } from './lib/three.js'
 import { BALL, TAU, clamp, lerp, turn } from './shared.js'
 import { parts, lifted } from './field.js'
 import { LOOKS, COLORS } from './looks.js'
@@ -28,7 +28,7 @@ export class View {
     this.dots = new InstancedMesh(new SphereGeometry(.017, 8, 6), new MeshBasicMaterial({ color: '#fff' }), 90); this.dots.count = 0; this.dots.frustumCulled = false
     const g = new BufferGeometry()
     g.setAttribute('position', new BufferAttribute(new Float32Array([-.07, 0, .04, .09, 0, 0, -.07, 0, -.04]), 3))
-    this.arrows = new InstancedMesh(g, new MeshBasicMaterial({ color: '#fff', side: DoubleSide, transparent: true, opacity: .8, depthWrite: false }), 900); this.arrows.count = 0; this.arrows.frustumCulled = false
+    this.arrows = new InstancedMesh(g, new MeshBasicMaterial({ color: '#fff', side: DoubleSide, transparent: true, opacity: .38, depthWrite: false }), 900); this.arrows.count = 0; this.arrows.frustumCulled = false
     this.scene.add(this.dots, this.arrows)
     // Where the ball has been, and bits that fly about.
     this.tail = new InstancedMesh(new SphereGeometry(.022, 6, 5), new MeshBasicMaterial({ color: '#fff', transparent: true, opacity: .35, depthWrite: false }), 36); this.tail.count = 0; this.tail.frustumCulled = false; this.path = []
@@ -76,7 +76,10 @@ export class View {
     ;[hole.cup, ...hole.pipes].forEach((c, i) => { this.u.holes.value[i].set(c.x, c.y, c.z); this.u.wide.value[i] = c.r })
     for (let i = 1 + hole.pipes.length; i < 4; i++) this.u.wide.value[i] = 0
     const made = course(hole, mat); g.add(made); this.fans = made.fans || []
-    this.bridges = hole.patches.filter(p => p.timed).map(p => { const o = bridge(p, look, mat); o.timed = p.timed; g.add(o); return o })
+    this.bridges = hole.patches.filter(p => p.timed).map(p => { const o = bridge(p, look, mat); o.timed = p.timed; g.add(o)
+      // Lights at both sides, as at a crossing.
+      o.light = new MeshBasicMaterial(); for (const q of [-1, 1]) { const [x, z] = p.world(-.05, q * (p.w / 2 + .1)), y = p.h(0, 0), l = new Mesh(new SphereGeometry(.055, 14, 10), o.light), s = new Mesh(new BoxGeometry(.03, .4, .03), new MeshLambertMaterial({ color: '#33312e' })); l.position.set(x, y + .4, z); s.position.set(x, y + .2, z); g.add(l, s) }
+      return o })
     this.moving(hole, g)
     this.path = []; this.flying = []
     // How far a place is from the hole.
@@ -123,8 +126,8 @@ export class View {
       box.position.set(x, 0, w); box.rotation.y = -a
       for (let i = 0; i < n; i++) {
         const q = new BufferGeometry(), h = across * .55, l = .09
-        q.setAttribute('position', new BufferAttribute(new Float32Array(wind ? [-.16, 0, -.006, .16, 0, 0, -.16, 0, .006] : [-l, 0, -h, 0, 0, -h, l, 0, 0, -l, 0, -h, l, 0, 0, 0, 0, 0, -l, 0, h, l, 0, 0, 0, 0, h, -l, 0, h, 0, 0, 0, l, 0, 0]), 3))
-        const m = new Mesh(q, new MeshBasicMaterial({ color: wind ? '#fff' : '#f3c63f', side: DoubleSide, transparent: true, opacity: wind ? .55 : 1, depthWrite: !wind, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -12 }))
+        q.setAttribute('position', new BufferAttribute(new Float32Array(wind ? [-.2, 0, -.011, .2, 0, 0, -.2, 0, .011] : [-l, 0, -h, 0, 0, -h, l, 0, 0, -l, 0, -h, l, 0, 0, 0, 0, 0, -l, 0, h, l, 0, 0, 0, 0, h, -l, 0, h, 0, 0, 0, l, 0, 0]), 3))
+        const m = new Mesh(q, new MeshBasicMaterial({ color: '#fff', side: DoubleSide, transparent: true, opacity: wind ? .7 : 1, depthWrite: !wind, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -12 }))
         if (wind) { m.position.z = (i * .618 % 1 * 2 - 1) * across * .9 }
         box.add(m); list.push(m)
       }
@@ -255,7 +258,7 @@ export class View {
       })
     })
     for (const f of this.fans) f.rotation.x = t * 14
-    for (const b of this.bridges) { const u = lifted(b.timed, clock); for (const h of b.halves) h.rotation.z = u * 1.15 }
+    for (const b of this.bridges) { const u = lifted(b.timed, clock); for (const h of b.halves) h.rotation.z = u * 1.15; b.light.color.set(u > .04 ? '#ff3b30' : lifted(b.timed, clock + 1.1) > .04 ? Math.sin(clock * 18) > 0 ? '#ffb020' : '#5a3c08' : '#3ddc5a') }
     for (const r of this.runs) r.list.forEach((m, i) => { const u = ((clock * r.v / (r.along * 2) + i / r.list.length) % 1 + 1) % 1; m.position.x = (u * 2 - 1) * (r.along - .08); m.position.y = r.y(m.position.x, i); const k = Math.min(1, u * 5, (1 - u) * 5); r.wind ? m.scale.setX(k) : m.scale.set(k, 1, 1) })
     this.bitsMove(dt)
     // The flag goes up when a ball comes close.
@@ -281,5 +284,5 @@ export class View {
     if (this.slow > .024 && this.sharp > .5) { this.sharp = Math.max(.5, this.sharp - .15); this.slow = .016; this.size() }
   }
   // Where on the screen something is.
-  screen(x, y, z) { const v = new Vector3(x, y, z).project(this.cam); return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight } }
+  screen(x, y, z) { const v = new Vector3(x, y, z).project(this.cam); return { front: v.z < 1, x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight } }
 }
