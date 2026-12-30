@@ -2,7 +2,7 @@
 import { EVENTS, STEP, LEVELS, RIVALS, MEDALS, eventOf, points, better, show, medal, target, guess, racer, Pacer, Tape, Replay, Turn } from './events.js'
 import { View, Cam } from './draw.js'
 import { Input, KEYS, nameOf, signsOf, there, pads, far } from './input.js'
-import { play, unlock, cheer, sound } from './sound.js'
+import { play, unlock, cheer, murmur, sound } from './sound.js'
 import { Setup, phone } from '../3dfps/wire.js'
 import { Menu } from '../3dfps/pads.js'
 
@@ -18,17 +18,27 @@ const RIVAL = [{ shirt: '#8a93a3', short: '#3a4250', skin: '#efc6a2', hair: '#b9
 
 // ---- what is kept
 
-const set = { count: 1, mode: 'split', rivals: 'normal', events: EVENTS.map(e => e.id), names: ['Player 1', 'Player 2', 'Player 3', 'Player 4'], sound: true, tv: false, shakes: false }
+const LOUD = { all: 70, steps: 70, effects: 70, signals: 70, tunes: 70, crowd: 70, claps: 70, clicks: 70 }
+// Who asked their device for less movement gets less of it here too.
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+const set = { count: 1, mode: 'split', rivals: 'normal', events: EVENTS.map(e => e.id), names: ['Player 1', 'Player 2', 'Player 3', 'Player 4'], sound: true, tv: false, shake: 0, sharp: 'auto',
+  vol: { ...LOUD }, bits: true, lively: !calm, blink: !calm, keys: true, hints: true, ghosts: true }
 let records = {}
 try {
   const o = JSON.parse(localStorage.getItem(KEPT)) || {}
   for (const k in set) if (typeof o.set?.[k] === typeof set[k] && Array.isArray(o.set[k]) === Array.isArray(set[k])) set[k] = o.set[k]
+  const part = (v, d) => Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : d
+  set.vol = Object.fromEntries(Object.entries(LOUD).map(([k, d]) => [k, part(o.set?.vol?.[k], d)]))
+  // It was only on or off before.
+  set.shake = o.set?.shakes === true && o.set.shake === undefined ? 70 : part(set.shake, 0)
+  if (!['auto', 'fine', 'light'].includes(set.sharp)) set.sharp = 'auto'
   set.events = set.events.filter(eventOf); set.count = Math.min(4, Math.max(1, set.count | 0))
   if (!['off', ...Object.keys(LEVELS)].includes(set.rivals)) set.rivals = 'normal'
   for (const e of EVENTS) if (Number.isFinite(o.records?.[e.id]?.r)) records[e.id] = { r: o.records[e.id].r, name: String(o.records[e.id].name || '') }
 } catch { }
 const save = () => { try { localStorage.setItem(KEPT, JSON.stringify({ set, records })) } catch { } }
-sound.on = set.sound
+sound.on = set.sound; sound.vol = k => set.vol[k]
+const quiet = () => { set.sound = sound.on = !set.sound; save() }
 
 const view = new View($('screen')), input = new Input()
 const tv = () => far || set.tv
@@ -38,7 +48,7 @@ let fingers = thumbs
 // a slow device) it is taken back, and not tried again.
 const pace = { fine: 1, n: 0, sum: 0, was: 0, off: false }
 function keepUp(ms) {
-  if (pace.off || ms > 200) return
+  if (pace.off || ms > 200 || set.sharp !== 'auto') return
   pace.sum += ms
   if (++pace.n < 90) return
   const mean = pace.sum / pace.n; pace.n = pace.sum = 0
@@ -46,7 +56,7 @@ function keepUp(ms) {
   pace.was = 0
   if (mean > 21 && pace.fine > .3) { pace.was = mean; pace.fine *= .7; look() }
 }
-function look() { document.documentElement.classList.toggle('tv', tv()); view.most = (tv() ? 1.44e6 : 2.1e6) * pace.fine; view.far = tv(); view.resize() }
+function look() { document.documentElement.classList.toggle('tv', tv()); view.most = (tv() ? 1.44e6 : 2.1e6) * { auto: pace.fine, fine: 1, light: .4 }[set.sharp]; view.opt = set; view.far = tv(); view.resize() }
 look()
 
 // ---- who has which controls. By itself, until someone chooses.
@@ -76,7 +86,7 @@ const usual = () => input.last && there(input.last) ? input.last : pads().length
 
 let shown = null
 function open(id) {
-  for (const k of ['menu', 'card', 'pause']) $(k).hidden = k !== id
+  for (const k of ['menu', 'card', 'pause', 'options']) $(k).hidden = k !== id
   shown = id; menu.live = false; input.live = !id && !!session; input.rest()
   $('stop').hidden = !session || !!id
   if (id) { const f = $(id).querySelector('.main'); if (f && !f.disabled) f.focus({ preventScroll: true }) } else document.activeElement?.blur?.()
@@ -97,6 +107,50 @@ const group = (name, options, get, put) => el('div', { className: 'field' }, el(
   ...options.map(([v, t]) => { const b = btn(t, () => { put(v); save(); home() }, { role: 'radio', 'aria-checked': String(get() === v) }); b.dataset.k = name + v; return b })))
 const dot = i => el('i', { className: 'medal', style: `background:${MEDALS[i][2]}`, title: MEDALS[i][0] })
 
+// ---- settings
+
+let from = null
+const slider = (name, k, get, put, hear) => {
+  const says = el('span', { className: 'much' }), tell = () => { says.textContent = get() ? get() + ' %' : 'Off'; b.setAttribute('aria-valuetext', says.textContent) }
+  const b = el('input', { type: 'range', min: 0, max: 100, step: 5, value: get(), 'aria-label': name }); b.dataset.k = 'much' + k
+  let last = 0
+  b.addEventListener('input', () => { put(+b.value); tell(); save(); if (performance.now() - last > 140) { last = performance.now(); hear() } })
+  // Let go of: what it is like now.
+  b.addEventListener('change', hear); tell()
+  return el('label', { className: 'slide' }, el('span', { textContent: name }), b, says)
+}
+const flip = (name, k, then) => { const b = el('button', { type: 'button', role: 'switch', className: 'flip', 'aria-checked': String(set[k]) }, el('span', { textContent: name }), el('b', { textContent: set[k] ? 'On' : 'Off' })); b.dataset.k = 'flip' + k; b.addEventListener('click', () => { set[k] = !set[k]; save(); then?.(); play('tap'); options() }); return b }
+const shakes = () => pads().length > 0 || thumbs && !!navigator.vibrate
+function options() {
+  if (shown !== 'options') from = shown
+  const loud = (name, k, hear) => slider(name, k, () => set.vol[k], v => { set.vol[k] = v }, hear)
+  const field = (name, ...kids) => el('div', { className: 'field' }, el('b', { textContent: name }), ...kids.filter(Boolean))
+  const feel = () => { for (const p of pads()) input.rumble('p' + p.index, .6, 160, set.shake / 70); if (!pads().length) input.rumble('touch', .6, 160, set.shake / 70) }
+  fill('options',
+    el('header', {}, el('h2', { textContent: 'Settings' })),
+    el('div', { className: 'cols even' },
+      field('Sound', flip('Sound', 'sound', () => { sound.on = set.sound }),
+        loud('Everything', 'all', () => play('good')), loud('Start signals', 'signals', () => play('set')), loud('Steps and strokes', 'steps', () => play('step')),
+        loud('Throws and landings', 'effects', () => play('thud')), loud('Tunes, medals, fouls', 'tunes', () => play('perfect')),
+        loud('Crowd', 'crowd', murmur), loud('Clapping', 'claps', () => play('clap')), loud('Menu clicks', 'clicks', () => play('tap'))),
+      el('div', {},
+        shakes() && field('Vibration', slider('Strength', 'shake', () => set.shake, v => { set.shake = v }, feel)),
+        field('Picture', flip('Confetti, dust and splashes', 'bits'), flip('Moving crowd', 'lively'), flip('Blinking warnings', 'blink'), !far && flip('Large text for a TV', 'tv', look),
+          el('div', { className: 'row', role: 'radiogroup', 'aria-label': 'Sharpness' }, ...[['auto', 'Sharpness: auto'], ['fine', 'Fine'], ['light', 'Light']].map(([v, t]) => { const b = btn(t, () => { set.sharp = v; save(); look(); options() }, { role: 'radio', 'aria-checked': String(set.sharp === v) }); b.dataset.k = 'sharp' + v; return b }))),
+        field('Help in the game', flip('Which buttons to use', 'keys'), flip('When to press', 'hints'), flip('Earlier players as ghosts', 'ghosts')))),
+    el('footer', {}, btn('Reset settings', () => {
+      Object.assign(set, { sound: true, tv: false, shake: 0, sharp: 'auto', vol: { ...LOUD }, bits: true, lively: !calm, blink: !calm, keys: true, hints: true, ghosts: true })
+      sound.on = true; save(); look(); options()
+    }), btn('Done', shut, { className: 'main' })))
+  if (shown !== 'options') open('options')
+}
+// Back to where it was opened, with the same button chosen.
+function shut() {
+  const to = from === 'pause' && session ? 'pause' : 'menu'
+  if (to === 'pause') hold(held); else { home(); open('menu') }
+  $(to).querySelector('[data-k=bSettings]')?.focus({ preventScroll: true }); menu.settle()
+}
+
 function home() {
   deal()
   const n = set.count, solo = n < 2, lack = !single() && devs.some(d => !d)
@@ -116,7 +170,7 @@ function home() {
   const pick = f => () => { set.events = f(); save(); home() }, go = btn('Play', start, { className: 'main', disabled: !set.events.length || lack })
   go.dataset.k = 'go'
   fill('menu',
-    el('header', {}, el('h1', { textContent: 'Sports Game' }), el('div', { className: 'row' }, btn(set.sound ? 'Sound on' : 'Sound off', () => { set.sound = sound.on = !set.sound; save(); home() }), had > 0 && btn(set.shakes ? 'Vibration on' : 'Vibration off', () => { set.shakes = !set.shakes; save(); if (set.shakes) for (const p of pads()) input.rumble('p' + p.index, .6, 160); home() }), btn('Full screen', wide))),
+    el('header', {}, el('h1', { textContent: 'Sports Game' }), el('div', { className: 'row' }, btn(set.sound ? 'Sound on' : 'Sound off', () => { quiet(); home() }), btn('Settings', options), btn('Full screen', wide))),
     el('div', { className: 'cols' },
       el('div', {},
         group('Players', [[1, '1'], [2, '2'], [3, '3'], [4, '4']], () => set.count, v => { set.count = v; chosen = false }),
@@ -179,7 +233,7 @@ function run(g, e, l, got, tapes) {
     for (const q of panes) if (!race && records[e.id]) q.act.record = e.kind === 'far' ? records[e.id].r : 0
     let lanes = []
     if (race) {
-      const o = [...g.rivals.map(p => ({ p, r: new Pacer(e, got.get(p), .13 + Math.random() * .12) })), ...tapes.map(t => ({ p: t.p, r: new Replay(e, t.tape, t.r), ghost: true })), ...panes.map(q => ({ p: q.p, r: q.act }))]
+      const o = [...g.rivals.map(p => ({ p, r: new Pacer(e, got.get(p), .13 + Math.random() * .12) })), ...(set.ghosts ? tapes : []).map(t => ({ p: t.p, r: new Replay(e, t.tape, t.r), ghost: true })), ...panes.map(q => ({ p: q.p, r: q.act }))]
       lanes = o.map(k => ({ ...k, name: k.p.name, color: k.p.color, look: k.p.look }))
     }
     session = { g, e, got, race: now, isRace: race, panes, lanes, lag: 0, joy: 0, came: 0,
@@ -243,7 +297,7 @@ function hear(s, q) {
   if (o.done && !q.over) { q.over = 1; reached(s, q) }
   if (!says.length) return
   for (const k of says) {
-    if (set.shakes && SHAKE[k]) input.rumble(s.g.single ? input.last : devs[q.i], ...SHAKE[k])
+    if (SHAKE[k]) input.rumble(s.g.single ? usual() : devs[q.i], ...SHAKE[k], set.shake / 70)
     if (k === 'perfect') { q.called = performance.now(); if (a.shout !== 'Fell!') play('perfect'); continue }
     play(k)
     const y = a.y || 0
@@ -310,11 +364,13 @@ function pause(on) {
   if (!on) { open(null); then = performance.now(); awake(); return }
   hold('Pause')
 }
+let held = ''
 function hold(why) {
+  held = why
   const s = session
   fill('pause', el('h2', { textContent: why }), btn('Go on', () => pause(false), { className: 'main' }),
     btn('Start this sport again', () => { paused = false; redo(s) }),
-    btn(set.sound ? 'Sound on' : 'Sound off', () => { set.sound = sound.on = !set.sound; save(); hold(why) }), !phone && btn('Controller setup', () => { wire.skipped = false; wire.show() }), btn('Full screen', wide), btn('End the games', leave))
+    btn(set.sound ? 'Sound on' : 'Sound off', () => { quiet(); hold(why) }), btn('Settings', options), !phone && btn('Controller setup', () => { wire.skipped = false; wire.show() }), btn('Full screen', wide), btn('End the games', leave))
   open('pause'); awake()
 }
 // The same people once more, from the first attempt or the start.
@@ -387,31 +443,33 @@ class Ways extends Menu {
 }
 menu = new Ways({
   root: () => $(shown || 'menu'),
-  back() { if (shown === 'pause') pause(false) },
+  back() { if (shown === 'pause') pause(false); else if (shown === 'options') shut() },
   go() { $(shown)?.querySelector('.main:not(:disabled)')?.click() },
   turn() { }
 })
 input.on.pause = () => pause(true)
 $('stop').addEventListener('click', () => pause(true))
 
+// Where letters are for the name.
+const TYPED = 'input:not([type=range])'
 addEventListener('keydown', e => {
   unlock()
-  if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.matches('input')) {
+  if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.matches(TYPED)) {
     if (e.code === 'KeyF') wide()
-    if (e.code === 'KeyM') { set.sound = sound.on = !set.sound; save(); if (shown === 'menu') home(); else if (shown === 'pause') hold('Pause') }
+    if (e.code === 'KeyM') { quiet(); if (shown === 'menu') home(); else if (shown === 'pause') hold(held); else if (shown === 'options') options() }
   }
   // The one that has just paused the game does not go on with it as well.
   if (!shown || e.defaultPrevented) return
   // Held since the game: that is no wish to go on.
   if (e.repeat && ['Enter', 'Space'].includes(e.code)) { e.preventDefault(); return }
   if (wire.open) return
-  if (e.code === 'Escape' || e.code === 'KeyP' && !e.target.matches('input')) { if (shown === 'pause') pause(false); return }
+  if (e.code === 'Escape' || e.code === 'KeyP' && !e.target.matches('input')) { if (shown === 'pause') pause(false); else if (shown === 'options' && e.code === 'Escape') shut(); return }
   const d = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.code]
   if (!d || e.target.matches('input') && d[0]) return
   e.preventDefault(); menu.go(...d)
 })
 addEventListener('pointerdown', e => { unlock(); if (e.pointerType === 'touch' && !fingers) { fingers = true; input.last = ''; thumbsUp() } else if (e.pointerType === 'touch') input.last = '' }, true)
-addEventListener('gamepadconnected', () => { if (shown === 'menu') home(); else if (games) { deal(); thumbsUp() } })
+addEventListener('gamepadconnected', () => { if (shown === 'menu') home(); else if (shown === 'options') options(); else if (games) { deal(); thumbsUp() } })
 addEventListener('gamepaddisconnected', e => {
   if (shown === 'menu') { home(); return }
   if (!session) { if (games) deal(); return }

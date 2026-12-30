@@ -1,6 +1,11 @@
 // Every sound is made on the spot, there are no files.
-let ctx = null, out = null, hiss = null, crowd = null
-export const sound = { on: true }
+let ctx = null, out = null, hiss = null, crowd = null, bus = null, peek = 0
+// How loud, from 0 to 100, set from outside. 70 is as each one was made.
+export const sound = { on: true, vol: k => 70 }
+const buses = {}, loud = k => sound.vol(k) / 70
+// Which slider each sound belongs to; the others are effects.
+const KIND = { step: 'steps', stroke: 'steps', gun: 'signals', marks: 'signals', set: 'signals', early: 'signals', clap: 'claps', tap: 'clicks' }
+for (const k of ['foul', 'miss', 'good', 'home', 'record', 'fanfare', 'perfect']) KIND[k] = 'tunes'
 export function unlock() {
   try {
     if (!ctx) {
@@ -17,19 +22,21 @@ export function unlock() {
       s.buffer = hiss; s.loop = true; s.playbackRate.value = .6
       f.type = 'bandpass'; f.frequency.value = 700; f.Q.value = .6
       s.connect(f).connect(crowd).connect(out); s.start()
+      for (const k of ['steps', 'effects', 'signals', 'tunes', 'claps', 'clicks']) (buses[k] = ctx.createGain()).connect(out)
     }
     if (ctx.state !== 'running') ctx.resume()
   } catch { }
 }
 export function cheer(much) {
   if (!ctx) return
-  out.gain.setTargetAtTime(sound.on ? .7 : 0, ctx.currentTime, .05)
-  crowd.gain.setTargetAtTime(much, ctx.currentTime, .35)
+  out.gain.setTargetAtTime(sound.on ? sound.vol('all') / 100 : 0, ctx.currentTime, .05)
+  if (performance.now() < peek) much = .11
+  crowd.gain.setTargetAtTime(much * loud('crowd'), ctx.currentTime, .35)
 }
 function fade(v, time, late) {
   const g = ctx.createGain(), t = ctx.currentTime + late
   g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.0008, t + time)
-  g.connect(out)
+  g.connect(bus)
   return g
 }
 function tone(type, from, to, time, v, late = 0) {
@@ -71,4 +78,10 @@ const ALL = {
   clap: () => { for (const t of [0, .012, .023]) noise('bandpass', 1500, 1100, .05, .16, t) },
   tap: () => tone('triangle', 660, 660, .05, .15)
 }
-export function play(k) { if (ctx?.state === 'running' && sound.on) try { ALL[k]?.() } catch { } }
+export function play(k) {
+  const kind = KIND[k] || 'effects'
+  if (ctx?.state !== 'running' || !sound.on || !sound.vol(kind)) return
+  try { bus = buses[kind]; bus.gain.value = loud(kind); ALL[k]?.() } catch { }
+}
+// The crowd for a moment, for whoever moves its slider.
+export const murmur = () => { peek = performance.now() + 900 }

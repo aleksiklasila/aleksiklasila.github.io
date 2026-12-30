@@ -175,8 +175,8 @@ function ski(v, a, turn, cam, who) {
   man(c, flies || a.done ? fx : 0, -s * .04 + (a.fell ? 0 : fy), s, { ...p, rot: r }, { ...who.look, cap: true })
   c.restore()
   v.bits(cam, X, () => Y(a.y), s)
-  if (flies) { level(v, w / 2, h * .8, 220 * u, a.tilt); if (!a.ready && a.high < 3.4 && a.x > 45) v.text(`${who.signs[2]} Land!`, w / 2, h * .34, 26 * u, GOLD) }
-  if (a.phase === 'run' && a.x > -28) v.text(a.pushed ? '' : `${who.signs[2]} at the edge!`, w / 2, h * .36, 26 * u, GOLD)
+  if (flies) { level(v, w / 2, h * .8, 220 * u, a.tilt); if (v.opt.hints && !a.ready && a.high < 3.4 && a.x > 45) v.text(`${who.signs[2]} Land!`, w / 2, h * .34, 26 * u, GOLD) }
+  if (v.opt.hints && a.phase === 'run' && a.x > -28) v.text(a.pushed ? '' : `${who.signs[2]} at the edge!`, w / 2, h * .36, 26 * u, GOLD)
   if (!a.done) windy(v, a.wind, w - 78 * u, h * .34)
 }
 
@@ -198,7 +198,7 @@ function tramp(v, a, turn, cam, who) {
   if (a.done) return
   const n = Math.abs(a.rot) / TAU
   if (a.bed < 0 && n > .4) v.text(`${Math.round(n)}×`, X(0) + s * 1.5, by - a.y * s - s, 34 * u, GOLD)
-  if (a.bed >= 0 && !a.pressed) v.text(who.signs[2], X(0), by + s * .95, 30 * u, Math.abs(a.bed - BED / 2) < .07 ? '#5bea7e' : '#fff')
+  if (v.opt.hints && a.bed >= 0 && !a.pressed) v.text(who.signs[2], X(0), by + s * .95, 30 * u, Math.abs(a.bed - BED / 2) < .07 ? '#5bea7e' : '#fff')
   // Where the feet point: they should be in the green when one comes down.
   const x = w - 70 * u, y = h * .42, r = 38 * u
   disc(c, x, y, r * 1.25, '#0d1420c0'); c.fillStyle = '#f0a732'; c.beginPath(); c.moveTo(x, y); c.arc(x, y, r, Math.PI / 2 - 1.08, Math.PI / 2 + 1.08); c.fill(); c.fillStyle = '#4bd06a'; c.beginPath(); c.moveTo(x, y); c.arc(x, y, r, Math.PI / 2 - .42, Math.PI / 2 + .42); c.fill()

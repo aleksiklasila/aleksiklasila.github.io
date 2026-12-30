@@ -28,7 +28,7 @@ function keep(key, w, h, f) {
 function dice(a) { return () => { a = a + 0x6d2b79f5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 } }
 
 export class View {
-  constructor(canvas) { this.canvas = canvas; this.c = canvas.getContext('2d', { alpha: false }); this.most = 2.1e6; this.resize() }
+  constructor(canvas) { this.canvas = canvas; this.c = canvas.getContext('2d', { alpha: false }); this.most = 2.1e6; this.opt = { bits: true, lively: true, blink: true, keys: true, hints: true }; this.resize() }
   resize() {
     const w = innerWidth, h = innerHeight, k = Math.min(devicePixelRatio || 1, Math.sqrt(this.most / (w * h)))
     this.canvas.width = Math.round(w * k); this.canvas.height = Math.round(h * k); this.k = k
@@ -87,7 +87,7 @@ export class View {
       o.fillStyle = '#5b6880'; for (const x of [0, .5]) o.fillRect(x * W, top, size * .7, H)
     })
     // They jump a little when it gets exciting.
-    const wave = this.joy ? Math.abs(Math.sin(performance.now() / 90)) * this.joy * h * .008 : 0
+    const wave = this.joy && this.opt.lively ? Math.abs(Math.sin(performance.now() / 90)) * this.joy * h * .008 : 0
     for (let x = -((shift * .3) % sw + sw) % sw; x < w; x += sw) c.drawImage(stand, Math.floor(x), hy - sh - wave)
     // Boards with words.
     const bh = Math.round(h * .055), bw = bh * 6
@@ -372,6 +372,7 @@ export class View {
   // ---- small things that fly
 
   bits(cam, X, gy, s) {
+    if (!this.opt.bits) return
     const { c } = this, l = cam.bits
     for (const b of l) {
       const x = X(b.x), y = gy() - b.y * s
@@ -423,7 +424,7 @@ export class View {
   }
   // p: { name, color, signs, hand, touch, act (a race of one, or a Turn), note, called }
   hud(e, p, race) {
-    const { c, w, h, u } = this, o = p.act, isRace = e.kind === 'race', a = isRace ? o : o.now, pad = 14 * u, now = performance.now(), own = !!SCENES[e.id]
+    const { c, w, h, u } = this, o = p.act, isRace = e.kind === 'race', a = isRace ? o : o.now, pad = 14 * u, now = performance.now(), own = !!SCENES[e.id], lit = !this.opt.blink || now % 300 < 150, hints = this.opt.hints
     // Who, and which medal comes next.
     c.font = `800 ${18 * u}px ${FONT}`
     const nw = c.measureText(p.name).width + 34 * u
@@ -453,12 +454,12 @@ export class View {
     if (!o.done && !a.done && (!own || e.id === 'ski') && a.phase !== 'fly') this.gauge(gx, gy, 180 * u, 14 * u, v / most, v / most > .8 ? '#ff5a4f' : v / most > .5 ? GOLD : '#4bd06a', a.still ? 'Power' : `${(v * 3.6).toFixed(0)} km/h`)
     if (e.id === 'swim' && !o.done) {
       const low = o.breath < .3
-      this.gauge(gx, gy - 42 * u, 180 * u, 14 * u, o.breath, low && now % 300 < 150 ? '#ff5a4f' : '#58c4f0', 'Air')
-      if (low && !(o.breathes > 0) && o.phase === 'swim') this.text(`Breathe! ${p.signs[2]}`, w * .5, h * .36, 30 * u, now % 300 < 150 ? '#ff5a4f' : '#fff')
+      this.gauge(gx, gy - 42 * u, 180 * u, 14 * u, o.breath, low && lit ? '#ff5a4f' : '#58c4f0', 'Air')
+      if (hints && low && !(o.breathes > 0) && o.phase === 'swim') this.text(`Breathe! ${p.signs[2]}`, w * .5, h * .36, 30 * u, lit ? '#ff5a4f' : '#fff')
     }
     if (e.id === 'kayak' && !o.done && race.phase === 'go') this.beat(o, p)
     // Which keys. The sights of the clays have them already.
-    if (!p.touch && !o.done && e.id !== 'skeet') {
+    if (this.opt.keys && !p.touch && !o.done && e.id !== 'skeet') {
       const [go, act] = WORDS[e.id], s = 26 * u, y = h - pad - s * .5, l = p.hand.lit
       let at = w - pad - s * .5
       if (act) { this.key(p.signs[2], at, y, p.hand.held, s); this.text(act, at - s * .75, y + s * .2, 14 * u, '#fff', 'right'); at -= s * .75 + c.measureText(act).width + s * .9 }
@@ -477,9 +478,9 @@ export class View {
       else if (a.done) { if (e.kind === 'high') { big = a.result ? e.id === 'lift' ? 'Good lift!' : 'Cleared!' : a.foul || 'Knocked down'; col = a.result ? well : bad } else { big = a.foul ? 'Foul' : show(e, a.result); small = a.foul || a.rough || ''; col = a.foul ? bad : a.result === o.best ? GOLD : '#fff' } }
       else if (a.phase === 'fly' && a.thing) big = Math.max(0, a.thing.x).toFixed(1)
       else if (a.phase === 'fly' && e.id === 'ski') { if (a.x > 5) big = a.x.toFixed(0) }
-      else if (a.phase === 'plant') { big = `Hold ${p.signs[2]}!`; col = GOLD }
+      else if (hints && a.phase === 'plant') { big = `Hold ${p.signs[2]}!`; col = GOLD }
       // Until it went well once: when to press.
-      else if (a.phase === 'run' && o.best == null && (ZONE[e.id] ? a.x > ZONE[e.id][0] : ['long', 'triple', 'javelin'].includes(e.id) && a.x > -2.6)) { big = `Hold ${p.signs[2]}!`; col = GOLD }
+      else if (hints && a.phase === 'run' && o.best == null && (ZONE[e.id] ? a.x > ZONE[e.id][0] : ['long', 'triple', 'javelin'].includes(e.id) && a.x > -2.6)) { big = `Hold ${p.signs[2]}!`; col = GOLD }
       else if (e.id === 'ski' && a.phase === 'ready') { big = `Jump ${o.list.length + 1}`; small = `${p.signs[2]} to go` }
       else if ((a.phase === 'run' || a.phase === 'ready') && a.t < 2.2 && !(a.v > 1)) { big = e.kind === 'high' ? show(e, a.bar) : e.kind === 'score' ? 'Ready?' : `Attempt ${o.list.length + 1}`; small = e.tip.split('. ')[0] }
       else if (a.left < 10) small = `${Math.ceil(a.left)} seconds left`
