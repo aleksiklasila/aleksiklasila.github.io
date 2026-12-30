@@ -1,0 +1,184 @@
+// The survival: rounds, the dead, what opens and what is lost, and guests.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { Horde, HELP, advice, gives } from '../horde.js'
+import { Buddy } from '../buddy.js'
+import { ZEDS, summon } from '../zeds.js'
+import { GRACE, Stage, shut, water } from '../stage.js'
+import { Mirror, welcome, state, told } from '../sync.js'
+import { WEAPONS } from '../weapons.js'
+import { prepare, seeds, sitesFor } from '../maps.js'
+import { STEP } from '../shared.js'
+
+const STILL = { x: 0, z: 0, yaw: 0, pitch: 0 }
+const kits = [['mako', 'stub'], ['drum', 'anvil'], ['ridge', 'stub'], ['wasp', 'stub']]
+function game(site, n = 2, o = {}) {
+  const g = new Horde({ map: prepare(site, seeds(site)[0]), mode: 'horde', goal: 20, level: 1, ...o })
+  for (let i = 0; i < n; i++) g.add({ name: 'P' + i, kit: kits[i], team: 1 })
+  run(g, .1)
+  for (const p of g.people) p.back = 0
+  run(g, .1)
+  return g
+}
+const run = (g, time, f) => { for (let t = 0; t < time; t += STEP) { g.step(STILL); if (f?.() === false) return } }
+const free = (g, p) => { const { nav } = g.map; for (let v = 0; v < nav.n; v++) { const d = Math.hypot(nav.x[v] - p.x, nav.z[v] - p.z); if (nav.main[v] && d > 3 && d < 7 && Math.abs(nav.y[v] - p.y) < .1) return [nav.x[v], nav.y[v], nav.z[v]] } }
+
+test('a round begins, they come, and when all are gone the next one opens a part', () => {
+  const g = game('street')
+  assert.equal(g.people.filter(p => p.alive).length, 2)
+  const heard = []
+  run(g, 12, () => { heard.push(...g.events.splice(0)); for (const p of g.people) p.hp = 100 })
+  assert.ok(heard.some(e => e.e === 'round' && e.n === 1))
+  const z = g.soldiers.filter(p => p.zed)
+  assert.ok(z.length > 1)
+  assert.ok(z.every(p => p.team === 2 && p.bot && !p.guns.length))
+  g.queue = []
+  for (const p of z) g.fall(p, g.people[0], 'mako', false)
+  assert.equal(g.people[0].frags, z.length)
+  g.events.length = 0
+  g.step(STILL)
+  assert.equal(g.round, 2)
+  assert.equal(g.stage.n, 2)
+  assert.ok(g.events.some(e => e.e === 'stage' && e.n === 2))
+})
+
+test('every fifth round has something new in it, and the last one the boss', () => {
+  const g = game('tunnel')
+  for (const n of [5, 10, 15, 20]) {
+    g.round = n
+    g.begin()
+    const kind = g.map.foes[n / 5 - 1]
+    assert.ok(g.queue.includes(kind), `${kind} in round ${n}`)
+    assert.ok(n === 20 || !g.map.foes.slice(n / 5).some(k => g.queue.includes(k)), `nothing of what comes later in round ${n}`)
+  }
+  assert.equal(g.queue.filter(k => k === 'boss').length, 1)
+})
+
+test('more people have more to do, but each of them less than alone', () => {
+  const many = n => { const g = game('cube', n); g.round = 12; let s = 0; for (let i = 0; i < 5; i++) { g.begin(); s += g.queue.length } return s / 5 }
+  const [a, b, d] = [1, 2, 4].map(many)
+  assert.ok(b > a && d > b)
+  assert.ok(b / 2 < a && d / 4 < b / 2)
+})
+
+test('a mask stops bullets, a hulk has to be shot in the head', () => {
+  const g = game('cube')
+  const p = g.people[0], took = (kind, head) => { const z = summon(g, kind, free(g, p)), was = z.hp, w = WEAPONS.mako, at = z.y + (head ? 1.72 : 1.1) * z.size, o = [z.x, at, z.z + 1.2]; g.shoot(p, w, o, [[0, 0, -1]]); const d = was - z.hp; g.remove(z); return d }
+  assert.ok(took('walker', true) > took('walker', false))
+  assert.ok(took('welder', true) < took('welder', false) / 3)
+  assert.ok(took('hulk', true) > took('hulk', false) * 3)
+})
+
+test('who is down gets up with a friend next to them, or in the next round', () => {
+  const g = game('ferry'), [a, b] = g.people
+  g.rests = 99
+  g.fall(a, b, 'claw', false)
+  assert.equal(a.back, Infinity)
+  b.x = a.x + .8; b.y = a.y; b.z = a.z
+  assert.match(advice(g, b), /Getting P0 up/)
+  run(g, HELP + .3)
+  assert.ok(a.alive && a.hp >= 60)
+  g.fall(b, a, 'claw', false)
+  a.x += 9
+  g.clear()
+  a.x += 30
+  run(g, 1.4)
+  assert.ok(b.alive)
+})
+
+test('alone one gets up again, but not for ever, and with all down it is over', () => {
+  const g = game('cube', 1), p = g.people[0]
+  g.lives = 1
+  g.fall(p, p, 'claw', false)
+  assert.ok(!g.over && p.back < 9)
+  run(g, 4.5)
+  assert.ok(p.alive)
+  g.fall(p, p, 'claw', false)
+  assert.equal(g.over?.team, 2)
+  const h = game('cube', 2)
+  h.round = 7
+  for (const q of h.people) h.fall(q, q, 'claw', false)
+  assert.deepEqual([h.over.team, h.score[1]], [2, 6])
+})
+
+test('all rounds done is won', () => {
+  const g = game('house')
+  g.round = 20; g.rests = 0; g.queue = []
+  g.clear()
+  assert.equal(g.over.team, 1)
+  assert.equal(g.score[1], 20)
+})
+
+test('a part that is lost can be left for a while, then it hurts to be there', () => {
+  const g = game('street'), p = g.people[0], [x, y, z] = g.map.regions[0].at
+  g.rests = 99
+  g.round = 3; g.clear(); g.rests = 99
+  Object.assign(p, { x, y, z })
+  assert.match(advice(g, p), /lost in \d+/)
+  run(g, 4)
+  assert.equal(p.hp, 100)
+  p.safe = 0
+  run(g, GRACE + 3)
+  assert.ok(p.hp < 100 || !p.alive)
+})
+
+test('the ship sinks, a deck after the other', () => {
+  const { map } = game('ferry')
+  let was = -Infinity
+  for (let n = 1; n <= 20; n++) { const y = water(map, n, 99); assert.ok(y >= was); was = y; assert.ok(map.regions.some(r => r.from <= n && r.until >= n && r.at[1] > y - .2), `dry in round ${n}`) }
+  assert.ok(was > map.regions[2].at[1])
+})
+
+test('gates follow from the round alone, so a guest needs no word about them', () => {
+  assert.equal(shut({ open: 4 }, 3, 50), true)
+  assert.equal(shut({ open: 4, late: 5 }, 4, 3), true)
+  assert.equal(shut({ open: 4, late: 5 }, 4, 6), false)
+  assert.equal(shut({ open: 4, shut: 6 }, 6, GRACE + 1), true)
+  const map = prepare('tunnel', seeds('tunnel')[0]), a = new Stage({ map, time: 5, soldiers: [] }), b = new Stage({ map, time: 90, soldiers: [] })
+  for (let n = 2; n < 21; n++) { a.go(n); b.n = n; b.since = b.f.time; b.set(); assert.deepEqual(a.state, b.state) }
+})
+
+test('the lift takes who stands in it to the other side', () => {
+  const g = game('tunnel'), p = g.people[0], l = g.map.lifts[0]
+  g.rests = 99; g.round = l.from - 1; g.clear(); g.rests = 99
+  Object.assign(p, { x: l.a[0], y: l.a[1] + .02, z: l.a[2] })
+  run(g, 3, () => { if (Math.abs(p.y - l.b[1]) < 1) return false })
+  assert.ok(Math.abs(p.y - l.b[1]) < .5)
+})
+
+test('packs give what they say', () => {
+  const g = game('cube'), p = g.people[0]
+  for (const q of p.guns) q.spare = 0
+  gives(p, 'few')
+  assert.ok(p.guns[0].spare > 0 && !p.guns[1].spare)
+  gives(p, 'all')
+  assert.equal(p.guns[1].spare, WEAPONS[p.guns[1].key].spare)
+})
+
+test('a guest has the same round, the same gates and the same dead', () => {
+  const g = game('house')
+  run(g, 14, () => { for (const p of g.people) p.hp = 100 })
+  g.round = 9; g.queue = []; g.clear()
+  const all = [], m = new Mirror(JSON.parse(welcome(g, g.people[1].id)), t => all.push(t), () => { }, prepare('house', g.map.seed))
+  assert.equal(m.round, 10)
+  assert.deepEqual(m.stage.state, g.stage.state)
+  assert.equal(m.soldiers.filter(p => p.zed).length, g.soldiers.filter(p => p.zed).length)
+  g.events.length = 0
+  g.rests = 0; g.queue = ['hulk']; g.late = 0
+  g.pour()
+  m.hear(JSON.parse(told(g.events, [g.people[1].id])))
+  m.hear(JSON.parse(state(g)))
+  const z = m.soldiers.find(p => p.zed === 'hulk')
+  assert.equal(z.size, ZEDS.hulk.size)
+  assert.equal(z.name, 'Hulk')
+})
+
+// Bots play a few rounds everywhere: nothing breaks, and nobody gets stuck.
+for (const site of sitesFor('horde')) test(`${site}: bots get through the first rounds`, () => {
+  for (const seed of seeds(site).slice(1, 3)) {
+    const g = new Horde({ map: prepare(site, seed), mode: 'horde', goal: 3, level: 0 })
+    for (let i = 0; i < 3; i++) { const p = g.add({ name: 'B' + i, bot: true, kit: kits[i] }); p.brain = new Buddy(p, g.map.nav, 3); p.back = 0 }
+    while (!g.over && g.time < 260) { g.step(STILL); for (const e of g.events) for (const k in e) assert.ok(!Number.isNaN(e[k]), JSON.stringify(e)); g.events.length = 0 }
+    assert.equal(g.over?.team, 1, `seed ${seed}: round ${g.round} after ${g.time | 0} s`)
+  }
+})

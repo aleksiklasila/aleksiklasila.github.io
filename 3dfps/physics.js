@@ -33,7 +33,7 @@ export class World {
     const c = Math.max(0, Math.floor((z1 - this.z1) / CELL)), d = Math.min(this.d - 1, Math.floor((z2 - this.z1) / CELL))
     const mark = ++this.mark
     for (let z = c; z <= d; z++) for (let x = a; x <= b; x++) for (const o of this.cells[z * this.w + x]) {
-      if (o.seen === mark || o.x1 >= x2 || o.x2 <= x1 || o.z1 >= z2 || o.z2 <= z1 || o.y1 >= y2 || o.y2 <= y1) continue
+      if (o.seen === mark || o.off || o.x1 >= x2 || o.x2 <= x1 || o.z1 >= z2 || o.z2 <= z1 || o.y1 >= y2 || o.y2 <= y1) continue
       o.seen = mark
       if (f(o)) return true
     }
@@ -61,7 +61,7 @@ export class World {
     let best = max, hit = null, axis = 0, t0 = 0
     while (t0 < best) {
       if (cx >= 0 && cz >= 0 && cx < this.w && cz < this.d) for (const b of this.cells[cz * this.w + cx]) {
-        if (b.seen === mark || b.thin) continue
+        if (b.seen === mark || b.thin || b.off) continue
         b.seen = mark
         let a = -Infinity, e = Infinity, k = 0
         if (dx) { const p = (b.x1 - ox) * ix, q = (b.x2 - ox) * ix, lo = Math.min(p, q); if (lo > a) { a = lo; k = 0 } e = Math.min(e, Math.max(p, q)) } else if (ox <= b.x1 || ox >= b.x2) continue

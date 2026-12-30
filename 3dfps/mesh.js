@@ -75,7 +75,7 @@ function box(h, b, c, world, o) {
   if (!four((p, q) => [x2 + e, y1 + t * p, z1 + d * q], t, d)) sheet(h, [x2, y1, z2], [0, 0, -d], [0, t, 0], [1, 0, 0], c, side || ((x, y, z) => [-z, y]), part)
   if (!four((p, q) => [x1 - e, y1 + t * p, z1 + d * q], t, d)) sheet(h, [x1, y1, z1], [0, 0, d], [0, t, 0], [-1, 0, 0], c, side || ((x, y, z) => [z, y]), part)
 }
-const covered = (world, self, x, y, z) => world.touch(x - .001, y - .001, z - .001, x + .001, y + .001, z + .001, b => b !== self && !b.thin && b.m)
+const covered = (world, self, x, y, z) => world.touch(x - .001, y - .001, z - .001, x + .001, y + .001, z + .001, b => b !== self && !b.thin && b.m && b.gate === undefined)
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
@@ -149,7 +149,7 @@ function rock(h, b, c) {
 export function shapes(map, world) {
   const out = {}, moved = apart(map.looks.filter(l => !l.rock && !l.tube && !l.beam))
   for (const l of map.looks) {
-    const h = out[l.m] ??= new Heap(), c = ink(l.c || '#ffffff')
+    const h = out[l.gate === undefined ? l.m : `${l.m}#${l.gate}`] ??= new Heap(), c = ink(l.c || '#ffffff')
     if (l.rock) rock(h, l, c)
     else if (l.tube) tube(h, l, c)
     else if (l.beam) beam(h, l, c)

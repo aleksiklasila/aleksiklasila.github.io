@@ -6,6 +6,8 @@ import { Light, ROW } from './light.js'
 import { mood } from './mood.js'
 import { materials, sign, label, blob } from './textures.js'
 import { Soldier, gunMesh, melt, BONES } from './models.js'
+import { Undead, ready } from './undead.js'
+import { shut, hot } from './stage.js'
 import { Cam } from './cam.js'
 import { Pace } from './pace.js'
 import { Fx } from './fx.js'
@@ -27,6 +29,11 @@ vec3 sky(vec3 d) { float h = max(d.y, 0.); vec3 c = mix(skyLow, skyTop, sqrt(h))
 // How much each surface shines: how strong, how sharp.
 const SHINE = { deck: [.35, 40], plate: [.55, 46], grate: [.6, 30], panel: [.3, 34], corr: [.3, 26], paint: [.5, 60], steel: [.8, 50], rust: [.12, 12], dark: [.9, 90], vent: [.4, 30], hazard: [.4, 40], concrete: [.1, 14], snow: [.16, 10], screen: [.9, 90], scrap: [.35, 20], crate: [.08, 12], planks: [.1, 14] }
 const WET = { deck: 1, plate: .8, concrete: .8, dirt: .9, gravel: .5, planks: .5, grate: .3 }
+
+// How many can have a dark spot under their feet.
+const SHADES = 44
+// Packs that are for one thing only.
+const PACK = { heal: ['#b23a34', '#ff6a5a'], few: ['#5c6b3c', '#a4e05a'], all: ['#c98a2a', '#ffb84d'] }
 
 export class View {
   // smooth: with smooth edges, which cost a third of the time where there is no
@@ -67,9 +74,11 @@ export class View {
   // only worked out where they are seen.
   depths(group) {
     let n = 0, m = 0, a = 0, b = 0
-    for (const { geometry: g } of group.children) { n += g.attributes.position.count; m += g.index.count }
+    // What may go away in the middle of a match is not in it.
+    const still = group.children.filter(m => m.userData.gate === undefined)
+    for (const { geometry: g } of still) { n += g.attributes.position.count; m += g.index.count }
     const pos = new Float32Array(n * 3), idx = new Uint32Array(m), g = new BufferGeometry()
-    for (const { geometry: q } of group.children) {
+    for (const { geometry: q } of still) {
       const l = q.index.array
       pos.set(q.attributes.position.array, a * 3)
       for (let i = 0; i < l.length; i++) idx[b + i] = l[i] + a
@@ -136,7 +145,7 @@ export class View {
 
   // The dark spots under all feet, as one mesh.
   shades() {
-    const n = 24, g = new BufferGeometry(), uv = new Float32Array(n * 8), idx = []
+    const n = SHADES, g = new BufferGeometry(), uv = new Float32Array(n * 8), idx = []
     for (let i = 0; i < n; i++) { uv.set([0, 1, 1, 1, 1, 0, 0, 0], i * 8); idx.push(i * 4, i * 4 + 2, i * 4 + 1, i * 4, i * 4 + 3, i * 4 + 2) }
     g.setAttribute('position', new BufferAttribute(new Float32Array(n * 12), 3)); g.setAttribute('uv', new BufferAttribute(uv, 2)); g.setIndex(idx)
     this.feet = new Mesh(g, this.blob)
@@ -173,9 +182,11 @@ export class View {
       g.setAttribute('id', new BufferAttribute(id, 1))
       at += s.n
       g.setIndex(s.idx)
-      const m = new Mesh(g, this.paintOf(k))
+      const [kind, gate] = k.split('#'), m = new Mesh(g, this.paintOf(kind))
       m.name = k
-      m.castShadow = m.receiveShadow = k !== 'glow'
+      m.receiveShadow = kind !== 'glow'
+      m.castShadow = m.receiveShadow && gate === undefined
+      if (gate !== undefined) m.userData.gate = +gate
       group.add(m)
     }
     stage.add(group, this.depths(group))
@@ -183,12 +194,35 @@ export class View {
     this.weather(map)
     this.details(map)
     this.sheet.position.y = map.sea
+    this.sheet.visible = !map.inside
+    this.gated = (map.gates || []).map(g => ({ g, on: shut(g, 1, 99), list: group.children.filter(m => m.userData.gate === g.id) }))
+    for (const o of this.gated) this.swing(o)
+    if (map.foes) ready(map)
     if (first) await this.warm()
     const mine = await this.light.bake(group, keys.map(k => all[k]), map, () => this.map === map)
     if (!mine) return
     this.baked = mine
     air.lit.value = mine.texture; air.has.value = 1; air.over.value = mine.roof; air.box.value.set(map.long + 8, map.wide + 8, 1)
     this.renderer.shadowMap.needsUpdate = true
+  }
+
+  // Shows a gate, or not. Fire is there when it is hot, all else when it is shut.
+  swing(o) { for (const m of o.list) m.visible = o.g.trap ? !o.on : !!o.on }
+  // What changes on the map while it is played: see stage.js.
+  changes(f) {
+    const s = f?.stage
+    for (const o of this.gated || []) {
+      // Sparks before the fire, for who looks where they walk.
+      if (s && o.g.trap && (hot(o.g.trap, s.n, s.t) || hot(o.g.trap, s.n, s.t + .8))) this.fx.fire(o.g.trap, hot(o.g.trap, s.n, s.t))
+      const on = s ? s.state[o.g.id] : shut(o.g, 1, 99)
+      if (!!on === !!o.on) continue
+      o.on = on
+      this.swing(o)
+      if (!s || s.t > 60 && !o.g.trap) continue
+      if (!o.g.trap) for (const b of o.g.boxes) for (let i = 0; i < 16; i++) { const v = .25 + Math.random() * .2, r = (p, q) => p + Math.random() * (q - p); this.fx.dot({ x: r(b.x1, b.x2), y: r(b.y1, Math.min(b.y2, b.y1 + 3)), z: r(b.z1, b.z2), vx: r(-1.6, 1.6), vy: r(-.4, 1.6), vz: r(-1.6, 1.6), r: v, g: v * .95, b: v * .88, a: .6, size: r(.3, .7), grow: .9, life: r(.6, 1.6), drag: 1.6 }) }
+      this.onGate?.(o.g, on)
+    }
+    if (this.map.flood) this.sheet.position.y = s ? s.water : this.map.flood[0][1]
   }
 
   weather(map) {
@@ -248,13 +282,13 @@ export class View {
     this.light_ = yes
     if (!this.skin) return
     this.sheet.material = yes ? this.lean.water : this.water
-    for (const m of this.solid?.children || []) m.material = this.paintOf(m.name)
+    for (const m of this.solid?.children || []) m.material = this.paintOf(m.name.split('#')[0])
     for (const [id, s] of this.people) { this.drop(s); this.people.delete(id) }
     for (const c of this.cams) c.held = null
   }
 
   surface(kind, map, slopes) {
-    if (kind === 'glow') return new MeshBasicMaterial({ color: '#fff3d2', toneMapped: false })
+    if (kind === 'glow') return new MeshBasicMaterial({ color: '#fff3d2', toneMapped: false, vertexColors: true })
     const m = new MeshLambertMaterial({ map: map || null, normalMap: slopes || null, vertexColors: true }), [strong, sharp] = SHINE[kind] || [.08, 12], wet = WET[kind] || 0, air = this.air
     if (kind === 'screen') { m.emissive = new Color('#4fc3ff'); m.emissiveIntensity = .8 }
     m.onBeforeCompile = s => {
@@ -373,10 +407,12 @@ export class View {
       m.frustumCulled = false
       stage.add(m)
     }
+    if (map.inside) return
     // Far away: other rigs and a ship, mountains, or a town.
     const away = new Group(), haze = new Color(this.mood.haze), gray = new MeshBasicMaterial({ color: haze.clone().multiplyScalar(.8), fog: false })
     const far = (x, z, l, y = map.sea) => { const g = new Group(); for (const [a, b, c, w, h, d] of l) { const m = new Mesh(new BoxGeometry(w, h, d), gray); m.position.set(a, b, c); g.add(m) } g.position.set(x, y, z); away.add(g); return g }
-    if (map.site === 'rig') {
+    if (map.site === 'ferry') for (const [x, z, s] of [[-240, -330, 1], [330, 120, .8], [-90, 420, 1.2]]) far(x, z, [[0, 4, 0, 96, 9, 14], [-36, 14, 0, 13, 13, 12], [6, 11, 0, 58, 6, 13], [-36, 24, 0, 3, 8, 3]]).scale.setScalar(s)
+    else if (map.site === 'rig') {
       const rig = [[0, 22, 0, 60, 7, 30], [-20, 9, 0, 5, 20, 5], [20, 9, 0, 5, 20, 5], [-6, 46, 0, 3, 42, 3], [-6, 34, 0, 8, 18, 8], [18, 31, 0, 18, 11, 16], [-22, 29, 0, 11, 8, 12]]
       far(-420, -560, rig); far(640, -300, rig).scale.setScalar(.8)
       far(180, 620, [[0, 4, 0, 96, 9, 14], [-36, 14, 0, 13, 13, 12], [6, 11, 0, 58, 6, 13], [-36, 24, 0, 3, 8, 3]])
@@ -475,12 +511,12 @@ export class View {
 
   person(f, p) {
     let s = this.people.get(p.id)
-    if (s && s.team === p.team && s.look === p.look) return s
+    if (s && s.team === p.team && s.look === p.look && s.zed === p.zed) return s
     if (s) this.drop(s)
-    s = new Soldier(p, this.cloth())
-    Object.assign(s, { team: p.team, look: p.look, gone: 0 })
+    s = p.zed ? new Undead(p, this.cloth(), this.map.site) : new Soldier(p, this.cloth())
+    Object.assign(s, { team: p.team, look: p.look, zed: p.zed, gone: 0 })
     this.scene.add(s.body)
-    if (f.rules.teams) {
+    if (f.rules.teams && !p.zed) {
       s.name = new Sprite(this.tag(label(p.name, TEAMS[p.team].color)))
       s.name.scale.set(.17, .0425, 1)
       s.name.renderOrder = 8
@@ -498,14 +534,16 @@ export class View {
       if (!p.life) continue
       s.gone = p.alive ? 0 : s.gone + dt
       const own = this.cams.some(c => c.me === p)
-      s.shown = own && !p.alive ? !p.drowned : s.gone < 2.9 && y > this.map.drowned
+      // Who can be got up stays where they fell.
+      const stays = f.rules.horde && !p.zed
+      s.shown = (own || stays) && !p.alive ? !p.drowned : s.gone < 2.9 && y > this.map.drowned
       if (!s.shown || own && p.alive && this.cams.length < 2) continue
       this.roomy(p)
       const u = s.skin.userData, k2 = Math.min(1, dt * 8)
       u.sunny.value += (p.sunny - u.sunny.value) * k2; u.room.value += (p.room - u.room.value) * k2
       s.hold((p.guns[p.held] || { key: 'mako' }).key)
-      s.show({ x, y, z, vx: p.vx, vy: p.vy, vz: p.vz, yaw: p.yaw, pitch: p.pitch, low: p.low, ground: p.ground, alive: p.alive, climbs: p.climbs, loads: p.load > 0, runs: p.running, sinks: Math.max(0, s.gone - 2.2) * .8 }, dt)
-      if (s.name) s.name.position.set(x, y + 2.15 - p.low * .5, z)
+      s.show({ x, y, z, vx: p.vx, vy: p.vy, vz: p.vz, yaw: p.yaw, pitch: p.pitch, low: p.low, ground: p.ground, alive: p.alive, climbs: p.climbs, loads: p.load > 0, runs: p.running, sinks: stays ? 0 : Math.max(0, s.gone - 2.2) * .8 }, dt)
+      if (s.name) s.name.position.set(x, y + (p.alive ? 2.15 - p.low * .5 : .9), z)
       if (!(this.frames % 4)) s.floor = this.world.under(x, y + .3, z, .1)
       s.at = [x, (s.floor ?? y) + .02, z]
     }
@@ -518,9 +556,9 @@ export class View {
     let n = 0
     for (const p of f.soldiers) {
       const s = this.people.get(p.id), own = p === me
-      s.body.visible = s.shown && !(own && p.alive) && (own || s.gone < 2.9)
-      if (s.body.visible && s.at && n < 24) { const [x, y, z] = s.at; spots.array.set([x - S, y, z - S, x + S, y, z - S, x + S, y, z + S, x - S, y, z + S], n++ * 12) }
-      if (s.name) s.name.visible = !own && p.life > 0 && p.alive && me.alive && p.team === me.team
+      s.body.visible = s.shown && !(own && p.alive) && (own || s.gone < 2.9 || f.rules.horde && !p.zed)
+      if (s.body.visible && s.at && n < SHADES) { const [x, y, z] = s.at; spots.array.set([x - S, y, z - S, x + S, y, z - S, x + S, y, z + S, x - S, y, z + S], n++ * 12) }
+      if (s.name) s.name.visible = !own && p.life > 0 && (p.alive || !!f.rules.horde) && me.alive && p.team === me.team
     }
     this.feet.geometry.setDrawRange(0, n * 6)
     spots.needsUpdate = true
@@ -562,6 +600,7 @@ export class View {
         b.position.y = c.position.y = .1
         m.add(a, b, c)
         if (k.big) { m.scale.setScalar(1.75); a.material = this.bigLook }
+        if (k.what) { a.material = (this.packInks ??= Object.fromEntries(Object.entries(PACK).map(([w, [c, e]]) => [w, new MeshLambertMaterial({ color: c, emissive: e, emissiveIntensity: .45 })])))[k.what]; if (k.what === 'all') m.scale.setScalar(1.3) }
         this.packs.set(k.id, m)
         this.scene.add(m)
       }
@@ -574,7 +613,7 @@ export class View {
       if (!m) { m = new Mesh(this.ballShape ??= new SphereGeometry(.075, 10, 8), this.ballLook); this.balls.set(n.id, m); this.scene.add(m) }
       m.position.set(n.x, n.y, n.z)
       if (Math.random() < .4) this.fx.dot({ x: n.x, y: n.y, z: n.z, r: .8, g: .8, b: .8, a: .18, size: .04, grow: .2, life: .4 })
-      if (n.left < 1.2 && Math.sin(n.left * 28) > 0) this.fx.dot({ x: n.x, y: n.y + .08, z: n.z, r: 1, g: .2, b: .1, size: .13, life: .03, glow: 1 })
+      if (n.acid) { this.fx.dot({ x: n.x, y: n.y, z: n.z, r: .5, g: .95, b: .2, a: .8, size: .16, grow: -.2, life: .3 }) } else if (n.left < 1.2 && Math.sin(n.left * 28) > 0) this.fx.dot({ x: n.x, y: n.y + .08, z: n.z, r: 1, g: .2, b: .1, size: .13, life: .03, glow: 1 })
     }
     for (const [id, m] of this.balls) if (!f.nades.some(k => k.id === id)) { this.scene.remove(m); this.balls.delete(id) }
   }
@@ -629,6 +668,7 @@ export class View {
     this.time += dt
     this.air.t.value = this.time
     if (this.map.flare) this.fx.flare(...this.map.flare, dt)
+    this.changes(f)
     if (f) { this.crew(f, k, dt); this.things(f, dt) }
     const r = this.renderer, many = this.cams.length > 1, timed = this.measures && this.watch()
     r.info.autoReset = false
@@ -668,7 +708,9 @@ export class View {
         }
       }
     } else if (e.e === 'stab') { for (const c of this.cams) if (c.me?.id === e.p) c.swing = 1 }
-    else if (e.e === 'boom') { fx.boom(e.x, e.y, e.z); for (const c of this.cams) c.shake = Math.max(c.shake, .09 * (1 - c.camera.position.distanceTo(this.v.set(e.x, e.y, e.z)) / 24)) }
+    else if (e.e === 'claw') this.people.get(e.p)?.claw?.()
+    else if (e.e === 'roar') this.people.get(e.p)?.roar?.()
+    else if (e.e === 'boom') { if (e.acid) fx.acid(e.x, e.y, e.z); else fx.boom(e.x, e.y, e.z); for (const c of this.cams) c.shake = Math.max(c.shake, .09 * (1 - c.camera.position.distanceTo(this.v.set(e.x, e.y, e.z)) / 24)) }
     else if (e.e === 'splash') fx.splash(e.x, this.map.sea, e.z)
     else if (e.e === 'hurt') for (const c of this.cams) if (c.me?.id === e.p) c.shake = Math.max(c.shake, .018)
   }

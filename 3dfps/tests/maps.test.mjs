@@ -1,11 +1,11 @@
 // The layouts: the same on every phone, and good to play.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { SITES, build, judge, seeds, codeOf, mapOf, planOf, another } from '../maps.js'
+import { SITES, sitesFor, build, judge, seeds, codeOf, mapOf, planOf, another } from '../maps.js'
 import { sum } from '../tools/sum.mjs'
 import { GOOD, SUMS } from '../good.js'
 
-for (const site of Object.keys(SITES)) {
+for (const site of sitesFor('tdm')) {
   test(`${site}: a seed always gives the same layout, and another one a different one`, () => {
     const l = seeds(site).slice(0, 12).map(s => sum(build(site, s)))
     assert.equal(sum(build(site, seeds(site)[0])), l[0])
@@ -27,6 +27,22 @@ for (const site of Object.keys(SITES)) {
         assert.ok(world.free(x, y + .02, z), `seed ${s}: ${x} ${y} ${z} is taken`)
         assert.ok(nav.closest(x, y, z, 2, true) >= 0, `seed ${s}: ${x} ${y} ${z} cannot be reached`)
       }
+    }
+  })
+}
+
+for (const site of sitesFor('horde')) {
+  test(`${site}: a seed always gives the same layout, and all twenty rounds of it can be played`, () => {
+    assert.equal(sum(build(site, GOOD[site][0])), SUMS[site], 'maps changed: run tools/seeds.mjs')
+    assert.equal(new Set(seeds(site).slice(0, 8).map(s => sum(build(site, s)))).size, 8)
+    for (const kind of Object.keys(SITES[site].plans)) {
+      const s = GOOD[site].filter(s => planOf(site, s) === kind)[7], map = build(site, s), j = judge(map)
+      assert.equal(map.kind, kind)
+      assert.deepEqual(j.bad, [], `seed ${s}`)
+      assert.equal(j.room.length, 20)
+      assert.ok(map.foes.length === 4 && map.foes.at(-1) === 'boss' && map.boss, 'something new every fifth round, and a boss at the end')
+      // It is not the same place from the first round to the last.
+      assert.ok(map.regions.some(r => r.from > 1), 'nothing opens')
     }
   })
 }
@@ -54,7 +70,7 @@ test('the oil rig is two different platforms with the sea between them', () => {
 
 test('every kind of a place is there to be played, and the next one is another', () => {
   for (const site of Object.keys(SITES)) {
-    for (const kind of Object.keys(SITES[site].plans)) assert.ok(seeds(site).filter(s => planOf(site, s) === kind).length >= 40, `${site}: ${kind}`)
+    for (const kind of Object.keys(SITES[site].plans)) assert.ok(seeds(site).filter(s => planOf(site, s) === kind).length >= (SITES[site].horde ? 20 : 40), `${site}: ${kind}`)
     for (let i = 0, last; i < 20; i++) { const s = another(site, last), kind = planOf(site, s); assert.ok(seeds(site).includes(s)); assert.notEqual(kind, last); last = kind }
   }
 })

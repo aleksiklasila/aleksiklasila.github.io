@@ -7,19 +7,33 @@ import { GOOD } from './good.js'
 import { rig, RIGS } from './rig.js'
 import { yard, YARDS } from './yard.js'
 import { bridge, SPANS } from './bridge.js'
+import { shelter, HOUSES } from './shelter.js'
+import { street, STREETS } from './street.js'
+import { tunnel, TUNNELS } from './tunnel.js'
+import { cube, CUBES } from './cube.js'
+import { ferry, SHIPS } from './ferry.js'
+import { ways, trial } from './trial.js'
 
 export const SITES = {
   yard: { name: 'Yard', size: 'Small', make: yard, plans: YARDS, about: 'Quick duels, nowhere to hide for long' },
   rig: { name: 'Oil rig', size: 'Medium', make: rig, plans: RIGS, about: 'A few ways from platform to platform, and all of them can be seen' },
-  bridge: { name: 'Bridge', size: 'Large', make: bridge, plans: SPANS, about: 'One end against the other: along the train, under the deck, or far down by the river' }
+  bridge: { name: 'Bridge', size: 'Large', make: bridge, plans: SPANS, about: 'One end against the other: along the train, under the deck, or far down by the river' },
+  // For a survival, see horde.js: these have stages.
+  house: { name: 'Shelter', size: 'Small', horde: true, make: shelter, plans: HOUSES, about: 'Hold the house. The cellar and the attic open up on the way, and outside you do not last' },
+  street: { name: 'City', size: 'Large', horde: true, make: street, plans: STREETS, about: 'Block after block, a new one every round. What is behind you is lost' },
+  tunnel: { name: 'Tunnels', size: 'Large', horde: true, make: tunnel, plans: TUNNELS, about: 'Hall after hall under the ground, and a lift into something older' },
+  cube: { name: 'Cube', size: 'Medium', horde: true, make: cube, plans: CUBES, about: 'Twenty rooms, each with something of its own. Behind the last one is the outer wall' },
+  ferry: { name: 'Sinking ship', size: 'Medium', horde: true, make: ferry, plans: SHIPS, about: 'From the bottom of the ship to its roof, with the water behind you' }
 }
+// The places that a mode is played at.
+export const sitesFor = mode => Object.keys(SITES).filter(k => !!SITES[k].horde === (mode === 'horde'))
 // Layouts that were tried and found good, see tools/seeds.mjs.
 export const seeds = site => GOOD[site]
 // A short name for a layout: the first letter of the place and its number.
 export const codeOf = o => o.site[0].toUpperCase() + o.seed.toString(36).toUpperCase()
 export function mapOf(code) {
   const c = String(code || '').trim().toUpperCase(), site = Object.keys(SITES).find(k => k[0].toUpperCase() === c[0]), seed = /^[0-9A-Z]{1,4}$/.test(c.slice(1)) ? parseInt(c.slice(1), 36) : -1
-  return site && GOOD[site].includes(seed) ? { site, seed } : null
+  return site && GOOD[site]?.includes(seed) ? { site, seed } : null
 }
 
 // Which kind of the place a seed gives, before anything is built: a yard may be
@@ -48,6 +62,7 @@ export function prepare(site, seed, kind) {
 // What only the one needs who runs the match: ways for bots, and places on them.
 export function settle(map) {
   if (map.nav) return map.nav
+  if (map.regions) return ways(map)
   const world = map.world ??= new World(map), nav = map.nav = new Nav(world, map), node = ([x, y, z]) => nav.closest(x, y, z, 1.6, true)
   // Starts have to be in the open and joined to everything.
   for (const i of [1, 2]) map.starts[i] = map.starts[i].filter(s => world.free(s[0], s[1] + .02, s[2]) && node(s) >= 0)
@@ -75,6 +90,7 @@ export function settle(map) {
 // Whether a layout is good to play. Walks over it like a bot would. Only the
 // host does this: guests get a seed that was found to be good.
 export function judge(map) {
+  if (map.regions) return trial(map)
   const nav = settle(map), { world } = map, bad = [], node = ([x, y, z]) => nav.closest(x, y, z, 1.6, true)
   if (map.ladders.some(l => !fits(world, l))) bad.push('a ladder is blocked')
   if (nav.lost?.length) bad.push(`${nav.lost.length} ladders lead nowhere`)

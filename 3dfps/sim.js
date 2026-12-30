@@ -37,8 +37,12 @@ export class Field {
   find(id) { return this.soldiers.find(p => p.id === id) }
   foes(a, b) { return a !== b && (!this.rules.teams || a.team !== b.team) }
 
+  // What a hit counts, by whom it hits and where.
+  soft() { return 1 }
+
   soldier(id, info) {
     return {
+      zed: info.zed || '', size: info.size || 1, most: 100,
       id, name: info.name, bot: !!info.bot, team: info.team || 0, kit: info.kit, look: info.look || 0,
       x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, low: 0, ground: true, lift: 0,
       alive: false, hp: 0, life: 0, back: 1, safe: 0, hurtAt: -99,
@@ -50,6 +54,7 @@ export class Field {
   gun(p) { return WEAPONS[p.guns[p.held]?.key] || WEAPONS.knife }
 
   arm(p) {
+    if (p.zed) { p.guns = []; return }
     const keys = this.mode === 'race' ? (RACE[p.rank] === 'knife' ? ['knife'] : [RACE[p.rank], 'knife']) : [p.kit[0], p.kit[1], 'knife']
     p.guns = keys.map(key => ({ key, mag: WEAPONS[key].mag, spare: WEAPONS[key].spare }))
     p.nades = this.mode === 'race' ? 0 : NADE.count
@@ -177,7 +182,7 @@ export class Field {
       if (!p.alive || p === by || !this.foes(p, by)) continue
       const q = at === undefined ? p : past(p, at)
       if (!q) continue
-      const h = tall(q), t = body(o, d, q.x, q.y, q.z, h)
+      const h = tall(q) * p.size, t = body(o, d, q.x, q.y, q.z, h, p.size)
       if (t && t.t < max && (!best || t.t < best.t)) best = { p, ...t }
     }
     return best
@@ -201,17 +206,17 @@ function past(p, at) {
 
 // A ray against someone who stands at x, y, z: legs and body are upright tubes,
 // the head is a ball.
-export function body(o, d, x, y, z, h) {
+export function body(o, d, x, y, z, h, size = 1) {
   const ox = o[0] - x, oy = o[1] - y, oz = o[2] - z
   let best = null
-  const hy = h - .17, by = oy - hy, b = ox * d[0] + by * d[1] + oz * d[2], c = ox * ox + by * by + oz * oz - .035
+  const s2 = size * size, hy = h - .17 * size, by = oy - hy, b = ox * d[0] + by * d[1] + oz * d[2], c = ox * ox + by * by + oz * oz - .035 * s2
   if (b < 0 && b * b >= c) { const t = -b - Math.sqrt(b * b - c); if (t > 0) best = { t, head: true, low: false } }
   const a = d[0] * d[0] + d[2] * d[2]
   if (a > 1e-6) {
-    const k = ox * d[0] + oz * d[2], q = k * k - a * (ox * ox + oz * oz - .092)
+    const k = ox * d[0] + oz * d[2], q = k * k - a * (ox * ox + oz * oz - .092 * s2)
     if (q >= 0) {
       const t = (-k - Math.sqrt(q)) / a, at = oy + d[1] * t
-      if (t > 0 && at > 0 && at < h - .3 && (!best || t < best.t)) best = { t, head: false, low: at < h * .42 }
+      if (t > 0 && at > 0 && at < h - .3 * size && (!best || t < best.t)) best = { t, head: false, low: at < h * .42 }
     }
   }
   return best
@@ -225,6 +230,8 @@ export class Game extends Field {
     this.packId = 0
     this.nadeId = 0
     this.tick = 0
+    // As far as one gets well again without help.
+    this.heals = 100
     // Crates in the middle, on the ground and on another way.
     if (this.mode !== 'race') for (const [x, y, z] of this.map.supplies || []) this.packs.push({ id: ++this.packId, x, y, z, big: 1, from: 0, until: Infinity })
   }
@@ -291,16 +298,17 @@ export class Game extends Field {
       if (!p.alive) { if (!this.over && (p.back -= STEP) <= 0 && !p.away) this.spawn(p); continue }
       if (p === this.me) this.act(p, want)
       else if (p.here) this.act(p, p.want || STILL)
+      else if (p.zed) { /* see zeds.js */ }
       else if (p.brain) this.act(p, p.brain.think(this))
       else if (p.link) { p.carry?.(p); p.safe = Math.max(0, p.safe - STEP); if (p.y < this.map.drowned) this.drown(p) }
-      if (p.alive && p.hp < 100 && this.time - p.hurtAt > HEAL_AFTER) p.hp = Math.min(100, p.hp + HEAL * STEP)
+      if (p.alive && !p.zed && p.hp < this.heals && this.time - p.hurtAt > HEAL_AFTER) p.hp = Math.min(this.heals, p.hp + HEAL * STEP)
       if (p.link || p.brain || p.here || p === this.me) { p.past.push({ t: this.time, x: p.x, y: p.y, z: p.z, low: p.low }); if (p.past.length > BACK) p.past.shift() }
     }
     this.nades = this.nades.filter(n => n.left > 0 && n.y > this.map.sea || (n.left <= 0 && this.boom(n), false))
     for (const k of this.packs) {
-      for (const p of this.soldiers) if (p.alive && !k.away && Math.hypot(p.x - k.x, p.z - k.z) < 1.1 && Math.abs(p.y - k.y) < 1.4 && this.time > k.from) {
+      for (const p of this.soldiers) if (p.alive && !p.zed && !k.away && Math.hypot(p.x - k.x, p.z - k.z) < 1.1 && Math.abs(p.y - k.y) < 1.4 && this.time > k.from) {
         this.take(p, k)
-        this.say({ e: 'took', id: k.id, p: p.id, big: k.big || 0 })
+        this.say({ e: 'took', id: k.id, p: p.id, big: k.big || 0, ...k.what && { what: k.what } })
         if (k.big) { k.from = this.time + CRATE; k.away = true } else k.gone = true
         break
       }
@@ -328,7 +336,7 @@ export class Game extends Field {
       ends.push([o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t, m ? 2 : far < 220 ? 1 : 0])
       if (!m) continue
       const h = hits.get(m.p) || { sum: 0, head: false }
-      h.sum += damage(w, m.t) * (m.head ? w.head : m.low ? .8 : 1)
+      h.sum += damage(w, m.t) * (m.head ? w.head : m.low ? .8 : 1) * this.soft(m.p, m.head)
       h.head ||= m.head
       hits.set(m.p, h)
     }
@@ -351,24 +359,25 @@ export class Game extends Field {
     this.say({ e: 'stab', p: p.id, hit: best ? best.id : 0 })
     if (!best) return
     const a = ahead(best.yaw, 0), b = ahead(p.yaw, 0)
-    this.hurt(best, a[0] * b[0] + a[2] * b[2] > .4 ? 150 : w.dmg, p, 'knife', false)
+    this.hurt(best, best.zed ? w.dmg * 1.5 : a[0] * b[0] + a[2] * b[2] > .4 ? 150 : w.dmg, p, 'knife', false)
   }
 
-  toss(p, o, v) {
+  toss(p, o, v, acid = 0) {
     p.safe = 0
-    const n = { id: ++this.nadeId, by: p.id, x: o[0], y: o[1], z: o[2], vx: v[0], vy: v[1], vz: v[2], left: NADE.fuse }
+    const n = { id: ++this.nadeId, by: p.id, x: o[0], y: o[1], z: o[2], vx: v[0], vy: v[1], vz: v[2], left: NADE.fuse, acid }
     this.nades.push(n)
-    this.say({ e: 'nade', id: n.id, p: p.id, o, v, left: n.left })
+    this.say({ e: 'nade', id: n.id, p: p.id, o, v, left: n.left, ...acid && { acid } })
+    return n
   }
 
   boom(n) {
-    this.say({ e: 'boom', id: n.id, x: n.x, y: n.y, z: n.z })
-    const by = this.find(n.by)
+    this.say({ e: 'boom', id: n.id, x: n.x, y: n.y, z: n.z, ...n.radius && { acid: 1 } })
+    const by = this.find(n.by), R = n.radius || NADE.radius
     for (const p of this.soldiers) {
-      if (!p.alive || p !== by && by && !this.foes(by, p)) continue
+      if (!p.alive || p !== by && by && !this.foes(by, p) || p === by && p.zed) continue
       const d = Math.hypot(p.x - n.x, p.y + .9 - n.y, p.z - n.z)
-      if (d > NADE.radius || !this.world.sees(n.x, n.y + .15, n.z, p.x, p.y + 1, p.z) && !this.world.sees(n.x, n.y + .15, n.z, p.x, p.y + 1.6, p.z)) continue
-      this.hurt(p, NADE.dmg * (1 - d / NADE.radius) ** .8 * (p === by ? .6 : 1), by || p, 'nade', false)
+      if (d > R || !this.world.sees(n.x, n.y + .15, n.z, p.x, p.y + 1, p.z) && !this.world.sees(n.x, n.y + .15, n.z, p.x, p.y + 1.6, p.z)) continue
+      this.hurt(p, (n.dmg || NADE.dmg) * (1 - d / R) ** .8 * (p === by ? .6 : 1), by || p, 'nade', false)
     }
   }
 
@@ -418,7 +427,7 @@ export class Game extends Field {
     if (this.mode === 'race' ? by.rank >= RACE.length : top >= this.goal) this.finish(by)
   }
 
-  tally() { return this.soldiers.map(p => [p.id, p.frags, p.deaths, p.rank]) }
+  tally() { return this.soldiers.filter(p => !p.zed).map(p => [p.id, p.frags, p.deaths, p.rank]) }
 
   finish(by) {
     if (this.over) return
@@ -432,7 +441,7 @@ export function refill(p, mode, big) {
   for (const g of p.guns) { const w = WEAPONS[g.key]; if (!w.melee) g.spare = Math.min(w.spare, g.spare + w.mag * (big ? 9 : 2)) }
   if (mode !== 'race') p.nades = Math.min(NADE.count, p.nades + (big ? 2 : 1))
 }
-export const ranking = g => g.soldiers.toSorted((a, b) => g.mode === 'race' && b.rank - a.rank || b.frags - a.frags || a.deaths - b.deaths || a.id - b.id)
+export const ranking = g => g.soldiers.filter(p => !p.zed).toSorted((a, b) => g.mode === 'race' && b.rank - a.rank || b.frags - a.frags || a.deaths - b.deaths || a.id - b.id)
 // What the others have to know about someone once.
-export const sheet = p => ({ id: p.id, name: p.name, bot: p.bot, team: p.team, look: p.look, kit: p.kit })
+export const sheet = p => ({ id: p.id, name: p.name, bot: p.bot, team: p.team, look: p.look, kit: p.kit, ...p.zed && { zed: p.zed, size: p.size } })
 export { MOST, KEPT, RESPAWN }

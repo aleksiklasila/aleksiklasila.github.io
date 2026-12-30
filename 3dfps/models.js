@@ -3,10 +3,10 @@ import { BufferGeometry, BufferAttribute, Group, Mesh, Vector3 } from './lib/thr
 import { ink } from './mesh.js'
 
 // Collects solids into one geometry with a color on each corner.
-class Clay {
+export class Clay {
   constructor() { this.p = []; this.n = []; this.c = []; this.i = [] }
   add(pos, nor, idx, color, m) {
-    const at = this.p.length / 3, c = ink(color)
+    const at = this.p.length / 3, c = typeof color === 'string' ? ink(color) : color
     for (let k = 0; k < pos.length; k += 3) { const [x, y, z] = m(pos[k], pos[k + 1], pos[k + 2], true), [a, b, d] = m(nor[k], nor[k + 1], nor[k + 2], false); this.p.push(x, y, z); const l = Math.hypot(a, b, d) || 1; this.n.push(a / l, b / l, d / l); this.c.push(...c) }
     for (const v of idx) this.i.push(at + v)
     return this
@@ -229,7 +229,8 @@ function wholeShape(team, look, key) {
 }
 
 export class Soldier {
-  constructor(p, material) {
+  // shape: another body than that of a soldier with a gun, see undead.js.
+  constructor(p, material, shape) {
     this.skin = this.material = material
     this.p = p
     const m = () => new Group()
@@ -255,7 +256,7 @@ export class Soldier {
     this.down = 0
     this.low = 0
     this.yaw = 0
-    this.hold('mako')
+    if (shape) this.shape = shape(); else this.hold('mako')
     this.body = new Mesh(this.shape, material)
     this.body.receiveShadow = true
   }

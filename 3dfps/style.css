@@ -136,7 +136,7 @@ h2{font-size:20px}
 .pick{display:flex;border-radius:8px;overflow:hidden;background:#ffffff0f}
 .pick button{flex:1;min-height:40px;padding:0 6px;border:0;border-radius:0;background:none;color:var(--dim);font-size:14px;white-space:nowrap}
 .pick button[aria-pressed=true]{background:#ffffff26;color:#fff;border-radius:8px}
-.modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr));gap:8px;grid-column:1/-1}
+.modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:8px;grid-column:1/-1}
 .modes button,.guns button{display:grid;gap:2px;align-content:start;padding:10px 12px;text-align:left;font-weight:750}
 .modes small,.guns small{font-weight:400;font-size:12.5px;line-height:1.35;color:var(--dim)}
 .modes [aria-pressed=true],.guns [aria-pressed=true]{border-color:var(--gold);background:#f5b43c1f}

@@ -27,6 +27,19 @@ export class Build {
     this.rails = []
     this.lamps = []
     this.signs = []
+    // What comes and goes in a survival: see horde.js.
+    this.gates = []
+  }
+
+  // What is built in f is only there at times. o: { open, shut } are the rounds
+  // from which on it is open, and shut again.
+  gate(o, f) {
+    const g = { id: this.gates.length, ...o, boxes: [] }, n = this.solids.length, k = this.looks.length
+    this.gates.push(g)
+    f(this)
+    for (const b of this.solids.slice(n)) { b.gate = g.id; g.boxes.push(b) }
+    for (const b of this.looks.slice(k)) b.gate = g.id
+    return g
   }
 
   // Where a point is on the map.

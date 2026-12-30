@@ -3,7 +3,7 @@
 import { clamp, turn, yawTo, near, TAU, RAD, STEP } from './shared.js'
 import { eye, tall } from './physics.js'
 import { WEAPONS, PRIMARY, SIDE, NADE } from './weapons.js'
-import { LEAP, FALL, LADDER } from './nav.js'
+import { LEAP, FALL, LADDER, LIFT } from './nav.js'
 
 // react and forget in seconds, error in degrees, speed of turning in radians a
 // second, burst: how long it shoots, side: how much it dodges, head: how often
@@ -90,9 +90,9 @@ export class Brain {
   // Finds something to do and the way there.
   plan(g) {
     const { p, nav } = this
-    let to = null
-    if (this.spot && this.spot.old < 9) to = this.spot
-    if (!to && p.hp < 55 || g.dice() < .3) {
+    let to = g.post?.(p) || null
+    if (!to && this.spot && this.spot.old < 9) to = this.spot
+    if (!g.post && (!to && p.hp < 55 || g.dice() < .3)) {
       let d = 22
       for (const k of g.packs) { const v = Math.hypot(k.x - p.x, k.y - p.y, k.z - p.z); if (v < d) { d = v; to = k } }
     }
@@ -121,6 +121,8 @@ export class Brain {
     const { p, nav } = this
     let q = this.way[this.k]
     if (!q) return false
+    // Into the lift, and it goes by itself.
+    if (q.kind === LIFT && Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) > 1.5) { const [x, , z] = q.ladder.a, d = turn(p.yaw, yawTo(x - p.x, z - p.z)), f = Math.hypot(x - p.x, z - p.z) > .5 ? 1 : 0; want.x = -Math.sin(d) * f; want.z = Math.cos(d) * f; this.stuck = 0; return true }
     if (q.kind !== LADDER && Math.hypot(q.x - p.x, q.z - p.z) < (q.kind === LEAP ? .3 : .55) && q.y - p.y < .7 && p.y - q.y < 1.3) { q = this.way[++this.k]; if (!q) return false }
     // Straight on, if nothing is in between.
     if (this.tick % 10 === 0 && q.kind === 0 && p.ground) for (let n = 0; n < 5; n++) {
@@ -205,7 +207,8 @@ export class Brain {
       // Feet: towards it, away from it, or sideways.
       const like = w.melee ? 0 : w.pellets > 1 ? 5 : w.key === 'wasp' ? 9 : w.scope ? 40 : 17
       if ((this.dodgeFor -= STEP) <= 0) { this.dodgeFor = .35 + g.dice() * .9; this.dodge = g.dice() < s.side ? (g.dice() < .5 ? -1 : 1) : 0; this.duck = g.dice() < .16 * s.side && d > 10; this.hop = g.dice() < .08 * s.side }
-      if (d > like + 5) { if (this.way === null && this.tick % 12 === this.id % 12) this.plan(g); if (this.way?.length) this.follow(g, want, false); if (d > 30) want.z *= .6 }
+      // Where one cannot stay, one goes, whoever is there.
+      if (d > like + 5 || g.unsafe?.(p)) { if (this.way === null && this.tick % 12 === this.id % 12) this.plan(g); if (this.way?.length) this.follow(g, want, false); if (d > 30) want.z *= .6 }
       else {
         this.way = null
         want.z = d < like - 5 ? -.8 : w.melee || d > like ? 1 : 0

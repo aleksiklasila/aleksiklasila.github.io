@@ -125,8 +125,11 @@ export class Cam {
     } else {
       // Behind the menu: around the map.
       const a = view.time * .035 + 2.2, m = view.map
+      // From inside where there is no outside: one room after the other.
+      if (m.inside) { const t = view.time / 11, l = m.regions, [x, y, z] = l[(t | 0) % l.length].at; cam.position.set(x, y + 2.2, z); cam.rotation.set(-.12, t * 1.6, 0, 'YXZ') } else {
       cam.position.set(Math.sin(a) * (m.long * .82 + 8), 17 + Math.sin(a * 2.3) * 4, Math.cos(a) * (m.wide * .8 + (m.site === 'bridge' ? 4 : 14)))
       cam.lookAt(0, m.site === 'bridge' ? -1 : 2, 0)
+      }
     }
     // By the width, but neither very narrow nor very wide parts of a screen.
     const base = view.fov * Math.PI / 180, asp = cam.aspect, tall = 2 * Math.atan(Math.tan(base / 2) / clamp(asp, .62, 2.2))

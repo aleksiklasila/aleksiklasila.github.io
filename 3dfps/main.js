@@ -1,6 +1,9 @@
 import { Game, MOST, ranking } from './sim.js'
-import { SITES, prepare, settle, another, planOf, codeOf, mapOf } from './maps.js'
+import { SITES, sitesFor, prepare, settle, another, planOf, codeOf, mapOf } from './maps.js'
 import { Brain, NAMES, botKit } from './bot.js'
+import { Horde, advice } from './horde.js'
+import { Buddy } from './buddy.js'
+import { called, moans, how, ended as endOf } from './calls.js'
 import { View } from './view.js'
 import { Input, LAYOUT, unit } from './input.js'
 import { pads, phone, far, Setup } from './wire.js'
@@ -21,7 +24,7 @@ const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag)
 // ---- settings
 
 const FIRST = {
-  mode: 'tdm', site: 'any', goal: { tdm: 40, ffa: 20, hold: 100 }, count: 10, level: 1, team: 0, kit: ['mako', 'stub'], name: '', look: Math.random() * 8 | 0,
+  mode: 'tdm', site: 'any', goal: { tdm: 40, ffa: 20, hold: 100, horde: 20 }, best: {}, mates: 1, count: 10, level: 1, team: 0, kit: ['mako', 'stub'], name: '', look: Math.random() * 8 | 0,
   sens: 1, adsSens: 1, mouse: 1, curve: true, assist: 2, shooting: 'button', aim: 'tap', sights: false, release: true, sprint: true, stick: 'floating', reach: 1, hand: 'right', fire2: true, opacity: .7, layout: {},
   gyro: 'off', gyroSens: 1, tiltInvert: false, invert: false, shakes: false, speed: false, sound: true, loud: .8, fov: 80, sharp: 'auto', told: 0, toldPad: 0, plays: '', full: true,
   buttons: 'usual', own: {}, keys: {}, dead: .12, curveOf: 'usual', swapSticks: false, padSprint: false, padTap: false, mouseTap: false, lowTap: false,
@@ -31,7 +34,7 @@ let set = { ...FIRST }
 try { const s = JSON.parse(localStorage.rigops); for (const k in FIRST) if (typeof s[k] === typeof FIRST[k]) set[k] = s[k] } catch { }
 set.kit = kitOf(set.kit)
 if (!MODES[set.mode]) set.mode = 'tdm'
-if (!SITES[set.site]) set.site = 'any'
+if (!sitesFor(set.mode).includes(set.site)) set.site = 'any'
 set.goal = { ...FIRST.goal, ...set.goal }
 set.split = clamp(Math.round(set.split), 1, 4)
 set.others = FIRST.others.map((o, i) => ({ ...o, ...set.others[i] })).map(o => ({ ...o, kit: kitOf(o.kit) }))
@@ -143,7 +146,7 @@ function begin(g) {
   awake()
   play('go')
   const rules = g.rules
-  for (const s of here()) s.hud.call(rules.name, g.mode === 'hold' ? `You are ${TEAMS[s.me.team].name}. Hold the ${g.map.middle.name.toLowerCase()}` : rules.teams ? `You are ${TEAMS[s.me.team].name}. First team to ${g.goal}` : g.mode === 'race' ? 'A kill gives the next gun' : `First to ${g.goal}`)
+  for (const s of here()) s.hud.call(rules.name, rules.horde ? `${g.goal} rounds. Stay together, and move when a part is lost` : g.mode === 'hold' ? `You are ${TEAMS[s.me.team].name}. Hold the ${g.map.middle.name.toLowerCase()}` : rules.teams ? `You are ${TEAMS[s.me.team].name}. First team to ${g.goal}` : g.mode === 'race' ? 'A kill gives the next gun' : `First to ${g.goal}`)
   if (input.touch && set.told < 2) { set.told++; save(); setTimeout(() => hud.news(set.hand === 'left' ? 'Right thumb walks, left thumb looks around. Push far ahead to run.' : 'Left thumb walks, right thumb looks around. Push far ahead to run.', 5200), 2200); setTimeout(() => hud.news('Hold the red button to shoot, and move the same thumb to aim.', 5200), 7800) }
 }
 // B on a gamepad is also "back" in the browser of an Xbox: not out of a match.
@@ -159,12 +162,19 @@ function needs(s) {
 
 function bot(g, team) {
   const used = new Set(g.soldiers.map(p => p.name)), names = NAMES.filter(n => !used.has(n)), p = g.add({ name: names[g.dice() * names.length | 0] || 'Bot', bot: true, team, kit: botKit(g.dice), look: g.dice() * 8 | 0 })
-  p.brain = new Brain(p, settle(g.map), g.level)
+  p.brain = g.rules.horde ? new Buddy(p, settle(g.map), 2) : new Brain(p, settle(g.map), g.level)
   return p
 }
 // Bots fill up what people leave free, and make teams even.
 function fill(g) {
   const people = g.soldiers.filter(p => !p.bot).length, want = Math.max(set.count, people)
+  if (g.rules.horde) {
+    // Mates only, and fewer of them the more people there are.
+    const mates = g.people.filter(p => p.bot), n = clamp(set.split + set.mates - people, 0, 3)
+    while (mates.length > n) g.remove(mates.pop())
+    for (let i = mates.length; i < n; i++) bot(g, 1)
+    return
+  }
   const bots = () => g.soldiers.filter(p => p.bot), of = t => g.soldiers.filter(p => p.team === t).length
   if (!g.rules.teams) {
     while (g.soldiers.length > want && bots().length) g.remove(bots()[0])
@@ -182,7 +192,9 @@ function fill(g) {
 // The place and layout of the coming match. A new one each time.
 let lastSite = '', lastKind = {}
 function choose(site = set.site) {
-  const all = Object.keys(SITES), free = all.filter(k => k !== lastSite)
+  const all = sitesFor(set.mode)
+  if (!all.includes(site)) site = 'any'
+  const free = all.filter(k => k !== lastSite)
   if (site === 'any') site = free[Math.random() * free.length | 0]
   lastSite = site
   next = { site, seed: another(site, lastKind[site]) }
@@ -225,13 +237,17 @@ async function start() {
   let map
   try { map = await build(next); settle(map) } finally { busy = false; buttons() }
   next = null
-  const g = new Game({ map, mode: set.mode, goal: set.goal[set.mode], level: set.level, limit: 600 })
+  const horde = MODES[set.mode].horde, o = { map, mode: set.mode, goal: set.goal[set.mode], level: set.level }
+  // Fewer at once where there is more to draw, or less to draw it with.
+  const g = horde ? new Horde({ ...o, crowd: view.weak || set.split > 2 ? 15 : phone || set.split > 1 ? 18 : 22 }) : new Game({ ...o, limit: 600 })
   const team = mine()
-  g.me = g.add({ ...team[0], team: set.team })
+  g.me = g.add({ ...team[0], team: horde ? 1 : set.team })
   g.mine = [g.me, ...team.slice(1).map(o => g.add({ ...o, team: beside(g, g.me, o) }))]
   g.mine.forEach((p, i) => { p.here = true; p.seat = i })
   if (room) for (const l of others()) admit(g, l)
   fill(g)
+  // Who is all alone has nobody to get them up.
+  if (horde && g.people.length < 2) g.lives = 2
   g.step({ x: 0, z: 0, yaw: 0, pitch: 0 })
   for (const p of g.soldiers) { p.back = 0 }
   g.step({ x: 0, z: 0, yaw: 0, pitch: 0 })
@@ -242,12 +258,12 @@ async function start() {
 }
 // All who play at this screen, and the team of who comes with someone.
 const mine = () => [{ name: set.name || (set.split > 1 ? 'Player 1' : 'You'), kit: set.kit, look: set.look }, ...set.others.slice(0, set.split - 1).map(({ name, kit, look, side }) => ({ name, kit, look, side }))]
-const beside = (g, p, o) => g.rules.teams ? o.side === 'other' ? 3 - p.team : p.team : 0
+const beside = (g, p, o) => g.rules.horde ? 1 : g.rules.teams ? o.side === 'other' ? 3 - p.team : p.team : 0
 function admit(g, l) {
   const room = MOST - g.soldiers.filter(p => !p.bot).length
   l.soldiers = []
   for (const o of l.party.slice(0, Math.max(1, room))) {
-    const p = g.add({ ...o, team: l.soldiers.length ? beside(g, l.soldiers[0], o) : o.team, bot: false })
+    const p = g.add({ ...o, team: l.soldiers.length ? beside(g, l.soldiers[0], o) : g.rules.horde ? 1 : o.team, bot: false })
     p.link = l
     // Comes in when their phone has built the map.
     p.away = true
@@ -304,7 +320,11 @@ function finish() {
   const o = game.over, none = game.rules.teams ? !o.team : !o.p
   play('over')
   if (!guest()) choose()
-  for (const s of here()) s.hud.call(none ? 'Draw' : (game.rules.teams ? o.team === s.me.team : o.p === s.me.id) ? 'Victory' : game.rules.teams ? 'Defeat' : `${game.find(o.p)?.name || 'Someone'} wins`)
+  if (game.rules.horde) {
+    const n = game.score[1]
+    if (n > (set.best[game.map.site] || 0)) { set.best = { ...set.best, [game.map.site]: n }; save() }
+    for (const s of here()) s.hud.call(...endOf(game, s.me.team))
+  } else for (const s of here()) s.hud.call(none ? 'Draw' : (game.rules.teams ? o.team === s.me.team : o.p === s.me.id) ? 'Victory' : game.rules.teams ? 'Defeat' : `${game.find(o.p)?.name || 'Someone'} wins`)
   const g = game
   setTimeout(() => {
     if (game !== g) return
@@ -321,6 +341,7 @@ const CALLS = { 2: 'Double kill', 3: 'Triple kill', 4: 'Four in a row' }, ROWS =
 function happen(e) {
   const g = game, p = g.find(e.p), own = !!p && here().some(s => s.me === p), all = f => { for (const s of here()) f(s, s.me) }
   view.event(g, e)
+  if (g.rules.horde && called(g, e, { all, play, own: q => here().some(s => s.me === q) })) return
   if (e.e === 'shot') {
     play(e.w, own ? .75 : 1, own ? null : { x: e.o[0], y: e.o[1], z: e.o[2] })
     const [x, y, z, kind] = e.h[0], d = [x - e.o[0], y - e.o[1], z - e.o[2]], l = Math.hypot(...d) || 1
@@ -363,7 +384,8 @@ function happen(e) {
 
 function fallen(s, e) {
   const me = s.me, by = game.find(e.by), p = s.hud.at.dead.querySelector('p')
-  p.textContent = e.w === 'sea' ? 'Overboard' : e.w === 'fall' ? 'A long way down' : by === me ? 'Your own grenade' : `${by?.name || 'Someone'} · ${e.w === 'nade' ? 'Grenade' : WEAPONS[e.w].name}${e.head ? ', headshot' : ''}${by?.alive ? ` · ${Math.ceil(by.hp)} health left` : ''}`
+  const told = how(game, e)
+  p.textContent = told ? told[0].toUpperCase() + told.slice(1) : e.w === 'sea' ? 'Overboard' : e.w === 'fall' ? 'A long way down' : by === me ? 'Your own grenade' : `${by?.name || 'Someone'} · ${e.w === 'nade' ? 'Grenade' : WEAPONS[e.w].name}${e.head ? ', headshot' : ''}${by?.alive ? ` · ${Math.ceil(by.hp)} health left` : ''}`
   offer(s)
   s.hud.at.dead.hidden = false
 }
@@ -424,7 +446,7 @@ function frame(now) {
     }
     if (g.events.length) { const l = g.events; g.events = []; if (room?.host) queue.push(...l); for (const e of l) { happen(e); if (game !== g) return } }
     sounds(g)
-    for (const { me, hud } of here()) if (!me.alive && !g.over) hud.at.dead.querySelector('b').textContent = me.back > .1 ? `Back in ${Math.ceil(me.back)}` : 'Coming in…'
+    for (const { me, hud } of here()) if (!me.alive && !g.over) hud.at.dead.querySelector('b').textContent = me.help > 0 ? 'Getting up…' : me.back === Infinity ? 'A friend can get you up. Or you are back next round' : me.back > .1 ? `Back in ${Math.ceil(me.back)}` : 'Coming in…'
     if (guest() && now - heardAt > 3500 && !away) hud.news('Waiting for the host…', 800)
   }
   const l = here()
@@ -432,18 +454,20 @@ function frame(now) {
   if (g && !paused && set.toldPad < 1 && input.pad.used && !input.touch) { set.toldPad++; save(); const m = input.map, n = k => buttonName(m[k][0], input.pad.id); hud.news(`${n('aim')} sights, ${n('fire')} shoots, push ${n('run')} in to run, ${n('low')} crouches or slides, ${n('nade')} grenade, ${n('stab')} knife`, 7000) }
   if (g) {
     listen(view.cams.map((c, i) => ({ x: c.camera.position.x, y: c.camera.position.y, z: c.camera.position.z, yaw: l[i]?.input.yaw || 0 })))
-    if (!paused) l.forEach((s, i) => { s.hud.fov = view.cams[i].camera.fov * Math.PI / 180; s.hud.frame(g, s.input, dt); s.hud.need(g.over ? '' : needs(s)) })
+    if (!paused) l.forEach((s, i) => { s.hud.fov = view.cams[i].camera.fov * Math.PI / 180; s.hud.frame(g, s.input, dt); s.hud.need(g.over ? '' : needs(s) || (g.rules.horde ? advice(g, s.me) : '')) })
   }
   if (set.sharp === 'auto' && !document.hidden) view.keepUp(ms)
   if (set.speed) speed(ms, performance.now() - began)
 }
+view.onGate = (g, on) => { if (!game) return; const b = g.boxes[0] || g.trap, at = { x: (b.x1 + b.x2) / 2, y: b.y1 ?? b.y, z: (b.z1 + b.z2) / 2 }; if (!g.trap) play('gate', 1.6, at); else if (!on) play('fire', 1, at) }
 // Steps of everyone, by how far they went.
 function sounds(g) {
+  if (g.rules.horde) moans(g, here().map(s => s.me), play)
   for (const p of g.soldiers) {
     if (!p.alive || !p.ground) { p.walked = 0; continue }
     const v = Math.hypot(p.vx, p.vz)
     p.walked = (p.walked || 0) + v * .0167
-    if (p.walked > 2.1) { p.walked = 0; if (v > 2.8 && !(p.low > .5)) play('step', p.here ? .22 : g.foes(g.me, p) ? 1 : .5, p.here ? null : p) }
+    if (p.walked > 2.1) { p.walked = 0; if (v > 2.8 && !(p.low > .5)) play('step', p.here ? .22 : p.zed ? .45 : g.foes(g.me, p) ? 1 : .5, p.here ? null : p) }
   }
 }
 
@@ -479,8 +503,8 @@ function host() {
         if (game && !l.soldiers) {
           if (game.over) { l.send('{"t":"wait"}') } else {
             // In place of a bot.
-            const o = l.party[0], bots = game.soldiers.filter(p => p.bot && (!game.rules.teams || !o.team || p.team === o.team))
-            if (bots.length && game.soldiers.length >= set.count) { const b = bots[bots.length - 1]; if (game.rules.teams) o.team = b.team; game.remove(b) }
+            const o = l.party[0], bots = game.soldiers.filter(p => p.bot && !p.zed && (game.rules.horde || !game.rules.teams || !o.team || p.team === o.team))
+            if (bots.length && (game.rules.horde || game.soldiers.length >= set.count)) { const b = bots[bots.length - 1]; if (game.rules.teams) o.team = b.team; game.remove(b) }
             admit(game, l)
             for (const p of l.soldiers) p.back = 0
             fill(game)
@@ -547,7 +571,7 @@ function come(m, map) {
 function lobby() {
   if (!room) { party(null); buttons(); return }
   if (room.host) {
-    const list = [set.name || 'Host', ...mine().slice(1).map(o => o.name), ...others().flatMap(l => l.party.map(o => o.name))], text = game ? 'In a match' : `The host starts the match: ${MODES[set.mode].name}${next ? ` on the ${SITES[next.site].name.toLowerCase()}` : ''}, bots ${LEVELS[set.level].toLowerCase()}`
+    const list = [set.name || 'Host', ...mine().slice(1).map(o => o.name), ...others().flatMap(l => l.party.map(o => o.name))], text = game ? 'In a match' : `The host starts the match: ${MODES[set.mode].name}${next ? ` on the ${SITES[next.site].name.toLowerCase()}` : ''}, ${MODES[set.mode].horde ? '' : 'bots '}${LEVELS[set.level].toLowerCase()}`
     for (const l of others()) l.send(JSON.stringify({ t: 'lobby', list, text, map: next && codeOf(next) }))
     party(list, others().length ? 'You start the match' : 'Room open, no one here yet')
   }
@@ -639,7 +663,7 @@ function layout(draw) {
   const go = () => { play('tap'); show().then(draw); draw() }
   b.addEventListener('click', () => { choose(); go() })
   i.addEventListener('change', () => { const o = mapOf(i.value); if (o) { next = o; lastSite = o.site; go() } else i.value = codeOf(next) })
-  return el('div', { className: 'field wide' }, el('label', { textContent: 'Layout', htmlFor: 'layout' }), el('div', { className: 'code' }, i, b), el('small', { textContent: `${s.plans[planOf(next.site, next.seed)].name}. ${s.name}, ${s.size.toLowerCase()}. ${s.about}. Every match has its own layout, the code brings one back.` }))
+  return el('div', { className: 'field wide' }, el('label', { textContent: 'Layout', htmlFor: 'layout' }), el('div', { className: 'code' }, i, b), el('small', { textContent: `${s.plans[planOf(next.site, next.seed)].name}. ${s.name}, ${s.size.toLowerCase()}. ${s.about}. Every match has its own layout, the code brings one back.${set.best[next.site] ? ` Your best: ${set.best[next.site]} rounds.` : ''}` }))
 }
 
 let kind = null
@@ -680,21 +704,21 @@ const MAKE = {
   match() {
     const modes = el('div', { className: 'modes', role: 'group', 'aria-label': 'Mode' }), rest = el('div', { className: 'page two', style: 'grid-column:1/-1' })
     const draw = () => {
-      modes.replaceChildren(...Object.entries(MODES).map(([k, m]) => { const b = el('button', {}, el('span', { textContent: m.name }), el('small', { textContent: m.about })); b.setAttribute('aria-pressed', set.mode === k); b.addEventListener('click', () => { set.mode = k; play('tap'); changed(); draw() }); return b }))
+      modes.replaceChildren(...Object.entries(MODES).map(([k, m]) => { const b = el('button', {}, el('span', { textContent: m.name }), el('small', { textContent: m.about })); b.setAttribute('aria-pressed', set.mode === k); b.addEventListener('click', () => { const was = MODES[set.mode].horde; set.mode = k; play('tap'); if (was !== m.horde) { set.site = 'any'; choose(); show().then(draw) } changed(); draw() }); return b }))
       const m = MODES[set.mode]
       rest.replaceChildren(
-        choice('Map', 'site', [['any', 'Any'], ...Object.entries(SITES).map(([k, s]) => [k, s.name])], { wide: true, then: () => { choose(); show().then(draw) } }), layout(draw),
-        ...m.goals.length ? [choice('Kills to win', 'goal', m.goals.map(v => [v, v]), { get: () => set.goal[set.mode], put: v => { set.goal[set.mode] = v } })] : [],
-        choice('Players', 'count', [2, 4, 6, 8, 10, 12].map(v => [v, v]), {}),
-        choice('Bots', 'level', LEVELS.map((t, i) => [i, t])),
-        ...m.teams ? [choice('Your team', 'team', [[0, 'Any'], [1, 'Blue'], [2, 'Red']])] : [])
+        choice('Map', 'site', [['any', 'Any'], ...sitesFor(set.mode).map(k => [k, SITES[k].name])], { wide: true, then: () => { choose(); show().then(draw) } }), layout(draw),
+        ...m.goals.length ? [choice(m.horde ? 'Rounds' : 'Kills to win', 'goal', m.goals.map(v => [v, v]), { get: () => set.goal[set.mode], put: v => { set.goal[set.mode] = v } })] : [],
+        m.horde ? choice('Bot mates', 'mates', [0, 1, 2, 3].map(v => [v, v || 'None']), { note: 'Friends who join take their place. Alone you get up twice.' }) : choice('Players', 'count', [2, 4, 6, 8, 10, 12].map(v => [v, v]), {}),
+        choice(m.horde ? 'Difficulty' : 'Bots', 'level', LEVELS.map((t, i) => [i, t])),
+        ...m.teams && !m.horde ? [choice('Your team', 'team', [[0, 'Any'], [1, 'Blue'], [2, 'Red']])] : [])
     }
     draw()
     return guest() ? pageOf(false, el('p', { textContent: 'The host chooses the match. Pick your guns under Loadout meanwhile.' })) : pageOf(true, modes, rest)
   },
   score() {
     const kids = []
-    if (ended) { const o = game.over, t = game.rules.teams; kids.push(el('p', { className: 'result', textContent: t ? o.team ? `${TEAMS[o.team].name} wins, ${game.score[o.team]} to ${game.score[3 - o.team]}` : 'Draw' : o.p ? `${game.find(o.p)?.name || 'Someone'} wins` : 'Draw' })) }
+    if (ended) { const o = game.over, t = game.rules.teams; kids.push(el('p', { className: 'result', textContent: game.rules.horde ? `${endOf(game, 1).filter(Boolean).join('. ')}. Your best here: ${set.best[game.map.site] || 0}` : t ? o.team ? `${TEAMS[o.team].name} wins, ${game.score[o.team]} to ${game.score[3 - o.team]}` : 'Draw' : o.p ? `${game.find(o.p)?.name || 'Someone'} wins` : 'Draw' })) }
     return pageOf(false, ...kids, el('ol', { className: 'table' }, ...table(game)))
   },
   guns: () => pageOf(false, arms(0, PRIMARY), el('span', { textContent: 'Second gun', style: 'color:var(--dim)' }), arms(1, SIDE), ...game ? [el('small', { textContent: 'A new choice counts from the next time you come in.', style: 'color:var(--dim)' })] : []),
@@ -761,7 +785,7 @@ const MAKE = {
     ...canWide && !installed ? [yes('Full screen on Play', 'full')] : installed ? [] : [help([['Full screen', 'On an iPhone: Share, then Add to Home Screen, and start it from there']])],
     yes('Show the speed', 'speed', { then: () => tune() }),
     choice('Picture', 'sharp', [['auto', 'Auto'], ['low', 'Fast'], ['high', 'Sharp']], { then: tune, note: 'Auto takes simpler light and fewer pixels when the device cannot keep up. Sharp never does. Smooth edges on a console start with Sharp and a reload.' }),
-    help([['Sliding', 'Crouch while running'], ['Ledges', 'Jump towards one to climb it, up to about your own height'], ['Yellow crates', 'In the middle of the map: more health than usual and all bullets. A new one comes after half a minute'], ['Packs', 'Whoever falls leaves one: bullets, a grenade and some health'], ['Health', 'Comes back by itself after five seconds without a hit'], ['Knife', 'One stab in the back is enough'], ['Ladders', 'Walk against one to go up, away from it to go down'], ['Falls', 'More than one storey hurts'], ['Friends', 'The one who opens the room has to stay. Bots make room for people.']]),
+    help([['Sliding', 'Crouch while running'], ['Ledges', 'Jump towards one to climb it, up to about your own height'], ['Yellow crates', 'In the middle of the map: more health than usual and all bullets. A new one comes after half a minute'], ['Packs', 'Whoever falls leaves one: bullets, a grenade and some health'], ['Health', 'Comes back by itself after five seconds without a hit'], ['Knife', 'One stab in the back is enough'], ['Ladders', 'Walk against one to go up, away from it to go down'], ['Falls', 'More than one storey hurts'], ['Survival', 'Stand by a friend who is down for three seconds to get them up. Red packs heal, green ones are for the gun in your hand, yellow ones for all. When a part of the map is lost, the yellow dot on the radar is where to go'], ['Friends', 'The one who opens the room has to stay. Bots make room for people.']]),
     el('small', { className: 'wide', textContent: `Version ${window.rigVersion || 'of the workshop'}` }))
 }
 const help = l => el('dl', { className: 'help' }, ...l.map(([a, b]) => el('div', {}, el('dt', { textContent: a }), el('dd', { textContent: b }))))

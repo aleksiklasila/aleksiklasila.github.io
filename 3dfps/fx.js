@@ -85,6 +85,16 @@ export class Fx {
     for (let i = 0; i < 14; i++) { const v = rnd(.1, .3); this.dot({ x: x + rnd(-.5, .5), y: y + rnd(.1, .8), z: z + rnd(-.5, .5), vx: rnd(-2.4, 2.4), vy: rnd(.6, 2.8), vz: rnd(-2.4, 2.4), r: v, g: v, b: v, a: .62, size: rnd(.5, .9), grow: 1.3, life: rnd(.9, 2), drag: 1.8, spin: rnd(-1, 1) }) }
     for (let i = 0; i < 18; i++) this.dot({ x, y: y + .2, z, vx: rnd(-10, 10), vy: rnd(2, 11), vz: rnd(-10, 10), r: 1, g: .7, b: .3, size: rnd(.02, .05), life: rnd(.4, .9), glow: 1, fall: 14 })
   }
+  // From one picture to the next, over a square.
+  fire({ x1, z1, x2, z2, y }, burns) {
+    if (!burns) { if (Math.random() < .5) this.dot({ x: rnd(x1, x2), y, z: rnd(z1, z2), vx: rnd(-.6, .6), vy: rnd(1, 3), vz: rnd(-.6, .6), r: 1, g: .7, b: .3, size: rnd(.015, .035), life: rnd(.2, .5), glow: 1, fall: 5 }); return }
+    for (let i = 0; i < 3; i++) this.dot({ x: rnd(x1 + .2, x2 - .2), y: y + .1, z: rnd(z1 + .2, z2 - .2), vx: rnd(-.3, .3), vy: rnd(2, 4.2), vz: rnd(-.3, .3), r: 1, g: rnd(.3, .6), b: .1, a: .8, size: rnd(.3, .55), grow: -.45, life: rnd(.35, .65), glow: .85 })
+    if (Math.random() < .12) this.dot({ x: rnd(x1, x2), y: y + 1.7, z: rnd(z1, z2), vy: 1.1, r: .14, g: .13, b: .13, a: .35, size: .4, grow: .8, life: 1.1 })
+  }
+  acid(x, y, z) {
+    for (let i = 0; i < 20; i++) this.dot({ x, y: y + .3, z, vx: rnd(-5, 5), vy: rnd(0, 5), vz: rnd(-5, 5), r: rnd(.35, .6), g: rnd(.7, .95), b: .15, a: .75, size: rnd(.12, .4), grow: .5, life: rnd(.4, .9), fall: 7, drag: 1.5 })
+    for (let i = 0; i < 9; i++) this.dot({ x: x + rnd(-.8, .8), y: y + rnd(.1, .6), z: z + rnd(-.8, .8), vy: rnd(.2, .9), r: .35, g: .5, b: .12, a: .4, size: rnd(.5, .9), grow: .8, life: rnd(.9, 1.8), drag: 1 })
+  }
   splash(x, y, z) { for (let i = 0; i < 26; i++) this.dot({ x: x + rnd(-.6, .6), y, z: z + rnd(-.6, .6), vx: rnd(-2, 2), vy: rnd(3, 11), vz: rnd(-2, 2), r: .85, g: .93, b: .96, a: .7, size: rnd(.15, .5), grow: .8, life: rnd(.6, 1.3), fall: 10 }) }
   flare(x, y, z, dt) {
     if (Math.random() > dt * 34) return
