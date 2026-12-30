@@ -18,7 +18,7 @@ const RIVAL = [{ shirt: '#8a93a3', short: '#3a4250', skin: '#efc6a2', hair: '#b9
 
 // ---- what is kept
 
-const set = { count: 1, mode: 'split', rivals: 'normal', events: EVENTS.map(e => e.id), names: ['Player 1', 'Player 2', 'Player 3', 'Player 4'], sound: true, tv: false }
+const set = { count: 1, mode: 'split', rivals: 'normal', events: EVENTS.map(e => e.id), names: ['Player 1', 'Player 2', 'Player 3', 'Player 4'], sound: true, tv: false, shakes: false }
 let records = {}
 try {
   const o = JSON.parse(localStorage.getItem(KEPT)) || {}
@@ -34,7 +34,7 @@ const view = new View($('screen')), input = new Input()
 const tv = () => far || set.tv
 const thumbs = phone || matchMedia('(pointer: coarse)').matches
 let fingers = thumbs
-function look() { document.documentElement.classList.toggle('tv', tv()); view.most = tv() ? 1.44e6 : 2.1e6; view.resize() }
+function look() { document.documentElement.classList.toggle('tv', tv()); view.most = tv() ? 1.44e6 : 2.1e6; view.far = tv(); view.resize() }
 look()
 
 // ---- who has which controls. By itself, until someone chooses.
@@ -72,9 +72,11 @@ function open(id) {
 }
 // Draws a page and keeps what was chosen on it.
 function fill(id, ...kids) {
-  const had = document.activeElement?.dataset?.k, card = $(id).firstElementChild
+  const card = $(id).firstElementChild, on = document.activeElement, words = on?.textContent.split(' ')[0], had = on?.dataset?.k || (card.contains(on) && words ? 'b' + words : '')
   card.replaceChildren(...kids.filter(Boolean))
+  for (const b of card.querySelectorAll('button:not([data-k])')) b.dataset.k = 'b' + b.textContent.split(' ')[0]
   if (had) card.querySelector(`[data-k="${CSS.escape(had)}"]`)?.focus({ preventScroll: true })
+  menu?.settle()
 }
 // Those who still press fast should not skip what comes.
 function later(b, ms = 900) { b.disabled = true; setTimeout(() => { b.disabled = false; if (b.isConnected && b.classList.contains('main') && !document.activeElement?.matches('.over button')) b.focus({ preventScroll: true }) }, ms); return b }
@@ -102,7 +104,7 @@ function home() {
   const pick = f => () => { set.events = f(); save(); home() }, go = btn('Play', start, { className: 'main', disabled: !set.events.length || lack })
   go.dataset.k = 'go'
   fill('menu',
-    el('header', {}, el('h1', { textContent: 'Sports Game' }), el('div', { className: 'row' }, btn(set.sound ? 'Sound on' : 'Sound off', () => { set.sound = sound.on = !set.sound; save(); home() }), btn('Full screen', wide))),
+    el('header', {}, el('h1', { textContent: 'Sports Game' }), el('div', { className: 'row' }, btn(set.sound ? 'Sound on' : 'Sound off', () => { set.sound = sound.on = !set.sound; save(); home() }), had > 0 && btn(set.shakes ? 'Vibration on' : 'Vibration off', () => { set.shakes = !set.shakes; save(); if (set.shakes) for (const p of pads()) input.rumble('p' + p.index, .6, 160); home() }), btn('Full screen', wide))),
     el('div', { className: 'cols' },
       el('div', {},
         group('Players', [[1, '1'], [2, '2'], [3, '3'], [4, '4']], () => set.count, v => { set.count = v; chosen = false }),
@@ -117,7 +119,7 @@ function home() {
 
 // ---- the games: one sport after another
 
-let games = null, session = null, paused = false, demo = null, stage = null
+let menu = null, had = -1, games = null, session = null, paused = false, demo = null, stage = null
 const people = () => Array.from({ length: set.count }, (_, i) => ({ i, name: set.names[i], color: COLORS[i], look: LOOKS[i], human: true }))
 async function start() {
   unlock()
@@ -128,7 +130,7 @@ async function start() {
   guard(); $('card').firstElementChild.classList.remove('side')
   for (let n = 0; n < me.list.length; n++) {
     let again
-    do { me.got[n] = await sport(me, me.list[n], n); again = await results(me, me.list[n], n) } while (again)
+    do { me.got[n] = await sport(me, me.list[n], n); again = me.got[n].length ? await results(me, me.list[n], n) : false } while (again)
   }
   await end(me)
 }
@@ -138,6 +140,8 @@ async function sport(g, e, n) {
   g.news = []
   if (!g.single) { if (await intro(g, e, n, null)) await run(g, e, g.people, got, tapes) }
   else for (const p of g.people) if (await intro(g, e, n, p)) await run(g, e, [p], got, tapes)
+  // A sport that everyone skipped counts for no one, also not for the computer.
+  if (!g.people.some(p => got.has(p))) return []
   return all.map(p => ({ p, r: got.get(p) ?? null, new: g.news.includes(p) }))
 }
 const keysFor = (name, k, e) => { const s = signsOf(k); return el('div', {}, name && el('b', { className: 'name', textContent: name }), el('kbd', { textContent: s[0] }), el('kbd', { textContent: s[1] }), ` ${e.run}`, e.act ? el('kbd', { textContent: s[2] }) : '', e.act || '') }
@@ -166,7 +170,7 @@ function run(g, e, l, got, tapes) {
       const o = [...g.rivals.map(p => ({ p, r: new Pacer(e, got.get(p), .13 + Math.random() * .12) })), ...tapes.map(t => ({ p: t.p, r: new Replay(e, t.tape, t.r), ghost: true })), ...panes.map(q => ({ p: q.p, r: q.act }))]
       lanes = o.map(k => ({ ...k, name: k.p.name, color: k.p.color, look: k.p.look }))
     }
-    session = { g, e, race: now, isRace: race, panes, lanes, lag: 0, joy: 0, came: 0,
+    session = { g, e, got, race: now, isRace: race, panes, lanes, lag: 0, joy: 0, came: 0,
       finish() { for (const q of panes) { const r = race ? q.act.result : q.act.best; got.set(q.p, r); if (q.tape) tapes.push({ p: q.p, tape: q.tape, r }) } session = null; done() } }
     paused = false
     open(null); arrange(); awake()
@@ -177,10 +181,21 @@ function run(g, e, l, got, tapes) {
 function reached(s, q) {
   const e = s.e, r = s.isRace ? q.act.result : q.act.best
   q.note = ''
+  const at = s.lanes.find(l => l.r === q.act)?.at, place = at && r != null && s.lanes.length > 1 ? ['1st', '2nd', '3rd'][at - 1] || at + 'th' : ''
+  q.note = place
   if (r == null) return
-  if (better(e, r, records[e.id]?.r)) { const first = !records[e.id]; records[e.id] = { r, name: q.name }; save(); q.note = first ? 'First record set' : 'New record!'; s.g.news.push(q.p); play('record'); q.cam.burst('paper', cx(q), 0) }
-  else { const m = medal(e, r); if (m >= 0) q.note = `${MEDALS[m][0]} medal`; }
+  if (better(e, r, records[e.id]?.r)) { const first = !records[e.id]; records[e.id] = { r, name: q.name }; save(); q.note = [place, first ? 'first record set' : 'new record!'].filter(Boolean).join(', '); s.g.news.push(q.p); play('record'); q.cam.burst('paper', cx(q), 0) }
+  else { const m = medal(e, r); if (m >= 0) q.note = [place, `${MEDALS[m][0].toLowerCase()} medal`].filter(Boolean).join(', ') }
+  q.note = q.note && q.note[0].toUpperCase() + q.note.slice(1)
 }
+// Who leads apart from this one, and with what.
+function toBeat(s, q) {
+  if (s.isRace) return ''
+  let top = null
+  for (const [p, r] of [...s.got, ...s.panes.map(o => [o.p, o.act.best])]) if (p !== q.p && better(s.e, r, top?.r)) top = { p, r }
+  return !top ? '' : better(s.e, q.act.best, top.r) ? 'In the lead' : `${top.p.name} ${show(s.e, top.r)}`
+}
+const SHAKE = { gun: [.3, 110], clash: [.6, 140], thud: [.6, 160], sand: [.5, 160], shot: [.45, 80], throw: [.3, 90], perfect: [.25, 90], foul: [.4, 220] }
 const cx = q => { const a = q.act.now || q.act; return a.thing?.x ?? a.x }
 
 function step(s, dt) {
@@ -209,6 +224,7 @@ function hear(s, q) {
   if (o.done && !q.over) { q.over = 1; reached(s, q) }
   if (!says.length) return
   for (const k of says) {
+    if (set.shakes && SHAKE[k]) input.rumble(s.g.single ? input.last : devs[q.i], ...SHAKE[k])
     if (k === 'perfect') { q.called = performance.now(); if (a.shout !== 'Fell!') play('perfect'); continue }
     play(k)
     const y = a.y || 0
@@ -224,7 +240,7 @@ function paint(s) {
   view.joy = s.joy
   for (const q of s.panes) {
     view.begin(q.part)
-    const k = s.g.single ? usual() : devs[q.i], who = { ...q, signs: signsOf(k), touch: k === 'touch', hand: hand(q) }
+    const k = s.g.single ? usual() : devs[q.i], who = { ...q, signs: signsOf(k), touch: k === 'touch', hand: hand(q), beat: toBeat(s, q) }
     if (s.isRace) view.race(s.e, s.lanes.map(l => ({ ...l, me: l.r === q.act })), q.act, q.cam, s.race); else view.field(q.act, q.cam, who)
     if (q.act.done && s.panes.some(o => !o.act.done)) who.note = q.note ? `${q.note}, waiting for the others` : 'Waiting for the others'
     view.hud(s.e, who, s.race)
@@ -335,7 +351,22 @@ const wire = new Setup($('wire'), {
   full: () => wide(null, true),
   done(yes) { if (yes && !phone && (wire.sure || pads().length)) { set.tv = far || set.tv; save() } look(); if (shown === 'menu') home(); $(shown || 'menu').querySelector('.main')?.focus({ preventScroll: true }) }
 })
-const menu = new Menu({
+// What lies in the same row or column comes before what is only near.
+class Ways extends Menu {
+  // After the page was drawn anew the chosen one may lie elsewhere.
+  settle() { const e = document.activeElement; if (e?.matches('.over button, .over input')) { const b = e.getBoundingClientRect(); this.at = { x: b.left + b.width / 2, y: b.top + b.height / 2 } } }
+  go(dx, dy) { this.way = [dx, dy]; try { super.go(dx, dy) } finally { this.way = null } }
+  list() {
+    const l = super.list(), e = document.activeElement
+    if (!this.way || !l.includes(e)) return l
+    const [dx, dy] = this.way, a = e.getBoundingClientRect(), same = l.filter(o => {
+      const b = o.getBoundingClientRect()
+      return dx ? Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 8 && (b.left - a.left) * dx > 4 : Math.min(a.right, b.right) - Math.max(a.left, b.left) > 8 && (b.top - a.top) * dy > 4
+    })
+    return same.length ? [e, ...same] : l
+  }
+}
+menu = new Ways({
   root: () => $(shown || 'menu'),
   back() { if (shown === 'pause') pause(false) },
   go() { $(shown)?.querySelector('.main:not(:disabled)')?.click() },
@@ -346,6 +377,10 @@ $('stop').addEventListener('click', () => pause(true))
 
 addEventListener('keydown', e => {
   unlock()
+  if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.matches('input')) {
+    if (e.code === 'KeyF') wide()
+    if (e.code === 'KeyM') { set.sound = sound.on = !set.sound; save(); if (shown === 'menu') home(); else if (shown === 'pause') hold('Pause') }
+  }
   // The one that has just paused the game does not go on with it as well.
   if (!shown || e.defaultPrevented) return
   // Held since the game: that is no wish to go on.
@@ -379,7 +414,7 @@ function idle(dt) {
   view.race(demo.e, demo.lanes, demo.lanes.reduce((a, l) => l.r.x > a.r.x ? l : a).r, demo.cam, { phase: 'go', t: demo.t }, true)
   view.end()
 }
-let then = 0, had = -1, wasOn = ''
+let then = 0, wasOn = ''
 function frame(now) {
   requestAnimationFrame(frame)
   const ms = now - then, dt = Math.min(.1, Math.max(0, ms / 1000))
@@ -407,6 +442,6 @@ function frame(now) {
   } else { cheer(0); idle(dt) }
 }
 // For the tests in a browser.
-if (new URLSearchParams(location.search).has('test')) window.sports = { get session() { return session }, get shown() { return shown }, input, set, devs: () => devs, view }
+if (new URLSearchParams(location.search).has('test')) window.sports = { get session() { return session }, get shown() { return shown }, input, set, devs: () => devs, view, menu }
 home(); open('menu')
 requestAnimationFrame(t => { then = t; frame(t) })

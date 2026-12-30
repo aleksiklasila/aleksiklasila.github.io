@@ -228,7 +228,8 @@ export class Attempt {
       return
     }
     const s = this.id === 'high' ? 2.85 + .315 * this.v : this.id === 'long' ? 3.8 + .5 * this.v : 3.2 + .37 * this.v
-    this.vx = s * Math.cos(a); this.vy = s * Math.sin(a); this.t0 = 0
+    // Over the bar one keeps some of the speed, so there is more room for when to jump.
+    this.vx = s * Math.cos(a) + (this.id === 'high' ? .13 * this.v : 0); this.vy = s * Math.sin(a); this.t0 = 0
     this.says.push('jump')
   }
   sling() {

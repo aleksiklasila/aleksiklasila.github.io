@@ -58,7 +58,7 @@ function skeet(v, a, turn, cam, who) {
   const bx = cx, by = h * .99, g = [bx + fx * s * .42 + s * .12, by - s * (1.32 - kick) - fy * s * .2]
   line(c, [[bx + s * .2, by - s * .62], g], s * .09, '#4a5160', s * .05)
   c.fillStyle = INK; c.beginPath(); c.ellipse(bx, by + s * .1, s * .62, s * .82, 0, 0, 7); c.fill(); c.fillStyle = who.look.shirt; c.beginPath(); c.ellipse(bx, by + s * .1, s * .57, s * .77, 0, 0, 7); c.fill()
-  c.fillStyle = '#ffffffc0'; c.fillRect(bx - s * .17, by - s * .42, s * .34, s * .26); v.text('1', bx, by - s * .2, s * .24, INK, 'center', 0)
+  c.fillStyle = '#ffffffc0'; c.fillRect(bx - s * .17, by - s * .42, s * .34, s * .26); v.text(who.i + 1, bx, by - s * .2, s * .24, INK, 'center', 0)
   disc(c, bx, by - s * .86, s * .3, INK); disc(c, bx, by - s * .86, s * .26, who.look.hair); disc(c, bx - s * .27, by - s * .84, s * .08, '#e2574c'); disc(c, bx + s * .27, by - s * .84, s * .08, '#e2574c')
 }
 
@@ -135,9 +135,9 @@ function level(v, x, y, w, t) {
 }
 
 function ski(v, a, turn, cam, who) {
-  const { c, w, h, u } = v, flies = a.phase === 'fly', z = flies ? clamp(9 / (a.high + 7), .5, 1) : 1, first = cam.new
+  const { c, w, h, u } = v, flies = a.phase === 'fly', z = flies ? clamp(11 / (a.high + 8.5), .42, 1) : 1, first = cam.new
   cam.z = first ? 1 : lerp(cam.z, z, .05)
-  const s = v.s = Math.min(w / 17, h / 9.5) * cam.z, ly = flies ? a.y - Math.min(4, a.high * .35) : a.y
+  const s = v.s = Math.min(w / 17, h / 9.5) * cam.z, ly = flies ? a.y - a.high * .4 : a.y
   cam.x = first ? a.x + 4 : lerp(cam.x, a.x + w / s * .12, .2); cam.y = first ? ly : lerp(cam.y, ly, .2); cam.new = false
   const X = x => (x - cam.x) * s + w * .5, Y = y => h * .56 - (y - cam.y) * s, from = Math.floor(cam.x - w / s / 2) - 2, to = from + w / s + 5
   air(v, '#4a8fd0', '#e6f3fb'); land(v, cam.x * s, ['#c6d8e8', '#a9c2d6', '#87a6bd'], .6, true)

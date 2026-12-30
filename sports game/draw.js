@@ -47,7 +47,7 @@ export class View {
     const px = Math.round(x * W), py = Math.round(y * H)
     this.w = Math.round((x + w) * W) - px; this.h = Math.round((y + h) * H) - py
     c.beginPath(); c.rect(px, py, this.w, this.h); c.clip(); c.translate(px, py)
-    this.u = clamp(Math.min(this.w / 860, this.h / 400), .8 * this.k, 2.4)
+    this.u = clamp(Math.min(this.w / 860, this.h / 400) * (part[2] < 1 || part[3] < 1 ? 1.18 : 1) * (this.far ? 1.12 : 1), .8 * this.k, 2.6)
     return c
   }
   end() {
@@ -426,6 +426,7 @@ export class View {
     c.fillStyle = '#fff'; c.textAlign = 'left'; c.fillText(p.name, pad + 28 * u, pad + 21.5 * u)
     const has = medal(e, isRace ? o.result : o.best), next = has < 0 ? 2 : has - 1
     if (next >= 0 && !o.done) { const [name, , col] = MEDALS[next]; c.fillStyle = INK; c.beginPath(); c.arc(pad + 9 * u, pad + 46 * u, 7.5 * u, 0, 7); c.fill(); c.fillStyle = col; c.beginPath(); c.arc(pad + 9 * u, pad + 46 * u, 5.5 * u, 0, 7); c.fill(); this.text(`${name} ${show(e, target(e, next))}`, pad + 22 * u, pad + 51 * u, 14 * u, '#fff', 'left') }
+    if (p.beat && !o.done) this.text(p.beat, pad, pad + 72 * u, 14 * u, '#dbe8f7', 'left')
     // The time or the attempts. The button to pause is in the corner of the first one.
     const right = w - pad - (p.corner ? 56 * this.k : 0), side = (t, y, size, col) => this.text(t, right, pad + y * u, size * u, col, 'right')
     if (isRace) side((o.result ?? o.t).toFixed(2), 27, 32, o.result ? GOLD : '#fff')
@@ -469,16 +470,18 @@ export class View {
       else if (a.phase === 'fly' && a.thing) big = Math.max(0, a.thing.x).toFixed(1)
       else if (a.phase === 'fly' && e.id === 'ski') { if (a.x > 5) big = a.x.toFixed(0) }
       else if (a.phase === 'plant') { big = `Hold ${p.signs[2]}!`; col = GOLD }
+      // Until it went well once: when to press.
+      else if (a.phase === 'run' && o.best == null && (ZONE[e.id] ? a.x > ZONE[e.id][0] : ['long', 'triple', 'javelin'].includes(e.id) && a.x > -2.6)) { big = `Hold ${p.signs[2]}!`; col = GOLD }
       else if (e.id === 'ski' && a.phase === 'ready') { big = `Jump ${o.list.length + 1}`; small = `${p.signs[2]} to go` }
       else if ((a.phase === 'run' || a.phase === 'ready') && a.t < 2.2 && !(a.v > 1)) { big = e.kind === 'high' ? show(e, a.bar) : e.kind === 'score' ? 'Ready?' : `Attempt ${o.list.length + 1}`; small = e.tip.split('. ')[0] }
       else if (a.left < 10) small = `${Math.ceil(a.left)} seconds left`
     }
-    const y = h * (e.id === 'archery' ? .12 : e.id === 'ski' ? .2 : e.id === 'lift' ? .36 : e.id === 'kayak' ? .32 : .25)
+    const y = h * (e.id === 'archery' ? .12 : e.id === 'ski' ? a.phase === 'fly' ? .7 : .2 : e.id === 'lift' ? .36 : e.id === 'kayak' ? .32 : .25)
     if (big) this.text(big, w / 2, y, Math.min(46 * u, w * .09), col)
     if (small) this.text(small, w / 2, y + 30 * u, Math.min(19 * u, w * .036), '#fff')
     // Something that went very well.
     const since = (now - (p.called || -1e9)) / 1000
-    if (since < 1.1 && a.shout) { const k = Math.min(1, since * 9), t = clamp((1.1 - since) * 4, 0, 1); c.globalAlpha = t; this.text(a.shout, w / 2, h * .5 - since * 26 * u, (30 + 14 * (1 - k)) * u, a.shout === 'Fell!' ? '#ff9d94' : GOLD); c.globalAlpha = 1 }
+    if (since < 1.1 && a.shout) { const k = Math.min(1, since * 9), t = clamp((1.1 - since) * 4, 0, 1); c.globalAlpha = t; this.text(a.shout, w / 2, h * (['archery', 'skeet'].includes(e.id) ? .15 : .5) - since * 26 * u, (30 + 14 * (1 - k)) * u, a.shout === 'Fell!' ? '#ff9d94' : GOLD); c.globalAlpha = 1 }
   }
 
   // The best three at the end.

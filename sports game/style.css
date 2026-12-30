@@ -40,7 +40,7 @@ small,.dim{color:var(--dim)}
 .who input{width:100%;min-height:42px;border:2px solid var(--line);border-radius:8px;padding:4px 10px;background:#fff;font-weight:700}
 .who button{font-size:.93em;padding:4px 8px}
 .who button.none{border-color:var(--red);color:var(--red)}
-.sports{display:grid;grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:6px}
+.sports{display:grid;grid-template-columns:repeat(auto-fill,minmax(122px,1fr));gap:6px}
 .sports button{text-align:left;padding:5px 10px;line-height:1.2;display:grid;grid-template-columns:1fr auto;align-items:center;gap:0 6px}
 .sports small{grid-column:1/-1;font-weight:400;font-variant-numeric:tabular-nums}
 .sports [aria-pressed=true] small{color:#dbe8f7}
@@ -83,3 +83,5 @@ tr.me td{background:#e6eefb}
 @media (max-height:560px){.card{gap:8px;padding:10px 14px}h1{font-size:1.5em}button{min-height:36px}button.main{min-height:42px}}
 #menu footer{position:sticky;bottom:-10px;margin:0 -12px -8px;padding:8px 12px;background:var(--paper);border-radius:0 0 12px 12px}
 #card:has(.side){background:none}
+.sports small{white-space:nowrap}
+html.tv .card.wide{width:min(1240px,100%)}

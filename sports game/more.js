@@ -140,7 +140,7 @@ export class Lift extends Try {
 }
 
 // ---- ski jump: push off at the edge, stay level in the air, and land on time.
-const SLOPE = x => x < 0 ? 0 : x < 40 ? .12 + x * .0135 : x < 105 ? .66 : x < 185 ? .66 * (1 - (x - 105) / 80) : 0
+const SLOPE = x => x < 0 ? 0 : x < 72 ? .06 + x * .008 : x < 108 ? .636 : x < 190 ? .636 * (1 - (x - 108) / 82) : 0
 const HILL = [-2.2]
 for (let x = 1; x < 320; x++) HILL[x] = HILL[x - 1] - SLOPE(x - .5)
 export const hill = x => { if (x < 0) return 0; const i = Math.min(318, x | 0); return HILL[i] + (HILL[i + 1] - HILL[i]) * (x - i) }
@@ -159,7 +159,7 @@ export class Ski extends Try {
       this.v += (4.9 - this.v * .045) * dt
       this.x += this.v * dt; this.y = ramp(this.x)
       if (inp.hit && this.x > -25 && !this.pushed) { this.pushed = true; this.push = Math.exp(-((this.x / 3.6) ** 2)); this.says.push('jump'); if (this.push > .85) this.tell('Perfect jump!') }
-      if (this.x >= 0) { this.phase = 'fly'; this.vx = this.v; this.vy = -.4 + 3.8 * this.push; this.turn = (this.dice() - .5) * .8 + (this.pushed ? 0 : .5) }
+      if (this.x >= 0) { this.phase = 'fly'; this.vx = this.v; this.vy = -.4 + 2.9 * this.push; this.turn = (this.dice() - .5) * .8 + (this.pushed ? 0 : .5) }
       return
     }
     this.turn += (this.tilt * 2.4 + Math.sin(this.t * 2.1) * .7 + this.wind * .13) * dt
@@ -167,7 +167,7 @@ export class Ski extends Try {
     this.tilt = clamp(this.tilt + this.turn * dt, -1.3, 1.3)
     if (Math.abs(this.tilt) >= 1.3) this.turn = 0
     const good = Math.max(0, 1 - this.tilt ** 2) * (this.ready ? .35 : 1)
-    this.vy -= G * (1 - .5 * good - this.wind * .012) * dt; this.vx -= this.vx * (.02 + .05 * (1 - good)) * dt
+    this.vy -= G * (1 - .52 * good - this.wind * .012) * dt; this.vx -= this.vx * (.02 + .05 * (1 - good)) * dt
     this.x += this.vx * dt; this.y += this.vy * dt
     if (inp.hit && !this.ready && this.x > 12) { this.ready = true; this.soft = this.high < 3.4; if (this.soft && this.high < 1.6) this.tell('Perfect landing!') }
     if (this.high <= 0) {

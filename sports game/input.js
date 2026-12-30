@@ -52,6 +52,8 @@ export class Input {
   }
   // Nothing is pressed any more, also what was not looked at yet.
   rest() { for (const h of [this.any, ...this.hands.values()]) { h.down.clear(); h.take(); h.let = false } }
+  // Only where someone asked for it.
+  rumble(k, much, time) { if (k?.[0] !== 'p') return; try { pads().find(p => 'p' + p.index === k)?.vibrationActuator?.playEffect?.('dual-rumble', { duration: time, strongMagnitude: much, weakMagnitude: Math.min(1, much * 1.4) })?.catch?.(() => { }) } catch { } }
   // Once for each picture. A trigger counts early and lets go a little later.
   frame() {
     for (const p of pads()) {
