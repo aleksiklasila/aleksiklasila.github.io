@@ -2,9 +2,14 @@
 // hands. With a split screen there is one for each.
 import { Scene, PerspectiveCamera, Mesh, MeshBasicMaterial, DirectionalLight, HemisphereLight, Group, Vector3, SphereGeometry, Sprite, SpriteMaterial, AdditiveBlending } from './lib/three.js'
 import { eye } from './physics.js'
-import { gunMesh, gunShape, armShape } from './models.js'
+import { gunMesh, gunShape } from './guns.js'
+import { Clay } from './models.js'
+import { armShape } from './arms.js'
 import { Lean } from './lean.js'
 import { clamp, lerp, ahead, turn, yawTo } from './shared.js'
+
+let brass = null
+const shell = () => brass ??= new Clay().rod(0, 0, 0, .0056, .036, '#c9973e', { sides: 8 }).done()
 
 export class Cam {
   constructor(view) {
@@ -41,8 +46,8 @@ export class Cam {
       this.hands.clear()
       const skin = this.skin = view.light_ ? this.lean ??= view.lean.hands() : view.skin
       this.gun = gunMesh(key, skin)
-      this.right = new Mesh(armShape(p.team, p.look, false), skin)
-      this.left = new Mesh(armShape(p.team, p.look, true), skin)
+      this.right = new Mesh(armShape(p.team, p.look, 'grip'), skin)
+      this.left = new Mesh(armShape(p.team, p.look, at.small ? 'over' : 'under'), skin)
       this.gun.add(this.right)
       if (at.left) this.gun.add(this.left)
       if (at.hole) { this.dot.position.set(...at.hole); this.gun.add(this.dot) }
@@ -50,6 +55,7 @@ export class Cam {
       this.gun.add(this.flash)
       this.hands.add(this.gun)
       this.shots = p.shots
+      this.shotFor = 9; this.round = this.rounds = 0
     }
     const w = f.gun(p), speed = p.ground ? Math.hypot(p.vx, p.vz) : 0
     this.bob += dt * (speed * 1.75 + .9)
@@ -57,7 +63,8 @@ export class Cam {
       this.shots = p.shots
       this.kick = Math.min(1.5, this.kick + (w.melee ? 0 : .55 + w.kick[0] * .3))
       if (!w.melee) { this.flashFor = .045; this.flash.material.rotation = Math.random() * 6; this.flash.scale.setScalar((w.pellets > 1 || w.scope ? .5 : .32) * (.8 + Math.random() * .4)) }
-      this.shotFor = 0
+      this.shotFor = 0; this.rounds++
+      if (at.out && !at.pump && !at.turn) this.eject(at)
     }
     this.shotFor = (this.shotFor || 0) + dt
     this.kick *= Math.exp(-dt * 15)
@@ -77,18 +84,61 @@ export class Cam {
     g.rotation.set(this.kick * .05 * (1 - a * .75) - up2 * .7 + dip * .34 - run * .3 + this.sway.y * b, this.sway.x * b + run * .75 - dip * .2, -dip * .42 + run * .1 + Math.cos(this.bob) * .012 * m)
     if (this.swing > 0) { const s = Math.sin((1 - this.swing) * Math.PI); g.position.z -= s * .26; g.position.x -= s * .15; g.position.y += s * .07; g.rotation.y += s * .7; g.rotation.x += s * .1 }
     if (at.left) {
-      const l = at.left, out = load > .18 && load < .62 ? Math.sin((load - .18) / .44 * Math.PI) : 0, goes = p.load > 0 && !at.pump ? clamp(Math.min(load * 9, (1 - load) * 6), 0, 1) : 0
-      const pump = at.pump && !p.load && this.shotFor > .2 && this.shotFor < .55 ? Math.sin((this.shotFor - .2) / .35 * Math.PI) * .09 : at.pump && p.load > 0 ? Math.abs(Math.sin(load * 22)) * .05 : 0
-      this.left.position.set(lerp(l[0], 0, goes), lerp(l[1], -.14, goes) - out * .17, lerp(l[2], -.12, goes) + out * .1 + pump)
-      if (g.mag) { g.mag.position.y = at.pump ? 0 : -out * .2; g.mag.position.z = at.pump ? pump : out * .05 }
+      // The left hand fetches the magazine, or slides the pump.
+      const l = at.small ? [0, 0, 0] : at.left, out = load > .16 && load < .6 ? Math.sin((load - .16) / .44 * Math.PI) : 0, goes = p.load > 0 && !at.pump ? clamp(Math.min(load * 9, (1 - load) * 6), 0, 1) : 0, s = this.shotFor
+      const pump = !at.pump ? 0 : p.load > 0 ? 0 : s > .2 && s < .55 ? Math.sin((s - .2) / .35 * Math.PI) * at.slide : 0, feed = at.pump && p.load > 0 ? Math.abs(Math.sin(load * 13)) * dip : 0
+      const to = at.small ? [-.01, -.1, .0] : [0, -.1, -.13]
+      this.left.position.set(lerp(l[0], to[0], goes) - feed * .02, lerp(l[1], to[1], goes) - out * .17 - feed * .05, lerp(l[2], to[2], goes) + out * .1 + pump + feed * .2)
+      this.left.rotation.z = -out * .3
+      if (g.mag) {
+        if (at.pump) g.mag.position.z = pump
+        else if (at.drum) {
+          // The cylinder turns by one with each shot, and swings out to be filled.
+          this.round += (this.rounds * 1.0472 - this.round) * Math.min(1, dt * 22)
+          const c = Math.cos(this.round), n = Math.sin(this.round), y = at.drum[1], open = clamp(out * 2.2, 0, 1)
+          g.mag.rotation.z = this.round; g.mag.position.set(n * y - open * .042, y - c * y - open * .012, 0)
+        } else { g.mag.position.set(0, -out * .2, out * .05); g.mag.rotation.x = -out * .35 }
+      }
     }
+    this.moves(at, p, load, dt)
     this.dot.visible = !!at.hole && a > .55
     this.hands.visible = !(w.scope && a > .93)
     // In the shade the gun is in the shade too.
     if (!(view.frames % 6)) this.lit = view.world.ray(p.x, p.y + 1.5, p.z, ...view.air.sun.value.toArray(), 90) >= 90 ? 1 : 0
     this.sun.intensity += ((this.lit ? view.mood.power * .75 : .2) - this.sun.intensity) * Math.min(1, dt * 7)
-    this.dome.intensity += (view.mood.fill * .8 * (.45 + .55 * view.roomy(p)) - this.dome.intensity) * Math.min(1, dt * 4)
+    this.dome.intensity += (view.mood.fill * .8 * (.68 + .32 * view.roomy(p)) - this.dome.intensity) * Math.min(1, dt * 4)
     if (this.skin === this.lean) Lean.hold(this.lean, this.sun, this.dome)
+  }
+
+  // What slides back with each shot, and by hand when a new magazine is in.
+  moves(at, p, load, dt) {
+    const b = this.gun.bolt, s = this.shotFor
+    if (b && at.slide) {
+      let back = 0, up = 0
+      if (at.pump) back = p.load > 0 ? 0 : s > .2 && s < .55 ? Math.sin((s - .2) / .35 * Math.PI) : 0
+      else if (at.turn) { const t = clamp((s - .28) / .75, 0, 1); up = clamp(Math.min(t * 6, (1 - t) * 6), 0, 1); back = clamp(Math.min((t - .16) * 5, (.84 - t) * 5), 0, 1); if (p.load > 0) { up = clamp(Math.min(load * 9, (1 - load) * 9), 0, 1); back = clamp(Math.min((load - .1) * 9, (.9 - load) * 9), 0, 1) } }
+      else back = Math.max(s < .025 ? 1 : 1 - (s - .025) * 22, 0, load > .68 && load < .86 ? Math.sin((load - .68) / .18 * Math.PI) : 0, at.small && load > .1 && load < .74 ? .9 : 0)
+      b.position.z = back * at.slide
+      if (at.turn) { const c = Math.cos(up * .9), n = Math.sin(up * .9); b.rotation.z = up * .9; b.position.x = n * .064; b.position.y = .064 - c * .064 }
+      if ((at.pump || at.turn) && this.wasBack < .5 && back >= .5 && !(p.load > 0)) this.eject(at)
+      this.wasBack = back
+    }
+    // Empty cases fly to the right.
+    for (const c of this.cases || []) {
+      if (!c.visible) continue
+      c.for += dt; c.go.y -= dt * 6.5
+      c.position.addScaledVector(c.go, dt); c.rotation.x += dt * 21; c.rotation.y += dt * 13
+      if (c.for > .6) c.visible = false
+    }
+  }
+  eject(at) {
+    this.cases ??= Array.from({ length: 6 }, () => { const m = new Mesh(shell(), this.skin); m.visible = false; m.go = new Vector3(); this.own.add(m); return m })
+    const c = this.cases[this.next = ((this.next || 0) + 1) % this.cases.length], r = Math.random
+    this.own.updateMatrixWorld(true)
+    c.material = this.skin; c.visible = true; c.for = 0
+    this.gun.localToWorld(c.position.set(...at.out))
+    c.go.set(1.1 + r() * .5, .9 + r() * .5, .25 + r() * .3)
+    c.scale.setScalar(at.pump ? 1.9 : at.small ? .8 : 1)
   }
 
   // Puts the eye where it belongs. look: { yaw, pitch } of the one who plays,

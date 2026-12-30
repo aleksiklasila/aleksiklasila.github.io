@@ -81,6 +81,8 @@ export class Stage {
     return this.regions().some(o => inside(o, p)) ? '' : 'out'
   }
   // Seconds until the place that someone is at is lost, or 0.
+  // How far it is to where one may be.
+  off(p) { return this.regions().reduce((m, o) => Math.min(m, Math.hypot(Math.max(0, o.x1 - p.x, p.x - o.x2), Math.max(0, o.z1 - p.z, p.z - o.z2))), 30) }
   leaves(p) {
     if (this.map.regions.some(o => has(o, this.n) && inside(o, p))) return 0
     return this.regions().some(o => inside(o, p)) ? Math.max(1, Math.ceil(GRACE - this.t)) : 0

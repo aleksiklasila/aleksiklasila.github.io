@@ -8,12 +8,14 @@ import { ZEDS, summon } from './zeds.js'
 import { WEAPONS, NADE } from './weapons.js'
 import { STEP } from './shared.js'
 
-// REST: between two rounds. HELP: how long it takes to get someone up.
-export const REST = 9, HELP = 3
+// REST: between two rounds.
+export const REST = 9
 const SAFE = 2.5
-// By how hard it is: how much they take, how many come. A map without much room
-// has less of them: map.much.
-const HARD = [[.7, .75], [.92, .9], [1.15, 1.1], [1.4, 1.3]]
+// Normal, hard and extreme are 10, 15 and 20 rounds. Each: how much they take, how
+// many come, and how much health the end of a round gives back. A map without much
+// room has less of them: map.much.
+const HARD = [[.6, .65, 60], [.68, .72, 45], [.72, .74, 35]]
+const hardOf = goal => HARD[goal > 15 ? 2 : goal > 10 ? 1 : 0]
 // Which kinds come how often, from the round on in which they were first there.
 const MIX = { runner: .2, welder: .16, hulk: .07, bloater: .1, spitter: .11 }
 
@@ -26,7 +28,7 @@ export class Horde extends Game {
     this.rests = REST - 3
     this.queue = []
     this.late = 0
-    this.lives = 0
+    this.hard = hardOf(this.goal)
     this.heals = 70
     this.crowd = o.crowd || 22
     this.packs = []
@@ -64,8 +66,7 @@ export class Horde extends Game {
     }
     return best
   }
-  spawn(p) { if (p.zed) return; super.spawn(p); p.safe = SAFE; p.out = p.help = 0; p.yaw = Math.atan2(p.x - this.stage.newest().at[0], p.z - this.stage.newest().at[2]) }
-  rise(p, hp) { const { x, y, z, yaw } = p; this.place(p, x, y, z, yaw); p.life++; p.safe = SAFE; p.hp = hp; p.out = p.help = 0; p.goes = null; p.brain?.reset(); this.say({ e: 'spawn', p: p.id, x, y, z, yaw, life: p.life, kit: p.kit, rank: 0 }); this.say({ e: 'hurt', p: p.id, by: p.id, d: 0, hp, head: false }) }
+  spawn(p) { if (p.zed) return; super.spawn(p); p.safe = SAFE; p.out = 0; p.yaw = Math.atan2(p.x - this.stage.newest().at[0], p.z - this.stage.newest().at[2]) }
 
   unsafe(p) { return !!this.stage.peril(p) || !!this.stage.leaves(p) }
   // Where a bot has to be, if anywhere: out of what is lost, with the others,
@@ -73,8 +74,6 @@ export class Horde extends Game {
   post(p) {
     const { stage } = this, r = stage.newest(), at = ([x, y, z]) => ({ x, y, z })
     if (stage.peril(p) || stage.leaves(p)) return at(r.at)
-    const down = this.soldiers.find(q => !q.zed && !q.alive && q.life && Math.hypot(q.x - p.x, q.z - p.z) < 25 && !stage.peril(q))
-    if (down) return down
     const g = p.guns[0], w = WEAPONS[g.key], dry = (g.mag + g.spare) / (w.mag + w.spare)
     let best = null, near = dry < .4 || p.hp < 50 ? 30 : 9
     for (const k of this.packs) { const d = Math.hypot(k.x - p.x, k.y - p.y, k.z - p.z); if (d < near && !stage.peril(k)) { near = d; best = k } }
@@ -102,25 +101,22 @@ export class Horde extends Game {
     if (this.leaves) { this.leaves = false; for (const p of this.soldiers.filter(p => p.zed && !p.alive && p.gone > 3)) this.remove(p) }
     if (this.rests > 0) { if ((this.rests -= STEP) <= 0) this.begin() } else { this.pour(); if (!this.left) this.clear() }
   }
-  // Those who play: whether they are where they may be, and who gets up again.
+  // Those who play: whether they are where they may be.
   keeps(p) {
     const { stage } = this
-    if (p.alive) {
-      const w = stage.peril(p)
-      p.out = w ? (p.out || 0) + STEP : Math.max(0, (p.out || 0) - STEP * 2)
-      if (w && this.time > (p.burnt || 0) && (w === 'hot' || p.out > 3) && !p.away) { p.burnt = this.time + .5; this.hurt(p, w === 'hot' ? 14 : 5 + p.out * 1.4, p, w === 'hot' ? 'heat' : w === 'water' ? 'sea' : 'gas', false) }
-      return
-    }
-    const by = this.soldiers.find(q => q.alive && !q.zed && Math.hypot(q.x - p.x, q.z - p.z) < 1.7 && Math.abs(q.y - p.y) < 1.5)
-    p.help = by && p.life ? (p.help || 0) + STEP : 0
-    if (p.help > HELP && !stage.peril(p)) this.rise(p, 60)
+    if (!p.alive) return
+    const w = stage.peril(p)
+    p.out = w ? (p.out || 0) + STEP : Math.max(0, (p.out || 0) - STEP * 2)
+    // The further out, the worse it is.
+    if (w && this.time > (p.burnt || 0) && (w === 'hot' || p.out > 2) && !p.away) { p.burnt = this.time + .5; this.hurt(p, w === 'hot' ? 14 : 5 + stage.off(p) * 1.2, p, w === 'hot' ? 'heat' : w === 'water' ? 'sea' : 'gas', false) }
   }
 
   // ---- rounds
   begin() {
-    const n = this.round, many = this.people.filter(p => !p.away).length || 1, [, much] = HARD[this.level], boss = n % 5 === 0
+    const n = this.round, many = this.people.filter(p => !p.away).length || 1, [, much] = this.hard, boss = n % 5 === 0
     let k = Math.round((7 + n * 1.3) * (.6 + .4 * many) * much * (this.map.much || 1) * (boss ? .65 : 1))
-    const order = this.map.foes, known = order.slice(0, Math.floor((n - 1) / 5)).filter(z => z !== 'boss')
+    // The last round is always that of the red one.
+    const foe = n >= this.goal ? 'boss' : this.map.foes[n / 5 - 1], order = this.map.foes, known = order.slice(0, Math.floor((n - 1) / 5)).filter(z => z !== 'boss')
     this.queue = []
     while (k--) {
       let kind = 'walker', v = this.dice()
@@ -128,11 +124,11 @@ export class Horde extends Game {
       this.queue.push(kind)
     }
     if (boss) {
-      const z = order[Math.min(order.length, n / 5) - 1], l = z === 'boss' ? 1 : Math.round((z === 'hulk' ? 1 : 2) + many * (z === 'hulk' ? .5 : 1) + n / 12)
+      const z = foe, l = z === 'boss' ? 1 : Math.round((z === 'hulk' ? 1 : 2) + many * (z === 'hulk' ? .5 : 1) + n / 12)
       this.queue.splice(1, 0, ...Array(l).fill(z))
     }
     this.many = many
-    this.say({ e: 'round', n, left: this.queue.length, boss: boss ? order[Math.min(order.length, n / 5) - 1] : '' })
+    this.say({ e: 'round', n, left: this.queue.length, boss: boss ? foe : '' })
   }
   calls() { return this.soldiers.filter(p => p.zed && p.alive).length < 9 }
   // They do not come all at once.
@@ -142,7 +138,7 @@ export class Horde extends Game {
     if (this.soldiers.filter(p => p.zed).length >= Math.min(this.crowd, (2 + this.many * 4 + this.round * .4) * (this.map.much || 1))) return
     const at = this.hole()
     this.late = Math.max(.7, 2 - this.round * .06) / (.4 + .45 * this.many) / (this.map.much || 1) * (.6 + this.dice() * .8)
-    if (at) { const z = this.queue.shift(), more = z === 'boss' ? { name: this.map.boss } : {}; this.enter(summon(this, z, [at.x, at.y, at.z], { round: this.round, hard: HARD[this.level][0], many: this.many, ...more }), at) }
+    if (at) { const z = this.queue.shift(), more = z === 'boss' ? { name: this.map.boss } : {}; this.enter(summon(this, z, [at.x, at.y, at.z], { round: this.round, hard: this.hard[0], many: this.many, ...more }), at) }
   }
   enter(p, h) { if (h.to) p.brain.leap({ over: h.over, b: h.to, time: h.time }, h.v) }
   // Where the next one comes from: near someone, but not in front of the eyes.
@@ -180,7 +176,13 @@ export class Horde extends Game {
     this.rests = REST
     this.stage.go(this.round)
     this.lock()
-    for (const p of this.people) if (!p.alive && !p.away) p.back = Math.min(p.back, 1); else for (const g of p.guns) { const w = WEAPONS[g.key]; if (!w.melee) g.spare = Math.min(w.spare, g.spare + w.mag) }
+    // Whoever fell is back, and everyone has all bullets again.
+    for (const p of this.people) {
+      if (!p.alive) { if (!p.away) p.back = Math.min(p.back, 1); continue }
+      gives(p, 'all')
+      p.hp = Math.min(100, p.hp + this.hard[2])
+      this.say({ e: 'hurt', p: p.id, by: p.id, d: 0, hp: p.hp, head: false })
+    }
     this.say({ e: 'stage', n: this.round, k: this.stage.since })
   }
 
@@ -197,11 +199,9 @@ export class Horde extends Game {
       const b = ZEDS[p.zed].bursts
       if (b) this.boom({ id: 0, by: p.id, x: p.x, y: p.y + .8, z: p.z, ...b })
       this.drops(p, by)
-    } else { p.deaths++; p.back = Infinity; p.help = 0 }
+    } else { p.deaths++; p.back = Infinity }
     this.say({ e: 'kill', p: p.id, by: by.id, w, head, row: by.row, multi: by.multi, list: this.tally(), score: this.score.slice(), up: 0 })
     if (p.zed || this.people.some(q => q.alive || q.away)) return
-    // Alone one gets a second chance, and a third one.
-    if (this.lives-- > 0) { p.back = 4; this.say({ e: 'lives', p: p.id, n: this.lives }); return }
     this.score = [0, this.round - 1, 1]
     this.finish()
   }
@@ -218,7 +218,7 @@ export class Horde extends Game {
     this.say({ e: 'pack', id: k.id, x: k.x, y, z: k.z, what })
   }
   take(p, k) {
-    if (k.what === 'heal') p.hp = Math.min(100, p.hp + 50)
+    if (k.what === 'heal') p.hp = 100
     gives(p, k.what)
   }
   finish() {
@@ -258,8 +258,6 @@ export function advice(f, p) {
   if (w === 'out') return f.map.warn || 'You cannot stay here: get back!'
   const l = s.leaves(p)
   if (l) return `This part is lost in ${l}`
-  const down = f.soldiers.find(q => q !== p && !q.zed && !q.alive && q.life && Math.hypot(q.x - p.x, q.z - p.z) < 1.7 && Math.abs(q.y - p.y) < 1.5)
-  if (down) return `Getting ${down.name} up: stay close`
   if (s.lift(p) >= 0) return 'The lift goes: stay in'
   return ''
 }

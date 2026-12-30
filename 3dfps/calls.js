@@ -20,9 +20,8 @@ export function called(g, e, { all, play, own }) {
   } else if (e.e === 'stage') {
     play('over', .5)
     const opens = g.map.regions.some(o => o.from === e.n), lost = g.map.regions.some(o => o.until === e.n - 1), lift = g.map.lifts?.some(l => l.from === e.n)
-    all((s, me) => { if (me.alive) s.input.rumble(.3, 200); s.hud.call('Round over', lift ? 'The lift works now' : opens ? 'The way on is open' : 'Take a breath'); if (lost) s.hud.news(`This part is lost in ${GRACE} seconds: go on`, 5200) })
-  } else if (e.e === 'lives') all((s, me) => { if (me === p) s.hud.news(e.n ? `You get up again. ${e.n} more time${e.n > 1 ? 's' : ''} after that` : 'You get up again, for the last time', 4200) })
-  else if (e.e === 'lift') play('lift', 1, e.ids.some(id => own(g.find(id))) ? null : p)
+    all((s, me) => { if (me.alive) s.input.rumble(.3, 200); s.hud.call('Round over', lift ? 'The lift works now' : opens ? 'The way on is open' : 'All bullets are back'); if (lost) s.hud.news(`This part is lost in ${GRACE} seconds: go on`, 5200) })
+  } else if (e.e === 'lift') play('lift', 1, e.ids.some(id => own(g.find(id))) ? null : p)
   else if (e.e === 'claw') play('claw', .8, p)
   else if (e.e === 'roar') play('roar', 1.5, p)
   else if (e.e === 'spit') play('spit', 1, p)

@@ -154,6 +154,35 @@ function relief(t, deep) {
   return n
 }
 
+// What cloth, skin and guns are covered with. Red: threads and scratches. Green:
+// large spots, for camouflage. Blue: drops and runs.
+export function threads() {
+  const N = 256, r = dice(91), out = new Uint8ClampedArray(N * N * 4), wrap = v => (v + N) % N
+  const soft = cells => { const v = Array.from({ length: cells * cells }, () => r()), at = (x, y) => v[(y % cells) * cells + x % cells], s = t => t * t * (3 - 2 * t); return (x, y) => { const a = x / N * cells, b = y / N * cells, i = Math.floor(a), j = Math.floor(b), p = s(a - i), q = s(b - j); return (at(i, j) * (1 - p) + at(i + 1, j) * p) * (1 - q) + (at(i, j + 1) * (1 - p) + at(i + 1, j + 1) * p) * q } }
+  const a = soft(6), b = soft(14), c = soft(34), d = soft(90), drops = new Float32Array(N * N)
+  for (let i = 0; i < 150; i++) {
+    const x = r() * N, y = r() * N, s = r() < .12 ? 12 + r() * 16 : 1.5 + r() * 5, l = r() < .3 ? s * (2 + r() * 5) : 0, top = .3 + r() * .7
+    for (let v = -s * 1.3; v < s * 1.3 + l; v++) for (let u = -s * 1.3; u < s * 1.3; u++) {
+      const o = Math.max(1 - Math.hypot(u, v) / s, v > 0 && l ? (1 - v / (l + s)) * (1 - Math.abs(u) / (s * .3 + 1)) : 0) + (c(wrap(x + u), wrap(y + v)) - .5) * .7, k = wrap(Math.round(y + v)) * N + wrap(Math.round(x + u))
+      drops[k] = Math.max(drops[k], Math.min(1, o * 1.6) * top)
+    }
+  }
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = (y * N + x) * 4, weave = ((x + (y >> 1)) % 4 < 2 ? .06 : -.06) + ((x - y + N) % 8 < 1 ? -.05 : 0)
+    out[i] = 255 * (.5 + weave + (c(x, y) - .5) * .38 + (d(x, y) - .5) * .34 + (r() - .5) * .12)
+    out[i + 1] = 255 * (.5 + (a(x, y) * .55 + b(x, y) * .33 + c(x, y) * .12 - .5) * 1.7)
+    out[i + 2] = 255 * drops[y * N + x]
+    out[i + 3] = 255
+  }
+  const v = document.createElement('canvas')
+  v.width = v.height = N
+  v.getContext('2d').putImageData(new ImageData(out, N, N), 0, 0)
+  const t = texture(v, 1)
+  t.colorSpace = NoColorSpace
+  t.anisotropy = 2
+  return t
+}
+
 export const sign = s => texture(draw(512, Math.round(512 * s.h / s.w), (g, w, h) => {
   fill(g, w, h, s.bg); g.strokeStyle = '#e8e4d6'; g.lineWidth = 6; g.strokeRect(9, 9, w - 18, h - 18)
   g.fillStyle = '#f1ede0'; g.textAlign = 'center'; g.textBaseline = 'middle'

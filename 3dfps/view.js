@@ -4,14 +4,17 @@ import { World } from './physics.js'
 import { shapes } from './mesh.js'
 import { Light, ROW } from './light.js'
 import { mood } from './mood.js'
-import { materials, sign, label, blob } from './textures.js'
-import { Soldier, gunMesh, melt, BONES } from './models.js'
+import { materials, sign, label, blob, threads } from './textures.js'
+import { melt } from './models.js'
+import { gunMesh } from './guns.js'
+import { Soldier, muster } from './soldier.js'
+import { BONES } from './body.js'
 import { Undead, ready } from './undead.js'
 import { shut, hot } from './stage.js'
 import { Cam } from './cam.js'
 import { Pace } from './pace.js'
 import { Fx } from './fx.js'
-import { Lean } from './lean.js'
+import { Lean, GRAIN, GRIME } from './lean.js'
 import { dice, clamp, lerp, ahead, TEAMS } from './shared.js'
 
 // The sun's shadow with one look into its map instead of five: the chip mixes four
@@ -127,7 +130,9 @@ export class View {
     t.normalBias = .06
     this.dome_ = new HemisphereLight('#ffffff', '#888888', 3)
     scene.add(this.sun, this.sun.target, this.dome_)
-    this.skin = new MeshLambertMaterial({ vertexColors: true, emissive: '#ffffff', emissiveIntensity: .012 })
+    this.air.grain = threads()
+    this.skin = new MeshLambertMaterial({ vertexColors: true, emissive: '#ffffff', emissiveIntensity: .008 })
+    this.skin.onBeforeCompile = s => this.feels(s)
     this.surfaces = {}
     this.lean = new Lean(this.air)
     this.heavens()
@@ -294,11 +299,13 @@ export class View {
     m.onBeforeCompile = s => {
       cheaper(s)
       for (const k of ['sun', 'skyLow', 'skyTop', 'glow', 'wet', 'lamps', 'lit', 'has']) s.uniforms[k] = air[k]
+      s.uniforms.grime = { value: air.grain }
       s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
         attribute float id; uniform highp sampler2D lit; uniform float has; varying vec3 vBake; varying vec3 vAt; varying vec3 vUp;`).replace('#include <begin_vertex>', `#include <begin_vertex>
         vBake = has > .5 ? texelFetch(lit, ivec2(int(mod(id, ${ROW}.)), int(floor(id / ${ROW}.))), 0).rgb : vec3(.6, .6, .1); vAt = position; vUp = normal;`)
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vBake, vAt, vUp; uniform float wet, lamps; ${NOISE} ${SKY}`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        varying vec3 vBake, vAt, vUp; uniform float wet, lamps; uniform sampler2D grime; ${NOISE} ${SKY} ${GRIME}`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        ${kind === 'screen' ? '' : 'diffuseColor.rgb = grimy(diffuseColor.rgb, grimeAt(vAt, vUp), min(1., vBake.g * 1.25), step(abs(vUp.y), .7));'}
         float shine = ${strong.toFixed(3)}, sharp = ${sharp.toFixed(1)};
         ${wet ? `if (vUp.y > .9 && wet > 0.) { float open = smoothstep(.45, .8, vBake.r); float pool = smoothstep(.62 - wet * .16, .74 - wet * .1, noise(vAt.xz * .23) * .72 + noise(vAt.xz * .9) * .28) * open * ${wet.toFixed(2)}; float damp = open * wet * ${(wet * .5).toFixed(2)};
           normal = normalize(mix(normal, nonPerturbedNormal, pool)); diffuseColor.rgb *= 1. - .5 * max(pool, damp * .8); shine = mix(shine + damp * .3, 1., pool); sharp = mix(sharp, 260., pool); }` : ''}`.replace(slopes ? '' : /nonPerturbedNormal/g, slopes ? '' : 'normal')).replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
@@ -417,9 +424,9 @@ export class View {
       far(-420, -560, rig); far(640, -300, rig).scale.setScalar(.8)
       far(180, 620, [[0, 4, 0, 96, 9, 14], [-36, 14, 0, 13, 13, 12], [6, 11, 0, 58, 6, 13], [-36, 24, 0, 3, 8, 3]])
     } else if (map.site === 'bridge') {
-      const r = dice(map.seed + 5), peak = new MeshLambertMaterial({ vertexColors: true, flatShading: true, fog: false, emissive: haze, emissiveIntensity: .1 }), snow = new Color('#dfe8f0'), rock = new Color('#6d7780'), c = new Color()
+      const r = dice(map.seed + 5), peak = new MeshLambertMaterial({ vertexColors: true, fog: false, emissive: haze, emissiveIntensity: .1 }), snow = new Color('#dfe8f0'), rock = new Color('#6d7780'), c = new Color()
       for (let i = 0; i < 40; i++) {
-        const a = (i + r() * .7) / 40 * 6.283, near = i % 2, d = near ? 330 : 470 + r() * 90, h = near ? 50 + r() * 60 : 110 + r() * 120, g = new CylinderGeometry(3, h * (1 + r() * .4), h, 11, 7), p = g.attributes.position, ink = new Float32Array(p.count * 3), moved = new Map()
+        const a = (i + r() * .7) / 40 * 6.283, near = i % 2, d = near ? 330 : 470 + r() * 90, h = near ? 50 + r() * 60 : 110 + r() * 120, g = new CylinderGeometry(3, h * (1 + r() * .4), h, 19, 11), p = g.attributes.position, ink = new Float32Array(p.count * 3), moved = new Map()
         for (let v = 0; v < p.count; v++) {
           const k = `${p.getX(v).toFixed(1)},${p.getY(v).toFixed(1)},${p.getZ(v).toFixed(1)}`, up = p.getY(v) / h + .5
           if (!moved.has(k)) moved.set(k, [(r() - .5) * h * .26 * (1.1 - up), up > .02 ? (r() - .5) * h * .13 : 0, (r() - .5) * h * .26 * (1.1 - up), r()])
@@ -427,7 +434,7 @@ export class View {
           p.setXYZ(v, p.getX(v) + x, p.getY(v) + y, p.getZ(v) + z)
           c.copy(w * .5 + up > .52 ? snow : rock).lerp(haze, near ? .42 : .64).toArray(ink, v * 3)
         }
-        g.setAttribute('color', new BufferAttribute(ink, 3))
+        g.setAttribute('color', new BufferAttribute(ink, 3)); g.computeVertexNormals()
         const m = new Mesh(g, peak); m.position.set(Math.sin(a) * d, h / 2 - 14, Math.cos(a) * d); away.add(m)
       }
       own(melt(away, peak))
@@ -499,14 +506,28 @@ export class View {
     m.onBeforeCompile = s => {
       cheaper(s)
       Object.assign(s.uniforms, u, { skyLow: this.air.skyLow })
-      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute float bone; uniform mat4 bones[${BONES}];`)
-        .replace('#include <beginnormal_vertex>', 'mat4 own = bones[int(bone)]; vec3 objectNormal = mat3(own) * normal;').replace('#include <begin_vertex>', 'vec3 transformed = (own * vec4(position, 1.)).xyz;')
+      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute vec3 bone; uniform mat4 bones[${BONES}];`)
+        .replace('#include <beginnormal_vertex>', 'mat4 own = bones[int(bone.x)] * (1. - bone.z) + bones[int(bone.y)] * bone.z; vec3 objectNormal = mat3(own) * normal;').replace('#include <begin_vertex>', 'vec3 transformed = (own * vec4(position, 1.)).xyz;')
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float sunny, room; uniform vec3 skyLow;').replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-        reflectedLight.directDiffuse *= sunny; reflectedLight.indirectDiffuse *= .42 + .58 * room; reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1., .82, .58) * (1. - room) * .32;
-        float rim = pow(1. - max(dot(normalize(vNormal), normalize(vViewPosition)), 0.), 3.); reflectedLight.indirectDiffuse += skyLow * rim * (.1 + .22 * room);`)
+        reflectedLight.directDiffuse *= sunny; reflectedLight.indirectDiffuse *= .42 + .58 * room; reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1., .82, .58) * (1. - room) * .42;
+        float rim = pow(1. - max(dot(normalize(vNormal), normalize(vViewPosition)), 0.), 3.); reflectedLight.indirectDiffuse += skyLow * rim * (.05 + .13 * room);`)
+      this.feels(s)
     }
     m.customProgramCacheKey = () => 'cloth'
     return m
+  }
+
+  // Threads, spots and shine on a big shader.
+  feels(s) {
+    s.uniforms.grain = { value: this.air.grain }
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 feel; varying vec4 vFeel;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFeel = feel;').replace('void main() {', 'void main() { vFeel = feel;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform sampler2D grain; varying vec4 vFeel; ${GRAIN}`).replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = grained(diffuseColor.rgb, vFeel.xyz, 1.4 - vFeel.w * .7, vec3(.042, .003, .002));')
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        { vec3 E = normalize(vViewPosition), N = normalize(vNormal); float g = vFeel.w;
+        #if NUM_DIR_LIGHTS > 0
+          reflectedLight.directDiffuse += directionalLights[0].color * RECIPROCAL_PI * (g * .8 * pow(max(dot(N, normalize(E + directionalLights[0].direction)), 0.), 14. + 60. * g)) * step(.0001, dot(reflectedLight.directDiffuse, vec3(1.)));
+        #endif
+          vec3 up = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz); reflectedLight.indirectDiffuse += reflectedLight.indirectDiffuse * 0. + g * .1 * pow(max(dot(N, normalize(E + up)), 0.), 6. + 22. * g); }`)
   }
 
   person(f, p) {
@@ -527,6 +548,7 @@ export class View {
   }
 
   crew(f, k, dt) {
+    if (this.mustered !== f) { this.mustered = f; muster(f.soldiers) }
     for (const p of f.soldiers) {
       const s = this.person(f, p)
       const x = lerp(p.ox ?? p.x, p.x, k), y = lerp(p.oy ?? p.y, p.y, k), z = lerp(p.oz ?? p.z, p.z, k)
@@ -534,15 +556,13 @@ export class View {
       if (!p.life) continue
       s.gone = p.alive ? 0 : s.gone + dt
       const own = this.cams.some(c => c.me === p)
-      // Who can be got up stays where they fell.
-      const stays = f.rules.horde && !p.zed
-      s.shown = (own || stays) && !p.alive ? !p.drowned : s.gone < 2.9 && y > this.map.drowned
+      s.shown = own && !p.alive ? !p.drowned : s.gone < 2.9 && y > this.map.drowned
       if (!s.shown || own && p.alive && this.cams.length < 2) continue
       this.roomy(p)
       const u = s.skin.userData, k2 = Math.min(1, dt * 8)
       u.sunny.value += (p.sunny - u.sunny.value) * k2; u.room.value += (p.room - u.room.value) * k2
       s.hold((p.guns[p.held] || { key: 'mako' }).key)
-      s.show({ x, y, z, vx: p.vx, vy: p.vy, vz: p.vz, yaw: p.yaw, pitch: p.pitch, low: p.low, ground: p.ground, alive: p.alive, climbs: p.climbs, loads: p.load > 0, runs: p.running, sinks: stays ? 0 : Math.max(0, s.gone - 2.2) * .8 }, dt)
+      s.show({ x, y, z, vx: p.vx, vy: p.vy, vz: p.vz, yaw: p.yaw, pitch: p.pitch, low: p.low, ground: p.ground, alive: p.alive, climbs: p.climbs, loads: p.load > 0, runs: p.running, sinks: Math.max(0, s.gone - 2.2) * .8 }, dt)
       if (s.name) s.name.position.set(x, y + (p.alive ? 2.15 - p.low * .5 : .9), z)
       if (!(this.frames % 4)) s.floor = this.world.under(x, y + .3, z, .1)
       s.at = [x, (s.floor ?? y) + .02, z]
@@ -551,14 +571,18 @@ export class View {
   }
 
   // For one of the views: not the own body, and the names of the own side.
-  seen(f, me) {
+  seen(f, me, eye, zoom = 1) {
+    const near = (this.light_ ? 7 : 13) / Math.sqrt(this.cams.length) * zoom
+    this.eye_ = eye
     const spots = this.feet.geometry.attributes.position, S = .65
     let n = 0
     for (const p of f.soldiers) {
       const s = this.people.get(p.id), own = p === me
-      s.body.visible = s.shown && !(own && p.alive) && (own || s.gone < 2.9 || f.rules.horde && !p.zed)
+      // Who is far away needs fewer corners.
+      if (s.shown) { const c = this.eye_, b = s.body.position, d = Math.hypot(b.x - c.x, b.y - c.y, b.z - c.z); s.far(d > near * (s.near ? 1.12 : 1)); s.near = d <= near }
+      s.body.visible = s.shown && !(own && p.alive) && (own || s.gone < 2.9)
       if (s.body.visible && s.at && n < SHADES) { const [x, y, z] = s.at; spots.array.set([x - S, y, z - S, x + S, y, z - S, x + S, y, z + S, x - S, y, z + S], n++ * 12) }
-      if (s.name) s.name.visible = !own && p.life > 0 && (p.alive || !!f.rules.horde) && me.alive && p.team === me.team
+      if (s.name) s.name.visible = !own && p.life > 0 && p.alive && me.alive && p.team === me.team
     }
     this.feet.geometry.setDrawRange(0, n * 6)
     spots.needsUpdate = true
@@ -678,7 +702,7 @@ export class View {
     this.cams.forEach((c, i) => {
       const hands = c.aim(f, looks[i], k, dt), [x, y, w, h] = c.part
       this.dome.position.copy(c.camera.position)
-      if (f) this.seen(f, c.me)
+      if (f) this.seen(f, c.me, c.camera.position, 1 / Math.max(.12, Math.tan(c.camera.fov * .00873)) * .77)
       // Only the first moves on what flies, all others just look at it.
       this.fx.frame(i ? 0 : dt, c.camera.position)
       r.setViewport(x, y, w, h); r.setScissor(x, y, w, h); r.setScissorTest(many)

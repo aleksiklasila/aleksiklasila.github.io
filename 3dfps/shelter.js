@@ -207,5 +207,5 @@ function church(r, q) {
 
 function done(k, more) {
   const { b } = k
-  return { b, ...k.parts, plan: {}, sea: -30, drowned: -20, long: EDGE, wide: EDGE, middle: { name: 'House', x: 6, z: 6 }, much: .72, warn: 'Get back inside!', ...more }
+  return { b, ...k.parts, plan: {}, sea: -30, drowned: -20, long: EDGE, wide: EDGE, middle: { name: 'House', x: 6, z: 6 }, much: .66, warn: 'Get back inside!', ...more }
 }

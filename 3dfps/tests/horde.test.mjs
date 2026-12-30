@@ -1,7 +1,7 @@
 // The survival: rounds, the dead, what opens and what is lost, and guests.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Horde, HELP, advice, gives } from '../horde.js'
+import { Horde, advice, gives } from '../horde.js'
 import { Buddy } from '../buddy.js'
 import { ZEDS, summon } from '../zeds.js'
 import { GRACE, Stage, shut, water } from '../stage.js'
@@ -69,30 +69,24 @@ test('a mask stops bullets, a hulk has to be shot in the head', () => {
   assert.ok(took('hulk', true) > took('hulk', false) * 3)
 })
 
-test('who is down gets up with a friend next to them, or in the next round', () => {
+test('who falls is back in the next round, and nobody can get them up before', () => {
   const g = game('ferry'), [a, b] = g.people
   g.rests = 99
   g.fall(a, b, 'claw', false)
   assert.equal(a.back, Infinity)
   b.x = a.x + .8; b.y = a.y; b.z = a.z
-  assert.match(advice(g, b), /Getting P0 up/)
-  run(g, HELP + .3)
-  assert.ok(a.alive && a.hp >= 60)
-  g.fall(b, a, 'claw', false)
-  a.x += 9
+  run(g, 6)
+  assert.ok(!a.alive)
+  b.hp = 20; b.guns[0].spare = 0
   g.clear()
-  a.x += 30
+  assert.ok(b.hp > 20 && b.hp < 100)
+  assert.equal(b.guns[0].spare, WEAPONS[b.guns[0].key].spare)
   run(g, 1.4)
-  assert.ok(b.alive)
+  assert.ok(a.alive && a.hp === 100)
 })
 
-test('alone one gets up again, but not for ever, and with all down it is over', () => {
+test('with all down it is over, alone too', () => {
   const g = game('cube', 1), p = g.people[0]
-  g.lives = 1
-  g.fall(p, p, 'claw', false)
-  assert.ok(!g.over && p.back < 9)
-  run(g, 4.5)
-  assert.ok(p.alive)
   g.fall(p, p, 'claw', false)
   assert.equal(g.over?.team, 2)
   const h = game('cube', 2)

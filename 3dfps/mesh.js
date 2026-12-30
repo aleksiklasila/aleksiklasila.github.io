@@ -115,10 +115,10 @@ function tube(h, b, c) {
   }
 }
 
-// A lump inside its box: a round one with corners cut at random. Flat sides, as
-// rock and packed snow have them.
+// A lump inside its box: a round one with corners cut at random. Its edges
+// are worn, as those of rock and packed snow are.
 function rock(h, b, c) {
-  const r = dice(b.rock), N = 4, pts = new Map(), X = (b.x1 + b.x2) / 2, Z = (b.z1 + b.z2) / 2, w = (b.x2 - b.x1) / 2, t = b.y2 - b.y1, d = (b.z2 - b.z1) / 2
+  const r = dice(b.rock), N = 5, tris = [], turned = new Map(), pts = new Map(), X = (b.x1 + b.x2) / 2, Z = (b.z1 + b.z2) / 2, w = (b.x2 - b.x1) / 2, t = b.y2 - b.y1, d = (b.z2 - b.z1) / 2
   const cuts = Array.from({ length: 9 }, () => { const n = unit([r() * 2 - 1, r() * 1.3 - .3, r() * 2 - 1]); return [...n, .62 + r() * .3] })
   const at = (x, y, z) => {
     const k = `${x},${y},${z}`
@@ -132,9 +132,10 @@ function rock(h, b, c) {
     }
     return pts.get(k)
   }
-  const tri = (p, q, s) => {
-    const n = unit(cross(sub(q, p), sub(s, p))), a = Math.abs(n[1]) > .6 ? 0 : Math.abs(n[0]) > .6 ? 1 : 2, m = [0, 1, 2].map(i => (p[i] + q[i] + s[i]) / 3), i = h.n, v = .9 + r() * .16, k = c.map(o => o * v)
-    for (const o of [p, q, s]) h.corner(...o, ...n, ...(a === 0 ? [o[0], -o[2]] : a === 1 ? [o[2], o[1]] : [o[0], o[1]]), k, ...m)
+  const tri = (p, q, s) => { const n = cross(sub(q, p), sub(s, p)); tris.push([p, q, s, unit(n)]); for (const o of [p, q, s]) { const t = turned.get(o) || [0, 0, 0]; turned.set(o, t.map((v, i) => v + n[i])) } }
+  const put = (p, q, s, n) => {
+    const a = Math.abs(n[1]) > .6 ? 0 : Math.abs(n[0]) > .6 ? 1 : 2, m = [0, 1, 2].map(i => (p[i] + q[i] + s[i]) / 3), i = h.n, v = .9 + r() * .16, k = c.map(o => o * v)
+    for (const o of [p, q, s]) h.corner(...o, ...unit(unit(turned.get(o)).map((v, i) => v * .7 + n[i] * .3)), ...(a === 0 ? [o[0], -o[2]] : a === 1 ? [o[2], o[1]] : [o[0], o[1]]), k, ...m)
     h.idx.push(i, i + 1, i + 2)
   }
   for (let ax = 0; ax < 3; ax++) for (const s of [-1, 1]) for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
@@ -143,6 +144,7 @@ function rock(h, b, c) {
     const A = g(i, j), B = g(i + 1, j), C = g(i + 1, j + 1), D = g(i, j + 1)
     if (s > 0) { tri(A, B, C); tri(A, C, D) } else { tri(A, C, B); tri(A, D, C) }
   }
+  for (const t of tris) put(...t)
 }
 
 // { material: { pos, nor, uv, col, idx, mid } }

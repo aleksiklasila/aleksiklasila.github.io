@@ -246,8 +246,6 @@ async function start() {
   g.mine.forEach((p, i) => { p.here = true; p.seat = i })
   if (room) for (const l of others()) admit(g, l)
   fill(g)
-  // Who is all alone has nobody to get them up.
-  if (horde && g.people.length < 2) g.lives = 2
   g.step({ x: 0, z: 0, yaw: 0, pitch: 0 })
   for (const p of g.soldiers) { p.back = 0 }
   g.step({ x: 0, z: 0, yaw: 0, pitch: 0 })
@@ -446,7 +444,7 @@ function frame(now) {
     }
     if (g.events.length) { const l = g.events; g.events = []; if (room?.host) queue.push(...l); for (const e of l) { happen(e); if (game !== g) return } }
     sounds(g)
-    for (const { me, hud } of here()) if (!me.alive && !g.over) hud.at.dead.querySelector('b').textContent = me.help > 0 ? 'Getting up…' : me.back === Infinity ? 'A friend can get you up. Or you are back next round' : me.back > .1 ? `Back in ${Math.ceil(me.back)}` : 'Coming in…'
+    for (const { me, hud } of here()) if (!me.alive && !g.over) hud.at.dead.querySelector('b').textContent = me.back === Infinity ? 'You are back in the next round' : me.back > .1 ? `Back in ${Math.ceil(me.back)}` : 'Coming in…'
     if (guest() && now - heardAt > 3500 && !away) hud.news('Waiting for the host…', 800)
   }
   const l = here()
@@ -708,9 +706,9 @@ const MAKE = {
       const m = MODES[set.mode]
       rest.replaceChildren(
         choice('Map', 'site', [['any', 'Any'], ...sitesFor(set.mode).map(k => [k, SITES[k].name])], { wide: true, then: () => { choose(); show().then(draw) } }), layout(draw),
-        ...m.goals.length ? [choice(m.horde ? 'Rounds' : 'Kills to win', 'goal', m.goals.map(v => [v, v]), { get: () => set.goal[set.mode], put: v => { set.goal[set.mode] = v } })] : [],
-        m.horde ? choice('Bot mates', 'mates', [0, 1, 2, 3].map(v => [v, v || 'None']), { note: 'Friends who join take their place. Alone you get up twice.' }) : choice('Players', 'count', [2, 4, 6, 8, 10, 12].map(v => [v, v]), {}),
-        choice(m.horde ? 'Difficulty' : 'Bots', 'level', LEVELS.map((t, i) => [i, t])),
+        ...m.goals.length ? [choice(m.horde ? 'Difficulty' : 'Kills to win', 'goal', m.goals.map((v, i) => [v, m.horde ? `${['Normal', 'Hard', 'Extreme'][i]} · ${v} rounds` : v]), { get: () => set.goal[set.mode], put: v => { set.goal[set.mode] = v } })] : [],
+        m.horde ? choice('Bot mates', 'mates', [0, 1, 2, 3].map(v => [v, v || 'None']), { note: 'Friends who join take their place.' }) : choice('Players', 'count', [2, 4, 6, 8, 10, 12].map(v => [v, v]), {}),
+        ...m.horde ? [] : [choice('Bots', 'level', LEVELS.map((t, i) => [i, t]))],
         ...m.teams && !m.horde ? [choice('Your team', 'team', [[0, 'Any'], [1, 'Blue'], [2, 'Red']])] : [])
     }
     draw()
