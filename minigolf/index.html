@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#173b2c">
+  <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="description" content="Minigolf in 3D. New holes every round, for one to six players.">
+  <title>Minigolf</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <!-- made by tools/version.mjs -->
+  <link rel="stylesheet" href="style.css?v=65593e3f">
+  <script>window.golfVersion = 'a6b99f1d'</script>
+  <script type="importmap">{"imports":{"./bot.js":"./bot.js?v=a807def5","./courses.js":"./courses.js?v=1c044a3a","./field.js":"./field.js?v=c55ba838","./good.js":"./good.js?v=9efbadfb","./holes.js":"./holes.js?v=1e403a3e","./input.js":"./input.js?v=1d1b1489","./lib/three.js":"./lib/three.js?v=8732a29e","./looks.js":"./looks.js?v=abff04f1","./main.js":"./main.js?v=79556341","./mesh.js":"./mesh.js?v=6eb1850a","./pads.js":"./pads.js?v=105bc8cd","./physics.js":"./physics.js?v=2b02d203","./round.js":"./round.js?v=334aa148","./shared.js":"./shared.js?v=84318255","./sound.js":"./sound.js?v=f48da530","./view.js":"./view.js?v=d8f687b1","./wire.js":"./wire.js?v=28c08fac"}}</script>
+  <link rel="modulepreload" href="lib/three.js?v=8732a29e">
+  <script type="module" src="main.js?v=79556341"></script>
+  <!-- until here -->
+</head>
+
+<body class="menu">
+  <canvas id="screen" aria-label="Game"></canvas>
+  <svg id="band" aria-hidden="true" hidden><line /><circle r="13" /></svg>
+
+  <div id="hud" hidden>
+    <div id="info"><b id="holeNo"></b><span id="holePar"></span><em id="holeName"></em></div>
+    <ol id="who"></ol>
+    <div id="tools">
+      <button id="bAbove" aria-label="See it all from above"><svg viewBox="0 0 24 24"><path d="M12 4 3 9l9 5 9-5zM3 14l9 5 9-5"/></svg></button>
+      <button id="bRead" aria-label="Show the slopes"><svg viewBox="0 0 24 24"><path d="M3 18c5 0 5-10 9-10s4 6 9 6M16 11l5 3-4 4"/></svg></button>
+      <button id="bPause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+    </div>
+    <p id="call" role="status"></p>
+    <p id="hint"></p>
+    <div id="power" role="meter" aria-label="Power" aria-valuemin="0" aria-valuemax="100"><i></i><b></b></div>
+  </div>
+
+  <main id="menu">
+    <h1>Minigolf</h1>
+    <section id="pages"></section>
+  </main>
+  <div id="sheet" role="dialog" hidden></div>
+  <noscript>This game needs JavaScript.</noscript>
+</body>
+
+</html>

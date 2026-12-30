@@ -1,0 +1,58 @@
+// The ball: rolls, stops, bounces, drops and jumps like one would expect.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { Hole, Patch, parts } from '../field.js'
+import { Ball, roll } from '../physics.js'
+import { BALL, WALL } from '../shared.js'
+
+function lane(o = {}, cup = { x: 50, y: 0, z: 0, r: .14 }) {
+  const h = new Hole(), p = new Patch({ kind: 'line', x: 0, z: 0, a: 0, L: 30, w: 2, ...o })
+  p.wall('side', 1, 0, p.L); p.wall('side', -1, 0, p.L); p.wall('end', 0, -1, 1); p.wall('end', p.L, -1, 1, o.end ?? WALL)
+  h.patches.push(p); h.cup = cup; h.low = -.5
+  return h
+}
+const at = (h, x = 1, z = 0, y = BALL) => new Ball(h, x, y, z)
+
+test('twice as fast goes four times as far', () => {
+  const a = roll(at(lane()), 0, 2, 0).x - 1, b = roll(at(lane()), 0, 4, 0).x - 1
+  assert.ok(Math.abs(b / a - 4) < .15, `${a} ${b}`)
+})
+test('it stays on the lane at any speed and angle', () => {
+  for (let i = 0; i < 40; i++) { const b = roll(at(lane({ L: 5 })), i * .37, 2 + i % 7, 0); assert.equal(b.state, 'still'); assert.ok(b.x > 0 && b.x < 5 && Math.abs(b.z) < 1) }
+})
+test('a slow ball drops into the cup, a fast one goes over it', () => {
+  const cup = { x: 3, y: 0, z: 0, r: .14 }
+  assert.equal(roll(at(lane({}, cup)), 0, 2.4, 0).state, 'in')
+  assert.equal(roll(at(lane({}, cup)), 0, 7.5, 0).state, 'still')
+  assert.equal(roll(at(lane({}, cup)), 0, 1, 0).state, 'still')
+})
+test('too soft up a hill comes back down', () => {
+  const h = lane({ keys: [[0, 0], [2, 0], [4, .6], [30, .6]] })
+  assert.ok(roll(at(h), 0, 2.5, 0).x < 2.6); const b = roll(at(h), 0, 5.5, 0); assert.ok(b.x > 4 && Math.abs(b.y - .65) < .01)
+})
+test('off a ramp it flies, and over an edge it is out', () => {
+  const h = lane({ L: 3, keys: [[0, 0], [1.6, 0], [3, .3, 'k']], end: -.012 }), p = new Patch({ kind: 'line', x: 4, z: 0, a: 0, L: 20, w: 2 })
+  h.patches.push(p)
+  let high = 0
+  const b = at(h).strike(0, 6); while (b.state === 'rolls') { b.step(0); high = Math.max(high, b.air) }
+  assert.equal(b.state, 'still'); assert.ok(b.x > 4 && high > .2)
+  assert.equal(roll(at(h), 0, 3.6, 0).state, 'out')
+})
+test('there may be another floor above', () => {
+  const h = lane(); h.patches.push(new Patch({ kind: 'line', x: 2, z: 0, a: 0, L: 4, w: 2, keys: [[0, .7], [4, .7]], thin: true }))
+  const f = {}
+  assert.ok(h.floor(3, 0, 0, f) && f.y === 0); assert.ok(h.floor(3, 0, .8, f) && f.y === .7)
+  assert.ok(Math.abs(roll(at(h), 0, 2.2, 0).y - BALL) < .005)
+})
+test('sand stops, ice does not', () => {
+  const s = lane(); s.patches[0].zones.push({ type: 'sand', s: 3, t: 0, rs: 1, rt: 1, box: true }); const i = lane(); i.patches[0].zones.push({ type: 'ice', s: 3, t: 0, rs: 1, rt: 1, box: true })
+  const [a, b, c] = [s, lane(), i].map(h => roll(at(h), 0, 3, 0).x); assert.ok(a < b && b < c)
+})
+test('a bend is the same place there and back', () => {
+  const p = new Patch({ kind: 'arc', x: 1, z: 2, a: .4, q: -1, R: 1.5, L: 1.5 * 4.7, w: 1 })
+  for (const s of [0, 1, 3, 5, 7]) for (const t of [-.4, 0, .4]) { const [x, z] = p.world(s, t), l = p.local(x, z, {}); assert.ok(Math.abs(l.s - s) < 1e-6 && Math.abs(l.t - t) < 1e-6) }
+})
+test('what moves is back after its time', () => {
+  const m = { kind: 'slide', x: 0, y: 0, z: 0, a: 0, w: 2, far: .5, len: .2, r: .05 }
+  assert.ok(parts(m, 1)[0].every((v, i) => Math.abs(v - parts(m, 1 + Math.PI)[0][i]) < 1e-9))
+})
