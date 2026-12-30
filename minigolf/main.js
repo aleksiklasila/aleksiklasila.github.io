@@ -145,6 +145,8 @@ function after() {
   if (r.done) view.balls[r.player].visible = false
   if (!r.over) return turnOf()
   if (r.end && !course.hole) records()
+  // On to the next hole at once. The card comes at the end.
+  if (!r.end) { round.next(); return tee() }
   mode = 'card'
   card(true)
 }
@@ -199,9 +201,7 @@ function table() {
 }
 const width = () => `${Math.max(400, 210 + course.count * 30)}px`
 function card(next = false) {
-  const last = next && round.hole + 1 >= round.pars.length
   if (!next) return open('Scorecard', close, width(), table(), button('Back', close, true))
-  if (!last) return open(null, () => { }, width(), table(), button('Next hole', () => { close(); round.next(); tee() }, true))
   const top = round.ranking(), first = top.filter(o => o.place === 1), many = round.players.length > 1, n = round.players[first[0].i].name
   if (course.hole) return open(null, quit, width(), table(), el('div', { className: 'stack' }, button('Another one like it', () => practise(course.hole.kind, course.hole.seed), true), button('Same hole again', () => start(course, round.players)), button('Other holes', () => { quit(); tries() }), button('Menu', quit)))
   play('over')

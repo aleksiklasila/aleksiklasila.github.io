@@ -199,7 +199,7 @@ const MOVES = '#ffc21f'
 export function mover(m, look, mat) {
   const g = new Group(), red = mat({ color: MOVES }), pale = mat({ color: '#fbf3e2' }), dark = mat({ color: '#33312e' }), l = m.kind === 'swing' ? 0 : m.kind === 'pop' ? .4 : m.len, rods = []
   if (m.kind === 'walk') { g.beast = beast(m, look, mat); g.add(g.beast); g.rods = []; return g }
-  if (m.kind === 'slide') { g.beast = car(m, mat); g.add(g.beast); g.rods = []; return g }
+  if (m.kind === 'slide') { g.beast = m.f > Math.PI ? car(m, mat) : log(m, mat); g.add(g.beast); g.rods = []; return g }
   const n = m.arms || 1
   for (let i = 0; i < n; i++) {
     const r = solid(m.kind === 'swing' ? new SphereGeometry(m.r, 22, 14) : new CapsuleGeometry(m.r, l, 6, 14), m.kind === 'mill' ? mat({ color: look.block }) : red, 0, 0, 0)
@@ -221,6 +221,13 @@ export function mover(m, look, mat) {
   return g
 }
 
+// A log that slides there and back again.
+function log(m, mat) {
+  const g = new Group(), l = m.len * 2 + m.r, bark = mat({ color: '#7a4f2c' }), cut = mat({ color: '#e3bd84' }), put = (r, h, x, k) => { const c = solid(new CylinderGeometry(r, r, h, 16), k, x, 0, 0); c.rotation.z = Math.PI / 2; g.add(c) }
+  put(m.r, l, 0, bark); for (const q of [-1, 1]) { put(m.r * .84, .008, q * l / 2, cut); put(m.r * 1.03, .02, q * l * .27, mat({ color: '#5c3a20' })) }
+  g.drives = true
+  return g
+}
 // A small car, as long as what one can hit. It drives there and back again.
 function car(m, mat) {
   const g = new Group(), L = (m.len + m.r) * 2, w = m.r * 1.9, paint = mat({ color: MOVES }), dark = mat({ color: '#2a2d33' }), glass = mat({ color: '#a9d6ea' }), put = (x, y, z, a, b, c, k) => g.add(solid(new BoxGeometry(a, b, c), k, x, y, z))
