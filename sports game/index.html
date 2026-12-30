@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#1b4f8a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Sports Game</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="main.js"></script>
+</head>
+
+<body>
+  <canvas id="screen" aria-label="The game"></canvas>
+  <div id="touch"></div>
+  <button id="stop" aria-label="Pause" hidden>❚❚</button>
+
+  <div id="menu" class="over"><div class="card wide"></div></div>
+  <div id="card" class="over" hidden><div class="card" role="dialog" aria-modal="true"></div></div>
+  <div id="pause" class="over" hidden><div class="card slim" role="dialog" aria-modal="true"></div></div>
+
+  <!-- The same as in Rig Ops, whose wire.js fills it. -->
+  <div id="wire" class="over" hidden>
+    <div class="card" role="dialog" aria-modal="true" aria-labelledby="wireTitle">
+      <header><h2 id="wireTitle">Set up the controller</h2><button id="wireClose">Close</button></header>
+      <ol>
+        <li><p>Click this with the pointer.</p><button id="wireFull" class="main">Full screen</button></li>
+        <li><p>On an Xbox: <b>hold ☰</b> until a menu of the browser opens, and pick <b>Use game controls</b>. The pointer has to go away.</p></li>
+        <li><p>Press <b>A</b>. If the game hears it, this closes.</p></li>
+      </ol>
+      <p id="wireSays" role="status"></p>
+      <ul id="wirePads" aria-label="Controllers"></ul>
+      <footer><small id="wireAbout"></small><button id="wireSkip">Skip, I use touch or a mouse</button></footer>
+    </div>
+  </div>
+</body>
+
+</html>
