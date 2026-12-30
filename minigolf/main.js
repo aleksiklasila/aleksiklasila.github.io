@@ -3,7 +3,7 @@ import { Input, shake } from './input.js'
 import { Menu } from './pads.js'
 import { keep, pads, phone, far } from './wire.js'
 import { sound, unlock, play, rolling } from './sound.js'
-import { Round, signed } from './round.js'
+import { Round, signed, term } from './round.js'
 import { KINDS, PLACES, SPOTS, LEVELS } from './holes.js'
 import { LENGTHS, TOUR, plan, make, one, codeOf, courseOf, anySeed } from './courses.js'
 import { LOOKS, COLORS } from './looks.js'
@@ -63,14 +63,14 @@ function lead() {
   for (const [k, v] of Object.entries({ x1: c.x, y1: c.y, x2: c.x, y2: y })) b.firstElementChild.setAttribute(k, v)
   b.lastElementChild.setAttribute('cx', c.x); b.lastElementChild.setAttribute('cy', y)
 }
-function load(h) {
-  hole = make(h)
+function load(h, no = 0) {
+  hole = make(h); hole.no = no
   clock = 0; flow = null
   view.hole(hole)
 }
 function tee() {
   lasts = []
-  load(plans[round.hole])
+  load(plans[round.hole], course.hole ? 0 : round.hole + 1)
   balls = round.players.map(() => null)
   view.balls.forEach(b => b.visible = false)
   $('holeNo').textContent = course.hole ? 'Practice' : `Hole ${round.hole + 1}`; $('holePar').textContent = `Par ${hole.par}`
@@ -122,6 +122,7 @@ function strike(a = aim, p = power) {
 const rumble = (s, ms) => { if (set.shakes) shake(s, ms) }
 function heard(what, v, more) {
   const loud = clamp(v / 5, .08, 1), look = LOOKS[hole.place]
+  if (what === 'kick') view.kicked(ball.x, ball.z)
   if (what === 'wall' || what === 'kick' || what === 'knock') { bounces++; play(what, loud); if (v > 1.2 && !me().bot) rumble(Math.min(.6, v * .08), 45) }
   else if (what === 'rail' || what === 'drop' || what === 'spring') { play(what); if (!me().bot) rumble(.35, 70); if (what === 'spring') view.burst(ball.x, ball.y, ball.z, ['#ff8fc7', '#fff'], 10, 1.2) }
   else if (what === 'out') play(more ? look.glow ? 'burn' : look.deep ? 'lost' : 'splash' : 'lost')
@@ -131,6 +132,8 @@ function ended() {
   const look = LOOKS[hole.place], how = ball.state, wet = how === 'out' && ball.over(), i = round.now, r = round.stroke(how), n = round.strokes[i], p = round.players[i]
   if (wet && !look.deep) view.burst(ball.x, hole.low + .12, ball.z, look.glow ? ['#ffd23f', '#ff6a1c', '#ff9a3c'] : [look.water, '#dff3ff', '#fff'], 34, 2.4)
   if (how === 'in' && n <= hole.par) view.burst(hole.cup.x, hole.cup.y + .05, hole.cup.z, ['#ffd23f', '#ff5d52', '#4fb2ff', '#5fdc7d', '#fff'], n === 1 ? 150 : n < hole.par ? 60 : 16, n === 1 ? 3.6 : 2.6)
+  if (how === 'in') pop(term(n, hole.par), hole.cup, n === 1 ? 'ace' : n < hole.par ? 'under' : n === hole.par ? 'par' : 'over')
+  else if (how === 'out') pop('+1', ball, 'over')
   if (how === 'out') { ball.put(from.x, from.y, from.z) }
   else if (how === 'in') {
     if (n === 1) { play('ace'); rumble(1, 500); if (!p.bot) { set.aces++; save() } } else setTimeout(() => play(n < hole.par ? 'good' : n === hole.par ? 'fine' : 'poor'), 260)
@@ -163,6 +166,20 @@ function quit() {
 
 // ---- what is on the screen
 
+// What a stroke came to rises from where it happened, and is gone.
+let up = null
+function pop(text, at, kind) {
+  up = { x: at.x, y: Math.max(at.y, hole.low), z: at.z, t: 0, long: kind === 'ace' ? 2.4 : 1.5 }
+  $('pop').textContent = text; $('pop').className = kind
+}
+function rise(dt) {
+  if (!up) return
+  up.t += dt
+  const u = up.t / up.long, p = view.screen(up.x, up.y + .35 + .4 * (1 - (1 - Math.min(1, u * 1.6)) ** 3), up.z), k = Math.min(1, u * 9), e = $('pop')
+  if (u >= 1 || !round) { up = null; e.style.opacity = 0; return }
+  e.style.opacity = p.front ? Math.min(k, (1 - u) * 4) : 0
+  e.style.transform = `translate(${clamp(p.x, 90, innerWidth - 90)}px,${clamp(p.y, 70, innerHeight - 70)}px) translate(-50%,-100%) scale(${.6 + k * .4 + Math.sin(k * Math.PI) * .18})`
+}
 function list() {
   const many = round.players.length > 1
   $('who').replaceChildren(...round.order.map(i => el('li', { className: `${i === round.now && many ? 'now' : ''} ${round.done[i] ? 'off' : ''}` }, el('i', { style: `background:${COLORS[i]}` }), many ? round.players[i].name : 'Strokes', el('span', {}, String(round.strokes[i])), round.cards[i].length ? el('small', {}, signed(round.versus(i))) : null)))
@@ -344,6 +361,7 @@ function tick(dt, now) {
   if (!hole) return
   rolling(mode === 'roll' && ball?.on && !sheet ? ball.speed : 0, ball?.ground)
   view.frame(now / 1000, clock, dt, round && ball)
+  rise(dt)
   view.pace(dt, set.sharp === 'auto')
 }
 let slow = 0

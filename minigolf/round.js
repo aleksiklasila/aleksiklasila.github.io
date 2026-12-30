@@ -37,3 +37,4 @@ export class Round {
   ranking() { const l = this.players.map((_, i) => ({ i, total: this.total(i), versus: this.versus(i) })).sort((a, b) => a.total - b.total); for (const o of l) o.place = l.findIndex(p => p.total === o.total) + 1; return l }
 }
 export const signed = n => n > 0 ? `+${n}` : n < 0 ? `−${-n}` : 'E'
+export const term = (n, par) => n === 1 ? 'Hole in one!' : ({ '-3': 'Albatross!', '-2': 'Eagle!', '-1': 'Birdie!', 0: 'Par', 1: 'Bogey', 2: 'Double bogey' })[n - par] || (n < par ? 'Unbelievable!' : `${signed(n - par)}`)

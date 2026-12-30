@@ -4,7 +4,7 @@ import { WebGLRenderer, Scene, PerspectiveCamera, Color, Fog, HemisphereLight, D
 import { BALL, TAU, clamp, lerp, turn } from './shared.js'
 import { parts, lifted } from './field.js'
 import { LOOKS, COLORS } from './looks.js'
-import { course, mover, around, lay, bridge } from './mesh.js'
+import { course, mover, around, lay, bridge, sign } from './mesh.js'
 
 const ease = u => u * u * (3 - 2 * u)
 const soft = (dt, rate) => 1 - Math.exp(-dt * rate)
@@ -96,6 +96,8 @@ export class View {
       if (!p.inner) for (const [l, w, s, t] of [[p.l + .2, .1, 0, p.w / 2 + .05], [p.l + .2, .1, 0, -p.w / 2 - .05]]) { const r = new Mesh(new CylinderGeometry(.06, .06, l, 6), mat({ color: look.side })); r.position.set(p.x + Math.cos(p.a) * s - Math.sin(p.a) * t, hole.low + .07, p.z + Math.sin(p.a) * s + Math.cos(p.a) * t); r.rotation.set(0, -p.a, Math.PI / 2, 'YXZ'); g.add(r) }
     }
     this.movers = hole.movers.map(m => { const o = mover(m, look, mat); g.add(o); return o })
+    this.kicks = made.kicks || []
+    const s_ = sign(hole, look, mat); if (s_) g.add(s_)
     // The flag.
     const f = this.flag = new Group(), pole = new Mesh(new CylinderGeometry(.011, .011, 1, 8), mat({ color: '#f4f1e8' })), cloth = this.cloth = new Mesh(new PlaneGeometry(.36, .2, 8, 1), new MeshBasicMaterial({ color: '#e8342f', side: DoubleSide }))
     pole.position.y = .5; pole.castShadow = true; cloth.position.set(.19, .88, 0); cloth.castShadow = true
@@ -134,6 +136,8 @@ export class View {
       g.add(box); this.runs.push({ list, along, v: wind ? 1.6 : z.v, wind, y: (u, i) => p.h(z.s + Math.cos(z.a) * u, z.t + Math.sin(z.a) * u) + (wind ? .1 + (i * .37 % 1) * .22 : .014) })
     }
   }
+  // A bumper that was hit gives a little, and springs back.
+  kicked(x, z) { let b = null, m = .4; for (const k of this.kicks) { const d = Math.hypot(k.position.x - x, k.position.z - z); if (d < m) { m = d; b = k } } if (b) b.hit = .3 }
   // Bits that fly up from somewhere. o: colours, how many, how fast.
   burst(x, y, z, colors, n = 24, v = 1.6) {
     for (let i = 0; i < n; i++) { const a = Math.random() * TAU, k = Math.random() * v * .5; this.flying.push({ x, y, z, vx: Math.cos(a) * k, vy: v * (.5 + Math.random() * .7), vz: Math.sin(a) * k, a: Math.random() * 6, c: colors[i % colors.length], left: 1.1 + Math.random() * .7 }) }
@@ -261,6 +265,7 @@ export class View {
     for (const f of this.fans) f.rotation.x = t * 14
     for (const b of this.bridges) { const u = lifted(b.timed, clock); for (const h of b.halves) h.rotation.z = u * 1.15; b.light.color.set(u > .04 ? '#ff3b30' : lifted(b.timed, clock + 1.1) > .04 ? Math.sin(clock * 18) > 0 ? '#ffb020' : '#5a3c08' : '#3ddc5a') }
     for (const r of this.runs) r.list.forEach((m, i) => { const u = ((clock * r.v / (r.along * 2) + i / r.list.length) % 1 + 1) % 1; m.position.x = (u * 2 - 1) * (r.along - .08); m.position.y = r.y(m.position.x, i); const k = Math.min(1, u * 5, (1 - u) * 5); r.wind ? m.scale.setX(k) : m.scale.set(k, 1, 1) })
+    for (const k of this.kicks) if (k.hit > 0) { k.hit = Math.max(0, k.hit - dt); const v = Math.sin(k.hit / .3 * Math.PI * 2.5) * k.hit; k.scale.set(1 + v, 1 - v * .8, 1 + v) }
     this.bitsMove(dt)
     // The flag goes up when a ball comes close.
     const near = this.balls.some(b => b.visible && Math.hypot(b.position.x - now.cup.x, b.position.z - now.cup.z) < .55)

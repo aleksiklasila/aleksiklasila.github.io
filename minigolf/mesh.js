@@ -1,5 +1,5 @@
 // Turns a hole into shapes: the turf, its walls and sides, and what stands on it.
-import { BufferGeometry, BufferAttribute, Color, Group, Mesh, MeshLambertMaterial, MeshBasicMaterial, CylinderGeometry, SphereGeometry, CapsuleGeometry, BoxGeometry, TorusGeometry, InstancedMesh, Matrix4, Quaternion, Vector3, DoubleSide, BackSide } from './lib/three.js'
+import { PlaneGeometry, SRGBColorSpace, CanvasTexture, BufferGeometry, BufferAttribute, Color, Group, Mesh, MeshLambertMaterial, MeshBasicMaterial, CylinderGeometry, SphereGeometry, CapsuleGeometry, BoxGeometry, TorusGeometry, InstancedMesh, Matrix4, Quaternion, Vector3, DoubleSide, BackSide } from './lib/three.js'
 import { TAU, WALL, clamp, dice, lerp } from './shared.js'
 import { LOOKS } from './looks.js'
 
@@ -164,9 +164,11 @@ export function course(hole, mat) {
   }
   for (const p of hole.posts) {
     const h = p.y1 - p.y0, m = mat({ color: p.kick ? '#e33e3a' : look.edge })
-    group.add(solid(new CylinderGeometry(p.r, p.r, h, 20), m, p.x, p.y0 + h / 2, p.z))
-    if (p.kick) group.add(solid(new CylinderGeometry(p.r * 1.12, p.r * 1.12, .045, 20), mat({ color: '#fff' }), p.x, p.y1 - .07, p.z), solid(new CylinderGeometry(p.r * .6, p.r, .04, 20), mat({ color: '#fff' }), p.x, p.y1 + .02, p.z))
-    else group.add(solid(new SphereGeometry(p.r, 16, 8), m, p.x, p.y1, p.z))
+    const g = new Group()
+    g.position.set(p.x, p.y0, p.z); g.add(solid(new CylinderGeometry(p.r, p.r, h, 20), m, 0, h / 2, 0))
+    if (p.kick) { g.add(solid(new CylinderGeometry(p.r * 1.12, p.r * 1.12, .045, 20), mat({ color: '#fff' }), 0, h - .07, 0), solid(new CylinderGeometry(p.r * .6, p.r, .04, 20), mat({ color: '#fff' }), 0, h + .02, 0)); (group.kicks ||= []).push(g) }
+    else g.add(solid(new SphereGeometry(p.r, 16, 8), m, 0, h, 0))
+    group.add(g)
   }
   for (const d of hole.deco) {
     const g = new Group()
@@ -243,6 +245,23 @@ function beast(m, look, mat) {
   else if (look.beast === 'penguin') { ball(.95, 0, .15, 0, '#2b3442', .85, 1.25, .9); ball(.8, .22, .1, 0, '#fff', .8, 1.2, .8); ball(.58, .05, 1.3, 0, '#2b3442'); ball(.2, .65, 1.25, 0, '#f0982a', 1.6, .6, 1); eyes(.5, 1.45, .28); for (const q of [-1, 1]) ball(.3, .25, -.95, .4 * q, '#f0982a', 1.4, .4, 1) }
   else if (look.beast === 'weed') { g.rolls = true; for (let i = 0; i < 7; i++) { const t = solid(new TorusGeometry(r * .9, r * .085, 5, 16), mat({ color: i % 2 ? '#b98d4a' : '#8f6a35' }), 0, 0, 0); t.rotation.set(i * .9, i * 1.7, 0); g.add(t) } }
   else { g.rolls = true; g.add(solid(new SphereGeometry(r, 7, 5), mat({ color: '#3a2c2e', flat: true }), 0, 0, 0)); for (let i = 0; i < 6; i++) { const a = i * 2.4, y = (i / 5 * 2 - 1) * .7, k = Math.sqrt(1 - y * y), s = new Mesh(new SphereGeometry(r * .3, 6, 5), new MeshBasicMaterial({ color: '#ff7a2a' })); s.position.set(Math.cos(a) * k * r * .8, y * r * .8, Math.sin(a) * k * r * .8); g.add(s) } }
+  return g
+}
+// A sign beside the tee, as on a real course. Says which hole it is, and its par.
+export function sign(hole, look, mat) {
+  const { x, z, a } = hole.tee, w = hole.patches[0].w / 2 + .34, f = {}
+  // On the side where there is room for it.
+  const at = [[1, .95], [-1, .95], [1, .3], [-1, .3]].map(([q, s]) => [x + Math.cos(a) * s - Math.sin(a) * w * q, z + Math.sin(a) * s + Math.cos(a) * w * q, q]).find(([u, v]) => !hole.patches.some(p => { const l = p.local(u, v, {}); return p.inside(l.s, l.t, -.2) }))
+  if (!at) return null
+  const c = document.createElement('canvas'), k = c.getContext('2d'), g = new Group(), y = hole.tee.y, h = y - hole.low + .3
+  c.width = 256; c.height = 208
+  k.fillStyle = '#f6ecd4'; k.fillRect(0, 0, 256, 208); k.fillStyle = '#4a3524'; k.textAlign = 'center'
+  const font = n => `800 ${n}px ui-rounded, "SF Pro Rounded", system-ui, sans-serif`
+  if (hole.no) { k.font = font(112); k.fillText(hole.no, 128, 112); k.font = font(50); k.fillText(`Par ${hole.par}`, 128, 178) } else { k.font = font(76); k.fillText(`Par ${hole.par}`, 128, 130) }
+  const t = new CanvasTexture(c); t.colorSpace = SRGBColorSpace; t.anisotropy = 4
+  const wood = mat({ color: '#7a5233' }), face = new Mesh(new PlaneGeometry(.4, .325), new MeshLambertMaterial({ map: t, emissive: '#fff', emissiveMap: t, emissiveIntensity: .45 }))
+  face.position.z = .022; g.add(solid(new BoxGeometry(.46, .385, .035), wood, 0, 0, 0), face, solid(new CylinderGeometry(.025, .03, h, 8), wood, 0, -h / 2, -.03))
+  g.position.set(at[0], y + .3, at[1]); g.rotation.y = -a - Math.PI / 2 - at[2] * -.3
   return g
 }
 // The two halves of a drawbridge, each on its hinge.
