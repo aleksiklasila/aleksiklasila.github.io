@@ -843,7 +843,7 @@ export function createPanel(app) {
   }
   function about() {
     bodies.about('', el('p', {}, 'A free hobby project with open source code (MIT licence). Data comes from many open services, so check anything important at its source.'),
-      el('p', { class: 'links' }, outside('https://github.com/yxxxyyy889-art/yxxxyyy889-art.github.io/issues', 'Contact, questions and problems'), outside('https://github.com/yxxxyyy889-art/yxxxyyy889-art.github.io', 'Source code')));
+      el('p', { class: 'links' }, outside('https://github.com/aleksiklasila/aleksiklasila.github.io/issues', 'Contact, questions and problems'), outside('https://github.com/aleksiklasila/aleksiklasila.github.io', 'Source code')));
   }
   /** What only few places have, so that a visitor learns of it. */
   function extras() {
