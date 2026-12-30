@@ -120,7 +120,7 @@ export class Pacer {
     this.swims = e.id === 'swim'; this.slow = 1.25
     const T = time - late
     // Swimmers get the first two metres from the dive.
-    this.dive = this.swims ? 2.2 : 0
+    this.leap = this.swims ? 2.2 : 0
     this.top = this.swims ? (e.length - 2.2) / (T - .55) : e.length / (T - this.slow * (1 - Math.exp(-T / this.slow)))
   }
   wait() { }
@@ -129,7 +129,7 @@ export class Pacer {
     const t = this.t - this.late
     if (this.done) { this.v *= 1 - 1.1 * dt; if (!this.swims) this.x += this.v * dt; this.y = 0; return }
     if (t <= 0) return
-    if (this.swims) { this.v = this.top; this.x = t < .55 ? this.dive * t / .55 : this.dive + this.top * (t - .55) }
+    if (this.swims) { this.v = this.top; this.x = t < .55 ? this.leap * t / .55 : this.leap + this.top * (t - .55) }
     else { this.v = this.top * (1 - Math.exp(-t / this.slow)); this.x = this.top * (t - this.slow * (1 - Math.exp(-t / this.slow))) }
     this.phase = this.swims && t < .55 ? 'dive' : this.swims ? 'swim' : 'run'
     if (this.phase === 'dive') this.y = .7 * (1 - t / .55) + 1.6 * t * (.55 - t) * 4

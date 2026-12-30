@@ -157,7 +157,7 @@ export class View {
     const { c, w, h, s } = this, t = performance.now() / 1000, y0 = top - deep * .12
     c.fillStyle = '#2f86b8'; c.fillRect(0, y0, w, h - y0); c.fillStyle = '#4c7d3a'; c.fillRect(0, y0 - s * .1, w, s * .12)
     c.lineWidth = s * .035
-    for (let i = 0, y = y0 + s * .15; y < h; y += s * .2, i++) { const d = s * (1.3 + i * .12); c.strokeStyle = i % 3 ? '#ffffff30' : '#1d5f8c70'; for (let x = -((shift + i * d * .37 + Math.sin(t + i) * s * .3) % d + d) % d; x < w; x += d) { c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + d * .16, y - s * .06, x + d * .36, y); c.stroke() } }
+    for (let i = 0, y = y0 + s * .15; y < h; y += s * .2, i++) { const d = s * (1.3 + i * .12); c.strokeStyle = i % 3 ? '#ffffff30' : '#1d5f8c70'; c.beginPath(); for (let x = -((shift + i * d * .37 + Math.sin(t + i) * s * .3) % d + d) % d; x < w; x += d) { c.moveTo(x, y); c.quadraticCurveTo(x + d * .16, y - s * .06, x + d * .36, y) } c.stroke() }
     for (let i = 0; i <= Math.max(n, 3); i++) for (let m = Math.floor((shift - w * .6) / s / 5) * 5; X(m) < w + 9; m += 5) { const x = X(m) + deep * .45 * (.5 - i * lane / deep), y = top + i * lane; if (m < 0 || m > e.length) continue; c.fillStyle = m === e.length || !m ? '#ff3d30' : m % 50 ? '#ffd23f' : '#fff'; c.beginPath(); c.arc(x, y + Math.sin(t * 2 + m) * s * .02, s * (m % 50 ? .07 : .13), 0, 7); c.fill() }
     for (let d = 50; d < e.length; d += 50) this.text(`${d} m`, X(d) - deep * .24, top + deep + s * .2, s * .26)
     const a = X(e.length)
@@ -203,7 +203,7 @@ export class View {
     c.fillStyle = '#2aa0d8'; c.beginPath(); c.moveTo(edge(0, 0), top); c.lineTo(edge(e.length, 0), top); c.lineTo(edge(e.length, deep), top + deep); c.lineTo(edge(0, deep), top + deep); c.fill()
     c.save(); c.clip()
     c.strokeStyle = '#ffffff40'; c.lineWidth = s * .035
-    for (let i = 0, y = top + s * .12; y < top + deep; y += s * .22, i++) { const d = s * 1.6; for (let x = -((shift + i * d * .37 + Math.sin(t + i) * s * .2) % d + d) % d; x < w; x += d) { c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + d * .16, y - s * .07, x + d * .34, y); c.stroke() } }
+    for (let i = 0, y = top + s * .12; y < top + deep; y += s * .22, i++) { const d = s * 1.6; c.beginPath(); for (let x = -((shift + i * d * .37 + Math.sin(t + i) * s * .2) % d + d) % d; x < w; x += d) { c.moveTo(x, y); c.quadraticCurveTo(x + d * .16, y - s * .07, x + d * .34, y) } c.stroke() }
     // Lines with floats between the lanes.
     const f = s * .28
     for (let i = 1; i < Math.max(n, 3); i++) for (let x = Math.floor((shift - w) / f), px; (px = x * f - shift + w * .5) < w + f; x++) { c.fillStyle = x & 1 ? '#fff' : '#e2574c'; c.fillRect(px, top + i * lane - s * .035, f - 1, s * .07) }
@@ -233,7 +233,7 @@ export class View {
 
   field(turn, cam, who) {
     // A new attempt starts with a cut, and not with a ride back.
-    if (cam.of !== turn.now) { cam.of = turn.now; cam.new = true }
+    if (cam.of !== turn.now) { cam.of = turn.now; cam.new = true; cam.way = [] }
     if (SCENES[turn.e.id]) { SCENES[turn.e.id](this, turn.now, turn, cam, who); return }
     const { c, w, h } = this, a = turn.now, id = a.id, o = a.thing, throws = !!o || ['javelin', 'shot', 'hammer'].includes(id)
     // Closer in a room for one, further away for what flies high.
@@ -268,7 +268,12 @@ export class View {
     if (a.still && id === 'hammer') { c.strokeStyle = '#5b677a90'; c.lineWidth = s * .04; for (let i = 0; i < 7; i++) { const x = X(-1.9 + i * .22); c.beginPath(); c.moveTo(x, gy - R * .3); c.lineTo(x, gy - 3.4 * s); c.stroke() } }
     this.athlete(a, X, Y, s, who, turn)
     if (ZONE[id]) this.stand(a, X, gy, s, R, false)
-    if (o) this.flies(a, o, X, Y, s)
+    if (o) {
+      // The way it came, as a line of dots.
+      const l = cam.way; if (!a.done && (!l.length || o.x - l.at(-1)[0] > .9)) l.push([o.x, o.y])
+      c.fillStyle = '#ffffffb0'; l.forEach(([x, y], i) => { if (i % Math.max(1, Math.round(13 * this.u / s)) === 0) { c.beginPath(); c.arc(X(x), Y(y), 2 * this.u, 0, 7); c.fill() } })
+      this.flies(a, o, X, Y, s)
+    }
     this.bits(cam, X, () => gy, s)
     if (a.phase === 'hold') this.dial(X(a.x), Y(a.y + 1.05), Math.max(base, 60 * this.u), a)
     if (id === 'hammer' && a.phase === 'run') this.round360(a)
@@ -437,12 +442,15 @@ export class View {
       if (o.best) side(`Best ${show(e, o.best)}`, 67, 15, GOLD)
     } else for (let i = 0; i < o.tries; i++) {
       const r = o.list[i]
-      side(r === undefined ? i === o.list.length && !a.done ? '…' : '–' : r === 'x' ? 'Foul' : show(e, r), 17 + i * 21, 17, r === undefined ? '#ffffffa0' : r === 'x' ? '#ff9d94' : r === o.best ? GOLD : '#fff')
+      if (r === undefined) { // Still to come: a dot, a gold one for the attempt that is on.
+        const on = i === o.list.length && !a.done, y = pad + (11 + i * 21) * u
+        c.fillStyle = INK; c.beginPath(); c.arc(right - 7 * u, y, 7 * u, 0, 7); c.fill(); c.fillStyle = on ? GOLD : '#ffffff70'; c.beginPath(); c.arc(right - 7 * u, y, (on ? 5 : 3.5) * u, 0, 7); c.fill()
+      } else side(r === 'x' ? 'Foul' : show(e, r), 17 + i * 21, 17, r === 'x' ? '#ff9d94' : r === o.best ? GOLD : '#fff')
     }
     // Speed, and the air of those who swim. Between the thumbs on a phone, and
     // on the wall of the pool, or it would hide the lane in front.
     const pool = e.id === 'swim', gx = p.touch && !pool ? w * .5 - 90 * u : pad, gy = pool ? pad + 118 * u : p.touch ? h - 24 * u : h - pad - 14 * u, v = a.v || 0, most = { swim: 2.6, kayak: 7, ski: 28 }[e.id] || 12
-    if (!o.done && (!own || e.id === 'ski') && a.phase !== 'fly') this.gauge(gx, gy, 180 * u, 14 * u, v / most, v / most > .8 ? '#ff5a4f' : v / most > .5 ? GOLD : '#4bd06a', a.still ? 'Power' : `${(v * 3.6).toFixed(0)} km/h`)
+    if (!o.done && !a.done && (!own || e.id === 'ski') && a.phase !== 'fly') this.gauge(gx, gy, 180 * u, 14 * u, v / most, v / most > .8 ? '#ff5a4f' : v / most > .5 ? GOLD : '#4bd06a', a.still ? 'Power' : `${(v * 3.6).toFixed(0)} km/h`)
     if (e.id === 'swim' && !o.done) {
       const low = o.breath < .3
       this.gauge(gx, gy - 42 * u, 180 * u, 14 * u, o.breath, low && now % 300 < 150 ? '#ff5a4f' : '#58c4f0', 'Air')
@@ -476,12 +484,13 @@ export class View {
       else if ((a.phase === 'run' || a.phase === 'ready') && a.t < 2.2 && !(a.v > 1)) { big = e.kind === 'high' ? show(e, a.bar) : e.kind === 'score' ? 'Ready?' : `Attempt ${o.list.length + 1}`; small = e.tip.split('. ')[0] }
       else if (a.left < 10) small = `${Math.ceil(a.left)} seconds left`
     }
-    const y = h * (e.id === 'archery' ? .12 : e.id === 'ski' ? a.phase === 'fly' ? .7 : .2 : e.id === 'lift' ? .36 : e.id === 'kayak' ? .32 : .25)
-    if (big) this.text(big, w / 2, y, Math.min(46 * u, w * .09), col)
+    // What is thrown flies high up: the number stays below it.
+    const y = h * (a.phase === 'fly' && a.thing ? .93 : e.id === 'archery' ? .12 : e.id === 'ski' ? a.phase === 'fly' ? .7 : .2 : e.id === 'lift' ? .24 : e.id === 'kayak' ? .32 : .25)
+    if (big) this.text(big, a.phase === 'fly' && a.thing && !p.touch ? w * .13 : w / 2, y, Math.min(46 * u, w * .09), col)
     if (small) this.text(small, w / 2, y + 30 * u, Math.min(19 * u, w * .036), '#fff')
     // Something that went very well.
     const since = (now - (p.called || -1e9)) / 1000
-    if (since < 1.1 && a.shout) { const k = Math.min(1, since * 9), t = clamp((1.1 - since) * 4, 0, 1); c.globalAlpha = t; this.text(a.shout, w / 2, h * (['archery', 'skeet'].includes(e.id) ? .15 : .5) - since * 26 * u, (30 + 14 * (1 - k)) * u, a.shout === 'Fell!' ? '#ff9d94' : GOLD); c.globalAlpha = 1 }
+    if (since < 1.1 && a.shout) { const k = Math.min(1, since * 9), t = clamp((1.1 - since) * 4, 0, 1); c.globalAlpha = t; this.text(a.shout, w * (e.id === 'tramp' ? .24 : .5), h * (['archery', 'skeet'].includes(e.id) ? .15 : e.id === 'tramp' ? .62 : e.id === 'vault' ? .5 : e.id === 'lift' ? .33 : .37) - since * 26 * u, (30 + 14 * (1 - k)) * u, a.shout === 'Fell!' ? '#ff9d94' : GOLD); c.globalAlpha = 1 }
   }
 
   // The best three at the end.
@@ -503,7 +512,7 @@ export class View {
 
 // A camera of one view, with the sand, water and paper that flies in it.
 export class Cam {
-  constructor() { this.x = 0; this.z = 1; this.new = true; this.bits = [] }
+  constructor() { this.x = 0; this.z = 1; this.new = true; this.bits = []; this.way = [] }
   burst(kind, x, y) {
     const n = { sand: 26, splash: 30, dust: 5, paper: 60, drop: 4 }[kind], cols = { sand: ['#ecd49a', '#d8bb78'], splash: ['#fff', '#bfe9fb'], drop: ['#fff', '#d5f1fc'], dust: ['#e0a08c80'], paper: ['#ffd23f', '#e2574c', '#4fb0c6', '#59b368', '#fff'] }[kind]
     for (let i = 0; i < n && this.bits.length < 240; i++) this.bits.push(kind === 'paper' ? { x: x + (Math.random() - .5) * 9, y: 4 + Math.random() * 3, vx: Math.random() - .5, vy: -1, g: .3, left: 2 + Math.random() * 2, r: .05, col: cols[i % 5] } : { x: x + (Math.random() - .5) * .4, y, vx: (Math.random() - .2) * (kind === 'dust' ? 1 : 3), vy: Math.random() * (kind === 'dust' || kind === 'drop' ? 1.5 : 4), g: 9, left: .3 + Math.random() * .6, r: .02 + Math.random() * .05, col: cols[i % cols.length] })

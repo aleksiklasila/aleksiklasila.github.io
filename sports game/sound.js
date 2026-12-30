@@ -68,6 +68,7 @@ const ALL = {
   shot: () => { noise('lowpass', 4500, 250, .22, .7); tone('square', 150, 45, .08, .25) },
   draw: () => noise('bandpass', 300, 700, .35, .15),
   perfect: () => [880, 1175, 1568].forEach((f, i) => tone('sine', f, f, .16, .2, i * .05)),
+  clap: () => { for (const t of [0, .012, .023]) noise('bandpass', 1500, 1100, .05, .16, t) },
   tap: () => tone('triangle', 660, 660, .05, .15)
 }
 export function play(k) { if (ctx?.state === 'running' && sound.on) try { ALL[k]?.() } catch { } }

@@ -34,7 +34,19 @@ const view = new View($('screen')), input = new Input()
 const tv = () => far || set.tv
 const thumbs = phone || matchMedia('(pointer: coarse)').matches
 let fingers = thumbs
-function look() { document.documentElement.classList.toggle('tv', tv()); view.most = tv() ? 1.44e6 : 2.1e6; view.far = tv(); view.resize() }
+// A slow device draws fewer dots. Where that does not help (a slow screen, not
+// a slow device) it is taken back, and not tried again.
+const pace = { fine: 1, n: 0, sum: 0, was: 0, off: false }
+function keepUp(ms) {
+  if (pace.off || ms > 200) return
+  pace.sum += ms
+  if (++pace.n < 90) return
+  const mean = pace.sum / pace.n; pace.n = pace.sum = 0
+  if (pace.was && mean > pace.was * .92) { pace.fine /= .7; pace.off = true; look(); return }
+  pace.was = 0
+  if (mean > 21 && pace.fine > .3) { pace.was = mean; pace.fine *= .7; look() }
+}
+function look() { document.documentElement.classList.toggle('tv', tv()); view.most = (tv() ? 1.44e6 : 2.1e6) * pace.fine; view.far = tv(); view.resize() }
 look()
 
 // ---- who has which controls. By itself, until someone chooses.
@@ -218,6 +230,13 @@ function step(s, dt) {
     const all = s.panes.every(q => q.act.done)
     if (all) { s.end = (s.end || 0) + STEP; if (s.end > (s.isRace ? 3 : 2) || s.end > .9 && s.panes.some(q => q.inp.hit)) s.finish() }
   }
+}
+// The people clap along with a run-up, faster and faster.
+function clap(s, dt) {
+  const a = !s.isRace && s.panes.map(q => q.act.now).find(a => a.phase === 'run' && a.v > 2 && !a.still && s.e.id !== 'ski')
+  if (!a) { s.clap = 0; return }
+  s.clap = (s.clap || 0) + dt * (1.4 + a.v * .42)
+  if (s.clap >= 1) { s.clap -= 1; play('clap') }
 }
 function hear(s, q) {
   const o = q.act, a = o.now || o, says = a.says
@@ -428,7 +447,8 @@ function frame(now) {
   if (session?.g.single && on !== wasOn) { wasOn = on; thumbsUp() }
   then = now
   const s = session
-  if (s && !paused) step(s, dt)
+  if (s && !paused) keepUp(ms)
+  if (s && !paused) { step(s, dt); clap(s, dt) }
   if (session) {
     session.joy = Math.max(.15, session.joy - dt * .35)
     if (!paused) for (const q of session.panes) q.cam.step(dt)
@@ -442,6 +462,6 @@ function frame(now) {
   } else { cheer(0); idle(dt) }
 }
 // For the tests in a browser.
-if (new URLSearchParams(location.search).has('test')) window.sports = { get session() { return session }, get shown() { return shown }, input, set, devs: () => devs, view, menu }
+if (new URLSearchParams(location.search).has('test')) window.sports = { get session() { return session }, get shown() { return shown }, input, set, devs: () => devs, view, menu, pace, keepUp }
 home(); open('menu')
 requestAnimationFrame(t => { then = t; frame(t) })

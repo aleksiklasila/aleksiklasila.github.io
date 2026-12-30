@@ -14,14 +14,14 @@ class Try {
 // ---- skeet: a clay crosses the left or the right sight, now and then a golden
 // one the middle. Close to the middle of the sight counts more.
 export const SIGHTS = { l: [-2.1, 0], r: [2.1, 0], act: [0, 1.1] }
-export const SIGHT = .56
+export const SIGHT = .54
 export class Skeet extends Try {
   constructor(...a) {
     super(...a)
     this.clays = []; this.score = 0; this.row = 0; this.load = { l: 0, r: 0, act: 0 }; this.shots = []
     let t = 1.6
     for (let i = 0; i < 20;) {
-      const fast = 3 + i * .16, both = i > 5 && i < 19 && this.dice() < .5, first = this.dice() < .5 ? 'l' : 'r'
+      const fast = 3.2 + i * .17, both = i > 5 && i < 19 && this.dice() < .5, first = this.dice() < .5 ? 'l' : 'r'
       this.add(first, t, fast)
       if (both) this.add(first === 'l' ? 'r' : 'l', t + .12 + this.dice() * .3, fast)
       i += both ? 2 : 1
@@ -54,7 +54,7 @@ export class Skeet extends Try {
     for (const c of this.clays) if (c.side === side && !c.hit && !c.gone) { const [cx, cy] = this.where(c), q = Math.hypot(cx - x, cy - y); if (q < d) { d = q; near = c } }
     // A shot into the air costs a point, or one could just press all the time.
     if (!near) { this.score = Math.max(0, this.score - 1); this.row = 0; return }
-    const p = d < .2 ? 4 : d < .42 ? 3 : 2
+    const p = d < .16 ? 4 : d < .36 ? 3 : 2
     near.hit = this.t; near.out = this.where(near)
     s.got = side === 'act' ? p * 2 + 2 : p
     this.score += s.got; this.row++
@@ -73,7 +73,7 @@ export class Archery extends Try {
     this.phase = 'run'; this.ax = 0; this.ay = -10; this.drawn = 0; this.wait = 0; this.at = this.t
   }
   get left() { return Math.max(0, 15 - (this.t - this.at)) }
-  get sway() { const k = .7 + Math.max(0, this.drawn - 1.4) * 1.2, t = this.t; return [Math.sin(t * 1.9) * k + Math.sin(t * 3.1) * k * .4, Math.sin(t * 2.3 + 1) * k * .4] }
+  get sway() { const k = .95 + Math.max(0, this.drawn - 1.4) * 1.2, t = this.t; return [Math.sin(t * 1.9) * k + Math.sin(t * 3.1) * k * .4, Math.sin(t * 2.3 + 1) * k * .4] }
   get sight() { const [x, y] = this.sway; return [this.ax + x, this.ay + y] }
   step(dt, inp) {
     if (this.done) return
@@ -94,7 +94,7 @@ export class Archery extends Try {
     else {
       // Up, over the target and down again: a second chance, but the arms tremble.
       this.drawn += dt
-      const v = 11 + this.shots.length * 1.1, way = this.drawn * v
+      const v = 13 + this.shots.length * 1.4, way = this.drawn * v
       this.ay = way < 22 ? way - 11 : Math.max(-11, 33 - way)
     }
     if (this.phase === 'hold' && (inp.let || !inp.held || this.drawn > 5) || !this.left) {

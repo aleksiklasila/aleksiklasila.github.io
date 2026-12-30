@@ -73,7 +73,7 @@ function archery(v, a, turn, cam, who) {
   RINGS.forEach((col, i) => { disc(c, cx, cy, R * (1 - i / 10), col); c.lineWidth = 1; c.strokeStyle = i === 3 || i === 2 ? '#fff6' : '#0005'; c.stroke() })
   const arrow = (x, y, z = 1) => { const px = cx + x * k, py = cy - y * k; line(c, [[px, py], [px - 26 * u * z, py + 15 * u * z]], 3.5 * u * z, '#e9d9a6', 2 * u); line(c, [[px - 19 * u * z, py + 11 * u * z], [px - 27 * u * z, py + 15.5 * u * z]], 7 * u * z, who.color) }
   for (const q of a.shots) if (q.p) arrow(q.x, q.y)
-  if (a.phase === 'fly' && !a.stuck) { const t = clamp(a.wait / .45, 0, 1), [x, y] = a.mark; arrow(lerp(x - a.wind * DRIFT, x, t * t) - (1 - t) * 14, y - (1 - t) * 6 + Math.sin(t * Math.PI) * 3, 1 + (1 - t) * 3) }
+  if (a.phase === 'fly' && !a.stuck) { const t = clamp(a.wait / .45, 0, 1), [x, y] = a.mark; arrow(lerp(x - a.wind * DRIFT, x, t * t) - (1 - t) * 14, y - (1 - t) * 6 + Math.sin(t * Math.PI) * 3, 1 + (1 - t) * .9) }
   if (!a.done && a.phase !== 'fly') {
     const [x, y] = a.sight, px = cx + x * k, py = cy - y * k, r = 20 * u, col = a.phase === 'hold' ? '#fff' : '#ffffffb0'
     for (const [lw, cc] of [[6, INK], [3, col]]) { c.lineWidth = lw * u; c.strokeStyle = cc; c.beginPath(); c.arc(px, py, r, 0, 7); c.stroke(); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { c.beginPath(); c.moveTo(px + dx * r * .45, py + dy * r * .45); c.lineTo(px + dx * r * 1.5, py + dy * r * 1.5); c.stroke() } }
