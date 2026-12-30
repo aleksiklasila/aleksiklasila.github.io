@@ -84,6 +84,8 @@ export class Horde extends Game {
     return at(r.at)
   }
 
+  // For the host's messages.
+  told() { return [this.round, this.left, +this.rests.toFixed(1), +(this.time - this.stage.since).toFixed(2)] }
   // ---- time
   step(want) {
     super.step(want)
@@ -237,8 +239,6 @@ export function gives(p, what) {
 
 // ---- what a guest needs of it, on top of its own soldiers
 export const horde = {
-  // For the host's messages.
-  tells: g => [g.round, g.left, +g.rests.toFixed(1), +(g.time - g.stage.since).toFixed(2)],
   hears(f, h) {
     f.stage ??= new Stage(f)
     ;[f.round, f.left, f.rests] = h

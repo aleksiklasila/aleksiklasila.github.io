@@ -15,6 +15,9 @@ export const ZEDS = {
   hulk: { name: 'Hulk', tell: 'aim for the head', hp: 320, up: 14, pace: [.5, .6], claw: 34, body: .32, head: 1.15, size: 1.24, slow: 1.35 },
   bloater: { name: 'Bloater', tell: 'keep away when it bursts', hp: 190, up: 8, pace: [.48, .6], claw: 14, body: 1, head: .8, size: 1.12, bursts: { dmg: 62, radius: 4 } },
   spitter: { name: 'Spitter', tell: 'it spits from far away', hp: 105, up: 5, pace: [.55, .7], claw: 12, body: 1, head: 1, size: 1.02, does: ['spit'], every: 4.5 },
+  // Those of a quarantine: people play them, see rounds.js.
+  sick: { name: 'Infected', hp: 520, size: 1, body: 1, head: 1 },
+  host: { name: 'The first infected', hp: 1500, size: 1.08, body: 1, head: 1 },
   // The one at the end. Every map has its own name for it.
   boss: { name: 'The Red One', hp: 2600, up: 60, pace: [.72, .8], claw: 40, body: .8, head: .9, size: 1.38, slow: 1.2, does: ['charge', 'call', 'spit'], every: 5, boss: true }
 }

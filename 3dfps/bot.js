@@ -17,8 +17,11 @@ const SKILL = [
 export const NAMES = ['Kelpo', 'Rusty', 'Bolt', 'Gasket', 'Viper', 'Diesel', 'Hammer', 'Tide', 'Wrench', 'Rook', 'Sparks', 'Crane', 'Barrel', 'Drift', 'Anchor', 'Flint', 'Piston', 'Gull', 'Torque', 'Valve', 'Brine', 'Dagger']
 const between = (g, [a, b]) => a + g.dice() * (b - a)
 
+// How many of a hundred bots take it.
+const LIKES = { mako: 20, ridge: 12, kestrel: 10, talon: 8, wasp: 11, hornet: 7, tug: 7, breaker: 5, squall: 3, longline: 6, harpoon: 3, marlin: 5, drum: 1.5, barge: 1.5 }
 export function botKit(dice) {
-  const r = dice(), key = r < .3 ? 'mako' : r < .48 ? 'ridge' : r < .68 ? 'wasp' : r < .8 ? 'breaker' : r < .88 ? 'longline' : r < .95 ? 'marlin' : 'drum'
+  let r = dice() * 100, key = 'mako'
+  for (const k in LIKES) if ((r -= LIKES[k]) < 0) { key = k; break }
   return [PRIMARY.includes(key) ? key : 'mako', SIDE[dice() * SIDE.length | 0]]
 }
 
@@ -113,7 +116,7 @@ export class Brain {
     this.way = a === b ? [] : nav.path(a, b, far ? u => Math.min(1.6, Math.abs(nav.z[u] - z) * .06) + (Math.abs(nav.y[u] - y) > 1.6 ? .95 : 0) : undefined)
     this.k = 0
     if (!this.way) { this.way = null; this.spot = null; return }
-    this.camp = g.mode === 'hold' && !this.spot ? 2 + g.dice() * 4 : w.scope && !this.spot ? 4 + g.dice() * 6 : 0
+    this.camp = g.stays ? g.stays(p, to) : g.mode === 'hold' && !this.spot ? 2 + g.dice() * 4 : w.scope && !this.spot ? 4 + g.dice() * 6 : 0
   }
 
   // Which way to go along the path. False at the end of it.
@@ -164,6 +167,11 @@ export class Brain {
     }
     return true
   }
+  // With a shotgun: fast, and never in a straight line.
+  closes(g, want, d) {
+    if (d > 14) want.sprint = Math.abs(want.x) < .6
+    else want.x = clamp(want.x + this.dodge * .75, -1, 1)
+  }
   clear(p, r) { const e = this.nav.walks(p.x, p.y, p.z, r.x, r.z); return e !== null && Math.abs(e - r.y) < .3 && Math.abs(p.y - r.y) < 1.2 }
 
   think(g) {
@@ -178,6 +186,9 @@ export class Brain {
     if (p.guns[0]) {
       if (p.held === 0 && !gun.mag && !gun.spare) want.swap = 1
       else if (foe && p.held === 0 && !gun.mag && p.guns[1]?.mag && p.guns[1].key !== 'knife' && Math.hypot(foe.x - p.x, foe.z - p.z) < 18) want.swap = 1
+      // A shotgun is for close by: the pistol until then.
+      else if (foe && p.held === 0 && w.pellets > 1 && p.guns[1]?.mag && WEAPONS[p.guns[1].key].pellets < 2 && !WEAPONS[p.guns[1].key].melee && Math.hypot(foe.x - p.x, foe.z - p.z) > 17) want.swap = 1
+      else if (foe && p.held === 1 && p.guns[0].mag && WEAPONS[p.guns[0].key].pellets > 1 && Math.hypot(foe.x - p.x, foe.z - p.z) < 10) want.swap = 0
       else if (p.held !== 0 && !foe && (p.guns[0].mag || p.guns[0].spare)) want.swap = 0
       else if (p.held === 1 && !gun.mag && !gun.spare && p.guns[2]) want.swap = 2
     }
@@ -196,7 +207,7 @@ export class Brain {
       speed *= 1.3
       const off = Math.hypot(turn(p.yaw + p.kx, yawTo(dx, dz)) * Math.cos(p.pitch), p.pitch + p.ky - Math.atan2(dy, d)), size = Math.atan2(w.pellets > 1 ? .9 : .45, d)
       want.aim = !w.melee && w.pellets === 1 && d > (w.scope ? 5 : 11)
-      const range = w.melee ? w.reach - .2 : w.pellets > 1 ? 17 : w.key === 'wasp' ? 45 : 200
+      const range = w.melee ? w.reach - .2 : w.pellets > 1 ? w.far[1] * .62 : w.far[1] < 45 ? 45 : 200
       if (this.seen > s.react && this.lost < .25 && d < range && off < size * 1.5 + .012 && (!w.scope || p.aim > .9)) {
         if (w.auto) {
           if (this.burst > 0 || d < 9) { this.burst -= STEP; want.fire = true; if (this.burst <= 0) this.rest = between(g, s.rest) * Math.min(1, d / 22) }
@@ -205,10 +216,10 @@ export class Brain {
       }
       if (gun.mag === 0 && gun.spare) want.load = true
       // Feet: towards it, away from it, or sideways.
-      const like = w.melee ? 0 : w.pellets > 1 ? 5 : w.key === 'wasp' ? 9 : w.scope ? 40 : 17
+      const like = w.melee ? 0 : w.pellets > 1 ? 2.5 : w.far[0] < 14 ? 13 : w.scope ? 40 : 17
       if ((this.dodgeFor -= STEP) <= 0) { this.dodgeFor = .35 + g.dice() * .9; this.dodge = g.dice() < s.side ? (g.dice() < .5 ? -1 : 1) : 0; this.duck = g.dice() < .16 * s.side && d > 10; this.hop = g.dice() < .08 * s.side }
       // Where one cannot stay, one goes, whoever is there.
-      if (d > like + 5 || g.unsafe?.(p)) { if (this.way === null && this.tick % 12 === this.id % 12) this.plan(g); if (this.way?.length) this.follow(g, want, false); if (d > 30) want.z *= .6 }
+      if (d > like + (w.pellets > 1 ? 1.5 : 5) || g.unsafe?.(p)) { if (this.way === null && this.tick % 12 === this.id % 12) this.plan(g); if (this.way?.length) this.follow(g, want, false); if (d > 30) want.z *= .6; if (w.pellets > 1) this.closes(g, want, d) }
       else {
         this.way = null
         want.z = d < like - 5 ? -.8 : w.melee || d > like ? 1 : 0

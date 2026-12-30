@@ -4,7 +4,7 @@ import { Scene, PerspectiveCamera, Mesh, MeshBasicMaterial, DirectionalLight, He
 import { eye } from './physics.js'
 import { gunMesh, gunShape } from './guns.js'
 import { Clay } from './models.js'
-import { armShape } from './arms.js'
+import { armShape, clawShape } from './arms.js'
 import { Lean } from './lean.js'
 import { clamp, lerp, ahead, turn, yawTo } from './shared.js'
 
@@ -40,6 +40,7 @@ export class Cam {
   // The own gun, held by the own hands.
   gunner(f, p, dt, turned) {
     const view = this.view
+    if (p.turned) { this.claws(f, p, dt, turned); return }
     const key = p.guns[p.held]?.key || 'knife', at = gunShape(key), who = `${key}/${p.team}/${p.look}`
     if (this.held !== who) {
       this.held = who
@@ -92,6 +93,7 @@ export class Cam {
       this.left.rotation.z = -out * .3
       if (g.mag) {
         if (at.pump) g.mag.position.z = pump
+        else if (at.breaks) { const [, y, z] = at.breaks, o = clamp(Math.min(load * 7, (1 - load) * 7), 0, 1) * .75, c = Math.cos(o), n = Math.sin(o); g.mag.rotation.x = -o; g.mag.position.set(0, y - y * c - z * n, z - z * c + y * n) }
         else if (at.drum) {
           // The cylinder turns by one with each shot, and swings out to be filled.
           this.round += (this.rounds * 1.0472 - this.round) * Math.min(1, dt * 22)
@@ -103,11 +105,39 @@ export class Cam {
     this.moves(at, p, load, dt)
     this.dot.visible = !!at.hole && a > .55
     this.hands.visible = !(w.scope && a > .93)
-    // In the shade the gun is in the shade too.
+    this.shade(p, dt)
+  }
+  // In the shade the gun is in the shade too.
+  shade(p, dt) {
+    const view = this.view
     if (!(view.frames % 6)) this.lit = view.world.ray(p.x, p.y + 1.5, p.z, ...view.air.sun.value.toArray(), 90) >= 90 ? 1 : 0
     this.sun.intensity += ((this.lit ? view.mood.power * .75 : .2) - this.sun.intensity) * Math.min(1, dt * 7)
     this.dome.intensity += (view.mood.fill * .8 * (.68 + .32 * view.roomy(p)) - this.dome.intensity) * Math.min(1, dt * 4)
     if (this.skin === this.lean) Lean.hold(this.lean, this.sun, this.dome)
+  }
+
+  // The own hands of an infected: one after the other goes across.
+  claws(f, p, dt, turned) {
+    const view = this.view, who = `claws/${p.look % 3}`
+    if (this.held !== who) {
+      this.held = who
+      this.hands.clear()
+      const skin = this.skin = view.light_ ? this.lean ??= view.lean.hands() : view.skin
+      this.hand = [-1, 1].map(s => { const m = new Mesh(clawShape(p.look % 3, s), skin); this.hands.add(m); return m })
+      this.gun = new Group()
+      this.swing = 0
+    }
+    const speed = p.ground ? Math.hypot(p.vx, p.vz) : 0, m = Math.min(1, speed / 5.5), t = this.swing = Math.max(0, (this.swing || 0) - dt * 2.6)
+    this.bob += dt * (speed * 1.5 + 1.1)
+    const back = t > .72 ? (1 - t) / .28 : t > 0 ? 1 : 0, hit = t > 0 && t <= .72 ? Math.sin((.72 - t) / .72 * Math.PI) : 0, narrow = this.w < this.h ? .07 : 0
+    this.hand.forEach((h, i) => {
+      const s = i ? 1 : -1, on = (i === 1) === !!this.side, a = on ? back * (t > .72 ? 1 : 0) : 0, b = on ? hit : 0, w = Math.sin(this.bob + i * Math.PI)
+      h.position.set(s * (.17 - narrow + a * .08 - b * .24) + Math.cos(this.bob * .5) * .006, -.19 + w * .022 * m + a * .1 + b * .05 - (p.lift || 0) * .1 + (1 - m) * Math.sin(this.bob + i) * .006, -.42 - w * .035 * m - b * .16 + a * .06)
+      h.rotation.set(.18 + a * .5 - b * .55 + w * .05 * m, s * (.12 + b * .75), s * (-.2 - a * .5 + b * .7))
+    })
+    this.flash.visible = this.dot.visible = false
+    this.hands.visible = true
+    this.shade(p, dt)
   }
 
   // What slides back with each shot, and by hand when a new magazine is in.
@@ -141,6 +171,16 @@ export class Cam {
     c.scale.setScalar(at.pump ? 1.9 : at.small ? .8 : 1)
   }
 
+  // Over the shoulder of someone else.
+  watch(q, k, dt) {
+    const x = lerp(q.ox ?? q.x, q.x, k), y = lerp(q.oy ?? q.y, q.y, k) + 1.75 - q.low * .5, z = lerp(q.oz ?? q.z, q.z, k)
+    if (this.behind !== q) { this.behind = q; this.watchYaw = q.yaw; this.watchPitch = 0 }
+    this.watchYaw += turn(this.watchYaw, q.yaw) * Math.min(1, dt * 7); this.watchPitch += (q.pitch * .6 - .08 - this.watchPitch) * Math.min(1, dt * 7)
+    const [dx, dy, dz] = ahead(this.watchYaw, this.watchPitch), far = Math.max(.35, this.view.world.ray(x, y, z, -dx, -dy, -dz, 3) - .25)
+    this.camera.position.set(x - dx * far, y - dy * far, z - dz * far)
+    this.camera.rotation.set(this.watchPitch, this.watchYaw, 0, 'YXZ')
+  }
+
   // Puts the eye where it belongs. look: { yaw, pitch } of the one who plays,
   // k: how far between two steps. True when the own hands are to be seen.
   aim(f, look, k, dt) {
@@ -159,11 +199,16 @@ export class Cam {
         zoom = lerp(1, w.zoom, a)
         cam.position.set(x, y + eye({ low }) - p.lift + Math.sin(this.bob * 2) * .014 * m, z)
         cam.rotation.set(look.pitch + ky + (Math.random() - .5) * this.shake, look.yaw + kx + (Math.random() - .5) * this.shake, 0, 'YXZ')
-        this.over = 0
+        this.over = this.gone = 0
         this.gunner(f, p, dt, { x: turn(this.lastYaw ?? look.yaw, look.yaw), y: look.pitch - (this.lastPitch ?? look.pitch) })
         this.lastYaw = look.yaw; this.lastPitch = look.pitch
         this.deathYaw = look.yaw
       } else {
+        // Who has to wait for the next round sees through behind a mate.
+        this.gone = (this.gone || 0) + dt
+        const mate = p.back === Infinity && this.gone > 2.6 && (this.mate?.alive && f.soldiers.includes(this.mate) ? this.mate : this.mate = f.soldiers.find(q => q !== p && q.alive && q.team === p.team && !(q.zed && !q.turned)) || f.soldiers.find(q => q !== p && q.alive && !(q.zed && !q.turned)))
+        if (mate) this.watch(mate, k, dt)
+        else {
         // From behind and above, turning to who it was.
         const by = f.find(p.killer)
         if (by && by !== p) this.deathYaw += turn(this.deathYaw, yawTo(by.x - x, by.z - z)) * Math.min(1, dt * 3)
@@ -171,6 +216,7 @@ export class Cam {
         const [ax, , az] = ahead(this.deathYaw || 0, 0), h = Math.max(y, view.map.drowned) + 1.2, d = [-ax * .8, .6, -az * .8], far = Math.max(.3, view.world.ray(x, h, z, ...d, 3.6 * this.over + .4) - .25)
         cam.position.set(x + d[0] * far, h + d[1] * far, z + d[2] * far)
         cam.rotation.set(-.42, this.deathYaw || 0, 0, 'YXZ')
+        }
       }
     } else {
       // Behind the menu: around the map.

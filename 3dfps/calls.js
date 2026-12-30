@@ -1,11 +1,12 @@
 // What a survival says and sounds like: the texts and noises for all that only
 // it has. main.js hands over what happened, with who sits at this screen.
 import { ZEDS } from './zeds.js'
+import { caught } from './brief.js'
 import { GRACE } from './stage.js'
 
 const HOW = { heat: 'burnt', gas: 'stayed outside too long', sea: 'drowned', nade: 'blew up', fall: 'fell' }
 // How someone fell, or '' when it is not one of these.
-export const how = (f, e) => { const by = f.find(e.by); return e.w === 'claw' ? `torn down by ${by?.zed ? (ZEDS[by.zed].boss ? by.name : `a ${by.name.toLowerCase()}`) : 'the dead'}` : f.rules.horde ? HOW[e.w] || '' : '' }
+export const how = (f, e) => { const by = f.find(e.by), c = caught(f, e); return c ? c : e.w === 'claw' ? `torn down by ${by?.zed ? (ZEDS[by.zed].boss ? by.name : `a ${by.name.toLowerCase()}`) : 'the dead'}` : f.rules.horde ? HOW[e.w] || '' : '' }
 export const named = (g, kind) => kind === 'boss' ? g.map.boss : ZEDS[kind]?.name || ''
 
 // Gives true when there is nothing else to do about it. all(f): for each of the

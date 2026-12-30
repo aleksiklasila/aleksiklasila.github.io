@@ -28,6 +28,9 @@ const KINDS = {
   hulk: { thin: .1, jaw: .012, wide: 1.5, eyes: '#ff9a3a', plates: true, cloth: ['', '#3c4347'], skin: '#7d8783', strong: 1 },
   bloater: { thin: .0, jaw: .02, wide: 1.12, belly: true, eyes: '#c8f05a', cloth: ['', '#4c5138'], skin: '#8b9160' },
   spitter: { thin: 1, jaw: .042, eyes: '#8cff6a', neck: .13, cloth: ['#59664c', '#40473a'], skin: '#808a74' },
+  // Those of a quarantine: soldiers they were.
+  sick: { thin: .6, jaw: .02, eyes: '#ff5a3a', cloth: ['#4b5138', '#3f4433'], kit: true },
+  host: { thin: .85, jaw: .036, wide: 1.16, eyes: '#ffd24a', cloth: ['', '#3a3530'], skin: '#8a6a5a', kit: false },
   boss: { thin: .35, jaw: .032, wide: 1.36, eyes: '#ffd24a', red: true, cloth: ['', '#33110f'], skin: '#8a2a20', strong: 1 }
 }
 const warps = {}
@@ -39,7 +42,7 @@ const warp = kind => warps[kind] ??= (({ wide = 1, neck = 0 }) => p => {
 })(KINDS[kind])
 
 function shape(kind, look, site, coarse) {
-  const k = KINDS[kind], was = (WAS[site] || WAS.house)[look % 3], top = k.cloth?.[0] ?? was[0], low = k.cloth?.[1] || was[1], extra = kind === 'walker' || kind === 'runner' ? was[2] : '', skin = k.skin || SKIN[look % SKIN.length]
+  const k = KINDS[kind], was = (WAS[site] || WAS.house)[look % 3], top = k.cloth?.[0] ?? was[0], low = k.cloth?.[1] || was[1], extra = kind === 'walker' || kind === 'runner' ? was[2] : k.kit ? 'gear' : '', skin = k.skin || SKIN[look % SKIN.length]
   const out = heap(), add = f => f.skin(out, follows, coarse), { thin, strong } = k, s0 = look * 3.7 + kind.length, X = ([x, y, z], s) => [x * s, y, z], J = JOINT
   // Rotten skin: veins, spots, and red where it is open.
   const rot = (x, y, z, w) => { const n = noise(x * 9 + s0, y * 9, z * 9), m = noise(x * 24, y * 24 + s0, z * 24), v = Math.abs(noise(x * 15 + s0, y * 11, z * 15) - .5) < .035 ? .72 : 1; for (let i = 0; i < 3; i++) w.ink[i] *= (.62 + n * .55 + m * .18) * (i === 1 ? 1 : v) }
@@ -108,6 +111,16 @@ function shape(kind, look, site, coarse) {
     add(a)
   }
 
+  // What is left of the gear of a soldier.
+  if (extra === 'gear') {
+    const a = new Form(.021, { color: ['#33372b', '#3a3a38', '#46402f'][look % 3], k: .01, gloss: .12, stain: .4 })
+    a.slab(0, 1.235, -.002, .172, .17, .136, .07).slab(0, 1.475, 0, .085, .1, .3, .03, { cut: true, k: .01 }).egg(.1 * torn, 1.13, -.13, .075, .07, .09, { cut: true, k: .006, rz: .6 })
+    for (const x of [-.1, -.035, .03]) a.slab(x, 1.12, -.142, .026, .042, .02, .01, { color: '#2b2d25' })
+    a.slab(0, 1.25, .15, .1, .12, .035, .02).slab(0, .985, 0, .166, .022, .122, .014, { color: '#24241f' }).both(s => a.slab(s * .1, 1.43, -.01, .024, .03, .12, .012))
+    a.bump = (x, y, z) => folds(x, y, z, 4) * .008; a.paint = rot
+    add(a)
+  }
+
   // ---- the head
   const f = face({ color: skin, thin, jaw: k.jaw, size: .0135, form: { stain: k.red ? .45 : .14, gloss: .28 }, paint(x, y, z, w) { rot(x, y, z, w); const m = ease(.06, .02, Math.hypot(x, (y - 1.572 + k.jaw) * .9)) * ease(-.03, -.08, z); w.stain = Math.max(w.stain, m * .8) } })
   add(f)
@@ -144,9 +157,12 @@ function shape(kind, look, site, coarse) {
 recipe('undead', shape)
 const form = (...a) => { const g = get('undead', a, a[3] > 1) || form(a[0], a[1], a[2], FAR); return g.boundingSphere ? g : bounds(g, 2.6) }
 // Only the plain ones are not all the same.
-const looks = kind => kind === 'walker' || kind === 'runner' ? 3 : 1
+const looks = kind => kind === 'walker' || kind === 'runner' || kind === 'sick' ? 3 : 1
 // All that may come on this map, before the first of them does.
 export const ready = map => { for (const c of [FAR, 1]) for (const k of ['walker', 'runner', ...map.foes]) for (let i = 0; i < looks(k); i++) ask('undead', [k, i, map.site, c]) }
+
+// The infected of a match among people, and the hands of those who become one.
+export const infected = map => { for (let i = 0; i < 3; i++) { for (const c of [FAR, 1]) ask('undead', ['sick', i, map.site, c]); for (const s of [-1, 1]) ask('claw', [i, s]) } for (const c of [FAR, 1]) ask('undead', ['host', 0, map.site, c]) }
 
 const mix = (a, b, t) => a + (b - a) * t
 export class Undead extends Soldier {

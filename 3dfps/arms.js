@@ -2,6 +2,7 @@
 import { Form, heap, folds, clip } from './sculpt.js'
 import { Clay } from './models.js'
 import { wears } from './soldier.js'
+import { noise } from './sculpt.js'
 import { recipe, get } from './forge.js'
 
 const GLOVE = '#35362f', PAD = '#1f2021', still = () => [0, 0, 0]
@@ -48,3 +49,33 @@ function arm(cloth, how) {
   return out
 }
 recipe('arm', arm)
+// A bare rotten hand with claws, seen from behind: the fingers go ahead and bend
+// down. side: -1 left, 1 right.
+export const clawShape = (look, side) => get('claw', [look, side], true)
+function claw(look, side) {
+  const out = heap(), skin = ['#7e8070', '#8f8876', '#717873'][look], h = new Form(.0058, { k: .009, color: skin, gloss: .26, soft: .004, stain: .3 }), X = v => v * -side, NAIL = '#2b241c'
+  h.slab(0, 0, 0, .038, .0135, .042, .013).egg(X(.02), .006, .02, .02, .014, .03, { k: .014 }).limb([0, 0, .03], [0, -.012, .085], .03, .026, { k: .02 })
+  for (let i = 0; i < 4; i++) {
+    const x = X(.03 - i * .0205), l = [.036, .042, .039, .03][i], w = x * 1.35, a = [x, .002, -.038], b = [w, .008 - i % 2 * .003, -.038 - l], c = [w * 1.1, -.016, -.05 - l * 1.72]
+    h.limb(a, b, .0112, .0098).egg(...b, .0112, .0112, .0112, { k: .006 }).limb(b, c, .0094, .0062)
+    h.limb(c, [w * 1.12, -.042, -.056 - l * 1.85], .0058, .0014, { color: NAIL, gloss: .45, stain: 0 })
+    // Sinews on the back of the hand.
+    h.limb([x * .5, .011, .02], [x, .0125, -.036], .0042, .005, { k: .008 })
+  }
+  h.limb([X(.034), -.004, .012], [X(.062), -.012, -.022], .0135, .0105).limb([X(.062), -.012, -.022], [X(.057), -.026, -.05], .0098, .006).limb([X(.057), -.026, -.05], [X(.048), -.043, -.062], .0055, .0014, { color: NAIL, gloss: .45 })
+  h.paint = (x, y, z, w) => { const n = noise(x * 60 + look * 5, y * 60, z * 60), v = Math.abs(noise(x * 45, y * 30 + 7, z * 28) - .5) < .04 ? .7 : 1, d = z < -.05 ? .55 : 1; for (let i = 0; i < 3; i++) w.ink[i] *= (.66 + n * .6) * (i === 1 ? 1 : v) * (i ? d : (1 + d) / 2) }
+  h.skin(out, still)
+  const a = new Form(.0115, { color: skin, k: .02, gloss: .24, stain: .3 })
+  a.limb([0, -.01, .07], [side * .03, -.07, .3], .027, .042).limb([side * .03, -.07, .3], [side * .06, -.14, .52], .042, .046)
+  a.bump = (x, y, z) => (noise(x * 34, y * 34, z * 22) - .5) * .008
+  a.paint = (x, y, z, w) => { const n = noise(x * 34 + look, y * 34, z * 26), v = Math.abs(noise(x * 22, y * 22 + 3, z * 9) - .5) < .035 ? .66 : 1; for (let i = 0; i < 3; i++) w.ink[i] *= (.62 + n * .6) * (i === 1 ? 1 : v) }
+  a.skin(out, still)
+  const s = new Form(.0125, { color: '#4b5138', k: .014, gloss: .05, stain: .5 })
+  s.limb([side * .018, -.05, .235], [side * .06, -.14, .54], .054, .064)
+  s.bump = (x, y, z) => folds(x, y, z, 2 + look) * .013 + (z < .27 ? Math.max(0, noise(x * 40, y * 40, 1) - .4) * .09 : 0)
+  s.skin(out, still)
+  out.b = []
+  for (let i = 0; i < out.p.length / 3; i++) { const [x, y, z] = out.p.slice(i * 3, i * 3 + 3); out.m[i * 4] = x * 3 + .3; out.m[i * 4 + 1] = z * 2.4 + y }
+  return out
+}
+recipe('claw', claw)

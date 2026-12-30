@@ -1,5 +1,6 @@
 // What one sees. Takes a Field and draws it, and changes nothing in it.
 import { Scene, PerspectiveCamera, WebGLRenderer, ShaderChunk, BufferGeometry, BufferAttribute, Mesh, MeshLambertMaterial, MeshBasicMaterial, ShaderMaterial, DirectionalLight, HemisphereLight, Group, Color, Vector3, Fog, PlaneGeometry, SphereGeometry, BoxGeometry, Sprite, SpriteMaterial, BackSide, ACESFilmicToneMapping, PCFShadowMap, WebGLRenderTarget, RepeatWrapping, AdditiveBlending, CylinderGeometry } from './lib/three.js'
+import { WEAPONS } from './weapons.js'
 import { World } from './physics.js'
 import { shapes } from './mesh.js'
 import { Light, ROW } from './light.js'
@@ -9,7 +10,8 @@ import { melt } from './models.js'
 import { gunMesh } from './guns.js'
 import { Soldier, muster } from './soldier.js'
 import { BONES } from './body.js'
-import { Undead, ready } from './undead.js'
+import { Marks } from './marks.js'
+import { Undead, ready, infected } from './undead.js'
 import { shut, hot } from './stage.js'
 import { Cam } from './cam.js'
 import { Pace } from './pace.js'
@@ -67,6 +69,7 @@ export class View {
     this.stale = true
     this.fov = 80
     this.people = new Map()
+    this.marks = new Marks(this)
     this.packs = new Map()
     this.balls = new Map()
     this.v = new Vector3()
@@ -489,6 +492,7 @@ export class View {
     this.people.clear()
     for (const m of [...this.packs.values(), ...this.balls.values()]) this.scene.remove(m)
     this.packs.clear(); this.balls.clear()
+    this.marks.clear()
     this.fx.clear()
     this.seat([])
     if (this.ring) { this.scene.remove(this.ring); this.ring.geometry.dispose(); this.ring = null }
@@ -548,7 +552,7 @@ export class View {
   }
 
   crew(f, k, dt) {
-    if (this.mustered !== f) { this.mustered = f; muster(f.soldiers) }
+    if (this.mustered !== f) { this.mustered = f; muster(f.soldiers); if (f.mode === 'quarantine') infected(this.map) }
     for (const p of f.soldiers) {
       const s = this.person(f, p)
       const x = lerp(p.ox ?? p.x, p.x, k), y = lerp(p.oy ?? p.y, p.y, k), z = lerp(p.oz ?? p.z, p.z, k)
@@ -613,6 +617,7 @@ export class View {
   }
 
   things(f, dt) {
+    this.marks.frame(f, this.time)
     if (f.mode === 'hold') this.zone(f)
     const packs = f.packs.filter(k => !k.away)
     for (const k of packs) {
@@ -721,7 +726,7 @@ export class View {
       const p = f.find(e.p), me = this.cams.find(c => c.me === p), s = this.people.get(e.p)
       let from = e.o
       if (me) { const a = f.gun(p).scope && p.aim > .9; const r = ahead(p.yaw - Math.PI / 2, 0); from = a ? e.o : [e.o[0] + r[0] * .12 * (1 - p.aim), e.o[1] - .1, e.o[2] + r[2] * .12 * (1 - p.aim)] }
-      else if (s?.gun && s.body.visible) { const m = s.muzzle(this.v); from = [m.x, m.y, m.z]; fx.flash(m.x, m.y, m.z, e.w === 'breaker' || e.w === 'longline' ? 1.7 : 1) }
+      else if (s?.gun && s.body.visible) { const m = s.muzzle(this.v); from = [m.x, m.y, m.z]; fx.flash(m.x, m.y, m.z, WEAPONS[e.w]?.pellets > 1 || WEAPONS[e.w]?.scope ? 1.7 : 1) }
       for (const [x, y, z, kind] of e.h) {
         fx.ray(from, [x, y, z], !!me)
         if (kind === 2) fx.blood(x, y, z)
@@ -731,10 +736,10 @@ export class View {
           if (o.box) { fx.spark(x, y, z, o.nx, o.ny, o.nz, e.h.length > 3 ? 2 : 5); fx.mark(x, y, z, o.nx, o.ny, o.nz) }
         }
       }
-    } else if (e.e === 'stab') { for (const c of this.cams) if (c.me?.id === e.p) c.swing = 1 }
+    } else if (e.e === 'stab') { for (const c of this.cams) if (c.me?.id === e.p) { c.swing = 1; c.side = !c.side }; this.people.get(e.p)?.claw?.() }
     else if (e.e === 'claw') this.people.get(e.p)?.claw?.()
     else if (e.e === 'roar') this.people.get(e.p)?.roar?.()
-    else if (e.e === 'boom') { if (e.acid) fx.acid(e.x, e.y, e.z); else fx.boom(e.x, e.y, e.z); for (const c of this.cams) c.shake = Math.max(c.shake, .09 * (1 - c.camera.position.distanceTo(this.v.set(e.x, e.y, e.z)) / 24)) }
+    else if (e.e === 'boom') { if (e.acid) fx.acid(e.x, e.y, e.z); else for (let i = 0; i < (e.big ? 5 : 1); i++) fx.boom(e.x + (i % 3 - 1) * i * .7, e.y + i * .5, e.z + (i % 2 ? -.8 : .8) * i * .7); for (const c of this.cams) c.shake = Math.max(c.shake, .09 * (1 - c.camera.position.distanceTo(this.v.set(e.x, e.y, e.z)) / 24)) }
     else if (e.e === 'splash') fx.splash(e.x, this.map.sea, e.z)
     else if (e.e === 'hurt') for (const c of this.cams) if (c.me?.id === e.p) c.shake = Math.max(c.shake, .018)
   }

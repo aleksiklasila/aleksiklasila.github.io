@@ -1,8 +1,10 @@
 // The signs over the picture: score, bullets, radar, who shot whom.
 import { WEAPONS, RACE } from './weapons.js'
-import { TEAMS, turn, yawTo, clamp } from './shared.js'
+import { TEAMS, sided, turn, yawTo, clamp } from './shared.js'
 import { ranking } from './sim.js'
 import { ZEDS } from './zeds.js'
+import { marks } from './marks.js'
+import { headline } from './brief.js'
 import { how } from './calls.js'
 
 const PACK = { heal: '#ff6a5a', few: '#b8e06a', all: '#ffb84d' }
@@ -68,18 +70,21 @@ export class Hud {
     g.drawImage(plan, x1, z1, plan.width / s, plan.height / s)
     g.restore()
     if (f.mode === 'hold') { const m = f.map.middle; g.save(); g.beginPath(); g.arc(r, r, r, 0, 7); g.clip(); g.translate(r, r); g.rotate(look.yaw); g.scale(k, k); g.translate(-p.x, -p.z); g.fillStyle = (f.holds === 1 || f.holds === 2 ? TEAMS[f.holds].color : '#ffd54a') + '38'; g.strokeStyle = g.fillStyle.slice(0, 7); g.lineWidth = 2 / k; g.fillRect(-m.x, -m.z, m.x * 2, m.z * 2); g.strokeRect(-m.x, -m.z, m.x * 2, m.z * 2); g.restore() }
-    const dot = (q, color, always) => {
+    const dot = (q, color, always, text) => {
       let x = q.x - p.x, z = q.z - p.z
       const l = Math.hypot(x, z)
       if (l > 24.5) { if (!always) return; x *= 24.5 / l; z *= 24.5 / l }
       const a = Math.cos(look.yaw), b = Math.sin(look.yaw), sx = r + (x * a - z * b) * k, sy = r + (x * b + z * a) * k, w = 3.2 * d
       g.fillStyle = color; g.strokeStyle = '#000a'; g.lineWidth = d
+      if (text === 'Flag') { g.lineWidth = 3 * d; for (const f of [0, 1]) { g.beginPath(); g.moveTo(sx - 3 * d, sy + 7 * d); g.lineTo(sx - 3 * d, sy - 6 * d); g.lineTo(sx + 6 * d, sy - 3 * d); g.lineTo(sx - 3 * d, sy); if (f) { g.fill(); g.lineWidth = 1.5 * d; g.strokeStyle = color } g.stroke() } return }
+      if (text && text !== 'Bomb') { g.font = `800 ${11 * d}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 3 * d; g.strokeText(text, sx, sy); g.fillText(text, sx, sy); return }
       g.beginPath()
       // Above or below: an arrow up or down.
       const up = q.y - p.y
       if (Math.abs(up) > 2.4) { const o = up > 0 ? -1 : 1; g.moveTo(sx - w, sy - o * w * .7); g.lineTo(sx + w, sy - o * w * .7); g.lineTo(sx, sy + o * w); g.closePath() } else g.arc(sx, sy, w, 0, 7)
       g.fill(); g.stroke()
     }
+    for (const m of marks(f)) if (!m.quiet && m.by !== p.id) dot(m, m.color, true, m.text)
     for (const k of f.packs) if (!k.away) dot(k, PACK[k.what] || (k.big ? '#ffb84d' : '#b8e06a'))
     // Where one has to go, when one has to go.
     const to = f.stage && (f.stage.peril(p) || f.stage.leaves(p)) && f.stage.newest().at
@@ -95,8 +100,8 @@ export class Hud {
 
   frame(f, input, dt) {
     const p = this.me, put = this.put.bind(this), w = f.gun(p), g = p.guns[p.held]
-    put('hp', Math.ceil(p.hp), v => { this.at.life.querySelector('b').textContent = v; this.at.life.querySelector('i').style.transform = `scaleX(${Math.min(1, v / 100)})`; this.at.life.classList.toggle('low', v < 35); this.at.life.classList.toggle('more', v > 100); this.at.life.setAttribute('aria-valuenow', v) })
-    put('blood', p.alive ? clamp((55 - p.hp) / 70, 0, .7).toFixed(2) : '.75', v => { this.at.blood.style.opacity = v })
+    put('hp', Math.ceil(p.hp), v => { this.at.life.querySelector('b').textContent = v; this.at.life.querySelector('i').style.transform = `scaleX(${Math.min(1, v / (p.turned ? p.most : 100))})`; this.at.life.classList.toggle('low', v < (p.turned ? p.most * .3 : 35)); this.at.life.classList.toggle('more', !p.turned && v > 100); this.at.life.setAttribute('aria-valuenow', v) })
+    put('blood', p.alive ? clamp((55 - p.hp / (p.turned ? p.most / 100 : 1)) / 70, 0, .7).toFixed(2) : '.75', v => { this.at.blood.style.opacity = v })
     const line = this.at.ammo.querySelector('p')
     put('mag', w.melee ? '' : g?.mag, v => { line.firstChild.textContent = v; line.classList.toggle('low', !w.melee && v <= w.mag * .25) })
     put('spare', w.melee ? w.name : g?.spare, v => { line.lastChild.textContent = v })
@@ -105,7 +110,7 @@ export class Hud {
     const slots = p.guns.map(q => q.key).join() + p.held
     if (slots !== this.slotsOf) {
       this.slotsOf = slots
-      this.at.slots.replaceChildren(...p.guns.map((q, i) => { const b = el('button', `${i === p.held ? 'on ' : ''}${q.key === 'knife' ? 'knife' : ''}`, WEAPONS[q.key].name); b.tabIndex = -1; b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); input.once.slot = i }); return b }))
+      this.at.slots.replaceChildren(...p.guns.map((q, i) => { const b = el('button', `${i === p.held ? 'on ' : ''}${WEAPONS[q.key].melee ? 'knife' : ''}`, WEAPONS[q.key].name); b.tabIndex = -1; b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); input.once.slot = i }); return b }))
     }
     // The cross is as wide as the bullets may go astray.
     const a = p.aim, spread = Math.tan(f.spread(p)) / Math.tan(this.fov / 2) * this.high / 2 / this.size
@@ -129,7 +134,8 @@ export class Hud {
       const boss = f.soldiers.find(q => q.alive && ZEDS[q.zed]?.boss), left = f.rests > 0 ? `next in ${Math.ceil(f.rests)}` : `${f.left} left`, hp = boss ? Math.ceil(boss.hp / boss.most * 20) * 5 : 0
       key = `${f.round}|${left}|${hp}|${p.frags}`
       make = () => [el('b', 't1 mine', `Round ${f.round}/${f.goal}`), el('span', '', boss ? `${boss.name} ${hp}% · ${left}` : `${left} · ${p.frags} kills`)]
-    } else if (f.rules.teams) { key = `${f.score}|${clock}|${f.holds}`; make = () => { const t = i => el('b', `t${i}${p.team === i ? ' mine' : ''}${f.holds === i ? ' holds' : ''}`, f.score[i]); return [t(1), el('span', '', `${clock} · to ${f.goal}`), t(2)] } }
+    } else if (f.phase) { const l = headline(f, p); key = l.join('|'); make = () => l.map(([c, t]) => el(c ? 'b' : 'span', c, t)) }
+    else if (f.rules.teams) { key = `${f.score}|${clock}|${f.holds}`; make = () => { const t = i => el('b', `t${i}${p.team === i ? ' mine' : ''}${f.holds === i ? ' holds' : ''}`, f.score[i]); return [t(1), el('span', '', `${clock} · to ${f.goal}`), t(2)] } }
     else {
       const l = ranking(f), at = l.indexOf(p) + 1, race = f.mode === 'race', best = l[0] === p ? l[1] : l[0]
       key = `${at}|${p.frags}|${best?.frags}|${p.rank}|${best?.rank}|${clock}`
@@ -166,11 +172,13 @@ export class Hud {
     this.quiet = setTimeout(() => n.classList.remove('on'), time)
   }
   fell(f, e) {
-    if (f.find(e.p)?.zed) return
+    if (e.w !== 'turn' && f.rules.horde && f.find(e.p)?.zed) return
     const a = f.find(e.by), b = f.find(e.p), li = el('li', a === this.me || b === this.me ? 'me' : ''), name = q => { const s = el('span', '', q?.name ?? '?'); s.style.color = f.rules.teams ? TEAMS[q?.team || 0].color : q === this.me ? '#ffd27a' : '#fff'; return s }
     const told = how(f, e)
     const by = el('i', e.head ? 'head' : '', told || (e.w === 'sea' ? 'went overboard' : e.w === 'fall' ? 'fell' : e.w === 'nade' ? 'Grenade' : WEAPONS[e.w].name + (e.head ? ' · head' : '')))
-    li.append(...told || e.w === 'sea' || e.w === 'fall' ? [name(b), by] : a === b ? [name(b), el('i', '', 'own grenade')] : [name(a), by, name(b)])
+    // Someone did it: their name first.
+    const two = a && a !== b && (e.w === 'turn' || e.w === 'claw' && a.turned)
+    li.append(...two ? [name(a), by, name(b)] : told || e.w === 'sea' || e.w === 'fall' ? [name(b), by] : a === b ? [name(b), el('i', '', 'own grenade')] : [name(a), by, name(b)])
     this.at.feed.append(li)
     while (this.at.feed.children.length > 4) this.at.feed.firstChild.remove()
     setTimeout(() => li.classList.add('old'), 4500); setTimeout(() => li.remove(), 5000)
@@ -179,11 +187,11 @@ export class Hud {
 
 // Everyone and what they did, best first.
 export function table(f) {
-  const rows = [], head = t => { const li = el('li', 'table-row top'); li.append(el('span', '', t), el('span', '', f.mode === 'race' ? 'Gun' : 'Kills'), el('span', '', 'Deaths')); return li }
+  const rows = [], head = t => { const li = el('li', 'table-row top'); li.append(el('span', '', t), el('span', '', f.mode === 'race' ? 'Gun' : ['flag', 'bomb', 'quarantine'].includes(f.mode) ? 'Points' : 'Kills'), el('span', '', 'Deaths')); return li }
   const line = p => { const li = el('li', `table-row${p === f.me || p.here ? ' me' : ''}`), n = el('span', '', p.name); if (p.bot) n.append(el('em', '', 'bot')); li.style.setProperty('--c', p.team ? TEAMS[p.team].color : '#0000'); li.append(n, el('span', '', f.mode === 'race' ? Math.min(p.rank + 1, RACE.length) : p.frags), el('span', '', p.deaths)); return li }
   const l = ranking(f)
   if (f.rules.horde) rows.push(head(`Round ${f.round} of ${f.goal}`), ...l.map(line))
-  else if (f.rules.teams) for (const t of f.me && f.me.team === 2 ? [2, 1] : [1, 2]) rows.push(head(`${TEAMS[t].name} · ${f.score[t]}`), ...l.filter(p => p.team === t).map(line))
+  else if (sided(f.rules)) for (const t of f.me && f.me.team === 2 ? [2, 1] : [1, 2]) rows.push(head(`${TEAMS[t].name} · ${f.score[t]}`), ...l.filter(p => p.team === t).map(line))
   else rows.push(head(f.rules.name), ...l.map(line))
   return rows
 }

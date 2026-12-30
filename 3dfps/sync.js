@@ -4,29 +4,32 @@
 // With every shot goes the time of the picture that it was aimed at, and the
 // host looks where the others were then.
 import { Field, sheet, refill, RESPAWN } from './sim.js'
-import { WEAPONS, NADE, PRIMARY, SIDE, RACE } from './weapons.js'
+import { WEAPONS, NADE, PRIMARY, SIDE, RACE, given } from './weapons.js'
 import { MODES, STEP, clamp, turn, ahead } from './shared.js'
 import { fly } from './physics.js'
-import { horde, gives } from './horde.js'
+import { gives } from './horde.js'
+import { GUEST } from './modes.js'
 
 export const EVERY = 3
 const LATE = .1, KEYS = Object.keys(WEAPONS)
 const ALIVE = 1, LOW = 2, RUNS = 4, GROUND = 8, AIMS = 16, LOADS = 32, CLIMBS = 64, SAFE = 128
 const r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(v * 1000) / 1000
-const TOLD = new Set(['shot', 'stab', 'nade', 'boom', 'splash', 'hurt', 'kill', 'spawn', 'pack', 'took', 'join', 'leave', 'over', 'hold', 'round', 'stage', 'lift', 'claw', 'roar', 'spit'])
+const TOLD = new Set(['shot', 'stab', 'nade', 'boom', 'splash', 'hurt', 'kill', 'spawn', 'pack', 'took', 'join', 'leave', 'over', 'hold', 'round', 'stage', 'lift', 'claw', 'roar', 'spit', 'phase', 'bomb', 'turn', 'flag'])
 
 // ---- the host
 
 const flags = p => p.alive * ALIVE + (p.low > .5) * LOW + !!p.running * RUNS + !!p.ground * GROUND + (p.aim > .5) * AIMS + (p.load > 0 || !!p.loads) * LOADS + !!p.climbs * CLIMBS + (p.safe > 0) * SAFE
 const row = p => [p.id, r2(p.x), r2(p.y), r2(p.z), r3(p.yaw), r3(p.pitch), flags(p), Math.ceil(p.hp), KEYS.indexOf(p.guns[p.held]?.key || 'mako'), r2(p.vx), r2(p.vz)]
 
-export const state = g => JSON.stringify({ t: 's', k: r3(g.time), p: g.soldiers.map(row), ...g.mode === 'hold' && { z: g.score }, ...g.rules.horde && { h: horde.tells(g) } })
+// What only this mode has.
+const tells = g => g.told ? { h: g.told() } : {}
+export const state = g => JSON.stringify({ t: 's', k: r3(g.time), p: g.soldiers.map(row), ...g.mode === 'hold' && { z: g.score }, ...tells(g) })
 
 // you: the soldier of that guest, or a list when there are more at one screen.
 export function welcome(g, you) {
   const [first, ...also] = [].concat(you)
   return JSON.stringify({
-    ...g.rules.horde && { h: horde.tells(g) },
+    ...tells(g), arms: g.arms,
     t: 'start', site: g.map.site, seed: g.map.seed, holds: g.holds, mode: g.mode, goal: g.goal, limit: g.limit, k: r3(g.time), you: first, also, all: g.soldiers.map(p => ({ ...sheet(p), life: p.life, rank: p.rank })), p: g.soldiers.map(row),
     list: g.tally(), score: g.score, packs: g.packs.filter(k => !k.away).map(({ id, x, y, z, big, what }) => ({ id, x, y, z, big, what })), over: g.over
   })
@@ -85,7 +88,7 @@ export function heard(g, p, m) {
   } else if (m.t === 'm') {
     if (g.time - (p.stabAt || -9) < .45) return
     p.stabAt = g.time
-    g.stab(p, WEAPONS.knife, at)
+    g.stab(p, p.turned ? WEAPONS.claws : WEAPONS.knife, at)
   }
 }
 
@@ -103,7 +106,9 @@ export function carry(p) {
 export class Mirror extends Field {
   // map: the same one that the host has, from prepare().
   constructor(m, send, quick, map) {
-    super({ map, site: m.site, seed: m.seed, mode: MODES[m.mode] ? m.mode : 'ffa', goal: m.goal, limit: m.limit })
+    super({ map, site: m.site, seed: m.seed, mode: MODES[m.mode] ? m.mode : 'ffa', goal: m.goal, limit: m.limit, arms: m.arms })
+    this.guest = GUEST[this.mode]
+    this.guest?.start?.(this)
     this.send = send
     this.quick = quick
     this.time = m.k
@@ -120,7 +125,7 @@ export class Mirror extends Field {
     this.count_(m.list)
     this.packs = m.packs
     this.over = m.over
-    if (m.h) horde.hears(this, m.h)
+    if (m.h) this.guest?.hears(this, m.h)
     this.hear({ t: 's', k: m.k, p: m.p })
     // Who is in already does not hear of their start any more.
     for (const p of this.mine) { const r = m.p.find(r => r[0] === p.id); if (r && r[6] & ALIVE) { this.place(p, r[1], r[2], r[3], r[4]); p.hp = r[7] } }
@@ -129,8 +134,9 @@ export class Mirror extends Field {
   enter(s) {
     const p = this.soldier(s.id, { name: String(s.name).slice(0, 16), bot: s.bot, zed: s.zed, size: s.size, team: s.team, kit: kitOf(s.kit), look: s.look })
     this.soldiers.push(p)
-    if (s.zed) return p
-    p.guns = [...p.kit, 'knife'].map(key => ({ key, mag: WEAPONS[key].mag, spare: WEAPONS[key].spare }))
+    p.turned = !!s.turned; if (s.most) p.most = s.most
+    if (s.zed) { this.arm(p); return p }
+    p.guns = given(this.arms, p.kit).map(key => ({ key, mag: WEAPONS[key].mag, spare: WEAPONS[key].spare }))
     return p
   }
   count_(l) { for (const [id, f, d, r] of l) { const p = this.find(id); if (p) { p.frags = f; p.deaths = d; p.rank = r } } }
@@ -144,7 +150,7 @@ export class Mirror extends Field {
       const gap = m.k - performance.now() / 1000
       this.gap = this.gap === null ? gap : gap > this.gap ? this.gap + (gap - this.gap) * .3 : this.gap + (gap - this.gap) * .015
       if (m.z) this.score = m.z
-      if (m.h) horde.hears(this, m.h)
+      if (m.h) this.guest?.hears(this, m.h)
       for (const r of m.p) { const p = this.find(r[0]); if (p) { if (!p.here || p.alive) p.hp = r[7]; if (p.here) p.safe = r[6] & SAFE ? Math.max(p.safe, .1) : 0 } }
     } else if (m.t === 'e') for (const e of m.l) this.happened(e)
   }
@@ -160,18 +166,18 @@ export class Mirror extends Field {
       p.fresh = this.time
     } else if (e.e === 'hurt' && p) p.hp = e.hp
     else if (e.e === 'kill' && p) {
-      p.alive = false; p.hp = 0; p.back = this.rules.horde ? Infinity : RESPAWN
+      p.alive = false; p.hp = 0; p.back = this.rules.horde || this.rules.rounds ? Infinity : RESPAWN
       const by = this.find(e.by)
       this.count_(e.list)
       this.score = e.score
       if (e.up && by?.here && by.alive) this.arm(by)
     } else if (e.e === 'pack') this.packs.push({ id: e.id, x: e.x, y: e.y, z: e.z, big: e.big, what: e.what })
     else if (e.e === 'hold') this.holds = e.t
-    else if (e.e === 'took') { this.packs = this.packs.filter(k => k.id !== e.id); if (p?.here) e.what ? gives(p, e.what) : refill(p, this.mode, e.big) }
+    else if (e.e === 'took') { this.packs = this.packs.filter(k => k.id !== e.id); if (p?.here) e.what ? gives(p, e.what) : refill(p, this.mode, e.big, this.arms) }
     else if (e.e === 'nade') { const n = { id: e.id, by: e.p, x: e.o[0], y: e.o[1], z: e.o[2], vx: e.v[0], vy: e.v[1], vz: e.v[2], left: e.left, acid: e.acid }; for (let t = 0; t < LATE; t += STEP) fly(this.world, n, STEP); this.nades.push(n) }
     else if (e.e === 'boom') this.nades = this.nades.filter(n => n.id !== e.id)
     else if (e.e === 'over') { this.over = { team: e.team, p: e.p }; this.score = e.score; this.count_(e.list) }
-    if (this.rules.horde) horde.happened(this, e)
+    this.guest?.happened(this, e)
     if (e.e === 'shot' && p) { p.shots++; p.shotAt = this.time }
     this.say(e)
   }
@@ -205,7 +211,7 @@ export class Mirror extends Field {
 
   step(want) {
     this.common()
-    if (this.rules.horde) horde.step(this)
+    this.guest?.step?.(this)
     this.nades = this.nades.filter(n => n.left > -1)
     this.count++
     for (const p of this.mine) this.own(p, p === this.me ? want : p.want || want)
