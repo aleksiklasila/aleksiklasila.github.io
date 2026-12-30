@@ -42,7 +42,7 @@ export class Hud {
     const s = 5, x1 = -map.long - 2, z1 = -map.wide - 2, c = el('canvas'), low = map.levels[0]
     c.width = -2 * x1 * s; c.height = -2 * z1 * s
     const g = c.getContext('2d')
-    for (const b of map.solids.filter(b => b.m && b.y2 < 12 && b.y2 > low - .6).sort((p, q) => p.y2 - q.y2)) {
+    for (const b of map.solids.filter(b => (b.m || !b.thin) && b.y2 < 12 && b.y2 > low - .6).sort((p, q) => p.y2 - q.y2)) {
       const flat = b.y2 - b.y1 < .6, h = b.y2
       g.fillStyle = b.step ? '#8b9da0' : flat || b.ground ? h < -1 ? '#26363d' : h < 1 ? '#41555c' : h < 5 ? '#5d747b' : '#7b9198' : '#1b262b'
       if (!flat && h - b.y1 > 2 && h > 3.4 && h < 3.7) g.fillStyle = '#12191d'

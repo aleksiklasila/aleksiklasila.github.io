@@ -1,7 +1,7 @@
 // The layouts: the same on every phone, and good to play.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { SITES, build, judge, seeds, codeOf, mapOf } from '../maps.js'
+import { SITES, build, judge, seeds, codeOf, mapOf, planOf, another } from '../maps.js'
 import { sum } from '../tools/sum.mjs'
 import { GOOD, SUMS } from '../good.js'
 
@@ -15,11 +15,13 @@ for (const site of Object.keys(SITES)) {
   test(`${site}: the layouts that were found good still are the same, and good`, () => {
     assert.ok(GOOD[site].length > 300)
     assert.equal(sum(build(site, GOOD[site][0])), SUMS[site], 'maps changed: run tools/seeds.mjs')
-    for (const s of [3, 111, 222].map(i => GOOD[site][i])) {
-      const map = build(site, s), j = judge(map), { nav, world } = j
+    // One of each kind.
+    for (const kind of Object.keys(SITES[site].plans)) {
+      const s = GOOD[site].filter(s => planOf(site, s) === kind)[7], map = build(site, s), j = judge(map), { nav, world } = j
+      assert.equal(map.kind, kind)
       assert.deepEqual(j.bad, [], `seed ${s}`)
       assert.ok(j.ways >= 3, `seed ${s} has ${j.ways} ways`)
-      assert.ok(j.floors >= 3, `seed ${s} has ${j.floors} floors`)
+      assert.ok(j.floors >= map.levels.indexOf(0) + 2, `seed ${s} has ${j.floors} floors`)
       assert.equal(map.supplies.length, 2)
       for (const l of [...map.starts, map.supplies]) for (const [x, y, z] of l) {
         assert.ok(world.free(x, y + .02, z), `seed ${s}: ${x} ${y} ${z} is taken`)
@@ -39,7 +41,7 @@ test('the yard is open ground, with two containers to walk through at most', () 
     const { solids } = build('yard', s), roofs = solids.filter(b => b.m === 'corr' && b.y1 > 2.4 && b.y2 < 2.7 && b.y2 - b.y1 < .2)
     assert.ok(roofs.length <= 2, `seed ${s} has ${roofs.length}`)
   }
-  for (const i of [5, 60, 200]) assert.ok(judge(build('yard', seeds('yard')[i])).indoors < .06)
+  for (const i of [5, 60, 200]) { const m = build('yard', seeds('yard')[i]); assert.ok(judge(m).indoors < (m.kind === 'build' ? .3 : .16)) }
 })
 
 test('the oil rig is two different platforms with the sea between them', () => {
@@ -47,5 +49,12 @@ test('the oil rig is two different platforms with the sea between them', () => {
     const { solids, plan } = build('rig', s), decks = solids.filter(b => b.m === 'deck')
     assert.notEqual(plan.marks[0], plan.marks[1])
     assert.ok(decks.some(b => b.x2 < 0) && decks.some(b => b.x1 > 0) && !decks.some(b => b.x1 < 0 && b.x2 > 0), `seed ${s}`)
+  }
+})
+
+test('every kind of a place is there to be played, and the next one is another', () => {
+  for (const site of Object.keys(SITES)) {
+    for (const kind of Object.keys(SITES[site].plans)) assert.ok(seeds(site).filter(s => planOf(site, s) === kind).length >= 40, `${site}: ${kind}`)
+    for (let i = 0, last; i < 20; i++) { const s = another(site, last), kind = planOf(site, s); assert.ok(seeds(site).includes(s)); assert.notEqual(kind, last); last = kind }
   }
 })

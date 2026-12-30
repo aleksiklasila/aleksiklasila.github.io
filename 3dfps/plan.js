@@ -9,8 +9,9 @@ const step = v => Math.round(v * 4) / 4
 // ---- the ways below: along the lanes, or one that changes sides in the middle
 export function lowPlan(r, o, { turn, segs, home, core, middle, first }) {
   const { y, style } = o.low, H = -y, len = Math.round(H / .25) * .36, zs = o.low.at, w = o.low.wide ?? 1.6
-  const how = turn ? r() < .5 ? 'both' : 'cross' : r() < .6 ? 'both' : 'one'
-  const lines = how === 'both' ? [-zs, zs] : [pick(r, [-zs, zs])]
+  const how = o.low.lines ? 'one' : turn ? r() < .5 ? 'both' : 'cross' : r() < .6 ? 'both' : 'one'
+  // Where they run may be fixed: under the free side of the deck.
+  const lines = o.low.lines || (how === 'both' ? [-zs, zs] : [pick(r, [-zs, zs])])
   const link = how === 'cross' || how === 'both' && r() < .65, end = step(o.field - between(r, .5, 3) - (home.x1 - segs[segs.length - 1].x2) * .3)
   const rooms = segs.map(s => r() < o.low.rooms ? { x1: Math.max(s.x1, 3), x2: Math.min(s.x2, Math.max(s.x1, 3) + 9.5, end - 1.5) } : null).filter(s => s && s.x2 - s.x1 > 5.5)
   // Up in between, by a ladder through a hole.
@@ -18,7 +19,7 @@ export function lowPlan(r, o, { turn, segs, home, core, middle, first }) {
   const inwards = z => z < 0 ? 's' : 'n', hx = hatch, holes = []
   const each = f => lines.forEach(z => f(z))
   return {
-    lines, link, end, len, hatch, how,
+    lines, link, end, len, hatch, how, rooms,
     // Tells where the ground has holes, and keeps them free.
     holes() {
       const l = []
@@ -62,7 +63,7 @@ export function lowPlan(r, o, { turn, segs, home, core, middle, first }) {
           }
           b.take(0, z - .6, end + len, z + .6, y, y + 2.4, 'way')
           for (let x = 2; x < end; x += tunnel ? 6 : 9) if (!rooms.some(a => x > a.x1 - .5 && x < a.x2 + .5)) b.lamp(x, ceil, z + (tunnel ? 0 : .9), tunnel ? 1 : .8)
-          if (w > 1.5) cover(b, 1.5, z - w + .1, end - 1, z + w - .1, { y, l: T.below, per: 26, gap: 1.05, most: 5 })
+          if (w > 1.5) cover(b, 1.5, z - w + .1, end - 1, z + w - .1, { y, l: T.below, per: o.low.per || 26, gap: 1.05, most: o.low.most || 5 })
           if (!tunnel) for (let x = 5; x < end; x += 8) for (const v of [z - w, z + w]) b.beam(x, y, v, x, -.5, v, .12, DARK)
           b.spot(end * .3, y, z); b.spot(end * .75, y, z)
         })

@@ -5,13 +5,19 @@
 
 export const BLUE = '#3f6f94', RUST = '#a4553a', SAND = '#b9a98a', TEAL = '#3c7d78', WHITE = '#d6d8d4', GRAY = '#7f8a90', DARK = '#4a5258', YELLOW = '#d9a52a', GREEN = '#5e7a52', ORANGE = '#cf6a2a', RED = '#9c3b32'
 
+// The colors of a map: what is painted has one of these few, so that all of a
+// place looks as if it belonged to one owner.
+const SCHEMES = [[BLUE, '#5b86a3', SAND], [RUST, ORANGE, '#a58a5c'], [TEAL, GREEN, SAND], [RED, '#b9b4a2', '#6a7278'], [GREEN, '#b8943a', '#8b9296'], [BLUE, ORANGE, '#c3c6c2'], [TEAL, RUST, '#c9c2ae']]
+
 export class Build {
   constructor(r, q = r) {
     // r: the dice for what counts, the same on both sides. q: for looks only.
     this.r = r
     this.q = q
+    this.paints = SCHEMES[q() * SCHEMES.length | 0]
     this.fx = this.fz = 1
     this.ox = this.oz = 0
+    this.sw = false
     this.taken = []
     this.spots = []
     this.nests = []
@@ -23,24 +29,33 @@ export class Build {
     this.signs = []
   }
 
+  // Where a point is on the map.
+  at(x, z) { const { fx, fz, ox, oz } = this; return this.sw ? [z * fx + ox, x * fz + oz] : [x * fx + ox, z * fz + oz] }
   // Does something the other way around: mirrored along x, or z, or both, which
   // is a half turn.
   turned(fx, fz, f) {
     const { fx: a, fz: b } = this
-    this.fx = a * fx; this.fz = b * fz
+    this.fx = a * (this.sw ? fz : fx); this.fz = b * (this.sw ? fx : fz)
     f(this)
     this.fx = a; this.fz = b
   }
   // Does something around another point.
   moved(x, z, f) {
-    const { ox, oz } = this
-    this.ox += x * this.fx; this.oz += z * this.fz
+    const { ox, oz } = this;
+    [this.ox, this.oz] = this.at(x, z)
     f(this)
     this.ox = ox; this.oz = oz
   }
+  // Does something with x and z changed for each other: what was along the map
+  // is across it.
+  across(f) {
+    this.sw = !this.sw
+    f(this)
+    this.sw = !this.sw
+  }
   // Where that is on the map, the smaller ends first.
   area(x1, z1, x2, z2) {
-    const { fx, fz, ox, oz } = this, a = x1 * fx + ox, b = z1 * fz + oz, c = x2 * fx + ox, d = z2 * fz + oz
+    const [a, b] = this.at(x1, z1), [c, d] = this.at(x2, z2)
     return [Math.min(a, c), Math.min(b, d), Math.max(a, c), Math.max(b, d)]
   }
   // Where something may stand. y1 to y2 is how high up it counts.
@@ -59,16 +74,19 @@ export class Build {
     const [a, b, c, d] = this.area(x1, z1, x2, z2)
     return !this.taken.some(t => t.kind === 'way' && t.y1 < y2 && t.y2 > y1 && t.x1 < c && t.x2 > a && t.z1 < d && t.z2 > b)
   }
-  spot(x, y, z) { this.spots.push([x * this.fx + this.ox, y, z * this.fz + this.oz]) }
-  nest(x, y, z) { this.nests.push([x * this.fx + this.ox, y, z * this.fz + this.oz]) }
-  sign(s) {
-    const { fx, fz } = this, f = s.face
-    this.signs.push({ ...s, x: s.x * fx + this.ox, z: s.z * fz + this.oz, face: fx < 0 && f === 'e' ? 'w' : fx < 0 && f === 'w' ? 'e' : fz < 0 && f === 'n' ? 's' : fz < 0 && f === 's' ? 'n' : f })
+  spot(x, y, z) { const [a, c] = this.at(x, z); this.spots.push([a, y, c]) }
+  nest(x, y, z) { const [a, c] = this.at(x, z); this.nests.push([a, y, c]) }
+  // Which way north, south, east or west of something is on the map.
+  way(face) {
+    const [x, z] = { e: [1, 0], w: [-1, 0], s: [0, 1], n: [0, -1] }[face], a = (this.sw ? z : x) * this.fx, b = (this.sw ? x : z) * this.fz
+    return a > 0 ? 'e' : a < 0 ? 'w' : b > 0 ? 's' : 'n'
   }
+  sign(s) { const [x, z] = this.at(s.x, s.z); this.signs.push({ ...s, x, z, face: this.way(s.face) }) }
 
   // Solid, and seen unless m is missing. thin: bullets go through.
   box(x1, y1, z1, x2, y2, z2, m, c = '#ffffff', more) {
     const [a, n, e, s] = this.area(x1, z1, x2, z2), b = { x1: a, y1: Math.min(y1, y2), z1: n, x2: e, y2: Math.max(y1, y2), z2: s, m, c, ...more }
+    if (this.sw && b.up) b.up = b.up === 'x' ? 'z' : 'x'
     this.solids.push(b)
     if (m) this.looks.push(b)
     return b
@@ -83,8 +101,8 @@ export class Build {
   // A round thing from one point to another. Upright ones and those along an
   // axis can be solid.
   tube(ax, ay, az, bx, by, bz, r, m, c = '#ffffff', { solid = false, sides = 10, cap = true, r2 = r } = {}) {
-    const { fx, fz, ox, oz } = this
-    this.looks.push({ tube: true, a: [ax * fx + ox, ay, az * fz + oz], b: [bx * fx + ox, by, bz * fz + oz], r, r2, m, c, sides, cap })
+    const [x1, z1] = this.at(ax, az), [x2, z2] = this.at(bx, bz)
+    this.looks.push({ tube: true, a: [x1, ay, z1], b: [x2, by, z2], r, r2, m, c, sides, cap })
     if (!solid) return
     const lo = Math.min(ay, by), hi = Math.max(ay, by)
     if (ax === bx && az === bz) for (const [p, q] of r < .7 ? [[.88, .88]] : [[.95, .38], [.38, .95], [.74, .74]]) this.box(ax - r * p, lo, az - r * q, ax + r * p, hi, az + r * q)
@@ -132,12 +150,12 @@ export class Build {
   }
 
   // dir: the way that goes up. (x, z) is the low end, in the middle of it.
-  stairs(x, z, dir, y1, y2, wide = 2) {
+  stairs(x, z, dir, y1, y2, wide = 2, m = 'grate', c = '#c9ced0') {
     const n = Math.round((y2 - y1) / .25), rise = (y2 - y1) / n, run = .36, w = wide / 2
     const dx = dir === 'e' ? 1 : dir === 'w' ? -1 : 0, dz = dir === 's' ? 1 : dir === 'n' ? -1 : 0
     for (let i = 0; i < n; i++) {
       const a = i * run, b = a + run, top = y1 + rise * (i + 1), low = Math.max(y1, top - .32)
-      this.box(x + dx * a - Math.abs(dz) * w, low, z + dz * a - Math.abs(dx) * w, x + dx * b + Math.abs(dz) * w, top, z + dz * b + Math.abs(dx) * w, 'grate', '#c9ced0', { step: true })
+      this.box(x + dx * a - Math.abs(dz) * w, low, z + dz * a - Math.abs(dx) * w, x + dx * b + Math.abs(dz) * w, top, z + dz * b + Math.abs(dx) * w, m, c, { step: true })
     }
     const len = n * run
     for (const s of [-1, 1]) {
@@ -154,7 +172,7 @@ export class Build {
     return [x + dx * len, z + dz * len]
   }
 
-  beam(ax, ay, az, bx, by, bz, w, c = GRAY, h = w, m = 'paint') { const { fx, fz, ox, oz } = this; this.looks.push({ beam: true, a: [ax * fx + ox, ay, az * fz + oz], b: [bx * fx + ox, by, bz * fz + oz], w, h, m, c }) }
+  beam(ax, ay, az, bx, by, bz, w, c = GRAY, h = w, m = 'paint') { const [x1, z1] = this.at(ax, az), [x2, z2] = this.at(bx, bz); this.looks.push({ beam: true, a: [x1, ay, z1], b: [x2, by, z2], w, h, m, c }) }
 
   // A railing. Bullets go through, one can jump over it.
   rail(x1, z1, x2, z2, y, c = YELLOW) {
@@ -185,8 +203,8 @@ export class Build {
   // (x, z) is where one hangs, dir the way one looks while climbing.
   ladder(x, z, dir, y1, y2) {
     const dx = dir === 'e' ? 1 : dir === 'w' ? -1 : 0, dz = dir === 's' ? 1 : dir === 'n' ? -1 : 0
-    const X = x * this.fx + this.ox, Z = z * this.fz + this.oz
-    this.ladders.push({ x: X, z: Z, x1: X - .62, x2: X + .62, z1: Z - .62, z2: Z + .62, y1, y2, dx: dx * this.fx, dz: dz * this.fz })
+    const [X, Z] = this.at(x, z), to = this.way(dir)
+    this.ladders.push({ x: X, z: Z, x1: X - .62, x2: X + .62, z1: Z - .62, z2: Z + .62, y1, y2, dx: to === 'e' ? 1 : to === 'w' ? -1 : 0, dz: to === 's' ? 1 : to === 'n' ? -1 : 0 })
     this.take(x - .8 - Math.abs(dz) * .1, z - .8 - Math.abs(dx) * .1, x + .8 + Math.abs(dz) * .1, z + .8 + Math.abs(dx) * .1, y1, y2 + 2, 'way')
     this.take(x + dx * 1.3 - .8, z + dz * 1.3 - .8, x + dx * 1.3 + .8, z + dz * 1.3 + .8, y2, y2 + 2, 'way')
     const px = x + dx * .42, pz = z + dz * .42
@@ -197,7 +215,8 @@ export class Build {
   }
 
   lamp(x, y, z, bright = 1) {
-    this.lamps.push({ x: x * this.fx + this.ox, y: y - .25, z: z * this.fz + this.oz, bright })
+    const [X, Z] = this.at(x, z)
+    this.lamps.push({ x: X, y: y - .25, z: Z, bright })
     this.look(x - .3, y - .1, z - .09, x + .3, y, z + .09, 'glow')
   }
 

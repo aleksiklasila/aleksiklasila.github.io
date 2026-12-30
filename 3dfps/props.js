@@ -16,15 +16,14 @@ const here = (b, x, y, z, t) => ({
   tube: (u1, h1, v1, u2, h2, v2, ...r) => t ? b.tube(x + v1, y + h1, z + u1, x + v2, y + h2, z + u2, ...r) : b.tube(x + u1, y + h1, z + v1, x + u2, y + h2, z + v2, ...r),
   beam: (u1, h1, v1, u2, h2, v2, ...r) => t ? b.beam(x + v1, y + h1, z + u1, x + v2, y + h2, z + u2, ...r) : b.beam(x + u1, y + h1, z + v1, x + u2, y + h2, z + v2, ...r)
 })
-const PAINTS = [BLUE, RUST, SAND, TEAL, GREEN, ORANGE, RED]
 const along = t => t ? 'z' : 'x'
 
 // name: [length, depth, height, draw(b, q, x, y, z, t)]
 export const PROPS = {
   // ---- for outside
-  container: [6.1, 2.44, 2.6, (b, q, x, y, z, t) => b.container(x, y, z, along(t), pick(q, PAINTS))],
-  two: [6.1, 2.44, 5.2, (b, q, x, y, z, t) => { b.container(x, y, z, along(t), pick(q, PAINTS)); b.container(x, y + 2.6, z, along(t), pick(q, PAINTS)) }],
-  tunnel: [6.1, 2.44, 2.6, (b, q, x, y, z, t) => b.container(x, y, z, along(t), pick(q, PAINTS), true)],
+  container: [6.1, 2.44, 2.6, (b, q, x, y, z, t) => b.container(x, y, z, along(t), pick(q, b.paints))],
+  two: [6.1, 2.44, 5.2, (b, q, x, y, z, t) => { b.container(x, y, z, along(t), pick(q, b.paints)); b.container(x, y + 2.6, z, along(t), pick(q, b.paints)) }],
+  tunnel: [6.1, 2.44, 2.6, (b, q, x, y, z, t) => b.container(x, y, z, along(t), pick(q, b.paints), true)],
   crates: [2.7, 1.3, 2.3, (b, q, x, y, z, t) => { const s = here(b, x, y, z, t); s.box(-1.3, 0, -.6, -.1, 1.2, .6, 'crate', '#b08a5c'); s.box(.05, 0, -.5, 1.1, 1.05, .55, 'crate', pick(q, ['#7d8f98', '#b08a5c', '#8c9468'])); if (q() < .6) s.box(-1.1, 1.2, -.45, -.2, 2.1, .45, 'crate', '#a88255') }],
   crate: [1.25, 1.25, 1.2, (b, q, x, y, z) => b.crate(x, y, z, 1.2, pick(q, ['#b08a5c', '#7d8f98', '#8c9468']))],
   barrels: [1.5, 1.5, 1, (b, q, x, y, z) => { const c = pick(q, [BLUE, RED, YELLOW, GREEN, ORANGE]); b.barrel(x - .37, y, z - .3, c); b.barrel(x + .37, y, z - .34, q() < .3 ? RED : c); if (q() < .7) b.barrel(x + .02, y, z + .38, c) }],
@@ -37,7 +36,7 @@ export const PROPS = {
   boiler: [4.6, 1.9, 2.1, (b, q, x, y, z, t) => { const s = here(b, x, y, z, t), c = pick(q, ['#c7ccca', '#b9a88a', '#87949a']); for (const u of [-1.4, 1.4]) s.box(u - .2, 0, -.7, u + .2, .5, .7, 'steel', DARK); s.tube(-2, 1.2, 0, 2, 1.2, 0, .88, 'paint', c, { solid: true, sides: 16 }); for (const u of [-1.2, 0, 1.2]) s.tube(u - .04, 1.2, 0, u + .04, 1.2, 0, .91, 'steel', GRAY, { sides: 16, cap: false }); for (const [a, e] of [[-2, -2.25], [2, 2.25]]) s.tube(a, 1.2, 0, e, 1.2, 0, .88, 'paint', c, { sides: 16, r2: .45 }); s.tube(.5, 2, 0, .5, 2.5, 0, .12, 'paint', RED, { sides: 8 }) }],
   reel: [2, 1.3, 1.9, (b, q, x, y, z, t) => { const s = here(b, x, y, z, t); s.box(-.82, .1, -.5, .82, 1.75, .5); for (const v of [-.55, .45]) s.tube(0, .95, v, 0, .95, v + .1, .95, 'planks', '#b7986a', { sides: 18 }); s.tube(0, .95, -.45, 0, .95, .45, .62, 'paint', pick(q, ['#2c3033', '#9a3d2e', '#30506b']), { sides: 16, cap: false }) }],
   pump: [3.3, 1.8, 1.8, (b, q, x, y, z, t) => { const s = here(b, x, y, z, t); s.box(-1.5, 0, -.8, 1.5, .35, .8, 'steel', DARK); s.tube(-1.3, 1, 0, .4, 1, 0, .62, 'paint', pick(q, ['#3e74a0', GREEN, '#8d6f4e']), { solid: true, sides: 14 }); s.tube(.6, 1, 0, 1.1, 1, 0, .8, 'paint', '#c9892c', { sides: 14 }); s.box(.4, .35, -.6, 1.2, 1.7, .6); s.tube(.85, 1.6, 0, .85, 2.6, 0, .2, 'paint', TEAL, { sides: 8 }); for (const u of [-.9, -.5, -.1]) s.tube(u, 1, 0, u + .1, 1, 0, .67, 'steel', DARK, { sides: 14, cap: false }) }],
-  skip: [3.8, 1.9, 1.4, (b, q, x, y, z, t) => { const s = here(b, x, y, z, t), c = pick(q, [YELLOW, GREEN, BLUE, RUST]); s.box(-1.7, 0, -.85, 1.7, 1.25, .85, 'panel', c); s.look(-1.85, 1.15, -.95, 1.85, 1.3, .95, 'steel', c); s.look(-1.6, 1.25, -.78, 1.6, 1.32, .78, 'rust', '#6e5444'); for (const u of [-1, 0, 1]) for (const v of [-.9, .9]) s.look(u - .06, 0, v - .04, u + .06, 1.15, v + .04, 'steel', DARK) }],
+  skip: [3.8, 1.9, 1.4, (b, q, x, y, z, t) => { const s = here(b, x, y, z, t), c = pick(q, b.paints); s.box(-1.7, 0, -.85, 1.7, 1.25, .85, 'panel', c); s.look(-1.85, 1.15, -.95, 1.85, 1.3, .95, 'steel', c); s.look(-1.6, 1.25, -.78, 1.6, 1.32, .78, 'rust', '#6e5444'); for (const u of [-1, 0, 1]) for (const v of [-.9, .9]) s.look(u - .06, 0, v - .04, u + .06, 1.15, v + .04, 'steel', DARK) }],
   pallets: [1.3, 1.3, .8, (b, q, x, y, z) => { const n = 3 + (q() * 3 | 0); b.box(x - .6, y, z - .6, x + .6, y + n * .15, z + .6); for (let i = 0; i < n; i++) { b.look(x - .6, y + i * .15 + .1, z - .6, x + .6, y + i * .15 + .13, z + .6, 'planks', '#c0a377'); for (const o of [-.55, 0, .55]) b.look(x + o - .05, y + i * .15, z - .6, x + o + .05, y + i * .15 + .1, z + .6, 'planks', '#a58a60') } }],
   fork: [3, 1.3, 2.1, (b, q, x, y, z, t) => { const s = here(b, x, y, z, t), c = pick(q, [YELLOW, ORANGE]); s.box(-1.1, .15, -.55, .7, 1.05, .55, 'paint', c); s.box(-1.1, 1.05, -.5, -.6, 1.3, .5, 'paint', DARK); for (const u of [-.75, .45]) for (const v of [-.5, .5]) s.tube(u, .28, v - .1, u, .28, v + .1, .28, 'paint', '#1e2124', { sides: 12 }); for (const v of [-.48, .48]) { s.beam(-.7, 1.05, v, -.6, 2.05, v, .06, DARK); s.beam(.55, 1.05, v, .4, 2.05, v, .06, DARK) } s.look(-.65, 2.02, -.5, .45, 2.08, .5, 'steel', DARK); for (const v of [-.3, .3]) { s.box(.75, 0, v - .06, .85, 2, v + .06, 'steel', GRAY); s.look(.85, .06, v - .06, 1.5, .12, v + .06, 'steel', GRAY) } }],
   // ---- scrap

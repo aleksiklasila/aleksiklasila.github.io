@@ -4,14 +4,14 @@ import { dice } from './shared.js'
 import { World } from './physics.js'
 import { Nav } from './nav.js'
 import { GOOD } from './good.js'
-import { rig } from './rig.js'
-import { yard } from './yard.js'
-import { bridge } from './bridge.js'
+import { rig, RIGS } from './rig.js'
+import { yard, YARDS } from './yard.js'
+import { bridge, SPANS } from './bridge.js'
 
 export const SITES = {
-  yard: { name: 'Yard', size: 'Small', make: yard, about: 'Open ground, quick duels, nowhere to hide for long' },
-  rig: { name: 'Oil rig', size: 'Medium', make: rig, about: 'Two platforms: a corridor, its roof and a narrow bridge below' },
-  bridge: { name: 'Bridge', size: 'Large', make: bridge, about: 'Along the train, under the deck, or far down by the river' }
+  yard: { name: 'Yard', size: 'Small', make: yard, plans: YARDS, about: 'Quick duels, nowhere to hide for long' },
+  rig: { name: 'Oil rig', size: 'Medium', make: rig, plans: RIGS, about: 'A few ways from platform to platform, and all of them can be seen' },
+  bridge: { name: 'Bridge', size: 'Large', make: bridge, plans: SPANS, about: 'One end against the other: along the train, under the deck, or far down by the river' }
 }
 // Layouts that were tried and found good, see tools/seeds.mjs.
 export const seeds = site => GOOD[site]
@@ -22,13 +22,26 @@ export function mapOf(code) {
   return site && GOOD[site].includes(seed) ? { site, seed } : null
 }
 
-export function build(site, seed) {
-  const m = SITES[site].make(dice(seed * 2654435761 >>> 0), dice(seed ^ 0x5bd1e995)), { b, ...more } = m
-  return { site, seed, name: SITES[site].name, solids: b.solids, looks: b.looks, ladders: b.ladders, lamps: b.lamps, signs: b.signs, spots: b.spots, nests: b.nests, taken: b.taken, ...more }
+// Which kind of the place a seed gives, before anything is built: a yard may be
+// full of cars or of containers. All kinds are as likely.
+export function planOf(site, seed) {
+  const l = Object.keys(SITES[site].plans)
+  return l[dice(seed ^ 0x3c6ef372)() * l.length | 0]
+}
+// Some good layout, of another kind than the last one if there is one.
+export function another(site, last) {
+  const by = {}
+  for (const s of GOOD[site]) (by[planOf(site, s)] ??= []).push(s)
+  const all = Object.keys(by), l = all.length > 1 ? all.filter(k => k !== last) : all, seeds = by[l[Math.random() * l.length | 0]]
+  return seeds[Math.random() * seeds.length | 0]
+}
+export function build(site, seed, kind = planOf(site, seed)) {
+  const m = SITES[site].make(dice(seed * 2654435761 >>> 0), dice(seed ^ 0x5bd1e995), kind), { b, ...more } = m
+  return { site, seed, kind, name: SITES[site].name, solids: b.solids, looks: b.looks, ladders: b.ladders, lamps: b.lamps, signs: b.signs, spots: b.spots, nests: b.nests, taken: b.taken, ...more }
 }
 
-export function prepare(site, seed) {
-  const map = build(site, seed)
+export function prepare(site, seed, kind) {
+  const map = build(site, seed, kind)
   map.world = new World(map)
   return map
 }
@@ -53,7 +66,9 @@ export function settle(map) {
   // A crate in the middle, and one more on another way across.
   const all = [...Array(nav.n).keys()].filter(v => nav.main[v] && Math.abs(nav.x[v]) < 9), at = v => [nav.x[v], nav.y[v], nav.z[v]], best = (l, f) => l.reduce((p, v) => p === undefined || f(v) < f(p) ? v : p, undefined)
   const m = best(all, v => Math.abs(nav.x[v]) + Math.abs(nav.z[v]) + Math.abs(nav.y[v]) * 3), up = map.levels[map.levels.indexOf(0) + 1] - .7, low = best(all.filter(v => nav.y[v] < -1), v => Math.abs(nav.x[v]) * 2 + Math.abs(nav.z[v]) * .1), high = best(all.filter(v => nav.y[v] > up && nav.y[v] < 6), v => Math.abs(nav.x[v]) * 2 + Math.abs(nav.z[v]) * .1)
-  map.supplies = [m, map.seed % 2 && low !== undefined || high === undefined ? low : high].filter(v => v !== undefined).map(at)
+  // Where nothing is above or below the middle: at the side of it.
+  const side = best(all, v => Math.abs(nav.x[v]) * 2 - Math.abs(nav.z[v]))
+  map.supplies = [m, map.seed % 2 && low !== undefined || high === undefined ? low ?? side : high].filter(v => v !== undefined).map(at)
   return nav
 }
 
@@ -81,8 +96,8 @@ export function judge(map) {
   }
   if (ways < 3) bad.push('fewer than three ways')
   // Both teams the same way to the middle: on each of the first ways, as far as
-  // to where it crosses from one half into the other.
-  const halves = routes.slice(0, 3).map(p => { const k = p.findIndex(q => q.x >= 0), da = len(p.slice(0, k + 1)), db = len(p.slice(k)); return Math.abs(da - db) / Math.max(1, Math.min(da, db)) }), diff = halves.length ? Math.max(halves[0] * 1.5, ...halves) : 0
+  // to where it crosses from one half into the other, or to the platform in between.
+  const halves = routes.slice(0, 3).map(p => { const e = map.hub || 0, k = p.findIndex(q => q.x >= -e), da = len(p.slice(0, k + 1)), db = len(p.slice(e ? p.findIndex(q => q.x >= e) : k)); return Math.abs(da - db) / Math.max(1, Math.min(da, db)) }), diff = halves.length ? Math.max(halves[0] * 1.5, ...halves) : 0
   if (diff > .24) bad.push('not fair')
   // One can get to all the heights there are, and most is under the sky.
   const zero = map.levels.indexOf(0), floors = map.levels.slice(0, zero + 2).filter(y => { let n = 0; for (let v = 0; v < nav.n; v++) if (nav.main[v] && Math.abs(nav.y[v] - y) < .3) n++; return n > 14 }).length

@@ -1,5 +1,5 @@
 import { Game, MOST, ranking } from './sim.js'
-import { SITES, prepare, settle, seeds, codeOf, mapOf } from './maps.js'
+import { SITES, prepare, settle, another, planOf, codeOf, mapOf } from './maps.js'
 import { Brain, NAMES, botKit } from './bot.js'
 import { View } from './view.js'
 import { Input, LAYOUT, unit } from './input.js'
@@ -180,13 +180,13 @@ function fill(g) {
 }
 
 // The place and layout of the coming match. A new one each time.
-let lastSite = ''
+let lastSite = '', lastKind = {}
 function choose(site = set.site) {
   const all = Object.keys(SITES), free = all.filter(k => k !== lastSite)
   if (site === 'any') site = free[Math.random() * free.length | 0]
   lastSite = site
-  const l = seeds(site)
-  next = { site, seed: l[Math.random() * l.length | 0] }
+  next = { site, seed: another(site, lastKind[site]) }
+  lastKind[site] = planOf(site, next.seed)
 }
 // Builds it, for the match or to be seen behind the menu.
 const soon = () => new Promise(r => setTimeout(r, 30))
@@ -639,7 +639,7 @@ function layout(draw) {
   const go = () => { play('tap'); show().then(draw); draw() }
   b.addEventListener('click', () => { choose(); go() })
   i.addEventListener('change', () => { const o = mapOf(i.value); if (o) { next = o; lastSite = o.site; go() } else i.value = codeOf(next) })
-  return el('div', { className: 'field wide' }, el('label', { textContent: 'Layout', htmlFor: 'layout' }), el('div', { className: 'code' }, i, b), el('small', { textContent: `${s.name}, ${s.size.toLowerCase()}. ${s.about}. Every match has its own layout, the code brings one back.` }))
+  return el('div', { className: 'field wide' }, el('label', { textContent: 'Layout', htmlFor: 'layout' }), el('div', { className: 'code' }, i, b), el('small', { textContent: `${s.plans[planOf(next.site, next.seed)].name}. ${s.name}, ${s.size.toLowerCase()}. ${s.about}. Every match has its own layout, the code brings one back.` }))
 }
 
 let kind = null
