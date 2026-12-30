@@ -81,3 +81,7 @@ test('a drawbridge holds the ball only while it is down', () => {
   const [h, m] = make(); assert.equal(lifted(m, Math.PI / 2), 0); assert.equal(lifted(m, Math.PI * 1.5), 1)
   assert.equal(roll(at(h), 0, 5, .3).state, 'still'); assert.equal(roll(at(h), 0, 4, 3.6).state, 'out')
 })
+test('no ball goes on for ever between bumpers', () => {
+  const h = lane({ L: 5 }); h.posts.push({ x: 2, z: 0, r: .12, y0: -.1, y1: .2, kick: 1.6, e: .8 }, { x: 3, z: 0, r: .12, y0: -.1, y1: .2, kick: 1.6, e: .8 })
+  const b = roll(at(h, 2.5), 0, 3, 0); assert.equal(b.state, 'still'); assert.ok(b.time < 12, b.time)
+})

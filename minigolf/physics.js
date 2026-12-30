@@ -13,7 +13,7 @@ export class Ball {
   constructor(hole, x, y, z) { this.hole = hole; this.f = {}; this.put(x, y, z) }
   put(x, y, z) { Object.assign(this, { x, y, z, vx: 0, vy: 0, vz: 0, on: true, rest: 0, time: 0, state: 'still', pipe: null, track: null, ground: 'turf', air: 0 }); return this }
   // a: which way, v: how fast
-  strike(a, v) { this.vx = Math.cos(a) * v; this.vz = Math.sin(a) * v; this.vy = 0; this.rest = this.time = this.air = 0; this.state = 'rolls'; return this }
+  strike(a, v) { this.vx = Math.cos(a) * v; this.vz = Math.sin(a) * v; this.vy = 0; this.rest = this.time = this.air = this.kicks = 0; this.state = 'rolls'; return this }
   get speed() { return len(this.vx, this.vy, this.vz) }
 
   // Pushes the ball off a point. The thing there may move itself.
@@ -43,7 +43,9 @@ export class Ball {
     this.x += this.vx * dt; this.y += this.vy * dt; this.z += this.vz * dt
 
     hole.near(this.x, this.y, this.z, BALL, (x, y, z, w) => {
-      const hard = this.bump(x, y, z, w.e ?? .74, 0, 0, 0, w.kick || 0)
+      // Bumpers tire after some kicks, or a ball could go on between two for ever.
+      const hard = this.bump(x, y, z, w.e ?? .74, 0, 0, 0, w.kick ? w.kick * clamp(1 - (this.kicks - 6) * .25, 0, 1) : 0)
+      if (w.kick && hard > .15) this.kicks++
       if (hard > .15 && says) says(w.kick ? 'kick' : 'wall', hard, w)
     })
     if (hole.movers.length && !this.still) for (const m of hole.movers) {
