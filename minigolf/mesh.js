@@ -59,8 +59,8 @@ function ears(pts) {
   return out
 }
 function turf(heap, p, look) {
-  const base = col(p.zones.some(z => z.whole) ? '#bfe6f5' : look.turf), dark = col(look.turf).multiplyScalar(.45), tint = y => p.under ? dark : base.clone().multiplyScalar(clamp(.93 + y * .22, .7, 1.25))
-  const put = (a, b, c) => heap.up(...[a, b, c].map(([s, t]) => spot(p, s, t)), tint((p.h(...a) + p.h(...b) + p.h(...c)) / 3), ...[a, b, c].map(([s, t]) => normal(p, s, t)))
+  const base = col(p.zones.some(z => z.whole) ? '#bfe6f5' : look.turf), dark = col(look.turf).multiplyScalar(.45), tint = y => p.under ? dark.clone() : base.clone().multiplyScalar(clamp(.93 + y * .22, .7, 1.25))
+  const put = (a, b, c) => heap.up(...[a, b, c].map(([s, t]) => spot(p, s, t)), tint((p.h(...a) + p.h(...b) + p.h(...c)) / 3).multiplyScalar(look.planks && Math.floor((a[0] + b[0] + c[0]) / 3 / p.L * Math.ceil(p.L / .1 - 1e-6)) % 2 ? .78 : 1), ...[a, b, c].map(([s, t]) => normal(p, s, t)))
   if (p.kind === 'poly') {
     // Smaller and smaller, until it follows the ground.
     const cut = (a, b, c, n) => {
@@ -194,8 +194,8 @@ export function course(hole, mat, look) {
   group.add(green.mesh(mat({ turf: true, floor: look.floor })), rest.mesh(mat({ side: DoubleSide, wall: look.wall })))
   // What moves is a shape of its own around its middle, see float().
   group.rafts = hole.patches.filter(p => p.move).map(p => {
-    const g = new Group(), inner = new Group(), a = new Heap(), b = new Heap(), c = new Heap(), [x, z] = p.kind === 'disc' ? [p.x, p.z] : p.world(p.L / 2, 0), y = p.h(p.kind === 'disc' ? 0 : p.L / 2, 0), mine = { ...look, turf: look.raft || look.turf }
-    turf(a, p, mine); edges(b, p, mine, 0, hole); zones(c, p, mine); inner.add(a.mesh(mat({ turf: true, floor: look.floor, under: true, side: DoubleSide })), b.mesh(mat({ side: DoubleSide })))
+    const g = new Group(), inner = new Group(), a = new Heap(), b = new Heap(), c = new Heap(), [x, z] = p.kind === 'disc' ? [p.x, p.z] : p.world(p.L / 2, 0), y = p.h(p.kind === 'disc' ? 0 : p.L / 2, 0), planks = hole.deco.some(d => d.kind === 'ropes' && hole.patches[d.p] === p), mine = { ...look, turf: planks ? '#a87843' : look.raft || look.turf, planks }
+    turf(a, p, mine); edges(b, p, mine, 0, hole); zones(c, p, mine); inner.add(a.mesh(mat({ turf: true, sand: planks, floor: look.floor, under: true, side: DoubleSide })), b.mesh(mat({ side: DoubleSide })))
     if (c.p.length) { const m = c.mesh(mat({ turf: true, sand: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); m.castShadow = false; inner.add(m) }
     inner.position.set(-x, -y, -z); g.position.set(x, y, z); g.add(inner); g.patch = p; g.home = [x, y, z]; g.inner = inner; group.add(g); return g
   })

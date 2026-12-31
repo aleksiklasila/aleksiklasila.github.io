@@ -52,6 +52,9 @@ h1{margin:0;font-size:clamp(34px,8vmin,54px);line-height:1;font-weight:850;lette
 .row>span,.set>span{font-size:14px;font-weight:650;color:var(--dim)}
 .pick{display:flex;flex-wrap:wrap;gap:6px}
 .pick button{flex:1 1 auto;padding:6px 10px}
+.pick.many{display:grid;grid-template-columns:repeat(4,1fr)}
+.pick.many button{padding:6px 4px}
+body.levels .pick.many{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}
 .pick button[aria-pressed=true],.set button[aria-pressed=true]{background:#fbf8ee;border-color:#fbf8ee;color:#12281e}
 .about{font-size:14px;color:var(--dim);min-height:1.4em}
 .step{display:flex;align-items:center;gap:4px}

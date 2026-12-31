@@ -428,7 +428,10 @@ export class View {
     this.rows()
     if (this.air) {
       const m = new Matrix4(), q = new Quaternion(), p = new Vector3(), one = new Vector3(1, 1, 1), { fall, sway, flat, calm } = this.air.how
-      for (let i = 0; i < this.air.count; i++) { const h = ((i * .618 - t * fall * (.6 + i % 5 * .15)) % 1 * 5 + 5) % 5; p.set(eye.tx + (i * 7.31 % 13) - 6.5 + Math.sin(t * (calm || 1) + i) * sway, now.low + (calm ? .3 + i % 9 * .22 + Math.sin(t * .6 + i) * .2 : h), eye.tz + (i * 3.77 % 13) - 6.5 + Math.cos(t * .8 * (calm || 1) + i) * sway); if (flat) q.setFromAxisAngle(AXIS.set(Math.sin(i), .4, Math.cos(i)).normalize(), t * 1.6 + i); this.air.setMatrixAt(i, m.compose(p, q, one)) }
+      for (let i = 0; i < this.air.count; i++) { const h = ((i * .618 - t * fall * (.6 + i % 5 * .15)) % 1 * 5 + 5) % 5; p.set(eye.tx + (i * 7.31 % 13) - 6.5 + Math.sin(t * (calm || 1) + i) * sway, now.low + (calm ? .3 + i % 9 * .22 + Math.sin(t * .6 + i) * .2 : h), eye.tz + (i * 3.77 % 13) - 6.5 + Math.cos(t * .8 * (calm || 1) + i) * sway); if (flat) q.setFromAxisAngle(AXIS.set(Math.sin(i), .4, Math.cos(i)).normalize(), t * 1.6 + i)
+        // Right in front of the eye a drop would be as large as a tree.
+        if (Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z) < 1.4) p.y = -99
+        this.air.setMatrixAt(i, m.compose(p, q, one)) }
       this.air.instanceMatrix.needsUpdate = true
     }
     this.light(many)

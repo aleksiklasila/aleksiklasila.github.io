@@ -504,7 +504,7 @@ function pause() {
 
 // ---- the menu
 
-const pick = (label, all, now, f) => el('div', { className: 'row' }, el('span', {}, label), el('div', { className: 'pick', role: 'group', 'aria-label': label }, ...all.map(([v, name]) => { const b = button(name, () => f(v)); b.setAttribute('aria-pressed', v === now); return b })))
+const pick = (label, all, now, f) => el('div', { className: 'row' }, el('span', {}, label), el('div', { className: all.length > 6 ? 'pick many' : 'pick', role: 'group', 'aria-label': label }, ...all.map(([v, name]) => { const b = button(name, () => f(v)); b.setAttribute('aria-pressed', v === now); return b })))
 function draw(...kids) {
   // The same button stays chosen when the page is drawn anew.
   const l = [...$('pages').querySelectorAll('button,input')], i = l.indexOf(document.activeElement)

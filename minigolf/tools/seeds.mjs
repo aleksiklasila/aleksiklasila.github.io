@@ -25,7 +25,7 @@ const MOST = 64, SAME = 4, NARROW = .12
 if (isMainThread) {
   const k = +process.argv[2] || 1, began = Date.now(), file = process.argv[3], all = file && existsSync(file) ? JSON.parse(readFileSync(file)) : {}
   // Long ones take longest and come first, so that nothing is left over at the end.
-  const jobs = [...LONGS.keys()].reverse().flatMap(long => [...TIERS.keys()].reverse().flatMap(tier => SPOTS.map(place => ({ place, tier, long, N: Math.max(1, Math.round((long > 1 ? Math.min(2, MANY[tier]) : MANY[tier]) * k)) })))).filter(j => !all[j.place + j.long]?.some(h => h.tier === j.tier)), total = jobs.length
+  const jobs = [...LONGS.keys()].reverse().flatMap(long => [...TIERS.keys()].reverse().flatMap(tier => SPOTS.map(place => ({ place, tier, long, N: Math.max(1, Math.round((long > 2 ? 1 : MANY[tier]) * k)) })))).filter(j => !all[j.place + j.long]?.some(h => h.tier === j.tier)), total = jobs.length
   let done = 0
   await Promise.all(Array.from({ length: availableParallelism() }, () => new Promise((end, bad) => {
     const w = new Worker(fileURLToPath(import.meta.url)), next = () => { const j = jobs.shift(); if (j) w.postMessage(j); else w.terminate().then(end) }
@@ -42,11 +42,11 @@ if (isMainThread) {
   }))]))
   writeFileSync(new URL('../good.js', import.meta.url), `// Made by tools/seeds.mjs: holes that were played and found good, by place, level\n// and length, each time the easiest first. For how to read them see courses.js.\nexport const GOOD = ${JSON.stringify(GOOD, null, 1)}\n`)
 } else parentPort.on('message', ({ place, tier, long, N }) => {
-  const kinds = Object.keys(PLACES[place].kinds).filter(k => tier >= (KINDS[k].from || 0)), have = Object.fromEntries(kinds.map(k => [k, 0])), tries = { ...have }, good = [], no = {}
+  const kinds = Object.keys(PLACES[place].kinds).filter(k => tier >= (KINDS[k].from || 0)), have = Object.fromEntries(kinds.map(k => [k, 0])), tries = { ...have }, seen = { ...have }, good = [], no = {}
   let tried = 0
-  for (let seed = 1; seed < 46655 && kinds.some(k => have[k] < N && tries[k] < 5 * N); seed++) {
+  for (let seed = 1; seed < 46655 && kinds.some(k => have[k] < N && tries[k] < 5 * N && seen[k] < 25 * N); seed++) {
     const k = kindOf(place, tier, seed)
-    if (have[k] >= N || tries[k] >= 5 * N) continue
+    if (have[k] >= N || tries[k] >= 5 * N || seen[k]++ >= 25 * N) continue
     const hole = build(place, tier, seed, long), why = clash(hole) || judge(hole)
     tried++
     if (typeof why === 'string' || why.bad) { if (typeof why !== 'string') tries[k]++; const w = why.bad || why; no[w] = (no[w] || 0) + 1; continue }
