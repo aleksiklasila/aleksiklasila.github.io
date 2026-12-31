@@ -340,14 +340,23 @@ export function table(z, look, mat) {
   return m
 }
 // The two halves of a drawbridge, each on its hinge.
+// Boxes of many colours as one thing to draw: [size, place, colour].
+function fused(boxes) {
+  const pos = [], nor = [], col = [], ind = [], c = new Color()
+  for (const [a, b, d, x, y, z, k] of boxes) {
+    const { attributes: { position: p, normal: n }, index } = new BoxGeometry(a, b, d), from = pos.length / 3; c.set(k)
+    for (let i = 0; i < p.count; i++) { pos.push(p.getX(i) + x, p.getY(i) + y, p.getZ(i) + z); nor.push(n.getX(i), n.getY(i), n.getZ(i)); col.push(c.r, c.g, c.b) }
+    for (const i of index.array) ind.push(from + i)
+  }
+  const g = new BufferGeometry(); for (const [name, l] of [['position', pos], ['normal', nor], ['color', col]]) g.setAttribute(name, new BufferAttribute(new Float32Array(l), 3)); g.setIndex(ind); return g
+}
 export function bridge(p, look, mat) {
   const g = new Group(), y = p.h(0, 0)
   g.halves = [0, 1].map(e => {
     const hinge = new Group(), l = p.L / 2, [x, z] = p.world(e * p.L, 0)
     hinge.position.set(x, y, z); hinge.rotation.order = 'YXZ'; hinge.rotation.y = -p.a + (e ? Math.PI : 0)
-    const deck = solid(new BoxGeometry(l - .008, .05, p.w), mat({ color: '#a8713f' }), l / 2, -.0255, 0); hinge.add(deck)
-    for (let i = 1; i < 6; i++) hinge.add(solid(new BoxGeometry(.012, .004, p.w), mat({ color: '#6b4526' }), l * i / 6, .0005, 0))
-    for (const q of [-1, 1]) hinge.add(solid(new BoxGeometry(l - .008, .06, .025), mat({ color: look.block }), l / 2, -.03, q * (p.w / 2 + .012)))
+    const bits = [[l - .008, .05, p.w, l / 2, -.0255, 0, '#a8713f'], ...[1, 2, 3, 4, 5].map(i => [.012, .004, p.w, l * i / 6, .0005, 0, '#6b4526']), ...[-1, 1].map(q => [l - .008, .06, .025, l / 2, -.03, q * (p.w / 2 + .012), look.block])]
+    hinge.add(solid(fused(bits), mat({ vertexColors: true }), 0, 0, 0))
     g.add(hinge)
     return hinge
   })

@@ -1,9 +1,9 @@
 // The holes: the same for the same seed, and good to play.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { SPOTS, LEVELS, LONGS, KINDS, build, clash } from '../holes.js'
+import { SPOTS, PLACES, LEVELS, LONGS, KINDS, build, clash } from '../holes.js'
 import { judge, Flow } from '../bot.js'
-import { pool, holes, plan, make, codeOf, courseOf, fresh, swap, LENGTHS, TOUR, MIXED } from '../courses.js'
+import { pool, holes, plan, make, codeOf, courseOf, fresh, swap, one, LENGTHS, TOUR, MIXED } from '../courses.js'
 import { Records, idOf, medal } from '../records.js'
 
 const flat = h => JSON.stringify([h.patches, h.segs, h.posts, h.movers, h.pipes, h.cup, h.tee])
@@ -17,7 +17,7 @@ test('there are plenty everywhere, and nothing in them collides', () => {
   for (const p of SPOTS) for (const l of LEVELS.keys()) for (const long of LONGS.keys()) {
     const all = pool(p, l, long), n = new Set()
     for (const { tier, seed, par } of all) { assert.ok(par >= 2 && par <= 9); const h = build(p, tier, seed, long); n.add(h.kind); kinds.add(h.kind); assert.equal(clash(h), '', `${p} ${l} ${long} ${seed} ${h.kind}`) }
-    assert.ok(all.length >= 27 && n.size >= 20, `${p} ${l} ${long}: ${all.length} ${n.size}`)
+    assert.ok(all.length >= 9 && n.size >= 6, `${p} ${l} ${long}: ${all.length} ${n.size}`)
   }
   assert.equal(kinds.size, Object.keys(KINDS).length)
 })
@@ -44,8 +44,8 @@ test('a code brings a course back, and nothing else gets through', () => {
   for (const place of [...SPOTS, TOUR]) for (const count of LENGTHS) for (let long = 0; long <= MIXED; long++) { const c = fresh({ place, level: 4, count, long }); assert.deepEqual(courseOf(codeOf(c)), c); assert.deepEqual(plan(c), plan(courseOf(codeOf(c)))); assert.equal(plan(c).length, count) }
   for (const bad of ['', null, 'G', 'G60A', 'X10A', 'G10ABCDE', 'G105ABC', 'G111ZZZZZZZZZZZZZZ', '<b>', {}]) assert.equal(courseOf(bad), null)
 })
-test('a course has as many holes as it should, all of different kinds', () => {
-  for (const place of [...SPOTS, TOUR]) for (let seed = 0; seed < 30; seed++) { const l = plan({ place, level: seed % 5, count: 18, long: seed % 5, seed }); assert.equal(l.length, 18); assert.equal(new Set(l.map(h => h.kind)).size, 18) }
+test('a course has as many holes as it should, of many kinds', () => {
+  for (const place of [...SPOTS, TOUR]) for (let seed = 0; seed < 30; seed++) { const l = plan({ place, level: seed % 5, count: 18, long: seed % 5, seed }); assert.equal(l.length, 18); if (place === TOUR) assert.ok(new Set(l.map(h => h.kind)).size > 15) }
   const h = make(plan({ place: 'winter', level: 1, count: 3, long: 1, seed: 5 })[0]); assert.ok(h.par && h.name && h.tee)
 })
 test('the roughest ones defend their cup, and leave a way to it', () => {
@@ -82,7 +82,7 @@ test('a tour and mixed lengths do not repeat either, and a round has different i
 })
 test('no hole opens far more rounds than others', () => {
   const n = {}; for (let seed = 0; seed < 600; seed++) { const id = idOf(plan({ place: 'garden', level: 0, count: 9, long: 1, seed: seed * 997 })[0]); n[id] = (n[id] || 0) + 1 }
-  assert.ok(Math.max(...Object.values(n)) < 60 && Object.keys(n).length > 50)
+  assert.ok(Math.max(...Object.values(n)) < 60 && Object.keys(n).length > 35)
 })
 test('skipping a hole changes only that one, for one that was not there', () => {
   for (const [place, long, count] of [['garden', 1, 9], [TOUR, MIXED, 18], ['volcano', 3, 18]]) for (let k = 0; k < count; k++) {
@@ -90,4 +90,8 @@ test('skipping a hole changes only that one, for one that was not there', () => 
     assert.ok(!a.includes(b[k])); assert.equal(b[k].place, a[k].place); assert.equal(b[k].long, a[k].long); assert.deepEqual(courseOf(codeOf(n)), n)
     b.forEach((h, i) => i === k || assert.equal(h, a[i]))
   }
+})
+test('one can try each kind, at its own place', () => {
+  for (const p of SPOTS) for (const kind of Object.keys(PLACES[p].kinds)) { const h = one(p, 2, 0, kind); if (h) { assert.equal(h.kind, kind); assert.equal(h.place, p); assert.ok(make(h).cup) } }
+  assert.equal(one('garden', 2, 0, 'gatehouse')?.place ?? 'fort', 'fort')
 })

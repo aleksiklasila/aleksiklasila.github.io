@@ -1241,10 +1241,16 @@ export const KINDS = {
 // The plain ones: one floor and one thought, nothing that takes the ball along and
 // nothing to choose. They come as often as all the others together.
 export const PLAIN = new Set('lane dogleg bowl kidneys crown bumpers ridge bank needle moguls pond meadow shape valley summit plinko snake terrace slant plateau coaster dunes spine halfpipe alley zigzag cheese reef fortress maze lightning orchard snail mirrors creek islands tightrope crossing rink slalom bob funnel bullseye banana bottle wedge saddle'.split(' '))
+// Each kind draws a number for a seed, and the lowest one gets it. So with a new kind
+// most seeds stay what they were, and need not be played again, see tools/seeds.mjs.
+const mix = v => { v = Math.imul(v ^ v >>> 16, 0x45d9f3b); v = Math.imul(v ^ v >>> 16, 0x45d9f3b); return (v ^ v >>> 16) >>> 0 }
+const named = Object.fromEntries(Object.keys(KINDS).map(k => [k, [...k].reduce((a, c) => Math.imul(a ^ c.charCodeAt(0), 16777619), 2166136261)]))
+const odds = {}
 export const kindOf = (place, level, seed) => {
-  const rnd = dice(seed * 2654435761 ^ level * 977 ^ SPOTS.indexOf(place) * 7919), k = PLACES[place].kinds, l = Object.keys(k).filter(n => level >= (KINDS[n].from || 0) && (level < 4 || n !== 'carousel')), raw = l.map(n => k[n] * (KINDS[n].from ? 1.8 : 1)), all = f => raw.reduce((a, v, i) => a + (PLAIN.has(l[i]) === f ? v : 0), 0), part = [all(false), all(true)], w = raw.map((v, i) => v / part[+PLAIN.has(l[i])])
-  let v = rnd() * w.reduce((a, b) => a + b)
-  return l[Math.max(0, w.findIndex(n => (v -= n) < 0))]
+  const l = odds[place + level] ||= (() => { const l = Object.keys(PLACES[place].kinds).filter(n => level >= (KINDS[n].from || 0) && (level < 4 || n !== 'carousel')), n = [0, 0]; for (const k of l) n[+PLAIN.has(k)]++; return l.map(k => [k, 1 / n[+PLAIN.has(k)]]) })(), at = Math.imul(seed, 2654435761) ^ level * 977 ^ SPOTS.indexOf(place) * 7919
+  let best = Infinity, kind
+  for (const [k, w] of l) { const v = -Math.log((mix(at ^ named[k]) + 1) / 4294967297) / w; if (v < best) { best = v; kind = k } }
+  return kind
 }
 // long: which of LONGS.
 export function build(place, level, seed, long = 0, kind = kindOf(place, level, seed)) {
