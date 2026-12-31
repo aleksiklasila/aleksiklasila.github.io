@@ -14,7 +14,7 @@ import { Build, BLUE, RUST, SAND, TEAL, WHITE, DARK, YELLOW, ORANGE, RED } from 
 import { drill, quarters, works, plant, pad } from './landmarks.js'
 import { cover, pick, between, lifeboat, PROPS } from './props.js'
 
-const GAP = 10.5, LONG = 47, SIDE = 20.5, LOW = -4, TOP = 4, IN = 14.5
+const GAP = 10.5, DEEP = 47, SIDE = 20.5, LOW = -4, TOP = 4, IN = 14.5
 
 export const RIGS = { crossing: { name: 'Two platforms' }, road: { name: 'Cargo bridge' }, island: { name: 'Three platforms' } }
 const WALLS = [['#5d8f96', '#c9c2ae'], ['#c9c2ae', '#b8735a'], ['#b8735a', '#c9b59c'], ['#7f9a86', '#c9c2ae'], ['#c7a24f', '#8d8a78'], ['#8fa3ad', '#b9c3c6']]
@@ -40,8 +40,9 @@ export function rig(r, q, plan) {
     // By the corridor, with a walk from its roof, or in the middle of the deck.
     const far = (r() < .5) === !i !== !back, lz = far ? -SIDE + mark.z + between(r, .5, 1) : between(r, -1, 1), lu = 27.4 + between(r, -.6, .8)
     // The steps down at the back go up to the back, or to the front.
-    const deep = between(r, 25, 29), zs = Math.min(18, d + between(r, 4, 5.4)), hole = r() < .4, rev = r() < .45, us = rev ? between(r, 19, 21.5) : deep - 6.4
-    return { mark, far, lz, lu, deep: rev ? us + 16 * .36 + 1.9 : deep, zs, us, rev, uf: between(r, 13.4, 16.2), hole, rows: r() * 4 | 0, wall: r() < .5, flip: r() < .5 || far && mark === quarters ? 1 : -1, notch: r() < .45 ? [between(r, 14.6, 16.2), Math.max(d + 2.6, between(r, 14, 16.5))] : null }
+    // The deck itself: shallow, with home close to the sea, or with room to spare.
+    const end = DEEP + Math.round(between(r, -3, 5)), deep = between(r, 25, 29), zs = Math.min(18, d + between(r, 4, 5.4)), hole = r() < .4, rev = r() < .45, us = rev ? between(r, 19, 21.5) : deep - 6.4
+    return { mark, far, lz, lu, end, deep: rev ? us + 16 * .36 + 1.9 : deep, zs, us, rev, uf: between(r, 13.4, 16.2), hole, rows: r() * 4 | 0, wall: r() < .5, flip: r() < .5 || far && mark === quarters ? 1 : -1, notch: r() < .45 ? [between(r, 14.6, 16.2), Math.max(d + 2.6, between(r, 14, 16.5))] : null }
   })
   // What each has that the other may not have: a short way down to the bridge below,
   // a short way up onto the corridor, a post to look out from, a wall towards the
@@ -57,7 +58,7 @@ export function rig(r, q, plan) {
     else across(b, { c, d, at, tower, pipes, link, sides, hall, wide: road && wide, G: GAP + by, I: IN + by })
   })
   return {
-    b, plan: { marks: sides.map(p => p.mark.name), note: [...sides.map(p => p.mark.name), ...crane < 0 ? [] : ['crane']] }, indoors: .33, hub: island ? 6.4 : 0, sea: -16, drowned: -9, starts, levels: [LOW, 0, TOP, 7.2], long: LONG + by, wide: SIDE + .5,
+    b, plan: { marks: sides.map(p => p.mark.name), note: [...sides.map(p => p.mark.name), ...crane < 0 ? [] : ['crane']] }, indoors: .33, hub: island ? 6.4 : 0, sea: -16, drowned: -9, starts, levels: [LOW, 0, TOP, 7.2], long: Math.max(...sides.map(p => p.end)) + by, wide: SIDE + .5,
     middle: { name: island ? 'Island' : 'Crossings', x: GAP + by - 1, z: 15, low: -5 }
   }
 }
@@ -90,7 +91,7 @@ function jib(b, far) {
 }
 
 function platform(b, p, i, { c, d, gate, starts }) {
-  const { r, T } = b, { mark, lz, lu, deep, zs, us, uf } = p, run = 16 * .36, name = i ? 'RED' : 'BLUE'
+  const { r, T } = b, { mark, lz, lu, deep, zs, us, uf, end: LONG } = p, row = LONG - 7.4, run = 16 * .36, name = i ? 'RED' : 'BLUE'
   // ================ the deck, with holes where one gets down
   const front = [uf - 1.15, d - 1.7 - run, uf + 1.15, d - 1.7], rear = [us, zs - 1.15, us + run, zs + 1.15], holes = p.front ? [front, rear] : [rear]
   if (mark.hole) holes.push([lu + mark.hole[0], lz + mark.hole[1], lu + mark.hole[2], lz + mark.hole[3]])
@@ -102,9 +103,9 @@ function platform(b, p, i, { c, d, gate, starts }) {
   if (p.front) b.take(front[0] - .1, front[1] - 1.7, front[2] + .1, front[3] + .3, 0, 2.6, 'way'); b.take(rear[0] - (p.rev ? 1.6 : .2), rear[1] - .1, rear[2] + (p.rev ? .2 : 1.6), rear[3] + .1, 0, 2.6, 'way')
   for (const [x1, z1, x2, z2, e] of [...p.front ? [[...front, 'n']] : [], [...rear, p.rev ? 'w' : 'e']]) b.fence(x1, z1, x2, z2, 0, [e === 'n' ? ['n', x1, x2] : [e, z1, z2]])
   // Legs down into the sea, beams between them.
-  for (const [x, z] of [[17, -15.5], [42, -15.5], [42, 15.5], [34, 6]]) { b.tube(x, -30, z, x, -.5, z, 1.7, 'paint', '#c98f2e', { solid: true, sides: 14, cap: false }); b.tube(x, -17, z, x, -13.5, z, 1.76, 'rust', '#8a5a44', { sides: 14, cap: false }) }
+  for (const [x, z] of [[17, -15.5], [LONG - 5, -15.5], [LONG - 5, 15.5], [34, 6]]) { b.tube(x, -30, z, x, -.5, z, 1.7, 'paint', '#c98f2e', { solid: true, sides: 14, cap: false }); b.tube(x, -17, z, x, -13.5, z, 1.76, 'rust', '#8a5a44', { sides: 14, cap: false }) }
   b.tube(17, -30, 15.5, 17, LOW - .25, 15.5, 1.7, 'paint', '#c98f2e', { solid: true, sides: 14 })
-  for (const [x1, z1, x2, z2] of [[17, -15.5, 42, -15.5], [42, -15.5, 42, 15.5], [17, 15.5, 42, 15.5], [17, -15.5, 17, 15.5]]) { b.tube(x1, -13, z1, x2, -5.5, z2, .5, 'paint', '#a87a2c', { sides: 8, cap: false }); b.tube(x1, -5.5, z1, x2, -13, z2, .5, 'paint', '#a87a2c', { sides: 8, cap: false }) }
+  for (const [x1, z1, x2, z2] of [[17, -15.5, LONG - 5, -15.5], [LONG - 5, -15.5, LONG - 5, 15.5], [17, 15.5, LONG - 5, 15.5], [17, -15.5, 17, 15.5]]) { b.tube(x1, -13, z1, x2, -5.5, z2, .5, 'paint', '#a87a2c', { sides: 8, cap: false }); b.tube(x1, -5.5, z1, x2, -13, z2, .5, 'paint', '#a87a2c', { sides: 8, cap: false }) }
   for (const z of [-SIDE + .25, SIDE - .25]) b.look(z > 0 && p.notch ? p.notch[0] : GAP, -1.3, z - .25, LONG, -.5, z + .25, 'steel', YELLOW)
   for (const x of [GAP + .25, LONG - .25]) b.look(x - .25, -1.3, -SIDE, x + .25, -.5, x < 20 && p.notch ? p.notch[1] : SIDE, 'steel', YELLOW)
   // A lifeboat at the back.
@@ -160,7 +161,7 @@ function platform(b, p, i, { c, d, gate, starts }) {
   }
   if (p.has.includes('wall')) for (let i = 0, n = 2 + (r() < .5); i < n; i++) edge(GAP + 2.4 + i * .5, z => b.container(GAP + 2.4 + i * .5, 0, z, 'z', pick(b.q, b.paints)))
   // ================ the open deck
-  const E = 38.2, areas = p.far ? [[16.6, lz + mark.z + 2, 26.8, SIDE], [28.2, lz + mark.z + 2, E, SIDE]] : [[21.6, -SIDE, E, lz - mark.z - 1.6], [16.6, lz + mark.z + 1.6, E, SIDE]]
+  const E = row - 1.4, areas = p.far ? [[16.6, lz + mark.z + 2, 26.8, SIDE], [28.2, lz + mark.z + 2, E, SIDE]] : [[21.6, -SIDE, E, lz - mark.z - 1.6], [16.6, lz + mark.z + 1.6, E, SIDE]]
   const kinds = [cargo, racks, tanks]
   let j = p.rows, tunnels = 1
   for (const [x1, z1, x2, z2] of areas) if (x2 - x1 > 6 && z2 - z1 > 4) { const f = kinds[j++ % 3]; if (f(b, x1 + .3, z1 + .2, x2 - .3, z2 - .3, tunnels > 0)) tunnels = 0 }
@@ -169,13 +170,13 @@ function platform(b, p, i, { c, d, gate, starts }) {
   for (const a of areas) cover(b, a[0], a[1] + .2, a[2], a[3] - .2, { l: T.open, per: 34, gap: 1.6, most: 4 })
   // ================ home, behind a row of containers with gaps in it
   const home = [[-16.4, 0], [-9, 1], [-1.4, 0], [6.6, 1], [14.6, 0]], o = between(r, -1, 1)
-  for (const [z, in_] of home) { const x = 39.6 + in_ * 1.5, u = Math.max(-SIDE + 3.2, Math.min(SIDE - 3.2, z + o)); if (!b.free(x - 1.25, u - 3.1, x + 1.25, u + 3.1, 0, 5, .8)) continue; b.container(x, 0, u, 'z', pick(b.q, b.paints)); if ((in_ + p.rows) % 2 || !in_) b.container(x, 2.6, u + .3, 'z', pick(b.q, b.paints)); b.take(x - 1.25, u - 3.1, x + 1.25, u + 3.4, 0, 5.2) }
+  for (const [z, in_] of home) { const x = row + in_ * 1.5, u = Math.max(-SIDE + 3.2, Math.min(SIDE - 3.2, z + o)); if (!b.free(x - 1.25, u - 3.1, x + 1.25, u + 3.1, 0, 5, .8)) continue; b.container(x, 0, u, 'z', pick(b.q, b.paints)); if ((in_ + p.rows) % 2 || !in_) b.container(x, 2.6, u + .3, 'z', pick(b.q, b.paints)); b.take(x - 1.25, u - 3.1, x + 1.25, u + 3.4, 0, 5.2) }
   const list = []
   for (let z = -SIDE + 2; z <= SIDE - 2; z += 2.6) list.push([LONG - 1.6, z])
   starts[i ? 2 : 1].push(...list.map(([x, z]) => { b.take(x - .8, z - .8, x + .8, z + .8, 0, 2, 'way'); const a = b.area(x, z, x, z); return [a[0], 0, a[1]] }))
-  cover(b, 41.6, -SIDE + .3, LONG - 2.6, SIDE - .3, { l: T.small, per: 34, gap: 1.4, most: 4, sure: true })
-  b.sign({ x: 38.3, y: 2, z: -1.4 + o, face: 'w', w: 2.8, h: .8, text: name, bg: i ? '#98352a' : '#1f5c95' })
-  b.spot(GAP + 3, 0, 0); b.spot(GAP + 3, 0, -6); b.spot(20, 0, SIDE - 3); b.spot(20, 0, p.far ? 4 : -SIDE + 3); b.spot(37, 0, 14); b.spot(37, 0, -14); b.nest(GAP + 2, 0, 2)
+  cover(b, row + 2, -SIDE + .3, LONG - 2.6, SIDE - .3, { l: T.small, per: 34, gap: 1.4, most: 4, sure: true })
+  b.sign({ x: row - 1.3, y: 2, z: -1.4 + o, face: 'w', w: 2.8, h: .8, text: name, bg: i ? '#98352a' : '#1f5c95' })
+  b.spot(GAP + 3, 0, 0); b.spot(GAP + 3, 0, -6); b.spot(20, 0, SIDE - 3); b.spot(20, 0, p.far ? 4 : -SIDE + 3); b.spot(row - 2.6, 0, 14); b.spot(row - 2.6, 0, -14); b.nest(GAP + 2, 0, 2)
 }
 
 // ---- what lies on a deck. All of it is open to the sky.
