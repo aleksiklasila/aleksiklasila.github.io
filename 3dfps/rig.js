@@ -219,7 +219,12 @@ function across(b, { c, d, at, tower, pipes, link, sides, hall, wide, G, I }) {
     b.slab(-G, z1, G, z2, 0, .4, 'plate', '#a5afad'); b.take(-G - 2, at - .6, G + 2, at + .6, 0, 2.4, 'way')
     for (const z of [z1, z2]) { b.rail(-G, z, G, z, 0, T.rail); b.look(-G, -1.2, z - .15, G, -.4, z + .15, 'steel', '#a87a2c'); for (const e of [-1, 1]) b.beam(e * G, -5.5, z, e * 3, -1, z, .3, '#a87a2c'); b.look(-G + 1, .005, z + (z < at ? .5 : -.6), G - 1, .02, z + (z < at ? .6 : -.5), 'paint', YELLOW) }
     for (const x of [-G * .6, 0, G * .6]) { for (const z of [z1, z2]) b.box(x - .13, 0, z - .13, x + .13, 4.6, z + .13, 'steel', '#a87a2c'); b.look(x - .15, 4.4, z1, x + .15, 4.8, z2, 'steel', '#a87a2c') }
-    for (const o of [-.7, 0, .7]) b.tube(-G - 1, 5, at + o, G + 1, 5, at + o, .2, 'paint', o ? RUST : TEAL, { sides: 8 })
+    // Pipes on that frame: past the railing at each end, down, and in below the deck.
+    for (const [o, z, u] of [[-.7, z1 - .5, .6], [0, z2 + 1.05, 1.15], [.7, z2 + .5, .6]]) {
+      const way = [[G - u, 5, at + o], [G - u, 5, z], [G - u, -1.3, z], [G + 2, -1.3, z]], c = o ? RUST : TEAL
+      b.tube(-way[0][0], 5, at + o, way[0][0], 5, at + o, .2, 'paint', c, { sides: 8 })
+      for (const e of [-1, 1]) way.forEach(([x, y, v], i) => { const t = way[i + 1]; if (!t) return; b.tube(e * x, y, v, e * t[0], t[1], t[2], .2, 'paint', c, { sides: 8 }) })
+    }
     // Cargo at its edges, first here and then there.
     const f = r() < .5 ? 1 : -1; for (const e of [-1, 1]) { const x = e * (G * .3), z = at + f * e * (wide - .75); b.crate(x, 0, z, 1.25); b.crate(x + e * 1.3, 0, z, 1.1); b.barrel(e * G * .78, 0, at - f * e * (wide - .5), b.paints[0]); b.barrel(e * G * .78 + .7, 0, at - f * e * (wide - .5), b.paints[0]) }
     b.spot(-6, 0, at); b.spot(0, 0, at); b.spot(6, 0, at); b.nest(-G * .3, 0, at)
