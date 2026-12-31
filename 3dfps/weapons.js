@@ -3,13 +3,14 @@ import { RAD } from './shared.js'
 // dmg per bullet, rpm shots a minute, mag and spare bullets, reload and draw in
 // seconds. far: full damage up to the first distance, the least from the second
 // on. hip and ads: how far a bullet strays, in degrees. kick: up and sideways,
-// in degrees. zoom: how much larger things look when aiming. slow: speed.
+// in degrees. burst: how many bullets one pull gives, with a gap after them. zoom: how much larger things look when aiming. slow: speed.
 const gun = o => ({ slot: 0, auto: true, pellets: 1, head: 2, least: .6, slow: 1, bloom: .25, sight: .22, draw: .5, ...o, hip: o.hip * RAD, ads: o.ads * RAD })
 export const WEAPONS = {
   mako: gun({ name: 'Mako', kind: 'Assault rifle', dmg: 26, rpm: 690, mag: 30, spare: 120, reload: 2.1, far: [28, 70], hip: 1.7, ads: .12, kick: [.42, .16], zoom: 1.45, slow: .96, about: 'Steady at every distance' }),
   ridge: gun({ name: 'Ridge', kind: 'Heavy rifle', dmg: 35, rpm: 560, mag: 30, spare: 90, reload: 2.5, far: [32, 80], hip: 2.1, ads: .16, kick: [.72, .3], zoom: 1.45, slow: .94, sight: .25, about: 'Three hits, and it kicks' }),
   kestrel: gun({ name: 'Kestrel', kind: 'Assault rifle', dmg: 25, rpm: 710, mag: 30, spare: 120, reload: 2.3, far: [34, 78], hip: 2.2, ads: .1, kick: [.46, .2], zoom: 1.95, slow: .95, sight: .26, about: 'Its own small scope, less from the hip' }),
   talon: gun({ name: 'Talon', kind: 'Assault rifle', dmg: 21, rpm: 960, mag: 25, spare: 125, reload: 2.4, far: [24, 60], hip: 1.55, ads: .2, kick: [.5, .3], zoom: 1.4, slow: .98, sight: .2, about: 'Short and very fast, soon empty' }),
+  trident: gun({ name: 'Trident', kind: 'Assault rifle', dmg: 30, rpm: 900, auto: false, burst: 3, gap: .17, mag: 30, spare: 120, reload: 2.2, far: [42, 95], hip: 2, ads: .06, kick: [.34, .12], zoom: 1.55, slow: .96, bloom: .3, sight: .24, about: 'Three bullets with each pull, best from afar' }),
   wasp: gun({ name: 'Wasp', kind: 'Submachine gun', dmg: 21, rpm: 900, mag: 32, spare: 160, reload: 1.8, far: [13, 38], least: .5, hip: 1.35, ads: .35, kick: [.3, .2], zoom: 1.25, slow: 1.03, bloom: .14, sight: .16, draw: .4, about: 'Fast legs, for the corridors' }),
   hornet: gun({ name: 'Hornet', kind: 'Submachine gun', dmg: 19, rpm: 900, mag: 50, spare: 150, reload: 2.5, far: [15, 42], least: .55, hip: 1.45, ads: .3, kick: [.24, .18], zoom: 1.35, slow: 1.01, bloom: .12, sight: .17, draw: .42, about: 'Fifty bullets, hardly any kick' }),
   tug: gun({ name: 'Tug', kind: 'Submachine gun', dmg: 30, rpm: 560, mag: 25, spare: 125, reload: 1.9, far: [16, 44], least: .5, hip: 1.25, ads: .28, kick: [.48, .16], zoom: 1.25, slow: 1.02, bloom: .18, sight: .16, draw: .4, about: 'Slow and heavy hits up close' }),

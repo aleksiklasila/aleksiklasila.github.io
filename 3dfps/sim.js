@@ -66,7 +66,7 @@ export class Field {
     p.nades = this.rules.bare || !ARMS[this.arms].nades ? 0 : NADE.count
     p.held = 0
     p.last = 1
-    p.load = p.wait = p.aim = p.heat = p.kx = p.ky = 0
+    p.load = p.wait = p.aim = p.heat = p.kx = p.ky = p.owed = 0
     p.up = WEAPONS[p.guns[0].key].draw
   }
 
@@ -132,13 +132,17 @@ export class Field {
     if (want.fire && !p.pressed) p.asked = .16
     else p.asked = Math.max(0, (p.asked || 0) - STEP)
     p.pressed = want.fire
-    if ((w.auto ? firing : p.asked > 0 && !p.running) && p.wait <= 0 && p.up <= 0) {
+    // What is left of a burst goes out by itself.
+    if (p.owed > 0 && (p.load > 0 || p.up > 0 || !g.mag || !w.burst)) p.owed = 0
+    if ((w.auto ? firing : p.owed > 0 || p.asked > 0 && !p.running) && p.wait <= 0 && p.up <= 0) {
       if (w.melee) { p.wait = 60 / w.rpm; p.asked = 0; p.shots++; p.shotAt = this.time; this.stab(p, w) }
       else if (g.mag > 0) {
         // Shotguns stop loading to shoot.
         if (p.load > 0) { p.load = 0; this.say({ e: 'stop', p: p.id }) }
+        if (w.burst && !(p.owed > 0)) p.owed = w.burst
         p.asked = 0
         this.fire(p, w, g)
+        if (w.burst && --p.owed <= 0) p.wait += w.gap
       } else if (!g.spare && p.load <= 0) { p.asked = 0; p.wait = .3; this.say({ e: 'dry', p: p.id }) }
     }
   }
@@ -150,7 +154,7 @@ export class Field {
     if (to === p.held || !p.guns[to]) return
     p.last = p.held
     p.held = to
-    p.load = 0; p.aim = 0; p.wait = 0; p.heat = 0
+    p.load = 0; p.aim = 0; p.wait = 0; p.heat = 0; p.owed = 0
     p.up = WEAPONS[p.guns[to].key].draw
     this.say({ e: 'swap', p: p.id, w: p.guns[to].key })
   }

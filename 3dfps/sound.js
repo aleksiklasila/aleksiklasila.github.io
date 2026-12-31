@@ -68,7 +68,7 @@ const kinds = {
   mako: v => shot(2600, 170, .13, v * .8), ridge: v => shot(2000, 130, .17, v), wasp: v => shot(3000, 230, .09, v * .65), drum: v => shot(2200, 140, .15, v * .9),
   breaker: v => { shot(1500, 100, .28, v * 1.2); noise('bandpass', 1900, 1200, .05, v * .35, .3, 3); noise('bandpass', 1500, 2100, .05, v * .35, .42, 3) },
   longline: v => { shot(1800, 95, .4, v * 1.3); noise('bandpass', 2400, 1500, .05, v * .25, .55, 4); noise('bandpass', 1700, 2500, .05, v * .25, .75, 4) },
-  kestrel: v => shot(2450, 160, .14, v * .82), talon: v => shot(2850, 195, .1, v * .74), hornet: v => shot(3200, 255, .085, v * .6), tug: v => shot(2200, 150, .12, v * .72), barge: v => shot(1950, 125, .17, v * .98),
+  kestrel: v => shot(2450, 160, .14, v * .82), trident: v => shot(2550, 165, .11, v * .8), talon: v => shot(2850, 195, .1, v * .74), hornet: v => shot(3200, 255, .085, v * .6), tug: v => shot(2200, 150, .12, v * .72), barge: v => shot(1950, 125, .17, v * .98),
   squall: v => { shot(1650, 110, .24, v * 1.1); noise('bandpass', 1900, 1400, .04, v * .25, .1, 3) }, harpoon: v => { shot(1700, 88, .36, v * 1.25); noise('bandpass', 2100, 1500, .05, v * .2, .12, 4) },
   sprat: v => shot(3300, 280, .075, v * .62), snub: v => shot(1400, 92, .3, v * 1.25),
   marlin: v => shot(2100, 120, .2, v), stub: v => shot(3100, 250, .1, v * .7), anvil: v => shot(1700, 110, .24, v * 1.1),

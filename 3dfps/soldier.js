@@ -8,7 +8,7 @@ import { Frame, JOINT, HEAD, CHEST, HIPS, HELD, follows, settle, face, hand } fr
 
 // Jacket, vest, helmet, trousers.
 export const LOOKS = [['#7b7358', '#4a4a3c', '#55543f', '#5f5a46'], ['#566268', '#33393c', '#3f474a', '#454e52'], ['#8a6a4e', '#54402f', '#5e4a38', '#4f463c'], ['#6b5a72', '#3e3444', '#4a3f50', '#453d4b'], ['#4e6b5a', '#2f4037', '#3a4c42', '#3d4a42'], ['#8d8453', '#565032', '#635c3b', '#56523f'], ['#7a5353', '#472f2f', '#543a3a', '#4b3c3c'], ['#5f6f86', '#374252', '#414d5e', '#3f4857']]
-const BLUE = ['#55626c', '#33506c', '#41607e', '#4a545c'], RED = ['#76615b', '#77372d', '#8a4238', '#5e5049'], SKIN = ['#c08e6c', '#85593f', '#d3a688', '#66432f']
+const BLUE = ['#55626c', '#33506c', '#41607e', '#4a545c'], RED = ['#76615b', '#77372d', '#8a4238', '#5e5049'], SKIN = ['#c08e6c', '#85593f', '#d3a688', '#66432f'], LIPS = ['#9a6353', '#6d4336', '#ad7361', '#54342a']
 export const wears = (team, look) => team === 1 ? BLUE : team === 2 ? RED : LOOKS[look % LOOKS.length]
 const BLACK = '#25282a', STRAP = '#3a3c36', SOLE = '#1a1918', STEEL = '#565c60'
 // Cloth lies in folds where it bends, and gets dirty from below.
@@ -50,11 +50,13 @@ function body(team, look, coarse) {
   if (gear !== 1) { const pads = new Form(.024, { color: BLACK, k: .01, tag: 'leg', gloss: .35 }); pads.both(s => pads.slab(s * .107, .5, -.066, .046, .066, .024, .018).slab(s * .107, .5, -.01, .071, .012, .07, .01, { color: STRAP })); add(pads) }
   for (const s of [-1, 1]) add(hand(s, { color: '#33342f', size: .016 }))
   // The head, with something on it.
-  const hid = gear === 2, skin = SKIN[look % SKIN.length], f = face({ size: .0125, color: skin, lips: '#8a5648', paint(x, y, z, w) {
+  const hid = gear === 2, skin = SKIN[look % SKIN.length], f = face({ size: .0125, color: skin, lips: LIPS[look % LIPS.length], paint(x, y, z, w) {
     const beard = !hid && look % 3 === 1 ? ease(1.625, 1.6, y) * ease(1.5, 1.54, y) * ease(.03, .0, z) * .7 : hid ? ease(1.638, 1.63, y) + ease(1.672, 1.68, y) : ease(1.62, 1.59, y) * ease(1.5, 1.55, y) * .16
     const c = hid ? [.02, .022, .022] : [.045, .03, .02]
     for (let i = 0; i < 3; i++) w.ink[i] += (c[i] - w.ink[i]) * Math.min(1, beard)
     if (hid) w.gloss = .04
+    // Short hair at the back and the sides, below what is worn.
+    else { const h = ease(1.585, 1.605, y) * ease(.012, .034, z) * .85; for (let i = 0; i < 3; i++) w.ink[i] += ([.035, .025, .018][i] - w.ink[i]) * h }
   } })
   add(f)
   const top = new Form(.02, { color: hat, k: .012, tag: 'head', gloss: .12, soft: .005, stain: camo })
@@ -62,14 +64,17 @@ function body(team, look, coarse) {
     top.egg(0, 1.697, .016, .106, .108, .125).slab(0, 1.57, -.1, .2, .108, .1, .02, { cut: true, k: .006 }).slab(0, 1.55, .06, .2, .083, .1, .03, { cut: true, k: .006 })
     top.slab(0, 1.708, -.112, .022, .02, .014, .005, { color: BLACK, stain: 0 }).both(s => top.slab(s * .104, 1.69, .01, .007, .012, .05, .004, { color: BLACK, stain: 0 }))
   } else if (gear === 1) top.egg(0, 1.705, .016, .087, .085, .108).slab(0, 1.57, 0, .2, .108, .2, .01, { cut: true, k: .006 }).slab(0, 1.694, -.135, .064, .012, .054, .009, { rx: -.18, k: .012 }).both(s => top.egg(s * .092, 1.65, .01, .02, .036, .03, { color: BLACK, stain: 0, gloss: .3 }))
-  else top.egg(0, 1.71, .014, .088, .082, .108).slab(0, 1.57, 0, .2, .118, .2, .01, { cut: true, k: .006 }).egg(0, 1.7, .01, .15, .012, .165, { k: .014 })
+  else top.egg(0, 1.71, .014, .088, .082, .108).slab(0, 1.57, 0, .2, .118, .2, .01, { cut: true, k: .006 });
+  // The brim is thinner than this form can be: from near it is another one, see below.
+  if (gear === 3 && coarse > 1) top.egg(0, 1.7, .01, .15, .012, .165, { k: .014 })
   add(top)
   const seen = bare(out)
   if (coarse > 1) return settled(seen)
   const eyes = new Clay()
-  for (const s of [-1, 1]) eyes.lump(s * .031, .155, -.0945, .024, .0135, .02, '#a59a8c', { soft: 1 }).lump(s * .031, .155, -.1035, .0115, .0115, .005, '#1c1410', { soft: 1 }).box(s * .031, .1635, -.1015, .027, .006, .012, skin, { cut: .4, rz: -s * .12 })
+  for (const s of [-1, 1]) eyes.lump(s * .031, .155, -.0945, .024, .0125, .02, '#a59a8c', { soft: 1 }).lump(s * .031, .1622, -.0935, .0262, .0088, .0232, skin, { soft: 1 }).lump(s * .031, .146, -.092, .0255, .007, .0215, skin, { soft: 1 }).lump(s * .031, .155, -.1035, .0115, .0115, .005, '#1c1410', { soft: 1 }).box(s * .031, .1635, -.1015, .027, .006, .012, skin, { cut: .4, rz: -s * .12 })
   if (!hid || gear === 0) for (const s of [-1, 1]) eyes.box(s * .031, .177, -.112, .034, .006, .008, '#2c2019', { rz: s * .1 })
   if (gear === 0 || gear === 2) { eyes.box(0, .23, -.112, .15, .042, .03, BLACK, { cut: .35, rx: .25 }).box(0, .232, -.127, .125, .03, .01, '#6a7f86', { cut: .3, rx: .25 }, .9); for (const s of [-1, 1]) eyes.limb([s * .088, .17, -.01], [s * .03, .055, -.075], .005, .005, BLACK, 5) }
+  if (gear === 3) eyes.lump(0, .196, .006, .3, .02, .335, hat, { soft: 1, rx: -.05 }).lump(0, .207, .013, .188, .022, .228, STRAP, { soft: .8 })
   clip(seen, eyes, HEAD, J.head)
   const bits = new Clay().rod(-.09, .37, -.12, .004, .2, BLACK, { rx: 1.57 })
   if (!team) bits.box(-.238, .25, .015, .012, .06, .09, '#e8b04a', { rz: -.27 })

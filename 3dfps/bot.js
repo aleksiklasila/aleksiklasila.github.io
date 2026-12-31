@@ -18,7 +18,7 @@ export const NAMES = ['Kelpo', 'Rusty', 'Bolt', 'Gasket', 'Viper', 'Diesel', 'Ha
 const between = (g, [a, b]) => a + g.dice() * (b - a)
 
 // How many of a hundred bots take it.
-const LIKES = { mako: 20, ridge: 12, kestrel: 10, talon: 8, wasp: 11, hornet: 7, tug: 7, breaker: 5, squall: 3, longline: 6, harpoon: 3, marlin: 5, drum: 1.5, barge: 1.5 }
+const LIKES = { mako: 20, ridge: 12, kestrel: 10, talon: 8, trident: 7, wasp: 11, hornet: 7, tug: 7, breaker: 5, squall: 3, longline: 6, harpoon: 3, marlin: 5, drum: 1.5, barge: 1.5 }
 export function botKit(dice) {
   let r = dice() * 100, key = 'mako'
   for (const k in LIKES) if ((r -= LIKES[k]) < 0) { key = k; break }

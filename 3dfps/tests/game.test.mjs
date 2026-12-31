@@ -195,3 +195,14 @@ test('a knife in the back is enough, in the front it is not', () => {
 })
 
 test('yaw and direction agree', () => assert.ok(Math.abs(yawTo(0, -1)) < 1e-9 && Math.abs(yawTo(-1, 0) - Math.PI / 2) < 1e-9))
+
+test('a burst: one pull gives three, a held trigger no more, and a new pull waits for its gap', () => {
+  const g = new Game({ map: arena(), mode: 'ffa', goal: 5 }), p = g.add({ name: 'A', kit: ['trident', 'stub'] }), w = WEAPONS.trident
+  p.back = 0; g.step({ x: 0, z: 0, yaw: 0, pitch: 0 }); p.up = 0
+  const run = (t, fire) => { for (let i = 0; i < t / STEP; i++) g.step({ x: 0, z: 0, yaw: 0, pitch: 0, fire }) }, me = g.me; g.me = p
+  run(1, true); assert.equal(w.mag - p.guns[0].mag, 3)
+  run(.1, false); run(.02, true); run(1, false); assert.equal(w.mag - p.guns[0].mag, 6)
+  // Never more than there is.
+  p.guns[0].mag = 2; p.guns[0].spare = 0; run(.05, true); run(1, false); assert.equal(p.guns[0].mag, 0)
+  g.me = me
+})
