@@ -51,7 +51,7 @@ const Sound = {
     _last: {},
     play(name, x = null) {
         const c = this.ctx;
-        if (!c || c.state !== 'running' || !Menu.set.sound) return;
+        if (!c || c.state !== 'running' || !Menu.set.volume) return;
         // From afar it is quiet
         let loud = 1, pan = 0;
         if (x !== null) {
@@ -98,7 +98,7 @@ const Sound = {
             o.filter.type = 'lowpass'; o.filter.frequency.value = 300;
             o.from.connect(o.filter); o.filter.connect(o.gain); o.gain.connect(this.out); o.from.start();
         }
-        o.gain.gain.setTargetAtTime(Menu.set.sound ? loud * Menu.set.volume : 0, c.currentTime, .2);
+        o.gain.gain.setTargetAtTime(loud * Menu.set.volume, c.currentTime, .2);
         (name === 'wind' ? o.filter.frequency : o.from.frequency).setTargetAtTime(pitch, c.currentTime, .15);
     },
     hush() { for (const n in this._on) this.hold(n, 0, 100); }

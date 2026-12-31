@@ -14,7 +14,9 @@ const NPCs = {
         zombie_bat: { name: 'Zombie Bat', w: 30, h: 24, hp: 28, speed: 96, at: 26, dmg: 6, cool: 0.9, pic: [42, 34], fly: true, cause: 'Drained by a zombie bat', blood: '#8050a0' },
         skeleton: { name: 'Skeleton', w: 22, h: 48, hp: 52, speed: 68, at: 36, dmg: 11, cool: 1.2, pic: [40, 56], jump: 330, cause: 'Slain by a skeleton', blood: '#e0dcc8' },
         frost_slime: { name: 'Frost Slime', w: 32, h: 26, hp: 38, speed: 120, at: 26, dmg: 8, cool: 1, pic: [40, 32], hop: 270, cold: 8, cause: 'Frozen by a slime', blood: '#80d0f0' },
-        frost_king: { name: 'Frost King', w: 48, h: 86, hp: 420, speed: 62, at: 62, dmg: 20, cool: 1.7, pic: [80, 112], jump: 420, cold: 10, cause: 'Crushed by the Frost King', blood: '#a0e0ff', boss: true }
+        frost_king: { name: 'Frost King', w: 48, h: 86, hp: 420, speed: 62, at: 62, dmg: 20, cool: 1.7, pic: [80, 112], jump: 420, cold: 10, cause: 'Crushed by the Frost King', blood: '#a0e0ff', boss: true, shine: [0.4, 0.75, 1], glow: '90,190,255' },
+        bone_lord: { name: 'Bone Lord', w: 44, h: 84, hp: 380, speed: 58, at: 58, dmg: 17, cool: 1.5, pic: [80, 112], jump: 420, cause: 'Slain by the Bone Lord', blood: '#e8e0c0', boss: true, shine: [1, 0.85, 0.5], glow: '240,210,130' },
+        pit_brute: { name: 'Pit Brute', w: 50, h: 82, hp: 500, speed: 52, at: 60, dmg: 22, cool: 1.8, pic: [88, 112], jump: 420, cause: 'Trampled by the Pit Brute', blood: '#d08050', boss: true, shine: [1, 0.5, 0.3], glow: '255,110,60' }
     },
 
     init() {
@@ -25,7 +27,7 @@ const NPCs = {
 
     spawn(type, x, y, more = {}) {
         const k = this.KINDS[type], level = (more.level ?? (Difficulty.getLevel(x) || 0)) + Moons.extra();
-        const hp = Math.round((more.big ? k.boss ? 1.5 : 5 : 1) * k.hp * (1 + level * 0.14) * (type === 'zombie' ? 1 + Math.min(1, (Survival.dayCount - 1) * 0.04) : 1));
+        const hp = Math.round([0.8, 1, 1.2][Menu.set.hard] * (more.big ? k.boss ? 1.5 : 5 : 1) * k.hp * (1 + level * 0.14) * (type === 'zombie' ? 1 + Math.min(1, (Survival.dayCount - 1) * 0.04) : 1));
         return this.entities.push({ type, x, y, vx: 0, vy: 0, w: k.w, h: k.h, hp, maxHp: hp, facing: Math.random() < 0.5 ? 1 : -1, strike: 0, wind: 0, push: 0, aggro: false, ...more, level });
     },
 
@@ -191,7 +193,7 @@ const NPCs = {
             else n.vx = 0;
             n.y = World.getSurfaceY(n.x) + (k.hop && n.vx ? Math.abs(Math.sin(Survival.time * 6 + n.x * 0.01)) * 18 : 0);
             // Stakes
-            for (const s of World.structures.near(n.x - 26, n.x + 26)) if (s.kind === 'stakes' && Math.abs(s.y - n.y) < 40 && !(n._stung > Survival.time)) { n._stung = Survival.time + 0.7; this.hurt(n, 14, 0, false); n.x -= n.vx * dt * 0.6; Build.hit(s, 1.2); break; }
+            for (const s of World.structures.near(n.x - 26, n.x + 26)) if (s.kind === 'stakes' && Math.abs(s.y - n.y) < 40 && !(n._stung > Survival.time)) { n._stung = Survival.time + 0.7; this.hurt(n, 14 * (1 + 0.25 * Moons.stage()), 0, false); n.x -= n.vx * dt * 0.6; Build.hit(s, 1.2); break; }
         }
         if (Math.abs(n.vx) > 2 && !kick) n.facing = n.vx > 0 ? 1 : -1;
     },
@@ -221,14 +223,64 @@ const NPCs = {
         if (Math.abs(vx) > 8) n.facing = vx > 0 ? 1 : -1;
     },
 
-    // The Frost King leaps, calls for help and shakes ice off the roof
+    // Each boss has a way of its own. True: it is busy with that.
     boss(n, k, target, dist, dt) {
-        n._leaps = (n._leaps ?? 4) - dt;
-        if (n.hp < n.maxHp * 0.55 && !n.called) {
-            n.called = true;
-            World.tell('The Frost King calls for help!', 2.5, n.x);
-            for (const s of [-1, 1]) this.spawn('frost_slime', n.x + s * 40, n.y + 6, { under: n.under, moon: n.moon, dun: n.dun, room: n.room, level: n.level - Moons.extra(), aggro: true });
+        if (n.type === 'bone_lord') return this.lord(n, k, target, dist, dt);
+        if (n.type === 'pit_brute') return this.brute(n, k, target, dist, dt);
+        return this.king(n, k, target, dist, dt);
+    },
+    call(n, type, text) {
+        if (n.called || n.hp >= n.maxHp * 0.55) return;
+        n.called = true;
+        World.tell(text, 2.5, n.x);
+        for (const s of [-1, 1]) this.spawn(type, n.x + s * 40, n.y + 6, { under: n.under, moon: n.moon, dun: n.dun, room: n.room, level: n.level - Moons.extra(), aggro: true });
+    },
+    mood(n, mood, time) { if (n.mood !== mood) n.mood = mood; n._mood = time; },
+
+    // The Bone Lord lifts its arm and throws bones in an arc: step in or jump
+    lord(n, k, target, dist, dt) {
+        this.call(n, 'skeleton', 'The Bone Lord wakes its servants!');
+        n._mood = (n._mood ?? 2.5) - dt;
+        if (n.mood === 'aim') {
+            this.move(n, k, 0, dt);
+            if (n._mood > 0) return true;
+            this.mood(n, '', n.hp < n.maxHp * 0.5 ? 1.5 : 2.4);
+            for (const far of [0.75, 1, 1.3]) {
+                const dx = (target.x - n.x) * far, t = 0.55 + Math.abs(dx) / 700, y = n.y + 62;
+                World.fx('bone', n.x, y, { vx: dx / t, vy: (target.y + 24 - y) / t + 210 * t, dmg: Math.round(13 * (1 + n.level * 0.08)) });
+            }
+            return true;
         }
+        if (n._mood <= 0 && dist > 70 && dist < 420 && Math.abs(target.y - n.y) < 70) { this.mood(n, 'aim', 0.6); n.facing = Math.sign(target.x - n.x) || 1; return true; }
+        return false;
+    },
+
+    // The Pit Brute runs at one. Against the wall it is dazed for a while.
+    brute(n, k, target, dist, dt) {
+        n._mood = (n._mood ?? 3) - dt;
+        if (n.mood === 'stun') { this.move(n, k, 0, dt); if (n._mood <= 0) this.mood(n, '', 2.6); return true; }
+        if (n.mood === 'aim') {
+            this.move(n, k, 0, dt);
+            if (n._mood <= 0) { this.mood(n, 'run', 1.6); n._ran = false; }
+            return true;
+        }
+        if (n.mood === 'run') {
+            const x = n.x, r = Dungeons.dungeons.find(d => d.id === n.dun)?.rooms.find(r => r.id === n.room), way = n.facing;
+            n._kick = 0;
+            this.move(n, k, way * (300 + Math.min(80, n.level * 6)), dt);
+            if (!n._ran && Math.abs(target.x - n.x) < k.at && Math.abs(target.y - n.y) < 40) { n._ran = true; n.strike++; }
+            const end = r && (way > 0 ? n.x > r.x1 - 26 : n.x < r.x0 + 26);
+            if (end || Math.abs(n.x - x) < 0.5) { this.mood(n, 'stun', 1.9); this.pound(n); } else if (n._mood <= 0) this.mood(n, '', 2.2);
+            return true;
+        }
+        if (n._mood <= 0 && dist > 50 && dist < 300 && Math.abs(target.y - n.y) < 40) { this.mood(n, 'aim', 0.65); n.facing = Math.sign(target.x - n.x) || 1; World.fx('growl', n.x, n.y); return true; }
+        return false;
+    },
+
+    // The Frost King leaps, calls for help and shakes ice off the roof
+    king(n, k, target, dist, dt) {
+        n._leaps = (n._leaps ?? 4) - dt;
+        this.call(n, 'frost_slime', 'The Frost King calls for help!');
         if (n._leap) { n.vy -= Caves.GRAVITY * dt; const o = { x: n.x, y: n.y, vx: n._lvx, vy: n.vy, w: 30, h: k.h }, met = Caves.move(o, dt); n.x = o.x; n.y = o.y; n.vy = o.vy; if (met.ground) { n._leap = false; this.pound(n); } return true; }
         if (n.under && n._leaps <= 0 && dist < 260 && !n._air) {
             n._leaps = n.hp < n.maxHp * 0.5 ? 3 : 4.6;
@@ -246,7 +298,7 @@ const NPCs = {
     },
     // Who stands on the ground feels it. Called on each screen.
     quake(x, y) {
-        Seats.each(() => { if (Player.under && Player.grounded && Math.abs(Player.y - y) < 30 && Math.abs(Player.x - x) < 125) Player.hurt(13, 'Crushed by the Frost King', x, 0.6); });
+        Seats.each(() => { if (Player.under && Player.grounded && Math.abs(Player.y - y) < 30 && Math.abs(Player.x - x) < 125) Player.hurt(13, 'Crushed as the ground shook', x, 0.6); });
     },
 
     land(n) {
@@ -263,6 +315,8 @@ const NPCs = {
     // From a blow, a shot, a trap
     hurt(n, much, dir, crit) {
         if (n.hp <= 0) return;
+        // Dazed, it feels more
+        if (n.mood === 'stun') { much *= 1.6; crit = true; }
         n.hp = n.hp - much;
         n.aggro = true;
         if (dir) n.push = dir * (this.KINDS[n.type].boss ? 40 : n.type === 'polar_bear' ? 120 : 260);
@@ -303,6 +357,7 @@ const NPCs = {
         }
         if (n.dun) Dungeons.slain(n);
         Quests.note('kill', n.type, 1);
+        if (this.KINDS[n.type].boss) Quests.note('kill', 'boss', 1);
     },
 
     // ---- drawing
@@ -316,10 +371,13 @@ const NPCs = {
             const frame = moving ? Math.floor(now / (n.type === 'wolf' ? 85 : k.fly ? 90 : 140) + (n._f ??= Math.random() * 6)) % 6 : 0;
             ctx.save();
             ctx.translate(sx, sy);
-            if (k.boss) World.glow(ctx, 0, -50, 90, '90,190,255');
+            if (k.boss) World.glow(ctx, 0, -50, n.mood === 'aim' ? 120 : 90, n.mood === 'aim' ? '255,40,30' : k.glow);
             else if (n.moon && Moons.now()) World.glow(ctx, 0, -h * 0.6, n.big ? 80 : 34, Moons.now().glow);
             ctx.scale(n.facing || 1, 1);
             // Leans back before a blow, then forward
+            if (n.mood === 'aim') { ctx.rotate(-0.2); ctx.translate(Math.sin(now / 25) * 1.5, 0); }
+            else if (n.mood === 'run') ctx.rotate(0.28);
+            else if (n.mood === 'stun') ctx.rotate(Math.sin(now / 130) * 0.1);
             if (n.wind > 0) ctx.rotate(-0.16);
             else if (n._strike !== undefined && n._seenStrike !== n.strike) { n._seenStrike = n.strike; n._hitAt = Survival.time; }
             if (Survival.time - (n._hitAt ?? -9) < 0.18) { ctx.rotate(0.2); ctx.translate(6, 0); }
@@ -328,6 +386,7 @@ const NPCs = {
             Assets.draw(ctx, n.type, -w / 2, -h - bob, w, h + 1, frame);
             if (n._flash > Survival.time) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.7; Assets.draw(ctx, n.type, -w / 2, -h - bob, w, h + 1, frame); }
             ctx.restore();
+            if (n.mood === 'stun') { ctx.fillStyle = '#ffe070'; for (let i = 0; i < 3; i++) { const a = now / 220 + i * 2.1; ctx.fillRect(sx + Math.cos(a) * 20 - 2, sy - h - 4 + Math.sin(a) * 5, 4, 4); } }
             if (n.hp < n.maxHp && !(k.boss && n.under)) World.bar(ctx, sx, sy - h - 12, k.fly ? 30 : 40, 4, n.hp / n.maxHp, ['#ff3030', '#ff3030', '#ff3030']);
         }
     },

@@ -56,7 +56,7 @@ const Lighting = {
         try {
             this._setup();
             this.canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this._fallback = true; });
-            this.canvas.addEventListener('webglcontextrestored', () => { this._setup(); this._fallback = false; });
+            this.canvas.addEventListener('webglcontextrestored', () => { this._setup(); this.choose(Menu.set.graphics); });
         } catch (e) { console.error(e); this._fallback = true; }
     },
     _setup() {
@@ -69,6 +69,11 @@ const Lighting = {
     },
 
     // Called when pictures take too long. Tells whether it could do something.
+    // From the settings: 0 the best to 3, which needs no graphics card
+    choose(g) {
+        this._fallback = !this.gl || g === 3;
+        this.level = g === 'auto' ? 1 : [0, 1, 3, 3][g];
+    },
     slower() {
         if (this._fallback) return false;
         if (this.level < this.QUALITY.length - 1) this.level++; else this._fallback = true;

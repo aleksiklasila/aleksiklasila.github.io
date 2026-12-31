@@ -30,6 +30,7 @@
                 <button class="small-btn" data-do="split" data-show="split" hidden>SPLIT</button>
                 <button id="host-btn" data-do="host">HOST ONLINE</button>
                 <input type="text" style="display:none" id="join-id" placeholder="Paste Lobby ID here" />
+                <button class="small-btn" data-do="settings">SETTINGS</button>
                 <button class="small-btn" data-do="help">CONTROLS</button>
                 <p class="pads" data-show="pads"></p>
                 <p id="network-status"></p>
@@ -48,12 +49,20 @@
             </div>
             <button data-do="split" data-show="split" hidden>SPLIT</button>
             <button data-do="copy" hidden>COPY INVITE LINK</button>
-            <button data-do="sound" data-show="sound">SOUND: ON</button>
-            <button data-do="rumble" data-show="rumble">RUMBLE: ON</button>
-            <button data-do="full">FULL SCREEN</button>
+            <button data-do="settings">SETTINGS</button>
             <button data-do="help">CONTROLS</button>
             <button data-do="title">SAVE &amp; QUIT</button>
             <p class="pads" data-show="pads"></p>
+        </div>
+    </div>
+
+    <div id="settings" class="over" hidden>
+        <div class="card mid" role="dialog" aria-label="Settings">
+            <h2>SETTINGS</h2>
+            <div id="options"></div>
+            <button data-do="full">FULL SCREEN</button>
+            <button data-do="defaults">BACK TO DEFAULTS</button>
+            <button data-do="back">BACK</button>
         </div>
     </div>
 

@@ -110,7 +110,8 @@ const Seats = {
     // always there may be larger in a narrow view.
     scale(s, menu) {
         s.uiMenu = menu;
-        s.uiZoom = Math.max(.35, Math.min(s.pw / (menu ? 1200 : 700), s.ph / 490, Math.max(1, s.zoom * 1.05)));
+        const size = menu ? 1 : Menu.set.hud;
+        s.uiZoom = Math.max(.35, Math.min(s.pw / (menu ? 1200 : 700 - (size > 1 ? 60 : 0)), s.ph / (490 - (size > 1 ? 40 : 0)), Math.max(1, s.zoom * 1.05) * size));
         s.uiW = s.pw / s.uiZoom; s.uiH = s.ph / s.uiZoom;
         if (s.pointer === 'mouse') { s.uiX = s.mouseX * s.zoom / s.uiZoom; s.uiY = s.mouseY * s.zoom / s.uiZoom; }
     }

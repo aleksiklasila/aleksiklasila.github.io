@@ -33,6 +33,7 @@ const Game = {
             window.addEventListener('pagehide', () => Save.write());
             Controls.init(this.canvas);
             Lighting.init();
+            Menu.apply();
             this.startNewGame(saved);
             const titleScreen = document.getElementById('title-screen');
             if (titleScreen) titleScreen.style.display = 'none';
@@ -171,7 +172,7 @@ const Game = {
 
     // Too slow for some seconds: draw less
     pace(now) {
-        if (document.hidden || now < this.slowFrom || this.fps >= 48) { this._slow = 0; return; }
+        if (Menu.set.graphics !== 'auto' || document.hidden || now < this.slowFrom || this.fps >= 48) { this._slow = 0; return; }
         if ((this._slow = (this._slow || 0) + 1) < 2) return;
         this._slow = 0;
         this.slowFrom = now + 2000;
@@ -305,7 +306,7 @@ const Game = {
             ctx.setTransform(1, 0, 0, 1, 0, 0);
             ctx.beginPath(); ctx.rect(s.px, s.py, s.pw, s.ph); ctx.clip();
             // A blow shakes the camera
-            const { x, y } = s.camera, k = s.shake * 9;
+            const { x, y } = s.camera, k = s.shake * 9 * Menu.set.shake;
             s.camera.x += Math.sin(Survival.time * 71) * k; s.camera.y += Math.sin(Survival.time * 83) * k;
             this.renderWorld(ctx, s);
             s.camera.x = x; s.camera.y = y;
@@ -421,7 +422,7 @@ const Game = {
         if (Survival.isNight) for (const b of World.buildings.near(x0, x1)) if (b.state === 'done') put(b.x, b.y + (b.kind === 'beacon' ? 175 : 50), b.kind === 'beacon' ? 700 : 190, ...(b.kind === 'beacon' ? [0.5, 0.85, 1, 1] : [1, 0.75, 0.4, 0.5]));
         for (const p of SpatialSyncDB.players) if (p.light && !p.dead) put(p.x, p.y + 35, 300 * flicker, 1, 0.7, 0.3, 0.8);
         for (const v of World.vehicles) if (v.riders.length && v.fuel > 0 && v.x > x0 && v.x < x1) { put(v.x + v.facing * 120, v.y + 40, 260, 1, 0.95, 0.8, 0.7); put(v.x + v.facing * 40, v.y + 30, 150, 1, 0.95, 0.8, 0.6); }
-        for (const n of NPCs.entities) if (n.type === 'frost_king' && n.under) put(n.x, n.y + 50, 240, 0.4, 0.75, 1, 0.6);
+        for (const n of NPCs.entities) if (NPCs.KINDS[n.type].boss && n.under) put(n.x, n.y + 50, 240, ...NPCs.KINDS[n.type].shine, 0.6);
         if (Player.under) { const d = Dungeons.at(Player.x, Player.y); if (d?.theme === 'ice') put(Player.x, Player.y + 30, 260, 0.35, 0.5, 0.7, 0.35); else put(Player.x, Player.y + 30, 130, 0.5, 0.45, 0.4, 0.35); }
     },
 
@@ -439,7 +440,7 @@ const Game = {
         // Dragged item
         if (Inventory.dragItem) Inventory.renderItemIcon(ctx, Inventory.dragItem, s.uiX - (s.pointer === 'pad' ? 8 : 20), s.uiY - (s.pointer === 'pad' ? 34 : 20), 40);
 
-        if (s.i === 0) this.renderFPS(ctx, h);
+        if (s.i === 0 && Menu.set.fps) this.renderFPS(ctx, h);
         this.renderMessage(ctx, s);
         if (s.gameOver) this.renderGameOver(ctx, s);
     },
@@ -544,15 +545,16 @@ const Game = {
         y += 76;
 
         // The work one has, small below
-        const work = World.quests.filter(q => q.done || Quests.ready(q));
-        if (work.length) { ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fillRect(startX - 5, y - 13, 280, work.length * 16 + 4); }
+        const work = World.quests.filter(q => q.done || Quests.ready(q)), goal = Menu.set.hints && Moons.goal(), lines = work.length + (goal ? 1 : 0);
+        if (lines) { ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fillRect(startX - 5, y - 13, 280, lines * 16 + 4); }
+        if (goal) { this.label(ctx, goal, startX, y, '11px monospace', '#d8b8ff'); y += 16; }
         for (const q of work.sort((a, b) => a.i - b.i)) {
             const d = Quests.LIST[q.n], done = Quests.ready(q);
             this.label(ctx, `${done ? '✔' : '•'} ${d.text(q.need)} ${done ? '' : `${q.done}/${q.need}`}`, startX, y, '11px monospace', done ? '#90e090' : 'rgba(220,230,240,0.75)');
             y += 16;
         }
 
-        if (s.i === 0 && s.uiH > 560 && Survival.time < 60) this.label(ctx, s.pointer === 'pad' ? 'Ⓐ Jump  Ⓧ Do  Ⓨ Bag  RT Use  View Build  Menu Pause' : 'A/D Move  SPACE Jump  F Do  CLICK Use  E Inventory  B Build  ESC Pause', s.uiW - 500, s.uiH - 80, small, 'rgba(255,255,255,0.45)');
+        if (Menu.set.hints && s.i === 0 && s.uiH > 560 && Survival.time < 60) this.label(ctx, s.pointer === 'pad' ? 'Ⓐ Jump  Ⓧ Do  Ⓨ Bag  RT Use  View Build  Menu Pause' : 'A/D Move  SPACE Jump  F Do  CLICK Use  E Inventory  B Build  ESC Pause', s.uiW - 500, s.uiH - 80, small, 'rgba(255,255,255,0.45)');
 
         const mid = s.uiW / 2, bottom = s.uiH - 60;
         // Selected Item Name
@@ -595,7 +597,7 @@ const Game = {
         const n = NPCs.bossNear();
         if (n) {
             const w = Math.min(420, s.uiW * 0.5);
-            this.label(ctx, NPCs.KINDS[n.type].name.toUpperCase(), mid - 42, 62, 'bold 14px monospace', '#a8e4ff');
+            this.label(ctx, NPCs.KINDS[n.type].name.toUpperCase(), mid - 42, 62, 'bold 14px monospace', n.mood === 'stun' ? '#ffe070' : '#a8e4ff');
             ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(mid - w / 2 - 2, 70, w + 4, 14);
             ctx.fillStyle = '#58b8ff'; ctx.fillRect(mid - w / 2, 72, w * Math.max(0, n.hp / n.maxHp), 10);
         }

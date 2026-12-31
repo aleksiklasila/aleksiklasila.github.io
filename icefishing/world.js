@@ -219,6 +219,8 @@ const World = {
     addTombstone(x, y, items) {
         const inventory = new Array(40).fill(null);
         items.slice(0, 40).forEach((item, i) => { inventory[i] = item; });
+        // The oldest ones fall apart
+        while (this.tombstones.length >= 20) this.tombstones.remove(this.tombstones[0]);
         return this.tombstones.push({ x, y, inventory });
     },
 

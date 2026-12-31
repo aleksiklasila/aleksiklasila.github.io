@@ -85,8 +85,12 @@ const Pads = {
     },
 
     rumble(seat, much, time) {
-        if (!Menu.set.rumble || seat.pointer !== 'pad') return;
-        try { this.get(seat.pad)?.vibrationActuator?.playEffect('dual-rumble', { duration: time, strongMagnitude: much, weakMagnitude: Math.min(1, much * 1.5) })?.catch?.(() => { }); } catch { }
+        if (seat.pointer === 'pad') this.buzz(this.get(seat.pad), much, time);
+    },
+    buzz(pad, much, time) {
+        much *= Menu.set.vibration;
+        if (!much) return;
+        try { pad?.vibrationActuator?.playEffect('dual-rumble', { duration: time, strongMagnitude: much, weakMagnitude: Math.min(1, much * 1.5) })?.catch?.(() => { }); } catch { }
     },
 
     // The one that lies nearest in a direction, or null. All are { x, y, w, h }

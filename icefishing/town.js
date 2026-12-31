@@ -91,7 +91,7 @@ const Town = {
         const l = [
             ...Dungeons.dungeons.filter(d => !d.home && !Dungeons.state(d).cleared).sort((a, b) => a.level - b.level).slice(0, 4).map(d => `"${d.name} lies ${way(d.worldX)}. ${d.level < 1.5 ? 'Not too bad for a start.' : 'Take a sword with you.'}"`),
             ...World.buildings.filter(b => b.kind === 'trader').map(b => `"A trader camps ${way(b.x)}. Pays the full price."`),
-            '"The Frost King leaps. Do not stand on the ground when he lands!"', '"Ore glitters below. A pickaxe digs through anything but the deepest rock."', '"Moon Shards and relics feed the Beacon. But each moon it breaks calls a worse one."', `"The ${Moons.at(Moons.stage()).name}? ${Moons.at(Moons.stage()).about}"`
+            '"The Frost King leaps. Do not stand on the ground when he lands!"', '"The Pit Brute? Let it run into the wall, then strike."', '"The Bone Lord throws far. Up close it cannot."', '"Ore glitters below. A pickaxe digs through anything but the deepest rock."', '"Moon Shards and relics feed the Beacon. But each moon it breaks calls a worse one."', `"The ${Moons.at(Moons.stage()).name}? ${Moons.at(Moons.stage()).about}"`
         ];
         Game.showMessage(l[Math.floor(Math.random() * l.length)], 7);
     },
@@ -246,7 +246,7 @@ const Quests = {
         { kind: 'kill', what: 'wolf', need: 3, pay: 130, text: n => `Drive off ${n} wolves in the wild`, icon: 'hide', from: 1 },
         { kind: 'kill', what: 'skeleton', need: 4, pay: 140, text: n => `Beat ${n} skeletons below`, icon: 'sword', from: 1 },
         { kind: 'kill', what: 'zombie_bat', need: 4, pay: 90, text: n => `Chase ${n} bats out of the mines`, icon: 'torch' },
-        { kind: 'kill', what: 'frost_king', need: 1, pay: 400, text: () => 'Beat a Frost King', icon: 'relic', from: 3, gives: ['gem', 1] },
+        { kind: 'kill', what: 'boss', need: 1, pay: 400, text: () => 'Beat a boss below', icon: 'relic', from: 3, gives: ['gem', 1] },
         { kind: 'find', what: 'dungeon', need: 1, pay: 90, text: () => 'Go down into a place nobody has seen', icon: 'key' },
         { kind: 'chop', what: 'tree', need: 5, pay: 50, text: n => `Fell ${n} trees`, icon: 'axe' },
         { kind: 'cook', what: 'fish', need: 4, pay: 60, text: n => `Cook ${n} fish at a fire`, icon: 'cooked_fish' },

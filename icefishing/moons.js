@@ -52,6 +52,17 @@ const Moons = {
         return { moon_shard: Math.min(30, 4 + 3 * s), relic: Math.min(8, 2 + s), iron: Math.min(40, 10 + 5 * s), firewood: 30, rock: 40, ...(s ? { money: Math.min(2000, 250 * s) } : {}) };
     },
 
+    // What one works for, in one line
+    goal() {
+        const s = this.stage(), b = Town.get('beacon'), m = this.at(s), cost = this.cost(), have = id => Inventory.countItem(id);
+        if (this.now()) return `☾ Live through the ${m.name}!`;
+        if (b?.state === 'work') return '☾ The Beacon is made ready';
+        const part = (id, name) => have(id) < cost[id] ? `${name} ${have(id)}/${cost[id]}` : '';
+        if (!s && !have('moon_shard') && Survival.dayCount < 4) return `☾ Get ready: ${m.name} on night 3`;
+        const most = [part('moon_shard', 'shards'), part('relic', 'relics')].filter(Boolean), rest = [part('iron', 'iron'), part('firewood', 'wood'), part('rock', 'rock'), part('money', '$')].filter(Boolean);
+        return most.length ? `☾ For the Beacon: ${most.join(', ')}` : rest.length ? `☾ Beacon: ${rest.slice(0, 2).join(', ')}` : '☾ Go and light the Beacon!';
+    },
+
     rise(moon) {
         if (Network.isHost && moon.powers.has('storm')) Survival.startStorm(Survival.dayLength * 0.4);
         Seats.each(() => Game.showMessage(`The ${moon.name} rises... ${moon.about}`, 7));
@@ -88,7 +99,7 @@ const Moons = {
             const cost = this.cost(), can = Inventory.canAfford(cost), m = this.at(this.stage());
             return [
                 { icon: 'moon_shard', title: `${m.name}: every third night`, detail: m.about, info: true, good: true },
-                ...Object.keys(cost).map(id => { const have = Inventory.countItem(id); return { icon: id, title: `${cost[id]} ${Inventory.ITEMS[id].name}`, detail: `You have ${have}${id === 'moon_shard' ? '. They fall on nights of the moon.' : id === 'relic' ? '. Frost Kings keep them.' : ''}`, good: have >= cost[id], info: true }; }),
+                ...Object.keys(cost).map(id => { const have = Inventory.countItem(id); return { icon: id, title: `${cost[id]} ${Inventory.ITEMS[id].name}`, detail: `You have ${have}${id === 'moon_shard' ? '. They fall on nights of the moon.' : id === 'relic' ? '. Bosses below keep them.' : ''}`, good: have >= cost[id], info: true }; }),
                 { icon: 'torch', title: `BREAK THE ${m.name.toUpperCase()}`, detail: can ? 'A worse one will follow. Are you ready?' : 'Something is missing.', can, act: () => {
                     if (b.state === 'work' || !Inventory.payCost(cost)) return;
                     b.ready = Survival.time + Town.WORK;

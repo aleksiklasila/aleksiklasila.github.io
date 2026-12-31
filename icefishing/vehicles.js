@@ -118,7 +118,7 @@ const Vehicles = {
         if (Player.ride && speed > 110) for (const n of [...NPCs.entities]) {
             if (n.under || n.hp <= 0 || Math.abs(n.x - v.x) > k.w * 0.5 + 8 || Math.abs(n.y - v.y) > 50 || n._run > Survival.time) continue;
             n._run = Survival.time + 0.6;
-            NPCs.hurt(n, Math.round(speed * (v.kind === 'snowcat' ? 0.55 : 0.16)), Math.sign(v.vx), false);
+            NPCs.hurt(n, Math.round(speed * (v.kind === 'snowcat' ? 0.55 : 0.16) * (1 + 0.2 * Moons.stage())), Math.sign(v.vx), false);
             v.vx *= v.kind === 'snowcat' ? 0.92 : 0.6;
         }
     },

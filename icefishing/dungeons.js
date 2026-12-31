@@ -11,9 +11,9 @@ const Dungeons = {
     dungeons: [],
 
     THEMES: {
-        mine: { wall: 'GROUND', back: 'CAVE_BG', names: ['Old Mine', 'Deep Shaft', 'Lost Diggings', 'Coal Hollow', 'Miner\'s Grave'], monsters: ['zombie_bat', 'zombie_bat', 'skeleton'] },
-        crypt: { wall: 'BRICK', back: 'STONE_BG', names: ['Silent Crypt', 'Frozen Tombs', 'Hall of Bones', 'Buried Chapel', 'King\'s Rest'], monsters: ['skeleton', 'skeleton', 'zombie_bat'] },
-        ice: { wall: 'BLUE_ICE', back: 'ICE_BG', names: ['Ice Caverns', 'Blue Depths', 'Glass Halls', 'Frost Maw', 'Winter\'s Heart'], monsters: ['frost_slime', 'frost_slime', 'zombie_bat', 'skeleton'] }
+        mine: { boss: 'pit_brute', wall: 'GROUND', back: 'CAVE_BG', names: ['Old Mine', 'Deep Shaft', 'Lost Diggings', 'Coal Hollow', 'Miner\'s Grave'], monsters: ['zombie_bat', 'zombie_bat', 'skeleton'] },
+        crypt: { boss: 'bone_lord', wall: 'BRICK', back: 'STONE_BG', names: ['Silent Crypt', 'Frozen Tombs', 'Hall of Bones', 'Buried Chapel', 'King\'s Rest'], monsters: ['skeleton', 'skeleton', 'zombie_bat'] },
+        ice: { boss: 'frost_king', wall: 'BLUE_ICE', back: 'ICE_BG', names: ['Ice Caverns', 'Blue Depths', 'Glass Halls', 'Frost Maw', 'Winter\'s Heart'], monsters: ['frost_slime', 'frost_slime', 'zombie_bat', 'skeleton'] }
     },
 
     init() {
@@ -260,7 +260,7 @@ const Dungeons = {
         const more = { under: true, dun: d.id, room: r.id, level: d.level }, kinds = this.THEMES[d.theme].monsters, any = () => kinds[Math.floor(Math.random() * kinds.length)];
         const n = { guard: 2 + Math.floor(d.level / 3), hall: 1, trap: 1, treasure: d.level > 1 ? 1 : 0 }[r.kind] || 0;
         for (let i = 0; i < n; i++) NPCs.spawn(any(), r.x0 + 30 + (r.x1 - r.x0 - 60) * Math.random(), r.y + 2, more);
-        if (r.kind === 'boss') NPCs.spawn('frost_king', r.x + 40 * Math.sign(r.x - this.dungeons[d.idx].worldX || 1), r.y + 2, more);
+        if (r.kind === 'boss') NPCs.spawn(this.THEMES[d.theme].boss, r.x + 40 * Math.sign(r.x - this.dungeons[d.idx].worldX || 1), r.y + 2, more);
     },
 
     // Called for each that dies
@@ -269,7 +269,7 @@ const Dungeons = {
         if (!s || NPCs.entities.some(n => n !== npc && n.room === npc.room && n.hp > 0)) return;
         const r = d.rooms.find(r => r.id === npc.room);
         if (r?.kind !== 'ambush') s.slain = { ...s.slain, [npc.room]: 1 };
-        if (npc.type !== 'frost_king') return;
+        if (!NPCs.KINDS[npc.type].boss) return;
         s.cleared = Survival.dayCount;
         s.stage = Moons.stage();
         const inv = this.loot(d, Math.random, 2.5 + Math.min(4, Moons.stage() * .3));

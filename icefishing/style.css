@@ -261,7 +261,8 @@ button:disabled {
 
 .stepper button,
 .small-btn,
-.card>button {
+.card>button,
+#options button {
     font-family: 'VT323', monospace;
     font-size: 20px;
     color: #b0d4f0;
@@ -280,7 +281,8 @@ button:disabled {
 
 .stepper button:hover:enabled,
 .small-btn:hover,
-.card>button:hover {
+.card>button:hover,
+#options button:hover {
     background: rgba(60, 120, 180, 0.7);
     border-color: rgba(150, 210, 255, 0.6);
 }
@@ -316,6 +318,29 @@ button:disabled {
     padding: 18px 26px;
     background: #141e32;
     border: 3px solid #6496c8;
+}
+
+.card.mid {
+    width: min(470px, 96vw);
+}
+
+#options {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    width: 100%;
+}
+
+#options button {
+    display: flex;
+    justify-content: space-between;
+    width: 100%;
+    padding: 4px 12px;
+}
+
+#options b {
+    font-weight: normal;
+    color: #ffd76a;
 }
 
 .card.wide {

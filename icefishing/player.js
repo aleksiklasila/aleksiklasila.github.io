@@ -230,8 +230,9 @@ let Player = {
         } else if (shelter) s.warmth += dt * 1.2;
         s.warmth += heat * dt;
 
-        s.hunger -= this.drainRates.hunger * dt * (this.running ? 1.8 : 1);
-        s.thirst -= this.drainRates.thirst * dt * (this.running ? 1.8 : 1);
+        const need = [0.6, 1, 1.25][Menu.set.hard];
+        s.hunger -= this.drainRates.hunger * dt * (this.running ? 1.8 : 1) * need;
+        s.thirst -= this.drainRates.thirst * dt * (this.running ? 1.8 : 1) * need;
         if (asleep) s.sleep += dt * (shelter ? 9 : 5);
         else if (shelter && !cabin) s.sleep += dt * 1.5;
         else s.sleep -= this.drainRates.sleep * dt * (this.running ? 2 : 1);
@@ -251,7 +252,7 @@ let Player = {
     hurt(much, cause, fromX = null, safe = 0.35) {
         if (this.isDead || this.safe > 0 || this.godMode) return false;
         if (this.ride && Vehicles.KINDS[this.ride.kind].cabin) much *= 0.3;
-        much *= Inventory.guard();
+        much *= Inventory.guard() * [0.6, 1, 1.35][Menu.set.hard];
         if (Inventory.clothing) { Inventory.clothing.durability -= much * 0.12; if (Inventory.clothing.durability <= 0) { Inventory.clothing = null; Game.showMessage('Your clothing was destroyed!', 2); } }
         this.stats.health -= much;
         this.lastCause = cause;

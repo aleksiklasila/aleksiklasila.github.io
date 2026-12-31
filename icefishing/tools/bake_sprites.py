@@ -128,6 +128,20 @@ def old():
                 pts = [(x0, y), (x0 - 4, y - 18), (x0 + (m - x0) / 2, y - 8), (m, y - 22), (m + (x1 - m) / 2, y - 8), (x1 + 4, y - 18), (x1, y)]
                 d.polygon(pts, fill=(150, 225, 255, 255), outline=(20, 40, 80, 255)); d.line([(x0, y), (x1, y)], fill=(235, 250, 255, 255), width=4)
             save(king, 'frost_king')
+            # The other bosses: the same crown on bones, and a horned brute
+            def tinted(f, gold):
+                k = recolor(i, f); d = ImageDraw.Draw(k)
+                for f in range(6):
+                    ox, oy = f % 3 * 128, f // 3 * 192
+                    a = np.array(k.crop((ox, oy, ox + 128, oy + 192)))[..., 3] > 100
+                    y = np.argmax(a.sum(1) > 6); xs = np.nonzero(a[y + 8])[0]; x0, x1 = xs.min() - 2 + ox, xs.max() + 2 + ox; y = max(y + 8, 22) + oy; m = (x0 + x1) / 2
+                    if gold:
+                        d.polygon([(x0 - 2, y), (x0 - 5, y - 15), (x0 + 6, y - 6), (m, y - 20), (x1 - 6, y - 6), (x1 + 5, y - 15), (x1 + 2, y)], fill=(225, 175, 60, 255), outline=(70, 45, 15, 255))
+                    else:
+                        for s, x in ((-1, x0 + 3), (1, x1 - 3)): d.polygon([(x, y + 6), (x + s * 16, y - 2), (x + s * 19, y - 18), (x + s * 8, y - 7), (x - s * 5, y)], fill=(225, 210, 180, 255), outline=(60, 45, 35, 255))
+                return k
+            save(tinted(bone, True), 'bone_lord')
+            save(tinted(lambda r, g, b: np.stack([(r + g + b) / 3 * 1.35 + 14, (r + g + b) / 3 * .62 + 4, (r + g + b) / 3 * .45], -1), False), 'pit_brute')
 
 
 # ---- pictures drawn here: one dot is about one step in the world

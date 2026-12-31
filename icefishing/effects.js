@@ -1,6 +1,7 @@
 // effects.js — Sparks, snow, smoke and numbers that fly about for a moment
 const Effects = {
     bits: [],
+    later: [],
     MAX: 500,
 
     init() { this.bits = []; },
@@ -50,6 +51,8 @@ const Effects = {
                 break;
             }
             case 'arrow': this.add({ kind: 'trace', x, y, vx: d.vx, vy: d.vy, g: 0, size: 2, color: '#f0e0b0', life: d.life }); Sound.play('swing', x); break;
+            case 'bone': this.add({ kind: 'bone', x, y, vx: d.vx, vy: d.vy, g: 420, size: 4, color: '#f4ecd0', life: 2.2, dmg: d.dmg }); Sound.play('swing', x); break;
+            case 'growl': Sound.play('growl', x); break;
             case 'howl': Sound.play('howl', x); break;
         }
     },
@@ -63,20 +66,29 @@ const Effects = {
             b.vy -= b.g * dt;
             b.x += b.vx * dt; b.y += b.vy * dt;
             if (b.kind === 'smoke') { b.vx *= 1 - dt * 2; b.vy += 14 * dt; }
+            // What was thrown ends at rock or at a player. Each screen looks after its own.
+            if (b.dmg) {
+                if (Voxels.solidAt(b.x, b.y)) { this.later.push(b); continue; }
+                let hit = false;
+                Seats.each(() => { if (!hit && Player.under && !Player.isDead && Math.abs(Player.x - b.x) < 14 && b.y > Player.y - 2 && b.y < Player.y + 52) { hit = true; Player.hurt(b.dmg, 'Struck by a bone', b.x - b.vx, 0.4); } });
+                if (hit) { this.later.push(b); continue; }
+            }
             l[n++] = b;
         }
         l.length = n;
+        for (const b of this.later.splice(0)) this.burst(b.x, b.y, '#e8e0c0', 5, 90);
     },
 
     render(ctx, view, front) {
         for (const b of this.bits) {
             // Numbers and fire shine in the dark
-            if ((b.kind === 'text' || b.kind === 'trace' || b.kind === 'flash') !== front) continue;
+            if ((b.kind === 'text' || b.kind === 'trace' || b.kind === 'flash' || b.kind === 'bone') !== front) continue;
             const s = Game.worldToScreen(b.x, b.y), t = b.life / b.max;
             if (s.x < -30 || s.x > view.width + 30 || s.y < -30 || s.y > view.height + 30) continue;
             ctx.fillStyle = b.color;
             if (b.kind === 'bit') { ctx.globalAlpha = Math.min(1, t * 2); ctx.fillRect(s.x - b.size / 2, s.y - b.size / 2, b.size, b.size); }
             else if (b.kind === 'trace') { const l = Math.hypot(b.vx, b.vy) || 1; ctx.globalAlpha = t; ctx.strokeStyle = b.color; ctx.lineWidth = b.size; ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x - b.vx / l * 12, s.y + b.vy / l * 12); ctx.stroke(); }
+            else if (b.kind === 'bone') { ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(b.life * 14); ctx.fillStyle = '#4a4030'; ctx.fillRect(-9, -3.5, 18, 7); ctx.fillStyle = b.color; ctx.fillRect(-7, -1.5, 14, 3); for (const x of [-8, 5]) { ctx.fillRect(x, -3, 3, 6); } ctx.restore(); }
             else if (b.kind === 'text') { ctx.globalAlpha = Math.min(1, t * 2); ctx.font = 'bold 14px monospace'; ctx.textAlign = 'center'; ctx.strokeStyle = '#000'; ctx.lineWidth = 3; ctx.strokeText(b.text, s.x, s.y); ctx.fillText(b.text, s.x, s.y); ctx.textAlign = 'left'; }
             else { ctx.globalAlpha = b.kind === 'flash' ? t : t * 0.35; ctx.beginPath(); ctx.arc(s.x, s.y, b.kind === 'flash' ? b.size : b.size * (0.5 + (1 - t)), 0, Math.PI * 2); ctx.fill(); }
         }
