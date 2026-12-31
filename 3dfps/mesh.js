@@ -143,9 +143,12 @@ function rock(h, b, c) {
     return pts.get(k)
   }
   const tri = (p, q, s) => { const n = cross(sub(q, p), sub(s, p)); tris.push([p, q, s, unit(n)]); for (const o of [p, q, s]) { const t = turned.get(o) || [0, 0, 0]; turned.set(o, t.map((v, i) => v + n[i])) } }
+  const near = new Map(), key = (p, q) => p < q ? `${p}|${q}` : `${q}|${p}`, names = new Map(), name = p => { if (!names.has(p)) names.set(p, names.size); return names.get(p) }, side = (p, q) => key(name(p), name(q))
+  const sharp = (p, q, n) => near.get(side(p, q)).every(m => m[0] * n[0] + m[1] * n[1] + m[2] * n[2] > .8) ? 9 : 0
   const put = (p, q, s, n) => {
     const a = Math.abs(n[1]) > .6 ? 0 : Math.abs(n[0]) > .6 ? 1 : 2, m = [0, 1, 2].map(i => (p[i] + q[i] + s[i]) / 3), i = h.n, v = .9 + r() * .16, k = c.map(o => o * v)
-    for (const o of [p, q, s]) h.corner(...o, ...unit(unit(turned.get(o)).map((v, i) => v * .7 + n[i] * .3)), ...(a === 0 ? [o[0], -o[2]] : a === 1 ? [o[2], o[1]] : [o[0], o[1]]), k, ...m)
+    const off = (o, a, b) => { const d = sub(b, a); return Math.hypot(...cross(sub(o, a), d)) / (Math.hypot(...d) || 1) }, e = [sharp(q, s, n), sharp(s, p, n), sharp(p, q, n)], far = [[e[0] + off(p, q, s), e[1], e[2], 9], [e[0], e[1] + off(q, s, p), e[2], 9], [e[0], e[1], e[2] + off(s, p, q), 9]]
+    for (const [j, o] of [p, q, s].entries()) h.corner(...o, ...unit(unit(turned.get(o)).map((v, i) => v * .7 + n[i] * .3)), ...(a === 0 ? [o[0], -o[2]] : a === 1 ? [o[2], o[1]] : [o[0], o[1]]), k, ...m, far[j])
     h.idx.push(i, i + 1, i + 2)
   }
   for (let ax = 0; ax < 3; ax++) for (const s of [-1, 1]) for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
@@ -154,6 +157,7 @@ function rock(h, b, c) {
     const A = g(i, j), B = g(i + 1, j), C = g(i + 1, j + 1), D = g(i, j + 1)
     if (s > 0) { tri(A, B, C); tri(A, C, D) } else { tri(A, C, B); tri(A, D, C) }
   }
+  for (const [p, q, s, n] of tris) for (const [a, b] of [[p, q], [q, s], [s, p]]) { const k = side(a, b); if (near.has(k)) near.get(k).push(n); else near.set(k, [n]) }
   for (const t of tris) put(...t)
 }
 

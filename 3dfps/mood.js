@@ -11,11 +11,11 @@ const M = {
   gray: { name: 'Overcast', sun: [-.5, .72, -.4], glow: '#dfe3e2', power: 1.7, low: [.62, .67, .69], top: [.38, .46, .52], haze: '#a3adb0', far: [45, 300], clouds: .2, above: '#cdd6da', below: '#85837c', fill: 3.9, wet: .6, lamps: 1.2 },
   heat: { name: 'Hot and clear', sun: [.42, .78, -.46], glow: '#fff0cf', power: 3.5, low: [.80, .80, .74], top: [.20, .42, .66], haze: '#dccfae', far: [55, 380], clouds: .3, above: '#cfe0ea', below: '#b59a72', fill: 3.8, wet: 0, lamps: 1 },
   // For a survival: the lamps count.
-  night: { name: 'Night', sun: [-.5, .62, .55], glow: '#9db4dc', power: .75, low: [.11, .14, .2], top: [.03, .045, .09], haze: '#1d2530', far: [9, 62], clouds: .42, above: '#7f93b8', below: '#4a5058', fill: 2.3, wet: .35, lamps: 2 },
-  fog: { name: 'Fog', sun: [.5, .7, -.4], glow: '#aab4b8', power: .5, low: [.24, .27, .28], top: [.16, .18, .2], haze: '#3d4648', far: [4, 44], clouds: .2, above: '#92a0a6', below: '#555c5c', fill: 1.8, wet: .6, lamps: 1.8 },
-  storm: { name: 'Storm at night', sun: [.45, .7, .5], glow: '#a4b6c8', power: .55, low: [.16, .2, .25], top: [.06, .08, .11], haze: '#27313b', far: [10, 95], clouds: .2, above: '#8b9cb2', below: '#4d555c', fill: 1.8, wet: 1, fall: 'rain', lamps: 1.9 },
-  ember: { name: 'The city burns', sun: [-.7, .32, -.4], glow: '#ff9a5c', power: 1.2, low: [.42, .2, .12], top: [.08, .07, .1], haze: '#4a2e28', far: [12, 85], clouds: .3, above: '#a08a94', below: '#5d4c46', fill: 2.3, wet: .4, lamps: 1.7 },
-  under: { name: 'Under ground', sun: [.2, .95, .2], glow: '#000000', power: .001, low: [.05, .06, .07], top: [.02, .02, .03], haze: '#15191c', far: [10, 60], clouds: .2, above: '#8c98a4', below: '#6c6a66', fill: 1.5, wet: 0, lamps: 1.7 }
+  night: { name: 'Night', sun: [-.5, .62, .55], glow: '#9db4dc', power: .75, low: [.11, .14, .2], top: [.03, .045, .09], haze: '#1d2530', far: [9, 62], clouds: .42, above: '#7f93b8', below: '#4a5058', fill: 3.1, wet: .35, lamps: 2 },
+  fog: { name: 'Fog', sun: [.5, .7, -.4], glow: '#aab4b8', power: .5, low: [.24, .27, .28], top: [.16, .18, .2], haze: '#3d4648', far: [4, 44], clouds: .2, above: '#92a0a6', below: '#555c5c', fill: 2.6, wet: .6, lamps: 1.8 },
+  storm: { name: 'Storm at night', sun: [.45, .7, .5], glow: '#a4b6c8', power: .55, low: [.16, .2, .25], top: [.06, .08, .11], haze: '#27313b', far: [10, 95], clouds: .2, above: '#8b9cb2', below: '#4d555c', fill: 2.6, wet: 1, fall: 'rain', lamps: 1.9 },
+  ember: { name: 'The city burns', sun: [-.7, .32, -.4], glow: '#ff9a5c', power: 1.2, low: [.42, .2, .12], top: [.08, .07, .1], haze: '#4a2e28', far: [12, 85], clouds: .3, above: '#a08a94', below: '#5d4c46', fill: 3.1, wet: .4, lamps: 1.7 },
+  under: { name: 'Under ground', sun: [.2, .95, .2], glow: '#000000', power: .001, low: [.05, .06, .07], top: [.02, .02, .03], haze: '#15191c', far: [10, 60], clouds: .2, above: '#8c98a4', below: '#6c6a66', fill: 2, wet: 0, lamps: 1.7 }
 }
 const OF = { rig: ['noon', 'dusk', 'rain', 'noon'], bridge: ['frost', 'snow', 'dawn', 'frost'], dune: ['heat', 'dusk', 'dawn', 'heat'], missile: ['gray', 'dawn', 'noon', 'dusk'], yard: ['dawn', 'gray', 'dusk', 'noon'],
   house: ['night', 'fog', 'night', 'storm'], street: ['ember', 'night', 'fog', 'ember'], tunnel: ['under'], cube: ['under'], ferry: ['storm'] }

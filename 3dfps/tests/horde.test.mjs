@@ -61,9 +61,12 @@ test('more people have more to do, but each of them less than alone', () => {
   assert.ok(b / 2 < a && d / 4 < b / 2)
 })
 
+// Turned to where nothing is in front of it.
+const clear = (g, z) => { for (let a = 0; a < 6.3; a += .2) if (g.world.ray(z.x, z.y + .8, z.z, -Math.sin(a), 0, -Math.cos(a), 3) > 2.5) return a; return 0 }
+
 test('armour and shells stop bullets, but not at the head', () => {
   const g = game('cube')
-  const p = g.people[0], took = (kind, head) => { const z = summon(g, kind, free(g, p)), was = z.hp, w = WEAPONS.mako, l = ballsOf(z), at = l ? l.find(b => !!b[4] === head) : [0, head ? 1.72 : 1.1, 0], c = Math.cos(z.yaw), s = Math.sin(z.yaw), o = [z.x + at[2] * s * z.size - s * 1.2, z.y + at[1] * z.size, z.z + at[2] * c * z.size - c * 1.2]; g.shoot(p, w, o, [[s, 0, c]]); const d = was - z.hp; g.remove(z); return d }
+  const p = g.people[0], took = (kind, head) => { const z = summon(g, kind, free(g, p)); z.yaw = clear(g, z); const was = z.hp, w = WEAPONS.mako, l = ballsOf(z), at = l ? l.find(b => !!b[4] === head) : [0, head ? 1.72 : 1.1, 0], c = Math.cos(z.yaw), s = Math.sin(z.yaw), o = [z.x + at[2] * s * z.size - s * 1.2, z.y + at[1] * z.size, z.z + at[2] * c * z.size - c * 1.2]; g.shoot(p, w, o, [[s, 0, c]]); const d = was - z.hp; g.remove(z); return d }
   assert.ok(took('walker', true) > took('walker', false))
   assert.ok(took('crab', true) > took('crab', false) * 3)
   assert.ok(took('raptor', true) > took('raptor', false))

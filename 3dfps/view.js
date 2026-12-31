@@ -257,7 +257,7 @@ export class View {
     const c = document.createElement('canvas'), g = c.getContext('2d'), t = blob()
     c.width = c.height = 64
     const f = g.createRadialGradient(32, 32, 0, 32, 32, 32)
-    f.addColorStop(0, '#ffffffff'); f.addColorStop(.12, '#ffffff90'); f.addColorStop(.4, '#ffffff28'); f.addColorStop(1, '#ffffff00')
+    for (const [a, c] of [[0, 'ff'], [.13, 'ff'], [.16, '80'], [.34, '60'], [.37, '34'], [.64, '26'], [.67, '12'], [.96, '0c'], [1, '00']]) f.addColorStop(a, '#ffffff' + c)
     g.fillStyle = f; g.fillRect(0, 0, 64, 64)
     t.image = c
     return t
@@ -266,12 +266,8 @@ export class View {
   glowMap() {
     const c = document.createElement('canvas'), g = c.getContext('2d'), b = blob()
     c.width = c.height = 128
-    const f = g.createRadialGradient(64, 64, 2, 64, 64, 62)
-    f.addColorStop(0, '#fff6dc'); f.addColorStop(.18, '#ffc870'); f.addColorStop(.5, '#ff8a2840'); f.addColorStop(1, '#ff700000')
-    g.fillStyle = f
     g.translate(64, 64)
-    for (let i = 0; i < 5; i++) { g.rotate(1.2566); g.beginPath(); g.moveTo(-9, 0); g.lineTo(0, -62); g.lineTo(9, 0); g.translate(-64, -64); g.fill(); g.translate(64, 64) }
-    g.beginPath(); g.arc(0, 0, 26, 0, 7); g.translate(-64, -64); g.fill()
+    for (const [far, near, ink] of [[62, 20, '#ff7a18'], [46, 15, '#ffc23a'], [28, 11, '#fffbe6']]) { g.fillStyle = ink; g.beginPath(); for (let i = 0; i < 14; i++) { const a = i / 14 * 6.2832, d = i % 2 ? near : far * (i % 4 ? .72 : 1); g.lineTo(Math.cos(a) * d, Math.sin(a) * d) } g.fill() }
     b.image = c
     return b
   }
@@ -580,7 +576,7 @@ export class View {
       if (!m) { m = new Mesh(this.ballShape ??= new SphereGeometry(.075, 10, 8), this.ballLook); this.balls.set(n.id, m); this.scene.add(m) }
       m.position.set(n.x, n.y, n.z)
       if (Math.random() < .4) this.fx.dot({ x: n.x, y: n.y, z: n.z, r: .8, g: .8, b: .8, a: .18, size: .04, grow: .2, life: .4 })
-      if (n.acid) { this.fx.dot({ x: n.x, y: n.y, z: n.z, r: .5, g: .95, b: .2, a: .8, size: .16, grow: -.2, life: .3 }) } else if (n.left < 1.2 && Math.sin(n.left * 28) > 0) this.fx.dot({ x: n.x, y: n.y + .08, z: n.z, r: 1, g: .2, b: .1, size: .13, life: .03, glow: 1 })
+      if (n.acid) { this.fx.dot({ x: n.x, y: n.y, z: n.z, r: .45, g: .9, b: .12, size: .13, grow: -.2, life: .3, art: 4 }) } else if (n.left < 1.2 && Math.sin(n.left * 28) > 0) this.fx.dot({ x: n.x, y: n.y + .08, z: n.z, r: 1, g: .2, b: .1, size: .13, life: .03, glow: 1 })
     }
     for (const [id, m] of this.balls) if (!f.nades.some(k => k.id === id)) { this.scene.remove(m); this.balls.delete(id) }
   }
@@ -667,7 +663,12 @@ export class View {
       else if (s?.gun && s.body.visible) { const m = s.muzzle(this.v); from = [m.x, m.y, m.z]; fx.flash(m.x, m.y, m.z, WEAPONS[e.w]?.pellets > 1 || WEAPONS[e.w]?.scope ? 1.7 : 1) }
       for (const [x, y, z, kind] of e.h) {
         fx.ray(from, [x, y, z], !!me)
-        if (kind === 2) fx.blood(x, y, z)
+        if (kind === 2) {
+          fx.blood(x, y, z)
+          // It gets on what is behind, or on the floor.
+          const d = [x - e.o[0], y - e.o[1] - .5, z - e.o[2]], l = Math.hypot(...d) || 1, o = {}, down = Math.random() < .5, far = down ? this.world.ray(x, y, z, 0, -1, 0, 2.2, o) : this.world.ray(x, y, z, d[0] / l, d[1] / l, d[2] / l, 2.6, o)
+          if (o.box) fx.mark(...down ? [x, y - far, z] : [x + d[0] / l * far, y + d[1] / l * far, z + d[2] / l * far], o.nx, o.ny, o.nz, .13 + Math.random() * .22, [.2, .006, .014])
+        }
         if (kind === 1) {
           const d = [x - e.o[0], y - e.o[1], z - e.o[2]], l = Math.hypot(...d), o = {}
           this.world.ray(e.o[0], e.o[1], e.o[2], d[0] / l, d[1] / l, d[2] / l, l + .3, o)
@@ -677,7 +678,7 @@ export class View {
     } else if (e.e === 'stab') { for (const c of this.cams) if (c.me?.id === e.p) { c.swing = 1; c.side = !c.side }; this.people.get(e.p)?.claw?.() }
     else if (e.e === 'claw') this.people.get(e.p)?.claw?.()
     else if (e.e === 'roar') this.people.get(e.p)?.roar?.()
-    else if (e.e === 'boom') { if (e.acid) fx.acid(e.x, e.y, e.z); else for (let i = 0; i < (e.big ? 5 : 1); i++) fx.boom(e.x + (i % 3 - 1) * i * .7, e.y + i * .5, e.z + (i % 2 ? -.8 : .8) * i * .7); for (const c of this.cams) c.shake = Math.max(c.shake, .09 * (1 - c.camera.position.distanceTo(this.v.set(e.x, e.y, e.z)) / 24)) }
+    else if (e.e === 'boom') { const o = {}, far = this.world.ray(e.x, e.y + .3, e.z, 0, -1, 0, 1.6, o); if (o.box) fx.mark(e.x, e.y + .3 - far, e.z, o.nx, o.ny, o.nz, e.acid ? 1.1 : .9, e.acid ? [.2, .36, .03] : [.05, .04, .06]); if (e.acid) fx.acid(e.x, e.y, e.z); else for (let i = 0; i < (e.big ? 5 : 1); i++) fx.boom(e.x + (i % 3 - 1) * i * .7, e.y + i * .5, e.z + (i % 2 ? -.8 : .8) * i * .7); for (const c of this.cams) c.shake = Math.max(c.shake, .09 * (1 - c.camera.position.distanceTo(this.v.set(e.x, e.y, e.z)) / 24)) }
     else if (e.e === 'splash') fx.splash(e.x, this.map.sea, e.z)
     else if (e.e === 'hurt') for (const c of this.cams) if (c.me?.id === e.p) c.shake = Math.max(c.shake, .018)
   }

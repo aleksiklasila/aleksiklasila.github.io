@@ -203,13 +203,18 @@ export const label = (text, color) => texture(draw(256, 64, (g, w, h) => {
   g.beginPath(); g.moveTo(w / 2 - 8, 46); g.lineTo(w / 2 + 8, 46); g.lineTo(w / 2, 56); g.fill()
 }), 1, 1, false)
 
-export const hole = () => texture(draw(64, 64, (g, w) => {
-  const f = g.createRadialGradient(w / 2, w / 2, 2, w / 2, w / 2, 30)
-  f.addColorStop(0, 'rgba(8,8,8,.95)'); f.addColorStop(.28, 'rgba(14,14,14,.9)'); f.addColorStop(.4, 'rgba(70,70,68,.35)'); f.addColorStop(1, 'rgba(60,60,60,0)')
-  g.fillStyle = f; g.fillRect(0, 0, w, w)
+// Left: a bullet hole. Right: a splash, white, to be given a color.
+export const hole = () => texture(draw(256, 128, (g, w, h, r) => {
+  const star = (x, y, a, b, n, c) => { g.fillStyle = c; g.beginPath(); for (let i = 0; i <= n; i++) { const t = i / n * 6.2832, s = i % 2 ? a : b * (.75 + r() * .5); g.lineTo(x + Math.cos(t) * s, y + Math.sin(t) * s) } g.fill() }
+  star(64, 64, 30, 56, 18, 'rgba(225,222,214,.55)'); star(64, 64, 17, 34, 14, '#0c0b10'); star(64, 64, 10, 14, 10, '#000')
+  g.fillStyle = '#fff'
+  const spot = (x, y, s) => { g.beginPath(); g.arc(x, y, s, 0, 7); g.fill() }
+  spot(192, 64, 24)
+  for (let i = 0; i < 13; i++) { const t = r() * 6.28, d = 20 + r() * 22; spot(192 + Math.cos(t) * d * .6, 64 + Math.sin(t) * d * .6, 7 + r() * 8); if (d > 26) { g.lineWidth = 3 + r() * 4; g.strokeStyle = '#fff'; g.beginPath(); g.moveTo(192, 64); g.lineTo(192 + Math.cos(t) * d, 64 + Math.sin(t) * d); g.stroke() } spot(192 + Math.cos(t) * (d + 10), 64 + Math.sin(t) * (d + 10), 2 + r() * 5) }
 }), 1, 1, false)
+// The shade under who stands there: with an edge, as all else.
 export const blob = () => texture(draw(64, 64, (g, w) => {
   const f = g.createRadialGradient(w / 2, w / 2, 4, w / 2, w / 2, 32)
-  f.addColorStop(0, 'rgba(0,0,0,.6)'); f.addColorStop(1, 'rgba(0,0,0,0)')
+  f.addColorStop(0, 'rgba(8,4,20,.62)'); f.addColorStop(.62, 'rgba(8,4,20,.5)'); f.addColorStop(.72, 'rgba(8,4,20,.16)'); f.addColorStop(.98, 'rgba(8,4,20,0)')
   g.fillStyle = f; g.fillRect(0, 0, w, w)
 }), 1, 1, false)
