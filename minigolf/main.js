@@ -513,7 +513,7 @@ function home() {
     set.bots ? pick('Computer plays', BOTS.map((b, i) => [i, b.name]), set.foe, foe => change({ foe })) : null,
     set.people + set.bots > 1 ? el('div', { className: 'row' }, pick('Turns', TURNS, set.turns, turns => change({ turns })), set.turns === 'all' && set.people > 1 ? el('p', { className: 'about' }, set.people > MOST ? `At once at most ${MOST} can play here, so everyone takes turns.` : 'Everyone has a part of the screen: with a controller each, on the screen itself, or two on the keys.') : null) : null,
     el('div', { className: 'acts' }, button('Play', () => start(fresh({ place: set.place, level: set.level, count: set.count, long: set.long }, records.seen)), true), button('Levels', () => { levels(); $('menu').scrollTop = 0 }), button('Practice', () => { tries(); $('menu').scrollTop = 0 }), button('Rules', () => { rules(); $('menu').scrollTop = 0 }), button('Players', () => { crew(); $('menu').scrollTop = 0 }), button('How to play', helps), button('Settings', () => { page = 'settings'; draw(...settings(home)) })),
-    el('p', { className: 'about' }, best !== undefined ? `Your best here: ${best} strokes` : 'Another course every round')
+    el('p', { className: 'about' }, `${best !== undefined ? `Your best here: ${best} strokes. ` : ''}Every hole comes once before any comes again`)
   )
 }
 function rules() {
@@ -600,7 +600,7 @@ function settings(back) {
   const slide = (label, k, min, max, step, then) => line(label, el('input', { type: 'range', min, max, step, value: set[k], ariaLabel: label, oninput: e => { set[k] = +e.target.value; save(); apply() }, onchange: () => then?.() }))
   const part = (name, ...kids) => el('section', { className: 'stack part' }, el('h3', {}, name), ...kids.filter(Boolean)), knock = () => play('wall', .7)
   const sharp = pick('Picture quality', [['auto', 'Automatic'], ['high', 'High'], ['low', 'Low, faster']], set.sharp, v => { set.sharp = v; again() })
-  const code = el('input', { className: 'code', maxLength: 8, placeholder: 'G111ABCD', autocomplete: 'off', spellcheck: false, 'aria-label': 'Code of a course' }), says = el('p', { className: 'about' })
+  const code = el('input', { className: 'code', maxLength: 40, placeholder: 'Code', autocomplete: 'off', spellcheck: false, 'aria-label': 'Code of a course' }), says = el('p', { className: 'about' })
   const go = () => { const c = courseOf(code.value); if (c) start(c); else says.textContent = 'There is no course with this code' }
   code.addEventListener('keydown', e => { if (e.key === 'Enter') go() })
   return [el('h2', {}, 'Settings'),

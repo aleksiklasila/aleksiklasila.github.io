@@ -40,8 +40,9 @@ test('the length one asks for is what one gets', () => {
   assert.equal(new Set(plan({ place: 'garden', level: 0, count: 9, long: MIXED, seed: 9 }).map(h => h.long)).size, 4)
 })
 test('a code brings a course back, and nothing else gets through', () => {
-  for (const place of [...SPOTS, TOUR]) for (const count of LENGTHS) for (let long = 0; long <= MIXED; long++) { const c = { place, level: 4, count, long, seed: 51234 }; assert.deepEqual(courseOf(codeOf(c)), c); assert.deepEqual(plan(c), plan(courseOf(codeOf(c)))) }
-  for (const bad of ['', null, 'G', 'G60A', 'X10A', 'G10ABCDE', 'G105ABC', '<b>', {}]) assert.equal(courseOf(bad), null)
+  for (const p of SPOTS) for (const l of LEVELS.keys()) for (const n of LONGS.keys()) assert.ok(pool(p, l, n).length <= 64)
+  for (const place of [...SPOTS, TOUR]) for (const count of LENGTHS) for (let long = 0; long <= MIXED; long++) { const c = fresh({ place, level: 4, count, long }, []); assert.deepEqual(courseOf(codeOf(c)), c); assert.deepEqual(plan(c), plan(courseOf(codeOf(c)))); assert.equal(plan(c).length, count) }
+  for (const bad of ['', null, 'G', 'G60A', 'X10A', 'G10ABCDE', 'G105ABC', 'G111ZZZZZZZZZZZZZZ', '<b>', {}]) assert.equal(courseOf(bad), null)
 })
 test('a course has as many holes as it should, all of different kinds', () => {
   for (const place of [...SPOTS, TOUR]) for (let seed = 0; seed < 30; seed++) { const l = plan({ place, level: seed % 5, count: 18, long: seed % 5, seed }); assert.equal(l.length, 18); assert.equal(new Set(l.map(h => h.kind)).size, 18) }
@@ -56,15 +57,19 @@ test('the roughest ones defend their cup, and leave a way to it', () => {
   }
   assert.ok(sentries && other)
 })
-test('rounds one after the other are not alike, also when one gives up at once', () => {
-  for (const [place, level, long] of [['garden', 0, 1], ['volcano', 0, 3], ['winter', 4, 0], [TOUR, 2, MIXED]]) {
-    const r = new Records(), firsts = []
-    for (let i = 0; i < 12; i++) { const h = plan(fresh({ place, level, count: 9, long }, r.seen))[0]; r.met(h); firsts.push(idOf(h)) }
-    assert.equal(new Set(firsts).size, 12, `${place} ${firsts}`)
-    // A whole round shares nothing with the one before.
-    const a = plan(fresh({ place, level, count: 9, long }, r.seen)); a.forEach(h => r.met(h)); const b = plan(fresh({ place, level, count: 9, long }, r.seen)).map(idOf), n = a.filter(h => b.includes(idOf(h))).length
-    assert.ok(n <= (long === 3 ? 2 : 1), `${place} ${n}`)
+test('every hole comes once before any comes again', () => {
+  for (const [place, level, long, count] of [['garden', 0, 1, 9], ['volcano', 0, 3, 9], ['winter', 4, 0, 9], ['canyon', 4, 2, 3], ['garden', 2, 0, 18], ['garden', 4, 1, 1]]) {
+    const r = new Records(), all = pool(place, level, long).length, c = { place, level, count: count === 1 ? 9 : count, long }, got = new Set()
+    // With 1 one gives up on the first hole each time.
+    for (let n = 0; n < all;) for (const h of plan(fresh(c, r.seen)).slice(0, count)) { if (n < all) { assert.ok(!got.has(idOf(h)), `${place} ${level} ${n} of ${all}`); got.add(idOf(h)) } r.met(h); n++ }
+    assert.equal(got.size, all)
+    // And then not the ones that were just there.
+    const last = r.seen.slice(0, all * .6 | 0); assert.ok(plan(fresh(c, r.seen)).slice(0, 3).every(h => !last.includes(idOf(h))))
   }
+})
+test('a tour and mixed lengths do not repeat either, and a round has different ideas', () => {
+  const r = new Records(), got = new Set(); for (let i = 0; i < 20; i++) for (const h of plan(fresh({ place: TOUR, level: 3, count: 18, long: MIXED }, r.seen))) { assert.ok(!got.has(idOf(h))); got.add(idOf(h)); r.met(h) }
+  for (let i = 0; i < 20; i++) assert.equal(new Set(plan(fresh({ place: 'garden', level: 1, count: 9, long: 1 }, [])).map(h => h.kind)).size, 9)
 })
 test('no hole opens far more rounds than others', () => {
   const n = {}; for (let seed = 0; seed < 600; seed++) { const id = idOf(plan({ place: 'garden', level: 0, count: 9, long: 1, seed: seed * 997 })[0]); n[id] = (n[id] || 0) + 1 }

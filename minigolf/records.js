@@ -4,7 +4,7 @@ export const idOf = h => h.place[0] + h.long + h.tier + h.seed.toString(36)
 export const MEDALS = ['', 'Bronze', 'Silver', 'Gold', 'Hole in one']
 // Bronze for getting in at all, silver for par, gold for less.
 export const medal = (n, par) => !n ? 0 : n === 1 ? 4 : n < par ? 3 : n === par ? 2 : 1
-const BEST = 3, LATELY = 400
+const BEST = 3
 
 export class Records {
   // data: { holes: { id: [how often it was played, [[strokes, who, day], ...]] }, seen: [ids, the latest first] }
@@ -20,7 +20,7 @@ export class Records {
   best(h) { return this.holes[idOf(h)]?.[1][0]?.[0] || 0 }
   plays(h) { return this.holes[idOf(h)]?.[0] || 0 }
   list(h) { return this.holes[idOf(h)]?.[1] || [] }
-  met(h) { const id = idOf(h); this.seen = [id, ...this.seen.filter(o => o !== id)].slice(0, LATELY) }
+  met(h) { const id = idOf(h); this.seen = [id, ...this.seen.filter(o => o !== id)] }
   // How many of these are done, and with which medals.
   tally(l) { const out = { all: l.length, done: 0, medals: [0, 0, 0, 0, 0] }; for (const h of l) { const m = medal(this.best(h), h.par); out.medals[m]++; if (m) out.done++ } return out }
 }

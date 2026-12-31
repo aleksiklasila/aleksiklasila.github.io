@@ -62,7 +62,7 @@ h1{margin:0;font-size:clamp(34px,8vmin,54px);line-height:1;font-weight:850;lette
 .acts .main{flex:1;min-height:52px;font-size:19px}
 .set{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px}
 .set input[type=range]{width:170px;accent-color:var(--gold)}
-input.code{width:120px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:#0006;padding:0 12px;text-transform:uppercase;user-select:text;-webkit-user-select:text}
+input.code{width:180px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:#0006;padding:0 12px;text-transform:uppercase;user-select:text;-webkit-user-select:text}
 table.how{border-collapse:collapse;width:100%;font-size:14px}
 .how td{padding:5px 0;border-top:1px solid var(--line);vertical-align:top}.how td:first-child{width:46%;padding-right:10px}
 #pages h2,#sheet h2{margin:0;font-size:24px;font-weight:800}
