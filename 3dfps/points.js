@@ -26,7 +26,15 @@ export function places(map) {
   const near = pool.map(p => [p, cost(p, .27, k)]), far = pool.map(p => [p, cost(p, .73, -k)]), least = (l, f) => l.reduce((m, p) => { const v = f(p); return v < m[0] ? [v, p] : m }, [Infinity])[1]
   let a1, c1, low = Infinity
   for (const [p, u] of near) for (const [q, w] of far) { const v = p === q ? Infinity : u + w + apart(p, q) + uneven(p.d[1] - q.d[2]) + uneven(p.d[2] - q.d[1]); if (v < low) { low = v; a1 = p; c1 = q } }
-  const b1 = least(pool.filter(p => p !== a1 && p !== c1), p => cost(p, .5, 0) + apart(p, a1) + apart(p, c1) + uneven(p.d[1] - p.d[2])), l3 = [a1, b1, c1]
+  const tilt = p => uneven(p.d[1] - p.d[2]), mid = p => cost(p, .5, 0) + apart(p, a1) + apart(p, c1) + tilt(p), nav = map.nav
+  let b1 = least(pool.filter(p => p !== a1 && p !== c1), mid)
+  // No spot is as far for both: then any open ground between them will do.
+  if (nav && (!b1 || tilt(b1) > 12)) {
+    const open = [...Array(nav.n).keys()].filter(v => nav.main[v]).map(v => [nav.x[v], nav.y[v], nav.z[v]]).filter(s => Math.abs(at(s) - .5) < .15).map(s => ({ s, t: at(s), o: off(s), d: [0, way(s, 1), way(s, 2)] })).filter(p => !tilt(p))
+    for (const p of open) p.n = room(p.s)
+    b1 = least(b1 ? [b1, ...open] : open, mid)
+  }
+  const l3 = [a1, b1, c1]
   return map.places_ = l3.map(({ s: [x, y, z] }, i) => ({ name: 'ABC'[i], x, y, z }))
 }
 const lay = map => places(map).map(p => ({ ...p, team: 0, by: 0, k: 0 }))

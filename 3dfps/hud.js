@@ -32,6 +32,8 @@ export class Hud {
     for (const e of [this.box, this.under]) e.style.cssText = `left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${h * 100}%`
     this.size = size
     this.at.signs.style.zoom = size
+    // The buttons in the corner keep their size: the list has to leave them that room.
+    this.at.signs.style.setProperty('--room', Math.max(1, 1 / size))
     this.high = innerHeight * h
     this.across = 0
   }
