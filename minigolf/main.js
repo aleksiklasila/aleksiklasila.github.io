@@ -24,7 +24,7 @@ const LINES = [{ name: 'Long', far: 6.5, hits: 3 }, { name: 'Medium', far: 3.5, 
 const BOTS = [{ name: 'Weak', a: .075, p: .16 }, { name: 'Fair', a: .05, p: .11 }, { name: 'Good', a: .032, p: .075 }, { name: 'Strong', a: .018, p: .042 }]
 
 // What the page with settings has. Vibration only for who wants it.
-const PREFS = { sound: true, loud: .8, effects: 1, around: .5, vibrate: false, sens: 1, swing: false, dead: .14, flip: false, follow: true, spring: false, far: 1, mark: false, ring: false, ink: '#ffffff', fat: false, big: false, tags: true, pace: 1, sharp: 'auto', shadows: true, fly: true, trail: true, names: true, line: 1, foe: 1 }
+const PREFS = { sound: true, loud: .8, effects: 1, around: .5, vibrate: false, sens: 1, swing: false, dead: .14, flip: false, follow: true, spring: false, keep: false, far: 1, mark: false, ring: false, ink: '#ffffff', fat: false, big: false, tags: true, pace: 1, sharp: 'auto', shadows: true, fly: true, trail: true, names: true, line: 1, foe: 1 }
 const FIRST = { ...PREFS, place: 'garden', level: 0, count: 9, long: 1, people: 1, bots: 0, turns: 'one', hit: false, limit: 'normal', out: 1, shot: 0, back: 0, score: 'strokes', who: [], paint: [], best: {}, aces: 0, told: 0 }
 let set = { ...FIRST }
 try { set = { ...FIRST, ...JSON.parse(localStorage.minigolf || '{}') } } catch { }
@@ -205,8 +205,9 @@ function place(s) {
   s.aim = first ? tee.a : near < 1.6 ? Math.atan2(cup.z - b.z, cup.x - b.x) : ahead(b)
   s.power = first ? .5 : clamp(.16 + near * .085, .16, .6)
   s.above = false; s.dirty = true
-  // Each stroke starts with the usual view, from behind the ball.
-  const c = of(s); if (c) c.eye.look.x = c.eye.look.y = 0
+  // Each stroke starts with the usual view, from behind the ball, unless one wants
+  // to keep how one looked at it. A new hole always does.
+  const c = of(s); if (c && (!set.keep || first)) c.eye.look.x = c.eye.look.y = 0
 }
 // Which way the lane goes on from the ball.
 function ahead(b) {
@@ -623,7 +624,7 @@ function settings(back) {
     part('Vibration', yes('Vibration (phone and controller)', 'vibrate', () => rumble(.6, 120))),
     part('Controls', slide('Aiming speed', 'sens', .3, 2.2, .1), yes('Up and down the other way round', 'flip'), yes('Controller: strike with the right stick', 'swing'), slide('Controller: dead zone', 'dead', .04, .35, .01)),
     part('Picture', sharp, yes('Shadows', 'shadows'), yes('Trail behind the ball', 'trail'), canWide ? line('The whole screen', wideButton()) : null),
-    part('Camera', slide('Distance', 'far', .6, 1.8, .1, () => { for (const c of screens) c.eye.zoom = set.far }), yes('Controller: swings back when the right stick is let go', 'spring'), yes('Turns with the rolling ball', 'follow'), yes('Fly over each hole first', 'fly')),
+    part('Camera', slide('Distance', 'far', .6, 1.8, .1, () => { for (const c of screens) c.eye.zoom = set.far }), yes('Controller: swings back when the right stick is let go', 'spring'), set.spring ? null : yes('Controller: keeps its angle and height for the next stroke', 'keep'), yes('Turns with the rolling ball', 'follow'), yes('Fly over each hole first', 'fly')),
     part('Easier to see', yes('Mark over the cup', 'mark'), yes('Thick line around the balls', 'ring'), yes('Names over other balls', 'tags'), yes('Large text and buttons', 'big'), yes('Thick aiming line', 'fat'), pick('Colour of the aiming line', [['#ffffff', 'White'], ['#ffe600', 'Yellow'], ['#00e5ff', 'Light blue'], ['#ff4fa3', 'Pink'], ['#000000', 'Black']], set.ink, v => { set.ink = v; again() })),
     part('Game', pick('Speed of the game', [[.5, 'Half'], [.75, 'Slower'], [1, 'Normal']], set.pace, v => { set.pace = v; again() }), pick('Aiming line', LINES.map((l, i) => [i, l.name]), set.line, v => { set.line = v; stale(); again() }), pick('Computer plays', BOTS.map((b, i) => [i, b.name]), set.foe, v => { set.foe = v; again() }), yes('Show results over the cup', 'names'), ...(round ? [] : [line('Play a course by its code', el('div', { className: 'acts' }, code, button('Play', go))), says])),
     el('div', { className: 'acts' }, button('Back', back, true), button('Reset settings', () => { Object.assign(set, PREFS); again() }))]
