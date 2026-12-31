@@ -31,8 +31,9 @@ export function plan({ place, level, count, long, seed }) {
     const p = from(i), n = longs[i], l = all[p + n] ||= holes(p, level, n)
     let free = l.filter(h => !used.has(h.kind))
     if (!free.length) { used.clear(); free = l.filter(h => !out.includes(h)) }
+    // The carousel is mostly luck, so it comes seldom.
     // A kind first and then one of its holes, so that the common ones do not win.
-    const kinds = [...new Set(free.map(h => h.kind))], easy = i || count < 4 ? [] : kinds.filter(k => ['lane', 'dogleg', 'crown', 'tunnel', 'mill'].includes(k)), k = (easy.length ? easy : kinds)[rnd() * (easy.length || kinds.length) | 0], some = free.filter(h => h.kind === k)
+    const every = [...new Set(free.map(h => h.kind))], kinds = every.length > 1 && rnd() < .8 ? every.filter(k => k !== 'carousel') : every, easy = i || count < 4 ? [] : kinds.filter(k => ['lane', 'dogleg', 'crown', 'tunnel', 'mill'].includes(k)), k = (easy.length ? easy : kinds)[rnd() * (easy.length || kinds.length) | 0], some = free.filter(h => h.kind === k)
     used.add(k); out.push(some[rnd() * some.length | 0])
   }
   return out

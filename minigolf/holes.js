@@ -359,7 +359,7 @@ const TURNS = {
     else b.mover(p, 0, 0, { kind: 'spin', y: .08, r: .045, arms: 2, len: .62, w: 1.3 })
     b.leave(p, q * deg * RAD); b.line(b.r(.4, .8))
   } },
-  carousel: { often: .3, once: true, make(b) {
+  carousel: { often: .04, once: true, make(b) {
     const p = b.disc(b.r(1.3, 1.5)), deg = b.r(50, 100), q = b.side(deg)
     b.table(p, 0, 0, p.R - .28, b.pick([-1, 1]) * b.r(1.5, 1.9 + b.d * .3)); b.leave(p, q * deg * RAD); b.line(b.r(.4, .8))
   } }
