@@ -133,7 +133,9 @@ export const GUNS = {
 function shot(o) {
   const b = room(o.long || Math.max(.3, o.body[1] * 3.2)), r = some(.96, 1.04), [c, cv] = o.crack, [pf, pt, pd, pv] = o.punch, [f, d, v] = o.body
   noise(b, 'high', c * r, c * .6, .009, cv, { a: .0001 })
-  noise(b, 'band', c * .9 * r, c * .5, d * .55, cv * .62, { q: .5 })
+  noise(b, 'band', c * .9 * r, c * .5, d * .55, cv * .4, { q: .5 })
+  // The warmth between the punch and the crack, without which a gun is hollow.
+  noise(b, 'band', (230 + f * .13) * r, 210 + f * .05, d * 1.15, v * 1.15, { q: .8 })
   noise(b, 'low', f * 2.6 * r, f * .28, d, v, { q: .8 })
   noise(b, 'band', o.bite[0] * r, o.bite[0] * .82, d * .8, o.bite[2], { q: o.bite[1] })
   thump(b, pf * r, pt * r, pd * .22, pd, pv * .55)

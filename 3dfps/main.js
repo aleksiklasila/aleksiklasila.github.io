@@ -387,13 +387,17 @@ function happen(e) {
   if (g.rules.horde && called(g, e, { all, play, own: q => here().some(s => s.me === q) })) return
   if (briefed(g, e, { all, play, own: q => here().some(s => s.me === q) })) return
   if (e.e === 'shot') {
-    // Friends are quieter, so that a shot that matters stands out.
-    const foe = here().some(s => g.foes(s.me, p || s.me))
-    play(e.w, own ? .8 : foe ? 1 : .6, own ? null : { x: e.o[0], y: e.o[1], z: e.o[2], up: 0 }, e.p)
+    // Loudest is what is a danger: a foe who shoots this way, then the other
+    // foes, then friends.
+    const [hx, hy, hz] = e.h[0] || e.o, aim = [hx - e.o[0], hy - e.o[1], hz - e.o[2]], far = Math.hypot(...aim) || 1
+    const past = me => { const a = [me.x - e.o[0], me.y + 1.2 - e.o[1], me.z - e.o[2]], t = clamp((a[0] * aim[0] + a[1] * aim[1] + a[2] * aim[2]) / far, 0, far + 4); return Math.hypot(a[0] - aim[0] / far * t, a[1] - aim[1] / far * t, a[2] - aim[2] / far * t) }
+    const foe = here().filter(s => g.foes(s.me, p || s.me))
+    play(e.w, own ? .8 : foe.some(s => past(s.me) < 5) ? 1 : foe.length ? .7 : .42, own ? null : { x: e.o[0], y: e.o[1], z: e.o[2], up: 0 }, e.p)
     // One hears that the magazine is almost empty.
     if (own) { const w = WEAPONS[e.w], left = p.guns?.[p.held]?.mag; if (w && w.mag > 9 && left <= w.mag * .25) play('low', 1.3 - left / w.mag * 3) }
     const [x, y, z, kind] = e.h[0], d = [x - e.o[0], y - e.o[1], z - e.o[2]], l = Math.hypot(...d) || 1
-    if (kind === 1 && l > 1.5) play('hit-' + struck(x, y, z, d.map(v => v / l)), own ? .6 : .9, { x: x - d[0] / l * .2, y: y - d[1] / l * .2, z: z - d[2] / l * .2, up: 0 })
+    // Where others hit is only of use close by.
+    if (kind === 1 && l > 1.5 && (own || here().some(s => Math.hypot(x - s.me.x, y - s.me.y - 1, z - s.me.z) < 7))) play('hit-' + struck(x, y, z, d.map(v => v / l)), own ? .6 : .9, { x: x - d[0] / l * .2, y: y - d[1] / l * .2, z: z - d[2] / l * .2, up: 0 })
     all((s, me) => {
       if (me === p || !me.alive || !g.foes(me, p || me)) return
       const a = [me.x - e.o[0], me.y + 1.5 - e.o[1], me.z - e.o[2]], t = clamp((a[0] * d[0] + a[1] * d[1] + a[2] * d[2]) / l, 0, l)
@@ -516,7 +520,7 @@ function sounds(g) {
   feel(g.world)
   // Little health: the heart, faster the less there is.
   const low = Math.min(...here().map(s => s.me.alive ? s.me.hp : 100))
-  if (low < 35 && !g.over && (g.time > beat || beat - g.time > 2)) { play('heart', .35 + (35 - low) / 70); beat = g.time + .62 + low / 80 }
+  if (low < 25 && !g.over && (g.time > beat || beat - g.time > 2)) { play('heart', .3 + (25 - low) / 80); beat = g.time + .62 + low / 80 }
   ticks(g, play)
   if (g.rules.horde || g.rules.single) moans(g, here().map(s => s.me), play)
   for (const p of g.soldiers) {
@@ -525,7 +529,7 @@ function sounds(g) {
     if (!p.alive || !p.ground) { p.walked = 0; continue }
     const v = Math.hypot(p.vx, p.vz)
     p.walked = (p.walked || 0) + v * .0167
-    if (p.walked > 2.1) { p.walked = 0; if (v > 2.8 && !(p.low > .5)) play('step-' + ground(p), p.here ? .22 : p.zed ? .45 : g.foes(g.me, p) ? 1 : .5, p.here ? null : p) }
+    if (p.walked > 2.1) { p.walked = 0; if (v > 2.8 && !(p.low > .5)) play('step-' + ground(p), p.here ? .28 : p.zed ? .45 : g.foes(g.me, p) ? 1 : .5, p.here ? null : p) }
   }
 }
 

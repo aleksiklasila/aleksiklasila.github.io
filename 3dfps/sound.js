@@ -72,7 +72,9 @@ function wire(c) {
   s.buffer = hiss; s.loop = true
   slow.frequency.value = .11; slower.frequency.value = .047; much.gain.value = 130; more.gain.value = 90
   slow.connect(much).connect(air.frequency); slower.connect(more).connect(air.frequency)
-  s.connect(air).connect(wind).connect(soft)
+  // No rumble: that belongs to the guns.
+  const thin = c.createBiquadFilter(); thin.type = 'highpass'; thin.frequency.value = 170
+  s.connect(air).connect(thin).connect(wind).connect(soft)
   // Below ground and in ships something always runs.
   const o = [c.createOscillator(), c.createOscillator()], low = c.createBiquadFilter()
   hum = c.createGain(); hum.gain.value = 0; low.type = 'lowpass'; low.frequency.value = 210
@@ -81,7 +83,7 @@ function wire(c) {
   o[0].connect(low); o[1].connect(low); low.connect(hum).connect(soft)
 }
 // The pitch of the wind, how much of it, and how much runs somewhere.
-const AIR = { yard: [380, .05, 0], rig: [430, .1, .006], bridge: [520, .1, 0], dune: [620, .06, 0], missile: [900, .045, 0], lock: [260, .03, .01], ice: [780, .1, 0], house: [340, .05, 0], street: [300, .045, 0], tunnel: [210, .04, .016], cube: [180, .03, .022], ferry: [240, .05, .02] }
+const AIR = { yard: [520, .024, 0], rig: [560, .04, .002], bridge: [640, .04, 0], dune: [760, .026, 0], missile: [950, .022, 0], lock: [420, .014, .003], ice: [900, .042, 0], house: [500, .022, 0], street: [480, .02, 0], tunnel: [380, .02, .005], cube: [360, .015, .007], ferry: [420, .022, .006] }
 let place = null
 export function mix(playing, site) {
   place = playing && site || null
@@ -91,7 +93,7 @@ export function mix(playing, site) {
 }
 // Under a roof the wind stays outside.
 function breeze() {
-  const [f, v, h] = AIR[place] || [420, .05, 0], t = ctx.currentTime
+  const [f, v, h] = AIR[place] || [480, .02, 0], t = ctx.currentTime
   wind.gain.setTargetAtTime(v * (place ? 1 - inside * .6 : .6), t, .6)
   air.frequency.setTargetAtTime(f * (1 - inside * .4), t, .6)
   hum.gain.setTargetAtTime(h * (.5 + inside * .5), t, .6)
@@ -185,7 +187,9 @@ function stun(v) {
 // up: how much higher than usual.
 export function play(kind, v = 1, at, who, up = 1) {
   if (!sound.on || !ctx || ctx.state !== 'running' || !many(kind)) return
-  const gun = GUNS[kind], key = at ? kind : kind + '!'
+  const gun = GUNS[kind]
+  if (gun) noisy = ctx.currentTime
+  const key = at ? kind : kind + '!'
   // The same sound many times at once would only get louder.
   if (ctx.currentTime - (last[key] ?? -1) < .028) return
   const rate = up * (.975 + Math.random() * .05)
@@ -198,7 +202,9 @@ export function play(kind, v = 1, at, who, up = 1) {
   }
   const reach = REACH[kind] || (gun ? 13 : 9), p = spot(at, reach), wide = gun?.big || kind === 'boom' && 'blast'
   v *= p.v * (gun?.loud ?? 1) * (p.wall ? wide ? .72 : .6 : 1)
-  if (v < .015) return
+  // Fights far away are a background, not every single shot of them.
+  if (v < .015 || gun && p.d > 25 && ctx.currentTime - (last.far ?? -1) < .07) return
+  if (gun && p.d > 25) last.far = ctx.currentTime
   last[key] = ctx.currentTime
   const dull = clamp(p.d / 95, 0, 1), cut = (17000 * (1 - dull) ** 2 + 900) * (p.wall ? .22 : 1) * (1 - p.back * .35)
   // Sound needs its time, which tells how far a shot was.
@@ -208,23 +214,30 @@ export function play(kind, v = 1, at, who, up = 1) {
   const away = clamp((p.d - 14) / 38, 0, 1)
   start(some(kind), v * Math.cos(away * Math.PI / 2), o)
   if (away > 0) start(some('far-' + wide), v * 1.5 * Math.sin(away * Math.PI / 2), { ...o, cut: p.wall ? 1500 : 0, pan: p.pan * .8 })
-  tail(wide, v * (.4 + away * .3), who ?? kind, { ...o, pan: p.pan * .5, cut: p.wall ? 2600 : 0 })
+  // What is far has its tail in it already.
+  if (away < .7) tail(wide, v * .4 * (1 - away), who ?? kind, { ...o, pan: p.pan * .5, cut: p.wall ? 2600 : 0 })
   if (kind === 'boom') { duck(.6 * Math.min(1, v), .3); if (p.d < 9) stun((1 - p.d / 9) * (p.wall ? .5 : .9)) }
 }
 // The empty case lands a moment after the shot, on whatever is there.
 const QUIET = new Set(['anvil', 'snub', 'longline']), HARD = { metal: 1, stone: .8, wood: .55, dirt: .12, snow: .06 }
+let fell = 0
 function casing(kind) {
-  const e = ears[0], g = GUNS[kind], v = HARD[ground({ x: e.x, y: e.y - 1.5, z: e.z })] * .085
+  const e = ears[0], g = GUNS[kind], v = HARD[ground({ x: e.x, y: e.y - 1.5, z: e.z })] * .07
+  // A few of them are enough for the ear.
+  if (v < .03 || ctx.currentTime - fell < .3) return
+  fell = ctx.currentTime
   start(some(g.big === 'high' ? 'hull' : 'case'), v, { to: soft, late: .36 + Math.random() * .16, rate: (g.big === 'low' ? 1.18 : 1) * (.9 + Math.random() * .2), pan: .25 + Math.random() * .4 })
 }
-// Now and then the place itself is heard, from somewhere far.
+// Now and then the place itself is heard, from somewhere far, but only while
+// nobody shoots.
 const LIFE = { yard: ['creak', 'gust'], rig: ['creak', 'gull', 'gust'], bridge: ['creak', 'gust'], dune: ['gust'], missile: ['bird', 'gust', 'bird'], lock: ['creak'], ice: ['gust'], house: ['creak', 'gust'], street: ['gust'], tunnel: ['drip', 'drip', 'creak'], cube: ['creak', 'drip'], ferry: ['creak', 'creak', 'drip'] }
-let lively = 0
+let lively = 0, noisy = 0
 function live() {
   const t = ctx.currentTime, l = LIFE[place]
   if (!l || t < lively) return
-  if (lively) start(some(l[Math.random() * l.length | 0]), .1 + Math.random() * .12, { to: soft, pan: Math.random() * 1.6 - .8, rate: .85 + Math.random() * .3, cut: 3800 })
-  lively = t + 7 + Math.random() * 13
+  if (t - noisy < 5) { lively = t + 5; return }
+  if (lively) start(some(l[Math.random() * l.length | 0]), .05 + Math.random() * .06, { to: soft, pan: Math.random() * 1.6 - .8, rate: .85 + Math.random() * .3, cut: 3800 })
+  lively = t + 25 + Math.random() * 35
 }
 // Puts in a new magazine, or whatever this gun wants, in the time that it takes.
 export function reload(w, v, at, who) {

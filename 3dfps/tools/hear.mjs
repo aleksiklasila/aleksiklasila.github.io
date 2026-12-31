@@ -4,6 +4,9 @@
 // far the peak stands out, a thin click has 20 and a full shot about 10. d20: how
 // many ms until it is 20 dB down. For comparison, shots of a Call of Duty match, heard
 // with the place around them: about -6 -7 -11 -9 -9 -11 -16, crest 7 to 12, d20 80 to 500.
+// One's own in Counter-Strike 2: about -7 -6 -8 -8 -11 -12 -16, crest 10 to 12, d20 200 to 500.
+// In both 2 to 3.5 sounds a second stand out, half of the time it is 20 to 25 dB below the
+// loudest, the place alone 40 to 47 dB; and running is 19 dB below a shot.
 // With a folder, each one goes there as a .wav.
 import { writeFileSync, mkdirSync } from 'node:fs'
 import { render, NAMES, RATE } from '../noises.js'
