@@ -175,26 +175,33 @@ function shaft(b, F) {
   for (const s of [-1, 1]) b.box(-P, DEEP - .4, s * (Q + .2) - .2, P, -.02, s * (Q + .2) + .2, 'concrete', '#a4a79c')
   // Rails along the sides without stairs.
   for (const s of F.turn ? [] : [-F.k]) b.rail(-P, s * (Q + .05), P, s * (Q + .05), 0)
+  // One comes up out of the shaft by stairs along its wall, one by the tunnel. Often a
+  // team has only one of the two, seldom each has both.
+  const under = r() < .5 ? 1 : -1, both = r(), tunnel = t => both < .3 || t === under, stairs = t => both < .15 || t !== under
   F.cut = [lo, end]
-  F.half(() => {
+  F.half(t => {
     // The walls of it, with the mouth of the tunnel.
     const c = ['concrete', '#a4a79c']
-    b.box(P, DEEP - .4, -Q - .4, P + .4, -.02, at - w, ...c); b.box(P, DEEP - .4, at + w, P + .4, -.02, Q + .4, ...c)
-    b.look(P - .06, DEEP, at - w - .3, P + .02, -.5, at - w, 'hazard'); b.look(P - .06, DEEP, at + w, P + .02, -.5, at + w + .3, 'hazard')
-    // The tunnel, and the way up out of it.
-    b.box(P, DEEP - .4, at - w - .3, end + .3, DEEP, at + w + .3, 'concrete', '#80837a')
-    for (const s of [-1, 1]) { const z = at + s * (w + .15); b.box(P + .4, DEEP, z - .15, end + .3, -.02, z + .15, ...c); b.tube(P + .4, -.95, at + s * (w - .16), lo, -.95, at + s * (w - .16), .1, 'paint', s < 0 ? '#a8452f' : '#b9b7a6', { sides: 8 }) }
-    b.box(end, DEEP, at - w, end + .3, -.02, at + w, ...c)
-    b.stairs(lo, at, 'e', DEEP, 0, w * 2 - .1, 'grate', '#c9ced0'); F.holes.push(b.area(lo + .3, at - w, end, at + w)); b.take(lo - 1.5, at - w, end + 1.8, at + w, DEEP, 2, 'way')
-    for (const s of [-1, 1]) b.rail(lo + .3, at + s * w, end, at + s * w, 0); b.rail(lo + .3, at - w, lo + .3, at + w, 0)
-    b.lamp(P + 1.6, -.5, at, 1); b.lamp((P + lo) / 2 + .8, -.5, at, 1); b.spot(P + 2, DEEP, at); b.spot(lo - .8, DEEP, at)
+    if (tunnel(t)) {
+      b.box(P, DEEP - .4, -Q - .4, P + .4, -.02, at - w, ...c); b.box(P, DEEP - .4, at + w, P + .4, -.02, Q + .4, ...c)
+      b.look(P - .06, DEEP, at - w - .3, P + .02, -.5, at - w, 'hazard'); b.look(P - .06, DEEP, at + w, P + .02, -.5, at + w + .3, 'hazard')
+      // The tunnel, and the way up out of it.
+      b.box(P, DEEP - .4, at - w - .3, end + .3, DEEP, at + w + .3, 'concrete', '#80837a')
+      for (const s of [-1, 1]) { const z = at + s * (w + .15); b.box(P + .4, DEEP, z - .15, end + .3, -.02, z + .15, ...c); b.tube(P + .4, -.95, at + s * (w - .16), lo, -.95, at + s * (w - .16), .1, 'paint', s < 0 ? '#a8452f' : '#b9b7a6', { sides: 8 }) }
+      b.box(end, DEEP, at - w, end + .3, -.02, at + w, ...c)
+      b.stairs(lo, at, 'e', DEEP, 0, w * 2 - .1, 'grate', '#c9ced0'); F.holes.push(b.area(lo + .3, at - w, end, at + w)); b.take(lo - 1.5, at - w, end + 1.8, at + w, DEEP, 2, 'way')
+      for (const s of [-1, 1]) b.rail(lo + .3, at + s * w, end, at + s * w, 0); b.rail(lo + .3, at - w, lo + .3, at + w, 0)
+      b.lamp(P + 1.6, -.5, at, 1); b.lamp((P + lo) / 2 + .8, -.5, at, 1); b.spot(P + 2, DEEP, at); b.spot(lo - .8, DEEP, at)
+    } else b.box(P, DEEP - .4, -Q - .4, P + .4, -.02, Q + .4, ...c)
     // Out of the shaft along its wall.
-    const x0 = P - 1.3 - 13 * .36
-    b.stairs(x0, Q - .85, 'e', DEEP, 0, 1.6); b.slab(P - 1.3, Q - 1.7, P + .4, Q, 0, .25, 'grate', '#c9ced0'); b.take(x0 - 1.5, Q - 1.8, P, Q, DEEP, 2, 'way'); b.take(P, Q - 1.4, P + 1.6, Q + .2, 0, 2, 'way')
+    if (stairs(t)) {
+      const x0 = P - 1.3 - 13 * .36
+      b.stairs(x0, Q - .85, 'e', DEEP, 0, 1.6); b.slab(P - 1.3, Q - 1.7, P + .4, Q, 0, .25, 'grate', '#c9ced0'); b.take(x0 - 1.5, Q - 1.8, P, Q, DEEP, 2, 'way'); b.take(P, Q - 1.4, P + 1.6, Q + .2, 0, 2, 'way')
+    }
     // The bridge around the missile, and rails where one could fall.
     b.slab(0, -2.5, P + .3, 2.5, .02, .2, 'grate', '#c9ced0', [[-1.5, -1.5, 1.5, 1.5]])
     for (const v of [-2.5, 2.5]) b.rail(0, v, P, v, .02); b.rail(0, -1.5, 1.5, -1.5, .02); b.rail(0, 1.5, 1.5, 1.5, .02); b.rail(1.5, -1.5, 1.5, 1.5, .02)
-    b.rail(P + .05, -Q, P + .05, -2.5, 0); b.rail(P + .05, 2.5, P + .05, Q - 1.75, 0); if (F.turn) b.rail(-P, -Q - .05, P, -Q - .05, 0); else b.rail(0, Q + .05, P, Q + .05, 0); b.rail(P - 1.3, Q - 1.7, P, Q - 1.7, 0)
+    b.rail(P + .05, -Q, P + .05, -2.5, 0); b.rail(P + .05, 2.5, P + .05, stairs(t) ? Q - 1.75 : Q, 0); if (F.turn) b.rail(-P, -Q - .05, P, -Q - .05, 0); else b.rail(0, Q + .05, P, Q + .05, 0); if (stairs(t)) b.rail(P - 1.3, Q - 1.7, P, Q - 1.7, 0)
     b.take(-1, -2.5, P + 2, -1.5, 0, 2, 'way'); b.take(-1, 1.5, P + 2, 2.5, 0, 2, 'way')
     for (const v of [-2.4, 2.4]) b.tube(P * .55, DEEP, v, P * .55, -.18, v, .12, 'steel', DARK, { sides: 8 })
     // The lid, slid aside on its rails: the best cover there is here.
@@ -213,14 +220,20 @@ function pad(b, F) {
   const { r } = b, R = between(r, 3.1, 3.7), T = -2, Z = between(r, 6.4, 7.6), W = 2, run = 8 * .36, m = R + between(r, 5.4, 6.6), c = pick(b.q, [YELLOW, '#b5533c', '#7f8f94'])
   // A trench for the fire, with steps down at both ends.
   F.holes.push([-W, -Z, W, Z]); b.box(-W, T - .4, -Z, W, T, Z, 'concrete', '#5f6058')
-  F.half(() => {
+  // Stairs up to the ring, or a ladder: quicker, and nothing to hide behind. Who has
+  // that has a wall on the way there.
+  const quick = r() < .6 ? r() < .5 ? 1 : -1 : 0
+  F.half(t => {
     b.box(W, T - .4, -Z - .3, W + .3, -.02, Z + .3, 'concrete', '#7b7d74'); b.box(-W, T - .4, Z, W, -.02, Z + .3, 'concrete', '#7b7d74')
     b.stairs(0, Z - run, 's', T, 0, W * 2, 'concrete', '#8f9288'); b.take(-W, Z - run - 1.2, W, Z + 1.4, T, 2, 'way')
     b.rail(W + .05, 1.7, W + .05, Z - 1, 0); b.rail(W + .05, -Z + 1, W + .05, -1.7, 0)
     // Four legs, and stairs up to the ring.
     for (const v of [-R, R]) { b.box(R - .25, 0, v - .25, R + .25, TOP - .3, v + .25, 'steel', c); b.beam(R, .4, v * .92, R, TOP - .4, -v * .2, .14, c); b.beam(R, TOP, v, R * .9, TOP + 1.1, v, .1, c) }
     const z = -R + 1, s = R + 16 * .36
-    b.stairs(s, z, 'w', 0, TOP, 1.7); b.take(R, z - 1, s + 1.6, z + 1, 0, TOP + 2, 'way')
+    if (t === quick) {
+      b.ladder(R + .53, z, 'w', 0, TOP); b.take(R, z - 1, R + 2, z + 1, 0, TOP + 2, 'way')
+      const x = R + between(b.r, 3.2, 4), v = z + between(b.r, -1, 1.5); b.box(x - .3, 0, v - 1.8, x + .3, 2.5, v + 1.8, 'concrete', STONE); b.look(x - .5, 0, v - 1.86, x + .5, .3, v + 1.86, 'concrete', '#8f9288'); b.take(x - .5, v - 1.8, x + .5, v + 1.8, 0, 3)
+    } else { b.stairs(s, z, 'w', 0, TOP, 1.7); b.take(R, z - 1, s + 1.6, z + 1, 0, TOP + 2, 'way') }
     for (const v of [z - .85, z + .85]) b.look(R, TOP, v - .02, R + .1, TOP + .9, v + .02, 'steel', c)
     b.rail(R, z + .9, R, R, TOP); b.rail(-R, R, R, R, TOP); b.rail(0, 1.5, 1.5, 1.5, TOP); b.rail(0, -1.5, 1.5, -1.5, TOP); b.rail(1.5, -1.5, 1.5, 1.5, TOP)
     b.spot(2.3, TOP, 2.3); b.nest(R - .7, TOP, 0); b.spot(R + 2, 0, R + 2); b.spot(0, T, Z - run - 1.2); b.spot(R + 1.4, 0, -R - 2)
@@ -243,20 +256,24 @@ function pad(b, F) {
 function hall(b, F) {
   const { r } = b, X = between(r, 8.2, 9.6), Z = between(r, 6.8, 7.8), H = 7, m = X + between(r, 2.8, 3.6), wide = between(r, 2.2, 2.8), c = F.olive, up = r() < .5 ? 1 : -1
   b.take(-X, -Z, X, Z, 0, 6, 'house')
-  F.half(() => {
-    const d = between(b.r, -X + 2, X - 4)
+  // A walk along each wall, or one alone. Who has none has more doors.
+  const low = r() < .6 ? r() < .5 ? 1 : -1 : 0
+  F.half(t => {
+    const d = between(b.r, -X + 2, t === low ? -2 : X - 4), e = between(b.r, 1, X - 4), doors = [[d, d + 1.8, 0, 2.4], ...t === low ? [[e, e + 1.8, 0, 2.4]] : []]
     b.wall('z', X - .15, -Z, Z, 0, H, 'corr', c, [[-wide, wide, 0, 4.4]], .3); b.take(X - 2, -wide, X + 2, wide, 0, 3, 'way')
-    b.wall('x', Z - .15, -X + .3, X - .3, 0, H, 'corr', c, [[d, d + 1.8, 0, 2.4]], .3); b.take(d, Z - 1.4, d + 1.8, Z + 1.4, 0, 2.3, 'way')
+    b.wall('x', Z - .15, -X + .3, X - .3, 0, H, 'corr', c, doors, .3); for (const [a, c] of doors) b.take(a, Z - 1.4, c, Z + 1.4, 0, 2.3, 'way')
     for (const v of [-1, 1]) b.look(X - .02, 0, v * wide, X + .16, 4.3, v * (wide + 1.9), 'corr', '#8f9388'); b.look(X - .1, 4.4, -wide - 2, X + .22, 4.65, wide + 2, 'hazard')
-    // The walk, half way up.
-    b.slab(-X + .3, Z - 2, X - .3, Z - .3, TOP, .2, 'grate', '#c9ced0'); b.rail(-X + .3, Z - 2, X - 2.1, Z - 2, TOP)
-    for (let x = -X + 1.6; x < X - 2; x += 3.4) { b.beam(x, TOP - .2, Z - 1.9, x, TOP - 1.4, Z - .3, .1, YELLOW); b.lamp(x, TOP - .2, Z - 1.1, .7) }
-    // Stairs up to it.
-    const n = 16 * .36
-    b.stairs(X - 2.1 - n, Z - 2.85, 'e', 0, TOP, 1.5); b.slab(X - 2.1, Z - 3.6, X - .3, Z - 2, TOP, .2, 'grate', '#c9ced0'); b.rail(X - 2.1, Z - 3.6, X - .3, Z - 3.6, TOP); b.take(X - 3.6 - n, Z - 3.7, X, Z - 1.9, 0, TOP + 2, 'way')
+    if (t !== low) {
+      // The walk, half way up.
+      b.slab(-X + .3, Z - 2, X - .3, Z - .3, TOP, .2, 'grate', '#c9ced0'); b.rail(-X + .3, Z - 2, X - 2.1, Z - 2, TOP)
+      for (let x = -X + 1.6; x < X - 2; x += 3.4) { b.beam(x, TOP - .2, Z - 1.9, x, TOP - 1.4, Z - .3, .1, YELLOW); b.lamp(x, TOP - .2, Z - 1.1, .7) }
+      // Stairs up to it.
+      const n = 16 * .36
+      b.stairs(X - 2.1 - n, Z - 2.85, 'e', 0, TOP, 1.5); b.slab(X - 2.1, Z - 3.6, X - .3, Z - 2, TOP, .2, 'grate', '#c9ced0'); b.rail(X - 2.1, Z - 3.6, X - .3, Z - 3.6, TOP); b.take(X - 3.6 - n, Z - 3.7, X, Z - 1.9, 0, TOP + 2, 'way')
+    } else for (let x = -X + 1.6; x < X - 2; x += 3.4) b.lamp(x, H - .6, Z - .6, .5)
     // Beams of the roof, and what lies about.
     for (const x of [X * .33, X - .5]) { b.beam(x, H - .3, -Z, x, H + 1.3, 0, .16, DARK); b.beam(x, H - .3, Z, x, H + 1.3, 0, .16, DARK); b.beam(x, H - .3, -Z, x, H - .3, Z, .12, DARK) }
-    b.spot(X - 3, TOP, Z - 1.1); b.spot(-2, TOP, Z - 1.1); b.nest(X - 1.2, TOP, Z - 2.8); b.spot(X + 1.6, 0, 0); b.spot(X - 2, 0, 0); b.spot(3, 0, 2.6)
+    if (t !== low) { b.spot(X - 3, TOP, Z - 1.1); b.spot(-2, TOP, Z - 1.1); b.nest(X - 1.2, TOP, Z - 2.8) } b.spot(X + 1.6, 0, 0); b.spot(X - 2, 0, 0); b.spot(3, 0, 2.6)
   })
   for (const s of [-1, 1]) { for (let i = 0; i < 5; i++) { const x1 = -X + i * X * .4, f = i % 2 === 1; b.beam(x1 + X * .2, H + 1.45, 0, x1 + X * .2, H - .05, s * (Z + .3), X * .4 + .01, f ? '#a9b0ac' : '#8b9490', .12, 'corr') } b.look(s * X - (s > 0 ? .3 : 0), H, -Z * .5, s * X + (s > 0 ? 0 : .3), H + .75, Z * .5, 'corr', c) }
   b.slab(-X, -Z, X, Z, H + .02, .1, null, ''); b.look(-X, H - .04, -Z, X, H, Z, 'dark', '#2b302e')
@@ -271,14 +288,15 @@ function hall(b, F) {
 }
 
 function convoy(b, F) {
-  const { r } = b, m = between(r, 8.4, 9.6), S = F.SIDE, z = between(r, 3, 4.6), up = r() < .5 ? 1 : -1
+  const { r } = b, m = between(r, 8.4, 9.6), S = F.SIDE, up = r() < .5 ? 1 : -1
   F.half(s => {
+    const z = between(b.r, 2.6, 5)
     b.moved(between(b.r, -.6, 1), z, () => launcher(b, F, s === up)); b.take(-6.6, z - 1.5, 6.6, z + 1.5, 0, 3)
     // Walls against the blast, one in front of each.
     const x = between(b.r, 1.5, 4), w = between(b.r, 2.4, 3.2), Z = z + between(b.r, 5, 6)
     b.box(x - w, 0, Z - .35, x + w, 2.7, Z + .35, 'concrete', STONE); b.look(x - w - .06, 0, Z - .6, x + w + .06, .35, Z + .6, 'concrete', '#8f9288'); b.look(x - w, 2.7, Z - .4, x + w, 2.82, Z + .4, 'concrete', '#8f9288'); b.take(x - w - .1, Z - .7, x + w + .1, Z + .7, 0, 3)
     b.spot(m - 1.2, 0, 0); b.spot(x, 0, Z - 1.6); b.spot(3, 0, S - 2)
-    cover(b, -m + 3, Z + 1.6, m - .4, S - .3, { l: [['bags', 3], ['crates', 2], ['barrels', 2], ['reel', 1]], per: 24, gap: 1.5, most: 3 })
+    cover(b, -m + 3, Z + 1.6, m - 1.5, S - .3, { l: [['bags', 3], ['crates', 2], ['barrels', 2], ['reel', 1]], per: 24, gap: 1.5, most: 3 })
   })
   // What tells them where to shoot.
   b.box(-1, 0, -.7, 1, 1.1, .7, 'panel', F.olive); b.tube(0, 1.1, 0, 0, 2.2, 0, .14, 'steel', DARK, { sides: 8 }); for (let i = 0; i < 5; i++) b.look(-1.4, 2.2 + i * .22, -.06 + i * .03, 1.4, 2.27 + i * .22, .02 + i * .03, 'steel', PALE); for (const u of [-1.3, 0, 1.3]) b.beam(u, 2.15, 0, u, 3.3, .1, .06, PALE)

@@ -241,13 +241,13 @@ function gate(b, F) {
 
 // Down into the river bed and out again, or over it.
 function wadi(b, F) {
-  const { r } = b, W = between(r, 4.6, 5.8), S = F.SIDE, m = W + between(r, 2.6, 3.4), n = r() < .5 ? 3 : 2, bridges = n === 3 ? [-S * .62, 0, S * .62] : [-S * .36, S * .36], wide = n === 3 ? 1.1 : 1.5
+  const { r } = b, W = between(r, 4.6, 5.8), S = F.SIDE, m = W + between(r, 2.6, 3.4), n = r() < .5 ? 3 : 2, u = () => between(r, -.1, .1), bridges = (n === 3 ? [-.62 + u(), u(), .62 + u()] : [-.4 + u() * 1.6, .36 + u() * 1.6]).map(t => t * S), firm = r() * 3 | 0, wide = n === 3 ? 1.1 : 1.5
   F.holes.push([-W, -S, W, S])
   b.box(-W, BED - .4, -S - .4, W, BED, S + .4, 'sand', '#d9c8a8'); b.take(-W - .3, -S, W + .3, S, -.4, 3, 'way')
   for (const s of [-1, 1]) for (let z = -S; z < S - .1; z += S / 4) { const k = between(b.q, 0, .18); b.box(Math.min(s * W, s * (W + .4)), BED - .4, z, Math.max(s * W, s * (W + .4)), -.02, z + S / 4, 'rock', '#c9ad84'); b.look(Math.min(s * (W - k), s * W), BED, z + .1, Math.max(s * (W - k), s * W), -.3 - b.q() * .5, z + S / 4 - .2, 'rock', '#bfa078') }
   for (const z of bridges) {
-    // One of stone in the middle, the others of wood.
-    const stone = !z || n === 2
+    // One of stone, the others of wood.
+    const stone = n === 2 || z === bridges[firm]
     b.slab(-W - .3, z - wide, W + .3, z + wide, .05, .3, stone ? 'plaster' : 'planks', stone ? '#d8c6a4' : '#a88a62')
     for (const v of [-1, 1]) stone ? b.box(-W, .05, z + v * wide - .12, W, .6, z + v * wide + .12, 'plaster', '#c9ae88') : b.rail(-W, z + v * wide, W, z + v * wide, .05, WOOD)
     if (stone) for (const x of [-W * .34, W * .34]) b.box(x - .35, BED, z - wide + .1, x + .35, -.25, z + wide - .1, 'plaster', '#c9ae88')
@@ -267,9 +267,9 @@ function wadi(b, F) {
 }
 
 function ruins(b, F) {
-  const { r } = b, m = between(r, 8.6, 10), S = F.SIDE, ink = pick(b.q, CLAY), two = r() < .5
+  const { r } = b, m = between(r, 8.6, 10), S = F.SIDE, ink = pick(b.q, CLAY)
   F.half(() => {
-    for (const v of two ? [-1, 1] : [b.r() < .5 ? -1 : 1]) { const z1 = v < 0 ? -S + 4.2 : 3, z2 = v < 0 ? -3 : S - 4.2, x1 = 1.4, x2 = m - 3; ruin(b, x1, z1, x2, z2, ink); b.take(x1, z1, x2, z2, 0, 3, 'house') }
+    for (const v of b.r() < .5 ? [-1, 1] : [b.r() < .5 ? -1 : 1]) { const a = between(b.r, 2.6, 4.4), e = S - between(b.r, 4, 6), z1 = v < 0 ? -e : a, z2 = v < 0 ? -a : e, x1 = between(b.r, 1, 2), x2 = m - between(b.r, 2.6, 3.6); ruin(b, x1, z1, x2, z2, ink); b.take(x1, z1, x2, z2, 0, 3, 'house') }
     b.spot(m - 1.4, 0, 0); b.spot(3, 0, S - 2.2); b.spot(3, 0, -S + 2.2); b.spot(m - 2, 0, 6)
   })
   // A hill of rubble that one can stand on.
