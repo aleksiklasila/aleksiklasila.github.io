@@ -292,9 +292,13 @@ export class Input {
     try { await this.screen.requestPointerLock() } catch { }
   }
 
+  // The gamepad of this one.
+  mine() {
+    const all = pads()
+    return this.port === undefined ? all.find(g => g.buttons.some(b => b.pressed)) || all.find(g => g.index === this.last) || all[0] : all.find(g => g.index === this.port)
+  }
   gamepad(dt) {
-    const all = pads(), p = this.port === undefined ? all.find(g => g.buttons.some(b => b.pressed)) || all.find(g => g.index === this.last) || all[0] : all.find(g => g.index === this.port)
-    const o = this.pad, set = this.set, map = this.map
+    const p = this.mine(), o = this.pad, set = this.set, map = this.map
     o.x = o.y = 0
     if (!p) { o.fire = o.aim = false; this.padRuns = false; return }
     o.id = p.id

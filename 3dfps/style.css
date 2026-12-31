@@ -76,6 +76,18 @@ body.touch .slots .knife{display:none}
 .again{display:flex;flex-wrap:wrap;gap:5px;justify-content:center;max-width:96%}
 .again button{pointer-events:auto;min-height:40px;padding:0 11px;font-size:13px;background:#10191ddd}
 .again button.on{border-color:var(--gold);color:var(--gold)}
+.own{position:absolute;left:50%;top:50%;translate:-50% -50%;width:min(340px,94%);max-height:calc(100% - 16px);display:flex;flex-direction:column;gap:4px;padding:8px;border-radius:10px;background:#0f1518e6;pointer-events:auto;text-shadow:none}
+.own ul{margin:0;padding:0;list-style:none;overflow:auto;min-height:0;display:grid;gap:2px}
+.own li{display:grid;grid-template-columns:1fr 34px 112px 34px;align-items:center;min-height:32px;padding-left:10px;border-radius:6px;font-size:14px}
+.own li.act{grid-template-columns:1fr;padding:0}
+.own li.on{background:#f5b43c30;box-shadow:inset 3px 0 var(--gold)}
+.own li span{color:var(--dim);white-space:nowrap}.own li.on span{color:var(--ink)}
+.own li b{text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.own button{min-height:32px;padding:0;border:0;background:none;font-size:18px;touch-action:none}
+.own .act button{text-align:left;padding-left:10px;font-size:14px}
+.own>p{display:grid;grid-template-columns:auto repeat(3,1fr);gap:10px;align-items:end;padding:3px 10px;font-size:11px;color:var(--dim);white-space:nowrap}
+.own p i{display:block;height:4px;border-radius:2px;background:#ffffff1c}.own p i i{background:#d8e0de}
+.owns :is(.cross,.who,.call,.does){visibility:hidden}.owns .again{display:none}
 body.over :is(.dead,.cross,.ammo,.life,.who){display:none}
 .down :is(.cross,.ammo,.life,.who){visibility:hidden}
 .blood{position:absolute;inset:0;opacity:0;box-shadow:inset 0 0 26vmin 5vmin #a3160b;box-shadow:inset 0 0 26cqmin 5cqmin #a3160b;transition:opacity .4s}

@@ -10,6 +10,7 @@ import { View } from './view.js'
 import { Input, LAYOUT, unit } from './input.js'
 import { pads, phone, far, Setup } from './wire.js'
 import { Menu } from './pads.js'
+import { Own } from './own.js'
 import { DOES, WALKS, PADS, KEYS, CURVES, bind, padMap, keyMap, buttonName, keyName } from './binds.js'
 import { Hud, table } from './hud.js'
 import { Room, LETTERS, tidy, valid } from './net.js'
@@ -42,7 +43,7 @@ if (!Object.hasOwn(TIMES, set.time)) set.time = 'any'
 if (!sitesFor(set.mode).includes(set.site)) set.site = 'any'
 set.goal = { ...FIRST.goal, ...set.goal }
 set.split = clamp(Math.round(set.split), 1, 4)
-set.others = FIRST.others.map((o, i) => ({ ...o, ...set.others[i] })).map(o => ({ ...o, kit: kitOf(o.kit) }))
+set.others = FIRST.others.map((o, i) => ({ ...o, adsSens: set.adsSens, assist: set.assist, ...set.others[i] })).map(o => ({ ...o, kit: kitOf(o.kit) }))
 const save = () => { try { localStorage.rigops = JSON.stringify(set) } catch { } }
 
 // ---- the parts
@@ -73,7 +74,7 @@ function plays(how) {
 plays()
 // Those who play at this screen. The first can use anything, others a gamepad.
 const seats = [0, 1, 2, 3].map(i => {
-  const over = $('seat').content.firstElementChild.cloneNode(true), under = $('below').content.firstElementChild.cloneNode(true), own = i ? Object.create(set, Object.fromEntries(['sens', 'invert', 'buttons'].map(k => [k, { get: () => set.others[i - 1][k] }]))) : set
+  const over = $('seat').content.firstElementChild.cloneNode(true), under = $('below').content.firstElementChild.cloneNode(true), own = i ? Object.create(set, Object.fromEntries(['sens', 'adsSens', 'assist', 'invert', 'buttons'].map(k => [k, { get: () => set.others[i - 1][k] }]))) : set
   $('hud').prepend(over); $('under').append(under)
   return { i, me: null, input: i ? new Input(null, null, own) : input, hud: new Hud(over, under), get kit() { return i ? set.others[i - 1].kit : set.kit }, set kit(v) { if (i) set.others[i - 1].kit = v; else set.kit = v } }
 })
@@ -106,10 +107,45 @@ const alone = () => !room || room.host && !others().length
 document.body.classList.toggle('touch', input.touch)
 input.on.touch = () => { document.body.classList.toggle('touch', input.touch); arrange() }
 for (const s of seats) {
-  s.input.on.pause = () => { if (game) pause(!paused) }
+  s.input.on.pause = () => { if (game) { if (here().length > 1 && !paused && !ended) personal(s); else pause(!paused) } }
   // Another gun for the next life, with a gamepad.
   s.input.on.pick = by => { if (!game || !s.me || s.me.alive || !choices().length) return; const l = choices(); equip(s, 0, l[(Math.max(0, l.indexOf(s.kit[0])) + by + l.length) % l.length]); offer(s) }
 }
+// ---- the menu of one person, see own.js
+
+function personal(s) {
+  if (s.own.isOpen) return s.own.close()
+  s.input.active = false; s.input.rest()
+  if (!s.i && document.pointerLockElement) document.exitPointerLock()
+  s.own.open()
+}
+const shutAll = () => { for (const s of seats) s.own.hide() }
+// What each can change for themselves: their guns, and how they turn and aim.
+function rowsOf(s) {
+  const at = s.i ? set.others[s.i - 1] : set, mouse = !s.i && !input.touch && !(input.port >= 0), A = ARMS[game.arms || 'all'], fix = v => +v.toFixed(2)
+  const gun = (label, slot, l) => ({
+    label, show: () => WEAPONS[held(slot, l)].name, by: d => equip(s, slot, l[(l.indexOf(held(slot, l)) + d + l.length) % l.length]),
+    about: () => { const w = WEAPONS[held(slot, l)]; return { text: w.kind, bars: strength(w) } }
+  })
+  const held = (slot, l) => l.includes(s.kit[slot]) ? s.kit[slot] : l[0]
+  const num = (label, key, min, max) => ({ label, long: true, show: () => at[key].toFixed(2), by: d => { at[key] = fix(clamp(at[key] + d * .05, min, max)); save() } })
+  const pick = (label, key, l, then) => ({ label, show: () => l.find(o => o[0] === at[key])?.[1] ?? l[0][1], by: d => { at[key] = l[(Math.max(0, l.findIndex(o => o[0] === at[key])) + d + l.length) % l.length][0]; play('tap'); save(); then?.() } })
+  return [
+    ...game.rules.bare ? [] : [[A.main, 'Next gun'], [A.side, 'Next second gun']].flatMap(([l, t], slot) => l.length > 1 ? [gun(t, slot, l)] : []),
+    mouse ? num('Mouse speed', 'mouse', .2, 3) : num('Turning speed', 'sens', .3, 2.5), num('In the sights', 'adsSens', .3, 2),
+    ...mouse ? [] : [pick('Aim help', 'assist', [[0, 'Off'], [1, 'Low'], [2, 'Mid'], [3, 'High']])],
+    pick('Invert up and down', 'invert', [[false, 'Off'], [true, 'On']]),
+    ...mouse || input.touch && !s.i ? [] : [pick('Buttons', 'buttons', [...Object.entries(PADS).map(([k, p]) => [k, p.name]), ['own', 'Own']], () => s.input.learn())],
+    { label: 'Continue', act: () => s.own.close() }, { label: alone() ? 'Pause for all' : 'Main menu', act: () => pause(true) }
+  ]
+}
+for (const s of seats) s.own = new Own(s.hud.at.own, {
+  rows: () => rowsOf(s),
+  shut() { if (!game || paused || ended) return; s.input.rest(); s.input.active = true; if (!s.i && !input.touch && !xbox && !(input.port >= 0)) input.capture() }
+})
+// The keys belong to the first one.
+addEventListener('keydown', e => { if (!seats[0].own.isOpen || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.target.closest?.('input')) return; if (seats[0].own.key(e.code)) e.preventDefault() })
+
 // The setting is kept, but not the leave to feel how the phone is turned.
 addEventListener('click', () => { input.tilt() })
 input.on.deaf = () => { if (set.gyro === 'off') return; const t = 'This phone does not tell how it is turned.'; if (game && !paused) hud.news(t); else note(t) }
@@ -120,6 +156,7 @@ for (const s of seats) s.input.on.table = on => { if (!game || paused) return; $
 function begin(g) {
   game = g
   ended = 0; paused = false
+  shutAll()
   document.body.classList.remove('menu', 'over')
   view.clear()
   seats.forEach((s, i) => {
@@ -306,6 +343,7 @@ function speed(ms, own) {
 function pause(yes) {
   if (!game || yes === paused || ended && !yes) return
   paused = yes
+  shutAll()
   for (const s of here()) { s.input.active = !yes; s.input.rest() }
   $('menu').hidden = !yes
   $('touch').hidden = yes
@@ -318,6 +356,7 @@ function pause(yes) {
 
 function finish() {
   ended = performance.now()
+  shutAll()
   document.body.classList.add('over')
   for (const s of here()) { s.input.active = false; s.input.rest() }
   const o = game.over, none = sided(game.rules) ? !o.team : !o.p
@@ -428,7 +467,7 @@ function frame(now) {
     deal()
     for (const s of here()) {
       const i = s.input, me = s.me
-      if (i.active) i.gamepad(dt)
+      if (i.active) i.gamepad(dt); else if (s.own.isOpen) s.own.frame(i.mine(), now)
       if (paused && alone()) break
       i.zoom = me.alive ? 1 + (g.gun(me).zoom - 1) * me.aim : 1
       if (i.active) i.assist(g, me, dt)
@@ -639,6 +678,7 @@ function range(label, key, min, max, step, show = v => v.toFixed(2).replace(/0$/
 }
 const pageOf = (two, ...kids) => el('div', { className: `page${two ? ' two' : ''}` }, ...kids)
 
+const strength = w => [['Damage', w.dmg * w.pellets ** .7 * .95], ['Rate', w.rpm / 9], ['Reach', w.far[0] * 1.05 + 14]]
 // A picture of a gun, from its own model.
 const pictures = {}
 function picture(key) {
@@ -652,7 +692,7 @@ function arms(slot, keys) {
   const box = el('div', { className: 'guns' }), draw = () => box.replaceChildren(...keys.map(k => {
     const w = WEAPONS[k], bar = v => el('dd', {}, el('i', { style: `width:${clamp(v, 5, 100)}%` }))
     const b = el('button', {}, ...ready ? [picture(k)] : [], el('span', { textContent: w.name }), el('small', { textContent: `${w.kind}. ${w.about}` }),
-      el('dl', {}, el('dt', { textContent: 'Damage' }), bar(w.dmg * w.pellets ** .7 * .95), el('dt', { textContent: 'Rate' }), bar(w.rpm / 9), el('dt', { textContent: 'Reach' }), bar(w.far[0] * 1.05 + 14)))
+      el('dl', {}, ...strength(w).flatMap(([t, v]) => [el('dt', { textContent: t }), bar(v)])))
     b.setAttribute('aria-pressed', set.kit[slot] === k)
     b.addEventListener('click', () => { equip(seats[0], slot, k); draw() })
     return b
