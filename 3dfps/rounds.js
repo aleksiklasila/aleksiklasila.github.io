@@ -245,6 +245,8 @@ export class Quarantine extends Rounds {
     return { x, y, z }
   }
   unsafe(p) { return p.turned }
+  // Across the open they would only be shot.
+  sneaks(p) { return p.turned }
   stays(p, to) { return p.turned ? to.rest ? HEALS * 2 + .5 : 0 : 5 + this.dice() * 8 }
 }
 export const HEALS = 3

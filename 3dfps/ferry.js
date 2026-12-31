@@ -30,7 +30,14 @@ export function ferry(r, q, kind) {
       const dir = r() < .5 ? 'e' : 'w', most = n === 3 ? A - 1.6 : X - 2, x = Math.round(between(r, -most, most - len)) + (n === 3 ? ox : 0), s = (n % 2 ? 1 : -1) * side, z = s * (n === 3 ? 2.2 : Z - 1.2)
       holes[n + 1] = k.flight(dir === 'e' ? x : x + len, z, dir, Y[n], Y[n + 1], 1.9, OPEN[n + 1], { m: 'plate', c: '#a3abae' })
     }
-    for (let n = 0; n < 3; n++) below(k, r, P, X, n, holes[n], holes[n + 1])
+    // Not every deck goes from end to end: what the stairs need, and some more. The
+    // rest is shut off.
+    for (let n = 0; n < 3; n++) {
+      const l = [holes[n], holes[n + 1]].filter(Boolean), some = v => r() < .4 ? 0 : Math.floor(r() * (v + 1))
+      const bow = some(Math.min(9, X - 2.4 + Math.min(...l.map(h => h[0])))), stern = some(Math.min(9, X - 2.4 - Math.max(...l.map(h => h[2])))), odd = (bow + stern) % 2, c = (bow + odd * (bow > 0) - stern - odd * (bow < 1)) / 2
+      const cut = h => h && [h[0] - Math.round(c), h[1], h[2] - Math.round(c), h[3]]
+      b.moved(Math.round(c), 0, () => below(k, r, P, X - Math.floor((bow + stern) / 2), n, cut(holes[n]), cut(holes[n + 1])))
+    }
     open(k, r, P, X, holes, side, A, ox)
   }
   b.turned(r() < .5 ? -1 : 1, r() < .5 ? -1 : 1, make)

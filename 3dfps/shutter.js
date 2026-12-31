@@ -130,6 +130,17 @@ function steps(b, F, I, how, T, z, v, L, W) {
 
 function room(b, F, I, T, L, W, H, col, passes, { how, zs, sides, drain }) {
   const { r, q } = b, X0 = T + 2.8, X1 = L - 9.4
+  // Not every room is a plain box: something may be built into its long wall, away
+  // from the stairs, up to the roof or with a top one can get onto.
+  if (sides.length < 2 && r() < .55) {
+    const l = between(r, 4, 8), d = between(r, 2.6, 4.6), x = between(r, X0 + 1.2, Math.max(X0 + 1.2, L - 7 - l)), e = Math.min(x + l, L - 6.6), low = r() < .4, h = low ? LOW : H
+    if (b.free(x, -W, e, -W + d, 0, 3, .6)) {
+      b.box(x, 0, -W, e, h, -W + d, ...low ? I.low : I.wall); b.take(x, -W, e, -W + d, 0, low ? 5 : H)
+      b.look(x - .05, 0, -W, e + .05, .3, -W + d + .05, 'steel', DARK); b.look(x - .03, .9, -W, e + .03, 1.5, -W + d + .03, 'paint', col)
+      if (low) { b.look(x - .06, h - .14, -W, e + .06, h + .02, -W + d + .06, 'steel', I.beam); b.ladder(e + .5, -W + d / 2, 'w', 0, h); b.take(e, -W + d / 2 - 1, e + 1.8, -W + d / 2 + 1, 0, 3, 'way'); b.rail(x, -W + d - .05, x + (e - x) * .4, -W + d - .05, h); b.spot((x + e) / 2, h, -W + d / 2); b.nest((x + e) / 2, h, -W + d / 2) }
+      else { const m = (x + e) / 2; b.look(m - .7, 0, -W + d, m + .7, 2.2, -W + d + .06, 'corr', '#8b9294'); b.look(m - .85, 2.2, -W + d, m + .85, 2.36, -W + d + .1, 'hazard') }
+    }
+  }
   // Pillars carry the roof, and are what one leans around.
   const px = between(r, X0 + 1.4, X1 - .6), pz = between(r, 3, W * .55)
   for (const v of [-1, 1]) { const z = v * pz + (v < 0 ? between(r, -.8, .8) : 0); if (!b.free(px - .7, z - .7, px + .7, z + .7, 0, 3, .4)) continue; b.box(px - .45, 0, z - .45, px + .45, H, z + .45, ...I.wall); b.look(px - .5, 0, z - .5, px + .5, 1.1, z + .5, 'hazard'); b.look(px - .55, H - .5, z - .55, px + .55, H, z + .55, 'steel', I.beam); b.take(px - .5, z - .5, px + .5, z + .5, 0, 5) }
