@@ -25,7 +25,9 @@ export function places(map) {
   const near = pool.map(p => [p, cost(p, .27, k)]), far = pool.map(p => [p, cost(p, .73, -k)]), least = (l, f) => l.reduce((m, p) => { const v = f(p); return v < m[0] ? [v, p] : m }, [Infinity])[1]
   let a1, c1, low = Infinity
   for (const [p, u] of near) for (const [q, w] of far) { const v = p === q ? Infinity : u + w + apart(p, q) + uneven(p.d[1] - q.d[2]) + uneven(p.d[2] - q.d[1]); if (v < low) { low = v; a1 = p; c1 = q } }
-  const tilt = p => uneven(p.d[1] - p.d[2]), mid = p => cost(p, .5, 0) + apart(p, a1) + apart(p, c1) + tilt(p), nav = map.nav
+  // What one team walks less to those two, the other gets back in the middle.
+  const more = a1.d[1] + c1.d[1] - a1.d[2] - c1.d[2], owed = Math.max(-9, Math.min(9, more))
+  const tilt = p => uneven(p.d[1] - p.d[2] + owed), mid = p => cost(p, .5, 0) + apart(p, a1) + apart(p, c1) + tilt(p), nav = map.nav
   let b1 = least(pool.filter(p => p !== a1 && p !== c1), mid)
   // No spot is as far for both: then any open ground between them will do.
   if (nav && (!b1 || tilt(b1) > 12)) {
