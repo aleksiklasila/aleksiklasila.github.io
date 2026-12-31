@@ -219,7 +219,7 @@ let Player = {
         const asleep = this.state === 'sleeping';
 
         // Clothes let one stand more cold before it bites
-        const safe = { hide: -25, coat: -32 }[Inventory.clothing?.id] ?? -10, cold = this.feelsLikeTemp;
+        const safe = Inventory.safeTemp(), cold = this.feelsLikeTemp;
         if (cold > 10) s.warmth += cold * 0.1 * dt;
         else if (cold < safe && !heat) {
             let k = (safe - cold) * 0.15;
@@ -251,7 +251,7 @@ let Player = {
     hurt(much, cause, fromX = null, safe = 0.35) {
         if (this.isDead || this.safe > 0 || this.godMode) return false;
         if (this.ride && Vehicles.KINDS[this.ride.kind].cabin) much *= 0.3;
-        much *= { hide: 0.8, coat: 0.65 }[Inventory.clothing?.id] ?? 1;
+        much *= Inventory.guard();
         if (Inventory.clothing) { Inventory.clothing.durability -= much * 0.12; if (Inventory.clothing.durability <= 0) { Inventory.clothing = null; Game.showMessage('Your clothing was destroyed!', 2); } }
         this.stats.health -= much;
         this.lastCause = cause;

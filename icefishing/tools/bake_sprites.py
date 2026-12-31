@@ -355,6 +355,17 @@ def items():
     it('bait', lambda p: (p.line([(5, 22), (9, 16), (14, 20), (19, 13), (25, 17), (27, 10)], (212, 130, 110), 5), p.line([(6, 20), (9, 15), (14, 18), (19, 12), (25, 15)], (244, 180, 160), 1)))
     save(recolor(small(clean('item_cooked_fish.png'), 160, 160), lambda r, g, b: np.stack([r * .72 + 20, g * .55 + 10, b * .5 + 8], -1)), 'smoked_fish')
 
+    # What the stages bring: the same things in other colours
+    from PIL import Image
+    baked = lambda n: Image.open(os.path.join(OUT, n + '.png')).convert('RGBA')
+    tint = lambda cr, cg, cb: lambda r, g, b: (lambda v: np.stack([v * cr, v * cg, v * cb], -1))((r + g + b) / 3)
+    save(recolor(baked('gem'), tint(1.05, .8, 1.35)), 'moon_shard')
+    save(recolor(baked('sword'), tint(1.0, .72, 1.3)), 'moon_blade')
+    save(recolor(baked('coat'), lambda r, g, b: np.where((b > r * 1.3)[..., None], np.stack([b * .95, r * .4, g * .8], -1), np.stack([r, g, b], -1))), 'king_coat')
+    save(recolor(baked('wall_stone'), tint(.55, .66, .82)), 'wall_iron')
+    save(recolor(baked('lamp'), tint(.95, .7, 1.25)), 'moon_lamp')
+    save(baked('watchtower'), 'post')
+
 
 if __name__ == '__main__':
     old(); buildings(); things(); vehicles(); beasts(); items()

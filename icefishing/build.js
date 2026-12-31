@@ -12,7 +12,10 @@ let Build = {
         cabin: { name: 'CABIN', w: 96, h: 80, hp: 200, shelter: 0.1, mend: { firewood: 2 } },
         ice_hut: { name: 'ICE HUT', w: 76, h: 62, hp: 90, shelter: 0.2, mend: { firewood: 1 } },
         rack: { name: 'Drying Rack', w: 56, h: 44, hp: 40, mend: { firewood: 1 } },
-        lamp: { name: 'Lamp', w: 20, h: 70, hp: 40, mend: { iron: 1 } }
+        lamp: { name: 'Lamp', w: 20, h: 70, hp: 40, mend: { iron: 1 } },
+        wall_iron: { name: 'Iron Wall', w: 24, h: 62, hp: 560, wall: true, mend: { iron: 1 } },
+        post: { name: 'Arrow Tower', w: 42, h: 104, hp: 120, mend: { firewood: 2 } },
+        moon_lamp: { name: 'Moon Lamp', w: 20, h: 70, hp: 60, mend: { iron: 1 } }
     },
     // The others, as they are drawn
     SIZES: { campfire: [48, 48], campfire_blue: [48, 48], chest: [40, 28], simple_bridge: [48, 24], ladder: [28, 40] },
@@ -82,7 +85,7 @@ let Build = {
         if (!col || !under && World.isOpenWater(x)) no("You can't build on water!");
         if (under) {
             if (Voxels.solidAt(x, out.y + 12) || !Voxels.solidAt(x, out.y - 3)) no('It does not fit here.');
-            if (kind && (kind.shelter || id === 'lamp') && Voxels.solidAt(x, out.y + h - 6)) no('There is no room for it.');
+            if (kind && (kind.shelter || /lamp|post/.test(id)) && Voxels.solidAt(x, out.y + h - 6)) no('There is no room for it.');
             if (Dungeons.at(x, out.y) && World.props.near(x - 24, x + 24).some(p => p.kind === 'door' && Math.abs(p.y - out.y) < 20)) no('Not in a doorway.');
         } else {
             if (id === 'ice_hut' && col?.type !== 'ice') no('An ice hut stands on ice.');
@@ -179,6 +182,7 @@ let Build = {
     // Racks dry fish, stakes sting. On the host.
     tick(dt) {
         for (const s of World.structures) {
+            if (s.kind === 'post' && !s.under) Town.shoot(s, 88, 12, 1.8, 460, dt);
             if (s.kind !== 'rack' || !s.fish) continue;
             s._dry = (s._dry || 0) + dt;
             if (s._dry < 25) continue;
@@ -194,6 +198,7 @@ let Build = {
         const dx = shake > Survival.time ? Math.sin(Survival.time * 80) * 2 : 0;
         Assets.draw(ctx, s.kind === 'door' ? s.open ? 'door_open' : 'door_closed' : s.kind, x - k.w / 2 + dx, y - k.h + 2, k.w, k.h);
         if (s.kind === 'lamp') World.glow(ctx, x, y - 58, 34 + Math.sin(Survival.time * 3 + s.x), '255,200,110');
+        if (s.kind === 'moon_lamp') World.glow(ctx, x, y - 58, 44 + Math.sin(Survival.time * 2 + s.x) * 2, '190,130,255');
         if (s.kind === 'rack') {
             for (let i = 0; i < Math.min(5, (s.fish || 0) + (s.done || 0)); i++) {
                 ctx.save(); ctx.translate(x - 19 + i * 9.5, y - 27); ctx.rotate(Math.PI / 2 + Math.sin(Survival.time * 1.4 + i) * 0.08);

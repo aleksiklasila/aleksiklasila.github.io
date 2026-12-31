@@ -8,7 +8,7 @@ let Crafting = {
     // What stands somewhere is placed with Build. What has 'item' goes into the bag.
     recipes: [
         { id: 'campfire', name: 'Campfire', description: 'Warmth, light and cooked fish.', cost: { firewood: 2 }, icon: 'campfire_on' },
-        { id: 'campfire_blue', name: 'Blue Campfire', description: 'Keeps zombies away, also on a Blood Moon.', cost: { firewood: 6 }, icon: 'campfire_blue_on' },
+        { id: 'campfire_blue', name: 'Blue Campfire', description: 'Keeps most away, even under a moon.', cost: { firewood: 6 }, icon: 'campfire_blue_on' },
         { id: 'torch', name: 'Torch', description: 'A light for the hand or the ground.', cost: { firewood: 1 }, icon: 'torch', item: 'torch' },
         { id: 'chest', name: 'Chest', description: 'Store items (8x5).', cost: { firewood: 5 }, icon: 'item_chest' },
         { id: 'simple_bridge', name: 'Simple Bridge', description: 'Walk over water.', cost: { firewood: 10 }, icon: 'simple_bridge' },
@@ -25,8 +25,16 @@ let Crafting = {
         { id: 'pickaxe', name: 'Pickaxe', description: 'Mines rocks, ore and tunnels.', cost: { iron: 2, firewood: 2 }, icon: 'pickaxe', item: 'pickaxe' },
         { id: 'ice_drill', name: 'Ice Drill', description: 'Makes a hole into the ice.', cost: { iron: 3 }, icon: 'ice_drill', item: 'ice_drill' },
         { id: 'sword', name: 'Iron Sword', description: 'The best thing against what lives below.', cost: { iron: 6, firewood: 1 }, icon: 'sword', item: 'sword' },
-        { id: 'coat', name: 'Fur Coat', description: 'Much warmer than a hide. Also stops blows.', cost: { hide: 2, iron: 1 }, icon: 'coat', item: 'coat' }
+        { id: 'coat', name: 'Fur Coat', description: 'Much warmer than a hide. Also stops blows.', cost: { hide: 2, iron: 1 }, icon: 'coat', item: 'coat' },
+        // From: how often the Beacon has to be lit
+        { id: 'moon_blade', from: 1, name: 'Moon Blade', description: 'Cuts all in reach, and chills them.', cost: { iron: 8, moon_shard: 4 }, icon: 'moon_blade', item: 'moon_blade' },
+        { id: 'king_coat', from: 2, name: 'King\'s Coat', description: 'Warm down to -45, stops half of a blow.', cost: { hide: 3, moon_shard: 5 }, icon: 'king_coat', item: 'king_coat' },
+        { id: 'wall_iron', from: 2, name: 'Iron Wall', description: 'Holds three times as long as stone.', cost: { iron: 3, rock: 4 }, icon: 'wall_iron' },
+        { id: 'post', from: 3, name: 'Arrow Tower', description: 'Shoots at what comes near.', cost: { iron: 6, firewood: 15 }, icon: 'post' },
+        { id: 'moon_lamp', from: 4, name: 'Moon Lamp', description: 'Most of them fear it, whatever the moon.', cost: { iron: 4, moon_shard: 3 }, icon: 'moon_lamp' }
     ],
+
+    known() { return this.recipes.filter(r => !r.from || r.from <= Moons.stage()); },
 
     init() { this.isOpen = false; },
 
@@ -69,7 +77,7 @@ let Crafting = {
     render(ctx, canvasW, canvasH) {
         if (!this.isOpen) return;
         const bounds = UIMenu.renderMenuBase(ctx, canvasW, canvasH, 'CRAFTING', this);
-        this.ui.craftItemBounds = UIMenu.renderLeftGrid(ctx, bounds, 'Select an item to build:', this.recipes, (c, recipe, i, sx, sy, size) => {
+        this.ui.craftItemBounds = UIMenu.renderLeftGrid(ctx, bounds, 'Select an item to build:', this.known(), (c, recipe, i, sx, sy, size) => {
             const [w, h] = Build.pictureSize(recipe.id), k = Math.min((size - 12) / w, (size - 12) / h);
             Assets.draw(c, recipe.icon, sx + (size - w * k) / 2, sy + (size - h * k) / 2, w * k, h * k);
             if (!Inventory.canAfford(recipe.cost)) { c.fillStyle = 'rgba(255, 0, 0, 0.3)'; c.fillRect(sx, sy, size, size); }

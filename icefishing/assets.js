@@ -21,7 +21,7 @@ const Assets = {
         'wall_wood', 'wall_stone', 'door_closed', 'door_open', 'stakes', 'cabin', 'ice_hut', 'rack', 'lamp', 'ladder',
         'iron_door', 'portcullis', 'lever_on', 'lever_off', 'trap_spikes', 'icicle', 'barrel', 'crystals', 'bones',
         'kicksled', 'snowmobile', 'snowcat',
-        'bandage', 'fuel', 'key', 'iron', 'gem', 'sword', 'coat', 'relic', 'bait',
+        'bandage', 'fuel', 'key', 'iron', 'gem', 'sword', 'coat', 'relic', 'bait', 'moon_shard', 'moon_blade', 'king_coat', 'wall_iron', 'moon_lamp', 'post',
         ...[1, 2, 3, 4, 5, 6].flatMap(i => ['player_idle_' + i, 'player_walk_' + i])],
 
     // Pictures of 6 frames in a 3x2 grid

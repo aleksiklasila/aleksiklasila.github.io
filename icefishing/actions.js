@@ -4,7 +4,7 @@ let Actions = {
     ready: 0,          // When the hand is free again
     cookingTimer: 0,
 
-    DAMAGE: { sword: 36, axe: 24, pickaxe: 20, hammer: 15, ice_drill: 15, shovel: 15 },
+    DAMAGE: { moon_blade: 58, sword: 36, axe: 24, pickaxe: 20, hammer: 15, ice_drill: 15, shovel: 15 },
 
     init() {
         this.near = null;
@@ -92,7 +92,7 @@ let Actions = {
         } else if (just.KeyG) {
             const item = Inventory.getHandItem(false);
             if (item) { Inventory.removeHandItem(false); Inventory.drop(item); }
-        } else if (keys.Use && !just.Use && !Build.active && Player.actionTimer <= 0 && Survival.time > this.ready + 0.05 && ['axe', 'pickaxe', 'sword', 'shovel'].includes(Inventory.getHandItem(false)?.id)) this.use(false, true);
+        } else if (keys.Use && !just.Use && !Build.active && Player.actionTimer <= 0 && Survival.time > this.ready + 0.05 && ['axe', 'pickaxe', 'sword', 'moon_blade', 'shovel'].includes(Inventory.getHandItem(false)?.id)) this.use(false, true);
     },
 
     // A click of the mouse in the world
@@ -126,21 +126,25 @@ let Actions = {
         return best;
     },
 
+    // Each tempering adds a tenth
+    damage(item) { return (this.DAMAGE[item?.id] || 8) * (1 + 0.1 * (item?.plus || 0)); },
+
     strike(item, isSecondHand) {
-        const dmg = this.DAMAGE[item?.id] || 8;
+        const dmg = this.damage(item), blade = item?.id === 'sword' || item?.id === 'moon_blade';
         Player.swing = 1;
-        this.ready = Survival.time + (item?.id === 'sword' ? 0.32 : 0.42);
+        this.ready = Survival.time + (blade ? 0.32 : 0.42);
         Sound.play('swing', Player.x);
         // A sword reaches all that stand there
         let hits = 0;
         for (const n of [...NPCs.entities]) {
             const dx = n.x - Player.x, k = NPCs.KINDS[n.type];
-            if (n.hp <= 0 || !!n.under !== Player.under || dx * Player.facing < -14 || Math.abs(dx) - k.w / 2 > (item?.id === 'sword' ? 62 : 50) || n.y > Player.y + 62 || n.y + k.h < Player.y - 14) continue;
+            if (n.hp <= 0 || !!n.under !== Player.under || dx * Player.facing < -14 || Math.abs(dx) - k.w / 2 > (blade ? 62 : 50) || n.y > Player.y + 62 || n.y + k.h < Player.y - 14) continue;
             const crit = Math.random() < 0.12 || !Player.grounded && Player.vy < -60;
             NPCs.hurt(n, Math.round(dmg * (crit ? 1.8 : 0.9 + Math.random() * 0.2)), Player.facing, crit);
-            if (++hits && item?.id !== 'sword') break;
+            if (item?.id === 'moon_blade') n.chill = Survival.time + 1.5;
+            if (++hits && !blade) break;
         }
-        if (hits) { if (item?.durability !== undefined) Inventory.consumeHandItem(isSecondHand, item.id === 'sword' ? 0.6 : 1); Pads.rumble(Seats.cur, 0.35, 70); }
+        if (hits) { if (item?.durability !== undefined) Inventory.consumeHandItem(isSecondHand, blade ? 0.6 : 1); Pads.rumble(Seats.cur, 0.35, 70); }
         return hits;
     },
 
@@ -162,7 +166,7 @@ let Actions = {
         switch (id) {
             case undefined: this.gather(null, isSecondHand, held); break;
             case 'axe': case 'pickaxe': if (!this.gather(id, isSecondHand, held) && id === 'pickaxe') this.dig(item, isSecondHand, held); else if (id === 'axe' && Player.actionTimer <= 0) this.strike(item, isSecondHand); break;
-            case 'sword': this.strike(item, isSecondHand); break;
+            case 'sword': case 'moon_blade': this.strike(item, isSecondHand); break;
             case 'shovel': this.dig(item, isSecondHand, held); break;
             case 'shotgun': this.shoot(item, isSecondHand); break;
             case 'hammer': Crafting.toggle(); break;
@@ -274,6 +278,7 @@ let Actions = {
     },
     sleep() {
         if (Player.stats.sleep > 97) { Game.showMessage('You are not tired.', 1.2); return; }
+        if (Moons.now()) { Game.showMessage(`No one sleeps under the ${Moons.now().name}.`, 2); return; }
         Player.state = 'sleeping';
         Game.showMessage(SpatialSyncDB.players.length > 1 ? 'Good night. The night is short when all of you sleep.' : 'Good night. Time flies while you sleep.', 2.5);
     },
@@ -409,7 +414,7 @@ let Actions = {
         s.shake = Math.max(s.shake, 0.35);
         Pads.rumble(s, 0.8, 120);
         World.fx('shot', x, y, { dx, dy });
-        NPCs.damageInLine(x, y, dx, dy, 480, 62, Player.under);
+        NPCs.damageInLine(x, y, dx, dy, 480, 62 * (1 + 0.1 * (item.plus || 0)), Player.under);
         Inventory.consumeHandItem(isSecondHand, 0.5);
     },
     // Without a mouse one aims at who is in front

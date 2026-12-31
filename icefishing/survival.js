@@ -32,12 +32,6 @@ const Survival = {
     setClock(d) { Object.assign(this, d); this.isNight = this.nightAt(this.timeOfDay); },
 
     nightAt(t) { return t < 0.2 || t > 0.8; },
-    // Every third night, till the Beacon is lit
-    isBloodMoon() {
-        const evening = this.timeOfDay < 0.5 ? this.dayCount - 1 : this.dayCount;
-        return this.isNight && evening > 0 && evening % 3 === 0 && !Town.beaconLit();
-    },
-
     update(dt) {
         this.time += dt;
         // The night is short when everyone sleeps
@@ -50,10 +44,10 @@ const Survival = {
             Seats.each(() => Game.showMessage(`Day ${this.dayCount}`, 3));
             if (Network.isHost) this.midnight();
         }
-        const wasNight = this.isNight;
+        const wasNight = this.isNight, moon = Moons.now();
         this.isNight = this.nightAt(this.timeOfDay);
-        if (!wasNight && this.isNight && this.isBloodMoon()) { Seats.each(() => Game.showMessage('The Blood Moon rises...', 4)); Sound.play('howl'); }
-        if (wasNight && !this.isNight) this.dawn();
+        if (!wasNight && Moons.now()) Moons.rise(Moons.now());
+        if (wasNight && !this.isNight) { if (moon) Moons.set(moon); this.dawn(); }
 
         if (Network.isHost) {
             if (!this.stormActive) { this.stormCooldown -= dt; if (this.stormCooldown <= 0) this.startStorm(); }
@@ -93,9 +87,9 @@ const Survival = {
         if (Player.under) {
             // Below it is always the same, and there is no wind
             const d = Player.dungeon;
-            Player.currentTemp = Player.feelsLikeTemp = -6 - level * 1.5 - (d?.theme === 'ice' ? 4 : 0);
+            Player.currentTemp = Player.feelsLikeTemp = -6 - level * 1.5 - Math.min(8, Moons.stage()) - (d?.theme === 'ice' ? 4 : 0);
         } else {
-            Player.currentTemp = day - level * 3;
+            Player.currentTemp = day - level * 3 - Math.min(8, Moons.stage()) * 1.5 - (Moons.has('cold') ? 12 : 0);
             Player.feelsLikeTemp = Player.currentTemp - (this.stormActive ? this.stormIntensity * 15 : 0);
         }
     },
@@ -123,10 +117,11 @@ const Survival = {
     },
 
     // The farthest of the players has the worst weather
-    startStorm() {
-        const level = Math.max(0, ...SpatialSyncDB.players.map(p => Difficulty.getLevel(p.x)));
+    startStorm(long = 0) {
+        const level = Moons.stage() * 0.7 + Math.max(0, ...SpatialSyncDB.players.map(p => Difficulty.getLevel(p.x)));
         this.stormActive = true;
         this.stormTimer = 15 + level * 5 + Math.random() * (25 + level * 5);
+        if (long) this.stormTimer = long;
         this.stormIntensity = Math.min(1, Math.min(1, 0.4 + level * 0.1) + Math.random() * Math.max(0.1, 0.6 - level * 0.05));
         World.tell('A snowstorm is coming!', 3);
         Network.broadcastGlobal('time', this.clock());
@@ -171,7 +166,7 @@ const Survival = {
         const { width: w, height: h } = view, under = Player.under;
         const night = this.isNight ? 0.4 + 0.2 * (1 - Math.abs(this.timeOfDay - 0.5) * 2) : Math.max(0, 0.3 - Math.sin(this.timeOfDay * Math.PI) * 0.4);
         if (night > 0.05 && !under) {
-            ctx.fillStyle = this.isBloodMoon() ? `rgba(60,0,0,${night * 0.45})` : `rgba(5,5,25,${night * 0.45})`;
+            ctx.fillStyle = Moons.now() ? `rgba(${Moons.now().tint},${night * 0.45})` : `rgba(5,5,25,${night * 0.45})`;
             ctx.fillRect(0, 0, w, h);
         }
         // Fires glow through the dark
@@ -184,7 +179,7 @@ const Survival = {
             ctx.globalCompositeOperation = 'source-over';
         }
         if (under) return;
-        if (this.stormActive) { ctx.fillStyle = `rgba(200,210,220,${this.stormIntensity * 0.3})`; ctx.fillRect(0, 0, w, h); }
+        if (this.stormActive) { ctx.fillStyle = `rgba(200,210,220,${this.stormIntensity * (this.isNight ? 0.12 : 0.3)})`; ctx.fillRect(0, 0, w, h); }
         this.renderSnow(ctx, view);
     }
 };

@@ -34,17 +34,22 @@ const RepairBase = {
         return out;
     },
 
+    // What can be done with a thing here
+    work(item) {
+        if (!item?.maxDurability) return null;
+        if (item.durability < item.maxDurability) return { cost: this.cost(item), label: 'REPAIR', done: 'Repaired', act: () => { item.durability = item.maxDurability; } };
+        return this.better?.(item) || null;
+    },
     repairItem() {
-        const item = this.repairSlot;
-        if (!item || !item.maxDurability || item.durability >= item.maxDurability) return;
-        const cost = this.cost(item);
-        if (!Inventory.payCost(cost)) { Game.showMessage(`Not enough! Need ${this.words(cost)}.`, 2); return; }
-        item.durability = item.maxDurability;
+        const item = this.repairSlot, w = this.work(item);
+        if (!w) return;
+        if (!Inventory.payCost(w.cost)) { Game.showMessage(`Not enough! Need ${this.words(w.cost)}.`, 2); return; }
+        w.act();
         this.used();
         Sound.play('build', Player.x);
-        Game.showMessage(`Repaired ${item.name} for ${this.words(cost)}!`, 2);
+        Game.showMessage(`${w.done} ${item.name} for ${this.words(w.cost)}!`, 2);
     },
-    words(cost) { return Object.keys(cost).map(k => k === 'money' ? `$${cost[k]}` : `${cost[k]} ${k === 'firewood' ? 'Wood' : 'Rock'}`).join(' + '); },
+    words(cost) { return Object.keys(cost).map(k => k === 'money' ? `$${cost[k]}` : `${cost[k]} ${{ firewood: 'Wood', rock: 'Rock', iron: 'Iron', gem: 'Gem' }[k]}`).join(' + '); },
     used() { },
 
     render(ctx, canvasW, canvasH) {
@@ -58,15 +63,16 @@ const RepairBase = {
         if (!item) return;
         Inventory.renderItemIcon(ctx, item, b.x + 8, b.y + 8, b.w - 16);
         ctx.textAlign = 'center';
-        if (item.maxDurability && item.durability < item.maxDurability) {
-            const cost = this.cost(item), can = Inventory.canAfford(cost);
+        const w = this.work(item);
+        if (w) {
+            const can = Inventory.canAfford(w.cost);
             ctx.fillStyle = can ? '#a3d2ca' : '#ff7b54'; ctx.font = '10px monospace';
-            ctx.fillText(this.words(cost), b.x + b.w / 2, b.y + b.h + 14);
+            ctx.fillText(this.words(w.cost), b.x + b.w / 2, b.y + b.h + 14);
             ctx.textAlign = 'left';
-            this.ui.repairButtonBounds = UIMenu.renderActionButton(ctx, panel, b.y, b.h, 'REPAIR', can ? '#336633' : '#663333');
+            this.ui.repairButtonBounds = UIMenu.renderActionButton(ctx, panel, b.y, b.h, w.label, can ? '#336633' : '#663333');
         } else {
             ctx.fillStyle = '#888'; ctx.font = '12px monospace';
-            ctx.fillText(item.maxDurability ? 'Fully repaired' : 'Cannot repair', b.x + b.w / 2, b.y + b.h + 36);
+            ctx.fillText(item.maxDurability ? 'As good as it gets' : 'Cannot repair', b.x + b.w / 2, b.y + b.h + 36);
         }
         ctx.textAlign = 'left';
     }
@@ -74,7 +80,16 @@ const RepairBase = {
 let RepairShop = Object.assign(Object.create(RepairBase), {
     title: 'REPAIR STATION',
     welcome: 'Welcome to the Repair Station!',
-    help: ['Put in a worn tool, weapon or', 'piece of clothing.', '', 'It costs a quarter of a new one.'],
+    help: ['Put in a worn tool, weapon or', 'piece of clothing.', '', 'It costs a quarter of a new one.', '', 'Weapons and clothes in good shape', 'can be tempered: stronger, warmer.', 'Each lit Beacon allows two more.'],
     ui: structuredClone(RepairBase.ui),
-    cost(item) { return { money: Math.max(1, Math.floor((item.cost?.money || 0) / 4)) }; }
+    cost(item) { return { money: Math.max(1, Math.floor((item.cost?.money || 0) / 4)) }; },
+    better(item) {
+        const n = item.plus || 0;
+        if (n >= Moons.temper() || !Actions.DAMAGE[item.id] && item.id !== 'shotgun' && item.category !== 'clothing') return null;
+        const gem = Math.min(8, Math.floor(n / 2));
+        return {
+            cost: { money: Math.min(900, 60 * (n + 1)), iron: Math.min(20, 2 + n), ...(gem ? { gem } : {}) }, label: `TEMPER +${n + 1}`, done: 'Tempered',
+            act: () => { item.plus = n + 1; item.name = `${Inventory.ITEMS[item.id].name} +${item.plus}`; }
+        };
+    }
 });

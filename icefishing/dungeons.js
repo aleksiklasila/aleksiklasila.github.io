@@ -224,7 +224,7 @@ const Dungeons = {
         const s = this.state(d);
         if (!d._awake) {
             d._awake = true;
-            if (s.cleared && Survival.dayCount >= s.cleared + this.REFILL_DAYS) this.refill(d, s);
+            if (s.cleared && (Survival.dayCount >= s.cleared + this.REFILL_DAYS || (s.stage || 0) < Moons.stage())) this.refill(d, s);
             if (!s.seen) { s.seen = true; Quests.note('find', 'dungeon', 1); }
             for (const r of d.rooms) if (!s.slain[r.id]) this.people(d, r);
         }
@@ -246,7 +246,7 @@ const Dungeons = {
                     for (const o of doors()) o.open = true;
                     if (!left) {
                         s.slain = { ...s.slain, [r.id]: 1 };
-                        World.chests.push({ x: r.x, y: r.y, loot: true, dun: d.id, inventory: this.loot(d, Math.random, 1.2) });
+                        World.chests.push({ x: r.x, y: r.y, loot: true, dun: d.id, inventory: this.loot(d, Math.random, 1.2 + Moons.stage() * .2) });
                         World.fx('poof', r.x, r.y + 10);
                         World.tell('The doors open. A chest is left behind.', 2.5, r.x);
                     } else for (const n of NPCs.entities.filter(n => n.room === r.id)) NPCs.entities.remove(n);
@@ -271,8 +271,9 @@ const Dungeons = {
         if (r?.kind !== 'ambush') s.slain = { ...s.slain, [npc.room]: 1 };
         if (npc.type !== 'frost_king') return;
         s.cleared = Survival.dayCount;
-        const inv = this.loot(d, Math.random, 2.5);
-        inv[8] = Inventory.createItem('relic'); inv[9] = Inventory.createItem('gem', 1 + Math.floor(d.level / 2)); inv[10] = Inventory.createItem('money', Math.floor(120 + d.level * 80));
+        s.stage = Moons.stage();
+        const inv = this.loot(d, Math.random, 2.5 + Math.min(4, Moons.stage() * .3));
+        inv[8] = Inventory.createItem('relic'); inv[9] = Inventory.createItem('gem', 1 + Math.floor(d.level / 2)); inv[10] = Inventory.createItem('money', Math.min(1000, Math.floor(120 + (d.level + Moons.extra()) * 80)));
         World.chests.push({ x: npc.x, y: r.y, loot: true, dun: d.id, inventory: inv });
         World.tell(`${d.name} is cleared!`, 5);
         Quests.note('clear', 'dungeon', 1);

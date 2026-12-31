@@ -56,7 +56,10 @@ let Inventory = {
         iron: { id: 'iron', name: 'Iron', stackable: true, maxStack: 20, usable: false, category: 'resource', cost: { money: 25 } },
         gem: { id: 'gem', name: 'Ice Gem', stackable: true, maxStack: 10, usable: false, category: 'material', cost: { money: 160 } },
         key: { id: 'key', name: 'Old Key', stackable: true, maxStack: 5, usable: false, category: 'material', cost: {} },
-        relic: { id: 'relic', name: 'Frost Relic', stackable: true, maxStack: 5, usable: false, category: 'material', cost: {} }
+        relic: { id: 'relic', name: 'Frost Relic', stackable: true, maxStack: 5, usable: false, category: 'material', cost: {} },
+        moon_shard: { id: 'moon_shard', name: 'Moon Shard', stackable: true, maxStack: 30, usable: false, category: 'material', cost: { money: 60 } },
+        moon_blade: { id: 'moon_blade', name: 'Moon Blade', stackable: false, maxStack: 1, usable: true, category: 'weapon', cost: { money: 600 }, maxDurability: 160 },
+        king_coat: { id: 'king_coat', name: 'King\'s Coat', stackable: false, maxStack: 1, usable: false, category: 'clothing', cost: { money: 700 }, maxDurability: 400 }
     },
 
     // What one reads about them
@@ -66,11 +69,18 @@ let Inventory = {
         firewood: 'Builds things and feeds fires.', raw_fish: 'Hold it near a fire to cook it.', raw_fish_large: 'Hold it near a fire to cook it.', cooked_fish: 'Fills 30 hunger.', cooked_fish_large: 'Fills 50 hunger.', smoked_fish: 'Fills 40 hunger and 10 health. Sells well.',
         torch: 'Light in the hand or on the ground.', shovel: 'Digs up bait. Under the ground it digs tunnels.', simple_bridge: 'Walk over water.', rock: 'Builds things.', pickaxe: 'Mines rocks, ore and tunnels.',
         anvil: 'Repairs tools with wood and rock.', chest: 'Keeps 40 stacks.', shotgun: 'Strong when close. Wears out.', hide: 'Wear it: warm down to -25.', coat: 'Wear it: warm down to -32.',
-        sword: 'The best thing against what lives below.', bandage: 'Heals 40 health.', fuel: 'Fills the tank of a vehicle.', iron: 'From ore below. For better tools and lamps.', gem: 'Worth a lot in a shop.', key: 'Opens an iron door below.', relic: 'Three of them light the Beacon.',
+        sword: 'The best thing against what lives below.', bandage: 'Heals 40 health.', fuel: 'Fills the tank of a vehicle.', iron: 'From ore below. For better tools and lamps.', gem: 'Worth a lot in a shop.', key: 'Opens an iron door below.', relic: 'For the Beacon. Frost Kings keep them.', moon_shard: 'Fell from a moon. For the Beacon and the best gear.',
+        moon_blade: 'Cuts all in reach, and chills them.', king_coat: 'Wear it: warm down to -45. Stops half of each blow.',
         fish_egg: 'Hatches in water.', tree_egg: 'Grows into a tree.', polar_bear_egg: 'Better leave it alone.', money: 'Buys things.'
     },
 
 
+
+    // Clothes: down to how many degrees, and what part of a blow comes through
+    WARM: { hide: -25, coat: -32, king_coat: -45 },
+    GUARD: { hide: 0.8, coat: 0.65, king_coat: 0.5 },
+    safeTemp() { const c = this.clothing; return (this.WARM[c?.id] ?? -10) - (c?.plus || 0) * 1.5; },
+    guard() { const c = this.clothing; return (this.GUARD[c?.id] ?? 1) / (1 + 0.06 * (c?.plus || 0)); },
 
     init() {
         this.bag = new Array(this.BAG_SIZE).fill(null);

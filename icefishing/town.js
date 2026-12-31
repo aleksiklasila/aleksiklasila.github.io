@@ -13,7 +13,7 @@ const Town = {
         outfitter: { name: 'Outfitter', w: 136, h: 108, at: 20, cost: { money: 260, firewood: 20, rock: 15 }, about: 'Coats, swords and bandages.' },
         smokehouse: { name: 'Smokehouse', w: 96, h: 104, at: 23.8, cost: { money: 120, firewood: 15, rock: 10 }, about: 'Turns raw fish into smoked fish.' },
         house_2: { name: 'House', w: 110, h: 98, at: 27.4, home: true, cost: { money: 220, firewood: 25, rock: 10 }, about: 'More people, who pay $15 each day.' },
-        beacon: { name: 'The Beacon', w: 80, h: 190, at: 31.3, cost: { relic: 3, firewood: 30, rock: 40, iron: 10 }, about: 'Its light ends the Blood Moons for ever.' },
+        beacon: { name: 'The Beacon', w: 80, h: 190, at: 31.3 },
         trader: { name: 'Trading Post', w: 130, h: 110, built: true, away: true }
     },
     WORK: 25, // Seconds until something is built
@@ -30,7 +30,6 @@ const Town = {
 
     get(kind) { return World.buildings.byId('b_' + kind); },
     has(kind) { return this.get(kind)?.state === 'done'; },
-    beaconLit() { return !!World.buildings?.byId && this.has('beacon'); },
     homes() { return World.buildings.filter(b => this.KINDS[b.kind].home && b.state === 'done').length; },
     // Where a building is or will be
     taken(x, w) { return World.buildings.near(x - 200, x + 200).some(b => Math.abs(b.x - x) < (this.KINDS[b.kind].w + w) / 2 - 8); },
@@ -38,9 +37,10 @@ const Town = {
     offers(add) {
         for (const b of World.buildings.near(Player.x - 100, Player.x + 100)) {
             const k = this.KINDS[b.kind], at = { x: b.x, y: b.y }, more = { last: 14 }, reach = Math.max(46, k.w / 2 - 4);
-            if (b.state === 'plot') add(at, 46, 60, 60, `Build here: ${k.name}`, () => this.plan(b), more);
+            if (b.kind === 'beacon' && b.state !== 'work') add(at, 46, 60, 90, b.level ? 'The Beacon' : 'Build here: The Beacon', () => Moons.open(b), more);
+            else if (b.state === 'plot') add(at, 46, 60, 60, `Build here: ${k.name}`, () => this.plan(b), more);
             else if (b.state === 'work') add(at, reach, k.w, 70, `${k.name}: ${Math.max(1, Math.ceil(b.ready - Survival.time))} s to go`, () => { }, more);
-            else if (!k.home && b.kind !== 'watchtower' && b.kind !== 'beacon') add(at, reach, k.w, k.h, b.kind === 'town_hall' ? `Town Hall${b.cash ? ` ($${b.cash} for you)` : ''}` : `Enter: ${k.name}`, () => this.enter(b), more);
+            else if (!k.home && b.kind !== 'watchtower') add(at, reach, k.w, k.h, b.kind === 'town_hall' ? `Town Hall${b.cash ? ` ($${b.cash} for you)` : ''}` : `Enter: ${k.name}`, () => this.enter(b), more);
         }
     },
 
@@ -80,7 +80,7 @@ const Town = {
                 return [row('raw_fish', s, 1), row('raw_fish_large', l, 2)];
             }); break;
             case 'town_hall': Board.open('TOWN HALL', `${2 + this.homes() * 2} people live here. ${World.buildings.filter(b => b.state === 'plot').length} plots wait to be built on.`, b.x, () => [
-                { icon: 'money', title: b.cash ? `Take the rent  $${b.cash}` : 'Rent', detail: `$${this.homes() * 15 + 5} come in each morning`, can: b.cash > 0, act: () => { const n = b.cash; b.cash = 0; Inventory.addItem('money', n); World.fx('gold', b.x, b.y + 20); } },
+                { icon: 'money', title: b.cash ? `Take the rent  $${b.cash}` : 'Rent', detail: `$${this.rent()} come in each morning`, can: b.cash > 0, act: () => { const n = b.cash; b.cash = 0; Inventory.addItem('money', n); World.fx('gold', b.x, b.y + 20); } },
                 ...Quests.rows()
             ]); break;
         }
@@ -91,40 +91,46 @@ const Town = {
         const l = [
             ...Dungeons.dungeons.filter(d => !d.home && !Dungeons.state(d).cleared).sort((a, b) => a.level - b.level).slice(0, 4).map(d => `"${d.name} lies ${way(d.worldX)}. ${d.level < 1.5 ? 'Not too bad for a start.' : 'Take a sword with you.'}"`),
             ...World.buildings.filter(b => b.kind === 'trader').map(b => `"A trader camps ${way(b.x)}. Pays the full price."`),
-            '"The Frost King leaps. Do not stand on the ground when he lands!"', '"Ore glitters below. A pickaxe digs through anything but the deepest rock."', '"Three relics, they say, would light the old Beacon."'
+            '"The Frost King leaps. Do not stand on the ground when he lands!"', '"Ore glitters below. A pickaxe digs through anything but the deepest rock."', '"Moon Shards and relics feed the Beacon. But each moon it breaks calls a worse one."', `"The ${Moons.at(Moons.stage()).name}? ${Moons.at(Moons.stage()).about}"`
         ];
         Game.showMessage(l[Math.floor(Math.random() * l.length)], 7);
     },
 
     // ---- on the host
 
+    rent() { return Math.round((this.homes() * 15 + 5) * (1 + Moons.stage() * 0.4)); },
     dawn() {
         const hall = this.get('town_hall');
-        if (hall) hall.cash = Math.min(900, hall.cash + this.homes() * 15 + 5);
+        if (hall) hall.cash = Math.min(900, hall.cash + this.rent());
     },
     update(dt) {
         if (!Network.isHost) return;
+        Moons.update();
         for (const b of World.buildings) {
             if (b.state === 'work' && Survival.time >= b.ready) {
                 b.state = 'done';
-                World.fx('build', b.x, b.y + 30);
+                                World.fx('build', b.x, b.y + 30);
                 World.fx('gold', b.x, b.y + 60);
-                World.tell(b.kind === 'beacon' ? 'THE BEACON BURNS! The Blood Moon will never rise again. You have saved the town!' : `${this.KINDS[b.kind].name} is ready!`, b.kind === 'beacon' ? 14 : 4);
+                if (b.kind === 'beacon') Moons.broken(b); else World.tell(`${this.KINDS[b.kind].name} is ready!`, 4);
                 Sound.play('good', b.x);
                 Quests.note('build', 'town', 1);
             }
             if (b.kind !== 'watchtower' || b.state !== 'done') continue;
-            b._wait = (b._wait || 0) - dt;
-            if (b._wait > 0) continue;
-            b._wait = 0.5;
-            let best = null, near = 640;
-            for (const n of NPCs.entities) { const d = Math.abs(n.x - b.x); if (!n.under && n.hp > 0 && d < near && (n.type !== 'polar_bear' || n.aggro)) { near = d; best = n; } }
-            if (!best) continue;
-            b._wait = 1.5;
-            const dx = best.x - b.x, dy = best.y + 25 - (b.y + 140), l = Math.hypot(dx, dy) || 1, life = l / 1100;
-            World.fx('arrow', b.x, b.y + 140, { vx: dx / l * 1100, vy: dy / l * 1100, life });
-            NPCs.hurt(best, 20, 0, false);
+            this.shoot(b, 140, 20, 1.5, 640, dt);
         }
+    },
+    // A tower, which gets better along with what it shoots at
+    shoot(b, up, much, wait, near, dt) {
+        b._wait = (b._wait || 0) - dt;
+        if (b._wait > 0) return;
+        b._wait = 0.5;
+        let best = null;
+        for (const n of NPCs.entities) { const d = Math.abs(n.x - b.x); if (!n.under && n.hp > 0 && d < near && (n.type !== 'polar_bear' || n.aggro)) { near = d; best = n; } }
+        if (!best) return;
+        b._wait = wait;
+        const dx = best.x - b.x, dy = best.y + 25 - (b.y + up), l = Math.hypot(dx, dy) || 1, life = l / 1100;
+        World.fx('arrow', b.x, b.y + up, { vx: dx / l * 1100, vy: dy / l * 1100, life });
+        NPCs.hurt(best, much * (1 + 0.25 * Moons.stage()), 0, false);
     },
 
     // ---- drawing
@@ -142,7 +148,7 @@ const Town = {
             }
             if (b.state === 'work') {
                 // It grows behind the scaffold
-                const t = Math.max(0, Math.min(1, 1 - (b.ready - Survival.time) / this.WORK)), h = k.h * t;
+                const t = b.level ? 1 : Math.max(0, Math.min(1, 1 - (b.ready - Survival.time) / this.WORK)), h = k.h * t;
                 ctx.save(); ctx.beginPath(); ctx.rect(x - k.w / 2, y - h, k.w, h + 4); ctx.clip();
                 Assets.draw(ctx, b.kind, x - k.w / 2, y - k.h + 3, k.w, k.h); ctx.restore();
                 for (let up = 0; up < k.h - 20; up += 68) Assets.draw(ctx, 'scaffold', x - k.w / 2 - 6, y - up - 68, k.w + 12, 70);
@@ -157,7 +163,7 @@ const Town = {
         this.folk(ctx, x0, x1);
     },
 
-    SAYS: ['Cold today, is it not?', 'The ice holds. Mostly.', 'My cousin went into the mine...', 'Stay near the fire at night.', 'Have you been to the Town Hall?', 'A bear ate my lunch once.', 'We could use an inn!', 'Red moon, bad moon.', 'Fish bite best below.'],
+    SAYS: ['Cold today, is it not?', 'The ice holds. Mostly.', 'My cousin went into the mine...', 'Stay near the fire at night.', 'Have you been to the Town Hall?', 'A bear ate my lunch once.', 'We could use an inn!', 'Every third night, stay awake.', 'We break one moon, a worse one comes.', 'Fish bite best below.'],
     // People walk about by day. Where they are only depends on the time.
     folk(ctx, x0, x1) {
         const mid = World.originX();

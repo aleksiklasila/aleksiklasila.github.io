@@ -317,10 +317,10 @@ const World = {
         if (dark < 0.05) return;
         const { camera, width, height } = view, base = height * 0.6 + camera.y;
         const land = x => base - this.groundY(camera.x - width / 2 + x);
-        const blood = Survival.isBloodMoon();
+        const moon = Moons.now();
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        if (!blood && Survival.dayCount % 2 === 0) {
+        if (!moon && Survival.dayCount % 2 === 0) {
             for (let x = 0; x < width; x += 14) {
                 const w = (x + camera.x * 0.05) / 260, y = height * 0.14 + Math.sin(w + Survival.time * 0.05) * 30 + Math.sin(w * 2.7 - Survival.time * 0.09) * 14 + camera.y * 0.1;
                 const h = 60 + Math.sin(w * 5 + Survival.time * 0.4) * 26, a = dark * 0.16 * (0.6 + 0.4 * Math.sin(w * 1.7 + Survival.time * 0.13));
@@ -334,14 +334,14 @@ const World = {
             const x = ((i * 7919 % 1000) / 1000 * (width + 60) - camera.x * 0.02 % (width + 60) + (width + 60) * 2) % (width + 60) - 30, y = (i * 104729 % 1000) / 1000 * height * 0.5 + camera.y * 0.1;
             if (y > land(x) - 40) continue;
             ctx.globalAlpha = dark * (0.35 + 0.35 * Math.sin(Survival.time * 1.5 + i * 2.1));
-            ctx.fillStyle = blood ? '#ffb0a0' : '#dfe9ff';
+            ctx.fillStyle = moon ? moon.color : '#dfe9ff';
             ctx.fillRect(x, y, 1 + (i % 7 === 0), 1 + (i % 7 === 0));
         }
         const mt = ((t + 0.5) % 1 - 0.2) / 0.6, mx = width * mt, my = height * (0.34 - Math.sin(Math.max(0, Math.min(1, mt)) * Math.PI) * 0.22) + camera.y * 0.1;
         if (my < land(mx) - 60) {
             ctx.globalAlpha = dark;
-            this.glow(ctx, mx, my, 60, blood ? '200,30,20' : '150,180,230');
-            ctx.fillStyle = blood ? '#c83a2a' : '#e8eefc';
+            this.glow(ctx, mx, my, 60, moon ? moon.glow : '150,180,230');
+            ctx.fillStyle = moon ? moon.disc : '#e8eefc';
             ctx.beginPath(); ctx.arc(mx, my, 13, 0, Math.PI * 2); ctx.fill();
         }
         ctx.restore();
@@ -467,7 +467,7 @@ const World = {
             for (let i = col.length - 1; i >= 0; i--) {
                 const f = col[i];
                 if (!f.lit || f.permanent) continue;
-                f.fuel -= dt * 0.8;
+                f.fuel -= dt * (Moons.has('cold') && f.y > this.groundY(f.x) - 30 ? 1.8 : 0.8);
                 if (f.fuel <= 0) { this.fx('poof', f.x, f.y + 8); col.splice(i, 1); }
             }
         }

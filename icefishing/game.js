@@ -352,7 +352,7 @@ const Game = {
         // Hurt: the edges turn red. Cold: they turn white.
         const cold = Math.max(0, 1 - Player.stats.warmth / 25), low = Math.max(0, 1 - Player.stats.health / 35), a = Math.max(Player.flash * 0.5, low * (0.3 + Math.sin(Survival.time * 5) * 0.12));
         if (a > 0.02) this.edges(ctx, s, 'red', a);
-        if (Survival.stormActive && !Player.under) this.edges(ctx, s, 'white', 0.25 + Survival.stormIntensity * 0.4);
+        if (Survival.stormActive && !Player.under) this.edges(ctx, s, 'white', (0.25 + Survival.stormIntensity * 0.4) * (Survival.isNight ? 0.4 : 1));
         if (cold > 0.02) this.edges(ctx, s, 'white', cold * 0.55);
     },
 
@@ -396,11 +396,12 @@ const Game = {
         let sunDirX = Math.cos(sunAngle), sunDirY = -Math.sin(sunAngle); // Negative because screen Y grows downward
         // Keep sun mostly bright during the day, fading entirely at midnight
         let sun = Math.max(0, Math.sin(Survival.timeOfDay * Math.PI) * 1.5) * (Survival.stormActive ? 0.4 : 1), color = [1, 0.98, 0.92];
-        if (Survival.isBloodMoon()) {
+        const moon = Moons.now();
+        if (moon) {
             // Opposite in the sky to the sun, dimmer than daytime
             sunDirX = -sunDirX; sunDirY = -sunDirY;
-            sun = Survival.stormActive ? 0.8 : 1;
-            color = [1, 0, 0];
+            color = moon.light.slice(0, 3);
+            sun = (Survival.stormActive ? 0.8 : 1) * moon.light[3] * (moon.powers.has('dark') ? Math.min(1, 0.15 / moon.light[3]) : 1);
         } else if (sunDirY > -0.06) {
             // A little moonlight, so that one finds home
             sunDirX = -sunDirX * 0.6; sunDirY = -Math.max(0.5, Math.abs(sunDirY));
@@ -416,7 +417,7 @@ const Game = {
         const flicker = 1 + Math.sin(Survival.time * 11) * 0.02 + Math.sin(Survival.time * 17) * 0.02;
         for (const f of World.campfires.near(x0, x1)) if (f.lit) put(f.x, f.y + 15, 400 * flicker, ...(f.isBlue ? [0.3, 0.7, 1] : [1, 0.65, 0.25]), 0.9);
         for (const t of World.torches.near(x0, x1)) if (t.lit) put(t.x, t.y + 20, 300 * flicker, 1, 0.7, 0.3, 0.8);
-        for (const o of World.structures.near(x0, x1)) if (o.kind === 'lamp') put(o.x, o.y + 58, 320, 1, 0.85, 0.55, 0.85);
+        for (const o of World.structures.near(x0, x1)) if (o.kind === 'lamp') put(o.x, o.y + 58, 320, 1, 0.85, 0.55, 0.85); else if (o.kind === 'moon_lamp') put(o.x, o.y + 58, 380, 0.75, 0.55, 1, 0.9);
         if (Survival.isNight) for (const b of World.buildings.near(x0, x1)) if (b.state === 'done') put(b.x, b.y + (b.kind === 'beacon' ? 175 : 50), b.kind === 'beacon' ? 700 : 190, ...(b.kind === 'beacon' ? [0.5, 0.85, 1, 1] : [1, 0.75, 0.4, 0.5]));
         for (const p of SpatialSyncDB.players) if (p.light && !p.dead) put(p.x, p.y + 35, 300 * flicker, 1, 0.7, 0.3, 0.8);
         for (const v of World.vehicles) if (v.riders.length && v.fuel > 0 && v.x > x0 && v.x < x1) { put(v.x + v.facing * 120, v.y + 40, 260, 1, 0.95, 0.8, 0.7); put(v.x + v.facing * 40, v.y + 30, 150, 1, 0.95, 0.8, 0.6); }
@@ -463,7 +464,8 @@ const Game = {
         if (item) {
             const lines = [Inventory.ABOUT[item.id] || ''];
             if (item.maxDurability) lines.push(`Condition ${Math.ceil(item.durability / item.maxDurability * 100)}%`);
-            if (Actions.DAMAGE[item.id]) lines.push(`Damage ${Actions.DAMAGE[item.id]}`);
+            if (Actions.DAMAGE[item.id]) lines.push(`Damage ${Math.round(Actions.damage(item))}`);
+            if (item.plus) lines.push(`Tempered ${item.plus} of ${Moons.temper()} times`);
             if (Shop.isOpen && item.cost?.money) lines.push(`Sells for $${Shop.value(item)}`);
             UIMenu.tip(ctx, at.x, at.y, item.name + (item.count > 1 ? ' x' + item.count : ''), lines, s.uiW, s.uiH);
         } else if (sale) UIMenu.tip(ctx, at.x, at.y, `${sale.name}  $${Shop.price(sale.id)}`, [Inventory.ABOUT[sale.id] || '', ...(Actions.DAMAGE[sale.id] ? [`Damage ${Actions.DAMAGE[sale.id]}`] : []), `You have ${Inventory.countItem(sale.id)}`], s.uiW, s.uiH);
@@ -524,13 +526,15 @@ const Game = {
         ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fillRect(startX - 5, y + 3, 280, 56);
         let x = startX + this.label(ctx, `Day ${Survival.dayCount}  ${String(h).padStart(2, '0')}:${String(m - m % 5).padStart(2, '0')}`, startX, y + 17, font, Survival.isNight ? '#a0a0e8' : '#ffffaa') + 6;
         const place = Player.dungeon, flags = [];
-        if (Survival.isBloodMoon()) flags.push(['☾ BLOOD MOON', '#ff5040']);
+        const moon = Moons.now();
+        if (moon) flags.push(['☾ ' + moon.name.toUpperCase(), moon.color]);
         else if (Survival.stormActive && !Player.under) flags.push(['⚠ STORM', '#ff8060']);
+        if (Moons.tonight()) { const m = Moons.at(Moons.stage()); flags.push([`☾ ${m.name.toUpperCase()} TONIGHT`, m.color]); }
         if (Survival.fast) flags.push(['⏩', '#c0c0ff']);
         if (Player.shelter) flags.push([`🏕 IN ${Player.shelter.name || 'CABIN'}`, '#80d080']);
         if (Player.stats && World.heatAt(Player.x, Player.y)) flags.push(['♨ WARM', '#ffb060']);
         for (const [t, c] of flags.slice(0, 2)) x += this.label(ctx, t, x, y + 17, 'bold 11px monospace', c) + 4;
-        const feels = Player.feelsLikeTemp, worn = World.heatAt(Player.x, Player.y) ? -99 : { hide: -25, coat: -32 }[Inventory.clothing?.id] ?? -10;
+        const feels = Player.feelsLikeTemp, worn = World.heatAt(Player.x, Player.y) ? -99 : Inventory.safeTemp();
         x = startX + this.label(ctx, `Temp: ${Player.currentTemp.toFixed(0)}°C`, startX, y + 34, font, '#ffaa44') + 6;
         this.label(ctx, `(Feels: ${feels.toFixed(0)}°C${feels < worn ? ', too cold!' : ''})`, x, y + 34, font, feels < worn ? '#ff9080' : '#ccccff');
 
