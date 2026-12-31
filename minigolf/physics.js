@@ -11,7 +11,7 @@ const PART = [], ON = {}
 
 export class Ball {
   constructor(hole, x, y, z) { this.hole = hole; this.f = {}; this.put(x, y, z) }
-  put(x, y, z) { Object.assign(this, { x, y, z, vx: 0, vy: 0, vz: 0, on: true, rest: 0, time: 0, state: 'still', pipe: null, track: null, ground: 'turf', air: 0 }); return this }
+  put(x, y, z) { Object.assign(this, { x, y, z, vx: 0, vy: 0, vz: 0, on: true, rest: 0, time: 0, state: 'still', pipe: null, rides: null, free: 1, ground: 'turf', air: 0 }); return this }
   // a: which way, v: how fast
   strike(a, v) { this.vx = Math.cos(a) * v; this.vz = Math.sin(a) * v; this.vy = 0; this.rest = this.time = this.air = this.kicks = 0; this.state = 'rolls'; return this }
   get speed() { return len(this.vx, this.vy, this.vz) }
@@ -35,7 +35,6 @@ export class Ball {
     const { hole, f } = this, dt = STEP
     this.time += dt
     if (this.pipe) return this.travel(says)
-    if (this.track) return this.ride(says)
     hole.time = this.still ? NaN : t
     this.vy -= G * dt
     const all = len(this.vx, this.vy, this.vz)
@@ -70,6 +69,11 @@ export class Ball {
     if (c) gap = true
     for (const p of hole.pipes) { const c = this.cups(p, says); if (c === 2) return; if (c) gap = true }
 
+    let rail = null
+    for (const k of hole.tracks) if (this.ride(k, says)) rail = k
+    // It may leave the surface for a moment, which is no news.
+    if (rail) { if (!this.rides && this.free > .2) says?.('rail', 1); this.free = 0 } else { const was = this.free; this.free += dt; if (was < .05 && this.free >= .05 && hole.tracks.some(k => k.loop && this.y > k.box[2] + .55 && this.y < k.box[3] && len(this.x - k.pts[0][0], this.z - k.pts[0][2]) < k.loop * 1.5)) says?.('drop', 1) }
+    this.rides = rail
     const feet = this.y - BALL
     this.on = false
     if (!gap && hole.floor(this.x, this.z, feet, f)) {
@@ -84,7 +88,13 @@ export class Ball {
         this.on = v < .25
       }
     }
-    if (this.on) {
+    // On a track there is hardly any drag. It lies still there like elsewhere.
+    if (rail) {
+      this.on = true; this.ground = 'rail'; this.air = 0
+      const v = this.speed, k = Math.max(0, 1 - .3 * dt / (v || 1)); this.vx *= k; this.vy *= k; this.vz *= k
+      this.rest = v < .045 ? this.rest + dt : 0
+      if (this.rest > .25) this.end('still')
+    } else if (this.on) {
       this.air = 0
       const z = hole.zone(f.p, f.s, f.t), g = this.ground = z?.type || 'turf'
       if (g === 'boost') {
@@ -106,7 +116,6 @@ export class Ball {
         this.vx += ex * k; this.vz += ez * k
       }
       this.pushed = g === 'boost'
-      for (const k of hole.tracks) if (this.enter(k, says)) return
       if (g === 'spring' && len(this.vx, this.vz) > .5) { this.vy = z.v; this.y += .004; this.on = false; this.rest = 0; says?.('spring', 1); return }
       const v = this.speed, less = (DRAG[g] ?? DRAG.turf) * (g === 'belt' || g === 'table' ? .15 : 1) * dt
       if (v <= less) { this.vx = this.vy = this.vz = 0; this.rest += dt } else { const k = 1 - less / v; this.vx *= k; this.vy *= k; this.vz *= k; this.rest = v < .045 ? this.rest + dt : 0 }
@@ -141,49 +150,57 @@ export class Ball {
     }
     if (d > c.r) return 0
     if (this.y < c.y - BALL * .9) {
-      if (c === this.hole.cup) { this.end('in'); says?.('in', 1) } else { this.pipe = { p: c, u: 0 }; says?.('pipe', 1) }
+      if (c === this.hole.cup) { this.end('in'); says?.('in', 1) } else { this.pipe = { p: c, s: 0, v: Math.max(.8, this.speed) }; says?.('pipe', 1) }
       return 2
     }
     return 1
   }
-  // Onto a track, at either end of it.
-  enter(k, says) {
-    for (const e of [0, 1]) {
-      const p = k.pts[e ? k.pts.length - 1 : 0], dx = p[0] - this.x, dz = p[2] - this.z
-      if (dx * dx + dz * dz > k.catch * k.catch || Math.abs(p[1] - this.y) > .06) continue
-      on(k, e ? k.long : 0, ON)
-      const way = e ? -1 : 1, v = (this.vx * ON.dx + this.vz * ON.dz) * way, h = (dx * ON.dx + dz * ON.dz) * way
-      // Just as it goes over the end, and it has to go along it.
-      if (h > .03 || h < -.09 || v < .25 || v < this.speed * .5) continue
-      this.track = { k, u: e ? k.long - .01 : .01, v: v * way, time: 0 }
-      says?.('rail', 1)
-      return true
+  // Against a track: its surface, from above and from below, and its lips.
+  // Nothing holds the ball there but its own speed.
+  ride(k, says) {
+    if (!on(k, this.x, this.y, this.z, ON)) return false
+    let { h, t } = ON
+    const { nx, ny, nz, mx, my, mz } = ON
+    if (h < -BALL) {
+      // From the outside.
+      const d = -BALL * 2 - h; this.x += nx * d; this.y += ny * d; this.z += nz * d
+      const v = this.vx * nx + this.vy * ny + this.vz * nz
+      if (v > 0) { this.vx -= nx * v * 1.4; this.vy -= ny * v * 1.4; this.vz -= nz * v * 1.4; if (v > .3) says?.('wall', v) }
+      return false
     }
-    return false
+    // The lips.
+    const free = k.w - BALL, over = Math.abs(t) - free
+    if (over > 0) {
+      const q = Math.sign(t), v = (this.vx * mx + this.vy * my + this.vz * mz) * q
+      this.x -= mx * q * over; this.y -= my * q * over; this.z -= mz * q * over
+      if (v > 0) { const j = v * (v > .15 ? 1.45 : 1) * q; this.vx -= mx * j; this.vy -= my * j; this.vz -= mz * j; if (v > .25) says?.('wall', v) }
+    }
+    if (h > .0015) return false
+    const v = this.vx * nx + this.vy * ny + this.vz * nz
+    if (h < 0) { this.x -= nx * h; this.y -= ny * h; this.z -= nz * h }
+    if (v < 0) {
+      const hard = v < -.9 && this.rides !== k, j = -v * (hard ? 1.3 : 1)
+      this.vx += nx * j; this.vy += ny * j; this.vz += nz * j
+      // Along a curve it is only turned, which takes no speed away.
+      if (this.rides === k) { const s = this.speed, u = Math.min(0, v + G * STEP * ny); if (s > .05) { const f = Math.sqrt(1 + u * u / (s * s)); this.vx *= f; this.vy *= f; this.vz *= f } }
+      else if (hard) says?.('land', -v)
+    }
+    return true
   }
-  ride(says) {
-    const r = this.track, { k } = r
-    on(k, clamp(r.u, 0, k.long), ON)
-    r.v -= G * ON.dy * STEP
-    r.v -= Math.sign(r.v) * Math.min(Math.abs(r.v), .35 * STEP)
-    r.u += r.v * STEP; r.time += STEP
-    on(k, clamp(r.u, 0, k.long), ON)
-    const near = Math.min(1, r.time * 9)
-    this.x += (ON.x - this.x) * near; this.y += (ON.y - this.y) * near; this.z += (ON.z - this.z) * near
-    this.vx = ON.dx * r.v; this.vy = ON.dy * r.v; this.vz = ON.dz * r.v
-    this.on = true; this.ground = 'rail'; this.rest = 0
-    // Too slow at the top of a loop, and it falls.
-    const falls = k.loop && r.v * r.v / k.loop + G * ON.up < 0
-    if (falls || r.u <= 0 || r.u >= k.long || r.time > 12) { this.track = null; this.on = false; if (falls) says?.('drop', 1) }
-  }
+  // Down a pipe: it falls, rubs against it, and comes out as fast as it then is.
   travel(says) {
-    const { p } = this.pipe, l = p.path, n = l.length - 1
-    this.pipe.u += STEP * 5 / p.long
-    const u = Math.min(1, this.pipe.u) * n, i = Math.min(n - 1, u | 0), k = u - i
-    for (const [j, a] of ['x', 'y', 'z'].entries()) this[a] = l[i][j] + (l[i + 1][j] - l[i][j]) * k
-    if (this.pipe.u < 1) return
+    const { p } = this.pipe, l = p.path
+    p.at ||= l.reduce((a, q, i) => (a.push(i ? a[i - 1] + len(q[0] - l[i - 1][0], q[1] - l[i - 1][1], q[2] - l[i - 1][2]) : 0), a), [])
+    let i = 1
+    while (i < l.length - 1 && p.at[i] < this.pipe.s) i++
+    const d = p.at[i] - p.at[i - 1], a = l[i - 1], b = l[i], o = this.pipe
+    o.v = Math.max(.8, o.v + (-G * (b[1] - a[1]) / d - .6 * o.v * o.v) * STEP)
+    o.s += o.v * STEP
+    const k = clamp((o.s - p.at[i - 1]) / d, 0, 1)
+    this.x = a[0] + (b[0] - a[0]) * k; this.y = a[1] + (b[1] - a[1]) * k; this.z = a[2] + (b[2] - a[2]) * k
+    if (o.s < p.at.at(-1)) return
     this.pipe = null
-    this.vx = Math.cos(p.out) * p.v; this.vy = 0; this.vz = Math.sin(p.out) * p.v
+    this.vx = Math.cos(p.out) * o.v; this.vy = 0; this.vz = Math.sin(p.out) * o.v
     says?.('pop', 1)
   }
 }

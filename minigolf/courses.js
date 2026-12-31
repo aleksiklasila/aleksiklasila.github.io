@@ -10,7 +10,9 @@ export const TOUR = 'tour'
 // In place of one length: some of each.
 export const MIXED = LONGS.length
 const spots = [...SPOTS, TOUR]
-export const pool = (place, level, long) => GOOD[place][level][long].split(' ').map(v => ({ seed: parseInt(v.slice(0, -1), 36), par: +v.at(-1) }))
+// Each is: how rough it was made, how hard it was found to be, its par, its seed.
+// They are in order, the easiest first, and rank tells where it is, from 0 to 1.
+export const pool = (place, level, long) => GOOD[place][level][long].split(' ').map((v, i, l) => ({ tier: +v[0], hard: parseInt(v.slice(1, 3), 36) / 20, par: +v[3], seed: parseInt(v.slice(4), 36), rank: i / l.length }))
 
 export const codeOf = c => LETTERS[spots.indexOf(c.place)] + (c.level + 1) + LENGTHS.indexOf(c.count) + c.long + c.seed.toString(36).toUpperCase()
 export function courseOf(code) {
@@ -19,7 +21,7 @@ export function courseOf(code) {
 }
 export const anySeed = () => Math.random() * 36 ** 4 | 0
 
-const holes = (place, level, long) => pool(place, level, long).map(h => ({ ...h, place, level, long, kind: kindOf(place, level, h.seed) }))
+const holes = (place, level, long) => pool(place, level, long).map(h => ({ ...h, place, level, long, kind: kindOf(place, h.tier, h.seed) }))
 // Which holes, with their pars. No idea comes twice as long as there are others.
 export function plan({ place, level, count, long, seed }) {
   const rnd = dice(seed * 40503 + level * 97 + spots.indexOf(place) * 11 + long * 6151), used = new Set(), all = {}, out = []
@@ -33,14 +35,22 @@ export function plan({ place, level, count, long, seed }) {
     if (!free.length) { used.clear(); free = l.filter(h => !out.includes(h)) }
     // The carousel is mostly luck, so it comes seldom.
     // A kind first and then one of its holes, so that the common ones do not win.
-    const every = [...new Set(free.map(h => h.kind))], kinds = every.length > 1 && rnd() < .8 ? every.filter(k => k !== 'carousel') : every, easy = i || count < 4 ? [] : kinds.filter(k => ['lane', 'dogleg', 'crown', 'tunnel', 'mill'].includes(k)), k = (easy.length ? easy : kinds)[rnd() * (easy.length || kinds.length) | 0], some = free.filter(h => h.kind === k)
+    const every = [...new Set(free.map(h => h.kind))], kinds = every.length > 1 && rnd() < .8 ? every.filter(k => k !== 'carousel') : every, k = kinds[rnd() * kinds.length | 0], some = free.filter(h => h.kind === k)
     used.add(k); out.push(some[rnd() * some.length | 0])
   }
-  return out
+  // It gets harder on the way: in each place the easiest one comes first.
+  const spot = out.map((h, i) => [from(i), h]), next = {}
+  for (const [p] of spot) next[p] ||= spot.filter(o => o[0] === p).map(o => o[1]).sort((a, b) => a.rank - b.rank)
+  return spot.map(([p]) => next[p].shift())
 }
-// Some hole of one kind, to try it. not: the seed it had before.
+// Some hole of one kind, to try it. not: the seed it had before. Not every kind
+// is there at each difficulty, as a labyrinth is never easy: then the nearest.
 export function one(place, level, long, kind, not) {
-  const p = place === TOUR ? SPOTS[Math.random() * SPOTS.length | 0] : place, l = holes(p, level, long === MIXED ? Math.random() * MIXED | 0 : long).filter(h => h.kind === kind), some = l.filter(h => h.seed !== not), all = some.length ? some : l
-  return all.length ? all[Math.random() * all.length | 0] : null
+  const p = place === TOUR ? SPOTS[Math.random() * SPOTS.length | 0] : place, n = long === MIXED ? Math.random() * MIXED | 0 : long
+  for (const v of [0, 1, 2, 3].sort((a, b) => Math.abs(a - level) - Math.abs(b - level))) {
+    const l = holes(p, v, n).filter(h => h.kind === kind), some = l.filter(h => h.seed !== not), all = some.length ? some : l
+    if (all.length) return all[Math.random() * all.length | 0]
+  }
+  return null
 }
-export const make = h => Object.assign(build(h.place, h.level, h.seed, h.long), { par: h.par })
+export const make = h => Object.assign(build(h.place, h.tier, h.seed, h.long), { par: h.par, level: h.level })

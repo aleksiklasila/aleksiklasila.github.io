@@ -99,27 +99,40 @@ export class Mind {
   best(from, when, tries) { const g = this.think(from, when, tries); for (;;) { const r = g.next(); if (r.done) return r.value } }
 }
 
-// Plays a hole some times and says how it was.
-export function judge(hole, rounds = 5, tries = 90, rnd = dice(hole.seed * 31 + 7)) {
-  const flow = new Flow(hole), { tee } = hole, way = flow.dist(tee.x, tee.y - BALL, tee.z), limit = LIMIT + 2 * (hole.long || 0)
-  if (way >= 99) return { bad: 'no way to the cup' }
-  const mind = new Mind(hole, rnd, { a: .034, p: .07 }, flow), all = []
-  let outs = 0
+// Someone who plays now and then, and someone who plays well.
+const SOME = { a: .036, p: .1 }, GOOD = { a: .015, p: .035 }
+// Plays a hole some times: how many strokes it took, and how often it was out.
+function games(hole, off, rounds, tries, limit, rnd, flow) {
+  const { tee } = hole, mind = new Mind(hole, rnd, off, flow), all = []
+  let outs = 0, first = null
   for (let i = 0; i < rounds; i++) {
     const b = new Ball(hole, tee.x, tee.y, tee.z)
-    let n = 0, t = rnd() * 9
+    let n = 0, t = 0
+    // Each plan for the tee is good for two rounds.
+    if (i % 2 === 0) first = mind.best(tee, rnd() * 9, Math.round(tries * 1.5))
     while (b.state !== 'in' && n < limit) {
-      const from = { x: b.x, y: b.y, z: b.z }, s = mind.slip(mind.best(from, t, tries))
+      const from = { x: b.x, y: b.y, z: b.z }, s = mind.slip(n ? mind.best(from, t, tries) : first)
       roll(b, s.a, speedOf(s.p), s.t); t = s.t + b.time; n++
       if (b.state === 'out') { n++; outs++; b.put(from.x, from.y, from.z) }
     }
     all.push(b.state === 'in' ? n : limit + 2)
   }
-  const mean = all.reduce((a, b) => a + b) / rounds
+  return { mean: all.reduce((a, b) => a + b) / rounds, worst: Math.max(...all), least: Math.min(...all), outs: outs / rounds, mind }
+}
+// Says how a hole is. hard: the strokes it takes someone, with all that misses
+// cost, and once more those that someone good would not have needed.
+export function judge(hole, rounds = hole.long > 1 ? 6 : 8, tries = 45, rnd = dice(hole.seed * 31 + 7)) {
+  const flow = new Flow(hole), { tee } = hole, way = flow.dist(tee.x, tee.y - BALL, tee.z), limit = LIMIT + 2 * (hole.long || 0)
+  if (way >= 99) return { bad: 'no way to the cup' }
+  const good = games(hole, GOOD, hole.long > 1 ? 3 : 4, 70, limit, rnd, flow)
+  if (good.worst > limit) return { bad: 'not done' }
+  const par = clamp(Math.round(good.mean + .2), 2, 9)
   // Whether it can be done with one stroke, and how likely by chance.
   let aces = 0
-  const N = hole.long ? 240 : 700, ghost = mind.ghost
+  const N = hole.long > 1 ? 90 : hole.long ? 200 : 500, { ghost } = good.mind
   for (let i = 0; i < N; i++) { const k = i % 3, a = k ? tee.a + bell(rnd) * (k === 1 ? .25 : .06) : rnd() * TAU; roll(ghost.put(tee.x, tee.y, tee.z), a, speedOf(.2 + rnd() * .8), rnd() * hole.period * 3); if (ghost.state === 'in') aces++ }
-  const par = clamp(Math.round(mean + .3), 2, 9)
-  return { way, mean, worst: Math.max(...all), outs, aces: aces / N, par, bad: Math.max(...all) > limit ? 'not done' : mean > 6 + (hole.long || 0) ? 'too hard' : aces === 0 && Math.min(...all) >= par ? 'no way under par' : aces / N > .3 ? 'too easy' : '' }
+  if (aces === 0 && good.least >= par && par < 5) return { bad: 'no way under par' }
+  if (aces / N > .3) return { bad: 'too easy' }
+  const some = games(hole, SOME, rounds, tries, limit, rnd, flow)
+  return { way, par, good: good.mean, some: some.mean, outs: some.outs, aces: aces / N, hard: some.mean * 2 - good.mean, bad: '' }
 }

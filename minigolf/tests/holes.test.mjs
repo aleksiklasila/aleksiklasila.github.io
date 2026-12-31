@@ -11,19 +11,32 @@ test('a seed always gives the same hole', () => {
   for (const kind in KINDS) assert.equal(flat(build('canyon', 2, 11, 2, kind)), flat(build('canyon', 2, 11, 2, kind)))
   assert.notEqual(flat(build('canyon', 2, 11, 0, 'lane')), flat(build('canyon', 2, 12, 0, 'lane')))
 })
-test('there are plenty of each kind everywhere, and nothing in them collides', () => {
+test('there are plenty everywhere, and nothing in them collides', () => {
+  const kinds = new Set()
   for (const p of SPOTS) for (const l of LEVELS.keys()) for (const long of LONGS.keys()) {
-    const all = pool(p, l, long), n = {}
-    for (const { seed, par } of all) { assert.ok(par >= 2 && par <= 9); const h = build(p, l, seed, long); n[h.kind] = (n[h.kind] || 0) + 1; assert.equal(clash(h), '', `${p} ${l} ${long} ${seed} ${h.kind}`) }
-    assert.equal(Object.keys(n).length, Object.keys(KINDS).length)
+    const all = pool(p, l, long), n = new Set()
+    for (const { tier, seed, par } of all) { assert.ok(par >= 2 && par <= 9); const h = build(p, tier, seed, long); n.add(h.kind); kinds.add(h.kind); assert.equal(clash(h), '', `${p} ${l} ${long} ${seed} ${h.kind}`) }
+    assert.ok(all.length >= 36 && n.size >= 20, `${p} ${l} ${long}: ${all.length} ${n.size}`)
   }
+  assert.equal(kinds.size, Object.keys(KINDS).length)
+})
+test('each level is harder than the one before, whatever the place and the length', () => {
+  for (const p of SPOTS) for (const long of LONGS.keys()) for (let l = 0; l < 4; l++) {
+    const all = pool(p, l, long).map(h => h.hard)
+    assert.ok(all.every((v, i) => !i || v >= all[i - 1]))
+    if (l) assert.ok(all[0] >= pool(p, l - 1, long).at(-1).hard, `${p} ${l} ${long}`)
+  }
+  // The cup is the same for all: only the way there differs.
+  assert.equal(new Set(SPOTS.flatMap(p => [0, 1, 2, 3].map(l => make({ ...pool(p, l, 0)[0], place: p, level: l, long: 0 }).cup.r))).size, 1)
+  // And a round starts with its easiest hole.
+  for (let seed = 0; seed < 20; seed++) { const l = plan({ place: 'winter', level: seed % 4, count: 9, long: 1, seed }); assert.ok(l.every((h, i) => !i || h.rank >= l[i - 1].rank)) }
 })
 test('some of them, played again (if not: node minigolf/tools/seeds.mjs)', () => {
-  for (const [i, p] of SPOTS.entries()) { const l = pool(p, i, i), h = l[(i * 31 + 5) % l.length], j = judge(build(p, i, h.seed, i), 4, 60); assert.equal(j.bad, '', `${p} ${h.seed}`); assert.equal(j.par, h.par, 'physics or holes changed: run tools/seeds.mjs') }
+  for (const [i, p] of SPOTS.entries()) { const l = pool(p, i, i), h = l[(i * 31 + 5) % l.length], j = judge(build(p, h.tier, h.seed, i)); assert.equal(j.bad, '', `${p} ${h.seed}`); assert.equal(j.par, h.par, 'physics or holes changed: run tools/seeds.mjs'); assert.ok(Math.abs(j.hard - h.hard) < .1) }
 })
 test('the length one asks for is what one gets', () => {
   // How far it is along the ground from the tee to the cup.
-  const way = long => { let sum = 0, n = 0; for (const p of SPOTS) for (const { seed } of pool(p, 1, long).slice(0, 12)) { const h = build(p, 1, seed, long), d = new Flow(h).dist(h.tee.x, h.tee.y, h.tee.z); assert.ok(d < 99); sum += d; n++ } return sum / n }
+  const way = long => { let sum = 0, n = 0; for (const p of SPOTS) for (const { tier, seed } of pool(p, 1, long).slice(0, 12)) { const h = build(p, tier, seed, long), d = new Flow(h).dist(h.tee.x, h.tee.y, h.tee.z); assert.ok(d < 99); sum += d; n++ } return sum / n }
   const l = [...LONGS.keys()].map(way)
   for (let i = 1; i < l.length; i++) assert.ok(l[i] > l[i - 1] * 1.25, l.join())
   for (const count of LENGTHS) for (let long = 0; long < MIXED; long++) assert.ok(plan({ place: 'garden', level: 0, count, long, seed: 9 }).every(h => h.long === long))

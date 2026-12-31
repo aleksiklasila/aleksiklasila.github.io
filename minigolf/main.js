@@ -16,13 +16,20 @@ const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag)
 
 // ---- settings
 
+// How much one sees of where the ball will go: how far, and past how many walls.
+const LINES = [{ name: 'Long', far: 6.5, hits: 3 }, { name: 'Medium', far: 3.5, hits: 2 }, { name: 'Short', far: 1.6, hits: 1 }, { name: 'Very short', far: .7, hits: 0 }, { name: 'None', far: 0, hits: 0 }]
+// How far off the computer's strokes are.
+const BOTS = [{ name: 'Weak', a: .075, p: .16 }, { name: 'Fair', a: .05, p: .11 }, { name: 'Good', a: .032, p: .075 }, { name: 'Strong', a: .018, p: .042 }]
+
 // What the page with settings has. Vibration only for who wants it.
-const PREFS = { sound: true, loud: .8, effects: 1, around: .5, vibrate: false, sens: 1, swing: false, dead: .14, sharp: 'auto', shadows: true, fly: true, trail: true, names: true }
+const PREFS = { sound: true, loud: .8, effects: 1, around: .5, vibrate: false, sens: 1, swing: false, dead: .14, sharp: 'auto', shadows: true, fly: true, trail: true, names: true, line: 1, foe: 1 }
 const FIRST = { ...PREFS, place: 'garden', level: 0, count: 9, long: 1, people: 1, bots: 0, whole: false, best: {}, aces: 0, told: 0 }
 let set = { ...FIRST }
 try { set = { ...FIRST, ...JSON.parse(localStorage.minigolf || '{}') } } catch { }
 if (![...SPOTS, TOUR].includes(set.place)) set.place = 'garden'
 if (!LEVELS[set.level]) set.level = 0
+if (!LINES[set.line]) set.line = 1
+if (!BOTS[set.foe]) set.foe = 1
 if (!LENGTHS.includes(set.count)) set.count = 9
 if (![...LONGS.keys(), MIXED].includes(set.long)) set.long = 1
 set.people = clamp(set.people | 0, 0, 6); set.bots = clamp(set.bots | 0, 0, 3)
@@ -34,7 +41,6 @@ const view = new View($('screen'))
 // Makes the settings count.
 const apply = () => { Object.assign(sound, { on: set.sound, level: set.loud, effects: set.effects, around: set.around }); view.quality(set.sharp, set.shadows) }
 apply()
-const BOTS = [{ a: .075, p: .16 }, { a: .055, p: .12 }, { a: .038, p: .085 }, { a: .024, p: .055 }]
 let lasts = []
 let course = null, round = null, hole = null, balls = [], aim = 0, power = .4, mode = 'menu', clock = 0, u = 0, ball = null, from = null, above = false, plans = [], mind = null, wait = 0, sheet = null, bounces = 0, dirty = true, topYaw = 0, demo = 0, show = false, flow = null
 // mode: menu, fly, aim, bot, roll, rest, card. What stops the clock is a sheet.
@@ -109,7 +115,7 @@ function begin() {
   from = { x: ball.x, y: ball.y, z: ball.z }
   if (p.bot) {
     if (mind?.hole !== hole) mind = new Mind(hole)
-    mind.off = BOTS[course.level]
+    mind.off = BOTS[set.foe]
     mode = 'bot'; wait = { think: mind.think(from, clock + 2.4, 60), plan: null, at: clock + 1 }
   } else mode = 'aim'
   hud()
@@ -159,7 +165,7 @@ function after() {
   card(true)
 }
 function records() {
-  const key = `${course.place} ${course.level} ${course.count} ${course.long}`
+  const key = `v2 ${course.place} ${course.level} ${course.count} ${course.long}`
   round.players.forEach((p, i) => { if (!p.bot && !(set.best[key] <= round.total(i))) { round.record = set.best[key] !== undefined; set.best[key] = round.total(i) } })
   save()
 }
@@ -252,13 +258,15 @@ function home() {
   page = 'home'
   const change = o => { const place = set.place; Object.assign(set, o); if (set.people + set.bots < 1) set.people = 1; save(); home(); if (set.place !== place || 'long' in o) showcase() }
   const count = (label, k, min, max) => el('div', { className: 'row' }, el('span', {}, label), el('div', { className: 'step' }, ...[-1, 0, 1].map(d => d ? Object.assign(button(d < 0 ? '−' : '+', () => change({ [k]: clamp(set[k] + d, min, max) })), { ariaLabel: `${d < 0 ? 'Fewer' : 'More'}: ${label}` }) : el('b', {}, String(set[k])))))
-  const best = set.best[`${set.place} ${set.level} ${set.count} ${set.long}`]
+  const best = set.best[`v2 ${set.place} ${set.level} ${set.count} ${set.long}`]
   draw(
     pick('Place', [...SPOTS.map(k => [k, PLACES[k].name]), [TOUR, 'Tour']], set.place, place => change({ place })),
     el('div', { className: 'row' }, pick('Difficulty', LEVELS.map((l, i) => [i, l.name]), set.level, level => change({ level })), el('p', { className: 'about' }, LEVELS[set.level].about)),
+    pick('Aiming line', LINES.map((l, i) => [i, l.name]), set.line, line => change({ line })),
     pick('Holes', LENGTHS.map(n => [n, String(n)]), set.count, n => change({ count: n })),
     el('div', { className: 'row' }, pick('Hole length', [...LONGS.map((l, i) => [i, l.name]), [MIXED, 'Mixed']], set.long, long => change({ long })), el('p', { className: 'about' }, LONGS[set.long]?.about || 'Some of each length')),
     el('div', { className: 'two' }, count('Players', 'people', set.bots ? 0 : 1, 6), count('Computer players', 'bots', 0, 3)),
+    set.bots ? pick('Computer plays', BOTS.map((b, i) => [i, b.name]), set.foe, foe => change({ foe })) : null,
     set.people + set.bots > 1 ? pick('Turns', [[false, 'One stroke each'], [true, 'A whole hole each']], set.whole, whole => change({ whole })) : null,
     el('div', { className: 'acts' }, button('Play', () => start({ place: set.place, level: set.level, count: set.count, long: set.long, seed: anySeed() }), true), button('Practice', () => { tries(); $('menu').scrollTop = 0 }), button('How to play', helps), button('Settings', () => { page = 'settings'; draw(...settings(home)) })),
     el('p', { className: 'about' }, best !== undefined ? `Your best here: ${best} strokes` : 'Another course every round')
@@ -297,7 +305,7 @@ function settings(back) {
     part('Vibration', yes('Vibration (phone and controller)', 'vibrate', () => rumble(.6, 120))),
     part('Controls', slide('Aiming speed', 'sens', .3, 2.2, .1), yes('Controller: strike with the right stick', 'swing'), slide('Controller: dead zone', 'dead', .04, .35, .01)),
     part('Picture', sharp, yes('Shadows', 'shadows'), yes('Trail behind the ball', 'trail'), line('Full screen', button(document.fullscreenElement ? 'Leave' : 'Open', full))),
-    part('Game', yes('Fly over each hole first', 'fly'), yes('Show results over the cup', 'names'), ...(round ? [] : [line('Play a course by its code', el('div', { className: 'acts' }, code, button('Play', go))), says])),
+    part('Game', pick('Aiming line', LINES.map((l, i) => [i, l.name]), set.line, v => { set.line = v; dirty = true; again() }), pick('Computer plays', BOTS.map((b, i) => [i, b.name]), set.foe, v => { set.foe = v; again() }), yes('Fly over each hole first', 'fly'), yes('Show results over the cup', 'names'), ...(round ? [] : [line('Play a course by its code', el('div', { className: 'acts' }, code, button('Play', go))), says])),
     el('div', { className: 'acts' }, button('Back', back, true), button('Reset settings', () => { Object.assign(set, PREFS); again() }))]
 }
 function full() { try { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' })?.catch(() => { }) } catch { } }
@@ -305,7 +313,7 @@ function full() { try { document.fullscreenElement ? document.exitFullscreen() :
 // Behind the menu one flies around some hole of the place.
 function showcase() {
   const p = set.place === TOUR ? SPOTS[Math.random() * 4 | 0] : set.place, l = plan({ place: p, level: 1, count: 9, long: set.long, seed: anySeed() })
-  load(l.find(h => ['leap', 'mill', 'loop', 'rail', 'tower', 'draw', 'overpass', 'bridge', 'uturn', 'tunnel', 'islands', 'switchback', 'coaster', 'pond', 'crossing'].includes(h.kind)) || l[0]); demo = 0
+  load(l.find(h => ['leap', 'mill', 'loop', 'rail', 'tower', 'draw', 'overpass', 'bridge', 'uturn', 'tunnel', 'islands', 'switchback', 'coaster', 'pond', 'crossing', 'maze', 'plateau'].includes(h.kind)) || l[0]); demo = 0
   view.line([]); view.u.ball.value.set(0, 999, 0)
 }
 
@@ -344,16 +352,16 @@ const menu = new Menu({
 })
 keep(() => !!round && !sheet)
 
-// Where the ball would go. How much of it one gets to see is the difficulty.
+// Where the ball would go, as far as one wants to see it.
 const ghost = new Ball({ near() { } }, 0, 0, 0)
 function preview() {
-  const l = LEVELS[course.level], pts = [], a = aim + (pulled?.a || 0)
+  const l = LINES[set.line], pts = [], a = aim + (pulled?.a || 0)
   ghost.hole = hole; ghost.still = true; ghost.put(ball.x, ball.y, ball.z).strike(a, speedOf(Math.max(power, .01)))
   let far = 0, last = 0, hits = 0, x = ball.x, z = ball.z
-  for (let i = 0; i < 2400 && ghost.state === 'rolls' && far < l.guide && hits <= l.bounces; i++) {
+  for (let i = 0; i < 2400 && ghost.state === 'rolls' && far < l.far && hits <= l.hits; i++) {
     ghost.step(0, w => { if (w === 'wall' || w === 'kick') hits++ })
     far += Math.hypot(ghost.x - x, ghost.z - z); x = ghost.x; z = ghost.z
-    if (far - last > Math.max(.1, l.guide / 40)) { last = far; pts.push([ghost.x, ghost.y, ghost.z]) }
+    if (far - last > Math.max(.1, l.far / 40)) { last = far; pts.push([ghost.x, ghost.y, ghost.z]) }
   }
   view.line(pts)
 }
