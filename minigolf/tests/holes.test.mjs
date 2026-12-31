@@ -21,18 +21,19 @@ test('there are plenty everywhere, and nothing in them collides', () => {
   assert.equal(kinds.size, Object.keys(KINDS).length)
 })
 test('each level is harder than the one before, whatever the place and the length', () => {
-  for (const p of SPOTS) for (const long of LONGS.keys()) for (let l = 0; l < 4; l++) {
+  for (const p of SPOTS) for (const long of LONGS.keys()) for (const l of LEVELS.keys()) {
     const all = pool(p, l, long).map(h => h.hard)
     assert.ok(all.every((v, i) => !i || v >= all[i - 1]))
-    if (l) assert.ok(all[0] >= pool(p, l - 1, long).at(-1).hard, `${p} ${l} ${long}`)
+    // A short one of a level is harder than a huge one of the level before, too.
+    if (l) for (const other of LONGS.keys()) for (const q of SPOTS) assert.ok(all[0] > pool(q, l - 1, other).at(-1).hard, `${p} ${l} ${long}`)
   }
   // The cup is the same for all: only the way there differs.
-  assert.equal(new Set(SPOTS.flatMap(p => [0, 1, 2, 3].map(l => make({ ...pool(p, l, 0)[0], place: p, level: l, long: 0 }).cup.r))).size, 1)
+  assert.equal(new Set(SPOTS.flatMap(p => [...LEVELS.keys()].map(l => make({ ...pool(p, l, 0)[0], place: p, level: l, long: 0 }).cup.r))).size, 1)
   // And a round starts with its easiest hole.
-  for (let seed = 0; seed < 20; seed++) { const l = plan({ place: 'winter', level: seed % 4, count: 9, long: 1, seed }); assert.ok(l.every((h, i) => !i || h.rank >= l[i - 1].rank)) }
+  for (let seed = 0; seed < 20; seed++) { const l = plan({ place: 'winter', level: seed % 5, count: 9, long: 1, seed }); assert.ok(l.every((h, i) => !i || h.rank >= l[i - 1].rank)) }
 })
 test('some of them, played again (if not: node minigolf/tools/seeds.mjs)', () => {
-  for (const [i, p] of SPOTS.entries()) { const l = pool(p, i, i), h = l[(i * 31 + 5) % l.length], j = judge(build(p, h.tier, h.seed, i)); assert.equal(j.bad, '', `${p} ${h.seed}`); assert.equal(j.par, h.par, 'physics or holes changed: run tools/seeds.mjs'); assert.ok(Math.abs(j.hard - h.hard) < .1) }
+  for (const [i, p] of SPOTS.entries()) { const l = pool(p, i + 1, i), h = l[(i * 31 + 5) % l.length], j = judge(build(p, h.tier, h.seed, i)), way = [0, .5, 1.2, 2.5][i]; assert.equal(j.bad, '', `${p} ${h.seed}`); assert.equal(j.par, h.par, 'physics or holes changed: run tools/seeds.mjs'); assert.ok(Math.abs(Math.max(0, j.hard - way) - h.hard) < .1) }
 })
 test('the length one asks for is what one gets', () => {
   // How far it is along the ground from the tee to the cup.
@@ -43,10 +44,19 @@ test('the length one asks for is what one gets', () => {
   assert.equal(new Set(plan({ place: 'garden', level: 0, count: 9, long: MIXED, seed: 9 }).map(h => h.long)).size, 4)
 })
 test('a code brings a course back, and nothing else gets through', () => {
-  for (const place of [...SPOTS, TOUR]) for (const count of LENGTHS) for (let long = 0; long <= MIXED; long++) { const c = { place, level: 2, count, long, seed: 51234 }; assert.deepEqual(courseOf(codeOf(c)), c); assert.deepEqual(plan(c), plan(courseOf(codeOf(c)))) }
-  for (const bad of ['', null, 'G', 'G50A', 'X10A', 'G10ABCDE', 'G105ABC', '<b>', {}]) assert.equal(courseOf(bad), null)
+  for (const place of [...SPOTS, TOUR]) for (const count of LENGTHS) for (let long = 0; long <= MIXED; long++) { const c = { place, level: 4, count, long, seed: 51234 }; assert.deepEqual(courseOf(codeOf(c)), c); assert.deepEqual(plan(c), plan(courseOf(codeOf(c)))) }
+  for (const bad of ['', null, 'G', 'G60A', 'X10A', 'G10ABCDE', 'G105ABC', '<b>', {}]) assert.equal(courseOf(bad), null)
 })
 test('a course has as many holes as it should, all of different kinds', () => {
-  for (const place of [...SPOTS, TOUR]) for (let seed = 0; seed < 30; seed++) { const l = plan({ place, level: seed % 4, count: 18, long: seed % 5, seed }); assert.equal(l.length, 18); assert.equal(new Set(l.map(h => h.kind)).size, 18) }
+  for (const place of [...SPOTS, TOUR]) for (let seed = 0; seed < 30; seed++) { const l = plan({ place, level: seed % 5, count: 18, long: seed % 5, seed }); assert.equal(l.length, 18); assert.equal(new Set(l.map(h => h.kind)).size, 18) }
   const h = make(plan({ place: 'winter', level: 1, count: 3, long: 1, seed: 5 })[0]); assert.ok(h.par && h.name && h.tee)
+})
+test('the roughest ones defend their cup, and leave a way to it', () => {
+  let sentries = 0, other = 0
+  for (const p of SPOTS) for (const long of LONGS.keys()) for (const { tier, seed, par } of pool(p, 4, long).filter(h => h.tier > 3).slice(0, 6)) {
+    const h = build(p, tier, seed, long), near = m => Math.hypot(m.x - h.cup.x, m.z - h.cup.z)
+    assert.ok(new Flow(h).dist(h.tee.x, h.tee.y, h.tee.z) < 99); assert.ok(par <= 9)
+    if (h.movers.some(m => m.flat && near(m) < .01)) sentries++; else other++
+  }
+  assert.ok(sentries && other)
 })

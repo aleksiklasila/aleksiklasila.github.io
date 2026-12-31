@@ -8,7 +8,8 @@ import { Ball, roll } from './physics.js'
 export class Flow {
   constructor(hole) {
     this.hole = hole
-    const gap = .24, nodes = this.nodes = [], cell = this.cell = new Map()
+    // Finer where the ways through are narrow.
+    const gap = hole.level > 3 ? .15 : .24, nodes = this.nodes = [], cell = this.cell = new Map()
     for (const p of hole.patches) {
       const put = (s, t) => {
         if (!p.inside(s, t, -.03)) return
@@ -122,7 +123,7 @@ function games(hole, off, rounds, tries, limit, rnd, flow) {
 // Says how a hole is. hard: the strokes it takes someone, with all that misses
 // cost, and once more those that someone good would not have needed.
 export function judge(hole, rounds = hole.long > 1 ? 6 : 8, tries = 45, rnd = dice(hole.seed * 31 + 7)) {
-  const flow = new Flow(hole), { tee } = hole, way = flow.dist(tee.x, tee.y - BALL, tee.z), limit = LIMIT + 2 * (hole.long || 0)
+  const flow = new Flow(hole), { tee } = hole, way = flow.dist(tee.x, tee.y - BALL, tee.z), limit = LIMIT + 2 * (hole.long || 0) + (hole.level > 3 ? 6 : 0)
   if (way >= 99) return { bad: 'no way to the cup' }
   const good = games(hole, GOOD, hole.long > 1 ? 3 : 4, 70, limit, rnd, flow)
   if (good.worst > limit) return { bad: 'not done' }

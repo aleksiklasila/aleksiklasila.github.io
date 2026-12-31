@@ -25,7 +25,7 @@ export class View {
     this.scene.add(this.hemi, this.sun, this.sun.target)
     // Shared by all materials: where the ball is that must not be hidden, and
     // which round holes are in the turf.
-    this.u = { ball: { value: new Vector3(0, 999, 0) }, open: { value: 0 }, holes: { value: Array.from({ length: 8 }, () => new Vector3(0, -99, 0)) }, wide: { value: Array(8).fill(0) } }
+    this.u = { ball: { value: new Vector3(0, 999, 0) }, open: { value: 0 }, holes: { value: Array.from({ length: 24 }, () => new Vector3(0, -99, 0)) }, wide: { value: Array(24).fill(0) } }
     this.balls = []
     this.ghostMat = new MeshBasicMaterial({ color: '#fff', transparent: true, opacity: .45, depthWrite: false }); this.ghostMat.depthFunc = 6
     // The line to aim by, and arrows that show how the ground slopes.
@@ -55,7 +55,7 @@ export class View {
         #endif
         vAt = (modelMatrix * at4).xyz;`)
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vAt; uniform vec3 uBall; uniform float uOpen; float seen = 1.; uniform vec3 uHoles[8]; uniform float uWide[8];`)
+        varying vec3 vAt; uniform vec3 uBall; uniform float uOpen; float seen = 1.; uniform vec3 uHoles[24]; uniform float uWide[24];`)
         .replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.a = seen;')
         .replace('#include <color_fragment>', `#include <color_fragment>
         {
@@ -72,7 +72,7 @@ export class View {
           // Dots in an even noise, fine enough to look like glass.
           float dots = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
           ${this.multi ? 'if (seen < .999) seen = clamp(seen + (dots - .5) * .25, 0., 1.);' : 'if (seen < .999 && seen < dots) discard;'}
-          ${turf ? `for (int i = 0; i < 8; i++) if (distance(vAt.xz, uHoles[i].xz) < uWide[i] && abs(vAt.y - uHoles[i].y) < .12) discard;
+          ${turf ? `for (int i = 0; i < 24; i++) if (distance(vAt.xz, uHoles[i].xz) < uWide[i] && abs(vAt.y - uHoles[i].y) < .12) discard;
           vec2 q = vAt.xz * 2.; float fade = clamp(1.4 - max(fwidth(q.x), fwidth(q.y)) * 3., 0., 1.);
           ${sand ? '' : 'diffuseColor.rgb *= 1. + (mod(floor(q.x) + floor(q.y), 2.) - .5) * .13 * fade;'}
           vec2 g = floor(vAt.xz * 90.); float grain = fract(sin(dot(g, vec2(12.9898, 78.233))) * 43758.5453);
@@ -89,8 +89,10 @@ export class View {
     if (this.group) { this.scene.remove(this.group); this.group.traverse(o => { o.geometry?.dispose(); o.isInstancedMesh && o.dispose(); if (o.material && o.material !== this.ghostMat) o.material.dispose() }) }
     const look = LOOKS[hole.place], g = this.group = new Group(), mat = o => this.material(o), { size } = hole
     this.look2 = look
-    ;[hole.cup, ...hole.pipes].forEach((c, i) => { this.u.holes.value[i].set(c.x, c.y, c.z); this.u.wide.value[i] = c.r })
-    for (let i = 1 + hole.pipes.length; i < 8; i++) this.u.wide.value[i] = 0
+    // Holes in round pieces are only cut out of the picture.
+    const cuts = [hole.cup, ...hole.pipes, ...hole.patches.filter(p => p.kind === 'disc').flatMap(p => p.voids.filter(v => v.r && Math.hypot(v.s, v.t) > .01).map(v => { const [x, z] = p.world(v.s, v.t); return { x, z, y: p.h(v.s, v.t), r: v.r } }))].slice(0, 24)
+    cuts.forEach((c, i) => { this.u.holes.value[i].set(c.x, c.y, c.z); this.u.wide.value[i] = c.r })
+    for (let i = cuts.length; i < 24; i++) this.u.wide.value[i] = 0
     const made = course(hole, mat); g.add(made); this.fans = made.fans || []
     this.bridges = hole.patches.filter(p => p.timed).map(p => { const o = bridge(p, look, mat); o.timed = p.timed; g.add(o)
       // Lights at both sides, as at a crossing.

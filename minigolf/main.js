@@ -165,7 +165,7 @@ function after() {
   card(true)
 }
 function records() {
-  const key = `v2 ${course.place} ${course.level} ${course.count} ${course.long}`
+  const key = `v3 ${course.place} ${course.level} ${course.count} ${course.long}`
   round.players.forEach((p, i) => { if (!p.bot && !(set.best[key] <= round.total(i))) { round.record = set.best[key] !== undefined; set.best[key] = round.total(i) } })
   save()
 }
@@ -258,7 +258,7 @@ function home() {
   page = 'home'
   const change = o => { const place = set.place; Object.assign(set, o); if (set.people + set.bots < 1) set.people = 1; save(); home(); if (set.place !== place || 'long' in o) showcase() }
   const count = (label, k, min, max) => el('div', { className: 'row' }, el('span', {}, label), el('div', { className: 'step' }, ...[-1, 0, 1].map(d => d ? Object.assign(button(d < 0 ? '−' : '+', () => change({ [k]: clamp(set[k] + d, min, max) })), { ariaLabel: `${d < 0 ? 'Fewer' : 'More'}: ${label}` }) : el('b', {}, String(set[k])))))
-  const best = set.best[`v2 ${set.place} ${set.level} ${set.count} ${set.long}`]
+  const best = set.best[`v3 ${set.place} ${set.level} ${set.count} ${set.long}`]
   draw(
     pick('Place', [...SPOTS.map(k => [k, PLACES[k].name]), [TOUR, 'Tour']], set.place, place => change({ place })),
     el('div', { className: 'row' }, pick('Difficulty', LEVELS.map((l, i) => [i, l.name]), set.level, level => change({ level })), el('p', { className: 'about' }, LEVELS[set.level].about)),
@@ -347,7 +347,7 @@ let pulled = null
 const menu = new Menu({
   root: () => sheet ? $('sheet') : $('menu'),
   back: () => { play('tap'); if (sheet) sheet.back(); else if (page !== 'home') home() },
-  turn: d => { if (sheet || page !== 'home') return; set.level = clamp(set.level + d, 0, 3); save(); home() },
+  turn: d => { if (sheet || page !== 'home') return; set.level = clamp(set.level + d, 0, LEVELS.length - 1); save(); home() },
   go: () => { if (sheet) { if (round && mode !== 'card') close(); else $('sheet').querySelector('.main')?.click() } else if (page === 'home') $('pages').querySelector('.main').click() }
 })
 keep(() => !!round && !sheet)
