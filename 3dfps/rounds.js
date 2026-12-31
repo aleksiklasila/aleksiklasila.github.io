@@ -6,6 +6,7 @@
 import { Game, ranking } from './sim.js'
 import { ZEDS } from './zeds.js'
 import { STEP } from './shared.js'
+import { ways, uneven } from './even.js'
 
 const PHASES = ['wait', 'on', 'end']
 const mean = l => [0, 1, 2].map(i => l.reduce((a, p) => a + p[i], 0) / l.length)
@@ -63,23 +64,33 @@ export class Rounds extends Game {
 // ---- the bomb
 export const SET = 6, CLEAR = 6, FUSE = 40, NEAR = 1.9
 // Where it can be brought to, for each side that has to keep it away: two places
-// far from each other, nearer to those who guard them.
-export function sites(map, keeps) {
-  const all = map.sites_ ??= {}
-  if (all[keeps]) return all[keeps]
+// far from each other, nearer to those who guard them. Both sides get them at
+// once, so that the way there is as long whoever brings it, and whoever guards.
+export const sites = (map, keeps) => (map.sites_ ??= pairs(map))[keeps]
+function pairs(map) {
+  const way = ways(map), [one, two] = [1, 2].map(t => grounds(map, t, way))
+  let best, top = -Infinity
+  for (const p of one) for (const q of two) { const v = p.v + q.v - uneven(p.raid - q.raid) - uneven(p.guard - q.guard); if (v > top) { top = v; best = [p, q] } }
+  return [null, ...best.map(o => o.l.map(o => o.s).sort((p, q) => p[2] - q[2] || p[0] - q[0]).map(([x, y, z], i) => ({ x, y, z, name: 'AB'[i] })))]
+}
+// The best pairs of places for one side to guard.
+function grounds(map, keeps, way) {
   const d = mean(map.starts[keeps]), a = mean(map.starts[3 - keeps]), dx = d[0] - a[0], dz = d[2] - a[2], l = dx * dx + dz * dz || 1
   const flat = (s, m) => Math.hypot(s[0] - m[0], s[2] - m[2])
   const free = ([x, y, z]) => { let n = 0; for (let i = 0; i < 8; i++) { const u = x + Math.sin(i * .785) * 1.5, v = z + Math.cos(i * .785) * 1.5; if (Math.abs(map.world.under(u, y + .4, v, .1) - y) < .2) n++ } return n }
   const l1 = map.spots.map(s => { const t = ((s[0] - a[0]) * dx + (s[2] - a[2]) * dz) / l; return { s, t, v: -Math.abs(t - .68) * 40 + free(s) * 1.6 - Math.abs(s[1]) * .6 } }).filter(o => o.t > .53 && o.t < .92 && flat(o.s, d) < flat(o.s, a))
   const pool = l1.length > 1 ? l1 : map.spots.map(s => ({ s, v: 0 }))
-  let best = [pool[0], pool[pool.length - 1]], top = -Infinity
-  for (const p of pool) for (const q of pool) { const v = p.v + q.v + Math.min(28, Math.hypot(p.s[0] - q.s[0], (p.s[1] - q.s[1]) * 2, p.s[2] - q.s[2])) * 2.2; if (p !== q && v > top) { top = v; best = [p, q] } }
-  return all[keeps] = best.map(o => o.s).sort((p, q) => p[2] - q[2] || p[0] - q[0]).map(([x, y, z], i) => ({ x, y, z, name: 'AB'[i] }))
+  for (const p of pool) p.d = [0, way(p.s, 1), way(p.s, 2)]
+  const l2 = []
+  pool.forEach((p, i) => { for (const q of pool.slice(i + 1)) l2.push({ l: [p, q], v: p.v + q.v + Math.min(28, Math.hypot(p.s[0] - q.s[0], (p.s[1] - q.s[1]) * 2, p.s[2] - q.s[2])) * 2.2, raid: (p.d[3 - keeps] + q.d[3 - keeps]) / 2, guard: (p.d[keeps] + q.d[keeps]) / 2 }) })
+  return l2.sort((a, b) => b.v - a.v).slice(0, 80)
 }
 // The sides change after each round that somebody won, so both do the same.
 export const raider = n => n % 2 ? 1 : 2
 
 export class Bomb extends Rounds {
+  // At once, so that a guest who comes before the first round is told them.
+  constructor(o) { super(o); sites(this.map, 1) }
   starts_() { super.starts_(); this.bomb = null; this.works = null; this.raids = raider(this.round); this.sites = sites(this.map, 3 - this.raids); this.aims = this.dice() < .5 ? 0 : 1; for (const p of this.soldiers) p.job = null }
   // The one who stands still at the right place works on it.
   plays() {

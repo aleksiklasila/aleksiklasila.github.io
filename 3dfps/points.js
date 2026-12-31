@@ -2,6 +2,7 @@
 // every place gives its team points for as long as they have it.
 import { Game } from './sim.js'
 import { STEP } from './shared.js'
+import { ways, uneven } from './even.js'
 
 // How near one has to be, how long one alone takes to clear or to take a place,
 // and how often each of them pays.
@@ -15,13 +16,11 @@ export function places(map) {
   const [a, b] = [1, 2].map(t => [0, 1, 2].map(i => map.starts[t].reduce((s, p) => s + p[i], 0) / map.starts[t].length)), dx = b[0] - a[0], dz = b[2] - a[2], l = dx * dx + dz * dz || 1, L = Math.sqrt(l)
   const at = s => ((s[0] - a[0]) * dx + (s[2] - a[2]) * dz) / l, off = s => ((s[2] - a[2]) * dx - (s[0] - a[0]) * dz) / L
   const room = ([x, y, z]) => { let n = 0; for (let i = 0; i < 8; i++) { const u = x + Math.sin(i * .785) * 2.6, v = z + Math.cos(i * .785) * 2.6; if (Math.abs(map.world.under(u, y + .4, v, .1) - y) < .25) n++ } return n }
-  // As one walks, where the ways are known. The host tells its guests.
-  const walk = map.nav && [1, 2].map(t => map.nav.howFar(map.starts[t]))
-  const way = (s, t) => { const v = walk ? walk[t - 1](s) : Infinity; return v < 1e4 ? v : Math.min(...map.starts[t].map(p => flat(p, s[0], s[2]))) }
+  const way = ways(map)
   const pool = map.spots.map(s => ({ s, t: at(s), o: off(s), n: room(s), d: [0, way(s, 1), way(s, 2)] }))
   // The outer two on opposite sides: which, that comes with the map. They are
   // chosen as a pair, as far for the one team as for the other.
-  const k = map.seed & 1 ? 1 : -1, apart = (p, q) => Math.max(0, L * .17 - flat(p.s, q.s[0], q.s[2])) * 9, uneven = v => Math.max(0, Math.abs(v) - 4) * 3 + Math.max(0, Math.abs(v) - 8) * 12
+  const k = map.seed & 1 ? 1 : -1, apart = (p, q) => Math.max(0, L * .17 - flat(p.s, q.s[0], q.s[2])) * 9
   const cost = (p, want, side) => Math.abs(p.t - want) * 70 - Math.min(8, side * p.o) * .5 - p.n * 3.5 + Math.abs(p.s[1]) * .8
   const near = pool.map(p => [p, cost(p, .27, k)]), far = pool.map(p => [p, cost(p, .73, -k)]), least = (l, f) => l.reduce((m, p) => { const v = f(p); return v < m[0] ? [v, p] : m }, [Infinity])[1]
   let a1, c1, low = Infinity

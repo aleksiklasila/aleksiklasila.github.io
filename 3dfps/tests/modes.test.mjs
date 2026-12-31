@@ -154,6 +154,20 @@ test('the places for bombs and flags are fair and can be walked to on every map'
     }
     const [a, b] = homes(map)
     assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 20, `${site} ${seed}: flags too near`)
+    // On foot, for both teams.
+    const way = [1, 2].map(t => map.nav.howFar(map.starts[t])), w = (t, p) => way[t - 1]([p.x, p.y, p.z]), mean = (t, l) => (w(t, l[0]) + w(t, l[1])) / 2, one = sites(map, 1), two = sites(map, 2)
+    for (const [what, d] of [['own flag', w(1, a) - w(2, b)], ['other flag', w(1, b) - w(2, a)], ['who brings it', mean(2, one) - mean(1, two)], ['who guards', mean(1, one) - mean(2, two)]]) assert.ok(Math.abs(d) < 8, `${site} ${seed}: ${what} ${d.toFixed(1)} m`)
+  }
+})
+
+test('a guest has the bomb places and flags where the host has them', () => {
+  for (const mode of ['bomb', 'flag']) {
+    const g = match(mode, 2), map = field()
+    map.spots.reverse()
+    g.map.sites_ &&= [null, [{ x: 1, y: 0, z: 2, name: 'A' }, { x: 3, y: 0, z: 4, name: 'B' }], [{ x: 5, y: 0, z: 6, name: 'A' }, { x: 7, y: 0, z: 8, name: 'B' }]]
+    const m = new Mirror(JSON.parse(welcome(g, g.soldiers[1].id)), () => { }, () => { }, map)
+    if (mode === 'bomb') for (const t of [1, 2]) assert.deepEqual(sites(m.map, t), sites(g.map, t))
+    else assert.deepEqual(m.flags.map(f => f.home), g.flags.map(f => f.home))
   }
 })
 

@@ -1,6 +1,7 @@
 // Capture the flag: get the other one's flag to your own, which has to be at home.
 import { Game } from './sim.js'
 import { STEP } from './shared.js'
+import { ways, uneven } from './even.js'
 
 const LIES = 30, TOUCH = 1.5
 const gap = (a, b) => Math.hypot(a.x - b.x, (a.y - b.y) * 1.4, a.z - b.z)
@@ -10,11 +11,11 @@ export function homes(map) {
   // between the start and the middle.
   const m = [1, 2].map(t => [0, 1, 2].map(i => map.starts[t].reduce((a, p) => a + p[i], 0) / map.starts[t].length)), dx = m[1][0] - m[0][0], dz = m[1][2] - m[0][2], l = dx * dx + dz * dz || 1
   const at = s => ((s[0] - m[0][0]) * dx + (s[2] - m[0][2]) * dz) / l
-  return map.homes_ = [.24, .76].map((want, i) => {
-    const pool = map.spots.length ? map.spots : map.starts[i + 1], [x, y, z] = pool.reduce((a, b) => v(a) < v(b) ? a : b)
-    function v(s) { return Math.abs(at(s) - want) * 60 + Math.abs(s[1]) * 1.5 + Math.abs(s[2] * dx - s[0] * dz) / Math.sqrt(l) * .25 }
-    return { x, y, z }
-  })
+  // Chosen as a pair: as far to the own one, and to the other one, for both.
+  const way = ways(map), [near, far] = [.24, .76].map((want, i) => (map.spots.length ? map.spots : map.starts[i + 1]).map(s => ({ s, d: [0, way(s, 1), way(s, 2)], v: Math.abs(at(s) - want) * 60 + Math.abs(s[1]) * 1.5 + Math.abs(s[2] * dx - s[0] * dz) / Math.sqrt(l) * .25 })))
+  let best, low = Infinity
+  for (const p of near) for (const q of far) { const v = p.v + q.v + uneven(p.d[1] - q.d[2]) + uneven(p.d[2] - q.d[1]); if (v < low) { low = v; best = [p, q] } }
+  return map.homes_ = best.map(({ s: [x, y, z] }) => ({ x, y, z }))
 }
 const lay = map => homes(map).map((home, i) => ({ team: i + 1, home, x: home.x, y: home.y, z: home.z, by: 0, away: false, lies: 0 }))
 

@@ -34,7 +34,7 @@ export function welcome(g, you) {
   return JSON.stringify({
     ...tells(g), arms: g.arms,
     t: 'start', site: g.map.site, seed: g.map.seed, holds: g.holds, mode: g.mode, goal: g.goal, limit: g.limit, k: r3(g.time), you: first, also, all: g.soldiers.map(p => ({ ...sheet(p), life: p.life, rank: p.rank })), p: g.soldiers.map(row),
-    list: g.tally(), score: g.score, places: g.map.places_, packs: g.packs.filter(k => !k.away).map(({ id, x, y, z, big, what, gun, mag, spare, rack }) => ({ id, x, y, z, big, what, gun, mag, spare, rack })), over: g.over
+    list: g.tally(), score: g.score, places: g.map.places_, homes: g.map.homes_, sites: g.map.sites_, packs: g.packs.filter(k => !k.away).map(({ id, x, y, z, big, what, gun, mag, spare, rack }) => ({ id, x, y, z, big, what, gun, mag, spare, rack })), over: g.over
   })
 }
 
@@ -117,7 +117,7 @@ export class Mirror extends Field {
   constructor(m, send, quick, map) {
     super({ map, site: m.site, seed: m.seed, mode: MODES[m.mode] ? m.mode : 'ffa', goal: m.goal, limit: m.limit, arms: m.arms })
     // Where the places are, by ways that only the host knows.
-    if (m.places) this.map.places_ = m.places
+    for (const k of ['places', 'homes', 'sites']) if (m[k]) this.map[k + '_'] = m[k]
     this.guest = GUEST[this.mode]
     this.guest?.start?.(this)
     this.send = send
