@@ -382,7 +382,7 @@ function tick(dt, now) {
   else if (!round) { clock += dt; demo += dt; const a = demo * .09 + 1, w = view.above(a), k = .74, side = innerWidth > 760 ? -.16 : 0; for (const i of ['x', 'y', 'z']) view.eye[i] = w['t' + i] + (w[i] - w['t' + i]) * k; view.eye.y *= .72; const d = Math.hypot(w.x - w.tx, w.z - w.tz) * side * 2; view.eye.tx = w.tx + Math.sin(a) * -d; view.eye.ty = 0; view.eye.tz = w.tz + Math.cos(a) * d }
   if (!hole) return
   rolling(mode === 'roll' && ball?.on && !sheet ? ball.speed : 0, ball?.ground)
-  view.frame(now / 1000, clock, dt, round && ball, mode === 'aim' || mode === 'bot' ? aim : view.yaw)
+  view.frame(now / 1000, clock, dt, round && ball)
   rise(dt)
   view.pace(dt, set.sharp === 'auto')
 }

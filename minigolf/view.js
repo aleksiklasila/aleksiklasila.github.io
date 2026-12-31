@@ -25,7 +25,7 @@ export class View {
     this.scene.add(this.hemi, this.sun, this.sun.target)
     // Shared by all materials: where the ball is that must not be hidden, and
     // which round holes are in the turf.
-    this.u = { ball: { value: new Vector3(0, 999, 0) }, ahead: { value: new Vector3(0, 999, 0) }, holes: { value: Array.from({ length: 8 }, () => new Vector3(0, -99, 0)) }, wide: { value: Array(8).fill(0) } }
+    this.u = { ball: { value: new Vector3(0, 999, 0) }, open: { value: 0 }, holes: { value: Array.from({ length: 8 }, () => new Vector3(0, -99, 0)) }, wide: { value: Array(8).fill(0) } }
     this.balls = []
     this.ghostMat = new MeshBasicMaterial({ color: '#fff', transparent: true, opacity: .45, depthWrite: false }); this.ghostMat.depthFunc = 6
     // The line to aim by, and arrows that show how the ground slopes.
@@ -47,7 +47,7 @@ export class View {
     const { turf, sand, flat, ...more } = o, m = new MeshLambertMaterial({ vertexColors: !o.color, flatShading: !!flat, ...more }), { u } = this
     if (this.multi) m.alphaToCoverage = true
     m.onBeforeCompile = s => {
-      Object.assign(s.uniforms, { uBall: u.ball, uAhead: u.ahead, uHoles: u.holes, uWide: u.wide })
+      Object.assign(s.uniforms, { uBall: u.ball, uOpen: u.open, uHoles: u.holes, uWide: u.wide })
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <project_vertex>', `#include <project_vertex>
         vec4 at4 = vec4(transformed, 1.);
         #ifdef USE_INSTANCING
@@ -55,24 +55,20 @@ export class View {
         #endif
         vAt = (modelMatrix * at4).xyz;`)
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vAt; uniform vec3 uBall, uAhead; float seen = 1.; uniform vec3 uHoles[8]; uniform float uWide[8];`)
+        varying vec3 vAt; uniform vec3 uBall; uniform float uOpen; float seen = 1.; uniform vec3 uHoles[8]; uniform float uWide[8];`)
         .replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.a = seen;')
         .replace('#include <color_fragment>', `#include <color_fragment>
         {
-          // What is between the eye and the ball makes way, and so does what is
-          // right before the eye. Each place is looked at where it lies on the
-          // screen, against a line from the ball to a bit ahead of it: high things
-          // open a wide window, low ones only one around the ball itself.
-          vec3 eye = vAt - cameraPosition, l = uBall - cameraPosition; float n = length(l); l /= n;
-          float k = dot(eye, l), lift = vAt.y - uBall.y;
-          if (uBall.y < 900.) {
-            vec3 p = eye * n / max(k, .01), b = l * n, a = uAhead - cameraPosition; a = a * n / max(dot(a, l), .01) - b;
-            float high = smoothstep(.12, .5, lift), u = clamp(dot(p - b, a) / max(dot(a, a), 1e-4), 0., 1.) * high, off = length(p - b - a * u);
-            float R = mix(.13, .62, high), open = 1. - smoothstep(R * .55, R * 1.35, off);
-            open *= smoothstep(.03, .16, n - k) * smoothstep(-.03, .03, lift);
-            seen = 1. - open * mix(.8, .93, high);
+          // While something hides the ball there is a round window in it, with a
+          // bright rim, only a notch in a low wall. Everything else stays as solid as it is.
+          vec3 eye = vAt - cameraPosition, l = uBall - cameraPosition; float n = length(l), k = dot(eye, l) / n;
+          if (uOpen > .01 && k < n - .1 && vAt.y > uBall.y - .03) {
+            float off = length(eye * n / max(k, .01) - l), R = mix(.15, .46, smoothstep(.13, .3, vAt.y - uBall.y)) * uOpen, soft = max(fwidth(off), .004);
+            seen = smoothstep(R - soft, R + soft, off);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.), (1. - smoothstep(R + .02, R + .035, off)) * .85);
           }
-          seen *= mix(.05, 1., smoothstep(.45, 1.15, length(eye)));
+          // The eye itself never is inside of something.
+          seen *= smoothstep(.25, .55, length(eye));
           // Dots in an even noise, fine enough to look like glass.
           float dots = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
           ${this.multi ? 'if (seen < .999) seen = clamp(seen + (dots - .5) * .25, 0., 1.);' : 'if (seen < .999 && seen < dots) discard;'}
@@ -106,7 +102,7 @@ export class View {
     const pts = []
     for (const p of hole.patches) if (p.kind === 'disc') pts.push([p.x, p.z, p.R]); else for (let s = 0; s <= p.L + .01; s += Math.min(.5, p.L)) pts.push([...p.world(s, 0), p.w / 2])
     for (const p of hole.pools) if (!p.inner) pts.push([p.x, p.z, Math.max(p.l, p.w) / 2])
-    g.add(around(hole, mat, hole.low, (x, z) => pts.reduce((d, p) => Math.min(d, Math.hypot(x - p[0], z - p[1]) - p[2]), 1e9)))
+const land = around(hole, mat, hole.low, (x, z) => pts.reduce((d, p) => Math.min(d, Math.hypot(x - p[0], z - p[1]) - p[2]), 1e9)); g.add(land)
     // Water, or what there is in its place.
     this.water = new (look.glow || look.deep ? MeshBasicMaterial : MeshLambertMaterial)({ color: look.water })
     for (const p of hole.pools) {
@@ -118,6 +114,8 @@ export class View {
     this.movers = hole.movers.map(m => { const o = mover(m, look, mat); g.add(o); return o })
     this.kicks = made.kicks || []
     const s_ = sign(hole, look, mat); if (s_) g.add(s_)
+    // What stands beside the lanes and may get in the way: mills, and what grows there.
+    this.blocks = [...hole.deco.filter(d => d.kind === 'mill').map(d => ({ x: d.x, z: d.z, r: .4, y0: d.y + .3, y1: d.y + 1.4 })), ...(land.tall || []), ...(s_ ? [{ x: s_.position.x, z: s_.position.z, r: .2, y0: s_.position.y - .2, y1: s_.position.y + .2 }] : [])]
     // The flag.
     const f = this.flag = new Group(), pole = new Mesh(new CylinderGeometry(.011, .011, 1, 8), mat({ color: '#f4f1e8' })), cloth = this.cloth = new Mesh(new PlaneGeometry(.36, .2, 8, 1), new MeshBasicMaterial({ color: '#e8342f', side: DoubleSide }))
     pole.position.y = .5; pole.castShadow = true; cloth.position.set(.19, .88, 0); cloth.castShadow = true
@@ -271,11 +269,30 @@ export class View {
     for (const i in this.eye) this.eye[i] = i[0] === 't' ? lerp(start[i], end[i], ease(k)) : (1 - k) ** 2 * start[i] + 2 * k * (1 - k) * (i === 'y' ? top.y * .9 : top[i]) + k * k * end[i]
   }
 
-  frame(t, clock, dt, ball, way = 0) {
+  // Whether something is between the eye and the ball: goes along the line of
+  // sight and looks what is there.
+  hidden(ball, clock) {
+    const { eye, now } = this, y0 = Math.max(eye.y, now.low + .25), dx = ball.x - eye.x, dy = ball.y - y0, dz = ball.z - eye.z, l = Math.hypot(dx, dy, dz), n = Math.ceil(l / .045), moving = now.movers.flatMap(m => parts(m, clock).map(p => [...p]))
+    const at = {}, was = new Map()
+    for (let i = Math.max(1, Math.floor(n * .1)); i < n - 3; i++) {
+      const x = eye.x + dx * i / n, y = y0 + dy * i / n, z = eye.z + dz * i / n
+      if (now.taken(x, y, z, .03)) return true
+      // Through a floor.
+      for (const p of now.by(x, z).patches) { p.local(x, z, at); if (!p.inside(at.s, at.t)) { was.delete(p); continue } const over = y > p.h(at.s, at.t); if (was.has(p) && was.get(p) !== over) return true; was.set(p, over) }
+      for (const [ax, ay, az, bx, by, bz, r] of moving) { const ex = bx - ax, ey = by - ay, ez = bz - az, q = ex * ex + ey * ey + ez * ez, u = q ? clamp(((x - ax) * ex + (y - ay) * ey + (z - az) * ez) / q, 0, 1) : 0; if (Math.hypot(x - ax - ex * u, y - ay - ey * u, z - az - ez * u) < r) return true }
+      for (const k of now.tracks) for (let j = 0; j < k.pts.length; j += 2) { const p = k.pts[j]; if (Math.hypot(p[0] - x, p[1] - y, p[2] - z) < k.w) return true }
+      for (const b of this.blocks) if (y > b.y0 && y < b.y1 && Math.hypot(x - b.x, z - b.z) < b.r) return true
+    }
+    return false
+  }
+  frame(t, clock, dt, ball) {
     const { eye, cam, now } = this
     cam.position.set(eye.x, Math.max(eye.y, now.low + .25), eye.z); cam.lookAt(eye.tx, eye.ty, eye.tz)
     this.dome.position.copy(cam.position)
-    if (ball) { this.u.ball.value.set(ball.x, ball.y, ball.z); this.u.ahead.value.set(ball.x + Math.cos(way) * 1.3, ball.y, ball.z + Math.sin(way) * 1.3) }
+// The window opens and closes quickly, but stays a moment, or it would flicker.
+    if (ball) this.u.ball.value.set(ball.x, ball.y, ball.z)
+    if (ball && ball.state !== 'in' && !ball.pipe && this.hidden(ball, clock)) this.hides = .25; else this.hides = Math.max(0, (this.hides || 0) - dt)
+    this.u.open.value += ((this.hides > 0 ? 1 : 0) - this.u.open.value) * soft(dt, 14)
     now.movers.forEach((m, i) => {
       const g = this.movers[i]
       if (g.beast) {

@@ -351,7 +351,10 @@ export function around(hole, mat, low, free) {
     const x = size.x1 - M + (size.x2 - size.x1 + M * 2) * rnd(), z = size.z1 - M + (size.z2 - size.z1 + M * 2) * rnd(), d = free(x, z), kind = look.grow[rnd() * look.grow.length | 0]
     const big = { tree: 1.5, pine: 1.4, cactus: 1, column: 1.1, dead: .9, snowman: .9, mesa: 7, vent: .8 }[kind] || .55
     if (d < big || rnd() * 14 < d - 3) continue
-    ;(all[kind] ||= []).push([x, height(x, z) - .02, z, lerp(.75, 1.35, rnd()) * (d > 4 ? 1.4 : 1), rnd() * TAU])
+    const one = [x, height(x, z) - .02, z, lerp(.75, 1.35, rnd()) * (d > 4 ? 1.4 : 1), rnd() * TAU], wide = { tree: .36, pine: .28, cactus: .12, column: .2, snowman: .14 }[kind]
+    ;(all[kind] ||= []).push(one)
+    // For the picture: what may hide a ball.
+    if (wide && d < 5) (group.tall ||= []).push({ x, z, r: wide * one[3], y0: one[1], y1: one[1] + 1.2 * one[3] })
   }
   const m4 = new Matrix4(), q = new Quaternion(), v = new Vector3(), w = new Vector3()
   for (const [kind, l] of Object.entries(all)) for (const [what, ...o] of GROW[kind]) {
