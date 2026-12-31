@@ -538,15 +538,25 @@ export class View {
   }
 
   // For one of the views: not the own body, and the names of the own side.
-  seen(f, me, eye, zoom = 1) {
-    const near = (this.slim_ ? 7 : 13) / Math.sqrt(this.cams.length) * zoom
-    this.eye_ = eye
+  seen(f, me, { position: eye, quaternion: q }, zoom = 1) {
+    const near = (this.slim_ ? 7 : 13) / Math.sqrt(this.cams.length) * zoom, most = Math.ceil((this.slim_ ? 3 : 6) / this.cams.length), l = this.near_ ??= []
+    // Of a crowd only the ones in front get all of their corners.
+    const fx = -2 * (q.x * q.z + q.w * q.y), fy = -2 * (q.y * q.z - q.w * q.x), fz = 2 * (q.x * q.x + q.y * q.y) - 1
+    l.length = 0
+    for (const p of f.soldiers) {
+      const s = this.people.get(p.id)
+      if (!s.shown) continue
+      const b = s.body.position, x = b.x - eye.x, y = b.y - eye.y, z = b.z - eye.z
+      s.away = Math.hypot(x, y, z)
+      if (!(p === me && p.alive) && s.away < near && x * fx + y * fy + z * fz > s.away * .4) l.push(s.away)
+    }
+    const full = l.length > most ? l.sort((a, b) => a - b)[most - 1] : near
     const spots = this.feet.geometry.attributes.position, S = .65
     let n = 0
     for (const p of f.soldiers) {
       const s = this.people.get(p.id), own = p === me
       // Who is far away needs fewer corners.
-      if (s.shown) { const c = this.eye_, b = s.body.position, d = Math.hypot(b.x - c.x, b.y - c.y, b.z - c.z); s.far(d > near * (s.near ? 1.12 : 1)); s.near = d <= near; s.line.geometry = s.body.geometry; s.line.visible = d < near * 2.6 }
+      if (s.shown) { const d = s.away; s.far(d > full * (s.near ? 1.12 : 1)); s.near = d <= full; s.line.geometry = s.body.geometry; s.line.visible = d < near * 2.6 }
       s.body.visible = s.shown && !(own && p.alive)
       if (s.body.visible && s.at && s.gone < LIES && n < SHADES) { const [x, y, z] = s.at; spots.array.set([x - S, y, z - S, x + S, y, z - S, x + S, y, z + S, x - S, y, z + S], n++ * 12) }
       if (s.name) s.name.visible = !own && p.life > 0 && p.alive && me.alive && p.team === me.team
@@ -677,7 +687,7 @@ export class View {
     this.cams.forEach((c, i) => {
       const hands = c.aim(f, looks[i], k, dt), [x, y, w, h] = c.part
       this.dome.position.copy(c.camera.position)
-      if (f) this.seen(f, c.me, c.camera.position, 1 / Math.max(.12, Math.tan(c.camera.fov * .00873)) * .77)
+      if (f) this.seen(f, c.me, c.camera, 1 / Math.max(.12, Math.tan(c.camera.fov * .00873)) * .77)
       // Only the first moves on what flies, all others just look at it.
       this.fx.frame(i ? 0 : dt, c.camera.position)
       r.setViewport(x, y, w, h); r.setScissor(x, y, w, h); r.setScissorTest(many)
