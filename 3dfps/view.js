@@ -13,6 +13,7 @@ import { Soldier, muster, enlist } from './soldier.js'
 import { sleeves } from './arms.js'
 import { BONES } from './body.js'
 import { Marks } from './marks.js'
+import { Back } from './back.js'
 import { Undead, ready, infected } from './undead.js'
 import { Beast, beast, breed } from './beasts.js'
 import { formOf } from './zeds.js'
@@ -42,19 +43,11 @@ export class View {
   // smooth: with smooth edges, which cost a third of the time where there is no
   // real graphics chip.
   constructor(canvas, smooth = true) {
-    this.canvas = canvas
-    // Nothing shines through the picture, so the browser need not mix it with the
-    // page behind it.
-    const context = canvas.getContext('webgl2', { alpha: false, depth: true, stencil: false, antialias: smooth, powerPreference: 'high-performance' })
-    const r = this.renderer = new WebGLRenderer(context ? { canvas, context } : { canvas, antialias: smooth })
+    this.smooth = smooth
+    this.take(canvas)
+    this.back = new Back({ isLost: () => this.renderer.getContext().isContextLost(), renew: () => this.renew(), back: () => this.again() })
     // Drawn by the processor alone.
     this.weak = /swiftshader|basic render|llvmpipe|software|warp/i.test(this.about.name)
-    r.toneMapping = 5 // Our own, see ink.js.
-    r.shadowMap.enabled = true
-    r.shadowMap.type = PCFShadowMap
-    r.shadowMap.autoUpdate = false
-    r.autoClear = false
-    r.debug.checkShaderErrors = false
     this.scene = new Scene()
     this.scene.fog = new Fog('#ffffff', 60, 420)
     this.cams = []
@@ -71,6 +64,43 @@ export class View {
     this.balls = new Map()
     this.v = new Vector3()
     this.time = 0
+  }
+
+  // Draws on this canvas from now on.
+  take(canvas) {
+    // Nothing shines through the picture, so the browser need not mix it with the
+    // page behind it.
+    const context = canvas.getContext('webgl2', { alpha: false, depth: true, stencil: false, antialias: this.smooth, powerPreference: 'high-performance' })
+    const r = new WebGLRenderer(context ? { canvas, context } : { canvas, antialias: this.smooth })
+    r.toneMapping = 5 // Our own, see ink.js.
+    r.shadowMap.enabled = true
+    r.shadowMap.type = PCFShadowMap
+    r.shadowMap.autoUpdate = false
+    r.autoClear = false
+    r.debug.checkShaderErrors = false
+    this.canvas = canvas
+    this.renderer = r
+    // After the renderer, which wants to know it first.
+    canvas.addEventListener('webglcontextlost', () => { if (canvas === this.canvas) this.back.gone(performance.now()) })
+    canvas.addEventListener('webglcontextrestored', () => { if (canvas === this.canvas) this.back.came() })
+  }
+  // The old one stays without a picture: another one in its place.
+  renew() {
+    const old = this.canvas, gone = this.renderer, c = old.cloneNode()
+    // What was too much once does not have to be that much again.
+    this.smooth = false
+    try { this.take(c) } catch { return false }
+    old.replaceWith(c)
+    gone.dispose()
+    return true
+  }
+  // There is a chip again, and it has nothing of what it had.
+  again() {
+    this.clock = this.query = undefined
+    this.stale = true
+    if (!this.map) return
+    this.light.use(this.renderer)
+    this.loading = this.raise(this.map).catch(e => console.error(e))
   }
 
   // The map once without colors, a bit further away: then the costly surfaces are
@@ -166,6 +196,7 @@ export class View {
     return this.loading = this.raise(map)
   }
   async raise(map) {
+    const turn = this.turn = (this.turn || 0) + 1
     const world = this.world = map.world ??= new World(map), all = shapes(map, world), scene = this.scene, air = this.air
     const first = !this.stage
     if (this.stage) { scene.remove(this.stage); this.stage.traverse(m => { m.geometry?.dispose(); if (m.userData.own) { m.material.map?.dispose(); m.material.dispose() } }) }
@@ -208,8 +239,9 @@ export class View {
     this.doors = (map.doors || []).map(d => ({ d, list: group.children.filter(m => m.userData.gate === d.id) }))
     if (map.foes) { ready(map); breed([...map.cast.pests, ...map.foes, ...map.foes.includes('brood') ? ['crawler'] : [], map.cast.boss]) }
     if (first) { await this.warm(); enlist(); sleeves() }
-    const mine = await this.light.bake(group, keys.map(k => all[k]), map, () => this.map === map)
+    const mine = await this.light.bake(group, keys.map(k => all[k]), map, () => this.turn === turn && !this.back.lost)
     if (!mine) return
+    if (this.turn !== turn) { mine.target.dispose(); mine.high.dispose(); mine.roof.dispose(); return }
     this.baked = mine
     air.lit.value = mine.texture; air.has.value = 1; air.over.value = mine.roof; air.box.value.set(map.long + 8, map.wide + 8, 1)
     this.renderer.shadowMap.needsUpdate = true
@@ -677,6 +709,7 @@ export class View {
 
   // looks: { yaw, pitch } of each who plays here, k: how far between two steps.
   frame(f, looks, k, dt) {
+    if (this.back.check(performance.now())) return
     if (this.stale) this.fit()
     this.frames = (this.frames || 0) + 1
     this.time += dt

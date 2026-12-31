@@ -4,7 +4,8 @@
 [hidden]{display:none!important}
 html,body{touch-action:pan-x pan-y;margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:#0f1518;color:var(--ink);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
-#screen{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#screen{position:fixed;inset:0;touch-action:none}
+#screen canvas{width:100%;height:100%;display:block}
 svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 button,input{font:inherit;color:var(--ink)}
 button{font-weight:650;background:#ffffff14;border:1px solid var(--line);border-radius:8px;min-height:42px;padding:0 14px;cursor:pointer;touch-action:manipulation}

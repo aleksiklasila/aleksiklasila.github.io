@@ -47,7 +47,7 @@ const save = () => { try { localStorage.rigops = JSON.stringify(set) } catch { }
 
 // ---- the parts
 
-const view = new View($('screen'), set.sharp === 'high' || !(far || !phone && set.plays === 'pad')), input = new Input($('touch'), $('screen'), set)
+const view = new View($('screen').firstElementChild, set.sharp === 'high' || !(far || !phone && set.plays === 'pad')), input = new Input($('touch'), $('screen'), set)
 // Played with controllers from far away: an Xbox, or whoever says so. A device
 // that is no phone but claims to have only a screen to touch may be a TV too.
 let maybe = !phone && !far && (matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 1 && !matchMedia('(pointer: fine)').matches)
@@ -423,7 +423,7 @@ function frame(now) {
   if (!game && ms < 30 && !view.stale) return
   then = now
   const began = performance.now()
-  const g = game, runs = g && !(paused && alone()) && !(guest() && away)
+  const g = game, runs = g && !((paused || view.back.lost) && alone()) && !(guest() && away)
   if (runs) {
     deal()
     for (const s of here()) {

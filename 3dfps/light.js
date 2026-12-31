@@ -11,9 +11,7 @@ const wait = () => new Promise(r => setTimeout(r))
 
 export class Light {
   constructor(renderer) {
-    this.r = renderer
-    const gl = renderer.getContext()
-    this.can = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'))
+    this.use(renderer)
     // What sees: only depth, and nothing above a height, so that one can look
     // into a storey from above.
     this.seen = new ShaderMaterial({ side: DoubleSide, uniforms: { top: { value: 1e3 } }, vertexShader: 'varying float y; void main() { vec4 w = modelMatrix * vec4(position, 1.); y = w.y; gl_Position = projectionMatrix * viewMatrix * w; }', fragmentShader: 'varying float y; uniform float top; void main() { if (y > top) discard; gl_FragColor = vec4(1.); }' })
@@ -46,6 +44,20 @@ export class Light {
     q.frustumCulled = false
     this.quad.add(q)
     this.cam = new OrthographicCamera(-1, 1, 1, -1, 0, 1)
+  }
+
+  use(renderer) {
+    this.r = renderer
+    const gl = renderer.getContext()
+    this.can = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'))
+  }
+  // Until the chip has done what it was told. A long queue of work stops the whole
+  // screen, and a system that waits too long for it resets the chip.
+  async done() {
+    const gl = this.r.getContext(), sync = gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), end = performance.now() + 1500
+    gl.flush()
+    do await wait(); while (sync && !gl.isContextLost() && gl.getSyncParameter(sync, gl.SYNC_STATUS) !== gl.SIGNALED && performance.now() < end)
+    if (sync) gl.deleteSync(sync)
   }
 
   // group: the meshes of the map, all: their shapes, in the same order. Gives the
@@ -84,8 +96,8 @@ export class Light {
     const ball = (i, n) => { const y = 1 - (i + .5) / n * 2, s = Math.sqrt(1 - y * y), a = i * 2.39996; return [s * Math.cos(a), y, s * Math.sin(a)] }
     r.toneMapping = 0
     r.setRenderTarget(out); r.setClearColor(0, 0); r.clear(); r.setRenderTarget(null)
-    let jobs = 0
-    const rest = async () => { if (++jobs % 6 === 0) { r.getContext().flush(); r.toneMapping = tone; await wait(); r.toneMapping = 0 } }
+    let jobs = 0, whole = false
+    const rest = async () => { if (++jobs % 6 === 0) { r.toneMapping = tone; await this.done(); r.toneMapping = 0 } }
     const cut = map.levels
     try {
       for (let i = 0; i < SKY; i++) {
@@ -119,7 +131,8 @@ export class Light {
       this.seen.uniforms.top.value = 1e3
       inside(() => { r.setRenderTarget(high); r.clear(); r.render(scene, above) })
       r.setRenderTarget(null)
+      whole = true
       return { target: out, texture: out.texture, high, roof, done: true }
-    } finally { r.toneMapping = tone; r.setRenderTarget(null); P.dispose(); N.dispose(); eye.dispose(); deep.dispose(); u.pos.value = u.nor.value = u.deep.value = null }
+    } finally { if (!whole) out.dispose(); r.toneMapping = tone; r.setRenderTarget(null); P.dispose(); N.dispose(); eye.dispose(); deep.dispose(); u.pos.value = u.nor.value = u.deep.value = null }
   }
 }
