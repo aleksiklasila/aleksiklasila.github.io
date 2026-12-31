@@ -57,7 +57,7 @@ function ring(b, f, d, v, { at = 0, set = [1, 1.52, 2.27, 3.13, 4.41], a = .0003
 function clack(b, at, f, v, heavy = .5) {
   noise(b, 'band', f * 1.6, f, .012, v, { at, q: 1.1 })
   ring(b, f, .03, v * .4, { at: at + .001 })
-  noise(b, 'band', 340, 220, .025, v * heavy, { at: at + .002, q: 1 })
+  noise(b, 'band', 360, 240, .03, v * heavy * 1.35, { at: at + .002, q: .8 })
 }
 const slide = (b, at, d, from, to, v) => noise(b, 'band', from, to, d, v, { at, q: 1.6, a: d * .6 })
 // Notes, for what is told rather than heard.
@@ -188,15 +188,17 @@ function far(big) {
 // ---- steps and hits, by what is underneath
 export const GROUND = { deck: 'metal', grate: 'metal', steel: 'metal', plate: 'metal', panel: 'metal', corr: 'metal', paint: 'metal', hazard: 'metal', rust: 'metal', scrap: 'metal', vent: 'metal', planks: 'wood', crate: 'wood', sand: 'dirt', dirt: 'dirt', gravel: 'dirt', cloth: 'dirt', snow: 'snow', concrete: 'stone', brick: 'stone', plaster: 'stone', rock: 'stone', dark: 'stone' }
 // A step is a heel and then a toe. Both have to be heard on a phone, so most of it is above 300.
+// What all grounds share: a soft sole, mostly between 200 and 500 as in other shooters.
+const sole = (b, at, v, r) => { thump(b, 130 * r, 82 * r, .012, .035, v * .2, { at }); noise(b, 'band', 310 * r, 240, .04, v, { at, q: 1 }) }
 const heel = (f) => (b, at, v) => { const r = some(.88, 1.14); f(b, at, v, r); f(b, at + some(.045, .065), v * some(.4, .55), r * 1.18) }
 // So that none of them gives away more than another.
-const EVEN = { metal: .57, wood: .41, stone: .59, dirt: .56, snow: .375 }
+const EVEN = { metal: .587, wood: .430, stone: .494, dirt: .644, snow: .346 }
 const STEPS = {
-  metal: heel((b, at, v, r) => { thump(b, 150 * r, 88 * r, .012, .05, v * .42, { at }); ring(b, 305 * r, .075, v * .42, { at, set: [1, 1.63, 2.41, 3.9] }); noise(b, 'band', 1700 * r, 1100, .022, v * .5, { at, q: .8 }) }),
-  wood: heel((b, at, v, r) => { thump(b, 165 * r, 105 * r, .012, .06, v * .42, { at }); noise(b, 'band', 420 * r, 330, .045, v * .7, { at, q: 2 }); noise(b, 'band', 1500 * r, 900, .014, v * .35, { at }) }),
-  stone: heel((b, at, v, r) => { thump(b, 125 * r, 75 * r, .012, .035, v * .34, { at }); noise(b, 'band', 900 * r, 600, .024, v * .75, { at, q: .8 }); noise(b, 'band', 2900 * r, 2200, .03, v * .32, { at: at + .006, q: .7, a: .005 }) }),
-  dirt: heel((b, at, v, r) => { thump(b, 105 * r, 62 * r, .015, .045, v * .34, { at }); noise(b, 'band', 560 * r, 360, .045, v * .8, { at, q: .7, a: .004 }); for (let i = 0; i < 5; i++) noise(b, 'band', some(1800, 3600), 1500, .009, v * some(.1, .3), { at: at + some(.004, .05) }) }),
-  snow: heel((b, at, v, r) => { thump(b, 95 * r, 60 * r, .015, .04, v * .21, { at }); for (let i = 0; i < 12; i++) noise(b, 'band', some(900, 2300) * r, 800, .012, v * some(.3, .75), { at: at + i * .0055 + some(0, .004), q: 1.2 }) })
+  metal: heel((b, at, v, r) => { sole(b, at, v, r); ring(b, 305 * r, .07, v * .34, { at, set: [1, 1.63, 2.41, 3.9] }); noise(b, 'band', 1500 * r, 1000, .02, v * .3, { at, q: .8 }) }),
+  wood: heel((b, at, v, r) => { sole(b, at, v, r); thump(b, 215 * r, 150 * r, .012, .05, v * .3, { at }); noise(b, 'band', 460 * r, 360, .04, v * .5, { at, q: 2.2 }) }),
+  stone: heel((b, at, v, r) => { sole(b, at, v, r); noise(b, 'band', 850 * r, 600, .02, v * .5, { at, q: .8 }); noise(b, 'band', 2500 * r, 1900, .024, v * .15, { at: at + .006, q: .7, a: .005 }) }),
+  dirt: heel((b, at, v, r) => { sole(b, at, v * .8, r * .85); noise(b, 'band', 620 * r, 400, .04, v * .6, { at, q: .7, a: .004 }); for (let i = 0; i < 4; i++) noise(b, 'band', some(1500, 2800), 1300, .009, v * some(.06, .18), { at: at + some(.004, .05) }) }),
+  snow: heel((b, at, v, r) => { sole(b, at, v * .6, r * .9); for (let i = 0; i < 12; i++) noise(b, 'band', some(600, 1500) * r, 600, .012, v * some(.25, .6), { at: at + i * .0055 + some(0, .004), q: 1.1 }) })
 }
 const HITS = {
   metal: b => { const f = some(900, 1700); noise(b, 'high', 2600, 1600, .008, .9); ring(b, f, some(.08, .16), .5, { set: [1, 1.47, 2.09, 2.76, 3.9] }); thump(b, 260, 140, .01, .03, .5); if (rnd() < .4) { const l = room(.32); let p = 0; const s = some(2600, 3600); for (let i = 0; i < l.length; i++) { const t = i / l.length; p += s * (1 - t * .55) / RATE; l[i] = Math.sin(p * TAU) * Math.sin(Math.PI * t) ** 2 * (.6 + rnd() * .4) } lay(b, l, .02, .2) } },
