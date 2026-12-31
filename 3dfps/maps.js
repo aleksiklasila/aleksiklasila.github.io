@@ -20,7 +20,7 @@ export const SITES = {
   // stand: how much more the infected of a Quarantine stand, where they are shot at
   // from afar.
   yard: { name: 'Yard', stand: .75, size: 'Small', make: yard, plans: YARDS, about: 'Quick duels, nowhere to hide for long' },
-  rig: { name: 'Oil rig', size: 'Medium', make: rig, plans: RIGS, about: 'A few ways from platform to platform, and all of them can be seen' },
+  rig: { name: 'Oil rig', stand: .9, size: 'Medium', make: rig, plans: RIGS, about: 'A few ways from platform to platform, and all of them can be seen' },
   bridge: { name: 'Bridge', size: 'Large', make: bridge, stand: 1.5, plans: SPANS, about: 'One end against the other: along the train, under the deck, or far down by the river' },
   dune: { name: 'Desert town', size: 'Medium', make: dune, stand: 1.2, plans: DUNES, about: 'Three lanes between houses of clay, with alleys and roofs from one to the other' },
   missile: { name: 'Missile base', size: 'Medium', make: silo, plans: SILOS, about: 'Bunkers in the woods, with roofs, tunnels and a missile in the middle' },

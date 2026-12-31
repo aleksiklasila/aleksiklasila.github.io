@@ -3,6 +3,7 @@ import { Scene, PerspectiveCamera, WebGLRenderer, ShaderChunk, BufferGeometry, B
 import { WEAPONS } from './weapons.js'
 import { World } from './physics.js'
 import { shapes } from './mesh.js'
+import { cull, parts } from './cull.js'
 import { Light, ROW } from './light.js'
 import { mood } from './mood.js'
 import { materials, sign, label, blob, threads } from './textures.js'
@@ -90,9 +91,10 @@ export class View {
       for (let i = 0; i < l.length; i++) idx[b + i] = l[i] + a
       a += q.attributes.position.count; b += l.length
     }
-    g.setAttribute('position', new BufferAttribute(pos, 3)); g.setIndex(new BufferAttribute(idx, 1))
+    g.setAttribute('position', new BufferAttribute(pos, 3)); const p = parts({ pos, idx }); g.setIndex(new BufferAttribute(new Uint32Array(p.idx), 1))
     const d = new Mesh(g, this.nothing ??= new MeshBasicMaterial({ colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 }))
     d.renderOrder = -10
+    cull(d, p.list)
     d.frustumCulled = false
     return d
   }
@@ -189,9 +191,11 @@ export class View {
       const id = new Float32Array(s.n); for (let i = 0; i < s.n; i++) id[i] = at + i
       g.setAttribute('id', new BufferAttribute(id, 1))
       at += s.n
-      g.setIndex(s.idx)
+      const { idx, list } = parts(s)
+      g.setIndex(idx)
       const [kind, gate] = k.split('#'), m = new Mesh(g, this.paintOf(kind))
       m.name = k
+      cull(m, list)
       m.receiveShadow = kind !== 'glow'
       m.castShadow = m.receiveShadow && gate === undefined
       if (gate !== undefined) m.userData.gate = +gate

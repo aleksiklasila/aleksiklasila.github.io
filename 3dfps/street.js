@@ -48,6 +48,36 @@ export function street(r, q, kind) {
   return { b, ...k.parts, plan: { way: way.length }, sea: -30, drowned: -20, long: L, wide: L, levels: [0, 3.4], least: 90, middle: { name: 'City', x: 6, z: 6 }, warn: 'This block is lost: go on!', foes: ['welder', 'spitter', 'hulk', 'boss'], boss: pick(r, P.boss) }
 }
 
+// What makes a wall the front of a house, and only that. Which house has what comes
+// from where it stands, so no dice is taken and the blocks stay as they are.
+const SHADES = ['#8c3f34', '#3f5f4c', '#3d566f', '#a8823c', '#6f4a5c']
+function dress(see, x, z, f, deep, h, m, [a, e], bays, gap) {
+  const half = S / 2, lot = n => { const v = Math.sin(x * 12.99 + z * 78.23 + f.charCodeAt(0) * 3.7 + n * 41.3) * 43758.5; return v - Math.floor(v) }, old = m === 'brick' || m === 'planks', trim = old ? '#b9b1a0' : '#8f9698'
+  const lo = Math.max(a, -half + 2.6), hi = Math.min(e, half - 2.6)
+  if (hi - lo < 1) return
+  // The foot of the wall, between what goes through it, and a band over the first floor.
+  let at = lo
+  for (const [u, t] of [...bays, [hi + .97, 'door']]) { if (t !== 'door') continue; see(at, 0, deep, Math.min(hi, u - .97), .5, deep + .06, 'concrete', old ? '#8a857a' : '#6f7476'); at = u + .97 }
+  const cut = bays.filter(([, t]) => t === 'window').map(([u]) => u)
+  at = lo; for (const u of [...cut, hi + 1]) { see(at, 3.2, deep, Math.min(hi, u - 1), 3.38, deep + .1, 'concrete', trim); at = u + 1 }
+  // Below the roof: a cornice with teeth in the old town, a plain edge elsewhere.
+  see(lo, h - .34, deep, hi, h, deep + .07, 'concrete', trim)
+  if (old) for (let u = lo + .2; u < hi - .15; u += 1.24) see(u, h - .52, deep, u + .3, h - .34, deep + .16, 'concrete', trim)
+  bays.forEach(([u, t], i) => {
+    const s = lot(i + 1), c = SHADES[lot(9) * 5 | 0]
+    if (t !== 'window' && h > 5.7) {
+      // A window on the floor above, with its frame, its sill and shutters.
+      see(u - .62, 3.8, deep - .04, u + .62, 5.1, deep + .03, s < .16 ? 'glow' : 'dark', s < .16 ? '#8a6030' : '#2a343b'); see(u - .72, 3.68, deep, u + .72, 3.8, deep + .14, 'concrete', trim); see(u - .68, 5.1, deep, u + .68, 5.24, deep + .08, 'concrete', trim); see(u - .03, 3.8, deep, u + .03, 5.1, deep + .05, 'steel', DARK); see(u - .62, 4.55, deep, u + .62, 4.6, deep + .05, 'steel', DARK)
+      if (old && lot(7) < .55) for (const v of [-1, 1]) see(u + v * .87 - .2, 3.8, deep, u + v * .87 + .2, 5.1, deep + .05, 'planks', c)
+    }
+    // Over a door a small roof, over a shop window an awning with its rod.
+    if (t === 'door') { see(u - 1.15, 2.5, deep, u + 1.15, 2.6, deep + .75, 'steel', DARK); see(u - 1.15, 2.42, deep + .7, u + 1.15, 2.62, deep + .76, 'paint', c) }
+    if (t === 'blank' && s > .4) { for (let v = 0; v < 3; v++) see(u - 1.05, 2.8 - v * .1, deep + v * .24, u + 1.05, 2.92 - v * .1, deep + .26 + v * .24, 'cloth', c); for (const j of [0, 2, 4]) see(u - 1.05 + j * .42, 2.46, deep + .7, u - .63 + j * .42, 2.73, deep + .755, 'cloth', '#c9c2ae'); see(u - 1.05, 2.48, deep + .7, u + 1.05, 2.68, deep + .74, 'cloth', c) }
+  })
+  // The pipe from the roof, at the end where nothing else is.
+  const p = gap && a > -half ? hi - .25 : lo + .25
+  if (!bays.some(([u]) => Math.abs(u - p) < 1.2)) { see(p - .05, .15, deep + .03, p + .05, h - .34, deep + .13, 'steel', '#6b7376'); for (const y of [1.2, 4.2]) if (y < h - .6) see(p - .09, y, deep, p + .09, y + .06, deep + .15, 'steel', DARK); see(p - .07, .05, deep + .03, p + .07, .2, deep + .28, 'steel', '#6b7376') }
+}
 // The front of a house along side f, with a gap, doors and high windows in it.
 function facade(k, f, x, z, deep, h, [m, c], gap, o) {
   const { b } = k, { r, q } = b, on = from(f, x, z, S / 2, S / 2), half = S / 2, put = (u1, y1, v1, u2, y2, v2, mat = m, ink = c) => { if (u2 - u1 < .02 || y2 - y1 < .02) return; const [a, e, d, g] = on(u1, v1, u2, v2); b.box(a, y1, e, d, y2, g, mat, ink) }, see = (u1, y1, v1, u2, y2, v2, mat, ink) => { const [a, e, d, g] = on(u1, v1, u2, v2); b.look(a, y1, e, d, y2, g, mat, ink) }
@@ -70,6 +100,7 @@ function facade(k, f, x, z, deep, h, [m, c], gap, o) {
       at = u + w
     }
     put(at, 0, 0, e, h, deep)
+    dress(see, x, z, f, deep, h, m, [a, e], bays, gap)
     see(a, h, 0, e, h + .25, deep + .12, 'concrete', '#a9a59a')
     for (let u = a + 1.6; u < e - 1.6; u += 2.7) if (h > 7.4 && Math.abs(u) < half - 3.4) { const lit = q() < .14; see(u - .55, 6.1, deep - .04, u + .55, 7.3, deep + .03, lit ? 'glow' : 'dark', lit ? '#8a6030' : '#2a343b') }
   }

@@ -56,7 +56,15 @@ function side(k, f, x, z, P, c, how, what, o, hatches) {
     at = u + w
   }
   put(at, 0, 0, h, H, G)
-  // Squares all over.
+  // Squares all over, each with a frame and a light behind smaller squares in it.
+  const calm = `#${[1, 3, 5].map(i => Math.round(parseInt(c.slice(i, i + 2), 16) * .72 + 60).toString(16).padStart(2, '0')).join('')}`
+  for (const [p, q] of [[-4.9, -2.5], [2.5, 4.9]]) if (holes.every(v => v + w + .3 < p || v - w - .3 > q)) for (const [y1, y2] of [[.12, 1.5], [1.62, 3.02]]) {
+    const u = (p + q) / 2, y = (y1 + y2) / 2, R = .42
+    // Plates on plates, as each of them hides most of the one below.
+    const plate = (r1, r2, n, m, i) => put(u - r1, y - r2, G, u + r1, y + r2, G + .02 + n * .012, m, i, 'look')
+    plate((q - p) / 2 - .12, (y2 - y1) / 2 - .08, 0, 'steel', '#5b6164'); plate((q - p) / 2 - .2, (y2 - y1) / 2 - .16, 1, P.wall, c)
+    plate(R + .07, R + .07, 2, 'steel', '#3a3f42'); plate(R, R, 3, 'glow', calm); plate(.27, .27, 4, 'steel', '#3a3f42'); plate(.21, .21, 5, 'glow', calm); plate(.11, .11, 6, 'steel', '#3a3f42')
+  }
   for (const u of [-5, -2.4, 2.4, 5]) if (holes.every(v => Math.abs(u - v) > w + .3)) put(u - .04, 0, G, u + .04, H, G + .05, 'steel', DARK, 'look')
   put(-W / 2, 3.1, G, W / 2, 3.18, G + .05, 'steel', DARK, 'look')
 }
