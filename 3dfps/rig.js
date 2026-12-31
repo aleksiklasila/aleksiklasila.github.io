@@ -33,7 +33,7 @@ export function rig(r, q, plan) {
   const by = island ? between(r, 3.4, 5) : between(r, -1, 2.4), turn = island
   // ---- the ways across. The corridor is at -c, the bridge below at +d.
   // Halves, so that bots find their way past what lies on a narrow walk.
-  const half = (a, e) => Math.floor(between(r, a, e + 1)) + .5, c = half(10, 12), d = half(9, 12), crane = !island && !road && r() < .5 ? r() * 2 | 0 : -1, plain = island || road || crane >= 0, tower = !plain && r() < .6, pipes = !plain && r() < .55, link = tower && (!pipes || r() < .5), at = tower ? half(4, 5) : half(-2, 1), wide = road ? between(r, 2.6, 3.4) : 1, hall = r() < .6
+  const half = (a, e) => Math.floor(between(r, a, e + 1)) + .5, c = half(10, 12), d = half(9, 12), crane = !island && !road && r() < .22 ? r() * 2 | 0 : -1, plain = island || road || crane >= 0, tower = !plain && r() < .6, pipes = !plain && r() < .55, link = tower && (!pipes || r() < .5), at = tower ? half(4, 5) : half(-2, 1), wide = road ? between(r, 2.6, 3.4) : 1, hall = r() < .6
   // ---- two different platforms, and either team may get either
   const marks = [drill, quarters, works, plant, pad], one = marks.splice(r() * 5 | 0, 1)[0], two = marks[r() * 4 | 0], back = r() < .7
   const sides = [one, two].map((mark, i) => {
@@ -43,12 +43,12 @@ export function rig(r, q, plan) {
     const deep = between(r, 25, 29), zs = Math.min(18, d + between(r, 4, 5.4)), hole = r() < .4, rev = r() < .45, us = rev ? between(r, 19, 21.5) : deep - 6.4
     return { mark, far, lz, lu, deep: rev ? us + 16 * .36 + 1.9 : deep, zs, us, rev, uf: between(r, 13.4, 16.2), hole, rows: r() * 4 | 0, wall: r() < .5, flip: r() < .5 || far && mark === quarters ? 1 : -1, notch: r() < .45 ? [between(r, 14.6, 16.2), Math.max(d + 2.6, between(r, 14, 16.5))] : null }
   })
-  // What each has: a short way down to the bridge below, a short way up onto the
-  // corridor, or both. Who has only one of them has the other the long way round.
-  const quick = pick(r, [['down', 'up'], ['up', 'down'], ['down', 'up'], ['up', 'down'], ['both', 'down'], ['down', 'both'], ['both', 'up'], ['up', 'both'], ['both', 'both']])
-  // Who has the crane pays for it: no short way to anywhere else.
-  if (crane >= 0) { quick[crane] = 'crane'; quick[1 - crane] = 'both' }
-  sides.forEach((p, i) => { p.front = ['down', 'both'].includes(quick[i]); p.ladder = ['up', 'both'].includes(quick[i]); if (quick[i] === 'down') p.uf = between(r, 12.2, 14) })
+  // What each has that the other may not have: a short way down to the bridge below,
+  // a short way up onto the corridor, a post to look out from, a wall towards the
+  // sea. Drawn for each, so that both are good at something, seldom at the same.
+  // A crane is worth all of that: who has it has nothing else.
+  const draw = () => { const l = ['down', 'up', 'post', 'wall'], out = []; while (out.length < 2) out.push(l.splice(r() * l.length | 0, 1)[0]); return out }
+  sides.forEach((p, i) => { p.has = crane === i ? [] : draw(); p.front = p.has.includes('down'); p.ladder = p.has.includes('up'); if (p.front && !p.ladder) p.uf = between(r, 12.2, 14) })
   const on = (i, f) => b.turned(i ? 1 : -1, turn && !i ? -1 : 1, () => b.moved(by, 0, f)), gate = pipes || road ? [at - wide, at + wide] : null
   b.turned(1, k, () => {
     if (crane >= 0) on(crane, () => jib(b, GAP + 2 * by))
@@ -145,6 +145,20 @@ function platform(b, p, i, { c, d, gate, starts }) {
   for (const x of [GAP + 5, w - 3]) for (const z of [n + 3, s - 3]) b.lamp(x, -.5, z, 1)
   b.spot(GAP + 4, LOW, d); b.spot(w - 2, LOW, d - 3); b.spot(p.rev ? us + run + 1 : us - 1, LOW, zs)
 
+  // ================ towards the sea: a wall of containers, or one to climb onto
+  const edge = (x, f) => { for (let i = 0; i < 24; i++) { const z = between(r, -SIDE + 4, SIDE - 4); if (thing(b, x - 1.3, z - 3.1, x + 1.3, z + 3.1, 5, 1.2, () => f(z))) return true } }
+  if (p.has.includes('post')) {
+    const x = GAP + 2.7, back = x + 1.75
+    for (let i = 0; i < 24; i++) {
+      const z = between(r, -SIDE + 4, SIDE - 4)
+      if (!b.free(x - 1.3, z - 3.1, back + 1.2, z + 3.1, 0, 5, .5)) continue
+      b.container(x, 0, z, 'z', pick(b.q, b.paints)); b.take(x - 1.3, z - 3.1, x + 1.3, z + 3.1, 0, 5); b.take(x + 1.3, z - 1, back + 1.3, z + 1, 0, 5, 'way')
+      // Bags at its edge, and nothing at all behind one's back.
+      b.ladder(back, z, 'w', 0, 2.6); for (const v of [-1.9, .1]) b.box(x - 1.15, 2.6, z + v, x - .6, 3.65, z + v + 1.7, 'cloth', SAND)
+      b.nest(x, 2.6, z); b.spot(x, 2.6, z - 1.6); break
+    }
+  }
+  if (p.has.includes('wall')) for (let i = 0, n = 2 + (r() < .5); i < n; i++) edge(GAP + 2.4 + i * .5, z => b.container(GAP + 2.4 + i * .5, 0, z, 'z', pick(b.q, b.paints)))
   // ================ the open deck
   const E = 38.2, areas = p.far ? [[16.6, lz + mark.z + 2, 26.8, SIDE], [28.2, lz + mark.z + 2, E, SIDE]] : [[21.6, -SIDE, E, lz - mark.z - 1.6], [16.6, lz + mark.z + 1.6, E, SIDE]]
   const kinds = [cargo, racks, tanks]

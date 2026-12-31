@@ -1,7 +1,7 @@
 // Under the city: one hall after the other, to the left or to the right, and a
 // lift that goes up or down into something older. What lies behind falls in.
 import { Build, DARK, RUST } from './build.js'
-import { Keep, between, pick, shuffle, snake, from, terrace, other } from './keep.js'
+import { Keep, between, pick, shuffle, snake, from, terrace, other, lines as rows } from './keep.js'
 import { cover } from './props.js'
 
 const SX = 24, SZ = 20, GRID = 4, HALLS = 8, WAY = 1.5
@@ -24,14 +24,15 @@ export function tunnel(r, q, kind) {
   const b = new Build(r, q), k = new Keep(b), P = TUNNELS[kind], up = r() < .5 ? 8 : -8
   let way
   while (!(way = snake(r, GRID, GRID, HALLS))) { /* another try */ }
-  const at = ([i, j]) => [(i - (GRID - 1) / 2) * SX, (j - (GRID - 1) / 2) * SZ], doors = way.map(([, , f]) => f === 'e' || f === 'w' ? Math.round(between(r, -3, 3)) : Math.round(between(r, -4, 4)))
+  const cols = rows(r, GRID, SX, 20, 28), deep = rows(r, GRID, SZ, 18, 24), at = ([i, j]) => [cols[i][0], deep[j][0]], doors = way.map(([, , f]) => f === 'e' || f === 'w' ? Math.round(between(r, -3, 3)) : Math.round(between(r, -4, 4)))
   // The lift stands at a side that both halls have free.
   const inA = other[way[LIFT - 2][2]], outB = way[LIFT][2], L = pick(r, ['n', 's', 'e', 'w'].filter(f => f !== inA && f !== outB)), cabins = []
   way.forEach((c, n) => {
-    const [x, z] = at(c), y = n < LIFT ? 0 : up, look = LOOKS[n < LIFT ? P.from : P.to], on = n < HALLS - 1 && n !== LIFT - 1 ? c[2] : '', came = n && n !== LIFT ? other[way[n - 1][2]] : ''
-    const w = Math.round(between(r, 7, 8.6) * 2) / 2, d = Math.round(between(r, 5.6, 6.9) * 2) / 2, h = between(r, 3.5, 4.4), o = { from: OPEN[n], until: n < HALLS - 1 ? OPEN[n + 1] + 1 : 99 }, sides = { n: [], s: [], w: [], e: [] }
-    k.region(x - SX / 2 - .1, z - SZ / 2 - .1, x + SX / 2 + .1, z + SZ / 2 + .1, y - .7, y + h + .5, o, [x, y, z])
-    for (const [f, u] of [[came, doors[n - 1]], [on, doors[n]]]) if (f) { sides[f].push([u - WAY, u + WAY, 0, 2.6]); passage(k, f, x, z, y, u, w, d, look) }
+    const [x, z] = at(c), X = cols[c[0]][1], Z = deep[c[1]][1], y = n < LIFT ? 0 : up, look = LOOKS[n < LIFT ? P.from : P.to], on = n < HALLS - 1 && n !== LIFT - 1 ? c[2] : '', came = n && n !== LIFT ? other[way[n - 1][2]] : ''
+    // A hall fills its square, or is long and narrow.
+    const thin = r() < .35 ? r() < .5 ? 'w' : 'd' : '', w = Math.round(Math.max(6, X - (thin === 'w' ? between(r, 4.6, 6) : between(r, 3, 4.6))) * 2) / 2, d = Math.round(Math.max(5, Z - (thin === 'd' ? between(r, 4.4, 5.4) : between(r, 3, 4.2))) * 2) / 2, h = between(r, 3.5, 4.4), o = { from: OPEN[n], until: n < HALLS - 1 ? OPEN[n + 1] + 1 : 99 }, sides = { n: [], s: [], w: [], e: [] }
+    k.region(x - X - .1, z - Z - .1, x + X + .1, z + Z + .1, y - .7, y + h + .5, o, [x, y, z])
+    for (const [f, u] of [[came, doors[n - 1]], [on, doors[n]]]) if (f) { sides[f].push([u - WAY, u + WAY, 0, 2.6]); passage(k, f, x, z, X, Z, y, u, w, d, look) }
     if (n === LIFT - 1 || n === LIFT) cabins.push(cabin(k, L, x, z, y, w, d, n === LIFT ? null : OPEN[LIFT]))
     // Holes that they dug, on all sides.
     const all = shuffle(r, ['n', 's', 'w', 'e', 'n', 's', 'w', 'e']), want = 4 + (r() * 2 | 0)
@@ -55,8 +56,8 @@ export function tunnel(r, q, kind) {
   return { b, ...k.parts, plan: { up }, sea: -40, drowned: -30, long, wide, levels: up > 0 ? [0, up] : [up, 0], least: 70, much: .82, inside: true, middle: { name: 'Tunnels', x: 6, z: 6 }, warn: 'It falls in: go on!', foes: ['spider', 'spitter', pick(r, ['brood', 'brood']), 'boss'], cast: { army: .2, pests: ['rats', 'crawler'], boss: 'queen', mix: { rats: .26, spider: .17 } }, boss: pick(r, P.boss) }
 
   // From a hall to the edge of its square, where the next one begins.
-  function passage(k, f, x, z, y, u, w, d, look) {
-    const n = f === 'n' || f === 's', half = n ? SZ / 2 : SX / 2, in_ = half - (n ? d : w), on = from(f, x, z, SX / 2, SZ / 2), put = (u1, y1, v1, u2, y2, v2, m, c) => { const [a, e, g, i] = on(u1, v1, u2, v2); b.box(a, y1, e, g, y2, i, m, c) }
+  function passage(k, f, x, z, X, Z, y, u, w, d, look) {
+    const n = f === 'n' || f === 's', half = n ? Z : X, in_ = half - (n ? d : w), on = from(f, x, z, X, Z), put = (u1, y1, v1, u2, y2, v2, m, c) => { const [a, e, g, i] = on(u1, v1, u2, v2); b.box(a, y1, e, g, y2, i, m, c) }
     put(u - WAY - .3, y - .4, 0, u + WAY + .3, y, in_, ...look.floor); put(u - WAY - .3, y + 2.6, 0, u + WAY + .3, y + 2.95, in_ - .2, ...look.roof)
     for (const s of [-1, 1]) put(...(s < 0 ? [u - WAY - .3, y, 0, u - WAY, y + 2.6, in_ - .2] : [u + WAY, y, 0, u + WAY + .3, y + 2.6, in_ - .2]), look.m, look.c)
     const [a, e, g, i] = on(u - WAY, 0, u + WAY, in_ + 2); b.take(a, e, g, i, y, y + 2.6, 'way')
@@ -131,7 +132,9 @@ function metro(b, k, x, z, y, w, d, h, r, n, sides) {
       return
     }
   }
-  for (const u of [-w * .5, w * .5]) for (const v of [-d * .4, d * .4]) if (b.free(x + u - .4, z + v - .4, x + u + .4, z + v + .4, y, y + 3, .4)) { b.box(x + u - .3, y, z + v - .3, x + u + .3, y + h, z + v + .3, 'brick', '#c3c6bd'); b.take(x + u - .3, z + v - .3, x + u + .3, z + v + .3, y, y + 3) }
+  // Posts in two rows, or in one down the middle.
+  const [us, vs] = pick(r, [[[-.5, .5], [-.4, .4]], [[-.5, 0, .5], [0]], [[-.5, 0, .5], [-.4, .4]], [[-.5, .5], [.1]]])
+  for (const u of us.map(u => u * w)) for (const v of vs.map(v => v * d)) if (b.free(x + u - .4, z + v - .4, x + u + .4, z + v + .4, y, y + 3, .4)) { b.box(x + u - .3, y, z + v - .3, x + u + .3, y + h, z + v + .3, 'brick', '#c3c6bd'); b.take(x + u - .3, z + v - .3, x + u + .3, z + v + .3, y, y + 3) }
 }
 function mine(b, k, x, z, y, w, d, h, r, n, sides) {
   // A post that would stand in an opening is left out, and the beam goes on above it.

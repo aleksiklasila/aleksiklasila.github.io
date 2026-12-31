@@ -1,7 +1,7 @@
 // A way through a city, block after block. Every round the next block opens,
 // and the oldest is lost. The dead come out of doors and windows.
 import { Build, DARK, YELLOW } from './build.js'
-import { Keep, between, pick, shuffle, snake, from, terrace, other } from './keep.js'
+import { Keep, between, pick, shuffle, snake, from, terrace, other, lines } from './keep.js'
 import { cover, weigh } from './props.js'
 
 const S = 18, GRID = 5, BLOCKS = 20
@@ -12,17 +12,8 @@ export const STREETS = {
   centre: { name: 'City centre', walls: [['concrete', '#a9a9a4'], ['panel', '#77868f'], ['concrete', '#8f938f'], ['panel', '#9a8f80']], ground: ['concrete', '#83868a'], blocks: [['road', 4], ['garage', 3], ['square', 3], ['hall', 3], ['works', 1]], l: [['car', 6], ['cars', 1], ['barrier', 3], ['block', 3], ['bags', 2], ['skip', 1]], boss: ['The Block Eater', 'Old Colossus'] }
 }
 
-// Where the blocks of a row are, [middle, half of its width]: some narrow, some
-// wide, and all of them together as long as the city.
-function streets(r) {
-  const l = Array(GRID).fill(S)
-  for (let n = 0; n < 7; n++) { const a = r() * GRID | 0, c = r() * GRID | 0; if (a !== c && l[a] > 16 && l[c] < 24) { l[a] -= 2; l[c] += 2 } }
-  let at = -GRID * S / 2
-  return l.map(w => [(at += w) - w / 2, w / 2])
-}
-
 export function street(r, q, kind) {
-  const b = new Build(r, q), k = new Keep(b), P = STREETS[kind], cols = streets(r), rows = streets(r)
+  const b = new Build(r, q), k = new Keep(b), P = STREETS[kind], cols = lines(r, GRID, S, 16, 24), rows = lines(r, GRID, S, 16, 24)
   let way
   while (!(way = snake(r, GRID, GRID, BLOCKS))) { /* another try */ }
   const used = new Set(way.map(([i, j]) => i + j * GRID)), w = 3.4

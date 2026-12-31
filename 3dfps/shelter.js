@@ -141,6 +141,15 @@ function house(r, q, o) {
       const open_ = f && r() < .3
       if (!open_) b.wall('z', p, -Z + .15, Z - .15, y, y + h, under ? 'brick' : 'planks', under ? '#8a7a70' : '#8f8878', doors, .2)
       else for (const z of [-Z * .35, Z * .4]) b.box(p - .18, y, z - .18, p + .18, y + h, z + .18, 'planks', '#6d5943')
+      // The large room may be two, one behind the other, with two ways through as well.
+      const parts = [[-X, -Z, p, Z], [p, -Z, X, Z]], s = Math.round(between(r, -Z + 5, Z - 4.2) * 2) / 2
+      if (!open_ && r() < .45 && doors.every(d => s < d[0] - .4 || s > d[1] + .4)) {
+        const through = []
+        for (let i = 0; i < 40 && through.length < 2; i++) { const w = between(r, 1.7, 2.4), x = between(r, -X + .7, p - .7 - w); if (through.every(d => x > d[1] + 2 || x + w < d[0] - 2)) through.push([x, x + w, 0, 2.4]) }
+        for (const [a, c] of through) b.take(a, s - 1.1, c, s + 1.1, y, y + 2.4, 'way')
+        b.wall('x', s, -X + .15, p - .1, y, y + h, under ? 'brick' : 'planks', under ? '#8a7a70' : '#8f8878', through, .2)
+        parts.splice(0, 1, [-X, -Z, p, s], [-X, s, p, Z])
+      }
       const sides = [['n', 'x', -Z, -X, p], ['s', 'x', Z, -X, p], ['s', 'x', Z, p, X], ['w', 'z', -X, -Z, Z], ['e', 'z', X, -Z, Z], ['n', 'x', -Z, p, X]]
       if (under) {
         cellar(k, r, -X, -Z, X, Z, open, sides, y)
@@ -149,7 +158,7 @@ function house(r, q, o) {
         walls(k, -X, -Z, X, Z, y, y + (top ? h : H), W, cut)
       }
       if (f) k.region(-X - .6, -Z - .6, X + .6, Z + .6, y - .7, y + H - .7, { from: open }, [(p - X) / 2, y, .8]); else k.region(-X - .9, -Z - .9, X + .9, Z + .9, -.7, H - .7, {}, [(p - X) / 2, 0, .8])
-      rooms(k, [[-X, -Z, p, Z], [p, -Z, X, Z]], y, under ? ['store', 'power', 'pumps'] : [names[(f + 3) % 5], names[(f + 4) % 5]], h, under ? .95 : 1)
+      rooms(k, parts, y, under ? ['store', 'power', 'pumps'] : [3, 4, 5].map(i => names[(f + i) % 5]), h, under ? .95 : 1)
     }
     const hi = levels.at(-1), y = hi * H + (hi > 0 ? 2.9 : H)
     if (hi <= 0) b.box(-X, H - .3, -Z, X, H, Z, 'planks', '#6b6255')

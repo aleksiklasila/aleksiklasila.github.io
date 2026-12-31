@@ -116,4 +116,12 @@ export function snake(r, w, d, n, start) {
   }
   return go(...(start || [r() * w | 0, r() * d | 0])) ? way : null
 }
+// Where the squares of a row are, [middle, half of its width]: some narrow, some
+// wide, and all n of them together as long as n times s.
+export function lines(r, n, s, least, most) {
+  const l = Array(n).fill(s)
+  for (let i = 0; i < n + 2; i++) { const a = r() * n | 0, c = r() * n | 0; if (a !== c && l[a] > least && l[c] < most) { l[a] -= 2; l[c] += 2 } }
+  let at = -n * s / 2
+  return l.map(w => [(at += w) - w / 2, w / 2])
+}
 export const other = { e: 'w', w: 'e', n: 's', s: 'n' }
