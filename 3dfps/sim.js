@@ -10,7 +10,7 @@ import { near, grab } from './rack.js'
 import { MODES, STEP, MOST, RAD, clamp, ahead, dice } from './shared.js'
 import { prepare } from './maps.js'
 
-const RESPAWN = 3, SAFE = 2, CALM = 15, HEAL_AFTER = 5, HEAL = 14, KEPT = 48
+const RESPAWN = 5, SAFE = 3, CALM = 15, HEAL_AFTER = 5, HEAL = 14, KEPT = 48
 const BACK = 60
 // Falls hurt from this speed on, which is a little more than one storey.
 const HARD = 13.6, CRATE = 28

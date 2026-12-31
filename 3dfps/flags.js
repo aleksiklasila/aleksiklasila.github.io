@@ -2,9 +2,7 @@
 import { Game } from './sim.js'
 import { STEP } from './shared.js'
 
-// How long until one is back: the way has to be free for a while.
-const BACK = 6
-const LIES = 20, TOUCH = 1.5
+const LIES = 30, TOUCH = 1.5
 const gap = (a, b) => Math.hypot(a.x - b.x, (a.y - b.y) * 1.4, a.z - b.z)
 export function homes(map) {
   if (map.homes_) return map.homes_
@@ -22,7 +20,6 @@ const lay = map => homes(map).map((home, i) => ({ team: i + 1, home, x: home.x, 
 
 export class Flags extends Game {
   constructor(o) { super(o); this.flags = lay(this.map) }
-  falls(p, by, head) { super.falls(p, by, head); p.back = BACK }
   tell_(f, what, p) { this.say({ e: 'flag', do: what, t: f.team, p: p?.id || 0, x: f.x, y: f.y, z: f.z, score: this.score.slice() }) }
   sends(f, p) { Object.assign(f, f.home, { by: 0, away: false }); this.tell_(f, 'home', p) }
   step(want) {

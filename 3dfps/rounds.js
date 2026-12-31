@@ -4,7 +4,6 @@
 //   Bomb: one side brings a bomb to one of two places, the other one keeps it away.
 //   Quarantine: one or two are infected, and whoever they get is one of them.
 import { Game, ranking } from './sim.js'
-import { SITES } from './maps.js'
 import { ZEDS } from './zeds.js'
 import { STEP } from './shared.js'
 
@@ -62,7 +61,7 @@ export class Rounds extends Game {
 }
 
 // ---- the bomb
-export const SET = 3, CLEAR = 5, FUSE = 38, NEAR = 1.9
+export const SET = 6, CLEAR = 6, FUSE = 40, NEAR = 1.9
 // Where it can be brought to, for each side that has to keep it away: two places
 // far from each other, nearer to those who guard them.
 export function sites(map, keeps) {
@@ -100,8 +99,9 @@ export class Bomb extends Rounds {
     if (this.bomb && this.time >= this.bomb.at) {
       const b = this.bomb
       this.bomb = null
-      this.boom({ id: 0, by: 0, x: b.x, y: b.y + .5, z: b.z, radius: 13, dmg: 260, big: 1 })
+      // It ends the round, and hurts nobody.
       this.ends(this.raids, { why: 'boom' })
+      this.say({ e: 'boom', id: 0, x: b.x, y: b.y + .5, z: b.z, big: 1 })
     }
   }
   won(late) {
@@ -125,7 +125,7 @@ export class Bomb extends Rounds {
   }
   unsafe(p) { return p.team === this.raids ? !this.bomb && this.sites.some(s => gap(p, s) < 10) : !!this.bomb && this.time > this.bomb.at - 18 }
   // How long it stays when it is there.
-  stays(p, to) { const w = this.bomb || this.sites.find(s => gap(s, to) < .5); return w && gap(w, to) < .5 ? 7 : 2.5 + this.dice() * 4 }
+  stays(p, to) { const w = this.bomb || this.sites.find(s => gap(s, to) < .5); return w && gap(w, to) < .5 ? SET + 2 : 2.5 + this.dice() * 4 }
 }
 
 // ---- the infected
@@ -143,24 +143,23 @@ export class Quarantine extends Rounds {
     const l = this.soldiers.filter(p => p.alive)
     if (l.length < 2) { this.till = this.time + 1; return false }
     // Those who were it the least, by lot.
-    const n = Math.max(1, Math.round(l.length / 6)), first = l.map(p => [p, (p.hosts || 0) + this.dice()]).sort((a, b) => a[1] - b[1]).slice(0, n).map(a => a[0])
+    const n = l.length < 6 ? 1 : l.length < 12 ? 2 : 3, first = l.map(p => [p, (p.hosts || 0) + this.dice()]).sort((a, b) => a[1] - b[1]).slice(0, n).map(a => a[0])
     this.first = l.length
     for (const p of first) { p.hosts = (p.hosts || 0) + 1; this.turn(p, null) }
     return true
   }
   // by: who did it, nobody for the first ones.
   turn(p, by) {
-    // The fewer there are, the more each of them stands. The first one is alone,
-    // and with few players nobody comes to help soon.
-    const n = this.soldiers.filter(q => !q.away).length, zed = by ? 'sick' : 'host', hp = Math.round(ZEDS[zed].hp * (SITES[this.map.site]?.stand || 1) * (.64 - .022 * Math.min(n, 12)) * (by ? 1 : .4 + 8 / Math.max(4, n)))
+    const zed = by ? 'sick' : 'host', { hp } = ZEDS[zed]
     Object.assign(p, { team: 2, zed, turned: true, size: ZEDS[zed].size, hp, most: hp, still: 0, job: null })
     this.arm(p)
     p.row = 0
     p.brain?.reset()
-    if (by) { by.rank += 2; by.row++; p.deaths++ }
+    if (by) { by.rank++; by.row++; p.deaths++ }
     this.say({ e: 'turn', p: p.id, by: by?.id || 0, zed, hp: p.hp, list: this.tally() })
   }
-  // Their head is no weak spot.
+  // Their head is no weak spot, and no fall hurts them.
+  lands(p, v) { if (!p.turned) super.lands(p, v) }
   soft(p, head, w) { return p.turned && head ? 1 / w.head : 1 }
   hurt(p, sum, by, w, head) {
     if (this.phase !== 'on' && by !== p) return
@@ -171,19 +170,21 @@ export class Quarantine extends Rounds {
     // Whoever dies on their own is one of them too.
     const alone = !p.turned && this.phase === 'on'
     super.fall(p, by, w, head)
-    if (by !== p && p.turned) by.rank += p.zed === 'host' ? 3 : 2
+    if (by !== p && p.turned) by.rank += 3
     if (alone) { p.back = 3; p.falls = true }
   }
   lets(p) {
     if (p.falls && this.phase === 'on') { p.falls = false; p.after = true; return true }
     return super.lets(p)
   }
-  spawn(p) { super.spawn(p); if (p.after) { p.after = false; this.turn(p, p); p.rank = Math.max(0, p.rank - 2); p.deaths-- } }
+  spawn(p) { super.spawn(p); if (p.after) { p.after = false; this.turn(p, p); p.rank = Math.max(0, p.rank - 1); p.deaths-- } }
   plays() {
     for (const p of this.soldiers) if (p.turned && p.alive) {
-      // They get well again when they stand still.
+      // A tenth for every while they stand still, and nothing when hit.
       p.still = still(p) && this.time - p.hurtAt > .6 ? (p.still || 0) + STEP : 0
-      if (p.still > HEALS && p.hp < p.most) p.hp = Math.min(p.most, p.hp + 95 * STEP)
+      if (p.still < HEALS) continue
+      p.still = 0
+      p.hp = Math.min(p.most, p.hp + Math.ceil(p.most * .1))
     }
   }
   won(late) {
@@ -193,7 +194,7 @@ export class Quarantine extends Rounds {
   }
   // Only who is still alive gets what they earned.
   ends(won) {
-    for (const p of this.soldiers) { if (p.alive) p.frags += p.rank + (p.team === won ? won === 1 ? 3 : 1 : 0); p.rank = 0 }
+    for (const p of this.soldiers) { if (p.alive) p.frags += p.rank + (p.team === won ? won === 1 ? 20 : 1 : 0); p.rank = 0 }
     if (won) this.score[won]++
     this.go('end', this.rules.after || 5, { won, score: this.score.slice(), list: this.tally() })
   }
@@ -221,7 +222,7 @@ export class Quarantine extends Rounds {
     return { x, y, z }
   }
   unsafe(p) { return p.turned }
-  stays(p, to) { return p.turned ? to.rest ? 4 : 0 : 5 + this.dice() * 8 }
+  stays(p, to) { return p.turned ? to.rest ? HEALS * 2 + .5 : 0 : 5 + this.dice() * 8 }
 }
 export const HEALS = 3
 

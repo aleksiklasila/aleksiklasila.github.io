@@ -83,7 +83,7 @@ test('with the bomb set the raiders may all fall, and it still counts', () => {
 })
 
 test('one is infected, who they get is too, and only the living are paid', () => {
-  const g = match('quarantine', 6)
+  const g = match('quarantine', 5)
   assert.ok(g.soldiers.every(p => p.team === 1))
   begins(g)
   const sick = g.soldiers.filter(p => p.turned), well = g.soldiers.filter(p => !p.turned)
@@ -98,8 +98,8 @@ test('one is infected, who they get is too, and only the living are paid', () =>
   sick[0].hp = 100
   pass(g, 2.5)
   assert.equal(sick[0].hp, 100)
-  pass(g, 3)
-  assert.ok(sick[0].hp > 200)
+  pass(g, 1.2)
+  assert.equal(sick[0].hp, 100 + Math.ceil(sick[0].most * .1))
   for (const p of sick.concat(well[0])) down(g, p, well[1])
   g.step(still)
   assert.deepEqual([g.phase, g.score[1]], ['end', 1])
@@ -108,6 +108,16 @@ test('one is infected, who they get is too, and only the living are paid', () =>
   while (g.phase !== 'wait') g.step(still)
   pass(g, .1)
   assert.ok(g.soldiers.every(p => !p.turned && p.team === 1 && p.hp === 100 && p.guns[0].key === 'mako'))
+})
+
+test('two are infected first, and three when there are many; the blast of a bomb hurts nobody', () => {
+  for (const [many, first] of [[8, 2], [12, 3]]) { const g = match('quarantine', many); begins(g); assert.equal(g.soldiers.filter(p => p.turned).length, first) }
+  const g = match('bomb', 4); begins(g)
+  const s = g.sites[0], keep = g.soldiers.find(p => p.team !== g.raids)
+  g.place(keep, s.x + 3, s.y, s.z, 0)
+  g.bomb = { ...s, at: g.time + .1 }
+  pass(g, .3)
+  assert.deepEqual([g.phase, g.score[g.raids], keep.hp], ['end', 1, 100])
 })
 
 test('a flag counts at the own one, and only when that is at home', () => {
