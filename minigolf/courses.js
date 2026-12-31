@@ -51,6 +51,15 @@ const listed = (c, l) => ({ ...c, list: l.map(h => [h.long, holes(h.place, h.lev
 // A new course, of holes that were not there yet as long as there are any.
 export const fresh = (c, deck = NEW) => listed(c, deal(c, deck, Math.random))
 
+// The same course with another hole in one place: a new one, and of a kind that it
+// does not have yet, if there is one.
+export function swap(c, k, deck = NEW) {
+  const l = plan(c), h = l[k], mine = { seen: [...deck.seen, ...l.map(idOf)], late: deck.late }
+  let to = null
+  for (let i = 0; i < 25 && (!to || l.includes(to) || l.some(o => o.kind === to.kind)); i++) { const [n] = deal({ place: h.place, level: h.level, count: 1, long: h.long }, mine, Math.random); if (!to || !l.includes(n)) to = n }
+  return listed(c, l.map((o, i) => i === k ? to : o))
+}
+
 // The code: the place, level, number and length, and then one number for all holes.
 export function codeOf(c) {
   const { list } = c.list ? c : listed(c, plan(c))

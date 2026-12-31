@@ -5,7 +5,7 @@ import { keep, pads, phone, far } from './wire.js'
 import { sound, unlock, play, rolling } from './sound.js'
 import { Round, signed, term } from './round.js'
 import { KINDS, PLACES, SPOTS, LEVELS, LONGS } from './holes.js'
-import { LENGTHS, TOUR, MIXED, plan, make, one, fresh, holes, codeOf, courseOf, anySeed } from './courses.js'
+import { LENGTHS, TOUR, MIXED, plan, make, one, fresh, swap, holes, codeOf, courseOf, anySeed } from './courses.js'
 import { Records, MEDALS, medal } from './records.js'
 import { map } from './map.js'
 import { LOOKS, COLORS } from './looks.js'
@@ -326,6 +326,17 @@ function log(s, n) {
   keepRecords()
   if (o.record && !(round.news?.n <= n)) round.news = { ...o, n }
 }
+// Not this one: another hole comes in its place. After a stroke that would be a
+// way out of a bad one, so then the round is no record.
+function skip() {
+  close()
+  if (course.no !== undefined) return enter(course.place, course.level, course.long, course.no + 1)
+  if (course.hole) return practise(course.hole.kind, course.hole.seed)
+  if (seats.some(s => s.away)) round.helped = true
+  course = swap(course, round.hole, records); plans = plan(course)
+  round.redo(plans[round.hole].par)
+  tee()
+}
 function totals() {
   if (!fair()) return
   const key = `v4 ${course.place} ${course.level} ${course.count} ${course.long}`
@@ -477,12 +488,12 @@ function card(next = false) {
   if (course.hole) return open(null, quit, width(), table(), el('div', { className: 'stack' }, button('Another one like it', () => practise(course.hole.kind, course.hole.seed), true), button('Same hole again', () => start(course, round.players)), button('Other holes', () => { quit(); tries(); $('menu').scrollTop = 0 }), button('Menu', quit)))
   play('over')
   open(!many ? `${top[0].total} strokes, ${signed(top[0].versus)}` : first.length > 1 ? 'A draw' : n === 'You' ? 'You win' : `${n} wins`, quit, width(), table(),
-    el('p', { className: 'text' }, round.record ? 'A new record for this course. ' : !fair() && round.players.some(p => !p.bot) ? 'With easier rules a round does not count as a record. ' : '', `Code of this course: ${codeOf(course)}`),
+    el('p', { className: 'text' }, round.record ? 'A new record for this course. ' : !fair() && round.players.some(p => !p.bot) ? 'With easier rules, or a hole skipped after a stroke, a round is no record. ' : '', `Code of this course: ${codeOf(course)}`),
     el('div', { className: 'stack' }, button('New course', () => start(fresh(course, records), round.players), true), button('Same course again', () => start(course, round.players)), button('Menu', quit)))
 }
 function pause() {
   if (sheet || !round) return
-  open('Pause', close, '340px', el('div', { className: 'stack' }, button('Go on', close, true), course.hole ? button('Start again', () => start(course, round.players)) : null, button('Scorecard', () => { close(); card() }), button('Settings', () => { open(null, () => { close(); pause() }, '430px', ...settings(() => { close(); pause() })) }), button('How to play', () => open('How to play', () => { close(); pause() }, '430px', how(), button('Back', () => { close(); pause() }, true))),
+  open('Pause', close, '340px', el('div', { className: 'stack' }, button('Go on', close, true), course.hole ? button('Start again', () => start(course, round.players)) : null, course.no === undefined || holes(course.place, course.level, course.long)[course.no + 1] ? button(course.no !== undefined ? 'Skip to the next level' : 'Skip this hole', skip) : null, button('Scorecard', () => { close(); card() }), button('Settings', () => { open(null, () => { close(); pause() }, '430px', ...settings(() => { close(); pause() })) }), button('How to play', () => open('How to play', () => { close(); pause() }, '430px', how(), button('Back', () => { close(); pause() }, true))),
     button(course.no !== undefined ? 'All levels' : 'Give up the round', quit)), el('p', { className: 'about' }, `${course.place === TOUR ? 'Tour' : PLACES[course.place].name}, ${LEVELS[course.level].name}, ${(LONGS[course.long]?.name || 'Mixed').toLowerCase()} holes. ${course.hole ? hole.name : `Code: ${codeOf(course)}`}`), foot())
 }
 
