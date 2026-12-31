@@ -28,7 +28,7 @@ export function botKit(dice) {
 let turnOf = 0
 
 // How often one of them sets out for a place above or below the others.
-const ASIDE = .3
+const ASIDE = .5
 export class Brain {
   constructor(p, nav, level) {
     this.p = p
@@ -40,6 +40,7 @@ export class Brain {
   }
 
   reset() {
+    this.trip = null
     this.foe = null; this.seen = 0; this.lost = 9; this.spot = null
     this.way = null; this.k = 0; this.stuck = 0; this.bx = 1e9; this.bz = 0
     this.ex = this.ey = 0; this.bias = 1
@@ -99,7 +100,8 @@ export class Brain {
       if (Math.hypot(o.x - p.x, (o.y - p.y) * 2, o.z - p.z) > 2) return o
       this.trip = null
     }
-    if (g.time < (this.rests ?? 0) || g.dice() > ASIDE) return null
+    // Nobody sets out with somebody just seen.
+    if (this.spot?.old < 2 || g.time < (this.rests ?? 0) || g.dice() > ASIDE) return null
     const l = g.map.off_ ??= [...new Set([...g.map.nests, ...g.map.spots])].filter(s => Math.abs(s[1]) > 1.6)
     if (!l.length) return null
     this.rests = g.time + 20
