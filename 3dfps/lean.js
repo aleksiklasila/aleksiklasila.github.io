@@ -101,7 +101,7 @@ export class Lean {
         void main() {
           vec3 b = has > .5 ? texelFetch(lit, ivec2(int(mod(id, ${ROW}.)), int(floor(id / ${ROW}.))), 0).rgb : vec3(.6, .6, .1);
           float ao = min(1., b.g * 1.25), open = min(1., b.r * 1.15);
-          base = color * (sky(normal) * (.2 + .9 * open) * (.42 + .58 * ao) + vec3(1., .82, .58) * b.b * lamps * 2.1 * (.5 + .5 * ao));
+          base = color * (sky(normal) * (.5 + .6 * open) * (.52 + .48 * ao) + vec3(1., .82, .58) * b.b * lamps * 2.1 * (.5 + .5 * ao));
           ${kind === 'screen' ? 'base += vec3(.062, .457, .8);' : ''}
           old = vec4(grimeAt(position, normal), ao, step(abs(normal.y), .7));
           sunned = color * sunny(normal);

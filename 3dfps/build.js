@@ -18,6 +18,8 @@ export class Build {
     this.fx = this.fz = 1
     this.ox = this.oz = 0
     this.sw = false
+    // What frames of doors, low walls on a roof, stairs and rails are made of.
+    this.trim = ['steel', DARK]; this.wash = 'panel'; this.steps = ['grate', '#c9ced0']; this.bar = YELLOW
     this.taken = []
     this.spots = []
     this.nests = []
@@ -145,7 +147,7 @@ export class Build {
     }
     const frame = (a, b, lo, hi) => {
       const t = thick / 2 + .05, w = .1
-      const f = (p, q, r, s) => along === 'x' ? this.look(p, r, at - t, q, s, at + t, 'steel', DARK) : this.look(at - t, r, p, at + t, s, q, 'steel', DARK)
+      const f = (p, q, r, s) => along === 'x' ? this.look(p, r, at - t, q, s, at + t, ...this.trim) : this.look(at - t, r, p, at + t, s, q, ...this.trim)
       f(a - w, a, lo, hi + w); f(b, b + w, lo, hi + w); f(a, b, hi, hi + w)
       if (lo > y1 + .1) f(a - w, b + w, lo - w, lo)
     }
@@ -163,7 +165,7 @@ export class Build {
   }
 
   // dir: the way that goes up. (x, z) is the low end, in the middle of it.
-  stairs(x, z, dir, y1, y2, wide = 2, m = 'grate', c = '#c9ced0') {
+  stairs(x, z, dir, y1, y2, wide = 2, m = this.steps[0], c = this.steps[1]) {
     const n = Math.round((y2 - y1) / .25), rise = (y2 - y1) / n, run = .36, w = wide / 2
     const dx = dir === 'e' ? 1 : dir === 'w' ? -1 : 0, dz = dir === 's' ? 1 : dir === 'n' ? -1 : 0
     for (let i = 0; i < n; i++) {
@@ -188,7 +190,7 @@ export class Build {
   beam(ax, ay, az, bx, by, bz, w, c = GRAY, h = w, m = 'paint') { const [x1, z1] = this.at(ax, az), [x2, z2] = this.at(bx, bz); this.looks.push({ beam: true, a: [x1, ay, z1], b: [x2, by, z2], w, h, m, c }) }
 
   // A railing. Bullets go through, one can jump over it.
-  rail(x1, z1, x2, z2, y, c = YELLOW) {
+  rail(x1, z1, x2, z2, y, c = this.bar) {
     const len = Math.hypot(x2 - x1, z2 - z1), n = Math.max(1, Math.round(len / 2))
     this.box(Math.min(x1, x2) - .04, y, Math.min(z1, z2) - .04, Math.max(x1, x2) + .04, y + 1.05, Math.max(z1, z2) + .04, null, '', { thin: true, rail: true })
     for (const h of [.55, 1.05]) this.beam(x1, y + h, z1, x2, y + h, z2, .06, c)
@@ -208,8 +210,8 @@ export class Build {
   parapet(high, c) {
     return (x1, z1, x2, z2, y) => {
       const t = .14
-      this.box(Math.min(x1, x2) - (x1 === x2 ? t : 0), y, Math.min(z1, z2) - (z1 === z2 ? t : 0), Math.max(x1, x2) + (x1 === x2 ? t : 0), y + high, Math.max(z1, z2) + (z1 === z2 ? t : 0), 'panel', c)
-      this.look(Math.min(x1, x2) - t - .03, y + high, Math.min(z1, z2) - t - .03, Math.max(x1, x2) + t + .03, y + high + .06, Math.max(z1, z2) + t + .03, 'steel', DARK)
+      this.box(Math.min(x1, x2) - (x1 === x2 ? t : 0), y, Math.min(z1, z2) - (z1 === z2 ? t : 0), Math.max(x1, x2) + (x1 === x2 ? t : 0), y + high, Math.max(z1, z2) + (z1 === z2 ? t : 0), this.wash, c)
+      this.look(Math.min(x1, x2) - t - .03, y + high, Math.min(z1, z2) - t - .03, Math.max(x1, x2) + t + .03, y + high + .06, Math.max(z1, z2) + t + .03, ...(this.wash === 'panel' ? ['steel', DARK] : [this.wash, c]))
     }
   }
 

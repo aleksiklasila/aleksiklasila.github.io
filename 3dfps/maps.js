@@ -7,6 +7,8 @@ import { GOOD } from './good.js'
 import { rig, RIGS } from './rig.js'
 import { yard, YARDS } from './yard.js'
 import { bridge, SPANS } from './bridge.js'
+import { dune, DUNES } from './dune.js'
+import { silo, SILOS } from './silo.js'
 import { shelter, HOUSES } from './shelter.js'
 import { street, STREETS } from './street.js'
 import { tunnel, TUNNELS } from './tunnel.js'
@@ -18,6 +20,8 @@ export const SITES = {
   yard: { name: 'Yard', size: 'Small', make: yard, plans: YARDS, about: 'Quick duels, nowhere to hide for long' },
   rig: { name: 'Oil rig', size: 'Medium', make: rig, plans: RIGS, about: 'A few ways from platform to platform, and all of them can be seen' },
   bridge: { name: 'Bridge', size: 'Large', make: bridge, plans: SPANS, about: 'One end against the other: along the train, under the deck, or far down by the river' },
+  dune: { name: 'Desert town', size: 'Medium', make: dune, plans: DUNES, about: 'Three lanes between houses of clay, with alleys and roofs from one to the other' },
+  missile: { name: 'Missile base', size: 'Medium', make: silo, plans: SILOS, about: 'Bunkers in the woods, with roofs, tunnels and a missile in the middle' },
   // For a survival, see horde.js: these have stages.
   house: { name: 'Shelter', size: 'Small', horde: true, make: shelter, plans: HOUSES, about: 'Hold the house. The cellar and the attic open up on the way, and outside you do not last' },
   street: { name: 'City', size: 'Large', horde: true, make: street, plans: STREETS, about: 'Block after block, a new one every round. What is behind you is lost' },

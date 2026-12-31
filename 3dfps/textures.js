@@ -107,6 +107,19 @@ export function materials() {
     g.fillStyle = 'rgba(40,40,38,.4)'; for (const x of [70, w - 70]) for (const y of [70, h - 70]) { g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill() }
     cracks(g, w, h, r, 5, 'rgba(40,40,38,.4)'); grain(g, w, h, r, 14)
   }), 4)]
+  // Clay on a wall: brushed by hand, worn below, cracked.
+  m.plaster = [texture(draw(512, 512, (g, w, h, r) => {
+    fill(g, w, h, '#e9e4da')
+    spots(g, w, h, r, 30, '176,152,120', 130, .1); spots(g, w, h, r, 30, '255,252,242', 90, .16); spots(g, w, h, r, 14, '112,88,62', 26, .13)
+    for (let i = 0; i < 260; i++) { const x = r() * w, y = r() * h, a = r() * 6; g.strokeStyle = r() < .5 ? `rgba(120,96,70,${r() * .1})` : `rgba(255,250,238,${r() * .16})`; g.lineWidth = 2 + r() * 5; g.beginPath(); g.arc(x, y, 14 + r() * 34, a, a + .9); g.stroke() }
+    cracks(g, w, h, r, 9, 'rgba(84,62,42,.45)'); grain(g, w, h, r, 13)
+  }), 3.4)]
+  m.sand = [texture(draw(512, 512, (g, w, h, r) => {
+    fill(g, w, h, '#cdb58d'); spots(g, w, h, r, 44, '164,134,94', 90, .34); spots(g, w, h, r, 36, '232,212,172', 80, .36); spots(g, w, h, r, 10, '120,100,76', 40, .25)
+    // Ripples of the wind.
+    for (let y = 0; y < h; y += 16) { g.strokeStyle = `rgba(120,94,62,${.05 + r() * .1})`; g.lineWidth = 3 + r() * 3; g.beginPath(); for (let x = 0; x <= w; x += 16) { const v = y + Math.sin(x / w * 6.2832 * 2 + y * .05) * 5; x ? g.lineTo(x, v) : g.moveTo(x, v) } g.stroke() }
+    stones(g, w, h, r, 130, 1, 3); grain(g, w, h, r, 15)
+  }), 7)]
   m.brick = [texture(draw(512, 512, (g, w, h, r) => {
     fill(g, w, h, '#b7b0a4')
     for (let y = 0; y < 16; y++) for (let x = -1; x < 8; x++) { const v = 196 + r() * 50, px = x * 64 + (y % 2) * 32 + 2; g.fillStyle = `rgb(${v},${v * (.95 + r() * .05)},${v * (.91 + r() * .06)})`; for (const o of [0, w]) g.fillRect(px + o, y * 32 + 2, 60, 28); g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(px, y * 32 + 2, 60, 2); g.fillStyle = 'rgba(0,0,0,.2)'; g.fillRect(px, y * 32 + 28, 60, 2) }
@@ -132,7 +145,7 @@ export function materials() {
     spots(g, w, h, r, 14, '60,48,40', 60, .3); grain(g, w, h, r, 12)
   }), 3)]
   // How rough each of them is, taken from how dark its spots are.
-  for (const [k, deep] of Object.entries({ deck: 1.1, plate: 1.5, grate: 1.6, panel: 1, corr: 2.6, concrete: 1, brick: 1.7, planks: 1.4, crate: 1.6, snow: 1.3, gravel: 2, dirt: 1.5, rock: 1.8, scrap: 2.2, vent: 2, rust: .8 })) if (m[k]) m[k][1] = relief(m[k][0], deep)
+  for (const [k, deep] of Object.entries({ deck: 1.1, plate: 1.5, grate: 1.6, panel: 1, corr: 2.6, concrete: 1, brick: 1.7, planks: 1.4, crate: 1.6, snow: 1.3, gravel: 2, dirt: 1.5, rock: 1.8, plaster: 1, sand: 1.2, scrap: 2.2, vent: 2, rust: .8 })) if (m[k]) m[k][1] = relief(m[k][0], deep)
   return m
 }
 function cracks(g, w, h, r, n, c) { for (let i = 0; i < n; i++) { let x = r() * w, y = r() * h, a = r() * 6; g.strokeStyle = c; g.lineWidth = .8 + r() * 1.4; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 9; k++) { a += (r() - .5) * 1.2; x += Math.cos(a) * 16; y += Math.sin(a) * 16; g.lineTo(x, y) } g.stroke() } }

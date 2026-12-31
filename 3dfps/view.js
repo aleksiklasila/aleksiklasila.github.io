@@ -314,7 +314,7 @@ export class View {
           normal = normalize(mix(normal, nonPerturbedNormal, pool)); diffuseColor.rgb *= 1. - .5 * max(pool, damp * .8); shine = mix(shine + damp * .3, 1., pool); sharp = mix(sharp, 260., pool); }` : ''}`.replace(slopes ? '' : /nonPerturbedNormal/g, slopes ? '' : 'normal')).replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         vec3 eye = normalize(vViewPosition);
         float ao = min(1., vBake.g * 1.25), open = min(1., vBake.r * 1.15);
-        reflectedLight.indirectDiffuse *= (.2 + .9 * open) * (.42 + .58 * ao);
+        reflectedLight.indirectDiffuse *= (.5 + .6 * open) * (.52 + .48 * ao);
         reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1., .82, .58) * vBake.b * lamps * 2.1 * (.5 + .5 * ao);
         #if NUM_DIR_LIGHTS > 0
           if (dot(normal, directLight.direction) > 0. && directLight.color.r > .01) { float hi = max(dot(normal, normalize(directLight.direction + eye)), 0.); reflectedLight.directDiffuse += directLight.color * pow(hi, sharp) * shine * (.05 + sharp * .0024); }
@@ -441,6 +441,14 @@ export class View {
         const m = new Mesh(g, peak); m.position.set(Math.sin(a) * d, h / 2 - 14, Math.cos(a) * d); away.add(m)
       }
       own(melt(away, peak))
+    } else if (map.site === 'missile') {
+      // Hills, one behind the other.
+      const r = dice(map.seed + 5)
+      for (let i = 0; i < 26; i++) { const a = (i + r() * .7) / 26 * 6.283, d = 260 + r() * 220, h = 24 + r() * 50, w = 60 + r() * 60, m = new Mesh(new CylinderGeometry(w * .16, w * 1.3, h, 11, 3), gray), p = m.geometry.attributes.position; for (let v = 0; v < p.count; v++) p.setY(v, p.getY(v) + (Math.abs(p.getY(v)) < h * .49 ? h * .12 : 0)); m.scale.z = .5 + r() * .5; m.rotation.y = r() * 3; m.position.set(Math.sin(a) * d, h / 2 - 3, Math.cos(a) * d); away.add(m) }
+    } else if (map.site === 'dune') {
+      // Table mountains in the haze.
+      const r = dice(map.seed + 5)
+      for (let i = 0; i < 22; i++) { const a = (i + r() * .7) / 22 * 6.283, d = 300 + r() * 160, h = 26 + r() * 46, w = 34 + r() * 60, m = new Mesh(new CylinderGeometry(w * .72, w * 1.25, h, 9), gray); m.scale.z = .6 + r() * .5; m.rotation.y = r() * 3; m.position.set(Math.sin(a) * d, h / 2 - 2, Math.cos(a) * d); away.add(m); if (r() < .5) { const t = new Mesh(new CylinderGeometry(w * .3, w * .5, h * .5, 8), gray); t.position.set(m.position.x, h * 1.2, m.position.z); away.add(t) } }
     } else {
       for (let i = 0; i < 46; i++) { const a = i / 46 * 6.283, d = 210 + 90 * Math.abs(Math.sin(i * 4.1)), h = 14 + 44 * Math.abs(Math.sin(i * 2.7 + map.seed)) ** 2; far(Math.sin(a) * d, Math.cos(a) * d, [[0, h / 2, 0, 18 + 14 * Math.abs(Math.sin(i * 9)), h, 18]], 0) }
     }

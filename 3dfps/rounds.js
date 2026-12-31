@@ -128,6 +128,7 @@ export class Bomb extends Rounds {
 }
 
 // ---- the infected
+const well = p => { p.zed = ''; p.turned = false; p.size = 1; p.most = 100; p.team = 1 }
 export class Quarantine extends Rounds {
   side() { return 1 }
   foes(a, b) { return a !== b && a.team !== b.team }
@@ -135,7 +136,7 @@ export class Quarantine extends Rounds {
     super.starts_()
     for (const p of this.soldiers) this.cures(p)
   }
-  cures(p) { p.zed = ''; p.turned = false; p.size = 1; p.most = 100; p.team = 1; p.rank = 0; p.job = null }
+  cures(p) { well(p); p.rank = 0; p.job = null }
   add(info) { const p = super.add({ ...info, team: 1 }); return p }
   begins() {
     const l = this.soldiers.filter(p => p.alive)
@@ -240,7 +241,9 @@ export const quarantine = {
   hears: base,
   happened(f, e) {
     happened(f, e)
-    if (e.e === 'spawn') { const p = f.find(e.p); if (p) { p.zed = ''; p.turned = false; p.size = 1; p.most = 100; p.team = 1; f.arm(p) } }
+    if (e.e === 'spawn') { const p = f.find(e.p); if (p) { well(p); f.arm(p) } }
+    // All at once, as the host does it.
+    if (e.e === 'phase' && e.to === 'wait') for (const p of f.soldiers) well(p)
     if (e.e === 'turn') { const p = f.find(e.p); if (p) { Object.assign(p, { team: 2, zed: e.zed, turned: true, size: ZEDS[e.zed].size, hp: e.hp, most: e.hp }); f.arm(p) } f.count_(e.list) }
   }
 }

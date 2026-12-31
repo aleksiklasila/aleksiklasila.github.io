@@ -33,7 +33,7 @@ export function ends(b, half, { LONG, SIDE, starts, high }) {
 }
 
 // ---- what the three have in common
-function open(b, long, wide) {
+export function open(b, long, wide) {
   const { r } = b, LONG = between(r, ...long), SIDE = between(r, ...wide), turn = r() < .5, k = r() < .5 ? 1 : -1, starts = [[], [], []]
   // The same dice for both halves, so that neither has a better one.
   const half = f => { const seed = r() * 1e9 | 0; for (const s of [1, -1]) { b.r = dice(seed); b.turned(s, s < 0 && turn ? -k : k, () => f(s)) } b.r = r }
