@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Hole, Patch } from '../field.js'
 import { Ball, roll } from '../physics.js'
-import { SPOTS, PLACES, KINDS, TIERS, LONGS, build, clash, kindOf } from '../holes.js'
+import { SPOTS, PLACES, KINDS, PLAIN, TIERS, LONGS, build, clash, kindOf } from '../holes.js'
 import { LOOKS, lookOf } from '../looks.js'
 import { BALL } from '../shared.js'
 
@@ -44,15 +44,22 @@ test('a well pulls the ball, a white one pushes it away', () => {
     const b = roll(on(h, 2, .9), 0, 4, 0); assert.ok((b.z - .9) * q > .02, `${v} ${b.z}`)
   }
 })
+test('a vent throws the ball up only while it blows', () => {
+  const at = f => { const h = base({ kind: 'line', L: 9, w: 3 }); h.patches[0].zones.push({ type: 'spring', s: 4, t: 0, rs: 9, rt: 9, v: 1.7, pulse: { w: .001, f } }); const b = on(h, 2).strike(0, 2); let high = 0; for (let i = 0; i < 200; i++) { b.step(i / 240); high = Math.max(high, b.y) } return high }
+  assert.ok(at(Math.PI / 2) > .15); assert.ok(at(-Math.PI / 2) < .06)
+})
 test('each place has its own holes and looks', () => {
   for (const kind in KINDS) assert.ok(SPOTS.some(p => PLACES[p].kinds[kind]), kind)
   for (const p of SPOTS) {
-    const mine = Object.keys(PLACES[p].kinds); assert.ok(mine.length >= 20 && mine.every(k => KINDS[k]), p)
-    for (const q of SPOTS) if (p !== q) { const same = mine.filter(k => PLACES[q].kinds[k]).length; assert.ok(same < mine.length * .72, `${p} ${q} ${same} of ${mine.length}`) }
+    const mine = Object.keys(PLACES[p].kinds); assert.ok(mine.length >= 17 && mine.every(k => KINDS[k]), p)
+    for (const q of SPOTS) if (p !== q) { const same = mine.filter(k => PLACES[q].kinds[k]).length; assert.ok(same < mine.length * .5, `${p} ${q} ${same} of ${mine.length}`) }
     for (let s = 0; s < 60; s++) assert.ok(PLACES[p].kinds[kindOf(p, s % 6, s)])
     assert.equal(LOOKS[p].floor > 0 && LOOKS[p].wall > 0 && !!LOOKS[p].trim, true)
   }
   assert.equal(new Set(SPOTS.map(p => LOOKS[p].trim)).size, SPOTS.length)
+  // A showpiece is only at one place, and plain holes come as often as those.
+  for (const kind in KINDS) if (!PLAIN.has(kind)) assert.equal(SPOTS.filter(p => PLACES[p].kinds[kind]).length, 1, kind)
+  for (const p of SPOTS) { let n = 0; for (let s = 0; s < 2000; s++) n += PLAIN.has(kindOf(p, 2, s)); assert.ok(n > 850 && n < 1150, `${p} ${n}`) }
 })
 test('the weather is part of the picture only, and day is never night', () => {
   for (const p of SPOTS) {

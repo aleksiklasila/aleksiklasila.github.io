@@ -1,7 +1,7 @@
 // A course is a place, a difficulty, how many holes, how long they are, and which
 // holes. Its code brings the same one back, for a rematch or for a friend.
 import { dice } from './shared.js'
-import { SPOTS, PLACES, LEVELS, LONGS, build, kindOf } from './holes.js'
+import { SPOTS, PLACES, PLAIN, LEVELS, LONGS, build, kindOf } from './holes.js'
 import { GOOD } from './good.js'
 import { idOf } from './records.js'
 
@@ -37,11 +37,14 @@ function deal(c, deck, rnd) {
   if (long === MIXED) { if (count < MIXED) longs.forEach((_, i) => longs[i] = Math.floor((i + rnd()) * MIXED / count)); for (let i = count - 1; i > 0; i--) { const j = rnd() * (i + 1) | 0; [longs[i], longs[j]] = [longs[j], longs[i]] } }
   for (let i = 0; i < count; i++) {
     const kinds = new Set(out.map(h => h.kind)), left = holes(placeAt(c, i), level, longs[i]).filter(h => !out.includes(h) && !(h.kind === 'carousel' && kinds.has(h.kind)))
-    // Of what is new, rather another idea than one that this round already has.
+    // Of what is new, rather another idea than one that this round already has. If all
+    // were there, a plain one may come again, but a showpiece only if nothing else is left.
     const l = pickOf(left, deck), other = l.filter(h => !kinds.has(h.kind))
     // The carousel is mostly luck, so it is not in a hurry.
-    const calm = other.filter(h => h.kind !== 'carousel'), from = calm.length && rnd() < .85 ? calm : other.length ? other : l
-    out.push(from[rnd() * from.length | 0])
+    const calm = other.filter(h => h.kind !== 'carousel'), again = l.filter(h => PLAIN.has(h.kind)), from = calm.length && rnd() < .85 ? calm : other.length ? other : again.length ? again : l
+    // As often a plain one as one with a trick.
+    const plain = rnd() < .5, half = from.filter(h => PLAIN.has(h.kind) === plain), some = half.length ? half : from
+    out.push(some[rnd() * some.length | 0])
   }
   return out
 }
@@ -77,7 +80,7 @@ export function courseOf(code) {
 // is there at each difficulty, as a labyrinth is never easy: then the nearest. Nor
 // is it in each place: then another place.
 export function one(place, level, long, kind, not, deck = NEW) {
-  has = SPOTS.filter(p => PLACES[p].kinds[kind]), p = has.includes(place) ? place : has[Math.random() * has.length | 0], n = long === MIXED ? Math.random() * MIXED | 0 : long
+  const has = SPOTS.filter(p => PLACES[p].kinds[kind]), p = has.includes(place) ? place : has[Math.random() * has.length | 0], n = long === MIXED ? Math.random() * MIXED | 0 : long
   for (const v of [...LEVELS.keys()].sort((a, b) => Math.abs(a - level) - Math.abs(b - level))) {
     const l = holes(p, v, n).filter(h => h.kind === kind), some = l.filter(h => h.seed !== not), all = pickOf(some.length ? some : l, deck)
     if (all.length) return all[Math.random() * all.length | 0]

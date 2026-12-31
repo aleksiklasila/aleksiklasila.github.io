@@ -118,6 +118,7 @@ export function drift(p, t) {
 
 // A drawbridge: how far it is up at a time, from 0 to 1. One can roll over it
 // as long as it is down.
+export const blows = (m, t) => Math.sin(m.w * t + m.f) > .55
 export const lifted = (m, t) => t === undefined || Number.isNaN(t) ? 0 : clamp((-Math.sin(m.w * t + m.f) - .1) * 2.4, 0, 1)
 
 const L = { s: 0, t: 0 }, CELL = .5, NONE = { patches: [], segs: [], posts: [], walls: [] }

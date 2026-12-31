@@ -75,7 +75,7 @@ export class Mind {
   }
   // Finds a stroke, a little at a time: each next() is about one try. when: from
   // what time on it could be made. Gives { a, p, t, v }.
-  *think(from, when, tries = 130) {
+  *think(from, when, tries = 130, few = 12, again = 6) {
     const { rnd, hole, flow } = this, { cup } = hole, all = [], wide = hole.period > 1 ? hole.period * 1.2 : 0
     const direct = Math.atan2(cup.z - from.z, cup.x - from.x), dist = Math.hypot(cup.z - from.z, cup.x - from.x), ways = []
     // Where the way goes that leads along the ground.
@@ -94,27 +94,27 @@ export class Mind {
     }
     all.sort((x, y) => x.v - y.v)
     // The best ones once more, each a little off.
-    const { off } = this, top = all.slice(0, 12)
-    for (const o of top) { let v = o.v; for (let i = 0; i < 6; i++) { v += this.try(from, o.a + bell(rnd) * off.a, clamp(o.p * (1 + bell(rnd) * off.p), .02, 1), o.t + (rnd() - .5) * .2); yield } o.v = v / 7 }
+    const { off } = this, top = all.slice(0, few)
+    for (const o of top) { let v = o.v; for (let i = 0; i < again; i++) { v += this.try(from, o.a + bell(rnd) * off.a, clamp(o.p * (1 + bell(rnd) * off.p), .02, 1), o.t + (rnd() - .5) * .2); yield } o.v = v / (again + 1) }
     return top.reduce((x, y) => y.v < x.v ? y : x)
   }
   slip(o) { return { ...o, a: o.a + bell(this.rnd) * this.off.a, p: clamp(o.p * (1 + bell(this.rnd) * this.off.p), .02, 1) } }
-  best(from, when, tries) { const g = this.think(from, when, tries); for (;;) { const r = g.next(); if (r.done) return r.value } }
+  best(...how) { const g = this.think(...how); for (;;) { const r = g.next(); if (r.done) return r.value } }
 }
 
 // Someone who plays now and then, and someone who plays well.
 const SOME = { a: .036, p: .1 }, GOOD = { a: .015, p: .035 }
 // Plays a hole some times: how many strokes it took, and how often it was out.
-function games(hole, off, rounds, tries, limit, rnd, flow) {
+function games(hole, off, rounds, tries, limit, rnd, flow, ...check) {
   const { tee } = hole, mind = new Mind(hole, rnd, off, flow), all = []
   let outs = 0, first = null
   for (let i = 0; i < rounds; i++) {
     const b = new Ball(hole, tee.x, tee.y, tee.z)
     let n = 0, t = 0
     // Each plan for the tee is good for two rounds.
-    if (i % 2 === 0) first = mind.best(tee, rnd() * 9, Math.round(tries * 1.5))
+    if (i % 2 === 0) first = mind.best(tee, rnd() * 9, Math.round(tries * 1.5), ...check)
     while (b.state !== 'in' && n < limit) {
-      const from = { x: b.x, y: b.y, z: b.z }, s = mind.slip(n ? mind.best(from, t, tries) : first)
+      const from = { x: b.x, y: b.y, z: b.z }, s = mind.slip(n ? mind.best(from, t, tries, ...check) : first)
       roll(b, s.a, speedOf(s.p), s.t); t = s.t + b.time; n++
       if (b.state === 'out') { n++; outs++; b.put(from.x, from.y, from.z) }
     }
@@ -124,18 +124,20 @@ function games(hole, off, rounds, tries, limit, rnd, flow) {
 }
 // Says how a hole is. hard: the strokes it takes someone, with all that misses
 // cost, and once more those that someone good would not have needed.
-export function judge(hole, rounds = hole.long > 1 ? 6 : 8, tries = 45, rnd = dice(hole.seed * 31 + 7)) {
+// quick: about ten times as fast. It says less surely how hard a hole is, but as
+// surely that it can be done.
+export function judge(hole, quick = false, rnd = dice(hole.seed * 31 + 7)) {
   const flow = new Flow(hole), { tee } = hole, way = flow.dist(tee.x, tee.y - BALL, tee.z), limit = LIMIT + 2 * (hole.long || 0) + (hole.level > 3 ? 6 : 0)
   if (way >= 99) return { bad: 'no way to the cup' }
-  const good = games(hole, GOOD, hole.long > 1 ? 3 : 4, 70, limit, rnd, flow)
+  const good = quick ? games(hole, GOOD, 2, 28, limit, rnd, flow, 4, 3) : games(hole, GOOD, hole.long > 1 ? 3 : 4, 70, limit, rnd, flow)
   if (good.worst > limit) return { bad: 'not done' }
   const par = clamp(Math.round(good.mean + .2), 2, 9)
   // Whether it can be done with one stroke, and how likely by chance.
   let aces = 0
-  const N = hole.long > 1 ? 90 : hole.long ? 200 : 500, { ghost } = good.mind
+  const N = quick ? 45 : hole.long > 1 ? 90 : hole.long ? 200 : 500, { ghost } = good.mind
   for (let i = 0; i < N; i++) { const k = i % 3, a = k ? tee.a + bell(rnd) * (k === 1 ? .25 : .06) : rnd() * TAU; roll(ghost.put(tee.x, tee.y, tee.z), a, speedOf(.2 + rnd() * .8), rnd() * hole.period * 3); if (ghost.state === 'in') aces++ }
-  if (aces === 0 && good.least >= par && par < 5) return { bad: 'no way under par' }
+  if (!quick && aces === 0 && good.least >= par && par < 5) return { bad: 'no way under par' }
   if (aces / N > .3) return { bad: 'too easy' }
-  const some = games(hole, SOME, rounds, tries, limit, rnd, flow)
+  const some = quick ? games(hole, SOME, 4, 12, limit, rnd, flow, 3, 2) : games(hole, SOME, hole.long > 1 ? 6 : 8, 45, limit, rnd, flow)
   return { way, par, good: good.mean, some: some.mean, outs: some.outs, aces: aces / N, hard: some.mean * 2 - good.mean, bad: '' }
 }

@@ -133,7 +133,7 @@ function zones(heap, p, look) {
     const up = .004 + i * .0012
     // Wind has no ground of its own, and a turntable moves, see table().
     if (z.type === 'wind' || z.type === 'table' || z.whole) continue
-    const c = col(z.type === 'well' && z.v < 0 ? '#f2e6ff' : z.type === 'sand' ? look.sand || TYPES.sand : z.type === 'rough' && look.rough ? look.rough : TYPES[z.type]), n = z.box ? 10 : 28, put = (l, k, lift) => heap.up(...l.map(([s, t]) => spot(p, s, t, lift)), k, ...l.map(([s, t]) => normal(p, s, t)))
+    const c = col(z.pulse ? '#2a2226' : z.water ? look.stream || '#4fa9d6' : z.type === 'well' && z.v < 0 ? '#f2e6ff' : z.type === 'sand' ? look.sand || TYPES.sand : z.type === 'rough' && look.rough ? look.rough : TYPES[z.type]), n = z.box ? 10 : 28, put = (l, k, lift) => heap.up(...l.map(([s, t]) => spot(p, s, t, lift)), k, ...l.map(([s, t]) => normal(p, s, t)))
     if (z.box) { const m = 6; for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const s0 = z.s - z.rs + 2 * z.rs * i / n, s1 = s0 + 2 * z.rs / n, t0 = z.t - z.rt + 2 * z.rt * j / m, t1 = t0 + 2 * z.rt / m; put([[s0, t0], [s1, t0], [s1, t1]], c, up); put([[s0, t0], [s1, t1], [s0, t1]], c, up) } }
     else for (let r = 0; r < 5; r++) for (let i = 0; i < n; i++) {
       const at = (q, k) => { const a = k / n * TAU, l = q / 5; let s = z.s + Math.cos(a) * z.rs * l, t = z.t + Math.sin(a) * z.rt * l; if (p.kind !== 'disc') { s = clamp(s, 0, p.L); t = clamp(t, -p.w / 2, p.w / 2) } else { const d = Math.hypot(s, t); if (d > p.R) { s *= p.R / d; t *= p.R / d } } return [s, t] }
@@ -141,7 +141,7 @@ function zones(heap, p, look) {
       put([at(r, i), at(r + 1, i), at(r + 1, i + 1)], k, up); if (r) put([at(r, i), at(r + 1, i + 1), at(r, i + 1)], k, up)
     }
     // Rings on what throws it up.
-    if (z.type === 'spring') { const y = col('#ffe3ef'); for (const q of [.35, .75]) for (let i = 0; i < 24; i++) { const at = (r, k) => [z.s + Math.cos(k / 24 * TAU) * z.rs * r, z.t + Math.sin(k / 24 * TAU) * z.rt * r]; put([at(q, i), at(q + .16, i), at(q + .16, i + 1)], y, up + .003); put([at(q, i), at(q + .16, i + 1), at(q, i + 1)], y, up + .003) } }
+    if (z.type === 'spring' && !z.pulse) { const y = col('#ffe3ef'); for (const q of [.35, .75]) for (let i = 0; i < 24; i++) { const at = (r, k) => [z.s + Math.cos(k / 24 * TAU) * z.rs * r, z.t + Math.sin(k / 24 * TAU) * z.rt * r]; put([at(q, i), at(q + .16, i), at(q + .16, i + 1)], y, up + .003); put([at(q, i), at(q + .16, i + 1), at(q, i + 1)], y, up + .003) } }
     // Arrows on what pushes the ball.
     if (z.type === 'boost') for (let n = 0; n < 3; n++) { const s = z.s - z.rs * .75 + n * z.rs * .5, w = z.rt * .75, l = .13, h = .08, y = col('#ffe6a8'); for (const q of [-1, 1]) { put([[s, z.t + q * w], [s + h, z.t + q * w], [s + l + h, z.t]], y, up + .003); put([[s, z.t + q * w], [s + l + h, z.t], [s + l, z.t]], y, up + .003) } }
   }
@@ -340,14 +340,23 @@ export function table(z, look, mat) {
   return m
 }
 // The two halves of a drawbridge, each on its hinge.
+// Boxes of many colours as one thing to draw: [size, place, colour].
+function fused(boxes) {
+  const pos = [], nor = [], col = [], ind = [], c = new Color()
+  for (const [a, b, d, x, y, z, k] of boxes) {
+    const { attributes: { position: p, normal: n }, index } = new BoxGeometry(a, b, d), from = pos.length / 3; c.set(k)
+    for (let i = 0; i < p.count; i++) { pos.push(p.getX(i) + x, p.getY(i) + y, p.getZ(i) + z); nor.push(n.getX(i), n.getY(i), n.getZ(i)); col.push(c.r, c.g, c.b) }
+    for (const i of index.array) ind.push(from + i)
+  }
+  const g = new BufferGeometry(); for (const [name, l] of [['position', pos], ['normal', nor], ['color', col]]) g.setAttribute(name, new BufferAttribute(new Float32Array(l), 3)); g.setIndex(ind); return g
+}
 export function bridge(p, look, mat) {
   const g = new Group(), y = p.h(0, 0)
   g.halves = [0, 1].map(e => {
     const hinge = new Group(), l = p.L / 2, [x, z] = p.world(e * p.L, 0)
     hinge.position.set(x, y, z); hinge.rotation.order = 'YXZ'; hinge.rotation.y = -p.a + (e ? Math.PI : 0)
-    const deck = solid(new BoxGeometry(l - .008, .05, p.w), mat({ color: '#a8713f' }), l / 2, -.0255, 0); hinge.add(deck)
-    for (let i = 1; i < 6; i++) hinge.add(solid(new BoxGeometry(.012, .004, p.w), mat({ color: '#6b4526' }), l * i / 6, .0005, 0))
-    for (const q of [-1, 1]) hinge.add(solid(new BoxGeometry(l - .008, .06, .025), mat({ color: look.block }), l / 2, -.03, q * (p.w / 2 + .012)))
+    const bits = [[l - .008, .05, p.w, l / 2, -.0255, 0, '#a8713f'], ...[1, 2, 3, 4, 5].map(i => [.012, .004, p.w, l * i / 6, .0005, 0, '#6b4526']), ...[-1, 1].map(q => [l - .008, .06, .025, l / 2, -.03, q * (p.w / 2 + .012), look.block])]
+    hinge.add(solid(fused(bits), mat({ vertexColors: true }), 0, 0, 0))
     g.add(hinge)
     return hinge
   })

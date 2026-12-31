@@ -30,38 +30,38 @@ export const TIERS = [
   { w: .88, cup: CUP, gate: .205, things: 3.4, pace: 2, open: .95 }
 ]
 // water: what one falls into. likes: what stands around more often there.
-// kinds: the only ones there are at a place, and how often. Few are at more than
-// two or three places, so that each has holes of its own. g: how strongly things
+// kinds: the only ones there are at a place, first the plain ones, which are at two or
+// three of them, and then what is only there and nowhere else, so that each has holes of its own. g: how strongly things
 // fall, sea: nothing but water around it, air: nothing at all.
-const only = (l, more) => ({ ...Object.fromEntries(l.split(' ').map(k => [k, 1])), ...more })
+const only = (...l) => Object.fromEntries(l.join(' ').split(' ').map(k => [k, 1]))
 export const PLACES = {
   garden: {
     name: 'Garden', about: 'Meadows, hedges, ponds and mills', likes: { mill: 2.4, sand: 1, post: 1.4, hump: 1.4, pit: 1.4, walk: 1.8, plaza: 1.6, stones: 1.4 },
-    kinds: only('lane dogleg bridge bowl tunnel split kidneys crown overpass uturn bumpers ridge bank needle reef', { mill: 1.6, moguls: 1.4, islands: 1.3, pond: 1.5, meadow: 2.4, shape: 2, parade: 1.6, stones: 1.8, ring: 1.4, rooms: 1.8, springs: 1.3 })
+    kinds: only('lane dogleg ridge pond kidneys bank needle moguls crown meadow creek orchard snail', 'mill stones overpass parade split uturn hurdle')
   },
   canyon: {
     name: 'Canyon', about: 'Cliffs, dunes, rope bridges and big jumps', likes: { sand: 3.2, slope: 2, block: 1.6, swing: 1.4, walk: 1.4, wind: 1.6, helix: 1.4, fold: 1.4 },
-    kinds: only('ridge valley summit loop split plinko dogleg snake tightrope stairway', { leap: 1.6, terrace: 1.3, switchback: 1.3, slant: 1.3, cliff: 1.5, plateau: 1.3, rail: 1.4, coaster: 1.4, cascade: 2.4, dunes: 2.2, cart: 2, ropes: 1.8, shape: 1.5, parade: 1.4, helix: 1.6, cannon: 1.2 })
+    kinds: only('dogleg snake terrace coaster valley summit plateau plinko ridge slant dunes saddle', 'cascade cart ropes switchback leap rail loop')
   },
   winter: {
     name: 'Winter', about: 'Ice rinks, ski runs and drifting floes', likes: { ice: 3.6, slope: 1.3, hump: 1.5, slide: 1.3, wind: 1.6, walk: 1.4, chute: 1.8 },
-    kinds: only('snake plinko crown spine ridge summit bumpers pinball valley tightrope stairway', { loop: 1.3, moguls: 1.4, bowl: 1.4, halfpipe: 1.6, coaster: 1.3, cliff: 1.2, rink: 2.4, slalom: 2.2, jump: 2, floes: 2, bob: 2.2, parade: 1.6, shape: 1.6, dunes: 1 })
+    kinds: only('crown moguls spine snake valley plinko bumpers bowl coaster rink slalom bob halfpipe', 'jump floes cliff stairway helix')
   },
   volcano: {
     name: 'Volcano', about: 'Lava, machines, and ground that sinks', likes: { boost: 3, spin: 1.6, kick: 2, pit: 2, swing: 1.6, pop: 1.8, belt: 1.6, sinkers: 1.8, shuttle: 1.5 },
-    kinds: only('tower alley uturn pipes pinball carousel leap zigzag rail reef needle fortress', { belts: 1.6, hurdle: 1.2, gauntlet: 1.4, crossing: 1.3, cheese: 1.4, crater: 2.4, sinkers: 2.2, pistons: 2, gears: 2, lift: 1.6, cart: 1.4, shape: 1.4, ring: 1.6 })
+    kinds: only('alley zigzag cheese crossing reef needle fortress lightning bowl banana', 'crater sinkers pistons gears vents gauntlet belts carousel ring')
   },
   harbor: {
     name: 'Harbor', about: 'Rocking ships, cannons, ferries and piers', sea: true, likes: { slide: 1.8, swing: 2, lift: 1.4, wind: 1.6, block: 1.6, shuttle: 2.4, stones: 1.4, deckway: 2.4 },
-    kinds: only('islands alley lane hurdle pipes bank zigzag pond spine belts tightrope needle', { draw: 1.4, bridge: 1.3, crossing: 1.3, rail: 1.2, deck: 2.6, raft: 2.2, cannon: 2.2, pier: 2.4, lift: 1.6, barrels: 2, stones: 1.4, helix: 1.4, ring: 1.6, floes: 1.2 })
+    kinds: only('lane islands tightrope spine alley pond crossing zigzag bank slant funnel bottle', 'deck raft pier barrels cannon pipes bridge')
   },
   fort: {
     name: 'Castle', about: 'Halls, trapdoors, towers and a moat', likes: { gate: 1.8, block: 1.6, swing: 1.8, lift: 2, ram: 2, post: 1.4, elevator: 2.2, court: 2 },
-    kinds: only('terrace kidneys bridge dogleg summit plateau bank split mill zigzag tunnel stairway', { maze: 1.4, draw: 1.6, tower: 1.5, gauntlet: 1.4, fortress: 1.6, rooms: 2.8, gatehouse: 2.2, lift: 2, chess: 2.2, sinkers: 1.8, cannon: 1.5, ring: 1.4, shape: 1.4, helix: 1.4, parade: 1.4, barrels: 1.2 })
+    kinds: only('terrace kidneys summit plateau fortress dogleg cheese maze mirrors wedge', 'rooms gatehouse chess trapdoors doors lift tower draw pendulums tunnel')
   },
   orbit: {
     name: 'Space', about: 'Little gravity, black holes and portals', air: true, g: 4.6, likes: { spin: 1.6, boost: 2, kick: 1.8, ice: 1, portal: 2.4, springway: 2, wellway: 2.4 },
-    kinds: only('rail carousel pinball islands cheese hurdle belts lightning crown bowl moguls reef fortress tightrope', { loop: 1.4, bumpers: 1.2, leap: 1.3, wells: 2.6, portals: 2.4, moons: 2.2, helix: 1.8, springs: 1.8, ring: 1.6, shape: 1.6, gears: 1.5, cart: 1.6, stones: 1.2 })
+    kinds: only('islands bumpers bowl crown moguls tightrope reef lightning shape bullseye saddle', 'wells portals moons slingshot pinball springs')
   }
 }
 export const SPOTS = Object.keys(PLACES)
@@ -169,8 +169,10 @@ class Builder {
     if (l.reduce((v, p, i) => { const q = l[(i + 1) % l.length]; return v + p[0] * q[1] - q[0] * p[1] }, 0) < 0) l.reverse()
     // A straight piece of edge at each door, square to the way through it.
     for (const [g, wide] of all) {
-      const c = Math.cos(g), n = Math.sin(g), off = l.map(([s, t]) => s * c + t * n > 0 && Math.abs(-s * n + t * c) < wide / 2 + .01), u = Math.max(...l.map(([s, t], i) => off[i] ? s * c + t * n : 0)) + .03, from = off.findIndex((v, i) => v && !off[(i + l.length - 1) % l.length]), rest = []
-      for (let i = 0; i < l.length; i++) { const j = (from + i) % l.length; if (!off[j]) rest.push(l[j]) }
+      const c = Math.cos(g), n = Math.sin(g), off = l.map(([s, t]) => s * c + t * n > 0 && Math.abs(-s * n + t * c) < wide / 2 + .01), u = Math.max(...l.map(([s, t], i) => off[i] ? s * c + t * n : 0)) + .03, N = l.length, runs = off.flatMap((v, i) => { if (v || !off[(i + N - 1) % N]) return []; let k = 1; while (!off[(i + k) % N]) k++; return [[i, k]] }).sort((a, b) => b[1] - a[1])[0], rest = []
+      // What is left is one piece: points of a star may stick out beside the door.
+      if (runs) for (let i = 0; i < runs[1]; i++) rest.push(l[(runs[0] + i) % N])
+      else rest.push(...l)
       const e = v => [u * c - v * n, u * n + v * c]; l = [...rest, e(-wide / 2), e(wide / 2)]; ends.push({ e: e(0), g, w: wide })
     }
     // Without the points that lie on a straight line.
@@ -322,8 +324,8 @@ class Builder {
     this.plain = this.maybe(.1)
     if (this.maybe(.5)) this.pad(); else this.tee(this.line(this.r(1, 1.35)))
     const had = {}, any = all => {
-      const k = this.weigh(Object.fromEntries(Object.entries(all).map(([k, o]) => [k, o.nasty && !this.x || n < (o.from || 0) || o.once && had[k] || o.in && !o.in.includes(this.place) ? 0 : (o.often ?? 1) * (PLACES[this.place].likes[o.like] ? 1.6 : 1) * (PLACES[this.place].likes[k] || 1) * (this.taste[k] || this.taste[o.like] || 1) / (1 + 12 * (had[k] || 0))])))
-      had[k] = (had[k] || 0) + 1; all[k].make(this)
+      const k = this.weigh(Object.fromEntries(Object.entries(all).map(([k, o]) => [k, o.nasty && !this.x || n < (o.from || 0) || o.once && had[k] || o.in && !o.in.includes(this.place) || o.like_ && o.like_.includes(this.kind) || o.in && had.own ? 0 : (o.often ?? 1) * (PLACES[this.place].likes[o.like] ? 1.6 : 1) * (PLACES[this.place].likes[k] || 1) * (this.taste[k] || this.taste[o.like] || 1) / (1 + 12 * (had[k] || 0))])))
+      had[k] = (had[k] || 0) + 1; if (all[k].in) had.own = 1; all[k].make(this)
     }
     // The last one before the idea is a turn, as the idea itself is often straight.
     for (let i = n - 1; i >= 0; i--) any(i % 2 && !this.plain || !i && !this.plain && (!this.x || n > 1) ? { ...TURNS, ...WAYS } : { ...THINGS, ...SPICE })
@@ -375,7 +377,7 @@ class Builder {
   // Some things along a lane, one behind the other.
   dress(p, s0, s1, much = this.level.things, no = []) {
     const { likes } = PLACES[this.place], { d } = this, n = Math.min(Math.floor((s1 - s0) / (this.x ? .85 : 1.05)), Math.floor(much + this.rnd()))
-    const all = { gate: 1.4, post: 1, sand: .8, hump: 1, slope: 1, block: .9, kick: .6, boost: .25, ice: .1, pit: d ? .7 : .25, slide: .7, spin: .7, swing: .5, pop: .6, walk: .6, lift: .4, ram: .6, belt: d ? .5 : .25, wind: .4, mill: p.w > 1.1 && s1 - s0 > 1.6 ? .4 : 0 }
+    const all = { gate: 1.4, post: 1, sand: .8, hump: 1, slope: 1, block: .9, kick: .6, boost: .25, ice: .1, pit: d ? .7 : .25, slide: .7, spin: .7, swing: .5, pop: .6, walk: .6, lift: .4, ram: .6, belt: d ? .5 : .25, wind: .4, mill: this.place === 'garden' && p.w > 1.1 && s1 - s0 > 1.6 ? .4 : 0 }
     for (const k in all) all[k] *= (likes[k] || 1) * (this.taste[k] || 1)
     for (const k of no) delete all[k]
     // A narrow bend has no room for all of it.
@@ -522,7 +524,7 @@ class Builder {
     const px = hole.patches.flatMap(p => [p.x1, p.x2]), pz = hole.patches.flatMap(p => [p.z1, p.z2])
     hole.size = { x1: Math.min(...px), x2: Math.max(...px), z1: Math.min(...pz), z2: Math.max(...pz) }
     hole.count = undefined; hole.at()
-    hole.period = Math.max(1, ...hole.movers.map(period), ...hole.patches.filter(p => p.move || p.timed).map(p => TAU / (p.move || p.timed).w))
+    hole.period = Math.max(1, ...hole.movers.map(period), ...hole.patches.filter(p => p.move || p.timed).map(p => TAU / (p.move || p.timed).w), ...hole.patches.flatMap(p => p.zones.filter(z => z.pulse).map(z => TAU / z.pulse.w)))
     return hole
   }
 }
@@ -1231,21 +1233,30 @@ export const KINDS = {
   gauntlet: { name: 'The machine', make(b) {
     b.tee(b.line(1.3))
     const n = b.d < 1 ? 1 : b.d < 3 ? 2 : 3, p = b.line(n * 1.35 + .3), l = ['slide', 'spin', 'swing', 'slide', 'spin', 'pop', 'pop', 'walk', 'lift', 'ram']
-    if (n < 3) l.push('mill')
     for (let i = 0; i < n; i++) { const k = b.pick(l); l.splice(l.indexOf(k), 1); b.thing(p, .75 + i * 1.35, k) }
     b.green()
   } }
 }
 
+// The plain ones: one floor and one thought, nothing that takes the ball along and
+// nothing to choose. They come as often as all the others together.
+export const PLAIN = new Set('lane dogleg bowl kidneys crown bumpers ridge bank needle moguls pond meadow shape valley summit plinko snake terrace slant plateau coaster dunes spine halfpipe alley zigzag cheese reef fortress maze lightning orchard snail mirrors creek islands tightrope crossing rink slalom bob funnel bullseye banana bottle wedge saddle'.split(' '))
+// Each kind draws a number for a seed, and the lowest one gets it. So with a new kind
+// most seeds stay what they were, and need not be played again, see tools/seeds.mjs.
+const mix = v => { v = Math.imul(v ^ v >>> 16, 0x45d9f3b); v = Math.imul(v ^ v >>> 16, 0x45d9f3b); return (v ^ v >>> 16) >>> 0 }
+const named = Object.fromEntries(Object.keys(KINDS).map(k => [k, [...k].reduce((a, c) => Math.imul(a ^ c.charCodeAt(0), 16777619), 2166136261)]))
+const odds = {}
 export const kindOf = (place, level, seed) => {
-  const rnd = dice(seed * 2654435761 ^ level * 977 ^ SPOTS.indexOf(place) * 7919), k = PLACES[place].kinds, l = Object.keys(k).filter(n => level >= (KINDS[n].from || 0) && (level < 4 || n !== 'carousel')), w = l.map(n => k[n] * (KINDS[n].from ? 1.8 : 1))
-  let v = rnd() * w.reduce((a, b) => a + b)
-  return l[Math.max(0, w.findIndex(n => (v -= n) < 0))]
+  const l = odds[place + level] ||= (() => { const l = Object.keys(PLACES[place].kinds).filter(n => level >= (KINDS[n].from || 0) && (level < 4 || n !== 'carousel')), n = [0, 0]; for (const k of l) n[+PLAIN.has(k)]++; return l.map(k => [k, 1 / n[+PLAIN.has(k)]]) })(), at = Math.imul(seed, 2654435761) ^ level * 977 ^ SPOTS.indexOf(place) * 7919
+  let best = Infinity, kind
+  for (const [k, w] of l) { const v = -Math.log((mix(at ^ named[k]) + 1) / 4294967297) / w; if (v < best) { best = v; kind = k } }
+  return kind
 }
 // long: which of LONGS.
 export function build(place, level, seed, long = 0, kind = kindOf(place, level, seed)) {
   const b = new Builder(place, TIERS[level], dice(seed ^ 0x5bd1e995 ^ level * 6151 ^ SPOTS.indexOf(place) * 131071 ^ long * 40014007))
   // Among the roughest even a short one has something before its idea.
+  b.kind = kind
   b.before(Math.max(LONGS[long].parts, b.x ? 1 : 0), ['uturn', 'overpass', 'switchback', 'pier', 'cascade'].includes(kind))
   KINDS[kind].make(b)
   const hole = b.done(), { g, sea, air } = PLACES[place]
