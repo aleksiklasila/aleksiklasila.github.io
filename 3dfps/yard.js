@@ -14,8 +14,9 @@
 import { Build, GRAY } from './build.js'
 import { bus, gantry, heap } from './middles.js'
 import { cover, pick, between } from './props.js'
-import { ends, cars, depot, site } from './lots.js'
+import { PIECES, ends, cars, depot, site } from './lots.js'
 import { drill } from './drill.js'
+import { dice } from './shared.js'
 
 const TOP = 2.6, DITCH = -1.4
 const OPEN = [['tyres', 3], ['block', 3], ['car', 3], ['barrels', 3], ['pallets', 2], ['cubes', 1], ['skip', 1]]
@@ -33,6 +34,7 @@ export const YARDS = {
 export function yard(r, q, plan) {
   const b = new Build(r, q), P = YARDS[plan], more = P.make(b)
   round(b, more.long, more.wide - .5, P)
+  b.bare = .32
   return { b, sea: -30, drowned: -20, ...more }
 }
 
@@ -102,13 +104,21 @@ function scrap(b) {
   ends(b, half, { LONG, SIDE, starts })
 
   // ---- what lies around. One line through the middle stays open on each side.
+  const pile = r() * 1e9 | 0
   half(() => {
+    const r2 = dice(pile)
+    // Pressed cars, higher than anybody, one behind the gap of the others: there
+    // is a way around each, but no line from home to home.
+    const u = between(r2, 9.6, 11.6), v = r2() < .5 ? 1 : -1
+    for (const [x, z] of [[Math.max(u, m + 2.4), .2], [u + 5.2, v > 0 ? 4.6 : -3.2], [u + 8.4, v > 0 ? -3.2 : 4.6]]) {
+      b.r = r2; b.moved(x, z, () => b.across(() => PIECES.pressed.draw(b))); b.r = r; b.take(x - 1, z - 3.4, x + 1, z + 3.4, 0, 3)
+    }
     b.take(m, -4.7, 21, -3.2, 0, 2, 'way'); b.take(m, 3.6, 21, 5, 0, 2, 'way')
     cover(b, m + .4, -7, LONG - 9.6, zd - wd - .6, { l: OPEN, per: 23, gap: 1.6, most: 8, edge: false })
     cover(b, 1, zd + wd + .5, LONG - 9, SIDE - .1, { l: LOW, per: 24, gap: 1.5, most: 3 })
     cover(b, 1, -SIDE + .1, LONG - 9, zr - 1.4, { l: LOW, per: 24, gap: 1.5, most: 3 })
     cover(b, LONG - 9.5, -SIDE + .2, LONG - 5, SIDE - .2, { l: HOME, per: 45, gap: 1.6, most: 3 })
-    for (const [x, z] of [[8, -4], [8, 4.2], [15, 0], [18, -6], [18, 6], [5, SIDE - 2], [12, -SIDE + 2]]) b.spot(x, 0, z)
+    for (const [x, z] of [[8, -4], [8, 4.2], [14, 0], [18, 0], [13.5, -6], [13.5, 6], [5, SIDE - 2], [12, -SIDE + 2]]) b.spot(x, 0, z)
   })
 
   return { plan: { turn: change, middle }, starts, indoors: .06, levels: [DITCH, 0, TOP], long: LONG, wide: SIDE + .5, middle: { name: middle?.name ?? 'Middle', x: 6, z: 7 } }

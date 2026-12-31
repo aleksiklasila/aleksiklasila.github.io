@@ -60,7 +60,7 @@ export function another(site, last) {
 }
 export function build(site, seed, kind = planOf(site, seed)) {
   const m = SITES[site].make(dice(seed * 2654435761 >>> 0), dice(seed ^ 0x5bd1e995), kind), { b, ...more } = m
-  return { site, seed, kind, find: SITES[site].plans[kind]?.find, name: SITES[site].name, solids: b.solids, looks: b.looks, ladders: b.ladders, lamps: b.lamps, signs: b.signs, ...b.doors.length && { doors: b.doors }, spots: b.spots, nests: b.nests, taken: b.taken, ...more }
+  return { site, seed, kind, find: SITES[site].plans[kind]?.find, name: SITES[site].name, solids: b.solids, looks: b.looks, ladders: b.ladders, lamps: b.lamps, signs: b.signs, ...b.bare && { bare: b.bare }, ...b.doors.length && { doors: b.doors }, spots: b.spots, nests: b.nests, taken: b.taken, ...more }
 }
 
 export function prepare(site, seed, kind) {
@@ -97,6 +97,25 @@ export function settle(map) {
   const side = best(all, v => Math.abs(nav.x[v]) * 2 - Math.abs(nav.z[v]))
   map.supplies = [m, map.seed % 2 && low !== undefined || high === undefined ? low ?? side : high].filter(v => v !== undefined).map(at)
   return nav
+}
+
+// How much of the far half looks at the ground right outside a home: where it is
+// a lot, people fall as soon as they are back.
+export function bare({ nav, world, starts }) {
+  let seen = 0, all = 0
+  for (const t of [1, 2]) {
+    const own = nav.howFar(starts[t]), other = nav.howFar(starts[3 - t]), near = [], far = []
+    for (let v = 0; v < nav.n; v++) if (nav.main[v]) {
+      const p = [nav.x[v], nav.y[v], nav.z[v]], d = own(p), e = other(p)
+      if (d > 4 && d < 11) near.push(p); else if (e < d && d > 22 && e > 6) far.push(p)
+    }
+    if (near.length && far.length) for (let i = 0; i < 40; i++) for (let j = 0; j < 40; j++) {
+      const a = near[i * 37 % near.length], b = far[(i * 13 + j * 71) % far.length]
+      all++
+      if (world.sees(a[0], a[1] + 1.5, a[2], b[0], b[1] + 1.5, b[2])) seen++
+    }
+  }
+  return seen / Math.max(1, all)
 }
 
 // Whether a layout is good to play. Walks over it like a bot would. Only the
@@ -136,6 +155,7 @@ export function judge(map) {
   if (indoors > (map.indoors ?? .5)) bad.push('too much indoors')
   if (map.seen) bad.push('homes see each other')
   if (map.spots.length < 12) bad.push('too little to visit')
+  if (map.bare && bare(map) > map.bare) bad.push('homes lie open')
   return { bad, world, nav, ways, way: first, floors, levels: levels.size, diff, indoors, nodes: nav.n }
 }
 // Room on a ladder, and to step off at its top.
