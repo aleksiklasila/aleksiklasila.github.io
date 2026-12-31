@@ -25,8 +25,8 @@ export const ZEDS = {
   spitter: { name: 'Spitter', hp: 105, up: 2.5, pace: [.55, .7], claw: 12, body: 1, head: 1, size: .98, does: ['spit'], every: 4.5, high: 1.6, balls: [[0, .96, .12, .24], [0, 1, -.26, .23], [0, 1.42, -.72, .17, 1], [0, .5, .02, .2], [0, .98, .6, .13]] },
   crab: { name: 'Shell crab', hp: 150, up: 3.5, pace: [.6, .72], claw: 20, body: .34, head: 1.3, size: 1.25, slow: 1.2, high: .75, balls: [[0, .44, .03, .33], [0, .62, -.24, .15, 1]] },
   // Those of a quarantine: people play them, see rounds.js.
-  sick: { name: 'Infected', hp: 220, size: 1, body: 1, head: 1 },
-  host: { name: 'The first infected', hp: 325, size: 1.08, body: 1, head: 1 },
+  sick: { name: 'Infected', hp: 280, size: 1, body: 1, head: 1 },
+  host: { name: 'The first infected', hp: 650, size: 1.08, body: 1, head: 1 },
   // The one at the end. Every map has its own, with its own name: see GIANTS.
   boss: { name: 'The Red One', hp: 2600, up: 60, pace: [.72, .8], claw: 40, body: .8, head: .9, size: 1.38, slow: 1.2, does: ['charge', 'call', 'spit'], every: 5, boss: true }
 }

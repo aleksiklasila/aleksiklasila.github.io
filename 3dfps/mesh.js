@@ -194,9 +194,25 @@ function hull(h, b, c) {
   for (let i = 0; i < n; i++) { const j = (i + 1) % n; face([b.a[i], b.a[j], b.b[j], b.b[i]]) }
 }
 
+// A filled bag, l and w half as long and wide, turned by a, that sags over what is
+// under it: smooth, darker towards its foot, and a line only there.
+const SAG = [[0, .15, -.5], [.4, 0, .1], [.9, .2, 1]], ROUND = 8
+function sack(h, b, c) {
+  const at = h.n, { x, y, z, l, w, t } = b, cos = Math.cos(b.a), sin = Math.sin(b.a), least = Math.min(l, w), bend = v => Math.sign(v) * Math.abs(v) ** .55
+  const put = (u, v, k, nu, nv, up, dark, rim, i) => { const n = unit([nu * cos + nv * sin, up, nv * cos - nu * sin]), p = [x + u * cos + v * sin, y + k * t, z + v * cos - u * sin]; h.corner(...p, ...n, u + i, v + k * t, c.map(e => e * dark), ...p, [rim, 9, 9, 9]) }
+  for (const [k, inset, up] of SAG) for (let i = 0; i <= ROUND; i++) {
+    const a = (i + .5) / ROUND * 6.2832, p = Math.cos(a), q = Math.sin(a)
+    put(bend(p) * (l - inset * least), bend(q) * (w - inset * least), k, p, q, up, .5 + .5 * Math.min(1, k * 1.5), k * t, 0)
+  }
+  for (let j = 0; j + 1 < SAG.length; j++) for (let i = 0; i < ROUND; i++) { const k = at + j * (ROUND + 1) + i; h.idx.push(k, k + ROUND + 1, k + 1, k + 1, k + ROUND + 1, k + ROUND + 2) }
+  const top = at + (SAG.length - 1) * (ROUND + 1), m = h.n
+  put(0, 0, 1.03, 0, 0, 1, 1, 9, 0)
+  for (let i = 0; i < ROUND; i++) h.idx.push(m, top + i + 1, top + i)
+}
+
 // { material: { pos, nor, uv, col, idx, mid } }
 export function shapes(map, world) {
-  const out = {}, moved = apart(map.looks.filter(l => !l.rock && !l.tube && !l.beam && !l.shell && !l.hull))
+  const out = {}, moved = apart(map.looks.filter(l => !l.rock && !l.tube && !l.beam && !l.shell && !l.hull && !l.sack))
   for (const l of map.looks) {
     const h = out[l.gate === undefined ? l.m : `${l.m}#${l.gate}`] ??= new Heap(), c = ink(l.c || '#ffffff')
     if (l.rock) rock(h, l, c)
@@ -204,6 +220,7 @@ export function shapes(map, world) {
     else if (l.beam) beam(h, l, c)
     else if (l.shell) shell(h, l, c)
     else if (l.hull) hull(h, l, c)
+    else if (l.sack) sack(h, l, c)
     else box(h, l, c, world, moved.get(l))
   }
   return out

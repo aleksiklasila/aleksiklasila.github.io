@@ -112,6 +112,13 @@ test('one is infected, who they get is too, and only the living are paid', () =>
 
 test('two are infected first, and three when there are many; the blast of a bomb hurts nobody', () => {
   for (const [many, first] of [[8, 2], [12, 3]]) { const g = match('quarantine', many); begins(g); assert.equal(g.soldiers.filter(p => p.turned).length, first) }
+  for (const site of ['yard', 'lock']) {
+    const map = prepare(site, seeds(site)[0]); settle(map)
+    const g = open({ map, mode: 'quarantine' })
+    for (let i = 0; i < 8; i++) { g.add({ name: 'P' + i, kit: ['mako', 'stub'] }).link = {} }
+    begins(g)
+    assert.equal(g.soldiers.filter(p => p.turned).length, map.inside ? 1 : 2, site)
+  }
   const g = match('bomb', 4); begins(g)
   const s = g.sites[0], keep = g.soldiers.find(p => p.team !== g.raids)
   g.place(keep, s.x + 3, s.y, s.z, 0)

@@ -17,6 +17,12 @@ const here = (b, x, y, z, t) => ({
   beam: (u1, h1, v1, u2, h2, v2, ...r) => t ? b.beam(x + v1, y + h1, z + u1, x + v2, y + h2, z + u2, ...r) : b.beam(x + u1, y + h1, z + v1, x + u2, y + h2, z + v2, ...r)
 })
 const along = t => t ? 'z' : 'x'
+// One bag, l and w half as long and wide. The nth of them is always the same.
+const SACKS = ['#b3a277', '#a5946c', '#988760', '#ab9a70', '#a08e63']
+function sack(b, x, y, z, t, u, v, l, w, n) {
+  const [X, Z] = b.at(t ? x + v : x + u, t ? z + u : z + v), a = (t ? 1 : 0) !== (b.sw ? 1 : 0) ? Math.PI / 2 : 0
+  b.looks.push({ sack: true, x: X, y, z: Z, l, w, t: .27 + Math.sin(n * 7.3) * .012, a: a + Math.sin(n * 12.9) * .07, m: 'cloth', c: SACKS[n * 7 % 5] })
+}
 // What makes a box the cab of a truck: x1 to x2, w half as wide, the doors from y1
 // to y2, its front at x1 (d -1) or x2 (d 1). All of it only to look at.
 export function cabin(b, x1, x2, y1, y2, w, d, c) {
@@ -102,7 +108,11 @@ export const PROPS = {
   machine: [4.2, 2, 2, (b, q, x, y, z, t) => { const c = pick(q, [GREEN, '#a56a35', TEAL, '#8a8f6c', '#5f7f8c']), w = t ? 1 : 2.1, d = t ? 2.1 : 1; b.machine(x - w, z - d, x + w, z + d, y, 1.9, c); const s = here(b, x, y, z, t); s.tube(-1.5, 1.9, .3, -1.5, 2.8, .3, .1, 'steel', DARK, { sides: 7 }); s.box(1.1, 1.9, -.6, 1.8, 2.15, .6, 'steel', GRAY) }],
   barrier: [2.6, .6, 1.1, (b, q, x, y, z, t) => here(b, x, y, z, t).box(-1.25, 0, -.25, 1.25, 1.1, .25, 'hazard')],
   block: [2.6, .7, 1, (b, q, x, y, z, t) => { const s = here(b, x, y, z, t); s.box(-1.25, 0, -.32, 1.25, .35, .32, 'concrete', '#c9c9c2'); s.box(-1.25, .35, -.17, 1.25, 1, .17, 'concrete', '#c9c9c2') }],
-  bags: [2.8, .9, 1.05, (b, q, x, y, z, t) => { const s = here(b, x, y, z, t); s.box(-1.35, 0, -.38, 1.35, 1.02, .38); for (let k = 0; k < 4; k++) for (let i = 0; i < 4 - k % 2; i++) { const u = -1.02 + i * .68 + k % 2 * .34; s.tube(u - .3, .13 + k * .25, 0, u + .3, .13 + k * .25, 0, .17, 'cloth', k + i & 1 ? '#a5946c' : '#988760', { sides: 7 }); for (const v of [-.25, .25]) s.tube(u - .3, .13 + k * .25, v, u + .3, .13 + k * .25, v, .15, 'cloth', k + i & 1 ? '#a5946c' : '#988760', { sides: 7 }) } }],
+  // Bags of sand: one layer lies along the wall, two deep, the next one across it.
+  bags: [2.8, .9, 1.05, (b, q, x, y, z, t) => {
+    here(b, x, y, z, t).box(-1.35, 0, -.38, 1.35, 1.02, .38)
+    for (let k = 0, n = 0; k < 4; k++) for (const [u, v, l, w] of k % 2 ? [-1.14, -.76, -.38, 0, .38, .76, 1.14].map(u => [u, 0, .19, .4]) : [-1.02, -.34, .34, 1.02].flatMap(u => [[u, -.2, .34, .21], [u, .2, .34, .21]])) sack(b, x, y + k * .255, z, t, u, v, l, w, n++)
+  }],
   tank: [3.5, 3.5, 4.6, (b, q, x, y, z) => { const c = pick(q, [WHITE, SAND, '#b7c2c4']); b.tube(x, y, z, x, y + 3.9, z, 1.65, 'paint', c, { solid: true, sides: 18 }); b.tube(x, y + 3.9, z, x, y + 4.4, z, 1.65, 'paint', c, { sides: 18, r2: .4 }); b.tube(x, y + 2.9, z, x, y + 3.15, z, 1.68, 'paint', pick(q, [BLUE, RED, RUST]), { sides: 18, cap: false }) }],
   boiler: [4.6, 1.9, 2.1, (b, q, x, y, z, t) => { const s = here(b, x, y, z, t), c = pick(q, ['#c7ccca', '#b9a88a', '#87949a']); for (const u of [-1.4, 1.4]) s.box(u - .2, 0, -.7, u + .2, .5, .7, 'steel', DARK); s.tube(-2, 1.2, 0, 2, 1.2, 0, .88, 'paint', c, { solid: true, sides: 16 }); for (const u of [-1.2, 0, 1.2]) s.tube(u - .04, 1.2, 0, u + .04, 1.2, 0, .91, 'steel', GRAY, { sides: 16, cap: false }); for (const [a, e] of [[-2, -2.25], [2, 2.25]]) s.tube(a, 1.2, 0, e, 1.2, 0, .88, 'paint', c, { sides: 16, r2: .45 }); s.tube(.5, 2, 0, .5, 2.5, 0, .12, 'paint', RED, { sides: 8 }) }],
   reel: [2, 1.3, 1.9, (b, q, x, y, z, t) => { const s = here(b, x, y, z, t); s.box(-.82, .1, -.5, .82, 1.75, .5); for (const v of [-.55, .45]) s.tube(0, .95, v, 0, .95, v + .1, .95, 'planks', '#b7986a', { sides: 18 }); s.tube(0, .95, -.45, 0, .95, .45, .62, 'paint', pick(q, ['#2c3033', '#9a3d2e', '#30506b']), { sides: 16, cap: false }); for (const v of [-.33, -.11, .11, .33]) s.tube(0, .95, v - .05, 0, .95, v + .05, .645, 'paint', '#23272a', { sides: 16, cap: false }); for (const v of [-1, 1]) { s.tube(0, .95, v * .5 - .045, 0, .95, v * .5 + .045, .965, 'steel', '#6f7678', { sides: 18, cap: false }); s.tube(0, .95, v * .55, 0, .95, v * .565, .2, 'steel', '#6f7678', { sides: 10, cap: 'disc' }); s.tube(0, .95, v * .565, 0, .95, v * .57, .09, 'dark', '#101314', { sides: 8, cap: 'disc' }); for (let i = 0; i < 6; i++) { const p = Math.sin(i * 1.047) * .5, o = Math.cos(i * 1.047) * .5; s.look(p - .035, .95 + o - .035, v * .565 - .02, p + .035, .95 + o + .035, v * .565 + .02, 'steel', '#6f7678') } } }],

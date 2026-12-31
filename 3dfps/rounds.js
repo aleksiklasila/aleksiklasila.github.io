@@ -155,8 +155,9 @@ export class Quarantine extends Rounds {
   begins() {
     const l = this.soldiers.filter(p => p.alive)
     if (l.length < 2) { this.till = this.time + 1; return false }
-    // Those who were it the least, by lot.
-    const n = l.length < 6 ? 1 : l.length < 12 ? 2 : 3, first = l.map(p => [p, (p.hosts || 0) + this.dice()]).sort((a, b) => a[1] - b[1]).slice(0, n).map(a => a[0])
+    // Those who were it the least, by lot. Inside there is nowhere to get
+    // away to, so one of them less.
+    const n = Math.max(1, (l.length < 6 ? 1 : l.length < 12 ? 2 : 3) - (this.map.inside ? 1 : 0)), first = l.map(p => [p, (p.hosts || 0) + this.dice()]).sort((a, b) => a[1] - b[1]).slice(0, n).map(a => a[0])
     this.first = l.length
     for (const p of first) { p.hosts = (p.hosts || 0) + 1; this.turn(p, null) }
     return true
@@ -226,10 +227,17 @@ export class Quarantine extends Rounds {
       if (p.hp < p.most * .35 && this.time - p.hurtAt > 1.5 && near > 12 && this.dice() < .5) return { x: p.x, y: p.y, z: p.z, rest: true }
       return best
     }
-    // A place to hold, in small groups: high, and with a view.
-    if (!p.job || this.dice() < .12) {
-      const mate = this.soldiers.find(q => q !== p && q.alive && !q.turned && q.job && gap(q, p) < 22 && this.dice() < .6), l = this.map.nests.length ? this.map.nests : this.map.spots, s = mate?.job || l[this.dice() * l.length | 0]
-      p.job = s
+    // A place to hold, high and with a view: near enough to the others to help, but
+    // not within their reach, as any of them may be the next.
+    const far = s => { let m = Infinity; for (const q of this.soldiers) if (q !== p && q.alive && !q.turned && q.job) m = Math.min(m, Math.hypot(q.job[0] - s[0], (q.job[1] - s[1]) * 2, q.job[2] - s[2])); return m }
+    if (!p.job || this.dice() < .12 || far(p.job) < 4) {
+      const { nests, spots } = this.map
+      let best = p.job, top = -Infinity
+      for (let i = 0; i < 12; i++) {
+        const l = nests.length && (i < 7 || !spots.length) ? nests : spots, s = l[this.dice() * l.length | 0], d = far(s), v = (d < 5 ? d * 4 - 40 : d < 20 ? 6 : 0) + this.dice() * 9
+        if (v > top) { top = v; best = s }
+      }
+      p.job = best
     }
     const [x, y, z] = p.job
     return { x, y, z }
