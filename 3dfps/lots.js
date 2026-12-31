@@ -39,7 +39,7 @@ export function open(b, long, wide) {
   const half = f => { const seed = r() * 1e9 | 0; for (const s of [1, -1]) { b.r = dice(seed); b.turned(s, s < 0 && turn ? -k : k, () => f(s)) } b.r = r }
   return { LONG, SIDE, turn, k, half, starts, holes: [] }
 }
-function ground(b, F, m = 'dirt', c = '#ffffff') { b.slab(-F.LONG, -F.SIDE - .4, F.LONG, F.SIDE + .4, 0, .5, m, c, F.holes) }
+export function ground(b, F, m = 'dirt', c = '#ffffff') { b.slab(-F.LONG, -F.SIDE - .4, F.LONG, F.SIDE + .4, 0, .5, m, c, F.holes) }
 
 // Large pieces, drawn around 0, 0 along x: l long, d deep, h high. n: how much of
 // it, from 0 to 1. They keep free what has to stay free around them.
@@ -52,7 +52,7 @@ function lorry(b, x, full) {
   if (full) b.container(x + 1.6, 1, 0, 'x', pick(b.q, b.paints)); else { b.box(x - 1.4, 1, -1, x - .2, 2, .2, 'crate', '#a88255'); b.spot(x + 2, 1, 0) }
 }
 const car = (b, x, y, z, t, two) => PROPS[two ? 'cars' : 'car'][3](b, b.q, x, y, z, t)
-const PIECES = {
+export const PIECES = {
   // Side by side, with room to pass between some of them.
   parked: { l: 11.4, d: 4.3, h: 1.4, draw(b) { const miss = b.r() * 4 | 0; for (let i = 0; i < 4; i++) if (i !== miss) car(b, -4.35 + i * 2.9, 0, 0, true) } },
   file: { l: 9.6, d: 1.9, h: 1.4, draw(b) { car(b, -2.6, 0, 0, false); car(b, 2.6, 0, 0, false, b.r() < .5) } },
@@ -152,14 +152,14 @@ function lane(b, F, along, at, from, to, deep, list, once) {
     run(() => {
       if (!(ok = b.free(-p.l / 2, -p.d / 2, p.l / 2, p.d / 2, 0, p.h, 1.3))) return
       b.turned(flip, over, () => p.draw(b)); b.take(-p.l / 2, -p.d / 2, p.l / 2, p.d / 2, 0, p.h); put++
-      if (['tunnel', 'office', 'shed', 'span', 'rack', 'stacker', 'mixer', 'digger'].includes(k)) once.add(k)
+      if (['tunnel', 'gallery', 'office', 'shed', 'span', 'rack', 'stacker', 'mixer', 'digger'].includes(k)) once.add(k)
     })
     if (ok) { last = k; u += p.l + between(r, 1.9, 3.1) } else u += 1.5
   }
   return put
 }
 // The plan of a half: which way its lanes run.
-function plan(b, F, m, list) {
+export function plan(b, F, m, list) {
   const { SIDE, LONG } = F, E = LONG - 10.4, { r } = b, how = pick(r, ['along', 'across', 'both']), once = new Set()
   const cut = (from, to, n) => { const w = (to - from + 2.3) / n; return Array.from({ length: n }, (_, i) => [from + i * w + (w - 2.3) / 2, w - 2.3]) }
   const S = SIDE - .7
@@ -173,7 +173,7 @@ function plan(b, F, m, list) {
   }
 }
 // What is small, in what is left, and points to visit all over.
-function rest(b, F, m, small, home, per) {
+export function rest(b, F, m, small, home, per) {
   const { LONG, SIDE } = F
   F.half(() => {
     cover(b, m, -SIDE + .2, LONG - 10, SIDE - .2, { l: small, per, gap: 1.6, most: 7, edge: false })
@@ -181,7 +181,7 @@ function rest(b, F, m, small, home, per) {
     for (const [x, z] of [[8, -4], [8, 4.2], [14, 0], [LONG - 11, -7], [LONG - 11, 7], [5, SIDE - 2], [12, -SIDE + 2], [3, -8]]) b.spot(x, 0, z)
   })
 }
-const done = (F, middle, more) => ({ plan: { turn: F.turn, middle, how: F.how }, starts: F.starts, indoors: .16, levels: [0, TOP], long: F.LONG, wide: F.SIDE + .5, middle: { name: middle?.name ?? 'Middle', x: 6, z: 7 }, ...more })
+export const done = (F, middle, more) => ({ plan: { turn: F.turn, middle, how: F.how }, starts: F.starts, indoors: .16, levels: [0, TOP], long: F.LONG, wide: F.SIDE + .5, middle: { name: middle?.name ?? 'Middle', x: 6, z: 7 }, ...more })
 
 // ================ cars
 export function cars(b) {

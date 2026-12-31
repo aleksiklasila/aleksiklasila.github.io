@@ -7,13 +7,15 @@
 //          open middle with something in it or not
 //   cars   racks one can walk on, car carriers, rows of wrecks
 //   depot  stacks of containers in lanes, some with a way over their roofs
+//   drill  a training ground: rooms of plywood without a roof, around a tower
 //   build  an unfinished house, or two of them with a bridge, and pits
 //
-// The last three are in lots.js.
+// The last ones are in lots.js and drill.js.
 import { Build, GRAY } from './build.js'
 import { bus, gantry, heap } from './middles.js'
 import { cover, pick, between } from './props.js'
 import { ends, cars, depot, site } from './lots.js'
+import { drill } from './drill.js'
 
 const TOP = 2.6, DITCH = -1.4
 const OPEN = [['tyres', 3], ['block', 3], ['car', 3], ['barrels', 3], ['pallets', 2], ['cubes', 1], ['skip', 1]]
@@ -24,6 +26,7 @@ export const YARDS = {
   scrap: { name: 'Scrapyard', make: scrap, sign: 'SCRAP BOUGHT HERE' },
   cars: { name: 'Car yard', make: cars, sign: 'USED CARS AND PARTS', wall: ['corr', '#8d979a'] },
   depot: { name: 'Container depot', make: depot, sign: 'DEPOT 7', wall: ['concrete', '#b4b5ae'] },
+  drill: { name: 'Training ground', make: drill, sign: 'LIVE FIRE. KEEP OUT', other: 'STAY BEHIND THE LINE', wall: ['corr', '#7f866c'] },
   build: { name: 'Building site', make: site, sign: 'HARD HATS ONLY', wall: ['panel', '#7f9099'] }
 }
 
@@ -126,7 +129,7 @@ function round(b, LONG, SIDE, P) {
   b.tube(E + 16, 0, -30, E + 16, 34, -30, 1.7, 'brick', '#9a5b48', { sides: 16, r2: 1.15 }); b.tube(-E - 22, 0, 26, -E - 22, 26, 26, 1.4, 'brick', '#8d5746', { sides: 16, r2: 1 })
   for (const s of [-1, 1]) {
     b.sign({ x: s * (LONG - .04), y: 3, z: 0, face: s < 0 ? 'e' : 'w', w: 3.4, h: .75, text: s < 0 ? 'BLUE' : 'RED', bg: s < 0 ? '#1f5c95' : '#98352a' })
-    b.sign({ x: 0, y: 3, z: s * (SIDE - .08), face: s < 0 ? 's' : 'n', w: 4.2, h: .75, text: s < 0 ? P.sign : 'NO DUMPING', bg: '#4a3a12' })
+    b.sign({ x: 0, y: 3, z: s * (SIDE - .08), face: s < 0 ? 's' : 'n', w: 4.2, h: .75, text: s < 0 ? P.sign : P.other || 'NO DUMPING', bg: '#4a3a12' })
   }
 }
 function block(b, x, z, w, t, d, n) {
