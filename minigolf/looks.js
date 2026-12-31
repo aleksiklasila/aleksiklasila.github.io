@@ -17,4 +17,4 @@ export const LOOKS = {
     beast: 'lava', water: '#ff6a1c', glow: true, air: '#ff9a3c', grow: ['column', 'column', 'rock', 'dead', 'vent']
   }
 }
-export const COLORS = ['#ffffff', '#ff5d52', '#4fb2ff', '#ffd23f', '#b47cff', '#5fdc7d', '#ff9a3d', '#ff8fc7']
+export const COLORS = ['#ffffff', '#ff5d52', '#4fb2ff', '#ffd23f', '#b47cff', '#5fdc7d', '#ff9a3d', '#ff8fc7', '#3f4756']

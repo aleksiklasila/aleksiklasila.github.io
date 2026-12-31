@@ -2,23 +2,37 @@
 // ball should go, say how hard, and strike.
 //   Fingers or mouse: drag anywhere to turn, pull back from the ball and let go.
 //   Keys: arrows, and Space. Controller: left stick, and A.
+// With a free camera the same things move that. Each player who plays at the same
+// time has an own one of these, for a part of the screen, the keys, or controllers.
 import { clamp } from './shared.js'
 import { pads } from './wire.js'
+
+// Two on one keyboard: which keys each one has.
+const KEYS = {
+  all: { up: ['ArrowUp', 'KeyW'], down: ['ArrowDown', 'KeyS'], left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'], fine: ['ShiftLeft', 'ShiftRight'], hit: ['Space', 'Enter'], high: ['KeyE', 'PageUp'], low: ['KeyQ', 'PageDown'], does: { KeyV: 'above', KeyR: 'read', KeyC: 'behind', KeyF: 'free', KeyZ: 'undo', Backspace: 'undo' } },
+  left: { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'], fine: ['ShiftLeft'], hit: ['Space'], high: ['KeyE'], low: ['KeyQ'], does: { KeyV: 'above', KeyR: 'read', KeyC: 'behind', KeyF: 'free', KeyZ: 'undo' } },
+  right: { up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], fine: ['ShiftRight'], hit: ['Enter'], high: ['PageUp'], low: ['PageDown'], does: { KeyO: 'above', KeyL: 'read', KeyK: 'behind', KeyM: 'free', Backspace: 'undo' } }
+}
 
 const curve = m => m * m * .75 + m * .25
 export class Input {
   // on: turn(da), tilt(d), zoom(k), look(x, y), power(p), more(d), strike(),
   // pull({x, y} or null), key(what); ball(): where it is on the screen;
-  // free(): whether one can aim now
-  constructor(layer, on, set) {
-    Object.assign(this, { layer, on, set, keys: new Set(), was: [], held: 0, ticks: {}, fingers: new Map(), pulling: null, quick: false, kind: 'mouse' })
-    layer.addEventListener('pointerdown', e => this.down(e)); layer.addEventListener('pointermove', e => this.move(e))
-    for (const t of ['pointerup', 'pointercancel']) layer.addEventListener(t, e => this.up(e, t === 'pointercancel'))
-    layer.addEventListener('contextmenu', e => e.preventDefault())
-    layer.addEventListener('wheel', e => { e.preventDefault(); on.zoom(Math.exp(clamp(e.deltaY, -80, 80) * .0025)) }, { passive: false })
+  // free(): whether one can aim now, roams(): whether the free camera is on,
+  // fly(on, side, up) and gaze(da, dp) for that one.
+  // own: inside(x, y) and area() which part of the screen, keys() 'all', 'left', 'right' or
+  // null, pads() which controllers.
+  constructor(layer, on, set, own = {}) {
+    const { signal } = this.off_ = new AbortController(), addEventListener = (t, f) => globalThis.addEventListener(t, f, { signal })
+    Object.assign(this, { layer, on, set, own: { inside: () => true, area: () => ({ y: 0, h: innerHeight }), keys: () => 'all', pads, ...own }, keys: new Set(), was: [], held: 0, ticks: {}, fingers: new Map(), pulling: null, quick: false, kind: 'mouse' })
+    layer.addEventListener('pointerdown', e => { if (this.own.inside(e.clientX, e.clientY)) this.down(e) }, { signal }); layer.addEventListener('pointermove', e => this.move(e), { signal })
+    for (const t of ['pointerup', 'pointercancel']) layer.addEventListener(t, e => this.up(e, t === 'pointercancel'), { signal })
+    layer.addEventListener('contextmenu', e => e.preventDefault(), { signal })
+    layer.addEventListener('wheel', e => { if (!this.own.inside(e.clientX, e.clientY)) return; e.preventDefault(); const d = clamp(e.deltaY, -80, 80); if (on.roams()) on.fly(-d * .012, 0, 0); else on.zoom(Math.exp(d * .0025)) }, { passive: false, signal })
     addEventListener('keydown', e => this.key(e, true)); addEventListener('keyup', e => this.key(e, false))
     addEventListener('blur', () => { this.keys.clear(); this.fingers.clear(); this.cancel(); this.quick = false })
   }
+  close() { this.cancel(); this.off_.abort() }
   cancel() { if (this.pulling) { this.pulling = null; this.on.pull(null) } }
 
   down(e) {
@@ -27,6 +41,7 @@ export class Input {
     try { this.layer.setPointerCapture(e.pointerId) } catch { }
     this.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
     if (this.on.skip()) return
+    if (this.on.roams()) { this.pinch = this.fingers.size > 1 ? this.wide() : 0; return }
     if (!this.on.free()) { this.quick = true; return }
     // A second finger means the camera, not a stroke.
     if (this.fingers.size > 1) { this.cancel(); this.pinch = this.wide(); return }
@@ -39,12 +54,18 @@ export class Input {
     if (!f) return
     const dx = e.clientX - f.x, dy = e.clientY - f.y
     f.x = e.clientX; f.y = e.clientY
+    if (this.on.roams()) {
+      // One finger looks around. Two move: together to the sides, apart to go on.
+      if (this.fingers.size > 1) { const w = this.wide(); this.on.fly(this.pinch ? (w - this.pinch) * .018 : 0, -dx * .006, dy * .006); this.pinch = w }
+      else this.on.gaze(dx * .0042 * this.set.sens, -dy * .0042 * this.set.sens * (this.set.flip ? -1 : 1))
+      return
+    }
     if (!this.on.free()) return
     if (this.fingers.size > 1) { const w = this.wide(); if (this.pinch) this.on.zoom(this.pinch / Math.max(20, w)); this.pinch = w; return }
     const p = this.pulling
     if (p) {
       if (p.id !== e.pointerId) return
-      const x = f.x - p.x, y = f.y - p.y, l = Math.hypot(x, y), room = clamp(Math.min(innerHeight * .36, innerHeight - p.y - 12), 110, 330)
+      const x = f.x - p.x, y = f.y - p.y, l = Math.hypot(x, y), { y: top, h } = this.own.area(), room = clamp(Math.min(h * .36, top + h - p.y - 12), 110, 330)
       p.p = clamp((l - 14) / (room - 14), 0, 1)
       // Pulled aside it goes to the other side. Straight down stays straight.
       let a = l > 22 ? Math.atan2(-x, Math.max(y, 1e-3)) : 0
@@ -54,7 +75,7 @@ export class Input {
       return
     }
     const k = .0042 * this.set.sens
-    this.on.turn(dx * k * (Math.abs(dx) < 2 ? .5 : 1)); this.on.tilt(dy * .004)
+    this.on.turn(dx * k * (Math.abs(dx) < 2 ? .5 : 1)); this.on.tilt(dy * .004 * (this.set.flip ? -1 : 1))
   }
   up(e, lost) {
     this.fingers.delete(e.pointerId)
@@ -69,29 +90,31 @@ export class Input {
 
   key(e, down) {
     if (!this.on.playing() || e.target.matches?.('input')) return
-    const c = e.code
-    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(c)) e.preventDefault()
+    const c = e.code, mine = KEYS[this.own.keys()]
+    if (!mine) return
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Backspace', 'PageUp', 'PageDown'].includes(c)) e.preventDefault()
     if (down && !e.repeat) {
-      if (c !== 'ShiftLeft' && c !== 'ShiftRight') this.kind = 'keys'
-      if (c === 'Space' || c === 'Enter') { if (!this.on.skip()) { if (this.on.free()) this.on.strike(); else this.quick = true } }
-      const does = { KeyV: 'above', KeyR: 'read', KeyC: 'behind', Escape: 'pause', KeyP: 'pause', Tab: 'card' }[c]
+      if (Object.values(mine).some(l => Array.isArray(l) && l !== mine.fine && l.includes(c))) this.kind = 'keys'
+      if (mine.hit.includes(c)) { if (this.on.roams()) this.on.key('free'); else if (!this.on.skip()) { if (this.on.free()) this.on.strike(); else this.quick = true } }
+      const does = { ...mine.does, Escape: 'pause', KeyP: 'pause', Tab: 'card' }[c]
       if (does) this.on.key(does)
     }
-    if (!down && (c === 'Space' || c === 'Enter')) this.quick = false
+    if (!down && mine.hit.includes(c)) this.quick = false
     if (down) this.keys.add(c); else this.keys.delete(c)
   }
 
   // Once for each picture. The same turn on a slow and on a fast screen.
   frame(dt) {
-    const k = this.keys, has = (...l) => l.some(c => k.has(c)), free = this.on.free()
-    const kx = has('ArrowRight', 'KeyD') - has('ArrowLeft', 'KeyA'), ky = has('ArrowUp', 'KeyW') - has('ArrowDown', 'KeyS'), fine = has('ShiftLeft', 'ShiftRight')
+    const k = this.keys, mine = KEYS[this.own.keys()], has = n => +!!mine?.[n].some(c => k.has(c)), free = this.on.free()
+    const kx = has('right') - has('left'), ky = has('up') - has('down'), fine = has('fine')
+    if (this.on.roams()) { const v = dt * (fine ? 11 : 4); if (kx || ky || has('high') || has('low')) this.on.fly(ky * v, kx * v, (has('high') - has('low')) * v * .7); this.pad(dt, false); return }
     this.slide = kx || ky ? Math.min(1, (this.slide || 0) + dt * 1.6) : 0
     if (free && kx) this.on.turn(kx * dt * (fine ? .06 : .12 + 1.5 * this.slide ** 2) * this.set.sens)
     if (free && ky) this.on.more(ky * dt * (fine ? .07 : .12 + .6 * this.slide))
     this.pad(dt, free)
   }
   pad(dt, free) {
-    const all = pads(), b = [], a = [0, 0, 0, 0]
+    const all = this.own.pads(), b = [], a = [0, 0, 0, 0]
     for (const p of all) { p.buttons.forEach((o, i) => { b[i] = Math.max(b[i] || 0, o.value) }); for (let i = 0; i < 4; i++) if (Math.abs(p.axes[i] || 0) > Math.abs(a[i])) a[i] = p.axes[i] }
     const was = this.was, hit = i => b[i] > .5 && !(was[i] > .5)
     this.was = b
@@ -100,6 +123,13 @@ export class Input {
     if (this.lone) { if (b.some(v => v > .5)) return; this.lone = false }
     if (b.some(v => v > .5) || a.some(v => Math.abs(v) > .4)) this.kind = 'pad'
     if (hit(9)) return this.on.key('pause')
+    if (this.on.roams()) {
+      if (hit(0) || hit(1) || hit(10)) { this.on.key('free'); return }
+      const D = this.set.dead, ax = v => Math.abs(v) < D ? 0 : Math.sign(v) * curve((Math.abs(v) - D) / (1 - D)), v = dt * 6
+      this.on.fly(-ax(a[1]) * v, ax(a[0]) * v, ((b[7] || 0) - (b[6] || 0)) * v * .7); this.on.gaze(ax(a[2]) * dt * 2.4, -ax(a[3]) * dt * 1.7 * (this.set.flip ? -1 : 1))
+      return
+    }
+    if (hit(10)) return this.on.key('free')
     if (hit(0) || hit(7)) { if (!this.on.skip()) { if (free && !this.back) this.on.strike(); else if (!free) this.held = 1 } }
     if (this.held && !(b[0] > .5 || b[7] > .5)) this.held = 0
     if (hit(3)) this.on.key('above')
@@ -134,7 +164,7 @@ export class Input {
         if (this.back || m || this.off) { rx = ry = 0 }
       }
     } else this.back = 0
-    this.on.look(rx, ry, dt)
+    this.on.look(rx, this.set.flip ? -ry : ry, dt)
   }
   tick(b, i, dt, f) {
     if (!(b[i] > .5)) { this.ticks[i] = 0; return }
@@ -145,7 +175,7 @@ export class Input {
   get fast() { return this.quick || !!this.held }
 }
 // kind: what one plays with. A phone in the hands shakes itself, if it can.
-export function shake(strong, ms, kind) {
+export function shake(strong, ms, kind, list = pads()) {
   if (kind === 'touch') { try { navigator.vibrate?.(Math.round(ms * clamp(.3 + strong, .3, 1))) } catch { } return }
-  for (const p of pads()) try { p.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: Math.min(1, strong * 1.4) })?.catch?.(() => { }) } catch { }
+  for (const p of list) try { p.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: Math.min(1, strong * 1.4) })?.catch?.(() => { }) } catch { }
 }

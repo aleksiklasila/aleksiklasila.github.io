@@ -24,6 +24,6 @@ export const BALL = .05, WALL = .16, STEP = 1 / 240, FAST = 8
 // that is where putts are won.
 export const speedOf = p => FAST * p ** 1.25
 export const powerOf = v => clamp(v / FAST, 0, 1) ** (1 / 1.25)
-// One can take no more strokes than this on a hole, or twice its par if that is more.
+// One can take no more strokes than this on a hole, or three times its par if that is more.
 export const LIMIT = 10
-export const limitOf = par => Math.max(LIMIT, par * 2)
+export const limitOf = par => Math.max(LIMIT, par * 3)

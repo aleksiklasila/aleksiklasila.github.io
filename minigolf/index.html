@@ -13,28 +13,18 @@
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.webmanifest">
   <!-- made by tools/version.mjs -->
-  <link rel="stylesheet" href="style.css?v=63928715">
-  <script>window.golfVersion = '89ea2860'</script>
-  <script type="importmap">{"imports":{"./bot.js":"./bot.js?v=e971f2b1","./courses.js":"./courses.js?v=d0729222","./field.js":"./field.js?v=be5563ef","./good.js":"./good.js?v=6ffbdf63","./holes.js":"./holes.js?v=90a6a9c3","./input.js":"./input.js?v=2b1b864e","./lib/three.js":"./lib/three.js?v=8732a29e","./looks.js":"./looks.js?v=fa491b21","./main.js":"./main.js?v=659e4140","./mesh.js":"./mesh.js?v=f6f25aa9","./pads.js":"./pads.js?v=105bc8cd","./physics.js":"./physics.js?v=b8088df5","./round.js":"./round.js?v=9223bafd","./shared.js":"./shared.js?v=8fac7a6e","./sound.js":"./sound.js?v=19affd18","./view.js":"./view.js?v=fe996142","./wire.js":"./wire.js?v=28c08fac"}}</script>
+  <link rel="stylesheet" href="style.css?v=ec8a6d11">
+  <script>window.golfVersion = '80a2ccd9'</script>
+  <script type="importmap">{"imports":{"./bot.js":"./bot.js?v=04721a57","./courses.js":"./courses.js?v=7e8417fe","./field.js":"./field.js?v=be5563ef","./good.js":"./good.js?v=e3ee7776","./holes.js":"./holes.js?v=df3752e9","./input.js":"./input.js?v=7b6ade6e","./lib/three.js":"./lib/three.js?v=8732a29e","./looks.js":"./looks.js?v=efab66db","./main.js":"./main.js?v=a2f05070","./mesh.js":"./mesh.js?v=06111001","./pads.js":"./pads.js?v=105bc8cd","./physics.js":"./physics.js?v=51ce6abb","./round.js":"./round.js?v=bb0bff17","./shared.js":"./shared.js?v=bdcc2b86","./sound.js":"./sound.js?v=19affd18","./view.js":"./view.js?v=ddae1367","./wire.js":"./wire.js?v=28c08fac"}}</script>
   <link rel="modulepreload" href="lib/three.js?v=8732a29e">
-  <script type="module" src="main.js?v=659e4140"></script>
+  <script type="module" src="main.js?v=a2f05070"></script>
   <!-- until here -->
 </head>
 
 <body class="menu">
   <canvas id="screen" aria-label="Game"></canvas>
-  <svg id="band" aria-hidden="true" hidden><line /><circle r="13" /></svg>
-
   <div id="hud" hidden>
-    <p id="pop" role="status"></p>
-    <div id="info"><b id="holeNo"></b><span id="holePar"></span></div>
     <ol id="who"></ol>
-    <div id="tools">
-      <button id="bAbove" aria-label="See it all from above"><svg viewBox="0 0 24 24"><path d="M12 4 3 9l9 5 9-5zM3 14l9 5 9-5"/></svg></button>
-      <button id="bRead" aria-label="Show the slopes"><svg viewBox="0 0 24 24"><path d="M3 18c5 0 5-10 9-10s4 6 9 6M16 11l5 3-4 4"/></svg></button>
-      <button id="bPause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
-    </div>
-    <div id="power" role="meter" aria-label="Power" aria-valuemin="0" aria-valuemax="100"><i></i><u id="last" hidden></u><b></b></div>
   </div>
 
   <main id="menu">

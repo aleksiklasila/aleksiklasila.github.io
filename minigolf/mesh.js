@@ -44,7 +44,7 @@ function turf(heap, p, look) {
   const base = col(look.turf), dark = col(look.turf).multiplyScalar(.45), tint = y => p.under ? dark : base.clone().multiplyScalar(clamp(.93 + y * .22, .7, 1.25))
   const put = (a, b, c) => heap.up(...[a, b, c].map(([s, t]) => spot(p, s, t)), tint((p.h(...a) + p.h(...b) + p.h(...c)) / 3), ...[a, b, c].map(([s, t]) => normal(p, s, t)))
   if (p.kind === 'disc') {
-    const rings = steps(p.voids[0]?.r || 0, p.R, p.level ? p.R : .1), n = 56
+    const rings = steps(p.voids.find(v => Math.hypot(v.s, v.t) < .01)?.r || 0, p.R, p.level ? p.R : .1), n = 56
     for (let i = 0; i < rings.length - 1; i++) for (let j = 0; j < n; j++) {
       const at = (r, k) => [Math.cos(k / n * TAU) * r, Math.sin(k / n * TAU) * r]
       put(at(rings[i], j), at(rings[i + 1], j), at(rings[i + 1], j + 1))

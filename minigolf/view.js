@@ -9,6 +9,19 @@ import { course, mover, around, lay, bridge, sign, table } from './mesh.js'
 const ease = u => u * u * (3 - 2 * u)
 const soft = (dt, rate) => 1 - Math.exp(-dt * rate)
 
+// One camera and what belongs to it. Whoever plays at the same time has an own one.
+export class Eye {
+  constructor() {
+    this.cam = new PerspectiveCamera(50, 1, .2, 170)
+    this.eye = { x: 0, y: 3, z: 0, tx: 0, ty: 0, tz: 0 }
+    this.yaw = 0; this.pitch = .4; this.zoom = 1; this.look = { x: 0, y: 0 }
+    this.path = []; this.pts = []; this.hides = 0; this.open = 0; this.reads = false; this.free = null
+    this.rect = { x: 0, y: 0, w: innerWidth, h: innerHeight }
+  }
+}
+// What a camera has is there under the same name, for the one in use (at).
+const OWN = ['cam', 'eye', 'yaw', 'pitch', 'zoom', 'look', 'path', 'pts', 'hides', 'open', 'reads', 'free', 'rect']
+
 export class View {
   constructor(canvas) {
     this.canvas = canvas
@@ -19,13 +32,13 @@ export class View {
     this.multi = r.getContext().getParameter(r.getContext().SAMPLES) > 1
     r.outputColorSpace = SRGBColorSpace
     r.shadowMap.enabled = true; r.shadowMap.type = PCFShadowMap
-    this.scene = new Scene(); this.cam = new PerspectiveCamera(50, 1, .2, 170)
+    this.scene = new Scene(); this.at = new Eye()
     this.hemi = new HemisphereLight(); this.sun = new DirectionalLight(); this.sun.castShadow = true
     this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -.0012; this.sun.shadow.normalBias = .03
     this.scene.add(this.hemi, this.sun, this.sun.target)
     // Shared by all materials: where the ball is that must not be hidden, and
     // which round holes are in the turf.
-    this.u = { ball: { value: new Vector3(0, 999, 0) }, open: { value: 0 }, holes: { value: Array.from({ length: 8 }, () => new Vector3(0, -99, 0)) }, wide: { value: Array(8).fill(0) } }
+    this.u = { ball: { value: new Vector3(0, 999, 0) }, open: { value: 0 }, holes: { value: Array.from({ length: 24 }, () => new Vector3(0, -99, 0)) }, wide: { value: Array(24).fill(0) } }
     this.balls = []
     this.ghostMat = new MeshBasicMaterial({ color: '#fff', transparent: true, opacity: .45, depthWrite: false }); this.ghostMat.depthFunc = 6
     // The line to aim by, and arrows that show how the ground slopes.
@@ -35,11 +48,14 @@ export class View {
     this.arrows = new InstancedMesh(g, new MeshBasicMaterial({ color: '#fff', side: DoubleSide, transparent: true, opacity: .38, depthWrite: false }), 2600); this.arrows.count = 0; this.arrows.frustumCulled = false
     this.scene.add(this.dots, this.arrows)
     // Where the ball has been, and bits that fly about.
-    this.tail = new InstancedMesh(new SphereGeometry(.022, 6, 5), new MeshBasicMaterial({ color: '#fff', transparent: true, opacity: .35, depthWrite: false }), 36); this.tail.count = 0; this.tail.frustumCulled = false; this.path = []
+    this.tail = new InstancedMesh(new SphereGeometry(.022, 6, 5), new MeshBasicMaterial({ color: '#fff', transparent: true, opacity: .35, depthWrite: false }), 36); this.tail.count = 0; this.tail.frustumCulled = false
     this.bits = new InstancedMesh(new PlaneGeometry(.035, .022), new MeshBasicMaterial({ color: '#fff', side: DoubleSide }), 160); this.bits.count = 0; this.bits.frustumCulled = false; this.flying = []
     this.scene.add(this.tail, this.bits)
-    this.eye = { x: 0, y: 3, z: 0, tx: 0, ty: 0, tz: 0 }
-    this.yaw = 0; this.pitch = .4; this.zoom = 1; this.look = { x: 0, y: 0 }
+    // A mark over the cup that is seen through everything.
+    this.beam = new Mesh(new CylinderGeometry(.035, .035, 3, 10, 1, true), new MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: .6, depthTest: false, depthWrite: false })); this.beam.renderOrder = 5; this.scene.add(this.beam)
+    // A thick dark line around each ball.
+    this.ringMat = new MeshBasicMaterial({ color: '#0b0b0b', side: BackSide })
+    r.shadowMap.autoUpdate = false
     this.sharp = 1; this.slow = 0
   }
 
@@ -55,7 +71,7 @@ export class View {
         #endif
         vAt = (modelMatrix * at4).xyz;`)
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vAt; uniform vec3 uBall; uniform float uOpen; float seen = 1.; uniform vec3 uHoles[8]; uniform float uWide[8];`)
+        varying vec3 vAt; uniform vec3 uBall; uniform float uOpen; float seen = 1.; uniform vec3 uHoles[24]; uniform float uWide[24];`)
         .replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.a = seen;')
         .replace('#include <color_fragment>', `#include <color_fragment>
         {
@@ -72,7 +88,7 @@ export class View {
           // Dots in an even noise, fine enough to look like glass.
           float dots = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
           ${this.multi ? 'if (seen < .999) seen = clamp(seen + (dots - .5) * .25, 0., 1.);' : 'if (seen < .999 && seen < dots) discard;'}
-          ${turf ? `for (int i = 0; i < 8; i++) if (distance(vAt.xz, uHoles[i].xz) < uWide[i] && abs(vAt.y - uHoles[i].y) < .12) discard;
+          ${turf ? `for (int i = 0; i < 24; i++) if (distance(vAt.xz, uHoles[i].xz) < uWide[i] && abs(vAt.y - uHoles[i].y) < .12) discard;
           vec2 q = vAt.xz * 2.; float fade = clamp(1.4 - max(fwidth(q.x), fwidth(q.y)) * 3., 0., 1.);
           ${sand ? '' : 'diffuseColor.rgb *= 1. + (mod(floor(q.x) + floor(q.y), 2.) - .5) * .13 * fade;'}
           vec2 g = floor(vAt.xz * 90.); float grain = fract(sin(dot(g, vec2(12.9898, 78.233))) * 43758.5453);
@@ -89,15 +105,17 @@ export class View {
     if (this.group) { this.scene.remove(this.group); this.group.traverse(o => { o.geometry?.dispose(); o.isInstancedMesh && o.dispose(); if (o.material && o.material !== this.ghostMat) o.material.dispose() }) }
     const look = LOOKS[hole.place], g = this.group = new Group(), mat = o => this.material(o), { size } = hole
     this.look2 = look
-    ;[hole.cup, ...hole.pipes].forEach((c, i) => { this.u.holes.value[i].set(c.x, c.y, c.z); this.u.wide.value[i] = c.r })
-    for (let i = 1 + hole.pipes.length; i < 8; i++) this.u.wide.value[i] = 0
+    // Holes in round pieces are only cut out of the picture.
+    const cuts = [hole.cup, ...hole.pipes, ...hole.patches.filter(p => p.kind === 'disc').flatMap(p => p.voids.filter(v => v.r && Math.hypot(v.s, v.t) > .01).map(v => { const [x, z] = p.world(v.s, v.t); return { x, z, y: p.h(v.s, v.t), r: v.r } }))].slice(0, 24)
+    cuts.forEach((c, i) => { this.u.holes.value[i].set(c.x, c.y, c.z); this.u.wide.value[i] = c.r })
+    for (let i = cuts.length; i < 24; i++) this.u.wide.value[i] = 0
     const made = course(hole, mat); g.add(made); this.fans = made.fans || []
     this.bridges = hole.patches.filter(p => p.timed).map(p => { const o = bridge(p, look, mat); o.timed = p.timed; g.add(o)
       // Lights at both sides, as at a crossing.
       o.light = new MeshBasicMaterial(); for (const q of [-1, 1]) { const [x, z] = p.world(-.05, q * (p.w / 2 + .1)), y = p.h(0, 0), l = new Mesh(new SphereGeometry(.055, 14, 10), o.light), s = new Mesh(new BoxGeometry(.03, .4, .03), new MeshLambertMaterial({ color: '#33312e' })); l.position.set(x, y + .4, z); s.position.set(x, y + .2, z); g.add(l, s) }
       return o })
     this.moving(hole, g)
-    this.path = []; this.flying = []
+    this.at.path = []; this.flying = []
     // How far a place is from the hole.
     const pts = []
     for (const p of hole.patches) if (p.kind === 'disc') pts.push([p.x, p.z, p.R]); else for (let s = 0; s <= p.L + .01; s += Math.min(.5, p.L)) pts.push([...p.world(s, 0), p.w / 2])
@@ -139,8 +157,8 @@ const land = around(hole, mat, hole.low, (x, z) => pts.reduce((d, p) => Math.min
 
   // Shadows and fog. On a large hole only what is near gets shadows, or they
   // would be coarse; from high above it is everything.
-  light() {
-    const { size } = this.now, e = this.eye, far = Math.hypot(e.x - e.tx, e.y - e.ty, e.z - e.tz), all = this.wide < 10 || far > 9, R = all ? this.wide : 10
+  light(whole) {
+    const { size } = this.now, e = this.eye, far = Math.hypot(e.x - e.tx, e.y - e.ty, e.z - e.tz), all = whole || this.wide < 10 || far > 9, R = all ? this.wide : 10
     this.scene.fog.near = Math.max(20, far * 1.1); this.scene.fog.far = Math.max(60, far * 2.2 + 25)
     const x = all ? (size.x1 + size.x2) / 2 : Math.round(e.tx / 2) * 2, z = all ? (size.z1 + size.z2) / 2 : Math.round(e.tz / 2) * 2, key = `${x} ${z} ${R}`
     if (key === this.shade) return
@@ -190,10 +208,6 @@ const land = around(hole, mat, hole.low, (x, z) => pts.reduce((d, p) => Math.min
     if (on && b && (!z || Math.hypot(b.x - z[0], b.y - z[1], b.z - z[2]) > .045)) l.unshift([b.x, b.y, b.z])
     else if (!on || b?.speed < .5) l.pop()
     if (l.length > 36) l.length = 36
-    const m = new Matrix4()
-    this.tail.count = l.length
-    l.forEach((p, i) => { const k = 1.5 * (1 - i / 36); m.makeScale(k, k, k).setPosition(p[0], p[1], p[2]); this.tail.setMatrixAt(i, m) })
-    this.tail.instanceMatrix.needsUpdate = true
   }
 
   arrowsFor(hole) {
@@ -213,41 +227,58 @@ const land = around(hole, mat, hole.low, (x, z) => pts.reduce((d, p) => Math.min
     this.many = i; this.arrows.instanceMatrix.needsUpdate = true
   }
 
-  // colours: one ball for everyone.
+  // list: which colour each one's ball has.
   players(list) {
     for (const b of this.balls) this.scene.remove(b)
     this.balls = list.map(c => {
-      const b = new Group(), g = new SphereGeometry(BALL, 24, 16), m = new Mesh(g, new MeshLambertMaterial({ color: COLORS[c], emissive: COLORS[c], emissiveIntensity: .18 })), o = new Mesh(g, this.ghostMat)
+      const b = new Group(), g = new SphereGeometry(BALL, 24, 16), m = new Mesh(g, new MeshLambertMaterial({ color: COLORS[c], emissive: COLORS[c], emissiveIntensity: .18 })), o = new Mesh(g, this.ghostMat), ring = new Mesh(g, this.ringMat)
       m.castShadow = true
       // Two marks, or nobody would see it roll.
       for (const q of [-1, 1]) { const d = new Mesh(new CircleGeometry(.02, 12), new MeshBasicMaterial({ color: c ? '#fff' : '#3b4a57' })); d.position.z = q * BALL * .985; if (q < 0) d.rotation.y = Math.PI; m.add(d) }
-      b.add(m, o); b.ball = m; b.last = new Vector3(); b.visible = false
+      ring.scale.setScalar(1.32); b.add(m, o, ring); b.ball = m; b.ring = ring; b.last = new Vector3(); b.visible = false
       this.scene.add(b)
       return b
     })
   }
-  put(i, x, y, z, show = true) {
+  put(i, x, y, z) {
     const b = this.balls[i]
-    b.visible = show
     const dx = x - b.last.x, dz = z - b.last.z, d = Math.hypot(dx, dz)
     if (d > 1e-5 && d < 1) b.ball.quaternion.premultiply(new Quaternion().setFromAxisAngle(new Vector3(dz / d, 0, -dx / d), d / BALL))
     b.last.set(x, y, z); b.position.set(x, y, z)
   }
-  line(pts) {
-    const m = new Matrix4()
-    this.dots.count = Math.min(90, pts.length)
-    pts.slice(0, 90).forEach((p, i) => { const k = lerp(1.15, .5, i / pts.length); m.makeScale(k, k, k).setPosition(p[0], p[1], p[2]); this.dots.setMatrixAt(i, m) })
+  line(pts) { this.pts = pts.slice(0, 90) }
+  rows() {
+    const m = new Matrix4(), { pts, path } = this, fat = this.fat ? 1.8 : 1
+    this.dots.count = pts.length
+    pts.forEach((p, i) => { const k = lerp(1.15, .5, i / pts.length) * fat; m.makeScale(k, k, k).setPosition(p[0], p[1], p[2]); this.dots.setMatrixAt(i, m) })
     this.dots.instanceMatrix.needsUpdate = true
+    this.tail.count = path.length
+    path.forEach((p, i) => { const k = 1.5 * (1 - i / 36); m.makeScale(k, k, k).setPosition(p[0], p[1], p[2]); this.tail.setMatrixAt(i, m) })
+    this.tail.instanceMatrix.needsUpdate = true
   }
 
-  size() {
-    const w = innerWidth, h = innerHeight
-    this.r.setPixelRatio(Math.min(devicePixelRatio || 1, 2) * this.sharp); this.r.setSize(w, h, false)
-    this.cam.aspect = w / h
+  size() { this.r.setPixelRatio(Math.min(devicePixelRatio || 1, 2) * this.sharp); this.r.setSize(innerWidth, innerHeight, false) }
+  // Which part of the screen a camera fills.
+  fit(at, rect) {
+    const { w, h } = at.rect = rect, { cam } = at
+    cam.aspect = w / h
     // On a tall screen one sees less to the sides, so there is more of it all.
-    this.cam.fov = w > h ? 48 : clamp(2 * Math.atan(Math.tan(.42) * h / w) * 57.3, 48, 72)
-    this.cam.updateProjectionMatrix()
+    cam.fov = w > h ? 48 : clamp(2 * Math.atan(Math.tan(.42) * h / w) * 57.3, 48, 72)
+    cam.updateProjectionMatrix()
   }
+
+  // ---- the free camera: it starts where one looks from.
+  roam(on) {
+    const e = this.eye, dx = e.tx - e.x, dy = e.ty - e.y, dz = e.tz - e.z
+    this.free = on ? { x: e.x, y: Math.max(e.y, this.now.low + .25), z: e.z, a: Math.atan2(dz, dx), p: Math.atan2(dy, Math.hypot(dx, dz)) } : null
+  }
+  turnFree(da, dp) { const f = this.free; f.a += da; f.p = clamp(f.p + dp, -1.45, 1.2) }
+  // on: forwards, side: to the right, up. In units.
+  moveFree(on, side, up) {
+    const f = this.free, { size: s, low } = this.now, c = Math.cos(f.a), n = Math.sin(f.a), k = Math.cos(f.p)
+    f.x = clamp(f.x + c * k * on - n * side, s.x1 - 9, s.x2 + 9); f.z = clamp(f.z + n * k * on + c * side, s.z1 - 9, s.z2 + 9); f.y = clamp(f.y + Math.sin(f.p) * on + up, low + .3, low + 28)
+  }
+  freed() { const f = this.free, k = Math.cos(f.p) * 3; return { x: f.x, y: f.y, z: f.z, tx: f.x + Math.cos(f.a) * k, ty: f.y + Math.sin(f.p) * 3, tz: f.z + Math.sin(f.a) * k } }
 
   // Where the camera wants to be. o: ball, aim, mode, dt.
   aimed(b, a) {
@@ -285,14 +316,10 @@ const land = around(hole, mat, hole.low, (x, z) => pts.reduce((d, p) => Math.min
     }
     return false
   }
-  frame(t, clock, dt, ball) {
-    const { eye, cam, now } = this
-    cam.position.set(eye.x, Math.max(eye.y, now.low + .25), eye.z); cam.lookAt(eye.tx, eye.ty, eye.tz)
-    this.dome.position.copy(cam.position)
-// The window opens and closes quickly, but stays a moment, or it would flicker.
-    if (ball) this.u.ball.value.set(ball.x, ball.y, ball.z)
-    if (ball && ball.state !== 'in' && !ball.pipe && this.hidden(ball, clock)) this.hides = .25; else this.hides = Math.max(0, (this.hides || 0) - dt)
-    this.u.open.value += ((this.hides > 0 ? 1 : 0) - this.u.open.value) * soft(dt, 14)
+  // panes: { at: a camera, ball: the one it must not lose, seen: which balls it shows }
+  frame(t, clock, dt, panes) {
+    const { now } = this, first = panes[0].at
+    for (const { at: { cam, eye } } of panes) { cam.position.set(eye.x, Math.max(eye.y, now.low + .25), eye.z); cam.lookAt(eye.tx, eye.ty, eye.tz); cam.updateMatrixWorld() }
     now.movers.forEach((m, i) => {
       const g = this.movers[i]
       if (g.beast) {
@@ -318,19 +345,36 @@ const land = around(hole, mat, hole.low, (x, z) => pts.reduce((d, p) => Math.min
     for (const k of this.kicks) if (k.hit > 0) { k.hit = Math.max(0, k.hit - dt); const v = Math.sin(k.hit / .3 * Math.PI * 2.5) * k.hit; k.scale.set(1 + v, 1 - v * .8, 1 + v) }
     this.bitsMove(dt)
     // The flag goes up when a ball comes close.
-    const near = this.balls.some(b => b.visible && Math.hypot(b.position.x - now.cup.x, b.position.z - now.cup.z) < .55)
+    const near = this.balls.some((b, i) => panes.some(p => p.seen?.[i]) && Math.hypot(b.position.x - now.cup.x, b.position.z - now.cup.z) < .55), { cam } = first
     this.flag.position.y += ((near ? .5 : -.1) + now.cup.y - this.flag.position.y) * soft(dt, 7)
     this.flag.rotation.y = -Math.atan2(cam.position.z - now.cup.z, cam.position.x - now.cup.x) + 1.2
     const c = this.cloth.geometry.attributes.position
     for (let i = 0; i < c.count; i++) c.setZ(i, Math.sin(t * 5 - c.getX(i) * 14) * .03 * (c.getX(i) + .18) * 3)
     c.needsUpdate = true
     if (this.look2.glow) this.water.color.set(this.look2.water).multiplyScalar(.92 + Math.sin(t * 1.7) * .1)
+    this.beam.position.set(now.cup.x, now.cup.y + 1.5, now.cup.z); this.beam.visible = !!this.mark
+    this.r.shadowMap.needsUpdate = true
+    const many = panes.length > 1
+    this.r.setScissorTest(many)
+    for (const p of panes) { this.at = p.at; this.pane(p, t, clock, dt, many) }
+    this.at = first
+  }
+  pane({ at, ball, seen }, t, clock, dt, many) {
+    const { eye, cam, now } = this, { x, y, w, h } = at.rect
+    this.r.setViewport(x, innerHeight - y - h, w, h); this.r.setScissor(x, innerHeight - y - h, w, h)
+    this.dome.position.copy(cam.position)
+    // The window opens and closes quickly, but stays a moment, or it would flicker.
+    if (ball) this.u.ball.value.set(ball.x, ball.y, ball.z); else this.u.ball.value.set(0, 999, 0)
+    if (ball && !this.free && ball.state !== 'in' && !ball.pipe && this.hidden(ball, clock)) this.hides = .25; else this.hides = Math.max(0, this.hides - dt)
+    this.open += ((this.hides > 0 ? 1 : 0) - this.open) * soft(dt, 14); this.u.open.value = this.open
+    this.balls.forEach((b, i) => { b.visible = !!seen?.[i]; b.ring.visible = !!this.ring })
+    this.rows()
     if (this.air) {
       const m = new Matrix4(), rise = this.look2.glow ? .35 : -.45
       for (let i = 0; i < 220; i++) { const h = ((i * .618 + t * rise * (.6 + i % 5 * .15)) % 1 * 5 + 5) % 5; m.setPosition(eye.tx + (i * 7.31 % 13) - 6.5 + Math.sin(t + i) * .3, now.low + h, eye.tz + (i * 3.77 % 13) - 6.5 + Math.cos(t * .8 + i) * .3); this.air.setMatrixAt(i, m) }
       this.air.instanceMatrix.needsUpdate = true
     }
-    this.light()
+    this.light(many)
     this.arrows.count = this.reads ? this.many : 0
     this.r.render(this.scene, cam)
   }
@@ -347,5 +391,6 @@ const land = around(hole, mat, hole.low, (x, z) => pts.reduce((d, p) => Math.min
     if (this.slow > .024 && this.sharp > .5) { this.sharp = Math.max(.5, this.sharp - .15); this.slow = .016; this.size() }
   }
   // Where on the screen something is.
-  screen(x, y, z) { const v = new Vector3(x, y, z).project(this.cam); return { front: v.z < 1, x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight } }
+  screen(x, y, z, at = this.at) { const v = new Vector3(x, y, z).project(at.cam), r = at.rect; return { front: v.z < 1, x: r.x + (v.x + 1) / 2 * r.w, y: r.y + (1 - v.y) / 2 * r.h } }
 }
+for (const k of OWN) Object.defineProperty(View.prototype, k, { get() { return this.at[k] }, set(v) { this.at[k] = v } })

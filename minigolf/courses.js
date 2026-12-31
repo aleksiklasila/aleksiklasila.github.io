@@ -1,7 +1,7 @@
 // A course is a place, a difficulty, how many holes, how long they are and a seed. Its short code
 // brings the same one back, for a rematch or for a friend.
 import { dice } from './shared.js'
-import { SPOTS, LONGS, build, kindOf } from './holes.js'
+import { SPOTS, LEVELS, LONGS, build, kindOf } from './holes.js'
 import { GOOD } from './good.js'
 
 export const LENGTHS = [3, 9, 18]
@@ -16,7 +16,7 @@ export const pool = (place, level, long) => GOOD[place][level][long].split(' ').
 
 export const codeOf = c => LETTERS[spots.indexOf(c.place)] + (c.level + 1) + LENGTHS.indexOf(c.count) + c.long + c.seed.toString(36).toUpperCase()
 export function courseOf(code) {
-  const m = /^([GCWVT])([1-4])([0-2])([0-4])([0-9A-Z]{1,4})$/.exec(String(code || '').trim().toUpperCase())
+  const m = /^([GCWVT])([1-5])([0-2])([0-4])([0-9A-Z]{1,4})$/.exec(String(code || '').trim().toUpperCase())
   return m ? { place: spots[LETTERS.indexOf(m[1])], level: m[2] - 1, count: LENGTHS[m[3]], long: +m[4], seed: parseInt(m[5], 36) } : null
 }
 export const anySeed = () => Math.random() * 36 ** 4 | 0
@@ -47,7 +47,7 @@ export function plan({ place, level, count, long, seed }) {
 // is there at each difficulty, as a labyrinth is never easy: then the nearest.
 export function one(place, level, long, kind, not) {
   const p = place === TOUR ? SPOTS[Math.random() * SPOTS.length | 0] : place, n = long === MIXED ? Math.random() * MIXED | 0 : long
-  for (const v of [0, 1, 2, 3].sort((a, b) => Math.abs(a - level) - Math.abs(b - level))) {
+  for (const v of [...LEVELS.keys()].sort((a, b) => Math.abs(a - level) - Math.abs(b - level))) {
     const l = holes(p, v, n).filter(h => h.kind === kind), some = l.filter(h => h.seed !== not), all = some.length ? some : l
     if (all.length) return all[Math.random() * all.length | 0]
   }
