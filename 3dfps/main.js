@@ -28,7 +28,7 @@ const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag)
 const FIRST = {
   mode: 'tdm', site: 'any', goal: { ...Object.fromEntries(Object.entries(MODES).map(([k, m]) => [k, m.goal])), horde: 20 }, arms: 'all', best: {}, mates: 1, count: 10, level: 1, team: 0, kit: ['mako', 'stub'], name: '', look: Math.random() * 8 | 0,
   sens: 1, adsSens: 1, mouse: 1, curve: true, assist: 2, shooting: 'button', aim: 'tap', sights: false, release: true, sprint: true, stick: 'floating', reach: 1, hand: 'right', fire2: true, opacity: .7, layout: {},
-  gyro: 'off', gyroSens: 1, tiltInvert: false, invert: false, shakes: false, speed: false, sound: true, loud: .8, fov: 80, sharp: 'auto', plays: '', full: true,
+  gyro: 'off', gyroSens: 1, tiltInvert: false, invert: false, shakes: false, speed: false, names: false, sound: true, loud: .8, fov: 80, sharp: 'auto', plays: '', full: true,
   buttons: 'usual', own: {}, keys: {}, dead: .12, curveOf: 'usual', swapSticks: false, padSprint: false, padTap: false, mouseTap: false, lowTap: false,
   split: 1, wide: false, others: [2, 3, 4].map(n => ({ name: `Player ${n}`, kit: ['mako', 'stub'], look: Math.random() * 8 | 0, side: 'same', sens: 1, invert: false, buttons: 'usual' }))
 }
@@ -786,7 +786,7 @@ const MAKE = {
     (() => { const i = el('input', { id: 'name', maxLength: 12, value: set.name, placeholder: 'You', autocomplete: 'nickname', enterKeyHint: 'done' }); i.addEventListener('change', () => { set.name = i.value.trim(); save(); if (guest()) introduce(); else lobby() }); return el('div', { className: 'field' }, el('label', { textContent: 'Your name', htmlFor: 'name' }), i) })(),
     yes('Sound', 'sound', { then: tune }), range('Loudness', 'loud', 0, 1, .05, v => Math.round(v * 100) + '%', tune), range('Field of view', 'fov', 60, 110, 1, v => v + '°', () => { view.fov = set.fov }),
     ...canWide && !installed ? [yes('Full screen on Play', 'full')] : installed ? [] : [help([['Full screen', 'On an iPhone: Share, then Add to Home Screen, and start it from there']])],
-    yes('Show the speed', 'speed', { then: () => tune() }),
+    yes('Names of foes', 'names', { then: tune }), yes('Show the speed', 'speed', { then: () => tune() }),
     choice('Picture', 'sharp', [['auto', 'Auto'], ['low', 'Fast'], ['high', 'Sharp']], { then: tune, note: 'Auto takes simpler bodies and fewer pixels when the device cannot keep up. Sharp never does. Smooth edges on a console start with Sharp and a reload.' }),
     help([['Sliding', 'Crouch while running'], ['Ledges', 'Jump towards one to climb it, up to about your own height'], ['Yellow crates', 'In the middle of the map: more health than usual and all bullets. A new one comes after half a minute'], ['Packs', 'Whoever falls leaves one: bullets, a grenade and some health'], ['Health', 'Comes back by itself after five seconds without a hit'], ['Knife', 'One stab in the back is enough'], ['Ladders', 'Walk against one to go up, away from it to go down'], ['Falls', 'More than one storey hurts'], ['Night Shift', 'Whoever falls is back in the next round. Red packs heal, green ones are for the gun in your hand, yellow ones for all. When a part of the map is lost, the yellow dot on the radar is where to go'], ['Friends', 'The one who opens the room has to stay. Bots make room for people.']]),
     el('small', { className: 'wide', textContent: `Version ${window.rigVersion || 'of the workshop'}` }))
@@ -797,6 +797,7 @@ function tune() {
   sound.on = set.sound; sound.level = set.loud * .9
   mix(!!game)
   view.measures = set.speed
+  Hud.names = set.names
   budget()
   $('speed').hidden = !set.speed
   view.best = set.sharp === 'low' ? .6 : 1

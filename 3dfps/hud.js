@@ -12,6 +12,8 @@ const PACK = { heal: '#ff6a5a', few: '#b8e06a', all: '#ffb84d' }
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e }
 
 export class Hud {
+  // Whether it says who a foe is: a setting, off at first.
+  static names = false
   // over, under: the signs, and what lies below the buttons for fingers.
   constructor(over, under) {
     this.at = {}
@@ -117,7 +119,7 @@ export class Hud {
     put('gap', Math.round(clamp(spread, 3, 90)), v => this.at.cross.style.setProperty('--g', v + 'px'))
     put('cross', a > .5 || w.scope || p.running ? '0' : '1', v => { this.at.cross.style.opacity = v })
     put('foe', !!input.onTarget, v => this.at.cross.classList.toggle('foe', v))
-    put('who', input.onTarget ? input.onTarget.name : '', v => { this.at.who.textContent = v })
+    put('who', Hud.names && input.onTarget ? input.onTarget.name : '', v => { this.at.who.textContent = v })
     put('scope', w.scope && a > .93 && p.alive, v => { this.at.scope.hidden = !v })
     put('down', !p.alive, v => this.box.classList.toggle('down', v))
     // From where it hurts.
@@ -131,7 +133,7 @@ export class Hud {
     const p = this.me, left = f.limit ? Math.max(0, Math.ceil(f.limit - f.time)) : 0, clock = `${left / 60 | 0}:${String(left % 60).padStart(2, '0')}`
     let key, make
     if (f.rules.horde) {
-      const boss = f.soldiers.find(q => q.alive && ZEDS[q.zed]?.boss), lost = f.stage.leaves(p), out = f.stage.peril(p), left = f.rests > 0 ? `0:${String(Math.ceil(f.rests)).padStart(2, '0')}` : `${f.left} left`, hp = boss ? Math.ceil(boss.hp / boss.most * 20) * 5 : 0
+      const boss = Hud.names && f.soldiers.find(q => q.alive && ZEDS[q.zed]?.boss), lost = f.stage.leaves(p), out = f.stage.peril(p), left = f.rests > 0 ? `0:${String(Math.ceil(f.rests)).padStart(2, '0')}` : `${f.left} left`, hp = boss ? Math.ceil(boss.hp / boss.most * 20) * 5 : ''
       key = `${f.round}|${left}|${hp}|${p.frags}|${lost}|${out}`
       make = () => [el('b', 't1 mine', `Round ${f.round}/${f.goal}`), el('span', '', boss ? `${boss.name} ${hp}% · ${left}` : `${left} · ${p.frags} kills`), ...lost || out ? [el('b', 'lost', out ? '!' : `0:${String(lost).padStart(2, '0')}`)] : []]
     } else if (f.phase || f.mode === 'one') { const l = headline(f, p); key = l.join('|'); make = () => l.map(([c, t]) => el(c ? 'b' : 'span', c, t)) }
