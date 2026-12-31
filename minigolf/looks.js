@@ -19,7 +19,7 @@ export const LOOKS = {
     moods: [
       { falls: 'dust' },
       { sky: ['#a03f52', '#ffb26a'], sun: ['#ff9c5a', 3, [10, 4, -4]], sky2: ['#ffc9a0', '#8a4a3a', 1.3], turf: '#c57f48' },
-      { sky: ['#3a7fc0', '#e8f0ea'], sun: ['#fff4dc', 3.2, [3, 12, -2]], turf: '#8fa24c', edge: '#f0d9ae' }
+      { sky: ['#3a7fc0', '#e8f0ea'], sun: ['#fff4dc', 3.2, [3, 12, -2]], turf: '#b9826a', edge: '#f0d9ae' }
     ]
   },
   winter: {
@@ -36,7 +36,7 @@ export const LOOKS = {
     floor: 6, wall: 4, trim: 'spikes', beast: 'lava', water: '#ff6a1c', glow: true, grow: ['column', 'column', 'rock', 'dead', 'vent'], marks: ['cone', 'geyser', 'cone', 'columns'],
     moods: [
       { falls: 'embers' },
-      { sky: ['#4a5a66', '#c9b7a4'], sun: ['#fff0da', 2.6, [-5, 10, -4]], sky2: ['#e6e0da', '#6a5a58', 1.6], turf: '#5fa566', edge: '#c9b8a8', falls: 'ash' },
+      { sky: ['#4a5a66', '#c9b7a4'], sun: ['#fff0da', 2.6, [-5, 10, -4]], sky2: ['#e6e0da', '#6a5a58', 1.6], turf: '#56656f', edge: '#d8b04a', falls: 'ash' },
       { sky: ['#1a0f18', '#a8321e'], sun: ['#ffb890', 2.3, [-7, 7, -5]], sky2: ['#ffb8a0', '#6a4048', 1.7], falls: 'embers', dark: true }
     ]
   },

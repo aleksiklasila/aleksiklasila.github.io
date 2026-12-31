@@ -37,31 +37,31 @@ const only = (...l) => Object.fromEntries(l.join(' ').split(' ').map(k => [k, 1]
 export const PLACES = {
   garden: {
     name: 'Garden', about: 'Meadows, hedges, ponds and mills', likes: { mill: 2.4, sand: 1, post: 1.4, hump: 1.4, pit: 1.4, walk: 1.8, plaza: 1.6, stones: 1.4 },
-    kinds: only('lane dogleg ridge pond kidneys bank needle moguls crown meadow creek orchard snail', 'mill stones overpass parade split uturn hurdle')
+    kinds: only('lane dogleg ridge pond kidneys bank needle moguls crown meadow creek orchard snail', 'seesaw mill stones overpass parade split uturn hurdle')
   },
   canyon: {
     name: 'Canyon', about: 'Cliffs, dunes, rope bridges and big jumps', likes: { sand: 3.2, slope: 2, block: 1.6, swing: 1.4, walk: 1.4, wind: 1.6, helix: 1.4, fold: 1.4 },
-    kinds: only('dogleg snake terrace coaster valley summit plateau plinko ridge slant dunes saddle', 'cascade cart ropes switchback leap rail loop')
+    kinds: only('dogleg snake terrace coaster valley summit plateau plinko ridge slant dunes saddle quarry', 'cascade cart ropes switchback leap rail loop')
   },
   winter: {
     name: 'Winter', about: 'Ice rinks, ski runs and drifting floes', likes: { ice: 3.6, slope: 1.3, hump: 1.5, slide: 1.3, wind: 1.6, walk: 1.4, chute: 1.8 },
-    kinds: only('crown moguls spine snake valley plinko bumpers bowl coaster rink slalom bob halfpipe', 'jump floes cliff stairway helix')
+    kinds: only('crown moguls spine snake valley plinko bumpers bowl coaster rink slalom bob halfpipe', 'igloo jump floes cliff stairway helix')
   },
   volcano: {
     name: 'Volcano', about: 'Lava, machines, and ground that sinks', likes: { boost: 3, spin: 1.6, kick: 2, pit: 2, swing: 1.6, pop: 1.8, belt: 1.6, sinkers: 1.8, shuttle: 1.5 },
-    kinds: only('alley zigzag cheese crossing reef needle fortress lightning bowl banana', 'crater sinkers pistons gears vents gauntlet belts carousel ring')
+    kinds: only('alley zigzag cheese crossing reef needle fortress lightning bowl banana', 'flows crater sinkers pistons gears vents gauntlet belts carousel ring')
   },
   harbor: {
     name: 'Harbor', about: 'Rocking ships, cannons, ferries and piers', sea: true, likes: { slide: 1.8, swing: 2, lift: 1.4, wind: 1.6, block: 1.6, shuttle: 2.4, stones: 1.4, deckway: 2.4 },
-    kinds: only('lane islands tightrope spine alley pond crossing zigzag bank slant funnel bottle', 'deck raft pier barrels cannon pipes bridge')
+    kinds: only('lane islands tightrope spine alley pond crossing zigzag bank slant funnel bottle', 'beacon deck raft pier barrels cannon pipes bridge')
   },
   fort: {
     name: 'Castle', about: 'Halls, trapdoors, towers and a moat', likes: { gate: 1.8, block: 1.6, swing: 1.8, lift: 2, ram: 2, post: 1.4, elevator: 2.2, court: 2 },
-    kinds: only('terrace kidneys summit plateau fortress dogleg cheese maze mirrors wedge', 'rooms gatehouse chess trapdoors doors lift tower draw pendulums tunnel')
+    kinds: only('terrace kidneys summit plateau fortress dogleg cheese maze mirrors wedge', 'moat rooms gatehouse chess trapdoors doors lift tower draw pendulums tunnel')
   },
   orbit: {
     name: 'Space', about: 'Little gravity, black holes and portals', air: true, g: 4.6, likes: { spin: 1.6, boost: 2, kick: 1.8, ice: 1, portal: 2.4, springway: 2, wellway: 2.4 },
-    kinds: only('islands bumpers bowl crown moguls tightrope reef lightning shape bullseye saddle', 'wells portals moons slingshot pinball springs')
+    kinds: only('islands bumpers bowl crown moguls tightrope reef lightning shape bullseye saddle', 'orrery wells portals moons slingshot pinball springs')
   }
 }
 export const SPOTS = Object.keys(PLACES)
@@ -1240,7 +1240,7 @@ export const KINDS = {
 
 // The plain ones: one floor and one thought, nothing that takes the ball along and
 // nothing to choose. They come as often as all the others together.
-export const PLAIN = new Set('lane dogleg bowl kidneys crown bumpers ridge bank needle moguls pond meadow shape valley summit plinko snake terrace slant plateau coaster dunes spine halfpipe alley zigzag cheese reef fortress maze lightning orchard snail mirrors creek islands tightrope crossing rink slalom bob funnel bullseye banana bottle wedge saddle'.split(' '))
+export const PLAIN = new Set('lane dogleg bowl kidneys crown bumpers ridge bank needle moguls pond meadow shape valley summit plinko snake terrace slant plateau coaster dunes spine halfpipe alley zigzag cheese reef fortress maze lightning orchard snail mirrors creek islands tightrope crossing rink slalom bob funnel bullseye banana bottle wedge saddle quarry'.split(' '))
 // Each kind draws a number for a seed, and the lowest one gets it. So with a new kind
 // most seeds stay what they were, and need not be played again, see tools/seeds.mjs.
 const mix = v => { v = Math.imul(v ^ v >>> 16, 0x45d9f3b); v = Math.imul(v ^ v >>> 16, 0x45d9f3b); return (v ^ v >>> 16) >>> 0 }

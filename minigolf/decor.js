@@ -91,6 +91,15 @@ export function adorn(hole, look, mat, group) {
       // On a post, that is what one can hit.
       const c = mat({ color: d.dark ? '#33303a' : '#f3ecdc' }); g.add(solid(cyl(.105, .112, .06, 16), c, 0, .03, 0), solid(cyl(.06, .1, .3, 14), c, 0, .19, 0))
       if (d.how === 0) g.add(solid(new SphereGeometry(.07, 14, 10), c, 0, .4, 0)); else if (d.how === 1) { g.add(solid(cyl(.095, .08, .1, 14), c, 0, .38, 0)); for (let i = 0; i < 4; i++) g.add(solid(new BoxGeometry(.045, .045, .045), c, Math.cos(i * TAU / 4) * .07, .45, Math.sin(i * TAU / 4) * .07)) } else g.add(solid(cone(.075, .17, 12), c, 0, .42, 0), solid(new SphereGeometry(.024, 8, 6), c, 0, .52, 0))
+    } else if (d.kind === 'dome') {
+      // Blocks of ice with a round roof. The walls are there already.
+      const ice = mat({ color: '#e9f5fb', flat: true }), roof = new Mesh(new SphereGeometry(d.r + .03, 18, 6, 0, TAU, 0, Math.PI / 2), ice); roof.scale.y = .8; roof.position.y = .2; roof.castShadow = roof.receiveShadow = true; g.add(roof)
+      for (const a of d.doors) for (const e of [-1, 1]) { const k = a + e * Math.asin(Math.min(1, d.o / d.r)); g.add(solid(new BoxGeometry(.12, .3, .12), mat({ color: '#b9dcec' }), Math.cos(k) * d.r, .15, Math.sin(k) * d.r)) }
+    } else if (d.kind === 'beacon') {
+      for (let i = 0; i < 4; i++) g.add(solid(cyl(d.r - (i + 1) * .035, d.r - i * .035, .34, 18), mat({ color: i % 2 ? '#d8433a' : '#f6f3ea' }), 0, .17 + i * .34, 0))
+      g.add(solid(cyl(.24, .24, .04, 18), mat({ color: '#2f3b46' }), 0, 1.38, 0), solid(cyl(.13, .13, .2, 12), new MeshBasicMaterial({ color: '#ffe9a0' }), 0, 1.5, 0), solid(cone(.19, .17, 14), mat({ color: '#d8433a' }), 0, 1.68, 0))
+    } else if (d.kind === 'pivot') {
+      const o = new Mesh(new BoxGeometry(.12, .9, d.w * .8), wood()); o.position.set(0, -.52, 0); g.add(o)
     } else if (d.kind === 'trunk') {
       // A small tree. The crown is up high enough to look below it.
       const cold = look.trim === 'snow'; g.add(solid(cyl(.03, .06, d.h, 8), wood(), 0, d.h / 2, 0))

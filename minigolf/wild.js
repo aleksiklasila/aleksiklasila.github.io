@@ -447,6 +447,53 @@ export const MORE = {
     for (let i = 0; i < n; i++, v = -v) { const s = .75 + i * 1.25, t = i || d > 1 ? b.r(-1, 1) * (W / 2 - o - .02) : 0; for (const e of [-1, 1]) b.bar(p, s, e * W / 2, s, t + e * o, .2); b.mover(p, s, t, { kind: 'spin', y: .08, r: .035, arms: 3 + (d > 1), len: o - .08, w: v * (.75 + d * .12) }, 1) }
     b.green()
   } },
+  // ---- centrepieces
+  seesaw: { name: 'The seesaw', make(b) {
+    // One gets on while this end is down, and then it is a ramp up or down.
+    const { d } = b, W = [1, .9, .8, .7][d], L = b.r(2, 2.4); start(b); const from = { ...b.at }; open(b); go(b, .03); b.last = null
+    const p = b.line(L, { w: W, bare: true, thin: true, flat: true }); p.opens[0].push(all); p.opens[1].push(all); p.move = { nod: .085 + d * .012, w: .75 + d * .1, f: b.r(0, TAU) }; p.box()
+    b.hole.deco.push({ kind: 'pivot', p: b.hole.patches.indexOf(p), s: L / 2, t: 0, w: W }); water(b, from, 1.4); go(b, .03); over(b, .55); b.green()
+  } },
+  igloo: { name: 'The igloo', make(b) {
+    // The cup is inside, and there is one door, or two.
+    const { d } = b, R = b.r(1.65, 1.85), r = .72, o = [.36, .3, .25, .21][d], g = [0, .7, 1.5, 2.2][d] * b.pick([-1, 1]) + b.r(-.3, .3), doors = d < 2 ? [Math.PI + g] : [Math.PI + g, g * .6]; start(b); const p = b.disc(R), n = 28
+    for (let i = 0; i < n; i++) { const a = i / n * TAU, e = (i + 1) / n * TAU, m = (a + e) / 2; if (doors.every(k => Math.abs(Math.atan2(Math.sin(m - k), Math.cos(m - k))) > Math.asin(Math.min(1, o / r)))) b.bar(p, Math.cos(a) * r, Math.sin(a) * r, Math.cos(e) * r, Math.sin(e) * r, .2) }
+    b.cup(p, b.r(-.15, .15), b.r(-.15, .15)); b.hole.deco.push({ kind: 'dome', p: b.hole.patches.indexOf(p), s: 0, t: 0, r, doors, o })
+    if (d) b.strew(p, 1 + d, .6, (s, t) => { if (Math.hypot(s, t) > r + .35) b.post(p, s, t, .1) }, .3)
+  } },
+  beacon: { name: 'The lighthouse', make(b) {
+    // The tower is in the way, and its beam sweeps around it.
+    const { d } = b, R = b.r(1.6, 1.8), g = b.r(-.5, .5); start(b); const p = b.disc(R), v = (.62 + d * .13) * b.pick([-1, 1]); b.post(p, 0, 0, .34); b.hole.deco.push({ kind: 'beacon', p: b.hole.patches.indexOf(p), s: 0, t: 0, r: .34 })
+    b.cup(p, Math.cos(g) * (R - .42), Math.sin(g) * (R - .42)); b.mover(p, 0, 0, { kind: 'spin', y: .08, r: .04, arms: 1 + (d > 1), len: R - [.62, .5, .42, .36][d], w: v }, 1)
+    if (d > 0) p.opens.o.push([b.pick([-1, 1]) * b.r(1.2, 1.6), .25 + d * .1])
+  } },
+  moat: { name: 'The keep', make(b) {
+    // An island in a moat, with a drawbridge in front and another one behind.
+    const { d } = b, R = b.r(1.95, 2.1), r = R - [.7, .62, .55, .5][d], k = .46, i = b.hole.patches.length + 1; start(b); const p = b.disc(R); b.drop(p, 0, 0, r)
+    const at = { ...b.at }, w = [.92, .8, .68, .56][d], f = b.r(0, TAU), v = .55 + d * .14, turn = d > 1 ? b.pick([-1, 1]) * b.r(.5, 1.1) : 0
+    const lay = (a, s0, L, o) => { b.at = { x: p.x + Math.cos(a) * s0, z: p.z + Math.sin(a) * s0, a, y: p.keys[0][1] }; b.last = null; const q = b.line(L, { bare: true, thin: true, flat: true, ...o }); q.opens[0].push(all); q.opens[1].push(all); q.link = [i]; return q }
+    const mid = lay(p.a + turn, -k, k * 2, { w: k * 2 }), id = b.hole.patches.indexOf(mid)
+    for (const e of [0, 1]) { const q = lay(p.a + turn + e * Math.PI, -r - .03, r - k + .04, { w }); q.link = [i, id]; if (d || e) q.timed = { w: v, f: f + e * Math.PI } }
+    b.at = at; b.last = p; b.cup(mid, k + b.r(-.12, .12), b.r(-.12, .12))
+  } },
+  orrery: { name: 'The planets', make(b) {
+    // They go around the sun in the middle, each on its own way.
+    const { d } = b, R = b.r(1.8, 2), n = 2 + (d > 1), g = b.r(-.7, .7); start(b); const p = b.disc(R), v = b.pick([-1, 1]); b.post(p, 0, 0, .2, 1.5)
+    for (let i = 0; i < n; i++) { const r = lerp(.55, R - .5, n < 2 ? 0 : i / (n - 1)); for (let j = 0; j < 1 + (i > 0 && d > 0) + (i > 1); j++) b.mover(p, 0, 0, { kind: 'walk', y: .1, r: .08 + i * .012, len: 0, far: r, flat: 1, w: v * (1.15 - i * .3) * (.8 + d * .12), f: i * 2 + j * TAU / (1 + (i > 0 && d > 0) + (i > 1)) }, 1) }
+    b.cup(p, Math.cos(g) * (R - .27), Math.sin(g) * (R - .27)); if (d > 1) p.opens.o.push([(g > 0 ? -1 : 1) * b.r(1.1, 1.6), .3])
+  } },
+  flows: { name: 'The lava flows', make(b) {
+    // They cross the lane, and take along what does not go over them fast enough.
+    const { d } = b, n = 2 + (d > 1), W = b.w + .5, L = n * 1.1 + .7; start(b); const p = b.line(L, { w: W, flat: true }); let q = b.pick([-1, 1])
+    for (let i = 0; i < n; i++, q = -q) { const s = .85 + i * 1.1; b.zone(p, 'belt', s, 0, .27, W / 2, { box: true, a: q * Math.PI / 2, v: .8 + d * .3, water: true }); if (d) p.opens[q > 0 ? 'l' : 'r'].push([s - .27, s + .27]) }
+    b.green()
+  } },
+  quarry: { name: 'The quarry', make(b) {
+    // Down in steps, and the cup may be on any of them.
+    const { d } = b, R = b.r(1.7, 1.9), n = d === 1 ? 3 : 2, h = .1 + d * .02; b.shift(n * h); b.at.y = n * h; start(b); const p = b.disc(R)
+    for (let i = 0; i < n; i++) { const r = R - .35 - i * (R - .7) / n; p.bumps.push({ s: 0, t: 0, rs: r, rt: r, h: -h, p: 1 - .17 / r }) }
+    const a = b.r(-1.2, 1.2), k = d < 2 ? 0 : R - .435 - (R - .7) / 4; b.cup(p, Math.cos(a) * k, Math.sin(a) * k); if (d) b.strew(p, 1 + d, .6, (s, t) => b.post(p, s, t, .09), .35)
+  } },
   // Plain ones: one floor, one thought.
   funnel: { name: 'The funnel', make(b) {
     // All of it leads to the cup, or to what is behind it.
