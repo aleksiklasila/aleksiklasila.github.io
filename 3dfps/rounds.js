@@ -83,7 +83,9 @@ function grounds(map, keeps, way) {
   for (const p of pool) p.d = [0, way(p.s, 1), way(p.s, 2)]
   const l2 = []
   pool.forEach((p, i) => { for (const q of pool.slice(i + 1)) l2.push({ l: [p, q], v: p.v + q.v + Math.min(28, Math.hypot(p.s[0] - q.s[0], (p.s[1] - q.s[1]) * 2, p.s[2] - q.s[2])) * 2.2, raid: (p.d[3 - keeps] + q.d[3 - keeps]) / 2, guard: (p.d[keeps] + q.d[keeps]) / 2 }) })
-  return l2.sort((a, b) => b.v - a.v).slice(0, 80)
+  // Never next to each other, wherever there are two that are not.
+  const apart = l2.filter(({ l: [p, q] }) => flat(p.s, q.s) > 13)
+  return (apart.length ? apart : l2).sort((a, b) => b.v - a.v).slice(0, 80)
 }
 // The sides change after each round that somebody won, so both do the same.
 export const raider = n => n % 2 ? 1 : 2
