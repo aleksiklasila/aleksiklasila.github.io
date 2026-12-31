@@ -31,7 +31,7 @@ const THEME = {
   home: [['sleepers', 2], ['crates', 3], ['drift', 3], ['container', 2], ['bags', 2]],
   valley: [['boulder', 4], ['rocks', 4], ['drift', 3], ['sleepers', 1], ['culvert', 1]],
   open: [['container', 3], ['two', 1], ['crates', 3], ['sleepers', 3], ['bags', 3], ['barrier', 3], ['reel', 1]],
-  roof: [['crates', 3], ['bags', 3], ['barrier', 2]], below: [['crate', 3], ['barrels', 2], ['barrier', 1]]
+  roof: [['crates', 3], ['bags', 3], ['barrier', 2]], train: [['crate', 4], ['bags', 2], ['barrier', 1]], below: [['crate', 3], ['barrels', 2], ['barrier', 1]]
 }
 
 // Which wagons stand on a track, from x to where the train ends.
@@ -167,6 +167,8 @@ export function bridge(r, q, plan) {
     })
     own.forEach(wagon)
     up.forEach((w, i) => b.ladder(w.x1 - .5, w.z + (i % 2 ? 1.05 : -1.05), 'e', 0, w.kind === 'flat' ? TOP - .4 : TOP))
+    // Where one comes onto the roofs of the train: nothing stands there.
+    const onto = [foot, ...over, ...up.map(w => w.x1 + .4)]
     for (const u of over) b.slab(u - .7, -far + 1.3, u + .7, far - 1.3, TOP + .04, .16, 'planks', '#b99a6c')
 
     // Sheds at the outer side, one may pass between them and the train.
@@ -176,7 +178,7 @@ export function bridge(r, q, plan) {
       const m = (p.x1 + p.x2) / 2, inner = p.s > 0 ? 'n' : 's', c = pick(b.q, T.walls), at = p.x1 + 1.3, by = own.find(w => w.x1 < m - .8 && w.x2 > m + .8), plank = p.plank && by && by.kind !== 'tank' && by.kind !== 'hopper'
       b.take(p.x1, z1, p.x2, z2, 0, 3.4, 'house')
       house(b, { x1: p.x1, z1, x2: p.x2, z2, h: 3.6, m: T.wallM, c: c[0], c2: c[1], laid: T.laid || ['planks', '#9c8468'], roofM: T.roofM, roofC: T.roofC, open: p.x2 - p.x1 < 7.4, doors: { w: [null], e: [null], [inner]: [m + 1] }, busy: { [inner]: [[at - .9, at + .9]] }, gaps: plank ? [[inner, m - .8, m + .8]] : [[inner, at - .6, at + .6]], kinds: ['store', 'shop', 'power'], windows: .8, edge: 'low' })
-      if (plank) b.slab(m - .8, p.s > 0 ? by.z + 1.4 : -3.5, m + .8, p.s > 0 ? 3.5 : by.z - 1.4, TOP + .02, .16, 'planks', '#b99a6c')
+      if (plank) b.slab(m - .8, p.s > 0 ? by.z + 1.4 : -3.5, m + .8, p.s > 0 ? 3.5 : by.z - 1.4, TOP + .02, .16, 'planks', '#b99a6c'), onto.push(m)
       else b.ladder(at, p.s * 3, p.s > 0 ? 's' : 'n', 0, TOP)
       cover(b, p.x1 + .4, z1 + .4, p.x2 - .4, z2 - .4, { y: TOP, l: T.roof, per: 18, gap: 1.2, most: 2 }); b.nest(m, TOP, (z1 + z2) / 2)
     }
@@ -189,7 +191,7 @@ export function bridge(r, q, plan) {
         for (let u = from + 3; u < E1 - 2; u += 8) { b.beam(u, 2.9, s * (DECK - .4), u, TOP - .2, s * (DECK - 1.6), .12, DARK); if (!post.length && b.free(u - .2, s * (DECK - .3) - .2, u + .2, s * (DECK - .3) + .2, 0, 3)) b.box(u - .12, 0, s * (DECK - .3) - .12, u + .12, TOP - .2, s * (DECK - .3) + .12, 'steel', T.post) }
         // Over to the train.
         const z = s * zo(s), w = own.find(w => (!twin || w.z === z) && w.x1 > from + 1.5 && w.x2 < E1 - 1 && w.kind !== 'tank' && w.kind !== 'hopper')
-        if (w) { const u = (w.x1 + w.x2) / 2, y = w.kind === 'flat' ? TOP - .4 : TOP; b.slab(u - .7, s > 0 ? w.z + 1.3 : z2, u + .7, s > 0 ? z1 : w.z - 1.3, y + .04, .16, 'planks', '#b99a6c') }
+        if (w) { const u = (w.x1 + w.x2) / 2, y = w.kind === 'flat' ? TOP - .4 : TOP; b.slab(u - .7, s > 0 ? w.z + 1.3 : z2, u + .7, s > 0 ? z1 : w.z - 1.3, y + .04, .16, 'planks', '#b99a6c'); onto.push(u) }
         b.spot((from + E1) / 2, TOP, (z1 + z2) / 2)
       }
     }
@@ -227,6 +229,13 @@ export function bridge(r, q, plan) {
     for (const z of [-8, 7.4]) b.take(river - 1, z - 1, CLIFF, z + 1, DEEP, DEEP + 2, 'way')
     cover(b, river + 1.6, -22, CLIFF - 1, 22, { y: DEEP, l: T.valley, per: 62, gap: 1.8, most: 22 })
     b.spot(river + 4, DEEP, -8); b.spot(22, DEEP, 8); b.spot(3, DEEP - .4, 0)
+
+    // ---- cover on the roofs of the train: at one edge, and past it at the other
+    for (const w of own) if (w.kind === 'box' || w.kind === 'coach') {
+      for (const u of onto) if (u > w.x1 - 1 && u < w.x2 + 1) b.take(u - 1.1, w.z - 1.6, u + 1.1, w.z + 1.6, TOP, TOP + 2.4, 'way')
+      const e = b.q() < .5 ? -1 : 1
+      cover(b, w.x1 + 1.4, w.z + (e > 0 ? .22 : -1.5), w.x2 - 1.4, w.z + (e > 0 ? 1.5 : -.22), { y: TOP, l: T.train, per: 8, gap: 1.6, most: 2 })
+    }
 
     // ---- cover along the walkways, more on one side than on the other
     lanes.forEach((k, i) => {
