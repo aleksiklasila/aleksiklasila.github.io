@@ -175,7 +175,7 @@ export function bridge(r, q, plan) {
       if (!b.free(p.x1, z1, p.x2, z2, 0, 3, .3)) continue
       const m = (p.x1 + p.x2) / 2, inner = p.s > 0 ? 'n' : 's', c = pick(b.q, T.walls), at = p.x1 + 1.3, by = own.find(w => w.x1 < m - .8 && w.x2 > m + .8), plank = p.plank && by && by.kind !== 'tank' && by.kind !== 'hopper'
       b.take(p.x1, z1, p.x2, z2, 0, 3.4, 'house')
-      house(b, { x1: p.x1, z1, x2: p.x2, z2, h: 3.6, m: T.wallM, c: c[0], c2: c[1], roofM: T.roofM, roofC: T.roofC, open: p.x2 - p.x1 < 7.4, doors: { w: [null], e: [null], [inner]: [m + 1] }, busy: { [inner]: [[at - .9, at + .9]] }, gaps: plank ? [[inner, m - .8, m + .8]] : [[inner, at - .6, at + .6]], kinds: ['store', 'shop', 'power'], windows: .8, edge: 'low' })
+      house(b, { x1: p.x1, z1, x2: p.x2, z2, h: 3.6, m: T.wallM, c: c[0], c2: c[1], laid: T.laid || ['planks', '#9c8468'], roofM: T.roofM, roofC: T.roofC, open: p.x2 - p.x1 < 7.4, doors: { w: [null], e: [null], [inner]: [m + 1] }, busy: { [inner]: [[at - .9, at + .9]] }, gaps: plank ? [[inner, m - .8, m + .8]] : [[inner, at - .6, at + .6]], kinds: ['store', 'shop', 'power'], windows: .8, edge: 'low' })
       if (plank) b.slab(m - .8, p.s > 0 ? by.z + 1.4 : -3.5, m + .8, p.s > 0 ? 3.5 : by.z - 1.4, TOP + .02, .16, 'planks', '#b99a6c')
       else b.ladder(at, p.s * 3, p.s > 0 ? 's' : 'n', 0, TOP)
       cover(b, p.x1 + .4, z1 + .4, p.x2 - .4, z2 - .4, { y: TOP, l: T.roof, per: 18, gap: 1.2, most: 2 }); b.nest(m, TOP, (z1 + z2) / 2)
@@ -204,7 +204,7 @@ export function bridge(r, q, plan) {
       b.take(E1, z1, E2, z2, 0, 3.4, 'house'); b.take(foot - 1, z1, foot + 1, z2, TOP, TOP + 2, 'way')
       const c = pick(b.q, T.walls)
       if (roof) platform(b, { x1: E1, z1, x2: E2, z2, s, gaps, c })
-      else house(b, { x1: E1, z1, x2: E2, z2, h: 3.6, m: T.wallM, c: c[0], c2: c[1], roofM: T.roofM, roofC: '#d5dadd', inner: inside, doors: { w: [null], e: [null], n: [null], s: [null] }, gaps, busy, kinds: [...T.homeRooms, 'store'], windows: .6, edge: 'wall' })
+      else house(b, { x1: E1, z1, x2: E2, z2, h: 3.6, m: T.wallM, c: c[0], c2: c[1], laid: T.laid || ['planks', '#9c8468'], roofM: T.roofM, roofC: '#d5dadd', inner: inside, doors: { w: [null], e: [null], n: [null], s: [null] }, gaps, busy, kinds: [...T.homeRooms, 'store'], windows: .6, edge: 'wall' })
       if (l !== null) b.ladder(E2 + .5, l, 'w', 0, TOP)
       cover(b, E1 + .4, z1 + .4, E2 - .4, z2 - .4, { y: TOP, l: T.roof, per: 24, gap: 1.3, most: 4 }); b.nest(E1 + 1.4, TOP, (z1 + z2) / 2)
     })
@@ -222,7 +222,7 @@ export function bridge(r, q, plan) {
       if (!b.free(cx - w / 2, cz - d / 2, cx + w / 2, cz + d / 2, DEEP, DEEP + 3, 1)) continue
       const c = pick(b.q, T.walls)
       b.take(cx - w / 2, cz - d / 2, cx + w / 2, cz + d / 2, DEEP, DEEP + 3.4, 'house')
-      house(b, { x1: cx - w / 2, z1: cz - d / 2, x2: cx + w / 2, z2: cz + d / 2, y: DEEP, h: 2.8, open: true, m: 'planks', c: '#a58a68', c2: '#8f7657', roofM: 'planks', roofC: '#dfe4e7', doors: { w: [null], e: [null], n: [null], s: [null] }, kinds: ['store', 'shop'], windows: .7, edge: 'none' })
+      house(b, { x1: cx - w / 2, z1: cz - d / 2, x2: cx + w / 2, z2: cz + d / 2, y: DEEP, h: 2.8, open: true, m: 'planks', c: '#a58a68', c2: '#8f7657', laid: ['planks', '#8d7459'], roofM: 'planks', roofC: '#dfe4e7', doors: { w: [null], e: [null], n: [null], s: [null] }, kinds: ['store', 'shop'], windows: .7, edge: 'none' })
     }
     for (const z of [-8, 7.4]) b.take(river - 1, z - 1, CLIFF, z + 1, DEEP, DEEP + 2, 'way')
     cover(b, river + 1.6, -22, CLIFF - 1, 22, { y: DEEP, l: T.valley, per: 62, gap: 1.8, most: 22 })

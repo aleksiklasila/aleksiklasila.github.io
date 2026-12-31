@@ -101,6 +101,8 @@ export function house(b, o) {
     b.wall(along, t, X ? lo : lo + T, X ? hi : hi - T, y, y + h, m, c, open, T)
   }
 
+  // What is laid on the ground in there, where it is not the house's own floor.
+  if (o.laid) b.look(x1 + T, y - .02, z1 + T, x2 - T, y + .02, z2 - T, ...o.laid)
   if (o.floor) b.slab(x1, z1, x2, z2, y, .25, o.floor, '#ffffff', o.floorHoles)
   for (const f of steps.slice(0, 1)) f()
   if (roof) {

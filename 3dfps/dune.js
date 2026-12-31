@@ -92,7 +92,7 @@ function home(b, x1, z1, x2, z2, v, first, ink) {
   if (ladder) { gaps.push([up, lz - .6, lz + .6]); busy[up] = [[lz - 1, lz + 1]] }
   b.take(x1, z1, x2, z2, 0, 3.4, 'house')
   if (ladder) b.ladder(up === 'w' ? x1 - .5 : x2 + .5, lz, up === 'w' ? 'e' : 'w', 0, TOP)
-  const o = house(b, { x1, z1, x2, z2, h: TOP - .4, m: 'plaster', c: ink[0], c2: ink[1], roofM: 'plaster', roofC: '#c9b590', floor: null, inner, doors: { [near]: [X, null], [back]: [null], [first ? 'e' : 'w']: [null], ...!ladder && { [up]: [null] } }, busy, gaps, windows: .5, deep: 1, kinds: ['store', 'mess', 'bunks', 'shop'], edge: pick(r, ['low', 'low', 'high']) })
+  const o = house(b, { x1, z1, x2, z2, h: TOP - .4, m: 'plaster', c: ink[0], c2: ink[1], roofM: 'plaster', roofC: '#c9b590', laid: ['plaster', '#a88f72'], inner, doors: { [near]: [X, null], [back]: [null], [first ? 'e' : 'w']: [null], ...!ladder && { [up]: [null] } }, busy, gaps, windows: .5, deep: 1, kinds: ['store', 'mess', 'bunks', 'shop'], edge: pick(r, ['low', 'low', 'high']) })
   dress(b, x1, z1, x2, z2, o.doors, ink)
   b.spot(X, TOP, (z1 + z2) / 2); b.nest(X, TOP, v < 0 ? z2 - 1.2 : z1 + 1.2)
   cover(b, x1 + .4, z1 + .4, x2 - .4, z2 - .4, { y: TOP, l: [['crate', 3], ['jars', 3], ['bags', 2], ['pallets', 1]], per: 30, gap: 1.3, most: 3 })

@@ -218,13 +218,13 @@ export function furnish(b, x1, z1, x2, z2, y, kind) {
     if (l + .2 > (t ? d : w)) continue
     const a = t ? between(q, z1 + l / 2 + .05, z2 - l / 2 - .05) : between(q, x1 + l / 2 + .05, x2 - l / 2 - .05), k = deep / 2 + .04
     const x = t ? side === 2 ? x1 + k : x2 - k : a, z = t ? a : side === 0 ? z1 + k : z2 - k, hw = (t ? deep : l) / 2, hd = (t ? l : deep) / 2
-    if (!b.free(x - hw, z - hd, x + hw, z + hd, y + .1, y + h, 1)) continue
+    if (!b.free(x - hw, z - hd, x + hw, z + hd, y + .1, y + h, 1, true)) continue
     draw(b, q, x, y, z, t, side === 0 || side === 2 ? 1 : -1)
     b.take(x - hw, z - hd, x + hw, z + hd, y, y + h)
     put++
   }
   if (Math.min(w, d) > 5.6) {
     const [l, deep, h, draw] = PROPS[pick(q, ISLE[kind])], t = d > w, hw = (t ? deep : l) / 2, hd = (t ? l : deep) / 2, x = (x1 + x2) / 2 + between(q, -.4, .4), z = (z1 + z2) / 2 + between(q, -.4, .4)
-    if (w - hw * 2 > 3.4 && d - hd * 2 > 3.4 && b.free(x - hw, z - hd, x + hw, z + hd, y + .1, y + h, 1.2)) { draw(b, q, x, y, z, t); b.take(x - hw, z - hd, x + hw, z + hd, y, y + h) }
+    if (w - hw * 2 > 3.4 && d - hd * 2 > 3.4 && b.free(x - hw, z - hd, x + hw, z + hd, y + .1, y + h, 1.2, true)) { draw(b, q, x, y, z, t); b.take(x - hw, z - hd, x + hw, z + hd, y, y + h) }
   }
 }

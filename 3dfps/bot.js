@@ -100,9 +100,10 @@ export class Brain {
       if (Math.hypot(o.x - p.x, (o.y - p.y) * 2, o.z - p.z) > 2) return o
       this.trip = null
     }
-    // Nobody sets out with somebody just seen.
-    if (this.spot?.old < 2 || g.time < (this.rests ?? 0) || g.dice() > ASIDE) return null
-    const l = g.map.off_ ??= [...new Set([...g.map.nests, ...g.map.spots])].filter(s => Math.abs(s[1]) > 1.6)
+    // Nobody sets out with somebody just seen, unless that one is far off.
+    const s = this.spot
+    if (s?.old < 2 && Math.hypot(s.x - p.x, s.z - p.z) < 26 || g.time < (this.rests ?? 0) || g.dice() > ASIDE) return null
+    const l = g.map.off_ ??= [...new Set([...g.map.nests, ...g.map.spots])].filter(k => Math.abs(k[1]) > 1.6)
     if (!l.length) return null
     this.rests = g.time + 20
     return this.trip = { ...pick(g, l, p), life: p.life, till: g.time + 25 }

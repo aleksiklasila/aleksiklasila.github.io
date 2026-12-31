@@ -91,9 +91,10 @@ export class Build {
   }
   // gap: how much room there has to be to other things. Ways and doors are kept
   // free, but one may stand right beside them.
-  free(x1, z1, x2, z2, y1 = 0, y2 = y1 + 3, gap = 0) {
+  // within: also inside of a house, which takes all of its ground.
+  free(x1, z1, x2, z2, y1 = 0, y2 = y1 + 3, gap = 0, within = false) {
     const [a, b, c, d] = this.area(x1, z1, x2, z2)
-    return !this.taken.some(t => { const g = t.kind === 'way' ? 0 : gap; return t.y1 < y2 && t.y2 > y1 && t.x1 < c + g && t.x2 > a - g && t.z1 < d + g && t.z2 > b - g })
+    return !this.taken.some(t => { if (within && t.kind === 'house') return false; const g = t.kind === 'way' ? 0 : gap; return t.y1 < y2 && t.y2 > y1 && t.x1 < c + g && t.x2 > a - g && t.z1 < d + g && t.z2 > b - g })
   }
   // Whether nobody has to walk here.
   open(x1, z1, x2, z2, y1 = 0, y2 = y1 + 3) {

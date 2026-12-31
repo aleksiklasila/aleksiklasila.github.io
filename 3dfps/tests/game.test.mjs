@@ -36,7 +36,7 @@ test('a bot alone walks to every spot and nest, over stairs and ladders', () => 
   g.step()
   for (const [x, y, z] of [...g.map.nests, ...g.map.spots]) {
     let t = 0
-    p.brain.reset()
+    p.brain.reset(); p.brain.rests = Infinity // no detours of its own
     while (t < 60 && Math.hypot(p.x - x, p.y - y, p.z - z) > 1.5) {
       p.brain.spot = { x, y, z, old: 0, id: 0 }
       g.step()
