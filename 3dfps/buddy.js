@@ -39,7 +39,7 @@ export class Buddy extends Brain {
       const a = g.dice() * 6.283, r = 3 + g.dice() * 10, v = i < 0 ? nav.closest(old.x, old.y, old.z, 1.6, true) : nav.closest(p.x + Math.cos(a) * r, p.y, p.z + Math.sin(a) * r, 1.6, true)
       if (v < 0) continue
       const x = nav.x[v], y = nav.y[v], z = nav.z[v]
-      if (g.stage.peril({ x, y, z }) || g.stage.leaves({ x, y, z })) continue
+      if (g.stage.peril({ x, y, z }) || g.stage.burns({ x, y, z }, .4, 1.6) || g.stage.leaves({ x, y, z })) continue
       let s = (i < 0 ? 2.5 : 0) - Math.hypot(post.x - x, post.z - z) * .12, m = 14
       for (const q of this.near) {
         m = Math.min(m, Math.hypot(q.x - x, q.z - z))
@@ -56,6 +56,19 @@ export class Buddy extends Brain {
     return best || post
   }
 
+  // Off a floor that is about to burn, and not onto one.
+  heat(g, want) {
+    const { p, nav } = this, h = g.stage.burns(p, .25), go = a => { const d = turn(p.yaw, a); want.x = -Math.sin(d); want.z = Math.cos(d) }
+    if (h) {
+      const out = [[h.x1 - .7, p.z], [h.x2 + .7, p.z], [p.x, h.z1 - .7], [p.x, h.z2 + .7]].filter(([x, z]) => nav.closest(x, p.y, z, .7, true) >= 0 && !g.stage.burns({ x, y: p.y, z })).sort((a, b) => Math.hypot(a[0] - p.x, a[1] - p.z) - Math.hypot(b[0] - p.x, b[1] - p.z))[0]
+      if (out) { go(yawTo(out[0] - p.x, out[1] - p.z)); this.stuck = 0 }
+      return
+    }
+    if (!want.x && !want.z) return
+    const a = p.yaw + Math.atan2(-want.x, want.z)
+    if (g.stage.burns({ x: p.x - Math.sin(a) * .8, y: p.y, z: p.z - Math.cos(a) * .8 }, .25)) { want.x = want.z = 0; this.stuck = 0 }
+  }
+
   think(g) {
     const { p, s, nav } = this, w = g.gun(p), gun = p.guns[p.held], want = { x: 0, z: 0, yaw: p.yaw, pitch: p.pitch }
     this.tick++
@@ -66,7 +79,7 @@ export class Buddy extends Brain {
     if ((this.goalFor -= STEP) <= 0 || !this.way) {
       this.goalFor = this.near?.length ? .45 : .9
       const to = this.choose(g), a = nav.closest(p.x, p.y, p.z, 3), b = nav.closest(to.x, to.y, to.z, 3, true), l = this.near || []
-      this.way = a === b ? [] : nav.path(a, b, v => { let c = 0; for (const q of l) { const d = Math.abs(nav.x[v] - q.x) + Math.abs(nav.z[v] - q.z); if (d < 3) c += (3 - d) * 2.5 } return c })
+      this.way = a === b ? [] : nav.path(a, b, v => { let c = 0; for (const q of l) { const d = Math.abs(nav.x[v] - q.x) + Math.abs(nav.z[v] - q.z); if (d < 3) c += (3 - d) * 2.5 } return c + (g.map.traps && g.stage.burns({ x: nav.x[v], y: nav.y[v], z: nav.z[v] }, .3, 1.6) ? 8 : 0) })
       this.k = 0; this.camp = 0
     }
     this.flee = tight.length > 1 || tight.length && p.hp < 35 && !g.gun(p).melee ? .5 : Math.max(0, this.flee - STEP)
@@ -96,6 +109,7 @@ export class Buddy extends Brain {
       if (p.nades > 0 && d > 7 && d < 16 && crowd > (g.round > 9 ? 4 : 5) && g.dice() < STEP * 2) { want.throws = true; this.goPitch = d * .008 }
     } else if (!foe && gun && !w.melee && gun.mag < w.mag * .6 && gun.spare) want.load = true
     this.edge(want)
+    if (g.map.traps) this.heat(g, want)
     // Over the wave, if it is quick enough to see it.
     if (p.ground && wave(g, p) && (this.leaps ??= g.dice() < .35 + s.head * .8)) want.jump = true; else if (!g.waves?.length) this.leaps = undefined
     const t = turn(p.yaw, this.goYaw), go = clamp(t * 11, -speed, speed) * STEP

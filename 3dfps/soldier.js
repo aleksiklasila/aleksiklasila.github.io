@@ -96,6 +96,8 @@ function rough(c) {
 recipe('soldier', body)
 // The bodies of all these, to be there when they are seen.
 export const muster = l => { for (const c of [FAR, NEAR]) for (const { team, look, zed } of l) if (!zed) ask('soldier', [team, look, c]) }
+// Those that a match starts with, as they look from afar.
+export const enlist = () => { for (const team of [1, 2, 0]) for (let look = 0; look < LOOKS.length; look++) ask('soldier', [team, look, FAR]) }
 // With a gun as one shape, as every single mesh is a command of its own for the
 // graphics chip.
 const whole = {}, held = {}

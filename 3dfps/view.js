@@ -9,7 +9,8 @@ import { mood } from './mood.js'
 import { materials, sign, label, blob, threads } from './textures.js'
 import { melt } from './models.js'
 import { gunMesh } from './guns.js'
-import { Soldier, muster } from './soldier.js'
+import { Soldier, muster, enlist } from './soldier.js'
+import { sleeves } from './arms.js'
 import { BONES } from './body.js'
 import { Marks } from './marks.js'
 import { Undead, ready, infected } from './undead.js'
@@ -204,7 +205,7 @@ export class View {
     for (const o of this.gated) this.swing(o)
     this.doors = (map.doors || []).map(d => ({ d, list: group.children.filter(m => m.userData.gate === d.id) }))
     if (map.foes) { ready(map); breed([...map.cast.pests, ...map.foes, ...map.foes.includes('brood') ? ['crawler'] : [], map.cast.boss]) }
-    if (first) await this.warm()
+    if (first) { await this.warm(); enlist(); sleeves() }
     const mine = await this.light.bake(group, keys.map(k => all[k]), map, () => this.map === map)
     if (!mine) return
     this.baked = mine

@@ -1,9 +1,9 @@
 // The own arms, as one sees them: hands that lie around the gun, and what one wears.
 import { Form, heap, folds, clip } from './sculpt.js'
 import { Clay } from './models.js'
-import { wears } from './soldier.js'
+import { wears, LOOKS } from './soldier.js'
 import { noise } from './sculpt.js'
-import { recipe, get } from './forge.js'
+import { recipe, get, ask } from './forge.js'
 
 const GLOVE = '#35362f', PAD = '#1f2021', still = () => [0, 0, 0]
 // how: 'grip' holds the grip, 'under' holds a gun from below, 'over' lies around the
@@ -11,6 +11,8 @@ const GLOVE = '#35362f', PAD = '#1f2021', still = () => [0, 0, 0]
 // coarse: for a small part of the screen, or a weak device.
 export const COARSE = 1.5
 export const armShape = (team, look, how, coarse = 1) => get('arm', [wears(team, look)[0], how, coarse], true)
+// All that may be needed, while somebody still looks at the menu: teams first.
+export const sleeves = () => { for (const [team, l] of [[1, 1], [2, 1], [0, LOOKS.length]]) for (let i = 0; i < l; i++) for (const how of ['grip', 'under', 'over']) for (const c of team ? [1, COARSE] : [1]) ask('arm', [wears(team, i)[0], how, c]) }
 function arm(cloth, how, coarse = 1) {
   const out = heap(), h = new Form(.0056, { k: .009, color: GLOVE, gloss: .12, soft: .004 }), more = new Clay(), line = (l, r, r2, o) => { for (let i = 1; i < l.length; i++) { const a = r + (r2 - r) * (i - 1) / (l.length - 1), b = r + (r2 - r) * i / (l.length - 1); h.limb(l[i - 1], l[i], a, b, o) } }
   let wrist, elbow

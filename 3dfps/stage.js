@@ -74,6 +74,8 @@ export class Stage {
     ;[p.x, p.y, p.z] = to
   }
 
+  // The floor there that is hot, or is within a moment. edge: also so far beside it.
+  burns(p, edge = 0, soon = .8) { return this.map.traps?.find(h => (hot(h, this.n, this.t) || hot(h, this.n, this.t + soon)) && p.y < h.y + .6 && p.y > h.y - .5 && p.x > h.x1 - edge && p.x < h.x2 + edge && p.z > h.z1 - edge && p.z < h.z2 + edge) }
   // What is wrong with where someone is: 'out', 'water', 'hot', or nothing.
   peril(p) {
     if (p.y + 1.35 < this.water) return 'water'
