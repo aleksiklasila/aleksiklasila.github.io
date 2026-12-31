@@ -205,8 +205,8 @@ function place(s) {
   s.aim = first ? tee.a : near < 1.6 ? Math.atan2(cup.z - b.z, cup.x - b.x) : ahead(b)
   s.power = first ? .5 : clamp(.16 + near * .085, .16, .6)
   s.above = false; s.dirty = true
-  // With a new direction one looks along it, but may stay as high up as before.
-  const c = of(s); if (c) { c.eye.look.x = 0; if (set.spring) c.eye.look.y = 0 }
+  // Each stroke starts with the usual view, from behind the ball.
+  const c = of(s); if (c) c.eye.look.x = c.eye.look.y = 0
 }
 // Which way the lane goes on from the ball.
 function ahead(b) {
