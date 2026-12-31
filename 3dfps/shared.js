@@ -44,3 +44,13 @@ export const MODES = {
 export const sided = r => r.teams && !r.single
 export const TEAMS = [{ name: '', color: '#ffb84d' }, { name: 'Blue', color: '#5ab0ff' }, { name: 'Red', color: '#ff6b57' }]
 export const LEVELS = ['Easy', 'Normal', 'Hard', 'Expert']
+// How health comes back by itself: so many seconds after the last hit, so much
+// per second.
+export const HEALING = [
+  { name: 'None', after: Infinity, rate: 0 },
+  { name: 'Low', after: 10, rate: 4 },
+  { name: 'Medium', after: 7, rate: 8 },
+  { name: 'High', after: 5, rate: 14 },
+  { name: 'Very high', after: 3, rate: 28 }
+]
+export const HEALS_AS = 3

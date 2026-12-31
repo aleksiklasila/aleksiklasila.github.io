@@ -7,7 +7,7 @@ import { arena } from './arena.mjs'
 import { Brain, botKit } from '../bot.js'
 import { walk, tall } from '../physics.js'
 import { WEAPONS, RACE } from '../weapons.js'
-import { yawTo, STEP } from '../shared.js'
+import { yawTo, HEALING, STEP } from '../shared.js'
 
 const map = prepare('rig', 0), nav = settle(map), plain = arena()
 const match = (o, n, on = map) => {
@@ -219,4 +219,22 @@ test('a launched grenade goes off where it lands, flames end soon, a crossbow is
   put(b, 6); put(c, 14); fire('salamander', [1, -.05, 0]); assert.ok(b.hp < 100)
   put(b, 13); put(c, 15); fire('salamander', [1, 0, 0]); assert.equal(b.hp, 100)
   assert.ok(WEAPONS.barb.hush < 15)
+})
+
+test('health comes back as chosen for the match', () => {
+  const after = (healing, seconds) => {
+    const g = new Game({ map: plain, mode: 'ffa', healing }), a = g.add({ name: 'A', kit: ['mako', 'stub'] })
+    g.me = a
+    g.step(still); a.back = 0; g.step(still)
+    a.hp = 20; a.hurtAt = g.time
+    for (let i = 0; i < seconds / STEP; i++) g.step(still)
+    return a.hp
+  }
+  assert.equal(after(0, 60), 20)
+  for (const [i, h] of HEALING.entries()) if (i) {
+    assert.equal(after(i, h.after - .1), 20)
+    assert.ok(Math.abs(after(i, h.after + 2) - 20 - h.rate * 2) < 1, h.name)
+  }
+  // Nothing chosen: as it always was.
+  assert.equal(after(undefined, 7), after(3, 7))
 })
