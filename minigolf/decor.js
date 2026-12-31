@@ -69,6 +69,7 @@ export function adorn(hole, look, mat, group) {
   trims(hole, look, mat, group, rnd)
   if (look.slab === 'stilts') stilts(hole, look, mat, group)
   const metal = () => mat({ color: '#4a5058' }), wood = () => mat({ color: '#7a5233' }), gold = () => mat({ color: '#e8b83a' })
+  const trees = { wood: [], cone: [], ball: [] }
   for (const d of hole.deco) {
     const p = typeof d.p === 'number' ? hole.patches[d.p] : null, raft = p?.move && group.rafts.find(r => r.patch === p), home = raft ? raft.inner : group, g = new Group()
     if (p && d.s !== undefined) { const [x, z] = p.world(d.s, d.t); g.position.set(x, p.h(d.s, d.t), z); g.rotation.y = -p.a } else if (!p) { g.position.set(d.x, d.y || 0, d.z); g.rotation.y = -(d.a || 0) }
@@ -104,10 +105,10 @@ export function adorn(hole, look, mat, group) {
     } else if (d.kind === 'pivot') {
       const o = new Mesh(new BoxGeometry(.12, .9, d.w * .8), wood()); o.position.set(0, -.52, 0); g.add(o)
     } else if (d.kind === 'trunk') {
-      // A small tree. The crown is up high enough to look below it.
-      const cold = look.trim === 'snow'; g.add(solid(cyl(.03, .06, d.h, 8), wood(), 0, d.h / 2, 0))
-      if (cold) for (const [r, y, c] of [[1, 0, '#2f6b54'], [.78, .16, '#3b7c62'], [.5, .32, '#f7fbff']]) g.add(solid(cone(d.r * r, .24, 9), mat({ color: c }), 0, d.h + y, 0))
-      else { g.add(solid(new SphereGeometry(d.r, 10, 8), mat({ color: '#4c9a3c' }), 0, d.h + d.r * .6, 0)); for (let i = 0; i < 6; i++) { const a = i * 2.4 + d.s, y = (i / 5 - .5) * 1.3, k = Math.sqrt(1 - y * y); g.add(solid(new SphereGeometry(.032, 6, 5), mat({ color: '#e2413a' }), Math.cos(a) * d.r * k, d.h + d.r * .6 + y * d.r, Math.sin(a) * d.r * k)) } }
+      // A small tree. The crown is up high enough to look below it. All are drawn at once, after this.
+      const [x, z] = p.world(d.s, d.t), y = p.h(d.s, d.t); trees.wood.push([x, y + d.h / 2, z, 0, 1, d.h, 1])
+      if (look.trim === 'snow') for (const [r, u, c] of [[1, 0, '#2f6b54'], [.78, .16, '#3b7c62'], [.5, .32, '#f7fbff']]) trees.cone.push([x, y + d.h + u, z, 0, d.r * r, 1, d.r * r, c])
+      else { trees.ball.push([x, y + d.h + d.r * .6, z, 0, d.r, d.r, d.r, '#4c9a3c']); for (let i = 0; i < 6; i++) { const a = i * 2.4 + d.s, v = (i / 5 - .5) * 1.3, k = Math.sqrt(1 - v * v); trees.ball.push([x + Math.cos(a) * d.r * k, y + d.h + d.r * .6 + v * d.r, z + Math.sin(a) * d.r * k, 0, .032, .032, .032, '#e2413a']) } }
     } else if (d.kind === 'board') {
       const h = new Heap(), k = col('#2a2630'), l = col('#e8dfca'); for (let i = 0; i < d.n; i++) for (let j = 0; j < d.n; j++) { const s = p.mid + (i - d.n / 2) * d.c, t = (j - d.n / 2) * d.c, at = (u, v) => { const [x, z] = p.world(s + u * d.c, t + v * d.c); return [x, p.h(s, t) + .003, z] }, c = (i + j) % 2 ? k : l; h.up(at(0, 0), at(1, 0), at(1, 1), c); h.up(at(0, 0), at(1, 1), at(0, 1), c) }
       const m = h.mesh(mat({ turf: true, sand: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })); m.castShadow = false; home.add(m)
@@ -130,6 +131,7 @@ export function adorn(hole, look, mat, group) {
     } else continue
     home.add(g)
   }
+  for (const [list, shape, m] of [[trees.wood, cyl(.03, .06, 1, 8), wood()], [trees.cone, cone(1, .24, 9), mat({ color: '#fff' })], [trees.ball, new SphereGeometry(1, 10, 8), mat({ color: '#fff' })]]) if (list.length) group.add(many(shape, m, list))
   for (const g of hole.pipes) if (g.how) {
     // A hole that takes the ball elsewhere glows, or is as black as a barrel.
     const m = new Mesh(cyl(g.r * .98, g.r * .98, .004, 28), new MeshBasicMaterial({ color: g.how === 'portal' ? g.color : '#120c0a' })); m.position.set(g.x, g.y - .05, g.z); group.add(m)
