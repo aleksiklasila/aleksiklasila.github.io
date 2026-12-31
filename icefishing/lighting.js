@@ -42,32 +42,51 @@ const Lighting = {
     _uniforms4: {},
     _fallback: false,
 
+    // Dots of light for each dot of the world: less is quicker
+    QUALITY: [0.7, 0.5, 0.36, 0.25],
+    level: 1,
+
     init() {
         this.canvas = document.createElement('canvas');
-        this.canvas.width = window.innerWidth;
-        this.canvas.height = window.innerHeight;
-
-        this.gl = this.canvas.getContext('webgl', {
-            alpha: true, premultipliedAlpha: false, antialias: false
-        });
-
-        if (!this.gl) {
-            console.warn('WebGL not available');
-            this._fallback = true;
-            return;
-        }
-
-        this._fallback = false;
+        this.canvas.width = this.canvas.height = 64;
+        this.gl = this.canvas.getContext('webgl', { alpha: true, premultipliedAlpha: false, antialias: false, preserveDrawingBuffer: true });
+        this._fallback = !this.gl;
+        this.dim = document.createElement('canvas');
+        if (this._fallback) { console.warn('WebGL not available'); return; }
+        try {
+            this._setup();
+            this.canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this._fallback = true; });
+            this.canvas.addEventListener('webglcontextrestored', () => { this._setup(); this.choose(Menu.set.graphics); });
+        } catch (e) { console.error(e); this._fallback = true; }
+    },
+    _setup() {
+        this._uniforms1 = {}; this._uniforms2 = {}; this._uniforms3 = {}; this._uniforms4 = {};
+        this.fbo1 = this.fbo2 = this.fbo3 = null;
         this._compilePrograms();
         this._setupGeometry();
         this._createTextures();
         this._createFBO();
+    },
 
-        window.addEventListener('resize', () => {
-            this.canvas.width = window.innerWidth;
-            this.canvas.height = window.innerHeight;
-            this._createFBO(); // recreate FBO at new size
-        });
+    // Called when pictures take too long. Tells whether it could do something.
+    // From the settings: 0 the best to 3, which needs no graphics card
+    choose(g) {
+        this._fallback = !this.gl || g === 3;
+        this.level = g === 'auto' ? 1 : [0, 1, 3, 3][g];
+    },
+    slower() {
+        if (this._fallback) return false;
+        if (this.level < this.QUALITY.length - 1) this.level++; else this._fallback = true;
+        return true;
+    },
+
+    // All views have to fit into it
+    fit(views) {
+        if (this._fallback) return;
+        const q = this.QUALITY[this.level], w = Math.max(...views.map(v => Math.ceil(v.width * q))), h = Math.max(...views.map(v => Math.ceil(v.height * q)));
+        if (this.canvas.width === w && this.canvas.height === h) return;
+        this.canvas.width = w; this.canvas.height = h;
+        this._createFBO();
     },
 
     // ========== SHADERS ==========
@@ -83,7 +102,12 @@ const Lighting = {
     // Pass 3: Light Accumulation. Reads Pass 2. If Pass 2 > 0, trace light sources -> pixel.
 
     _fragPass1: `
+        #ifdef GL_FRAGMENT_PRECISION_HIGH
+        precision highp float;
+        #else
         precision mediump float;
+        #endif
+        uniform vec2 u_dots, u_texture;
         uniform sampler2D u_voxels;
         uniform vec2 u_chunkSize, u_chunkStartVx, u_screenSize;
         uniform float u_voxelSize, u_baseY, u_topY, u_cameraX;
@@ -129,7 +153,7 @@ const Lighting = {
         uniform int u_renderMode; // 0 = normal, 1 = full bright
 
         void main() {
-            vec2 sp = gl_FragCoord.xy;
+            vec2 sp = gl_FragCoord.xy * u_screenSize / u_dots;
             sp.y = u_screenSize.y - sp.y;
             vec2 tv = s2v(sp);
 
@@ -153,47 +177,41 @@ const Lighting = {
     // Pass 2: Dilate visibility
     // Pass 2: Dilate visibility (proper radius-based)
     _fragPass2: `
+        #ifdef GL_FRAGMENT_PRECISION_HIGH
+        precision highp float;
+        #else
         precision mediump float;
+        #endif
+        uniform vec2 u_dots, u_texture;
         uniform sampler2D u_pass1;
         uniform vec2 u_screenSize;
         uniform float u_expandPixels;
 
         void main() {
-            vec2 uv = gl_FragCoord.xy / u_screenSize;
-            
-            vec4 c = texture2D(u_pass1, uv);
-            if (c.r > 0.5) {
-                gl_FragColor = vec4(1.0, 1.0, 1.0, 1.0);
-                return;
-            }
-
-            // Radius in pixels
-            float radius = u_expandPixels;
-            vec2 texelSize = 1.0 / u_screenSize;
-            
-            // Loop bounding box
-            int r = int(radius);
-            for (int y = -30; y <= 30; y++) {
-                if (y < -r || y > r) continue;
-                for (int x = -30; x <= 30; x++) {
-                    if (x < -r || x > r) continue;
-                    
-                    // Circular check
-                    if (length(vec2(float(x), float(y))) <= radius) {
-                        vec2 offsetUV = uv + vec2(float(x), float(y)) * texelSize;
-                        if (texture2D(u_pass1, offsetUV).r > 0.5) {
-                            gl_FragColor = vec4(1.0, 1.0, 1.0, 1.0);
-                            return;
-                        }
-                    }
+            vec2 uv = gl_FragCoord.xy / u_texture;
+            if (texture2D(u_pass1, uv).r > 0.5) { gl_FragColor = vec4(1.0); return; }
+            // In steps of two dots, as reading in between mixes them
+            float r = u_expandPixels;
+            vec2 most = (u_dots - 0.5) / u_texture;
+            for (float y = -24.0; y <= 24.0; y += 2.0) {
+                if (abs(y) > r) continue;
+                for (float x = -24.0; x <= 24.0; x += 2.0) {
+                    if (abs(x) > r || x * x + y * y > r * r) continue;
+                    if (texture2D(u_pass1, min(uv + vec2(x, y) / u_texture, most)).r > 0.5) { gl_FragColor = vec4(1.0); return; }
                 }
             }
+            gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
         }
     `,
 
     // Pass 3: Light Accumulation
     _fragPass3: `
+        #ifdef GL_FRAGMENT_PRECISION_HIGH
+        precision highp float;
+        #else
         precision mediump float;
+        #endif
+        uniform vec2 u_dots, u_texture;
         uniform sampler2D u_pass2;
         uniform sampler2D u_voxels;
         uniform vec2 u_chunkSize, u_chunkStartVx, u_screenSize;
@@ -233,7 +251,7 @@ const Lighting = {
             float dist = length(dir);
             if (dist < 1.0) return baseIntensity;
             
-            float stepSize = 0.25; // Smaller step size to reduce jagged shadows
+            float stepSize = 0.5;
             vec2 step = (dir / dist) * stepSize;
             int numSteps = int(dist / stepSize);
             
@@ -244,7 +262,7 @@ const Lighting = {
             float is_ignore_original = 4.0;
             float is_ignore = is_ignore_original;
             
-            for (int i = 0; i < 800; i++) {
+            for (int i = 0; i < 400; i++) {
                 if (i >= numSteps) break;
                 
                 if (isSolid(cur)) {
@@ -272,7 +290,7 @@ const Lighting = {
         uniform int u_renderMode; // 0 = normal, 1 = full bright
 
         void main() {
-            vec2 uv = gl_FragCoord.xy / u_screenSize;
+            vec2 uv = gl_FragCoord.xy / u_texture;
             vec4 vis = texture2D(u_pass2, uv);
             
             // If pixel is entirely outside expanded visibility, it's black.
@@ -281,7 +299,7 @@ const Lighting = {
                 return;
             }
 
-            vec2 sp = gl_FragCoord.xy;
+            vec2 sp = gl_FragCoord.xy * u_screenSize / u_dots;
             sp.y = u_screenSize.y - sp.y;
             vec2 tv = s2v(sp);
 
@@ -343,23 +361,25 @@ const Lighting = {
 
     // Pass 4: Box-blur smoothing
     _fragPass4: `
+        #ifdef GL_FRAGMENT_PRECISION_HIGH
+        precision highp float;
+        #else
         precision mediump float;
+        #endif
+        uniform vec2 u_dots, u_texture;
         uniform sampler2D u_pass3;
         uniform vec2 u_screenSize;
         uniform float u_blurRadius;
 
         void main() {
-            vec2 texelSize = 1.0 / u_screenSize;
-            vec2 uv = gl_FragCoord.xy / u_screenSize;
-            int r = int(u_blurRadius);
+            vec2 uv = gl_FragCoord.xy / u_texture, most = (u_dots - 0.5) / u_texture;
             vec3 sum = vec3(0.0);
             float count = 0.0;
-            for (int y = -7; y <= 7; y++) {
-                if (y < -r || y > r) continue;
-                for (int x = -7; x <= 7; x++) {
-                    if (x < -r || x > r) continue;
-                    vec2 offset = vec2(float(x), float(y)) * texelSize;
-                    sum += texture2D(u_pass3, uv + offset).rgb;
+            for (float y = -2.0; y <= 2.0; y += 1.0) {
+                if (abs(y) > u_blurRadius) continue;
+                for (float x = -2.0; x <= 2.0; x += 1.0) {
+                    if (abs(x) > u_blurRadius) continue;
+                    sum += texture2D(u_pass3, min(uv + vec2(x, y) / u_texture, most)).rgb;
                     count += 1.0;
                 }
             }
@@ -413,6 +433,15 @@ const Lighting = {
         this._uniforms4['u_blurRadius'] = gl.getUniformLocation(this.smoothProgram, 'u_blurRadius');
     },
 
+    // Sets how large the picture and its texture are, in dots
+    _dots(uniforms, program, w, h) {
+        const gl = this.gl;
+        uniforms.dots ||= gl.getUniformLocation(program, 'u_dots');
+        uniforms.texture ||= gl.getUniformLocation(program, 'u_texture');
+        gl.uniform2f(uniforms.dots, w, h);
+        gl.uniform2f(uniforms.texture, this.canvas.width, this.canvas.height);
+    },
+
     _linkProgram(vSrc, fSrc) {
         const gl = this.gl;
         const vs = gl.createShader(gl.VERTEX_SHADER);
@@ -461,45 +490,19 @@ const Lighting = {
         const w = this.canvas.width, h = this.canvas.height;
         if (w === 0 || h === 0) return;
 
-        if (this.fbo1) { gl.deleteFramebuffer(this.fbo1); gl.deleteTexture(this.fboTexture1); }
-        if (this.fbo2) { gl.deleteFramebuffer(this.fbo2); gl.deleteTexture(this.fboTexture2); }
-        if (this.fbo3) { gl.deleteFramebuffer(this.fbo3); gl.deleteTexture(this.fboTexture3); }
-
-        this.fboTexture1 = gl.createTexture();
-        gl.bindTexture(gl.TEXTURE_2D, this.fboTexture1);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-
-        this.fbo1 = gl.createFramebuffer();
-        gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo1);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.fboTexture1, 0);
-
-        this.fboTexture2 = gl.createTexture();
-        gl.bindTexture(gl.TEXTURE_2D, this.fboTexture2);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-
-        this.fbo2 = gl.createFramebuffer();
-        gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo2);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.fboTexture2, 0);
-
-        this.fboTexture3 = gl.createTexture();
-        gl.bindTexture(gl.TEXTURE_2D, this.fboTexture3);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-
-        this.fbo3 = gl.createFramebuffer();
-        gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo3);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.fboTexture3, 0);
+        for (const i of [1, 2, 3]) {
+            if (this['fbo' + i]) { gl.deleteFramebuffer(this['fbo' + i]); gl.deleteTexture(this['fboTexture' + i]); }
+            const t = this['fboTexture' + i] = gl.createTexture();
+            gl.bindTexture(gl.TEXTURE_2D, t);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+            this['fbo' + i] = gl.createFramebuffer();
+            gl.bindFramebuffer(gl.FRAMEBUFFER, this['fbo' + i]);
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+        }
 
         // WebGL canvas backbuffer acts as Pass 4
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -525,20 +528,16 @@ const Lighting = {
     },
 
     addLight(screenX, screenY, radius, r, g, b, intensity) {
-        if (this.lights.length >= this.MAX_LIGHTS) return;
         this.lights.push({ screenX, screenY, radius, r, g, b, intensity });
     },
 
-    render(camera, canvasW, canvasH) {
+    render(view) {
+        const { camera, width: canvasW, height: canvasH } = view;
+        // Those that reach the most of the view
+        const far = l => Math.hypot(l.screenX - canvasW / 2, l.screenY - canvasH * 0.6) - l.radius * 0.5;
+        if (this.lights.length > this.MAX_LIGHTS) this.lights = this.lights.sort((a, b) => far(a) - far(b)).slice(0, this.MAX_LIGHTS);
         if (this._fallback) return;
-        const gl = this.gl;
-        if (!gl) return;
-
-        if (this.canvas.width !== canvasW || this.canvas.height !== canvasH) {
-            this.canvas.width = canvasW;
-            this.canvas.height = canvasH;
-            this._createFBO();
-        }
+        const gl = this.gl, q = this.QUALITY[this.level], W = Math.ceil(canvasW * q), H = Math.ceil(canvasH * q);
 
         const alignedCamX = Math.round(camera.x / Voxels.SIZE) * Voxels.SIZE;
         this._uploadVoxelChunk(camera, canvasW, canvasH, alignedCamX);
@@ -546,12 +545,13 @@ const Lighting = {
 
         // ---- Pass 1: Player Raycast to FBO1 ----
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo1);
-        gl.viewport(0, 0, canvasW, canvasH);
+        gl.viewport(0, 0, W, H);
         gl.clearColor(0.0, 0.0, 0.0, 1.0);
         gl.clear(gl.COLOR_BUFFER_BIT);
 
         gl.useProgram(this.raycastProgram);
         this._bindQuad(this.raycastProgram);
+        this._dots(this._uniforms1, this.raycastProgram, W, H);
 
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, this.voxelTexture);
@@ -575,35 +575,37 @@ const Lighting = {
             gl.uniform1f(this._uniforms1['u_playerVisionRadius'], 600.0);
         }
 
-        gl.uniform1i(this._uniforms1['u_renderMode'], typeof Game !== 'undefined' ? Game.renderMode : 0);
+        gl.uniform1i(this._uniforms1['u_renderMode'], Game.renderMode);
 
         gl.drawArrays(gl.TRIANGLES, 0, 6);
 
         // ---- Pass 2: Dilate Player Visibility to FBO2 ----
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo2);
-        gl.viewport(0, 0, canvasW, canvasH);
+        gl.viewport(0, 0, W, H);
         gl.clearColor(0.0, 0.0, 0.0, 1.0);
         gl.clear(gl.COLOR_BUFFER_BIT);
 
         gl.useProgram(this.dilateProgram);
         this._bindQuad(this.dilateProgram);
+        this._dots(this._uniforms2, this.dilateProgram, W, H);
 
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, this.fboTexture1);
         gl.uniform1i(this._uniforms2['u_pass1'], 0);
         gl.uniform2f(this._uniforms2['u_screenSize'], canvasW, canvasH);
-        gl.uniform1f(this._uniforms2['u_expandPixels'], this.EXPAND_RADIUS * Voxels.SIZE);
+        gl.uniform1f(this._uniforms2['u_expandPixels'], Math.max(2, this.EXPAND_RADIUS * Voxels.SIZE * q));
 
         gl.drawArrays(gl.TRIANGLES, 0, 6);
 
         // ---- Pass 3: Accumulate Lights to FBO3 ----
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo3);
-        gl.viewport(0, 0, canvasW, canvasH);
+        gl.viewport(0, 0, W, H);
         gl.clearColor(0.0, 0.0, 0.0, 1.0);
         gl.clear(gl.COLOR_BUFFER_BIT);
 
         gl.useProgram(this.accumulateProgram);
         this._bindQuad(this.accumulateProgram);
+        this._dots(this._uniforms3, this.accumulateProgram, W, H);
 
         // Pass 2 Dilated Visibility on texture unit 1
         gl.activeTexture(gl.TEXTURE1);
@@ -628,7 +630,7 @@ const Lighting = {
         gl.uniform1f(this._uniforms3['u_sunIntensity'], this.sunIntensity);
         gl.uniform3f(this._uniforms3['u_sunColor'], this.sunColorR, this.sunColorG, this.sunColorB);
 
-        gl.uniform1i(this._uniforms3['u_renderMode'], typeof Game !== 'undefined' ? Game.renderMode : 0);
+        gl.uniform1i(this._uniforms3['u_renderMode'], Game.renderMode);
 
         // Lights
         const passedLights = Math.min(this.MAX_LIGHTS, this.lights.length);
@@ -647,12 +649,13 @@ const Lighting = {
 
         // ---- Pass 4: Smooth (box blur) to Screen backbuffer ----
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-        gl.viewport(0, 0, canvasW, canvasH);
+        gl.viewport(0, 0, W, H);
         gl.clearColor(0.0, 0.0, 0.0, 1.0);
         gl.clear(gl.COLOR_BUFFER_BIT);
 
         gl.useProgram(this.smoothProgram);
         this._bindQuad(this.smoothProgram);
+        this._dots(this._uniforms4, this.smoothProgram, W, H);
 
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, this.fboTexture3);
@@ -691,11 +694,42 @@ const Lighting = {
             gl.LUMINANCE, gl.UNSIGNED_BYTE, solidityData);
     },
 
-    composite(gameCtx) {
-        if (this._fallback) return;
-        gameCtx.save();
-        gameCtx.globalCompositeOperation = 'multiply';
-        gameCtx.drawImage(this.canvas, 0, 0);
-        gameCtx.restore();
+    // Onto the view, which darkens it
+    composite(ctx, view) {
+        const { width: w, height: h } = view;
+        ctx.save();
+        ctx.globalCompositeOperation = 'multiply';
+        ctx.imageSmoothingEnabled = true;
+        if (this._fallback) this._simple(view), ctx.drawImage(this.dim, 0, 0, this.dim.width, this.dim.height, 0, 0, w, h);
+        else {
+            const q = this.QUALITY[this.level], W = Math.ceil(w * q), H = Math.ceil(h * q);
+            ctx.drawImage(this.canvas, 0, this.canvas.height - H, W, H, 0, 0, W / q, H / q);
+        }
+        ctx.restore();
+    },
+
+    // Without a graphics card: daylight above the ground, round lights below
+    _simple(view) {
+        const { camera, width, height } = view, k = 0.125, c = this.dim, w = Math.ceil(width * k), h = Math.ceil(height * k);
+        if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+        const g = c.getContext('2d'), base = height * 0.6 + camera.y;
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.globalCompositeOperation = 'source-over';
+        if (Game.renderMode === 1) { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); return; }
+        const up = Math.max(0, Math.min(1, -this.sunDirY * 4 + 0.5)) * this.sunIntensity, part = v => Math.round(Math.min(1, 0.05 + v * up) * 255);
+        g.fillStyle = '#0a0a0c'; g.fillRect(0, 0, w, h);
+        g.fillStyle = `rgb(${part(this.sunColorR)},${part(this.sunColorG)},${part(this.sunColorB)})`;
+        g.beginPath(); g.moveTo(0, 0);
+        for (let x = 0; x <= w + 3; x += 3) {
+            const wx = camera.x - width / 2 + x / k, wet = Lake.wet(Math.round(wx / World.TILE_SIZE));
+            g.lineTo(x, (base - World.groundY(wx) + (wet ? World.getWaterDepth(wx) * 0.9 : 14)) * k);
+        }
+        g.lineTo(w + 3, 0); g.fill();
+        g.globalCompositeOperation = 'lighter';
+        for (const l of [{ screenX: this.playerVisionX, screenY: this.playerVisionY, radius: 170, r: 1, g: 1, b: 1, intensity: 0.12 }, ...this.lights]) {
+            const x = l.screenX * k, y = l.screenY * k, r = l.radius * k, f = g.createRadialGradient(x, y, 0, x, y, r), rgb = [l.r, l.g, l.b].map(v => Math.round(v * 255)).join(',');
+            f.addColorStop(0, `rgba(${rgb},${Math.min(1, l.intensity)})`); f.addColorStop(0.4, `rgba(${rgb},${l.intensity * 0.55})`); f.addColorStop(1, `rgba(${rgb},0)`);
+            g.fillStyle = f; g.fillRect(x - r, y - r, r * 2, r * 2);
+        }
     }
 };

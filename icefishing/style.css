@@ -231,3 +231,214 @@ body {
         background-position: 50px 120px, 100px 210px, 50px 310px;
     }
 }
+
+/* Buttons that a controller stands on */
+button:focus-visible,
+.tv button:focus,
+input:focus-visible {
+    outline: 3px solid #ffcc44;
+    outline-offset: 2px;
+}
+
+button:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+[hidden] {
+    display: none !important;
+}
+
+.stepper {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 250px;
+    color: #b0d4f0;
+    font-size: 22px;
+    letter-spacing: 2px;
+}
+
+.stepper button,
+.small-btn,
+.card>button,
+#options button {
+    font-family: 'VT323', monospace;
+    font-size: 20px;
+    color: #b0d4f0;
+    background: rgba(40, 80, 120, 0.6);
+    border: 2px solid rgba(100, 180, 255, 0.3);
+    border-radius: 8px;
+    padding: 6px 14px;
+    min-width: 46px;
+    cursor: pointer;
+    letter-spacing: 2px;
+}
+
+.small-btn {
+    width: 250px;
+}
+
+.stepper button:hover:enabled,
+.small-btn:hover,
+.card>button:hover,
+#options button:hover {
+    background: rgba(60, 120, 180, 0.7);
+    border-color: rgba(150, 210, 255, 0.6);
+}
+
+.pads {
+    color: #8aaac4;
+    font-size: 16px;
+    max-width: 330px;
+    min-height: 1em;
+    text-align: center;
+}
+
+/* Pause and controls, on top of the game */
+.over {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(4, 8, 18, 0.72);
+    overflow: auto;
+}
+
+.card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    width: 330px;
+    max-height: 100%;
+    overflow: auto;
+    padding: 18px 26px;
+    background: #141e32;
+    border: 3px solid #6496c8;
+}
+
+.card.mid {
+    width: min(470px, 96vw);
+}
+
+#options {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    width: 100%;
+}
+
+#options button {
+    display: flex;
+    justify-content: space-between;
+    width: 100%;
+    padding: 4px 12px;
+}
+
+#options b {
+    font-weight: normal;
+    color: #ffd76a;
+}
+
+.card.wide {
+    width: min(640px, 96vw);
+}
+
+.card h2 {
+    color: #99ccff;
+    letter-spacing: 8px;
+    font-size: 30px;
+}
+
+.card>button {
+    width: 100%;
+    max-width: 278px;
+}
+
+.card table {
+    border-collapse: collapse;
+    color: #b8c8d8;
+    font-size: 18px;
+}
+
+.card th {
+    color: #6a9ac0;
+    font-weight: normal;
+    letter-spacing: 2px;
+}
+
+.card td,
+.card th {
+    padding: 3px 12px;
+    text-align: left;
+}
+
+kbd {
+    display: inline-block;
+    font: inherit;
+    font-size: 16px;
+    padding: 0 7px;
+    color: #a0c0d0;
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 4px;
+}
+
+.card>* {
+    flex-shrink: 0;
+}
+
+/* From the sofa all of it is larger, where there is room */
+@media (min-height: 940px) {
+
+    .tv .title-content,
+    .tv .card {
+        zoom: 1.25;
+    }
+}
+
+@media (max-height: 700px) {
+    .title-content h1 {
+        font-size: 48px;
+    }
+
+    .title-content h2 {
+        margin-bottom: 4px;
+    }
+
+    .subtitle {
+        margin-bottom: 8px;
+    }
+
+    .title-divider {
+        margin: 6px auto;
+    }
+
+    #host-btn,
+    #start-btn,
+    .solo-btn {
+        padding: 6px 20px;
+    }
+
+    .multiplayer-controls {
+        margin-top: 6px;
+        gap: 7px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    *,
+    *::before {
+        animation: none !important;
+    }
+}
+
+#host-btn {
+    white-space: nowrap;
+    padding-left: 8px;
+    padding-right: 8px;
+}

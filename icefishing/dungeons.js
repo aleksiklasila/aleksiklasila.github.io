@@ -1,240 +1,394 @@
-// dungeons.js - Zelda-style Grid Dungeon Generator
+// dungeons.js — Mines, crypts and ice caves under the ground.
+//
+// A dungeon has floors. Each floor is a row of rooms with passages between, and
+// ladders lead down. The way to the boss is on the lowest one. All of it comes
+// from the seed of the world, so each player builds the same one. Monsters come
+// when someone is there, and some days after a boss was beaten it fills again.
 const Dungeons = {
-    ROOM_SIZE: 120, // 3m x 3m (3 * 40px = 120px)
-    ENTRANCE_SPACING: 4000, // roughly 100m
+    ROOM_W: 240,
+    FLOOR_H: 130,
+    REFILL_DAYS: 3,
     dungeons: [],
+
+    THEMES: {
+        mine: { boss: 'pit_brute', wall: 'GROUND', back: 'CAVE_BG', names: ['Old Mine', 'Deep Shaft', 'Lost Diggings', 'Coal Hollow', 'Miner\'s Grave'], monsters: ['zombie_bat', 'zombie_bat', 'skeleton'] },
+        crypt: { boss: 'bone_lord', wall: 'BRICK', back: 'STONE_BG', names: ['Silent Crypt', 'Frozen Tombs', 'Hall of Bones', 'Buried Chapel', 'King\'s Rest'], monsters: ['skeleton', 'skeleton', 'zombie_bat'] },
+        ice: { boss: 'frost_king', wall: 'BLUE_ICE', back: 'ICE_BG', names: ['Ice Caverns', 'Blue Depths', 'Glass Halls', 'Frost Maw', 'Winter\'s Heart'], monsters: ['frost_slime', 'frost_slime', 'zombie_bat', 'skeleton'] }
+    },
 
     init() {
         this.dungeons = [];
     },
 
-    canCarveRoom(startX, startSurfaceY, gridX, gridY) {
-        if (gridX === 0 && gridY === 0) return true; // Entrance room is allowed
-
-        let roomCenterX = startX + gridX * this.ROOM_SIZE + this.ROOM_SIZE / 2;
-        let col = World.getColumnAt(roomCenterX);
-        if (!col) return false;
-
-        // roomTopWorldY is the highest worldY the room occupies. 
-        // Remember worldY increases upwards.
-        let roomTopWorldY = startSurfaceY - (gridY * this.ROOM_SIZE) + 20;
-
-        // Voxel grid bottom is at TOP_Y (500) - GRID_H (300) * SIZE (4) = -700
-        // We want to keep rooms safely above -680
-        let roomBottomWorldY = startSurfaceY - ((gridY + 1) * this.ROOM_SIZE) - 20;
-        if (roomBottomWorldY < -680) {
-            return false;
+    // The lowest ground above a stretch
+    lowest(x0, x1) {
+        let low = Infinity;
+        for (let i = Math.floor(x0 / World.TILE_SIZE); i <= Math.ceil(x1 / World.TILE_SIZE); i++) {
+            const c = World.columns[i];
+            if (!c || i < 3 || i > World.WORLD_WIDTH - 4) return -Infinity;
+            low = Math.min(low, c.surfaceY);
         }
-
-        // For water/ice, col.surfaceY stores the lakebed height (negative)
-        // For ground, it stores the ground surface height (positive)
-        // We want to ensure the room top is safely below the actual terrain height by at least 40px
-        if (roomTopWorldY > col.surfaceY - 40) {
-            return false;
-        }
-        return true;
+        return low;
     },
 
-    buildDungeon(startX, rng) {
-        // console.log("buildDungeon(" + startX + ", " + rng + ")")
-        let surfaceY = World.getSurfaceY(startX);
+    build(worldX) {
+        const idx = this.dungeons.length, rng = World.random(World.seed * 31 + Math.round(worldX));
+        const away = Math.abs(worldX - World.originX()) / World.TILE_SIZE;
+        const home = away < 1, level = home ? 0 : Math.min(8, away / 300);
+        const themeName = home ? 'mine' : ['mine', 'crypt', 'ice'][Math.floor(rng() * 3)], theme = this.THEMES[themeName];
+        const surfaceY = World.getSurfaceY(worldX);
+        const d = { id: 'dun_' + idx, idx, worldX, surfaceY, home, level, theme: themeName, name: theme.names[Math.floor(rng() * theme.names.length)], floors: [], rooms: [], shafts: [], decor: [] };
+        if (home) d.name = 'Old Mine';
 
-        let distFromOrigin = Math.abs(startX - (World.WORLD_WIDTH * World.TILE_SIZE / 2));
-
-        // Scale depth and width based on distance
-        // Base depth 8 rooms, max depth increases with distance
-        let maxDepth = 8 + Math.floor(distFromOrigin / 5000);
-        maxDepth = Math.min(maxDepth, 12); // Hard cap to fit in voxel grid depth
-        let maxWidth = 15 + Math.floor(distFromOrigin / 4000);
-
-        let grid = {}; // 'x,y' -> true
-        let nodes = {}; // 'x,y' -> node object {x, y, connections: []}
-
-        // Helper to add a node and link it to its parent
-        const addNode = (gx, gy, parentX, parentY) => {
-            const key = `${gx},${gy}`;
-            if (!nodes[key]) {
-                nodes[key] = { x: gx, y: gy, connections: [] };
-            }
-            if (parentX !== undefined && parentY !== undefined) {
-                const parentKey = `${parentX},${parentY}`;
-                if (nodes[parentKey]) {
-                    // Bidirectional connection
-                    if (!nodes[key].connections.includes(parentKey)) nodes[key].connections.push(parentKey);
-                    if (!nodes[parentKey].connections.includes(key)) nodes[parentKey].connections.push(key);
-                }
-            }
-            this.carveRoom(grid, gx, gy);
+        const floorY = f => Math.round((surfaceY - 160 - f * this.FLOOR_H) / Voxels.SIZE) * Voxels.SIZE; // at the edge of a voxel
+        const free = (c, f) => {
+            const x = worldX + c * this.ROOM_W, y = floorY(f);
+            return y > -650 && this.lowest(x - 135, x + 135) > y + 150;
         };
-
-        // Start carving (0, 0 is entrance, Y going down is positive here for grid logic)
-        addNode(0, 0); // Entrance room
-        addNode(0, 1, 0, 0); // Shaft down
-
-        // Explore stack: {x, y, depth} for Depth-First Search Maze Generation
-        let stack = [{ x: 0, y: 1, depth: 1 }];
-
-        // Scale total maze capacity with distance
-        const MAX_ROOMS = 300 + Math.floor(distFromOrigin / 1000);
-        let roomCount = 2; // Entrance and shaft down
-
-        // Bias towards going away from the world center
-        const worldCenter = (World.WORLD_WIDTH * World.TILE_SIZE) / 2;
-        const awayDir = (startX > worldCenter) ? 1 : -1; // 1 = Right is away, -1 = Left is away
-
-        // Helper to prevent the DFS maze from carving into itself (creating loops)
-        // Returns true if the proposed room at (x,y) touches any existing rooms other than its guaranteed parent (ex,ey)
-        const hasConnectedNeighbors = (gx, gy, parentX, parentY) => {
-            let count = 0;
-            if (grid[`${gx + 1},${gy}`]) count++;
-            if (grid[`${gx - 1},${gy}`]) count++;
-            if (grid[`${gx},${gy + 1}`]) count++;
-            if (grid[`${gx},${gy - 1}`]) count++;
-            // The guaranteed parent will always be 1 of these adjacent cells length-wise
-            return count > 1;
-        };
-
-        while (stack.length > 0 && roomCount < MAX_ROOMS) {
-            let curr = stack[stack.length - 1]; // Peek at current head of tunnel
-
-            // Find valid, UNVISITED neighbors that do NOT loop back into other tunnels
-            let neighbors = [];
-
-            // Dynamic weights to encourage horizontal expansion at the bottom of the dungeon
-            // We use a 1-room margin to ensure we don't hit the absolute "maxDepth" abruptly
-            let depthMargin = maxDepth - 1;
-            let approachingBottom = curr.depth >= depthMargin - 1;
-            let canGoDown = curr.depth < depthMargin;
-
-            let weightDown = canGoDown ? (approachingBottom ? 0.2 : 1.0) : 0.0;
-            let weightSide = approachingBottom ? 6.0 : 1.2;
-            let weightUp = 0.05;
-
-            // Bias the side priority based on direction away from center
-            let weightAway = weightSide * 2.5; // Favor expanding further into the wilderness
-            let weightBack = weightSide * 0.4;
-
-            // Down
-            if (canGoDown) {
-                let ny = curr.y + 1;
-                if (!grid[`${curr.x},${ny}`] && !hasConnectedNeighbors(curr.x, ny, curr.x, curr.y) && this.canCarveRoom(startX, surfaceY, curr.x, ny)) {
-                    neighbors.push({ x: curr.x, y: ny, depth: curr.depth + 1, weight: weightDown });
-                }
-            }
-            // Left
-            let nxL = curr.x - 1;
-            if (Math.abs(nxL) <= maxWidth && !grid[`${nxL},${curr.y}`] && !hasConnectedNeighbors(nxL, curr.y, curr.x, curr.y) && this.canCarveRoom(startX, surfaceY, nxL, curr.y)) {
-                neighbors.push({ x: nxL, y: curr.y, depth: curr.depth, weight: (awayDir === -1 ? weightAway : weightBack) });
-            }
-            // Right
-            let nxR = curr.x + 1;
-            if (Math.abs(nxR) <= maxWidth && !grid[`${nxR},${curr.y}`] && !hasConnectedNeighbors(nxR, curr.y, curr.x, curr.y) && this.canCarveRoom(startX, surfaceY, nxR, curr.y)) {
-                neighbors.push({ x: nxR, y: curr.y, depth: curr.depth, weight: (awayDir === 1 ? weightAway : weightBack) });
-            }
-            // Up (Very Low Probability)
-            if (curr.depth > 2 && curr.y > 2) {
-                let ny = curr.y - 1;
-                if (!grid[`${curr.x},${ny}`] && !hasConnectedNeighbors(curr.x, ny, curr.x, curr.y) && this.canCarveRoom(startX, surfaceY, curr.x, ny)) {
-                    neighbors.push({ x: curr.x, y: ny, depth: curr.depth - 1, weight: weightUp });
-                }
-            }
-
-            if (neighbors.length > 0) {
-                // Weighted random selection of the next turn
-                let totalWeight = neighbors.reduce((acc, n) => acc + n.weight, 0);
-                let r = rng() * totalWeight;
-                let next = null;
-                for (let n of neighbors) {
-                    if (r < n.weight) {
-                        next = n;
-                        break;
-                    }
-                    r -= n.weight;
-                }
-                if (!next) next = neighbors[neighbors.length - 1]; // Failsafe
-
-                addNode(next.x, next.y, curr.x, curr.y);
-                stack.push(next);
-                roomCount++;
-            } else {
-                // Dead end hit! Backtrack up the tunnel to the previous junction 
-                stack.pop();
-            }
+        const most = home ? 3 : Math.min(5, 2 + Math.floor(rng() * 2 + level * .7));
+        let from = 0;
+        for (let f = 0; f < most; f++) {
+            if (f && !free(from, f)) break;
+            const dir = rng() < .5 ? -1 : 1, cells = [from];
+            const run = (way, n) => { let c = from; while (n-- > 0 && Math.abs(c + way) < 12 && free(c + way, f)) cells.push(c += way); return c; };
+            let end = run(dir, 1 + Math.floor(rng() * (2 + level * .4)));
+            const other = run(-dir, (rng() < .75 ? 1 : 0) + Math.floor(rng() * (1 + level * .4)));
+            if (end === from) end = other;
+            cells.sort((a, b) => a - b);
+            const floor = { f, y: floorY(f), from, end, lo: cells[0], hi: cells[cells.length - 1] };
+            d.floors.push(floor);
+            // The next floor starts below the far end
+            if (f < most - 1 && !free(end, f + 1)) { const c = cells.filter(c => c !== from && free(c, f + 1)); if (!c.length && !free(from, f + 1)) break; end = floor.end = c.length ? c[0] : from; }
+            from = end;
         }
 
-        this.dungeons.push({
-            worldX: startX,
-            surfaceY: surfaceY,
-            grid: grid, // The carved out rooms relative to entrance
-            nodes: nodes // Graph for traversal
+        // Rooms
+        for (const fl of d.floors) for (let c = fl.lo; c <= fl.hi; c++) {
+            const last = fl.f === d.floors.length - 1, boss = last && c === fl.end && (c !== fl.from || fl.lo === fl.hi) && fl.f > 0;
+            const half = boss ? 110 : 84 + rng() * 22, x = worldX + c * this.ROOM_W;
+            d.rooms.push({ id: `${d.id}_r${fl.f}_${c}`, f: fl.f, c, x, x0: x - half, x1: x + half, y: fl.y, h: boss ? 98 : 74 + rng() * 22, kind: boss ? 'boss' : fl.f === 0 && c === 0 ? 'entry' : 'hall' });
+        }
+        // Ways down. The first comes in from above.
+        d.shafts.push({ x: worldX, top: surfaceY, bottom: d.floors[0].y, ladder: true });
+        d.floors.slice(1).forEach((fl, i) => {
+            // Not below the ladder one came by, if it is the same room
+            const up = d.floors[i], x = worldX + fl.from * this.ROOM_W + (up.from === fl.from ? (i % 2 ? -62 : 62) : 0);
+            d.shafts.push({ x, top: up.y, bottom: fl.y, ladder: true });
+            // Sometimes a second one, whose ladder is gone
+            // Never behind the door of the next floor, where one would be shut in
+            const way = Math.sign(fl.end - fl.from), both = d.rooms.filter(r => r.f === up.f && r.c !== fl.from && r.kind === 'hall' && !(way && (r.c - fl.end) * way >= 0) && d.rooms.some(o => o.f === fl.f && o.c === r.c && o.kind === 'hall'));
+            if (both.length && rng() < .55) { const r = both[Math.floor(rng() * both.length)]; d.shafts.push({ x: r.x + 40, top: up.y, bottom: fl.y, ladder: false }); }
         });
+        d.x0 = Math.min(...d.rooms.map(r => r.x0)) - 40; d.x1 = Math.max(...d.rooms.map(r => r.x1)) + 40; d.y0 = d.floors[d.floors.length - 1].y - 20;
+        this.kinds(d, rng);
+        this.dungeons.push(d);
+        for (const s of d.shafts) if (s.ladder) World.elevators.push({ id: `${d.id}_l${Math.round(s.x)}_${Math.round(s.bottom)}`, x: s.x, y: s.bottom, h: s.top - s.bottom });
+        World.dungeonStates.push({ id: d.id, x: worldX, cleared: 0, round: 0, slain: {}, seen: false });
+        this.fill(d, 0);
+        return d;
     },
 
-    carveRoom(grid, gridX, gridY) {
-        // console.log("canCarveRoom: " + `${gridX},${gridY}`)
-        grid[`${gridX},${gridY}`] = true;
-    },
+    room(d, f, c) { return d.rooms.find(r => r.f === f && r.c === c); },
+    state(d) { return World.dungeonStates.byId(d.id); },
 
-    // Checks if a specific world coordinate falls inside any carved dungeon room
-    // Checks if a specific world coordinate falls inside any carved dungeon room
-    isCave(worldX, worldY) {
-        for (let i = 0; i < this.dungeons.length; i++) {
-            let d = this.dungeons[i];
-
-            // Tight bounding box check (X)
-            if (Math.abs(worldX - d.worldX) > 8000) continue;
-
-            // Allow checking well above surface to ensure the hole easily punctures the surface island perfectly
-            // worldY goes positive *upwards*, so checking y < -20000 is bottom of world
-            if (worldY > d.surfaceY + 300) continue;
-            if (worldY < -20000) continue;
-
-            // Calculate grid coordinate for this world point
-            // Offset diffX so d.worldX sits precisely in the middle of gridX=0
-            let diffX = worldX - d.worldX + (this.ROOM_SIZE / 2);
-            let diffY = d.surfaceY - worldY; // Positive = deeper underground
-
-            // Explicitly force a massive 80px wide crater right at the entrance to completely bypass grid math!
-            if (diffY > -80 && diffY < 80) {
-                if (Math.abs(worldX - d.worldX) < 40) return true;
+    // What the rooms are for, and which passages are shut
+    kinds(d, rng) {
+        d.doors = [];
+        const last = d.floors.length - 1;
+        for (const fl of d.floors) {
+            const way = Math.sign(fl.end - fl.from);
+            for (const r of d.rooms.filter(r => r.f === fl.f && r.kind === 'hall')) {
+                const onWay = way && (r.c - fl.from) * way >= 0 && (fl.end - r.c) * way >= 0, start = r.c === fl.from, tip = r.c === fl.lo || r.c === fl.hi;
+                if (!onWay && tip) r.kind = 'treasure';
+                else if (start || r.c === fl.end) r.kind = rng() < .5 ? 'camp' : 'hall';
+                else r.kind = rng() < .3 + d.level * .03 ? 'ambush' : rng() < .55 ? 'trap' : 'guard';
             }
+            if (!way) continue;
+            // The passage before the end of the floor. What opens it is on the
+            // near side: on this floor or higher up, where one has been already.
+            const boss = fl.f === last && d.rooms.some(r => r.kind === 'boss');
+            if (!boss && rng() > (d.home ? .5 : .6)) continue;
+            const kind = boss ? 'key' : rng() < .5 ? 'lever' : 'key';
+            const near = d.rooms.filter(r => (r.f < fl.f || r.f === fl.f && (fl.end - r.c) * way > 0) && r.kind !== 'entry');
+            const holder = near.length ? near[Math.floor((1 - rng() * rng()) * near.length * .999)] : this.room(d, fl.f, fl.from);
+            const door = { id: `${d.id}_d${fl.f}`, x: d.worldX + (fl.end - way * .5) * this.ROOM_W, y: fl.y, f: fl.f, side: way, end: fl.end, kind, boss };
+            d.doors.push(door);
+            (holder.holds ||= []).push({ what: kind, door: door.id });
+        }
+    },
 
-            // Shift grid start up slightly so gridY=0 breaks cleanly through the island bump
-            let gridX = Math.floor(diffX / this.ROOM_SIZE);
-            let gridY = Math.floor((diffY + 80) / this.ROOM_SIZE); // +80 pushes the "entrance" room physically higher
+    // ---- into the ground
 
-            if (d.grid[`${gridX},${gridY}`]) {
-                let innerGridX = diffX % this.ROOM_SIZE;
-                if (innerGridX < 0) innerGridX += this.ROOM_SIZE; // JS modulo fix
-                let innerGridY = (diffY + 80) % this.ROOM_SIZE;
+    carve(d) {
+        const S = Voxels.SIZE, back = Voxels[this.THEMES[d.theme].back], wall = Voxels[this.THEMES[d.theme].wall];
+        const clear = (x0, x1, y0, y1, rough) => {
+            const a = Voxels.worldToVoxel(x0, y1), b = Voxels.worldToVoxel(x1 - 1, y0 + 1);
+            for (let vx = a.vx; vx <= b.vx; vx++) {
+                // The floor is even, the roof is not
+                const n = rough ? Math.round(Perlin.fbm(vx / 7, y0 / 40, 2, 2, .5) * 4 + 1) : 0;
+                for (let vy = a.vy + n; vy <= b.vy; vy++) Voxels.put(vx, vy, back);
+                if (wall !== Voxels.GROUND) for (const [vy, way] of [[a.vy + n - 1, -1], [b.vy + 1, 1]]) for (let i = 0; i < 3; i++) if (Voxels.isSolid(Voxels.get(vx, vy + way * i)) && Voxels.get(vx, vy + way * i) !== Voxels.SNOW) Voxels.put(vx, vy + way * i, wall);
+            }
+            if (wall !== Voxels.GROUND) for (let vy = a.vy - 2; vy <= b.vy + 2; vy++) for (let i = 1; i <= 3; i++) for (const vx of [a.vx - i, b.vx + i]) { const t = Voxels.get(vx, vy); if (t === Voxels.GROUND || t === Voxels.LAKEBED || t === Voxels.ORE || t === Voxels.CRYSTAL) Voxels.put(vx, vy, wall); }
+        };
+        const bend = x => S * Math.round(x / S);
+        for (const r of d.rooms) clear(bend(r.x0), bend(r.x1), r.y, r.y + r.h, true);
+        for (const r of d.rooms) if (this.room(d, r.f, r.c + 1)) clear(r.x1 - 8, this.room(d, r.f, r.c + 1).x0 + 8, r.y, r.y + 60, false);
+        for (const s of d.shafts) clear(s.x - 24, s.x + 24, s.bottom, s.top + (s === d.shafts[0] ? 8 : 4), false);
+        // Room for the head of those who jump over a hole
+        for (const s of d.shafts) if (!s.ladder) clear(bend(s.x - 48), bend(s.x + 48), s.top, s.top + 80, false);
+        // Where the land rises beside the entrance, it would be in the way of one's head
+        for (let vx = Voxels.worldToVoxel(d.worldX - 24, 0).vx; vx <= Voxels.worldToVoxel(d.worldX + 23, 0).vx; vx++) for (let y = d.surfaceY; y < d.surfaceY + 90; y += S) { const { vy } = Voxels.worldToVoxel(d.worldX, y); if (Voxels.isSolid(Voxels.get(vx, vy))) Voxels.put(vx, vy, back); }
+        if (d.theme === 'mine') {
+            // Wooden props hold the roof
+            for (const r of d.rooms) for (const x of [r.x0 + 22, r.x1 - 26]) d.decor.push({ what: 'beam', x, y: r.y, h: r.h, w: 0 });
+        }
+    },
 
-                // Add slight organic noise to the tunnel walls
-                let noiseX = Perlin.fbm(worldX / 30, worldY / 30, 2, 2.0, 0.5) * 16 - 8;
-                let noiseY = Perlin.fbm((worldX + 1000) / 30, (worldY + 1000) / 30, 2, 2.0, 0.5) * 16 - 8;
+    // ---- what is in it
 
-                let nx = innerGridX + noiseX;
-                let ny = innerGridY + noiseY;
+    // From the seed the first time, later from the day
+    fill(d, round) {
+        const rng = World.random(World.seed * 17 + d.idx * 1009 + round * 7919), id = (what, x, y) => `${d.id}_${round}_${what}_${Math.round(x)}_${Math.round(y)}`;
+        const props = World.props, push = (kind, x, y, more = {}) => props.push({ id: id(kind + (more.n || ''), x, y), kind, x, y, dun: d.id, ...more });
+        const pick = l => l[Math.floor(rng() * l.length)];
+        for (const door of d.doors) push('door', door.x, door.y, { lock: door.kind, open: false, door: door.id, side: door.side });
+        d.decor = d.decor.filter(o => o.what === 'beam');
+        for (const r of d.rooms) {
+            const w = r.x1 - r.x0, at = t => r.x0 + 26 + (w - 52) * t, taken = d.shafts.filter(s => s.top === r.y || s.bottom === r.y).map(s => s.x);
+            const spot = () => { for (let i = 0; i < 12; i++) { const x = at(rng()); if (taken.every(t => Math.abs(t - x) > 40)) { taken.push(x); return x; } } return null; };
+            const put = (kind, more) => { const x = spot(); if (x !== null) push(kind, x, r.y, more); return x; };
+            const chest = rich => {
+                const x = spot() ?? r.x + 8;
+                World.chests.push({ id: id('chest', x, r.y), x, y: r.y, loot: true, dun: d.id, inventory: this.loot(d, rng, rich) });
+                return x;
+            };
+            for (const h of r.holds || []) {
+                if (h.what === 'lever') push('lever', spot() ?? r.x, r.y, { on: false, door: h.door });
+                else { const x = chest(0), c = World.chests.near(x - 1, x + 1).find(c => c.dun === d.id && c.y === r.y); c.inventory[7] = Inventory.createItem('key'); }
+            }
+            const torch = { entry: true, camp: true, boss: true, treasure: false }[r.kind] ?? rng() < .4;
+            if (torch) World.torches.push({ id: id('torch', r.x0 + 14, r.y), x: r.x0 + 14, y: r.y + 26, fuel: -1, lit: true, permanent: true, dun: d.id });
+            if (r.kind === 'treasure') { chest(1 + d.level * .3); if (rng() < .5) put('barrel'); }
+            if (r.kind === 'camp') { World.campfires.push({ id: id('fire', r.x, r.y), x: spot() ?? r.x, y: r.y, fuel: -1, lit: rng() < .35, permanent: true, dun: d.id }); put('barrel'); }
+            if (r.kind === 'trap') {
+                put('spikes', { phase: rng() * 3 });
+                for (let i = 0; i < 2 + d.level / 3; i++) push('icicle', at(rng()), r.y + r.h - 6, { n: i, down: 0, floor: r.y });
+            }
+            if (r.kind === 'ambush') { r.gates = []; for (const [n, x] of [[0, r.x0 - 14], [1, r.x1 + 14]]) if (this.room(d, r.f, r.c + (n ? 1 : -1))) push('door', x, r.y, { n, lock: 'ambush', open: true, room: r.id }); }
+            if (r.kind === 'guard' || r.kind === 'hall') for (let i = 0; i < 2; i++) if (rng() < .6) put('barrel', { n: i });
+            for (let i = 0; i < 2; i++) if (rng() < .4) d.decor.push({ what: d.theme === 'ice' ? 'crystals' : 'bones', x: at(rng()), y: r.y, w: d.theme === 'ice' ? 44 : 40, h: d.theme === 'ice' ? 34 : 14 });
+        }
+    },
 
-                let m1 = 30; // Tunnel starts at 30px
-                let m2 = 90; // Tunnel ends at 90px (60px total width / 1.5m)
+    loot(d, rng, rich) {
+        const inv = new Array(40).fill(null), n = 2 + Math.floor(rng() * 2 + rich);
+        const list = [['money', 20 + rng() * 40 * (1 + rich)], ['iron', 1 + rng() * 3], ['bandage', 1 + rng() * 2], ['firewood', 3 + rng() * 5], ['bait', 2 + rng() * 5], ['torch', 1], ['cooked_fish', 1 + rng() * 2], ['fuel', 1]];
+        const good = [['gem', 1 + rng() * 2], ['sword', 1], ['coat', 1], ['shotgun', 1]];
+        for (let i = 0; i < n; i++) {
+            const [what, count] = rng() < rich * .25 ? good[Math.floor(rng() * rng() * good.length)] : list[Math.floor(rng() * list.length)];
+            inv[i] = Inventory.createItem(what, Math.floor(count));
+        }
+        return inv;
+    },
 
-                let core = (nx >= m1 && nx <= m2 && ny >= m1 && ny <= m2);
-                let left = (nx < m1 && ny >= m1 && ny <= m2 && d.grid[`${gridX - 1},${gridY}`]);
-                let right = (nx > m2 && ny >= m1 && ny <= m2 && d.grid[`${gridX + 1},${gridY}`]);
-                let top = (ny < m1 && nx >= m1 && nx <= m2 && d.grid[`${gridX},${gridY - 1}`]);
-                let bottom = (ny > m2 && nx >= m1 && nx <= m2 && d.grid[`${gridX},${gridY + 1}`]);
+    // ---- while playing, on the host
 
-                // Special handling for the entrance crater to open straight up unconditionally
-                let crater = false;
-                if (gridX === 0 && gridY === 0) {
-                    if (ny < m1 && nx >= m1 && nx <= m2) crater = true;
-                }
+    // Which one a place is in
+    at(x, y) {
+        return this.dungeons.find(d => x >= d.x0 && x <= d.x1 && y >= d.y0 && y <= d.surfaceY + 40);
+    },
+    roomAt(d, x, y) {
+        return d.rooms.find(r => x > r.x0 - 4 && x < r.x1 + 4 && y >= r.y - 6 && y < r.y + r.h);
+    },
+    entranceNear(x) {
+        return this.dungeons.find(d => Math.abs(d.worldX - x) < 44);
+    },
 
-                if (core || left || right || top || bottom || crater) {
-                    return true;
+    update(dt) {
+        this.updateProps(dt);
+        if (!Network.isHost) return;
+        for (const d of this.dungeons) {
+            const here = SpatialSyncDB.players.filter(p => p.under && !p.dead && p.x > d.x0 && p.x < d.x1 && p.y > d.y0 && p.y < d.surfaceY);
+            if (here.length) { this.life(d, here); d._empty = 0; }
+            else if (d._awake && (d._empty = (d._empty || 0) + dt) > 20) {
+                // Nobody there: what is alive waits for the next visit
+                d._awake = false;
+                for (const n of NPCs.entities.filter(n => n.dun === d.id)) NPCs.entities.remove(n);
+                for (const p of World.props.near(d.x0, d.x1)) if (p.dun === d.id && p.lock === 'ambush') p.open = true;
+            }
+        }
+    },
+
+    life(d, here) {
+        const s = this.state(d);
+        if (!d._awake) {
+            d._awake = true;
+            if (s.cleared && (Survival.dayCount >= s.cleared + this.REFILL_DAYS || (s.stage || 0) < Moons.stage())) this.refill(d, s);
+            if (!s.seen) { s.seen = true; Quests.note('find', 'dungeon', 1); }
+            for (const r of d.rooms) if (!s.slain[r.id]) this.people(d, r);
+        }
+        for (const p of World.props.near(d.x0, d.x1)) if (p.brief && Survival.time - p.down > 3) World.props.remove(p);
+        for (const r of d.rooms) {
+            if (r.kind !== 'ambush' || s.slain[r.id]) continue;
+            const inside = here.filter(p => p.x > r.x0 + 24 && p.x < r.x1 - 24 && Math.abs(p.y - r.y) < 60);
+            const doors = () => World.props.near(r.x0 - 40, r.x1 + 40).filter(p => p.room === r.id);
+            if (!r._shut && inside.length) {
+                r._shut = true;
+                for (const o of doors()) o.open = false;
+                World.fx('slam', r.x, r.y);
+                World.tell('It is a trap! Beat them all!', 2.5, r.x);
+                for (let i = 0; i < 2 + Math.min(4, d.level / 2 + here.length - 1); i++) NPCs.spawn(this.THEMES[d.theme].monsters[i % 3], r.x0 + 30 + (r.x1 - r.x0 - 60) * Math.random(), r.y + 2, { under: true, dun: d.id, room: r.id, level: d.level, aggro: true });
+            } else if (r._shut) {
+                const left = NPCs.entities.some(n => n.room === r.id), alive = inside.length || here.some(p => p.x > r.x0 && p.x < r.x1 && Math.abs(p.y - r.y) < 60);
+                if (!left || !alive) {
+                    r._shut = false;
+                    for (const o of doors()) o.open = true;
+                    if (!left) {
+                        s.slain = { ...s.slain, [r.id]: 1 };
+                        World.chests.push({ x: r.x, y: r.y, loot: true, dun: d.id, inventory: this.loot(d, Math.random, 1.2 + Moons.stage() * .2) });
+                        World.fx('poof', r.x, r.y + 10);
+                        World.tell('The doors open. A chest is left behind.', 2.5, r.x);
+                    } else for (const n of NPCs.entities.filter(n => n.room === r.id)) NPCs.entities.remove(n);
                 }
             }
         }
-        return false;
+    },
+
+    // Who lives in a room
+    people(d, r) {
+        const more = { under: true, dun: d.id, room: r.id, level: d.level }, kinds = this.THEMES[d.theme].monsters, any = () => kinds[Math.floor(Math.random() * kinds.length)];
+        const n = { guard: 2 + Math.floor(d.level / 3), hall: 1, trap: 1, treasure: d.level > 1 ? 1 : 0 }[r.kind] || 0;
+        for (let i = 0; i < n; i++) NPCs.spawn(any(), r.x0 + 30 + (r.x1 - r.x0 - 60) * Math.random(), r.y + 2, more);
+        if (r.kind === 'boss') NPCs.spawn(this.THEMES[d.theme].boss, r.x + 40 * Math.sign(r.x - this.dungeons[d.idx].worldX || 1), r.y + 2, more);
+    },
+
+    // Called for each that dies
+    slain(npc) {
+        const d = this.dungeons.find(d => d.id === npc.dun), s = d && this.state(d);
+        if (!s || NPCs.entities.some(n => n !== npc && n.room === npc.room && n.hp > 0)) return;
+        const r = d.rooms.find(r => r.id === npc.room);
+        if (r?.kind !== 'ambush') s.slain = { ...s.slain, [npc.room]: 1 };
+        if (!NPCs.KINDS[npc.type].boss) return;
+        s.cleared = Survival.dayCount;
+        s.stage = Moons.stage();
+        const inv = this.loot(d, Math.random, 2.5 + Math.min(4, Moons.stage() * .3));
+        inv[8] = Inventory.createItem('relic'); inv[9] = Inventory.createItem('gem', 1 + Math.floor(d.level / 2)); inv[10] = Inventory.createItem('money', Math.min(1000, Math.floor(120 + (d.level + Moons.extra()) * 80)));
+        World.chests.push({ x: npc.x, y: r.y, loot: true, dun: d.id, inventory: inv });
+        World.tell(`${d.name} is cleared!`, 5);
+        Quests.note('clear', 'dungeon', 1);
+    },
+
+    refill(d, s) {
+        const gone = col => { for (const e of col.near(d.x0 - 40, d.x1 + 40)) if (e.dun === d.id) col.remove(e); };
+        for (const col of [World.props, World.torches, World.campfires]) gone(col);
+        for (const c of World.chests.near(d.x0, d.x1)) if (c.dun === d.id) World.chests.remove(c);
+        s.round++; s.cleared = 0; s.slain = {};
+        this.fill(d, s.round);
+        World.tell(`Something stirs again in ${d.name}...`, 4, d.worldX);
+    },
+
+    // ---- things that move
+
+    // How far the spikes are out, from 0 to 1. The same on each screen.
+    spikesOut(p) {
+        const t = (Survival.time + p.phase) % 3;
+        return t < 1.5 ? 0 : t < 1.75 ? (t - 1.5) * .6 : t < 1.85 ? .15 + (t - 1.75) * 8.5 : t < 2.8 ? 1 : (3 - t) * 5;
+    },
+
+    updateProps(dt) {
+        // Icicles fall when someone comes below. Each screen looks after its own.
+        Seats.each(seat => {
+            if (!Player.under || Player.isDead) return;
+            for (const p of World.props.near(Player.x - 60, Player.x + 60)) {
+                const dx = Math.abs(p.x - Player.x);
+                if (p.kind === 'icicle') {
+                    if (!p.down && dx < 24 && Player.y < p.y && Player.y > p.floor - 20) p.down = Survival.time;
+                } else if (p.kind === 'spikes' && dx < 26 && Math.abs(Player.y - p.y) < 10 && this.spikesOut(p) > .7) Player.hurt(14, 'Impaled by a trap', p.x, .9);
+            }
+        });
+        for (const seat of Seats.list) for (const p of World.props.near(seat.player.x - 900, seat.player.x + 900)) {
+            if (p.kind !== 'icicle' || !p.down) continue;
+            // It shakes first, then it falls
+            if (p._t === undefined || p._down !== p.down) { p._t = 0; p._down = p.down; p._y = p.y; p._v = 0; }
+            if (p._tick === Game.tick) continue;
+            p._tick = Game.tick;
+            p._t += dt;
+            if (p._t < .45 || p._y === null) { if (p._y === null && p._t > 25 && Network.isHost) p.down = 0; continue; }
+            p._v += 900 * dt; p._y -= p._v * dt;
+            Seats.each(() => { if (Math.abs(Player.x - p.x) < 16 && p._y - 34 < Player.y + 44 && p._y > Player.y) { Player.hurt(16, 'Hit by an icicle', p.x, .5); p._y = -1e9; } });
+            if (p._y - 34 <= p.floor) { p._y = null; Effects.burst(p.x, p.floor + 6, '#bfe6ff', 12, 130); Sound.play('ice', p.x); }
+        }
+    },
+
+    pull(lever) {
+        lever.on = true;
+        Sound.play('lever', lever.x);
+        const d = this.dungeons.find(d => d.id === lever.dun);
+        for (const p of World.props.near(d.x0, d.x1)) if (p.door === lever.door && p.kind === 'door') { p.open = true; World.fx('slam', p.x, p.y); }
+        Game.showMessage('Something heavy moves. A way is open.', 2.5);
+    },
+
+    // Who came around some other way is not shut in
+    behind(door) { return !!door.side && (Player.x - door.x) * door.side > 0; },
+    unlock(door) {
+        if (this.behind(door)) { door.open = true; World.fx('slam', door.x, door.y); Game.showMessage('It opens from this side.', 1.5); return; }
+        if (door.lock === 'lever') { Game.showMessage('It has no lock. There must be a lever somewhere.', 2.5); return; }
+        if (door.lock === 'ambush') { Game.showMessage('It will not move while they live!', 2); return; }
+        if (!Inventory.hasItem('key')) { Game.showMessage('Locked. Look for a key in the chests.', 2.5); return; }
+        Inventory.removeItem('key', 1);
+        door.open = true;
+        Sound.play('door', door.x);
+        Game.showMessage('The key turns. The door is open.', 2);
+    },
+
+    smash(barrel) {
+        World.props.remove(barrel);
+        World.fx('wood', barrel.x, barrel.y + 14);
+        const r = Math.random(), what = r < .3 ? ['money', 3 + Math.floor(Math.random() * 12)] : r < .5 ? ['firewood', 2] : r < .62 ? ['bait', 2] : r < .72 ? ['bandage', 1] : r < .8 ? ['iron', 1] : null;
+        if (what) World.addGroundItem(barrel.x, Inventory.createItem(...what), barrel.y);
+    },
+
+    // ---- drawing
+
+    renderEntrance(ctx, d, sx, sy) {
+        const mine = d.theme === 'mine';
+        Assets.draw(ctx, mine ? 'mine_entrance' : 'crypt_entrance', sx - 60, sy - 90, 120, 92);
+    },
+
+    render(ctx, view) {
+        const x0 = view.camera.x - view.width / 2 - 80, x1 = view.camera.x + view.width / 2 + 80;
+        for (const d of this.dungeons) {
+            if (d.x1 < x0 || d.x0 > x1) continue;
+            for (const o of d.decor) {
+                if (o.x < x0 || o.x > x1) continue;
+                const s = Game.worldToScreen(o.x, o.y);
+                if (o.what === 'beam') {
+                    ctx.fillStyle = '#5c3a20'; ctx.fillRect(s.x, s.y - o.h + 4, 7, o.h - 4);
+                    ctx.fillStyle = '#7d5230'; ctx.fillRect(s.x, s.y - o.h + 4, 2, o.h - 4); ctx.fillRect(s.x - 12, s.y - o.h + 4, 31, 6);
+                } else Assets.draw(ctx, o.what, s.x - o.w / 2, s.y - o.h + 1, o.w, o.h);
+            }
+        }
+    },
+
+    renderProp(ctx, p, sx, sy) {
+        if (p.kind === 'door') {
+            // Slides up into the roof
+            p._up = p._up === undefined ? (p.open ? 1 : 0) : p._up + Math.sign((p.open ? 1 : 0) - p._up) * Math.min(Math.abs((p.open ? 1 : 0) - p._up), (p.open ? .04 : .12));
+            if (p._up >= 1) return;
+            ctx.save(); ctx.beginPath(); ctx.rect(sx - 12, sy - 60, 24, 61); ctx.clip();
+            Assets.draw(ctx, p.lock === 'key' ? 'iron_door' : 'portcullis', sx - 9, sy - 60 - p._up * 58, 18, 60);
+            ctx.restore();
+        } else if (p.kind === 'lever') Assets.draw(ctx, p.on ? 'lever_on' : 'lever_off', sx - 11, sy - 26, 22, 26);
+        else if (p.kind === 'barrel') Assets.draw(ctx, 'barrel', sx - 14, sy - 31, 28, 32);
+        else if (p.kind === 'spikes') {
+            const o = this.spikesOut(p);
+            ctx.fillStyle = '#23202a'; ctx.fillRect(sx - 25, sy - 2, 50, 4);
+            if (o > .02) { ctx.save(); ctx.beginPath(); ctx.rect(sx - 26, sy - 24, 52, 24); ctx.clip(); Assets.draw(ctx, 'trap_spikes', sx - 24, sy - 20 * o, 48, 20); ctx.restore(); }
+        } else if (p.kind === 'icicle') {
+            if (p.down && p._y === null) return;
+            const y = p.down && p._y !== undefined ? sy + (p.y - p._y) : sy, shake = p.down && p._t < .45 ? Math.sin(Survival.time * 70) * 1.5 : 0;
+            if (y < sy + 500) Assets.draw(ctx, 'icicle', sx - 8 + shake, y, 16, 34);
+        }
     }
 };

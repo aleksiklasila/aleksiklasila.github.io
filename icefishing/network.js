@@ -1,3 +1,4 @@
+// network.js — Play with others over the net. One hosts the world.
 const Network = {
     peer: null,
     connections: [],
@@ -29,9 +30,7 @@ const Network = {
         this.tickWorker = new Worker(URL.createObjectURL(blob));
         this.tickWorker.onmessage = () => {
             // Trigger game loop directly when receiving worker tick
-            if (Game.running && !this.isClient) {
-                Game.loop(performance.now(), true);
-            }
+            if (Game.running && this.isHost) Game.loop(performance.now(), true);
         };
     },
 
@@ -52,13 +51,11 @@ const Network = {
         console.log("Network:", msg);
     },
 
-    startSolo() {
+    startSolo(saved = null) {
         this.isHost = true;
         this.isClient = false;
         this.myId = 'solo';
-        SpatialSyncDB.initAsHost();
-        this.startWorker();
-        Game.init();
+        Game.init(saved);
     },
 
     autoJoin() {
@@ -70,7 +67,15 @@ const Network = {
         }
     },
 
+    // Peers come from a script of another site, which may be missing
+    missing() {
+        if (typeof Peer !== 'undefined') return false;
+        this.setStatus('Online play is not available: PeerJS did not load.');
+        return true;
+    },
+
     hostGame() {
+        if (this.missing()) return;
         this.setStatus("Initializing Host...");
         this.peer = new Peer({
             debug: 2
@@ -82,14 +87,13 @@ const Network = {
             this.isHost = true;
             this.isClient = false;
             this.setStatus(`Lobby ID: ${id} (Share this!)`);
+            Menu.lobby = id;
+            Menu.open = null;
 
             // modify URL without reloading
             const url = new URL(window.location);
             url.searchParams.set('lobby', id);
             window.history.pushState({}, '', url);
-
-            SpatialSyncDB.initAsHost();
-            this.startWorker();
 
             Game.init();
         });
@@ -100,16 +104,9 @@ const Network = {
             conn.on('open', () => {
                 this.connections.push(conn);
                 this.setStatus(`Client joined: ${conn.peer}`);
-
-                // Initialize player in the database
-                SpatialSyncDB.addPlayer(conn.peer);
-
-                // Send world configuration
-                conn.send({ type: 'global', event: 'init', data: { seed: World.seed } });
-
-                conn.on('data', (data) => {
-                    this.handleClientData(conn.peer, data);
-                });
+                if (Game.running) World.tell('Someone joined the game.', 3);
+                conn.on('data', data => this.handleClientData(conn, data));
+                if (Game.running) conn.send({ type: 'global', event: 'init', data: { seed: World.seed } });
             });
 
             conn.on('close', () => {
@@ -126,6 +123,7 @@ const Network = {
     },
 
     joinGame(lobbyParamsId = null) {
+        if (this.missing()) return;
         const joinId = lobbyParamsId || document.getElementById('join-id').value.trim();
         if (!joinId) {
             this.setStatus("Please enter a Lobby ID.");
@@ -143,12 +141,11 @@ const Network = {
             this.isClient = true;
 
             this.hostConnection = this.peer.connect(joinId, {
-                reliable: false // For game state UDP/WebRTC data channel is fine
+                reliable: true // What is added, changed and removed has to come in that order
             });
 
             this.hostConnection.on('open', () => {
                 this.setStatus("Connected to Host! Waiting for map...");
-                SpatialSyncDB.initAsClient();
                 // Game.init() is now called when we receive the 'init' global event
 
                 this.hostConnection.on('data', (data) => {
@@ -159,8 +156,7 @@ const Network = {
             this.hostConnection.on('close', () => {
                 this.setStatus("Disconnected from Host.");
                 if (Game.running) {
-                    Game.gameOver = true;
-                    Game.showMessage("Host disconnected.", 5);
+                    Seats.each(() => Game.showMessage('The host has left. Reload the page to play again.', 600));
                 }
             });
 
@@ -177,68 +173,68 @@ const Network = {
     },
 
     broadcastState(patches) {
-        if (!this.isHost) return;
-        // The host iterates through connections, and sends them only the patches they need
-        // SpatialSyncDB already pre-calculated which patches go to which player
-
         for (const conn of this.connections) {
-            const playerPatches = patches[conn.peer];
-            if (playerPatches && playerPatches.length > 0) {
-                conn.send({ type: 'sync', patches: playerPatches });
-            }
+            if (patches[conn.peer]?.length) conn.send({ type: 'sync', patches: patches[conn.peer] });
         }
     },
 
-    broadcastGlobal(eventName, data) {
+    broadcastGlobal(eventName, data, except = null) {
         if (!this.isHost) return;
-        const msg = { type: 'global', event: eventName, data: data };
-        for (const conn of this.connections) {
-            conn.send(msg);
-        }
+        for (const conn of this.connections) if (conn !== except) conn.send({ type: 'global', event: eventName, data });
     },
 
     sendToHost(data) {
-        if (!this.isClient || !this.hostConnection) return;
-        this.hostConnection.send(data);
+        if (this.isClient && this.hostConnection?.open) this.hostConnection.send(data);
     },
 
-    handleClientData(clientId, data) {
+    // What a client changed goes out once for each picture and not one by one
+    _later: {},
+    later(name, id, prop, value) {
+        ((this._later[name] ||= {})[id] ||= {})[prop] = value;
+    },
+    act(data) {
+        this.flush();
+        this.sendToHost({ type: 'action', ...data });
+    },
+    flush() {
+        const patches = [];
+        for (const name in this._later) for (const id in this._later[name]) patches.push([name, id, this._later[name][id]]);
+        this._later = {};
+        if (patches.length) this.sendToHost({ type: 'action', actionType: 'patch', patches });
+    },
+
+    // A client has built its world and needs what happened since
+    ready() {
+        this.sendToHost({ type: 'ready' });
+    },
+
+    handleClientData(conn, data) {
         if (!this.isHost) return;
-        // Data from client to host (e.g., input, position, actions)
-        if (data.type === 'input') {
-            SpatialSyncDB.updateRemotePlayer(clientId, data);
-        } else if (data.type === 'action') {
-            SpatialSyncDB.handleClientAction(clientId, data);
+        if (data.type === 'input') SpatialSyncDB.updateRemotePlayer(conn.peer, data.players);
+        else if (data.type === 'action') SpatialSyncDB.handleClientAction(conn.peer, data);
+        else if (data.type === 'event') World.hear(data.event, data.data, conn);
+        else if (data.type === 'ready') {
+            conn.send({ type: 'global', event: 'snapshot', data: { collections: SpatialSyncDB.snapshot(), players: SpatialSyncDB.players.filter(p => p.id.split(':')[0] !== conn.peer).map(p => SpatialSyncDB.plain(p)), time: Survival.clock() } });
+            conn.ready = true;
         }
     },
 
     handleHostData(data) {
         if (!this.isClient) return;
-        // Data from host to client
-        if (data.type === 'sync') {
-            SpatialSyncDB.applyPatches(data.patches);
-        } else if (data.type === 'global') {
-            // e.g., config, Set time of day, weather change
-            if (data.event === 'init') {
-                World.seed = data.data.seed;
-                Game.init();
-            } else if (data.event === 'time') {
-                Survival.timeOfDay = data.data.timeOfDay;
-                Survival.dayCount = data.data.dayCount;
-            } else if (data.event === 'weather') {
-                Survival.stormActive = data.data.stormActive;
-                if (data.data.stormActive) {
-                    Survival.stormIntensity = data.data.stormIntensity;
-                    if (!Survival.stormActive) { // If it wasn't active
-                        Game.showMessage('A snowstorm is coming!', 3);
-                    }
-                } else {
-                    Survival.stormIntensity = 0;
-                    if (Survival.stormActive) { // If it was active
-                        Game.showMessage('The storm has passed.', 2);
-                    }
-                }
-            }
-        }
+        if (data.type === 'sync') { if (Game.running) SpatialSyncDB.applyPatches(data.patches); return; }
+        if (data.type !== 'global') return;
+        const d = data.data;
+        if (data.event === 'init') {
+            World.seed = d.seed;
+            Menu.open = null;
+            if (Game.canvas) Game.startNewGame(); else Game.init();
+        } else if (data.event === 'snapshot') {
+            SpatialSyncDB.restore(d.collections);
+            for (const p of d.players) Object.assign(SpatialSyncDB.player(p.id), p);
+            Voxels.redo();
+            Survival.setClock(d.time);
+        } else if (data.event === 'time') Survival.setClock(d);
+        else if (data.event === 'message') Seats.each(() => Game.showMessage(d.text, d.time));
+        else if (data.event === 'fx') Effects.play(d);
     }
 };

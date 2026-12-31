@@ -5,12 +5,12 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description"
-        content="Ice Fishing Survival — A 2D survival game where you fish through ice, build fires, and survive the frozen wilderness.">
+        content="Ice Fishing Survival — A 2D survival game for one to four players: fish through ice, build a town, explore dungeons and survive the frozen wilderness.">
     <title>Ice Fishing Survival</title>
     <link rel="stylesheet" href="style.css">
 </head>
 
-<body onload="Network.autoJoin();">
+<body onload="Menu.init();">
     <canvas id="game"></canvas>
 
     <div id="title-screen">
@@ -19,26 +19,73 @@
             <h2>S U R V I V A L</h2>
             <div class="title-divider"></div>
             <p class="subtitle">Survive the frozen wilderness</p>
-            <div class="controls-info">
-                <div class="control-row"><span class="key">A</span><span class="key">D</span> Move</div>
-                <div class="control-row"><span class="key">SCROLL</span> Switch Items</div>
-                <div class="control-row"><span class="key">CLICK</span> Use Item</div>
-                <div class="control-row"><span class="key">E</span> Inventory</div>
-                <div class="control-row"><span class="key">W</span><span class="key">S</span> Fishing Depth</div>
-            </div>
             <div class="multiplayer-controls">
-                <button id="host-btn" onclick="Network.hostGame();">
-                    HOST GAME
-                </button>
+                <button id="continue-btn" class="solo-btn" data-do="continue" hidden>CONTINUE</button>
+                <button id="start-btn" class="solo-btn" data-do="new">NEW GAME</button>
+                <div class="stepper">
+                    <button data-do="less" aria-label="Fewer players">−</button>
+                    <span data-show="players">1 PLAYER</span>
+                    <button data-do="more" aria-label="More players">+</button>
+                </div>
+                <button class="small-btn" data-do="split" data-show="split" hidden>SPLIT</button>
+                <button id="host-btn" data-do="host">HOST ONLINE</button>
                 <input type="text" style="display:none" id="join-id" placeholder="Paste Lobby ID here" />
-                <button id="join-btn" style="display:none" onclick="Network.joinGame();">
-                    JOIN GAME
-                </button>
-                <button id="start-btn" onclick="Network.startSolo();" class="solo-btn">
-                    PLAY SOLO
-                </button>
+                <button class="small-btn" data-do="settings">SETTINGS</button>
+                <button class="small-btn" data-do="help">CONTROLS</button>
+                <p class="pads" data-show="pads"></p>
                 <p id="network-status"></p>
             </div>
+        </div>
+    </div>
+
+    <div id="pause" class="over" hidden>
+        <div class="card" role="dialog" aria-label="Pause">
+            <h2>PAUSED</h2>
+            <button data-do="resume">RESUME</button>
+            <div class="stepper">
+                <button data-do="less" aria-label="Fewer players">−</button>
+                <span data-show="players">1 PLAYER</span>
+                <button data-do="more" aria-label="More players">+</button>
+            </div>
+            <button data-do="split" data-show="split" hidden>SPLIT</button>
+            <button data-do="copy" hidden>COPY INVITE LINK</button>
+            <button data-do="settings">SETTINGS</button>
+            <button data-do="help">CONTROLS</button>
+            <button data-do="title">SAVE &amp; QUIT</button>
+            <p class="pads" data-show="pads"></p>
+        </div>
+    </div>
+
+    <div id="settings" class="over" hidden>
+        <div class="card mid" role="dialog" aria-label="Settings">
+            <h2>SETTINGS</h2>
+            <div id="options"></div>
+            <button data-do="full">FULL SCREEN</button>
+            <button data-do="defaults">BACK TO DEFAULTS</button>
+            <button data-do="back">BACK</button>
+        </div>
+    </div>
+
+    <div id="help" class="over" hidden>
+        <div class="card wide" role="dialog" aria-label="Controls">
+            <h2>CONTROLS</h2>
+            <table>
+                <tr><th></th><th>KEYBOARD</th><th>CONTROLLER</th></tr>
+                <tr><td>Walk, run</td><td><kbd>A</kbd> <kbd>D</kbd>, <kbd>SHIFT</kbd></td><td><kbd>Left stick</kbd>, <kbd>L3</kbd></td></tr>
+                <tr><td>Jump</td><td><kbd>SPACE</kbd></td><td><kbd>A</kbd></td></tr>
+                <tr><td>Climb, depth, reel</td><td><kbd>W</kbd> <kbd>S</kbd></td><td><kbd>Stick up / down</kbd></td></tr>
+                <tr><td>Do what is offered</td><td><kbd>F</kbd></td><td><kbd>X</kbd></td></tr>
+                <tr><td>Use the item</td><td><kbd>CLICK</kbd></td><td><kbd>RT</kbd></td></tr>
+                <tr><td>Use the 2nd hand</td><td><kbd>RIGHT CLICK</kbd></td><td><kbd>LT</kbd></td></tr>
+                <tr><td>Other item</td><td><kbd>SCROLL</kbd> <kbd>1</kbd>–<kbd>8</kbd></td><td><kbd>LB</kbd> <kbd>RB</kbd></td></tr>
+                <tr><td>Bag</td><td><kbd>E</kbd></td><td><kbd>Y</kbd></td></tr>
+                <tr><td>Build and craft</td><td><kbd>B</kbd></td><td><kbd>View</kbd></td></tr>
+                <tr><td>Aim, move the building</td><td><kbd>MOUSE</kbd></td><td><kbd>Right stick</kbd></td></tr>
+                <tr><td>Drop the item</td><td><kbd>G</kbd></td><td><kbd>R3</kbd></td></tr>
+                <tr><td>Pause</td><td><kbd>ESC</kbd></td><td><kbd>Menu</kbd></td></tr>
+            </table>
+            <p class="pads">Another controller joins the game with its Menu button.</p>
+            <button data-do="back">BACK</button>
         </div>
     </div>
 
@@ -49,22 +96,34 @@
     <script src="spatial_db.js"></script>
     <script src="perlin.js"></script>
     <script src="difficulty.js"></script>
+    <script src="sound.js"></script>
+    <script src="effects.js"></script>
+    <script src="voxels.js"></script>
+    <script src="caves.js"></script>
     <script src="world.js"></script>
     <script src="dungeons.js"></script>
-    <script src="interactables.js"></script>
-    <script src="voxels.js"></script>
     <script src="lighting.js"></script>
     <script src="ui_menu.js"></script>
     <script src="inventory.js"></script>
     <script src="shop.js"></script>
     <script src="repair_shop.js"></script>
-    <script src="fishing.js"></script>
-    <script src="survival.js"></script>
-    <script src="player.js"></script>
-    <script src="crafting.js"></script>
     <script src="anvil.js"></script>
     <script src="chest_ui.js"></script>
+    <script src="crafting.js"></script>
+    <script src="build.js"></script>
+    <script src="actions.js"></script>
+    <script src="fishing.js"></script>
+    <script src="survival.js"></script>
     <script src="npcs.js"></script>
+    <script src="vehicles.js"></script>
+    <script src="town.js"></script>
+    <script src="moons.js"></script>
+    <script src="player.js"></script>
+    <script src="seats.js"></script>
+    <script src="pads.js"></script>
+    <script src="controls.js"></script>
+    <script src="save.js"></script>
+    <script src="menu.js"></script>
     <script src="game.js"></script>
 </body>
 

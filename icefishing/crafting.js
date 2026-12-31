@@ -1,404 +1,96 @@
 // crafting.js - Handles the Crafting/Building Interface using the hammer
-const Crafting = {
+let Crafting = {
     isOpen: false,
 
     // UI bounds for click detection
-    ui: {
-        x: 0, y: 0, w: 0, h: 0,
-        craftItemBounds: []
-    },
+    ui: { x: 0, y: 0, w: 0, h: 0, craftItemBounds: [] },
 
+    // What stands somewhere is placed with Build. What has 'item' goes into the bag.
     recipes: [
-        {
-            id: 'campfire',
-            name: 'Campfire',
-            description: 'Unlit. Use Flint & Steel.',
-            cost: { firewood: 2 },
-            icon: 'campfire_off',
-            onBuild: (playerX) => {
-                const col = World.getColumnAt(playerX);
-                if (!col || col.type === 'water') {
-                    Game.showMessage("Can't build campfire here!", 1.5);
-                    return false;
-                }
-                const fire = World.addCampfire(playerX, false);
-                if (fire) {
-                    fire.lit = false;
-                    Game.showMessage("Built Campfire! Light it with Flint & Steel.", 2);
-                    return true;
-                }
-                return false;
-            }
-        },
-        {
-            id: 'campfire_blue',
-            name: 'Blue Campfire',
-            description: 'Unlit. Repels zombies on Blood Moons.',
-            cost: { firewood: 6 },
-            icon: 'campfire_blue_off',
-            onBuild: (playerX) => {
-                const col = World.getColumnAt(playerX);
-                if (!col || col.type === 'water') {
-                    Game.showMessage("Can't build blue campfire here!", 1.5);
-                    return false;
-                }
-                const fire = World.addCampfire(playerX, true); // true = isBlue
-                if (fire) {
-                    fire.lit = false;
-                    Game.showMessage("Built Blue Campfire! Light it with Flint & Steel.", 2);
-                    return true;
-                }
-                return false;
-            }
-        },
-        {
-            id: 'torch',
-            name: 'Torch',
-            description: 'Unlit. Use Flint & Steel.',
-            cost: { firewood: 1 },
-            icon: 'torch_off',
-            onBuild: (playerX) => {
-                const col = World.getColumnAt(playerX);
-                if (!col || col.type === 'water') {
-                    Game.showMessage("Can't build torch here!", 1.5);
-                    return false;
-                }
-                const torch = World.addTorch(playerX, 100);
-                if (torch) {
-                    torch.lit = false;
-                    Game.showMessage("Built Torch! Light it with Flint & Steel.", 2);
-                    return true;
-                }
-                return false;
-            }
-        },
-        {
-            id: 'campfire_lit',
-            name: 'Lit Campfire',
-            description: 'Use Flint & Steel.',
-            cost: { firewood: 2 },
-            requiresItem: 'flint_steel',
-            icon: 'campfire_on',
-            onBuild: (playerX) => {
-                const col = World.getColumnAt(playerX);
-                if (!col || col.type === 'water') {
-                    Game.showMessage("Can't build campfire here!", 1.5);
-                    return false;
-                }
-                const fire = World.addCampfire(playerX, false);
-                if (fire) {
-                    fire.lit = true;
-                    Inventory.damageItemById('flint_steel', 1);
-                    Game.showMessage("Built a Lit Campfire!", 2);
-                    return true;
-                }
-                return false;
-            }
-        },
-        {
-            id: 'campfire_blue_lit',
-            name: 'Lit Blue Campfire',
-            description: 'Use Flint & Steel.',
-            cost: { firewood: 6 },
-            requiresItem: 'flint_steel',
-            icon: 'campfire_blue_on',
-            onBuild: (playerX) => {
-                const col = World.getColumnAt(playerX);
-                if (!col || col.type === 'water') {
-                    Game.showMessage("Can't build blue campfire here!", 1.5);
-                    return false;
-                }
-                const fire = World.addCampfire(playerX, true); // true = isBlue
-                if (fire) {
-                    fire.lit = true;
-                    Inventory.damageItemById('flint_steel', 1);
-                    Game.showMessage("Built a Lit Blue Campfire!", 2);
-                    return true;
-                }
-                return false;
-            }
-        },
-        {
-            id: 'torch_lit',
-            name: 'Lit Torch',
-            description: 'Use Flint & Steel.',
-            cost: { firewood: 1 },
-            requiresItem: 'flint_steel',
-            icon: 'torch',
-            onBuild: (playerX) => {
-                const col = World.getColumnAt(playerX);
-                if (!col || col.type === 'water') {
-                    Game.showMessage("Can't build torch here!", 1.5);
-                    return false;
-                }
-                const torch = World.addTorch(playerX, 100);
-                if (torch) {
-                    torch.lit = true;
-                    Inventory.damageItemById('flint_steel', 1);
-                    Game.showMessage("Built a Lit Torch!", 2);
-                    return true;
-                }
-                return false;
-            }
-        },
-        {
-            id: 'simple_bridge',
-            name: 'Simple Bridge',
-            description: 'Walk over water.',
-            cost: { firewood: 10 },
-            icon: 'simple_bridge',
-            onBuild: (playerX) => {
-                // Try several points in front of the player to find a gap
-                for (let dist = 1.0; dist <= 3.0; dist += 0.5) {
-                    const targetX = playerX + Player.facing * World.TILE_SIZE * dist;
-                    if (World.addBridge(targetX, Player.y)) {
-                        Game.showMessage('Built a bridge!', 2);
-                        return true;
-                    }
-                }
-                Game.showMessage('Cannot build here!', 2);
-                return false;
-            }
-        },
-        {
-            id: 'chest',
-            name: 'Chest',
-            description: 'Store items (8x5).',
-            cost: { firewood: 5 },
-            icon: 'item_chest',
-            onBuild: (playerX) => {
-                if (World.addChest(playerX)) {
-                    Game.showMessage('Placed a chest!', 2);
-                    return true;
-                } else {
-                    Game.showMessage("Can't place chest here!", 1.5);
-                    return false;
-                }
-            }
-        },
-        {
-            id: 'elevator',
-            name: 'Elevator',
-            description: 'Required for vertical shafts.',
-            cost: { firewood: 1, rock: 1 },
-            icon: 'elevator',
-            onBuild: (playerX) => {
-                const ds = Player.dungeonState;
-                if (!ds.inDungeon) {
-                    Game.showMessage("Can only build elevators in dungeons!", 2);
-                    return false;
-                }
-
-                const dungeon = ds.dungeon;
-                const dungeonIdx = Dungeons.dungeons.indexOf(dungeon);
-                const nodeKey = ds.currentNodeKey;
-                const node = dungeon.nodes[nodeKey];
-
-                // Check if this is a room that needs an elevator (has a vertical connection)
-                // Also check nextNodeKey if current is not a shaft, to allow building while "on the rail"
-                const checkNodeForShaft = (nKey) => {
-                    console.log("checkNodeForShaft:")
-                    const n = dungeon.nodes[nKey];
-                    if (!n) return false;
-                    for (const neighborKey of n.connections) {
-                        const neighbor = dungeon.nodes[neighborKey];
-                        if (neighbor.y !== n.y) return true;
-                    }
-                    return false;
-                };
-
-                let isShaft = checkNodeForShaft(nodeKey);
-                let targetNodeKey = nodeKey;
-
-                if (!isShaft && ds.closestNodeKey && ds.closestNodeKey !== nodeKey) {
-                    console.log("checkNodeForShaft:isShaft")
-                    if (checkNodeForShaft(ds.closestNodeKey)) {
-                        isShaft = true;
-                        targetNodeKey = ds.closestNodeKey;
-                    }
-                }
-
-                if (!isShaft) {
-                    Game.showMessage("No shaft here to install an elevator!", 2);
-                    return false;
-                }
-
-                const finalNode = dungeon.nodes[targetNodeKey];
-                const roomCenter = dungeon.worldX + finalNode.x * Dungeons.ROOM_SIZE + 10;
-                const roomBottom = dungeon.surfaceY - finalNode.y * Dungeons.ROOM_SIZE - 20;
-
-                let builtAny = false;
-
-                // Recursive helper to build up/down the shaft
-                const buildShaft = (currentNodeKey) => {
-                    const cNode = dungeon.nodes[currentNodeKey];
-                    const cRoomCenter = dungeon.worldX + cNode.x * Dungeons.ROOM_SIZE + 10;
-                    const cRoomBottom = dungeon.surfaceY - cNode.y * Dungeons.ROOM_SIZE - 20;
-
-                    if (World.addElevator(cRoomCenter, cRoomBottom, dungeonIdx, currentNodeKey)) {
-                        builtAny = true;
-                    }
-
-                    for (const neighborKey of cNode.connections) {
-                        const neighbor = dungeon.nodes[neighborKey];
-                        // If horizontal, ignore
-                        if (neighbor.x !== cNode.x) continue;
-
-                        const hasElevator = World.elevators.some(e => e.dungeonIdx === dungeonIdx && e.nodeKey === neighborKey);
-                        if (!hasElevator) {
-                            buildShaft(neighborKey);
-                        }
-                    }
-                };
-
-                buildShaft(targetNodeKey);
-
-                if (builtAny) {
-                    Game.showMessage('Installed a vertical elevator shaft!', 2);
-                    return true;
-                } else {
-                    Game.showMessage('Elevator already installed here!', 2);
-                    return false;
-                }
-            }
-        }
+        { id: 'campfire', name: 'Campfire', description: 'Warmth, light and cooked fish.', cost: { firewood: 2 }, icon: 'campfire_on' },
+        { id: 'campfire_blue', name: 'Blue Campfire', description: 'Keeps most away, even under a moon.', cost: { firewood: 6 }, icon: 'campfire_blue_on' },
+        { id: 'torch', name: 'Torch', description: 'A light for the hand or the ground.', cost: { firewood: 1 }, icon: 'torch', item: 'torch' },
+        { id: 'chest', name: 'Chest', description: 'Store items (8x5).', cost: { firewood: 5 }, icon: 'item_chest' },
+        { id: 'simple_bridge', name: 'Simple Bridge', description: 'Walk over water.', cost: { firewood: 10 }, icon: 'simple_bridge' },
+        { id: 'wall_wood', name: 'Wooden Wall', description: 'Keeps monsters out for a while.', cost: { firewood: 4 }, icon: 'wall_wood' },
+        { id: 'wall_stone', name: 'Stone Wall', description: 'Three times as strong as wood.', cost: { rock: 6 }, icon: 'wall_stone' },
+        { id: 'door', name: 'Door', description: 'A wall that you can open.', cost: { firewood: 6 }, icon: 'door_closed' },
+        { id: 'stakes', name: 'Stakes', description: 'Hurt every monster that walks over them.', cost: { firewood: 5 }, icon: 'stakes' },
+        { id: 'ladder', name: 'Ladder', description: 'For holes and tunnels under the ground.', cost: { firewood: 3 }, icon: 'ladder' },
+        { id: 'lamp', name: 'Lamp', description: 'A light that never goes out.', cost: { iron: 2, firewood: 2 }, icon: 'lamp' },
+        { id: 'rack', name: 'Drying Rack', description: 'Turns raw fish into smoked fish by itself.', cost: { firewood: 6 }, icon: 'rack' },
+        { id: 'ice_hut', name: 'Ice Hut', description: 'Shelter on the ice, warm enough to fish in.', cost: { firewood: 12 }, icon: 'ice_hut' },
+        { id: 'cabin', name: 'Log Cabin', description: 'A home: the best shelter, and a bed.', cost: { firewood: 25, rock: 10 }, icon: 'cabin' },
+        { id: 'axe', name: 'Axe', description: 'Chops trees. Also a weapon.', cost: { iron: 2, firewood: 2 }, icon: 'axe', item: 'axe' },
+        { id: 'pickaxe', name: 'Pickaxe', description: 'Mines rocks, ore and tunnels.', cost: { iron: 2, firewood: 2 }, icon: 'pickaxe', item: 'pickaxe' },
+        { id: 'ice_drill', name: 'Ice Drill', description: 'Makes a hole into the ice.', cost: { iron: 3 }, icon: 'ice_drill', item: 'ice_drill' },
+        { id: 'sword', name: 'Iron Sword', description: 'The best thing against what lives below.', cost: { iron: 6, firewood: 1 }, icon: 'sword', item: 'sword' },
+        { id: 'coat', name: 'Fur Coat', description: 'Much warmer than a hide. Also stops blows.', cost: { hide: 2, iron: 1 }, icon: 'coat', item: 'coat' },
+        // From: how often the Beacon has to be lit
+        { id: 'moon_blade', from: 1, name: 'Moon Blade', description: 'Cuts all in reach, and chills them.', cost: { iron: 8, moon_shard: 4 }, icon: 'moon_blade', item: 'moon_blade' },
+        { id: 'king_coat', from: 2, name: 'King\'s Coat', description: 'Warm down to -45, stops half of a blow.', cost: { hide: 3, moon_shard: 5 }, icon: 'king_coat', item: 'king_coat' },
+        { id: 'wall_iron', from: 2, name: 'Iron Wall', description: 'Holds three times as long as stone.', cost: { iron: 3, rock: 4 }, icon: 'wall_iron' },
+        { id: 'post', from: 3, name: 'Arrow Tower', description: 'Shoots at what comes near.', cost: { iron: 6, firewood: 15 }, icon: 'post' },
+        { id: 'moon_lamp', from: 4, name: 'Moon Lamp', description: 'Most of them fear it, whatever the moon.', cost: { iron: 4, moon_shard: 3 }, icon: 'moon_lamp' }
     ],
 
-    init() {
-        this.isOpen = false;
-    },
+    known() { return this.recipes.filter(r => !r.from || r.from <= Moons.stage()); },
+
+    init() { this.isOpen = false; },
 
     toggle() {
-        this.isOpen = !this.isOpen;
-        if (this.isOpen) {
-            Inventory.isOpen = true;
-            Game.showMessage("Crafting Menu Opened", 1.5);
-        } else {
-            this.close();
-        }
+        if (this.isOpen) { Game.closeMenus(); return; }
+        if (!Inventory.hasItem('hammer')) { Game.showMessage('You need a hammer to build.', 1.5); return; }
+        if (Build.active) Build.stop();
+        this.isOpen = Inventory.isOpen = true;
+        Seats.cur.focus = null;
+    },
+    close() { this.isOpen = false; },
+
+    handleMouseDown(x, y, w, h, shift, ctrl, button) {
+        const b = this.ui.craftItemBounds.find(b => UIMenu.inside(b, x, y));
+        if (b) { this.craftItem(b.item, button); return true; }
+        if (UIMenu.inside(this.ui.fix, x, y)) { Game.closeMenus(); Build.start('fix'); return true; }
+        return UIMenu.inside(this.ui, x, y);
+    },
+    spots() {
+        const out = this.ui.craftItemBounds.map((b, i) => UIMenu.spot('craft' + i, b, { recipe: b.item, first: i === 0 }));
+        if (this.ui.fix) out.push(UIMenu.spot('fix', this.ui.fix));
+        return out;
     },
 
-    close() {
-        this.isOpen = false;
-        if (Shop.isOpen || RepairShop.isOpen || Anvil.isOpen) return; // let inventory naturally follow the next window or close
-        Inventory.isOpen = false;
-    },
-
-    handleMouseDown(mouseX, mouseY, canvasW, canvasH, button = 0) {
-        if (!this.isOpen) return false;
-
-        for (let i = 0; i < this.ui.craftItemBounds.length; i++) {
-            const b = this.ui.craftItemBounds[i];
-            if (mouseX >= b.x && mouseX <= b.x + b.w && mouseY >= b.y && mouseY <= b.y + b.h) {
-                this.craftItem(b.recipeIndex, button);
-                return true;
-            }
-        }
-
-        // If clicked inside the UI window but not on a button, still consume the click
-        if (mouseX >= this.ui.x && mouseX <= this.ui.x + this.ui.w && mouseY >= this.ui.y && mouseY <= this.ui.y + this.ui.h) {
-            return true;
-        }
-
-        return false;
-    },
-
-    craftItem(recipeIndex, button = 0) {
-        const recipe = this.recipes[recipeIndex];
-
-        if (!Inventory.canAfford(recipe.cost)) {
-            Game.showMessage('Not enough materials!', 1.5);
-            return;
-        }
-
-        // Attempt build
-        Player.startAction(1.5, 'chopping', () => {
-            let success = false;
-
-            if (button === 2 && !recipe.id.includes('campfire')) {
-                // Right click -> put in second hand instead of building in world
-                success = true;
-
-                let isLit = recipe.id.includes('_lit');
-                let itemToGive = { ...Inventory.ITEMS['torch'], count: 1, lit: isLit };
-                if (Inventory.ITEMS['torch'].maxDurability) {
-                    itemToGive.durability = Inventory.ITEMS['torch'].maxDurability;
-                }
-
-                Inventory.moveToSecondHand(itemToGive);
-                // The cost of flint_steel for the lit version was defined in recipe.requiresItem and handled in onBuild.
-                // We must handle damage manually here since onBuild is skipped.
-                if (isLit) {
-                    Inventory.damageItemById('flint_steel', 1);
-                }
-                Game.showMessage(`Crafted ${recipe.name} to Second Hand!`, 2);
-            } else {
-                success = recipe.onBuild(Player.x);
-            }
-
-            if (success) {
-                Inventory.payCost(recipe.cost);
-
-                // Damage hammer
-                for (let i = 0; i < Inventory.HOTBAR_SIZE; i++) {
-                    let item = Inventory.hotbar[i];
-                    if (item && item.id === 'hammer') {
-                        item.durability -= 1;
-                        if (item.durability <= 0) {
-                            Inventory.hotbar[i] = null;
-                            Game.showMessage('Hammer broke!', 2);
-                            this.close();
-                        }
-                        break;
-                    }
-                }
-            }
-        });
-
-        // Close UI while building
-        this.close();
+    craftItem(recipe, button = 0) {
+        if (!Inventory.canAfford(recipe.cost)) { Game.showMessage('Not enough materials!', 1.5); Sound.play('no'); return; }
+        Game.closeMenus();
+        if (!recipe.item) { Build.start(recipe.id); return; }
+        Player.startAction(1.2, 'chopping', () => {
+            if (!Inventory.payCost(recipe.cost)) return;
+            const item = Inventory.createItem(recipe.item);
+            if (item.id === 'torch') item.lit = false;
+            if (button === 2) Inventory.moveToSecondHand(item); else Inventory.give(item);
+            Inventory.damageItemById('hammer', 1);
+            Quests.note('build', recipe.id, 1);
+            Game.showMessage(`Crafted ${recipe.name}!`, 2);
+        }, () => Sound.play('build', Player.x));
     },
 
     render(ctx, canvasW, canvasH) {
         if (!this.isOpen) return;
-
         const bounds = UIMenu.renderMenuBase(ctx, canvasW, canvasH, 'CRAFTING', this);
-
-        const visibleRecipes = this.recipes
-            .map((r, index) => ({ ...r, originalIndex: index }))
-            .filter(r => !r.requiresItem || Inventory.hasItem(r.requiresItem, 1));
-
-        this.ui.craftItemBounds = UIMenu.renderLeftGrid(ctx, bounds, 'Select an item to build:', visibleRecipes, (c, recipe, i, sx, sy, slotSize) => {
-            // Icon
-            Inventory.renderItemIcon(c, { id: recipe.icon, stackable: false, lit: recipe.id.includes('_lit') }, sx + 8, sy + 8, slotSize - 16);
-
-            // Can afford?
-            const afford = Inventory.canAfford(recipe.cost);
-            if (!afford) {
-                c.fillStyle = 'rgba(255, 0, 0, 0.3)';
-                c.fillRect(sx, sy, slotSize, slotSize);
-            }
-
+        this.ui.craftItemBounds = UIMenu.renderLeftGrid(ctx, bounds, 'Select an item to build:', this.known(), (c, recipe, i, sx, sy, size) => {
+            const [w, h] = Build.pictureSize(recipe.id), k = Math.min((size - 12) / w, (size - 12) / h);
+            Assets.draw(c, recipe.icon, sx + (size - w * k) / 2, sy + (size - h * k) / 2, w * k, h * k);
+            if (!Inventory.canAfford(recipe.cost)) { c.fillStyle = 'rgba(255, 0, 0, 0.3)'; c.fillRect(sx, sy, size, size); }
             // Cost tags
-            let cIdx = 0;
-            const costKeys = Object.keys(recipe.cost);
-            const tagW = costKeys.length * 36;
-            let startTx = sx + slotSize / 2 - tagW / 2;
-
-            for (const key of costKeys) {
-                const amount = recipe.cost[key];
-                Inventory.renderItemIcon(c, { id: key, stackable: false }, startTx + cIdx * 36, sy + slotSize + 12, 14);
-                c.fillStyle = Inventory.hasItem(key, amount) ? '#a3d2ca' : '#ff7b54';
+            const keys = Object.keys(recipe.cost), x0 = sx + size / 2 - 14; // One below the other
+            keys.forEach((key, j) => {
+                Inventory.renderItemIcon(c, { id: key }, x0 - 1, sy + size + 3 + j * 13, 13);
+                c.fillStyle = Inventory.hasItem(key, recipe.cost[key]) ? '#a3d2ca' : '#ff7b54';
                 c.font = '10px monospace';
-                c.textAlign = 'left';
-                c.fillText(`${amount}`, startTx + cIdx * 36 + 18, sy + slotSize + 22);
-                cIdx++;
-            }
+                c.fillText(recipe.cost[key], x0 + 15, sy + size + 13 + j * 13);
+            });
         });
-
-        // Remap the interaction bounds for crafting click targeting
-        this.ui.craftItemBounds.forEach(b => {
-            b.recipeIndex = b.item.originalIndex;
-        });
+        const panel = UIMenu.renderRightPanel(ctx, bounds, 'What you built:', 'Repair or take down');
+        this.ui.fix = UIMenu.renderActionButton(ctx, panel, bounds.y + 90, 0, 'REPAIR', '#336633');
     }
 };

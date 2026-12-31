@@ -1,8 +1,6 @@
 // ui_menu.js - Generic utility for rendering standardized menus
 
 const UIMenu = {
-    activeMenu: null,
-
     // Shared dimensions
     width: 620,
     height: 320,
@@ -19,20 +17,24 @@ const UIMenu = {
         slotBorder: 'rgba(100,150,200,0.5)'
     },
 
-    // Check if any menu is occupying UI space
-    isOpen() {
-        return this.activeMenu !== null;
-    },
+    inside(b, x, y) { return !!b && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h; },
+    // The same as a place for a controller, by its middle
+    spot(key, b, more = {}) { return { key, x: b.x + b.w / 2, y: b.y + b.h / 2, w: b.w, h: b.h, ...more }; },
 
-    // Get bounds for inventory to position itself below the menu
-    getActiveMenuBounds() {
-        if (!this.isOpen()) return null;
-        return {
-            x: this.activeMenu.x,
-            y: this.activeMenu.y,
-            w: this.activeMenu.w,
-            h: this.activeMenu.h
-        };
+    // What something is, below or above it
+    tip(ctx, x, y, title, lines, canvasW, canvasH) {
+        ctx.font = 'bold 13px monospace';
+        let w = ctx.measureText(title).width;
+        ctx.font = '11px monospace';
+        for (const l of lines) w = Math.max(w, ctx.measureText(l).width);
+        w += 20;
+        const h = 26 + lines.length * 15, tx = Math.max(6, Math.min(canvasW - w - 6, x - w / 2)), ty = y - h - 34 < 4 ? y + 34 : y - h - 34;
+        ctx.fillStyle = '#0c1424'; ctx.strokeStyle = this.colors.border; ctx.lineWidth = 1;
+        ctx.fillRect(tx, ty, w, h); ctx.strokeRect(tx, ty, w, h);
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#ffcc66'; ctx.font = 'bold 13px monospace'; ctx.fillText(title, tx + 10, ty + 17);
+        ctx.fillStyle = '#b8c8d8'; ctx.font = '11px monospace';
+        lines.forEach((l, i) => ctx.fillText(l, tx + 10, ty + 33 + i * 15));
     },
 
     // Helper to calculate Y position to bottom-align with a 100px margin
@@ -40,24 +42,15 @@ const UIMenu = {
         return canvasH - this.height - 100;
     },
 
+    // Left edge of what is next to the inventory
+    besideX(canvasW, w) {
+        return (canvasW - (Inventory.WIDTH + 24 + w)) / 2 + Inventory.WIDTH + 24;
+    },
+
     renderMenuBase(ctx, canvasW, canvasH, title, sourceObject) {
-        // Center the combined unit (Inventory + Gap + Menu)
-        // Inventory Width = 448, Gap = 20, Menu Width = 620
-        const invTotalW = 448;
-        const combinedW = invTotalW + 20 + this.width;
-        const invStartX = (canvasW - combinedW) / 2;
-
-        const x = invStartX + invTotalW + 20;
+        const x = this.besideX(canvasW, this.width);
         const y = this.calculateYPosition(canvasW, canvasH);
-
-        // Save bounds to active menu tracking
-        this.activeMenu = { x, y, w: this.width, h: this.height };
-        if (sourceObject && sourceObject.ui) {
-            sourceObject.ui.x = x;
-            sourceObject.ui.y = y;
-            sourceObject.ui.w = this.width;
-            sourceObject.ui.h = this.height;
-        }
+        if (sourceObject && sourceObject.ui) Object.assign(sourceObject.ui, { x, y, w: this.width, h: this.height });
 
         // Background
         ctx.fillStyle = this.colors.bg;
@@ -150,7 +143,7 @@ const UIMenu = {
     // Helper to draw standard interaction button beneath action slot
     renderActionButton(ctx, panelBounds, slotY, slotSize, label, colorHex) {
         const { rx, ry, rw, rh } = panelBounds;
-        const btnW = 80;
+        const btnW = 116;
         const btnH = 24;
         const btnX = rx + (rw - btnW) / 2;
         const btnY = slotY + slotSize + 20;
@@ -167,5 +160,77 @@ const UIMenu = {
         ctx.textAlign = 'left';
 
         return { x: btnX, y: btnY, w: btnW, h: btnH };
+    }
+};
+
+// Places that hold an item, in all menus: { key, x, y, s, get(), set(item) }.
+// takes(item) tells whether it may lie there, with a reason if not.
+const Slots = {
+    at(list, x, y) { return list.find(o => x >= o.x && x < o.x + o.s && y >= o.y && y < o.y + o.s); },
+
+    down(list, x, y, shift, ctrl, button) {
+        const slot = this.at(list, x, y);
+        if (!slot) return false;
+        const item = slot.get();
+        if (Inventory.dragItem || !item) return true;
+        if (button === 2) {
+            slot.set(null);
+            if (slot.key === 'second' || slot.key === 'cloth') Inventory.give(item); else Inventory.moveToSecondHand(item);
+        } else if (item.stackable && item.count > 1 && (shift || ctrl)) {
+            const n = ctrl ? 1 : Math.max(1, Math.floor(item.count / 2));
+            Inventory.dragItem = { ...item, count: n };
+            slot.set({ ...item, count: item.count - n });
+            Inventory.dragSource = { slot };
+        } else {
+            Inventory.dragItem = item;
+            slot.set(null);
+            Inventory.dragSource = { slot };
+        }
+        Sound.play('tick');
+        return true;
+    },
+
+    up(list, x, y) {
+        const slot = this.at(list, x, y), item = Inventory.dragItem;
+        if (!slot) return false;
+        const why = slot.takes ? slot.takes(item) : true;
+        if (why !== true && Inventory.dragSource?.slot?.key !== slot.key) { Game.showMessage(why, 1.5); return true; }
+        const there = slot.get(), src = Inventory.dragSource;
+        if (src?.type === 'shop_buy') {
+            if (there && !(there.id === item.id && item.stackable && there.count < there.maxStack)) { Game.showMessage('Cannot place item there!', 1.5); return true; }
+            if (!Shop.pay(src.index)) return true;
+        }
+        Inventory.dragItem = Inventory.dragSource = null;
+        if (there && there.id === item.id && item.stackable) {
+            const add = Math.min(item.count, there.maxStack - there.count);
+            slot.set({ ...there, count: there.count + add });
+            if (item.count > add) { Inventory.dragItem = { ...item, count: item.count - add }; Inventory.dragSource = src; }
+        } else {
+            slot.set(item);
+            if (there) { Inventory.dragItem = there; Inventory.dragSource = { slot }; }
+        }
+        Sound.play('tick');
+        return true;
+    },
+
+    // Puts an item into some of these, first on top of the same. Gives what is left.
+    fill(list, item) {
+        let n = item.count || 1;
+        const ok = list.filter(s => !s.takes || s.takes(item) === true);
+        if (item.stackable) for (const s of ok) {
+            const there = s.get();
+            if (n > 0 && there && there.id === item.id && there.count < there.maxStack) { const add = Math.min(n, there.maxStack - there.count); s.set({ ...there, count: there.count + add }); n -= add; }
+        }
+        for (const s of ok) if (n > 0 && !s.get()) { const add = Math.min(n, item.maxStack || 1); s.set({ ...item, count: add }); n -= add; }
+        return n > 0 ? { ...item, count: n } : null;
+    },
+
+    spots(list) { return list.map(o => ({ key: o.key, x: o.x + o.s / 2, y: o.y + o.s / 2, w: o.s, h: o.s, item: o.get(), slot: o })); },
+
+    draw(ctx, o, bg, border, wide = 1) {
+        ctx.fillStyle = bg; ctx.fillRect(o.x, o.y, o.s, o.s);
+        ctx.strokeStyle = border; ctx.lineWidth = wide; ctx.strokeRect(o.x, o.y, o.s, o.s);
+        const item = o.get();
+        if (item) Inventory.renderItemIcon(ctx, item, o.x + 6, o.y + 6, o.s - 12);
     }
 };

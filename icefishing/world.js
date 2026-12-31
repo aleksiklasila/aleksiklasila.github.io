@@ -1,27 +1,29 @@
-// world.js — Sky, mountains, surface objects (terrain is now in voxels.js)
+// world.js — The land, what stands on it, sky and mountains (terrain is in voxels.js)
 const World = {
     TILE_SIZE: 40,
     WORLD_WIDTH: 5000,
-    // These are now initialized as proxies in generate()
+    TOWN: 36,           // columns from the middle to the edge of the town
     columns: [],
-    trees: null,
-    fishingHoles: null,
-    campfires: null,
-    tents: null,
-    torches: null,
-    groundItems: null,
-    shop: null,
-    repairShop: null,
-    fishEggs: null,
-    treeEggs: null,
-    bridges: null,
-    rocks: null,
-    rockEggs: null,
-    chests: null,
-    tombstones: null,
-    gates: null,
-    polarBearEggs: null,
-    elevators: null,
+    seed: 0,
+
+    // Collections that all players share, see spatial_db.js. What stands
+    // somewhere has x and y: the place of its feet.
+    COLLECTIONS: ['trees', 'fishingHoles', 'campfires', 'tents', 'torches', 'groundItems', 'fishEggs', 'treeEggs', 'bridges', 'rocks',
+        'rockEggs', 'chests', 'tombstones', 'gates', 'polarBearEggs', 'elevators', 'structures', 'vehicles', 'props', 'digs',
+        'buildings', 'quests', 'dungeonStates'],
+
+    // Numbers by chance that are the same for the same seed
+    random(seed) {
+        let a = seed | 0;
+        return () => {
+            a = (a + 0x6D2B79F5) | 0;
+            let t = Math.imul(a ^ (a >>> 15), 1 | a);
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+    },
+
+    originX() { return Math.floor(this.WORLD_WIDTH / 2) * this.TILE_SIZE; },
 
     // Smoothly cap terrain Y to stay within voxel grid bounds [-700, 500]
     // Capping at [-650, 450] for a safe buffer
@@ -40,249 +42,105 @@ const World = {
     },
 
     generate(seed) {
-        this.seed = seed || (Math.random() * 100000) | 0;
+        this.seed = seed || (Math.random() * 100000 | 0) + 1;
         Perlin.seed(this.seed);
         this.columns = [];
-
-        // Tiny deterministic LCG random generator for world gen
-        const rng = {
-            state: this.seed,
-            next: function () {
-                this.state = (this.state * 9301 + 49297) % 233280;
-                return this.state / 233280;
-            }
-        };
-
-        // Use SpatialSyncDB collections for synced entities, completely clearing previous state on reload
-        this.trees = SpatialSyncDB.createCollection('trees', []);
-        this.fishingHoles = SpatialSyncDB.createCollection('fishingHoles', []);
-        this.campfires = SpatialSyncDB.createCollection('campfires', []);
-        this.tents = SpatialSyncDB.createCollection('tents', []);
-        this.torches = SpatialSyncDB.createCollection('torches', []);
-        this.groundItems = SpatialSyncDB.createCollection('groundItems', []);
-        this.fishEggs = SpatialSyncDB.createCollection('fishEggs', []);
-        this.treeEggs = SpatialSyncDB.createCollection('treeEggs', []);
-        this.bridges = SpatialSyncDB.createCollection('bridges', []);
-        this.rocks = SpatialSyncDB.createCollection('rocks', []);
-        this.rockEggs = SpatialSyncDB.createCollection('rockEggs', []);
-        this.chests = SpatialSyncDB.createCollection('chests', []);
-        this.tombstones = SpatialSyncDB.createCollection('tombstones', []);
-        this.gates = SpatialSyncDB.createCollection('gates', []);
-        this.polarBearEggs = SpatialSyncDB.createCollection('polarBearEggs', []);
-        this.elevators = SpatialSyncDB.createCollection('elevators', []);
-
-        // Explicitly clear them so they don't carry over between reloads locally
-        this.trees.length = 0;
-        this.fishingHoles.length = 0;
-        this.campfires.length = 0;
-        this.tents.length = 0;
-        this.torches.length = 0;
-        this.groundItems.length = 0;
-        this.bridges.length = 0;
-        this.rocks.length = 0;
-        this.chests.length = 0;
-        this.tombstones.length = 0;
-        this.gates.length = 0;
-        this.elevators.length = 0;
+        const rng = this.random(this.seed);
+        for (const name of this.COLLECTIONS) this[name] = SpatialSyncDB.createCollection(name);
 
         const centerCol = Math.floor(this.WORLD_WIDTH / 2);
 
-        let dungeonCols = new Set();
-        dungeonCols.add(centerCol); // Add entrance at origin
-
-        // Populate entrances every +200m (roughly)
-        let currCol = centerCol;
-        while (currCol < this.WORLD_WIDTH - 50) {
-            currCol += 200 + Math.floor((rng.next() - 0.5) * 40);
-            dungeonCols.add(currCol);
+        // Ways into the ground: one in the town, then about every 200 m
+        const dungeonCols = [centerCol];
+        for (const way of [1, -1]) {
+            for (let c = centerCol; ;) {
+                c += way * (200 + Math.floor((rng() - 0.5) * 40));
+                if (c < 60 || c > this.WORLD_WIDTH - 60) break;
+                dungeonCols.push(c);
+            }
         }
-
-        // Populate entrances every -200m (roughly)
-        currCol = centerCol;
-        while (currCol > 50) {
-            currCol -= 200 + Math.floor((rng.next() - 0.5) * 40);
-            dungeonCols.add(currCol);
-        }
+        // Small places with a trader, far out
+        const outposts = [-1250, -620, 540, 1180].map(o => centerCol + o + Math.floor((rng() - 0.5) * 60))
+            .map(c => { const n = dungeonCols.reduce((a, b) => Math.abs(b - c) < Math.abs(a - c) ? b : a); return Math.abs(n - c) < 45 ? n + 55 : c; });
 
         Dungeons.init();
 
+        // Linearly blends a plateau into the terrain
+        const applyPlateau = (height, dist, flat, blend, target) => dist < flat ? target : dist < flat + blend ? target + (height - target) * (dist - flat) / blend : height;
+        const nearest = (list, x) => list.reduce((d, c) => Math.min(d, Math.abs(c - x)), 9999);
+        const ways = dungeonCols.slice(1);
+
         for (let x = 0; x < this.WORLD_WIDTH; x++) {
-            const nx = x / 50; // Increased frequency from 80, but much less than 20
+            const nx = x / 50;
             const elevation = Perlin.fbm(nx, 0, 5, 2.0, 0.5) * 1.2;
             const detail = Perlin.fbm(nx, 10, 3, 2.0, 0.4) * 0.3;
-            const current = Math.abs(Perlin.fbm(nx, 50, 4, 3.0, 0.6)); // Higher frequency and octaves for more gaps
+            const current = Math.abs(Perlin.fbm(nx, 50, 4, 3.0, 0.6));
 
-            // Scale terrain amplitude with distance from center (continuous)
-            const terrainMult = Difficulty.getTerrainMultiplier(x, centerCol);
-            let height = (elevation + detail) * terrainMult;
+            // Terrain grows with the distance from the center
+            let height = (elevation + detail) * Difficulty.getTerrainMultiplier(x, centerCol);
+            const distFromCenter = Math.abs(x - centerCol), dungeonDist = nearest(ways, x), outpostDist = nearest(outposts, x);
 
-            // Force a flat, elevated town center plateau around the origin (spawn)
-            const distFromCenter = Math.abs(x - centerCol);
-
-            let dungeonDist = 9999;
-            // The dungeon exactly at spawn is skipped in this loop, handled by town plateau instead
-            for (let dc of dungeonCols) {
-                if (dc === centerCol) continue; // Town handles center
-                let d = Math.abs(x - dc);
-                if (d < dungeonDist) dungeonDist = d;
-            }
-
-            // Helper to linearly blend a plateau into existing terrain
-            const applyPlateau = (currentHeight, dist, flatRadius, blendRadius, targetHeight) => {
-                if (dist < flatRadius) {
-                    return targetHeight;
-                } else if (dist < flatRadius + blendRadius) {
-                    let blend = (dist - flatRadius) / blendRadius;
-                    return (targetHeight * (1 - blend)) + (currentHeight * blend);
-                }
-                return currentHeight;
-            };
-
-            // 1. Generate dungeon islands (they can be overwritten by town if nearby)
-            let dungeonTargetH = Math.max(0.15, height * 0.5 + 0.15);
-            height = applyPlateau(height, dungeonDist, 10, 20, dungeonTargetH);
-
-            // 2. Generate town plateau (takes absolute precedence)
-            let townTargetH = 0.33 + (elevation + detail) * 0.05;
-            height = applyPlateau(height, distFromCenter, 15, 25, townTargetH);
+            height = applyPlateau(height, dungeonDist, 10, 20, Math.max(0.15, height * 0.5 + 0.15));
+            height = applyPlateau(height, outpostDist, 9, 18, 0.3);
+            // The town takes precedence
+            height = applyPlateau(height, distFromCenter, this.TOWN + 2, 25, 0.33 + (elevation + detail) * 0.03);
 
             let type;
             if (height > 0.03) type = 'ground';
             else if (height > 0.01) type = 'shore';
-            else type = (current > 0.35 && height < -0.5) ? 'water' : 'ice'; // Balanced threshold (original 0.4, 0.33 was too common for user?)
+            else type = (current > 0.35 && height < -0.5) ? 'water' : 'ice';
 
-            let surfaceY = height * 300;
+            const surfaceY = this.smoothCapY(height * 300);
+            this.columns.push({ x, surfaceY, height, type, current });
 
-            // Smoothly cap surfaceY to prevent it from going outside voxel grid vertical limits
-            surfaceY = this.smoothCapY(surfaceY);
-
-            this.columns.push({ x, surfaceY, height, type, current, snowDepth: rng.next() * 3 + 1 });
-
-            if (type === 'ground' && height > 0.06) {
-                const treeDensity = Perlin.fbm(nx, 100, 2, 2.0, 0.5);
-                if (treeDensity > 0 && rng.next() < 0.80) {
-                    this.trees.push({
-                        id: 'tree_' + x,
-                        x: x * this.TILE_SIZE + rng.next() * 20 - 10,
-                        groundCol: x,
-                        type: (rng.next() * 3) | 0,
-                        alive: true
-                    });
-                }
-                // Rocks spawn on higher ground with some randomness (rarer)
-                if (height > 0.1 && rng.next() < 0.083) {
-                    this.rocks.push({
-                        id: 'rock_' + x,
-                        x: x * this.TILE_SIZE + rng.next() * 20 - 10,
-                        groundCol: x,
-                        alive: true
-                    });
-                }
-                // Polar Bears spawn randomly on ground
-                if (rng.next() < 0.04 && distFromCenter > 50) { // ~100 Polar Bears total, away from spawn
-                    NPCs.entities.push({
-                        id: 'pb_' + x,
-                        type: 'polar_bear',
-                        x: x * this.TILE_SIZE,
-                        y: surfaceY,
-                        vx: 0,
-                        vy: 0,
-                        speed: 110,
-                        hp: 80,
-                        maxHp: 80,
-                        facing: 1,
-                        wanderTimer: 0,
-                        attackTimer: 0,
-                        directionCooldown: 0,
-                        aggro: false
-                    });
-                }
-            }
+            if (type !== 'ground' || height <= 0.06 || distFromCenter < this.TOWN + 1 || outpostDist < 8) continue;
+            const at = x * this.TILE_SIZE + rng() * 20 - 10;
+            if (dungeonDist > 2 && Perlin.fbm(nx, 100, 2, 2.0, 0.5) > 0 && rng() < 0.80) this.trees.push({ id: 'tree_' + x, x: at, groundCol: x, type: (rng() * 3) | 0, alive: true });
+            if (dungeonDist > 2 && height > 0.1 && rng() < 0.083) this.rocks.push({ id: 'rock_' + x, x: at, groundCol: x, alive: true });
+            if (rng() < 0.035 && distFromCenter > this.TOWN + 40 && !Network.isClient) NPCs.spawn('polar_bear', x * this.TILE_SIZE, surfaceY, { id: 'pb_' + x });
         }
 
-        // Place the shop relatively close to spawn
-        let spawnCol = Math.floor(this.WORLD_WIDTH / 2);
-        for (let i = spawnCol; i < this.WORLD_WIDTH; i++) {
-            if (this.columns[i].type === 'ground' && this.columns[i].height > 0.1) {
-                // Place shops symmetrically around the spawn point
-                this.shop = {
-                    id: 'shop_0',
-                    x: (i - 3) * this.TILE_SIZE,
-                    surfaceY: this.columns[i - 3].surfaceY
-                };
-
-                // Place repair shop on the other side
-                let repairIdx = i + 3;
-                this.repairShop = {
-                    id: 'repair_0',
-                    x: repairIdx * this.TILE_SIZE,
-                    surfaceY: this.columns[repairIdx].surfaceY
-                };
-
-                // Place gates at the edges of the plateau
-                const gateOffset = 14;
-                const g1x = (centerCol - gateOffset) * this.TILE_SIZE;
-                const g1y = this.columns[centerCol - gateOffset].surfaceY;
-                const g2x = (centerCol + gateOffset) * this.TILE_SIZE;
-                const g2y = this.columns[centerCol + gateOffset].surfaceY;
-                this.gates.push({ id: 'gate_1', x: g1x, surfaceY: g1y, open: false, durability: 100, maxDurability: 100 });
-                this.gates.push({ id: 'gate_2', x: g2x, surfaceY: g2y, open: false, durability: 100, maxDurability: 100 });
-
-                // Add permanent lit torches above gates
-                this.torches.push({ id: 'torch_g1', x: g1x, surfaceY: g1y + 100, fuel: -1, lit: true, permanent: true });
-                this.torches.push({ id: 'torch_g2', x: g2x, surfaceY: g2y + 100, fuel: -1, lit: true, permanent: true });
-
-                // Add permanent campfire and tent at origin
-                const ogX = centerCol * this.TILE_SIZE;
-                const ogY = this.columns[centerCol].surfaceY;
-                this.campfires.push({ id: 'fire_0', x: ogX - 40, surfaceY: ogY, fuel: -1, lit: true, permanent: true });
-                this.tents.push({ id: 'tent_0', x: ogX + 40, surfaceY: ogY, durability: -1, permanent: true });
-
-                break;
-            }
+        // Gates at the edges of the town, with torches that never go out
+        for (const [i, way] of [[1, -1], [2, 1]]) {
+            const col = centerCol + way * (this.TOWN - 1), x = col * this.TILE_SIZE, y = this.columns[col].surfaceY;
+            this.gates.push({ id: 'gate_' + i, x, y, open: true, durability: 100, maxDurability: 100 });
+            this.torches.push({ id: 'torch_g' + i, x, y: y + 100, fuel: -1, lit: true, permanent: true });
         }
+        const ogX = this.originX(), at = o => this.getSurfaceY(ogX + o);
+        this.campfires.push({ id: 'fire_0', x: ogX - 120, y: at(-120), fuel: -1, lit: true, permanent: true });
+        this.tents.push({ id: 'tent_0', x: ogX + 130, y: at(130), durability: -1, permanent: true });
 
-        // Build Dungeons
-        for (let x = 0; x < this.WORLD_WIDTH; x++) {
-            if (dungeonCols.has(x)) {
-                Dungeons.buildDungeon(x * this.TILE_SIZE, () => rng.next());
-            }
-        }
+        Town.generate(ogX, outposts.map(c => c * this.TILE_SIZE));
+        for (const c of dungeonCols) Dungeons.build(c * this.TILE_SIZE);
+        Quests.generate();
     },
 
     getSurfaceY(worldX) {
         const bridge = this.getBridgeAt(worldX);
         if (bridge) return bridge.surfaceY;
-
-        const colIdx = (worldX / this.TILE_SIZE) | 0;
+        return this.groundY(worldX);
+    },
+    groundY(worldX) {
+        const colIdx = Math.floor(worldX / this.TILE_SIZE);
         if (colIdx < 0 || colIdx >= this.WORLD_WIDTH - 1) return 0;
-        const c = this.columns[colIdx];
-        const c1 = this.columns[Math.min(colIdx + 1, this.WORLD_WIDTH - 1)];
-
-        const getY = (col) => {
-            if (col.type === 'ice') return 6;
-            if (col.type === 'water') return 2;
-            return col.surfaceY;
-        };
-
-        const y0 = getY(c);
-        const y1 = getY(c1);
-        const frac = (worldX / this.TILE_SIZE) - colIdx;
-        return y0 + (y1 - y0) * frac;
+        const getY = col => col.type === 'ice' ? 6 : col.type === 'water' ? 2 : col.surfaceY;
+        const y0 = getY(this.columns[colIdx]), y1 = getY(this.columns[colIdx + 1]);
+        return y0 + (y1 - y0) * ((worldX / this.TILE_SIZE) - colIdx);
     },
 
     getBridgeAt(worldX) {
+        if (!this.bridges.length) return null;
         const colIdx = Math.round(worldX / this.TILE_SIZE);
-        for (const b of this.bridges) {
-            if (colIdx >= b.startCol && colIdx <= b.endCol) return b;
-        }
+        for (const b of this.bridges) if (colIdx >= b.startCol && colIdx <= b.endCol) return b;
         return null;
     },
+    isBridgeAt(worldX) { return !!this.getBridgeAt(worldX); },
 
     getColumnAt(worldX) {
-        const col = Math.round(worldX / this.TILE_SIZE);
-        if (col < 0 || col >= this.WORLD_WIDTH) return null;
-        return this.columns[col];
+        return this.columns[Math.round(worldX / this.TILE_SIZE)] || null;
+    },
+    isOpenWater(worldX) {
+        return this.getColumnAt(worldX)?.type === 'water' && !this.isBridgeAt(worldX);
     },
 
     getWaterDepth(worldX) {
@@ -291,17 +149,25 @@ const World = {
         return -col.surfaceY;
     },
 
-    addFishingHole(worldX) {
-        const col = this.getColumnAt(worldX);
-        if (!col || col.type !== 'ice') return false;
-        for (const h of this.fishingHoles) {
-            if (Math.abs(h.x - worldX) < this.TILE_SIZE) return false;
+    // The nearest of a collection that is within reach, also up and down
+    closest(collection, x, y, reach, good = null) {
+        let best = null, dist = reach;
+        for (const e of collection.near(x - reach, x + reach)) {
+            const d = Math.abs(e.x - x), ey = e.y ?? this.columns[e.groundCol]?.surfaceY ?? 0;
+            if (d < dist && Math.abs(ey - y) < 70 && (!good || good(e))) { best = e; dist = d; }
         }
-        this.fishingHoles.push({ x: worldX, col: Math.round(worldX / this.TILE_SIZE), surfaceY: 0 });
-        return true;
+        return best;
     },
 
-    addBridge(worldX, surfaceY = null) {
+    // ---- putting things somewhere (y is where one stands)
+
+    addFishingHole(worldX) {
+        const col = this.getColumnAt(worldX);
+        if (!col || col.type !== 'ice' || this.fishingHoles.near(worldX - this.TILE_SIZE, worldX + this.TILE_SIZE).length) return false;
+        return this.fishingHoles.push({ x: worldX, y: 0 });
+    },
+
+    addBridge(worldX, dry = false) {
         const colIdx = Math.round(worldX / this.TILE_SIZE);
         const col = this.getColumnAt(worldX);
         if (!col || col.type !== 'water') return false;
@@ -327,484 +193,99 @@ const World = {
             rightCol++;
         }
 
-        // Bridges should always span the gap and sit at ice level (6)
-        surfaceY = 6;
-
-        this.bridges.push({ startCol: leftCol, endCol: rightCol, surfaceY: surfaceY });
-        return true;
+        if (dry) return { startCol: leftCol, endCol: rightCol };
+        // Bridges always span the gap and sit at ice level (6)
+        return this.bridges.push({ x: (leftCol + rightCol) / 2 * this.TILE_SIZE, startCol: leftCol, endCol: rightCol, surfaceY: 6, born: Survival.time });
     },
 
-    addElevator(worldX, surfaceY, dungeonIdx, nodeKey) {
-        // Prevent duplicate elevators in the same room
-        for (const e of this.elevators) {
-            if (e.dungeonIdx === dungeonIdx && e.nodeKey === nodeKey) return false;
-        }
-        this.elevators.push({
-            id: 'elev_' + dungeonIdx + '_' + nodeKey,
-            x: worldX,
-            surfaceY: surfaceY,
-            dungeonIdx: dungeonIdx,
-            nodeKey: nodeKey
-        });
-        return true;
+    addCampfire(x, y, isBlue = false) {
+        return this.campfires.push({ x, y, fuel: 50, lit: false, permanent: false, isBlue, born: Survival.time });
     },
-
-    isBridgeAt(worldX) {
-        const colIdx = Math.round(worldX / this.TILE_SIZE);
-        for (const b of this.bridges) {
-            if (colIdx >= b.startCol && colIdx <= b.endCol) return true;
-        }
-        return false;
+    addTorch(x, y, fuel = 100, lit = false) {
+        return this.torches.push({ x, y, fuel, lit });
     },
-
-    addCampfire(playerX, isBlue = false, surfaceY = null) {
-        const col = this.getColumnAt(playerX);
-        if (!col || col.type === 'water') return false;
-        if (surfaceY === null) surfaceY = this.getSurfaceY(playerX);
-        const fire = { x: playerX, surfaceY, fuel: 50, lit: false, permanent: false, isBlue: isBlue };
-        this.campfires.push(fire);
-        return fire;
+    addGroundItem(x, item, y = null) {
+        if (!item || !this.getColumnAt(x)) return false;
+        return this.groundItems.push({ x, y: y ?? this.getSurfaceY(x), item: { ...item } });
     },
-
-    addTorch(worldX, fuel = 100, isLit = false, surfaceY = null) {
-        const col = this.getColumnAt(worldX);
-        if (!col || col.type === 'water') return false;
-        if (surfaceY === null) surfaceY = this.getSurfaceY(worldX);
-        const torch = { x: worldX, surfaceY, fuel, lit: isLit };
-        this.torches.push(torch);
-        return torch;
+    addTent(x, y, durability = 5) {
+        if (this.closest(this.tents, x, y, this.TILE_SIZE * 3)) return false;
+        return this.tents.push({ x, y, durability });
     },
-
-    removeTorchNear(worldX) {
-        for (let i = 0; i < this.torches.length; i++) {
-            if (Math.abs(this.torches[i].x - worldX) < 50) {
-                const data = { fuel: this.torches[i].fuel, lit: this.torches[i].lit };
-                this.torches.splice(i, 1);
-                return data;
-            }
-        }
-        return false;
+    addChest(x, y) {
+        if (this.closest(this.chests, x, y, 36)) return false;
+        return this.chests.push({ x, y, inventory: new Array(40).fill(null), born: Survival.time });
     },
-
-    addGroundItem(worldX, item, surfaceY = null) {
-        const col = this.getColumnAt(worldX);
-        if (!col) return false;
-        if (surfaceY === null) surfaceY = this.getSurfaceY(worldX);
-        this.groundItems.push({ x: worldX, surfaceY, item: { ...item } });
-        return true;
-    },
-
-    removeGroundItemNear(worldX) {
-        for (let i = 0; i < this.groundItems.length; i++) {
-            if (Math.abs(this.groundItems[i].x - worldX) < 50) {
-                const item = this.groundItems[i].item;
-                this.groundItems.splice(i, 1);
-                return item;
-            }
-        }
-        return false;
-    },
-
-    addTent(worldX, durability = 5, surfaceY = null) {
-        const col = this.getColumnAt(worldX);
-        if (!col) return false;
-        for (const t of this.tents) {
-            if (Math.abs(t.x - worldX) < this.TILE_SIZE * 3) return false;
-        }
-        if (surfaceY === null) surfaceY = this.getSurfaceY(worldX);
-        this.tents.push({ x: worldX, surfaceY, durability });
-        return true;
-    },
-
-    removeTentNear(worldX) {
-        for (let i = 0; i < this.tents.length; i++) {
-            if (Math.abs(this.tents[i].x - worldX) < 50) {
-                const dur = this.tents[i].durability !== undefined ? this.tents[i].durability : 5;
-                this.tents.splice(i, 1);
-                return dur;
-            }
-        }
-        return false;
-    },
-
-    isPlayerInTent(playerX) {
-        for (const t of this.tents) { if (Math.abs(t.x - playerX) < 30) return true; }
-        return false;
-    },
-
-    addChest(worldX, surfaceY = null) {
-        const col = this.getColumnAt(worldX);
-        if (!col || col.type === 'water') return false;
-        // prevent placing too close to another chest
-        for (const c of this.chests) {
-            if (Math.abs(c.x - worldX) < 50) return false;
-        }
-        if (surfaceY === null) surfaceY = this.getSurfaceY(worldX);
-        this.chests.push({ x: worldX, surfaceY, inventory: new Array(40).fill(null) });
-        return true;
-    },
-
-    removeChestNear(worldX) {
-        for (let i = 0; i < this.chests.length; i++) {
-            if (Math.abs(this.chests[i].x - worldX) < 50) {
-                const chest = this.chests[i];
-                this.chests.splice(i, 1);
-                return chest;
-            }
-        }
-        return null;
-    },
-
-    getChestNear(worldX) {
-        for (const c of this.chests) {
-            if (Math.abs(c.x - worldX) < 50) return c;
-        }
-        return null;
-    },
-
-    addTombstone(worldX, items, surfaceY = null) {
-        const col = this.getColumnAt(worldX);
-        if (!col) return false;
-        if (surfaceY === null) surfaceY = this.getSurfaceY(worldX);
+    addTombstone(x, y, items) {
         const inventory = new Array(40).fill(null);
-        for (let i = 0; i < items.length && i < 40; i++) {
-            inventory[i] = items[i];
-        }
-        this.tombstones.push({ x: worldX, surfaceY, inventory, locked: true });
-        return true;
+        items.slice(0, 40).forEach((item, i) => { inventory[i] = item; });
+        // The oldest ones fall apart
+        while (this.tombstones.length >= 20) this.tombstones.remove(this.tombstones[0]);
+        return this.tombstones.push({ x, y, inventory });
     },
 
-    removeTombstoneNear(worldX) {
-        for (let i = 0; i < this.tombstones.length; i++) {
-            if (Math.abs(this.tombstones[i].x - worldX) < 50) {
-                const ts = this.tombstones[i];
-                this.tombstones.splice(i, 1);
-                return ts;
-            }
-        }
-        return null;
-    },
-
-    getTombstoneNear(worldX) {
-        for (const t of this.tombstones) {
-            if (Math.abs(t.x - worldX) < 50) return t;
-        }
-        return null;
-    },
+    // ---- what a place is like
 
     getGateNear(worldX) {
-        for (const g of this.gates) {
-            if (Math.abs(g.x - worldX) < 60) return g;
-        }
+        return this.gates.near(worldX - 60, worldX + 60)[0] || null;
+    },
+    // What stands in the way up on the land
+    blockAt(worldX) {
+        for (const g of this.gates.near(worldX - 30, worldX + 30)) if (!g.open) return g;
+        for (const s of this.structures.near(worldX - 12, worldX + 12)) if (Build.blocks(s) && !s.under) return s;
         return null;
     },
-
-    isGateAt(worldX) {
-        for (const g of this.gates) {
-            if (!g.open && Math.abs(g.x - worldX) < 30) return true;
+    // A roof over the head, and how good it is
+    shelterAt(x, y) {
+        for (const s of this.structures.near(x - 42, x + 42)) {
+            const kind = Build.KINDS[s.kind];
+            if (kind.shelter && Math.abs(s.x - x) < kind.w / 2 - 6 && Math.abs(s.y - y) < 40) return { name: kind.name, cold: kind.shelter, bed: true };
         }
-        return false;
+        for (const t of this.tents.near(x - 30, x + 30)) if (Math.abs(t.y - y) < 40) return { name: 'TENT', cold: 0.3, bed: true };
+        return null;
+    },
+    // Warmth of fires and torches, in points a second
+    heatAt(x, y) {
+        let heat = 0;
+        for (const f of this.campfires.near(x - 80, x + 80)) if (f.lit && Math.abs(f.y - y) < 70) heat = 8;
+        if (!heat) for (const t of this.torches.near(x - 60, x + 60)) if (t.lit && Math.abs(t.y - y) < 70) heat = 4;
+        return heat;
     },
 
-    // Render sky, mountains, and surface objects (terrain handled by Voxels)
-    render(ctx, camera, canvasW, canvasH, timeOfDay) {
-        const baseY = canvasH * 0.6;
-        const dayMix = Math.max(0, Math.min(1, Math.sin(timeOfDay * Math.PI)));
+    // ---- telling all players
 
-        // Sky gradient
-        const skyR = Math.round(10 + 174 * dayMix);
-        const skyG = Math.round(14 + 198 * dayMix);
-        const skyB = Math.round(26 + 206 * dayMix);
-        const skyGrad = ctx.createLinearGradient(0, 0, 0, canvasH);
+    // A message, for those near x or for everyone
+    tell(text, time = 2, x = null) {
+        Seats.each(() => { if (x === null || Math.abs(Player.x - x) < 1600) Game.showMessage(text, time); });
+        if (x === null) Network.broadcastGlobal('message', { text, time });
+    },
+    // Something to see and hear
+    fx(what, x, y, more = {}) {
+        const d = { what, x, y, ...more };
+        Effects.play(d);
+        if (Network.isHost) Network.broadcastGlobal('fx', d);
+        else Network.sendToHost({ type: 'event', event: 'fx', data: d });
+    },
+    // What a client saw first, for all the others
+    hear(event, data, from) {
+        if (event !== 'fx') return;
+        Effects.play(data);
+        Network.broadcastGlobal('fx', data, from);
+    },
+
+    // ---- drawing
+
+    render(ctx, view, timeOfDay) {
+        const { camera, width, height } = view;
+        const baseY = height * 0.6;
+        const dayMix = Math.max(0, Math.min(1, Math.sin(timeOfDay * Math.PI)));
+        const skyR = Math.round(10 + 174 * dayMix), skyG = Math.round(14 + 198 * dayMix), skyB = Math.round(26 + 206 * dayMix);
+        const skyGrad = ctx.createLinearGradient(0, 0, 0, height);
         skyGrad.addColorStop(0, `rgb(${skyR},${skyG},${skyB})`);
         skyGrad.addColorStop(1, `rgb(${Math.round(skyR * 0.7)},${Math.round(skyG * 0.7)},${Math.round(skyB * 0.8)})`);
         ctx.fillStyle = skyGrad;
-        ctx.fillRect(0, 0, canvasW, canvasH);
-
-        // Mountains
-        this.renderMountains(ctx, camera, canvasW, canvasH, baseY, dayMix);
-    },
-
-    // Render surface objects on top of voxels
-    renderObjects(ctx, camera, canvasW, canvasH) {
-        const baseY = canvasH * 0.6;
-
-        // Fishing holes
-        for (const hole of this.fishingHoles) {
-            const screen = Game.worldToScreen(hole.x, 0);
-            if (screen.x < -50 || screen.x > canvasW + 50) continue;
-            const img = Assets.get('fishing_hole');
-            if (img) ctx.drawImage(img, screen.x - 24, screen.y - 12, 48, 24);
-            else {
-                ctx.fillStyle = '#1a3a5c';
-                ctx.beginPath(); ctx.ellipse(screen.x, screen.y, 18, 6, 0, 0, Math.PI * 2); ctx.fill();
-                ctx.strokeStyle = '#8ac'; ctx.lineWidth = 2; ctx.stroke();
-            }
-        }
-
-        // Bridges
-        for (const bridge of this.bridges) {
-            // Add 12px overlap on each side so it sits on the ice
-            const bridgePixelWidth = (bridge.endCol - bridge.startCol + 1) * this.TILE_SIZE + 24;
-            const bridgeCenterX = ((bridge.startCol + bridge.endCol + 1) / 2) * this.TILE_SIZE;
-            const screen = Game.worldToScreen(bridgeCenterX, bridge.surfaceY);
-
-            if (screen.x + bridgePixelWidth / 2 < -80 || screen.x - bridgePixelWidth / 2 > canvasW + 80) continue;
-
-            const img = Assets.get('simple_bridge');
-            const drawY = screen.y - 12;
-
-            if (img) {
-                ctx.drawImage(img, screen.x - bridgePixelWidth / 2, drawY, bridgePixelWidth, 24);
-            } else {
-                ctx.fillStyle = '#6a4a2a';
-                ctx.fillRect(screen.x - bridgePixelWidth / 2, drawY + 12, bridgePixelWidth, 12);
-            }
-        }
-
-        // Elevators
-        for (const elev of this.elevators) {
-            const screen = Game.worldToScreen(elev.x, elev.surfaceY);
-            if (screen.x < -100 || screen.x > canvasW + 100) continue;
-
-            const img = Assets.get('elevator');
-            if (img) {
-                // Resize to 60x60 as requested
-                const size = 75;
-                const sizeY = 60;
-                ctx.drawImage(img, screen.x - size / 2, screen.y - sizeY, size, sizeY);
-                ctx.drawImage(img, screen.x - size / 2, screen.y, size, sizeY);
-            } else {
-                const size = 75;
-                ctx.fillStyle = '#8b4513';
-                ctx.fillRect(screen.x - size / 2, screen.y - 4, size, 8);
-            }
-        }
-
-        // Shop
-        if (this.shop) {
-            const screen = Game.worldToScreen(this.shop.x, this.shop.surfaceY);
-            if (screen.x > -200 && screen.x < canvasW + 200) {
-                const img = Assets.get('shop');
-                if (img) {
-                    ctx.drawImage(img, screen.x - 64, screen.y - 128, 128, 128);
-                } else {
-                    ctx.fillStyle = '#6e4c30';
-                    ctx.fillRect(screen.x - 60, screen.y - 100, 120, 100);
-                    ctx.fillStyle = '#8f6e4a';
-                    ctx.fillRect(screen.x - 20, screen.y - 40, 40, 40);
-                }
-            }
-        }
-
-        // Repair Shop
-        if (this.repairShop) {
-            const screen = Game.worldToScreen(this.repairShop.x, this.repairShop.surfaceY);
-            if (screen.x > -200 && screen.x < canvasW + 200) {
-                const img = Assets.get('repair_shop');
-                if (img) {
-                    ctx.drawImage(img, screen.x - 64, screen.y - 128, 128, 128);
-                } else {
-                    ctx.fillStyle = '#4a6e30';
-                    ctx.fillRect(screen.x - 60, screen.y - 100, 120, 100);
-                    ctx.fillStyle = '#6a8f4a';
-                    ctx.fillRect(screen.x - 20, screen.y - 40, 40, 40);
-                }
-            }
-        }
-
-        // Tents
-        for (const tent of this.tents) {
-            const sx = tent.x - camera.x + canvasW / 2;
-            if (sx < -80 || sx > canvasW + 80) continue;
-            this.renderTent(ctx, sx, baseY - tent.surfaceY + camera.y);
-        }
-
-        // Trees
-        for (const tree of this.trees) {
-            if (!tree.alive) continue;
-            const sx = tree.x - camera.x + canvasW / 2;
-            if (sx < -60 || sx > canvasW + 60) continue;
-            const col = this.columns[tree.groundCol];
-            if (!col) continue;
-            this.renderTree(ctx, sx, baseY - col.surfaceY + camera.y, tree.type);
-        }
-
-        // Rocks
-        for (const rock of this.rocks) {
-            if (!rock.alive) continue;
-            const sx = rock.x - camera.x + canvasW / 2;
-            if (sx < -60 || sx > canvasW + 60) continue;
-            const col = this.columns[rock.groundCol];
-            if (!col) continue;
-            const ry = baseY - col.surfaceY + camera.y;
-            const img = Assets.get('rock');
-            if (img) {
-                ctx.drawImage(img, sx - 24, ry - 42, 48, 48);
-            } else {
-                ctx.fillStyle = '#7a7a7a';
-                ctx.beginPath();
-                ctx.moveTo(sx - 18, ry);
-                ctx.lineTo(sx - 12, ry - 28);
-                ctx.lineTo(sx + 12, ry - 25);
-                ctx.lineTo(sx + 18, ry);
-                ctx.closePath();
-                ctx.fill();
-            }
-        }
-
-        // Rock Eggs (small rocks ready to regrow)
-        for (const re of this.rockEggs) {
-            const sx = re.x - camera.x + canvasW / 2;
-            if (sx < -30 || sx > canvasW + 30) continue;
-            const col = this.columns[re.groundCol];
-            if (!col) continue;
-            const ry = baseY - col.surfaceY + camera.y;
-            const img = Assets.get('rock');
-            if (img) {
-                ctx.globalAlpha = 0.6;
-                ctx.drawImage(img, sx - 6, ry - 10, 12, 12);
-                ctx.globalAlpha = 1;
-            } else {
-                ctx.fillStyle = '#999';
-                ctx.beginPath();
-                ctx.arc(sx, ry - 4, 4, 0, Math.PI * 2);
-                ctx.fill();
-            }
-        }
-
-        // Tree Eggs (Saplings) - rendered as 1/5th scale trees
-        for (const te of this.treeEggs) {
-            const sx = te.x - camera.x + canvasW / 2;
-            if (sx < -50 || sx > canvasW + 50) continue;
-            this.renderTree(ctx, sx, baseY - te.surfaceY + camera.y, te.type || 0, 0.2);
-        }
-
-        // Fish Eggs
-        for (const fe of this.fishEggs) {
-            const sx = fe.x - camera.x + canvasW / 2;
-            if (sx < -50 || sx > canvasW + 50) continue;
-            // Eggs are now invisible
-        }
-
-        // Polar Bear Eggs
-        for (const pbe of this.polarBearEggs) {
-            const sx = pbe.x - camera.x + canvasW / 2;
-            if (sx < -50 || sx > canvasW + 50) continue;
-            // Eggs are now invisible
-        }
-
-        // Campfires
-        for (const fire of this.campfires) {
-            const sx = fire.x - camera.x + canvasW / 2;
-            if (sx < -50 || sx > canvasW + 50) continue;
-            this.renderCampfire(ctx, sx, baseY - fire.surfaceY + camera.y, fire);
-        }
-
-        // Ground torches
-        for (const torch of this.torches) {
-            const sx = torch.x - camera.x + canvasW / 2;
-            if (sx < -50 || sx > canvasW + 50) continue;
-            this.renderTorch(ctx, sx, baseY - torch.surfaceY + camera.y, torch);
-        }
-
-        // Ground Items
-        for (const gItem of this.groundItems) {
-            const sx = gItem.x - camera.x + canvasW / 2;
-            if (sx < -50 || sx > canvasW + 50) continue;
-            Inventory.renderItemIcon(ctx, gItem.item, sx - 12, baseY - gItem.surfaceY + camera.y - 20, 24);
-        }
-
-        // Chests
-        for (const chest of this.chests) {
-            const sx = chest.x - camera.x + canvasW / 2;
-            if (sx < -50 || sx > canvasW + 50) continue;
-            const cy = baseY - chest.surfaceY + camera.y;
-            const img = Assets.get('chest');
-            if (img) {
-                ctx.drawImage(img, sx - 16, cy - 28, 32, 28);
-            } else {
-                // Fallback box
-                ctx.fillStyle = '#8B6914';
-                ctx.fillRect(sx - 14, cy - 22, 28, 22);
-                ctx.fillStyle = '#6a4a10';
-                ctx.fillRect(sx - 14, cy - 22, 28, 5);
-                ctx.strokeStyle = '#4a3010';
-                ctx.lineWidth = 1;
-                ctx.strokeRect(sx - 14, cy - 22, 28, 22);
-                // Lock/latch
-                ctx.fillStyle = '#c0a020';
-                ctx.fillRect(sx - 3, cy - 16, 6, 6);
-            }
-        }
-
-        // Tombstones
-        for (const ts of this.tombstones) {
-            const sx = ts.x - camera.x + canvasW / 2;
-            if (sx < -50 || sx > canvasW + 50) continue;
-            const ty = baseY - ts.surfaceY + camera.y;
-            const img = Assets.get('tombstone');
-            if (img) {
-                ctx.drawImage(img, sx - 16, ty - 36, 32, 36);
-            } else {
-                // Fallback tombstone shape
-                ctx.fillStyle = '#666';
-                ctx.beginPath();
-                ctx.moveTo(sx - 10, ty);
-                ctx.lineTo(sx - 10, ty - 24);
-                ctx.quadraticCurveTo(sx, ty - 36, sx + 10, ty - 24);
-                ctx.lineTo(sx + 10, ty);
-                ctx.closePath();
-                ctx.fill();
-                ctx.strokeStyle = '#444';
-                ctx.lineWidth = 1;
-                ctx.stroke();
-                // Cross
-                ctx.strokeStyle = '#999';
-                ctx.lineWidth = 2;
-                ctx.beginPath();
-                ctx.moveTo(sx, ty - 28);
-                ctx.lineTo(sx, ty - 12);
-                ctx.moveTo(sx - 5, ty - 22);
-                ctx.lineTo(sx + 5, ty - 22);
-                ctx.stroke();
-            }
-        }
-
-        // Gates
-        for (const gate of this.gates) {
-            const screen = Game.worldToScreen(gate.x, gate.surfaceY);
-            if (screen.x < -100 || screen.x > canvasW + 100) continue;
-            const img = Assets.get(gate.open ? 'gate_open' : 'gate_closed');
-            if (img) {
-                ctx.drawImage(img, screen.x - 64, screen.y - 128, 128, 128);
-            }
-
-            // Render durability bar if damaged
-            if (gate.durability < gate.maxDurability && gate.durability > 0) {
-                const pct = gate.durability / gate.maxDurability;
-                const barW = 40;
-                const barH = 5;
-                const bx = screen.x - barW / 2;
-                const by = screen.y - 140; // above gate
-
-                ctx.fillStyle = 'rgba(0,0,0,0.7)';
-                ctx.fillRect(bx, by, barW, barH);
-                ctx.fillStyle = pct > 0.5 ? '#00ff00' : (pct > 0.2 ? '#ffcc00' : '#cc3300');
-                ctx.fillRect(bx, by, barW * pct, barH);
-                ctx.strokeStyle = '#222';
-                ctx.lineWidth = 1;
-                ctx.strokeRect(bx, by, barW, barH);
-            } else if (gate.durability <= 0) {
-                ctx.fillStyle = 'red';
-                ctx.font = '10px monospace';
-                ctx.textAlign = 'center';
-                ctx.fillText("BROKEN", screen.x, screen.y - 145);
-                ctx.fillStyle = 'white';
-                ctx.fillText("Click to repair (5 Firewood, 5 Rock)", screen.x, screen.y - 130);
-                ctx.textAlign = 'left';
-            }
-        }
+        ctx.fillRect(0, 0, width, height);
+        this.renderMountains(ctx, camera, width, height, baseY, dayMix);
     },
 
     renderMountains(ctx, camera, canvasW, canvasH, baseY, dayMix) {
@@ -812,193 +293,184 @@ const World = {
         const farColB = Math.round(50 + 80 * dayMix);
         ctx.fillStyle = `rgb(${farCol},${farCol + 10},${farColB + 30})`;
         ctx.beginPath(); ctx.moveTo(0, canvasH);
-        for (let x = 0; x <= canvasW; x += 30) {
+        for (let x = 0; x < canvasW + 30; x += 30) {
             const wx = (x + camera.x * 0.1) / 200;
             // Vertical parallax for far mountains (10% tracking)
             ctx.lineTo(x, baseY + camera.y * 0.1 - Perlin.fbm(wx, 200, 3, 2.0, 0.5) * 120 - 140);
         }
-        ctx.lineTo(canvasW, canvasH); ctx.fill();
+        ctx.lineTo(canvasW + 30, canvasH); ctx.fill();
 
         const nearCol = Math.round(60 + 80 * dayMix);
         const nearColB = Math.round(70 + 90 * dayMix);
         ctx.fillStyle = `rgb(${nearCol},${nearCol + 5},${nearColB + 20})`;
         ctx.beginPath(); ctx.moveTo(0, canvasH);
-        for (let x = 0; x <= canvasW; x += 20) {
+        for (let x = 0; x < canvasW + 20; x += 20) {
             const wx = (x + camera.x * 0.3) / 150;
             // Vertical parallax for near mountains (30% tracking)
             ctx.lineTo(x, baseY + camera.y * 0.3 - Perlin.fbm(wx, 300, 3, 2.0, 0.5) * 80 - 30);
         }
-        ctx.lineTo(canvasW, canvasH); ctx.fill();
+        ctx.lineTo(canvasW + 20, canvasH); ctx.fill();
     },
 
-    renderTree(ctx, x, y, type, scale = 1.0) {
-        const img = Assets.get('tree');
-        if (img) {
-            const s = (1 + type * 0.2) * scale;
-            ctx.drawImage(img, x - 24 * s, y - 96 * s + 5, 48 * s, 96 * s);
-            return;
+    // Stars, the moon and northern lights are brighter than the dark of the
+    // night, so they come on top of it, wherever no land is in front
+    renderNightSky(ctx, view) {
+        const t = Survival.timeOfDay, dark = Math.max(0, Math.min(1, (Math.abs(t - 0.5) - 0.27) * 9)) * (Survival.stormActive ? 0.15 : 1);
+        if (dark < 0.05) return;
+        const { camera, width, height } = view, base = height * 0.6 + camera.y;
+        const land = x => base - this.groundY(camera.x - width / 2 + x);
+        const moon = Moons.now();
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        if (!moon && Survival.dayCount % 2 === 0) {
+            for (let x = 0; x < width; x += 14) {
+                const w = (x + camera.x * 0.05) / 260, y = height * 0.14 + Math.sin(w + Survival.time * 0.05) * 30 + Math.sin(w * 2.7 - Survival.time * 0.09) * 14 + camera.y * 0.1;
+                const h = 60 + Math.sin(w * 5 + Survival.time * 0.4) * 26, a = dark * 0.16 * (0.6 + 0.4 * Math.sin(w * 1.7 + Survival.time * 0.13));
+                if (land(x) < y + h) continue;
+                const g = ctx.createLinearGradient(0, y, 0, y + h);
+                g.addColorStop(0, 'rgba(90,60,190,0)'); g.addColorStop(0.5, `rgba(60,230,150,${a})`); g.addColorStop(1, 'rgba(40,220,160,0)');
+                ctx.fillStyle = g; ctx.fillRect(x, y, 15, h);
+            }
         }
-        const trunkH = (30 + type * 10) * scale, trunkW = (4 + type) * scale;
-        ctx.fillStyle = '#5a3a20';
-        ctx.fillRect(x - trunkW / 2, y - trunkH, trunkW, trunkH);
-        const layers = 3 + type, maxW = (20 + type * 8) * scale;
-        ctx.fillStyle = '#1a4a2a';
-        for (let i = 0; i < layers; i++) {
-            const ly = y - trunkH - (i * 14 - 5) * scale, lw = maxW - i * 4 * scale;
-            ctx.beginPath(); ctx.moveTo(x - lw / 2, ly); ctx.lineTo(x, ly - 20 * scale); ctx.lineTo(x + lw / 2, ly);
-            ctx.closePath(); ctx.fill();
+        for (let i = 0; i < 90; i++) {
+            const x = ((i * 7919 % 1000) / 1000 * (width + 60) - camera.x * 0.02 % (width + 60) + (width + 60) * 2) % (width + 60) - 30, y = (i * 104729 % 1000) / 1000 * height * 0.5 + camera.y * 0.1;
+            if (y > land(x) - 40) continue;
+            ctx.globalAlpha = dark * (0.35 + 0.35 * Math.sin(Survival.time * 1.5 + i * 2.1));
+            ctx.fillStyle = moon ? moon.color : '#dfe9ff';
+            ctx.fillRect(x, y, 1 + (i % 7 === 0), 1 + (i % 7 === 0));
         }
-        ctx.fillStyle = 'rgba(230,240,250,0.8)';
-        for (let i = 0; i < layers; i++) {
-            const ly = y - trunkH - (i * 14 - 5) * scale, lw = maxW - i * 4 * scale;
-            ctx.beginPath(); ctx.moveTo(x - lw / 2 + 3 * scale, ly); ctx.lineTo(x, ly - 5 * scale); ctx.lineTo(x + lw / 2 - 3 * scale, ly);
-            ctx.closePath(); ctx.fill();
+        const mt = ((t + 0.5) % 1 - 0.2) / 0.6, mx = width * mt, my = height * (0.34 - Math.sin(Math.max(0, Math.min(1, mt)) * Math.PI) * 0.22) + camera.y * 0.1;
+        if (my < land(mx) - 60) {
+            ctx.globalAlpha = dark;
+            this.glow(ctx, mx, my, 60, moon ? moon.glow : '150,180,230');
+            ctx.fillStyle = moon ? moon.disc : '#e8eefc';
+            ctx.beginPath(); ctx.arc(mx, my, 13, 0, Math.PI * 2); ctx.fill();
         }
+        ctx.restore();
     },
 
-    renderTent(ctx, x, y) {
-        const w = 50, h = 36;
-        ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.beginPath(); ctx.ellipse(x, y, w / 2 + 5, 4, 0, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#5a6a4a'; ctx.beginPath(); ctx.moveTo(x - w / 2, y); ctx.lineTo(x, y - h); ctx.lineTo(x + w / 2, y); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = '#7a8e6a'; ctx.beginPath(); ctx.moveTo(x - w / 2, y); ctx.lineTo(x, y - h); ctx.lineTo(x + 5, y); ctx.closePath(); ctx.fill();
-        ctx.fillStyle = '#2a3020'; ctx.beginPath(); ctx.moveTo(x - 6, y); ctx.lineTo(x - 1, y - h * 0.6); ctx.lineTo(x + 4, y); ctx.closePath(); ctx.fill();
-        ctx.strokeStyle = '#4a5a3a'; ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.moveTo(x - w / 2, y); ctx.lineTo(x, y - h); ctx.lineTo(x + w / 2, y); ctx.stroke();
+    // Everything that stands around
+    renderObjects(ctx, view) {
+        const x0 = view.camera.x - view.width / 2 - 100, x1 = view.camera.x + view.width / 2 + 100;
+        const see = (col, f) => { for (const e of col.near(x0, x1)) { const s = Game.worldToScreen(e.x, e.y ?? this.columns[e.groundCol].surfaceY); if (s.y > -200 && s.y < view.height + 200) f(e, s.x, s.y); } };
+        // What has just been built comes up with a bounce
+        const grow = (e, x, y, f) => {
+            const t = e.born ? (Survival.time - e.born) / 0.45 : 1;
+            if (!(t >= 0 && t < 1)) return f();
+            const k = 1 + Math.sin(t * Math.PI) * 0.18 - (1 - t) * (1 - t);
+            ctx.save(); ctx.translate(x, y); ctx.scale(2 - k > 0 ? Math.min(1.25, 2 - k) : 1, Math.max(0.05, k)); ctx.translate(-x, -y); f(); ctx.restore();
+        };
+
+        Dungeons.render(ctx, view);
+        see(this.fishingHoles, (h, x, y) => Assets.draw(ctx, 'fishing_hole', x - 24, y - 12, 48, 24));
+        for (const b of this.bridges) {
+            const w = (b.endCol - b.startCol + 1) * this.TILE_SIZE + 24, s = Game.worldToScreen((b.startCol + b.endCol) / 2 * this.TILE_SIZE, b.surfaceY);
+            if (s.x + w / 2 < -80 || s.x - w / 2 > view.width + 80) continue;
+            for (let i = 0; i < w; i += 160) Assets.draw(ctx, 'simple_bridge', s.x - w / 2 + i, s.y - 12, Math.min(160, w - i), 24);
+        }
+        for (const l of this.elevators.near(x0, x1)) {
+            const s = Game.worldToScreen(l.x, l.y);
+            for (let h = 0; h < l.h; h += 20) if (s.y - h > -30 && s.y - h - 20 < view.height) Assets.draw(ctx, 'ladder', s.x - 14, s.y - h - 20, 28, 20);
+        }
+        Town.render(ctx, x0, x1);
+        for (const d of Dungeons.dungeons) if (d.worldX > x0 && d.worldX < x1) { const s = Game.worldToScreen(d.worldX, d.surfaceY); Dungeons.renderEntrance(ctx, d, s.x, s.y); }
+
+        see(this.tents, (t, x, y) => Assets.draw(ctx, 'tent', x - 40, y - 47, 80, 52));
+        see(this.trees, (t, x, y) => {
+            if (t.alive) { const shake = t._shake > Survival.time ? Math.sin(Survival.time * 60) * 2 * (t._shake - Survival.time) / 0.3 : 0; this.renderTree(ctx, x, y, t.type, 1, shake, t.x); return; }
+            // Falls over, then it is gone
+            const age = Survival.time - (t.felled ?? -99);
+            if (age >= 0 && age < 1.1) {
+                ctx.save(); ctx.globalAlpha = Math.min(1, (1.1 - age) * 4);
+                ctx.translate(x, y); ctx.rotate((t.fallTo || 1) * Math.PI / 2 * Math.min(1, age * age * 1.6)); this.renderTree(ctx, 0, 0, t.type); ctx.restore();
+            }
+            ctx.fillStyle = '#5a3a20'; ctx.fillRect(x - 5, y - 7, 10, 8); ctx.fillStyle = '#c09060'; ctx.fillRect(x - 5, y - 8, 10, 2);
+        });
+        see(this.rocks, (r, x, y) => { if (r.alive) Assets.draw(ctx, 'rock', x - 24 + (r._shake > Survival.time ? Math.sin(Survival.time * 70) * 1.5 : 0), y - 42, 48, 48); });
+        see(this.rockEggs, (r, x, y) => { ctx.globalAlpha = 0.6; Assets.draw(ctx, 'rock', x - 6, y - 10, 12, 12); ctx.globalAlpha = 1; });
+        see(this.treeEggs, (t, x, y) => this.renderTree(ctx, x, y, t.type || 0, 0.2));
+        see(this.structures, (s, x, y) => grow(s, x, y, () => Build.renderStructure(ctx, s, x, y)));
+        see(this.props, (p, x, y) => Dungeons.renderProp(ctx, p, x, y));
+        see(this.campfires, (f, x, y) => grow(f, x, y, () => this.renderCampfire(ctx, x, y, f)));
+        see(this.torches, (t, x, y) => this.renderTorch(ctx, x, y, t));
+        see(this.chests, (c, x, y) => grow(c, x, y, () => Assets.draw(ctx, c.loot && !c.opened ? 'item_chest' : 'chest', x - 20, y - 27, 40, 28)));
+        see(this.tombstones, (t, x, y) => Assets.draw(ctx, 'tombstone', x - 24, y - 31, 48, 33));
+        see(this.groundItems, (g, x, y) => Inventory.renderItemIcon(ctx, g.item, x - 12, y - 24 + Math.sin(Survival.time * 3 + g.x) * 2, 24));
+        see(this.gates, (g, x, y) => {
+            Assets.draw(ctx, g.open ? 'gate_open' : 'gate_closed', x - 64, y - 126, 128, 128);
+            if (g.durability <= 0) {
+                ctx.font = '10px monospace'; ctx.textAlign = 'center';
+                ctx.fillStyle = 'red'; ctx.fillText('BROKEN', x, y - 145);
+                ctx.fillStyle = 'white'; ctx.fillText('Repair it with firewood or rock', x, y - 132);
+                ctx.textAlign = 'left';
+            } else if (g.durability < g.maxDurability) this.bar(ctx, x, y - 138, 40, 5, g.durability / g.maxDurability);
+        });
+    },
+
+    renderTree(ctx, x, y, type, scale = 1.0, lean = 0, seed = 0) {
+        const s = (1 + type * 0.2) * scale, sway = scale === 1 && seed ? Math.sin(Survival.time * 1.1 + seed) * (Survival.stormActive ? 2.4 : 0.7) : 0;
+        if (!lean && !sway) { Assets.draw(ctx, 'tree', x - 24 * s, y - 96 * s + 5, 48 * s, 96 * s); return; }
+        ctx.save();
+        ctx.transform(1, 0, -(lean + sway) / 90, 1, x, y + 5);
+        Assets.draw(ctx, 'tree', -24 * s, -96 * s, 48 * s, 96 * s);
+        ctx.restore();
     },
 
     renderCampfire(ctx, x, y, fire) {
-        const img = fire.isBlue ? Assets.get('campfire_blue_anim') : Assets.get('campfire_anim');
-
+        const kind = fire.isBlue ? 'campfire_blue' : 'campfire', now = Date.now();
         if (fire.lit) {
-            const t = Date.now() / 100, fl = Math.sin(t) * 3;
-            const glow = ctx.createRadialGradient(x, y - 15, 5, x, y - 15, 60);
-            glow.addColorStop(0, `rgba(255,150,30,${0.4 + fl * 0.05})`);
-            glow.addColorStop(1, 'rgba(255,100,0,0)');
-            ctx.fillStyle = glow; ctx.fillRect(x - 70, y - 80, 140, 100);
-
-            if (img) {
-                // Campfire has 6 frames in a 3x2 grid (3 cols, 2 rows)
-                const frameWidth = img.width / 3;
-                const frameHeight = img.height / 2;
-                const animFrame = Math.floor(Date.now() / 150) % 6;
-                const col = animFrame % 3;
-                const row = Math.floor(animFrame / 3);
-                ctx.drawImage(img, col * frameWidth, row * frameHeight, frameWidth, frameHeight, x - 24, y - 48, 48, 48);
-            } else {
-                ctx.fillStyle = '#4a2a10'; ctx.fillRect(x - 12, y - 4, 24, 4);
-                ctx.fillStyle = '#ff6600'; ctx.beginPath();
-                ctx.moveTo(x - 8, y - 5); ctx.quadraticCurveTo(x, y - 30 + fl, x + 8, y - 5); ctx.fill();
-            }
-
-            ctx.fillStyle = '#ffdd44';
+            const t = now / 100 + x, fl = Math.sin(t) * 3;
+            ctx.globalAlpha = 0.8 + fl * 0.06;
+            this.glow(ctx, x, y - 15, 60, fire.isBlue ? '60,150,255' : '255,130,20');
+            ctx.globalAlpha = 1;
+            Assets.draw(ctx, kind + '_anim', x - 24, y - 46, 48, 48, Math.floor(now / 150 + fire.x) % 6);
+            ctx.fillStyle = fire.isBlue ? '#9fe0ff' : '#ffdd44';
             for (let i = 0; i < 3; i++) ctx.fillRect(x + Math.sin(t + i * 2) * 6, y - 20 - Math.abs(Math.sin(t * 1.5 + i)) * 15, 2, 2);
-        } else {
-            // Unlit campfire
-            const imgOff = fire.isBlue ? Assets.get('campfire_blue_off') : Assets.get('campfire_off');
-            if (imgOff) {
-                ctx.drawImage(imgOff, x - 24, y - 48, 48, 48);
-            } else if (img) {
-                // Draw just the first frame of the campfire without animating or glowing
-                const frameWidth = img.width / 3;
-                const frameHeight = img.height / 2;
-                ctx.drawImage(img, 0, 0, frameWidth, frameHeight, x - 24, y - 48, 48, 48);
-            } else {
-                ctx.fillStyle = '#4a2a10'; ctx.fillRect(x - 12, y - 4, 24, 4); // Just the logs
-            }
+        } else Assets.draw(ctx, kind + '_off', x - 24, y - 46, 48, 48);
+        if (!fire.permanent) this.bar(ctx, x, y - 55, 24, 4, fire.fuel / 100, ['#ffcc00', '#cc6600', '#cc3300']);
+    },
+
+    // A soft light, painted once for each colour
+    _glows: {},
+    glow(ctx, x, y, r, rgb) {
+        let c = this._glows[rgb];
+        if (!c) {
+            c = this._glows[rgb] = document.createElement('canvas');
+            c.width = c.height = 64;
+            const g = c.getContext('2d'), f = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+            f.addColorStop(0, `rgba(${rgb},0.42)`); f.addColorStop(1, `rgba(${rgb},0)`);
+            g.fillStyle = f; g.fillRect(0, 0, 64, 64);
         }
+        ctx.drawImage(c, x - r, y - r, r * 2, r * 2);
+    },
 
-        // Render fuel/durability bar above campfire
-        if (!fire.permanent) {
-            const pct = fire.fuel / 100;
-            const barW = 24;
-            const barH = 4;
-            const bx = x - barW / 2;
-            const by = y - 55; // above campfire
-
-            ctx.fillStyle = 'rgba(0,0,0,0.7)';
-            ctx.fillRect(bx, by, barW, barH);
-
-            ctx.fillStyle = pct > 0.5 ? '#ffcc00' : (pct > 0.2 ? '#cc6600' : '#cc3300');
-            ctx.fillRect(bx, by, barW * pct, barH);
-
-            ctx.strokeStyle = '#222';
-            ctx.lineWidth = 1;
-            ctx.strokeRect(bx, by, barW, barH);
-        }
+    bar(ctx, x, y, w, h, part, [good, less, bad] = ['#00ff00', '#ffcc00', '#cc3300']) {
+        const p = Math.max(0, Math.min(1, part));
+        ctx.fillStyle = 'rgba(0,0,0,0.7)';
+        ctx.fillRect(x - w / 2 - 1, y - 1, w + 2, h + 2);
+        ctx.fillStyle = p > 0.5 ? good : p > 0.2 ? less : bad;
+        ctx.fillRect(x - w / 2, y, w * p, h);
     },
 
     renderTorch(ctx, x, y, torch) {
         if (torch.lit) {
-            const t = Date.now() / 100, fl = Math.sin(t + x) * 2;
-            // Glow
-            const glow = ctx.createRadialGradient(x, y - 20, 3, x, y - 20, 35);
-            glow.addColorStop(0, `rgba(255,160,40,${0.3 + fl * 0.03})`);
-            glow.addColorStop(1, 'rgba(255,100,0,0)');
-            ctx.fillStyle = glow; ctx.fillRect(x - 40, y - 55, 80, 60);
+            ctx.globalAlpha = 0.75 + Math.sin(Date.now() / 100 + x) * 0.08;
+            this.glow(ctx, x, y - 20, 35, '255,140,30');
+            ctx.globalAlpha = 1;
         }
-
-        const img = Assets.get(torch.lit ? 'torch' : 'torch_off');
-        if (img) {
-            ctx.drawImage(img, x - 12, y - 24, 24, 24);
-        } else {
-            // Stick
-            ctx.fillStyle = '#6a4a2a';
-            ctx.fillRect(x - 2, y - 28, 4, 28);
-
-            if (torch.lit) {
-                const fl = Math.sin(Date.now() / 100 + x) * 2;
-                // Flame
-                ctx.fillStyle = '#ff8800';
-                ctx.beginPath();
-                ctx.moveTo(x - 4, y - 28);
-                ctx.quadraticCurveTo(x, y - 42 + fl, x + 4, y - 28);
-                ctx.fill();
-                ctx.fillStyle = '#ffcc44';
-                ctx.beginPath();
-                ctx.moveTo(x - 2, y - 28);
-                ctx.quadraticCurveTo(x, y - 36 + fl * 0.5, x + 2, y - 28);
-                ctx.fill();
-            } else {
-                // Unlit top for the torch
-                ctx.fillStyle = '#3a2a1a';
-                ctx.fillRect(x - 3, y - 30, 6, 4);
-            }
-        }
-
-        // Fuel bar
-        if (!torch.permanent) {
-            const pct = torch.fuel / 100;
-            const barW = 18;
-            const barH = 3;
-            const bx = x - barW / 2;
-            const by = y - 48;
-            ctx.fillStyle = 'rgba(0,0,0,0.7)';
-            ctx.fillRect(bx, by, barW, barH);
-            ctx.fillStyle = pct > 0.5 ? '#ffcc00' : (pct > 0.2 ? '#cc6600' : '#cc3300');
-            ctx.fillRect(bx, by, barW * pct, barH);
-            ctx.strokeStyle = '#222';
-            ctx.lineWidth = 1;
-            ctx.strokeRect(bx, by, barW, barH);
-        }
+        Assets.draw(ctx, torch.lit ? 'torch' : 'torch_off', x - 12, y - 24, 24, 24);
+        if (!torch.permanent) this.bar(ctx, x, y - 34, 18, 3, torch.fuel / 100, ['#ffcc00', '#cc6600', '#cc3300']);
     },
 
     update(dt) {
-        for (let i = this.campfires.length - 1; i >= 0; i--) {
-            const f = this.campfires[i];
-            if (f.lit) {
-                f.fuel -= dt * 0.8;
-                if (f.fuel <= 0) {
-                    this.campfires.splice(i, 1);
-                }
-            }
-        }
-        for (let i = this.torches.length - 1; i >= 0; i--) {
-            const t = this.torches[i];
-            if (t.lit) {
-                t.fuel -= dt * 0.8;
-                if (t.fuel <= 0) {
-                    this.torches.splice(i, 1);
-                }
+        while ((this.digsDone || 0) < this.digs.length) { const d = this.digs[this.digsDone++]; if (!d._done) Voxels.dig(d.x, d.y, d.w, d.h, true); }
+        if (!Network.isHost) return;
+        for (const [col, what] of [[this.campfires, 'fire'], [this.torches, 'torch']]) {
+            for (let i = col.length - 1; i >= 0; i--) {
+                const f = col[i];
+                if (!f.lit || f.permanent) continue;
+                f.fuel -= dt * (Moons.has('cold') && f.y > this.groundY(f.x) - 30 ? 1.8 : 0.8);
+                if (f.fuel <= 0) { this.fx('poof', f.x, f.y + 8); col.splice(i, 1); }
             }
         }
     }
