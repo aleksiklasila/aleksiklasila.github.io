@@ -69,6 +69,7 @@ export class Flags extends Game {
   }
   // With it in the hands one does not stop to fight.
   unsafe(p) { const other = this.flags[2 - p.team]; return other.by === p.id || !other.by && (gap(p, other) < 9 || this.nth(p) % 4 === 1) }
+  sneaks(p) { return this.flags[2 - p.team].by === p.id || this.nth(p) % 4 === 1 }
   stays(p) { return this.nth(p) % 4 === 3 ? 3 + this.dice() * 4 : 0 }
 }
 export const flags = {

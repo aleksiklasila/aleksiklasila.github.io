@@ -144,10 +144,10 @@ function rock(h, b, c) {
   }
   const tri = (p, q, s) => { const n = cross(sub(q, p), sub(s, p)); tris.push([p, q, s, unit(n)]); for (const o of [p, q, s]) { const t = turned.get(o) || [0, 0, 0]; turned.set(o, t.map((v, i) => v + n[i])) } }
   const near = new Map(), key = (p, q) => p < q ? `${p}|${q}` : `${q}|${p}`, names = new Map(), name = p => { if (!names.has(p)) names.set(p, names.size); return names.get(p) }, side = (p, q) => key(name(p), name(q))
-  const sharp = (p, q, n) => near.get(side(p, q)).every(m => m[0] * n[0] + m[1] * n[1] + m[2] * n[2] > .8) ? 9 : 0
+  const lines = new Set(), sharp = (p, q) => lines.has(side(p, q)) ? 0 : 9
   const put = (p, q, s, n) => {
     const a = Math.abs(n[1]) > .6 ? 0 : Math.abs(n[0]) > .6 ? 1 : 2, m = [0, 1, 2].map(i => (p[i] + q[i] + s[i]) / 3), i = h.n, v = .9 + r() * .16, k = c.map(o => o * v)
-    const off = (o, a, b) => { const d = sub(b, a); return Math.hypot(...cross(sub(o, a), d)) / (Math.hypot(...d) || 1) }, e = [sharp(q, s, n), sharp(s, p, n), sharp(p, q, n)], far = [[e[0] + off(p, q, s), e[1], e[2], 9], [e[0], e[1] + off(q, s, p), e[2], 9], [e[0], e[1], e[2] + off(s, p, q), 9]]
+    const off = (o, a, b) => { const d = sub(b, a); return Math.hypot(...cross(sub(o, a), d)) / (Math.hypot(...d) || 1) }, e = [sharp(q, s), sharp(s, p), sharp(p, q)], far = [[e[0] + off(p, q, s), e[1], e[2], 9], [e[0], e[1] + off(q, s, p), e[2], 9], [e[0], e[1], e[2] + off(s, p, q), 9]]
     for (const [j, o] of [p, q, s].entries()) h.corner(...o, ...unit(unit(turned.get(o)).map((v, i) => v * .7 + n[i] * .3)), ...(a === 0 ? [o[0], -o[2]] : a === 1 ? [o[2], o[1]] : [o[0], o[1]]), k, ...m, far[j])
     h.idx.push(i, i + 1, i + 2)
   }
@@ -157,7 +157,22 @@ function rock(h, b, c) {
     const A = g(i, j), B = g(i + 1, j), C = g(i + 1, j + 1), D = g(i, j + 1)
     if (s > 0) { tri(A, B, C); tri(A, C, D) } else { tri(A, C, B); tri(A, D, C) }
   }
-  for (const [p, q, s, n] of tris) for (const [a, b] of [[p, q], [q, s], [s, p]]) { const k = side(a, b); if (near.has(k)) near.get(k).push(n); else near.set(k, [n]) }
+  for (const [p, q, s, n] of tris) for (const [a, b] of [[p, q], [q, s], [s, p]]) { const k = side(a, b); if (near.has(k)) near.get(k).n.push(n); else near.set(k, { a, b, n: [n] }) }
+  // A line where it bends enough. Only what hangs together over some way: a stroke
+  // here and there looks like a scribble.
+  for (const [k, { n }] of near) if (n.some(p => n.some(q => p[0] * q[0] + p[1] * q[1] + p[2] * q[2] <= .8))) lines.add(k)
+  const ends = () => { const m = new Map(); for (const k of lines) for (const p of [near.get(k).a, near.get(k).b]) if (m.has(p)) m.get(p).push(k); else m.set(p, [k]); return m }
+  let meet = ends()
+  for (const l of meet.values()) if (l.length > 2) for (const k of l) { const { a, b } = near.get(k); if (meet.get(a).length === 1 || meet.get(b).length === 1) lines.delete(k) }
+  meet = ends()
+  for (const seen = new Set(), long = Math.max(w, d) * 1.2; ;) {
+    const from = [...lines].find(k => !seen.has(k))
+    if (!from) break
+    const chain = [from]; seen.add(from)
+    let sum = 0
+    for (const k of chain) { const { a, b } = near.get(k); sum += Math.hypot(...sub(a, b)); for (const p of [a, b]) for (const o of meet.get(p)) if (!seen.has(o)) { seen.add(o); chain.push(o) } }
+    if (sum < long) for (const k of chain) lines.delete(k)
+  }
   for (const t of tris) put(...t)
 }
 

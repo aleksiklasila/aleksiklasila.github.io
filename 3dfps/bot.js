@@ -138,8 +138,9 @@ export class Brain {
     // Right next to somebody and still not in sight: there is a wall. Around it.
     if (a === b && to.guns && !this.foe) { to = pick(g, g.map.spots, p); b = nav.closest(to.x, to.y, to.z, 3, true) }
     // Not all the same way: each time another lane, on the ground, over the
-    // roofs or below, if there is some way to go.
-    const far = Math.hypot(to.x - p.x, to.z - p.z) > 26, r = g.dice(), W = g.map.wide * .8, z = (g.dice() * 2 - 1) * W, L = g.map.levels, y = L[Math.min(L.length - 1, r < .18 ? 0 : r < .3 ? 1 : r < .72 ? L.indexOf(0) : L.indexOf(0) + 1)]
+    // roofs or below, if there is some way to go. Who would rather not be seen
+    // takes the last two more often.
+    const far = Math.hypot(to.x - p.x, to.z - p.z) > 26, r = g.dice() * (g.sneaks?.(p) ? .4 : 1), W = g.map.wide * .8, z = (g.dice() * 2 - 1) * W, L = g.map.levels, y = L[Math.min(L.length - 1, r < .18 ? 0 : r < .3 ? 1 : r < .72 ? L.indexOf(0) : L.indexOf(0) + 1)]
     const bad = this.bad?.till > this.tick ? this.bad : null, round = u => bad && Math.abs(nav.x[u] - bad.x) < .8 && Math.abs(nav.z[u] - bad.z) < .8 && Math.abs(nav.y[u] - bad.y) < 1 ? 25 : 0
     this.way = a === b ? [] : nav.path(a, b, far ? u => Math.min(1.6, Math.abs(nav.z[u] - z) * .06) + (Math.abs(nav.y[u] - y) > 1.6 ? .95 : 0) + round(u) : bad ? round : undefined)
     this.k = 0
