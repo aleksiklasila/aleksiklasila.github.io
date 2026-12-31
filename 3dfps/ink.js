@@ -80,7 +80,8 @@ export class Ink {
     this.fog = { fogInk: v(new Color()), fogAt: v(new Vector3(60, 420, 0)) }
     this.lights = { sunAt: air.sun, sunInk: v(new Color()), above: v(new Color()), below: v(new Color()) }
     this.air = air
-    this.shade = { shadeMap: v(null), shadeAt: v(new Matrix4()) }
+    // shadeBy: how wide the edge of a shadow is smoothed, 0 for one look only.
+    this.shade = { shadeMap: v(null), shadeAt: v(new Matrix4()), shadeBy: v(0) }
     this.kept = {}
     this.pools = spots()
   }
@@ -130,13 +131,20 @@ export class Ink {
           #endif
         }`,
       fragmentShader: `
-        uniform highp sampler2DShadow shadeMap; uniform sampler2D pic, pools; uniform float wet; uniform vec3 fogInk;
+        uniform highp sampler2DShadow shadeMap; uniform highp float shadeBy; uniform sampler2D pic, pools; uniform float wet; uniform vec3 fogInk;
         varying vec3 base, sunned, shadeSpot; varying vec2 at; varying float far; varying vec3 ground; varying vec4 old, edge; uniform sampler2D grime; ${TONE} ${GRIME}
         #ifdef GLOSS
           varying vec3 back;
         #endif
+        // A clean drawn edge: four looks around the place, pulled together again.
+        float shaded() {
+          if (sunned.r <= .004) return 0.;
+          if (shadeBy == 0.) return texture(shadeMap, shadeSpot);
+          vec2 a = vec2(.5, 1.5) * shadeBy, b = vec2(1.5, -.5) * shadeBy;
+          return smoothstep(.22, .78, .25 * (texture(shadeMap, shadeSpot + vec3(a, 0.)) + texture(shadeMap, shadeSpot - vec3(a, 0.)) + texture(shadeMap, shadeSpot + vec3(b, 0.)) + texture(shadeMap, shadeSpot - vec3(b, 0.))));
+        }
         void main() {
-          float shine = ${shine.toFixed(3)}, on = sunned.r > .004 ? texture(shadeMap, shadeSpot) : 0.;
+          float shine = ${shine.toFixed(3)}, on = shaded();
           // Shade is cool.
           vec3 light = base * mix(vec3(.88, .95, 1.14), vec3(1.), on) + sunned * on, t = texture2D(grime, old.xy).rgb;
           #ifdef PIC

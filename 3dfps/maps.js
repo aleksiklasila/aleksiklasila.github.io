@@ -22,12 +22,12 @@ import { ways, trial } from './trial.js'
 export const SITES = {
   // stand: how much more the infected of a Quarantine stand, where they are shot at
   // from afar.
-  yard: { name: 'Rustyard', stand: 1.35, size: 'Small', make: yard, plans: YARDS, about: 'Quick duels, nowhere to hide for long' },
-  rig: { name: 'Derrick Nine', stand: 1.6, size: 'Medium', make: rig, plans: RIGS, about: 'A few ways from platform to platform, and all of them can be seen' },
-  bridge: { name: 'Longspan', size: 'Large', make: bridge, stand: 2, plans: SPANS, about: 'One end against the other: along the train, under the deck, or far down by the river' },
-  dune: { name: 'Claytown', size: 'Medium', make: dune, stand: 2.4, plans: DUNES, about: 'Three lanes between houses of clay, with alleys and roofs from one to the other' },
-  missile: { name: 'Silo Wood', stand: 2, size: 'Medium', make: silo, plans: SILOS, about: 'Bunkers in the woods, with roofs, tunnels and a missile in the middle' },
-  lock: { name: 'Shutter Room', size: 'Small', make: shutter, stand: 1, plans: ROOMS, about: 'Two rooms, a wall between them, and shutters that rise for whoever comes near' },
+  yard: { name: 'Rustyard', stand: .58, size: 'Small', make: yard, plans: YARDS, about: 'Quick duels, nowhere to hide for long' },
+  rig: { name: 'Derrick Nine', stand: .9, size: 'Medium', make: rig, plans: RIGS, about: 'A few ways from platform to platform, and all of them can be seen' },
+  bridge: { name: 'Longspan', size: 'Large', make: bridge, stand: 1.5, plans: SPANS, about: 'One end against the other: along the train, under the deck, or far down by the river' },
+  dune: { name: 'Claytown', size: 'Medium', make: dune, stand: 1.2, plans: DUNES, about: 'Three lanes between houses of clay, with alleys and roofs from one to the other' },
+  missile: { name: 'Silo Wood', size: 'Medium', make: silo, plans: SILOS, about: 'Bunkers in the woods, with roofs, tunnels and a missile in the middle' },
+  lock: { name: 'Shutter Room', size: 'Small', make: shutter, stand: .6, plans: ROOMS, about: 'Two rooms, a wall between them, and shutters that rise for whoever comes near' },
   ice: { name: 'White Hollow', size: 'Large', make: hollow, stand: 1.4, plans: HOLLOWS, about: 'A tower in the snow, seen from everywhere. Huts and hills beside it, a tunnel below' },
   // For a survival, see horde.js: these have stages.
   house: { name: 'Last House', size: 'Small', horde: true, make: shelter, plans: HOUSES, about: 'Hold the house. The cellar and the attic open up on the way, and outside you do not last' },

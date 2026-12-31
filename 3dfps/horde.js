@@ -57,16 +57,23 @@ export class Horde extends Game {
     nav.flow(this.soldiers.filter(p => p.alive && !p.zed).map(p => nav.closest(p.x, p.y, p.z, 3, true)))
   }
 
-  // ---- coming in: near the others, or where it is safe
+  // ---- coming in: only between rounds, when nothing is there yet, so any free
+  // place in the middle of the part will do. (With nobody left alive, whoever was
+  // still loading plays on at once, or the round would never end.)
+  lets(p) {
+    if (p.zed || this.rests > 0 || !this.people.some(q => q.alive)) return true
+    p.back = Infinity
+    return false
+  }
   start(p) {
-    const r = this.stage.newest(), { nav } = this.map, mates = this.soldiers.filter(q => q.alive && !q.zed && q !== p), foes = this.soldiers.filter(q => q.alive && q.zed)
-    let best = r.at, top = -Infinity
-    for (let i = 0; i < 60; i++) {
+    const r = this.stage.newest(), { nav } = this.map
+    let best = r.at, top = Infinity
+    for (let i = 0; i < 40; i++) {
       const v = nav.closest(r.x1 + this.dice() * (r.x2 - r.x1), r.at[1], r.z1 + this.dice() * (r.z2 - r.z1), 1.6, true)
-      if (v < 0 || !this.world.free(nav.x[v], nav.y[v] + .02, nav.z[v]) || this.stage.peril({ x: nav.x[v], y: nav.y[v], z: nav.z[v] })) continue
-      const far = (l, q0 = 99) => l.reduce((m, q) => Math.min(m, Math.hypot(q.x - nav.x[v], q.y - nav.y[v], q.z - nav.z[v])), q0), m = far(mates), f = far(foes)
-      const s = Math.min(f, 12) - (m < 1 ? 50 : mates.length ? Math.min(m, 30) * .3 : Math.hypot(nav.x[v] - r.at[0], nav.z[v] - r.at[2]) * .3) + this.dice()
-      if (s > top) { top = s; best = [nav.x[v], nav.y[v], nav.z[v]] }
+      if (v < 0) continue
+      const at = [nav.x[v], nav.y[v], nav.z[v]], s = Math.hypot(at[0] - r.at[0], at[2] - r.at[2])
+      if (s > top || !this.world.free(at[0], at[1] + .02, at[2]) || this.stage.peril({ x: at[0], y: at[1], z: at[2] }) || this.people.some(q => q !== p && q.alive && Math.hypot(q.x - at[0], q.z - at[2]) < 1)) continue
+      top = s; best = at
     }
     return best
   }

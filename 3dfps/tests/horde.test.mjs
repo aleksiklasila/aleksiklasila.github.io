@@ -141,6 +141,20 @@ test('who falls is back in the next round, and nobody can get them up before', (
   assert.ok(a.alive && a.hp === 100)
 })
 
+test('who joins during a round comes in with the next one', () => {
+  const g = game('street')
+  g.rests = 0; g.begin()
+  const p = g.add({ name: 'Late', kit: kits[2], team: 1 })
+  p.back = 0
+  run(g, 3, () => { for (const q of g.people) if (q.alive) q.hp = 100 })
+  assert.ok(!p.alive)
+  g.queue.length = 0
+  for (const z of g.soldiers) if (z.zed) z.alive = false
+  g.clear()
+  run(g, 1.5)
+  assert.ok(p.alive)
+})
+
 test('with all down it is over, alone too', () => {
   const g = game('cube', 1), p = g.people[0]
   g.fall(p, p, 'claw', false)

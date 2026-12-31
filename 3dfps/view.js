@@ -131,6 +131,7 @@ export class View {
     scene.add(this.sun, this.sun.target, this.dome_)
     this.air.grain = threads()
     this.ink = new Ink(this.air)
+    this.slim(this.slim_)
     this.heavens()
     this.sea()
     this.falling()
@@ -281,7 +282,7 @@ export class View {
 
   // slim: fewer corners and lines on whoever is further away, for devices that
   // cannot keep up. Can change in a match.
-  slim(yes) { this.slim_ = yes }
+  slim(yes) { this.slim_ = yes; if (this.ink) this.ink.shade.shadeBy.value = yes ? 0 : 1.1 / this.sun.shadow.mapSize.x }
 
   heavens() {
     // Painted once for each map with all its clouds, then it is only a picture.

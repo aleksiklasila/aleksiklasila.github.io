@@ -90,13 +90,8 @@ test('one is infected, who they get is too, and only the living are paid', () =>
   assert.equal(sick.length, 1)
   assert.equal(sick[0].guns[0].key, 'claws')
   assert.equal(g.foes(sick[0], well[0]), true)
-  // They come to first: until then they neither reach anybody nor can be shot.
-  const hp = sick[0].hp
-  g.hurt(sick[0], 90, well[0], 'mako', false)
-  assert.deepEqual([sick[0].hp, sick[0].up > 2, sick[0].stuck > 2], [hp, true, true])
-  g.hurt(well[1], WEAPONS.claws.dmg, sick[0], 'claw', false)
-  assert.equal(well[1].turned, undefined, 'one blow is not enough')
-  g.hurt(well[0], 500, sick[0], 'claw', false)
+  // One hit is enough, and it is at once.
+  g.hurt(well[0], WEAPONS.claws.dmg, sick[0], 'claw', false)
   assert.deepEqual([well[0].turned, well[0].alive, well[0].team], [true, true, 2])
   // The head is no weak spot, and standing still heals.
   assert.equal(g.soft(sick[0], true, WEAPONS.mako) * WEAPONS.mako.head, 1)

@@ -33,7 +33,7 @@ export const WEAPONS = {
   knife: gun({ slot: 2, name: 'Knife', kind: 'Knife', melee: true, dmg: 60, head: 1.6, rpm: 95, auto: true, mag: Infinity, spare: 0, reload: 0, far: [9, 9], least: 1, hip: 0, ads: 0, kick: [0, 0], zoom: 1, slow: 1.12, bloom: 0, draw: .25, reach: 2.3, about: 'From behind it is one stab' })
 }
 // What the infected have instead of guns.
-WEAPONS.claws = gun({ slot: 3, name: 'Claws', kind: 'Claws', melee: true, dmg: 55, head: 1, rpm: 75, mag: Infinity, spare: 0, reload: 0, far: [9, 9], least: 1, hip: 0, ads: 0, kick: [0, 0], zoom: 1, slow: 1.2, bloom: 0, draw: .1, reach: 2.2 })
+WEAPONS.claws = gun({ slot: 3, name: 'Claws', kind: 'Claws', melee: true, dmg: 100, head: 1, rpm: 75, mag: Infinity, spare: 0, reload: 0, far: [9, 9], least: 1, hip: 0, ads: 0, kick: [0, 0], zoom: 1, slow: 1.2, bloom: 0, draw: .1, reach: 2.2 })
 for (const k in WEAPONS) WEAPONS[k].key = k
 export const NADE = { name: 'Grenade', fuse: 2.6, radius: 7, dmg: 130, speed: 17, count: 2 }
 export const PRIMARY = Object.keys(WEAPONS).filter(k => WEAPONS[k].slot === 0)
