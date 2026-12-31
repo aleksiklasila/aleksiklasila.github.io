@@ -1,6 +1,6 @@
 // Under the city: one hall after the other, to the left or to the right, and a
 // lift that goes up or down into something older. What lies behind falls in.
-import { Build, DARK, RUST, YELLOW } from './build.js'
+import { Build, DARK, RUST } from './build.js'
 import { Keep, between, pick, shuffle, snake, from, terrace, other } from './keep.js'
 import { cover } from './props.js'
 
@@ -44,7 +44,8 @@ export function tunnel(r, q, kind) {
     }
     const shift = (l, v) => l.map(([p, s, i, j]) => [p + v, s + v, i, j])
     k.shell(x - w, z - d, x + w, z + d, y, h, { m: look.m, c: look.c, floor: look.floor[0], fc: look.floor[1], roof: look.roof[0], rc: look.roof[1], doors: { n: shift(sides.n, x), s: shift(sides.s, x), w: shift(sides.w, z), e: shift(sides.e, z) } })
-    look.dress(b, k, x, z, y, w, d, h, r, n)
+    b.stone = look.m === 'rock' ? '#a4917c' : ''
+    look.dress(b, k, x, z, y, w, d, h, r, n, sides)
     if (r() < .4 && b.free(x - 2.4, z - 3.6, x + 2.4, z + 3.6, y, y + 3)) terrace(b, x - 1.8, z - 1.3, x + 1.8, z + 1.3, y, 1.35, pick(r, ['n', 's']), ...look.floor)
     cover(b, x - w + .3, z - d + .3, x + w - .3, z + d - .3, { y, l: look.l, per: 24, gap: 1.7, most: 6 })
     for (const s of [-1, 1]) b.lamp(x + s * w * .5, y + h - .02, z, 1.9)
@@ -84,9 +85,40 @@ function cabin(k, f, x, z, y, w, d, open) {
   return [lx, y, lz]
 }
 
-function metro(b, k, x, z, y, w, d, h, r, n) {
+// What runs along the walls of a hall, from one opening to the next. All of it
+// only to be seen, and without a dice: the halls stay what they were.
+function lines(b, x, z, y, w, d, sides) {
+  const put = (f, u1, y1, v1, u2, y2, v2, m, c, o) => { const [a, e, g, i] = from(f, x, z, w, d)(u1, v1, u2, v2); b.look(a, y + y1, e, g, y + y2, i, m, c, o) }
+  const free = (f, y1) => {
+    const long = (f === 'n' || f === 's' ? w : d) - .2, l = []
+    let at = -long
+    for (const [p, q] of sides[f].filter(g => g[3] > y1 - .15).toSorted((a, b) => a[0] - b[0])) { if (p - .14 - at > .1) l.push([at, p - .14]); at = Math.max(at, q + .14) }
+    if (long - at > .1) l.push([at, long])
+    return l
+  }
+  return {
+    put, free,
+    band(y1, y2, deep, m, c, on = 'nswe') { for (const f of on) for (const [p, q] of free(f, y1)) put(f, p, y1, .2, q, y2, .2 + deep, m, c) },
+    // A pipe with its clamps, and where it is long enough a flange.
+    pipe(f, h, r, m, c, off = .1) {
+      const long = (f === 'n' || f === 's' ? w : d) - .2, v = .2 + off + r, [a, e] = from(f, x, z, w, d)(-long, v, -long, v), [g, i] = from(f, x, z, w, d)(long, v, long, v)
+      b.tube(a, y + h, e, g, y + h, i, r, m, c, { sides: 8, cap: false })
+      for (let u = -long + 1.2; u < long - .6; u += 2.6) put(f, u - .035, h - r - .03, .2, u + .035, h + r + .03, v + r * .4, 'steel', DARK)
+    },
+    // Boxes by the openings, with a pipe up from each.
+    boxes(top, c) { for (const f of 'nswe') for (const [p, q] of free(f, 1.2)) if (q - p > 2.2 && q < (f === 'n' || f === 's' ? w : d) - .4) { put(f, q - .62, 1.2, .2, q - .28, 1.7, .32, 'panel', c); put(f, q - .47, 1.7, .2, q - .43, top, .24, 'steel', DARK); put(f, q - .5, 1.5, .32, q - .46, 1.56, .335, 'paint', '#d0523c') } }
+  }
+}
+
+function metro(b, k, x, z, y, w, d, h, r, n, sides) {
   const c = pick(b.q, ['#3f6f94', '#a4553a', '#3c7d78'])
-  for (const s of [-1, 1]) b.look(x - w + .2, y + 1.5, z + s * (d - .23) - .02, x + w - .2, y + 1.75, z + s * (d - .23) + .02, 'paint', c)
+  const l = lines(b, x, z, y, w, d, sides)
+  // Tiles below in the colour of the line, a rail of steel, and what it needs above.
+  l.band(0, .22, .05, 'concrete', '#4b4e4c'); l.band(1.5, 1.75, .03, 'paint', c); l.band(1.44, 1.5, .05, 'steel', '#8f979a'); l.band(1.75, 1.79, .05, 'steel', '#8f979a')
+  l.band(h - .5, h - .44, .3, 'steel', DARK); for (const f of 'ns') { l.pipe(f, h - .36, .05, 'steel', '#8f979a', .02); l.pipe(f, h - .34, .06, 'paint', c, .16) }
+  l.boxes(h - .5, '#8d9698')
+  // Beams under the roof, as far apart as the posts.
+  for (const u of [-w * .5, 0, w * .5]) { b.look(x + u - .16, y + h - .3, z - d + .2, x + u + .16, y + h, z + d - .2, 'concrete', '#84847e'); b.look(x + u - .2, y + h - .34, z - d + .2, x + u + .2, y + h - .3, z + d - .2, 'steel', DARK) }
   b.sign({ x, y: y + 2.7, z: z - d + .22, face: 's', w: 3.4, h: .6, text: ['CENTRAL', 'HARBOUR', 'NORTH GATE', 'OLD MARKET'][n % 4], bg: '#1d2f45' })
   // A carriage to walk through, with doors on both sides.
   if (r() < .6) {
@@ -101,22 +133,31 @@ function metro(b, k, x, z, y, w, d, h, r, n) {
   }
   for (const u of [-w * .5, w * .5]) for (const v of [-d * .4, d * .4]) if (b.free(x + u - .4, z + v - .4, x + u + .4, z + v + .4, y, y + 3, .4)) { b.box(x + u - .3, y, z + v - .3, x + u + .3, y + h, z + v + .3, 'brick', '#c3c6bd'); b.take(x + u - .3, z + v - .3, x + u + .3, z + v + .3, y, y + 3) }
 }
-function mine(b, k, x, z, y, w, d, h) {
-  for (let u = -w + 1; u <= w - .8; u += 3.4) { for (const s of [-1, 1]) b.look(x + u - .13, y, z + s * (d - .32) - .13, x + u + .13, y + h - .2, z + s * (d - .32) + .13, 'planks', '#7a5f42'); b.look(x + u - .16, y + h - .38, z - d + .2, x + u + .16, y + h - .06, z + d - .2, 'planks', '#6d543a') }
+function mine(b, k, x, z, y, w, d, h, r, n, sides) {
+  // A post that would stand in an opening is left out, and the beam goes on above it.
+  const l = lines(b, x, z, y, w, d, sides), clear = (f, u) => l.free(f, .1).some(([p, q]) => p < u - .1 && q > u + .1)
+  for (let u = -w + 1; u <= w - .8; u += 3.4) { for (const s of [-1, 1]) if (clear(s < 0 ? 'n' : 's', u)) b.look(x + u - .13, y, z + s * (d - .32) - .13, x + u + .13, y + h - .2, z + s * (d - .32) + .13, 'planks', '#7a5f42'); b.look(x + u - .16, y + h - .38, z - d + .2, x + u + .16, y + h - .06, z + d - .2, 'planks', '#6d543a') }
   const v = b.q() < .5 ? -1.6 : 1.6
   for (const s of [-.4, .4]) b.beam(x - w + .3, y + .06, z + v + s, x + w - .3, y + .06, z + v + s, .06, RUST, .1)
   for (let u = -w + .6; u < w - .4; u += .9) b.look(x + u, y, z + v - .65, x + u + .2, y + .03, z + v + .65, 'planks', '#6d543a')
   for (let i = 0; i < 6; i++) { const u = between(b.q, -w, w), s = b.q() < .5 ? -1 : 1; b.look(x + u - .7, y - .2, z + s * d - .5, x + u + .7, y + .6, z + s * d + .5, 'rock', '#9b8c7c', { rock: 1 + (b.q() * 1e6 | 0) }) }
 }
-function bunker(b, k, x, z, y, w, d, h, r) {
-  for (const s of [-1, 1]) { b.tube(x - w + .2, y + h - .35, z + s * (d - .5), x + w - .2, y + h - .35, z + s * (d - .5), .14, 'paint', s > 0 ? '#8a5a48' : '#6f7f74'); b.look(x - w + .2, y, z + s * (d - .22) - .02, x + w - .2, y + .9, z + s * (d - .22) + .02, 'paint', '#5f7262') }
+function bunker(b, k, x, z, y, w, d, h, r, n, sides) {
+  const l = lines(b, x, z, y, w, d, sides)
+  l.band(0, .9, .03, 'paint', '#5f7262'); l.band(.9, .96, .035, 'paint', '#d8d4bd'); l.band(h - .75, h - .69, .26, 'steel', DARK); for (const f of 'we') { l.pipe(f, h - .55, .08, 'steel', '#8f979a'); l.pipe(f, h - .28, .11, 'paint', '#7b6a4c') }
+  l.boxes(h - .75, '#6f7f74')
+  // Ribs of steel that carry the roof.
+  for (const f of 'ns') for (let u = -w + .5; u <= w - .4; u += (2 * w - 1) / 4) { if (l.free(f, .1).some(([p, q]) => p < u - .16 && q > u + .16)) l.put(f, u - .12, 0, .2, u + .12, h, .32, 'steel', '#6b736d') }
+  for (const s of [-1, 1]) { b.tube(x - w + .2, y + h - .35, z + s * (d - .5), x + w - .2, y + h - .35, z + s * (d - .5), .14, 'paint', s > 0 ? '#8a5a48' : '#6f7f74'); }
   // A wall across it, with a way through at both ends.
   if (r() < .5) { const u = Math.round(between(r, -1.5, 1.5)); if (b.free(x + u - 1, z - 1.9, x + u + 1, z + 1.9, y, y + 3)) { b.box(x + u - .15, y, z - 1.7, x + u + .15, y + h, z + 1.7, 'concrete', '#8f978d'); b.take(x + u - .15, z - 1.7, x + u + .15, z + 1.7, y, y + 3) } }
 }
-function sewer(b, k, x, z, y, w, d, h) {
+function sewer(b, k, x, z, y, w, d, h, r, n, sides) {
+  const l = lines(b, x, z, y, w, d, sides)
+  // The line up to which the water has been, a ledge above it, and pipes.
+  l.band(0, .55, .02, 'concrete', '#4d5544'); l.band(.55, .62, .03, 'concrete', '#8f9a62'); l.band(2.78, 2.92, .1, 'concrete', '#9a9c8a'); for (const f of 'we') { l.pipe(f, h - .3, .12, 'rust', '#9c8a78'); l.pipe(f, 3.05, .05, 'steel', '#7d8583', .04) }
   // Water in a gutter, only to be seen, and pipes under the roof.
   const v = b.q() < .5 ? -1.2 : 1.2
   b.look(x - w + .2, y - .01, z + v - .8, x + w - .2, y + .02, z + v + .8, 'dark', '#2c3a30'); for (const s of [-.95, .8]) b.look(x - w + .2, y, z + v + s, x + w - .2, y + .06, z + v + s + .15, 'concrete', '#9a9c8a')
   for (const s of [-1, 1]) b.tube(x - w + .2, y + h - .5, z + s * (d - .6), x + w - .2, y + h - .5, z + s * (d - .6), .28, 'rust', '#9c8a78')
-  b.look(x - .6, y + 1.2, z - d + .2, x + .6, y + 1.25, z - d + .26, 'paint', YELLOW)
 }

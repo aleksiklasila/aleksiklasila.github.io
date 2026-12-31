@@ -106,7 +106,7 @@ export const PROPS = {
   // ---- by the rails
   sleepers: [2.8, 1.4, 1.1, (b, q, x, y, z, t) => { const s = here(b, x, y, z, t); s.box(-1.3, 0, -.6, 1.3, 1, .6); for (let k = 0; k < 4; k++) for (let i = 0; i < 4 - (k === 3); i++) s.look(-1.3, k * .25, -.6 + i * .31, 1.3, k * .25 + .22, -.33 + i * .31, 'planks', i + k & 1 ? '#6d5a48' : '#7c6852') }],
   drift: [3, 2, 1.1, (b, q, x, y, z, t) => { const S = t ? [2, 3] : [3, 2]; b.rock(x, y, z, S[0], 1.1, S[1], 'snow', '#ffffff') }],
-  boulder: [3, 2.4, 1.9, (b, q, x, y, z, t) => { const S = t ? [2.4, 3] : [3, 2.4]; b.rock(x, y, z, S[0], 1.4 + q() * .7, S[1], 'rock', '#ffffff') }],
+  boulder: [3, 2.4, 1.9, (b, q, x, y, z, t) => { const S = t ? [2.4, 3] : [3, 2.4]; b.rock(x, y, z, S[0], 1.4 + q() * .7, S[1], 'rock', b.stone || '#ffffff') }],
   rocks: [4.6, 3.6, 3, (b, q, x, y, z, t) => { const S = t ? [3.6, 4.6] : [4.6, 3.6]; b.rock(x, y, z, S[0], 2.4 + q() * .9, S[1], 'rock', '#ffffff') }],
   // ---- in the desert
   jars: [1.5, 1.1, 1, (b, q, x, y, z, t) => { const s = here(b, x, y, z, t); s.box(-.68, 0, -.42, .68, .9, .42); for (const [u, v, h, r] of [[-.4, -.05, .95, .3], [.22, .1, .78, .27], [.55, -.2, .55, .2]]) { const c = pick(q, ['#b0704a', '#a5653c', '#c08a5c']); s.tube(u, 0, v, u, h * .45, v, r * .62, 'plaster', c, { sides: 11, r2: r }); s.tube(u, h * .45, v, u, h * .85, v, r, 'plaster', c, { sides: 11, r2: r * .55 }); s.tube(u, h * .85, v, u, h, v, r * .5, 'plaster', c, { sides: 11, r2: r * .66 }); s.tube(u, h, v, u, h + .005, v, r * .5, 'dark', '#1d1712', { sides: 11 }) } }],

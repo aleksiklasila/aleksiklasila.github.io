@@ -133,7 +133,8 @@ function rock(h, b, c) {
       p = p.map(v => v / q ** .55)
       for (const [nx, ny, nz, far] of cuts) { const o = p[0] * nx + p[1] * ny + p[2] * nz - far; if (o > 0) p = [p[0] - nx * o, p[1] - ny * o, p[2] - nz * o] }
       const s = .94 + r() * .12
-      pts.set(k, [X + p[0] * w * s, b.y1 + (p[1] * s * .5 + .5) * t, Z + p[2] * d * s])
+      // Its lower edge is on the ground, whatever was cut off there.
+      pts.set(k, [X + p[0] * w * s, y === -N ? b.y1 - .04 : b.y1 + (p[1] * s * .5 + .5) * t, Z + p[2] * d * s])
     }
     return pts.get(k)
   }
