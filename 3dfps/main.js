@@ -1,6 +1,11 @@
-import { Game, MOST, ranking } from './sim.js'
-import { SITES, prepare, settle, seeds, codeOf, mapOf } from './maps.js'
+import { MOST, ranking } from './sim.js'
+import { open as openMatch } from './modes.js'
+import { briefed, doing, ticks } from './brief.js'
+import { SITES, sitesFor, prepare, settle, another, planOf, codeOf, mapOf } from './maps.js'
+import { TIMES, timesOf } from './mood.js'
 import { Brain, NAMES, botKit } from './bot.js'
+import { Buddy } from './buddy.js'
+import { called, moans, how, ended as endOf } from './calls.js'
 import { View } from './view.js'
 import { Input, LAYOUT, unit } from './input.js'
 import { pads, phone, far, Setup } from './wire.js'
@@ -9,8 +14,9 @@ import { DOES, WALKS, PADS, KEYS, CURVES, bind, padMap, keyMap, buttonName, keyN
 import { Hud, table } from './hud.js'
 import { Room, LETTERS, tidy, valid } from './net.js'
 import { Mirror, welcome, state, told, heard, carry, partyOf, kitOf, EVERY } from './sync.js'
-import { WEAPONS, PRIMARY, SIDE, RACE } from './weapons.js'
-import { MODES, TEAMS, LEVELS, STEP, clamp, ahead } from './shared.js'
+import { near } from './rack.js'
+import { WEAPONS, PRIMARY, SIDE, RACE, ARMS, given } from './weapons.js'
+import { MODES, sided, TEAMS, LEVELS, STEP, clamp, ahead } from './shared.js'
 import { eye } from './physics.js'
 import { sound, unlock, play, listen, mix } from './sound.js'
 import { qr, qrPath } from './qr.js'
@@ -21,9 +27,9 @@ const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag)
 // ---- settings
 
 const FIRST = {
-  mode: 'tdm', site: 'any', goal: { tdm: 40, ffa: 20, hold: 100 }, count: 10, level: 1, team: 0, kit: ['mako', 'stub'], name: '', look: Math.random() * 8 | 0,
+  mode: 'tdm', site: 'any', time: 'any', goal: { ...Object.fromEntries(Object.entries(MODES).map(([k, m]) => [k, m.goal])), horde: 20 }, arms: 'all', best: {}, mates: 1, count: 10, level: 1, team: 0, kit: ['mako', 'stub'], name: '', look: Math.random() * 8 | 0,
   sens: 1, adsSens: 1, mouse: 1, curve: true, assist: 2, shooting: 'button', aim: 'tap', sights: false, release: true, sprint: true, stick: 'floating', reach: 1, hand: 'right', fire2: true, opacity: .7, layout: {},
-  gyro: 'off', gyroSens: 1, tiltInvert: false, invert: false, shakes: false, speed: false, sound: true, loud: .8, fov: 80, sharp: 'auto', told: 0, toldPad: 0, plays: '', full: true,
+  gyro: 'off', gyroSens: 1, tiltInvert: false, invert: false, shakes: false, speed: false, names: false, sound: true, loud: .8, fov: 80, sharp: 'auto', plays: '', full: true,
   buttons: 'usual', own: {}, keys: {}, dead: .12, curveOf: 'usual', swapSticks: false, padSprint: false, padTap: false, mouseTap: false, lowTap: false,
   split: 1, wide: false, others: [2, 3, 4].map(n => ({ name: `Player ${n}`, kit: ['mako', 'stub'], look: Math.random() * 8 | 0, side: 'same', sens: 1, invert: false, buttons: 'usual' }))
 }
@@ -31,7 +37,9 @@ let set = { ...FIRST }
 try { const s = JSON.parse(localStorage.rigops); for (const k in FIRST) if (typeof s[k] === typeof FIRST[k]) set[k] = s[k] } catch { }
 set.kit = kitOf(set.kit)
 if (!MODES[set.mode]) set.mode = 'tdm'
-if (!SITES[set.site]) set.site = 'any'
+if (!ARMS[set.arms]) set.arms = 'all'
+if (!Object.hasOwn(TIMES, set.time)) set.time = 'any'
+if (!sitesFor(set.mode).includes(set.site)) set.site = 'any'
 set.goal = { ...FIRST.goal, ...set.goal }
 set.split = clamp(Math.round(set.split), 1, 4)
 set.others = FIRST.others.map((o, i) => ({ ...o, ...set.others[i] })).map(o => ({ ...o, kit: kitOf(o.kit) }))
@@ -100,7 +108,7 @@ input.on.touch = () => { document.body.classList.toggle('touch', input.touch); a
 for (const s of seats) {
   s.input.on.pause = () => { if (game) pause(!paused) }
   // Another gun for the next life, with a gamepad.
-  s.input.on.pick = by => { if (!game || !s.me || s.me.alive || game.mode === 'race') return; equip(s, 0, PRIMARY[(PRIMARY.indexOf(s.kit[0]) + by + PRIMARY.length) % PRIMARY.length]); offer(s) }
+  s.input.on.pick = by => { if (!game || !s.me || s.me.alive || !choices().length) return; const l = choices(); equip(s, 0, l[(Math.max(0, l.indexOf(s.kit[0])) + by + l.length) % l.length]); offer(s) }
 }
 // The setting is kept, but not the leave to feel how the phone is turned.
 addEventListener('click', () => { input.tilt() })
@@ -142,13 +150,12 @@ function begin(g) {
   view.pace.reset()
   awake()
   play('go')
-  const rules = g.rules
-  for (const s of here()) s.hud.call(rules.name, g.mode === 'hold' ? `You are ${TEAMS[s.me.team].name}. Hold the ${g.map.middle.name.toLowerCase()}` : rules.teams ? `You are ${TEAMS[s.me.team].name}. First team to ${g.goal}` : g.mode === 'race' ? 'A kill gives the next gun' : `First to ${g.goal}`)
-  if (input.touch && set.told < 2) { set.told++; save(); setTimeout(() => hud.news(set.hand === 'left' ? 'Right thumb walks, left thumb looks around. Push far ahead to run.' : 'Left thumb walks, right thumb looks around. Push far ahead to run.', 5200), 2200); setTimeout(() => hud.news('Hold the red button to shoot, and move the same thumb to aim.', 5200), 7800) }
 }
 // B on a gamepad is also "back" in the browser of an Xbox: not out of a match.
 function guard() { if (xbox && !history.state?.rig) history.pushState({ rig: 1 }, '') }
 addEventListener('popstate', () => { if (xbox && game) guard() })
+// The button that takes the gun at one's feet: the one that loads.
+function lies(g, s) { return s.me.alive && near(g, s.me) && (s.input.pad.used ? buttonName(s.input.map.load[0], s.input.pad.id) : input.touch ? '⟳' : keyName(keyMap(set.keys).load[0])) }
 // What is missing before someone can play.
 function needs(s) {
   const p = s.input.pad
@@ -159,14 +166,21 @@ function needs(s) {
 
 function bot(g, team) {
   const used = new Set(g.soldiers.map(p => p.name)), names = NAMES.filter(n => !used.has(n)), p = g.add({ name: names[g.dice() * names.length | 0] || 'Bot', bot: true, team, kit: botKit(g.dice), look: g.dice() * 8 | 0 })
-  p.brain = new Brain(p, settle(g.map), g.level)
+  p.brain = g.rules.horde ? new Buddy(p, settle(g.map), 2) : new Brain(p, settle(g.map), g.level)
   return p
 }
 // Bots fill up what people leave free, and make teams even.
 function fill(g) {
   const people = g.soldiers.filter(p => !p.bot).length, want = Math.max(set.count, people)
+  if (g.rules.horde) {
+    // Mates only, and fewer of them the more people there are.
+    const mates = g.people.filter(p => p.bot), n = clamp(set.split + set.mates - people, 0, 3)
+    while (mates.length > n) g.remove(mates.pop())
+    for (let i = mates.length; i < n; i++) bot(g, 1)
+    return
+  }
   const bots = () => g.soldiers.filter(p => p.bot), of = t => g.soldiers.filter(p => p.team === t).length
-  if (!g.rules.teams) {
+  if (!sided(g.rules)) {
     while (g.soldiers.length > want && bots().length) g.remove(bots()[0])
     while (g.soldiers.length < want) bot(g)
     return
@@ -180,22 +194,25 @@ function fill(g) {
 }
 
 // The place and layout of the coming match. A new one each time.
-let lastSite = ''
+let lastSite = '', lastKind = {}
 function choose(site = set.site) {
-  const all = Object.keys(SITES), free = all.filter(k => k !== lastSite)
+  const all = sitesFor(set.mode)
+  if (!all.includes(site)) site = 'any'
+  const free = all.filter(k => k !== lastSite)
   if (site === 'any') site = free[Math.random() * free.length | 0]
   lastSite = site
-  const l = seeds(site)
-  next = { site, seed: l[Math.random() * l.length | 0] }
+  next = { site, seed: another(site, lastKind[site]) }
+  lastKind[site] = planOf(site, next.seed)
 }
 // Builds it, for the match or to be seen behind the menu.
 const soon = () => new Promise(r => setTimeout(r, 30))
 async function build(o) {
+  const time = o.time ?? set.time
   // A slow phone does not wait for all of the light, it comes in on the way.
   const lit = () => Promise.race([view.loading, new Promise(r => setTimeout(r, 6000))])
-  if (view.map?.site === o.site && view.map.seed === o.seed) { await lit(); return view.map }
+  if (view.map?.site === o.site && view.map.seed === o.seed && view.map.time === time) { await lit(); return view.map }
   await soon()
-  const map = prepare(o.site, o.seed)
+  const map = Object.assign(prepare(o.site, o.seed), { time })
   view.load(map)
   await lit()
   return map
@@ -225,9 +242,11 @@ async function start() {
   let map
   try { map = await build(next); settle(map) } finally { busy = false; buttons() }
   next = null
-  const g = new Game({ map, mode: set.mode, goal: set.goal[set.mode], level: set.level, limit: 600 })
+  const horde = MODES[set.mode].horde, o = { map, mode: set.mode, goal: set.goal[set.mode], level: set.level, arms: MODES[set.mode].horde || MODES[set.mode].bare ? 'all' : set.arms }
+  // Fewer at once where there is more to draw, or less to draw it with.
+  const g = openMatch(horde ? { ...o, crowd: view.weak || set.split > 2 ? 18 : phone || set.split > 1 ? 24 : 32 } : { ...o, limit: 600 })
   const team = mine()
-  g.me = g.add({ ...team[0], team: set.team })
+  g.me = g.add({ ...team[0], team: horde || MODES[set.mode].single ? 1 : set.team })
   g.mine = [g.me, ...team.slice(1).map(o => g.add({ ...o, team: beside(g, g.me, o) }))]
   g.mine.forEach((p, i) => { p.here = true; p.seat = i })
   if (room) for (const l of others()) admit(g, l)
@@ -242,12 +261,12 @@ async function start() {
 }
 // All who play at this screen, and the team of who comes with someone.
 const mine = () => [{ name: set.name || (set.split > 1 ? 'Player 1' : 'You'), kit: set.kit, look: set.look }, ...set.others.slice(0, set.split - 1).map(({ name, kit, look, side }) => ({ name, kit, look, side }))]
-const beside = (g, p, o) => g.rules.teams ? o.side === 'other' ? 3 - p.team : p.team : 0
+const beside = (g, p, o) => g.rules.horde || g.rules.single ? 1 : g.rules.teams ? o.side === 'other' ? 3 - p.team : p.team : 0
 function admit(g, l) {
   const room = MOST - g.soldiers.filter(p => !p.bot).length
   l.soldiers = []
   for (const o of l.party.slice(0, Math.max(1, room))) {
-    const p = g.add({ ...o, team: l.soldiers.length ? beside(g, l.soldiers[0], o) : o.team, bot: false })
+    const p = g.add({ ...o, team: l.soldiers.length ? beside(g, l.soldiers[0], o) : g.rules.horde ? 1 : o.team, bot: false })
     p.link = l
     // Comes in when their phone has built the map.
     p.away = true
@@ -301,10 +320,14 @@ function finish() {
   ended = performance.now()
   document.body.classList.add('over')
   for (const s of here()) { s.input.active = false; s.input.rest() }
-  const o = game.over, none = game.rules.teams ? !o.team : !o.p
+  const o = game.over, none = sided(game.rules) ? !o.team : !o.p
   play('over')
   if (!guest()) choose()
-  for (const s of here()) s.hud.call(none ? 'Draw' : (game.rules.teams ? o.team === s.me.team : o.p === s.me.id) ? 'Victory' : game.rules.teams ? 'Defeat' : `${game.find(o.p)?.name || 'Someone'} wins`)
+  if (game.rules.horde) {
+    const n = game.score[1]
+    if (n > (set.best[game.map.site] || 0)) { set.best = { ...set.best, [game.map.site]: n }; save() }
+    for (const s of here()) s.hud.call(...endOf(game, s.me.team))
+  } else for (const s of here()) s.hud.call(none ? 'Draw' : (sided(game.rules) ? o.team === s.me.team : o.p === s.me.id) ? 'Victory' : sided(game.rules) ? 'Defeat' : `${game.find(o.p)?.name || 'Someone'} wins`)
   const g = game
   setTimeout(() => {
     if (game !== g) return
@@ -321,6 +344,8 @@ const CALLS = { 2: 'Double kill', 3: 'Triple kill', 4: 'Four in a row' }, ROWS =
 function happen(e) {
   const g = game, p = g.find(e.p), own = !!p && here().some(s => s.me === p), all = f => { for (const s of here()) f(s, s.me) }
   view.event(g, e)
+  if (g.rules.horde && called(g, e, { all, play, own: q => here().some(s => s.me === q) })) return
+  if (briefed(g, e, { all, play, own: q => here().some(s => s.me === q) })) return
   if (e.e === 'shot') {
     play(e.w, own ? .75 : 1, own ? null : { x: e.o[0], y: e.o[1], z: e.o[2] })
     const [x, y, z, kind] = e.h[0], d = [x - e.o[0], y - e.o[1], z - e.o[2]], l = Math.hypot(...d) || 1
@@ -346,7 +371,7 @@ function happen(e) {
       else if (e.by === me.id) {
         play(e.multi > 1 || ROWS[e.row] ? 'multi' : 'kill')
         if (set.shakes && input.touch) navigator.vibrate?.([20, 40, 30])
-        s.hud.call(ROWS[e.row] || CALLS[Math.min(4, e.multi)] || (e.head ? 'Headshot' : `${p?.name} down`), e.up ? `Next: ${WEAPONS[RACE[e.up]].name}` : e.multi > 1 || ROWS[e.row] ? `${p?.name}${e.head ? ', in the head' : ''}` : e.w === 'knife' ? 'Knife' : e.w === 'nade' ? 'Grenade' : '')
+        s.hud.call(ROWS[e.row] || CALLS[Math.min(4, e.multi)] || (e.head ? 'Headshot' : ''))
       }
     })
   } else if (e.e === 'spawn') all((s, me) => {
@@ -354,22 +379,24 @@ function happen(e) {
     const i = s.input
     i.yaw = e.yaw; i.pitch = 0; me.pitch = 0; i.aims = i.lows = false; i.show(); s.hud.at.dead.hidden = true; play('swap')
   })
-  else if (e.e === 'took') all((s, me) => { if (me === p) { play('take'); s.hud.news(e.big ? 'Supply crate: 150 health, all bullets' : 'Bullets, a grenade and health', 1200) } })
+  else if (e.e === 'took') all((s, me) => { if (me === p) play('take') })
   else if (['load', 'loaded', 'dry', 'swap'].includes(e.e)) play(e.e, own ? 1 : .7, own ? null : p)
-  else if (e.e === 'join') { if (e.info && !e.info.bot && !own) hud.news(`${p?.name} joined`) }
-  else if (e.e === 'hold') { if (e.t === 1 || e.t === 2) { all((s, me) => s.hud.news(e.t === me.team ? 'Your team holds the middle' : `${TEAMS[e.t].name} holds the middle`, 1400)); play('tap') } }
+  else if (e.e === 'hold') { if (e.t === 1 || e.t === 2) play('tap') }
   else if (e.e === 'over') finish()
 }
 
 function fallen(s, e) {
   const me = s.me, by = game.find(e.by), p = s.hud.at.dead.querySelector('p')
-  p.textContent = e.w === 'sea' ? 'Overboard' : e.w === 'fall' ? 'A long way down' : by === me ? 'Your own grenade' : `${by?.name || 'Someone'} · ${e.w === 'nade' ? 'Grenade' : WEAPONS[e.w].name}${e.head ? ', headshot' : ''}${by?.alive ? ` · ${Math.ceil(by.hp)} health left` : ''}`
+  const told = how(game, e)
+  p.textContent = told ? told[0].toUpperCase() + told.slice(1) : e.w === 'sea' ? 'Overboard' : e.w === 'fall' ? 'A long way down' : by === me ? 'Your own grenade' : `${by?.name || 'Someone'} · ${e.w === 'nade' ? 'Grenade' : WEAPONS[e.w].name}${e.head ? ', headshot' : ''}${by?.alive ? ` · ${Math.ceil(by.hp)} health left` : ''}`
   offer(s)
   s.hud.at.dead.hidden = false
 }
+// The first guns one may have in this match.
+const choices = () => game.rules.bare ? [] : ARMS[game.arms || 'all'].main
 // The guns to choose from while one waits.
 function offer(s) {
-  s.hud.at.again.replaceChildren(...game.mode === 'race' ? [] : PRIMARY.map(k => { const b = el('button', { textContent: WEAPONS[k].name, className: k === s.kit[0] ? 'on' : '' }); b.addEventListener('pointerdown', ev => { ev.preventDefault(); equip(s, 0, k); offer(s) }); return b }))
+  s.hud.at.again.replaceChildren(...choices().map(k => { const b = el('button', { textContent: WEAPONS[k].name, className: k === given(game.arms, s.kit)[0] ? 'on' : '' }); b.addEventListener('pointerdown', ev => { ev.preventDefault(); equip(s, 0, k); offer(s) }); return b }))
 }
 // Counts from the next time that one comes in.
 function equip(s, slot, key) {
@@ -424,26 +451,28 @@ function frame(now) {
     }
     if (g.events.length) { const l = g.events; g.events = []; if (room?.host) queue.push(...l); for (const e of l) { happen(e); if (game !== g) return } }
     sounds(g)
-    for (const { me, hud } of here()) if (!me.alive && !g.over) hud.at.dead.querySelector('b').textContent = me.back > .1 ? `Back in ${Math.ceil(me.back)}` : 'Coming in…'
+    for (const { me, hud } of here()) if (!me.alive && !g.over) hud.at.dead.querySelector('b').textContent = me.back === Infinity ? g.mode === 'one' ? 'No lives left' : 'You are back in the next round' : me.back > .1 ? `Back in ${Math.ceil(me.back)}` : 'Coming in…'
     if (guest() && now - heardAt > 3500 && !away) hud.news('Waiting for the host…', 800)
   }
   const l = here()
   view.frame(g, l.length ? l.map(s => s.input) : [input], g && !guest() || runs ? lag / STEP : 1, dt)
-  if (g && !paused && set.toldPad < 1 && input.pad.used && !input.touch) { set.toldPad++; save(); const m = input.map, n = k => buttonName(m[k][0], input.pad.id); hud.news(`${n('aim')} sights, ${n('fire')} shoots, push ${n('run')} in to run, ${n('low')} crouches or slides, ${n('nade')} grenade, ${n('stab')} knife`, 7000) }
   if (g) {
     listen(view.cams.map((c, i) => ({ x: c.camera.position.x, y: c.camera.position.y, z: c.camera.position.z, yaw: l[i]?.input.yaw || 0 })))
-    if (!paused) l.forEach((s, i) => { s.hud.fov = view.cams[i].camera.fov * Math.PI / 180; s.hud.frame(g, s.input, dt); s.hud.need(g.over ? '' : needs(s)) })
+    if (!paused) l.forEach((s, i) => { s.hud.fov = view.cams[i].camera.fov * Math.PI / 180; s.hud.frame(g, s.input, dt); s.hud.need(g.over ? '' : needs(s) || lies(g, s)); s.hud.does(doing(g, s.me)) })
   }
   if (set.sharp === 'auto' && !document.hidden) view.keepUp(ms)
   if (set.speed) speed(ms, performance.now() - began)
 }
+view.onGate = (g, on) => { if (!game) return; const b = g.boxes[0] || g.trap, at = { x: (b.x1 + b.x2) / 2, y: b.y1 ?? b.y, z: (b.z1 + b.z2) / 2 }; if (!g.trap) play('gate', 1.6, at); else if (!on) play('fire', 1, at) }
 // Steps of everyone, by how far they went.
 function sounds(g) {
+  ticks(g, play)
+  if (g.rules.horde || g.rules.single) moans(g, here().map(s => s.me), play)
   for (const p of g.soldiers) {
     if (!p.alive || !p.ground) { p.walked = 0; continue }
     const v = Math.hypot(p.vx, p.vz)
     p.walked = (p.walked || 0) + v * .0167
-    if (p.walked > 2.1) { p.walked = 0; if (v > 2.8 && !(p.low > .5)) play('step', p.here ? .22 : g.foes(g.me, p) ? 1 : .5, p.here ? null : p) }
+    if (p.walked > 2.1) { p.walked = 0; if (v > 2.8 && !(p.low > .5)) play('step', p.here ? .22 : p.zed ? .45 : g.foes(g.me, p) ? 1 : .5, p.here ? null : p) }
   }
 }
 
@@ -468,7 +497,7 @@ function host() {
   room = new Room(null, {
     ready: () => invite(), state: t => invite(t), ended: t => { room = null; note(t); lobby(); invite() }, join() { },
     leave(l) {
-      if (l.soldiers && game) { const n = l.soldiers.map(p => p.name).join(', '); for (const p of l.soldiers) game.remove(p); fill(game); hud.news(`${n} left`) }
+      if (l.soldiers && game) { for (const p of l.soldiers) game.remove(p); fill(game) }
       lobby()
     },
     message(l, m) {
@@ -479,8 +508,8 @@ function host() {
         if (game && !l.soldiers) {
           if (game.over) { l.send('{"t":"wait"}') } else {
             // In place of a bot.
-            const o = l.party[0], bots = game.soldiers.filter(p => p.bot && (!game.rules.teams || !o.team || p.team === o.team))
-            if (bots.length && game.soldiers.length >= set.count) { const b = bots[bots.length - 1]; if (game.rules.teams) o.team = b.team; game.remove(b) }
+            const o = l.party[0], bots = game.soldiers.filter(p => p.bot && !p.zed && (game.rules.horde || !sided(game.rules) || !o.team || p.team === o.team))
+            if (bots.length && (game.rules.horde || game.soldiers.length >= set.count)) { const b = bots[bots.length - 1]; if (sided(game.rules)) o.team = b.team; game.remove(b) }
             admit(game, l)
             for (const p of l.soldiers) p.back = 0
             fill(game)
@@ -508,7 +537,7 @@ function join(code) {
       if (m.t === 'start') {
         pending = [m]
         if (ready) enter()
-      } else if (m.t === 'lobby') { party(m.list.map(n => String(n).slice(0, 14)), String(m.text).slice(0, 200)); const o = mapOf(m.map); if (o && ready && !game && !pending) build(o).catch(() => { }) }
+      } else if (m.t === 'lobby') { party(m.list.map(n => String(n).slice(0, 14)), String(m.text).slice(0, 200)); const o = mapOf(m.map); if (o && ready && !game && !pending) build({ ...o, time: String(m.time) }).catch(() => { }) }
       else if (m.t === 'menu') { pending = null; if (game) quit(); party([], 'The host is choosing the next match') }
       else if (m.t === 'wait') party([], 'This match just ended, the next one is yours too')
       else if (m.t === 'away') { away = !!m.yes; if (game && away) hud.news('The host is away for a moment', 60000); else if (game) hud.news('The host is back', 1200) }
@@ -528,7 +557,7 @@ async function enter() {
   note('')
   party([], `Building the ${SITES[m.site].name.toLowerCase()}…`)
   try {
-    const map = await build({ site: m.site, seed: m.seed })
+    const map = await build({ site: m.site, seed: m.seed, time: String(m.time) })
     if (pending !== mine || !room) return
     pending = null
     come(m, map)
@@ -547,8 +576,8 @@ function come(m, map) {
 function lobby() {
   if (!room) { party(null); buttons(); return }
   if (room.host) {
-    const list = [set.name || 'Host', ...mine().slice(1).map(o => o.name), ...others().flatMap(l => l.party.map(o => o.name))], text = game ? 'In a match' : `The host starts the match: ${MODES[set.mode].name}${next ? ` on the ${SITES[next.site].name.toLowerCase()}` : ''}, bots ${LEVELS[set.level].toLowerCase()}`
-    for (const l of others()) l.send(JSON.stringify({ t: 'lobby', list, text, map: next && codeOf(next) }))
+    const list = [set.name || 'Host', ...mine().slice(1).map(o => o.name), ...others().flatMap(l => l.party.map(o => o.name))], text = game ? 'In a match' : `The host starts the match: ${MODES[set.mode].name}${next ? ` on the ${SITES[next.site].name.toLowerCase()}` : ''}, ${MODES[set.mode].horde ? '' : 'bots '}${LEVELS[set.level].toLowerCase()}`
+    for (const l of others()) l.send(JSON.stringify({ t: 'lobby', list, text, map: next && codeOf(next), time: set.time }))
     party(list, others().length ? 'You start the match' : 'Room open, no one here yet')
   }
   buttons()
@@ -639,7 +668,7 @@ function layout(draw) {
   const go = () => { play('tap'); show().then(draw); draw() }
   b.addEventListener('click', () => { choose(); go() })
   i.addEventListener('change', () => { const o = mapOf(i.value); if (o) { next = o; lastSite = o.site; go() } else i.value = codeOf(next) })
-  return el('div', { className: 'field wide' }, el('label', { textContent: 'Layout', htmlFor: 'layout' }), el('div', { className: 'code' }, i, b), el('small', { textContent: `${s.name}, ${s.size.toLowerCase()}. ${s.about}. Every match has its own layout, the code brings one back.` }))
+  return el('div', { className: 'field wide' }, el('label', { textContent: 'Layout', htmlFor: 'layout' }), el('div', { className: 'code' }, i, b), el('small', { textContent: `${s.plans[planOf(next.site, next.seed)].name}. ${s.name}, ${s.size.toLowerCase()}. ${s.about}. Every match has its own layout, the code brings one back.${set.best[next.site] ? ` Your best: ${set.best[next.site]} rounds.` : ''}` }))
 }
 
 let kind = null
@@ -680,21 +709,22 @@ const MAKE = {
   match() {
     const modes = el('div', { className: 'modes', role: 'group', 'aria-label': 'Mode' }), rest = el('div', { className: 'page two', style: 'grid-column:1/-1' })
     const draw = () => {
-      modes.replaceChildren(...Object.entries(MODES).map(([k, m]) => { const b = el('button', {}, el('span', { textContent: m.name }), el('small', { textContent: m.about })); b.setAttribute('aria-pressed', set.mode === k); b.addEventListener('click', () => { set.mode = k; play('tap'); changed(); draw() }); return b }))
+      modes.replaceChildren(...Object.entries(MODES).map(([k, m]) => { const b = el('button', { textContent: m.name }); b.setAttribute('aria-pressed', set.mode === k); b.addEventListener('click', () => { const was = MODES[set.mode].horde; set.mode = k; play('tap'); if (was !== m.horde) { set.site = 'any'; choose(); show().then(draw) } changed(); draw() }); return b }), el('small', { textContent: MODES[set.mode].about }))
       const m = MODES[set.mode]
       rest.replaceChildren(
-        choice('Map', 'site', [['any', 'Any'], ...Object.entries(SITES).map(([k, s]) => [k, s.name])], { wide: true, then: () => { choose(); show().then(draw) } }), layout(draw),
-        ...m.goals.length ? [choice('Kills to win', 'goal', m.goals.map(v => [v, v]), { get: () => set.goal[set.mode], put: v => { set.goal[set.mode] = v } })] : [],
-        choice('Players', 'count', [2, 4, 6, 8, 10, 12].map(v => [v, v]), {}),
-        choice('Bots', 'level', LEVELS.map((t, i) => [i, t])),
-        ...m.teams ? [choice('Your team', 'team', [[0, 'Any'], [1, 'Blue'], [2, 'Red']])] : [])
+        choice('Map', 'site', [['any', 'Any'], ...sitesFor(set.mode).map(k => [k, SITES[k].name])], { wide: true, then: () => { choose(); show().then(draw) } }), layout(draw), ...timesOf(next.site).length > 1 ? [choice('Time of day', 'time', timesOf(next.site).map(k => [k, TIMES[k]]), { wide: true, then: () => show().then(draw), get: () => timesOf(next.site).includes(set.time) ? set.time : 'any' })] : [],
+        ...m.goals.length ? [choice(m.horde ? 'Difficulty' : m.asks ? m.asks : m.single ? 'Rounds' : `${m.unit[0].toUpperCase()}${m.unit.slice(1)} to win`, 'goal', m.goals.map((v, i) => [v, m.horde ? `${['Normal', 'Hard', 'Extreme'][i]} · ${v} rounds` : v]), { get: () => set.goal[set.mode], put: v => { set.goal[set.mode] = v } })] : [],
+        m.horde ? choice('Bot mates', 'mates', [0, 1, 2, 3].map(v => [v, v || 'None']), { note: 'Friends who join take their place.' }) : choice('Players', 'count', [2, 4, 6, 8, 10, 12].map(v => [v, v]), {}),
+        ...m.horde ? [] : [choice('Bots', 'level', LEVELS.map((t, i) => [i, t]))],
+        ...m.horde || m.bare ? [] : [choice('Guns', 'arms', Object.entries(ARMS).map(([k, a]) => [k, a.name]), { wide: true })],
+        ...sided(m) && !m.horde ? [choice('Your team', 'team', [[0, 'Any'], [1, 'Blue'], [2, 'Red']])] : [])
     }
     draw()
     return guest() ? pageOf(false, el('p', { textContent: 'The host chooses the match. Pick your guns under Loadout meanwhile.' })) : pageOf(true, modes, rest)
   },
   score() {
     const kids = []
-    if (ended) { const o = game.over, t = game.rules.teams; kids.push(el('p', { className: 'result', textContent: t ? o.team ? `${TEAMS[o.team].name} wins, ${game.score[o.team]} to ${game.score[3 - o.team]}` : 'Draw' : o.p ? `${game.find(o.p)?.name || 'Someone'} wins` : 'Draw' })) }
+    if (ended) { const o = game.over, t = sided(game.rules); kids.push(el('p', { className: 'result', textContent: game.rules.horde ? `${endOf(game, 1).filter(Boolean).join('. ')}. Your best here: ${set.best[game.map.site] || 0}` : t ? o.team ? `${TEAMS[o.team].name} wins, ${game.score[o.team]} to ${game.score[3 - o.team]}` : 'Draw' : o.p ? `${game.find(o.p)?.name || 'Someone'} wins` : 'Draw' })) }
     return pageOf(false, ...kids, el('ol', { className: 'table' }, ...table(game)))
   },
   guns: () => pageOf(false, arms(0, PRIMARY), el('span', { textContent: 'Second gun', style: 'color:var(--dim)' }), arms(1, SIDE), ...game ? [el('small', { textContent: 'A new choice counts from the next time you come in.', style: 'color:var(--dim)' })] : []),
@@ -759,9 +789,9 @@ const MAKE = {
     (() => { const i = el('input', { id: 'name', maxLength: 12, value: set.name, placeholder: 'You', autocomplete: 'nickname', enterKeyHint: 'done' }); i.addEventListener('change', () => { set.name = i.value.trim(); save(); if (guest()) introduce(); else lobby() }); return el('div', { className: 'field' }, el('label', { textContent: 'Your name', htmlFor: 'name' }), i) })(),
     yes('Sound', 'sound', { then: tune }), range('Loudness', 'loud', 0, 1, .05, v => Math.round(v * 100) + '%', tune), range('Field of view', 'fov', 60, 110, 1, v => v + '°', () => { view.fov = set.fov }),
     ...canWide && !installed ? [yes('Full screen on Play', 'full')] : installed ? [] : [help([['Full screen', 'On an iPhone: Share, then Add to Home Screen, and start it from there']])],
-    yes('Show the speed', 'speed', { then: () => tune() }),
-    choice('Picture', 'sharp', [['auto', 'Auto'], ['low', 'Fast'], ['high', 'Sharp']], { then: tune, note: 'Auto takes simpler light and fewer pixels when the device cannot keep up. Sharp never does. Smooth edges on a console start with Sharp and a reload.' }),
-    help([['Sliding', 'Crouch while running'], ['Ledges', 'Jump towards one to climb it, up to about your own height'], ['Yellow crates', 'In the middle of the map: more health than usual and all bullets. A new one comes after half a minute'], ['Packs', 'Whoever falls leaves one: bullets, a grenade and some health'], ['Health', 'Comes back by itself after five seconds without a hit'], ['Knife', 'One stab in the back is enough'], ['Ladders', 'Walk against one to go up, away from it to go down'], ['Falls', 'More than one storey hurts'], ['Friends', 'The one who opens the room has to stay. Bots make room for people.']]),
+    yes('Names of foes', 'names', { then: tune }), yes('Show the speed', 'speed', { then: () => tune() }),
+    choice('Picture', 'sharp', [['auto', 'Auto'], ['low', 'Fast'], ['high', 'Sharp']], { then: tune, note: 'Auto takes simpler bodies and fewer pixels when the device cannot keep up. Sharp never does. Smooth edges on a console start with Sharp and a reload.' }),
+    help([['Sliding', 'Crouch while running'], ['Ledges', 'Jump towards one to climb it, up to about your own height'], ['Yellow crates', 'In the middle of the map: more health than usual and all bullets. A new one comes after half a minute'], ['Packs', 'Whoever falls leaves one: bullets, a grenade and some health'], ['Health', 'Comes back by itself after five seconds without a hit'], ['Knife', 'One stab in the back is enough'], ['Ladders', 'Walk against one to go up, away from it to go down'], ['Falls', 'More than one storey hurts'], ['Night Shift', 'Whoever falls is back in the next round. Red packs heal, green ones are for the gun in your hand, yellow ones for all. When a part of the map is lost, the yellow dot on the radar is where to go'], ['Friends', 'The one who opens the room has to stay. Bots make room for people.']]),
     el('small', { className: 'wide', textContent: `Version ${window.rigVersion || 'of the workshop'}` }))
 }
 const help = l => el('dl', { className: 'help' }, ...l.map(([a, b]) => el('div', {}, el('dt', { textContent: a }), el('dd', { textContent: b }))))
@@ -770,6 +800,7 @@ function tune() {
   sound.on = set.sound; sound.level = set.loud * .9
   mix(!!game)
   view.measures = set.speed
+  Hud.names = set.names
   budget()
   $('speed').hidden = !set.speed
   view.best = set.sharp === 'low' ? .6 : 1
@@ -933,7 +964,7 @@ arrange()
 const code = tidy(location.hash.slice(1))
 if (valid(code)) join(code)
 choose()
-view.load(prepare(next.site, next.seed)).then(() => {
+view.load(Object.assign(prepare(next.site, next.seed), { time: set.time })).then(() => {
   ready = true
   tune()
   buttons()

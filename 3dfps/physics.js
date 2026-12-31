@@ -33,7 +33,7 @@ export class World {
     const c = Math.max(0, Math.floor((z1 - this.z1) / CELL)), d = Math.min(this.d - 1, Math.floor((z2 - this.z1) / CELL))
     const mark = ++this.mark
     for (let z = c; z <= d; z++) for (let x = a; x <= b; x++) for (const o of this.cells[z * this.w + x]) {
-      if (o.seen === mark || o.x1 >= x2 || o.x2 <= x1 || o.z1 >= z2 || o.z2 <= z1 || o.y1 >= y2 || o.y2 <= y1) continue
+      if (o.seen === mark || o.off || o.x1 >= x2 || o.x2 <= x1 || o.z1 >= z2 || o.z2 <= z1 || o.y1 >= y2 || o.y2 <= y1) continue
       o.seen = mark
       if (f(o)) return true
     }
@@ -61,7 +61,7 @@ export class World {
     let best = max, hit = null, axis = 0, t0 = 0
     while (t0 < best) {
       if (cx >= 0 && cz >= 0 && cx < this.w && cz < this.d) for (const b of this.cells[cz * this.w + cx]) {
-        if (b.seen === mark || b.thin) continue
+        if (b.seen === mark || b.thin || b.off) continue
         b.seen = mark
         let a = -Infinity, e = Infinity, k = 0
         if (dx) { const p = (b.x1 - ox) * ix, q = (b.x2 - ox) * ix, lo = Math.min(p, q); if (lo > a) { a = lo; k = 0 } e = Math.min(e, Math.max(p, q)) } else if (ox <= b.x1 || ox >= b.x2) continue
@@ -84,7 +84,9 @@ export class World {
 
 const RUN = 5.2, SLIDE = 9, SLIDES = .7, REACH = 1.5, SPRINT = 1.42, CROUCH = .5, AIM = .55, GRAVITY = 19, JUMP = 6.4, CLIMB = 3.6
 
-export const tall = p => TALL - (TALL - LOW) * p.low
+const upright = p => TALL - (TALL - LOW) * p.low
+// How high one can be hit: animals have a height of their own, see zeds.js.
+export const tall = p => p.high || upright(p)
 export const eye = p => 1.62 - .56 * p.low
 
 function side(world, p, axis, by, h) {
@@ -121,7 +123,7 @@ export function walk(world, p, want, dt, pace = 1) {
   p.running = !!want.sprint && wz > .55 && !want.low && !want.aim && len > .7
   const was = p.low
   p.low = want.low ? Math.min(1, p.low + dt * 7) : Math.max(0, p.low - dt * 7)
-  if (p.low < was && !world.free(p.x, p.y, p.z, tall(p))) p.low = was
+  if (p.low < was && !world.free(p.x, p.y, p.z, upright(p))) p.low = was
   // Down while running: a slide, that goes on by itself for a moment.
   p.slid = Math.max(0, (p.slid || 0) - dt)
   if (want.low && !p.wasLow && p.ran && p.ground && p.slid <= 0) {
@@ -166,7 +168,7 @@ export function walk(world, p, want, dt, pace = 1) {
     }
   } else p.pulls = 0
 
-  const h = tall(p)
+  const h = upright(p)
   if (p.vx) side(world, p, 'x', p.vx * dt, h)
   if (p.vz) side(world, p, 'z', p.vz * dt, h)
 

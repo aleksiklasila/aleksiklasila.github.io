@@ -5,6 +5,7 @@ import { Game } from '../sim.js'
 import { STEP } from '../shared.js'
 import { Mirror, welcome, state, told, heard, carry, infoOf, partyOf } from '../sync.js'
 import { arena } from './arena.mjs'
+import { lay } from '../rack.js'
 import { WEAPONS } from '../weapons.js'
 
 const still = { x: 0, z: 0, yaw: 0, pitch: 0 }
@@ -59,6 +60,20 @@ test('a guest hits the host, the host falls, and both know the count', () => {
   assert.equal(m.me.frags, 1)
   assert.equal(m.find(g.me.id).deaths, 1)
   assert.ok(g.over && m.over)
+})
+
+test('a guest takes a gun off the ground, and the host knows what is left in the other', () => {
+  const { g, p, m, pass } = pair()
+  g.place(p, 0, 0, 0, 0); m.place(m.me, 0, 0, 0, 0)
+  const own = m.me.guns[0].key
+  lay(g, { x: .5, y: p.y, z: 0, gun: 'barb', mag: 1, spare: 9 })
+  assert.equal(JSON.parse(welcome(g, p.id)).packs.find(k => k.gun).gun, 'barb', 'who comes later knows too')
+  pass(still, 40)
+  assert.ok(m.packs.some(k => k.gun === 'barb') && m.me.guns[0].key === own)
+  m.me.guns[0].mag = 7
+  pass({ ...still, load: true }, 1); pass(still, 60)
+  for (const o of [m.me, p]) assert.deepEqual([o.guns[0].key, o.guns[0].spare, o.held], ['barb', 9, 0])
+  for (const f of [g, m]) assert.deepEqual(f.packs.map(k => [k.gun, k.mag]), [[own, 7]])
 })
 
 test('what makes no sense is left aside', () => {
@@ -126,4 +141,12 @@ test('two at the screen of one guest each move and shoot on their own', () => {
   assert.ok(Math.hypot(all[0].x - a.x, all[0].z - a.z) < .5 && Math.hypot(all[1].x - b.x, all[1].z - b.z) < .5)
   assert.deepEqual([all[0].shots, own], [0, 0])
   assert.ok(all[1].shots > 0 && b.shots === all[1].shots)
+})
+
+test('guests are told of all that happens', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs'), at = new URL('../', import.meta.url)
+  const code = Object.fromEntries(readdirSync(at).filter(f => f.endsWith('.js')).map(f => [f, readFileSync(new URL(f, at), 'utf8')])), told = code['sync.js'].match(/const TOLD = .*/)[0]
+  // These only matter to whose hands they are, or each one makes them for itself.
+  const own = ['load', 'loaded', 'stop', 'dry', 'swap', 'tink'], said = new Set(Object.values(code).flatMap(s => [...s.matchAll(/say\(\{ e: '(\w+)'/g)].map(m => m[1])))
+  assert.deepEqual([...said].filter(e => !told.includes(`'${e}'`) && !own.includes(e)), [])
 })

@@ -4,6 +4,16 @@ import { dice } from './shared.js'
 
 const draw = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); f(g, w, h, dice(w * 7 + h + f.toString().length)); return c }
 
+// Flat patches in few tones, as if put down with a wide brush.
+function flat(c, tones = 8, strong = 1.12) {
+  const g = c.getContext('2d'), w = c.width, h = c.height, d = g.getImageData(0, 0, w, h), p = d.data
+  for (let i = 0; i < p.length; i += 4) {
+    const l = Math.max(1, p[i] * .3 + p[i + 1] * .59 + p[i + 2] * .11), v = l / 255 * tones, n = Math.floor(v), k = Math.min(1, Math.max(0, (v - n - .4) / .2)), q = (n + k * k * (3 - 2 * k)) / tones * 255 / l
+    for (let j = 0; j < 3; j++) p[i + j] = (l + (p[i + j] - l) * strong) * q
+  }
+  g.putImageData(d, 0, 0)
+  return c
+}
 function texture(c, sx, sy = sx, wrap = true) {
   const t = new CanvasTexture(c)
   t.colorSpace = SRGBColorSpace
@@ -27,6 +37,7 @@ function spots(g, w, h, r, n, color, big, alpha) {
   }
 }
 function grain(g, w, h, r, much) {
+  much *= .25
   const d = g.getImageData(0, 0, w, h)
   for (let i = 0; i < d.data.length; i += 4) { const v = (r() - .5) * much; d.data[i] += v; d.data[i + 1] += v; d.data[i + 2] += v }
   g.putImageData(d, 0, 0)
@@ -75,7 +86,7 @@ export function materials() {
     grain(g, w, h, r, 7)
   }), 4.8, 3.6)]
   m.corr = [texture(draw(256, 256, (g, w, h, r) => {
-    for (let x = 0; x < w; x++) { const t = x % 32 / 32, v = t < .34 ? 226 : t < .5 ? 226 - (t - .34) * 700 : t < .84 ? 114 : 114 + (t - .84) * 900; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x, 0, 1, h) }
+    for (let x = 0; x < w; x++) { const t = x % 32 / 32, v = t < .34 ? 226 : t < .5 ? 226 - (t - .34) * 440 : t < .84 ? 156 : 156 + (t - .84) * 440; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x, 0, 1, h) }
     spots(g, w, h, r, 16, '112,66,38', 40, .4); spots(g, w, h, r, 12, '30,34,36', 60, .24)
     grain(g, w, h, r, 9)
   }), 1.9)]
@@ -107,6 +118,19 @@ export function materials() {
     g.fillStyle = 'rgba(40,40,38,.4)'; for (const x of [70, w - 70]) for (const y of [70, h - 70]) { g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill() }
     cracks(g, w, h, r, 5, 'rgba(40,40,38,.4)'); grain(g, w, h, r, 14)
   }), 4)]
+  // Clay on a wall: brushed by hand, worn below, cracked.
+  m.plaster = [texture(draw(512, 512, (g, w, h, r) => {
+    fill(g, w, h, '#e9e4da')
+    spots(g, w, h, r, 30, '176,152,120', 130, .1); spots(g, w, h, r, 30, '255,252,242', 90, .16); spots(g, w, h, r, 14, '112,88,62', 26, .13)
+    for (let i = 0; i < 260; i++) { const x = r() * w, y = r() * h, a = r() * 6; g.strokeStyle = r() < .5 ? `rgba(120,96,70,${r() * .1})` : `rgba(255,250,238,${r() * .16})`; g.lineWidth = 2 + r() * 5; g.beginPath(); g.arc(x, y, 14 + r() * 34, a, a + .9); g.stroke() }
+    cracks(g, w, h, r, 9, 'rgba(84,62,42,.45)'); grain(g, w, h, r, 13)
+  }), 3.4)]
+  m.sand = [texture(draw(512, 512, (g, w, h, r) => {
+    fill(g, w, h, '#cdb58d'); spots(g, w, h, r, 44, '164,134,94', 90, .34); spots(g, w, h, r, 36, '232,212,172', 80, .36); spots(g, w, h, r, 10, '120,100,76', 40, .25)
+    // Ripples of the wind.
+    for (let y = 0; y < h; y += 16) { g.strokeStyle = `rgba(120,94,62,${.05 + r() * .1})`; g.lineWidth = 3 + r() * 3; g.beginPath(); for (let x = 0; x <= w; x += 16) { const v = y + Math.sin(x / w * 6.2832 * 2 + y * .05) * 5; x ? g.lineTo(x, v) : g.moveTo(x, v) } g.stroke() }
+    stones(g, w, h, r, 130, 1, 3); grain(g, w, h, r, 15)
+  }), 7)]
   m.brick = [texture(draw(512, 512, (g, w, h, r) => {
     fill(g, w, h, '#b7b0a4')
     for (let y = 0; y < 16; y++) for (let x = -1; x < 8; x++) { const v = 196 + r() * 50, px = x * 64 + (y % 2) * 32 + 2; g.fillStyle = `rgb(${v},${v * (.95 + r() * .05)},${v * (.91 + r() * .06)})`; for (const o of [0, w]) g.fillRect(px + o, y * 32 + 2, 60, 28); g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(px, y * 32 + 2, 60, 2); g.fillStyle = 'rgba(0,0,0,.2)'; g.fillRect(px, y * 32 + 28, 60, 2) }
@@ -131,27 +155,38 @@ export function materials() {
     for (let i = 0; i < 420; i++) { const c = [[150, 84, 54], [120, 122, 124], [170, 150, 120], [84, 104, 118], [152, 132, 60], [90, 74, 66]][r() * 6 | 0], v = .95 + r() * .55; g.save(); g.translate(r() * w, r() * h); g.rotate(r() * 6); g.fillStyle = `rgb(${c.map(o => o * v)})`; const a = 12 + r() * 60, b = 5 + r() * 22; g.fillRect(-a / 2, -b / 2, a, b); g.fillStyle = 'rgba(255,255,255,.2)'; g.fillRect(-a / 2, -b / 2, a, 2); g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(-a / 2, b / 2 - 3, a, 3); g.restore() }
     spots(g, w, h, r, 14, '60,48,40', 60, .3); grain(g, w, h, r, 12)
   }), 3)]
-  // How rough each of them is, taken from how dark its spots are.
-  for (const [k, deep] of Object.entries({ deck: 1.1, plate: 1.5, grate: 1.6, panel: 1, corr: 2.6, concrete: 1, brick: 1.7, planks: 1.4, crate: 1.6, snow: 1.3, gravel: 2, dirt: 1.5, rock: 1.8, scrap: 2.2, vent: 2, rust: .8 })) if (m[k]) m[k][1] = relief(m[k][0], deep)
+  for (const k in m) { m[k] = m[k][0]; flat(m[k].image) }
   return m
 }
 function cracks(g, w, h, r, n, c) { for (let i = 0; i < n; i++) { let x = r() * w, y = r() * h, a = r() * 6; g.strokeStyle = c; g.lineWidth = .8 + r() * 1.4; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 9; k++) { a += (r() - .5) * 1.2; x += Math.cos(a) * 16; y += Math.sin(a) * 16; g.lineTo(x, y) } g.stroke() } }
 function stones(g, w, h, r, n, a, b) { for (let i = 0; i < n; i++) { const x = r() * w, y = r() * h, s = a + r() * (b - a), v = 90 + r() * 130; g.fillStyle = 'rgba(30,28,26,.4)'; g.beginPath(); g.ellipse(x + 1, y + 1.5, s, s * .75, r() * 3, 0, 7); g.fill(); g.fillStyle = `rgb(${v},${v * .97},${v * .92})`; g.beginPath(); g.ellipse(x, y, s * .9, s * .65, r() * 3, 0, 7); g.fill() } }
-// The slopes of a picture, light being high.
-function relief(t, deep) {
-  const c = t.image, w = c.width, h = c.height, o = document.createElement('canvas'), g = o.getContext('2d'), a = c.getContext('2d').getImageData(0, 0, w, h).data, d = g.createImageData(w, h)
-  o.width = w; o.height = h
-  const v = new Float32Array(w * h)
-  for (let i = 0; i < v.length; i++) v[i] = (a[i * 4] * .3 + a[i * 4 + 1] * .59 + a[i * 4 + 2] * .11) / 255
-  const at = (x, y) => v[(y + h) % h * w + (x + w) % w]
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const p = (at(x - 1, y) - at(x + 1, y)) * deep * 2, q = (at(x, y + 1) - at(x, y - 1)) * deep * 2, l = Math.hypot(p, q, 1), i = (y * w + x) * 4
-    d.data[i] = (p / l * .5 + .5) * 255; d.data[i + 1] = (q / l * .5 + .5) * 255; d.data[i + 2] = (1 / l * .5 + .5) * 255; d.data[i + 3] = 255
+// What cloth, skin and guns are covered with. Red: threads and scratches. Green:
+// large spots, for camouflage. Blue: drops and runs.
+export function threads() {
+  const N = 256, r = dice(91), out = new Uint8ClampedArray(N * N * 4), wrap = v => (v + N) % N
+  const soft = cells => { const v = Array.from({ length: cells * cells }, () => r()), at = (x, y) => v[(y % cells) * cells + x % cells], s = t => t * t * (3 - 2 * t); return (x, y) => { const a = x / N * cells, b = y / N * cells, i = Math.floor(a), j = Math.floor(b), p = s(a - i), q = s(b - j); return (at(i, j) * (1 - p) + at(i + 1, j) * p) * (1 - q) + (at(i, j + 1) * (1 - p) + at(i + 1, j + 1) * p) * q } }
+  const a = soft(6), b = soft(14), c = soft(34), d = soft(90), drops = new Float32Array(N * N)
+  for (let i = 0; i < 150; i++) {
+    const x = r() * N, y = r() * N, s = r() < .12 ? 12 + r() * 16 : 1.5 + r() * 5, l = r() < .3 ? s * (2 + r() * 5) : 0, top = .3 + r() * .7
+    for (let v = -s * 1.3; v < s * 1.3 + l; v++) for (let u = -s * 1.3; u < s * 1.3; u++) {
+      const o = Math.max(1 - Math.hypot(u, v) / s, v > 0 && l ? (1 - v / (l + s)) * (1 - Math.abs(u) / (s * .3 + 1)) : 0) + (c(wrap(x + u), wrap(y + v)) - .5) * .7, k = wrap(Math.round(y + v)) * N + wrap(Math.round(x + u))
+      drops[k] = Math.max(drops[k], Math.min(1, o * 1.6) * top)
+    }
   }
-  g.putImageData(d, 0, 0)
-  const n = texture(o, 1, 1, t.wrapS === RepeatWrapping)
-  n.colorSpace = NoColorSpace; n.repeat.copy(t.repeat)
-  return n
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = (y * N + x) * 4, weave = ((x + (y >> 1)) % 4 < 2 ? .06 : -.06) + ((x - y + N) % 8 < 1 ? -.05 : 0)
+    out[i] = 255 * (.5 + weave + (c(x, y) - .5) * .38 + (d(x, y) - .5) * .34 + (r() - .5) * .12)
+    out[i + 1] = 255 * (.5 + (a(x, y) * .55 + b(x, y) * .33 + c(x, y) * .12 - .5) * 1.7)
+    out[i + 2] = 255 * drops[y * N + x]
+    out[i + 3] = 255
+  }
+  const v = document.createElement('canvas')
+  v.width = v.height = N
+  v.getContext('2d').putImageData(new ImageData(out, N, N), 0, 0)
+  const t = texture(v, 1)
+  t.colorSpace = NoColorSpace
+  t.anisotropy = 2
+  return t
 }
 
 export const sign = s => texture(draw(512, Math.round(512 * s.h / s.w), (g, w, h) => {
@@ -168,13 +203,22 @@ export const label = (text, color) => texture(draw(256, 64, (g, w, h) => {
   g.beginPath(); g.moveTo(w / 2 - 8, 46); g.lineTo(w / 2 + 8, 46); g.lineTo(w / 2, 56); g.fill()
 }), 1, 1, false)
 
-export const hole = () => texture(draw(64, 64, (g, w) => {
-  const f = g.createRadialGradient(w / 2, w / 2, 2, w / 2, w / 2, 30)
-  f.addColorStop(0, 'rgba(8,8,8,.95)'); f.addColorStop(.28, 'rgba(14,14,14,.9)'); f.addColorStop(.4, 'rgba(70,70,68,.35)'); f.addColorStop(1, 'rgba(60,60,60,0)')
-  g.fillStyle = f; g.fillRect(0, 0, w, w)
+// A bullet hole, a splash and a web. The last two are white, to be given a color.
+export const hole = () => texture(draw(384, 128, (g, w, h, r) => {
+  const star = (x, y, a, b, n, c) => { g.fillStyle = c; g.beginPath(); for (let i = 0; i <= n; i++) { const t = i / n * 6.2832, s = i % 2 ? a : b * (.75 + r() * .5); g.lineTo(x + Math.cos(t) * s, y + Math.sin(t) * s) } g.fill() }
+  star(64, 64, 30, 56, 18, 'rgba(225,222,214,.55)'); star(64, 64, 17, 34, 14, '#0c0b10'); star(64, 64, 10, 14, 10, '#000')
+  g.fillStyle = '#fff'
+  const spot = (x, y, s) => { g.beginPath(); g.arc(x, y, s, 0, 7); g.fill() }
+  spot(192, 64, 24)
+  for (let i = 0; i < 13; i++) { const t = r() * 6.28, d = 20 + r() * 22; spot(192 + Math.cos(t) * d * .6, 64 + Math.sin(t) * d * .6, 7 + r() * 8); if (d > 26) { g.lineWidth = 3 + r() * 4; g.strokeStyle = '#fff'; g.beginPath(); g.moveTo(192, 64); g.lineTo(192 + Math.cos(t) * d, 64 + Math.sin(t) * d); g.stroke() } spot(192 + Math.cos(t) * (d + 10), 64 + Math.sin(t) * (d + 10), 2 + r() * 5) }
+  g.strokeStyle = '#fff'; g.lineCap = 'round'
+  const a = Array.from({ length: 9 }, (_, i) => [(i + r() * .5) / 9 * 6.283, 46 + r() * 15]), at = ([t, d], k) => [320 + Math.cos(t) * d * k, 64 + Math.sin(t) * d * k]
+  g.lineWidth = 2.6; for (const o of a) { g.beginPath(); g.moveTo(320, 64); g.lineTo(...at(o, 1)); g.stroke() }
+  g.lineWidth = 1.8; for (const k of [.2, .38, .57, .77, .95]) { g.beginPath(); a.forEach((o, i) => { const e = a[(i + 1) % 9], [x, y] = at(o, k), [u, v] = at(e, k), c = .8; if (!i) g.moveTo(x, y); g.quadraticCurveTo(320 + ((x + u) / 2 - 320) * c, 64 + ((y + v) / 2 - 64) * c, u, v) }); g.stroke() }
 }), 1, 1, false)
+// The shade under who stands there: with an edge, as all else.
 export const blob = () => texture(draw(64, 64, (g, w) => {
   const f = g.createRadialGradient(w / 2, w / 2, 4, w / 2, w / 2, 32)
-  f.addColorStop(0, 'rgba(0,0,0,.6)'); f.addColorStop(1, 'rgba(0,0,0,0)')
+  f.addColorStop(0, 'rgba(8,4,20,.62)'); f.addColorStop(.62, 'rgba(8,4,20,.5)'); f.addColorStop(.72, 'rgba(8,4,20,.16)'); f.addColorStop(.98, 'rgba(8,4,20,0)')
   g.fillStyle = f; g.fillRect(0, 0, w, w)
 }), 1, 1, false)

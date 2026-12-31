@@ -1,13 +1,17 @@
-// Soldiers and guns, put together from simple solids.
-import { BufferGeometry, BufferAttribute, Group, Mesh, Vector3 } from './lib/three.js'
+// Solids with sharp or round edges, put together to one shape: guns, belts, teeth.
+import { BufferGeometry, BufferAttribute, Mesh, Vector3 } from './lib/three.js'
 import { ink } from './mesh.js'
+import { flat } from './sculpt.js'
+
+// How much a color shines: { color: 0 to 1 }.
+export const GLOSS = {}
 
 // Collects solids into one geometry with a color on each corner.
-class Clay {
-  constructor() { this.p = []; this.n = []; this.c = []; this.i = [] }
+export class Clay {
+  constructor() { this.p = []; this.n = []; this.c = []; this.g = []; this.i = [] }
   add(pos, nor, idx, color, m) {
-    const at = this.p.length / 3, c = ink(color)
-    for (let k = 0; k < pos.length; k += 3) { const [x, y, z] = m(pos[k], pos[k + 1], pos[k + 2], true), [a, b, d] = m(nor[k], nor[k + 1], nor[k + 2], false); this.p.push(x, y, z); const l = Math.hypot(a, b, d) || 1; this.n.push(a / l, b / l, d / l); this.c.push(...c) }
+    const at = this.p.length / 3, c = typeof color === 'string' ? ink(color) : color, shine = GLOSS[color] ?? .12
+    for (let k = 0; k < pos.length; k += 3) { const [x, y, z] = m(pos[k], pos[k + 1], pos[k + 2], true), [a, b, d] = m(nor[k], nor[k + 1], nor[k + 2], false); this.p.push(x, y, z); const l = Math.hypot(a, b, d) || 1; this.n.push(a / l, b / l, d / l); this.c.push(...c); this.g.push(shine) }
     for (const v of idx) this.i.push(at + v)
     return this
   }
@@ -36,6 +40,31 @@ class Clay {
     // Edges may face the wrong way around, so make sure.
     fix(p, n, idx)
     return this.add(p, n, idx, color, spin(x, y, z, rx, ry, rz))
+  }
+  // A flat piece cut out along a line of [z, y], as wide as w, with its edges taken
+  // off. That is how most parts of a gun are made.
+  side(line, w, color, { x = 0, cut = .003 } = {}) {
+    const n = line.length, area = line.reduce((a, [z, y], i) => { const [p, q] = line[(i + 1) % n]; return a + z * q - p * y }, 0), l = area < 0 ? [...line].reverse() : line, W = w / 2, e = Math.min(cut, W * .6)
+    // Each corner a bit further in.
+    const out = l.map(([z, y], i) => { const [az, ay] = l[(i + n - 1) % n], [bz, by] = l[(i + 1) % n], p = nor([z - az, y - ay]), q = nor([bz - z, by - y]), t = nor([-p[1] - q[1], p[0] + q[0]]), k = e / Math.max(.45, t[0] * -p[1] + t[1] * p[0]); return [z + t[0] * k, y + t[1] * k] })
+    const P = [], N = [], I = [], quad = (a, b, c, d, m) => { const at = P.length / 3; for (const v of [a, b, c, d]) { P.push(...v); N.push(...m) } I.push(at, at + 1, at + 2, at, at + 2, at + 3) }
+    const tri = ears(out)
+    for (const s of [-1, 1]) {
+      const at = P.length / 3
+      for (const [z, y] of out) { P.push(s * W, y, z); N.push(s, 0, 0) }
+      for (const t of tri) I.push(...t.map(v => at + v))
+      for (let i = 0; i < n; i++) { const j = (i + 1) % n, [az, ay] = l[i], [bz, by] = l[j], d = nor([bz - az, by - ay]); quad([s * W, out[i][1], out[i][0]], [s * W, out[j][1], out[j][0]], [s * (W - e), by, bz], [s * (W - e), ay, az], [s, -d[0], d[1]]) }
+    }
+    for (let i = 0; i < n; i++) { const [az, ay] = l[i], [bz, by] = l[(i + 1) % n], d = nor([bz - az, by - ay]); quad([-W + e, ay, az], [-W + e, by, bz], [W - e, by, bz], [W - e, ay, az], [0, -d[0], d[1]]) }
+    fix(P, N, I)
+    return this.add(P, N, I, color, (a, b, c) => [a + x, b, c])
+  }
+  // A rail with teeth, to put things on.
+  rail(z1, z2, y, w, color, up = 1) {
+    const l = [[z1, y - .004 * up]], n = Math.round((z2 - z1) / .02), s = (z2 - z1) / n
+    for (let i = 0; i < n; i++) { const a = z1 + i * s; l.push([a, y + .005 * up], [a + s * .55, y + .005 * up], [a + s * .55, y + .001 * up], [a + s, y + .001 * up]) }
+    l.push([z2, y - .004 * up])
+    return this.side(l, w, color, { cut: .001 })
   }
   // What one looks through: open in the middle.
   ring(y, z, deep, r, color) {
@@ -77,6 +106,9 @@ class Clay {
   done() {
     const g = new BufferGeometry()
     g.setAttribute('position', new BufferAttribute(new Float32Array(this.p), 3)); g.setAttribute('normal', new BufferAttribute(new Float32Array(this.n), 3)); g.setAttribute('color', new BufferAttribute(new Float32Array(this.c), 3))
+    const f = new Float32Array(this.g.length * 4)
+    this.g.forEach((v, i) => { const [a, b] = flat(this.p[i * 3], this.p[i * 3 + 1], this.p[i * 3 + 2]); f[i * 4] = a * 2.2; f[i * 4 + 1] = b * 2.2; f[i * 4 + 3] = v })
+    g.setAttribute('feel', new BufferAttribute(f, 4))
     g.setIndex(this.i)
     return g
   }
@@ -91,6 +123,19 @@ function spin(x, y, z, rx, ry, rz) {
     return move ? [a + x, b + y, c + z] : [a, b, c]
   }
 }
+// The triangles of a flat shape: one corner after the other is cut off that has
+// nothing else in it.
+function ears(l) {
+  const at = l.map((_, i) => i), out = [], turn = (a, b, c) => (l[b][0] - l[a][0]) * (l[c][1] - l[a][1]) - (l[b][1] - l[a][1]) * (l[c][0] - l[a][0])
+  while (at.length > 3) {
+    const n = at.length
+    let k = at.findIndex((b, i) => { const a = at[(i + n - 1) % n], c = at[(i + 1) % n]; return turn(a, b, c) > 1e-12 && !at.some(p => p !== a && p !== b && p !== c && turn(a, b, p) >= 0 && turn(b, c, p) >= 0 && turn(c, a, p) >= 0) })
+    if (k < 0) k = 0
+    out.push([at[(k + n - 1) % n], at[k], at[(k + 1) % n]])
+    at.splice(k, 1)
+  }
+  return [...out, at]
+}
 // Turns every triangle to the side that its corners face.
 function fix(p, n, idx) {
   for (let i = 0; i < idx.length; i += 3) {
@@ -98,228 +143,6 @@ function fix(p, n, idx) {
     const d = (uy * vz - uz * vy) * (n[a] + n[b] + n[c]) + (uz * vx - ux * vz) * (n[a + 1] + n[b + 1] + n[c + 1]) + (ux * vy - uy * vx) * (n[a + 2] + n[b + 2] + n[c + 2])
     if (d < 0) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t }
   }
-}
-
-const BLACK = '#24282b', IRON = '#3a4045', LIGHT = '#6d757b', WOOD = '#7a4e2c', TAN = '#9b8867', OLIVE = '#59633f', BRASS = '#c9973e'
-
-// The muzzle points to -z, the hand that shoots is at 0, 0, 0. sight: how high
-// the line of sight is, eye: how far behind the hand the eye is then.
-const GUNS = {
-  mako(g, m) {
-    g.box(0, .035, -.1, .055, .085, .34, BLACK).box(0, .03, -.36, .056, .066, .24, TAN).rod(0, .036, -.58, .013, .24, IRON).rod(0, .036, -.7, .02, .07, BLACK)
-    g.box(0, -.065, .015, .04, .12, .055, BLACK, { rx: -.28 }).box(0, .02, .17, .04, .05, .2, IRON).box(0, -.005, .28, .045, .125, .06, TAN)
-    g.box(0, .088, -.12, .028, .018, .3, IRON).ring(.124, -.1, .05, .023, BLACK).box(.031, .045, -.1, .004, .03, .08, LIGHT)
-    m.box(0, -.085, -.13, .034, .17, .062, IRON, { rx: .16 })
-    return { muzzle: [0, .036, -.76], sight: .124, eye: .3, left: [0, -.005, -.36], hole: [0, .124, -.1] }
-  },
-  ridge(g, m) {
-    g.box(0, .035, -.1, .056, .08, .34, BLACK).box(0, .022, -.35, .058, .056, .2, WOOD).box(0, .062, -.35, .05, .03, .2, WOOD).rod(0, .05, -.6, .015, .32, IRON).rod(0, .08, -.52, .011, .16, IRON).rod(0, .05, -.77, .021, .06, BLACK)
-    g.box(0, .11, -.73, .008, .06, .012, BLACK).box(0, .09, -.2, .03, .03, .04, BLACK).box(0, -.065, .015, .04, .125, .05, WOOD, { rx: -.25 }).box(0, .0, .2, .042, .085, .26, WOOD, { rx: .1 }).box(0, -.012, .33, .045, .12, .02, BLACK)
-    m.box(0, -.075, -.145, .034, .13, .07, IRON, { rx: .22 }).box(0, -.16, -.185, .033, .08, .066, IRON, { rx: .5 })
-    return { muzzle: [0, .05, -.8], sight: .137, eye: .34, left: [0, -.02, -.36] }
-  },
-  wasp(g, m) {
-    g.box(0, .035, -.1, .058, .09, .3, BLACK).rod(0, .04, -.32, .024, .16, IRON).rod(0, .04, -.42, .014, .06, IRON).box(0, -.065, .01, .038, .11, .05, BLACK, { rx: -.2 })
-    g.box(0, .02, .14, .014, .02, .18, LIGHT).box(0, -.02, .23, .03, .12, .02, IRON).box(0, -.045, -.27, .03, .09, .035, BLACK).box(0, .092, -.1, .03, .02, .22, IRON).box(0, .11, -.2, .008, .024, .01, LIGHT)
-    m.box(0, -.09, -.13, .028, .19, .045, IRON, { rx: .06 })
-    return { muzzle: [0, .04, -.46], sight: .125, eye: .3, left: [0, -.06, -.27] }
-  },
-  breaker(g, m) {
-    g.box(0, .035, -.06, .052, .085, .24, BLACK).rod(0, .055, -.46, .017, .58, IRON).rod(0, .02, -.42, .015, .48, IRON).box(0, -.06, .03, .038, .11, .05, WOOD, { rx: -.35 }).box(0, -.012, .2, .044, .1, .26, WOOD, { rx: .14 }).box(0, .078, -.74, .008, .012, .01, BRASS).box(0, .086, -.1, .02, .012, .16, IRON)
-    m.box(0, .018, -.38, .056, .054, .17, WOOD)
-    return { muzzle: [0, .055, -.77], sight: .096, eye: .34, left: [0, .0, -.38], pump: true }
-  },
-  longline(g, m) {
-    g.box(0, .03, -.1, .052, .075, .42, OLIVE).box(0, .01, -.36, .05, .05, .16, OLIVE).rod(0, .045, -.72, .016, .62, IRON, { r2: .013 }).rod(0, .045, -1.05, .024, .09, BLACK).box(0, -.065, .035, .04, .12, .055, OLIVE, { rx: -.3 }).box(0, -.005, .24, .046, .11, .24, OLIVE).box(0, .06, .22, .04, .03, .14, BLACK)
-    g.rod(0, .118, -.09, .021, .26, BLACK).rod(0, .118, -.25, .031, .09, BLACK, { r2: .034 }).rod(0, .118, .06, .028, .07, BLACK).box(0, .085, -.15, .02, .03, .03, IRON).box(0, .085, -.01, .02, .03, .03, IRON).rod(.045, .045, .02, .007, .05, LIGHT, { ry: 1.57 }).lump(.075, .04, .02, .022, .022, .022, BLACK)
-    g.rod(-.03, -.03, -.46, .006, .17, IRON, { rx: 1.35 }).rod(.03, -.03, -.46, .006, .17, IRON, { rx: 1.35 })
-    m.box(0, -.04, -.12, .036, .07, .09, IRON)
-    return { muzzle: [0, .045, -1.1], sight: .118, eye: .24, left: [0, -.015, -.34] }
-  },
-  marlin(g, m) {
-    g.box(0, .035, -.1, .055, .085, .36, TAN).box(0, .03, -.38, .054, .064, .26, BLACK).rod(0, .038, -.66, .014, .34, IRON).rod(0, .038, -.85, .02, .08, BLACK).box(0, -.065, .015, .04, .12, .055, BLACK, { rx: -.28 }).box(0, .012, .21, .042, .085, .24, TAN).box(0, .062, .2, .034, .025, .12, BLACK)
-    g.ring(.128, -.1, .12, .025, BLACK).box(0, .09, -.12, .024, .024, .08, IRON)
-    m.box(0, -.06, -.13, .036, .11, .075, IRON, { rx: .1 })
-    return { muzzle: [0, .038, -.9], sight: .128, eye: .27, left: [0, -.005, -.4], hole: [0, .128, -.12] }
-  },
-  drum(g, m) {
-    g.box(0, .035, -.12, .066, .1, .4, OLIVE).box(0, .04, -.4, .056, .06, .18, BLACK).rod(0, .045, -.68, .02, .42, IRON).rod(0, .045, -.9, .027, .08, BLACK).box(0, -.068, .02, .042, .12, .055, BLACK, { rx: -.25 }).box(0, .0, .22, .05, .12, .24, OLIVE).box(0, .11, -.18, .02, .05, .16, IRON).box(0, .13, -.18, .03, .014, .2, BLACK).box(0, .1, -.84, .01, .07, .012, BLACK)
-    g.rod(-.05, -.06, -.62, .008, .24, IRON, { rx: 1.2, ry: .2 }).rod(.05, -.06, -.62, .008, .24, IRON, { rx: 1.2, ry: -.2 })
-    m.rod(0, -.075, -.14, .085, .09, IRON, { ry: 1.57, sides: 16 }).box(0, -.01, -.14, .04, .05, .08, BLACK)
-    return { muzzle: [0, .045, -.95], sight: .145, eye: .36, left: [0, .0, -.4] }
-  },
-  stub(g, m) {
-    g.box(0, .045, -.075, .034, .04, .2, IRON).box(0, .018, -.07, .032, .024, .17, BLACK).box(0, -.045, .012, .034, .11, .052, BLACK, { rx: -.2 }).box(0, .07, -.165, .006, .012, .01, LIGHT).box(0, .07, .015, .02, .012, .01, BLACK)
-    m.box(0, -.1, .024, .03, .02, .05, LIGHT, { rx: -.2 })
-    return { muzzle: [0, .045, -.19], sight: .078, eye: .42, left: [-.012, -.05, .0], small: true }
-  },
-  anvil(g, m) {
-    g.rod(0, .05, -.16, .014, .2, LIGHT).box(0, .034, -.15, .018, .02, .18, LIGHT).box(0, .04, -.02, .03, .05, .1, LIGHT).box(0, -.045, .03, .032, .11, .048, WOOD, { rx: -.35 }).box(0, .077, -.245, .006, .02, .016, BLACK).box(0, .07, .02, .014, .014, .02, LIGHT)
-    m.rod(0, .036, -.035, .026, .056, IRON, { sides: 6 })
-    return { muzzle: [0, .05, -.27], sight: .088, eye: .42, left: [-.012, -.05, .02], small: true }
-  },
-  knife(g) {
-    g.box(0, .0, .01, .026, .034, .12, BLACK).box(0, .002, -.055, .03, .06, .012, IRON).box(0, .006, -.15, .006, .036, .18, '#c4ccd1', { cut: .3 }).box(0, .002, -.255, .005, .02, .05, '#c4ccd1', { rx: -.3 })
-    return { muzzle: [0, 0, -.28], sight: 0, eye: .4, left: null, small: true }
-  }
-}
-
-const kept = {}
-// { body, mag } geometries, and where things are on it.
-export function gunShape(key) {
-  if (kept[key]) return kept[key]
-  const body = new Clay(), mag = new Clay(), at = GUNS[key](body, mag)
-  return kept[key] = { body: body.done(), mag: mag.p.length ? mag.done() : null, ...at }
-}
-export function gunMesh(key, material) {
-  const s = gunShape(key), g = new Group()
-  g.add(new Mesh(s.body, material))
-  if (s.mag) g.add(g.mag = new Mesh(s.mag, material))
-  g.at = s
-  return g
-}
-
-// What a soldier wears: cloth, vest, helmet, trousers.
-const LOOKS = [['#7b7358', '#4a4a3c', '#55543f', '#5f5a46'], ['#566268', '#33393c', '#3f474a', '#454e52'], ['#8a6a4e', '#54402f', '#5e4a38', '#4f463c'], ['#6b5a72', '#3e3444', '#4a3f50', '#453d4b'], ['#4e6b5a', '#2f4037', '#3a4c42', '#3d4a42'], ['#8d8453', '#565032', '#635c3b', '#56523f'], ['#7a5353', '#472f2f', '#543a3a', '#4b3c3c'], ['#5f6f86', '#374252', '#414d5e', '#3f4857']]
-const BLUE = ['#56718c', '#2f5f94', '#3a72ad', '#4a5866'], RED = ['#8f5f57', '#a03a2c', '#b8463a', '#66534f'], SKIN = ['#c99a77', '#8f6246', '#e0b796', '#6f4a34']
-
-const shapes = {}
-function soldierShape(team, look) {
-  const key = team + '/' + look
-  if (shapes[key]) return shapes[key]
-  const [cloth, vest, helmet, legs] = team === 1 ? BLUE : team === 2 ? RED : LOOKS[look % LOOKS.length], skin = SKIN[look % SKIN.length], band = team ? null : '#e8b04a'
-  const hips = new Clay().lump(0, .02, 0, .34, .24, .23, legs).box(0, .1, 0, .35, .05, .24, BLACK).box(.17, .02, .02, .05, .13, .1, BLACK).box(-.17, .03, .02, .05, .1, .09, vest)
-  // The upper body, its origin where it bends. The arms hold something ahead.
-  const chest = new Clay().lump(0, .24, 0, .4, .5, .25, cloth).box(0, .25, -.02, .37, .34, .27, vest, { cut: .25, top: .92 }).box(0, .27, .16, .27, .32, .1, vest, { cut: .25 })
-  for (const x of [-.11, 0, .11]) chest.box(x, .15, -.165, .085, .12, .05, BLACK, { cut: .2 })
-  chest.lump(0, .48, 0, .2, .12, .17, vest)
-  if (band) chest.box(-.235, .33, -.02, .13, .05, .13, band, { rz: .3 })
-  const R = [.2, .42, 0], L = [-.2, .42, 0]
-  const arm = (a, e, h, side) => { chest.limb(a, e, .068, .054, cloth); chest.limb(e, h, .052, .04, cloth); chest.lump(...h, .085, .085, .1, BLACK); chest.box(e[0], e[1], e[2], .11, .1, .11, vest, { cut: .3 }) }
-  arm(R, [.3, .2, -.05], [.14, .24, -.26]); arm(L, [-.25, .19, -.22], [.04, .24, -.52])
-  const head = new Clay().lump(0, .1, -.005, .17, .23, .2, skin, { soft: .8 }).lump(0, .135, .01, .25, .22, .28, helmet, { soft: .75, from: .42 }).box(0, .14, -.12, .2, .03, .06, helmet, { rx: .2 }).box(0, .1, -.1, .16, .055, .04, '#161a1d', { cut: .3 }).box(0, .1, 0, .235, .02, .2, BLACK).lump(0, .02, .01, .13, .12, .13, cloth)
-  const thigh = new Clay().limb([0, 0, 0], [0, -.4, 0], .088, .066, legs).box(.06, -.16, 0, .05, .14, .12, vest)
-  const shin = new Clay().limb([0, 0, 0], [0, -.36, 0], .064, .05, legs).box(0, .0, -.055, .11, .13, .05, BLACK, { cut: .3 }).box(0, -.4, -.04, .11, .1, .27, BLACK, { cut: .3 }).box(0, -.3, 0, .115, .14, .12, BLACK, { cut: .3 })
-  return shapes[key] = { hips: hips.done(), chest: chest.done(), head: head.done(), thigh: thigh.done(), shin: shin.done() }
-}
-
-// A soldier with a gun as one shape, as every single mesh is a command of its own
-// for the graphics chip. Each corner knows the bone that moves it.
-export const BONES = 9
-const whole = {}
-function wholeShape(team, look, key) {
-  const id = `${team}/${look}/${key}`
-  if (whole[id]) return whole[id]
-  const s = soldierShape(team, look), gun = gunShape(key), parts = [s.hips, s.chest, s.head, s.thigh, s.shin, s.thigh, s.shin, gun.body, gun.mag]
-  const n = parts.reduce((k, g) => k + (g ? g.attributes.position.count : 0), 0), g = new BufferGeometry(), bone = new Float32Array(n), idx = []
-  for (const [k, size] of [['position', 3], ['normal', 3], ['color', 3]]) {
-    const a = new Float32Array(n * size)
-    let at = 0
-    for (const p of parts) if (p) { a.set(p.attributes[k].array, at); at += p.attributes[k].array.length }
-    g.setAttribute(k, new BufferAttribute(a, size))
-  }
-  let at = 0
-  parts.forEach((p, b) => { if (!p) return; const c = p.attributes.position.count; bone.fill(b, at, at + c); for (const i of p.index.array) idx.push(at + i); at += c })
-  g.setAttribute('bone', new BufferAttribute(bone, 1))
-  g.setIndex(idx)
-  // For leaving out who is not in view, in any pose.
-  g.computeBoundingSphere()
-  g.boundingSphere.center.set(0, .8, 0); g.boundingSphere.radius = 1.7
-  return whole[id] = g
-}
-
-export class Soldier {
-  constructor(p, material) {
-    this.skin = this.material = material
-    this.p = p
-    const m = () => new Group()
-    // Only bones: what is to be seen is one mesh, body.
-    this.root = m()
-    this.lean = m()
-    this.root.add(this.lean)
-    this.hips = m(); this.chest = m(); this.head = m()
-    this.lean.add(this.hips)
-    this.hips.add(this.chest)
-    this.chest.position.y = .1
-    this.chest.add(this.head)
-    this.head.position.set(0, .54, 0)
-    this.legs = [-1, 1].map(x => { const a = m(), b = m(); a.add(b); b.position.y = -.4; a.position.set(x * .095, -.03, 0); this.hips.add(a); return [a, b] })
-    this.hand = m()
-    this.hand.position.set(.13, .27, -.3)
-    this.chest.add(this.hand)
-    this.gun = m()
-    this.hand.add(this.gun)
-    this.bones = [this.hips, this.chest, this.head, ...this.legs.flat(), this.gun, this.gun]
-    this.root.rotation.order = 'YXZ'
-    this.phase = 0
-    this.down = 0
-    this.low = 0
-    this.yaw = 0
-    this.hold('mako')
-    this.body = new Mesh(this.shape, material)
-    this.body.receiveShadow = true
-  }
-
-  hold(key) {
-    if (this.key === key) return
-    this.key = key
-    this.shape = wholeShape(this.p.team, this.p.look, key)
-    if (this.body) this.body.geometry = this.shape
-    this.gun.at = gunShape(key)
-    this.gun.position.set(0, this.gun.at.small ? .03 : 0, this.gun.at.small ? -.08 : 0)
-  }
-
-  // Hands the bones over, measured from where the soldier stands.
-  pose() {
-    const { x, y, z } = this.root.position, to = this.skin.userData.bones.value
-    this.root.updateMatrixWorld(true)
-    this.bones.forEach((b, i) => { const k = i * 16; to.set(b.matrixWorld.elements, k); to[k + 12] -= x; to[k + 13] -= y; to[k + 14] -= z })
-    this.body.position.set(x, y, z)
-  }
-
-  // Where the flash of its gun is, in the world.
-  muzzle(v) { return this.gun.localToWorld(v.set(...this.gun.at.muzzle)) }
-
-  show(p, dt) {
-    const sin = Math.sin(p.yaw), cos = Math.cos(p.yaw), ahead = -(p.vx * sin + p.vz * cos), aside = p.vx * cos - p.vz * sin, speed = Math.hypot(ahead, aside)
-    this.root.position.set(p.x, p.y, p.z)
-    if (p.alive) this.down = 0; else this.down = Math.min(1, this.down + dt * 2.6)
-    const f = this.down * this.down * (3 - 2 * this.down)
-    this.low += ((p.low || 0) - this.low) * Math.min(1, dt * 14)
-    this.root.rotation.y = p.yaw
-    this.lean.rotation.x = f * 1.5
-    this.lean.rotation.z = f * .2
-    this.lean.position.y = f * .14
-    const crouch = this.low * (1 - f), walk = Math.min(1, speed / 4.5) * (p.ground ? 1 : .25) * (1 - f)
-    this.phase += dt * (3 + speed * 1.55) * (ahead < -.3 ? -1 : 1)
-    this.hips.position.y = .87 - .36 * crouch + Math.abs(Math.sin(this.phase)) * .035 * walk
-    // The legs go where the feet go, the chest where the eyes look.
-    const turn = speed > .5 ? Math.atan2(-aside, Math.abs(ahead)) * (ahead < -.3 ? -1 : 1) * .7 : 0
-    this.yaw += (turn - this.yaw) * Math.min(1, dt * 10)
-    this.hips.rotation.y = this.yaw
-    this.chest.rotation.set(0, -this.yaw, 0)
-    const back = p.climbs ? 0 : -Math.min(.2, speed * .022) * Math.sign(ahead || 1)
-    this.chest.rotation.x = (p.pitch * .8 + back - crouch * .12) * (1 - f)
-    this.head.rotation.x = (p.pitch * .2 - back) * (1 - f)
-    this.hand.rotation.x = p.loads ? -.5 : p.runs ? -.55 : 0
-    this.hand.rotation.y = p.runs ? .6 : 0
-    this.legs.forEach(([a, b], i) => {
-      const t = this.phase + i * Math.PI, air = p.ground || f ? 0 : 1
-      a.rotation.x = Math.sin(t) * .72 * walk + crouch * 1.25 + air * (i ? .7 : .1) - f * .1 * i
-      b.rotation.x = -Math.max(0, Math.cos(t)) * 1.05 * walk - crouch * 1.75 - air * .7 - f * .5 * i
-    })
-    if (p.sinks) this.root.position.y -= p.sinks
-    this.pose()
-  }
-}
-
-// The arms that one sees of oneself.
-export function armShape(team, look, left) {
-  const [cloth] = team === 1 ? BLUE : team === 2 ? RED : LOOKS[look % LOOKS.length], g = new Clay()
-  const from = left ? [-.12, -.24, .4] : [.13, -.26, .42]
-  g.limb([0, -.045, .06], from, .036, .056, cloth, 10).lump(0, -.03, .02, .07, .085, .1, BLACK, { soft: .7 }).box(0, -.05, .075, .078, .05, .05, BLACK, { cut: .3 })
-  for (let i = 0; i < 4; i++) g.lump(left ? .03 : -.03, -.012 - i * .022 * (left ? .2 : 1), .0 - (left ? i * .022 - .03 : .012), .04, .024, .028, BLACK, { soft: .8 })
-  return g.done()
 }
 
 // Many still meshes as one: all of them in the group, where they are now.

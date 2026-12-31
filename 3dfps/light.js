@@ -50,8 +50,10 @@ export class Light {
 
   // group: the meshes of the map, all: their shapes, in the same order. Gives the
   // texture: red is the sky, green how open it is within a storey, blue lamps.
-  async bake(group, all, map, still = () => true) {
-    if (!this.can) return null
+  // One after the other: another map may be wanted while this one is not done.
+  bake(...a) { return this.last = (this.last || Promise.resolve()).catch(() => { }).then(() => this.work(...a)) }
+  async work(group, all, map, still = () => true) {
+    if (!this.can || !still()) return null
     const n = all.reduce((s, h) => s + h.n, 0), rows = Math.ceil(n / ROW), pos = new Float32Array(ROW * rows * 4), nor = new Float32Array(ROW * rows * 4)
     let k = 0
     // A little towards the middle of its face, or it would be inside the next one.
@@ -66,7 +68,7 @@ export class Light {
     const deep = new DepthTexture(SIZE, SIZE, UnsignedIntType), eye = new WebGLRenderTarget(SIZE, SIZE, { depthTexture: deep })
     const scene = new Scene(), home = group.parent, tone = r.toneMapping
     u.deep.value = deep
-    const inside = f => { home?.remove(group); scene.add(group); const s = group.children.map(m => m.visible); for (const m of group.children) m.visible = m.name !== 'glow'; scene.overrideMaterial = this.seen; f(); scene.remove(group); home?.add(group); group.children.forEach((m, i) => { m.visible = s[i] }) }
+    const inside = f => { home?.remove(group); scene.add(group); const s = group.children.map(m => m.visible); for (const m of group.children) m.visible = m.name !== 'glow' && !m.name.includes('#'); scene.overrideMaterial = this.seen; f(); scene.remove(group); home?.add(group); group.children.forEach((m, i) => { m.visible = s[i] }) }
     const pass = (cam, top) => {
       cam.updateMatrixWorld()
       this.seen.uniforms.top.value = top

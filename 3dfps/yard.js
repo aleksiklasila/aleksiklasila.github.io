@@ -1,37 +1,60 @@
 // The yard: small, open and quick. There is no room to sit in: whoever stands
 // behind something can be reached from two sides. What stays: the ground, the
-// wall around it, the houses of the neighbours. What is new for each seed:
+// wall around it, the houses of the neighbours. What is new for each seed: how
+// long and wide it is, what lies on it, and before all that which kind it is:
 //
-//   a row of containers, with planks from roof to roof
-//   the open middle, with something in it or not
-//   a ditch, not deeper than one can climb out of anywhere
-//   and which side these are on: along the whole yard, or changing in the middle
-import { Build, BLUE, RUST, TEAL, GRAY, YELLOW, GREEN, ORANGE, RED } from './build.js'
+//   scrap  a row of containers with planks from roof to roof, a ditch, and an
+//          open middle with something in it or not
+//   cars   racks one can walk on, car carriers, rows of wrecks
+//   depot  stacks of containers in lanes, some with a way over their roofs
+//   drill  a training ground: rooms of plywood without a roof, around a tower
+//   build  an unfinished house, or two of them with a bridge, and pits
+//
+// The last ones are in lots.js and drill.js.
+import { Build, GRAY } from './build.js'
 import { bus, gantry, heap } from './middles.js'
 import { cover, pick, between } from './props.js'
+import { PIECES, halves, ends, cars, depot, site } from './lots.js'
+import { drill } from './drill.js'
+import { dice } from './shared.js'
 
-const LONG = 30, SIDE = 15.5, TOP = 2.6, DITCH = -1.4
-const BOXES = [RUST, BLUE, TEAL, GREEN, ORANGE, RED]
+const TOP = 2.6, DITCH = -1.4
 const OPEN = [['tyres', 3], ['block', 3], ['car', 3], ['barrels', 3], ['pallets', 2], ['cubes', 1], ['skip', 1]]
 const LOW = [['tyres', 3], ['block', 3], ['pallets', 2], ['barrels', 2]]
 const HOME = [['car', 3], ['tyres', 2], ['skip', 2], ['cubes', 2], ['pallets', 2]]
 
-export function yard(r, q) {
-  const b = new Build(r, q), starts = [[], [], []]
+export const YARDS = {
+  scrap: { name: 'Scrapyard', make: scrap, sign: 'SCRAP BOUGHT HERE' },
+  cars: { name: 'Car yard', make: cars, sign: 'USED CARS AND PARTS', wall: ['corr', '#8d979a'] },
+  depot: { name: 'Container depot', make: depot, sign: 'DEPOT 7', wall: ['concrete', '#b4b5ae'] },
+  drill: { name: 'Training ground', make: drill, sign: 'LIVE FIRE. KEEP OUT', other: 'STAY BEHIND THE LINE', wall: ['corr', '#7f866c'] },
+  build: { name: 'Building site', make: site, sign: 'HARD HATS ONLY', wall: ['panel', '#7f9099'] }
+}
+
+export function yard(r, q, plan) {
+  const b = new Build(r, q), P = YARDS[plan], more = P.make(b)
+  round(b, more.long, more.wide - .5, P)
+  b.bare = .37
+  return { b, sea: -30, drowned: -20, ...more }
+}
+
+function scrap(b) {
+  const { r, q } = b, starts = [[], [], []], LONG = between(r, 29.5, 32), SIDE = between(r, 15.2, 16.8)
   // change: row and ditch are on the other side in the other half.
   const change = r() < .45, middle = pick(r, change ? [null, null, gantry] : [bus, gantry, heap, heap, null]), k = r() < .5 ? 1 : -1
-  const half = f => { b.turned(1, k, () => f(1)); b.turned(-1, change ? -k : k, () => f(-1)) }
+  const half = halves(b, k, change)
 
   // ---- the ground, with the ditch in it
-  const zd = between(r, 9.6, 11.2), wd = 1.5, end = between(r, 13, 17), holes = [], STEPS = 4, run = .42
+  // few: who has the short row of containers has the long ditch.
+  const zd = between(r, 9.6, 11.2), wd = 1.5, few = r() < .5 ? pick(r, [-1, 1]) : 0, dig = s => !few ? between(r, 10, 18) : few === s ? between(r, 15.5, 18.5) : between(r, 9, 12), long = { 1: dig(1), [-1]: dig(-1) }, holes = [], STEPS = 4, run = .42
   const dug = (x1, z1, x2, z2) => { const a = b.area(x1, z1, x2, z2); holes.push(a) }
-  half(() => dug(change ? -1.5 : 0, zd - wd, end + STEPS * run, zd + wd))
+  half(s => dug(change ? -1.5 : 0, zd - wd, long[s] + STEPS * run, zd + wd))
   if (change) holes.push([-1.5, -zd + wd, 1.5, zd - wd])
   b.slab(-LONG, -SIDE - .4, LONG, SIDE + .4, 0, .5, 'dirt', '#ffffff', holes)
   // Walls and floor of it. A wall is left out where it opens to the other part.
   const side = (x1, z1, x2, z2) => b.box(x1, DITCH - .4, z1, x2, -.02, z2, 'concrete', '#a9a59a')
   half(s => {
-    const a = change ? -1.5 : 0
+    const a = change ? -1.5 : 0, end = long[s]
     b.box(a, DITCH - .4, zd - wd, end + .1, DITCH, zd + wd, 'dirt', '#c9c2b4')
     side(change ? 1.5 : 0, zd - wd - .25, end + STEPS * run, zd - wd); side(a, zd + wd, end + STEPS * run, zd + wd + .25)
     if (change) side(-1.75, zd - wd, -1.5, zd + wd + .25)
@@ -58,18 +81,18 @@ export function yard(r, q) {
 
   // ---- the row. At most two of all the containers can be walked through.
   const zr = r() < .5 ? -9 : -10, through = middle === bus ? 0 : r() < .3 ? 1 : 2, core = !change && r() < .55
-  const box = (x, z, along, open) => { b.container(x, 0, z, along, pick(q, BOXES), open); along === 'x' ? b.take(x - 3.05, z - 1.22, x + 3.05, z + 1.22, 0, TOP) : b.take(x - 1.22, z - 3.05, x + 1.22, z + 3.05, 0, TOP) }
+  const box = (x, z, along, open) => { b.container(x, 0, z, along, pick(q, b.paints), open); along === 'x' ? b.take(x - 3.05, z - 1.22, x + 3.05, z + 1.22, 0, TOP) : b.take(x - 1.22, z - 3.05, x + 1.22, z + 3.05, 0, TOP) }
   const plank = (x1, x2, z) => b.box(x1 - .25, TOP, z - .5, x2 + .25, TOP + .09, z + .5, 'planks', '#b99a6c')
-  const turnedOne = r() < .5, g1 = between(r, 2.2, 3), g2 = between(r, 2.2, 3), step = r() < .5, up = r() < .6
+  const roll = () => ({ turnedOne: r() < .5, g1: between(r, 2.2, 3), g2: between(r, 2.2, 3), step: r() < .5, up: r() < .6 }), rows = { 1: roll(), [-1]: roll() }
   let first = 0
   if (core) { b.turned(1, k, () => { box(0, zr, 'x', through === 1); b.spot(0, TOP, zr) }); first = 3.05 }
   half(s => {
-    const x1 = first + (core ? g1 : change ? 2.6 : g1 / 2), x2 = x1 + 6.1, open = through === 2
+    const { turnedOne, g1, g2, step, up } = rows[s], x1 = first + (core ? g1 : change ? 2.6 : g1 / 2), x2 = x1 + 6.1, open = through === 2
     box((x1 + x2) / 2, zr, 'x', open)
     if (core || !change) plank(core ? first : 0, x1, zr)
     // The next one stands along or across.
-    const x3 = x2 + g2, w = turnedOne ? 2.44 : 6.1, x4 = x3 + w, z = turnedOne ? zr + (up ? 1 : -.4) : zr
-    box((x3 + x4) / 2, z, turnedOne ? 'z' : 'x', false); plank(x2, x3, zr)
+    const one = few === s, x3 = one ? x1 : x2 + g2, w = turnedOne ? 2.44 : 6.1, x4 = one ? x2 : x3 + w, z = turnedOne ? zr + (up ? 1 : -.4) : zr
+    if (!one) { box((x3 + x4) / 2, z, turnedOne ? 'z' : 'x', false); plank(x2, x3, zr) }
     // Up to them: steps at the end, a box in between.
     b.stairs(x4 + 3.6, zr, 'w', 0, TOP, 1.5); b.take(x4, zr - 1, x4 + 4.8, zr + 1, 0, 3, 'way')
     const cx = step ? x1 + .7 : x2 - .7, cz = zr + 1.9
@@ -79,40 +102,39 @@ export function yard(r, q) {
     b.spot((x1 + x2) / 2, TOP, zr); b.spot((x3 + x4) / 2, TOP, zr); b.nest(x2 - .8, TOP, zr); b.spot((x1 + x2) / 2, 0, zr + 3); b.spot((x2 + x3) / 2, 0, zr)
   })
 
-  // ---- the ends: something tall, so that nobody shoots from home to home
-  const walls = r() * 3 | 0, shift = between(r, -1.5, 1.5)
-  half(s => {
-    const tall = (x, z, along) => {
-      const [w, d] = along === 'x' ? [3.1, 1.25] : [1.25, 3.1]
-      if (!b.free(x - w, z - d, x + w, z + d, 0, 5, .9)) return
-      const c = () => pick(q, BOXES), two = (walls + (s > 0)) % 3
-      b.container(x, 0, z, along, c()); if (two < 2) b.container(x + (along === 'z' ? 0 : .3), TOP, z + (along === 'z' ? .4 : 0), along, c())
-      b.take(x - w, z - d, x + w, z + d, 0, 5)
-    }
-    const X = 22.4
-    tall(X, shift, 'z'); tall(X + (walls === 1 ? 1 : -1), shift - 6.8 - (walls === 2 ? .8 : 0), 'z'); tall(X + (walls === 1 ? -1 : 1), shift + 7, 'z'); tall(X - .6, SIDE - 1.4, 'x'); tall(X - .6, -SIDE + 1.4, 'x')
-    const list = []
-    for (let z = -SIDE + 1.8; z <= SIDE - 1.8; z += 2.3) for (const x of [LONG - 1.6, LONG - 4]) if (b.free(x - .7, z - .7, x + .7, z + .7, 0, 2)) { list.push([x, z]); b.take(x - .8, z - .8, x + .8, z + .8, 0, 2, 'way') }
-    starts[s > 0 ? 2 : 1].push(...list.map(([x, z]) => { const a = b.area(x, z, x, z); return [a[0], 0, a[1]] }))
-  })
+  ends(b, half, { LONG, SIDE, starts })
 
   // ---- what lies around. One line through the middle stays open on each side.
-  half(() => {
+  const pile = r() * 1e9 | 0
+  half(s => {
+    const r2 = dice(pile + s)
+    // Pressed cars, higher than anybody, one behind the gap of the others: there
+    // is a way around each, but no line from home to home.
+    let v = r2() < .5 ? 1 : -1, x = Math.max(between(r2, 5, 9), m + 2.4)
+    for (let i = 0, n = 2 + r2() * 3 | 0; i < n && x < LONG - 11.5; i++, v = -v) {
+      const z = i ? v * between(r2, 2.8, 5.4) : between(r2, -2, 2), lies = r2() < .22, [w, d] = lies ? [3.4, 1] : [1, 3.4]
+      if (b.free(x - w, z - d, x + w, z + d, 0, 3, .9)) { b.r = r2; b.moved(x, z, () => lies ? PIECES.pressed.draw(b) : b.across(() => PIECES.pressed.draw(b))); b.r = r; b.take(x - w, z - d, x + w, z + d, 0, 3) }
+      x += between(r2, 3, 5.6)
+    }
     b.take(m, -4.7, 21, -3.2, 0, 2, 'way'); b.take(m, 3.6, 21, 5, 0, 2, 'way')
-    cover(b, m + .4, -7, 20.4, zd - wd - .6, { l: OPEN, per: 23, gap: 1.6, most: 8, edge: false })
-    cover(b, 1, zd + wd + .5, 21, SIDE - .1, { l: LOW, per: 24, gap: 1.5, most: 3 })
-    cover(b, 1, -SIDE + .1, 21, zr - 1.4, { l: LOW, per: 24, gap: 1.5, most: 3 })
-    cover(b, 20.5, -SIDE + .2, LONG - 5, SIDE - .2, { l: HOME, per: 45, gap: 1.6, most: 3 })
-    for (const [x, z] of [[8, -4], [8, 4.2], [15, 0], [18, -6], [18, 6], [5, SIDE - 2], [12, -SIDE + 2]]) b.spot(x, 0, z)
+    cover(b, m + .4, -7, LONG - 9.6, zd - wd - .6, { l: OPEN, per: 23, gap: 1.6, most: 8, edge: false })
+    cover(b, 1, zd + wd + .5, LONG - 9, SIDE - .1, { l: LOW, per: 24, gap: 1.5, most: 3 })
+    cover(b, 1, -SIDE + .1, LONG - 9, zr - 1.4, { l: LOW, per: 24, gap: 1.5, most: 3 })
+    cover(b, LONG - 9.5, -SIDE + .2, LONG - 5, SIDE - .2, { l: HOME, per: 45, gap: 1.6, most: 3, sure: true })
+    for (const [x, z] of [[8, -4], [8, 4.2], [14, 0], [18, 0], [13.5, -6], [13.5, 6], [5, SIDE - 2], [12, -SIDE + 2]]) b.spot(x, 0, z)
   })
 
+  return { plan: { turn: change, middle }, starts, indoors: .06, levels: [DITCH, 0, TOP], long: LONG, wide: SIDE + .5, middle: { name: middle?.name ?? 'Middle', x: 6, z: 7 } }
+}
+
+function round(b, LONG, SIDE, P) {
   // The wall around it. Nobody gets over.
   for (const s of [-1, 1]) { b.look(s * (LONG + .8), -.6, -520, s * 520, -.02, 520, 'dirt', '#d8d4cc', { far: true }); b.look(-LONG - .8, -.6, s * (SIDE + .8), LONG + .8, -.02, s * 520, 'dirt', '#d8d4cc', { far: true }) }
   const E = LONG + .4, S = SIDE + .4, h = 4.6
   for (const [x1, z1, x2, z2] of [[-E, -S - .4, E, -S], [-E, S, E, S + .4], [-E, -S, -LONG, S], [LONG, -S, E, S]]) {
-    b.box(x1, -.5, z1, x2, h, z2, 'brick', '#b59482'); b.look(x1 - .08, h, z1 - .08, x2 + .08, h + .18, z2 + .08, 'concrete', '#b7b3a6'); b.box(x1, h, z1, x2, 40, z2, null, '', { thin: true, air: true })
+    b.box(x1, -.5, z1, x2, h, z2, ...(P.wall || ['brick', '#b59482'])); b.look(x1 - .08, h, z1 - .08, x2 + .08, h + .18, z2 + .08, 'concrete', '#b7b3a6'); b.box(x1, h, z1, x2, 40, z2, null, '', { thin: true, air: true })
   }
-  for (let x = -E; x <= E; x += E / 5) for (const s of [-1, 1]) b.look(x - .3, 0, s * (S - .08) - .12, x + .3, h + .3, s * (S - .08) + .12, 'brick', '#a08070')
+  for (let x = -E; x <= E; x += E / 5) for (const s of [-1, 1]) b.look(x - .3, 0, s * (S - .08) - .12, x + .3, h + .3, s * (S - .08) + .12, ...(P.wall ? ['steel', '#6d777c'] : ['brick', '#a08070']))
   // The neighbours.
   const n = b.q
   for (const s of [-1, 1]) for (let x = -52; x < 50; x += 11 + n() * 8) { const w = 9 + n() * 8, t = 7 + n() * 13, z = s * (S + 9 + n() * 12); block(b, x, z, w, t, 9 + n() * 5, n) }
@@ -120,9 +142,8 @@ export function yard(r, q) {
   b.tube(E + 16, 0, -30, E + 16, 34, -30, 1.7, 'brick', '#9a5b48', { sides: 16, r2: 1.15 }); b.tube(-E - 22, 0, 26, -E - 22, 26, 26, 1.4, 'brick', '#8d5746', { sides: 16, r2: 1 })
   for (const s of [-1, 1]) {
     b.sign({ x: s * (LONG - .04), y: 3, z: 0, face: s < 0 ? 'e' : 'w', w: 3.4, h: .75, text: s < 0 ? 'BLUE' : 'RED', bg: s < 0 ? '#1f5c95' : '#98352a' })
-    b.sign({ x: 0, y: 3, z: s * (SIDE - .08), face: s < 0 ? 's' : 'n', w: 4.2, h: .75, text: s < 0 ? 'SCRAP BOUGHT HERE' : 'NO DUMPING', bg: '#4a3a12' })
+    b.sign({ x: 0, y: 3, z: s * (SIDE - .08), face: s < 0 ? 's' : 'n', w: 4.2, h: .75, text: s < 0 ? P.sign : P.other || 'NO DUMPING', bg: '#4a3a12' })
   }
-  return { b, plan: { turn: change, middle }, sea: -30, drowned: -20, starts, indoors: .06, levels: [DITCH, 0, TOP], long: LONG, wide: SIDE + .5, middle: { name: middle?.name ?? 'Middle', x: 6, z: 7 } }
 }
 function block(b, x, z, w, t, d, n) {
   const c = ['#8d8478', '#9a7a66', '#7d8286', '#a39684'][n() * 4 | 0]

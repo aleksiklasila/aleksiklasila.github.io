@@ -3,7 +3,8 @@
 import { LEDGE, TALL } from './physics.js'
 
 const GAP = 1, HOP = 1.42, DROP = 4.7
-export const WALK = 0, LEAP = 1, FALL = 2, LADDER = 3
+// VAULT: through a window, which only the dead do. LIFT: stand there and wait.
+export const WALK = 0, LEAP = 1, FALL = 2, LADDER = 3, VAULT = 4, LIFT = 5
 
 // Not the top of a railing or a low wall: one can stand there, but who hurries
 // along it, or over it, ends up far below.
@@ -40,18 +41,21 @@ export class Nav {
       const end = this.walks(this.x[a], y, this.z[a], this.x[a] + di, this.z[a] + dj)
       for (const b of near) {
         const dy = this.y[b] - y
-        if (end !== null && Math.abs(end - this.y[b]) < .1) links[a].push([b, dy < -.8 ? FALL : WALK, len + Math.max(0, -dy - .8) * .8])
+        // Falling is straight down: not past an edge and in under a roof.
+        if (end !== null && Math.abs(end - this.y[b]) < .1 && (dy > -.8 || world.free(this.x[b], this.y[b], this.z[b], TALL - dy, .2))) links[a].push([b, dy < -.8 ? FALL : WALK, len + Math.max(0, -dy - .8) * .8])
         else if (dy > .3 && dy <= HOP && !(di && dj) && world.free(this.x[a], y, this.z[a], TALL + dy) && world.free(this.x[a] + di * .5, this.y[b], this.z[a] + dj * .5, TALL, .3)) links[a].push([b, LEAP, len + 2.5])
       }
     }
     // Who drops past a ladder would grab it: that way is for climbing.
-    const by = (x, z, l) => Math.abs(x - l.x) < 1 && Math.abs(z - l.z) < 1
+    const by = (x, z, l) => Math.abs(x - l.x) < 1.3 && Math.abs(z - l.z) < 1.3
     for (let a = 0; a < n; a++) if (links[a].some(k => k[1] === FALL)) links[a] = links[a].filter(([b, kind]) => kind !== FALL || !map.ladders.some(l => (by(this.x[b], this.z[b], l) || by(this.x[a], this.z[a], l)) && this.y[a] > l.y1 + .5 && this.y[b] < l.y2 - .5))
     for (const l of map.ladders) {
       const low = this.closest(l.x - l.dx * .6, l.y1, l.z - l.dz * .6, 1.3), high = this.closest(l.x + l.dx * 1.2, l.y2, l.z + l.dz * 1.2, 1.6)
-      if (low < 0 || high < 0) { (this.lost ??= []).push(l); continue }
+      if (low < 0 || high < 0 || Math.abs(this.y[high] - l.y2) > .42) { (this.lost ??= []).push(l); continue }
       links[low].push([high, LADDER, (l.y2 - l.y1) * 1.6 + 1, l]); links[high].push([low, LADDER, (l.y2 - l.y1) * 1.6 + 2, l])
     }
+    for (const v of map.vaults || []) { const a = this.closest(...v.a, 1.5), b = this.closest(...v.b, 1.5); if (a < 0 || b < 0) (this.lost ??= []).push(v); else links[a].push([b, VAULT, 4, v]) }
+    for (const l of map.lifts || []) { const a = this.closest(...l.a, 1.5), b = this.closest(...l.b, 1.5); if (a < 0 || b < 0) (this.lost ??= []).push(l); else links[a].push([b, LIFT, 14, l]) }
     // The edge of things and narrow places cost more, so that paths keep to the middle.
     this.first = new Int32Array(n + 1)
     const all = links.reduce((s, l) => s + l.length, 0)
@@ -69,6 +73,7 @@ export class Nav {
     this.first[n] = k
     this.g = new Float32Array(n); this.from = new Int32Array(n); this.by = new Int32Array(n); this.stamp = new Uint32Array(n); this.done = new Uint32Array(n); this.run = 0
     this.heap = []
+    if (map.gates) this.gates(map.gates, all)
     this.join()
   }
 
@@ -86,19 +91,76 @@ export class Nav {
     return y
   }
 
+  // Which links go through which gate, one or two. Points were found with all of
+  // the gates open.
+  gates(list, all) {
+    const { n, first, to, x, y, z } = this
+    this.lock = new Uint8Array(all); this.lock2 = new Uint8Array(all); this.shut = new Uint8Array(list.length + 1)
+    const R = .3
+    for (let a = 0; a < n; a++) for (let k = first[a]; k < first[a + 1]; k++) {
+      const b = to[k]
+      if (this.kind[k] >= VAULT) { const g = this.via[k].gate; if (g !== undefined) this.lock[k] = g + 1; continue }
+      for (const g of list) for (const o of g.boxes) {
+        let hit = false
+        for (let i = 0; i <= 4 && !hit; i++) { const t = i / 4, px = x[a] + (x[b] - x[a]) * t, pz = z[a] + (z[b] - z[a]) * t, py = Math.min(y[a], y[b]); hit = px > o.x1 - R && px < o.x2 + R && pz > o.z1 - R && pz < o.z2 + R && py + 1.75 > o.y1 && py + .3 < o.y2 }
+        if (!hit || this.lock[k] === g.id + 1 || this.lock2[k] === g.id + 1) continue
+        if (this.lock[k]) this.lock2[k] = g.id + 1; else this.lock[k] = g.id + 1
+      }
+    }
+    // The other way around, for flow().
+    const count = new Int32Array(n + 1)
+    for (let k = 0; k < all; k++) count[to[k] + 1]++
+    for (let v = 0; v < n; v++) count[v + 1] += count[v]
+    this.back = count.slice(); this.backLink = new Int32Array(all); this.backFrom = new Int32Array(all)
+    const put = count.slice()
+    for (let a = 0; a < n; a++) for (let k = first[a]; k < first[a + 1]; k++) { const i = put[to[k]]++; this.backLink[i] = k; this.backFrom[i] = a }
+    this.far = new Float32Array(n).fill(Infinity); this.next = new Int32Array(n).fill(-1)
+  }
+  closed(k) { return this.lock && (this.shut[this.lock[k]] || this.shut[this.lock2[k]]) }
+
+  // From everywhere to the nearest of these points: how far, and which link is
+  // the first one of the way. Not exact, but quick: in steps of half a meter.
+  flow(points) {
+    const { far, next, back, backLink, backFrom, cost } = this, rows = []
+    far.fill(Infinity); next.fill(-1)
+    const put = (v, d) => { (rows[d * 2 | 0] ??= []).push(v) }
+    for (const v of points) if (v >= 0) { far[v] = 0; put(v, 0) }
+    for (let i = 0; i < rows.length; i++) { const l = rows[i]; if (l) for (let j = 0; j < l.length; j++) {
+      const v = l[j], d = far[v]
+      if ((d * 2 | 0) < i) continue
+      for (let q = back[v]; q < back[v + 1]; q++) {
+        const k = backLink[q]
+        if (this.closed(k)) continue
+        const u = backFrom[q], c = d + cost[k]
+        if (c < far[u]) { far[u] = c; next[u] = k; put(u, c) }
+      }
+    } }
+  }
+
+  // How far it is on foot from the nearest of some places to any other one.
+  howFar(places) {
+    const { first, to, cost, n } = this, far = new Float32Array(n).fill(Infinity), l = []
+    for (const p of places) { const v = this.closest(...p, 2, true); if (v >= 0) { far[v] = 0; l.push(v) } }
+    for (let i = 0; i < l.length; i++) for (let v = l[i], k = first[v]; k < first[v + 1]; k++) if (this.goes(k) && far[v] + cost[k] < far[to[k]] - .01) { far[to[k]] = far[v] + cost[k]; l.push(to[k]) }
+    return s => far[this.closest(s[0], s[1], s[2], 3, true)] ?? Infinity
+  }
+
   // Which points can be reached from the first one, and get back.
-  join() {
-    const { n, first, to } = this, back = Array.from({ length: n }, () => [])
-    for (let a = 0; a < n; a++) for (let k = first[a]; k < first[a + 1]; k++) back[to[k]].push(a)
+  join(home = this.home) {
+    const { n, first, to } = this, back = Array.from({ length: n }, () => []), both = {}
+    for (let a = 0; a < n; a++) for (let k = first[a]; k < first[a + 1]; k++) if (this.goes(k)) { back[to[k]].push(a); if (this.kind[k] === LIFT) (both[to[k]] ??= []).push(a) }
     const go = (start, next) => {
       const seen = new Uint8Array(n), todo = [start]
       seen[start] = 1
       while (todo.length) for (const b of next(todo.pop())) if (!seen[b]) { seen[b] = 1; todo.push(b) }
       return seen
     }
-    const h = this.home, s = h ? this.closest(...h, 4) : 0, a = go(s, v => to.subarray(first[v], first[v + 1])), b = go(s, v => back[v])
+    const h = home, s = h ? this.closest(...h, 4) : 0, on = v => { const l = []; for (let k = first[v]; k < first[v + 1]; k++) if (this.goes(k)) l.push(to[k]); return both[v] ? [...l, ...both[v]] : l }, a = go(s, on), b = go(s, v => { const l = back[v].slice(); for (let k = first[v]; k < first[v + 1]; k++) if (this.kind[k] === LIFT && this.goes(k)) l.push(to[k]); return l })
     this.main = a.map((v, i) => v & b[i])
   }
+
+  // For people: not through windows, nor through what is shut.
+  goes(k) { return this.kind[k] !== VAULT && !this.closed(k) }
 
   closest(x, y, z, far = 3, main = false) {
     let best = -1, d = far
@@ -126,6 +188,7 @@ export class Nav {
       done[v] = run
       if (v === b) break
       for (let k = first[v]; k < first[v + 1]; k++) {
+        if (!this.goes(k)) continue
         const u = to[k], c = g[v] + cost[k] * (extra ? 1 + extra(u) : 1)
         if (stamp[u] === run && c >= g[u]) continue
         stamp[u] = run; g[u] = c; from[u] = v; by[u] = k

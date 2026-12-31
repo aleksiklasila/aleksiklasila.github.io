@@ -343,7 +343,7 @@ export class Input {
       if (!q.alive || !f.foes(p, q)) continue
       const dx = q.x - p.x, dz = q.z - p.z, d = Math.hypot(dx, dz)
       if (d > 90 || d < .3) continue
-      const a = turn(yaw, yawTo(dx, dz)), low = Math.atan2(q.y + tall(q) * .3 - y, d), high = Math.atan2(q.y + tall(q) - .15 - y, d), b = pitch < low ? low - pitch : pitch > high ? high - pitch : 0
+      const a = turn(yaw, yawTo(dx, dz)), h = tall(q) * (q.size || 1), low = Math.atan2(q.y + h * .3 - y, d), high = Math.atan2(q.y + h - .15 - y, d), b = pitch < low ? low - pitch : pitch > high ? high - pitch : 0
       const size = Math.atan2(.42, d), off = Math.hypot(a * Math.cos(pitch), b)
       if (off < size * 2.2 + .045 && off < top) { top = off; best = { q, a, b, d, off, size } }
     }

@@ -36,7 +36,7 @@ test('a bot alone walks to every spot and nest, over stairs and ladders', () => 
   g.step()
   for (const [x, y, z] of [...g.map.nests, ...g.map.spots]) {
     let t = 0
-    p.brain.reset()
+    p.brain.reset(); p.brain.rests = Infinity // no detours of its own
     while (t < 60 && Math.hypot(p.x - x, p.y - y, p.z - z) > 1.5) {
       p.brain.spot = { x, y, z, old: 0, id: 0 }
       g.step()
@@ -195,3 +195,28 @@ test('a knife in the back is enough, in the front it is not', () => {
 })
 
 test('yaw and direction agree', () => assert.ok(Math.abs(yawTo(0, -1)) < 1e-9 && Math.abs(yawTo(-1, 0) - Math.PI / 2) < 1e-9))
+
+test('a burst: one pull gives three, a held trigger no more, and a new pull waits for its gap', () => {
+  const g = new Game({ map: arena(), mode: 'ffa', goal: 5 }), p = g.add({ name: 'A', kit: ['trident', 'stub'] }), w = WEAPONS.trident
+  p.back = 0; g.step({ x: 0, z: 0, yaw: 0, pitch: 0 }); p.up = 0
+  const run = (t, fire) => { for (let i = 0; i < t / STEP; i++) g.step({ x: 0, z: 0, yaw: 0, pitch: 0, fire }) }, me = g.me; g.me = p
+  run(1, true); assert.equal(w.mag - p.guns[0].mag, 3)
+  run(.1, false); run(.02, true); run(1, false); assert.equal(w.mag - p.guns[0].mag, 6)
+  // Never more than there is.
+  p.guns[0].mag = 2; p.guns[0].spare = 0; run(.05, true); run(1, false); assert.equal(p.guns[0].mag, 0)
+  g.me = me
+})
+
+test('a launched grenade goes off where it lands, flames end soon, a crossbow is quiet', () => {
+  const g = new Game({ map: arena(), mode: 'ffa', goal: 99 }), a = g.add({ name: 'A', kit: ['urchin', 'stub'] }), b = g.add({ name: 'B' }), c = g.add({ name: 'C' })
+  g.me = a; g.step({ x: 0, z: 0, yaw: 0, pitch: 0 })
+  const put = (p, x) => Object.assign(p, { x, y: 0, z: 0, vx: 0, vy: 0, vz: 0, hp: 100, safe: 0, alive: true }), fire = (w, dir) => g.shoot(a, WEAPONS[w], [a.x, a.y + 1.5, a.z], [dir])
+  put(a, 0); put(b, 6); put(c, 7.2)
+  assert.ok(g.world.sees(0, 1.5, 0, 7.2, 1.5, 0))
+  fire('urchin', [.98, -.19, 0]); assert.equal(g.nades.length, 1)
+  for (let i = 0; i < 40; i++) { a.x = 0; b.x = 6; c.x = 7.2; g.common(); g.nades = g.nades.filter(n => n.left > 0 || (g.boom(n), false)) }
+  assert.equal(g.nades.length, 0); assert.ok(b.hp < 60 && c.hp < 90 && b.hp > 0, `${b.hp} ${c.hp}`)
+  put(b, 6); put(c, 14); fire('salamander', [1, -.05, 0]); assert.ok(b.hp < 100)
+  put(b, 13); put(c, 15); fire('salamander', [1, 0, 0]); assert.equal(b.hp, 100)
+  assert.ok(WEAPONS.barb.hush < 15)
+})

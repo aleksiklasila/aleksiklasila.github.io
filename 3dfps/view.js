@@ -1,22 +1,29 @@
 // What one sees. Takes a Field and draws it, and changes nothing in it.
-import { Scene, PerspectiveCamera, WebGLRenderer, ShaderChunk, BufferGeometry, BufferAttribute, Mesh, MeshLambertMaterial, MeshBasicMaterial, ShaderMaterial, DirectionalLight, HemisphereLight, Group, Color, Vector3, Fog, PlaneGeometry, SphereGeometry, BoxGeometry, Sprite, SpriteMaterial, BackSide, ACESFilmicToneMapping, PCFShadowMap, WebGLRenderTarget, RepeatWrapping, AdditiveBlending, CylinderGeometry } from './lib/three.js'
+import { Scene, PerspectiveCamera, WebGLRenderer, BufferGeometry, BufferAttribute, Mesh, MeshLambertMaterial, MeshBasicMaterial, ShaderMaterial, DirectionalLight, HemisphereLight, Group, Color, Vector3, Fog, PlaneGeometry, SphereGeometry, BoxGeometry, Sprite, SpriteMaterial, BackSide, PCFShadowMap, WebGLRenderTarget, RepeatWrapping, AdditiveBlending, CylinderGeometry } from './lib/three.js'
+import { WEAPONS } from './weapons.js'
 import { World } from './physics.js'
 import { shapes } from './mesh.js'
+import { cull, parts } from './cull.js'
 import { Light, ROW } from './light.js'
-import { mood } from './mood.js'
-import { materials, sign, label, blob } from './textures.js'
-import { Soldier, gunMesh, melt, BONES } from './models.js'
+import { mood, dark } from './mood.js'
+import { materials, sign, label, blob, threads } from './textures.js'
+import { melt } from './models.js'
+import { gunMesh } from './guns.js'
+import { Soldier, muster, enlist } from './soldier.js'
+import { sleeves } from './arms.js'
+import { BONES } from './body.js'
+import { Marks } from './marks.js'
+import { Undead, ready, infected } from './undead.js'
+import { Beast, beast, breed } from './beasts.js'
+import { formOf } from './zeds.js'
+import { Eyes } from './eyes.js'
+import { shut, hot } from './stage.js'
 import { Cam } from './cam.js'
 import { Pace } from './pace.js'
 import { Fx } from './fx.js'
-import { Lean } from './lean.js'
+import { Ink, lined } from './ink.js'
 import { dice, clamp, lerp, ahead, TEAMS } from './shared.js'
 
-// The sun's shadow with one look into its map instead of five: the chip mixes four
-// neighbours of it anyway. And none at all on what is turned away from the sun.
-const SHADE = ShaderChunk.shadowmap_pars_fragment.replace(/float phi = interleavedGradientNoise[^;]*;\s*shadow = \([\s\S]*?\) \* 0\.2;/, 'shadow = texture( shadowMap, shadowCoord.xyz );')
-const LIT = ShaderChunk.lights_fragment_begin.replace(/directLight\.visible && receiveShadow \) \? getShadow\( directionalShadowMap/g, 'receiveShadow && dot( geometryNormal, directLight.direction ) > 0.0 ) ? getShadow( directionalShadowMap')
-const cheaper = s => { s.fragmentShader = s.fragmentShader.replace('#include <shadowmap_pars_fragment>', SHADE).replace('#include <lights_fragment_begin>', LIT) }
 const NOISE = `
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }`
@@ -24,9 +31,12 @@ const SKY = `
 uniform vec3 sun, skyLow, skyTop, glow;
 vec3 sky(vec3 d) { float h = max(d.y, 0.); vec3 c = mix(skyLow, skyTop, sqrt(h)); float s = max(dot(d, sun), 0.);
   c += glow * (pow(s, 6.) * .16 + pow(s, 60.) * .3); return c; }`
-// How much each surface shines: how strong, how sharp.
-const SHINE = { deck: [.35, 40], plate: [.55, 46], grate: [.6, 30], panel: [.3, 34], corr: [.3, 26], paint: [.5, 60], steel: [.8, 50], rust: [.12, 12], dark: [.9, 90], vent: [.4, 30], hazard: [.4, 40], concrete: [.1, 14], snow: [.16, 10], screen: [.9, 90], scrap: [.35, 20], crate: [.08, 12], planks: [.1, 14] }
-const WET = { deck: 1, plate: .8, concrete: .8, dirt: .9, gravel: .5, planks: .5, grate: .3 }
+// How many can have a dark spot under their feet.
+const SHADES = 44
+// Packs that are for one thing only.
+// How long the fallen are there, and how fast they go.
+const LIES = .65, FADES = .22
+const PACK = { heal: ['#b23a34', '#ff6a5a'], few: ['#5c6b3c', '#a4e05a'], all: ['#c98a2a', '#ffb84d'] }
 
 export class View {
   // smooth: with smooth edges, which cost a third of the time where there is no
@@ -39,8 +49,7 @@ export class View {
     const r = this.renderer = new WebGLRenderer(context ? { canvas, context } : { canvas, antialias: smooth })
     // Drawn by the processor alone.
     this.weak = /swiftshader|basic render|llvmpipe|software|warp/i.test(this.about.name)
-    r.toneMapping = ACESFilmicToneMapping
-    r.toneMappingExposure = 1.35
+    r.toneMapping = 5 // Our own, see ink.js.
     r.shadowMap.enabled = true
     r.shadowMap.type = PCFShadowMap
     r.shadowMap.autoUpdate = false
@@ -57,6 +66,7 @@ export class View {
     this.stale = true
     this.fov = 80
     this.people = new Map()
+    this.marks = new Marks(this)
     this.packs = new Map()
     this.balls = new Map()
     this.v = new Vector3()
@@ -67,17 +77,20 @@ export class View {
   // only worked out where they are seen.
   depths(group) {
     let n = 0, m = 0, a = 0, b = 0
-    for (const { geometry: g } of group.children) { n += g.attributes.position.count; m += g.index.count }
+    // What may go away in the middle of a match is not in it.
+    const still = group.children.filter(m => m.userData.gate === undefined)
+    for (const { geometry: g } of still) { n += g.attributes.position.count; m += g.index.count }
     const pos = new Float32Array(n * 3), idx = new Uint32Array(m), g = new BufferGeometry()
-    for (const { geometry: q } of group.children) {
+    for (const { geometry: q } of still) {
       const l = q.index.array
       pos.set(q.attributes.position.array, a * 3)
       for (let i = 0; i < l.length; i++) idx[b + i] = l[i] + a
       a += q.attributes.position.count; b += l.length
     }
-    g.setAttribute('position', new BufferAttribute(pos, 3)); g.setIndex(new BufferAttribute(idx, 1))
+    g.setAttribute('position', new BufferAttribute(pos, 3)); const p = parts({ pos, idx }); g.setIndex(new BufferAttribute(new Uint32Array(p.idx), 1))
     const d = new Mesh(g, this.nothing ??= new MeshBasicMaterial({ colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 }))
     d.renderOrder = -10
+    cull(d, p.list)
     d.frustumCulled = false
     return d
   }
@@ -90,8 +103,8 @@ export class View {
     const s = new Soldier({ id: 0, team: 1, look: 0 }, this.cloth())
     g.add(s.body, one(this.packLook), one(this.packMark), one(this.bigLook), one(this.ballLook), one(this.blob), one(this.ringLook), new Sprite(this.tag(label('.', '#ffffff'))), one(this.halo))
     this.scene.add(g)
-    const c = this.cams[0], near = [gunMesh('mako', this.skin), one(this.skin)]
-    if (this.light_) near.push(one(c.lean ??= this.lean.hands()))
+    const c = this.cams[0], near = [gunMesh('mako', c.ink ??= this.ink.hands()), one(this.ink.handLine())]
+    g.add(new Mesh(s.body.geometry, this.ink.line(s.skin.userData, BONES)))
     c.own.add(...near)
     c.flash.visible = true
     c.hands.add(c.flash, c.dot)
@@ -118,9 +131,9 @@ export class View {
     t.normalBias = .06
     this.dome_ = new HemisphereLight('#ffffff', '#888888', 3)
     scene.add(this.sun, this.sun.target, this.dome_)
-    this.skin = new MeshLambertMaterial({ vertexColors: true, emissive: '#ffffff', emissiveIntensity: .012 })
-    this.surfaces = {}
-    this.lean = new Lean(this.air)
+    this.air.grain = threads()
+    this.ink = new Ink(this.air)
+    this.slim(this.slim_)
     this.heavens()
     this.sea()
     this.falling()
@@ -130,13 +143,14 @@ export class View {
       vertexShader: 'attribute vec2 corner; varying vec2 at; void main() { at = corner * .5 + .5; vec4 p = modelViewMatrix * vec4(position, 1.); p.xy += corner * .75; gl_Position = projectionMatrix * p; }',
       fragmentShader: 'uniform sampler2D map; uniform vec3 ink; varying vec2 at; void main() { vec4 c = texture2D(map, at); gl_FragColor = vec4(c.rgb * ink, c.a * .32); \n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n }' })
     this.shades()
+    this.eyes = new Eyes(this.softMap()); scene.add(this.eyes.mesh)
   }
 
   get camera() { return this.cams[0].camera }
 
   // The dark spots under all feet, as one mesh.
   shades() {
-    const n = 24, g = new BufferGeometry(), uv = new Float32Array(n * 8), idx = []
+    const n = SHADES, g = new BufferGeometry(), uv = new Float32Array(n * 8), idx = []
     for (let i = 0; i < n; i++) { uv.set([0, 1, 1, 1, 1, 0, 0, 0], i * 8); idx.push(i * 4, i * 4 + 2, i * 4 + 1, i * 4, i * 4 + 3, i * 4 + 2) }
     g.setAttribute('position', new BufferAttribute(new Float32Array(n * 12), 3)); g.setAttribute('uv', new BufferAttribute(uv, 2)); g.setIndex(idx)
     this.feet = new Mesh(g, this.blob)
@@ -147,7 +161,7 @@ export class View {
   // Puts up another map. Can be done again and again.
   async load(map) {
     if (this.map === map) return this.loading
-    if (!this.skin) { this.setup(); this.seat([]) }
+    if (!this.ink) { this.setup(); this.seat([]) }
     this.map = map
     return this.loading = this.raise(map)
   }
@@ -168,14 +182,19 @@ export class View {
       g.setAttribute('normal', new BufferAttribute(new Float32Array(s.nor), 3))
       g.setAttribute('uv', new BufferAttribute(new Float32Array(s.uv), 2))
       g.setAttribute('color', new BufferAttribute(new Float32Array(s.col), 3))
+      g.setAttribute('rim', new BufferAttribute(new Float32Array(s.rim), 4))
       // Its place in the texture with the light.
       const id = new Float32Array(s.n); for (let i = 0; i < s.n; i++) id[i] = at + i
       g.setAttribute('id', new BufferAttribute(id, 1))
       at += s.n
-      g.setIndex(s.idx)
-      const m = new Mesh(g, this.paintOf(k))
+      const { idx, list } = parts(s)
+      g.setIndex(idx)
+      const [kind, gate] = k.split('#'), m = new Mesh(g, kind === 'glow' ? this.bright ??= new MeshBasicMaterial({ color: '#fff3d2', toneMapped: false, vertexColors: true }) : this.ink.surface(kind, this.texture[kind], SKY))
       m.name = k
-      m.castShadow = m.receiveShadow = k !== 'glow'
+      cull(m, list)
+      m.receiveShadow = kind !== 'glow'
+      m.castShadow = m.receiveShadow && gate === undefined
+      if (gate !== undefined) m.userData.gate = +gate
       group.add(m)
     }
     stage.add(group, this.depths(group))
@@ -183,7 +202,12 @@ export class View {
     this.weather(map)
     this.details(map)
     this.sheet.position.y = map.sea
-    if (first) await this.warm()
+    this.sheet.visible = !map.inside && !map.dry
+    this.gated = (map.gates || []).map(g => ({ g, on: shut(g, 1, 99), list: group.children.filter(m => m.userData.gate === g.id) }))
+    for (const o of this.gated) this.swing(o)
+    this.doors = (map.doors || []).map(d => ({ d, list: group.children.filter(m => m.userData.gate === d.id) }))
+    if (map.foes) { ready(map); breed([...map.cast.pests, ...map.foes, ...map.foes.includes('brood') ? ['crawler'] : [], map.cast.boss]) }
+    if (first) { await this.warm(); enlist(); sleeves() }
     const mine = await this.light.bake(group, keys.map(k => all[k]), map, () => this.map === map)
     if (!mine) return
     this.baked = mine
@@ -191,11 +215,35 @@ export class View {
     this.renderer.shadowMap.needsUpdate = true
   }
 
+  // Shows a gate, or not. Fire is there when it is hot, all else when it is shut.
+  swing(o) { for (const m of o.list) m.visible = o.g.trap ? !o.on : !!o.on }
+  // What changes on the map while it is played: see stage.js.
+  changes(f) {
+    for (const o of this.doors || []) {
+      const y = o.d.open * o.d.h
+      if (o.y !== y) { o.y = y; for (const m of o.list) m.position.y = y; if (o.d.starts) this.onGate?.({ boxes: o.d.boxes.map(b => b[0]) }, true) }
+    }
+    const s = f?.stage
+    for (const o of this.gated || []) {
+      // Sparks before the fire, for who looks where they walk.
+      if (s && o.g.trap && (hot(o.g.trap, s.n, s.t) || hot(o.g.trap, s.n, s.t + .8))) this.fx.fire(o.g.trap, hot(o.g.trap, s.n, s.t))
+      const on = s ? s.state[o.g.id] : shut(o.g, 1, 99)
+      if (!!on === !!o.on) continue
+      o.on = on
+      this.swing(o)
+      if (!s || s.t > 60 && !o.g.trap) continue
+      if (!o.g.trap) for (const b of o.g.boxes) for (let i = 0; i < 16; i++) { const v = .25 + Math.random() * .2, r = (p, q) => p + Math.random() * (q - p); this.fx.dot({ x: r(b.x1, b.x2), y: r(b.y1, Math.min(b.y2, b.y1 + 3)), z: r(b.z1, b.z2), vx: r(-1.6, 1.6), vy: r(-.4, 1.6), vz: r(-1.6, 1.6), r: v, g: v * .95, b: v * .88, a: .6, size: r(.3, .7), grow: .9, life: r(.6, 1.6), drag: 1.6 }) }
+      this.onGate?.(o.g, on)
+    }
+    if (this.map.flood) this.sheet.position.y = s ? s.water : this.map.flood[0][1]
+  }
+
   weather(map) {
     const m = this.mood = mood(map), a = this.air, s = this.sun
     a.sun.value.set(...m.sun).normalize()
     a.skyLow.value.setRGB(...m.low); a.skyTop.value.setRGB(...m.top); a.haze.value.set(m.haze)
     a.glow.value.set(m.glow).multiplyScalar(Math.min(1, m.power / 3.5))
+    this.eyes.look.uniforms.much.value = dark(m)
     a.wet.value = m.wet; a.lamps.value = m.lamps; a.cloud.value = m.clouds
     Object.assign(this.scene.fog, { near: m.far[0], far: m.far[1] })
     this.scene.fog.color.set(m.haze)
@@ -221,7 +269,7 @@ export class View {
     const c = document.createElement('canvas'), g = c.getContext('2d'), t = blob()
     c.width = c.height = 64
     const f = g.createRadialGradient(32, 32, 0, 32, 32, 32)
-    f.addColorStop(0, '#ffffffff'); f.addColorStop(.12, '#ffffff90'); f.addColorStop(.4, '#ffffff28'); f.addColorStop(1, '#ffffff00')
+    for (const [a, c] of [[0, 'ff'], [.13, 'ff'], [.16, '80'], [.34, '60'], [.37, '34'], [.64, '26'], [.67, '12'], [.96, '0c'], [1, '00']]) f.addColorStop(a, '#ffffff' + c)
     g.fillStyle = f; g.fillRect(0, 0, 64, 64)
     t.image = c
     return t
@@ -230,58 +278,15 @@ export class View {
   glowMap() {
     const c = document.createElement('canvas'), g = c.getContext('2d'), b = blob()
     c.width = c.height = 128
-    const f = g.createRadialGradient(64, 64, 2, 64, 64, 62)
-    f.addColorStop(0, '#fff6dc'); f.addColorStop(.18, '#ffc870'); f.addColorStop(.5, '#ff8a2840'); f.addColorStop(1, '#ff700000')
-    g.fillStyle = f
     g.translate(64, 64)
-    for (let i = 0; i < 5; i++) { g.rotate(1.2566); g.beginPath(); g.moveTo(-9, 0); g.lineTo(0, -62); g.lineTo(9, 0); g.translate(-64, -64); g.fill(); g.translate(64, 64) }
-    g.beginPath(); g.arc(0, 0, 26, 0, 7); g.translate(-64, -64); g.fill()
+    for (const [far, near, ink] of [[62, 20, '#ff7a18'], [46, 15, '#ffc23a'], [28, 11, '#fffbe6']]) { g.fillStyle = ink; g.beginPath(); for (let i = 0; i < 14; i++) { const a = i / 14 * 6.2832, d = i % 2 ? near : far * (i % 4 ? .72 : 1); g.lineTo(Math.cos(a) * d, Math.sin(a) * d) } g.fill() }
     b.image = c
     return b
   }
 
-  // The big or the lean shader of a surface.
-  paintOf(k) { return this.light_ && k !== 'glow' ? this.lean.surface(k, this.texture[k]?.[0], (SHINE[k] || [.08])[0], WET[k] || 0, SKY) : this.surfaces[k] ??= this.surface(k, ...this.texture[k] || []) }
-  // Whether the lean shaders are used. Can change in a match.
-  slim(yes) {
-    if (!!this.light_ === yes) return
-    this.light_ = yes
-    if (!this.skin) return
-    this.sheet.material = yes ? this.lean.water : this.water
-    for (const m of this.solid?.children || []) m.material = this.paintOf(m.name)
-    for (const [id, s] of this.people) { this.drop(s); this.people.delete(id) }
-    for (const c of this.cams) c.held = null
-  }
-
-  surface(kind, map, slopes) {
-    if (kind === 'glow') return new MeshBasicMaterial({ color: '#fff3d2', toneMapped: false })
-    const m = new MeshLambertMaterial({ map: map || null, normalMap: slopes || null, vertexColors: true }), [strong, sharp] = SHINE[kind] || [.08, 12], wet = WET[kind] || 0, air = this.air
-    if (kind === 'screen') { m.emissive = new Color('#4fc3ff'); m.emissiveIntensity = .8 }
-    m.onBeforeCompile = s => {
-      cheaper(s)
-      for (const k of ['sun', 'skyLow', 'skyTop', 'glow', 'wet', 'lamps', 'lit', 'has']) s.uniforms[k] = air[k]
-      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-        attribute float id; uniform highp sampler2D lit; uniform float has; varying vec3 vBake; varying vec3 vAt; varying vec3 vUp;`).replace('#include <begin_vertex>', `#include <begin_vertex>
-        vBake = has > .5 ? texelFetch(lit, ivec2(int(mod(id, ${ROW}.)), int(floor(id / ${ROW}.))), 0).rgb : vec3(.6, .6, .1); vAt = position; vUp = normal;`)
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vBake, vAt, vUp; uniform float wet, lamps; ${NOISE} ${SKY}`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        float shine = ${strong.toFixed(3)}, sharp = ${sharp.toFixed(1)};
-        ${wet ? `if (vUp.y > .9 && wet > 0.) { float open = smoothstep(.45, .8, vBake.r); float pool = smoothstep(.62 - wet * .16, .74 - wet * .1, noise(vAt.xz * .23) * .72 + noise(vAt.xz * .9) * .28) * open * ${wet.toFixed(2)}; float damp = open * wet * ${(wet * .5).toFixed(2)};
-          normal = normalize(mix(normal, nonPerturbedNormal, pool)); diffuseColor.rgb *= 1. - .5 * max(pool, damp * .8); shine = mix(shine + damp * .3, 1., pool); sharp = mix(sharp, 260., pool); }` : ''}`.replace(slopes ? '' : /nonPerturbedNormal/g, slopes ? '' : 'normal')).replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-        vec3 eye = normalize(vViewPosition);
-        float ao = min(1., vBake.g * 1.25), open = min(1., vBake.r * 1.15);
-        reflectedLight.indirectDiffuse *= (.2 + .9 * open) * (.42 + .58 * ao);
-        reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1., .82, .58) * vBake.b * lamps * 2.1 * (.5 + .5 * ao);
-        #if NUM_DIR_LIGHTS > 0
-          if (dot(normal, directLight.direction) > 0. && directLight.color.r > .01) { float hi = max(dot(normal, normalize(directLight.direction + eye)), 0.); reflectedLight.directDiffuse += directLight.color * pow(hi, sharp) * shine * (.05 + sharp * .0024); }
-        #endif
-        float mirror = shine * open * open;
-        if (mirror > .03) { float gz = 1. - max(dot(normal, eye), 0.), g2 = gz * gz; vec3 back = inverseTransformDirection(reflect(-eye, normal), viewMatrix);
-          reflectedLight.indirectDiffuse += (back.y > 0. ? sky(back) : skyLow * .4) * (.04 + .8 * g2 * g2 * gz) * mirror; }`)
-    }
-    m.customProgramCacheKey = () => kind
-    return m
-  }
+  // slim: fewer corners and lines on whoever is further away, for devices that
+  // cannot keep up. Can change in a match.
+  slim(yes) { this.slim_ = yes; if (this.ink) this.ink.shade.shadeBy.value = yes ? 0 : 1.1 / this.sun.shadow.mapSize.x }
 
   heavens() {
     // Painted once for each map with all its clouds, then it is only a picture.
@@ -291,8 +296,8 @@ export class View {
       fragmentShader: `precision highp float; varying vec2 at; uniform float cloud; ${NOISE} ${SKY}
       float fbm(vec2 p) { float v = 0., a = .5; for (int i = 0; i < 6; i++) { v += a * noise(p); p = p * 2.03 + 17.; a *= .5; } return v; }
       void main() { float a = at.x * 6.28318, h = at.y * at.y * 1.5708; vec3 d = vec3(sin(a) * cos(h), sin(h), cos(a) * cos(h)); vec3 c = sky(d);
-        vec2 p = d.xz / (d.y + .16) * 1.5; float n = fbm(p + fbm(p * .7) * .8), k = smoothstep(cloud, cloud + .34, n) * smoothstep(.0, .14, d.y); float lit = smoothstep(.9, .4, fbm(p + sun.xz * .35));
-        vec3 cloud = mix(mix(skyLow, skyTop, .45) * .82, mix(skyLow, vec3(1.), .55) * (.6 + .5 * glow), lit); c = mix(c, cloud, k * .85);
+        vec2 p = d.xz / (d.y + .16) * 1.5; float n = fbm(p + fbm(p * .7) * .8), k = (smoothstep(cloud + .06, cloud + .09, n) * .55 + smoothstep(cloud + .17, cloud + .2, n) * .45) * smoothstep(.0, .14, d.y), m = fbm(p + sun.xz * .35), lit = smoothstep(.74, .71, m) * .35 + smoothstep(.62, .59, m) * .35 + smoothstep(.5, .47, m) * .3;
+        vec3 cloud = mix(mix(skyLow, skyTop, .45) * .82, mix(skyLow, vec3(min(1., skyLow.g * 1.9 + .06)), .55) * (.6 + .5 * glow), lit); c = mix(c, cloud, k * .85);
         float s = dot(d, sun); c += glow * smoothstep(.9994, .9998, s) * 2.4 * (1. - k); gl_FragColor = sRGBTransferOETF(vec4(clamp(c, 0., 1.), 1.)); }` })
     const quad = new Mesh(new PlaneGeometry(2, 2), mat)
     quad.frustumCulled = false
@@ -316,9 +321,9 @@ export class View {
   }
 
   sea() {
-    const paint = (more, noise) => new ShaderMaterial({ uniforms: { ...this.air, ...more },
+    const water = new ShaderMaterial({ uniforms: { ...this.air, pools: { value: this.ink.pools } },
       vertexShader: 'varying vec3 p; void main() { vec4 w = modelMatrix * vec4(position, 1.); p = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: `precision highp float; varying vec3 p; uniform float t; uniform vec3 haze; ${noise} ${SKY}
+      fragmentShader: `precision highp float; varying vec3 p; uniform float t; uniform vec3 haze; uniform sampler2D pools; float noise(vec2 p) { return texture2D(pools, p * .03125).g; } ${SKY}
       float wave(vec2 q) { return noise(q * .16 + t * vec2(.22, .13)) * 1.7 + noise(q * .43 - t * vec2(.2, .34)) * .8 + noise(q * 1.25 + t * vec2(.5, -.3)) * .3; }
       void main() { vec3 v = cameraPosition - p; float far = length(v); v /= far; vec2 q = p.xz; float e = .25 + far * .006, h = wave(q);
         vec3 n = normalize(vec3((h - wave(q + vec2(e, 0.))) / e, 1.5 + far * .012, (h - wave(q + vec2(0., e))) / e));
@@ -326,9 +331,7 @@ export class View {
         vec3 deep = mix(vec3(.012, .085, .12), vec3(.03, .20, .23), smoothstep(1., 2.3, h)); deep *= .35 + skyLow; vec3 c = mix(deep, sky(r) * .85, clamp(f, 0., .85));
         c += glow * pow(max(dot(r, sun), 0.), 220.) * 2.4; c = mix(c, vec3(.75, .84, .86), smoothstep(2.12, 2.6, h) * .4 * smoothstep(220., 20., far));
         c = mix(c, haze, smoothstep(120., 900., far)); gl_FragColor = vec4(c, 1.); \n#include <colorspace_fragment>\n }` })
-    this.water = paint({}, NOISE)
-    this.lean.water = paint({ pools: { value: this.lean.pools } }, 'uniform sampler2D pools; float noise(vec2 p) { return texture2D(pools, p * .03125).g; }')
-    const m = new Mesh(new PlaneGeometry(2400, 2400), this.light_ ? this.lean.water : this.water)
+    const m = new Mesh(new PlaneGeometry(2400, 2400), water)
     m.rotation.x = -Math.PI / 2
     m.renderOrder = 2
     this.sheet = m
@@ -373,17 +376,30 @@ export class View {
       m.frustumCulled = false
       stage.add(m)
     }
+    if (map.inside) return
     // Far away: other rigs and a ship, mountains, or a town.
-    const away = new Group(), haze = new Color(this.mood.haze), gray = new MeshBasicMaterial({ color: haze.clone().multiplyScalar(.8), fog: false })
+    const away = new Group(), haze = new Color(this.mood.haze), gray = new ShaderMaterial({ uniforms: { ink: { value: haze.clone().multiplyScalar(.8) }, haze: { value: haze }, sunAt: { value: this.air.sun.value }, town: { value: ['ferry', 'rig', 'missile', 'house', 'dune'].includes(map.site) ? 0 : 1 }, lamps: { value: this.mood.lamps } },
+      vertexShader: 'varying vec3 at; void main() { vec4 p = modelMatrix * vec4(position, 1.); at = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
+      // A side in the sun and one that is not, paler at its foot, and rows of windows on
+      // a town: some of them lit at night.
+      fragmentShader: `precision highp float; varying vec3 at; uniform vec3 ink, haze, sunAt; uniform float town, lamps;
+        void main() { vec3 n = normalize(cross(dFdx(at), dFdy(at))), c = ink * (dot(n, sunAt) > .12 ? 1.13 : n.y > .6 ? 1.05 : .84);
+          if (town > .5 && abs(n.y) < .5) {
+            float u = dot(at.xz, vec2(-n.z, n.x)); vec2 g = vec2(u / 3.6, at.y / 3.9), i = floor(g), k = fract(g), e = fwidth(g); float r = fract(sin(dot(i, vec2(12.99, 78.23))) * 43758.5);
+            float w = smoothstep(.24 - e.x, .24 + e.x, k.x) * smoothstep(.8 + e.x, .8 - e.x, k.x) * smoothstep(.3 - e.y, .3 + e.y, k.y) * smoothstep(.78 + e.y, .78 - e.y, k.y) * smoothstep(1.1, .5, max(e.x, e.y));
+            c = mix(c, r < min(lamps, 1.) * .12 ? vec3(1., .72, .34) * .8 : c * .74, w);
+          }
+          gl_FragColor = vec4(mix(c, haze, .62 * exp(-max(at.y, 0.) / 13.)), 1.); \n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n }` })
     const far = (x, z, l, y = map.sea) => { const g = new Group(); for (const [a, b, c, w, h, d] of l) { const m = new Mesh(new BoxGeometry(w, h, d), gray); m.position.set(a, b, c); g.add(m) } g.position.set(x, y, z); away.add(g); return g }
-    if (map.site === 'rig') {
+    if (map.site === 'ferry') for (const [x, z, s] of [[-240, -330, 1], [330, 120, .8], [-90, 420, 1.2]]) far(x, z, [[0, 4, 0, 96, 9, 14], [-36, 14, 0, 13, 13, 12], [6, 11, 0, 58, 6, 13], [-36, 24, 0, 3, 8, 3]]).scale.setScalar(s)
+    else if (map.site === 'rig') {
       const rig = [[0, 22, 0, 60, 7, 30], [-20, 9, 0, 5, 20, 5], [20, 9, 0, 5, 20, 5], [-6, 46, 0, 3, 42, 3], [-6, 34, 0, 8, 18, 8], [18, 31, 0, 18, 11, 16], [-22, 29, 0, 11, 8, 12]]
       far(-420, -560, rig); far(640, -300, rig).scale.setScalar(.8)
       far(180, 620, [[0, 4, 0, 96, 9, 14], [-36, 14, 0, 13, 13, 12], [6, 11, 0, 58, 6, 13], [-36, 24, 0, 3, 8, 3]])
-    } else if (map.site === 'bridge') {
-      const r = dice(map.seed + 5), peak = new MeshLambertMaterial({ vertexColors: true, flatShading: true, fog: false, emissive: haze, emissiveIntensity: .1 }), snow = new Color('#dfe8f0'), rock = new Color('#6d7780'), c = new Color()
+    } else if (map.site === 'bridge' || map.site === 'ice') {
+      const r = dice(map.seed + 5), peak = new MeshLambertMaterial({ vertexColors: true, fog: false, emissive: haze, emissiveIntensity: .1 }), snow = new Color('#dfe8f0'), rock = new Color('#6d7780'), c = new Color()
       for (let i = 0; i < 40; i++) {
-        const a = (i + r() * .7) / 40 * 6.283, near = i % 2, d = near ? 330 : 470 + r() * 90, h = near ? 50 + r() * 60 : 110 + r() * 120, g = new CylinderGeometry(3, h * (1 + r() * .4), h, 11, 7), p = g.attributes.position, ink = new Float32Array(p.count * 3), moved = new Map()
+        const a = (i + r() * .7) / 40 * 6.283, near = i % 2, d = near ? 330 : 470 + r() * 90, h = near ? 50 + r() * 60 : 110 + r() * 120, g = new CylinderGeometry(3, h * (1 + r() * .4), h, 19, 11), p = g.attributes.position, ink = new Float32Array(p.count * 3), moved = new Map()
         for (let v = 0; v < p.count; v++) {
           const k = `${p.getX(v).toFixed(1)},${p.getY(v).toFixed(1)},${p.getZ(v).toFixed(1)}`, up = p.getY(v) / h + .5
           if (!moved.has(k)) moved.set(k, [(r() - .5) * h * .26 * (1.1 - up), up > .02 ? (r() - .5) * h * .13 : 0, (r() - .5) * h * .26 * (1.1 - up), r()])
@@ -391,14 +407,31 @@ export class View {
           p.setXYZ(v, p.getX(v) + x, p.getY(v) + y, p.getZ(v) + z)
           c.copy(w * .5 + up > .52 ? snow : rock).lerp(haze, near ? .42 : .64).toArray(ink, v * 3)
         }
-        g.setAttribute('color', new BufferAttribute(ink, 3))
+        g.setAttribute('color', new BufferAttribute(ink, 3)); g.computeVertexNormals()
         const m = new Mesh(g, peak); m.position.set(Math.sin(a) * d, h / 2 - 14, Math.cos(a) * d); away.add(m)
       }
       own(melt(away, peak))
+    } else if (map.site === 'missile' || map.site === 'house') {
+      // Hills, one behind the other.
+      const r = dice(map.seed + 5)
+      for (let i = 0; i < 26; i++) { const a = (i + r() * .7) / 26 * 6.283, d = 260 + r() * 220, h = 24 + r() * 50, w = 60 + r() * 60, m = new Mesh(new CylinderGeometry(w * .16, w * 1.3, h, 11, 3), gray), p = m.geometry.attributes.position; for (let v = 0; v < p.count; v++) p.setY(v, p.getY(v) + (Math.abs(p.getY(v)) < h * .49 ? h * .12 : 0)); m.scale.z = .5 + r() * .5; m.rotation.y = r() * 3; m.position.set(Math.sin(a) * d, h / 2 - 3, Math.cos(a) * d); away.add(m) }
+      // Out in the country: the edge of a wood, another farm, and a line of poles.
+      if (map.site === 'house') {
+        for (let i = 0; i < 170; i++) { const a = r() * 6.283, d = 84 + r() * 60, h = 9 + r() * 9, m = new Mesh(new CylinderGeometry(.1, h * .26, h, 5, 1, true), gray); m.position.set(Math.sin(a) * d, h / 2, Math.cos(a) * d); away.add(m) }
+        const a = r() * 6.283; far(Math.sin(a) * 74, Math.cos(a) * 74, [[0, 3, 0, 15, 6, 9], [0, 7, 0, 15, 2.4, 5.5], [11, 5.5, 1, 4.4, 11, 4.4], [-13, 2, 3, 8, 4, 6]], 0)
+        for (let i = -5; i < 6; i++) far(Math.sin(a + 2) * 62 + Math.cos(a + 2) * i * 26, Math.cos(a + 2) * 62 - Math.sin(a + 2) * i * 26, [[0, 4.5, 0, .3, 9, .3], [0, 8.2, 0, 2.4, .2, .2]], 0)
+      }
+    } else if (map.site === 'dune') {
+      // Table mountains in the haze.
+      const r = dice(map.seed + 5)
+      for (let i = 0; i < 22; i++) { const a = (i + r() * .7) / 22 * 6.283, d = 300 + r() * 160, h = 26 + r() * 46, w = 34 + r() * 60, m = new Mesh(new CylinderGeometry(w * .72, w * 1.25, h, 9), gray); m.scale.z = .6 + r() * .5; m.rotation.y = r() * 3; m.position.set(Math.sin(a) * d, h / 2 - 2, Math.cos(a) * d); away.add(m); if (r() < .5) { const t = new Mesh(new CylinderGeometry(w * .3, w * .5, h * .5, 8), gray); t.position.set(m.position.x, h * 1.2, m.position.z); away.add(t) } }
     } else {
-      for (let i = 0; i < 46; i++) { const a = i / 46 * 6.283, d = 210 + 90 * Math.abs(Math.sin(i * 4.1)), h = 14 + 44 * Math.abs(Math.sin(i * 2.7 + map.seed)) ** 2; far(Math.sin(a) * d, Math.cos(a) * d, [[0, h / 2, 0, 18 + 14 * Math.abs(Math.sin(i * 9)), h, 18]], 0) }
+      for (let i = 0; i < 46; i++) { const a = i / 46 * 6.283, d = 210 + 90 * Math.abs(Math.sin(i * 4.1)), h = 14 + 44 * Math.abs(Math.sin(i * 2.7 + map.seed)) ** 2, w = 18 + 14 * Math.abs(Math.sin(i * 9)), k = Math.abs(Math.sin(i * 5.3 + map.seed)), l = [[0, h / 2, 0, w, h, 18], [0, h + .5, 0, w + 1.2, 1, 19.2]]
+        // No two roofs alike: steps, a tank on legs, a mast, a hut.
+        if (h > 34) l.push([0, h + 5, 0, w * .62, 10, 11], [w * .1, h + 17, 0, .7, 16, .7]); else if (k < .35) l.push([w * .2, h + 5.4, 2, 5.4, 5, 5.4], [w * .2 - 2, h + 2, 0, .5, 4, .5], [w * .2 + 2, h + 2, 0, .5, 4, .5], [w * .2 - 2, h + 2, 4, .5, 4, .5]); else if (k < .7) l.push([-w * .24, h + 2.4, 0, 6, 3.8, 7], [w * .3, h + 5, 3, .5, 9, .5], [w * .3, h + 8, 3, 3.4, .4, .4]); else l.push([-w * .7, h * .3, 2, w * .5, h * .6, 14])
+        far(Math.sin(a) * d, Math.cos(a) * d, l, 0) }
     }
-    if (map.site !== 'bridge') own(melt(away, gray))
+    if (map.site !== 'bridge' && map.site !== 'ice') own(melt(away, gray))
   }
 
   // A canvas is empty after its size has changed. So this only takes a note, and
@@ -423,19 +456,22 @@ export class View {
 
   // A picture of a gun from the side, for the menu.
   portrait(key) {
-    const w = 320, h = 92, scene = new Scene(), at = gunMesh(key, this.skin), long = -at.at.muzzle[2] + (at.at.small ? .12 : .4), cam = new PerspectiveCamera(20, w / h, .1, 20), t = new WebGLRenderTarget(w, h, { samples: 4 }), sun = new DirectionalLight('#fff0dc', 3.4)
+    const w = 320, h = 104, scene = new Scene(), look = this.ink.hands(), at = lined(gunMesh(key, look), this.ink.handLine()), cam = new PerspectiveCamera(20, w / h, .1, 20), t = new WebGLRenderTarget(w, h, { samples: 4 }), sun = new DirectionalLight('#fff0dc', 3.4)
     sun.position.set(2, 4, 3)
-    scene.add(at, sun, new HemisphereLight('#dfeaf2', '#8a8f8a', 3.2))
+    scene.add(at); Ink.hold(look, sun, new HemisphereLight('#dfeaf2', '#8a8f8a', 3.2)); look.uniforms.sunAt.value.set(.35, .8, .5).normalize()
     at.rotation.y = -Math.PI / 2
-    cam.position.set((-at.at.muzzle[2] - (at.at.small ? .06 : .36)) / 2, .02, Math.max(long / 2 / Math.tan(.176) / (w / h) * 1.1, .75))
+    // Turned, its z is x here. All of it is in the picture.
+    const b = [1e9, 1e9, -1e9, -1e9]
+    for (const k of ['body', 'mag', 'bolt']) if (at.at[k]) { at.at[k].computeBoundingBox(); const { min, max } = at.at[k].boundingBox; b[0] = Math.min(b[0], -max.z); b[1] = Math.min(b[1], min.y); b[2] = Math.max(b[2], -min.z); b[3] = Math.max(b[3], max.y) }
+    cam.position.set((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, Math.max((b[2] - b[0]) / 2 / (w / h), (b[3] - b[1]) / 2) / .1763 * 1.06 + .05); cam.position.z = Math.max(cam.position.z, .8)
     const r = this.renderer, px = new Uint8Array(w * h * 4), c = document.createElement('canvas')
     r.setRenderTarget(t); r.setClearColor(0, 0); r.clear(); r.render(scene, cam)
     r.readRenderTargetPixels(t, 0, 0, w, h, px)
     r.setRenderTarget(null); t.dispose()
     c.width = w; c.height = h
     const g = c.getContext('2d'), d = g.createImageData(w, h)
-    // Tone and gamma are for the screen only, so here by hand, and upside down.
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4, o = ((h - 1 - y) * w + x) * 4; for (let k = 0; k < 3; k++) d.data[o + k] = 255 * Math.min(1, (px[i + k] / 255) ** .4545 * 1.15); d.data[o + 3] = px[i + 3] }
+    // It comes upside down.
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4, o = ((h - 1 - y) * w + x) * 4; for (let k = 0; k < 3; k++) d.data[o + k] = px[i + k]; d.data[o + 3] = px[i + 3] }
     g.putImageData(d, 0, 0)
     return c
   }
@@ -446,41 +482,29 @@ export class View {
     this.people.clear()
     for (const m of [...this.packs.values(), ...this.balls.values()]) this.scene.remove(m)
     this.packs.clear(); this.balls.clear()
+    this.marks.clear()
     this.fx.clear()
     this.seat([])
     if (this.ring) { this.scene.remove(this.ring); this.ring.geometry.dispose(); this.ring = null }
   }
-  drop(s) { this.scene.remove(s.body); s.skin.dispose(); if (s.name) { this.scene.remove(s.name); s.name.material.map.dispose(); s.name.material.dispose() } }
+  drop(s) { this.scene.remove(s.body); s.skin.dispose(); s.line?.material.dispose(); if (s.name) { this.scene.remove(s.name); s.name.material.map.dispose(); s.name.material.dispose() } }
 
   // Each soldier has their own, with the light of where they stand.
   cloth() {
-    if (this.light_) {
-      const own = { sunny_: { value: 1 }, room: { value: 1 }, bones: { value: new Float32Array(BONES * 16) } }, m = this.lean.cloth(own, BONES)
-      m.userData = { sunny: own.sunny_, room: own.room, bones: own.bones }
-      return m
-    }
-    const m = this.skin.clone(), u = m.userData = { sunny: { value: 1 }, room: { value: 1 }, bones: { value: new Float32Array(BONES * 16) } }
-    m.onBeforeCompile = s => {
-      cheaper(s)
-      Object.assign(s.uniforms, u, { skyLow: this.air.skyLow })
-      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute float bone; uniform mat4 bones[${BONES}];`)
-        .replace('#include <beginnormal_vertex>', 'mat4 own = bones[int(bone)]; vec3 objectNormal = mat3(own) * normal;').replace('#include <begin_vertex>', 'vec3 transformed = (own * vec4(position, 1.)).xyz;')
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float sunny, room; uniform vec3 skyLow;').replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-        reflectedLight.directDiffuse *= sunny; reflectedLight.indirectDiffuse *= .42 + .58 * room; reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1., .82, .58) * (1. - room) * .32;
-        float rim = pow(1. - max(dot(normalize(vNormal), normalize(vViewPosition)), 0.), 3.); reflectedLight.indirectDiffuse += skyLow * rim * (.1 + .22 * room);`)
-    }
-    m.customProgramCacheKey = () => 'cloth'
+    const v = value => ({ value }), own = { sunny_: v(1), room: v(1), bones: v(new Float32Array(BONES * 16)) }, m = this.ink.cloth(own, BONES)
+    m.userData = { sunny: own.sunny_, room: own.room, bones: own.bones }
     return m
   }
 
   person(f, p) {
     let s = this.people.get(p.id)
-    if (s && s.team === p.team && s.look === p.look) return s
+    if (s && s.team === p.team && s.look === p.look && s.zed === p.zed) return s
     if (s) this.drop(s)
-    s = new Soldier(p, this.cloth())
-    Object.assign(s, { team: p.team, look: p.look, gone: 0 })
+    s = p.zed && beast(formOf(p.zed, p.look)) ? new Beast(p, this.cloth()) : p.zed ? new Undead(p, this.cloth(), this.map.site) : new Soldier(p, this.cloth())
+    Object.assign(s, { team: p.team, look: p.look, zed: p.zed, gone: 0 })
     this.scene.add(s.body)
-    if (f.rules.teams) {
+    s.line = new Mesh(s.body.geometry, this.ink.line(s.skin.userData, BONES)); s.body.add(s.line)
+    if (f.rules.teams && !p.zed) {
       s.name = new Sprite(this.tag(label(p.name, TEAMS[p.team].color)))
       s.name.scale.set(.17, .0425, 1)
       s.name.renderOrder = 8
@@ -491,6 +515,7 @@ export class View {
   }
 
   crew(f, k, dt) {
+    if (this.mustered !== f) { this.mustered = f; muster(f.soldiers); if (f.mode === 'quarantine') infected(this.map) }
     for (const p of f.soldiers) {
       const s = this.person(f, p)
       const x = lerp(p.ox ?? p.x, p.x, k), y = lerp(p.oy ?? p.y, p.y, k), z = lerp(p.oz ?? p.z, p.z, k)
@@ -498,28 +523,47 @@ export class View {
       if (!p.life) continue
       s.gone = p.alive ? 0 : s.gone + dt
       const own = this.cams.some(c => c.me === p)
-      s.shown = own && !p.alive ? !p.drowned : s.gone < 2.9 && y > this.map.drowned
+      // Who fell is gone in a moment: a puff, and the way is clear.
+      const size = p.alive ? 1 : 1 - Math.max(0, s.gone - LIES) / FADES
+      if (!p.alive && s.shown0 && s.gone >= LIES && !s.puffed) { s.puffed = true; this.fx.puff(x, (s.floor ?? y) + .3, z, p.size || 1, p.zed) } else if (p.alive) s.puffed = false
+      s.shown = s.shown0 = size > 0 && y > this.map.drowned && !(own && !p.alive && p.drowned)
+      s.body.scale.setScalar(Math.max(.01, size))
       if (!s.shown || own && p.alive && this.cams.length < 2) continue
       this.roomy(p)
       const u = s.skin.userData, k2 = Math.min(1, dt * 8)
       u.sunny.value += (p.sunny - u.sunny.value) * k2; u.room.value += (p.room - u.room.value) * k2
       s.hold((p.guns[p.held] || { key: 'mako' }).key)
-      s.show({ x, y, z, vx: p.vx, vy: p.vy, vz: p.vz, yaw: p.yaw, pitch: p.pitch, low: p.low, ground: p.ground, alive: p.alive, climbs: p.climbs, loads: p.load > 0, runs: p.running, sinks: Math.max(0, s.gone - 2.2) * .8 }, dt)
-      if (s.name) s.name.position.set(x, y + 2.15 - p.low * .5, z)
+      s.show({ x, y, z, vx: p.vx, vy: p.vy, vz: p.vz, yaw: p.yaw, pitch: p.pitch, low: p.low, ground: p.ground, alive: p.alive, climbs: p.climbs, floor: s.floor, loads: p.load > 0, runs: p.running }, dt)
+      if (s.name) s.name.position.set(x, y + (p.alive ? 2.15 - p.low * .5 : .9), z)
       if (!(this.frames % 4)) s.floor = this.world.under(x, y + .3, z, .1)
       s.at = [x, (s.floor ?? y) + .02, z]
     }
     for (const [id, s] of this.people) if (!f.soldiers.some(p => p.id === id)) { this.drop(s); this.people.delete(id) }
+    this.eyes.frame(this.people.values())
   }
 
   // For one of the views: not the own body, and the names of the own side.
-  seen(f, me) {
+  seen(f, me, { position: eye, quaternion: q }, zoom = 1) {
+    const near = (this.slim_ ? 7 : 13) / Math.sqrt(this.cams.length) * zoom, most = Math.ceil((this.slim_ ? 3 : 6) / this.cams.length), l = this.near_ ??= []
+    // Of a crowd only the ones in front get all of their corners.
+    const fx = -2 * (q.x * q.z + q.w * q.y), fy = -2 * (q.y * q.z - q.w * q.x), fz = 2 * (q.x * q.x + q.y * q.y) - 1
+    l.length = 0
+    for (const p of f.soldiers) {
+      const s = this.people.get(p.id)
+      if (!s.shown) continue
+      const b = s.body.position, x = b.x - eye.x, y = b.y - eye.y, z = b.z - eye.z
+      s.away = Math.hypot(x, y, z)
+      if (!(p === me && p.alive) && s.away < near && x * fx + y * fy + z * fz > s.away * .4) l.push(s.away)
+    }
+    const full = l.length > most ? l.sort((a, b) => a - b)[most - 1] : near
     const spots = this.feet.geometry.attributes.position, S = .65
     let n = 0
     for (const p of f.soldiers) {
       const s = this.people.get(p.id), own = p === me
-      s.body.visible = s.shown && !(own && p.alive) && (own || s.gone < 2.9)
-      if (s.body.visible && s.at && n < 24) { const [x, y, z] = s.at; spots.array.set([x - S, y, z - S, x + S, y, z - S, x + S, y, z + S, x - S, y, z + S], n++ * 12) }
+      // Who is far away needs fewer corners.
+      if (s.shown) { const d = s.away; s.far(d > full * (s.near ? 1.12 : 1)); s.near = d <= full; s.line.geometry = s.body.geometry; s.line.visible = d < near * 2.6 }
+      s.body.visible = s.shown && !(own && p.alive)
+      if (s.body.visible && s.at && s.gone < LIES && n < SHADES) { const [x, y, z] = s.at; spots.array.set([x - S, y, z - S, x + S, y, z - S, x + S, y, z + S, x - S, y, z + S], n++ * 12) }
       if (s.name) s.name.visible = !own && p.life > 0 && p.alive && me.alive && p.team === me.team
     }
     this.feet.geometry.setDrawRange(0, n * 6)
@@ -551,6 +595,7 @@ export class View {
   }
 
   things(f, dt) {
+    this.marks.frame(f, this.time)
     if (f.mode === 'hold') this.zone(f)
     const packs = f.packs.filter(k => !k.away)
     for (const k of packs) {
@@ -562,9 +607,17 @@ export class View {
         b.position.y = c.position.y = .1
         m.add(a, b, c)
         if (k.big) { m.scale.setScalar(1.75); a.material = this.bigLook }
+        // A gun lies on its side, the one of the map in an open case.
+        if (k.gun) {
+          m.clear()
+          const o = gunMesh(k.gun, this.ink.hands()); o.scale.setScalar(1.5); o.rotation.z = Math.PI / 2; o.position.set(0, k.rack ? .24 : .07, .25); m.add(o)
+          if (k.rack) { this.caseLook ??= ['#5d6b4a', '#8f959a'].map(color => new MeshLambertMaterial({ color })); const put = (w, h, d, x, y, z, i, r = 0) => { const q = new Mesh(new BoxGeometry(w, h, d), this.caseLook[i]); q.position.set(x, y, z); q.rotation.z = r; m.add(q) }; put(.72, .16, 1.5, 0, .08, 0, 0); put(.62, .02, 1.4, 0, .165, 0, 1); put(.72, .07, 1.5, .5, .42, 0, 0, 1.25); for (const z of [-.45, .45]) put(.06, .1, .1, -.37, .1, z, 1) }
+        }
+        else if (k.what) { a.material = (this.packInks ??= Object.fromEntries(Object.entries(PACK).map(([w, [c, e]]) => [w, new MeshLambertMaterial({ color: c, emissive: e, emissiveIntensity: .45 })])))[k.what]; if (k.what === 'all') m.scale.setScalar(1.3) }
         this.packs.set(k.id, m)
         this.scene.add(m)
       }
+      if (k.gun) { m.position.set(k.x, k.y, k.z); m.rotation.y = k.id * 2.1; continue }
       m.position.set(k.x, k.y + .35 + Math.sin(this.time * 2.6 + k.id) * .07, k.z)
       m.rotation.y = this.time * 1.4
     }
@@ -574,7 +627,7 @@ export class View {
       if (!m) { m = new Mesh(this.ballShape ??= new SphereGeometry(.075, 10, 8), this.ballLook); this.balls.set(n.id, m); this.scene.add(m) }
       m.position.set(n.x, n.y, n.z)
       if (Math.random() < .4) this.fx.dot({ x: n.x, y: n.y, z: n.z, r: .8, g: .8, b: .8, a: .18, size: .04, grow: .2, life: .4 })
-      if (n.left < 1.2 && Math.sin(n.left * 28) > 0) this.fx.dot({ x: n.x, y: n.y + .08, z: n.z, r: 1, g: .2, b: .1, size: .13, life: .03, glow: 1 })
+      if (n.acid) { this.fx.dot({ x: n.x, y: n.y, z: n.z, ...n.acid === 2 ? { r: .9, g: .92, b: .95 } : { r: .45, g: .9, b: .12 }, size: .13, grow: -.2, life: .3, art: 4 }) } else if (n.left < 1.2 && Math.sin(n.left * 28) > 0) this.fx.dot({ x: n.x, y: n.y + .08, z: n.z, r: 1, g: .2, b: .1, size: .13, life: .03, glow: 1 })
     }
     for (const [id, m] of this.balls) if (!f.nades.some(k => k.id === id)) { this.scene.remove(m); this.balls.delete(id) }
   }
@@ -616,8 +669,8 @@ export class View {
   keepUp(ms) {
     const s = this.pace.add(ms, this.scale, this.best)
     if (!s) return
-    // Cheaper light first, which is hardly seen, and only then fewer pixels.
-    if (s < this.scale && !this.light_) { this.slim(true); this.pace.reset(); return }
+    // Simpler bodies far away first, which is hardly seen, and only then fewer pixels.
+    if (s < this.scale && !this.slim_) { this.slim(true); this.pace.reset(); return }
     this.scale = s
     this.resize()
   }
@@ -629,16 +682,17 @@ export class View {
     this.time += dt
     this.air.t.value = this.time
     if (this.map.flare) this.fx.flare(...this.map.flare, dt)
+    this.changes(f)
     if (f) { this.crew(f, k, dt); this.things(f, dt) }
     const r = this.renderer, many = this.cams.length > 1, timed = this.measures && this.watch()
     r.info.autoReset = false
     r.info.reset()
-    // The first picture of a map also draws its shadow, which the lean ones need.
-    this.lean.weather(this.sun, this.dome_, this.scene.fog)
+    // The first picture of a map also draws its shadow, which all others need.
+    this.ink.weather(this.sun, this.dome_, this.scene.fog)
     this.cams.forEach((c, i) => {
       const hands = c.aim(f, looks[i], k, dt), [x, y, w, h] = c.part
       this.dome.position.copy(c.camera.position)
-      if (f) this.seen(f, c.me)
+      if (f) this.seen(f, c.me, c.camera, 1 / Math.max(.12, Math.tan(c.camera.fov * .00873)) * .77)
       // Only the first moves on what flies, all others just look at it.
       this.fx.frame(i ? 0 : dt, c.camera.position)
       r.setViewport(x, y, w, h); r.setScissor(x, y, w, h); r.setScissorTest(many)
@@ -657,18 +711,28 @@ export class View {
       const p = f.find(e.p), me = this.cams.find(c => c.me === p), s = this.people.get(e.p)
       let from = e.o
       if (me) { const a = f.gun(p).scope && p.aim > .9; const r = ahead(p.yaw - Math.PI / 2, 0); from = a ? e.o : [e.o[0] + r[0] * .12 * (1 - p.aim), e.o[1] - .1, e.o[2] + r[2] * .12 * (1 - p.aim)] }
-      else if (s?.gun && s.body.visible) { const m = s.muzzle(this.v); from = [m.x, m.y, m.z]; fx.flash(m.x, m.y, m.z, e.w === 'breaker' || e.w === 'longline' ? 1.7 : 1) }
+      else if (s?.gun && s.body.visible) { const m = s.muzzle(this.v); from = [m.x, m.y, m.z]; if (!WEAPONS[e.w]?.limit) fx.flash(m.x, m.y, m.z, WEAPONS[e.w]?.pellets > 1 || WEAPONS[e.w]?.scope ? 1.7 : 1) }
+      const w = WEAPONS[e.w]
       for (const [x, y, z, kind] of e.h) {
+        if (w?.limit) { fx.flame(from, [x, y, z]); continue }
         fx.ray(from, [x, y, z], !!me)
-        if (kind === 2) fx.blood(x, y, z)
+        if (kind === 2) {
+          fx.blood(x, y, z)
+          // It gets on what is behind, or on the floor.
+          const d = [x - e.o[0], y - e.o[1] - .5, z - e.o[2]], l = Math.hypot(...d) || 1, o = {}, down = Math.random() < .5, far = down ? this.world.ray(x, y, z, 0, -1, 0, 2.2, o) : this.world.ray(x, y, z, d[0] / l, d[1] / l, d[2] / l, 2.6, o)
+          if (o.box) fx.mark(...down ? [x, y - far, z] : [x + d[0] / l * far, y + d[1] / l * far, z + d[2] / l * far], o.nx, o.ny, o.nz, .13 + Math.random() * .22, [.2, .006, .014])
+        }
         if (kind === 1) {
           const d = [x - e.o[0], y - e.o[1], z - e.o[2]], l = Math.hypot(...d), o = {}
           this.world.ray(e.o[0], e.o[1], e.o[2], d[0] / l, d[1] / l, d[2] / l, l + .3, o)
           if (o.box) { fx.spark(x, y, z, o.nx, o.ny, o.nz, e.h.length > 3 ? 2 : 5); fx.mark(x, y, z, o.nx, o.ny, o.nz) }
         }
       }
-    } else if (e.e === 'stab') { for (const c of this.cams) if (c.me?.id === e.p) c.swing = 1 }
-    else if (e.e === 'boom') { fx.boom(e.x, e.y, e.z); for (const c of this.cams) c.shake = Math.max(c.shake, .09 * (1 - c.camera.position.distanceTo(this.v.set(e.x, e.y, e.z)) / 24)) }
+    } else if (e.e === 'stab') { for (const c of this.cams) if (c.me?.id === e.p) { c.swing = 1; c.side = !c.side }; this.people.get(e.p)?.claw?.() }
+    else if (e.e === 'claw') this.people.get(e.p)?.claw?.()
+    else if (e.e === 'roar') this.people.get(e.p)?.roar?.(e.act)
+    else if (e.e === 'quake') { fx.quake(e.x, e.y, e.z); for (const c of this.cams) if (c.me) c.shake = Math.max(c.shake, .09 / (1 + Math.hypot(c.me.x - e.x, c.me.z - e.z) * .15)) }
+    else if (e.e === 'boom') { const o = {}, far = this.world.ray(e.x, e.y + .3, e.z, 0, -1, 0, 1.6, o); if (o.box) fx.mark(e.x, e.y + .3 - far, e.z, o.nx, o.ny, o.nz, e.acid === 2 ? 2.7 : e.acid ? 1.1 : .9, e.acid === 2 ? [.6, .62, .66] : e.acid ? [.2, .36, .03] : [.05, .04, .06], e.acid === 2 ? 2 : 1); if (e.acid) fx.acid(e.x, e.y, e.z, e.acid === 2); else for (let i = 0; i < (e.big ? 5 : 1); i++) fx.boom(e.x + (i % 3 - 1) * i * .7, e.y + i * .5, e.z + (i % 2 ? -.8 : .8) * i * .7); for (const c of this.cams) c.shake = Math.max(c.shake, .09 * (1 - c.camera.position.distanceTo(this.v.set(e.x, e.y, e.z)) / 24)) }
     else if (e.e === 'splash') fx.splash(e.x, this.map.sea, e.z)
     else if (e.e === 'hurt') for (const c of this.cams) if (c.me?.id === e.p) c.shake = Math.max(c.shake, .018)
   }

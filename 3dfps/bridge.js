@@ -1,301 +1,295 @@
-// The train bridge, over a gorge in the snow. What stays: the two cliffs, the
-// deck, its piers and trusses, the river. What is new for each seed: the train
-// that stopped on it, the sheds and walks beside and over it, the catwalks under
-// the deck, and what lies down in the valley.
+// The train bridge, over a gorge in the snow. What stays: the two cliffs, a deck
+// with rails on it, a station at each end, the river far below. What is new for
+// each seed, from large to small:
 //
-//   two walkways, one on each side of the train
-//   through the wagons, and over their roofs
-//   a catwalk or two under the deck
-//   and the far way, down to the river and up again
-import { Build, BLUE, RUST, SAND, TEAL, GRAY, DARK, YELLOW, GREEN, ORANGE, RED } from './build.js'
+//   how it is built, see spans.js: trusses, an arch, stone, cables, two decks
+//   how wide the gorge is, and how deep
+//   the tracks: one, two, or one at the side. The train may be whole, broken in
+//   two, off the rails, or stand only at the ends
+//   the ways down: along the cliff, through it, or right off the deck
+//   the stations: houses, or platforms with a roof
+//   the wagons, sheds and walks beside and over them, the ways under the deck,
+//   and what lies down in the valley
+import { Build, DARK } from './build.js'
 import { lowPlan } from './plan.js'
-import { dice } from './shared.js'
+import { halves } from './lots.js'
 import { house } from './house.js'
+import { SPANS, DOWN } from './spans.js'
+import { TOP, FLOOR, WAGONS, COLORS, signal, gap, tops } from './trains.js'
 import { cover, pick, between, weigh } from './props.js'
 
-const LONG = 62, CLIFF = 36, DECK = 8.6, SIDE = 20, DEEP = -12, TOP = 4, FLOOR = 1, river = 5.5
+export { SPANS }
+const SIDE = 20
 
 const THEME = {
   walls: [['#7f5a48', '#b5a68c'], ['#5f7480', '#a7b0b0'], ['#8a8f78', '#b9b49c'], ['#93604a', '#8f8a7c']],
   wallM: 'panel', roofM: 'planks', roofC: '#b3a48c', rail: '#a8b0b4', post: '#5d6a70',
   rooms: ['store', 'power', 'office', 'shop'], homeRooms: ['wait', 'lockers', 'office', 'bunks'],
-  boxes: [BLUE, RUST, TEAL, GREEN, ORANGE, SAND],
   long: [['barrier', 3], ['sleepers', 3], ['crates', 2], ['barrels', 2], ['bags', 2]],
+  narrow: [['barrels', 2], ['barrier', 3], ['crate', 3], ['bags', 2]],
   close: [['container', 2], ['tunnel', 2], ['crates', 3], ['pump', 2], ['reel', 2], ['sleepers', 2], ['bags', 2]],
   home: [['sleepers', 2], ['crates', 3], ['drift', 3], ['container', 2], ['bags', 2]],
   valley: [['boulder', 4], ['rocks', 4], ['drift', 3], ['sleepers', 1], ['culvert', 1]],
+  open: [['container', 3], ['two', 1], ['crates', 3], ['sleepers', 3], ['bags', 3], ['barrier', 3], ['reel', 1]],
   roof: [['crates', 3], ['bags', 3], ['barrier', 2]], below: [['crate', 3], ['barrels', 2], ['barrier', 1]]
 }
-const COLORS = ['#7d3f33', '#3f5f72', '#6b7350', '#8c6a3c', '#59606a', '#7b4a5a']
 
-// ---- wagons. All are three meters wide, with the roof or a walk at TOP, which
-// makes a high way of the whole train.
-function under(b, x1, x2) {
-  b.box(x1, .55, -1.5, x2, FLOOR, 1.5, 'steel', DARK)
-  for (const x of [x1 + 1.5, x2 - 1.5]) {
-    b.box(x - 1, .05, -.95, x + 1, .55, .95, 'steel', '#363c40')
-    for (const u of [-.6, .6]) for (const s of [-1, 1]) b.tube(x + u, .47, s * .78, x + u, .47, s * .95, .42, 'steel', '#5a5f62', { sides: 14 })
+// Which wagons stand on a track, from x to where the train ends.
+function train(r, x, stop, gaps, z, first) {
+  const l = [], kind = () => weigh(r, [['box', 5], ['coach', 3], ['tank', 2], ['flat', 2], ['hopper', 2]])
+  while (x < stop - 9) {
+    const g = l.length || gaps ? between(r, 1.9, 2.5) : first, len = Math.min(between(r, 8, 13.4), stop - x - g)
+    let k = kind()
+    if (k === l.at(-1)?.kind && k !== 'box' && k !== 'coach') k = 'box'
+    l.push({ x1: x + g, x2: x + g + len, kind: k, c: r(), from: x, link: l.length > 0 || gaps, z })
+    x += g + len
   }
-  for (const [x, s] of [[x1, -1], [x2, 1]]) for (const z of [-.95, .95]) b.tube(x, .8, z, x + s * .32, .8, z, .12, 'steel', DARK, { sides: 8 })
-}
-const WAGONS = {
-  box(b, x1, x2, c) {
-    under(b, x1, x2)
-    const m = (x1 + x2) / 2, two = x2 - x1 > 10.5, doors = two ? [m - (x2 - x1) / 4, m + (x2 - x1) / 4] : [m]
-    const shut = b.r() < .4 ? (b.r() < .5 ? -1 : 1) : 0
-    for (const s of [-1, 1]) {
-      const open = doors.filter((_, i) => two ? !(shut && i === (shut > 0 ? 0 : 1) && s === shut) : s !== shut)
-      b.wall('x', s * 1.42, x1, x2, FLOOR, TOP - .2, 'corr', c, open.map(x => [x - .9, x + .9, 0, 2.3]), .16)
-      for (const x of open) { steps(b, x, s); b.look(x + 1, FLOOR + .05, s * 1.52 - .03, x + 2.7, FLOOR + 2.35, s * 1.52 + .03, 'panel', c) }
-    }
-    ends(b, x1, x2, c, 'corr'); b.box(x1, TOP - .2, -1.55, x2, TOP, 1.55, 'plate', '#8f9698')
-    for (const x of doors) b.lamp(x, TOP - .2, 0, .75)
-    if (b.q() < .7) b.crate(x1 + .8, FLOOR, pick(b.q, [-.75, .75]), 1.1)
-    if (b.q() < .7) b.crate(x2 - .8, FLOOR, pick(b.q, [-.75, .75]), 1.1)
-    b.spot(m, FLOOR, 0)
-  },
-  coach(b, x1, x2, c) {
-    under(b, x1, x2)
-    for (const s of [-1, 1]) {
-      const door = s > 0 ? x2 - 1.5 : x1 + 1.5, open = [[door - .7, door + .7, 0, 2.2]]
-      for (let x = x1 + .8; x + 1.5 < x2 - .4; x += 2) if (x + 1.4 < door - .9 || x > door + .9) open.push([x, x + 1.4, 1.05, 2.05])
-      b.wall('x', s * 1.42, x1, x2, FLOOR, TOP - .2, 'paint', c, open, .16); steps(b, door, s)
-      b.look(x1, FLOOR + .75, s * 1.5 - .02, x2, FLOOR + .9, s * 1.5 + .02, 'paint', '#d8cfae')
-    }
-    ends(b, x1, x2, c, 'paint'); b.box(x1, TOP - .2, -1.55, x2, TOP, 1.55, 'plate', '#a7adae')
-    for (let x = x1 + 3; x < x2 - 3; x += 2) { const s = b.q() < .5 ? -1 : 1; b.box(x - .25, FLOOR, s * .45 - .02, x + .25, FLOOR + .45, s * 1.3, 'cloth', '#7a3f35'); b.box(x + .25, FLOOR, s * .45 - .02, x + .37, FLOOR + 1.1, s * 1.3, 'cloth', '#7a3f35') }
-    b.lamp((x1 + x2) / 2 - 2, TOP - .2, 0, .8); b.lamp((x1 + x2) / 2 + 2, TOP - .2, 0, .8); b.spot((x1 + x2) / 2, FLOOR, 0)
-  },
-  tank(b, x1, x2, c) {
-    under(b, x1, x2)
-    b.tube(x1 + .4, 2.3, 0, x2 - .4, 2.3, 0, 1.36, 'paint', c, { solid: true, sides: 20 })
-    for (const t of [.25, .5, .75]) { const x = x1 + (x2 - x1) * t; b.tube(x - .06, 2.3, 0, x + .06, 2.3, 0, 1.39, 'steel', DARK, { sides: 20, cap: false }) }
-    b.box(x1, TOP - .15, -.75, x2, TOP, .75, 'grate', '#c9ced0'); b.tube((x1 + x2) / 2, TOP, 0, (x1 + x2) / 2, TOP + .28, 0, .4, 'steel', GRAY, { sides: 12, solid: true })
-    for (const x of [x1 + .4, x2 - .4]) b.box(x - .08, FLOOR, -.7, x + .08, TOP - .15, .7, 'steel', DARK)
-  },
-  flat(b, x1, x2, c) {
-    under(b, x1, x2)
-    const n = x2 - x1 > 12.6 ? 2 : 1, m = (x1 + x2) / 2
-    for (let i = 0; i < n; i++) b.container(m + (i - (n - 1) / 2) * 6.2, FLOOR, 0, 'x', pick(b.q, THEME.boxes), n > 1 && i === 1 && b.r() < .6)
-    // Over the ends one walks on planks.
-    const l = m - n * 3.1, h = m + n * 3.1
-    for (const [p, q] of [[x1, l], [h, x2]]) if (q - p > .3) b.box(p, FLOOR + 2.46, -.6, q, FLOOR + 2.6, .6, 'planks', '#b99a6c')
-  }
-}
-function steps(b, x, s) { b.stairs(x, s * 2.94, s > 0 ? 'n' : 's', 0, FLOOR, 1.7) }
-function ends(b, x1, x2, c, m) { for (const s of [-1, 1]) b.wall('z', s < 0 ? x1 + .08 : x2 - .08, -1.34, 1.34, FLOOR, TOP - .2, m, c, [[-.65, .65, 0, 2.2]], .16) }
-
-// What may be in the middle of the bridge.
-const signal = {
-  name: 'Signal house', m: 4.6,
-  build(b) {
-    const X = 4.4, Z = 6.6, Y = 4.8
-    for (const x of [-X + .3, X - .3]) for (const z of [-Z + .3, -2.3, 2.3, Z - .3]) { b.box(x - .22, 0, z - .22, x + .22, Y - .4, z + .22, 'steel', YELLOW); b.take(x - .25, z - .25, x + .25, z + .25, 0, 4, 'post') }
-    const c = THEME.walls[b.q() * THEME.walls.length | 0]
-    b.take(-X, -Z, X, Z, Y, Y + 4, 'house')
-    b.slab(-X - 1.5, -Z, X + 1.5, Z, Y, .4, 'plate', '#99a2a2')
-    house(b, { x1: -X, z1: -Z + 1.4, x2: X, z2: Z - 1.4, y: Y, h: 2.8, open: b.r() < .5, m: 'panel', c: c[0], c2: c[1], roofM: 'planks', roofC: '#d8dde0', doors: { w: [null], e: [null], n: [null], s: [null] }, kinds: ['control', 'office'], windows: .95, edge: 'none' })
-    // Steps from the roofs of the train, and ladders from the walkways.
-    b.fence(-X - 1.5, -Z, X + 1.5, Z, Y, [['w', -.9, .9], ['e', -.9, .9], ['n', -2.6, -1.4], ['s', 1.4, 2.6]], (...a) => b.rail(...a, YELLOW))
-    for (const s of [-1, 1]) { b.box(s * (X + 1.5), TOP - .2, -.9, s * (X + 2.7), TOP, .9, 'grate', '#c9ced0'); b.box(s * (X + 1.5), TOP, -.9, s * (X + 1.95), TOP + .4, .9, 'grate', '#c9ced0') }
-    b.ladder(-2, -Z - .5, 's', 0, Y); b.ladder(2, Z + .5, 'n', 0, Y)
-    b.nest(-X - .8, Y, 3); b.nest(X + .8, Y, -3); b.spot(0, Y, 0)
-    b.sign({ x: 0, y: Y + 3.2, z: -Z + 1.35, face: 'n', w: 3.4, h: .6, text: 'SIGNAL BOX', bg: '#23323c' }); b.sign({ x: 0, y: Y + 3.2, z: Z - 1.35, face: 's', w: 3.4, h: .6, text: 'SIGNAL BOX', bg: '#23323c' })
-  }
-}
-// The train broke in two here. Open, with the river below to be seen.
-const gap = {
-  name: 'Gap', m: 7.4, hole: [-3, -2.6, 3, 2.6],
-  build(b) {
-    b.fence(-3, -2.6, 3, 2.6, 0, [['w', -.7, .7], ['e', -.7, .7]], (...a) => b.rail(...a, YELLOW))
-    b.box(-3.6, -.14, -.6, 3.6, .02, .6, 'planks', '#b99a6c')
-    b.take(-3.6, -3, 3.6, 3, 0, 3, 'way')
-    for (const s of [-1, 1]) { b.box(s * 4.2, 0, s * 3.4 - .35, s * 6.8, 1.1, s * 3.4 + .35, 'concrete', '#b5b8b6'); b.box(s * 4.6, 0, s * -4.6 - .6, s * 5.8, 1.2, s * -4.6 + .6, 'crate', '#a98556'); b.take(s * 4.2, s * 3.4 - .4, s * 6.8, s * 3.4 + .4, 0, 2); b.take(s * 4.6, s * -4.6 - .6, s * 5.8, s * -4.6 + .6, 0, 2) }
-    b.spot(-5, 0, 0); b.spot(5, 0, 0)
-  }
+  if (r() < .35 && l.length > 2) l.at(-1).kind = 'loco'
+  return l
 }
 
-export function bridge(r, q) {
-  const b = new Build(r, q), turn = r() < .5, starts = [[], [], []], T = THEME
-  const flip = f => { const seed = r() * 1e9 | 0; b.r = dice(seed); f(1); b.r = dice(seed); b.turned(-1, turn ? -1 : 1, () => f(-1)); b.r = r }
-  const middle = pick(r, [signal, signal, gap, null, null]), STOP = 50
+export function bridge(r, q, plan) {
+  const b = new Build(r, q), S = SPANS[plan], paint = pick(q, THEME.walls), T = { ...THEME, walls: [paint, paint, [paint[1], paint[0]]] }, starts = [[], [], []], both = f => { f(-1); f(1) }
+  // ================ the large things
+  // Where the train stands, and what goes with it.
+  const how = pick(r, ['whole', 'whole', 'ends', 'off', ...S.one ? [] : ['twin', 'twin', 'side', 'side']]), twin = how === 'twin', aside = how === 'side', far = between(r, 4.6, 5.1)
+  const turn = !aside && r() < .5, tracks = twin ? [-far, far] : aside ? [4.2] : [0]
+  const CLIFF = Math.round(between(r, 32, 38)), LONG = CLIFF + 26, DEEP = -10 - Math.round(r() * 12) / 4, DECK = (twin ? far + 5.4 : 8.6) + between(r, 0, .5), river = Math.floor(between(r, 4.4, 6.5)) + .5, STOP = CLIFF + 14
+  // A train is of two colors, the walls of all houses of the same two.
+  b.walls = paint
+  const colors = [pick(q, COLORS), pick(q, COLORS)], flip = halves(b, 1, turn)
+  const F = { CLIFF, LONG, DECK, DEEP, river, rail: T.rail, post: T.post, core: twin ? tracks : [0], thick: twin ? .7 : 1.4 }
 
   // ---- the train, from the middle to the station
-  const wagons = [], kind = () => weigh(r, [['box', 5], ['coach', 3], ['tank', 2], ['flat', 2]])
-  let x = middle ? middle.m + (middle === signal ? 1.7 : 1) : 0
-  if (!middle) { const half = between(r, 4.4, 6); wagons.push({ x1: -half, x2: half, kind: pick(r, ['box', 'coach', 'box', 'flat']), mid: true, c: r() }); x = half }
-  while (x < STOP - 9) {
-    const g = wagons.length || middle ? between(r, 1.9, 2.5) : 0, l = Math.min(between(r, 8, 13.4), STOP - x - g)
-    let k = kind()
-    if (k === wagons.at(-1)?.kind && (k === 'tank' || k === 'flat')) k = 'box'
-    wagons.push({ x1: x + (middle && !wagons.length ? 0 : g), x2: x + g + l, kind: k, c: r(), gap: g, from: x })
-    x += g + l
+  const middle = how === 'ends' || how === 'off' ? null : pick(r, [signal, signal, gap, null, null]), shared = [], mid = middle?.m || 3
+  let x = middle ? middle.m + (middle === signal ? 1.7 : 1) : 0, across = false
+  if (how === 'ends') x = between(r, 13, 19)
+  else if (how === 'off') { across = true; x = 1.6 }
+  else if (!middle) x = between(r, 4.4, 6)
+  // In the middle a wagon that belongs to both halves.
+  if (how !== 'ends' && !middle) for (const z of tracks) shared.push({ x1: -x, x2: x, kind: pick(r, across ? ['box', 'coach', 'box'] : ['box', 'coach', 'box', 'flat']), mid: true, c: r(), z })
+  const post = S.posts(CLIFF)
+  // What a side has of its own: wagons, ways down, sheds.
+  const roll = () => {
+    const own = tracks.flatMap(z => train(r, x, STOP, !middle && how !== 'ends', z, 0))
+    // Off the rails: the first ones stand beside them.
+    if (how === 'off') { let s = r() < .5 ? 1 : -1; for (const w of own.filter(w => w.x2 < CLIFF).slice(0, 2)) { w.z = s * between(r, .9, 1.9); s = r() < .5 ? s : -s } }
+    const s0 = r() < .5 ? 1 : -1, kinds = [['zig', 3], ['long', 3], ['tower', 4], ...S.cut === false ? [] : [['cut', 3]]], one = weigh(r, kinds), two = r() < .5 ? weigh(r, kinds.filter(([k]) => k !== one)) : null
+    const down = [{ s: s0, k: one }, ...two ? [{ s: -s0, k: two }] : []]
+    for (const d of down) if (d.k === 'tower') {
+      // Where nothing of the bridge is in the way.
+      const l = []; for (let u = river + 4.6; u < CLIFF - 9.4; u += .5) if (!post.some(p => p > u - 2.5 && p < u + .4) && !(S.block || []).some(([p, v]) => p < u + 7 && v > u - 2.6)) l.push(u)
+      if (l.length) d.x = pick(r, l); else d.k = 'zig'
+    }
+    // Sheds on the deck, where there is room for them.
+    const sheds = []
+    for (const s of twin ? [] : aside ? [-1] : [-1, 1]) if (r() < (aside ? 1 : .75)) { const w = between(r, 5.5, 8), at = between(r, 9, CLIFF - 5 - w); sheds.push({ s, x1: at, x2: at + w, plank: r() < .6 }) }
+    return { own, down, sheds, last: Math.min(...tracks.map(z => Math.max(...own.filter(w => w.z === z || !twin).map(w => w.x2)))) }
   }
-  const last = wagons.at(-1).x2
+  const has = { 1: roll(), [-1]: roll() }, down = has[1].down
 
-  // ---- the houses at the stations, with a footbridge over the train
-  const E1 = 42, E2 = E1 + between(r, 9, 10.5), foot = between(r, E1 + 1.6, Math.min(E2, last) - 3.4), out = between(r, 13, 14.4)
-  // ---- sheds and high walks on the deck
-  const sheds = [], high = r() < .6 ? pick(r, [-1, 1]) : 0
-  for (const s of [-1, 1]) if (r() < .75) { const w = between(r, 5.5, 8), at = between(r, 9, 31 - w); sheds.push({ s, x1: at, x2: at + w, plank: r() < .6 }) }
-
-  // ---- under the deck, made like on the rig
-  const o = { field: 29.4, side: DECK, low: { y: -4, style: 'catwalk', at: 6.2, wide: 1.5, rooms: .5 } }
-  const mid = middle?.m || 3, low = lowPlan(r, o, { turn, segs: [{ x1: mid + 2, x2: 15 }, { x1: 18, x2: 28 }], home: { x1: 28, x2: 40 }, core: { x2: mid }, middle, first: mid })
-  // A ladder down the pier, through the rail of the catwalk.
-  low.pier = r() < .7 ? 17 : 0
+  // ---- the stations, each its own, with a footbridge over the train. E1, E2: from
+  // where to where. high: on which side a walk goes on along the edge of the bridge.
+  const zo = s => s < 0 ? -tracks[0] : tracks.at(-1)
+  // One side may have the high walk, and the other one the better way below.
+  const above = twin ? 0 : pick(r, [0, 0, 1, 1, -1, -1])
+  for (const s of [1, -1]) {
+    const o = has[s], E1 = CLIFF + between(r, 5.4, 7.2), E2 = E1 + between(r, 8.6, 10.6), foot = between(r, E1 + 1.6, Math.min(E2, o.last) - 3.4), high = (above ? above === s : r() < .6) ? aside ? -1 : pick(r, [-1, 1]) : 0
+    const near = s => { const z = Math.max(3.6, zo(s) + 4.3 + r() * .8); return high === s ? Math.min(z, DECK - 1.8) : z }, ends = s => { const n = near(s); return [n, Math.min(18.2, n + between(r, 7.6, 10.2))] }
+    Object.assign(o, { E1, E2, foot, high, sort: pick(r, [['house', 'house'], ['house', 'house'], ['roof', 'house'], ['house', 'roof'], ['roof', 'roof']]), at: { [-1]: ends(-1), 1: ends(1) } })
+  }
+  // ---- under the deck, made like on the rig. Two tracks: one way in the middle
+  // between them, or its steps would come up under a train.
+  const low = lowPlan(r, { field: CLIFF - 6.6, better: -above, side: DECK, low: { y: -4, ...S.low, ...twin ? { at: 0, lines: [0], wide: 1.6 } : aside ? { at: 5, lines: [-5.4] } : {} } }, { turn, segs: [{ x1: mid + 2, x2: 15 }, { x1: 18, x2: CLIFF - 8 }], home: { x1: CLIFF - 8, x2: 40 }, core: { x2: mid }, middle, first: mid })
+  // A ladder down a pier, through the rail of the catwalk.
+  const W = S.low.wide, pier = S.rung || S.px[0]
+  for (const l of [low.sides[1], low.sides[-1]]) l.pier = !twin && pier && S.low.style === 'catwalk' && r() < .7 && pier < l.end - 1.5 && !l.rooms.some(a => a.x1 < pier + 1.2 && a.x2 > pier - 1.2) ? pier : 0
 
   // ================ the ground that stays
   const holes = [...low.holes(), ...middle?.hole ? [middle.hole] : []]
-  b.slab(-CLIFF, -DECK, CLIFF, DECK, 0, .4, 'deck', '#cfd4d4', holes)
+  b.slab(-CLIFF, -DECK, CLIFF, DECK, 0, .4, 'deck', S.walls ? '#b9b4a8' : '#cfd4d4', holes)
   for (const s of [-1, 1]) {
     b.box(s * CLIFF, DEEP - 1, -SIDE - 6, s * (LONG + .4), 0, SIDE + 6, 'snow', '#ffffff', { ground: true })
     // Walls no one gets over, made of rock.
     b.box(s * CLIFF, 0, -SIDE - 6, s * (LONG + 5), 40, -SIDE, null, '', { thin: true, air: true }); b.box(s * CLIFF, 0, SIDE, s * (LONG + 5), 40, SIDE + 6, null, '', { thin: true, air: true })
     b.box(s * LONG, 0, -SIDE - 6, s * (LONG + 5), 40, SIDE + 6, null, '', { thin: true, air: true })
     for (const v of [-1, 1]) for (let u = CLIFF + 3; u < LONG + 6; u += 6.5) rough(b, s * u, -1, v * (SIDE + 3.5), 9, 6 + b.q() * 7, 7.4)
-    for (let v = -18; v <= 18; v += 7.2) if (Math.abs(v) > 4) rough(b, s * (LONG + 4), -1, v, 8, 8 + b.q() * 8, 9)
+    for (let v = -18; v <= 18; v += 7.2) if (tracks.every(t => Math.abs(v - (turn ? t * s : t)) > 4.4)) rough(b, s * (LONG + 4), -1, v, 8, 8 + b.q() * 8, 9)
     // The tunnel the train came from.
-    b.look(s * (LONG + .2), 0, -4.4, s * (LONG + 5), 7, -2.4, 'concrete', '#a9adab'); b.look(s * (LONG + .2), 0, 2.4, s * (LONG + 5), 7, 4.4, 'concrete', '#a9adab'); b.look(s * (LONG + .2), 4.8, -2.4, s * (LONG + 5), 7, 2.4, 'concrete', '#a9adab'); b.look(s * (LONG + 1), 0, -2.4, s * (LONG + 1.2), 4.8, 2.4, 'dark', '#14181a')
+    for (const t of tracks) { const m = turn ? t * s : t; b.look(s * (LONG + .2), 0, m - 4.4, s * (LONG + 5), 7, m - 2.4, 'concrete', '#a9adab'); b.look(s * (LONG + .2), 0, m + 2.4, s * (LONG + 5), 7, m + 4.4, 'concrete', '#a9adab'); b.look(s * (LONG + .2), 4.8, m - 2.4, s * (LONG + 5), 7, m + 2.4, 'concrete', '#a9adab'); b.look(s * (LONG + 1), 0, m - 2.4, s * (LONG + 1.2), 4.8, m + 2.4, 'dark', '#14181a') }
     // The face of the cliff.
-    for (let v = -24; v <= 24; v += 6) if (Math.abs(v) < 26) rough(b, s * (CLIFF + 1.4), DEEP - 1, v, 5, 11.6 + (Math.abs(v) < 10 || Math.abs(v) > 19 ? 0 : -1), 8)
+    for (let v = -24; v <= 24; v += 6) if (Math.abs(v) < 26) rough(b, s * (CLIFF + 1.4), DEEP - 1, v, 5, -DEEP - .4 + (Math.abs(v) < 10 || Math.abs(v) > 19 ? 0 : -1), 8)
   }
   // On and on, to the mountains.
   for (const s of [-1, 1]) {
     b.look(s * CLIFF, DEEP - 1, 26, s * 520, -.5, 520, 'rock', '#a9b0b4', { far: true }); b.look(s * CLIFF, DEEP - 1, -26, s * 520, -.5, -520, 'rock', '#a9b0b4', { far: true }); b.look(s * (LONG + .4), DEEP - 1, -26, s * 520, -.5, 26, 'rock', '#a9b0b4', { far: true })
     b.look(s * (CLIFF - .4), -.5, 26, s * 520, -.02, 520, 'snow', '#ffffff', { far: true }); b.look(s * (CLIFF - .4), -.5, -26, s * 520, -.02, -520, 'snow', '#ffffff', { far: true }); b.look(s * (LONG + .4), -.5, -26, s * 520, -.02, 26, 'snow', '#ffffff', { far: true })
-    for (const v of [-1, 1]) { b.look(s * river, DEEP - 1.5, v * 26, s * CLIFF, DEEP, v * 520, 'snow', '#f2f5f7', { far: true }); for (let i = 0; i < 6; i++) rough(b, s * (CLIFF + 1), DEEP - 1, v * (34 + i * 13), 7, 12 + b.q() * 2, 15) }
+    for (const v of [-1, 1]) { b.look(s * river, DEEP - 1.5, v * 26, s * CLIFF, DEEP, v * 520, 'snow', '#f2f5f7', { far: true }); for (let i = 0; i < 6; i++) rough(b, s * (CLIFF + 1), DEEP - 1, v * (34 + i * 13), 7, -DEEP + b.q() * 2, 15) }
   }
   b.look(-river, DEEP - 1.5, -520, river, DEEP - .4, -26, 'gravel', '#8b9294', { far: true }); b.look(-river, DEEP - 1.5, 26, river, DEEP - .4, 520, 'gravel', '#8b9294', { far: true })
   // The valley: the river goes through the middle of it, shallow enough to wade.
   b.box(-CLIFF, DEEP - 1.5, -26, -river, DEEP, 26, 'snow', '#f2f5f7', { ground: true }); b.box(river, DEEP - 1.5, -26, CLIFF, DEEP, 26, 'snow', '#f2f5f7', { ground: true }); b.box(-river, DEEP - 1.5, -26, river, DEEP - .4, 26, 'gravel', '#8b9294', { ground: true })
-  for (const s of [-1, 1]) { b.box(-CLIFF, DEEP - 1, s * 23, CLIFF, 40, s * 26, null, '', { thin: true, air: true }); for (let u = -34; u <= 34; u += 7) if (Math.abs(u) > river + 1) rough(b, u, DEEP - .4, s * 26, 9, 5 + b.q() * 6, 6) }
+  for (const s of [-1, 1]) { b.box(-CLIFF, DEEP - 1, s * 23, CLIFF, 40, s * 26, null, '', { thin: true, air: true }); for (let u = -CLIFF + 2; u <= CLIFF - 2; u += 7) if (Math.abs(u) > river + 1) rough(b, u, DEEP - .4, s * 26, 9, 5 + b.q() * 6, 6) }
   for (let v = -24; v <= 24; v += 4) for (const s of [-1, 1]) b.look(s * (river + b.q() * .6) - 1, DEEP - .5, v - 1.4 + b.q(), s * (river + b.q() * .6) + 1, DEEP + .2 + b.q() * .25, v + 1.2 + b.q(), 'rock', '#a2a8aa', { rock: 1 + (b.q() * 1e6 | 0) })
 
-  // Piers and trusses.
-  for (const s of [-1, 1]) {
-    b.box(s * 17 - 1.6, DEEP - 1, -5.4, s * 17 + 1.6, -5, 5.4, 'concrete', '#aeb3b1'); b.take(s * 17 - 1.8, -5.6, s * 17 + 1.8, 5.6, DEEP, -5, 'house')
-    b.box(s * 17 - 1, -5, -1.4, s * 17 + 1, -.4, 1.4, 'concrete', '#aeb3b1')
-    for (const v of [-1, 1]) for (const t of [-1, 1]) b.beam(s * 17, -5, v * 3, s * 17 + t * 5, -.6, v * 3, .3, '#54646c')
-    const z = s * 8.35, n = 9, w = CLIFF * 2 / n, H = 7.4
-    b.look(-CLIFF, H - .4, z - .2, CLIFF, H, z + .2, 'steel', '#54646c'); b.look(-CLIFF, -1.4, z - .2, CLIFF, -.4, z + .2, 'steel', '#54646c')
-    for (let i = 0; i <= n; i++) { const u = -CLIFF + w * i; b.box(u - .17, 0, z - .2, u + .17, H, z + .2, 'steel', '#54646c'); b.take(u - .3, z - .3, u + .3, z + .3, 0, 7, 'post'); if (i < n) { b.beam(u, i % 2 ? .1 : H - .2, z, u + w, i % 2 ? H - .2 : .1, z, .22, '#5d6e76'); if (i % 2) b.beam(u + w / 2, H / 2, z, u + w / 2, 0, z, .12, '#5d6e76') } }
-  }
-  for (let i = 0; i <= 9; i++) { const u = -CLIFF + 8 * i; b.look(u - .15, 7.05, -8.4, u + .15, 7.35, 8.4, 'steel', '#54646c'); if (i < 9) b.beam(u, 7.2, i % 2 ? -8.3 : 8.3, u + 8, 7.2, i % 2 ? 8.3 : -8.3, .12, '#5d6e76') }
-  b.rail(-CLIFF, -DECK, CLIFF, -DECK, 0, T.rail); b.rail(-CLIFF, DECK, CLIFF, DECK, 0, T.rail)
-  for (const s of [-1, 1]) for (const z of [-.75, .75]) b.look(-LONG, .0, z - .05, LONG, .1, z + .05, 'steel', '#8d6a55')
-  for (let u = -61; u < 61.5; u += 1.1) b.look(u - .13, 0, -1.3, u + .13, .05, 1.3, 'planks', '#7a6248')
 
-  // ================ and what is new
+  // ================ the bridge
+  S.draw(b, F)
+  for (const t of tracks) for (const v of [t - .75, t + .75]) b.look(-LONG, .0, v - .05, LONG, .1, v + .05, 'steel', '#8d6a55')
+  for (const t of tracks) for (let u = -LONG + 1; u < LONG - .5; u += 1.1) b.look(u - .13, 0, t - 1.3, u + .13, .05, t + 1.3, 'planks', '#7a6248')
+
+  // ================ and what stands on it
   low.dig(b, flip)
-  b.take(-LONG, 1.9, LONG, 3.4, 0, 2.4, 'way'); b.take(-LONG, -3.4, LONG, -1.9, 0, 2.4, 'way')
-  middle?.build(b)
-  const wagon = (w, g) => {
-    const c = COLORS[w.c * COLORS.length | 0]
+  const from = how === 'ends' ? x : how === 'off' ? CLIFF - 8 : -LONG
+  for (const t of tracks) both(s => { const v = t + s * 2.65; if (from < 0) b.take(from, v - .75, LONG, v + .75, 0, 2.4, 'way'); else both(e => b.take(e * from, v - .75, e * LONG, v + .75, 0, 2.4, 'way')) })
+  middle?.build(b, tracks)
+  const wagon = (w, own) => b.moved(0, w.z, () => {
+    const c = colors[w.c * colors.length | 0]
+    if (w.mid && across) { b.across(() => WAGONS[w.kind](b, -5.3, 5.3, c)); b.take(-1.6, -5.4, 1.6, 5.4, 0, 4, 'house'); return }
     WAGONS[w.kind](b, w.x1, w.x2, c)
     b.take(w.x1, -1.6, w.x2, 1.6, 0, 4, 'house')
-    if (g) { if (b.r() < .4 && w.x1 - w.from < 2.8) b.box(w.from, FLOOR - .12, -.6, w.x1, FLOOR, .6, 'grate', '#c9ced0'); b.box(w.from - .3, TOP - .1, -.5, w.x1 + .3, TOP + .02, .5, 'planks', '#b99a6c') }
+    if (!w.link) return
+    // From wagon to wagon: below only where they stand in line, and over the
+    // roofs as wide as it takes.
+    const by = [...own, ...shared].find(o => o.x2 === w.from && (o.mid || o.z === w.z || !twin)), d = (by?.z ?? w.z) - w.z
+    if (b.r() < .4 && !d && !across) b.box(w.from, FLOOR - .12, -.6, w.x1, FLOOR, .6, 'grate', '#c9ced0')
+    b.box(w.from - .3, TOP - .1, Math.min(0, d) - .5, w.x1 + .3, TOP + .02, Math.max(0, d) + .5, 'planks', '#b99a6c')
+  })
+  shared.forEach(w => wagon(w, []))
+  if (!across) for (const w of shared) tops(b, w, [])
+  // The first ways up onto the train, and with two of them planks from roof to roof.
+  for (const o of [has[1], has[-1]]) {
+    const { own, foot } = o, upAt = own.filter(w => (w.from > 5 && w.link || !w.link && how === 'ends') && Math.abs(w.x1 - .5 - foot) > 2.2)
+    o.up = [pick(r, upAt), pick(r, upAt), ...r() < .5 ? [pick(r, upAt)] : []].filter((w, i, l) => w && l.indexOf(w) === i).slice(twin ? 0 : r() < .5 ? 1 : 0)
+    o.over = []
+    if (twin) for (let i = 0; i < 9 && o.over.length < 2; i++) { const u = between(r, mid + 4, CLIFF - 2), on = z => own.some(w => w.z === z && w.x1 < u - 1 && w.x2 > u + 1 && !['tank', 'flat', 'hopper'].includes(w.kind)); if (tracks.every(on) && !o.over.some(v => Math.abs(u - v) < 7)) o.over.push(u) }
   }
-  for (const w of wagons) if (w.mid) wagon(w)
-  // The first ways up onto the train.
-  const upAt = wagons.filter(w => !w.mid && w.from > 5 && w.x1 - w.from > 1.8), up = [pick(r, upAt), ...r() < .6 ? [pick(r, upAt)] : []].filter((w, i, l) => w && l.indexOf(w) === i)
   const lanes = r() < .5 ? ['long', 'close'] : ['close', 'long']
   flip(side => {
-    wagons.forEach((w, i) => { if (!w.mid) wagon(w, i > 0 || w.x1 > w.from) })
-    up.forEach((w, i) => b.ladder(w.x1 - .5, i ? 1.05 : -1.05, 'e', 0, w.kind === 'flat' ? TOP - .4 : TOP))
+    const { own, down, sheds, up, over, E1, E2, foot, high, sort, at } = has[side]
+    // The ways down come first, all else keeps out of them.
+    for (const d of down) DOWN[d.k].build(b, F, d.s, d.x)
+    both(s => {
+      const deck = down.filter(d => d.s === s && d.x).map(d => [d.x - 2, d.x]), edge = S.walls ? (x1, z1, x2, z2) => { b.box(x1, 0, z1 - .2, x2, 1, z2 + .2, 'brick', '#b3aea3'); b.look(x1, 1, z1 - .28, x2, 1.12, z2 + .28, 'concrete', '#c2beb4') } : (...a) => b.rail(...a, 0, T.rail)
+      let p = 0
+      for (const [a, e] of [...deck, [CLIFF, CLIFF]]) { if (a - p > .05) edge(p, s * (DECK + (S.walls ? .15 : 0)), a, s * (DECK + (S.walls ? .15 : 0))); p = e }
+      // The edge of the cliff has a fence, but not where steps start.
+      let v = DECK
+      for (const [a, e] of [...down.filter(d => d.s === s && DOWN[d.k].cliff).map(d => DOWN[d.k].cliff), [SIDE, SIDE]]) { if (a - v > .05) b.rail(CLIFF + .1, Math.min(s * v, s * a), CLIFF + .1, Math.max(s * v, s * a), 0, T.rail); v = e }
+    })
+    own.forEach(w => wagon(w, own))
+    // Between two wagons, where no planks lead from roof to roof.
+    const covered = (x, z) => { const [u, v] = b.at(x, z); return b.solids.some(o => o.x1 < u + .4 && o.x2 > u - .4 && o.z1 < v + .4 && o.z2 > v - .4 && o.y1 > 2 && o.y1 < TOP + 1.5) }
+    up.forEach((w, i) => { const z = [i % 2 ? 1.05 : -1.05, i % 2 ? -1.05 : 1.05].map(d => w.z + d).find(z => !covered(w.x1 - .5, z)); if (z !== undefined) b.ladder(w.x1 - .5, z, 'e', 0, w.kind === 'flat' ? TOP - .4 : TOP) })
+    // Where one comes onto the roofs of the train: nothing stands there.
+    const onto = [foot, ...over, ...up.map(w => w.x1 + .4)]
+    for (const u of over) b.slab(u - .7, -far + 1.3, u + .7, far - 1.3, TOP + .04, .16, 'planks', '#b99a6c')
 
     // Sheds at the outer side, one may pass between them and the train.
     for (const p of sheds) {
-      const z1 = p.s > 0 ? 3.5 : -8.1, z2 = p.s > 0 ? 8.1 : -3.5
+      const z1 = p.s > 0 ? 3.5 : -DECK + .5, z2 = p.s > 0 ? DECK - .5 : -3.5
       if (!b.free(p.x1, z1, p.x2, z2, 0, 3, .3)) continue
-      const m = (p.x1 + p.x2) / 2, inner = p.s > 0 ? 'n' : 's', c = pick(b.q, T.walls), at = p.x1 + 1.3
+      const m = (p.x1 + p.x2) / 2, inner = p.s > 0 ? 'n' : 's', c = pick(b.q, T.walls), at = p.x1 + 1.3, by = own.find(w => w.x1 < m - .8 && w.x2 > m + .8), plank = p.plank && by && by.kind !== 'tank' && by.kind !== 'hopper'
       b.take(p.x1, z1, p.x2, z2, 0, 3.4, 'house')
-      house(b, { x1: p.x1, z1, x2: p.x2, z2, h: 3.6, m: T.wallM, c: c[0], c2: c[1], roofM: T.roofM, roofC: T.roofC, open: p.x2 - p.x1 < 7.4, doors: { w: [null], e: [null], [inner]: [m + 1] }, busy: { [inner]: [[at - .9, at + .9]] }, gaps: p.plank ? [[inner, m - .8, m + .8]] : [[inner, at - .6, at + .6]], kinds: ['store', 'shop', 'power'], windows: .8, edge: 'low' })
-      if (p.plank) b.slab(m - .8, p.s > 0 ? 1.4 : -3.5, m + .8, p.s > 0 ? 3.5 : -1.4, TOP + .02, .16, 'planks', '#b99a6c')
+      house(b, { x1: p.x1, z1, x2: p.x2, z2, h: 3.6, m: T.wallM, c: c[0], c2: c[1], laid: T.laid || ['planks', '#9c8468'], roofM: T.roofM, roofC: T.roofC, open: p.x2 - p.x1 < 7.4, doors: { w: [null], e: [null], [inner]: [m + 1] }, busy: { [inner]: [[at - .9, at + .9]] }, gaps: plank ? [[inner, m - .8, m + .8]] : [[inner, at - .6, at + .6]], kinds: ['store', 'shop', 'power'], windows: .8, edge: 'low' })
+      if (plank) b.slab(m - .8, p.s > 0 ? by.z + 1.4 : -3.5, m + .8, p.s > 0 ? 3.5 : by.z - 1.4, TOP + .02, .16, 'planks', '#b99a6c'), onto.push(m)
       else b.ladder(at, p.s * 3, p.s > 0 ? 's' : 'n', 0, TOP)
       cover(b, p.x1 + .4, z1 + .4, p.x2 - .4, z2 - .4, { y: TOP, l: T.roof, per: 18, gap: 1.2, most: 2 }); b.nest(m, TOP, (z1 + z2) / 2)
     }
-    // A walk high up along the truss, from the station on.
+    // A walk high up along the edge, from the station on.
     if (high) {
-      const s = high, z1 = s > 0 ? 6.9 : -8.1, z2 = s > 0 ? 8.1 : -6.9, a = Math.max(mid + 4, 12), clear = sheds.find(p => p.s === s), from = clear ? clear.x2 : a
+      const s = high, z1 = s > 0 ? DECK - 1.7 : -DECK + .5, z2 = s > 0 ? DECK - .5 : -DECK + 1.7, a = Math.max(mid + 4, 12), clear = sheds.find(p => p.s === s), from = clear ? clear.x2 : a
       if (E1 - from > 5) {
         b.slab(from, z1, E1, z2, TOP, .2, 'grate', '#c9ced0'); b.rail(from, z1, E1, z1, TOP, T.rail); b.rail(from, z2, E1, z2, TOP, T.rail)
         if (!clear) { b.rail(from, z1, from, z2, TOP, T.rail) }
-        for (let u = from + 3; u < E1 - 2; u += 8) b.beam(u, 2.9, s * 8.2, u, TOP - .2, s * 7, .12, DARK)
+        for (let u = from + 3; u < E1 - 2; u += 8) { b.beam(u, 2.9, s * (DECK - .4), u, TOP - .2, s * (DECK - 1.6), .12, DARK); if (!post.length && b.free(u - .2, s * (DECK - .3) - .2, u + .2, s * (DECK - .3) + .2, 0, 3)) b.box(u - .12, 0, s * (DECK - .3) - .12, u + .12, TOP - .2, s * (DECK - .3) + .12, 'steel', T.post) }
         // Over to the train.
-        const w = wagons.find(w => !w.mid && w.x1 > from + 1.5 && w.x2 < E1 - 1 && w.kind !== 'tank')
-        if (w) { const u = (w.x1 + w.x2) / 2, y = w.kind === 'flat' ? TOP - .4 : TOP; b.slab(u - .7, s > 0 ? 1.3 : z2, u + .7, s > 0 ? z1 : -1.3, y + .04, .16, 'planks', '#b99a6c') }
-        b.spot((from + E1) / 2, TOP, s * 7.5)
+        const z = s * zo(s), w = own.find(w => (!twin || w.z === z) && w.x1 > from + 1.5 && w.x2 < E1 - 1 && w.kind !== 'tank' && w.kind !== 'hopper')
+        if (w) { const u = (w.x1 + w.x2) / 2, y = w.kind === 'flat' ? TOP - .4 : TOP; b.slab(u - .7, s > 0 ? w.z + 1.3 : z2, u + .7, s > 0 ? z1 : w.z - 1.3, y + .04, .16, 'planks', '#b99a6c'); onto.push(u) }
+        b.spot((from + E1) / 2, TOP, (z1 + z2) / 2)
       }
     }
 
-    // ---- the station: a house on each side of the train, a bridge between them
-    for (const s of [-1, 1]) {
-      const z1 = s > 0 ? 4.3 : -out, z2 = s > 0 ? out : -4.3, inner = s > 0 ? 'n' : 's', c = pick(b.q, T.walls), wide = 1.2
-      const gaps = [[inner, foot - wide, foot + wide]], busy = {}
-      if (high === s) gaps.push(['w', s > 0 ? 6.9 : -8.1, s > 0 ? 8.1 : -6.9])
-      const inside = b.r() < .4
+    // ---- the station: something on each side of the train, a bridge between
+    both(s => {
+      const [n, o] = at[s], z1 = s > 0 ? n : -o, z2 = s > 0 ? o : -n, inner = s > 0 ? 'n' : 's', wide = 1.2, gaps = [[inner, foot - wide, foot + wide]], busy = {}
+      if (high === s) gaps.push(['w', s > 0 ? DECK - 1.7 : -DECK + .5, s > 0 ? DECK - .5 : -DECK + 1.7])
+      const roof = sort[s > 0 ? 1 : 0] === 'roof', inside = b.r() < .4
       let l = null
-      if (!inside) { l = s > 0 ? between(b.r, 7.1, z2 - 1.5) : between(b.r, z1 + 1.5, -7.1); gaps.push(['e', l - .6, l + .6]); busy.e = [[l - .9, l + .9]] }
+      if (!inside || roof) { l = s > 0 ? between(b.r, z1 + 2.8, z2 - 1.5) : between(b.r, z1 + 1.5, z2 - 2.8); gaps.push(['e', l - .6, l + .6]); busy.e = [[l - .9, l + .9]] }
       b.take(E1, z1, E2, z2, 0, 3.4, 'house'); b.take(foot - 1, z1, foot + 1, z2, TOP, TOP + 2, 'way')
-      house(b, { x1: E1, z1, x2: E2, z2, h: 3.6, m: T.wallM, c: c[0], c2: c[1], roofM: T.roofM, roofC: '#d5dadd', inner: inside, doors: { w: [null], e: [null], n: [null], s: [null] }, gaps, busy, kinds: [...T.homeRooms, 'store'], windows: .6, edge: 'wall' })
+      const c = pick(b.q, T.walls)
+      if (roof) platform(b, { x1: E1, z1, x2: E2, z2, s, gaps, c })
+      else house(b, { x1: E1, z1, x2: E2, z2, h: 3.6, m: T.wallM, c: c[0], c2: c[1], laid: T.laid || ['planks', '#9c8468'], roofM: T.roofM, roofC: '#d5dadd', inner: inside, doors: { w: [null], e: [null], n: [null], s: [null] }, gaps, busy, kinds: [...T.homeRooms, 'store'], windows: .6, edge: 'wall' })
       if (l !== null) b.ladder(E2 + .5, l, 'w', 0, TOP)
       cover(b, E1 + .4, z1 + .4, E2 - .4, z2 - .4, { y: TOP, l: T.roof, per: 24, gap: 1.3, most: 4 }); b.nest(E1 + 1.4, TOP, (z1 + z2) / 2)
-    }
-    b.slab(foot - 1.2, -4.3, foot + 1.2, 4.3, TOP + .04, .2, 'grate', '#c9ced0')
-    for (const v of [foot - 1.15, foot + 1.15]) for (const s of [-1, 1]) b.rail(v, s * 1.6, v, s * 4.3, TOP + .04, T.rail)
-    b.spot(foot, TOP, 0)
+    })
+    b.slab(foot - 1.2, -at[-1][0], foot + 1.2, at[1][0], TOP + .04, .2, 'grate', '#c9ced0')
+    const free = [-at[-1][0], ...tracks.flatMap(t => [t - 1.6, t + 1.6]), at[1][0]]
+    for (const v of [foot - 1.15, foot + 1.15]) for (let i = 0; i < free.length; i += 2) if (free[i + 1] - free[i] > .3) b.rail(v, free[i], v, free[i + 1], TOP + .04, T.rail)
+    b.spot(foot, TOP, tracks[0])
 
-    // ---- the long way down, beside the deck
-    for (const s of b.r() < .45 ? [-1, 1] : [b.r() < .5 ? -1 : 1]) {
-      // foot: with room before the cliff, or nobody gets onto the steps.
-      const a = s * 13.6, d = s * 16.2, len = 24 * .36, lo = Math.min(a, d) - 1.3, hi = Math.max(a, d) + 1.3, foot = CLIFF - 2.6, head = foot - len, far = head - 2.2, from = CLIFF - len, mid = (a + d) / 2, side = v => s * v > s * mid
-      b.stairs(from, a, 'e', -6, 0, 2.2); b.stairs(foot, d, 'w', DEEP, -6, 2.2)
-      b.slab(far, lo, head, hi, -6, .25, 'grate', '#c9ced0'); b.slab(head, Math.min(a - s * 1.3, mid), from, Math.max(a - s * 1.3, mid), -6, .25, 'grate', '#c9ced0')
-      b.rail(far, lo, far, hi, -6, T.rail); for (const v of [lo, hi]) b.rail(far, v, side(v) ? head : from, v, -6, T.rail); b.rail(head, mid, from, mid, -6, T.rail)
-      for (const u of [far + .2, head - .2]) for (const v of [lo + .15, hi - .15]) b.box(u - .12, DEEP, v - .12, u + .12, -6.25, v + .12, 'steel', T.post)
-      b.take(CLIFF - 1, a - 1.4, CLIFF + 2.4, a + 1.4, 0, 3, 'way'); b.take(far - .2, lo, CLIFF, hi, DEEP, DEEP + 3, 'way')
-      b.spot(far + 1.1, -6, s * 15)
-    }
-    // The edge of the cliff has a fence, but not where the stairs start.
-    for (const s of [-1, 1]) for (const [p, v] of [[DECK, 12.4], [14.8, SIDE]]) b.rail(CLIFF + .1, s * p, CLIFF + .1, s * v, 0, T.rail)
     // From the catwalk down the pier.
-    if (low.pier) low.lines.forEach(z => { const s = Math.sign(z), v = z + s * 2.05; b.ladder(17, v, s > 0 ? 'n' : 's', DEEP, -4); b.box(16.2, -4.25, s > 0 ? 7.6 : -8.6, 16.6, -4, s > 0 ? 8.6 : -7.6, 'grate', '#c9ced0') })
+    const rung = low.sides[side].pier
+    if (rung) low.lines.forEach(z => { const s = Math.sign(z), v = z + s * (W + .55); b.ladder(rung, v, s > 0 ? 'n' : 's', DEEP, -4); b.box(rung - .8, -4.25, Math.min(v - s * .65, v + s * .35), rung - .4, -4, Math.max(v - s * .65, v + s * .35), 'grate', '#c9ced0') })
 
     // ---- down in the valley
-    const zv = b.r() < .5 ? -1 : 1, hx = between(b.r, 8.5, 11), hz = zv * between(b.r, 9.5, 12)
-    for (const [cx, cz, w, d] of [[hx + 3, hz, 6.6, 6], ...b.r() < .5 ? [[24, -zv * 1, 6.4, 5]] : []]) {
+    const zv = b.r() < .5 ? -1 : 1, hx = between(b.r, river + 3, 14), hz = zv * between(b.r, 9.5, 14)
+    for (const [cx, cz, w, d] of [[hx + 3, hz, 6.6, 6], ...b.r() < .6 ? [[between(b.r, 19, CLIFF - 8), -zv * between(b.r, 0, 13), 6.4, 5]] : []]) {
       if (!b.free(cx - w / 2, cz - d / 2, cx + w / 2, cz + d / 2, DEEP, DEEP + 3, 1)) continue
       const c = pick(b.q, T.walls)
       b.take(cx - w / 2, cz - d / 2, cx + w / 2, cz + d / 2, DEEP, DEEP + 3.4, 'house')
-      house(b, { x1: cx - w / 2, z1: cz - d / 2, x2: cx + w / 2, z2: cz + d / 2, y: DEEP, h: 2.8, open: true, m: 'planks', c: '#a58a68', c2: '#8f7657', roofM: 'planks', roofC: '#dfe4e7', doors: { w: [null], e: [null], n: [null], s: [null] }, kinds: ['store', 'shop'], windows: .7, edge: 'none' })
+      house(b, { x1: cx - w / 2, z1: cz - d / 2, x2: cx + w / 2, z2: cz + d / 2, y: DEEP, h: 2.8, open: true, m: 'planks', c: '#a58a68', c2: '#8f7657', laid: ['planks', '#8d7459'], roofM: 'planks', roofC: '#dfe4e7', doors: { w: [null], e: [null], n: [null], s: [null] }, kinds: ['store', 'shop'], windows: .7, edge: 'none' })
     }
     for (const z of [-8, 7.4]) b.take(river - 1, z - 1, CLIFF, z + 1, DEEP, DEEP + 2, 'way')
     cover(b, river + 1.6, -22, CLIFF - 1, 22, { y: DEEP, l: T.valley, per: 62, gap: 1.8, most: 22 })
-    b.spot(10, DEEP, -8); b.spot(22, DEEP, 8); b.spot(3, DEEP - .4, 0)
+    b.spot(river + 4, DEEP, -8); b.spot(22, DEEP, 8); b.spot(3, DEEP - .4, 0)
+
+    // ---- cover on the train
+    for (const w of own) tops(b, w, onto)
 
     // ---- cover along the walkways, more on one side than on the other
     lanes.forEach((k, i) => {
-      const s = i ? 1 : -1, z1 = s > 0 ? 3.4 : -8.1, z2 = s > 0 ? 8.1 : -3.4
-      cover(b, middle ? middle.m : 1, z1, CLIFF, z2, { l: T[k], per: k === 'long' ? 27 : 17, gap: 1.35, most: 9 })
-      b.spot(12, 0, s * 2.7); b.spot(26, 0, s * 2.7)
+      const s = i ? 1 : -1, n = zo(s) + 3.4, z1 = s > 0 ? n : -DECK + .5, z2 = s > 0 ? DECK - .5 : -n
+      if (z2 - z1 > 1) cover(b, how === 'ends' ? x : middle ? middle.m : 1, z1, CLIFF, z2, { l: twin ? T.narrow : T[k], per: k === 'long' ? 27 : 17, gap: 1.35, most: 9 })
+      b.spot(12, 0, s * (zo(s) + 2.7)); b.spot(26, 0, s * (zo(s) + 2.7))
     })
+    if (twin) { cover(b, mid + 1, -1.3, CLIFF, 1.3, { l: T.narrow, per: 9, gap: 2.4, most: 5, edge: false }); b.spot(10, 0, 0); b.spot(24, 0, 0) }
+    if (how === 'ends') { cover(b, .8, -DECK + .5, x - 1, DECK - .5, { l: T.open, per: 21, gap: 1.6, most: 9 }); b.spot(5, 0, 4); b.spot(5, 0, -4); b.spot(11, 0, 0) }
     // The yard at the station, and the starts behind it.
     const E = LONG - .6, list = []
-    for (let z = -SIDE + 2; z <= SIDE - 2; z += 2.7) for (const u of [E - 1.6, E2 + 3.6]) if ((Math.abs(z) > 3 || u > STOP + 3) && b.free(u - .8, z - .8, u + .8, z + .8, 0, 2)) { list.push([u, z]); b.take(u - .9, z - .9, u + .9, z + .9, 0, 2, 'way') }
-    starts[side > 0 ? 2 : 1].push(...list.map(([u, z]) => [u * b.fx, 0, z * b.fz]))
+    for (let z = -SIDE + 2; z <= SIDE - 2; z += 2.7) for (const u of [E - 1.6, E2 + 3.6]) if ((tracks.every(t => Math.abs(z - t) > 3) || u > STOP + 3) && b.free(u - .8, z - .8, u + .8, z + .8, 0, 2)) { list.push([u, z]); b.take(u - .9, z - .9, u + .9, z + .9, 0, 2, 'way') }
+    starts[side > 0 ? 2 : 1].push(...list.map(([u, z]) => { const a = b.area(u, z, u, z); return [a[0], 0, a[1]] }))
     // Buffers and boxes, so that nobody looks from station to station.
-    b.container(E2 + 1.9, 0, 2.9, 'z', pick(b.q, T.boxes)); b.take(E2 + .6, -.2, E2 + 3.2, 6, 0, 3); b.container(E2 + 1.9, 0, -2.9, 'z', pick(b.q, T.boxes)); b.take(E2 + .6, -6, E2 + 3.2, .2, 0, 3)
-    for (const s of [-1, 1]) for (const [u, z] of [[E1 + 2.6, out + 1.45], [E2 + 1.4, 18.6]]) if (b.free(u - 3.1, s * z - 1.25, u + 3.1, s * z + 1.25, 0, 3)) { b.container(u, 0, s * z, 'x', pick(b.q, T.boxes)); b.take(u - 3.1, s * z - 1.25, u + 3.1, s * z + 1.25, 0, 3) }
-    for (const s of [-1, 1]) cover(b, CLIFF + 1.6, s > 0 ? out + .2 : -SIDE + .3, E, s > 0 ? SIDE - .3 : -out - .2, { l: T.home, per: 27, gap: 1.5, most: 6 })
-    cover(b, CLIFF + .5, -out, E1 - .4, out, { l: T.home, per: 40, gap: 1.6, most: 4 })
+    for (const [z, w] of tracks.flatMap(t => [[t + 2.9, 1], [t - 2.9, -1]])) if (b.free(E2 + .6, z - (w > 0 ? 3 : 3.1), E2 + 3.2, z + 3, 0, 3) || !twin) { b.container(E2 + 1.9, 0, z, 'z', pick(b.q, b.paints)); b.take(E2 + .6, z - 3.1, E2 + 3.2, z + 3.1, 0, 3) }
+    for (const s of [-1, 1]) for (const [u, z] of [[E1 + 2.6, at[s][1] + 1.45], [E2 + 1.4, 18.6]]) if (z < SIDE - 1.3 && b.free(u - 3.1, s * z - 1.25, u + 3.1, s * z + 1.25, 0, 3)) { b.container(u, 0, s * z, 'x', pick(b.q, b.paints)); b.take(u - 3.1, s * z - 1.25, u + 3.1, s * z + 1.25, 0, 3) }
+    for (const s of [-1, 1]) { const o = at[s][1]; cover(b, CLIFF + 1.6, s > 0 ? o + .2 : -SIDE + .3, E, s > 0 ? SIDE - .3 : -o - .2, { l: T.home, per: 27, gap: 1.5, most: 6, sure: true }) }
+    cover(b, CLIFF + .5, -at[-1][1], E1 - .4, at[1][1], { l: T.home, per: 40, gap: 1.6, most: 4, sure: true })
   })
-  low.build(b, flip, T)
+  low.build(b, flip, S.low.l ? { ...T, below: S.low.l } : T)
   for (const s of [-1, 1]) {
-    b.sign({ x: s * (E1 - .02), y: 3.05, z: s < 0 && turn ? -9 : 9, face: s < 0 ? 'e' : 'w', w: 3.8, h: .7, text: s < 0 ? 'WEST STATION' : 'EAST STATION', bg: s < 0 ? '#1d3b52' : '#5a2620' })
-    b.sign({ x: s * (E2 + .02), y: 3.05, z: 9, face: s < 0 ? 'w' : 'e', w: 2.8, h: .65, text: s < 0 ? 'BLUE' : 'RED', bg: s < 0 ? '#1f5c95' : '#98352a' })
+    const { E1, E2, at, sort } = has[s], v = at[1][0] + 4, z = s < 0 && turn ? -v : v, h = sort[1] === 'roof' ? 4.6 : 3.05
+    b.sign({ x: s * (E1 - .02), y: h, z, face: s < 0 ? 'e' : 'w', w: 3.8, h: .7, text: s < 0 ? 'WEST STATION' : 'EAST STATION', bg: s < 0 ? '#1d3b52' : '#5a2620' })
+    b.sign({ x: s * (E2 + .02), y: h, z, face: s < 0 ? 'w' : 'e', w: 2.8, h: .65, text: s < 0 ? 'BLUE' : 'RED', bg: s < 0 ? '#1f5c95' : '#98352a' })
   }
-  return { b, plan: { turn, middle, low, lanes }, sea: DEEP - .22, drowned: -20, starts, levels: [DEEP, -4, 0, TOP, 8], long: LONG, wide: 26, middle: { name: middle?.name ?? 'Middle wagon', x: 7, z: 8.4 } }
+  const name = middle?.name ?? { ends: 'Open deck', off: 'Wreck' }[how] ?? 'Middle wagon'
+  return { b, plan: { turn, middle, low, lanes, how, down: down.map(d => d.k), note: `${how} ${down.map(d => d.k)} ${has[1].sort}` }, sea: DEEP - .22, drowned: -20, starts, levels: [DEEP, -4, 0, TOP, 8], long: LONG, wide: 26, middle: { name, x: 7, z: DECK - .2 } }
+}
+// A platform with a roof that one can walk on, open to all sides.
+function platform(b, { x1, z1, x2, z2, s, gaps, c }) {
+  const [p1, p2] = [z1 + 1, z2 - 1], x = x1 + 1.6, len = 12 * .36, z = s > 0 ? z2 - 2.3 : z1 + 2.3, hole = [x + 1.2, z - 1.05, x + len, z + 1.05], m = (z1 + z2) / 2
+  b.box(x1 + .4, 0, p1, x2 - .4, FLOOR, p2, 'concrete', '#b5b2a8'); b.look(x1 + .4, FLOOR, s > 0 ? p1 : p2 - .3, x2 - .4, FLOOR + .02, s > 0 ? p1 + .3 : p2, 'paint', '#d9b52a')
+  // Up to it from two sides, and on to the roof.
+  b.stairs(x2 - 2.2, s > 0 ? p1 - 1.44 : p2 + 1.44, s > 0 ? 's' : 'n', 0, FLOOR, 1.8); b.stairs(x1 + .4 - 1.44, m - s, 'e', 0, FLOOR, 2)
+  b.stairs(x, z, 'e', FLOOR, TOP, 1.9)
+  b.slab(x1, z1, x2, z2, TOP, .3, 'planks', '#d5dadd', [hole]); b.fence(x1 + .15, z1 + .15, x2 - .15, z2 - .15, TOP, gaps, b.parapet(1, c[1])); b.fence(...hole, TOP, [['e', hole[1], hole[3]]])
+  b.take(hole[0] - .2, hole[1], hole[2] + 1.6, hole[3], TOP, TOP + 2, 'way'); b.take(x - 1.4, z - 1.1, x + len, z + 1.1, FLOOR, 3, 'way')
+  for (const u of [x1 + .6, (x1 + x2) / 2, x2 - .6]) for (const v of [z1 + .4, z2 - .4]) { b.box(u - .13, 0, v - .13, u + .13, TOP - .3, v + .13, 'steel', c[0]); b.beam(u, 2.9, v, u, TOP - .3, v + (v < m ? 1 : -1), .1, c[0]) }
+  // A wall across it, against looking through from end to end.
+  b.wall('z', x2 - 1.2, p1 + 1.4, p2 - 1.4, FLOOR, TOP - .3, 'panel', c[0], [[m - 1.4, m + .6, 1, 2]], .2)
+  cover(b, x1 + .8, p1 + .4, x2 - 1.6, p2 - .4, { y: FLOOR, l: [['seats', 4], ['crates', 2], ['barrels', 1]], per: 16, gap: 1.3, most: 4 })
+  for (const u of [x1 + 2.6, x2 - 2.6]) b.lamp(u, TOP - .3, m, .9)
+  b.spot(m > 0 ? x2 - 3 : x2 - 3, FLOOR, m); b.spot(x1 + 1.2, TOP, m)
 }
 // Only to be seen.
 function rough(b, x, y, z, w, h, d) { b.look(x - w / 2, y, z - d / 2, x + w / 2, y + h, z + d / 2, 'rock', '#b9c0c4', { rock: 1 + (b.q() * 1e6 | 0) }) }
