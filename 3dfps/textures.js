@@ -75,7 +75,7 @@ export function materials() {
     grain(g, w, h, r, 7)
   }), 4.8, 3.6)]
   m.corr = [texture(draw(256, 256, (g, w, h, r) => {
-    for (let x = 0; x < w; x++) { const t = x % 32 / 32, v = t < .34 ? 226 : t < .5 ? 226 - (t - .34) * 700 : t < .84 ? 114 : 114 + (t - .84) * 900; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x, 0, 1, h) }
+    for (let x = 0; x < w; x++) { const t = x % 32 / 32, v = t < .34 ? 226 : t < .5 ? 226 - (t - .34) * 440 : t < .84 ? 156 : 156 + (t - .84) * 440; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x, 0, 1, h) }
     spots(g, w, h, r, 16, '112,66,38', 40, .4); spots(g, w, h, r, 12, '30,34,36', 60, .24)
     grain(g, w, h, r, 9)
   }), 1.9)]
@@ -145,7 +145,7 @@ export function materials() {
     spots(g, w, h, r, 14, '60,48,40', 60, .3); grain(g, w, h, r, 12)
   }), 3)]
   // How rough each of them is, taken from how dark its spots are.
-  for (const [k, deep] of Object.entries({ deck: 1.1, plate: 1.5, grate: 1.6, panel: 1, corr: 2.6, concrete: 1, brick: 1.7, planks: 1.4, crate: 1.6, snow: 1.3, gravel: 2, dirt: 1.5, rock: 1.8, plaster: 1, sand: 1.2, scrap: 2.2, vent: 2, rust: .8 })) if (m[k]) m[k][1] = relief(m[k][0], deep)
+  for (const [k, deep] of Object.entries({ deck: 1.1, plate: 1.5, grate: 1.6, panel: 1, corr: 3.8, concrete: 1, brick: 1.7, planks: 1.4, crate: 1.6, snow: 1.3, gravel: 2, dirt: 1.5, rock: 1.8, plaster: 1, sand: 1.2, scrap: 2.2, vent: 2, rust: .8 })) if (m[k]) m[k][1] = relief(m[k][0], deep)
   return m
 }
 function cracks(g, w, h, r, n, c) { for (let i = 0; i < n; i++) { let x = r() * w, y = r() * h, a = r() * 6; g.strokeStyle = c; g.lineWidth = .8 + r() * 1.4; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 9; k++) { a += (r() - .5) * 1.2; x += Math.cos(a) * 16; y += Math.sin(a) * 16; g.lineTo(x, y) } g.stroke() } }

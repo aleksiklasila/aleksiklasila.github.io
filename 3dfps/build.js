@@ -7,7 +7,7 @@ export const BLUE = '#3f6f94', RUST = '#a4553a', SAND = '#b9a98a', TEAL = '#3c7d
 
 // The colors of a map: what is painted has one of these few, so that all of a
 // place looks as if it belonged to one owner.
-const SCHEMES = [[BLUE, '#5b86a3', SAND], [RUST, ORANGE, '#a58a5c'], [TEAL, GREEN, SAND], [RED, '#b9b4a2', '#6a7278'], [GREEN, '#b8943a', '#8b9296'], [BLUE, ORANGE, '#c3c6c2'], [TEAL, RUST, '#c9c2ae']]
+const SCHEMES = [['#4c80a6', '#6f9ab6', SAND], [RUST, ORANGE, '#a58a5c'], ['#4a8f89', '#6f8c60', SAND], ['#ab4638', '#b9b4a2', '#8b949a'], ['#6f8c60', '#b8943a', '#8b9296'], ['#4c80a6', ORANGE, '#c3c6c2'], ['#4a8f89', RUST, '#c9c2ae']]
 
 export class Build {
   constructor(r, q = r) {
@@ -115,9 +115,9 @@ export class Build {
 
   // A round thing from one point to another. Upright ones and those along an
   // axis can be solid.
-  tube(ax, ay, az, bx, by, bz, r, m, c = '#ffffff', { solid = false, sides = 10, cap = true, r2 = r } = {}) {
+  tube(ax, ay, az, bx, by, bz, r, m, c = '#ffffff', { solid = false, sides = 10, cap = true, r2 = r, jag = 0 } = {}) {
     const [x1, z1] = this.at(ax, az), [x2, z2] = this.at(bx, bz)
-    this.looks.push({ tube: true, a: [x1, ay, z1], b: [x2, by, z2], r, r2, m, c, sides, cap })
+    this.looks.push({ tube: true, a: [x1, ay, z1], b: [x2, by, z2], r, r2, m, c, sides, cap, ...jag && { jag } })
     if (!solid) return
     const lo = Math.min(ay, by), hi = Math.max(ay, by)
     if (ax === bx && az === bz) for (const [p, q] of r < .7 ? [[.88, .88]] : [[.95, .38], [.38, .95], [.74, .74]]) this.box(ax - r * p, lo, az - r * q, ax + r * p, hi, az + r * q)
