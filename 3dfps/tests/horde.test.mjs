@@ -63,7 +63,8 @@ test('more people have more to do, but each of them less than alone', () => {
 })
 
 // Turned to where nothing is in front of it.
-const clear = (g, z) => { for (let a = 0; a < 6.3; a += .2) if (g.world.ray(z.x, z.y + .8, z.z, -Math.sin(a), 0, -Math.cos(a), 3) > 2.5) return a; return 0 }
+// A way that is free as wide as a body.
+const clear = (g, z) => { for (let a = 0; a < 6.3; a += .2) if ([-.45, 0, .45].every(o => [.3, .8].every(h => g.world.ray(z.x + Math.cos(a) * o, z.y + h, z.z - Math.sin(a) * o, -Math.sin(a), 0, -Math.cos(a), 3) > 2.5))) return a; return 0 }
 
 test('armour and shells stop bullets, but not at the head', () => {
   const g = game('cube')
