@@ -1,6 +1,6 @@
 // What may stand in the middle, for both teams to want. m: half of how long it is.
 import { GRAY, DARK, YELLOW, RUST } from './build.js'
-import { pick } from './props.js'
+import { pick, wheel } from './props.js'
 
 // An old bus that one can walk through, with junk all around.
 export const bus = {
@@ -16,7 +16,7 @@ export const bus = {
       for (const u of [-1.2, .2, 1.6]) { b.box(u, .3, -z + .14, u + .5, .8, -z + .85, 'paint', '#7a3f35'); b.box(-u - .5, .3, z - .85, -u, .8, z - .14, 'paint', '#7a3f35') }
     })
     b.box(-x, 2.9, -z, x, 3.05, z, 'paint', c)
-    for (const u of [-3.4, 3.4]) for (const v of [-z - .02, z + .02]) b.tube(u, .45, v - .1, u, .45, v + .1, .46, 'paint', '#1f2224', { sides: 14 })
+    for (const u of [-3.4, 3.4]) for (const v of [-z - .02, z + .02]) wheel(b, u, .46, v, .1, .46)
     b.look(-x - .05, .5, -1.1, -x, .8, 1.1, 'steel', GRAY); b.look(x, .5, -1.1, x + .05, .8, 1.1, 'steel', GRAY)
     b.spot(0, .3, 0); b.spot(-6.4, 0, 0); b.spot(6.4, 0, 0)
   }

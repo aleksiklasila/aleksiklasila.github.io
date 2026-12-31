@@ -12,7 +12,7 @@
 import { Build, DARK, GRAY, YELLOW } from './build.js'
 import { house } from './house.js'
 import { open, ends } from './lots.js'
-import { cover, pick, between, weigh } from './props.js'
+import { cover, pick, between, weigh, wheel, cabin } from './props.js'
 
 const TOP = 4, DEEP = -3.25, OLIVE = ['#98a27c', '#a3a585', '#889a7e'], PALE = '#d9dbd3', STONE = '#b4b6ac'
 export const SILOS = {
@@ -135,8 +135,8 @@ function tent(b, F, x, z) {
 function launcher(b, F, up, l = 5.6) {
   const c = F.olive, n = l > 5 ? 4 : 3
   b.box(-l, .75, -1.2, l, 1.15, 1.2, 'steel', DARK); b.box(l - 2.1, 1.15, -1.25, l, 2.75, 1.25, 'paint', c); b.look(l, 1.85, -1.05, l + .03, 2.55, 1.05, 'dark', '#20282b'); for (const v of [-1.27, 1.24]) b.look(l - 1.2, 1.85, v, l - .35, 2.5, v + .03, 'dark', '#20282b')
-  b.look(l - .1, .55, -1.2, l + .14, 1, 1.2, 'steel', '#2a2d2a'); for (const v of [-.9, .9]) b.look(l + .1, .95, v - .14, l + .16, 1.2, v + .14, 'glow', '#ffe9c0')
-  for (let i = 0; i < n; i++) { const x = -l + .8 + i * (2 * l - 1.8) / (n - 1); for (const v of [-1, 1]) { b.tube(x, .55, v * 1.28 - .17, x, .55, v * 1.28 + .17, .55, 'paint', '#22252a', { sides: 14 }); b.tube(x, .55, v * 1.46 - .01, x, .55, v * 1.46 + .01, .24, 'steel', c, { sides: 10 }) } }
+  cabin(b, l - 2.1, l, 1.12, 2.75, 1.25, 1, c)
+  for (let i = 0; i < n; i++) { const x = -l + .8 + i * (2 * l - 1.8) / (n - 1); for (const v of [-1, 1]) { wheel(b, x, .55, v * 1.28, .17, .55, c) } }
   for (const v of [-1, 1]) b.look(-l + .1, 1.1, v * 1.2 - .16, l - 2.2, 1.22, v * 1.2 + .16, 'paint', c)
   // One can crawl under it, but not walk.
   b.box(-l, 0, -1.2, l, .75, 1.2, null, '', { thin: true })

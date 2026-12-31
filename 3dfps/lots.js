@@ -6,7 +6,7 @@ import { RUST, GRAY, DARK, YELLOW, ORANGE, RED } from './build.js'
 import { bus, gantry, heap } from './middles.js'
 import { house } from './house.js'
 import { dice } from './shared.js'
-import { cover, pick, between, weigh, PROPS } from './props.js'
+import { cover, pick, between, weigh, PROPS, wheel, cabin } from './props.js'
 
 const TOP = 2.6, DITCH = -1.4
 const PRESSED = ['#c08070', '#8fa6b4', '#c2ba96', '#a3b0a8', '#cf925e']
@@ -43,10 +43,12 @@ function ground(b, F, m = 'dirt', c = '#ffffff') { b.slab(-F.LONG, -F.SIDE - .4,
 
 // Large pieces, drawn around 0, 0 along x: l long, d deep, h high. n: how much of
 // it, from 0 to 1. They keep free what has to stay free around them.
-const wheels = (b, l) => { for (const x of l) for (const z of [-1.05, 1.05]) b.tube(x, .5, z - .15, x, .5, z + .15, .5, 'paint', '#1e2124', { sides: 14 }) }
-function cab(b, x, c) { b.box(x, .5, -1.25, x + 2, 2.9, 1.25, 'paint', c); b.look(x - .04, 1.7, -1.1, x, 2.6, 1.1, 'dark', '#15191b'); b.look(x + .3, 1.7, -1.28, x + 1.4, 2.5, 1.28, 'dark', '#15191b'); b.box(x + .2, 0, -1.1, x + 1.8, .5, 1.1, 'steel', DARK) }
+const wheels = (b, l) => { for (const x of l) for (const z of [-1.05, 1.05]) wheel(b, x, .5, z, .15, .5) }
+function cab(b, x, c) { b.box(x, .5, -1.25, x + 2, 2.9, 1.25, 'paint', c); b.look(x - .04, 1.7, -1.1, x, 2.6, 1.1, 'dark', '#15191b'); b.look(x + .3, 1.7, -1.28, x + 1.4, 2.5, 1.28, 'dark', '#15191b'); b.box(x + .2, 0, -1.1, x + 1.8, .5, 1.1, 'steel', DARK); cabin(b, x, x + 2, .6, 2.9, 1.25, -1, c)
+  // The front wheels, in an arch.
+  for (const s of [-1, 1]) { b.tube(x + 1.48, .5, s * 1.25, x + 1.48, .5, s * 1.262, .62, 'paint', '#17191a', { sides: 16, cap: 'disc' }); wheel(b, x + 1.48, .5, s * 1.15, .15, .5) } }
 function lorry(b, x, full) {
-  cab(b, x - 5.1, b.paints[0]); b.box(x - 2.8, .7, -1.15, x + 5, 1, 1.15, 'steel', DARK); wheels(b, [x - 4.1, x - 1.9, x + 2.6, x + 3.8]); b.box(x + 2, 0, -1.1, x + 4.4, .7, 1.1)
+  cab(b, x - 5.1, b.paints[0]); b.box(x - 2.8, .7, -1.15, x + 5, 1, 1.15, 'steel', DARK); wheels(b, [x - 1.9, x + 2.6, x + 3.8]); b.box(x + 2, 0, -1.1, x + 4.4, .7, 1.1)
   if (full) b.container(x + 1.6, 1, 0, 'x', pick(b.q, b.paints)); else { b.box(x - 1.4, 1, -1, x - .2, 2, .2, 'crate', '#a88255'); b.spot(x + 2, 1, 0) }
 }
 const car = (b, x, y, z, t, two) => PROPS[two ? 'cars' : 'car'][3](b, b.q, x, y, z, t)
@@ -113,12 +115,12 @@ const PIECES = {
   // One is just being lifted. There is room below it.
   stacker: { l: 9.6, d: 6.2, h: 5.6, draw(b) {
     const c = b.paints[1]; b.box(-4.6, .5, -1.3, .4, 1.6, 1.3, 'paint', c); b.box(-3.4, 1.6, -.8, -1.6, 2.9, .8, 'dark', '#1c2226'); b.look(-3.5, 2.85, -.9, -1.5, 3, .9, 'paint', c); b.box(-4.7, .4, -1.2, -4.1, 2, 1.2, 'steel', DARK)
-    for (const x of [-3.7, -.4]) for (const z of [-1.2, 1.2]) b.tube(x, .62, z - .25, x, .62, z + .25, .62, 'paint', '#1e2124', { sides: 14 })
+    for (const x of [-3.7, -.4]) for (const z of [-1.2, 1.2]) wheel(b, x, .62, z, .25, .62, c)
     b.box(-4.4, 0, -1.2, .2, .5, 1.2); b.beam(-4, 2.4, 0, 3.2, 6.1, 0, .55, c); b.beam(-1, 1.4, 0, .4, 4.6, 0, .25, GRAY); b.beam(3.2, 6.1, 0, 3.2, 5.6, 0, .4, DARK); b.box(2.6, 5.45, -2.9, 3.8, 5.65, 2.9, 'steel', YELLOW); b.container(3.2, 2.85, 0, 'z', pick(b.q, b.paints)); b.spot(3.2, 0, 0)
   } },
   // ---- for builders
   mixer: { l: 8.6, d: 2.6, h: 3.6, draw(b) {
-    const c = b.paints[0]; cab(b, -4.1, c); b.box(-1.9, .5, -1.1, 4, .95, 1.1, 'steel', DARK); wheels(b, [-3.2, 1.2, 2.9])
+    const c = b.paints[0]; cab(b, -4.1, c); b.box(-1.9, .5, -1.1, 4, .95, 1.1, 'steel', DARK); wheels(b, [1.2, 2.9])
     b.tube(-1.5, 1.9, 0, 1.2, 2.2, 0, .8, 'paint', '#c9cdc9', { sides: 14, r2: 1.2 }); b.tube(1.2, 2.2, 0, 3.7, 2.7, 0, 1.2, 'paint', '#c9cdc9', { sides: 14, r2: .6 }); b.box(-1.5, .95, -1, 3.4, 3.1, 1); b.look(3.5, 1, -.3, 4.2, 2.2, .3, 'steel', GRAY)
   } },
   pipes: { l: 6, d: 5, h: 3, draw(b) { for (const z of [-1.5, 1.5]) if (b.r() < .8) { b.moved(0, z, () => { b.box(-2.8, 0, -.95, 2.8, 1.9, -.75, 'concrete', '#bdbdb4'); b.box(-2.8, 0, .75, 2.8, 1.9, .95, 'concrete', '#bdbdb4'); b.box(-2.8, 1.9, -.95, 2.8, 2.1, .95, 'concrete', '#bdbdb4') }) } else b.pipes(0, z, 'x', 5, 0, '#7d868a') } },

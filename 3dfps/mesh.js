@@ -21,7 +21,8 @@ class Heap {
 // A flat piece at o with sides a and b, divided so that light can change on it.
 function sheet(h, o, a, b, n, c, uv, part = PART) {
   const la = Math.hypot(...a), lb = Math.hypot(...b)
-  if (la < 1e-4 || lb < 1e-4) return
+  // The edge of something that is painted on is not seen.
+  if (la < .014 || lb < .014) return
   const p = Math.max(1, Math.round(la / part)), q = Math.max(1, Math.round(lb / part)), at = h.n
   const mid = [0, 1, 2].map(i => o[i] + a[i] / 2 + b[i] / 2)
   for (let j = 0; j <= q; j++) for (let i = 0; i <= p; i++) {
@@ -100,15 +101,16 @@ function tube(h, b, ink) {
   // Jagged at the lower end, as the boughs of a fir: every other corner is further
   // in, higher up and darker, and so is the upper end, under the next ones.
   const at = h.n, slope = (b.r - b.r2) / (len || 1)
-  for (let j = 0; j <= rows; j++) for (let i = 0; i <= n; i++) {
+  // cap: both ends, none, or only the 'end'. A 'disc' is an end and nothing else.
+  if (b.cap !== 'disc') for (let j = 0; j <= rows; j++) for (let i = 0; i <= n; i++) {
     const a = i / n * Math.PI * 2, p = Math.cos(a), q = Math.sin(a), in_ = b.jag && !j && i % 2, k = in_ ? b.jag : j / rows, r = (b.r + (b.r2 - b.r) * k) * (in_ ? .68 : 1), c = b.jag ? ink.map(v => v * (j ? .62 : in_ ? .45 : 1.25)) : ink
     const e = [0, 1, 2].map(m => s[m] * p + t[m] * q), o = [0, 1, 2].map(m => b.a[m] + d[m] * k)
     h.corner(o[0] + e[0] * r, o[1] + e[1] * r, o[2] + e[2] * r, ...unit(e.map((v, m) => v + u[m] * slope)), i / n * Math.max(1, Math.round(b.r * 6.28)), k * len, c, o[0] + e[0] * r, o[1] + e[1] * r, o[2] + e[2] * r)
   }
-  for (let j = 0; j < rows; j++) for (let i = 0; i < n; i++) { const k = at + j * (n + 1) + i; h.idx.push(k, k + n + 1, k + 1, k + 1, k + n + 1, k + n + 2) }
+  if (b.cap !== 'disc') for (let j = 0; j < rows; j++) for (let i = 0; i < n; i++) { const k = at + j * (n + 1) + i; h.idx.push(k, k + n + 1, k + 1, k + 1, k + n + 1, k + n + 2) }
   const c = ink
   if (b.cap) for (const [o, r, w] of [[b.a, b.r, -1], [b.b, b.r2, 1]]) {
-    if (r < .03) continue
+    if (r < .03 || w < 0 && b.cap !== true) continue
     const m = h.corner(...o, ...u.map(v => v * w), .5, .5, c, ...o)
     for (let i = 0; i <= n; i++) {
       const a = i / n * Math.PI * 2, p = Math.cos(a) * r, q = Math.sin(a) * r
