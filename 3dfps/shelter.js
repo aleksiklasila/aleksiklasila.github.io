@@ -14,7 +14,7 @@ export const HOUSES = {
   church: { name: 'Church', make: church }
 }
 const WALLS = [['planks', '#8f7f6a', '#6b5b48'], ['brick', '#a8806a', '#5b4a40'], ['planks', '#7f8a86', '#4f5a58'], ['concrete', '#b3aa98', '#6a5a4a']]
-const KINDS = ['mess', 'bunks', 'store', 'office', 'shop']
+const KINDS = ['kitchen', 'living', 'bedroom', 'study', 'living']
 
 export function shelter(r, q, kind) {
   return HOUSES[kind].make(r, q, HOUSES[kind])
@@ -110,7 +110,7 @@ function rooms(k, parts, y, names, h, dim = 1) {
 }
 
 function house(r, q, o) {
-  const b = new Build(r, q), k = new Keep(b), W = pick(r, WALLS), X = 8.2 + (r() * 3 | 0), Z = 5.2 + (r() * 3 | 0), floors = o.floors(r), small = between(r, 5.4, 6.6), p = X - small
+  const b = Object.assign(new Build(r, q), { bar: '#7a5a40' }), k = new Keep(b), W = pick(r, WALLS), X = 8.2 + (r() * 3 | 0), Z = 5.2 + (r() * 3 | 0), floors = o.floors(r), small = between(r, 5.4, 6.6), p = X - small
   const fx = r() < .5 ? -1 : 1, fz = r() < .5 ? -1 : 1, turn = r() < .4
   const make = () => b.turned(fx, fz, () => {
     // Two places for stairs: along the back of the large room, and along the

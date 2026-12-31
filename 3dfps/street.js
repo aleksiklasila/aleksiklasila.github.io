@@ -136,7 +136,7 @@ const MAKES = {
   },
   // Under a roof: a market, with rows to walk between.
   hall(b, k, [x1, z1, x2, z2], P, x, z, r) {
-    roofed(b, x1, z1, x2, z2, 3.35, P)
+    roofed(b, x1, z1, x2, z2, 3.35, P); b.look(x1, -.02, z1, x2, .02, z2, 'plate', '#a39a8a')
     const t = r() < .5, l = P === STREETS.docks ? ['crates', 'pallets', 'shelf'] : ['shelf', 'counter', 'shelf']
     cover(b, x1 + .8, z1 + .8, x2 - .8, z2 - .8, { l: l.map(n => [n, 1]), per: 15, gap: 1.6, most: 8, edge: t })
   },

@@ -8,7 +8,7 @@ import { cover } from './props.js'
 const S = 14, GRID = 5, ROOMS = 20, W = 12.4, H = 4.2, G = (S - W) / 2
 export const CUBES = {
   painted: { name: 'Painted cube', wall: 'panel', floor: ['plate', '#8f9698'], inks: ['#b2564a', '#4b78a4', '#5c9468', '#c49a4a', '#8a6aa4', '#c7cac6'], rooms: ['pillars', 'fire', 'pit', 'steps', 'maze', 'dark', 'rain', 'cover'] },
-  rusted: { name: 'Rusted cube', wall: 'rust', floor: ['grate', '#8d8580'], inks: ['#a4705a', '#8a7a70', '#9c8456', '#77807f'], rooms: ['fire', 'pit', 'fire', 'maze', 'pit', 'dark', 'steps', 'rain'] },
+  rusted: { name: 'Rusted cube', wall: 'rust', floor: ['grate', '#d8cfc6'], inks: ['#a4705a', '#8a7a70', '#9c8456', '#77807f'], rooms: ['fire', 'pit', 'fire', 'maze', 'pit', 'dark', 'steps', 'rain'] },
   white: { name: 'White cube', wall: 'panel', floor: ['concrete', '#c9ccca'], inks: ['#d5d9d8', '#c3ccd2', '#d8d3c6'], rooms: ['cover', 'maze', 'pillars', 'steps', 'rain', 'fire', 'dark', 'pit'] }
 }
 
