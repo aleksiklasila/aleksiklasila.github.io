@@ -205,6 +205,31 @@ export class Ball {
   }
 }
 
+// Two balls against each other, where at least one rolls. Gives how hard they met.
+// Two that lie in the same place let each other go first (pass).
+const TWO = BALL * 2
+export function meet(a, b) {
+  if (a.pipe || b.pipe || Math.abs(a.y - b.y) >= TWO) return 0
+  let nx = b.x - a.x, ny = b.y - a.y, nz = b.z - a.z
+  const d = len(nx, ny, nz)
+  if (d >= TWO) { a.pass?.delete(b); b.pass?.delete(a); return 0 }
+  if (d < 1e-6 || a.pass?.has(b) || b.pass?.has(a)) return 0
+  nx /= d; ny /= d; nz /= d
+  // What lies still stays where it is until it is hit.
+  const over = TWO - d, u = a.state !== 'rolls' ? 0 : b.state !== 'rolls' ? 1 : .5
+  a.x -= nx * over * u; a.y -= ny * over * u; a.z -= nz * over * u
+  b.x += nx * over * (1 - u); b.y += ny * over * (1 - u); b.z += nz * over * (1 - u)
+  const v = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny + (a.vz - b.vz) * nz
+  if (v <= 0) return 0
+  // Both weigh the same, and hardly any of the push is lost.
+  const j = v * (v > .1 ? .96 : .5)
+  a.vx -= nx * j; a.vy -= ny * j; a.vz -= nz * j; b.vx += nx * j; b.vy += ny * j; b.vz += nz * j
+  for (const o of [a, b]) { o.rest = 0; if (o.state !== 'rolls') { o.state = 'rolls'; o.time = o.air = o.kicks = 0 } }
+  return v
+}
+// Before a ball goes off: the ones that lie in the same place do not count yet.
+export function loose(a, all) { a.pass = new Set(all.filter(b => b !== a && len(b.x - a.x, b.y - a.y, b.z - a.z) < TWO)) }
+
 // A whole stroke at once, from a time on.
 export function roll(ball, a, v, t, says) {
   ball.strike(a, v)

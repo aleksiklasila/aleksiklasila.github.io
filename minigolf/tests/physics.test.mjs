@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Hole, Patch, parts, track, lifted } from '../field.js'
-import { Ball, roll } from '../physics.js'
+import { Ball, roll, meet, loose } from '../physics.js'
 import { BALL, WALL } from '../shared.js'
 
 function lane(o = {}, cup = { x: 50, y: 0, z: 0, r: .14 }) {
@@ -120,4 +120,24 @@ test('a barrier stops the ball only while it is down, and a ram pushes it', () =
   const h = lane(); h.movers.push({ kind: 'ram', x: 3, y: .08, z: 1, a: -Math.PI / 2, w: 1.5, f: -Math.PI / 2, r: .075, len: 1 })
   // Slow enough to be in front of it when it comes out.
   const b = at(h, 2.9, .5).strike(0, .3); while (b.time < 3) b.step(b.time); assert.ok(b.z < .3, b.z)
+})
+// Lets two balls roll until both lie still.
+function both(a, b) { let hard = 0, n = 0; while ((a.state === 'rolls' || b.state === 'rolls') && n++ < 9999) { for (const o of [a, b]) if (o.state === 'rolls') o.step(0); if (a.state === 'rolls' || b.state === 'rolls') hard = Math.max(hard, meet(a, b)) } return hard }
+test('a ball that hits another one straight stops, and the other one goes on', () => {
+  const h = lane(), a = at(h, 1).strike(0, 4), b = at(h, 2), alone = roll(at(h, 1), 0, 4, 0).x
+  assert.ok(both(a, b) > 3); assert.ok(a.x < 2.3, `${a.x}`); assert.ok(b.x > 4 && b.x < alone + .2, `${b.x} ${alone}`)
+  assert.equal(a.state, 'still'); assert.equal(b.state, 'still')
+})
+test('from the side they part at an angle, and nothing gets faster', () => {
+  const h = lane(), a = at(h, 1, .05).strike(0, 4), b = at(h, 2)
+  while (!meet(a, b)) a.step(0)
+  assert.ok(b.vz < -.5 && a.vz > .5); assert.ok(a.speed ** 2 + b.speed ** 2 < 16.01)
+})
+test('a ball knocked into the cup is in', () => {
+  const h = lane({}, { x: 3, y: 0, z: 0, r: .14 }), a = at(h, 1).strike(0, 2.9), b = at(h, 2); both(a, b); assert.equal(b.state, 'in')
+})
+test('balls in the same place let each other go, and meet the next time', () => {
+  const h = lane(), a = at(h, 1), b = at(h, 1.02); loose(a, [a, b]); a.strike(0, 2)
+  assert.equal(both(a, b), 0); assert.ok(Math.abs(b.x - 1.02) < 1e-9); assert.ok(a.x > 2)
+  loose(a, [a, b]); a.strike(Math.PI, 3); assert.ok(both(a, b) > .5); assert.ok(b.x < .97)
 })
