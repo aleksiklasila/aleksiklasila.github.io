@@ -27,7 +27,7 @@ export function cube(r, q, kind) {
     k.region(x - S / 2, z - S / 2, x + S / 2, z + S / 2, -1, H + 1, o, [x, 0, z])
     const pit = what === 'pit' ? pits(r, x, z) : []
     b.slab(x - S / 2, z - S / 2, x + S / 2, z + S / 2, 0, .4, P.floor[0], P.floor[1], pit)
-    for (const [a, c, d, e] of pit) { b.look(a, -7, c, d, -6.8, e, 'dark', '#0b0d0e'); b.look(a - .12, -.01, c - .12, d + .12, .02, c, 'hazard'); b.look(a - .12, -.01, e, d + .12, .02, e + .12, 'hazard'); b.look(a - .12, -.01, c, a, .02, e, 'hazard'); b.look(d, -.01, c, d + .12, .02, e, 'hazard'); b.take(a, c, d, e, -1, 3) }
+    for (const [a, c, d, e] of pit) { b.look(a, -7, c, d, -6.8, e, 'dark', '#0b0d0e'); for (const [y1, y2, tone] of [[-2, -.4, '#4a5055'], [-3.8, -2, '#2b3034'], [-7, -3.8, '#14171a']]) for (const [p, q, u, v] of [[a - .1, c - .1, d + .1, c], [a - .1, e, d + .1, e + .1], [a - .1, c, a, e], [d, c, d + .1, e]]) b.look(p, y1, q, u, y2, v, P.wall, tone); b.look(a - .12, -.01, c - .12, d + .12, .02, c, 'hazard'); b.look(a - .12, -.01, e, d + .12, .02, e + .12, 'hazard'); b.look(a - .12, -.01, c, a, .02, e, 'hazard'); b.look(d, -.01, c, d + .12, .02, e, 'hazard'); b.take(a, c, d, e, -1, 3) }
     b.box(x - S / 2, H, z - S / 2, x + S / 2, H + .4, z + S / 2, P.wall, ink)
     for (const f of ['n', 's', 'w', 'e']) side(k, f, x, z, P, ink, f === came || f === on && !end ? 'way' : f === out ? 'out' : 'hatch', what, o, pick(r, [[-3, 3], [-4, 1], [-1, 4], [-2, 2], [-4, 0, 4]]))
     if (!end) gate(k, on, x, z, n)
