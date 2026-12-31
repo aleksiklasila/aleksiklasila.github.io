@@ -13,7 +13,7 @@ import { STEP } from './shared.js'
 // REST: between two rounds.
 export // How many more come with each round, and how many more of them at once: late
 // ones cannot be held by standing still.
-const WAVE = 2.3, CROWD = 1.1, HASTE = .08
+const WAVE = 2.3, CROWD = 1.1, HASTE = .055
 const REST = 9
 const SAFE = 2.5
 // Normal, hard and extreme are 10, 15 and 20 rounds. Each: how much they take, how
@@ -158,7 +158,7 @@ export class Horde extends Game {
     if (!this.queue.length || (this.late -= STEP) > 0) return
     if (this.soldiers.filter(p => p.zed).length >= Math.min(this.crowd, 3 + this.many * 3 + this.round * CROWD)) return
     const at = this.hole()
-    this.late = Math.max(.2, 1.9 - this.round * HASTE) / (.4 + .45 * this.many) * (.6 + this.dice() * .8)
+    this.late = Math.max(.2, 1.35 - this.round * HASTE) / (.4 + .45 * this.many) * (.6 + this.dice() * .8)
     if (at) { const z = this.queue.shift(), more = z === 'boss' ? { name: this.map.boss, ...giant(this.map.cast.boss) } : z === 'walker' ? { look: (this.dice() < this.map.cast.army ? 0 : 2) + (this.dice() * 2 | 0) } : {}; this.enter(summon(this, z, [at.x, at.y, at.z], { round: this.round, hard: this.hard[0], many: this.many, ...more }), at) }
   }
   enter(p, h) { if (h.to) p.brain.leap({ over: h.over, b: h.to, time: h.time }, h.v) }
