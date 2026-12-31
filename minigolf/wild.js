@@ -143,7 +143,39 @@ function plaza(b, R = b.r(1.25, 1.6)) {
   const deg = b.r(45, 110), q = b.side(deg), p = b.shape(outline(b, R), [[q * deg * RAD, b.w]]); litter(b, p); b.door(p, 1); b.line(b.r(.4, .7)); return p
 }
 
+// ---- how the way winds, for each place in its own manner
+const bendy = {
+  roundabout: { home: true, in: ['garden'], make(b) {
+    // Around a flower bed, on either side.
+    const R = b.r(1.15, 1.35), r = b.r(.32, .45), deg = b.r(60, 120), q = b.side(deg), p = b.disc(R), n = 14
+    for (let i = 0; i < n; i++) b.bar(p, Math.cos(i / n * TAU) * r, Math.sin(i / n * TAU) * r, Math.cos((i + 1) / n * TAU) * r, Math.sin((i + 1) / n * TAU) * r)
+    b.hole.deco.push({ kind: 'bed', p: b.hole.patches.indexOf(p), s: 0, t: 0, r }); b.leave(p, q * deg * RAD); b.line(b.r(.4, .7))
+  } },
+  fall: { home: true, in: ['canyon'], make(b) {
+    // Over a ledge, down to a wide floor, and on to a side from there.
+    const h = b.r(.25, .4), deg = b.r(60, 105), q = b.side(deg), l = b.line(b.r(.5, .8)); open(b); go(b, .02); b.at.y -= h; b.last = { kind: 'disc', w: b.w }
+    const p = b.shape(OUTLINES.shard(b.r(1.3, 1.5), b), [[q * deg * RAD, b.w]], { apart: 'open' }); if (b.d) b.strew(p, 1, .8, (s, t) => b.post(p, s, t, .1), .35); b.door(p, 1); b.line(b.r(.4, .7))
+  } },
+  jag: { home: true, in: ['volcano'], make(b) {
+    // Sharp corners, like a crack in the ground.
+    let q = b.pick([-1, 1]); for (let i = 0; i < 2 + b.maybe(.5); i++, q = -q) { const p = b.shape(spiky(5, .72, b.r(0, .2))(b.w * .5 + .5), [[q * b.r(50, 80) * RAD, b.w * .9]]); b.door(p, 1); b.line(b.r(.35, .8)) }
+  } },
+  dock: { home: true, in: ['harbor'], make(b) {
+    // A square landing with bollards, and off it at a right angle, not in its middle.
+    const q = b.side(90), X = b.r(.95, 1.2), Z = b.r(.85, 1.1), p = b.shape(box(X, Z), [[q * Math.PI / 2, b.w]]); for (const e of [-1, 1]) b.post(p, p.mid + e * (X - .2), -q * b.m * (Z - .2), .08); if (b.d) b.strew(p, 1, .7, (s, t) => b.post(p, s, t, .1), .4); b.door(p, 1); b.line(b.r(.5, 1))
+  } },
+  yard: { home: true, in: ['fort'], make(b) {
+    // A courtyard with a pillar in each quarter.
+    const q = b.side(90), X = b.r(1.05, 1.25), k = X * .48, p = b.shape(box(X, X, .16), [[q * Math.PI / 2, b.w]]); for (const e of [-1, 1]) for (const f of [-1, 1]) b.block(p, p.mid + e * k, f * k, .2, .2); b.door(p, 1); b.line(b.r(.5, .9))
+  } },
+  comb: { home: true, in: ['orbit'], make(b) {
+    // Cells like in a honeycomb, each off another side of the last one.
+    let q = b.side(60); for (let i = 0; i < 2; i++) { const p = b.shape(round(() => b.w * .5 + .42, 6), [[q * Math.PI / 3, b.w * .85]]); if (b.maybe(.5)) b.post(p, p.mid, 0, .1, 1.3); b.door(p, 1); b.line(.3); if (b.maybe(.4)) q = -q }
+  } }
+}
+
 export const WAYS = {
+  ...bendy,
   plaza: { often: 2, make: b => plaza(b) },
   fold: { often: 1.3, from: 3, make(b) {
     // There and back again, close enough for a shortcut.
@@ -400,9 +432,9 @@ export const MORE = {
   } },
   creek: { name: 'The creek', make(b) {
     const { d } = b, n = 2 + (d > 1), L = n * .95 + 1.3, W = b.r(1.95, 2.2), q = b.maybe(.5) ? 1 : -1, r = b.r(.3, .36); start(b, b.r(1.2, 1.5)); const p = b.line(L, { w: W, flat: true }), e = W / 2 - r * 2
-    // The water takes the ball past all the walls on the bank, and then over the edge.
+    // Through the gaps on the bank, or in the water past all the walls, if one likes.
     b.zone(p, 'belt', L / 2, q * (W / 2 - r), L / 2, r, { box: true, a: 0, v: .8 + d * .1, water: true }); if (d > 2) p.opens[1].push(q > 0 ? [e, W / 2] : [-W / 2, -e])
-    const o = [.5, .36, .28, .24][d]; for (let i = 0; i < n; i++) { const s = .7 + i * .95, k = b.r(-W / 2 + .1, e - o - .1); if (i === 1) b.bar(p, s, -q * W / 2, s, q * (e - .03)); else { b.bar(p, s, -q * W / 2, s, q * k); b.bar(p, s, q * (k + o), s, q * (e - .03)) } if (d > 1 && i) b.post(p, s - .45, q * b.r(-W / 2 + .3, e - .2), .07) }
+    const o = [.55, .44, .36, .3][d]; for (let i = 0; i < n; i++) { const s = .7 + i * .95, k = b.r(-W / 2 + .1, e - o - .1); b.bar(p, s, -q * W / 2, s, q * k); b.bar(p, s, q * (k + o), s, q * (e - .03)); if (d > 1 && i) b.post(p, s - .45, q * b.r(-W / 2 + .3, e - .2), .07) }
     b.cup(p, L - b.r(.35, .5), -q * b.r(.05, .55)); b.last = null
   } },
   trapdoors: { name: 'The trapdoors', make(b) {

@@ -76,3 +76,7 @@ test('no number in a hole is broken, and few are hard by being narrow', () => {
   }
   assert.ok(narrow < n * .16, `${narrow} of ${n}`); assert.ok(links > n * .1, `${links} of ${n}`)
 })
+test('the way winds in another manner at each place', () => {
+  const own = SPOTS.map(p => Object.entries(PLACES[p].turns).sort((a, b) => b[1] - a[1])[0][0])
+  assert.equal(new Set(own).size, SPOTS.length)
+})

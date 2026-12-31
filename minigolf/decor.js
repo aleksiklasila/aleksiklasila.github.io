@@ -98,6 +98,9 @@ export function adorn(hole, look, mat, group) {
     } else if (d.kind === 'beacon') {
       for (let i = 0; i < 4; i++) g.add(solid(cyl(d.r - (i + 1) * .035, d.r - i * .035, .34, 18), mat({ color: i % 2 ? '#d8433a' : '#f6f3ea' }), 0, .17 + i * .34, 0))
       g.add(solid(cyl(.24, .24, .04, 18), mat({ color: '#2f3b46' }), 0, 1.38, 0), solid(cyl(.13, .13, .2, 12), new MeshBasicMaterial({ color: '#ffe9a0' }), 0, 1.5, 0), solid(cone(.19, .17, 14), mat({ color: '#d8433a' }), 0, 1.68, 0))
+    } else if (d.kind === 'bed') {
+      g.add(solid(cyl(d.r - .03, d.r - .02, .1, 18), mat({ color: '#6a4a30' }), 0, .05, 0)); const l = []
+      for (let i = 0; i < 16; i++) { const a = i * 2.4, k = Math.sqrt(i / 16) * (d.r - .08); l.push([Math.cos(a) * k, .13, Math.sin(a) * k, 0, 1, .8, 1, ['#ff5d7a', '#ffd23f', '#ffffff', '#b47cff'][i % 4]]) } g.add(many(new SphereGeometry(.05, 7, 5), mat({ color: '#fff' }), l))
     } else if (d.kind === 'pivot') {
       const o = new Mesh(new BoxGeometry(.12, .9, d.w * .8), wood()); o.position.set(0, -.52, 0); g.add(o)
     } else if (d.kind === 'trunk') {
