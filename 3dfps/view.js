@@ -1,5 +1,5 @@
 // What one sees. Takes a Field and draws it, and changes nothing in it.
-import { Scene, PerspectiveCamera, WebGLRenderer, ShaderChunk, BufferGeometry, BufferAttribute, Mesh, MeshLambertMaterial, MeshBasicMaterial, ShaderMaterial, DirectionalLight, HemisphereLight, Group, Color, Vector3, Fog, PlaneGeometry, SphereGeometry, BoxGeometry, Sprite, SpriteMaterial, BackSide, ACESFilmicToneMapping, PCFShadowMap, WebGLRenderTarget, RepeatWrapping, AdditiveBlending, CylinderGeometry } from './lib/three.js'
+import { Scene, PerspectiveCamera, WebGLRenderer, BufferGeometry, BufferAttribute, Mesh, MeshLambertMaterial, MeshBasicMaterial, ShaderMaterial, DirectionalLight, HemisphereLight, Group, Color, Vector3, Fog, PlaneGeometry, SphereGeometry, BoxGeometry, Sprite, SpriteMaterial, BackSide, PCFShadowMap, WebGLRenderTarget, RepeatWrapping, AdditiveBlending, CylinderGeometry } from './lib/three.js'
 import { WEAPONS } from './weapons.js'
 import { World } from './physics.js'
 import { shapes } from './mesh.js'
@@ -19,14 +19,9 @@ import { shut, hot } from './stage.js'
 import { Cam } from './cam.js'
 import { Pace } from './pace.js'
 import { Fx } from './fx.js'
-import { Lean, GRAIN, GRIME } from './lean.js'
+import { Ink, lined } from './ink.js'
 import { dice, clamp, lerp, ahead, TEAMS } from './shared.js'
 
-// The sun's shadow with one look into its map instead of five: the chip mixes four
-// neighbours of it anyway. And none at all on what is turned away from the sun.
-const SHADE = ShaderChunk.shadowmap_pars_fragment.replace(/float phi = interleavedGradientNoise[^;]*;\s*shadow = \([\s\S]*?\) \* 0\.2;/, 'shadow = texture( shadowMap, shadowCoord.xyz );')
-const LIT = ShaderChunk.lights_fragment_begin.replace(/directLight\.visible && receiveShadow \) \? getShadow\( directionalShadowMap/g, 'receiveShadow && dot( geometryNormal, directLight.direction ) > 0.0 ) ? getShadow( directionalShadowMap')
-const cheaper = s => { s.fragmentShader = s.fragmentShader.replace('#include <shadowmap_pars_fragment>', SHADE).replace('#include <lights_fragment_begin>', LIT) }
 const NOISE = `
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }`
@@ -34,10 +29,6 @@ const SKY = `
 uniform vec3 sun, skyLow, skyTop, glow;
 vec3 sky(vec3 d) { float h = max(d.y, 0.); vec3 c = mix(skyLow, skyTop, sqrt(h)); float s = max(dot(d, sun), 0.);
   c += glow * (pow(s, 6.) * .16 + pow(s, 60.) * .3); return c; }`
-// How much each surface shines: how strong, how sharp.
-const SHINE = { deck: [.35, 40], plate: [.55, 46], grate: [.6, 30], panel: [.3, 34], corr: [.3, 26], paint: [.5, 60], steel: [.8, 50], rust: [.12, 12], dark: [.9, 90], vent: [.4, 30], hazard: [.4, 40], concrete: [.1, 14], snow: [.16, 10], screen: [.9, 90], scrap: [.35, 20], crate: [.08, 12], planks: [.1, 14] }
-const WET = { deck: 1, plate: .8, concrete: .8, dirt: .9, gravel: .5, planks: .5, grate: .3 }
-
 // How many can have a dark spot under their feet.
 const SHADES = 44
 // Packs that are for one thing only.
@@ -54,8 +45,7 @@ export class View {
     const r = this.renderer = new WebGLRenderer(context ? { canvas, context } : { canvas, antialias: smooth })
     // Drawn by the processor alone.
     this.weak = /swiftshader|basic render|llvmpipe|software|warp/i.test(this.about.name)
-    r.toneMapping = ACESFilmicToneMapping
-    r.toneMappingExposure = 1.35
+    r.toneMapping = 5 // Our own, see ink.js.
     r.shadowMap.enabled = true
     r.shadowMap.type = PCFShadowMap
     r.shadowMap.autoUpdate = false
@@ -109,8 +99,8 @@ export class View {
     const s = new Soldier({ id: 0, team: 1, look: 0 }, this.cloth())
     g.add(s.body, one(this.packLook), one(this.packMark), one(this.bigLook), one(this.ballLook), one(this.blob), one(this.ringLook), new Sprite(this.tag(label('.', '#ffffff'))), one(this.halo))
     this.scene.add(g)
-    const c = this.cams[0], near = [gunMesh('mako', this.skin), one(this.skin)]
-    if (this.light_) near.push(one(c.lean ??= this.lean.hands()))
+    const c = this.cams[0], near = [gunMesh('mako', c.ink ??= this.ink.hands()), one(this.ink.handLine())]
+    g.add(new Mesh(s.body.geometry, this.ink.line(s.skin.userData, BONES)))
     c.own.add(...near)
     c.flash.visible = true
     c.hands.add(c.flash, c.dot)
@@ -138,10 +128,7 @@ export class View {
     this.dome_ = new HemisphereLight('#ffffff', '#888888', 3)
     scene.add(this.sun, this.sun.target, this.dome_)
     this.air.grain = threads()
-    this.skin = new MeshLambertMaterial({ vertexColors: true, emissive: '#ffffff', emissiveIntensity: .008 })
-    this.skin.onBeforeCompile = s => this.feels(s)
-    this.surfaces = {}
-    this.lean = new Lean(this.air)
+    this.ink = new Ink(this.air)
     this.heavens()
     this.sea()
     this.falling()
@@ -168,7 +155,7 @@ export class View {
   // Puts up another map. Can be done again and again.
   async load(map) {
     if (this.map === map) return this.loading
-    if (!this.skin) { this.setup(); this.seat([]) }
+    if (!this.ink) { this.setup(); this.seat([]) }
     this.map = map
     return this.loading = this.raise(map)
   }
@@ -189,13 +176,14 @@ export class View {
       g.setAttribute('normal', new BufferAttribute(new Float32Array(s.nor), 3))
       g.setAttribute('uv', new BufferAttribute(new Float32Array(s.uv), 2))
       g.setAttribute('color', new BufferAttribute(new Float32Array(s.col), 3))
+      g.setAttribute('rim', new BufferAttribute(new Float32Array(s.rim), 4))
       // Its place in the texture with the light.
       const id = new Float32Array(s.n); for (let i = 0; i < s.n; i++) id[i] = at + i
       g.setAttribute('id', new BufferAttribute(id, 1))
       at += s.n
       const { idx, list } = parts(s)
       g.setIndex(idx)
-      const [kind, gate] = k.split('#'), m = new Mesh(g, this.paintOf(kind))
+      const [kind, gate] = k.split('#'), m = new Mesh(g, kind === 'glow' ? this.bright ??= new MeshBasicMaterial({ color: '#fff3d2', toneMapped: false, vertexColors: true }) : this.ink.surface(kind, this.texture[kind], SKY))
       m.name = k
       cull(m, list)
       m.receiveShadow = kind !== 'glow'
@@ -288,50 +276,9 @@ export class View {
     return b
   }
 
-  // The big or the lean shader of a surface.
-  paintOf(k) { return this.light_ && k !== 'glow' ? this.lean.surface(k, this.texture[k]?.[0], (SHINE[k] || [.08])[0], WET[k] || 0, SKY) : this.surfaces[k] ??= this.surface(k, ...this.texture[k] || []) }
-  // Whether the lean shaders are used. Can change in a match.
-  slim(yes) {
-    if (!!this.light_ === yes) return
-    this.light_ = yes
-    if (!this.skin) return
-    this.sheet.material = yes ? this.lean.water : this.water
-    for (const m of this.solid?.children || []) m.material = this.paintOf(m.name.split('#')[0])
-    for (const [id, s] of this.people) { this.drop(s); this.people.delete(id) }
-    for (const c of this.cams) c.held = null
-  }
-
-  surface(kind, map, slopes) {
-    if (kind === 'glow') return new MeshBasicMaterial({ color: '#fff3d2', toneMapped: false, vertexColors: true })
-    const m = new MeshLambertMaterial({ map: map || null, normalMap: slopes || null, vertexColors: true }), [strong, sharp] = SHINE[kind] || [.08, 12], wet = WET[kind] || 0, air = this.air
-    if (kind === 'screen') { m.emissive = new Color('#4fc3ff'); m.emissiveIntensity = .8 }
-    m.onBeforeCompile = s => {
-      cheaper(s)
-      for (const k of ['sun', 'skyLow', 'skyTop', 'glow', 'wet', 'lamps', 'lit', 'has']) s.uniforms[k] = air[k]
-      s.uniforms.grime = { value: air.grain }
-      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-        attribute float id; uniform highp sampler2D lit; uniform float has; varying vec3 vBake; varying vec3 vAt; varying vec3 vUp;`).replace('#include <begin_vertex>', `#include <begin_vertex>
-        vBake = has > .5 ? texelFetch(lit, ivec2(int(mod(id, ${ROW}.)), int(floor(id / ${ROW}.))), 0).rgb : vec3(.6, .6, .1); vAt = position; vUp = normal;`)
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vBake, vAt, vUp; uniform float wet, lamps; uniform sampler2D grime; ${NOISE} ${SKY} ${GRIME}`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        ${kind === 'screen' ? '' : 'diffuseColor.rgb = grimy(diffuseColor.rgb, grimeAt(vAt, vUp), min(1., vBake.g * 1.25), step(abs(vUp.y), .7));'}
-        float shine = ${strong.toFixed(3)}, sharp = ${sharp.toFixed(1)};
-        ${wet ? `if (vUp.y > .9 && wet > 0.) { float open = smoothstep(.45, .8, vBake.r); float pool = smoothstep(.62 - wet * .16, .74 - wet * .1, noise(vAt.xz * .23) * .72 + noise(vAt.xz * .9) * .28) * open * ${wet.toFixed(2)}; float damp = open * wet * ${(wet * .5).toFixed(2)};
-          normal = normalize(mix(normal, nonPerturbedNormal, pool)); diffuseColor.rgb *= 1. - .5 * max(pool, damp * .8); shine = mix(shine + damp * .3, 1., pool); sharp = mix(sharp, 260., pool); }` : ''}`.replace(slopes ? '' : /nonPerturbedNormal/g, slopes ? '' : 'normal')).replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-        vec3 eye = normalize(vViewPosition);
-        float ao = min(1., vBake.g * 1.25), open = min(1., vBake.r * 1.15);
-        reflectedLight.indirectDiffuse *= (.5 + .6 * open) * (.52 + .48 * ao);
-        reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1., .82, .58) * vBake.b * lamps * 2.1 * (.5 + .5 * ao);
-        #if NUM_DIR_LIGHTS > 0
-          if (dot(normal, directLight.direction) > 0. && directLight.color.r > .01) { float hi = max(dot(normal, normalize(directLight.direction + eye)), 0.); reflectedLight.directDiffuse += directLight.color * pow(hi, sharp) * shine * (.05 + sharp * .0024); }
-        #endif
-        float mirror = shine * open * open;
-        if (mirror > .03) { float gz = 1. - max(dot(normal, eye), 0.), g2 = gz * gz; vec3 back = inverseTransformDirection(reflect(-eye, normal), viewMatrix);
-          reflectedLight.indirectDiffuse += (back.y > 0. ? sky(back) : skyLow * .4) * (.04 + .8 * g2 * g2 * gz) * mirror; }`)
-    }
-    m.customProgramCacheKey = () => kind
-    return m
-  }
+  // slim: fewer corners and lines on whoever is further away, for devices that
+  // cannot keep up. Can change in a match.
+  slim(yes) { this.slim_ = yes }
 
   heavens() {
     // Painted once for each map with all its clouds, then it is only a picture.
@@ -341,7 +288,7 @@ export class View {
       fragmentShader: `precision highp float; varying vec2 at; uniform float cloud; ${NOISE} ${SKY}
       float fbm(vec2 p) { float v = 0., a = .5; for (int i = 0; i < 6; i++) { v += a * noise(p); p = p * 2.03 + 17.; a *= .5; } return v; }
       void main() { float a = at.x * 6.28318, h = at.y * at.y * 1.5708; vec3 d = vec3(sin(a) * cos(h), sin(h), cos(a) * cos(h)); vec3 c = sky(d);
-        vec2 p = d.xz / (d.y + .16) * 1.5; float n = fbm(p + fbm(p * .7) * .8), k = smoothstep(cloud, cloud + .34, n) * smoothstep(.0, .14, d.y); float lit = smoothstep(.9, .4, fbm(p + sun.xz * .35));
+        vec2 p = d.xz / (d.y + .16) * 1.5; float n = fbm(p + fbm(p * .7) * .8), k = (smoothstep(cloud + .06, cloud + .09, n) * .55 + smoothstep(cloud + .17, cloud + .2, n) * .45) * smoothstep(.0, .14, d.y), m = fbm(p + sun.xz * .35), lit = smoothstep(.74, .71, m) * .35 + smoothstep(.62, .59, m) * .35 + smoothstep(.5, .47, m) * .3;
         vec3 cloud = mix(mix(skyLow, skyTop, .45) * .82, mix(skyLow, vec3(1.), .55) * (.6 + .5 * glow), lit); c = mix(c, cloud, k * .85);
         float s = dot(d, sun); c += glow * smoothstep(.9994, .9998, s) * 2.4 * (1. - k); gl_FragColor = sRGBTransferOETF(vec4(clamp(c, 0., 1.), 1.)); }` })
     const quad = new Mesh(new PlaneGeometry(2, 2), mat)
@@ -366,9 +313,9 @@ export class View {
   }
 
   sea() {
-    const paint = (more, noise) => new ShaderMaterial({ uniforms: { ...this.air, ...more },
+    const water = new ShaderMaterial({ uniforms: { ...this.air, pools: { value: this.ink.pools } },
       vertexShader: 'varying vec3 p; void main() { vec4 w = modelMatrix * vec4(position, 1.); p = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: `precision highp float; varying vec3 p; uniform float t; uniform vec3 haze; ${noise} ${SKY}
+      fragmentShader: `precision highp float; varying vec3 p; uniform float t; uniform vec3 haze; uniform sampler2D pools; float noise(vec2 p) { return texture2D(pools, p * .03125).g; } ${SKY}
       float wave(vec2 q) { return noise(q * .16 + t * vec2(.22, .13)) * 1.7 + noise(q * .43 - t * vec2(.2, .34)) * .8 + noise(q * 1.25 + t * vec2(.5, -.3)) * .3; }
       void main() { vec3 v = cameraPosition - p; float far = length(v); v /= far; vec2 q = p.xz; float e = .25 + far * .006, h = wave(q);
         vec3 n = normalize(vec3((h - wave(q + vec2(e, 0.))) / e, 1.5 + far * .012, (h - wave(q + vec2(0., e))) / e));
@@ -376,9 +323,7 @@ export class View {
         vec3 deep = mix(vec3(.012, .085, .12), vec3(.03, .20, .23), smoothstep(1., 2.3, h)); deep *= .35 + skyLow; vec3 c = mix(deep, sky(r) * .85, clamp(f, 0., .85));
         c += glow * pow(max(dot(r, sun), 0.), 220.) * 2.4; c = mix(c, vec3(.75, .84, .86), smoothstep(2.12, 2.6, h) * .4 * smoothstep(220., 20., far));
         c = mix(c, haze, smoothstep(120., 900., far)); gl_FragColor = vec4(c, 1.); \n#include <colorspace_fragment>\n }` })
-    this.water = paint({}, NOISE)
-    this.lean.water = paint({ pools: { value: this.lean.pools } }, 'uniform sampler2D pools; float noise(vec2 p) { return texture2D(pools, p * .03125).g; }')
-    const m = new Mesh(new PlaneGeometry(2400, 2400), this.light_ ? this.lean.water : this.water)
+    const m = new Mesh(new PlaneGeometry(2400, 2400), water)
     m.rotation.x = -Math.PI / 2
     m.renderOrder = 2
     this.sheet = m
@@ -489,9 +434,9 @@ export class View {
 
   // A picture of a gun from the side, for the menu.
   portrait(key) {
-    const w = 320, h = 92, scene = new Scene(), at = gunMesh(key, this.skin), long = -at.at.muzzle[2] + (at.at.small ? .12 : .4), cam = new PerspectiveCamera(20, w / h, .1, 20), t = new WebGLRenderTarget(w, h, { samples: 4 }), sun = new DirectionalLight('#fff0dc', 3.4)
+    const w = 320, h = 92, scene = new Scene(), look = this.ink.hands(), at = lined(gunMesh(key, look), this.ink.handLine()), long = -at.at.muzzle[2] + (at.at.small ? .12 : .4), cam = new PerspectiveCamera(20, w / h, .1, 20), t = new WebGLRenderTarget(w, h, { samples: 4 }), sun = new DirectionalLight('#fff0dc', 3.4)
     sun.position.set(2, 4, 3)
-    scene.add(at, sun, new HemisphereLight('#dfeaf2', '#8a8f8a', 3.2))
+    scene.add(at); Ink.hold(look, sun, new HemisphereLight('#dfeaf2', '#8a8f8a', 3.2)); look.uniforms.sunAt.value.set(.35, .8, .5).normalize()
     at.rotation.y = -Math.PI / 2
     cam.position.set((-at.at.muzzle[2] - (at.at.small ? .06 : .36)) / 2, .02, Math.max(long / 2 / Math.tan(.176) / (w / h) * 1.1, .75))
     const r = this.renderer, px = new Uint8Array(w * h * 4), c = document.createElement('canvas')
@@ -500,8 +445,8 @@ export class View {
     r.setRenderTarget(null); t.dispose()
     c.width = w; c.height = h
     const g = c.getContext('2d'), d = g.createImageData(w, h)
-    // Tone and gamma are for the screen only, so here by hand, and upside down.
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4, o = ((h - 1 - y) * w + x) * 4; for (let k = 0; k < 3; k++) d.data[o + k] = 255 * Math.min(1, (px[i + k] / 255) ** .4545 * 1.15); d.data[o + 3] = px[i + 3] }
+    // It comes upside down.
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4, o = ((h - 1 - y) * w + x) * 4; for (let k = 0; k < 3; k++) d.data[o + k] = px[i + k]; d.data[o + 3] = px[i + 3] }
     g.putImageData(d, 0, 0)
     return c
   }
@@ -517,41 +462,13 @@ export class View {
     this.seat([])
     if (this.ring) { this.scene.remove(this.ring); this.ring.geometry.dispose(); this.ring = null }
   }
-  drop(s) { this.scene.remove(s.body); s.skin.dispose(); if (s.name) { this.scene.remove(s.name); s.name.material.map.dispose(); s.name.material.dispose() } }
+  drop(s) { this.scene.remove(s.body); s.skin.dispose(); s.line?.material.dispose(); if (s.name) { this.scene.remove(s.name); s.name.material.map.dispose(); s.name.material.dispose() } }
 
   // Each soldier has their own, with the light of where they stand.
   cloth() {
-    if (this.light_) {
-      const own = { sunny_: { value: 1 }, room: { value: 1 }, bones: { value: new Float32Array(BONES * 16) } }, m = this.lean.cloth(own, BONES)
-      m.userData = { sunny: own.sunny_, room: own.room, bones: own.bones }
-      return m
-    }
-    const m = this.skin.clone(), u = m.userData = { sunny: { value: 1 }, room: { value: 1 }, bones: { value: new Float32Array(BONES * 16) } }
-    m.onBeforeCompile = s => {
-      cheaper(s)
-      Object.assign(s.uniforms, u, { skyLow: this.air.skyLow })
-      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute vec3 bone; uniform mat4 bones[${BONES}];`)
-        .replace('#include <beginnormal_vertex>', 'mat4 own = bones[int(bone.x)] * (1. - bone.z) + bones[int(bone.y)] * bone.z; vec3 objectNormal = mat3(own) * normal;').replace('#include <begin_vertex>', 'vec3 transformed = (own * vec4(position, 1.)).xyz;')
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float sunny, room; uniform vec3 skyLow;').replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-        reflectedLight.directDiffuse *= sunny; reflectedLight.indirectDiffuse *= .42 + .58 * room; reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1., .82, .58) * (1. - room) * .42;
-        float rim = pow(1. - max(dot(normalize(vNormal), normalize(vViewPosition)), 0.), 3.); reflectedLight.indirectDiffuse += skyLow * rim * (.03 + .08 * room);`)
-      this.feels(s)
-    }
-    m.customProgramCacheKey = () => 'cloth'
+    const v = value => ({ value }), own = { sunny_: v(1), room: v(1), bones: v(new Float32Array(BONES * 16)) }, m = this.ink.cloth(own, BONES)
+    m.userData = { sunny: own.sunny_, room: own.room, bones: own.bones }
     return m
-  }
-
-  // Threads, spots and shine on a big shader.
-  feels(s) {
-    s.uniforms.grain = { value: this.air.grain }
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 feel; varying vec4 vFeel;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFeel = feel;').replace('void main() {', 'void main() { vFeel = feel;')
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform sampler2D grain; varying vec4 vFeel; ${GRAIN}`).replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = grained(diffuseColor.rgb, vFeel.xyz, 1.4 - vFeel.w * .7, vec3(.042, .003, .002));')
-      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-        { vec3 E = normalize(vViewPosition), N = normalize(vNormal); float g = vFeel.w;
-        #if NUM_DIR_LIGHTS > 0
-          reflectedLight.directDiffuse += directionalLights[0].color * RECIPROCAL_PI * (g * .8 * pow(max(dot(N, normalize(E + directionalLights[0].direction)), 0.), 14. + 60. * g)) * step(.0001, dot(reflectedLight.directDiffuse, vec3(1.)));
-        #endif
-          vec3 up = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz); reflectedLight.indirectDiffuse += reflectedLight.indirectDiffuse * 0. + g * .1 * pow(max(dot(N, normalize(E + up)), 0.), 6. + 22. * g); }`)
   }
 
   person(f, p) {
@@ -561,6 +478,7 @@ export class View {
     s = p.zed && beast(formOf(p.zed, p.look)) ? new Beast(p, this.cloth()) : p.zed ? new Undead(p, this.cloth(), this.map.site) : new Soldier(p, this.cloth())
     Object.assign(s, { team: p.team, look: p.look, zed: p.zed, gone: 0 })
     this.scene.add(s.body)
+    s.line = new Mesh(s.body.geometry, this.ink.line(s.skin.userData, BONES)); s.body.add(s.line)
     if (f.rules.teams && !p.zed) {
       s.name = new Sprite(this.tag(label(p.name, TEAMS[p.team].color)))
       s.name.scale.set(.17, .0425, 1)
@@ -596,14 +514,14 @@ export class View {
 
   // For one of the views: not the own body, and the names of the own side.
   seen(f, me, eye, zoom = 1) {
-    const near = (this.light_ ? 7 : 13) / Math.sqrt(this.cams.length) * zoom
+    const near = (this.slim_ ? 7 : 13) / Math.sqrt(this.cams.length) * zoom
     this.eye_ = eye
     const spots = this.feet.geometry.attributes.position, S = .65
     let n = 0
     for (const p of f.soldiers) {
       const s = this.people.get(p.id), own = p === me
       // Who is far away needs fewer corners.
-      if (s.shown) { const c = this.eye_, b = s.body.position, d = Math.hypot(b.x - c.x, b.y - c.y, b.z - c.z); s.far(d > near * (s.near ? 1.12 : 1)); s.near = d <= near }
+      if (s.shown) { const c = this.eye_, b = s.body.position, d = Math.hypot(b.x - c.x, b.y - c.y, b.z - c.z); s.far(d > near * (s.near ? 1.12 : 1)); s.near = d <= near; s.line.geometry = s.body.geometry; s.line.visible = d < near * 2.6 }
       s.body.visible = s.shown && !(own && p.alive) && (own || s.gone < 2.9)
       if (s.body.visible && s.at && n < SHADES) { const [x, y, z] = s.at; spots.array.set([x - S, y, z - S, x + S, y, z - S, x + S, y, z + S, x - S, y, z + S], n++ * 12) }
       if (s.name) s.name.visible = !own && p.life > 0 && p.alive && me.alive && p.team === me.team
@@ -704,8 +622,8 @@ export class View {
   keepUp(ms) {
     const s = this.pace.add(ms, this.scale, this.best)
     if (!s) return
-    // Cheaper light first, which is hardly seen, and only then fewer pixels.
-    if (s < this.scale && !this.light_) { this.slim(true); this.pace.reset(); return }
+    // Simpler bodies far away first, which is hardly seen, and only then fewer pixels.
+    if (s < this.scale && !this.slim_) { this.slim(true); this.pace.reset(); return }
     this.scale = s
     this.resize()
   }
@@ -722,8 +640,8 @@ export class View {
     const r = this.renderer, many = this.cams.length > 1, timed = this.measures && this.watch()
     r.info.autoReset = false
     r.info.reset()
-    // The first picture of a map also draws its shadow, which the lean ones need.
-    this.lean.weather(this.sun, this.dome_, this.scene.fog)
+    // The first picture of a map also draws its shadow, which all others need.
+    this.ink.weather(this.sun, this.dome_, this.scene.fog)
     this.cams.forEach((c, i) => {
       const hands = c.aim(f, looks[i], k, dt), [x, y, w, h] = c.part
       this.dome.position.copy(c.camera.position)

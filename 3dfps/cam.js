@@ -5,7 +5,7 @@ import { eye } from './physics.js'
 import { gunMesh, gunShape } from './guns.js'
 import { Clay } from './models.js'
 import { armShape, clawShape } from './arms.js'
-import { Lean } from './lean.js'
+import { Ink, lined } from './ink.js'
 import { clamp, lerp, ahead, turn, yawTo } from './shared.js'
 
 let brass = null
@@ -45,7 +45,7 @@ export class Cam {
     if (this.held !== who) {
       this.held = who
       this.hands.clear()
-      const skin = this.skin = view.light_ ? this.lean ??= view.lean.hands() : view.skin
+      const skin = this.skin = this.ink ??= view.ink.hands()
       this.gun = gunMesh(key, skin)
       this.right = new Mesh(armShape(p.team, p.look, 'grip'), skin)
       this.left = new Mesh(armShape(p.team, p.look, at.small ? 'over' : 'under'), skin)
@@ -54,6 +54,7 @@ export class Cam {
       if (at.hole) { this.dot.position.set(...at.hole); this.gun.add(this.dot) }
       this.flash.position.set(...at.muzzle)
       this.gun.add(this.flash)
+      lined(this.gun, view.ink.handLine())
       this.hands.add(this.gun)
       this.shots = p.shots
       this.shotFor = 9; this.round = this.rounds = 0
@@ -113,7 +114,7 @@ export class Cam {
     if (!(view.frames % 6)) this.lit = view.world.ray(p.x, p.y + 1.5, p.z, ...view.air.sun.value.toArray(), 90) >= 90 ? 1 : 0
     this.sun.intensity += ((this.lit ? view.mood.power * .75 : .2) - this.sun.intensity) * Math.min(1, dt * 7)
     this.dome.intensity += (view.mood.fill * .8 * (.68 + .32 * view.roomy(p)) - this.dome.intensity) * Math.min(1, dt * 4)
-    if (this.skin === this.lean) Lean.hold(this.lean, this.sun, this.dome)
+    Ink.hold(this.ink, this.sun, this.dome)
   }
 
   // The own hands of an infected: one after the other goes across.
@@ -122,8 +123,8 @@ export class Cam {
     if (this.held !== who) {
       this.held = who
       this.hands.clear()
-      const skin = this.skin = view.light_ ? this.lean ??= view.lean.hands() : view.skin
-      this.hand = [-1, 1].map(s => { const m = new Mesh(clawShape(p.look % 3, s), skin); this.hands.add(m); return m })
+      const skin = this.skin = this.ink ??= view.ink.hands()
+      this.hand = [-1, 1].map(s => { const m = new Mesh(clawShape(p.look % 3, s), skin); this.hands.add(lined(m, view.ink.handLine())); return m })
       this.gun = new Group()
       this.swing = 0
     }

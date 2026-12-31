@@ -18,7 +18,8 @@ const creased = (much, s) => (x, y, z) => folds(x, y, z, s) * much * (.45 + .55 
 const worn = (x, y, z, w) => { const d = ease(.55, .05, y) * .35 + noise(x * 5, y * 5, z * 5) * .16; for (let i = 0; i < 3; i++) w.ink[i] = w.ink[i] * (1 - d) + [.1, .085, .065][i] * d }
 
 // How coarse those are that one sees from afar.
-export const FAR = 2.1
+// And those that are close: in flat tones nobody misses the corners in between.
+export const NEAR = 1.45, FAR = 2.1
 // The body alone, for all guns. coarse: larger for who is far away.
 function body(team, look, coarse) {
   const gear = look % 4
@@ -65,10 +66,10 @@ function body(team, look, coarse) {
   } else if (gear === 1) top.egg(0, 1.705, .016, .087, .085, .108).slab(0, 1.57, 0, .2, .108, .2, .01, { cut: true, k: .006 }).slab(0, 1.694, -.135, .064, .012, .054, .009, { rx: -.18, k: .012 }).both(s => top.egg(s * .092, 1.65, .01, .02, .036, .03, { color: BLACK, stain: 0, gloss: .3 }))
   else top.egg(0, 1.71, .014, .088, .082, .108).slab(0, 1.57, 0, .2, .118, .2, .01, { cut: true, k: .006 });
   // The brim is thinner than this form can be: from near it is another one, see below.
-  if (gear === 3 && coarse > 1) top.egg(0, 1.7, .01, .15, .012, .165, { k: .014 })
+  if (gear === 3 && coarse > NEAR) top.egg(0, 1.7, .01, .15, .012, .165, { k: .014 })
   add(top)
   const seen = bare(out)
-  if (coarse > 1) return settled(seen)
+  if (coarse > NEAR) return settled(seen)
   const eyes = new Clay()
   if (gas) lenses(eyes, { twin }); else if (tied) shades(eyes)
   else if (gear === 0) goggles(eyes, team === 2 ? '#6a4a30' : '#4c5f63')
@@ -94,16 +95,16 @@ function rough(c) {
 }
 recipe('soldier', body)
 // The bodies of all these, to be there when they are seen.
-export const muster = l => { for (const c of [FAR, 1]) for (const { team, look, zed } of l) if (!zed) ask('soldier', [team, look, c]) }
+export const muster = l => { for (const c of [FAR, NEAR]) for (const { team, look, zed } of l) if (!zed) ask('soldier', [team, look, c]) }
 // With a gun as one shape, as every single mesh is a command of its own for the
 // graphics chip.
 const whole = {}, held = {}
-export function dressed(team, look, key, coarse = 1) {
+export function dressed(team, look, key, coarse = NEAR) {
   const id = `${team}/${look}/${key}/${coarse}`
   if (whole[id]) return whole[id]
-  const b = get('soldier', [team, look, coarse], coarse > 1)
+  const b = get('soldier', [team, look, coarse], coarse > NEAR)
   if (!b) return dressed(team, look, key, FAR)
-  const g = held[key + coarse] ??= geometry(packed(gunShape(key).clays.reduce((o, c) => clip(o, coarse > 1 ? rough(c) : c, HELD), heap())))
+  const g = held[key + coarse] ??= geometry(packed(gunShape(key).clays.reduce((o, c) => clip(o, coarse > NEAR ? rough(c) : c, HELD), heap())))
   return whole[id] = bounds(joined(b, g), 1.7)
 }
 // For leaving out who is not in view, in any pose.
@@ -118,7 +119,7 @@ export class Soldier extends Frame {
     this.p = p
     this.phase = this.down = this.low = this.yaw = this.kick = 0
     if (shape) this.shapes = shape; else this.hold('mako')
-    this.body = new Mesh(this.shapes(1), material)
+    this.body = new Mesh(this.shapes(NEAR), material)
     this.body.receiveShadow = true
   }
   hold(key) {
@@ -126,11 +127,11 @@ export class Soldier extends Frame {
     const { team, look } = this.p
     this.key = key
     this.shapes = c => dressed(team, look, key, c)
-    if (this.body) this.body.geometry = this.shapes(1)
+    if (this.body) this.body.geometry = this.shapes(NEAR)
     this.gun.at = gunShape(key)
   }
   // From far away a body with fewer corners does.
-  far(yes) { const g = this.shapes(yes ? FAR : 1); if (this.body.geometry !== g) this.body.geometry = g }
+  far(yes) { const g = this.shapes(yes ? FAR : NEAR); if (this.body.geometry !== g) this.body.geometry = g }
 
   pose() {
     this.write(this.skin.userData.bones.value)

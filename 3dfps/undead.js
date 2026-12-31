@@ -5,7 +5,7 @@ import { ink } from './mesh.js'
 import { Clay, GLOSS } from './models.js'
 import { Form, heap, bare, clip, folds, noise, ease } from './sculpt.js'
 import { follows, settle, face, hand, JOINT, HEAD, CHEST } from './body.js'
-import { Soldier, bounds, FAR } from './soldier.js'
+import { Soldier, bounds, NEAR, FAR } from './soldier.js'
 import { gasmask, lenses, scarf, sack, muzzle, balaclava } from './masks.js'
 import { recipe, ask, get } from './forge.js'
 
@@ -163,14 +163,14 @@ function shape(kind, look, site, coarse) {
   return seen
 }
 recipe('undead', shape)
-const form = (...a) => { const g = get('undead', a, a[3] > 1) || form(a[0], a[1], a[2], FAR); return g.boundingSphere ? g : bounds(g, 2.6) }
+const form = (...a) => { const g = get('undead', a, a[3] > NEAR) || form(a[0], a[1], a[2], FAR); return g.boundingSphere ? g : bounds(g, 2.6) }
 // Only the plain ones are not all the same.
 const looks = kind => kind === 'walker' ? LOOKS : kind === 'sick' ? 3 : 1
 // All that may come on this map, before the first of them does.
-export const ready = map => { for (const c of [FAR, 1]) for (const k of ['walker', ...map.foes].filter(k => KINDS[k])) for (let i = 0; i < looks(k); i++) ask('undead', [k, i, map.site, c]) }
+export const ready = map => { for (const c of [FAR, NEAR]) for (const k of ['walker', ...map.foes].filter(k => KINDS[k])) for (let i = 0; i < looks(k); i++) ask('undead', [k, i, map.site, c]) }
 
 // The infected of a match among people, and the hands of those who become one.
-export const infected = map => { for (let i = 0; i < 3; i++) { for (const c of [FAR, 1]) ask('undead', ['sick', i, map.site, c]); for (const s of [-1, 1]) ask('claw', [i, s]) } for (const c of [FAR, 1]) ask('undead', ['host', 0, map.site, c]) }
+export const infected = map => { for (let i = 0; i < 3; i++) { for (const c of [FAR, NEAR]) ask('undead', ['sick', i, map.site, c]); for (const s of [-1, 1]) ask('claw', [i, s]) } for (const c of [FAR, NEAR]) ask('undead', ['host', 0, map.site, c]) }
 
 const mix = (a, b, t) => a + (b - a) * t
 export class Undead extends Soldier {

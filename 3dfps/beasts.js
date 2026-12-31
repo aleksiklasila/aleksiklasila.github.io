@@ -7,7 +7,7 @@ import { ink } from './mesh.js'
 import { Clay } from './models.js'
 import { Form, heap, bare, clip, noise, ease } from './sculpt.js'
 import { recipe, ask, get } from './forge.js'
-import { bounds, FAR } from './soldier.js'
+import { bounds, NEAR, FAR } from './soldier.js'
 import { formOf } from './zeds.js'
 
 const glow = (c, k = 3) => ink(c).map(v => v * k), BONE = '#c9bd9c', CLAW = '#2b2620', BLOOD = [.1, .012, .01], PI = Math.PI
@@ -163,7 +163,7 @@ function spider(k, coarse) {
     a.paint = (x, y, z, w, n) => { dirty(x, y, z, w, .4); if (z > .14) { const u = Math.abs(x) / slim, v = (z - .4) / E, m = Math.abs(u - .075 - Math.sin(v * 24) * .035) < .022 && n[1] > .1 || Math.abs(Math.sin(v * 21)) > .93 && n[1] < .5; if (m) to(w, bar, .85) } else if (Math.abs(x) < .016 || Math.abs(Math.abs(x) - .07) < .012) to(w, bar, .5) }
     add(a)
   }
-  const seen = bare(out), low = coarse > 1, N = low ? 5 : 7
+  const seen = bare(out), low = coarse > NEAR, N = low ? 5 : 7
   // The legs are the same from afar, only with fewer corners.
   for (let i = 0; i < 4; i++) both((s, j) => {
     const c = new Clay(), a = [-1.02, -.36, .3, .98][i] , l = crab ? [.62, .7, .72, .66][i] : [.94, .84, .84, 1][i] * slim, dx = Math.cos(a) * s, dz = Math.sin(a), z0 = -.15 + i * .1, at = (d, y) => [s * .13 + dx * d, y, z0 + dz * d], r = crab ? 1.5 : k.eggs ? 1.15 : slim
@@ -188,7 +188,7 @@ function spider(k, coarse) {
 // ================ many small ones: a bone for each
 const RATS = 12, FUR = ['#4a4038', '#5d5046', '#36302c', '#6e6256']
 function pack(k, coarse) {
-  const seen = heap(), low = coarse > 1
+  const seen = heap(), low = coarse > NEAR
   for (let i = 0; i < RATS; i++) {
     const c = new Clay(), f = FUR[i % 4], g = .9 + (i * 7 % 5) * .08, N = low ? 4 : 6
     if (low) c.limb([0, .07 * g, .1 * g], [0, .065 * g, -.1 * g], .055 * g, .04 * g, f, 5).limb([0, .065 * g, -.1 * g], [0, .055 * g, -.2 * g], .035 * g, .01, f, 5).limb([0, .06 * g, .14 * g], [.03, .025, .38 * g], .009, .003, '#8d6a60', 4)
@@ -204,8 +204,8 @@ function pack(k, coarse) {
 }
 const SHAPE = { lizard, dog, spider, pack }
 recipe('beast', (form, coarse) => SHAPE[LOOK[form].rig](LOOK[form], coarse))
-const shape = (form, coarse) => { const g = get('beast', [form, coarse], coarse > 1) || shape(form, FAR); return g.boundingSphere ? g : bounds(g, 2.4) }
-export const breed = forms => { for (const c of [FAR, 1]) for (const f of forms) if (LOOK[f]) ask('beast', [f, c]) }
+const shape = (form, coarse) => { const g = get('beast', [form, coarse], coarse > NEAR) || shape(form, FAR); return g.boundingSphere ? g : bounds(g, 2.4) }
+export const breed = forms => { for (const c of [FAR, NEAR]) for (const f of forms) if (LOOK[f]) ask('beast', [f, c]) }
 
 // ---- how they go
 export class Beast {
@@ -224,7 +224,7 @@ export class Beast {
   hold() { }
   claw() { this.swing = 1; this.side = !this.side }
   roar() { this.howl = 1 }
-  far(yes) { const g = shape(this.form, yes ? FAR : 1); if (this.body.geometry !== g) this.body.geometry = g }
+  far(yes) { const g = shape(this.form, yes ? FAR : NEAR); if (this.body.geometry !== g) this.body.geometry = g }
 
   show(p, dt) {
     const speed = Math.hypot(p.vx, p.vz), f0 = this.down = p.alive ? 0 : Math.min(1, this.down + dt * 2.4), f = f0 * f0 * (3 - 2 * f0)

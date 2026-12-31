@@ -4,6 +4,16 @@ import { dice } from './shared.js'
 
 const draw = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); f(g, w, h, dice(w * 7 + h + f.toString().length)); return c }
 
+// Flat patches in few tones, as if put down with a wide brush.
+function flat(c, tones = 8, strong = 1.12) {
+  const g = c.getContext('2d'), w = c.width, h = c.height, d = g.getImageData(0, 0, w, h), p = d.data
+  for (let i = 0; i < p.length; i += 4) {
+    const l = Math.max(1, p[i] * .3 + p[i + 1] * .59 + p[i + 2] * .11), v = l / 255 * tones, n = Math.floor(v), k = Math.min(1, Math.max(0, (v - n - .4) / .2)), q = (n + k * k * (3 - 2 * k)) / tones * 255 / l
+    for (let j = 0; j < 3; j++) p[i + j] = (l + (p[i + j] - l) * strong) * q
+  }
+  g.putImageData(d, 0, 0)
+  return c
+}
 function texture(c, sx, sy = sx, wrap = true) {
   const t = new CanvasTexture(c)
   t.colorSpace = SRGBColorSpace
@@ -27,6 +37,7 @@ function spots(g, w, h, r, n, color, big, alpha) {
   }
 }
 function grain(g, w, h, r, much) {
+  much *= .25
   const d = g.getImageData(0, 0, w, h)
   for (let i = 0; i < d.data.length; i += 4) { const v = (r() - .5) * much; d.data[i] += v; d.data[i + 1] += v; d.data[i + 2] += v }
   g.putImageData(d, 0, 0)
@@ -144,29 +155,11 @@ export function materials() {
     for (let i = 0; i < 420; i++) { const c = [[150, 84, 54], [120, 122, 124], [170, 150, 120], [84, 104, 118], [152, 132, 60], [90, 74, 66]][r() * 6 | 0], v = .95 + r() * .55; g.save(); g.translate(r() * w, r() * h); g.rotate(r() * 6); g.fillStyle = `rgb(${c.map(o => o * v)})`; const a = 12 + r() * 60, b = 5 + r() * 22; g.fillRect(-a / 2, -b / 2, a, b); g.fillStyle = 'rgba(255,255,255,.2)'; g.fillRect(-a / 2, -b / 2, a, 2); g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(-a / 2, b / 2 - 3, a, 3); g.restore() }
     spots(g, w, h, r, 14, '60,48,40', 60, .3); grain(g, w, h, r, 12)
   }), 3)]
-  // How rough each of them is, taken from how dark its spots are.
-  for (const [k, deep] of Object.entries({ deck: 1.1, plate: 1.5, grate: 1.6, panel: 1, corr: 3.8, concrete: 1, brick: 1.7, planks: 1.4, crate: 1.6, snow: 1.3, gravel: 2, dirt: 1.5, rock: 1.8, plaster: 1, sand: 1.2, scrap: 2.2, vent: 2, rust: .8 })) if (m[k]) m[k][1] = relief(m[k][0], deep)
+  for (const k in m) { m[k] = m[k][0]; flat(m[k].image) }
   return m
 }
 function cracks(g, w, h, r, n, c) { for (let i = 0; i < n; i++) { let x = r() * w, y = r() * h, a = r() * 6; g.strokeStyle = c; g.lineWidth = .8 + r() * 1.4; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 9; k++) { a += (r() - .5) * 1.2; x += Math.cos(a) * 16; y += Math.sin(a) * 16; g.lineTo(x, y) } g.stroke() } }
 function stones(g, w, h, r, n, a, b) { for (let i = 0; i < n; i++) { const x = r() * w, y = r() * h, s = a + r() * (b - a), v = 90 + r() * 130; g.fillStyle = 'rgba(30,28,26,.4)'; g.beginPath(); g.ellipse(x + 1, y + 1.5, s, s * .75, r() * 3, 0, 7); g.fill(); g.fillStyle = `rgb(${v},${v * .97},${v * .92})`; g.beginPath(); g.ellipse(x, y, s * .9, s * .65, r() * 3, 0, 7); g.fill() } }
-// The slopes of a picture, light being high.
-function relief(t, deep) {
-  const c = t.image, w = c.width, h = c.height, o = document.createElement('canvas'), g = o.getContext('2d'), a = c.getContext('2d').getImageData(0, 0, w, h).data, d = g.createImageData(w, h)
-  o.width = w; o.height = h
-  const v = new Float32Array(w * h)
-  for (let i = 0; i < v.length; i++) v[i] = (a[i * 4] * .3 + a[i * 4 + 1] * .59 + a[i * 4 + 2] * .11) / 255
-  const at = (x, y) => v[(y + h) % h * w + (x + w) % w]
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const p = (at(x - 1, y) - at(x + 1, y)) * deep * 2, q = (at(x, y + 1) - at(x, y - 1)) * deep * 2, l = Math.hypot(p, q, 1), i = (y * w + x) * 4
-    d.data[i] = (p / l * .5 + .5) * 255; d.data[i + 1] = (q / l * .5 + .5) * 255; d.data[i + 2] = (1 / l * .5 + .5) * 255; d.data[i + 3] = 255
-  }
-  g.putImageData(d, 0, 0)
-  const n = texture(o, 1, 1, t.wrapS === RepeatWrapping)
-  n.colorSpace = NoColorSpace; n.repeat.copy(t.repeat)
-  return n
-}
-
 // What cloth, skin and guns are covered with. Red: threads and scratches. Green:
 // large spots, for camouflage. Blue: drops and runs.
 export function threads() {

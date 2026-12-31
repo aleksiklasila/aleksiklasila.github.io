@@ -9,26 +9,30 @@ const inks = {}
 export const ink = c => inks[c] ??= [1, 3, 5].map(i => linear(parseInt(c.slice(i, i + 2), 16) / 255))
 
 class Heap {
-  constructor() { this.pos = []; this.nor = []; this.uv = []; this.col = []; this.idx = []; this.mid = [] }
+  constructor() { this.pos = []; this.nor = []; this.uv = []; this.col = []; this.idx = []; this.mid = []; this.rim = [] }
   get n() { return this.pos.length / 3 }
   // mid: a point inside the face, that the light is measured closer to.
-  corner(x, y, z, nx, ny, nz, u, v, c, mx, my, mz) {
+  corner(x, y, z, nx, ny, nz, u, v, c, mx, my, mz, rim) {
+    if (rim) this.rim.push(...rim); else this.rim.push(9, 9, 9, 9)
     this.pos.push(x, y, z); this.nor.push(nx, ny, nz); this.uv.push(u, v); this.col.push(...c); this.mid.push(mx, my, mz)
     return this.n - 1
   }
 }
 
 // A flat piece at o with sides a and b, divided so that light can change on it.
-function sheet(h, o, a, b, n, c, uv, part = PART) {
+function sheet(h, o, a, b, n, c, uv, part = PART, on) {
   const la = Math.hypot(...a), lb = Math.hypot(...b)
   // The edge of something that is painted on is not seen.
   if (la < .014 || lb < .014) return
   const p = Math.max(1, Math.round(la / part)), q = Math.max(1, Math.round(lb / part)), at = h.n
   const mid = [0, 1, 2].map(i => o[i] + a[i] / 2 + b[i] / 2)
+  // How far it is to each edge, for the lines. Not where another one goes on.
+  const k = Math.max(1, .018 / (Math.min(la, lb) * .1)), goes = (u, v, s, l) => on && [.1, .5, .9].every(t => { const at = [0, 1, 2].map(i => o[i] + a[i] * (u ?? t) + b[i] * (v ?? t) + s[i] / l * .03 * (u === 0 || v === 0 ? -1 : 1)); return on(at[0] - n[0] * .03, at[1] - n[1] * .03, at[2] - n[2] * .03) && !on(at[0] + n[0] * .03, at[1] + n[1] * .03, at[2] + n[2] * .03) })
+  const E = [goes(0, null, a, la), goes(1, null, a, la), goes(null, 0, b, lb), goes(null, 1, b, lb)].map(v => v ? 9 : 0)
   for (let j = 0; j <= q; j++) for (let i = 0; i <= p; i++) {
     const s = i / p, t = j / q, x = o[0] + a[0] * s + b[0] * t, y = o[1] + a[1] * s + b[1] * t, z = o[2] + a[2] * s + b[2] * t
     const [u, v] = uv(x, y, z, s, t)
-    h.corner(x, y, z, ...n, u, v, c, ...mid)
+    h.corner(x, y, z, ...n, u, v, c, ...mid, [E[0] + s * la * k, E[1] + (1 - s) * la * k, E[2] + t * lb * k, E[3] + (1 - t) * lb * k])
   }
   for (let j = 0; j < q; j++) for (let i = 0; i < p; i++) {
     const k = at + j * (p + 1) + i
@@ -69,12 +73,12 @@ function box(h, b, c, world, o) {
   const e = .02
   // Tried in many places, or a roof with things at its corners would be missing.
   const four = (f, u, v) => { const n = Math.min(12, Math.ceil(u / .7) + 1), k = Math.min(12, Math.ceil(v / .7) + 1); for (let i = 0; i <= n; i++) for (let j = 0; j <= k; j++) if (!hidden(...f(.02 + .96 * i / n, .02 + .96 * j / k))) return false; return true }
-  if (!four((p, q) => [x1 + w * p, y2 + e, z1 + d * q], w, d)) sheet(h, [x1, y2, z2], [w, 0, 0], [0, 0, -d], [0, 1, 0], c, side || ((x, y, z) => [x, -z]), part)
-  if (!four((p, q) => [x1 + w * p, y1 - e, z1 + d * q], w, d)) sheet(h, [x1, y1, z1], [w, 0, 0], [0, 0, d], [0, -1, 0], c, side || ((x, y, z) => [x, z]), part)
-  if (!four((p, q) => [x1 + w * p, y1 + t * q, z2 + e], w, t)) sheet(h, [x1, y1, z2], [w, 0, 0], [0, t, 0], [0, 0, 1], c, side || ((x, y) => [x, y]), part)
-  if (!four((p, q) => [x1 + w * p, y1 + t * q, z1 - e], w, t)) sheet(h, [x2, y1, z1], [-w, 0, 0], [0, t, 0], [0, 0, -1], c, side || ((x, y) => [-x, y]), part)
-  if (!four((p, q) => [x2 + e, y1 + t * p, z1 + d * q], t, d)) sheet(h, [x2, y1, z2], [0, 0, -d], [0, t, 0], [1, 0, 0], c, side || ((x, y, z) => [-z, y]), part)
-  if (!four((p, q) => [x1 - e, y1 + t * p, z1 + d * q], t, d)) sheet(h, [x1, y1, z1], [0, 0, d], [0, t, 0], [-1, 0, 0], c, side || ((x, y, z) => [z, y]), part)
+  if (!four((p, q) => [x1 + w * p, y2 + e, z1 + d * q], w, d)) sheet(h, [x1, y2, z2], [w, 0, 0], [0, 0, -d], [0, 1, 0], c, side || ((x, y, z) => [x, -z]), part, world && hidden)
+  if (!four((p, q) => [x1 + w * p, y1 - e, z1 + d * q], w, d)) sheet(h, [x1, y1, z1], [w, 0, 0], [0, 0, d], [0, -1, 0], c, side || ((x, y, z) => [x, z]), part, world && hidden)
+  if (!four((p, q) => [x1 + w * p, y1 + t * q, z2 + e], w, t)) sheet(h, [x1, y1, z2], [w, 0, 0], [0, t, 0], [0, 0, 1], c, side || ((x, y) => [x, y]), part, world && hidden)
+  if (!four((p, q) => [x1 + w * p, y1 + t * q, z1 - e], w, t)) sheet(h, [x2, y1, z1], [-w, 0, 0], [0, t, 0], [0, 0, -1], c, side || ((x, y) => [-x, y]), part, world && hidden)
+  if (!four((p, q) => [x2 + e, y1 + t * p, z1 + d * q], t, d)) sheet(h, [x2, y1, z2], [0, 0, -d], [0, t, 0], [1, 0, 0], c, side || ((x, y, z) => [-z, y]), part, world && hidden)
+  if (!four((p, q) => [x1 - e, y1 + t * p, z1 + d * q], t, d)) sheet(h, [x1, y1, z1], [0, 0, d], [0, t, 0], [-1, 0, 0], c, side || ((x, y, z) => [z, y]), part, world && hidden)
 }
 const covered = (world, self, x, y, z) => world.touch(x - .001, y - .001, z - .001, x + .001, y + .001, z + .001, b => b !== self && !b.thin && b.m && b.gate === undefined)
 
@@ -100,21 +104,21 @@ function tube(h, b, ink) {
   const d = sub(b.b, b.a), len = Math.hypot(...d), u = unit(d), [s, t] = frame(u), n = b.sides, rows = b.jag ? 1 : Math.max(1, Math.min(8, Math.round(len / 3)))
   // Jagged at the lower end, as the boughs of a fir: every other corner is further
   // in, higher up and darker, and so is the upper end, under the next ones.
-  const at = h.n, slope = (b.r - b.r2) / (len || 1)
+  const at = h.n, slope = (b.r - b.r2) / (len || 1), wide = Math.max(1, .1 / Math.max(b.r, .01))
   // cap: both ends, none, or only the 'end'. A 'disc' is an end and nothing else.
   if (b.cap !== 'disc') for (let j = 0; j <= rows; j++) for (let i = 0; i <= n; i++) {
     const a = i / n * Math.PI * 2, p = Math.cos(a), q = Math.sin(a), in_ = b.jag && !j && i % 2, k = in_ ? b.jag : j / rows, r = (b.r + (b.r2 - b.r) * k) * (in_ ? .68 : 1), c = b.jag ? ink.map(v => v * (j ? .62 : in_ ? .45 : 1.25)) : ink
     const e = [0, 1, 2].map(m => s[m] * p + t[m] * q), o = [0, 1, 2].map(m => b.a[m] + d[m] * k)
-    h.corner(o[0] + e[0] * r, o[1] + e[1] * r, o[2] + e[2] * r, ...unit(e.map((v, m) => v + u[m] * slope)), i / n * Math.max(1, Math.round(b.r * 6.28)), k * len, c, o[0] + e[0] * r, o[1] + e[1] * r, o[2] + e[2] * r)
+    h.corner(o[0] + e[0] * r, o[1] + e[1] * r, o[2] + e[2] * r, ...unit(e.map((v, m) => v + u[m] * slope)), i / n * Math.max(1, Math.round(b.r * 6.28)), k * len, c, o[0] + e[0] * r, o[1] + e[1] * r, o[2] + e[2] * r, b.cap && !b.jag ? [9, 9, b.cap === true ? k * len * wide : 9, (1 - k) * len * wide] : null)
   }
   if (b.cap !== 'disc') for (let j = 0; j < rows; j++) for (let i = 0; i < n; i++) { const k = at + j * (n + 1) + i; h.idx.push(k, k + n + 1, k + 1, k + 1, k + n + 1, k + n + 2) }
   const c = ink
   if (b.cap) for (const [o, r, w] of [[b.a, b.r, -1], [b.b, b.r2, 1]]) {
     if (r < .03 || w < 0 && b.cap !== true) continue
-    const m = h.corner(...o, ...u.map(v => v * w), .5, .5, c, ...o)
+    const m = h.corner(...o, ...u.map(v => v * w), .5, .5, c, ...o, [r * wide, 9, 9, 9])
     for (let i = 0; i <= n; i++) {
       const a = i / n * Math.PI * 2, p = Math.cos(a) * r, q = Math.sin(a) * r
-      h.corner(o[0] + s[0] * p + t[0] * q, o[1] + s[1] * p + t[1] * q, o[2] + s[2] * p + t[2] * q, ...u.map(v => v * w), .5 + p, .5 + q, c, ...o)
+      h.corner(o[0] + s[0] * p + t[0] * q, o[1] + s[1] * p + t[1] * q, o[2] + s[2] * p + t[2] * q, ...u.map(v => v * w), .5 + p, .5 + q, c, ...o, [0, 9, 9, 9])
       if (i) w > 0 ? h.idx.push(m, m + i + 1, m + i) : h.idx.push(m, m + i, m + i + 1)
     }
   }
