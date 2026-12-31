@@ -4,7 +4,7 @@ import { Scene, PerspectiveCamera, Mesh, MeshBasicMaterial, DirectionalLight, He
 import { eye } from './physics.js'
 import { gunMesh, gunShape } from './guns.js'
 import { Clay } from './models.js'
-import { armShape, clawShape } from './arms.js'
+import { armShape, clawShape, COARSE } from './arms.js'
 import { Ink, lined } from './ink.js'
 import { clamp, lerp, ahead, turn, yawTo } from './shared.js'
 
@@ -37,18 +37,19 @@ export class Cam {
   }
   weather(m) { this.sun.color.set(m.glow); this.dome.color.set(m.above); this.dome.groundColor.set(m.below) }
 
+  get coarse() { return this.view.cams.length > 1 || this.view.slim_ ? COARSE : 1 }
   // The own gun, held by the own hands.
   gunner(f, p, dt, turned) {
     const view = this.view
     if (p.turned) { this.claws(f, p, dt, turned); return }
-    const key = p.guns[p.held]?.key || 'knife', at = gunShape(key), who = `${key}/${p.team}/${p.look}`
+    const key = p.guns[p.held]?.key || 'knife', at = gunShape(key), coarse = this.coarse, who = `${key}/${p.team}/${p.look}/${coarse}`
     if (this.held !== who) {
       this.held = who
       this.hands.clear()
       const skin = this.skin = this.ink ??= view.ink.hands()
       this.gun = gunMesh(key, skin)
-      this.right = new Mesh(armShape(p.team, p.look, 'grip'), skin)
-      this.left = new Mesh(armShape(p.team, p.look, at.small ? 'over' : 'under'), skin)
+      this.right = new Mesh(armShape(p.team, p.look, 'grip', coarse), skin)
+      this.left = new Mesh(armShape(p.team, p.look, at.small ? 'over' : 'under', coarse), skin)
       this.gun.add(this.right)
       if (at.left) this.gun.add(this.left)
       if (at.hole) { this.dot.position.set(...at.hole); this.gun.add(this.dot) }
@@ -119,12 +120,12 @@ export class Cam {
 
   // The own hands of an infected: one after the other goes across.
   claws(f, p, dt, turned) {
-    const view = this.view, who = `claws/${p.look % 3}`
+    const view = this.view, who = `claws/${p.look % 3}/${this.coarse}`
     if (this.held !== who) {
       this.held = who
       this.hands.clear()
       const skin = this.skin = this.ink ??= view.ink.hands()
-      this.hand = [-1, 1].map(s => { const m = new Mesh(clawShape(p.look % 3, s), skin); this.hands.add(lined(m, view.ink.handLine())); return m })
+      this.hand = [-1, 1].map(s => { const m = new Mesh(clawShape(p.look % 3, s, this.coarse), skin); this.hands.add(lined(m, view.ink.handLine())); return m })
       this.gun = new Group()
       this.swing = 0
     }

@@ -171,7 +171,7 @@ const looks = kind => kind === 'walker' ? LOOKS : kind === 'sick' ? 3 : 1
 export const ready = map => { for (const c of [FAR, NEAR]) for (const k of ['walker', ...map.foes].filter(k => KINDS[k])) for (let i = 0; i < looks(k); i++) ask('undead', [k, i, map.site, c]) }
 
 // The infected of a match among people, and the hands of those who become one.
-export const infected = map => { for (let i = 0; i < 3; i++) { for (const c of [FAR, NEAR]) ask('undead', ['sick', i, map.site, c]); for (const s of [-1, 1]) ask('claw', [i, s]) } for (const c of [FAR, NEAR]) ask('undead', ['host', 0, map.site, c]) }
+export const infected = map => { for (let i = 0; i < 3; i++) { for (const c of [FAR, NEAR]) ask('undead', ['sick', i, map.site, c]); for (const s of [-1, 1]) ask('claw', [i, s, 1]) } for (const c of [FAR, NEAR]) ask('undead', ['host', 0, map.site, c]) }
 
 const mix = (a, b, t) => a + (b - a) * t
 export class Undead extends Soldier {

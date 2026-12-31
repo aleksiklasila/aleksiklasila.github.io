@@ -8,8 +8,10 @@ import { recipe, get } from './forge.js'
 const GLOVE = '#35362f', PAD = '#1f2021', still = () => [0, 0, 0]
 // how: 'grip' holds the grip, 'under' holds a gun from below, 'over' lies around the
 // other hand.
-export const armShape = (team, look, how) => get('arm', [wears(team, look)[0], how], true)
-function arm(cloth, how) {
+// coarse: for a small part of the screen, or a weak device.
+export const COARSE = 1.5
+export const armShape = (team, look, how, coarse = 1) => get('arm', [wears(team, look)[0], how, coarse], true)
+function arm(cloth, how, coarse = 1) {
   const out = heap(), h = new Form(.0056, { k: .009, color: GLOVE, gloss: .12, soft: .004 }), more = new Clay(), line = (l, r, r2, o) => { for (let i = 1; i < l.length; i++) { const a = r + (r2 - r) * (i - 1) / (l.length - 1), b = r + (r2 - r) * i / (l.length - 1); h.limb(l[i - 1], l[i], a, b, o) } }
   let wrist, elbow
   if (how === 'grip') {
@@ -32,15 +34,15 @@ function arm(cloth, how) {
     for (let i = 0; i < 4; i++) { const y = -.004 - i * .021, z = i * .0075; line([[-.04, y, .014 + z], [-.032, y, -.022 + z], [.002, y, -.043 + z], [.034, y + .002, -.03 + z]], .0112, .0088) }
     line([[-.03, .012, .046], [-.034, .026, .018], [-.028, .028, -.012]], .013, .0092)
   }
-  h.skin(out, still)
+  h.skin(out, still, coarse)
   clip(out, more, 0)
   const d = elbow.map((v, i) => v - wrist[i]), at = t => wrist.map((v, i) => v + d[i] * t), s = new Form(.0125, { color: cloth, k: .02, stain: -.42, gloss: .05 })
   s.limb(at(.13), at(.55), .036, .05).limb(at(.55), at(1.1), .05, .06)
   s.bump = (x, y, z) => folds(x * 1.3, y * 1.3, z * 1.3, 2) * .013
-  s.skin(out, still)
+  s.skin(out, still, coarse)
   const cuff = new Form(.0075, { color: cloth, k: .006, stain: -.42, gloss: .05 })
   cuff.limb(at(.1), at(.15), .0385, .0385).limb(at(.02), at(.09), .031, .033, { color: PAD, stain: 0 })
-  cuff.skin(out, still)
+  cuff.skin(out, still, coarse)
   if (how !== 'grip') { const w = new Clay(), p = at(.065); w.lump(p[0] - .008, p[1] + .034, p[2] + .012, .036, .014, .036, '#4a4f52', { soft: .5, rx: .5, rz: .3 }).lump(p[0] - .009, p[1] + .039, p[2] + .013, .026, .01, .026, '#7fb08a', { soft: .6, rx: .5, rz: .3 }); clip(out, w, 0) }
   out.b = []
   // Threads run along the arm.
@@ -51,8 +53,8 @@ function arm(cloth, how) {
 recipe('arm', arm)
 // A bare rotten hand with claws, seen from behind: the fingers go ahead and bend
 // down. side: -1 left, 1 right.
-export const clawShape = (look, side) => get('claw', [look, side], true)
-function claw(look, side) {
+export const clawShape = (look, side, coarse = 1) => get('claw', [look, side, coarse], true)
+function claw(look, side, coarse = 1) {
   const out = heap(), skin = ['#7e8070', '#8f8876', '#717873'][look], h = new Form(.0058, { k: .009, color: skin, gloss: .26, soft: .004, stain: .3 }), X = v => v * -side, NAIL = '#2b241c'
   h.slab(0, 0, 0, .038, .0135, .042, .013).egg(X(.02), .006, .02, .02, .014, .03, { k: .014 }).limb([0, 0, .03], [0, -.012, .085], .03, .026, { k: .02 })
   for (let i = 0; i < 4; i++) {
@@ -64,16 +66,16 @@ function claw(look, side) {
   }
   h.limb([X(.034), -.004, .012], [X(.062), -.012, -.022], .0135, .0105).limb([X(.062), -.012, -.022], [X(.057), -.026, -.05], .0098, .006).limb([X(.057), -.026, -.05], [X(.048), -.043, -.062], .0055, .0014, { color: NAIL, gloss: .45 })
   h.paint = (x, y, z, w) => { const n = noise(x * 60 + look * 5, y * 60, z * 60), v = Math.abs(noise(x * 45, y * 30 + 7, z * 28) - .5) < .04 ? .7 : 1, d = z < -.05 ? .55 : 1; for (let i = 0; i < 3; i++) w.ink[i] *= (.66 + n * .6) * (i === 1 ? 1 : v) * (i ? d : (1 + d) / 2) }
-  h.skin(out, still)
+  h.skin(out, still, coarse)
   const a = new Form(.0115, { color: skin, k: .02, gloss: .24, stain: .3 })
   a.limb([0, -.01, .07], [side * .03, -.07, .3], .027, .042).limb([side * .03, -.07, .3], [side * .06, -.14, .52], .042, .046)
   a.bump = (x, y, z) => (noise(x * 34, y * 34, z * 22) - .5) * .008
   a.paint = (x, y, z, w) => { const n = noise(x * 34 + look, y * 34, z * 26), v = Math.abs(noise(x * 22, y * 22 + 3, z * 9) - .5) < .035 ? .66 : 1; for (let i = 0; i < 3; i++) w.ink[i] *= (.62 + n * .6) * (i === 1 ? 1 : v) }
-  a.skin(out, still)
+  a.skin(out, still, coarse)
   const s = new Form(.0125, { color: '#4b5138', k: .014, gloss: .05, stain: .5 })
   s.limb([side * .018, -.05, .235], [side * .06, -.14, .54], .054, .064)
   s.bump = (x, y, z) => folds(x, y, z, 2 + look) * .013 + (z < .27 ? Math.max(0, noise(x * 40, y * 40, 1) - .4) * .09 : 0)
-  s.skin(out, still)
+  s.skin(out, still, coarse)
   out.b = []
   for (let i = 0; i < out.p.length / 3; i++) { const [x, y, z] = out.p.slice(i * 3, i * 3 + 3); out.m[i * 4] = x * 3 + .3; out.m[i * 4 + 1] = z * 2.4 + y }
   return out
