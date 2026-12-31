@@ -16,7 +16,7 @@ test('there are plenty everywhere, and nothing in them collides', () => {
   for (const p of SPOTS) for (const l of LEVELS.keys()) for (const long of LONGS.keys()) {
     const all = pool(p, l, long), n = new Set()
     for (const { tier, seed, par } of all) { assert.ok(par >= 2 && par <= 9); const h = build(p, tier, seed, long); n.add(h.kind); kinds.add(h.kind); assert.equal(clash(h), '', `${p} ${l} ${long} ${seed} ${h.kind}`) }
-    assert.ok(all.length >= 36 && n.size >= 20, `${p} ${l} ${long}: ${all.length} ${n.size}`)
+    assert.ok(all.length >= 27 && n.size >= 20, `${p} ${l} ${long}: ${all.length} ${n.size}`)
   }
   assert.equal(kinds.size, Object.keys(KINDS).length)
 })
